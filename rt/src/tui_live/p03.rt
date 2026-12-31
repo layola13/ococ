@@ -1,205 +1,221 @@
 // Ported from lib/tui_live.ml (ococ 0.1.249)
 // part 03 of tui_live
+use super::*;
 use super::{p01::*, p02::*, p04::*};
 
-pub fn step_permission<T0, T1>(state: T0, event: T1) {
-  match state.permission {
-  None => (state, Continue),
-  Some({ footer, expanded, _ } as pending) =>
-      let with_footer footer =
-        { state /*RT-TODO with*/ permission = Some { pending /*RT-TODO with*/ footer } }
-      ;
-      let reply decision message =
-        ( { permission: None, ..state },
-          Permission_reply
-            // permission.tsx reply: the reject message goes
-// out untrimmed (message || undefined); the trim
-// in Mini_service.make_reply is mini-only
-// (mini/permission.shared.ts permissionReply)
-            {
-              crate::mini_service::session_id = footer.session_id;
-              request_id:  footer.request_id;
-              decision;
-              message;
-            } )
-      ;
-      // permission.rs select(): the *requesting* session's
-// parent decides the reason prompt, not the viewed one --
-// a subagent ask shown in its parent still asks why, and a
-// root ask shown from a child tab rejects at once
-      let child = pending.child ;
-      let select option_ =
-        match (footer.stage, option_) {
-        crate::mini_service::always, crate::mini_service::confirm =>
-            reply crate::permission::always(None),
-        crate::mini_service::always, crate::mini_service::cancel =>
-            ( with_footer
-                {
-                  footer /*RT-TODO with*/
-                  stage:  crate::mini_service::permission;
-                  selected:  crate::mini_service::always_option;
-                },
-              Continue ),
-        _, crate::mini_service::once => reply crate::permission::once(None),
-        _, crate::mini_service::always_option =>
-            // routes/session/permission.tsx onSelect: Always
-// replies immediately in the main TUI; the
-// Confirm/Cancel stage is mini-only
-// (mini/permission.shared.ts). The always lines are
-// previewed while the option_ is highlighted.
-            reply crate::permission::always(None),
-        _, crate::mini_service::view_option =>
-            // jump to the asker, leaving the request pending
-            (state, Permission_view pending.request.session_id),
-        _, crate::mini_service::reject_option =>
-            if child {
-              ( with_footer
-                  {
-                    footer /*RT-TODO with*/
-                    stage:  crate::mini_service::reject_stage;
-                    selected:  crate::mini_service::reject_option;
-                  },
-                Continue )
-            } else { reply crate::permission::reject(None),
-        _ => (state, Continue),
+// permission.tsx keys: left/h right/l cycle, return selects
+// (always replies immediately; reject opens the feedback stage
+// only for child sessions), esc/ctrl+c reject (expanded first
+// minimizes), ctrl+f fullscreen toggle. Reject stage: typing,
+// return confirm, esc/ctrl+c cancel back.
+pub fn step_permission(mut state: State,
+        event: crate::tui_notty::TermEvent) -> (State, Action) {
+    use crate::mini_service::PermissionOption::*;
+    use crate::mini_service::PermissionStage::*;
+    use crate::tui_notty::TermEvent;
+    // RT-TODO: Key/Arrow belong in crate::tui_notty (TermEvent::Key
+    // variant not landed there yet); local shapes mirror OCaml
+    // Notty.Unescape key/arrow so patterns keep their meaning.
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum Arrow { Left, Right, Up, Down }
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum Key { Escape, Backspace, Arrow(Arrow) }
+    if state.permission.is_none() { return (state, Action::Continue); }
+    let footer = state.permission.as_ref().unwrap().footer.clone();
+    let expanded = state.permission.as_ref().unwrap().expanded;
+    // permission.rs select(): the *requesting* session's
+    // parent decides the reason prompt, not the viewed one --
+    // a subagent ask shown in its parent still asks why, and a
+    // root ask shown from a child tab rejects at once
+    let child = state.permission.as_ref().unwrap().child;
+    fn with_footer(mut state: State,
+            footer: crate::mini_service::PermissionState) -> State {
+        if let Some(pending) = state.permission.as_mut() {
+            pending.footer = footer;
         }
-      ;
-      let cancel_always () =
-        ( with_footer
-            {
-              footer /*RT-TODO with*/
-              stage:  crate::mini_service::permission;
-              selected:  crate::mini_service::always_option;
-            },
-          Continue )
-      ;
-      if footer.stage == crate::mini_service::reject_stage {
-        if crate::tui_notty::is_ctrl('c', event) || crate::tui_notty::is_ctrl('d', event) {
-          // RejectPrompt app.exit: ctrl+c with text clears it;
-// ctrl+d, or ctrl+c on an empty message, cancels back
-          if crate::tui_notty::is_ctrl('c', event) && footer.message != "" {
-            (with_footer { footer /*RT-TODO with*/ message = "" }, Continue)
-          } else {
-            ( {
-                state /*RT-TODO with*/
-                permission: 
-                  Some
-                    {
-                      pending /*RT-TODO with*/
-                      expanded:  false;
-                      footer: 
-                        {
-                          footer /*RT-TODO with*/
-                          stage:  crate::mini_service::permission;
-                          selected:  crate::mini_service::once;
-                          message:  "";
-                        };
-                    };
-              },
-              Continue )
+        state
+    }
+    fn reply(mut state: State, footer: &crate::mini_service::PermissionState,
+            decision: crate::permission::Reply,
+            message: Option<String>) -> (State, Action) {
+        state.permission = None;
+        // permission.tsx reply: the reject message goes
+        // out untrimmed (message || undefined); the trim
+        // in Mini_service.make_reply is mini-only
+        // (mini/permission.shared.ts permissionReply)
+        (state, Action::Permission_reply(
+            crate::mini_service::PermissionReply {
+                session_id: footer.session_id.clone(),
+                request_id: footer.request_id.clone(),
+                decision,
+                message,
+            }))
+    }
+    fn select(state: State, footer: &crate::mini_service::PermissionState,
+            child: bool,
+            option: crate::mini_service::PermissionOption)
+            -> (State, Action) {
+        match (footer.stage.clone(), option) {
+            (Always, Confirm) =>
+                reply(state, footer, crate::permission::Reply::Always, None),
+            (Always, Cancel) => {
+                let mut footer = footer.clone();
+                footer.stage = Permission;
+                footer.selected = Always_option;
+                (with_footer(state, footer), Action::Continue)
+            }
+            (_, Once) =>
+                reply(state, footer, crate::permission::Reply::Once, None),
+            (_, Always_option) =>
+                // routes/session/permission.tsx onSelect: Always
+                // replies immediately in the main TUI; the
+                // Confirm/Cancel stage is mini-only
+                // (mini/permission.shared.ts). The always lines are
+                // previewed while the option is highlighted.
+                reply(state, footer, crate::permission::Reply::Always, None),
+            (_, View_option) => {
+                // jump to the asker, leaving the request pending
+                let session_id = state.permission.as_ref().unwrap()
+                    .request.session_id.clone();
+                (state, Action::Permission_view(session_id))
+            }
+            (_, Reject_option) => {
+                if child {
+                    let mut footer = footer.clone();
+                    footer.stage = Reject_stage;
+                    footer.selected = Reject_option;
+                    (with_footer(state, footer), Action::Continue)
+                } else {
+                    reply(state, footer, crate::permission::Reply::Reject,
+                        None)
+                }
+            }
+            _ => (state, Action::Continue),
+        }
+    }
+    fn cancel_always(state: State,
+            footer: &crate::mini_service::PermissionState) -> (State, Action) {
+        let mut footer = footer.clone();
+        footer.stage = Permission;
+        footer.selected = Always_option;
+        (with_footer(state, footer), Action::Continue)
+    }
+    fn cancel_reject(mut state: State) -> State {
+        // cancel_reject re-asks: selection resets to the
+        // first choice, expanded clears, reason kept in
+        // the dropped field only
+        if let Some(pending) = state.permission.as_mut() {
+            pending.expanded = false;
+            pending.footer.stage = Permission;
+            pending.footer.selected = Once;
+            pending.footer.message = String::new();
+        }
+        state
+    }
+    if footer.stage == Reject_stage {
+        if crate::tui_notty::is_ctrl(b'c', &event)
+                || crate::tui_notty::is_ctrl(b'd', &event) {
+            // RejectPrompt app.exit: ctrl+c with text clears it;
+            // ctrl+d, or ctrl+c on an empty message, cancels back
+            if crate::tui_notty::is_ctrl(b'c', &event)
+                    && footer.message != "" {
+                let mut footer = footer.clone();
+                footer.message = String::new();
+                (with_footer(state, footer), Action::Continue)
+            } else {
+                (cancel_reject(state), Action::Continue)
+            }
         } else {
-          match event {
-          Key (Escape, _) =>
-              // cancel_reject re-asks: selection resets to the
-// first choice, expanded clears, reason kept in
-// the dropped field only
-              ( {
-                  state /*RT-TODO with*/
-                  permission: 
-                    Some
-                      {
-                        pending /*RT-TODO with*/
-                        expanded:  false;
-                        footer: 
-                          {
-                            footer /*RT-TODO with*/
-                            stage:  crate::mini_service::permission;
-                            selected:  crate::mini_service::once;
-                            message:  "";
-                          };
-                      };
+            match &event {
+                TermEvent::Key(Key::Escape, _) =>
+                    (cancel_reject(state), Action::Continue),
+                TermEvent::Key(Key::Backspace, _) => {
+                    let mut footer = footer.clone();
+                    footer.message =
+                        crate::tui::drop_last_char(&footer.message);
+                    (with_footer(state, footer), Action::Continue)
+                }
+                _ if crate::tui_notty::is_return(&event) =>
+                    reply(state, &footer, crate::permission::Reply::Reject,
+                        if footer.message == "" { None }
+                        else { Some(footer.message.clone()) }),
+                _ => match crate::tui_notty::text_of_event(&event) {
+                    Some(text) => {
+                        let mut footer = footer.clone();
+                        footer.message += &text;
+                        (with_footer(state, footer), Action::Continue)
+                    }
+                    None => (state, Action::Continue),
                 },
-                Continue ),
-          Key (Backspace, _) =>
-              ( with_footer
-                  { message: crate::tui::drop_last_char(footer.message), ..footer },
-                Continue ),
-          _ if crate::tui_notty::is_return(event) =>
-              reply crate::permission::reject
-                (if footer.message = "" { None
-                 } else { Some(footer.message)),
-          _ => (
-              match crate::tui_notty::text_of_event(event) {
-              Some(text) =>
-                  (with_footer { message: footer.message  /*RT-TODO concat*/ +  text, ..footer },
-                   Continue),
-              None => (state, Continue)),
-              },
-          }
-      } else { if crate::tui_notty::is_ctrl('f', event) {
-        ( { state /*RT-TODO with*/ permission = Some { expanded: not expanded, ..pending } },
-          Continue )
-      } else { if crate::tui_notty::is_ctrl('c', event) || crate::tui_notty::is_ctrl('d', event) {
+            }
+        }
+    } else if crate::tui_notty::is_ctrl(b'f', &event) {
+        if let Some(pending) = state.permission.as_mut() {
+            pending.expanded = !expanded;
+        }
+        (state, Action::Continue)
+    } else if crate::tui_notty::is_ctrl(b'c', &event)
+            || crate::tui_notty::is_ctrl(b'd', &event) {
         if expanded {
-          ({ state /*RT-TODO with*/ permission = Some { expanded: false, ..pending } },
-           Continue)
-        } else { if footer.stage = crate::mini_service::always { cancel_always ()
-        } else { select crate::mini_service::reject_option
-      } else {
-        match event {
-        Key (Escape, _) =>
-            if expanded {
-              ( { state /*RT-TODO with*/
-                  permission:  Some { expanded: false, ..pending }
-                },
-                Continue )
-            } else { if footer.stage = crate::mini_service::always { cancel_always ()
-            } else { select crate::mini_service::reject_option,
-        Key (Arrow Left, _) =>
-            ( with_footer
-                (let options =
-                   permission_options_for , pending.show_view footer
-                     pending.request
-                 ;
-                 let /*RT-TODO rec*/ idx i = match arg0 {
-                   Vec::new() => 0,
-                   o /*RT-TODO cons*/ :: _ if o = footer.selected => i,
-                   [_, rest @ ..] => idx (i + 1) rest,
-                 }
-                 ;
-                 let n = crate::list::length(options) ;
-                 {
-                   footer /*RT-TODO with*/
-                   selected: 
-                     crate::list::nth(options, ((idx 0 options - 1 + n) % n));
-                 }),
-              Continue ),
-        Key (Arrow Right, _) =>
-            ( with_footer
-                (let options =
-                   permission_options_for , pending.show_view footer
-                     pending.request
-                 ;
-                 let /*RT-TODO rec*/ idx i = match arg0 {
-                   Vec::new() => 0,
-                   o /*RT-TODO cons*/ :: _ if o = footer.selected => i,
-                   [_, rest @ ..] => idx (i + 1) rest,
-                 }
-                 ;
-                 let n = crate::list::length(options) ;
-                 {
-                   footer /*RT-TODO with*/
-                   selected:  crate::list::nth(options, ((idx 0 options + 1) % n));
-                 }),
-              Continue ),
-        _ if crate::tui_notty::is_return(event) => select footer.selected,
-        _ => (
-            match crate::tui_notty::text_of_event(event) {
-            Some("h") =>
-                step_permission state (Key (Arrow Left, Vec::new())),
-            Some("l") =>
-                step_permission state (Key (Arrow Right, Vec::new())),
-            _ => (state, Continue))
+            if let Some(pending) = state.permission.as_mut() {
+                pending.expanded = false;
+            }
+            (state, Action::Continue)
+        } else if footer.stage == Always {
+            cancel_always(state, &footer)
+        } else {
+            select(state, &footer, child, Reject_option)
+        }
+    } else {
+        match &event {
+            TermEvent::Key(Key::Escape, _) => {
+                if expanded {
+                    if let Some(pending) = state.permission.as_mut() {
+                        pending.expanded = false;
+                    }
+                    (state, Action::Continue)
+                } else if footer.stage == Always {
+                    cancel_always(state, &footer)
+                } else {
+                    select(state, &footer, child, Reject_option)
+                }
+            }
+            TermEvent::Key(Key::Arrow(Arrow::Left), _) => {
+                let pending = state.permission.as_ref().unwrap();
+                let options = permission_options_for(
+                    Some(pending.show_view), &footer, &pending.request);
+                let idx = options.iter()
+                    .position(|o| *o == footer.selected).unwrap_or(0) as i64;
+                let n = options.len() as i64;
+                let mut footer = footer.clone();
+                footer.selected =
+                    options[((idx - 1 + n) % n) as usize].clone();
+                (with_footer(state, footer), Action::Continue)
+            }
+            TermEvent::Key(Key::Arrow(Arrow::Right), _) => {
+                let pending = state.permission.as_ref().unwrap();
+                let options = permission_options_for(
+                    Some(pending.show_view), &footer, &pending.request);
+                let idx = options.iter()
+                    .position(|o| *o == footer.selected).unwrap_or(0) as i64;
+                let n = options.len() as i64;
+                let mut footer = footer.clone();
+                footer.selected =
+                    options[((idx + 1) % n) as usize].clone();
+                (with_footer(state, footer), Action::Continue)
+            }
+            _ if crate::tui_notty::is_return(&event) =>
+                select(state, &footer, child, footer.selected.clone()),
+            _ => match crate::tui_notty::text_of_event(&event) {
+                Some(text) if text == "h" => step_permission(state,
+                    TermEvent::Key(Key::Arrow(Arrow::Left), Vec::new())),
+                Some(text) if text == "l" => step_permission(state,
+                    TermEvent::Key(Key::Arrow(Arrow::Right), Vec::new())),
+                _ => (state, Action::Continue),
+            },
+        }
+    }
+}
 
 // --- key / terminal-event step ---
 
@@ -222,116 +238,130 @@ pub fn step_permission<T0, T1>(state: T0, event: T1) {
 // event, so non-Running esc behavior and alt+other keys are
 // untouched; per-press timer stacking (par626) is kept at
 // either window.
-            },
-        },
-}}
-
-
-}}}}}}}}}}}
-pub fn interrupt_window_s() {
-  if crate::image_web_preview::is_web_container(()) { 15.0 } else { 5.0
+pub fn interrupt_window_s() -> f64 {
+    if crate::image_web_preview::is_web_container() { 15.0 } else { 5.0 }
+}
 
 // Fire the pending clears whose deadline has passed: each one
 // zeroes the arm, whichever press scheduled it. A deadline
 // exactly at [now] has not fired yet, matching the existing
 // boundary (a second esc at exactly +window still interrupts). The
 // armed-at age check covers an arm recorded without a timer.
+pub fn apply_interrupt_timers(mut state: State, now: f64) -> State {
+    let pending: Vec<f64> = state.interrupt_clear_at.iter()
+        .cloned().filter(|at| *at >= now).collect();
+    let cleared = pending.len() != state.interrupt_clear_at.len()
+        || match state.interrupt_armed_at {
+            Some(armed) => now - armed > interrupt_window_s(),
+            None => false,
+        };
+    if cleared { state.interrupt_armed_at = None; }
+    state.interrupt_clear_at = pending;
+    state
 }
-
-
-}
-pub fn apply_interrupt_timers<T0, T1>(state: T0, now: T1) {
-  let pending =
-    crate::list::filter((|at| at >= now), state.interrupt_clear_at)
-  ;
-  let cleared =
-    crate::list::length(pending) != crate::list::length(state.interrupt_clear_at)
-    ||
-    match state.interrupt_armed_at {
-    Some(armed) => now - armed > interrupt_window_s (),
-    None => false,
-    }
-  ;
-  if cleared {
-    { interrupt_armed_at: None, interrupt_clear_at:  pending, ..state }
-  } else { { interrupt_clear_at: pending, ..state }
 
 // One session.interrupt press at [now]: due timers land first,
 // then the press arms (or, already armed, fires and disarms);
 // either way it schedules its own clear one window out,
 // stacking with any still pending. Returns the state and
 // whether it fired.
+pub fn interrupt_press(state: State, now: f64) -> (State, bool) {
+    let mut state = apply_interrupt_timers(state, now);
+    state.interrupt_clear_at.push(now + interrupt_window_s());
+    match state.interrupt_armed_at {
+        Some(_) => {
+            state.interrupt_armed_at = None;
+            (state, true)
+        }
+        None => {
+            state.interrupt_armed_at = Some(now);
+            (state, false)
+        }
+    }
 }
 
-
+pub fn is_meta_escape(event: &crate::tui_notty::TermEvent) -> bool {
+    match event {
+        crate::tui_notty::TermEvent::Key(Key::Escape,
+            mods) => mods.len() == 1
+                && mods[0] == crate::tui_notty::Mod::Meta,
+        _ => false,
+    }
 }
-pub fn interrupt_press<T0, T1>(state: T0, now: T1) {
-  let state = apply_interrupt_timers state now ;
-  let interrupt_clear_at =
-    state.interrupt_clear_at /*RT-TODO append*/ + [ now + interrupt_window_s () ]
-  ;
-  match state.interrupt_armed_at {
-  Some(_) =>
-      ({ interrupt_armed_at: None; interrupt_clear_at, ..state }, true),
-  None =>
-      ( { interrupt_armed_at: Some(now); interrupt_clear_at, ..state },
-        false ),
-}}
-
-
-pub fn is_meta_escape<T0>(arg0: T0) { match arg0 {
-  Key (Escape, [ Meta ]) => true,
-  _ => false
 
 // One interrupt key event: plain escape (or a rebound
 // session.interrupt key) is one press; Alt+Escape is one
 // press, or two coalesced presses in a web container (see
 // the deviation note above). A firing first press swallows
 // the second coalesced press instead of re-arming.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn interrupt_press_event<T0, T1, T2>(state: T0, now: T1, event: T2) {
-  let state, fired = interrupt_press state now ;
-  if fired || !(is_meta_escape event) { (state, fired)
-  } else { if crate::image_web_preview::is_web_container(()) {
-    interrupt_press state now
-  } else { (state, fired)
+pub fn interrupt_press_event(state: State, now: f64,
+        event: &crate::tui_notty::TermEvent) -> (State, bool) {
+    let (state, fired) = interrupt_press(state, now);
+    if fired || !is_meta_escape(event) {
+        (state, fired)
+    } else if crate::image_web_preview::is_web_container() {
+        interrupt_press(state, now)
+    } else {
+        (state, fired)
+    }
 }
 
-
-}}
-pub fn step_term_event<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeofday ())*/, state: T1, event: crate::tui_notty::TermEvent) {
-  match state.permission {
-  Some(_) => (
-      match event {
-      Key _ as event => step_permission state event,
-      Resize (width, height) =>
-          let app, _ = crate::tui_notty::step_app(state.app, event) ;
-          let _ = (width, height);
-          ({ state /*RT-TODO with*/ app }, Continue),
-      _ => (state, Continue)),
-      },
-  None => (
-      match event {
-      Key (Escape, (Vec::new() | [ Meta ])) if state.phase = Running =>
-          let state, fired = interrupt_press_event state now event ;
-          (state, if fired { Interrupt } else { Continue),
-      _ =>
-          let app, action = crate::tui_notty::step_app(state.app, event) ;
-          let state = { state /*RT-TODO with*/ app } ;
-          (match action {
-           crate::tui_notty::continue => (state, Continue),
-           crate::tui_notty::exit => (state, Exit),
-           crate::tui_notty::command(command) => (state, Command command),
-           crate::tui_notty::submit(prompt) =>
-               if state.phase == Running {
-                 // A second submit while a turn runs does not start
-// a parallel turn; queueing is the session layer's
-// job (mini runtime.queue), not this core's.
-                 (state, Continue)
-               } else { (begin_turn now state prompt, Submit prompt)))
+pub fn step_term_event(now: Option<f64>, mut state: State,
+        event: crate::tui_notty::TermEvent) -> (State, Action) {
+    let now = now.unwrap_or_else(rt_sys_time);
+    if state.permission.is_some() {
+        match event {
+            crate::tui_notty::TermEvent::Key(_, _) =>
+                step_permission(state, event),
+            crate::tui_notty::TermEvent::Resize(_) => {
+                let tui = state.app.tui.clone();
+                let app = std::mem::replace(&mut state.app,
+                    crate::tui_notty::create_app(tui, None, None));
+                let (app, _) = crate::tui_notty::step_app(app, event);
+                state.app = app;
+                (state, Action::Continue)
+            }
+            _ => (state, Action::Continue),
+        }
+    } else {
+        let plain_escape = match &event {
+            crate::tui_notty::TermEvent::Key(Key::Escape,
+                    mods) => mods.is_empty()
+                || (mods.len() == 1
+                    && mods[0] == crate::tui_notty::Mod::Meta),
+            _ => false,
+        };
+        if plain_escape && state.phase == Phase::Running {
+            let (state, fired) = interrupt_press_event(state, now, &event);
+            (state, if fired { Action::Interrupt }
+                    else { Action::Continue })
+        } else {
+            let tui = state.app.tui.clone();
+            let app = std::mem::replace(&mut state.app,
+                crate::tui_notty::create_app(tui, None, None));
+            let (app, action) = crate::tui_notty::step_app(app, event);
+            state.app = app;
+            match action {
+                crate::tui_notty::Action::Continue =>
+                    (state, Action::Continue),
+                crate::tui_notty::Action::Exit => (state, Action::Exit),
+                crate::tui_notty::Action::Command(command) =>
+                    (state, Action::Command(command)),
+                crate::tui_notty::Action::Submit(prompt) => {
+                    if state.phase == Phase::Running {
+                        // A second submit while a turn runs does not start
+                        // a parallel turn; queueing is the session layer's
+                        // job (mini runtime.queue), not this core's.
+                        (state, Action::Continue)
+                    } else {
+                        let state = begin_turn(Some(now), state, &prompt);
+                        (state, Action::Submit(prompt))
+                    }
+                }
+            }
+        }
+    }
+}
 
 // Spinner tick (40ms cadence: knight-rider interval; braille
 // frames render frame/2 for their 80ms cadence) and armed-hint
@@ -344,25 +374,15 @@ pub fn step_term_event<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeof
 // slow the YOYO down or freeze it -- the next paint lands on
 // the frame the clock says. Footer knight-rider and transcript
 // running-part spinners read this same frame.
-          },
-      },
-}}
+pub fn animation_frame(now: f64) -> i64 { int_of_float(now / 0.04) }
 
-
-}}
-pub fn animation_frame<T0>(now: T0) {
- int_of_float (now / 0.04)
+pub fn tick(now: Option<f64>, mut state: State) -> State {
+    let now = now.unwrap_or_else(rt_sys_time);
+    if state.phase == Phase::Running {
+        state.frame = animation_frame(now);
+    }
+    apply_interrupt_timers(state, now)
 }
-
-
-pub fn tick<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeofday ())*/, state: T1) {
-  let state =
-    if state.phase == Running {
-      let frame = animation_frame now ;
-      if frame == state.frame { state } else { { state /*RT-TODO with*/ frame }
-    } else { state
-  ;
-  apply_interrupt_timers state now
 
 // --- rendering ---
 
@@ -370,553 +390,469 @@ pub fn tick<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeofday ())*/, 
 // every history message plus the live turn, unsliced. The app
 // layer windows these by its independent transcript scroll
 // offset; [render_lines] below keeps the sticky-bottom slice.
+pub fn verbosity_of_tui(tui: &crate::tui::State)
+        -> crate::tui_message::Verbosity {
+    crate::tui_message::verbosity_of_string(&tui.session_verbosity)
 }
 
-
-}}
-pub fn verbosity_of_tui(tui: crate::tui::State) {
- crate::tui_message::verbosity_of_string(tui.session_verbosity)
+pub fn grouping_of_tui(tui: &crate::tui::State)
+        -> crate::tui_message::GroupingMode {
+    if tui.session_grouping_auto {
+        crate::tui_message::GroupingMode::Grouping_auto
+    } else {
+        crate::tui_message::GroupingMode::Grouping_none
+    }
 }
 
-
-pub fn grouping_of_tui(tui: crate::tui::State) {
-  if tui.session_grouping_auto { crate::tui_message::grouping_auto
-  } else { crate::tui_message::grouping_none
+pub fn markdown_of_tui(tui: &crate::tui::State)
+        -> crate::tui_message::MarkdownMode {
+    if tui.session_markdown_source {
+        crate::tui_message::MarkdownMode::Source
+    } else {
+        crate::tui_message::MarkdownMode::Rendered
+    }
 }
 
-
-}
-pub fn markdown_of_tui(tui: crate::tui::State) {
-  if tui.session_markdown_source { crate::tui_message::source } else { crate::tui_message::rendered
+pub type RevertInfo = (i64, Vec<(String, String, i64, i64)>);
 
 // routes/session/rows.ts reduce(): a staged revert hides from
 // the boundary's place (IDs only when the boundary is not
 // loaded); index.tsx then shows RevertMessage with the reverted
 // user count and revert.files.
-}
-
-
-}
-pub fn visible_history(tui: crate::tui::State) {
-  let history = crate::session::history(tui.session) ;
-  match tui.session.revert {
-  None => (history, None),
-  Some(revert) =>
-      let /*RT-TODO rec*/ cut index = match arg0 {
-        Vec::new() => None,
-        [message, rest @ ..] =>
-            if crate::message::id(message) == revert.messageID { Some(index)
-            } else { cut (index + 1) rest,
-      }
-      ;
-      let visible, reverted =
-        match cut 0 history {
-        Some(index) =>
-            ( crate::list::filteri((|i, _| i < index), history),
-              crate::list::filteri((|i, _| i >= index), history) ),
-        None =>
-            // rows.ts hides by ID when the boundary is not
-// loaded, but index.tsx messagesFromRevert is []
-// then, so the RevertMessage count is 0 even when
-// loaded messages sort at/after the boundary.
-            ( crate::list::filter
-                (|message| crate::message::id(message) < revert.messageID)
-                history,
-              Vec::new() ),
+pub fn visible_history(tui: &crate::tui::State)
+        -> (Vec<crate::message::T>, Option<RevertInfo>) {
+    let mut session = tui.session.clone();
+    let history = crate::session::history(&mut session);
+    match &tui.session.revert {
+        None => (history, None),
+        Some(revert) => {
+            let cut = history.iter()
+                .position(|message| crate::message::id(message)
+                    == revert.messageID);
+            let (visible, reverted) = match cut {
+                Some(index) => (
+                    history.iter().take(index).cloned().collect(),
+                    history.iter().skip(index).cloned().collect()),
+                None => (
+                    // rows.ts hides by ID when the boundary is not
+                    // loaded, but index.tsx messagesFromRevert is []
+                    // then, so the RevertMessage count is 0 even when
+                    // loaded messages sort at/after the boundary.
+                    history.iter()
+                        .filter(|message| crate::message::id(message)
+                            < revert.messageID)
+                        .cloned().collect(),
+                    Vec::new()),
+            };
+            let count = reverted.iter().fold(0, |acc, message| match message {
+                crate::message::T::User { .. } => acc + 1,
+                _ => acc,
+            });
+            let files = revert.files.clone().unwrap_or_default().into_iter()
+                .filter_map(|file| match file {
+                    crate::json::Json::Object(fields) => {
+                        let string = |key: &str| -> String {
+                            match fields.iter().find(|(k, _)| k == key) {
+                                Some((_, crate::json::Json::String(value))) =>
+                                    value.clone(),
+                                _ => String::new(),
+                            }
+                        };
+                        let int = |key: &str| -> i64 {
+                            match fields.iter().find(|(k, _)| k == key) {
+                                Some((_, crate::json::Json::Number(value))) =>
+                                    int_of_float(
+                                        float_of_string_opt(value)
+                                            .unwrap_or(0.0)),
+                                _ => 0,
+                            }
+                        };
+                        Some((string("file"), string("status"),
+                            int("additions"), int("deletions")))
+                    }
+                    _ => None,
+                }).collect();
+            (visible, Some((count, files)))
         }
-      ;
-      let count =
-        crate::list::fold_left
-          (|acc, message|
-            match message { crate::message::user(_) => acc + 1, _ => acc })
-          0 reverted
-      ;
-      let files =
-        crate::option::value(revert.files) , Vec::new()
-        |> crate::list::filter_map((match arg0 {)
-             crate::json::object(fields) =>
-                 let string_ key =
-                   match crate::list::assoc_opt(key, fields) {
-                   Some(crate::json::string(value)) => value,
-                   _ => "",
-                   }
-                 ;
-                 let int_ key =
-                   match crate::list::assoc_opt(key, fields) {
-                   Some(crate::json::number(value)) =>
-                       int_of_float
-                         (crate::option::value((float_of_string_opt value))
-                            , 0.0),
-                   _ => 0,
-                   }
-                 ;
-                 Some
-                   ( string_ "file",
-                     string_ "status",
-                     int_ "additions",
-                     int_ "deletions" ),
-             _ => None),
-        }
-      ;
-      (visible, Some((count, files))),
-}}
-
-
+    }
 }
-pub fn revert_lines<T0, T1, T2, T4>(hovered_key: T0, color: T1, width: T2, tui: crate::tui::State, revert: T4) {
-  match revert {
-  None => Vec::new(),
-  Some((count, files)) =>
-      // RevertMessage hover: the app carries the panel under
-// the pointer as the bare "revert" transcript hover key
-      crate::tui_message::revert_message_lines(color) , tui.theme width
-        , (hovered_key = Some "revert") count files ()
+
+pub fn revert_lines(hovered_key: Option<String>, color: bool, width: i64,
+        tui: &crate::tui::State, revert: &Option<RevertInfo>) -> Vec<String> {
+    match revert {
+        None => Vec::new(),
+        Some((count, files)) =>
+            // RevertMessage hover: the app carries the panel under
+            // the pointer as the bare "revert" transcript hover key
+            crate::tui_message::revert_message_lines(color, &tui.theme,
+                "", hovered_key.as_deref() == Some("revert"), width,
+                *count, files),
+    }
+}
 
 // config.animations ?? true, carried on Tui.state; the minimal
 // UI tier also stills spinners (spinner.tsx fallback)
-}}
-
-
-pub fn animations_of(tui: crate::tui::State) {
-  tui.animations && !(crate::gc_policy::minimal_ui(()))
+pub fn animations_of(tui: &crate::tui::State) -> bool {
+    tui.animations && !crate::gc_policy::minimal_ui()
+}
 
 // routes/session rows.ts pendingPermissions +
 // useToolPermission: the viewed session's permission-blocked
 // tool part partitions out of its collapsed group; it paints
 // in the warning color unless autoaccept suppresses it (a
 // required ask still warns).
+pub fn pending_permission_tools(state: &State) -> Vec<(String, bool)> {
+    match &state.permission {
+        Some(pending) if pending.request.session_id
+                == crate::session::id(&state.app.tui.session) => {
+            match &pending.request.source {
+                Some(source) => vec![(source.id.clone(),
+                    !state.app.tui.auto || pending.request.required)],
+                None => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    }
 }
 
+// Shared CtxParams assembly for the transcript surfaces.
+pub fn ctx_params(color: bool, diff_view: Option<crate::tui_message::DiffView>,
+        diff_wrap: Option<crate::tui_message::DiffWrap>,
+        hovered_key: Option<String>,
+        find: Option<crate::tui_message::FindView>,
+        subagent_costs: Option<Vec<(String, f64)>>,
+        model_names: Option<Vec<(String, String, String)>>,
+        subagent_running: Option<Vec<String>>, directory: Option<String>,
+        terminal_width: Option<i64>,
+        session_label: Option<crate::tui_message::SessionLabel>,
+        copy_icons: bool, copied_id: Option<String>, width: i64,
+        state: &State) -> crate::tui_message::CtxParams {
+    let tui = &state.app.tui;
+    crate::tui_message::CtxParams {
+        color,
+        theme: Some(tui.theme.clone()),
+        thinking: if tui.thinking_show {
+            crate::tui_message::ThinkingMode::Show
+        } else {
+            crate::tui_message::ThinkingMode::Hide
+        },
+        tps: tui.tps_show,
+        turn_tokens: crate::tui_message::turn_tokens_of_string(
+            &tui.debug_turn_tokens),
+        expanded_reasoning: false,
+        expanded_groups: state.expanded_reasoning_groups.clone(),
+        markdown: markdown_of_tui(tui),
+        animations: Some(animations_of(tui)),
+        frame: state.frame / 2,
+        agent_colors: tui.agent_colors.clone(),
+        session_agent: tui.session.agent.clone()
+            .unwrap_or_else(|| "build".to_string()),
+        new_designs: tui.new_designs,
+        model_name: if tui.model_label != "" {
+            Some(tui.model_label.clone())
+        } else { None },
+        duration: None,
+        copy_icons,
+        copied_id,
+        diff_view,
+        diff_wrap,
+        pending: false,
+        verbosity: verbosity_of_tui(tui),
+        grouping: grouping_of_tui(tui),
+        compaction_fold: tui.compaction_fold,
+        hovered_key,
+        find,
+        subagent_costs: subagent_costs.unwrap_or_default(),
+        model_names: model_names.unwrap_or_default(),
+        subagent_running: subagent_running.unwrap_or_default(),
+        pending_tools: pending_permission_tools(state),
+        directory: match directory {
+            Some(_) => directory,
+            None => Some(tui.directory.clone()),
+        },
+        terminal_width,
+        session_label,
+        session_link_targets: false,
+        file_link: None,
+        file_link_targets: false,
+        width,
+    }
+}
 
-pub fn pending_permission_tools<T0>(state: T0) {
-  match state.permission {
-  | Some { request, _ }
-    if /*RT-TODO guard*/ request.session_id = crate::session::id(state.app.tui.session) -> (
-      match request.source {
-      Some(source) =>
-          [ (source.id, (!state.app.tui.auto) || request.required) ],
-      None => Vec::new()),
-      }
-  _ => Vec::new(),
-}}
-
-
-pub fn transcript_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(color: T0, diff_view: T1, diff_wrap: T2, hovered_key: T3, find: T4, subagent_costs: T5, model_names: T6, subagent_running: T7, directory: T8, terminal_width: T9, session_label: T10, width: T11, height: T12, state: T13) {
-  let width = max 1 width and height = max 1 height ;
-  let tui = state.app.tui ;
-  let color = crate::option::value(color) , tui.color_enabled ;
-  let history, revert = visible_history tui ;
-  if history == Vec::new() && revert == None && state.phase == Idle {
-    // home: logo + prompt, exactly the shell rendering
-    crate::tui::render_lines(color, width, height, tui)
-    |> crate::list::filteri((|i, _| i < max 0 (height - 6)))
-  } else {
-    crate::tui_message::render_messages(color) , tui.theme , tui.agent_colors
-      , (crate::option::value(tui.session.agent) , "build")
-      , tui.new_designs , (animations_of tui)
-      /*RT-TODO opt-label*/ model_name: 
-        (if tui.model_label != "" { Some tui.model_label } else { None)
-      , (if tui.thinking_show { crate::tui_message::show } else { Hide)
-      , (verbosity_of_tui tui) , (grouping_of_tui tui)
-      , (markdown_of_tui tui)
-      , tui.tps_show
-      , (crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens))
-      , state.expanded_reasoning_groups
-      , tui.compaction_fold ?hovered_key ?find ?subagent_costs
-      ?model_names ?subagent_running
-      , (pending_permission_tools state)
-      /*RT-TODO opt-label*/ directory: (match directory { Some _ as v => v, None => Some(tui.directory) })
-      , (state.frame / 2) ?diff_view ?diff_wrap ?terminal_width ?session_label width history
-    |> |history_lines|
-    crate::list::rev_append
-      (crate::list::rev
-         (history_lines /*RT-TODO append*/ + revert_lines ?hovered_key color width tui revert))
-      (match live_message_unsettled state history {
-       None => Vec::new(),
-       Some(message) =>
-           // live parts only; the agent/model footer settles
-// with the completed message
-           let lines =
-             crate::tui_message::message_lines(color) , tui.theme , tui.agent_colors,
-      }
-      , (crate::option::value(tui.session.agent) , "build")
-      , tui.new_designs , (animations_of tui)
-               , 
-                 (if tui.thinking_show { crate::tui_message::show } else { Hide)
-               , (verbosity_of_tui tui)
-               , (grouping_of_tui tui)
-               , (markdown_of_tui tui)
-               , (state.frame / 2) ?diff_view ?diff_wrap ?hovered_key ?find
-               ?subagent_costs ?model_names ?subagent_running
-               , (pending_permission_tools state)
-               /*RT-TODO opt-label*/ directory: (match directory { Some _ as v => v, None => Some(tui.directory)) ?terminal_width ?session_label width message }
-           ;
-           // no footer on a live (non-terminal) message and no
-// trailing spinner row: the only running animation
-// outside thinking/tool headers is the prompt footer
-// knight-rider (prompt/index.tsx)
-           lines)
+pub fn transcript_lines(color: Option<bool>,
+        diff_view: Option<crate::tui_message::DiffView>,
+        diff_wrap: Option<crate::tui_message::DiffWrap>,
+        hovered_key: Option<String>,
+        find: Option<crate::tui_message::FindView>,
+        subagent_costs: Option<Vec<(String, f64)>>,
+        model_names: Option<Vec<(String, String, String)>>,
+        subagent_running: Option<Vec<String>>, directory: Option<String>,
+        terminal_width: Option<i64>,
+        session_label: Option<crate::tui_message::SessionLabel>,
+        width: i64, height: i64, state: &State) -> Vec<String> {
+    let width = max(1, width);
+    let height = max(1, height);
+    let tui = &state.app.tui;
+    let color = color.unwrap_or(tui.color_enabled);
+    let (history, revert) = visible_history(tui);
+    if history.is_empty() && revert.is_none() && state.phase == Phase::Idle {
+        // home: logo + prompt, exactly the shell rendering
+        crate::tui::render_lines(Some(color), width, height, tui).into_iter()
+            .take(max(0, height - 6) as usize).collect()
+    } else {
+        let mut out = crate::tui_message::render_messages(
+            ctx_params(color, diff_view.clone(), diff_wrap.clone(),
+                hovered_key.clone(), find.clone(), subagent_costs.clone(),
+                model_names.clone(), subagent_running.clone(),
+                directory.clone(), terminal_width, None, false, None,
+                width, state),
+            &history);
+        out.extend(revert_lines(hovered_key.clone(), color, width, tui,
+            &revert));
+        if let Some(message) = live_message_unsettled(state, &history) {
+            // live parts only; the agent/model footer settles
+            // with the completed message
+            // no footer on a live (non-terminal) message and no
+            // trailing spinner row: the only running animation
+            // outside thinking/tool headers is the prompt footer
+            // knight-rider (prompt/index.tsx)
+            out.extend(crate::tui_message::message_lines(
+                ctx_params(color, diff_view, diff_wrap, hovered_key, find,
+                    subagent_costs, model_names, subagent_running, directory,
+                    terminal_width, session_label, false, None, width, state),
+                None, None, &message));
+        }
+        out
+    }
+}
 
 // Total transcript rows without concatenating every rendered
 // line: metrics/scrollbar ask per frame, and building the full
-// line list_ just to count it churned tens of MB on long
+// line list just to count it churned tens of MB on long
 // sessions. Same total as [transcript_lines] length.
-}
-
-
-}}}}
-pub fn transcript_total<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(color: T0, diff_view: T1, diff_wrap: T2, hovered_key: T3, find: T4, subagent_costs: T5, model_names: T6, subagent_running: T7, directory: T8, terminal_width: T9, session_label: T10, width: T11, height: T12, state: T13) {
-  let width = max 1 width and height = max 1 height ;
-  let tui = state.app.tui ;
-  let color = crate::option::value(color) , tui.color_enabled ;
-  let history, revert = visible_history tui ;
-  if history == Vec::new() && revert == None && state.phase == Idle {
-    crate::list::length
-      (crate::tui::render_lines(color, width, height, tui)
-      |> crate::list::filteri((|i, _| i < max 0 (height - 6))))
-  } else {
-    let hist_total, _, _ =
-      crate::tui_message::render_messages_window(color) , tui.theme , tui.agent_colors
-      , (crate::option::value(tui.session.agent) , "build")
-      , tui.new_designs , (animations_of tui)
-        /*RT-TODO opt-label*/ model_name: 
-          (if tui.model_label != "" { Some tui.model_label } else { None)
-        , (if tui.thinking_show { crate::tui_message::show } else { Hide)
-      , (verbosity_of_tui tui) , (grouping_of_tui tui)
-      , (markdown_of_tui tui)
-        , tui.tps_show
-        , (crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens))
-        , state.expanded_reasoning_groups
-        , tui.compaction_fold ?hovered_key ?find ?subagent_costs
-        ?model_names ?subagent_running
-        , (pending_permission_tools state)
-        /*RT-TODO opt-label*/ directory: (match directory { Some _ as v => v, None => Some(tui.directory) })
+pub fn transcript_total(color: Option<bool>,
+        diff_view: Option<crate::tui_message::DiffView>,
+        diff_wrap: Option<crate::tui_message::DiffWrap>,
+        hovered_key: Option<String>,
+        find: Option<crate::tui_message::FindView>,
+        subagent_costs: Option<Vec<(String, f64)>>,
+        model_names: Option<Vec<(String, String, String)>>,
+        subagent_running: Option<Vec<String>>, directory: Option<String>,
+        terminal_width: Option<i64>,
+        session_label: Option<crate::tui_message::SessionLabel>,
+        width: i64, height: i64, state: &State) -> i64 {
+    let width = max(1, width);
+    let height = max(1, height);
+    let tui = &state.app.tui;
+    let color = color.unwrap_or(tui.color_enabled);
+    let (history, revert) = visible_history(tui);
+    if history.is_empty() && revert.is_none() && state.phase == Phase::Idle {
+        crate::tui::render_lines(Some(color), width, height, tui).into_iter()
+            .take(max(0, height - 6) as usize).count() as i64
+    } else {
         // same copy-icons variant as the body window, or the
-// two calls evict each other's per-message cache
-// entries and re-render the whole history per frame
-        , true
-        , (state.frame / 2) ?diff_view ?diff_wrap ?terminal_width ?session_label width , 0 , (Some 0)
-        history
-    ;
-    let live_len =
-      match live_message_unsettled state history {
-      None => 0,
-      Some(message) =>
-          let lines =
-            crate::tui_message::message_lines(color) , tui.theme , tui.agent_colors,
-      }
-      , (crate::option::value(tui.session.agent) , "build")
-      , tui.new_designs , (animations_of tui)
-              , 
-                (if tui.thinking_show { crate::tui_message::show } else { Hide)
-              , (verbosity_of_tui tui)
-              , (grouping_of_tui tui)
-              , (markdown_of_tui tui)
-              , (state.frame / 2) ?diff_view ?diff_wrap ?hovered_key ?find
-               ?subagent_costs ?model_names ?subagent_running
-               , (pending_permission_tools state)
-               /*RT-TODO opt-label*/ directory: (match directory { Some _ as v => v, None => Some(tui.directory)) ?terminal_width ?session_label width message }
-          ;
-          crate::list::length(lines)
-    ;
-    hist_total
-    + crate::list::length((revert_lines ?hovered_key color width tui revert))
-    + live_len
+        // two calls evict each other's per-message cache
+        // entries and re-render the whole history per frame
+        let (hist_total, _, _) = crate::tui_message::render_messages_window(
+            ctx_params(color, diff_view.clone(), diff_wrap.clone(),
+                hovered_key.clone(), find.clone(), subagent_costs.clone(),
+                model_names.clone(), subagent_running.clone(),
+                directory.clone(), terminal_width, None, true, None,
+                width, state),
+            0, Some(0), &history);
+        let live_len = match live_message_unsettled(state, &history) {
+            None => 0,
+            Some(message) => crate::tui_message::message_lines(
+                ctx_params(color, diff_view, diff_wrap, hovered_key.clone(),
+                    find, subagent_costs, model_names, subagent_running,
+                    directory, terminal_width, session_label, false, None,
+                    width, state),
+                None, None, &message).len() as i64,
+        };
+        hist_total
+            + revert_lines(hovered_key, color, width, tui, &revert).len()
+                as i64
+            + live_len
+    }
+}
 
 // Windowed session body: [Tui.pad width ""] :: transcript,
 // sliced to [height] by [offset] (None = sticky bottom) and
 // padded when short. Only visible history lines are
 // concatenated, so frame cost stays flat as history grows.
-}
-
-
-}}}}
-pub fn transcript_body_window<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(color: T0, copied_id: T1, diff_view: T2, diff_wrap: T3, arg4: T4 /*RT-TODO pattern ?(pending_lines = [])*/, hovered_key: T5, find: T6, subagent_costs: T7, model_names: T8, subagent_running: T9, directory: T10, terminal_width: T11, session_label: T12, width: T13, height: T14, offset: T15, state: T16) {
-  let width = max 1 width and height = max 0 height ;
-  let tui = state.app.tui ;
-  let color = crate::option::value(color) , tui.color_enabled ;
-  let history, revert = visible_history tui ;
-  let live =
-    match live_message_unsettled state history {
-    None => Vec::new(),
-    Some(message) =>
-        let lines =
-          crate::tui_message::message_lines(color) , tui.theme , tui.agent_colors
-      , (crate::option::value(tui.session.agent) , "build")
-      , tui.new_designs , (animations_of tui)
-            , (if tui.thinking_show { crate::tui_message::show } else { Hide)
-      , (verbosity_of_tui tui) , (grouping_of_tui tui)
-      , (markdown_of_tui tui)
+pub fn transcript_body_window(color: Option<bool>, copied_id: Option<String>,
+        diff_view: Option<crate::tui_message::DiffView>,
+        diff_wrap: Option<crate::tui_message::DiffWrap>,
+        pending_lines: Option<Vec<String>>, hovered_key: Option<String>,
+        find: Option<crate::tui_message::FindView>,
+        subagent_costs: Option<Vec<(String, f64)>>,
+        model_names: Option<Vec<(String, String, String)>>,
+        subagent_running: Option<Vec<String>>, directory: Option<String>,
+        terminal_width: Option<i64>,
+        session_label: Option<crate::tui_message::SessionLabel>,
+        width: i64, height: i64, offset: Option<i64>,
+        state: &State) -> Vec<String> {
+    let width = max(1, width);
+    let height = max(0, height);
+    let pending_lines = pending_lines.unwrap_or_default();
+    let tui = &state.app.tui;
+    let color = color.unwrap_or(tui.color_enabled);
+    let (history, revert) = visible_history(tui);
+    let live = match live_message_unsettled(state, &history) {
+        None => Vec::new(),
+        Some(message) =>
             // braille spinners step on the original's 80ms
-// interval (component/spinner.tsx), the tick is
-// 40ms: frame/2, as transcript_lines/total -- the
-// raw tick spun the painted body at twice the
-// original speed and alternated the spinning
-// chunks' cache params against the geometry call
-            , (state.frame / 2) ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_costs
-            ?model_names ?subagent_running
-            , (pending_permission_tools state)
-            /*RT-TODO opt-label*/ directory: (match directory { Some _ as v => v, None => Some(tui.directory)) ?terminal_width ?session_label width message }
-        ;
-        lines,
-    }
-  ;
-  // ask for a window covering the whole body height from the
-// history, then merge the (small) live tail and re-slice:
-// total = 1 pad + history_total + live_len
-  let hist_total, hist_offset, hist_window =
-    crate::tui_message::render_messages_window(color) , tui.theme , tui.agent_colors
-      , (crate::option::value(tui.session.agent) , "build")
-      , tui.new_designs , (animations_of tui)
-      /*RT-TODO opt-label*/ model_name: 
-        (if tui.model_label != "" { Some tui.model_label } else { None)
-      , (if tui.thinking_show { crate::tui_message::show } else { Hide)
-      , (verbosity_of_tui tui) , (grouping_of_tui tui)
-      , (markdown_of_tui tui)
-      , tui.tps_show
-      , (crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens))
-      , state.expanded_reasoning_groups
-      , tui.compaction_fold ?hovered_key ?find ?subagent_costs
-      ?model_names ?subagent_running
-      , (pending_permission_tools state)
-      , (state.frame / 2)
-      , true ?copied_id ?diff_view ?diff_wrap
-      // must match transcript_total's directory: the render
-// cache params carry dir (tool paths render relative to
-// it), and a body window without it alternated params
-// with the geometry call every frame, missing the whole
-// history cache each time (0.1.191 frame regression)
-      /*RT-TODO opt-label*/ directory: (match directory { Some _ as v => v, None => Some(tui.directory) })
-      ?terminal_width ?session_label width , (height + crate::list::length(live))
-      , 
-        (match offset {
-         None => None,
-         Some(offset) => Some(max 0 (offset - 1))),
-        }
-      history
-  ;
-  let live =
-    revert_lines ?hovered_key color width tui revert /*RT-TODO append*/ + live /*RT-TODO append*/ + pending_lines
-  ;
-  let total = 1 + hist_total + crate::list::length(live) ;
-  let max_offset = max 0 (total - height) ;
-  let offset =
-    match offset {
-    None => max_offset,
-    Some(offset) => max 0 (min offset max_offset),
-    }
-  ;
-  // hist_window starts at max 0 (offset-1) clamped to its own
-// bottom; rebuild the exact slice from pad+window+live when
-// the window reaches the tail, else it is already exact
-  let assembled =
-    if offset == 0 { crate::tui::pad(width, "") /*RT-TODO cons*/ :: (hist_window /*RT-TODO append*/ + live)
-    } else { hist_window /*RT-TODO append*/ + live
-  ;
-  let drop =
-    if offset == 0 { 0
+            // interval (component/spinner.tsx), the tick is
+            // 40ms: frame/2, as transcript_lines/total -- the
+            // raw tick spun the painted body at twice the
+            // original speed and alternated the spinning
+            // chunks' cache params against the geometry call
+            crate::tui_message::message_lines(
+                ctx_params(color, diff_view.clone(), diff_wrap.clone(),
+                    hovered_key.clone(), find.clone(),
+                    subagent_costs.clone(), model_names.clone(),
+                    subagent_running.clone(), directory.clone(),
+                    terminal_width, None, false, None, width, state),
+                None, None, &message),
+    };
+    // ask for a window covering the whole body height from the
+    // history, then merge the (small) live tail and re-slice:
+    // total = 1 pad + history_total + live_len
+    let (hist_total, hist_offset, hist_window) =
+        crate::tui_message::render_messages_window(
+            ctx_params(color, diff_view, diff_wrap, hovered_key.clone(),
+                find, subagent_costs, model_names, subagent_running,
+                // must match transcript_total's directory: the render
+                // cache params carry dir (tool paths render relative to
+                // it), and a body window without it alternated params
+                // with the geometry call every frame, missing the whole
+                // history cache each time (0.1.191 frame regression)
+                directory, terminal_width, session_label, true, copied_id,
+                width, state),
+            height + live.len() as i64,
+            match offset {
+                None => None,
+                Some(offset) => Some(max(0, offset - 1)),
+            },
+            &history);
+    let mut live_all = revert_lines(hovered_key, color, width, tui, &revert);
+    live_all.extend(live);
+    live_all.extend(pending_lines);
+    let total = 1 + hist_total + live_all.len() as i64;
+    let max_offset = max(0, total - height);
+    let offset = match offset {
+        None => max_offset,
+        Some(offset) => max(0, min(offset, max_offset)),
+    };
+    // hist_window starts at max 0 (offset-1) clamped to its own
+    // bottom; rebuild the exact slice from pad+window+live when
+    // the window reaches the tail, else it is already exact
+    let assembled = if offset == 0 {
+        let mut out = vec![crate::tui::pad(width, "")];
+        out.extend(hist_window);
+        out.extend(live_all);
+        out
     } else {
-      // hist_window starts at hist_offset in history rows
-// (render_messages_window's clamped offset). The old
-// formula recomputed that start with the shadowed
-// [live] length (live tail + revert + pending/slack),
-// while the window was requested with height + live
-// tail only: drop came out short by the pending row
-// count P, visible rows shrank to height-P and the
-// rest padded blank -- P >= height (big steer paste,
-// revert panel, navigation slack) painted a black
-// waterfall with only composer/sidebar alive (user
-// screenshot 2026-12-30).
-      max 0 (offset - 1 - hist_offset)
-  ;
-  let visible =
-    assembled
-    |> crate::list::filteri((|i, _| i >= drop && i < drop + height))
-  ;
-  visible
-  /*RT-TODO append*/ + crate::list::init((max 0 (height - crate::list::length(visible))), (|_|)
-        crate::tui::pad(width, ""))
+        let mut out = hist_window;
+        out.extend(live_all);
+        out
+    };
+    let drop = if offset == 0 { 0 } else {
+        // hist_window starts at hist_offset in history rows
+        // (render_messages_window's clamped offset). The old
+        // formula recomputed that start with the shadowed
+        // [live] length (live tail + revert + pending/slack),
+        // while the window was requested with height + live
+        // tail only: drop came out short by the pending row
+        // count P, visible rows shrank to height-P and the
+        // rest padded blank -- P >= height (big steer paste,
+        // revert panel, navigation slack) painted a black
+        // waterfall with only composer/sidebar alive (user
+        // screenshot 2026-12-30).
+        max(0, offset - 1 - hist_offset)
+    };
+    let mut visible: Vec<String> = assembled.into_iter().enumerate()
+        .filter(|(i, _)| *i as i64 >= drop && (*i as i64) < drop + height)
+        .map(|(_, line)| line).collect();
+    let pad_count = max(0, height - visible.len() as i64);
+    for _ in 0..pad_count {
+        visible.push(crate::tui::pad(width, ""));
+    }
+    visible
 }
 
-
-}}}}}
-pub fn render_lines<T0, T1, T2, T3>(color: T0, width: T1, height: T2, state: T3) {
-  let width, height = crate::tui_util::clamp_terminal_size(width, height) ;
-  let tui = state.app.tui ;
-  let color = crate::option::value(color) , tui.color_enabled ;
-  match state.app.dialog {
-  Some(dialog) => crate::tui_dialog::render_lines(width, height, dialog),
-  None =>
-      let body = transcript_lines color width height state ;
-      let bottom =
-        match state.permission {
-        Some(_) => permission_lines color width state,
-        None =>
-            crate::tui::prompt_lines(color, width, tui)
-            /*RT-TODO append*/ + [
-                (if state.phase = Running {
-                   // prompt footer: spinner + interrupt left, the
-// indicator / commands cluster right
-                   let armed = state.interrupt_armed_at != None ,
-                   crate::tui::footer_line(color)
-                     , (!armed || width >= 80)
-                     , 
-                       ( crate::tui_message::interrupt_status_visible
-                           , (animations_of tui) armed,
-                         " "
-                          /*RT-TODO concat*/ +  crate::tui_message::knight_rider_line(color)
-                             , tui.theme
-                             , (animations_of tui)
-                             , state.frame
-                             , (crate::tui::agent_color(tui)) ()
-                          /*RT-TODO concat*/ +  " "
-                          /*RT-TODO concat*/ +  crate::tui_message::interrupt_hint(color)
-                             , tui.theme armed () )
-                     width tui
-                 } else { crate::tui::footer_line(color, width, tui)),
-              ],
+pub fn render_lines(color: Option<bool>, width: i64, height: i64,
+        state: &State) -> Vec<String> {
+    let (width, height) = crate::tui_util::clamp_terminal_size(width, height);
+    let tui = &state.app.tui;
+    let color = color.unwrap_or(tui.color_enabled);
+    match &state.app.dialog {
+        Some(dialog) => crate::tui_dialog::render_lines(width, height, dialog),
+        None => {
+            let body = transcript_lines(Some(color), None, None, None, None,
+                None, None, None, None, None, None, width, height, state);
+            let bottom = match &state.permission {
+                Some(_) => permission_lines(Some(color), None, None, None,
+                    None, None, None, width, state),
+                None => {
+                    let mut out = crate::tui::prompt_lines(Some(color), None,
+                        None, width, tui);
+                    out.push(if state.phase == Phase::Running {
+                        // prompt footer: spinner + interrupt left, the
+                        // indicator / commands cluster right
+                        let armed = state.interrupt_armed_at.is_some();
+                        let left = (
+                            crate::tui_message::interrupt_status_visible(
+                                animations_of(tui), armed),
+                            " ".to_string()
+                                + &crate::tui_message::knight_rider_line(
+                                    color, &tui.theme, animations_of(tui),
+                                    state.frame,
+                                    Some(crate::tui::agent_color(tui)))
+                                + " "
+                                + &crate::tui_message::interrupt_hint(
+                                    color, &tui.theme, armed));
+                        crate::tui::footer_line(Some(color), None, None, None,
+                            None, None, None, None, None, None,
+                            Some(!armed || width >= 80), None, None, None,
+                            None, Some(left), None, None, width, tui)
+                    } else {
+                        crate::tui::footer_line(Some(color), None, None, None,
+                            None, None, None, None, None, None, None, None,
+                            None, None, None, None, None, None, width, tui)
+                    });
+                    out
+                }
+            };
+            let body_height = max(0, height - bottom.len() as i64);
+            let len = body.len() as i64;
+            let mut body = if len > body_height {
+                body.into_iter().enumerate()
+                    .filter(|(i, _)| *i as i64 >= len - body_height)
+                    .map(|(_, line)| line).collect()
+            } else {
+                let mut body = body;
+                for _ in 0..(body_height - len) {
+                    body.push(crate::tui::pad(width, ""));
+                }
+                body
+            };
+            body.extend(bottom);
+            body
         }
-      ;
-      let body_height = max 0 (height - crate::list::length(bottom)) ;
-      let body =
-        let len = crate::list::length(body) ;
-        if len > body_height {
-          crate::list::filteri((|i, _| i >= len - body_height), body)
-        } else { body /*RT-TODO append*/ + crate::list::init((body_height - len), (|_| crate::tui::pad(width, "")))
-      ;
-      body /*RT-TODO append*/ + bottom,
-}}
-
-
-}}
-pub fn image_of_state<T0>(state: T0) {
-  crate::tui_notty::image_of_lines
-    , 
-      (crate::tui_notty::notty_color(state.app.tui.crate)::tui::theme::background_base)
-    , state.app.width , state.app.height
-    (render_lines , state.app.width , state.app.height state)
+    }
 }
 
-
-pub fn cursor_of_state<T0>(state: T0) {
-  if state.permission != None { None
-  } else { crate::tui_notty::cursor_of_app(state.app)
-
-// --- synchronous drive (mock transport in tests) ---
+pub fn image_of_state(state: &State) -> String {
+    crate::tui_notty::image_of_lines(
+        render_lines(None, state.app.width, state.app.height, state),
+        crate::tui_notty::notty_color(
+            state.app.tui.theme.background_base.clone()),
+        state.app.width, state.app.height)
 }
 
-
+pub fn cursor_of_state(state: &State) -> Option<(i64, i64)> {
+    if state.permission.is_some() { None }
+    else { crate::tui_notty::cursor_of_app(&state.app) }
 }
-pub struct Interrupted(); // RT-TODO: exception type_
-
-
-pub fn drive<T0, T1, T2, T3, T4, T5, T6>(arg0: T0 /*RT-TODO pattern ?(on_render = fun _ -> ())*/, arg1: T1 /*RT-TODO pattern ?(ask = fun _ -> (Permission.Reject, None))*/, arg2: T2 /*RT-TODO pattern ?(poll_interrupt = fun _ -> false)*/, arg3: T3 /*RT-TODO pattern ?(on_settle = fun _ -> ())*/, transport: T4, state: T5, prompt: T6) {
-  let state = (begin_turn state prompt) ;
-  on_render state;
-  let request = request_of_prompt state prompt ;
-  let interrupted = false ;
-  // Tool calls run concurrently and emit progress from their own
-// threads; the fold state serializes here.
-  let state_mutex = crate::mutex::create(()) ;
-  let with_state f =
-    crate::mutex::lock(state_mutex);
-    crate::fun::protect , (|| crate::mutex::unlock(state_mutex)) f
-  ;
-  let on_event event =
-    with_state (||
-        state:  on_turn_event state event;
-        on_render state;
-        if poll_interrupt state { {
-          interrupted:  true,
-          panic! /*RT-TODO raise*/ Interrupted
-        })
-  ;
-  // Permission asks during the turn go through the footer state;
-// transports/tool loops that need one call this via [ask].
-  let ask_with_footer permission_request =
-    with_state (||
-        state:  request_permission state permission_request;
-        on_render state);
-    let reply = ask permission_request ;
-    with_state (||
-        state:  { permission: None, ..state };
-        on_render state);
-    reply
-  ;
-  let result =
-    /*RT-TODO try*/ transport request on_event ask_with_footer
-    /*RT-TODO with*/
-    Interrupted => Err "interrupted"
-    crate::provider_transport::interrupted_stream =>
-        interrupted:  true;
-        Err "interrupted"
-  ;
-  if interrupted { {
-    state:  interrupt_turn state,
-    on_render state;
-    on_settle
-      (crate::option::value(state.turn_session) , state.app.tui.session);
-    (state, Err "interrupted")
-  }
-  } else {
-    match result {
-    Err(message) =>
-        let session =
-          crate::option::value(state.turn_session) , state.app.tui.session
-        ;
-        let state, _ = fail_turn state message ;
-        on_render state;
-        on_settle session;
-        (state, Err(message)),
-    Ok() =>
-        let session =
-          crate::option::value(state.turn_session) , state.app.tui.session
-        ;
-        let state, error = finish_turn state ;
-        // paint the final frame before the settle persist: a
-// slow save must not freeze the completed answer
-        on_render state;
-        on_settle session;
-        (match error {
-         Some(message) => (state, Err(message)),
-         None => (state, Ok()))
-
-// Adapt a Provider_transport stream to [transport]: the caller
-// builds the provider request (url/body/auth) from our [request],
-// so credentials never pass through this module.
-        },
-}}
-
-
-}}
-pub fn transport_of_provider<T0, T1, T2, T3, T4>(build: T0, stream: T1, prompt_request: T2, on_event: T3, _ask: T4) {
-  match stream (build prompt_request) on_event {
-  Ok(_) => Ok(),
-  Err(e : crate::provider_transport::error) =>
-      set_structured_error
-        (Some
-           (crate::message::normalize_error
-              {
-                crate::message::type_ = e.problem;
-             message:  e.message;
-             status:  e.status;
-             retryAfterMs: 
-               (match e.problem {
-                "quota" | "rate-limit" | "internal" => e.retry_after_ms,
-                _ => None);
-                response_body:  None;
-               }
-              }));
-      Err(e.message)
-
-// --- terminal run loop_ ---
-
-// Idle: block on terminal events. Submit starts a turn driven
-// synchronously; between stream events the keyboard is polled
-// non-blockingly so esc can arm/confirm the interrupt, and the
-// spinner frame advances per event. A turn with no events for a
-// long stretch therefore does not animate or take esc until the
-// next event arrives; the service-backed loop_ (SSE + select over
-// both fds) replaces this at the cli wiring segment.
-}}
 

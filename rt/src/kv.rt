@@ -236,11 +236,11 @@ pub mod leader_lease {
         pub ttl: i64,
     }
 
-    pub fn make(db: RtTodo, key: RtTodo, owner: RtTodo, ttl: RtTodo) {
-        LeaderLease { db, key, owner, ttl }
+    pub fn make(db: super::RtTodo, key: super::RtTodo, owner: super::RtTodo, ttl: super::RtTodo) {
+        T { db, key, owner, ttl }
     }
 
-    pub fn claim(lease: RtTodo, now: RtTodo) {
+    pub fn claim(lease: super::RtTodo, now: super::RtTodo) {
         {
             let value = crate::json::to_string(crate::json::Json::Object(vec![("owner", crate::json::Json::String(lease.owner)), ("until", crate::json::Json::Number(((now + lease.ttl)).to_string()))]));
             match crate::sqlite_store::exec(lease.db, format!("{}{}", "INSERT INTO kv (key, value, time_created, time_updated) VALUES (", format!("{}{}", vec![crate::sqlite_store::sql_text(lease.key), crate::sqlite_store::sql_text(value), (now).to_string(), (now).to_string()].join(&", "), format!("{}{}", ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated WHERE json_extract(kv.value, '$.owner') = ", format!("{}{}", crate::sqlite_store::sql_text(lease.owner), format!("{}{}", " OR json_extract(kv.value, '$.until') <= ", format!("{}{}", (now).to_string(), " RETURNING key;"))))))) {
@@ -250,7 +250,7 @@ pub mod leader_lease {
         }
     }
 
-    pub fn release(lease: RtTodo) {
+    pub fn release(lease: super::RtTodo) {
         { let _ = crate::sqlite_store::exec(lease.db, format!("{}{}", "DELETE FROM kv WHERE key = ", format!("{}{}", crate::sqlite_store::sql_text(lease.key), format!("{}{}", " AND json_extract(value, '$.owner') = ", format!("{}{}", crate::sqlite_store::sql_text(lease.owner), ";"))))); }
     }
 

@@ -4,667 +4,575 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn run_remote(endpoint: RtAny, options: Run_cmdOptions, sink: RtAny, directory: RtAny, piped: RtAny) -> RtAny {
+pub fn run_remote(endpoint: RtAny, options: crate::run_cmd::Options, sink: RtAny, directory: &str, piped: RtAny) -> RtAny {
       let base =
-        let url = endpoint.crate::service::url ;
-        if rt_string_length url > 0 && url[rt_string_length url - 1] = '/' then
-          rt_string_sub url 0 (rt_string_length url - 1)
-        else url
-      ;
+        let url = endpoint.url ;
+        if rt_string_length(url) > 0 && url[rt_string_length(url) - 1] == b'/' {
+          rt_string_sub(url, 0, (rt_string_length(url) - 1))
+        } else { url
+       } ;
       let headers =
-        crate::service::auth_headers endpoint
-        @ [ ("content-type", "application/json");
-            ("x-opencode-directory", directory) ]
+        rt_append(crate::service::auth_headers(endpoint), vec![ ("content-type", "application/json"),
+            ("x-opencode-directory", directory) ])
       ;
-      let request ~method_ path body =
-        let curl_argv _config =
-          [ "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; method_ ]
-          @ rt_list_concat_map
-              (fun (name, value) -> [ "-H"; name + ": " + value ])
-              headers
-          @ (match body with
-             | Some _ -> [ "--data-binary"; "@-" ]
-             | None -> [])
-          @ [ base + path ]
+      let request = |method_, path, body|
+        let curl_argv = |_config|
+          rt_append(rt_append(vec![ "curl", "-sS", "-i", "--max-time", "30", "-X", method_ ], rt_list_concat_map((|(name, value)| vec![ "-H", rt_cat(name, ": ") + value ]), headers)), rt_append((match body {
+              Some(_) => ( vec![ "--data-binary", "@-" ]
+             ),  None => ( vec![]) } ), [ base + path ]))
         ;
         match
-          crate::http_engine::request ~method_ url: (base + path) ~headers ~body
-            redirects: 0 ~curl_argv
-            deadline: (rt_unix_gettimeofday () + 30.0)
-            ()
-        with
-        | Error message ->
-            crate::debug_log::logf "run_remote %s %s error: %s" method_ path message;
+          crate::http_engine::request(method_, (base + path), headers, body, 0, curl_argv, (rt_unix_gettimeofday() + 30.0), ())
+        {
+         Err(message) => (
+            crate::debug_log::logf("run_remote %s %s error: %s", method_, path, message);
             None
-        | Ok collected -> ( crate_::debug_log::logf "run_remote %s %s raw_bytes=%d status=%d stderr=%s"
-              method_ path (rt_string_length collected.raw)
-              ( crate_::http_engine::exit_code collected.status) collected.stderr;
-            crate::debug_log::logf "run_remote raw=%S"
-              (rt_string_sub collected.raw 0
-                 (min 400 (rt_string_length collected.raw)));
-            match crate::http_engine::split_head collected.raw with
-            | Some (code, _headers, text) -> Some (code, text)
-            | None -> None)
-      ;
-      let json_request ~method_ path body =
-        match request ~method_ path body with
-        | Some (code, text) when code >= 200 && code < 300 ->
-            if rt_string_trim text = "" then Some crate::json::Null
-            else (match crate::json::parse text with Ok json -> Some json | Error _ -> None)
-        | _ -> None
-      ;
-      let data_of json =
-        match crate::json::find "data" json with Some data -> data | None -> json
-      ;
-      let error_message_of text =
-        match crate::json::parse text with
-        | Ok json -> (
-            let find_message value =
-              match crate::json::find "message" value with
-              | Some (crate::json::String message) -> Some message
-              | _ -> None
-            ;
-            match find_message (data_of json) with
-            | Some message -> message
-            | None -> (
-                match find_message json with
-                | Some message -> message
-                | None -> text))
-        | Error _ -> text
-      ;
+        ),  Ok(collected) => ( ( crate::debug_log::logf("run_remote %s %s raw_bytes=%d status=%d stderr=%s", method_, path, (rt_string_length(collected.raw)), ( crate::http_engine::exit_code(collected.status)), collected.stderr);
+            crate::debug_log::logf("run_remote raw=%S", (rt_string_sub(collected.raw, 0, (min 400 (rt_string_length(collected.raw))))));
+            match crate::http_engine::split_head(collected.raw) {
+             Some((code, _headers, text)) => ( Some((code, text))
+            ),  None => ( None) } )
+      ) } ;
+      let json_request = |method_, path, body|
+        match request ~method_ path body {
+         Some((code, text)) if code >= 200 && code < 300 => (
+            if rt_string_trim(text) == "" { Some(crate::json::Null)
+            } else { (match crate::json::parse(text) { Ok(json) -> Some(json),  Err(_) => ( None) } )
+        )  }  _ => ( None
+      ) } ;
+      let data_of = |json|
+        match crate::json::find("data", json) { Some(data), -> data  None => ( json
+      ) } ;
+      let error_message_of = |text|
+        match crate::json::parse(text) {
+         Ok(json) => ( (
+            let find_message = |value|
+              match crate::json::find("message", value) {
+               Some(crate::json::String(message)) => ( Some(message)
+              ),  _ => ( None
+            ) } ;
+            match find_message (data_of json) {
+             Some(message) => ( message
+            ),  None => ( (
+                match find_message json {
+                 Some(message) => ( message
+                ),  None => ( text) } )) } )
+        ),  Err(_) => ( text
+      ) } ;
       /* A mutating call whose failure message must surface (session
          create/update, switchAgent/switchModel, fork). */
-      let call ~method_ path body =
-        match request ~method_ path body with
-        | Some (code, text) when code >= 200 && code < 300 ->
-            if rt_string_trim text = "" then Ok crate::json::Null
-            else (
-              match crate::json::parse text with
-              | Ok json -> Ok (data_of json)
-              | Error _ -> Ok crate::json::Null)
-        | Some (_, text) -> Error (error_message_of text)
-        | None -> Error "request failed"
-      ;
-      let fail ?session_id ?error message =
-        crate::run_cmd::report_error ~sink format: options.crate::run_cmd::format ?session_id
-          ?error message;
+      let call = |method_, path, body|
+        match request ~method_ path body {
+         Some((code, text)) if code >= 200 && code < 300 => (
+            if rt_string_trim(text) == "" { Ok(crate::json::Null)
+            } else { (
+              match crate::json::parse(text) {
+               Ok(json) => ( Ok(data_of json)
+              ),  Err(_) => ( Ok(crate::json::Null)) } )
+        )  }  Some((_, text)) => ( Err(error_message_of text)
+        ),  None => ( Err("request failed")
+      ) } ;
+      let fail = |session_id, error, message|
+        crate::run_cmd::report_error(sink, options.format, Some(session_id), Some(error), message);
         1
       ;
-      let string_field name json =
-        match crate::json::find name json with
-        | Some (crate::json::String value) -> Some value
-        | _ -> None
-      ;
-      match crate::run_cmd::prepare_message options piped with
-      | Error message -> fail message
-      | Ok message -> (
-          match crate::run_cmd::prepare_files ~directory options.crate::run_cmd::files with
-          | Error message -> fail message
-          | Ok file_parts ->
+      let string_field = |name, json|
+        match crate::json::find(name, json) {
+         Some(crate::json::String(value)) => ( Some(value)
+        ),  _ => ( None
+      ) } ;
+      match crate::run_cmd::prepare_message(options, piped) {
+       Err(message) => ( fail message
+      ),  Ok(message) => ( (
+          match crate::run_cmd::prepare_files(directory, options.files) {
+           Err(message) => ( fail message
+          ),  Ok(file_parts) => (
               let prompt_text =
-                rt_string_concat "\n\n"
-                  (message
-                  :: rt_list_filter_map
-                       (function
-                         | crate::run_cmd::Text_file text -> Some text
-                         | crate::run_cmd::Attachment _ -> None)
-                       file_parts)
+                rt_string_concat("\n\n", (message
+                  :: rt_list_filter_map((|__rt_match| match __rt_match {  crate::run_cmd::Text_file(text) => ( Some(text)
+                         ),  crate::run_cmd::Attachment(_) => ( None) } ), file_parts)))
               ;
               let files =
-                rt_list_filter_map
-                  (function
-                    | crate::run_cmd::Attachment { uri; name } ->
-                        Some
-                          (crate::json::Object
-                             [ ("uri", crate::json::String uri);
-                               ("name", crate::json::String name) ])
-                    | crate::run_cmd::Text_file _ -> None)
-                  file_parts
+                rt_list_filter_map((|__rt_match| match __rt_match {  crate::run_cmd::Attachment { uri; name } => (
+                        Some((crate::json::Object(vec![ ("uri", crate::json::String(uri)),
+                               ("name", crate::json::String(name)) ])))
+                    ),  crate::run_cmd::Text_file(_) => ( None) } ), file_parts)
               ;
               let model_result =
-                match options.crate::run_cmd::model with
-                | None | Some "" -> Ok None
-                | Some value -> (
-                    match crate::model_ref::parse value with
-                    | RtRef<Ok> -> Ok (RtRef<Some>)
-                    | Error message -> Error message)
-              ;
-              match model_result with
-              | Error message -> fail message
-              | Ok model_ref ->
+                match options.model {
+                ),  None | Some("") => ( Ok(None)
+                ) ),  Some(value) => ( (
+                    match crate::model_ref::parse(value) {
+                     RtRef<Ok> => ( Ok(RtRef<Some>)
+                    ),  Err(message) => ( Err(message)) } )
+              ) } ;
+              match model_result {
+              ),  Err(message) => ( fail message
+              ) ),  Ok(model_ref) => (
               let model_json =
-                match model_ref with
-                | None -> None
-                | RtRef<Some> ->
-                    Some
-                      (crate::json::Object
-                         ([ ("providerID", crate::json::RtRef<String>.crate::model_ref::provider_id);
-                            ("id", crate::json::RtRef<String>.crate::model_ref::model_id) ]
-                         @
-                         RtRef<match>.crate::model_ref::variant with
-                         | Some variant -> [ ("variant", crate::json::String variant) ]
-                         | None -> []))
-              ;
+                match model_ref {
+                ) ),  None => ( None
+                ) ) ),  RtRef<Some> => (
+                    Some((crate::json::Object((rt_append(vec![ ("providerID", crate::json::RtRef<String>.provider_id),
+                            ("id", crate::json::RtRef<String>.model_id) ], RtRef)<match>.variant {
+                          Some(variant) => ( [ ("variant", crate::json::String(variant)) ]
+                         ),  None => ( vec![]) } ))))
+              ) } ) } ;
               /* session-target.ts resolveSessionTarget: --session
                  resumes or creates with that id, --continue takes
                  the newest root non-archived session in this
                  directory, --fork copies the resolved session. */
-              let create_session ?id () =
+              let create_session ?id() =
                 let payload =
-                  crate::json::Object
-                    ((match id with
-                      | Some id -> [ ("id", crate::json::String id) ]
-                      | None -> [])
-                    @ [ ("location",
-                         crate::json::Object
-                           [ ("directory", crate::json::String directory) ]) ]
-                    @ (match options.crate::run_cmd::agent with
-                       | Some agent -> [ ("agent", crate::json::String agent) ]
-                       | None -> [])
-                    @ (match model_json with
-                       | Some model -> [ ("model", model) ]
-                       | None -> []))
+                  crate::json::Object((rt_append(rt_append((match id {
+                       Some(id) => ( [ ("id", crate::json::String(id)) ]
+                      ),  None => ( vec![]) } ), [ ("location",
+                         crate::json::Object([ ("directory", crate::json::String(directory)) ])) ]), rt_append((match options.agent {
+                        Some(agent) => ( [ ("agent", crate::json::String(agent)) ]
+                       ),  None => ( vec![]) } ), (match model_json {
+                        Some(model) => ( [ ("model", model) ]
+                       ),  None => ( vec![]) } )))))
                 ;
                 match
                   call method_: "POST" "/api/session"
-                    (Some ( crate_::json::to_string payload))
-                with
-                | Ok json -> (
-                    match string_field "id" json with
-                    | Some id -> Ok (id, false)
-                    | None -> Error "Session not found")
-                | Error message -> Error message
-              ;
-              let get_session id =
-                match json_request method_: "GET" ("/api/session/" + id) None with
-                | Some json -> Some (data_of json)
-                | None -> None
-              ;
-              let fork_session id =
+                    (Some( crate::json::to_string(payload)))
+                {
+                ),  Ok(json) => ( (
+                    match string_field "id" json {
+                     Some(id) => ( Ok((id, false))
+                    ),  None => ( Err("Session not found")) } )
+                ) ),  Err(message) => ( Err(message)
+              ) } ;
+              let get_session = |id|
+                match json_request method_: "GET" (rt_cat("/api/session/", id)) None {
+                ),  Some(json) => ( Some(data_of json)
+                ) ),  None => ( None
+              ) } ;
+              let fork_session = |id|
                 match
-                  call method_: "POST" ("/api/session/" + id + "/fork")
-                    (Some "{}")
-                with
-                | Ok json -> (
-                    match string_field "id" json with
-                    | Some forked -> Ok (forked, true)
-                    | None -> Error "Session not found")
-                | Error _ -> Error "Session not found"
-              ;
+                  call method_: "POST" (rt_cat(rt_cat("/api/session/", id), "/fork"))
+                    (Some("{}"))
+                {
+                ),  Ok(json) => ( (
+                    match string_field "id" json {
+                     Some(forked) => ( Ok((forked, true))
+                    ),  None => ( Err("Session not found")) } )
+                ) ),  Err(_) => ( Err("Session not found")
+              ) } ;
               let target_result =
-                match options.crate::run_cmd::session with
-                | Some session_id
-                  when rt_string_length session_id < 3
-                       || rt_string_sub session_id 0 3 != "ses" ->
-                    Error
-                      (format!
+                match options.session {
+                )  Some(session_id)
+                  if rt_string_length(session_id) < 3
+                       || rt_string_sub(session_id, 0, 3) != "ses" => (
+                    Err((format!
                          "Expected a string starting with \"ses\"\n  at \
                           [\"%s\"]"
-                         (if session_id = "" then "id" else "sessionID"))
-                | Some session_id -> (
-                    match get_session session_id with
-                    | Some _ ->
-                        if options.crate::run_cmd::fork then fork_session session_id
-                        else Ok (session_id, true)
-                    | None ->
-                        if options.crate::run_cmd::fork then Error "Session not found"
-                        else create_session id: session_id ())
+                         (if session_id == "" { "id" } else { "sessionID" } )))
+                | Some(session_id) -> (
+                    match get_session session_id {
+                     Some(_) => (
+                        if options.fork { fork_session session_id
+                        } else { Ok((session_id, true))
+                    )  }  None => (
+                        if options.fork { Err("Session not found")
+                        } else { create_session id: session_id()) }  } )
                 | None ->
-                    if options.crate::run_cmd::continue_ then
+                    if options.continue_ {
                       let latest =
                         match
                           json_request method_: "GET"
                             "/api/session?limit=50&order=desc" None
-                        with
-                        | Some json -> (
-                            match data_of json with
-                            | crate::json::Array sessions ->
-                                rt_list_find_map
-                                  (fun session ->
+                        {
+                         Some(json) => ( (
+                            match data_of json {
+                             crate::json::Array(sessions) => (
+                                rt_list_find_map((|session|
                                     let root =
-                                      match crate::json::find "parentID" session with
-                                      | None | Some crate::json::Null -> true
-                                      | _ -> false
-                                    ;
+                                      match crate::json::find("parentID", session) {
+                                       None | Some(crate::json::Null) => ( true
+                                      ),  _ => ( false
+                                    ) } ;
                                     let archived =
-                                      match crate::json::find "time" session with
-                                      | Some time ->
-                                          crate::json::find "archived" time != None
-                                          && crate::json::find "archived" time
-                                             != Some crate::json::Null
-                                      | None -> false
-                                    ;
+                                      match crate::json::find("time", session) {
+                                       Some(time) => (
+                                          crate::json::find("archived", time) != None
+                                          && crate::json::find("archived", time),
+                                             != Some(crate::json::Null)
+                                      ),  None => ( false
+                                    ) } ;
                                     let here =
-                                      match crate::json::find "location" session with
-                                      | Some location ->
+                                      match crate::json::find("location", session) {
+                                       Some(location) => (
                                           string_field "directory" location
-                                          = Some directory
-                                      | None -> false
-                                    ;
-                                    if root && not archived && here then
+                                          = Some(directory)
+                                      ),  None => ( false
+                                    ) } ;
+                                    if root && not archived && here {
                                       string_field "id" session
-                                    else None)
-                                  sessions
-                            | _ -> None)
-                        | None -> None
-                      ;
-                      match latest with
-                      | Some id ->
-                          if options.crate::run_cmd::fork then fork_session id
-                          else Ok (id, true)
-                      | None -> create_session ()
-                    else create_session ()
-              ;
-              match target_result with
-              | Error message -> fail message
-              | Ok (session_id, resume) ->
+                                    } else { None } ), sessions)
+                            ),  _ => ( None) } )
+                        ),  None => ( None
+                      ) } ;
+                      match latest {
+                       Some(id) => (
+                          if options.fork { fork_session id
+                          } else { Ok((id, true))
+                      )  }  None => ( create_session()
+                    else create_session()
+              ) } ;
+              match target_result {
+               Err(message) => ( fail message
+              ),  Ok((session_id, resume)) => (
                   /* run.ts: title only for a fresh session (empty
                      --title falls back to the message head), archived
                      for a fresh session or a fork, before the prompt. */
                   let title =
-                    crate::run_cmd::title_update options ~resume ~message
+                    crate::run_cmd::title_update(options, resume, message)
                   ;
                   let archived =
-                    crate::run_cmd::archived_update options ~resume
+                    crate::run_cmd::archived_update(options, resume)
                   ;
                   let updated =
-                    if title = None && not archived then Ok ()
-                    else
+                    if title == None && not archived { Ok()
+                    } else {
                       let payload =
-                        crate::json::Object
-                          ((match title with
-                            | Some title -> [ ("title", crate::json::String title) ]
-                            | None -> [])
-                          @ if archived then [ ("archived", crate::json::Bool true) ]
-                            else [])
+                        crate::json::Object(((match title {
+                             Some(title) => ( [ ("title", crate::json::String(title)) ]
+                            ),  None => ( vec![]) } )
+                          @ if archived { [ ("archived", crate::json::Bool true) ]
+                            } else { vec![] } ))
                       ;
                       match
-                        call method_: "PATCH" ("/api/session/" + session_id)
-                          (Some ( crate_::json::to_string payload))
-                      with
-                      | Ok _ -> Ok ()
-                      | Error message -> Error message
-                  ;
-                  match updated with
-                  | Error message -> fail ~session_id message
-                  | Ok () ->
-                  let message_id = crate::message::create_id () ;
+                        call method_: "PATCH" (rt_cat("/api/session/", session_id))
+                          (Some( crate::json::to_string(payload)))
+                      {
+                      )  }  Ok(_) => ( Ok()
+                      ) ),  Err(message) => ( Err(message)
+                  ) } ;
+                  match updated {
+                  ),  Err(message) => ( fail ~session_id message
+                  ) ),  Ok() => (
+                  let message_id = crate::message::create_id() ) } ;
                   let payload =
-                    crate::json::Object
-                      [ ("id", crate::json::String message_id);
-                        ("text", crate::json::String prompt_text);
-                        ("files", crate::json::Array files);
-                        ("delivery", crate::json::String "steer") ]
+                    crate::json::Object(vec![ ("id", crate::json::String(message_id)),
+                        ("text", crate::json::String(prompt_text)),
+                        ("files", crate::json::Array(files)),
+                        ("delivery", crate::json::String("steer")) ])
                   ;
                   /* noninteractive.ts lifecycle: switchAgent, then
                      switchModel, then admit the prompt. */
-                  let switch path body =
-                    match call method_: "POST" path (Some ( crate_::json::to_string body)) with
-                    | Ok _ -> Ok ()
-                    | Error message -> Error message
-                  ;
+                  let switch = |path, body|
+                    match call method_: "POST" path (Some( crate::json::to_string(body))) {
+                    ),  Ok(_) => ( Ok()
+                    ) ),  Err(message) => ( Err(message)
+                  ) } ;
                   let switched =
-                    match options.crate::run_cmd::agent with
-                    | Some agent ->
+                    match options.agent {
+                    ),  Some(agent) => (
                         switch
-                          ("/api/session/" + session_id + "/agent")
-                          (crate::json::Object [ ("agent", crate::json::String agent) ])
-                    | None -> Ok ()
-                  ;
+                          (rt_cat(rt_cat("/api/session/", session_id), "/agent"))
+                          (crate::json::Object([ ("agent", crate::json::String(agent)) ]))
+                    ) ),  None => ( Ok()
+                  ) } ;
                   let switched =
-                    match (switched, model_json) with
-                    | Ok (), Some model ->
+                    match (switched, model_json) {
+                    ),  Ok(), Some(model) => (
                         switch
-                          ("/api/session/" + session_id + "/model")
-                          (crate::json::Object [ ("model", model) ])
-                    | result, _ -> result
-                  ;
-                  (match switched with
-                   | Error message -> fail ~session_id message
-                   | Ok () -> (
+                          (rt_cat(rt_cat("/api/session/", session_id), "/model"))
+                          (crate::json::Object([ ("model", model) ]))
+                    ) ),  result, _ => ( result
+                  ) } ;
+                  (match switched {
+                    Err(message) => ( fail ~session_id message
+                   ),  Ok() => ( (
                   match
                      json_request method_: "POST"
-                       ("/api/session/" + session_id + "/prompt")
-                       (Some ( crate_::json::to_string payload))
-                   with
-                   | None -> fail ~session_id "Prompt was not promoted"
-                   | Some admission ->
+                       (rt_cat(rt_cat("/api/session/", session_id), "/prompt"))
+                       (Some( crate::json::to_string(payload)))
+                   {
+                    None => ( fail ~session_id "Prompt was not promoted"
+                   ),  Some(admission) => (
                        /* noninteractive.ts: jobs this prompt started are
                           those started at/after the admission time;
                           older ones belong to someone else. */
                        let since_ms =
                          let admitted =
                            match
-                             rt_option_bind
-                               ( crate_::json::find "time" (data_of admission))
-                               ( crate_::json::find "created")
-                           with
-                           | Some (crate::json::Number text) ->
-                               float_of_string_opt text
-                           | _ -> None
-                         ;
-                         rt_option_value admitted
-                           default: (rt_unix_gettimeofday () * 1000.)
+                             rt_option_bind(( crate::json::find("time", (data_of admission))), ( crate::json::find("created")))
+                           {
+                           ),  Some(crate::json::Number(text)) => (
+                               rt_float_of_string_opt(text)
+                           ) ),  _ => ( None
+                         ) } ;
+                         rt_option_value(admitted, (rt_unix_gettimeofday() * 1000.))
                        ;
-                       let replied = rt_hashtbl_create 8 ;
-                       let rendered = rt_hashtbl_create 8 ;
-                       let emit type_ timestamp data =
-                         match options.crate::run_cmd::format with
-                         | crate::run_cmd::Default -> false
-                         | crate::run_cmd::Json ->
-                             sink.crate::run_cmd::stdout
-                               ( crate_::run_cmd::json_line
-                                  (("type", crate::json::String type_)
-                                  :: ("timestamp", crate::json::Number timestamp)
-                                  :: ("sessionID", crate::json::String session_id)
-                                  :: data));
+                       let replied = rt_hashtbl_create(8) ;
+                       let rendered = rt_hashtbl_create(8) ;
+                       let emit = |type_, timestamp, data|
+                         match options.format {
+                         ),  [crate, run_cmd, Default @ ..] => ( false
+                         ) ),  [crate, run_cmd, Json @ ..] => (
+                             sink.stdout
+                               ( crate::run_cmd::json_line((rt_cons(rt_cons(("type", crate::json::String(type_)), ("timestamp", crate::json::Number(timestamp))), rt_cons(("sessionID", crate::json::String(session_id)), data)))));
                              true
-                       ;
-                       let number_text = function
-                         | Some (crate::json::Number text) -> text
-                         | _ -> crate::i64::to_string ( crate_::message::now_ms ())
-                       ;
-                       let part_id message_id suffix =
+                       ) } ;
+                       let number_text = |__rt_match| match __rt_match { ),  Some(crate::json::Number(text)) => ( text
+                         ) ),  _ => ( crate::i64::to_string(( crate::message::now_ms()))
+                       ) } ;
+                       let part_id = |message_id, suffix|
                          let base =
                            if
-                             rt_string_length message_id > 4
-                             && rt_string_sub message_id 0 4 = "msg_"
-                           then
-                             rt_string_sub message_id 4
-                               (rt_string_length message_id - 4)
-                           else message_id
-                         ;
-                         "prt_" + base + "_" + suffix
+                             rt_string_length(message_id) > 4
+                             && rt_string_sub(message_id, 0, 4) == "msg_"
+                           {
+                             rt_string_sub(message_id, 4, (rt_string_length(message_id) - 4))
+                           } else { message_id
+                          } ;
+                         rt_cat("prt_", base) + rt_cat("_", suffix)
                        ;
                        /* noninteractive.ts renderer.reconcile over one
                           settled assistant message. */
-                       let render_message m =
+                       let render_message = |m|
                          let mid =
-                           rt_option_value (string_field "id" m) default: ""
+                           rt_option_value((string_field "id" m), "")
                          ;
-                         if mid = "" || rt_hashtbl_mem rendered mid then ()
-                         else {
-                           rt_hashtbl_replace rendered mid ();
-                           let time = crate::json::find "time" m ;
+                         if mid == "" || rt_hashtbl_mem(rendered, mid) { ()
+                         } else { {
+                           rt_hashtbl_replace(rendered, mid, ());
+                           let time = crate::json::find("time", m) ;
                            let created =
                              number_text
-                               (rt_option_bind time ( crate_::json::find "created"))
+                               (rt_option_bind(time, ( crate::json::find("created"))))
                            ;
                            let completed =
-                             match rt_option_bind time ( crate_::json::find "completed") with
-                             | Some _ as value -> number_text value
-                             | None -> created
-                           ;
-                           let snapshot_field key =
-                             match crate::json::find "snapshot" m with
-                             | Some snapshot -> (
-                                 match crate::json::find key snapshot with
-                                 | Some value -> [ ("snapshot", value) ]
-                                 | None -> [])
-                             | None -> []
-                           ;
+                             match rt_option_bind(time, ( crate::json::find("completed"))) {
+                              Some(_), as value => ( number_text value
+                             ),  None => ( created
+                           ) } ;
+                           let snapshot_field = |key|
+                             match crate::json::find("snapshot", m) {
+                              Some(snapshot) => ( (
+                                 match crate::json::find(key, snapshot) {
+                                  Some(value) => ( [ ("snapshot", value) ]
+                                 ),  None => ( vec![]) } )
+                             ),  None => ( vec![]
+                           ) } ;
                            let step_start =
-                             crate::json::Object
-                               ([ ("id",
-                                   crate::json::String (part_id mid "step-start"));
-                                  ("sessionID", crate::json::String session_id);
-                                  ("messageID", crate::json::String mid);
-                                  ("type", crate::json::String "step-start") ]
-                               @ snapshot_field "start")
+                             crate::json::Object((rt_append(vec![ ("id",
+                                   crate::json::String((part_id mid "step-start"))),
+                                  ("sessionID", crate::json::String(session_id)),
+                                  ("messageID", crate::json::String(mid)),
+                                  ("type", crate::json::String("step-start")) ], snapshot_field) "start"))
                            ;
                            if not (emit "step_start" created [ ("part", step_start) ])
-                           then {
+                           { {
                              let agent =
-                               rt_option_value (string_field "agent" m)
-                                 default: 
-                                   (rt_option_value options.crate::run_cmd::agent
-                                      default: "build")
+                               rt_option_value((string_field "agent" m), (rt_option_value(options.agent, "build")))
                              ;
                              let model =
-                               match crate::json::find "model" m with
-                               | Some model ->
-                                   rt_option_value (string_field "id" model)
-                                     default: ""
-                               | None -> (
-                                   match model_ref with
-                                   | RtRef<Some> -> ref.crate::model_ref::model_id
-                                   | None -> "")
-                             ;
-                             sink.crate::run_cmd::stderr
-                               ("\n> " + agent + " · " + model + "\n\n")
-                           };
-                           let ordinals = rt_hashtbl_create 4 ;
-                           let next_ordinal kind =
+                               match crate::json::find("model", m) {
+                                Some(model) => (
+                                   rt_option_value((string_field "id" model), "")
+                               ),  None => ( (
+                                   match model_ref {
+                                    RtRef<Some> => ( ref.model_id
+                                   ),  None => ( "") } )
+                             ) } ;
+                             sink.stderr
+                               (rt_cat("\n> ", agent) + rt_cat(rt_cat(" · ", model), "\n\n"))
+                           } } ;
+                           let ordinals = rt_hashtbl_create(4) ;
+                           let next_ordinal = |kind|
                              let n =
-                               rt_option_value (rt_hashtbl_find_opt ordinals kind)
-                                 default: 0
+                               rt_option_value((rt_hashtbl_find_opt(ordinals, kind)), 0)
                              ;
-                             rt_hashtbl_replace ordinals kind (n + 1);
+                             rt_hashtbl_replace(ordinals, kind, (n + 1));
                              n
                            ;
-                           let render_text kind item =
-                             if kind = "reasoning" && not options.crate::run_cmd::thinking
-                             then ()
-                             else
+                           let render_text = |kind, item|
+                             if kind == "reasoning" && not options.thinking
+                             { ()
+                             } else {
                                let text =
-                                 rt_option_value (string_field "text" item)
-                                   default: ""
+                                 rt_option_value((string_field "text" item), "")
                                ;
                                let ordinal = next_ordinal kind ;
-                               if text = "" then ()
-                               else
+                               if text == "" { ()
+                               } else {
                                  let part =
-                                   crate::json::Object
-                                     ([ ("id",
-                                         crate::json::String
-                                           (part_id mid
-                                              (kind + "-"
-                                              + string_of_int ordinal)));
-                                        ("sessionID", crate::json::String session_id);
-                                        ("messageID", crate::json::String mid);
-                                        ("type", crate::json::String kind);
-                                        ("text", crate::json::String text) ]
-                                     @ (if kind = "reasoning" then
+                                   crate::json::Object((rt_append(rt_append(vec![ ("id",
+                                         crate::json::String((part_id mid
+                                              (rt_cat(kind, "-")
+                                              + rt_string_of_int(ordinal))))),
+                                        ("sessionID", crate::json::String(session_id)),
+                                        ("messageID", crate::json::String(mid)),
+                                        ("type", crate::json::String(kind)),
+                                        ("text", crate::json::String(text)) ], (if kind == "reasoning" {
                                           [ ("metadata",
-                                             rt_option_value
-                                               ( crate_::json::find "native" item)
-                                               default: crate::json::Null) ]
-                                        else [])
-                                     @ [ ("time",
-                                          crate::json::Object
-                                            [ ("start", crate::json::Number created);
-                                              ("end", crate::json::Number completed) ]) ])
+                                             rt_option_value(( crate::json::find("native", item)), crate::json::Null)) ]
+                                        } else { vec![] } )), [ ("time",
+                                          crate::json::Object(vec![ ("start", crate::json::Number(created)),
+                                              ("end", crate::json::Number(completed)) ])) ])))
                                  ;
-                                 if emit kind completed [ ("part", part) ] then ()
-                                 else
-                                   let trimmed = rt_string_trim text ;
-                                   if trimmed != "" then
+                                 if emit kind completed [ ("part", part) ] { ()
+                                 } else {
+                                   let trimmed = rt_string_trim(text) ;
+                                   if trimmed != "" {
                                      let line =
-                                       if kind = "text" then trimmed
-                                       else "Thinking: " + trimmed
-                                     ;
-                                     if not sink.crate::run_cmd::is_tty then
-                                       sink.crate::run_cmd::stdout (line + "\n")
-                                     else
-                                       sink.crate::run_cmd::stderr
-                                         ("\n"
-                                         + (if kind = "text" then line
-                                            else
-                                              crate::run_cmd::text_dim + "\x1b[3m" + line
-                                              + "\x1b[0m" + crate::run_cmd::text_normal)
-                                         + "\n\n")
-                           ;
-                           let render_tool item =
+                                       if kind == "text" { trimmed
+                                       } else { rt_cat("Thinking: ", trimmed)
+                                      } ;
+                                     if not sink.is_tty {
+                                       sink.stdout (rt_cat(line, "\n"))
+                                     } else {
+                                       sink.stderr
+                                         (rt_cat(rt_cat("\n", (if kind == "text" { line
+                                            } else {
+                                              rt_cat(crate::run_cmd::text_dim, "\x1b[3m") + rt_cat(line, "\x1b[0m") + crate::run_cmd::text_normal } )), "\n\n"))
+                            }  }  }  }  } ;
+                           let render_tool = |item|
                              let tool_id =
-                               rt_option_value (string_field "id" item) default: ""
+                               rt_option_value((string_field "id" item), "")
                              ;
                              let name =
-                               rt_option_value (string_field "name" item)
-                                 default: "tool"
+                               rt_option_value((string_field "name" item), "tool")
                              ;
                              let state =
-                               rt_option_value ( crate_::json::find "state" item)
-                                 default: crate::json::Null
+                               rt_option_value(( crate::json::find("state", item)), crate::json::Null)
                              ;
                              let status = string_field "status" state ;
-                             if status = Some "streaming" || status = Some "running"
-                             then ()
-                             else
+                             if status == Some("streaming") || status == Some("running")
+                             { ()
+                             } else {
                                let input =
-                                 rt_option_value ( crate_::json::find "input" state)
-                                   default: (crate::json::Object [])
+                                 rt_option_value(( crate::json::find("input", state)), (crate::json::Object(vec![])))
                                ;
                                let content =
-                                 rt_option_value ( crate_::json::find "content" state)
-                                   default: (crate::json::Array [])
+                                 rt_option_value(( crate::json::find("content", state)), (crate::json::Array(vec![])))
                                ;
                                let output =
-                                 match content with
-                                 | crate::json::Array parts ->
-                                     rt_string_concat "\n"
-                                       (rt_list_filter_map
-                                          (fun part ->
+                                 match content {
+                                  }  crate::json::Array(parts) => (
+                                     rt_string_concat("\n", (rt_list_filter_map((|part|
                                             if
                                               string_field "type" part
-                                              = Some "text"
-                                            then string_field "text" part
-                                            else None)
-                                          parts)
-                                 | _ -> ""
-                               ;
-                               let tool_time = crate::json::find "time" item ;
+                                              == Some("text")
+                                            { string_field "text" part
+                                            } else { None } ), parts)))
+                                 ),  _ => ( ""
+                               ) } ;
+                               let tool_time = crate::json::find("time", item) ;
                                let start =
                                  match
-                                   rt_option_bind tool_time ( crate_::json::find "ran")
-                                 with
-                                 | Some _ as value -> number_text value
-                                 | None ->
+                                   rt_option_bind(tool_time, ( crate::json::find("ran")))
+                                 {
+                                  Some(_), as value => ( number_text value
+                                 ),  None => (
                                      number_text
-                                       (rt_option_bind tool_time
-                                          ( crate_::json::find "created"))
-                               ;
+                                       (rt_option_bind(tool_time, ( crate::json::find("created"))))
+                               ) } ;
                                let finish =
                                  match
-                                   rt_option_bind tool_time ( crate_::json::find "completed")
-                                 with
-                                 | Some _ as value -> number_text value
-                                 | None -> completed
-                               ;
+                                   rt_option_bind(tool_time, ( crate::json::find("completed")))
+                                 {
+                                  Some(_), as value => ( number_text value
+                                 ),  None => ( completed
+                               ) } ;
                                let time_json =
-                                 crate::json::Object
-                                   [ ("start", crate::json::Number start);
-                                     ("end", crate::json::Number finish) ]
+                                 crate::json::Object(vec![ ("start", crate::json::Number(start)),
+                                     ("end", crate::json::Number(finish)) ])
                                ;
                                let metadata =
-                                 crate::json::Object
-                                   [ ("metadata",
-                                      rt_option_value ( crate_::json::find "metadata" state)
-                                        default: crate::json::Null);
-                                     ("content", content) ]
+                                 crate::json::Object(vec![ ("metadata",
+                                      rt_option_value(( crate::json::find("metadata", state)), crate::json::Null)),
+                                     ("content", content) ])
                                ;
                                let error_message =
-                                 match crate::json::find "error" state with
-                                 | Some error -> string_field "message" error
-                                 | None -> None
-                               ;
+                                 match crate::json::find("error", state) {
+                                  Some(error) => ( string_field "message" error
+                                 ),  None => ( None
+                               ) } ;
                                let state_json =
-                                 if status = Some "error" then
-                                   crate::json::Object
-                                     [ ("status", crate::json::String "error");
-                                       ("input", input);
+                                 if status == Some("error") {
+                                   crate::json::Object(vec![ ("status", crate::json::String("error")),
+                                       ("input", input),
                                        ("error",
-                                        crate::json::String
-                                          (rt_option_value error_message
-                                             default: ""));
-                                       ("metadata", metadata);
-                                       ("time", time_json) ]
-                                 else
-                                   crate::json::Object
-                                     [ ("status", crate::json::String "completed");
-                                       ("input", input);
-                                       ("output", crate::json::String output);
-                                       ("title", crate::json::String name);
-                                       ("metadata", metadata);
-                                       ("time", time_json) ]
-                               ;
+                                        crate::json::String((rt_option_value(error_message, "")))),
+                                       ("metadata", metadata),
+                                       ("time", time_json) ])
+                                 } else {
+                                   crate::json::Object(vec![ ("status", crate::json::String("completed")),
+                                       ("input", input),
+                                       ("output", crate::json::String(output)),
+                                       ("title", crate::json::String(name)),
+                                       ("metadata", metadata),
+                                       ("time", time_json) ])
+                                } ;
                                let part =
-                                 crate::json::Object
-                                   [ ("partID",
-                                      crate::json::String
-                                        (part_id mid ("tool-" + tool_id)));
-                                     ("sessionID", crate::json::String session_id);
-                                     ("messageID", crate::json::String mid);
-                                     ("type", crate::json::String "tool");
-                                     ("id", crate::json::String tool_id);
-                                     ("tool", crate::json::String name);
-                                     ("state", state_json) ]
+                                 crate::json::Object(vec![ ("partID",
+                                      crate::json::String((part_id mid (rt_cat("tool-", tool_id))))),
+                                     ("sessionID", crate::json::String(session_id)),
+                                     ("messageID", crate::json::String(mid)),
+                                     ("type", crate::json::String("tool")),
+                                     ("id", crate::json::String(tool_id)),
+                                     ("tool", crate::json::String(name)),
+                                     ("state", state_json) ])
                                ;
-                               if emit "tool_use" finish [ ("part", part) ] then ()
-                               else
-                                 match (status, error_message) with
-                                 | Some "error", Some message ->
-                                     sink.crate::run_cmd::stderr
-                                       ( crate_::run_cmd::text_normal + "✗ "
-                                       + crate::run_cmd::text_normal + name
-                                       + " failed\n");
-                                     crate::run_cmd::report_error ~sink
-                                       format: crate::run_cmd::Default message
-                                 | _ ->
-                                     if name = "bash" || name = "shell" then {
+                               if emit "tool_use" finish [ ("part", part) ] { ()
+                               } else {
+                                 match (status, error_message) {
+                                  }  Some("error"), Some(message) => (
+                                     sink.stderr
+                                       ( rt_cat(crate::run_cmd::text_normal, "✗ ")
+                                       + crate::run_cmd::text_normal + rt_cat(name, " failed\n"));
+                                     crate::run_cmd::report_error(sink, crate::run_cmd::Default, message)
+                                 ),  _ => (
+                                     if name == "bash" || name == "shell" { {
                                        let command =
-                                         rt_option_value
-                                           (string_field "command" input)
-                                           default: ""
+                                         rt_option_value((string_field "command" input), "")
                                        ;
-                                       sink.crate::run_cmd::stderr
-                                         ("\n" + crate::run_cmd::text_normal + "$ "
-                                         + crate::run_cmd::text_normal + command + "\n");
-                                       if rt_string_trim output != "" then
-                                         sink.crate::run_cmd::stderr (output + "\n");
-                                       sink.crate::run_cmd::stderr "\n"
+                                       sink.stderr
+                                         (rt_cat("\n", crate::run_cmd::text_normal) + rt_cat("$ ", crate::run_cmd::text_normal) + rt_cat(command, "\n"));
+                                       if rt_string_trim(output) != "" {
+                                         sink.stderr (rt_cat(output, "\n")) } ;
+                                       sink.stderr "\n"
                                      }
-                                     else
-                                       sink.crate::run_cmd::stderr
-                                         ( crate_::run_cmd::text_normal + "⚙ "
-                                         + crate::run_cmd::text_normal + name + " "
-                                         + crate::json::to_string input + "\n")
-                           ;
-                           (match crate::json::find "content" m with
-                            | Some (crate::json::Array parts) ->
-                                rt_list_iter
-                                  (fun item ->
-                                    match string_field "type" item with
-                                    | Some "text" -> render_text "text" item
-                                    | Some "reasoning" ->
+                                     } else {
+                                       sink.stderr
+                                         ( rt_cat(crate::run_cmd::text_normal, "⚙ ")
+                                         + crate::run_cmd::text_normal + rt_cat(name, " ")
+                                         + rt_cat(crate::json::to_string(input), "\n"))
+                           ) }  } ;
+                           (match crate::json::find("content", m) {
+                             Some(crate::json::Array(parts)) => (
+                                rt_list_iter((|item|
+                                    match string_field "type" item {
+                                     Some("text") => ( render_text "text" item
+                                    ),  Some("reasoning") => (
                                         render_text "reasoning" item
-                                    | Some "tool" -> render_tool item
-                                    | _ -> ())
-                                  parts
-                            | _ -> ());
+                                    ),  Some("tool") => ( render_tool item
+                                    ),  _ => ( ()) } ), parts)
+                            ),  _ => ( ()) } );
                            match
-                             (string_field "finish" m, crate_::json::find "tokens" m)
-                           with
-                           | Some finish, Some tokens ->
+                             (string_field "finish" m, crate::json::find("tokens", m))
+                           {
+                            Some(finish), Some(tokens) => (
                                let part =
-                                 crate::json::Object
-                                   ([ ("id",
-                                       crate::json::String (part_id mid "step-finish"));
-                                      ("sessionID", crate::json::String session_id);
-                                      ("messageID", crate::json::String mid);
-                                      ("type", crate::json::String "step-finish");
-                                      ("reason", crate::json::String finish) ]
-                                   @ snapshot_field "end"
-                                   @ [ ("cost",
-                                        rt_option_value ( crate_::json::find "cost" m)
-                                          default: (crate::json::Number "0"));
-                                       ("tokens", tokens) ])
+                                 crate::json::Object((rt_append(vec![ ("id",
+                                       crate::json::String((part_id mid "step-finish"))),
+                                      ("sessionID", crate::json::String(session_id)),
+                                      ("messageID", crate::json::String(mid)),
+                                      ("type", crate::json::String("step-finish")),
+                                      ("reason", crate::json::String(finish)) ], snapshot_field) rt_append("end", vec![ ("cost",
+                                        rt_option_value(( crate::json::find("cost", m)), (crate::json::Number("0")))),
+                                       ("tokens", tokens) ])))
                                ;
                                ignore
                                  (emit "step_finish" completed
                                     [ ("part", part) ])
-                           | _ -> ()
-                         }
-                       ;
+                           ),  _ => ( ()
+                         ) } }
+                        } ;
                        /* noninteractive.ts background(): the jobs this
                           prompt started, excluding persistent shells
                           (they outlive the task on purpose; waiting on
@@ -674,166 +582,146 @@ pub fn run_remote(endpoint: RtAny, options: Run_cmdOptions, sink: RtAny, directo
                           child may itself be waiting for this run to
                           exit, and other sessions on a shared server
                           are left alone. */
-                       let job_sessions = rt_hashtbl_create 8 ;
-                       rt_hashtbl_replace job_sessions session_id ();
-                       let waited = ref false ;
-                       let shown = ref 0 ;
-                       let list_jobs () =
+                       let job_sessions = rt_hashtbl_create(8) ;
+                       rt_hashtbl_replace(job_sessions, session_id, ());
+                       let waited = rt_ref(false) ;
+                       let shown = rt_ref(0) ;
+                       let list_jobs() =
                          match
                            json_request method_: "GET"
-                             ("/api/experimental/job?sessionID=" + session_id
-                            + "&descendants=true")
+                             (rt_cat(rt_cat("/api/experimental/job?sessionID=", session_id), "&descendants=true"))
                              None
-                         with
-                         | Some json -> (
-                             match data_of json with
-                             | crate::json::Array jobs -> jobs
-                             | _ -> [])
-                         | None -> []
-                       ;
-                       let job_started job =
+                         {
+                         ),  Some(json) => ( (
+                             match data_of json {
+                              crate::json::Array(jobs) => ( jobs
+                             ),  _ => ( vec![]) } )
+                         ) ),  None => ( vec![]
+                       ) } ;
+                       let job_started = |job|
                          match
-                           rt_option_bind ( crate_::json::find "time" job)
-                             ( crate_::json::find "started")
-                         with
-                         | Some (crate::json::Number text) ->
-                             rt_option_value (float_of_string_opt text)
-                               default: 0.
-                         | _ -> 0.
-                       ;
-                       let persistent_shell job =
-                         string_field "kind" job = Some "shell"
-                         && crate::json::find "persistent" job = Some (crate::json::Bool true)
+                           rt_option_bind(( crate::json::find("time", job)), ( crate::json::find("started")))
+                         {
+                         ),  Some(crate::json::Number(text)) => (
+                             rt_option_value((rt_float_of_string_opt(text)), 0).
+                         ) ),  _ => ( 0.
+                       ) } ;
+                       let persistent_shell = |job|
+                         string_field "kind" job = Some("shell")
+                         && crate::json::find("persistent", job) = Some(crate::json::Bool true)
                        ;
                        /* Persistent shells outlive the turn by design;
                           stop this runRtAny remaining ones before the
                           process exits, quiet so no cancellation
                           notice wakes the session (finally in the
                           original, every exit path). */
-                       let stop_persistent_shells () =
-                         list_jobs ()
-                         |> rt_list_filter (fun job ->
-                                job_started job >= since_ms
-                                && persistent_shell job)
-                         |> rt_list_iter (fun job ->
-                                match string_field "id" job with
-                                | Some id ->
+                       let stop_persistent_shells() =
+                         rt_list_iter((|job|
+                                match string_field "id" job {
+                                 Some(id) => (
                                     ignore
                                       (request method_: "POST"
-                                         ("/api/experimental/job/" + id
-                                        + "/cancel?quiet=true")
-                                         (Some "{}"))
-                                | None -> ())
+                                         (rt_cat(rt_cat("/api/experimental/job/", id), "/cancel?quiet=true"))
+                                         (Some("{}")))
+                                ),  None => ( ()) } ), rt_list_filter((|job|
+                                job_started job >= since_ms
+                                && persistent_shell job), list_jobs()))
                        ;
-                       let finish code =
-                         stop_persistent_shells ();
+                       let finish = |code|
+                         stop_persistent_shells();
                          code
                        ;
-                       let background_pending () =
+                       let background_pending() =
                          let running =
-                           list_jobs ()
-                           |> rt_list_filter (fun job ->
+                           rt_list_filter((|job|
                                   job_started job >= since_ms
                                   && string_field "status" job
-                                     = Some "running"
-                                  && not (persistent_shell job))
+                                     = Some("running")
+                                  && not (persistent_shell job)), list_jobs())
                          ;
-                         rt_list_iter
-                           (fun job ->
-                             rt_option_iter
-                               (fun id -> rt_hashtbl_replace job_sessions id ())
-                               (string_field "sessionID" job);
-                             if string_field "kind" job = Some "subagent"
-                             then
-                               rt_option_iter
-                                 (fun id ->
-                                   rt_hashtbl_replace job_sessions id ())
-                                 (string_field "childSessionID" job))
-                           running;
-                         if running != [] then Poly::Jobs running
-                         else
+                         rt_list_iter((|job|
+                             rt_option_iter((|id| rt_hashtbl_replace(job_sessions, id, ())), (string_field "sessionID" job));
+                             if string_field "kind" job == Some("subagent")
+                             {
+                               rt_option_iter((|id|
+                                   rt_hashtbl_replace(job_sessions, id, ())), (string_field "childSessionID" job)) } ), running);
+                         if running != vec![] { Poly::Jobs(running)
+                         } else {
                            let inbox_pending =
-                             rt_hashtbl_fold
-                               (fun id () acc ->
+                             rt_hashtbl_fold((|id(), acc|
                                  acc
                                  ||
                                  match
                                    json_request method_: "GET"
-                                     ("/api/session/" + id + "/inbox") None
-                                 with
-                                 | Some json -> (
-                                     match data_of json with
-                                     | crate::json::Array (_ :: _) -> true
-                                     | _ -> false)
-                                 | None -> false)
-                               job_sessions false
+                                     (rt_cat(rt_cat("/api/session/", id), "/inbox")) None
+                                 {
+                                  Some(json) => ( (
+                                     match data_of json {
+                                      crate::json::Array((_ :: _)) => ( true
+                                     ),  _ => ( false) } )
+                                 ),  None => ( false) } ), job_sessions) false
                            ;
-                           if inbox_pending then Poly::Wake
-                           else
+                           if inbox_pending { Poly::Wake
+                           } else {
                              match
                                json_request method_: "GET"
                                  "/api/session/active" None
-                             with
-                             | Some json -> (
-                                 match data_of json with
-                                 | crate::json::Object fields
-                                   when rt_list_exists
-                                          (fun (id, _) ->
-                                            rt_hashtbl_mem job_sessions id)
-                                          fields ->
+                             {
+                             )  }  }  Some(json) => ( (
+                                 match data_of json {
+                                  crate::json::Object(fields)
+                                   if rt_list_exists((|(id, _)|
+                                            rt_hashtbl_mem(job_sessions, id)), fields) => (
                                      Poly::Wake
-                                 | _ -> Poly::Done)
-                             | None -> Poly::Done
-                       ;
-                       let poll () =
-                         if *run_signal_exit != 0 then {
+                                 ),  _ => ( Poly::Done) } )
+                             ) ),  None => ( Poly::Done
+                       ) } ;
+                       let poll() =
+                         if *run_signal_exit() != 0 { {
                            ignore
                              (request method_: "POST"
-                                ("/api/session/" + session_id + "/interrupt")
-                                (Some "{}"));
-                           finish *run_signal_exit
+                                (rt_cat(rt_cat("/api/session/", session_id), "/interrupt"))
+                                (Some("{}")));
+                           finish *run_signal_exit()
                          }
-                         else {
+                         } else { {
                            /* permission asks: auto once / reject+warning */
                            (match
                               json_request method_: "GET"
-                                ("/api/session/" + session_id + "/permission")
+                                (rt_cat(rt_cat("/api/session/", session_id), "/permission"))
                                 None
-                            with
-                            | Some json -> (
-                                match data_of json with
-                                | crate::json::Array asks ->
-                                    rt_list_iter
-                                      (fun ask ->
-                                        match crate::json::find "id" ask with
-                                        | Some (crate::json::String id)
-                                          when not (rt_hashtbl_mem replied id) ->
-                                            rt_hashtbl_replace replied id ();
+                            {
+                             Some(json) => ( (
+                                match data_of json {
+                                 crate::json::Array(asks) => (
+                                    rt_list_iter((|ask|
+                                        match crate::json::find("id", ask) {
+                                         Some(crate::json::String(id))
+                                          if not (rt_hashtbl_mem(replied, id)) => (
+                                            rt_hashtbl_replace(replied, id, ());
                                             let required =
-                                              match crate::json::find "metadata" ask with
-                                              | Some metadata ->
-                                                  crate::json::find "required" metadata
-                                                  = Some (crate::json::Bool true)
-                                              | None -> false
-                                            ;
+                                              match crate::json::find("metadata", ask) {
+                                              ),  Some(metadata) => (
+                                                  crate::json::find("required", metadata)
+                                                  = Some(crate::json::Bool true)
+                                              ) ),  None => ( false
+                                            ) } ;
                                             let approve =
-                                              options.crate::run_cmd::auto && not required
+                                              options.auto && not required
                                             ;
-                                            if not approve then {
+                                            if not approve { {
                                               let action =
-                                                match crate::json::find "action" ask with
-                                                | Some (crate::json::String a) -> a
-                                                | _ -> ""
-                                              ;
+                                                match crate::json::find("action", ask) {
+                                                 Some(crate::json::String(a)) => ( a
+                                                ),  _ => ( ""
+                                              ) } ;
                                               let resources =
-                                                match crate::json::find "resources" ask with
-                                                | Some (crate::json::Array items) ->
-                                                    rt_string_concat ", "
-                                                      (rt_list_filter_map
-                                                         crate::json::as_string items)
-                                                | _ -> ""
-                                              ;
-                                              sink.crate::run_cmd::stderr
+                                                match crate::json::find("resources", ask) {
+                                                 Some(crate::json::Array(items)) => (
+                                                    rt_string_concat(", ", (rt_list_filter_map(crate::json::as_string, items)))
+                                                ),  _ => ( ""
+                                              ) } ;
+                                              sink.stderr
                                                 ("\x1b[93m\x1b[1m! \x1b[0mpermission \
                                                   requested: "
                                                 ^ action ^ " (" ^ resources
@@ -850,8 +738,9 @@ pub fn run_remote(endpoint: RtAny, options: Run_cmdOptions, sink: RtAny, directo
                                                                crate::json::String
                                                                  (if approve
                                                                   then "once"
-                                                                  else "reject")) ]
+                                                                  else "reject"))) ]
                                                           @
 } // RT-TODO: giant decl split, see continuation
-} // RT-TODO stitch: giant decl continuation in next part
+) }  } } // RT-TODO stitch: giant decl continuation in next part
 } // RT-TODO stitch close
+) } ) } ) } ) } ) } ) } ) } ) }  } }

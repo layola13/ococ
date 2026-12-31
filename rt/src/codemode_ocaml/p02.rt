@@ -91,16 +91,16 @@ pub fn eval(ctx: &Context, env: &Env, expr: &Expr) -> Result<Value, String> {
             }
             if name == "globalThis" && ctx.global_this {
                 return Ok(Value::Json(Json::Object(
-                    ctx.globals.lock().unwrap().clone())));
+                    ctx.globals.lock().clone())));
             }
             if ctx.global_this
                 && name != "session_id" && name != "sessionID"
                 && name != "inputs"
-                && assoc(name, &ctx.globals.lock().unwrap()).is_some() {
+                && assoc(name, &ctx.globals.lock()).is_some() {
                 // A bare name nothing declares reads the session
                 // globalThis property of that name, ahead of extension
                 // globals (codemode.ts experimental.session).
-                let globals = ctx.globals.lock().unwrap();
+                let globals = ctx.globals.lock();
                 return Ok(Value::Json(assoc(name, &globals).unwrap().clone()));
             }
             let has = |ext: &str| ctx.extensions.iter().any(|e| e == ext);
@@ -127,7 +127,7 @@ pub fn eval(ctx: &Context, env: &Env, expr: &Expr) -> Result<Value, String> {
             } else {
                 let value = eval(ctx, env, e)?;
                 let json = json_of_value(&value)?;
-                let mut globals = ctx.globals.lock().unwrap();
+                let mut globals = ctx.globals.lock();
                 let rest = remove_assoc(name, &globals);
                 *globals = std::iter::once((name.clone(), json))
                     .chain(rest).collect();
@@ -150,8 +150,8 @@ pub fn eval(ctx: &Context, env: &Env, expr: &Expr) -> Result<Value, String> {
                         } else { crate::codemode_path::Flavor::Posix };
                         Ok(Value::Json(Json::String(
                             if name.ends_with("delimiter") {
-                                crate::codemode_path::delimiter(flavor)
-                            } else { crate::codemode_path::sep(flavor) })))
+                                crate::codemode_path::delimiter(flavor).to_string()
+                            } else { crate::codemode_path::sep(flavor).to_string() })))
                     }
                 }
                 _ => Ok(Value::Builtin(name.clone())),
@@ -363,10 +363,8 @@ pub fn apply_builtin(ctx: &Context, env: &Env, name: &str, arg_expr: &Expr)
                     }
                     for (i, h) in handles.into_iter().enumerate() {
                         match h.join() {
-                            Ok(Ok(json)) => results[i] = json,
-                            Ok(Err(message)) => failures[i] = Some(message),
-                            Err(_) => failures[i] =
-                                Some("thread panicked".into()),
+                            Ok(json) => results[i] = json,
+                            Err(message) => failures[i] = Some(message),
                         }
                     }
                 });
@@ -489,8 +487,8 @@ pub fn apply_builtin(ctx: &Context, env: &Env, name: &str, arg_expr: &Expr)
                 if (f == "resolve" || f == "relative") && base.is_empty() {
                     Err("Code Mode path needs a Location.".into())
                 } else {
-                    match crate::codemode_path::call(flavor, &base, f,
-                            &arg_json(ctx)?) {
+                    match crate::codemode_path::call(flavor, base.clone(), f.to_string(),
+                            arg_json(ctx)?) {
                         Ok(json) => Ok(Value::Json(json)),
                         Err(message) => Err(message),
                     }
@@ -599,7 +597,7 @@ pub fn run_with_bindings(ctx: &Context, code: &str)
             _ => vec![],
         }
     } else { vec![] };
-    *ctx.globals.lock().unwrap() = seed_globals.clone();
+    *ctx.globals.lock() = seed_globals.clone();
     let program = match parse(code) {
         Ok(program) => program,
         // Parse_failure: no bindings change.
@@ -615,7 +613,7 @@ pub fn run_with_bindings(ctx: &Context, code: &str)
                 // as the seeded declaration did in older sessions.
                 if name == "globalThis" && ctx.global_this {
                     if let Value::Json(Json::Object(fields)) = &value {
-                        *ctx.globals.lock().unwrap() = fields.clone();
+                        *ctx.globals.lock() = fields.clone();
                     }
                 }
                 let rest = remove_assoc(name, collected);
@@ -638,7 +636,7 @@ pub fn run_with_bindings(ctx: &Context, code: &str)
     let result = top(ctx, &bindings, &program, &mut collected)
         .and_then(|value| json_of_value(&value));
     // finish
-    let globals_now = ctx.globals.lock().unwrap().clone();
+    let globals_now = ctx.globals.lock().clone();
     if ctx.global_this && globals_now != seed_globals {
         let rest = remove_assoc("globalThis", &collected);
         collected = std::iter::once(("globalThis".to_string(),

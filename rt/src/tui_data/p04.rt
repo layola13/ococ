@@ -43,7 +43,7 @@ pub fn diff_named_ref(directory: &str, input: &str)
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum Diff_base_result {
     Diff_base_none, // no HEAD: vcs.base() is null
     Diff_base_error, // "Choose a review base"
@@ -191,7 +191,7 @@ pub fn diff_branches_search_result(directory: &str, search: &str,
 // not readable in a terminal pane anyway). Low-memory mode: 256 KB.
 pub fn untracked_patch_cap() -> i64 {
     crate::gc_policy::by_tier(1024 * 1024, 256 * 1024, 128 * 1024,
-        64 * 1024)
+        64 * 1024, 64 * 1024, 64 * 1024)
 }
 
 // Bounded untracked work. The original vcs.diff caps the total
@@ -209,6 +209,7 @@ pub fn untracked_patch_cap() -> i64 {
 // streaming only while the byte/deadline budget lasts; binary
 // files count 0 from an 8 KB sniff, like git numstat. Normal
 // repos (a few hundred changes) never reach a limit.
+#[derive(Drop)]
 pub struct Untracked_budget {
     pub deadline: f64,
     pub spawns: i64,
@@ -265,12 +266,12 @@ pub fn untracked_count_lines(budget: &mut Untracked_budget, path: &str,
 
 pub fn untracked_row(budget: &mut Untracked_budget, directory: &str,
         status: &str, file: &str)
-        -> Option<crate::tui_feature::Diff_file> {
+        -> Option<crate::tui_feature::DiffFile> {
     let path = if !file.starts_with('/') {
         concat(directory, file)
     } else { file.to_string() };
     let row = |patch: String, additions: i64| {
-        Some(crate::tui_feature::Diff_file {
+        Some(crate::tui_feature::DiffFile {
             file: file.to_string(), patch, additions,
             deletions: 0, status: status.to_string() })
     };
@@ -322,7 +323,7 @@ pub fn untracked_row(budget: &mut Untracked_budget, directory: &str,
 
 pub fn diff_files_of_source(directory: &str, mode: &str,
         base: Option<&str>)
-        -> (Vec<crate::tui_feature::Diff_file>, Option<String>) {
+        -> (Vec<crate::tui_feature::DiffFile>, Option<String>) {
     // diff resource error: outside a repository the vcs.diff /
     // session.diff load fails, it is not an empty diff
     let (git_code, _, _) = crate::worktree::git_run(directory,
@@ -341,7 +342,7 @@ pub fn diff_files_of_source(directory: &str, mode: &str,
     };
     let mut budget = untracked_budget();
     let mut untracked_patch = |budget: &mut Untracked_budget,
-            files: &[crate::tui_feature::Diff_file]| {
+            files: &[crate::tui_feature::DiffFile]| {
         let started = gettimeofday();
         let result = {
             // untracked files as added patches (vcs.diff untracked)
@@ -355,7 +356,7 @@ pub fn diff_files_of_source(directory: &str, mode: &str,
             let rows_started = gettimeofday();
             let known: HashMap<String, ()> = files.iter()
                 .map(|f| (f.file.clone(), ())).collect();
-            let rows: Vec<crate::tui_feature::Diff_file> =
+            let rows: Vec<crate::tui_feature::DiffFile> =
                 porcelain.split('\0').filter_map(|item| {
                     if item.len() >= 4 && &item[..2] == "??" {
                         let file = &item[3..];
@@ -376,13 +377,13 @@ pub fn diff_files_of_source(directory: &str, mode: &str,
     // order on the lowercased names. Keys decode once per row:
     // locale_compare per comparison re-decoded both paths, which
     // alone cost seconds on a 10k+ row list.
-    let sort_files = |files: Vec<crate::tui_feature::Diff_file>| {
+    let sort_files = |files: Vec<crate::tui_feature::DiffFile>| {
         let started = gettimeofday();
-        let mut keyed: Vec<(_, crate::tui_feature::Diff_file)> = files
+        let mut keyed: Vec<(_, crate::tui_feature::DiffFile)> = files
             .into_iter()
-            .map(|f| (crate::fuzzy::locale_key(&f.file), f)).collect();
-        keyed.sort_by(|a, b|
-            crate::fuzzy::compare_locale_key(&a.0, &b.0));
+            .map(|f| (crate::fuzzy::locale_key(f.file.clone()), f)).collect();
+        keyed.sort_by(|a, b| crate::fuzzy::compare_locale_key(
+            a.0.clone(), b.0.clone()).cmp(&0));
         let sorted: Vec<_> = keyed.into_iter().map(|(_, f)| f).collect();
         crate::tui_util::timing_log("diff.sort", started);
         sorted
@@ -393,7 +394,7 @@ pub fn diff_files_of_source(directory: &str, mode: &str,
         let (_, porcelain, _) = crate::worktree::git_run(directory,
             &["--no-optional-locks", "status", "--porcelain=v1",
               "--untracked-files=all", "--no-renames", "-z", "--", "."]);
-        let rows: Vec<crate::tui_feature::Diff_file> =
+        let rows: Vec<crate::tui_feature::DiffFile> =
             porcelain.split('\0').filter_map(|item| {
                 if item.len() < 4 { return None; }
                 let code = &item[..2];
@@ -416,6 +417,7 @@ pub fn diff_files_of_source(directory: &str, mode: &str,
     // the choose-a-base error (except no HEAD, where base is
     // null: branch tracks the working tree, committed is
     // unavailable).
+    #[derive(Drop)]
     enum Resolved { Base(String, String), None_, Error_ }
     let mut with_base = |budget: &mut Untracked_budget, committed: bool| {
         let resolved = match base {
@@ -489,16 +491,17 @@ pub fn diff_files_of_source(directory: &str, mode: &str,
 // context 12 (VCS_DIFF_CONTEXT_LINES); a failed load shows
 // "Diff unavailable" (viewer.rs source_detail).
 pub fn turn_diff_files(history: &[crate::message::Message], active: bool,
-        snapshot: Option<&crate::session_deep::Snapshot>)
-        -> (Vec<crate::tui_feature::Diff_file>, Option<String>) {
-    match crate::session_diff::turn(history, active, snapshot, 12) {
+        snapshot: Option<&crate::snapshot::Snapshot>)
+        -> (Vec<crate::tui_feature::DiffFile>, Option<String>) {
+    match crate::session_diff::turn(history, active,
+            snapshot.cloned().as_mut(), None, None, Some(12)) {
         Ok(diffs) => (diffs.iter().map(|diff| {
-            crate::tui_feature::Diff_file {
+            crate::tui_feature::DiffFile {
                 file: diff.file.clone(),
                 patch: diff.patch.clone(),
                 additions: diff.additions,
                 deletions: diff.deletions,
-                status: crate::tool_edit::status_to_string(&diff.status),
+                status: crate::tool_edit::status_to_string(&diff.status).to_string(),
             }
         }).collect(), None),
         Err(_) => (vec![], Some("Diff unavailable".into())),
@@ -507,8 +510,8 @@ pub fn turn_diff_files(history: &[crate::message::Message], active: bool,
 
 // stats page: experimental.session.stats from Jan 1 local,
 // tools none.
-pub fn stats_input_of_store(store: &crate::session_store::Store)
-        -> crate::tui_feature::Stats_input {
+pub fn stats_input_of_store(store: &crate::session_store::SessionStore)
+        -> crate::tui_feature::StatsInput {
     // RT-STUB: Unix.localtime / Unix.mktime (Jan 1 local epoch)
     let from_ms = jan1_local_ms();
     let to_ms = gettimeofday() * 1000.0;
@@ -524,7 +527,7 @@ pub fn jan1_local_ms() -> f64 { panic!("RT-STUB: Unix.localtime/mktime") }
 // config/index.tsx leader.timeout / v1 leader_timeout:
 // Schema.Int > 0, default 2000; invalid values fall back
 pub fn leader_timeout_of_config(config: &Json) -> i64 {
-    let valid = |value: Option<&Json>| match value {
+    let valid = |value: Option<Json>| match value {
         Some(Json::Number(n)) => match n.parse::<i64>() {
             Ok(value) if value > 0 => Some(value),
             _ => None,
@@ -560,18 +563,14 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
         &[], env.project_info.as_ref(), &env.store);
     // light = first frame: diff/stats git+store scans land with
     // the startup refresh, like the original reactive stores
-    let timed = |label: &str, f: &dyn Fn() -> Timed| -> Timed {
-        let started = gettimeofday();
-        let result = f();
-        crate::tui_util::timing_log(label, started);
-        result
-    };
     // diff-viewer.tsx initialMode: config diffs.source seeds the
     // first source (turn only with a session); the remembered
     // switch lives in the running state and survives refresh
     // (tui_wiring.refresh_data), so no memory pick here.
+    let diff_source_config =
+        crate::tui_effects::get_path(&config, &["diffs", "source"]);
     let diff_source = crate::tui_feature::diff_initial_source(
-        match crate::tui_effects::get_path(&config, &["diffs", "source"]) {
+        match &diff_source_config {
             Some(Json::String(value)) => Some(value.as_str()),
             _ => None,
         },
@@ -583,7 +582,7 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     let (diff_files, diff_source_detail) = if light || !diff {
         (vec![], None)
     } else if diff_source == "turn" {
-        match timed("screens.diff_files", &|| {
+        match timed("screens.diff_files", || {
             Timed::Diff(match &env.current_session_id {
                 Some(id) => match crate::session_store::get(&env.store, id) {
                     Some(session) => turn_diff_files(
@@ -601,31 +600,31 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
             })
         }) { Timed::Diff(v) => v, _ => unreachable!() }
     } else {
-        match timed("screens.diff_files", &|| {
+        match timed("screens.diff_files", || {
             Timed::Diff(git_cached(
                 &format!("diff_files:{}:{}", diff_source, env.directory),
                 || diff_files_of_source(&env.directory, &diff_source, None)))
         }) { Timed::Diff(v) => v, _ => unreachable!() }
     };
     let diff_lines = if light || !diff { vec![] } else {
-        match timed("screens.diff_lines", &|| {
+        match timed("screens.diff_lines", || {
             Timed::Lines(git_cached(
                 &format!("diff_lines:{}", env.directory),
                 || diff_lines_of(&env.directory)))
         }) { Timed::Lines(v) => v, _ => unreachable!() }
     };
     let stats_lines = if light || !stats { vec![] } else {
-        match timed("screens.stats_lines", &|| {
+        match timed("screens.stats_lines", || {
             Timed::Lines(stats_lines_of(&env.store))
         }) { Timed::Lines(v) => v, _ => unreachable!() }
     };
     let stats_input = if light || !stats { None } else {
-        match timed("screens.stats_input", &|| {
+        match timed("screens.stats_input", || {
             Timed::Stats(Some(stats_input_of_store(&env.store)))
         }) { Timed::Stats(v) => v, _ => unreachable!() }
     };
     let diff_branches = if light || !diff { vec![] } else {
-        match timed("screens.diff_branches", &|| {
+        match timed("screens.diff_branches", || {
             Timed::Lines(git_cached(
                 &format!("diff_branches:{}", env.directory),
                 || diff_branches_of(&env.directory)))
@@ -663,11 +662,11 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     };
     data.open_projects = open_projects;
     data.workspace_current_directory = Some(env.directory.clone());
-    data.workspace_project_id = crate::project_id::resolve(&env.directory);
+    data.workspace_project_id = crate::project_id::resolve(env.directory.clone());
     data.highlights_version = env.version.clone();
+    let mut pair_state = crate::server_gap::default_state();
     data.pair_load = pair_load_of(&env.server_urls,
-        &|| crate::server_gap::pair_issue(
-            &crate::server_gap::default_state()));
+        &mut || crate::server_gap::pair_issue(&mut pair_state));
     data.update_state = update_state_async(std::sync::Arc::new(
         Update_check {
             fetch: env.fetch_update.clone(),
@@ -678,12 +677,12 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     data.attention = crate::tui_attention::config_of_json(&config);
     data.session_scrollbar = match crate::tui_effects::get_path(
             &config, &["session", "scrollbar"]) {
-        Some(Json::Bool(value)) => *value,
+        Some(Json::Bool(value)) => value,
         _ => false,
     };
     data.mouse_enabled = match crate::tui_effects::get_path(
             &config, &["mouse"]) {
-        Some(Json::Bool(value)) => *value,
+        Some(Json::Bool(value)) => value,
         _ => true,
     };
     data.session_thinking_show = matches!(
@@ -704,7 +703,7 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
         Some(Json::String(v)) if v == "source");
     data.session_tps = match crate::tui_effects::get_path(
             &config, &["session", "tps"]) {
-        Some(Json::Bool(value)) => *value,
+        Some(Json::Bool(value)) => value,
         _ => true,
     };
     // rows.ts turnTokens: Boolean(config.debug?.turn_tokens);
@@ -725,13 +724,13 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     data.experiments_flag_enabled = {
         let config = config.clone();
         let channel = env.channel.clone();
-        Box::new(move |flag: &str| flag_enabled_of(
-            &|name| std::env::var(name).ok(), &config, &channel, flag))
+        Box::new(move |flag: String| flag_enabled_of(
+            &|name| std::env::var(name).ok(), &config, &channel, &flag))
     };
     data.experiments_flag_source_env = {
         let channel = env.channel.clone();
-        Box::new(move |flag: &str| flag_source_env(
-            &|name| std::env::var(name).ok(), &channel, flag))
+        Box::new(move |flag: String| flag_source_env(
+            &|name| std::env::var(name).ok(), &channel, &flag))
     };
     data.stash_entries = load_stash(&stash_path(&env.paths));
     data.diff_lines = diff_lines;
@@ -744,7 +743,7 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     data.diff_loading = light || !diff;
     data.plugin_entries = {
         let targets_of = |json: &Json| -> Vec<String> {
-            match crate::json::find("plugins", json) {
+            match crate::json::find("plugins".to_string(), json.clone()) {
                 Some(Json::Array(entries)) => entries.iter()
                     .filter_map(|entry| match entry {
                         Json::String(target) => Some(target.clone()),
@@ -772,8 +771,8 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
             crate::tui_feature::plugin_entries_of_infos(&plugin_infos)
                 .into_iter().map(|mut entry| {
                     match &entry.id {
-                        Some(id) if entry.runtime
-                                == crate::tui_feature::Runtime::Tui
+                        Some(id) if matches!(entry.runtime,
+                                crate::tui_feature::Runtime::Tui)
                             && entry.status == "active"
                             && !enabled(id) => {
                             entry.status = "inactive".to_string();
@@ -797,40 +796,52 @@ pub fn screens_of_env(plugin_lines: Vec<String>,
     };
     data.cursor_blinking = match crate::tui_effects::get_path(
             &config, &["cursor", "blinking"]) {
-        Some(Json::Bool(value)) => *value,
+        Some(Json::Bool(value)) => value,
         _ => true,
     };
     data.diff_branches = diff_branches;
     data.diff_branch_search = {
         let directory = env.directory.clone();
-        Box::new(move |search: &str| {
-            diff_branches_search_result(&directory, search, 100)
+        Box::new(move |search: String| {
+            diff_branches_search_result(&directory, &search, 100)
         })
     };
     data
 }
+pub fn timed<F: Fn() -> Timed + Drop>(label: &str, f: F) -> Timed {
+    let started = gettimeofday();
+    let result = f();
+    crate::tui_util::timing_log(label, started);
+    result
+}
+
 // Helper for the OCaml polymorphic [timed] in screens_of_env.
+#[derive(Drop)]
 pub enum Timed {
-    Diff((Vec<crate::tui_feature::Diff_file>, Option<String>)),
+    Diff((Vec<crate::tui_feature::DiffFile>, Option<String>)),
     Lines(Vec<String>),
-    Stats(Option<crate::tui_feature::Stats_input>),
+    Stats(Option<crate::tui_feature::StatsInput>),
 }
 
 pub fn usage_lines_of_env(catalog: &[crate::models_catalog::Snapshot],
         env: &Env) -> Vec<String> {
-    usage_lines_of(catalog, None, env.signed_in, &env.fetch_limits,
+    usage_lines_of(catalog, None, env.signed_in, env.fetch_limits.as_ref(),
         env.tokens, env.cost, env.model_name.as_deref())
 }
 
 pub fn usage_view_of_env(catalog: &[crate::models_catalog::Snapshot],
-        env: &Env) -> crate::tui_dialogs::Usage_view {
-    usage_view_of(catalog, None, env.signed_in, &env.fetch_limits,
+        env: &Env) -> crate::tui_dialogs::UsageView {
+    usage_view_of(catalog, None, env.signed_in, env.fetch_limits.as_ref(),
         env.tokens, env.cost, env.model_name.as_deref())
 }
 
 pub fn settings_stored_of_env(env: &Env)
-        -> crate::tui_effects::Stored_lookup {
+        -> Box<dyn Fn(&crate::tui_dialogs::Setting)
+            -> Option<crate::tui_dialogs::SettingValue> + Drop> {
+    // OCaml: Tui_effects.stored_lookup config (partial application)
     let config = crate::tui_effects::load_config(
         &tui_config_path(&env.paths));
-    crate::tui_effects::stored_lookup(&config)
+    Box::new(move |setting| {
+        crate::tui_effects::stored_lookup(&config, setting)
+    })
 }

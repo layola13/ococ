@@ -407,7 +407,7 @@ pub fn gunzip_text(text: super::RtTodo) {
    Models_catalog.stream_members): the gunzipped text, 11 MB for
    the bundled catalog, is never one string. [None] when gzip is
    missing, exits non-zero or [f] gives up.  */
-pub fn gunzip_stream(gz: super::RtTodo, f: fn(InChannel) -> Option<A>) -> Option<A> {
+pub fn gunzip_stream<A>(gz: super::RtTodo, f: fn(std::fs::File) -> Option<A>) -> Option<A> {
     match (gunzip_program)(()) {
         None => None,
         Some(gzip, args) => {

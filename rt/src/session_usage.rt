@@ -1,23 +1,15 @@
 // Ported from lib/session_usage.ml (ococ 0.1.249).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: as-pattern (x4)
-// RT-TODO: closures (fun) (x4)
-// RT-TODO: labelled/optional arguments (x2)
-// RT-TODO: list cons :: (x1)
-// RT-TODO: pipe |> (x1)
+/* Session usage recording aligned with opencode
+   packages/core/src/session/usage.ts (SessionUsage) and
+   packages/ai/src/schema/events.ts (Usage.visibleOutputTokens).
 
-// Session usage recording aligned with opencode
-//   packages/core/src/session/usage.ts (SessionUsage) and
-//   packages/ai/src/schema/events.ts (Usage.visibleOutputTokens).
-//
-//   Providers report the lifetime of new cache writes, not an
-//   absolute expiry or the TTL of reads. Catalog pricing is the
-//   fallback for endpoints that don't report what they charged;
-//   a reported zero cost is authoritative. Stored tokens are
-//   context-sized while cost stays billed-accurate.
+   Providers report the lifetime of new cache writes, not an
+   absolute expiry or the TTL of reads. Catalog pricing is the
+   fallback for endpoints that don't report what they charged;
+   a reported zero cost is authoritative. Stored tokens are
+   context-sized while cost stays billed-accurate. */
+
+#[derive(Clone, Drop)]
 pub struct Usage {
     pub non_cached_input_tokens: Option<f64>,
     pub cache_read_input_tokens: Option<f64>,
@@ -26,159 +18,165 @@ pub struct Usage {
     pub reasoning_tokens: Option<f64>,
     pub context_tokens: Option<f64>,
     pub cost_usd: Option<f64>,
-    pub cost_source: Option<String>,
+    pub cost_source: Option<String>, // "provider" | "estimate"
     pub native: Vec<(String, crate::message::Json)>,
 }
 
-pub fn empty_usage() {
-    {
-        non_cached_input_tokens : None,
-        cache_read_input_tokens : None,
-        cache_write_input_tokens : None,
-        output_tokens : None,
-        reasoning_tokens : None,
-        context_tokens : None,
-        cost_usd : None,
-        cost_source : None,
-        native : vec![],
-      }
+pub fn empty_usage() -> Usage {
+    Usage {
+        non_cached_input_tokens: None,
+        cache_read_input_tokens: None,
+        cache_write_input_tokens: None,
+        output_tokens: None,
+        reasoning_tokens: None,
+        context_tokens: None,
+        cost_usd: None,
+        cost_source: None,
+        native: Vec::new(),
+    }
 }
 
+#[derive(Clone, Drop)]
 pub struct Cost {
-    pub tier_context_size: Option<f64>,
-    pub input: f64,
+    pub tier_context_size: Option<f64>, // tier.type = "context"
+    pub input: f64,                     // USD per million tokens
     pub output: f64,
     pub cache_read: f64,
     pub cache_write: f64,
 }
 
+#[derive(Clone, Drop)]
 pub struct Recorded {
     pub tokens: crate::message::Tokens,
     pub cost: f64,
 }
 
-pub fn finite<Arg0>(value: Arg0) {
-    if Float::is_finite value { value } else { 0.0
+pub fn finite(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+pub fn safe(value: Option<f64>) -> f64 {
+    match value {
+        None => 0.0,
+        Some(value) => f64::max(0.0, finite(value)),
     }
 }
 
-pub fn safe<Arg0>(__arg: Arg0) {
-    match __arg { None => 0.0 , Some value => max 0.0 (finite value)
+/* outputTokens minus reasoningTokens, clamped to zero. */
+pub fn visible_output_tokens(usage: &Usage) -> f64 {
+    f64::max(
+        0.0,
+        usage.output_tokens.unwrap_or(0.0) - usage.reasoning_tokens.unwrap_or(0.0),
+    )
+}
+
+pub fn tokens(usage: &Usage) -> crate::message::Tokens {
+    crate::message::Tokens {
+        input: safe(usage.non_cached_input_tokens),
+        output: safe(Some(visible_output_tokens(usage))),
+        reasoning: safe(usage.reasoning_tokens),
+        cache_read: safe(usage.cache_read_input_tokens),
+        cache_write: safe(usage.cache_write_input_tokens),
     }
 }
 
-// outputTokens minus reasoningTokens, clamped to zero.
-pub fn visible_output_tokens<Arg0>(usage: Arg0) {
-    max 0.0
-        (Option::value usage.output_tokens default:0.0
-        - Option::value usage.reasoning_tokens default:0.0)
-}
-
-pub fn tokens<Arg0>(usage: Arg0) {
-    {
-        crate::message::input : safe usage.non_cached_input_tokens,
-        output : safe (Some (visible_output_tokens usage)),
-        reasoning : safe usage.reasoning_tokens,
-        cache_read : safe usage.cache_read_input_tokens,
-        cache_write : safe usage.cache_write_input_tokens,
-      }
-}
-
-pub fn json_field<Arg0, Arg1>(name: Arg0, __arg: Arg1) {
-    match __arg {
-       crate::message::Object fields => List::assoc_opt name fields
-      , _ => None
+pub fn json_field(name: &str, json: &crate::message::Json) -> Option<crate::message::Json> {
+    match json {
+        crate::message::Json::Object(fields) => fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone()),
+        _ => None,
     }
 }
 
-pub fn json_number<Arg0>(__arg: Arg0) {
-    match __arg {
-       crate::message::Int n => Some (float_of_int n)
-      , crate::message::Float f => Some f
-      , _ => None
+pub fn json_number(json: &crate::message::Json) -> Option<f64> {
+    match json {
+        crate::message::Json::Int(n) => Some(*n as f64),
+        crate::message::Json::Float(f) => Some(*f),
+        _ => None,
     }
 }
 
-pub fn positive_field<Arg0, Arg1>(name: Arg0, json: Arg1) {
-    match Option::bind (json_field name json) json_number {
-       Some value if value > 0.0 => true
-      , _ => false
+pub fn positive_field(name: &str, json: &crate::message::Json) -> bool {
+    match json_field(name, json).and_then(|value| json_number(&value)) {
+        Some(value) if value > 0.0 => true,
+        _ => false,
     }
 }
 
-pub fn cache_ttl<Arg0, Arg1>(usage: Arg0, key: Arg1) {
-    match List::assoc_opt key usage.native {
-       None => None
-      , Some raw => (
-          let creation = json_field "cache_creation" raw ;
-          let from_creation =
-            match creation {
-             Some (crate::message::Object _ /*RT-TODO: as-pattern*/ @ creation) =>
-                if positive_field "ephemeral_1h_input_tokens" creation {
-                  Some "1h"
-                } else if positive_field "ephemeral_5m_input_tokens" creation
-                { Some "5m"
-                } else { None
-            , _ => None
-          ;
-          match from_creation {
-           Some _ /*RT-TODO: as-pattern*/ @ ttl => ttl
-          , None => (
-              let details =
-                match json_field "input_tokens_details" raw {
-                 Some _ /*RT-TODO: as-pattern*/ @ details => details
-                , None => json_field "prompt_tokens_details" raw
-              ;
-              match Option::bind details (json_field "cache_write_tokens_details") {
-               Some (crate::message::Object _ /*RT-TODO: as-pattern*/ @ writes) =>
-                  // A long-lived prefix can be followed by shorter-lived
-    //                 conversation history: the shorter lifetime wins.
-                  if positive_field "ttl_30m_tokens" writes { Some "30m"
-                  } else if positive_field "ttl_12h_tokens" writes {
-                    Some "12h"
-                  } else { None
-              , _ => None))
+pub fn cache_ttl(usage: &Usage, key: &str) -> Option<String> {
+    let raw = usage
+        .native
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.clone())?;
+    let creation = json_field("cache_creation", &raw);
+    let from_creation = match &creation {
+        Some(creation @ crate::message::Json::Object(_)) => {
+            if positive_field("ephemeral_1h_input_tokens", creation) {
+                Some("1h".to_string())
+            } else if positive_field("ephemeral_5m_input_tokens", creation) {
+                Some("5m".to_string())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    if from_creation.is_some() {
+        return from_creation;
     }
-    }
-    }
-    }
-    }
-    }
+    let details = match json_field("input_tokens_details", &raw) {
+        Some(details) => Some(details),
+        None => json_field("prompt_tokens_details", &raw),
+    };
+    match details.and_then(|details| json_field("cache_write_tokens_details", &details)) {
+        Some(writes @ crate::message::Json::Object(_)) => {
+            /* A long-lived prefix can be followed by shorter-lived
+               conversation history: the shorter lifetime wins. */
+            if positive_field("ttl_30m_tokens", &writes) {
+                Some("30m".to_string())
+            } else if positive_field("ttl_12h_tokens", &writes) {
+                Some("12h".to_string())
+            } else {
+                None
+            }
+        }
+        _ => None,
     }
 }
 
-pub fn calculate_cost<Arg0, Arg2>(costs: Arg0, usage: crate::message::Tokens, context_tokens: Arg2) {
-    let context =
-        match context_tokens {
-         None => usage.input + usage.cache_read + usage.cache_write
-        , Some context => safe (Some context)
-      ;
-      let tiers =
-        List::filter_map
-          (|cost|
-            match cost.tier_context_size {
-             Some size if context > size => Some (size, cost)
-            , _ => None)
-          costs
-        /*RT-TODO: pipe*/ List::sort (|a, _, b, _| Float::compare b a)
-      ;
-      let chosen =
-        match tiers {
-         (_, cost) /*RT-TODO: cons*/ , _ => Some cost
-        , [] =>
-            List::find_opt (|cost| cost.tier_context_size == None) costs
-      ;
-      match chosen {
-       None => 0.0
-      , Some cost =>
-          (usage.input * finite cost.input
-          + ((usage.output + usage.reasoning) * finite cost.output)
-          + (usage.cache_read * finite cost.cache_read)
-          + (usage.cache_write * finite cost.cache_write))
-          / 1_000_000.0
-    }
-    }
-    }
+pub fn calculate_cost(
+    costs: &[Cost],
+    usage: &crate::message::Tokens,
+    context_tokens: Option<f64>,
+) -> f64 {
+    let context = match context_tokens {
+        None => usage.input + usage.cache_read + usage.cache_write,
+        Some(context) => safe(Some(context)),
+    };
+    let mut tiers: Vec<(f64, &Cost)> = costs
+        .iter()
+        .filter_map(|cost| match cost.tier_context_size {
+            Some(size) if context > size => Some((size, cost)),
+            _ => None,
+        })
+        .collect();
+    tiers.sort_by(|(a, _), (b, _)| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    let chosen = match tiers.first() {
+        Some((_, cost)) => Some(*cost),
+        None => costs.iter().find(|cost| cost.tier_context_size.is_none()),
+    };
+    match chosen {
+        None => 0.0,
+        Some(cost) => {
+            (usage.input * finite(cost.input)
+                + ((usage.output + usage.reasoning) * finite(cost.output))
+                + (usage.cache_read * finite(cost.cache_read))
+                + (usage.cache_write * finite(cost.cache_write)))
+                / 1_000_000.0
+        }
     }
 }
 
@@ -201,10 +199,9 @@ pub fn context_sized_tokens(
         Some(context) => {
             let ratio = context / prompt;
             let read = round_half_up(billed.cache_read * ratio);
-            let write =
-                (context - read).min(round_half_up(billed.cache_write * ratio));
+            let write = f64::min(context - read, round_half_up(billed.cache_write * ratio));
             crate::message::Tokens {
-                input: 0.0_f64.max(context - read - write),
+                input: f64::max(0.0, context - read - write),
                 cache_read: read,
                 cache_write: write,
                 ..billed
@@ -213,29 +210,27 @@ pub fn context_sized_tokens(
     }
 }
 
-pub fn record<Arg0, Arg1>(usage: Arg0, costs: Arg1) {
-    let billed = tokens usage ;
-      let context_tokens = Option::map (|v| safe (Some v)) usage.context_tokens ;
-      {
-        tokens : context_sized_tokens billed context_tokens,
-        cost :
-          (match (usage.cost_source, usage.cost_usd) {
-            Some "provider", Some usd => usd
-           , _ => calculate_cost costs billed context_tokens),
-      }
+pub fn record(usage: &Usage, costs: &[Cost]) -> Recorded {
+    let billed = tokens(usage);
+    let context_tokens = usage.context_tokens.map(|v| safe(Some(v)));
+    Recorded {
+        tokens: context_sized_tokens(billed.clone(), context_tokens),
+        cost: match (&usage.cost_source, usage.cost_usd) {
+            (Some(source), Some(usd)) if source == "provider" => usd,
+            _ => calculate_cost(costs, &billed, context_tokens),
+        },
     }
 }
 
-pub fn add<Arg0, Arg1>(a: Arg0, b: Arg1) {
-    {
-        cost : a.cost + b.cost,
-        tokens :
-          {
-            crate::message::input : a.tokens.input + b.tokens.input,
-            output : a.tokens.output + b.tokens.output,
-            reasoning : a.tokens.reasoning + b.tokens.reasoning,
-            cache_read : a.tokens.cache_read + b.tokens.cache_read,
-            cache_write : a.tokens.cache_write + b.tokens.cache_write,
-          },
-      }
+pub fn add(a: &Recorded, b: &Recorded) -> Recorded {
+    Recorded {
+        cost: a.cost + b.cost,
+        tokens: crate::message::Tokens {
+            input: a.tokens.input + b.tokens.input,
+            output: a.tokens.output + b.tokens.output,
+            reasoning: a.tokens.reasoning + b.tokens.reasoning,
+            cache_read: a.tokens.cache_read + b.tokens.cache_read,
+            cache_write: a.tokens.cache_write + b.tokens.cache_write,
+        },
+    }
 }

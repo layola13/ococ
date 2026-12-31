@@ -1,11 +1,4 @@
-// Ported from lib/tool_patch.ml (ococ 0.1.249).
-// RT-TODO (copy phase, compile phase fixes): inferred parameter types
-// (`_` placeholders), missing return types, record struct names marked
-// at site, recursive local fn captures, slice patterns for OCaml list
-// cons, RefCell for OCaml ref, try/with exception mapping at site,
-// labelled/optional args of external modules (own-module calls are
-// reconstructed to positional with None/Some), String/Vec ownership.
-// Part p01 of tool_patch (split at top-level declaration boundaries).
+// Ported from lib/tool_patch.ml (ococ 0.1.249), part 1 of 2.
 use super::*;
 
 // The [patch] tool, mirroring opencode's built-in.
@@ -19,92 +12,58 @@ use super::*;
 // wired from Formatter by Tool_loop).
 
 pub const name: &str = "patch";
-
 pub const id: &str = "opencode.tool.patch";
-
 pub const permission_action: &str = "edit";
-
 pub const codemode: bool = false;
 
 pub const codemode_description: &str = "Apply multi-file edits inside `*** Begin Patch` ... `*** End Patch`. Start each operation with `*** Add File: <path>` (every content line prefixed with `+`), `*** Delete File: <path>`, or `*** Update File: <path>` (optional `*** Move to: <path>`, then `@@ [context]` hunks with space/`-`/`+` line prefixes).";
 
 // packages/core/src/tool/patch.txt, verbatim
-
 pub const description: &str = "Use the `patch` tool to edit files. Your patch language is a stripped‑down, file‑oriented diff format designed to be easy to parse and safe to apply. You can think of it as a high‑level envelope:\n\n*** Begin Patch\n[ one or more file sections ]\n*** End Patch\n\nWithin that envelope, you get a sequence of file operations.\nYou MUST include a header to specify the action you are taking.\nEach operation starts with one of three headers:\n\n*** Add File: <path> - create a new file. Every following line is a + line (the initial contents).\n*** Delete File: <path> - remove an existing file. Nothing follows.\n*** Update File: <path> - patch an existing file in place (optionally with a rename).\n\nExample patch:\n\n```\n*** Begin Patch\n*** Add File: hello.txt\n+Hello world\n*** Update File: src/app.py\n*** Move to: src/main.py\n@@ def greet():\n-print(\"Hi\")\n+print(\"Hello, world!\")\n*** Delete File: obsolete.txt\n*** End Patch\n```\n\nIt is important to remember:\n\n- You must include a header with your intended action (Add/Delete/Update)\n- You must prefix new lines with `+` even when creating a new file\n";
 
 // packages/core/src/tool/patch-grammar.txt, verbatim
-
 pub const grammar: &str = "start: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\nend_patch: \"*** End Patch\" LF?\n\nhunk: add_hunk | delete_hunk | update_hunk\nadd_hunk: \"*** Add File: \" filename LF add_line+\ndelete_hunk: \"*** Delete File: \" filename LF\nupdate_hunk: \"*** Update File: \" filename LF change_move? change?\n\nfilename: /(.+)/\nadd_line: \"+\" /(.*)/ LF -> line\n\nchange_move: \"*** Move to: \" filename LF\nchange: (change_context | change_line)+ eof_line?\nchange_context: (\"@@\" | \"@@ \" /(.+)/) LF\nchange_line: (\"+\" | \"-\" | \" \") /(.*)/ LF\neof_line: \"*** End of File\" LF\n\n%import common.LF\n";
 
 // ---------- small helpers ----------
 
-pub fn starts_with(mut s: String, mut prefix: String) {
-    (((s.len() as i64) >= (prefix.len() as i64)) && (s[(0) as usize..((0) + (((prefix.len() as i64)))) as usize].to_string() == prefix))
-}
+pub fn starts_with(s: &str, prefix: &str) -> bool { s.starts_with(prefix) }
 
-pub fn ends_with(mut s: String, mut suffix: String) {
-    (((s.len() as i64) >= (suffix.len() as i64)) && (s[((((s.len() as i64) - (suffix.len() as i64)))) as usize..(((((s.len() as i64) - (suffix.len() as i64)))) + (((suffix.len() as i64)))) as usize].to_string() == suffix))
-}
+pub fn ends_with(s: &str, suffix: &str) -> bool { s.ends_with(suffix) }
 
 // JS String.trim / trimEnd whitespace: ASCII plus the Unicode space
 // separators and line/paragraph separators.
+pub fn is_js_space(cp: i64) -> bool {
+    matches!(cp, 0x09 | 0x0A | 0x0B | 0x0C | 0x0D | 0x20 | 0xA0 | 0x1680
+        | 0x2000 | 0x2001 | 0x2002 | 0x2003 | 0x2004 | 0x2005 | 0x2006
+        | 0x2007 | 0x2008 | 0x2009 | 0x200A | 0x2028 | 0x2029 | 0x202F
+        | 0x205F | 0x3000 | 0xFEFF)
+}
 
-pub fn is_js_space(mut cp: i64) {
-    match cp {
-        0x09 | 0x0A | 0x0B | 0x0C | 0x0D | 0x20 | 0xA0 | 0x1680 | 0x2000 | 0x2001 | 0x2002 | 0x2003 | 0x2004 | 0x2005 | 0x2006 | 0x2007 | 0x2008 | 0x2009 | 0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 | 0xFEFF => {
-            true
-        },
-        _ => {
-            false
-        },}}
+pub fn trim_end(s: &str) -> String {
+    let cps: Vec<(i64, i64, i64)> = crate::tool_edit::codepoints(s);
+    let mut end = 0i64;
+    for (cp, offset, len) in cps {
+        if !is_js_space(cp) { end = offset + len; }
+    }
+    s[..end as usize].to_string()
+}
 
-pub fn trim_end(mut s: String) {
-    {
-        let mut cps = crate::tool_edit::codepoints(s);
-        {
-            let mut drop = |__arg| match __arg {
-                [] => { 0 },
-                [(cp, offset, len), rest @ ..] => {
-                    if is_js_space(cp) {
-                        drop(rest)
-                    }
-                    else {
-                        (offset + len)
-                    }},};
-            s[(0) as usize..((0) + ((drop(( {
-                let mut __v = cps;
-                __v.reverse();
-                __v
-            })))))
-            as usize].to_string()
-        }}}
+pub fn trim(s: &str) -> String {
+    let cps: Vec<(i64, i64, i64)> = crate::tool_edit::codepoints(s);
+    let mut start = s.len() as i64;
+    for (cp, offset, _) in cps {
+        if !is_js_space(cp) { start = offset; break; }
+    }
+    trim_end(&s[start as usize..])
+}
 
-pub fn trim(mut s: String) {
-    {
-        let mut cps = crate::tool_edit::codepoints(s);
-        {
-            let mut start = {
-                let mut go = |__arg| match __arg {
-                    [] => { (s.len() as i64) },
-                    [(cp, offset, len), rest @ ..] => {
-                        if is_js_space(cp) {
-                            go(rest)
-                        }
-                        else {
-                            (offset + ((0 * len)))
-                        }},};
-                go(cps)
-            };
-            trim_end((s[(start) as usize..((start) + ((((s.len() as i64) - start)))) as usize].to_string()))
-        }}}
+pub fn split_bom(text: &str) -> (bool, String) { crate::tool_edit::split_bom(text) }
 
-pub use crate::tool_edit::split_bom as split_bom;
-
-pub use crate::tool_edit::join_bom as join_bom;
+pub fn join_bom(text: &str, bom: bool) -> String { crate::tool_edit::join_bom(text, bom) }
 
 // ---------- parse (util/patch.ts) ----------
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct Chunk {
     pub old_lines: Vec<String>,
     pub new_lines: Vec<String>,
@@ -112,126 +71,116 @@ pub struct Chunk {
     pub end_of_file: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Drop)]
 pub enum Hunk {
-    Add {
-        path: String, contents: String
-    },
-    Delete {
-        path: String
-    },
-    Update {
-        path: String, move_path: Option<String>, chunks: Vec<Chunk>
-    },}
+    Add { path: String, contents: String },
+    Delete { path: String },
+    Update { path: String, move_path: Option<String>, chunks: Vec<Chunk> },
+}
 
-pub fn hunk_path<Arg0>(mut __arg: Arg0){
-    match __arg {
-        Hunk::Add {
-            path, ..
-        }
-        => { path },
-        Hunk::Delete {
-            path
-        }
-        => { path },
-        Hunk::Update {
-            path, ..
-        }
-        => {
-            path
-        },}}
-
-pub fn boundary_error(mut boundary: String) {
-    format!("The {} line of the patch must be '{}'", boundary, (if (boundary == "first".to_string()) {
-        "*** Begin Patch".to_string()
+pub fn hunk_path(hunk: &Hunk) -> &str {
+    match hunk {
+        Hunk::Add { path, .. } => path,
+        Hunk::Delete { path } => path,
+        Hunk::Update { path, .. } => path,
     }
-    else {
-        "*** End Patch".to_string()
-    }))}
+}
 
-pub fn invalid_hunk(mut reason: Option<String>, mut line: String, mut line_number: i64) {
+pub fn boundary_error(boundary: &str) -> String {
+    format!("The {} line of the patch must be '{}'", boundary,
+        if boundary == "first" { "*** Begin Patch" } else { "*** End Patch" })
+}
+
+pub fn invalid_hunk(reason: Option<String>, line: &str, line_number: i64) -> String {
     match reason {
-        Some(reason) => { format!("Invalid hunk at line {}: {}", line_number, reason) },
-        None => {
-            format!("Invalid hunk at line {}: '{}' is not a valid hunk header. Valid hunk headers: '*** Add File: {{path}}', '*** Delete File: {{path}}', '*** Update File: {{path}}'",
-            line_number, line)
-        },}}
+        Some(reason) => format!("Invalid hunk at line {}: {}", line_number, reason),
+        None => format!(
+            "Invalid hunk at line {}: '{}' is not a valid hunk header. Valid \
+             hunk headers: '*** Add File: {{path}}', '*** Delete File: {{path}}', \
+             '*** Update File: {{path}}'", line_number, line),
+    }
+}
 
-pub fn is_boundary(mut line: String) {
-    ((((line == "*** End Patch".to_string()) || starts_with(line, "*** Add File: ".to_string())) || starts_with(line, "*** Delete File: ".to_string())) || starts_with(line,
-    "*** Update File: ".to_string()))
+pub fn is_boundary(line: &str) -> bool {
+    line == "*** End Patch"
+        || starts_with(line, "*** Add File: ")
+        || starts_with(line, "*** Delete File: ")
+        || starts_with(line, "*** Update File: ")
 }
 
 // stripHeredoc wrapper: optional cat, <<WORD or <<'WORD', body, WORD
-
-pub fn strip_heredoc(mut input: String) {
-    {
-        let mut n = (input.len() as i64);
-        {
-            let is_word = |c| ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_'));
-            {
-                let is_space = |c| ((((((c == b' ') || (c == b'\t')) || (c == b'\n')) || (c == b'\r')) || (c == b'\x0b')) || (c == b'\x0c'));
-                {
-                    let mut start = if starts_with(input, "cat".to_string()) {
-                        {
-                            let mut i = std::cell::RefCell::new(3);
-                            {
-                                while (((*i.borrow()) < n) && is_space(input.as_bytes()[((*i.borrow())) as usize])) {
-                                    {
-                                        *i.borrow_mut() += 1;
-                                    };};
-                                if (((*i.borrow()) > 3) && starts_with((input[((*i.borrow())) as usize..(((*i.borrow())) + (((n - (*i.borrow()))))) as usize].to_string()), "<<".to_string())) {
-                                    (*i.borrow())
-                                }
-                                else {
-                                    0
-                                }}}}
-                    else {
-                        0
-                    };
-                    if (!(starts_with((input[(start) as usize..((start) + (((n - start)))) as usize].to_string()), "<<".to_string()))) {
-                        input
-                    }
-                    else {
-                        {
-                            let mut i = std::cell::RefCell::new(((start + 2)));
-                            {
-                                let mut quote = if (((*i.borrow()) < n) && (((input.as_bytes()[((*i.borrow())) as usize] == b'\'') || (input.as_bytes()[((*i.borrow())) as usize] == b'"')))) { ({ let mut q = input.as_bytes()[((*i.borrow())) as usize]; { { *i.borrow_mut() += 1; }; Some(q) } }) } else { None }; { let mut word_start = (*i.borrow()); { while (((*i.borrow()) < n) && is_word(input.as_bytes()[((*i.borrow())) as usize])) { { *i.borrow_mut() += 1; }; }; if ((*i.borrow()) == word_start) { input } else { { let mut word = input[(word_start) as usize..((word_start) + ((((*i.borrow()) - word_start)))) as usize].to_string(); { let mut quote_ok = match quote { None => { true }, Some(q) => { ((((*i.borrow()) < n) && (input.as_bytes()[((*i.borrow())) as usize] == q)) && ({ { *i.borrow_mut() += 1; }; true })) }, }; if (!quote_ok) { input } else { ({ while ((((*i.borrow()) < n) && is_space(input.as_bytes()[((*i.borrow())) as usize])) && (input.as_bytes()[((*i.borrow())) as usize] != b'\n')) { { *i.borrow_mut() += 1; }; }; if (((*/* \s*\n : whitespace (possibly including newlines) then a newline; the lazy body makes the first such split that lets the tail match win, which for well-formed heredocs is the first newline after the marker. */ i.borrow()) >= n) || (input.as_bytes()[((*i.borrow())) as usize] != b'\n')) { input } else { { let mut body_start = ((*i.borrow()) + 1); { let mut tail = format!(" {
-                                }
-                                {
-                                }
-                                ", /* find "\n" ^ word ^ \s*$ */ "\n".to_string(), word); { fn find(mut pos: i64) { if ((pos + (tail.len() as i64)) > n) { None } else { if (input[(pos) as usize..((pos) + (((tail.len() as i64)))) as usize].to_string() == tail) { { let mut rest = input[(((pos + (tail.len() as i64)))) as usize..((((pos + (tail.len() as i64)))) + ((((n - pos) - (tail.len() as i64))))) as usize].to_string(); if rest.bytes().all(is_space) { Some(pos) } else { find(((pos + 1))) } } } else { find(((pos + 1))) } } } /* RT-TODO: recursive local fn captures */; match find(body_start) { Some(pos) => { input[(body_start) as usize..((body_start) + (((pos - body_start)))) as usize].to_string() }, None => { input }, } } } } } }) } } } } } } } } } } } } }
+pub fn strip_heredoc(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let n = bytes.len();
+    let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let is_space = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let mut start = 0usize;
+    if starts_with(input, "cat") {
+        let mut i = 3usize;
+        while i < n && is_space(bytes[i]) { i += 1; }
+        if i > 3 && starts_with(&input[i..], "<<") { start = i; }
+    }
+    if !starts_with(&input[start..], "<<") { return input.to_string(); }
+    let mut i = start + 2;
+    let quote = if i < n && (bytes[i] == b'\'' || bytes[i] == b'"') {
+        let q = bytes[i];
+        i += 1;
+        Some(q)
+    } else { None };
+    let word_start = i;
+    while i < n && is_word(bytes[i]) { i += 1; }
+    if i == word_start { return input.to_string(); }
+    let word = &input[word_start..i];
+    let quote_ok = match quote {
+        None => true,
+        Some(q) => {
+            if i < n && bytes[i] == q { i += 1; true } else { false }
+        }
+    };
+    if !quote_ok { return input.to_string(); }
+    while i < n && is_space(bytes[i]) && bytes[i] != b'\n' { i += 1; }
+    // \s*\n : whitespace (possibly including newlines) then a newline;
+    // the lazy body makes the first such split that lets the tail
+    // match win, which for well-formed heredocs is the first newline
+    // after the marker.
+    if i >= n || bytes[i] != b'\n' { return input.to_string(); }
+    let body_start = i + 1;
+    // find "\n" ^ word ^ \s*$
+    let tail = format!("\n{}", word);
+    let mut pos = body_start;
+    while pos + tail.len() <= n {
+        if &input[pos..pos + tail.len()] == tail {
+            let rest = &input[pos + tail.len()..];
+            if rest.bytes().all(is_space) {
+                return input[body_start..pos].to_string();
+            }
+        }
+        pos += 1;
+    }
+    input.to_string()
 }
 
-pub fn parse_add<Arg0>(mut lines: Vec<Arg0>, mut start: i64, mut end_: i64, mut path: String){
-    {
-        let mut content = String::with_capacity((256) as usize);
-        {
-            fn go(mut index: i64) {
-                if ((index >= end_) || is_boundary((trim(lines[(index) as usize].clone())))) {
-                    Ok((content.clone(), index))
-                }
-                else {
-                    if (!(starts_with(lines[(index) as usize].clone(), "+".to_string()))) {
-                        {
-                            let mut line = trim(lines[(index) as usize].clone());
-                            Error((invalid_hunk(Some((format!("Invalid Add File line for '{}': expected a line starting with '+', got '{}'", path, line))), line, ((index + 1)))))
-                        }}
-                    else {
-                        ( {
-                            {
-                                content.push_str(&(lines[(index) as usize].clone()[(1) as usize..((1) + ((((lines[(index) as usize].clone().len() as i64) - 1)))) as usize].to_string()));
-                            };
-                            {
-                                content.push(b'\n' as char);
-                            };
-                            go(((index + 1)))
-                        })}}}
-            /* RT-TODO: recursive local fn captures */;
-            go(start)
-        }}}
+pub fn parse_add(lines: &[String], start: usize, end_: usize, path: &str)
+    -> Result<(String, usize), String> {
+    let mut content = String::new();
+    let mut index = start;
+    loop {
+        if index >= end_ || is_boundary(&trim(&lines[index])) {
+            return Ok((content, index));
+        }
+        if !starts_with(&lines[index], "+") {
+            let line = trim(&lines[index]);
+            return Err(invalid_hunk(Some(format!(
+                "Invalid Add File line for '{}': expected a line starting \
+                 with '+', got '{}'", path, line)), &line, index as i64 + 1));
+        }
+        content.push_str(&lines[index][1..]);
+        content.push('\n');
+        index += 1;
+    }
+}
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct ChunkMut {
     pub m_old: Vec<String>,
     pub m_new: Vec<String>,
@@ -239,584 +188,344 @@ pub struct ChunkMut {
     pub m_eof: bool,
 }
 
-pub fn parse_update<Arg0>(mut lines: Vec<Arg0>, mut start: i64, mut end_: i64, mut path: String, mut hunk_index: i64){
-    {
-        let mut chunks = std::cell::RefCell::new(vec![]);
-        {
-            let last = || match (*chunks.borrow()) {
-                [] => { None },
-                [c, _ @ ..] => {
-                    Some(c)
-                },};
-            {
-                fn go(mut index: i64, mut after_eof: bool) {
-                    if (index >= end_) {
-                        finish(index)
-                    }
-                    else {
-                        {
-                            let mut line = lines[(index) as usize].clone();
-                            {
-                                let mut update_line = trim_end(line);
-                                if (after_eof && (update_line == "".to_string())) {
-                                    go(((index + 1)), true)
-                                }
-                                else {
-                                    if (after_eof && (!((((update_line == "@@".to_string()) || starts_with(update_line, "@@ ".to_string())) || is_boundary(update_line))))) {
-                                        Error((invalid_hunk(Some((format!("Expected update hunk to start with a @@ context marker, got: '{}'", line))), line, ((index + 1)))))
-                                    }
-                                    else {
-                                        if (update_line == "*** End of File".to_string()) {
-                                            match last(()) {
-                                                Some(chunk) if ((chunk.m_old == vec![]) && (chunk.m_new == vec![])) => {
-                                                    Error((invalid_hunk(Some("Update hunk does not contain any lines".to_string()), update_line, ((index + 1)))))
-                                                },
-                                                Some(chunk) => {
-                                                    {
-                                                        {
-                                                            chunk.m_eof = true;
-                                                        };
-                                                        go(((index + 1)), true)
-                                                    }},
-                                                None => {
-                                                    go(((index + 1)), after_eof)
-                                                },}}
-                                        else {
-                                            if is_boundary(update_line) {
-                                                finish(index)
-                                            }
-                                            else {
-                                                if ((update_line == "@@".to_string()) || starts_with(update_line, "@@ ".to_string())) {
-                                                    match last(()) {
-                                                        Some(previous) if ((previous.m_old == vec![]) && (previous.m_new == vec![])) => {
-                                                            Error((invalid_hunk(Some((format!("Unexpected line found in update hunk: '{}'. Every line should start with ' ' (context line), '+' (added line), or '-' (removed line)", line))), line, ((index + 1)))))
-                                                        },
-                                                        _ => {
-                                                            {
-                                                                {
-                                                                    *chunks.borrow_mut() = cons(ChunkMut {
-                                                                        m_old: vec![], m_new: vec![], m_context: (if (update_line == "@@".to_string()) {
-                                                                            None
-                                                                        }
-                                                                        else {
-                                                                            Some((update_line[(3) as usize..((3) + ((((update_line.len() as i64) - 3)))) as usize].to_string()))
-                                                                        }),
-                                                                        m_eof: false
-                                                                    },
-                                                                    (*chunks.borrow()));
-                                                                };
-                                                                go(((index + 1)), false)
-                                                            }},}}
-                                                else {
-                                                    {
-                                                        let mut chunk = match last(()) {
-                                                            Some(chunk) => { chunk },
-                                                            None => {
-                                                                {
-                                                                    let mut chunk = ChunkMut {
-                                                                        m_old: vec![], m_new: vec![], m_context: None, m_eof: false
-                                                                    };
-                                                                    {
-                                                                        {
-                                                                            *chunks.borrow_mut() = vec![chunk];
-                                                                        };
-                                                                        chunk
-                                                                    }}},};
-                                                        if (line == "".to_string()) {
-                                                            ( {
-                                                                {
-                                                                    chunk.m_old = cons("".to_string(), chunk.m_old);
-                                                                };
-                                                                {
-                                                                    chunk.m_new = cons("".to_string(), chunk.m_new);
-                                                                };
-                                                                go(((index + 1)), false)
-                                                            })}
-                                                        else {
-                                                            if starts_with(line, " ".to_string()) {
-                                                                ( {
-                                                                    let mut rest = line[(1) as usize..((1) + ((((line.len() as i64) - 1)))) as usize].to_string();
-                                                                    {
-                                                                        {
-                                                                            chunk.m_old = cons(rest, chunk.m_old);
-                                                                        };
-                                                                        {
-                                                                            chunk.m_new = cons(rest, chunk.m_new);
-                                                                        };
-                                                                        go(((index + 1)), false)
-                                                                    }})}
-                                                            else {
-                                                                if starts_with(line, "-".to_string()) {
-                                                                    ( {
-                                                                        {
-                                                                            chunk.m_old = cons(line[(1) as usize..((1) + ((((line.len() as i64) - 1)))) as usize].to_string(), chunk.m_old);
-                                                                        };
-                                                                        go(((index + 1)), false)
-                                                                    })}
-                                                                else {
-                                                                    if starts_with(line, "+".to_string()) {
-                                                                        ( {
-                                                                            {
-                                                                                chunk.m_new = cons(line[(1) as usize..((1) + ((((line.len() as i64) - 1)))) as usize].to_string(), chunk.m_new);
-                                                                            };
-                                                                            go(((index + 1)), false)
-                                                                        })}
-                                                                    else {
-                                                                        {
-                                                                            let mut populated = ((chunk.m_old != vec![]) || (chunk.m_new != vec![]));
-                                                                            Error((invalid_hunk(Some((if populated {
-                                                                                format!("Expected update hunk to start with a @@ context marker, got: '{}'", line)
-                                                                            }
-                                                                            else {
-                                                                                format!("Unexpected line found in update hunk: '{}'. Every line should start with ' ' (context line), '+' (added line), or '-' (removed line)", line)
-                                                                            })),
-                                                                            line, ((index + 1)))))
-                                                                        }}}}}}}}}}}}}}}
-                /* RT-TODO: recursive local fn captures */;
-                fn finish(mut index: i64) {
-                    match (*chunks.borrow()) {
-                        [] => {
-                            Error((invalid_hunk(Some((format!("Update file hunk for path '{}' is empty", path))), (trim(lines[(hunk_index) as usize].clone())), ((hunk_index + 1)))))
-                        },
-                        [last, _ @ ..] if ((last.m_old == vec![]) && (last.m_new == vec![])) => {
-                            {
-                                let mut line = trim(lines[(index) as usize].clone());
-                                Error((invalid_hunk(Some((if (line == "*** End Patch".to_string()) {
-                                    "Update hunk does not contain any lines".to_string()
-                                }
-                                else {
-                                    format!("Unexpected line found in update hunk: '{}'. Every line should start with ' ' (context line), '+' (added line), or '-' (removed line)", line)
-                                })),
-                                line, ((index + 1)))))
-                            }},
-                        _ => {
-                            Ok(( {
-                                let mut __v = (*chunks.borrow()).into_iter().map((|chunk| Chunk {
-                                    old_lines: {
-                                        let mut __v = chunk.m_old;
-                                        __v.reverse();
-                                        __v
-                                    },
-                                    new_lines: {
-                                        let mut __v = chunk.m_new;
-                                        __v.reverse();
-                                        __v
-                                    },
-                                    change_context: chunk.m_context, end_of_file: chunk.m_eof
-                                }))
-                                .collect::<Vec<_>>();
-                                __v.reverse();
-                                __v
-                            },
-                            index))
-                        },}}
-                /* RT-TODO: recursive local fn captures */;
-                go(start, false)
-            }}}}
-
-pub fn parse(mut patch_text: String) {
-    {
-        let mut lines = (|__x| __x.into_iter().map((|line| if ends_with(line, "\r".to_string()) {
-            line[(0) as usize..((0) + ((((line.len() as i64) - 1)))) as usize].to_string()
+pub fn parse_update(lines: &[String], start: usize, end_: usize, path: &str,
+    hunk_index: usize) -> Result<(Vec<Chunk>, usize), String> {
+    // chunks kept in reverse order (head = last), like the OCaml ref list
+    let mut chunks: Vec<ChunkMut> = Vec::new();
+    let mut index = start;
+    let mut after_eof = false;
+    let finish = |chunks: &Vec<ChunkMut>, index: usize|
+        -> Result<(Vec<Chunk>, usize), String> {
+        if chunks.is_empty() {
+            return Err(invalid_hunk(Some(format!(
+                "Update file hunk for path '{}' is empty", path)),
+                &trim(&lines[hunk_index]), hunk_index as i64 + 1));
         }
-        else {
-            line
-        }))
-        .collect::<Vec<_>>(), (|__x| __x.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>(), strip_heredoc((trim(patch_text)))));
-        {
-            let mut count = (lines.len() as i64);
-            {
-                let mut begin_ = if ((count > 0) && (trim(lines[(0) as usize].clone()) == "*** Begin Patch".to_string())) {
-                    0
+        let last = &chunks[0];
+        if last.m_old.is_empty() && last.m_new.is_empty() {
+            let line = trim(&lines[index]);
+            return Err(invalid_hunk(Some(
+                if line == "*** End Patch" {
+                    "Update hunk does not contain any lines".to_string()
+                } else {
+                    format!("Unexpected line found in update hunk: '{}'. Every \
+                        line should start with ' ' (context line), '+' \
+                        (added line), or '-' (removed line)", line)
+                }), &line, index as i64 + 1));
+        }
+        let mut out: Vec<Chunk> = chunks.iter().map(|chunk| Chunk {
+            old_lines: chunk.m_old.iter().rev().cloned().collect(),
+            new_lines: chunk.m_new.iter().rev().cloned().collect(),
+            change_context: chunk.m_context.clone(),
+            end_of_file: chunk.m_eof,
+        }).collect();
+        out.reverse();
+        Ok((out, index))
+    };
+    loop {
+        if index >= end_ { return finish(&chunks, index); }
+        let line = lines[index].clone();
+        let update_line = trim_end(&line);
+        if after_eof && update_line.is_empty() {
+            index += 1;
+            continue;
+        }
+        if after_eof && !(update_line == "@@" || starts_with(&update_line, "@@ ")
+            || is_boundary(&update_line)) {
+            return Err(invalid_hunk(Some(format!(
+                "Expected update hunk to start with a @@ context marker, \
+                 got: '{}'", line)), &line, index as i64 + 1));
+        }
+        if update_line == "*** End of File" {
+            match chunks.first_mut() {
+                Some(chunk) if chunk.m_old.is_empty() && chunk.m_new.is_empty() => {
+                    return Err(invalid_hunk(Some(
+                        "Update hunk does not contain any lines".to_string()),
+                        &update_line, index as i64 + 1));
                 }
-                else {
-                    (-1)
-                };
-                {
-                    let mut end_ = if ((count > 0) && (trim(lines[((count - 1)) as usize].clone()) == "*** End Patch".to_string())) {
-                        (count - 1)
+                Some(chunk) => {
+                    chunk.m_eof = true;
+                    index += 1;
+                    after_eof = true;
+                    continue;
+                }
+                None => {
+                    index += 1;
+                    continue;
+                }
+            }
+        }
+        if is_boundary(&update_line) { return finish(&chunks, index); }
+        if update_line == "@@" || starts_with(&update_line, "@@ ") {
+            if let Some(previous) = chunks.first() {
+                if previous.m_old.is_empty() && previous.m_new.is_empty() {
+                    return Err(invalid_hunk(Some(format!(
+                        "Unexpected line found in update hunk: '{}'. Every \
+                         line should start with ' ' (context line), '+' \
+                         (added line), or '-' (removed line)", line)),
+                        &line, index as i64 + 1));
+                }
+            }
+            chunks.insert(0, ChunkMut {
+                m_old: Vec::new(),
+                m_new: Vec::new(),
+                m_context: if update_line == "@@" { None }
+                    else { Some(update_line[3..].to_string()) },
+                m_eof: false,
+            });
+            index += 1;
+            after_eof = false;
+            continue;
+        }
+        if chunks.is_empty() {
+            chunks.push(ChunkMut { m_old: Vec::new(), m_new: Vec::new(),
+                m_context: None, m_eof: false });
+        }
+        let chunk = &mut chunks[0];
+        if line.is_empty() {
+            chunk.m_old.insert(0, String::new());
+            chunk.m_new.insert(0, String::new());
+        } else if starts_with(&line, " ") {
+            let rest = line[1..].to_string();
+            chunk.m_old.insert(0, rest.clone());
+            chunk.m_new.insert(0, rest);
+        } else if starts_with(&line, "-") {
+            chunk.m_old.insert(0, line[1..].to_string());
+        } else if starts_with(&line, "+") {
+            chunk.m_new.insert(0, line[1..].to_string());
+        } else {
+            let populated = !chunk.m_old.is_empty() || !chunk.m_new.is_empty();
+            return Err(invalid_hunk(Some(if populated {
+                format!("Expected update hunk to start with a @@ context \
+                    marker, got: '{}'", line)
+            } else {
+                format!("Unexpected line found in update hunk: '{}'. Every \
+                    line should start with ' ' (context line), '+' \
+                    (added line), or '-' (removed line)", line)
+            }), &line, index as i64 + 1));
+        }
+        index += 1;
+        after_eof = false;
+    }
+}
+
+pub fn parse(patch_text: &str) -> Result<Vec<Hunk>, String> {
+    let lines: Vec<String> = strip_heredoc(&trim(patch_text))
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+        .collect();
+    let count = lines.len();
+    let begin: i64 = if count > 0 && trim(&lines[0]) == "*** Begin Patch" {
+        0 } else { -1 };
+    let end_: i64 = if count > 0 && trim(&lines[count - 1]) == "*** End Patch" {
+        count as i64 - 1 } else { -1 };
+    if begin == -1 { return Err(boundary_error("first")); }
+    if end_ == -1 || begin >= end_ { return Err(boundary_error("last")); }
+    let begin = begin as usize;
+    let end_ = end_ as usize;
+    let mut acc: Vec<Hunk> = Vec::new();
+    let mut index = begin + 1;
+    while index < end_ {
+        let header = trim(&lines[index]);
+        if index == begin + 1 && starts_with(&header, "*** Environment ID:")
+            && !trim(&header["*** Environment ID:".len()..]).is_empty() {
+            index += 1;
+            continue;
+        }
+        if starts_with(&header, "*** Add File: ") {
+            let path = trim(&header["*** Add File: ".len()..]);
+            match parse_add(&lines, index + 1, end_, &path) {
+                Err(message) => return Err(message),
+                Ok((contents, next)) => {
+                    acc.push(Hunk::Add { path, contents });
+                    index = next;
+                }
+            }
+        } else if starts_with(&header, "*** Delete File: ") {
+            let path = trim(&header["*** Delete File: ".len()..]);
+            let next = if index + 1 < count {
+                Some(trim(&lines[index + 1])) } else { None };
+            match next {
+                Some(next) if index + 1 < end_ && !is_boundary(&next) => {
+                    if starts_with(&next, "*** ") {
+                        return Err(invalid_hunk(None, &next, index as i64 + 2));
                     }
-                    else {
-                        (-1)
+                    return Err(invalid_hunk(Some(format!(
+                        "Unexpected line after Delete File '{}': '{}'. \
+                         Delete hunks do not contain body lines", path, next)),
+                        &next, index as i64 + 2));
+                }
+                _ => {
+                    acc.push(Hunk::Delete { path });
+                    index += 1;
+                }
+            }
+        } else if starts_with(&header, "*** Update File: ") {
+            let path = trim(&header["*** Update File: ".len()..]);
+            let mut next = index + 1;
+            while next < count && trim_end(&lines[next]) == "*** End of File" {
+                next += 1;
+            }
+            let move_line = if next < count {
+                Some(trim_end(&lines[next])) } else { None };
+            let move_path = match move_line {
+                Some(move_line) if move_line == "*** Move to:"
+                    || starts_with(&move_line, "*** Move to: ") => {
+                    let move_path = if move_line.len() <= "*** Move to: ".len() {
+                        String::new()
+                    } else {
+                        trim(&move_line["*** Move to: ".len()..])
                     };
-                    if (begin_ == (-1)) {
-                        Error((boundary_error("first".to_string())))
+                    if move_path.is_empty() {
+                        return Err(invalid_hunk(Some(format!(
+                            "Move destination for '{}' must not be empty", path)),
+                            &trim(&lines[next]), next as i64 + 1));
                     }
-                    else {
-                        if ((end_ == (-1)) || (begin_ >= end_)) {
-                            Error((boundary_error("last".to_string())))
-                        }
-                        else {
-                            {
-                                fn go<Arg0>(mut index: i64, mut acc: Vec<Arg0>){
-                                    if (index >= end_) {
-                                        Ok(( {
-                                            let mut __v = acc;
-                                            __v.reverse();
-                                            __v
-                                        }))}
-                                    else {
-                                        {
-                                            let mut header = trim(lines[(index) as usize].clone());
-                                            if (((index == (begin_ + 1)) && starts_with(header, "*** Environment ID:".to_string())) && (trim((header[((("*** Environment ID:".to_string().len() as i64))) as usize..(((("*** Environment ID:".to_string().len() as i64))) + ((((header.len() as i64) - ("*** Environment ID:".to_string().len() as i64))))) as usize].to_string())) != "".to_string())) {
-                                                go(((index + 1)), acc)
-                                            }
-                                            else {
-                                                if starts_with(header, "*** Add File: ".to_string()) {
-                                                    {
-                                                        let mut path = trim((header[((("*** Add File: ".to_string().len() as i64))) as usize..(((("*** Add File: ".to_string().len() as i64))) + ((((header.len() as i64) - ("*** Add File: ".to_string().len() as i64))))) as usize].to_string()));
-                                                        match parse_add(lines, ((index + 1)), end_, path) {
-                                                            Error(message) => { Error(message) },
-                                                            Ok((contents, next)) => {
-                                                                go(next, (cons(Hunk::Add {
-                                                                    path, contents
-                                                                },
-                                                                acc)))
-                                                            },}}}
-                                                else {
-                                                    if starts_with(header, "*** Delete File: ".to_string()) {
-                                                        {
-                                                            let mut path = trim((header[((("*** Delete File: ".to_string().len() as i64))) as usize..(((("*** Delete File: ".to_string().len() as i64))) + ((((header.len() as i64) - ("*** Delete File: ".to_string().len() as i64))))) as usize].to_string()));
-                                                            {
-                                                                let mut next = if ((index + 1) < count) {
-                                                                    Some((trim(lines[((index + 1)) as usize].clone())))
-                                                                }
-                                                                else {
-                                                                    None
-                                                                };
-                                                                match next {
-                                                                    Some(next) if (((index + 1) < end_) && (!(is_boundary(next)))) => {
-                                                                        if starts_with(next, "*** ".to_string()) {
-                                                                            Error((invalid_hunk(None, next, ((index + 2)))))
-                                                                        }
-                                                                        else {
-                                                                            Error((invalid_hunk(Some((format!("Unexpected line after Delete File '{}': '{}'. Delete hunks do not contain body lines", path, next))), next, ((index + 2)))))
-                                                                        }},
-                                                                    _ => {
-                                                                        go(((index + 1)), (cons(Hunk::Delete {
-                                                                            path
-                                                                        },
-                                                                        acc)))
-                                                                    },}}}}
-                                                    else {
-                                                        if starts_with(header, "*** Update File: ".to_string()) {
-                                                            {
-                                                                let mut path = trim((header[((("*** Update File: ".to_string().len() as i64))) as usize..(((("*** Update File: ".to_string().len() as i64))) + ((((header.len() as i64) - ("*** Update File: ".to_string().len() as i64))))) as usize].to_string()));
-                                                                {
-                                                                    let mut next = std::cell::RefCell::new(((index + 1)));
-                                                                    {
-                                                                        while (((*next.borrow()) < count) && (trim_end(lines[((*next.borrow())) as usize].clone()) == "*** End of File".to_string())) {
-                                                                            {
-                                                                                *next.borrow_mut() += 1;
-                                                                            };};
-                                                                        {
-                                                                            let mut move_ = if ((*next.borrow()) < count) {
-                                                                                Some((trim_end(lines[((*next.borrow())) as usize].clone())))
-                                                                            }
-                                                                            else {
-                                                                                None
-                                                                            };
-                                                                            {
-                                                                                let mut move_path_result = match move_ {
-                                                                                    Some(move_) if ((move_ == "*** Move to:".to_string()) || starts_with(move_, "*** Move to: ".to_string())) => {
-                                                                                        {
-                                                                                            let mut move_path = if ((move_.len() as i64) <= ("*** Move to: ".to_string().len() as i64)) {
-                                                                                                "".to_string()
-                                                                                            }
-                                                                                            else {
-                                                                                                trim((move_[((("*** Move to: ".to_string().len() as i64))) as usize..(((("*** Move to: ".to_string().len() as i64))) + ((((move_.len() as i64) - ("*** Move to: ".to_string().len() as i64))))) as usize].to_string()))
-                                                                                            };
-                                                                                            if (move_path == "".to_string()) {
-                                                                                                Error((invalid_hunk(Some((format!("Move destination for '{}' must not be empty", path))), (trim(lines[((*next.borrow())) as usize].clone())), (((*next.borrow()) + 1)))))
-                                                                                            }
-                                                                                            else {
-                                                                                                ( {
-                                                                                                    {
-                                                                                                        *next.borrow_mut() += 1;
-                                                                                                    };
-                                                                                                    Ok((Some(move_path)))
-                                                                                                })}}},
-                                                                                    _ => {
-                                                                                        Ok(None)
-                                                                                    },};
-                                                                                match move_path_result {
-                                                                                    Error(message) => {
-                                                                                        Error(message)
-                                                                                    },
-                                                                                    Ok(move_path) => {
-                                                                                        (match parse_update(lines, (*next.borrow()), end_, path, index) {
-                                                                                            Error(message) => {
-                                                                                                Error(message)
-                                                                                            },
-                                                                                            Ok((chunks, next)) => {
-                                                                                                go(next, (cons(Hunk::Update {
-                                                                                                    path, move_path, chunks
-                                                                                                },
-                                                                                                acc)))
-                                                                                            },})},}}}}}}}
-                                                        else {
-                                                            Error((invalid_hunk(None, header, ((index + 1)))))
-                                                        }}}}}}}
-                                /* RT-TODO: recursive local fn captures */;
-                                go(((begin_ + 1)), vec![])
-                            }}}}}}}}
+                    next += 1;
+                    Some(move_path)
+                }
+                _ => None,
+            };
+            match parse_update(&lines, next, end_, &path, index) {
+                Err(message) => return Err(message),
+                Ok((chunks, next)) => {
+                    acc.push(Hunk::Update { path, move_path, chunks });
+                    index = next;
+                }
+            }
+        } else {
+            return Err(invalid_hunk(None, &header, index as i64 + 1));
+        }
+    }
+    Ok(acc)
+}
 
 // ---------- derive (util/patch.ts) ----------
 
-pub fn normalize_line(mut s: String) {
-    crate::unicode_norm::decompose((|__x| __x.into_iter().map((|(cp, _, _)| match crate::tool_edit::normalize_codepoint(cp) {
-        Some(c) => { ((c) as i64) },
-        None => {
-            cp
-        },}))
-    .collect::<Vec<_>>(), crate::tool_edit::codepoints((trim(s)))))
-}
-
-pub fn seek<Arg0, Arg1>(mut lines: Vec<Arg0>, mut pattern: Arg1, mut start: i64, mut eof: bool){
-    {
-        let mut lines = lines;
-        let mut pattern = pattern;
-        {
-            let mut n = (lines.len() as i64);
-            let mut m = (pattern.len() as i64);
-            if (m == 0) {
-                (-1)
+pub fn normalize_line(s: &str) -> Vec<i64> {
+    let cps: Vec<(i64, i64, i64)> = crate::tool_edit::codepoints(&trim(s));
+    let cps: Vec<i64> = cps.into_iter()
+        .map(|(cp, _, _)| {
+            let normalized: Option<u8> = crate::tool_edit::normalize_codepoint(cp);
+            match normalized {
+                Some(c) => c as i64,
+                None => cp,
             }
-            else {
-                {
-                    let matches = |offset, compare| {
-                        fn go(mut i: i64) {
-                            ((i >= m) || ((compare(lines[((offset + i)) as usize].clone(), pattern[(i) as usize].clone()) && go(((i + 1))))))
-                        }
-                        /* RT-TODO: recursive local fn captures */;
-                        go(0)
-                    };
-                    {
-                        let mut tiers = vec![(|a, b| (a == b)), (|a, b| (trim_end(a) == trim_end(b))), (|a, b| (trim(a) == trim(b))), (|a, b| (normalize_line(a) == normalize_line(b)))];
-                        if eof {
-                            {
-                                let mut offset = (n - m);
-                                if (offset < start) {
-                                    (-1)
-                                }
-                                else {
-                                    if tiers.into_iter().any((|compare| matches(offset, compare))) {
-                                        offset
-                                    }
-                                    else {
-                                        (-1)
-                                    }}}}
-                        else {
-                            {
-                                let mut tier = |__arg| match __arg {
-                                    [] => { (-1) },
-                                    [compare, rest @ ..] => {
-                                        {
-                                            fn scan(mut offset: i64) {
-                                                if (offset > (n - m)) {
-                                                    tier(rest)
-                                                }
-                                                else {
-                                                    if matches(offset, compare) {
-                                                        offset
-                                                    }
-                                                    else {
-                                                        scan(((offset + 1)))
-                                                    }}}
-                                            /* RT-TODO: recursive local fn captures */;
-                                            scan(start)
-                                        }},};
-                                tier(tiers)
-                            }}}}}}}}
+        }).collect();
+    let decomposed: Vec<i64> = crate::unicode_norm::decompose(cps);
+    decomposed
+}
 
-pub fn drop_last<Arg0>(mut list: Arg0){
-    match {
-        let mut __v = list;
-        __v.reverse();
-        __v
-    }
-    {
-        [] => { vec![] },
-        [_, rest @ ..] => {
-            {
-                let mut __v = rest;
-                __v.reverse();
-                __v
-            }},}}
-
-pub fn last_opt<Arg0>(mut list: Arg0){
-    match {
-        let mut __v = list;
-        __v.reverse();
-        __v
-    }
-    {
-        [] => { None },
-        [x, _ @ ..] => {
-            Some(x)
-        },}}
-
-pub fn compute_replacements<Arg0, Arg1>(mut lines: Vec<Arg0>, mut path: String, mut chunks: Vec<Arg1>){
-    {
-        fn go<Arg0, Arg1, Arg2>(mut line_index: Arg0, mut replacements: Arg1, mut __arg: Arg2){
-            match __arg {
-                [] => {
-                    Ok(( {
-                        let mut __v = replacements;
-                        __v.sort_by(|__x, __y| ((|a, b| compare((fst3(a)), (fst3(b)))))(__x.clone(), __y.clone()).cmp(&0));
-                        __v
-                    }))},
-                [chunk, rest @ ..] => {
-                    ( {
-                        let mut context_result = match chunk.change_context {
-                            None => { Ok(line_index) },
-                            Some(context) => {
-                                (match seek(lines, vec![context], line_index, false) {
-                                    -1 => { Error((format!("Failed to find context '{}' in {}", context, path))) },
-                                    found => {
-                                        Ok(((found + 1)))
-                                    },})},};
-                        match context_result {
-                            Error(message) => { Error(message) },
-                            Ok(line_index) => {
-                                if (chunk.old_lines == vec![]) {
-                                    go(line_index, (concat_vec(replacements, vec![((lines.len() as i64), 0, chunk.new_lines)])), rest)
-                                }
-                                else {
-                                    {
-                                        let mut found = seek(lines, chunk.old_lines, line_index, chunk.end_of_file);
-                                        {
-                                            let mut (old_lines, new_lines, found) = if ((found == (-1)) && (last_opt(chunk.old_lines) == Some("".to_string()))) {
-                                                {
-                                                    let mut old_lines = drop_last(chunk.old_lines);
-                                                    {
-                                                        let mut new_lines = if (last_opt(chunk.new_lines) == Some("".to_string())) {
-                                                            drop_last(chunk.new_lines)
-                                                        }
-                                                        else {
-                                                            chunk.new_lines
-                                                        };
-                                                        (old_lines, new_lines, seek(lines, old_lines, line_index, chunk.end_of_file))
-                                                    }}}
-                                            else {
-                                                (chunk.old_lines, chunk.new_lines, found)
-                                            };
-                                            if (found == (-1)) {
-                                                if chunk.old_lines.into_iter().all((|line| (line == "".to_string()))) {
-                                                    {
-                                                        let mut expected = if ((chunk.old_lines.len() as i64) == 1) {
-                                                            "an expected blank line".to_string()
-                                                        }
-                                                        else {
-                                                            format!("{} consecutive blank lines", ((chunk.old_lines.len() as i64)))
-                                                        };
-                                                        Error((format!("Failed to find {} in {}", expected, path)))
-                                                    }}
-                                                else {
-                                                    Error((format!("Failed to find expected lines in {}:\n{}", path, (chunk.old_lines.join(&"\n".to_string())))))
-                                                }}
-                                            else {
-                                                go(((found + (old_lines.len() as i64))), (concat_vec(replacements, vec![(found, (old_lines.len() as i64), new_lines)])), rest)
-                                            }}}}},}})},}}
-        /* RT-TODO: recursive local fn captures */;
-        fn fst3<Arg0>(__arg: Arg0){
-            let (a, _, _) = __arg;
-            a
+pub fn seek(lines: &[String], pattern: &[String], start: i64, eof: bool) -> i64 {
+    let n = lines.len() as i64;
+    let m = pattern.len() as i64;
+    if m == 0 { return -1; }
+    let matches = |offset: i64, tier: i64| -> bool {
+        (0..m).all(|i| {
+            let a = &lines[(offset + i) as usize];
+            let b = &pattern[i as usize];
+            match tier {
+                0 => a == b,
+                1 => trim_end(a) == trim_end(b),
+                2 => trim(a) == trim(b),
+                _ => normalize_line(a) == normalize_line(b),
+            }
+        })
+    };
+    if eof {
+        let offset = n - m;
+        if offset < start { return -1; }
+        if (0..4).any(|tier| matches(offset, tier)) { offset } else { -1 }
+    } else {
+        for tier in 0..4 {
+            let mut offset = start;
+            while offset <= n - m {
+                if matches(offset, tier) { return offset; }
+                offset += 1;
+            }
         }
-        /* RT-TODO: recursive local fn captures */;
-        go(0, vec![], chunks)
-    }}
-
-pub fn derive<Arg0, Arg1>(mut path: String, mut chunks: Vec<Arg0>, mut original: Arg1){
-    {
-        let mut (source_bom, source_text) = split_bom(original);
-        {
-            let mut lines = source_text.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
-            {
-                let mut lines = match last_opt(lines) {
-                    Some("") => { drop_last(lines) },
-                    _ => {
-                        lines
-                    },};
-                match compute_replacements(lines, path, chunks) {
-                    Error(message) => { Error(message) },
-                    Ok(replacements) => {
-                        {
-                            let mut lines = std::cell::RefCell::new(lines);
-                            {
-                                ( {
-                                    let mut __v = replacements;
-                                    __v.reverse();
-                                    __v
-                                })
-                                .into_iter().for_each((|(start, remove, insert)| {
-                                    let mut before = (*lines.borrow()).into_iter().enumerate().filter(|(__i, __x)| ((|i, _| (i < start)))(*__i as i64, __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>();
-                                    {
-                                        let mut after = (*lines.borrow()).into_iter().enumerate().filter(|(__i, __x)| ((|i, _| (i >= (start + remove))))(*__i as i64, __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>();
-                                        {
-                                            *lines.borrow_mut() = concat_vec(before, concat_vec(insert, after));
-                                        }}}));
-                                {
-                                    let mut joined = /* The split removed the file's terminating newline, so restore exactly one and keep any trailing blank line. */ (concat_vec((*lines.borrow()),
-                                    vec!["".to_string()])).join(&"\n".to_string());
-                                    {
-                                        let mut (next_bom, next_text) = split_bom(joined);
-                                        Ok((next_text, (source_bom || next_bom)))
-                                    }}}}},}}}}}
-
-// ---------- execute (tool/plugin/patch.ts) ----------
-
-#[derive(Clone)]
-pub struct Input {
-    pub patch_text: String,
+        -1
+    }
 }
 
-#[derive(Clone)]
-pub struct ToolPatchResult {
-    pub output: String,
-    pub files: Vec<crate::tool_edit::FileDiff>,
+pub fn drop_last<T: Clone + Drop>(list: &[T]) -> Vec<T> {
+    if list.is_empty() { Vec::new() } else { list[..list.len() - 1].to_vec() }
 }
 
-// Lossy UTF-8 decode (TextDecoder): invalid sequences become
-// U+FFFD, used where the original only reads for the diff.
+pub fn last_opt<T: Clone + Drop>(list: &[T]) -> Option<T> {
+    list.last().cloned()
+}
 
-// ---- copy-phase local helpers (OCaml stdlib shapes used above) ----
-// RT-TODO: replace with crate std helpers / real std equivalents in compile phase.
-pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> {
-    let mut v = vec![head];
-    v.extend(tail);
-    v
+pub fn compute_replacements(lines: &[String], path: &str, chunks: &[Chunk])
+    -> Result<Vec<(i64, i64, Vec<String>)>, String> {
+    let mut line_index = 0i64;
+    let mut replacements: Vec<(i64, i64, Vec<String>)> = Vec::new();
+    for chunk in chunks {
+        if let Some(context) = &chunk.change_context {
+            match seek(lines, std::slice::from_ref(context), line_index, false) {
+                -1 => return Err(format!(
+                    "Failed to find context '{}' in {}", context, path)),
+                found => line_index = found + 1,
+            }
+        }
+        if chunk.old_lines.is_empty() {
+            replacements.push((lines.len() as i64, 0, chunk.new_lines.clone()));
+            continue;
+        }
+        let found = seek(lines, &chunk.old_lines, line_index, chunk.end_of_file);
+        let (old_lines, new_lines, found) =
+            if found == -1 && last_opt(&chunk.old_lines).as_deref() == Some("") {
+                let old_lines = drop_last(&chunk.old_lines);
+                let new_lines = if last_opt(&chunk.new_lines).as_deref() == Some("") {
+                    drop_last(&chunk.new_lines)
+                } else { chunk.new_lines.clone() };
+                let found = seek(lines, &old_lines, line_index, chunk.end_of_file);
+                (old_lines, new_lines, found)
+            } else {
+                (chunk.old_lines.clone(), chunk.new_lines.clone(), found)
+            };
+        if found == -1 {
+            if chunk.old_lines.iter().all(|line| line.is_empty()) {
+                let expected = if chunk.old_lines.len() == 1 {
+                    "an expected blank line".to_string()
+                } else {
+                    format!("{} consecutive blank lines", chunk.old_lines.len())
+                };
+                return Err(format!("Failed to find {} in {}", expected, path));
+            }
+            return Err(format!("Failed to find expected lines in {}:\n{}",
+                path, chunk.old_lines.join("\n")));
+        }
+        line_index = found + old_lines.len() as i64;
+        replacements.push((found, old_lines.len() as i64, new_lines));
+    }
+    replacements.sort_by_key(|(start, _, _)| *start);
+    Ok(replacements)
 }
-pub fn concat_vec<T: Clone>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> {
-    a.extend(b);
-    a
+
+pub fn derive(path: &str, chunks: &[Chunk], original: &str)
+    -> Result<(String, bool), String> {
+    let (source_bom, source_text) = split_bom(original);
+    let mut lines: Vec<String> = source_text.split('\n')
+        .map(|line| line.to_string()).collect();
+    if last_opt(&lines).as_deref() == Some("") {
+        lines = drop_last(&lines);
+    }
+    let replacements = compute_replacements(&lines, path, chunks)?;
+    for (start, remove, insert) in replacements.iter().rev() {
+        let mut next: Vec<String> = lines.iter().enumerate()
+            .filter(|(i, _)| (*i as i64) < *start)
+            .map(|(_, line)| line.clone()).collect();
+        next.extend(insert.clone());
+        next.extend(lines.iter().enumerate()
+            .filter(|(i, _)| (*i as i64) >= start + remove)
+            .map(|(_, line)| line.clone()));
+        lines = next;
+    }
+    // The split removed the file's terminating newline, so restore
+    // exactly one and keep any trailing blank line.
+    lines.push(String::new());
+    let joined = lines.join("\n");
+    let (next_bom, next_text) = split_bom(&joined);
+    Ok((next_text, source_bom || next_bom))
 }
-pub fn snd<A, B: Clone>(p: (A, B)) -> B {
-    p.1
-}
-pub fn compare<T: Ord>(a: T, b: T) -> i64 {
-    match a.cmp(&b) {
-        std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1
-    }}
-pub mod unix_errno {
-    // RT-STUB: Unix errno discriminants (see above)
-    pub const EPERM: i64 = 1;
-    pub const ENOENT: i64 = 2;
-    pub const EIO: i64 = 5;
-    pub const EACCES: i64 = 13;
-    pub const EEXIST: i64 = 17;
-    pub const ENOTDIR: i64 = 20;
-    pub const EISDIR: i64 = 21;
-    pub const ENAMETOOLONG: i64 = 36;
-    pub const ELOOP: i64 = 40;
-    pub const ENOSPC: i64 = 28;
-    pub const EROFS: i64 = 30;
-}
-#[derive(Clone, Copy, PartialEq)]
-pub enum UnixFileKind {
-    S_REG, S_DIR, S_LNK, S_CHR, S_BLK, S_FIFO, S_SOCK
-}
-pub fn dirname(path: String) -> String {
-    match path.rfind('/') {
-        Some(0) => "/".to_string(), Some(i) => path[..i].to_string(), None => ".".to_string()
-    }}

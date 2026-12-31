@@ -1,119 +1,117 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn revert_message_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, redo_key: T5, hovered: T6, false_arg7: T7, width: T8, count: T9, files: T10) /* RT-TODO: labelled/optional params */ {
-/* RevertMessage: the padded panel deepens on hover
-     (theme.decrease(background.raised)); the left border keeps
-     background.raised */
-  let raised = theme.crate::tui_theme::background_raised_base;
-  let bg =
-    if hovered { crate::tui_theme::decrease theme raised 1 } else { raised;
-  let muted = theme.crate::tui_theme::text_muted;
-  let inner = max 1 (width - 1 - 4);
-  let line = |visible, rendered|
-    styled color raised "┃"
-    + crate::tui_theme::style color bg
-        ("  " + rendered
-        + string_make (max 0 (inner - crate::tui::text_width visible)) ' ' + "  ");
-  let blank = line "" "";
-  let count_text =
-    printf_sprintf "%d message%s reverted" count
-      (if count = 1 { "" } else { "s");
-  let file_lines =
-    match files { /* RT-TODO: match arms/close */
-    Vec::new() => Vec::new(),
-    _ =>         blank
-         /* RT-TODO: cons */ +  (files
-           map_tail (|(file, status, additions, deletions)|                   let label =
-                    match status { /* RT-TODO: match arms/close */
-                    "added" => "A",
-                    "deleted" => "D",
-                    _ => "M";
-                  let add_text =
-                    if additions > 0 {
-                      printf_sprintf "+%d" additions
-                    } else { "";
-                  let del_text =
-                    if deletions > 0 {
-                      printf_sprintf "-%d" deletions
-                    } else { "";
-                  let max_path =
-                    max 2
-                      (width - 7
-                      - (if additions > 0 {
-                           string_length add_text + 1
-                         } else { 0 }
-                      - if deletions > 0 { string_length del_text + 1
-                        } else { 0);
-                  let path =
-                    crate::tui_util::truncate_file_path file max_path;
-                  let visible =
-                    label + " " + path
-                    + (if add_text = "" { "" } else { " " + add_text }
-                    + if del_text = "" { "" } else { " " + del_text;
-                  let rendered =
-                    styled color muted label + " "
-                    + styled color theme.crate::tui_theme::text_base path
-                    + (if add_text = "" { ""
-                       } else {
-                         " "
-                         + styled color
-                             theme.crate::tui_theme::diff.text_added add_text)
-                    + if del_text = "" { ""
-                      } else {
-                        " "
-                        + styled color
-                            theme.crate::tui_theme::diff.text_removed del_text;
-                  line visible rendered))
-        + [ blank ];
-  let redo_visible = redo_key + " or /redo to restore";
-  ""  /* RT-TODO: cons */ +  blank
-   /* RT-TODO: cons */ +  line count_text (styled color muted count_text)
-   /* RT-TODO: cons */ +  append_tail file_lines
-       [
-         line redo_visible
-           (styled color theme.crate::tui_theme::text_base redo_key
-           + styled color muted " or /redo to restore"),
-         blank,
-       ]
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+use super::AnchorTarget::*;
 
-/* Reasoning group keys in transcript order (group-view.tsx
-   disclosure ids): one per consecutive reasoning run, merging
-   runs that continue across an assistant-message boundary with
-   nothing between them (grouping/session.ts adjacent thoughts). */
-}}}}}}}}}}}
-pub fn reasoning_group_keys<T0>(messages: T0) {
-let mut = |keys| Vec::new();
-  let mut = |prev_open| false;
-  list_iter
-    (|message|       match message { /* RT-TODO: match arms/close */
-      crate::message::Assistant { content; base; _ } =>           list_iteri
-            (|index part|               match part { /* RT-TODO: match arms/close */
-              crate::message::Reasoning { text; _ } =>                   if reasoning_content text = "" { ()
-                  } else { if !prev_open { {
-                    keys = reasoning_group_key base.id index  /* RT-TODO: cons */ +  keys;
-                    prev_open = true
+pub fn revert_message_lines(color: bool, theme: &crate::tui_theme::Tui_theme, redo_key: &str, hovered: bool, width: i64, count: i64, files: &Vec<(String, String, i64, i64)>) -> Vec<String> {
+    // RevertMessage: the padded panel deepens on hover
+    // (theme.decrease(background.raised)); the left border keeps
+    // background.raised
+    let raised = theme.background_raised_base.clone();
+    let bg = if hovered {
+        crate::tui_theme::decrease(theme.clone(), raised.clone(), 1)
+    } else {
+        raised.clone()
+    };
+    let muted = theme.text_muted.clone();
+    let inner = max(1, width - 1 - 4);
+    let line = |visible: &str, rendered: &str| -> String {
+        styled(color, raised.clone(), "┃")
+            + &crate::tui_theme::style(color, None, Some(bg.clone()),
+                false, false, false, false, false,
+                &("  ".to_string() + rendered
+                    + &string_make(max(0, inner - crate::tui::text_width(visible)), b' ') + "  "))
+    };
+    let blank = line("", "");
+    let count_text = format!("{} message{} reverted", count,
+        if count == 1 { "" } else { "s" });
+    let mut out = vec![String::new(), blank.clone(),
+        line(&count_text, &styled(color, muted.clone(), &count_text))];
+    if !files.is_empty() {
+        out.push(blank.clone());
+        for (file, status, additions, deletions) in files {
+            let label = match status.as_str() {
+                "added" => "A",
+                "deleted" => "D",
+                _ => "M",
+            };
+            let add_text = if *additions > 0 { format!("+{}", additions) } else { String::new() };
+            let del_text = if *deletions > 0 { format!("-{}", deletions) } else { String::new() };
+            let max_path = max(2, width - 7
+                - if *additions > 0 { string_length(&add_text) + 1 } else { 0 }
+                - if *deletions > 0 { string_length(&del_text) + 1 } else { 0 });
+            let path = crate::tui_util::truncate_file_path(file, max_path);
+            let visible = label.to_string() + " " + &path
+                + &(if add_text == "" { String::new() } else { " ".to_string() + &add_text })
+                + &(if del_text == "" { String::new() } else { " ".to_string() + &del_text });
+            let rendered = styled(color, muted.clone(), label) + " "
+                + &styled(color, theme.text_base.clone(), &path)
+                + &(if add_text == "" { String::new() } else {
+                    " ".to_string() + &styled(color, theme.diff.text_added.clone(), &add_text)
+                })
+                + &(if del_text == "" { String::new() } else {
+                    " ".to_string() + &styled(color, theme.diff.text_removed.clone(), &del_text)
+                });
+            out.push(line(&visible, &rendered));
+        }
+        out.push(blank.clone());
+    }
+    let redo_visible = redo_key.to_string() + " or /redo to restore";
+    out.push(line(&redo_visible,
+        &(styled(color, theme.text_base.clone(), redo_key)
+            + &styled(color, muted.clone(), " or /redo to restore"))));
+    out.push(blank);
+    out
 }
-              _ => prev_open = false)
-            content
-      _ => prev_open = false)
-    messages;
-  list_rev keys
 
-/* --- transcript grouping / verbosity projection
-   (routes/session/grouping/session.ts + group-view.tsx +
-   activity-summary.ts + rows.ts reduceSessionRows) ---
-   Entries flatten across messages: adjacent reasoning groups,
-   exploration tools (read/glob/grep/webfetch/websearch) group,
-   instruction loads group, and low verbosity wraps every run of
-   tools/thoughts/instructions in one activity summary. Text and
-   question tools always stand alone and close the run. */
-}}}}}
+// Reasoning group keys in transcript order (group-view.tsx
+// disclosure ids): one per consecutive reasoning run, merging
+// runs that continue across an assistant-message boundary with
+// nothing between them (grouping/session.ts adjacent thoughts).
+pub fn reasoning_group_keys(messages: &Vec<crate::message::Message>) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut prev_open = false;
+    for message in messages {
+        match message {
+            crate::message::T::Assistant { content, base, .. } => {
+                for (index, part) in content.iter().enumerate() {
+                    match part {
+                        crate::message::AssistantContent::Reasoning { text, .. } => {
+                            if reasoning_content(text) == "" {
+                            } else if !prev_open {
+                                keys.push(reasoning_group_key(&base.id, index as i64));
+                                prev_open = true;
+                            }
+                        }
+                        _ => prev_open = false,
+                    }
+                }
+            }
+            _ => prev_open = false,
+        }
+    }
+    keys
+}
+#[derive(Clone, Copy, PartialEq, Drop)]
 pub enum GroupKind {
     GActivity,
     GReasoning,
     GExploration,
     GInstructions,
 }
+#[derive(Clone, Drop)]
 pub struct TranscriptEntry {
     pub te_message: crate::message::Message,
     pub te_part_index: i64,
@@ -123,703 +121,760 @@ pub struct TranscriptEntry {
      the previous turn's last cache usage (read, model) */
   pub te_turn_usage: Option<(Vec<crate::message::Message>, Option<(f64, crate::message::ModelRef)>)>,
 }
+#[derive(Clone, Drop)]
 pub enum TranscriptNode {
-    TEntry(transcript_entry),
-    TGroup { kind: group_kind, children: Vec<TranscriptNode>, completed: bool, key: String },
+    TEntry(TranscriptEntry),
+    TGroup { kind: GroupKind, children: Vec<TranscriptNode>, completed: bool, key: String },
 }
-pub fn exploration_tool<T0>(name: T0) {
-match string_lowercase_ascii name { /* RT-TODO: match arms/close */
-  "read" | "glob" | "grep" | "webfetch" | "websearch" => true,
-  _ => false
 
-/* grouping/session.ts instructionPaths: synthetic message
-   metadata.instruction.paths */
-}}
-pub fn instruction_paths_of_message() {
-match _arg { /* RT-TODO: function arms/close */
-  crate::message::Synthetic { base; _ } => (
-      match base.crate::message::metadata { /* RT-TODO: match arms/close */
-      Some(metadata) => (
-          match list_assoc_opt "instruction" metadata { /* RT-TODO: match arms/close */
-          Some (crate::message::Object fields) => (
-              match list_assoc_opt "paths" fields { /* RT-TODO: match arms/close */
-              Some (crate::message::Array items) =>                   filter_map_tail,
-                    pub crate: :message::String path => Some(path) | _ => None),
-                    items
-              _ => Vec::new()),
-          _ => Vec::new()),
-      None => Vec::new()),
-  _ => Vec::new()
-}}}}}
-pub fn part_group_path<T0, T1>(verbosity: T0, part: T1) /* RT-TODO: labelled/optional params */ {
-match part { /* RT-TODO: match arms/close */
-  crate::message::Text(_) | crate::message::Compaction_part _ => Vec::new()
-  crate::message::Tool { name; _ }
-    if string_lowercase_ascii name = "question" =>       Vec::new(),
-  crate::message::Reasoning _ =>       if verbosity = Low { [ GActivity, GReasoning ] } else { [ GReasoning ],
-  crate::message::Tool { name; _ } if exploration_tool name =>       if verbosity = Low { [ GActivity, GExploration ]
-      } else { [ GExploration ]
-  crate::message::Tool _ => if verbosity = Low { [ GActivity ] } else { Vec::new( }
-
-
-/* routes/session/rows.ts cacheReuseDrop: fewer cached tokens
-   than the previous step of the same model (provider/id/variant)
-   is a likely cache bust; OpenAI reads moving between one and
-   two 1,024-token buckets are not a material loss. */
-}}}}
-pub fn cache_reuse_drop<T0, T1>(previous: T0, current: T1) {
-match previous { /* RT-TODO: match arms/close */
-  None => None,
-  Some (previous_read, (previous_model : crate::message::model_ref)) =>       let current_read, (current_model : crate::message::model_ref) = current;
-      if
-        previous_model.providerID != current_model.providerID
-        || previous_model.id != current_model.id
-        || previous_model.variant != current_model.variant
-      { None }
-      else {
-        let drop = previous_read - current_read;
-        if
-          current_model.providerID = "openai" && drop >= 1024.
-          && drop <= 2048.
-        { None }
-        else { if drop > 0. { Some(drop)
-        } else { None
-
-/* Number.toLocaleString (en-US) for token counts: thousands
-   separators, up to 3 fraction digits (half-expand, trailing
-   zeros dropped), NaN/Infinity glyphs, -0 keeps its sign.
-   Intl rounds the exact binary value: pre-scaling by 1000 in
-   double flipped near-tie values (2.6755 is below the tie and
-   prints 2.675, not 2.676; the double under 0.0005 prints 0),
-   corrupted the fraction once the scaled value passed 2^53
-   (1e15 + 0.5 printed .512), and overflowed to "inf" past
-   ~1.8e305.  Below 2^52 the scaled rounding is exact integer
-   arithmetic on the mantissa (m * 1000 fits Int64, shifted by
-   the exponent with a half-expand remainder); at and above
-   2^52 the value is already an integer and %.0f prints its
-   exact digits. */
-}}}
-}}
-pub fn locale_int<T0>(value: T0) {
-if float_is_nan value { "NaN"
-  } else { if value = float_infinity { "\u{221e}"
-  } else { if value = float_neg_infinity { "-\u{221e}"
-  } else {
-    let sign =
-      if value < 0. || (value == 0. && float_sign_bit value) { "-"
-      } else { "";
-    let magnitude = abs_float value;
-    let digits, fraction =
-      if magnitude >= 4503599627370496. /* 2^52 */ {
-        (printf_sprintf "%.0f" magnitude, 0)
-      } else { if magnitude = 0. { ("0", 0)
-      } else {
-        let mantissa, exponent = float_frexp magnitude;
-        let scaled_mantissa =
-          int64_mul
-            (int64_of_float (mantissa * 9007199254740992.))
-            1000L;
-        let shift = 53 - exponent;
-        let scaled =
-          if shift >= 64 { 0L
-          } else {
-            let quotient =
-              int64_shift_right_logical scaled_mantissa shift;
-            let remainder =
-              int64_sub scaled_mantissa
-                (int64_shift_left quotient shift);
-            let half = int64_shift_left 1L (shift - 1);
-            if remainder >= half { int64_succ quotient } else { quotient;
-        ( int64_to_string (int64_div scaled 1000L),
-          int64_to_int (int64_rem scaled 1000L) );
-    let length = string_length digits;
-    let buf = buffer_create (length + (length / 3) + 5);
-    buffer_add_string buf sign;
-    string_iteri
-      (|index char|         if index > 0 && (length - index) % 3 = 0 {
-          buffer_add_char buf ',';
-        buffer_add_char buf char)
-      digits;
-    if fraction > 0 { {
-      let text = printf_sprintf "%03d" fraction;
-      let /* RT-TODO: local rec fn */ trim_end i =
-        if i > 0 && text[i - 1] == '0' { trim_end (i - 1) } else { i;
-      buffer_add_char buf '.';
-      buffer_add_substring buf text 0 (trim_end 3)
-    };
-    buffer_contents buf
-}}}}}}}}}}}}
-pub fn turn_usage_key<T0>(first_message_id: T0) {
-"turn-usage:" + first_message_id
-
-/* The disclosure key of a turn-usage entry: keyed by the turn's
-   first step, while the entry itself rides the chunk of the
-   message that flushed the turn (the idle marker, or the
-   terminal step in legacy history) -- the render cache must
-   therefore find the hovered row by entry, not by key owner. */
+pub fn exploration_tool(name: &str) -> bool {
+    matches!(string_lowercase_ascii(name).as_str(),
+        "read" | "glob" | "grep" | "webfetch" | "websearch")
 }
-pub fn turn_usage_entry_key<T0>(entry: T0) {
-match entry.te_turn_usage { /* RT-TODO: match arms/close */
-  Some (steps, _) =>       Some
-        (turn_usage_key
-           (match steps { /* RT-TODO: match arms/close */
-            first  /* RT-TODO: cons */ +  _ => crate::message::id first,
-            Vec::new() => crate::message::id entry.te_message)),
-  None => None
 
-/* routes/session/index.tsx turnTokenToolSummary */
-}}}
-pub fn turn_token_tool_summary<T0>(part: T0) {
-match part { /* RT-TODO: match arms/close */
-  crate::message::Tool { state; _ } => (
-      match state { /* RT-TODO: match arms/close */
-      crate::message::Streaming { input } => input,
-      _ =>           let input = tool_input state;
-          let primitive = match _arg { /* RT-TODO: function arms/close */
-            crate::message::String value => Some(value),
-            crate::message::Int value => Some (string_of_int value),
-            crate::message::Float value => Some (crate::json::js_number_text value),
-            crate::message::bool value => Some (string_of_bool value),
-            _ => None;
-          let entries =
-            /* Object.entries(data) order */
-            list_filter_map
-              (|(key, value)|                 option_map (|text| (key, text)) (primitive value))
-              (crate::json::js_entries input);
-          let primary_key =
-            list_find_opt
-              (|key| list_mem_assoc key input)
-              [
-                "command",
-                "id",
-                "pattern",
-                "url",
-                "query",
-                "path",
-                "description",
-                "code",
-              ];
-          let primary =
-            match primary_key { /* RT-TODO: match arms/close */
-            Some(key) => list_assoc_opt key entries,
-            None => None;
-          let details =
-            entries
-            list_filter (|(key, _)| Some(key) != primary_key)
-            list_map (|(key, value)| key + ": " + value);
-          (match primary { /* RT-TODO: match arms/close */ Some(value) => [ value ] | None => Vec::new())
-          + details
-          list_filter (|text| text != "")
-          string_concat "  ")
-  _ => ""
+// grouping/session.ts instructionPaths: synthetic message
+// metadata.instruction.paths
+pub fn instruction_paths_of_message(message: &crate::message::Message) -> Vec<String> {
+    match message {
+        crate::message::T::Synthetic { base, .. } => match &base.metadata {
+            Some(metadata) => match list_assoc_opt("instruction".to_string(), metadata.clone()) {
+                Some(crate::message::Json::Object(fields)) =>
+                    match list_assoc_opt("paths".to_string(), fields) {
+                        Some(crate::message::Json::Array(items)) => items.into_iter()
+                            .filter_map(|item| match item {
+                                crate::message::Json::String(path) => Some(path),
+                                _ => None,
+                            }).collect(),
+                        _ => Vec::new(),
+                    },
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
 
-/* routes/session/index.tsx TurnTokenUsage: collapsed one-line
-   summary (paddingLeft 3, "+/- Tokens: N steps - latest: X new
-   - Y cached (Z%) - T total", cache-bust warning), expanded
-   per-step table; verbose lists a tool-call step's tools.
-   [steps] are the turn's assistant messages, [previous_cache]
-   the previous turn's last (cache.read, model). */
-}}}}}}
-pub fn turn_usage_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, expanded: T5, false_arg6: T6, verbose: T7, hovered: T8, width: T9, steps: T10, previous_cache: T11) /* RT-TODO: labelled/optional params */ {
-let muted = theme.crate::tui_theme::text_muted;
-  /* TurnTokenUsage summary row: fg is text.base while the
-     pointer is over it, text.muted at rest; the cache-bust
-     segment keeps its warning fg (a nested span), and the
-     expanded table below the row never hovers */
-  let header_fg = if hovered { theme.crate::tui_theme::text_base } else { muted;
-  let warning = theme.crate::tui_theme::text_feedback_warning.base;
-  let mut = |previous| previous_cache;
-  let rows =
-    list_filter_map
-      (|message|         match message { /* RT-TODO: match arms/close */
-        crate::message::Assistant { tokens: Some(tokens), finish, model, content, _ }
-          =>             let total =
-              tokens.crate::message::input + tokens.output + tokens.reasoning
-              + tokens.cache_read + tokens.cache_write;
-            if total == 0. { None
-            } else {
-              let current = (tokens.cache_read, model);
-              let reuse_drop = cache_reuse_drop previous current;
-              previous = Some(current);
-              Some
-                ( (match finish { /* RT-TODO: match arms/close */
-                   Some("tool-calls") => "tool-call",
-                   Some(finish) => finish,
-                   None => "unknown"),
-                  total - tokens.cache_read,
-                  tokens.cache_read,
-                  (match
-                     crate::tui_util::cache_hit_percent Tokens.input
-                       tokens.cache_read
-                       tokens.cache_write
-                   with
-                   Some(percent) => percent + "%",
-                   None => "\u{2014}"),
-                  total,
-                  reuse_drop,
-                  /* TurnTokenUsage: verbose lists every step's
-                     tools, whatever its finish; only the
-                     tool-call row itself takes the base fg */
-                  if verbose {
-                    list_filter
-                      pub crate: :message::Tool _ => true | _ => false),
-                      content
-                  } else { Vec::new()  }
-        _ => None)
-      steps;
-  match rows { /* RT-TODO: match arms/close */
-  Vec::new() => Vec::new(),
-  _ =>       let count = list_length rows;
-      let _, latest_new, latest_cached, latest_hit, latest_total, _, _ =
-        list_nth rows (count - 1);
-      let busts =
-        list_fold_left
-          (|acc (_, _, _, _, _, drop, _)|             if drop != None { acc + 1 } else { acc }
-          0 rows;
-      let header =
-        "   "
-        + styled color header_fg (if expanded { "- " } else { "+ " }
-        + crate::tui_theme::style color header_fg true "Tokens"
-        + styled color header_fg
-            (printf_sprintf
-               ": %d %s \u{00b7} latest: %s new \u{00b7} %s cached%s \
-                \u{00b7} %s total"
-               count
-               (if count = 1 { "step" } else { "steps" }
-               (locale_int latest_new) (locale_int latest_cached)
-               (if latest_hit = "\u{2014}" { ""
-                } else { " (" + latest_hit + ")" }
-               (locale_int latest_total))
-        + (if busts = 0 { ""
-           } else {
-             styled color warning
-               (printf_sprintf " \u{00b7} ! %d likely cache %s" busts
-                  (if busts = 1 { "bust" } else { "busts")));
-      if !expanded { [ header ]
-      } else {
-        /* column widths are cells, not bytes: the "—" hit cell
-           is 3 bytes but 1 cell, and JS padStart/padEnd count it
-           as one unit against the "Hit" column width */
-        let column = |label, values|
-          list_fold_left
-            (|acc value| max acc (crate::tui::text_width value))
-            (crate::tui::text_width label) values;
-        let step_w =
-          column "Step" (list_map (|(finish, _, _, _, _, _, _)| finish) rows);
-        let new_w =
-          column "New"
-            (list_map (|(_, value, _, _, _, _, _)| locale_int value) rows);
-        let cached_w =
-          column "Cached"
-            (list_map (|(_, _, value, _, _, _, _)| locale_int value) rows);
-        let hit_w =
-          column "Hit" (list_map (|(_, _, _, hit, _, _, _)| hit) rows);
-        let total_w =
-          column "Total"
-            (list_map (|(_, _, _, _, value, _, _)| locale_int value) rows);
-        let pad_end = |width, text|
-          text + string_make (max 0 (width - crate::tui::text_width text)) ' ';
-        let pad_start = |width, text|
-          string_make (max 0 (width - crate::tui::text_width text)) ' ' + text;
-        let table_header =
-          "     "
-          + crate::tui_theme::style color muted true
-              (pad_end (step_w + 2) "Step"
-              + pad_start new_w "New" + "  " + pad_start cached_w "Cached"
-              + "  " + pad_start hit_w "Hit" + "  "
-              + pad_start total_w "Total");
-        let step_lines =
-          list_concat_map
-            (|(finish, new_tokens, cached, hit, total, drop, tools)|               let row_fg =
-                if verbose && finish == "tool-call" {
-                  theme.crate::tui_theme::text_base
-                } else { muted;
-              let row =
-                "     " + styled color row_fg (pad_end (step_w + 2) finish)
-                + crate::tui_theme::style color row_fg true
-                    (pad_start new_w (locale_int new_tokens))
-                + styled color row_fg
-                    ("  "
-                    + pad_start cached_w (locale_int cached)
-                    + "  " + pad_start hit_w hit + "  "
-                    + pad_start total_w (locale_int total));
-              let tool_lines =
-                match tools { /* RT-TODO: match arms/close */
-                Vec::new() => Vec::new(),
-                _ =>                     let name_width =
-                      list_fold_left
-                        (|acc part|                           match part { /* RT-TODO: match arms/close */
-                          crate::message::Tool { name; _ } =>                               max acc (crate::tui::text_width name),
-                          _ => acc)
-                        0 tools
-                      + 2;
-                    list_concat_map
-                      (|part|                         match part { /* RT-TODO: match arms/close */
-                        crate::message::Tool { name; _ } =>                             let summary = turn_token_tool_summary part;
-                            let indent = string_make (7 + name_width) ' ';
-                            let wrapped =
-                              wrap
-                                (max 1 (width - 7 - name_width))
-                                summary;
-                            /* TurnTokenToolCalls: the summary text
-                               is muted + DIM, name muted + BOLD */
-                            let summary_line = |line|
-                              crate::tui_theme::style Color Muted
-                                true line;
-                            list_mapi
-                              (|index line|                                 if index = 0 {
-                                  "       "
-                                  + crate::tui_theme::style color muted
-                                      true (pad_end name_width name)
-                                  + summary_line line
-                                } else { indent + summary_line line }
-                              wrapped
-                        _ => Vec::new())
-                      tools;
-              let bust_line =
-                match drop { /* RT-TODO: match arms/close */
-                None => Vec::new(),
-                Some(drop) =>                     [
-                      "     "
-                      + styled color warning
-                          (printf_sprintf
-                             "! Likely cache bust: %s fewer cached tokens \
-                              than the previous step"
-                             (locale_int drop)),
-                    ];
-              row  /* RT-TODO: cons */ +  (tool_lines + bust_line))
-            rows;
-        header  /* RT-TODO: cons */ +  table_header  /* RT-TODO: cons */ +  step_lines
+pub fn part_group_path(verbosity: Verbosity, part: &crate::message::AssistantContent) -> Vec<GroupKind> {
+    match part {
+        crate::message::AssistantContent::Text { .. }
+        | crate::message::AssistantContent::Compaction_part { .. } => Vec::new(),
+        crate::message::AssistantContent::Tool { name, .. }
+            if string_lowercase_ascii(name) == "question" => Vec::new(),
+        crate::message::AssistantContent::Reasoning { .. } =>
+            if verbosity == Low { vec![GActivity, GReasoning] } else { vec![GReasoning] },
+        crate::message::AssistantContent::Tool { name, .. } if exploration_tool(name) =>
+            if verbosity == Low { vec![GActivity, GExploration] } else { vec![GExploration] },
+        crate::message::AssistantContent::Tool { .. } =>
+            if verbosity == Low { vec![GActivity] } else { Vec::new() },
+    }
+}
 
-/* rows.ts reduceSessionRows: a running compaction is pending,
-   so its row moves after every non-pending message (before
-   pending inputs, which ococ keeps out of history until
-   delivery), however early in history it was admitted.  A
-   steer, shell or notice landing while compaction runs thus
-   renders above the divider, and grouping/shownError/turn
-   flushing all see the reordered sequence.  Already-ordered
-   histories (the common case) pass through unallocated. */
-}}}}}}}}}}}}}}
-pub fn running_compaction_message() {
-match _arg { /* RT-TODO: function arms/close */
-  crate::message::Compaction { status: crate::message::Compaction_running _, _ } => true,
-  _ => false
-}}
-pub fn pending_compactions_last<T0>(messages: T0) {
-let /* RT-TODO: local rec fn */ ordered seen = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => true,
-    message  /* RT-TODO: cons */ +  rest =>         if running_compaction_message message { ordered true rest
-        } else { (!seen) && ordered seen rest;
-  if ordered false messages { messages
-  } else {
-    let rest, pending =
-      list_fold_left
-        (|(rest, pending) message|           if running_compaction_message message {
-            (rest, message  /* RT-TODO: cons */ +  pending)
-          } else { (message  /* RT-TODO: cons */ +  rest, pending) }
-        (Vec::new(), Vec::new()) messages;
-    list_rev_append rest (list_rev pending)
-}}}}
-pub fn entries_of_messages<T0, T1, T2, T3>(verbosity: T0, turn_tokens: T1, urn_tokens_off: T2, messages: T3) /* RT-TODO: labelled/optional params */ {
-let messages = pending_compactions_last messages;
-  let mut = |entries| Vec::new();
-  let push = |entry, path| entries = (entry, path)  /* RT-TODO: cons */ +  entries;
-  let plain = |message|
-    {
-      te_message = message;
-      te_part_index = -1;
-      te_part = None;
-      te_footer = false;
-      te_turn_usage = None;
-    };
-  /* rows.ts reduceSessionRows: turn-usage accumulation (only
-     with debug.turn_tokens) and shownError, the error already on
-     screen from the turn's last step or compaction, which an
-     idle marker repeating it must not show again. Without any
-     idle marker, history predates markers and a turn ends with
-     its terminal step; with markers, steers keep the turn open
-     until the marker closes it. */
-  let legacy =
-    not
-      (list_exists (match _arg { /* RT-TODO: function arms/close */ crate::message::Idle(_) => true | _ => false) messages);
-  let mut = |usage_steps| Vec::new();
-  let mut = |previous_turn_cache| None;
-  let mut = |shown_error| None;
-  let flush_turn = |owner|
-    if turn_tokens != Turn_tokens_off { {
-      let steps =
-        list_rev usage_steps
-        list_filter (|message|                match message { /* RT-TODO: match arms/close */
-               crate::message::Assistant { tokens: Some(tokens), _ } =>                    tokens.crate::message::input + tokens.output + tokens.reasoning
-                   + tokens.cache_read + tokens.cache_write
-                   0.
-               _ => false);
-      usage_steps = Vec::new();
-      match list_rev steps { /* RT-TODO: match arms/close */
-      Vec::new() => (),
-      last  /* RT-TODO: cons */ +  _ =>           push
+// routes/session/rows.ts cacheReuseDrop: fewer cached tokens
+// than the previous step of the same model (provider/id/variant)
+// is a likely cache bust; OpenAI reads moving between one and
+// two 1,024-token buckets are not a material loss.
+pub fn cache_reuse_drop(previous: &Option<(f64, crate::message::ModelRef)>, current: &(f64, crate::message::ModelRef)) -> Option<f64> {
+    match previous {
+        None => None,
+        Some((previous_read, previous_model)) => {
+            let (current_read, current_model) = current;
+            if previous_model.providerID != current_model.providerID
+                || previous_model.id != current_model.id
+                || previous_model.variant != current_model.variant
             {
-              (plain owner) with
-              te_turn_usage = Some (steps, previous_turn_cache);
+                None
+            } else {
+                let drop = previous_read - current_read;
+                if current_model.providerID == "openai" && drop >= 1024.0 && drop <= 2048.0 {
+                    None
+                } else if drop > 0.0 {
+                    Some(drop)
+                } else {
+                    None
+                }
+            }
+        }
+    }
 }
-            Vec::new();
-          (match last { /* RT-TODO: match arms/close */
-           crate::message::Assistant { tokens: Some(tokens), model, _ } =>                previous_turn_cache = Some (tokens.cache_read, model),
-           _ => ())
+
+// Number.toLocaleString (en-US) for token counts: thousands
+// separators, up to 3 fraction digits (half-expand, trailing
+// zeros dropped), NaN/Infinity glyphs, -0 keeps its sign.
+// Intl rounds the exact binary value: pre-scaling by 1000 in
+// double flipped near-tie values (2.6755 is below the tie and
+// prints 2.675, not 2.676; the double under 0.0005 prints 0),
+// corrupted the fraction once the scaled value passed 2^53
+// (1e15 + 0.5 printed .512), and overflowed to "inf" past
+// ~1.8e305.  Below 2^52 the scaled rounding is exact integer
+// arithmetic on the mantissa (m * 1000 fits Int64, shifted by
+// the exponent with a half-expand remainder); at and above
+// 2^52 the value is already an integer and %.0f prints its
+// exact digits.
+pub fn locale_int(value: f64) -> String {
+    if float_is_nan(value) {
+        return "NaN".to_string();
+    }
+    if value == float_infinity() {
+        return "\u{221e}".to_string();
+    }
+    if value == float_neg_infinity() {
+        return "-\u{221e}".to_string();
+    }
+    let sign = if value < 0.0 || (value == 0.0 && float_sign_bit(value)) { "-" } else { "" };
+    let magnitude = value.abs();
+    let (digits, fraction) = if magnitude >= 4503599627370496.0 {
+        // 2^52
+        (format!("{:.0}", magnitude), 0i64)
+    } else if magnitude == 0.0 {
+        ("0".to_string(), 0)
+    } else {
+        let (mantissa, exponent) = float_frexp(magnitude);
+        let scaled_mantissa = ((mantissa * 9007199254740992.0) as i64) * 1000;
+        let shift = 53 - exponent;
+        let scaled = if shift >= 64 {
+            0i64
+        } else {
+            let quotient = ((scaled_mantissa as u64) >> shift) as i64;
+            let remainder = scaled_mantissa - (quotient << shift);
+            let half = 1i64 << (shift - 1);
+            if remainder >= half { quotient + 1 } else { quotient }
+        };
+        (string_of_int(scaled / 1000), scaled % 1000)
     };
-  list_iter
-    (|message|       match message { /* RT-TODO: match arms/close */
-      crate::message::Assistant { content; finish; error; retry; _ } =>           usage_steps = message  /* RT-TODO: cons */ +  usage_steps;
-          shown_error = error;
-          list_iteri
-            (|index part|               let skip =
-                match part { /* RT-TODO: match arms/close */
-                crate::message::Text { text; _ } => js_trim text = "",
-                crate::message::Reasoning { text; _ } => js_trim text = "",
-                crate::message::Compaction_part _ => true,
-                crate::message::Tool _ => false;
-              if !skip {
-                push
-                  {
-                    te_message = message;
-                    te_part_index = index;
-                    te_part = Some(part);
-                    te_footer = false;
-                    te_turn_usage = None;
+    let length = string_length(&digits);
+    let mut buf = buffer_create(length + length / 3 + 5);
+    buffer_add_string(&mut buf, sign);
+    for (index, ch) in digits.as_bytes().iter().enumerate() {
+        if index > 0 && (length - index as i64) % 3 == 0 {
+            buffer_add_char(&mut buf, b',');
+        }
+        buffer_add_char(&mut buf, *ch);
+    }
+    if fraction > 0 {
+        let text = format!("{:03}", fraction);
+        let mut end = 3i64;
+        while end > 0 && text.as_bytes()[(end - 1) as usize] == b'0' {
+            end -= 1;
+        }
+        buffer_add_char(&mut buf, b'.');
+        buffer_add_substring(&mut buf, &text, 0, end);
+    }
+    buffer_contents(&buf)
 }
-                  (part_group_path verbosity part))
-            content;
-          let terminal =
-            error != None
-            || match finish { /* RT-TODO: match arms/close */
-               Some ("tool-calls" | "unknown" | "") => false,
-               Some(_) => true,
-               None => false;
-          if terminal || retry != None {
-            push { (plain message) with te_footer = true } Vec::new();
-          if terminal && legacy { flush_turn message
-      crate::message::Idle { error; _ } =>           let repeats_shown =
-            match (error, shown_error) { /* RT-TODO: match arms/close */
-            Some(error), Some(shown) =>                 error.crate::message::type_ = shown.crate::message::type_
-                && error.message = shown.message
-            _ => false;
-          if error != None && !repeats_shown { push (plain message) Vec::new();
-          shown_error = None;
-          flush_turn message
-      crate::message::Synthetic { description; _ } =>           /* rows.ts: synthetic without a description is dropped */
-          let described =
-            match description { /* RT-TODO: match arms/close */
-            Some(text) => js_trim text != "",
-            None => false;
-          if described {
-            let path =
-              if instruction_paths_of_message message == Vec::new() { Vec::new()
-              } else { if verbosity = Low { [ GActivity, GInstructions ]
-              } else { [ GInstructions ];
-            push (plain message) path
-      crate::message::Compaction { status; _ } =>           (match status { /* RT-TODO: match arms/close */,
-           crate::message::Compaction_running _ => (),
-           crate::message::Compaction_failed { error; _ } =>                shown_error = Some(error),
-           crate::message::Compaction_completed _ =>                shown_error = None;
-               /* a completed compaction breaks cache continuity */
-               previous_turn_cache = None);
-          push (plain message) Vec::new()
-      _ => push (plain message) Vec::new())
-    messages;
-  list_rev entries
 
-/* anchors.ts groupID: [first ref, kind, level] -- disclosure
-   state does not carry across verbosity levels */
-}}}}}}}}}}}}}}}}}}}
-pub fn group_key_of<T0, T1, T2>(level: T0, kind: T1, entry: T2) /* RT-TODO: labelled/optional params */ {
-let base =
-    crate::message::id entry.te_message + ":" + string_of_int entry.te_part_index;
-  match kind { /* RT-TODO: match arms/close */
-  GReasoning => if level = 0 { base } else { "reasoning:" + base,
-  GActivity => "activity:" + base,
-  GExploration => "exploration:" + base,
-  GInstructions => "instructions:" + crate::message::id entry.te_message
-
-/* group-view.tsx headers are the hoverable disclosure rows:
-   activity/exploration/instructions/reasoning keys, the last
-   bare at level 0 ("<message>:<part index>").  Tool,
-   shell-message and subagent spans share the summary span list
-   but take no group-header hover color; the compaction divider,
-   the turn-usage summary row and the subagent completion
-   notice are not group headers either, but their own labels
-   hover (see is_transcript_hover_key). */
-}}}
-pub fn is_group_hover_key<T0>(key: T0) {
-let prefixed = |prefix|
-    string_length key > string_length prefix
-    && string_sub key 0 (string_length prefix) = prefix;
-  if
-    prefixed "activity:" || prefixed "exploration:"
-    || prefixed "instructions:" || prefixed "reasoning:"
-  { true }
-  else { if
-    prefixed "compaction:" || prefixed "turn-usage:"
-    || prefixed "notice:" || prefixed "subagent:"
-    || prefixed "execute-dialog:"
-    || string_contains key ' '
-  { false }
-  else {
-    match string_rindex_opt key ':' { /* RT-TODO: match arms/close */
-    Some(i) if i > 0 && i + 1 < string_length key =>         let /* RT-TODO: local rec fn */ digits j =
-          j >= string_length key
-          || (key[j] >= '0' && key[j] <= '9' && digits (j + 1));
-        digits (i + 1)
-    _ => false
-
-/* Every summary-span row whose paint changes under the pointer:
-   the group headers above plus a foldable compaction divider
-   (index.tsx CompactionMessage labelColor; its span exists only
-   when foldable, so the key alone is the gate), the turn-usage
-   summary row (index.tsx TurnTokenUsage: the summary text takes
-   text.base under the pointer) and the subagent completion
-   notice (index.tsx SessionNoticeMessageV2: the heading takes
-   text.base under the pointer, but only with a childID to
-   navigate to -- its span exists only then, so the key alone
-   is the gate; the key names the notice message, not the
-   child, so the subagent tool row for the same child does not
-   light the notice, nor the notice it), the expandable
-   execute call row, and the InlineTool rows that pass onClick
-   (index.tsx InlineTool fg: text.base under the pointer when
-   props.onClick -- GenericTool only when expandable, Subagent
-   and Execute always; their spans exist only then / with a
-   child to navigate to, so the key alone is the gate, and a
-   failed row's error span never hovers because failed
-   outranks hover in fg).  The app's mouse-move hit test rides
-   this predicate. */
-/* ExecuteCallView disclosure key "execute <part id> <index>"
-   (tool_execute_key): the part it names, when the index is a
-   plain number.  The other space keys (error/shell/shellmsg
-   toggles) never hover. */
-}}
-}}
-pub fn execute_call_hover_part<T0>(key: T0) {
-let prefix = "execute ";
-  if
-    string_length key <= string_length prefix
-    || string_sub key 0 (string_length prefix) != prefix
-  { None }
-  else {
-    let rest =
-      string_sub key (string_length prefix)
-        (string_length key - string_length prefix);
-    match string_rindex_opt rest ' ' { /* RT-TODO: match arms/close */
-    Some(i) if i > 0 && i + 1 < string_length rest =>         let /* RT-TODO: local rec fn */ digits j =
-          j >= string_length rest
-          || (rest[j] >= '0' && rest[j] <= '9' && digits (j + 1));
-        if digits (i + 1) { Some (string_sub rest 0 i) } else { None
-    _ => None
-
-/* InlineTool onClick rows keyed by the tool part they paint:
-   GenericTool's "details <part id>" disclosure and Execute's
-   "execute-dialog:<part id>" row.  Subagent's row is keyed by
-   the child session instead ("subagent:<child>"). */
-}}}
+pub fn turn_usage_key(first_message_id: &str) -> String {
+    "turn-usage:".to_string() + first_message_id
 }
-pub fn inline_tool_hover_part<T0>(key: T0) {
-let strip = |prefix|
-    if
-      string_length key > string_length prefix
-      && string_sub key 0 (string_length prefix) = prefix
+
+// The disclosure key of a turn-usage entry: keyed by the turn's
+// first step, while the entry itself rides the chunk of the
+// message that flushed the turn (the idle marker, or the
+// terminal step in legacy history) -- the render cache must
+// therefore find the hovered row by entry, not by key owner.
+pub fn turn_usage_entry_key(entry: &TranscriptEntry) -> Option<String> {
+    match &entry.te_turn_usage {
+        Some((steps, _)) => Some(turn_usage_key(
+            &match steps.first() {
+                Some(first) => crate::message::id(first),
+                None => crate::message::id(&entry.te_message),
+            })),
+        None => None,
+    }
+}
+
+// routes/session/index.tsx turnTokenToolSummary
+pub fn turn_token_tool_summary(part: &crate::message::AssistantContent) -> String {
+    match part {
+        crate::message::AssistantContent::Tool { state, .. } => match state {
+            crate::message::ToolState::Streaming { input } => input.clone(),
+            _ => {
+                let input = tool_input(state);
+                let primitive = |value: &crate::message::Json| -> Option<String> {
+                    match value {
+                        crate::message::Json::String(value) => Some(value.clone()),
+                        crate::message::Json::Int(value) => Some(string_of_int(*value)),
+                        crate::message::Json::Float(value) =>
+                            Some(crate::json::js_number_text(*value)),
+                        crate::message::Json::Bool(value) => Some(string_of_bool(*value)),
+                        _ => None,
+                    }
+                };
+                // Object.entries(data) order
+                let entries: Vec<(String, String)> = crate::json::js_entries(
+                    map_tail(|(k, v): (String, crate::message::Json)|
+                        (k, message_json_to_json(&v)), input.clone()))
+                    .into_iter()
+                    .filter_map(|(key, _)| {
+                        let value = list_assoc_opt(key.clone(), input.clone())?;
+                        primitive(&value).map(|text| (key, text))
+                    }).collect();
+                let primary_key = ["command", "id", "pattern", "url", "query",
+                    "path", "description", "code"].iter()
+                    .find(|key| list_mem_assoc(key.to_string(), input.clone()))
+                    .map(|key| key.to_string());
+                let primary = match &primary_key {
+                    Some(key) => list_assoc_opt(key.clone(), entries.clone()),
+                    None => None,
+                };
+                let details: Vec<String> = entries.iter()
+                    .filter(|(key, _)| Some(key.clone()) != primary_key)
+                    .map(|(key, value)| key.clone() + ": " + value)
+                    .collect();
+                let mut parts: Vec<String> = Vec::new();
+                if let Some(value) = primary {
+                    parts.push(value);
+                }
+                parts.extend(details);
+                parts.into_iter().filter(|text| text != "")
+                    .collect::<Vec<_>>().join("  ")
+            }
+        },
+        _ => String::new(),
+    }
+}
+
+// routes/session/index.tsx TurnTokenUsage: collapsed one-line
+// summary (paddingLeft 3, "+/- Tokens: N steps - latest: X new
+// - Y cached (Z%) - T total", cache-bust warning), expanded
+// per-step table; verbose lists a tool-call step's tools.
+// [steps] are the turn's assistant messages, [previous_cache]
+// the previous turn's last (cache.read, model).
+pub fn turn_usage_lines(color: bool, theme: &crate::tui_theme::Tui_theme, expanded: bool, verbose: bool, hovered: bool, width: i64, steps: &Vec<crate::message::Message>, previous_cache: &Option<(f64, crate::message::ModelRef)>) -> Vec<String> {
+    let muted = theme.text_muted.clone();
+    // TurnTokenUsage summary row: fg is text.base while the
+    // pointer is over it, text.muted at rest; the cache-bust
+    // segment keeps its warning fg (a nested span), and the
+    // expanded table below the row never hovers
+    let header_fg = if hovered { theme.text_base.clone() } else { muted.clone() };
+    let warning = theme.text_feedback_warning.base.clone();
+    let mut previous = previous_cache.clone();
+    #[derive(Drop)]
+    struct Row {
+        finish: String,
+        new_tokens: f64,
+        cached: f64,
+        hit: String,
+        total: f64,
+        drop: Option<f64>,
+        tools: Vec<crate::message::AssistantContent>,
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    for message in steps {
+        if let crate::message::T::Assistant { tokens: Some(tokens), finish, model, content, .. } = message {
+            let total = tokens.input + tokens.output + tokens.reasoning
+                + tokens.cache_read + tokens.cache_write;
+            if total == 0.0 {
+                continue;
+            }
+            let current = (tokens.cache_read, model.clone());
+            let reuse_drop = cache_reuse_drop(&previous, &current);
+            previous = Some(current);
+            rows.push(Row {
+                finish: match finish.as_deref() {
+                    Some("tool-calls") => "tool-call".to_string(),
+                    Some(finish) => finish.to_string(),
+                    None => "unknown".to_string(),
+                },
+                new_tokens: total - tokens.cache_read,
+                cached: tokens.cache_read,
+                hit: match crate::tui_util::cache_hit_percent(
+                    tokens.input, tokens.cache_read, tokens.cache_write) {
+                    Some(percent) => percent + "%",
+                    None => "\u{2014}".to_string(),
+                },
+                total,
+                drop: reuse_drop,
+                // TurnTokenUsage: verbose lists every step's
+                // tools, whatever its finish; only the
+                // tool-call row itself takes the base fg
+                tools: if verbose {
+                    content.iter()
+                        .filter(|part| matches!(part, crate::message::AssistantContent::Tool { .. }))
+                        .cloned().collect()
+                } else {
+                    Vec::new()
+                },
+            });
+        }
+    }
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let count = rows.len() as i64;
+    let latest = &rows[rows.len() - 1];
+    let busts = rows.iter().filter(|row| row.drop.is_some()).count() as i64;
+    let header = "   ".to_string()
+        + &styled(color, header_fg.clone(), if expanded { "- " } else { "+ " })
+        + &crate::tui_theme::style(color, Some(header_fg.clone()), None,
+            true, false, false, false, false, "Tokens")
+        + &styled(color, header_fg.clone(), &format!(
+            ": {} {} \u{b7} latest: {} new \u{b7} {} cached{} \u{b7} {} total",
+            count,
+            if count == 1 { "step" } else { "steps" },
+            locale_int(latest.new_tokens), locale_int(latest.cached),
+            if latest.hit == "\u{2014}" { String::new() }
+            else { " (".to_string() + &latest.hit + ")" },
+            locale_int(latest.total)))
+        + &(if busts == 0 { String::new() } else {
+            styled(color, warning.clone(), &format!(
+                " \u{b7} ! {} likely cache {}", busts,
+                if busts == 1 { "bust" } else { "busts" }))
+        });
+    if !expanded {
+        return vec![header];
+    }
+    // column widths are cells, not bytes: the "—" hit cell
+    // is 3 bytes but 1 cell, and JS padStart/padEnd count it
+    // as one unit against the "Hit" column width
+    let column = |label: &str, values: Vec<String>| -> i64 {
+        values.iter().fold(crate::tui::text_width(label),
+            |acc, value| max(acc, crate::tui::text_width(value)))
+    };
+    let step_w = column("Step", rows.iter().map(|r| r.finish.clone()).collect());
+    let new_w = column("New", rows.iter().map(|r| locale_int(r.new_tokens)).collect());
+    let cached_w = column("Cached", rows.iter().map(|r| locale_int(r.cached)).collect());
+    let hit_w = column("Hit", rows.iter().map(|r| r.hit.clone()).collect());
+    let total_w = column("Total", rows.iter().map(|r| locale_int(r.total)).collect());
+    let pad_end = |width: i64, text: &str| -> String {
+        text.to_string() + &string_make(max(0, width - crate::tui::text_width(text)), b' ')
+    };
+    let pad_start = |width: i64, text: &str| -> String {
+        string_make(max(0, width - crate::tui::text_width(text)), b' ') + text
+    };
+    let table_header = "     ".to_string()
+        + &crate::tui_theme::style(color, Some(muted.clone()), None,
+            false, false, true, false, false,
+            &(pad_end(step_w + 2, "Step")
+                + &pad_start(new_w, "New") + "  " + &pad_start(cached_w, "Cached")
+                + "  " + &pad_start(hit_w, "Hit") + "  "
+                + &pad_start(total_w, "Total")));
+    let mut out = vec![header, table_header];
+    for row in &rows {
+        let row_fg = if verbose && row.finish == "tool-call" {
+            theme.text_base.clone()
+        } else {
+            muted.clone()
+        };
+        out.push("     ".to_string()
+            + &styled(color, row_fg.clone(), &pad_end(step_w + 2, &row.finish))
+            + &crate::tui_theme::style(color, Some(row_fg.clone()), None,
+                true, false, false, false, false,
+                &pad_start(new_w, &locale_int(row.new_tokens)))
+            + &styled(color, row_fg.clone(), &("  ".to_string()
+                + &pad_start(cached_w, &locale_int(row.cached))
+                + "  " + &pad_start(hit_w, &row.hit) + "  "
+                + &pad_start(total_w, &locale_int(row.total)))));
+        if !row.tools.is_empty() {
+            let name_width = row.tools.iter().fold(0, |acc, part| match part {
+                crate::message::AssistantContent::Tool { name, .. } =>
+                    max(acc, crate::tui::text_width(name)),
+                _ => acc,
+            }) + 2;
+            for part in &row.tools {
+                if let crate::message::AssistantContent::Tool { name, .. } = part {
+                    let summary = turn_token_tool_summary(part);
+                    let indent = string_make(7 + name_width, b' ');
+                    let wrapped = wrap(max(1, width - 7 - name_width), &summary);
+                    // TurnTokenToolCalls: the summary text
+                    // is muted + DIM, name muted + BOLD
+                    for (index, line) in wrapped.into_iter().enumerate() {
+                        let summary_line = crate::tui_theme::style(color,
+                            Some(muted.clone()), None,
+                            false, true, false, false, false, &line);
+                        if index == 0 {
+                            out.push("       ".to_string()
+                                + &crate::tui_theme::style(color, Some(muted.clone()), None,
+                                    true, false, false, false, false,
+                                    &pad_end(name_width, name))
+                                + &summary_line);
+                        } else {
+                            out.push(indent.clone() + &summary_line);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(drop) = row.drop {
+            out.push("     ".to_string() + &styled(color, warning.clone(), &format!(
+                "! Likely cache bust: {} fewer cached tokens than the previous step",
+                locale_int(drop))));
+        }
+    }
+    out
+}
+
+pub fn running_compaction_message(message: &crate::message::Message) -> bool {
+    matches!(message, crate::message::T::Compaction {
+        status: crate::message::CompactionStatus::Compaction_running { .. }, .. })
+}
+
+// rows.ts reduceSessionRows: a running compaction is pending,
+// so its row moves after every non-pending message (before
+// pending inputs, which ococ keeps out of history until
+// delivery), however early in history it was admitted.  A
+// steer, shell or notice landing while compaction runs thus
+// renders above the divider, and grouping/shownError/turn
+// flushing all see the reordered sequence.  Already-ordered
+// histories (the common case) pass through unallocated.
+pub fn pending_compactions_last(messages: Vec<crate::message::Message>) -> Vec<crate::message::Message> {
+    let mut seen = false;
+    let mut ordered = true;
+    for message in &messages {
+        if running_compaction_message(message) {
+            seen = true;
+        } else if seen {
+            ordered = false;
+            break;
+        }
+    }
+    if ordered {
+        return messages;
+    }
+    let mut rest = Vec::new();
+    let mut pending = Vec::new();
+    for message in messages {
+        if running_compaction_message(&message) {
+            pending.push(message);
+        } else {
+            rest.push(message);
+        }
+    }
+    rest.extend(pending);
+    rest
+}
+
+pub fn entries_of_messages(verbosity: Verbosity, turn_tokens: TurnTokensMode, messages: Vec<crate::message::Message>) -> Vec<(TranscriptEntry, Vec<GroupKind>)> {
+    let messages = pending_compactions_last(messages);
+    let mut entries: Vec<(TranscriptEntry, Vec<GroupKind>)> = Vec::new();
+    let plain = |message: &crate::message::Message| TranscriptEntry {
+        te_message: message.clone(),
+        te_part_index: -1,
+        te_part: None,
+        te_footer: false,
+        te_turn_usage: None,
+    };
+    // rows.ts reduceSessionRows: turn-usage accumulation (only
+    // with debug.turn_tokens) and shownError, the error already on
+    // screen from the turn's last step or compaction, which an
+    // idle marker repeating it must not show again. Without any
+    // idle marker, history predates markers and a turn ends with
+    // its terminal step; with markers, steers keep the turn open
+    // until the marker closes it.
+    let legacy = !messages.iter()
+        .any(|message| matches!(message, crate::message::T::Idle { .. }));
+    let mut usage_steps: Vec<crate::message::Message> = Vec::new();
+    let mut previous_turn_cache: Option<(f64, crate::message::ModelRef)> = None;
+    let mut shown_error: Option<crate::message::Error> = None;
+    for message in &messages {
+        match message {
+            crate::message::T::Assistant { content, finish, error, retry, .. } => {
+                usage_steps.push(message.clone());
+                shown_error = error.clone();
+                for (index, part) in content.iter().enumerate() {
+                    let skip = match part {
+                        crate::message::AssistantContent::Text { text, .. } =>
+                            js_trim(text) == "",
+                        crate::message::AssistantContent::Reasoning { text, .. } =>
+                            js_trim(text) == "",
+                        crate::message::AssistantContent::Compaction_part { .. } => true,
+                        crate::message::AssistantContent::Tool { .. } => false,
+                    };
+                    if !skip {
+                        entries.push((TranscriptEntry {
+                            te_message: message.clone(),
+                            te_part_index: index as i64,
+                            te_part: Some(part.clone()),
+                            te_footer: false,
+                            te_turn_usage: None,
+                        }, part_group_path(verbosity, part)));
+                    }
+                }
+                let terminal = error.is_some()
+                    || match finish.as_deref() {
+                        Some("tool-calls" | "unknown" | "") => false,
+                        Some(_) => true,
+                        None => false,
+                    };
+                if terminal || retry.is_some() {
+                    let mut entry = plain(message);
+                    entry.te_footer = true;
+                    entries.push((entry, Vec::new()));
+                }
+                if terminal && legacy {
+                    flush_turn(turn_tokens, &mut usage_steps, &mut previous_turn_cache,
+                        &mut entries, message);
+                }
+            }
+            crate::message::T::Idle { error, .. } => {
+                let repeats_shown = match (error, &shown_error) {
+                    (Some(error), Some(shown)) =>
+                        error.type_ == shown.type_ && error.message == shown.message,
+                    _ => false,
+                };
+                if error.is_some() && !repeats_shown {
+                    entries.push((plain(message), Vec::new()));
+                }
+                shown_error = None;
+                flush_turn(turn_tokens, &mut usage_steps, &mut previous_turn_cache,
+                    &mut entries, message);
+            }
+            crate::message::T::Synthetic { description, .. } => {
+                // rows.ts: synthetic without a description is dropped
+                let described = match description {
+                    Some(text) => js_trim(text) != "",
+                    None => false,
+                };
+                if described {
+                    let path = if instruction_paths_of_message(message).is_empty() {
+                        Vec::new()
+                    } else if verbosity == Low {
+                        vec![GActivity, GInstructions]
+                    } else {
+                        vec![GInstructions]
+                    };
+                    entries.push((plain(message), path));
+                }
+            }
+            crate::message::T::Compaction { status, .. } => {
+                match status {
+                    crate::message::CompactionStatus::Compaction_running { .. } => {}
+                    crate::message::CompactionStatus::Compaction_failed { error, .. } =>
+                        shown_error = Some(error.clone()),
+                    crate::message::CompactionStatus::Compaction_completed { .. } => {
+                        shown_error = None;
+                        // a completed compaction breaks cache continuity
+                        previous_turn_cache = None;
+                    }
+                }
+                entries.push((plain(message), Vec::new()));
+            }
+            _ => entries.push((plain(message), Vec::new())),
+        }
+    }
+    entries
+}
+
+fn flush_turn(turn_tokens: TurnTokensMode, usage_steps: &mut Vec<crate::message::Message>, previous_turn_cache: &mut Option<(f64, crate::message::ModelRef)>, entries: &mut Vec<(TranscriptEntry, Vec<GroupKind>)>, owner: &crate::message::Message) {
+    if turn_tokens == Turn_tokens_off {
+        return;
+    }
+    let steps: Vec<crate::message::Message> = usage_steps.drain(..)
+        .filter(|message| match message {
+            crate::message::T::Assistant { tokens: Some(tokens), .. } =>
+                tokens.input + tokens.output + tokens.reasoning
+                    + tokens.cache_read + tokens.cache_write > 0.0,
+            _ => false,
+        }).collect();
+    if let Some(last) = steps.last() {
+        entries.push((TranscriptEntry {
+            te_message: owner.clone(),
+            te_part_index: -1,
+            te_part: None,
+            te_footer: false,
+            te_turn_usage: Some((steps.clone(), previous_turn_cache.clone())),
+        }, Vec::new()));
+        if let crate::message::T::Assistant { tokens: Some(tokens), model, .. } = last {
+            *previous_turn_cache = Some((tokens.cache_read, model.clone()));
+        }
+    }
+}
+
+// anchors.ts groupID: [first ref, kind, level] -- disclosure
+// state does not carry across verbosity levels
+pub fn group_key_of(level: i64, kind: GroupKind, entry: &TranscriptEntry) -> String {
+    let base = crate::message::id(&entry.te_message) + ":"
+        + &string_of_int(entry.te_part_index);
+    match kind {
+        GReasoning => if level == 0 { base } else { "reasoning:".to_string() + &base },
+        GActivity => "activity:".to_string() + &base,
+        GExploration => "exploration:".to_string() + &base,
+        GInstructions => "instructions:".to_string() + &crate::message::id(&entry.te_message),
+    }
+}
+
+// group-view.tsx headers are the hoverable disclosure rows:
+// activity/exploration/instructions/reasoning keys, the last
+// bare at level 0 ("<message>:<part index>").  Tool,
+// shell-message and subagent spans share the summary span list
+// but take no group-header hover color; the compaction divider,
+// the turn-usage summary row and the subagent completion
+// notice are not group headers either, but their own labels
+// hover (see is_transcript_hover_key).
+pub fn is_group_hover_key(key: &str) -> bool {
+    let prefixed = |prefix: &str| -> bool {
+        string_length(key) > string_length(prefix)
+            && string_sub(key, 0, string_length(prefix)) == prefix
+    };
+    if prefixed("activity:") || prefixed("exploration:")
+        || prefixed("instructions:") || prefixed("reasoning:")
     {
-      Some
-        (string_sub key (string_length prefix)
-           (string_length key - string_length prefix))
-    } else { None;
-  match strip "details " { /* RT-TODO: match arms/close */
-  Some _ as part => part,
-  None => strip "execute-dialog:"
-}}}
-pub fn subagent_hover_child<T0>(key: T0) {
-let prefix = "subagent:";
-  if
-    string_length key > string_length prefix
-    && string_sub key 0 (string_length prefix) = prefix
-  {
-    Some
-      (string_sub key (string_length prefix)
-         (string_length key - string_length prefix))
-  } else { None
-
-/* Raised-panel rows whose whole box deepens under the pointer:
-   UserMessage's inner box (key names the message), ShellDisplay's
-   BlockTool (the shell tool's disclosure key, present only while
-   expandable, and the shell message's), and RevertMessage's
-   panel (not a chunk: the app carries it as the bare "revert"
-   hover key, which no chunk's external digest claims) */
-}}
-pub fn user_hover_message<T0>(key: T0) {
-let prefix = "user:";
-  if
-    string_length key > string_length prefix
-    && string_sub key 0 (string_length prefix) = prefix
-  {
-    Some
-      (string_sub key (string_length prefix)
-         (string_length key - string_length prefix))
-  } else { None
-}}
-pub fn shell_hover_part<T0>(key: T0) {
-let prefix = "shell ";
-  if
-    string_length key > string_length prefix
-    && string_sub key 0 (string_length prefix) = prefix
-  {
-    Some
-      (string_sub key (string_length prefix)
-         (string_length key - string_length prefix))
-  } else { None
-}}
-pub fn shellmsg_hover_message<T0>(key: T0) {
-let prefix = "shellmsg ";
-  if
-    string_length key > string_length prefix
-    && string_sub key 0 (string_length prefix) = prefix
-  {
-    Some
-      (string_sub key (string_length prefix)
-         (string_length key - string_length prefix))
-  } else { None
-}}
-pub fn is_transcript_hover_key<T0>(key: T0) {
-is_group_hover_key key
-  || user_hover_message key != None
-  || shell_hover_part key != None
-  || shellmsg_hover_message key != None
-  || (string_length key > 11 && string_sub key 0 11 = "compaction:")
-  || (string_length key > 11 && string_sub key 0 11 = "turn-usage:")
-  || (string_length key > 7 && string_sub key 0 7 = "notice:")
-  /* ExecuteCallView: the summary row takes text.base under
-     the pointer, but only on an expandable call -- its span
-     exists only then, so the key alone is the gate */
-  || execute_call_hover_part key != None
-  || inline_tool_hover_part key != None
-  || subagent_hover_child key != None
-
-/* Rows whose hover box is the whole span, not just its first
-   line: A Wrapped InlineTool Label, A Subagent Row, And An
-   execute call with its expanded input details (the
-   onMouseOver sits on the row's box in each case).  Group
-   headers, the compaction divider, turn-usage and the notice
-   hover on their header line only. */
+        true
+    } else if prefixed("compaction:") || prefixed("turn-usage:")
+        || prefixed("notice:") || prefixed("subagent:")
+        || prefixed("execute-dialog:")
+        || string_contains(key, b' ')
+    {
+        false
+    } else {
+        match string_rindex_opt(key, b':') {
+            Some(i) if i > 0 && i + 1 < string_length(key) =>
+                key.as_bytes()[(i + 1) as usize..].iter()
+                    .all(|c| *c >= b'0' && *c <= b'9'),
+            _ => false,
+        }
+    }
 }
-pub fn is_transcript_hover_range_key<T0>(key: T0) {
-execute_call_hover_part key != None
-  || inline_tool_hover_part key != None
-  || subagent_hover_child key != None
-  || user_hover_message key != None
-  || shell_hover_part key != None
-  || shellmsg_hover_message key != None
 
-/* The message a hover key's row belongs to: the chunk that
-   paints it (a nested group's owner reaches it through the
-   grouped-neighbour digest, like the other external inputs).
-   A turn-usage key names the turn's first step, not the chunk
-   that paints the row (the flushing idle/terminal message), so
-   it has no owner here: the chunk loop carries its hover by
-   entry instead (see turn_usage_entry_key). */
+// ExecuteCallView disclosure key "execute <part id> <index>"
+// (tool_execute_key): the part it names, when the index is a
+// plain number.  The other space keys (error/shell/shellmsg
+// toggles) never hover.
+pub fn execute_call_hover_part(key: &str) -> Option<String> {
+    let prefix = "execute ";
+    if string_length(key) <= string_length(prefix)
+        || string_sub(key, 0, string_length(prefix)) != prefix
+    {
+        return None;
+    }
+    let rest = string_sub(key, string_length(prefix),
+        string_length(key) - string_length(prefix));
+    match string_rindex_opt(&rest, b' ') {
+        Some(i) if i > 0 && i + 1 < string_length(&rest) => {
+            if rest.as_bytes()[(i + 1) as usize..].iter()
+                .all(|c| *c >= b'0' && *c <= b'9')
+            {
+                Some(string_sub(&rest, 0, i))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+// InlineTool onClick rows keyed by the tool part they paint:
+// GenericTool's "details <part id>" disclosure and Execute's
+// "execute-dialog:<part id>" row.  Subagent's row is keyed by
+// the child session instead ("subagent:<child>").
+pub fn inline_tool_hover_part(key: &str) -> Option<String> {
+    let strip = |prefix: &str| -> Option<String> {
+        if string_length(key) > string_length(prefix)
+            && string_sub(key, 0, string_length(prefix)) == prefix
+        {
+            Some(string_sub(key, string_length(prefix),
+                string_length(key) - string_length(prefix)))
+        } else {
+            None
+        }
+    };
+    match strip("details ") {
+        Some(part) => Some(part),
+        None => strip("execute-dialog:"),
+    }
+}
+
+pub fn subagent_hover_child(key: &str) -> Option<String> {
+    let prefix = "subagent:";
+    if string_length(key) > string_length(prefix)
+        && string_sub(key, 0, string_length(prefix)) == prefix
+    {
+        Some(string_sub(key, string_length(prefix),
+            string_length(key) - string_length(prefix)))
+    } else {
+        None
+    }
+}
+// Raised-panel rows whose whole box deepens under the pointer:
+// UserMessage's inner box (key names the message), ShellDisplay's
+// BlockTool (the shell tool's disclosure key, present only while
+// expandable, and the shell message's), and RevertMessage's
+// panel (not a chunk: the app carries it as the bare "revert"
+// hover key, which no chunk's external digest claims)
+
+pub fn user_hover_message(key: &str) -> Option<String> {
+    let prefix = "user:";
+    if string_length(key) > string_length(prefix)
+        && string_sub(key, 0, string_length(prefix)) == prefix
+    {
+        Some(string_sub(key, string_length(prefix),
+            string_length(key) - string_length(prefix)))
+    } else {
+        None
+    }
+}
+
+pub fn shell_hover_part(key: &str) -> Option<String> {
+    let prefix = "shell ";
+    if string_length(key) > string_length(prefix)
+        && string_sub(key, 0, string_length(prefix)) == prefix
+    {
+        Some(string_sub(key, string_length(prefix),
+            string_length(key) - string_length(prefix)))
+    } else {
+        None
+    }
+}
+
+pub fn shellmsg_hover_message(key: &str) -> Option<String> {
+    let prefix = "shellmsg ";
+    if string_length(key) > string_length(prefix)
+        && string_sub(key, 0, string_length(prefix)) == prefix
+    {
+        Some(string_sub(key, string_length(prefix),
+            string_length(key) - string_length(prefix)))
+    } else {
+        None
+    }
+}
+
+// Every summary-span row whose paint changes under the pointer:
+// the group headers above plus a foldable compaction divider
+// (index.tsx CompactionMessage labelColor; its span exists only
+// when foldable, so the key alone is the gate), the turn-usage
+// summary row (index.tsx TurnTokenUsage: the summary text takes
+// text.base under the pointer) and the subagent completion
+// notice (index.tsx SessionNoticeMessageV2: the heading takes
+// text.base under the pointer, but only with a childID to
+// navigate to -- its span exists only then, so the key alone
+// is the gate; the key names the notice message, not the
+// child, so the subagent tool row for the same child does not
+// light the notice, nor the notice it), the expandable
+// execute call row, and the InlineTool rows that pass onClick
+// (index.tsx InlineTool fg: text.base under the pointer when
+// props.onClick -- GenericTool only when expandable, Subagent
+// and Execute always; their spans exist only then / with a
+// child to navigate to, so the key alone is the gate, and a
+// failed row's error span never hovers because failed
+// outranks hover in fg).  The app's mouse-move hit test rides
+// this predicate.
+pub fn is_transcript_hover_key(key: &str) -> bool {
+    is_group_hover_key(key)
+        || user_hover_message(key).is_some()
+        || shell_hover_part(key).is_some()
+        || shellmsg_hover_message(key).is_some()
+        || (string_length(key) > 11 && string_sub(key, 0, 11) == "compaction:")
+        || (string_length(key) > 11 && string_sub(key, 0, 11) == "turn-usage:")
+        || (string_length(key) > 7 && string_sub(key, 0, 7) == "notice:")
+        // ExecuteCallView: the summary row takes text.base under
+        // the pointer, but only on an expandable call -- its span
+        // exists only then, so the key alone is the gate
+        || execute_call_hover_part(key).is_some()
+        || inline_tool_hover_part(key).is_some()
+        || subagent_hover_child(key).is_some()
+}
+
+// Rows whose hover box is the whole span, not just its first
+// line: a wrapped InlineTool label, a subagent row, and an
+// execute call with its expanded input details (the
+// onMouseOver sits on the row's box in each case).  Group
+// headers, the compaction divider, turn-usage and the notice
+// hover on their header line only.
+pub fn is_transcript_hover_range_key(key: &str) -> bool {
+    execute_call_hover_part(key).is_some()
+        || inline_tool_hover_part(key).is_some()
+        || subagent_hover_child(key).is_some()
+        || user_hover_message(key).is_some()
+        || shell_hover_part(key).is_some()
+        || shellmsg_hover_message(key).is_some()
 }

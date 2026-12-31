@@ -1,97 +1,56 @@
-// Ported from lib/provider_anthropic.ml (ococ 0.1.249)
-/* Anthropic Messages protocol adapter, aligned { // RT-TODO: with opencode
-   packages/ai/src/protocols/anthropic-messages.ts (adapter id
-   "anthropic-messages", DEFAULT_BASE_URL, PATH, DEFAULT_MAX_TOKENS,
-   request lowering, SSE event state machine, finish/usage mapping,
-   anthropic-version and interleaved-thinking beta headers). */
+use super::*;
+use super::helpers::*;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn adapter() {
-    "anthropic-messages"
+// Anthropic Messages protocol adapter, aligned with opencode
+// packages/ai/src/protocols/anthropic-messages.ts (adapter id
+// "anthropic-messages", DEFAULT_BASE_URL, PATH, DEFAULT_MAX_TOKENS,
+// request lowering, SSE event state machine, finish/usage mapping,
+// anthropic-version and interleaved-thinking beta headers).
 
+pub const adapter: &str = "anthropic-messages";
+pub const default_base_url: &str = "https://api.anthropic.com/v1";
+pub const path: &str = "/messages";
+pub const default_max_tokens: i64 = 32_000;
+pub const min_thinking_budget: i64 = 1_024;
+
+pub fn headers() -> Vec<(String, String)> {
+    vec![("anthropic-version".into(), "2023-06-01".into()),
+         ("anthropic-beta".into(), "interleaved-thinking-2025-05-14".into())]
 }
-pub fn default_base_url() {
-    "https://api.anthropic.com/v1"
 
-}
-pub fn path() {
-    "/messages"
-
-}
-pub fn default_max_tokens() {
-    32_000
-
-}
-pub fn min_thinking_budget() {
-    1_024
-
-
-}
-pub fn headers() {
-  [
-    ("anthropic-version", "2023-06-01");
-    ("anthropic-beta", "interleaved-thinking-2025-05-14");
-  ]
-
-
-}
 pub type Tool = crate::provider_openai::Tool;
+pub type Part = crate::ai_core::content_part::ContentPart;
+pub type Json = crate::message::Json;
 
-pub type Part = crate::ai_core::content_part::t;
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Message {
     System_update(String),
-    Tools_update {
-    add: Vec<Tool>,
-    remove: Vec<String>,
-    text: Option<String>,
-    },
-  User(String),
-  User_content(Vec<Part>),
-  Assistant {
-      text: String,
-      thinking: Option<String>,
-      signature: Option<String>,
-      tool_calls: Vec<crate::provider_openai::ToolCall>,
-    },
-  Tool_result { id: String, content: String, is_error: bool },
-  Tool_result_content {
-      id: String,
-      content: Vec<Part>,
-      is_error: bool,
-    },
-  Assistant_content(Vec<Part>),
-  /* Hosted server tools (anthropic-messages.ts lowerServerToolCall/
-     lowerServerToolResult): provider-executed call + typed result
-     blocks stay inside the assistant message, payload round-trips
-     verbatim from native[metadataKey].result. */
-  Assistant_hosted {
-      calls: Vec<crate::provider_openai::ToolCall>,
-      results: Vec<(String , String , crate::message::Json)>,
-      /* id, name, payload */
-    },
-  Assistant_compaction {
-      provider: String,
-      text: Option<String>,
-    },
-  Effort_update(Option<String>),
-
-
+    Tools_update { add: Vec<Tool>, remove: Vec<String>, text: Option<String> },
+    User(String),
+    User_content(Vec<Part>),
+    Assistant { text: String, thinking: Option<String>,
+        signature: Option<String>,
+        tool_calls: Vec<crate::provider_openai::ToolCall> },
+    Tool_result { id: String, content: String, is_error: bool },
+    Tool_result_content { id: String, content: Vec<Part>, is_error: bool },
+    Assistant_content(Vec<Part>),
+    // Hosted server tools (anthropic-messages.ts lowerServerToolCall/
+    // lowerServerToolResult): provider-executed call + typed result
+    // blocks stay inside the assistant message, payload round-trips
+    // verbatim from native[metadataKey].result.
+    Assistant_hosted { calls: Vec<crate::provider_openai::ToolCall>,
+        results: Vec<(String, String, Json)> },
+    Assistant_compaction { provider: String, text: Option<String> },
+    Effort_update(Option<String>),
 }
-pub enum ToolChoice {
-    Auto,
-    Any,
-    None_choice,
-    Tool(String),
 
-}
-pub enum Thinking {
-    Adaptive,
-    Enabled(i64 /* budget_tokens */),
-    Disabled,
-    
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ToolChoice { Auto, Any, None_choice, Tool(String) }
 
-}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Thinking { Adaptive, Enabled(i64), Disabled }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Request {
     pub provider: String,
     pub model: String,
@@ -105,659 +64,406 @@ pub struct Request {
     pub top_k: Option<i64>,
     pub stop_sequences: Option<Vec<String>>,
     pub thinking: Option<Thinking>,
-    /* native.thinking verbatim (between_tools / block_binding /
-     display); wins over [thinking] when present. */
-    pub native_thinking: Option<crate::message::Json>,
-    /* capabilities.reasoning.blockBinding override; None detects
-     from the model id (Claude >= 5.1). */
-    pub block_binding_capability: Option<Bool>,
-    /* native.contextManagement verbatim -> context_management. */
-    pub native_context_management: Option<crate::message::Json>,
-    pub metadata: Option<crate::message::Json>,
+    // native.thinking verbatim (between_tools / block_binding /
+    // display); wins over [thinking] when present.
+    pub native_thinking: Option<Json>,
+    // capabilities.reasoning.blockBinding override; None detects
+    // from the model id (Claude >= 5.1).
+    pub block_binding_capability: Option<bool>,
+    // native.contextManagement verbatim -> context_management.
+    pub native_context_management: Option<Json>,
+    pub metadata: Option<Json>,
     pub service_tier: Option<String>,
     pub output_effort: Option<String>,
-    /* native options passthrough (anthropic-messages.ts Options):
-     speed/container/inference_geo/cache_control/output format. */
+    // native options passthrough (anthropic-messages.ts Options):
+    // speed/container/inference_geo/cache_control/output format.
     pub speed: Option<String>,
-    pub container: Option<crate::message::Json>,
+    pub container: Option<Json>,
     pub inference_geo: Option<String>,
-    pub cache_control: Option<crate::message::Json>,
-    pub output_format: Option<crate::message::Json>,
-    /* capabilities.systemUpdates override; None detects from
-     model id (Opus 4.8+ / Claude 5+). */
-    pub system_updates: Option<Bool>,
+    pub cache_control: Option<Json>,
+    pub output_format: Option<Json>,
+    // capabilities.systemUpdates override; None detects from
+    // model id (Opus 4.8+ / Claude 5+).
+    pub system_updates: Option<bool>,
     pub tool_updates: Vec<String>,
     pub cache_auto: bool,
-    /* LLMRequest.cache / explicit / manual CacheHints; explicit
-     defaults to the protocol capability (explicit: true), so
-     gateway routes pass gatewayCache(model) here. */
+    // LLMRequest.cache / explicit / manual CacheHints; explicit
+    // defaults to the protocol capability (explicit: true), so
+    // gateway routes pass gatewayCache(model) here.
     pub cache: Option<crate::ai_core::cache_policy::Policy>,
     pub cache_explicit: Option<crate::ai_core::cache_policy::Explicit>,
     pub cache_manual: crate::ai_core::cache_policy::Manual,
-
 }
-pub fn default_request(provider: Option<RtAny>) {
-    "anthropic") model messages =
-  {
-    provider;
-    model;
-    system = [];
-    messages;
-    tools = [];
-    tool_choice = None;
-    max_tokens = None;
-    temperature = None;
-    top_p = None;
-    top_k = None;
-    stop_sequences = None;
-    thinking = None;
-    native_thinking = None;
-    block_binding_capability = None;
-    native_context_management = None;
-    metadata = None;
-    service_tier = None;
-    output_effort = None;
-    speed = None;
-    container = None;
-    inference_geo = None;
-    cache_control = None;
-    output_format = None;
-    system_updates = None;
-    tool_updates = [];
-    cache_auto = true;
-    cache = None;
-    cache_explicit = None;
-    cache_manual = crate::ai_core::cache_policy::empty_manual;
-  }
 
-
+pub fn default_request(provider: Option<String>, model: String,
+        messages: Vec<Message>) -> Request {
+    Request {
+        provider: provider.unwrap_or_else(|| "anthropic".to_string()),
+        model, system: vec![], messages, tools: vec![],
+        tool_choice: None, max_tokens: None, temperature: None,
+        top_p: None, top_k: None, stop_sequences: None, thinking: None,
+        native_thinking: None, block_binding_capability: None,
+        native_context_management: None, metadata: None,
+        service_tier: None, output_effort: None, speed: None,
+        container: None, inference_geo: None, cache_control: None,
+        output_format: None, system_updates: None, tool_updates: vec![],
+        cache_auto: true, cache: None, cache_explicit: None,
+        cache_manual: crate::ai_core::cache_policy::empty_manual(),
+    }
 }
-pub fn obj() {
-    crate::provider_openai::obj
 
+pub fn obj(fields: Vec<(String, Json)>) -> Json {
+    crate::provider_openai::obj(fields)
 }
-pub fn opt_field() {
-    crate::provider_openai::opt_field
-
+pub fn opt_field(name: &str, value: Option<Json>,
+        fields: Vec<(String, Json)>) -> Vec<(String, Json)> {
+    crate::provider_openai::opt_field(name, value, fields)
 }
-pub fn str() {
-    crate::provider_openai::str
-
+pub fn str<S: Into<String> + Drop>(s: S) -> Json {
+    crate::provider_openai::str(s)
 }
-pub fn field() {
-    crate::provider_openai::field
-
+pub fn field(name: &str, json: &Json) -> Option<Json> {
+    crate::provider_openai::field(name, json)
 }
-pub fn string_field() {
-    crate::provider_openai::string_field
-
+pub fn string_field(name: &str, json: &Json) -> Option<String> {
+    crate::provider_openai::string_field(name, json)
 }
-pub fn float_field() {
-    crate::provider_openai::float_field
-
+pub fn float_field(name: &str, json: &Json) -> Option<f64> {
+    crate::provider_openai::float_field(name, json)
 }
-pub fn int_field() {
-    crate::provider_openai::int_field
-
-
+pub fn int_field(name: &str, json: &Json) -> Option<i64> {
+    crate::provider_openai::int_field(name, json)
 }
-pub fn text_block(text: RtAny) {
-    obj [ ("type", str "text"); ("text", str text) ]
 
-
-/* lowerMedia (anthropic-messages.ts). */
-
+pub fn text_block(text: &str) -> Json {
+    obj(vec![("type".into(), str("text")), ("text".into(), str(text))])
 }
-pub fn lower_media_part(asset: RtAny, filename: RtAny) {
-  let media_type = crate::mime::essence asset.media_type;
-  pub fn starts(prefix: RtAny) {  };
-    String::length media_type >= String::length prefix
-    && String::sub media_type 0 (String::length prefix) = prefix
-  pub fn source() {  };
-    match asset.source {
-    crate::ai_core::media::Url { url; _ } => 
-        obj [ ("type", str "url"); ("url", str url) ]
-    crate::ai_core::media::Ref { id; _ } => 
-        obj [ ("type", str "file"); ("file_id", str id) ]
-    _ => (
-        match crate::ai_core::media::inline asset {
-        Some (inline_type, Data, _) => 
-            obj
-              [
-                ("type", str "base64");
-                ("media_type", str inline_type);
-                ("data", str data);
-              ]
-        None => 
-            return Err(String::from
-              "Anthropic Messages requires inline media (bytes or base64);                ref sources must be materialized first")
-  if starts "video/" {
-    obj [ ("type", str "video"); ("source", source ()) ]
-  } else { if starts "image/" {
-    obj [ ("type", str "image"); ("source", source ()) ]
-  } else { if media_type = "application/pdf" || media_type = "text/plain" {
-    let mut document_source = 
-      if media_type = "text/plain" {
-        match crate::ai_core::media::inline asset {
-        Some (_, Data, _) => 
-            obj
-              [
-                ("type", str "text");
-                ("media_type", str "text/plain");
-                ("data", str (crate::mime::base64_decode data));
-              ]
-        None => 
-            return Err(String::from
-              "Anthropic Messages requires inline media (bytes or base64);                url sources must be materialized first"
-      } else { source ()
-    obj
-      ([ ("type", str "document"); ("source", DocumentSource) ]
-      /*RT-TODO: list append @*/ +
-      match filename {
-      Some(filename) => [ ("title", str filename) ]
-      None => [])
-  } else {
-    return Err(String::from ("Anthropic Messages does not support media type " + media_type)
 
-
-
-}}}}}}}}}
-pub fn lower_content_block() {
-    function
-  crate::ai_core::content_part::Text text => text_block text
-  crate::ai_core::content_part::Media { asset; filename; _ } => 
-      lower_media_part asset filename
-
-
+// lowerMedia (anthropic-messages.ts).
+pub fn lower_media_part(asset: &crate::ai_core::media::Asset,
+        filename: Option<String>) -> Json {
+    use crate::ai_core::media::Source;
+    let media_type = crate::mime::essence(&asset.media_type);
+    let starts = |prefix: &str| string::starts_with(prefix, &media_type);
+    let source = |asset: &crate::ai_core::media::Asset| -> Json {
+        match &asset.source {
+            Source::Url { url, .. } =>
+                obj(vec![("type".into(), str("url")), ("url".into(), str(url.clone()))]),
+            Source::Ref { id, .. } =>
+                obj(vec![("type".into(), str("file")), ("file_id".into(), str(id.clone()))]),
+            _ => match crate::ai_core::media::inline(asset) {
+                Some((inline_type, data, _)) => obj(vec![
+                    ("type".into(), str("base64")),
+                    ("media_type".into(), str(inline_type)),
+                    ("data".into(), str(data)),
+                ]),
+                None => panic!("Anthropic Messages requires inline media (bytes or base64);                ref sources must be materialized first"),
+            },
+        }
+    };
+    if starts("video/") {
+        obj(vec![("type".into(), str("video")), ("source".into(), source(asset))])
+    } else if starts("image/") {
+        obj(vec![("type".into(), str("image")), ("source".into(), source(asset))])
+    } else if media_type == "application/pdf" || media_type == "text/plain" {
+        let document_source = if media_type == "text/plain" {
+            match crate::ai_core::media::inline(asset) {
+                Some((_, data, _)) => obj(vec![
+                    ("type".into(), str("text")),
+                    ("media_type".into(), str("text/plain")),
+                    ("data".into(), str(crate::mime::base64_decode(&data))),
+                ]),
+                None => panic!("Anthropic Messages requires inline media (bytes or base64);                url sources must be materialized first"),
+            }
+        } else { source(asset) };
+        let mut fields = vec![("type".into(), str("document")),
+            ("source".into(), document_source)];
+        if let Some(filename) = filename {
+            fields.push(("title".into(), str(filename)));
+        }
+        obj(fields)
+    } else {
+        panic!("Anthropic Messages does not support media type {}", media_type)
+    }
 }
-pub fn with_marker(marker: RtAny, block: RtAny) {
-  match (marker, Block) {
-  Some(marker), crate::message::Object(fields) => 
-      crate::message::Object (fields /*RT-TODO: list append @*/ + [ ("cache_control", Marker) ])
-  _ => block
 
-/* scrubToolCallID: Anthropic tool ids allow [a-zA-Z0-9_-] only. */
-
-
-}}
-pub fn scrub_tool_call_id(id: RtAny) {
-  String::map
-    (|c|
-      if
-        (c >= b'a' && c <= b'z')
-        || (c >= b'A' && c <= b'Z')
-        || (c >= b'0' && c <= b'9')
-        || c = b'_' || c = b'-'
-      { c
-      } else { b'_')
-    id
-
-
-
-}}
-pub fn lower_message(provider: Option<RtAny>) {
-    "anthropic") = function
-  System_update text => 
-      obj
-        [
-          ("role", str "system");
-          ( "content",
-            crate::message::Array
-              [
-                obj
-                  [
-                    ("type", str "text");
-                    ("text", str text);
-                    ("cache_control", crate::message::Null);
-                  ];
-              ] );
-        ]
-  Tools_update { add; remove; text } => 
-      obj
-        [
-          ("role", str "system");
-          ( "content",
-            crate::message::Array
-              (list_::map
-                 (|pub tool: tool|
-                   obj
-                     [
-                       ("type", str "tool_addition"),
-                       ( "tool",
-                         obj
-                           [
-                             ("type", str "tool_definition");
-                             ( "definition",
-                               obj
-                                 [
-                                   ("name", str tool.name);
-                                   ("description", str tool.description);
-                                   ("input_schema", tool.input_schema);
-                                 ] );
-                           ] );
-                     ])
-                 add
-              /*RT-TODO: list append @*/ + list::map
-                  (|name|
-                    obj
-                      [
-                        ("type", str "tool_removal");
-                        ( "tool",
-                          obj
-                            [
-                              ("type", str "tool_reference");
-                              ("name", str name);
-                            ] );
-                      ])
-                  remove
-              /*RT-TODO: list append @*/ + (match text {
-                 Some(text) => 
-                     [
-                       obj
-                         [
-                           ("type", str "text");
-                           ("text", str text);
-                           ("cache_control", crate::message::Null);
-                         ];
-                     ]
-                 None => [])) );
-        ]
-  User text => 
-      obj
-        [
-          ("role", str "user");
-          ("content", crate::message::Array [ text_block text ]);
-        ]
-    },
-  Assistant { text; thinking; signature; tool_calls } => 
-      let mut blocks = ref [];
-      (match thinking {
-       Some(thinking_text) => 
-           blocks =
-             obj
-               [
-                 ("type", str "thinking");
-                 ("thinking", str thinking_text);
-                 ("signature", str (option_::value signature /*~*/default: ""));
-               ]
-             /*RT-TODO: cons ::*/ , *blocks
-       None => ());
-      if text != "" { blocks = text_block text /*RT-TODO: cons ::*/ , *blocks;
-      list::iter
-        (|pub call: crate::provider_openai::tool_call|
-          blocks =
-            obj
-              [
-                ("type", str "tool_use"),
-                ("id", str (scrub_tool_call_id call.id));
-                ("name", str call.name);
-                ("input", call.input);
-              ]
-            /*RT-TODO: cons ::*/ , *blocks)
-        tool_calls;
-      obj
-        [
-          ("role", str "assistant");
-          ("content", crate::message::Array (list_::rev *blocks));
-        ]
-  User_content parts => 
-      obj
-        [
-          ("role", str "user");
-          ("content", crate::message::Array (list_::map lower_content_block parts));
-        ]
-  Assistant_content parts => 
-      Vec<If>::exists
-          (function crate::ai_core::content_part::Media _ -> true | _ -> false)
-          parts
-      {
-        return Err(String::from
-          "Anthropic Messages assistant messages only support text, \
-           reasoning, and tool-call content for now"
-      } else {
-        obj
-          [
-            ("role", str "assistant");
-            ( "content",
-              crate::message::Array
-                (list_::filter_map
-                   (match __arg { // RT-TODO: function
-                     crate::ai_core::content_part::Text text
-                       when String::trim text != "" ->
-                         Some (text_block text)
-                     _ => None)
-                   parts) );
-          ]
-    },
-  Assistant_hosted { calls; results } => 
-      let result_type = |name| {  };
-        match name {
-        "web_search" => "web_search_tool_result"
-        "code_execution" => "code_execution_tool_result"
-        "web_fetch" => "web_fetch_tool_result"
-        other => 
-            return Err(String::from
-              (format!
-                 "Anthropic Messages does not know how to round-trip \
-                  server tool result for %s"
-                 other)
-      obj
-        [
-          ("role", str "assistant");
-          ( "content",
-            crate::message::Array
-              (list_::map
-                 (|pub call: crate::provider_openai::tool_call|
-                   obj
-                     [
-                       ("type", str "server_tool_use"),
-                       ("id", str (scrub_tool_call_id call.id));
-                       ("name", str call.name);
-                       ("input", call.input);
-                     ])
-                 calls
-              /*RT-TODO: list append @*/ + list::map
-                  (|id, Name, payload|
-                    obj
-                      [
-                        ("type", str (result_type name));
-                        ("tool_use_id", str (scrub_tool_call_id id));
-                        ("content", Payload);
-                      ])
-                  results) );
-        ]
-    },
-  Assistant_compaction { provider = part_provider; text } => 
-      /* anthropic-messages.ts: a compaction block replays only
-         to its originating provider and API, with its text. */
-      (match text {
-       Some(text) if part_provider = provider => 
-           obj
-             [ ("role", str "assistant");
-               ( "content",
-                 crate::message::Array
-                   [ obj
-                       [ ("type", str "compaction");
-                         ("content", str text) ] ] ) ]
-       _ => 
-           return Err(String::from
-             "Compaction state must be replayed to its originating \
-              provider and API")
-  Effort_update effort => 
-      /* anthropic-messages.ts effort marker: native system message
-         with empty content and output_config; unset effort is the
-         default "high". */
-      obj
-        [
-          ("role", str "system");
-          ("content", crate::message::Array []);
-          ( "output_config",
-            obj
-              [
-                ( "effort",
-                  str (option_::value effort /*~*/default: "high") );
-              ] );
-        ]
-    },
-  Tool_result { id; content; is_error } => 
-      let mut block = 
-        [
-          ("type", str "tool_result");
-          ("tool_use_id", str (scrub_tool_call_id id));
-          ("content", str content);
-        ]
-      let mut block = 
-        if is_error { block /*RT-TODO: list append @*/ + [ ("is_error", crate::message::Bool(true)) ]
-        } else { block
-      obj
-        [
-          ("role", str "user");
-          ("content", crate::message::Array [ obj block ]);
-        ]
-    },
-  Tool_result_content { id; content; is_error } => 
-      let mut block = 
-        [
-          ("type", str "tool_result");
-          ("tool_use_id", str (scrub_tool_call_id id));
-          ( "content",
-            crate::message::Array (list_::map lower_content_block content) ),
-        ]
-      let mut block = 
-        if is_error { block /*RT-TODO: list append @*/ + [ ("is_error", crate::message::Bool(true)) ]
-        } else { block
-      obj
-        [
-          ("role", str "user");
-          ("content", crate::message::Array [ obj block ]);
-        ]
-
-/* Marker lookup by abstract part index: reasoning parts never
-   carry cache_control in the lowering, text/tool-call/tool-result
-   do (anthropic-messages.ts lowerMessages). */
-
-
-}}}}}
-pub fn lower_message_cached(provider: Option<RtAny>, marker_of: RtAny) {
-    function
-  (System_update _ | Tools_update _) as message => 
-      lower_message ?provider message
-  User text => 
-      let mut block = text_block text;
-      let mut block = 
-        match marker_of 0 {
-        Some(marker) => 
-            (match block {
-             crate::message::Object(fields) => 
-                 crate::message::Object (fields /*RT-TODO: list append @*/ + [ ("cache_control", Marker) ])
-             other => other)
-        None => block
-      obj [ ("role", str "user"); ("content", crate::message::Array [ block ]) ]
-  User_content parts => 
-      obj
-        [
-          ("role", str "user");
-          ( "content",
-            crate::message::Array
-              (list_::mapi
-                 (fun index part ->
-                   with_marker (marker_of index) (lower_content_block part))
-                 parts) );
-        ]
-  Assistant_content _ as message => lower_message ?provider message
-  Assistant_hosted _ as message => lower_message ?provider message
-  Assistant_compaction _ as message => lower_message ?provider message
-  Effort_update _ as message => lower_message ?provider message
-    },
-  Assistant { text; thinking; signature; tool_calls } => 
-      let mut blocks = ref [];
-      let mut part = ref 0;
-      (match thinking {
-       Some(thinking_text) => 
-           blocks =
-             obj
-               [
-                 ("type", str "thinking");
-                 ("thinking", str thinking_text);
-                 ("signature", str (option_::value signature /*~*/default: ""));
-               ]
-             /*RT-TODO: cons ::*/ , *blocks;
-           part += 1
-       None => ());
-      if text != "" { {
-        let mut block = text_block text;
-        let mut block = 
-          match marker_of *part {
-          Some(marker) => 
-              (match block {
-               crate::message::Object(fields) => 
-                   crate::message::Object (fields /*RT-TODO: list append @*/ + [ ("cache_control", Marker) ])
-               other => other)
-          None => block
-        blocks = block /*RT-TODO: cons ::*/ , *blocks;
-        part += 1
-      };
-      list::iter
-        (|pub call: crate::provider_openai::tool_call|
-          let mut fields = 
-            [
-              ("type", str "tool_use"),
-              ("id", str (scrub_tool_call_id call.id));
-              ("name", str call.name);
-              ("input", call.input);
-            ]
-          let mut fields = 
-            match marker_of *part {
-            Some(marker) => fields /*RT-TODO: list append @*/ + [ ("cache_control", Marker) ]
-            None => fields
-          blocks = obj fields /*RT-TODO: cons ::*/ , *blocks;
-          part += 1)
-        tool_calls;
-      obj
-        [
-          ("role", str "assistant");
-          ("content", crate::message::Array (list_::rev *blocks));
-        ]
-    },
-  Tool_result { id; content; is_error } => 
-      let mut block = 
-        [
-          ("type", str "tool_result");
-          ("tool_use_id", str (scrub_tool_call_id id));
-          ("content", str content);
-        ]
-      let mut block = 
-        if is_error { block /*RT-TODO: list append @*/ + [ ("is_error", crate::message::Bool(true)) ] } else { block
-      let mut block = 
-        match marker_of 0 {
-        Some(marker) => block /*RT-TODO: list append @*/ + [ ("cache_control", Marker) ]
-        None => block
-      obj
-        [
-          ("role", str "user");
-          ("content", crate::message::Array [ obj block ]);
-        ]
-    },
-  Tool_result_content { id; content; is_error } => 
-      let mut block = 
-        [
-          ("type", str "tool_result");
-          ("tool_use_id", str (scrub_tool_call_id id));
-          ( "content",
-            crate::message::Array (list_::map lower_content_block content) ),
-        ]
-      let mut block = 
-        if is_error { block /*RT-TODO: list append @*/ + [ ("is_error", crate::message::Bool(true)) ]
-        } else { block
-      let mut block = 
-        match marker_of 0 {
-        Some(marker) => block /*RT-TODO: list append @*/ + [ ("cache_control", Marker) ]
-        None => block
-      obj
-        [
-          ("role", str "user");
-          ("content", crate::message::Array [ obj block ]);
-        ]
-
-
-
-}}}}}}}}}
-pub fn fit_thinking_budget(budget: RtAny, max_tokens: RtAny) {
-  /* ProviderShared.fitThinkingBudget { // RT-TODO: with MIN_THINKING_BUDGET:
-     budget at or below half the output limit passes through
-     unchanged (including 0/-1/small values); above it, cap at
-     max(minimum, floor(max_tokens / 2)). */
-  if float_of_int budget <= float_of_int max_tokens / 2. { budget
-  } else { max min_thinking_budget (max_tokens / 2)
-
-
-// RT-TODO: module declaration: module Cache = crate::ai_core::Cache_policy
-
-}}
-pub mod todo_module {
-
-
+pub fn lower_content_block(part: &Part) -> Json {
+    use crate::ai_core::content_part::ContentPart;
+    match part {
+        ContentPart::Text(text) => text_block(text),
+        ContentPart::Media { asset, filename, .. } =>
+            lower_media_part(asset, filename.clone()),
+    }
 }
-pub fn explicit_of_request(request: RtAny) {
-  option::value request.cache_explicit /*~*/default: cache::Explicit_all
 
-
+pub fn with_marker(marker: Option<Json>, block: Json) -> Json {
+    match (marker, block) {
+        (Some(marker), Json::Object(mut fields)) => {
+            fields.push(("cache_control".into(), marker));
+            Json::Object(fields)
+        }
+        (_, block) => block,
+    }
 }
-pub fn policy_of_request(request: RtAny) {
-  match request.cache {
-  Some(_) as policy => policy
-  None => if request.cache_auto { None } else { Some(cache::None_policy)
 
-
-
-}}}
-pub fn abstract_part(kind: RtAny, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Cache.part*/) {
-    { kind; cache = None }
-
-
+// scrubToolCallID: Anthropic tool ids allow [a-zA-Z0-9_-] only.
+pub fn scrub_tool_call_id(id: &str) -> String {
+    id.chars().map(|c| {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }
+    }).collect()
 }
-pub fn abstract_message() {
-    function
-  User _ => 
-      { cache::role = "user"; content = [ abstract_part "text" ]; marker = false }
-  User_content parts => 
-      {
-        cache::role = "user",
-        content =
-          list::map
-            (match __arg { // RT-TODO: function
-              crate::ai_core::content_part::Text _ => abstract_part "text"
-              crate::ai_core::content_part::Media _ => abstract_part "media")
-            parts;
-        marker = false;
-      },
-  Assistant { text; thinking; tool_calls; _ } => 
-      {
-        cache::role = "assistant",
-        content =
-          (match thinking {
-           Some(_) => [ abstract_part "reasoning" ]
-           None => [])
-          /*RT-TODO: list append @*/ + (if text != "" { [ abstract_part "text" ] } else { [])
-          /*RT-TODO: list append @*/ + list::map (|_| abstract_part "tool-call") tool_calls;
-        marker = false;
-      }
-  Assistant_content parts => 
-      {
-        cache::role = "assistant",
-        content =
-          list::map
-            (match __arg { // RT-TODO: function
-              crate::ai_core::content_part::Text _ => abstract_part "text"
-              crate::ai_core::content_part::Media _ => abstract_part "media")
-            parts;
-        marker = false;
-      },
-  Assistant_hosted { calls; results } => 
-      {
-        cache::role = "assistant",
-        content =
-          list::map (|_| abstract_part "tool-call") calls
-          /*RT-TODO: list append @*/ + list::map (|_| abstract_part "tool-result") results;
-        marker = false;
-      }
-  Assistant_compaction _ => 
-      { cache::role = "assistant";
-        content = [ abstract_part "compaction" ];
-        marker = false }
-  Effort_update _ => 
-      { cache::role = "system"; content = []; marker = true }
-  System_update _ | Tools_update _ => 
-      { cache::role = "system"; content = [ abstract_part "text" ]; marker = false }
-  Tool_result _ | Tool_result_content _ => 
-      {
-        cache::role = "tool",
-        content = [ abstract_part "tool-result" ];
-        marker = false;
-      }
 
-/* applyCachePolicy; system indices address the non-empty system
-   parts, message indices the request messages. */
+pub fn lower_message(provider: Option<String>, message: &Message) -> Json {
+    let provider = provider.unwrap_or_else(|| "anthropic".to_string());
+    match message {
+        Message::System_update(text) => obj(vec![
+            ("role".into(), str("system")),
+            ("content".into(), Json::Array(vec![obj(vec![
+                ("type".into(), str("text")),
+                ("text".into(), str(text.clone())),
+                ("cache_control".into(), Json::Null),
+            ])])),
+        ]),
+        Message::Tools_update { add, remove, text } => {
+            let mut blocks: Vec<Json> = add.iter().map(|tool| obj(vec![
+                ("type".into(), str("tool_addition")),
+                ("tool".into(), obj(vec![
+                    ("type".into(), str("tool_definition")),
+                    ("definition".into(), obj(vec![
+                        ("name".into(), str(tool.name.clone())),
+                        ("description".into(), str(tool.description.clone())),
+                        ("input_schema".into(), tool.input_schema.clone()),
+                    ])),
+                ])),
+            ])).collect();
+            blocks.extend(remove.iter().map(|name| obj(vec![
+                ("type".into(), str("tool_removal")),
+                ("tool".into(), obj(vec![
+                    ("type".into(), str("tool_reference")),
+                    ("name".into(), str(name.clone())),
+                ])),
+            ])));
+            if let Some(text) = text {
+                blocks.push(obj(vec![
+                    ("type".into(), str("text")),
+                    ("text".into(), str(text.clone())),
+                    ("cache_control".into(), Json::Null),
+                ]));
+            }
+            obj(vec![("role".into(), str("system")),
+                ("content".into(), Json::Array(blocks))])
+        }
+        Message::User(text) => obj(vec![
+            ("role".into(), str("user")),
+            ("content".into(), Json::Array(vec![text_block(text)])),
+        ]),
+        Message::Assistant { text, thinking, signature, tool_calls } => {
+            let mut blocks: Vec<Json> = vec![];
+            if let Some(thinking_text) = thinking {
+                blocks.push(obj(vec![
+                    ("type".into(), str("thinking")),
+                    ("thinking".into(), str(thinking_text.clone())),
+                    ("signature".into(),
+                        str(option::value(signature.clone(), String::new()))),
+                ]));
+            }
+            if text != "" { blocks.push(text_block(text)); }
+            for call in tool_calls {
+                blocks.push(obj(vec![
+                    ("type".into(), str("tool_use")),
+                    ("id".into(), str(scrub_tool_call_id(&call.id))),
+                    ("name".into(), str(call.name.clone())),
+                    ("input".into(), call.input.clone()),
+                ]));
+            }
+            obj(vec![("role".into(), str("assistant")),
+                ("content".into(), Json::Array(blocks))])
+        }
+        Message::User_content(parts) => obj(vec![
+            ("role".into(), str("user")),
+            ("content".into(), Json::Array(
+                parts.iter().map(lower_content_block).collect())),
+        ]),
+        Message::Assistant_content(parts) => {
+            use crate::ai_core::content_part::ContentPart;
+            if parts.iter().any(|p| matches!(p, ContentPart::Media { .. })) {
+                panic!("Anthropic Messages assistant messages only support text, reasoning, and tool-call content for now");
+            }
+            obj(vec![
+                ("role".into(), str("assistant")),
+                ("content".into(), Json::Array(parts.iter().filter_map(|p| {
+                    match p {
+                        ContentPart::Text(text) if string::trim(text) != "" =>
+                            Some(text_block(text)),
+                        _ => None,
+                    }
+                }).collect())),
+            ])
+        }
+        Message::Assistant_hosted { calls, results } => {
+            let result_type = |name: &str| -> String {
+                match name {
+                    "web_search" => "web_search_tool_result".into(),
+                    "code_execution" => "code_execution_tool_result".into(),
+                    "web_fetch" => "web_fetch_tool_result".into(),
+                    other => panic!(
+                        "Anthropic Messages does not know how to round-trip server tool result for {}",
+                        other),
+                }
+            };
+            let mut blocks: Vec<Json> = calls.iter().map(|call| obj(vec![
+                ("type".into(), str("server_tool_use")),
+                ("id".into(), str(scrub_tool_call_id(&call.id))),
+                ("name".into(), str(call.name.clone())),
+                ("input".into(), call.input.clone()),
+            ])).collect();
+            blocks.extend(results.iter().map(|(id, name, payload)| obj(vec![
+                ("type".into(), str(result_type(name))),
+                ("tool_use_id".into(), str(scrub_tool_call_id(id))),
+                ("content".into(), payload.clone()),
+            ])));
+            obj(vec![("role".into(), str("assistant")),
+                ("content".into(), Json::Array(blocks))])
+        }
+        Message::Assistant_compaction { provider: part_provider, text } => {
+            // anthropic-messages.ts: a compaction block replays only
+            // to its originating provider and API, with its text.
+            match text {
+                Some(text) if part_provider == &provider => obj(vec![
+                    ("role".into(), str("assistant")),
+                    ("content".into(), Json::Array(vec![obj(vec![
+                        ("type".into(), str("compaction")),
+                        ("content".into(), str(text.clone())),
+                    ])])),
+                ]),
+                _ => panic!("Compaction state must be replayed to its originating provider and API"),
+            }
+        }
+        Message::Effort_update(effort) => {
+            // anthropic-messages.ts effort marker: native system
+            // message with empty content and output_config; unset
+            // effort is the default "high".
+            obj(vec![
+                ("role".into(), str("system")),
+                ("content".into(), Json::Array(vec![])),
+                ("output_config".into(), obj(vec![
+                    ("effort".into(),
+                        str(option::value(effort.clone(), "high".into()))),
+                ])),
+            ])
+        }
+        Message::Tool_result { id, content, is_error } => {
+            let mut block = vec![
+                ("type".into(), str("tool_result")),
+                ("tool_use_id".into(), str(scrub_tool_call_id(id))),
+                ("content".into(), str(content.clone())),
+            ];
+            if *is_error { block.push(("is_error".into(), Json::Bool(true))); }
+            obj(vec![("role".into(), str("user")),
+                ("content".into(), Json::Array(vec![obj(block)]))])
+        }
+        Message::Tool_result_content { id, content, is_error } => {
+            let mut block = vec![
+                ("type".into(), str("tool_result")),
+                ("tool_use_id".into(), str(scrub_tool_call_id(id))),
+                ("content".into(), Json::Array(
+                    content.iter().map(lower_content_block).collect())),
+            ];
+            if *is_error { block.push(("is_error".into(), Json::Bool(true))); }
+            obj(vec![("role".into(), str("user")),
+                ("content".into(), Json::Array(vec![obj(block)]))])
+        }
+    }
+}
 
+// Marker lookup by abstract part index: reasoning parts never
+// carry cache_control in the lowering, text/tool-call/tool-result
+// do (anthropic-messages.ts lowerMessages).
+pub fn lower_message_cached<F: Fn(i64) -> Option<Json> + Drop>(
+        provider: Option<String>, marker_of: F, message: &Message) -> Json {
+    match message {
+        Message::System_update(_) | Message::Tools_update { .. }
+        | Message::Assistant_content(_) | Message::Assistant_hosted { .. }
+        | Message::Assistant_compaction { .. } | Message::Effort_update(_) =>
+            lower_message(provider, message),
+        Message::User(text) => {
+            let block = with_marker(marker_of(0), text_block(text));
+            obj(vec![("role".into(), str("user")),
+                ("content".into(), Json::Array(vec![block]))])
+        }
+        Message::User_content(parts) => obj(vec![
+            ("role".into(), str("user")),
+            ("content".into(), Json::Array(parts.iter().enumerate()
+                .map(|(index, part)| with_marker(marker_of(index as i64),
+                    lower_content_block(part))).collect())),
+        ]),
+        Message::Assistant { text, thinking, signature, tool_calls } => {
+            let mut blocks: Vec<Json> = vec![];
+            let mut part = 0i64;
+            if let Some(thinking_text) = thinking {
+                blocks.push(obj(vec![
+                    ("type".into(), str("thinking")),
+                    ("thinking".into(), str(thinking_text.clone())),
+                    ("signature".into(),
+                        str(option::value(signature.clone(), String::new()))),
+                ]));
+                part += 1;
+            }
+            if text != "" {
+                blocks.push(with_marker(marker_of(part), text_block(text)));
+                part += 1;
+            }
+            for call in tool_calls {
+                let mut fields = vec![
+                    ("type".into(), str("tool_use")),
+                    ("id".into(), str(scrub_tool_call_id(&call.id))),
+                    ("name".into(), str(call.name.clone())),
+                    ("input".into(), call.input.clone()),
+                ];
+                if let Some(marker) = marker_of(part) {
+                    fields.push(("cache_control".into(), marker));
+                }
+                blocks.push(obj(fields));
+                part += 1;
+            }
+            obj(vec![("role".into(), str("assistant")),
+                ("content".into(), Json::Array(blocks))])
+        }
+        Message::Tool_result { id, content, is_error } => {
+            let mut block = vec![
+                ("type".into(), str("tool_result")),
+                ("tool_use_id".into(), str(scrub_tool_call_id(id))),
+                ("content".into(), str(content.clone())),
+            ];
+            if *is_error { block.push(("is_error".into(), Json::Bool(true))); }
+            if let Some(marker) = marker_of(0) {
+                block.push(("cache_control".into(), marker));
+            }
+            obj(vec![("role".into(), str("user")),
+                ("content".into(), Json::Array(vec![obj(block)]))])
+        }
+        Message::Tool_result_content { id, content, is_error } => {
+            let mut block = vec![
+                ("type".into(), str("tool_result")),
+                ("tool_use_id".into(), str(scrub_tool_call_id(id))),
+                ("content".into(), Json::Array(
+                    content.iter().map(lower_content_block).collect())),
+            ];
+            if *is_error { block.push(("is_error".into(), Json::Bool(true))); }
+            if let Some(marker) = marker_of(0) {
+                block.push(("cache_control".into(), marker));
+            }
+            obj(vec![("role".into(), str("user")),
+                ("content".into(), Json::Array(vec![obj(block)]))])
+        }
+    }
+}
 
-}}}}}
+pub fn fit_thinking_budget(budget: i64, max_tokens: i64) -> i64 {
+    // ProviderShared.fitThinkingBudget with MIN_THINKING_BUDGET:
+    // budget at or below half the output limit passes through
+    // unchanged (including 0/-1/small values); above it, cap at
+    // max(minimum, floor(max_tokens / 2)).
+    if float_of_int(budget) <= float_of_int(max_tokens) / 2.0 { budget }
+    else { max(min_thinking_budget, max_tokens / 2) }
+}

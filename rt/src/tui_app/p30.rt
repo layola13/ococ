@@ -6,7 +6,7 @@
 // RT-TODO: recursive-closure x2 at source lines 23948,23965
 // RT-TODO: unknown-record-type x3 at source lines 24216,24397,24451
 
-pub fn terminal_panel_lines(width: i64, height: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn terminal_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     let entries =
         state.terminal_entries.clone().into_iter()
             .enumerate().map(|(i, x)| { let i = i as i64; format!("{}{}", if i == state.screen_scroll { "┃ ".to_string() } else { "  ".to_string() }, title) })
@@ -20,7 +20,7 @@ pub fn terminal_panel_lines(width: i64, height: i64, state: super::State) -> Vec
             .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
 }
 
-pub fn terminal_pane_lines(width: i64, height: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn terminal_pane_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     // pane.rs: no title row; the view is at left 1, top 0, the
     //     failure text replaces it at the pane origin
     let body = match state.terminal_failure {
@@ -54,8 +54,8 @@ pub fn terminal_pane_lines(width: i64, height: i64, state: super::State) -> Vec<
             .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
 }
 
-pub fn fork_pending_lines(width: i64, height: i64, _state: super::RtUnknown) -> Vec<super::RtUnknown> {
-    let lines = vec![crate::i18n::tr("Fork session".to_string()), "".to_string(), "Forking session…".to_string()];
+pub fn fork_pending_lines(width: i64, height: i64, _state: super::State) -> Vec<String> {
+    let lines = vec![crate::i18n::tr(&"Fork session".to_string()), "".to_string(), "Forking session…".to_string()];
     super::rt_append(lines.clone().into_iter().map(|__rt_a0| super::pad_line(width, __rt_a0))
         .collect::<Vec<_>>(), (0..(0).max(height - (lines.len() as i64)))
             .map(|_| super::pad_line(width, "".to_string())).collect::<Vec<_>>())
@@ -66,15 +66,15 @@ pub fn fork_pending_lines(width: i64, height: i64, _state: super::RtUnknown) -> 
 //   while its permission ask is pending, else "question" while
 //   its form is pending. Tabs carry no live status of their own,
 //   so overlay it at render time.
-pub fn tabs_with_status(state: super::State, tabs_state: crate::tui_sidebar::TabsState) -> super::RtUnknown {
-    crate::tui_sidebar::TuiSidebar {
+pub fn tabs_with_status(state: super::State, tabs_state: crate::tui_sidebar::TabsState) -> crate::tui_sidebar::TabsState {
+    crate::tui_sidebar::TabsState {
         tabs: tabs_state.tabs.clone()
         .into_iter().map(|__rt_a0| super::tab_status_of(state, __rt_a0)).collect::<Vec<_>>(),
         ..tabs_state
     }
 }
 
-pub fn render_lines_base(color: Option<super::RtUnknown>, width: i64, height: i64, state: super::State) -> super::RtUnknown {
+pub fn render_lines_base(color: Option<bool>, width: i64, height: i64, state: super::State) -> Vec<String> {
     let (width, height) = crate::tui_util::clamp_terminal_size(width, height);
     // A frame is exactly the terminal height: panel/dialog
     //     renderers that hand back more rows than the screen (long
@@ -342,7 +342,7 @@ match lines.clone().as_slice() {
                                 [first, rest @ ..] => {
                                     let (fps, frame_ms) = (*super::debug_fps_stats().lock()).clone();
                                     let label = format!(" {:.1} fps {:.1}ms ", fps, frame_ms);
-                                    let label_w = crate::tui::text_width(label);
+                                    let label_w = crate::tui::text_width(&label);
                                     if width <= label_w {
                                         lines
                                     } else {
@@ -368,7 +368,7 @@ match lines.clone().as_slice() {
 // component/session-tabs.tsx compact hover tooltip: half-row
 //   bracketed title + detail right of the compact rail, hidden
 //   while dragging or with the tab context menu open
-pub fn overlay_tab_tooltip(color: Option<super::RtUnknown>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
+pub fn overlay_tab_tooltip(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
     let layout = super::layout_of(width, state);
     if layout.tabs_width == 0 || layout.tabs_width >= crate::tui_sidebar::tabs_compact_breakpoint
         || state.tab_dragging != None
@@ -422,9 +422,9 @@ pub fn overlay_tab_tooltip(color: Option<super::RtUnknown>, width: i64, height: 
                                     if index < 0 || index >= 4 {
                                         line
                                     } else {
-                                        let plain = crate::tui::truncate(left, line);
+                                        let plain = crate::tui::truncate(left, &line);
                                         let plain =
-                                            format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
+                                            format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(&plain)) as usize).collect::<String>());
                                         format!("{}{}{}", plain, tooltip[index as usize].clone(), super::styled(color, state, None::<String>, None::<String>, std::iter::repeat(b' ' as char).take((0).max(width - left - tooltip_width) as usize).collect::<String>()))
                                     }
                                 } })
@@ -436,7 +436,7 @@ pub fn overlay_tab_tooltip(color: Option<super::RtUnknown>, width: i64, height: 
     }
 }
 
-pub fn overlay_tab_menu(color: Option<super::RtUnknown>, width: i64, _: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
+pub fn overlay_tab_menu(color: Option<bool>, width: i64, _: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
     match super::tab_menu_geometry(state) {
         None => lines,
         Some((left, top, menu_width, menu_height, actions, selected)) => {
@@ -481,7 +481,7 @@ pub fn overlay_tab_menu(color: Option<super::RtUnknown>, width: i64, _: i64, sta
 pub static reply_menu_titles: std::sync::LazyLock<Vec<String>> =
     std::sync::LazyLock::new(|| vec!["Copy selection".to_string(), "Reply with quote".to_string()]);
 
-pub fn reply_menu_geometry(state: super::State) -> Option<super::RtUnknown> {
+pub fn reply_menu_geometry(state: super::State) -> Option<(i64, i64, i64, i64, Option<i64>)> {
     match state.reply_menu {
         None => None,
         Some((x, y, _, selected)) => {
@@ -498,7 +498,7 @@ pub fn reply_menu_geometry(state: super::State) -> Option<super::RtUnknown> {
     }
 }
 
-pub fn overlay_reply_menu(color: Option<super::RtUnknown>, width: i64, _: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
+pub fn overlay_reply_menu(color: Option<bool>, width: i64, _: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
     match super::reply_menu_geometry(state) {
         None => lines,
         Some((left, top, menu_width, menu_height, selected)) => {
@@ -554,7 +554,7 @@ pub struct SplitOtherKey {
     pub sok_h: i64,
     pub sok_scroll: i64,
     pub sok_color: Option<bool>,
-    pub sok_history: Vec<crate::message::Message>,
+    pub sok_history: Vec<crate::message::T>,
     pub sok_session: crate::session::Session,
     pub sok_live: Option<crate::tui_live::State>,
     pub sok_theme: crate::tui_theme::TuiTheme,
@@ -571,12 +571,12 @@ pub struct SplitOtherKey {
 pub static split_other_cache: std::sync::LazyLock<super::RtRef<Option<(super::SplitOtherKey, Vec<String>)>>> =
     std::sync::LazyLock::new(|| super::rt_ref(None));
 
-pub fn split_other_key_of(color: Option<super::RtUnknown>, other_w: super::RtUnknown, other_h: super::RtUnknown, state: super::State, pane: super::RtUnknown, session: crate::session::Session) -> super::RtUnknown {
+pub fn split_other_key_of(color: Option<bool>, other_w: i64, other_h: i64, state: super::State, pane: super::SplitPane, session: crate::session::Session) -> super::SplitOtherKey {
     let tui = super::tui(state);
     let any_running = pane.other_running
         || state.sessions.clone()
         .into_iter().any(|entry: crate::tui_dialog::SessionEntry| super::drive_running(entry.id));
-    super::RtUnknown /* RT-TODO: record type */ {
+    super::SplitOtherKey {
         sok_other_id: pane.other_id,
         sok_w: other_w,
         sok_h: other_h,
@@ -631,7 +631,7 @@ pub fn split_other_key_of(color: Option<super::RtUnknown>, other_w: super::RtUnk
     }
 }
 
-pub fn split_other_key_equal(a: super::RtUnknown, b: super::RtUnknown) -> bool {
+pub fn split_other_key_equal(a: super::SplitOtherKey, b: super::SplitOtherKey) -> bool {
     a.sok_other_id == b.sok_other_id && a.sok_w == b.sok_w && a.sok_h == b.sok_h && a.sok_scroll == b.sok_scroll
         && a.sok_color == b.sok_color
         && a.sok_history == b.sok_history
@@ -656,7 +656,7 @@ pub fn split_other_key_equal(a: super::RtUnknown, b: super::RtUnknown) -> bool {
 //   footer at pane width -- not raw text); paint the returned
 //   full-frame lines. Without a renderer (old plugin package)
 //   the live pane renders full-screen.
-pub fn render_split(color: Option<super::RtUnknown>, width: i64, height: i64, state: super::State, pane: super::RtUnknown) -> super::RtUnknown {
+pub fn render_split(color: Option<bool>, width: i64, height: i64, state: super::State, pane: super::SplitPane) -> Vec<String> {
     let fallback = |_| super::render_lines_base(color, width, height, state);
     match pane.renderer_path {
         None => fallback(),
@@ -763,7 +763,7 @@ pub fn render_split(color: Option<super::RtUnknown>, width: i64, height: i64, st
                     match geometry {
                         None => fallback(),
                         Some((main_w, main_h, (_, _, other_w, other_h))) => {
-                            let pane_state = |base, w, h| super::RtUnknown /* RT-TODO: record type */ {
+                            let pane_state = |base, w, h| super::State {
                                     split: None,
                                     dialog: None,
                                     panel: None,
@@ -794,7 +794,7 @@ pub fn render_split(color: Option<super::RtUnknown>, width: i64, height: i64, st
                                         _ => {
                                             let other =
                                                 pane_state(super::switch_session(state, session), other_w, other_h - 1);
-                                            let other = super::RtUnknown /* RT-TODO: record type */ {
+                                            let other = super::State {
                                                 toast: None,
                                                 live: if other.permission_owner == Some(pane.other_id) {
                                                     other.live

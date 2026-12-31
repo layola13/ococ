@@ -328,6 +328,12 @@ pub mod x25519;
 // gc_policy::tier). Taken out of argv before anything else reads it and
 // exported as OPENCODE_MEM so children (pty daemon, subagents) run in
 // the same tier.
+// RT-STUB: std::env::set_var does not exist in rattle std; route is
+// the C shim setenv (rt/C-SHIM.md). Loud until it lands.
+fn set_env_stub(name: &str, value: &str) {
+    panic!("RT-STUB: setenv({}={}), C shim not landed", name, value)
+}
+
 fn valid_mb(mb: &str) -> bool {
     // only a parseable budget is stripped: "--mem hi" is not a tier and
     // must not swallow the prompt
@@ -342,15 +348,15 @@ fn valid_mb(mb: &str) -> bool {
         Err(_) => false,
 }}
 
-fn strip_mem(acc: Vec<String>, args: &[String]) -> Vec<String> {
+fn strip_mem(mut acc: Vec<String>, args: &[String]) -> Vec<String> {
     if args.len() >= 2 && args[0] == "--mem" && valid_mb(&args[1]) {
-        std::env::set_var("OPENCODE_MEM", &args[1]);
+        set_env_stub("OPENCODE_MEM", &args[1]);
         return strip_mem(acc, &args[2..]);
 }
     if !args.is_empty() {
         let a = &args[0];
         if a.len() > 6 && &a[..6] == "--mem=" && valid_mb(&a[6..]) {
-            std::env::set_var("OPENCODE_MEM", &a[6..]);
+            set_env_stub("OPENCODE_MEM", &a[6..]);
             return strip_mem(acc, &args[1..]);
 }
         if a == "--" {
@@ -358,7 +364,6 @@ fn strip_mem(acc: Vec<String>, args: &[String]) -> Vec<String> {
             out.extend(args.iter().cloned());
             return out;
 }
-        let mut = |acc| acc;
         acc.push(a.clone());
         return strip_mem(acc, &args[1..]);
 }
@@ -373,7 +378,7 @@ fn main() {
     let argv: Vec<String> = if raw.is_empty() {
         raw
     } else {
-        let mut = |v| vec![raw[0].clone()];
+        let mut v = vec![raw[0].clone()];
         v.extend(strip_mem(Vec::new(), &raw[1..]));
         v
     };

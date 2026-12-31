@@ -3,6 +3,7 @@
 pub const S_LNK: i64 = 1;
 pub const S_REG: i64 = 2;
 pub const S_DIR: i64 = 3;
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UnixStat { pub st_kind: i64, pub st_mtime: f64, pub st_size: i64 }
 pub fn unix_stat(path: &str) -> Result<UnixStat, String> {
     std::fs::metadata(path).map(|m| UnixStat {
@@ -16,25 +17,34 @@ pub fn unix_lstat(path: &str) -> Result<UnixStat, String> {
         st_mtime: m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0),
         st_size: m.len() as i64 }).map_err(|e| e.to_string())
 }
-//  File access path resolution aligned with opencode
+// Filename.concat (OCaml stdlib): no crate::filename module exists.
+pub fn filename_concat(dir: &str, name: &str) -> String {
+    if dir.is_empty() { name.to_string() }
+    else if dir.ends_with('/') { format!("{}{}", dir, name) }
+    else { format!("{}/{}", dir, name) }
+}
+// File access path resolution aligned with opencode
 // packages/core/src/file-access.ts (FileAccess.resolve /
 // resolvePath / externalDirectoryRequest / key / always /
 // parent), local-environment subset: cross-environment machine
 // placement lives in the machine lines. Filesystem probes are
 // injected so a memory driver answers exactly like the host.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Kind {
     File,
     Directory,
 }
+pub use Kind::{Directory, File};
 
-//  always "external_directory"
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ExternalDirectory {
-    pub action: String,
+    pub action: String, // always "external_directory"
     pub directory: String,
     pub resource: String,
     pub save: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Target {
     pub absolute: String,
     pub resource: String,
@@ -43,396 +53,302 @@ pub struct Target {
     pub machine: Option<String>,
 }
 
-//  Lexical POSIX path helpers (node:path posix resolve/relative/
+// Lexical POSIX path helpers (node:path posix resolve/relative/
 // dirname/join semantics for the shapes resolve produces).
 pub fn split(path: &str) -> Vec<String> {
-    path.split((b'/') as char).map(|__s| __s.to_string()).collect::<Vec<_>>().iter().cloned().filter(|__x| (|part| (part != ""))(__x.clone())).collect::<Vec<_>>()
+    path.split('/').filter(|part| !part.is_empty()).map(|s| s.to_string()).collect()
 }
 
 pub fn normalize_absolute(path: &str) -> String {
-    {
-        fn go(acc: Vec<String>, __arg: String /* RT-TODO: arg type */) {
-            match (__arg).as_slice() {
-                [] => {
-                    let mut __v = acc;
-                    __v.reverse();
-                    __v
-                },
-                [".",
-                    rest @ ..] => go(acc, rest),
-                ["..",
-                    rest @ ..] => match (acc).as_slice() {
-                    [_,
-                        tail @ ..] => go(tail, rest),
-                    [] => go(Vec::new(), rest)
-                },
-                [part,
-                    rest @ ..] => go({
-                        let mut __v = vec![part];
-                        __v.extend(acc);
-                        __v
-                    }, rest)
-            }
-        } format!("{}{}", "/", go(Vec::new(), split(path)).join("/"))
+    let mut acc: Vec<String> = Vec::new();
+    for part in split(path) {
+        match part.as_str() {
+            "." => {}
+            ".." => { acc.pop(); }
+            _ => acc.push(part),
+        }
     }
+    format!("/{}", acc.join("/"))
 }
 
 pub fn is_absolute(path: &str) -> bool {
-    (((path.len() as i64) > 0) && (path.as_bytes()[(0) as usize] == b'/'))
+    path.as_bytes().first() == Some(&b'/')
 }
 
 pub fn resolve_lexical(directory: &str, input: &str) -> String {
     if is_absolute(input) {
         normalize_absolute(input)
     } else {
-        normalize_absolute(format!("{}{}", format!("{}{}", directory, "/"), input))
+        normalize_absolute(&format!("{}/{}", directory, input))
     }
 }
 
 pub fn dirname(path: &str) -> String {
-    {
-        let path = normalize_absolute(path);
-        match path.rfind((b'/') as char).map(|__i| __i as i64) {
-            Some(0) => "/",
-            Some(index) => path[(0) as usize..((0) + (index)) as usize].to_string(),
-            None => "/"
-        }
+    let path = normalize_absolute(path);
+    match path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(index) => path[..index].to_string(),
+        None => "/".to_string(),
     }
 }
 
 pub fn join(directory: &str, name: &str) -> String {
-    normalize_absolute(format!("{}{}", format!("{}{}", directory, "/"), name))
+    normalize_absolute(&format!("{}/{}", directory, name))
 }
 
 pub fn relative(from: &str, target: &str) -> String {
-    {
-        let from_parts = split(normalize_absolute(from));
-        {
-            let target_parts = split(normalize_absolute(target));
-            {
-                fn common(a: Vec<String>, b: Vec<String>) {
-                    match ((a, b)).as_slice() {
-                        [x,
-                            (xs, y),
-                            ys @ ..] if (x == y) => common(xs, ys),
-                        _ => (a, b)
-                    }
-                } {
-                    let (from_rest, target_rest) = common(from_parts, target_parts);
-                    {
-                        let mut __v = from_rest.iter().cloned().map(|_| "..").collect::<Vec<_>>();
-                        __v.extend(target_rest);
-                        __v
-                    }.join("/")
-                }
-            }
-        }
+    let from_parts = split(&normalize_absolute(from));
+    let target_parts = split(&normalize_absolute(target));
+    let mut i = 0usize;
+    while i < from_parts.len() && i < target_parts.len() && from_parts[i] == target_parts[i] {
+        i += 1;
     }
+    let mut parts: Vec<String> = from_parts[i..].iter().map(|_| "..".to_string()).collect();
+    parts.extend(target_parts[i..].iter().cloned());
+    parts.join("/")
 }
 
-//  FSUtil.contains
+// FSUtil.contains
 pub fn contains(parent: &str, child: &str) -> bool {
-    {
-        let result = relative(parent, child);
-        ((result == "") || ((!(is_absolute(result)) && (result != "..")) && !((((result.len() as i64) >= 3) && (result[(0) as usize..((0) + (3)) as usize].to_string() == "../")))))
-    }
+    let result = relative(parent, child);
+    result.is_empty()
+        || (!is_absolute(&result) && result != ".." && !result.starts_with("../"))
 }
 
-//  FSUtil.windowsPath: identity off win32.
-//  rest starts at the drive letter; require / or end after it
-//       (or :/ for the /C:/ form).
-// RT-TODO: optional param win32 default false (caller passes explicitly in port)
+// FSUtil.windowsPath: identity off win32.
+// OCaml optional param win32 defaults false; caller passes explicitly.
 pub fn windows_path(win32: bool, path: &str) -> String {
-    if !(win32) {
-        path
+    if !win32 {
+        return path.to_string();
+    }
+    fn drive(rest: &str) -> Option<String> {
+        let letter = *rest.as_bytes().first()?;
+        if letter.is_ascii_alphabetic() {
+            Some(format!("{}:/{}", (letter.to_ascii_uppercase()) as char, &rest[1..]))
+        } else {
+            None
+        }
+    }
+    let strip_prefix = |prefix: &str| -> Option<String> {
+        if path.len() > prefix.len() && path.starts_with(prefix) {
+            Some(path[prefix.len()..].to_string())
+        } else {
+            None
+        }
+    };
+    // rest starts at the drive letter; require / or end after it
+    // (or :/ for the /C:/ form).
+    fn after_drive(rest: &str) -> Option<String> {
+        let bytes = rest.as_bytes();
+        if rest.len() == 1 {
+            drive(rest)
+        } else if bytes[1] == b'/' {
+            drive(rest)
+        } else if bytes[1] == b':' && (rest.len() == 2 || bytes[2] == b'/' || bytes[2] == b'\\') {
+            drive(&format!("{}{}", bytes[0] as char, &rest[2..]))
+        } else {
+            None
+        }
+    }
+    for prefix in ["/cygdrive/", "/mnt/", "/"] {
+        if let Some(rest) = strip_prefix(prefix) {
+            return after_drive(&rest).unwrap_or_else(|| path.to_string());
+        }
+    }
+    path.to_string()
+}
+
+// Expand a leading ~ and normalize Windows shell paths before
+// lexical resolution. OCaml optional param win32 defaults false.
+pub fn resolve_path(win32: bool, home: &str, directory: &str, input: &str) -> String {
+    let normalized = windows_path(win32, input);
+    let expanded = if normalized == "~" {
+        home.to_string()
+    } else if normalized.starts_with("~/") {
+        join(home, &normalized[2..])
+    } else if win32 && normalized.starts_with("~\\") {
+        join(home, &normalized[2..])
     } else {
-        {
-            fn drive(rest: Vec<String>) {
-                if ((rest.len() as i64) >= 1) {
-                    {
-                        let letter = rest.as_bytes()[(0) as usize];
-                        if (((letter >= b'a') && (letter <= b'z')) || ((letter >= b'A') && (letter
-        <= b'Z'))) {
-                            Some(format!("{}{}", format!("{}{}", std::iter::repeat((letter.to_ascii_uppercase()) as char).take((1) as usize).collect::<String>(), ":/"), rest[(1) as usize..((1) + (((rest.len() as i64) - 1))) as usize].to_string()))
-                        } else {
-                            None
-                        }
-                    }
-                } else {
-                    None
-                }
-            } {
-                fn strip_prefix(prefix: &str) {
-                    {
-                        let len = (prefix.len() as i64);
-                        if (((path.len() as i64) > len) && (path[(0) as usize..((0) + (len)) as
-        usize].to_string() == prefix)) {
-                            Some(path[(len) as usize..((len) + (((path.len() as i64) - len))) as
-        usize].to_string())
-                        } else {
-                            None
-                        }
-                    }
-                } {
-                    fn after_drive(rest: Vec<String>) {
-                        if ((rest.len() as i64) == 1) {
-                            drive(rest)
-                        } else {
-                            if (rest.as_bytes()[(1) as usize] == b'/') {
-                                drive(rest)
-                            } else {
-                                if ((rest.as_bytes()[(1) as usize] == b':') && ((((rest.len() as
-        i64) == 2) || (rest.as_bytes()[(2) as usize] == b'/')) || (rest.as_bytes()[(2) as usize] ==
-        b'\\'))) {
-                                    drive(format!("{}{}", std::iter::repeat((rest.as_bytes()[(0) as usize]) as char).take((1) as usize).collect::<String>(), rest[(2) as usize..((2) + (((rest.len() as i64) - 2))) as usize].to_string()))
-                                } else {
-                                    None
-                                }
-                            }
-                        }
-                    } match strip_prefix("/cygdrive/") {
-                        Some(rest) => after_drive(rest).unwrap_or(path),
-                        None => match strip_prefix("/mnt/") {
-                            Some(rest) => after_drive(rest).unwrap_or(path),
-                            None => match strip_prefix("/") {
-                                Some(rest) => after_drive(rest).unwrap_or(path),
-                                None => path
-                            }
-                        }
-                    }
-                }
+        normalized
+    };
+    resolve_lexical(directory, &expanded)
+}
+
+pub fn external_directory_request(
+    targets: Vec<Target>,
+) -> Option<(String, Vec<String>, Option<Vec<String>>)> {
+    let mut external_items: Vec<ExternalDirectory> = Vec::new();
+    for target in targets {
+        if let Some(item) = target.external_directory {
+            if !external_items.iter().any(|seen| seen.resource == item.resource) {
+                external_items.push(item);
             }
         }
     }
-}
-
-//  Expand a leading ~ and normalize Windows shell paths before
-// lexical resolution.
-// RT-TODO: optional param win32 default false (caller passes explicitly in port)
-pub fn resolve_path(win32: bool, home: &str, directory: &str, input: &str) -> String {
-    {
-        let normalized = windows_path(win32, input);
-        {
-            let expanded = if (normalized == "~") {
-                home
-            } else {
-                if (((normalized.len() as i64) >= 2) && (normalized[(0) as usize..((0) + (2)) as usize].to_string() == "~/")) {
-                    join(home, normalized[(2) as usize..((2) + (((normalized.len() as i64) - 2)))
-        as usize].to_string())
-                } else {
-                    if ((win32 && ((normalized.len() as i64) >= 2)) && (normalized[(0) as usize..((0) + (2)) as usize].to_string() == "~\\")) {
-                        join(home, normalized[(2) as usize..((2) + (((normalized.len() as i64) -
-        2))) as usize].to_string())
-                    } else {
-                        normalized
-                    }
-                }
-            };
-            resolve_lexical(directory, expanded)
-        }
+    if external_items.is_empty() {
+        None
+    } else {
+        let resources = external_items.iter().map(|item| item.resource.clone()).collect();
+        let save = if external_items.iter().all(|item| item.save.is_some()) {
+            Some(external_items.iter().filter_map(|item| item.save.clone()).collect())
+        } else {
+            None
+        };
+        Some(("external_directory".to_string(), resources, save))
     }
 }
 
-pub fn external_directory_request(targets: Vec<Target>) -> Option<(String, Vec<String> /* RT-TODO:
-    elem */, Option<String> /* RT-TODO: element type */)> {
-    {
-        let external_items = targets.iter().cloned().filter_map(|target|
-        target.external_directory).collect::<Vec<_>>().iter().cloned().fold(Vec::new(), |__acc,
-        __x| (|acc, item| if acc.iter().cloned().any(|seen| (seen.resource == item.resource)) {
-                    acc
-                } else {
-                    {
-                        let mut __v = acc;
-                        __v.extend(vec![item]);
-                        __v
-                    }
-                })(__acc, __x));
-        match (external_items).as_slice() {
-            [] => None,
-            _ => Some(("external_directory", external_items.iter().cloned().map(|item| item.resource).collect::<Vec<_>>(), if external_items.iter().cloned().all(|item| (item.save != None)) {
-                        Some(external_items.iter().cloned().filter_map(|item|
-        item.save).collect::<Vec<_>>())
-                    } else {
-                        None
-                    }))
-        }
-    }
-}
-
-//  The same path in two environments is two files; the id's length
+// The same path in two environments is two files; the id's length
 // comes first so no id and path can read as another pair's key.
 pub fn key(environment_id: &str, absolute: &str) -> String {
-    format!("{:}:{:}:{:}", (environment_id.len() as i64), environment_id, absolute)
+    format!("{}:{}:{}", environment_id.len(), environment_id, absolute)
 }
 
-pub fn always(target: Target) -> String {
-    match target.machine {
-        Some(machine) => format!("{}{}", machine, ":*"),
-        None => "*"
+pub fn always(target: &Target) -> String {
+    match &target.machine {
+        Some(machine) => format!("{}:*", machine),
+        None => "*".to_string(),
     }
 }
 
-pub fn parent(target: Target) -> (String, String) {
-    (dirname(target.absolute), target.environment_id)
+pub fn parent(target: &Target) -> (String, String) {
+    (dirname(&target.absolute), target.environment_id.clone())
 }
 
-//  Project.root: nearest ancestor holding a .git or .hg marker.
-pub fn project_root(exists: fn(&str) -> bool, directory: &str) -> Option<String> {
-    {
-        fn go(current: String /* RT-TODO: param type */) {
-            if (exists(join(current, ".git")) || exists(join(current, ".hg"))) {
-                Some(current)
-            } else {
-                {
-                    let parent = dirname(current);
-                    if (parent == current) {
-                        None
-                    } else {
-                        go(parent)
-                    }
-                }
-            }
-        } go(normalize_absolute(directory))
+// Project.root: nearest ancestor holding a .git or .hg marker.
+pub fn project_root(exists: &dyn Fn(&str) -> bool, directory: &str) -> Option<String> {
+    let mut current = normalize_absolute(directory);
+    loop {
+        if exists(&join(&current, ".git")) || exists(&join(&current, ".hg")) {
+            return Some(current);
+        }
+        let parent = dirname(&current);
+        if parent == current {
+            return None;
+        }
+        current = parent;
     }
 }
 
-//  typeFollowing: Some kind when the target exists (following
-//   symlinks), None when it does not.
 pub struct Context {
     pub directory: String,
     pub project_directory: String,
     pub home: String,
     pub environment_id: String,
-    pub type_following: fn(String) -> Option<Kind>,
-    pub exists: fn(String) -> bool,
+    // typeFollowing: Some kind when the target exists (following
+    // symlinks), None when it does not.
+    pub type_following: Box<dyn Fn(&str) -> Option<Kind>>,
+    pub exists: Box<dyn Fn(&str) -> bool>,
     pub ready: bool,
 }
 
-//  When a cold sandbox's target type is unknown, narrow the
-//   boundary to the path itself rather than widening to its
-//   parent directory.
-pub fn external_boundary(context: Context, absolute: &str, kind: Option<Kind>) -> ExternalDirectory
-    {
-    {
-        let type_ = match kind {
-            kind @ Some(_) => kind,
-            None => if context.ready {
-                context.type_following(absolute)
+pub fn external_boundary(
+    context: &Context,
+    absolute: &str,
+    kind: Option<Kind>,
+) -> ExternalDirectory {
+    let type_ = match kind {
+        Some(_) => kind,
+        None => {
+            if context.ready {
+                (context.type_following)(absolute)
             } else {
                 None
             }
-        };
-        {
-            let narrow_cold = (!(context.ready) && (type_ == None));
-            {
-                let directory = if ((type_ == Some(Directory)) || narrow_cold) {
-                    absolute
-                } else {
-                    dirname(absolute)
-                };
-                {
-                    let contents = if narrow_cold {
-                        absolute
-                    } else {
-                        join(directory, "*")
-                    };
-                    {
-                        let root = if context.ready {
-                            project_root(context.exists, directory)
-                        } else {
-                            None
-                        };
-                        ExternalDirectory {
-                            action: "external_directory",
-                            directory: directory,
-                            resource: contents,
-                            save: if narrow_cold {
-                                None
-                            } else {
-                                Some(match root {
-                                        Some(root) => join(root, "*"),
-                                        None => contents
-                                    })
+        }
+    };
+    // When a cold sandbox's target type is unknown, narrow the
+    // boundary to the path itself rather than widening to its
+    // parent directory.
+    let narrow_cold = !context.ready && type_.is_none();
+    let directory = if type_ == Some(Kind::Directory) || narrow_cold {
+        absolute.to_string()
+    } else {
+        dirname(absolute)
+    };
+    let contents = if narrow_cold {
+        absolute.to_string()
+    } else {
+        join(&directory, "*")
+    };
+    let root = if context.ready {
+        project_root(&*context.exists, &directory)
+    } else {
+        None
+    };
+    ExternalDirectory {
+        action: "external_directory".to_string(),
+        directory,
+        resource: contents.clone(),
+        save: if narrow_cold {
+            None
+        } else {
+            Some(match root {
+                Some(root) => join(&root, "*"),
+                None => contents,
+            })
+        },
+    }
+}
+
+// Real path of the longest existing prefix plus the lexical
+// suffix, so a symlink inside the project pointing outside is
+// judged by where it actually lands (audit S3). Nonexistent
+// (memory-driver) paths fall back to the lexical form.
+pub fn real_prefix_depth(depth: i64, path: &str) -> String {
+    let path = normalize_absolute(path);
+    let mut current = path.clone();
+    let mut suffix: Vec<String> = Vec::new();
+    loop {
+        match unix_lstat(&current) {
+            Ok(stat) => {
+                match std::fs::canonicalize(&current) {
+                    Ok(real) => {
+                        let mut folded = real.to_string_lossy().into_owned();
+                        for part in &suffix {
+                            folded = filename_concat(&folded, part);
+                        }
+                        return normalize_absolute(&folded);
+                    }
+                    Err(_) => {
+                        // A dangling symlink (or a chain ending in one):
+                        // realpath fails, but a write through the link still
+                        // lands where it points, so judge by the link target
+                        // resolved against its own directory, not by the
+                        // lexical path inside the workspace.  Loops give up
+                        // at the depth cap and keep the lexical form; the
+                        // eventual open fails with ELOOP either way.
+                        if stat.st_kind == S_LNK && depth < 40 {
+                            match std::fs::read_link(&current) {
+                                Ok(target) => {
+                                    let mut folded = resolve_lexical(
+                                        &dirname(&current),
+                                        &target.to_string_lossy(),
+                                    );
+                                    for part in &suffix {
+                                        folded = filename_concat(&folded, part);
+                                    }
+                                    return real_prefix_depth(depth + 1, &folded);
+                                }
+                                Err(_) => return path,
                             }
+                        } else {
+                            return path;
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-//  Real path of the longest existing prefix plus the lexical
-// suffix, so a symlink inside the project pointing outside is
-// judged by where it actually lands (audit S3). Nonexistent
-// (memory-driver) paths fall back to the lexical form.
-//  A dangling symlink (or a chain ending in one):
-//             realpath fails, but a write through the link still
-//             lands where it points, so judge by the link target
-//             resolved against its own directory, not by the
-//             lexical path inside the workspace.  Loops give up
-//             at the depth cap and keep the lexical form; the
-//             eventual open fails with ELOOP either way.
-pub fn real_prefix_depth(depth: i64, path: &str) -> String {
-    {
-        let path = normalize_absolute(path);
-        {
-            fn go(current: String /* RT-TODO: param type */, suffix: &str) {
-                {
-                    let stat = match Some(unix_lstat(current) /* RT-TODO: Unix.lstat stat record */) {
-                        Ok(__v) => __v,
-                        Err(_) => None
-                    };
-                    match stat {
-                        Some(stat) => match match Some(std::fs::canonicalize(current).map(|__p|
-        __p.to_string_lossy().into_owned()).unwrap()) {
-                            Ok(__v) => __v,
-                            Err(_) => None
-                        } {
-                            Some(real) => normalize_absolute(suffix.iter().cloned().fold(real,
-        |__acc, __x| (crate::filename::concat)(__acc, __x))),
-                            None => if ((stat.st_kind == S_LNK) && (depth < 40)) {
-                                match match Some(std::fs::read_link(current).map(|__p|
-        __p.to_string_lossy().into_owned()).unwrap()) {
-                                    Ok(__v) => __v,
-                                    Err(_) => None
-                                } {
-                                    Some(target) => real_prefix_depth((depth + 1),
-        suffix.iter().cloned().fold(resolve_lexical(dirname(current), target), |__acc, __x|
-        (crate::filename::concat)(__acc, __x))),
-                                    None => path
-                                }
-                            } else {
-                                path
-                            }
-                        },
-                        None => {
-                            let parent = dirname(current);
-                            if (parent == current) {
-                                path
-                            } else {
-                                go(parent, {
-                                        let mut __v = vec![current[(((parent.len() as i64) + if (parent == "/") {
-                                                            0
-                                                        } else {
-                                                            1
-                                                        })) as usize..((((parent.len() as i64) + if (parent == "/") {
-                                                                0
-                                                            } else {
-                                                                1
-                                                            })) + ((((current.len() as i64) - (parent.len() as i64)) - if (parent == "/") {
-                                                                0
-                                                            } else {
-                                                                1
-                                                            }))) as usize].to_string()];
-                                        __v.extend(suffix);
-                                        __v
-                                    })
-                            }
-                        }
-                    }
+            Err(_) => {
+                let parent = dirname(&current);
+                if parent == current {
+                    return path;
                 }
-            } go(path, Vec::new())
+                let skip = parent.len() + if parent == "/" { 0 } else { 1 };
+                let mut next_suffix = vec![current[skip..].to_string()];
+                next_suffix.extend(suffix);
+                suffix = next_suffix;
+                current = parent;
+            }
         }
     }
 }
@@ -441,59 +357,40 @@ pub fn real_prefix(path: &str) -> String {
     real_prefix_depth(0, path)
 }
 
-// RT-TODO: optional param kind is Option in port
-// RT-TODO: optional param working_directory is Option in port
-pub fn resolve(context: Context, kind: Option<Kind>, working_directory: Option<String>, input:
-    &str) -> Target {
-    {
-        let working = working_directory.unwrap_or(context.directory);
-        {
-            let absolute = resolve_path(context.home, working, input);
-            {
-                let worktree = normalize_absolute(context.project_directory);
-                {
-                    let lexical_internal = (contains(working, absolute) || ((worktree != "/") && contains(worktree, absolute)));
-                    {
-                        let real_absolute = real_prefix(absolute);
-                        {
-                            let real_internal = (contains(real_prefix(working), real_absolute) || ((worktree != "/") && contains(real_prefix(worktree), real_absolute)));
-                            {
-                                let internal = (lexical_internal && real_internal);
-                                if internal {
-                                    {
-                                        let relative = relative(working, absolute);
-                                        Target {
-                                            absolute: absolute,
-                                            resource: if (relative == "") {
-                                                "."
-                                            } else {
-                                                relative
-                                            },
-                                            external_directory: None,
-                                            environment_id: context.environment_id,
-                                            machine: None
-                                        }
-                                    }
-                                } else {
-                                    Target {
-                                        absolute: absolute,
-                                        resource: absolute,
-                                        external_directory: Some(external_boundary(context, if
-        real_internal {
-                                                    absolute
-                                                } else {
-                                                    real_absolute
-                                                }, kind)),
-                                        environment_id: context.environment_id,
-                                        machine: None
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+// OCaml optional params kind / working_directory are Option here.
+pub fn resolve(
+    context: &Context,
+    kind: Option<Kind>,
+    working_directory: Option<String>,
+    input: &str,
+) -> Target {
+    let working = working_directory.unwrap_or_else(|| context.directory.clone());
+    let absolute = resolve_path(false, &context.home, &working, input);
+    let worktree = normalize_absolute(&context.project_directory);
+    let lexical_internal =
+        contains(&working, &absolute) || (worktree != "/" && contains(&worktree, &absolute));
+    let real_absolute = real_prefix(&absolute);
+    let real_internal = contains(&real_prefix(&working), &real_absolute)
+        || (worktree != "/" && contains(&real_prefix(&worktree), &real_absolute));
+    let internal = lexical_internal && real_internal;
+    if internal {
+        let relative = relative(&working, &absolute);
+        Target {
+            resource: if relative.is_empty() { ".".to_string() } else { relative },
+            absolute,
+            external_directory: None,
+            environment_id: context.environment_id.clone(),
+            machine: None,
+        }
+    } else {
+        let boundary_absolute =
+            if real_internal { absolute.clone() } else { real_absolute };
+        Target {
+            resource: absolute.clone(),
+            external_directory: Some(external_boundary(context, &boundary_absolute, kind)),
+            absolute,
+            environment_id: context.environment_id.clone(),
+            machine: None,
         }
     }
 }
-

@@ -12,7 +12,7 @@ let mut automations = collection(state, "automation");
       let existing = 
     rt_list_find_opt(
       (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(automation_id)) })), 
-       (*automations.lock().unwrap()).clone()); 
+       (*automations.lock()).clone()); 
   // directory is a CreateInput field only; on update it is an
 // excess key the payload decode strips, so it must not steer
 // the gate either.
@@ -45,7 +45,7 @@ let mut automations = collection(state, "automation");
           let find = std::sync::Arc::new(move |_rt_unit| { 
         rt_list_find_opt(
           (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(automation_id)) })), 
-          (*(automations).lock().unwrap()).clone()) }); 
+          (*(automations).lock()).clone()) }); 
 
           let replace = std::sync::Arc::new(move |updated| { 
         automations = 
@@ -53,7 +53,7 @@ let mut automations = collection(state, "automation");
             (std::sync::Arc::new(move |item| { 
               if (string_field(item, "id") == Some(automation_id)) { updated } else { 
                    item } })), 
-            (*(automations).lock().unwrap()).clone()); 
+            (*(automations).lock()).clone()); 
         persist_automation(state, updated) }); 
 
             match (operation).as_str() { 
@@ -165,7 +165,7 @@ let mut automations = collection(state, "automation");
 
                     automations = 
 
-                                rt_list_append((*(automations).lock().unwrap()).clone(), vec![info]); 
+                                rt_list_append((*(automations).lock()).clone(), vec![info]); 
                     persist_automation(state, info); 
                     automation_ring_doorbell(state); 
                     Some((data(None, (automation_info(state, info))))) }  }) } } } 
@@ -188,7 +188,7 @@ let mut automations = collection(state, "automation");
                                 std::sync::Arc::new(move |rt_a0| automation_info(
 
                                 state, rt_a0))), rt_list_filter((std::sync::Arc::new(move |item| { ((match session_id { None => { true } Some(id) => { (string_field(item, "sessionID") == Some(id)) }  }) && match directory { None => { true } Some(dir) => { (string_field(item, "directory") == Some(dir)) }  }) })), 
-                     (*(automations).lock().unwrap()).clone())))))))) } 
+                     (*(automations).lock()).clone())))))))) } 
 
         "experimental.automation.get" => { (match 
                 find(()) { 
@@ -360,7 +360,7 @@ automation_close_watch(state, automation_id);
                    if { let _rt_guard1 = (
                 // exclusive: a Run now or scheduled run already in
 // progress in this process holds the automation.
-state.automation_mutex).lock().unwrap(); 
+state.automation_mutex).lock(); 
                     let busy = 
 
                   (rt_hashtbl_mem(&(state.automation_manual), automation_id) || rt_hashtbl_mem(&(state.automation_scheduled), automation_id)); 
@@ -376,7 +376,7 @@ state.automation_mutex).lock().unwrap();
 
                 rt_protect(
                            (std::sync::Arc::new(move |_rt_unit| { let _rt_guard2 = (
-                               state.automation_mutex).lock().unwrap(); 
+                               state.automation_mutex).lock(); 
                     rt_hashtbl_remove(&(state.automation_manual), automation_id); drop(_rt_guard2); 
                     // A scheduled slot skipped meanwhile is
 // still due.
@@ -430,10 +430,10 @@ state.automation_mutex).lock().unwrap();
             automations = 
               rt_list_filter(
                 (std::sync::Arc::new(move |item| { (string_field(item, "id") != Some(automation_id)) })), 
-                (*(automations).lock().unwrap()).clone()); 
+                (*(automations).lock()).clone()); 
             delete_automation(state, automation_id); 
             automation_close_watch(state, automation_id); 
-            Some((*no_content.lock().unwrap()).clone()) } } } 
+            Some((*no_content.lock()).clone()) } } } 
 
         _ => { None }  } }) }
 }
@@ -764,7 +764,7 @@ let session_missing =
                   Error(error) => { Some((blob_error_response(error))) }  } } }) }  }) } 
         "experimental.blob.remove" => { (match 
                 crate::blob_store::remove(db, dir, blob_id) { 
-            Ok(()) => { Some((*no_content.lock().unwrap()).clone()) } 
+            Ok(()) => { Some((*no_content.lock()).clone()) } 
             Error(error) => { Some((blob_error_response(error))) }  }) } 
         _ => { None }  } }) }  }
 }
@@ -773,21 +773,21 @@ let session_missing =
 
 pub static secret_reserved: std::sync::LazyLock<std::sync::Mutex<Vec<String>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
   vec![
-    "PATH", 
-    "HOME", 
-    "USER", 
-    "SHELL", 
-    "IFS", 
-    "LD_PRELOAD", 
-    "LD_LIBRARY_PATH", 
-    "DYLD_INSERT_LIBRARIES", 
-    "DYLD_LIBRARY_PATH", 
-    "NODE_OPTIONS", 
-    "BUN_OPTIONS", 
-    "OPENCODE_SESSION_ID", 
-    "OPENCODE_PASSWORD", 
-    "OPENCODE_FLAGS", 
-    "OPENCODE_CONFIG"]));
+    "PATH".to_string(), 
+    "HOME".to_string(), 
+    "USER".to_string(), 
+    "SHELL".to_string(), 
+    "IFS".to_string(), 
+    "LD_PRELOAD".to_string(), 
+    "LD_LIBRARY_PATH".to_string(), 
+    "DYLD_INSERT_LIBRARIES".to_string(), 
+    "DYLD_LIBRARY_PATH".to_string(), 
+    "NODE_OPTIONS".to_string(), 
+    "BUN_OPTIONS".to_string(), 
+    "OPENCODE_SESSION_ID".to_string(), 
+    "OPENCODE_PASSWORD".to_string(), 
+    "OPENCODE_FLAGS".to_string(), 
+    "OPENCODE_CONFIG".to_string()]));
 
 pub fn secrets_disabled(state: &mut State) -> crate::http_server::Response {
 if flag_enabled(state, "env_secrets") { None } else { 

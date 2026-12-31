@@ -618,17 +618,17 @@ pub struct MdMarker {
     pub index: i64,
     pub block: i64,
     pub leading_space: bool,
-    pub previous: Option<MdMarker>,
+    pub previous: Option<Box<MdMarker>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct MdCode { pub inline: bool, pub text: String, pub language: Option<String>, }
 
 #[derive(Clone, Debug)]
-pub struct MdList { pub ordered: bool, pub next: i64, pub previous: Option<MdList>, }
+pub struct MdList { pub ordered: bool, pub next: i64, pub previous: Option<Box<MdList>>, }
 
 #[derive(Clone, Debug)]
-pub struct MdItem { pub indent: String, pub previous: Option<MdItem>, }
+pub struct MdItem { pub indent: String, pub previous: Option<Box<MdItem>>, }
 
 #[derive(Clone, Debug)]
 pub struct MdTable {
@@ -637,11 +637,11 @@ pub struct MdTable {
     pub row: Option<std::sync::Mutex<Vec<String>>>,
     pub caption: Option<String>,
     pub fallback: bool,
-    pub previous: Option<MdTable>,
+    pub previous: Option<Box<MdTable>>,
 }
 
 #[derive(Clone, Debug)]
-pub struct MdDetails { pub open_: bool, pub summary: bool, pub previous: Option<MdDetails>, }
+pub struct MdDetails { pub open_: bool, pub summary: bool, pub previous: Option<Box<MdDetails>>, }
 
 #[derive(Clone, Debug)]
 pub struct MdFrame {

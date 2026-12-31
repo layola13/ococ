@@ -1,98 +1,105 @@
 // Ported from lib/mcp_wiring.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
 pub fn pool_key_of<T0, T1, T2, T3>(version: T0, credential_id: T1, cwd: T2, config: T3) /* RT-TODO: labelled/optional params */ {
-let timeout_json (timeout : Option<crate::mcp::timeout>) =
-    let field = |get|
-      match timeout { /* RT-TODO: match arms/close */ Some(timeout) => opt_int (get timeout) | None => crate::json::Null;
-    crate::json::Object
-      [
-        ("startup", field (|t| t.crate::mcp::startup)),
-        ("catalog", field (|t| t.crate::mcp::catalog)),
-        ("execution", field (|t| t.crate::mcp::execution)),
-      ];
-  let spec =
-    [
-      ( "clientInfo",
-        crate::json::Object
-          [
-            ("name", crate::json::String "opencode"),
-            ("version", crate::json::String version),
-          ] ),
-      ("skills", crate::json::bool false),
-      ("apps", crate::json::bool false),
-    ];
-  let common = |protocol, timeout|
-    [
-      ("timeout", timeout_json timeout),
-      ( "protocol",
-        crate::json::String
-          (crate::mcp::protocol_to_string (option_value crate::mcp::Auto(protocol))) ),
-      ("disabled", crate::json::Null),
-      ("pool", crate::json::Null),
-    ];
-  match config { /* RT-TODO: match arms/close */
-  crate::mcp::Remote remote =>       let oauth =
-        match remote.oauth { /* RT-TODO: match arms/close */
-        crate::mcp::Oauth_disabled => crate::json::bool false,
-        crate::mcp::Oauth_default =>             crate::json::Object
-              [
-                ("client_id", crate::json::Null),
-                ("client_secret", crate::json::Null),
-                ("scope", crate::json::Null),
-                ("callback_port", crate::json::Null),
-                ("redirect_uri", crate::json::Null),
-                ("auth_server_metadata_url", crate::json::Null),
-              ]
-        crate::mcp::Oauth_config oauth =>             crate::json::Object
-              [
-                ("client_id", opt_string oauth.client_id),
-                ("client_secret", fingerprint_string oauth.client_secret),
-                ("scope", opt_string oauth.scope),
-                ("callback_port", opt_int oauth.callback_port),
-                ("redirect_uri", opt_string oauth.redirect_uri),
-                ( "auth_server_metadata_url",
-                  opt_string oauth.auth_server_metadata_url ),
-              ];
-      canonical_json
-        (crate::json::Object
-           (spec
-           + [ ("type", crate::json::String "remote") ]
-           + common remote.protocol remote.timeout
-           + [
-               ("credential", opt_string credential_id),
-               ("url", crate::json::String remote.url),
-               ("headers", fingerprint remote.headers),
-               ("oauth", oauth),
-               ("codemode", crate::json::bool (remote.codemode != Some(false))),
-             ]))
-  crate::mcp::Local local =>       canonical_json
-        (crate::json::Object
-           (spec
-           + [ ("type", crate::json::String "local") ]
-           + common local.protocol local.timeout
-           + [
-               ("plane", crate::json::String "host"),
-               ( "command",
-                 crate::json::Array (ListMap (|Part| crate::json::String Part) Local.command) ),
-               ("cwd", opt_string cwd),
-               ("environment", fingerprint local.environment),
-               ("codemode", crate::json::Null),
-             ]))
-
-/* Remote servers share unless they opt out; local servers only
-   when they opt in. A server that uses an identity is never
-   shared, and neither is a legacy-pinned one (index.ts). */
-}}}}
+    // RT-STUB: mcp_wiring::pool_key_of body not yet ported; original copy-phase body preserved below.
+//let timeout_json (timeout : Option<crate::mcp::timeout>) =
+//    let field = |get|
+//      match timeout { /* RT-TODO: match arms/close */ Some(timeout) => opt_int (get timeout) | None => crate::json::Null;
+//    crate::json::Object
+//      [
+//        ("startup", field (|t| t.crate::mcp::startup)),
+//        ("catalog", field (|t| t.crate::mcp::catalog)),
+//        ("execution", field (|t| t.crate::mcp::execution)),
+//      ];
+//  let spec =
+//    [
+//      ( "clientInfo",
+//        crate::json::Object
+//          [
+//            ("name", crate::json::String "opencode"),
+//            ("version", crate::json::String version),
+//          ] ),
+//      ("skills", crate::json::bool false),
+//      ("apps", crate::json::bool false),
+//    ];
+//  let common = |protocol, timeout|
+//    [
+//      ("timeout", timeout_json timeout),
+//      ( "protocol",
+//        crate::json::String
+//          (crate::mcp::protocol_to_string (option_value crate::mcp::Auto(protocol))) ),
+//      ("disabled", crate::json::Null),
+//      ("pool", crate::json::Null),
+//    ];
+//  match config { /* RT-TODO: match arms/close */
+//  crate::mcp::Remote remote =>       let oauth =
+//        match remote.oauth { /* RT-TODO: match arms/close */
+//        crate::mcp::Oauth_disabled => crate::json::bool false,
+//        crate::mcp::Oauth_default =>             crate::json::Object
+//              [
+//                ("client_id", crate::json::Null),
+//                ("client_secret", crate::json::Null),
+//                ("scope", crate::json::Null),
+//                ("callback_port", crate::json::Null),
+//                ("redirect_uri", crate::json::Null),
+//                ("auth_server_metadata_url", crate::json::Null),
+//              ]
+//        crate::mcp::Oauth_config oauth =>             crate::json::Object
+//              [
+//                ("client_id", opt_string oauth.client_id),
+//                ("client_secret", fingerprint_string oauth.client_secret),
+//                ("scope", opt_string oauth.scope),
+//                ("callback_port", opt_int oauth.callback_port),
+//                ("redirect_uri", opt_string oauth.redirect_uri),
+//                ( "auth_server_metadata_url",
+//                  opt_string oauth.auth_server_metadata_url ),
+//              ];
+//      canonical_json
+//        (crate::json::Object
+//           (spec
+//           + [ ("type", crate::json::String "remote") ]
+//           + common remote.protocol remote.timeout
+//           + [
+//               ("credential", opt_string credential_id),
+//               ("url", crate::json::String remote.url),
+//               ("headers", fingerprint remote.headers),
+//               ("oauth", oauth),
+//               ("codemode", crate::json::bool (remote.codemode != Some(false))),
+//             ]))
+//  crate::mcp::Local local =>       canonical_json
+//        (crate::json::Object
+//           (spec
+//           + [ ("type", crate::json::String "local") ]
+//           + common local.protocol local.timeout
+//           + [
+//               ("plane", crate::json::String "host"),
+//               ( "command",
+//                 crate::json::Array (ListMap (|Part| crate::json::String Part) Local.command) ),
+//               ("cwd", opt_string cwd),
+//               ("environment", fingerprint local.environment),
+//               ("codemode", crate::json::Null),
+//             ]))
+//
+///* Remote servers share unless they opt out; local servers only
+//   when they opt in. A server that uses an identity is never
+//   shared, and neither is a legacy-pinned one (index.ts). */
+//}}}}
+    panic!("RT-STUB: mcp_wiring::pool_key_of not yet ported");
+}
 pub fn pooled_eligible() {
-match _arg { /* RT-TODO: function arms/close */
-  crate::mcp::Remote remote =>       remote.identity = None && remote.protocol != Some(crate::mcp::Legacy)
-      && remote.pool != Some(false)
-  crate::mcp::Local local =>       local.protocol != Some(crate::mcp::Legacy) && local.pool = Some(true)
-}}
+    // RT-STUB: mcp_wiring::pooled_eligible body not yet ported; original copy-phase body preserved below.
+//match _arg { /* RT-TODO: function arms/close */
+//  crate::mcp::Remote remote =>       remote.identity = None && remote.protocol != Some(crate::mcp::Legacy)
+//      && remote.pool != Some(false)
+//  crate::mcp::Local local =>       local.protocol != Some(crate::mcp::Legacy) && local.pool = Some(true)
+//}}
+    panic!("RT-STUB: mcp_wiring::pooled_eligible not yet ported");
+}
 pub struct PoolSlot {
     pub s_key: String,
     pub s_connection: Connection,
-    pub s_holders: Vec<(T , ServerState)>,
+    pub s_holders: Vec<(McpWiring, ServerState)>,
     pub s_tools: Vec<crate::mcp::Tool>,
     pub s_prompts: Vec<crate::mcp::Prompt>,
     pub s_prompts_stale: bool,
@@ -101,27 +108,42 @@ pub struct PoolSlot {
     pub s_skills: Vec<crate::mcp::Skill>,
 }
 pub fn pool_slots() {
-hashtbl_create 16
+    // RT-STUB: mcp_wiring::pool_slots body not yet ported; original copy-phase body preserved below.
+//hashtbl_create 16
+//}
+    panic!("RT-STUB: mcp_wiring::pool_slots not yet ported");
 }
 pub fn pool_unpoolable<T0, T1, T2, T3, T4>(string_arg0: T0, efused: T1, egacy: T2, ashtbl: T3, t: T4) {
-hashtbl_create 16
+    // RT-STUB: mcp_wiring::pool_unpoolable body not yet ported; original copy-phase body preserved below.
+//hashtbl_create 16
+//}
+    panic!("RT-STUB: mcp_wiring::pool_unpoolable not yet ported");
 }
 pub fn pool_unfixed() {
-hashtbl_create 16
+    // RT-STUB: mcp_wiring::pool_unfixed body not yet ported; original copy-phase body preserved below.
+//hashtbl_create 16
+//}
+    panic!("RT-STUB: mcp_wiring::pool_unfixed not yet ported");
 }
 pub fn pool_mutex() {
-mutex_create ()
+    // RT-STUB: mcp_wiring::pool_mutex body not yet ported; original copy-phase body preserved below.
+//mutex_create ()
+//}
+    panic!("RT-STUB: mcp_wiring::pool_mutex not yet ported");
 }
 pub fn with_pool_lock<T0>(f: T0) {
-mutex_lock pool_mutex;
-  let result = /* RT-TODO: try/exception => Result match */ { Ok (f ()) { /* RT-TODO: match arms/close */ exn => Err(exn);
-  mutex_unlock pool_mutex;
-  match result { /* RT-TODO: match arms/close */ Ok(value) => value | Err(exn) => return Err(/* RT-TODO: raise */ exn
-
-/* A pooled open in flight (pool.ts slot outcome): concurrent
-   joiners wait for the outcome instead of opening a second shared
-   connection for the same key. */
-}}}}
+    // RT-STUB: mcp_wiring::with_pool_lock body not yet ported; original copy-phase body preserved below.
+//mutex_lock pool_mutex;
+//  let result = /* RT-TODO: try/exception => Result match */ { Ok (f ()) { /* RT-TODO: match arms/close */ exn => Err(exn);
+//  mutex_unlock pool_mutex;
+//  match result { /* RT-TODO: match arms/close */ Ok(value) => value | Err(exn) => return Err(/* RT-TODO: raise */ exn
+//
+///* A pooled open in flight (pool.ts slot outcome): concurrent
+//   joiners wait for the outcome instead of opening a second shared
+//   connection for the same key. */
+//}}}}
+    panic!("RT-STUB: mcp_wiring::with_pool_lock not yet ported");
+}
 pub enum PoolOutcome {
     Pool_connected,
     Pool_private,
@@ -132,749 +154,827 @@ pub struct PoolOpening {
     /* RT-TODO: field / * pool.ts outcome carries the refusal so waiting holders fail
      the same way the opener did. */
   pub failure_refusal: Option<crate::mcp::ConnectRefusal>,
-    pub holders: Vec<(T , ServerState)>,
+    pub holders: Vec<(McpWiring, ServerState)>,
     pub condition: std::sync::Condvar,
 }
 pub fn pool_openings() {
-hashtbl_create 16
-
-/* endpointLoads (pool.ts/connection.ts): unshared remote endpoint
-   handshakes take turns per URL across registries, so the endpoint
-   does not receive a startup burst. Shared connections skip it. */
+    // RT-STUB: mcp_wiring::pool_openings body not yet ported; original copy-phase body preserved below.
+//hashtbl_create 16
+//
+///* endpointLoads (pool.ts/connection.ts): unshared remote endpoint
+//   handshakes take turns per URL across registries, so the endpoint
+//   does not receive a startup burst. Shared connections skip it. */
+//}
+    panic!("RT-STUB: mcp_wiring::pool_openings not yet ported");
 }
 pub fn endpoint_loads() {
-hashtbl_create 16
+    // RT-STUB: mcp_wiring::endpoint_loads body not yet ported; original copy-phase body preserved below.
+//hashtbl_create 16
+//}
+    panic!("RT-STUB: mcp_wiring::endpoint_loads not yet ported");
 }
 pub fn endpoint_loads_mutex() {
-mutex_create ()
+    // RT-STUB: mcp_wiring::endpoint_loads_mutex body not yet ported; original copy-phase body preserved below.
+//mutex_create ()
+//}
+    panic!("RT-STUB: mcp_wiring::endpoint_loads_mutex not yet ported");
 }
 pub fn with_endpoint_load<T0, T1>(url: T0, f: T1) {
-let lock =
-    mutex_lock endpoint_loads_mutex;
-    let lock =
-      match hashtbl_find_opt endpoint_loads url { /* RT-TODO: match arms/close */
-      Some(lock) => lock,
-      None =>           let lock = mutex_create ();
-          hashtbl_replace endpoint_loads url lock;
-          lock;
-    mutex_unlock endpoint_loads_mutex;
-    lock;
-  mutex_lock lock;
-  let result = /* RT-TODO: try/exception => Result match */ { Ok (f ()) { /* RT-TODO: match arms/close */ exn => Err(exn);
-  mutex_unlock lock;
-  match result { /* RT-TODO: match arms/close */ Ok(value) => value | Err(exn) => return Err(/* RT-TODO: raise */ exn
-
-/* Catalog entries carry the opener's server name on a shared
-   connection; each holder sees its own. */
-}}}}}
+    // RT-STUB: mcp_wiring::with_endpoint_load body not yet ported; original copy-phase body preserved below.
+//let lock =
+//    mutex_lock endpoint_loads_mutex;
+//    let lock =
+//      match hashtbl_find_opt endpoint_loads url { /* RT-TODO: match arms/close */
+//      Some(lock) => lock,
+//      None =>           let lock = mutex_create ();
+//          hashtbl_replace endpoint_loads url lock;
+//          lock;
+//    mutex_unlock endpoint_loads_mutex;
+//    lock;
+//  mutex_lock lock;
+//  let result = /* RT-TODO: try/exception => Result match */ { Ok (f ()) { /* RT-TODO: match arms/close */ exn => Err(exn);
+//  mutex_unlock lock;
+//  match result { /* RT-TODO: match arms/close */ Ok(value) => value | Err(exn) => return Err(/* RT-TODO: raise */ exn
+//
+///* Catalog entries carry the opener's server name on a shared
+//   connection; each holder sees its own. */
+//}}}}}
+    panic!("RT-STUB: mcp_wiring::with_endpoint_load not yet ported");
+}
 pub fn rename_tool<T0, T1>(name: T0, tool: T1) {
-{ tool with crate::mcp::server = name }
+    // RT-STUB: mcp_wiring::rename_tool body not yet ported; original copy-phase body preserved below.
+//{ tool with crate::mcp::server = name }
+//}
+    panic!("RT-STUB: mcp_wiring::rename_tool not yet ported");
 }
 pub fn rename_prompt<T0, T1>(name: T0, prompt: T1) {
-{ prompt with crate::mcp::server = name }
+    // RT-STUB: mcp_wiring::rename_prompt body not yet ported; original copy-phase body preserved below.
+//{ prompt with crate::mcp::server = name }
+//}
+    panic!("RT-STUB: mcp_wiring::rename_prompt not yet ported");
 }
 pub fn disconnect<T0>(server: T0) {
-(match (server.shared, server.pool_key) { /* RT-TODO: match arms/close */
-   true, Some(key) =>        with_pool_lock (|()|            match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */,
-           Some(slot) =>                slot.s_holders =
-                 list_filter (|(_, holder)| holder != server) slot.s_holders;
-               if slot.s_holders == Vec::new() { {
-                 hashtbl_remove pool_slots key;
-                 close_connection slot.s_connection
+    // RT-STUB: mcp_wiring::disconnect body not yet ported; original copy-phase body preserved below.
+//(match (server.shared, server.pool_key) { /* RT-TODO: match arms/close */
+//   true, Some(key) =>        with_pool_lock (|()|            match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */,
+//           Some(slot) =>                slot.s_holders =
+//                 list_filter (|(_, holder)| holder != server) slot.s_holders;
+//               if slot.s_holders == Vec::new() { {
+//                 hashtbl_remove pool_slots key;
+//                 close_connection slot.s_connection
+//}
+//           None => ()),
+//   _ => (
+//       match server.connection { /* RT-TODO: match arms/close */
+//       Some(connection) => close_connection connection,
+//       None => ()));
+//  server.connection = None;
+//  server.shared = false;
+//  server.pool_key = None;
+//  /* The retained listing survives a drop (resilience.ts). */
+//  apply_retained server;
+//  server.prompts = Vec::new();
+//  server.prompts_stale = false;
+//  if server.status == crate::mcp::Connected { server.status = crate::mcp::Pending
+//}}}}}}
+    panic!("RT-STUB: mcp_wiring::disconnect not yet ported");
 }
-           None => ()),
-   _ => (
-       match server.connection { /* RT-TODO: match arms/close */
-       Some(connection) => close_connection connection,
-       None => ()));
-  server.connection = None;
-  server.shared = false;
-  server.pool_key = None;
-  /* The retained listing survives a drop (resilience.ts). */
-  apply_retained server;
-  server.prompts = Vec::new();
-  server.prompts_stale = false;
-  if server.status == crate::mcp::Connected { server.status = crate::mcp::Pending
-}}}}}}
 pub fn close_all<T0>(registry: T0) {
-list_iter disconnect registry.servers
-
-/* A local server process that exits under a live connection
-   fails every holder still bound to that client (the original
-   flips status to failed with the exited message); a holder
-   that already disconnected or reconnected elsewhere is left
-   alone, which also keeps handshake-time exits (connection not
-   yet assigned) to the connect error path. */
+    // RT-STUB: mcp_wiring::close_all body not yet ported; original copy-phase body preserved below.
+//list_iter disconnect registry.servers
+//
+///* A local server process that exits under a live connection
+//   fails every holder still bound to that client (the original
+//   flips status to failed with the exited message); a holder
+//   that already disconnected or reconnected elsewhere is left
+//   alone, which also keeps handshake-time exits (connection not
+//   yet assigned) to the connect error path. */
+//}
+    panic!("RT-STUB: mcp_wiring::close_all not yet ported");
 }
 pub fn note_local_closed<T0, T1, T2>(holders: T0, client: T1, message: T2) {
-list_iter
-    (|(registry, server)|       match server.connection { /* RT-TODO: match arms/close */
-      Some (Local_client(current)) if current == client =>           server.connection = None;
-          server.shared = false;
-          server.pool_key = None;
-          server.status = crate::mcp::Failed(message);
-          record_changed registry "mcp.status.changed" server.name
-      _ => ())
-    holders
-
-/* Relist tools after a list-changed notification and announce;
-   a failed relist keeps the last list (connection.ts). */
-}}
-pub fn refresh_tools<T0, T1>(registry: T0, server: T1) {
-match server.connection { /* RT-TODO: match arms/close */
-  None => (),
-  Some(connection) =>       let timeout = catalog_timeout_of registry server;
-      let codemode = crate::mcp::server_codemode server.config;
-      let result =
-        match connection { /* RT-TODO: match arms/close */
-        Local_client(client) =>             crate::mcp::tools_list codemode timeout client,
-        Remote_client(client) =>             result_map_error crate::mcp_remote::error_to_string
-              (crate::mcp_remote::tools_list codemode timeout client);
-      (match result { /* RT-TODO: match arms/close */
-       Ok(tools) =>            server.tools = list_map (rename_tool server.name) tools;
-           capture_listing registry server;
-           (match (server.shared, server.pool_key) { /* RT-TODO: match arms/close */
-            true, Some(key) =>                 with_pool_lock (|()|                     match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */,
-                    Some(slot) =>                         slot.s_tools = tools;
-                        list_iter
-                          (|(_, holder)|                             if holder != server {
-                              holder.tools =
-                                list_map (rename_tool holder.name) tools)
-                          slot.s_holders
-                    None => ()),
-            _ => ()),
-       Err(_) => ());
-      record_changed registry "mcp.tools.changed" server.name
-
-/* One server: disabled stays disabled; a pooled server joins
-   the shared connection for its key or opens it (roots
-   undeclared, elicitations bound per request); a server that
-   negotiates legacy or refuses the pooled handshake is never
-   shared and connects on its own. Tools/list is part of
-   becoming connected; its failure fails the server. */
-}}}}}}}
-pub fn connect_locked<T0, T1>(registry: T0, server: T1) {
-disconnect server;
-  /* Seed the retained listing from the saved one (index.ts load). */
-  if server.retained == None { {
-    server.retained = read_saved registry server;
-    apply_retained server
-  };
-  if crate::mcp::server_disabled server.config { {
-    server.status = crate::mcp::Disabled;
-    Ok ()
+    // RT-STUB: mcp_wiring::note_local_closed body not yet ported; original copy-phase body preserved below.
+//list_iter
+//    (|(registry, server)|       match server.connection { /* RT-TODO: match arms/close */
+//      Some (Local_client(current)) if current == client =>           server.connection = None;
+//          server.shared = false;
+//          server.pool_key = None;
+//          server.status = crate::mcp::Failed(message);
+//          record_changed registry "mcp.status.changed" server.name
+//      _ => ())
+//    holders
+//
+///* Relist tools after a list-changed notification and announce;
+//   a failed relist keeps the last list (connection.ts). */
+//}}
+    panic!("RT-STUB: mcp_wiring::note_local_closed not yet ported");
 }
-  else {
-    let key =
-      if pooled_eligible server.config {
-        let credential_id =
-          match server.config { /* RT-TODO: match arms/close */
-          crate::mcp::Remote _ => (
-              match credentials_integration server { /* RT-TODO: match arms/close */
-              Some(integration_id) =>                   option_map
-                    (|entry| entry.crate::credential::id)
-                    (latest_credential registry integration_id)
-              None => None),
-          crate::mcp::Local _ => None;
-        let cwd =
-          match server.config { /* RT-TODO: match arms/close */
-          crate::mcp::Local local =>               if local.cwd = None {
-                hashtbl_replace pool_unfixed server.name ();
-              Some (crate::mcp::resolve_cwd registry.directory local.cwd)
-          crate::mcp::Remote _ => None;
-        Some
-          (pool_key_of registry.version credential_id cwd
-             server.config)
-      } else { None;
-    match key { /* RT-TODO: match arms/close */
-    Some(key) if !(hashtbl_mem pool_unpoolable key) =>         connect_pooled registry server key,
-    Some(key) => (
-        /* Remembered unpoolable: legacy ones skip the probe. */
-        match hashtbl_find_opt pool_unpoolable key { /* RT-TODO: match arms/close */
-        Some `Legacy =>             connect_private registry server crate::mcp::Legacy (),
-        _ => connect_private registry server ()),
-    None => connect_private registry server ()
-}}}}}}}}}}
+pub fn refresh_tools<T0, T1>(registry: T0, server: T1) {
+    // RT-STUB: mcp_wiring::refresh_tools body not yet ported; original copy-phase body preserved below.
+//match server.connection { /* RT-TODO: match arms/close */
+//  None => (),
+//  Some(connection) =>       let timeout = catalog_timeout_of registry server;
+//      let codemode = crate::mcp::server_codemode server.config;
+//      let result =
+//        match connection { /* RT-TODO: match arms/close */
+//        Local_client(client) =>             crate::mcp::tools_list codemode timeout client,
+//        Remote_client(client) =>             result_map_error crate::mcp_remote::error_to_string
+//              (crate::mcp_remote::tools_list codemode timeout client);
+//      (match result { /* RT-TODO: match arms/close */
+//       Ok(tools) =>            server.tools = list_map (rename_tool server.name) tools;
+//           capture_listing registry server;
+//           (match (server.shared, server.pool_key) { /* RT-TODO: match arms/close */
+//            true, Some(key) =>                 with_pool_lock (|()|                     match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */,
+//                    Some(slot) =>                         slot.s_tools = tools;
+//                        list_iter
+//                          (|(_, holder)|                             if holder != server {
+//                              holder.tools =
+//                                list_map (rename_tool holder.name) tools)
+//                          slot.s_holders
+//                    None => ()),
+//            _ => ()),
+//       Err(_) => ());
+//      record_changed registry "mcp.tools.changed" server.name
+//
+///* One server: disabled stays disabled; a pooled server joins
+//   the shared connection for its key or opens it (roots
+//   undeclared, elicitations bound per request); a server that
+//   negotiates legacy or refuses the pooled handshake is never
+//   shared and connects on its own. Tools/list is part of
+//   becoming connected; its failure fails the server. */
+//}}}}}}}
+    panic!("RT-STUB: mcp_wiring::refresh_tools not yet ported");
+}
+pub fn connect_locked<T0, T1>(registry: T0, server: T1) {
+    // RT-STUB: mcp_wiring::connect_locked body not yet ported; original copy-phase body preserved below.
+//disconnect server;
+//  /* Seed the retained listing from the saved one (index.ts load). */
+//  if server.retained == None { {
+//    server.retained = read_saved registry server;
+//    apply_retained server
+//  };
+//  if crate::mcp::server_disabled server.config { {
+//    server.status = crate::mcp::Disabled;
+//    Ok ()
+//}
+//  else {
+//    let key =
+//      if pooled_eligible server.config {
+//        let credential_id =
+//          match server.config { /* RT-TODO: match arms/close */
+//          crate::mcp::Remote _ => (
+//              match credentials_integration server { /* RT-TODO: match arms/close */
+//              Some(integration_id) =>                   option_map
+//                    (|entry| entry.crate::credential::id)
+//                    (latest_credential registry integration_id)
+//              None => None),
+//          crate::mcp::Local _ => None;
+//        let cwd =
+//          match server.config { /* RT-TODO: match arms/close */
+//          crate::mcp::Local local =>               if local.cwd = None {
+//                hashtbl_replace pool_unfixed server.name ();
+//              Some (crate::mcp::resolve_cwd registry.directory local.cwd)
+//          crate::mcp::Remote _ => None;
+//        Some
+//          (pool_key_of registry.version credential_id cwd
+//             server.config)
+//      } else { None;
+//    match key { /* RT-TODO: match arms/close */
+//    Some(key) if !(hashtbl_mem pool_unpoolable key) =>         connect_pooled registry server key,
+//    Some(key) => (
+//        /* Remembered unpoolable: legacy ones skip the probe. */
+//        match hashtbl_find_opt pool_unpoolable key { /* RT-TODO: match arms/close */
+//        Some `Legacy =>             connect_private registry server crate::mcp::Legacy (),
+//        _ => connect_private registry server ()),
+//    None => connect_private registry server ()
+//}}}}}}}}}}
+//}
+    panic!("RT-STUB: mcp_wiring::connect_locked not yet ported");
 }
 pub fn connect_pooled<T0, T1, T2>(registry: T0, server: T1, key: T2) {
-/* Join an open slot, wait out an open in flight, or claim the
-     open (pool.ts acquire: one slot, one outcome). */
-  let claim =
-    with_pool_lock (|()|         match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */
-        Some(slot) =>             if !(list_exists (|(_, h)| h == server) slot.s_holders) { slot.s_holders = slot.s_holders + [ (registry, server) ];
-            `Joined slot
-        None => (
-            match hashtbl_find_opt pool_openings key { /* RT-TODO: match arms/close */
-            Some(opening) =>                 opening.holders = opening.holders + [ (registry, server) ];
-                `Waiting opening
-            None =>                 let opening =
-                  {
-                    outcome = None;
-                    failure_refusal = None;
-                    holders = [ (registry, server) ];
-                    condition = condition_create ();
-                  };
-                hashtbl_replace pool_openings key opening;
-                `Opening opening));
-  match claim { /* RT-TODO: match arms/close */
-  `Waiting opening =>       mutex_lock pool_mutex;
-      while opening.outcome == None {
-        condition_wait opening.condition pool_mutex
-      };
-      let outcome = opening.outcome;
-      mutex_unlock pool_mutex;
-      (match outcome { /* RT-TODO: match arms/close */
-       Some(Pool_connected) => connect_pooled registry server key,
-       Some(Pool_private) => (
-           match hashtbl_find_opt pool_unpoolable key { /* RT-TODO: match arms/close */
-           Some `Legacy =>                connect_private registry server crate::mcp::Legacy (),
-           _ => connect_private registry server ()),
-       Some (Pool_failed (message, refusal)) =>            server.status = crate::mcp::Failed(message);
-           note_connect_failure registry server refusal;
-           Err(message)
-       None => connect_private registry server ()),
-  `Opening opening =>       let result = connect_pooled_open registry server key opening;
-      let outcome =
-        if hashtbl_mem pool_slots key { Pool_connected
-        } else { if hashtbl_mem pool_unpoolable key { Pool_private
-        } else {
-          match result { /* RT-TODO: match arms/close */
-          Err(message) => Pool_failed (message, opening.failure_refusal),
-          Ok () => Pool_private;
-      mutex_lock pool_mutex;
-      opening.outcome = Some(outcome);
-      hashtbl_remove pool_openings key;
-      condition_broadcast opening.condition;
-      mutex_unlock pool_mutex;
-      result
-  `Joined slot => (
-      match Some(slot) { /* RT-TODO: match arms/close */
-  Some(slot) =>       server.connection = Some(slot).s_connection;
-      server.shared = true;
-      server.pool_key = Some(key);
-      server.title = slot.s_title;
-      server.instructions = slot.s_instructions;
-      server.tools = list_map (rename_tool server.name) slot.s_tools;
-      server.prompts = list_map (rename_prompt server.name) slot.s_prompts;
-      server.prompts_stale = slot.s_prompts_stale;
-      server.skills = slot.s_skills;
-      server.status = crate::mcp::Connected;
-      capture_listing registry server;
-      list_iter
-        (|kind| record_changed registry kind server.name)
-        [
-          "mcp.tools.changed",
-          "mcp.resources.changed",
-          "mcp.prompts.changed",
-          "mcp.skills.changed",
-        ];
-      Ok ()
-  None => Ok ())
-}}}}}}}}}}}
+    // RT-STUB: mcp_wiring::connect_pooled body not yet ported; original copy-phase body preserved below.
+///* Join an open slot, wait out an open in flight, or claim the
+//     open (pool.ts acquire: one slot, one outcome). */
+//  let claim =
+//    with_pool_lock (|()|         match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */
+//        Some(slot) =>             if !(list_exists (|(_, h)| h == server) slot.s_holders) { slot.s_holders = slot.s_holders + [ (registry, server) ];
+//            `Joined slot
+//        None => (
+//            match hashtbl_find_opt pool_openings key { /* RT-TODO: match arms/close */
+//            Some(opening) =>                 opening.holders = opening.holders + [ (registry, server) ];
+//                `Waiting opening
+//            None =>                 let opening =
+//                  {
+//                    outcome = None;
+//                    failure_refusal = None;
+//                    holders = [ (registry, server) ];
+//                    condition = condition_create ();
+//                  };
+//                hashtbl_replace pool_openings key opening;
+//                `Opening opening));
+//  match claim { /* RT-TODO: match arms/close */
+//  `Waiting opening =>       mutex_lock pool_mutex;
+//      while opening.outcome == None {
+//        condition_wait opening.condition pool_mutex
+//      };
+//      let outcome = opening.outcome;
+//      mutex_unlock pool_mutex;
+//      (match outcome { /* RT-TODO: match arms/close */
+//       Some(Pool_connected) => connect_pooled registry server key,
+//       Some(Pool_private) => (
+//           match hashtbl_find_opt pool_unpoolable key { /* RT-TODO: match arms/close */
+//           Some `Legacy =>                connect_private registry server crate::mcp::Legacy (),
+//           _ => connect_private registry server ()),
+//       Some (Pool_failed (message, refusal)) =>            server.status = crate::mcp::Failed(message);
+//           note_connect_failure registry server refusal;
+//           Err(message)
+//       None => connect_private registry server ()),
+//  `Opening opening =>       let result = connect_pooled_open registry server key opening;
+//      let outcome =
+//        if hashtbl_mem pool_slots key { Pool_connected
+//        } else { if hashtbl_mem pool_unpoolable key { Pool_private
+//        } else {
+//          match result { /* RT-TODO: match arms/close */
+//          Err(message) => Pool_failed (message, opening.failure_refusal),
+//          Ok () => Pool_private;
+//      mutex_lock pool_mutex;
+//      opening.outcome = Some(outcome);
+//      hashtbl_remove pool_openings key;
+//      condition_broadcast opening.condition;
+//      mutex_unlock pool_mutex;
+//      result
+//  `Joined slot => (
+//      match Some(slot) { /* RT-TODO: match arms/close */
+//  Some(slot) =>       server.connection = Some(slot).s_connection;
+//      server.shared = true;
+//      server.pool_key = Some(key);
+//      server.title = slot.s_title;
+//      server.instructions = slot.s_instructions;
+//      server.tools = list_map (rename_tool server.name) slot.s_tools;
+//      server.prompts = list_map (rename_prompt server.name) slot.s_prompts;
+//      server.prompts_stale = slot.s_prompts_stale;
+//      server.skills = slot.s_skills;
+//      server.status = crate::mcp::Connected;
+//      capture_listing registry server;
+//      list_iter
+//        (|kind| record_changed registry kind server.name)
+//        [
+//          "mcp.tools.changed",
+//          "mcp.resources.changed",
+//          "mcp.prompts.changed",
+//          "mcp.skills.changed",
+//        ];
+//      Ok ()
+//  None => Ok ())
+//}}}}}}}}}}}
+    panic!("RT-STUB: mcp_wiring::connect_pooled not yet ported");
+}
 pub fn connect_pooled_open<T0, T1, T2, T3>(registry: T0, server: T1, key: T2, opening: T3) {
-/* Open the shared connection: no roots, an elicitation the
-         server cannot tie to a request races every holder and the
-         first answer wins, the others' forms cancelled (pool.ts
-         raceAll; per-request binding reaches the calling holder),
-         changes broadcast to every holder. */
-      let holders () =
-        with_pool_lock (|()|             match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */
-            Some(slot) => slot.s_holders,
-            None => opening.holders);
-      let shared_elicitation =
-        if
-          list_exists
-            (|(holder_registry, _)|               elicitation_ask_of holder_registry != None)
-            (holders ())
-        {
-          Some
-            {
-              crate::mcp::ask =
-                (|request|                   let racers =
-                    list_filter_map
-                      (|(holder_registry, holder)|                         option_map
-                          (|handler| (holder_registry, holder, handler))
-                          (elicitation_handler holder_registry))
-                      (holders ());
-                  match racers { /* RT-TODO: match arms/close */
-                  Vec::new() => crate::mcp::Not_answered,
-                  [ (_, _, handler) ] => handler.crate::mcp::ask request,
-                  _ =>                       registry.form_counter = registry.form_counter + 1;
-                      let race_id = registry.form_counter;
-                      let mutex = mutex_create ();
-                      let condition = condition_create ();
-                      let mut = |winner| None;
-                      list_iteri
-                        (|index (holder_registry, holder, handler)|                           /* Each racer's form gets its own id so the
-                             losers can be cancelled; the title shows
-                             this holder's server name. */
-                          let form_id =
-                            printf_sprintf "frm_mcp_race_%d_%d" race_id
-                              index;
-                          let request =
-                            {
-                              request with
-                              crate::mcp::id =
-                                (match request.crate::mcp::id { /* RT-TODO: match arms/close */
-                                 Some(_) => Some(form_id),
-                                 None => Some(form_id));
-                              title =
-                                holder.name + " is requesting input";
-                            };
-                          let _ =
-                            (thread_create
-                               (|()|                                  let state =
-                                   /* RT-TODO: try/exception => Result match */ { handler.crate::mcp::ask request { /* RT-TODO: match arms/close */ _ => crate::mcp::Not_answered;
-                                 mutex_lock mutex;
-                                 (match winner { /* RT-TODO: match arms/close */
-                                  None => winner = Some (index, state),
-                                  Some(_) => ());
-                                 condition_broadcast condition;
-                                 mutex_unlock mutex;
-                                 let _ = holder_registry)
-                               ()))
-                        racers;
-                      mutex_lock mutex;
-                      while winner == None {
-                        condition_wait condition mutex
-                      };
-                      let winner_index, state =
-                        option_get winner;
-                      mutex_unlock mutex;
-                      list_iteri
-                        (|index (holder_registry, _, _)|                           if index != winner_index {
-                            elicitation_cancel holder_registry
-                              (printf_sprintf "frm_mcp_race_%d_%d" race_id
-                                 index))
-                        racers;
-                      state);
-              complete = (|_ _| ());
-              new_form_id =
-                (|()|                   registry.form_counter = registry.form_counter + 1;
-                  "frm_mcp" + string_of_int registry.form_counter);
+    // RT-STUB: mcp_wiring::connect_pooled_open body not yet ported; original copy-phase body preserved below.
+///* Open the shared connection: no roots, an elicitation the
+//         server cannot tie to a request races every holder and the
+//         first answer wins, the others' forms cancelled (pool.ts
+//         raceAll; per-request binding reaches the calling holder),
+//         changes broadcast to every holder. */
+//      let holders () =
+//        with_pool_lock (|()|             match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */
+//            Some(slot) => slot.s_holders,
+//            None => opening.holders);
+//      let shared_elicitation =
+//        if
+//          list_exists
+//            (|(holder_registry, _)|               elicitation_ask_of holder_registry != None)
+//            (holders ())
+//        {
+//          Some
+//            {
+//              crate::mcp::ask =
+//                (|request|                   let racers =
+//                    list_filter_map
+//                      (|(holder_registry, holder)|                         option_map
+//                          (|handler| (holder_registry, holder, handler))
+//                          (elicitation_handler holder_registry))
+//                      (holders ());
+//                  match racers { /* RT-TODO: match arms/close */
+//                  Vec::new() => crate::mcp::Not_answered,
+//                  [ (_, _, handler) ] => handler.crate::mcp::ask request,
+//                  _ =>                       registry.form_counter = registry.form_counter + 1;
+//                      let race_id = registry.form_counter;
+//                      let mutex = mutex_create ();
+//                      let condition = condition_create ();
+//                      let mut = |winner| None;
+//                      list_iteri
+//                        (|index (holder_registry, holder, handler)|                           /* Each racer's form gets its own id so the
+//                             losers can be cancelled; the title shows
+//                             this holder's server name. */
+//                          let form_id =
+//                            printf_sprintf "frm_mcp_race_%d_%d" race_id
+//                              index;
+//                          let request =
+//                            {
+//                              request with
+//                              crate::mcp::id =
+//                                (match request.crate::mcp::id { /* RT-TODO: match arms/close */
+//                                 Some(_) => Some(form_id),
+//                                 None => Some(form_id));
+//                              title =
+//                                holder.name + " is requesting input";
+//                            };
+//                          let _ =
+//                            (thread_create
+//                               (|()|                                  let state =
+//                                   /* RT-TODO: try/exception => Result match */ { handler.crate::mcp::ask request { /* RT-TODO: match arms/close */ _ => crate::mcp::Not_answered;
+//                                 mutex_lock mutex;
+//                                 (match winner { /* RT-TODO: match arms/close */
+//                                  None => winner = Some (index, state),
+//                                  Some(_) => ());
+//                                 condition_broadcast condition;
+//                                 mutex_unlock mutex;
+//                                 let _ = holder_registry)
+//                               ()))
+//                        racers;
+//                      mutex_lock mutex;
+//                      while winner == None {
+//                        condition_wait condition mutex
+//                      };
+//                      let winner_index, state =
+//                        option_get winner;
+//                      mutex_unlock mutex;
+//                      list_iteri
+//                        (|index (holder_registry, _, _)|                           if index != winner_index {
+//                            elicitation_cancel holder_registry
+//                              (printf_sprintf "frm_mcp_race_%d_%d" race_id
+//                                 index))
+//                        racers;
+//                      state);
+//              complete = (|_ _| ());
+//              new_form_id =
+//                (|()|                   registry.form_counter = registry.form_counter + 1;
+//                  "frm_mcp" + string_of_int registry.form_counter);
+//}
+//        else { None;
+//      let broadcast = |kind|
+//        list_iter
+//          (|(holder_registry, holder)|             if kind = "tools" { refresh_tools holder_registry holder
+//            } else { {
+//              if kind == "prompts" { holder.prompts_stale = true;
+//              record_changed holder_registry
+//                ("mcp." + kind + ".changed") holder.name
+//            })
+//          (holders ());
+//      let on_tools_changed () = broadcast "tools";
+//      let on_prompts_changed () = broadcast "prompts";
+//      let on_resources_changed () = broadcast "resources";
+//      let mut = |local_client_ref| None;
+//      let on_local_close = |message|
+//        match local_client_ref { /* RT-TODO: match arms/close */
+//        None => (),
+//        Some(client) =>             let current_holders =
+//              with_pool_lock (|()|                   match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */
+//                  Some(slot)
+//                    when (match slot.s_connection { /* RT-TODO: match arms/close */
+//                          Local_client(current) => current == client,
+//                          Remote_client(_) => false) =>                       hashtbl_remove pool_slots key;
+//                      slot.s_holders
+//                  _ => holders ());
+//            note_local_closed current_holders client message;
+//      let codemode = crate::mcp::server_codemode server.config;
+//      let timeout = catalog_timeout_of registry server;
+//      let opened =
+//        match server.config { /* RT-TODO: match arms/close */
+//        crate::mcp::Local local => (
+//            match
+//              crate::mcp::connect_local_ex Registry.version
+//                shared_elicitation on_tools_changed
+//                on_prompts_changed on_resources_changed
+//                on_local_close false
+//                true true registry.apps
+//                registry.directory server.name
+//                registry.global_timeout local
+//            with
+//            Err(failure) => Err (`Failed(failure)),
+//            Ok(client) =>                 local_client_ref = Some(client);
+//                if !client.modern { {
+//                  crate::mcp::close client;
+//                  Err `Legacy
+//}
+//                else {
+//                  Ok
+//                    ( Local_client(client),
+//                      crate::mcp::server_title Client,
+//                      crate::mcp::instructions Client,
+//                      crate::mcp::tools_list Codemode Timeout Client ))
+//        crate::mcp::Remote remote => (
+//            server.credential_id =
+//              (match credentials_integration server { /* RT-TODO: match arms/close */
+//               Some(integration_id) =>                    option_map
+//                     (|entry| entry.crate::credential::id)
+//                     (latest_credential registry integration_id)
+//               None => None);
+//            match
+//              crate::mcp_remote::connect_remote_ex Registry.version
+//                (auth_provider registry server)
+//                shared_elicitation on_tools_changed
+//                on_prompts_changed on_resources_changed false
+//                true true registry.apps
+//                registry.directory server.name
+//                registry.global_timeout remote
+//            with
+//            Err(failure) => Err (`Remote_failed failure),
+//            Ok(client) =>                 if !client.modern { {
+//                  crate::mcp_remote::close client;
+//                  Err `Legacy
+//}
+//                else {
+//                  Ok
+//                    ( Remote_client(client),
+//                      crate::mcp_remote::server_title Client,
+//                      crate::mcp_remote::instructions Client,
+//                      result_map_error crate::mcp_remote::error_to_string
+//                        (crate::mcp_remote::tools_list codemode timeout
+//                           client) ));
+//      match opened { /* RT-TODO: match arms/close */
+//      Err `Legacy =>           hashtbl_replace pool_unpoolable key `Legacy;
+//          connect_private registry server crate::mcp::Legacy ()
+//      Err (`Failed(failure)) =>           if failure.crate::mcp::refusal = Some(crate::mcp::Refusal_answered) { {
+//            hashtbl_replace pool_unpoolable key `Refused;
+//            connect_private registry server ()
+//}
+//          else { {
+//            opening.failure_refusal = failure.crate::mcp::refusal;
+//            server.status = crate::mcp::Failed(failure).crate::mcp::message;
+//            note_connect_failure registry server failure.crate::mcp::refusal;
+//            Err(failure).crate::mcp::message
+//}
+//      Err (`Remote_failed failure) =>           if failure.crate::mcp_remote::refusal = Some(crate::mcp::Refusal_answered) { {
+//            hashtbl_replace pool_unpoolable key `Refused;
+//            connect_private registry server ()
+//}
+//          else { {
+//            opening.failure_refusal = failure.crate::mcp_remote::refusal;
+//            server.status = crate::mcp_remote::status_of_error failure.crate::mcp_remote::error;
+//            note_connect_failure registry server
+//              failure.crate::mcp_remote::refusal;
+//            Err (crate::mcp_remote::error_to_string failure.crate::mcp_remote::error)
+//}
+//      Ok (connection, title, instructions, tools_result) => (
+//          match tools_result { /* RT-TODO: match arms/close */
+//          Err(message) =>               close_connection connection;
+//              server.status = crate::mcp::Failed(message);
+//              note_connect_failure registry server None;
+//              Err(message)
+//          Ok(tools) =>               let slot =
+//                {
+//                  s_key = key;
+//                  s_connection = connection;
+//                  s_holders = opening.holders;
+//                  s_tools = tools;
+//                  s_prompts = Vec::new();
+//                  s_prompts_stale = false;
+//                  s_title = title;
+//                  s_instructions = instructions;
+//                  s_skills = Vec::new();
+//                };
+//              with_pool_lock (|()| hashtbl_replace pool_slots key slot);
+//              server.connection = Some(connection);
+//              server.shared = true;
+//              server.pool_key = Some(key);
+//              server.title = title;
+//              server.instructions = instructions;
+//              server.tools = list_map (rename_tool server.name) tools;
+//              server.status = crate::mcp::Connected;
+//              load_prompts registry server connection;
+//              slot.s_prompts = server.prompts;
+//              slot.s_prompts_stale = server.prompts_stale;
+//              load_skills registry server connection;
+//              slot.s_skills = server.skills;
+//              capture_listing registry server;
+//              Ok ())
+//}}}}}}}}}}}}}}}}}}}}}}
+//}}}}}
+    panic!("RT-STUB: mcp_wiring::connect_pooled_open not yet ported");
 }
-        else { None;
-      let broadcast = |kind|
-        list_iter
-          (|(holder_registry, holder)|             if kind = "tools" { refresh_tools holder_registry holder
-            } else { {
-              if kind == "prompts" { holder.prompts_stale = true;
-              record_changed holder_registry
-                ("mcp." + kind + ".changed") holder.name
-            })
-          (holders ());
-      let on_tools_changed () = broadcast "tools";
-      let on_prompts_changed () = broadcast "prompts";
-      let on_resources_changed () = broadcast "resources";
-      let mut = |local_client_ref| None;
-      let on_local_close = |message|
-        match local_client_ref { /* RT-TODO: match arms/close */
-        None => (),
-        Some(client) =>             let current_holders =
-              with_pool_lock (|()|                   match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */
-                  Some(slot)
-                    when (match slot.s_connection { /* RT-TODO: match arms/close */
-                          Local_client(current) => current == client,
-                          Remote_client(_) => false) =>                       hashtbl_remove pool_slots key;
-                      slot.s_holders
-                  _ => holders ());
-            note_local_closed current_holders client message;
-      let codemode = crate::mcp::server_codemode server.config;
-      let timeout = catalog_timeout_of registry server;
-      let opened =
-        match server.config { /* RT-TODO: match arms/close */
-        crate::mcp::Local local => (
-            match
-              crate::mcp::connect_local_ex Registry.version
-                shared_elicitation on_tools_changed
-                on_prompts_changed on_resources_changed
-                on_local_close false
-                true true registry.apps
-                registry.directory server.name
-                registry.global_timeout local
-            with
-            Err(failure) => Err (`Failed(failure)),
-            Ok(client) =>                 local_client_ref = Some(client);
-                if !client.modern { {
-                  crate::mcp::close client;
-                  Err `Legacy
-}
-                else {
-                  Ok
-                    ( Local_client(client),
-                      crate::mcp::server_title Client,
-                      crate::mcp::instructions Client,
-                      crate::mcp::tools_list Codemode Timeout Client ))
-        crate::mcp::Remote remote => (
-            server.credential_id =
-              (match credentials_integration server { /* RT-TODO: match arms/close */
-               Some(integration_id) =>                    option_map
-                     (|entry| entry.crate::credential::id)
-                     (latest_credential registry integration_id)
-               None => None);
-            match
-              crate::mcp_remote::connect_remote_ex Registry.version
-                (auth_provider registry server)
-                shared_elicitation on_tools_changed
-                on_prompts_changed on_resources_changed false
-                true true registry.apps
-                registry.directory server.name
-                registry.global_timeout remote
-            with
-            Err(failure) => Err (`Remote_failed failure),
-            Ok(client) =>                 if !client.modern { {
-                  crate::mcp_remote::close client;
-                  Err `Legacy
-}
-                else {
-                  Ok
-                    ( Remote_client(client),
-                      crate::mcp_remote::server_title Client,
-                      crate::mcp_remote::instructions Client,
-                      result_map_error crate::mcp_remote::error_to_string
-                        (crate::mcp_remote::tools_list codemode timeout
-                           client) ));
-      match opened { /* RT-TODO: match arms/close */
-      Err `Legacy =>           hashtbl_replace pool_unpoolable key `Legacy;
-          connect_private registry server crate::mcp::Legacy ()
-      Err (`Failed(failure)) =>           if failure.crate::mcp::refusal = Some(crate::mcp::Refusal_answered) { {
-            hashtbl_replace pool_unpoolable key `Refused;
-            connect_private registry server ()
-}
-          else { {
-            opening.failure_refusal = failure.crate::mcp::refusal;
-            server.status = crate::mcp::Failed(failure).crate::mcp::message;
-            note_connect_failure registry server failure.crate::mcp::refusal;
-            Err(failure).crate::mcp::message
-}
-      Err (`Remote_failed failure) =>           if failure.crate::mcp_remote::refusal = Some(crate::mcp::Refusal_answered) { {
-            hashtbl_replace pool_unpoolable key `Refused;
-            connect_private registry server ()
-}
-          else { {
-            opening.failure_refusal = failure.crate::mcp_remote::refusal;
-            server.status = crate::mcp_remote::status_of_error failure.crate::mcp_remote::error;
-            note_connect_failure registry server
-              failure.crate::mcp_remote::refusal;
-            Err (crate::mcp_remote::error_to_string failure.crate::mcp_remote::error)
-}
-      Ok (connection, title, instructions, tools_result) => (
-          match tools_result { /* RT-TODO: match arms/close */
-          Err(message) =>               close_connection connection;
-              server.status = crate::mcp::Failed(message);
-              note_connect_failure registry server None;
-              Err(message)
-          Ok(tools) =>               let slot =
-                {
-                  s_key = key;
-                  s_connection = connection;
-                  s_holders = opening.holders;
-                  s_tools = tools;
-                  s_prompts = Vec::new();
-                  s_prompts_stale = false;
-                  s_title = title;
-                  s_instructions = instructions;
-                  s_skills = Vec::new();
-                };
-              with_pool_lock (|()| hashtbl_replace pool_slots key slot);
-              server.connection = Some(connection);
-              server.shared = true;
-              server.pool_key = Some(key);
-              server.title = title;
-              server.instructions = instructions;
-              server.tools = list_map (rename_tool server.name) tools;
-              server.status = crate::mcp::Connected;
-              load_prompts registry server connection;
-              slot.s_prompts = server.prompts;
-              slot.s_prompts_stale = server.prompts_stale;
-              load_skills registry server connection;
-              slot.s_skills = server.skills;
-              capture_listing registry server;
-              Ok ())
-}}}}}}}}}}}}}}}}}}}}}}
-}}}}}
 pub fn load_prompts<T0, T1, T2>(registry: T0, server: T1, connection: T2) {
-let timeout = catalog_timeout_of registry server;
-  let result =
-    match connection { /* RT-TODO: match arms/close */
-    Local_client(client) => crate::mcp::prompts_list timeout client,
-    Remote_client(client) =>         result_map_error crate::mcp_remote::error_to_string
-          (crate::mcp_remote::prompts_list timeout client);
-  server.prompts =
-    list_map (rename_prompt server.name) (result_value Vec::new() result);
-  server.prompts_stale = false;
-  record_changed registry "mcp.prompts.changed" server.name
-}}
+    // RT-STUB: mcp_wiring::load_prompts body not yet ported; original copy-phase body preserved below.
+//let timeout = catalog_timeout_of registry server;
+//  let result =
+//    match connection { /* RT-TODO: match arms/close */
+//    Local_client(client) => crate::mcp::prompts_list timeout client,
+//    Remote_client(client) =>         result_map_error crate::mcp_remote::error_to_string
+//          (crate::mcp_remote::prompts_list timeout client);
+//  server.prompts =
+//    list_map (rename_prompt server.name) (result_value Vec::new() result);
+//  server.prompts_stale = false;
+//  record_changed registry "mcp.prompts.changed" server.name
+//}}
+    panic!("RT-STUB: mcp_wiring::load_prompts not yet ported");
+}
 pub fn load_skills<T0, T1, T2>(registry: T0, server: T1, connection: T2) {
-let timeout = catalog_timeout_of registry server;
-  let result =
-    match connection { /* RT-TODO: match arms/close */
-    Local_client(client) => crate::mcp::skills_list timeout client,
-    Remote_client(client) =>         result_map_error crate::mcp_remote::error_to_string
-          (crate::mcp_remote::skills_list timeout client);
-  server.skills = result_value Vec::new() result;
-  record_changed registry "mcp.skills.changed" server.name
-}}
+    // RT-STUB: mcp_wiring::load_skills body not yet ported; original copy-phase body preserved below.
+//let timeout = catalog_timeout_of registry server;
+//  let result =
+//    match connection { /* RT-TODO: match arms/close */
+//    Local_client(client) => crate::mcp::skills_list timeout client,
+//    Remote_client(client) =>         result_map_error crate::mcp_remote::error_to_string
+//          (crate::mcp_remote::skills_list timeout client);
+//  server.skills = result_value Vec::new() result;
+//  record_changed registry "mcp.skills.changed" server.name
+//}}
+    panic!("RT-STUB: mcp_wiring::load_skills not yet ported");
+}
 pub fn connect_private<T0, T1, T2>(registry: T0, server: T1, force_protocol: T2) /* RT-TODO: labelled/optional params */ {
-let codemode = crate::mcp::server_codemode server.config;
-  let on_tools_changed () = refresh_tools registry server;
-  let on_prompts_changed () =
-    server.prompts_stale = true;
-    record_changed registry "mcp.prompts.changed" server.name;
-  let on_resources_changed () =
-    record_changed registry "mcp.resources.changed" server.name;
-    (match server.connection { /* RT-TODO: match arms/close */
-     Some(connection) => load_skills registry server connection,
-     None => ());
-  let elicitation = elicitation_handler registry;
-  let mut = |local_client_ref| None;
-  let on_local_close = |message|
-    match local_client_ref { /* RT-TODO: match arms/close */
-    Some(client) => note_local_closed [ (registry, server) ] client message,
-    None => ();
-  let finish = |connection, title, instructions, tools_result|
-    match tools_result { /* RT-TODO: match arms/close */
-    Ok(tools) =>         server.connection = Some(connection);
-        server.title = title;
-        server.instructions = instructions;
-        server.tools = tools;
-        server.status = crate::mcp::Connected;
-        load_prompts registry server connection;
-        load_skills registry server connection;
-        capture_listing registry server;
-        Ok ()
-    Err(message) =>         close_connection connection;
-        server.status = crate::mcp::Failed(message);
-        note_connect_failure registry server None;
-        Err(message);
-  match server.config { /* RT-TODO: match arms/close */
-  crate::mcp::Local local => (
-      let local =
-        match force_protocol { /* RT-TODO: match arms/close */
-        Some(protocol) => { local with crate::mcp::protocol = Some(protocol) },
-        None => local;
-      match
-        crate::mcp::connect_local_ex Registry.version Elicitation
-          on_tools_changed on_prompts_changed on_resources_changed
-          on_local_close true true
-          registry.apps
-          registry.directory server.name
-          registry.global_timeout local
-      with
-      Err(failure) =>           server.status = crate::mcp::Failed(failure).crate::mcp::message;
-          note_connect_failure registry server failure.crate::mcp::refusal;
-          Err(failure).crate::mcp::message
-      Ok(client) =>           local_client_ref = Some(client);
-          finish (Local_client(client)) (crate::mcp::server_title client)
-            (crate::mcp::instructions client)
-            (crate::mcp::tools_list codemode
-               (catalog_timeout_of registry server) client))
-  crate::mcp::Remote remote => (
-      let remote =
-        match force_protocol { /* RT-TODO: match arms/close */
-        Some(protocol) => { remote with crate::mcp::protocol = Some(protocol) },
-        None => remote;
-      server.credential_id =
-        (match credentials_integration server { /* RT-TODO: match arms/close */
-         Some(integration_id) =>              option_map
-               (|entry| entry.crate::credential::id)
-               (latest_credential registry integration_id)
-         None => None);
-      /* Unshared remote handshakes take turns per endpoint
-         (connection.ts endpointLoads). */
-      with_endpoint_load remote.url (|()|       match
-        crate::mcp_remote::connect_remote_ex Registry.version
-          (auth_provider registry server) elicitation
-          on_tools_changed on_prompts_changed on_resources_changed
-          true true registry.apps
-          registry.directory server.name
-          registry.global_timeout remote
-      with
-      Err(failure) =>           server.status = crate::mcp_remote::status_of_error failure.crate::mcp_remote::error;
-          note_connect_failure registry server
-            failure.crate::mcp_remote::refusal;
-          Err (crate::mcp_remote::error_to_string failure.crate::mcp_remote::error)
-      Ok(client) => (
-          match
-            crate::mcp_remote::tools_list Codemode
-              (catalog_timeout_of registry server) client
-          with
-          Ok(tools) =>               finish (Remote_client(client)) (crate::mcp_remote::server_title client)
-                (crate::mcp_remote::instructions client) (Ok(tools))
-          Err(error) =>               finish (Remote_client(client)) None None
-                (Err (crate::mcp_remote::error_to_string error))
-              result_map_error (|message|                      server.status = crate::mcp_remote::status_of_error error;
-                     message))))
-
-
-/* Lifecycle operations serialize per server (index.ts locks). */
-}}}}}}}}
+    // RT-STUB: mcp_wiring::connect_private body not yet ported; original copy-phase body preserved below.
+//let codemode = crate::mcp::server_codemode server.config;
+//  let on_tools_changed () = refresh_tools registry server;
+//  let on_prompts_changed () =
+//    server.prompts_stale = true;
+//    record_changed registry "mcp.prompts.changed" server.name;
+//  let on_resources_changed () =
+//    record_changed registry "mcp.resources.changed" server.name;
+//    (match server.connection { /* RT-TODO: match arms/close */
+//     Some(connection) => load_skills registry server connection,
+//     None => ());
+//  let elicitation = elicitation_handler registry;
+//  let mut = |local_client_ref| None;
+//  let on_local_close = |message|
+//    match local_client_ref { /* RT-TODO: match arms/close */
+//    Some(client) => note_local_closed [ (registry, server) ] client message,
+//    None => ();
+//  let finish = |connection, title, instructions, tools_result|
+//    match tools_result { /* RT-TODO: match arms/close */
+//    Ok(tools) =>         server.connection = Some(connection);
+//        server.title = title;
+//        server.instructions = instructions;
+//        server.tools = tools;
+//        server.status = crate::mcp::Connected;
+//        load_prompts registry server connection;
+//        load_skills registry server connection;
+//        capture_listing registry server;
+//        Ok ()
+//    Err(message) =>         close_connection connection;
+//        server.status = crate::mcp::Failed(message);
+//        note_connect_failure registry server None;
+//        Err(message);
+//  match server.config { /* RT-TODO: match arms/close */
+//  crate::mcp::Local local => (
+//      let local =
+//        match force_protocol { /* RT-TODO: match arms/close */
+//        Some(protocol) => { local with crate::mcp::protocol = Some(protocol) },
+//        None => local;
+//      match
+//        crate::mcp::connect_local_ex Registry.version Elicitation
+//          on_tools_changed on_prompts_changed on_resources_changed
+//          on_local_close true true
+//          registry.apps
+//          registry.directory server.name
+//          registry.global_timeout local
+//      with
+//      Err(failure) =>           server.status = crate::mcp::Failed(failure).crate::mcp::message;
+//          note_connect_failure registry server failure.crate::mcp::refusal;
+//          Err(failure).crate::mcp::message
+//      Ok(client) =>           local_client_ref = Some(client);
+//          finish (Local_client(client)) (crate::mcp::server_title client)
+//            (crate::mcp::instructions client)
+//            (crate::mcp::tools_list codemode
+//               (catalog_timeout_of registry server) client))
+//  crate::mcp::Remote remote => (
+//      let remote =
+//        match force_protocol { /* RT-TODO: match arms/close */
+//        Some(protocol) => { remote with crate::mcp::protocol = Some(protocol) },
+//        None => remote;
+//      server.credential_id =
+//        (match credentials_integration server { /* RT-TODO: match arms/close */
+//         Some(integration_id) =>              option_map
+//               (|entry| entry.crate::credential::id)
+//               (latest_credential registry integration_id)
+//         None => None);
+//      /* Unshared remote handshakes take turns per endpoint
+//         (connection.ts endpointLoads). */
+//      with_endpoint_load remote.url (|()|       match
+//        crate::mcp_remote::connect_remote_ex Registry.version
+//          (auth_provider registry server) elicitation
+//          on_tools_changed on_prompts_changed on_resources_changed
+//          true true registry.apps
+//          registry.directory server.name
+//          registry.global_timeout remote
+//      with
+//      Err(failure) =>           server.status = crate::mcp_remote::status_of_error failure.crate::mcp_remote::error;
+//          note_connect_failure registry server
+//            failure.crate::mcp_remote::refusal;
+//          Err (crate::mcp_remote::error_to_string failure.crate::mcp_remote::error)
+//      Ok(client) => (
+//          match
+//            crate::mcp_remote::tools_list Codemode
+//              (catalog_timeout_of registry server) client
+//          with
+//          Ok(tools) =>               finish (Remote_client(client)) (crate::mcp_remote::server_title client)
+//                (crate::mcp_remote::instructions client) (Ok(tools))
+//          Err(error) =>               finish (Remote_client(client)) None None
+//                (Err (crate::mcp_remote::error_to_string error))
+//              result_map_error (|message|                      server.status = crate::mcp_remote::status_of_error error;
+//                     message))))
+//
+//
+///* Lifecycle operations serialize per server (index.ts locks). */
+//}}}}}}}}
+    panic!("RT-STUB: mcp_wiring::connect_private not yet ported");
+}
 pub fn connect<T0, T1>(registry: T0, server: T1) {
-registry.started = true;
-  with_server_lock server (|()| connect_locked registry server)
-
-/* Another account's tools never carry over: stop, swap directly to
-   a listing saved for the new credential (or none), start again
-   (index.ts switchCredential). */
+    // RT-STUB: mcp_wiring::connect body not yet ported; original copy-phase body preserved below.
+//registry.started = true;
+//  with_server_lock server (|()| connect_locked registry server)
+//
+///* Another account's tools never carry over: stop, swap directly to
+//   a listing saved for the new credential (or none), start again
+//   (index.ts switchCredential). */
+//}
+    panic!("RT-STUB: mcp_wiring::connect not yet ported");
 }
 pub fn switch_credential<T0, T1>(registry: T0, server: T1) {
-with_server_lock server (|()|       disconnect server;
-      server.retained = read_saved registry server;
-      apply_retained server;
-      record_changed registry "mcp.tools.changed" server.name;
-      let _ = (connect_locked registry server))
-
-/* Credential watcher (index.ts reconnect): every server on the
-   switched integration follows its sign-in. */
+    // RT-STUB: mcp_wiring::switch_credential body not yet ported; original copy-phase body preserved below.
+//with_server_lock server (|()|       disconnect server;
+//      server.retained = read_saved registry server;
+//      apply_retained server;
+//      record_changed registry "mcp.tools.changed" server.name;
+//      let _ = (connect_locked registry server))
+//
+///* Credential watcher (index.ts reconnect): every server on the
+//   switched integration follows its sign-in. */
+//}
+    panic!("RT-STUB: mcp_wiring::switch_credential not yet ported");
 }
 pub fn credential_switched<T0, T1>(registry: T0, integration_id: T1) {
-list_iter
-    (|server|       if
-        credentials_integration server = Some(integration_id)
-        && !(crate::mcp::server_disabled server.config)
-      { switch_credential registry server) }
-    registry.servers
+    // RT-STUB: mcp_wiring::credential_switched body not yet ported; original copy-phase body preserved below.
+//list_iter
+//    (|server|       if
+//        credentials_integration server = Some(integration_id)
+//        && !(crate::mcp::server_disabled server.config)
+//      { switch_credential registry server) }
+//    registry.servers
+//}
+    panic!("RT-STUB: mcp_wiring::credential_switched not yet ported");
 }
 pub fn main() {
-credential_switched_hook = credential_switched
-
-/* Credential events reach only this process, so a server waiting
-   for sign-in also checks for an account another process selected
-   (index.ts reauthenticate). */
+    // RT-STUB: mcp_wiring::main body not yet ported; original copy-phase body preserved below.
+//credential_switched_hook = credential_switched
+//
+///* Credential events reach only this process, so a server waiting
+//   for sign-in also checks for an account another process selected
+//   (index.ts reauthenticate). */
+//}
+    panic!("RT-STUB: mcp_wiring::main not yet ported");
 }
 pub fn reauthenticate<T0, T1>(registry: T0, name: T1) {
-match find registry name { /* RT-TODO: match arms/close */
-  Some(server) => (
-      match server.status { /* RT-TODO: match arms/close */
-      crate::mcp::Needs_auth _ =>           let current =
-            match credentials_integration server { /* RT-TODO: match arms/close */
-            Some(integration_id) =>                 option_map
-                  (|entry| entry.crate::credential::id)
-                  (latest_credential registry integration_id)
-            None => None;
-          if current != server.credential_id {
-            switch_credential registry server
-      _ => ()),
-  None => ()
-
-/* Every configured server, in config order; one failure is a
-   status, not a stop. Returns the statuses for mcp list. */
-}}}}}
+    // RT-STUB: mcp_wiring::reauthenticate body not yet ported; original copy-phase body preserved below.
+//match find registry name { /* RT-TODO: match arms/close */
+//  Some(server) => (
+//      match server.status { /* RT-TODO: match arms/close */
+//      crate::mcp::Needs_auth _ =>           let current =
+//            match credentials_integration server { /* RT-TODO: match arms/close */
+//            Some(integration_id) =>                 option_map
+//                  (|entry| entry.crate::credential::id)
+//                  (latest_credential registry integration_id)
+//            None => None;
+//          if current != server.credential_id {
+//            switch_credential registry server
+//      _ => ()),
+//  None => ()
+//
+///* Every configured server, in config order; one failure is a
+//   status, not a stop. Returns the statuses for mcp list. */
+//}}}}}
+    panic!("RT-STUB: mcp_wiring::reauthenticate not yet ported");
+}
 pub fn connect_all<T0>(registry: T0) {
-list_iter (|server| let _ = (connect registry server)) registry.servers;
-  statuses registry
-
-/* index.ts ensureReady/revive: a request reconnects a failed
-   server only once its backoff has passed; a needs_auth server
-   first checks for an account another process selected. */
+    // RT-STUB: mcp_wiring::connect_all body not yet ported; original copy-phase body preserved below.
+//list_iter (|server| let _ = (connect registry server)) registry.servers;
+//  statuses registry
+//
+///* index.ts ensureReady/revive: a request reconnects a failed
+//   server only once its backoff has passed; a needs_auth server
+//   first checks for an account another process selected. */
+//}
+    panic!("RT-STUB: mcp_wiring::connect_all not yet ported");
 }
 pub fn ensure_ready<T0, T1>(registry: T0, server: T1) {
-if server.connection == None {
-    match server.status { /* RT-TODO: match arms/close */
-    crate::mcp::Needs_auth _ => reauthenticate registry server.name,
-    _ => (
-        match server.retry { /* RT-TODO: match arms/close */
-        Some(scheduled)
-          if int64_to_int (crate::sqlite_store::now_ms ()) >= scheduled.retry_at =>             /* Revive under the server lock, rechecking inside it:
-               concurrent requests share one attempt (index.ts). */
-            registry.started = true;
-            with_server_lock server (|()|                 if server.connection = None {
-                  match server.retry { /* RT-TODO: match arms/close */
-                  Some(scheduled)
-                    when int64_to_int (crate::sqlite_store::now_ms ())
-                         >= scheduled.retry_at =>                       let _ = (connect_locked registry server),
-                  _ => ()),
-        _ => ())
-
-/* index.ts awaitStartup: servers without retained tools have
-   nothing a call could revive, so a due cold-start retry runs
-   here (forked, like the original; it never holds a step). */
-}}}}}}
-pub fn await_startup<T0>(registry: T0) {
-let now = int64_to_int (crate::sqlite_store::now_ms ());
-  list_iter
-    (|server|       match server.retry { /* RT-TODO: match arms/close */
-      Some(scheduled)
-        when server.retained = None && server.connection = None
-             && now >= scheduled.retry_at =>           let _ =
-            (thread_create (|()| ensure_ready registry server) ())
-      _ => ())
-    registry.servers
-
-/* handlers/mcp.ts connect: an explicit connect enables even a
-   config-disabled server (verified vs v2.5.1: connect on a
-   disabled:True Server Brings It To Connected). */
-}}
-pub fn connect_one<T0, T1>(registry: T0, name: T1) {
-match find registry name { /* RT-TODO: match arms/close */
-  None => Err (crate::mcp_remote::auth_not_found name),
-  Some(server) =>       server.config =
-        (match server.config { /* RT-TODO: match arms/close */
-         crate::mcp::Local local => crate::mcp::Local { local with disabled = Some(false) },
-         crate::mcp::Remote remote =>              crate::mcp::Remote { remote with disabled = Some(false) });
-      connect registry server
-
-/* handlers/mcp.ts add: register (replacing any same-name server)
-   and connect; remove drops it; disconnect keeps the row as
-   disabled. */
-}}}
-pub fn add_server<T0, T1, T2>(registry: T0, name: T1, config_json: T2) {
-/* The API payload schema has no legacy [enabled] (config-file
-     migration only) and snake_case oauth keys only; unknown keys
-     are dropped by schema decode. */
-  let config_json =
-    match config_json { /* RT-TODO: match arms/close */
-    crate::json::Object fields =>         crate::json::Object
-          (list_filter_map
-             (|(key, value)|                if key = "enabled" { None
-               } else { if key = "oauth" {
-                 match value { /* RT-TODO: match arms/close */
-                 crate::json::Object oauth =>                      Some
-                       ( key,
-                         crate::json::Object
-                           (list_filter
-                              (|(k, _)|                                 not
-                                  (list_mem k
-                                     [ "clientId", "clientSecret",
-                                       "callbackPort", "redirectUri" ]))
-                              oauth) )
-                 _ => Some (key, value)
-               } else { Some (key, value) }
-             fields)
-    _ => config_json;
-  match crate::mcp::decode_server config_json { /* RT-TODO: match arms/close */
-  None => (),
-  Some(config) =>       (match find registry name { /* RT-TODO: match arms/close */,
-       Some(old) => disconnect old,
-       None => ());
-      let server =
-        {
-          name;
-          config;
-          integration_id =
-            server_integration_id registry.identities name config;
-          status =
-            (if crate::mcp::server_disabled config { crate::mcp::Disabled } else { crate::mcp::Pending);
-          title = None;
-          tools = Vec::new();
-          prompts = Vec::new();
-          prompts_stale = false;
-          connection = None;
-          credential_id = None;
-          shared = false;
-          pool_key = None;
-          instructions = None;
-          skills = Vec::new();
-          retained = None;
-          retry = None;
-          ever_connected = false;
-          lock = mutex_create ();
-        };
-      registry.servers =
-        list_filter (|candidate| candidate.name != name) registry.servers
-        + [ server ];
-      if !(crate::mcp::server_disabled config) {
-        let _ = (connect registry server)
+    // RT-STUB: mcp_wiring::ensure_ready body not yet ported; original copy-phase body preserved below.
+//if server.connection == None {
+//    match server.status { /* RT-TODO: match arms/close */
+//    crate::mcp::Needs_auth _ => reauthenticate registry server.name,
+//    _ => (
+//        match server.retry { /* RT-TODO: match arms/close */
+//        Some(scheduled)
+//          if int64_to_int (crate::sqlite_store::now_ms ()) >= scheduled.retry_at =>             /* Revive under the server lock, rechecking inside it:
+//               concurrent requests share one attempt (index.ts). */
+//            registry.started = true;
+//            with_server_lock server (|()|                 if server.connection = None {
+//                  match server.retry { /* RT-TODO: match arms/close */
+//                  Some(scheduled)
+//                    when int64_to_int (crate::sqlite_store::now_ms ())
+//                         >= scheduled.retry_at =>                       let _ = (connect_locked registry server),
+//                  _ => ()),
+//        _ => ())
+//
+///* index.ts awaitStartup: servers without retained tools have
+//   nothing a call could revive, so a due cold-start retry runs
+//   here (forked, like the original; it never holds a step). */
+//}}}}}}
+    panic!("RT-STUB: mcp_wiring::ensure_ready not yet ported");
 }
-
-}}}}}}}
+pub fn await_startup<T0>(registry: T0) {
+    // RT-STUB: mcp_wiring::await_startup body not yet ported; original copy-phase body preserved below.
+//let now = int64_to_int (crate::sqlite_store::now_ms ());
+//  list_iter
+//    (|server|       match server.retry { /* RT-TODO: match arms/close */
+//      Some(scheduled)
+//        when server.retained = None && server.connection = None
+//             && now >= scheduled.retry_at =>           let _ =
+//            (thread_create (|()| ensure_ready registry server) ())
+//      _ => ())
+//    registry.servers
+//
+///* handlers/mcp.ts connect: an explicit connect enables even a
+//   config-disabled server (verified vs v2.5.1: connect on a
+//   disabled:True Server Brings It To Connected). */
+//}}
+    panic!("RT-STUB: mcp_wiring::await_startup not yet ported");
+}
+pub fn connect_one<T0, T1>(registry: T0, name: T1) {
+    // RT-STUB: mcp_wiring::connect_one body not yet ported; original copy-phase body preserved below.
+//match find registry name { /* RT-TODO: match arms/close */
+//  None => Err (crate::mcp_remote::auth_not_found name),
+//  Some(server) =>       server.config =
+//        (match server.config { /* RT-TODO: match arms/close */
+//         crate::mcp::Local local => crate::mcp::Local { local with disabled = Some(false) },
+//         crate::mcp::Remote remote =>              crate::mcp::Remote { remote with disabled = Some(false) });
+//      connect registry server
+//
+///* handlers/mcp.ts add: register (replacing any same-name server)
+//   and connect; remove drops it; disconnect keeps the row as
+//   disabled. */
+//}}}
+    panic!("RT-STUB: mcp_wiring::connect_one not yet ported");
+}
+pub fn add_server<T0, T1, T2>(registry: T0, name: T1, config_json: T2) {
+    // RT-STUB: mcp_wiring::add_server body not yet ported; original copy-phase body preserved below.
+///* The API payload schema has no legacy [enabled] (config-file
+//     migration only) and snake_case oauth keys only; unknown keys
+//     are dropped by schema decode. */
+//  let config_json =
+//    match config_json { /* RT-TODO: match arms/close */
+//    crate::json::Object fields =>         crate::json::Object
+//          (list_filter_map
+//             (|(key, value)|                if key = "enabled" { None
+//               } else { if key = "oauth" {
+//                 match value { /* RT-TODO: match arms/close */
+//                 crate::json::Object oauth =>                      Some
+//                       ( key,
+//                         crate::json::Object
+//                           (list_filter
+//                              (|(k, _)|                                 not
+//                                  (list_mem k
+//                                     [ "clientId", "clientSecret",
+//                                       "callbackPort", "redirectUri" ]))
+//                              oauth) )
+//                 _ => Some (key, value)
+//               } else { Some (key, value) }
+//             fields)
+//    _ => config_json;
+//  match crate::mcp::decode_server config_json { /* RT-TODO: match arms/close */
+//  None => (),
+//  Some(config) =>       (match find registry name { /* RT-TODO: match arms/close */,
+//       Some(old) => disconnect old,
+//       None => ());
+//      let server =
+//        {
+//          name;
+//          config;
+//          integration_id =
+//            server_integration_id registry.identities name config;
+//          status =
+//            (if crate::mcp::server_disabled config { crate::mcp::Disabled } else { crate::mcp::Pending);
+//          title = None;
+//          tools = Vec::new();
+//          prompts = Vec::new();
+//          prompts_stale = false;
+//          connection = None;
+//          credential_id = None;
+//          shared = false;
+//          pool_key = None;
+//          instructions = None;
+//          skills = Vec::new();
+//          retained = None;
+//          retry = None;
+//          ever_connected = false;
+//          lock = mutex_create ();
+//        };
+//      registry.servers =
+//        list_filter (|candidate| candidate.name != name) registry.servers
+//        + [ server ];
+//      if !(crate::mcp::server_disabled config) {
+//        let _ = (connect registry server)
+//}
+//
+//}}}}}}}
+    panic!("RT-STUB: mcp_wiring::add_server not yet ported");
+}

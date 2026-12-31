@@ -9,66 +9,82 @@
 // packages/core/src/file-access.ts (external_directory),
 // CLI --auto / TUI autoaccept and run noninteractive auto-reject.
 
+use std::sync::Mutex;
 
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Effect {
     Allow,
     Deny,
     Ask,
 }
 
+pub fn effect_to_string(effect: Effect) -> &'static str {
+    match effect {
+        Effect::Allow => "allow",
+        Effect::Deny => "deny",
+        Effect::Ask => "ask",
+    }
+}
 
-pub fn effect_to_string() {
- match /*RT-TODO function*/ Allow -> "allow" | Deny -> "deny" | Ask -> "ask"
-} // RT-TODO: value binding, call-site shape
+pub fn effect_of_string(text: &str) -> Option<Effect> {
+    match text {
+        "allow" => Some(Effect::Allow),
+        "deny" => Some(Effect::Deny),
+        "ask" => Some(Effect::Ask),
+        _ => None,
+    }
+}
 
-
-pub fn effect_of_string<T0>(arg0: T0) { match arg0 {
-  "allow" => Some Allow,
-  "deny" => Some Deny,
-  "ask" => Some Ask,
-  _ => None,
- }
-} // RT-TODO: value binding, call-site shape
-
-
+#[derive(Clone, Drop)]
 pub struct Rule {
     pub action: String,
     pub resource: String,
     pub effect: Effect,
 }
 
-
 pub type Ruleset = Vec<Rule>;
 
+#[derive(Clone, Drop)]
+pub enum Outcome {
+    Pending,
+    Approved,
+    Rejected(Option<String>),
+}
 
+#[derive(Clone, Drop)]
+pub enum Policy {
+    Rules(Ruleset),
+    Override(Box<Policy>, Ruleset),
+    Fallback(Box<Policy>, Box<Policy>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Reply {
     Once,
     Always,
     Reject,
 }
 
-
-pub fn reply_to_string<T0>(arg0: T0) { match arg0 {
-  Once => "once",
-  Always => "always",
-  Reject => "reject"
-
-// Permission.ID: "per_" ^ ascending()
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn create_id() {
- "per_"  /*RT-TODO concat*/ +  crate::message::identifier::ascending(())
+pub fn reply_to_string(reply: Reply) -> &'static str {
+    match reply {
+        Reply::Once => "once",
+        Reply::Always => "always",
+        Reply::Reject => "reject",
+    }
 }
 
+// Permission.ID: "per_" ^ ascending()
+pub fn create_id() -> String {
+    format!("per_{}", crate::message::identifier::ascending())
+}
 
+#[derive(Clone, Drop)]
 pub struct Source {
     pub message_id: String,
     pub id: String,
 }
 
-
+#[derive(Clone, Drop)]
 pub struct Request {
     pub id: String,
     pub session_id: String,
@@ -78,15 +94,34 @@ pub struct Request {
     pub source: Option<Source>,
     pub message: Option<String>,
     pub required: bool,
+    // Permission.assert metadata (artifact_publish carries title,
+    // provider, destination, visibility for the prompt).
     pub metadata: Vec<(String, String)>,
-    pub metadata_json: Vec<String ,  Option<crate::message::Json>>,
+    // Native-typed metadata (glob/grep assert booleans/numbers,
+    // generate_image/video carry {...input, model}); when present
+    // it replaces [metadata] on the wire.
+    pub metadata_json: Option<Vec<(String, crate::message::Json)>>,
+    // The invoking tool call (acp/permission.ts Input.tool): ACP
+    // permission previews/title/locations/rawInput derive from it.
+    // None for asks raised outside a tool call.
     pub tool_name: Option<String>,
     pub tool_input: Option<crate::message::Json>,
+    // Project scope the ask was raised in (location.project.id in
+    // the original, where the Permission service and its pending
+    // set are per-location). Internal only, never on the wire.
+    // [None] = unscoped legacy/internal ask: an Always reply may
+    // settle other pending asks only within the same session or
+    // the same scope, never across projects.
     pub scope: Option<String>,
+    // Permission.assert metadata.files: the edit/write/patch diff
+    // preview (FileDiff.Info array) shown with the approval;
+    // acp/permission.ts permissionPreviews applies it to disk.
     pub files: Option<crate::message::Json>,
 }
 
-
+// artifact_publish target + authorizer installed by the tool loop
+// for one namespace-tool call (tool/plugin/artifact.ts publish).
+#[derive(Clone, Drop)]
 pub struct PublishTarget {
     pub provider: String,
     pub destination: String,
@@ -94,19 +129,27 @@ pub struct PublishTarget {
     pub title: String,
 }
 
+pub type PublishAuthorizer =
+    Box<dyn Fn(&PublishTarget) -> Result<(), String> + Send + Drop>;
 
-pub fn publish_authorizer<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (publish_target -> (unit, string_) result)*/, option_: T2, ref_: T3) {
-  None
+static PUBLISH_AUTHORIZER: Mutex<Option<PublishAuthorizer>> =
+    Mutex::new(None);
 
-// Leaf permission.assert authorizer installed by the tool loop_
+pub fn set_publish_authorizer(authorizer: Option<PublishAuthorizer>) {
+    *PUBLISH_AUTHORIZER.lock() = authorizer;
+}
+
+pub fn publish_authorizer() -> &'static Mutex<Option<PublishAuthorizer>> {
+    &PUBLISH_AUTHORIZER
+}
+
+// Leaf permission.assert authorizer installed by the tool loop
 // for one tool call whose leaf asserts inside the host handler
 // (generate_image/video, MCP resources, artifact folder files):
 // action/resources/save/metadata exactly as the original leaf
-// asserts them. Raises the loop_'s blocked/corrected/declined
+// asserts them. Raises the loop's blocked/corrected/declined
 // settlement through the installed function.
-}
-
-
+#[derive(Clone, Drop)]
 pub struct LeafRequest {
     pub action: String,
     pub resources: Vec<String>,
@@ -114,107 +157,192 @@ pub struct LeafRequest {
     pub metadata: Vec<(String, crate::message::Json)>,
 }
 
+pub type LeafAuthorizer =
+    Box<dyn Fn(&LeafRequest) -> Result<(), String> + Send + Drop>;
 
-pub fn leaf_authorizer<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (leaf_request -> (unit, string_) result)*/, option_: T2, ref_: T3) {
-  None
+static LEAF_AUTHORIZER: Mutex<Option<LeafAuthorizer>> = Mutex::new(None);
+
+pub fn set_leaf_authorizer(authorizer: Option<LeafAuthorizer>) {
+    *LEAF_AUTHORIZER.lock() = authorizer;
 }
 
+pub fn leaf_authorizer() -> &'static Mutex<Option<LeafAuthorizer>> {
+    &LEAF_AUTHORIZER
+}
 
-pub fn assert_leaf<T0>(request: T0) {
-  match leaf_authorizer {
-  None => Ok(),
-  Some(authorize) => authorize request
+pub fn assert_leaf(request: &LeafRequest) -> Result<(), String> {
+    let guard = LEAF_AUTHORIZER.lock();
+    match &*guard {
+        None => Ok(()),
+        Some(authorize) => authorize(request),
+    }
+}
 
 // Model content a namespace leaf returns beyond its text
 // (read_mcp_resource media file parts), consumed by the tool
 // loop for the call that produced it.
-}}
+static PENDING_TOOL_CONTENT: Mutex<Option<Vec<crate::message::ToolContent>>> =
+    Mutex::new(None);
 
-
-pub fn pending_tool_content<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Message.tool_content*/, list_: T2, option_: T3, ref_: T4) {
- None
+pub fn pending_tool_content(
+) -> &'static Mutex<Option<Vec<crate::message::ToolContent>>> {
+    &PENDING_TOOL_CONTENT
 }
 
+pub fn set_pending_tool_content(
+    content: Option<Vec<crate::message::ToolContent>>,
+) {
+    *PENDING_TOOL_CONTENT.lock() = content;
+}
 
-pub fn make_request<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(id: T0, save: T1, source: T2, message: T3, scope: T4, arg5: T5 /*RT-TODO pattern ?(required = false)*/, arg6: T6 /*RT-TODO pattern ?(metadata = [])*/, metadata_json: T7, tool_name: T8, tool_input: T9, files: T10, session_id: T11, action: T12, resources: T13) {
-  {
-    id:  crate::option::value(id) , (create_id ()),
-    session_id;
-    action;
-    resources;
-    save;
-    source;
-    message;
-    required;
-    metadata;
-    metadata_json;
-    tool_name;
-    tool_input;
-    scope;
-    files;
-}}
+pub fn take_pending_tool_content(
+) -> Option<Vec<crate::message::ToolContent>> {
+    PENDING_TOOL_CONTENT.lock().take()
+}
 
+#[allow(clippy::too_many_arguments)]
+pub fn make_request(
+    id: Option<String>,
+    save: Option<Vec<String>>,
+    source: Option<Source>,
+    message: Option<String>,
+    scope: Option<String>,
+    required: Option<bool>,
+    metadata: Option<Vec<(String, String)>>,
+    metadata_json: Option<Vec<(String, crate::message::Json)>>,
+    tool_name: Option<String>,
+    tool_input: Option<crate::message::Json>,
+    files: Option<crate::message::Json>,
+    session_id: String,
+    action: String,
+    resources: Vec<String>,
+) -> Request {
+    Request {
+        id: id.unwrap_or_else(create_id),
+        session_id,
+        action,
+        resources,
+        save,
+        source,
+        message,
+        required: required.unwrap_or(false),
+        metadata: metadata.unwrap_or_default(),
+        metadata_json,
+        tool_name,
+        tool_input,
+        scope,
+        files,
+    }
+}
 
-pub fn json_of_message<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Message.json*/, arg2: T2 /*RT-TODO pattern ->*/, arg3: T3 /*RT-TODO pattern Json.t*/) {
- match arg0 {
-  crate::message::null => crate::json::null,
-  crate::message::bool(value) => crate::json::bool(value),
-  crate::message::int(value) => crate::json::number((string_of_int value)),
-  crate::message::float(value) => crate::json::number((crate::printf::sprintf("{}", value))),
-  crate::message::string(text) => crate::json::string(text),
-  crate::message::array(items) => crate::json::array((crate::list::map(json_of_message, items))),
-  crate::message::object(fields) =>
-      crate::json::object
-        (crate::list::map((|(key, value)| (key, json_of_message value)), fields)),
-}}
+pub fn json_of_message(value: &crate::message::Json) -> crate::json::Json {
+    use crate::message::Json as M;
+    match value {
+        M::Null => crate::json::Json::Null,
+        M::Bool(value) => crate::json::Json::Bool(*value),
+        M::Int(value) => crate::json::Json::Number(value.to_string()),
+        M::Float(value) => {
+            crate::json::Json::Number(format_float_g(*value))
+        }
+        M::String(text) => crate::json::Json::String(text.clone()),
+        M::Array(items) => crate::json::Json::Array(
+            items.iter().map(json_of_message).collect(),
+        ),
+        M::Object(fields) => crate::json::Json::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), json_of_message(value)))
+                .collect(),
+        ),
+    }
+}
 
+// OCaml Printf "%g": 6 significant digits, trailing zeros cut.
+fn format_float_g(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    let text = format!("{:.6e}", value);
+    // text is d.dddddd e exp; %g chooses fixed for -4 <= exp < 6.
+    let (mantissa, exp) = match text.split_once('e') {
+        Some((m, e)) => (m.to_string(), e.parse::<i64>().unwrap_or(0)),
+        None => return text,
+    };
+    if (-4..6).contains(&exp) {
+        let decimals = (5 - exp).max(0) as usize;
+        let fixed = format!("{:.*}", decimals, value);
+        trim_float_zeros(&fixed)
+    } else {
+        let mantissa = trim_float_zeros(&mantissa);
+        format!("{}e{:+03}", mantissa, exp)
+    }
+}
 
-pub fn metadata_json_fields<T0>(metadata: T0) {
-  crate::list::map((|(key, value)| (key, json_of_message value)), metadata)
+fn trim_float_zeros(text: &str) -> String {
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+pub fn metadata_json_fields(
+    metadata: &[(String, crate::message::Json)],
+) -> Vec<(String, crate::json::Json)> {
+    metadata
+        .iter()
+        .map(|(key, value)| (key.clone(), json_of_message(value)))
+        .collect()
+}
 
 // The metadata as it goes on the wire: native entries when the
-// leaf asserted them, else the string_ pairs. Assert metadata
+// leaf asserted them, else the string pairs. Assert metadata
 // values are strings except webfetch's timeout, which the leaf
 // asserts as the input number (tool/plugin/webfetch.ts
 // metadata: input).
+pub fn metadata_json_of_request(
+    request: &Request,
+) -> Vec<(String, crate::json::Json)> {
+    let mut fields = match &request.metadata_json {
+        Some(entries) => metadata_json_fields(entries),
+        None => request
+            .metadata
+            .iter()
+            .map(|(key, value)| {
+                let json = if request.action == "webfetch"
+                    && key == "timeout"
+                    && value.parse::<f64>().is_ok()
+                {
+                    crate::json::Json::Number(value.clone())
+                } else {
+                    crate::json::Json::String(value.clone())
+                };
+                (key.clone(), json)
+            })
+            .collect(),
+    };
+    // permission.ts metadata is Record<string, unknown>: metadata.files
+    // (the FileDiff.Info array) rides through verbatim (par89).
+    if let Some(files) = &request.files {
+        fields.push(("files".to_string(), json_of_message(files)));
+    }
+    fields
 }
 
-
-pub fn metadata_json_of_request<T0>(request: T0) {
-  (match request.metadata_json {
-   Some(entries) => metadata_json_fields entries,
-   None =>
-       crate::list::map
-         (|(key, value)|
-           ( key,
-             if
-               request.action = "webfetch" && key = "timeout"
-               && float_of_string_opt value != None
-             { crate::json::number(value)
-             } else { crate::json::string(value) ))
-         request.metadata)
-  // permission.ts metadata is Record<string_, unknown>: metadata.files
-// (the FileDiff.Info array) rides through verbatim (par89).
-  }
-  /*RT-TODO append*/ + (match request.files {
-    Some(files) => [ ("files", json_of_message files) ],
-    None => Vec::new()),
-}}
-
-
+pub fn metadata_json(request: &Request) -> Option<crate::json::Json> {
+    let fields = metadata_json_of_request(request);
+    if fields.is_empty() {
+        None
+    } else {
+        Some(crate::json::Json::Object(fields))
+    }
 }
-pub fn metadata_json(request: request) {
-  match metadata_json_of_request request {
-  Vec::new() => None,
-  }
-  fields: > Some(crate::json::object(fields))
 
 // ---------- Wildcard.match ----------
+
+pub fn normalize_slashes(s: &str) -> String {
+    s.chars().map(|c| if c == '\\' { '/' } else { c }).collect()
 }
-
-
-pub fn normalize_slashes<T0>(s: T0) {
- crate::string::map((|c| if c = '\\' { '/' } else { c), s)
 
 // Tokens after the original's regex compilation: '*' -> any run,
 // '?' -> any single char, everything else literal. A trailing " *"
@@ -224,122 +352,172 @@ pub fn normalize_slashes<T0>(s: T0) {
 // character two. Decode UTF-8 into code units to match. Matching
 // is the classic two-row DP, O(tokens * units), no backtracking
 // blowup on patterns like "*a*a*a*b".
-}
-
-
-}
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Token {
     Lit(i64),
     Star,
     Quest,
 }
 
-
-pub fn code_units<T0>(s: T0) {
-  let len = crate::string::length(s) ;
-  let units = Vec::new() ;
-  let push cp =
-    if cp < 0x10000 { units = cp /*RT-TODO cons*/ :: units
-    } else { {
-      let v = cp - 0x10000 ;
-      units:  (0xDC00 + (v & 0x3FF)) /*RT-TODO cons*/ :: (0xD800 + (v >> 10)) /*RT-TODO cons*/ :: units
+pub fn code_units(s: &str) -> Vec<i64> {
+    let bytes = s.as_bytes();
+    let len = bytes.len();
+    let mut units: Vec<i64> = Vec::new();
+    let cont = |i: usize| -> Option<i64> {
+        if i < len {
+            let c = bytes[i];
+            if (0x80..0xC0).contains(&c) {
+                Some((c & 0x3F) as i64)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+    let mut push = |cp: i64, units: &mut Vec<i64>| {
+        if cp < 0x10000 {
+            units.push(cp);
+        } else {
+            let v = cp - 0x10000;
+            units.push(0xD800 + (v >> 10));
+            units.push(0xDC00 + (v & 0x3FF));
+        }
+    };
+    let mut i = 0usize;
+    while i < len {
+        let c = bytes[i] as i64;
+        if c < 0x80 {
+            push(c, &mut units);
+            i += 1;
+        } else if (0xC2..0xE0).contains(&c) {
+            match cont(i + 1) {
+                Some(a) => {
+                    push(((c & 0x1F) << 6) | a, &mut units);
+                    i += 2;
+                }
+                None => {
+                    push(0x110000 + c, &mut units);
+                    i += 1;
+                }
+            }
+        } else if (0xE0..0xF0).contains(&c) {
+            match (cont(i + 1), cont(i + 2)) {
+                (Some(a), Some(b)) => {
+                    push(((c & 0x0F) << 12) | (a << 6) | b, &mut units);
+                    i += 3;
+                }
+                _ => {
+                    push(0x110000 + c, &mut units);
+                    i += 1;
+                }
+            }
+        } else if (0xF0..0xF5).contains(&c) {
+            match (cont(i + 1), cont(i + 2), cont(i + 3)) {
+                (Some(a), Some(b), Some(d)) => {
+                    push(
+                        ((c & 0x07) << 18) | (a << 12) | (b << 6) | d,
+                        &mut units,
+                    );
+                    i += 4;
+                }
+                _ => {
+                    push(0x110000 + c, &mut units);
+                    i += 1;
+                }
+            }
+        } else {
+            push(0x110000 + c, &mut units);
+            i += 1;
+        }
     }
-  ;
-  let cont i =
-    if i < len {
-      let c = crate::char::code(s).[i] ;
-      if c >= 0x80 && c < 0xC0 { Some(c & 0x3F) } else { None
-    } else { None
-  ;
-  let /*RT-TODO rec*/ go i =
-    if i < len { {
-      let c = crate::char::code(s).[i] ;
-      if c < 0x80 { { push c; go (i + 1) }
-      } else { if c >= 0xC2 && c < 0xE0 {
-        match cont (i + 1) {
-        Some(a) => push (((c & 0x1F) << 6) | a); go (i + 2),
-        None => push (0x110000 + c); go (i + 1),
-        }
-      } else { if c >= 0xE0 && c < 0xF0 {
-        match (cont (i + 1), cont (i + 2)) {
-        (Some(a), Some(b)) =>
-            push (((c & 0x0F) << 12) | (a << 6) | b); go (i + 3),
-        _ => push (0x110000 + c); go (i + 1),
-        }
-      } else { if c >= 0xF0 && c < 0xF5 {
-        match (cont (i + 1), cont (i + 2), cont (i + 3)) {
-        (Some(a), Some(b), Some(d)) =>
-            push
-              (((c & 0x07) << 18) | (a << 12) | (b << 6) | d);
-            go (i + 4),
-        _ => push (0x110000 + c); go (i + 1),
-        }
-      } else { { push (0x110000 + c); go (i + 1) }
-    }
-  ;
-  go 0;
-  crate::array::of_list((crate::list::rev(units)))
+    units
+}
 
 // JS RegExp i flag: Unicode simple case folding. Cover ASCII,
 // Latin-1, Greek and Cyrillic capitals; other units fold to
 // themselves.
+pub fn fold_unit(u: i64) -> i64 {
+    if (0x41..=0x5A).contains(&u)
+        || ((0xC0..=0xDE).contains(&u) && u != 0xD7)
+        || (0x391..=0x3A1).contains(&u)
+        || (0x3A3..=0x3AB).contains(&u)
+        || (0x410..=0x42F).contains(&u)
+    {
+        u + 0x20
+    } else if u == 0x212A {
+        'k' as i64
+    } else if u == 0x178 {
+        0xFF
+    } else if u == 0x17F {
+        's' as i64
+    } else {
+        u
+    }
 }
 
-
-}}}}}}}}
-pub fn fold_unit<T0>(u: T0) {
-  if u >= 0x41 && u <= 0x5A { u + 0x20
-  } else { if u >= 0xC0 && u <= 0xDE && u != 0xD7 { u + 0x20
-  } else { if u >= 0x391 && u <= 0x3A1 { u + 0x20
-  } else { if u >= 0x3A3 && u <= 0x3AB { u + 0x20
-  } else { if u >= 0x410 && u <= 0x42F { u + 0x20
-  } else { if u = 0x212A { crate::char::code('k')
-  } else { if u = 0x178 { 0xFF
-  } else { if u = 0x17F { crate::char::code('s')
-  } else { u
+pub fn tokens_of_pattern(pattern: &str) -> Vec<Token> {
+    code_units(pattern)
+        .into_iter()
+        .map(|u| {
+            if u == '*' as i64 {
+                Token::Star
+            } else if u == '?' as i64 {
+                Token::Quest
+            } else {
+                Token::Lit(u)
+            }
+        })
+        .collect()
 }
 
-
-}}}}}}}}
-pub fn tokens_of_pattern<T0>(pattern: T0) {
-  crate::array::map
-    (|u|
-      if u = crate::char::code('*') { Star
-      } else { if u = crate::char::code('?') { Quest
-      } else { Lit u)
-    (code_units pattern)
+pub fn match_tokens(ignore_case: bool, tokens: &[Token], input: &[i64]) -> bool {
+    let n = input.len();
+    let mut prev = vec![false; n + 1];
+    prev[0] = true;
+    for token in tokens {
+        let mut cur = vec![false; n + 1];
+        match token {
+            Token::Star => {
+                cur[0] = prev[0];
+                for j in 1..=n {
+                    cur[j] = prev[j] || cur[j - 1];
+                }
+            }
+            Token::Quest => {
+                for j in 1..=n {
+                    cur[j] = prev[j - 1];
+                }
+            }
+            Token::Lit(c) => {
+                let c = if ignore_case { fold_unit(*c) } else { *c };
+                for j in 1..=n {
+                    let d = input[j - 1];
+                    let d = if ignore_case { fold_unit(d) } else { d };
+                    cur[j] = prev[j - 1] && c == d;
+                }
+            }
+        }
+        prev = cur;
+    }
+    prev[n]
 }
 
-
-}}
-pub fn match_tokens<T0, T1, T2>(ignore_case: T0, tokens: T1, input: T2) {
-  let n = crate::array::length(input) ;
-  let prev = crate::array::make((n + 1), false) ;
-  prev.(0) = true;
-  crate::array::iter
-    (|token|
-      let cur = crate::array::make((n + 1), false) ;
-      (match token {
-       Star =>
-           cur.(0) = prev.(0);
-           for j = 1 to n { /*RT-TODO do*/
-             cur.(j) = prev.(j) || cur.(j - 1)
-           },
-       Quest =>
-           for j = 1 to n { /*RT-TODO do*/
-             cur.(j) = prev.(j - 1)
-           },
-       Lit c =>
-           let c = if ignore_case { fold_unit c } else { c ;
-           for j = 1 to n { /*RT-TODO do*/
-             let d = input.(j - 1) ;
-             let d = if ignore_case { fold_unit d } else { d ;
-             cur.(j) = prev.(j - 1) && c = d
-           });
-      }
-      crate::array::blit(cur, 0, prev, 0, (n + 1)))
-    tokens;
-  prev.(n)
+pub fn wildcard_match(ignore_case: Option<bool>, input: &str, pattern: &str) -> bool {
+    let ignore_case = ignore_case.unwrap_or(false);
+    let input_units = code_units(&normalize_slashes(input));
+    let pattern = normalize_slashes(pattern);
+    let bytes = pattern.as_bytes();
+    let len = bytes.len();
+    if len >= 2 && bytes[len - 2] == b' ' && bytes[len - 1] == b'*' {
+        // escaped.endsWith(" .*") -> "( .*)?"
+        let prefix = &pattern[..len - 2];
+        let mut extended = tokens_of_pattern(prefix);
+        let plain = match_tokens(ignore_case, &extended, &input_units);
+        extended.push(Token::Lit(' ' as i64));
+        extended.push(Token::Star);
+        plain || match_tokens(ignore_case, &extended, &input_units)
+    } else {
+        match_tokens(ignore_case, &tokens_of_pattern(&pattern), &input_units)
+    }
 }
-
-}}

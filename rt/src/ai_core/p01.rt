@@ -204,7 +204,10 @@ pub fn sanitize_json(json: &Json) -> Json {
         Json::Array(items) => {
             let sanitized: Vec<Json> =
                 items.iter().map(sanitize_json).collect();
-            if sanitized == *items {
+            if sanitized.len() == items.len()
+                && sanitized.iter().zip(items.iter())
+                    .all(|(a, b)| crate::json::equal(a.clone(), b.clone()))
+            {
                 json.clone()
             } else {
                 Json::Array(sanitized)
@@ -217,7 +220,11 @@ pub fn sanitize_json(json: &Json) -> Json {
                     (sanitize_surrogates(key), sanitize_json(value))
                 })
                 .collect();
-            if sanitized == *fields {
+            if sanitized.len() == fields.len()
+                && sanitized.iter().zip(fields.iter()).all(|((ka, va), (kb, vb))| {
+                    ka == kb && crate::json::equal(va.clone(), vb.clone())
+                })
+            {
                 json.clone()
             } else {
                 Json::Object(sanitized)
@@ -249,7 +256,7 @@ pub mod allow {
 // OCaml exceptions Partial_json of string / Malformed_json of
 // string; messages preserved verbatim. Failure (empty input) is
 // the third arm.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq, Drop)]
 pub enum PartialJsonError {
     Partial(String),
     Malformed(String),
@@ -318,7 +325,7 @@ pub fn repair_json(input: &str) -> String {
 }
 
 fn try_complete(s: &str) -> Option<Json> {
-    crate::json::parse(s).ok()
+    crate::json::parse(s.to_string()).ok()
 }
 
 // OCaml: parse_partial ?(allow = Allow.all) json_string
@@ -371,6 +378,7 @@ pub fn parse_partial(
     }
 }
 
+#[derive(Drop)]
 struct PartialParser<'a> {
     s: &'a str,
     bytes: &'a [u8],
@@ -707,4 +715,38 @@ fn parse_fallback(
         allow: allow_flags,
     };
     parser.parse_any()
+}
+
+// OCaml Printf "%g" (prec 6) / string_of_float (prec 12, trailing
+// dot for integral values): C %g rules, trailing zeros trimmed.
+pub fn rt_format_g_prec(prec: usize, value: f64) -> String {
+    if value.is_nan() { return "nan".to_string(); }
+    if value.is_infinite() {
+        return if value > 0.0 { "inf".to_string() } else { "-inf".to_string() };
+    }
+    if value == 0.0 { return "0".to_string(); }
+    let sci = format!("{:.*e}", prec - 1, value);
+    let exp: i64 = sci.split('e').nth(1).unwrap().parse().unwrap();
+    let trim = |text: String| -> String {
+        if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else { text }
+    };
+    if exp < -4 || exp >= prec as i64 {
+        let mantissa = trim(sci.split('e').next().unwrap().to_string());
+        format!("{}e{}{:02}", mantissa, if exp < 0 { "-" } else { "+" }, exp.abs())
+    } else {
+        let decimals = (prec as i64 - 1 - exp).max(0) as usize;
+        trim(format!("{:.*}", decimals, value))
+    }
+}
+pub fn rt_format_g(value: f64) -> String { rt_format_g_prec(6, value) }
+pub fn rt_string_of_float(value: f64) -> String {
+    let text = rt_format_g_prec(12, value);
+    if text.contains('.') || text.contains('e') || text == "nan"
+        || text.contains("inf") {
+        text
+    } else {
+        format!("{}.", text)
+    }
 }

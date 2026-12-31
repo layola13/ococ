@@ -1,16 +1,17 @@
 // Ported from lib/tui_app.ml (ococ 0.1.249)
 // Source lines 10624-11428.
+use super::*;
 
-pub fn transcript_bottom_height(width: i64, height: i64, state: super::State) -> i64 {
+pub fn transcript_bottom_height(width: i64, height: i64, state: State) -> i64 {
     // autocomplete.tsx is position absolute above the prompt: it
     //     overlays the transcript and never moves the prompt box or
     //     its bottom border while typing
-    if super::composer_visible(state) {
+    if composer_visible(state.clone()) {
         // picker + trailing pad + jump-to-latest row
-        super::composer_rows(width, state) + 1 + 1
+        composer_rows(width, state) + 1 + 1
     } else {
         let prompt_text =
-            if state.find_open { 1 } else { super::prompt_visual(state.live.app.width, width, height, state).pv_shown };
+            if state.find_open { 1 } else { prompt_visual(state.live.app.width, width, height, state).pv_shown };
         // FindBar takes the prompt's place at one text row
         // prompt box (text + padding/metadata/border 4) + footer row
         //       + trailing pad row, matching content_lines_inner bottom
@@ -21,46 +22,47 @@ pub fn transcript_bottom_height(width: i64, height: i64, state: super::State) ->
 
 // Session column inner width: content_lines pads 2 each side
 //   (1 under width 44); transcript wraps at the inner width.
-pub fn transcript_inner_width(state: super::State) -> i64 {
-    let content = super::layout(state).content_width;
-    let pad = super::narrow_pad(super::width(state));
+pub fn transcript_inner_width(state: State) -> i64 {
+    let content = layout(state.clone()).content_width;
+    let pad = narrow_pad(width(state.clone()));
     (1).max(content - 2 * pad)
 }
 
 // viewport row count alone, without the history chunk pass
 //   transcript_metrics pays for the total: drag-selection
 //   autoscroll arming needs only this per motion
-pub fn transcript_view_height(state: super::State) -> i64 {
-    let width = super::transcript_inner_width(state);
-    let height = super::height(state);
-    let strip = if super::layout(state).tabs_horizontal { 1 } else { 0 };
-    (1).max(height - strip - super::transcript_bottom_height(width, height, state))
+pub fn transcript_view_height(state: State) -> i64 {
+    let width = transcript_inner_width(state.clone());
+    let height = height(state.clone());
+    let strip = if layout(state.clone()).tabs_horizontal { 1 } else { 0 };
+    (1).max(height - strip - transcript_bottom_height(width, height, state.clone()))
 }
 
-pub fn transcript_metrics(state: super::State) -> (i64, super::RtUnknown, super::RtUnknown, i64) {
-    let width = super::transcript_inner_width(state);
-    let height = super::height(state);
+pub fn transcript_metrics(state: State) -> (i64, i64, i64, i64) {
+    let width = transcript_inner_width(state.clone());
+    let height = height(state.clone());
     // body window total includes the leading pad row and any
     //     navigation slack rows below the transcript
     let total = 1 + state.navigation_slack + crate::tui_live::transcript_total(
-        Some(state.transcript_hovered),
-        super::diff_view_of_setting(state),
-        super::diff_wrap_of_setting(state),
-        Some(super::find_view_of(state)),
-        super::subagent_costs_of(state),
-        super::model_names_of(state),
-        super::subagent_running_of(state),
-        super::tui(state).directory,
+        tui(state.clone()).color_enabled,
+        diff_view_of_setting(state.clone()),
+        diff_wrap_of_setting(state.clone()),
+        state.transcript_hovered.clone(),
+        find_view_of(state.clone()),
+        subagent_costs_of(state.clone()),
+        model_names_of(state.clone()),
+        subagent_running_of(state.clone()),
+        tui(state.clone()).directory,
         state.live.app.width,
-        super::session_link_label_of(state),
+        session_link_label_of(state.clone()),
         width,
         height,
-        state.live,
+        state.live.clone(),
     );
-    let view = super::transcript_view_height(state);
+    let view = transcript_view_height(state.clone());
     let max_offset = (0).max(total - view);
     let offset =
-        match state.transcript_offset { None => max_offset, Some(offset) => (0).max((offset).min(max_offset)) };
+        match state.transcript_offset.clone() { None => max_offset, Some(offset) => (0).max((offset).min(max_offset)) };
     (total, view, max_offset, offset)
 }
 
@@ -68,42 +70,42 @@ pub fn transcript_metrics(state: super::State) -> (i64, super::RtUnknown, super:
 //   cell to its history chunk, then resolve the marked link
 //   range inside that chunk (same render arguments as the body,
 //   so rows/cols line up).
-pub fn session_link_target_at(state: super::State, x: i64, y: i64) -> Option<String> {
-    let w = super::width(state);
-    let layout = super::layout_of(w, state);
+pub fn session_link_target_at(state: State, x: i64, y: i64) -> Option<String> {
+    let w = width(state.clone());
+    let layout = layout_of(w, state);
     let strip = if layout.tabs_horizontal { 1 } else { 0 };
-    let (_, view, _, offset) = super::transcript_metrics(state);
+    let (_, view, _, offset) = transcript_metrics(state.clone());
     if x < layout.tabs_width || x >= layout.tabs_width + layout.content_width || y < strip || y >= strip + view {
         None
     } else {
         let history_row = offset + y - strip - 1;
-        match super::message_row_starts_of(state)
+        match message_row_starts_of(state.clone())
         .into_iter().find(|(_, start, height)| history_row >= start && history_row < start + height) {
             None => None,
             Some((message_id, start, _)) => {
-                let tui = super::tui(state);
+                let tui = tui(state.clone());
                 crate::tui_message::session_link_at(
                     tui.theme,
                     tui.agent_colors,
                     tui.session.agent.clone().unwrap_or("build".to_string()),
                     tui.new_designs,
                     Some(if tui.model_label != "" { Some(tui.model_label) } else { None }),
-                    if tui.thinking_show { crate::tui_message::Show } else { Hide },
+                    if tui.thinking_show { crate::tui_message::ThinkingMode::Show } else { Hide },
                     tui.tps_show,
                     crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens),
                     crate::tui_message::verbosity_of_string(tui.session_verbosity),
                     if tui.session_grouping_auto {
-                    crate::tui_message::Grouping_auto
+                    crate::tui_message::GroupingMode::Grouping_auto
                 } else {
-                    crate::tui_message::Grouping_none
+                    crate::tui_message::GroupingMode::Grouping_none
                 },
-                    if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered },
+                    if tui.session_markdown_source { crate::tui_message::MarkdownMode::Source } else { crate::tui_message::MarkdownMode::Rendered },
                     state.live.expanded_reasoning_groups,
                     tui.compaction_fold,
-                    Some(super::find_view_of(state)),
-                    super::subagent_costs_of(state),
-                    super::model_names_of(state),
-                    super::subagent_running_of(state),
+                    Some(find_view_of(state)),
+                    subagent_costs_of(state),
+                    model_names_of(state),
+                    subagent_running_of(state),
                     crate::tui_live::pending_permission_tools(state.live),
                     tui.directory,
                     true,
@@ -111,14 +113,14 @@ pub fn session_link_target_at(state: super::State, x: i64, y: i64) -> Option<Str
                     Some(state.copy_icon_copied.clone()
             .map(|__rt_a0| fst(__rt_a0))),
                     state.live.frame / 2,
-                    super::diff_view_of_setting(state),
-                    super::diff_wrap_of_setting(state),
+                    diff_view_of_setting(state),
+                    diff_wrap_of_setting(state),
                     w,
-                    super::session_link_label_of(state),
-                    super::transcript_width_of(state),
+                    session_link_label_of(state),
+                    transcript_width_of(state),
                     message_id,
                     history_row - start,
-                    x - layout.tabs_width - super::narrow_pad(w),
+                    x - layout.tabs_width - narrow_pad(w),
                     crate::tui_live::visible_history(tui).0.clone(),
                 )
             }
@@ -129,42 +131,42 @@ pub fn session_link_target_at(state: super::State, x: i64, y: i64) -> Option<Str
 // File-path targetAt over the transcript, parallel to
 //   [session_link_target_at]: map the click cell to its history
 //   chunk, then resolve the marked file range inside it.
-pub fn file_link_target_at(state: super::State, x: i64, y: i64) -> Option<String> {
-    let w = super::width(state);
-    let layout = super::layout_of(w, state);
+pub fn file_link_target_at(state: State, x: i64, y: i64) -> Option<String> {
+    let w = width(state.clone());
+    let layout = layout_of(w, state);
     let strip = if layout.tabs_horizontal { 1 } else { 0 };
-    let (_, view, _, offset) = super::transcript_metrics(state);
+    let (_, view, _, offset) = transcript_metrics(state.clone());
     if x < layout.tabs_width || x >= layout.tabs_width + layout.content_width || y < strip || y >= strip + view {
         None
     } else {
         let history_row = offset + y - strip - 1;
-        match super::message_row_starts_of(state)
+        match message_row_starts_of(state.clone())
         .into_iter().find(|(_, start, height)| history_row >= start && history_row < start + height) {
             None => None,
             Some((message_id, start, _)) => {
-                let tui = super::tui(state);
+                let tui = tui(state.clone());
                 crate::tui_message::file_link_at(
                     tui.theme,
                     tui.agent_colors,
                     tui.session.agent.clone().unwrap_or("build".to_string()),
                     tui.new_designs,
                     Some(if tui.model_label != "" { Some(tui.model_label) } else { None }),
-                    if tui.thinking_show { crate::tui_message::Show } else { Hide },
+                    if tui.thinking_show { crate::tui_message::ThinkingMode::Show } else { Hide },
                     tui.tps_show,
                     crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens),
                     crate::tui_message::verbosity_of_string(tui.session_verbosity),
                     if tui.session_grouping_auto {
-                    crate::tui_message::Grouping_auto
+                    crate::tui_message::GroupingMode::Grouping_auto
                 } else {
-                    crate::tui_message::Grouping_none
+                    crate::tui_message::GroupingMode::Grouping_none
                 },
-                    if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered },
+                    if tui.session_markdown_source { crate::tui_message::MarkdownMode::Source } else { crate::tui_message::MarkdownMode::Rendered },
                     state.live.expanded_reasoning_groups,
                     tui.compaction_fold,
-                    Some(super::find_view_of(state)),
-                    super::subagent_costs_of(state),
-                    super::model_names_of(state),
-                    super::subagent_running_of(state),
+                    Some(find_view_of(state)),
+                    subagent_costs_of(state),
+                    model_names_of(state),
+                    subagent_running_of(state),
                     crate::tui_live::pending_permission_tools(state.live),
                     tui.directory,
                     true,
@@ -172,14 +174,14 @@ pub fn file_link_target_at(state: super::State, x: i64, y: i64) -> Option<String
                     Some(state.copy_icon_copied.clone()
             .map(|__rt_a0| fst(__rt_a0))),
                     state.live.frame / 2,
-                    super::diff_view_of_setting(state),
-                    super::diff_wrap_of_setting(state),
+                    diff_view_of_setting(state),
+                    diff_wrap_of_setting(state),
                     w,
-                    super::session_link_label_of(state),
-                    super::transcript_width_of(state),
+                    session_link_label_of(state),
+                    transcript_width_of(state),
                     message_id,
                     history_row - start,
-                    x - layout.tabs_width - super::narrow_pad(w),
+                    x - layout.tabs_width - narrow_pad(w),
                     crate::tui_live::visible_history(tui).0.clone(),
                 )
             }
@@ -187,11 +189,11 @@ pub fn file_link_target_at(state: super::State, x: i64, y: i64) -> Option<String
     }
 }
 
-pub fn set_transcript_offset(state: super::State, offset: i64) -> super::State {
-    let (_, _, max_offset, _) = super::transcript_metrics(state);
+pub fn set_transcript_offset(state: State, offset: i64) -> State {
+    let (_, _, max_offset, _) = transcript_metrics(state.clone());
     let offset = (0).max((offset).min(max_offset));
     let sticky = offset >= max_offset && state.navigation_slack == 0 && state.navigation_message == None;
-    super::State {
+    State {
         transcript_offset: if sticky { None } else { Some(offset) },
         latest_hovered: if sticky { false } else { state.latest_hovered },
         ..state
@@ -199,32 +201,32 @@ pub fn set_transcript_offset(state: super::State, offset: i64) -> super::State {
 }
 
 // moveTranscript: a manual move ends message navigation
-pub fn move_transcript(state: super::State, delta: i64) -> super::State {
-    let (_, _, _, offset) = super::transcript_metrics(state);
-    super::set_transcript_offset(super::clear_message_navigation(state), offset + delta)
+pub fn move_transcript(state: State, delta: i64) -> State {
+    let (_, _, _, offset) = transcript_metrics(state.clone());
+    set_transcript_offset(clear_message_navigation(state.clone()), offset + delta)
 }
 
-pub fn transcript_first(state: super::State) -> super::State {
-    super::set_transcript_offset(super::clear_message_navigation(state), 0)
+pub fn transcript_first(state: State) -> State {
+    set_transcript_offset(clear_message_navigation(state.clone()), 0)
 }
 
 pub static jump_latest_label: &str = "Jump to latest ↓";
 
 // toBottom: clearMessageNavigation + sticky bottom
-pub fn transcript_last(state: super::State) -> super::State {
-    super::State { transcript_offset: None, latest_hovered: false, ..super::clear_message_navigation(state) }
+pub fn transcript_last(state: State) -> State {
+    State { transcript_offset: None, latest_hovered: false, ..clear_message_navigation(state.clone()) }
 }
 
 // routes/session awayFromBottom: scrolled above the sticky
 //   bottom (offset below max); at the bottom re-sticks to None
-pub fn away_from_bottom(state: super::State) -> bool {
+pub fn away_from_bottom(state: State) -> bool {
     if state.navigation_message != None || state.navigation_slack > 0 {
         true
     } else {
-        match state.transcript_offset {
+        match state.transcript_offset.clone() {
             None => false,
             Some(_) => {
-                let (_, _, max_offset, offset) = super::transcript_metrics(state);
+                let (_, _, max_offset, offset) = transcript_metrics(state.clone());
                 offset < max_offset
             }
         }
@@ -234,22 +236,22 @@ pub fn away_from_bottom(state: super::State) -> bool {
 // jumpToMessage (routes/session): scroll the transcript so the
 //   message's first row is at the viewport top. Timeline/Fork
 //   onMove preview and Message Actions Jump to share this.
-pub fn message_line_offset(state: super::State, message_id: String) -> Option<i64> {
-    super::message_row_starts_of(state).into_iter().find_map(|(id, start, _)| if id == message_id { Some(start) } else { None })
+pub fn message_line_offset(state: State, message_id: String) -> Option<i64> {
+    message_row_starts_of(state.clone()).into_iter().find_map(|(id, start, _)| if id == message_id { Some(start) } else { None })
 }
 
-pub fn jump_to_message(state: super::State, message_id: String) -> super::State {
+pub fn jump_to_message(state: State, message_id: String) -> State {
     // anchors.forMessage: the message's first mounted part/group;
     //     assistant targets inset by 1 (the gap row above the part)
-    match super::timeline_anchors_of(state).into_iter()
+    match timeline_anchors_of(state.clone()).into_iter()
         .find(|anchor: crate::tui_message::TimelineAnchor| anchor.anchor_message_id == message_id
             && (match anchor.anchor_target {
-            crate::tui_message::Anchor_part { message_id: id, .. } => id == message_id,
-            crate::tui_message::Anchor_group(_) => true,
+            crate::tui_message::AnchorTarget::Anchor_part { message_id: id, .. } => id == message_id,
+            crate::tui_message::AnchorTarget::Anchor_group(_) => true,
         })) {
         Some(anchor) => {
             let inset = if anchor.anchor_assistant { 1 } else { 0 };
-            super::align_message(state, message_id, anchor.anchor_row + 1 - inset)
+            align_message(state, message_id, anchor.anchor_row + 1 - inset)
         }
         None => state,
     }
@@ -259,31 +261,31 @@ pub fn jump_to_message(state: super::State, message_id: String) -> super::State 
 //   message in the transcript behind the dialog. Full session
 //   (empty value) does not move.
 // DialogMcp onBack: restore the list snapshot, rows refreshed
-pub fn mcp_detail_back(state: super::State) -> super::State {
-    let state = match state.mcp_return {
-        Some(dialog) => super::State { dialog: Some((super::DialogKind::Mcps, dialog)), panel: None, ..state },
-        None => super::open_dialog(super::State { panel: None, ..state }, super::DialogKind::Mcps),
+pub fn mcp_detail_back(state: State) -> State {
+    let state = match state.mcp_return.clone() {
+        Some(dialog) => State { dialog: Some((DialogKind::Mcps, dialog)), panel: None, ..state },
+        None => open_dialog(State { panel: None, ..state }, DialogKind::Mcps),
     };
-    super::set_mcp_servers(super::State { mcp_detail: None, mcp_return: None, ..state }, state.mcp_servers)
+    set_mcp_servers(State { mcp_detail: None, mcp_return: None, ..state }, state.mcp_servers)
 }
 
-pub fn dialog_on_move(state: super::State, kind: super::DialogKind, dialog: crate::tui_dialog::State) -> super::State {
+pub fn dialog_on_move(state: State, kind: DialogKind, dialog: crate::tui_dialog::State) -> State {
     match kind {
-        super::DialogKind::Timeline | super::DialogKind::Fork =>
+        DialogKind::Timeline | DialogKind::Fork =>
             match crate::tui_dialog::selected_option(dialog) {
-                Some(item) if item.value != "" => super::jump_to_message(state, item.value),
+                Some(item) if item.value != "" => jump_to_message(state, item.value),
                 _ => state,
             },
-        super::DialogKind::Models =>
+        DialogKind::Models =>
             match crate::tui_dialog::selected_option(dialog) {
                 Some(item) => {
                     let title =
                         if item.footer == Some("*".to_string()) { "unfavorite".to_string() } else { "favorite".to_string() };
-                    super::State {
+                    State {
                         dialog: Some(
                             (
-                            super::DialogKind::Models,
-                            crate::tui_dialog::TuiDialog {
+                            DialogKind::Models,
+                            crate::tui_dialog::State {
                                 footer_actions: dialog.footer_actions.clone()
         .into_iter().map(|(name, key)| if name == "favorite" || name == "unfavorite" { (title, key) } else { (name, key) })
             .collect::<Vec<_>>(),
@@ -296,28 +298,28 @@ pub fn dialog_on_move(state: super::State, kind: super::DialogKind, dialog: crat
                 }
                 None => state,
             },
-        super::DialogKind::Settings =>
+        DialogKind::Settings =>
             match crate::tui_dialog::selected_option(dialog) {
                 Some(item) =>
                     match item.value.parse::<i64>().ok() {
-                        Some(index) if index >= 0 && index < (crate::tui_dialogs::settings.len() as i64) => {
-                            let setting = crate::tui_dialogs::settings[index as usize].clone();
-                            let tui = super::tui(state);
+                        Some(index) if index >= 0 && index < (crate::tui_dialogs::settings().len() as i64) => {
+                            let setting = crate::tui_dialogs::settings()[index as usize].clone();
+                            let tui = tui(state.clone());
                             let fresh = crate::tui_dialogs::config_dialog(
                                 tui.theme,
                                 tui.color_enabled,
-                                super::new_designs(state),
-                                super::rich_media(state),
+                                new_designs(state.clone()),
+                                rich_media(state.clone()),
                                 state.theme_name,
                                 crate::tui_dialogs::setting_id(setting),
                                 state.settings_stored,
                                 (),
                             );
-                            super::State {
+                            State {
                                 dialog: Some(
                                     (
-                                    super::DialogKind::Settings,
-                                    crate::tui_dialog::TuiDialog {
+                                    DialogKind::Settings,
+                                    crate::tui_dialog::State {
                                         filter: dialog.filter,
                                         selected: dialog.selected,
                                         navigated: dialog.navigated,
@@ -335,16 +337,16 @@ pub fn dialog_on_move(state: super::State, kind: super::DialogKind, dialog: crat
                     },
                 None => state,
             },
-        super::DialogKind::Mcps =>
+        DialogKind::Mcps =>
             match crate::tui_dialog::selected_option(dialog) {
                 Some(item) =>
-                    super::State {
+                    State {
                         dialog: Some(
                             (
-                            super::DialogKind::Mcps,
-                            crate::tui_dialog::TuiDialog {
+                            DialogKind::Mcps,
+                            crate::tui_dialog::State {
                                 footer_actions: crate::tui_dialogs::mcp_footer_actions(
-                                    super::mcp_toggle_key(state),
+                                    mcp_toggle_key(state),
                                     state.mcp_servers,
                                     Some(item.value),
                                 ),
@@ -356,13 +358,13 @@ pub fn dialog_on_move(state: super::State, kind: super::DialogKind, dialog: crat
                     },
                 None => state,
             },
-        super::DialogKind::Themes =>
+        DialogKind::Themes =>
             match crate::tui_dialog::selected_option(dialog) {
                 Some(item) => {
-                    let (state, _) = super::set_theme(state, item.value);
-                    super::State { dialog: Some((super::DialogKind::Themes, dialog)), ..state }
+                    let (state, _) = set_theme(state, item.value);
+                    State { dialog: Some((DialogKind::Themes, dialog)), ..state }
                 }
-                None => super::State { dialog: Some((super::DialogKind::Themes, dialog)), ..state },
+                None => State { dialog: Some((DialogKind::Themes, dialog)), ..state },
             },
         // onFilter with no match: ref.filtered[0] is undefined,
         //             so the previewed theme stays; clearing the filter
@@ -375,53 +377,47 @@ pub fn dialog_on_move(state: super::State, kind: super::DialogKind, dialog: crat
 //   forking, then navigate to the fork with the restored prompt
 //   in the composer and a success toast; failure clears with an
 //   error toast. The caller performs the fork effect.
-pub fn set_fork_pending(state: super::State, pending: bool) -> super::State {
-    super::State { fork_pending: pending, ..state }
+pub fn set_fork_pending(state: State, pending: bool) -> State {
+    State { fork_pending: pending, ..state }
 }
 
-pub fn fork_settled(restored_entry: Option<super::RtUnknown>, state: super::State, session: crate::session::T, restored_prompt: super::RtUnknown) -> super::State {
+pub fn fork_settled(restored_entry: Option<crate::tui_input::HistoryEntry>, state: State, session: crate::session::T, restored_prompt: Option<String>) -> State {
     // dialog-fork.tsx: navigate, then dialog.clear()
-    let state = super::close_dialog(super::switch_session(super::State { fork_pending: false, ..state }, session));
+    let state = close_dialog(switch_session(State { fork_pending: false, ..state }, session));
     let state = match (restored_entry, restored_prompt) {
         (Some(entry), _) =>
-            super::State {
+            State {
                 input: {
-                let input = crate::tui_input::append_entry(false, crate::tui_input::fresh(state.input), entry);
-                crate::tui_input::TuiInput { files: super::restore_prompt_files(input.files), ..input }
+                let input = crate::tui_input::append_entry(false, crate::tui_input::fresh(state.input.clone()), entry);
+                crate::tui_input::State { files: restore_prompt_files(input.files), ..input }
             },
                 ..state
             },
         (_, Some(text)) =>
-            super::State {
+            State {
                 input: crate::tui_input::State {
                     text: text,
                     cursor: (text.len() as i64),
-                    ..crate::tui_input::fresh(state.input)
+                    ..crate::tui_input::fresh(state.input.clone())
                 },
                 ..state
             },
         _ => state,
     };
-    super::show_toast(
-        state,
-        crate::tui_screens::toast_make(crate::tui_screens::Toast_success, 4000, "Forked session".to_string()),
-    )
+    show_toast(None, state, crate::tui_screens::toast_make(None, Some(4000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_success, "Forked session".to_string()))
 }
 
-pub fn fork_failed(state: super::State, message: String) -> super::State {
+pub fn fork_failed(state: State, message: String) -> State {
     // dialog-fork.tsx: a failed restore/fork clears the dialog,
     //     it does not return to the fork list
-    super::show_toast(
-        super::close_dialog(super::State { fork_pending: false, ..state }),
-        crate::tui_screens::toast_make(crate::tui_screens::Toast_error, 5000, message),
-    )
+    show_toast(None, close_dialog(State { fork_pending: false, ..state }), crate::tui_screens::toast_make(None, Some(5000), None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, message))
 }
 
 // restore.ts: a restored prompt whose stored image is gone
 //   leaves the file out and warns, so it cannot block the rewind
-pub fn warn_missing_restored_media(state: super::State, message: String) -> super::State {
+pub fn warn_missing_restored_media(state: State, message: String) -> State {
     match crate::prompt_attach::missing_media_warning((crate::prompt_attach::restored_media_missing(message).len() as i64)) {
-        Some(warning) => super::show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::Toast_warning, warning)),
+        Some(warning) => show_toast(None, state, crate::tui_screens::toast_make(None, None, None, None, None, None, crate::tui_screens::ToastVariant::Toast_warning, warning)),
         None => state,
     }
 }
@@ -430,26 +426,26 @@ pub fn warn_missing_restored_media(state: super::State, message: String) -> supe
 //   appended to the composer only once the revert is staged.
 // RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
 //   ?redoable = true
-pub fn revert_settled(restored_entry: Option<super::RtUnknown>, redoable: bool, state: super::State, restored_prompt: super::RtUnknown) -> super::State {
+pub fn revert_settled(restored_entry: Option<crate::tui_input::HistoryEntry>, redoable: bool, state: State, restored_prompt: Option<String>) -> State {
     match (restored_entry, restored_prompt) {
         (Some(entry), _) =>
-            super::State {
+            State {
                 input: {
-                let input = crate::tui_input::append_entry(redoable, state.input, entry);
-                crate::tui_input::TuiInput { files: super::restore_prompt_files(input.files), ..input }
+                let input = crate::tui_input::append_entry(redoable, state.input.clone(), entry);
+                crate::tui_input::State { files: restore_prompt_files(input.files), ..input }
             },
                 ..state
             },
         (_, Some(text)) => {
-            let draft = state.input.text;
-            let merged = crate::tui_feature::append_prompt(draft, text);
+            let draft = state.input.text.clone();
+            let merged = crate::tui_feature::append_prompt(draft.clone(), text.clone());
             let input = crate::tui_input::State {
                 text: merged,
                 cursor: (merged.len() as i64),
-                mode: crate::tui_input::Normal,
-                ..state.input
+                mode: crate::tui_input::Mode::Normal,
+                ..state.input.clone()
             };
-            super::State {
+            State {
                 input: if redoable {
                     crate::tui_input::record_restored(
                         input,
@@ -466,8 +462,8 @@ pub fn revert_settled(restored_entry: Option<super::RtUnknown>, redoable: bool, 
     }
 }
 
-pub fn message_by_id(state: super::State, message_id: String) -> Option<crate::message::Message> {
-    crate::session::history(super::tui(state).session)
+pub fn message_by_id(state: State, message_id: String) -> Option<crate::message::Message> {
+    crate::session::history(tui(state.clone()).session)
         .into_iter().find(|__rt_x| { let message = __rt_x.clone(); crate::message::id(message) == message_id })
 }
 
@@ -476,35 +472,35 @@ pub fn message_by_id(state: super::State, message_id: String) -> Option<crate::m
 // whole-message text, same shape the Copy action uses
 pub fn message_reply_text(message: String) -> String {
     match message {
-        crate::message::User(m) => m.text.trim().to_string(),
-        crate::message::Assistant(m) => m.content.clone()
-        .into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::Text(t) => Some(t.text), _ => None })
+        crate::message::T::User(m) => m.text.trim().to_string(),
+        crate::message::T::Assistant(m) => m.content.clone()
+        .into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::AssistantContent::Text(t) => Some(t.text), _ => None })
             .collect::<Vec<_>>().join("\n").trim().to_string(),
         // the compaction summary's copy glyph copies the summary
         //     whole, same trim the renderer shows
-        crate::message::Compaction { status: crate::message::Compaction_completed { summary, .. }, .. } => summary.trim().to_string(),
+        crate::message::T::Compaction { status: crate::message::CompactionStatus::Compaction_completed { summary, .. }, .. } => summary.trim().to_string(),
         _ => "".to_string(),
     }
 }
 
 pub fn message_reply_author(message: String) -> String {
     match message {
-        crate::message::User(_) => "You".to_string(),
-        crate::message::Assistant(m) => { let mut __rt_c = m.agent.chars(); match __rt_c.next() { Some(__f) => __f.to_ascii_uppercase().to_string() + __rt_c.as_str(), None => String::new() } },
-        crate::message::Compaction(_) => "Compaction".to_string(),
+        crate::message::T::User(_) => "You".to_string(),
+        crate::message::T::Assistant(m) => { let mut __rt_c = m.agent.chars(); match __rt_c.next() { Some(__f) => __f.to_ascii_uppercase().to_string() + __rt_c.as_str(), None => String::new() } },
+        crate::message::T::Compaction(_) => "Compaction".to_string(),
         _ => "Assistant".to_string(),
     }
 }
 
 // empty/whitespace quotes never set a target (cxu dispatch
 //   guard); a new quote replaces the old card
-pub fn set_reply_target(state: super::State, author: String, text: String) -> super::State {
+pub fn set_reply_target(state: State, author: String, text: String) -> State {
     let text = text.trim().to_string();
-    if text == "" { state } else { super::State { reply_target: Some((author, text)), reply_menu: None, ..state } }
+    if text == "" { state } else { State { reply_target: Some((author, text)), reply_menu: None, ..state } }
 }
 
-pub fn reply_to_message(state: super::State, message: String) -> super::State {
-    super::set_reply_target(state, super::message_reply_author(message), super::message_reply_text(message))
+pub fn reply_to_message(state: State, message: String) -> State {
+    set_reply_target(state, message_reply_author(message), message_reply_text(message))
 }
 
 // formatReplyQuote: every line prefixed "> ", blank line after
@@ -516,10 +512,10 @@ pub fn format_reply_quote(text: String) -> String {
 // fold the card into an outgoing ordinary prompt and clear it;
 //   slash/shell submits never reach here, so the card survives
 //   them (cxu folds at submitComposer, before onSend)
-pub fn fold_reply_target(state: super::State, text: String) -> (super::State, String) {
-    match state.reply_target {
+pub fn fold_reply_target(state: State, text: String) -> (State, String) {
+    match state.reply_target.clone() {
         None => (state, text),
-        Some((_, quoted)) => (super::State { reply_target: None, ..state }, format!("{}{}", super::format_reply_quote(quoted), text)),
+        Some((_, quoted)) => (State { reply_target: None, ..state }, format!("{}{}", format_reply_quote(quoted), text)),
     }
 }
 
@@ -528,19 +524,19 @@ pub fn fold_reply_target(state: super::State, text: String) -> (super::State, St
 //   pane, cols = pane width - 2, rows = pane height. Selecting
 //   a terminal closes any panel (frame layout) and takes focus
 //   (select focus:true from toggle/create/pick).
-pub fn terminal_pane_size(state: super::State) -> (i64, i64) {
-    let layout = super::layout_of(super::width(state), state);
+pub fn terminal_pane_size(state: State) -> (i64, i64) {
+    let layout = layout_of(width(state.clone()), state);
     (
-        (1).max(super::right_pane_width_at(super::width(state), state) - 2),
-        (1).max(super::height(state) - (if layout.tabs_horizontal { 1 } else { 0 })),
+        (1).max(right_pane_width_at(width(state.clone()), state) - 2),
+        (1).max(height(state.clone()) - (if layout.tabs_horizontal { 1 } else { 0 })),
     )
 }
 
-pub fn open_terminal_pane(id: Option<String>, state: super::State, title: String, cols: i64, rows: i64) -> super::State {
+pub fn open_terminal_pane(id: Option<String>, state: State, title: String, cols: i64, rows: i64) -> State {
     let screen = crate::tui_feature::vt_create((1).max(cols - 2), rows);
     // applyTerminalTheme on mount
-    crate::tui_feature::vt_apply_theme_palette(screen, super::tui(state).theme);
-    super::State {
+    crate::tui_feature::vt_apply_theme_palette(screen, tui(state.clone()).theme);
+    State {
         terminal_active: true,
         terminal_focused: true,
         terminal_title: title,
@@ -560,8 +556,8 @@ pub fn open_terminal_pane(id: Option<String>, state: super::State, title: String
     }
 }
 
-pub fn close_terminal_pane(state: super::State) -> super::State {
-    super::State {
+pub fn close_terminal_pane(state: State) -> State {
+    State {
         terminal_active: false,
         terminal_focused: false,
         terminal_id: None,
@@ -573,15 +569,15 @@ pub fn close_terminal_pane(state: super::State) -> super::State {
     }
 }
 
-pub fn feed_terminal(state: super::State, output: String) -> super::State {
-    match state.terminal_screen {
+pub fn feed_terminal(state: State, output: String) -> State {
+    match state.terminal_screen.clone() {
         Some(screen) => {
             crate::tui_feature::vt_feed(screen, output);
             // checkpoint restore (RIS) reapplies the theme palette
             if crate::tui_feature::vt_palette(screen) == None {
-                crate::tui_feature::vt_apply_theme_palette(screen, super::tui(state).theme);
+                crate::tui_feature::vt_apply_theme_palette(screen, tui(state.clone()).theme);
                 match crate::tui_feature::vt_title(screen) {
-                    Some(title) => super::State { terminal_title: title, ..state },
+                    Some(title) => State { terminal_title: title, ..state },
                     None => state,
                 }
             }
@@ -590,8 +586,8 @@ pub fn feed_terminal(state: super::State, output: String) -> super::State {
     }
 }
 
-pub fn resize_terminal(state: super::State, cols: i64, rows: i64) -> super::State {
-    match state.terminal_screen {
+pub fn resize_terminal(state: State, cols: i64, rows: i64) -> State {
+    match state.terminal_screen.clone() {
         Some(screen) => crate::tui_feature::vt_resize(screen, (1).max(cols - 2), rows),
         None => (),
     }
@@ -599,30 +595,30 @@ pub fn resize_terminal(state: super::State, cols: i64, rows: i64) -> super::Stat
 }
 
 // OSC query replies owed to the pty child
-pub fn drain_terminal_responses(state: super::State) -> String {
-    match state.terminal_screen {
+pub fn drain_terminal_responses(state: State) -> String {
+    match state.terminal_screen.clone() {
         Some(screen) => crate::tui_feature::vt_drain_responses(screen),
         None => "".to_string(),
     }
 }
 
-pub fn set_terminal_failure(state: super::State, failure: Option<String>) -> super::State {
-    super::State { terminal_failure: Some(failure), ..state }
+pub fn set_terminal_failure(state: State, failure: Option<String>) -> State {
+    State { terminal_failure: Some(failure), ..state }
 }
 
-pub fn set_terminal_entries(state: super::State, entries: Vec<super::RtUnknown>) -> super::State {
-    super::State { terminal_entries: entries, ..state }
+pub fn set_terminal_entries(state: State, entries: Vec<(String, String)>) -> State {
+    State { terminal_entries: entries, ..state }
 }
 
 // --- plugins dialog effective entries ---
-pub fn plugin_entries(state: super::State) -> Vec<crate::tui_feature::PluginEntry> {
+pub fn plugin_entries(state: State) -> Vec<crate::tui_feature::PluginEntry> {
     crate::tui_feature::sort_plugin_entries(
         state.screens.plugin_entries.clone()
         .into_iter().map(|entry: crate::tui_feature::PluginEntry| if entry.runtime == crate::tui_feature::Runtime::Tui {
             match entry.id {
-                Some(id) if state.plugin_disabled.contains(&id) => super::RtUnknown { status: "inactive".to_string(), ..entry },
-                Some(id) if state.plugin_enabled.contains(&id) => super::RtUnknown { status: "active".to_string(), ..entry },
-                Some(_) if entry.status == "inactive" && entry.internal => super::RtUnknown { status: "active".to_string(), ..entry },
+                Some(id) if state.plugin_disabled.contains(&id) => crate::tui_feature::PluginEntry { status: "inactive".to_string(), ..entry },
+                Some(id) if state.plugin_enabled.contains(&id) => crate::tui_feature::PluginEntry { status: "active".to_string(), ..entry },
+                Some(_) if entry.status == "inactive" && entry.internal => crate::tui_feature::PluginEntry { status: "active".to_string(), ..entry },
                 _ => entry,
             }
         } else if state.plugin_updating.contains(&entry.key) {
@@ -634,8 +630,8 @@ pub fn plugin_entries(state: super::State) -> Vec<crate::tui_feature::PluginEntr
     )
 }
 
-pub fn visible_plugin_entries(state: super::State) -> Vec<crate::tui_feature::PluginEntry> {
-    crate::tui_feature::visible_plugin_entries(state.plugin_show_internal, super::plugin_entries(state))
+pub fn visible_plugin_entries(state: State) -> Vec<crate::tui_feature::PluginEntry> {
+    crate::tui_feature::visible_plugin_entries(state.plugin_show_internal, plugin_entries(state.clone()))
 }
 
 // plugins.tsx PluginsDialog: DialogSelect, dialog size large,
@@ -656,12 +652,12 @@ pub fn plugin_display_target(entry: crate::tui_feature::PluginEntry) -> String {
 }
 
 pub fn plugin_display_label(entry: crate::tui_feature::PluginEntry) -> String {
-    match entry.id { Some(id) => id, None => super::plugin_display_target(entry) }
+    match entry.id { Some(id) => id, None => plugin_display_target(entry) }
 }
 
-pub fn plugins_dialog(state: super::State, filter: Option<String>, selected: Option<i64>) -> crate::tui_dialog::State {
-    let tui = super::tui(state);
-    let entries = super::visible_plugin_entries(state);
+pub fn plugins_dialog(state: State, filter: Option<String>, selected: Option<i64>) -> crate::tui_dialog::State {
+    let tui = tui(state.clone());
+    let entries = visible_plugin_entries(state.clone());
     let selected =
         match selected { Some(index) => (0).max((index).min((0).max((entries.len() as i64) - 1))), None => 0 };
     let focused = entries.get(selected as usize).cloned();
@@ -669,7 +665,7 @@ pub fn plugins_dialog(state: super::State, filter: Option<String>, selected: Opt
     //     dialog-select.tsx: secondary (check for updates,
     //     show/hide internal) left, primary (view error space,
     //     enable/disable, update, view error enter) right
-    let secondary = super::rt_append(if super::plugin_entries(state)
+    let secondary = rt_append(if plugin_entries(state)
         .into_iter().any(|e: crate::tui_feature::PluginEntry| e.runtime == crate::tui_feature::Runtime::Server && e.package_target != None) {
         vec![
             (
@@ -685,10 +681,10 @@ pub fn plugins_dialog(state: super::State, filter: Option<String>, selected: Opt
             "ctrl+a".to_string(),
         ),
     ]);
-    let primary = super::rt_append(match focused {
+    let primary = rt_append(match focused {
         Some(entry) if entry.runtime == crate::tui_feature::Runtime::Tui && entry.error != None => vec![("view error".to_string(), "space".to_string())],
         _ => vec![],
-    }, super::rt_append(match focused {
+    }, rt_append(match focused {
         Some(entry) if entry.runtime == crate::tui_feature::Runtime::Tui && entry.id != None =>
             vec![
                 (
@@ -697,34 +693,34 @@ pub fn plugins_dialog(state: super::State, filter: Option<String>, selected: Opt
                 ),
             ],
         _ => vec![],
-    }, super::rt_append(match focused {
+    }, rt_append(match focused {
         Some(entry) if crate::tui_feature::plugin_updatable(entry) => vec![("update".to_string(), "ctrl+u".to_string())],
         _ => vec![],
     }, match focused {
         Some(entry) if entry.error != None && entry.runtime != crate::tui_feature::Runtime::Tui => vec![("view error".to_string(), "enter".to_string())],
         _ => vec![],
     })));
-    let footer_actions = super::rt_append(secondary, primary);
+    let footer_actions = rt_append(secondary, primary);
     let options = entries.clone().into_iter().map(|entry: crate::tui_feature::PluginEntry| crate::tui_dialog::make_item(
             entry.key,
-            super::plugin_display_label(entry),
+            plugin_display_label(entry),
             Some(match (entry.version, entry.local && entry.id != None) {
             // local rows name their path: which installed copy
             //             this row is (config vs discovered duplicates are
             //             merged, the kept copy must be identifiable)
             (Some(version), true) =>
                 Some(
-                    format!("{}{}{}{}", "v", crate::tui_feature::display_version(version), " · ", super::plugin_display_target(entry)),
+                    format!("{}{}{}{}", "v", crate::tui_feature::display_version(version), " · ", plugin_display_target(entry)),
                 ),
             (Some(version), false) => Some(format!("{}{}", "v", crate::tui_feature::display_version(version))),
-            (None, true) => Some(super::plugin_display_target(entry)),
+            (None, true) => Some(plugin_display_target(entry)),
             (None, false) => None,
         }),
             format!("{}{}", match entry.runtime {
             crate::tui_feature::Runtime::Tui => "TUI".to_string(),
             crate::tui_feature::Runtime::Server => "Server".to_string(),
         }, if entry.status == "failed" { " · Failed".to_string() } else { " · Available".to_string() }),
-            super::plugin_display_target(entry),
+            plugin_display_target(entry),
             Some(if entry.updating { Some("updating".to_string()) } else { crate::tui_feature::plugin_footer(entry) }),
             entry.status == "failed",
             entry.outdated && entry.status != "failed",
@@ -742,16 +738,16 @@ pub fn plugins_dialog(state: super::State, filter: Option<String>, selected: Opt
     let dialog = crate::tui_dialog::create(
         tui.theme,
         tui.color_enabled,
-        crate::tui_dialog::Commands,
+        crate::tui_dialog::Kind::Commands,
         crate::i18n::tr("Plugins".to_string()),
         crate::i18n::tr("Search".to_string()),
-        crate::tui_dialog::Large,
-        super::new_designs(state),
+        crate::tui_dialog::Size::Large,
+        new_designs(state.clone()),
         footer_actions,
         (secondary.len() as i64),
         options,
     );
-    crate::tui_dialog::TuiDialog {
+    crate::tui_dialog::State {
         filter: filter.clone().unwrap_or("".to_string()),
         selected: selected,
         navigated: selected != 0 || filter != None,
@@ -759,10 +755,10 @@ pub fn plugins_dialog(state: super::State, filter: Option<String>, selected: Opt
     }
 }
 
-pub fn open_plugins_dialog(selected: Option<i64>, state: super::State) -> super::State {
-    let state = super::State { plugin_detail: None, plugin_selected: selected.clone().unwrap_or(0), ..state };
-    super::State {
-        dialog: Some((super::DialogKind::Plugins_list, super::plugins_dialog(state, selected, ()))),
+pub fn open_plugins_dialog(selected: Option<i64>, state: State) -> State {
+    let state = State { plugin_detail: None, plugin_selected: selected.clone().unwrap_or(0), ..state };
+    State {
+        dialog: Some((DialogKind::Plugins_list, plugins_dialog(state, selected, ()))),
         panel: None,
         footer_hover: None,
         ..state

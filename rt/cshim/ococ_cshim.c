@@ -1,0 +1,418 @@
+/* ococrt C shim implementation. See ococ_cshim.h for the contract.
+ * Linux/POSIX only in this slice; anything unavailable returns
+ * -ENOSYS loudly instead of faking success. */
+#define _GNU_SOURCE
+#include "ococ_cshim.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <pty.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+
+extern char **environ;
+
+static int neg_errno(void) { return errno ? -errno : -EIO; }
+
+static int set_cloexec_fd(int fd) {
+  int flags = fcntl(fd, F_GETFD);
+  if (flags < 0) return -1;
+  return fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+}
+
+/* Child-side: report errno to the parent, then die. */
+static void child_fail(int errpipe_w, int err) {
+  ssize_t ignored = write(errpipe_w, &err, sizeof(err));
+  (void)ignored;
+  _exit(127);
+}
+
+/* Parent-side: read the error pipe. 0 = exec succeeded (EOF),
+ * otherwise the child's errno. */
+static int read_child_error(int errpipe_r) {
+  int err = 0;
+  size_t got = 0;
+  char *p = (char *)&err;
+  while (got < sizeof(err)) {
+    ssize_t n = read(errpipe_r, p + got, sizeof(err) - got);
+    if (n == 0) break; /* EOF: exec closed the pipe */
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return errno;
+    }
+    got += (size_t)n;
+  }
+  return got == sizeof(err) ? err : 0;
+}
+
+struct stdio_plan {
+  int mode;
+  int given_fd;
+  int parent_end; /* pipe end kept by parent, -1 if none */
+  int child_end;  /* pipe end dup2'ed in child, -1 if none */
+};
+
+static int plan_stdio(struct stdio_plan *plan, int mode, int given_fd,
+                      int is_stdin) {
+  plan->mode = mode;
+  plan->given_fd = given_fd;
+  plan->parent_end = -1;
+  plan->child_end = -1;
+  if (mode == OCSH_PIPE) {
+    int fds[2];
+    if (pipe(fds) != 0) return neg_errno();
+    /* Parent reads stdout/stderr, writes stdin. */
+    plan->parent_end = is_stdin ? fds[1] : fds[0];
+    plan->child_end = is_stdin ? fds[0] : fds[1];
+    set_cloexec_fd(plan->parent_end);
+    set_cloexec_fd(plan->child_end);
+  } else if (mode != OCSH_INHERIT && mode != OCSH_FD && mode != OCSH_NULL) {
+    return -EINVAL;
+  }
+  return 0;
+}
+
+static void close_plan_parent(struct stdio_plan *plan) {
+  if (plan->parent_end >= 0) close(plan->parent_end);
+  plan->parent_end = -1;
+}
+
+/* Child-side stdio setup; dies via child_fail on error. */
+static void child_stdio(struct stdio_plan *plan, int target, int is_stdin,
+                        int errpipe_w) {
+  int src = -1;
+  if (plan->mode == OCSH_INHERIT) return;
+  if (plan->mode == OCSH_PIPE) src = plan->child_end;
+  if (plan->mode == OCSH_FD) src = plan->given_fd;
+  if (plan->mode == OCSH_NULL) {
+    src = open("/dev/null", is_stdin ? O_RDONLY : O_WRONLY);
+    if (src < 0) child_fail(errpipe_w, errno);
+  }
+  if (src != target) {
+    if (dup2(src, target) < 0) child_fail(errpipe_w, errno);
+    close(src);
+  }
+}
+
+int ocsh_spawn(const char *const *argv, const char *const *envp,
+               const char *cwd, int stdin_mode, int stdout_mode,
+               int stderr_mode, int stdin_fd, int stdout_fd,
+               int stderr_fd, int *out_pid, int *parent_stdin,
+               int *parent_stdout, int *parent_stderr) {
+  if (!argv || !argv[0] || !out_pid) return -EINVAL;
+  struct stdio_plan plans[3];
+  int modes[3] = {stdin_mode, stdout_mode, stderr_mode};
+  int givens[3] = {stdin_fd, stdout_fd, stderr_fd};
+  for (int i = 0; i < 3; i++) {
+    int rc = plan_stdio(&plans[i], modes[i], givens[i], i == 0);
+    if (rc != 0) {
+      for (int j = 0; j < i; j++) {
+        close_plan_parent(&plans[j]);
+        if (plans[j].child_end >= 0) close(plans[j].child_end);
+      }
+      return rc;
+    }
+  }
+  int errpipe[2];
+  if (pipe(errpipe) != 0) {
+    int rc = neg_errno();
+    for (int i = 0; i < 3; i++) {
+      close_plan_parent(&plans[i]);
+      if (plans[i].child_end >= 0) close(plans[i].child_end);
+    }
+    return rc;
+  }
+  set_cloexec_fd(errpipe[0]);
+  set_cloexec_fd(errpipe[1]); /* EOF on successful exec */
+
+  pid_t pid = fork();
+  if (pid < 0) {
+    int rc = neg_errno();
+    close(errpipe[0]);
+    close(errpipe[1]);
+    for (int i = 0; i < 3; i++) {
+      close_plan_parent(&plans[i]);
+      if (plans[i].child_end >= 0) close(plans[i].child_end);
+    }
+    return rc;
+  }
+  if (pid == 0) {
+    close(errpipe[0]);
+    signal(SIGPIPE, SIG_DFL);
+    for (int i = 0; i < 3; i++) {
+      if (plans[i].parent_end >= 0) close(plans[i].parent_end);
+      child_stdio(&plans[i], i, i == 0, errpipe[1]);
+    }
+    if (cwd && cwd[0] != '\0' && chdir(cwd) != 0)
+      child_fail(errpipe[1], errno);
+    if (envp) environ = (char **)envp;
+    execvp(argv[0], (char *const *)argv);
+    child_fail(errpipe[1], errno);
+  }
+  close(errpipe[1]);
+  for (int i = 0; i < 3; i++)
+    if (plans[i].child_end >= 0) close(plans[i].child_end);
+  int child_err = read_child_error(errpipe[0]);
+  close(errpipe[0]);
+  if (child_err != 0) {
+    int status;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    for (int i = 0; i < 3; i++) close_plan_parent(&plans[i]);
+    return -child_err;
+  }
+  *out_pid = (int)pid;
+  if (parent_stdin) *parent_stdin = plans[0].parent_end;
+  if (parent_stdout) *parent_stdout = plans[1].parent_end;
+  if (parent_stderr) *parent_stderr = plans[2].parent_end;
+  return 0;
+}
+
+int ocsh_wait(int pid, int options, int *kind, int *code) {
+  if (!kind || !code) return -EINVAL;
+  int status;
+  pid_t r;
+  do {
+    r = waitpid((pid_t)pid, &status, options);
+  } while (r < 0 && errno == EINTR);
+  if (r < 0) return neg_errno();
+  if (r == 0) { /* WNOHANG, no state change */
+    *kind = -1;
+    *code = 0;
+    return 0;
+  }
+  if (WIFEXITED(status)) {
+    *kind = 0;
+    *code = WEXITSTATUS(status);
+  } else if (WIFSIGNALED(status)) {
+    *kind = 1;
+    *code = WTERMSIG(status);
+  } else if (WIFSTOPPED(status)) {
+    *kind = 2;
+    *code = WSTOPSIG(status);
+  } else if (WIFCONTINUED(status)) {
+    *kind = 3;
+    *code = 0;
+  } else {
+    return -EIO;
+  }
+  return 0;
+}
+
+int ocsh_kill(int pid, int sig) {
+  return kill((pid_t)pid, sig) == 0 ? 0 : neg_errno();
+}
+
+int ocsh_pipe(int *read_fd, int *write_fd) {
+  if (!read_fd || !write_fd) return -EINVAL;
+  int fds[2];
+  if (pipe(fds) != 0) return neg_errno();
+  set_cloexec_fd(fds[0]);
+  set_cloexec_fd(fds[1]);
+  *read_fd = fds[0];
+  *write_fd = fds[1];
+  return 0;
+}
+
+int ocsh_dup2(int old_fd, int new_fd) {
+  return dup2(old_fd, new_fd) < 0 ? neg_errno() : 0;
+}
+
+int ocsh_close(int fd) { return close(fd) == 0 ? 0 : neg_errno(); }
+
+int ocsh_set_cloexec(int fd, int on) {
+  int flags = fcntl(fd, F_GETFD);
+  if (flags < 0) return neg_errno();
+  flags = on ? (flags | FD_CLOEXEC) : (flags & ~FD_CLOEXEC);
+  return fcntl(fd, F_SETFD, flags) < 0 ? neg_errno() : 0;
+}
+
+int ocsh_set_nonblock(int fd, int on) {
+  int flags = fcntl(fd, F_GETFL);
+  if (flags < 0) return neg_errno();
+  flags = on ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
+  return fcntl(fd, F_SETFL, flags) < 0 ? neg_errno() : 0;
+}
+
+int ocsh_pty_spawn(const char *const *argv, const char *const *envp,
+                   const char *cwd, int cols, int rows, int *out_pid,
+                   int *out_master) {
+  if (!argv || !argv[0] || !out_pid || !out_master) return -EINVAL;
+  int errpipe[2];
+  if (pipe(errpipe) != 0) return neg_errno();
+  set_cloexec_fd(errpipe[0]);
+  set_cloexec_fd(errpipe[1]);
+  struct winsize ws;
+  memset(&ws, 0, sizeof(ws));
+  ws.ws_col = (unsigned short)cols;
+  ws.ws_row = (unsigned short)rows;
+  int master = -1;
+  pid_t pid = forkpty(&master, NULL, NULL, &ws);
+  if (pid < 0) {
+    int rc = neg_errno();
+    close(errpipe[0]);
+    close(errpipe[1]);
+    return rc;
+  }
+  if (pid == 0) {
+    close(errpipe[0]);
+    signal(SIGPIPE, SIG_DFL);
+    if (cwd && cwd[0] != '\0' && chdir(cwd) != 0)
+      child_fail(errpipe[1], errno);
+    if (envp) environ = (char **)envp;
+    execvp(argv[0], (char *const *)argv);
+    child_fail(errpipe[1], errno);
+  }
+  close(errpipe[1]);
+  set_cloexec_fd(master);
+  int child_err = read_child_error(errpipe[0]);
+  close(errpipe[0]);
+  if (child_err != 0) {
+    int status;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    close(master);
+    return -child_err;
+  }
+  *out_pid = (int)pid;
+  *out_master = master;
+  return 0;
+}
+
+int ocsh_pty_open(int *out_master, int *out_slave, int cols, int rows) {
+  if (!out_master || !out_slave) return -EINVAL;
+  struct winsize ws;
+  memset(&ws, 0, sizeof(ws));
+  ws.ws_col = (unsigned short)cols;
+  ws.ws_row = (unsigned short)rows;
+  int master = -1, slave = -1;
+  if (openpty(&master, &slave, NULL, NULL, &ws) != 0) return neg_errno();
+  set_cloexec_fd(master);
+  set_cloexec_fd(slave);
+  *out_master = master;
+  *out_slave = slave;
+  return 0;
+}
+
+int ocsh_winsize_set(int fd, int cols, int rows) {
+  struct winsize ws;
+  memset(&ws, 0, sizeof(ws));
+  ws.ws_col = (unsigned short)cols;
+  ws.ws_row = (unsigned short)rows;
+  return ioctl(fd, TIOCSWINSZ, &ws) == 0 ? 0 : neg_errno();
+}
+
+int ocsh_winsize_get(int fd, int *cols, int *rows) {
+  if (!cols || !rows) return -EINVAL;
+  struct winsize ws;
+  memset(&ws, 0, sizeof(ws));
+  if (ioctl(fd, TIOCGWINSZ, &ws) != 0) return neg_errno();
+  *cols = ws.ws_col;
+  *rows = ws.ws_row;
+  return 0;
+}
+
+int ocsh_termios_size(void) { return (int)sizeof(struct termios); }
+
+int ocsh_term_raw(int fd, void *saved, size_t cap) {
+  if (!saved || cap < sizeof(struct termios)) return -EINVAL;
+  struct termios cur;
+  if (tcgetattr(fd, &cur) != 0) return neg_errno();
+  memcpy(saved, &cur, sizeof(cur));
+  struct termios raw = cur;
+  cfmakeraw(&raw);
+  if (tcsetattr(fd, TCSANOW, &raw) != 0) return neg_errno();
+  return 0;
+}
+
+int ocsh_term_restore(int fd, const void *saved) {
+  if (!saved) return -EINVAL;
+  struct termios tio;
+  memcpy(&tio, saved, sizeof(tio));
+  return tcsetattr(fd, TCSANOW, &tio) == 0 ? 0 : neg_errno();
+}
+
+int ocsh_isatty(int fd) {
+  errno = 0;
+  int r = isatty(fd);
+  if (r == 1) return 1;
+  return errno ? -errno : 0;
+}
+
+static int install_disposition(int sig, void (*handler)(int)) {
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_handler = handler;
+  sigemptyset(&sa.sa_mask);
+  return sigaction(sig, &sa, NULL) == 0 ? 0 : neg_errno();
+}
+
+int ocsh_signal_ignore(int sig) { return install_disposition(sig, SIG_IGN); }
+int ocsh_signal_default(int sig) { return install_disposition(sig, SIG_DFL); }
+
+/* Terminal restore on signals: same shape as lib/term_stubs.c. */
+static char restore_seq[256];
+static size_t restore_len = 0;
+static volatile sig_atomic_t restore_active = 0;
+static pid_t restore_owner = 0;
+static struct termios saved_termios;
+static int have_termios = 0;
+
+static void restore_handler(int sig) {
+  if (restore_active && getpid() == restore_owner) {
+    restore_active = 0;
+    if (restore_len > 0) {
+      ssize_t ignored = write(STDOUT_FILENO, restore_seq, restore_len);
+      (void)ignored;
+    }
+    if (have_termios) tcsetattr(STDIN_FILENO, TCSANOW, &saved_termios);
+  }
+  signal(sig, SIG_DFL);
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, sig);
+  sigprocmask(SIG_UNBLOCK, &set, NULL);
+  raise(sig);
+  _exit(128 + sig);
+}
+
+int ocsh_term_restore_install(const char *seq, size_t len) {
+  if (!seq && len > 0) return -EINVAL;
+  if (len >= sizeof(restore_seq)) len = sizeof(restore_seq) - 1;
+  if (len > 0) memcpy(restore_seq, seq, len);
+  restore_len = len;
+  restore_owner = getpid();
+  have_termios = tcgetattr(STDIN_FILENO, &saved_termios) == 0;
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_handler = restore_handler;
+  sigemptyset(&sa.sa_mask);
+  int sigs[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT,
+                SIGSEGV, SIGABRT, SIGBUS, SIGFPE};
+  for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) {
+    if (sigaction(sigs[i], &sa, NULL) != 0) return neg_errno();
+  }
+  return 0;
+}
+
+int ocsh_term_restore_set_active(int active) {
+  restore_active = active ? 1 : 0;
+  return 0;
+}
+
+int ocsh_strerror(int err, char *buf, size_t cap) {
+  if (!buf || cap == 0) return -EINVAL;
+  const char *msg = strerror(err < 0 ? -err : err);
+  size_t len = strlen(msg);
+  if (len >= cap) len = cap - 1;
+  memcpy(buf, msg, len);
+  buf[len] = '\0';
+  return 0;
+}

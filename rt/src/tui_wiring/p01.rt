@@ -434,10 +434,10 @@ pub fn empty_data() -> Data { Data { models: Vec::new(), models_loading: false, 
         agent_colors: Vec::new(), agent_models: Vec::new(), config_model: None, sessions: Vec::new(), session_all_projects: false,
         session_pinned: Vec::new(), session_tabs_enabled: true, candidates: crate::tui_input::no_candidates,
         commands: crate::tui_dialog::default_commands, themes: crate::tui_themes::empty_registry, theme_name: "opencode",
-        theme_mode: crate::tui_theme::TuiTheme::Dark, screens: crate::tui_screens::default_data, usage_lines: Vec::new(),
-        usage_view: crate::tui_dialogs::TuiDialogs::Usage_lines_view(Vec::new()), settings_stored: ((| _: String /* RT-TODO: param type */ | {
+        theme_mode: crate::tui_theme::Mode::Dark, screens: crate::tui_screens::default_data, usage_lines: Vec::new(),
+        usage_view: crate::tui_dialogs::UsageView::Usage_lines_view(Vec::new()), settings_stored: ((| _: String /* RT-TODO: param type */ | {
                 None
-            })), integrations: Vec::new(), mcp_servers: Vec::new(), plugin_failed: 0, skills: crate::tui_dialogs::TuiDialogs::Loaded(Vec::new()),
+            })), integrations: Vec::new(), mcp_servers: Vec::new(), plugin_failed: 0, skills: crate::tui_dialogs::SkillLoad::Loaded(Vec::new()),
         debug_entries: Vec::new(), model_variants: Vec::new(), context_limits: Vec::new(), cache_support: Vec::new(),
         plugin_commands: Vec::new(), workspace_name: None, default_model: None, goal: None, built_at: 0.0
     }
@@ -691,7 +691,7 @@ pub fn agents_of_registry(mut registry: String /* RT-TODO: param type */) {
 // local.rs primary(): mode is not Subagent, hidden included;
 // agent() keeps a hidden primary in use outside the list
 pub fn primary_agents_of_registry(mut registry: String /* RT-TODO: param type */) {
-    list_filter_map(((| mut agent: crate::agent::Info | { if (agent.mode == crate::agent::Agent::Subagent) {
+    list_filter_map(((| mut agent: crate::agent::Info | { if (agent.mode == crate::agent::Mode::Subagent) {
                 None
             }  else { Some(agent.id)
             }
@@ -721,7 +721,7 @@ pub fn agent_models_of_registry(mut registry: String /* RT-TODO: param type */) 
 // autocomplete.tsx @agent candidates: subagent + all agents
 // (!hidden && mode !== "primary"), shown as @id, no description
 pub fn mention_agents_of_registry(mut registry: String /* RT-TODO: param type */) {
-    list_filter_map(((| mut agent: crate::agent::Info | { if (agent.hidden || (agent.mode == crate::agent::Agent::Primary)) {
+    list_filter_map(((| mut agent: crate::agent::Info | { if (agent.hidden || (agent.mode == crate::agent::Mode::Primary)) {
                 None
             }  else { Some((agent.id, None))
             }
@@ -787,7 +787,7 @@ pub fn session_entry_of(mut directory: Option<String> /* RT-TODO: param type */,
                                 list_map(((| _: String /* RT-TODO: param type */ | {
                                         ".."
                                     })), (string_split_on_char('/', subpath)));
-                                crate::codemode_path::resolve(crate::codemode_path::CodemodePath::Posix, current,
+                                crate::codemode_path::resolve(crate::codemode_path::Flavor::Posix, current,
                                     (cons(session.location.directory, ups)))
                             }
                         }, _ => { session.location.directory
@@ -796,11 +796,11 @@ pub fn session_entry_of(mut directory: Option<String> /* RT-TODO: param type */,
                                 (match lookup(session.projectID) {
                                     None => { None
                                     }, Some((_, canonical)) => {
-                                        { let mut relative = crate::codemode_path::relative(crate::codemode_path::CodemodePath::Posix,
+                                        { let mut relative = crate::codemode_path::relative(crate::codemode_path::Flavor::Posix,
                                             current, canonical, root); if ((((string_length(relative) >= 2) && (string_sub(relative,
-                                            0, 2) == ".."))) || crate::codemode_path::is_absolute(crate::codemode_path::CodemodePath::Posix,
+                                            0, 2) == ".."))) || crate::codemode_path::is_absolute(crate::codemode_path::Flavor::Posix,
                                             relative)) { Some((/* Locale.truncate counts UTF-16 units; a byte cut split CJK basenames mid-character */ crate::tui_dialog::truncate_chars(25,
-                                            (crate::codemode_path::basename(crate::codemode_path::CodemodePath::Posix,
+                                            (crate::codemode_path::basename(crate::codemode_path::Flavor::Posix,
                                             relative)))))
                                             }  else { None
                                             }

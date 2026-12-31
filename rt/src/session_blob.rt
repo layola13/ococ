@@ -35,7 +35,7 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
-use crate::message::{AssistantContent, Json, Message, ToolContent, ToolState};
+use crate::message::{AssistantContent, Json, T as Message, ToolContent, ToolState};
 
 #[derive(Clone, Drop)]
 pub struct Blob {
@@ -69,7 +69,11 @@ pub fn hash_of_ref(uri: &str) -> Option<String> {
 }
 
 pub fn hash_of_bytes(bytes: &[u8]) -> String {
-    crate::provider_bedrock::sha256_hex(bytes)
+    // OCaml string is bytes; sha256_hex takes &str. The byte
+    // string is carried verbatim (sha256 reads bytes only).
+    crate::provider_bedrock::sha256_hex(unsafe {
+        std::str::from_utf8_unchecked(bytes)
+    })
 }
 
 fn concat(dir: &str, name: &str) -> String {

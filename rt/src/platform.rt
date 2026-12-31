@@ -8,3 +8,8 @@ pub mod p03;
 pub use p03::*;
 pub mod p04;
 pub use p04::*;
+pub use p01::{android, ca, paths, which};
+pub use p02::process;
+pub use p03::{terminal, shell};
+pub use p04::deps;
+pub use p04::{git, open, clipboard};

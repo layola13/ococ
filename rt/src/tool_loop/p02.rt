@@ -1,968 +1,596 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 02 of tool_loop
-use super::{p01::*, p03::*, p04::*};
 
-pub fn execute_read<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let path = req_string decoder "path" ;
-      let offset = opt_int decoder "offset" ;
-      let limit = opt_int , 0 decoder "limit" ;
-      (match
-         finish_decode call.name input decoder (||
-             { crate::tool_read::path, offset, limit })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_read::permission_request) =
-             authorize context call , request.action
-               , request.resources , (Some(request.save))
-           ;
-           // skill:// reads resolve through the same registry as
-// the skill tool; only virtual skills are readable.
-           let skill_lookup id =
-             match context.skill_resolve {
-             None => None,
-             Some(resolve) => (
-                 match resolve id {
-                 | Ok(Some(skill))
-                   if /*RT-TODO guard*/ crate::string::length(skill.crate)::instructions::path >= 8
-                        && crate::string::sub(skill.crate)::instructions::path 0 8
-                           = "skill://" ->
-                     Some
-                       {
-                         crate::tool_read::skill_id = skill.id;
-                         approval_resources:  [ skill.id ];
-                         approval_save:  [ skill.id ];
-                         manifest:  skill.content;
-                         files:  skill.files;
-                       }
-                 _ => None),
-                 },
-             }
-           ;
-           match
-             crate::tool_read::execute , context.cwd authorize skill_lookup
-               , (|resource|
-                 allows context , "read" , [ resource ])
-               /*RT-TODO opt-label*/ discover: context.instruction_discover
-               , context.codemode tool_input
-           /*RT-TODO with*/
-           Err(message) => failed call "tool.execution" message
-           Ok(result) =>
-               let content =
-                 match result.output {
-                 crate::tool_read::media { mime, name, bytes, _ } =>
-                     // tool.ts normalizeImages: image file content goes
-// through Image.normalize; ResizerUnavailable keeps
-// the original, Decode/Size drop the image with an
-// omission note. Non-image media passes through.
-                     let text =
-                       crate::message::tool_text
-                         {
-                           text: 
-                             crate::tool_read::to_model_content , result.path offset
-                               result.output;
-                         }
-                     ;
-                     let file mime bytes =
-                       crate::message::tool_file
-                         {
-                           uri: 
-                             "data:"  /*RT-TODO concat*/ +  mime  /*RT-TODO concat*/ +  ";base64,"  /*RT-TODO concat*/ +  base64_encode bytes;
-                           mime;
-                           // toModelContent names the file by the
-// path as written, not the basename.
-                           name:  Some(result.path);
-                         }
-                     ;
-                     if
-                       crate::string::length(mime) >= 6
-                       && crate::string::sub(mime, 0, 6) = "image/"
-                     {
-                       match
-                         crate::image_resize::normalize_bytes
-                           , crate::image_resize::default_limits , name
-                           mime bytes
-                       /*RT-TODO with*/
-                       Ok((mime, bytes)) => [ text, file mime bytes ]
-                       Err crate::image_resize::resizer_unavailable =>
-                           [ text, file mime bytes ]
-                       Err(error) =>
-                           [
-                             text,
-                             crate::message::tool_text
-                               {
-                                 text: 
-                                   crate::image_resize::omitted_note , 1 error,
-                               },
-                           ]
-                     } else { [ text, file mime bytes ],
-                 _ =>
-                     text_content
-                       (crate::tool_read::to_model_content , result.path offset result.output),
-                 }
-               ;
-               let output =
-                 match result.output {
-                 crate::tool_read::text { offset, next, content, _ } =>
-                     crate::message::object
-                       ([ ("type_", crate::message::string("text")),
-                          ("offset", crate::message::int(offset)),
-                          ("content", crate::message::string(content)) ]
-                        /*RT-TODO append*/ + opt_field "next" (crate::option::map((|n| crate::message::int(n)), next))),
-                 crate::tool_read::directory { next, entries } =>
-                     crate::message::object
-                       ([ ("type_", crate::message::string("directory")),
-                          ( "entries",
-                            crate::message::array
-                              (crate::list::map((|e| crate::message::string(e)), entries)) ) ]
-                        /*RT-TODO append*/ + opt_field "next" (crate::option::map((|n| crate::message::int(n)), next))),
-                 crate::tool_read::media { mime, name, uri, _ } =>
-                     crate::message::object
-                       [
-                         ("type_", crate::message::string("media")),
-                         ("uri", crate::message::string(uri)),
-                         ("mime", crate::message::string(mime)),
-                         ("name", crate::message::string(name)),
-                       ],
-                 }
-               ;
-               settle call
-                 (Completed
-                    {
-                      content;
-                      metadata: 
-                        Some [ ("truncated", crate::message::bool(result.truncated)) ];
-                      output:  Some(output);
-                    }))),
-}}
+pub use super::p01::*;
 
+// ---------- permission authorize wiring ----------
 
+// OCaml raises Blocked_call / Corrected_call / Declined_call /
+// Interrupted_call; this port returns them as values.
+#[derive(Clone, Drop)]
+pub enum AuthorizeError {
+    Blocked(crate::permission::Blocked),
+    Corrected(String),
+    Declined,
+    Interrupted,
 }
-pub fn execute_glob<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  let signature = expected_input_signature context call.name ;
-  match decoder_of signature call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let pattern = req_string decoder "pattern" ;
-      let path = opt_string decoder "path" ;
-      let hidden = opt_bool decoder "hidden" ;
-      let limit =
-        opt_int , 1 , "Expected a value greater than or equal to 1" decoder
-          "limit"
-      ;
-      (match
-         finish_decode signature call.name input decoder (||
-             { crate::tool_glob::pattern, path, hidden, limit })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_glob::permission_request) =
-             authorize_with_metadata context call , request.action
-               , request.resources , Vec::new()
-               , request.metadata , request.save ()
-           ;
-           match
-             crate::tool_glob::execute , context.location
-               , context.project_directory , context.cwd
-               authorize tool_input
-           /*RT-TODO with*/
-           Err(message) => failed call "tool.execution" message
-           Ok(result) =>
-               settle call
-                 (Completed
-                    {
-                      content: 
-                        text_content
-                          (crate::tool_glob::to_model_content , context.location
-                             result.entries result.truncated);
-                      metadata: 
-                        Some
-                          [
-                            ("count", crate::message::int(result.count)),
-                            ("truncated", crate::message::bool(result.truncated)),
-                          ];
-                      output: 
-                        Some
-                          (crate::message::array
-                             (crate::list::map
-                                (|entry, :, crate::tool_glob::entry|
-                                  crate::message::object
-                                    [
-                                      ("path", crate::message::string(entry.path)),
-                                      ("type_", crate::message::string(entry.entry_type)),
-                                    ])
-                                result.entries));
-                    }))),
-}}
 
-
-pub fn execute_grep<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  let signature = expected_input_signature context call.name ;
-  match decoder_of signature call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let pattern = req_string decoder "pattern" ;
-      if pattern = "" && decoder.issues = Vec::new() {
-        issue decoder "pattern" "Pattern must not be empty";
-      let path = opt_string decoder "path" ;
-      let include_ = opt_string decoder "include" ;
-      let literal = opt_bool decoder "literal" ;
-      let case_sensitive = opt_bool decoder "caseSensitive" ;
-      let limit =
-        opt_int , 1 , "Expected a value greater than or equal to 1" decoder
-          "limit"
-      ;
-      (match
-         finish_decode signature call.name input decoder (||
-             {
-               crate::tool_grep::pattern;
-               path;
-               include_;
-               literal;
-               case_sensitive;
-               limit;
-             })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_grep::permission_request) =
-             authorize_with_metadata context call , request.action
-               , request.resources , Vec::new()
-               , request.metadata , request.save ()
-           ;
-           match
-             crate::tool_grep::execute
-               /*RT-TODO opt-label*/ max_bytes: 
-                 (crate::option::map
-                    (|output, :, crate::tool_output::t| output.limits.max_bytes)
-                    context.tool_output)
-               , context.location
-               , context.project_directory , context.cwd
-               authorize tool_input
-           /*RT-TODO with*/
-           Err(message) => failed call "tool.execution" message
-           Ok(result) =>
-               settle call
-                 (Completed
-                    {
-                      content:  text_content result.content,
-                      metadata: 
-                        Some
-                          [
-                            ("matches", crate::message::int(result.count)),
-                            ("truncated", crate::message::bool(result.truncated)),
-                          ];
-                      output: 
-                        Some
-                          (crate::message::array
-                             (crate::list::map
-                                (|match, :, crate::tool_grep::match|
-                                  crate::message::object
-                                    [
-                                      ( "entry",
-                                        crate::message::object
-                                          [
-                                            ( "path",
-                                              crate::message::string(match.entry_path) ),
-                                            ( "type_",
-                                              crate::message::string(match.entry_type) ),
-                                          ] ),
-                                      ("line", crate::message::int(match.line)),
-                                      ("offset", crate::message::int(match.offset)),
-                                      ("text", crate::message::string(match.text)),
-                                      ( "submatches",
-                                        crate::message::array
-                                          (crate::list::map
-                                             (|sub, :, crate::tool_grep::submatch|
-                                               crate::message::object
-                                                 [
-                                                   ("text", crate::message::string(sub.text)),
-                                                   ("start", crate::message::int(sub.start)),
-                                                   ("end", crate::message::int(sub.end_)),
-                                                 ])
-                                             match.submatches) ),
-                                    ])
-                                result.matches));
-                    }))),
-}}
-
-
-}
-pub fn execute_edit<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let path = req_string decoder "path" ;
-      let old_string = req_string decoder "oldString" ;
-      let new_string = req_string decoder "newString" ;
-      let replace_all =
-        crate::option::value((opt_bool decoder "replaceAll")) , false
-      ;
-      (match
-         finish_decode call.name input decoder (||
-             { crate::tool_edit::edit::path, old_string, new_string, replace_all })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_edit::permission_request) =
-             authorize_with_metadata context call , request.action
-               , request.resources , Vec::new()
-               /*RT-TODO opt-label*/ files: 
-                 (crate::option::map
-                    (|files|
-                      crate::message::array((crate::list::map(diff_json, files))))
-                    request.files)
-               , (Some(request.save)) ()
-           ;
-           let target = crate::tool_edit::resolve_target , context.cwd path ;
-           let allows_read =
-             allows context , "read" , [ target.resource ]
-           ;
-           match
-             crate::tool_edit::edit::execute , context.cwd authorize allows_read
-               , (format_file context) tool_input
-           /*RT-TODO with*/
-           Err(message) => failed call "tool.execution" message
-           Ok(result) =>
-               settle call
-                 (Completed
-                    {
-                      content:  text_content result.output,
-                      metadata: 
-                        Some
-                          [
-                            ( "files",
-                              crate::message::array [ diff_json result.diff ] ),
-                          ];
-                      output:  Some(crate::message::string(result.output));
-                    }))),
-}}
-
-
-pub fn execute_write<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let path = req_string decoder "path" ;
-      let content = req_string decoder "content" ;
-      (match
-         finish_decode call.name input decoder (||
-             { crate::tool_edit::write::path, content })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_edit::permission_request) =
-             authorize_with_metadata context call , request.action
-               , request.resources , Vec::new()
-               /*RT-TODO opt-label*/ files: 
-                 (crate::option::map
-                    (|files|
-                      crate::message::array((crate::list::map(diff_json, files))))
-                    request.files)
-               , (Some(request.save)) ()
-           ;
-           match
-             crate::tool_edit::write::execute , context.cwd authorize
-               , (format_file context) tool_input
-           /*RT-TODO with*/
-           Err(message) => failed call "tool.execution" message
-           Ok(result) =>
-               settle call
-                 (Completed
-                    {
-                      content:  text_content result.output,
-                      metadata:  None,
-                      output:  Some(crate::message::string(result.output)),
-                    }))),
-}}
-
-
-pub fn execute_patch<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let patch_text = req_string decoder "patchText" ;
-      (match
-         finish_decode call.name input decoder (||
-             { crate::tool_patch::patch_text })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_edit::permission_request) =
-             authorize_with_metadata context call , request.action
-               , request.resources
-               , 
-                 (match request.metadata {
-                  Some(metadata) => metadata,
-                  None =>
-                      // The edit assert carries {filepath, diff,
-// files}; an external assert without its own
-// metadata carries none.
-                      if request.action != "edit" { Vec::new()
-                      } else {
-                        [
-                          ("filepath", crate::string::concat(", ", request.resources)),
-                          ( "diff",
-                            match request.files {
-                            Some(files) =>
-                                crate::string::concat("")
-                                  (crate::list::map
-                                     (|f, :, crate::tool_edit::file_diff|
-                                       f.patch  /*RT-TODO concat*/ +  "\n")
-                                     files),
-                            None => "" ),
+// Permission.assert: deny is Blocked (model-visible), ask goes
+// to the caller, reject without feedback is the Declined defect
+// tunnel, reject with feedback is Corrected (model-visible).
+// Returning here keeps the leaf tools' own "Permission denied"
+// strings from replacing the policy settlement, matching
+// tool/runtime.ts settleError unwrapping.
+pub fn authorize_with_metadata_locked(
+    context: &Context,
+    call: &Call,
+    action: &str,
+    resources: Vec<String>,
+    metadata: Vec<(String, String)>,
+    metadata_json: Option<Vec<(String, crate::message::Json)>>,
+    files: Option<crate::message::Json>,
+    save: Option<Vec<String>>,
+) -> Result<bool, AuthorizeError> {
+    if *context.declined.lock() {
+        return Err(AuthorizeError::Interrupted);
+    }
+    let source = context.message_id.as_ref().map(|message_id| {
+        crate::permission::Source {
+            message_id: message_id.clone(),
+            id: call.id.clone(),
+        }
+    });
+    let request = crate::permission::make_request(
+        None,
+        save,
+        source,
+        None,
+        context.permission_scope.clone(),
+        None,
+        Some(metadata),
+        metadata_json,
+        Some(call.name.clone()),
+        Some(call.input.clone()),
+        files,
+        context.session_id.clone(),
+        action.to_string(),
+        resources,
+    );
+    let saved = context.saved.lock().clone();
+    match crate::permission::decide(
+        None,
+        context.unattended.as_ref(),
+        &(context.managed)(),
+        &context.policy,
+        &saved,
+        &request,
+    ) {
+        crate::permission::Decision::Allowed => Ok(true),
+        crate::permission::Decision::Denied(blocked) => {
+            Err(AuthorizeError::Blocked(blocked))
+        }
+        crate::permission::Decision::Asking(request) => {
+            match (context.ask)(&request) {
+                (crate::permission::Reply::Once, _) => Ok(true),
+                (crate::permission::Reply::Always, _) => {
+                    if let Some(resources) = &request.save {
+                        for resource in resources {
+                            let pair =
+                                (action.to_string(), resource.clone());
+                            let mut saved = context.saved.lock();
+                            if !saved.contains(&pair) {
+                                saved.push(pair);
+                                drop(saved);
+                                (context.on_save)(action, resource);
                             }
-                        ]),
-                 }
-               /*RT-TODO opt-label*/ files: 
-                 (crate::option::map
-                    (|files|
-                      crate::message::array((crate::list::map(diff_json, files))))
-                    request.files)
-               , (Some(request.save)) ()
-           ;
-           match
-             crate::tool_patch::execute , context.cwd authorize
-               , (format_file context) tool_input
-           /*RT-TODO with*/
-           Err(message) => failed call "tool.execution" message
-           Ok(result) =>
-               settle call
-                 (Completed
-                    {
-                      content:  text_content result.output,
-                      metadata: 
-                        Some
-                          [
-                            ( "files",
-                              crate::message::array
-                                (crate::list::map(diff_json, result.files)) ),
-                          ];
-                      output:  Some(crate::message::object Vec::new());
-                    }))),
-}}
-
-
-}
-pub fn execute_shell<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  let signature = expected_input_signature context call.name ;
-  match decoder_of signature call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let command = req_string decoder "command" ;
-      let workdir = opt_string decoder "workdir" ;
-      let timeout = opt_int , 0 decoder "timeout" ;
-      let background = opt_bool decoder "background" ;
-      let persistent = opt_bool decoder "persistent" ;
-      (match
-         finish_decode signature call.name input decoder (||
-             { crate::tool_bash::command, workdir, timeout, background })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_bash::permission_request) =
-             if
-               authorize_with_metadata context call , request.action
-                 , request.resources , request.metadata
-                 , request.save ()
-             { Ok()
-             } else { Err("Permission denied: "  /*RT-TODO concat*/ +  request.action)
-           ;
-           let interrupted_metadata = None ;
-           let limits =
-             crate::option::map
-               (|output, :, crate::tool_output::t| output.limits)
-               context.tool_output
-           ;
-           match
-             crate::tool_bash::execute(authorize) , context.cwd
-               , (crate::permission::has_deny(context.policy, "shell"))
-               , (crate::option::value(persistent) , false)
-               , context.subagent_join
-               , context.automation , context.codemode
-               , context.codemode_shell_timeout
-               , context.wait_offered
-               /*RT-TODO opt-label*/ max_lines: 
-                 (crate::option::map
-                    (|limits, :, crate::tool_output::limits| limits.max_lines)
-                    limits)
-               /*RT-TODO opt-label*/ max_bytes: 
-                 (crate::option::map
-                    (|limits, :, crate::tool_output::limits|
-                      min limits.max_bytes (64 * 1024 * 1024))
-                    limits)
-               , (|metadata|
-                 interrupted_metadata:  Some(metadata))
-               , (|shell_id|
-                 match context.progress {
-                 Some(progress) =>
-                     progress , call.id
-                       [ ("shellID", crate::message::string(shell_id)) ],
-                 None => ()),
-                 }
-               , (||
-                 crate::provider_transport::interrupted(())
-                 || crate::session_execution::is_interrupted(context.session_id))
-               , context.session_id
-               /*RT-TODO opt-label*/ shell: 
-                 (crate::option::map
-                    (|select|
-                      crate::platform::shell::resolve_service(select, crate)::platform::shell::compat)
-                    context.shell_select)
-               , 
-                 (match context.shell_env {
-                 Some(resolve) => resolve (),
-                 None => Vec::new()),
-                 }
-               tool_input
-           /*RT-TODO with*/
-           Err(message) => (
-               match interrupted_metadata {
-               Some(metadata) =>
-                   failed_with_metadata call "tool.execution" message (Some(metadata)),
-               None => failed call "tool.execution" message),
-               }
-           Ok(output) =>
-               let timeout_ms =
-                 if context.subagent_join
-                    && crate::option::value(persistent) , false
-                 { 0
-                 } else {
-                   match timeout {
-                   Some(value) if value > 0 =>
-                       if context.codemode && context.codemode_shell_timeout
-                       { min value crate::tool_bash::codemode_max_timeout_ms
-                       } else { if
-                         context.codemode || context.automation
-                         || crate::option::value(background) , false
-                       { value
-                       } else { min value crate::tool_bash::max_timeout_ms,
-                   _ =>
-                       if context.codemode && context.codemode_shell_timeout
-                       { crate::tool_bash::codemode_timeout_ms
-                       } else { crate::tool_bash::default_timeout_ms,
-                   }
-               ;
-               let content =
-                 crate::list::map
-                   (|text| crate::message::tool_text { text })
-                   (crate::tool_bash::to_model_content , context.wait_offered
-                      output timeout_ms)
-               ;
-               let structured =
-                 crate::message::object
-                   (opt_field "shellID"
-                      (crate::option::map((|id| crate::message::string(id)), output.shell_id))
-                    /*RT-TODO append*/ + [
-                        ( "exitCode",
-                          match output.exit_code {
-                          Some(code) => crate::message::int(code),
-                          None => crate::message::null ),
-                          }
-                      ]
-                    /*RT-TODO append*/ + opt_field "signal"
-                        (crate::option::map((|s| crate::message::string(s)), output.signal))
-                    /*RT-TODO append*/ + [ ("truncated", crate::message::bool(output.truncated)) ]
-                    /*RT-TODO append*/ + opt_field "fullOutputPath"
-                        (crate::option::map
-                           (|p| crate::message::string(p))
-                           output.full_output_path)
-                    /*RT-TODO append*/ + opt_field "pid"
-                        (crate::option::map((|pid| crate::message::int(pid)), output.pid))
-                    /*RT-TODO append*/ + [
-                        ("wallTimeSeconds", crate::message::float(output.wall_time_seconds)),
-                        ("output", crate::message::string(output.output)),
-                      ])
-               ;
-               settle call
-                 (Completed
-                    {
-                      content;
-                      // toolResult metadata order:
-// {status, truncated, exit, signal, timeout,
-// killed, shellID, pid}
-                      metadata: 
-                        Some
-                          ([
-                             ( "status",
-                               crate::message::string
-                                 (match output.status {
-                                  crate::tool_bash::completed => "completed",
-                                  crate::tool_bash::running => "running") ),
-                                 }
-                             ("truncated", crate::message::bool(output.truncated)),
-                           ]
-                           /*RT-TODO append*/ + opt_field "exit"
-                               (crate::option::map((|c| crate::message::int(c)), output.exit_code))
-                           /*RT-TODO append*/ + opt_field "signal"
-                               (crate::option::map((|s| crate::message::string(s)), output.signal))
-                           /*RT-TODO append*/ + (if output.timeout
-                              { [ ("timeout", crate::message::bool(true)) ]
-                              } else { Vec::new())
-                           /*RT-TODO append*/ + opt_field "shellID"
-                               (crate::option::map
-                                  (|id| crate::message::string(id))
-                                  output.shell_id)
-                           /*RT-TODO append*/ + opt_field "pid"
-                               (crate::option::map
-                                  (|pid| crate::message::int(pid))
-                                  output.pid));
-                      output:  Some(structured);
-                    })))
-
-
-// ---------- direct built-ins: question/subagent/todo/web ----------
-}}
-
-
-}}}}}}
-pub fn json_of_message<T0>(arg0: T0) { match arg0 {
-  crate::message::null => crate::json::null,
-  crate::message::bool(value) => crate::json::bool(value),
-  crate::message::int(value) => crate::json::number((string_of_int value)),
-  crate::message::float(value) => crate::json::number((crate::printf::sprintf("{}", value))),
-  crate::message::string(value) => crate::json::string(value),
-  crate::message::array(values) => crate::json::array((crate::list::map(json_of_message, values))),
-  crate::message::object(fields) =>
-      crate::json::object((crate::list::map((|(k, v)| (k, json_of_message v)), fields))),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn message_of_json<T0>(arg0: T0) { match arg0 {
-  crate::json::null => crate::message::null,
-  crate::json::bool(value) => crate::message::bool(value),
-  crate::json::number(text) => (
-      match int_of_string_opt text {
-      Some(value) => crate::message::int(value),
-      None => (
-          match float_of_string_opt text {
-          Some(value) => crate::message::float(value),
-          None => crate::message::string(text))),
-          },
-      }
-  crate::json::string(value) => crate::message::string(value),
-  crate::json::array(values) => crate::message::array((crate::list::map(message_of_json, values))),
-  crate::json::object(fields) =>
-      crate::message::object((crate::list::map((|(k, v)| (k, message_of_json v)), fields))),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn metadata_of_json<T0>(arg0: T0) { match arg0 {
-  crate::json::object(fields) =>
-      Some(crate::list::map((|(k, v)| (k, message_of_json v)), fields)),
-  _ => None,
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn completed_text<T0, T1, T2, T3>(call: T0, content: T1, metadata: T2, output: T3) {
-  settle call
-    (Completed
-       { content:  text_content content, metadata, output })
+                        }
+                    }
+                    Ok(true)
+                }
+                (crate::permission::Reply::Reject, Some(feedback)) => {
+                    Err(AuthorizeError::Corrected(feedback))
+                }
+                (crate::permission::Reply::Reject, None) => {
+                    *context.declined.lock() = true;
+                    Err(AuthorizeError::Declined)
+                }
+            }
+        }
+    }
 }
 
-
-pub fn execute_todowrite<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match crate::tool_task::todo::validate((json_of_message input)) {
-  Err(issues) =>
-      failed call "tool.execution" (invalid_arguments call.name issues input),
-  Ok(tool_input) => (
-      let authorize (request : crate::tool_task::permission_request) =
-        authorize context call , request.action
-          , request.resources , request.save
-      ;
-      match
-        crate::tool_task::todo::execute(authorize) , context.todo_state tool_input
-      /*RT-TODO with*/
-      Err(message) => failed call "tool.execution" message
-      Ok(result) =>
-          completed_text call , result.content
-            , (metadata_of_json result.metadata)
-            , 
-              (Some
-                 (crate::message::object
-                    [
-                      ( "todos",
-                        message_of_json
-                          (crate::tool_task::todo::todos_to_json(result.output.todos)) ),
-                    ]))),
-}}
-
-
-pub fn execute_question<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match crate::tool_task::question::validate((json_of_message input)) {
-  Err(issues) =>
-      failed call "tool.execution" (invalid_arguments call.name issues input),
-  Ok(tool_input) => (
-      match context.question_ask {
-      None =>
-          // no ask channel: dismissal defect, stop the turn
-          context.declined = true;
-          settle call Declined,
-      Some(ask) => (
-          let ask request =
-            crate::mutex::lock(context.question_mutex);
-            crate::fun::protect
-              , (|| crate::mutex::unlock(context.question_mutex))
-              (|| ask request)
-          ;
-          let authorize (request : crate::tool_task::permission_request) =
-            authorize context call , request.action
-              , request.resources , request.save
-          ;
-          match
-            crate::tool_task::question::execute(authorize, ask)
-              , context.session_id /*RT-TODO opt-label*/ message_id: context.message_id
-              /*RT-TODO opt-label*/ parent_id: 
-                (if context.codemode { context.parent_call_id } else { None)
-              , call.id tool_input
-          /*RT-TODO with*/
-          Err(message) => failed call "tool.execution" message
-          Ok(result) =>
-              completed_text call , result.content
-                , (metadata_of_json result.metadata)
-                , 
-                  (Some
-                     (crate::message::object
-                        [
-                          ( "answers",
-                            crate::message::array
-                              (crate::list::map
-                                 (|values|
-                                   crate::message::array
-                                     (crate::list::map
-                                        (|v| crate::message::string(v))
-                                        values))
-                                 result.output.answers) ),
-                        ]))
-          exception crate::tool_task::question::cancelled =>
-              // dismissal defect: settle Declined so the step
-// interrupts instead of feeding the model a
-// tool error it continues from (esc appeared
-// to not cancel)
-              context.declined = true;
-              settle call Declined)),
-      },
-}}
-
-
+// Concurrent calls queue their asks: the surface presents one
+// pending permission at a time (permission.ts pending list, the
+// TUI footer shows the head), and a saved Always from one call
+// must be visible to the next call's decide.
+pub fn authorize_with_metadata(
+    context: &Context,
+    call: &Call,
+    action: &str,
+    resources: Vec<String>,
+    metadata: Vec<(String, String)>,
+    metadata_json: Option<Vec<(String, crate::message::Json)>>,
+    files: Option<crate::message::Json>,
+    save: Option<Vec<String>>,
+) -> Result<bool, AuthorizeError> {
+    let _guard = context.ask_mutex.lock();
+    authorize_with_metadata_locked(
+        context,
+        call,
+        action,
+        resources,
+        metadata,
+        metadata_json,
+        files,
+        save,
+    )
 }
-pub fn execute_webfetch<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let url = req_string decoder "url" ;
-      let format =
-        match opt_string decoder "format" {
-        None => crate::tool_web::webfetch::markdown,
-        Some(text) => (
-            match crate::tool_web::webfetch::format_of_string(text) {
-            Some(format) => format,
-            None =>
-                issue decoder "format" "Expected \"text\", \"markdown\" or \"html\"";
-                crate::tool_web::webfetch::markdown),
+
+pub fn authorize(
+    context: &Context,
+    call: &Call,
+    action: &str,
+    resources: Vec<String>,
+    save: Option<Vec<String>>,
+) -> Result<bool, AuthorizeError> {
+    authorize_with_metadata(
+        context,
+        call,
+        action,
+        resources,
+        Vec::new(),
+        None,
+        None,
+        save,
+    )
+}
+
+// Permission.allows, for the edit miss hint disclosure gate.
+pub fn allows(
+    context: &Context,
+    action: &str,
+    resources: Vec<String>,
+) -> bool {
+    let request = crate::permission::make_request(
+        None,
+        Some(vec!["*".to_string()]),
+        None,
+        None,
+        context.permission_scope.clone(),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        context.session_id.clone(),
+        action.to_string(),
+        resources,
+    );
+    let saved = context.saved.lock().clone();
+    matches!(
+        crate::permission::decide(
+            None,
+            context.unattended.as_ref(),
+            &(context.managed)(),
+            &context.policy,
+            &saved,
+            &request,
+        ),
+        crate::permission::Decision::Allowed
+    )
+}
+
+// ---------- input decode (tool/runtime.ts formatInputIssues) ----------
+
+pub fn json_to_string(
+    indent: Option<i64>,
+    json: &crate::message::Json,
+) -> String {
+    fn quote(text: &str) -> String {
+        let mut out = String::with_capacity(text.len() + 2);
+        out.push('"');
+        for c in text.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (c as u32) < 0x20 => {
+                    out.push_str(&format!("\\u{:04x}", c as u32))
+                }
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+        out
+    }
+    fn go(
+        indent: Option<i64>,
+        level: usize,
+        json: &crate::message::Json,
+    ) -> String {
+        let pad = |level: usize| " ".repeat(level * 2);
+        match json {
+            crate::message::Json::Null => "null".to_string(),
+            crate::message::Json::Bool(value) => {
+                if *value { "true" } else { "false" }.to_string()
+            }
+            crate::message::Json::Int(value) => value.to_string(),
+            crate::message::Json::Float(value) => {
+                if value.fract() == 0.0 && value.abs() < 1e15 {
+                    format!("{:.0}", value)
+                } else {
+                    // OCaml %g; Rust Display is close but not
+                    // identical for exponent forms.
+                    // RT-TODO: exact %g formatting.
+                    format!("{}", value)
+                }
+            }
+            crate::message::Json::String(text) => quote(text),
+            crate::message::Json::Array(items) if items.is_empty() => {
+                "[]".to_string()
+            }
+            crate::message::Json::Array(items) => match indent {
+                None => format!(
+                    "[{}]",
+                    items
+                        .iter()
+                        .map(|item| go(indent, level, item))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                Some(_) => format!(
+                    "[\n{}\n{}]",
+                    items
+                        .iter()
+                        .map(|item| {
+                            format!(
+                                "{}{}",
+                                pad(level + 1),
+                                go(indent, level + 1, item)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",\n"),
+                    pad(level)
+                ),
+            },
+            crate::message::Json::Object(fields) if fields.is_empty() => {
+                "{}".to_string()
+            }
+            crate::message::Json::Object(fields) => match indent {
+                None => format!(
+                    "{{{}}}",
+                    fields
+                        .iter()
+                        .map(|(key, value)| {
+                            format!(
+                                "{}:{}",
+                                quote(key),
+                                go(indent, level, value)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                Some(_) => format!(
+                    "{{\n{}\n{}}}",
+                    fields
+                        .iter()
+                        .map(|(key, value)| {
+                            format!(
+                                "{}{}: {}",
+                                pad(level + 1),
+                                quote(key),
+                                go(indent, level + 1, value)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",\n"),
+                    pad(level)
+                ),
             },
         }
-      ;
-      let timeout =
-        match crate::list::assoc_opt("timeout", decoder.fields) {
-        None => None,
-        Some(crate::message::int(value)) => Some(float_of_int value),
-        Some(crate::message::float(value)) => Some(value),
-        Some(_) =>
-            issue decoder "timeout" "Expected number";
-            None,
-        }
-      ;
-      (match timeout {
-       Some(value) if !(crate::float::is_finite(value) && value > 0.0 && value <= 120.0) =>
-           issue decoder "timeout"
-             "Expected a value greater than 0 and less than or equal to 120",
-       _ => ());
-      }
-      (match
-         finish_decode call.name input decoder (||
-             { crate::tool_web::webfetch::url, format, timeout })
-       /*RT-TODO with*/
-       Err(message) => failed call "tool.execution" message
-       Ok(tool_input) => (
-           let authorize (request : crate::tool_web::permission_request) =
-             if
-               authorize_with_metadata context call , request.action
-                 , request.resources , request.metadata
-                 , (Some(request.save)) ()
-             { Ok()
-             } else { Err("Permission denied: "  /*RT-TODO concat*/ +  request.action)
-           ;
-           let assert_not_denied (request : crate::tool_web::permission_request) =
-             let source =
-               crate::option::map
-                 (|message_id| { crate::permission::message_id, id:  call.id })
-                 context.message_id
-             ;
-             let permission_request =
-               crate::permission::make_request , context.session_id
-                 , request.action , request.resources
-                 , request.metadata ?source
-                 /*RT-TODO opt-label*/ scope: context.permission_scope
-                 , call.name , call.input ()
-             ;
-             match
-               crate::permission::decide /*RT-TODO opt-label*/ unattended: context.unattended
-                 , (context.managed ()) , context.policy , context.saved
-                 permission_request
-             /*RT-TODO with*/
-             crate::permission::denied(blocked) =>
-                 // Blocked settlement unwraps past the leaf's
-// Unable-to-fetch wrapper (runtime settleError).
-                 panic! /*RT-TODO raise*/ (Blocked_call blocked)
-             crate::permission::allowed | crate::permission::asking(_) => Ok()
-           ;
-           match
-             crate::tool_web::webfetch::execute(authorize, assert_not_denied, tool_input)
-           /*RT-TODO with*/
-           Err(_message) =>
-               // ToolFailure with a plain cause: type_ "unknown",
-// curated message (to-session-error.ts).
-               failed call "unknown" ("Unable to fetch "  /*RT-TODO concat*/ +  url)
-           Ok(result) =>
-               completed_text call , result.content
-                 , 
-                   (Some
-                      [
-                        ( "contentType",
-                          crate::message::string(result.metadata_content_type) ),
-                      ])
-                 , 
-                   (Some
-                      (crate::message::object
-                         [
-                           ( "contentType",
-                             crate::message::string(result.output.content_type) ),
-                           ("output", crate::message::string(result.output.output)),
-                         ])))),
-}}
-
-
+    }
+    go(indent, 0, json)
 }
-pub fn execute_skill<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let id = req_string decoder "id" ;
-      (match
-         finish_decode call.name input decoder (||
-             { crate::tool_hooks::skill::id })
-       /*RT-TODO with*/
-      Err(message) => failed call "tool.execution" message
-      Ok(tool_input) => (
-          match context.skill_resolve {
-          None =>
-              failed call "tool.execution"
-                (crate::tool_hooks::skill::unable_to_load(tool_input.id)),
-          Some(resolve) => (
-              let authorize (request : crate::tool_hooks::permission_request) =
-                authorize context call , request.action
-                  , request.resources , request.save
-              ;
-              match
-                crate::tool_hooks::skill::execute_typed(authorize, resolve, tool_input)
-              /*RT-TODO with*/
-              Err(failure) => failed call failure.type_ failure.message
-              Ok(result) =>
-                  completed_text call , result.content
-                    , (metadata_of_json result.metadata)
-                    , 
-                      (Some
-                         (crate::message::object
-                            [
-                              ( "directory",
-                                crate::message::string(result.output.directory) ),
-                              ("content", crate::message::string(result.output.content)),
-                            ]))))),
-          },
-}}
 
+// tool/runtime.ts formatInputIssues; Code Mode calls also name
+// the expected input signature. shell/glob/grep/cd share this
+// wording on both surfaces.
+pub fn invalid_arguments(
+    signature: Option<&str>,
+    name: &str,
+    issues: &[(String, String)],
+    input: &crate::message::Json,
+) -> String {
+    let mut details: Vec<String> = issues
+        .iter()
+        .take(5)
+        .map(|(path, message)| format!("- {}: {}", path, message))
+        .collect();
+    if issues.len() > 5 {
+        details.push(format!(
+            "- ...and {} more {}",
+            issues.len() - 5,
+            if issues.len() == 6 { "issue" } else { "issues" }
+        ));
+    }
+    format!(
+        "Invalid arguments for tool \"{}\":\n{}{}\n\nArguments provided:\n{}\n\nUpdate the arguments and call the tool again.",
+        name,
+        details.join("\n"),
+        match signature {
+            Some(signature) => {
+                format!("\n\nExpected input: {}", signature)
+            }
+            None => String::new(),
+        },
+        json_to_string(Some(2), input)
+    )
+}
 
-pub fn execute_wait<T0, T1>(context: T0, call: T1) {
-  match call.input {
-  crate::message::object(_) => (
-      match context.wait_handler {
-      None =>
-          failed call "tool.execution"
-            "No background jobs are currently running.",
-      Some(handler) => (
-          match handler () {
-          Err(message) => failed call "tool.execution" message,
-          Ok(content) =>
-              completed_text call content , None
-                , (Some(crate::message::string(content))))),
-          },
-      },
-  _ =>
-      failed call "tool.execution"
-        (invalid_arguments call.name
-           [ ("root", "Expected an object") ]
-           call.input),
-}}
-
-
-pub fn execute_cancel<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let ids =
-        match crate::list::assoc_opt("ids", decoder.fields) {
-        Some(crate::message::array(values)) =>
-            crate::list::filter_map
-              (match arg0 {
-                crate::message::string(value) => Some(value),
-                _ =>
-                    issue decoder "ids" "Expected string_";
-                    None),
-              }
-              values,
-        Some(_) =>
-            issue decoder "ids" "Expected an array";
-            Vec::new(),
-        None =>
-            issue decoder "ids" "Missing key";
-            Vec::new(),
+pub fn expected_input_signature(context: &Context, name: &str) -> String {
+    match name {
+        "shell" => {
+            if context.codemode {
+                format!(
+                    "{{ command: string; workdir?: string{}{} }}",
+                    if context.codemode_shell_timeout {
+                        "; timeout?: number"
+                    } else {
+                        ""
+                    },
+                    if context.subagent_join {
+                        "; persistent?: boolean"
+                    } else {
+                        ""
+                    }
+                )
+            } else {
+                format!(
+                    "{{ command: string; workdir?: string; timeout?: number; background?: boolean{} }}",
+                    if context.subagent_join {
+                        "; persistent?: boolean"
+                    } else {
+                        ""
+                    }
+                )
+            }
         }
-      ;
-      if ids == Vec::new() && decoder.issues == Vec::new() {
-        issue decoder "ids" "Expected a length of at least 1";
-      let ids =
-        crate::list::fold_left
-          (|acc, id| if crate::list::mem(id, acc) { acc } else { acc /*RT-TODO append*/ + [ id ])
-          Vec::new() ids
-      ;
-      (match finish_decode call.name input decoder (|| ids) {
-      Err(message) => failed call "tool.execution" message,
-      Ok(ids) => (
-          match context.cancel_handler {
-          None =>
-              let content =
-                crate::tool_hooks::cancel::execute
-                  , (|_| crate::tool_hooks::cancel::missing)
-                  ids
-              ;
-              completed_text call content , None
-                , (Some(crate::message::string(content))),
-          Some(handler) => (
-              match handler ids {
-              Err(message) => failed call "tool.execution" message,
-              Ok(content) =>
-                  completed_text call content , None
-                    , (Some(crate::message::string(content)))))),
-              },
-          },
-      },
-}}
+        "glob" => {
+            "{ pattern: string; path?: string; hidden?: boolean; limit?: number }"
+                .to_string()
+        }
+        "grep" => {
+            "{ pattern: string; path?: string; include?: string; literal?: boolean; caseSensitive?: boolean; limit?: number }"
+                .to_string()
+        }
+        "cd" => "{ path: string | null }".to_string(),
+        _ => "{}".to_string(),
+    }
+}
 
-}}
+#[derive(Clone, Drop)]
+pub struct Decoder {
+    pub fields: Vec<(String, crate::message::Json)>,
+    pub issues: Vec<(String, String)>,
+}
+
+pub fn decoder_of(
+    signature: Option<&str>,
+    name: &str,
+    input: &crate::message::Json,
+) -> Result<Decoder, String> {
+    match input {
+        crate::message::Json::Object(fields) => Ok(Decoder {
+            fields: fields.clone(),
+            issues: Vec::new(),
+        }),
+        _ => Err(invalid_arguments(
+            signature,
+            name,
+            &[("root".to_string(), "Expected an object".to_string())],
+            input,
+        )),
+    }
+}
+
+pub fn issue(decoder: &mut Decoder, path: &str, message: &str) {
+    decoder
+        .issues
+        .push((path.to_string(), message.to_string()));
+}
+
+fn field<'a>(
+    decoder: &'a Decoder,
+    name: &str,
+) -> Option<&'a crate::message::Json> {
+    decoder
+        .fields
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
+}
+
+pub fn req_string(decoder: &mut Decoder, name: &str) -> String {
+    match field(decoder, name) {
+        Some(crate::message::Json::String(value)) => value.clone(),
+        Some(_) => {
+            issue(decoder, name, "Expected string");
+            String::new()
+        }
+        None => {
+            issue(decoder, name, "Missing key");
+            String::new()
+        }
+    }
+}
+
+pub fn opt_string(
+    decoder: &mut Decoder,
+    name: &str,
+) -> Option<String> {
+    match field(decoder, name) {
+        None => None,
+        Some(crate::message::Json::String(value)) => Some(value.clone()),
+        Some(_) => {
+            issue(decoder, name, "Expected string");
+            None
+        }
+    }
+}
+
+pub fn opt_bool(decoder: &mut Decoder, name: &str) -> Option<bool> {
+    match field(decoder, name) {
+        None => None,
+        Some(crate::message::Json::Bool(value)) => Some(*value),
+        Some(_) => {
+            issue(decoder, name, "Expected boolean");
+            None
+        }
+    }
+}
+
+pub fn opt_int(
+    min: Option<i64>,
+    min_message: Option<&str>,
+    decoder: &mut Decoder,
+    name: &str,
+) -> Option<i64> {
+    let min_message =
+        min_message.unwrap_or("Expected a value greater than or equal to 0");
+    let value = match field(decoder, name) {
+        None => return None,
+        Some(crate::message::Json::Int(value)) => Some(*value),
+        Some(crate::message::Json::Float(value))
+            if value.fract() == 0.0 =>
+        {
+            Some(*value as i64)
+        }
+        Some(_) => {
+            issue(decoder, name, "Expected integer");
+            None
+        }
+    };
+    match (min, value) {
+        (Some(min), Some(value)) if value < min => {
+            issue(decoder, name, min_message);
+            None
+        }
+        (_, value) => value,
+    }
+}
+
+pub fn finish_decode<T: Drop, F: FnOnce() -> T + Drop>(
+    signature: Option<&str>,
+    name: &str,
+    input: &crate::message::Json,
+    decoder: &Decoder,
+    build: F,
+) -> Result<T, String> {
+    if decoder.issues.is_empty() {
+        Ok(build())
+    } else {
+        Err(invalid_arguments(
+            signature,
+            name,
+            &decoder.issues,
+            input,
+        ))
+    }
+}
+
+// ---------- per-tool dispatch helpers ----------
+
+pub fn text_content(
+    text: &str,
+) -> Vec<crate::message::ToolContent> {
+    vec![crate::message::ToolContent::ToolText {
+        text: text.to_string(),
+    }]
+}
+
+pub fn base64_encode(text: &str) -> String {
+    let alphabet =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let a = bytes[i] as usize;
+        let b = if i + 1 < bytes.len() {
+            bytes[i + 1] as usize
+        } else {
+            0
+        };
+        let c = if i + 2 < bytes.len() {
+            bytes[i + 2] as usize
+        } else {
+            0
+        };
+        out.push(alphabet[a >> 2] as char);
+        out.push(alphabet[((a & 3) << 4) | (b >> 4)] as char);
+        out.push(if i + 1 < bytes.len() {
+            alphabet[((b & 15) << 2) | (c >> 6)] as char
+        } else {
+            '='
+        });
+        out.push(if i + 2 < bytes.len() {
+            alphabet[c & 63] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    out
+}
+
+pub fn opt_field(
+    name: &str,
+    value: Option<crate::message::Json>,
+) -> Vec<(String, crate::message::Json)> {
+    match value {
+        None => Vec::new(),
+        Some(value) => vec![(name.to_string(), value)],
+    }
+}
+
+pub fn completed_text(
+    call: Call,
+    content: &str,
+    metadata: Option<Vec<(String, crate::message::Json)>>,
+    output: Option<crate::message::Json>,
+) -> Settled {
+    settle(
+        None,
+        call,
+        Outcome::Completed {
+            content: text_content(content),
+            metadata,
+            output,
+        },
+    )
+}
+
+// Hosted leaf settlement: handler result or unavailable wording.
+pub fn execute_hosted(
+    call: Call,
+    result: Option<HostedResult>,
+    unavailable: &str,
+) -> Settled {
+    match result {
+        None => failed(call, "tool.execution", unavailable),
+        Some(Ok((content, output, metadata))) => {
+            completed_text(call, &content, metadata, output)
+        }
+        Some(Err(failure)) => failed_with_metadata(
+            call,
+            &failure.type_,
+            &failure.message,
+            failure.metadata,
+        ),
+    }
+}

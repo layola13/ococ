@@ -1,5 +1,6 @@
 // Ported from lib/browser_connection.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
 /* Browser plugin server-side connection registry: a 1:1 semantic port of
    opencode v2.6.6 packages/plugin-browser/src/{machine,connection,tunnel,
    tunnel-machine}.ts (control/state/command/outcome shapes from rpc.ts).
@@ -30,213 +31,220 @@
    [attach]/[detach]/[request] on the same registry. */
 
 /* --- constants (machine.ts / tunnel-machine.ts / rpc.ts) --- */
-pub fn protocol_version() {
+pub fn protocol_version() -> i64 {
 4
 }
-pub fn request_timeout_ms() {
+pub fn request_timeout_ms() -> i64 {
 60_000
 }
-pub fn permission_sync_timeout_ms() {
+pub fn permission_sync_timeout_ms() -> i64 {
 10_000
 }
-pub fn max_tunnels() {
+pub fn max_tunnels() -> i64 {
 64
 }
-pub fn tunnel_chunk_bytes() {
+pub fn tunnel_chunk_bytes() -> i64 {
 64 * 1024
 }
 pub fn tunnel_connect_timeout_s() {
-10.0
-
-/* --- errors --- */
-
-/** [code] is the machine-readable code the original puts in tool-error
-    metadata / message prefix ([browser.<code>] ...), or ["unavailable"]
-    for the RPC-layer errors of rpc.ts's [errors] map. [message] is the
-    full original wording. */
+    // RT-STUB: browser_connection::tunnel_connect_timeout_s body not yet ported; original copy-phase body preserved below.
+//10.0
+///* --- errors --- */
+///** [code] is the machine-readable code the original puts in tool-error
+//    metadata / message prefix ([browser.<code>] ...), or ["unavailable"]
+//    for the RPC-layer errors of rpc.ts's [errors] map. [message] is the
+//    full original wording. */
+//}
+    panic!("RT-STUB: browser_connection::tunnel_connect_timeout_s not yet ported");
 }
 pub struct Error {
     pub code: String,
     pub message: String,
 }
 pub fn unavailable<T0>(message: T0) {
-{ code: "unavailable", message }
+    // RT-STUB: browser_connection::unavailable body not yet ported; original copy-phase body preserved below.
+//{ code: "unavailable", message }
+//}
+    panic!("RT-STUB: browser_connection::unavailable not yet ported");
 }
-pub fn not_attached_error() {
-{
-    code = "not_attached";
-    message =
-      "[browser.not_attached] No browser is attached to this session. It \
-       attaches when the session is open in the OpenCode desktop app. No \
-       action ran. Continue without the browser; retry only after it \
-       attaches.";
-}}
-pub fn still_connecting_error() {
-{
-    code = "not_attached";
-    message =
-      "[browser.not_attached] The desktop browser is still connecting to \
-       this session. No action ran. Retry only after it attaches.";
-}}
-pub fn disconnected_before_dispatch_error() {
-{
-    code = "disconnected";
-    message =
-      "[browser.disconnected] The desktop app disconnected before this \
-       action was sent; no action ran. Call browser.tabs.list({}) to check \
-       whether it has reconnected before you try again.";
-}}
-pub fn disconnected_after_dispatch_error() {
-{
-    code = "disconnected";
-    message =
-      "[browser.disconnected] The desktop app disconnected while this \
-       action ran; the action may already have run. Once \
-       browser.tabs.list({}) succeeds again, inspect the tab with \
-       browser.snapshot({tabID}) before you repeat a click, submission, \
-       upload, or evaluation.";
-}}
+pub fn not_attached_error() -> Error {
+    Error { code: "not_attached".to_string(), message: "[browser.not_attached] No browser is attached to this session. It attaches when the session is open in the OpenCode desktop app. No action ran. Continue without the browser; retry only after it attaches.".to_string() }
+}
+pub fn still_connecting_error() -> Error {
+    Error { code: "not_attached".to_string(), message: "[browser.not_attached] The desktop browser is still connecting to this session. No action ran. Retry only after it attaches.".to_string() }
+}
+pub fn disconnected_before_dispatch_error() -> Error {
+    Error { code: "disconnected".to_string(), message: "[browser.disconnected] The desktop app disconnected before this action was sent; no action ran. Call browser.tabs.list({}) to check whether it has reconnected before you try again.".to_string() }
+}
+pub fn disconnected_after_dispatch_error() -> Error {
+    Error { code: "disconnected".to_string(), message: "[browser.disconnected] The desktop app disconnected while this action ran; the action may already have run. Once browser.tabs.list({}) succeeds again, inspect the tab with browser.snapshot({tabID}) before you repeat a click, submission, upload, or evaluation.".to_string() }
+}
 pub fn dispatch_failed_error<T0>(action_type: T0) {
-{
-    code = "dispatch_failed";
-    message =
-      printf_sprintf
-        "Could not dispatch browser.%s. Check the desktop connection and \
-         call browser.tabs.list({}) before deciding whether to retry."
-        action_type;
-}}
-pub fn timed_out_error<T0, T1>(action_type: T0, timeout_ms: T1) {
-let seconds =
-    if timeout_ms % 1000 == 0 { string_of_int (timeout_ms / 1000)
-    } else { printf_sprintf "%g" (float_of_int timeout_ms / 1000.);
-  {
-    code = "timeout";
-    message =
-      printf_sprintf
-        "[browser.timeout] browser.%s did not finish within %s seconds; \
-         its outcome is unknown. Check the desktop connection, call \
-         browser.tabs.list({}), and inspect the tab or \
-         browser.files.list({tabID}) for completed work. Do not blindly \
-         repeat a mutating action or start another recording."
-        action_type seconds;
+    // RT-STUB: browser_connection::dispatch_failed_error body not yet ported; original copy-phase body preserved below.
+//{
+//    code = "dispatch_failed";
+//    message =
+//      printf_sprintf
+//        "Could not dispatch browser.%s. Check the desktop connection and \
+//         call browser.tabs.list({}) before deciding whether to retry."
+//        action_type;
+//}}
+    panic!("RT-STUB: browser_connection::dispatch_failed_error not yet ported");
 }
-
-/* --- small local helpers (no shared uuid/base64 module exists in lib/;
-   each module carries its own copy, cf. claude_agent_proc.ml,
-   catalog_fetch.ml) --- */
-}}
+pub fn timed_out_error<T0, T1>(action_type: T0, timeout_ms: T1) {
+    // RT-STUB: browser_connection::timed_out_error body not yet ported; original copy-phase body preserved below.
+//let seconds =
+//    if timeout_ms % 1000 == 0 { string_of_int (timeout_ms / 1000)
+//    } else { printf_sprintf "%g" (float_of_int timeout_ms / 1000.);
+//  {
+//    code = "timeout";
+//    message =
+//      printf_sprintf
+//        "[browser.timeout] browser.%s did not finish within %s seconds; \
+//         its outcome is unknown. Check the desktop connection, call \
+//         browser.tabs.list({}), and inspect the tab or \
+//         browser.files.list({tabID}) for completed work. Do not blindly \
+//         repeat a mutating action or start another recording."
+//        action_type seconds;
+//}
+///* --- small local helpers (no shared uuid/base64 module exists in lib/;
+//   each module carries its own copy, cf. claude_agent_proc.ml,
+//   catalog_fetch.ml) --- */
+//}}
+    panic!("RT-STUB: browser_connection::timed_out_error not yet ported");
+}
 pub fn uuid_counter() {
-std::sync::Arc::new(crate::sync::Mutex::new(0))
+    // RT-STUB: browser_connection::uuid_counter body not yet ported; original copy-phase body preserved below.
+//std::sync::Arc::new(crate::sync::Mutex::new(0))
+//}
+    panic!("RT-STUB: browser_connection::uuid_counter not yet ported");
 }
 pub fn uuid_mutex() {
-mutex_create ()
+    // RT-STUB: browser_connection::uuid_mutex body not yet ported; original copy-phase body preserved below.
+//mutex_create ()
+//}
+    panic!("RT-STUB: browser_connection::uuid_mutex not yet ported");
 }
 pub fn uuid() {
-let bytes = bytes_create 16;
-  pub const filled: &str =
-    /* RT-TODO: try/exception => Result match */ {
-      bytes_blit (crate::platform::Process.random_bytes 16) 0 bytes 0 16;
-      true
-    with _ => false;
-  if !filled { {
-    mutex_lock uuid_mutex;
-    uuid_counter += 1;
-    let seed =
-      (unix_getpid () lsl 20)
-      ^ int_of_float (unix_gettimeofday () * 1_000_000.)
-      ^ (uuid_counter * 0x9e3779b9);
-    mutex_unlock uuid_mutex;
-    let mut = |state| seed;
-    for i in 0..=15 {
-      state = (state * 1103515245) + 12345;
-      bytes_set bytes i (char_chr ((state lsr 16) & 0xff))
+    // RT-STUB: browser_connection::uuid body not yet ported; original copy-phase body preserved below.
+//let bytes = bytes_create 16;
+//  pub const filled: &str =
+//    /* RT-TODO: try/exception => Result match */ {
+//      bytes_blit (crate::platform::Process.random_bytes 16) 0 bytes 0 16;
+//      true
+//    with _ => false;
+//  if !filled { {
+//    mutex_lock uuid_mutex;
+//    uuid_counter += 1;
+//    let seed =
+//      (unix_getpid () lsl 20)
+//      ^ int_of_float (unix_gettimeofday () * 1_000_000.)
+//      ^ (uuid_counter * 0x9e3779b9);
+//    mutex_unlock uuid_mutex;
+//    let mut = |state| seed;
+//    for i in 0..=15 {
+//      state = (state * 1103515245) + 12345;
+//      bytes_set bytes i (char_chr ((state lsr 16) & 0xff))
+//}
+//  };
+//  bytes_set bytes 6
+//    (char_chr ((char_code (bytes_get bytes 6) & 0x0f) | 0x40));
+//  bytes_set bytes 8
+//    (char_chr ((char_code (bytes_get bytes 8) & 0x3f) | 0x80));
+//  let hex = |i| printf_sprintf "%02x" (char_code (bytes_get bytes i));
+//  string_concat ""
+//    [
+//      hex 0, hex 1, hex 2, hex 3, "-", hex 4, hex 5, "-", hex 6, hex 7, "-",
+//      hex 8, hex 9, "-", hex 10, hex 11, hex 12, hex 13, hex 14, hex 15,
+//    ]
+//}}}
+    panic!("RT-STUB: browser_connection::uuid not yet ported");
 }
-  };
-  bytes_set bytes 6
-    (char_chr ((char_code (bytes_get bytes 6) & 0x0f) | 0x40));
-  bytes_set bytes 8
-    (char_chr ((char_code (bytes_get bytes 8) & 0x3f) | 0x80));
-  let hex = |i| printf_sprintf "%02x" (char_code (bytes_get bytes i));
-  string_concat ""
-    [
-      hex 0, hex 1, hex 2, hex 3, "-", hex 4, hex 5, "-", hex 6, hex 7, "-",
-      hex 8, hex 9, "-", hex 10, hex 11, hex 12, hex 13, hex 14, hex 15,
-    ]
-}}}
-pub fn base64_alphabet() {
-"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+pub fn base64_alphabet() -> &'static str {
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 }
 pub fn base64_encode<T0>(text: T0) {
-let length = string_length text;
-  let buf = buffer_create ((length + 2) / 3 * 4);
-  let /* RT-TODO: local rec fn */ loop i =
-    if i < length { {
-      let a = char_code text[i];
-      let b = if i + 1 < length { char_code text[i + 1] } else { 0;
-      let c = if i + 2 < length { char_code text[i + 2] } else { 0;
-      buffer_add_char buf base64_alphabet[a lsr 2];
-      buffer_add_char buf base64_alphabet[((a & 3) lsl 4) | (b lsr 4)];
-      buffer_add_char buf
-        (if i + 1 < length {
-           base64_alphabet[((b & 15) lsl 2) | (c lsr 6)]
-         } else { '=');
-      buffer_add_char buf
-        (if i + 2 < length { base64_alphabet[c & 63] } else { '=');
-      loop (i + 3)
-    };
-  loop 0;
-  buffer_contents buf
-}}}}}}
+    // RT-STUB: browser_connection::base64_encode body not yet ported; original copy-phase body preserved below.
+//let length = string_length text;
+//  let buf = buffer_create ((length + 2) / 3 * 4);
+//  let /* RT-TODO: local rec fn */ loop i =
+//    if i < length { {
+//      let a = char_code text[i];
+//      let b = if i + 1 < length { char_code text[i + 1] } else { 0;
+//      let c = if i + 2 < length { char_code text[i + 2] } else { 0;
+//      buffer_add_char buf base64_alphabet[a lsr 2];
+//      buffer_add_char buf base64_alphabet[((a & 3) lsl 4) | (b lsr 4)];
+//      buffer_add_char buf
+//        (if i + 1 < length {
+//           base64_alphabet[((b & 15) lsl 2) | (c lsr 6)]
+//         } else { '=');
+//      buffer_add_char buf
+//        (if i + 2 < length { base64_alphabet[c & 63] } else { '=');
+//      loop (i + 3)
+//    };
+//  loop 0;
+//  buffer_contents buf
+//}}}}}}
+    panic!("RT-STUB: browser_connection::base64_encode not yet ported");
+}
 pub fn base64_decode<T0>(text: T0) {
-let value = match _arg { /* RT-TODO: function arms/close */
-    'A' .. 'Z' as c => char_code c - char_code 'A',
-    'a' .. 'z' as c => char_code c - char_code 'a' + 26,
-    '0' .. '9' as c => char_code c - char_code '0' + 52,
-    '+' => 62,
-    '/' => 63,
-    '=' => -1,
-    _ => -2;
-  /* Whitespace is skipped, as Node's Buffer base64 decoding does. */
-  let clean = buffer_create (string_length text);
-  string_iter
-    (|c|       match c { /* RT-TODO: match arms/close */ ' ' | '\t' | '\n' | '\r' => () | _ => buffer_add_char clean c)
-    text;
-  let text = buffer_contents clean;
-  let length = string_length text;
-  if length % 4 != 0 { None
-  } else {
-    let buf = buffer_create (length / 4 * 3);
-    let /* RT-TODO: local rec fn */ loop i =
-      if i >= length { Some (buffer_contents buf)
-      } else {
-        let a = value text[i]; let b = value text[i + 1];
-        let c = value text[i + 2]; let d = value text[i + 3];
-        if a < 0 || b < 0 || c == -2 || d = -2 { None
-        } else { if c = -1 && d != -1 { None
-        } else { if (c = -1 || d = -1) && i + 4 != length { None
-        } else { {
-          buffer_add_char buf (char_chr ((a lsl 2) | (b lsr 4)));
-          if c >= 0 {
-            buffer_add_char buf (char_chr (((b & 15) lsl 4) | (c lsr 2)));
-          if c >= 0 && d >= 0 {
-            buffer_add_char buf (char_chr (((c & 3) lsl 6) | d));
-          loop (i + 4)
-        };
-    loop 0
-}}}}}}}}}}
+    // RT-STUB: browser_connection::base64_decode body not yet ported; original copy-phase body preserved below.
+//let value = match _arg { /* RT-TODO: function arms/close */
+//    'A' .. 'Z' as c => char_code c - char_code 'A',
+//    'a' .. 'z' as c => char_code c - char_code 'a' + 26,
+//    '0' .. '9' as c => char_code c - char_code '0' + 52,
+//    '+' => 62,
+//    '/' => 63,
+//    '=' => -1,
+//    _ => -2;
+//  /* Whitespace is skipped, as Node's Buffer base64 decoding does. */
+//  let clean = buffer_create (string_length text);
+//  string_iter
+//    (|c|       match c { /* RT-TODO: match arms/close */ ' ' | '\t' | '\n' | '\r' => () | _ => buffer_add_char clean c)
+//    text;
+//  let text = buffer_contents clean;
+//  let length = string_length text;
+//  if length % 4 != 0 { None
+//  } else {
+//    let buf = buffer_create (length / 4 * 3);
+//    let /* RT-TODO: local rec fn */ loop i =
+//      if i >= length { Some (buffer_contents buf)
+//      } else {
+//        let a = value text[i]; let b = value text[i + 1];
+//        let c = value text[i + 2]; let d = value text[i + 3];
+//        if a < 0 || b < 0 || c == -2 || d = -2 { None
+//        } else { if c = -1 && d != -1 { None
+//        } else { if (c = -1 || d = -1) && i + 4 != length { None
+//        } else { {
+//          buffer_add_char buf (char_chr ((a lsl 2) | (b lsr 4)));
+//          if c >= 0 {
+//            buffer_add_char buf (char_chr (((b & 15) lsl 4) | (c lsr 2)));
+//          if c >= 0 && d >= 0 {
+//            buffer_add_char buf (char_chr (((c & 3) lsl 6) | d));
+//          loop (i + 4)
+//        };
+//    loop 0
+//}}}}}}}}}}
+    panic!("RT-STUB: browser_connection::base64_decode not yet ported");
+}
 pub fn with_lock<T0, T1>(mutex: T0, f: T1) {
-mutex_lock mutex;
-  match f () { /* RT-TODO: match arms/close */
-  result =>       mutex_unlock mutex;
-      result
-  exception exn =>       mutex_unlock mutex;
-      return Err(/* RT-TODO: raise */ exn
-}}
+    // RT-STUB: browser_connection::with_lock body not yet ported; original copy-phase body preserved below.
+//mutex_lock mutex;
+//  match f () { /* RT-TODO: match arms/close */
+//  result =>       mutex_unlock mutex;
+//      result
+//  exception exn =>       mutex_unlock mutex;
+//      return Err(/* RT-TODO: raise */ exn
+//}}
+    panic!("RT-STUB: browser_connection::with_lock not yet ported");
+}
 pub fn json_string_field<T0, T1>(name: T0, json: T1) {
-match crate::json::find name json { /* RT-TODO: match arms/close */ Some(value) => crate::json::as_string value | None => None
-
-/* --- registry state (machine.ts SessionState) --- */
-}}
+    // RT-STUB: browser_connection::json_string_field body not yet ported; original copy-phase body preserved below.
+//match crate::json::find name json { /* RT-TODO: match arms/close */ Some(value) => crate::json::as_string value | None => None
+///* --- registry state (machine.ts SessionState) --- */
+//}}
+    panic!("RT-STUB: browser_connection::json_string_field not yet ported");
+}
 pub enum Status {
     Attaching,
     Attached,
@@ -259,8 +267,8 @@ pub struct Pending {
     pub settlement: Option<Result<crate::json::Json, Error>>,
     pub cancelled: bool,
     pub waiter_done: bool,
-    pub wake_r: UnixFileDescr,
-    pub wake_w: UnixFileDescr,
+    pub wake_r: i64,
+    pub wake_w: i64,
 }
 pub enum TunnelStatus {
     Tunnel_connecting,
@@ -269,7 +277,7 @@ pub enum TunnelStatus {
 pub struct Tunnel {
     pub tunnel_id: String,
     pub tunnel_status: TunnelStatus,
-    pub fd: unix_Option<FileDescr>,
+    pub fd: Option<i64>,
     pub reading: bool,
     pub writing: bool,
     pub read_ended: bool,
@@ -280,7 +288,7 @@ pub struct Tunnel {
      would risk fd-reuse aliasing). */
   pub evicted: bool,
     pub active_ops: i64,
-    pub read_buffer: BytesT,
+    pub read_buffer: Vec<u8>,
 }
 pub struct Attachment {
     pub session_id: String,
@@ -321,559 +329,660 @@ pub struct BrowserConnection {
     pub next_attempt: i64,
     pub disposed: bool,
 }
-pub fn empty_browser_state() {
-crate::json::Object [ ("Tabs", crate::json::Array Vec::new()), ("focusedTabID", crate::json::Null) ]
+pub fn empty_browser_state() -> crate::json::Json {
+    crate::json::Json::Object(vec![
+        ("tabs".to_string(), crate::json::Json::Array(vec![])),
+        ("focusedTabID".to_string(), crate::json::Json::Null),
+    ])
 }
 pub fn default_validate_state<T0>(json: T0) {
-match (crate::json::find "tabs" json, crate::json::find "focusedTabID" json) { /* RT-TODO: match arms/close */
-  Some (crate::json::Array _), Some (crate::json::Null | crate::json::String _) => true,
-  _ => false
-}}
-pub fn default_validate_action<T0>(json: T0) {
-match json_string_field "type" json { /* RT-TODO: match arms/close */ Some(_) => true | None => false
-}}
-pub fn make<T0, T1, T2, T3, T4, T5, T6, T7, T8>(publish: T0, validate_state: T1, validate_action: T2, grant: T3, revoke: T4, stream_enabled: T5, reserved_local_ports: T6, pin_store: T7, on_attachment_closed: T8) /* RT-TODO: labelled/optional params */ {
-{
-    mutex = mutex_create ();
-    publish_mutex = mutex_create ();
-    sync_mutex = mutex_create ();
-    publish;
-    validate_state = option_value validate_state default_validate_state;
-    validate_action =
-      option_value validate_action default_validate_action;
-    grant = option_value grant (|_ _| true);
-    revoke =
-      option_value revoke (|_ _| ());
-    stream_enabled = option_value stream_enabled (|()| false);
-    reserved_local_ports =
-      option_value reserved_local_ports (|()| Vec::new());
-    pin_store =
-      option_value pin_store (crate::browser_egress::create_pin_store ());
-    on_attachment_closed =
-      option_value on_attachment_closed
-        (|_ _ _| ());
-    sessions = hashtbl_create 16;
-    next_attempt = 1;
-    disposed = false;
+    // RT-STUB: browser_connection::default_validate_state body not yet ported; original copy-phase body preserved below.
+//match (crate::json::find "tabs" json, crate::json::find "focusedTabID" json) { /* RT-TODO: match arms/close */
+//  Some (crate::json::Array _), Some (crate::json::Null | crate::json::String _) => true,
+//  _ => false
+//}}
+    panic!("RT-STUB: browser_connection::default_validate_state not yet ported");
 }
-
-/* --- control events (rpc.ts Control) --- */
+pub fn default_validate_action<T0>(json: T0) {
+    // RT-STUB: browser_connection::default_validate_action body not yet ported; original copy-phase body preserved below.
+//match json_string_field "type" json { /* RT-TODO: match arms/close */ Some(_) => true | None => false
+//}}
+    panic!("RT-STUB: browser_connection::default_validate_action not yet ported");
+}
+pub fn make<T0, T1, T2, T3, T4, T5, T6, T7, T8>(publish: T0, validate_state: T1, validate_action: T2, grant: T3, revoke: T4, stream_enabled: T5, reserved_local_ports: T6, pin_store: T7, on_attachment_closed: T8) /* RT-TODO: labelled/optional params */ {
+    // RT-STUB: browser_connection::make body not yet ported; original copy-phase body preserved below.
+//{
+//    mutex = mutex_create ();
+//    publish_mutex = mutex_create ();
+//    sync_mutex = mutex_create ();
+//    publish;
+//    validate_state = option_value validate_state default_validate_state;
+//    validate_action =
+//      option_value validate_action default_validate_action;
+//    grant = option_value grant (|_ _| true);
+//    revoke =
+//      option_value revoke (|_ _| ());
+//    stream_enabled = option_value stream_enabled (|()| false);
+//    reserved_local_ports =
+//      option_value reserved_local_ports (|()| Vec::new());
+//    pin_store =
+//      option_value pin_store (crate::browser_egress::create_pin_store ());
+//    on_attachment_closed =
+//      option_value on_attachment_closed
+//        (|_ _ _| ());
+//    sessions = hashtbl_create 16;
+//    next_attempt = 1;
+//    disposed = false;
+//}
+///* --- control events (rpc.ts Control) --- */
+//}
+    panic!("RT-STUB: browser_connection::make not yet ported");
 }
 pub fn control_attached<T0, T1>(capabilities: T0, connection_id: T1) /* RT-TODO: labelled/optional params */ {
-crate::json::Object
-    ([
-       ("type", crate::json::String "attached"),
-       ("connectionID", crate::json::String connection_id),
-       ("version", crate::json::Number (string_of_int protocol_version)),
-     ]
-    +     if capabilities = Vec::new() { Vec::new()
-    } else {
-      [
-        ( "capabilities",
-          crate::json::Array (ListMap (|Name| crate::json::String Name) Capabilities) ),
-      ])
-}}
+    // RT-STUB: browser_connection::control_attached body not yet ported; original copy-phase body preserved below.
+//crate::json::Object
+//    ([
+//       ("type", crate::json::String "attached"),
+//       ("connectionID", crate::json::String connection_id),
+//       ("version", crate::json::Number (string_of_int protocol_version)),
+//     ]
+//    +     if capabilities = Vec::new() { Vec::new()
+//    } else {
+//      [
+//        ( "capabilities",
+//          crate::json::Array (ListMap (|Name| crate::json::String Name) Capabilities) ),
+//      ])
+//}}
+    panic!("RT-STUB: browser_connection::control_attached not yet ported");
+}
 pub fn control_command<T0, T1>(connection_id: T0, request_id: T1) {
-crate::json::Object
-    [
-      ("type", crate::json::String "command"),
-      ("connectionID", crate::json::String connection_id),
-      ("requestID", crate::json::String request_id),
-    ]
+    // RT-STUB: browser_connection::control_command body not yet ported; original copy-phase body preserved below.
+//crate::json::Object
+//    [
+//      ("type", crate::json::String "command"),
+//      ("connectionID", crate::json::String connection_id),
+//      ("requestID", crate::json::String request_id),
+//    ]
+//}
+    panic!("RT-STUB: browser_connection::control_command not yet ported");
 }
 pub fn control_cancel<T0, T1>(connection_id: T0, request_id: T1) {
-crate::json::Object
-    [
-      ("type", crate::json::String "cancel"),
-      ("connectionID", crate::json::String connection_id),
-      ("requestID", crate::json::String request_id),
-    ]
-
-/** Emit one control event, serialized against every other. A raising
-    [publish] is reported to the caller: the original turns a failed
-    [command] dispatch into a request settlement and only logs failures
-    of [attached]/[cancel]. */
+    // RT-STUB: browser_connection::control_cancel body not yet ported; original copy-phase body preserved below.
+//crate::json::Object
+//    [
+//      ("type", crate::json::String "cancel"),
+//      ("connectionID", crate::json::String connection_id),
+//      ("requestID", crate::json::String request_id),
+//    ]
+///** Emit one control event, serialized against every other. A raising
+//    [publish] is reported to the caller: the original turns a failed
+//    [command] dispatch into a request settlement and only logs failures
+//    of [attached]/[cancel]. */
+//}
+    panic!("RT-STUB: browser_connection::control_cancel not yet ported");
 }
 pub fn publish_control<T0, T1, T2>(t: T0, session_id: T1, control: T2) /* RT-TODO: labelled/optional params */ {
-with_lock t.publish_mutex (|()|       /* RT-TODO: try/exception => Result match */ {
-        t.publish session_id control;
-        Ok ()
-      with exn => Err(exn))
-}}
+    // RT-STUB: browser_connection::publish_control body not yet ported; original copy-phase body preserved below.
+//with_lock t.publish_mutex (|()|       /* RT-TODO: try/exception => Result match */ {
+//        t.publish session_id control;
+//        Ok ()
+//      with exn => Err(exn))
+//}}
+    panic!("RT-STUB: browser_connection::publish_control not yet ported");
+}
 pub fn publish_control_ignore<T0, T1, T2>(t: T0, session_id: T1, control: T2) /* RT-TODO: labelled/optional params */ {
-let _ = (publish_control t session_id control)
-
-/* --- internal effect helpers; [*_locked] need [t.mutex] held --- */
+    // RT-STUB: browser_connection::publish_control_ignore body not yet ported; original copy-phase body preserved below.
+//let _ = (publish_control t session_id control)
+///* --- internal effect helpers; [*_locked] need [t.mutex] held --- */
+//}
+    panic!("RT-STUB: browser_connection::publish_control_ignore not yet ported");
 }
 pub fn settle_locked<T0>(pending: T0) {
-if pending.settlement == None && !pending.cancelled { {
-    pending.settlement = Some(settlement);
-    if !pending.waiter_done {
-      /* RT-TODO: try/exception => Result match */ { let _ = (unix_write pending.wake_w (bytes_of_string "!") 0 1) { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()
+    // RT-STUB: browser_connection::settle_locked body not yet ported; original copy-phase body preserved below.
+//if pending.settlement == None && !pending.cancelled { {
+//    pending.settlement = Some(settlement);
+//    if !pending.waiter_done {
+//      /* RT-TODO: try/exception => Result match */ { let _ = (unix_write pending.wake_w (bytes_of_string "!") 0 1) { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()
+//}
+///** machine.ts failPending: every pending request of a closing attachment
+//    settles disconnected-after-dispatch. */
+//}}}}}
+    panic!("RT-STUB: browser_connection::settle_locked not yet ported");
 }
-
-/** machine.ts failPending: every pending request of a closing attachment
-    settles disconnected-after-dispatch. */
-}}}}}
 pub fn fail_pending_locked<T0>(att: T0) {
-hashtbl_iter
-    (|_ pending|       settle_locked pending (Err(disconnected_after_dispatch_error)))
-    att.pending;
-  hashtbl_clear att.pending
+    // RT-STUB: browser_connection::fail_pending_locked body not yet ported; original copy-phase body preserved below.
+//hashtbl_iter
+//    (|_ pending|       settle_locked pending (Err(disconnected_after_dispatch_error)))
+//    att.pending;
+//  hashtbl_clear att.pending
+//}
+    panic!("RT-STUB: browser_connection::fail_pending_locked not yet ported");
 }
 pub fn close_handle<T0, T1>(handle: T0, outcome: T1) {
-with_lock handle.handle_mutex (|()|       if handle.handle_outcome = None { {
-        handle.handle_outcome = Some(outcome);
-        condition_broadcast handle.handle_condition
-      })
-
-/** Evict one tunnel (tunnel-machine.ts): shut its socket down now so a
-    blocked reader/writer wakes; close the fd once no op is in flight.
-    Returns fds to shut down / close after unlocking. */
-}}
-pub fn evict_tunnel_locked<T0, T1>(att: T0, tunnel: T1) {
-hashtbl_remove att.tunnels tunnel.tunnel_id;
-  if tunnel.evicted { (Vec::new(), Vec::new())
-  } else { {
-    tunnel.evicted = true;
-    match tunnel.fd { /* RT-TODO: match arms/close */
-    None => (Vec::new(), Vec::new()),
-    Some(fd) =>         if tunnel.active_ops = 0 { {
-          tunnel.fd = None;
-          ([ fd ], [ fd ])
+    // RT-STUB: browser_connection::close_handle body not yet ported; original copy-phase body preserved below.
+//with_lock handle.handle_mutex (|()|       if handle.handle_outcome = None { {
+//        handle.handle_outcome = Some(outcome);
+//        condition_broadcast handle.handle_condition
+//      })
+///** Evict one tunnel (tunnel-machine.ts): shut its socket down now so a
+//    blocked reader/writer wakes; close the fd once no op is in flight.
+//    Returns fds to shut down / close after unlocking. */
+//}}
+    panic!("RT-STUB: browser_connection::close_handle not yet ported");
 }
-        else { ([ fd ], Vec::new() }
-}}}}
+pub fn evict_tunnel_locked<T0, T1>(att: T0, tunnel: T1) {
+    // RT-STUB: browser_connection::evict_tunnel_locked body not yet ported; original copy-phase body preserved below.
+//hashtbl_remove att.tunnels tunnel.tunnel_id;
+//  if tunnel.evicted { (Vec::new(), Vec::new())
+//  } else { {
+//    tunnel.evicted = true;
+//    match tunnel.fd { /* RT-TODO: match arms/close */
+//    None => (Vec::new(), Vec::new()),
+//    Some(fd) =>         if tunnel.active_ops = 0 { {
+//          tunnel.fd = None;
+//          ([ fd ], [ fd ])
+//}
+//        else { ([ fd ], Vec::new() }
+//}}}}
+//}
+    panic!("RT-STUB: browser_connection::evict_tunnel_locked not yet ported");
 }
 pub fn dispose_tunnels_locked<T0>(att: T0) {
-att.tunnels_disposed = true;
-  let mut = |shutdowns| Vec::new(); let closes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-  let tunnels = hashtbl_fold (|_ tunnel acc| tunnel  /* RT-TODO: cons */ +  acc) att.tunnels Vec::new();
-  list_iter
-    (|tunnel|       let s, c = evict_tunnel_locked att tunnel;
-      shutdowns = s + shutdowns;
-      closes = c + closes)
-    tunnels;
-  hashtbl_clear att.tunnels;
-  (shutdowns, closes)
+    // RT-STUB: browser_connection::dispose_tunnels_locked body not yet ported; original copy-phase body preserved below.
+//att.tunnels_disposed = true;
+//  let mut = |shutdowns| Vec::new(); let closes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+//  let tunnels = hashtbl_fold (|_ tunnel acc| tunnel  /* RT-TODO: cons */ +  acc) att.tunnels Vec::new();
+//  list_iter
+//    (|tunnel|       let s, c = evict_tunnel_locked att tunnel;
+//      shutdowns = s + shutdowns;
+//      closes = c + closes)
+//    tunnels;
+//  hashtbl_clear att.tunnels;
+//  (shutdowns, closes)
+//}
+    panic!("RT-STUB: browser_connection::dispose_tunnels_locked not yet ported");
 }
 pub fn run_fd_effects<T0, T1>(shutdowns: T0, closes: T1) {
-list_iter
-    (|fd| /* RT-TODO: try/exception => Result match */ { unix_shutdown fd unix_SHUTDOWN_ALL { /* RT-TODO: match arms/close */ unix_Unix_error _ => ())
-    shutdowns;
-  list_iter (|fd| /* RT-TODO: try/exception => Result match */ { unix_close fd { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()) closes
-
-/** End an op on a tunnel; closes the fd if the tunnel was evicted while
-    the op ran. Returns fd effects to run after unlocking. */
-}}}}}
+    // RT-STUB: browser_connection::run_fd_effects body not yet ported; original copy-phase body preserved below.
+//list_iter
+//    (|fd| /* RT-TODO: try/exception => Result match */ { unix_shutdown fd unix_SHUTDOWN_ALL { /* RT-TODO: match arms/close */ unix_Unix_error _ => ())
+//    shutdowns;
+//  list_iter (|fd| /* RT-TODO: try/exception => Result match */ { unix_close fd { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()) closes
+///** End an op on a tunnel; closes the fd if the tunnel was evicted while
+//    the op ran. Returns fd effects to run after unlocking. */
+//}}}}}
+    panic!("RT-STUB: browser_connection::run_fd_effects not yet ported");
+}
 pub fn tunnel_op_done_locked<T0>(tunnel: T0) {
-tunnel.active_ops = tunnel.active_ops - 1;
-  if tunnel.evicted && tunnel.active_ops == 0 {
-    match tunnel.fd { /* RT-TODO: match arms/close */
-    Some(fd) =>         tunnel.fd = None;
-        (Vec::new(), [ fd ])
-    None => (Vec::new(), Vec::new())
-  } else { (Vec::new(), Vec::new() }
-
-/** connection.ts close-attachment stream side: revoke the attempt's
-    upgrade tickets, then close its mux with the attachment code.
-    Runs outside [t.mutex]; the mux is taken out under it so its
-    on_closed sees no current stream and does not re-detach. */
-}}
+    // RT-STUB: browser_connection::tunnel_op_done_locked body not yet ported; original copy-phase body preserved below.
+//tunnel.active_ops = tunnel.active_ops - 1;
+//  if tunnel.evicted && tunnel.active_ops == 0 {
+//    match tunnel.fd { /* RT-TODO: match arms/close */
+//    Some(fd) =>         tunnel.fd = None;
+//        (Vec::new(), [ fd ])
+//    None => (Vec::new(), Vec::new())
+//  } else { (Vec::new(), Vec::new() }
+///** connection.ts close-attachment stream side: revoke the attempt's
+//    upgrade tickets, then close its mux with the attachment code.
+//    Runs outside [t.mutex]; the mux is taken out under it so its
+//    on_closed sees no current stream and does not re-detach. */
+//}}
+    panic!("RT-STUB: browser_connection::tunnel_op_done_locked not yet ported");
+}
 pub fn close_stream<T0, T1, T2>(t: T0, att: T1, outcome: T2) {
-let mux =
-    with_lock t.mutex (|()|         let mux = att.stream;
-        att.stream = None;
-        mux);
-  if att.stream_enabled {
-    (/* RT-TODO: try/exception => Result match */ {
-       t.on_attachment_closed att.session_id
-         att.connection_id att.attempt
-     with _ => ());
-  match mux { /* RT-TODO: match arms/close */
-  Some(mux) =>       crate::browser_stream_mux::close
-        
-          (match outcome { /* RT-TODO: match arms/close */
-          `Replaced => crate::browser_stream_mux::close_attachment_replaced,
-          `Closed => crate::browser_stream_mux::close_attachment_closed)
-        
-          (match outcome { /* RT-TODO: match arms/close */ `Replaced => "replaced" | `Closed => "closed")
-        mux
-  None => ()
-}}}}}}
+    // RT-STUB: browser_connection::close_stream body not yet ported; original copy-phase body preserved below.
+//let mux =
+//    with_lock t.mutex (|()|         let mux = att.stream;
+//        att.stream = None;
+//        mux);
+//  if att.stream_enabled {
+//    (/* RT-TODO: try/exception => Result match */ {
+//       t.on_attachment_closed att.session_id
+//         att.connection_id att.attempt
+//     with _ => ());
+//  match mux { /* RT-TODO: match arms/close */
+//  Some(mux) =>       crate::browser_stream_mux::close
+//          (match outcome { /* RT-TODO: match arms/close */
+//          `Replaced => crate::browser_stream_mux::close_attachment_replaced,
+//          `Closed => crate::browser_stream_mux::close_attachment_closed)
+//          (match outcome { /* RT-TODO: match arms/close */ `Replaced => "replaced" | `Closed => "closed")
+//        mux
+//  None => ()
+//}}}}}}
+    panic!("RT-STUB: browser_connection::close_stream not yet ported");
+}
 pub fn run_revoke<T0, T1>(t: T0, att: T1) {
-with_lock t.sync_mutex (|()|       /* RT-TODO: try/exception => Result match */ { t.revoke att.session_id att.connection_id { /* RT-TODO: match arms/close */ _ => ())
-}}}
+    // RT-STUB: browser_connection::run_revoke body not yet ported; original copy-phase body preserved below.
+//with_lock t.sync_mutex (|()|       /* RT-TODO: try/exception => Result match */ { t.revoke att.session_id att.connection_id { /* RT-TODO: match arms/close */ _ => ())
+//}}}
+    panic!("RT-STUB: browser_connection::run_revoke not yet ported");
+}
 pub fn remove_if_current<T0, T1>(t: T0, att: T1) {
-with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions att.session_id { /* RT-TODO: match arms/close */
-      Some(current) if current == att =>           hashtbl_remove t.sessions att.session_id,
-      _ => ())
-
-/* --- attach / detach --- */
-}}
+    // RT-STUB: browser_connection::remove_if_current body not yet ported; original copy-phase body preserved below.
+//with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions att.session_id { /* RT-TODO: match arms/close */
+//      Some(current) if current == att =>           hashtbl_remove t.sessions att.session_id,
+//      _ => ())
+///* --- attach / detach --- */
+//}}
+    panic!("RT-STUB: browser_connection::remove_if_current not yet ported");
+}
 pub fn make_handle<T0, T1>(session_id: T0, connection_id: T1) /* RT-TODO: labelled/optional params */ {
-{
-    handle_session_id = session_id;
-    handle_connection_id = connection_id;
-    handle_attempt = 0;
-    handle_mutex = mutex_create ();
-    handle_condition = condition_create ();
-    handle_outcome = None;
-}}
+    // RT-STUB: browser_connection::make_handle body not yet ported; original copy-phase body preserved below.
+//{
+//    handle_session_id = session_id;
+//    handle_connection_id = connection_id;
+//    handle_attempt = 0;
+//    handle_mutex = mutex_create ();
+//    handle_condition = condition_create ();
+//    handle_outcome = None;
+//}}
+    panic!("RT-STUB: browser_connection::make_handle not yet ported");
+}
 pub fn handle_attempt<T0>(handle: T0) {
-handle.handle_attempt
+    // RT-STUB: browser_connection::handle_attempt body not yet ported; original copy-phase body preserved below.
+//handle.handle_attempt
+//}
+    panic!("RT-STUB: browser_connection::handle_attempt not yet ported");
 }
 pub fn handle_session_id<T0>(handle: T0) {
-handle.handle_session_id
+    // RT-STUB: browser_connection::handle_session_id body not yet ported; original copy-phase body preserved below.
+//handle.handle_session_id
+//}
+    panic!("RT-STUB: browser_connection::handle_session_id not yet ported");
 }
 pub fn handle_connection_id<T0>(handle: T0) {
-handle.handle_connection_id
-
-/** Block until this attachment ends: [`Closed] when the desktop
-    detached / the session moved or was deleted / the registry was
-    disposed, [`Replaced] when a newer attach preempted it. */
+    // RT-STUB: browser_connection::handle_connection_id body not yet ported; original copy-phase body preserved below.
+//handle.handle_connection_id
+///** Block until this attachment ends: [`Closed] when the desktop
+//    detached / the session moved or was deleted / the registry was
+//    disposed, [`Replaced] when a newer attach preempted it. */
+//}
+    panic!("RT-STUB: browser_connection::handle_connection_id not yet ported");
 }
 pub fn wait_attach<T0>(handle: T0) {
-with_lock handle.handle_mutex (|()|       let /* RT-TODO: local rec fn */ loop () =
-        match handle.handle_outcome { /* RT-TODO: match arms/close */
-        Some(outcome) => outcome,
-        None =>             condition_wait handle.handle_condition handle.handle_mutex;
-            loop ();
-      loop ())
-
-/** machine.ts attach.started + permissions sync + attached handshake.
-    A new attach preempts the session's previous attachment whatever its
-    status: Its Pending Requests Fail Disconnected And Its [WaitAttach]
-    returns [`Replaced]. The grant callback runs (serialized) while the
-    attachment is [Attaching]; on success the attachment becomes
-    [Attached] and the [attached] control event is published. A failed
-    grant revokes and returns [Error unavailable] ("Browser permissions
-    could not be granted."). If this attach was itself preempted or
-    detached while the grant ran, [Ok handle] is returned and
-    [wait_attach] reports how it ended. */
-}}
+    // RT-STUB: browser_connection::wait_attach body not yet ported; original copy-phase body preserved below.
+//with_lock handle.handle_mutex (|()|       let /* RT-TODO: local rec fn */ loop () =
+//        match handle.handle_outcome { /* RT-TODO: match arms/close */
+//        Some(outcome) => outcome,
+//        None =>             condition_wait handle.handle_condition handle.handle_mutex;
+//            loop ();
+//      loop ())
+///** machine.ts attach.started + permissions sync + attached handshake.
+//    A new attach preempts the session's previous attachment whatever its
+//    status: Its Pending Requests Fail Disconnected And Its [WaitAttach]
+//    returns [`Replaced]. The grant callback runs (serialized) while the
+//    attachment is [Attaching]; on success the attachment becomes
+//    [Attached] and the [attached] control event is published. A failed
+//    grant revokes and returns [Error unavailable] ("Browser permissions
+//    could not be granted."). If this attach was itself preempted or
+//    detached while the grant ran, [Ok handle] is returned and
+//    [wait_attach] reports how it ended. */
+//}}
+    panic!("RT-STUB: browser_connection::wait_attach not yet ported");
+}
 pub fn attach<T0, T1, T2, T3>(t: T0, session_id: T1, connection_id: T2, version: T3) /* RT-TODO: labelled/optional params */ {
-if version != protocol_version {
-    /* rpc.ts pins attach input version to the literal 4; the rejection
-       happens at the schema layer, so this wording is ours. */
-    Err (unavailable "Unsupported browser protocol version.")
-  } else {
-    let handle = make_handle session_id connection_id;
-    /* Select experimental streaming + egress policy once at
-       attachment start so disabled releases preserve legacy tunnel
-       behavior and active attachments stay coherent across RPCs. */
-    let stream_enabled = /* RT-TODO: try/exception => Result match */ { t.stream_enabled () { /* RT-TODO: match arms/close */ _ => false;
-    let policy =
-      if stream_enabled {
-        Some
-          (crate::browser_egress::make_policy
-             t.reserved_local_ports
-             t.pin_store ())
-      } else { None;
-    let att =
-      {
-        session_id;
-        connection_id;
-        attempt = 0;
-        status = Attaching;
-        browser_state = empty_browser_state;
-        pending = hashtbl_create 8;
-        tunnels = hashtbl_create 8;
-        tunnels_disposed = false;
-        grant_in_flight = true;
-        deleted = false;
-        handle;
-        stream_enabled;
-        policy;
-        stream = None;
-        stream_attached = false;
-      };
-    let registered =
-      with_lock t.mutex (|()|           if t.disposed { None
-          } else { {
-            att.attempt = t.next_attempt;
-            handle.handle_attempt = t.next_attempt;
-            t.next_attempt = t.next_attempt + 1;
-            let old = hashtbl_find_opt t.sessions session_id;
-            hashtbl_replace t.sessions session_id att;
-            let effects =
-              match old { /* RT-TODO: match arms/close */
-              None => None,
-              Some(old) =>                   fail_pending_locked old;
-                  Some (old, dispose_tunnels_locked old);
-            Some(effects)
-          });
-    match registered { /* RT-TODO: match arms/close */
-    None => Err (unavailable "Browser is unavailable."),
-    Some(old_effects) =>         (match old_effects { /* RT-TODO: match arms/close */,
-        Some (old, fd_effects) =>             run_fd_effects fd_effects;
-            close_stream t old `Replaced;
-            close_handle old.handle `Replaced
-        None => ());
-        let granted =
-          with_lock t.sync_mutex (|()|               /* RT-TODO: try/exception => Result match */ { t.grant session_id connection_id { /* RT-TODO: match arms/close */ _ => false);
-        let outcome =
-          if granted {
-            /* Flip to Attached and publish the handshake under the
-               publish mutex, so no command of this attachment can
-               overtake its [attached] event (the original's transition
-               lock gives the same order). */
-            with_lock t.publish_mutex (|()|                 let flipped =
-                  with_lock t.mutex (|()|                       att.grant_in_flight = false;
-                      let current =
-                        match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-                        Some(current) => current == att,
-                        None => false;
-                      if current && att.status == Attaching { {
-                        att.status = Attached;
-                        `Attached
+    // RT-STUB: browser_connection::attach body not yet ported; original copy-phase body preserved below.
+//if version != protocol_version {
+//    /* rpc.ts pins attach input version to the literal 4; the rejection
+//       happens at the schema layer, so this wording is ours. */
+//    Err (unavailable "Unsupported browser protocol version.")
+//  } else {
+//    let handle = make_handle session_id connection_id;
+//    /* Select experimental streaming + egress policy once at
+//       attachment start so disabled releases preserve legacy tunnel
+//       behavior and active attachments stay coherent across RPCs. */
+//    let stream_enabled = /* RT-TODO: try/exception => Result match */ { t.stream_enabled () { /* RT-TODO: match arms/close */ _ => false;
+//    let policy =
+//      if stream_enabled {
+//        Some
+//          (crate::browser_egress::make_policy
+//             t.reserved_local_ports
+//             t.pin_store ())
+//      } else { None;
+//    let att =
+//      {
+//        session_id;
+//        connection_id;
+//        attempt = 0;
+//        status = Attaching;
+//        browser_state = empty_browser_state;
+//        pending = hashtbl_create 8;
+//        tunnels = hashtbl_create 8;
+//        tunnels_disposed = false;
+//        grant_in_flight = true;
+//        deleted = false;
+//        handle;
+//        stream_enabled;
+//        policy;
+//        stream = None;
+//        stream_attached = false;
+//      };
+//    let registered =
+//      with_lock t.mutex (|()|           if t.disposed { None
+//          } else { {
+//            att.attempt = t.next_attempt;
+//            handle.handle_attempt = t.next_attempt;
+//            t.next_attempt = t.next_attempt + 1;
+//            let old = hashtbl_find_opt t.sessions session_id;
+//            hashtbl_replace t.sessions session_id att;
+//            let effects =
+//              match old { /* RT-TODO: match arms/close */
+//              None => None,
+//              Some(old) =>                   fail_pending_locked old;
+//                  Some (old, dispose_tunnels_locked old);
+//            Some(effects)
+//          });
+//    match registered { /* RT-TODO: match arms/close */
+//    None => Err (unavailable "Browser is unavailable."),
+//    Some(old_effects) =>         (match old_effects { /* RT-TODO: match arms/close */,
+//        Some (old, fd_effects) =>             run_fd_effects fd_effects;
+//            close_stream t old `Replaced;
+//            close_handle old.handle `Replaced
+//        None => ());
+//        let granted =
+//          with_lock t.sync_mutex (|()|               /* RT-TODO: try/exception => Result match */ { t.grant session_id connection_id { /* RT-TODO: match arms/close */ _ => false);
+//        let outcome =
+//          if granted {
+//            /* Flip to Attached and publish the handshake under the
+//               publish mutex, so no command of this attachment can
+//               overtake its [attached] event (the original's transition
+//               lock gives the same order). */
+//            with_lock t.publish_mutex (|()|                 let flipped =
+//                  with_lock t.mutex (|()|                       att.grant_in_flight = false;
+//                      let current =
+//                        match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//                        Some(current) => current == att,
+//                        None => false;
+//                      if current && att.status == Attaching { {
+//                        att.status = Attached;
+//                        `Attached
+//}
+//                      else { if current && att.status = Revoking {
+//                        `Revoke_after_grant
+//                      } else { `Superseded);
+//                (match flipped { /* RT-TODO: match arms/close */
+//                `Attached =>                     (/* RT-TODO: try/exception => Result match */ {
+//                       t.publish session_id
+//                         (control_attached
+//                              (if att.stream_enabled {
+//                                 [ crate::browser_stream_mux::stream_capability ]
+//                               } else { Vec::new() }
+//                            connection_id)
+//                     with _ => ()),
+//                `Revoke_after_grant | `Superseded => ());
+//                flipped)
+//          } else {
+//            with_lock t.mutex (|()|                 att.grant_in_flight = false;
+//                let current =
+//                  match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//                  Some(current) => current == att,
+//                  None => false;
+//                if current && att.status == Attaching { {
+//                  att.status = Revoking;
+//                  `Grant_failed (dispose_tunnels_locked att)
+//}
+//                else { if current && att.status = Revoking {
+//                  `Revoke_after_grant
+//                } else { `Superseded);
+//        (match outcome { /* RT-TODO: match arms/close */
+//        `Attached => Ok(handle),
+//        `Grant_failed fd_effects =>             run_fd_effects fd_effects;
+//            close_stream t att `Closed;
+//            close_handle handle `Closed;
+//            if !att.deleted { run_revoke t att;
+//            remove_if_current t att;
+//            Err (unavailable "Browser permissions could not be granted.")
+//        `Revoke_after_grant =>             if !att.deleted { run_revoke t att;
+//            remove_if_current t att;
+//            Ok(handle)
+//        `Superseded => Ok(handle))
+///** Shared close path for detach / session.moved: pending requests fail
+//    disconnected, tunnels are destroyed, [wait_attach] returns [`Closed],
+//    then the grant is revoked. If the grant is still in flight the
+//    revoking entry stays until it settles and the attach thread revokes.
+//    Returns whether a live attachment was closed. */
+//}}}}}}}}}}}}}}}}}}}}}}}
+//}}
+    panic!("RT-STUB: browser_connection::attach not yet ported");
 }
-                      else { if current && att.status = Revoking {
-                        `Revoke_after_grant
-                      } else { `Superseded);
-                (match flipped { /* RT-TODO: match arms/close */
-                `Attached =>                     (/* RT-TODO: try/exception => Result match */ {
-                       t.publish session_id
-                         (control_attached
-                            
-                              (if att.stream_enabled {
-                                 [ crate::browser_stream_mux::stream_capability ]
-                               } else { Vec::new() }
-                            connection_id)
-                     with _ => ()),
-                `Revoke_after_grant | `Superseded => ());
-                flipped)
-          } else {
-            with_lock t.mutex (|()|                 att.grant_in_flight = false;
-                let current =
-                  match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-                  Some(current) => current == att,
-                  None => false;
-                if current && att.status == Attaching { {
-                  att.status = Revoking;
-                  `Grant_failed (dispose_tunnels_locked att)
-}
-                else { if current && att.status = Revoking {
-                  `Revoke_after_grant
-                } else { `Superseded);
-        (match outcome { /* RT-TODO: match arms/close */
-        `Attached => Ok(handle),
-        `Grant_failed fd_effects =>             run_fd_effects fd_effects;
-            close_stream t att `Closed;
-            close_handle handle `Closed;
-            if !att.deleted { run_revoke t att;
-            remove_if_current t att;
-            Err (unavailable "Browser permissions could not be granted.")
-        `Revoke_after_grant =>             if !att.deleted { run_revoke t att;
-            remove_if_current t att;
-            Ok(handle)
-        `Superseded => Ok(handle))
-
-/** Shared close path for detach / session.moved: pending requests fail
-    disconnected, tunnels are destroyed, [wait_attach] returns [`Closed],
-    then the grant is revoked. If the grant is still in flight the
-    revoking entry stays until it settles and the attach thread revokes.
-    Returns whether a live attachment was closed. */
-}}}}}}}}}}}}}}}}}}}}}}}
-}}
 pub fn close_attachment_internal<T0, T1>(t: T0, att: T1) {
-let fd_effects, grant_in_flight =
-    with_lock t.mutex (|()|         att.status = Revoking;
-        fail_pending_locked att;
-        (dispose_tunnels_locked att, att.grant_in_flight));
-  run_fd_effects fd_effects;
-  close_stream t att `Closed;
-  close_handle att.handle `Closed;
-  if !grant_in_flight { {
-    if !att.deleted { run_revoke t att;
-    remove_if_current t att
-}}}}
+    // RT-STUB: browser_connection::close_attachment_internal body not yet ported; original copy-phase body preserved below.
+//let fd_effects, grant_in_flight =
+//    with_lock t.mutex (|()|         att.status = Revoking;
+//        fail_pending_locked att;
+//        (dispose_tunnels_locked att, att.grant_in_flight));
+//  run_fd_effects fd_effects;
+//  close_stream t att `Closed;
+//  close_handle att.handle `Closed;
+//  if !grant_in_flight { {
+//    if !att.deleted { run_revoke t att;
+//    remove_if_current t att
+//}}}}
+    panic!("RT-STUB: browser_connection::close_attachment_internal not yet ported");
+}
 pub fn detach<T0, T1, T2>(t: T0, session_id: T1, connection_id: T2) /* RT-TODO: labelled/optional params */ {
-let att =
-    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-        Some(att)
-          if att.connection_id = connection_id && att.status != Revoking =>             Some(att),
-        _ => None);
-  match att { /* RT-TODO: match arms/close */
-  None => false,
-  Some(att) =>       close_attachment_internal t att;
-      true
-}}}
+    // RT-STUB: browser_connection::detach body not yet ported; original copy-phase body preserved below.
+//let att =
+//    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//        Some(att)
+//          if att.connection_id = connection_id && att.status != Revoking =>             Some(att),
+//        _ => None);
+//  match att { /* RT-TODO: match arms/close */
+//  None => false,
+//  Some(att) =>       close_attachment_internal t att;
+//      true
+//}}}
+    panic!("RT-STUB: browser_connection::detach not yet ported");
+}
 pub fn close_attachment() {
-detach
+    // RT-STUB: browser_connection::close_attachment body not yet ported; original copy-phase body preserved below.
+//detach
+//}
+    panic!("RT-STUB: browser_connection::close_attachment not yet ported");
 }
 pub fn session_moved<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-let att =
-    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-        Some(att) if att.status != Revoking => Some(att),
-        _ => None);
-  match att { /* RT-TODO: match arms/close */ None => () | Some(att) => close_attachment_internal t att
-}}}
+    // RT-STUB: browser_connection::session_moved body not yet ported; original copy-phase body preserved below.
+//let att =
+//    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//        Some(att) if att.status != Revoking => Some(att),
+//        _ => None);
+//  match att { /* RT-TODO: match arms/close */ None => () | Some(att) => close_attachment_internal t att
+//}}}
+    panic!("RT-STUB: browser_connection::session_moved not yet ported");
+}
 pub fn session_deleted<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-let action =
-    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-        None => None,
-        Some(att) =>             att.deleted = true;
-            if att.status == Attached { {
-              /* The grant went with the session: no revoke. */
-              hashtbl_remove t.sessions session_id;
-              fail_pending_locked att;
-              Some (att, dispose_tunnels_locked att)
+    // RT-STUB: browser_connection::session_deleted body not yet ported; original copy-phase body preserved below.
+//let action =
+//    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//        None => None,
+//        Some(att) =>             att.deleted = true;
+//            if att.status == Attached { {
+//              /* The grant went with the session: no revoke. */
+//              hashtbl_remove t.sessions session_id;
+//              fail_pending_locked att;
+//              Some (att, dispose_tunnels_locked att)
+//}
+//            else { if att.status = Attaching { {
+//              att.status = Revoking;
+//              fail_pending_locked att;
+//              Some (att, dispose_tunnels_locked att)
+//}
+//            else { None);
+//  match action { /* RT-TODO: match arms/close */
+//  None => (),
+//  Some (att, fd_effects) =>       run_fd_effects fd_effects;
+//      close_stream t att `Closed;
+//      close_handle att.handle `Closed
+///* An attaching session's grant thread observes [deleted] and removes
+//   the revoking entry without revoking. */
+///** machine.ts disposed: every attachment closes; attached ones revoke.
+//    Attaching ones finish through their grant thread. Later attaches are
+//    refused. Unlike the original this does not wait for revokes to drain. */
+//}}}}}
+//}}
+    panic!("RT-STUB: browser_connection::session_deleted not yet ported");
 }
-            else { if att.status = Attaching { {
-              att.status = Revoking;
-              fail_pending_locked att;
-              Some (att, dispose_tunnels_locked att)
-}
-            else { None);
-  match action { /* RT-TODO: match arms/close */
-  None => (),
-  Some (att, fd_effects) =>       run_fd_effects fd_effects;
-      close_stream t att `Closed;
-      close_handle att.handle `Closed
-/* An attaching session's grant thread observes [deleted] and removes
-   the revoking entry without revoking. */
-
-/** machine.ts disposed: every attachment closes; attached ones revoke.
-    Attaching ones finish through their grant thread. Later attaches are
-    refused. Unlike the original this does not wait for revokes to drain. */
-}}}}}
-}}
 pub fn dispose<T0>(t: T0) {
-let closing =
-    with_lock t.mutex (|()|         if t.disposed { Vec::new()
-        } else { {
-          t.disposed = true;
-          hashtbl_fold
-            (|_ att acc|               if att.status = Revoking { acc
-              } else { {
-                let was_attached = att.status = Attached;
-                att.status = Revoking;
-                fail_pending_locked att;
-                (att, was_attached, dispose_tunnels_locked att)  /* RT-TODO: cons */ +  acc
-              })
-            t.sessions Vec::new()
-        });
-  list_iter
-    (|(att, was_attached, fd_effects)|       run_fd_effects fd_effects;
-      close_stream t att `Closed;
-      close_handle att.handle `Closed;
-      if was_attached && !att.grant_in_flight { {
-        run_revoke t att;
-        remove_if_current t att
-      })
-    closing
-
-/* --- tab inventory (rpc.ts state) --- */
-
-/** connection.ts state RPC: only the current attached connection may
-    publish; anything else is [unavailable] "Browser is unavailable.".
-    Returns the ack. */
-}}}}
+    // RT-STUB: browser_connection::dispose body not yet ported; original copy-phase body preserved below.
+//let closing =
+//    with_lock t.mutex (|()|         if t.disposed { Vec::new()
+//        } else { {
+//          t.disposed = true;
+//          hashtbl_fold
+//            (|_ att acc|               if att.status = Revoking { acc
+//              } else { {
+//                let was_attached = att.status = Attached;
+//                att.status = Revoking;
+//                fail_pending_locked att;
+//                (att, was_attached, dispose_tunnels_locked att)  /* RT-TODO: cons */ +  acc
+//              })
+//            t.sessions Vec::new()
+//        });
+//  list_iter
+//    (|(att, was_attached, fd_effects)|       run_fd_effects fd_effects;
+//      close_stream t att `Closed;
+//      close_handle att.handle `Closed;
+//      if was_attached && !att.grant_in_flight { {
+//        run_revoke t att;
+//        remove_if_current t att
+//      })
+//    closing
+///* --- tab inventory (rpc.ts state) --- */
+///** connection.ts state RPC: only the current attached connection may
+//    publish; anything else is [unavailable] "Browser is unavailable.".
+//    Returns the ack. */
+//}}}}
+    panic!("RT-STUB: browser_connection::dispose not yet ported");
+}
 pub fn publish_state<T0, T1, T2, T3>(t: T0, session_id: T1, connection_id: T2, state_json: T3) /* RT-TODO: labelled/optional params */ {
-if !(t.validate_state state_json) {
-    Err (unavailable "Invalid browser state.")
-  } else {
-    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-        Some(att) when att.status = Attached && att.connection_id = connection_id
-          =>             att.browser_state = state_json;
-            Ok ()
-        _ => Err (unavailable "Browser is unavailable."))
-}}}
+    // RT-STUB: browser_connection::publish_state body not yet ported; original copy-phase body preserved below.
+//if !(t.validate_state state_json) {
+//    Err (unavailable "Invalid browser state.")
+//  } else {
+//    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//        Some(att) when att.status = Attached && att.connection_id = connection_id
+//          =>             att.browser_state = state_json;
+//            Ok ()
+//        _ => Err (unavailable "Browser is unavailable."))
+//}}}
+    panic!("RT-STUB: browser_connection::publish_state not yet ported");
+}
 pub fn tabs_of<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some(att) if att.status = Attached => (
-          match crate::json::find "tabs" att.browser_state { /* RT-TODO: match arms/close */
-          Some (crate::json::Array tabs) => tabs,
-          _ => Vec::new()),
-      _ => Vec::new())
-}}}
+    // RT-STUB: browser_connection::tabs_of body not yet ported; original copy-phase body preserved below.
+//with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//      Some(att) if att.status = Attached => (
+//          match crate::json::find "tabs" att.browser_state { /* RT-TODO: match arms/close */
+//          Some (crate::json::Array tabs) => tabs,
+//          _ => Vec::new()),
+//      _ => Vec::new())
+//}}}
+    panic!("RT-STUB: browser_connection::tabs_of not yet ported");
+}
 pub fn focused<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some(att) if att.status = Attached =>           json_string_field "focusedTabID" att.browser_state,
-      _ => None)
-}}
+    // RT-STUB: browser_connection::focused body not yet ported; original copy-phase body preserved below.
+//with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//      Some(att) if att.status = Attached =>           json_string_field "focusedTabID" att.browser_state,
+//      _ => None)
+//}}
+    panic!("RT-STUB: browser_connection::focused not yet ported");
+}
 pub fn state_of<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some(att) if att.status = Attached => Some(att).browser_state,
-      _ => None)
-}}
+    // RT-STUB: browser_connection::state_of body not yet ported; original copy-phase body preserved below.
+//with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//      Some(att) if att.status = Attached => Some(att).browser_state,
+//      _ => None)
+//}}
+    panic!("RT-STUB: browser_connection::state_of not yet ported");
+}
 pub fn status_of<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some(att) => Some(att).status,
-      None => None)
-}}
+    // RT-STUB: browser_connection::status_of body not yet ported; original copy-phase body preserved below.
+//with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//      Some(att) => Some(att).status,
+//      None => None)
+//}}
+    panic!("RT-STUB: browser_connection::status_of not yet ported");
+}
 pub fn is_attached<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-match status_of t session_id { /* RT-TODO: match arms/close */ Some(Attached) => true | _ => false
-
-/** machine.ts hasSession: an attachment or a permission sync in
-    flight owns the session's browser rules. */
-}}
+    // RT-STUB: browser_connection::is_attached body not yet ported; original copy-phase body preserved below.
+//match status_of t session_id { /* RT-TODO: match arms/close */ Some(Attached) => true | _ => false
+///** machine.ts hasSession: an attachment or a permission sync in
+//    flight owns the session's browser rules. */
+//}}
+    panic!("RT-STUB: browser_connection::is_attached not yet ported");
+}
 pub fn has_session<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-with_lock t.mutex (|()| hashtbl_mem t.sessions session_id)
-
-/** machine.ts selectConnection: the attached connection and its tabs, or
-    the error a tool call returns while it has none. */
+    // RT-STUB: browser_connection::has_session body not yet ported; original copy-phase body preserved below.
+//with_lock t.mutex (|()| hashtbl_mem t.sessions session_id)
+///** machine.ts selectConnection: the attached connection and its tabs, or
+//    the error a tool call returns while it has none. */
+//}
+    panic!("RT-STUB: browser_connection::has_session not yet ported");
 }
 pub fn select_connection<T0, T1>(t: T0, session_id: T1) /* RT-TODO: labelled/optional params */ {
-with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
-      Some(att) if att.status = Attached =>           let tabs =
-            match crate::json::find "tabs" att.browser_state { /* RT-TODO: match arms/close */
-            Some (crate::json::Array tabs) => tabs,
-            _ => Vec::new();
-          Ok (att.connection_id, tabs)
-      Some(att) if att.status = Attaching => Err(still_connecting_error),
-      _ => Err(not_attached_error))
-}}}
+    // RT-STUB: browser_connection::select_connection body not yet ported; original copy-phase body preserved below.
+//with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+//      Some(att) if att.status = Attached =>           let tabs =
+//            match crate::json::find "tabs" att.browser_state { /* RT-TODO: match arms/close */
+//            Some (crate::json::Array tabs) => tabs,
+//            _ => Vec::new();
+//          Ok (att.connection_id, tabs)
+//      Some(att) if att.status = Attaching => Err(still_connecting_error),
+//      _ => Err(not_attached_error))
+//}}}
+    panic!("RT-STUB: browser_connection::select_connection not yet ported");
+}
 pub fn tab_unavailable_error<T0, T1>(tab_id: T0, tabs: T1) {
-let listed =
-    tabs
-    list_filteri (|i _| i < 10)
-    list_map (|tab|            let id = option_value (json_string_field "id" tab) "";
-           let url = option_value (json_string_field "url" tab) "";
-           let url =
-             if string_length url > 100 { string_sub url 0 100 + "…" } else { url;
-           printf_sprintf "%s (%s)" id url);
-  let more =
-    if list_length tabs > list_length listed {
-      printf_sprintf ", and %d more from browser.tabs.list({})"
-        (list_length tabs - list_length listed)
-    } else { "";
-  {
-    code = "tab_unavailable";
-    message =
-      printf_sprintf
-        "[browser.tab_unavailable] No open tab in this session has the ID \
-         %s; it was closed or came from another session. %s%s. Never use a \
-         request ID, file ID, or element ref as a tabID."
-        tab_id
-        (if listed = Vec::new() {
-           "This session has no open tabs. Open one with \
-            browser.tabs.open({ url })"
-         } else {
-           printf_sprintf "Open tabs: %s%s. Use one of these IDs"
-             (string_concat ", " listed) more)
-        "";
+    // RT-STUB: browser_connection::tab_unavailable_error body not yet ported; original copy-phase body preserved below.
+//let listed =
+//    tabs
+//    list_filteri (|i _| i < 10)
+//    list_map (|tab|            let id = option_value (json_string_field "id" tab) "";
+//           let url = option_value (json_string_field "url" tab) "";
+//           let url =
+//             if string_length url > 100 { string_sub url 0 100 + "…" } else { url;
+//           printf_sprintf "%s (%s)" id url);
+//  let more =
+//    if list_length tabs > list_length listed {
+//      printf_sprintf ", and %d more from browser.tabs.list({})"
+//        (list_length tabs - list_length listed)
+//    } else { "";
+//  {
+//    code = "tab_unavailable";
+//    message =
+//      printf_sprintf
+//        "[browser.tab_unavailable] No open tab in this session has the ID \
+//         %s; it was closed or came from another session. %s%s. Never use a \
+//         request ID, file ID, or element ref as a tabID."
+//        tab_id
+//        (if listed = Vec::new() {
+//           "This session has no open tabs. Open one with \
+//            browser.tabs.open({ url })"
+//         } else {
+//           printf_sprintf "Open tabs: %s%s. Use one of these IDs"
+//             (string_concat ", " listed) more)
+//        "";
+//}
+///** machine.ts selectTarget: the attachment and tab an action targets. */
+//}}}}
+    panic!("RT-STUB: browser_connection::tab_unavailable_error not yet ported");
 }
-
-/** machine.ts selectTarget: the attachment and tab an action targets. */
-}}}}
 pub fn select_target<T0, T1, T2>(t: T0, session_id: T1, action_json: T2) /* RT-TODO: labelled/optional params */ {
-match select_connection t session_id { /* RT-TODO: match arms/close */
-  Err _ as error => error,
-  Ok (connection_id, tabs) => (
-      match json_string_field "tabID" action_json { /* RT-TODO: match arms/close */
-      None => Ok (connection_id, None),
-      Some(tab_id) => (
-          match
-            list_find_opt
-              (|tab| json_string_field "id" tab = Some(tab_id))
-              tabs
-          with
-          Some(tab) => Ok (connection_id, Some(tab)),
-          None => Err (tab_unavailable_error tab_id tabs)))
-
-/* --- commands (connection.ts request / command / result RPCs) --- */
+    // RT-STUB: browser_connection::select_target body not yet ported; original copy-phase body preserved below.
+//match select_connection t session_id { /* RT-TODO: match arms/close */
+//  Err _ as error => error,
+//  Ok (connection_id, tabs) => (
+//      match json_string_field "tabID" action_json { /* RT-TODO: match arms/close */
+//      None => Ok (connection_id, None),
+//      Some(tab_id) => (
+//          match
+//            list_find_opt
+//              (|tab| json_string_field "id" tab = Some(tab_id))
+//              tabs
+//          with
+//          Some(tab) => Ok (connection_id, Some(tab)),
+//          None => Err (tab_unavailable_error tab_id tabs)))
+///* --- commands (connection.ts request / command / result RPCs) --- */
+//}
+//}}
+    panic!("RT-STUB: browser_connection::select_target not yet ported");
 }
-
-}}

@@ -1,930 +1,891 @@
-// Ported from lib/mcp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-
-
-// Anonymous-record variant payload from lib/mcp.ml content Media.
-pub struct MediaContent { pub data: String, pub mime_type: String, pub uri: Option<String> }
-
-pub fn server_title<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
-  match client.server_info {
-    Some((crate::json::Object(fields))) => trimmed((string_field(fields, "title"))), _ => None
-  }
-}
-
-pub fn instructions<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
-  client.instructions
-}
-
-pub fn contains_exited<T0, R>(message: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let needle = "MCP server process exited";
-    {
-      let n = string_length(message);
-      let m = string_length(needle);
-      {
-        fn loop_(i) -> crate::mcp::RtTodo {
-          (((i + m) <= n) &&(((string_sub(message, i, m) == needle) ||loop_(((i + 1))))))
-        }
-        loop_(0)
-      }
+// Ported from lib/mcp.ml (ococ 0.1.249) — part 5: connect, close,
+// tools, socket attach, prompts/resources catalog.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use super::p04::*;
+use crate::json::Json;
+pub fn server_title(client: &Client) -> Option<String> {
+    match client.server_info.get() {
+        Some(Json::Object(fields)) => trimmed(string_field(&fields, "title")),
+        _ => None,
     }
-  }
-  /* Connect with the configured protocol (default auto). The
-     structured error carries the pool refusal classification. */
 }
-
-pub fn connect_local_ex<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, R>(version: T0, elicitation: T1,
-on_tools_changed: T2, on_prompts_changed: T3, on_resources_changed: T4, on_close: T5, roots /* RT-TODO: param pattern roots = true */: T6,
-events /* RT-TODO: param pattern events = true */: T7, skills /* RT-TODO: param pattern skills = true */: T8,
-apps /* RT-TODO: param pattern apps = false */: T9, directory: T10, name: T11, global_timeout: T12, local /* RT-TODO: param pattern local : local */: T13) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */
-  /* Probe first; a refused or unanswered probe falls back
-             to initialize in place, a process that exits on the
-             probe is respawned for it (client.ts). */
-  if (local.disabled == Some(true)) {
-    Error(ConnectError {
-      message: "disabled", refusal: None
-    })
-  } else {
-    {
-      let timeout = resolve_timeout(global_timeout, local.timeout);
-      {
-        let startup = option_value(/*~default*/ default_startup_timeout, timeout.startup);
-        {
-          let protocol = option_value(/*~default*/ Auto, local.protocol);
-          {
-            let prepare = |client|{
-              {
-                client.elicitation = elicitation;
-                client.on_tools_changed = on_tools_changed;
-                client.on_prompts_changed = on_prompts_changed;
-                client.on_resources_changed = on_resources_changed;
-                client.on_close = on_close;
-                client.declare_events = events;
-                client.declare_skills = skills;
-                client.declare_apps = apps;
-                client.client_capabilities = client_capabilities(/*~events*/ events, /*~skills*/ skills, /*~apps*/ apps,
-                /*~elicitation*/((elicitation != None)), /*~roots*/ roots, ());
-                client
-              }
-            };
-            {
-              let spawn_prepared = |_unit|{
-                result_map(prepare, (spawn(/*?version*/ version, /*~roots*/ roots, /*~directory*/ directory,
-                /*~name*/ name, local)))
-              };
-              {
-                let kill = |client|{
-                  {
-                    client.closed = true;
-                    (match rt_try({
-                      unix_close(client.stdin)
-                    }) {
-                      _ => ()
-                    } /* RT-TODO: try */);
-                    (match rt_try({
-                      crate::platform::process::kill(client.pid, crate::platform::process::Term)
-                    }) {
-                      _ => ()
-                    } /* RT-TODO: try */)
-                  }
-                };
-                {
-                  let legacy = |client, timeout_ms|{
-                    match initialize(/*~timeout_ms*/ timeout_ms, client) {
-                      Ok(()) => Ok(client), Error(error) => {
-                        kill(client);
-                        Error(ConnectError {
-                          message: error.message, refusal:(if (error.code != None) {
-                            Some(Refusal_answered)
-                          } else {
-                            None
-                          })
-                        })
-                      }
-                    }
-                  };
-                  {
-                    let modern = |client|{
-                      {
-                        start_listen(client);
-                        Ok(client)
-                      }
-                    };
-                    match protocol {
-                      Legacy => (match spawn_prepared(()) {
-                        Error(message) => Error(ConnectError {
-                          message, refusal: None
-                        }), Ok(client) => legacy(client, startup)
-                      }), V2026_07_28 => (match spawn_prepared(()) {
-                        Error(message) => Error(ConnectError {
-                          message, refusal: None
-                        }), Ok(client) => (match discover(/*~timeout_ms*/ startup, client) {
-                          Ok(()) => modern(client), Error(error) => {
-                            kill(client);
-                            Error(ConnectError {
-                              message: error.message, refusal:(if (error.code != None) {
-                                Some(Refusal_answered)
-                              } else {
-                                None
-                              })
-                            })
-                          }
-                        })
-                      }), Auto => (match spawn_prepared(()) {
-                        Error(message) => Error(ConnectError {
-                          message, refusal: None
-                        }), Ok(client) => ({
-                          let probe = min(probe_timeout_ms, startup);
-                          match discover(/*~timeout_ms*/ probe, client) {
-                            Ok(()) => modern(client), Error(error) => if (client.closed ||contains_exited(error.message)) {
-                              {
-                                {
-                                  kill(client);
-                                  match spawn_prepared(()) {
-                                    Error(message) => Error(ConnectError {
-                                      message, refusal: None
-                                    }), Ok(client) => legacy(client, startup)
-                                  }
-                                }
-                              }
-                            } else {
-                              legacy(client, startup)
-                            }
-                          }
-                        })
-                      })
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
+pub fn instructions(client: &Client) -> Option<String> {
+    client.instructions.get()
+}
+pub fn contains_exited(message: &str) -> bool {
+    message.contains("MCP server process exited")
+}
+pub type ChangedCallback = Arc<dyn Fn() + Send + Sync + Drop>;
+pub type CloseCallback = Arc<dyn Fn(&str) + Send + Sync + Drop>;
+// Connect with the configured protocol (default auto). The
+// structured error carries the pool refusal classification.
+pub fn connect_local_ex(
+    version: &str, elicitation: Option<Arc<ElicitationHandler>>,
+    on_tools_changed: Option<ChangedCallback>,
+    on_prompts_changed: Option<ChangedCallback>,
+    on_resources_changed: Option<ChangedCallback>,
+    on_close: Option<CloseCallback>, roots: bool, events: bool, skills: bool,
+    apps: bool, directory: &str, name: &str,
+    global_timeout: Option<Timeout>, local: &Local,
+) -> Result<Arc<Client>, ConnectError> {
+    if local.disabled == Some(true) {
+        return Err(ConnectError { message: "disabled".to_string(), refusal: None });
     }
-  }
-}
-
-pub fn connect_local<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, R>(version: T0, elicitation: T1,
-on_tools_changed: T2, on_prompts_changed: T3, on_resources_changed: T4, on_close: T5, roots: T6, events: T7,
-skills: T8, apps: T9, directory: T10, name: T11, global_timeout: T12, local: T13) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  result_map_error((|error|{
-    error.message
-  }), (connect_local_ex(/*?version*/ version, /*?elicitation*/ elicitation, /*?on_tools_changed*/ on_tools_changed,
-  /*?on_prompts_changed*/ on_prompts_changed, /*?on_resources_changed*/ on_resources_changed, /*?on_close*/ on_close,
-  /*?roots*/ roots, /*?events*/ events, /*?skills*/ skills, /*?apps*/ apps, /*~directory*/ directory, /*~name*/ name,
-  /*~global_timeout*/ global_timeout, local)))
-}
-
-pub fn close<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */ if (!client.closed) {
-    {
-      {
-        client.closed = true;
-        client.listen_generation = (client.listen_generation + 1);
-        client.listen_kinds = vec![];
-        fail_all_pending(client, "Connection closed");
-        (match rt_try({
-          unix_close(client.stdin)
-        }) {
-          _ => ()
-        } /* RT-TODO: try */);
-        if (client.pid <= 0) {
-          {
-            {
-              (match rt_try({
-                unix_close(client.stdout)
-              }) {
-                _ => ()
-              } /* RT-TODO: try */);
-              (match rt_try({
-                unix_close(client.stderr)
-              }) {
-                _ => ()
-              } /* RT-TODO: try */)
-            }
-          }
-        } else {
-          {
-            {
-              let deadline = (unix_gettimeofday(()) + 2.0);
-              {
-                fn wait(_unit) -> crate::mcp::RtTodo {
-                  match unix_waitpid(vec![unix_WNOHANG], client.pid) {
-                    (0, _) => if (unix_gettimeofday(())<deadline) {
-                      {
-                        {
-                          unix_sleepf(0.02);
-                          wait(())
-                        }
-                      }
-                    } else {
-                      {
-                        {
-                          (match rt_try({
-                            crate::platform::process::kill(client.pid, crate::platform::process::Term)
-                          }) {
-                            _ => ()
-                          } /* RT-TODO: try */);
-                          {
-                            let deadline = (unix_gettimeofday(()) + 2.0);
-                            {
-                              fn force(_unit) -> crate::mcp::RtTodo {
-                                match unix_waitpid(vec![unix_WNOHANG], client.pid) {
-                                  (0, _) => if (unix_gettimeofday(())<deadline) {
-                                    {
-                                      {
-                                        unix_sleepf(0.02);
-                                        force(())
-                                      }
-                                    }
-                                  } else {
-                                    {
-                                      {
-                                        (match rt_try({
-                                          crate::platform::process::kill(client.pid, crate::platform::process::Kill)
-                                        }) {
-                                          _ => ()
-                                        } /* RT-TODO: try */);
-                                        ignore((unix_waitpid(vec![], client.pid)))
-                                      }
-                                    }
-                                  }, _ => (), Err(_) /* RT-TODO: exception pattern */ => ()
-                                }
-                              }
-                              force(())
-                            }
-                          }
-                        }
-                      }
-                    }, _ => (), Err(_) /* RT-TODO: exception pattern */ => ()
-                  }
-                }
-                {
-                  wait(());
-                  (match rt_try({
-                    unix_close(client.stdout)
-                  }) {
-                    _ => ()
-                  } /* RT-TODO: try */);
-                  (match rt_try({
-                    unix_close(client.stderr)
-                  }) {
-                    _ => ()
-                  } /* RT-TODO: try */)
-                }
-              }
-            }
-          }
-        }
-      }
+    let timeout = resolve_timeout(global_timeout, local.timeout.clone());
+    let startup = timeout.startup.unwrap_or(default_startup_timeout);
+    let protocol = local.protocol.clone().unwrap_or(Protocol::Auto);
+    let prepare = |client: Arc<Client>| {
+        client.elicitation.set(elicitation.clone());
+        client.on_tools_changed.set(on_tools_changed.clone());
+        client.on_prompts_changed.set(on_prompts_changed.clone());
+        client.on_resources_changed.set(on_resources_changed.clone());
+        client.on_close.set(on_close.clone());
+        client.declare_events.set(events);
+        client.declare_skills.set(skills);
+        client.declare_apps.set(apps);
+        client.client_capabilities.set(client_capabilities(
+            events, skills, apps, elicitation.is_some(), roots,
+        ));
+        client
+    };
+    let spawn_prepared = || {
+        spawn(version, roots, directory, name, local).map(&prepare)
+    };
+    fn kill(client: &Client) {
+        client.closed.set(true);
+        try_unix_close(client.stdin);
+        let _ = crate::platform::process::kill(
+            client.pid, crate::platform::process::Signal::Term,
+        );
     }
-  }
-}
-
-pub fn advertised<T0, T1, R>(client: T0, capability: T1) -> R /* RT-TODO: signature types */ {
-  match client.capabilities {
-    Some((crate::json::Object(fields))) => list_mem_assoc(capability, fields), _ => true
-  }
-  /* tools/list with cursor pagination and client.ts validation:
-     malformed tools are skipped, inputSchema is normalized to
-     type object with properties/required kept when well-typed. */
-}
-
-pub fn decode_tool<T0, T1, T2, R>(server: T0, codemode: T1, value: T2) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => (match list_assoc_opt("name", fields) {
-      Some((crate::json::String(name))) if (name != "") => (match list_assoc_opt("inputSchema", fields) {
-        Some((crate::json::Object(schema))) => (match list_assoc_opt("type", schema) {
-          Some((crate::json::String("object")))|None => {
-            let rest = list_filter((|(key, _)|{
-              (((key != "type") &&(key != "properties")) &&(key != "required"))
-            }), schema);
-            {
-              let properties = match list_assoc_opt("properties", schema) {
-                Some((value @ crate::json::Object(_))) => vec![("properties", value)], _ => vec![]
-              };
-              {
-                let required = match list_assoc_opt("required", schema) {
-                  Some((crate::json::Array(items))) if list_for_all((|_arg|match _arg {
-                    crate::json::String(_) => true, _ => false
-                  }), items) => vec![("required", crate::json::Array(items))], _ => vec![]
-                };
-                {
-                  let optional_string = |key|{
-                    match list_assoc_opt(key, fields) {
-                      Some((crate::json::String(text))) => Some(text), _ => None
-                    }
-                  };
-                  {
-                    let optional_object = |key|{
-                      match list_assoc_opt(key, fields) {
-                        Some((value @ crate::json::Object(_))) => Some(value), _ => None
-                      }
-                    };
-                    Some(Tool {
-                      server, name, title: optional_string("title"), description: optional_string("description"),
-                      input_schema: crate::json::Object(((((vec![("type", crate::json::String("object"))] + properties) + required) + rest))),
-                      output_schema: optional_object("outputSchema"), annotations: optional_object("annotations"),
-                      meta: optional_object("_meta"), codemode
+    let legacy = |client: Arc<Client>, timeout_ms: i64| {
+        match initialize(timeout_ms, &client) {
+            Ok(()) => Ok(client),
+            Err(error) => {
+                kill(&client);
+                Err(ConnectError {
+                    refusal: if error.code.is_some() {
+                        Some(ConnectRefusal::Refusal_answered)
+                    } else { None },
+                    message: error.message,
+                })
+            }
+        }
+    };
+    let modern = |client: Arc<Client>| {
+        start_listen(&client);
+        Ok(client)
+    };
+    match protocol {
+        Protocol::Legacy => match spawn_prepared() {
+            Err(message) => Err(ConnectError { message, refusal: None }),
+            Ok(client) => legacy(client, startup),
+        },
+        Protocol::V2026_07_28 => match spawn_prepared() {
+            Err(message) => Err(ConnectError { message, refusal: None }),
+            Ok(client) => match discover(startup, &client) {
+                Ok(()) => modern(client),
+                Err(error) => {
+                    kill(&client);
+                    Err(ConnectError {
+                        refusal: if error.code.is_some() {
+                            Some(ConnectRefusal::Refusal_answered)
+                        } else { None },
+                        message: error.message,
                     })
-                  }
                 }
-              }
-            }
-          }, _ => None
-        }), _ => None
-      }), _ => None
-    }), _ => None
-  }
-}
-
-pub fn tools_list<T0, T1, T2, R>(codemode /* RT-TODO: param pattern codemode = true */: T0, timeout_ms: T1,
-client: T2) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  if (!(advertised(client, "tools"))) {
-    Ok(vec![])
-  } else {
-    {
-      fn page(cursor, acc) -> crate::mcp::RtTodo {
-        {
-          let params = match cursor {
-            Some(cursor) => crate::json::Object(vec![("cursor", crate::json::String(cursor))]), None => crate::json::Object(vec![])
-          };
-          match request(client, /*~timeout_ms*/ timeout_ms, "tools/list", params) {
-            error @ Error(_) => error, Ok((crate::json::Object(fields))) => {
-              let tools = match list_assoc_opt("tools", fields) {
-                Some((crate::json::Array(items))) => list_filter_map((decode_tool(/*~server*/ client.name,
-                /*~codemode*/ codemode)), items), _ => vec![]
-              };
-              {
-                let acc = (acc + tools);
-                (match list_assoc_opt("nextCursor", fields) {
-                  Some((crate::json::String(cursor))) if (cursor != "") => page((Some(cursor)), acc), _ => {
-                    client.listed_tools = acc;
-                    Ok(acc)
-                  }
-                })
-              }
-            }, Ok(_) => {
-              client.listed_tools = acc;
-              Ok(acc)
-            }
-          }
-        }
-      }
-      page(None, vec![])
-    }
-  }
-  /* --- client-hosted attach over an incoming socket
-     (core/src/mcp/socket-client.ts + index.ts attach): the client app
-     runs the MCP server, opencode runs the MCP client over a
-     connection the client opened. One JSON-RPC message per text
-     frame, no batching; frames before start are buffered by the
-     caller. Here the socket is bridged through a socketpair so the
-     ordinary client reader/writer own the protocol: [deliver] feeds
-     one inbound frame, outbound lines go to [send]. Attach runs the
-     same negotiation as a local connect (discover probe, legacy
-     initialize fallback) and lists tools; a failed attach closes
-     the transport before reporting, like the original. --- */
-}
-
-pub struct SocketAttach {
-  pub client: crate::mcp::Client,
-  pub deliver: fn(String) -> (),
-  pub ended: fn(()) -> (),
-}
-
-pub fn attach_socket<T0, T1, T2, T3, T4, T5, T6, T7, T8, R>(version /* RT-TODO: param pattern version = "2.6.6" */: T0,
-elicitation: T1, on_tools_changed: T2, on_close: T3, on_transport: T4, directory: T5, name: T6, timeout_ms: T7,
-send: T8) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  /* Both ends are internal: a spawned child inheriting [theirs]
-       would keep the attach transport from ever seeing EOF. */
-  /* Outbound: newline-delimited JSON on [theirs] becomes one text
-       frame per message through [send]. */
-  /* RT-TODO: try -> Result match */
-  /* The transport exists before the handshake: inbound frames
-       must reach it while initialize is still in flight. */
-  /* Client-hosted MCP (handlers/mcp.ts) speaks the legacy
-       initialize handshake directly, no server/discover probe. */
-  {
-    let (ours, theirs) = unix_socketpair(unix_PF_UNIX, unix_SOCK_STREAM, 0);
-    {
-      unix_set_close_on_exec(ours);
-      unix_set_close_on_exec(theirs);
-      {
-        let (stderr_read, stderr_write) = unix_pipe(/*~cloexec*/ true, ());
-        {
-          crate::platform::process::set_nonblock(stderr_read);
-          unix_close(stderr_write);
-          {
-            let client = Client {
-              name, directory, version, roots: true, pid: 0, stdin: ours, stdout: ours, stderr: stderr_read,
-              stderr_tail: "", next_id: 0, progress_counter: 0, protocol_version: None, modern: false, instructions: None,
-              server_info: None, capabilities: None, client_capabilities: client_capabilities(/*~events*/ false,
-              /*~skills*/ false, /*~elicitation*/ true, /*~roots*/ true, ()), closed: false, elicitation, on_tools_changed,
-              on_prompts_changed: None, on_resources_changed: None, on_close, declare_events: true, declare_skills: true,
-              declare_apps: false, event_types: std::collections::HashMap::with_capacity(8), event_streams: std::collections::HashMap::with_capacity(8),
-              listed_tools: vec![], pending: std::collections::HashMap::with_capacity(16), mutex: std::sync::Mutex::new(()),
-              write_mutex: std::sync::Mutex::new(()), reader_started: false, listen_id: None, listen_kinds: vec![],
-              listen_backoff_ms: 1_000, listen_generation: 0
-            };
-            {
-              start_reader(client);
-              {
-                let outbound_closed = rt_ref(false) /* RT-TODO: ref */;
-                {
-                  ignore((thread_create((|_unit|{
-                    {
-                      let buffer = rt_ref("") /* RT-TODO: ref */;
-                      {
-                        let chunk = bytes_create(65536);
-                        {
-                          fn loop_(_unit) -> crate::mcp::RtTodo {
-                            match unix_read(theirs, chunk, 0, (bytes_length(chunk))) {
-                              0 =>*outbound_closed = true, count => {
-                                *buffer = ((*buffer) + bytes_sub_string(chunk, 0, count));
-                                {
-                                  fn lines(_unit) -> crate::mcp::RtTodo {
-                                    match string_index_opt((*buffer), '\n') {
-                                      Some(index) => {
-                                        let line = string_sub((*buffer), 0, index);
-                                        {
-                                          *buffer = string_sub((*buffer), ((index + 1)), (((string_length((*buffer)) - index) - 1)));
-                                          if (string_trim(line) != "") {
-                                            (match rt_try({
-                                              send(line)
-                                            }) {
-                                              _ => ()
-                                            } /* RT-TODO: try */)
-                                          };
-                                          lines(())
-                                        }
-                                      }, None => ()
-                                    }
-                                  }
-                                  {
-                                    lines(());
-                                    loop_(())
-                                  }
-                                }
-                              }, Err(_) /* RT-TODO: exception pattern */ =>*outbound_closed = true
-                            }
-                          }
-                          loop_(())
-                        }
-                      }
-                    }
-                  }), ())));
-                  {
-                    let deliver = |text|{
-                      if (!client.closed) {
-                        match rt_try({
-                          write_all(theirs, ((text + "\n")))
-                        }) {
-                          _ => ()
-                        }
-                        /* RT-TODO: try */
-                      }
-                    };
-                    {
-                      let ended = |_unit|{
-                        if (!client.closed) {
-                          {
+            },
+        },
+        Protocol::Auto => {
+            // Probe first; a refused or unanswered probe falls back
+            // to initialize in place, a process that exits on the
+            // probe is respawned for it (client.ts).
+            match spawn_prepared() {
+                Err(message) => Err(ConnectError { message, refusal: None }),
+                Ok(client) => {
+                    let probe = probe_timeout_ms.min(startup);
+                    match discover(probe, &client) {
+                        Ok(()) => modern(client),
+                        Err(error) => {
+                            if client.closed.get()
+                                || contains_exited(&error.message)
                             {
-                              client.closed = true;
-                              fail_all_pending(client, "Connection closed");
-                              (match rt_try({
-                                unix_shutdown(theirs, unix_SHUTDOWN_ALL)
-                              }) {
-                                _ => ()
-                              } /* RT-TODO: try */);
-                              (match rt_try({
-                                unix_close(theirs)
-                              }) {
-                                _ => ()
-                              } /* RT-TODO: try */);
-                              option_iter((|callback|{
-                                callback("Connection closed")
-                              }), on_close)
+                                kill(&client);
+                                match spawn_prepared() {
+                                    Err(message) => Err(ConnectError {
+                                        message, refusal: None,
+                                    }),
+                                    Ok(client) => legacy(client, startup),
+                                }
+                            } else {
+                                legacy(client, startup)
                             }
-                          }
                         }
-                      };
-                      {
-                        option_iter((|callback|{
-                          callback(deliver, ended)
-                        }), on_transport);
-                        {
-                          let handshake = match initialize(/*~timeout_ms*/ timeout_ms, client) {
-                            Ok(()) => Ok(()), Error(error) => Error(error.message)
-                          };
-                          match handshake {
-                            Error(message) => {
-                              ended(());
-                              Error(message)
-                            }, Ok(()) => (match tools_list(/*~timeout_ms*/ timeout_ms, client) {
-                              Ok(_tools) => Ok(SocketAttach {
-                                client, deliver, ended
-                              }), Error(message) => {
-                                ended(());
-                                Error(message)
-                              }
-                            })
-                          }
-                        }
-                      }
                     }
-                  }
                 }
-              }
             }
-          }
         }
-      }
     }
-  }
-  /* client.ts toCallToolResult content mapping. */
 }
-
-pub fn decode_content<T0, R>(blocks: T0) -> R /* RT-TODO: signature types */ {
-  list_filter_map((|block|{
-    match block {
-      crate::json::Object(fields) => (match list_assoc_opt("type", fields) {
-        Some((crate::json::String("text"))) => (match list_assoc_opt("text", fields) {
-          Some((crate::json::String(text))) => Some((Text(text))), _ => None
-        }), Some((crate::json::String(("image"|"audio")))) => (match (list_assoc_opt("data", fields), list_assoc_opt("mimeType",
-        fields)) {
-          (Some((crate::json::String(data))), Some((crate::json::String(mime_type)))) => Some((Media(MediaContent {
-            data, mime_type, uri: None
-          }))), _ => None
-        }), Some((crate::json::String("resource_link"))) => (match list_assoc_opt("uri", fields) {
-          Some((crate::json::String(uri))) => Some((Text(uri))), _ => None
-        }), Some((crate::json::String("resource"))) => (match list_assoc_opt("resource", fields) {
-          Some((crate::json::Object(resource))) => (match list_assoc_opt("text", resource) {
-            Some((crate::json::String(text))) => Some((Text(text))), _ => (match (list_assoc_opt("blob", resource),
-            list_assoc_opt("mimeType", resource), list_assoc_opt("uri", resource)) {
-              (Some((crate::json::String(data))), Some((crate::json::String(mime_type))), uri) => Some((Media(MediaContent {
-                data, mime_type, uri:(match uri {
-                  Some((crate::json::String(uri))) => Some(uri), _ => None
-                })
-              }))), (_, _, Some((crate::json::String(uri)))) => Some((Text(uri))), _ => None
-            })
-          }), _ => None
-        }), _ => None
-      }), _ => None
+pub fn connect_local(
+    version: &str, elicitation: Option<Arc<ElicitationHandler>>,
+    on_tools_changed: Option<ChangedCallback>,
+    on_prompts_changed: Option<ChangedCallback>,
+    on_resources_changed: Option<ChangedCallback>,
+    on_close: Option<CloseCallback>, roots: bool, events: bool, skills: bool,
+    apps: bool, directory: &str, name: &str,
+    global_timeout: Option<Timeout>, local: &Local,
+) -> Result<Arc<Client>, String> {
+    connect_local_ex(
+        version, elicitation, on_tools_changed, on_prompts_changed,
+        on_resources_changed, on_close, roots, events, skills, apps,
+        directory, name, global_timeout, local,
+    )
+    .map_err(|error| error.message)
+}
+pub fn close(client: &Client) {
+    if client.closed.get() {
+        return;
     }
-  }), blocks)
+    client.closed.set(true);
+    client.listen_generation.set(client.listen_generation.get() + 1);
+    client.listen_kinds.set(Vec::new());
+    fail_all_pending(client, "Connection closed");
+    try_unix_close(client.stdin);
+    if client.pid <= 0 {
+        try_unix_close(client.stdout);
+        try_unix_close(client.stderr);
+        return;
+    }
+    fn waitpid_nohang(pid: i64) -> Option<Option<i64>> {
+        // None = exception (OCaml exception _ -> ()), Some(None) =
+        // still running (0, _), Some(Some(_)) = exited.
+        match std::panic::catch_unwind(|| unix_waitpid_nohang(pid)) {
+            Ok(result) => Some(result),
+            Err(_) => None,
+        }
+    }
+    let deadline = now_secs() + 2.0;
+    loop {
+        match waitpid_nohang(client.pid) {
+            Some(None) => {
+                if now_secs() < deadline {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                } else {
+                    let _ = crate::platform::process::kill(
+                        client.pid, crate::platform::process::Signal::Term,
+                    );
+                    let deadline = now_secs() + 2.0;
+                    loop {
+                        match waitpid_nohang(client.pid) {
+                            Some(None) => {
+                                if now_secs() < deadline {
+                                    std::thread::sleep(
+                                        std::time::Duration::from_millis(20),
+                                    );
+                                } else {
+                                    let _ = crate::platform::process::kill(
+                                        client.pid,
+                                        crate::platform::process::Signal::Kill,
+                                    );
+                                    // ignore (Unix.waitpid [] pid)
+                                    while matches!(
+                                        waitpid_nohang(client.pid),
+                                        Some(None)
+                                    ) {
+                                        std::thread::sleep(
+                                            std::time::Duration::from_millis(20),
+                                        );
+                                    }
+                                    break;
+                                }
+                            }
+                            _ => break,
+                        }
+                    }
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    try_unix_close(client.stdout);
+    try_unix_close(client.stderr);
 }
-
-pub fn tools_call<T0, T1, T2, T3, T4, T5, R>(elicitation: T0, session_id: T1, timeout_ms: T2, client: T3, name: T4,
-arguments: T5) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  /* Headers mirrored from a stale definition: relist and
-             retry once with the fresh definition. */
-  {
-    client.progress_counter = (client.progress_counter + 1);
-    {
-      let params = crate::json::Object(vec![("name", crate::json::String(name)), ("arguments", option_value(/*~default*/(crate::json::Object(vec![])),
-      arguments)), ("_meta", crate::json::Object((((match session_id {
-        Some(session_id) => vec![("ai.opencode/sessionID", crate::json::String(session_id))], None => vec![]
-      }) + vec![("progressToken", crate::json::Number((string_of_int(client.progress_counter))))]))))]);
-      {
-        let call = |_unit|{
-          request_input_ex(/*?elicitation*/ elicitation, client, /*~timeout_ms*/ timeout_ms, "tools/call",
-          params)
-        };
+pub fn advertised(client: &Client, capability: &str) -> bool {
+    match client.capabilities.get() {
+        Some(Json::Object(fields)) => assoc(&fields, capability).is_some(),
+        _ => true,
+    }
+}
+// tools/list with cursor pagination and client.ts validation:
+// malformed tools are skipped, inputSchema is normalized to
+// type object with properties/required kept when well-typed.
+pub fn decode_tool(server: &str, codemode: bool, value: &Json) -> Option<Tool> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let name = match assoc(fields, "name") {
+        Some(Json::String(name)) if !name.is_empty() => name.clone(),
+        _ => return None,
+    };
+    let schema = match assoc(fields, "inputSchema") {
+        Some(Json::Object(schema)) => schema,
+        _ => return None,
+    };
+    match assoc(schema, "type") {
+        Some(Json::String(kind)) if kind == "object" => {}
+        None => {}
+        _ => return None,
+    }
+    let rest: Vec<(String, Json)> = schema.iter()
+        .filter(|(key, _)| key != "type" && key != "properties" && key != "required")
+        .cloned().collect();
+    let properties = match assoc(schema, "properties") {
+        Some(value @ Json::Object(_)) => {
+            vec![("properties".to_string(), value.clone())]
+        }
+        _ => Vec::new(),
+    };
+    let required = match assoc(schema, "required") {
+        Some(Json::Array(items))
+            if items.iter().all(|item| matches!(item, Json::String(_))) =>
         {
-          let result = match call(()) {
-            Error(error) if (client.modern &&(error.code == Some(header_mismatch_code))) => (match tools_list(/*~timeout_ms*/ timeout_ms,
-            client) {
-              Ok(_) => call(()), Error(_) => Error(error)
-            }), result => result
-          };
-          match result_map_error((|error|{
-            error.message
-          }), result) {
-            error @ Error(_) => error, Ok((crate::json::Object(fields))) => {
-              let blocks = match list_assoc_opt("content", fields) {
-                Some((crate::json::Array(items))) => items, _ => vec![]
-              };
-              Ok(CallResult {
-                is_error:(match list_assoc_opt("isError", fields) {
-                  Some((crate::json::Bool(flag))) => flag, _ => false
-                }), content: decode_content(blocks), blocks, structured: list_assoc_opt("structuredContent",
-                fields), meta:(match list_assoc_opt("_meta", fields) {
-                  Some((value @ crate::json::Object(_))) => Some(value), _ => None
-                })
-              })
-            }, Ok(_) => Ok(CallResult {
-              is_error: false, content: vec![], blocks: vec![], structured: None, meta: None
-            })
-          }
+            vec![("required".to_string(), Json::Array(items.clone()))]
         }
-      }
+        _ => Vec::new(),
+    };
+    let optional_string = |key: &str| match assoc(fields, key) {
+        Some(Json::String(text)) => Some(text.clone()),
+        _ => None,
+    };
+    let optional_object = |key: &str| match assoc(fields, key) {
+        Some(value @ Json::Object(_)) => Some(value.clone()),
+        _ => None,
+    };
+    let mut input_schema = vec![("type".to_string(), jstr("object"))];
+    input_schema.extend(properties);
+    input_schema.extend(required);
+    input_schema.extend(rest);
+    Some(Tool {
+        server: server.to_string(), name,
+        title: optional_string("title"),
+        description: optional_string("description"),
+        input_schema: Json::Object(input_schema),
+        output_schema: optional_object("outputSchema"),
+        annotations: optional_object("annotations"),
+        meta: optional_object("_meta"),
+        codemode,
+    })
+}
+pub fn tools_list(
+    codemode: bool, timeout_ms: i64, client: &Client,
+) -> Result<Vec<Tool>, String> {
+    if !advertised(client, "tools") {
+        return Ok(Vec::new());
     }
-  }
-  /* tool/mcp.ts execute: permission first (action is the effective
-     name, resources/save ["*"]), then the call; an isError result
-     becomes a tool failure with the joined text, the structured
-     content, or "MCP tool returned an error". */
-}
-
-pub fn execute_tool<T0, T1, T2, T3, T4, T5, R>(authorize: T0, session_id: T1, timeout_ms: T2, client: T3, tool: T4,
-input: T5) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
-    let request = permission_request(/*~server*/ client.name, /*~tool*/ tool, /*~input*/(option_value(/*~default*/(crate::json::Object(vec![])),
-    input)));
-    match authorize(request) {
-      error @ Error(_) => error, Ok(()) => (match tools_call(/*?session_id*/ session_id, /*~timeout_ms*/ timeout_ms,
-      client, /*~name*/ tool, /*~arguments*/ input) {
-        error @ Error(_) => error, Ok(result) => if result.is_error {
-          {
-            let text = rt_pipe(rt_pipe(rt_pipe(result.content, list_filter_map((|_arg|match _arg {
-              Text(text) => Some(text), Media(_) => None
-            }))) /* RT-TODO: pipe */, string_concat("\n")) /* RT-TODO: pipe */, string_trim) /* RT-TODO: pipe */;
-            {
-              let message = match result.structured {
-                Some(structured) if (text == "") => crate::json::to_string(structured), _ => if (text == "") {
-                  "MCP tool returned an error"
-                } else {
-                  text
-                }
-              };
-              Error(message)
-            }
-          }
-        } else {
-          Ok(result)
-        }
-      })
-    }
-  }
-  /* ---------- prompts / resources catalog ---------- */
-}
-
-pub fn decode_prompt<T0, T1, R>(server: T0, value: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => (match string_field(fields, "name") {
-      Some(name) if (name != "") => Some(Prompt {
-        server, name, title: string_field(fields, "title"), description: string_field(fields, "description"),
-        arguments:(match list_assoc_opt("arguments", fields) {
-          Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
-            crate::json::Object(argument) => (match string_field(argument, "name") {
-              Some(name) => Some(PromptArgument {
-                name, title: string_field(argument, "title"), description: string_field(argument, "description"),
-                required: bool_field(argument, "required")
-              }), None => None
-            }), _ => None
-          }), items), _ => vec![]
-        }), raw: value
-      }), _ => None
-    }), _ => None
-  }
-  /* Resource/template entries validate against the MCP SDK schema
-     (par181 dual-serve): a malformed entry fails the whole list,
-     it is not filtered. Optional fields must be well-typed when
-     present (null is invalid); unknown fields pass. */
-}
-
-pub fn opt_string_ok<T0, T1, R>(fields: T0, key: T1) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt(key, fields) {
-    None|Some((crate::json::String(_))) => true, Some(_) => false
-  }
-}
-
-pub fn opt_number_ok<T0, T1, R>(fields: T0, key: T1) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt(key, fields) {
-    None => true, Some((crate::json::Number(text))) => (match float_of_string_opt(text) {
-      Some(value) => float_is_finite(value), None => false
-    }), Some(_) => false
-  }
-}
-
-pub fn iso_datetime_ok<T0, R>(text: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let len = string_length(text);
-    {
-      let digit = |i|{
-        ((text[i] >= '0') &&(text[i] <= '9'))
-      };
-      {
-        let num = |i, n|{
-          {
-            fn go(j, acc) -> crate::mcp::RtTodo {
-              if (j == (i + n)) {
-                acc
-              } else {
-                if digit(j) {
-                  go(((j + 1)), (((((acc *10)) + char_code(text[j])) - 48)))
-                } else {
-                  (- 1)
-                }
-              }
-            }
-            go(i, 0)
-          }
+    let mut cursor: Option<String> = None;
+    let mut acc: Vec<Tool> = Vec::new();
+    loop {
+        let params = match &cursor {
+            Some(cursor) => jobj(vec![("cursor", jstr(cursor))]),
+            None => Json::Object(Vec::new()),
         };
-        ((((((((((((((((((len >= 20) &&(num(0, 4) >= 0)) &&(text[4] == '-')) &&(num(5, 2) >= 1)) &&(num(5,
-        2) <= 12)) &&(text[7] == '-')) &&(num(8, 2) >= 1)) &&(num(8, 2) <= 31)) &&(text[10] == 'T')) &&(num(11,
-        2) >= 0)) &&(num(11, 2) <= 23)) &&(text[13] == ':')) &&(num(14, 2) >= 0)) &&(num(14, 2) <= 59)) &&(text[16] == ':')) &&
-        (num(17, 2) >= 0)) &&(num(17, 2) <= 60)) &&{
-          let rest = string_sub(text, 19, ((len - 19)));
-          {
-            let rest = if ((string_length(rest)> 0) &&(rest[0] == '.')) {
-              {
-                fn digits(i) -> crate::mcp::RtTodo {
-                  if (((i<string_length(rest)) &&(rest[i] >= '0')) &&(rest[i] <= '9')) {
-                    digits(((i + 1)))
-                  } else {
-                    i
-                  }
-                }
-                {
-                  let stop = digits(1);
-                  if (stop == 1) {
-                    ""
-                  } else {
-                    string_sub(rest, stop, ((string_length(rest) - stop)))
-                  }
-                }
-              }
-            } else {
-              rest
-            };
-            ((rest == "Z") ||(((((string_length(rest) == 6) &&(((rest[0] == '+') ||(rest[0] == '-')))) &&(rest[3] == ':')) &&({
-              let d = |i|{
-                ((rest[i] >= '0') &&(rest[i] <= '9'))
-              };
-              (((d(1) &&d(2)) &&d(4)) &&d(5))
-            }))))
-          }
-        })
-      }
-    }
-  }
-}
-
-pub fn annotations_ok<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt("annotations", fields) {
-    None => true, Some((crate::json::Object(ann))) => (((match list_assoc_opt("audience", ann) {
-      None => true, Some((crate::json::Array(items))) => list_for_all((|_arg|match _arg {
-        crate::json::String(("user"|"assistant")) => true, _ => false
-      }), items), Some(_) => false
-    }) &&(match list_assoc_opt("priority", ann) {
-      None => true, Some((crate::json::Number(text))) => (match float_of_string_opt(text) {
-        Some(value) => ((float_is_finite(value) &&(value >= 0.0)) &&(value <= 1.0)), None => false
-      }), Some(_) => false
-    })) &&(match list_assoc_opt("lastModified", ann) {
-      None => true, Some((crate::json::String(text))) => iso_datetime_ok(text), Some(_) => false
-    })), Some(_) => false
-  }
-}
-
-pub fn icons_ok<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt("icons", fields) {
-    None => true, Some((crate::json::Array(items))) => list_for_all((|_arg|match _arg {
-      crate::json::Object(icon) => ((((match list_assoc_opt("src", icon) {
-        Some((crate::json::String(_))) => true, _ => false
-      }) &&opt_string_ok(icon, "mimeType")) &&(match list_assoc_opt("sizes", icon) {
-        None => true, Some((crate::json::Array(sizes))) => list_for_all((|_arg|match _arg {
-          crate::json::String(_) => true, _ => false
-        }), sizes), Some(_) => false
-      })) &&(match list_assoc_opt("theme", icon) {
-        None|Some((crate::json::String(("light"|"dark")))) => true, Some(_) => false
-      })), _ => false
-    }), items), Some(_) => false
-  }
-}
-
-pub fn meta_ok<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt("_meta", fields) {
-    None|Some((crate::json::Object(_))) => true, Some(_) => false
-  }
-}
-
-pub fn resource_common_ok<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  (((((opt_string_ok(fields, "title") &&opt_string_ok(fields, "description")) &&opt_string_ok(fields, "mimeType")) &&annotations_ok(fields)) &&
-  icons_ok(fields)) &&meta_ok(fields))
-}
-
-pub fn decode_resource<T0, T1, R>(server: T0, value: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => (match (string_field(fields, "name"), string_field(fields, "uri")) {
-      (Some(name), Some(uri)) if (resource_common_ok(fields) &&opt_number_ok(fields, "size")) => Some(Resource {
-        server, name, uri, title: string_field(fields, "title"), description: string_field(fields, "description"),
-        mime_type: string_field(fields, "mimeType"), raw: value
-      }), _ => None
-    }), _ => None
-  }
-}
-
-pub fn decode_resource_template<T0, T1, R>(server: T0, value: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => (match (string_field(fields, "name"), string_field(fields, "uriTemplate")) {
-      (Some(name), Some(uri_template)) if resource_common_ok(fields) => Some(ResourceTemplate {
-        server, name, uri_template, title: string_field(fields, "title"), description: string_field(fields,
-        "description"), mime_type: string_field(fields, "mimeType"), raw: value
-      }), _ => None
-    }), _ => None
-  }
-  /* Cursor-paginated catalog list; unadvertised capability lists
-     empty without a request (client.ts advertised). */
-  /* Resources/templates validate strictly (par181): a malformed
-     page or entry fails the list; prompts keep filtering. */
-}
-
-pub fn catalog_list<T0, T1, T2, T3, T4, T5, T6, R>(strict /* RT-TODO: param pattern strict = false */: T0,
-capability: T1, method_name: T2, key: T3, decode: T4, timeout_ms: T5, client: T6) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  if (!(advertised(client, capability))) {
-    Ok(vec![])
-  } else {
-    {
-      let invalid = Error("Invalid MCP catalog response");
-      {
-        fn page(cursor, acc) -> crate::mcp::RtTodo {
-          {
-            let params = match cursor {
-              Some(cursor) => crate::json::Object(vec![("cursor", crate::json::String(cursor))]), None => crate::json::Object(vec![])
-            };
-            match request(client, /*~timeout_ms*/ timeout_ms, method_name, params) {
-              error @ Error(_) => error, Ok((crate::json::Object(fields))) => ({
-                let decoded = match list_assoc_opt(key, fields) {
-                  Some((crate::json::Array(items))) => {
-                    let mapped = list_map((decode(/*~server*/ client.name)), items);
-                    if (strict &&list_exists(option_is_none, mapped)) {
-                      None
-                    } else {
-                      Some((list_filter_map(crate::fun::id, mapped)))
-                    }
-                  }, _ => if strict {
-                    None
-                  } else {
-                    Some(vec![])
-                  }
+        match request(client, timeout_ms, "tools/list", &params) {
+            Err(error) => return Err(error),
+            Ok(Json::Object(fields)) => {
+                let tools: Vec<Tool> = match assoc(&fields, "tools") {
+                    Some(Json::Array(items)) => items.iter()
+                        .filter_map(|item| decode_tool(&client.name, codemode, item))
+                        .collect(),
+                    _ => Vec::new(),
                 };
-                {
-                  let cursor_ok = (((!strict)) ||((meta_ok(fields) &&match list_assoc_opt("nextCursor", fields) {
-                    None|Some((crate::json::String(_))) => true, Some(_) => false
-                  })));
-                  match (decoded, cursor_ok) {
-                    (Some(items), true) => {
-                      let acc = (acc + items);
-                      (match string_field(fields, "nextCursor") {
-                        Some(cursor) if (cursor != "") => page((Some(cursor)), acc), _ => Ok(acc)
-                      })
-                    }, _ => invalid
-                  }
+                acc.extend(tools);
+                match assoc(&fields, "nextCursor") {
+                    Some(Json::String(next)) if !next.is_empty() => {
+                        cursor = Some(next.clone());
+                    }
+                    _ => {
+                        client.listed_tools.set(acc.clone());
+                        return Ok(acc);
+                    }
                 }
-              }), Ok(_) => if strict {
-                invalid
-              } else {
-                Ok(acc)
-              }
             }
-          }
+            Ok(_) => {
+                client.listed_tools.set(acc.clone());
+                return Ok(acc);
+            }
         }
-        page(None, vec![])
-      }
     }
-  }
 }
-
-pub fn prompts_list<T0, T1, R>(timeout_ms: T0, client: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  catalog_list(/*~capability*/ "prompts", /*~method_name*/ "prompts/list", /*~key*/ "prompts", /*~decode*/ decode_prompt,
-  /*~timeout_ms*/ timeout_ms, client)
+// --- client-hosted attach over an incoming socket
+// (core/src/mcp/socket-client.ts + index.ts attach): the client app
+// runs the MCP server, opencode runs the MCP client over a
+// connection the client opened. One JSON-RPC message per text
+// frame, no batching; frames before start are buffered by the
+// caller. Here the socket is bridged through a socketpair so the
+// ordinary client reader/writer own the protocol: [deliver] feeds
+// one inbound frame, outbound lines go to [send]. Attach runs the
+// same negotiation as a local connect (discover probe, legacy
+// initialize fallback) and lists tools; a failed attach closes
+// the transport before reporting, like the original. ---
+pub type DeliverFn = Arc<dyn Fn(&str) + Send + Sync + Drop>;
+pub type EndedFn = Arc<dyn Fn() + Send + Sync + Drop>;
+#[derive(Clone, Drop)]
+pub struct SocketAttach {
+    pub client: Arc<Client>,
+    pub deliver: DeliverFn,
+    pub ended: EndedFn,
 }
-
-pub fn resources_list<T0, T1, R>(timeout_ms: T0, client: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  catalog_list(/*~strict*/ true, /*~capability*/ "resources", /*~method_name*/ "resources/list", /*~key*/ "resources",
-  /*~decode*/ decode_resource, /*~timeout_ms*/ timeout_ms, client)
+pub fn unix_socketpair() -> (i64, i64) {
+    panic!("RT-STUB: Unix.socketpair PF_UNIX SOCK_STREAM not in rattle std; socket attach transport not yet implemented")
 }
-
-pub fn resource_templates_list<T0, T1, R>(timeout_ms: T0, client: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  catalog_list(/*~strict*/ true, /*~capability*/ "resources", /*~method_name*/ "resources/templates/list",
-  /*~key*/ "resourceTemplates", /*~decode*/ decode_resource_template, /*~timeout_ms*/ timeout_ms, client) /* prompts/get; arguments default to {} (client.ts prompt). */
+pub fn unix_shutdown(fd: i64) {
+    let _ = fd;
+    panic!("RT-STUB: Unix.shutdown SHUTDOWN_ALL not in rattle std")
 }
-
-pub fn prompt_get<T0, T1, T2, T3, T4, R>(elicitation: T0, timeout_ms: T1, client: T2, name: T3, args: T4) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
-    let params = crate::json::Object(vec![("name", crate::json::String(name)), ("arguments", crate::json::Object((list_map((|(key,
-    value)|{
-      (key, crate::json::String(value))
-    }), args))))]);
-    match request_input(/*?elicitation*/ elicitation, client, /*~timeout_ms*/ timeout_ms, "prompts/get", params) {
-      error @ Error(_) => error, Ok((raw @ crate::json::Object(fields))) => Ok(PromptResult {
-        description: string_field(fields, "description"), messages:(match list_assoc_opt("messages", fields) {
-          Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
-            crate::json::Object(message) => (match (string_field(message, "role"), list_assoc_opt("content",
-            message)) {
-              (Some(role), Some(content)) => Some(PromptMessage {
-                role, content
-              }), _ => None
-            }), _ => None
-          }), items), _ => vec![]
-        }), raw
-      }), Ok(raw) => Ok(PromptResult {
-        description: None, messages: vec![], raw
-      })
+pub fn attach_socket(
+    version: &str, elicitation: Option<Arc<ElicitationHandler>>,
+    on_tools_changed: Option<ChangedCallback>,
+    on_close: Option<CloseCallback>,
+    on_transport: Option<Arc<dyn Fn(DeliverFn, EndedFn) + Send + Sync + Drop>>,
+    directory: &str, name: &str, timeout_ms: i64,
+    send: Arc<dyn Fn(&str) + Send + Sync + Drop>,
+) -> Result<SocketAttach, String> {
+    let (ours, theirs) = unix_socketpair();
+    // Both ends are internal: a spawned child inheriting [theirs]
+    // would keep the attach transport from ever seeing EOF.
+    // RT-TODO: Unix.set_close_on_exec ours/theirs (no rattle std route yet).
+    let (stderr_read, stderr_write) = unix_pipe();
+    crate::platform::process::set_nonblock(stderr_read);
+    try_unix_close(stderr_write);
+    let client = Arc::new(Client {
+        name: name.to_string(), directory: directory.to_string(),
+        version: version.to_string(), roots: true, pid: 0,
+        stdin: ours, stdout: ours, stderr: stderr_read,
+        stderr_tail: Mut::new(String::new()), next_id: Mut::new(0),
+        progress_counter: Mut::new(0), protocol_version: Mut::new(None),
+        modern: Mut::new(false), instructions: Mut::new(None),
+        server_info: Mut::new(None), capabilities: Mut::new(None),
+        client_capabilities: Mut::new(client_capabilities(
+            false, false, false, true, true,
+        )),
+        closed: Mut::new(false), elicitation: Mut::new(elicitation),
+        on_tools_changed: Mut::new(on_tools_changed),
+        on_prompts_changed: Mut::new(None),
+        on_resources_changed: Mut::new(None),
+        on_close: Mut::new(on_close.clone()),
+        declare_events: Mut::new(true), declare_skills: Mut::new(true),
+        declare_apps: Mut::new(false),
+        event_types: Mut::new(HashMap::new()),
+        event_streams: Mutex::new(HashMap::new()),
+        listed_tools: Mut::new(Vec::new()),
+        pending: Mutex::new(HashMap::new()), write_mutex: Mutex::new(()),
+        reader_started: Mut::new(false), listen_id: Mut::new(None),
+        listen_kinds: Mut::new(Vec::new()),
+        listen_backoff_ms: Mut::new(1_000), listen_generation: Mut::new(0),
+    });
+    start_reader(&client);
+    // Outbound: newline-delimited JSON on [theirs] becomes one text
+    // frame per message through [send].
+    {
+        let send = Arc::clone(&send);
+        std::thread::spawn(move || {
+            let mut buffer = String::new();
+            let mut chunk = vec![0u8; 65536];
+            loop {
+                match unix_read(theirs, &mut chunk) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        buffer.push_str(&String::from_utf8_lossy(
+                            &chunk[..count as usize],
+                        ));
+                        while let Some(index) = buffer.find('\n') {
+                            let line = buffer[..index].to_string();
+                            buffer = buffer[index + 1..].to_string();
+                            if !line.trim().is_empty() {
+                                let _ = std::panic::catch_unwind(
+                                    std::panic::AssertUnwindSafe(|| send(&line)),
+                                );
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
     }
-  }
+    let deliver: DeliverFn = {
+        let client = Arc::clone(&client);
+        Arc::new(move |text: &str| {
+            if !client.closed.get() {
+                let _ = write_all(theirs, &format!("{}\n", text));
+            }
+        })
+    };
+    let ended: EndedFn = {
+        let client = Arc::clone(&client);
+        let on_close = on_close.clone();
+        Arc::new(move || {
+            if !client.closed.get() {
+                client.closed.set(true);
+                fail_all_pending(&client, "Connection closed");
+                let _ = std::panic::catch_unwind(|| unix_shutdown(theirs));
+                try_unix_close(theirs);
+                if let Some(callback) = &on_close {
+                    callback("Connection closed");
+                }
+            }
+        })
+    };
+    // The transport exists before the handshake: inbound frames
+    // must reach it while initialize is still in flight.
+    if let Some(callback) = &on_transport {
+        callback(Arc::clone(&deliver), Arc::clone(&ended));
+    }
+    // Client-hosted MCP (handlers/mcp.ts) speaks the legacy
+    // initialize handshake directly, no server/discover probe.
+    let handshake = initialize(timeout_ms, &client)
+        .map_err(|error| error.message);
+    match handshake {
+        Err(message) => { ended(); Err(message) }
+        Ok(()) => match tools_list(true, timeout_ms, &client) {
+            Ok(_) => Ok(SocketAttach { client, deliver, ended }),
+            Err(message) => { ended(); Err(message) }
+        },
+    }
+}
+// client.ts toCallToolResult content mapping.
+pub fn decode_content(blocks: &[Json]) -> Vec<Content> {
+    blocks.iter().filter_map(|block| {
+        let fields = match block {
+            Json::Object(fields) => fields,
+            _ => return None,
+        };
+        match string_field(fields, "type").as_deref() {
+            Some("text") => string_field(fields, "text").map(Content::Text),
+            Some("image") | Some("audio") => {
+                match (string_field(fields, "data"), string_field(fields, "mimeType")) {
+                    (Some(data), Some(mime_type)) => Some(Content::Media {
+                        data, mime_type, uri: None,
+                    }),
+                    _ => None,
+                }
+            }
+            Some("resource_link") => string_field(fields, "uri").map(Content::Text),
+            Some("resource") => match assoc(fields, "resource") {
+                Some(Json::Object(resource)) => {
+                    if let Some(text) = string_field(resource, "text") {
+                        Some(Content::Text(text))
+                    } else {
+                        match (string_field(resource, "blob"),
+                               string_field(resource, "mimeType"),
+                               string_field(resource, "uri")) {
+                            (Some(data), Some(mime_type), uri) => {
+                                Some(Content::Media { data, mime_type, uri })
+                            }
+                            (_, _, Some(uri)) => Some(Content::Text(uri)),
+                            _ => None,
+                        }
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }).collect()
+}
+pub fn tools_call(
+    elicitation: Option<Arc<ElicitationHandler>>,
+    session_id: Option<String>, timeout_ms: i64, client: &Client,
+    name: &str, arguments: Option<Json>,
+) -> Result<CallResult, String> {
+    client.progress_counter.set(client.progress_counter.get() + 1);
+    let mut meta: Vec<(String, Json)> = Vec::new();
+    if let Some(session_id) = &session_id {
+        meta.push(("ai.opencode/sessionID".to_string(), jstr(session_id)));
+    }
+    meta.push((
+        "progressToken".to_string(),
+        Json::Number(client.progress_counter.get().to_string()),
+    ));
+    let params = jobj(vec![
+        ("name", jstr(name)),
+        ("arguments", arguments.unwrap_or_else(|| Json::Object(Vec::new()))),
+        ("_meta", Json::Object(meta)),
+    ]);
+    let call = |elicitation: Option<Arc<ElicitationHandler>>| {
+        request_input_ex(elicitation, client, timeout_ms, "tools/call", &params)
+    };
+    let result = match call(elicitation.clone()) {
+        Err(error) if client.modern.get()
+            && error.code == Some(header_mismatch_code) =>
+        {
+            // Headers mirrored from a stale definition: relist and
+            // retry once with the fresh definition.
+            match tools_list(true, timeout_ms, client) {
+                Ok(_) => call(elicitation),
+                Err(_) => Err(error),
+            }
+        }
+        result => result,
+    };
+    match result.map_err(|error| error.message) {
+        Err(error) => Err(error),
+        Ok(Json::Object(fields)) => {
+            let blocks = match assoc(&fields, "content") {
+                Some(Json::Array(items)) => items.clone(),
+                _ => Vec::new(),
+            };
+            Ok(CallResult {
+                is_error: match assoc(&fields, "isError") {
+                    Some(Json::Bool(flag)) => *flag,
+                    _ => false,
+                },
+                content: decode_content(&blocks),
+                blocks,
+                structured: assoc(&fields, "structuredContent").cloned(),
+                meta: match assoc(&fields, "_meta") {
+                    Some(value @ Json::Object(_)) => Some(value.clone()),
+                    _ => None,
+                },
+            })
+        }
+        Ok(_) => Ok(CallResult {
+            is_error: false, content: Vec::new(), blocks: Vec::new(),
+            structured: None, meta: None,
+        }),
+    }
+}
+// tool/mcp.ts execute: permission first (action is the effective
+// name, resources/save ["*"]), then the call; an isError result
+// becomes a tool failure with the joined text, the structured
+// content, or "MCP tool returned an error".
+pub fn execute_tool(
+    authorize: &dyn Fn(PermissionRequest) -> Result<(), String>,
+    session_id: Option<String>, timeout_ms: i64, client: &Client,
+    tool: &str, input: Option<Json>,
+) -> Result<CallResult, String> {
+    let request = permission_request(
+        &client.name, tool,
+        input.clone().unwrap_or_else(|| Json::Object(Vec::new())),
+    );
+    authorize(request)?;
+    let result = tools_call(None, session_id, timeout_ms, client, tool, input)?;
+    if result.is_error {
+        let text = result.content.iter()
+            .filter_map(|content| match content {
+                Content::Text(text) => Some(text.clone()),
+                Content::Media { .. } => None,
+            })
+            .collect::<Vec<String>>().join("\n");
+        let text = text.trim().to_string();
+        let message = match &result.structured {
+            Some(structured) if text.is_empty() => {
+                crate::json::to_string(structured)
+            }
+            _ => if text.is_empty() {
+                "MCP tool returned an error".to_string()
+            } else { text },
+        };
+        Err(message)
+    } else {
+        Ok(result)
+    }
+}
+// ---------- prompts / resources catalog ----------
+pub fn decode_prompt(server: &str, value: &Json) -> Option<Prompt> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let name = match string_field(fields, "name") {
+        Some(name) if !name.is_empty() => name,
+        _ => return None,
+    };
+    let arguments = match assoc(fields, "arguments") {
+        Some(Json::Array(items)) => items.iter().filter_map(|item| {
+            let argument = match item {
+                Json::Object(argument) => argument,
+                _ => return None,
+            };
+            string_field(argument, "name").map(|name| PromptArgument {
+                name,
+                title: string_field(argument, "title"),
+                description: string_field(argument, "description"),
+                required: bool_field(argument, "required"),
+            })
+        }).collect(),
+        _ => Vec::new(),
+    };
+    Some(Prompt {
+        server: server.to_string(), name,
+        title: string_field(fields, "title"),
+        description: string_field(fields, "description"),
+        arguments, raw: value.clone(),
+    })
+}
+// Resource/template entries validate against the MCP SDK schema
+// (par181 dual-serve): a malformed entry fails the whole list,
+// it is not filtered. Optional fields must be well-typed when
+// present (null is invalid); unknown fields pass.
+pub fn opt_string_ok(fields: &[(String, Json)], key: &str) -> bool {
+    matches!(assoc(fields, key), None | Some(Json::String(_)))
+}
+pub fn opt_number_ok(fields: &[(String, Json)], key: &str) -> bool {
+    match assoc(fields, key) {
+        None => true,
+        Some(Json::Number(text)) => text.parse::<f64>()
+            .map(|value| value.is_finite()).unwrap_or(false),
+        Some(_) => false,
+    }
+}
+pub fn iso_datetime_ok(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let digit = |i: usize| bytes[i] >= b'0' && bytes[i] <= b'9';
+    let num = |i: usize, n: usize| -> i64 {
+        let mut acc: i64 = 0;
+        for j in i..i + n {
+            if digit(j) { acc = acc * 10 + (bytes[j] - 48) as i64; }
+            else { return -1; }
+        }
+        acc
+    };
+    if !(len >= 20 && num(0, 4) >= 0 && bytes[4] == b'-'
+        && (1..=12).contains(&num(5, 2)) && bytes[7] == b'-'
+        && (1..=31).contains(&num(8, 2)) && bytes[10] == b'T'
+        && (0..=23).contains(&num(11, 2)) && bytes[13] == b':'
+        && (0..=59).contains(&num(14, 2)) && bytes[16] == b':'
+        && (0..=60).contains(&num(17, 2)))
+    {
+        return false;
+    }
+    let rest = &text[19..];
+    let rest = if rest.starts_with('.') {
+        let stop = 1 + rest[1..].bytes()
+            .take_while(|byte| byte.is_ascii_digit()).count();
+        if stop == 1 { "" } else { &rest[stop..] }
+    } else { rest };
+    rest == "Z" || (rest.len() == 6
+        && (rest.as_bytes()[0] == b'+' || rest.as_bytes()[0] == b'-')
+        && rest.as_bytes()[3] == b':'
+        && [1usize, 2, 4, 5].iter().all(|&i| rest.as_bytes()[i].is_ascii_digit()))
+}
+pub fn annotations_ok(fields: &[(String, Json)]) -> bool {
+    match assoc(fields, "annotations") {
+        None => true,
+        Some(Json::Object(ann)) => {
+            let audience_ok = match assoc(ann, "audience") {
+                None => true,
+                Some(Json::Array(items)) => items.iter().all(|item| matches!(
+                    item, Json::String(role) if role == "user" || role == "assistant"
+                )),
+                Some(_) => false,
+            };
+            let priority_ok = match assoc(ann, "priority") {
+                None => true,
+                Some(Json::Number(text)) => text.parse::<f64>()
+                    .map(|value| value.is_finite() && value >= 0.0 && value <= 1.0)
+                    .unwrap_or(false),
+                Some(_) => false,
+            };
+            let modified_ok = match assoc(ann, "lastModified") {
+                None => true,
+                Some(Json::String(text)) => iso_datetime_ok(text),
+                Some(_) => false,
+            };
+            audience_ok && priority_ok && modified_ok
+        }
+        Some(_) => false,
+    }
+}
+pub fn icons_ok(fields: &[(String, Json)]) -> bool {
+    match assoc(fields, "icons") {
+        None => true,
+        Some(Json::Array(items)) => items.iter().all(|item| match item {
+            Json::Object(icon) => {
+                matches!(assoc(icon, "src"), Some(Json::String(_)))
+                    && opt_string_ok(icon, "mimeType")
+                    && match assoc(icon, "sizes") {
+                        None => true,
+                        Some(Json::Array(sizes)) => sizes.iter()
+                            .all(|size| matches!(size, Json::String(_))),
+                        Some(_) => false,
+                    }
+                    && match assoc(icon, "theme") {
+                        None => true,
+                        Some(Json::String(theme)) => {
+                            theme == "light" || theme == "dark"
+                        }
+                        Some(_) => false,
+                    }
+            }
+            _ => false,
+        }),
+        Some(_) => false,
+    }
+}
+pub fn meta_ok(fields: &[(String, Json)]) -> bool {
+    matches!(assoc(fields, "_meta"), None | Some(Json::Object(_)))
+}
+pub fn resource_common_ok(fields: &[(String, Json)]) -> bool {
+    opt_string_ok(fields, "title") && opt_string_ok(fields, "description")
+        && opt_string_ok(fields, "mimeType") && annotations_ok(fields)
+        && icons_ok(fields) && meta_ok(fields)
+}
+pub fn decode_resource(server: &str, value: &Json) -> Option<Resource> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match (string_field(fields, "name"), string_field(fields, "uri")) {
+        (Some(name), Some(uri))
+            if resource_common_ok(fields) && opt_number_ok(fields, "size") =>
+        {
+            Some(Resource {
+                server: server.to_string(), name, uri,
+                title: string_field(fields, "title"),
+                description: string_field(fields, "description"),
+                mime_type: string_field(fields, "mimeType"),
+                raw: value.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+pub fn decode_resource_template(
+    server: &str, value: &Json,
+) -> Option<ResourceTemplate> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match (string_field(fields, "name"), string_field(fields, "uriTemplate")) {
+        (Some(name), Some(uri_template)) if resource_common_ok(fields) => {
+            Some(ResourceTemplate {
+                server: server.to_string(), name, uri_template,
+                title: string_field(fields, "title"),
+                description: string_field(fields, "description"),
+                mime_type: string_field(fields, "mimeType"),
+                raw: value.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+// Cursor-paginated catalog list; unadvertised capability lists
+// empty without a request (client.ts advertised).
+// Resources/templates validate strictly (par181): a malformed
+// page or entry fails the list; prompts keep filtering.
+pub fn catalog_list<T: Drop>(
+    strict: bool, capability: &str, method_name: &str, key: &str,
+    decode: &dyn Fn(&str, &Json) -> Option<T>, timeout_ms: i64,
+    client: &Client,
+) -> Result<Vec<T>, String> {
+    if !advertised(client, capability) {
+        return Ok(Vec::new());
+    }
+    let invalid = || "Invalid MCP catalog response".to_string();
+    let mut cursor: Option<String> = None;
+    let mut acc: Vec<T> = Vec::new();
+    loop {
+        let params = match &cursor {
+            Some(cursor) => jobj(vec![("cursor", jstr(cursor))]),
+            None => Json::Object(Vec::new()),
+        };
+        match request(client, timeout_ms, method_name, &params) {
+            Err(error) => return Err(error),
+            Ok(Json::Object(fields)) => {
+                let decoded: Option<Vec<T>> = match assoc(&fields, key) {
+                    Some(Json::Array(items)) => {
+                        let mapped: Vec<Option<T>> = items.iter()
+                            .map(|item| decode(&client.name, item)).collect();
+                        if strict && mapped.iter().any(|item| item.is_none()) {
+                            None
+                        } else {
+                            Some(mapped.into_iter().flatten().collect())
+                        }
+                    }
+                    _ => if strict { None } else { Some(Vec::new()) },
+                };
+                let cursor_ok = !strict || (meta_ok(&fields)
+                    && matches!(assoc(&fields, "nextCursor"),
+                        None | Some(Json::String(_))));
+                match (decoded, cursor_ok) {
+                    (Some(items), true) => {
+                        acc.extend(items);
+                        match string_field(&fields, "nextCursor") {
+                            Some(next) if !next.is_empty() => cursor = Some(next),
+                            _ => return Ok(acc),
+                        }
+                    }
+                    _ => return Err(invalid()),
+                }
+            }
+            Ok(_) => {
+                if strict { return Err(invalid()); }
+                return Ok(acc);
+            }
+        }
+    }
+}
+pub fn prompts_list(timeout_ms: i64, client: &Client) -> Result<Vec<Prompt>, String> {
+    catalog_list(false, "prompts", "prompts/list", "prompts",
+        &decode_prompt, timeout_ms, client)
+}
+pub fn resources_list(timeout_ms: i64, client: &Client) -> Result<Vec<Resource>, String> {
+    catalog_list(true, "resources", "resources/list", "resources",
+        &decode_resource, timeout_ms, client)
+}
+pub fn resource_templates_list(
+    timeout_ms: i64, client: &Client,
+) -> Result<Vec<ResourceTemplate>, String> {
+    catalog_list(true, "resources", "resources/templates/list",
+        "resourceTemplates", &decode_resource_template, timeout_ms, client)
+}
+// prompts/get; arguments default to {} (client.ts prompt).
+pub fn prompt_get(
+    elicitation: Option<Arc<ElicitationHandler>>, timeout_ms: i64,
+    client: &Client, name: &str, args: &[(String, String)],
+) -> Result<PromptResult, String> {
+    let params = jobj(vec![
+        ("name", jstr(name)),
+        ("arguments", Json::Object(args.iter()
+            .map(|(key, value)| (key.clone(), jstr(value))).collect())),
+    ]);
+    match request_input(elicitation, client, timeout_ms, "prompts/get", &params) {
+        Err(error) => Err(error),
+        Ok(raw @ Json::Object(_)) => {
+            let fields = match &raw {
+                Json::Object(fields) => fields.clone(),
+                _ => unreachable!(),
+            };
+            let messages = match assoc(&fields, "messages") {
+                Some(Json::Array(items)) => items.iter().filter_map(|item| {
+                    let message = match item {
+                        Json::Object(message) => message,
+                        _ => return None,
+                    };
+                    match (string_field(message, "role"), assoc(message, "content")) {
+                        (Some(role), Some(content)) => Some(PromptMessage {
+                            role, content: content.clone(),
+                        }),
+                        _ => None,
+                    }
+                }).collect(),
+                _ => Vec::new(),
+            };
+            Ok(PromptResult {
+                description: string_field(&fields, "description"),
+                messages, raw,
+            })
+        }
+        Ok(raw) => Ok(PromptResult { description: None, messages: Vec::new(), raw }),
+    }
 }

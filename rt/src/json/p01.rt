@@ -7,8 +7,8 @@ use super::*;
 // RT-TODO: rt_* helpers are copy-phase stdlib shims (OCaml semantics);
 // compile phase replaces with std equivalents / inlines them.
 pub type RtTodo = String;
-pub fn rt_ignore<T>(_x: T) {}
-pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
+pub fn rt_ignore<T: Drop>(_x: T) {}
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
 pub fn rt_string_of_int(v: i64) -> String { v.to_string() }
 pub fn rt_int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
 pub fn rt_int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
@@ -31,9 +31,9 @@ pub fn rt_string_length(s: &str) -> i64 { s.len() as i64 }
 pub fn rt_string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
 pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
 pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
-pub fn rt_string_iter<F: Fn(u8)>(f: F, s: &str) { for c in s.bytes() { f(c); } }
-pub fn rt_string_iteri<F: Fn(i64, u8)>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
-pub fn rt_string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_iter<F: Fn(u8) + Drop>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+pub fn rt_string_iteri<F: Fn(i64, u8) + Drop>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn rt_string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
 pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
 pub fn rt_string_trim(s: &str) -> String { s.trim().to_string() }
 pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
@@ -43,9 +43,9 @@ pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.by
 pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
 pub fn rt_string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
 pub fn rt_string_uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
-pub fn rt_string_map<F: Fn(u8) -> u8>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
-pub fn rt_string_for_all<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
-pub fn rt_string_exists<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+pub fn rt_string_map<F: Fn(u8) -> u8 + Drop>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn rt_string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_exists<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
 pub fn rt_string_get(s: &str, i: i64) -> u8 { s.as_bytes()[i as usize] }
 pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
 pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
@@ -53,50 +53,50 @@ pub fn rt_char_code(c: u8) -> i64 { c as i64 }
 pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
 pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
 pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
-pub fn rt_list_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
-pub fn rt_list_filter_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
-pub fn rt_list_filter<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
-pub fn rt_list_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
-pub fn rt_list_iteri<A, F: Fn(i64, A)>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
-pub fn rt_list_fold_left<A, B, F: Fn(B, A) -> B>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
-pub fn rt_list_fold_right<A, B, F: Fn(A, B) -> B>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
-pub fn rt_list_rev_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
-pub fn rt_list_rev<A>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
-pub fn rt_list_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
-pub fn rt_list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
-pub fn rt_list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
-pub fn rt_list_assoc<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
-pub fn rt_list_mem<A: PartialEq>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
-pub fn rt_list_exists<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
-pub fn rt_list_for_all<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
-pub fn rt_list_for_all2<A, B, F: Fn(&A, &B) -> bool>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
-pub fn rt_list_find_opt<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
-pub fn rt_list_find_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
-pub fn rt_list_find<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
-pub fn rt_list_nth_opt<A: Clone>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
-pub fn rt_list_nth<A: Clone>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
-pub fn rt_list_mapi<A, B, F: Fn(i64, A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
-pub fn rt_list_concat_map<A, B, F: Fn(A) -> Vec<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
-pub fn rt_list_concat<A>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
-pub fn rt_list_sort<A, F: Fn(&A, &A) -> i64>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
-pub fn rt_list_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
-pub fn rt_list_partition<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
-pub fn rt_list_hd<A>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
-pub fn rt_list_tl<A>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
-pub fn rt_list_combine<A, B>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
-pub fn rt_list_split<A, B>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
-pub fn rt_array_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
-pub fn rt_array_make<A: Clone>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
-pub fn rt_array_copy<A: Clone>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
-pub fn rt_array_blit<A: Clone>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
-pub fn rt_array_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
-pub fn rt_array_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
-pub fn rt_array_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
-pub fn rt_array_to_list<A>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn rt_array_of_list<A>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn rt_array_get<A: Clone>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
-pub fn rt_array_set<A>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
-pub fn rt_array_sort<A, F: Fn(&A, &A) -> i64>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
+pub fn rt_list_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn rt_list_filter_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn rt_list_filter<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_list_iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A: Drop, F: Fn(i64, A) + Drop>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn rt_list_fold_left<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn rt_list_fold_right<A: Drop, B: Drop, F: Fn(A, B) -> B + Drop>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn rt_list_rev_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
+pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn rt_list_assoc<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_exists<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_for_all2<A: Drop, B: Drop, F: Fn(&A, &B) -> bool + Drop>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
+pub fn rt_list_find_opt<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_list_find_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn rt_list_find<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_nth_opt<A: Clone + Drop>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_nth<A: Clone + Drop>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_mapi<A: Drop, B: Drop, F: Fn(i64, A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_list_concat_map<A: Drop, B: Drop, F: Fn(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn rt_list_concat<A: Drop>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_list_partition<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+pub fn rt_list_hd<A: Drop>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A: Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_combine<A: Drop, B: Drop>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A: Drop, B: Drop>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_array_init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_array_make<A: Clone + Drop>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+pub fn rt_array_copy<A: Clone + Drop>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+pub fn rt_array_blit<A: Clone + Drop>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
+pub fn rt_array_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
+pub fn rt_array_iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
+pub fn rt_array_to_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_of_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_get<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_array_set<A: Drop>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
+pub fn rt_array_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
 pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
 pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
 pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
@@ -109,29 +109,29 @@ pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to
 pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
 pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
 pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
-pub fn rt_option_value<A>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
-pub fn rt_option_map<A, B, F: Fn(A) -> B>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
-pub fn rt_option_bind<A, B, F: Fn(A) -> Option<B>>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
-pub fn rt_option_get<A>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
-pub fn rt_option_is_some<A>(x: &Option<A>) -> bool { x.is_some() }
-pub fn rt_option_is_none<A>(x: &Option<A>) -> bool { x.is_none() }
-pub fn rt_option_fold<A, B, F: Fn(B, A) -> B>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
-pub fn rt_option_to_list<A>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
-pub fn rt_result_map<A, B, E, F: Fn(A) -> B>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
-pub fn rt_result_bind<A, B, E, F: Fn(A) -> Result<B, E>>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
-pub fn rt_result_map_error<A, E, F2, F: Fn(E) -> F2>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
-pub fn rt_hashtbl_create<K: core::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
-pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
-pub fn rt_hashtbl_add<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
-pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
-pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
-pub fn rt_hashtbl_find<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
-pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq, V>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
-pub fn rt_hashtbl_fold<K: core::hash::Hash, V, A, F: Fn(&K, &V, A) -> A>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
-pub fn rt_hashtbl_iter<K: core::hash::Hash, V, F: Fn(&K, &V)>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
-pub fn rt_hashtbl_length<K: core::hash::Hash, V>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
-pub fn rt_hashtbl_clear<K: core::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
-pub fn rt_hashtbl_copy<K: core::hash::Hash + Clone, V: Clone>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
+pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn rt_option_bind<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn rt_option_get<A: Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A: Drop>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A: Drop>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_fold<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+pub fn rt_option_to_list<A: Drop>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn rt_result_map<A: Drop, B: Drop, E: Drop, F: Fn(A) -> B + Drop>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
+pub fn rt_result_bind<A: Drop, B: Drop, E: Drop, F: Fn(A) -> Result<B, E> + Drop>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
+pub fn rt_result_map_error<A: Drop, E: Drop, F2: Drop, F: Fn(E) -> F2 + Drop>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
+pub fn rt_hashtbl_create<K: core::hash::Hash + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
+pub fn rt_hashtbl_fold<K: core::hash::Hash + Drop, V: Drop, A: Drop, F: Fn(&K, &V, A) -> A + Drop>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_hashtbl_iter<K: core::hash::Hash + Drop, V: Drop, F: Fn(&K, &V) + Drop>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
+pub fn rt_hashtbl_length<K: core::hash::Hash + Drop, V: Drop>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K: core::hash::Hash + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_copy<K: core::hash::Hash + Clone + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
 pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
 pub fn rt_int64_of_string(s: &str) -> i64 { rt_int_of_string(s) }
 pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
@@ -152,10 +152,10 @@ pub fn rt_sys_remove(p: &str) { let _ = std::fs::remove_file(p); }
 pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
 pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
 pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
-pub fn rt_lazy_force<A>(x: A) -> A { x } // RT-TODO: Lazy.t representation
+pub fn rt_lazy_force<A: Drop>(x: A) -> A { x } // RT-TODO: Lazy.t representation
 pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
 pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
-pub fn rt_fun_protect<A, F: FnOnce() -> A, G: FnOnce()>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
+pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A, G: FnOnce() + Drop>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
 pub fn rt_mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
 pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime") }
 pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime") }
@@ -163,13 +163,13 @@ pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
 pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
 pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
 pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
-pub fn rt_thread_create<F: FnOnce() + Send + 'static>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static + Drop>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
 pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
 pub fn rt_thread_yield() { std::thread::yield_now(); }
 pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
 pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } // RT-TODO: OCaml int thread id
 pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
-pub fn rt_ksprintf<A, F: Fn(String) -> A>(f: F, s: String) -> A { f(s) }
+pub fn rt_ksprintf<A: Drop, F: Fn(String) -> A + Drop>(f: F, s: String) -> A { f(s) }
 
 // JSON / JSONC values, mirroring how opencode parses configuration:
 //   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
@@ -177,6 +177,18 @@ pub fn rt_ksprintf<A, F: Fn(String) -> A>(f: F, s: String) -> A { f(s) }
 //   opencode.jsonc alike. Numbers keep their source text so printing
 //   round-trips exactly. 
 
+// JSON / JSONC values, mirroring how opencode parses configuration:
+// core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+// comments and trailing commas are accepted in opencode.json and
+// opencode.jsonc alike. Numbers keep their source text so printing
+// round-trips exactly.
+// RT-TODO: OCaml strings are byte strings and can hold WTF-8 lone
+// surrogates / invalid UTF-8; Rattle String is UTF-8, so the parser
+// lossy-decodes those sequences to U+FFFD instead of preserving
+// them (see parse_string in p02). The printer's WTF-8 check below
+// is kept for shape but cannot trigger on a valid UTF-8 String.
+
+#[derive(Clone, Drop)]
 pub enum Json {
     Null,
     Bool(bool),
@@ -186,6 +198,7 @@ pub enum Json {
     Object(Vec<(String, Json)>),
 }
 
+#[derive(Clone, Drop)]
 pub struct Error {
     pub message: String,
     pub offset: i64,
@@ -193,373 +206,361 @@ pub struct Error {
     pub column: i64,
 }
 
-pub fn error_to_string(e: RtTodo) { // RT-TODO: signature types for error_to_string
-      format!("%s at line %d column %d", e.message, e.line, e.column)
+pub fn error_to_string(e: Error) -> String {
+    format!("{} at line {} column {}", e.message, e.line, e.column)
 }
 
 // Bun JSON.parse SyntaxError wording (the original runtime):
-//   "SyntaxError: JSON Parse error: <detail>". Detail classes
-//   verified against Bun 1.4.4 for the common malformations. 
-pub fn syntax_error_string(text: &str, e: Error) { // RT-TODO: signature types for syntax_error_string
-      let trimmed = rt_string_trim(text);
-      let detail =
-        if trimmed == "" { "Unexpected EOF"
-        } else { if
-          // unterminated string: odd unescaped quotes
-          let quotes = Box::new(0);
-          rt_string_iteri
-            (|i, c|
-              if c == b'"' && (i == 0 || text.as_bytes()[(i - 1) as usize] != b'\\') { *quotes += 1)
-              } /*close-if*/
-            text;
-          (*quotes) % 2 == 1
-        } /*close-if*/
-        { "Unterminated string"
-        } else { if e.offset >= rt_string_length(text) { "Unexpected EOF"
-        } else {
-          let c = text.as_bytes()[(e.offset) as usize];
-          match c {
-          b'}' | b']' | b':' | b',' => { 
-              if
-                c == b'}' && e.offset > 0
-                && (let j = Box::new(e.offset - 1);
-                    while (*j) >= 0 && (text.as_bytes()[((*j)) as usize] == b' ' || text.as_bytes()[((*j)) as usize] == b'\n'
-                                      || text.as_bytes()[((*j)) as usize] == b'\t' || text.as_bytes()[((*j)) as usize] == b'\r')
-                    { *j -= 1 };
-                    (*j) >= 0 && text.as_bytes()[((*j)) as usize] == b',')
-              { "Property name must be a string literal"
-              } else { format!("Unexpected token '%c'", c)
-          } /*close-arm*/
-          _ => { 
-              if
-                trimmed.as_bytes()[(0) as usize] == b'{'
-                && !(rt_string_contains(trimmed, b':'))
-              { "Expected '}'"
-              } else { if
-                (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
-              {
-                let j = Box::new(e).offset;
-                while
-                  (*j) < rt_string_length(text)
-                  && ((text.as_bytes()[((*j)) as usize] >= b'a' && text.as_bytes()[((*j)) as usize] <= b'z')
-                      || (text.as_bytes()[((*j)) as usize] >= b'A' && text.as_bytes()[((*j)) as usize] <= b'Z'))
-                { *j += 1 };
-                format!("Unexpected identifier %S")
-                  (rt_string_sub(text, e.offset, ((*j) - e.offset)))
-              } else { format!("Unexpected token '%c'", c)
-          } /*close-arm*/
-          } /*close-match*/
-    ;
-      "SyntaxError: JSON Parse error: " + /*^*/ detail
-}
-}}}}}
-pub fn find(key: &str) { // RT-TODO: signature types for find
-     match __arg /*record*/ { /*function*/
-      Object(fields) => { 
-          rt_list_find_map
-            (|(k, v)| if rt_string_equal(k, key) { Some(v) } else { None)
-            } /*close-if*/
-            fields
-      } /*close-arm*/
-      _ => { None
-     } /*close-arm*/
-     } /*close-function*/
+// "SyntaxError: JSON Parse error: <detail>". Detail classes
+// verified against Bun 1.4.4 for the common malformations.
+pub fn syntax_error_string(text: String, e: Error) -> String {
+    let trimmed = text.trim().to_string();
+    let detail = if trimmed == "" {
+        "Unexpected EOF".to_string()
+    } else if {
+        let mut quotes = 0i64;
+        for (i, c) in text.bytes().enumerate() {
+            if c == b'"' && (i == 0 || text.as_bytes()[i - 1] != b'\\') {
+                quotes += 1;
+            }
+        }
+        quotes % 2 == 1
+    } {
+        "Unterminated string".to_string()
+    } else if e.offset >= (text.len() as i64) {
+        "Unexpected EOF".to_string()
+    } else {
+        let c = text.as_bytes()[e.offset as usize];
+        match c {
+            b'}' | b']' | b':' | b',' => {
+                if c == b'}' && e.offset > 0 && {
+                    let mut j = e.offset - 1;
+                    while j >= 0
+                        && (text.as_bytes()[j as usize] == b' '
+                            || text.as_bytes()[j as usize] == b'\n'
+                            || text.as_bytes()[j as usize] == b'\t'
+                            || text.as_bytes()[j as usize] == b'\r')
+                    {
+                        j -= 1;
+                    }
+                    j >= 0 && text.as_bytes()[j as usize] == b','
+                } {
+                    "Property name must be a string literal".to_string()
+                } else {
+                    format!("Unexpected token '{}'", c as char)
+                }
+            }
+            _ => {
+                if trimmed.as_bytes()[0] == b'{' && !trimmed.contains(':') {
+                    "Expected '}'".to_string()
+                } else if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') {
+                    let mut j = e.offset;
+                    while j < (text.len() as i64)
+                        && ((text.as_bytes()[j as usize] >= b'a'
+                            && text.as_bytes()[j as usize] <= b'z')
+                            || (text.as_bytes()[j as usize] >= b'A'
+                                && text.as_bytes()[j as usize] <= b'Z'))
+                    {
+                        j += 1;
+                    }
+                    format!(
+                        "Unexpected identifier {:?}",
+                        &text[e.offset as usize..j as usize]
+                    )
+                } else {
+                    format!("Unexpected token '{}'", c as char)
+                }
+            }
+        }
+    };
+    "SyntaxError: JSON Parse error: ".to_string() + &detail
 }
 
-pub fn as_string(__arg: RtTodo) { // RT-TODO: signature types for as_string
-    match __arg { String(s) => { Some(s) }, _ => { None } }
-}
-pub fn as_bool(__arg: RtTodo) { // RT-TODO: signature types for as_bool
-    match __arg { Bool(b) => { Some(b) }, _ => { None } }
-}
-pub fn as_array(__arg: RtTodo) { // RT-TODO: signature types for as_array
-    match __arg { Array(items) => { Some(items) }, _ => { None } }
-}
-pub fn as_object(__arg: RtTodo) { // RT-TODO: signature types for as_object
-    match __arg { Object(fields) => { Some(fields) }, _ => { None } }
+pub fn find(key: String, value: Json) -> Option<Json> {
+    match value {
+        Json::Object(fields) => fields
+            .into_iter()
+            .find_map(|(k, v)| if k == key { Some(v) } else { None }),
+        _ => None,
+    }
 }
 
-pub fn as_float(__arg: RtTodo) { // RT-TODO: signature types for as_float
-    match __arg /*record*/ { /*function*/
-      Number(raw) => { rt_float_of_string_opt(raw)
-      } /*close-arm*/
-      _ => { None
-    } /*close-arm*/
-    } /*close-function*/
+pub fn as_string(value: Json) -> Option<String> {
+    match value {
+        Json::String(s) => Some(s),
+        _ => None,
+    }
+}
+pub fn as_bool(value: Json) -> Option<bool> {
+    match value {
+        Json::Bool(b) => Some(b),
+        _ => None,
+    }
+}
+pub fn as_array(value: Json) -> Option<Vec<Json>> {
+    match value {
+        Json::Array(items) => Some(items),
+        _ => None,
+    }
+}
+pub fn as_object(value: Json) -> Option<Vec<(String, Json)>> {
+    match value {
+        Json::Object(fields) => Some(fields),
+        _ => None,
+    }
+}
+pub fn as_float(value: Json) -> Option<f64> {
+    match value {
+        Json::Number(raw) => raw.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+pub fn as_int(value: Json) -> Option<i64> {
+    match as_float(value) {
+        Some(f) if f.fract() == 0.0 && f.abs() < 9.007199254740992e15 => Some(f as i64),
+        _ => None,
+    }
 }
 
-pub fn as_int(value: &str) { // RT-TODO: signature types for as_int
-      match as_float(value) /*record*/ {
-      Some(f) if crate::float::is_integer f && abs_float f < 9.007199254740992e15 => { 
-          Some (rt_int_of_float(f))
-      } /*close-arm*/
-      _ => { None
-      } /*close-arm*/
-      } /*close-match*/
-}
-
-pub fn equal(a: RtTodo, b: RtTodo) { // RT-TODO: signature types for equal
-      match (a, b) /*record*/ {
-      Null, Null => { true
-      } /*close-arm*/
-      Bool(x), Bool(y) => { x: y
-      } /*close-arm*/
-      Number(x), Number(y) => { (
-          match (rt_float_of_string_opt(x), rt_float_of_string_opt(y)) {
-          Some(fx), Some(fy) => { fx: fy
-          } /*close-arm*/
-          _ => { x: y)
-          } /*close-arm*/
-          } /*close-match*/
-      } /*close-arm*/
-      String(x), String(y) => { x: y
-      } /*close-arm*/
-      Array(xs), Array(ys) => { 
-          rt_list_length(xs) == rt_list_length(ys) && rt_list_for_all2(equal, xs, ys)
-      } /*close-arm*/
-      Object(xs), Object(ys) => { 
-          rt_list_length(xs) == rt_list_length(ys)
-          && rt_list_for_all
-               (|(key, value)|
-                 match find(key, (Object(ys))) {
-                 Some(other) => { equal(value, other)
-                 } /*close-arm*/
-                 None => { false)
-                 } /*close-arm*/
-                 } /*close-match*/
-               xs
-      } /*close-arm*/
-      _ => { false
-      } /*close-arm*/
-      } /*close-match*/
+pub fn equal(a: Json, b: Json) -> bool {
+    match (a, b) {
+        (Json::Null, Json::Null) => true,
+        (Json::Bool(x), Json::Bool(y)) => x == y,
+        (Json::Number(x), Json::Number(y)) => {
+            match (x.parse::<f64>(), y.parse::<f64>()) {
+                (Ok(fx), Ok(fy)) => fx == fy,
+                _ => x == y,
+            }
+        }
+        (Json::String(x), Json::String(y)) => x == y,
+        (Json::Array(xs), Json::Array(ys)) => {
+            xs.len() == ys.len()
+                && xs.into_iter().zip(ys.into_iter()).all(|(x, y)| equal(x, y))
+        }
+        (Json::Object(xs), Json::Object(ys)) => {
+            xs.len() == ys.len()
+                && xs.into_iter().all(|(key, value)| {
+                    match find(key, Json::Object(ys.clone())) {
+                        Some(other) => equal(value, other),
+                        None => false,
+                    }
+                })
+        }
+        _ => false,
+    }
 }
 
 // --- printing ---
 
-// A lone surrogate from a \u escape is kept as its WTF-8 byte
-//   sequence (ED A0..BF 80..BF), mirroring the JS string code unit;
-//   printing escapes it back as \udXXX like JSON.stringify
-//   (dual-serve v2.5.1, par167). Raw input bytes never produce
-//   this sequence: the parser sanitizes invalid UTF-8 to U+FFFD. 
-pub fn wtf8_surrogate_at(s: &str, i: i64) { // RT-TODO: signature types for wtf8_surrogate_at
-      let n = rt_string_length(s);
-      if
-        i + 2 < n
-        && rt_char_code s.as_bytes()[(i) as usize] == 0xED
-        && rt_char_code s.as_bytes()[(i + 1) as usize] >= 0xA0
-        && rt_char_code s.as_bytes()[(i + 1) as usize] <= 0xBF
-        && rt_char_code s.as_bytes()[(i + 2) as usize] >= 0x80
-        && rt_char_code s.as_bytes()[(i + 2) as usize] <= 0xBF
-      {
-        Some
-          (((rt_char_code s.as_bytes()[(i) as usize] & 0x0F) << 12)
-           | ((rt_char_code s.as_bytes()[(i + 1) as usize] & 0x3F) << 6)
-           | (rt_char_code s.as_bytes()[(i + 2) as usize] & 0x3F))
-      } else { None
-}
-}
-pub fn has_lone_surrogate(s: &str) { // RT-TODO: signature types for has_lone_surrogate
-      let go = |i|
-        i < rt_string_length(s)
-        && (wtf8_surrogate_at(s, i) != None || go((i + 1)))
-    ;
-      go(0)
+pub fn wtf8_surrogate_at(s: String, i: i64) -> Option<i64> {
+    let n = s.len() as i64;
+    let byte = |k: i64| s.as_bytes()[k as usize] as i64;
+    if i + 2 < n
+        && byte(i) == 0xED
+        && byte(i + 1) >= 0xA0
+        && byte(i + 1) <= 0xBF
+        && byte(i + 2) >= 0x80
+        && byte(i + 2) <= 0xBF
+    {
+        Some(((byte(i) & 0x0F) << 12) | ((byte(i + 1) & 0x3F) << 6) | (byte(i + 2) & 0x3F))
+    } else {
+        None
+    }
 }
 
-// A string holding raw file bytes (a SKILL.md body, say) reaches
-//   the printer with invalid UTF-8 sequences. The original holds
-//   JS strings, decoded lossily on read, so JSON.stringify emits
-//   U+FFFD per WHATWG maximal subpart; copying the raw bytes made
-//   the whole response invalid JSON (par182 dual-serve). Valid
-//   sequences copy verbatim; a WTF-8 lone surrogate still escapes
-//   as \udXXX above. 
-pub fn escape_into(buf: &mut String, s: &str) { // RT-TODO: signature types for escape_into
-      rt_buffer_add_char(buf, b'"');
-      let n = rt_string_length(s);
-      let byte = |i| rt_char_code s.as_bytes()[(i) as usize];
-      let cont = |i, lo, hi| i < n && byte(i) >= lo && byte(i) <= hi;
-      let go = |i|
-        if i < n {
-          match wtf8_surrogate_at(s, i) {
-          Some(code) => { 
-              rt_buffer_add_string(buf, (format!("\\u%04x", code)));
-              go((i + 3))
-          } /*close-arm*/
-          None => { (
-              match s.as_bytes()[(i) as usize] {
-              b'"' => { 
-                  rt_buffer_add_string(buf, "\\\"");
-                  go((i + 1))
-              } /*close-arm*/
-              b'\\' => { 
-                  rt_buffer_add_string(buf, "\\\\");
-                  go((i + 1))
-              } /*close-arm*/
-              b'\n' => { 
-                  rt_buffer_add_string(buf, "\\n");
-                  go((i + 1))
-              } /*close-arm*/
-              b'\r' => { 
-                  rt_buffer_add_string(buf, "\\r");
-                  go((i + 1))
-              } /*close-arm*/
-              b'\t' => { 
-                  rt_buffer_add_string(buf, "\\t");
-                  go((i + 1))
-              } /*close-arm*/
-              '\b' /* RT-TODO: char to u8 */ => { 
-                  rt_buffer_add_string(buf, "\\b");
-                  go((i + 1))
-              } /*close-arm*/
-              b'\x0c' => { 
-                  rt_buffer_add_string(buf, "\\f");
-                  go((i + 1))
-              } /*close-arm*/
-              c if crate::char::code c < 0x20 => { 
-                  rt_buffer_add_string(buf)
-                    (format!("\\u%04x", (rt_char_code(c))));
-                  go((i + 1))
-              } /*close-arm*/
-              c if crate::char::code c < 0x80 => { 
-                  rt_buffer_add_char(buf, c);
-                  go((i + 1))
-              } /*close-arm*/
-              c => { 
-                  let b = rt_char_code(c);
-                  let (width, lo, hi) =
-                    if b >= 0xC2 && b <= 0xDF { (2, 0x80, 0xBF)
-                    } else { if b == 0xE0 { (3, 0xA0, 0xBF)
-                    } else { if b == 0xED { (3, 0x80, 0x9F)
-                    } else { if b >= 0xE1 && b <= 0xEF { (3, 0x80, 0xBF)
-                    } else { if b == 0xF0 { (4, 0x90, 0xBF)
-                    } else { if b == 0xF4 { (4, 0x80, 0x8F)
-                    } else { if b >= 0xF1 && b <= 0xF3 { (4, 0x80, 0xBF)
-                    } else { (0, 0, 0)
-                    } /*close-if*/
-    ;
-                  if width == 0 { {
-                    rt_buffer_add_string(buf, "\xef\xbf\xbd");
-                    go((i + 1))
-                  }
-                  } else { {
-                    let take = |k|
-                      if k >= width { k
-                      } else { if
-                        cont((i + k))
-                          (if k == 1 { lo } else { 0x80)
-                          } /*close-if*/
-                          (if k == 1 { hi } else { 0xBF)
-                          } /*close-if*/
-                      } /*close-if*/
-                      { take((k + 1))
-                      } else { k
-    ;
-                    let taken = take(1);
-                    if taken == width {
-                      rt_buffer_add_substring(buf, s, i, width)
-                    } else { rt_buffer_add_string(buf, "\xef\xbf\xbd");
-                    } /*close-if*/
-                    go((i + taken))
-                  } /*close-if*/
-                  })
-              } /*close-arm*/
-              } /*close-match*/
-          } /*close-arm*/
-          } /*close-match*/
-        } /*close-if*/
-    ;
-      go(0);
-      rt_buffer_add_char(buf, b'"')
+pub fn has_lone_surrogate(s: String) -> bool {
+    let mut i = 0i64;
+    let mut found = false;
+    while i < (s.len() as i64) && !found {
+        if wtf8_surrogate_at(s.clone(), i).is_some() {
+            found = true;
+        }
+        i += 1;
+    }
+    found
 }
-}}}}}}}
-pub fn to_buffer(buf: &mut String, value: &str) { // RT-TODO: signature types for to_buffer
-      let /*rec*/ go = match __arg { /*function*/
-        Null => { rt_buffer_add_string(buf, "null")
-        } /*close-arm*/
-        Bool(true) => { rt_buffer_add_string(buf, "true")
-        } /*close-arm*/
-        Bool(false) => { rt_buffer_add_string(buf, "false")
-        } /*close-arm*/
-        Number(raw) => { rt_buffer_add_string(buf, raw)
-        } /*close-arm*/
-        String(s) => { escape_into(buf, s)
-        } /*close-arm*/
-        Array(items) => { 
-            rt_buffer_add_char(buf, b'[');
-            rt_list_iteri
-              (|i, item|
-                if i > 0 { rt_buffer_add_char(buf, b',');
-                go(item))
-                } /*close-if*/
-              items;
-            rt_buffer_add_char(buf, b']')
-        } /*close-arm*/
-        Object(fields) => { 
-            rt_buffer_add_char(buf, b'{');
-            rt_list_iteri
-              (|i, (key, item)|
-                if i > 0 { rt_buffer_add_char(buf, b',');
+
+pub fn escape_into(buf: &mut String, s: String) {
+    buf.push('"');
+    let n = s.len() as i64;
+    let byte = |k: i64| s.as_bytes()[k as usize] as i64;
+    let mut i = 0i64;
+    while i < n {
+        match wtf8_surrogate_at(s.clone(), i) {
+            Some(code) => {
+                buf.push_str(&format!("\\u{:04x}", code));
+                i += 3;
+            }
+            None => {
+                let c = s.as_bytes()[i as usize];
+                match c {
+                    b'"' => {
+                        buf.push_str("\\\"");
+                        i += 1;
+                    }
+                    b'\\' => {
+                        buf.push_str("\\\\");
+                        i += 1;
+                    }
+                    b'\n' => {
+                        buf.push_str("\\n");
+                        i += 1;
+                    }
+                    b'\r' => {
+                        buf.push_str("\\r");
+                        i += 1;
+                    }
+                    b'\t' => {
+                        buf.push_str("\\t");
+                        i += 1;
+                    }
+                    0x08 => {
+                        buf.push_str("\\b");
+                        i += 1;
+                    }
+                    0x0C => {
+                        buf.push_str("\\f");
+                        i += 1;
+                    }
+                    _ if (c as i64) < 0x20 => {
+                        buf.push_str(&format!("\\u{:04x}", c as i64));
+                        i += 1;
+                    }
+                    _ if (c as i64) < 0x80 => {
+                        buf.push(c as char);
+                        i += 1;
+                    }
+                    _ => {
+                        let b = c as i64;
+                        let (width, lo, hi) = if b >= 0xC2 && b <= 0xDF {
+                            (2i64, 0x80i64, 0xBFi64)
+                        } else if b == 0xE0 {
+                            (3, 0xA0, 0xBF)
+                        } else if b == 0xED {
+                            (3, 0x80, 0x9F)
+                        } else if b >= 0xE1 && b <= 0xEF {
+                            (3, 0x80, 0xBF)
+                        } else if b == 0xF0 {
+                            (4, 0x90, 0xBF)
+                        } else if b == 0xF4 {
+                            (4, 0x80, 0x8F)
+                        } else if b >= 0xF1 && b <= 0xF3 {
+                            (4, 0x80, 0xBF)
+                        } else {
+                            (0, 0, 0)
+                        };
+                        if width == 0 {
+                            buf.push_str("\u{fffd}");
+                            i += 1;
+                        } else {
+                            let mut taken = 1i64;
+                            while taken < width {
+                                let (clo, chi) = if taken == 1 {
+                                    (lo, hi)
+                                } else {
+                                    (0x80, 0xBF)
+                                };
+                                if i + taken < n
+                                    && byte(i + taken) >= clo
+                                    && byte(i + taken) <= chi
+                                {
+                                    taken += 1;
+                                } else {
+                                    break;
+                                }
+                            }
+                            if taken == width {
+                                buf.push_str(&s[i as usize..(i + width) as usize]);
+                            } else {
+                                buf.push_str("\u{fffd}");
+                            }
+                            i += taken;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    buf.push('"');
+}
+
+pub fn to_buffer(buf: &mut String, value: Json) {
+    match value {
+        Json::Null => buf.push_str("null"),
+        Json::Bool(true) => buf.push_str("true"),
+        Json::Bool(false) => buf.push_str("false"),
+        Json::Number(raw) => buf.push_str(&raw),
+        Json::String(s) => escape_into(buf, s),
+        Json::Array(items) => {
+            buf.push('[');
+            for (i, item) in items.into_iter().enumerate() {
+                if i > 0 {
+                    buf.push(',');
+                }
+                to_buffer(buf, item);
+            }
+            buf.push(']');
+        }
+        Json::Object(fields) => {
+            buf.push('{');
+            for (i, (key, item)) in fields.into_iter().enumerate() {
+                if i > 0 {
+                    buf.push(',');
+                }
                 escape_into(buf, key);
-                rt_buffer_add_char(buf, b':');
-                go(item))
-                } /*close-if*/
-              fields;
-            rt_buffer_add_char(buf, b'}')
-      } /*close-arm*/
-      } /*close-function*/
-    ;
-      go(value)
+                buf.push(':');
+                to_buffer(buf, item);
+            }
+            buf.push('}');
+        }
+    }
 }
 
-pub fn to_string(value: &str) { // RT-TODO: signature types for to_string
-      let buf = rt_buffer_create(256);
-      to_buffer(buf, value);
-      rt_buffer_contents(buf)
+pub fn to_string(value: Json) -> String {
+    let mut buf = String::with_capacity(256);
+    to_buffer(&mut buf, value);
+    buf
 }
 
-pub fn to_string_pretty(value: &str) { // RT-TODO: signature types for to_string_pretty
-      let buf = rt_buffer_create(256);
-      let go = |indent| match __arg /*record*/ { /*function*/
-        Array [] => { rt_buffer_add_string(buf, "[]")
-        } /*close-arm*/
-        Object [] => { rt_buffer_add_string(buf, "{}")
-        } /*close-arm*/
-        Array(items) => { 
-            rt_buffer_add_string(buf, "[\n"),
-            rt_list_iteri
-              (|i, item|
-                rt_buffer_add_string(buf, (rt_string_make((indent + 2), b' '))),
-                go((indent + 2), item),
-                if i < rt_list_length(items) - 1 { rt_buffer_add_char(buf, b','),
-                rt_buffer_add_char(buf, b'\n'))
-                } /*close-if*/
-              items,
-            rt_buffer_add_string(buf, (rt_string_make(indent, b' '))),
-            rt_buffer_add_char(buf, b']')
-        } /*close-arm*/
-        Object(fields) => { 
-            rt_buffer_add_string(buf, "{\n"),
-            rt_list_iteri
-              (|i, (key, item)|
-                rt_buffer_add_string(buf, (rt_string_make((indent + 2), b' '))),
-                escape_into(buf, key),
-                rt_buffer_add_string(buf, ": "),
-                go((indent + 2), item),
-                if i < rt_list_length(fields) - 1 { rt_buffer_add_char(buf, b','),
-                rt_buffer_add_char(buf, b'\n'))
-                } /*close-if*/
-              fields,
-            rt_buffer_add_string(buf, (rt_string_make(indent, b' '))),
-            rt_buffer_add_char(buf, b'}')
-        } /*close-arm*/
-        scalar => { rt_buffer_add_string(buf, (to_string(scalar)))
-      } /*close-arm*/
-      } /*close-function*/
-    ;
-      go(0, value);
-      rt_buffer_contents(buf)
+pub fn to_string_pretty(value: Json) -> String {
+    fn go(buf: &mut String, indent: i64, value: Json) {
+        match value {
+            Json::Array(items) if items.is_empty() => buf.push_str("[]"),
+            Json::Object(fields) if fields.is_empty() => buf.push_str("{}"),
+            Json::Array(items) => {
+                buf.push_str("[\n");
+                let count = items.len();
+                for (i, item) in items.into_iter().enumerate() {
+                    buf.push_str(&" ".repeat((indent + 2) as usize));
+                    go(buf, indent + 2, item);
+                    if i + 1 < count {
+                        buf.push(',');
+                    }
+                    buf.push('\n');
+                }
+                buf.push_str(&" ".repeat(indent as usize));
+                buf.push(']');
+            }
+            Json::Object(fields) => {
+                buf.push_str("{\n");
+                let count = fields.len();
+                for (i, (key, item)) in fields.into_iter().enumerate() {
+                    buf.push_str(&" ".repeat((indent + 2) as usize));
+                    escape_into(buf, key);
+                    buf.push_str(": ");
+                    go(buf, indent + 2, item);
+                    if i + 1 < count {
+                        buf.push(',');
+                    }
+                    buf.push('\n');
+                }
+                buf.push_str(&" ".repeat(indent as usize));
+                buf.push('}');
+            }
+            scalar => buf.push_str(&to_string(scalar)),
+        }
+    }
+    let mut buf = String::with_capacity(256);
+    go(&mut buf, 0, value);
+    buf
 }
-
-// --- parsing (JSONC: comments and trailing commas allowed) ---
-
-pub struct Parse_error(pub Error); // RT-TODO: exception Parse_error

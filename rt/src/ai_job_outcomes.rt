@@ -1,10 +1,4 @@
 // Ported from lib/ai_job_outcomes.ml (ococ 0.1.249)
-// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
-// args are positional (labels kept as comments), partial applications,
-// closure-captured refs (lowered to mut locals) and record-variant
-// whole-bindings need compile-phase wiring; list patterns are slice
-// patterns; string indexing is byte-wise (char = u8); variant
-// constructors keep module paths pending owning shards.
 use crate::json::Json;
 
 // Job status/result outcomes (opencode packages/ai
@@ -16,7 +10,7 @@ use crate::json::Json;
 // classification defaults to an internal Provider failure.
 // result() on an unfinished job fails JobIncomplete, except a
 // failed job, which fails with its own classified error.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Outcome {
     Running,
     Completed,
@@ -27,7 +21,7 @@ pub enum Outcome {
     Invalid_output(String),
 }
 
-pub fn state_of(table: _, raw: _) {
+pub fn state_of<'a>(table: &'a [(&str, &str)], raw: &str) -> &'a str {
     match table.iter().find(|(__k, _)| *__k == raw).map(|(_, __v)| __v.clone()) {
         Some(state) => {
             state
@@ -38,10 +32,10 @@ pub fn state_of(table: _, raw: _) {
     }
 }
 
-pub fn failure_of(table: _, code: _) {
+pub fn failure_of<'a>(table: &'a [(&str, &str)], code: Option<String>) -> &'a str {
     match code {
         Some(code) => {
-            match table.iter().find(|(__k, _)| *__k == code).map(|(_, __v)| __v.clone()) {
+            match table.iter().find(|(__k, _)| *__k == code.as_str()).map(|(_, __v)| __v.clone()) {
                 Some(failure) => {
                     failure
                 }
@@ -57,59 +51,59 @@ pub fn failure_of(table: _, code: _) {
 }
 
 // identity.status
-pub fn status(name: _, table: _, raw: _, failed_tag: _) {
-    match table.iter().find(|(__k, _)| *__k == raw).map(|(_, __v)| __v.clone()) {
+pub fn status(name: &str, table: &[(&str, &str)], raw: String, failed_tag: &str) -> Outcome {
+    match table.iter().find(|(__k, _)| *__k == raw.as_str()).map(|(_, __v)| __v.clone()) {
         None => {
-            Invalid_output(format!("{} reported an unknown job status: {:?}", name, raw))
+            Outcome::Invalid_output(format!("{} reported an unknown job status: {:?}", name, raw))
         }
         Some("failed") => {
-            Failed(failed_tag)
+            Outcome::Failed(failed_tag.to_string())
         }
         Some("running") => {
-            Running
+            Outcome::Running
         }
         Some("completed") => {
-            Completed
+            Outcome::Completed
         }
         Some("cancelled") => {
-            Cancelled
+            Outcome::Cancelled
         }
         Some("expired") => {
-            Expired
+            Outcome::Expired
         }
         Some(_) => {
-            Invalid_output(format!("{}{}", name, " reported an unknown job status"))
+            Outcome::Invalid_output(format!("{}{}", name, " reported an unknown job status"))
         }
     }
 }
 
 // identity.unfinished: what result() fails with
-pub fn result_failure(__arg: _) {
+pub fn result_failure(__arg: Outcome) -> String {
     match __arg {
-        Failed(tag) => {
+        Outcome::Failed(tag) => {
             tag
         }
-        Invalid_output(_) => {
-            "InvalidOutput"
+        Outcome::Invalid_output(_) => {
+            "InvalidOutput".to_string()
         }
-        Running | Cancelled | Expired => {
-            "JobIncomplete"
+        Outcome::Running | Outcome::Cancelled | Outcome::Expired => {
+            "JobIncomplete".to_string()
         }
-        Completed => {
-            "Completed"
+        Outcome::Completed => {
+            "Completed".to_string()
         }
     }
 }
 
-pub fn unfinished_message(name: _, id: _, outcome: _) {
-    let mut ended = match outcome {
-        Running => {
+pub fn unfinished_message(name: &str, id: &str, outcome: &Outcome) -> String {
+    let ended = match outcome {
+        Outcome::Running => {
             "has not finished; await it before reading the result"
         }
-        Cancelled => {
+        Outcome::Cancelled => {
             "was cancelled"
         }
-        Expired => {
+        Outcome::Expired => {
             "expired"
         }
         _ => {
@@ -124,7 +118,7 @@ pub static xai_video_status_table: &[(&str, &str)] = &[("pending", "running"), (
 
 pub static xai_video_failure_table: &[(&str, &str)] = &[("invalid_argument", "InvalidRequest"), ("failed_precondition", "InvalidRequest"), ("permission_denied", "Authentication"), ("imagine:content-moderated", "ContentFilter")];
 
-pub fn field_string(body: _, key: _) {
+pub fn field_string(body: Json, key: &str) -> Option<String> {
     match body {
         Json::Object(fields) => {
             match fields.iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v.clone()) {
@@ -142,7 +136,7 @@ pub fn field_string(body: _, key: _) {
     }
 }
 
-pub fn field(body: _, key: _) {
+pub fn field(body: Json, key: &str) -> Option<Json> {
     match body {
         Json::Object(fields) => {
             fields.iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v.clone())
@@ -153,13 +147,13 @@ pub fn field(body: _, key: _) {
     }
 }
 
-pub fn xai_video_status(body: _) {
-    match field_string(body, "status") {
+pub fn xai_video_status(body: Json) -> Outcome {
+    match field_string(body.clone(), "status") {
         None => {
-            Invalid_output("xAI Video returned an invalid response")
+            Outcome::Invalid_output("xAI Video returned an invalid response".to_string())
         }
         Some(raw) => {
-            let mut code = match field(body, "error") {
+            let code = match field(body.clone(), "error") {
                 Some(error) => {
                     field_string(error, "code")
                 }
@@ -179,8 +173,8 @@ pub static minimax_video_failure_table: &[(&str, &str)] = &[("1002", "RateLimit"
 
 // The task document nests under [task]; a task without a status is
 // an invalid response, not a running job.
-pub fn minimax_video_status(body: _) {
-    let mut task = match field(body, "task") {
+pub fn minimax_video_status(body: Json) -> Outcome {
+    let task = match field(body.clone(), "task") {
         Some(t) => {
             t
         }
@@ -188,12 +182,12 @@ pub fn minimax_video_status(body: _) {
             body
         }
     };
-    match field_string(task, "status") {
+    match field_string(task.clone(), "status") {
         None => {
-            Invalid_output("MiniMax Video returned an invalid response")
+            Outcome::Invalid_output("MiniMax Video returned an invalid response".to_string())
         }
         Some(raw) => {
-            let mut code = match field(task, "error") {
+            let code = match field(task.clone(), "error") {
                 Some(error) => {
                     match field(error, "code") {
                         Some(Json::Number(n)) => {
@@ -223,13 +217,13 @@ pub static meta_video_failure_table: &[(&str, &str)] = &[("content_policy_violat
 
 // Job.status is required; a missing/non-string status is a decode
 // failure, not a running job.
-pub fn meta_video_status(body: _) {
-    match field_string(body, "status") {
+pub fn meta_video_status(body: Json) -> Outcome {
+    match field_string(body.clone(), "status") {
         None => {
-            Invalid_output("Meta Video returned an invalid response")
+            Outcome::Invalid_output("Meta Video returned an invalid response".to_string())
         }
         Some(raw) => {
-            let mut code = match field(body, "error") {
+            let code = match field(body.clone(), "error") {
                 Some(error) => {
                     field_string(error, "code")
                 }
@@ -243,25 +237,25 @@ pub fn meta_video_status(body: _) {
 }
 
 // --- Queued image (test/lib/queued-image.ts protocol shape) ---
-pub fn queued_image_status(body: _) {
-    match field_string(body, "status") {
+pub fn queued_image_status(body: Json) -> Outcome {
+    match field_string(body.clone(), "status") {
         None => {
-            Invalid_output("Queued Image returned an invalid response")
+            Outcome::Invalid_output("Queued Image returned an invalid response".to_string())
         }
         Some(raw) => {
-            status(/*~name*/ "Queued Image", /*~table*/ vec![("pending", "running"), ("done", "completed"), ("failed", "failed")], /*~raw*/ raw, /*~failed_tag*/ "Provider")
+            status(/*~name*/ "Queued Image", /*~table*/ &[("pending", "running"), ("done", "completed"), ("failed", "failed")], /*~raw*/ raw, /*~failed_tag*/ "Provider")
         }
     }
 }
 
 // --- AssemblyAI transcription (protocols/assemblyai-transcription.ts) ---
-pub fn assemblyai_status(body: _) {
-    match field_string(body, "status") {
+pub fn assemblyai_status(body: Json) -> Outcome {
+    match field_string(body.clone(), "status") {
         None => {
-            Invalid_output("AssemblyAI returned an invalid response")
+            Outcome::Invalid_output("AssemblyAI returned an invalid response".to_string())
         }
         Some(raw) => {
-            status(/*~name*/ "AssemblyAI", /*~table*/ vec![("queued", "running"), ("processing", "running"), ("completed", "completed"), ("error", "failed")], /*~raw*/ raw, /*~failed_tag*/ "Provider")
+            status(/*~name*/ "AssemblyAI", /*~table*/ &[("queued", "running"), ("processing", "running"), ("completed", "completed"), ("error", "failed")], /*~raw*/ raw, /*~failed_tag*/ "Provider")
         }
     }
 }

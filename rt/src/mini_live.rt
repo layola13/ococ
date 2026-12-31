@@ -10,3 +10,176 @@ pub mod p04;
 pub use p04::*;
 pub mod p05;
 pub use p05::*;
+// RT-TODO: OCaml stdlib shims (copy-phase names); compile phase replaces
+// with std equivalents / inlines them. Semantics follow OCaml stdlib.
+pub fn list_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn list_mapi<A: Clone + Drop, B: Clone + Drop, F: Fn(i64, A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn list_filter<A: Clone + Drop, F: Fn(A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x.clone())).collect() }
+pub fn list_filteri<A: Clone + Drop, F: Fn(i64, A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x.clone())).map(|(_, x)| x).collect() }
+pub fn list_filter_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn list_fold_left<A: Clone + Drop, B: Clone + Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn list_fold_right<A: Clone + Drop, B: Clone + Drop, F: Fn(A, B) -> B + Drop>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn list_iter<A: Clone + Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn list_iteri<A: Clone + Drop, F: Fn(i64, A) + Drop>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn list_length<A: Clone + Drop>(xs: Vec<A>) -> i64 { xs.len() as i64 }
+pub fn list_rev<A: Clone + Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().rev().collect() }
+pub fn list_mem<A: Clone + Drop + PartialEq>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn list_exists<A: Clone + Drop, F: Fn(A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.into_iter().any(f) }
+pub fn list_for_all<A: Clone + Drop, F: Fn(A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.into_iter().all(f) }
+pub fn list_find_opt<A: Clone + Drop, F: Fn(A) -> bool + Drop>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x.clone())) }
+pub fn list_find_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn list_assoc_opt<K: Clone + Drop + PartialEq, V: Clone + Drop>(key: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(k, _)| *k == key).map(|(_, v)| v) }
+pub fn list_mem_assoc<K: Clone + Drop + PartialEq, V: Clone + Drop>(key: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(k, _)| *k == key) }
+pub fn list_remove_assoc<K: Clone + Drop + PartialEq, V: Clone + Drop>(key: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(k, _)| *k != key).collect() }
+pub fn list_nth_opt<A: Clone + Drop>(xs: Vec<A>, n: i64) -> Option<A> { if n < 0 { None } else { xs.into_iter().nth(n as usize) } }
+pub fn list_nth<A: Clone + Drop>(xs: Vec<A>, n: i64) -> A { xs.into_iter().nth(n as usize).unwrap_or_else(|| panic!("Failure(\"nth\")")) }
+pub fn list_init<A: Clone + Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn list_concat_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn list_sort<A: Clone + Drop + Ord, F: Fn(A, A) -> i64 + Drop>(cmp: F, xs: Vec<A>) -> Vec<A> { let mut v = xs; v.sort_by(|a, b| match cmp(a.clone(), b.clone()) { x if x < 0 => std::cmp::Ordering::Less, x if x > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); v }
+pub fn list_stable_sort<A: Clone + Drop + Ord, F: Fn(A, A) -> i64 + Drop>(cmp: F, xs: Vec<A>) -> Vec<A> { list_sort(cmp, xs) }
+pub fn list_append<A: Clone + Drop>(a: Vec<A>, b: Vec<A>) -> Vec<A> { let mut v = a; v.extend(b); v }
+pub fn list_rev_append<A: Clone + Drop>(a: Vec<A>, b: Vec<A>) -> Vec<A> { let mut v: Vec<A> = a.into_iter().rev().collect(); v.extend(b); v }
+pub fn list_concat<A: Clone + Drop>(xss: Vec<Vec<A>>) -> Vec<A> { xss.into_iter().flatten().collect() }
+pub fn list_flatten<A: Clone + Drop>(xss: Vec<Vec<A>>) -> Vec<A> { list_concat(xss) }
+pub fn list_hd<A: Clone + Drop>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("Failure(\"hd\")")) }
+pub fn list_tl<A: Clone + Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn list_is_empty<A: Clone + Drop>(xs: Vec<A>) -> bool { xs.is_empty() }
+pub fn option_bind<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> Option<B> + Drop>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn option_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> B + Drop>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn option_value<A: Clone + Drop, D: Into<A> + Drop>(x: Option<A>, default: D) -> A { x.unwrap_or_else(|| default.into()) }
+pub fn option_is_some<A: Clone + Drop>(x: Option<A>) -> bool { x.is_some() }
+pub fn option_is_none<A: Clone + Drop>(x: Option<A>) -> bool { x.is_none() }
+pub fn option_get<A: Clone + Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Invalid_argument(\"option is None\")")) }
+pub fn option_some<A: Clone + Drop>(x: A) -> Option<A> { Some(x) }
+pub fn option_to_list<A: Clone + Drop>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn string_length<S: Into<String> + Drop>(s: S) -> i64 { s.into().len() as i64 }
+pub fn string_sub<S: Into<String> + Drop>(s: S, off: i64, len: i64) -> String { let s = s.into(); s[off as usize..(off + len) as usize].to_string() }
+pub fn string_concat<S: Into<String> + Drop>(sep: S, xs: Vec<String>) -> String { xs.join(&sep.into()) }
+pub fn string_split_on_char<S: Into<String> + Drop>(c: u8, s: S) -> Vec<String> { s.into().split(c as char).map(|x| x.to_string()).collect() }
+pub fn string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn string_trim<S: Into<String> + Drop>(s: S) -> String { s.into().trim().to_string() }
+pub fn string_lowercase_ascii<S: Into<String> + Drop>(s: S) -> String { s.into().to_ascii_lowercase() }
+pub fn string_uppercase_ascii<S: Into<String> + Drop>(s: S) -> String { s.into().to_ascii_uppercase() }
+pub fn string_contains<S: Into<String> + Drop>(s: S, c: u8) -> bool { s.into().bytes().any(|x| x == c) }
+pub fn string_index_opt(s: String, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+pub fn string_index_from_opt(s: String, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+pub fn string_rindex_opt(s: String, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+pub fn string_compare(a: String, b: String) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn string_equal(a: String, b: String) -> bool { a == b }
+pub fn string_iter<F: Fn(u8) + Drop>(f: F, s: String) { for c in s.bytes() { f(c); } }
+pub fn string_iteri<F: Fn(i64, u8) + Drop>(f: F, s: String) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn string_map<F: Fn(u8) -> u8 + Drop>(f: F, s: String) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: String) -> bool { s.bytes().all(|c| f(c)) }
+pub fn string_exists<F: Fn(u8) -> bool + Drop>(f: F, s: String) -> bool { s.bytes().any(|c| f(c)) }
+pub fn string_get(s: String, i: i64) -> u8 { s.as_bytes()[i as usize] }
+pub fn string_escaped(s: String) -> String { s.escape_default().to_string() }
+pub fn string_of_int(v: i64) -> String { v.to_string() }
+pub fn string_of_float(v: f64) -> String { v.to_string() }
+pub fn string_of_bool(v: bool) -> String { v.to_string() }
+pub fn string_of_char(c: u8) -> String { (c as char).to_string() }
+pub fn int_of_string<S: Into<String> + Drop>(s: S) -> i64 { s.into().parse().unwrap_or_else(|_| panic!("Failure(\"int_of_string\")")) }
+pub fn int_of_string_opt<S: Into<String> + Drop>(s: S) -> Option<i64> { s.into().parse().ok() }
+pub fn int_of_float(v: f64) -> i64 { v as i64 }
+pub fn float_of_int(v: i64) -> f64 { v as f64 }
+pub fn float_of_string<S: Into<String> + Drop>(s: S) -> f64 { s.into().parse().unwrap_or_else(|_| panic!("Failure(\"float_of_string\")")) }
+pub fn float_of_string_opt<S: Into<String> + Drop>(s: S) -> Option<f64> { s.into().parse().ok() }
+pub fn bool_of_string_opt<S: Into<String> + Drop>(s: S) -> Option<bool> { s.into().parse().ok() }
+pub fn char_code(c: u8) -> i64 { c as i64 }
+pub fn char_chr(v: i64) -> u8 { v as u8 }
+pub fn char_of_int(v: i64) -> u8 { v as u8 }
+pub fn char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn array_of_list<A: Clone + Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn array_length<A: Clone + Drop>(xs: Vec<A>) -> i64 { xs.len() as i64 }
+pub fn array_get<A: Clone + Drop>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn array_to_list<A: Clone + Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn array_make<A: Clone + Drop>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+pub fn array_init<A: Clone + Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn array_map<A: Clone + Drop, B: Clone + Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { list_map(f, xs) }
+pub fn array_iter<A: Clone + Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { list_iter(f, xs) }
+pub fn array_fold_left<A: Clone + Drop, B: Clone + Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B { list_fold_left(f, init, xs) }
+pub fn buffer_create(_n: i64) -> String { String::new() }
+pub fn buffer_from<S: Into<String> + Drop>(s: S) -> String { s.into() }
+pub fn buffer_contents(b: String) -> String { b }
+pub fn buffer_length(b: String) -> i64 { b.len() as i64 }
+pub fn buffer_clear(b: &mut String) { b.clear(); }
+pub fn buffer_add_string<S: Into<String> + Drop>(b: &mut String, s: S) { b.push_str(&s.into()); }
+pub fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn buffer_add_substring(b: &mut String, s: String, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+pub fn hashtbl_create<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn hashtbl_find_opt<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(t: std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
+pub fn hashtbl_mem<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(t: std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
+pub fn hashtbl_replace<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn hashtbl_add<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn hashtbl_remove<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn hashtbl_length<K: Clone + Drop + std::hash::Hash + Eq, V: Clone + Drop>(t: std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn int64_add(a: i64, b: i64) -> i64 { a + b }
+pub fn int64_sub(a: i64, b: i64) -> i64 { a - b }
+pub fn int64_mul(a: i64, b: i64) -> i64 { a * b }
+pub fn int64_div(a: i64, b: i64) -> i64 { a / b }
+pub fn int64_rem(a: i64, b: i64) -> i64 { a % b }
+pub fn int64_pred(a: i64) -> i64 { a - 1 }
+pub fn int64_succ(a: i64) -> i64 { a + 1 }
+pub fn int64_to_int(a: i64) -> i64 { a }
+pub fn int64_of_int(a: i64) -> i64 { a }
+pub fn int64_to_float(a: i64) -> f64 { a as f64 }
+pub fn int64_of_float(a: f64) -> i64 { a as i64 }
+pub fn float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn float_ceil(v: f64) -> f64 { v.ceil() }
+pub fn float_floor(v: f64) -> f64 { v.floor() }
+pub fn float_round(v: f64) -> f64 { v.round() }
+pub fn float_trunc(v: f64) -> f64 { v.trunc() }
+pub fn float_abs(v: f64) -> f64 { v.abs() }
+pub fn filename_concat(a: String, b: String) -> String { if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) } }
+pub fn filename_is_relative(s: String) -> bool { !s.starts_with('/') }
+pub fn sys_getcwd() -> String { std::env::current_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| panic!("RT-STUB: Sys.getcwd")) }
+
+// RT-TODO: OCaml stdlib shims (thread/mutex/unix time); subprocess/pty/fd paths are loud RT-STUB via C shim plan (rt/C-SHIM.md).
+pub fn fst<A: Clone + Drop, B: Clone + Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd<A: Clone + Drop, B: Clone + Drop>(p: (A, B)) -> B { p.1 }
+pub type RtMutex = std::sync::Arc<std::sync::Mutex<()>>;
+pub fn mutex_create() -> RtMutex { std::sync::Arc::new(std::sync::Mutex::new(())) }
+pub fn mutex_lock(m: RtMutex) { std::mem::forget(m.lock()); }
+pub fn mutex_unlock(m: RtMutex) { /* RT-TODO: guard held via forget in mutex_lock; unlock is no-op shim */ let _ = m; }
+pub type RtCondition = std::sync::Arc<std::sync::Condvar>;
+pub fn condition_create() -> RtCondition { std::sync::Arc::new(std::sync::Condvar::new()) }
+pub fn condition_broadcast(c: RtCondition) { c.notify_all(); }
+pub fn condition_signal(c: RtCondition) { c.notify_one(); }
+pub fn condition_wait(c: RtCondition, m: RtMutex) { let _ = (c, m); panic!("RT-STUB: Condition.wait needs paired mutex guard (C shim / condvar redesign)"); }
+pub fn thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn unix_sleepf(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn thread_yield() { std::thread::yield_now(); }
+pub fn thread_id<A: Clone + Drop>(t: A) -> i64 { let _ = t; 0 }
+pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct UnixTm { pub unix_tm_sec: i64, pub unix_tm_min: i64, pub unix_tm_hour: i64, pub unix_tm_mday: i64, pub unix_tm_mon: i64, pub unix_tm_year: i64, pub unix_tm_wday: i64, pub unix_tm_yday: i64, pub unix_tm_isdst: bool, pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64 }
+pub fn unix_gmtime(secs: f64) -> UnixTm {
+    let total = secs as i64;
+    let days = total.div_euclid(86400);
+    let rem = total.rem_euclid(86400);
+    let (hour, min, sec) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // civil from days (Howard Hinnant algorithm), epoch 1970-01-01
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if mo <= 2 { y + 1 } else { y };
+    let wday = (days + 4).rem_euclid(7);
+    UnixTm { unix_tm_sec: sec, unix_tm_min: min, unix_tm_hour: hour, unix_tm_mday: d, unix_tm_mon: mo - 1, unix_tm_year: year - 1900, unix_tm_wday: wday, unix_tm_yday: 0, unix_tm_isdst: false, tm_sec: sec, tm_min: min, tm_hour: hour, tm_mday: d, tm_mon: mo - 1, tm_year: year - 1900, tm_wday: wday, tm_yday: 0 }
+}
+pub fn unix_localtime(secs: f64) -> UnixTm { /* RT-TODO: local timezone offset not applied */ unix_gmtime(secs) }
+pub fn unix_error_message<A: Clone + Drop>(e: A) -> String { let _ = e; "unix error".to_string() }
+pub fn queue_create<A: Clone + Drop>() -> Vec<A> { Vec::new() }
+pub fn queue_is_empty<A: Clone + Drop>(q: Vec<A>) -> bool { q.is_empty() }
+pub fn bytes_length(s: String) -> i64 { s.len() as i64 }
+pub fn bytes_of_string(s: String) -> String { s }
+pub fn bytes_create(n: i64) -> String { String::from_utf8(vec![0u8; n as usize]).unwrap_or_default() }
+pub fn printf_sprintf_rt<A: Clone + Drop>(a: A) -> String { let _ = a; panic!("RT-STUB: printf_sprintf garbled call site") }

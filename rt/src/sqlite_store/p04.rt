@@ -1,558 +1,138 @@
-// Ported from lib/sqlite_store.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
 
-// An id-less item whose known scalar fields changed (new
-//   output text, a different uri, ...) replaced the old item;
-//   the old item's unknown fields are not its own. 
-pub fn replaced_item(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature types for replaced_item
-      match (old_json, new_json) {
-      (crate::message::Message::Object(old_fields), crate::message::Message::Object(new_fields)) => {
-          rt_list_exists((|(name, value)|
-              rt_list_mem(name, known_schema_keys)
-              && !(rt_list_mem(name, container_schema_keys))
-              && !(rt_list_mem(name, opaque_record_keys))
-              && match rt_list_assoc_opt(name, old_fields) {
-              Some(old_value) => { old_value != value }
-              None => { false }
-              }), new_fields)
-      }
-      _ => { false }
-      }
-}
-
-// The old array item a new item may merge unknown fields from:
-//   by id when it has one (reordering keeps each item's own
-//   fields), else the same-index item only when that item is
-//   also id-less and was not replaced. 
-pub fn array_old_match(old_items: RtTodo, index: i64, new_item: RtTodo) { // RT-TODO: signature types for array_old_match
-      match json_string_field("id", new_item) {
-      Some(id) => {
-          rt_list_find_opt((|old_item|
-              json_string_field("id", old_item) == Some(id)
-              && !(identity_mismatch(old_item, new_item))), old_items)
-      }
-      None => {
-          match rt_list_nth_opt(old_items, index) {
-          Some(old_item)
-            if json_string_field("id", old_item) == None
-                 && !(identity_mismatch(old_item, new_item))
-                 && !(replaced_item(old_item, new_item)) => {
-              Some(old_item)
-          }
-          _ => { None }
-          }
-      }
-      }
-}
-
-pub fn merge_unknown(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature types for merge_unknown
-      match (old_json, new_json) {
-      (crate::message::Message::Object(old_fields), crate::message::Message::Object(new_fields)) => {
-          if identity_mismatch(old_json, new_json) { new_json
-          } else {
-            let merged =
-              rt_list_map((|(name, value)|
-                  match rt_list_assoc_opt(name, old_fields) {
-                  Some(old_value)
-                    if rt_list_mem(name, known_schema_keys)
-                         && !(rt_list_mem(name, opaque_record_keys)) => {
-                      (name, merge_unknown(old_value, value))
-                  }
-                  _ => { (name, value) }
-                  }), new_fields);
-            let carried =
-              rt_list_filter((|(name, _)|
-                  !(rt_list_mem_assoc(name, new_fields))
-                  && !(rt_list_mem(name, known_schema_keys))), old_fields);
-            crate::message::Message::Object({ let mut __v = merged; __v.extend(carried); __v })
-          }
-      }
-      (crate::message::Message::Array(old_items), crate::message::Message::Array(new_items))
-        if rt_list_length(new_items) >= rt_list_length(old_items) => {
-          crate::message::Message::Array(rt_list_mapi((|index, item|
-                 match array_old_match(old_items, index, item) {
-                 Some(old_item) => { merge_unknown(old_item, item) }
-                 None => { item }
-                 }), new_items))
-      }
-      (_, new_json) => { new_json }
-      }
-}
-
-// Merge each new part with the old part that is the same
-//   entity: a tool/compaction part by type + call id wherever it
-//   sat in the old row (each old part consumed once, so a
-//   duplicated id cannot stamp its fields onto two calls), an
-//   id-less part only with the same-ordinal, same-type,
-//   unreplaced old part. A new tool call at a recycled ordinal
-//   matches nothing and inherits nothing. 
-pub fn merge_old_parts(old_parts: RtTodo, new_parts: RtTodo) { // RT-TODO: signature types for merge_old_parts
-      let remaining =
-        Box::new(rt_list_mapi((|ordinal, part| (ordinal, part)), old_parts));
-      let take = |predicate| {
-        fn go(before: Vec<String>, __arg: Vec<String>) {
-          match __arg {
-          [] => { None }
-          [((_, part) as entry), rest @ ..] => {
-              if predicate(entry) {
-                *remaining = crate::list::rev_append(before, rest);
-                Some(part)
-              } else { go({ let mut __v = vec![entry]; __v.extend(before); __v }, rest) }
-          }
-          }
-        }
-        go(Vec::new(), (*remaining).clone())
-      };
-      rt_list_mapi((|ordinal, json| {
-          let matched =
-            match json_string_field("id", json) {
-            Some(id) => {
-                take((|(_, old_part)|
-                    json_string_field("id", old_part) == Some(id)
-                    && !(identity_mismatch(old_part, json))))
-            }
-            None => {
-                take((|(old_ordinal, old_part)|
-                    old_ordinal == ordinal
-                    && json_string_field("id", old_part) == None
-                    && !(identity_mismatch(old_part, json))
-                    && !(replaced_item(old_part, json))))
-            }
-            };
-          match matched {
-          Some(old_part) => { merge_unknown(old_part, json) }
-          None => { json }
-          }
-        }), new_parts)
-}
-
-pub fn json_of_text_opt(__arg: RtTodo) { // RT-TODO: signature types for json_of_text_opt
-    match __arg {
-      Some(text) => {
-          match crate::message_json::json_of_string(text) {
-          Ok(json) => { Some(json) }
-          Err(_) => { None }
-          }
-      }
-      None => { None }
-    }
-}
-
-// The stored row being rewritten, for [merge_unknown]: envelope
-//   data plus part rows in ordinal order. 
-pub fn old_row_json(store: &mut SqliteStore, session_id: &str, message_id: &str) { // RT-TODO: signature types for old_row_json
-      let read = |session_id, message_id| {
-        let data =
-          match query_one(store, vec![ "data" ],
-              ("FROM session_message WHERE id = ".to_string() + &sql_text(message_id)
-             + " AND session_id = " + &sql_text(session_id))) {
-          Ok(Some([ data ])) => { json_of_text_opt(data) }
-          _ => { None }
-          };
-        let parts =
-          match query(store, vec![ "data" ],
-              ("FROM session_part WHERE message_id = ".to_string() + &sql_text(message_id)
-             + " ORDER BY ordinal ASC")) {
-          Ok(rows) => {
-              rt_list_filter_map((|__arg| match __arg { [ data ] => { json_of_text_opt(data) }, _ => { None } }), rows)
-          }
-          Err(_) => { Vec::new() }
-          };
-        (data, parts)
-      };
-      match read(session_id, message_id) {
-      (data @ Some(_), parts) => { (data, parts) }
-      (None, _) => {
-          // a fork copy's first save merges its source row
-          match rt_hashtbl_find_opt(store.fork_sources, message_id) {
-          Some((source_session_id, source_message_id)) => {
-              rt_hashtbl_remove(store.fork_sources, message_id);
-              read(source_session_id, source_message_id)
-          }
-          None => { (None, Vec::new()) }
-          }
-      }
-      }
-}
-
-// Stored data: encoded message without id/type (columns carry them);
-//   assistant content moves to session_part rows, envelope keeps
-//   content: [] exactly like the original projector. [old] is the
-//   row being rewritten, merged under the new encoding so nested
-//   unknown fields survive. 
-pub fn message_data_sql(old: RtTodo, message: crate::message::Message) { // RT-TODO: signature types for message_data_sql
-      match crate::message_json::to_json(message) {
-      crate::message::Message::Object(fields) => {
-          let fields =
-            rt_list_filter((|(name, _)| name != "id" && name != "type"), fields);
-          let (old_data, old_parts) =
-            match old { Some(old) => { old }, None => { (None, Vec::new()) } };
-          // a legacy row's inline content is its parts
-          let old_parts =
-            match (old_parts, old_data) {
-            ([], Some(crate::message::Message::Object(fields))) => {
-                match rt_list_assoc_opt("content", fields) {
-                Some(crate::message::Message::Array(items)) => { items }
-                _ => { Vec::new() }
-                }
-            }
-            (parts, _) => { parts }
-            };
-          let (fields, parts) =
-            match message {
-            crate::message::Message::Assistant(m) if !m.content.is_empty() => {
-                ( rt_list_map((|(name, value)|
-                      if name == "content" { (name, crate::message::Message::Array(Vec::new()))
-                      } else { (name, value) }), fields),
-                  merge_old_parts(old_parts,
-                    rt_list_map(crate::message_json::assistant_content_to_json, m.content)) )
-            }
-            _ => { (fields, Vec::new()) }
-            };
-          let fields =
-            match old_data {
-            Some(old_json @ crate::message::Message::Object(_)) => {
-                match merge_unknown(old_json, crate::message::Message::Object(fields)) {
-                crate::message::Message::Object(merged) => {
-                    // the envelope content split above stands: a
-                    // legacy inline content merged back in would
-                    // duplicate the part rows on the next read
-                    if parts == Vec::new() { merged
-                    } else {
-                      rt_list_map((|(name, value)|
-                          if name == "content" {
-                            (name, crate::message::Message::Array(Vec::new()))
-                          } else { (name, value) }), merged)
+pub fn asset_rows_sql(mut store: SqliteStore, mut session_id: String, mut seq: i64, mut message: crate::message::Message) -> String {
+    let (directory, workspace_id) = match query_one(store.clone(), vec!["directory".to_string(), "workspace_id".to_string()],
+        format!("FROM session_v2 WHERE id = {}", sql_text(session_id.clone()))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(directory), workspace_id] => (directory.clone(), workspace_id.clone()),
+            _ => (std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or("".to_string()), None),
+        },
+        _ => (std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or("".to_string()), None),
+    };
+    let environment_id = workspace_id.clone().unwrap_or("local".to_string());
+    let local = workspace_id.is_none();
+    let home = std::env::var("HOME").ok();
+    let drafts: Vec<crate::session_asset::Draft> = crate::session_asset::extract(home.as_deref(), &message, &directory);
+    let message_id: String = crate::message::id(message.clone());
+    let time_created: i64 = crate::message::time_created(message);
+    let mut keys: Vec<String> = vec![];
+    let blob_column = |column: &str, hash: &str| {
+        format!("(SELECT b.{} FROM blob_v2 b WHERE b.session_id = {} AND b.hash = {} ORDER BY b.time_created ASC LIMIT 1)",
+            column, sql_text(session_id.clone()), sql_text(hash.to_string()))
+    };
+    let mut statements: Vec<String> = vec![];
+    for draft in drafts {
+        /* file: None = unchecked, Some(None) = absent, Some(Some) = found */
+        let file: Option<Option<(String, i64)>> = match draft.candidates.clone() {
+            None => Some(None),
+            Some(candidates) => {
+                if !local {
+                    None /* unchecked */
+                } else {
+                    match find_asset_file(candidates) {
+                        AssetFind::Asset_found(path, size) => Some(Some((path, size))),
+                        AssetFind::Asset_absent => Some(None),
+                        AssetFind::Asset_unchecked => None,
                     }
                 }
-                _ => { fields }
-                }
             }
-            _ => { fields }
-            };
-          (crate::message_json::json_to_string(crate::message::Message::Object(fields)), parts)
-      }
-      _ => { panic!("assert false") }
-      }
-}
-
-pub fn part_insert_sql(session_id: &str, message_id: &str, ordinal: i64, part_json: RtTodo, time_created: RtTodo, time_updated: RtTodo) { // RT-TODO: signature types for part_insert_sql
-      let field = |name| {
-        match part_json {
-        crate::message::Message::Object(fields) => { rt_list_assoc_opt(name, fields) }
-        _ => { None }
-        }
-      };
-      let type_ =
-        match field("type") {
-        Some(crate::message::Message::String(type_)) => { type_ }
-        _ => { "text" }
         };
-      let call_id =
-        match (type_, field("id")) {
-        ("tool", Some(crate::message::Message::String(id))) => { Some(id) }
-        _ => { None }
-        };
-      "INSERT INTO session_part (message_id, session_id, ordinal, type, \
-   call_id, time_created, time_updated, data) VALUES ("
-      + /*^*/ rt_string_concat(", ", vec![
-            sql_text(message_id),
-            sql_text(session_id),
-            sql_int(ordinal),
-            sql_text(type_),
-            sql_text_opt(call_id),
-            sql_int64(time_created),
-            sql_int64(time_updated),
-            sql_text(crate::message_json::json_to_string(part_json)),
-          ])
-      + /*^*/ ");"
-}
-
-pub fn message_insert_sql(old: RtTodo, session_id: &str, seq: i64, message: crate::message::Message) { // RT-TODO: signature types for message_insert_sql
-      let (data, parts) = message_data_sql(old, message);
-      let time_created = crate::message::time_created(message);
-      "INSERT INTO session_message (id, session_id, type, seq, \
-   time_created, time_updated, data) VALUES ("
-      + /*^*/ rt_string_concat(", ", vec![
-            sql_text(crate::message::id(message)),
-            sql_text(session_id),
-            sql_text(crate::message::type_name(message)),
-            sql_int(seq),
-            sql_int64(time_created),
-            sql_int64(time_created),
-            sql_text(data),
-          ])
-      + /*^*/ ");
-"
-      + /*^*/ rt_string_concat("
-",
-          rt_list_mapi((|ordinal, part|
-               part_insert_sql(session_id, crate::message::id(message), ordinal, part, time_created, time_created)), parts))
-}
-
-// session/asset.ts assetRows: index what one message shows.
-//   Drafts come from Session_asset.extract; candidate files are
-//   checked in the local environment (workspace sessions are
-//   unchecked: file drafts without bytes show nothing yet, hashed
-//   drafts key by sha256). A file's appearances share
-//   file:<environmentID>:<path>; duplicates within the message
-//   show once. Blob columns resolve from blob_v2 by session+hash. 
-pub fn asset_basename(path: &str) { // RT-TODO: signature types for asset_basename
-      fn go(path: &str, i: i64) {
-        if i < 0 { path
-        } else if path.as_bytes()[(i) as usize] == b'/' || path.as_bytes()[(i) as usize] == b'\' {
-          rt_string_sub(path, (i + 1), (rt_string_length(path) - i - 1))
-        } else { go(path, (i - 1)) }
-      }
-      go(path, (rt_string_length(path) - 1))
-}
-
-// asset.ts CHECK_TIMEOUT ("10 seconds"): placement and each
-//   findFile candidate scan are bounded by it; a check that times
-//   out or fails with Environment.Failed is unchecked, never
-//   absent. Missing/not-a-file/refused (too long, unreadable,
-//   looping) names no file and the next candidate is tried. 
-pub const asset_check_timeout_ms: i64 = 10_000;
-
-pub enum AssetCheck {
-    Found((String, i64)),
-    Absent,
-    Failed,
-}
-pub use AssetCheck::*;
-
-pub fn asset_file_check(candidate: RtTodo) { // RT-TODO: signature types for asset_file_check
-      // `Found (path,size) | `Absent | `Failed
-      match rt_try(|| { rt_unix_stat(candidate) }) {
-      Ok(stat) if stat.st_kind == crate::unix::Unix::S_REG => {
-          Found((candidate, stat.rt_unix_st_size))
-      }
-      Ok(_) => { Absent }
-      Err(Unix_Unix_error(
-            ( Unix_ENOENT | Unix_ENOTDIR | Unix_EACCES | Unix_EPERM
-              | Unix_ELOOP | Unix_ENAMETOOLONG | Unix_EINVAL ),
-              _, _ )) => {
-          Absent
-      }
-      Err(crate::unix::Unix::Unix_error(_)) => { Failed }
-      }
-}
-
-pub enum AssetFind {
-    Asset_found((String, i64)),
-    Asset_absent,
-    Asset_unchecked,
-}
-
-// The whole candidate scan races CHECK_TIMEOUT, as in the
-//   original findFile timeoutTo(CHECK_TIMEOUT, none). A scan that
-//   loses the race is abandoned; its result is never read. 
-pub fn find_asset_file_with(check: RtTodo, timeout_ms: RtTodo, candidates: RtTodo) { // RT-TODO: signature types for find_asset_file_with
-      let result = Box::new(None);
-      let _thread =
-        rt_thread_create((|()| {
-            fn go(check: RtTodo, result: RtTodo, __arg: Vec<String>) {
-              match __arg {
-              [] => { *result = Some(Asset_absent) }
-              [candidate, rest @ ..] => {
-                  match rt_try(|| { check(candidate) }) {
-                  Ok(Found(found)) => { *result = Some(Asset_found(found)) }
-                  Ok(Absent) => { go(check, result, rest) }
-                  Ok(Failed) => { *result = Some(Asset_unchecked) }
-                  Err(_) => { *result = Some(Asset_unchecked) }
-                  }
-              }
-              }
+        /* asset.ts write: an unchecked draft keeps the existing
+           path row; it never falls back to a bytes-only row.
+           The row is captured now because every caller deletes
+           before inserting in the same script. */
+        let preserved: Option<String> = if file.is_some() {
+            None
+        } else {
+            match query_one(store.clone(),
+                vec!["id", "session_id", "message_id", "seq", "position", "call_id", "source", "type", "mime", "name", "key", "blob_id", "path", "environment_id", "bytes", "width", "height", "duration_ms", "text", "time_created", "time_updated"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                format!("FROM session_asset WHERE id = {} AND path IS NOT NULL", sql_text(format!("{}:{}", message_id, draft.slot)))) {
+                Ok(Some(values)) => Some(format!(
+                    "INSERT OR REPLACE INTO session_asset (id, session_id, message_id, seq, position, call_id, source, type, mime, name, key, blob_id, path, environment_id, bytes, width, height, duration_ms, text, time_created, time_updated) VALUES ({});",
+                    values.into_iter().map(|value| sql_text_opt(value)).collect::<Vec<_>>().join(", "))),
+                _ => None,
             }
-            go(check, result, candidates)
-          }), ());
-      let deadline = rt_unix_gettimeofday(()) + (rt_float_of_int(timeout_ms) / 1000.);
-      fn wait(result: RtTodo, deadline: f64) {
-        match (*result) {
-        Some(found) => { found }
-        None => {
-            if rt_unix_gettimeofday(()) >= deadline { Asset_unchecked
-            } else {
-              rt_thread_delay(0.005);
-              wait(result, deadline)
+        };
+        if file.is_none() {
+            if let Some(preserved) = preserved {
+                statements.push(preserved);
+                continue;
+            }
+            if draft.hash.is_none() {
+                continue;
             }
         }
-        }
-      }
-      wait(result, deadline)
-}
-
-pub fn find_asset_file(candidates: RtTodo) { // RT-TODO: signature types for find_asset_file
-      find_asset_file_with(asset_file_check, asset_check_timeout_ms, candidates)
-}
-
-pub fn asset_rows_sql(store: &mut SqliteStore, session_id: &str, seq: i64, message: crate::message::Message) { // RT-TODO: signature types for asset_rows_sql
-      let (directory, workspace_id) =
-        match query_one(store, vec![ "directory", "workspace_id" ],
-            ("FROM session_v2 WHERE id = ".to_string() + &sql_text(session_id))) {
-        Ok(Some([ Some(directory), workspace_id ])) => { (directory, workspace_id) }
-        _ => { (rt_sys_getcwd(()), None) }
+        let file = file.unwrap_or(None);
+        let key = match (file.clone(), draft.hash.clone()) {
+            (Some((path, _)), _) => Some(format!("file:{}:{}", environment_id, path)),
+            (None, Some(hash)) => Some(format!("sha256:{}", hash)),
+            (None, None) => None,
         };
-      let environment_id = rt_option_value(workspace_id, "local");
-      let local = workspace_id == None;
-      let drafts =
-        crate::session_asset::extract(rt_sys_getenv_opt("HOME"), message, directory);
-      let keys = rt_hashtbl_create(8);
-      let blob_column = |column, hash| {
-        "(SELECT b.".to_string() + column + " FROM blob_v2 b WHERE b.session_id = "
-        + &sql_text(session_id) + " AND b.hash = " + &sql_text(hash)
-        + " ORDER BY b.time_created ASC LIMIT 1)"
-      };
-      rt_string_concat("
-", rt_list_filter_map((|draft: crate::session_asset::draft| {
-             let file =
-               match draft.candidates {
-               None => { Some(None) }
-               Some(candidates) => {
-                   if !local { None /* unchecked */
-                   } else {
-                     match find_asset_file(candidates) {
-                     Asset_found(found) => { Some(Some(found)) }
-                     Asset_absent => { Some(None) }
-                     Asset_unchecked => { None }
-                     }
-                   }
-               }
-               };
-             // asset.ts write: an unchecked draft keeps the existing
-             // path row; it never falls back to a bytes-only row.
-             // The row is captured now because every caller deletes
-             // before inserting in the same script.
-             let preserved =
-               match file {
-               Some(_) => { None }
-               None => {
-                   match query_one(store, vec![
-                         "id", "session_id", "message_id", "seq", "position",
-                         "call_id", "source", "type", "mime", "name", "key",
-                         "blob_id", "path", "environment_id", "bytes", "width",
-                         "height", "duration_ms", "text", "time_created",
-                         "time_updated",
-                       ], ("FROM session_asset WHERE id = ".to_string()
-                       + &sql_text(crate::message::id(message) + ":" + &draft.slot)
-                       + " AND path IS NOT NULL")) {
-                   Ok(Some(values)) => {
-                       Some("INSERT OR REPLACE INTO session_asset (id, \
-                       session_id, message_id, seq, position, call_id, \
-                       source, type, mime, name, key, blob_id, path, \
-                       environment_id, bytes, width, height, \
-                       duration_ms, text, time_created, time_updated) \
-                       VALUES (".to_string()
-                         + &rt_string_concat(", ", rt_list_map(sql_text_opt, values))
-                         + ");")
-                   }
-                   _ => { None }
-                   }
-               }
-               };
-             match (file, preserved) {
-             (None, Some(preserved)) => { Some(preserved) }
-             (None, None) if draft.hash == None => { None }
-             _ => {
-                 let file = rt_option_value(file, None);
-                 let key =
-                   match (file, draft.hash) {
-                   (Some((path, _)), _) => {
-                       Some("file:".to_string() + environment_id + ":" + &path)
-                   }
-                   (None, Some(hash)) => { Some("sha256:".to_string() + &hash) }
-                   (None, None) => { None }
-                   };
-                 match key {
-                  None => { None }
-                  Some(key) if rt_hashtbl_mem(keys, key) => { None }
-                  Some(key) => {
-                      rt_hashtbl_add(keys, key, ());
-                      let name =
-                        match draft.name {
-                        Some(name) if draft.source == "tool" => {
-                            Some(asset_basename(name))
-                        }
-                        name @ Some(_) => { name }
-                        None => {
-                            rt_option_map((|(path, _)| asset_basename(path)), file)
-                        }
-                        };
-                      let (blob_id, bytes, width, height, duration) =
-                        match draft.hash {
-                        Some(hash) => {
-                            ( blob_column("id", hash),
-                              "COALESCE(".to_string() + &blob_column("bytes", hash) + ", "
-                              + &(match draft.bytes {
-                                 Some(bytes) => { sql_int(bytes) }
-                                 None => { "NULL" }
-                              })
-                              + ", "
-                              + &(match file {
-                                 Some((_, size)) => { sql_int(size) }
-                                 None => { "NULL" }
-                              })
-                              + ")",
-                              blob_column("width", hash),
-                              blob_column("height", hash),
-                              blob_column("duration_ms", hash) )
-                        }
-                        None => {
-                            ( "NULL",
-                              (match (draft.bytes, file) {
-                               (Some(bytes), _) => { sql_int(bytes) }
-                               (None, Some((_, size))) => { sql_int(size) }
-                               (None, None) => { "NULL" }
-                              }),
-                              "NULL", "NULL", "NULL" )
-                        }
-                        };
-                      Some("INSERT OR REPLACE INTO session_asset (id, session_id, \
-                      message_id, seq, position, call_id, source, type, \
-                      mime, name, key, blob_id, path, environment_id, bytes, \
-                      width, height, duration_ms, text, time_created, \
-                      time_updated) VALUES (".to_string()
-                        + &rt_string_concat(", ", vec![
-                              sql_text(crate::message::id(message) + ":" + &draft.slot),
-                              sql_text(session_id),
-                              sql_text(crate::message::id(message)),
-                              sql_int(seq),
-                              sql_int(draft.position),
-                              sql_text_opt(draft.call_id),
-                              sql_text(draft.source),
-                              sql_text(draft.type_),
-                              sql_text(draft.mime),
-                              sql_text_opt(name),
-                              sql_text(key),
-                              blob_id,
-                              sql_text_opt(rt_option_map(fst, file)),
-                              (match file {
-                               Some(_) => { sql_text(environment_id) }
-                               None => { "NULL" }
-                              }),
-                              bytes,
-                              width,
-                              height,
-                              duration,
-                              sql_text_opt(draft.text),
-                              sql_int64(crate::message::time_created(message)),
-                              sql_int64(crate::message::time_created(message)),
-                            ])
-                        + ");")
-                 }
-                 }
-             }
-             }
-      }), drafts))
+        let key = match key {
+            None => continue,
+            Some(key) if keys.contains(&key) => continue,
+            Some(key) => key,
+        };
+        keys.push(key.clone());
+        let name = match draft.name.clone() {
+            Some(name) if draft.source == "tool".to_string() => Some(asset_basename(name)),
+            Some(name) => Some(name),
+            None => file.clone().map(|(path, _)| asset_basename(path)),
+        };
+        let (blob_id, bytes, width, height, duration) = match draft.hash.clone() {
+            Some(hash) => (
+                blob_column("id", &hash),
+                format!("COALESCE({}, {}, {})",
+                    blob_column("bytes", &hash),
+                    match draft.bytes { Some(bytes) => sql_int(bytes), None => "NULL".to_string() },
+                    match file.clone() { Some((_, size)) => sql_int(size), None => "NULL".to_string() }),
+                blob_column("width", &hash),
+                blob_column("height", &hash),
+                blob_column("duration_ms", &hash),
+            ),
+            None => (
+                "NULL".to_string(),
+                match (draft.bytes, file.clone()) {
+                    (Some(bytes), _) => sql_int(bytes),
+                    (None, Some((_, size))) => sql_int(size),
+                    (None, None) => "NULL".to_string(),
+                },
+                "NULL".to_string(), "NULL".to_string(), "NULL".to_string(),
+            ),
+        };
+        statements.push(format!(
+            "INSERT OR REPLACE INTO session_asset (id, session_id, message_id, seq, position, call_id, source, type, mime, name, key, blob_id, path, environment_id, bytes, width, height, duration_ms, text, time_created, time_updated) VALUES ({});",
+            vec![
+                sql_text(format!("{}:{}", message_id, draft.slot)),
+                sql_text(session_id.clone()),
+                sql_text(message_id.clone()),
+                sql_int(seq),
+                sql_int(draft.position),
+                sql_text_opt(draft.call_id.clone()),
+                sql_text(draft.source.clone()),
+                sql_text(draft.type_.clone()),
+                sql_text(draft.mime.clone()),
+                sql_text_opt(name),
+                sql_text(key),
+                blob_id,
+                sql_text_opt(file.clone().map(|(path, _)| path)),
+                if file.is_some() { sql_text(environment_id.clone()) } else { "NULL".to_string() },
+                bytes,
+                width,
+                height,
+                duration,
+                sql_text_opt(draft.text.clone()),
+                sql_int64(time_created),
+                sql_int64(time_created),
+            ].join(", ")));
+    }
+    statements.join("\n")
 }
 
-// Session asset query surface (session/asset.ts list/get): rows a
-//   session shows now, oldest first; a staged revert hides its
-//   message and everything after it (seq >= revert message seq). 
+/* Session asset query surface (session/asset.ts list/get): rows a
+   session shows now, oldest first; a staged revert hides its
+   message and everything after it (seq >= revert message seq). */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AssetRow {
     pub asset_id: String,
     pub asset_session_id: String,
@@ -577,25 +157,311 @@ pub struct AssetRow {
     pub asset_time_updated: i64,
 }
 
-pub fn asset_row_of_columns(__arg: RtTodo) { // RT-TODO: signature types for asset_row_of_columns
-    match __arg {
-      [ Some(id), Some(session_id), Some(message_id), Some(seq), Some(position),
-          call_id, Some(source), Some(type_), Some(mime), name, Some(key), blob_id,
-          path, environment_id, bytes, width, height, duration_ms, text,
-          Some(created), Some(updated) ] => {
-          let int_opt = |v| rt_option_bind(v, rt_int_of_string_opt);
-          match ( rt_int_of_string_opt(seq),
-               rt_int_of_string_opt(position),
-               rt_int64_of_string_opt(created),
-               rt_int64_of_string_opt(updated) ) {
-           (Some(seq), Some(position), Some(created), Some(updated)) => {
-               Some(AssetRow {
-     asset_id: id, asset_session_id: session_id, asset_message_id: message_id, asset_seq: seq, asset_position: position, asset_call_id: call_id, asset_source: source, asset_type: type_, asset_mime: mime, asset_name: name, asset_key: key, asset_blob_id: blob_id, asset_path: path, asset_environment_id: environment_id, asset_bytes: int_opt(bytes), asset_width: int_opt(width), asset_height: int_opt(height), asset_duration_ms: int_opt(duration_ms), asset_text: text, asset_time_created: created, asset_time_updated: updated,
-               })
-           }
-           _ => { None }
-          }
-      }
-      _ => { None }
+pub fn asset_row_of_columns(mut row: Vec<Option<String>>) -> Option<AssetRow> {
+    if row.len() != 21 {
+        return None;
     }
+    let int_opt = |value: &Option<String>| value.as_ref().and_then(|text| text.parse::<i64>().ok());
+    let seq = int_opt(&row[3])?;
+    let position = int_opt(&row[4])?;
+    let created = int_opt(&row[19])?;
+    let updated = int_opt(&row[20])?;
+    Some(AssetRow {
+        asset_id: row[0].clone()?,
+        asset_session_id: row[1].clone()?,
+        asset_message_id: row[2].clone()?,
+        asset_seq: seq,
+        asset_position: position,
+        asset_call_id: row[5].clone(),
+        asset_source: row[6].clone()?,
+        asset_type: row[7].clone()?,
+        asset_mime: row[8].clone()?,
+        asset_name: row[9].clone(),
+        asset_key: row[10].clone()?,
+        asset_blob_id: row[11].clone(),
+        asset_path: row[12].clone(),
+        asset_environment_id: row[13].clone(),
+        asset_bytes: int_opt(&row[14]),
+        asset_width: int_opt(&row[15]),
+        asset_height: int_opt(&row[16]),
+        asset_duration_ms: int_opt(&row[17]),
+        asset_text: row[18].clone(),
+        asset_time_created: created,
+        asset_time_updated: updated,
+    })
+}
+
+pub fn asset_columns() -> Vec<String> {
+    vec!["id", "session_id", "message_id", "seq", "position", "call_id",
+    "source", "type", "mime", "name", "key", "blob_id", "path",
+    "environment_id", "bytes", "width", "height", "duration_ms", "text",
+    "time_created", "time_updated"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
+}
+
+pub fn list_session_assets(mut store: SqliteStore, mut session_id: String) -> Result<Vec<AssetRow>, Error> {
+    let rows = query(store, asset_columns(),
+        format!("FROM session_asset WHERE session_id = {} AND seq < COALESCE((SELECT m.seq FROM session_v2 s JOIN session_message m ON m.session_id = s.id AND m.id = json_extract(s.revert, '$.messageID') WHERE s.id = {}), 9223372036854775807) ORDER BY seq ASC, position ASC",
+            sql_text(session_id.clone()), sql_text(session_id)))?;
+    Ok(rows.into_iter().filter_map(|row| asset_row_of_columns(row)).collect::<Vec<_>>())
+}
+
+pub fn append_message(mut store: SqliteStore, mut session_id: String, mut message: crate::message::Message) -> Result<i64, Error> {
+    let present = exists(store.clone(), "session_v2".to_string(), session_id.clone())?;
+    if !present {
+        return Err(Error::Not_found(session_id));
+    }
+    let row = query_one(store.clone(), vec!["COALESCE(MAX(seq), -1) + 1".to_string()],
+        format!("FROM session_message WHERE session_id = {}", sql_text(session_id.clone())))?;
+    let seq = match row {
+        Some(row) => match row.as_slice() {
+            [value] => int_of_text(value.clone())?,
+            _ => return Err(Error::Decode_error("bad seq row".to_string())),
+        },
+        None => return Err(Error::Decode_error("bad seq row".to_string())),
+    };
+    let (stored, blobs) = externalize_for_store(store.clone(), message.clone())?;
+    let script = format!("BEGIN IMMEDIATE;\n{}\n{}\n{}\nUPDATE session_v2 SET time_updated = {} WHERE id = {};\nCOMMIT;",
+        message_insert_sql(None, session_id.clone(), seq, stored.clone()),
+        blob_refs_sql(store.clone(), session_id.clone(), seq, stored.clone(), blobs),
+        asset_rows_sql(store.clone(), session_id.clone(), seq, stored),
+        sql_int64(now_ms()), sql_text(session_id.clone()));
+    exec(store.clone(), script)?;
+    let message_id: String = crate::message::id(message.clone());
+    let mut inner = store.inner.lock();
+    if let Some(cache) = inner.saved_messages.get_mut(&session_id) {
+        cache.insert(message_id, (message, seq));
+    }
+    Ok(seq)
+}
+
+pub fn decode_message_row(mut store: SqliteStore, mut row: Vec<Option<String>>) -> Result<crate::message::Message, Error> {
+    if row.len() != 5 {
+        return Err(Error::Decode_error("bad session_message row".to_string()));
+    }
+    let (id, type_, data) = match (row[0].clone(), row[2].clone(), row[4].clone()) {
+        (Some(id), Some(type_), Some(data)) => (id, type_, data),
+        _ => return Err(Error::Decode_error("bad session_message row".to_string())),
+    };
+    let parts_rows = query(store, vec!["data".to_string()],
+        format!("FROM session_part WHERE message_id = {} ORDER BY ordinal ASC", sql_text(id.clone())))?;
+    let mut parts: Vec<crate::message::AssistantContent> = vec![];
+    for part_row in parts_rows {
+        match part_row.as_slice() {
+            [Some(part_data)] => {
+                let json = crate::message_json::json_of_string(part_data.clone())
+                    .map_err(|message| Error::Decode_error(message))?;
+                let part = crate::message_json::assistant_content_of_json(json)
+                    .map_err(|message| Error::Decode_error(message))?;
+                parts.push(part);
+            }
+            _ => return Err(Error::Decode_error("bad session_part row".to_string())),
+        }
+    }
+    let json = crate::message_json::json_of_string(data)
+        .map_err(|message| Error::Decode_error(message))?;
+    match json {
+        crate::message::Json::Object(fields) => {
+            /* history.ts rowInput: {...data, id, type}; parts merge
+               ahead of any inline content. */
+            let mut fields = if parts.is_empty() {
+                fields
+            } else {
+                let inline = match fields.iter().find(|(name, _)| *name == "content".to_string()) {
+                    Some((_, crate::message::Json::Array(items))) => items.clone(),
+                    _ => vec![],
+                };
+                let mut content: Vec<crate::message::Json> = parts.into_iter()
+                    .map(|part| crate::message_json::assistant_content_to_json(part)).collect::<Vec<_>>();
+                content.extend(inline);
+                let mut rest: Vec<(String, crate::message::Json)> = vec![("content".to_string(), crate::message::Json::Array(content))];
+                rest.extend(fields.into_iter().filter(|(name, _)| *name != "content".to_string()));
+                rest
+            };
+            fields.push(("id".to_string(), crate::message::Json::String(id)));
+            fields.push(("type".to_string(), crate::message::Json::String(type_)));
+            crate::message_json::of_json(crate::message::Json::Object(fields))
+                .map_err(|message| Error::Decode_error(message))
+        }
+        _ => Err(Error::Decode_error("session_message.data is not an object".to_string())),
+    }
+}
+
+/* session/asset.ts catchUp/indexSession: reindex the whole
+   session from its messages (correct for sessions from before
+   the index and after a restart), returning the diff against
+   the previous rows for Added/Updated/Removed publication.
+   Rows equal except time_updated count as unchanged. */
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct AssetDiff {
+    pub added: Vec<AssetRow>,
+    pub updated: Vec<AssetRow>,
+    pub removed: Vec<AssetRow>,
+}
+
+pub fn asset_row_equal(mut a: AssetRow, mut b: AssetRow) -> bool {
+    a.asset_time_updated = 0;
+    b.asset_time_updated = 0;
+    a == b
+}
+
+pub fn all_session_assets(mut store: SqliteStore, mut session_id: String) -> Vec<AssetRow> {
+    match query(store, asset_columns(),
+        format!("FROM session_asset WHERE session_id = {} ORDER BY seq ASC, position ASC", sql_text(session_id))) {
+        Ok(rows) => rows.into_iter().filter_map(|row| asset_row_of_columns(row)).collect::<Vec<_>>(),
+        Err(_) => vec![],
+    }
+}
+
+/* asset follow watermark: (db path, session) -> (max seq
+   indexed, message count). catchUp reindexes only messages
+   past the watermark (asset.ts follow); a count drop or a
+   missing watermark falls back to the full reindex. */
+pub fn asset_follow_watermarks() -> &'static std::sync::Mutex<std::collections::HashMap<(String, String), (i64, i64)>> {
+    static WATERMARKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(String, String), (i64, i64)>>> = std::sync::OnceLock::new();
+    WATERMARKS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn asset_follow_watermark(mut store: SqliteStore, mut session_id: String) -> Option<(i64, i64)> {
+    let path = store.inner.lock().path.clone();
+    asset_follow_watermarks().lock().get(&(path, session_id)).cloned()
+}
+
+pub fn session_unchecked_message_ids(mut store: SqliteStore, mut session_id: String) -> Vec<String> {
+    let (directory, workspace_id) = match query_one(store.clone(), vec!["directory".to_string(), "workspace_id".to_string()],
+        format!("FROM session_v2 WHERE id = {}", sql_text(session_id.clone()))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(directory), workspace_id] => (directory.clone(), workspace_id.clone()),
+            _ => (std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or("".to_string()), None),
+        },
+        _ => (std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or("".to_string()), None),
+    };
+    let local = workspace_id.is_none();
+    let home = std::env::var("HOME").ok();
+    let rows = match query(store.clone(), vec!["id".to_string(), "session_id".to_string(), "type".to_string(), "seq".to_string(), "data".to_string()],
+        format!("FROM session_message WHERE session_id = {} ORDER BY seq ASC", sql_text(session_id))) {
+        Ok(rows) => rows,
+        Err(_) => return vec![],
+    };
+    rows.into_iter().filter_map(|row| {
+        let id = match row.first() {
+            Some(Some(id)) => id.clone(),
+            _ => return None,
+        };
+        match decode_message_row(store.clone(), row) {
+            Err(_) => None, /* corrupt: checked, shows nothing */
+            Ok(message) => {
+                let drafts: Vec<crate::session_asset::Draft> = crate::session_asset::extract(home.as_deref(), &message, &directory);
+                let type_name: String = crate::message::type_name(message);
+                let pending_home = type_name == "assistant".to_string() && home.is_none();
+                let unchecked = pending_home || drafts.into_iter().any(|draft| match draft.candidates {
+                    None => false,
+                    Some(candidates) => {
+                        if !local {
+                            true /* cold sandbox */
+                        } else {
+                            find_asset_file(candidates) == AssetFind::Asset_unchecked
+                        }
+                    }
+                });
+                if unchecked { Some(id) } else { None }
+            }
+        }
+    }).collect::<Vec<_>>()
+}
+
+pub fn catch_up_session_assets(mut store: SqliteStore, mut session_id: String) -> Result<AssetDiff, Error> {
+    let before = all_session_assets(store.clone(), session_id.clone());
+    let scalar = |store: SqliteStore, column: &str, table: &str| -> Option<i64> {
+        match query(store, vec![column.to_string()],
+            format!("FROM {} WHERE session_id = {}", table, sql_text(session_id.clone()))) {
+            Ok(rows) => match rows.first() {
+                Some(row) => match row.first() {
+                    Some(Some(value)) => value.parse::<i64>().ok(),
+                    _ => None,
+                },
+                None => None,
+            },
+            Err(_) => None,
+        }
+    };
+    let total_count = scalar(store.clone(), "count(*)", "session_message").unwrap_or(0);
+    let asset_max_seq = scalar(store.clone(), "max(seq)", "session_asset");
+    let message_max_seq = scalar(store.clone(), "max(seq)", "session_message");
+    let mut follow_from = match asset_follow_watermark(store.clone(), session_id.clone()) {
+        Some((max_seq, count)) if count <= total_count
+            && match (asset_max_seq, message_max_seq) {
+                (Some(asset_max), Some(message_max)) => asset_max <= message_max,
+                _ => true,
+            } => Some(max_seq),
+        _ => None,
+    };
+    let read_rows = |store: SqliteStore, follow_from: Option<i64>| -> Vec<Vec<Option<String>>> {
+        match query(store, vec!["id".to_string(), "session_id".to_string(), "type".to_string(), "seq".to_string(), "data".to_string()],
+            format!("FROM session_message WHERE session_id = {}{} ORDER BY seq ASC",
+                sql_text(session_id.clone()),
+                match follow_from {
+                    Some(max_seq) => format!(" AND seq > {}", max_seq),
+                    None => "".to_string(),
+                })) {
+            Ok(rows) => rows,
+            Err(_) => vec![],
+        }
+    };
+    let mut message_rows = read_rows(store.clone(), follow_from);
+    /* asset.ts catchUp also reindexes the unchecked messages
+       (RETRY_AFTER follow): with no new messages past the
+       watermark, an unchecked message still gets a fresh check
+       instead of the early return. */
+    if message_rows.is_empty() && follow_from.is_some()
+        && !session_unchecked_message_ids(store.clone(), session_id.clone()).is_empty() {
+        follow_from = None;
+        message_rows = read_rows(store.clone(), None);
+    }
+    let undecodable = message_rows.iter().any(|row| decode_message_row(store.clone(), row.clone()).is_err());
+    if message_rows.is_empty() && follow_from.is_some() {
+        if let Some((max_seq, _)) = asset_follow_watermark(store.clone(), session_id.clone()) {
+            let path = store.inner.lock().path.clone();
+            asset_follow_watermarks().lock().insert((path, session_id), (max_seq, total_count));
+        }
+        return Ok(AssetDiff { added: vec![], updated: vec![], removed: vec![] });
+    }
+    if message_rows.is_empty() || undecodable {
+        /* No messages: placement is undefined (deleted session);
+           existing rows stay, as in the original catchUp. A message
+           that fails to decode likewise keeps the previous rows:
+           what failed is indexed again on the next list. */
+        return Ok(AssetDiff { added: vec![], updated: vec![], removed: vec![] });
+    }
+    let inserts: Vec<String> = message_rows.iter().filter_map(|row| {
+        let seq = match row.get(3) {
+            Some(Some(seq)) => seq.parse::<i64>().ok()?,
+            _ => return None,
+        };
+        match decode_message_row(store.clone(), row.clone()) {
+            Ok(message) => Some(asset_rows_sql(store.clone(), session_id.clone(), seq, message)),
+            Err(_) => None,
+        }
+    }).collect::<Vec<_>>();
+    let delete_sql = match follow_from {
+        Some(max_seq) => format!("DELETE FROM session_asset WHERE session_id = {} AND seq > {};\n", sql_text(session_id.clone()), max_seq),
+        None => format!("DELETE FROM session_asset WHERE session_id = {};\n", sql_text(session_id.clone())),
+    };
+    let script = format!("BEGIN IMMEDIATE;\n{}{}\nCOMMIT;", delete_sql, inserts.join("\n"));
+    exec(store.clone(), script)?;
+    let max_seq = message_rows.iter().fold(follow_from.unwrap_or(0), |acc, row| {
+        match row.get(3) {
+            Some(Some(seq)) => std::cmp::max(acc, seq.parse::<i64>().unwrap_or(acc)),
+            _ => acc,
+        }
+    });
+    let path = store.inner.lock().path.clone();
+    asset_follow_watermarks().lock().insert((path, session_id.clone()), (max_seq, total_count));
+    let after = all_session_assets(store, session_id);
+    let added = after.iter().filter(|row| !before.iter().any(|old| old.asset_id == row.asset_id)).cloned().collect::<Vec<_>>();
+    let updated = after.iter().filter(|row| match before.iter().find(|old| old.asset_id == row.asset_id) {
+        Some(old) => !asset_row_equal(old.clone(), (*row).clone()),
+        None => false,
+    }).cloned().collect::<Vec<_>>();
+    let removed = before.into_iter().filter(|row| !after.iter().any(|new| new.asset_id == row.asset_id)).collect::<Vec<_>>();
+    Ok(AssetDiff { added, updated, removed })
 }

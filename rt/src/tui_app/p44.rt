@@ -13,12 +13,8 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
-match () {
-{
-{
-{
-             Some((Image_preview, _)) => {
+pub fn p44_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, theme: crate::tui_theme::TuiTheme, width: i64, height: i64, base: Box<dyn Fn(()) -> crate::tui_pixel::notty_image::Image>) -> crate::tui_pixel::notty_image::Image {
+match state.panel { // stitch: image_of_state panel arms continued from p43
 /* media viewer zIndex 2500 < toast 2600 (ui/toast.tsx);
       pip zIndex 2000 draws under the viewer */
                  let viewer = if state.media_viewer {
@@ -114,7 +110,7 @@ match () {
                      state.debug_entries,
                  )
              }
-             Some((Usage, _)) => {
+             Some((crate::home_memory::Command::Usage, _)) => {
                  crate::tui_pixel::usage_view_image(
                      /*base=*/ base(()),
                      /*theme=*/ theme,
@@ -179,8 +175,8 @@ match () {
                              /*height=*/ height,
                              crate::tui_dialogs::make_panel(
                              /*theme=*/ theme,
-                             /*title=*/ crate::tui_screens::shell_title,
-                             vec![crate::tui_screens::shell_loading],
+                             /*title=*/ crate::tui_screens::shell_title(),
+                             vec![crate::tui_screens::shell_loading()],
                              ),
                          )
                      }
@@ -193,9 +189,9 @@ match () {
                              /*base=*/ base(()),
                              /*new_designs=*/ new_designs(state),
                              /*size=*/ if state.mcp_detail.is_some() {
-                             crate::tui_dialog::Medium
+                             crate::tui_dialog::Size::Medium
                              } else {
-                             crate::tui_dialog::Large
+                             crate::tui_dialog::Size::Large
                              },
                              /*theme=*/ theme,
                              /*width=*/ width,
@@ -248,7 +244,7 @@ match () {
                      (),
                  )
              }
-             Some((Mcp_detail, panel)) => {
+             Some((crate::tui_dialogs::McpSelect::Mcp_detail, panel)) => {
                  crate::tui_pixel::panel_image(
                      /*base=*/ base(()),
                      /*theme=*/ theme,
@@ -267,10 +263,10 @@ match () {
                      /*elapsed_ms=*/ ((state.live.frame) as f64 * 40.0),
                      /*animate=*/ match
                          state.settings_stored(
-                             (crate::tui_dialogs::settings).iter().find(|__x| ((|setting| setting.path == vec!["animations".to_string()]))((*__x).clone())).cloned().unwrap(),
+                             (crate::tui_dialogs::settings()).iter().find(|__x| ((|setting| setting.path == vec!["animations".to_string()]))((*__x).clone())).cloned().unwrap(),
                          )
                      {
-                         Some(crate::tui_dialogs::SBool(value)) => value,
+                         Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                          _ => true,
                      },
                      (),
@@ -295,7 +291,7 @@ match () {
                      /*theme=*/ theme,
                      /*width=*/ width,
                      /*height=*/ height,
-                     /*title=*/ crate::tui_screens::btw_title,
+                     /*title=*/ crate::tui_screens::btw_title(),
                      /*placeholder=*/ crate::i18n::tr("Ask anything".to_string()),
                      /*value=*/ state.rename_text,
                      /*cursor=*/ state.rename_cursor,
@@ -309,14 +305,14 @@ match () {
                      /*theme=*/ theme,
                      /*width=*/ width,
                      /*height=*/ height,
-                     /*title=*/ crate::worktree::name_dialog_title,
-                     /*placeholder=*/ crate::worktree::name_dialog_placeholder,
+                     /*title=*/ crate::worktree::name_dialog_title(),
+                     /*placeholder=*/ crate::worktree::name_dialog_placeholder(),
                      /*value=*/ state.rename_text,
                      /*cursor=*/ state.rename_cursor,
                      (),
                  )
              }
-             Some((Open_new_worktree, _)) => {
+             Some((super::PanelKind::Open_new_worktree, _)) => {
                  let project_name = match state.open_view_project {
                      Some(project_id) => {
                          match (state.screens.open_projects).iter().find(|__x| ((|p| p.project_id == Some(project_id)))((*__x).clone())).cloned() { Some(__x) => ((|p| p.name))(__x), None => None }
@@ -329,17 +325,17 @@ match () {
                      /*theme=*/ theme,
                      /*width=*/ width,
                      /*height=*/ height,
-                     /*size=*/ crate::tui_dialog::Large,
+                     /*size=*/ crate::tui_dialog::Size::Large,
                      /*description=*/ |width| {
                          crate::tui_pixel::paragraph(
                              /*fg=*/ theme.text_muted,
                              /*bg=*/ theme.dialog_background_base,
                              /*width=*/ width,
-                             crate::tui_screens::open_new_worktree_description,
+                             crate::tui_screens::open_new_worktree_description(),
                          )
                      },
                      /*title=*/ crate::tui_screens::open_new_worktree_title(project_name),
-                     /*placeholder=*/ crate::tui_screens::open_new_worktree_placeholder,
+                     /*placeholder=*/ crate::tui_screens::open_new_worktree_placeholder(),
                      /*value=*/ state.rename_text,
                      /*cursor=*/ state.rename_cursor,
                      (),
@@ -473,7 +469,7 @@ match () {
                  )
              }
              Some((Diff, _)) => diff_image_overlay(state, base_lines(state)),
-             Some((Compact | Plugins | Stats | Terminal, _)) => base_lines(state),
+             Some((Compact | Plugins | crate::tui_data::Timed::Stats | Terminal, _)) => base_lines(state),
              None => {
                  match state.dialog {
                      Some((_, _)) if state.text_selection.is_some() => base_lines(state),
@@ -487,7 +483,7 @@ match () {
                              /*base=*/ dim_base_lines(
                              State {
                              dialog: None,
-                             toast_queue: crate::tui_screens::toast_empty,
+                             toast_queue: crate::tui_screens::toast_empty(),
                              ..state
                              },
                              ),
@@ -500,7 +496,7 @@ match () {
                      }
                      None => {
                          let base = base_lines(
-                             State { toast_queue: crate::tui_screens::toast_empty, ..state },
+                             State { toast_queue: crate::tui_screens::toast_empty(), ..state },
                          );
                          let base = if !(state.screens.session_scrollbar) || is_home(state) {
                              base
@@ -559,14 +555,11 @@ match () {
                  }
              }
          }
-     }
- }
-}
 
 /* Kitty/Sixel escape overlay for the image preview dialog, to be
 written after the cell frame; [None] on the blocks protocol or
 when no preview is open. */
-pub fn graphics_overlay(state: State) {
+pub fn graphics_overlay(state: State) -> Option<String> {
  match state.panel {
      Some((Image_preview, _)) if !(state.media_viewer) => {
          crate::tui_pixel::image_preview_graphics(
@@ -588,7 +581,7 @@ the custom-answer editor carry the hardware cursor at the
 end of the typed text; picking options shows none. The
 old cursor_of_state fell through to the prompt cursor,
 landing it under the form at the wrong row. */
-pub fn form_cursor(state: State) {
+pub fn form_cursor(state: State) -> Option<(i64, i64)> {
  match visible_form(state) {
      None => None,
      Some(view) => {
@@ -605,7 +598,7 @@ pub fn form_cursor(state: State) {
                      let form_len = (form_lines(/*color=*/ Some(false), /*height=*/ height(state), /*width=*/ inner, state, view)).len() as i64;
                      let form_top = strip + (height(state) - strip) - 1 - form_len;
                      let origin_rows = match state.form_owner {
-                         Some(owner) if ask_origin(state, owner) != None => 1,
+                         Some(owner) if ask_origin(state, owner).is_some() => 1,
                          _ => 0,
                      };
                      let body_top = 1 + 2 + origin_rows + (if crate::form_present::single(view) { 0 } else { 2 }) + 2;
@@ -653,7 +646,7 @@ pub fn form_cursor(state: State) {
 }
 
 /* config cursor.style/blinking -> DECSCUSR parameter */
-pub fn cursor_style_param(state: State) {
+pub fn cursor_style_param(state: State) -> Option<i64> {
  match (state.screens.cursor_style, state.screens.cursor_blinking) {
      ("underline", true) => Some(3),
      ("underline", false) => Some(4),
@@ -665,7 +658,7 @@ pub fn cursor_style_param(state: State) {
  }
 }
 
-pub fn cursor_of_state(state: State) {
+pub fn cursor_of_state(state: State) -> Option<(i64, i64)> {
  if 
      state.terminal_active
          && state.terminal_focused
@@ -691,7 +684,7 @@ pub fn cursor_of_state(state: State) {
      }
  } else if 
      match state.panel {
-         Some((Rename | Secret | Btw_prompt | Worktree_name | Open_new_worktree, _)) => true,
+         Some((Rename | Secret | Btw_prompt | Worktree_name | super::PanelKind::Open_new_worktree, _)) => true,
          _ => false,
      }
   {
@@ -707,8 +700,8 @@ pub fn cursor_of_state(state: State) {
 /* DialogPrompt textarea cursor, description rows above it */
      let w = width(state);
      let h = height(state);
-     let bw = crate::tui_pixel::box_width(/*width=*/ w, crate::tui_dialog::Medium);
-     let inner = std::cmp::max(1, (bw - (2 * crate::tui_dialog::dialog_inset)));
+     let bw = crate::tui_pixel::box_width(/*width=*/ w, crate::tui_dialog::Size::Medium);
+     let inner = std::cmp::max(1, (bw - (2 * crate::tui_dialog::dialog_inset())));
      let wrap = |text| crate::tui_dialog::wrap_line_count(inner, text);
      let cursor_at = |description_parts, value, cursor| {
          let lay = crate::tui_pixel::prompt_layout(/*width=*/ w, /*height=*/ h, ());
@@ -811,7 +804,7 @@ pub fn cursor_of_state(state: State) {
      None
  } else if composer_visible(state) {
      None
- } else if visible_form(state) != None {
+ } else if visible_form(state).is_some() {
      form_cursor(state)
 /* Geometry shared with render_lines/content_lines_inner:
     tab strip row, body height, session column padding, home
@@ -895,7 +888,7 @@ pub fn cursor_of_state(state: State) {
                  )
              {
                  Some(notification) => {
-                     if crate::tui_feature::update_notification_text(notification) != None { 1 } else { 0 }
+                     if crate::tui_feature::update_notification_text(notification).is_some() { 1 } else { 0 }
                  }
                  None => 0,
              }
@@ -971,5 +964,4 @@ pub fn cursor_of_state(state: State) {
          ),
      )
  }
-}
 }

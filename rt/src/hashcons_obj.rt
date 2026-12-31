@@ -1,14 +1,12 @@
 // Ported from lib/hashcons_obj.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* Structural sharing for large immutable values (the models
    catalog).
 
    [share v] rebuilds sharing bottom-up: every block whose tag,
-   size and (already canonical) fields equal an earlier blockRtAny is
+   size and (already canonical) fields equal an earlier block's is
    replaced by that earlier block, and equal strings/floats are
-   merged. The valueRtAny meaning is unchanged; it only becomes a DAG.
+   merged. The value's meaning is unchanged; it only becomes a DAG.
 
    Only for values whose types are deeply immutable (records
    without mutable fields, variants, lists, options, strings,
@@ -18,90 +16,50 @@ pub type RtAny = String;
 
    The models.dev catalog decodes to ~12.7 MB of heap of which
    most is repeated: the same capabilities, modality lists, costs,
-   Option<variant> JSON and provider headers on thousands of
+   variant option JSON and provider headers on thousands of
    models. Shared it is ~2.9 MB (measured on the bundled
    snapshot), for ~0.1 s of hashing, and the decoded-catalog cache
    (Marshal keeps sharing) shrinks with it. */
 
-// RT-TODO: nested module/functor
-pub mod h { // RT-TODO functor Hashtbl.Make
-  pub type T = RtAny;
+// RT-STUB: OCaml Obj.t has no Rattle equivalent; every entry point
+// below panics loudly instead of faking sharing. A real port needs
+// a typed hash-consing pass per value type (e.g. Json), not Obj.
+pub type Obj = String;
 
-  pub fn equal(a: RtAny, b: RtAny) -> bool {
-    crate::obj::tag a = crate::obj::tag b
-    && crate::obj::size a = crate::obj::size b
-    &&
-    if crate::obj::tag a >= crate::obj::no_scan_tag then compare a b = 0
-    else
-      let n = crate::obj::size a in
-      let rec fields i = i >= n || ( crate_::obj::field a i == crate::obj::field b i && fields (i + 1)) in
-      fields 0
-  }
+pub mod h {
+    use super::Obj;
 
-  /* structural, bounded: never depends on addresses, so a moving
-     GC between insert and lookup is harmless */
-  pub fn hash(a: RtAny) -> RtAny { rt_hashtbl_hash_param(20, 100, a) }
+    pub type T = Obj;
+
+    // RT-STUB: Obj.tag/Obj.size/Obj.field structural equality
+    pub fn equal(_a: &Obj, _b: &Obj) -> bool {
+        panic!("RT-STUB: hashcons_obj H.equal (OCaml Obj)")
+    }
+
+    /* structural, bounded: never depends on addresses, so a moving
+       GC between insert and lookup is harmless */
+    // RT-STUB: Hashtbl.hash_param over Obj.t
+    pub fn hash(_a: &Obj) -> i64 {
+        panic!("RT-STUB: hashcons_obj H.hash (OCaml Obj)")
+    }
 }
-
 
 /* [sharer ()] is [share] with a table that outlives one call:
    values shared through the same sharer share with each other.
    A catalog decoded provider by provider is shared as each
    provider is decoded, so the unshared ~12.7 MB catalog never
    exists at once (startup peak, --mem 64 and below). */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn sharer(arg0: RtAny /* pattern: size = 65536 */, _unit: ()) -> RtAny { // RT-TODO curried Obj -> Obj
-      let table = crate::h::create size ;
-      let go (o : crate::obj::t) : crate::obj::t =
-        if not ( crate_::obj::is_block o) then o
-        else
-          let tag = crate::obj::tag o ;
-          if
-            tag = crate::obj::closure_tag || tag = crate::obj::infix_tag || tag = crate::obj::object_tag
-            || tag = crate::obj::lazy_tag || tag = crate::obj::forward_tag
-            || tag = crate::obj::abstract_tag || tag = crate::obj::custom_tag
-          then o
-          else {
-            /* never write into [o] itself: it may be a structured
-               constant in the binaryRtAny static data, which the GC does
-               not scan, so pointing it at a heap block could dangle
-               once the catalog is dropped. A changed block is copied. */
-            let o =
-              if tag >= crate::obj::no_scan_tag then o
-              else
-                let n = crate::obj::size o ;
-                let copy = ref None ;
-                for i = 0 to n - 1 do
-                  let f = crate::obj::field o i ;
-                  let f' = go f ;
-                  if f' != f then {
-                    let c =
-                      match *copy with
-                      | Some c -> c
-                      | None ->
-                          let c = crate::obj::dup o ;
-                          copy = Some c;
-                          c
-                    ;
-                    crate::obj::set_field c i f'
-                  }
-                done;
-                match *copy with Some c -> c | None -> o
-            ;
-            match crate::h::find_opt table o with
-            | Some canonical -> canonical
-            | None ->
-                crate::h::add table o o;
-                o
-          }
-      ;
-      go
+// RT-STUB: Obj.is_block/tag/dup/set_field traversal
+pub fn sharer(_size: Option<i64>) -> Box<dyn Fn(Obj) -> Obj + Drop> {
+    panic!("RT-STUB: hashcons_obj sharer (OCaml Obj)")
 }
 
-pub fn share(v: RtAny) -> RtAny {
-     crate::obj::obj (sharer () ( crate_::obj::repr v))
+// RT-STUB: Obj.obj (sharer () (Obj.repr v))
+pub fn share<T: Drop>(_v: T) -> T {
+    panic!("RT-STUB: hashcons_obj share (OCaml Obj)")
 }
 
-pub fn share_with(f: fn(Obj) -> Obj, v: a) -> RtAny {
-     crate::obj::obj (f ( crate_::obj::repr v))
+// RT-STUB: Obj.obj (f (Obj.repr v))
+pub fn share_with<T: Drop, F: Fn(Obj) -> Obj + Drop>(_f: F, _v: T) -> T {
+    panic!("RT-STUB: hashcons_obj share_with (OCaml Obj)")
 }

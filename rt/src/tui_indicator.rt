@@ -1,5 +1,4 @@
 // Ported from lib/tui_indicator.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 /* Info-bar indicator registry (user 2026-12-28 /icon-mean):
    every icon on the composer info bar must declare what it
    means. Core indicators register here; plugins inherit the
@@ -10,131 +9,151 @@
    the icons actually shown. A footer claim with no declared
    entry is listed as undeclared instead of being silently
    unexplained. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Entry {
     pub icon: String,
     pub name: String,
     pub meaning: String,
     pub command: String,
-    pub state: String,
-    /* RT-TODO: field / * "on" / "off" / free-form live state */
+    pub state: String, /* "on" / "off" / free-form live state */
 }
-pub fn meta_path() {
-"prompt.footer.indicator.meta"
+pub fn meta_path() -> &'static str { "prompt.footer.indicator.meta" }
+pub fn footer_path() -> &'static str { "prompt.footer.indicator" }
+pub fn core_entries(memory: bool) -> Vec<Entry> {
+    vec![
+        Entry {
+            icon: "\u{1f9e0}".to_string(),
+            name: "memory".to_string(),
+            meaning: "Global memory is on; answers can use saved memory".to_string(),
+            command: "/memory on|off|status".to_string(),
+            state: if memory { "on".to_string() } else { "off".to_string() },
+        },
+        Entry {
+            icon: "\u{2502}".to_string(),
+            name: "separator".to_string(),
+            meaning: "Separates plugin status icons from the main hints".to_string(),
+            command: "-".to_string(),
+            state: "-".to_string(),
+        },
+        Entry {
+            icon: "ctrl+p".to_string(),
+            name: "commands".to_string(),
+            meaning: "Open the command palette".to_string(),
+            command: "ctrl+p".to_string(),
+            state: "-".to_string(),
+        },
+        Entry {
+            icon: "shift+tab".to_string(),
+            name: "agents".to_string(),
+            meaning: "Cycle the active agent".to_string(),
+            command: "shift+tab".to_string(),
+            state: "-".to_string(),
+        },
+    ]
 }
-pub fn footer_path() {
-"prompt.footer.indicator"
-}
-pub fn core_entries<T0>(memory: T0) /* RT-TODO: labelled/optional params */ {
-[
-    {
-      icon = "🧠",
-      name = "memory",
-      meaning = "Global memory is on; answers can use saved memory",
-      command = "/memory on|off|status",
-      state = (if memory { "on" } else { "off"),
-    },
-    {
-      icon = "│",
-      name = "separator",
-      meaning = "Separates plugin status icons from the main hints",
-      command = "-",
-      state = "-",
-    },
-    {
-      icon = "ctrl+p",
-      name = "commands",
-      meaning = "Open the command palette",
-      command = "ctrl+p",
-      state = "-",
-    },
-    {
-      icon = "shift+tab",
-      name = "agents",
-      meaning = "Cycle the active agent",
-      command = "shift+tab",
-      state = "-",
-    },
-  ]
-}}
-pub fn entry_of_json<T0>(json: T0) {
-let field = |key|
-    match crate::json::find key json { /* RT-TODO: match arms/close */
-    Some (crate::json::String value) => value,
-    _ => "";
-  let icon = field "icon"; let name = field "name";
-  if icon == "" && name = "" { None
-  } else {
-    Some
-      {
-        icon;
-        name;
-        meaning = field "meaning";
-        command = field "command";
-        state = field "state";
+pub fn entry_of_json(json: &crate::json::Json) -> Option<Entry> {
+    let field = |key: &str| match crate::json::find(key, json) {
+        Some(crate::json::Json::String(value)) => value,
+        _ => String::new(),
+    };
+    let icon = field("icon");
+    let name = field("name");
+    if icon.is_empty() && name.is_empty() {
+        None
+    } else {
+        Some(Entry {
+            icon,
+            name,
+            meaning: field("meaning"),
+            command: field("command"),
+            state: field("state"),
+        })
+    }
 }
 
 /* Plugin entries arrive as JSON on the meta slot. */
-}}}
-pub fn plugin_entries<T0>(slot_texts: T0) {
-slot_texts
-  list_filter_map (|(_placement, path, text)|          if path != meta_path { None
-         } else {
-           match crate::json::parse text { /* RT-TODO: match arms/close */
-           Ok (crate::json::Array items) =>                Some (list_filter_map entry_of_json items),
-           _ => None)
-  list_concat
-}}}
-pub fn strip_ansi<T0>(text: T0) {
-let buf = buffer_create (string_length text);
-  let /* RT-TODO: local rec fn */ go i =
-    if i < string_length text {
-      if text[i] == '\027' {
-        /* skip CSI sequence */
-        let /* RT-TODO: local rec fn */ skip j =
-          if j < string_length text {
-            let c = text[j];
-            if (c >= '@' && c <= '~') && j > i + 1 { go (j + 1)
-            } else { skip (j + 1);
-        skip (i + 1)
-      } else { {
-        buffer_add_char buf text[i];
-        go (i + 1)
-      };
-  go 0;
-  buffer_contents buf
+pub fn plugin_entries(slot_texts: &[(String, String, String)]) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for (_placement, path, text) in slot_texts {
+        if path != meta_path() {
+            continue;
+        }
+        if let Ok(crate::json::Json::Array(items)) = crate::json::parse(text) {
+            out.extend(items.iter().filter_map(entry_of_json));
+        }
+    }
+    out
+}
+pub fn strip_ansi(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut buf = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            /* skip CSI sequence */
+            let mut j = i + 1;
+            while j < bytes.len() {
+                let c = bytes[j];
+                if (b'@'..=b'~').contains(&c) && j > i + 1 {
+                    break;
+                }
+                j += 1;
+            }
+            i = if j < bytes.len() { j + 1 } else { j };
+        } else {
+            /* copy one UTF-8 char */
+            let ch_len = text[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+            buf.push_str(&text[i..i + ch_len]);
+            i += ch_len;
+        }
+    }
+    buf
+}
 
 /* Footer claims whose tokens no entry declares: surfaced in
    the legend as undeclared (plugin did not inherit the
    indicator interface), never silently dropped. */
-}}}}}
-pub fn undeclared_entries<T0, T1>(declared: T0, slot_texts: T1) /* RT-TODO: labelled/optional params */ {
-let declared_icons = list_map (|e| e.icon) declared;
-  slot_texts
-  list_filter_map (|(_placement, path, text)|          if path != footer_path { None
-         } else { Some (strip_ansi text) }
-  list_concat_map (string_split_on_char ' ')
-  list_filter (|token| string_trim token != "")
-  list_filter (|token| !(list_mem token declared_icons))
-  list_sort_uniq string_compare
-  list_map (|token|          {
-           icon = token;
-           name = "(undeclared)";
-           meaning =
-             "Plugin indicator without declared meaning; the \
-              plugin must register indicator metadata";
-           command = "-";
-           state = "on";
-         })
+pub fn undeclared_entries(
+    declared: &[Entry],
+    slot_texts: &[(String, String, String)],
+) -> Vec<Entry> {
+    let declared_icons: Vec<&str> = declared.iter().map(|e| e.icon.as_str()).collect();
+    let mut tokens: Vec<String> = Vec::new();
+    for (_placement, path, text) in slot_texts {
+        if path != footer_path() {
+            continue;
+        }
+        for token in strip_ansi(text).split(' ') {
+            if !token.trim().is_empty() && !declared_icons.contains(&token) {
+                tokens.push(token.to_string());
+            }
+        }
+    }
+    tokens.sort();
+    tokens.dedup();
+    tokens
+        .into_iter()
+        .map(|token| Entry {
+            icon: token,
+            name: "(undeclared)".to_string(),
+            meaning: "Plugin indicator without declared meaning; the plugin must register indicator metadata".to_string(),
+            command: "-".to_string(),
+            state: "on".to_string(),
+        })
+        .collect()
 }
-pub fn all_entries<T0, T1>(memory: T0, slot_texts: T1) /* RT-TODO: labelled/optional params */ {
-let plugin = plugin_entries slot_texts;
-  let core = core_entries memory;
-  core + plugin
-  + undeclared_entries (core + plugin) slot_texts
+pub fn all_entries(memory: bool, slot_texts: &[(String, String, String)]) -> Vec<Entry> {
+    let plugin = plugin_entries(slot_texts);
+    let core = core_entries(memory);
+    let mut declared = core.clone();
+    declared.extend(plugin.iter().cloned());
+    let mut out = declared.clone();
+    out.extend(undeclared_entries(&declared, slot_texts));
+    out
 }
-pub fn lines<T0>(entries: T0) {
-list_map
-    (|e|       printf_sprintf "%s  %s [%s] — %s  (%s)" e.icon e.name e.state
-        e.meaning e.command)
+pub fn lines(entries: &[Entry]) -> Vec<String> {
     entries
+        .iter()
+        .map(|e| format!("{}  {} [{}] \u{2014} {}  ({})", e.icon, e.name, e.state, e.meaning, e.command))
+        .collect()
 }

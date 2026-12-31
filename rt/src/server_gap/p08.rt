@@ -6,7 +6,7 @@ let directory = location_directory(state, request); match
         parse_body(request) { 
     Error(response) => { response } 
     Ok(payload) => { (
-      { let providers = (*((collection(state, "websearch"))).lock().unwrap()).clone(); 
+      { let providers = (*((collection(state, "websearch"))).lock()).clone(); 
           let provider_id = string_field(payload, "providerID"); 
             match provider_id { 
         Some(id) if 
@@ -17,7 +17,7 @@ let directory = location_directory(state, request); match
           invalid(Some("providerID"), Some("websearch_provider_not_found"), 
             (rt_concat(&("Web search provider not found: "), &(id)))) } 
         _ => { (
-                match (*websearch_executor_hook.lock().unwrap()).clone() { 
+                match (*websearch_executor_hook.lock()).clone() { 
             Some(executor) => { (match 
                     executor(payload) { 
                 Ok(result) => { location_data_at(directory, result) } 
@@ -43,7 +43,7 @@ let directory = location_directory(state, request); match
 
 // --- rpc.call (handlers/rpc.ts) ---
 
-pub static rpc_handler_hook: std::sync::LazyLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String, Option<crate::json::Json>) -> Result<Option<crate::json::Json>, (String, String, Option<crate::json::Json>)> + Send + Sync>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
+pub static rpc_handler_hook: std::sync::LazyLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String, String, Option<crate::json::Json>) -> Result<Option<crate::json::Json>, (String, String, Option<crate::json::Json>)> + Send + Sync + Drop>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
 
       None));
 
@@ -56,7 +56,7 @@ pub fn rpc_call(state: &mut State, request: &crate::http_server::Request, params
     Ok(payload) => { (
       { let input = crate::json::find("input", payload); 
           let result = 
-              match (*rpc_handler_hook.lock().unwrap()).clone() { 
+              match (*rpc_handler_hook.lock()).clone() { 
           Some(handler) => { handler(rpc_id, method_, input) } 
           None => { 
             Error(
@@ -164,9 +164,9 @@ crate::json::Json::Object(
 
 // Subagent jobs live in the cli registry; the host installs these
 // so job.list/job.cancel cover all five Job.Kind values.
-pub static extra_job_items: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(()) -> Vec<crate::json::Json> + Send + Sync>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new((std::sync::Arc::new(move |_rt_unit| { vec![] }))));
+pub static extra_job_items: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(()) -> Vec<crate::json::Json> + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new((std::sync::Arc::new(move |_rt_unit| { vec![] }))));
 
-pub static extra_job_cancel: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String, bool) -> bool + Send + Sync>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
+pub static extra_job_cancel: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String, bool) -> bool + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
       (std::sync::Arc::new(move |_, _| { false }))));
 
 // job.cancel quiet query (243b76b9): BooleanFromString, absent
@@ -181,8 +181,8 @@ let id = rt_option_value((rt_list_assoc_opt("id", params)), ""); match
          crate::background_jobs::Cancelled_now => { () } 
          _ => { 
            if !((crate::codemode_exec::cancel_job(quiet, id))) { 
-             { let _ = (((*extra_job_cancel.lock().unwrap()).clone())(id, quiet)); } } }  }); 
-      (*no_content.lock().unwrap()).clone() } 
+             { let _ = (((*extra_job_cancel.lock()).clone())(id, quiet)); } } }  }); 
+      (*no_content.lock()).clone() } 
     Some(_) => { 
       json(Some(400), 
         (crate::json::Json::Object(
@@ -423,7 +423,7 @@ error("IntegrationNotFoundError",
 pub fn find_integration(state: &mut State, id: String) -> RtValue {
 rt_list_find_opt(
     (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), 
-    (*((collection(state, "integration"))).lock().unwrap()).clone())
+    (*((collection(state, "integration"))).lock()).clone())
 }
 
 pub fn attempt_time_json(attempt: &ConnectAttempt) -> crate::json::Json {
@@ -516,12 +516,12 @@ match rt_try(|| {
 
         let mut stderr_ref = std::sync::Arc::new(std::sync::Mutex::new("")); 
         let err_thread = 
-      rt_thread_create((std::sync::Arc::new(move |_rt_unit| { *stderr_ref.lock().unwrap() = read_all(err_r) })), ()); 
+      rt_thread_create((std::sync::Arc::new(move |_rt_unit| { *stderr_ref.lock() = read_all(err_r) })), ()); 
 
         let stdout = read_all(out_r); 
     rt_thread_join(writer); 
     rt_thread_join(err_thread); 
-        let stderr = (*stderr_ref.lock().unwrap()).clone(); 
+        let stderr = (*stderr_ref.lock()).clone(); 
         let (_, status) = rt_unix_waitpid(vec![], pid); 
         let exit_code = match status { RtUnixConst::Wexited(code) => { code } _ => { 1 }  }; 
     (exit_code, stdout, stderr) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
@@ -541,7 +541,7 @@ pub static oauth_storage: std::sync::LazyLock<std::sync::Mutex<std::collections:
 // RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:5430)
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:5456)
 pub fn oauth_env(state: &mut State) -> crate::oauth_exec::Env {
-let storage = (*oauth_storage.lock().unwrap()).clone(); 
+let storage = (*oauth_storage.lock()).clone(); 
   crate::oauth_exec::RtRecord { 
                                 transport: crate::oauth_exec::curl_transport, 
                        user_agent: "opencode/latest/2.6.6/cli", now_ms: std::sync::Arc::new(move |rt_a0| now_ms(rt_a0)), 
@@ -571,7 +571,7 @@ let storage = (*oauth_storage.lock().unwrap()).clone();
                      [item, ..] => { 
                   rt_option_bind((crate::json::find("value", item)), (std::sync::Arc::new(move |value| { 
                       crate::result::to_option((crate::credential::value_of_json(value))) }))) } 
-                [] => { None }  }))(rt_list_filter((std::sync::Arc::new(move |item| { ((string_field(item, "integrationID") == Some(integration_id)) && (crate::json::find("active", item) == Some((crate::json::Json::Bool(true))))) })), (*((collection(state, "credential"))).lock().unwrap()).clone())) })), 
+                [] => { None }  }))(rt_list_filter((std::sync::Arc::new(move |item| { ((string_field(item, "integrationID") == Some(integration_id)) && (crate::json::find("active", item) == Some((crate::json::Json::Bool(true))))) })), (*((collection(state, "credential"))).lock()).clone())) })), 
 
             command_of: (std::sync::Arc::new(move |integration_id, method_id| { match 
                     find_integration(state, integration_id) { 

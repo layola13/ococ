@@ -1,45 +1,20 @@
 // Ported from lib/js_subset.ml (ococ 0.1.249).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: Printf format specifiers converted to {} (x1)
-// RT-TODO: as-pattern (x3)
-// RT-TODO: closures (fun) (x21)
-// RT-TODO: decr (x1)
-// RT-TODO: exception raise -> panic!/Err (x2)
-// RT-TODO: exception type Js_error (x1)
-// RT-TODO: exception type Return_value (x1)
-// RT-TODO: incr (x17)
-// RT-TODO: labelled/optional arguments (x9)
-// RT-TODO: let-and / mutual recursion (x1)
-// RT-TODO: list cons :: (x21)
-// RT-TODO: local let rec (x7)
-// RT-TODO: ref deref ! (x58)
-// RT-TODO: string/list concat ^ @ -> + (x3)
-// RT-TODO: try/catch exception handling (x2)
-
 // Minimal JavaScript subset evaluator for automation "code"
-//   actions. The original runs these through its JS codemode
-//   runtime; opencode-fast removed Bun/Node, so stored automation
-//   programs (return { state: ... } over [input]) would all fail
-//   with the codemode migration error. This covers the pure
-//   data-transformation subset automations use: declarations,
-//   return/if, object/array literals, member access with ?.,
-//   ??/||/&&, arithmetic/comparison, ternary, template strings,
-//   and a few Math/String/Number/JSON builtins. Anything else
-//   (tool calls, loops over host APIs, classes) is a loud error,
-//   never a silent wrong answer. Values are Message.json.
+// actions. The original runs these through its JS codemode
+// runtime; opencode-fast removed Bun/Node, so stored automation
+// programs (return { state: ... } over [input]) would all fail
+// with the codemode migration error. This covers the pure
+// data-transformation subset automations use: declarations,
+// return/if, object/array literals, member access with ?.,
+// ??/||/&&, arithmetic/comparison, ternary, template strings,
+// and a few Math/String/Number/JSON builtins. Anything else
+// (tool calls, loops over host APIs, classes) is a loud error,
+// never a silent wrong answer. Values are Message.json.
+// OCaml exceptions Js_error/Return_value become Result<_, String>
+// and an Option<Value> return signal from exec.
 pub type Value = crate::message::Json;
 
-// OCaml exception Js_error of string; per contract raises become Result<_, String>
-// with the verbatim name "Js_error" (panic! at raise sites in copy phase).
-pub fn js_error_error(value: String) -> String { format!("Js_error: {:?}", value) }
-
-pub fn error<Arg0>(fmt: Arg0) {
-    format! (|s| panic! (Js_error s)) fmt
-}
-
+#[derive(Clone, Drop)]
 pub enum Token {
     TNum(f64),
     TStr(String),
@@ -49,181 +24,195 @@ pub enum Token {
     TEof,
 }
 
-pub fn lex(src: String) -> Vec<Token> {
-    let n = String::length src ;
-      let pos = std::cell::RefCell::new 0 ;
-      let toks = std::cell::RefCell::new [] ;
-      let push = |t| toks = t /*RT-TODO: cons*/ , *toks ;
-      let peek_at = |k| if *pos + k < n { src.as_bytes()[*pos + k] } else { b'\x00' ;
-      let is_digit = |c| c >= b'0' && c <= b'9' ;
-      let is_ident_start = |c|
-        (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' || c == b'$'
-      ;
-      let is_ident = |c| is_ident_start c || is_digit c ;
-      let read_string = |quote|
-        /*RT-TODO: incr*/ pos;
-        let buf = Buffer::create 32 ;
-        /*RT-TODO: local recursive fn*/ let go = |_|
-          if *pos >= n { error "unterminated string";
-          let c = src.as_bytes()[*pos] ;
-          if c == quote { /*RT-TODO: incr*/ pos
-          } else if c == b'\\' { {
-            /*RT-TODO: incr*/ pos;
-            if *pos >= n { error "unterminated escape";
-            (match src.as_bytes()[*pos] {
-              b'n' => Buffer::add_char buf b'\n'
-             , b't' => Buffer::add_char buf b'\t'
-             , b'r' => Buffer::add_char buf b'\r'
-             , b'b' => Buffer::add_char buf b'\b'
-             , b'f' => Buffer::add_char buf b'\x0c'
-             , b'0' => Buffer::add_char buf b'\x00'
-             , b'u' if *pos + 4 < n =>
-                 let hex = String::sub src (*pos + 1) 4 ;
-                 (match int_of_string_opt ("0x" + hex) {
-                   Some code =>
-                      Buffer::add_utf_8_uchar buf (crate::uchar::of_int code);
-                      pos = *pos + 4
-                  , None => Buffer::add_char buf b'u')
-             , other => Buffer::add_char buf other);
-            /*RT-TODO: incr*/ pos;
-            go ()
-          }
-          } else { {
-            Buffer::add_char buf c;
-            /*RT-TODO: incr*/ pos;
-            go ()
-          }
-        ;
-        go ();
-        Buffer::contents buf
-      ;
-      let read_template = |_|
-        /*RT-TODO: incr*/ pos;
-        let parts = std::cell::RefCell::new [] ;
-        let buf = Buffer::create 32 ;
-        /*RT-TODO: local recursive fn*/ let go = |_|
-          if *pos >= n { error "unterminated template literal";
-          let c = src.as_bytes()[*pos] ;
-          if c == b'`' { {
-            /*RT-TODO: incr*/ pos;
-            parts = (Buffer::contents buf, "") /*RT-TODO: cons*/ , *parts
-          }
-          } else if c == b'$' && peek_at 1 == b'{' { {
-            let lit = Buffer::contents buf ;
-            Buffer::clear buf;
-            pos = *pos + 2;
-            let depth = std::cell::RefCell::new 1 ;
-            let start = *pos ;
-            while *depth > 0 && *pos < n {
-              (match src.as_bytes()[*pos] {
-                b'{' => /*RT-TODO: incr*/ depth
-               , b'}' => /*RT-TODO: decr*/ depth
-               , _ => ());
-              if *depth > 0 { /*RT-TODO: incr*/ pos
+pub fn lex(src: String) -> Result<Vec<Token>, String> {
+    let n = src.len() as i64;
+    let mut pos = 0i64;
+    let mut toks: Vec<Token> = vec![];
+    let peek_at = |pos: i64, k: i64| -> u8 {
+        if pos + k < n { src.as_bytes()[(pos + k) as usize] } else { 0 }
+    };
+    while pos < n {
+        let c = src.as_bytes()[pos as usize];
+        if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' {
+            pos += 1;
+        } else if c == b'/' && peek_at(pos, 1) == b'/' {
+            while pos < n && src.as_bytes()[pos as usize] != b'\n' {
+                pos += 1;
+            }
+        } else if c == b'/' && peek_at(pos, 1) == b'*' {
+            pos += 2;
+            while pos + 1 < n
+                && !(src.as_bytes()[pos as usize] == b'*'
+                    && src.as_bytes()[(pos + 1) as usize] == b'/')
+            {
+                pos += 1;
+            }
+            pos = std::cmp::min(n, pos + 2);
+        } else if c.is_ascii_digit() || (c == b'.' && peek_at(pos, 1).is_ascii_digit()) {
+            let start = pos;
+            while pos < n {
+                let ch = src.as_bytes()[pos as usize];
+                if ch.is_ascii_digit()
+                    || ch == b'.'
+                    || ch == b'e'
+                    || ch == b'E'
+                    || ((ch == b'+' || ch == b'-')
+                        && pos > start
+                        && (src.as_bytes()[(pos - 1) as usize] == b'e'
+                            || src.as_bytes()[(pos - 1) as usize] == b'E'))
+                {
+                    pos += 1;
+                } else {
+                    break;
+                }
+            }
+            let text = src[start as usize..pos as usize].to_string();
+            match text.parse::<f64>() {
+                Ok(v) => toks.push(Token::TNum(v)),
+                Err(_) => return Err(format!("bad number {}", text)),
+            }
+        } else if c == b'"' || c == b'\'' {
+            let (s, next) = lex_read_string(&src, pos, c)?;
+            pos = next;
+            toks.push(Token::TStr(s));
+        } else if c == b'`' {
+            let (t, next) = lex_read_template(&src, pos)?;
+            pos = next;
+            toks.push(t);
+        } else if c.is_ascii_alphabetic() || c == b'_' || c == b'$' {
+            let start = pos;
+            while pos < n {
+                let ch = src.as_bytes()[pos as usize];
+                if ch.is_ascii_alphanumeric() || ch == b'_' || ch == b'$' {
+                    pos += 1;
+                } else {
+                    break;
+                }
+            }
+            toks.push(Token::TIdent(src[start as usize..pos as usize].to_string()));
+        } else {
+            let three = if pos + 2 < n {
+                src[pos as usize..(pos + 3) as usize].to_string()
+            } else {
+                "".to_string()
             };
-            if *depth != 0 { error "unterminated template substitution";
-            let expr = String::sub src start (*pos - start) ;
-            /*RT-TODO: incr*/ pos;
-            parts = (lit, expr) /*RT-TODO: cons*/ , *parts;
-            go ()
-          }
-          } else if c == b'\\' && *pos + 1 < n { {
-            Buffer::add_char buf src.as_bytes()[*pos + 1];
-            pos = *pos + 2;
-            go ()
-          }
-          } else { {
-            Buffer::add_char buf c;
-            /*RT-TODO: incr*/ pos;
-            go ()
-          }
-        ;
-        go ();
-        TTemplate (List::rev *parts)
-      ;
-      while *pos < n {
-        let c = src.as_bytes()[*pos] ;
-        if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' { /*RT-TODO: incr*/ pos
-        } else if c == b'/' && peek_at 1 == b'/' {
-          while *pos < n && src.as_bytes()[*pos] != b'\n' {
-            /*RT-TODO: incr*/ pos
-          }
-        } else if c == b'/' && peek_at 1 == b'*' { {
-          pos = *pos + 2;
-          while *pos + 1 < n && ! (src.as_bytes()[*pos] == b'*' && src.as_bytes()[*pos + 1] == b'/') {
-            /*RT-TODO: incr*/ pos
-          };
-          pos = min n (*pos + 2)
+            let two = if pos + 1 < n {
+                src[pos as usize..(pos + 2) as usize].to_string()
+            } else {
+                "".to_string()
+            };
+            if three == "===" || three == "!==" || three == "..." {
+                toks.push(Token::TPunct(three));
+                pos += 3;
+            } else if ["??", "?.", "||", "&&", "==", "!=", "<=", ">=", "=>", "+=", "-=", "*=", "/=", "++", "--"]
+                .contains(&two.as_str())
+            {
+                toks.push(Token::TPunct(two));
+                pos += 2;
+            } else {
+                toks.push(Token::TPunct((c as char).to_string()));
+                pos += 1;
+            }
         }
-        } else if is_digit c || (c == b'.' && is_digit (peek_at 1)) { {
-          let start = *pos ;
-          while
-            *pos < n
-            && (is_digit src.as_bytes()[*pos] || src.as_bytes()[*pos] == b'.' || src.as_bytes()[*pos] == b'e'
-               || src.as_bytes()[*pos] == b'E'
-               || ((src.as_bytes()[*pos] == b'+' || src.as_bytes()[*pos] == b'-')
-                   && *pos > start
-                   && (src.as_bytes()[*pos - 1] == b'e' || src.as_bytes()[*pos - 1] == b'E')))
-          {
-            /*RT-TODO: incr*/ pos
-          };
-          let text = String::sub src start (*pos - start) ;
-          match float_of_string_opt text {
-           Some v => push (TNum v)
-          , None => error "bad number %s" text
-        }
-        } else if c == b'"' || c == b'\'' { push (TStr (read_string c))
-    } else if c == b'`' { push (read_template ())
-    } else if is_ident_start c { {
-      let start = *pos ;
-      while *pos < n && is_ident src.as_bytes()[*pos] {
-        /*RT-TODO: incr*/ pos
-      };
-      push (TIdent (String::sub src start (*pos - start)))
     }
-    } else { {
-      let three =
-        if *pos + 2 < n { String::sub src *pos 3 } else { ""
-      ;
-      let two = if *pos + 1 < n { String::sub src *pos 2 } else { "" ;
-      if three == "===" || three == "!==" || three == "..." { {
-        push (TPunct three);
-        pos = *pos + 3
-      }
-      } else if
-        List::mem two
-          [ "??", "?. ", "||", "&&", "==", "!=", "<=", ">=", "=>", "+=",
-            "-=", "*=", "/=", "++", "--" ]
-        || two == "?."
-      { {
-        push (TPunct two);
-        pos = *pos + 2
-      }
-      } else { {
-        push (TPunct (String::make 1 c));
-        /*RT-TODO: incr*/ pos
-      }
-    }
-  };
-  Array::of_list (List::rev (TEof /*RT-TODO: cons*/ , *toks))
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
+    toks.push(Token::TEof);
+    Ok(toks)
 }
 
+pub fn lex_read_string(src: &String, start: i64, quote: u8) -> Result<(String, i64), String> {
+    let n = src.len() as i64;
+    let mut pos = start + 1;
+    let mut buf: Vec<u8> = vec![];
+    loop {
+        if pos >= n {
+            return Err("unterminated string".to_string());
+        }
+        let c = src.as_bytes()[pos as usize];
+        if c == quote {
+            pos += 1;
+            return Ok((String::from_utf8_lossy(&buf).into_owned(), pos));
+        } else if c == b'\\' {
+            pos += 1;
+            if pos >= n {
+                return Err("unterminated escape".to_string());
+            }
+            match src.as_bytes()[pos as usize] {
+                b'n' => buf.push(b'\n'),
+                b't' => buf.push(b'\t'),
+                b'r' => buf.push(b'\r'),
+                b'b' => buf.push(0x08),
+                b'f' => buf.push(0x0C),
+                b'0' => buf.push(0),
+                b'u' if pos + 4 < n => {
+                    let hex = &src[(pos + 1) as usize..(pos + 5) as usize];
+                    match i64::from_str_radix(hex, 16) {
+                        Ok(code) => {
+                            if let Some(ch) = char::from_u32(code as u32) {
+                                let mut tmp = [0u8; 4];
+                                buf.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
+                            }
+                            pos += 4;
+                        }
+                        Err(_) => buf.push(b'u'),
+                    }
+                }
+                other => buf.push(other),
+            }
+            pos += 1;
+        } else {
+            buf.push(c);
+            pos += 1;
+        }
+    }
+}
+
+pub fn lex_read_template(src: &String, start: i64) -> Result<(Token, i64), String> {
+    let n = src.len() as i64;
+    let mut pos = start + 1;
+    let mut parts: Vec<(String, String)> = vec![];
+    let mut buf: Vec<u8> = vec![];
+    loop {
+        if pos >= n {
+            return Err("unterminated template literal".to_string());
+        }
+        let c = src.as_bytes()[pos as usize];
+        if c == b'`' {
+            pos += 1;
+            parts.push((String::from_utf8_lossy(&buf).into_owned(), "".to_string()));
+            return Ok((Token::TTemplate(parts), pos));
+        } else if c == b'$' && pos + 1 < n && src.as_bytes()[(pos + 1) as usize] == b'{' {
+            let lit = String::from_utf8_lossy(&buf).into_owned();
+            buf.clear();
+            pos += 2;
+            let mut depth = 1i64;
+            let expr_start = pos;
+            while depth > 0 && pos < n {
+                match src.as_bytes()[pos as usize] {
+                    b'{' => depth += 1,
+                    b'}' => depth -= 1,
+                    _ => {}
+                }
+                if depth > 0 {
+                    pos += 1;
+                }
+            }
+            if depth != 0 {
+                return Err("unterminated template substitution".to_string());
+            }
+            let expr = src[expr_start as usize..pos as usize].to_string();
+            pos += 1;
+            parts.push((lit, expr));
+        } else if c == b'\\' && pos + 1 < n {
+            buf.push(src.as_bytes()[(pos + 1) as usize]);
+            pos += 2;
+        } else {
+            buf.push(c);
+            pos += 1;
+        }
+    }
+}
+
+#[derive(Clone, Drop)]
 pub enum Expr {
     Lit(Value),
     Var(String),
@@ -235,600 +224,744 @@ pub enum Expr {
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     Object(Vec<(String, Expr)>),
     Array(Vec<Expr>),
-    Template(Vec<Option<(String, Expr)>>),
+    Template(Vec<(String, Option<Expr>)>),
 }
 
+#[derive(Clone, Drop)]
 pub enum Stmt {
     Decl(String, Expr),
     Assign(String, String, Expr),
     Return(Option<Expr>),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
-    Expr_stmt(Expr),
+    ExprStmt(Expr),
     Block(Vec<Stmt>),
 }
 
+#[derive(Clone, Drop)]
 pub struct Parser {
     pub toks: Vec<Token>,
-    pub i: i64, // OCaml mutable
+    pub i: i64,
 }
 
-pub fn peek<Arg0>(p: Arg0) {
-    p.toks[p.i as usize]
+pub fn peek(p: &Parser) -> Token {
+    p.toks[p.i as usize].clone()
 }
 
-pub fn advance<Arg0>(p: Arg0) {
-    let t = p.toks[p.i as usize] ;
-      if p.i < Array::length p.toks - 1 { p.i = p.i + 1;
-      t
+pub fn advance(p: &mut Parser) -> Token {
+    let t = p.toks[p.i as usize].clone();
+    if p.i < (p.toks.len() as i64) - 1 {
+        p.i += 1;
+    }
+    t
+}
+
+pub fn expect_punct(p: &mut Parser, s: String) -> Result<(), String> {
+    match advance(p) {
+        Token::TPunct(s2) if s2 == s => Ok(()),
+        _ => Err(format!("expected {}", s)),
     }
 }
 
-pub fn expect_punct<Arg0, Arg1>(p: Arg0, s: Arg1) {
-    match advance p {
-       TPunct s' if s' == s => ()
-      , _ => error "expected %s" s
-    }
-}
-
-pub fn accept_punct<Arg0, Arg1>(p: Arg0, s: Arg1) {
-    match peek p {
-       TPunct s' if s' == s =>
-          drop (advance p);
-          true
-      , _ => false
-    }
-}
-
-pub fn parse_expr<Arg0>(p: Arg0) {
-    parse_ternary p
-}
-
-pub fn parse_ternary<Arg0>(p: Arg0) {
-    let cond = parse_binary p 0 ;
-      if accept_punct p "?" { {
-        let yes = parse_expr p ;
-        expect_punct p ":";
-        let no = parse_expr p ;
-        Ternary (cond, yes, no)
-      }
-      } else { cond
-    }
-}
-
-pub fn binary_ops() {
-    vec![ [ "??" ], vec![ "||" ], vec![ "&&" ], vec![ "===", "!==", "==", "!=" ],
-        vec![ "<", ">", "<=", ">=" ], vec![ "+", "-" ], vec![ "*", "/", "%" ] ]
-}
-
-pub fn parse_binary<Arg0, Arg1>(p: Arg0, level: Arg1) {
-    if level >= List::length binary_ops { parse_unary p
-      } else { {
-        /*RT-TODO: local recursive fn*/ let loop = |left|
-          match peek p {
-           TPunct op if List::mem op (List::nth binary_ops level) =>
-              drop (advance p);
-              let right = parse_binary p (level + 1) ;
-              loop (Binary (op, left, right))
-          , _ => left
-        ;
-        loop (parse_binary p (level + 1))
-      }
-    }
-    }
-}
-
-pub fn parse_unary<Arg0>(p: Arg0) {
-    match peek p {
-       TPunct ("!" /*RT-TODO: as-pattern*/ @ op) , TPunct ("-" /*RT-TODO: as-pattern*/ @ op) , TPunct ("+" /*RT-TODO: as-pattern*/ @ op) =>
-          drop (advance p);
-          Unary (op, parse_unary p)
-      , TIdent "typeof" =>
-          drop (advance p);
-          Unary ("typeof", parse_unary p)
-      , _ => parse_postfix p
-    }
-}
-
-pub fn parse_postfix<Arg0>(p: Arg0) {
-    /*RT-TODO: local recursive fn*/ let loop = |e|
-        if accept_punct p "?." { {
-          if accept_punct p "[" { {
-            let idx = parse_expr p ;
-            expect_punct p "]";
-            loop (Index (e, idx, true))
-          }
-          } else {
-            match advance p {
-             TIdent name => loop (Member (e, name, true))
-            , _ => error "expected property after ?."
+pub fn accept_punct(p: &mut Parser, s: String) -> bool {
+    match peek(p) {
+        Token::TPunct(s2) if s2 == s => {
+            advance(p);
+            true
         }
-        } else if accept_punct p "." {
-          match advance p {
-           TIdent name => loop (Member (e, name, false))
-          , _ => error "expected property after ."
-        } else if accept_punct p "[" { {
-          let idx = parse_expr p ;
-          expect_punct p "]";
-          loop (Index (e, idx, false))
+        _ => false,
+    }
+}
+
+pub fn parse_expr(p: &mut Parser) -> Result<Expr, String> {
+    parse_ternary(p)
+}
+
+pub fn parse_ternary(p: &mut Parser) -> Result<Expr, String> {
+    let cond = parse_binary(p, 0)?;
+    if accept_punct(p, "?".to_string()) {
+        let yes = parse_expr(p)?;
+        expect_punct(p, ":".to_string())?;
+        let no = parse_expr(p)?;
+        Ok(Expr::Ternary(Box::new(cond), Box::new(yes), Box::new(no)))
+    } else {
+        Ok(cond)
+    }
+}
+
+pub fn binary_ops(level: i64) -> Vec<String> {
+    let ops: Vec<Vec<&str>> = vec![
+        vec!["??"],
+        vec!["||"],
+        vec!["&&"],
+        vec!["===", "!==", "==", "!="],
+        vec!["<", ">", "<=", ">="],
+        vec!["+", "-"],
+        vec!["*", "/", "%"],
+    ];
+    ops[level as usize].iter().map(|s| s.to_string()).collect()
+}
+
+pub fn parse_binary(p: &mut Parser, level: i64) -> Result<Expr, String> {
+    if level >= 7 {
+        return parse_unary(p);
+    }
+    let mut left = parse_binary(p, level + 1)?;
+    loop {
+        match peek(p) {
+            Token::TPunct(op) if binary_ops(level).contains(&op) => {
+                advance(p);
+                let right = parse_binary(p, level + 1)?;
+                left = Expr::Binary(op, Box::new(left), Box::new(right));
+            }
+            _ => return Ok(left),
         }
-        } else if accept_punct p "(" { {
-          /*RT-TODO: local recursive fn*/ let args = |acc|
-            if accept_punct p ")" { List::rev acc
-            } else { {
-              let a = parse_expr p ;
-              if accept_punct p "," { args (a /*RT-TODO: cons*/ , acc)
-              } else { {
-                expect_punct p ")";
-                List::rev (a /*RT-TODO: cons*/ , acc)
-              }
-            }
-          ;
-          loop (Call (e, args []))
+    }
+}
+
+pub fn parse_unary(p: &mut Parser) -> Result<Expr, String> {
+    match peek(p) {
+        Token::TPunct(op) if op == "!" || op == "-" || op == "+" => {
+            advance(p);
+            Ok(Expr::Unary(op, Box::new(parse_unary(p)?)))
         }
-        } else { e
-      ;
-      loop (parse_primary p)
-    }
-    }
-    }
-    }
-    }
+        Token::TIdent(name) if name == "typeof" => {
+            advance(p);
+            Ok(Expr::Unary("typeof".to_string(), Box::new(parse_unary(p)?)))
+        }
+        _ => parse_postfix(p),
     }
 }
 
-pub fn parse_primary<Arg0>(p: Arg0) {
-    match advance p {
-       TNum v =>
-          Lit
-            (if Float::is_integer v && Float::abs v < 9.007199254740992e15 {
-               crate::message::Int (int_of_float v)
-             } else { crate::message::Float v)
-      , TStr s => Lit (crate::message::String s)
-      , TTemplate parts =>
-          Template
-            (List::map
-               (|lit, src|
-                 ( lit,
-                   if src == "" { None
-                   } else {
-                     Some
-                       (parse_expr
-                          { toks : lex src, i : 0 }) ))
-               parts)
-      , TIdent "true" => Lit (crate::message::Bool true)
-      , TIdent "false" => Lit (crate::message::Bool false)
-      , TIdent ("null" , "undefined") => Lit crate::message::Null
-      , TIdent name => Var name
-      , TPunct "(" =>
-          let e = parse_expr p ;
-          expect_punct p ")";
-          e
-      , TPunct "[" =>
-          /*RT-TODO: local recursive fn*/ let items = |acc|
-            if accept_punct p "]" { List::rev acc
-            } else { {
-              let item = parse_expr p ;
-              if accept_punct p "," { items (item /*RT-TODO: cons*/ , acc)
-              } else { {
-                expect_punct p "]";
-                List::rev (item /*RT-TODO: cons*/ , acc)
-              }
+pub fn parse_postfix(p: &mut Parser) -> Result<Expr, String> {
+    let mut e = parse_primary(p)?;
+    loop {
+        if accept_punct(p, "?.".to_string()) {
+            if accept_punct(p, "[".to_string()) {
+                let idx = parse_expr(p)?;
+                expect_punct(p, "]".to_string())?;
+                e = Expr::Index(Box::new(e), Box::new(idx), true);
+            } else {
+                match advance(p) {
+                    Token::TIdent(name) => e = Expr::Member(Box::new(e), name, true),
+                    _ => return Err("expected property after ?. ".trim_end().to_string()),
+                }
             }
-          ;
-          Array (items [])
-      , TPunct "{" =>
-          /*RT-TODO: local recursive fn*/ let fields = |acc|
-            if accept_punct p "}" { List::rev acc
-            } else { {
-              let key =
-                match advance p {
-                 TIdent name => name
-                , TStr s => s
-                , TNum v => string_of_float v
-                , _ => error "expected object key"
-              ;
-              let value =
-                if accept_punct p ":" { parse_expr p } else { Var key
-              ;
-              if accept_punct p "," { fields ((key, value) /*RT-TODO: cons*/ , acc)
-              } else { {
-                expect_punct p "}";
-                List::rev ((key, value) /*RT-TODO: cons*/ , acc)
-              }
+        } else if accept_punct(p, ".".to_string()) {
+            match advance(p) {
+                Token::TIdent(name) => e = Expr::Member(Box::new(e), name, false),
+                _ => return Err("expected property after .".to_string()),
             }
-          ;
-          Object (fields [])
-      , _ => error "unexpected token in expression"
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-}
-
-pub fn parse_stmts<Arg0, Arg1>(p: Arg0, top: Arg1) {
-    match peek p {
-       TEof => if top { vec![] } else { error "unterminated block"
-      , TPunct "}" => if top { error "unexpected }" } else { []
-      , TPunct ";" =>
-          drop (advance p);
-          parse_stmts p top
-      , _ =>
-          let stmt = parse_stmt p ;
-          stmt /*RT-TODO: cons*/ , parse_stmts p top
-    }
-    }
+        } else if accept_punct(p, "[".to_string()) {
+            let idx = parse_expr(p)?;
+            expect_punct(p, "]".to_string())?;
+            e = Expr::Index(Box::new(e), Box::new(idx), false);
+        } else if accept_punct(p, "(".to_string()) {
+            let mut args: Vec<Expr> = vec![];
+            if !accept_punct(p, ")".to_string()) {
+                loop {
+                    args.push(parse_expr(p)?);
+                    if accept_punct(p, ",".to_string()) {
+                        continue;
+                    }
+                    expect_punct(p, ")".to_string())?;
+                    break;
+                }
+            }
+            e = Expr::Call(Box::new(e), args);
+        } else {
+            return Ok(e);
+        }
     }
 }
 
-pub fn parse_block_or_stmt<Arg0>(p: Arg0) {
-    if accept_punct p "{" { {
-        let body = parse_stmts p top:false ;
-        expect_punct p "}";
-        body
-      }
-      } else { [ parse_stmt p ]
+pub fn parse_primary(p: &mut Parser) -> Result<Expr, String> {
+    match advance(p) {
+        Token::TNum(v) => Ok(Expr::Lit(
+            if v.fract() == 0.0 && v.abs() < 9.007199254740992e15 {
+                crate::message::Json::Int(v as i64)
+            } else {
+                crate::message::Json::Float(v)
+            },
+        )),
+        Token::TStr(s) => Ok(Expr::Lit(crate::message::Json::String(s))),
+        Token::TTemplate(parts) => {
+            let mut out: Vec<(String, Option<Expr>)> = vec![];
+            for (lit, src) in parts {
+                if src == "" {
+                    out.push((lit, None));
+                } else {
+                    let mut sub = Parser { toks: lex(src)?, i: 0 };
+                    out.push((lit, Some(parse_expr(&mut sub)?)));
+                }
+            }
+            Ok(Expr::Template(out))
+        }
+        Token::TIdent(name) if name == "true" => {
+            Ok(Expr::Lit(crate::message::Json::Bool(true)))
+        }
+        Token::TIdent(name) if name == "false" => {
+            Ok(Expr::Lit(crate::message::Json::Bool(false)))
+        }
+        Token::TIdent(name) if name == "null" || name == "undefined" => {
+            Ok(Expr::Lit(crate::message::Json::Null))
+        }
+        Token::TIdent(name) => Ok(Expr::Var(name)),
+        Token::TPunct(s) if s == "(" => {
+            let e = parse_expr(p)?;
+            expect_punct(p, ")".to_string())?;
+            Ok(e)
+        }
+        Token::TPunct(s) if s == "[" => {
+            let mut items: Vec<Expr> = vec![];
+            if !accept_punct(p, "]".to_string()) {
+                loop {
+                    items.push(parse_expr(p)?);
+                    if accept_punct(p, ",".to_string()) {
+                        continue;
+                    }
+                    expect_punct(p, "]".to_string())?;
+                    break;
+                }
+            }
+            Ok(Expr::Array(items))
+        }
+        Token::TPunct(s) if s == "{" => {
+            let mut fields: Vec<(String, Expr)> = vec![];
+            if !accept_punct(p, "}".to_string()) {
+                loop {
+                    let key = match advance(p) {
+                        Token::TIdent(name) => name,
+                        Token::TStr(s) => s,
+                        Token::TNum(v) => format!("{}", v),
+                        _ => return Err("expected object key".to_string()),
+                    };
+                    let value = if accept_punct(p, ":".to_string()) {
+                        parse_expr(p)?
+                    } else {
+                        Expr::Var(key.clone())
+                    };
+                    fields.push((key, value));
+                    if accept_punct(p, ",".to_string()) {
+                        continue;
+                    }
+                    expect_punct(p, "}".to_string())?;
+                    break;
+                }
+            }
+            Ok(Expr::Object(fields))
+        }
+        _ => Err("unexpected token in expression".to_string()),
     }
 }
 
-pub fn parse_stmt<Arg0>(p: Arg0) {
-    match peek p {
-       TIdent ("const" , "let" , "var") =>
-          drop (advance p);
-          (match advance p {
-            TIdent name =>
-               expect_punct p "=";
-               let value = parse_expr p ;
-               drop (accept_punct p ";");
-               Decl (name, value)
-           , _ => error "expected variable name")
-      , TIdent "return" =>
-          drop (advance p);
-          (match peek p {
-            TPunct ";" , TPunct "}" , TEof =>
-               drop (accept_punct p ";");
-               Return None
-           , _ =>
-               let value = parse_expr p ;
-               drop (accept_punct p ";");
-               Return (Some value))
-      , TIdent "if" =>
-          drop (advance p);
-          expect_punct p "(";
-          let cond = parse_expr p ;
-          expect_punct p ")";
-          let yes = parse_block_or_stmt p ;
-          let no =
-            match peek p {
-             TIdent "else" =>
-                drop (advance p);
-                parse_block_or_stmt p
-            , _ => vec![]
-          ;
-          If (cond, yes, no)
-      , TPunct "{" => Block (parse_block_or_stmt p)
-      , TIdent name
-        if (match p.toks[min (p.i + 1) (Array::length p.toks - 1) as usize] {
-               TPunct ("=" , "+=" , "-=" , "*=" , "/=") => true
-              , _ => false) =>
-          drop (advance p);
-          let op =
-            match advance p { TPunct op => op , _ => error "expected ="
-          ;
-          let value = parse_expr p ;
-          drop (accept_punct p ";");
-          Assign (name, op, value)
-      , _ =>
-          let e = parse_expr p ;
-          drop (accept_punct p ";");
-          Expr_stmt e
-    }
-    }
-    }
-    }
-    }
+pub fn parse_stmts(p: &mut Parser, top: bool) -> Result<Vec<Stmt>, String> {
+    let mut out: Vec<Stmt> = vec![];
+    loop {
+        match peek(p) {
+            Token::TEof => {
+                if top {
+                    return Ok(out);
+                }
+                return Err("unterminated block".to_string());
+            }
+            Token::TPunct(s) if s == "}" => {
+                if top {
+                    return Err("unexpected }".to_string());
+                }
+                return Ok(out);
+            }
+            Token::TPunct(s) if s == ";" => {
+                advance(p);
+            }
+            _ => out.push(parse_stmt(p)?),
+        }
     }
 }
 
-pub fn truthy<Arg0>(__arg: Arg0) {
-    match __arg {
-       crate::message::Null => false
-      , crate::message::Bool b => b
-      , crate::message::Int i => i != 0
-      , crate::message::Float f => f != 0.0 && ! (Float::is_nan f)
-      , crate::message::String s => s != ""
-      , crate::message::Array _ , crate::message::Object _ => true
+pub fn parse_block_or_stmt(p: &mut Parser) -> Result<Vec<Stmt>, String> {
+    if accept_punct(p, "{".to_string()) {
+        let body = parse_stmts(p, false)?;
+        expect_punct(p, "}".to_string())?;
+        Ok(body)
+    } else {
+        Ok(vec![parse_stmt(p)?])
     }
 }
 
-pub fn to_number<Arg0>(__arg: Arg0) {
-    match __arg {
-       crate::message::Int i => float_of_int i
-      , crate::message::Float f => f
-      , crate::message::Bool b => if b { 1.0 } else { 0.0
-      , crate::message::Null => 0.0
-      , crate::message::String s => Option::value (float_of_string_opt (String::trim s)) default:Float::nan
-      , _ => Float::nan
-    }
+pub fn parse_stmt(p: &mut Parser) -> Result<Stmt, String> {
+    match peek(p) {
+        Token::TIdent(name) if name == "const" || name == "let" || name == "var" => {
+            advance(p);
+            match advance(p) {
+                Token::TIdent(var_name) => {
+                    expect_punct(p, "=".to_string())?;
+                    let value = parse_expr(p)?;
+                    accept_punct(p, ";".to_string());
+                    Ok(Stmt::Decl(var_name, value))
+                }
+                _ => Err("expected variable name".to_string()),
+            }
+        }
+        Token::TIdent(name) if name == "return" => {
+            advance(p);
+            match peek(p) {
+                Token::TPunct(s) if s == ";" || s == "}" => {
+                    accept_punct(p, ";".to_string());
+                    Ok(Stmt::Return(None))
+                }
+                Token::TEof => Ok(Stmt::Return(None)),
+                _ => {
+                    let value = parse_expr(p)?;
+                    accept_punct(p, ";".to_string());
+                    Ok(Stmt::Return(Some(value)))
+                }
+            }
+        }
+        Token::TIdent(name) if name == "if" => {
+            advance(p);
+            expect_punct(p, "(".to_string())?;
+            let cond = parse_expr(p)?;
+            expect_punct(p, ")".to_string())?;
+            let yes = parse_block_or_stmt(p)?;
+            let no = match peek(p) {
+                Token::TIdent(n) if n == "else" => {
+                    advance(p);
+                    parse_block_or_stmt(p)?
+                }
+                _ => vec![],
+            };
+            Ok(Stmt::If(cond, yes, no))
+        }
+        Token::TPunct(s) if s == "{" => Ok(Stmt::Block(parse_block_or_stmt(p)?)),
+        Token::TIdent(name) if {
+            let next = std::cmp::min(p.i + 1, (p.toks.len() as i64) - 1);
+            match &p.toks[next as usize] {
+                Token::TPunct(op) => ["=", "+=", "-=", "*=", "/="].contains(&op.as_str()),
+                _ => false,
+            }
+        } =>
+        {
+            advance(p);
+            let op = match advance(p) {
+                Token::TPunct(op) => op,
+                _ => return Err("expected =".to_string()),
+            };
+            let value = parse_expr(p)?;
+            accept_punct(p, ";".to_string());
+            Ok(Stmt::Assign(name, op, value))
+        }
+        _ => {
+            let e = parse_expr(p)?;
+            accept_punct(p, ";".to_string());
+            Ok(Stmt::ExprStmt(e))
+        }
     }
 }
 
-pub fn to_string<Arg0>(__arg: Arg0) {
-    match __arg {
-       crate::message::Null => "null"
-      , crate::message::Bool b => if b { "true" } else { "false"
-      , crate::message::Int i => string_of_int i
-      , crate::message::Float f =>
-          if Float::is_integer f { string_of_int (int_of_float f)
-          } else { string_of_float f
-      , crate::message::String s => s
-      , crate::message::Array items =>
-          String::concat ","
-            (List::map
-               (match __arg { crate::message::Null => "" , v => to_string v)
-               items)
-      , crate::message::Object _ => "[object Object]"
-    }
-    }
-    }
+pub fn truthy(v: Value) -> bool {
+    match v {
+        crate::message::Json::Null => false,
+        crate::message::Json::Bool(b) => b,
+        crate::message::Json::Int(i) => i != 0,
+        crate::message::Json::Float(f) => f != 0.0 && !f.is_nan(),
+        crate::message::Json::String(s) => s != "",
+        crate::message::Json::Array(_) | crate::message::Json::Object(_) => true,
     }
 }
 
-pub fn num_result<Arg0>(f: Arg0) {
-    if Float::is_integer f && Float::abs f < 9.007199254740992e15 {
-        crate::message::Int (int_of_float f)
-      } else { crate::message::Float f
+pub fn to_number(v: Value) -> f64 {
+    match v {
+        crate::message::Json::Int(i) => i as f64,
+        crate::message::Json::Float(f) => f,
+        crate::message::Json::Bool(b) => {
+            if b {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        crate::message::Json::Null => 0.0,
+        crate::message::Json::String(s) => s.trim().parse::<f64>().unwrap_or(f64::NAN),
+        _ => f64::NAN,
+    }
+}
+
+pub fn value_to_string(v: Value) -> String {
+    match v {
+        crate::message::Json::Null => "null".to_string(),
+        crate::message::Json::Bool(b) => {
+            if b {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
+        crate::message::Json::Int(i) => i.to_string(),
+        crate::message::Json::Float(f) => {
+            if f.fract() == 0.0 {
+                (f as i64).to_string()
+            } else {
+                format!("{}", f)
+            }
+        }
+        crate::message::Json::String(s) => s,
+        crate::message::Json::Array(items) => items
+            .into_iter()
+            .map(|item| match item {
+                crate::message::Json::Null => "".to_string(),
+                other => value_to_string(other),
+            })
+            .collect::<Vec<String>>()
+            .join(","),
+        crate::message::Json::Object(_) => "[object Object]".to_string(),
+    }
+}
+
+pub fn num_result(f: f64) -> Value {
+    if f.fract() == 0.0 && f.abs() < 9.007199254740992e15 {
+        crate::message::Json::Int(f as i64)
+    } else {
+        crate::message::Json::Float(f)
     }
 }
 
 pub type Env = std::collections::HashMap<String, Value>;
 
-pub fn eval<Arg1>(env: Env, __arg: Arg1) {
-    match __arg {
-       Lit v => v
-      , Var name => (
-          match Hashtbl::find_opt env name {
-           Some v => v
-          , None => error "ReferenceError: %s is not defined" name)
-      , Member (e, name, optional) => (
-          match eval env e {
-           crate::message::Null =>
-              if optional { crate::message::Null
-              } else { error "TypeError: cannot read properties of null (reading '%s')" name
-          , crate::message::Object fields =>
-              Option::value (List::assoc_opt name fields) default:crate::message::Null
-          , crate::message::Array items if name == "length" =>
-              crate::message::Int (List::length items)
-          , crate::message::String s if name == "length" =>
-              crate::message::Int (String::length s)
-          , _ => crate::message::Null)
-      , Index (e, idx, optional) => (
-          let base = eval env e ;
-          match (base, eval env idx) {
-           crate::message::Null, _ =>
-              if optional { crate::message::Null
-              } else { error "TypeError: cannot read properties of null"
-          , crate::message::Object fields, crate::message::String key =>
-              Option::value (List::assoc_opt key fields) default:crate::message::Null
-          , crate::message::Array items, key => (
-              match int_of_float (to_number key) {
-               i if i >= 0 && i < List::length items => List::nth items i
-              , _ => crate::message::Null)
-          , crate::message::String s, key => (
-              match int_of_float (to_number key) {
-               i if i >= 0 && i < String::length s =>
-                  crate::message::String (String::make 1 s.as_bytes()[i])
-              , _ => crate::message::Null)
-          , _ => crate::message::Null)
-      , Unary ("!", e) => crate::message::Bool (! (truthy (eval env e)))
-      , Unary ("-", e) => num_result (- to_number (eval env e))
-      , Unary ("+", e) => num_result (to_number (eval env e))
-      , Unary ("typeof", e) =>
-          crate::message::String
-            (match eval env e {
-              crate::message::Null => "object"
-             , crate::message::Bool _ => "boolean"
-             , crate::message::Int _ , crate::message::Float _ => "number"
-             , crate::message::String _ => "string"
-             , crate::message::Array _ , crate::message::Object _ => "object")
-      , Unary (op, _) => error "unsupported unary %s" op
-      , Binary ("??", a, b) => (
-          match eval env a { crate::message::Null => eval env b , v => v)
-      , Binary ("||", a, b) =>
-          let v = eval env a ;
-          if truthy v { v } else { eval env b
-      , Binary ("&&", a, b) =>
-          let v = eval env a ;
-          if truthy v { eval env b } else { v
-      , Binary (op, a, b) =>
-          let va = eval env a ; let vb = eval env b ;
-          (match op {
-            "+" => (
-               match (va, vb) {
-                crate::message::String _, _ , _, crate::message::String _ =>
-                   crate::message::String (to_string va + to_string vb)
-               , _ => num_result (to_number va + to_number vb))
-           , "-" => num_result (to_number va - to_number vb)
-           , "*" => num_result (to_number va * to_number vb)
-           , "/" => num_result (to_number va / to_number vb)
-           , "%" => num_result (Float::rem (to_number va) (to_number vb))
-           , "===" , "==" => crate::message::Bool (va == vb)
-           , "!==" , "!=" => crate::message::Bool (va != vb)
-           , "<" => crate::message::Bool (to_number va < to_number vb)
-           , ">" => crate::message::Bool (to_number va > to_number vb)
-           , "<=" => crate::message::Bool (to_number va <= to_number vb)
-           , ">=" => crate::message::Bool (to_number va >= to_number vb)
-           , _ => error "unsupported operator %s" op)
-      , Ternary (cond, yes, no) =>
-          if truthy (eval env cond) { eval env yes } else { eval env no
-      , Object fields =>
-          crate::message::Object (List::map (|k, e| (k, eval env e)) fields)
-      , Array items => crate::message::Array (List::map (eval env) items)
-      , Template parts =>
-          crate::message::String
-            (String::concat ""
-               (List::map
-                  (|lit, e|
-                    lit
-                    + match e {
-                       None => ""
-                      , Some e => to_string (eval env e))
-                  parts))
-      , Call (callee, args) => eval_call env callee args
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-}
-
-pub fn eval_call<Arg0, Arg1, Arg2>(env: Arg0, callee: Arg1, args: Arg2) {
-    let argv = List::map (eval env) args ;
-      let num = |i|
-        match List::nth_opt argv i {
-         Some v => to_number v
-        , None => Float::nan
-      ;
-      match callee {
-       Member (Var "Math", name, _) =>
-          num_result
-            (match name {
-              "max" => List::fold_left max Float::neg_infinity (List::map to_number argv)
-             , "min" => List::fold_left min Float::infinity (List::map to_number argv)
-             , "floor" => Float::floor (num 0)
-             , "ceil" => Float::ceil (num 0)
-             , "round" => Float::round (num 0)
-             , "abs" => Float::abs (num 0)
-             , _ => error "Math.%s is not supported in automation code" name)
-      , Member (Var "JSON", "stringify", _) =>
-          crate::message::String
-            (match argv {
-              v /*RT-TODO: cons*/ , _ => crate::json::to_string (json_of_value v)
-             , [] => "undefined")
-      , Member (Var "JSON", "parse", _) => (
-          match argv {
-           crate::message::String s /*RT-TODO: cons*/ , _ => (
-              match crate::json::parse s {
-               Ok json => value_of_json json
-              , Err e => error "JSON.parse: %s" e.crate::json::message)
-          , _ => error "JSON.parse expects a string")
-      , Var "String" =>
-          crate::message::String (match argv { v /*RT-TODO: cons*/ , _ => to_string v , [] => "")
-      , Var "Number" => num_result (num 0)
-      , Var "Boolean" =>
-          crate::message::Bool (match argv { v /*RT-TODO: cons*/ , _ => truthy v , [] => false)
-      , _ =>
-          error
-            "function calls are not supported in automation code (only \
-         Math/JSON/String/Number/Boolean)"
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-}
-
-pub fn json_of_value<Arg0>(__arg: Arg0) {
-    match __arg {
-       crate::message::Null => crate::json::Null
-      , crate::message::Bool b => crate::json::Bool b
-      , crate::message::Int i => crate::json::Number (string_of_int i)
-      , crate::message::Float f => crate::json::Number (string_of_float f)
-      , crate::message::String s => crate::json::String s
-      , crate::message::Array items => crate::json::Array (List::map json_of_value items)
-      , crate::message::Object fields =>
-          crate::json::Object (List::map (|k, v| (k, json_of_value v)) fields)
-    }
-}
-
-pub fn value_of_json<Arg0>(__arg: Arg0) {
-    match __arg {
-       crate::json::Null => crate::message::Null
-      , crate::json::Bool b => crate::message::Bool b
-      , crate::json::Number n => (
-          match int_of_string_opt n {
-           Some i => crate::message::Int i
-          , None => crate::message::Float (Option::value (float_of_string_opt n) default:0.0))
-      , crate::json::String s => crate::message::String s
-      , crate::json::Array items => crate::message::Array (List::map value_of_json items)
-      , crate::json::Object fields =>
-          crate::message::Object (List::map (|k, v| (k, value_of_json v)) fields)
-    }
-    }
-}
-
-// OCaml exception Return_value of value; per contract raises become Result<_, String>
-// with the verbatim name "Return_value" (panic! at raise sites in copy phase).
-pub fn return_value_error(value: Value) -> String { format!("Return_value: {:?}", value) }
-
-pub fn exec<Arg0, Arg1>(env: Arg0, __arg: Arg1) {
-    match __arg {
-       [] => ()
-      , Decl (name, e) /*RT-TODO: cons*/ , rest =>
-          Hashtbl::replace env name (eval env e);
-          exec env rest
-      , Assign (name, op, e) /*RT-TODO: cons*/ , rest =>
-          let value =
-            if op == "=" { eval env e
+pub fn eval(env: &Env, e: Expr) -> Result<Value, String> {
+    match e {
+        Expr::Lit(v) => Ok(v),
+        Expr::Var(name) => match env.get(&name) {
+            Some(v) => Ok(v.clone()),
+            None => Err(format!("ReferenceError: {} is not defined", name)),
+        },
+        Expr::Member(inner, name, optional) => match eval(env, *inner)? {
+            crate::message::Json::Null => {
+                if optional {
+                    Ok(crate::message::Json::Null)
+                } else {
+                    Err(format!(
+                        "TypeError: cannot read properties of null (reading '{}')",
+                        name
+                    ))
+                }
+            }
+            crate::message::Json::Object(fields) => Ok(fields
+                .into_iter()
+                .find_map(|(k, v)| if k == name { Some(v) } else { None })
+                .unwrap_or(crate::message::Json::Null)),
+            crate::message::Json::Array(items) if name == "length" => {
+                Ok(crate::message::Json::Int(items.len() as i64))
+            }
+            crate::message::Json::String(s) if name == "length" => {
+                Ok(crate::message::Json::Int(s.len() as i64))
+            }
+            _ => Ok(crate::message::Json::Null),
+        },
+        Expr::Index(inner, idx, optional) => {
+            let base = eval(env, *inner)?;
+            let key = eval(env, *idx)?;
+            match (base, key) {
+                (crate::message::Json::Null, _) => {
+                    if optional {
+                        Ok(crate::message::Json::Null)
+                    } else {
+                        Err("TypeError: cannot read properties of null".to_string())
+                    }
+                }
+                (crate::message::Json::Object(fields), crate::message::Json::String(key)) => {
+                    Ok(fields
+                        .into_iter()
+                        .find_map(|(k, v)| if k == key { Some(v) } else { None })
+                        .unwrap_or(crate::message::Json::Null))
+                }
+                (crate::message::Json::Array(items), key) => {
+                    let i = to_number(key) as i64;
+                    if i >= 0 && i < (items.len() as i64) {
+                        Ok(items[i as usize].clone())
+                    } else {
+                        Ok(crate::message::Json::Null)
+                    }
+                }
+                (crate::message::Json::String(s), key) => {
+                    let i = to_number(key) as i64;
+                    if i >= 0 && i < (s.len() as i64) {
+                        Ok(crate::message::Json::String(
+                            (s.as_bytes()[i as usize] as char).to_string(),
+                        ))
+                    } else {
+                        Ok(crate::message::Json::Null)
+                    }
+                }
+                _ => Ok(crate::message::Json::Null),
+            }
+        }
+        Expr::Unary(op, inner) => match op.as_str() {
+            "!" => Ok(crate::message::Json::Bool(!truthy(eval(env, *inner)?))),
+            "-" => Ok(num_result(-to_number(eval(env, *inner)?))),
+            "+" => Ok(num_result(to_number(eval(env, *inner)?))),
+            "typeof" => Ok(crate::message::Json::String(
+                match eval(env, *inner)? {
+                    crate::message::Json::Null => "object",
+                    crate::message::Json::Bool(_) => "boolean",
+                    crate::message::Json::Int(_) | crate::message::Json::Float(_) => "number",
+                    crate::message::Json::String(_) => "string",
+                    crate::message::Json::Array(_) | crate::message::Json::Object(_) => "object",
+                }
+                .to_string(),
+            )),
+            _ => Err(format!("unsupported unary {}", op)),
+        },
+        Expr::Binary(op, a, b) => match op.as_str() {
+            "??" => match eval(env, *a)? {
+                crate::message::Json::Null => eval(env, *b),
+                v => Ok(v),
+            },
+            "||" => {
+                let v = eval(env, *a)?;
+                if truthy(v.clone()) {
+                    Ok(v)
+                } else {
+                    eval(env, *b)
+                }
+            }
+            "&&" => {
+                let v = eval(env, *a)?;
+                if truthy(v.clone()) {
+                    eval(env, *b)
+                } else {
+                    Ok(v)
+                }
+            }
+            _ => {
+                let va = eval(env, *a)?;
+                let vb = eval(env, *b)?;
+                match op.as_str() {
+                    "+" => match (&va, &vb) {
+                        (crate::message::Json::String(_), _)
+                        | (_, crate::message::Json::String(_)) => Ok(
+                            crate::message::Json::String(
+                                value_to_string(va) + &value_to_string(vb),
+                            ),
+                        ),
+                        _ => Ok(num_result(to_number(va) + to_number(vb))),
+                    },
+                    "-" => Ok(num_result(to_number(va) - to_number(vb))),
+                    "*" => Ok(num_result(to_number(va) * to_number(vb))),
+                    "/" => Ok(num_result(to_number(va) / to_number(vb))),
+                    "%" => Ok(num_result(to_number(va) % to_number(vb))),
+                    "===" | "==" => Ok(crate::message::Json::Bool(va == vb)),
+                    "!==" | "!=" => Ok(crate::message::Json::Bool(va != vb)),
+                    "<" => Ok(crate::message::Json::Bool(to_number(va) < to_number(vb))),
+                    ">" => Ok(crate::message::Json::Bool(to_number(va) > to_number(vb))),
+                    "<=" => Ok(crate::message::Json::Bool(to_number(va) <= to_number(vb))),
+                    ">=" => Ok(crate::message::Json::Bool(to_number(va) >= to_number(vb))),
+                    _ => Err(format!("unsupported operator {}", op)),
+                }
+            }
+        },
+        Expr::Ternary(cond, yes, no) => {
+            if truthy(eval(env, *cond)?) {
+                eval(env, *yes)
             } else {
-              let current =
-                Option::value (Hashtbl::find_opt env name) default:crate::message::Null
-              ;
-              eval env
-                (Binary (String::sub op 0 1, Lit current, e))
-          ;
-          Hashtbl::replace env name value;
-          exec env rest
-      , Return e /*RT-TODO: cons*/ , _ =>
-          panic!
-            (Return_value
-               (match e { Some e => eval env e , None => crate::message::Null))
-      , If (cond, yes, no) /*RT-TODO: cons*/ , rest =>
-          exec env (if truthy (eval env cond) { yes } else { no);
-          exec env rest
-      , Expr_stmt e /*RT-TODO: cons*/ , rest =>
-          drop (eval env e);
-          exec env rest
-      , Block body /*RT-TODO: cons*/ , rest =>
-          exec env body;
-          exec env rest
+                eval(env, *no)
+            }
+        }
+        Expr::Object(fields) => {
+            let mut out: Vec<(String, Value)> = vec![];
+            for (k, e) in fields {
+                out.push((k, eval(env, e)?));
+            }
+            Ok(crate::message::Json::Object(out))
+        }
+        Expr::Array(items) => {
+            let mut out: Vec<Value> = vec![];
+            for item in items {
+                out.push(eval(env, item)?);
+            }
+            Ok(crate::message::Json::Array(out))
+        }
+        Expr::Template(parts) => {
+            let mut out = String::new();
+            for (lit, e) in parts {
+                out.push_str(&lit);
+                if let Some(e) = e {
+                    out.push_str(&value_to_string(eval(env, e)?));
+                }
+            }
+            Ok(crate::message::Json::String(out))
+        }
+        Expr::Call(callee, args) => eval_call(env, *callee, args),
     }
+}
+
+pub fn eval_call(env: &Env, callee: Expr, args: Vec<Expr>) -> Result<Value, String> {
+    let mut argv: Vec<Value> = vec![];
+    for arg in args {
+        argv.push(eval(env, arg)?);
     }
+    let num = |argv: &Vec<Value>, i: usize| -> f64 {
+        match argv.get(i) {
+            Some(v) => to_number(v.clone()),
+            None => f64::NAN,
+        }
+    };
+    match callee {
+        Expr::Member(inner, name, _) => match *inner {
+            Expr::Var(ns) if ns == "Math" => Ok(num_result(match name.as_str() {
+                "max" => argv
+                    .iter()
+                    .map(|v| to_number(v.clone()))
+                    .fold(f64::NEG_INFINITY, f64::max),
+                "min" => argv
+                    .iter()
+                    .map(|v| to_number(v.clone()))
+                    .fold(f64::INFINITY, f64::min),
+                "floor" => num(&argv, 0).floor(),
+                "ceil" => num(&argv, 0).ceil(),
+                "round" => num(&argv, 0).round(),
+                "abs" => num(&argv, 0).abs(),
+                _ => {
+                    return Err(format!(
+                        "Math.{} is not supported in automation code",
+                        name
+                    ))
+                }
+            })),
+            Expr::Var(ns) if ns == "JSON" && name == "stringify" => {
+                Ok(crate::message::Json::String(match argv.into_iter().next() {
+                    Some(v) => crate::json::to_string(json_of_value(v)),
+                    None => "undefined".to_string(),
+                }))
+            }
+            Expr::Var(ns) if ns == "JSON" && name == "parse" => {
+                match argv.into_iter().next() {
+                    Some(crate::message::Json::String(s)) => match crate::json::parse(s) {
+                        Ok(json) => Ok(value_of_json(json)),
+                        Err(e) => Err(format!("JSON.parse: {}", e.message)),
+                    },
+                    _ => Err("JSON.parse expects a string".to_string()),
+                }
+            }
+            _ => Err(
+                "function calls are not supported in automation code (only Math/JSON/String/Number/Boolean)"
+                    .to_string(),
+            ),
+        },
+        Expr::Var(name) if name == "String" => Ok(crate::message::Json::String(
+            match argv.into_iter().next() {
+                Some(v) => value_to_string(v),
+                None => "".to_string(),
+            },
+        )),
+        Expr::Var(name) if name == "Number" => Ok(num_result(num(&argv, 0))),
+        Expr::Var(name) if name == "Boolean" => Ok(crate::message::Json::Bool(
+            match argv.into_iter().next() {
+                Some(v) => truthy(v),
+                None => false,
+            },
+        )),
+        _ => Err(
+            "function calls are not supported in automation code (only Math/JSON/String/Number/Boolean)"
+                .to_string(),
+        ),
     }
+}
+
+pub fn json_of_value(v: Value) -> crate::json::Json {
+    match v {
+        crate::message::Json::Null => crate::json::Json::Null,
+        crate::message::Json::Bool(b) => crate::json::Json::Bool(b),
+        crate::message::Json::Int(i) => crate::json::Json::Number(i.to_string()),
+        crate::message::Json::Float(f) => crate::json::Json::Number(format!("{}", f)),
+        crate::message::Json::String(s) => crate::json::Json::String(s),
+        crate::message::Json::Array(items) => {
+            crate::json::Json::Array(items.into_iter().map(json_of_value).collect())
+        }
+        crate::message::Json::Object(fields) => crate::json::Json::Object(
+            fields.into_iter().map(|(k, v)| (k, json_of_value(v))).collect(),
+        ),
     }
+}
+
+pub fn value_of_json(v: crate::json::Json) -> Value {
+    match v {
+        crate::json::Json::Null => crate::message::Json::Null,
+        crate::json::Json::Bool(b) => crate::message::Json::Bool(b),
+        crate::json::Json::Number(n) => match n.parse::<i64>() {
+            Ok(i) => crate::message::Json::Int(i),
+            Err(_) => crate::message::Json::Float(n.parse::<f64>().unwrap_or(0.0)),
+        },
+        crate::json::Json::String(s) => crate::message::Json::String(s),
+        crate::json::Json::Array(items) => {
+            crate::message::Json::Array(items.into_iter().map(value_of_json).collect())
+        }
+        crate::json::Json::Object(fields) => crate::message::Json::Object(
+            fields.into_iter().map(|(k, v)| (k, value_of_json(v))).collect(),
+        ),
+    }
+}
+
+// Returns Some(value) on Return, None on falling off the end.
+pub fn exec(env: &mut Env, stmts: Vec<Stmt>) -> Result<Option<Value>, String> {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Decl(name, e) => {
+                let v = eval(env, e)?;
+                env.insert(name, v);
+            }
+            Stmt::Assign(name, op, e) => {
+                let value = if op == "=" {
+                    eval(env, e)?
+                } else {
+                    let current = env
+                        .get(&name)
+                        .cloned()
+                        .unwrap_or(crate::message::Json::Null);
+                    eval(
+                        env,
+                        Expr::Binary(
+                            op[0..1].to_string(),
+                            Box::new(Expr::Lit(current)),
+                            Box::new(e),
+                        ),
+                    )?
+                };
+                env.insert(name, value);
+            }
+            Stmt::Return(e) => {
+                return Ok(Some(match e {
+                    Some(e) => eval(env, e)?,
+                    None => crate::message::Json::Null,
+                }));
+            }
+            Stmt::If(cond, yes, no) => {
+                let branch = if truthy(eval(env, cond)?) { yes } else { no };
+                if let Some(v) = exec(env, branch)? {
+                    return Ok(Some(v));
+                }
+            }
+            Stmt::ExprStmt(e) => {
+                eval(env, e)?;
+            }
+            Stmt::Block(body) => {
+                if let Some(v) = exec(env, body)? {
+                    return Ok(Some(v));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 // [input] is bound as the [input] variable, matching the
-//   automation code contract.
-// RT-TODO: try/catch -> Result match: OCaml arms are
-//   Return_value v -> Ok v (inner), Js_error message ->
-//   Err message, Stack_overflow ->
-//   Err "automation code: stack overflow" (outer). They land
-//   when exec/eval raise sites become Result-shaped instead
-//   of panic! (see return_value_error / js_error_error).
+// automation code contract.
 pub fn eval_program(input: Value, code: String) -> Result<Value, String> {
-    let parser = Parser { toks: lex(code), i: 0 };
-    let stmts = parse_stmts(parser, true);
-    let mut env = Env::new();
+    let mut parser = Parser { toks: lex(code)?, i: 0 };
+    let stmts = parse_stmts(&mut parser, true)?;
+    let mut env: Env = std::collections::HashMap::new();
     env.insert("input".to_string(), input);
-    exec(env, stmts);
-    Ok(crate::message::Json::Null)
+    match exec(&mut env, stmts)? {
+        Some(v) => Ok(v),
+        None => Ok(crate::message::Json::Null),
+    }
 }

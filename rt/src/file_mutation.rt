@@ -9,91 +9,116 @@
 // thread is counted (a formatter or nested tool call on the same
 // file must not self-deadlock).
 
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+#[derive(Drop)]
 pub struct Entry {
-    pub mutex: crate::mutex::Mutex,
-    pub owner: i64,
-    pub depth: i64,
+    // (owner, depth); owner is None when free. The entry mutex is
+    // represented by this state plus the condition variable, so no
+    // guard has to be held across the acquire/release statements.
+    pub state: Mutex<(Option<std::thread::ThreadId>, i64)>,
+    pub cond: Condvar,
 }
 
-pub fn locks<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_, entry)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
- crate::hashtbl::create(64)
+fn locks() -> &'static Mutex<HashMap<String, Arc<Entry>>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<Entry>>>> = OnceLock::new();
+    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub fn locks_mutex() {
- crate::mutex::create(())
-} // RT-TODO: value binding, call-site shape
-
-pub fn key_of<T0>(path: T0) {
-  let absolute =
-    if crate::filename::is_relative(path) { crate::filename::concat((crate::sys::getcwd(())), path)
-    } else { path
-  ;
-  // Normalize "." and ".." lexically so different spellings of the
-// same file share one lock (FileAccess.key).
-  let parts = crate::string::split_on_char('/', absolute) ;
-  let /*RT-TODO rec*/ go acc = match arg0 {
-    Vec::new() => crate::list::rev(acc),
-    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest,
-    ".." /*RT-TODO cons*/ :: rest => (
-        match acc { [_, tail @ ..] => go tail rest, Vec::new() => go Vec::new() rest), }
-    [part, rest @ ..] => go (part /*RT-TODO cons*/ :: acc) rest,
-  }
-  ;
-  "/"  /*RT-TODO concat*/ +  crate::string::concat("/", (go Vec::new() parts))
-}
-
-}
-pub fn entry_of<T0>(key: T0) {
-  crate::mutex::lock(locks_mutex);
-  let entry =
-    match crate::hashtbl::find_opt(locks, key) {
-    Some(entry) => entry,
-    None =>
-        let entry = { mutex:  crate::mutex::create(()), owner:  -1, depth:  0 } ;
-        crate::hashtbl::replace(locks, key, entry);
-        entry,
+pub fn key_of(path: &str) -> String {
+    let absolute = if std::path::Path::new(path).is_relative() {
+        let cwd = std::env::current_dir()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        std::path::Path::new(&cwd)
+            .join(path)
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        path.to_string()
+    };
+    // Normalize "." and ".." lexically so different spellings of the
+    // same file share one lock (FileAccess.key).
+    let mut acc: Vec<&str> = Vec::new();
+    for part in absolute.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                acc.pop();
+            }
+            part => acc.push(part),
+        }
     }
-  ;
-  crate::mutex::unlock(locks_mutex);
-  entry
+    format!("/{}", acc.join("/"))
 }
 
-pub fn acquire<T0>(entry: T0) {
-  let self = crate::thread::id((crate::thread::self(()))) ;
-  crate::mutex::lock(locks_mutex);
-  let mine = entry.owner = self ;
-  if mine { entry.depth = entry.depth + 1;
-  crate::mutex::unlock(locks_mutex);
-  if !mine { (
-    crate::mutex::lock(entry.mutex);
-    crate::mutex::lock(locks_mutex);
-    entry.owner = self;
-    entry.depth = 1;
-    crate::mutex::unlock(locks_mutex))
+pub fn entry_of(key: String) -> Arc<Entry> {
+    let mut table = locks().lock();
+    match table.get(&key) {
+        Some(entry) => entry.clone(),
+        None => {
+            let entry = Arc::new(Entry {
+                state: Mutex::new((None, 0)),
+                cond: Condvar::new(),
+            });
+            table.insert(key, entry.clone());
+            entry
+        }
+    }
 }
 
-}}
-pub fn release<T0>(entry: T0) {
-  crate::mutex::lock(locks_mutex);
-  entry.depth = entry.depth - 1;
-  let done_ = entry.depth <= 0 ;
-  if done_ { entry.owner = -1;
-  crate::mutex::unlock(locks_mutex);
-  if done_ { crate::mutex::unlock(entry.mutex)
+pub fn acquire(entry: &Entry) {
+    let self_id = std::thread::current().id();
+    let mut state = entry.state.lock();
+    loop {
+        match state.0 {
+            None => {
+                state.0 = Some(self_id);
+                state.1 = 1;
+                return;
+            }
+            Some(owner) if owner == self_id => {
+                state.1 += 1;
+                return;
+            }
+            Some(_) => {
+                state = entry.cond.wait(state);
+            }
+        }
+    }
 }
 
-}}
-pub fn with_lock<T0, T1>(paths: T0, f: T1) {
-  let keys =
-    paths |> crate::list::map(key_of) |> crate::list::sort_uniq(crate)::string::compare
-  ;
-  let entries = crate::list::map(entry_of, keys) ;
-  crate::list::iter(acquire, entries);
-  crate::fun::protect
-    , (|| crate::list::iter(release, (crate::list::rev(entries))))
-    f
+pub fn release(entry: &Entry) {
+    let mut state = entry.state.lock();
+    state.1 -= 1;
+    if state.1 <= 0 {
+        state.0 = None;
+        state.1 = 0;
+        entry.cond.notify_all();
+    }
 }
 
-pub fn with_path<T0, T1>(path: T0, f: T1) {
- with_lock [ path ] f
+pub fn with_lock<T: Drop, F: FnOnce() -> T + Drop>(paths: Vec<String>, f: F) -> T {
+    let mut keys: Vec<String> = paths.iter().map(|path| key_of(path)).collect();
+    keys.sort();
+    keys.dedup();
+    let entries: Vec<Arc<Entry>> = keys.into_iter().map(entry_of).collect();
+    for entry in &entries {
+        acquire(entry);
+    }
+    // Fun.protect: release in reverse order even when f panics.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    for entry in entries.iter().rev() {
+        release(entry);
+    }
+    match result {
+        Ok(value) => value,
+        Err(e) => std::panic::resume_unwind(e),
+    }
+}
+
+pub fn with_path<T: Drop, F: FnOnce() -> T + Drop>(path: &str, f: F) -> T {
+    with_lock(vec![path.to_string()], f)
 }

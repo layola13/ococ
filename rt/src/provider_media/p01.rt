@@ -16,7 +16,7 @@ use crate::json::Json;
 // spellings); parse::<f64/i64> stands in throughout this module.
 // Printf "%g" is approximated by fmt_g (6 significant digits).
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Kind {
     Image,
     Speech,
@@ -35,7 +35,7 @@ pub fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Route {
     pub id: String,
     pub name: String,
@@ -198,7 +198,7 @@ pub fn path_of(route: &Route, model: &str, voice: &str, edit: bool) -> String {
 
 // ---------- errors ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
     pub operation: String,
     pub message: String,
@@ -206,14 +206,14 @@ pub struct Error {
 
 /* route.unsupported (route/media-protocol.ts) carries the message
    verbatim; callers include the route name as the original does. */
-pub fn unsupported<T>(_route: &Route, operation: &str, message: String) -> Result<T, Error> {
+pub fn unsupported< T: Drop>(_route: &Route, operation: &str, message: String) -> Result<T, Error> {
     Err(Error {
         operation: operation.to_string(),
         message,
     })
 }
 
-pub fn invalid<T>(_route: &Route, message: &str) -> Result<T, Error> {
+pub fn invalid< T: Drop>(_route: &Route, message: &str) -> Result<T, Error> {
     Err(Error {
         operation: "media.invalid".to_string(),
         message: message.to_string(),
@@ -300,9 +300,9 @@ pub(crate) fn assoc<'a>(fields: &'a [(String, Json)], key: &str) -> Option<&'a J
         .map(|(_, value)| value)
 }
 
-pub(crate) fn find_str<'a>(json: &'a Json, key: &str) -> Option<&'a str> {
-    match crate::json::find(key, json) {
-        Some(Json::String(s)) => Some(s.as_str()),
+pub(crate) fn find_str(json: &Json, key: &str) -> Option<String> {
+    match crate::json::find(key.to_string(), json.clone()) {
+        Some(Json::String(s)) => Some(s),
         _ => None,
     }
 }
@@ -341,19 +341,19 @@ pub fn merge_native(body: Json, native: Option<Json>) -> Json {
 
 // ---------- image sizing (utils/image-sizing.ts) ----------
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct Size {
     pub width: i64,
     pub height: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Shape {
     pub aspect: Option<String>,
     pub resolution: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Limits {
     pub multiple: i64,
     pub min_edge: Option<i64>,
@@ -559,7 +559,7 @@ pub fn exact(
 
 // ---------- images ----------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ImageRequest {
     pub model: String,
     pub prompt: String,
@@ -669,7 +669,7 @@ pub fn one_per_request(
    dall-e/gpt-image-1/chatgpt-image, free limits for later gpt-image,
    pass-through multiple for gateway models. JSON edits carry
    images/mask references; inline bytes upload multipart (caller). */
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum OpenaiSizes {
     Fixed(Vec<Size>),
     Limits(Limits),
@@ -736,18 +736,18 @@ pub fn image_mask(r: &ImageRequest) -> Option<String> {
             Some(Json::String(m)) => Some(m.clone()),
             Some(asset @ Json::Object(_)) => {
                 match (
-                    crate::json::find("data", asset),
-                    crate::json::find("url", asset),
-                    crate::json::find("uri", asset),
+                    crate::json::find("data".to_string(), asset.clone()),
+                    crate::json::find("url".to_string(), asset.clone()),
+                    crate::json::find("uri".to_string(), asset.clone()),
                 ) {
                     (Some(Json::String(data)), _, _) => {
                         let mime = match (
-                            crate::json::find("mime", asset),
-                            crate::json::find("mediaType", asset),
+                            crate::json::find("mime".to_string(), asset.clone()),
+                            crate::json::find("mediaType".to_string(), asset.clone()),
                         ) {
-                            (Some(Json::String(mime)), _) => mime.as_str(),
-                            (_, Some(Json::String(mime))) => mime.as_str(),
-                            _ => "image/png",
+                            (Some(Json::String(mime)), _) => mime,
+                            (_, Some(Json::String(mime))) => mime,
+                            _ => "image/png".to_string(),
                         };
                         Some(format!("data:{};base64,{}", mime, data))
                     }
@@ -767,7 +767,7 @@ pub fn image_mask(r: &ImageRequest) -> Option<String> {
    https://chatgpt.com/, providers/openai.ts) rejects multipart, so
    edits go as JSON; every other host uploads owned bytes multipart
    and sends references as JSON. */
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum OpenaiImageInput {
     Edits,
     JsonEdits,

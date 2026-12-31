@@ -42,10 +42,10 @@ pub fn diff_mouse_hit(state: super::State, kind: super::TermMouseKind, x: i64, y
         //       rows (diff_panel_lines geometry)
         let tree_help_bound = crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()) != vec![];
         let tree_visible = crate::tui_feature::diff_tree_visible_rows(h - strip, tree_help_bound);
-        let tree_scroll = (0).max((state.diff_tree_scroll).min((0).max((tree_rows.len() as i64) - tree_visible)));
+        let tree_scroll = (0i64).max((state.diff_tree_scroll).min((0i64).max((tree_rows.len() as i64) - tree_visible)));
         let (body, file_anchors, _) = super::diff_body(pane_w, state);
-        let max_scroll = (0).max((body.len() as i64) - view_height);
-        let scroll = (0).max((state.diff_scroll).min(max_scroll));
+        let max_scroll = (0i64).max((body.len() as i64) - view_height);
+        let scroll = (0i64).max((state.diff_scroll).min(max_scroll));
         let plain_click = kind == super::TermMouseKind::Release
             && (match state.mouse_press { Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1, None => false });
         let in_pane = x >= pane_x && x < pane_x + pane_w;
@@ -62,8 +62,8 @@ pub fn diff_mouse_hit(state: super::State, kind: super::TermMouseKind, x: i64, y
                     super::TermMouseKind::Press(super::PressKind::Scroll(_)) => Some(super::DiffMouseHit::Diff_noop),
                     _ => {
                         let menu_w = (19).min(w);
-                        let left = (0).max((menu_x).min((0).max(w - menu_w)));
-                        let top = (0).max((menu_y).min((0).max(h - 1)));
+                        let left = (0i64).max((menu_x).min((0i64).max(w - menu_w)));
+                        let top = (0i64).max((menu_y).min((0i64).max(h - 1)));
                         if x >= left && x < left + menu_w && y == top {
                             Some(super::DiffMouseHit::Diff_menu_row)
                         } else {
@@ -170,7 +170,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
                                             && (match state.diff_previews.iter()
                         .find(|(__k, _)| *__k == file.file)
                             .map(|(_, __v)| __v.clone()) {
-                                            Some(crate::tui_feature::Diff_preview_ready(_)) => true,
+                                            Some(crate::tui_feature::DiffPreview::Diff_preview_ready(_)) => true,
                                             _ => false,
                                         })
                                             && line >= anchor + 3
@@ -201,9 +201,9 @@ pub struct PromptMouseGeom {
 
 pub fn prompt_mouse_geometry(state: super::State) -> Option<PromptMouseGeom> {
     if state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some() || state.find_open
-        || super::visible_form(state) != None
+        || super::visible_form(state).is_some()
         || super::awaiting_visible_permission(state)
-        || super::location_unavailable(state) != None
+        || super::location_unavailable(state).is_some()
         || super::composer_visible(state) {
         None
     } else {
@@ -235,7 +235,7 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<PromptMouseGeom> {
         let strip_rows = if state.find_open && !home {
             0
         } else {
-            super::draft_strip_rows(state, (0).max(prompt_width - 1 - 2 * padding), super::height(state))
+            super::draft_strip_rows(state, (0i64).max(prompt_width - 1 - 2 * padding), super::height(state))
         };
         let (row, excess) = if home {
             let logo = if super::height(state) < 12 {
@@ -248,14 +248,14 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<PromptMouseGeom> {
                     state.screens.update_remote,
                     state.screens.update_state,
                 ) {
-                    Some(notification) => if crate::tui_feature::update_notification_text(notification) != None { 1 } else { 0 },
+                    Some(notification) => if crate::tui_feature::update_notification_text(notification).is_some() { 1 } else { 0 },
                     None => 0,
                 }
             };
             let slot_lines = if super::builtin_disabled(state, "opencode.home.footer".to_string()) {
                 (super::slot_compose(state, "home.footer".to_string(), vec![]).len() as i64)
             } else {
-                (0).max((super::slot_compose(state, "home.footer".to_string(), vec!["".to_string()]).len() as i64) - 1)
+                (0i64).max((super::slot_compose(state, "home.footer".to_string(), vec!["".to_string()]).len() as i64) - 1)
             };
             let block =
                 logo + 2 + update_rows + composer + shown + 4 + strip_rows + footer_rows + (if state.reply_target.is_some() { 2 } else { 0 });
@@ -264,18 +264,18 @@ pub fn prompt_mouse_geometry(state: super::State) -> Option<PromptMouseGeom> {
             } else if super::height(state) >= 16 && super::width(state) >= 44 {
                 3
             } else if super::height(state) >= 14 && super::width(state) >= 44 { 1 } else { 0 };
-            let avail = (0).max(body_height - home_footer_rows - slot_lines);
-            let slack = (0).max(avail - block);
+            let avail = (0i64).max(body_height - home_footer_rows - slot_lines);
+            let slack = (0i64).max(avail - block);
             let top = (slack).min(if slack <= 3 { slack } else { (slack - 2) / 2 + 3 });
             let total = top + block + slack - top + slot_lines + home_footer_rows;
             (
                 strip + top + logo + 2 + update_rows + composer + (if state.reply_target.is_some() { 2 } else { 0 }) + strip_rows + 1 + visible_index,
-                (0).max(total - body_height),
+                (0i64).max(total - body_height),
             )
         } else {
             let composer_top = (super::slot_compose(state, "session.composer.top".to_string(), vec![]).len() as i64);
             let bottom = composer_top + composer + shown + 4 + strip_rows + footer_rows + 1;
-            (super::height(state) - 5 - footer_rows - (shown - 1 - visible_index), (0).max(bottom - body_height))
+            (super::height(state) - 5 - footer_rows - (shown - 1 - visible_index), (0i64).max(bottom - body_height))
         };
         let cursor_row = row + app_shift - excess;
         let text_y = cursor_row - visible_index;
@@ -299,9 +299,9 @@ pub fn prompt_offset_at(geom: PromptMouseGeom, state: super::State, x: i64, y: i
     let text = state.input.text;
     let ranges = crate::tui_util::wrap_rows(inner, text);
     let ranges = if ranges.is_empty() { vec![(0, 0)] } else { ranges };
-    let row = ((ranges.len() as i64) - 1).min((0).max(geom.pm_visual.pv_start + y - geom.pm_text_y));
+    let row = ((ranges.len() as i64) - 1).min((0i64).max(geom.pm_visual.pv_start + y - geom.pm_text_y));
     let (row_lo, row_hi) = ranges[row as usize].clone();
-    let col = (0).max((inner).min(x - geom.pm_text_x));
+    let col = (0i64).max((inner).min(x - geom.pm_text_x));
     // RT-TODO: recursive local fn walk as closure; recursion needs a fn item or fixpoint in compile phase
     let walk = |pos, cell| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
@@ -325,7 +325,7 @@ pub fn draft_strip_geometry(state: super::State) -> Option<(i64, i64, super::Dra
         None => None,
         Some(geom) => {
             let padding = super::narrow_pad(super::width(state));
-            let inner = (0).max(geom.pm_width - 1 - 2 * padding);
+            let inner = (0i64).max(geom.pm_width - 1 - 2 * padding);
             match super::draft_strip(state, inner, super::height(state)) {
                 None => None,
                 Some(strip) =>
@@ -363,7 +363,7 @@ pub fn autocomplete_mouse_row(state: super::State, x: i64, y: i64) -> Option<i64
         (Some(ac), Some(geom)) if !ac.options.is_empty() => {
             let total = (ac.options.len() as i64);
             let strip = if super::layout(state).tabs_horizontal { 1 } else { 0 };
-            let max_rows = (0).max(geom.pm_box_y - strip);
+            let max_rows = (0i64).max(geom.pm_box_y - strip);
             let size = (1).max((10).min((max_rows).min(total)));
             let start = super::autocomplete_window_start(state, ac, total, size);
             if x >= geom.pm_box_x && x < geom.pm_box_x + geom.pm_width && y >= geom.pm_box_y - size && y < geom.pm_box_y {
@@ -380,7 +380,7 @@ pub fn autocomplete_mouse_row(state: super::State, x: i64, y: i64) -> Option<i64
 //   selection behaviors) as byte-offset ranges in the draft.
 pub fn editor_span_at(text: String, offset: i64, behavior: &'static str) -> Option<(i64, i64)> {
     let n = (text.len() as i64);
-    let offset = (0).max((n).min(offset));
+    let offset = (0i64).max((n).min(offset));
     match behavior {
         "Line" => {
             let lo = match text.as_bytes()[..=offset - 1 as usize].iter().rposition(|__rt_b| *__rt_b == b'\n')
@@ -499,15 +499,15 @@ pub fn location_hit(state: super::State, x: i64, y: i64) -> bool {
                 crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled, ..state.sidebar },
                 x - sidebar_x,
                 y - strip,
-            ) == crate::tui_sidebar::Hit_location
+            ) == crate::tui_sidebar::SidebarHit::Hit_location
         }
     };
     if sidebar_hit {
         true
     } else if !super::is_home(state)
-        && (super::is_running(state) || super::composer_visible(state) || super::visible_form(state) != None
+        && (super::is_running(state) || super::composer_visible(state) || super::visible_form(state).is_some()
         || super::awaiting_visible_permission(state)
-        || super::location_unavailable(state) != None
+        || super::location_unavailable(state).is_some()
         || state.find_open) {
         false
     } else {
@@ -527,13 +527,7 @@ match __rt_arg.clone().as_slice() {
                     [] => best,
                     [line, rest @ ..] => {
                         // RT-TODO: recursive local fn contains as closure; recursion needs a fn item or fixpoint in compile phase
-                        let contains = |j| if j + (label.len() as i64) > (line.len() as i64) {
-                                None
-                            } else if line[j as usize..(j + (label.len() as i64)) as usize].to_string() == label {
-                                Some(j)
-                            } else {
-                                contains(j + 1)
-                            };
+                        let contains = |j| super::rt_find_from(&line, &label, j);
                         let best = match contains(0) {
                             Some(at) => {
                                 let start = crate::tui::text_width(line[0 as usize..(0 + at) as usize].to_string());
@@ -590,14 +584,14 @@ pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<(crate:
                 } else if (composer.registered.len() as i64) <= 1 {
                     None
                 } else {
-                    let labels_room = (0).max(inner_width - 9);
+                    let labels_room = (0i64).max(inner_width - 9);
                     // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
                     let go = |start, room| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match __rt_arg.clone().as_slice() {
                             [] => None,
                             [tab, rest @ ..] => {
                                 let label = crate::tui_sidebar::composer_tab_label(composer.jobs_mixed, tab);
-                                let shown = (crate::tui::text_width(label)).min((0).max(room));
+                                let shown = (crate::tui::text_width(label)).min((0i64).max(room));
                                 if x >= start && x < start + shown {
                                     Some((composer, super::ComposerMouseHit::Composer_tab_hit(tab)))
                                 } else {
@@ -654,7 +648,7 @@ pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: supe
             let app = state.live.app;
             let state = super::State {
                 live: crate::tui_live::State {
-                    app: crate::tui_live::App { width: (1).max(width), height: (1).max(height), ..app },
+                    app: crate::tui_notty::App { width: (1).max(width), height: (1).max(height), ..app },
                     ..state.live
                 },
                 tab_close_hold: match state.tab_close_hold {

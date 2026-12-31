@@ -16,7 +16,7 @@ use std::sync::Arc;
 pub fn stream_sse_parser(
     include_done: Option<bool>,
     events: Option<Vec<String>>,
-    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync>>,
+    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync + Drop>>,
     transport_request: &transport::Request,
     step: &mut dyn FnMut(&str) -> Result<Vec<Event>, ProviderOpenaiError>,
     finish: &mut dyn FnMut() -> Result<Vec<Event>, ProviderOpenaiError>,

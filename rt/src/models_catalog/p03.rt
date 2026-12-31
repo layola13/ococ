@@ -1,153 +1,143 @@
 // Ported from lib/models_catalog.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn stream_members<T0, T1, T2, T3, T4, T5, T6, T7>(ic: T0, kind: T1, want: T2, string_arg3: T3, option_arg4: T4, bool: T5, f: T6, unit: T7) /* RT-TODO: labelled/optional params */ {
+use super::*;
+pub fn stream_members<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop, T6: Clone + Drop, T7: Clone + Drop>(ic: T0, kind: T1, want: T2, string_arg3: T3, option_arg4: T4, bool: T5, f: T6, unit: T7) /* RT-TODO: labelled/optional params */ {
 let chunk = 65536;
-  let buf = bytes_create chunk;
-  let mut = |len| 0; let pos = std::sync::Arc::new(std::sync::Mutex::new(0)) and eof = std::sync::Arc::new(std::sync::Mutex::new(false));
-  let acc = buffer_create chunk;
-  let mut = |capturing| false;
-  let peek () =
-    if pos >= len && !eof { {
-      len = input ic buf 0 chunk;
+  let buf = bytes_create( chunk);
+  let mut len = 0; let pos = std::sync::Arc::new(std::sync::Mutex::new(0)) and eof = std::sync::Arc::new(std::sync::Mutex::new(false));
+  let acc = buffer_create( chunk);
+  let mut capturing = false;
+  let peek () == if pos >= len && !eof { {
+      len = input( ic,  buf,  0,  chunk);
       pos = 0;
       if len == 0 { eof: true
     };
-    if eof { '\000' } else { bytes_unsafe_get buf pos;
-  let next () =
+    if eof { '\000' } else { bytes_unsafe_get( buf,  pos);
+  let next () == { 
     let c = peek ();
-    if eof { return Err(/* RT-TODO: raise */ Stream_fail;
+    if eof { return Err(String::from("Stream_fail");
     pos += 1;
-    if capturing { buffer_add_char acc c;
+    if capturing { buffer_add_char( acc,  c);
     c;
-  let /* RT-TODO: local rec fn */ skip_ws () =
-    match peek () { /* RT-TODO: match arms/close */
-    ' ' | '\t' | '\n' | '\r' => let _ = (next ()); skip_ws (),
-    '/' => return Err(/* RT-TODO: raise */ Stream_fail,
-    _ => ();
-  let /* RT-TODO: local rec fn */ string_body () =
-    match next () { /* RT-TODO: match arms/close */
+  fn skip_ws() { match peek () { /* RT-TODO: match arms/close */
+    ' ' | '\t' | '\n' | '\r' =>{  let _ = (next ()); skip_ws () },
+    '/' => return Err(String::from("Stream_fail"), _ => ();
+  fn string_body() { match next () { /* RT-TODO: match arms/close */
     '"' => ()
-    '\\' => let _ = (next ()); string_body ()
-    _ => string_body ();
-  let skip_value () =
-    skip_ws ();
+    '\\' =>{  let _ = (next ()); string_body( (), 
+    _) => string_body ();
+  let skip_value () == skip_ws ();
     match peek () { /* RT-TODO: match arms/close */
-    '"' => let _ = (next ()); string_body (),
-    '{' | '[' =>         let _ = (next ()),
-        let mut = |depth| 1,
+    '"' =>{  let _ = (next ()); string_body () },
+    '{' | '[' =>{          let _ = (next ()) },
+        let mut depth = 1,
         while depth > 0 {
           match next () { /* RT-TODO: match arms/close */
-          '"' => string_body ()
-          '{' | '[' => depth += 1
-          '}' | ']' => depth -= 1
-          _ => ()
+          '"' => string_body( (), 
+          '{',  | '[' => depth += 1
+          '}' | ']') => depth -= 1, _ => ()
         }
-    '\000' => return Err(/* RT-TODO: raise */ Stream_fail
+    '\000' => return Err(String::from("Stream_fail")
     _ =>         while
           match peek () { /* RT-TODO: match arms/close */
-          ',' | '}' | ']' | ' ' | '\t' | '\n' | '\r' | '\000' => false
-          _ => true
+          ',' | '}' | ']' | ' ' | '\t' | '\n' | '\r' | '\000' => false, _ => true, 
         do
           let _ = (next ())
         };
   let key_buf = buffer_create 64;
-  let read_key () =
-    if peek () != '"' { return Err(/* RT-TODO: raise */ Stream_fail,
+  let read_key () == if peek () != '"' { return Err(String::from("Stream_fail"),
     let _ = (next ()),
-    buffer_clear key_buf,
-    let /* RT-TODO: local rec fn */ loop () =
-      match next () { /* RT-TODO: match arms/close */
+    buffer_clear( key_buf),
+    fn loop() { match next () { /* RT-TODO: match arms/close */
       '"' => ()
-      '\\' => return Err(/* RT-TODO: raise */ Stream_fail
-      c => buffer_add_char key_buf c; loop ();
+      '\\' => return Err(String::from("Stream_fail")
+      c => buffer_add_char( key_buf,  c); loop ();
     loop ();
-    buffer_contents key_buf;
-  let open_char, close_char =
-    match kind { /* RT-TODO: match arms/close */ `Object => ('{', '}') | `Array => ('[', ']');
+    buffer_contents( key_buf);
+  let open_char, close_char == match kind { /* RT-TODO: match arms/close */ `Object => ('{', '}') | `, Array => ('[', ']');
   /* RT-TODO: try/exception => Result match */ {
     skip_ws ();
-    if next () != open_char { return Err(/* RT-TODO: raise */ Stream_fail;
+    if next () != open_char { return Err(String::from("Stream_fail");
     skip_ws ();
-    if peek () = close_char { let _ = (next ())
+    if peek () == close_char { let _ = (next ())
     } else { {
-      let mut = |continue| true;
+      let mut continue = true;
       while continue {
         let key =
-          if kind = `Object { {
+          if kind == `Object { {
             skip_ws ();
             let k = read_key ();
             skip_ws ();
-            if next () != ':' { return Err(/* RT-TODO: raise */ Stream_fail;
-            Some k
-          }
+            if next () != ':' { return Err(String::from("Stream_fail");
+            Some( k)
+          )}
           } else { None;
         skip_ws ();
-        let keep = want key;
-        buffer_clear acc;
+        let keep = want( key);
+        buffer_clear( acc);
         capturing = keep;
         skip_value ();
         capturing = false;
-        if keep { f key (buffer_contents acc);
+        if keep { f( key (buffer_contents( acc)));
         skip_ws ();
         match next () { /* RT-TODO: match arms/close */
-        ',' => ()
-        c when c = close_char => continue = false
-        _ => return Err(/* RT-TODO: raise */ Stream_fail
-      }
+        ',' => (), 
+        c if c == close_char => continue = false, _ => return Err(String::from("Stream_fail")
+      )}
     };
     skip_ws ();
-    if not (peek () = '\000' && eof) { return Err(/* RT-TODO: raise */ Stream_fail;
+    if !(peek () == '\000' && eof) { return Err(String::from("Stream_fail");
     true
-  with Stream_fail | Failure _ | Invalid_argument _ => false
+  with Stream_fail | Failure( _) , Invalid_argument _ => false
 
 /* the provider-keyed models.dev object (bundled snapshot, fetched
    body), decoded and shared provider by provider. [keep] filters
    providers by id before they are parsed. */
-}}}}}}}}}}}}}}}}}}}}}
-pub fn decode_catalog_channel(today: _, utc_day: _, keep: _, _: _, true: _, ic: _) /* RT-TODO: labelled/optional params */ {
+)}}}}}})}}})} })})}}}} })} }})}}}}
+}}
+pub fn decode_catalog_channel<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop>(today: T0, utc_day: T1, keep: T2, ic: T3, _arg: T4)                                         {
 let share = crate::hashcons_obj::sharer ();
-  let mut = |acc| Vec::new();
+  let mut acc = Vec::new();
   let ok =
-    stream_members ic ~kind:`Object
-      ~want:(match _arg { /* RT-TODO: function arms/close */ Some id => keep id | None => true)
-      (|_ text|         match crate::json::parse text { /* RT-TODO: match arms/close */
-        Err _ => return Err(/* RT-TODO: raise */ Stream_fail
-        Ok value =>             let value =
-              if is_v1_provider value {
-                option_value (convert_v1_provider value) ~default:crate::json::Null
-              } else { value;
-            (match decode_source_provider ~collect:false ~today value { /* RT-TODO: match arms/close */
-             Some (snapshot, _) when keep_snapshot snapshot =>                  acc = crate::hashcons_obj::share_with share snapshot  /* RT-TODO: cons */ +  acc
-             Some _ => ()
-             None => ());
-            if string_length text > 262144 { gc_minor ();
-            thread_yield ());
-  if ok { Some (list_rev acc) } else { None
+    stream_members( ic) ~kind:`Object
+      ~want:(match _arg { /* RT-TODO: function arms/close */ Some( id) => keep( id) , None => true})
+      (|_, text|         match crate::json::parse( text,  { /* RT-TODO: match arms/close */
+        Err( _) => return Err(String::from("Stream_fail")
+        Ok( value) =>             let value =
+              if is_v1_provider(value) { option_value (convert_v1_provider( value)) ~default:crate::json::Json::Null
+               } else { value;
+            (match decode_source_provider ~collect:false ~today( value) { /* RT-TODO: match arms/close */
+             Some (snapshot, _) if keep_snapshot( snapshot) =>                  acc = crate::hashcons_obj::share_with list_append(vec![share( snapshot)], acc(
+             Some,  _)) => ()
+             None => ()});
+            if string_length( text) > 262144 { gc_minor ();
+            thread_yield ()}});
+  if ok { Some (list_rev( acc)) } else { None
 
 /* plugin/models-dev.ts snapshots(): deprecated aliases and models,
    non-text chat models, and Bedrock profile-only models are dropped. */
-}}}}}}}
-pub fn bedrock_profile_only_ids() {
-[
-    "amazon.nova-2-lite-v1:0";
-    "anthropic.claude-fable-5";
-    "anthropic.claude-fable-5-1";
-    "anthropic.claude-haiku-4-5-20251001-v1:0";
-    "anthropic.claude-haiku-5-5";
-    "anthropic.claude-opus-4-1-20250805-v1:0";
-    "anthropic.claude-opus-4-5-20251101-v1:0";
-    "anthropic.claude-opus-4-7";
-    "anthropic.claude-opus-4-8";
-    "anthropic.claude-opus-5";
-    "anthropic.claude-sonnet-4-5-20250929-v1:0";
-    "anthropic.claude-sonnet-5";
-    "anthropic.claude-sonnet-5-5";
-    "deepseek.r1-v1:0";
-    "meta.llama4-maverick-17b-instruct-v1:0";
-    "meta.llama4-scout-17b-instruct-v1:0";
-    "mistral.pixtral-large-2502-v1:0";
-    "writer.palmyra-x4-v1:0";
-    "writer.palmyra-x5-v1:0";
+}}))}
+pub fn bedrock_profile_only_ids() -> Vec<String> {
+vec![
+    "amazon.nova-2-lite-v1:0",
+    "anthropic.claude-fable-5",
+    "anthropic.claude-fable-5-1",
+    "anthropic.claude-haiku-4-5-20251001-v1:0",
+    "anthropic.claude-haiku-5-5",
+    "anthropic.claude-opus-4-1-20250805-v1:0",
+    "anthropic.claude-opus-4-5-20251101-v1:0",
+    "anthropic.claude-opus-4-7",
+    "anthropic.claude-opus-4-8",
+    "anthropic.claude-opus-5",
+    "anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "anthropic.claude-sonnet-5",
+    "anthropic.claude-sonnet-5-5",
+    "deepseek.r1-v1:0",
+    "meta.llama4-maverick-17b-instruct-v1:0",
+    "meta.llama4-scout-17b-instruct-v1:0",
+    "mistral.pixtral-large-2502-v1:0",
+    "writer.palmyra-x4-v1:0",
+    "writer.palmyra-x5-v1:0",
   ]
 
 /* plugin/provider/claude-context-caps.ts: a claude-family model
@@ -157,175 +147,174 @@ pub fn bedrock_profile_only_ids() {
    providers, on the input window (min(input, context) when
    both are known). */
 }
-pub fn claude_context_caps(catalog: _) {
-list_map
+pub fn claude_context_caps<T0: Clone + Drop>(catalog: T0) {
+list_map(
     (|snapshot|       {
         snapshot with
         models =
-          list_map
-            (|(model : model_info)|               let input_window =
+          list_map(
+            (|model: Model_info|{                let input_window =
                 match model.limit_input { /* RT-TODO: match arms/close */
-                Some input when model.limit_context > 0 =>                     min input model.limit_context
-                Some input => input
-                None => model.limit_context;
+                Some( input) if model.limit_context > 0 =>                     min( input,  model.limit_context, 
+                Some,  input) => input(
+                None) => model.limit_context;
               match model.family { /* RT-TODO: match arms/close */
-              Some family
-                when string_starts_with ~prefix:"claude" family
+              Some( family)
+                if string_starts_with ~prefix:"claude" family
                      && input_window > 432_000 =>                   { model with limit_context = 432_000 }
-              _ => model)
+              _ => model}}})
             snapshot.models;
-      })
+      )})
     catalog
-}}}
-pub fn prepare(catalog: _) {
+)} 
+pub fn prepare<T0: Clone + Drop>(catalog: T0) {
 catalog
   > list_filter (|snapshot|          snapshot.provider.id != "azure-cognitive-services"
          && snapshot.provider.id != "google-vertex-anthropic")
   > list_map (|snapshot|          {
            snapshot with
            models =
-             list_filter
-               (|(model : model_info)|                  model.status != "deprecated"
-                 && (not (is_chat_model model) || supports_text model)
-                 && not
-                      (snapshot.provider.id = "amazon-bedrock"
-                      && list_mem model.model_id bedrock_profile_only_ids))
-               snapshot.models;
+             list_filter(
+               (|model: Model_info|                  model.status != "deprecated"
+                 && ((is_chat_model( model)) || supports_text( model))
+                 && !( snapshot.provider.id ==  "amazon-bedrock"
+                      && list_mem( model.model_id,  bedrock_profile_only_ids()))), 
+               snapshot.models);
          })
 
 /* --- config overlay --- */
 }
-pub fn overlay_cost(value: _) {
+pub fn overlay_cost<T0: Clone + Drop>(value: T0) {
 let one = |entry|
-    match (field_float "input" entry, field_float "output" entry) { /* RT-TODO: match arms/close */
-    Some input, Some output =>         let cache = field "cache" entry;
+    match (field_float( "input",  entry), field_float( "output",  entry)) { /* RT-TODO: match arms/close */
+    Some( input), Some( output) =>{          let cache = field( "cache",  entry);
         Some
           {
             tier_size =
-              option_bind (field "tier" entry) (field_int "size");
+              option_bind( (field( "tier",  entry)),  (field_int( "size")));
             input;
             output;
             cache_read =
-              option_value (option_bind cache (field_float "read")) ~default:0.;
+              option_value (option_bind( cache (field_float( "read")))) ~default:0.0;
             cache_write =
               option_value
-                (option_bind cache (field_float "write"))
-                ~default:0.;
+                (option_bind( cache (field_float( "write"))))
+                ~default:0.0;
           }
     _ => None;
   match value { /* RT-TODO: match arms/close */
-  crate::json::Array entries => list_filter_map one entries
-  entry => option_to_list (one entry)
-}}}
-pub fn overlay_model(provider_package: _, provider_id: _, id: _, base: _, config: _) /* RT-TODO: labelled/optional params */ {
-let model = option_value base ~default:(empty_model provider_id id);
+  crate::json::Json::Array( entries) => list_filter_map( one,  entries, 
+  entry) => option_to_list (one( entry))
+} }}}
+pub fn overlay_model<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(provider_package: T0, provider_id: T1, id: T2, base: crate::message::Base, config: crate::json::Json)                                         {
+let model = option_value( base) ~default:(empty_model( provider_id,  id));
   let capabilities =
-    match field "capabilities" config { /* RT-TODO: match arms/close */
-    Some caps =>         {
+    match field( "capabilities",  config,  { /* RT-TODO: match arms/close */
+    Some( caps) =>         {
           tools =
-            option_value (field_bool "tools" caps)
+            option_value (field_bool( "tools",  caps))
               ~default:model.capabilities.tools;
           input =
-            option_value (field_string_list "input" caps)
+            option_value (field_string_list( "input",  caps))
               ~default:model.capabilities.input;
           output =
-            option_value (field_string_list "output" caps)
+            option_value (field_string_list( "output",  caps))
               ~default:model.capabilities.output;
           temperature =
-            (match field_bool "temperature" caps { /* RT-TODO: match arms/close */
-             Some _ as value => value
-             None => model.capabilities.temperature);
+            (match field_bool( "temperature",  caps,  { /* RT-TODO: match arms/close */
+             Some( _) as value => value(
+             None) => model.capabilities.temperature});
           reasoning_updates = model.capabilities.reasoning_updates;
           reasoning_block_binding = model.capabilities.reasoning_block_binding;
           tools_async = model.capabilities.tools_async;
           tools_freeform =
-            (match field_string_list "freeform" caps { /* RT-TODO: match arms/close */
-             Some formats => Some (known_freeform_formats formats)
-             None => model.capabilities.tools_freeform);
+            (match field_string_list( "freeform",  caps,  { /* RT-TODO: match arms/close */
+             Some( formats) => Some( (known_freeform_formats( formats)), 
+             None) => model.capabilities.tools_freeform});
           tools_updates = model.capabilities.tools_updates;
           system_updates = model.capabilities.system_updates;
-        }
-    None => model.capabilities;
+        ))}
+    None}) => model.capabilities;
   /* model-resolver.ts capabilities(): config compatibility
      supportsEffortUpdates becomes capabilities.reasoning.updates. */
   let capabilities =
     match
-      option_bind (field "compatibility" config)
-        (field_bool "supportsEffortUpdates")
+      option_bind( (field( "compatibility",  config)), 
+        (field_bool( "supportsEffortUpdates")))
     with
-    Some _ as updates => { capabilities with reasoning_updates = updates }
+    Some( _) as updates => { capabilities with reasoning_updates = updates }
     None => capabilities;
   let capabilities =
     match
-      option_bind (field "compatibility" config)
-        (field_bool "supportsAsyncTools")
+      option_bind( (field( "compatibility",  config)), 
+        (field_bool( "supportsAsyncTools")))
     with
-    Some _ as async_ => { capabilities with tools_async = async_ }
+    Some( _) as async_ => { capabilities with tools_async = async_ }
     None => capabilities;
   let capabilities =
     match
-      option_bind (field "compatibility" config)
-        (field_bool "supportsThinkingBlockBinding")
+      option_bind( (field( "compatibility",  config)), 
+        (field_bool( "supportsThinkingBlockBinding")))
     with
-    Some _ as binding =>         { capabilities with reasoning_block_binding = binding }
+    Some( _) as binding =>         { capabilities with reasoning_block_binding = binding }
     None => capabilities;
   let capabilities =
     match
-      option_bind (field "compatibility" config)
-        (field_bool "supportsSystemUpdates")
+      option_bind( (field( "compatibility",  config)), 
+        (field_bool( "supportsSystemUpdates")))
     with
-    Some _ as updates => { capabilities with system_updates = updates }
+    Some( _) as updates => { capabilities with system_updates = updates }
     None => capabilities;
-  let limit = field "limit" config;
+  let limit = field( "limit",  config);
   /* config/plugin/provider.ts: configured reasoning replaces the
      base variants (spelled for the final package); configured
      variants still overlay them, in place. */
   let base_variants : variant list =
-    match option_bind (field "capabilities" config) (field "reasoning") { /* RT-TODO: match arms/close */
-    Some reasoning =>         crate::variant::resolve
-          ~supports:(crate::variant::supports reasoning)
+    match option_bind( (field( "capabilities",  config)),  (field( "reasoning")),  { /* RT-TODO: match arms/close */
+    Some( reasoning) =>         crate::variant::resolve
+          ~supports:(crate::variant::supports( reasoning))
           {
             crate::variant::provider_id;
             id;
             model_id =
               Some
-                (option_value (field_string "modelID" config)
+                (option_value (field_string( "modelID",  config))
                    ~default:model.model_id);
             package =
-              (match field_string "package" config { /* RT-TODO: match arms/close */
-               Some _ as value => value
-               None => (
+              (match field_string( "package",  config,  { /* RT-TODO: match arms/close */
+               Some( _) as value => value(
+               None) => (
                    match model.package { /* RT-TODO: match arms/close */
-                   Some _ as value => value
-                   None => provider_package));
+                   Some( _) as value => value(
+                   None) => provider_package})});
             limit_output =
               option_value
-                (option_bind limit (field_int "output"))
+                (option_bind( limit (field_int( "output"))))
                 ~default:model.limit_output;
-          }
-        > list_map (|(v : crate::variant::variant)|                ({ id: v.id; settings: v.settings; headers: None; body: v.body }
-                 : variant))
-    None =>         /* provider.ts late transform: a custom model (no catalog
+          )}
+        > list_map( (|(v : crate::variant::Variant)|                ({ id: v.id; settings: v.settings; headers: None; body: v.body }
+                 : variant)), 
+    None) =>{          /* provider.ts late transform: a custom model (no catalog
            base, no variants) or a repackaged base respells the
            default effort variants for the final package, so
            ctrl+t cycles low/medium/high even with no configured
            variants/reasoning. Configured variants alone do not
            trigger the respell. */
         let final_package =
-          match field_string "package" config { /* RT-TODO: match arms/close */
-          Some _ as value => value
-          None => (
+          match field_string( "package",  config,  { /* RT-TODO: match arms/close */
+          Some( _) as value => value(
+          None) => (
               match model.package { /* RT-TODO: match arms/close */
-              Some _ as value => value
-              None => provider_package);
+              Some( _) as value => value(
+              None) => provider_package});
         let respell =
-          field "variants" config = None
-          && ((base = None && model.variants = Vec::new())
+          field( "variants",  config) == None
+          && (( base.is_none() && model.variants.is_empty())
              || match base { /* RT-TODO: match arms/close */
-                Some base_model =>                     base_model.variants != Vec::new()
-                    && final_package != base_model.package
-                None => false);
-        if not respell { model.variants
+                Some( base_model) =>                     !base_model.variants.is_empty()
+                    && final_package != base_model.package, 
+                None => false});
+        if !respell { model.variants
         } else {
           crate::variant::resolve
             {
@@ -333,146 +322,146 @@ let model = option_value base ~default:(empty_model provider_id id);
               id;
               model_id =
                 Some
-                  (option_value (field_string "modelID" config)
+                  (option_value (field_string( "modelID",  config))
                      ~default:model.model_id);
               package = final_package;
               limit_output =
                 option_value
-                  (option_bind limit (field_int "output"))
+                  (option_bind( limit (field_int( "output"))))
                   ~default:model.limit_output;
             }
-          > list_map (|(v : crate::variant::variant)|                  ({ id: v.id; settings: v.settings; headers: None; body: v.body }
+          > list_map (|(v : crate::variant::Variant)|                  ({ id: v.id; settings: v.settings; headers: None; body: v.body }
                    : variant));
   let variants : variant list =
-    match field "variants" config { /* RT-TODO: match arms/close */
-    Some (crate::json::Object fields) =>         /* legacy config variants: {<id>: {<settings>}} */
+    match field( "variants",  config,  { /* RT-TODO: match arms/close */
+    Some (crate::json::Json::Object( fields)) =>         /* legacy config variants: {<id>: {<settings>}} */
         let entries =
-          list_map
+          list_map(
             (|(variant_id, value)|               match value { /* RT-TODO: match arms/close */
-              crate::json::Object Entry
-                when list_mem_assoc "settings" entry
-                     || list_mem_assoc "headers" entry
-                     || list_mem_assoc "body" entry =>                   crate::json::Object (("id", crate::json::String variant_id)  /* RT-TODO: cons */ +  entry)
-              _ =>                   crate::json::Object
-                    [
-                      ("id", crate::json::String variant_id);
+              crate::json::Json::Object( entry)
+                if list_mem_assoc( "settings",  entry)
+                     || list_mem_assoc( "headers",  entry)
+                     || list_mem_assoc( "body",  entry) =>                   crate::json::Json::Object (("id", crate::json::Json::String( variant_id))  /* RT-TODO: cons */ +  entry)
+              _ =>                   crate::json::Json::Object(
+                    vec![])
+                      ("id", crate::json::Json::String( variant_id));
                       ("settings", value);
-                    ])
+                    })
             fields;
         list_fold_left
-          (|(acc : variant list) entry|             match field_string "id" entry { /* RT-TODO: match arms/close */
-            None => acc
-            Some variant_id =>                 if
-                  list_exists
-                    (|(variant : variant)| variant.id = variant_id)
-                    acc
+          (|(acc : variant( list)) entry|             match field_string( "id",  entry,  { /* RT-TODO: match arms/close */
+            None => acc(
+            Some,  variant_id) =>                 if
+                  list_exists(
+                    (|variant: Variant| variant.id = variant_id), 
+                    acc)
                 then acc
-                } else {
+                }) else {
                   acc
-                  + [
+                  + vec![
                       ({
-                         id = variant_id;
-                         settings = field "settings" entry;
+                         id = variant_id,
+                         settings = field( "settings",  entry),
                          headers =
-                           option_bind (field "headers" entry)
-                             headers_of_json;
-                         body = field "body" entry;
+                           option_bind( (field( "headers",  entry)), 
+                             headers_of_json),
+                         body = field( "body",  entry),
                        }
-                        : variant);
-                    ])
-          base_variants entries
-    Some (crate::json::Array entries) =>         list_fold_left
-          (|(acc : variant list) entry|             match field_string "id" entry { /* RT-TODO: match arms/close */
-            None => acc
-            Some variant_id =>                 let existing =
-                  list_find_opt (|(variant : variant)| variant.id = variant_id) acc;
+                        : variant),
+                    ]})
+          base_variants( entries, 
+    Some (crate::json::Json::Array( entries))) =>         list_fold_left
+          (|(acc : variant( list)) entry|             match field_string( "id",  entry,  { /* RT-TODO: match arms/close */
+            None => acc(
+            Some,  variant_id) =>                 let existing =
+                  list_find_opt( (|variant: Variant| variant.id = variant_id),  acc);
                 let base_variant =
-                  option_value existing
+                  option_value( existing)
                     ~default:
                       ({ id: variant_id; settings: None; headers: None; body: None } : variant);
                 let updated =
                   {
                     base_variant with
                     settings =
-                      merge_overlay base_variant.settings
-                        (field "settings" entry);
+                      merge_overlay( base_variant.settings
+                        (field( "settings",  entry)));
                     headers =
-                      merge_headers base_variant.headers
-                        (option_bind (field "headers" entry) headers_of_json);
+                      merge_headers( base_variant.headers
+                        (option_bind( (field( "headers",  entry)),  headers_of_json)));
                     body =
-                      merge_overlay base_variant.body (field "body" entry);
+                      merge_overlay( base_variant.body (field( "body",  entry)));
                   };
-                if existing = None { acc + [ updated ]
+                if existing.is_none() { acc + vec![ updated ]
                 } else {
-                  list_map
-                    (|(variant : variant)|                       if variant.id = variant_id { updated } else { variant }
-                    acc)
-          base_variants entries
-    _ => base_variants;
+                  list_map(
+                    (|variant: Variant|                       if variant.id == variant_id { updated } else { variant }
+                    acc), 
+          base_variants,  entries, 
+    _) => base_variants;
   {
     model with
     id;
     provider_id;
     model_id =
-      option_value (field_string "modelID" config) ~default:model.model_id;
-    type_ = option_value (field_string "type" config) ~default:model.type_;
+      option_value (field_string( "modelID",  config)) ~default:model.model_id;
+    type_ = option_value (field_string( "type",  config)) ~default:model.type_;
     family =
-      (match field_string "family" config { /* RT-TODO: match arms/close */
-       Some _ as value => value
-       None => model.family);
+      (match field_string( "family",  config,  { /* RT-TODO: match arms/close */
+       Some( _) as value => value(
+       None) => model.family});
     name =
-      (match field_string "name" config { /* RT-TODO: match arms/close */
-       Some name when name != "" => name
-       _ => model.name);
+      (match field_string( "name",  config,  { /* RT-TODO: match arms/close */
+       Some( name) if name != "" => name(
+       _) => model.name});
     package =
-      (match field_string "package" config { /* RT-TODO: match arms/close */
-       Some _ as value => value
-       None => model.package);
+      (match field_string( "package",  config,  { /* RT-TODO: match arms/close */
+       Some( _) as value => value(
+       None) => model.package});
     settings =
-      with_prompt_cache_compatibility
-        (merge_overlay model.settings (field "settings" config))
-        (field "compatibility" config);
+      with_prompt_cache_compatibility(
+        (merge_overlay( model.settings (field( "settings",  config)))), 
+        (field( "compatibility",  config)));
     headers =
-      merge_headers model.headers
-        (option_bind (field "headers" config) headers_of_json);
+      merge_headers( model.headers
+        (option_bind( (field( "headers",  config)),  headers_of_json)));
     body =
-      merge_overlay
-        (merge_overlay model.body (field "body" config))
-        (match field "realtime" config { /* RT-TODO: match arms/close */
-         Some realtime => Some (crate::json::Object [ ("realtime", realtime) ])
-         None => None);
+      merge_overlay(
+        (merge_overlay( model.body (field( "body",  config)))), 
+        (match field( "realtime",  config,  { /* RT-TODO: match arms/close */
+         Some( realtime) => Some( (crate::json::Json::Object( vec![ ("realtime", realtime) ])), 
+         None) => None});
     capabilities;
     variants;
     released =
-      (match field_string "releaseDate" config { /* RT-TODO: match arms/close */
-       Some date => released_ms (if string_length date = 7 { date + "-01" } else { date }
+      (match field_string( "releaseDate",  config,  { /* RT-TODO: match arms/close */
+       Some( date) => released_ms (if string_length( date) == 7 { date + "-01" } else { date }
        None => model.released);
     cost =
-      (match field "cost" config { /* RT-TODO: match arms/close */
-       Some value => overlay_cost value
-       None => model.cost);
+      (match field( "cost",  config,  { /* RT-TODO: match arms/close */
+       Some( value) => overlay_cost( value, 
+       None) => model.cost});
     enabled =
-      (match field_bool "disabled" config { /* RT-TODO: match arms/close */
-       Some disabled => not disabled
-       None => model.enabled);
+      (match field_bool( "disabled",  config,  { /* RT-TODO: match arms/close */
+       Some( disabled) => !disabled
+       None => model.enabled});
     limit_context =
       option_value
-        (option_bind limit (field_int "context"))
+        (option_bind( limit (field_int( "context"))))
         ~default:model.limit_context;
     limit_input =
-      (match option_bind limit (field_int "input") { /* RT-TODO: match arms/close */
-       Some _ as value => value
-       None => model.limit_input);
+      (match option_bind( limit (field_int( "input")),  { /* RT-TODO: match arms/close */
+       Some( _) as value => value(
+       None) => model.limit_input});
     limit_output =
       option_value
-        (option_bind limit (field_int "output"))
+        (option_bind( limit (field_int( "output"))))
         ~default:model.limit_output;
-}}
-}}}}}}}}}}}}}}}}}}}}}}}
-pub fn remove_base_url(settings: _) {
+)))})))))))}
+}})))})}})}})}
+pub fn remove_base_url<T0: Clone + Drop>(settings: T0) {
 match settings { /* RT-TODO: match arms/close */
-  Some (crate::json::Object fields) =>       let fields = list_remove_assoc "baseURL" fields;
-      if fields = Vec::new() { None } else { Some (crate::json::Object fields }
+  Some (crate::json::Json::Object( fields)) =>{        let fields = list_remove_assoc( "baseURL",  fields);
+      if fields.is_empty() { None } else { Some (crate::json::Json::Object( fields) )}
   value => value
 
 /* AISDKNative.rewrite call sites (provider.ts provider update +
@@ -481,13 +470,14 @@ match settings { /* RT-TODO: match arms/close */
    settings/headers/body/variants translated; builtins are
    Provider.builtinPackages. */
 }}
-pub fn rewrite_provider(provider: _) {
-if provider.package = "" { provider
+}
+pub fn rewrite_provider(provider: ProviderInfo) -> String {
+if provider.package ==  "" { provider
   } else {
     let target =
       crate::aisdk_native::rewrite
         {
-          crate::aisdk_native::package = Some provider.package;
+          crate::aisdk_native::package = Some( provider.package);
           settings = provider.settings;
           headers = provider.headers;
           body = provider.body;
@@ -501,25 +491,25 @@ if provider.package = "" { provider
               model_id = None;
               shape = None;
             };
-          specifier = Some provider.package;
+          specifier = Some( provider.package);
           builtins = crate::provider_packages::all;
         };
     {
       provider with
-      package = option_value target.package ~default:provider.package;
+      package = option_value( target.package) ~default:provider.package;
       settings = target.settings;
       headers = target.headers;
       body = target.body;
 }}
 }
-pub fn rewrite_model(provider_package: _, provider_canonical: _, model: _) /* RT-TODO: labelled/optional params */ {
+pub fn rewrite_model<T1: Clone + Drop>(provider_package: String, provider_canonical: T1, model: ModelInfo) {
 let specifier =
     match model.package { /* RT-TODO: match arms/close */
-    Some _ as value => value
-    None => if provider_package = "" { None } else { Some provider_package;
+    Some( _) as value => value(
+    None) => if provider_package ==  "" { None } else { Some( provider_package);
   match specifier { /* RT-TODO: match arms/close */
-  None => model
-  Some specifier =>       let target =
+  None => model(
+  Some,  specifier) =>{        let target =
         crate::aisdk_native::rewrite
           {
             crate::aisdk_native::package = model.package;
@@ -528,15 +518,15 @@ let specifier =
             body = model.body;
             variants =
               Some
-                (list_map
-                   (|(variant : variant)|                      ({
+                (list_map(
+                   (|variant: Variant|                      ({
                         crate::aisdk_native::id = variant.id;
                         settings = variant.settings;
                         headers = variant.headers;
                         body = variant.body;
                       }
-                       : crate::aisdk_native::variant))
-                   model.variants);
+                       : crate::aisdk_native::Variant)), 
+                   model.variants));
           }
           {
             crate::aisdk_native::context =
@@ -544,12 +534,12 @@ let specifier =
                 provider_id = model.provider_id;
                 canonical =
                   (match model.canonical { /* RT-TODO: match arms/close */
-                   Some _ as value => value
-                   None => provider_canonical);
-                model_id = Some model.model_id;
+                   Some( _) as value => value(
+                   None) => provider_canonical});
+                model_id = Some( model.model_id);
                 shape = None;
               };
-            specifier = Some specifier;
+            specifier = Some( specifier);
             builtins = crate::provider_packages::all;
           };
       {
@@ -560,94 +550,92 @@ let specifier =
         body = target.body;
         variants =
           (match target.variants { /* RT-TODO: match arms/close */
-           Some variants =>                list_map
-                 (|(variant : crate::aisdk_native::variant)|                    ({
+           Some( variants) =>                list_map(
+                 (|(variant : crate::aisdk_native::Variant)|                    ({
                       id = variant.id;
                       settings = variant.settings;
                       headers = variant.headers;
                       body = variant.body;
                     }
-                     : variant))
-                 variants
-           None => model.variants);
+                     : variant)), 
+                 variants, 
+           None) => model.variants});
       }
 
 /* Applies Config providers/models onto the catalog and returns the
    configured default model reference, if any. A configured provider
    is activation enabled; canonical copies the source provider and
    its models before overlaying. */
-}}}}}}
-pub fn apply_config(catalog: _, config: _) {
-let configured = option_value config.providers ~default:Vec::new();
+}}}}}
+pub fn apply_config(catalog: Catalog, config: crate::config::Config) {
+let configured = option_value( config.providers) ~default:Vec::new();
   let find_snapshot = |id|
-    list_find_opt (|snapshot| snapshot.provider.id = id) catalog;
+    list_find_opt( (|snapshot| snapshot.provider.id == id),  catalog);
   let result =
     list_fold_left
-      (|acc (provider_id, (item : crate::config::provider))|         let current =
-          list_find_opt (|snapshot| snapshot.provider.id = provider_id) acc;
+      (|acc (provider_id, (item : crate::config::Provider))|{          let current =
+          list_find_opt( (|snapshot| snapshot.provider.id == provider_id),  acc);
         let source_id =
-          option_value item.canonical
+          option_value( item.canonical)
             ~default:
               (match current { /* RT-TODO: match arms/close */
-               Some snapshot =>                    option_value snapshot.provider.canonical
+               Some( snapshot) =>                    option_value( snapshot.provider.canonical)
                      ~default:provider_id
-               None => provider_id);
-        let source = find_snapshot source_id;
+               None => provider_id});
+        let source = find_snapshot( source_id);
         let changed =
           match (item.canonical, current) { /* RT-TODO: match arms/close */
-          Some canonical, Some snapshot =>               Some canonical != snapshot.provider.canonical
-          Some _, None => true
+          Some( canonical), Some( snapshot) =>               Some( canonical) != snapshot.provider.canonical, 
+          Some( _), None => true, 
           None, _ => false;
-        let base_provider, base_models, environment =
-          match (changed, source, current) { /* RT-TODO: match arms/close */
-          true, Some source, _ =>               ( { source.provider with id = provider_id },
+        let base_provider, base_models, environment == match (changed, source, current) { /* RT-TODO: match arms/close */
+          true, Some( source), _ =>               ( { source.provider with id = provider_id },
                 source.models,
-                source.environment )
-          _, _, Some current =>               (current.provider, current.models, current.environment)
-          _, Some source, None when source_id = provider_id =>               (source.provider, source.models, source.environment)
-          _ => (empty_provider provider_id, Vec::new(), Vec::new());
+                source.environment ), 
+          _, _, Some( current) =>               (current.provider, current.models, current.environment), 
+          _, Some( source), None if source_id == provider_id =>               (source.provider, source.models, source.environment), _ => (empty_provider( provider_id), Vec::new(), Vec::new());
         let provider =
           {
             base_provider with
             id = provider_id;
-            activation = Enabled;
+            activation = enabled;
             canonical =
               (match item.canonical { /* RT-TODO: match arms/close */
-               Some _ as value => value
-               None => base_provider.canonical);
+               Some( _) as value => value(
+               None) => base_provider.canonical});
             name =
               (match item.name { /* RT-TODO: match arms/close */
-               Some name when name != "" => name
-               _ => base_provider.name);
-            package = option_value item.package ~default:base_provider.package;
+               Some( name) if name != "" => name(
+               _) => base_provider.name});
+            package = option_value( item.package) ~default:base_provider.package;
             settings =
-              with_prompt_cache_compatibility
-                (merge_overlay base_provider.settings item.settings)
-                item.compatibility;
-            headers = merge_headers base_provider.headers item.headers;
-            body = merge_overlay base_provider.body item.body;
+              with_prompt_cache_compatibility(
+                (merge_overlay( base_provider.settings,  item.settings)), 
+                item.compatibility);
+            headers = merge_headers( base_provider.headers,  item.headers);
+            body = merge_overlay( base_provider.body,  item.body);
             identity =
               (match item.identity { /* RT-TODO: match arms/close */
-               Some _ as value => value
-               None => base_provider.identity);
+               Some( _) as value => value(
+               None) => base_provider.identity});
           };
-        let provider = rewrite_provider provider;
+        let provider = rewrite_provider( provider);
         let environment =
-          match item.env { /* RT-TODO: match arms/close */ Some env => env | None => environment;
+          match item.env { /* RT-TODO: match arms/close */ Some( env) => env , None => environment;
         let provider_base_url =
-          option_bind item.settings (field_string "baseURL");
+          option_bind( item.settings (field_string( "baseURL")));
         let provider_updates =
-          option_bind item.compatibility
-            (field_bool "supportsEffortUpdates");
+          option_bind( item.compatibility
+            (field_bool( "supportsEffortUpdates")));
         let provider_binding =
-          option_bind item.compatibility
-            (field_bool "supportsThinkingBlockBinding");
+          option_bind( item.compatibility
+            (field_bool( "supportsThinkingBlockBinding")));
         let models =
           list_map
-            (|(model : model_info)|               let model = { model with provider_id };
+            (|model: Model_info|{                let model = { model with provider_id };
               let model =
                 match provider_updates { /* RT-TODO: match arms/close */
-                Some _ as updates =>                     {
+                Some( _) as updates =>                     {
                       model with
                       capabilities =
                         { model.capabilities with reasoning_updates = updates };
@@ -655,7 +643,7 @@ let configured = option_value config.providers ~default:Vec::new();
                 None => model;
               let model =
                 match provider_binding { /* RT-TODO: match arms/close */
-                Some _ as binding =>                     {
+                Some( _) as binding =>                     {
                       model with
                       capabilities =
                         {
@@ -664,212 +652,212 @@ let configured = option_value config.providers ~default:Vec::new();
                         };
                     }
                 None => model;
-              if provider_base_url != None {
-                { model with settings = remove_base_url model.settings }
+              if provider_base_url.is_some() {
+                { model with settings = remove_base_url( model.settings) }
               } else { model }
             base_models;
         let models =
-          list_fold_left
-            (|acc (model_id, model_config)|               let base =
+          list_fold_left(
+            (|acc (model_id, model_config)|{                let base ={ 
                 let wanted =
-                  option_value (field_string "modelID" model_config)
+                  option_value (field_string( "modelID",  model_config))
                     ~default:model_id;
-                match list_find_opt (|(model : model_info)| model.id = wanted) acc { /* RT-TODO: match arms/close */
-                Some _ as found => found
-                None =>                     (match source { /* RT-TODO: match arms/close */
-                     Some source =>                          list_find_opt
-                           (|(model : model_info)| model.id = wanted || model.id = model_id)
-                           source.models
-                     None => None);
+                match list_find_opt(( (|model: Model_info| model.id = wanted),  acc,  { /* RT-TODO: match arms/close */
+                Some( _) as found => found(
+                None) =>                     (match source { /* RT-TODO: match arms/close */
+                     Some( source) =>                          list_find_opt(
+                           (|model: Model_info| model.id = wanted || model.id == model_id), 
+                           source.models, 
+                     None) => None});
               let updated =
-                overlay_model ~provider_package:provider.package provider_id
-                  model_id base model_config
+                overlay_model ~provider_package:provider.package provider_id(
+                  model_id,  base,  model_config)
                 > rewrite_model ~provider_package:provider.package
                      ~provider_canonical:provider.canonical;
-              list_filter (|(model : model_info)| model.id != model_id) acc + [ updated ])
+              list_filter( (|model: Model_info| model.id != model_id),  acc) + vec![ updated ]}), 
             models
-            (option_value item.models ~default:Vec::new());
+            (option_value( item.models) ~default:Vec::new()));
         let snapshot = { provider; models; environment };
-        if list_exists (|s| s.provider.id = provider_id) acc {
+        if list_exists( (|s| s.provider.id == provider_id),  acc,  {
           list_map
-            (|s| if s.provider.id = provider_id { snapshot } else { s }
+            (|s| if s.provider.id == provider_id { snapshot } else { s }
             acc
-        } else { acc + [ snapshot ] }
-      catalog configured;
+        )} else { acc + vec![ snapshot ] }
+      catalog( configured);
   (result, config.model)
 
 /* --- availability --- */
-}}}}}}}}}}}}
-pub fn configured_api_key(provider: _) {
-match option_bind provider.settings (field_string "apiKey") { /* RT-TODO: match arms/close */
-  Some key when key != "" => Some key
-  _ => None
+)}}))}}})}}}})}
+pub fn configured_api_key(provider: Variant) -> bool {
+match option_bind( provider.settings (field_string( "apiKey")),  { /* RT-TODO: match arms/close */
+  Some( key) if key != "" => Some( key, 
+  _) => None
 
 /* Provider.snapshot availability: disabled never, enabled always,
    auto needs a connection. A connection is a stored credential
    (connected_ids), a non-empty env value, or settings.apiKey. */
-}}
-pub fn provider_available(getenv: _, connected_ids: _, snapshot: _) /* RT-TODO: labelled/optional params */ {
+})}
+pub fn provider_available<T0: Clone + Drop>(getenv: T0, connected_ids: Vec<String>, snapshot: Snapshot) -> bool{
 match snapshot.provider.activation { /* RT-TODO: match arms/close */
-  Disabled => false
-  Enabled => true
-  Auto =>       list_mem snapshot.provider.id connected_ids
+  Disabled => false, 
+  Enabled => true, 
+  Auto =>       list_mem( snapshot.provider.id,  connected_ids)
       || (match snapshot.provider.integration_id { /* RT-TODO: match arms/close */
-          Some integration_id => list_mem integration_id connected_ids
-          None => false)
-      || configured_api_key snapshot.provider != None
+          Some( integration_id) => list_mem( integration_id,  connected_ids, 
+          None) => false})
+      || configured_api_key( snapshot.provider) != None
       || crate::provider_env::lookup ~getenv
-           (crate::provider_env::credential_env_names snapshot.provider.id
-              snapshot.environment)
+           (crate::provider_env::credential_env_names( snapshot.provider.id, 
+              snapshot.environment))
          != None
-}}}
-pub fn available_catalog(getenv: _, connected_ids: _, catalog: _) /* RT-TODO: labelled/optional params */ {
-list_filter (provider_available ~getenv ~connected_ids) catalog
+}}
+pub fn available_catalog<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(getenv: T0, connected_ids: T1, catalog: T2) /* RT-TODO: labelled/optional params */ {
+list_filter( (provider_available ~getenv ~connected_ids),  catalog)
 }
-pub fn all_models(catalog: _) {
-list_concat_map (|snapshot| snapshot.models) catalog
+pub fn all_models(catalog: Vec<String>) {
+list_concat_map( (|snapshot| snapshot.models),  catalog)
 }
-pub fn find_model(catalog: _, provider_id: _, model_id: _) {
-list_find_opt
-    (|(model : model_info)| model.provider_id = provider_id && model.id = model_id)
-    (all_models catalog)
+pub fn find_model<T0: Clone + Drop, T2: Clone + Drop>(catalog: T0, provider_id: bool, model_id: T2) -> bool{
+list_find_opt(
+    (|model: Model_info| model.provider_id = provider_id && model.id == model_id), 
+    (all_models( catalog)))
 }
-pub fn preferred_free() {
-[ "big-pickle"; "deepseek-v4.1-flash-free"; "muse-spark-1.3-contributor-free" ]
+pub fn preferred_free() -> Vec<String> {
+vec![ "big-pickle", "deepseek-v4.1-flash-free", "muse-spark-1.3-contributor-free" ]
 }
-pub fn prefer_free(models: _) {
+pub fn prefer_free(models: bool) {
 let free_only =
-    models != Vec::new()
-    && list_for_all
-         (|(model : model_info)|            model.provider_id = "opencode"
-           && not (list_exists (|(cost : cost)| cost.input > 0.) model.cost))
-         models;
-  if not free_only { models
+    !models.is_empty()
+    && list_for_all(
+         (|model: Model_info|            model.provider_id = "opencode"
+           && (list_exists( (|cost: Cost| cost.input > 0.0),  model.cost))), 
+         models);
+  if !free_only { models
   } else {
     let picks =
-      list_filter_map
-        (|id| list_find_opt (|(model : model_info)| model.id = id) models)
-        preferred_free;
+      list_filter_map(
+        (|id| list_find_opt( (|model: Model_info| model.id = id),  models)), 
+        preferred_free());
     picks
-    + list_filter (|(model : model_info)| not (list_mem model picks)) models
+    + list_filter( (|model: Model_info| (list_mem( model,  picks))),  models)
 
 /* Provider.Settings keys (schema/provider.ts) and the settings a
    model inherits (schema/model.ts picks compaction/cache/encoding).
    nativeSettings drops every key OpenCode reads itself;
    modelSettings drops provider-only keys (core/provider.ts). */
 }}
-pub fn provider_settings_keys() {
-[
-    "timeout";
-    "headerTimeout";
-    "chunkTimeout";
-    "compaction";
-    "cache";
-    "transport";
-    "encoding";
-    "tls";
+pub fn provider_settings_keys() -> Vec<String> {
+vec![
+    "timeout",
+    "headerTimeout",
+    "chunkTimeout",
+    "compaction",
+    "cache",
+    "transport",
+    "encoding",
+    "tls",
   ]
 }
-pub fn model_settings_keys() {
-[ "compaction"; "cache"; "encoding" ]
+pub fn model_settings_keys() -> Vec<String> {
+vec![ "compaction", "cache", "encoding" ]
 }
-pub fn omit_settings(keys: _) {
+pub fn omit_settings<T1: Clone + Drop>(keys: Vec<String>, _arg: T1) {
 match _arg { /* RT-TODO: function arms/close */
-  Some (crate::json::Object fields) =>       Some
-        (crate::json::Object
-           (list_filter (|(name, _)| not (list_mem name keys)) fields))
-  other => other
+  Some (crate::json::Json::Object( fields)) =>       Some(
+        (crate::json::Json::Object
+           (list_filter( (|(name, _)| (list_mem( name,  keys))),  fields))), 
+  other) => other
 }}
-pub fn native_settings(settings: _) {
-omit_settings provider_settings_keys settings
+pub fn native_settings<T0: Clone + Drop>(settings: T0) {
+omit_settings( provider_settings_keys(),  settings)
 }
-pub fn model_settings(settings: _) {
-omit_settings
-    (list_filter
-       (|key| not (list_mem key model_settings_keys))
-       provider_settings_keys)
-    settings
+pub fn model_settings(settings: Vec<String>) {
+omit_settings(
+    (list_filter(
+       (|key| (list_mem( key,  model_settings_keys()))), 
+       provider_settings_keys())), 
+    settings)
 
 /* Provider.timeouts (core/provider.ts): invalid values dropped,
    header default 300s (600s for gemini/deepseek families), chunk
    default 900s, total timeout has no default. False disables. */
 }
-pub fn timeout_value(settings: _, name: _) {
-match option_bind settings (field name) { /* RT-TODO: match arms/close */
-  Some (crate::json::Bool false) => Some None
-  Some value => (
+pub fn timeout_value<T0: Clone + Drop, T1: Clone + Drop>(settings: T0, name: T1) -> bool {
+match option_bind( settings (field( name)),  { /* RT-TODO: match arms/close */
+  Some (crate::json::bool false) => Some( None, 
+  Some,  value) => (
       /* HttpTimeout: a positive finite number of ms (fractions
          allowed) or false; 0/negative/invalid drops to default. */
-      match crate::json::as_float value { /* RT-TODO: match arms/close */
-      Some ms when ms > 0. && float_is_finite ms =>           Some (Some (max 1 (int_of_float ms)))
-      _ => None)
-  None => None
-}}}
-pub fn provider_timeouts(settings: _, family: _) {
+      match crate::json::as_float(( value,  { /* RT-TODO: match arms/close */
+      Some( ms) if ms > 0.0 && float_is_finite( ms) =>           Some( (Some (max( 1,  (int_of_float( ms))))), 
+      _) => None}), 
+  None) => None
+)})}
+pub fn provider_timeouts<T0: Clone + Drop>(settings: T0, family: String) {
 let long_header =
     match family { /* RT-TODO: match arms/close */
-    Some family =>         let starts = |prefix|
-          string_length family >= string_length prefix
-          && string_sub family 0 (string_length prefix) = prefix;
-        starts "gemini" || starts "deepseek"
-    None => false;
-  ( option_value (timeout_value settings "timeout") ~default:None,
-    option_value (timeout_value settings "headerTimeout")
-      ~default:(Some (if long_header { 600_000 } else { 300_000)),
-    option_value (timeout_value settings "chunkTimeout")
-      ~default:(Some 900_000) )
+    Some( family) =>{          let starts = |prefix|
+          string_length( family) >= string_length( prefix)
+          && string_sub( family,  0,  (string_length( prefix))) == prefix;
+        starts( "gemini") || starts( "deepseek", 
+    None) => false;
+  ( option_value (timeout_value( settings,  "timeout")) ~default:None,
+    option_value (timeout_value( settings,  "headerTimeout"))
+      ~default:(Some (if long_header { 600_000 } else { 300_000})),
+    option_value (timeout_value( settings,  "chunkTimeout"))
+      ~default:(Some( 900_000)) )
 
 /* A model's speeds are offered only while the base model is enabled
    in the same provider (core/model.ts). */
 }}}
-pub fn speed_offered(catalog: _, model: _) {
+pub fn speed_offered<T0: Clone + Drop>(catalog: T0, model: ModelInfo) {
 match model.speed { /* RT-TODO: match arms/close */
-  None => true
+  None => true, 
   Some (base, _, _) => (
-      match find_model catalog model.provider_id base { /* RT-TODO: match arms/close */
-      Some base_model => base_model.enabled
-      None => false)
+      match find_model( catalog,  model.provider_id,  base,  { /* RT-TODO: match arms/close */
+      Some( base_model) => base_model.enabled
+      None => false})
 
 /* Model.available: enabled chat models, newest release first. */
-}}}
-pub fn available_models(catalog: _) {
-all_models catalog
-  > list_filter (|(model : model_info)|          model.enabled && is_chat_model model && speed_offered catalog model)
-  > list_sort (|(left : model_info) (right : model_info)| compare right.released left.released)
+)}}
+pub fn available_models<T0: Clone + Drop>(catalog: T0) -> bool {
+all_models( catalog)
+  > list_filter (|model: Model_info|          model.enabled && is_chat_model( model) && speed_offered( catalog,  model))
+  > list_sort (|(left : model_info) (right : model_info)| compare( right.released,  left.released))
   > prefer_free
 }
-pub fn available_of_types(catalog: _, types: _) {
-if types = Vec::new() { available_models catalog
+pub fn available_of_types<T0: Clone + Drop>(catalog: T0, types: Vec<String>) {
+if types.is_empty() { available_models( catalog)
   } else {
-    list_concat_map
-      (|type_|         if type_ = "chat" { available_models catalog
+    list_concat_map(
+      (|type_|         if type_ ==  "chat" { available_models( catalog)
         } else {
-          all_models catalog
-          > list_filter (|(model : model_info)| model.enabled && model.type_ = type_)
-          > list_sort (|(left : model_info) (right : model_info)| compare right.released left.released))
+          all_models( catalog)
+          > list_filter (|model: Model_info| model.enabled && model.type_ == type_)
+          > list_sort (|(left : model_info) (right : model_info)| compare( right.released,  left.released))})
       types
 
 /* Model.default: configured default, then the most recent session's
    model, then the first available text model. Only enabled models
    count for the first two. */
-}}}
-pub fn default_model(catalog: _, configured: _, recent: _) /* RT-TODO: labelled/optional params */ {
+)}}
+pub fn default_model<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(catalog: T0, configured: T1, recent: T2) /* RT-TODO: labelled/optional params */ {
 let enabled = |provider_id, model_id|
-    match find_model catalog provider_id model_id { /* RT-TODO: match arms/close */
-    Some model when model.enabled && is_chat_model model => Some model
-    _ => None;
+    match find_model( catalog,  provider_id,  model_id,  { /* RT-TODO: match arms/close */
+    Some( model) if model.enabled && is_chat_model( model) => Some( model, 
+    _) => None;
   let from_configured =
-    option_bind configured (|(ref : crate::model_ref::ModelRef)|         enabled ref.provider_id ref.model_id);
+    option_bind( configured (|(ref : crate::model_ref::ModelRef)|         enabled ref.provider_id ref.model_id));
   let from_recent =
-    option_bind recent (|(provider_id, model_id)|         enabled provider_id model_id);
+    option_bind( recent (|(provider_id, model_id)|         enabled( provider_id,  model_id)));
   match from_configured { /* RT-TODO: match arms/close */
-  Some _ as model => model
-  None => (
+  Some( _) as model => model(
+  None) => (
       match from_recent { /* RT-TODO: match arms/close */
-      Some _ as model => model
-      None => list_find_opt supports_text (available_models catalog))
+      Some( _) as model => model(
+      None) => list_find_opt( supports_text (available_models( catalog)))})
 
 /* Model.small: first active text model of the preferred families. */
 }
 
-}}}
+})}          

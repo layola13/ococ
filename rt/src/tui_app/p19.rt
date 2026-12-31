@@ -89,7 +89,7 @@ match __rt_arg.clone().as_slice() {
     }
 }
 
-pub fn open_connect_methods(choices: Option<Vec<super::RtUnknown>>, state: super::State, integration: String) -> (super::State, super::Action) {
+pub fn open_connect_methods(choices: Option<Vec<crate::connect::Choice>>, state: super::State, integration: crate::connect::Integration) -> (super::State, super::Action) {
     let members = crate::connect::members(integration, state.integrations);
     let choices = choices.clone().unwrap_or(crate::connect::choices(members));
     // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
@@ -112,7 +112,7 @@ match choices.clone().as_slice() {
 
 // DialogIntegration onSelect: credentials manage, else method.
 pub fn open_connect_integration(state: super::State, integration_id: String) -> (super::State, super::Action) {
-    match super::connect_integration(state, integration_id) {
+    match super::connect_integration(&state, integration_id) {
         None => (state, super::Action::Connect_selected(integration_id)),
         Some(integration) => {
             let members = crate::connect::members(integration, state.integrations);
@@ -132,7 +132,7 @@ pub fn open_connect_integration(state: super::State, integration_id: String) -> 
 // DialogIntegration autoConnect (MCP sign-in): credentials open
 //   account management, otherwise straight to method selection.
 pub fn open_connect_auto(state: super::State, integration_id: String) -> (super::State, super::Action) {
-    match super::connect_integration(state, integration_id) {
+    match super::connect_integration(&state, integration_id.clone()) {
         None => (state, super::Action::Connect_selected(integration_id)),
         Some(_integration) => super::open_connect_integration(state, integration_id),
     }
@@ -382,7 +382,7 @@ match __rt_arg.clone().as_slice() {
                     (
                         state,
                         match picked {
-                            Some(variant) => super::Action::Model_selected_variant((value, variant)),
+                            Some(variant) => super::Action::Model_selected_variant(value, variant),
                             None => super::Action::Model_selected(value),
                         },
                     )
@@ -518,7 +518,7 @@ match __rt_arg.clone().as_slice() {
         }
         super::DialogKind::Mcps =>
             match crate::tui_dialogs::mcp_select(state.mcp_servers, value) {
-                crate::tui_dialogs::McpSelect::Mcp_sign_in(integration) => (state, super::Action::Mcp_sign_in((integration, value))),
+                crate::tui_dialogs::McpSelect::Mcp_sign_in(integration) => (state, super::Action::Mcp_sign_in(integration, value)),
                 crate::tui_dialogs::McpSelect::Mcp_detail(server) => {
                     let (title, error, context) = crate::tui_effects::mcp_error_detail(server);
                     let details: crate::tui_screens::ErrorDetails = crate::tui_screens::ErrorDetails {
@@ -625,7 +625,7 @@ match __rt_arg.clone().as_slice() {
                         };
                             (
                                 super::reopen_dialog(state, super::DialogKind::Experiments),
-                                super::Action::Experiment_changed((id, next)),
+                                super::Action::Experiment_changed(id, next),
                             )
                         }
                         crate::tui_screens::ExperimentChange::Experiment_env_locked(message) =>

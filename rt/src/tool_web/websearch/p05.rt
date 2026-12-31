@@ -62,7 +62,7 @@ pub enum Selection {
     Already_selected,
 }
 
-pub const hosted_payment_required: &str = "OpenCode Web Search requires payment (HTTP 402). Check workspace credits in Console \xe2\x86\x92 Settings \xe2\x86\x92 Billing or choose another websearch.provider.";
+pub const hosted_payment_required: &str = "OpenCode Web Search requires payment (HTTP 402). Check workspace credits in Console → Settings → Billing or choose another websearch.provider.";
 
 pub fn fallback_message(mut input: Input) { string_cat("Unable to search the web for ", input.query) }
 
@@ -144,7 +144,7 @@ pub struct Failure { pub message: String, pub type_: String, pub provider: Optio
 // wording, as the leaf's mapError sends anything that is not a
 // WebSearch.RequestError there; a request failure carries the
 // provider as error metadata.
-pub fn execute_full(mut authorize: String /* RT-TODO: param type */, mut search: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(()) -> Result<Response, SearchError> + Send + Sync> + Send + Sync> + Send + Sync>, mut select_provider: Option<String> /* RT-TODO: param type */, mut persist_selection: Option<String> /* RT-TODO: param type */, mut input: Input) {
+pub fn execute_full(mut authorize: String /* RT-TODO: param type */, mut search: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(()) -> std::result::Result<Response, SearchError> + Send + Sync + Drop> + Send + Sync + Drop> + Send + Sync + Drop>, mut select_provider: Option<String> /* RT-TODO: param type */, mut persist_selection: Option<String> /* RT-TODO: param type */, mut input: Input) {
     let mut fallback = Failure { message: fallback_message(input), type_: "unknown", provider: None };
     match authorize((permission_request(input))) {
         Error(message) => { Error(Failure { message: message, type_: "permission.rejected", provider: None }) },

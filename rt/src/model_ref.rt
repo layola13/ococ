@@ -8,7 +8,7 @@
 // and reconstructs with from_utf8_lossy, which is exact for the
 // UTF-8 inputs this parser accepts in practice.
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ModelRef {
     pub provider_id: String,
     pub model_id: String,

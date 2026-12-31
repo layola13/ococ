@@ -68,7 +68,7 @@ pub fn utf8_of_uchar(u: super::RtTodo) {
 /* Windows: no termios; Term_mode enables console VT input
    instead (Enter arrives as CR) and notty's console setup owns
    raw mode.  POSIX: the exact icrnl/inlcr/igncr clearing above.  */
-/* RT-TODO: global ref saved_term_mode; Mutex cell */ pub static saved_term_mode: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref saved_term_mode; Mutex cell */ pub static saved_term_mode: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
 
 pub fn disable_cr_translation(_unit: ()) {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
@@ -131,9 +131,9 @@ pub fn term_restore_install(_arg: super::RtTodo) -> fn(String) -> () { panic!("R
 // RT-STUB: external term_restore_set_active = ocaml_term_restore_set_active
 pub fn term_restore_set_active(_arg: super::RtTodo) -> fn(bool) -> () { panic!("RT-STUB: external term_restore_set_active") }
 
-/* RT-TODO: global ref term_active; Mutex cell */ pub static term_active: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref term_active; Mutex cell */ pub static term_active: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
-/* RT-TODO: global ref restore_installed; Mutex cell */ pub static restore_installed: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref restore_installed; Mutex cell */ pub static restore_installed: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 pub fn install_term_restore(_unit: ()) {
     if (!(*restore_installed)) {
@@ -160,7 +160,7 @@ pub fn install_term_restore(_unit: ()) {
 /* Whether the live term was created with mouse capture, for
    the focus-in re-assert below and resume (which used to
    re-enable 1003 unconditionally).  */
-/* RT-TODO: global ref term_mouse_enabled; Mutex cell */ pub static term_mouse_enabled: std::sync::Mutex<_> = std::sync::Mutex::new(true);
+/* RT-TODO: global ref term_mouse_enabled; Mutex cell */ pub static term_mouse_enabled: std::sync::Mutex<bool> = std::sync::Mutex::new(true);
 
 /* Vendored notty console setup (vendor/notty/winsize.c):
    re-applying it recomputes the raw console mode from the
@@ -170,7 +170,7 @@ pub fn install_term_restore(_unit: ()) {
 // RT-STUB: external console_setup = caml_notty_console_setup
 pub fn console_setup(_arg: super::RtTodo) -> fn(crate::unix::FileDescr, bool) -> i64 { panic!("RT-STUB: external console_setup") }
 
-/* RT-TODO: global ref last_mode_reassert; Mutex cell */ pub static last_mode_reassert: std::sync::Mutex<_> = std::sync::Mutex::new(0.0);
+/* RT-TODO: global ref last_mode_reassert; Mutex cell */ pub static last_mode_reassert: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
 
 /* Focus-in mode re-assert (Windows focus lag, 2026-12-22:
    fine at start, very laggy after switching to another
@@ -223,7 +223,7 @@ pub fn reassert_terminal_modes(_unit: ()) {
    is active.  POSIX is a no-op: termios raw mode there is
    not reset by children sharing the tty in this way, and
    the idle/read paths stay byte-identical.  */
-/* RT-TODO: global ref last_raw_reassert; Mutex cell */ pub static last_raw_reassert: std::sync::Mutex<_> = std::sync::Mutex::new(0.0);
+/* RT-TODO: global ref last_raw_reassert; Mutex cell */ pub static last_raw_reassert: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
 
 pub fn reassert_console_raw_mode(_unit: ()) {
     if (crate::platform::is_windows && (*term_active)) {
@@ -534,7 +534,17 @@ pub enum AppAction {
     Command(String),
 }
 
-pub type TermEvent = /* RT-TODO: polymorphic variant [Notty.Unescape.event, Resize((i64, i64)), End, ColorScheme(/* RT-TODO: polymorphic variant [Dark, Light] */ _), Hover((i64, i64))] */ _;
+// RT-TODO: Notty.Unescape.event payload approximated as String until notty types land.
+#[derive(Clone, Debug)]
+pub enum ColorScheme { Dark, Light }
+#[derive(Clone, Debug)]
+pub enum TermEvent {
+    Notty(String),
+    Resize((i64, i64)),
+    End,
+    ColorScheme(ColorScheme),
+    Hover((i64, i64)),
+}
 
 /* DEC 2031 color-scheme report (CSI ?997;1/2 n): the
        terminal switched dark/light; theme.mode=system follows.  */

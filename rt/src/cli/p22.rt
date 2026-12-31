@@ -5,13 +5,12 @@ pub type RtAny = String;
 
 // RT-TODO: continuation of run_remote (scope fixed in compile loop)
 pub fn run_remote_cont1() -> RtAny {
-                                                          if approve then []
-                                                          else
+                                                          if approve { vec![]
+                                                          } else {
                                                             [ ("message",
-                                                               crate::json::String
-                                                                 Permission
-                                                                 .permission_rejected_feedback)
-                                                            ])))))
+                                                               crate::json::String(Permission
+                                                                 .permission_rejected_feedback))
+                                                            ] } )))))
                                         | _ -> ())
                                       asks
                                 | _ -> ())
@@ -19,126 +18,107 @@ pub fn run_remote_cont1() -> RtAny {
                            /* question forms: cancel with feedback */
                            (match
                               json_request method_: "GET"
-                                ("/api/session/" + session_id + "/form") None
-                            with
-                            | Some json -> (
-                                match data_of json with
-                                | crate::json::Array forms ->
-                                    rt_list_iter
-                                      (fun form ->
-                                        match crate::json::find "id" form with
-                                        | Some (crate::json::String id)
-                                          when not (rt_hashtbl_mem replied id) ->
-                                            rt_hashtbl_replace replied id ();
+                                (rt_cat(rt_cat("/api/session/", session_id), "/form")) None
+                            {
+                             Some(json) => ( (
+                                match data_of json {
+                                 crate::json::Array(forms) => (
+                                    rt_list_iter((|form|
+                                        match crate::json::find("id", form) {
+                                         Some(crate::json::String(id))
+                                          if not (rt_hashtbl_mem(replied, id)) => (
+                                            rt_hashtbl_replace(replied, id, ());
                                             let question =
-                                              match crate::json::find "metadata" form with
-                                              | Some metadata ->
-                                                  crate::json::find "kind" metadata
-                                                  = Some (crate::json::String "question")
-                                              | None -> false
+                                              match crate::json::find("metadata", form) {
+                                              ),  Some(metadata) => (
+                                                  crate::json::find("kind", metadata)
+                                                  = Some(crate::json::String("question"))
+                                              ) ),  None => ( false
                                             in
                                             ignore
                                               (request method_: "DELETE"
-                                                 ("/api/session/" + session_id
-                                                 + "/form/" + id
-                                                 + if question then
-                                                     "?message="
-                                                     + question_cancelled_feedback
-                                                   else "")
+                                                 (rt_cat("/api/session/", session_id)
+                                                 + rt_cat("/form/", id)
+                                                 + if question {
+                                                     rt_cat("?message=", question_cancelled_feedback())
+                                                   } else { "" } ),
                                                  None)
-                                        | _ -> ())
-                                      forms
-                                | _ -> ())
-                            | None -> ());
+                                        ) ),  _ => ( ()) } ) } ), forms)
+                                ),  _ => ( ()) } )
+                            ),  None => ( ()) } );
                            match
                              json_request method_: "GET"
-                               ("/api/session/" + session_id
-                               + "/message?limit=200&order=asc")
+                               (rt_cat(rt_cat("/api/session/", session_id), "/message?limit=200&order=asc"))
                                None
-                           with
-                           | Some json -> (
-                               match data_of json with
-                               | crate::json::Array messages ->
+                           {
+                            Some(json) => ( (
+                               match data_of json {
+                                crate::json::Array(messages) => (
                                    let after =
-                                     let rec go seen = function
-                                       | [] -> []
-                                       | m :: rest ->
-                                           if seen then m :: go true rest
-                                           else if
-                                             crate::json::find "id" m
-                                             = Some (crate::json::String message_id)
-                                           then go true rest
-                                           else go false rest
+                                     let rec = |go, seen| |__rt_match| match __rt_match { ),  vec![] => ( vec![]
+                                       ) ),  [m, rest @ ..] => (
+                                           if seen { rt_cons(m, go) true rest
+                                           } else { if
+                                             crate::json::find("id", m)
+                                             == Some(crate::json::String(message_id))
+                                           { go true rest
+                                           } else { go false rest
                                      in
                                      go false messages
                                    in
                                    let idles =
-                                     rt_list_filter
-                                       (fun m ->
-                                         crate::json::find "type" m
-                                         = Some (crate::json::String "idle"))
-                                       after
+                                     rt_list_filter((|m|
+                                         crate::json::find("type", m)
+                                         = Some(crate::json::String("idle"))), after)
                                    in
                                    let idle =
-                                     match idles with
-                                     | first :: _ -> Some first
-                                     | [] -> None
+                                     match idles {
+                                     ) )  }  }  [first, _ @ ..] => ( Some(first)
+                                     ) ) ),  vec![] => ( None
                                    in
                                    /* Settled steps render as they land;
                                       the idle marker reconciles the rest. */
-                                   rt_list_iter
-                                     (fun m ->
+                                   rt_list_iter((|m|
                                        if
-                                         crate::json::find "type" m
-                                         = Some (crate::json::String "assistant")
+                                         crate::json::find("type", m)
+                                         == Some(crate::json::String("assistant"))
                                          && (idle != None
                                             || string_field "finish" m != None)
-                                       then render_message m)
-                                     after;
-                                   (match idle with
-                                    | None ->
-                                        rt_thread_delay 0.2;
-                                        poll ()
-                                    | Some _ -> (
-                                        match background_pending () with
-                                        | Poly::Jobs running ->
+                                       { render_message m } ), after)) } ) } ;
+                                   (match idle {
+                                     None => (
+                                        rt_thread_delay(0.2);
+                                        poll()
+                                    ),  Some(_) => ( (
+                                        match background_pending() {
+                                         Poly::Jobs(running) => (
                                             waited = true;
-                                            if rt_list_length running != *shown
-                                            then {
-                                              shown = rt_list_length running;
+                                            if rt_list_length(running) != *shown
+                                            { {
+                                              shown = rt_list_length(running);
                                               let jobs =
-                                                crate::json::Array
-                                                  (rt_list_map
-                                                     (fun job ->
-                                                       crate::json::Object
-                                                         (rt_list_filter_map
-                                                            (fun name ->
-                                                              rt_option_map
-                                                                (fun value ->
+                                                crate::json::Array((rt_list_map((|job|
+                                                       crate::json::Object((rt_list_filter_map((|name|
+                                                              rt_option_map((|value|
                                                                   ( name,
-                                                                    crate::json::String
-                                                                      value ))
-                                                                (string_field
-                                                                   name job))
-                                                            [ "id"; "kind";
-                                                              "title" ]))
-                                                     running)
+                                                                    crate::json::String(value) )), (string_field
+                                                                   name job))), vec![ "id", "kind",
+                                                              "title" ])))), running)))
                                               in
                                               if
                                                 not
                                                   (emit "background_wait"
-                                                     ( crate_::i64::to_string
-                                                        ( crate_::message::now_ms ()))
+                                                     ( crate::i64::to_string(( crate::message::now_ms())))
                                                      [ ("jobs", jobs) ])
-                                              then
-                                                sink.crate::run_cmd::stdout
-                                                  ( crate_::run_cmd::text_dim
+                                              {
+                                                sink.stdout
+                                                  ( crate::run_cmd::text_dim
                                                   + format!
                                                       "waiting for %d \
                                                        background job%s"
-                                                      (List.length running)
+                                                      (rt_list_length running)
                                                       (if
-                                                         List.length running
+                                                         rt_list_length running
                                                          = 1
                                                        then ""
                                                        else "s")
@@ -146,11 +126,11 @@ pub fn run_remote_cont1() -> RtAny {
                                                   ^ "\n")
                                             };
                                             rt_thread_delay 0.2;
-                                            poll ()
+                                            poll()
                                         | Poly::Wake ->
                                             waited = true;
                                             rt_thread_delay 0.2;
-                                            poll ()
+                                            poll()
                                         | Poly::Done ->
                                             /* finalError: the first idle
                                                closes this promptRtAny turn;
@@ -164,9 +144,9 @@ pub fn run_remote_cont1() -> RtAny {
                                                 | first :: _ -> [ first ]
                                                 | [] -> []
                                             in
-                                            let outcome_of idle =
+                                            let outcome_of = |idle|
                                               match crate::json::find "outcome" idle with
-                                              | Some (crate::json::String o) -> o
+                                              | Some(crate::json::String o) -> o
                                               | _ -> "succeeded"
                                             in
                                             let idle =
@@ -180,11 +160,11 @@ pub fn run_remote_cont1() -> RtAny {
                                               | Some idle -> idle
                                               | None -> rt_list_hd turns
                                             in
-                                            let outcome = outcome_of idle in
+                                            let outcome = outcome_of idle;
                                             if outcome = "succeeded" then
                                               finish 0
                                             else {
-                                          let error_json = crate::json::find "error" idle in
+                                          let error_json = crate::json::find "error" idle;
                                           let message =
                                             match error_json with
                                             | Some error -> (
@@ -209,16 +189,16 @@ pub fn run_remote_cont1() -> RtAny {
                                                       (match
                                                          crate::json::find "status" error
                                                        with
-                                                       | Some (crate::json::Number text) ->
-                                                           int_of_string_opt text
+                                                       | Some(crate::json::Number text) ->
+                                                           rt_int_of_string_opt text
                                                        | _ -> None);
                                                     retryAfterMs =
                                                       (match
                                                          crate::json::find "retryAfterMs"
                                                            error
                                                        with
-                                                       | Some (crate::json::Number text) ->
-                                                           int_of_string_opt text
+                                                       | Some(crate::json::Number text) ->
+                                                           rt_int_of_string_opt text
                                                        | _ -> None);
                                                     response_body =
                                                       (match
@@ -237,23 +217,23 @@ pub fn run_remote_cont1() -> RtAny {
                                             }))
                                | _ ->
                                    rt_thread_delay 0.2;
-                                   poll ()
+                                   poll()
                            | None ->
                                rt_thread_delay 0.2;
-                               poll ()
+                               poll()
 // RT-TODO stitch: };
                        // RT-TODO stitch: ;
-pub fn run_remote_poll_again() -> RtAny { poll () } // RT-TODO stitch tail
+pub fn run_remote_poll_again() -> RtAny { poll() } // RT-TODO stitch tail
 }
 // RT-TODO stitch: }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn run_command(args: RtAny) -> RtAny {
+pub fn run_command(args: Vec<String>) -> RtAny {
       if has_help args then {
         print_string run_help;
         0
       }
-      else if has_version args then print_version ()
+      else if has_version args then print_version()
       else
         match crate::run_cmd::parse args with
         | Error message -> error_exit run_help message
@@ -285,33 +265,33 @@ pub fn run_command(args: RtAny) -> RtAny {
                   run_signal_exit = (if signum = rt_sys_sigint then 130 else 143);
                   crate::run_cmd::set_cancelled true;
                   rt_list_iter
-                    (fun id -> ignore ( crate_::session_execution::interrupt id))
-                    ( crate_::session_execution::active ()))
+                    (fun id -> ignore ( crate::session_execution::interrupt id))
+                    ( crate::session_execution::active()))
                 ()
             ;
-            let restore_signals () =
-              release_deadline ();
+            let restore_signals() =
+              release_deadline();
               noninteractive_forms = false
             ;
             /* run.ts validates fork/worktree before reading stdin: a
                bad combination must not block on an open pipe. */
             match crate::run_cmd::validate options with
             | Error message ->
-                crate::run_cmd::report_error ~sink format: options.crate::run_cmd::format
+                crate::run_cmd::report_error ~sink format: options.format
                   message;
-                restore_signals ();
+                restore_signals();
                 1
-            | Ok () ->
-            flush_deps_gate ();
+            | Ok() ->
+            flush_deps_gate();
             let piped =
               if rt_unix_isatty rt_unix_stdin then None
               else
                 read_piped_input
                   has_message: 
-                    (rt_string_concat " " options.crate::run_cmd::message != "")
+                    (rt_string_concat " " options.message != "")
                   rt_unix_stdin
             ;
-            let directory = rt_sys_getcwd () ;
+            let directory = rt_sys_getcwd() ;
             /* run.ts order: fork/worktree validation, merged message,
                and file preparation all fail before execute() creates
                a worktree or resolves the session target; errors go
@@ -320,27 +300,27 @@ pub fn run_command(args: RtAny) -> RtAny {
             let preflight =
               match crate::run_cmd::validate options with
               | Error _ as error -> error
-              | Ok () -> (
+              | Ok() -> (
                   match crate::run_cmd::prepare_message options piped with
                   | Error _ as error -> error
                   | Ok _ -> (
                       match
-                        crate::run_cmd::prepare_files ~directory options.crate::run_cmd::files
+                        crate::run_cmd::prepare_files ~directory options.files
                       with
                       | Error _ as error -> error
-                      | Ok _ -> Ok ()))
+                      | Ok _ -> Ok()))
             ;
             let worktree_directory =
               match preflight with
               | Error _ as error -> error
-              | Ok () -> (
-                  match options.crate::run_cmd::worktree with
+              | Ok() -> (
+                  match options.worktree with
               | None -> Ok directory
               | Some worktree ->
                   /* Worktree creation still runs over the local
                      wiring; the context is closed before the server
                      child starts so the two never share the DB. */
-                  let ctx = load_context () ;
+                  let ctx = load_context() ;
                   let result_ =
                     let wiring, project = worktree_wiring ctx ~directory ;
                     let name =
@@ -350,12 +330,12 @@ pub fn run_command(args: RtAny) -> RtAny {
                     ;
                     match
                       crate::worktree_wire::create_location wiring ~project ~directory
-                        ?name ()
+                        ?name()
                     with
                     | Ok location ->
-                        prerr_endline ( crate_::worktree_wire::run_line location.root);
+                        prerr_endline ( crate::worktree_wire::run_line location.root);
                         Ok location.directory
-                    | Error error -> Error ( crate_::worktree::error_message error)
+                    | Error error -> Err( crate::worktree::error_message error)
                   ;
                   close_context ctx;
                   result)
@@ -370,7 +350,7 @@ pub fn run_command(args: RtAny) -> RtAny {
             let outcome =
               match worktree_directory with
               | Error message ->
-                  crate::run_cmd::report_error ~sink format: options.crate::run_cmd::format
+                  crate::run_cmd::report_error ~sink format: options.format
                     message;
                   1
               | Ok directory -> (
@@ -382,30 +362,28 @@ pub fn run_command(args: RtAny) -> RtAny {
                              match crate::service::infer_server_url url with
                              | Ok inferred -> inferred
                              | Error _ -> url)
-                           options.crate::run_cmd::server)
-                      standalone: options.crate::run_cmd::standalone
+                           options.server)
+                      standalone: options.standalone
                       autostart: false mismatch: Poly::Ignore ~version
-                      standalone_command: [ self_executable (); "serve" ]
-                      command: [ self_executable (); "serve"; "--service" ]
-                      ( crate_::platform::paths::current ()) ()
+                      standalone_command: [ self_executable(); "serve" ]
+                      command: [ self_executable(); "serve"; "--service" ]
+                      ( crate::platform::paths::current()) ()
                   with
                   | Error message ->
-                      crate::debug_log::logf "run resolve_connection error: %s" message;
-                      crate::run_cmd::report_error ~sink
-                        format: options.crate::run_cmd::format message;
+                      crate::debug_log::logf "run(resolve_connection) error: %s" message;
+                      crate::run_cmd::report_error(sink, options.format, message);
                       1
-                  | Ok connection ->
+                  | Ok(connection) ->
                       let code =
-                        run_remote
-                          endpoint: ( crate_::service::connection_endpoint connection)
-                          ~options ~sink ~directory ~piped
+                        run_remote(( crate::service::connection_endpoint(connection)), options, sink, directory, piped)
                       ;
-                      (match connection with
-                       | crate::service::Standalone_conn standalone ->
-                           crate::service::stop_standalone standalone
-                       | crate::service::Explicit _ | crate::service::Managed _ -> ());
+                      (match connection {
+                        crate::service::Standalone_conn(standalone) => (
+                           crate::service::stop_standalone(standalone)
+                       )  crate::service::Explicit(_), | crate::service::Managed(_) => ( ()) } );
                       code)
-            ;
-            restore_signals ();
-            if *run_signal_exit != 0 then *run_signal_exit else outcome
-}
+             } ;
+            restore_signals();
+            if *run_signal_exit() != 0 { *run_signal_exit() } else { outcome
+ } }
+) } ) } ) } ) }  } 

@@ -1,898 +1,896 @@
-// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 03.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 3 of 4.
 
-/* Decode a finished/failed job document. [id] is the provider job
-   id, used in incomplete/cancelled wording. [base_url] is the
-   route base the job was read from; MetaRtAny result URL is built
+use super::p01::*;
+use super::p02::*;
+use crate::json::Json;
+
+/* Decode a finished/failed job document. id is the provider job
+   id, used in incomplete/cancelled wording. base_url is the
+   route base the job was read from; Meta's result URL is built
    from it ({base}/videos/{id}/content). */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn video_result_of(base_url: RtAny, provider: RtAny, id: RtAny, json: Json) -> Result<video_result, ai_error> {
-      let name = video_name provider ;
-      let doc =
-        if provider = "minimax" then
-          match crate::json::find "task" json with
-          | Some (crate::json::Object _ as task) -> task
-          | _ -> json
-        else json
-      ;
-      let raw_status = rt_option_value (vstr doc "status") default: "" ;
-      let status = video_status_of ~provider raw_status ;
-      /* Meta Job schema (meta-video.ts): optionalNull fields must be
-         their type or null when present; usage is lenient. A malformed
-         document is a decode failure before status is read. */
-      let meta_doc_invalid =
-        provider = "meta"
-        &&
-        let opt_string key =
-          match crate::json::find key doc with
-          | None | Some crate::json::Null | Some (crate::json::String _) -> true
-          | Some _ -> false
-        ;
-        let opt_number key =
-          match crate::json::find key doc with
-          | None | Some crate::json::Null | Some (crate::json::Number _) -> true
-          | Some _ -> false
-        ;
-        not
-          (opt_string "id" && opt_string "model" && opt_string "size"
-          && (match crate::json::find "seconds" doc with
-              | None | Some crate::json::Null | Some (crate::json::String _)
-              | Some (crate::json::Number _) ->
-                  true
-              | Some _ -> false)
-          && opt_number "completed_at"
-          &&
-          match crate::json::find "error" doc with
-          | None | Some crate::json::Null -> true
-          | Some (crate::json::Object _ as error) ->
-              let opt_error_string key =
-                match crate::json::find key error with
-                | None | Some crate::json::Null | Some (crate::json::String _) -> true
-                | Some _ -> false
-              ;
-              opt_error_string "code" && opt_error_string "message"
-          | Some _ -> false)
-      ;
-      let incomplete () =
-        job_error "JobIncomplete"
-          (format!
-             "%s generation %s has not finished; await it before reading the result"
-             name id)
-      ;
-      match status with
-      | _ when meta_doc_invalid ->
-          job_error "InvalidOutput" (name + " returned an invalid response")
-      | None when provider = "meta" && vstr doc "status" = None ->
-          /* Job.status is required: a missing/non-string status is a
-             decode failure (route.decodeJson), not an unknown state. */
-          job_error "InvalidOutput" (name + " returned an invalid response")
-      | None when provider = "minimax" && raw_status = "" ->
-          job_error "InvalidOutput" (name + " returned a task without a status")
-      | None ->
-          job_error "InvalidOutput"
-            (format! "%s reported an unknown job status: %s" name
-               ( crate_::json::to_string (crate::json::String raw_status)))
-      | Some "running" ->
-          /* unfinishedDetail: meta error.message, openrouter error. */
-          let detail =
-            match provider with
-            | "meta" ->
-                rt_option_bind ( crate_::json::find "error" doc) (fun error ->
-                    vstr error "message")
-            | "openrouter" -> (
-                match vstr doc "error" with
-                | Some error when error != "" -> Some error
-                | _ -> None)
-            | _ -> None
-          ;
-          (match detail with
-           | Some detail ->
-               job_error "JobIncomplete"
-                 (format!
-                    "%s generation %s has not finished; await it before \
-                     reading the result: %s"
-                    name id detail)
-           | None -> incomplete ())
-      | Some "cancelled" ->
-          let detail =
-            if provider = "openrouter" then
-              match vstr doc "error" with
-              | Some error when error <> "" -> ": " ^ error
-              | _ -> ""
-            else ""
-          in
-          job_error "JobIncomplete"
-            (Printf.sprintf "%s generation %s was cancelled%s" name id detail)
-      | Some "expired" ->
-          let detail =
-            if provider = "openrouter" then
-              match vstr doc "error" with
-              | Some error when error <> "" -> ": " ^ error
-              | _ -> ""
-            else ""
-          in
-          job_error "JobIncomplete"
-            (Printf.sprintf "%s generation %s expired%s" name id detail)
-      | Some "failed" -> (
-          match provider with
-          | "google" -> (
-              match Json.find "errors" doc with
-              | Some (crate::json::Array (first :: _)) ->
-                  let code = Option.value (vstr first "code") ~default:"" in
-                  let message =
-                    Option.value (vstr first "message") ~default:""
-                  in
-                  job_error (google_failure_tag code)
-                    (Printf.sprintf "%s generation failed (%s): %s" name
-                       (normalize_code code) message)
-              | _ -> (
-              /* xAI: error {code, message}, FAILURE table by code. */
-              let error = crate::json::find "error" doc in
-              let code = rt_option_bind error (fun e -> vstr e "code") in
-              let detail = rt_option_bind error (fun e -> vstr e "message") in
-              let tag =
-                match code with
-                | Some ("invalid_argument" | "failed_precondition") ->
-                    "InvalidRequest"
-                | Some "permission_denied" -> "Authentication"
-                | Some "imagine:content-moderated" -> "ContentFilter"
-                | _ -> "Provider"
-              in
-              job_error tag
-                (format! "%s generation failed%s%s" name
-                   (match code with
-                    | Some code -> " (" + code + ")"
-                    | None -> "")
-                   (match detail with
-                    | Some detail -> ": " + detail
-                    | None -> ""))))
-          | "byteplus" | "volcengine" -> (
-              match crate::json::find "error" doc with
-              | Some error ->
-                  let code = rt_option_value (vstr error "code") default: "" in
-                  let message =
-                    rt_option_value (vstr error "message") default: ""
-                  in
-                  job_error (seedance_failure_tag code)
-                    (format! "%s generation failed (%s): %s" name code
-                       message)
-              | None -> job_error "Provider" (name + " generation failed"))
-          | "minimax" -> (
-              match crate::json::find "error" doc with
-              | Some error ->
-                  let code =
-                    match crate::json::find "code" error with
-                    | Some (crate::json::String s) -> s
-                    | Some (crate::json::Number n) -> n
-                    | _ -> ""
-                  in
-                  let message =
-                    rt_option_value (vstr error "message") default: ""
-                  in
-                  job_error (minimax_failure_tag code)
-                    (format! "%s generation failed (%s): %s" name code
-                       message)
-              | None -> job_error "Provider" (name + " generation failed"))
-          | "openrouter" ->
-              let detail = vstr doc "error" in
-              let message =
-                match detail with
-                | Some detail when detail != "" ->
-                    format! "%s generation failed: %s" name detail
-                | _ -> name + " generation failed"
-              in
-              let lower =
-                rt_string_lowercase_ascii (rt_option_value detail default: "")
-              in
-              let tag =
-                if contains lower "content policy" || contains lower "moderat"
-                then "ContentFilter"
-                else "Provider"
-              in
-              job_error tag message
-          | "meta" ->
-              let error = crate::json::find "error" doc in
-              let code = rt_option_bind error (fun e -> vstr e "code") in
-              let detail = rt_option_bind error (fun e -> vstr e "message") in
-              job_error (meta_failure_tag code)
-                (format! "%s generation failed%s%s" name
-                   (match code with
-                    | Some code -> " (" + code + ")"
-                    | None -> "")
-                   (match detail with
-                    | Some detail -> ": " + detail
-                    | None -> ""))
-          | _ -> job_error "Provider" (name + " generation failed"))
-      | Some _ -> (
-          /* completed */
-          match provider with
-          | "google" -> (
-              let parts =
-                match crate::json::find "steps" doc with
-                | Some (crate::json::Array steps) ->
-                    rt_list_concat_map
-                      (fun step ->
-                        if vstr step "type" = Some "model_output" then
-                          match crate::json::find "content" step with
-                          | Some (crate::json::Array parts) -> parts
-                          | _ -> []
-                        else [])
-                      steps
-                | _ -> []
-              in
-              let video =
-                rt_list_find_opt (fun part -> vstr part "type" = Some "video") parts
-              in
-              match video with
-              | None -> (
-                  match crate::json::find "errors" doc with
-                  | Some (crate::json::Array (first :: _)) ->
-                      let code =
-                        rt_option_value (vstr first "code") default: ""
-                      in
-                      let message =
-                        rt_option_value (vstr first "message") default: ""
-                      in
-                      job_error (google_failure_tag code)
-                        (format! "%s withheld the video: %s" name message)
-                  | _ ->
-                      job_error "InvalidOutput"
-                        (format! "%s %s without a video" name
-                           (rt_string_lowercase_ascii raw_status)))
-              | Some part ->
-                  let usage =
-                    match crate::json::find "usage" doc with
-                    | Some usage ->
-                        let input = vnum usage "total_input_tokens" in
-                        let output = vnum usage "total_output_tokens" in
-                        let thought = vnum usage "total_thought_tokens" in
-                        let total = vnum usage "total_tokens" in
-                        let video_tokens =
-                          match crate::json::find "output_tokens_by_modality" usage with
-                          | Some (crate::json::Array items) ->
-                              rt_list_find_map
-                                (fun item ->
-                                  if vstr item "modality" = Some "video" then
-                                    vnum item "tokens"
-                                  else None)
-                                items
-                          | _ -> None
-                        in
-                        Some
-                          (crate::json::Object
-                             (num_field "inputTokens" input
-                             @ num_field "outputTokens"
-                                 (match (output, thought) with
-                                  | Some o, Some t -> Some (o + t)
-                                  | other, None -> other
-                                  | None, other -> other)
-                             @ num_field "reasoningTokens" thought
-                             @ num_field "totalTokens" total
-                             @ (match video_tokens with
-                                | Some tokens ->
-                                    [
-                                      ( "video",
-                                        crate::json::Object
-                                          [
-                                            ( "output",
-                                              crate::json::Object
-                                                [ ("tokens", num_json tokens) ]
-                                            );
-                                          ] );
-                                    ]
-                                | None -> [])))
-                    | None -> None
-                  in
-                  Ok
-                    {
-                      url = vstr part "uri";
-                      data = vstr part "data";
-                      mime =
-                        rt_option_value (vstr part "mime_type")
-                          default: "video/mp4";
-                      expires_at_ms = None;
-                      duration_seconds = None;
-                      width = None;
-                      height = None;
-                      usage;
-                      native =
-                        Some
-                          (crate::json::Object
-                             [
-                               ( "google",
-                                 crate::json::Object
-                                   (str_field "interactionId" (vstr doc "id")
-                                   @ str_field "model" (vstr doc "model")
-                                   @ [ ("status", crate::json::String raw_status) ]) );
-                             ]);
-                    })
-          | "byteplus" | "volcengine" -> (
-              let content = rt_option_value ( crate_::json::find "content" doc) default: crate::json::Null in
-              match vstr content "video_url" with
-              | None ->
-                  job_error "InvalidOutput"
-                    (name + " completed without a video URL")
-              | Some url ->
-                  let format = vstr doc "output_format" in
-                  let mime =
-                    match format with
-                    | Some "mov" -> "video/quicktime"
-                    | _ -> "video/mp4"
-                  in
-                  let duration =
-                    match (vnum doc "frames", vnum doc "framespersecond") with
-                    | Some frames, Some fps when fps != 0. -> Some (frames / fps)
-                    | _ -> vnum doc "duration"
-                  in
-                  let expires =
-                    match vnum doc "updated_at" with
-                    | Some updated -> Some ((updated + 86400.) * 1000.)
-                    | None ->
-                        Some
-                          ((rt_unix_gettimeofday () + 86400.) * 1000.)
-                  in
-                  let usage =
-                    match crate::json::find "usage" doc with
-                    | Some usage ->
-                        let completion = vnum usage "completion_tokens" in
-                        Some
-                          (crate::json::Object
-                             (num_field "outputTokens" completion
-                             @ num_field "totalTokens" (vnum usage "total_tokens")
-                             @ (match completion with
-                                | Some tokens ->
-                                    [
-                                      ( "video",
-                                        crate::json::Object
-                                          [
-                                            ( "output",
-                                              crate::json::Object
-                                                [ ("tokens", num_json tokens) ]
-                                            );
-                                          ] );
-                                    ]
-                                | None -> [])))
-                    | None -> None
-                  in
-                  Ok
-                    {
-                      url = Some url;
-                      data = None;
-                      mime;
-                      expires_at_ms = expires;
-                      duration_seconds = duration;
-                      width = None;
-                      height = None;
-                      usage;
-                      native =
-                        Some
-                          (crate::json::Object
-                             [
-                               ( provider,
-                                 crate::json::Object
-                                   (str_field "taskId" (vstr doc "id")
-                                   @ str_field "model" (vstr doc "model")
-                                   @ num_field "seed" (vnum doc "seed")
-                                   @ str_field "ratio" (vstr doc "ratio")
-                                   @ str_field "resolution"
-                                       (vstr doc "resolution")
-                                   @ num_field "duration" (vnum doc "duration")
-                                   @ num_field "framesPerSecond"
-                                       (vnum doc "framespersecond")
-                                   @ opt_field "generateAudio"
-                                       ( crate_::json::find "generate_audio" doc)
-                                   @ opt_field "draft" ( crate_::json::find "draft" doc)
-                                   @ str_field "serviceTier"
-                                       (vstr doc "service_tier")
-                                   @ num_field "frames" (vnum doc "frames")
-                                   @ str_field "outputFormat" format
-                                   @ str_field "lastFrameUrl"
-                                       (vstr content "last_frame_url")) );
-                             ]);
-                    })
-          | "minimax" -> (
-              let content = rt_option_value ( crate_::json::find "content" doc) default: crate::json::Null in
-              match vstr content "url" with
-              | None ->
-                  job_error "InvalidOutput"
-                    (name + " completed without a video URL")
-              | Some url ->
-                  let usage_doc = crate::json::find "usage" doc in
-                  let usage_num key =
-                    rt_option_bind usage_doc (fun u -> vnum u key)
-                  in
-                  let positive = function
-                    | Some value when value > 0. -> Some value
-                    | _ -> None
-                  in
-                  let input_seconds = positive (usage_num "input_seconds") in
-                  let output_seconds = positive (usage_num "output_seconds") in
-                  let video_tokens = positive (usage_num "completion_tokens") in
-                  let images = positive (usage_num "input_image_count") in
-                  let usage =
-                    if
-                      rt_list_for_all
-                        (fun value -> value = None)
-                        [
-                          usage_num "prompt_tokens";
-                          usage_num "completion_tokens";
-                          usage_num "total_tokens";
-                          input_seconds;
-                          output_seconds;
-                          images;
-                        ]
-                    then None
-                    else
-                      Some
-                        (crate::json::Object
-                           (num_field "inputTokens" (usage_num "prompt_tokens")
-                           @ num_field "outputTokens"
-                               (usage_num "completion_tokens")
-                           @ num_field "totalTokens" (usage_num "total_tokens")
-                           @ (if
-                                input_seconds = None && output_seconds = None
-                                && video_tokens = None
-                              then []
-                              else
-                                [
-                                  ( "video",
-                                    crate::json::Object
-                                      ((match input_seconds with
-                                        | Some seconds ->
-                                            [
-                                              ( "input",
-                                                crate::json::Object
-                                                  [
-                                                    ( "seconds",
-                                                      num_json seconds );
-                                                  ] );
-                                            ]
-                                        | None -> [])
-                                      @
-                                      if output_seconds = None
-                                         && video_tokens = None
-                                      then []
-                                      else
-                                        [
-                                          ( "output",
-                                            crate::json::Object
-                                              (num_field "seconds" output_seconds
-                                              @ num_field "tokens" video_tokens)
-                                          );
-                                        ]) );
-                                ])
-                           @ (match images with
-                              | Some images ->
-                                  [
-                                    ( "image",
-                                      crate::json::Object
-                                        [
-                                          ( "input",
-                                            crate::json::Object
-                                              [ ("images", num_json images) ] );
-                                        ] );
-                                  ]
-                              | None -> [])))
-                  in
-                  Ok
-                    {
-                      url = Some url;
-                      data = None;
-                      mime = "video/mp4";
-                      expires_at_ms = None;
-                      duration_seconds = vnum doc "duration";
-                      width = None;
-                      height = None;
-                      usage;
-                      native =
-                        Some
-                          (crate::json::Object
-                             [
-                               ( "minimax",
-                                 crate::json::Object
-                                   (str_field "taskId" (vstr doc "id")
-                                   @ str_field "model" (vstr doc "model")
-                                   @ str_field "resolution"
-                                       (vstr doc "resolution")
-                                   @ str_field "ratio" (vstr doc "ratio")
-                                   @ opt_field "usage" usage_doc) );
-                             ]);
-                    })
-          | "openrouter" -> (
-              let url =
-                match crate::json::find "unsigned_urls" doc with
-                | Some (crate::json::Array (crate::json::String url :: _)) -> Some url
-                | _ -> None
-              in
-              match url with
-              | None ->
-                  job_error "InvalidOutput"
-                    (name + " completed without a video URL")
-              | Some url ->
-                  let usage_doc = crate::json::find "usage" doc in
-                  let cost =
-                    rt_option_bind usage_doc (fun u -> vnum u "cost")
-                  in
-                  Ok
-                    {
-                      url = Some url;
-                      data = None;
-                      mime = "video/mp4";
-                      expires_at_ms =
-                        rt_option_map (fun s -> s * 1000.) (vnum doc "expires_at");
-                      duration_seconds = None;
-                      width = None;
-                      height = None;
-                      usage =
-                        (match cost with
-                         | Some cost ->
-                             Some
-                               (crate::json::Object
-                                  [
-                                    ( "cost",
-                                      crate::json::Object
-                                        [
-                                          ("usd", num_json cost);
-                                          ("source", crate::json::String "provider");
-                                        ] );
-                                  ])
-                         | None -> None);
-                      native =
-                        Some
-                          (crate::json::Object
-                             [
-                               ( "openrouter",
-                                 crate::json::Object
-                                   (str_field "id" (vstr doc "id")
-                                   @ str_field "generationId"
-                                       (vstr doc "generation_id")
-                                   @ num_field "cost" cost
-                                   @ opt_field "isByok"
-                                       (rt_option_bind usage_doc
-                                          (fun u -> crate::json::find "is_byok" u))) );
-                             ]);
-                    })
-          | "meta" ->
-              /* The content endpoint answers the MP4 itself and only
-                 with the API key (same-origin credentials at download).
-                 Meta keeps a finished video 30 days after completion. */
-              let base =
-                let base =
-                  rt_option_value base_url default: "https://api.meta.ai/v1"
-                in
-                let rec strip s =
-                  if s != "" && s[rt_string_length s - 1] = '/' then
-                    strip (rt_string_sub s 0 (rt_string_length s - 1))
-                  else s
-                in
-                strip base
-              in
-              let url =
-                base + "/videos/" + encode_uri_component id + "/content"
-              in
-              let size = vstr doc "size" in
-              let width, height =
-                /* ^(\d+)x(\d+)$ : digits only, no sign/space */
-                let digits s =
-                  s != ""
-                  && rt_string_for_all (fun c -> c >= '0' && c <= '9') s
-                in
-                match size with
-                | Some size -> (
-                    match rt_string_split_on_char RtAny' size with
-                    | [ w; h ] when digits w && digits h ->
-                        (int_of_string_opt w, int_of_string_opt h)
-                    | _ -> (None, None))
-                | None -> (None, None)
-              in
-              let seconds =
-                match crate::json::find "seconds" doc with
-                | Some (crate::json::Number _) -> vnum doc "seconds"
-                | Some (crate::json::String s) -> (
-                    match float_of_string_opt (rt_string_trim s) with
-                    | Some _ as value -> value
-                    | None when rt_string_trim s = "" -> Some 0.
-                    | None -> None)
-                | _ -> None
-              in
-              let seconds =
-                match seconds with
-                | Some value when rt_float_is_finite value -> Some value
-                | _ -> None
-              in
-              let usage_doc =
-                match crate::json::find "usage" doc with
-                | Some (crate::json::Object _ as usage) -> Some usage
-                | _ -> None
-              in
-              let usage =
-                match usage_doc with
-                | None -> None
-                | Some usage ->
-                    let positive key =
-                      match vnum usage key with
-                      | Some value when value > 0. -> Some value
-                      | _ -> None
-                    in
-                    let input_seconds = positive "input_video_seconds" in
-                    let output_seconds = positive "output_video_seconds" in
-                    let images = positive "input_images" in
-                    /* reportedBilling: a finite, non-negative cost. */
-                    let cost =
-                      match vnum usage "cost" with
-                      | Some value when value >= 0. && rt_float_is_finite value ->
-                          Some value
-                      | _ -> None
-                    in
-                    if
-                      input_seconds = None && output_seconds = None
-                      && images = None && cost = None
-                    then None
-                    else
-                      Some
-                        (crate::json::Object
-                           ((if
-                               input_seconds = None && output_seconds = None
-                             then []
-                             else
-                               [
-                                 ( "video",
-                                   crate::json::Object
-                                     ((match input_seconds with
-                                       | Some seconds ->
-                                           [
-                                             ( "input",
-                                               crate::json::Object
-                                                 [
-                                                   ( "seconds",
-                                                     num_json seconds );
-                                                 ] );
-                                           ]
-                                       | None -> [])
-                                     @
-                                     match output_seconds with
-                                     | Some seconds ->
-                                         [
-                                           ( "output",
-                                             crate::json::Object
-                                               [
-                                                 ( "seconds",
-                                                   num_json seconds );
-                                               ] );
-                                         ]
-                                     | None -> []) );
-                               ])
-                           @ (match images with
-                              | Some images ->
-                                  [
-                                    ( "image",
-                                      crate::json::Object
-                                        [
-                                          ( "input",
-                                            crate::json::Object
-                                              [ ("images", num_json images) ] );
-                                        ] );
-                                  ]
-                              | None -> [])
-                           @
-                           match cost with
-                           | Some cost ->
-                               [
-                                 ( "cost",
-                                   crate::json::Object
-                                     [
-                                       ("usd", num_json cost);
-                                       ("source", crate::json::String "provider");
-                                     ] );
-                               ]
-                           | None -> []))
-              in
-              Ok
-                {
-                  url = Some url;
-                  data = None;
-                  mime = "video/mp4";
-                  expires_at_ms =
-                    rt_option_map
-                      (fun completed_at ->
-                        (completed_at * 1000.)
-                        + (30. * 24. * 60. * 60. * 1000.))
-                      (vnum doc "completed_at");
-                  duration_seconds = seconds;
-                  width;
-                  height;
-                  usage;
-                  native =
-                    Some
-                      (crate::json::Object
-                         [
-                           ( "meta",
-                             crate::json::Object
-                               ([ ("id", crate::json::String id) ]
-                               @ str_field "model" (vstr doc "model")
-                               @ str_field "size" size
-                               @ num_field "seconds" seconds
-                               @ opt_field "usage" usage_doc) );
-                         ]);
+pub fn video_result_of(
+    base_url: Option<&str>,
+    provider: &str,
+    id: &str,
+    json: &Json,
+) -> Result<VideoResult, AiError> {
+    let name = video_name(provider);
+    let doc: &Json = if provider == "minimax" {
+        match json_find("task", json) {
+            Some(task @ Json::Object(_)) => task,
+            _ => json,
+        }
+    } else {
+        json
+    };
+    let raw_status = vstr(doc, "status").unwrap_or_default();
+    let status = video_status_of(provider, &raw_status);
+    /* Meta Job schema (meta-video.ts): optionalNull fields must be
+       their type or null when present; usage is lenient. A malformed
+       document is a decode failure before status is read. */
+    let meta_doc_invalid = provider == "meta" && {
+        let opt_string = |key: &str| match json_find(key, doc) {
+            None | Some(Json::Null) | Some(Json::String(_)) => true,
+            Some(_) => false,
+        };
+        let opt_number = |key: &str| match json_find(key, doc) {
+            None | Some(Json::Null) | Some(Json::Number(_)) => true,
+            Some(_) => false,
+        };
+        !(opt_string("id")
+            && opt_string("model")
+            && opt_string("size")
+            && match json_find("seconds", doc) {
+                None
+                | Some(Json::Null)
+                | Some(Json::String(_))
+                | Some(Json::Number(_)) => true,
+                Some(_) => false,
+            }
+            && opt_number("completed_at")
+            && match json_find("error", doc) {
+                None | Some(Json::Null) => true,
+                Some(error @ Json::Object(_)) => {
+                    let opt_error_string = |key: &str| {
+                        match json_find(key, error) {
+                            None
+                            | Some(Json::Null)
+                            | Some(Json::String(_)) => true,
+                            Some(_) => false,
+                        }
+                    };
+                    opt_error_string("code") && opt_error_string("message")
                 }
-          | _ -> (
-              /* xAI: video {url, duration, width, height,
-                 respect_moderation}; usage cost_in_usd_ticks. */
-              let video = crate::json::find "video" doc in
-              let url =
-                match rt_option_bind video (fun v -> vstr v "url") with
-                | Some "" | None -> None
-                | Some _ as url -> url
-              in
-              let moderated =
-                match rt_option_bind video (fun v -> crate::json::find "respect_moderation" v) with
-                | Some (crate::json::Bool false) -> true
-                | _ -> false
-              in
-              match url with
-              | None when moderated ->
-                  job_error "ContentFilter"
-                    (name + " withheld the video for moderation")
-              | None ->
-                  job_error "InvalidOutput"
-                    (name + " completed without a video URL")
-              | Some url ->
-                  let usage_doc = crate::json::find "usage" doc in
-                  let ticks =
-                    rt_option_bind usage_doc (fun u -> vnum u "cost_in_usd_ticks")
-                  in
-                  Ok
-                    {
-                      url = Some url;
-                      data = None;
-                      mime = "video/mp4";
-                      expires_at_ms = None;
-                      duration_seconds =
-                        rt_option_bind video (fun v -> vnum v "duration");
-                      width =
-                        rt_option_map int_of_float
-                          (rt_option_bind video (fun v -> vnum v "width"));
-                      height =
-                        rt_option_map int_of_float
-                          (rt_option_bind video (fun v -> vnum v "height"));
-                      usage =
-                        (match ticks with
-                         | Some ticks ->
-                             Some
-                               (crate::json::Object
-                                  [
-                                    ( "cost",
-                                      crate::json::Object
-                                        [
-                                          ( "usd",
-                                            num_json (ticks / 10000000000.) );
-                                          ("source", crate::json::String "provider");
-                                        ] );
-                                  ])
-                         | None -> None);
-                      native =
-                        Some
-                          (crate::json::Object
-                             [
-                               ( "xai",
-                                 crate::json::Object
-                                   ([ ("requestId", crate::json::String id) ]
-                                   @ str_field "model" (vstr doc "model")
-                                   @ opt_field "respectModeration"
-                                       (rt_option_bind video
-                                          (fun v ->
-                                            crate::json::find "respect_moderation" v))
-                                   @ opt_field "usage" usage_doc) );
-                             ]);
-                    }))
+                Some(_) => false,
+            })
+    };
+    let incomplete = |name: &str| {
+        job_error(
+            "JobIncomplete",
+            &format!(
+                "{} generation {} has not finished; await it before reading the result",
+                name, id
+            ),
+        )
+    };
+    if meta_doc_invalid {
+        return job_error(
+            "InvalidOutput",
+            &format!("{} returned an invalid response", name),
+        );
+    }
+    match status {
+        None if provider == "meta" && vstr(doc, "status").is_none() => {
+            /* Job.status is required: a missing/non-string status is a
+               decode failure (route.decodeJson), not an unknown state. */
+            job_error(
+                "InvalidOutput",
+                &format!("{} returned an invalid response", name),
+            )
+        }
+        None if provider == "minimax" && raw_status.is_empty() => job_error(
+            "InvalidOutput",
+            &format!("{} returned a task without a status", name),
+        ),
+        None => job_error(
+            "InvalidOutput",
+            &format!(
+                "{} reported an unknown job status: {}",
+                name,
+                crate::json::to_string(Json::String(raw_status.clone()))
+            ),
+        ),
+        Some("running") => {
+            // unfinishedDetail: meta error.message, openrouter error.
+            let detail = match provider {
+                "meta" => json_find("error", doc)
+                    .and_then(|error| vstr(error, "message")),
+                "openrouter" => match vstr(doc, "error") {
+                    Some(error) if !error.is_empty() => Some(error),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match detail {
+                Some(detail) => job_error(
+                    "JobIncomplete",
+                    &format!(
+                        "{} generation {} has not finished; await it before reading the result: {}",
+                        name, id, detail
+                    ),
+                ),
+                None => incomplete(&name),
+            }
+        }
+        Some("cancelled") => {
+            let detail = if provider == "openrouter" {
+                match vstr(doc, "error") {
+                    Some(error) if !error.is_empty() => format!(": {}", error),
+                    _ => String::new(),
+                }
+            } else {
+                String::new()
+            };
+            job_error(
+                "JobIncomplete",
+                &format!("{} generation {} was cancelled{}", name, id, detail),
+            )
+        }
+        Some("expired") => {
+            let detail = if provider == "openrouter" {
+                match vstr(doc, "error") {
+                    Some(error) if !error.is_empty() => format!(": {}", error),
+                    _ => String::new(),
+                }
+            } else {
+                String::new()
+            };
+            job_error(
+                "JobIncomplete",
+                &format!("{} generation {} expired{}", name, id, detail),
+            )
+        }
+        Some("failed") => failed_result(provider, &name, doc),
+        Some(_) => completed_result(base_url, provider, id, &name, doc, &raw_status),
+    }
 }
 
-/* Cancel: (method, path suffix) or Unsupported. [provider] is
-   the protocol key; [host] is the provider serving it (a gateway
-   host names itself in the Unsupported wording:
-   media-client.ts `${model.provider}/${model.api.name}`). */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn video_cancel_spec_host(host: RtAny, provider: RtAny, id: RtAny, arg3: RtAny /* pattern: String * string, ai_error */, result_: RtAny) -> RtAny {
-      match provider with
-      | "google" -> Ok ("POST", "/interactions/" + encode_job_id id + "/cancel")
-      | "byteplus" | "volcengine" ->
-          Ok ("DELETE", "/contents/generations/tasks/" + encode_job_id id)
-      | "minimax" -> Ok ("DELETE", "/v2/video_generation/" + encode_job_id id)
-      | "xai" -> Ok ("DELETE", "/videos/" + encode_job_id id)
-      | "openrouter" | "meta" ->
-          unsupported "video.cancel"
-            (format! "%s/%s-video has no way to cancel a video generation"
-               host provider)
-      | _ ->
-          unsupported "video.cancel"
-            (format! "%s/%s-video has no way to cancel a video generation"
-               host provider)
+fn failed_result(
+    provider: &str,
+    name: &str,
+    doc: &Json,
+) -> Result<VideoResult, AiError> {
+    match provider {
+        "google" => match json_find("errors", doc) {
+            Some(Json::Array(items)) if !items.is_empty() => {
+                let first = &items[0];
+                let code = vstr(first, "code").unwrap_or_default();
+                let message = vstr(first, "message").unwrap_or_default();
+                job_error(
+                    google_failure_tag(&code),
+                    &format!(
+                        "{} generation failed ({}): {}",
+                        name,
+                        normalize_code(&code),
+                        message
+                    ),
+                )
+            }
+            _ => {
+                // xAI: error {code, message}, FAILURE table by code.
+                let error = json_find("error", doc);
+                let code = error.and_then(|error| vstr(error, "code"));
+                let detail = error.and_then(|error| vstr(error, "message"));
+                let tag = match code.as_deref() {
+                    Some("invalid_argument" | "failed_precondition") => {
+                        "InvalidRequest"
+                    }
+                    Some("permission_denied") => "Authentication",
+                    Some("imagine:content-moderated") => "ContentFilter",
+                    _ => "Provider",
+                };
+                job_error(
+                    tag,
+                    &format!(
+                        "{} generation failed{}{}",
+                        name,
+                        match &code {
+                            Some(code) => format!(" ({})", code),
+                            None => String::new(),
+                        },
+                        match &detail {
+                            Some(detail) => format!(": {}", detail),
+                            None => String::new(),
+                        }
+                    ),
+                )
+            }
+        },
+        "byteplus" | "volcengine" => match json_find("error", doc) {
+            Some(error) => {
+                let code = vstr(error, "code").unwrap_or_default();
+                let message = vstr(error, "message").unwrap_or_default();
+                job_error(
+                    seedance_failure_tag(&code),
+                    &format!(
+                        "{} generation failed ({}): {}",
+                        name, code, message
+                    ),
+                )
+            }
+            None => job_error("Provider", &format!("{} generation failed", name)),
+        },
+        "minimax" => match json_find("error", doc) {
+            Some(error) => {
+                let code = match json_find("code", error) {
+                    Some(Json::String(code)) => code.clone(),
+                    Some(Json::Number(code)) => code.clone(),
+                    _ => String::new(),
+                };
+                let message = vstr(error, "message").unwrap_or_default();
+                job_error(
+                    minimax_failure_tag(&code),
+                    &format!(
+                        "{} generation failed ({}): {}",
+                        name, code, message
+                    ),
+                )
+            }
+            None => job_error("Provider", &format!("{} generation failed", name)),
+        },
+        "openrouter" => {
+            let detail = vstr(doc, "error");
+            let message = match &detail {
+                Some(detail) if !detail.is_empty() => {
+                    format!("{} generation failed: {}", name, detail)
+                }
+                _ => format!("{} generation failed", name),
+            };
+            let lower = detail.unwrap_or_default().to_ascii_lowercase();
+            let tag = if contains(&lower, "content policy")
+                || contains(&lower, "moderat")
+            {
+                "ContentFilter"
+            } else {
+                "Provider"
+            };
+            job_error(tag, &message)
+        }
+        "meta" => {
+            let error = json_find("error", doc);
+            let code = error.and_then(|error| vstr(error, "code"));
+            let detail = error.and_then(|error| vstr(error, "message"));
+            job_error(
+                meta_failure_tag(code.as_deref()),
+                &format!(
+                    "{} generation failed{}{}",
+                    name,
+                    match &code {
+                        Some(code) => format!(" ({})", code),
+                        None => String::new(),
+                    },
+                    match &detail {
+                        Some(detail) => format!(": {}", detail),
+                        None => String::new(),
+                    }
+                ),
+            )
+        }
+        _ => job_error("Provider", &format!("{} generation failed", name)),
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn video_cancel_spec(provider: RtAny, id: RtAny) -> RtAny {
-      video_cancel_spec_host host: provider ~provider ~id
+fn completed_result(
+    base_url: Option<&str>,
+    provider: &str,
+    id: &str,
+    name: &str,
+    doc: &Json,
+    raw_status: &str,
+) -> Result<VideoResult, AiError> {
+    match provider {
+        "google" => google_completed(name, doc, raw_status),
+        "byteplus" | "volcengine" => seedance_completed(provider, name, doc),
+        "minimax" => minimax_completed(name, doc),
+        "openrouter" => openrouter_completed(name, doc),
+        "meta" => meta_completed(base_url, id, doc),
+        _ => xai_completed(id, name, doc),
+    }
 }
 
-/* ---- Image jobs (image-job.test.ts) ---- */
-
-/* Every job call on an inline route fails Unsupported before
-   sending; queued routes (Interactions) start/status/result/cancel. */
-pub fn image_job_check(route: Provider_mediaRoute, operation: RtAny) -> RtAny {
-      if route.queued then Ok ()
-      else
-        unsupported
-          ("image." + operation)
-          (format! "%s does not support image.%s" route.name operation)
+fn google_completed(
+    name: &str,
+    doc: &Json,
+    raw_status: &str,
+) -> Result<VideoResult, AiError> {
+    let parts: Vec<Json> = match json_find("steps", doc) {
+        Some(Json::Array(steps)) => steps
+            .iter()
+            .flat_map(|step| {
+                if vstr(step, "type").as_deref() == Some("model_output") {
+                    match json_find("content", step) {
+                        Some(Json::Array(parts)) => parts.clone(),
+                        _ => Vec::new(),
+                    }
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let video = parts
+        .iter()
+        .find(|part| vstr(part, "type").as_deref() == Some("video"));
+    match video {
+        None => match json_find("errors", doc) {
+            Some(Json::Array(items)) if !items.is_empty() => {
+                let first = &items[0];
+                let code = vstr(first, "code").unwrap_or_default();
+                let message = vstr(first, "message").unwrap_or_default();
+                job_error(
+                    google_failure_tag(&code),
+                    &format!("{} withheld the video: {}", name, message),
+                )
+            }
+            _ => job_error(
+                "InvalidOutput",
+                &format!(
+                    "{} {} without a video",
+                    name,
+                    raw_status.to_ascii_lowercase()
+                ),
+            ),
+        },
+        Some(part) => {
+            let usage = json_find("usage", doc).map(|usage| {
+                let input = vnum(usage, "total_input_tokens");
+                let output = vnum(usage, "total_output_tokens");
+                let thought = vnum(usage, "total_thought_tokens");
+                let total = vnum(usage, "total_tokens");
+                let video_tokens =
+                    match json_find("output_tokens_by_modality", usage) {
+                        Some(Json::Array(items)) => items.iter().find_map(
+                            |item| {
+                                if vstr(item, "modality").as_deref()
+                                    == Some("video")
+                                {
+                                    vnum(item, "tokens")
+                                } else {
+                                    None
+                                }
+                            },
+                        ),
+                        _ => None,
+                    };
+                let mut fields = num_field("inputTokens", input);
+                fields.extend(num_field(
+                    "outputTokens",
+                    match (output, thought) {
+                        (Some(output), Some(thought)) => {
+                            Some(output + thought)
+                        }
+                        (other, None) => other,
+                        (None, other) => other,
+                    },
+                ));
+                fields.extend(num_field("reasoningTokens", thought));
+                fields.extend(num_field("totalTokens", total));
+                if let Some(tokens) = video_tokens {
+                    fields.push((
+                        "video".to_string(),
+                        Json::Object(vec![(
+                            "output".to_string(),
+                            Json::Object(vec![(
+                                "tokens".to_string(),
+                                num_json(tokens),
+                            )]),
+                        )]),
+                    ));
+                }
+                Json::Object(fields)
+            });
+            let mut google_fields =
+                str_field("interactionId", vstr(doc, "id"));
+            google_fields.extend(str_field("model", vstr(doc, "model")));
+            google_fields.push((
+                "status".to_string(),
+                Json::String(raw_status.to_string()),
+            ));
+            Ok(VideoResult {
+                url: vstr(part, "uri"),
+                data: vstr(part, "data"),
+                mime: vstr(part, "mime_type")
+                    .unwrap_or_else(|| "video/mp4".to_string()),
+                expires_at_ms: None,
+                duration_seconds: None,
+                width: None,
+                height: None,
+                usage,
+                native: Some(Json::Object(vec![(
+                    "google".to_string(),
+                    Json::Object(google_fields),
+                )])),
+            })
+        }
+    }
 }
 
-/* media-client.ts notQueued: start/status/result/cancel on an
-   inline or stream route fail Unsupported before sending. Speech
-   routes are all stream, so every speech job op lands here;
-   transcription only AssemblyAI is queued. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn media_job_check(modality: RtAny, route: Provider_mediaRoute, operation: RtAny) -> RtAny {
-      if route.queued then Ok ()
-      else
-        unsupported
-          (modality + "." + operation)
-          (format!
-             "%s/%s is not a queued route; use generate or stream"
-             route.provider route.id)
+fn seedance_completed(
+    provider: &str,
+    name: &str,
+    doc: &Json,
+) -> Result<VideoResult, AiError> {
+    let content = json_find("content", doc).cloned().unwrap_or(Json::Null);
+    match vstr(&content, "video_url") {
+        None => job_error(
+            "InvalidOutput",
+            &format!("{} completed without a video URL", name),
+        ),
+        Some(url) => {
+            let format = vstr(doc, "output_format");
+            let mime = match format.as_deref() {
+                Some("mov") => "video/quicktime",
+                _ => "video/mp4",
+            };
+            let duration = match (vnum(doc, "frames"), vnum(doc, "framespersecond")) {
+                (Some(frames), Some(fps)) if fps != 0.0 => Some(frames / fps),
+                _ => vnum(doc, "duration"),
+            };
+            let now_seconds = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_secs_f64())
+                .unwrap_or(0.0);
+            let expires = match vnum(doc, "updated_at") {
+                Some(updated) => Some((updated + 86400.0) * 1000.0),
+                None => Some((now_seconds + 86400.0) * 1000.0),
+            };
+            let usage = json_find("usage", doc).map(|usage| {
+                let completion = vnum(usage, "completion_tokens");
+                let mut fields = num_field("outputTokens", completion);
+                fields.extend(num_field(
+                    "totalTokens",
+                    vnum(usage, "total_tokens"),
+                ));
+                if let Some(tokens) = completion {
+                    fields.push((
+                        "video".to_string(),
+                        Json::Object(vec![(
+                            "output".to_string(),
+                            Json::Object(vec![(
+                                "tokens".to_string(),
+                                num_json(tokens),
+                            )]),
+                        )]),
+                    ));
+                }
+                Json::Object(fields)
+            });
+            let mut native_fields = str_field("taskId", vstr(doc, "id"));
+            native_fields.extend(str_field("model", vstr(doc, "model")));
+            native_fields.extend(num_field("seed", vnum(doc, "seed")));
+            native_fields.extend(str_field("ratio", vstr(doc, "ratio")));
+            native_fields
+                .extend(str_field("resolution", vstr(doc, "resolution")));
+            native_fields.extend(num_field("duration", vnum(doc, "duration")));
+            native_fields.extend(num_field(
+                "framesPerSecond",
+                vnum(doc, "framespersecond"),
+            ));
+            native_fields.extend(opt_field(
+                "generateAudio",
+                json_find("generate_audio", doc).cloned(),
+            ));
+            native_fields
+                .extend(opt_field("draft", json_find("draft", doc).cloned()));
+            native_fields
+                .extend(str_field("serviceTier", vstr(doc, "service_tier")));
+            native_fields.extend(num_field("frames", vnum(doc, "frames")));
+            native_fields.extend(str_field("outputFormat", format));
+            native_fields.extend(str_field(
+                "lastFrameUrl",
+                vstr(&content, "last_frame_url"),
+            ));
+            Ok(VideoResult {
+                url: Some(url),
+                data: None,
+                mime: mime.to_string(),
+                expires_at_ms: expires,
+                duration_seconds: duration,
+                width: None,
+                height: None,
+                usage,
+                native: Some(Json::Object(vec![(
+                    provider.to_string(),
+                    Json::Object(native_fields),
+                )])),
+            })
+        }
+    }
 }
 
-pub fn interactions_job_path(id: RtAny) -> RtAny {
-     "/interactions/" + encode_job_id id
+fn minimax_completed(name: &str, doc: &Json) -> Result<VideoResult, AiError> {
+    let content = json_find("content", doc).cloned().unwrap_or(Json::Null);
+    match vstr(&content, "url") {
+        None => job_error(
+            "InvalidOutput",
+            &format!("{} completed without a video URL", name),
+        ),
+        Some(url) => {
+            let usage_doc = json_find("usage", doc);
+            let usage_num = |key: &str| {
+                usage_doc.and_then(|usage| vnum(usage, key))
+            };
+            let positive = |value: Option<f64>| match value {
+                Some(value) if value > 0.0 => Some(value),
+                _ => None,
+            };
+            let input_seconds = positive(usage_num("input_seconds"));
+            let output_seconds = positive(usage_num("output_seconds"));
+            let video_tokens = positive(usage_num("completion_tokens"));
+            let images = positive(usage_num("input_image_count"));
+            let usage = if [
+                usage_num("prompt_tokens"),
+                usage_num("completion_tokens"),
+                usage_num("total_tokens"),
+                input_seconds,
+                output_seconds,
+                images,
+            ]
+            .iter()
+            .all(|value| value.is_none())
+            {
+                None
+            } else {
+                let mut fields =
+                    num_field("inputTokens", usage_num("prompt_tokens"));
+                fields.extend(num_field(
+                    "outputTokens",
+                    usage_num("completion_tokens"),
+                ));
+                fields.extend(num_field(
+                    "totalTokens",
+                    usage_num("total_tokens"),
+                ));
+                if !(input_seconds.is_none()
+                    && output_seconds.is_none()
+                    && video_tokens.is_none())
+                {
+                    let mut video_fields = Vec::new();
+                    if let Some(seconds) = input_seconds {
+                        video_fields.push((
+                            "input".to_string(),
+                            Json::Object(vec![(
+                                "seconds".to_string(),
+                                num_json(seconds),
+                            )]),
+                        ));
+                    }
+                    if !(output_seconds.is_none() && video_tokens.is_none()) {
+                        let mut output_fields =
+                            num_field("seconds", output_seconds);
+                        output_fields
+                            .extend(num_field("tokens", video_tokens));
+                        video_fields.push((
+                            "output".to_string(),
+                            Json::Object(output_fields),
+                        ));
+                    }
+                    fields.push((
+                        "video".to_string(),
+                        Json::Object(video_fields),
+                    ));
+                }
+                if let Some(images) = images {
+                    fields.push((
+                        "image".to_string(),
+                        Json::Object(vec![(
+                            "input".to_string(),
+                            Json::Object(vec![(
+                                "images".to_string(),
+                                num_json(images),
+                            )]),
+                        )]),
+                    ));
+                }
+                Some(Json::Object(fields))
+            };
+            let mut native_fields = str_field("taskId", vstr(doc, "id"));
+            native_fields.extend(str_field("model", vstr(doc, "model")));
+            native_fields
+                .extend(str_field("resolution", vstr(doc, "resolution")));
+            native_fields.extend(str_field("ratio", vstr(doc, "ratio")));
+            native_fields.extend(opt_field("usage", usage_doc.cloned()));
+            Ok(VideoResult {
+                url: Some(url),
+                data: None,
+                mime: "video/mp4".to_string(),
+                expires_at_ms: None,
+                duration_seconds: vnum(doc, "duration"),
+                width: None,
+                height: None,
+                usage,
+                native: Some(Json::Object(vec![(
+                    "minimax".to_string(),
+                    Json::Object(native_fields),
+                )])),
+            })
+        }
+    }
 }
 
-pub fn interactions_cancel_path(id: RtAny) -> RtAny {
-     interactions_job_path id + "/cancel"
+fn openrouter_completed(name: &str, doc: &Json) -> Result<VideoResult, AiError> {
+    let url = match json_find("unsigned_urls", doc) {
+        Some(Json::Array(items)) => match items.first() {
+            Some(Json::String(url)) => Some(url.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    match url {
+        None => job_error(
+            "InvalidOutput",
+            &format!("{} completed without a video URL", name),
+        ),
+        Some(url) => {
+            let usage_doc = json_find("usage", doc);
+            let cost = usage_doc.and_then(|usage| vnum(usage, "cost"));
+            let mut native_fields = str_field("id", vstr(doc, "id"));
+            native_fields.extend(str_field(
+                "generationId",
+                vstr(doc, "generation_id"),
+            ));
+            native_fields.extend(num_field("cost", cost));
+            native_fields.extend(opt_field(
+                "isByok",
+                usage_doc.and_then(|usage| json_find("is_byok", usage).cloned()),
+            ));
+            Ok(VideoResult {
+                url: Some(url),
+                data: None,
+                mime: "video/mp4".to_string(),
+                expires_at_ms: vnum(doc, "expires_at")
+                    .map(|seconds| seconds * 1000.0),
+                duration_seconds: None,
+                width: None,
+                height: None,
+                usage: cost.map(|cost| {
+                    Json::Object(vec![(
+                        "cost".to_string(),
+                        Json::Object(vec![
+                            ("usd".to_string(), num_json(cost)),
+                            (
+                                "source".to_string(),
+                                Json::String("provider".to_string()),
+                            ),
+                        ]),
+                    )])
+                }),
+                native: Some(Json::Object(vec![(
+                    "openrouter".to_string(),
+                    Json::Object(native_fields),
+                )])),
+            })
+        }
+    }
 }
 
-/* ---- Promise client lifecycle (promise.test.ts) ---- */
-
-pub struct PromiseClient {
-    pub disposed: bool,
-    pub is_default: bool,
+fn meta_completed(
+    base_url: Option<&str>,
+    id: &str,
+    doc: &Json,
+) -> Result<VideoResult, AiError> {
+    /* The content endpoint answers the MP4 itself and only
+       with the API key (same-origin credentials at download).
+       Meta keeps a finished video 30 days after completion. */
+    let base = base_url
+        .unwrap_or("https://api.meta.ai/v1")
+        .trim_end_matches('/');
+    let url = format!("{}/videos/{}/content", base, encode_uri_component(id));
+    let size = vstr(doc, "size");
+    let (width, height) = {
+        // ^(\d+)x(\d+)$ : digits only, no sign/space
+        let digits = |text: &str| {
+            !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+        };
+        match &size {
+            Some(size) => {
+                let parts: Vec<&str> = size.split('x').collect();
+                if parts.len() == 2 && digits(parts[0]) && digits(parts[1]) {
+                    (
+                        parts[0].parse::<i64>().ok(),
+                        parts[1].parse::<i64>().ok(),
+                    )
+                } else {
+                    (None, None)
+                }
+            }
+            None => (None, None),
+        }
+    };
+    let seconds = match json_find("seconds", doc) {
+        Some(Json::Number(_)) => vnum(doc, "seconds"),
+        Some(Json::String(text)) => match text.trim().parse::<f64>() {
+            Ok(value) => Some(value),
+            Err(_) if text.trim().is_empty() => Some(0.0),
+            Err(_) => None,
+        },
+        _ => None,
+    };
+    let seconds = match seconds {
+        Some(value) if value.is_finite() => Some(value),
+        _ => None,
+    };
+    let usage_doc = match json_find("usage", doc) {
+        Some(usage @ Json::Object(_)) => Some(usage),
+        _ => None,
+    };
+    let usage = usage_doc.and_then(|usage| {
+        let positive = |key: &str| match vnum(usage, key) {
+            Some(value) if value > 0.0 => Some(value),
+            _ => None,
+        };
+        let input_seconds = positive("input_video_seconds");
+        let output_seconds = positive("output_video_seconds");
+        let images = positive("input_images");
+        // reportedBilling: a finite, non-negative cost.
+        let cost = match vnum(usage, "cost") {
+            Some(value) if value >= 0.0 && value.is_finite() => Some(value),
+            _ => None,
+        };
+        if input_seconds.is_none()
+            && output_seconds.is_none()
+            && images.is_none()
+            && cost.is_none()
+        {
+            None
+        } else {
+            let mut fields = Vec::new();
+            if !(input_seconds.is_none() && output_seconds.is_none()) {
+                let mut video_fields = Vec::new();
+                if let Some(seconds) = input_seconds {
+                    video_fields.push((
+                        "input".to_string(),
+                        Json::Object(vec![(
+                            "seconds".to_string(),
+                            num_json(seconds),
+                        )]),
+                    ));
+                }
+                if let Some(seconds) = output_seconds {
+                    video_fields.push((
+                        "output".to_string(),
+                        Json::Object(vec![(
+                            "seconds".to_string(),
+                            num_json(seconds),
+                        )]),
+                    ));
+                }
+                fields.push(("video".to_string(), Json::Object(video_fields)));
+            }
+            if let Some(images) = images {
+                fields.push((
+                    "image".to_string(),
+                    Json::Object(vec![(
+                        "input".to_string(),
+                        Json::Object(vec![(
+                            "images".to_string(),
+                            num_json(images),
+                        )]),
+                    )]),
+                ));
+            }
+            if let Some(cost) = cost {
+                fields.push((
+                    "cost".to_string(),
+                    Json::Object(vec![
+                        ("usd".to_string(), num_json(cost)),
+                        (
+                            "source".to_string(),
+                            Json::String("provider".to_string()),
+                        ),
+                    ]),
+                ));
+            }
+            Some(Json::Object(fields))
+        }
+    });
+    let mut native_fields = vec![("id".to_string(), Json::String(id.to_string()))];
+    native_fields.extend(str_field("model", vstr(doc, "model")));
+    native_fields.extend(str_field("size", size));
+    native_fields.extend(num_field("seconds", seconds));
+    native_fields.extend(opt_field("usage", usage_doc.cloned()));
+    Ok(VideoResult {
+        url: Some(url),
+        data: None,
+        mime: "video/mp4".to_string(),
+        expires_at_ms: vnum(doc, "completed_at").map(|completed_at| {
+            completed_at * 1000.0 + 30.0 * 24.0 * 60.0 * 60.0 * 1000.0
+        }),
+        duration_seconds: seconds,
+        width,
+        height,
+        usage,
+        native: Some(Json::Object(vec![(
+            "meta".to_string(),
+            Json::Object(native_fields),
+        )])),
+    })
 }
 
-pub fn promise_client(_unit: ()) -> RtAny {
-     { disposed = false; is_default = false }
-}
-
-pub fn default_promise_client() -> RtAny {
-     { disposed = false; is_default = true }
-}
-
-/* The default client has no dispose to kill its shared runtime. */
-pub fn promise_dispose(client: RtAny) -> RtAny {
-      if client.is_default then
-        Error
-          {
-            tag = "InvalidRequest";
-            operation = None;
-            message = "the default client cannot be disposed";
-          }
-      else {
-        client.disposed <- true;
-        Ok ()
-      }
-}
-
-pub fn promise_check(arg0: RtAny /* pattern: aborted = false */, arg1: RtAny /* pattern: abort_reason = "aborted" */, client: RtAny, arg3: RtAny /* pattern: (), ai_error */, result_: RtAny) -> RtAny {
-      if client.disposed then
-        invalid "this AI client has been disposed"
-      else if aborted then
-        Error { tag = "Aborted"; operation = None; message = abort_reason }
-      else Ok ()
-}
-
-/* ai.text rejects built requests / tools without sending. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn promise_text_input(built_request: RtAny, has_tools: RtAny, has_tool_choice: RtAny, arg3: RtAny /* pattern: (), ai_error */, result_: RtAny) -> RtAny {
-      if built_request || has_tools || has_tool_choice then
-        invalid "ai.text takes a plain prompt; use ai.generate for tools or built requests"
-      else Ok ()
+fn xai_completed(
+    id: &str,
+    name: &str,
+    doc: &Json,
+) -> Result<VideoResult, AiError> {
+    /* xAI: video {url, duration, width, height,
+       respect_moderation}; usage cost_in_usd_ticks. */
+    let video = json_find("video", doc);
+    let url = match video.and_then(|video| vstr(video, "url")) {
+        Some(url) if !url.is_empty() => Some(url),
+        _ => None,
+    };
+    let moderated = match video
+        .and_then(|video| json_find("respect_moderation", video))
+    {
+        Some(Json::Bool(false)) => true,
+        _ => false,
+    };
+    match url {
+        None if moderated => job_error(
+            "ContentFilter",
+            &format!("{} withheld the video for moderation", name),
+        ),
+        None => job_error(
+            "InvalidOutput",
+            &format!("{} completed without a video URL", name),
+        ),
+        Some(url) => {
+            let usage_doc = json_find("usage", doc);
+            let ticks =
+                usage_doc.and_then(|usage| vnum(usage, "cost_in_usd_ticks"));
+            let mut native_fields =
+                vec![("requestId".to_string(), Json::String(id.to_string()))];
+            native_fields.extend(str_field("model", vstr(doc, "model")));
+            native_fields.extend(opt_field(
+                "respectModeration",
+                video.and_then(|video| {
+                    json_find("respect_moderation", video).cloned()
+                }),
+            ));
+            native_fields.extend(opt_field("usage", usage_doc.cloned()));
+            Ok(VideoResult {
+                url: Some(url),
+                data: None,
+                mime: "video/mp4".to_string(),
+                expires_at_ms: None,
+                duration_seconds: video.and_then(|video| vnum(video, "duration")),
+                width: video
+                    .and_then(|video| vnum(video, "width"))
+                    .map(|value| value as i64),
+                height: video
+                    .and_then(|video| vnum(video, "height"))
+                    .map(|value| value as i64),
+                usage: ticks.map(|ticks| {
+                    Json::Object(vec![(
+                        "cost".to_string(),
+                        Json::Object(vec![
+                            (
+                                "usd".to_string(),
+                                num_json(ticks / 10000000000.0),
+                            ),
+                            (
+                                "source".to_string(),
+                                Json::String("provider".to_string()),
+                            ),
+                        ]),
+                    )])
+                }),
+                native: Some(Json::Object(vec![(
+                    "xai".to_string(),
+                    Json::Object(native_fields),
+                )])),
+            })
+        }
+    }
 }

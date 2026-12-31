@@ -197,22 +197,14 @@ impl RtByteIndex for String {
         self.as_bytes()[i as usize]
     }
 }
-impl RtByteIndex for str {
-    fn rt_byte_at(&self, i: i64) -> u8 {
-        self.as_bytes()[i as usize]
-    }
-}
+// RT-TODO: impl RtByteIndex for str removed, rattle rejects unsized impl target; String impl covers owned strings.
 impl RtByteIndex for Vec<u8> {
     fn rt_byte_at(&self, i: i64) -> u8 {
         self[i as usize]
     }
 }
-impl RtByteIndex for [u8] {
-    fn rt_byte_at(&self, i: i64) -> u8 {
-        self[i as usize]
-    }
-}
-pub fn rt_byte_at<T: RtByteIndex + ?Sized>(v: &T, i: i64) -> u8 {
+// RT-TODO: impl RtByteIndex for [u8] removed, rattle rejects unsized impl target; Vec<u8> impl covers owned bytes.
+pub fn rt_byte_at<T: RtByteIndex>(v: &T, i: i64) -> u8 {
     v.rt_byte_at(i)
 }
 
@@ -404,39 +396,38 @@ pub fn rt_hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
 ) -> Option<V> {
-    tbl.lock().unwrap().get(&k).cloned()
+    tbl.lock().get(&k).cloned()
 }
 pub fn rt_hashtbl_replace<K: Eq + std::hash::Hash, V>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
     v: V,
 ) {
-    tbl.lock().unwrap().insert(k, v);
+    tbl.lock().insert(k, v);
 }
 pub fn rt_hashtbl_remove<K: Eq + std::hash::Hash, V>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
 ) {
-    tbl.lock().unwrap().remove(&k);
+    tbl.lock().remove(&k);
 }
 pub fn rt_hashtbl_mem<K: Eq + std::hash::Hash, V>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     k: K,
 ) -> bool {
-    tbl.lock().unwrap().contains_key(&k)
+    tbl.lock().contains_key(&k)
 }
-pub fn rt_hashtbl_length<K, V>(
+pub fn rt_hashtbl_length<K: Eq + std::hash::Hash, V>(
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
 ) -> i64 {
-    tbl.lock().unwrap().len() as i64
+    tbl.lock().len() as i64
 }
-pub fn rt_hashtbl_iter<K: Clone, V: Clone, F: Fn(K, V)>(
+pub fn rt_hashtbl_iter<K: Eq + std::hash::Hash + Clone, V: Clone, F: Fn(K, V)>(
     f: F,
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
 ) {
     let items: Vec<(K, V)> = tbl
         .lock()
-        .unwrap()
         .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
@@ -444,27 +435,26 @@ pub fn rt_hashtbl_iter<K: Clone, V: Clone, F: Fn(K, V)>(
         f(k, v);
     }
 }
-pub fn rt_hashtbl_fold<K: Clone, V: Clone, A, F: Fn(K, V, A) -> A>(
+pub fn rt_hashtbl_fold<K: Eq + std::hash::Hash + Clone, V: Clone, A, F: Fn(K, V, A) -> A>(
     f: F,
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
     init: A,
 ) -> A {
     let items: Vec<(K, V)> = tbl
         .lock()
-        .unwrap()
         .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     items.into_iter().fold(init, |acc, (k, v)| f(k, v, acc))
 }
-pub fn rt_hashtbl_clear<K, V>(tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>) {
-    tbl.lock().unwrap().clear();
+pub fn rt_hashtbl_clear<K: Eq + std::hash::Hash, V>(tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>) {
+    tbl.lock().clear();
 }
 pub fn rt_hashtbl_filter_map_inplace<K: Eq + std::hash::Hash + Clone, V, F: Fn(K, V) -> Option<V>>(
     f: F,
     tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
 ) {
-    let mut guard = tbl.lock().unwrap();
+    let mut guard = tbl.lock();
     let keys: Vec<K> = guard.keys().cloned().collect();
     for k in keys {
         if let Some(v) = guard.remove(&k) {

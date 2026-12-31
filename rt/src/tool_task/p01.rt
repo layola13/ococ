@@ -4,11 +4,11 @@
 // The [subagent], [question] and [todowrite] tools, mirroring
 // opencode's built-in tool plugins:
 // - packages/core/src/tool/plugin/subagent.ts
-// (+ session/subagent-depth.ts, tool/wait-guidance.ts)
+//   (+ session/subagent-depth.ts, tool/wait-guidance.ts)
 // - packages/core/src/tool/plugin/question.ts
-// (+ packages/schema/src/question.ts)
+//   (+ packages/schema/src/question.ts)
 // - packages/core/src/tool/plugin/todo.ts
-// (+ tool/todowrite.txt, the opt-in [todo] flag)
+//   (+ tool/todowrite.txt, the opt-in [todo] flag)
 //
 // All three register with codemode: false. Permission is asserted
 // by the leaf, as in the original; [authorize] receives the exact
@@ -18,123 +18,182 @@
 // background job start are callbacks, and the question form is an
 // [ask] callback returning the form state.
 
+use crate::json::Json;
 
+#[derive(Clone, Drop)]
 pub struct PermissionRequest {
     pub action: String,
     pub resources: Vec<String>,
     pub save: Option<Vec<String>>,
 }
 
+pub fn json_find<'a>(name: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find_map(|(key, value)| if key == name { Some(value) } else { None }),
+        _ => None,
+    }
+}
 
-pub fn string_field<T0, T1>(name: T0, json: T1) {
-  match crate::json::find(name, json) {
-  Some(crate::json::string(value)) => Ok(value),
-  Some(_) => Err(name  /*RT-TODO concat*/ +  " must be a string_"),
-  None => Err(name  /*RT-TODO concat*/ +  " is required"),
-}}
+pub fn json_as_int(json: &Json) -> Option<i64> {
+    match json {
+        Json::Number(text) => text.parse::<i64>().ok().or_else(|| {
+            text.parse::<f64>().ok().and_then(|value| {
+                if value.fract() == 0.0 {
+                    Some(value as i64)
+                } else {
+                    None
+                }
+            })
+        }),
+        _ => None,
+    }
+}
 
+// Json.to_string for a string value: quoted, escaped.
+pub fn json_string_to_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
 
-pub fn optional_string_field<T0, T1>(name: T0, json: T1) {
-  match crate::json::find(name, json) {
-  None => Ok(None),
-  Some(crate::json::string(value)) => Ok(Some(value)),
-  Some(_) => Err(name  /*RT-TODO concat*/ +  " must be a string_"),
-}}
+pub fn string_field(name: &str, json: &Json) -> Result<String, String> {
+    match json_find(name, json) {
+        Some(Json::String(value)) => Ok(value.clone()),
+        Some(_) => Err(format!("{} must be a string", name)),
+        None => Err(format!("{} is required", name)),
+    }
+}
 
-// RT-TODO: let ( let /*RT-TODO let* bind*/ ) = crate::result::bind -- operator alias has no
-// Rattle item shape; let /*RT-TODO let* bind*/ use sites lowered to plain let below.
+pub fn optional_string_field(
+    name: &str,
+    json: &Json,
+) -> Result<Option<String>, String> {
+    match json_find(name, json) {
+        None => Ok(None),
+        Some(Json::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(format!("{} must be a string", name)),
+    }
+}
 
 // Effect Schema input issues (tool/runtime.ts formatInputIssues):
 // (path, message) pairs, all collected (errors: "all"), with the
-// formatter's wording: Missing key / Expected string_ / Expected
+// formatter's wording: Missing key / Expected string / Expected
 // boolean / Expected an array / Expected an object.
-
-
 pub type Issue = (String, String);
 
-
+#[derive(Clone, Drop)]
 pub struct Failure {
     pub message: String,
     pub type_: String,
 }
 
+pub fn failure(type_: Option<&str>, message: String) -> Failure {
+    Failure {
+        message,
+        type_: type_.unwrap_or("tool.execution").to_string(),
+    }
+}
 
-pub fn failure<T0, T1>(arg0: T0 /*RT-TODO pattern ?(type_ = "tool.execution")*/, message: T1) {
- { message, type_ }
-
-// A plain [Error] cause unwraps to type_ "unknown" in
+// A plain [Error] cause unwraps to type "unknown" in
 // session/to-session-error.ts; a ToolFailure with no cause (or an
 // empty-message tagged cause) stays "tool.execution".
+pub fn unknown_failure(message: String) -> Failure {
+    Failure { message, type_: "unknown".to_string() }
 }
 
-
-pub fn unknown_failure<T0>(message: T0) {
- { message; type_:  "unknown" }
+pub fn validate_string(
+    issues: &mut Vec<Issue>,
+    fields: &[(String, Json)],
+    path: &str,
+    name: &str,
+) -> Option<String> {
+    match fields.iter().find(|(key, _)| key == name) {
+        Some((_, Json::String(value))) => Some(value.clone()),
+        Some(_) => {
+            issues.push((path.to_string(), "Expected string".to_string()));
+            None
+        }
+        None => {
+            issues.push((path.to_string(), "Missing key".to_string()));
+            None
+        }
+    }
 }
 
+pub fn validate_optional_string(
+    issues: &mut Vec<Issue>,
+    fields: &[(String, Json)],
+    path: &str,
+    name: &str,
+) -> Option<String> {
+    match fields.iter().find(|(key, _)| key == name) {
+        None => None,
+        Some((_, Json::String(value))) => Some(value.clone()),
+        Some(_) => {
+            issues.push((path.to_string(), "Expected string".to_string()));
+            None
+        }
+    }
+}
 
-pub fn validate_string<T0, T1, T2, T3>(issues: T0, fields: T1, path: T2, name: T3) {
-  match crate::list::assoc_opt(name, fields) {
-  Some(crate::json::string(value)) => Some(value),
-  Some(_) =>
-      issues:  issues /*RT-TODO append*/ + [ (path, "Expected string_") ];
-      None,
-  None =>
-      issues:  issues /*RT-TODO append*/ + [ (path, "Missing key") ];
-      None,
-}}
-
-
-pub fn validate_optional_string<T0, T1, T2, T3>(issues: T0, fields: T1, path: T2, name: T3) {
-  match crate::list::assoc_opt(name, fields) {
-  None => None,
-  Some(crate::json::string(value)) => Some(value),
-  Some(_) =>
-      issues:  issues /*RT-TODO append*/ + [ (path, "Expected string_") ];
-      None
+pub fn assoc<'a>(
+    name: &str,
+    fields: &'a [(String, Json)],
+) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find_map(|(key, value)| if key == name { Some(value) } else { None })
+}
 
 // ---------- subagent ----------
-}}
-
 
 pub mod subagent {
-    pub fn name() -> &'static str {
-     "subagent"
-    } // RT-TODO: value binding, call-site shape
+    use super::{
+        assoc, failure, json_as_int, unknown_failure, validate_optional_string,
+        validate_string, Failure, Issue, PermissionRequest,
+    };
+    use crate::json::Json;
 
-    pub fn id() -> &'static str {
-     "opencode.tool.subagent"
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn codemode() -> bool {
-     false
+    pub fn name() -> &'static str { "subagent" }
+    pub fn id() -> &'static str { "opencode.tool.subagent" }
+    pub fn codemode() -> bool { false }
 
     // experimental.subagent_depth default (session/subagent-depth.ts).
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn default_depth_limit() -> i64 {
-     2
+    pub fn default_depth_limit() -> i64 { 2 }
 
     // experimental.subagent_depth from config: a non-negative
-// integer overrides the default; anything else (absent,
-// malformed, negative) keeps it. Config decoding already
-// drops invalid values, this is the read side.
-    } // RT-TODO: value binding, call-site shape
+    // integer overrides the default; anything else (absent,
+    // malformed, negative) keeps it. Config decoding already
+    // drops invalid values, this is the read side.
+    pub fn depth_limit_of_experimental(value: Option<&Json>) -> i64 {
+        match value {
+            Some(Json::Object(fields)) => match assoc("subagent_depth", fields) {
+                Some(value) => match json_as_int(value) {
+                    Some(limit) if limit >= 0 => limit,
+                    _ => default_depth_limit(),
+                },
+                None => default_depth_limit(),
+            },
+            _ => default_depth_limit(),
+        }
+    }
 
-    pub fn depth_limit_of_experimental<T0>(arg0: T0) {     match arg0 {
-      Some(crate::json::object(fields)) => (
-          match crate::list::assoc_opt("subagent_depth", fields) {
-          Some(value) => (
-              match crate::json::as_int(value) {
-              Some(limit) if limit >= 0 => limit,
-              _ => default_depth_limit),
-              },
-          None => default_depth_limit),
-          }
-      _ => default_depth_limit,
-     }
-    } // RT-TODO: value binding, call-site shape
-
+    #[derive(Clone, Drop)]
     pub struct Input {
         pub agent: String,
         pub description: String,
@@ -143,254 +202,381 @@ pub mod subagent {
         pub session_id: Option<String>,
     }
 
+    #[derive(Clone, Drop)]
     pub struct Output {
         pub session_id: String,
         pub status: String,
         pub output: String,
     }
 
+    #[derive(Clone, Drop)]
     pub struct Result {
         pub output: Output,
         pub content: String,
-        pub metadata: crate::json::Json,
+        pub metadata: Json,
     }
 
-    pub fn field_descriptions() {
-      [
-        ( "agent",
-          "The type_ of specialized agent to use for this task. If the user \
-         asks for a subagent by a name that is not one of the available \
-         subagents, they most likely mean a model: pick a suitable agent \
-         and pass the name through the model parameter instead." ),
-        ("description", "A short 3-5 word label for the task, displayed to the user"),
-        ("prompt", "The task for the subagent to perform"),
-        ( "model",
-          "NEVER set this unless the user explicitly asks for a particular \
-         model or variant. It must be a chat model, image and decision \
-         models can't run subagents. The value is written as \
-         \"providerID/modelID\", or \"providerID/modelID#variant\" to \
-         include a variant. Do not guess the ID: look the model up with \
-         the models tool, filtering to your own provider first." ),
-        ( "sessionID",
-          "Send a follow-up to an existing subagent, running or finished. \
-         Omit to start a new one." ),
-      ]
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn description<T0, T1>(arg0: T0 /*RT-TODO pattern ?(wait = false)*/, arg1: T1 /*RT-TODO pattern ?(join = false)*/) {
-      crate::string::concat("\n")
-        [
-          "Spawns an agent in a child session to work on the specified task.",
-          (if join {
-             "Subagents always run in the background: the call returns \
-            immediately with a sessionID, and you receive a \
-            `<background-result kind=\"subagent\">` message when the child \
-            goes idle."
-           } else {
-             "Subagents always run in the background: the call returns \
-            immediately with a sessionID, and you receive a \
-            `<background-result kind=\"subagent\">` message each time the \
-            child goes idle, including after later work."),
-          (if wait {
-             "Keep working on non-overlapping tasks, or call `wait` when you \
-            have nothing else to do. Do not sleep, poll, or proactively \
-            check on the child's progress."
-           } else {
-             "Keep working on non-overlapping tasks, or briefly tell the user \
-            what you launched and end your response. Do not sleep, poll, or \
-            proactively check on the child's progress."),
-          "New child sessions start with fresh context, so include all \
-         relevant context and instructions when you don't pass a sessionID.",
-          "Pass the returned sessionID to continue that specific child \
-         conversation. A follow-up to a running child joins its current \
-         run.",
+    // Input schema field descriptions, verbatim.
+    pub fn field_descriptions() -> Vec<(&'static str, &'static str)> {
+        vec![
+            (
+                "agent",
+                "The type of specialized agent to use for this task. If the user \
+                 asks for a subagent by a name that is not one of the available \
+                 subagents, they most likely mean a model: pick a suitable agent \
+                 and pass the name through the model parameter instead.",
+            ),
+            (
+                "description",
+                "A short 3-5 word label for the task, displayed to the user",
+            ),
+            ("prompt", "The task for the subagent to perform"),
+            (
+                "model",
+                "NEVER set this unless the user explicitly asks for a particular \
+                 model or variant. It must be a chat model; image and decision \
+                 models can't run subagents. The value is written as \
+                 \"providerID/modelID\", or \"providerID/modelID#variant\" to \
+                 include a variant. Do not guess the ID: look the model up with \
+                 the models tool, filtering to your own provider first.",
+            ),
+            (
+                "sessionID",
+                "Send a follow-up to an existing subagent, running or finished. \
+                 Omit to start a new one.",
+            ),
         ]
     }
 
-    }} // RT-TODO: close previous declaration (part-split shape)
-    pub fn background_result<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(wait = false)*/, arg1: T1 /*RT-TODO pattern ?(join = false)*/, session_id: T2) {
-      {
-        session_id;
-        status:  "running";
-        output: 
-          crate::string::concat("\n")
-            [
-              (if join {
-                 crate::printf::sprintf
-                   "The subagent is working in the background (sessionID: {}). \
-                  You will receive a <background-result kind=\"subagent\"> \
-                  message when it goes idle."
-                   session_id
-               } else {
-                 crate::printf::sprintf
-                   "The subagent is working in the background (sessionID: {}). \
-                  You will receive a <background-result kind=\"subagent\"> \
-                  message when it goes idle, and again after each later \
-                  round of work."
-                   session_id),
-              "DO NOT sleep, poll, proactively check on its progress, or \
-             duplicate this subagent's work.",
-              (if wait {
-                 "Keep working on other tasks, or call `wait` when you have \
-                nothing else to do."
-               } else {
-                 "Work on non-overlapping tasks, or briefly tell the user \
-                what you launched and end your response."),
-              "To send it follow-ups or change its instructions while it \
-             runs, call subagent again with this sessionID.",
-            ];
-      }
+    pub fn description(wait: Option<bool>, join: Option<bool>) -> String {
+        let wait = wait.unwrap_or(false);
+        let join = join.unwrap_or(false);
+        [
+            "Spawns an agent in a child session to work on the specified task."
+                .to_string(),
+            if join {
+                "Subagents always run in the background: the call returns \
+                 immediately with a sessionID, and you receive a \
+                 `<background-result kind=\"subagent\">` message when the child \
+                 goes idle."
+                    .to_string()
+            } else {
+                "Subagents always run in the background: the call returns \
+                 immediately with a sessionID, and you receive a \
+                 `<background-result kind=\"subagent\">` message each time the \
+                 child goes idle, including after later work."
+                    .to_string()
+            },
+            if wait {
+                "Keep working on non-overlapping tasks, or call `wait` when you \
+                 have nothing else to do. Do not sleep, poll, or proactively \
+                 check on the child's progress."
+                    .to_string()
+            } else {
+                "Keep working on non-overlapping tasks, or briefly tell the user \
+                 what you launched and end your response. Do not sleep, poll, or \
+                 proactively check on the child's progress."
+                    .to_string()
+            },
+            "New child sessions start with fresh context, so include all \
+             relevant context and instructions when you don't pass a sessionID."
+                .to_string(),
+            "Pass the returned sessionID to continue that specific child \
+             conversation. A follow-up to a running child joins its current \
+             run."
+                .to_string(),
+        ]
+        .join("\n")
+    }
+
+    pub fn background_result(
+        wait: Option<bool>,
+        join: Option<bool>,
+        session_id: &str,
+    ) -> Output {
+        let wait = wait.unwrap_or(false);
+        let join = join.unwrap_or(false);
+        Output {
+            session_id: session_id.to_string(),
+            status: "running".to_string(),
+            output: [
+                if join {
+                    format!(
+                        "The subagent is working in the background (sessionID: {}). \
+                         You will receive a <background-result kind=\"subagent\"> \
+                         message when it goes idle.",
+                        session_id
+                    )
+                } else {
+                    format!(
+                        "The subagent is working in the background (sessionID: {}). \
+                         You will receive a <background-result kind=\"subagent\"> \
+                         message when it goes idle, and again after each later \
+                         round of work.",
+                        session_id
+                    )
+                },
+                "DO NOT sleep, poll, proactively check on its progress, or \
+                 duplicate this subagent's work."
+                    .to_string(),
+                if wait {
+                    "Keep working on other tasks, or call `wait` when you have \
+                     nothing else to do."
+                        .to_string()
+                } else {
+                    "Work on non-overlapping tasks, or briefly tell the user \
+                     what you launched and end your response."
+                        .to_string()
+                },
+                "To send it follow-ups or change its instructions while it \
+                 runs, call subagent again with this sessionID."
+                    .to_string(),
+            ]
+            .join("\n"),
+        }
+    }
 
     // The execute.before hook: empty model/sessionID are deleted.
+    pub fn normalize_input(input: Input) -> Input {
+        Input {
+            model: match input.model {
+                Some(model) if model.is_empty() => None,
+                model => model,
+            },
+            session_id: match input.session_id {
+                Some(id) if id.is_empty() => None,
+                id => id,
+            },
+            ..input
+        }
     }
-
-    }} // RT-TODO: close previous declaration (part-split shape)
-    pub fn normalize_input<T0>(input: T0) {
-      {
-        input /*RT-TODO with*/
-        model: 
-          (match input.model /*RT-TODO with*/ Some "" -> None | model -> model);
-        session_id: 
-          (match input.session_id /*RT-TODO with*/ Some "" -> None | id -> id);
-      }
 
     // Input schema decode with Effect issue paths/messages. The
-// execute.before hook deletes empty model/sessionID before
-// decoding, so "" is absent here; sessionID is SessionSchema.ID
-// (a string_ starting with "ses").
+    // execute.before hook deletes empty model/sessionID before
+    // decoding, so "" is absent here; sessionID is SessionSchema.ID
+    // (a string starting with "ses").
+    pub fn validate(json: &Json) -> std::result::Result<Input, Vec<Issue>> {
+        match json {
+            Json::Object(fields) => {
+                let mut issues: Vec<Issue> = Vec::new();
+                let agent = validate_string(&mut issues, fields, "agent", "agent");
+                let description = validate_string(
+                    &mut issues,
+                    fields,
+                    "description",
+                    "description",
+                );
+                let prompt =
+                    validate_string(&mut issues, fields, "prompt", "prompt");
+                let model = match validate_optional_string(
+                    &mut issues,
+                    fields,
+                    "model",
+                    "model",
+                ) {
+                    Some(model) if model.is_empty() => None,
+                    model => model,
+                };
+                let session_id = match validate_optional_string(
+                    &mut issues,
+                    fields,
+                    "sessionID",
+                    "sessionID",
+                ) {
+                    Some(id) if id.is_empty() => None,
+                    Some(id) if !id.starts_with("ses") => {
+                        issues.push((
+                            "sessionID".to_string(),
+                            "Expected a string starting with \"ses\""
+                                .to_string(),
+                        ));
+                        None
+                    }
+                    session_id => session_id,
+                };
+                match (issues.is_empty(), agent, description, prompt) {
+                    (true, Some(agent), Some(description), Some(prompt)) => {
+                        Ok(Input {
+                            agent,
+                            description,
+                            prompt,
+                            model,
+                            session_id,
+                        })
+                    }
+                    _ => Err(issues),
+                }
+            }
+            _ => Err(vec![(
+                "root".to_string(),
+                "Expected an object".to_string(),
+            )]),
+        }
     }
 
-    pub fn validate<T0>(json: T0) {
-      match json {
-      crate::json::object(fields) =>
-          let issues = Vec::new() ;
-          let agent = validate_string issues fields "agent" "agent" ;
-          let description =
-            validate_string issues fields "description" "description"
-          ;
-          let prompt = validate_string issues fields "prompt" "prompt" ;
-          let model =
-            match validate_optional_string issues fields "model" "model" {
-            Some("") => None,
-            }
-            model: > model
-          ;
-          let session_id =
-            match
-              validate_optional_string issues fields "sessionID" "sessionID"
-            /*RT-TODO with*/
-            Some("") => None
-            | Some(id)
-              if /*RT-TODO guard*/ !(crate::string::length(id) >= 3 && crate::string::sub(id, 0, 3) = "ses") ->
-                issues: 
-                  issues
-                  /*RT-TODO append*/ + [ ("sessionID", "Expected a string_ starting with \"ses\"") ];
-                None
-            session_id: > session_id
-          ;
-          (match (issues, agent, description, prompt) {
-          Vec::new(), Some(agent), Some(description), Some(prompt) =>
-              Ok { agent, description, prompt, model, session_id },
-          _ => Err(issues)),
-          },
-      _ => Err [ ("root", "Expected an object") ],
-}}
+    pub fn input_of_json(json: &Json) -> std::result::Result<Input, String> {
+        match validate(json) {
+            Ok(input) => Ok(input),
+            Err(issues) => match issues.into_iter().next() {
+                Some((path, message)) => Err(format!("{}: {}", path, message)),
+                None => Err("invalid input".to_string()),
+            },
+        }
+    }
 
-    pub fn input_of_json<T0>(json: T0) {
-      match validate(json) {
-      Ok(input) => Ok(input),
-      Err((path, message) /*RT-TODO cons*/ :: _) => Err(path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message),
-      Err Vec::new() => Err("invalid input"),
-}}
-
-    pub fn output_to_json<T0>(output: T0) {
-      crate::json::object
-        [
-          ("sessionID", crate::json::string(output.session_id)),
-          ("status", crate::json::string(output.status)),
-          ("output", crate::json::string(output.output)),
-        ]
+    pub fn output_to_json(output: &Output) -> Json {
+        Json::Object(vec![
+            ("sessionID".to_string(), Json::String(output.session_id.clone())),
+            ("status".to_string(), Json::String(output.status.clone())),
+            ("output".to_string(), Json::String(output.output.clone())),
+        ])
+    }
 
     // Session context hook: append the available subagents (not
-// primary, not hidden, not permission-denied for the selected
-// agent), sorted by id, to the tool description. No available
-// subagents leaves the description untouched.
+    // primary, not hidden, not permission-denied for the selected
+    // agent), sorted by id, to the tool description. No available
+    // subagents leaves the description untouched.
+    pub fn available_description(
+        registry: &crate::agent::Registry,
+        selected: &crate::agent::Info,
+        description: &str,
+    ) -> String {
+        let policy =
+            crate::permission::from_rules(vec![selected.permissions.clone()]);
+        let mut available: Vec<crate::agent::Info> = crate::agent::list(registry)
+            .into_iter()
+            .filter(|agent| {
+                agent.mode != crate::agent::Mode::Primary
+                    && !agent.hidden
+                    && crate::permission::evaluate(
+                        None,
+                        &policy,
+                        name(),
+                        &agent.id,
+                    )
+                    .effect
+                        != crate::permission::Effect::Deny
+            })
+            .collect();
+        available.sort_by(|a, b| a.id.cmp(&b.id));
+        if available.is_empty() {
+            description.to_string()
+        } else {
+            let mut lines = vec![
+                description.to_string(),
+                String::new(),
+                "Available subagents:".to_string(),
+            ];
+            for agent in &available {
+                lines.push(format!(
+                    "- {}: {}",
+                    agent.id,
+                    agent.description.as_deref().unwrap_or(
+                        "This subagent should only be called when \
+                         explicitly requested."
+                    )
+                ));
+            }
+            lines.join("\n")
+        }
     }
 
-    pub fn available_description<T0, T1, T2>(registry: T0, selected: T1, description: T2) {
-      let available =
-        crate::agent::list(registry)
-        |> crate::list::filter((|agent, :, crate::agent::info|)
-               agent.mode != crate::agent::primary && !agent.hidden
-               && (crate::permission::evaluate
-                     (crate::permission::from_rules [ selected.crate::agent::permissions ])
-                     name agent.id)
-                    .effect
-                  != crate::permission::deny)
-        |> crate::list::sort((|a, :, crate::agent::info, b, :, crate::agent::info|)
-               crate::string::compare(a.id, b.id))
-      ;
-      match available {
-      Vec::new() => description,
-      _ =>
-          crate::string::concat("\n")
-            (description /*RT-TODO cons*/ :: "" /*RT-TODO cons*/ :: "Available subagents:"
-            /*RT-TODO cons*/ :: crate::list::map
-                 (|agent, :, crate::agent::info|
-                   crate::printf::sprintf("- {}: {}", agent.id)
-                     (crate::option::value(agent.description)
-                        , 
-                          "This subagent should only be called when \
-                         explicitly requested."))
-                 available),
-}}
+    pub fn permission_request(agent: &crate::agent::Info) -> PermissionRequest {
+        PermissionRequest {
+            action: name().to_string(),
+            resources: vec![agent.id.clone()],
+            save: Some(vec![agent.id.clone()]),
+        }
+    }
 
-    pub fn permission_request(agent: crate::agent::Info) {
-      super::PermissionRequest { action: name(), resources: vec![agent.id], save: Some(vec![agent.id]) }
+    // Injected session-store operations (Session_store in OCaml).
+    #[derive(Clone, Drop)]
+    pub enum CreateError {
+        Folder_not_found(String),
+        Other(String),
+    }
+
+    pub struct StoreOps {
+        pub get: Box<dyn Fn(&str) -> Option<crate::session::T>>,
+        // create ~parentID ~agent ?model ~title
+        pub create: Box<
+            dyn Fn(
+                &str,
+                &str,
+                Option<crate::message::ModelRef>,
+                &str,
+            ) -> std::result::Result<crate::session::T, CreateError>,
+        >,
+        // Session_store.append_message with Message.user text.
+        pub append_user_message: Box<dyn Fn(&str, &str)>,
+        pub touch: Box<dyn Fn(&str)>,
+    }
 
     // SubagentDepth.reached: the configured limit if another
-// generation of children would exceed it. A missing ancestor
-// stops the walk without reaching the limit.
+    // generation of children would exceed it. A missing ancestor
+    // stops the walk without reaching the limit.
+    pub fn depth_reached(
+        store: &StoreOps,
+        limit: i64,
+        parent: &crate::session::T,
+    ) -> Option<i64> {
+        let mut depth = 0i64;
+        let mut current = parent.clone();
+        loop {
+            if depth >= limit {
+                return Some(limit);
+            }
+            match &current.parentID {
+                None => return None,
+                Some(parent_id) => match (store.get)(parent_id) {
+                    None => return None,
+                    Some(next) => {
+                        depth += 1;
+                        current = next;
+                    }
+                },
+            }
+        }
     }
 
-    pub fn depth_reached<T0, T1, T2>(store: T0, limit: T1, parent: T2) {
-      let /*RT-TODO rec*/ go depth (current : crate::session::t) =
-        if depth >= limit { Some(limit)
-        } else {
-          match current.parentID {
-          None => None,
-          Some(parent_id) => (
-              match crate::session_store::get(store, parent_id) {
-              None => None,
-              Some(next) => go (depth + 1) next),
-              },
-          }
-      ;
-      go 0 parent
+    pub fn model_ref_of_agent(
+        reference: &crate::model_ref::ModelRef,
+    ) -> crate::message::ModelRef {
+        crate::message::ModelRef {
+            id: reference.model_id.clone(),
+            providerID: reference.provider_id.clone(),
+            variant: reference.variant.clone(),
+        }
     }
-
-    } // RT-TODO: close previous declaration (part-split shape)
-    pub fn model_ref_of_agent<T1, T2>(ref_: crate::model_ref::ModelRef, arg1: T1 /*RT-TODO pattern :*/, arg2: T2 /*RT-TODO pattern Message.model_ref*/) {
-      { id:  ref_.model_id; providerID:  ref_.provider_id; variant:  ref_.variant }
 
     // A subagent is an independent conversation; don't implicitly
-// inherit persistent reasoning.
+    // inherit persistent reasoning.
+    pub fn inherited_model(
+        parent: &crate::session::T,
+    ) -> Option<crate::message::ModelRef> {
+        match &parent.model {
+            Some(reference)
+                if reference.providerID == "openai"
+                    && reference.variant.as_deref() == Some("persistent") =>
+            {
+                let mut reference = reference.clone();
+                reference.variant = None;
+                Some(reference)
+            }
+            model => model.clone(),
+        }
     }
 
-    pub fn inherited_model(parent: crate::session::Session) {
-      match parent.model {
-      Some({ providerID:  "openai", variant:  Some "persistent", _ } as ref_) =>
-          Some { /*RT-TODO with*/ variant = None },
-      }
-      model: > model
-    }
-
+    #[derive(Clone, Drop)]
     pub struct PromptAdmission {
         pub session_id: String,
         pub text: String,
+        // None: resume defaults (join the current run); Some false:
+        // admit only, the job's resume owns the start.
         pub resume: Option<bool>,
     }
 
+    #[derive(Clone, Drop)]
     pub struct Recovery {
         pub parent_session_id: String,
         pub child_session_id: String,
@@ -398,524 +584,283 @@ pub mod subagent {
         pub description: String,
     }
 
-    // RT-TODO: optional params in original: ?(depth_limit =
-    // default_depth_limit) ?(wait = false) ?(join = false)
-    // ?(resolve_model = fun input -> Result.map model_ref_of_agent
-    // (Model_ref.parse input)) ?(is_running = fun _ -> false)
-    // ?(on_progress = fun _ -> ()) ?(admit = fun _ -> Ok ())
-    // ?(start_job = fun _ -> ()) ?switch ?create_child
-    pub fn execute_typed<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(store: T0, agents: T1, authorize: T2, parent_session_id: T3, depth_limit: T4, wait: T5, join: T6, resolve_model: T7, is_running: T8, on_progress: T9, admit: T10, start_job: T11, switch: T12, create_child: T13, input: T14) {
-      let input = normalize_input input ;
-      match crate::session_store::get(store, parent_session_id) {
-      None =>
-          Err(failure ("Parent session not found: "  /*RT-TODO concat*/ +  parent_session_id)),
-      Some(parent) => (
-          match depth_reached store , depth_limit parent {
-          Some(limit) =>
-              Err
-                (failure
-                   (crate::printf::sprintf
-                      "Subagent depth limit reached ({}). Increase \
+    pub struct ExecuteOptions {
+        pub depth_limit: Option<i64>,
+        pub wait: Option<bool>,
+        pub join: Option<bool>,
+        pub resolve_model: Option<
+            Box<
+                dyn Fn(
+                    &str,
+                ) -> std::result::Result<crate::message::ModelRef, String>,
+            >,
+        >,
+        pub is_running: Option<Box<dyn Fn(&str) -> bool>>,
+        pub on_progress: Option<Box<dyn Fn(&str)>>,
+        pub admit: Option<
+            Box<dyn Fn(&PromptAdmission) -> std::result::Result<(), String>>,
+        >,
+        pub start_job: Option<Box<dyn Fn(&Recovery)>>,
+        // sessions.switchAgent+switchModel for a continued child.
+        pub switch: Option<
+            Box<
+                dyn Fn(
+                    &crate::session::T,
+                    &str,
+                    Option<crate::message::ModelRef>,
+                ) -> std::result::Result<(), String>,
+            >,
+        >,
+        pub create_child: Option<
+            Box<
+                dyn Fn() -> std::result::Result<
+                    crate::session::T,
+                    CreateError,
+                >,
+            >,
+        >,
+    }
+
+    impl Default for ExecuteOptions {
+        fn default() -> Self {
+            ExecuteOptions {
+                depth_limit: None,
+                wait: None,
+                join: None,
+                resolve_model: None,
+                is_running: None,
+                on_progress: None,
+                admit: None,
+                start_job: None,
+                switch: None,
+                create_child: None,
+            }
+        }
+    }
+
+    // [switch] is sessions.switchAgent+switchModel for a continued
+    // child, [create_child] sessions.create; both injectable so
+    // their failure wording is testable. A create failure tagged
+    // FolderNotFound keeps its own message, any other create
+    // failure reads as the parent having vanished (subagent.ts).
+    pub fn execute_typed(
+        store: &StoreOps,
+        agents: &crate::agent::Registry,
+        authorize: &dyn Fn(&PermissionRequest) -> bool,
+        parent_session_id: &str,
+        options: &ExecuteOptions,
+        input: Input,
+    ) -> std::result::Result<Result, Failure> {
+        let input = normalize_input(input);
+        let depth_limit = options.depth_limit.unwrap_or_else(default_depth_limit);
+        let wait = options.wait.unwrap_or(false);
+        let join = options.join.unwrap_or(false);
+        let parent = match (store.get)(parent_session_id) {
+            None => {
+                return Err(failure(
+                    None,
+                    format!("Parent session not found: {}", parent_session_id),
+                ))
+            }
+            Some(parent) => parent,
+        };
+        if let Some(limit) = depth_reached(store, depth_limit, &parent) {
+            return Err(failure(
+                None,
+                format!(
+                    "Subagent depth limit reached ({}). Increase \
                      \"experimental.subagent_depth\" to allow nested \
-                     subagents."
-                      limit)),
-          None => (
-              match crate::agent::get(agents, input.agent) {
-              None => Err(failure ("Unknown agent: "  /*RT-TODO concat*/ +  input.agent)),
-              Some(agent) if agent.mode = crate::agent::primary =>
-                  Err
-                    (failure
-                       (crate::printf::sprintf("Agent {} cannot run as a subagent")
-                          input.agent)),
-              Some(agent) =>
-                  if !(authorize (permission_request agent)) {
-                    Err
-                      (failure , "permission.rejected"
-                         ("Subagent denied: "  /*RT-TODO concat*/ +  agent.id))
-                  } else {
-                    let existing =
-                      match input.session_id {
-                      None => Ok(None),
-                      Some(session_id) => (
-                          match crate::session_store::get(store, session_id) {
-                          None =>
-                              Err
-                                (failure
-                                   ("Subagent session not found: "  /*RT-TODO concat*/ +  session_id)),
-                          Some(session) => Ok(Some(session))),
-                          },
-                      }
-                    ;
-                    let /*RT-TODO let* bind*/ existing = existing ;
-                    match existing {
-                    | Some(session)
-                      if /*RT-TODO guard*/ session.crate::session::parentID != Some parent_session_id ->
-                        Err
-                          (failure
-                             (crate::printf::sprintf
-                                "Session {} is not a child of the current \
-                               session"
-                                session.id))
-                    _ =>
-                        let /*RT-TODO let* bind*/ override =
-                          match input.model {
-                          None => Ok(None),
-                          Some(model) =>
-                              resolve_model model
-                              |> crate::result::map(crate)::option::some
-                              |> crate::result::map_error(failure),
-                          }
-                        ;
-                        // Continuing with a different agent switches the
-// child; an explicit model wins over the agent's
-// configured model, which wins over the
-// inherited one.
-                        let /*RT-TODO let* bind*/ () =
-                          match existing {
-                          None => Ok(),
-                          Some(session) =>
-                              let switched = session.agent != Some(agent.id) ;
-                              let model =
-                                match override {
-                                Some _ as model => model,
-                                None if switched =>
-                                    crate::option::map(model_ref_of_agent, agent.model),
-                                None => None,
-                                }
-                              ;
-                              let switch =
-                                match switch {
-                                Some(switch) => switch,
-                                None =>
-                                    |session, agent_id, model|
-                                      if switched {
-                                        session.crate::session::agent = Some(agent_id);
-                                      (match model {
-                                      Some(model) =>
-                                          session.crate::session::model = Some(model),
-                                      None => ());
-                                      }
-                                      crate::session::touch(session);
-                                      Ok(),
-                                }
-                              ;
-                              if !switched && model == None { Ok()
-                              } else {
-                                switch session , agent.id model
-                                |> crate::result::map_error((|_|)
-                                       unknown_failure
-                                         ("Failed to switch subagent session: "
-                                          /*RT-TODO concat*/ +  session.id)),
-                          }
-                        ;
-                        let model =
-                          match override {
-                          Some _ as model => model,
-                          None => (
-                              match agent.model {
-                              Some => Some(model_ref_of_agent ref_),
-                              None => inherited_model parent),
-                              },
-                          }
-                        ;
-                        let child =
-                          match existing {
-                          Some(session) => Ok(session),
-                          None => (
-                              let created =
-                                match create_child {
-                                Some(create_child) => create_child (),
-                                None =>
-                                    crate::session_store::create(store)
-                                      /*RT-TODO label*/ parentID: parent_session_id
-                                      , agent.id ?model
-                                      , input.description ()
-                                    |> crate::result::map_error((|_| Other "")),
-                                }
-                              ;
-                              created
-                              |> crate::result::map_error((match arg0 {)
-                                   Folder_not_found message =>
-                                       unknown_failure message,
-                                   Other _ =>
-                                       unknown_failure
-                                         ("Parent session not found: "
-                                          /*RT-TODO concat*/ +  parent_session_id))),
-                              },
-                          }
-                        ;
-                        let /*RT-TODO let* bind*/ child = child ;
-                        let running =
-                          existing != None && is_running child.id
-                        ;
-                        on_progress(child.id);
-                        let admission =
-                          {
-                            session_id:  child.id,
-                            text: 
-                              (if existing = None {
-                                 "You are a subagent spawned by another \
-                                session.\n"
-                                  /*RT-TODO concat*/ +  input.prompt
-                               } else { input.prompt);
-                            resume:  (if running { None } else { Some(false));
-                          }
-                        ;
-                        let /*RT-TODO let* bind*/ () =
-                          admit admission
-                          |> crate::result::map_error((|_|)
-                                 unknown_failure
-                                   ("Failed to prompt subagent: "  /*RT-TODO concat*/ +  child.id))
-                        ;
-                        // The admitted prompt is the child's user
-// message; delivery/execution is the job's.
-                        let _ = (crate::session_store::append_message(store, child.id)
-                             (crate::message::user(admission.text)));
-                        start_job
-                          {
-                            parent_session_id;
-                            child_session_id:  child.id;
-                            agent:  agent.name;
-                            description:  input.description;
-                          };
-                        let output = background_result wait join child.id ;
-                        Ok
-                          {
-                            output;
-                            content:  output.output;
-                            metadata: 
-                              crate::json::object
-                                [
-                                  ("sessionID", crate::json::string(output.session_id)),
-                                  ("status", crate::json::string(output.status)),
-                                ];
-                          })),
-
-                    },
-              },
-          },
-      }
-    }}}}}} // RT-TODO: close previous declaration (part-split shape)
-    pub fn execute<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(store: T0, agents: T1, authorize: T2, parent_session_id: T3, depth_limit: T4, wait: T5, join: T6, resolve_model: T7, is_running: T8, on_progress: T9, admit: T10, start_job: T11, switch: T12, create_child: T13, input: T14) {
-      execute_typed store agents authorize parent_session_id ?depth_limit
-        ?wait ?join ?resolve_model ?is_running ?on_progress ?admit ?start_job
-        ?switch ?create_child input
-      |> crate::result::map_error((|failure| failure.message))
-    }
-
-    // ---------- question ----------
-} // close subagent module
-
-
-pub mod question {
-    pub fn name() -> &'static str {
-     "question"
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn id() -> &'static str {
-     "opencode.tool.question"
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn codemode() -> bool {
-     false
-
-    // core/src/tool/plugin/question.ts description, v2.6.6 wording
-// (the longer "genuinely need" text was v2.6.4's; 2.6.5/2.6.6
-// reverted it)
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn description() -> &'static str {
-      r#"Use this tool when you need to ask the user questions during execution. This allows you to:
-1. Gather user preferences or requirements
-2. Clarify ambiguous instructions
-3. Get decisions on implementation choices as you work
-4. Offer choices to the user about what direction to take.
-
-Usage notes:
-- A "Type your own answer" option_ is added automatically; don't include a separate option_ for free form answers
-- Set `multiple: true` to allow selecting more than one option_
-- If you recommend a specific option_, make that the first option_ in the list_ and add "(Recommended)" at the end of the label"#
-    } // RT-TODO: value binding, call-site shape
-
-    pub struct Option {
-        pub label: String,
-        pub description: String,
-    }
-
-    pub struct Prompt {
-        pub question: String,
-        pub header: String,
-        pub options: Vec<Option>,
-        pub multiple: std::option::Option<bool>,
-    }
-
-    pub struct Input {
-        pub questions: Vec<Prompt>,
-    }
-
-    pub struct Output {
-        pub answers: Vec<Vec<String>>,
-    }
-
-    pub struct Result {
-        pub output: Output,
-        pub content: String,
-        pub metadata: crate::json::Json,
-    }
-
-    pub struct Cancelled(); // RT-TODO: exception type_
-
-    pub fn cancelled_message() -> &'static str {
-     "The user dismissed this question"
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn permission_request() {
-      super::PermissionRequest { action: "question".to_string(), resources: vec!["*".to_string()], save: None }
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn to_model_content<T0, T1>(questions: T0, answers: T1) {
-      let formatted =
-        crate::list::mapi
-          (|index, question, :, prompt|
-            let answer =
-              match crate::list::nth_opt(answers, index) {
-              Some(_ /*RT-TODO cons*/ :: _ as values) => crate::string::concat(", ", values),
-              _ => "Unanswered",
-              }
-            ;
-            crate::printf::sprintf("\"{}\"=\"{}\"", question.question, answer))
-          questions
-        |> crate::string::concat(", ")
-      ;
-      "User has answered your questions: "  /*RT-TODO concat*/ +  formatted
-       /*RT-TODO concat*/ +  ". You can now continue with the user's answers in mind."
-
-    // Form field for one question (question.ts toField).
-    }
-
-    pub struct Field {
-        pub key: String,
-        pub title: String,
-        pub description: String,
-        pub type_: String,
-        pub options: Vec<(String, String, String)>,
-        pub custom: bool,
-    }
-
-    pub fn to_field<T1>(question: Prompt, index: T1) {
-      {
-        key:  "q"  /*RT-TODO concat*/ +  string_of_int index,
-        title:  question.header,
-        description:  question.question,
-        type_: 
-          (if question.multiple = Some true { "multiselect" } else { "string_");
-        options: 
-          crate::list::map
-            (|option_, :, option_|
-              (option_.label, option_.label, option_.description))
-            question.options;
-        custom:  true;
-}}
-
-    pub struct FormRequest {
-        pub session_id: String,
-        pub title: String,
-        pub metadata: crate::json::Json,
-        pub fields: Vec<Field>,
-    }
-
-    pub enum AnswerValue {
-        Single(String),
-        Multiple(Vec<String>),
-    }
-
-    pub enum FormState {
-        Answered(Vec<(String, AnswerValue)>),
-        Cancelled(Option<String>),
-    }
-
-    pub fn form_request<T0, T1, T2, T3, T4>(session_id: T0, message_id: T1, parent_id: T2, call_id: T3, input: T4) {
-      {
-        session_id;
-        title:  "Questions";
-        metadata: 
-          crate::json::object
-            [
-              ("kind", crate::json::string("question")),
-              ( "tool",
-                crate::json::object
-                  (crate::list::filter_map
-                     (|field| field)
-                     [
-                       crate::option::map
-                         (|message_id|
-                           ("messageID", crate::json::string(message_id)))
-                         message_id,
-                       Some
-                         ( "id",
-                           crate::json::string
-                             (crate::option::value(parent_id) , call_id) ),
-                     ]) ),
-            ];
-        fields:  crate::list::mapi((|index, q| to_field q index), input.questions);
-}}
-
-    pub fn execute<T0, T1, T2, T3, T4, T5, T6>(authorize: T0, ask: T1, session_id: T2, message_id: T3, parent_id: T4, call_id: T5, input: T6) {
-      if !(authorize permission_request) {
-        Err("Permission denied: question")
-      } else {
-        match
-          ask (form_request session_id ?message_id ?parent_id call_id input)
-        /*RT-TODO with*/
-        Cancelled (Some(message)) => Err(message)
-        Cancelled None => panic! /*RT-TODO raise*/ Cancelled
-        Answered answers =>
-            let output =
-              {
-                answers: 
-                  crate::list::mapi
-                    (|index, _|
-                      match crate::list::assoc_opt(("q"  /*RT-TODO concat*/ +  string_of_int index), answers) {
-                      None => Vec::new(),
-                      Some(Multiple values) => values,
-                      Some(Single value) => [ value ]),
-                      }
-                    input.questions;
-              }
-            ;
-            Ok
-              {
-                output;
-                content:  to_model_content input.questions output.answers;
-                metadata: 
-                  crate::json::object
-                    [
-                      ( "answers",
-                        crate::json::array
-                          (crate::list::map
-                             (|values|
-                               crate::json::array
-                                 (crate::list::map((|v| crate::json::string(v)), values)))
-                             output.answers) ),
-                    ];
-              }
-
-    // Input schema decode with Effect issue paths/messages:
-// questions[0].options[1].label and friends, all collected.
-    }
-
-    } // RT-TODO: close previous declaration (part-split shape)
-    pub fn validate<T0>(json: T0) {
-      match json {
-      crate::json::object(fields) =>
-          let issues = Vec::new() ;
-          let validate_option path json =
-            match json {
-            crate::json::object(fields) =>
-                let label =
-                  validate_string issues fields (path  /*RT-TODO concat*/ +  ".label") "label"
-                ;
-                let description =
-                  validate_string issues fields (path  /*RT-TODO concat*/ +  ".description")
-                    "description"
-                ;
-                (match (label, description) {
-                (Some(label), Some(description)) => Some { label, description },
-                _ => None),
-                },
-            _ =>
-                issues:  issues /*RT-TODO append*/ + [ (path, "Expected an object") ];
-                None,
+                     subagents.",
+                    limit
+                ),
+            ));
+        }
+        let agent = match crate::agent::get(agents, &input.agent) {
+            None => {
+                return Err(failure(
+                    None,
+                    format!("Unknown agent: {}", input.agent),
+                ))
             }
-          ;
-          let validate_prompt index json =
-            let path = crate::printf::sprintf("questions[{}]", index) ;
-            match json {
-            crate::json::object(fields) =>
-                let question =
-                  validate_string issues fields (path  /*RT-TODO concat*/ +  ".question") "question"
-                ;
-                let header =
-                  validate_string issues fields (path  /*RT-TODO concat*/ +  ".header") "header"
-                ;
-                let options =
-                  match crate::list::assoc_opt("options", fields) {
-                  None =>
-                      issues: 
-                        issues /*RT-TODO append*/ + [ (path  /*RT-TODO concat*/ +  ".options", "Missing key") ];
-                      None,
-                  Some(crate::json::array(items)) =>
-                      Some
-                        (crate::list::filter_map
-                           (|(index, item)|
-                             validate_option
-                               (crate::printf::sprintf("{}.options[{}]", path, index))
-                               item)
-                           (crate::list::mapi((|index, item| (index, item)), items))),
-                  Some(_) =>
-                      issues: 
-                        issues /*RT-TODO append*/ + [ (path  /*RT-TODO concat*/ +  ".options", "Expected an array") ];
-                      None,
-                  }
-                ;
-                let multiple =
-                  match crate::list::assoc_opt("multiple", fields) {
-                  None => None,
-                  Some(crate::json::bool(value)) => Some(value),
-                  Some(_) =>
-                      issues: 
-                        issues
-                        /*RT-TODO append*/ + [ (path  /*RT-TODO concat*/ +  ".multiple", "Expected boolean") ];
-                      None,
-                  }
-                ;
-                (match (question, header, options) {
-                (Some(question), Some(header), Some(options)) =>
-                    Some { question, header, options, multiple },
-                _ => None),
-                },
-            _ =>
-                issues:  issues /*RT-TODO append*/ + [ (path, "Expected an object") ];
-                None,
+            Some(agent) if agent.mode == crate::agent::Mode::Primary => {
+                return Err(failure(
+                    None,
+                    format!("Agent {} cannot run as a subagent", input.agent),
+                ))
             }
-          ;
-          let questions =
-            match crate::list::assoc_opt("questions", fields) {
-            None =>
-                issues:  issues /*RT-TODO append*/ + [ ("questions", "Missing key") ];
-                None,
-            Some(crate::json::array Vec::new()) =>
-                issues: 
-                  issues
-                  /*RT-TODO append*/ + [
-                      ( "questions",
-                        "Expected a value with a length of at least 1" ),
-                    ];
-                None,
-            Some(crate::json::array(items)) =>
-                Some
-                  (crate::list::filter_map
-                     (|(index, item)| validate_prompt index item)
-                     (crate::list::mapi((|index, item| (index, item)), items))),
-            Some(_) =>
-                issues:  issues /*RT-TODO append*/ + [ ("questions", "Expected an array") ];
-                None,
+            Some(agent) => agent,
+        };
+        if !authorize(&permission_request(agent)) {
+            return Err(failure(
+                Some("permission.rejected"),
+                format!("Subagent denied: {}", agent.id),
+            ));
+        }
+        let existing = match &input.session_id {
+            None => None,
+            Some(session_id) => match (store.get)(session_id) {
+                None => {
+                    return Err(failure(
+                        None,
+                        format!("Subagent session not found: {}", session_id),
+                    ))
+                }
+                Some(session) => Some(session),
+            },
+        };
+        if let Some(session) = &existing {
+            if session.parentID.as_deref() != Some(parent_session_id) {
+                return Err(failure(
+                    None,
+                    format!(
+                        "Session {} is not a child of the current session",
+                        session.id
+                    ),
+                ));
             }
-          ;
-          (match (issues, questions) {
-          Vec::new(), Some(questions) => Ok { questions },
-          _ => Err(issues)),
-          },
-      _ => Err [ ("root", "Expected an object") ],
-}}
+        }
+        let override_model = match &input.model {
+            None => None,
+            Some(model) => {
+                let resolved = match &options.resolve_model {
+                    Some(resolve) => resolve(model),
+                    None => crate::model_ref::parse(model)
+                        .map(|reference| model_ref_of_agent(&reference)),
+                };
+                match resolved {
+                    Ok(reference) => Some(reference),
+                    Err(message) => return Err(failure(None, message)),
+                }
+            }
+        };
+        // Continuing with a different agent switches the child; an
+        // explicit model wins over the agent's configured model,
+        // which wins over the inherited one.
+        if let Some(session) = &existing {
+            let switched = session.agent.as_deref() != Some(agent.id.as_str());
+            let model = match &override_model {
+                Some(_) => override_model.clone(),
+                None if switched => {
+                    agent.model.as_ref().map(model_ref_of_agent)
+                }
+                None => None,
+            };
+            if switched || model.is_some() {
+                let result = match &options.switch {
+                    Some(switch) => switch(session, &agent.id, model.clone()),
+                    None => {
+                        // Default switch mutates the stored session in
+                        // OCaml; here the store hands out clones, so
+                        // hosts that persist must inject [switch].
+                        // RT-TODO: persist via StoreOps switch.
+                        (store.touch)(&session.id);
+                        Ok(())
+                    }
+                };
+                if let Err(_) = result {
+                    return Err(unknown_failure(format!(
+                        "Failed to switch subagent session: {}",
+                        session.id
+                    )));
+                }
+            }
+        }
+        let model = match &override_model {
+            Some(_) => override_model.clone(),
+            None => match &agent.model {
+                Some(reference) => Some(model_ref_of_agent(reference)),
+                None => inherited_model(&parent),
+            },
+        };
+        let child = match &existing {
+            Some(session) => session.clone(),
+            None => {
+                let created = match &options.create_child {
+                    Some(create_child) => create_child(),
+                    None => (store.create)(
+                        parent_session_id,
+                        &agent.id,
+                        model.clone(),
+                        &input.description,
+                    ),
+                };
+                match created {
+                    Ok(child) => child,
+                    Err(CreateError::Folder_not_found(message)) => {
+                        return Err(unknown_failure(message))
+                    }
+                    Err(CreateError::Other(_)) => {
+                        return Err(unknown_failure(format!(
+                            "Parent session not found: {}",
+                            parent_session_id
+                        )))
+                    }
+                }
+            }
+        };
+        let running = existing.is_some()
+            && options
+                .is_running
+                .as_ref()
+                .map(|is_running| is_running(&child.id))
+                .unwrap_or(false);
+        if let Some(on_progress) = &options.on_progress {
+            on_progress(&child.id);
+        }
+        let admission = PromptAdmission {
+            session_id: child.id.clone(),
+            text: if existing.is_none() {
+                format!(
+                    "You are a subagent spawned by another session.\n{}",
+                    input.prompt
+                )
+            } else {
+                input.prompt.clone()
+            },
+            resume: if running { None } else { Some(false) },
+        };
+        if let Some(admit) = &options.admit {
+            if admit(&admission).is_err() {
+                return Err(unknown_failure(format!(
+                    "Failed to prompt subagent: {}",
+                    child.id
+                )));
+            }
+        }
+        // The admitted prompt is the child's user message;
+        // delivery/execution is the job's.
+        (store.append_user_message)(&child.id, &admission.text);
+        if let Some(start_job) = &options.start_job {
+            start_job(&Recovery {
+                parent_session_id: parent_session_id.to_string(),
+                child_session_id: child.id.clone(),
+                agent: agent.name.clone(),
+                description: input.description.clone(),
+            });
+        }
+        let output = background_result(Some(wait), Some(join), &child.id);
+        Ok(Result {
+            content: output.output.clone(),
+            metadata: Json::Object(vec![
+                (
+                    "sessionID".to_string(),
+                    Json::String(output.session_id.clone()),
+                ),
+                ("status".to_string(), Json::String(output.status.clone())),
+            ]),
+            output,
+        })
+    }
 
-    pub fn input_of_json<T0>(json: T0) {
-      match validate(json) {
-      Ok(input) => Ok(input),
-      Err((path, message) /*RT-TODO cons*/ :: _) => Err(path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message),
-      Err Vec::new() => Err("invalid input"),
-}}
-
-    // ---------- todowrite ----------
-}}
-
+    pub fn execute(
+        store: &StoreOps,
+        agents: &crate::agent::Registry,
+        authorize: &dyn Fn(&PermissionRequest) -> bool,
+        parent_session_id: &str,
+        options: &ExecuteOptions,
+        input: Input,
+    ) -> std::result::Result<Result, String> {
+        execute_typed(store, agents, authorize, parent_session_id, options, input)
+            .map_err(|failure| failure.message)
+    }
+}

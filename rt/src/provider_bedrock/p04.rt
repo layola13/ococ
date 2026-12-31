@@ -35,15 +35,15 @@ pub fn base64_decode(text: &str) -> Option<String> {
 
 // --- stream event mapping (bedrock-converse.ts step/onHalt) ---
 
-pub fn map_finish_reason(reason: &str) -> turn::Finish_reason {
+pub fn map_finish_reason(reason: &str) -> turn::FinishReason {
     match reason {
-        "end_turn" | "stop_sequence" => turn::Finish_reason::Stop,
+        "end_turn" | "stop_sequence" => turn::FinishReason::Stop,
         "max_tokens" | "model_context_window_exceeded" =>
-            turn::Finish_reason::Length,
-        "tool_use" => turn::Finish_reason::Tool_calls,
+            turn::FinishReason::Length,
+        "tool_use" => turn::FinishReason::Tool_calls,
         "content_filtered" | "guardrail_intervened" =>
-            turn::Finish_reason::Content_filter,
-        _ => turn::Finish_reason::Unknown,
+            turn::FinishReason::Content_filter,
+        _ => turn::FinishReason::Unknown,
     }
 }
 
@@ -56,28 +56,30 @@ pub fn map_usage(usage_json: Option<&Json>) -> Option<turn::Usage> {
     let cache_read = float_field("cacheReadInputTokens", usage);
     let cache_write = float_field("cacheWriteInputTokens", usage);
     let input = crate::provider_openai::sum_tokens(
-        &[non_cached, cache_read, cache_write]);
+        vec![non_cached, cache_read, cache_write]);
     let output = float_field("outputTokens", usage);
     let total = match float_field("totalTokens", usage) {
         Some(t) => Some(t),
-        None => crate::provider_openai::sum_tokens(&[input, output]),
+        None => crate::provider_openai::sum_tokens(vec![input, output]),
     };
     let mut usage_out = turn::empty_usage();
-    usage_out.input_tokens = input;
-    usage_out.output_tokens = output;
-    usage_out.non_cached_input_tokens = non_cached;
-    usage_out.cache_read_input_tokens = cache_read;
-    usage_out.cache_write_input_tokens = cache_write;
-    usage_out.total_tokens = total;
+    usage_out.inputTokens = input;
+    usage_out.outputTokens = output;
+    usage_out.nonCachedInputTokens = non_cached;
+    usage_out.cacheReadInputTokens = cache_read;
+    usage_out.cacheWriteInputTokens = cache_write;
+    usage_out.totalTokens = total;
     Some(usage_out)
 }
 
+#[derive(Drop)]
 pub struct Tool_state {
     pub id: String,
     pub name: String,
     pub input: String, // Buffer.t
 }
 
+#[derive(Drop)]
 pub struct Parser {
     pub metadata_key: String,
     pub include_raw: bool,
@@ -86,7 +88,7 @@ pub struct Parser {
     pub open_reasoning: HashMap<i64, ()>,
     pub signatures: HashMap<i64, String>,
     pub redacted: HashMap<i64, Vec<String>>,
-    pub finish: Option<turn::Finish_details>,
+    pub finish: Option<turn::FinishDetails>,
     pub usage: Option<turn::Usage>,
     pub has_tool_calls: bool,
     pub finished: bool,
@@ -128,7 +130,7 @@ pub fn finish_tool_events(parser: &mut Parser, index: i64,
             name: tool.name.clone(),
             namespace: None,
             input,
-            provider_executed: None,
+            providerExecuted: None,
             native: None,
         },
         None => turn::Event::Tool_input_error {
@@ -146,9 +148,9 @@ pub fn finish_tool_events(parser: &mut Parser, index: i64,
 
 pub fn step_inner(parser: &mut Parser, json: &Json)
         -> Result<Vec<turn::Event>, Error> {
-    let sub = |name: &str| field(name, json).cloned();
+    let sub = |name: &str| field(name, json);
     if let Some(exception_) = sub("exception") {
-        let details = field("details", &exception_).cloned()
+        let details = field("details", &exception_)
             .unwrap_or(Json::Object(vec![]));
         let message = match string_field("message", &details) {
             Some(m) => m,
@@ -166,7 +168,7 @@ pub fn step_inner(parser: &mut Parser, json: &Json)
     if let Some(start) = sub("contentBlockStart") {
         let index = int_field("contentBlockIndex", &start).unwrap_or(0);
         let tool_use = field("start", &start)
-            .and_then(|s| field("toolUse", s)).cloned();
+            .and_then(|s| field("toolUse", &s));
         return match tool_use {
             Some(tool_use) => {
                 let id = string_field("toolUseId", &tool_use)
@@ -178,14 +180,14 @@ pub fn step_inner(parser: &mut Parser, json: &Json)
                     input: String::new() });
                 Ok(vec![turn::Event::Tool_input_start {
                     id, name, namespace: None,
-                    provider_executed: None, native: None }])
+                    providerExecuted: None, native: None }])
             }
             None => Ok(vec![]),
         };
     }
     if let Some(delta_json) = sub("contentBlockDelta") {
         let index = int_field("contentBlockIndex", &delta_json).unwrap_or(0);
-        let delta = field("delta", &delta_json).cloned()
+        let delta = field("delta", &delta_json)
             .unwrap_or(Json::Object(vec![]));
         if let Some(text) = string_field("text", &delta) {
             if !text.is_empty() {
@@ -201,7 +203,7 @@ pub fn step_inner(parser: &mut Parser, json: &Json)
                 return Ok(events);
             }
         }
-        if let Some(reasoning) = field("reasoningContent", &delta).cloned() {
+        if let Some(reasoning) = field("reasoningContent", &delta) {
             let id = format!("reasoning-{}", index);
             let signature = string_field("signature", &reasoning);
             if let Some(s) = &signature {
@@ -242,7 +244,7 @@ pub fn step_inner(parser: &mut Parser, json: &Json)
             return Ok(events);
         }
         let input = field("toolUse", &delta)
-            .and_then(|t| string_field("input", t));
+            .and_then(|t| string_field("input", &t));
         return match input {
             Some(input) => match parser.tools.get_mut(&index) {
                 None => Ok(vec![]),
@@ -293,7 +295,7 @@ pub fn step_inner(parser: &mut Parser, json: &Json)
                 cause: None,
             });
         }
-        parser.finish = Some(turn::Finish_details {
+        parser.finish = Some(turn::FinishDetails {
             reason: map_finish_reason(&reason),
             detail: None,
             raw: Some(reason),
@@ -301,7 +303,7 @@ pub fn step_inner(parser: &mut Parser, json: &Json)
         return Ok(vec![]);
     }
     if let Some(metadata) = sub("metadata") {
-        if let Some(usage) = map_usage(field("usage", &metadata)) {
+        if let Some(usage) = map_usage(field("usage", &metadata).as_ref()) {
             parser.usage = Some(usage);
         }
         return Ok(vec![]);

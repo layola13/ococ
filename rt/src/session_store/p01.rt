@@ -68,17 +68,21 @@
 // nothing is evictable: the cache is the only store.
 
 
+use super::*;
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum Error {
     Not_found(String),
 }
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum Order {
     Asc,
     Desc,
 }
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum ParentFilter {
     All,
     Root,
@@ -86,16 +90,18 @@ pub enum ParentFilter {
 }
 
 
+#[derive(Drop)]
 pub struct Backend {
-    pub load: Box<dyn Fn(String) -> Option<crate::session::Session>>,
-    pub load_metadata: Box<dyn Fn(String) -> Option<crate::session::Session>>,
-    pub list: Box<dyn Fn(Order, ParentFilter, Option<String>, Option<String>, Option<String>, Option<String>, Option<bool>, i64) -> Vec<crate::session::Session>>,
-    pub save: Box<dyn Fn(crate::session::Session) -> bool>,
-    pub remove: Box<dyn Fn(String) -> ()>,
-    pub message_owner: Box<dyn Fn(String) -> Option<(String, crate::message::Message)>>,
+    pub load: Box<dyn Fn(String) -> Option<crate::session::Session> + Drop>,
+    pub load_metadata: Box<dyn Fn(String) -> Option<crate::session::Session> + Drop>,
+    pub list: Box<dyn Fn(Order, ParentFilter, Option<String>, Option<String>, Option<String>, Option<String>, Option<bool>, i64) -> Vec<crate::session::Session> + Drop>,
+    pub save: Box<dyn Fn(crate::session::Session) -> bool + Drop>,
+    pub remove: Box<dyn Fn(String) -> () + Drop>,
+    pub message_owner: Box<dyn Fn(String) -> Option<(String, crate::message::Message)> + Drop>,
 }
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Entry {
     pub session: crate::session::Session,
     pub last_access: i64,
@@ -106,6 +112,7 @@ pub struct Entry {
 }
 
 
+#[derive(Drop)]
 pub struct SessionStore {
     pub table: std::collections::HashMap<String, Entry>,
     pub backend: Option<Backend>,
@@ -113,44 +120,36 @@ pub struct SessionStore {
     pub hydrated_bytes_total: i64,
     pub max_hydrated: i64,
     pub max_hydrated_bytes: i64,
-    pub mutex: crate::mutex::Mutex,
+    pub mutex: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
 
-pub const DEFAULT_MAX_HYDRATED: i64 = 32; // RT-TODO: value default_max_hydrated
+pub const DEFAULT_MAX_HYDRATED: i64 = 32; // RT-TODO: value DEFAULT_MAX_HYDRATED
 
 
-pub fn default_max_hydrated_bytes() {
+pub fn default_max_hydrated_bytes() -> i64 {
  96 * 1024 * 1024
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn create_store() {
-  {
-    table:  crate::hashtbl::create(16),
-    backend:  None,
-    clock:  0,
-    hydrated_bytes_total:  0,
-    max_hydrated:  default_max_hydrated,
-    max_hydrated_bytes:  default_max_hydrated_bytes,
-    mutex:  crate::mutex::create(()),
-}}
+pub fn create_store() -> SessionStore {
+  SessionStore { table:  rt_hashtbl_create(16), backend:  None, clock:  0, hydrated_bytes_total:  0, max_hydrated:  DEFAULT_MAX_HYDRATED, max_hydrated_bytes:  default_max_hydrated_bytes(), mutex:  rt_mutex_create() }}
 
 
-pub fn set_cache_limits<T0, T1, T2>(store: T0, max_hydrated: T1, max_hydrated_bytes: T2) {
+pub fn set_cache_limits(mut store: SessionStore, max_hydrated: i64, max_hydrated_bytes: i64) -> () {
   store.max_hydrated = max_hydrated;
   store.max_hydrated_bytes = max_hydrated_bytes
 }
 
 
-pub fn set_backend<T0, T1>(store: T0, backend: T1) {
+pub fn set_backend(mut store: SessionStore, backend: Backend) -> () {
  store.backend = Some(backend)
 }
 
 
-pub fn with_lock<T0, T1>(store: T0, f: T1) {
-  crate::mutex::lock(store.mutex);
-  crate::fun::protect , (|| crate::mutex::unlock(store.mutex)) f
+pub fn with_lock(mut store: SessionStore, f: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> bool {
+  rt_mutex_lock(store.mutex);
+  rt_fun_protect((|| rt_mutex_unlock(store.mutex)) f
 
 // Estimated resident history size. reachable_words traverses the
 // message graph (strings are leaves); called on insert/refill and
@@ -158,9 +157,9 @@ pub fn with_lock<T0, T1>(store: T0, f: T1) {
 }
 
 
-pub fn estimate_bytes<T0>(session: T0) {
-  crate::obj::reachable_words((crate::obj::repr(session.crate)::session::messages_rev))
-  * (crate::sys::word_size / 8)
+pub fn estimate_bytes(mut session: RtTodo) -> RtTodo {
+  rt_obj_reachable_words((rt_obj_repr(session.messages_rev))
+  * (64 / 8)
 
 // Load/save snapshot for the save-on-evict check. Direct field
 // mutation has no dirty tracking, so compare the fields callers
@@ -171,42 +170,42 @@ pub fn estimate_bytes<T0>(session: T0) {
 }
 
 
-pub fn fingerprint<T0>(session: T0) {
-  crate::printf::sprintf("{}|{}|{}|{}|{}|{}|{}")
-    (crate::session::count(session)) session.crate::session::time_updated
-    (crate::option::value(session.crate)::session::title , "")
-    (crate::option::value(session.crate)::session::agent , "")
-    (match session.crate::session::model {
-     Some(model) => model.crate::message::id  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  model.crate::message::providerID,
-     None => ""),
+pub fn fingerprint(mut session: RtTodo) -> Option<RtTodo> {
+  format!("{{}}|{{}}|{{}}|{{}}|{{}}|{{}}|{{}}")
+    (crate::session::count(session)) session.time_updated
+    (rt_option_value(session.title , "".to_string())
+    (rt_option_value(session.agent , "".to_string())
+    (match session.model {
+     Some(model) => rt_str_concat(rt_str_concat(model.id, "/".to_string()), model.providerID),
+     None => "",
     }
-    session.crate::session::cost
-    (match session.crate::session::time_archived {
-     Some(t) => crate::int64::to_string(t),
-     None => ""),
+    session.cost
+    (match session.time_archived {
+     Some(t) => rt_int64_to_string(t),
+     None => "",
 }}
 
 
-pub fn touch<T0, T1>(store: T0, entry: T1) {
+pub fn touch(mut store: SessionStore, mut entry: Entry) -> () {
   store.clock = store.clock + 1;
   entry.last_access = store.clock
 }
 
 
-pub fn hydrated_count_locked<T0>(store: T0) {
-  crate::hashtbl::fold
+pub fn hydrated_count_locked(mut store: SessionStore) -> RtTodo {
+  rt_hashtbl_fold
     (|_, entry, acc| if entry.evicted { acc } else { acc + 1)
     store.table 0
 }
 
 
 }
-pub fn hydrated_count<T0>(store: T0) {
-  with_lock store (|| hydrated_count_locked store)
+pub fn hydrated_count(mut store: SessionStore) -> bool {
+  with_lock( store (|| hydrated_count_locked store))
 }
 
 
-pub fn hydrated_bytes<T0>(store: T0) {
+pub fn hydrated_bytes(mut store: SessionStore) -> RtTodo {
  store.hydrated_bytes_total
 
 // Drop [entry]'s history. Caller holds the lock and has checked
@@ -215,14 +214,14 @@ pub fn hydrated_bytes<T0>(store: T0) {
 }
 
 
-pub fn evict_locked<T0, T1, T2>(store: T0, backend: T1, entry: T2) {
-  let session = entry.session ;
-  let clean = fingerprint session = entry.fingerprint ;
+pub fn evict_locked(mut store: SessionStore, backend: Backend, mut entry: Entry) -> bool {
+  let mut session = entry.session ;
+  let clean = fingerprint( session) == entry.fingerprint ;
   if (!clean) && !(backend.save session) { false
   } else { {
-    if !clean { entry.fingerprint = fingerprint session;
-    session.crate::session::messages_rev = Vec::new();
-    session.crate::session::history_cache = None;
+    if !clean { entry.fingerprint = fingerprint( session);
+    session.messages_rev = Vec::new();
+    session.history_cache = None;
     store.hydrated_bytes_total =
       store.hydrated_bytes_total - entry.bytes;
     entry.bytes = 0;
@@ -240,22 +239,22 @@ pub fn evict_locked<T0, T1, T2>(store: T0, backend: T1, entry: T2) {
 
 
 }}
-pub fn evict_if_needed_locked<T0, T1>(store: T0, protect: T1) {
+pub fn evict_if_needed_locked(mut store: SessionStore, protect: bool) -> Option<RtTodo> {
   match store.backend {
   None => (),
   Some(backend) =>
-      let /*RT-TODO rec*/ loop_ () =
-        let count = hydrated_count_locked store ;
+      let mut loop_ = ||
+        let count = hydrated_count_locked( store) ;
         if
           count <= store.max_hydrated
           && store.hydrated_bytes_total <= store.max_hydrated_bytes
         { ()
         } else {
           let candidate =
-            crate::hashtbl::fold
+            rt_hashtbl_fold
               (|id, entry, acc|
                 if
-                  entry.evicted || !entry.persisted || id = protect
+                  entry.evicted || !entry.persisted || id == protect
                   || crate::session_execution::is_active(id)
                 { acc
                 } else {
@@ -271,12 +270,12 @@ pub fn evict_if_needed_locked<T0, T1>(store: T0, protect: T1) {
           match candidate {
           None => (),
           Some(entry) =>
-              if evict_locked store backend entry { loop_ ()
-              } else {
+              if evict_locked( store, backend, entry, { loop_ ()
+              }) else {
                 // Save failed: pin it for this pass by refreshing
 // its access stamp so the scan moves on instead of
 // retrying the same entry forever.
-                touch store entry;
+                touch( store, entry);
                 loop_ (),
           }
       ;
@@ -285,28 +284,21 @@ pub fn evict_if_needed_locked<T0, T1>(store: T0, protect: T1) {
 
 
 }}}}
-pub fn insert_locked<T0, T1, T2>(store: T0, persisted: T1, session: T2) {
+pub fn insert_locked(mut store: SessionStore, persisted: bool, mut session: crate::session::Session) -> RtTodo {
   let id = crate::session::id(session) ;
-  (match crate::hashtbl::find_opt(store.table, id) {
+  (match rt_hashtbl_find_opt(&store.table, id) {
    Some(old) if !old.evicted =>
-       store.hydrated_bytes_total =
+       store.hydrated_bytes_total ==
          store.hydrated_bytes_total - old.bytes,
    _ => ());
   }
-  let entry =
-    {
-      session;
-      last_access:  0;
-      bytes:  estimate_bytes session;
-      persisted;
-      evicted:  false;
-      fingerprint:  fingerprint session;
-    }
+  let mut entry =
+    Entry { session, last_access:  0, bytes:  estimate_bytes( session), persisted, evicted:  false, fingerprint:  fingerprint( session) }
   ;
-  touch store entry;
+  touch( store, entry);
   store.hydrated_bytes_total =
     store.hydrated_bytes_total + entry.bytes;
-  crate::hashtbl::replace(store.table, id, entry);
+  rt_hashtbl_replace(&mut store.table, id, entry);
   entry
 
 // Cached session shell, hydrated or history-evicted. Access
@@ -314,45 +306,42 @@ pub fn insert_locked<T0, T1, T2>(store: T0, persisted: T1, session: T2) {
 }
 
 
-pub fn cached<T0, T1>(store: T0, session_id: T1) {
-  with_lock store (||
-      match crate::hashtbl::find_opt(store.table, session_id) {
+pub fn cached(mut store: SessionStore, session_id: String) -> Option<RtTodo> {
+  with_lock( store (|| match rt_hashtbl_find_opt(&store.table, session_id) {
       Some(entry) =>
           touch store entry;
           Some(entry.session),
-      None => None),
+      None => None)),
 }}
 
 
-pub fn is_cached<T0, T1>(store: T0, session_id: T1) {
-  with_lock store (|| crate::hashtbl::mem(store.table, session_id))
+pub fn is_cached(mut store: SessionStore, session_id: String) -> bool {
+  with_lock( store (|| rt_hashtbl_mem(&store.table, session_id)))
 }
 
 
-pub fn cached_count<T0>(store: T0) {
- with_lock store (|| crate::hashtbl::length(store.table))
+pub fn cached_count(mut store: SessionStore) -> bool {
+ with_lock( store (|| rt_hashtbl_length(store.table)))
 }
 
 
-pub fn cached_ids<T0>(store: T0) {
-  with_lock store (||
-      crate::hashtbl::fold((|id, _, acc| id /*RT-TODO cons*/ :: acc), store.table) Vec::new())
+pub fn cached_ids(mut store: SessionStore) -> bool {
+  with_lock( store (|| rt_hashtbl_fold((|id, _, acc| rt_cons(id, acc)), store.table) Vec::new()))
 
-// Cache-only drop: no settle, no notify, no backend delete. For
+// Cache-only drop: no settle, no notify, no backend delete(). For
 // refresh paths that want the next [get] to reload from the
 // backend while leaving persistent state alone.
 }
 
 
-pub fn forget<T0, T1>(store: T0, session_id: T1) {
-  with_lock store (||
-      match crate::hashtbl::find_opt(store.table, session_id) {
+pub fn forget(mut store: SessionStore, session_id: String) -> Option<RtTodo> {
+  with_lock( store (|| match rt_hashtbl_find_opt(&store.table, session_id) {
       Some(entry) =>
           if !entry.evicted {
             store.hydrated_bytes_total =
               store.hydrated_bytes_total - entry.bytes;
-          crate::hashtbl::remove(store.table, session_id),
-      None => ())
+          rt_hashtbl_remove(&mut store.table, session_id),
+      None => ()))
 
 // Write-through save landed for this session: its history is now
 // evictable, with the current state as the clean fingerprint.
@@ -360,14 +349,13 @@ pub fn forget<T0, T1>(store: T0, session_id: T1) {
 
 
 }
-pub fn mark_persisted<T0, T1>(store: T0, session_id: T1) {
-  with_lock store (||
-      match crate::hashtbl::find_opt(store.table, session_id) {
+pub fn mark_persisted(mut store: SessionStore, session_id: String) -> Option<RtTodo> {
+  with_lock( store (|| match rt_hashtbl_find_opt(&store.table, session_id) {
       Some(entry) =>
-          entry.persisted = true;
+          entry.persisted == true;
           if !entry.evicted {
             entry.fingerprint = fingerprint entry.session,
-      None => ())
+      None => ()))
 
 // The session row is known to be in the backend (loaded from it,
 // or written through and marked). A session only [put] into the
@@ -378,11 +366,10 @@ pub fn mark_persisted<T0, T1>(store: T0, session_id: T1) {
 
 
 }
-pub fn is_persisted<T0, T1>(store: T0, session_id: T1) {
-  with_lock store (||
-      match crate::hashtbl::find_opt(store.table, session_id) {
+pub fn is_persisted(mut store: SessionStore, session_id: String) -> Option<RtTodo> {
+  with_lock( store (|| match rt_hashtbl_find_opt(&store.table, session_id) {
       Some(entry) => entry.persisted,
-      None => false)
+      None => false))
 
 // A never-prompted draft: no history and never written through.
 // The original creates no session on the home route at all
@@ -393,8 +380,8 @@ pub fn is_persisted<T0, T1>(store: T0, session_id: T1) {
 }}
 
 
-pub fn is_draft<T0, T1>(store: T0, session: T1) {
-  crate::session::history(session) = Vec::new() && !(is_persisted store (crate::session::id(session)))
+pub fn is_draft(mut store: SessionStore, mut session: RtTodo) -> bool {
+  crate::session::history(session) == Vec::new() && !(is_persisted( store (crate::session::id(session))))
 
 // Refill an evicted entry's history into the same object, merging
 // messages appended while evicted (newest, not yet in the backend)
@@ -404,31 +391,29 @@ pub fn is_draft<T0, T1>(store: T0, session: T1) {
 }
 
 
-pub fn refill_locked<T0, T1, T2>(store: T0, backend: T1, entry: T2) {
+pub fn refill_locked(mut store: SessionStore, backend: Backend, mut entry: Entry) -> Option<RtTodo> {
   match backend.load (crate::session::id(entry.session)) {
   None => false,
   Some(loaded) =>
       let loaded_history = crate::session::history(loaded) ;
-      let loaded_ids = crate::list::map(crate)::message::id loaded_history ;
+      let loaded_ids = rt_list_map(crate::message::id loaded_history ;
       let appended =
-        crate::list::rev(entry.session.crate)::session::messages_rev
-        |> crate::list::filter((|m| !(crate::list::mem((crate::message::id(m)), loaded_ids))))
+        rt_list_rev(rt_list_filter((|m| !(rt_list_mem((crate::message::id(m)), loaded_ids))), entry.session.messages_rev)
       ;
-      entry.session.crate::session::messages_rev =
-        crate::list::rev((loaded_history /*RT-TODO append*/ + appended));
-      entry.session.crate::session::history_cache = None;
+      entry.session.messages_rev =
+        rt_list_rev((rt_append(loaded_history, appended)));
+      entry.session.history_cache = None;
       entry.evicted = false;
-      entry.bytes = estimate_bytes entry.session;
+      entry.bytes = estimate_bytes( entry.session);
       store.hydrated_bytes_total =
         store.hydrated_bytes_total + entry.bytes;
-      entry.fingerprint = fingerprint entry.session;
+      entry.fingerprint = fingerprint( entry.session);
       true,
 }}
 
 
-pub fn get<T0, T1>(store: T0, session_id: T1) {
-  with_lock store (||
-      match crate::hashtbl::find_opt(store.table, session_id) {
+pub fn get(mut store: SessionStore, session_id: String) -> (RtTodo, RtTodo) {
+  with_lock( store (|| match rt_hashtbl_find_opt(&store.table, session_id) {
       Some(entry) if !entry.evicted =>
           touch store entry;
           Some(entry.session),
@@ -451,10 +436,10 @@ pub fn get<T0, T1>(store: T0, session_id: T1) {
           Some(backend) => (
               match backend.load session_id {
               Some(session) =>
-                  let _ = (insert_locked store , true session);
+                  let mut _ = (insert_locked store , true session);
                   evict_if_needed_locked store , session_id;
                   Some(session),
-              None => None)))
+              None => None))))
 
 // Re-read a session from the backend into the cached object:
 // another process may have appended turns since this process
@@ -468,55 +453,53 @@ pub fn get<T0, T1>(store: T0, session_id: T1) {
 
 
 }
-pub fn reload<T0, T1>(store: T0, session_id: T1) {
+pub fn reload(mut store: SessionStore, session_id: String) -> () {
   match store.backend {
-  None => get store session_id,
+  None => get( store, session_id),
   Some(backend) => (
       match backend.load session_id {
       None => None,
       Some(loaded) =>
-          with_lock store (||
-              match crate::hashtbl::find_opt(store.table, session_id) {
+          with_lock( store (|| match rt_hashtbl_find_opt(&store.table, session_id) {
               None =>
-                  let _ = (insert_locked store , true loaded);
+                  let mut _ = (insert_locked store , true loaded);
                   Some(loaded),
               Some(entry) =>
-                  let session = entry.session ;
+                  let mut session = entry.session ;
                   let loaded_history = crate::session::history(loaded) ;
-                  let loaded_ids = crate::list::map(crate)::message::id loaded_history ;
+                  let loaded_ids = rt_list_map(crate::message::id loaded_history ;
                   let local_only =
-                    crate::session::history(session)
-                    |> crate::list::filter((|m|)
-                           !(crate::list::mem((crate::message::id(m)), loaded_ids)))
+                    rt_list_filter(|m|
+                           !(rt_list_mem((crate::message::id(m)), loaded_ids)), crate::session::history(session))
                   ;
-                  session.crate::session::fork = loaded.crate::session::fork;
-                  session.crate::session::projectID = loaded.crate::session::projectID;
-                  session.crate::session::agent = loaded.crate::session::agent;
-                  session.crate::session::model = loaded.crate::session::model;
-                  session.crate::session::cost = loaded.crate::session::cost;
-                  session.crate::session::tokens = loaded.crate::session::tokens;
-                  session.crate::session::outcome = loaded.crate::session::outcome;
-                  session.crate::session::title = loaded.crate::session::title;
-                  session.crate::session::location = loaded.crate::session::location;
-                  session.crate::session::subpath = loaded.crate::session::subpath;
-                  session.crate::session::metadata = loaded.crate::session::metadata;
-                  session.crate::session::permissions = loaded.crate::session::permissions;
-                  session.crate::session::revert = loaded.crate::session::revert;
-                  session.crate::session::time_updated =
-                    loaded.crate::session::time_updated;
-                  session.crate::session::time_busy = loaded.crate::session::time_busy;
-                  session.crate::session::time_idle = loaded.crate::session::time_idle;
-                  session.crate::session::time_viewed =
-                    loaded.crate::session::time_viewed;
-                  session.crate::session::messages_rev =
-                    crate::list::rev((loaded_history /*RT-TODO append*/ + local_only));
-                  session.crate::session::history_cache = None;
+                  session.fork = loaded.fork;
+                  session.projectID = loaded.projectID;
+                  session.agent = loaded.agent;
+                  session.model = loaded.model;
+                  session.cost = loaded.cost;
+                  session.tokens = loaded.tokens;
+                  session.outcome = loaded.outcome;
+                  session.title = loaded.title;
+                  session.location = loaded.location;
+                  session.subpath = loaded.subpath;
+                  session.metadata = loaded.metadata;
+                  session.permissions = loaded.permissions;
+                  session.revert = loaded.revert;
+                  session.time_updated =
+                    loaded.time_updated;
+                  session.time_busy = loaded.time_busy;
+                  session.time_idle = loaded.time_idle;
+                  session.time_viewed =
+                    loaded.time_viewed;
+                  session.messages_rev =
+                    rt_list_rev((rt_append(loaded_history, local_only)));
+                  session.history_cache = None;
                   entry.evicted = false;
                   entry.persisted = true;
                   entry.bytes = estimate_bytes session;
                   entry.fingerprint = fingerprint session;
                   touch store entry;
-                  Some(session)))
+                  Some(session))))
 
 // Full session without retaining it: the cached copy when present
 // (unsaved mutations visible), otherwise a backend load that is
@@ -531,15 +514,14 @@ pub fn reload<T0, T1>(store: T0, session_id: T1) {
 }}
 
 
-pub fn load_uncached<T0, T1>(store: T0, session_id: T1) {
+pub fn load_uncached(mut store: SessionStore, session_id: String) -> (RtTodo, RtTodo) {
   match
-    with_lock store (|| crate::hashtbl::find_opt(store.table, session_id))
+    with_lock( store (|| rt_hashtbl_find_opt(&store.table, session_id)))
   /*RT-TODO with*/
-  Some(entry) if /*RT-TODO guard*/ not entry.evicted =>
-      with_lock store (|| touch store entry);
+  Some(entry) if /*RT-TODO guard*/ !( entry.evicted) =>
+      with_lock( store (|| touch store entry));
       Some(entry.session)
-  Some(_) => get store session_id
-  None => (
+  Some(_) => get( store, session_id, None) => (
       match store.backend {
       None => None,
       Some(backend) => backend.load session_id)
@@ -551,9 +533,9 @@ pub fn load_uncached<T0, T1>(store: T0, session_id: T1) {
 }}
 
 
-pub fn get_metadata<T0, T1>(store: T0, session_id: T1) {
+pub fn get_metadata(mut store: SessionStore, session_id: String) -> (RtTodo, RtTodo) {
   match
-    with_lock store (|| crate::hashtbl::find_opt(store.table, session_id))
+    with_lock( store (|| rt_hashtbl_find_opt(&store.table, session_id)))
   /*RT-TODO with*/
   Some(entry) => Some(entry.session)
   None => (
@@ -570,14 +552,14 @@ pub fn get_metadata<T0, T1>(store: T0, session_id: T1) {
 }}
 
 
-pub fn fresh_metadata<T0, T1>(store: T0, session_id: T1) {
+pub fn fresh_metadata(mut store: SessionStore, session_id: String) -> Option<RtTodo> {
   match store.backend {
   Some(backend) => (
       match backend.load_metadata session_id {
-      Some _ as found => found,
-      None => get_metadata store session_id),
+      found @ Some( _) => found,
+      None => get_metadata( store, session_id)),
       },
-  None => get_metadata store session_id
+  None => get_metadata( store, session_id)
 
 // Insert/replace a locally-held session. Not evictable until
 // [mark_persisted]: the caller may hold the only copy. Replacing
@@ -585,71 +567,70 @@ pub fn fresh_metadata<T0, T1>(store: T0, session_id: T1) {
 }}
 
 
-pub fn put<T0, T1>(store: T0, session: T1) {
-  with_lock store (||
-      let id = crate::session::id(session) ;
+pub fn put(mut store: SessionStore, mut session: RtTodo) -> Option<RtTodo> {
+  with_lock( store (|| let id = crate::session::id(session) ;
       let persisted =
-        match crate::hashtbl::find_opt(store.table, id) {
+        match rt_hashtbl_find_opt(&store.table, id) {
         Some(old) => old.persisted && old.session == session,
         None => false,
         }
       ;
-      let _ = (insert_locked store persisted session);
-      evict_if_needed_locked store , id);
+      let mut _ = (insert_locked store persisted session);
+      evict_if_needed_locked store , id));
   session
 }
 
 
-pub fn create<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(store: T0, id: T1, parentID: T2, projectID: T3, agent: T4, model: T5, title: T6, location: T7, subpath: T8, metadata: T9, permissions: T10) {
+pub fn create(mut store: SessionStore, id: Option<RtTodo>, parentID: RtTodo, projectID: Option<RtTodo>, agent: String, model: String, title: String, location: Option<RtTodo>, subpath: Option<RtTodo>, metadata: Option<RtTodo>, permissions: Option<RtTodo>) -> Result<RtTodo, RtTodo> {
   let session_id =
     match id { Some(id) => id, None => crate::message::create_session_id(( }))
   ;
-  match get store session_id {
+  match get( store, session_id) {
   Some(recorded) => Ok(recorded),
-  None => (
+  None => {
       // Parent inheritance needs only the parent's metadata; do
 // not materialize its history just to create a child.
       let parent =
-        crate::option::bind(parent)ID (|parent_id| get_metadata store parent_id)
+        rt_option_bind(parent)ID (|parent_id| get_metadata store parent_id)
       ;
       match (parentID, parent) {
-      Some(parent_id), None => Err(Not_found parent_id),
+      Some(parent_id), None => Err(Not_found( parent_id)),
       _ =>
-          let session =
+          let mut session =
             crate::session::create ?parentID
               /*RT-TODO opt-label*/ projectID: 
                 (match projectID {
                  Some(_) => projectID,
                  None =>
-                     crate::option::map((|p| p.crate::session::projectID), parent)),
+                     rt_option_map((|p| p.projectID), parent)),
                 }
               ?agent ?model ?title
               /*RT-TODO opt-label*/ location: 
                 (match location {
                  Some(_) => location,
-                 None => crate::option::map((|p| p.crate::session::location), parent)),
+                 None => rt_option_map((|p| p.location), parent)),
                 }
               /*RT-TODO opt-label*/ subpath: 
                 (match subpath {
                  Some(_) => subpath,
                  None =>
-                     crate::option::bind(parent, (|p| p.crate::session::subpath))),
+                     rt_option_bind(parent, (|p| p.subpath))),
                 }
               /*RT-TODO opt-label*/ metadata: 
                 (match metadata {
                  Some(_) => metadata,
                  None =>
-                     crate::option::bind(parent, (|p| p.crate::session::metadata))),
+                     rt_option_bind(parent, (|p| p.metadata))),
                 }
               /*RT-TODO opt-label*/ permissions: 
                 (match permissions {
                  Some(_) => permissions,
                  None =>
-                     crate::option::bind(parent, (|p| p.crate::session::permissions))),
+                     rt_option_bind(parent, (|p| p.permissions))),
                 }
               session_id
           ;
-          Ok(put store session))
+          Ok(put( store, session))}
 
 // store.ts titlePattern: a search character matches itself plus its
 // single-character lower/upper forms (JS toLowerCase/toUpperCase,
@@ -660,37 +641,37 @@ pub fn create<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(store: T0, id: T1, pa
 }}
 
 
-pub fn uppercase_cp<T0>(cp: T0) {
-  if cp >= 0x61 && cp <= 0x7A { [ cp - 32 ]
-  } else { if cp = 0xDF { [ 0x53, 0x53 ] // ß -> SS, dropped by caller
-  } else { if cp = 0x131 { [ 0x49 ] // ı -> I
-  } else { if cp = 0x17F { [ 0x53 ] // ſ -> S
-  } else { if cp >= 0xE0 && cp <= 0xFE && cp != 0xF7 { [ cp - 32 ]
-  } else { if cp = 0xFF { [ 0x178 ]
-  } else { if cp = 0xB5 { [ 0x39C ] // µ -> Μ
-  } else { if cp >= 0x101 && cp <= 0x12F && cp % 2 = 1 { [ cp - 1 ]
-  } else { if cp >= 0x133 && cp <= 0x137 && cp % 2 = 1 { [ cp - 1 ]
-  } else { if cp >= 0x13A && cp <= 0x148 && cp % 2 = 0 { [ cp - 1 ]
-  } else { if cp >= 0x14B && cp <= 0x177 && cp % 2 = 1 { [ cp - 1 ]
-  } else { if cp >= 0x17A && cp <= 0x17E && cp % 2 = 0 { [ cp - 1 ]
-  } else { if cp >= 0x3B1 && cp <= 0x3C1 { [ cp - 32 ]
-  } else { if cp = 0x3C2 { [ 0x3A3 ] // ς -> Σ
-  } else { if cp >= 0x3C3 && cp <= 0x3CB { [ cp - 32 ]
-  } else { if cp >= 0x450 && cp <= 0x45F { [ cp - 80 ]
-  } else { if cp >= 0x430 && cp <= 0x44F { [ cp - 32 ]
-  } else { if cp >= 0xFF41 && cp <= 0xFF5A { [ cp - 32 ]
-  } else { [ cp ]
+pub fn uppercase_cp(cp: i64) -> bool {
+  if cp >= 0x61 && cp <= 0x7A { vec![ cp - 32 ]
+  } else { if cp == 0xDF { vec![ 0x53, 0x53 ] // ß -> SS, dropped by caller
+  } else { if cp == 0x131 { vec![ 0x49 ] // ı -> I
+  } else { if cp == 0x17F { vec![ 0x53 ] // ſ -> S
+  } else { if cp >= 0xE0 && cp <= 0xFE && cp != 0xF7 { vec![ cp - 32 ]
+  } else { if cp == 0xFF { vec![ 0x178 ]
+  } else { if cp == 0xB5 { vec![ 0x39C ] // µ -> Μ
+  } else { if cp >= 0x101 && cp <= 0x12F && cp % 2 == 1 { vec![ cp - 1 ]
+  } else { if cp >= 0x133 && cp <= 0x137 && cp % 2 == 1 { vec![ cp - 1 ]
+  } else { if cp >= 0x13A && cp <= 0x148 && cp % 2 == 0 { vec![ cp - 1 ]
+  } else { if cp >= 0x14B && cp <= 0x177 && cp % 2 == 1 { vec![ cp - 1 ]
+  } else { if cp >= 0x17A && cp <= 0x17E && cp % 2 == 0 { vec![ cp - 1 ]
+  } else { if cp >= 0x3B1 && cp <= 0x3C1 { vec![ cp - 32 ]
+  } else { if cp == 0x3C2 { vec![ 0x3A3 ] // ς -> Σ
+  } else { if cp >= 0x3C3 && cp <= 0x3CB { vec![ cp - 32 ]
+  } else { if cp >= 0x450 && cp <= 0x45F { vec![ cp - 80 ]
+  } else { if cp >= 0x430 && cp <= 0x44F { vec![ cp - 32 ]
+  } else { if cp >= 0xFF41 && cp <= 0xFF5A { vec![ cp - 32 ]
+  } else { vec![ cp ]
 }
 
 
 }}}}}}}}}}}}}}}}}}
-pub fn title_case_variants<T0>(cp: T0) {
-  let single = match /*RT-TODO function*/ [ one ] -> [ one ] | _ -> Vec::new() ;
-  crate::list::fold_left
+pub fn title_case_variants(cp: RtTodo) -> RtTodo {
+  let single = match /*RT-TODO function*/ [ one ] -> vec![ one ] | _ => Vec::new() ;
+  rt_list_fold_left
     (|acc, variant|
-      if crate::list::mem(variant, acc) { acc } else { acc /*RT-TODO append*/ + [ variant ])
+      if rt_list_mem(variant, acc) { acc } else { rt_append(acc, vec![ variant ]))
     Vec::new()
-    ([ cp ] /*RT-TODO append*/ + single (crate::fuzzy::lowercase_cp(cp)) /*RT-TODO append*/ + single (uppercase_cp cp))
+    (vec!rt_append([ cp ], single) rt_append((crate::fuzzy::lowercase_cp(cp)), single) (uppercase_cp( cp)))
 
 // % matches any run, _ matches one character (code point),
 // case-insensitive, as in the original title search.
@@ -698,91 +679,93 @@ pub fn title_case_variants<T0>(cp: T0) {
 
 
 }
-pub fn title_matches<T0, T1>(search: T0, title: T1) {
-  let pattern = crate::array::of_list((crate::fuzzy::codepoints(search))) ;
-  let text = crate::array::of_list((crate::fuzzy::codepoints(title))) ;
-  let plen = crate::array::length(pattern) and tlen = crate::array::length(text) ;
-  let /*RT-TODO rec*/ go pi ti =
+pub fn title_matches(search: RtTodo, title: String) -> bool {
+  let pattern = rt_array_of_list((crate::fuzzy::codepoints(search))) ;
+  let text = rt_array_of_list((crate::fuzzy::codepoints(title))) ;
+  let plen = rt_array_length(&pattern); let tlen = rt_array_length(&text) ;
+  let mut go = |pi, ti|
     if pi == plen { ti = tlen
     } else {
-      match pattern.(pi) {
+      match pattern[(pi) as usize] {
       0x25 // % =>
-          let /*RT-TODO rec*/ try_from k =
+          let mut try_from = |k|
             k <= tlen && (go (pi + 1) k || try_from (k + 1))
           ;
-          try_from ti,
+          try_from( ti),
       0x5F // _ => ti < tlen && go (pi + 1) (ti + 1),
       }
       cp: >
           ti < tlen
-          && crate::list::mem(text).(ti) (title_case_variants cp)
+          && rt_list_mem(text).(ti) (title_case_variants( cp))
           && go (pi + 1) (ti + 1)
   ;
-  go 0 0
+  go( 0, 0)
 }
 
 
 }
-pub fn take<T0, T1>(limit: T0, items: T1) {
-  let /*RT-TODO rec*/ go n = match arg0 {
+pub fn take(limit: i64, items: Vec<RtTodo>) -> RtTodo {
+  let mut go = |n| match arg0 {
     Vec::new() => Vec::new(),
     _ if n <= 0 => Vec::new(),
-    [item, rest @ ..] => item /*RT-TODO cons*/ :: go (n - 1) rest,
+    [item, rest @ ..] => rt_cons(item, go) (n - 1) rest,
   }
   ;
-  go limit items
+  go( limit, items)
 }
 
 
-pub fn compare_sessions<T0, T1, T2>(order: T0, a: T1, b: T2) {
-  let by_updated = crate::int64::compare(a.crate)::session::time_updated b.crate::session::time_updated ;
+pub fn compare_sessions(order: String, a: String, b: String) -> bool {
+  let by_updated = rt_int64_compare(a.time_updated b.time_updated ;
   let by =
-    if by_updated != 0 { by_updated } else { crate::string::compare(a.crate)::session::id b.crate::session::id
+    if by_updated != 0 { by_updated } else { rt_string_compare(a.id b.id
   ;
   match order { Asc => by, Desc => -by }
 }
 
 
 }
-pub fn matches<T0, T1, T2, T3, T4, T5, T6>(parent: T0, search: T1, directory: T2, project_id: T3, subpath: T4, archived: T5, session: T6) {
+pub fn matches(parent: RtTodo, search: RtTodo, directory: String, project_id: RtTodo, subpath: RtTodo, archived: RtTodo, mut session: RtTodo) -> Option<RtTodo> {
   (match parent {
    All => true,
-   Root => session.crate::session::parentID = None,
-   Parent parent_id => session.crate::session::parentID = Some(parent_id)),
+   Root => session.parentID == None,
+   Parent( parent_id) => session.parentID == Some(parent_id)),
   }
   && (match directory {
       None => true,
-      Some(d) => session.crate::session::location::directory = d),
+      Some(d) => session.location::directory == d),
   }
   && (match project_id {
       None => true,
-      Some(p) => session.crate::session::projectID = p),
+      Some(p) => session.projectID == p),
   }
   && (match subpath {
       None => true,
-      Some(sp) => session.crate::session::subpath = Some(sp)),
+      Some(sp) => session.subpath == Some(sp)),
   }
   && (match archived {
       None => true,
-      Some(true) => session.crate::session::time_archived != None,
-      Some(false) => session.crate::session::time_archived = None),
+      Some(true) => session.time_archived != None,
+      Some(false) => session.time_archived == None),
   }
   &&
   match search {
-  None | Some "" => true,
+  None | Some("".to_string()) => true,
   Some(pattern) =>
-      crate::option::fold , false
-        , (title_matches ("%"  /*RT-TODO concat*/ +  pattern  /*RT-TODO concat*/ +  "%"))
-        session.crate::session::title,
+      rt_option_fold(false
+        , (title_matches (rt_str_concat(rt_str_concat("%".to_string(), pattern), "%".to_string())))
+        session.title,
 }}
 
 
-pub fn list_<T0, T1, T2, T3, T4, T5, T6, T7, T8>(store: T0, arg1: T1 /*RT-TODO pattern ?(order = Desc)*/, arg2: T2 /*RT-TODO pattern ?(parent = All)*/, search: T3, directory: T4, project_id: T5, subpath: T6, archived: T7, arg8: T8 /*RT-TODO pattern ?(limit = 50)*/) {
+pub fn list_(mut store: SessionStore, order: Option<RtTodo>, parent: Option<RtTodo>, search: RtTodo, directory: String, project_id: RtTodo, subpath: RtTodo, archived: RtTodo, limit: Option<i64>) -> bool {
+  let order = rt_option_value(order, Desc);
+  let parent = rt_option_value(parent, All);
+  let limit = rt_option_value(limit, 50);
   if limit <= 0 { Vec::new()
   } else {
     let cached_sessions =
-      with_lock store (||
-          crate::hashtbl::fold((|_, entry, acc| entry.session /*RT-TODO cons*/ :: acc), store.table) Vec::new())
+      with_lock( store (|| rt_hashtbl_fold((|_, entry, acc| rt_cons(entry.session, acc)), store.table) Vec::new()))
     ;
     let backend_rows =
       match store.backend {
@@ -800,35 +783,33 @@ pub fn list_<T0, T1, T2, T3, T4, T5, T6, T7, T8>(store: T0, arg1: T1 /*RT-TODO p
 // backend slot.
           let fetch_limit =
             if limit >= max_int / 2 { max_int
-            } else { limit + crate::list::length(cached_sessions)
+            } else { limit + rt_list_length(&cached_sessions)
           ;
           backend.list order parent search directory project_id
             subpath archived , fetch_limit,
       }
     ;
     let cached_ids =
-      crate::list::fold_left
-        (|acc, session| crate::session::id(session) /*RT-TODO cons*/ :: acc)
+      rt_list_fold_left
+        (|acc, session| rt_cons(crate::session::id(session), acc))
         Vec::new() cached_sessions
     ;
     let merged =
-      crate::list::filter
-        (matches parent search directory project_id subpath archived)
-        cached_sessions
-      /*RT-TODO append*/ + crate::list::filter
+      rt_list_filter
+        (matches( parent, search, directory, project_id, subpath, archived))
+        rt_append(cached_sessions, rt_list_filter)
           (|session|
-            (!(crate::list::mem((crate::session::id(session)), cached_ids)))
-            && matches parent search directory project_id subpath
-                 archived session)
+            (!(rt_list_mem((crate::session::id(session)), cached_ids)))
+            && matches( parent, search, directory, project_id, subpath, archived) session)
           backend_rows
     ;
-    merged |> crate::list::sort((compare_sessions order)) |> take limit
+    take(limit, rt_list_sort((compare_sessions( order)), merged))
 }
 
 
 }}
-pub fn children<T0, T1>(store: T0, session_id: T1) {
- list_ store , (Parent session_id) , max_int ()
+pub fn children(mut store: SessionStore, session_id: String) -> () {
+ list_( store) , (Parent( session_id)) , max_int ()
 
 // --continue target (app.tsx: list_ limit 1, desc, root,
 // non-archived, in the launch directory). Empty rows are skipped:
@@ -841,12 +822,11 @@ pub fn children<T0, T1>(store: T0, session_id: T1) {
 }
 
 
-pub fn continue_candidate<T0, T1>(store: T0, directory: T1) {
-  list_ store , Root directory , false , 50 ()
-  |> crate::list::find_map((|listed|)
-         match get store listed.crate::session::id {
+pub fn continue_candidate(mut store: SessionStore, directory: String) -> Option<RtTodo> {
+  list_( store) , Root( directory) , false , 50 rt_list_find_map(|listed|
+         match get( store, listed.id) {
          Some(session) if crate::session::history(session) != Vec::new() => Some(session),
-         _ => None)
+         _ => None, ())
 
 // Message-id owner lookup without materializing every session:
 // cached histories first (they may hold unsaved messages), then
@@ -854,17 +834,13 @@ pub fn continue_candidate<T0, T1>(store: T0, directory: T1) {
 }}
 
 
-pub fn find_message_owner<T0, T1>(store: T0, message_id: T1) {
+pub fn find_message_owner(mut store: SessionStore, message_id: RtTodo) -> (RtTodo, RtTodo) {
   let from_cache =
-    with_lock store (||
-        crate::hashtbl::fold((|_, entry, acc| entry.session /*RT-TODO cons*/ :: acc), store.table) Vec::new())
-    |> crate::list::find_map((|session|)
-           crate::session::history(session)
-           |> crate::list::find_opt((|message| crate::message::id(message) = message_id))
-           |> crate::option::map((|message| (crate::session::id(session), message))))
+    rt_list_find_map(|session|
+           rt_option_map((|message| (crate::session::id(session), message)), rt_list_find_opt((|message| crate::message::id(message) == message_id), crate::session::history(session))), with_lock( store (|| rt_hashtbl_fold((|_, entry, acc| rt_cons(entry.session, acc)), store.table) Vec::new())))
   ;
   match from_cache {
-  Some _ as found => found,
+  found @ Some( _) => found,
   None => (
       match store.backend {
       None => None,
@@ -873,50 +849,49 @@ pub fn find_message_owner<T0, T1>(store: T0, message_id: T1) {
 }}
 
 
-pub fn remove<T0, T1>(store: T0, session_id: T1) {
-  match get_metadata store session_id {
-  None => Err(Not_found session_id),
+pub fn remove(mut store: SessionStore, session_id: String) -> Result<RtTodo, RtTodo> {
+  match get_metadata( store, session_id) {
+  None => Err(Not_found( session_id)),
   Some(_) =>
       // Collect the descendant tree (preorder: parent before
-// children) before any deletion: the backend delete is
+// children) before any deletion: the backend delete() is
 // recursive, so unloaded descendants would otherwise be
 // gone before their settle/notify could run. [children]
 // merges cached and backend metadata, so unloaded
 // descendants are included without loading histories.
-      let seen = crate::hashtbl::create(16) ;
-      let /*RT-TODO rec*/ collect id =
-        if crate::hashtbl::mem(seen, id) { Vec::new()
+      let seen = rt_hashtbl_create(16) ;
+      let mut collect = |id|
+        if rt_hashtbl_mem(&seen, id) { Vec::new()
         } else { {
-          crate::hashtbl::add(seen, id, ());
-          id
-          /*RT-TODO cons*/ :: crate::list::concat_map
+          rt_hashtbl_add(&mut seen, id, ());
+          rt_cons(id, rt_list_concat_map)
                (|child| collect (crate::session::id(child)))
-               (children store id)
+               (children( store, id))
         }
       ;
-      let ids = collect session_id ;
+      let ids = collect( session_id) ;
       // session.ts remove: interrupt + awaitIdle first (blocked
 // permission/form asks settle so the drain can end), cancel
 // owned jobs, clear environment, publish Deleted (permission
-// reject + form cancel + transport close hooks), delete the
+// reject + form cancel + transport close hooks), delete() the
 // parent before recursing into children. A drain removing
-// its own session cannot await itself. The persistent delete
+// its own session cannot await itself. The persistent delete()
 // runs once, for the root, after its cache entry drops and
 // before Deleted publishes, mirroring Store_wiring's old
 // DB-first order closely enough that hooks never observe a
 // half-deleted tree in the database.
-      crate::list::iteri
+      rt_list_iteri
         (|index, id|
-          let _ = (crate::session_execution::interrupt(id));
+          let mut _ = (crate::session_execution::interrupt(id));
           crate::permission::reject_session(id);
           crate::session_execution::settle_asks(id);
           if !(crate::session_execution::is_owner(id)) {
             crate::session_execution::await_idle(id);
           crate::background_jobs::cancel_session(id);
-          crate::session_environment::clear(crate)::session_environment::global id;
-          forget store id;
+          crate::session_environment::clear(crate::session_environment::global id;
+          forget( store, id);
           if index == 0 {
-            crate::option::iter
+            rt_option_iter
               (|backend| backend.remove session_id)
               store.backend;
           crate::session_execution::notify_deleted(id))
@@ -926,7 +901,7 @@ pub fn remove<T0, T1>(store: T0, session_id: T1) {
 
 
 }}}
-pub fn delete() {
+pub fn delete() -> RtTodo {
  remove
 
 // session.update (plugin/host.ts session.update, session.ts
@@ -937,19 +912,19 @@ pub fn delete() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn update<T0, T1, T2, T3>(store: T0, session_id: T1, title: T2, archived: T3) {
-  match get store session_id {
-  None => Err(Not_found session_id),
+pub fn update(mut store: SessionStore, session_id: String, title: Option<RtTodo>, archived: Option<RtTodo>) -> Result<RtTodo, RtTodo> {
+  match get( store, session_id) {
+  None => Err(Not_found( session_id)),
   Some(session) =>
       (match title {
-       Some(title) => session.crate::session::title = Some(title),
+       Some(title) => session.title == Some(title),
        None => ());
       }
       (match archived {
        Some(true) =>
-           if session.crate::session::time_archived == None {
-             session.crate::session::time_archived = Some(crate::message::now_ms(())),
-       Some(false) => session.crate::session::time_archived = None,
+           if session.time_archived == None {
+             session.time_archived = Some(crate::message::now_ms(())),
+       Some(false) => session.time_archived == None,
        None => ());
       }
       crate::session::touch(session);
@@ -958,19 +933,19 @@ pub fn update<T0, T1, T2, T3>(store: T0, session_id: T1, title: T2, archived: T3
 
 
 }
-pub fn archive<T0, T1>(store: T0, session_id: T1) {
- update store session_id , true ()
+pub fn archive(mut store: SessionStore, session_id: String) -> () {
+ update( store, session_id) , true ()
 }
 
 
-pub fn unarchive<T0, T1>(store: T0, session_id: T1) {
- update store session_id , false ()
+pub fn unarchive(mut store: SessionStore, session_id: String) -> () {
+ update( store, session_id) , false ()
 }
 
 
-pub fn append_message<T0, T1, T2>(store: T0, session_id: T1, message: T2) {
-  match get store session_id {
-  None => Err(Not_found session_id),
+pub fn append_message(mut store: SessionStore, session_id: String, message: String) -> Result<RtTodo, RtTodo> {
+  match get( store, session_id) {
+  None => Err(Not_found( session_id)),
   Some(session) => Ok(crate::session::add_message(session, message)),
 }}
 

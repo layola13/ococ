@@ -29,7 +29,7 @@ pub fn config_update(state: &mut State, request: &crate::http_server::Request) -
           (match state.config_reload { 
              Some(reload) => { (match rt_try(|| { reload(()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }) } 
              None => { record_event(state, "config.updated", (crate::json::Json::Object(vec![]))) }  }); 
-          (*no_content.lock().unwrap()).clone() }  }) }  }
+          (*no_content.lock()).clone() }  }) }  }
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:14138)
@@ -226,7 +226,7 @@ let directory = requested_directory(state, request);
 
               Some(id), Some(value)) => { Some((id, value)) } 
               _ => { None }  }) } 
-          [] => { None }  }))(rt_list_sort((std::sync::Arc::new(move |a, b| { let active = std::sync::Arc::new(move |item| { (crate::json::find("active", item) == Some((crate::json::Json::Bool(true)))) }); match (active(a), active(b)) { (true, false) => { -1 } (false, true) => { 1 } _ => { 0 }  } })), rt_list_filter((std::sync::Arc::new(move |item| { (string_field(item, "integrationID") == Some("opencode")) })), (*((collection(state, "credential"))).lock().unwrap()).clone()))); 
+          [] => { None }  }))(rt_list_sort((std::sync::Arc::new(move |a, b| { let active = std::sync::Arc::new(move |item| { (crate::json::find("active", item) == Some((crate::json::Json::Bool(true)))) }); match (active(a), active(b)) { (true, false) => { -1 } (false, true) => { 1 } _ => { 0 }  } })), rt_list_filter((std::sync::Arc::new(move |item| { (string_field(item, "integrationID") == Some("opencode")) })), (*((collection(state, "credential"))).lock()).clone()))); 
 
           let service = 
         crate::usage_limits::make_service(
@@ -347,7 +347,7 @@ match credential {
 (match state.config_reload { 
          Some(reload) => { (match rt_try(|| { reload(()) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { () }  } }) } 
          None => { () }  }); 
-      Some((*no_content.lock().unwrap()).clone()) } 
+      Some((*no_content.lock()).clone()) } 
     "experimental.location.scratch" => { 
       Some((forbidden("No project is disabled"))) } 
     "config.shells" => { Some((bare((shells_list(()))))) } 
@@ -363,7 +363,7 @@ match credential {
                  (opened_locations(state))))))))) } 
     "debug.location.evict" | "experimental.debug.location.evict" => { 
       evict_location(state, (requested_directory(state, request))); 
-      Some((*no_content.lock().unwrap()).clone()) } 
+      Some((*no_content.lock()).clone()) } 
     "fs.read" => { Some((fs_read(state, request, params))) } 
     "fs.list" => { Some((fs_list(state, request))) } 
     "fs.find" => { Some((fs_find(state, request))) } 
@@ -436,7 +436,7 @@ match credential {
                      Some(kind) => { (field("kind", item) == Some(kind)) }  })) && 
                         match status_filter { 
                     None => { true } 
-                    Some(status) => { (field("status", item) == Some(status)) }  }) })), rt_list_append((rt_list_map(std::sync::Arc::new(move |rt_a0| job_json(rt_a0)), crate::background_jobs::all_jobs(()))), rt_list_append((rt_list_map((std::sync::Arc::new(move |job| { codemode_job_json(job.id, job.session_id, job.status, job.started_at, job.completed_at) })), crate::codemode_exec::all_job_snapshots(()))), ((*extra_job_items.lock().unwrap()).clone())(())))); 
+                    Some(status) => { (field("status", item) == Some(status)) }  }) })), rt_list_append((rt_list_map(std::sync::Arc::new(move |rt_a0| job_json(rt_a0)), crate::background_jobs::all_jobs(()))), rt_list_append((rt_list_map((std::sync::Arc::new(move |job| { codemode_job_json(job.id, job.session_id, job.status, job.started_at, job.completed_at) })), crate::codemode_exec::all_job_snapshots(()))), ((*extra_job_items.lock()).clone())(())))); 
 
       Some((plain((crate::json::Json::Array(jobs))))) } 
     "experimental.skill.file" => { Some((skill_file(state, request, params))) } 
@@ -491,8 +491,8 @@ match credential {
       // Idempotent delete: unknown id still 204 (v2.5.1 probe).
 let mut saved = collection(state, "permission_saved"); 
           let id = rt_option_value((rt_list_assoc_opt("id", params)), ""); 
-            *saved.lock().unwrap() = 
-        rt_list_filter((std::sync::Arc::new(move |item| { (item_id(item) != Some(id)) })), (*saved.lock().unwrap()).clone()); 
+            *saved.lock() = 
+        rt_list_filter((std::sync::Arc::new(move |item| { (item_id(item) != Some(id)) })), (*saved.lock()).clone()); 
       (match state.db { 
          Some(db) => { 
            { let _ = 
@@ -500,7 +500,7 @@ let mut saved = collection(state, "permission_saved");
                 (format!("DELETE FROM permission WHERE id = {};", 
                    (crate::sqlite_store::sql_text(id)))))); } } 
          None => { () }  }); 
-      Some((*no_content.lock().unwrap()).clone()) } 
+      Some((*no_content.lock()).clone()) } 
     "experimental.migration.v1.status" => { 
       Some(
         (bare(
@@ -568,7 +568,7 @@ let mut saved = collection(state, "permission_saved");
 }
 
 pub fn default_handler(request: &crate::http_server::Request, route: &crate::protocol::Route, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
-handler(&mut *default_state.lock().unwrap(), request, route, params)
+handler(&mut *default_state.lock(), request, route, params)
 }
 
 // Machine link WebSocket endpoint: anyone who can reach the server
@@ -613,6 +613,6 @@ crate::platform::process::set_sockopt_timeout(fd, RtUnixConst::SoRcvtimeo, 0.0) 
 // RT-TODO: top-level let () initializer; call rt_init_14700 from crate root (lib/server_gap.ml:14700)
 // RT-TODO: assignment to external ref global Http_server.upgrade_hook (lib/server_gap.ml:14701)
 pub fn rt_init_14700() {
-crate::http_server::upgrade_hook = std::sync::Arc::new(move |rt_a0, rt_a1| machine_link_upgrade((*default_state.lock().unwrap()).clone(), rt_a0, rt_a1))
+crate::http_server::upgrade_hook = std::sync::Arc::new(move |rt_a0, rt_a1| machine_link_upgrade((*default_state.lock()).clone(), rt_a0, rt_a1))
 }
 

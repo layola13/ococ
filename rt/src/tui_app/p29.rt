@@ -7,8 +7,8 @@
 // RT-TODO: recursive-closure x1 at source lines 23090
 
 pub fn pad_line(width: i64, line: String) -> String {
-    let line = crate::tui::truncate(width, line);
-    let missing = width - crate::tui::text_width(line);
+    let line = crate::tui::truncate(width, &line);
+    let missing = width - crate::tui::text_width(&line);
     if missing <= 0 {
         line
     } else {
@@ -20,8 +20,8 @@ pub fn pad_line(width: i64, line: String) -> String {
 //   padded-string copies: frame assembly pads three columns per
 //   row, and the copies were a top frame allocator.
 pub fn pad_line_to(buf: &mut String, width: i64, line: String) {
-    let line = crate::tui::truncate(width, line.clone());
-    let missing = width - crate::tui::text_width(line.clone());
+    let line = crate::tui::truncate(width, &line.clone());
+    let missing = width - crate::tui::text_width(&line.clone());
     buf.push_str(&line);
     if missing > 0 {
         buf.push_str(&std::iter::repeat(b' ' as char).take(missing as usize).collect::<String>())
@@ -73,11 +73,11 @@ pub static diff_body_cache: std::sync::LazyLock<super::RtRef<Option<(Vec<crate::
 //   least MIN_SPLIT_WIDTH=100, unified for added/deleted).
 // viewer.rs compact(): docked, or narrower than the full
 //   layout; the docked view width is the right pane's
-pub fn diff_is_compact(w: super::RtUnknown, state: super::State) -> bool {
+pub fn diff_is_compact(w: i64, state: super::State) -> bool {
     super::diff_docked_at(super::width(state), state) || crate::tui_feature::diff_compact(w)
 }
 
-pub fn diff_view_width(state: super::State) -> super::RtUnknown {
+pub fn diff_view_width(state: super::State) -> i64 {
     if super::diff_docked_at(super::width(state), state) {
         super::right_pane_width_at(super::width(state), state)
     } else {
@@ -85,7 +85,7 @@ pub fn diff_view_width(state: super::State) -> super::RtUnknown {
     }
 }
 
-pub fn diff_body(width: i64, state: super::State) -> super::RtUnknown {
+pub fn diff_body(width: i64, state: super::State) -> (Vec<String>, Vec<(i64, i64)>, Vec<(i64, i64, i64)>) {
     let files = state.screens.diff_files;
     let visible = super::diff_visible_files(state);
     let reviewed = state.diff_reviewed;
@@ -368,7 +368,7 @@ pub fn toggle_diff_reviewed(state: super::State, index: i64) -> super::State {
 
 // DiffViewerHelpDialog: grouped Review/Scroll/View rows,
 //   shortcut column width 17 + gap 2, unbound when no binding.
-pub fn diff_help_lines(width: i64, height: i64, state: super::State) -> super::RtUnknown {
+pub fn diff_help_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     let shortcut = |row| match row.help_literal {
             Some(literal) => literal,
             None => {
@@ -417,7 +417,7 @@ match body.clone()
     )
 }
 
-pub fn diff_panel_lines(width: i64, height: i64, state: super::State) -> super::RtUnknown {
+pub fn diff_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     let files = state.screens.diff_files;
     if state.diff_help {
         super::diff_help_lines(width, height, state)
@@ -446,7 +446,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
         //       PaddingRight is compact 1, full 2, and 0 while the "?"
         //       help cell takes the header's last cell.
         let header_for = |header_width| {
-            let left = format!("{}{}{}", "  ", crate::tui_feature::diff_source_label(mode), match crate::tui_feature::diff_source_detail(loading, mode, detail) {
+            let left = format!("{}{}{}", "  ", crate::tui_feature::diff_source_label(&mode), match crate::tui_feature::diff_source_detail(loading, mode, detail) {
                 Some(detail) => format!("{}{}", " · ", detail),
                 None => "".to_string(),
             });
@@ -455,7 +455,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
             } else if compact {
                 format!("{}{}", count, " ")
             } else if help_key != None { format!("{}{}", count, " ?") } else { format!("{}{}", count, "  ") };
-            let gap = (1).max(header_width - crate::tui::text_width(left) - crate::tui::text_width(right));
+            let gap = (1).max(header_width - crate::tui::text_width(&left) - crate::tui::text_width(&right));
             super::pad_line(
                 header_width,
                 format!("{}{}{}", left, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), right),
@@ -478,7 +478,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, id).as_slice() {
                 format!("{}{}{}", "  ", first("diff.close".to_string()), " close")
             };
             let right = match help_key { Some(key) => format!("{}{}", key, " see all "), None => "".to_string() };
-            let gap = (1).max(width - crate::tui::text_width(left) - crate::tui::text_width(right));
+            let gap = (1).max(width - crate::tui::text_width(&left) - crate::tui::text_width(&right));
             super::rt_append(if docked { vec![(0..width)
                 .map(|_| "▀").collect::<Vec<_>>().join("")] } else { vec![] }, vec![
                 super::pad_line(
@@ -556,7 +556,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
                         "Directory" => if state.diff_expanded.contains(&row.row_id) { "▾ ".to_string() } else { "▸ ".to_string() },
                         _ => "≡ ".to_string(),
                     };
-                    let name_width = content_width - crate::tui::text_width(indent) - crate::tui::text_width(marker);
+                    let name_width = content_width - crate::tui::text_width(&indent) - crate::tui::text_width(&marker);
                     let name = match row.row_kind.as_str() {
                         "Directory" => crate::tui_feature::truncate_directory_chain(row.row_name, name_width),
                         _ => crate::tui_feature::truncate_file_path(row.row_name, name_width),
@@ -571,7 +571,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
                     };
                     let status = crate::tui_feature::tree_row_status(files, row, reviewed);
                     let left = format!("{}{}{}{}", "  ", indent, marker, name);
-                    let gap = (1).max(tree_width - 2 - crate::tui::text_width(left) - crate::tui::text_width(status));
+                    let gap = (1).max(tree_width - 2 - crate::tui::text_width(&left) - crate::tui::text_width(status));
                     format!("{}{}{}{}", left, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), status, "  ")
                 }).collect::<Vec<_>>();
                 let tree_help =
@@ -605,7 +605,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string
     }
 }
 
-pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> super::RtUnknown {
+pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     match state.plugin_detail {
         Some(entry) =>
             (|lines| super::rt_append(lines, (0..(0).max(height - (lines.len() as i64)))
@@ -671,7 +671,7 @@ pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> supe
                 "".to_string()
             });
             let lines =
-                super::rt_cons(crate::i18n::tr("Plugins".to_string()), super::rt_cons("".to_string(), super::rt_append(if entries == vec![] { vec!["No plugins installed".to_string()] } else { body }, vec!["".to_string(), hints])));
+                super::rt_cons(crate::i18n::tr(&"Plugins".to_string()), super::rt_cons("".to_string(), super::rt_append(if entries == vec![] { vec!["No plugins installed".to_string()] } else { body }, vec!["".to_string(), hints])));
             (|lines| {
                 let lines = if (lines.len() as i64) > height {
                     lines.clone()
@@ -691,7 +691,7 @@ pub fn plugins_panel_lines(width: i64, height: i64, state: super::State) -> supe
     }
 }
 
-pub fn stats_panel_lines(width: i64, height: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn stats_panel_lines(width: i64, height: i64, state: super::State) -> Vec<String> {
     let lines = match state.screens.stats_input {
         Some(stats) => {
             let logo_lines =

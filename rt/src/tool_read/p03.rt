@@ -35,7 +35,7 @@ pub fn directory_page(
                 }
             });
             let entries: Vec<String> =
-                entries.into_iter().map(|(name, _)| name).collect();
+                entries.into_iter().map(|(name_, _)| name_).collect();
             let total = entries.len() as i64;
             let selected: Vec<String> = entries
                 .into_iter()
@@ -165,7 +165,7 @@ pub fn is_safe_relative_path(value: &str) -> bool {
         })
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct SkillAddress {
     pub address_id: String,
     pub file: Option<String>,
@@ -197,12 +197,12 @@ pub fn parse_skill_address(value: &str) -> Option<SkillAddress> {
             }
         }
         Some(slash) => {
-            let id = trimmed[..slash].to_string();
+            let id_ = trimmed[..slash].to_string();
             let file = trimmed[slash + 1..].to_string();
-            if is_safe_segment(&id) && is_safe_relative_path(&file) {
+            if is_safe_segment(&id_) && is_safe_relative_path(&file) {
                 Some(SkillAddress {
-                    uri: format!("skill://{}/{}", id, file),
-                    address_id: id,
+                    uri: format!("skill://{}/{}", id_, file),
+                    address_id: id_,
                     file: Some(file),
                 })
             } else {
@@ -238,7 +238,7 @@ pub fn too_large(line: &OversizedLine, next: Option<i64>) -> String {
 // ---------- execute ----------
 
 // OCaml exceptions Not_found_path / Unable_read, internal to execute.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ReadFailure {
     NotFoundPath,
     UnableRead,
@@ -356,15 +356,15 @@ pub fn execute(
                                         if let Some(rest) = rest {
                                             match rest.bytes().position(|c| c == b'/') {
                                                 Some(slash) => {
-                                                    let name =
+                                                    let name_ =
                                                         format!("{}/", &rest[..slash]);
                                                     if !seen
                                                         .iter()
                                                         .any(|(seen_name, _)| {
-                                                            *seen_name == name
+                                                            *seen_name == name_
                                                         })
                                                     {
-                                                        seen.push((name, true));
+                                                        seen.push((name_, true));
                                                     }
                                                 }
                                                 None => {
@@ -393,7 +393,7 @@ pub fn execute(
                                     Some(file) => {
                                         match files
                                             .iter()
-                                            .find(|(name, _)| name == file)
+                                            .find(|(name_, _)| name_ == file)
                                         {
                                             Some((_, bytes)) => {
                                                 match media_mime(bytes) {

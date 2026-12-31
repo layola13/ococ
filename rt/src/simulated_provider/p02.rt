@@ -21,7 +21,7 @@ fn delta(fields: Vec<(String, Json)>) -> Json {
 fn tool_call_delta(item: &Json, function_fields: Vec<(String, Json)>, with_id: bool) -> Json {
     let mut call = vec![(
         "index".to_string(),
-        item.find("index")
+        crate::json::find("index", item)
             .cloned()
             .unwrap_or_else(|| Json::Number("0".to_string())),
     )];
@@ -77,42 +77,43 @@ pub fn chunk_of(item: &Json) -> Json {
                 (
                     "arguments".to_string(),
                     Json::String(
-                        item.find("input")
-                            .cloned()
-                            .unwrap_or(Json::Null)
-                            .to_string(),
+                        crate::json::to_string(
+                            &crate::json::find("input", item)
+                                .cloned()
+                                .unwrap_or(Json::Null),
+                        ),
                     ),
                 ),
             ],
             true,
         ),
-        Some("raw") => item.find("chunk").cloned().unwrap_or(Json::Null),
+        Some("raw") => crate::json::find("chunk", item).cloned().unwrap_or(Json::Null),
         _ => item.clone(),
     }
 }
 
-pub fn finish_wire(reason: &str) -> &str {
+pub fn finish_wire(reason: &str) -> String {
     match reason {
-        "tool-calls" => "tool_calls",
-        "content-filter" => "content_filter",
-        other => other,
+        "tool-calls" => "tool_calls".to_string(),
+        "content-filter" => "content_filter".to_string(),
+        other => other.to_string(),
     }
 }
 
 pub fn frame(payload: &Json) -> String {
-    format!("data: {}\n\n", payload.to_string())
+    format!("data: {}\n\n", crate::json::to_string(payload))
 }
 
 // Stream one provider request through the driver. Blocks the
 // calling thread until llm.finish / llm.disconnect.
-pub fn stream<F: FnMut(String)>(
+pub fn stream<F: FnMut(String) + Drop>(
     t: &SimulatedProvider,
     url: &str,
     body: Json,
     mut on_chunk: F,
 ) -> Result<(), String> {
     let id = {
-        let mut inner = t.inner.lock().unwrap();
+        let mut inner = t.inner.lock();
         inner.counter += 1;
         let inv = Invocation {
             id: format!("inv_{}", inner.counter),
@@ -134,7 +135,7 @@ pub fn stream<F: FnMut(String)>(
     // cleanup () = with_lock t (fun () -> remove_invocation t inv.id)
     loop {
         let event = {
-            let mut inner = t.inner.lock().unwrap();
+            let mut inner = t.inner.lock();
             loop {
                 let popped = inner
                     .pending
@@ -154,7 +155,7 @@ pub fn stream<F: FnMut(String)>(
                         if let Some(event) = parked {
                             break event;
                         }
-                        inner = t.cond.wait(inner).unwrap();
+                        inner = t.cond.wait(inner);
                     }
                 }
             }
@@ -170,7 +171,7 @@ pub fn stream<F: FnMut(String)>(
                         ("delta".to_string(), Json::Object(Vec::new())),
                         (
                             "finish_reason".to_string(),
-                            Json::String(finish_wire(&reason).to_string()),
+                            Json::String(finish_wire(&reason)),
                         ),
                     ])]),
                 )])));
@@ -186,13 +187,13 @@ pub fn stream<F: FnMut(String)>(
     }
 }
 
-pub fn stream_openai<F: FnMut(String)>(
+pub fn stream_openai<F: FnMut(String) + Drop>(
     t: &SimulatedProvider,
     url: &str,
     body_text: &str,
     on_chunk: F,
 ) -> Result<(), String> {
-    match Json::parse(body_text) {
+    match crate::json::parse(body_text.to_string()) {
         Err(_) => Err(
             "Simulation received an invalid OpenAI request body".to_string(),
         ),
@@ -210,14 +211,14 @@ pub fn handshake(t: &SimulatedProvider, params: &Json) -> Result<Json, String> {
             expected.unwrap_or_default()
         ));
     }
-    let offered = match params.find("offeredVersions") {
+    let offered = match crate::json::find("offeredVersions", params) {
         Some(Json::Array(versions)) => versions.clone(),
         _ => Vec::new(),
     };
     if !offered.contains(&Json::Number("1".to_string())) {
         return Err("No mutually supported simulation protocol version".to_string());
     }
-    let required: Vec<String> = match params.find("requiredCapabilities") {
+    let required: Vec<String> = match crate::json::find("requiredCapabilities", params) {
         Some(Json::Array(caps)) => caps
             .iter()
             .filter_map(|cap| match cap {
@@ -303,12 +304,12 @@ pub fn handle(
         }
         "llm.chunk" => {
             let id = string_field(params, "id").unwrap_or_default();
-            let items = match params.find("items") {
+            let items = match crate::json::find("items", params) {
                 Some(Json::Array(items)) => items.clone(),
                 _ => Vec::new(),
             };
             {
-                let mut inner = t.inner.lock().unwrap();
+                let mut inner = t.inner.lock();
                 let inv = require_invocation(&mut inner, &id)?;
                 for item in items {
                     push_event(inv, Event::Item(item));
@@ -327,7 +328,7 @@ pub fn handle(
                 return Err(format!("Invalid finish reason: {}", reason));
             }
             {
-                let mut inner = t.inner.lock().unwrap();
+                let mut inner = t.inner.lock();
                 // require_invocation, then remove, then push Finish
                 // (parked for the stream waiter: see stream_events).
                 if !inner.pending.contains_key(&id) {
@@ -351,7 +352,7 @@ pub fn handle(
         "llm.disconnect" => {
             let id = string_field(params, "id").unwrap_or_default();
             {
-                let mut inner = t.inner.lock().unwrap();
+                let mut inner = t.inner.lock();
                 if !inner.pending.contains_key(&id) {
                     return Err(format!(
                         "Simulated provider invocation not found or already finished: {}",
@@ -371,7 +372,7 @@ pub fn handle(
             Ok(ok_result())
         }
         "tool.attach" => {
-            let tools = match params.find("tools") {
+            let tools = match crate::json::find("tools", params) {
                 Some(Json::Array(tools)) => tools.clone(),
                 _ => Vec::new(),
             };
@@ -383,7 +384,7 @@ pub fn handle(
                 );
             }
             let replay: Vec<Json> = {
-                let mut inner = t.inner.lock().unwrap();
+                let mut inner = t.inner.lock();
                 if let Some(other) = &inner.tool_controller {
                     if !Arc::ptr_eq(other, client) && !other.is_closed() {
                         return Err(
@@ -427,16 +428,15 @@ pub fn handle(
         }
         "tool.update" => {
             let id = string_field(params, "id").unwrap_or_default();
-            let sequence = match params.find("sequence") {
-                Some(value) => value.as_int().unwrap_or(-1),
+            let sequence = match crate::json::find("sequence", params) {
+                Some(value) => crate::json::as_int(value).unwrap_or(-1),
                 None => -1,
             };
-            let update = params
-                .find("update")
+            let update = crate::json::find("update", params)
                 .cloned()
                 .unwrap_or_else(|| Json::Object(Vec::new()));
             let progress = {
-                let mut inner = t.inner.lock().unwrap();
+                let mut inner = t.inner.lock();
                 require_tool_controller(&inner, client)?;
                 let print = fingerprint(&update);
                 let inv = match inner.tool_pending.get_mut(&id) {
@@ -481,8 +481,7 @@ pub fn handle(
         }
         "tool.finish" => {
             let id = string_field(params, "id").unwrap_or_default();
-            let output = params
-                .find("output")
+            let output = crate::json::find("output", params)
                 .cloned()
                 .unwrap_or_else(|| Json::Object(Vec::new()));
             settle_tool(
@@ -520,19 +519,18 @@ pub fn dispatch(t: &SimulatedProvider, client: &Arc<Client>, input: &str) {
             None => Ok(()),
             Some(id) => send_text(
                 client,
-                &Json::Object(vec![
+                &crate::json::to_string(&Json::Object(vec![
                     ("jsonrpc".to_string(), Json::String("2.0".to_string())),
                     ("id".to_string(), id.clone()),
                     ("result".to_string(), result),
-                ])
-                .to_string(),
+                ])),
             ),
         }
     };
     let fail = |id: &Option<Json>, message: &str| -> Result<(), String> {
         send_text(
             client,
-            &Json::Object(vec![
+            &crate::json::to_string(&Json::Object(vec![
                 ("jsonrpc".to_string(), Json::String("2.0".to_string())),
                 (
                     "id".to_string(),
@@ -548,23 +546,21 @@ pub fn dispatch(t: &SimulatedProvider, client: &Arc<Client>, input: &str) {
                         ),
                     ]),
                 ),
-            ])
-            .to_string(),
+            ])),
         )
     };
     // OCaml: send failures (Failure) propagate out of dispatch;
     // here they are dropped after the attempt because dispatch is
     // called from the socket loop which then cleans up on the next
     // read/write error. RT-TODO: propagate to serve_client.
-    match Json::parse(input) {
+    match crate::json::parse(input.to_string()) {
         Err(error) => {
             let _ = fail(&None, &error.message);
         }
         Ok(request) => {
-            let id = request.find("id").cloned();
+            let id = crate::json::find("id", &request).cloned();
             let method_ = string_field(&request, "method").unwrap_or_default();
-            let params = request
-                .find("params")
+            let params = crate::json::find("params", &request)
                 .cloned()
                 .unwrap_or_else(|| Json::Object(Vec::new()));
             match handle(t, client, &method_, &params) {

@@ -1,501 +1,494 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn finish_tool_events(tool: RtAny) {
-  let raw = buffer::contents tool.input;
-  let mut parsed =
-    if String::trim raw = "" { Some (crate::message::Object [])
-    } else { crate::stream::crate::json::parse_opt raw
-  let mut call = 
-    match parsed {
-    Some(input) => 
-        crate::turn::Tool_call
-          {
-            id = tool.id;
-            name = tool.name;
-            namespace = None;
-            input;
-            providerExecuted =
-              (if tool.provider_executed { Some(true) } else { None);
-            native = None;
-          }
-    None => 
-        crate::turn::Tool_input_error
-          { id = tool.id; name = tool.name; namespace = None; raw }
-  [
-    crate::turn::Tool_input_end
-      {
-        id = tool.id;
-        name = tool.name;
-        namespace = None;
-        native = None;
-      };
-    call;
-  ]
+use super::*;
+use super::helpers::*;
+use std::collections::HashMap;
 
+// --- stream parser ---
 
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum BlockKind { Text_block, Thinking_block, Tool_block, Compaction_block, Other_block }
 
-
-}}}}
-pub fn sse_events() {
-  [
-    "message";
-    "message_start";
-    "message_delta";
-    "message_stop";
-    "content_block_start";
-    "content_block_delta";
-    "content_block_stop";
-    "ping";
-    "error";
-  ]
-
-
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ToolState {
+    pub id: String,
+    pub name: String,
+    pub provider_executed: bool,
+    pub input: String,
 }
-pub fn step_inner(parser: RtAny, payload: RtAny) {
-  match crate::stream::crate::json::parse_opt payload {
-  None => 
-      Error
-        {
-          crate::provider_openai::message =
-            "Invalid anthropic/messages stream event";
-          problem = "unknown";
-          status = None;
-          code = None; retry_after_ms = None; body = None; http = None; cause = None;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Parser {
+    pub metadata_key: String,
+    pub include_raw: bool,
+    pub compactions: HashMap<i64, Option<String>>,
+    pub blocks: HashMap<i64, BlockKind>,
+    pub tools: HashMap<i64, ToolState>,
+    pub signatures: HashMap<i64, (String, bool)>,
+    pub usage: Option<crate::turn::Usage>,
+    pub pending_finish: Option<crate::turn::FinishDetails>,
+    pub finished: bool,
+}
+
+pub fn create_parser(metadata_key: Option<String>, include_raw: Option<bool>)
+        -> Parser {
+    Parser {
+        metadata_key: metadata_key.unwrap_or_else(|| "anthropic".to_string()),
+        include_raw: include_raw.unwrap_or(false),
+        compactions: HashMap::new(),
+        blocks: HashMap::new(),
+        tools: HashMap::new(),
+        signatures: HashMap::new(),
+        usage: None,
+        pending_finish: None,
+        finished: false,
+    }
+}
+
+pub fn native_signature(parser: &Parser, signature: String)
+        -> Option<Vec<(String, Json)>> {
+    Some(vec![(parser.metadata_key.clone(),
+        obj(vec![("signature".into(), str(signature))]))])
+}
+
+pub fn native_redacted(parser: &Parser, data: String)
+        -> Option<Vec<(String, Json)>> {
+    Some(vec![(parser.metadata_key.clone(),
+        obj(vec![("redactedData".into(), str(data))]))])
+}
+
+pub fn error_of_event(raw: Option<String>, json: &Json)
+        -> crate::provider_openai::Error {
+    let error_json = option::value(field("error", json), Json::Object(vec![]));
+    // error-retention.test.ts: a malformed error frame (message not
+    // a string) is InvalidOutput, raw body retained.
+    let malformed = match field("message", &error_json) {
+        Some(Json::String(_)) | None => false,
+        Some(_) => true,
+    };
+    if malformed {
+        return crate::provider_openai::Error {
+            message: "Invalid anthropic/messages stream event".into(),
+            problem: "invalid-output".into(),
+            status: None, code: None, retry_after_ms: None,
+            body: raw, http: None,
+            cause: Some("error.message: expected string".into()),
+        };
+    }
+    let non_empty = |value: Option<String>| match value {
+        Some(ref s) if s == "" => None,
+        other => other,
+    };
+    let type_ = non_empty(string_field("type", &error_json));
+    let message = non_empty(string_field("message", &error_json));
+    let text = match (&type_, &message) {
+        (Some(t), Some(m)) => format!("{}: {}", t, m),
+        (None, Some(m)) => m.clone(),
+        (Some(t), None) => t.clone(),
+        (None, None) => "Anthropic Messages stream error".into(),
+    };
+    crate::provider_openai::classify(text, None, type_,
+        Some(option::value(raw,
+            crate::provider_openai::json_to_string(json))),
+        None, None, None, None)
+}
+
+pub fn finish_tool_events(tool: &ToolState) -> Vec<crate::turn::Event> {
+    use crate::turn::Event;
+    let raw = tool.input.clone();
+    let parsed = if string::trim(&raw) == "" {
+        Some(Json::Object(vec![]))
+    } else {
+        crate::stream::json::parse_opt(&raw)
+    };
+    let call = match parsed {
+        Some(input) => Event::Tool_call {
+            id: tool.id.clone(), name: tool.name.clone(), namespace: None,
+            input,
+            providerExecuted: if tool.provider_executed { Some(true) } else { None },
+            native: None,
         },
-  Some(json) => (
-      let mut type_ = option::value (string_field "type" json) /*~*/default: "";
-      /* withUntypedFrames: an untyped frame carrying a non-null
-         error decodes as type="error". */
-      let mut type_ = 
-        if
-          type_ = ""
-          && (match field "error" json {
-              Some(crate::message::Null) | None => false
-              Some(_) => true)
-        { "error"
-        } else { type_
-      if !(list_::mem type_ sse_events) { Ok []
-      } else {
-        match type_ {
-        "ping" | "message" => Ok []
-        "error" => Error (error_of_event /*~*/raw: payload json)
-        "message_start" => 
-            let mut usage = 
-              match field "message" json {
-              Some(message) => map_usage (field "usage" message)
-              None => None
-            parser.usage <- merge_usage parser.usage usage;
-            Ok []
-        "content_block_start" => (
-            let mut index = option::value (int_field "index" json) /*~*/default: 0;
-            let mut block = 
-              option::value (field "content_block" json)
-                /*~*/default: (crate::message::Object [])
-            match string_field "type" block {
-            Some ("tool_use" | "server_tool_use" as block_type) => (
-                match string_field "id" block {
-                None => 
-                    Error
-                      {
-                        crate::provider_openai::message =
-                          format!
-                            "Anthropic tool_use missing id at index %d"
-                            index;
-                        problem = "unknown";
-                        status = None;
-                        code = None; retry_after_ms = None; body = None; http = None; cause = None;
-                      },
-                Some(id) => 
-                    let mut name = 
-                      option::value (string_field "name" block) /*~*/default: ""
-                    let mut provider_executed = block_type = "server_tool_use";
-                    let mut tool = 
-                      {
-                        id;
-                        name;
-                        provider_executed;
-                        input = buffer::create 64;
-                      }
-                    (match field "input" block {
-                     Some (crate::message::Object (_ /*RT-TODO: cons ::*/ , _) as input) =>
-                         buffer::add_string tool.input
-                           (crate::provider_openai::json_to_string input)
-                     Some (crate::message::Object []) | None => ()
-                     Some(input) => 
-                         buffer::add_string tool.input
-                           (crate::provider_openai::json_to_string input));
-                    hashtbl::replace parser.tools index tool,
-                    hashtbl::replace parser.blocks index Tool_block,
-                    Ok
-                      [
-                        crate::turn::Tool_input_start
-                          {
-                            id;
-                            name;
-                            namespace = None;
-                            providerExecuted =
-                              (if provider_executed { Some(true)
-                               } else { None);
-                            native = None;
-                          };
-                      ])
-            Some("text") => 
-                hashtbl::replace parser.blocks index Text_block,
-                let mut id = format! "text-%d" index;
-                let mut text = 
-                  option::value (string_field "text" block) /*~*/default: ""
-                let mut events = 
-                  [ crate::turn::Text_start { id; native = None } ]
-                let mut events = 
-                  if text != "" {
-                    events
-                    /*RT-TODO: list append @*/ + [ crate::turn::Text_delta { id; text; native = None } ]
-                  } else { events
-                Ok(events)
-            Some("thinking") => 
-                hashtbl::replace parser.blocks index Thinking_block,
-                let mut id = format! "reasoning-%d" index;
-                let mut signature = string_field "signature" block;
-                (match signature {
-                 Some(s) => hashtbl::replace parser.signatures index (s, False)
-                 None => ());
-                let mut native = 
-                  option::bind signature (native_signature parser)
-                let mut thinking = 
-                  option::value (string_field "thinking" block) /*~*/default: ""
-                let mut events = 
-                  [ crate::turn::Reasoning_start { id; native } ]
-                let mut events = 
-                  if thinking != "" {
-                    events
-                    /*RT-TODO: list append @*/ + [
-                        crate::turn::Reasoning_delta
-                          { id; text = thinking; native };
-                      ]
-                  } else { events
-                Ok(events)
-            Some("compaction") => 
-                hashtbl::replace parser.blocks index Compaction_block,
-                let mut content = 
-                  match field "content" block {
-                  Some (crate::message::String(text)) => Some(text)
-                  _ => None
-                hashtbl::replace parser.compactions index content,
-                Ok []
-            Some("redacted_thinking") => 
-                hashtbl::replace parser.blocks index Thinking_block,
-                let mut data = 
-                  option::value (string_field "data" block) /*~*/default: ""
-                Ok
-                  [
-                    crate::turn::Reasoning_start
-                      {
-                        id = format! "reasoning-%d" index;
-                        native = native_redacted parser data;
-                      };
-                  ]
-            Some
-                ( "web_search_tool_result" | "code_execution_tool_result"
-                "web_fetch_tool_result" as result_type ) => 
-                let mut name = 
-                  match result_type {
-                  "web_search_tool_result" => "web_search"
-                  "code_execution_tool_result" => "code_execution"
-                  _ => "web_fetch"
-                let mut content = 
-                  option::value (field "content" block) /*~*/default: crate::message::Null
-                let mut is_error = 
-                  match field "type" content {
-                  Some (crate::message::String(t)) => 
-                      crate::provider_openai::contains_ci t "_tool_result_error"
-                  _ => false
-                Ok
-                  [
-                    crate::turn::Tool_result
-                      {
-                        id =
-                          option::value
-                            (string_field "tool_use_id" block)
-                            /*~*/default: "";
-                        name;
-                        namespace = None;
-                        result =
-                          obj
-                            [
-                              ( "type",
-                                str (if is_error { "error" } else { "json") );
-                              ("value", Content);
-                            ];
-                        providerExecuted = Some(true);
-                        native =
-                          Some
-                            [
-                              ( parser.metadata_key,
-                                obj
-                                  [
-                                    ("blockType", str result_type);
-                                    ("result", Content);
-                                  ] );
-                            ];
-                        metadata = None;
-                      };
-                  ]
-            _ => Ok [])
-        "content_block_delta" => (
-            let mut index = option::value (int_field "index" json) /*~*/default: 0;
-            let mut delta = 
-              option::value (field "delta" json)
-                /*~*/default: (crate::message::Object [])
-            match string_field "type" delta {
-            Some("compaction_delta") => (
-                match field "content" delta {
-                Some (crate::message::String(content))
-                  when hashtbl::mem parser.compactions index ->
-                    hashtbl::replace parser.compactions index (Some(content)),
-                    Ok []
-                Some(crate::message::Null)
-                  when hashtbl::mem parser.compactions index ->
-                    hashtbl::replace parser.compactions index None,
-                    Ok []
-                _ => Ok [])
-            Some("text_delta") => (
-                match string_field "text" delta {
-                Some(text) if text != "" => 
-                    if hashtbl::mem parser.blocks index {
-                      Ok
-                        [
-                          crate::turn::Text_delta
-                            {
-                              id = format! "text-%d" index;
-                              text;
-                              native = None;
-                            };
-                        ]
-                    } else { Ok []
-                _ => Ok [])
-            Some("thinking_delta") => (
-                match string_field "thinking" delta {
-                Some(text) if text != "" => 
-                    if hashtbl::mem parser.blocks index {
-                      Ok
-                        [
-                          crate::turn::Reasoning_delta
-                            {
-                              id = format! "reasoning-%d" index;
-                              text;
-                              native = None;
-                            };
-                        ]
-                    } else { Ok []
-                _ => Ok [])
-            Some("signature_delta") => (
-                match string_field "signature" delta {
-                Some(signature) => 
-                    let mut next = 
-                      match hashtbl::find_opt parser.signatures index {
-                      Some (existing, True) => existing + signature
-                      _ => signature
-                    hashtbl::replace parser.signatures index (next, True),
-                    Ok []
-                None => Ok [])
-            Some("input_json_delta") => (
-                match
-                  ( string_field "partial_json" delta,
-                    hashtbl::find_opt parser.tools index )
-                { // RT-TODO: with
-                Some(fragment), Some(tool) if fragment != "" => 
-                    buffer::add_string tool.input fragment,
-                    Ok
-                      [
-                        crate::turn::Tool_input_delta
-                          {
-                            id = tool.id;
-                            name = tool.name;
-                            namespace = None;
-                            text = fragment;
-                          };
-                      ]
-                _ => Ok [])
-            _ => Ok [])
-        "content_block_stop" => (
-            let mut index = option::value (int_field "index" json) /*~*/default: 0;
-            match hashtbl::find_opt parser.tools index {
-            Some(tool) => 
-                hashtbl::remove parser.tools index,
-                hashtbl::remove parser.blocks index,
-                Ok (finish_tool_events tool)
-            None => (
-                match hashtbl::find_opt parser.blocks index {
-                Some(Compaction_block) => 
-                    hashtbl::remove parser.blocks index,
-                    let mut content = 
-                      option::value
-                        (hashtbl::find_opt parser.compactions index)
-                        /*~*/default: None
-                    hashtbl::remove parser.compactions index,
-                    Ok
-                      [
-                        crate::turn::Compaction
-                          {
-                            provider = parser.metadata_key;
-                            id = None;
-                            representation = crate::turn::Summary(content);
-                          };
-                      ]
-                Some(Text_block) => 
-                    hashtbl::remove parser.blocks index,
-                    Ok
-                      [
-                        crate::turn::Text_end
-                          {
-                            id = format! "text-%d" index;
-                            text = None;
-                            native = None;
-                          };
-                      ]
-                Some(Thinking_block) => 
-                    hashtbl::remove parser.blocks index,
-                    let mut native = 
-                      match hashtbl::find_opt parser.signatures index {
-                      Some (signature, _) => 
-                          hashtbl::remove parser.signatures index,
-                          native_signature parser signature
-                      None => None
-                    Ok
-                      [
-                        crate::turn::Reasoning_end
-                          {
-                            id = format! "reasoning-%d" index;
-                            text = None;
-                            native;
-                          };
-                      ]
-                _ => Ok []))
-        "message_delta" => 
-            parser.usage <-
-              merge_usage parser.usage (map_usage (field "usage" json));
-            let mut delta = 
-              option::value (field "delta" json)
-                /*~*/default: (crate::message::Object [])
-            (match string_field "stop_reason" delta {
-             Some(stop_reason) => 
-                 let mut detail = 
-                   match field "stop_details" delta {
-                   Some(details) => (
-                       let mut category = string_field "category" details;
-                       let mut explanation = 
-                         string_field "explanation" details
-                       match (explanation, Category) {
-                       Some(e), Some(c) => Some (e + " (" + c + ")")
-                       Some(e), None => Some(e)
-                       None, c => c)
-                   None => None
-                 parser.pending_finish <-
-                   Some
-                     {
-                       crate::turn::reason = map_finish_reason (Some(stop_reason)),
-                       detail;
-                       raw = Some(stop_reason);
-                     }
-             None => ());
-            Ok []
-        "message_stop" => 
-            let mut events = ref [];
-            let mut tools = 
-              hashtbl::fold
-                (fun index tool acc -> (index, Tool) /*RT-TODO: cons ::*/ , Acc)
-                parser.tools []
-              /*RT-TODO: pipe |>*/ list::sort (fun (a, _) (b, _) -> compare a b)
-            list::iter
-              (|_, tool|
-                events = *events /*RT-TODO: list append @*/ + finish_tool_events tool)
-              tools;
-            hashtbl::clear parser.tools,
-            /* Lifecycle.finish closeOpenBlocks: every still-open
-               text/reasoning block gets its end event. */
-            let mut open_blocks = 
-              hashtbl::fold (fun index kind acc -> (index, Kind) /*RT-TODO: cons ::*/ , Acc)
-                parser.blocks []
-              /*RT-TODO: pipe |>*/ list::sort (fun (a, _) (b, _) -> compare a b)
-            list::iter
-              (|index, kind|
+        None => Event::Tool_input_error {
+            id: tool.id.clone(), name: tool.name.clone(), namespace: None, raw },
+    };
+    vec![
+        Event::Tool_input_end { id: tool.id.clone(), name: tool.name.clone(),
+            namespace: None, native: None },
+        call,
+    ]
+}
+
+pub fn sse_events() -> Vec<String> {
+    vec!["message", "message_start", "message_delta", "message_stop",
+        "content_block_start", "content_block_delta", "content_block_stop",
+        "ping", "error"].iter().map(|s| s.to_string()).collect()
+}
+
+fn invalid_event(message: String) -> crate::provider_openai::Error {
+    crate::provider_openai::Error {
+        message, problem: "unknown".into(), status: None, code: None,
+        retry_after_ms: None, body: None, http: None, cause: None,
+    }
+}
+
+pub fn step_inner(parser: &mut Parser, payload: &str)
+        -> Result<Vec<crate::turn::Event>, crate::provider_openai::Error> {
+    use crate::turn::Event;
+    let json = match crate::stream::json::parse_opt(payload) {
+        None => return Err(invalid_event(
+            "Invalid anthropic/messages stream event".into())),
+        Some(json) => json,
+    };
+    let mut type_ = option::value(string_field("type", &json), String::new());
+    // withUntypedFrames: an untyped frame carrying a non-null
+    // error decodes as type="error".
+    if type_ == "" && match field("error", &json) {
+            Some(Json::Null) | None => false,
+            Some(_) => true,
+        } {
+        type_ = "error".into();
+    }
+    if !list::mem(&type_, &sse_events()) { return Ok(vec![]); }
+    match type_.as_str() {
+        "ping" | "message" => Ok(vec![]),
+        "error" => Err(error_of_event(Some(payload.to_string()), &json)),
+        "message_start" => {
+            let usage = match field("message", &json) {
+                Some(message) => map_usage(field("usage", &message)),
+                None => None,
+            };
+            parser.usage = merge_usage(parser.usage.take(), usage);
+            Ok(vec![])
+        }
+        "content_block_start" => {
+            let index = option::value(int_field("index", &json), 0);
+            let block = option::value(field("content_block", &json),
+                Json::Object(vec![]));
+            match string_field("type", &block).as_deref() {
+                Some(block_type @ ("tool_use" | "server_tool_use")) => {
+                    let id = match string_field("id", &block) {
+                        None => return Err(invalid_event(format!(
+                            "Anthropic tool_use missing id at index {}", index))),
+                        Some(id) => id,
+                    };
+                    let name = option::value(string_field("name", &block),
+                        String::new());
+                    let provider_executed = block_type == "server_tool_use";
+                    let mut tool = ToolState { id: id.clone(), name: name.clone(),
+                        provider_executed, input: String::new() };
+                    match field("input", &block) {
+                        Some(input @ Json::Object(ref fields))
+                            if !fields.is_empty() =>
+                            tool.input.push_str(
+                                &crate::provider_openai::json_to_string(&input)),
+                        Some(Json::Object(_)) | None => {}
+                        Some(input) => tool.input.push_str(
+                            &crate::provider_openai::json_to_string(&input)),
+                    }
+                    parser.tools.insert(index, tool);
+                    parser.blocks.insert(index, BlockKind::Tool_block);
+                    Ok(vec![Event::Tool_input_start {
+                        id, name, namespace: None,
+                        providerExecuted: if provider_executed {
+                            Some(true) } else { None },
+                        native: None,
+                    }])
+                }
+                Some("text") => {
+                    parser.blocks.insert(index, BlockKind::Text_block);
+                    let id = format!("text-{}", index);
+                    let text = option::value(string_field("text", &block),
+                        String::new());
+                    let mut events = vec![Event::Text_start {
+                        id: id.clone(), native: None }];
+                    if text != "" {
+                        events.push(Event::Text_delta { id, text, native: None });
+                    }
+                    Ok(events)
+                }
+                Some("thinking") => {
+                    parser.blocks.insert(index, BlockKind::Thinking_block);
+                    let id = format!("reasoning-{}", index);
+                    let signature = string_field("signature", &block);
+                    if let Some(s) = &signature {
+                        parser.signatures.insert(index, (s.clone(), false));
+                    }
+                    let native = signature.and_then(|s|
+                        native_signature(parser, s));
+                    let thinking = option::value(
+                        string_field("thinking", &block), String::new());
+                    let mut events = vec![Event::Reasoning_start {
+                        id: id.clone(), native: native.clone() }];
+                    if thinking != "" {
+                        events.push(Event::Reasoning_delta {
+                            id, text: thinking, native });
+                    }
+                    Ok(events)
+                }
+                Some("compaction") => {
+                    parser.blocks.insert(index, BlockKind::Compaction_block);
+                    let content = match field("content", &block) {
+                        Some(Json::String(text)) => Some(text),
+                        _ => None,
+                    };
+                    parser.compactions.insert(index, content);
+                    Ok(vec![])
+                }
+                Some("redacted_thinking") => {
+                    parser.blocks.insert(index, BlockKind::Thinking_block);
+                    let data = option::value(string_field("data", &block),
+                        String::new());
+                    Ok(vec![Event::Reasoning_start {
+                        id: format!("reasoning-{}", index),
+                        native: native_redacted(parser, data),
+                    }])
+                }
+                Some(result_type @ ("web_search_tool_result"
+                        | "code_execution_tool_result"
+                        | "web_fetch_tool_result")) => {
+                    let name = match result_type {
+                        "web_search_tool_result" => "web_search",
+                        "code_execution_tool_result" => "code_execution",
+                        _ => "web_fetch",
+                    }.to_string();
+                    let content = option::value(field("content", &block),
+                        Json::Null);
+                    let is_error = match field("type", &content) {
+                        Some(Json::String(t)) =>
+                            crate::provider_openai::contains_ci(
+                                &t, "_tool_result_error"),
+                        _ => false,
+                    };
+                    Ok(vec![Event::Tool_result {
+                        id: option::value(string_field("tool_use_id", &block),
+                            String::new()),
+                        name, namespace: None,
+                        result: obj(vec![
+                            ("type".into(),
+                                str(if is_error { "error" } else { "json" })),
+                            ("value".into(), content.clone()),
+                        ]),
+                        providerExecuted: Some(true),
+                        native: Some(vec![(parser.metadata_key.clone(),
+                            obj(vec![
+                                ("blockType".into(), str(result_type)),
+                                ("result".into(), content),
+                            ]))]),
+                        metadata: None,
+                    }])
+                }
+                _ => Ok(vec![]),
+            }
+        }
+        "content_block_delta" => {
+            let index = option::value(int_field("index", &json), 0);
+            let delta = option::value(field("delta", &json),
+                Json::Object(vec![]));
+            match string_field("type", &delta).as_deref() {
+                Some("compaction_delta") => {
+                    match field("content", &delta) {
+                        Some(Json::String(content))
+                            if parser.compactions.contains_key(&index) => {
+                            parser.compactions.insert(index, Some(content));
+                        }
+                        Some(Json::Null)
+                            if parser.compactions.contains_key(&index) => {
+                            parser.compactions.insert(index, None);
+                        }
+                        _ => {}
+                    }
+                    Ok(vec![])
+                }
+                Some("text_delta") => {
+                    match string_field("text", &delta) {
+                        Some(text) if text != "" => {
+                            if parser.blocks.contains_key(&index) {
+                                Ok(vec![Event::Text_delta {
+                                    id: format!("text-{}", index),
+                                    text, native: None }])
+                            } else { Ok(vec![]) }
+                        }
+                        _ => Ok(vec![]),
+                    }
+                }
+                Some("thinking_delta") => {
+                    match string_field("thinking", &delta) {
+                        Some(text) if text != "" => {
+                            if parser.blocks.contains_key(&index) {
+                                Ok(vec![Event::Reasoning_delta {
+                                    id: format!("reasoning-{}", index),
+                                    text, native: None }])
+                            } else { Ok(vec![]) }
+                        }
+                        _ => Ok(vec![]),
+                    }
+                }
+                Some("signature_delta") => {
+                    if let Some(signature) = string_field("signature", &delta) {
+                        let next = match parser.signatures.get(&index) {
+                            Some((existing, true)) =>
+                                format!("{}{}", existing, signature),
+                            _ => signature,
+                        };
+                        parser.signatures.insert(index, (next, true));
+                    }
+                    Ok(vec![])
+                }
+                Some("input_json_delta") => {
+                    let fragment = string_field("partial_json", &delta);
+                    match (fragment, parser.tools.get_mut(&index)) {
+                        (Some(fragment), Some(tool)) if fragment != "" => {
+                            tool.input.push_str(&fragment);
+                            Ok(vec![Event::Tool_input_delta {
+                                id: tool.id.clone(), name: tool.name.clone(),
+                                namespace: None, text: fragment }])
+                        }
+                        _ => Ok(vec![]),
+                    }
+                }
+                _ => Ok(vec![]),
+            }
+        }
+        "content_block_stop" => {
+            let index = option::value(int_field("index", &json), 0);
+            if let Some(tool) = parser.tools.remove(&index) {
+                parser.blocks.remove(&index);
+                return Ok(finish_tool_events(&tool));
+            }
+            match parser.blocks.remove(&index) {
+                Some(BlockKind::Compaction_block) => {
+                    let content = parser.compactions.remove(&index)
+                        .unwrap_or(None);
+                    Ok(vec![Event::Compaction {
+                        provider: parser.metadata_key.clone(),
+                        id: None,
+                        representation:
+                            crate::turn::CompactionRepresentation::Summary(content),
+                    }])
+                }
+                Some(BlockKind::Text_block) => Ok(vec![Event::Text_end {
+                    id: format!("text-{}", index), text: None, native: None }]),
+                Some(BlockKind::Thinking_block) => {
+                    let native = match parser.signatures.remove(&index) {
+                        Some((signature, _)) =>
+                            native_signature(parser, signature),
+                        None => None,
+                    };
+                    Ok(vec![Event::Reasoning_end {
+                        id: format!("reasoning-{}", index),
+                        text: None, native }])
+                }
+                _ => Ok(vec![]),
+            }
+        }
+        "message_delta" => {
+            parser.usage = merge_usage(parser.usage.take(),
+                map_usage(field("usage", &json)));
+            let delta = option::value(field("delta", &json),
+                Json::Object(vec![]));
+            if let Some(stop_reason) = string_field("stop_reason", &delta) {
+                let detail = match field("stop_details", &delta) {
+                    Some(details) => {
+                        let category = string_field("category", &details);
+                        let explanation = string_field("explanation", &details);
+                        match (explanation, category) {
+                            (Some(e), Some(c)) => Some(format!("{} ({})", e, c)),
+                            (Some(e), None) => Some(e),
+                            (None, c) => c,
+                        }
+                    }
+                    None => None,
+                };
+                parser.pending_finish = Some(crate::turn::FinishDetails {
+                    reason: map_finish_reason(Some(stop_reason.clone())),
+                    detail,
+                    raw: Some(stop_reason),
+                });
+            }
+            Ok(vec![])
+        }
+        "message_stop" => {
+            let mut events: Vec<Event> = vec![];
+            let mut tools: Vec<(i64, ToolState)> =
+                parser.tools.drain().collect();
+            tools.sort_by_key(|(index, _)| *index);
+            for (_, tool) in &tools {
+                events.extend(finish_tool_events(tool));
+            }
+            // Lifecycle.finish closeOpenBlocks: every still-open
+            // text/reasoning block gets its end event.
+            let mut open_blocks: Vec<(i64, BlockKind)> =
+                parser.blocks.drain().collect();
+            open_blocks.sort_by_key(|(index, _)| *index);
+            for (index, kind) in open_blocks {
                 match kind {
-                Text_block => 
-                    events =
-                      *events
-                      /*RT-TODO: list append @*/ + [
-                          crate::turn::Text_end
-                            {
-                              id = format! "text-%d" index;
-                              text = None;
-                              native = None;
-                            };
-                        ]
-                Thinking_block => 
-                    let mut native = 
-                      match hashtbl::find_opt parser.signatures index {
-                      Some (signature, _) => 
-                          native_signature parser signature
-                      None => None
-                    events =
-                      *events
-                      /*RT-TODO: list append @*/ + [
-                          crate::turn::Reasoning_end
-                            {
-                              id = format! "reasoning-%d" index;
-                              text = None;
-                              native;
-                            };
-                        ]
-                Tool_block | Compaction_block | Other_block => ())
-              open_blocks;
-            hashtbl::clear parser.blocks,
-            hashtbl::clear parser.signatures,
-            let mut finish = 
-              option::value parser.pending_finish
-                /*~*/default: 
-                  { crate::turn::reason = crate::turn::Unknown; detail = None; raw = None }
-            events =
-              *events
-              /*RT-TODO: list append @*/ + [
-                  crate::turn::Finish
-                    { finish; usage = parser.usage; native = None };
-                ];
-            parser.finished <- true;
-            Ok *events
-        _ => Ok [])
+                    BlockKind::Text_block => events.push(Event::Text_end {
+                        id: format!("text-{}", index),
+                        text: None, native: None }),
+                    BlockKind::Thinking_block => {
+                        let native = match parser.signatures.get(&index) {
+                            Some((signature, _)) =>
+                                native_signature(parser, signature.clone()),
+                            None => None,
+                        };
+                        events.push(Event::Reasoning_end {
+                            id: format!("reasoning-{}", index),
+                            text: None, native });
+                    }
+                    BlockKind::Tool_block | BlockKind::Compaction_block
+                    | BlockKind::Other_block => {}
+                }
+            }
+            parser.signatures.clear();
+            let finish = option::value(parser.pending_finish.take(),
+                crate::turn::FinishDetails {
+                    reason: crate::turn::FinishReason::Unknown,
+                    detail: None, raw: None });
+            events.push(Event::Finish {
+                finish, usage: parser.usage.clone(), native: None });
+            parser.finished = true;
+            Ok(events)
+        }
+        _ => Ok(vec![]),
+    }
+}
 
-/* includeRaw: every frame is emitted as a raw event before the
-   events it produces, including frames the protocol ignores. */
+// includeRaw: every frame is emitted as a raw event before the
+// events it produces, including frames the protocol ignores.
+pub fn step(parser: &mut Parser, payload: &str)
+        -> Result<Vec<crate::turn::Event>, crate::provider_openai::Error> {
+    match step_inner(parser, payload) {
+        Ok(events) => {
+            if parser.include_raw {
+                let mut out = vec![crate::turn::raw_of_payload(
+                    payload.to_string())];
+                out.extend(events);
+                Ok(out)
+            } else { Ok(events) }
+        }
+        Err(e) => Err(e),
+    }
+}
 
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn step(parser: RtAny, payload: RtAny) {
-  match step_inner parser payload {
-  Ok(events) => 
-      if parser.include_raw { Ok (crate::turn::raw_of_payload payload /*RT-TODO: cons ::*/ , Events)
-      } else { Ok(events)
-  Error e => Error e
-
-/* Parse a whole SSE body. Anthropic framing is sseEvents { // RT-TODO: with the
-   named event set above; payloads carry their own type field. */
-
-
-}}}
-pub fn parse_sse(metadata_key: Option<RtAny>, include_raw: Option<RtAny>, body: RtAny) {
-  /*RT-TODO: try*/ (
-  let mut parser = create_parser ?metadata_key ?include_raw ();
-  let mut payloads = 
-    Option<If>::value include_raw /*~*/default: false { crate::stream::parse_all body
-    } else { crate::stream::parse_all /*~*/events: sse_events body
-  let go = |acc| { match __arg { // RT-TODO: function };
-    [] => Ok (list_::rev acc)
-    | payload /*RT-TODO: cons ::*/ , rest => (
-        match step parser payload {
-        Ok(events) => go (list_::rev_append events acc) rest
-        Error e => Error e)
-  go [] payloads
-  ) { // RT-TODO: with crate::stream::Framing_error message -> Error (crate::provider_openai::framing_error message)
-
-
-
-}}}}}}
+// Parse a whole SSE body. Anthropic framing is sseEvents with the
+// named event set above; payloads carry their own type field.
+pub fn parse_sse(metadata_key: Option<String>, include_raw: Option<bool>,
+        body: &str)
+        -> Result<Vec<crate::turn::Event>, crate::provider_openai::Error> {
+    let mut parser = create_parser(metadata_key, include_raw);
+    let payloads = match if include_raw.unwrap_or(false) {
+            crate::stream::parse_all(false, None, None, body)
+        } else {
+            crate::stream::parse_all(false, Some(sse_events()), None, body)
+        } {
+        Ok(payloads) => payloads,
+        Err(crate::stream::Framing_error(message)) =>
+            return Err(crate::provider_openai::framing_error(message)),
+    };
+    let mut acc: Vec<crate::turn::Event> = vec![];
+    for payload in &payloads {
+        match step(&mut parser, payload) {
+            Ok(events) => acc.extend(events),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(acc)
+}

@@ -46,12 +46,12 @@ pub fn normalize_stash_prompt(prompt: &Json) -> Json {
                 Some(Json::Array(files)) => {
                     let files: Vec<Json> = files.iter().map(|file| {
                         let is_server_file =
-                            match crate::json::find("uri", file) {
+                            match crate::json::find("uri".to_string(), file.clone()) {
                                 Some(Json::String(uri)) =>
                                     uri.len() >= 5 && &uri[..5] == "file:"
                                     // !file.path: an empty path is no
                                     // local path
-                                    && match crate::json::find("path", file) {
+                                    && match crate::json::find("path".to_string(), file.clone()) {
                                         None | Some(Json::Null)
                                         | Some(Json::Bool(false)) => true,
                                         Some(Json::String(s)) => s.is_empty(),
@@ -60,10 +60,10 @@ pub fn normalize_stash_prompt(prompt: &Json) -> Json {
                                                 == Some(0.0),
                                         Some(_) => false,
                                     }
-                                    && match crate::json::find("mention", file) {
+                                    && match crate::json::find("mention".to_string(), file.clone()) {
                                         Some(mention) => {
-                                            match crate::json::find("text",
-                                                    mention) {
+                                            match crate::json::find("text".to_string(),
+                                                    mention.clone()) {
                                                 Some(Json::String(text)) =>
                                                     !(text.len() > 0
                                                         && text.starts_with('@')),
@@ -116,23 +116,23 @@ pub fn normalize_stash_prompt(prompt: &Json) -> Json {
 // timestamp + text hash + position, so duplicate entries stay
 // individually selectable; removal itself matches by deep equality
 // like the original.
-pub fn parse_stash(text: &str) -> Vec<crate::tui_screens::Stash_entry> {
+pub fn parse_stash(text: &str) -> Vec<crate::tui_screens::StashEntry> {
     let mut parsed: Vec<(String, f64, Json)> = Vec::new();
     for line in text.split('\n').filter(|line| !line.is_empty()) {
-        let json = match crate::json::parse(line) {
+        let json = match crate::json::parse(line.to_string()) {
             Ok(json) => json,
             Err(_) => continue,
         };
-        let (prompt, raw) = match (crate::json::find("prompt", &json),
-                crate::json::find("timestamp", &json)) {
+        let (prompt, raw) = match (crate::json::find("prompt".to_string(), json.clone()),
+                crate::json::find("timestamp".to_string(), json.clone())) {
             (Some(prompt @ Json::Object(_)), Some(Json::Number(raw))) =>
                 (prompt.clone(), raw.clone()),
             _ => continue,
         };
-        let pasted_ok = matches!(crate::json::find("pasted", &prompt),
+        let pasted_ok = matches!(crate::json::find("pasted".to_string(), prompt.clone()),
             None | Some(Json::Array(_)));
         if let (Some(Json::String(text)), Some(timestamp_ms)) = (
-                crate::json::find("text", &prompt), raw.parse::<f64>().ok()) {
+                crate::json::find("text".to_string(), prompt.clone()), raw.parse::<f64>().ok()) {
             if pasted_ok
                 && crate::prompt_attach::prompt_files_well_formed(&prompt) {
                 parsed.push((text.clone(), timestamp_ms,
@@ -142,7 +142,7 @@ pub fn parse_stash(text: &str) -> Vec<crate::tui_screens::Stash_entry> {
     }
     take_last_stash(&parsed).into_iter().enumerate()
         .map(|(index, (text, timestamp_ms, prompt))| {
-            crate::tui_screens::Stash_entry {
+            crate::tui_screens::StashEntry {
                 stash_id: format!("stash-{}-{}-{}",
                     crate::json::js_number_text(timestamp_ms),
                     // OCaml Hashtbl.hash text
@@ -158,10 +158,10 @@ pub fn hashtbl_hash(text: &str) -> i64 {
     h & 0x3fff_ffff
 }
 
-pub fn serialize_stash(entries: &[crate::tui_screens::Stash_entry])
+pub fn serialize_stash(entries: &[crate::tui_screens::StashEntry])
         -> String {
     entries.iter().map(|entry| {
-        format!("{}\n", crate::json::to_string(&Json::Object(vec![
+        format!("{}\n", crate::json::to_string(Json::Object(vec![
             ("prompt".into(), entry.prompt.clone()),
             ("timestamp".into(),
                 // JSON.stringify: a non-finite number (a 1e999
@@ -204,23 +204,23 @@ pub fn stash_json_equal(left: &Json, right: &Json) -> bool {
                         None => false,
                     }
                 }),
-        _ => crate::json::equal(left, right),
+        _ => crate::json::equal(left.clone(), right.clone()),
     }
 }
 
-pub fn stash_entry_equal(a: &crate::tui_screens::Stash_entry,
-        b: &crate::tui_screens::Stash_entry) -> bool {
+pub fn stash_entry_equal(a: &crate::tui_screens::StashEntry,
+        b: &crate::tui_screens::StashEntry) -> bool {
     stash_number_equal(a.timestamp_ms, b.timestamp_ms)
         && stash_json_equal(&a.prompt, &b.prompt)
 }
 
-pub fn stash_entries_equal(left: &[crate::tui_screens::Stash_entry],
-        right: &[crate::tui_screens::Stash_entry]) -> bool {
+pub fn stash_entries_equal(left: &[crate::tui_screens::StashEntry],
+        right: &[crate::tui_screens::StashEntry]) -> bool {
     left.len() == right.len()
         && left.iter().zip(right).all(|(a, b)| stash_entry_equal(a, b))
 }
 
-pub fn load_stash(path: &str) -> Vec<crate::tui_screens::Stash_entry> {
+pub fn load_stash(path: &str) -> Vec<crate::tui_screens::StashEntry> {
     match crate::tui_effects::read_file(path) {
         None => vec![],
         Some(text) => parse_stash(&text),
@@ -281,7 +281,7 @@ pub fn flock_base_delay_ms() -> i64 { 100 }
 pub fn flock_max_delay_ms() -> i64 { 2_000 }
 
 pub fn flock_lock_path(dir: &str, key: &str) -> String {
-    concat(dir, &format!("{}.lock", crate::project_id::sha1_hex(key)))
+    concat(dir, &format!("{}.lock", crate::project_id::sha1_hex(key.to_string())))
 }
 
 pub fn remove_tree(path: &str) {
@@ -348,10 +348,11 @@ pub fn flock_iso_now() -> String { flock_iso_of_ms(gettimeofday() * 1000.0) }
 // One acquisition attempt: Some release when the lock is ours, None
 // when another owner holds it (or won the stale-break race).
 pub fn flock_try_acquire(lock_dir: &str, stale_ms: i64)
-        -> Result<Option<Box<dyn FnOnce() -> Result<(), String>>>, String> {
+        -> Result<Option<Box<dyn FnOnce() -> Result<(), String> + Drop>>, String> {
     let token = flock_token();
     let meta_path = concat(lock_dir, "meta.json");
     let heartbeat_path = concat(lock_dir, "heartbeat");
+    #[derive(Drop)]
     enum Made { Acquired, Exists }
     let make_lock_dir = |lock_dir: &str| -> Result<Made, String> {
         match std::fs::create_dir(lock_dir) {
@@ -425,7 +426,7 @@ pub fn flock_try_acquire(lock_dir: &str, stale_ms: i64)
         ("createdAt".into(), Json::String(flock_iso_now())),
     ]);
     if write_exclusive(&meta_path,
-            &crate::json::to_string_pretty(&meta)).is_err() {
+            &crate::json::to_string_pretty(meta.clone())).is_err() {
         remove_tree(lock_dir);
         return Err(
             "Lock acquired but meta.json already existed (possible compromise).".into());
@@ -438,7 +439,7 @@ pub fn flock_try_acquire(lock_dir: &str, stale_ms: i64)
         let heartbeat_path = heartbeat_path.clone();
         std::thread::spawn(move || {
             let mut waited = 0.0f64;
-            while !*released.lock().unwrap() {
+            while !*released.lock() {
                 std::thread::sleep(std::time::Duration::from_secs_f64(0.05));
                 waited += 0.05;
                 if waited >= interval {
@@ -451,18 +452,18 @@ pub fn flock_try_acquire(lock_dir: &str, stale_ms: i64)
     }
     let lock_dir_owned = lock_dir.to_string();
     let release = move || -> Result<(), String> {
-        *released.lock().unwrap() = true;
+        *released.lock() = true;
         let current = match crate::tui_effects::read_file(&meta_path) {
             None => return Err(
                 "Refusing to release: lock is compromised (metadata missing).".into()),
-            Some(raw) => match crate::json::parse(&raw) {
+            Some(raw) => match crate::json::parse(raw.clone()) {
                 Err(_) => return Err(
                     "Refusing to release: lock is compromised (metadata invalid).".into()),
-                Ok(json) => crate::json::find("token", &json).cloned(),
+                Ok(json) => crate::json::find("token".to_string(), json.clone()),
             },
         };
         // token check: never delete a lock re-acquired by another
-        if current != Some(Json::String(token)) {
+        if !matches!(current, Some(Json::String(ref t)) if *t == token) {
             return Err(
                 "Refusing to release: lock token mismatch (not the owner).".into());
         }
@@ -476,7 +477,7 @@ pub fn filetime_now(_path: &str) -> Result<(), String> {
     panic!("RT-STUB: Unix.utimes")
 }
 
-pub fn with_flock<T, F: FnOnce() -> Result<T, String>>(
+pub fn with_flock<T: Drop, F: FnOnce() -> Result<T, String> + Drop>(
         stale_ms: i64, timeout_ms: i64, base_delay_ms: i64,
         max_delay_ms: i64, dir: &str, key: &str, f: F)
         -> Result<T, String> {
@@ -515,11 +516,11 @@ pub fn with_flock<T, F: FnOnce() -> Result<T, String>>(
 // omitted optional fields.
 pub static STASH_MUTEX: Mutex<()> = Mutex::new(());
 
-pub fn stash_update<T, F>(path: &str, edit: F)
-        -> Result<(T, Vec<crate::tui_screens::Stash_entry>), String>
-where F: FnOnce(Vec<crate::tui_screens::Stash_entry>)
-        -> (Vec<crate::tui_screens::Stash_entry>, T) {
-    let _guard = STASH_MUTEX.lock().unwrap();
+pub fn stash_update<T: Drop, F: Drop>(path: &str, edit: F)
+        -> Result<(T, Vec<crate::tui_screens::StashEntry>), String>
+where F: FnOnce(Vec<crate::tui_screens::StashEntry>)
+        -> (Vec<crate::tui_screens::StashEntry>, T) {
+    let _guard = STASH_MUTEX.lock();
     let locks = concat(&dirname(path), "locks");
     with_flock(flock_stale_ms(), flock_timeout_ms(),
         flock_base_delay_ms(), flock_max_delay_ms(), &locks, path, || {
@@ -542,20 +543,20 @@ where F: FnOnce(Vec<crate::tui_screens::Stash_entry>)
 // loaded: one update at startup self-heals the file (cap, invalid
 // lines, normalization), then kept prompt media is pruned.
 pub fn stash_loaded(path: &str)
-        -> Result<Vec<crate::tui_screens::Stash_entry>, String> {
+        -> Result<Vec<crate::tui_screens::StashEntry>, String> {
     let (_, entries) = stash_update(path, |entries| (entries, ()))?;
     crate::prompt_attach::prune_prompt_media(&dirname(path));
     Ok(entries)
 }
 
 pub fn stash_push_prompt(path: &str, now_ms: f64, prompt: &Json)
-        -> Result<Vec<crate::tui_screens::Stash_entry>, String> {
-    let text = match crate::json::find("text", prompt) {
+        -> Result<Vec<crate::tui_screens::StashEntry>, String> {
+    let text = match crate::json::find("text".to_string(), prompt.clone()) {
         Some(Json::String(text)) => text.clone(),
         _ => String::new(),
     };
     let (trimmed, entries) = stash_update(path, |mut entries| {
-        entries.push(crate::tui_screens::Stash_entry {
+        entries.push(crate::tui_screens::StashEntry {
             stash_id: String::new(),
             text: text.clone(),
             timestamp_ms: now_ms.floor(),
@@ -571,7 +572,7 @@ pub fn stash_push_prompt(path: &str, now_ms: f64, prompt: &Json)
 }
 
 pub fn stash_push(path: &str, now_ms: f64, text: &str)
-        -> Result<Vec<crate::tui_screens::Stash_entry>, String> {
+        -> Result<Vec<crate::tui_screens::StashEntry>, String> {
     stash_push_prompt(path, now_ms, &Json::Object(vec![
         ("text".into(), Json::String(text.to_string())),
         ("files".into(), Json::Array(vec![])),
@@ -583,8 +584,8 @@ pub fn stash_push(path: &str, now_ms: f64, text: &str)
 }
 
 pub fn stash_pop(path: &str) -> Result<
-        (Option<crate::tui_screens::Stash_entry>,
-         Vec<crate::tui_screens::Stash_entry>), String> {
+        (Option<crate::tui_screens::StashEntry>,
+         Vec<crate::tui_screens::StashEntry>), String> {
     stash_update(path, |entries| {
         match entries.split_last() {
             None => (entries, None),
@@ -597,9 +598,9 @@ pub fn stash_pop(path: &str) -> Result<
 // row since the dialog opened, so match the last deep-equal entry
 // in the freshly read list; no match leaves the file alone.
 pub fn stash_remove_entry(path: &str,
-        target: &crate::tui_screens::Stash_entry) -> Result<
-        (Option<crate::tui_screens::Stash_entry>,
-         Vec<crate::tui_screens::Stash_entry>), String> {
+        target: &crate::tui_screens::StashEntry) -> Result<
+        (Option<crate::tui_screens::StashEntry>,
+         Vec<crate::tui_screens::StashEntry>), String> {
     stash_update(path, |entries| {
         let mut found = None;
         for (index, entry) in entries.iter().enumerate() {
@@ -618,7 +619,7 @@ pub fn stash_remove_entry(path: &str,
 }
 
 pub fn stash_remove(path: &str, stash_id: &str)
-        -> Result<Vec<crate::tui_screens::Stash_entry>, String> {
+        -> Result<Vec<crate::tui_screens::StashEntry>, String> {
     let (_, entries) = stash_update(path, |entries| {
         match entries.iter().find(|e| e.stash_id == stash_id).cloned() {
             None => (entries, ()),
@@ -642,8 +643,8 @@ pub fn stash_remove(path: &str, stash_id: &str)
 }
 
 pub fn write_stash(path: &str,
-        entries: &[crate::tui_screens::Stash_entry])
-        -> Result<Vec<crate::tui_screens::Stash_entry>, String> {
+        entries: &[crate::tui_screens::StashEntry])
+        -> Result<Vec<crate::tui_screens::StashEntry>, String> {
     let (_, kept) = stash_update(path, |_| (entries.to_vec(), ()))?;
     Ok(kept)
 }
@@ -667,6 +668,7 @@ pub fn stash_watch_disabled(getenv: &dyn Fn(&str) -> Option<String>)
     }
 }
 
+#[derive(Drop)]
 pub struct Stash_watcher {
     pub watch_path: String,
     pub watch_text: Option<String>,
@@ -680,8 +682,8 @@ pub fn stash_watcher_create(path: &str) -> Stash_watcher {
 // the first poll, when it differs from what the caller shows).
 pub fn stash_watch_poll(getenv: &dyn Fn(&str) -> Option<String>,
         watcher: &mut Stash_watcher,
-        current: &[crate::tui_screens::Stash_entry])
-        -> Option<Vec<crate::tui_screens::Stash_entry>> {
+        current: &[crate::tui_screens::StashEntry])
+        -> Option<Vec<crate::tui_screens::StashEntry>> {
     if stash_watch_disabled(getenv) { return None; }
     let text = crate::tui_effects::read_file(&watcher.watch_path)
         .unwrap_or_default();

@@ -558,7 +558,7 @@ pub fn artifact_record_of_json(mut json: String /* RT-TODO: param type */) {
 pub fn artifact_record_save(mut id: String, mut record: String /* RT-TODO: param type */) {
     hashtbl_replace(artifact_records, id, record);
     hashtbl_replace(artifact_recorded_provider, id, record.provider);
-    match artifact_record_db().lock().unwrap().clone() {
+    match artifact_record_db().lock().clone() {
         Some(db) => { crate::kv::set(db, (artifact_record_key(id)), (artifact_record_json(record))) },
         None => { () }
     }
@@ -568,7 +568,7 @@ pub fn artifact_record_load(mut id: String) {
     match hashtbl_find_opt(artifact_records, id) {
         Some(record) => { Some(record) },
         None => {
-            (match artifact_record_db().lock().unwrap().clone() {
+            (match artifact_record_db().lock().clone() {
                 None => { None },
                 Some(db) => {
                     (match crate::kv::get(db, (artifact_record_key(id))) {
@@ -593,7 +593,7 @@ pub fn artifact_record_load(mut id: String) {
 pub fn artifact_record_remove(mut id: String) {
     hashtbl_remove(artifact_records, id);
     hashtbl_remove(artifact_recorded_provider, id);
-    match artifact_record_db().lock().unwrap().clone() {
+    match artifact_record_db().lock().clone() {
         Some(db) => { crate::kv::remove(db, (artifact_record_key(id))) },
         None => { () }
     }

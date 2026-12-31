@@ -1,595 +1,621 @@
 // Ported from lib/provider_mistral.ml (ococ 0.1.249)
 // part 02 of provider_mistral
-
-pub fn close_active<T0, T1>(parser: T0, events: T1) {
-  match parser.active {
-  None => (),
-  Some(active) =>
-      parser.active = None;
-      (match active.kind {
-       Text =>
-           events: 
-             crate::turn::text_end { id:  active.id, text:  None, native:  None }
-             /*RT-TODO cons*/ :: events,
-       Reasoning =>
-           let thinking =
-             crate::message::object
-               (crate::list::filter
-                  (|(name, _)| name != "type_" && name != "thinking")
-                  active.thinking_fields
-               /*RT-TODO append*/ + [
-                   ("type_", str "thinking"),
-                   ("thinking", crate::message::array(active.thinking_units)),
-                 ])
-           ;
-           events: 
-             crate::turn::reasoning_end
-               {
-                 id:  active.id,
-                 text:  Some(thinking_text active.thinking_units),
-                 native:  Some [ ("mistral", obj [ ("thinking", thinking) ]) ],
-               }
-             /*RT-TODO cons*/ :: events),
-      },
-}}
-
-
-pub fn append_text<T0, T1, T2>(parser: T0, events: T1, text: T2) {
-  if text != "" { {
-    (match parser.active {
-     Some { kind:  Text, _ } => (),
-     _ => close_active parser events);
-    }
-    let active =
-      match parser.active {
-      Some(active) => active,
-      None =>
-          let active =
-            {
-              kind:  Text,
-              id:  crate::printf::sprintf("text-{}", parser.next_content),
-              thinking_fields:  Vec::new(),
-              thinking_units:  Vec::new(),
-            }
-          ;
-          parser.next_content = parser.next_content + 1;
-          parser.active = Some(active);
-          events: 
-            crate::turn::text_start { id:  active.id, native:  None } /*RT-TODO cons*/ :: events;
-          active,
+use super::{*, p01::*};
+pub fn close_active(parser: &mut Parser, events: &mut Vec<crate::turn::Event>) {
+  match parser.active.take() {
+    None => {}
+    Some(active) => match active.kind {
+      ActiveKind::Text => {
+        events.push(crate::turn::Event::Text_end {
+          id: active.id,
+          text: None,
+          native: None,
+        });
       }
-    ;
-    events: 
-      crate::turn::text_delta { id:  active.id, text, native:  None } /*RT-TODO cons*/ :: events
-}}
-
-
-}
-pub fn append_thinking<T0, T1, T2>(parser: T0, events: T1, part: T2) {
-  (match parser.active {
-   Some { kind:  Reasoning, _ } => (),
-   _ => close_active parser events);
+      ActiveKind::Reasoning => {
+        let mut fields: Vec<(String, crate::message::Json)> = active
+          .thinking_fields
+          .into_iter()
+          .filter(|(name, _)| name != "type" && name != "thinking")
+          .collect();
+        fields.push(("type".to_string(), str("thinking")));
+        fields.push((
+          "thinking".to_string(),
+          crate::message::Json::Array(active.thinking_units.clone()),
+        ));
+        let thinking = crate::message::Json::Object(fields);
+        events.push(crate::turn::Event::Reasoning_end {
+          id: active.id,
+          text: Some(thinking_text(&active.thinking_units)),
+          native: Some(vec![(
+            "mistral".to_string(),
+            obj(vec![("thinking".to_string(), thinking)]),
+          )]),
+        });
+      }
+    },
   }
-  let units = thinking_units (field "thinking" part) ;
-  let active =
-    match parser.active {
+}
+pub fn append_text(
+  parser: &mut Parser,
+  events: &mut Vec<crate::turn::Event>,
+  text: &str,
+) {
+  if text == "" {
+    return;
+  }
+  match &parser.active {
+    Some(active) if active.kind == ActiveKind::Text => {}
+    _ => close_active(parser, events),
+  }
+  if parser.active.is_none() {
+    let active = ActiveContent {
+      kind: ActiveKind::Text,
+      id: format!("text-{}", parser.next_content),
+      thinking_fields: Vec::new(),
+      thinking_units: Vec::new(),
+    };
+    parser.next_content += 1;
+    events.push(crate::turn::Event::Text_start {
+      id: active.id.clone(),
+      native: None,
+    });
+    parser.active = Some(active);
+  }
+  let id = parser.active.as_ref().unwrap().id.clone();
+  events.push(crate::turn::Event::Text_delta {
+    id,
+    text: text.to_string(),
+    native: None,
+  });
+}
+pub fn append_thinking(
+  parser: &mut Parser,
+  events: &mut Vec<crate::turn::Event>,
+  part: &crate::message::Json,
+) {
+  match &parser.active {
+    Some(active) if active.kind == ActiveKind::Reasoning => {}
+    _ => close_active(parser, events),
+  }
+  let units = thinking_units(field("thinking", part));
+  let mut active = match parser.active.take() {
     Some(active) => active,
-    None =>
-        let active =
-          {
-            kind:  Reasoning,
-            id:  crate::printf::sprintf("reasoning-{}", parser.next_content),
-            thinking_fields:  Vec::new(),
-            thinking_units:  Vec::new(),
-          }
-        ;
-        parser.next_content = parser.next_content + 1;
-        active,
+    None => {
+      let active = ActiveContent {
+        kind: ActiveKind::Reasoning,
+        id: format!("reasoning-{}", parser.next_content),
+        thinking_fields: Vec::new(),
+        thinking_units: Vec::new(),
+      };
+      parser.next_content += 1;
+      active
     }
-  ;
-  let part_fields =
-    match part { crate::message::object(fields) => fields, _ => Vec::new( })
-  ;
+  };
+  let part_fields = match part {
+    crate::message::Json::Object(fields) => fields.clone(),
+    _ => Vec::new(),
+  };
   // Later part fields overwrite earlier ones; native units stay out
-// of streamed events until the block completes.
-  let thinking_fields =
-    crate::list::fold_left
-      (|(acc, name, value)|
-        if name = "thinking" { acc
-        } else { (name, value) /*RT-TODO cons*/ :: crate::list::remove_assoc(name, acc))
-      active.thinking_fields part_fields
-  ;
-  let active =
-    {
-      active /*RT-TODO with*/
-      thinking_fields;
-      thinking_units:  active.thinking_units /*RT-TODO append*/ + units;
+  // of streamed events until the block completes.
+  let mut thinking_fields = active.thinking_fields.clone();
+  for (name, value) in part_fields {
+    if name == "thinking" {
+      continue;
     }
-  ;
-  let is_new = parser.active = None ;
+    thinking_fields = rt_list_remove_assoc(&name, thinking_fields);
+    thinking_fields.insert(0, (name, value));
+  }
+  active.thinking_fields = thinking_fields;
+  active.thinking_units.extend(units.clone());
+  let is_new = parser.active.is_none();
+  let id = active.id.clone();
   parser.active = Some(active);
   if is_new {
-    events: 
-      crate::turn::reasoning_start { id:  active.id, native:  None } /*RT-TODO cons*/ :: events;
-  let text = thinking_text units ;
-  if text != "" {
-    events: 
-      crate::turn::reasoning_delta { id:  active.id, text, native:  None } /*RT-TODO cons*/ :: events
-}
-
-
-}}}
-pub fn append_content<T0, T1, T2>(parser: T0, events: T1, content: T2) {
-  match content {
-  crate::message::string(text) => append_text parser events text,
-  crate::message::array(parts) =>
-      crate::list::iter
-        (|part|
-          match string_field "type_" part {
-          Some("text") =>
-              append_text parser events
-                (crate::option::value((string_field "text" part)) , ""),
-          Some("thinking") => append_thinking parser events part,
-          _ => close_active parser events),
-          }
-        parts,
-  _ => (),
-}}
-
-
-pub fn normalize_stream_tool_id<T0, T1>(parser: T0, source: T1) {
-  if valid_tool_id source { {
-    crate::hashtbl::replace(parser.used_tool_ids, source, ());
-    source
+    events.push(crate::turn::Event::Reasoning_start { id: id.clone(), native: None });
   }
-  } else {
-    match crate::hashtbl::find_opt(parser.tool_ids, source) {
-    Some(previous) => previous,
-    None =>
-        let attempt = 0 ;
-        let id = (hash_tool_id source) ;
-        while crate::hashtbl::mem(parser.used_tool_ids, id) { /*RT-TODO do*/
-          attempt += 1;
-          id:  hash_tool_id (crate::printf::sprintf("{}:{}", source, attempt))
-        };
-        crate::hashtbl::replace(parser.tool_ids, source, id);
-        crate::hashtbl::replace(parser.used_tool_ids, id, ());
-        id,
-}}
-
-
+  let text = thinking_text(&units);
+  if text != "" {
+    events.push(crate::turn::Event::Reasoning_delta { id, text, native: None });
+  }
 }
-pub fn trim<T0>(value: T0) {
-  let n = crate::string::length(value) ;
-  let /*RT-TODO rec*/ first i =
-    if i < n && (value.[i] = ' ' || value.[i] = '\t' || value.[i] = '\n' || value.[i] = '\r')
-    { first (i + 1)
-    } else { i
-  ;
-  let /*RT-TODO rec*/ last i =
-    if i > 0
-       && (value.[i - 1] = ' ' || value.[i - 1] = '\t' || value.[i - 1] = '\n'
-          || value.[i - 1] = '\r')
-    { last (i - 1)
-    } else { i
-  ;
-  let a = first 0 and b = last n ;
-  if b <= a { "" } else { crate::string::sub(value, a, (b - a))
-}
-
-
-}}}
-pub fn tool_delta_text<T0>(delta: T0) {
-  match field "function" delta {
-  Some(fn) => (
-      match field "arguments" fn {
-      Some(crate::message::string(text)) => text,
-      Some(crate::message::object(_) as value) => crate::provider_openai::json_to_string(value),
-      _ => ""),
-      },
-  None => "",
-}}
-
-
-pub fn append_tools<T0, T1, T2>(parser: T0, events: T1, deltas: T2) {
-  if deltas != Vec::new() { {
-    close_active parser events;
-    crate::list::iteri
-      (|position, delta|
-        let wire_id =
-          match string_field "id" delta {
-          Some(id) =>
-              let id = trim id ;
-              if id = "" || id = "null" { None } else { Some(id),
-          None => None,
-          }
-        ;
-        let key =
-          match crate::provider_openai::int_field("index", delta) {
-          Some(index) => Index index,
-          None => (
-              match wire_id {
-              Some(id) => Key ("id:"  /*RT-TODO concat*/ +  id),
-              None =>
-                  if crate::list::length(deltas) > 1 {
-                    Key (crate::printf::sprintf("position:{}", position))
-                  } else {
-                    crate::option::value(parser.latest_tool_key)
-                      , (Key (crate::printf::sprintf("missing:{}", parser.generated_tools)))),
-              },
-          }
-        ;
-        let existing = crate::list::assoc_opt(key, parser.tools) ;
-        let pending = crate::list::assoc_opt(key, parser.pending_tools) ;
-        let id =
-          match (existing, pending) {
-          (Some(tool), _) => tool.id,
-          None, Some(tool) => tool.id,
-          None, None =>
-              let source =
-                match wire_id {
-                Some(id) => id,
-                None =>
-                    "generated:"
-                     /*RT-TODO concat*/ +  (match key {
-                       Index index => string_of_int index,
-                       Key key => key),
-                     },
-                }
-              ;
-              normalize_stream_tool_id parser source,
-          }
-        ;
-        let delta_name =
-          match field "function" delta {
-          Some(fn) => (
-              match string_field "name" fn {
-              Some(name) =>
-                  let name = trim name ;
-                  if name = "" { None } else { Some(name),
-              None => None),
-              },
-          None => None,
-          }
-        ;
-        let name =
-          match (existing, pending) {
-          Some { name:  Some _ as name, _ }, _ => name,
-          _, Some { name:  Some _ as name, _ } => name,
-          _ => delta_name,
-          }
-        ;
-        let text =
-          (match pending { Some(tool) => tool.input }"")
-           /*RT-TODO concat*/ +  tool_delta_text delta
-        ;
-        match name {
-        None =>
-            parser.pending_tools =
-              (key, { id, name:  None, input:  text, started:  false })
-              /*RT-TODO cons*/ :: crate::list::remove_assoc(key, parser.pending_tools);
-            parser.latest_tool_key = Some(key);
-            if wire_id == None && pending == None {
-              parser.generated_tools = parser.generated_tools + 1,
-        Some(name) =>
-            let previous_input =
-              match existing { Some(tool) => tool.input }""
-            ;
-            let full_input = previous_input  /*RT-TODO concat*/ +  text ;
-            let delta_text = text ;
-            (match existing {
-             None =>
-                 events: 
-                   crate::turn::tool_input_start
-                     {
-                       id;
-                       name;
-                       namespace:  None;
-                       providerExecuted:  None;
-                       native:  None;
-                     }
-                   /*RT-TODO cons*/ :: events,
-             Some(_) => ());
-            }
-            if delta_text != "" {
-              events: 
-                crate::turn::tool_input_delta
-                  { id, name, namespace:  None, text:  delta_text }
-                /*RT-TODO cons*/ :: events;
-            parser.tools =
-              (key, { id, name:  Some(name), input:  full_input, started:  true })
-              /*RT-TODO cons*/ :: crate::list::remove_assoc(key, parser.tools);
-            parser.pending_tools = crate::list::remove_assoc(key, parser.pending_tools);
-            parser.latest_tool_key = Some(key);
-            if wire_id == None && existing == None && pending == None {
-              parser.generated_tools = parser.generated_tools + 1),
+pub fn append_content(
+  parser: &mut Parser,
+  events: &mut Vec<crate::turn::Event>,
+  content: &crate::message::Json,
+) {
+  match content {
+    crate::message::Json::String(text) => append_text(parser, events, text),
+    crate::message::Json::Array(parts) => {
+      for part in parts {
+        match string_field("type", part).as_deref() {
+          Some("text") => append_text(
+            parser,
+            events,
+            &rt_option_value(string_field("text", part), String::new()),
+          ),
+          Some("thinking") => append_thinking(parser, events, part),
+          _ => close_active(parser, events),
         }
-      deltas
-}}
-
-
-}}}}}}}
-pub fn finish_tool_events<T0>(tool: T0) {
-  let name = crate::option::value(tool.name) , "" ;
-  let parsed =
-    if crate::string::trim(tool.input) = "" { Some(crate::message::object Vec::new())
-    } else { crate::stream::json::parse_opt(tool.input)
-  ;
-  let call =
-    match parsed {
-    Some(input) =>
-        crate::turn::tool_call
-          {
-            id:  tool.id,
-            name;
-            namespace:  None;
-            input;
-            providerExecuted:  None;
-            native:  None;
-          },
-    None =>
-        crate::turn::tool_input_error
-          { id:  tool.id, name, namespace:  None, raw:  tool.input },
+      }
     }
-  ;
-  [
-    crate::turn::tool_input_end { id:  tool.id, name, namespace:  None, native:  None },
+    _ => {}
+  }
+}
+pub fn normalize_stream_tool_id(parser: &mut Parser, source: &str) -> String {
+  if valid_tool_id(source) {
+    parser.used_tool_ids.insert(source.to_string(), ());
+    return source.to_string();
+  }
+  if let Some(previous) = parser.tool_ids.get(source) {
+    return previous.clone();
+  }
+  let mut attempt = 0;
+  let mut id = hash_tool_id(source);
+  while parser.used_tool_ids.contains_key(&id) {
+    attempt += 1;
+    id = hash_tool_id(&format!("{}:{}", source, attempt));
+  }
+  parser.tool_ids.insert(source.to_string(), id.clone());
+  parser.used_tool_ids.insert(id.clone(), ());
+  id
+}
+pub fn trim(value: &str) -> String {
+  value
+    .trim_matches(|c| c == ' ' || c == '\t' || c == '\n' || c == '\r')
+    .to_string()
+}
+pub fn tool_delta_text(delta: &crate::message::Json) -> String {
+  match field("function", delta) {
+    Some(function) => match field("arguments", &function) {
+      Some(crate::message::Json::String(text)) => text,
+      Some(value @ crate::message::Json::Object(_)) => {
+        crate::provider_openai::json_to_string(value)
+      }
+      _ => String::new(),
+    },
+    None => String::new(),
+  }
+}
+pub fn append_tools(
+  parser: &mut Parser,
+  events: &mut Vec<crate::turn::Event>,
+  deltas: Vec<crate::message::Json>,
+) {
+  if deltas.is_empty() {
+    return;
+  }
+  close_active(parser, events);
+  let total = deltas.len();
+  for (position, delta) in deltas.into_iter().enumerate() {
+    let wire_id = match string_field("id", &delta) {
+      Some(id) => {
+        let id = trim(&id);
+        if id == "" || id == "null" { None } else { Some(id) }
+      }
+      None => None,
+    };
+    let key = match crate::provider_openai::int_field("index", &delta) {
+      Some(index) => ToolKey::Index(index),
+      None => match &wire_id {
+        Some(id) => ToolKey::Key(format!("id:{}", id)),
+        None => {
+          if total > 1 {
+            ToolKey::Key(format!("position:{}", position))
+          } else {
+            rt_option_value(
+              parser.latest_tool_key.clone(),
+              ToolKey::Key(format!("missing:{}", parser.generated_tools)),
+            )
+          }
+        }
+      },
+    };
+    let existing = rt_list_assoc_opt(&key, &parser.tools);
+    let pending = rt_list_assoc_opt(&key, &parser.pending_tools);
+    let id = match (&existing, &pending) {
+      (Some(tool), _) => tool.id.clone(),
+      (None, Some(tool)) => tool.id.clone(),
+      (None, None) => {
+        let source = match &wire_id {
+          Some(id) => id.clone(),
+          None => format!(
+            "generated:{}",
+            match &key {
+              ToolKey::Index(index) => index.to_string(),
+              ToolKey::Key(key) => key.clone(),
+            }
+          ),
+        };
+        normalize_stream_tool_id(parser, &source)
+      }
+    };
+    let delta_name = match field("function", &delta) {
+      Some(function) => match string_field("name", &function) {
+        Some(name) => {
+          let name = trim(&name);
+          if name == "" { None } else { Some(name) }
+        }
+        None => None,
+      },
+      None => None,
+    };
+    let name = match (&existing, &pending) {
+      (Some(PendingTool { name: name @ Some(_), .. }), _) => name.clone(),
+      (_, Some(PendingTool { name: name @ Some(_), .. })) => name.clone(),
+      _ => delta_name,
+    };
+    let text = format!(
+      "{}{}",
+      match &pending {
+        Some(tool) => tool.input.clone(),
+        None => String::new(),
+      },
+      tool_delta_text(&delta)
+    );
+    match name {
+      None => {
+        parser.pending_tools = rt_cons(
+          (
+            key.clone(),
+            PendingTool { id, name: None, input: text, started: false },
+          ),
+          rt_list_remove_assoc(&key, parser.pending_tools.clone()),
+        );
+        parser.latest_tool_key = Some(key);
+        if wire_id.is_none() && pending.is_none() {
+          parser.generated_tools += 1;
+        }
+      }
+      Some(name) => {
+        let previous_input = match &existing {
+          Some(tool) => tool.input.clone(),
+          None => String::new(),
+        };
+        let full_input = format!("{}{}", previous_input, text);
+        let delta_text = text;
+        if existing.is_none() {
+          events.push(crate::turn::Event::Tool_input_start {
+            id: id.clone(),
+            name: name.clone(),
+            namespace: None,
+            providerExecuted: None,
+            native: None,
+          });
+        }
+        if delta_text != "" {
+          events.push(crate::turn::Event::Tool_input_delta {
+            id: id.clone(),
+            name: name.clone(),
+            namespace: None,
+            text: delta_text,
+          });
+        }
+        parser.tools = rt_cons(
+          (
+            key.clone(),
+            PendingTool {
+              id,
+              name: Some(name),
+              input: full_input,
+              started: true,
+            },
+          ),
+          rt_list_remove_assoc(&key, parser.tools.clone()),
+        );
+        parser.pending_tools =
+          rt_list_remove_assoc(&key, parser.pending_tools.clone());
+        parser.latest_tool_key = Some(key);
+        if wire_id.is_none() && existing.is_none() && pending.is_none() {
+          parser.generated_tools += 1;
+        }
+      }
+    }
+  }
+}
+pub fn finish_tool_events(tool: &PendingTool) -> Vec<crate::turn::Event> {
+  let name = rt_option_value(tool.name.clone(), String::new());
+  let parsed = if tool.input.trim() == "" {
+    Some(crate::message::Json::Object(Vec::new()))
+  } else {
+    crate::stream::json::parse_opt(&tool.input)
+  };
+  let call = match parsed {
+    Some(input) => crate::turn::Event::Tool_call {
+      id: tool.id.clone(),
+      name: name.clone(),
+      namespace: None,
+      input,
+      providerExecuted: None,
+      native: None,
+    },
+    None => crate::turn::Event::Tool_input_error {
+      id: tool.id.clone(),
+      name: name.clone(),
+      namespace: None,
+      raw: tool.input.clone(),
+    },
+  };
+  vec![
+    crate::turn::Event::Tool_input_end {
+      id: tool.id.clone(),
+      name,
+      namespace: None,
+      native: None,
+    },
     call,
   ]
 }
-
-
-}
-pub fn has_late_content<T0>(json: T0) {
-  let delta =
-    match field "choices" json {
-    Some(crate::message::array((first /*RT-TODO cons*/ :: _))) => field "delta" first,
-    _ => None,
+pub fn has_late_content(json: &crate::message::Json) -> bool {
+  let delta = match field("choices", json) {
+    Some(crate::message::Json::Array(choices)) if !choices.is_empty() => {
+      field("delta", &choices[0])
     }
-  ;
+    _ => None,
+  };
   match delta {
-  None => false,
-  Some(delta) => (
-      (match field "content" delta {
-       Some(crate::message::string(text)) => text != "",
-       Some(crate::message::array(parts)) => parts != Vec::new(),
-       _ => false),
+    None => false,
+    Some(delta) => {
+      (match field("content", &delta) {
+        Some(crate::message::Json::String(text)) => text != "",
+        Some(crate::message::Json::Array(parts)) => !parts.is_empty(),
+        _ => false,
+      }) || match field("tool_calls", &delta) {
+        Some(crate::message::Json::Array(calls)) => calls.iter().any(|call| {
+          // hasLateContent: Boolean(id)/Boolean(name); arguments
+          // counts only when present and non-null (optionalNull).
+          (match string_field("id", call) {
+            Some(id) => id != "",
+            None => false,
+          }) || match field("function", call) {
+            Some(function) => {
+              (match string_field("name", &function) {
+                Some(name) => name != "",
+                None => false,
+              }) || match field("arguments", &function) {
+                Some(crate::message::Json::Null) | None => false,
+                Some(_) => true,
+              }
+            }
+            None => false,
+          }
+        }),
+        _ => false,
       }
-      ||
-      match field "tool_calls" delta {
-      Some(crate::message::array(calls)) =>
-          crate::list::exists
-            (|call|
-              // hasLateContent: Boolean(id)/Boolean(name);
-// arguments counts only when present and non-null
-// (optionalNull).
-              (match string_field "id" call {
-               Some(id) => id != "",
-               None => false),
-              }
-              ||
-              match field "function" call {
-              Some(fn) =>
-                  (match string_field "name" fn {
-                   Some(name) => name != "",
-                   None => false),
-                  }
-                  || (match field "arguments" fn {
-                      Some crate::message::null | None => false,
-                      Some(_) => true),
-                  },
-              None => false),
-              }
-            calls,
-      _ => false),
-      },
-}}
-
-
-pub fn event_error<T0, T1, T2, T3>(message: T0, json: T1, arg2: T2 /*RT-TODO pattern :*/, error: T3) {
-  {
-    crate::provider_openai::message;
-    problem:  "invalid-output";
-    status:  None;
-    code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None;
+    }
   }
-  |> |e| let _ = json; e
 }
-
-
-pub fn step_inner<T0, T1>(parser: T0, payload: T1) {
-  if payload = "[DONE]" { Ok Vec::new()
-  } else {
-    match crate::stream::json::parse_opt(payload) {
-    None =>
-        Err
-          {
-            crate::provider_openai::message = "Invalid mistral-chat stream event";
-            problem:  "unknown";
-            status:  None;
-            code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None;
-          },
-    Some(json) => (
-        match field "error" json {
-        Some(crate::message::object(_) as error_json) =>
-            let message =
-              crate::option::value((string_field "message" error_json)) , ""
-            ;
-            let status =
-              match field "code" error_json {
-              Some(crate::message::int(code)) => Some(code),
-              Some(crate::message::float(code)) => Some(int_of_float code),
-              _ => None,
-              }
-            ;
-            Err(crate::provider_openai::classify(message) ?status , payload ()),
-        Some crate::message::null | None => (
-            let usage =
-              match map_usage (field "usage" json) {
-              Some _ as usage => usage,
-              None => parser.usage,
-              }
-            ;
-            parser.usage = usage;
-            if parser.finish != None {
-              if has_late_content json {
-                Err
-                  (event_error
-                     "Mistral Chat received content after the finish reason"
-                     json)
-              } else { Ok Vec::new()
-            } else {
-              let choice =
-                match field "choices" json {
-                Some(crate::message::array((first /*RT-TODO cons*/ :: _))) => Some(first),
-                _ => None,
-                }
-              ;
-              let events = Vec::new() ;
-              (match choice {
-               Some(choice) => (
-                   match field "delta" choice {
-                   Some(delta) =>
-                       (match field "content" delta {
-                        Some(crate::message::null) | None => (),
-                        Some(content) => append_content parser events content);
-                       }
-                       (match field "tool_calls" delta {
-                        Some(crate::message::array(deltas)) =>
-                            append_tools parser events deltas,
-                        _ => ()),
-                       },
-                   None => ()),
-                   }
-               None => ());
-              }
-              let raw_finish =
-                crate::option::bind(choice, (|choice|)
-                    string_field "finish_reason" choice)
-              ;
-              match raw_finish {
-              None => Ok(crate::list::rev(events)),
-              Some(raw) =>
-                  let reason = map_finish_reason raw ;
-                  if reason == crate::turn::error {
-                    Err
-                      {
-                        crate::provider_openai::message =
-                          crate::printf::sprintf("Mistral Chat stopped with {}", raw);
-                        problem: 
-                          (if raw = "network_error" { "internal"
-                           } else { "unknown");
-                        status:  None;
-                        code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None;
-                      }
-                  } else {
-                    let incomplete =
-                      reason:  crate::turn::length || reason = crate::turn::content_filter
-                    ;
-                    if (!incomplete) && parser.pending_tools != Vec::new() {
-                      Err
-                        (event_error
-                           "Mistral Chat tool call delta is missing a name"
-                           json)
-                    } else { {
-                      if (!incomplete) && parser.tools != Vec::new() { {
-                        let ordered =
-                          crate::list::sort
-                            (|(a, _, b, _)|
-                              match (a, b) {
-                              Index x, Index y => compare x y,
-                              _ => 0),
-                              }
-                            (crate::list::rev(parser.tools))
-                        ;
-                        parser.completed_tools =
-                          crate::list::concat_map
-                            (|(_, tool)| finish_tool_events tool)
-                            ordered;
-                        parser.tools = Vec::new()
-                      };
-                      parser.finish =
-                        Some { crate::turn::reason, detail:  None, raw:  Some raw };
-                      Ok(crate::list::rev(events))
-                    }),
-              },
-        Some(_) =>
-            Err
-              {
-                crate::provider_openai::message = "Invalid mistral-chat stream event";
-                problem:  "invalid-output";
-                status:  None;
-                code:  None; retry_after_ms:  None; body:  Some(payload); http:  None; cause:  None;
-              }),
-        },
-}}
-
-
-}}}}}}}
-pub fn finish_events<T0>(parser: T0) {
-  match parser.finish {
-  None =>
-      Err
-        {
-          crate::provider_openai::message = "Mistral Chat stream ended without finish_reason";
-          problem:  "incomplete-stream";
-          status:  None;
-          code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None;
-        },
-  Some(finish) =>
-      let events = Vec::new() ;
-      close_active parser events;
-      let events = crate::list::rev(events) /*RT-TODO append*/ + parser.completed_tools ;
-      let reason =
-        if
-          finish.reason = crate::turn::stop
-          && crate::list::exists
-               (match /*RT-TODO function*/ crate::turn::tool_call(_) -> true | _ -> false)
-               parser.completed_tools
-        { crate::turn::tool_calls
-        } else { finish.reason
-      ;
-      parser.finished = true;
-      Ok
-        (events
-        /*RT-TODO append*/ + [
-            crate::turn::finish
-              {
-                finish:  { finish /*RT-TODO with*/ reason },
-                usage:  parser.usage,
-                native:  None,
-              },
-          ]),
-}}
-
-
+pub fn event_error(message: String, _json: &crate::message::Json) -> Error {
+  Error {
+    message,
+    problem: "invalid-output".to_string(),
+    status: None,
+    code: None,
+    retry_after_ms: None,
+    body: None,
+    http: None,
+    cause: None,
+  }
 }
-pub fn step<T0, T1>(parser: T0, payload: T1) {
-  crate::turn::with_raw(parser.include_raw, payload, (step_inner parser payload))
-}
-
-
-pub fn parse_sse<T0, T1>(include_raw: T0, body: T1) {
-  let parser = create_parser ?include_raw () ;
-  let payloads =
-    crate::string::split_on_char('\n', body)
-    |> crate::list::filter_map((|line|)
-           let line = trim line ;
-           if starts_with "data:" line {
-             Some(trim (crate::string::sub(line, 5, (crate::string::length(line) - 5))))
-           } else { None)
-  ;
-  let /*RT-TODO rec*/ go acc = match arg0 {
-    Vec::new() => (
-        match finish_events parser {
-        Ok(events) => Ok(acc /*RT-TODO append*/ + events),
-        Err(e) => Err(e)),
+pub fn step_inner(
+  parser: &mut Parser,
+  payload: &str,
+) -> Result<Vec<crate::turn::Event>, Error> {
+  if payload == "[DONE]" {
+    return Ok(Vec::new());
+  }
+  let json = match crate::stream::json::parse_opt(payload) {
+    None => {
+      return Err(Error {
+        message: "Invalid mistral-chat stream event".to_string(),
+        problem: "unknown".to_string(),
+        status: None,
+        code: None,
+        retry_after_ms: None,
+        body: None,
+        http: None,
+        cause: None,
+      });
+    }
+    Some(json) => json,
+  };
+  match field("error", &json) {
+    Some(error_json @ crate::message::Json::Object(_)) => {
+      let message =
+        rt_option_value(string_field("message", &error_json), String::new());
+      let status = match field("code", &error_json) {
+        Some(crate::message::Json::Int(code)) => Some(code),
+        Some(crate::message::Json::Float(code)) => Some(code as i64),
+        _ => None,
+      };
+      Err(crate::provider_openai::classify(
+        message,
+        status,
+        None,
+        Some(payload.to_string()),
+        None,
+        None,
+        None,
+        None,
+      ))
+    }
+    Some(crate::message::Json::Null) | None => {
+      let usage = match map_usage(field("usage", &json)) {
+        usage @ Some(_) => usage,
+        None => parser.usage.clone(),
+      };
+      parser.usage = usage;
+      if parser.finish.is_some() {
+        if has_late_content(&json) {
+          return Err(event_error(
+            "Mistral Chat received content after the finish reason".to_string(),
+            &json,
+          ));
         }
-    [payload, rest @ ..] => (
-        match step parser payload {
-        Ok(events) => go (acc /*RT-TODO append*/ + events) rest,
-        Err(e) => Err(e)),
-}}
-  ;
-  go Vec::new() payloads
-}}
+        return Ok(Vec::new());
+      }
+      let choice = match field("choices", &json) {
+        Some(crate::message::Json::Array(choices)) if !choices.is_empty() => {
+          Some(choices[0].clone())
+        }
+        _ => None,
+      };
+      let mut events: Vec<crate::turn::Event> = Vec::new();
+      if let Some(choice) = &choice {
+        if let Some(delta) = field("delta", choice) {
+          match field("content", &delta) {
+            Some(crate::message::Json::Null) | None => {}
+            Some(content) => append_content(parser, &mut events, &content),
+          }
+          if let Some(crate::message::Json::Array(deltas)) =
+            field("tool_calls", &delta)
+          {
+            append_tools(parser, &mut events, deltas);
+          }
+        }
+      }
+      let raw_finish = match &choice {
+        Some(choice) => string_field("finish_reason", choice),
+        None => None,
+      };
+      match raw_finish {
+        None => Ok(events),
+        Some(raw) => {
+          let reason = map_finish_reason(&raw);
+          if reason == crate::turn::FinishReason::Error {
+            Err(Error {
+              message: format!("Mistral Chat stopped with {}", raw),
+              problem: if raw == "network_error" {
+                "internal".to_string()
+              } else {
+                "unknown".to_string()
+              },
+              status: None,
+              code: None,
+              retry_after_ms: None,
+              body: None,
+              http: None,
+              cause: None,
+            })
+          } else {
+            let incomplete = reason == crate::turn::FinishReason::Length
+              || reason == crate::turn::FinishReason::Content_filter;
+            if !incomplete && !parser.pending_tools.is_empty() {
+              Err(event_error(
+                "Mistral Chat tool call delta is missing a name".to_string(),
+                &json,
+              ))
+            } else {
+              if !incomplete && !parser.tools.is_empty() {
+                let mut ordered: Vec<(ToolKey, PendingTool)> =
+                  parser.tools.iter().rev().cloned().collect();
+                ordered.sort_by(|(a, _), (b, _)| match (a, b) {
+                  (ToolKey::Index(x), ToolKey::Index(y)) => x.cmp(y),
+                  _ => std::cmp::Ordering::Equal,
+                });
+                parser.completed_tools = ordered
+                  .iter()
+                  .flat_map(|(_, tool)| finish_tool_events(tool))
+                  .collect();
+                parser.tools = Vec::new();
+              }
+              parser.finish = Some(crate::turn::FinishDetails {
+                reason,
+                detail: None,
+                raw: Some(raw),
+              });
+              Ok(events)
+            }
+          }
+        }
+      }
+    }
+    Some(_) => Err(Error {
+      message: "Invalid mistral-chat stream event".to_string(),
+      problem: "invalid-output".to_string(),
+      status: None,
+      code: None,
+      retry_after_ms: None,
+      body: Some(payload.to_string()),
+      http: None,
+      cause: None,
+    }),
+  }
+}
+pub fn finish_events(
+  parser: &mut Parser,
+) -> Result<Vec<crate::turn::Event>, Error> {
+  match parser.finish.clone() {
+    None => Err(Error {
+      message: "Mistral Chat stream ended without finish_reason".to_string(),
+      problem: "incomplete-stream".to_string(),
+      status: None,
+      code: None,
+      retry_after_ms: None,
+      body: None,
+      http: None,
+      cause: None,
+    }),
+    Some(finish) => {
+      let mut events: Vec<crate::turn::Event> = Vec::new();
+      close_active(parser, &mut events);
+      events.extend(parser.completed_tools.clone());
+      let reason = if finish.reason == crate::turn::FinishReason::Stop
+        && parser
+          .completed_tools
+          .iter()
+          .any(|event| matches!(event, crate::turn::Event::Tool_call { .. }))
+      {
+        crate::turn::FinishReason::Tool_calls
+      } else {
+        finish.reason
+      };
+      parser.finished = true;
+      events.push(crate::turn::Event::Finish {
+        finish: crate::turn::FinishDetails { reason, ..finish },
+        usage: parser.usage.clone(),
+        native: None,
+      });
+      Ok(events)
+    }
+  }
+}
+pub fn step(
+  parser: &mut Parser,
+  payload: &str,
+) -> Result<Vec<crate::turn::Event>, Error> {
+  // Turn.with_raw: includeRaw emits the raw frame before the events
+  // parsed from it.
+  let result = step_inner(parser, payload);
+  match result {
+    Ok(events) if parser.include_raw => {
+      let mut out = vec![crate::turn::raw_of_payload(payload.to_string())];
+      out.extend(events);
+      Ok(out)
+    }
+    result => result,
+  }
+}
+pub fn parse_sse(
+  include_raw: Option<bool>,
+  body: &str,
+) -> Result<Vec<crate::turn::Event>, Error> {
+  let mut parser = create_parser(rt_option_value(include_raw, false));
+  let payloads: Vec<String> = body
+    .split('\n')
+    .filter_map(|line| {
+      let line = trim(line);
+      if starts_with("data:", &line) {
+        Some(trim(&line[5..]))
+      } else {
+        None
+      }
+    })
+    .collect();
+  let mut acc: Vec<crate::turn::Event> = Vec::new();
+  for payload in payloads {
+    acc.extend(step(&mut parser, &payload)?);
+  }
+  acc.extend(finish_events(&mut parser)?);
+  Ok(acc)
+}

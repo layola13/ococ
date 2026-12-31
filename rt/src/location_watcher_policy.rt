@@ -7,63 +7,93 @@
 // reentrant transform inside an earlier listener reaches later
 // ones with the latest value. Batched registrations/disposals are
 // read before notifying (State.batch).
+// OCaml refs become Arc<Mutex<_>> so the editor/notify/dispose
+// closures share them, as the original ref cells do.
+#[derive(Clone, Drop)]
 pub struct Editor {
-  pub add: std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync>,
-  pub list: std::sync::Arc<dyn Fn(()) -> Vec<String> + Send + Sync>,
+  pub add: std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync + Drop>,
+  pub list: std::sync::Arc<dyn Fn(()) -> Vec<String> + Send + Sync + Drop>,
 }
 
+pub type IgnoreRef = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+pub type Listener = std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync + Drop>;
+
+#[derive(Clone, Drop)]
 pub struct LocationWatcherPolicy {
-  pub state: crate::plugin_transform::state::State<Box<Vec<String>>, Editor>,
-  pub listeners: Box<Vec<std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync>>>,
+  pub state: crate::plugin_transform::state::State<IgnoreRef, Editor>,
+  pub listeners: std::sync::Arc<std::sync::Mutex<Vec<Listener>>>,
 }
 
-pub fn current<Arg0>(policy: Arg0){
-  *(crate::plugin_transform::state::get(policy.state))
+pub fn current(policy: LocationWatcherPolicy) -> Vec<String> {
+  crate::plugin_transform::state::get(policy.state.clone()).lock().clone()
 }
 
-pub fn create() {
-  let listeners = Box::new(vec![]);
-  let self = Box::new(None);
-  let state =
-    crate::plugin_transform::state::create("location-watcher-policy",
-               (|| Box::new(vec![])),
-              (|ignore|
-        Editor {
-          add: (|patterns| *ignore = *ignore + patterns),
-          list: (|| *ignore)
+pub fn create() -> LocationWatcherPolicy {
+  let listeners: std::sync::Arc<std::sync::Mutex<Vec<Listener>>> =
+    std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+  let self_ref: std::sync::Arc<std::sync::Mutex<Option<LocationWatcherPolicy>>> =
+    std::sync::Arc::new(std::sync::Mutex::new(None));
+  let listeners_notify = listeners.clone();
+  let self_notify = self_ref.clone();
+  let state = crate::plugin_transform::state::create(
+    "location-watcher-policy",
+    || -> IgnoreRef { std::sync::Arc::new(std::sync::Mutex::new(vec![])) },
+    |ignore: IgnoreRef| {
+      let ignore_add = ignore.clone();
+      let ignore_list = ignore.clone();
+      Editor {
+        add: std::sync::Arc::new(move |patterns: Vec<String>| {
+          ignore_add.lock().extend(patterns);
         }),
-              (|_arg1|
-// Read per listener, as the original notify does.
-        match *self {
-          None => { ()
-        } Some(policy) => {
-            list::iter(
-              (|listener| listener((current(policy)))),
-              *listeners) } }),
-      ())
-  ;
+        list: std::sync::Arc::new(move |_: ()| ignore_list.lock().clone()),
+      }
+    },
+    move |_state: IgnoreRef| {
+      // Read per listener, as the original notify does.
+      let policy = self_notify.lock().clone();
+      if let Some(policy) = policy {
+        let current_listeners = listeners_notify.lock().clone();
+        for listener in current_listeners {
+          listener(current(policy.clone()));
+        }
+      }
+    },
+    (),
+  );
   let policy = LocationWatcherPolicy { state: state, listeners: listeners };
-  *self = Some(policy);
+  *self_ref.lock() = Some(policy.clone());
   policy
 }
 
-pub fn transform<Arg0, Arg1>(policy: Arg0, update: Arg1){
+pub fn transform(
+  policy: LocationWatcherPolicy,
+  update: std::sync::Arc<dyn Fn(Editor) -> () + Send + Sync + Drop>,
+) {
   crate::plugin_transform::state::transform(policy.state, update)
 }
 
-pub fn reload<Arg0>(policy: Arg0){
+pub fn reload(policy: LocationWatcherPolicy) {
   crate::plugin_transform::state::reload(policy.state)
 }
 
 // observe returns its dispose, the Scope finalizer of the
-// original.
-pub fn observe<Arg0, Arg1>(policy: Arg0, listener: Arg1){
-  let active = Box::new(true);
-  *policy.listeners = *(policy.listeners) + vec![listener];
-  ||
-  if *active { {
-    *active = false;
-    *policy.listeners =
-      list::filter((|other| other != listener), *(policy.listeners))
-  } }
+// original. Listener identity is Arc pointer equality, matching
+// OCaml physical inequality (!=) in the original filter.
+pub fn observe(
+  policy: LocationWatcherPolicy,
+  listener: Listener,
+) -> std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop> {
+  let active = std::sync::Arc::new(std::sync::Mutex::new(true));
+  policy.listeners.lock().push(listener.clone());
+  let listeners = policy.listeners.clone();
+  std::sync::Arc::new(move |_: ()| {
+    let mut active_guard = active.lock();
+    if *active_guard {
+      *active_guard = false;
+      drop(active_guard);
+      listeners
+        .lock()
+        .retain(|other| !std::sync::Arc::ptr_eq(other, &listener));
+    }
+  })
 }

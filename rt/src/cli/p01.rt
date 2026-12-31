@@ -13,11 +13,11 @@ pub type RtAny = String;
    OPENCODE_VERSION env vars do not change it (verified against
    the original binary: --version stays opencode v2.6.6). */
 // RT-TODO: tuple pattern binding split
-pub fn app_channel() -> RtAny {
-     crate::cli_wire::release_identity ()
+pub fn app_channel() -> String {
+     crate::cli_wire::release_identity().0
 }
-pub fn version() -> RtAny {
-     crate::cli_wire::release_identity ()
+pub fn version() -> String {
+     crate::cli_wire::release_identity().1
 }
 
 /* The real OAuth refresh transport for MCP registries: one form
@@ -25,917 +25,863 @@ pub fn version() -> RtAny {
    extra headers (the serverRtAny configured headers when the
    token endpoint shares its origin, computed by the wiring). */
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn mcp_refresh_send(request: Oauth_refreshToken_request) -> RtAny {
+pub fn mcp_refresh_send(request: crate::oauth_refresh::TokenRequest) -> Result<(i64, String), String> {
       match
-        crate::mcp_remote::http_request method_name: "POST" url: request.url
-          headers: 
-            (("Content-Type", request.content_type)
-            :: ("Accept", "application/json")
-            :: request.headers)
-          body: request.body timeout_ms: 30_000 ()
-      with
-      | Ok response -> Ok (response.status, response.body)
-      | Error error -> Error ( crate_::mcp_remote::error_to_string error)
+        crate::mcp_remote::http_request("POST", request.url, (rt_cons(rt_cons(("Content-Type", request.content_type), ("Accept", "application/json")), request.headers)), request.body, 30_000, ())
+      {
+       Ok(response) => ( Ok((response.status, response.body))
+      ),  Err(error) => ( Err( crate::mcp_remote::error_to_string(error))
+) } }
+
+pub fn global_flags() -> String {
+      rt_string_concat("\n", vec![
+          "GLOBAL FLAGS".to_string(),
+          "  --help, -h                                                          Show help information".to_string(),
+          "  --version, -v                                                       Show version information".to_string(),
+          "  --wizard                                                            Start wizard mode for a command".to_string(),
+          "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)".to_string(),
+          "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)".to_string(),
+          "  --print-logs                                                        Print logs to stderr (server logs require --standalone)".to_string(),
+          "  --proxy [url]                                                       Use a proxy: explicit URL, or bare for local sing-box (opencode-fast addition, not in original opencode)".to_string(),
+          "  --clean-codex                                                       Back up legacy codex plugin state (codex-skin.json, plugin/codex-skin) and exit (opencode-fast addition)".to_string()
+        ])
 }
 
-pub fn global_flags() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "GLOBAL FLAGS";
-          "  --help, -h                                                          Show help information";
-          "  --version, -v                                                       Show version information";
-          "  --wizard                                                            Start wizard mode for a command";
-          "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
-          "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
-          "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
-          "  --proxy [url]                                                       Use a proxy: explicit URL, or bare for local sing-box (opencode-fast addition, not in original opencode)";
-          "  --clean-codex                                                       Back up legacy codex plugin state (codex-skin.json, plugin/codex-skin) and exit (opencode-fast addition)";
-        ]
+pub fn server_global_flags() -> String {
+      rt_cat(rt_cat(global_flags(), "\n"), rt_string_concat("\n", vec![
+            "  --standalone                                                        Run with a private server instead of the background service".to_string(),
+            "  --server string                                                     Connect to a server URL instead of the background service".to_string()
+          ]))
 }
 
-pub fn server_global_flags() -> RtAny {
-      global_flags
-      + "\n"
-      + rt_string_concat "\n"
-          [
-            "  --standalone                                                        Run with a private server instead of the background service";
-            "  --server string                                                     Connect to a server URL instead of the background service";
-          ]
+pub fn root_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  OpenCode command line interface (opencode-fast 0.1.249)".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode <subcommand> [flags] [<directory>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  directory string    Directory to start OpenCode in (optional)".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --standalone            Run with a private server instead of the background service".to_string(),
+          "  --server string         Connect to a server URL instead of the background service".to_string(),
+          "  --auto                  Auto-approve permissions that are not explicitly denied".to_string(),
+          "  --continue, -c          Continue the last session".to_string(),
+          "  --session, -s string    Session ID to continue, or to create if it does not exist".to_string(),
+          "  --prompt, -p string     Prompt to use".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  upgrade, update    Upgrade OpenCode to the latest or a specific version".to_string(),
+          "  uninstall          Uninstall OpenCode, keeping session data, configuration, and state".to_string(),
+          "  acp                Start an Agent Client Protocol server".to_string(),
+          "  api                Make a request to the running server".to_string(),
+          "  debug              Debugging and troubleshooting tools".to_string(),
+          "  auth               manage integrations and credentials".to_string(),
+          "  mcp                Manage MCP (Model Context Protocol) servers".to_string(),
+          "  plugin             Manage plugins".to_string(),
+          "  models             List all available models".to_string(),
+          "  stats              Show shareable usage statistics".to_string(),
+          "  mini               Start the minimal interactive interface".to_string(),
+          "  run                Run OpenCode with a message".to_string(),
+          "  session            Manage sessions".to_string(),
+          "  service            Manage the background server".to_string(),
+          "  reload             Reload configuration".to_string(),
+          "  machine            Manage remote machines".to_string(),
+          "  pair               Print one-time links to connect a browser or app".to_string(),
+          "  serve              Start the v2 API and web server".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn root_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  OpenCode command line interface (opencode-fast 0.1.249)";
-          "";
-          "USAGE";
-          "  opencode <subcommand> [flags] [<directory>]";
-          "";
-          "ARGUMENTS";
-          "  directory string    Directory to start OpenCode in (optional)";
-          "";
-          "FLAGS";
-          "  --standalone            Run with a private server instead of the background service";
-          "  --server string         Connect to a server URL instead of the background service";
-          "  --auto                  Auto-approve permissions that are not explicitly denied";
-          "  --continue, -c          Continue the last session";
-          "  --session, -s string    Session ID to continue, or to create if it does not exist";
-          "  --prompt, -p string     Prompt to use";
-          "";
-          global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  upgrade, update    Upgrade OpenCode to the latest or a specific version";
-          "  uninstall          Uninstall OpenCode, keeping session data, configuration, and state";
-          "  acp                Start an Agent Client Protocol server";
-          "  api                Make a request to the running server";
-          "  debug              Debugging and troubleshooting tools";
-          "  auth               manage integrations and credentials";
-          "  mcp                Manage MCP (Model Context Protocol) servers";
-          "  plugin             Manage plugins";
-          "  models             List all available models";
-          "  stats              Show shareable usage statistics";
-          "  mini               Start the minimal interactive interface";
-          "  run                Run OpenCode with a message";
-          "  session            Manage sessions";
-          "  service            Manage the background server";
-          "  reload             Reload configuration";
-          "  machine            Manage remote machines";
-          "  pair               Print one-time links to connect a browser or app";
-          "  serve              Start the v2 API and web server";
-          "";
-        ]
+pub fn run_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Run OpenCode with a message".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode run [flags] [<message...>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  message... string    Message to send (optional)".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --continue, -c            Continue the last session".to_string(),
+          "  --session, -s string      Session ID to continue, or to create if it does not exist".to_string(),
+          "  --fork                    Fork the session before continuing".to_string(),
+          "  --worktree, -w [=name]    Start a new session in a new git worktree, optionally with this name".to_string(),
+          "  --model, -m string        Model to use in the format provider/model#variant".to_string(),
+          "  --agent string            Agent to use".to_string(),
+          "  --format choice           Output format (choices: default, json)".to_string(),
+          "  --file, -f string         File to attach to the message".to_string(),
+          "  --title string            Session title".to_string(),
+          "  --archived                Create the session archived so it stays out of session lists (useful for scripted or CI runs)".to_string(),
+          "  --thinking                Show thinking blocks".to_string(),
+          "  --auto                    Auto-approve permissions that are not explicitly denied".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn run_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Run OpenCode with a message";
-          "";
-          "USAGE";
-          "  opencode run [flags] [<message...>]";
-          "";
-          "ARGUMENTS";
-          "  message... string    Message to send (optional)";
-          "";
-          "FLAGS";
-          "  --continue, -c            Continue the last session";
-          "  --session, -s string      Session ID to continue, or to create if it does not exist";
-          "  --fork                    Fork the session before continuing";
-          "  --worktree, -w [=name]    Start a new session in a new git worktree, optionally with this name";
-          "  --model, -m string        Model to use in the format provider/model#variant";
-          "  --agent string            Agent to use";
-          "  --format choice           Output format (choices: default, json)";
-          "  --file, -f string         File to attach to the message";
-          "  --title string            Session title";
-          "  --archived                Create the session archived so it stays out of session lists (useful for scripted or CI runs)";
-          "  --thinking                Show thinking blocks";
-          "  --auto                    Auto-approve permissions that are not explicitly denied";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn mini_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Start the minimal interactive interface".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode mini [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --continue, -c            Continue the last session".to_string(),
+          "  --session, -s string      Session ID to continue, or to create if it does not exist".to_string(),
+          "  --fork                    Fork the session when continuing".to_string(),
+          "  --replay                  Restore session history on resume and resize (disable with --no-replay)".to_string(),
+          "  --replay-limit integer    Limit replay to the newest N messages (default: 200)".to_string(),
+          "  --model, -m string        Model to use in the format provider/model".to_string(),
+          "  --agent string            Agent to use".to_string(),
+          "  --prompt, -p string       Prompt to use".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn mini_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Start the minimal interactive interface";
-          "";
-          "USAGE";
-          "  opencode mini [flags]";
-          "";
-          "FLAGS";
-          "  --continue, -c            Continue the last session";
-          "  --session, -s string      Session ID to continue, or to create if it does not exist";
-          "  --fork                    Fork the session when continuing";
-          "  --replay                  Restore session history on resume and resize (disable with --no-replay)";
-          "  --replay-limit integer    Limit replay to the newest N messages (default: 200)";
-          "  --model, -m string        Model to use in the format provider/model";
-          "  --agent string            Agent to use";
-          "  --prompt, -p string       Prompt to use";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn debug_paths_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Show global paths (data, config, cache, state)".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode debug paths [flags] [<name>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  name choice    Print only one path: db, home, data, config, cache, state, tmp, bin, log, repos (optional)".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn debug_paths_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Show global paths (data, config, cache, state)";
-          "";
-          "USAGE";
-          "  opencode debug paths [flags] [<name>]";
-          "";
-          "ARGUMENTS";
-          "  name choice    Print only one path: db, home, data, config, cache, state, tmp, bin, log, repos (optional)";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn auth_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  manage integrations and credentials".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode auth <subcommand> [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  Vec<list> integrations and credentials".to_string(),
+          "  login     connect an integration".to_string(),
+          "  logout    log out of a saved account".to_string(),
+          "  export    print stored credentials, including secrets, as JSON".to_string(),
+          "  import    import credentials exported by auth export".to_string(),
+          "  switch    switch the active account for an integration".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn auth_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  manage integrations and credentials";
-          "";
-          "USAGE";
-          "  opencode auth <subcommand> [flags]";
-          "";
-          server_global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  Vec<list> integrations and credentials";
-          "  login     connect an integration";
-          "  logout    log out of a saved account";
-          "  export    print stored credentials, including secrets, as JSON";
-          "  import    import credentials exported by auth export";
-          "  switch    switch the active account for an integration";
-          "";
-        ]
+pub fn auth_list_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  list integrations and credentials".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode Vec<auth> [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --format choice    Output format (choices: default, json)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn auth_list_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  list integrations and credentials";
-          "";
-          "USAGE";
-          "  opencode Vec<auth> [flags]";
-          "";
-          "FLAGS";
-          "  --format choice    Output format (choices: default, json)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn models_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  List all available models".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode models [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn models_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  List all available models";
-          "";
-          "USAGE";
-          "  opencode models [flags]";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn session_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Manage sessions".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode session <subcommand> [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  list      List top-level sessions in the current project, newest first".to_string(),
+          "  delete    Delete a session and its child sessions".to_string(),
+          "  export    Export session data as JSON".to_string(),
+          "  import    Import session data from a JSON file or URL".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn session_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Manage sessions";
-          "";
-          "USAGE";
-          "  opencode session <subcommand> [flags]";
-          "";
-          server_global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  list      List top-level sessions in the current project, newest first";
-          "  delete    Delete a session and its child sessions";
-          "  export    Export session data as JSON";
-          "  import    Import session data from a JSON file or URL";
-          "";
-        ]
+pub fn session_list_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  List top-level sessions in the current project, newest first".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode Vec<session> [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --max-count, -n integer    Limit to N most recent sessions (default: 100)".to_string(),
+          "  --format choice            Output format (choices: table, json)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn session_list_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  List top-level sessions in the current project, newest first";
-          "";
-          "USAGE";
-          "  opencode Vec<session> [flags]";
-          "";
-          "FLAGS";
-          "  --max-count, -n integer    Limit to N most recent sessions (default: 100)";
-          "  --format choice            Output format (choices: table, json)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn session_delete_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Delete a session and its child sessions".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode session delete [flags] <sessionID>".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  sessionID string    Session ID to delete".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn session_delete_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Delete a session and its child sessions";
-          "";
-          "USAGE";
-          "  opencode session delete [flags] <sessionID>";
-          "";
-          "ARGUMENTS";
-          "  sessionID string    Session ID to delete";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn session_export_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Export session data as JSON".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode session export [flags] [<session>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  session string    Session ID to export (optional)".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --sanitize    Redact sensitive transcript and file data".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn session_export_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Export session data as JSON";
-          "";
-          "USAGE";
-          "  opencode session export [flags] [<session>]";
-          "";
-          "ARGUMENTS";
-          "  session string    Session ID to export (optional)";
-          "";
-          "FLAGS";
-          "  --sanitize    Redact sensitive transcript and file data";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn session_import_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Import session data from a JSON file or URL".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode session import [flags] <file>".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  file string    JSON file or URL to import".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --directory string    Directory in which to import the session".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn session_import_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Import session data from a JSON file or URL";
-          "";
-          "USAGE";
-          "  opencode session import [flags] <file>";
-          "";
-          "ARGUMENTS";
-          "  file string    JSON file or URL to import";
-          "";
-          "FLAGS";
-          "  --directory string    Directory in which to import the session";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn debug_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Debugging and troubleshooting tools".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode debug <subcommand> [flags]".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  agents       List all agents".to_string(),
+          "  config       List configuration sources".to_string(),
+          "  heap-dump    Write a heap snapshot of the running server and print its path".to_string(),
+          "  paths        Show global paths (data, config, cache, state)".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn debug_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Debugging and troubleshooting tools";
-          "";
-          "USAGE";
-          "  opencode debug <subcommand> [flags]";
-          "";
-          global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  agents       List all agents";
-          "  config       List configuration sources";
-          "  heap-dump    Write a heap snapshot of the running server and print its path";
-          "  paths        Show global paths (data, config, cache, state)";
-          "";
-        ]
+pub fn acp_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Start an Agent Client Protocol server".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode acp [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --login    Run auth login instead of starting the server".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn acp_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Start an Agent Client Protocol server";
-          "";
-          "USAGE";
-          "  opencode acp [flags]";
-          "";
-          "FLAGS";
-          "  --login    Run auth login instead of starting the server";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn stats_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Show shareable usage statistics".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode stats [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --days integer      Show the last N days; 0 means today".to_string(),
+          "  --year integer      Show a calendar year".to_string(),
+          "  --all               Show lifetime statistics".to_string(),
+          "  --project string    Filter by project ID, or use \".\" for the current project".to_string(),
+          "  --models            Show model usage".to_string(),
+          "  --tools             Show tool reliability".to_string(),
+          "  --cost              Show cost and token details".to_string(),
+          "  --full              Show every detailed section".to_string(),
+          "  --limit integer     Number of rows in detailed sections".to_string(),
+          "  --json              Output statistics as JSON".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn stats_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Show shareable usage statistics";
-          "";
-          "USAGE";
-          "  opencode stats [flags]";
-          "";
-          "FLAGS";
-          "  --days integer      Show the last N days; 0 means today";
-          "  --year integer      Show a calendar year";
-          "  --all               Show lifetime statistics";
-          "  --project string    Filter by project ID, or use \".\" for the current project";
-          "  --models            Show model usage";
-          "  --tools             Show tool reliability";
-          "  --cost              Show cost and token details";
-          "  --full              Show every detailed section";
-          "  --limit integer     Number of rows in detailed sections";
-          "  --json              Output statistics as JSON";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn debug_agents_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  List all agents".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode debug agents [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn debug_agents_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  List all agents";
-          "";
-          "USAGE";
-          "  opencode debug agents [flags]";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn debug_config_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  List configuration sources".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode debug config [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn debug_config_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  List configuration sources";
-          "";
-          "USAGE";
-          "  opencode debug config [flags]";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn debug_heap_dump_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Write a heap snapshot of the running server and print its path".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode debug heap-dump [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --directory string    Directory to write the snapshot into instead of the serverRtAny log directory".to_string(),
+          "".to_string(),
+          global_flags(),
+          "  --server string                                                     Connect to a server URL instead of the background service".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn debug_heap_dump_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Write a heap snapshot of the running server and print its path";
-          "";
-          "USAGE";
-          "  opencode debug heap-dump [flags]";
-          "";
-          "FLAGS";
-          "  --directory string    Directory to write the snapshot into instead of the serverRtAny log directory";
-          "";
-          global_flags;
-          "  --server string                                                     Connect to a server URL instead of the background service";
-          "";
-        ]
+pub fn service_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Manage the background server".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode service <subcommand> [flags]".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  start      Start the background server".to_string(),
+          "  restart    Restart the background server".to_string(),
+          "  status     Show background server status".to_string(),
+          "  stop       Stop the background server".to_string(),
+          "  get        Get service configuration".to_string(),
+          "  set        Set service configuration".to_string(),
+          "  unset      Unset service configuration".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn service_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Manage the background server";
-          "";
-          "USAGE";
-          "  opencode service <subcommand> [flags]";
-          "";
-          global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  start      Start the background server";
-          "  restart    Restart the background server";
-          "  status     Show background server status";
-          "  stop       Stop the background server";
-          "  get        Get service configuration";
-          "  set        Set service configuration";
-          "  unset      Unset service configuration";
-          "";
-        ]
+pub fn service_simple_help(description: RtAny, name: &str) -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  ".to_string() + description,
+          "".to_string(),
+          "USAGE".to_string(),
+          rt_cat("  opencode service ", rt_cat(name, " [flags]").to_string()),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn service_simple_help(description: RtAny, name: RtAny) -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  " + description;
-          "";
-          "USAGE";
-          "  opencode service " + name + " [flags]";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn service_get_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Get service configuration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode service get [flags] [<key>] [<name>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  key string     Service setting or env (optional)".to_string(),
+          "  name string    Environment variable name (optional)".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn service_get_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Get service configuration";
-          "";
-          "USAGE";
-          "  opencode service get [flags] [<key>] [<name>]";
-          "";
-          "ARGUMENTS";
-          "  key string     Service setting or env (optional)";
-          "  name string    Environment variable name (optional)";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn service_set_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Set service configuration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode service set [flags] <key> <value> [<env-value>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  key string          Service setting or env".to_string(),
+          "  value string        Setting value or environment variable name".to_string(),
+          "  env-value string    Environment variable value (optional)".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn service_set_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Set service configuration";
-          "";
-          "USAGE";
-          "  opencode service set [flags] <key> <value> [<env-value>]";
-          "";
-          "ARGUMENTS";
-          "  key string          Service setting or env";
-          "  value string        Setting value or environment variable name";
-          "  env-value string    Environment variable value (optional)";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn service_unset_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Unset service configuration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode service unset [flags] <key> [<name>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  key string     Service setting or env".to_string(),
+          "  name string    Environment variable name (optional)".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn service_unset_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Unset service configuration";
-          "";
-          "USAGE";
-          "  opencode service unset [flags] <key> [<name>]";
-          "";
-          "ARGUMENTS";
-          "  key string     Service setting or env";
-          "  name string    Environment variable name (optional)";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn serve_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Start the v2 API and web server".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode serve [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --hostname string    ".to_string(),
+          "  --port integer       ".to_string(),
+          "  --cors string        Additional allowed CORS origin (repeat for multiple origins)".to_string(),
+          "  --service            ".to_string(),
+          "  --stdio              ".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn serve_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Start the v2 API and web server";
-          "";
-          "USAGE";
-          "  opencode serve [flags]";
-          "";
-          "FLAGS";
-          "  --hostname string    ";
-          "  --port integer       ";
-          "  --cors string        Additional allowed CORS origin (repeat for multiple origins)";
-          "  --service            ";
-          "  --stdio              ";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn mcp_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Manage MCP (Model Context Protocol) servers".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode mcp <subcommand> [flags]".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  list      List configured MCP servers and their status".to_string(),
+          "  add       Add an MCP server to your configuration".to_string(),
+          "  auth      Authenticate with an OAuth-capable remote MCP server".to_string(),
+          "  logout    Remove stored OAuth credentials for an MCP server".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn mcp_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Manage MCP (Model Context Protocol) servers";
-          "";
-          "USAGE";
-          "  opencode mcp <subcommand> [flags]";
-          "";
-          global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  list      List configured MCP servers and their status";
-          "  add       Add an MCP server to your configuration";
-          "  auth      Authenticate with an OAuth-capable remote MCP server";
-          "  logout    Remove stored OAuth credentials for an MCP server";
-          "";
-        ]
+pub fn mcp_list_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  List configured MCP servers and their status".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode Vec<mcp> [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn mcp_list_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  List configured MCP servers and their status";
-          "";
-          "USAGE";
-          "  opencode Vec<mcp> [flags]";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn mcp_add_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Add an MCP server to your configuration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode mcp add [flags] <name> [<command...>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  name string          Name of the MCP server".to_string(),
+          "  command... string    Command and arguments for a local server, passed after -- (optional)".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --url string          URL for a remote MCP server".to_string(),
+          "  --header key=value    HTTP header for a remote server, as name=value".to_string(),
+          "  --env key=value       Environment variable for a local server, as name=value".to_string(),
+          "  --global              Write to the global config instead of the project config".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn mcp_add_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Add an MCP server to your configuration";
-          "";
-          "USAGE";
-          "  opencode mcp add [flags] <name> [<command...>]";
-          "";
-          "ARGUMENTS";
-          "  name string          Name of the MCP server";
-          "  command... string    Command and arguments for a local server, passed after -- (optional)";
-          "";
-          "FLAGS";
-          "  --url string          URL for a remote MCP server";
-          "  --header key=value    HTTP header for a remote server, as name=value";
-          "  --env key=value       Environment variable for a local server, as name=value";
-          "  --global              Write to the global config instead of the project config";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn plugin_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Manage plugins".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode plugin <subcommand> [flags]".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  list      List plugins".to_string(),
+          "  add       Install a plugin and add it to the global configuration".to_string(),
+          "  check     Check package plugins for updates".to_string(),
+          "  update    Update package plugins".to_string(),
+          "  remove    Remove a plugin from global configuration".to_string(),
+          "".to_string()
+        ])
 }
 
-pub fn plugin_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Manage plugins";
-          "";
-          "USAGE";
-          "  opencode plugin <subcommand> [flags]";
-          "";
-          global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  list      List plugins";
-          "  add       Install a plugin and add it to the global configuration";
-          "  check     Check package plugins for updates";
-          "  update    Update package plugins";
-          "  remove    Remove a plugin from global configuration";
-          "";
-        ]
+pub fn plugin_list_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  List plugins".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode Vec<plugin> [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --builtin    Include built-in server plugins".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn plugin_list_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  List plugins";
-          "";
-          "USAGE";
-          "  opencode Vec<plugin> [flags]";
-          "";
-          "FLAGS";
-          "  --builtin    Include built-in server plugins";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn upgrade_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Upgrade OpenCode to the latest or a specific version".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode upgrade [flags] [<target>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  target string    Version to upgrade to (with or without a leading v) (optional)".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --method, -m choice    Installation method to use (choices: curl, npm, pnpm, bun, yarn, vp, brew, winget)".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn upgrade_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Upgrade OpenCode to the latest or a specific version";
-          "";
-          "USAGE";
-          "  opencode upgrade [flags] [<target>]";
-          "";
-          "ARGUMENTS";
-          "  target string    Version to upgrade to (with or without a leading v) (optional)";
-          "";
-          "FLAGS";
-          "  --method, -m choice    Installation method to use (choices: curl, npm, pnpm, bun, yarn, vp, brew, winget)";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn uninstall_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Uninstall OpenCode, keeping session data, configuration, and state".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode uninstall [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --dry-run      Show what would be removed without removing".to_string(),
+          "  --force, -f    Skip confirmation prompts".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn uninstall_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Uninstall OpenCode, keeping session data, configuration, and state";
-          "";
-          "USAGE";
-          "  opencode uninstall [flags]";
-          "";
-          "FLAGS";
-          "  --dry-run      Show what would be removed without removing";
-          "  --force, -f    Skip confirmation prompts";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn api_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Make a request to the running server".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode api [flags] <operation | method path...>".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  operation | method path... string OpenAPI operation ID, or an HTTP method followed by a path".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --data, -d string      Request body".to_string(),
+          "  --header, -H string    Request header in name:value form".to_string(),
+          "  --param key=value      OpenAPI path or query parameter".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn api_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Make a request to the running server";
-          "";
-          "USAGE";
-          "  opencode api [flags] <operation | method path...>";
-          "";
-          "ARGUMENTS";
-          "  operation | method path... string OpenAPI operation ID, or an HTTP method followed by a path";
-          "";
-          "FLAGS";
-          "  --data, -d string      Request body";
-          "  --header, -H string    Request header in name:value form";
-          "  --param key=value      OpenAPI path or query parameter";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn reload_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Reload configuration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode reload [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn reload_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Reload configuration";
-          "";
-          "USAGE";
-          "  opencode reload [flags]";
-          "";
-          server_global_flags;
-          "";
-        ]
-}
-
-pub fn machine_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Manage remote machines";
-          "";
-          "USAGE";
-          "  opencode machine <subcommand> [flags]";
-          "";
-          server_global_flags;
-          "";
-          "SUBCOMMANDS";
-          "  add       Add a machine and print a one-time join string";
-          "  list      List machines";
-          "  remove    Remove a machine";
-          "  update    Update a machineRtAny worker";
-          "";
-        ]
+pub fn machine_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Manage remote machines".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode machine <subcommand> [flags]".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string(),
+          "SUBCOMMANDS".to_string(),
+          "  add       Add a machine and print a one-time join string".to_string(),
+          "  list      List machines".to_string(),
+          "  remove    Remove a machine".to_string(),
+          "  update    Update a machineRtAny worker".to_string(),
+          "".to_string()
+        ])
 }
 
 // RT-TODO: compile-loop fix: extern
-pub fn pair_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Print one-time links to connect a browser or app";
-          "";
-          "USAGE";
-          "  opencode pair [flags]";
-          "";
-          "FLAGS";
-          "  --url string    Use an external HTTP(S) server URL in pairing links";
-          "  --remote        Pair through the OpenTunnel remote address, enabling remote access if needed (exposes the server to the internet)";
-          "  --yes, -y       Accept exposing the server to the internet when --remote enables remote access for the first time (required without an interactive terminal)";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn pair_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Print one-time links to connect a browser or app".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode pair [flags]".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --url string    Use an external HTTP(S) server URL in pairing links".to_string(),
+          "  --remote        Pair through the OpenTunnel remote address, enabling remote access if needed (exposes the server to the internet)".to_string(),
+          "  --yes, -y       Accept exposing the server to the internet when --remote enables remote access for the first time (required without an interactive terminal)".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn auth_login_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  connect an integration";
-          "";
-          "USAGE";
-          "  opencode auth login [flags] [<target>]";
-          "";
-          "ARGUMENTS";
-          "  target string    Integration ID, name, or well-known provider URL (optional)";
-          "";
-          "FLAGS";
-          "  --method string    Authentication method ID";
-          "  --answer string    Provider form answer (key=value; repeat for multiple fields)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn auth_login_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  connect an integration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode auth login [flags] [<target>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  target string    Integration ID, name, or well-known provider URL (optional)".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --method string    Authentication method ID".to_string(),
+          "  --answer string    Provider form answer (key=value; repeat for multiple fields)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn login_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Connect an integration (alias for auth login)";
-          "";
-          "USAGE";
-          "  opencode login [flags] [<target>]";
-          "";
-          "ARGUMENTS";
-          "  target string    Integration ID, name, or well-known provider URL (optional)";
-          "";
-          "FLAGS";
-          "  --method string    Authentication method ID";
-          "  --answer string    Provider form answer (key=value; repeat for multiple fields)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn login_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Connect an integration (alias for auth login)".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode login [flags] [<target>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  target string    Integration ID, name, or well-known provider URL (optional)".to_string(),
+          "".to_string(),
+          "FLAGS".to_string(),
+          "  --method string    Authentication method ID".to_string(),
+          "  --answer string    Provider form answer (key=value; repeat for multiple fields)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn auth_logout_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  log out of a saved account";
-          "";
-          "USAGE";
-          "  opencode auth logout [flags] [<target>] [<credential>]";
-          "";
-          "ARGUMENTS";
-          "  target string        Integration ID or name (optional)";
-          "  credential string    Credential ID or label (opens an account picker when omitted) (optional)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn auth_logout_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  log out of a saved account".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode auth logout [flags] [<target>] [<credential>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  target string        Integration ID or name (optional)".to_string(),
+          "  credential string    Credential ID or label (opens an account picker when omitted) (optional)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn auth_export_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  print stored credentials, including secrets, as JSON";
-          "";
-          "USAGE";
-          "  opencode auth export [flags] [<target>]";
-          "";
-          "ARGUMENTS";
-          "  target string    Integration ID or name (exports every integration when omitted) (optional)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn auth_export_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  print stored credentials, including secrets, as JSON".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode auth export [flags] [<target>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  target string    Integration ID or name (exports every integration when omitted) (optional)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn auth_import_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  import credentials exported by auth export";
-          "";
-          "USAGE";
-          "  opencode auth import [flags] [<file>]";
-          "";
-          "ARGUMENTS";
-          "  file string    JSON file to import (reads stdin when omitted) (optional)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn auth_import_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  import credentials exported by auth export".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode auth import [flags] [<file>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  file string    JSON file to import (reads stdin when omitted) (optional)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn auth_switch_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  switch the active account for an integration";
-          "";
-          "USAGE";
-          "  opencode auth switch [flags] [<target>] [<credential>]";
-          "";
-          "ARGUMENTS";
-          "  target string        Integration ID or name (optional)";
-          "  credential string    Credential ID or label (opens an account picker when omitted) (optional)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn auth_switch_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  switch the active account for an integration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode auth switch [flags] [<target>] [<credential>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  target string        Integration ID or name (optional)".to_string(),
+          "  credential string    Credential ID or label (opens an account picker when omitted) (optional)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn mcp_auth_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Authenticate with an OAuth-capable remote MCP server";
-          "";
-          "USAGE";
-          "  opencode mcp auth [flags] [<name>]";
-          "";
-          "ARGUMENTS";
-          "  name string    Name of the MCP server (optional)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn mcp_auth_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Authenticate with an OAuth-capable remote MCP server".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode mcp auth [flags] [<name>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  name string    Name of the MCP server (optional)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn mcp_logout_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Remove stored OAuth credentials for an MCP server";
-          "";
-          "USAGE";
-          "  opencode mcp logout [flags] <name>";
-          "";
-          "ARGUMENTS";
-          "  name string    Name of the MCP server";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn mcp_logout_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Remove stored OAuth credentials for an MCP server".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode mcp logout [flags] <name>".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  name string    Name of the MCP server".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn plugin_add_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Install a plugin and add it to the global configuration";
-          "";
-          "USAGE";
-          "  opencode plugin add [flags] <package>";
-          "";
-          "ARGUMENTS";
-          "  package string    npm registry or Git package specifier";
-          "";
-          global_flags;
-          "";
-        ]
+pub fn plugin_add_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Install a plugin and add it to the global configuration".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode plugin add [flags] <package>".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  package string    npm registry or Git package specifier".to_string(),
+          "".to_string(),
+          global_flags(),
+          "".to_string()
+        ])
 }
 
-pub fn plugin_check_help() -> RtAny {
-      rt_string_concat "\n"
-        [
-          "DESCRIPTION";
-          "  Check package plugins for updates";
-          "";
-          "USAGE";
-          "  opencode plugin check [flags] [<target>]";
-          "";
-          "ARGUMENTS";
-          "  target string    Configured package target (optional)";
-          "";
-          server_global_flags;
-          "";
-        ]
+pub fn plugin_check_help() -> String {
+      rt_string_concat("\n", vec![
+          "DESCRIPTION".to_string(),
+          "  Check package plugins for updates".to_string(),
+          "".to_string(),
+          "USAGE".to_string(),
+          "  opencode plugin check [flags] [<target>]".to_string(),
+          "".to_string(),
+          "ARGUMENTS".to_string(),
+          "  target string    Configured package target (optional)".to_string(),
+          "".to_string(),
+          server_global_flags(),
+          "".to_string()
+        ])
 }

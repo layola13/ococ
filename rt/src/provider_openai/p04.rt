@@ -1,0 +1,368 @@
+// Ported from lib/provider_openai.ml (ococ 0.1.249), part 4 of 4.
+use super::p01::*;
+use super::p05::*;
+use super::p02::*;
+
+pub fn body(request: &Request) -> Json {
+    let custom = custom_tools(&request.tools, &request.freeform_formats);
+    let replay = if !request.reasoning_replay {
+        // Route injects its own replay; keep the plain scalar.
+        ReasoningReplay {
+            metadata_key: request.metadata_key.clone(),
+            configured_field: Some("reasoning_content".to_string()),
+            require_reasoning: false,
+            openrouter: false,
+        }
+    } else {
+        let configured_field = match &request.reasoning_field {
+            Some(field) => Some(field.clone()),
+            None => {
+                if request.groq {
+                    Some("reasoning".to_string())
+                } else {
+                    None
+                }
+            }
+        };
+        let require_reasoning = match request.require_reasoning {
+            Some(value) => value,
+            None => {
+                // lowerMessages: compatibility.requireReasoning, else
+                // a configured field or a DeepSeek model/endpoint.
+                configured_field.is_some()
+                    || request.provider == "deepseek"
+                    || contains_sub(
+                        &request.base_url.to_ascii_lowercase(),
+                        "deepseek.com",
+                    )
+                    || contains_sub(
+                        &request.model.to_ascii_lowercase(),
+                        "deepseek",
+                    )
+            }
+        };
+        ReasoningReplay {
+            metadata_key: request.metadata_key.clone(),
+            configured_field,
+            require_reasoning: if request.groq
+                && request.require_reasoning.is_none()
+            {
+                false
+            } else {
+                require_reasoning
+            },
+            openrouter: request.openrouter,
+        }
+    };
+    let (message_markers, tool_markers) = cache_markers(request);
+    let lowered: Vec<(Message, Vec<Json>)> = request
+        .messages
+        .iter()
+        .enumerate()
+        .map(|(index, message)| {
+            let marker = message_markers
+                .iter()
+                .find(|(i, _)| *i == index as i64)
+                .and_then(|(_, marker)| marker.clone());
+            (
+                message.clone(),
+                if blank_assistant(message) {
+                    vec![]
+                } else {
+                    match message {
+                        Message::System_update(text)
+                            if request.system_updates =>
+                        {
+                            vec![obj(vec![
+                                ("role".to_string(), str("system")),
+                                (
+                                    "content".to_string(),
+                                    text_content(text, marker),
+                                ),
+                            ])]
+                        }
+                        _ => lower_messages_cached(
+                            &custom,
+                            request.groq,
+                            &replay,
+                            marker,
+                            message,
+                        ),
+                    }
+                },
+            )
+        })
+        .collect();
+    let mut fields = vec![
+        ("model".to_string(), str(request.model.clone())),
+        (
+            "messages".to_string(),
+            Json::Array(assemble_messages(request, lowered)),
+        ),
+    ];
+    if request.tools.is_empty() {
+        if has_tool_history(&request.messages) {
+            fields.push(("tools".to_string(), Json::Array(vec![])));
+        }
+    } else {
+        let tools: Vec<Json> = request
+            .tools
+            .iter()
+            .enumerate()
+            .map(|(index, tool)| {
+                // lowerTool: custom when freeform resolves,
+                // else the JSON function tool.
+                let mut lowered = match custom
+                    .iter()
+                    .find(|(name, _)| name == &tool.name)
+                {
+                    Some((_, custom)) => vec![
+                        ("type".to_string(), str("custom")),
+                        (
+                            "custom".to_string(),
+                            obj(vec![
+                                ("name".to_string(), str(tool.name.clone())),
+                                (
+                                    "description".to_string(),
+                                    str(crate::ai_freeform::description(
+                                        &crate::ai_freeform::Tool {
+                                            name: tool.name.clone(),
+                                            description: tool
+                                                .description
+                                                .clone(),
+                                            input_schema: json_of_message(
+                                                &tool.input_schema,
+                                            ),
+                                            freeform: tool.freeform.clone(),
+                                            native: tool.native.is_some(),
+                                        },
+                                        custom,
+                                    )),
+                                ),
+                                (
+                                    "format".to_string(),
+                                    match crate::ai_freeform::grammar(custom) {
+                                        Some((syntax, definition)) => {
+                                            obj(vec![
+                                                (
+                                                    "type".to_string(),
+                                                    str("grammar"),
+                                                ),
+                                                (
+                                                    "grammar".to_string(),
+                                                    obj(vec![
+                                                        (
+                                                            "syntax"
+                                                                .to_string(),
+                                                            str(syntax),
+                                                        ),
+                                                        (
+                                                            "definition"
+                                                                .to_string(),
+                                                            str(definition),
+                                                        ),
+                                                    ]),
+                                                ),
+                                            ])
+                                        }
+                                        None => obj(vec![(
+                                            "type".to_string(),
+                                            str("text"),
+                                        )]),
+                                    },
+                                ),
+                            ]),
+                        ),
+                    ],
+                    None => {
+                        let mut function_fields = vec![
+                            ("name".to_string(), str(tool.name.clone())),
+                            (
+                                "description".to_string(),
+                                str(tool.description.clone()),
+                            ),
+                            (
+                                "parameters".to_string(),
+                                tool.input_schema.clone(),
+                            ),
+                        ];
+                        if supports_strict_mode(request) && !request.groq {
+                            function_fields.push((
+                                "strict".to_string(),
+                                Json::Bool(false),
+                            ));
+                        }
+                        vec![
+                            ("type".to_string(), str("function")),
+                            ("function".to_string(), obj(function_fields)),
+                        ]
+                    }
+                };
+                if let Some(Some(marker)) =
+                    tool_markers.get(index).cloned()
+                {
+                    lowered
+                        .push(("cache_control".to_string(), marker));
+                }
+                obj(lowered)
+            })
+            .collect();
+        fields.push(("tools".to_string(), Json::Array(tools)));
+    }
+    // A forced name must be one of the request's tools
+    // (empty-tool-choice.test.ts); auto/none/required without
+    // active tools are omitted below.
+    if let Some(ToolChoice::Function(name)) = &request.tool_choice {
+        if !request.tools.iter().any(|tool| &tool.name == name) {
+            panic!(
+                "Tool choice names {:?}, which is not one of the request's tools",
+                name
+            );
+        }
+    }
+    if !request.tools.is_empty() {
+        if let Some(choice) = &request.tool_choice {
+            let value = match choice {
+                ToolChoice::Auto => str("auto"),
+                ToolChoice::None_choice => str("none"),
+                ToolChoice::Required => str("required"),
+                ToolChoice::Function(name) => {
+                    // lowerToolChoice: custom when the tool goes out
+                    // custom.
+                    if custom.iter().any(|(n, _)| n == name) {
+                        obj(vec![
+                            ("type".to_string(), str("custom")),
+                            (
+                                "custom".to_string(),
+                                obj(vec![(
+                                    "name".to_string(),
+                                    str(name.clone()),
+                                )]),
+                            ),
+                        ])
+                    } else {
+                        obj(vec![
+                            ("type".to_string(), str("function")),
+                            (
+                                "function".to_string(),
+                                obj(vec![(
+                                    "name".to_string(),
+                                    str(name.clone()),
+                                )]),
+                            ),
+                        ])
+                    }
+                }
+            };
+            fields.push(("tool_choice".to_string(), value));
+        }
+    }
+    fields.push(("stream".to_string(), Json::Bool(true)));
+    if request.stream_usage {
+        fields.push((
+            "stream_options".to_string(),
+            obj(vec![("include_usage".to_string(), Json::Bool(true))]),
+        ));
+    }
+    fields = opt_field(
+        max_tokens_field(request),
+        request.max_tokens.map(Json::Int),
+        fields,
+    );
+    let float_opt = |name: &str,
+                     value: Option<f64>,
+                     fields: Vec<(String, Json)>| {
+        opt_field(name, value.map(Json::Float), fields)
+    };
+    fields = float_opt("temperature", request.temperature, fields);
+    fields = float_opt("top_p", request.top_p, fields);
+    fields =
+        float_opt("frequency_penalty", request.frequency_penalty, fields);
+    fields = float_opt("presence_penalty", request.presence_penalty, fields);
+    fields = opt_field("seed", request.seed.map(Json::Int), fields);
+    fields = opt_field(
+        "stop",
+        request.stop.as_ref().map(|stops| {
+            Json::Array(
+                stops.iter().map(|s| str(s.clone())).collect(),
+            )
+        }),
+        fields,
+    );
+    fields = opt_field(
+        "reasoning_effort",
+        request.reasoning_effort.clone().map(str),
+        fields,
+    );
+    // lowerOptions: store explicit false only where supported;
+    // prompt_cache_key only when caller proved affinity support;
+    // parallel_tool_calls only with active tools.
+    if supports_store(request) {
+        fields.push((
+            "store".to_string(),
+            Json::Bool(request.store.unwrap_or(false)),
+        ));
+    }
+    fields = opt_field(
+        "prompt_cache_key",
+        request.prompt_cache_key.clone().map(str),
+        fields,
+    );
+    fields.extend(crate::ai_core::cache_policy::openai_ttl_fields(
+        &explicit_of_request(request),
+        request.cache.as_ref(),
+    ));
+    fields =
+        opt_field("verbosity", request.verbosity.clone().map(str), fields);
+    fields = opt_field(
+        "service_tier",
+        request.service_tier.clone().map(str),
+        fields,
+    );
+    if !request.tools.is_empty() {
+        fields = opt_field(
+            "parallel_tool_calls",
+            request.parallel_tool_calls.map(Json::Bool),
+            fields,
+        );
+    }
+    if request.groq {
+        let gpt_oss = contains_sub(
+            &request.model.to_ascii_lowercase(),
+            "gpt-oss",
+        );
+        let format = match &request.reasoning_format {
+            Some(value) => Some(value.clone()),
+            None => {
+                if request.include_reasoning.is_some() || gpt_oss {
+                    None
+                } else {
+                    Some("parsed".to_string())
+                }
+            }
+        };
+        fields = opt_field("reasoning_format", format.map(str), fields);
+        fields = opt_field(
+            "include_reasoning",
+            request.include_reasoning.map(Json::Bool),
+            fields,
+        );
+        fields = opt_field("user", request.user.clone().map(str), fields);
+    }
+    fields = opt_field(
+        "metadata",
+        request.metadata.as_ref().map(|pairs| {
+            obj(pairs
+                .iter()
+                .map(|(k, v)| (k.clone(), str(v.clone())))
+                .collect())
+        }),
+        fields,
+    );
+    fields = opt_field(
+        "safety_identifier",
+        request.safety_identifier.clone().map(str),
+        fields,
+    );
+    obj(fields)
+}

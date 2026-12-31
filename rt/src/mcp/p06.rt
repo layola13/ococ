@@ -1,427 +1,406 @@
-// Ported from lib/mcp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-
-
-// Anonymous-record variant payloads from lib/mcp.ml resource_content.
-pub struct ResourceText { pub uri: String, pub text: String, pub mime_type: Option<String>, pub meta: Option<crate::json::Json> }
-pub struct ResourceBlob { pub uri: String, pub blob: String, pub mime_type: Option<String>, pub meta: Option<crate::json::Json> }
-
-pub fn decode_resource_part<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => ({
-      let meta = match list_assoc_opt("_meta", fields) {
-        Some((meta @ crate::json::Object(_))) => Some(meta), _ => None
-      };
-      match string_field(fields, "uri") {
-        None => None, Some(uri) => (match string_field(fields, "text") {
-          Some(text) => Some((Resource_text(ResourceText {
-            uri, text, mime_type: string_field(fields, "mimeType"), meta
-          }))), None => (match string_field(fields, "blob") {
-            Some(blob) => Some((Resource_blob(ResourceBlob {
-              uri, blob, mime_type: string_field(fields, "mimeType"), meta
-            }))), None => None
-          })
+// Ported from lib/mcp.ml (ococ 0.1.249) — part 6: resource read,
+// MCP Events / Skills on a local connection.
+use std::collections::HashMap;
+use std::sync::Arc;
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use super::p04::*;
+use super::p05::*;
+use crate::json::Json;
+pub fn decode_resource_part(value: &Json) -> Option<ResourceContentPart> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let meta = match assoc(fields, "_meta") {
+        Some(value @ Json::Object(_)) => Some(value.clone()),
+        _ => None,
+    };
+    let uri = string_field(fields, "uri")?;
+    if let Some(text) = string_field(fields, "text") {
+        Some(ResourceContentPart::Resource_text {
+            uri, text, mime_type: string_field(fields, "mimeType"), meta,
         })
-      }
-    }), _ => None
-  }
-  /* resources/read; None when the server does not advertise
-     resources (client.ts readResource). */
-}
-
-pub fn read_resource<T0, T1, T2, T3, R>(elicitation: T0, timeout_ms: T1, client: T2, uri: T3) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  if (!(advertised(client, "resources"))) {
-    Ok(None)
-  } else {
-    match request_input(/*?elicitation*/ elicitation, client, /*~timeout_ms*/ timeout_ms, "resources/read",
-    (crate::json::Object(vec![("uri", crate::json::String(uri))]))) {
-      error @ Error(_) => error, Ok((crate::json::Object(fields))) => Ok((Some(ResourceContent {
-        server: client.name, uri, contents:(match list_assoc_opt("contents", fields) {
-          Some((crate::json::Array(items))) => list_filter_map(decode_resource_part, items), _ => vec![]
+    } else if let Some(blob) = string_field(fields, "blob") {
+        Some(ResourceContentPart::Resource_blob {
+            uri, blob, mime_type: string_field(fields, "mimeType"), meta,
         })
-      }))), Ok(_) => Ok((Some(ResourceContent {
-        server: client.name, uri, contents: vec![]
-      })))
+    } else {
+        None
     }
-  }
-  /* plugin/command.ts promptMessageText: text, or an embedded text
-     resource; binary resources and media have no text to send. */
 }
-
-pub fn prompt_message_text<T0, R>(content: T0) -> R /* RT-TODO: signature types */ {
-  match content {
-    crate::json::Object(fields) => (match string_field(fields, "type") {
-      Some("text") => option_value(/*~default*/ "", (string_field(fields, "text"))), Some("resource") => (match list_assoc_opt("resource",
-      fields) {
-        Some((crate::json::Object(resource))) => option_value(/*~default*/ "", (string_field(resource, "text"))),
-        _ => ""
-      }), _ => ""
-    }), _ => ""
-  }
-  /* ---------- MCP Events / Skills on a local connection ---------- */
+// resources/read; None when the server does not advertise
+// resources (client.ts readResource).
+pub fn read_resource(
+    elicitation: Option<Arc<ElicitationHandler>>, timeout_ms: i64,
+    client: &Client, uri: &str,
+) -> Result<Option<ResourceContent>, String> {
+    if !advertised(client, "resources") {
+        return Ok(None);
+    }
+    match request_input(
+        elicitation, client, timeout_ms, "resources/read",
+        &jobj(vec![("uri", jstr(uri))]),
+    ) {
+        Err(error) => Err(error),
+        Ok(Json::Object(fields)) => Ok(Some(ResourceContent {
+            server: client.name.clone(), uri: uri.to_string(),
+            contents: match assoc(&fields, "contents") {
+                Some(Json::Array(items)) => items.iter()
+                    .filter_map(decode_resource_part).collect(),
+                _ => Vec::new(),
+            },
+        })),
+        Ok(_) => Ok(Some(ResourceContent {
+            server: client.name.clone(), uri: uri.to_string(),
+            contents: Vec::new(),
+        })),
+    }
 }
-
-pub fn events_offered<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
-  ((client.declare_events &&client.modern) &&extension_offered(client.capabilities, events_extension))
-}
-
-pub fn skills_offered<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
-  ((client.declare_skills &&advertised(client, "resources")) &&extension_offered(client.capabilities, skills_extension))
-}
-
-pub fn events_list<T0, T1, R>(timeout_ms: T0, client: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  if (!(events_offered(client))) {
-    Error(((("MCP server " + client.name) + " offers no events")))
-  } else {
-    {
-      fn page(index, cursor, acc) -> crate::mcp::RtTodo {
-        if (index >= 100) {
-          Ok(acc)
-        } else {
-          {
-            let params = match cursor {
-              Some(cursor) => crate::json::Object(vec![("cursor", crate::json::String(cursor))]), None => crate::json::Object(vec![])
-            };
-            match request(client, /*~timeout_ms*/ timeout_ms, "events/list", params) {
-              error @ Error(_) => error, Ok((crate::json::Object(fields))) => {
-                let items = match list_assoc_opt("events", fields) {
-                  Some((crate::json::Array(items))) => items, _ => vec![]
-                };
-                {
-                  let acc = (acc + items);
-                  (match string_field(fields, "nextCursor") {
-                    Some(cursor) => page(((index + 1)), (Some(cursor)), acc), None => Ok(acc)
-                  })
+// plugin/command.ts promptMessageText: text, or an embedded text
+// resource; binary resources and media have no text to send.
+pub fn prompt_message_text(content: &Json) -> String {
+    match content {
+        Json::Object(fields) => match string_field(fields, "type").as_deref() {
+            Some("text") => string_field(fields, "text").unwrap_or_default(),
+            Some("resource") => match assoc(fields, "resource") {
+                Some(Json::Object(resource)) => {
+                    string_field(resource, "text").unwrap_or_default()
                 }
-              }, Ok(_) => Ok(acc)
-            }
-          }
-        }
-      }
-      match page(0, None, vec![]) {
-        error @ Error(_) => error, Ok(raw) => {
-          let known = std::collections::HashMap::with_capacity(8);
-          {
-            list_iter((|entry|{
-              match decode_event_type(entry) {
-                Some(event_type) => (match known_event_of(event_type) {
-                  Some(known_entry) => hashtbl_replace(known, event_type.name, known_entry), None => ()
-                }), None => ()
-              }
-            }), raw);
-            client.event_types = known;
-            Ok((rt_pipe(hashtbl_fold((|_, entry, acc|{
-              rt_cons(entry.event_type, acc) /* RT-TODO: cons */
-            }), known, vec![]), list_sort((|a, b|{
-              string_compare(a.name, b.name)
-            }))) /* RT-TODO: pipe */))
-          }
-        }
-      }
+                _ => String::new(),
+            },
+            _ => String::new(),
+        },
+        _ => String::new(),
     }
-  }
 }
-
-pub fn events_check<T0, T1, T2, T3, R>(timeout_ms: T0, client: T1, name: T2, arguments: T3) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
-    let known = match hashtbl_find_opt(client.event_types, name) {
-      known @ Some(_) => known, None => (match events_list(/*~timeout_ms*/ timeout_ms, client) {
-        Ok(_) => hashtbl_find_opt(client.event_types, name), Error(_) => None
-      })
+// ---------- MCP Events / Skills on a local connection ----------
+pub fn events_offered(client: &Client) -> bool {
+    client.declare_events.get() && client.modern.get()
+        && extension_offered(&client.capabilities.get(), events_extension)
+}
+pub fn skills_offered(client: &Client) -> bool {
+    client.declare_skills.get() && advertised(client, "resources")
+        && extension_offered(&client.capabilities.get(), skills_extension)
+}
+pub fn events_list(
+    timeout_ms: i64, client: &Client,
+) -> Result<Vec<EventType>, String> {
+    if !events_offered(client) {
+        return Err(format!("MCP server {} offers no events", client.name));
+    }
+    let mut raw: Vec<Json> = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..100 {
+        let params = match &cursor {
+            Some(cursor) => jobj(vec![("cursor", jstr(cursor))]),
+            None => Json::Object(Vec::new()),
+        };
+        match request(client, timeout_ms, "events/list", &params) {
+            Err(error) => return Err(error),
+            Ok(Json::Object(fields)) => {
+                if let Some(Json::Array(items)) = assoc(&fields, "events") {
+                    raw.extend(items.iter().cloned());
+                }
+                match string_field(&fields, "nextCursor") {
+                    Some(next) => cursor = Some(next),
+                    None => break,
+                }
+            }
+            Ok(_) => break,
+        }
+    }
+    let mut known: HashMap<String, KnownEvent> = HashMap::new();
+    for entry in &raw {
+        if let Some(event_type) = decode_event_type(entry) {
+            if let Some(known_entry) = known_event_of(&event_type) {
+                known.insert(event_type.name.clone(), known_entry);
+            }
+        }
+    }
+    let mut types: Vec<EventType> = known.values()
+        .map(|entry| entry.event_type.clone()).collect();
+    types.sort_by(|a, b| a.name.cmp(&b.name));
+    client.event_types.set(known);
+    Ok(types)
+}
+pub fn events_check(
+    timeout_ms: i64, client: &Client, name: &str,
+    arguments: Option<Json>,
+) -> Result<(), EventStreamError> {
+    let known = match client.event_types.with(|types| types.get(name).cloned()) {
+        Some(known) => Some(known),
+        None => match events_list(timeout_ms, client) {
+            Ok(_) => client.event_types.with(|types| types.get(name).cloned()),
+            Err(_) => None,
+        },
     };
     match known {
-      Some(known) if list_mem("push", known.event_type.delivery) => if (known.arguments_match)((option_value(/*~default*/(crate::json::Object(vec![])),
-      arguments))) {
-        Ok(())
-      } else {
-        Error((Event_rejected(RpcError {
-          code:(- 32602), message: format!("Arguments for {} do not match its inputSchema", name)
-        })))
-      }, _ => Error((Event_rejected(RpcError {
-        code:(- 32023), message: format!("No push event type {} on MCP server {}", name, client.name)
-      })))
-    }
-  }
-}
-
-pub fn events_stream<T0, T1, T2, T3, T4, T5, T6, R>(timeout_ms: T0, client: T1, name: T2, arguments: T3, cursor: T4,
-max_age_ms: T5, on_message: T6) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */ match events_check(/*~timeout_ms*/ timeout_ms, client, /*~name*/ name,
-  /*~arguments*/ arguments) {
-    error @ Error(_) => error, Ok(()) => {
-      let params = crate::json::Object(((((vec![("name", crate::json::String(name))] +(match arguments {
-        Some(arguments) => vec![("arguments", arguments)], None => vec![]
-      })) +(match cursor {
-        Some((Some(cursor))) => vec![("cursor", crate::json::String(cursor))], Some(None) => vec![("cursor",
-        crate::json::Null)], None => vec![]
-      })) + match (cursor, max_age_ms) {
-        (Some((Some(_))), None) => vec![("maxAgeMs", crate::json::Number("3600000"))], (_, Some(max_age)) => vec![("maxAgeMs",
-        crate::json::Number((string_of_int(max_age))))], _ => vec![]
-      })));
-      {
-        fn attempt(retried) -> crate::mcp::RtTodo {
-          {
-            let id = client.next_id;
-            {
-              client.next_id = (id + 1);
-              {
-                let stream = create_event_stream(name);
-                {
-                  hashtbl_replace(client.event_streams, id, stream);
-                  {
-                    let entry = Pending {
-                      outcome: None, wake: stream.wake_w
-                    };
-                    {
-                      mutex_lock(client.mutex);
-                      hashtbl_replace(client.pending, id, entry);
-                      mutex_unlock(client.mutex);
-                      {
-                        let sent = send_json(client, (crate::json::Object(vec![("jsonrpc", crate::json::String("2.0")),
-                        ("id", crate::json::Number((string_of_int(id)))), ("method", crate::json::String("events/stream")),
-                        ("params", with_envelope(client, params))])));
-                        {
-                          let finish = |result|{
-                            {
-                              hashtbl_remove(client.event_streams, id);
-                              mutex_lock(client.mutex);
-                              hashtbl_remove(client.pending, id);
-                              mutex_unlock(client.mutex);
-                              (match rt_try({
-                                unix_close(stream.wake_r)
-                              }) {
-                                _ => ()
-                              } /* RT-TODO: try */);
-                              (match rt_try({
-                                unix_close(stream.wake_w)
-                              }) {
-                                _ => ()
-                              } /* RT-TODO: try */);
-                              result
-                            }
-                          };
-                          match sent {
-                            Error(message) => finish((Error((Event_failed(message))))), Ok(()) => {
-                              let cancel = |_unit|{
-                                ignore((send_json(client, (crate::json::Object(vec![("jsonrpc", crate::json::String("2.0")),
-                                ("method", crate::json::String("notifications/cancelled")), ("params", crate::json::Object(vec![("requestId",
-                                crate::json::Number((string_of_int(id)))), ("reason", crate::json::String("cancelled"))]))])))))
-                              };
-                              {
-                                fn loop_(_unit) -> crate::mcp::RtTodo {
-                                  {
-                                    let messages = mutex_lock(stream.queue_mutex);
-                                    {
-                                      {
-                                        let drained = rt_ref(vec![]) /* RT-TODO: ref */;
-                                        {
-                                          while (!(queue_is_empty(stream.queue))) {
-                                            *drained = rt_cons(queue_pop(stream.queue), (*drained)) /* RT-TODO: cons */
-                                          };
-                                          mutex_unlock(stream.queue_mutex);
-                                          list_rev((*drained))
-                                        }
-                                      };
-                                      list_iter((|message|{
-                                        match message {
-                                          Event_event {
-                                            name: event_name, data, ..
-                                          }
-                                          => {
-                                            let known = hashtbl_find_opt(client.event_types, name);
-                                            if ((event_name == name) &&option_fold(/*~none*/ false, /*~some*/(|known|{
-                                              (known.data_match)(data)
-                                            }), known)) {
-                                              on_message(message)
-                                            }
-                                          }, _ => on_message(message)
-                                        }
-                                      }), messages);
-                                      match stream.terminated {
-                                        Some(error) => {
-                                          cancel(());
-                                          finish((Error((Event_terminated(error)))))
-                                        }, None => (match entry.outcome {
-                                          Some((Ok(_))) => finish((Ok(()))), Some((Error(error))) => if (((!retried)) &&(error.code == Some(header_mismatch_code))) {
-                                            {
-                                              {
-                                                ignore((finish((Ok(())))));
-                                                match events_list(/*~timeout_ms*/ timeout_ms, client) {
-                                                  Ok(_) => attempt(true), Error(message) => Error((Event_failed(message)))
-                                                }
-                                              }
-                                            }
-                                          } else {
-                                            finish((Error((match error.code {
-                                              Some(code) if list_mem(code, vec![(- 32601), (- 32602), (- 32023),
-                                              (- 32024), (- 32026)]) => Event_rejected(RpcError {
-                                                code, message: error.message
-                                              }), _ => Event_failed(error.message)
-                                            }))))
-                                          }, None => {
-                                            let silence_deadline = (stream.last_heard +((float_of_int(stream.silence_ms) / 1000.0)));
-                                            {
-                                              let remaining = (silence_deadline - unix_gettimeofday(()));
-                                              if (remaining <= 0.0) {
-                                                {
-                                                  {
-                                                    cancel(());
-                                                    finish((Error((Event_failed((format!("MCP server {} stopped sending event stream heartbeats",
-                                                    client.name)))))))
-                                                  }
-                                                }
-                                              } else {
-                                                {
-                                                  {
-                                                    (match crate::platform::process::select(vec![stream.wake_r],
-                                                    vec![], vec![], remaining) {
-                                                      ([_], _, _) => {
-                                                        let chunk = bytes_create(64);
-                                                        ignore((unix_read(stream.wake_r, chunk, 0, 64)))
-                                                      }, _ => ()
-                                                    });
-                                                    loop_(())
-                                                  }
-                                                }
-                                              }
-                                            }
-                                          }
-                                        })
-                                      }
-                                    }
-                                  }
-                                }
-                                loop_(())
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
+        Some(known) if known.event_type.delivery.iter().any(|d| d == "push") => {
+            if (known.arguments_match)(
+                &arguments.unwrap_or_else(|| Json::Object(Vec::new())),
+            ) {
+                Ok(())
+            } else {
+                Err(EventStreamError::Event_rejected {
+                    code: -32602,
+                    message: format!(
+                        "Arguments for {} do not match its inputSchema", name
+                    ),
+                })
             }
-          }
         }
-        attempt(false)
-      }
+        _ => Err(EventStreamError::Event_rejected {
+            code: -32023,
+            message: format!(
+                "No push event type {} on MCP server {}", name, client.name
+            ),
+        }),
     }
-  }
 }
-
-pub fn skills_list<T0, T1, R>(timeout_ms: T0, client: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  if (!(skills_offered(client))) {
-    Error(((("MCP server " + client.name) + " does not offer skills")))
-  } else {
-    match request(client, /*~timeout_ms*/ timeout_ms, "skills/list", (crate::json::Object(vec![]))) {
-      error @ Error(_) => error, Ok((crate::json::Object(fields))) => Ok((match list_assoc_opt("skills", fields) {
-        Some((crate::json::Array(items))) => decode_skills(items), _ => vec![]
-      })), Ok(_) => Ok(vec![])
+pub fn events_stream(
+    timeout_ms: i64, client: &Arc<Client>, name: &str,
+    arguments: Option<Json>, cursor: Option<Option<String>>,
+    max_age_ms: Option<i64>,
+    on_message: &dyn Fn(EventMessage),
+) -> Result<(), EventStreamError> {
+    events_check(timeout_ms, client, name, arguments.clone())?;
+    let mut fields: Vec<(String, Json)> =
+        vec![("name".to_string(), jstr(name))];
+    if let Some(arguments) = &arguments {
+        fields.push(("arguments".to_string(), arguments.clone()));
     }
-  }
-}
-
-pub fn skills_get<T0, T1, T2, R>(timeout_ms: T0, client: T1, uri: T2) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  if (!(skills_offered(client))) {
-    Error(((("MCP server " + client.name) + " does not offer skills")))
-  } else {
-    match request(client, /*~timeout_ms*/ timeout_ms, "skills/get", (crate::json::Object(vec![("uri", crate::json::String(uri))]))) {
-      error @ Error(_) => error, Ok((result @ crate::json::Object(fields))) => ({
-        let entry = match list_assoc_opt("skill", fields) {
-          Some(entry) => entry, None => result
+    match &cursor {
+        Some(Some(cursor)) => {
+            fields.push(("cursor".to_string(), jstr(cursor)));
+        }
+        Some(None) => fields.push(("cursor".to_string(), Json::Null)),
+        None => {}
+    }
+    match (&cursor, max_age_ms) {
+        (Some(Some(_)), None) => fields.push((
+            "maxAgeMs".to_string(), Json::Number("3600000".to_string()),
+        )),
+        (_, Some(max_age)) => fields.push((
+            "maxAgeMs".to_string(), Json::Number(max_age.to_string()),
+        )),
+        _ => {}
+    }
+    let params = Json::Object(fields);
+    let mut retried = false;
+    loop {
+        let id = client.next_id.get();
+        client.next_id.set(id + 1);
+        let stream = Arc::new(create_event_stream(name));
+        client.event_streams.lock().insert(id, Arc::clone(&stream));
+        let entry = Arc::new(Pending {
+            outcome: Mut::new(None), wake: stream.wake_w,
+        });
+        client.pending.lock().insert(id, Arc::clone(&entry));
+        let sent = send_json(client, &jobj(vec![
+            ("jsonrpc", jstr("2.0")),
+            ("id", Json::Number(id.to_string())),
+            ("method", jstr("events/stream")),
+            ("params", with_envelope(client, &params)),
+        ]));
+        let finish = |client: &Client, stream: &EventStream| {
+            client.event_streams.lock().remove(&id);
+            client.pending.lock().remove(&id);
+            try_unix_close(stream.wake_r);
+            try_unix_close(stream.wake_w);
         };
-        match decode_skill(entry) {
-          Some(skill) => Ok(skill), None => Error((("Invalid MCP skill entry for " + uri)))
+        if let Err(message) = sent {
+            finish(client, &stream);
+            return Err(EventStreamError::Event_failed(message));
         }
-      }), Ok(_) => Error((("Invalid MCP skill entry for " + uri)))
+        let cancel = |client: &Client| {
+            let _ = send_json(client, &jobj(vec![
+                ("jsonrpc", jstr("2.0")),
+                ("method", jstr("notifications/cancelled")),
+                ("params", jobj(vec![
+                    ("requestId", Json::Number(id.to_string())),
+                    ("reason", jstr("cancelled")),
+                ])),
+            ]));
+        };
+        // Inner loop returns Some(result) to finish, None to retry.
+        let outcome: Option<Result<(), EventStreamError>> = loop {
+            let messages: Vec<EventMessage> = {
+                let mut queue = stream.queue.lock();
+                queue.drain(..).collect()
+            };
+            for message in messages {
+                match &message {
+                    EventMessage::Event_event { name: event_name, data, .. } => {
+                        let known = client.event_types
+                            .with(|types| types.get(name).cloned());
+                        if event_name == name
+                            && known.map(|known| (known.data_match)(data))
+                                .unwrap_or(false)
+                        {
+                            on_message(message);
+                        }
+                    }
+                    _ => on_message(message),
+                }
+            }
+            if let Some(error) = stream.terminated.get() {
+                cancel(client);
+                break Some(Err(EventStreamError::Event_terminated(error)));
+            }
+            match entry.outcome.get() {
+                Some(Ok(_)) => break Some(Ok(())),
+                Some(Err(error)) => {
+                    if !retried && error.code == Some(header_mismatch_code) {
+                        break None;
+                    }
+                    break Some(Err(match error.code {
+                        Some(code) if [-32601, -32602, -32023, -32024, -32026]
+                            .contains(&code) =>
+                        {
+                            EventStreamError::Event_rejected {
+                                code, message: error.message,
+                            }
+                        }
+                        _ => EventStreamError::Event_failed(error.message),
+                    }));
+                }
+                None => {
+                    let silence_deadline = stream.last_heard.get()
+                        + stream.silence_ms.get() as f64 / 1000.0;
+                    let remaining = silence_deadline - now_secs();
+                    if remaining <= 0.0 {
+                        cancel(client);
+                        break Some(Err(EventStreamError::Event_failed(format!(
+                            "MCP server {} stopped sending event stream heartbeats",
+                            client.name
+                        ))));
+                    }
+                    match crate::platform::process::select(
+                        vec![stream.wake_r], vec![], vec![], remaining,
+                    ) {
+                        Ok((ready, _, _)) if !ready.is_empty() => {
+                            let mut chunk = [0u8; 64];
+                            let _ = unix_read(stream.wake_r, &mut chunk);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        };
+        match outcome {
+            Some(result) => {
+                finish(client, &stream);
+                return result;
+            }
+            None => {
+                finish(client, &stream);
+                retried = true;
+                match events_list(timeout_ms, client) {
+                    Ok(_) => continue,
+                    Err(message) => {
+                        return Err(EventStreamError::Event_failed(message));
+                    }
+                }
+            }
+        }
     }
-  }
 }
-
-pub fn skills_read<T0, T1, T2, T3, R>(timeout_ms: T0, client: T1, skill /* RT-TODO: param pattern skill : skill */: T2,
-ref_: T3) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
+pub fn skills_list(
+    timeout_ms: i64, client: &Client,
+) -> Result<Vec<Skill>, String> {
+    if !skills_offered(client) {
+        return Err(format!(
+            "MCP server {} does not offer skills", client.name
+        ));
+    }
+    match request(client, timeout_ms, "skills/list", &Json::Object(Vec::new())) {
+        Err(error) => Err(error),
+        Ok(Json::Object(fields)) => Ok(match assoc(&fields, "skills") {
+            Some(Json::Array(items)) => decode_skills(items),
+            _ => Vec::new(),
+        }),
+        Ok(_) => Ok(Vec::new()),
+    }
+}
+pub fn skills_get(
+    timeout_ms: i64, client: &Client, uri: &str,
+) -> Result<Skill, String> {
+    if !skills_offered(client) {
+        return Err(format!(
+            "MCP server {} does not offer skills", client.name
+        ));
+    }
+    match request(
+        client, timeout_ms, "skills/get", &jobj(vec![("uri", jstr(uri))]),
+    ) {
+        Err(error) => Err(error),
+        Ok(result @ Json::Object(_)) => {
+            let entry = match &result {
+                Json::Object(fields) => assoc(fields, "skill")
+                    .cloned().unwrap_or_else(|| result.clone()),
+                _ => result.clone(),
+            };
+            match decode_skill(&entry) {
+                Some(skill) => Ok(skill),
+                None => Err(format!("Invalid MCP skill entry for {}", uri)),
+            }
+        }
+        Ok(_) => Err(format!("Invalid MCP skill entry for {}", uri)),
+    }
+}
+// OCaml skills_read polymorphic-variant errors `Failed / `Mismatch.
+#[derive(Clone, Debug, Drop)]
+pub enum SkillsReadError {
+    Failed(String),
+    Mismatch(SkillMismatch),
+}
+pub fn skills_read(
+    timeout_ms: i64, client: &Client, skill: &Skill, ref_: Option<&str>,
+) -> Result<SkillFile, SkillsReadError> {
     let uri = skill_file_uri(skill, ref_);
-    match read_resource(/*~timeout_ms*/ timeout_ms, client, /*~uri*/ uri) {
-      Error(error) => Error((Failed(error))), Ok(None) => Error((Failed(((("MCP server " + client.name) + " offers no resources"))))),
-      Ok((Some(content))) => ({
-        let file = list_find_map((|_arg|match _arg {
-          Resource_text {
-            uri: part_uri, text, ..
-          }
-          if (part_uri == uri) => Some(SkillFile {
-            uri, text: Some(text), blob: None
-          }), Resource_blob {
-            uri: part_uri, blob, ..
-          }
-          if (part_uri == uri) => Some(SkillFile {
-            uri, text: None, blob: Some(blob)
-          }), _ => None
-        }), content.contents);
-        match file {
-          None => Error((Failed(((("MCP skill file " + uri) + " was not served"))))), Some(file) => (match verify_skill_file(skill,
-          /*~uri*/ uri, file) {
-            Ok(file) => Ok(file), Error(mismatch) => Error((Mismatch (mismatch)))
-          })
+    match read_resource(None, timeout_ms, client, &uri) {
+        Err(error) => Err(SkillsReadError::Failed(error)),
+        Ok(None) => Err(SkillsReadError::Failed(format!(
+            "MCP server {} offers no resources", client.name
+        ))),
+        Ok(Some(content)) => {
+            let file = content.contents.iter().find_map(|part| match part {
+                ResourceContentPart::Resource_text { uri: part_uri, text, .. }
+                    if *part_uri == uri =>
+                {
+                    Some(SkillFile {
+                        uri: uri.clone(), text: Some(text.clone()), blob: None,
+                    })
+                }
+                ResourceContentPart::Resource_blob { uri: part_uri, blob, .. }
+                    if *part_uri == uri =>
+                {
+                    Some(SkillFile {
+                        uri: uri.clone(), text: None, blob: Some(blob.clone()),
+                    })
+                }
+                _ => None,
+            });
+            match file {
+                None => Err(SkillsReadError::Failed(format!(
+                    "MCP skill file {} was not served", uri
+                ))),
+                Some(file) => match verify_skill_file(skill, &uri, &file) {
+                    Ok(file) => Ok(file),
+                    Err(mismatch) => Err(SkillsReadError::Mismatch(mismatch)),
+                },
+            }
         }
-      })
     }
-  }
 }
-// RT-TODO: top-level let () side effect; call from crate root init
-
-pub fn rt_init_2<R>() -> R /* RT-TODO: signature types */ {
-  events_relist_hook = |client|{
-    ignore((events_list(/*~timeout_ms*/ 30_000, client)))
-  }
-}
-// RT-STUB: Sys.set_signal Sys.sigpipe Signal_ignore (no std signal API)
-
-pub fn rt_ignore_sigpipe() {
-  panic!("RT-STUB: Sys.set_signal sigpipe")
-}
-// RT-STUB: Unix.pipe ~cloexec / Unix.read / Unix.write / Unix.close raw fds (std::os::unix in compile loop)
-
-pub fn rt_unix_pipe() -> (i64, i64) {
-  panic!("RT-STUB: Unix.pipe")
-}
-
-pub fn rt_unix_read(_fd: i64, _buf: &mut Vec<u8>) -> i64 {
-  panic!("RT-STUB: Unix.read")
-}
-
-pub fn rt_unix_write(_fd: i64, _buf: &[u8]) -> i64 {
-  panic!("RT-STUB: Unix.write")
-}
-
-pub fn rt_unix_close(_fd: i64) {
-  panic!("RT-STUB: Unix.close")
-}
-// RT-STUB: Unix.waitpid WNOHANG / Unix.create_process_env spawn
-
-pub fn rt_unix_waitpid_nohang(_pid: i64) -> Option<i64> {
-  panic!("RT-STUB: Unix.waitpid")
-}
-
-pub fn rt_spawn_process() -> i64 {
-  panic!("RT-STUB: Unix.create_process_env")
-}
-// RT-STUB: Mutex.lock/unlock guard lifetime; Condition.wait
-
-pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) {
-  panic!("RT-STUB: Mutex.lock")
-}
-
-pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) {
-  panic!("RT-STUB: Mutex.unlock")
-}
-
-pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) {
-  panic!("RT-STUB: Condition.wait")
-}
-// RT-STUB: Thread.create/delay detached threads (std::thread in compile loop)
-
-pub fn rt_thread_create() {
-  panic!("RT-STUB: Thread.create")
+// OCaml module-load side effect:
+//   events_relist_hook := fun client ->
+//     ignore (events_list ~timeout_ms:30_000 client)
+// Rattle has no module init; crate init must call this (see rt_init).
+pub fn install_events_relist_hook() {
+    set_events_relist_hook(Arc::new(|client: &Arc<Client>| {
+        let _ = events_list(30_000, client);
+    }));
 }

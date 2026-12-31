@@ -1,341 +1,784 @@
 // Ported from lib/platform.ml (ococ 0.1.249)
 // part 04 of platform
 
-pub fn missing_list_message<T0>(deps: T0) {
-  crate::string::concat("\n")
-    ("Some system dependencies are missing:"
-     /*RT-TODO cons*/ :: crate::list::map
-          (|d|
-            crate::printf::sprintf("  {} ({}) - {}")
-              d.name
-              (if d.required { "required" } else { "optional")
-              d.purpose)
-          deps)
-}
+pub mod deps {
+    // Startup system-dependency check. Required tools gate startup
+    // with a clear message instead of a TUI that silently cannot
+    // submit/persist; optional tools only warn. See lib/platform.ml
+    // for the full rationale. Bun/Node are NOT dependencies.
 
-
-}
-pub fn yes_answer<T0>(arg0: T0) { match arg0 {
-  None => false,
-  Some(line) =>
-      let line = crate::string::lowercase_ascii((crate::string::trim(line))) ;
-      line:  "y" || line = "yes"
-
-// Default install runner: inherit the terminal so sudo can ask
-// for a password and the package manager can show progress.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn run_install<T0>(argv: T0) {
-  match argv {
-  Vec::new() => 1,
-  [prog, _ @ ..] => (
-      /*RT-TODO try*/
-        let pid =
-          crate::unix::create_process(prog, (crate::array::of_list(argv)), crate)::unix::stdin
-            crate::unix::stdout(crate)::unix::stderr
-        ;
-        match crate::unix::waitpid Vec::new() pid {
-        _, crate::unix::w_e_x_i_t_e_d(code) => code,
-        _, crate::unix::w_s_i_g_n_a_l_e_d(_) | _, crate::unix::w_s_t_o_p_p_e_d(_) => 1,
-        }
-      /*RT-TODO with*/ crate::unix::unix_error(_) -> 1),
-}}
-
-
-pub struct GateResult {
-    pub exit_code: Option<i64>,
-    pub message: String,
-}
-
-
-pub fn gate<T0, T1, T2, T3, T4, T5, T6, T7, T8>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, state_dir: T3, interactive: T4, read_line: T5, write: T6, run_command: T7, euid: T8) {
-  let first = !(crate::sys::file_exists((marker_path state_dir))) ;
-  let missing_deps = missing_all path bin getenv () ;
-  let required_missing =
-    crate::list::exists((|d| d.required), missing_deps)
-  ;
-  let prompt_argv =
-    if
-      interactive && missing_deps != Vec::new() && (first || required_missing)
-    {
-      match detect_manager path () {
-      Some(manager) =>
-          install_argv path euid manager
-            (crate::list::map((|d| d.name), missing_deps)),
-      None => None,
-      }
-    } else { None
-  ;
-  if first { {
-    // write the marker (first_run) but print the list_ ourselves
-// so the manual install hint can be suppressed when the
-// prompt follows
-    let _ = (first_run path bin getenv state_dir ());
-    write
-      (first_run_message path bin getenv , (prompt_argv = None) ()  /*RT-TODO concat*/ +  "\n")
-  };
-  (match prompt_argv {
-   Some(argv) =>
-       write (missing_list_message missing_deps  /*RT-TODO concat*/ +  "\n");
-       write "Install them now? (y/n) ";
-       if yes_answer (read_line ()) { {
-         write
-           ("Running: "  /*RT-TODO concat*/ +  crate::string::concat(" ", argv)  /*RT-TODO concat*/ +  "\n");
-         let code = run_command argv ;
-         if code != 0 {
-           write
-             (crate::printf::sprintf
-                "opencode: dependency install failed (exit {}).\n" code)
-       },
-   None => ());
-  }
-  let exit_code, message = check path bin getenv () ;
-  { exit_code, message }
-
-}}
-
-
-}}}
-pub mod git {
-    // util/git-executable.ts: resolving the git executable per platform.
-// On macOS /usr/bin/git is the Apple shim, which prompts to install
-// developer tools when none exist; resolve through the developer
-// directories instead, and fall back to a PATH lookup ("git") when
-// no real git is found. On Linux the process lookup is left alone.
-}
-
-
-pub fn darwin_shim() {
- "/usr/bin/git"
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn xcode_select_link() {
- "/var/db/xcode_select_link"
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn default_developer_dirs() {
-  [ "/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools" ]
-
-// path.posix.resolve / join / isAbsolute for the shapes used here:
-// absolute paths with "." and ".." segments normalized away.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn posix_normalize<T0>(path: T0) {
-  let absolute = crate::string::length(path) > 0 && path.[0] = '/' ;
-  let segments =
-    crate::list::fold_left
-      (|acc, segment|
-        match segment {
-        "" | "." => acc,
-        ".." => ( match acc { [_, rest @ ..] => rest, Vec::new() => acc }),
-        }
-        segment: > segment /*RT-TODO cons*/ :: acc)
-      Vec::new() (crate::string::split_on_char('/', path))
-  ;
-  let joined = crate::string::concat("/", (crate::list::rev(segments))) ;
-  if absolute { "/"  /*RT-TODO concat*/ +  joined } else { if joined = "" { "." } else { joined
-}
-
-
-}}
-pub fn posix_is_absolute<T0>(path: T0) {
- crate::string::length(path) > 0 && path.[0] = '/'
-}
-
-
-pub fn posix_join<T0, T1>(dir: T0, file: T1) {
- posix_normalize (dir  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  file)
-
-// path.resolve on the host platform. The replica runs on Linux, where
-// resolve is posix; a relative Windows candidate resolves against the
-// working directory the same way.
-}
-
-
-pub fn host_resolve<T0>(path: T0) {
-  if posix_is_absolute path { posix_normalize path
-  } else { posix_normalize (crate::sys::getcwd(())  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  path)
-}
-
-
-}
-pub fn read_xcode_select_link<T0>(link: T0) {
-  if !(crate::sys::file_exists(link)) { None
-  } else { /*RT-TODO try*/ Some(crate::unix::realpath(link)) /*RT-TODO with*/ crate::unix::unix_error(_) -> None
-
-// DEVELOPER_DIR (trimmed) wins outright; otherwise the xcode-select
-// link's target comes first, then the default directories.
-}
-
-
-}
-pub fn darwin_developer_dirs<T0, T1>(developer_dir: T0, arg1: T1 /*RT-TODO pattern ?(read_link = read_xcode_select_link)*/) {
-  let developer_dir =
-    match developer_dir {
-    Some _ as given => given,
-    None => (
-        match crate::sys::getenv_opt("DEVELOPER_DIR") {
-        Some(value) => Some(crate::string::trim(value)),
-        None => None),
-        },
+    #[derive(Clone, Drop)]
+    pub struct Dep {
+        pub name: String,
+        pub purpose: String,
+        pub required: bool,
     }
-  ;
-  match developer_dir {
-  Some(dir) if dir != "" => [ dir ],
-  _ => (
-      match read_link xcode_select_link {
-      Some(selected) => selected /*RT-TODO cons*/ :: default_developer_dirs,
-      None => default_developer_dirs),
-      },
-}}
 
+    fn dep(name: &str, purpose: &str, required: bool) -> Dep {
+        Dep {
+            name: name.to_string(),
+            purpose: purpose.to_string(),
+            required,
+        }
+    }
 
-pub fn resolve_git_executable<T0, T1, T2, T3>(developer_dirs: T0, exists: T1, platform: T2, resolved: T3) {
-  let exists = match exists { Some(exists) => exists, None => crate::sys::file_exists };
-  match platform {
-  "win32" => ( match resolved { Some(resolved) => host_resolve resolved }"git"),
-  "darwin" => (
-      match resolved {
-      None => "git",
-      Some(resolved) =>
-          let full = host_resolve resolved ;
-          if full != darwin_shim { full
-          } else {
-            let dirs =
-              match developer_dirs {
-              Some(dirs) => dirs,
-              None => darwin_developer_dirs (),
-              }
-            ;
-            let candidates =
-              dirs
-              |> crate::list::filter((|dir| dir != "" && posix_is_absolute dir))
-              |> crate::list::map((|dir| posix_join dir "usr/bin/git"))
-            ;
-            match
-              crate::list::find_opt
-                (|candidate| candidate != darwin_shim && exists candidate)
-                candidates
-            /*RT-TODO with*/
-            Some(candidate) => candidate
-            None => "git"),
-      },
-  _ => "git"
+    pub fn required_deps() -> Vec<Dep> {
+        vec![dep(
+            "sqlite3",
+            "session and credential database",
+            true,
+        )]
+    }
 
-// The lazy process-wide resolution: only win32/darwin consult the PATH
-// lookup result; other platforms leave lookup to the process.
-}}
+    pub fn optional_deps() -> Vec<Dep> {
+        vec![
+            dep("curl", "HTTP fallback if sqrequest is missing", false),
+            dep(
+                "zstd",
+                "request compression (falls back to plain)",
+                false,
+            ),
+            dep(
+                "gzip",
+                "request compression (falls back to plain)",
+                false,
+            ),
+            dep("ffmpeg", "image resizing", false),
+            dep(
+                "git",
+                "project, worktree and snapshot features",
+                false,
+            ),
+            dep("openssl", "cloud credential signing", false),
+            dep("rg", "fast grep tool", false),
+        ]
+    }
 
+    pub fn env_override(name: &str) -> Option<&'static str> {
+        match name {
+            "rg" => Some("OPENCODE_RIPGREP_PATH"),
+            "ffmpeg" => Some("OPENCODE_FFMPEG_PATH"),
+            _ => None,
+        }
+    }
 
+    pub fn downloaded_rg(bin: &str) -> Option<String> {
+        let root = crate::platform::paths::join(bin, "ripgrep");
+        let candidate = |dir: &str| {
+            crate::platform::paths::join(&crate::platform::paths::join(&root, dir), "rg")
+        };
+        if crate::platform::which::is_executable(&candidate("16.0.0")) {
+            return Some(candidate("16.0.0"));
+        }
+        let mut entries: Vec<String> = std::fs::read_dir(&root)
+            .ok()?
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        entries.sort();
+        entries.into_iter().find_map(|dir| {
+            let path = candidate(&dir);
+            if crate::platform::which::is_executable(&path) {
+                Some(path)
+            } else {
+                None
+            }
+        })
+    }
+
+    #[derive(Drop)]
+    pub struct FindOptions {
+        pub path: Option<String>,
+        pub bin: Option<String>,
+        pub getenv: Option<Box<dyn Fn(&str) -> Option<String> + Drop>>,
+    }
+
+    impl Default for FindOptions {
+        fn default() -> Self {
+            FindOptions { path: None, bin: None, getenv: None }
+        }
+    }
+
+    pub fn find_tool(options: &FindOptions, name: &str) -> Option<String> {
+        let getenv = |var: &str| -> Option<String> {
+            match &options.getenv {
+                Some(getenv) => getenv(var),
+                None => {
+                    if options.path.is_none() {
+                        std::env::var(var).ok()
+                    } else {
+                        None
+                    }
+                }
+            }
+        };
+        let env: Option<Vec<(String, String)>> = options
+            .path
+            .as_ref()
+            .map(|path| vec![("PATH".to_string(), path.clone())]);
+        // OPENCODE_FFMPEG_PATH is authoritative when set (a stale
+        // override disables resizing, matching Image_resize), while
+        // OPENCODE_RIPGREP_PATH falls through like the original.
+        if name == "ffmpeg" {
+            if let Some(override_path) = getenv("OPENCODE_FFMPEG_PATH") {
+                if !override_path.is_empty() {
+                    return if crate::platform::which::is_executable(&override_path) {
+                        Some(override_path)
+                    } else {
+                        None
+                    };
+                }
+            }
+        }
+        if let Some(found) = crate::platform::which::which(
+            env.as_deref(),
+            options.bin.as_deref(),
+            name,
+        ) {
+            return Some(found);
+        }
+        match env_override(name) {
+            Some(var) => match getenv(var) {
+                Some(override_path)
+                    if !override_path.is_empty()
+                        && crate::platform::which::is_executable(&override_path) =>
+                {
+                    Some(override_path)
+                }
+                _ => match (name, &options.bin) {
+                    ("rg", Some(bin)) => downloaded_rg(bin),
+                    _ => None,
+                },
+            },
+            None => None,
+        }
+    }
+
+    pub fn find_in_path(options: &FindOptions, name: &str) -> Option<String> {
+        find_tool(options, name)
+    }
+
+    pub fn present(options: &FindOptions, name: &str) -> bool {
+        find_tool(options, name).is_some()
+    }
+
+    pub fn missing(options: &FindOptions, deps: &[Dep]) -> Vec<Dep> {
+        deps.iter()
+            .filter(|dep| !present(options, &dep.name))
+            .cloned()
+            .collect()
+    }
+
+    // Package managers we can drive for the install prompt.
+    #[derive(Clone, Copy, PartialEq, Eq, Drop)]
+    pub enum Manager {
+        Apt,
+        Brew,
+        Pacman,
+        Dnf,
+    }
+
+    // Manager choice is per-OS: macOS only brew, Windows ships
+    // bundled deps in the zip so no install prompt, Linux keeps
+    // the historical detection order.
+    pub fn detect_manager_for(
+        os: crate::platform::Os,
+        path: Option<&str>,
+    ) -> Option<Manager> {
+        let options = FindOptions {
+            path: path.map(|s| s.to_string()),
+            ..Default::default()
+        };
+        match os {
+            crate::platform::Os::Windows => None,
+            crate::platform::Os::Darwin => {
+                if present(&options, "brew") {
+                    Some(Manager::Brew)
+                } else {
+                    None
+                }
+            }
+            crate::platform::Os::Linux | crate::platform::Os::Cygwin | crate::platform::Os::Other_unix => {
+                if present(&options, "apt-get") {
+                    Some(Manager::Apt)
+                } else if present(&options, "brew") {
+                    Some(Manager::Brew)
+                } else if present(&options, "pacman") {
+                    Some(Manager::Pacman)
+                } else if present(&options, "dnf") {
+                    Some(Manager::Dnf)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    pub fn detect_manager(path: Option<&str>) -> Option<Manager> {
+        detect_manager_for(crate::platform::os(), path)
+    }
+
+    // Tool name -> package name per manager.
+    pub fn package_name(manager: Manager, name: &str) -> String {
+        match (manager, name) {
+            (_, "rg") => "ripgrep".to_string(),
+            (Manager::Apt, "sqlite3") => "sqlite3".to_string(),
+            (_, "sqlite3") => "sqlite".to_string(),
+            (_, name) => name.to_string(),
+        }
+    }
+
+    pub fn install_hint(path: Option<&str>, names: &[String]) -> String {
+        match detect_manager(path) {
+            Some(manager) => {
+                let pkgs = names
+                    .iter()
+                    .map(|name| package_name(manager, name))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                match manager {
+                    Manager::Apt => format!("sudo apt install {}", pkgs),
+                    Manager::Brew => format!("brew install {}", pkgs),
+                    Manager::Pacman => format!("sudo pacman -S {}", pkgs),
+                    Manager::Dnf => format!("sudo dnf install {}", pkgs),
+                }
+            }
+            None => format!(
+                "install with your system package manager: {}",
+                names.join(" ")
+            ),
+        }
+    }
+
+    // Non-interactive install command for [names] (tool names).
+    // sudo is prefixed when not root (never for brew); None when
+    // sudo would be needed but is not available.
+    pub fn install_argv(
+        path: Option<&str>,
+        euid: i64,
+        manager: Manager,
+        names: &[String],
+    ) -> Option<Vec<String>> {
+        let pkgs: Vec<String> =
+            names.iter().map(|name| package_name(manager, name)).collect();
+        let mut base: Vec<String> = match manager {
+            Manager::Apt => vec![
+                "apt-get".to_string(),
+                "install".to_string(),
+                "-y".to_string(),
+            ],
+            Manager::Brew => vec!["brew".to_string(), "install".to_string()],
+            Manager::Pacman => vec![
+                "pacman".to_string(),
+                "-S".to_string(),
+                "--noconfirm".to_string(),
+            ],
+            Manager::Dnf => vec![
+                "dnf".to_string(),
+                "install".to_string(),
+                "-y".to_string(),
+            ],
+        };
+        base.extend(pkgs);
+        if manager == Manager::Brew || euid == 0 {
+            Some(base)
+        } else {
+            let options = FindOptions {
+                path: path.map(|s| s.to_string()),
+                ..Default::default()
+            };
+            if present(&options, "sudo") {
+                let mut argv = vec!["sudo".to_string()];
+                argv.extend(base);
+                Some(argv)
+            } else {
+                None
+            }
+        }
+    }
+
+    // Returns (exit_code option, message): Some code = do not start.
+    pub fn check(options: &FindOptions) -> (Option<i64>, String) {
+        let missing_required = missing(options, &required_deps());
+        let missing_optional = missing(options, &optional_deps());
+        let optional_names: Vec<String> =
+            missing_optional.iter().map(|d| d.name.clone()).collect();
+        if !missing_required.is_empty() {
+            let mut lines =
+                vec!["opencode: missing required system dependencies:".to_string()];
+            for dep in &missing_required {
+                lines.push(format!("  {} - {}", dep.name, dep.purpose));
+            }
+            lines.push("Install them, then run opencode again:".to_string());
+            lines.push(format!(
+                "  {}",
+                install_hint(
+                    options.path.as_deref(),
+                    &missing_required
+                        .iter()
+                        .map(|d| d.name.clone())
+                        .collect::<Vec<_>>(),
+                )
+            ));
+            (Some(1), lines.join("\n"))
+        } else if !optional_names.is_empty() {
+            (
+                None,
+                format!(
+                    "opencode: optional tools not found (some features disabled): {}",
+                    optional_names.join(", ")
+                ),
+            )
+        } else {
+            (None, String::new())
+        }
+    }
+
+    pub fn marker_path(state_dir: &str) -> String {
+        crate::platform::paths::join(state_dir, "deps-checked")
+    }
+
+    pub fn first_run_message(options: &FindOptions, hint: Option<bool>) -> String {
+        let hint = hint.unwrap_or(true);
+        let line = |dep: &Dep| {
+            format!(
+                "  [{}] {} ({}) - {}",
+                if present(options, &dep.name) {
+                    "installed"
+                } else {
+                    "missing"
+                },
+                dep.name,
+                if dep.required { "required" } else { "optional" },
+                dep.purpose
+            )
+        };
+        let mut all = required_deps();
+        all.extend(optional_deps());
+        let missing_names: Vec<String> =
+            missing(options, &all).iter().map(|d| d.name.clone()).collect();
+        let mut lines =
+            vec!["opencode: first run - system dependencies:".to_string()];
+        lines.extend(required_deps().iter().map(&line));
+        lines.extend(optional_deps().iter().map(&line));
+        if missing_names.is_empty() {
+            lines.push("All dependencies are installed.".to_string());
+        } else if hint {
+            lines.push("Install the missing ones with:".to_string());
+            lines.push(format!(
+                "  {}",
+                install_hint(options.path.as_deref(), &missing_names)
+            ));
+        }
+        lines.join("\n")
+    }
+
+    pub fn first_run(
+        options: &FindOptions,
+        state_dir: &str,
+    ) -> Option<String> {
+        let marker = marker_path(state_dir);
+        if std::path::Path::new(&marker).exists() {
+            None
+        } else {
+            crate::platform::paths::mkdir_p(state_dir);
+            let _ = std::fs::write(&marker, "1\n");
+            Some(first_run_message(options, None))
+        }
+    }
+
+    pub fn missing_all(options: &FindOptions) -> Vec<Dep> {
+        let mut all = required_deps();
+        all.extend(optional_deps());
+        missing(options, &all)
+    }
+
+    pub fn missing_list_message(deps: &[Dep]) -> String {
+        let mut lines =
+            vec!["Some system dependencies are missing:".to_string()];
+        for dep in deps {
+            lines.push(format!(
+                "  {} ({}) - {}",
+                dep.name,
+                if dep.required { "required" } else { "optional" },
+                dep.purpose
+            ));
+        }
+        lines.join("\n")
+    }
+
+    pub fn yes_answer(line: Option<&str>) -> bool {
+        match line {
+            None => false,
+            Some(line) => {
+                let line = line.trim().to_ascii_lowercase();
+                line == "y" || line == "yes"
+            }
+        }
+    }
+
+    // Default install runner: inherit the terminal so sudo can ask
+    // for a password and the package manager can show progress.
+    // RT-STUB: subprocess via C shim (rt/C-SHIM.md).
+    pub fn run_install(argv: &[String]) -> i64 {
+        match argv.first() {
+            None => 1,
+            Some(prog) => panic!(
+                "RT-STUB: deps::run_install({}), C shim not landed (rt/C-SHIM.md)",
+                prog
+            ),
+        }
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct GateResult {
+        pub exit_code: Option<i64>,
+        pub message: String,
+    }
+
+    pub fn gate(
+        options: &FindOptions,
+        state_dir: &str,
+        interactive: bool,
+        read_line: &dyn Fn() -> Option<String>,
+        write: &dyn Fn(&str),
+        run_command: &dyn Fn(&[String]) -> i64,
+        euid: i64,
+    ) -> GateResult {
+        let first =
+            !std::path::Path::new(&marker_path(state_dir)).exists();
+        let missing_deps = missing_all(options);
+        let required_missing = missing_deps.iter().any(|d| d.required);
+        let prompt_argv = if interactive
+            && !missing_deps.is_empty()
+            && (first || required_missing)
+        {
+            match detect_manager(options.path.as_deref()) {
+                Some(manager) => install_argv(
+                    options.path.as_deref(),
+                    euid,
+                    manager,
+                    &missing_deps
+                        .iter()
+                        .map(|d| d.name.clone())
+                        .collect::<Vec<_>>(),
+                ),
+                None => None,
+            }
+        } else {
+            None
+        };
+        if first {
+            // write the marker (first_run) but print the list
+            // ourselves so the manual install hint can be
+            // suppressed when the prompt follows
+            let _ = first_run(options, state_dir);
+            write(&format!(
+                "{}\n",
+                first_run_message(options, Some(prompt_argv.is_none()))
+            ));
+        }
+        if let Some(argv) = &prompt_argv {
+            write(&format!("{}\n", missing_list_message(&missing_deps)));
+            write("Install them now? (y/n) ");
+            if yes_answer(read_line().as_deref()) {
+                write(&format!("Running: {}\n", argv.join(" ")));
+                let code = run_command(argv);
+                if code != 0 {
+                    write(&format!(
+                        "opencode: dependency install failed (exit {}).\n",
+                        code
+                    ));
+                }
+            }
+        }
+        let (exit_code, message) = check(options);
+        GateResult { exit_code, message }
+    }
 }
-pub fn git_executable<T0, T1>(platform: T0, which_git: T1) {
-  let resolved =
-    if platform = "win32" || platform = "darwin" { which_git () } else { None
-  ;
-  resolve_git_executable platform resolved
 
-// Host resolution, cached: win32/darwin consult the PATH lookup
-// (darwin must dodge the /usr/bin/git shim), Linux leaves lookup
-// to the process.
+pub mod git {
+    // util/git-executable.ts: resolving the git executable per
+    // platform. On macOS /usr/bin/git is the Apple shim, which
+    // prompts to install developer tools when none exist; resolve
+    // through the developer directories instead, and fall back to
+    // a PATH lookup ("git") when no real git is found. On Linux
+    // the process lookup is left alone.
+
+    pub fn darwin_shim() -> &'static str { "/usr/bin/git" }
+    pub fn xcode_select_link() -> &'static str { "/var/db/xcode_select_link" }
+
+    pub fn default_developer_dirs() -> Vec<String> {
+        vec![
+            "/Applications/Xcode.app/Contents/Developer".to_string(),
+            "/Library/Developer/CommandLineTools".to_string(),
+        ]
+    }
+
+    // path.posix.resolve / join / isAbsolute for the shapes used
+    // here: absolute paths with "." and ".." segments normalized
+    // away.
+    pub fn posix_normalize(path: &str) -> String {
+        let absolute = path.starts_with('/');
+        let mut segments: Vec<&str> = Vec::new();
+        for segment in path.split('/') {
+            match segment {
+                "" | "." => {}
+                ".." => {
+                    segments.pop();
+                }
+                segment => segments.push(segment),
+            }
+        }
+        let joined = segments.join("/");
+        if absolute {
+            format!("/{}", joined)
+        } else if joined.is_empty() {
+            ".".to_string()
+        } else {
+            joined
+        }
+    }
+
+    pub fn posix_is_absolute(path: &str) -> bool {
+        path.starts_with('/')
+    }
+
+    pub fn posix_join(dir: &str, file: &str) -> String {
+        posix_normalize(&format!("{}/{}", dir, file))
+    }
+
+    // path.resolve on the host platform. The replica runs on
+    // Linux, where resolve is posix; a relative Windows candidate
+    // resolves against the working directory the same way.
+    pub fn host_resolve(path: &str) -> String {
+        if posix_is_absolute(path) {
+            posix_normalize(path)
+        } else {
+            let cwd = std::env::current_dir()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            posix_normalize(&format!("{}/{}", cwd, path))
+        }
+    }
+
+    pub fn read_xcode_select_link(link: &str) -> Option<String> {
+        if !std::path::Path::new(link).exists() {
+            None
+        } else {
+            std::fs::canonicalize(link)
+                .ok()
+                .map(|path| path.to_string_lossy().into_owned())
+        }
+    }
+
+    // DEVELOPER_DIR (trimmed) wins outright; otherwise the
+    // xcode-select link's target comes first, then the default
+    // directories.
+    pub fn darwin_developer_dirs(
+        developer_dir: Option<&str>,
+        read_link: Option<&dyn Fn(&str) -> Option<String>>,
+    ) -> Vec<String> {
+        let developer_dir: Option<String> = match developer_dir {
+            Some(dir) => Some(dir.to_string()),
+            None => std::env::var("DEVELOPER_DIR")
+                .ok()
+                .map(|value| value.trim().to_string()),
+        };
+        match developer_dir {
+            Some(dir) if !dir.is_empty() => vec![dir],
+            _ => {
+                let selected = match read_link {
+                    Some(read_link) => read_link(xcode_select_link()),
+                    None => read_xcode_select_link(xcode_select_link()),
+                };
+                match selected {
+                    Some(selected) => {
+                        let mut dirs = vec![selected];
+                        dirs.extend(default_developer_dirs());
+                        dirs
+                    }
+                    None => default_developer_dirs(),
+                }
+            }
+        }
+    }
+
+    pub fn resolve_git_executable(
+        developer_dirs: Option<Vec<String>>,
+        exists: Option<&dyn Fn(&str) -> bool>,
+        platform: &str,
+        resolved: Option<&str>,
+    ) -> String {
+        let exists = |path: &str| match exists {
+            Some(exists) => exists(path),
+            None => std::path::Path::new(path).exists(),
+        };
+        match platform {
+            "win32" => match resolved {
+                Some(resolved) => host_resolve(resolved),
+                None => "git".to_string(),
+            },
+            "darwin" => match resolved {
+                None => "git".to_string(),
+                Some(resolved) => {
+                    let full = host_resolve(resolved);
+                    if full != darwin_shim() {
+                        full
+                    } else {
+                        let dirs = developer_dirs
+                            .unwrap_or_else(|| darwin_developer_dirs(None, None));
+                        let candidates: Vec<String> = dirs
+                            .into_iter()
+                            .filter(|dir| {
+                                !dir.is_empty() && posix_is_absolute(dir)
+                            })
+                            .map(|dir| posix_join(&dir, "usr/bin/git"))
+                            .collect();
+                        match candidates.into_iter().find(|candidate| {
+                            candidate != darwin_shim() && exists(candidate)
+                        }) {
+                            Some(candidate) => candidate,
+                            None => "git".to_string(),
+                        }
+                    }
+                }
+            },
+            _ => "git".to_string(),
+        }
+    }
+
+    // The lazy process-wide resolution: only win32/darwin consult
+    // the PATH lookup result; other platforms leave lookup to the
+    // process.
+    pub fn git_executable(
+        platform: &str,
+        which_git: &dyn Fn() -> Option<String>,
+    ) -> String {
+        let resolved = if platform == "win32" || platform == "darwin" {
+            which_git()
+        } else {
+            None
+        };
+        resolve_git_executable(None, None, platform, resolved.as_deref())
+    }
+
+    // Host resolution, cached: win32/darwin consult the PATH
+    // lookup (darwin must dodge the /usr/bin/git shim), Linux
+    // leaves lookup to the process.
+    pub fn executable() -> String {
+        static CACHED: std::sync::Mutex<Option<String>> =
+            std::sync::Mutex::new(None);
+        let mut guard = CACHED.lock();
+        match &*guard {
+            Some(value) => value.clone(),
+            None => {
+                let value = git_executable(crate::platform::node_platform(), &|| {
+                    crate::platform::which::which(None, None, "git")
+                });
+                *guard = Some(value.clone());
+                value
+            }
+        }
+    }
 }
-
-
-}
-pub fn host_executable() {
-  lazy (git_executable node_platform (|| crate::which::which("git")))
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn executable() {
- crate::lazy::force(host_executable)
-}
-// } // RT-TODO stitch: git module end
-
 
 pub mod open {
-    // Default opener argv for a URL/path, best effort.  Windows uses
-// explorer.exe, not [cmd /c start]: start re-parses the URL as
-// shell syntax, so the [&] in an OAuth query string_ would split
-// it into separate commands; explorer takes the URL as one
-// argument.  macOS is [open]; Linux xdg-open, falling back to
-// [open] where xdg-utils is absent.
-}
+    // Default opener argv for a URL/path, best effort.  Windows
+    // uses explorer.exe, not [cmd /c start]: start re-parses the
+    // URL as shell syntax, so the [&] in an OAuth query string
+    // would split it into separate commands; explorer takes the
+    // URL as one argument.  macOS is [open]; Linux xdg-open,
+    // falling back to [open] where xdg-utils is absent.
 
-
-pub fn argv_for<T0, T1, T2>(os: T0, exists: T1, target: T2) {
-  let program =
-    match os {
-    Windows => Some "explorer.exe",
-    Darwin => Some "open",
-    Cygwin => Some "cygstart",
-    Linux | Other_unix =>
-        if exists "/usr/bin/xdg-open" { Some "xdg-open"
-        } else { if exists "/usr/bin/open" { Some "open"
-        } else { None,
+    pub fn argv_for(
+        os: crate::platform::Os,
+        exists: &dyn Fn(&str) -> bool,
+        target: &str,
+    ) -> Option<Vec<String>> {
+        let program = match os {
+            crate::platform::Os::Windows => Some("explorer.exe"),
+            crate::platform::Os::Darwin => Some("open"),
+            crate::platform::Os::Cygwin => Some("cygstart"),
+            crate::platform::Os::Linux | crate::platform::Os::Other_unix => {
+                if exists("/usr/bin/xdg-open") {
+                    Some("xdg-open")
+                } else if exists("/usr/bin/open") {
+                    Some("open")
+                } else {
+                    None
+                }
+            }
+        };
+        program.map(|program| vec![program.to_string(), target.to_string()])
     }
-  ;
-  crate::option::map((|program| vec![ program, target ]), program)
+
+    pub fn argv(target: &str) -> Option<Vec<String>> {
+        match crate::platform::termux_prefix() {
+            Some(prefix)
+                if std::path::Path::new(&format!(
+                    "{}/bin/termux-open-url",
+                    prefix
+                ))
+                .exists() =>
+            {
+                Some(vec!["termux-open-url".to_string(), target.to_string()])
+            }
+            _ => argv_for(crate::platform::os(), &|path| {
+                std::path::Path::new(path).exists()
+            }, target),
+        }
+    }
 }
-
-
-}}
-pub fn argv<T0>(target: T0) {
-  match termux_prefix {
-  | Some(prefix)
-    if /*RT-TODO guard*/ crate::sys::file_exists((prefix  /*RT-TODO concat*/ +  "/bin/termux-open-url")) ->
-      Some vec![ "termux-open-url", target ]
-  _ => argv_for os crate::sys::file_exists(target),
-}}
-// } // RT-TODO stitch: open module end
-
 
 pub mod clipboard {
     // Host clipboard write commands in preference order.  The TUI
-// layer owns OSC 52/tmux/remote policy and display filtering;
-// which tools exist per OS, and how a command line becomes an
-// argv without a POSIX shell, lives here.  Windows has no
-// /bin/sh: clip.exe runs directly.
+    // layer owns OSC 52/tmux/remote policy and display filtering;
+    // which tools exist per OS, and how a command line becomes an
+    // argv without a POSIX shell, lives here.  Windows has no
+    // /bin/sh: clip.exe runs directly.
+
+    pub fn write_commands_for(os: crate::platform::Os, wsl: bool) -> Vec<String> {
+        if wsl {
+            return vec!["clip.exe".to_string()];
+        }
+        match os {
+            crate::platform::Os::Windows => vec!["clip.exe".to_string()],
+            crate::platform::Os::Darwin => vec!["pbcopy".to_string()],
+            crate::platform::Os::Cygwin => {
+                vec!["clip.exe".to_string(), "putclip".to_string()]
+            }
+            crate::platform::Os::Linux | crate::platform::Os::Other_unix => vec![
+                "pbcopy".to_string(),
+                "wl-copy".to_string(),
+                "xclip -selection clipboard".to_string(),
+                "xsel --clipboard --input".to_string(),
+                "clip.exe".to_string(),
+            ],
+        }
+    }
+
+    pub fn write_commands() -> Vec<String> {
+        if crate::platform::is_termux() {
+            vec!["termux-clipboard-set".to_string()]
+        } else {
+            write_commands_for(crate::platform::os(), crate::platform::is_wsl())
+        }
+    }
+
+    // A write command as an argv: single-tool commands exec
+    // directly everywhere; the two Linux flag forms keep the
+    // historical /bin/sh -c shape.
+    pub fn argv_of_command(command: &str) -> Vec<String> {
+        let parts: Vec<&str> = command.split(' ').collect();
+        if parts.len() == 1 {
+            vec![parts[0].to_string()]
+        } else {
+            vec![
+                "/bin/sh".to_string(),
+                "-c".to_string(),
+                command.to_string(),
+            ]
+        }
+    }
 }
-
-
-pub fn write_commands_for<T0, T1>(os: T0, wsl: T1) {
-  if wsl { [ "clip.exe" ]
-  } else {
-    match os {
-    Windows => [ "clip.exe" ],
-    Darwin => [ "pbcopy" ],
-    Cygwin => [ "clip.exe", "putclip" ],
-    Linux | Other_unix =>
-        [
-          "pbcopy",
-          "wl-copy",
-          "xclip -selection clipboard",
-          "xsel --clipboard --input",
-          "clip.exe",
-        ],
-}}
-
-
-}
-pub fn write_commands() {
-  if is_termux { [ "termux-clipboard-set" ]
-  } else { write_commands_for os , is_wsl
-
-// A write command as an argv: single-tool commands exec
-// directly everywhere; the two Linux flag forms keep the
-// historical /bin/sh -c shape.
-}
-
-
-}
-pub fn argv_of_command<T0>(command: T0) {
-  match crate::string::split_on_char(' ', command) {
-  [ single ] => vec![ single ],
-  _ => vec![ "/bin/sh", "-c", command ],
-}}
-// } // RT-TODO stitch: clipboard module end

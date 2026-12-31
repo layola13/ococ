@@ -1,5 +1,40 @@
 // Ported from lib/server_seed.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_concat_map<T: Drop, U: Drop, F: FnMut(T) -> Vec<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
+fn list_exists<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().any(|x| f(&x)) }
+fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+fn list_fold_left<A: Drop, T: Drop, F: FnMut(A, T) -> A + Drop>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |a, x| f(a, x)) }
+fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+fn list_mapi<T: Drop, U: Drop, F: FnMut(i64, T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+fn option_bind<T: Drop, U: Drop, F: FnOnce(T) -> Option<U> + Drop>(x: Option<T>, f: F) -> Option<U> { x.and_then(f) }
+fn option_map<T: Drop, U: Drop, F: FnOnce(T) -> U + Drop>(f: F, x: Option<T>) -> Option<U> { x.map(f) }
+fn array_to_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs.into_iter().collect() }
+fn filename_check_suffix<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(s: S, suffix: T) -> bool { s.as_ref().ends_with(suffix.as_ref()) }
+fn filename_concat<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(a: S, b: T) -> String { std::path::Path::new(a.as_ref()).join(b.as_ref()).to_string_lossy().into_owned() }
+fn filename_dirname<S: AsRef<str> + Drop>(s: S) -> String { std::path::Path::new(s.as_ref()).parent().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default() }
+fn filename_is_relative<S: AsRef<str> + Drop>(s: S) -> bool { std::path::Path::new(s.as_ref()).is_relative() }
+fn int_of_string<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().parse().unwrap_or_else(|_| panic!("int_of_string")) }
+fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
+fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.into_iter().count() as i64 }
+fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.into_iter().any(|(key, _)| key == k) }
+fn list_nth<T: Drop>(xs: Vec<T>, n: i64) -> T { xs.into_iter().nth(n as usize).unwrap_or_else(|| panic!("List.nth")) }
+fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
+fn list_sort<T: Ord + Drop>(mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering, xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.sort_by(|a, b| cmp(a, b)); v }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
+fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+fn string_split_on_char<S: AsRef<str> + Drop>(c: char, s: S) -> Vec<String> { s.as_ref().split(c).map(|p| p.to_string()).collect() }
+fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+fn string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+fn unix_stat<T0: Drop, R: Drop>(_a0: T0) -> R { panic!("RT-STUB: unix_stat, C shim not landed (rt/C-SHIM.md)") }
+
+fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+fn buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+fn buffer_contents(b: &str) -> String { b.to_string() }
+fn buffer_create(_n: i64) -> String { String::new() }
+
 /* Server list-endpoint seeding, 1:1 semantic replica of opencode.
    The protocol list routes delegate to core services
    (packages/server/src/handlers/{command,reference,skill,form,mcp,
@@ -16,19 +51,19 @@
    statements mirror schema/config/policy.ts (including the legacy
    integration.use prefix conversion). No name, field or wording
    is invented here. */
-pub fn str<T0>(value: T0) {
-crate::json::String Value
+pub fn str<T0: Drop>(value: T0) {
+crate::json::Json::String(Value)
 }
-pub fn obj<T0>(fields: T0) {
-crate::json::Object Fields
+pub fn obj<T0: Drop>(fields: T0) {
+crate::json::Json::Object(Fields)
 }
-pub fn opt_field<T0>(name: T0) {
+pub fn opt_field<T0: Drop>(name: T0) {
 match _arg { /* RT-TODO: function arms/close */
   Some(value) => [ (name, value) ],
   None => Vec::new()
 }}
-pub fn opt_string<T0, T1>(name: T0, value: T1) {
-opt_field name (option_map str value)
+pub fn opt_string<T0: Drop, T1: Drop>(name: T0, value: T1) {
+opt_field(name) (option_map(str, value))
 
 /* --- command.list (Command.Info; plugin/command.ts builtins,
    config/plugin/command.ts config commands) --- */
@@ -40,13 +75,12 @@ pub fn builtin_commands() {
       Some("review changes [commit|branch|pr], defaults to uncommitted") ),
     ("goal", Some("keep working until an objective is met [pause|resume|clear]")),
     ( "automation",
-      Some
-        "create an automation, or list, update, pause, resume and \
-         delete this project's automations" ),
+      Some("create an automation, or list, update, pause, resume and \
+         delete this project's automations") ),
   ]
 }
-pub fn command_info<T0, T1>(name: T0, description: T1) {
-obj (("name", str name)  /* RT-TODO: cons */ +  opt_string "description" description)
+pub fn command_info<T0: Drop, T1: Drop>(name: T0, description: T1) {
+obj(({ let mut __v = vec![("name", str(name))]; __v.extend(opt_string("description", description)); __v }))
 
 /* config/plugin/command.ts loadDirectory: {command,commands}/ ** / *.md
    under each config directory, sorted, name is the relative path
@@ -55,6 +89,8 @@ obj (("name", str name)  /* RT-TODO: cons */ +  opt_string "description" descrip
    files are skipped. Document commands and directory commands
    interleave in entry order. */
 }
+pub type markdown_command = MarkdownCommand;
+#[derive(Drop)]
 pub struct MarkdownCommand {
     pub name: String,
     pub description: Option<String>,
@@ -64,33 +100,33 @@ pub struct MarkdownCommand {
     pub subagent: Option<bool>,
     pub info: crate::json::Json,
 }
-pub fn join_legacy_variant(fields: _) {
-match (list_assoc_opt "model" fields, list_assoc_opt "variant" fields) { /* RT-TODO: match arms/close */
-  Some (crate::json::String model), Some (crate::json::String variant)
-    when not (string_contains model '#')
-         && variant != "" && not (string_contains variant '#') =>       list_map
-        (|(key, value)|           if key = "model" { (key, crate::json::String (model + "#" + variant))
+pub fn join_legacy_variant<T0: Drop>(fields: T0) {
+match (list_assoc_opt("model", fields), list_assoc_opt("variant", fields)) { /* RT-TODO: match arms/close */
+  Some (crate::json::Json::String(model)), Some (crate::json::Json::String(variant))
+    when !(string_contains model '#')
+         && variant != "" && !(string_contains variant '#') =>       list_map
+        (|(key, value)|           if key = "model" { (key, crate::json::Json::String((model + "#" + variant)))
           } else { (key, value) }
         fields
   _ => fields
 }}
-pub fn decode_markdown_command(name: _, content: _) /* RT-TODO: labelled/optional params */ {
-match crate::instructions::parse_markdown content { /* RT-TODO: match arms/close */
+pub fn decode_markdown_command<T0: Drop, T1: Drop>(name: T0, content: T1) /* RT-TODO: labelled/optional params */ {
+match crate::instructions::parse_markdown(content, { /* RT-TODO: match arms/close */
   None => None
-  Some (frontmatter, body) =>       let fields =
+  Some((frontmatter, body)) =>       let fields =
         frontmatter.crate::instructions::fields
-        > list_map (|(key, value)| (key, crate::instructions::yaml_to_json value))
+        > list_map (|(key, value)| (key, crate::instructions::yaml_to_json(value)))
         > join_legacy_variant;
       let string_opt = |key|
-        match list_assoc_opt key fields { /* RT-TODO: match arms/close */
-        None => Ok None
-        Some (crate::json::String text) => Ok (Some text)
-        Some _ => Err ();
+        match list_assoc_opt(key, fields) { /* RT-TODO: match arms/close */
+        None => Ok(None)
+        Some (crate::json::Json::String(text)) => Ok (Some(text))
+        Some(_) => Err(());
       let bool_opt = |key|
-        match list_assoc_opt key fields { /* RT-TODO: match arms/close */
-        None => Ok None
-        Some (crate::json::Bool flag) => Ok (Some flag)
-        Some _ => Err ();
+        match list_assoc_opt(key, fields) { /* RT-TODO: match arms/close */
+        None => Ok(None)
+        Some (crate::json::Json::Bool(flag)) => Ok (Some(flag))
+        Some(_) => Err(());
       (match
          ( string_opt "description",
            string_opt "agent",
@@ -98,13 +134,12 @@ match crate::instructions::parse_markdown content { /* RT-TODO: match arms/close
            bool_opt "subagent",
            bool_opt "subtask" )
        with
-      Ok description, Ok agent, Ok model, Ok subagent, Ok subtask =>           let template = string_trim body;
+      Ok(description), Ok(agent), Ok(model), Ok(subagent), Ok(subtask) =>           let template = string_trim(body);
           let info =
-            obj
-              ((list_filter
+            obj(((list_filter
                   (|(key, _)| key != "template")
                   fields)
-              + [ ("template", str template) ]);
+              + [ ("template", str template) ]));
           Some
             {
               name;
@@ -113,60 +148,60 @@ match crate::instructions::parse_markdown content { /* RT-TODO: match arms/close
               agent;
               model;
               subagent =
-                (match subagent { /* RT-TODO: match arms/close */ Some _ => subagent | None => subtask);
+                (match subagent { /* RT-TODO: match arms/close */ Some(_) => subagent, None => subtask);
               info;
             }
       _ => None)
-}}}}}
-pub fn scan_markdown_commands(directory: _) {
+}}}})}
+pub fn scan_markdown_commands<T0: Drop>(directory: T0) {
 let /* RT-TODO: local rec fn */ walk dir relative acc =
     let entries =
-      /* RT-TODO: try/exception => Result match */ { array_to_list (sys_readdir dir) { /* RT-TODO: match arms/close */ Sys_error _ => Vec::new();
+      /* RT-TODO: try/exception => Result match */ { array_to_list((sys_readdir(dir))) { /* RT-TODO: match arms/close */ Sys_error _ => Vec::new();
     list_fold_left
-      (|acc entry|         let path = filename_concat dir entry;
+      (|acc entry|         let path = filename_concat(dir, entry);
         let relative = if relative = "" { entry } else { relative + "/" + entry;
         let is_dir =
-          /* RT-TODO: try/exception => Result match */ { (unix_stat path).unix_st_kind = unix_S_DIR { /* RT-TODO: match arms/close */ _ => false;
+          /* RT-TODO: try/exception => Result match */ { (unix_stat(path)).unix_st_kind = unix_S_DIR { /* RT-TODO: match arms/close */ _ => false;
         if is_dir { walk path relative acc
-        } else { if filename_check_suffix entry ".md" { (relative, path)  /* RT-TODO: cons */ +  acc
+        } else { if filename_check_suffix(entry, ".md") { { let mut __v = vec![(relative, path)]; __v.extend(acc); __v }
         } else { acc }
       acc entries;
-  [ "command"; "commands" ]
-  > list_concat_map (|source|          walk (filename_concat directory source) source Vec::new())
+  vec![ "command", "commands" ]
+  > list_concat_map (|source|          walk (filename_concat(directory, source)) source Vec::new())
   > list_sort (|(_, a) (_, b)| string_compare a b)
   > list_filter_map (|(relative, path)|          let content =
            /* RT-TODO: try/exception => Result match */ {
              let channel = open_in_bin path;
              let text = really_input_string channel (in_channel_length channel);
              close_in channel;
-             Some text
+             Some(text)
            with Sys_error _ => None;
-         option_bind content (|content|              let name =
+         option_bind(content, (|content|              let name =
                relative
-               > (|text|                     match string_index_opt text '/' { /* RT-TODO: match arms/close */
-                    Some index =>                         string_sub text (index + 1)
-                          (string_length text - index - 1)
+               > (|text|                     match string_index_opt(text, '/') { /* RT-TODO: match arms/close */
+                    Some(index) =>                         string_sub text (index + 1)
+                          (string_length(text) - index - 1)
                     None => text)
-               > |text|                if filename_check_suffix text ".md" {
-                 string_sub text 0 (string_length text - 3)
+               > |text|                if filename_check_suffix(text, ".md") {
+                 string_sub(text, 0, (string_length text - 3))
                } else { text;
-             decode_markdown_command ~name content))
+             decode_markdown_command(name, content)))
 
 /* config/plugin/command.ts evaluateTemplate: $ARGUMENTS and $n
    placeholders (the last placeholder takes the remaining
    arguments), bare input appended when the template has no
    placeholder, !`command` shell interpolation through the
    injected runner. */
-}}}}}}}}}
-pub fn evaluate_template(run_shell: _, template: _, input: _) /* RT-TODO: labelled/optional params */ {
-let args = crate::mcp_wiring::parse_arguments input;
-  let length = string_length template;
+})}}}}}}}}
+pub fn evaluate_template<T0: Drop, T1: Drop, T2: Drop>(run_shell: T0, template: T1, input: T2) /* RT-TODO: labelled/optional params */ {
+let args = crate::mcp_wiring::parse_arguments(input);
+  let length = string_length(template);
   let placeholder_at = |index|
     if index + 1 < length && template.[index] = '$' {
       if
         index + 10 <= length
-        && string_sub template (index + 1) 9 = "ARGUMENTS"
-      then Some (`Arguments, index + 10)
+        && string_sub(template, (index + 1), 9) = "ARGUMENTS"
+      then Some((`Arguments, index + 10))
       } else { if template.[index + 1] >= '1' && template.[index + 1] <= '9' {
         let /* RT-TODO: local rec fn */ digits j =
           if j < length && template.[j] >= '0' && template.[j] <= '9' {
@@ -175,104 +210,104 @@ let args = crate::mcp_wiring::parse_arguments input;
         let stop = digits (index + 1);
         Some
           ( `Position
-              (int_of_string (string_sub template (index + 1) (stop - index - 1))),
+              (int_of_string((string_sub(template, (index + 1), (stop - index - 1))))),
             stop )
       } else { None
     } else { None;
-  let mut = |positions| Vec::new();
+  let mut positions = Vec::new();
   let /* RT-TODO: local rec fn */ collect index =
     if index < length {
       match placeholder_at index { /* RT-TODO: match arms/close */
-      Some (`Position position, stop) =>           positions = position  /* RT-TODO: cons */ +  positions;
+      Some((`Position position, stop)) =>           positions = { let mut __v = vec![position]; __v.extend(positions); __v };
           collect stop
-      Some (`Arguments, stop) => collect stop
+      Some((`Arguments, stop)) => collect stop
       None => collect (index + 1);
   collect 0;
-  let last = list_fold_left max 0 positions;
+  let last = list_fold_left(max, 0, positions);
   let has_arguments =
     let /* RT-TODO: local rec fn */ find index =
       index + 10 <= length
-      && (string_sub template index 10 = "$ARGUMENTS" || find (index + 1));
+      && (string_sub(template, index, 10) = "$ARGUMENTS" || find (index + 1));
     find 0;
-  let buffer = buffer_create length;
+  let buffer = buffer_create(length);
   let /* RT-TODO: local rec fn */ substitute index =
     if index < length {
       match placeholder_at index { /* RT-TODO: match arms/close */
-      Some (`Arguments, stop) =>           buffer_add_string buffer input;
+      Some((`Arguments, stop)) =>           buffer_add_string(buffer, input);
           substitute stop
-      Some (`Position position, stop) =>           let arg_index = position - 1;
-          if arg_index < list_length args {
+      Some((`Position position, stop)) =>           let arg_index = position - 1;
+          if arg_index < list_length(args) {
             buffer_add_string buffer
               (if position = last {
                  args
                  > list_filteri (|i _| i >= arg_index)
                  > string_concat " "
-               } else { list_nth args arg_index);
+               } else { list_nth(args, arg_index));
           substitute stop
-      None =>           buffer_add_char buffer template.[index];
+      None =>           buffer_add_char(buffer, template).[index];
           substitute (index + 1);
   substitute 0;
-  let with_arguments = buffer_contents buffer;
+  let with_arguments = buffer_contents(buffer);
   let text =
-    if positions = Vec::new() && not has_arguments && string_trim input != "" {
-      string_trim (with_arguments + "\n\n" + input)
-    } else { string_trim with_arguments;
+    if positions = Vec::new() && !has_arguments && string_trim(input) != "" {
+      string_trim((with_arguments + "\n\n" + input))
+    } else { string_trim(with_arguments);
   /* shellRegex !`([^`]+)` */
   let /* RT-TODO: local rec fn */ shell_matches index acc =
-    if index + 2 < string_length text && text.[index] = '!'
+    if index + 2 < string_length(text) && text.[index] = '!'
        && text.[index + 1] = '`'
     then
       match string_index_from_opt text (index + 2) '`' { /* RT-TODO: match arms/close */
-      Some stop when stop > index + 2 =>           shell_matches (stop + 1)
-            ((index, stop, string_sub text (index + 2) (stop - index - 2))
-              /* RT-TODO: cons */ +  acc)
+      Some(stop) when stop > index + 2 =>           shell_matches (stop + 1)
+            ((index, stop, string_sub(text, (index + 2), (stop - index - 2)))
+              /* cons */ +  acc)
       _ => shell_matches (index + 1) acc
-    } else { if index < string_length text { shell_matches (index + 1) acc
-    } else { list_rev acc;
+    } else { if index < string_length(text) { shell_matches (index + 1) acc
+    } else { list_rev(acc);
   match shell_matches 0 Vec::new() { /* RT-TODO: match arms/close */
-  Vec::new() => Ok text
+  Vec::new() => Ok(text)
   matches =>       let /* RT-TODO: local rec fn */ run_all acc = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => Ok (list_rev acc)
-        (_, _, source)  /* RT-TODO: cons */ +  rest => (
+        Vec::new() => Ok((list_rev(acc)))
+        [(_, _, source), rest @ ..] => (
             match run_shell source { /* RT-TODO: match arms/close */
-            Ok output => run_all (output  /* RT-TODO: cons */ +  acc) rest
-            Err message =>                 Err
-                  (printf_sprintf "Shell interpolation failed for %s: %s"
-                     (crate::json::to_string (crate::json::String source))
+            Ok(output) => run_all ({ let mut __v = vec![output]; __v.extend(acc); __v }) rest
+            Err(message) =>                 Err
+                  (format!("Shell interpolation failed for {}: {}")
+                     (crate::json::to_string((crate::json::Json::String(source))))
                      message));
       (match run_all Vec::new() matches { /* RT-TODO: match arms/close */
-       Err _ as error => error
-       Ok outputs =>            let buffer = buffer_create (string_length text);
-           let mut = |cursor| 0;
+       Err(_) as error => error
+       Ok(outputs) =>            let buffer = buffer_create((string_length(text)));
+           let mut cursor = 0;
            list_iter2
-             (|(start, stop, _) output|                buffer_add_substring buffer text cursor (start - cursor);
-               buffer_add_string buffer output;
+             (|(start, stop, _) output|                buffer_add_substring(buffer, text, cursor, (start - cursor));
+               buffer_add_string(buffer, output);
                cursor = stop + 1)
              matches outputs;
            buffer_add_substring buffer text cursor
-             (string_length text - cursor);
-           Ok (buffer_contents buffer))
+             (string_length(text) - cursor);
+           Ok((buffer_contents(buffer))))
 
 /* command.list order: builtins and MCP prompt commands from
    plugin/command.ts, then config documents and markdown
    directories in entry order (config/plugin/command.ts).
    Editor.add replaces by name, keeping first insertion order. */
 }}}}}}}}}}}}}}}
-pub fn commands_with(plugin_commands: _, entries: _, mcp_prompts: _, config: _) /* RT-TODO: labelled/optional params */ {
+pub fn commands_with<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(plugin_commands: T0, entries: T1, mcp_prompts: T2, config: T3) /* RT-TODO: labelled/optional params */ {
 let configured_of = |info|
-    option_value info.crate::config::commands ~default:Vec::new()
+    option_value(info.crate::config::commands, Vec::new())
     > list_map (|(name, info)|            let description =
-             match crate::json::find "description" info { /* RT-TODO: match arms/close */
-             Some (crate::json::String text) => Some text
+             match crate::json::find("description", info, { /* RT-TODO: match arms/close */
+             Some (crate::json::Json::String(text)) => Some(text)
              _ => None;
-           (name, description));
+           (name, description)));
   let from_entries =
     list_concat_map
-      (match _arg { /* RT-TODO: function arms/close */
+      (|_arg| match _arg { /* RT-TODO: function arms/close */
         crate::config_load::Document { info; _ } => configured_of info
         crate::config_load::Integration { info; _ } => configured_of info
         crate::config_load::Wellknown { info; _ } => configured_of info
-        crate::config_load::Directory directory =>             scan_markdown_commands directory
+        crate::config_load::Directory directory =>             scan_markdown_commands(directory)
             > list_map (|command| (command.name, command.description)))
       entries;
   /* Entry order decides: global document, global markdown
@@ -282,80 +317,78 @@ let configured_of = |info|
   let configured =
     from_entries
     + list_filter
-        (|(name, _)| not (list_mem_assoc name from_entries))
+        (|(name, _)| !(list_mem_assoc(name, from_entries)))
         (configured_of config);
   let mcp_commands =
     list_map
-      (|(prompt : crate::mcp::prompt)|         (crate::mcp_wiring::prompt_command_name prompt, prompt.description))
+      (|(prompt : crate::mcp::prompt)|         (crate::mcp_wiring::prompt_command_name(prompt), prompt.description))
       mcp_prompts;
   let merged =
     list_fold_left
-      (|acc (name, description)|         if list_mem_assoc name acc {
+      (|acc (name, description)|         if list_mem_assoc(name, acc) {
           list_map
             (|(key, value)|               if key = name { (key, description) } else { (key, value) }
             acc
         } else { acc + [ (name, description) ] }
-      ((builtin_commands
+      ((builtin_commands()
         > list_filter (|(name, _)|                (name != "goal"
-                || crate::plugin::builtin_enabled_of_config config "opencode.goal")
+                || crate::plugin::builtin_enabled_of_config(config, "opencode.goal"))
                && (name != "automation"
-                   || config.crate::config::automations != Some false)))
+                   || config.crate::config::automations != Some(false))))
       + mcp_commands)
       (configured + plugin_commands);
-  list_map (|(name, description)| command_info name description) merged
+  list_map((|(name, description)| command_info(name, description)), merged)
 }}}
-pub fn commands(config: _) {
-commands_with ~entries:Vec::new() ~mcp_prompts:Vec::new() config
+pub fn commands<T0: Drop>(config: T0) {
+commands_with Vec::new() Vec::new() config
 
 /* --- reference.list (Reference.Info; config/plugin/reference.ts) --- */
 }
-pub fn valid_alias(name: _) {
+pub fn valid_alias<T0: Drop>(name: T0) {
 name != ""
-  && not
-       (string_exists
+  && !(string_exists
           (|c| c = '/' || c = '\\' || c = ' ' || c = '\t' || c = '`'
                     || c = ',')
           name)
 }
-pub fn is_local_entry() {
-match _arg { /* RT-TODO: function arms/close */
-  crate::json::String value =>       value != ""
+pub fn is_local_entry<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
+  crate::json::Json::String(value) =>       value != ""
       && (value.[0] = '.' || value.[0] = '/' || value.[0] = '~')
-  crate::json::Object fields => list_mem_assoc "path" fields
+  crate::json::Json::Object(fields) => list_mem_assoc("path", fields)
   _ => false
 }}
-pub fn local_path(directory: _, home: _, value: _) /* RT-TODO: labelled/optional params */ {
-if string_length value >= 2 && string_sub value 0 2 = "~/" {
-    filename_concat home (string_sub value 2 (string_length value - 2))
-  } else { if filename_is_relative value {
-    let joined = filename_concat directory value;
+pub fn local_path<T0: Drop, T1: Drop, T2: Drop>(directory: T0, home: T1, value: T2) /* RT-TODO: labelled/optional params */ {
+if string_length(value) >= 2 && string_sub(value, 0, 2) = "~/" {
+    filename_concat(home, (string_sub(value, 2, (string_length value - 2))))
+  } else { if filename_is_relative(value) {
+    let joined = filename_concat(directory, value);
     /* path.resolve normalization for ./ segments */
-    let parts = string_split_on_char '/' joined;
+    let parts = string_split_on_char('/', joined);
     let normalized =
       list_fold_left
         (|acc part|           match part { /* RT-TODO: match arms/close */
-          "" | "." => acc
-          ".." => ( match acc { /* RT-TODO: match arms/close */ _  /* RT-TODO: cons */ +  rest => rest | Vec::new() => Vec::new())
-          _ => part  /* RT-TODO: cons */ +  acc)
+          "", "." => acc
+          ".." => ( match acc { /* RT-TODO: match arms/close */ [_, rest @ ..] => rest | Vec::new() => Vec::new())
+          _ => { let mut __v = vec![part]; __v.extend(acc); __v })
         Vec::new() parts
       > list_rev;
-    "/" + string_concat "/" normalized
+    "/" + string_concat("/", normalized)
   } else { value
 
 /* Repository.cachePath: <repos>/<host>/<owner>/<repo>[@branch];
    non-remote repositories are dropped from the list. */
 }}}}
-pub fn repository_cache_path(repos: _, repository: _, branch: _) /* RT-TODO: labelled/optional params */ {
-match crate::repository::parse repository { /* RT-TODO: match arms/close */
-  Some reference when crate::repository::is_remote reference =>       Some (crate::repository::cache_path repos reference ?branch ())
+pub fn repository_cache_path<T0: Drop, T1: Drop, T2: Drop>(repos: T0, repository: T1, branch: T2) /* RT-TODO: labelled/optional params */ {
+match crate::repository::parse(repository, { /* RT-TODO: match arms/close */
+  Some(reference) when crate::repository::is_remote(reference) =>       Some (crate::repository::cache_path(repos, reference, branch, ()))
   _ => None
-}}
-pub fn references(directory: _, home: _, repos: _, entries: _) /* RT-TODO: labelled/optional params */ {
+})}
+pub fn references<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(directory: T0, home: T1, repos: T2, entries: T3) /* RT-TODO: labelled/optional params */ {
 /* Well-known documents are documents without a path
      (config/plugin/reference.ts): base is the location. */
   let entries =
     list_map
-      (match _arg { /* RT-TODO: function arms/close */
+      (|_arg| match _arg { /* RT-TODO: function arms/close */
         crate::config_load::Wellknown { info; _ } =>             crate::config_load::Document { path: None; info }
         entry => entry)
       entries;
@@ -367,69 +400,69 @@ pub fn references(directory: _, home: _, repos: _, entries: _) /* RT-TODO: label
       crate::config_load::Document { path; info } => (
           let base =
             match path { /* RT-TODO: match arms/close */
-            Some path => filename_dirname path
+            Some(path) => filename_dirname(path)
             None => directory;
-          match list_assoc_opt "references" info.crate::config::extra { /* RT-TODO: match arms/close */
-          Some (crate::json::Object fields) =>               list_filter_map
-                (|(name, value)|                   if not (valid_alias name) { None
+          match list_assoc_opt("references", info.crate::config::extra) { /* RT-TODO: match arms/close */
+          Some (crate::json::Json::Object(fields)) =>               list_filter_map
+                (|(name, value)|                   if !(valid_alias(name)) { None
                   } else {
                     let description =
-                      match crate::json::find "description" value { /* RT-TODO: match arms/close */
-                      Some (crate::json::String text) => Some text
+                      match crate::json::find("description", value, { /* RT-TODO: match arms/close */
+                      Some (crate::json::Json::String(text)) => Some(text)
                       _ => None;
                     let hidden =
-                      match crate::json::find "hidden" value { /* RT-TODO: match arms/close */
-                      Some (crate::json::Bool flag) => Some flag
+                      match crate::json::find("hidden", value, { /* RT-TODO: match arms/close */
+                      Some (crate::json::Json::Bool(flag)) => Some(flag)
                       _ => None;
                     let common =
                       opt_string "description" description
                       + opt_field "hidden"
-                          (option_map (|flag| crate::json::Bool flag) hidden);
+                          (option_map (|flag| crate::json::Json::Bool(flag)) hidden);
                     if is_local_entry value {
                       let raw =
                         match value { /* RT-TODO: match arms/close */
-                        crate::json::String text => text
+                        crate::json::Json::String(text) => text
                         _ => (
                             match crate::json::find "path" value { /* RT-TODO: match arms/close */
-                            Some (crate::json::String text) => text
+                            Some (crate::json::Json::String(text)) => text
                             _ => "");
-                      let resolved = local_path ~directory:base ~home raw;
+                      let resolved = local_path base home raw;
                       Some
                         (obj
-                           ([ ("name", str name); ("path", str resolved) ]
+                           (vec![ ("name", str name), ("path", str resolved) ]
                            + common
-                           + [
+                           + vec![
                                ( "source",
                                  obj
-                                   ([ ("type", str "local");
+                                   (vec![ ("type", str "local"),
                                       ("path", str resolved) ]
-                                   + common) );
+                                   + common) ),
                              ]))
                     } else {
                       let repository =
                         match value { /* RT-TODO: match arms/close */
-                        crate::json::String text => text
+                        crate::json::Json::String(text) => text
                         _ => (
                             match crate::json::find "repository" value { /* RT-TODO: match arms/close */
-                            Some (crate::json::String text) => text
+                            Some (crate::json::Json::String(text)) => text
                             _ => "");
                       let branch =
                         match crate::json::find "branch" value { /* RT-TODO: match arms/close */
-                        Some (crate::json::String text) => Some text
+                        Some (crate::json::Json::String(text)) => Some(text)
                         _ => None;
-                      match repository_cache_path ~repos repository branch { /* RT-TODO: match arms/close */
+                      match repository_cache_path repos repository branch { /* RT-TODO: match arms/close */
                       None => None
-                      Some cache =>                           Some
+                      Some(cache) =>                           Some
                             (obj
-                               ([ ("name", str name); ("path", str cache) ]
+                               (vec![ ("name", str name), ("path", str cache) ]
                                + common
-                               + [
+                               + vec![
                                    ( "source",
                                      obj
-                                       ([ ("type", str "git");
+                                       (vec![ ("type", str "git"),
                                           ("repository", str repository) ]
                                        + opt_string "branch" branch
-                                       + common) );
+                                       + common) ),
                                  ])))
                 fields
           _ => Vec::new()))
@@ -438,271 +471,252 @@ pub fn references(directory: _, home: _, repos: _, entries: _) /* RT-TODO: label
   > list_fold_left
        (|acc item|          let name =
            match crate::json::find "name" item { /* RT-TODO: match arms/close */
-           Some (crate::json::String text) => text
+           Some (crate::json::Json::String(text)) => text
            _ => "";
          if
            list_exists
-             (|other| crate::json::find "name" other = Some (crate::json::String name))
+             (|other| crate::json::find "name" other = Some (crate::json::Json::String(name)))
              acc
          then
            list_map
-             (|other|                if crate::json::find "name" other = Some (crate::json::String name) { item
+             (|other|                if crate::json::find "name" other = Some (crate::json::Json::String(name)) { item
                } else { other }
              acc
          } else { acc + [ item ] }
        Vec::new()
 
 /* --- skill.list (Skill.Info) --- */
-}}}}}}}}}}}}}}}
-pub fn skill_info(skill: _) {
-obj
-    ([ ("id", str skill.id); ("name", str skill.name) ]
-    + opt_string "description" skill.description
-    + opt_field "autoinvoke"
-        (option_map (|flag| crate::json::Bool flag) skill.autoinvoke)
-    + [ ("path", str skill.path); ("content", str skill.content) ])
+}}}}}}})})}}}}}}}
+pub fn skill_info<T0: Drop>(skill: T0) {
+obj((vec![ ("id", str(skill.id)), ("name", str(skill.name)) ]
+    + opt_string("description", skill.description)
+    + opt_field("autoinvoke")
+        (option_map((|flag| crate::json::Json::Bool(flag)), skill.autoinvoke))
+    + vec![ ("path", str(skill.path)), ("content", str(skill.content)) ]))
 }
-pub fn skills(list: _) {
-list_map skill_info list
+pub fn skills<T0: Drop>(list: T0) {
+list_map(skill_info, list)
 
 /* --- mcp.list (Mcp.Server; sorted by name) --- */
 }
-pub fn mcp_status() {
-match _arg { /* RT-TODO: function arms/close */
-  crate::mcp::Connected => obj [ ("status", str "connected") ]
-  crate::mcp::Pending => obj [ ("status", str "pending") ]
-  crate::mcp::Disabled => obj [ ("status", str "disabled") ]
-  crate::mcp::Failed error =>       obj [ ("status", str "failed"); ("error", str error) ]
-  crate::mcp::Needs_auth error =>       obj [ ("status", str "needs_auth"); ("error", str error) ]
+pub fn mcp_status<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
+  crate::mcp::Connected => obj([ ("status", str("connected")) ])
+  crate::mcp::Pending => obj([ ("status", str("pending")) ])
+  crate::mcp::Disabled => obj([ ("status", str("disabled")) ])
+  crate::mcp::Failed error =>       obj([ ("status", str("failed")); ("error", str(error)) ])
+  crate::mcp::Needs_auth error =>       obj([ ("status", str("needs_auth")); ("error", str(error)) ])
 }}
-pub fn mcp_servers(statuses: _) {
+pub fn mcp_servers<T0: Drop>(statuses: T0) {
 statuses
   > list_sort
-       (|((a : crate::mcp::server_status), _) ((b : crate::mcp::server_status), _)|          crate::fuzzy::locale_compare a.name b.name)
-  > list_map (|((server : crate::mcp::server_status), integration_id)|          obj
-           ([ ("name", str server.name);
-              ("status", mcp_status server.status) ]
-           + opt_string "title" server.title
-           + opt_string "integrationID" integration_id))
+       (|((a : crate::mcp::server_status), _) ((b : crate::mcp::server_status), _)|          crate::fuzzy::locale_compare(a.name, b.name))
+  > list_map (|((server : crate::mcp::server_status), integration_id)|          obj((vec![ ("name", str(server.name)),
+              ("status", mcp_status(server.status)) ]
+           + opt_string("title", server.title)
+           + opt_string("integrationID", integration_id))))
 
 /* --- plugin.list (Plugin.Info) --- */
 }
-pub fn plugins(infos: _) {
-list_map crate::plugin::info_to_json infos
+pub fn plugins<T0: Drop>(infos: T0) {
+list_map(crate::plugin::info_to_json, infos)
 
 /* --- integration.list (Integration.Info) --- */
 }
-pub fn form_field_json(field: _) {
-obj
-    ([ ("key", str field.key) ]
-    + opt_string "title" field.title
-    + opt_string "description" field.description
-    + (if field.required { [ ("required", crate::json::Bool true) ] } else { Vec::new() }
-    + (if field.hidden { [ ("hidden", crate::json::Bool true) ] } else { Vec::new() }
+pub fn form_field_json<T0: Drop>(field: T0) {
+obj(([ ("key", str(field.key)) ]
+    + opt_string("title", field.title)
+    + opt_string("description", field.description)
+    + (if field.required { [ ("required", crate::json::Json::Bool(true)) ] } else { Vec::new() }
+    + (if field.hidden { [ ("hidden", crate::json::Json::Bool(true)) ] } else { Vec::new() }
     + (match field.when_ { /* RT-TODO: match arms/close */
        Vec::new() => Vec::new()
-       conditions =>            [
+       conditions =>            vec![
              ( "when",
                crate::json::Array
                  (list_map
-                    (|(key, op, value)|                       obj
-                        [ ("key", str key); ("op", str op);
-                          ("value", value) ])
-                    conditions) );
+                    (|(key, op, value)|                       obj([ ("key", str key); ("op", str op);
+                          ("value", value) ]))
+                    conditions) ),
            ])
-    + [ ("type", str field.field_type) ]
-    + opt_string "format" field.format
-    + opt_field "minLength"
+    + [ ("type", str(field.field_type)) ]
+    + opt_string("format", field.format)
+    + opt_field("minLength")
         (option_map
-           (|n| crate::json::Number (string_of_int n))
+           (|n| crate::json::Json::Number((string_of_int(n))))
            field.min_length)
-    + opt_field "maxLength"
+    + opt_field("maxLength")
         (option_map
-           (|n| crate::json::Number (string_of_int n))
+           (|n| crate::json::Json::Number((string_of_int(n))))
            field.max_length)
-    + opt_string "pattern" field.pattern
-    + opt_field "minimum"
+    + opt_string("pattern", field.pattern)
+    + opt_field("minimum")
         (option_map
-           (|n| crate::json::Number (string_of_float n))
+           (|n| crate::json::Json::Number((string_of_float(n))))
            field.minimum)
-    + opt_field "maximum"
+    + opt_field("maximum")
         (option_map
-           (|n| crate::json::Number (string_of_float n))
+           (|n| crate::json::Json::Number((string_of_float(n))))
            field.maximum)
-    + opt_field "minItems"
-        (option_map (|n| crate::json::Number (string_of_int n)) field.min_items)
-    + opt_field "maxItems"
-        (option_map (|n| crate::json::Number (string_of_int n)) field.max_items)
-    + opt_string "placeholder" field.placeholder
-    + opt_field "default" field.default
+    + opt_field("minItems")
+        (option_map((|n| crate::json::Json::Number((string_of_int n))), field.min_items))
+    + opt_field("maxItems")
+        (option_map((|n| crate::json::Json::Number((string_of_int n))), field.max_items))
+    + opt_string("placeholder", field.placeholder)
+    + opt_field("default") field.default
     + (match field.options { /* RT-TODO: match arms/close */
-       Vec::new() when field.has_options => [ ("options", crate::json::Array Vec::new()) ]
+       Vec::new() when field.has_options => [ ("options", crate::json::Json::Array(Vec::new())) ]
        Vec::new() => Vec::new()
-       options =>            [
+       options =>            vec![
              ( "options",
                crate::json::Array
                  (list_map
-                    (|(value, label)|                       obj
-                        ([ ("value", str value); ("label", str label) ]
+                    (|(value, label)|                       obj((vec![ ("value", str value), ("label", str label) ]
                         + opt_string "description"
                             (list_assoc_opt value
-                               field.option_descriptions)))
-                    options) );
+                               field.option_descriptions))))
+                    options) ),
            ])
-    + (if field.custom { [ ("custom", crate::json::Bool true) ] } else { Vec::new() }
-    + opt_string "url" field.url)
+    + (if field.custom { [ ("custom", crate::json::Json::Bool(true)) ] } else { Vec::new() }
+    + opt_string("url", field.url))
 }}}
-pub fn form_json() {
-match _arg { /* RT-TODO: function arms/close */
+pub fn form_json<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
   None => Vec::new()
-  Some fields =>       [ ("form", crate::json::Array (list_map form_field_json fields)) ]
+  Some(fields) =>       [ ("form", crate::json::Json::Array((list_map(form_field_json, fields)))) ]
 }}
-pub fn method_json() {
-match _arg { /* RT-TODO: function arms/close */
-  crate::auth_login::Key_method { label; form } =>       obj ([ ("type", str "key") ] + opt_string "label" label + form_json form)
-  crate::auth_login::OAuth_method { id; label; form } =>       obj
-        ([ ("id", str id); ("type", str "oauth"); ("label", str label) ]
-        + form_json form)
-  crate::auth_login::Command_method { id; label; command } =>       obj
-        [
+pub fn method_json<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
+  crate::auth_login::Key_method { label; form } =>       obj(([ ("type", str "key") ] + opt_string "label" label + form_json form))
+  crate::auth_login::OAuth_method { id; label; form } =>       obj((vec![ ("id", str id), ("type", str "oauth"), ("label", str label) ]
+        + form_json form))
+  crate::auth_login::Command_method { id; label; command } =>       obj([
           ("id", str id);
           ("type", str "command");
           ("label", str label);
-          ("command", crate::json::Array (list_map str command));
-        ]
-  crate::auth_login::External_method { id; label; form } =>       obj
-        ([ ("id", str id); ("type", str "external"); ("label", str label) ]
-        + form_json form)
-  crate::auth_login::Env_method { names } =>       obj
-        [ ("type", str "env"); ("names", crate::json::Array (list_map str names)) ]
+          ("command", crate::json::Json::Array((list_map str command)));
+        ])
+  crate::auth_login::External_method { id; label; form } =>       obj((vec![ ("id", str id), ("type", str "external"), ("label", str label) ]
+        + form_json form))
+  crate::auth_login::Env_method { names } =>       obj([ ("type", str "env"); ("names", crate::json::Json::Array((list_map str names))) ])
 }}
-pub fn connection_status_json(status: _) {
-obj
-    ([ ("status", str "needs_auth"); ("message", str status.message) ]
-    + opt_string "url" status.url)
+pub fn connection_status_json<T0: Drop>(status: T0) {
+obj((vec![ ("status", str "needs_auth"), ("message", str status.message) ]
+    + opt_string "url" status.url))
 }
-pub fn connection_json() {
-match _arg { /* RT-TODO: function arms/close */
+pub fn connection_json<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
   crate::auth_models::Credential_connection
-      { id; label; method_name; status; identity } =>       obj
-        ([ ("type", str "credential"); ("id", str id);
-           ("label", str label); ("method", str method_name) ]
+      { id; label; method_name; status; identity } =>       obj((vec![ ("type", str "credential"), ("id", str id),
+           ("label", str label), ("method", str method_name) ]
         + opt_field "status" (option_map connection_status_json status)
         + (match identity { /* RT-TODO: match arms/close */
-           Some identity =>                [
+           Some(identity) =>                vec![
                  ( "experimental",
-                   obj [ ("identity", str identity) ] );
+                   obj [ ("identity", str identity) ] ),
                ]
            None => Vec::new()))
   crate::auth_models::Env_connection { name; status } =>       obj
-        ([ ("type", str "env"); ("name", str name) ]
+        (vec![ ("type", str "env"), ("name", str name) ]
         + opt_field "status" (option_map connection_status_json status))
-}}}
-pub fn integration_info(item: _) {
-obj
-    ([ ("id", str item.id); ("name", str item.name) ]
+})}}
+pub fn integration_info<T0: Drop>(item: T0) {
+obj((vec![ ("id", str item.id), ("name", str item.name) ]
     + (match item.metadata_source { /* RT-TODO: match arms/close */
-       Some source =>            [ ("metadata", obj [ ("source", str source) ]) ]
+       Some(source) =>            [ ("metadata", obj [ ("source", str source) ]) ]
        None => Vec::new())
-    + [
-        ("methods", crate::json::Array (list_map method_json item.methods));
+    + vec![
+        ("methods", crate::json::Json::Array((list_map method_json item.methods))),
         ( "connections",
-          crate::json::Array (list_map connection_json item.connections) );
+          crate::json::Json::Array((list_map connection_json item.connections)) ),
       ]
     + (match item.experimental_status { /* RT-TODO: match arms/close */
-       Some status =>            [
+       Some(status) =>            vec![
              ( "experimental",
-               obj [ ("status", connection_status_json status) ] );
+               obj [ ("status", connection_status_json status) ] ),
            ]
        None => Vec::new()))
-}}}
-pub fn integrations(list: _) {
-list_map integration_info list
+}})}
+pub fn integrations<T0: Drop>(list: T0) {
+list_map(integration_info, list)
 
 /* --- worktree.list (Worktree.Directory; git worktree list) --- */
 }
-pub fn git_worktrees(directory: _) {
+pub fn git_worktrees<T0: Drop>(directory: T0) {
 let command =
-    printf_sprintf
-      "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C %s worktree list --porcelain </dev/null 2>%s"
+    format!("GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C {} worktree list --porcelain </dev/null 2>{}")
       (filename_quote directory) crate::platform::Process.devnull_path;
   /* RT-TODO: try/exception => Result match */ {
     let channel = unix_open_process_in command;
-    let mut = |lines| Vec::new();
+    let mut lines = Vec::new();
     (/* RT-TODO: try/exception => Result match */ {
        while true {
-         lines = input_line channel  /* RT-TODO: cons */ +  lines
+         lines = input_line { let mut __v = vec![channel]; __v.extend(lines); __v }
        }
      with End_of_file => ());
     let _ = (unix_close_process_in channel);
-    list_rev lines
+    list_rev(lines)
     > list_filter_map (|line|            let prefix = "worktree ";
            if
-             string_length line > string_length prefix
-             && string_sub line 0 (string_length prefix) = prefix
+             string_length(line) > string_length(prefix)
+             && string_sub(line, 0, (string_length prefix)) = prefix
            then
              Some
-               (obj
-                  [
+               (obj([
                     ( "directory",
                       str
                         (string_sub line (string_length prefix)
                            (string_length line - string_length prefix)) );
-                  ])
+                  ]))
            } else { None }
   with unix_Unix_error _ => Vec::new()
 
 /* --- permission.saved.list (PermissionSaved.Info) --- */
 }}
-pub fn permission_saved(project_id: _, saved: _) /* RT-TODO: labelled/optional params */ {
+pub fn permission_saved<T0: Drop, T1: Drop>(project_id: T0, saved: T1) /* RT-TODO: labelled/optional params */ {
 list_mapi
-    (|index (action, resource)|       obj
-        [
+    (|index (action, resource)|       obj([
           ("id", str (printf_sprintf "psv_%d" (index + 1)));
           ("projectID", str project_id);
           ("action", str action);
           ("resource", str resource);
           ( "time",
             obj
-              [ ("created", crate::json::Number "0"); ("updated", crate::json::Number "0") ]
+              [ ("created", crate::json::Json::Number("0")); ("updated", crate::json::Json::Number("0")) ]
           );
-        ])
+        ]))
     saved
 
 /* --- config policy (ConfigPolicy.Info) --- */
 }
 pub fn policy_actions() {
-[
-    "provider.use";
-    "tool.use";
-    "experimental.tool.auto";
-    "experimental.permission.save";
-    "experimental.server.pair";
-    "integration.connect";
-    "integration.use";
-    "mcp.use";
-    "skill.use";
-    "plugin.use";
-    "websearch.use";
+vec![
+    "provider.use",
+    "tool.use",
+    "experimental.tool.auto",
+    "experimental.permission.save",
+    "experimental.server.pair",
+    "integration.connect",
+    "integration.use",
+    "mcp.use",
+    "skill.use",
+    "plugin.use",
+    "websearch.use",
   ]
 }
-pub fn normalize_policy(message: _, value: _) /* RT-TODO: labelled/optional params */ {
+pub fn normalize_policy<T0: Drop, T1: Drop>(message: T0, value: T1) /* RT-TODO: labelled/optional params */ {
 match
-    ( crate::json::find "action" value,
-      crate::json::find "Resource" Value,
-      crate::json::find "Effect" Value )
+    ( crate::json::find("action", value),
+      crate::json::find("Resource", Value),
+      crate::json::find("Effect", Value) )
   with
-  Some (crate::json::String action), Some (crate::json::String resource),
-    Some (crate::json::String effect)
-    when list_mem action policy_actions
+  Some (crate::json::Json::String(action)), Some (crate::json::Json::String(resource)),
+    Some (crate::json::Json::String(effect))
+    when list_mem(action, policy_actions)
          && (effect = "allow" || effect = "deny") =>       let action, resource =
         if action = "integration.use" {
-          match string_index_opt resource ':' { /* RT-TODO: match arms/close */
-          Some i => (
-              let prefix = string_sub resource 0 i;
+          match string_index_opt(resource, ':') { /* RT-TODO: match arms/close */
+          Some(i) => (
+              let prefix = string_sub(resource, 0, i);
               let rest =
                 string_sub resource (i + 1)
-                  (string_length resource - i - 1);
+                  (string_length(resource) - i - 1);
               match prefix { /* RT-TODO: match arms/close */
               "mcp" => ("mcp.use", rest)
               "skill" => ("skill.use", rest)
@@ -711,163 +725,159 @@ match
           None => (action, resource)
         } else { (action, resource);
       Some
-        (obj
-           ([
-              ("action", str action);
-              ("resource", str resource);
-              ("effect", str effect);
+        (obj((vec![
+              ("action", str action),
+              ("resource", str resource),
+              ("effect", str effect),
             ]
            +            match
              ( message,
                option_bind (crate::json::find "message" value) crate::json::as_string )
            with
-           _, Some m => [ ("message", str m) ]
-           Some m, None => [ ("message", str m) ]
-           None, None => Vec::new()))
+           _, Some(m) => [ ("message", str m) ]
+           Some(m), None => [ ("message", str m) ]
+           None, None => Vec::new())))
   _ => None
 
 /* Policies evaluate earliest-loaded first (config.ts), so the
    seeded list keeps entry order; generated provider policies in
    config_load already live inside each document's policies. */
 }}}}
-pub fn policies(entries: _) {
+pub fn policies<T0: Drop>(entries: T0) {
 list_concat_map
     (|entry|       match entry { /* RT-TODO: match arms/close */
       crate::config_load::Directory _ => Vec::new()
-      crate::config_load::Integration { organization; info; _ } =>           option_value info.crate::config::policies ~default:Vec::new()
+      crate::config_load::Integration { organization; info; _ } =>           option_value(info.crate::config::policies, Vec::new())
           > list_filter_map
                (normalize_policy
-                  ~message:
-                    (crate::permission::policy_blocked_message
-                       (match organization { /* RT-TODO: match arms/close */
-                        Some _ as org => org
-                        None => Some "")))
-      crate::config_load::Document { info; _ } =>           option_value info.crate::config::policies ~default:Vec::new()
+                  
+                    (crate::permission::policy_blocked_message((match organization { /* RT-TODO: match arms/close */
+                        Some(_) as org => org
+                        None => Some("")))))
+      crate::config_load::Document { info; _ } =>           option_value(info.crate::config::policies, Vec::new())
           > list_filter_map normalize_policy
-      crate::config_load::Wellknown { info; _ } =>           option_value info.crate::config::policies ~default:Vec::new()
+      crate::config_load::Wellknown { info; _ } =>           option_value(info.crate::config::policies, Vec::new())
           > list_filter_map normalize_policy)
     entries
 
 /* --- experimental.flag.get (flag/resolve.ts) --- */
 }}}
 pub fn flag_registry() {
-[
-    "todo"; "media_blob"; "session_asset"; "artifacts"; "console_watches";
-    "model_promotions"; "model_speeds"; "full_codemode"; "codemode_wait";
-    "subagent_join"; "codemode_repl"; "codemode_shell_timeout";
-    "codemode_agents"; "machines"; "home_memory"; "project_overlay";
-    "opencode_api"; "idle_compaction"; "compaction_jobs"; "sqlite_fts";
-    "portkey"; "bifrost"; "gateway_discovery"; "identity_status";
-    "browser_stream_tunnel"; "rich_media"; "mcp_apps"; "no_project";
-    "sidebar_multi_select"; "env_secrets";
+vec![
+    "todo", "media_blob", "session_asset", "artifacts", "console_watches",
+    "model_promotions", "model_speeds", "full_codemode", "codemode_wait",
+    "subagent_join", "codemode_repl", "codemode_shell_timeout",
+    "codemode_agents", "machines", "home_memory", "project_overlay",
+    "opencode_api", "idle_compaction", "compaction_jobs", "sqlite_fts",
+    "portkey", "bifrost", "gateway_discovery", "identity_status",
+    "browser_stream_tunnel", "rich_media", "mcp_apps", "no_project",
+    "sidebar_multi_select", "env_secrets",
   ]
 
 /* v2.5.1 binary reports three UI flags; sidebar_multi_select /
    no_project joined the registry after that build. */
 }
 pub fn flag_ui() {
-[ "full_codemode"; "mcp_apps"; "env_secrets" ]
+vec![ "full_codemode", "mcp_apps", "env_secrets" ]
 }
 pub fn flag_opt_in_only() {
-[ "todo"; "codemode_wait"; "env_secrets"; "model_speeds";
+vec![ "todo", "codemode_wait", "env_secrets", "model_speeds",
     "idle_compaction" ]
 }
 pub fn flag_local_only() {
 [ "opencode_api" ]
 }
+pub type flag_state = FlagState;
+#[derive(Drop)]
 pub struct FlagState {
     pub enabled: bool,
     pub source: String,
 }
-pub fn resolve_flags(getenv: _, ys: _, getenv_opt: _, channel: _, entries: _) /* RT-TODO: labelled/optional params */ {
-let overrides = option_value (getenv "OPENCODE_FLAGS") ~default:"";
+pub fn resolve_flags<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(getenv: T0, ys: T1, getenv_opt: T2, channel: T3, entries: T4) /* RT-TODO: labelled/optional params */ {
+let overrides = option_value((getenv "OPENCODE_FLAGS"), "");
   pub const env: &str =
     /* A Map in the original: a repeated key's last entry wins. */
-    string_split_on_char ',' overrides
+    string_split_on_char(',', overrides)
     > list_map (|item|            let is_space = |c|
              c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b'
              || c = '\x0c';
-           let len = string_length item;
-           let mut = |start| 0 and stop = ref len;
+           let len = string_length(item);
+           let mut start = 0 and stop = ref(len);
            while start < len && is_space item.[start] {
              start += 1
            };
            while stop > start && is_space item.[stop - 1] {
              stop -= 1
            };
-           string_sub item start (stop - start))
+           string_sub(item, start, (stop - start)))
     > list_filter (|item| item != "")
     > list_map (|item|            if item.[0] = '-' {
-             (string_sub item 1 (string_length item - 1), false)
+             (string_sub(item, 1, (string_length item - 1)), false)
            } else { (item, true) }
     > list_rev;
-  let all = list_assoc_opt "all" env = Some true;
+  let all = list_assoc_opt("all", env) = Some(true);
   let experimental_of = |entry|
     match entry { /* RT-TODO: match arms/close */
-    crate::config_load::Document { info; _ } =>         list_assoc_opt "experimental" info.crate::config::extra
-    crate::config_load::Integration { info; _ } =>         list_assoc_opt "experimental" info.crate::config::extra
-    crate::config_load::Wellknown { info; _ } =>         list_assoc_opt "experimental" info.crate::config::extra
+    crate::config_load::Document { info; _ } =>         list_assoc_opt("experimental", info.crate::config::extra)
+    crate::config_load::Integration { info; _ } =>         list_assoc_opt("experimental", info.crate::config::extra)
+    crate::config_load::Wellknown { info; _ } =>         list_assoc_opt("experimental", info.crate::config::extra)
     crate::config_load::Directory _ => None;
   let last_experimental =
     list_fold_left
       (|acc entry|         match experimental_of entry { /* RT-TODO: match arms/close */
-        Some _ as value => value
+        Some(_) as value => value
         None => acc)
       None entries;
   let all_flags =
     list_fold_left
       (|acc entry|         match experimental_of entry { /* RT-TODO: match arms/close */
-        Some experimental => (
-            match crate::json::find "all_flags" experimental { /* RT-TODO: match arms/close */
-            Some (crate::json::Bool flag) => flag
-            _ => acc)
+        Some(experimental) => (
+            match crate::json::find("all_flags", experimental, { /* RT-TODO: match arms/close */
+            Some (crate::json::Json::Bool(flag)) => flag
+            _ => acc))
         None => acc)
       false entries;
   let on_by_default = channel = "local" || channel = "dev";
   list_map
     (|key|       let state =
-        if list_mem key flag_local_only && not on_by_default {
-          { enabled: false; source: "default" }
+        if list_mem(key, flag_local_only) && !on_by_default {
+          FlagState { enabled: false, source: "default" }
         } else {
-          let opt_in_only = list_mem key flag_opt_in_only;
+          let opt_in_only = list_mem(key, flag_opt_in_only);
           let override =
-            match list_assoc_opt key env { /* RT-TODO: match arms/close */
-            Some _ as value => value
-            None => if all && not opt_in_only { Some true } else { None;
+            match list_assoc_opt(key, env) { /* RT-TODO: match arms/close */
+            Some(_) as value => value
+            None => if all && !opt_in_only { Some(true) } else { None;
           let configured =
             let from_experimental =
               match last_experimental { /* RT-TODO: match arms/close */
-              Some experimental => (
-                  match crate::json::find key experimental { /* RT-TODO: match arms/close */
-                  Some (crate::json::Bool flag) => Some flag
-                  _ => None)
+              Some(experimental) => (
+                  match crate::json::find(key, experimental, { /* RT-TODO: match arms/close */
+                  Some (crate::json::Json::Bool(flag)) => Some(flag)
+                  _ => None))
               None => None;
             match from_experimental { /* RT-TODO: match arms/close */
-            Some _ as value => value
-            None =>                 if all_flags && not opt_in_only { Some true } else { None;
+            Some(_) as value => value
+            None =>                 if all_flags && !opt_in_only { Some(true) } else { None;
           match override { /* RT-TODO: match arms/close */
-          Some enabled => { enabled; source: "env" }
+          Some(enabled) => FlagState { enabled: enabled, source: "env" }
           None => (
               match configured { /* RT-TODO: match arms/close */
-              Some enabled => { enabled; source: "config" }
-              None =>                   { enabled: (not opt_in_only) && on_by_default;
-                    source = "default" });
+              Some(enabled) => FlagState { enabled: enabled, source: "config" }
+              None =>                   FlagState { enabled: (!opt_in_only) && on_by_default, source: "default" });
       (key, state))
     flag_registry
 }}}}}}}}}}}}}}
-pub fn flag_ui_json(states: _) {
-obj
-    (list_map
+pub fn flag_ui_json<T0: Drop>(states: T0) {
+obj((list_map
        (|key|          ( key,
-           crate::json::Bool
-             (match list_assoc_opt key states { /* RT-TODO: match arms/close */
-              Some state => state.enabled
-              None => false) ))
+           crate::json::Json::Bool((match list_assoc_opt key states { /* RT-TODO: match arms/close */
+              Some(state) => state.enabled
+              None => false)) ))
        flag_ui)
 
 /* --- seeding --- */
-}
-
+})
 }
 }
 }

@@ -63,13 +63,13 @@ pub fn extract_result(
     body: &str,
 ) -> Option<Result<Json, String>> {
     let parse = |payload: &str| -> Option<Result<Json, String>> {
-        let payload = trim(payload);
+        let payload = trim(payload).to_string();
         if payload == "" || !payload.starts_with('{') {
             None
         } else {
-            match crate::json::parse(payload) {
+            match crate::json::parse(payload.clone()) {
                 Err(_) => None,
-                Ok(message @ Json::Object(ref fields)) => {
+                Ok(Json::Object(fields)) => {
                     if !fields.iter().any(|(k, _)| k == "id")
                         || fields.iter().any(|(k, _)| k == "method")
                     {
@@ -95,7 +95,9 @@ pub fn extract_result(
                                 };
                                 Some(Err(message))
                             }
-                            _ => match crate::json::find("result", &message)
+                            _ => match fields.iter()
+                                .find(|(k, _)| k == "result")
+                                .map(|(_, v)| v.clone())
                             {
                                 Some(result) => Some(Ok(result)),
                                 None => None,
@@ -176,17 +178,18 @@ pub fn mcp_call(
                         Err(execute_error(None, None, None, message))
                     }
                     Some(Ok(result)) => {
-                        let is_error = crate::json::find("isError", &result)
-                            == Some(Json::Bool(true));
+                        let is_error = matches!(
+                            crate::json::find("isError".to_string(), result.clone()),
+                            Some(Json::Bool(true)));
                         if is_error {
                             let texts: Vec<String> =
-                                match crate::json::find("content", &result)
+                                match crate::json::find("content".to_string(), result.clone())
                                 {
                                     Some(Json::Array(items)) => items
                                         .iter()
                                         .filter_map(|item| {
                                             match crate::json::find(
-                                                "text", item,
+                                                "text".to_string(), item.clone(),
                                             ) {
                                                 Some(Json::String(text))
                                                     if text != "" =>
@@ -221,9 +224,9 @@ pub fn mcp_call(
 }
 
 pub fn text_content(result: &Json) -> Option<String> {
-    match crate::json::find("content", result) {
+    match crate::json::find("content".to_string(), result.clone()) {
         Some(Json::Array(items)) => items.iter().find_map(|item| {
-            match crate::json::find("text", item) {
+            match crate::json::find("text".to_string(), item.clone()) {
                 Some(Json::String(text)) if text != "" => Some(text),
                 _ => None,
             }
@@ -369,7 +372,7 @@ pub fn strict_optional_string(
 // WebSearchMcp.TextOutput: content is an array of
 // {type: "text", text: string}.
 pub fn strict_text_content(result: &Json) -> Option<Option<String>> {
-    match crate::json::find("content", result) {
+    match crate::json::find("content".to_string(), result.clone()) {
         Some(Json::Array(items)) => {
             let valid = items.iter().all(|item| match item {
                 Json::Object(fields) => {
@@ -377,7 +380,8 @@ pub fn strict_text_content(result: &Json) -> Option<Option<String>> {
                         .iter()
                         .find(|(k, _)| k == "type")
                         .map(|(_, v)| v.clone())
-                        == Some(Json::String("text".to_string()))
+                        .is_some_and(|v| matches!(v,
+                            Json::String(ref s) if s == "text"))
                         && strict_string(fields, "text").is_some()
                 }
                 _ => false,

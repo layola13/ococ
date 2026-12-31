@@ -5,457 +5,585 @@
    and the request normalization a custom API receives. Capabilities,
    compatibility and options are JSON objects, merged with the
    original rules: capabilities one level deep, compatibility per
-   key, options per key with native deep-merged. */
+   key, options per key with native deep-merged. */ pub type RtAny = String;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub enum ByModel {
-    Fixed(crate::json::Json),
-    By_model(RtAny),
-
+pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
+// RT-TODO: placeholder type
+// --- OCaml stdlib helpers (body-layer pass) ---
+fn cons <T : Drop >(head : T, mut tail : Vec <T >) -> Vec <T > {
+tail.insert(0, head);
+tail}
+mod string {
+pub fn length(s : &str) -> i64 {
+s.len() as i64} pub fn sub(s : &str, off : i64, len : i64) -> String {
+s[off as usize ..(off + len) as usize].to_string()}
+pub fn concat(sep : &str, xs : Vec <String >) -> String {
+xs.join(sep)}
+pub fn split_on_char(c : u8, s : &str) -> Vec <String > {
+s.split(c as char).map(|x |x.to_string()).collect()}
+pub fn lowercase_ascii(s : &str) -> String {
+s.to_ascii_lowercase()}
+pub fn uppercase_ascii(s : &str) -> String {
+s.to_ascii_uppercase()}
+pub fn index_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().position(|x |x == c).map(|i |i as i64)}
+pub fn index_from_opt(s : &str, from : i64, c : u8) -> Option <i64 > {
+s.bytes().skip(from as usize).position(|x |x == c).map(|i |i as i64 + from)}
+pub fn rindex_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().rposition(|x |x == c).map(|i |i as i64)}
+pub fn trim(s : &str) -> String {
+s.trim().to_string()}
+pub fn contains(s : &str, c : u8) -> bool {
+s.bytes().any(|x |x == c)}
+pub fn for_all <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().all(|c |f(c))}
+pub fn exists <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().any(|c |f(c))}
+pub fn ends_with(suffix : &str, s : &str) -> bool {
+s.ends_with(suffix)}
+pub fn starts_with(prefix : &str, s : &str) -> bool {
+s.starts_with(prefix)}
+pub fn iter <F : Fn(u8) + Drop >(f : F, s : &str) {
+for c in s.bytes() {
+f(c);
+}}
+pub fn iteri <F : Fn(i64, u8) + Drop >(f : F, s : &str) {
+for(i, c) in s.bytes().enumerate() {
+f(i as i64, c);
+}}
+pub fn map <F : Fn(u8) -> u8 + Drop >(f : F, s : &str) -> String {
+s.bytes().map(|c |f(c) as char).collect()}
+pub fn make(n : i64, c : u8) -> String {
+std::iter::repeat(c as char).take(n as usize).collect()}
+pub fn init <F : Fn(i64) -> u8 + Drop >(n : i64, f : F) -> String {
+(0..n).map(|i |f(i) as char).collect()}
+pub fn compare(a : &str, b : &str) -> i64 {
+match a.cmp(b) {
+std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1}}
+pub fn equal(a : &str, b : &str) -> bool {
+a == b}
+pub fn get(s : &str, i : i64) -> u8 {
+s.as_bytes()[i as usize]}
+pub fn escaped(s : &str) -> String {
+s.escape_default().to_string()}
+pub fn cat(a : &str, b : &str) -> String {
+format!("{}{}", a, b)}
 }
-pub enum AuthKind {
-    Bearer(String /* fixture key for the header shape */),
-    Header(String, String),
-    Custom_auth /* signing / OAuth / token flows: no api key */,
-    No_auth,
-    
-
+mod list {
+pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().map(f).collect()} pub fn mapi <A : Drop, B : Drop, F : Fn(i64, A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().enumerate().map(|(i, x) |f(i as i64, x)).collect()}
+pub fn filter <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().filter(|x |f(x)).collect()}
+pub fn filteri <A : Drop, F : Fn(i64, &A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().enumerate().filter(|(i, x) |f(*i as i64, x)).map(|(_, x) |x).collect()}
+pub fn filter_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().filter_map(f).collect()}
+pub fn fold_left <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, xs : Vec <A >) -> B {
+xs.into_iter().fold(init, f)}
+pub fn fold_right <A : Drop, B : Drop, F : Fn(A, B) -> B + Drop >(f : F, xs : Vec <A >, init : B) -> B {
+xs.into_iter().rev().fold(init, |acc, x |f(x, acc))}
+pub fn rev <A : Drop >(mut xs : Vec <A >) -> Vec <A > {
+xs.reverse();
+xs}
+pub fn rev_map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().rev().map(f).collect()}
+pub fn rev_append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v : Vec <A > = a.into_iter().rev().collect();
+v.extend(b);
+v}
+pub fn length <A >(xs : &Vec <A >) -> i64 {
+xs.len() as i64}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, xs : Vec <A >) {
+for x in xs {
+f(x);
+}}
+pub fn iteri <A : Drop, F : Fn(i64, A) + Drop >(f : F, xs : Vec <A >) {
+for(i, x) in xs.into_iter().enumerate() {
+f(i as i64, x);
+}}
+pub fn exists <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().any(|x |f(x))}
+pub fn for_all <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().all(|x |f(x))}
+pub fn assoc_opt <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Option <V > {
+xs.iter().find(|(k, _) |k == key).map(|(_, v) |v.clone())}
+pub fn assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> V {
+assoc_opt(key, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn mem_assoc <K : PartialEq + Drop, V : Drop >(key : &K, xs : &Vec <(K, V) >) -> bool {
+xs.iter().any(|(k, _) |k == key)}
+pub fn remove_assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Vec <(K, V) > {
+xs.iter().filter(|(k, _) |k != key).cloned().collect()}
+pub fn mem <A : PartialEq + Drop >(x : &A, xs : &Vec <A >) -> bool {
+xs.contains(x)}
+pub fn find_opt <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Option <A > {
+xs.into_iter().find(|x |f(x))}
+pub fn find <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> A {
+find_opt(f, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn find_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Option <B > {
+xs.into_iter().find_map(f)}
+pub fn sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn stable_sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn nth <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> A {
+xs[i as usize].clone()}
+pub fn nth_opt <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> Option <A > {
+xs.get(i as usize).cloned()}
+pub fn concat_map <A : Drop, B : Drop, F : Fn(A) -> Vec <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().flat_map(f).collect()}
+pub fn concat <A : Drop >(xs : Vec <Vec <A >>) -> Vec <A > {
+xs.into_iter().flatten().collect()}
+pub fn partition <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) ->(Vec <A >, Vec <A >) {
+xs.into_iter().partition(|x |f(x))}
+pub fn init <A : Drop, F : Fn(i64) -> A + Drop >(n : i64, f : F) -> Vec <A > {
+(0..n).map(f).collect()}
+pub fn hd <A : Drop >(xs : Vec <A >) -> A {
+xs.into_iter().next().unwrap_or_else(||panic!("hd"))}
+pub fn tl <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs.into_iter().skip(1).collect()}
+pub fn combine <A : Drop, B : Drop >(xs : Vec <A >, ys : Vec <B >) -> Vec <(A, B) > {
+xs.into_iter().zip(ys).collect()}
+pub fn split <A : Drop, B : Drop >(xs : Vec <(A, B) >) ->(Vec <A >, Vec <B >) {
+xs.into_iter().unzip()}
+pub fn map2 <A : Drop, B : Drop, C : Drop, F : Fn(A, B) -> C + Drop >(f : F, xs : Vec <A >, ys : Vec <B >) -> Vec <C > {
+xs.into_iter().zip(ys).map(|(x, y) |f(x, y)).collect()}
+pub fn append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v = a;
+v.extend(b);
+v}
+pub fn is_empty <A >(xs : &Vec <A >) -> bool {
+xs.is_empty()}
 }
-pub struct Api {
-    pub name: String,
-    pub kind: String,
-    pub protocol: String,
-    pub path: String,
-    pub base_url: Option<String>,
-    /* deferred base URL, read when the request is sent */
-    pub base_url_lazy: Option<RtAny>,
-    pub query: Option<Vec<(String , String)>>,
-    pub headers: Vec<(String , String)>,
-    pub auth: Option<AuthKind>,
-    pub metadata_key: Option<String>,
-    pub capabilities: Option<ByModel>,
-    pub compatibility: Option<ByModel>,
-    pub options: Option<ByModel>,
-    /* Api.make stream function: request + resolved api key -> events */
-    pub custom_stream: Option<RtAny>,
-
+mod option {
+pub fn value <A : Drop >(x : Option <A >, default : A) -> A {
+x.unwrap_or(default)} pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, x : Option <A >) -> Option <B > {
+x.map(f)}
+pub fn bind <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(x : Option <A >, f : F) -> Option <B > {
+x.and_then(f)}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, x : Option <A >) {
+if let Some(v) = x {
+f(v);
+}}
+pub fn join <A : Drop >(x : Option <Option <A >>) -> Option <A > {
+x.flatten()}
+pub fn get <A : Drop >(x : Option <A >) -> A {
+x.unwrap_or_else(||panic!("Option.get"))}
+pub fn is_some <A >(x : &Option <A >) -> bool {
+x.is_some()}
+pub fn is_none <A >(x : &Option <A >) -> bool {
+x.is_none()}
+pub fn fold <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, x : Option <A >) -> B {
+match x {
+Some(v) => f(init, v), None => init}}
+pub fn to_list <A : Drop >(x : Option <A >) -> Vec <A > {
+x.into_iter().collect()}
 }
-pub fn make_api(kind: Option<RtAny>) {
-    "language") path: RtAny ?base_url ?base_url_lazy
-    ?query headers: RtAny ?auth ?metadata_key ?capabilities ?compatibility
-    ?options ?custom_stream name protocol () =
-  {
-    name;
-    kind;
-    protocol;
-    path;
-    base_url;
-    base_url_lazy;
-    query;
-    headers;
-    auth;
-    metadata_key;
-    capabilities;
-    compatibility;
-    options;
-    custom_stream;
-  }
-
-
+mod buffer {
+pub fn create(_n : i64) -> String {
+String::new()} pub fn contents(b : &str) -> String {
+b.to_string()}
+pub fn add_char(b : &mut String, c : u8) {
+b.push(c as char);
 }
-pub struct Patch {
-    pub p_base_url: Option<Option<String>>,
-    /* outer None = unset, Some None = explicit undefined: both ignored */
-    pub p_base_url_lazy: Option<RtAny>,
-    pub p_query: Option<Vec<(String , Option<String>)>>,
-    pub p_auth: Option<AuthKind>,
-    pub p_metadata_key: Option<String>,
-    pub p_capabilities: Option<ByModel>,
-    pub p_compatibility: Option<ByModel>,
-    pub p_options: Option<ByModel>,
-    pub p_headers: Option<Vec<(String , Option<String>)>>,
-
+pub fn add_string(b : &mut String, s : &str) {
+b.push_str(s);
 }
-pub fn empty_patch() {
-  {
-    p_base_url = None;
-    p_base_url_lazy = None;
-    p_query = None;
-    p_auth = None;
-    p_metadata_key = None;
-    p_capabilities = None;
-    p_compatibility = None;
-    p_options = None;
-    p_headers = None;
-  }
-
-
+pub fn add_substring(b : &mut String, s : &str, off : i64, len : i64) {
+b.push_str(&s[off as usize ..(off + len) as usize]);
 }
-pub fn defined(pairs: RtAny) {
-  list::filter_map
-    (|key, value| option::map (|value| (key, Value)) value)
-    pairs
-
-
+pub fn add_subbytes(b : &mut String, s : &str, off : i64, len : i64) {
+add_substring(b, s, off, len);
 }
-pub fn merge_record(base: RtAny, next: RtAny) {
-  match next {
-  None => base
-  Some(next) => 
-      let mut clean = defined next;
-      Some
-        (match base {
-        None => clean
-        Some(base) => 
-            list::fold_left
-              (fun acc (key, Value) ->
-                (key, Value) /*RT-TODO: cons ::*/ , list_::remove_assoc key acc)
-              (list_::rev base) clean
-            /*RT-TODO: pipe |>*/ list::Rev)
-
-
-
-}}}
-pub fn obj_fields() {
-    function crate::json::Object fields -> fields | _ -> []
-
-
+pub fn length(b : &str) -> i64 {
+b.len() as i64}
+pub fn clear(b : &mut String) {
+b.clear();
 }
-pub fn is_record() {
-    function crate::json::Object _ -> true | _ -> false
-
+pub fn add_channel(_b : &mut String, _ic : i64, _n : i64) {
+panic!("RT-STUB: Buffer.add_channel")}
+}
+#[derive(Clone, Drop)] pub enum ByModel {Fixed(crate::json::Json),
+By_model(std::rc::Rc<dyn Fn(&str) -> Option<crate::json::Json> + Drop>)}
+#[derive(Clone, Debug, PartialEq, Drop)] pub enum AuthKind {Bearer(String /* fixture key for the header shape */),
+Header(String, String),
+Custom_auth /* signing / OAuth / token flows: no api key */,
+No_auth}
+#[derive(Clone, Drop)] pub struct Api {pub name : String,
+pub kind : String,
+pub protocol : String,
+pub path : String,
+pub base_url : Option<String>,
+/* deferred base URL, read when the request is sent */ pub base_url_lazy : Option<std::rc::Rc<dyn Fn() -> String + Drop>>,
+pub query : Option<Vec<(String, String)>>,
+pub headers : Vec<(String, String)>,
+pub auth : Option<AuthKind>,
+pub metadata_key : Option<String>,
+pub capabilities : Option<ByModel>,
+pub compatibility : Option<ByModel>,
+pub options : Option<ByModel>,
+/* Api.make stream function: request + resolved api key -> events */ pub custom_stream : Option<std::rc::Rc<dyn Fn(crate::ai_loop::Request, Option<String>) -> Vec<crate::ai_loop::Event> + Drop>>}
+pub fn make_api(kind : Option<String>, path : Option<String>, base_url : Option<String>,
+                base_url_lazy : Option<std::rc::Rc<dyn Fn() -> String + Drop>>,
+                query : Option<Vec<(String, String)>>, headers : Option<Vec<(String, String)>>,
+                auth : Option<AuthKind>, metadata_key : Option<String>,
+                capabilities : Option<ByModel>, compatibility : Option<ByModel>,
+                options : Option<ByModel>,
+                custom_stream : Option<std::rc::Rc<dyn Fn(crate::ai_loop::Request, Option<String>) -> Vec<crate::ai_loop::Event> + Drop>>,
+                name : String, protocol : String) -> Api {
+    Api {
+        name,
+        kind: option::value(kind, "language".to_string()),
+        protocol,
+        path: option::value(path, "".to_string()),
+        base_url,
+        base_url_lazy,
+        query,
+        headers: option::value(headers, vec![]),
+        auth,
+        metadata_key,
+        capabilities,
+        compatibility,
+        options,
+        custom_stream,
+    }
+}
+#[derive(Clone, Drop)] pub struct Patch {pub p_base_url : Option<Option<String>>,
+/* outer None = unset, Some None = explicit undefined: both ignored */ pub p_base_url_lazy : Option<std::rc::Rc<dyn Fn() -> String + Drop>>,
+pub p_query : Option<Vec<(String, Option<String>)>>,
+pub p_auth : Option<AuthKind>,
+pub p_metadata_key : Option<String>,
+pub p_capabilities : Option<ByModel>,
+pub p_compatibility : Option<ByModel>,
+pub p_options : Option<ByModel>,
+pub p_headers : Option<Vec<(String, Option<String>)>>}
+pub fn empty_patch() -> Patch {
+    Patch { p_base_url: None, p_base_url_lazy: None, p_query: None, p_auth: None,
+            p_metadata_key: None, p_capabilities: None, p_compatibility: None,
+            p_options: None, p_headers: None }
+}
+pub fn defined(pairs : Vec<(String, Option<String>)>) -> Vec<(String, String)> {
+    list::filter_map(|item : (String, Option<String>)| {
+        let (key, value) = item;
+        option::map(|value : String| (key.clone(), value), value)
+    }, pairs)
+}
+pub fn merge_record(base : Option<Vec<(String, String)>>,
+                    next : Option<Vec<(String, Option<String>)>>) -> Option<Vec<(String, String)>> {
+    match next {
+        None => base,
+        Some(next) => {
+            let clean = defined(next);
+            Some(match base {
+                None => clean,
+                Some(base) => list::rev(list::fold_left(|acc : Vec<(String, String)>, item : (String, String)| {
+                    let (key, value) = item;
+                    cons((key.clone(), value), list::remove_assoc(&key, &acc))
+                }, list::rev(base), clean)),
+            })
+        }
+    }
+}
+pub fn obj_fields(value : &crate::json::Json) -> Vec<(String, crate::json::Json)> {
+    match value {
+        crate::json::Json::Object(fields) => fields.clone(),
+        _ => vec![],
+    }
+}
+pub fn is_record(value : &crate::json::Json) -> bool {
+    match value {
+        crate::json::Json::Object(_) => true,
+        _ => false,
+    }
+}
 /* mergeCapabilities: later fields replace earlier, one level deep. */
-
+pub fn merge_capabilities(layers : Vec<Option<crate::json::Json>>) -> Option<crate::json::Json> {
+    let defined_layers = list::filter_map(|layer : Option<crate::json::Json>| layer, layers);
+    if defined_layers.is_empty() {
+        return None;
+    }
+    let merged = list::fold_left(|acc : Vec<(String, crate::json::Json)>, layer : crate::json::Json| {
+        list::fold_left(|acc : Vec<(String, crate::json::Json)>, item : (String, crate::json::Json)| {
+            let (key, after) = item;
+            match list::assoc_opt(&key, &acc) {
+                Some(before) if is_record(&before) && is_record(&after) => {
+                    let inner = list::rev(list::fold_left(|inner : Vec<(String, crate::json::Json)>, item : (String, crate::json::Json)| {
+                        let (k, v) = item;
+                        cons((k.clone(), v), list::remove_assoc(&k, &inner))
+                    }, list::rev(obj_fields(&before)), obj_fields(&after)));
+                    cons((key.clone(), crate::json::Json::Object(inner)), list::remove_assoc(&key, &acc))
+                }
+                _ => cons((key.clone(), after), list::remove_assoc(&key, &acc)),
+            }
+        }, acc, obj_fields(&layer))
+    }, vec![], defined_layers);
+    Some(crate::json::Json::Object(list::rev(merged)))
 }
-pub fn merge_capabilities(layers: RtAny) {
-  let defined_layers = list::filter_map fun_mod::id layers;
-  match defined_layers {
-  [] => None
-  _ => 
-      let mut merged = 
-        list::fold_left
-          (fun acc layer ->
-            list::fold_left
-              (fun acc (key, After) ->
-                Vec<Match>::assoc_opt key acc {
-                Some(before) if is_record before && is_record after => 
-                    let mut inner = 
-                      list::fold_left
-                        (fun inner (k, v) ->
-                          (k, v) /*RT-TODO: cons ::*/ , list_::remove_assoc k inner)
-                        (list_::rev (obj_fields before))
-                        (obj_fields after)
-                      /*RT-TODO: pipe |>*/ list::rev
-                    (key, crate::json::Object(inner)) /*RT-TODO: cons ::*/ , list_::remove_assoc key acc
-                _ => (key, After) /*RT-TODO: cons ::*/ , list_::remove_assoc key acc)
-              acc (obj_fields layer))
-          [] defined_layers
-      Some (crate::json::Object (list_::rev merged))
-
 /* mergeRequestOptions: later wins per key, native deep-merged,
    empty result is undefined. */
-
-
-}}}
-pub fn merge_request_options(items: RtAny) {
-  let items = list::filter_map fun_mod::id items;
-  let mut native =
-    crate::embedding::merge_native_options
-      (list_::map (|item| list::assoc_opt "native" (obj_fields item)) items)
-  let mut merged = 
-    list::fold_left
-      (fun acc item ->
-        list::fold_left
-          (fun acc (key, Value) ->
-            if key = "native" { acc
-            } else { (key, Value) /*RT-TODO: cons ::*/ , list_::remove_assoc key acc)
-          acc (obj_fields item))
-      [] items
-    /*RT-TODO: pipe |>*/ list::rev
-  let mut merged = 
-    match native {
-    Some(native) => merged /*RT-TODO: list append @*/ + [ ("native", Native) ]
-    None => merged
-  match merged { [] -> None | _ -> Some (crate::json::Object(merged))
-
-
-
-
-}}}}
-pub fn merge_compatibility(base: RtAny, next: RtAny) {
-  match (base, Next) {
-  None, _ => next
-  _, None => base
-  Some(base), Some(next) => 
-      let mut merged = 
-        list::fold_left
-          (fun acc (key, Value) -> (key, Value) /*RT-TODO: cons ::*/ , list_::remove_assoc key acc)
-          (list_::rev (obj_fields base))
-          (obj_fields next)
-        /*RT-TODO: pipe |>*/ list::rev
-      Some (crate::json::Object(merged))
-
-
-
-}}
-pub fn by_model_value(value: RtAny, model_id: RtAny) {
-  match value {
-  Fixed json => Some(json)
-  By_model f => f model_id
-
+pub fn merge_request_options(items : Vec<Option<crate::json::Json>>) -> Option<crate::json::Json> {
+    let items = list::filter_map(|item : Option<crate::json::Json>| item, items);
+    let native = crate::embedding::merge_native_options(
+        list::map(|item : crate::json::Json| list::assoc_opt(&"native".to_string(), &obj_fields(&item)), items.clone()));
+    let mut merged = list::rev(list::fold_left(|acc : Vec<(String, crate::json::Json)>, item : crate::json::Json| {
+        list::fold_left(|acc : Vec<(String, crate::json::Json)>, item : (String, crate::json::Json)| {
+            let (key, value) = item;
+            if key == "native" {
+                acc
+            } else {
+                cons((key.clone(), value), list::remove_assoc(&key, &acc))
+            }
+        }, acc, obj_fields(&item))
+    }, vec![], items));
+    if let Some(native) = native {
+        merged.push(("native".to_string(), native));
+    }
+    if merged.is_empty() {
+        None
+    } else {
+        Some(crate::json::Json::Object(merged))
+    }
+}
+pub fn merge_compatibility(base : Option<crate::json::Json>,
+                           next : Option<crate::json::Json>) -> Option<crate::json::Json> {
+    match (base, next) {
+        (None, next) => next,
+        (base, None) => base,
+        (Some(base), Some(next)) => {
+            let merged = list::rev(list::fold_left(|acc : Vec<(String, crate::json::Json)>, item : (String, crate::json::Json)| {
+                let (key, value) = item;
+                cons((key.clone(), value), list::remove_assoc(&key, &acc))
+            }, list::rev(obj_fields(&base)), obj_fields(&next)));
+            Some(crate::json::Json::Object(merged))
+        }
+    }
+}
+pub fn by_model_value(value : &ByModel, model_id : &str) -> Option<crate::json::Json> {
+    match value {
+        ByModel::Fixed(json) => Some(json.clone()),
+        ByModel::By_model(f) => f(model_id),
+    }
+}
 /* Fixed defaults merge once; when either is by model ID, they merge
    for each model. */
-
-
-}}
-pub fn merge_by_model(base: RtAny, next: RtAny, merge: RtAny) {
-  match (base, Next) {
-  None, _ => next
-  _, None => base
-  Some (Fixed a), Some (Fixed b) => 
-      option::map (|json| Fixed json) (merge (Some(a)) (Some(b)))
-  Some(base), Some(next) => 
-      Some
-        (By_model
-           (|model_id|
-             merge
-               (by_model_value base model_id)
-               (by_model_value next model_id)))
-
-/* Api.{ // RT-TODO: with for language APIs: a copy; explicit undefined fields are
+pub fn merge_by_model(base : Option<ByModel>, next : Option<ByModel>,
+                      merge : std::rc::Rc<dyn Fn(Option<crate::json::Json>, Option<crate::json::Json>) -> Option<crate::json::Json> + Drop>) -> Option<ByModel> {
+    match (base, next) {
+        (None, next) => next,
+        (base, None) => base,
+        (Some(ByModel::Fixed(a)), Some(ByModel::Fixed(b))) =>
+            option::map(|json : crate::json::Json| ByModel::Fixed(json), merge(Some(a), Some(b))),
+        (Some(base), Some(next)) => Some(ByModel::By_model(std::rc::Rc::new(move |model_id : &str| {
+            merge(by_model_value(&base, model_id), by_model_value(&next, model_id))
+        }))),
+    }
+}
+/* Api.with for language APIs: a copy; explicit undefined fields are
    ignored, query merges, options/capabilities/compatibility merge
    over the API's. A spread variant keeps its own fields because
    [with_] copies the record it is given. */
-
-
-}}
-pub fn with_language(api: Api, patch: Patch, __arg2: RtAny /*RT-TODO: pattern :*/, api: RtAny) {
-  {
-    api { // RT-TODO: with
-    base_url =
-      (match patch.p_base_url {
-      Some (Some(url)) => Some(url)
-      _ => api.base_url);
-    base_url_lazy =
-      (match patch.p_base_url_lazy {
-      Some(_) as lazy_url => lazy_url
-      None => api.base_url_lazy);
-    query = merge_record api.query patch.p_query;
-    auth =
-      (match patch.p_auth { Some(_) as auth -> auth | None -> api.auth);
-    metadata_key =
-      (match patch.p_metadata_key {
-      Some(_) as key => key
-      None => api.metadata_key);
-    options =
-      merge_by_model api.options patch.p_options (fun base next ->
-          merge_request_options [ base; next ]);
-    capabilities =
-      merge_by_model api.capabilities patch.p_capabilities (fun base next ->
-          merge_capabilities [ base; next ]);
-    compatibility =
-      merge_by_model api.compatibility patch.p_compatibility
-        merge_compatibility;
-  }
-
-/* Api.{ // RT-TODO: with for media/decision/embedding APIs: headers merge. */
-
-
-
-}}}}}}
-pub fn with_media(api: Api, patch: Patch, __arg2: RtAny /*RT-TODO: pattern :*/, api: RtAny) {
-  let mut merged = with_language api { patch { // RT-TODO: with p_options = None;
-    p_capabilities = None; p_compatibility = None } in
-  {
-    merged { // RT-TODO: with
-    headers =
-      (match merge_record (Some(api).headers) patch.p_headers {
-      Some(headers) => headers
-      None => api.headers);
-  }
-
-/* Options a model on this API starts from. */
-
-
-}}}}
-pub fn model_options(api: Api, model_id: RtAny) {
-  option::bind api.options (|options| by_model_value options model_id)
-
-
+pub fn with_language(api : Api, patch : Patch) -> Api {
+    Api {
+        base_url: match patch.p_base_url {
+            Some(Some(url)) => Some(url),
+            _ => api.base_url.clone(),
+        },
+        base_url_lazy: match patch.p_base_url_lazy {
+            lazy_url @ Some(_) => lazy_url,
+            None => api.base_url_lazy.clone(),
+        },
+        query: merge_record(api.query.clone(), patch.p_query.clone()),
+        auth: match patch.p_auth {
+            auth @ Some(_) => auth,
+            None => api.auth.clone(),
+        },
+        metadata_key: match patch.p_metadata_key {
+            key @ Some(_) => key,
+            None => api.metadata_key.clone(),
+        },
+        options: merge_by_model(api.options.clone(), patch.p_options.clone(),
+            std::rc::Rc::new(|base, next| merge_request_options(vec![base, next]))),
+        capabilities: merge_by_model(api.capabilities.clone(), patch.p_capabilities.clone(),
+            std::rc::Rc::new(|base, next| merge_capabilities(vec![base, next]))),
+        compatibility: merge_by_model(api.compatibility.clone(), patch.p_compatibility.clone(),
+            std::rc::Rc::new(|base, next| merge_compatibility(base, next))),
+        ..api
+    }
 }
-pub fn resolved_base_url(api: Api) {
-  match api.base_url_lazy {
-  Some(lazy_url) => Some (lazy_url ())
-  None => api.base_url
-
+/* Api.with for media/decision/embedding APIs: headers merge. */
+pub fn with_media(api : Api, patch : Patch) -> Api {
+    let headers = match merge_record(Some(api.headers.clone()), patch.p_headers.clone()) {
+        Some(headers) => headers,
+        None => api.headers.clone(),
+    };
+    let mut merged = with_language(api, Patch { p_options: None, p_capabilities: None, p_compatibility: None, ..patch });
+    merged.headers = headers;
+    merged
+}
+/* Options a model on this API starts from. */
+pub fn model_options(api : &Api, model_id : &str) -> Option<crate::json::Json> {
+    option::bind(api.options.clone(), |options : ByModel| by_model_value(&options, model_id))
+}
+pub fn resolved_base_url(api : &Api) -> Option<String> {
+    match &api.base_url_lazy {
+        Some(lazy_url) => Some(lazy_url()),
+        None => api.base_url.clone(),
+    }
+}
 /* The URL a request sends to: base + path + merged query. */
-
-
-}}
-pub fn request_url(api: Api, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern (string, string)*/, result: RtAny) {
-  match resolved_base_url api {
-  None => Error "needs a baseURL"
-  Some(base) => 
-      let mut base = 
-        if String::ends_with /*~*/suffix: "/" base {
-          String::sub base 0 (String::length base - 1)
-        } else { base
-      let mut url = base + api.path;
-      (match api.query {
-      None | Some [] => Ok(url)
-      Some(query) => 
-          Ok
-            (url + "?"
-            + String::concat "&"
-                (list_::map (|k, v| k + "=" + v) query)))
-
+pub fn request_url(api : &Api) -> Result<String, String> {
+    match resolved_base_url(api) {
+        None => Err("needs a baseURL".to_string()),
+        Some(base) => {
+            let base = if string::ends_with("/", &base) {
+                string::sub(&base, 0, string::length(&base) - 1)
+            } else {
+                base
+            };
+            let url = base + &api.path;
+            match &api.query {
+                None => Ok(url),
+                Some(query) if query.is_empty() => Ok(url),
+                Some(query) => Ok(url + "?" + &string::concat("&",
+                    list::map(|item : (String, String)| item.0 + "=" + &item.1, query.clone()))),
+            }
+        }
+    }
+}
 /* compileRequest for an HTTP API: missing baseURL fails naming the
    provider and API. */
-
-
-}}}}
-pub fn compile_http(provider: RtAny, api: Api, __arg2: RtAny /*RT-TODO: pattern :*/, __arg3: RtAny /*RT-TODO: pattern (string, string * string)*/, result: RtAny) {
-  match request_url api {
-  Ok(url) => Ok(url)
-  Error _ => 
-      Error
-        ( "InvalidRequest",
-          provider + "/" + api.name + " needs a baseURL" )
-
+pub fn compile_http(provider : &str, api : &Api) -> Result<String, (String, String)> {
+    match request_url(api) {
+        Ok(url) => Ok(url),
+        Err(_) => Err(("InvalidRequest".to_string(),
+                       provider.to_string() + "/" + &api.name + " needs a baseURL")),
+    }
+}
 /* ---- resolveApiKey (route/credential.ts) ---- */
-
-
-
-}}
-pub enum AuthSource {
-    Key_source(String /* explicit provider key, may be placeholder */),
-    Env_source(Vec<String> /* env var names, first set wins */),
-    Keyless_source /* apiKey: false */,
-    Token_source /* authToken */,
-    Custom_source /* SigV4 / OAuth / custom handler */,
-    No_source,
-    
-    /* The resolved API key: the request's, else the provider's key or
+#[derive(Clone, Debug, PartialEq, Drop)] pub enum AuthSource {Key_source(String /* explicit provider key, may be placeholder */),
+Env_source(Vec<String> /* env var names, first set wins */),
+Keyless_source /* apiKey: false */,
+Token_source /* authToken */,
+Custom_source /* SigV4 / OAuth / custom handler */,
+No_source}
+/* The resolved API key: the request's, else the provider's key or
    environment variable. Undefined when no key is configured or the
    provider uses non-key auth; an empty or redacted explicit key
    fails Authentication. Env defaults that are unset are undefined,
    not an error. */
-
+pub fn resolve_api_key(env : std::rc::Rc<dyn Fn(&str) -> Option<String> + Drop>, source : AuthSource,
+                       request_key : Option<String>) -> Result<Option<String>, (String, String)> {
+    fn explicit(value : String) -> Result<Option<String>, (String, String)> {
+        if value == "" {
+            Err(("Authentication".to_string(), "Missing auth credential: apiKey".to_string()))
+        } else if value == "<redacted>" {
+            Err(("Authentication".to_string(),
+                 "The API key is the \"<redacted>\" placeholder a printed key leaves".to_string()))
+        } else {
+            Ok(Some(value))
+        }
+    }
+    match request_key {
+        Some(key) => explicit(key),
+        None => match source {
+            AuthSource::Key_source(key) => explicit(key),
+            AuthSource::Env_source(vars) => {
+                for var in vars {
+                    if let Some(value) = env(&var) {
+                        if value != "" {
+                            return Ok(Some(value));
+                        }
+                    }
+                }
+                Ok(None)
+            }
+            AuthSource::Keyless_source | AuthSource::Token_source
+            | AuthSource::Custom_source | AuthSource::No_source => Ok(None),
+        },
+    }
 }
-pub fn resolve_api_key(env: RtAny, source: AuthSource, request_key: Option< String>, __arg3: RtAny /*RT-TODO: pattern :*/, __arg4: RtAny /*RT-TODO: pattern (string option, string * string)*/, result: RtAny) {
-  let explicit = |value| {  };
-    if value = "" {
-      Error ("Authentication", "Missing auth credential: apiKey")
-    } else { if value = "<redacted>" {
-      Error
-        ( "Authentication",
-          "The API key is the \"<redacted>\" placeholder a printed key \
-           leaves" )
-    } else { Ok (Some(value))
-  match request_key {
-  Some(key) => explicit key
-  None => (
-      match source {
-      Key_source key => explicit key
-      Env_source vars => 
-          let mut go = match __arg { // RT-TODO: function
-            [] => Ok(None)
-            | var /*RT-TODO: cons ::*/ , rest => (
-                match env var {
-                Some(value) if value != "" => Ok (Some(value))
-                _ => go rest)
-          go vars
-      Keyless_source | Token_source | Custom_source | No_source => Ok(None))
-
 /* ---- Api.make normalization ---- */
-
-
-
-}}}}}}}
-pub fn escape_system_update(text: RtAny) {
-  let mut buf = buffer::create (String::length text);
-  String::iter
-    (match __arg { // RT-TODO: function
-      b'&' => buffer::add_string buf "&amp;"
-      b'<' => buffer::add_string buf "&lt;"
-      b'>' => buffer::add_string buf "&gt;"
-      c => buffer::add_char buf c)
-    text;
-  buffer::contents buf
-
-
-
-}}
-pub fn wrap_system_update(texts: RtAny) {
-  "<system-update>\n"
-  + escape_system_update (String::concat "\n" texts)
-  + "\n</system-update>"
-
+pub fn escape_system_update(text : &str) -> String {
+    let mut buf = buffer::create(string::length(text));
+    for c in text.bytes() {
+        match c {
+            b'&' => buffer::add_string(&mut buf, "&amp;"),
+            b'<' => buffer::add_string(&mut buf, "&lt;"),
+            b'>' => buffer::add_string(&mut buf, "&gt;"),
+            c => buffer::add_char(&mut buf, c),
+        }
+    }
+    buffer::contents(&buf)
+}
+pub fn wrap_system_update(texts : Vec<String>) -> String {
+    "<system-update>\n".to_string()
+        + &escape_system_update(&string::concat("\n", texts))
+        + "\n</system-update>"
+}
 /* The request a custom API gets: tool updates folded into
    request.tools, namespaces flattened, chronological system
    messages sent as <system-update> user text in place. */
-
-}
-pub fn normalize(req: crate::ai_loop::Request, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Ai_loop.request*/) {
-  let mut flat = crate::ai_loop::fold_tool_updates req;
-  let mut tools = 
-    list::map
-      (|d : crate::tool_updates::definition| crate::tool_updates::Definition(d))
-      (crate::tool_updates::flatten_tools flat.tools)
-  let mut messages = 
-    list::map
-      (|msg : crate::ai_loop::message|
-        if msg.role != "system" { msg
+pub fn normalize(req : crate::ai_loop::Request) -> crate::ai_loop::Request {
+    let mut flat : crate::ai_loop::Request = crate::ai_loop::fold_tool_updates(req);
+    flat.tools = list::map(|d : crate::tool_updates::Definition| crate::tool_updates::Entry::Definition(d),
+                           crate::tool_updates::flatten_tools(flat.tools.clone()));
+    flat.messages = list::map(|msg : crate::ai_loop::Message| {
+        if msg.role != "system" {
+            msg
         } else {
-          let mut texts = 
-            list::filter_map
-              (function crate::ai_loop::Text text -> Some(text) | _ -> None)
-              msg.content
-          crate::ai_loop::user (wrap_system_update texts))
-      flat.messages
-  { flat { // RT-TODO: with tools; messages }
-
+            let texts = list::filter_map(|part : crate::ai_loop::Part| {
+                match part {
+                    crate::ai_loop::Part::Text(text) => Some(text),
+                    _ => None,
+                }
+            }, msg.content.clone());
+            crate::ai_loop::user(wrap_system_update(texts))
+        }
+    }, flat.messages.clone());
+    flat
+}
 /* Api.make: streams the function's events over the normalized
    request with the resolved key; a stream ending without finish is
    a Provider incomplete-stream failure. */
-
-
-}}}}
-pub fn run_custom(env: RtAny, api: Api, source: AuthSource, request_key: Option< String>, req: crate::ai_loop::Request, __arg5: RtAny /*RT-TODO: pattern :*/, __arg6: RtAny /*RT-TODO: pattern (Ai_loop.event list, string * string)*/, result: RtAny) {
-  match api.custom_stream {
-  None => Error ("Provider", "not a custom API")
-  Some(stream) => (
-      match resolve_api_key env source request_key {
-      Error _ as error => error
-      Ok(api_key) => 
-          let mut events = stream (normalize req) api_key;
-          let mut finished = 
-            list::exists
-              (function crate::ai_loop::Finish _ -> true | _ -> false)
-              events
-          if finished { Ok(events)
-          } else { Error ("Provider", "incomplete-stream"))
-
+pub fn run_custom(env : std::rc::Rc<dyn Fn(&str) -> Option<String> + Drop>, api : Api, source : AuthSource,
+                  request_key : Option<String>, req : crate::ai_loop::Request)
+                  -> Result<Vec<crate::ai_loop::Event>, (String, String)> {
+    match api.custom_stream.clone() {
+        None => Err(("Provider".to_string(), "not a custom API".to_string())),
+        Some(stream) => match resolve_api_key(env, source, request_key) {
+            Err(error) => Err(error),
+            Ok(api_key) => {
+                let events = stream(normalize(req), api_key);
+                let finished = list::exists(|event : &crate::ai_loop::Event| {
+                    match event {
+                        crate::ai_loop::Event::Finish { .. } => true,
+                        _ => false,
+                    }
+                }, events.clone());
+                if finished {
+                    Ok(events)
+                } else {
+                    Err(("Provider".to_string(), "incomplete-stream".to_string()))
+                }
+            }
+        },
+    }
+}
 /* compileRequest for a custom API: its name as api and protocol,
    the whole request as body, metadata key defaulting to provider. */
-
-
-}}}}
-pub fn compile_custom(provider: RtAny, api: Api, req: crate::ai_loop::Request) {
-  let mut metadata_key = 
-    match api.metadata_key { Some(key) -> key | None -> provider
-  let mut body = 
-    crate::json::Object
-      [
-        ( "messages",
-          crate::json::Array
-            (list_::map
-               (|pub msg: crate::ai_loop::message|
-                 crate::json::Object [ ("role", crate::json::String msg.role) ])
-               req.messages) ),
-      ]
-  (api.name, api.name, MetadataKey, Body)
-
-
-
-}}
+pub fn compile_custom(provider : &str, api : &Api, req : &crate::ai_loop::Request)
+                      -> (String, String, String, crate::json::Json) {
+    let metadata_key = match &api.metadata_key {
+        Some(key) => key.clone(),
+        None => provider.to_string(),
+    };
+    let body = crate::json::Json::Object(vec![
+        ("messages".to_string(), crate::json::Json::Array(
+            list::map(|msg : crate::ai_loop::Message| {
+                crate::json::Json::Object(vec![("role".to_string(), crate::json::Json::String(msg.role))])
+            }, req.messages.clone()))),
+    ]);
+    (api.name.clone(), api.name.clone(), metadata_key, body)
+}

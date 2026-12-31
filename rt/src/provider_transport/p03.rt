@@ -6,7 +6,7 @@ use super::p01::*;
 use super::p02::*;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use super::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub fn validate_timeouts(timeouts: &Timeouts) -> Result<(), Error> {
@@ -161,12 +161,12 @@ pub enum WaitStatus {
 // their own check on their drive thread, and a stream consults
 // only its own thread's check -- one session's esc must not
 // abort another session's stream.
-pub type InterruptCheck = Arc<dyn Fn() -> bool + Send + Sync>;
+pub type InterruptCheck = Arc<dyn Fn() -> bool + Send + Sync + Drop>;
 pub static INTERRUPT_CHECKS: Mutex<Option<HashMap<std::thread::ThreadId, InterruptCheck>>> =
     Mutex::new(None);
 
 pub fn set_interrupt_check(check: Option<InterruptCheck>) {
-    let mut guard = INTERRUPT_CHECKS.lock().unwrap();
+    let mut guard = INTERRUPT_CHECKS.lock();
     let map = guard.get_or_insert_with(HashMap::new);
     match check {
         Some(check) => {

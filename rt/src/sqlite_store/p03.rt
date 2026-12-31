@@ -1,606 +1,237 @@
-// Ported from lib/sqlite_store.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
 
-pub fn externalize_for_store(store: &mut SqliteStore, message: crate::message::Message) { // RT-TODO: signature types for externalize_for_store
-      match
-        crate::session_blob::externalize(/*enabled*/ store.media_blob,
-          /*blob_dir*/ blob_dir_of(store), message)
-      {
-      Ok((stored, blobs)) => { Ok((stored, blobs)) }
-      Err(message) => { Err(Sqlite_error(message)) }
-      }
-}
-
-// SQL linking [stored] message's refs: own blob_v2 row per hash
-//   (reused when already referenced by this session), blob_ref_v2
-//   upsert with seq. Bytes were staged before the transaction. 
-pub fn blob_refs_sql(store: &mut SqliteStore, session_id: &str, seq: i64, stored: RtTodo, blobs: RtTodo) { // RT-TODO: signature types for blob_refs_sql
-      let now = now_ms();
-      rt_string_concat("\n", rt_list_concat_map((|(hash, mime, name)|
-             let size =
-               match rt_list_find_opt((|b: crate::session_blob::blob| b.hash == hash), blobs) {
-               Some(blob) => { rt_string_length(blob.bytes)
-               } /*close-arm*/
-               None => { 
-                   let path = rt_filename_concat((blob_dir_of(store)), hash);
-                   (match rt_try(|| { (rt_unix_stat(path)).rt_unix_st_size }) /*record*/ { _ => { 0) } }
-               } /*close-arm*/
-               } /*close-match*/
-    ;
-             let id = "blob_".to_string() + &crate::message::identifier::descending(());
-             vec![
-               "INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, name, \
-            width, height, duration_ms, metadata, time_created, \
-            time_updated) SELECT "
-               + /*^*/ rt_string_concat(", ",
-                   vec![ sql_text(id), sql_text(session_id), sql_text(hash),
-                     sql_text(mime), sql_int(size), sql_text_opt(name),
-                     "NULL", "NULL", "NULL", "NULL", sql_int64(now),
-                     sql_int64(now) ])
-               + /*^*/ " WHERE NOT EXISTS (SELECT 1 FROM blob_v2 b JOIN \
-              blob_ref_v2 r ON r.blob_id = b.id WHERE b.session_id = "
-               + /*^*/ sql_text(session_id) + /*^*/ " AND b.hash = " + /*^*/ sql_text(hash) + /*^*/ ");",
-               "INSERT INTO blob_ref_v2 (session_id, message_id, blob_id, seq) \
-            SELECT " + /*^*/ sql_text(session_id) + /*^*/ ", "
-               + /*^*/ sql_text((crate::message::id(stored))) + /*^*/ ", b.id, " + /*^*/ sql_int(seq)
-               + /*^*/ " FROM blob_v2 b WHERE b.session_id = " + /*^*/ sql_text(session_id)
-               + /*^*/ " AND b.hash = " + /*^*/ sql_text(hash)
-               + /*^*/ " AND EXISTS (SELECT 1 FROM blob_ref_v2 r WHERE r.blob_id = b.id) \
-              ORDER BY b.time_created ASC LIMIT 1 \
-              ON CONFLICT(session_id, message_id, blob_id) DO UPDATE SET \
-              seq = excluded.seq;",
-               // first link for a just-inserted row
-               "INSERT INTO blob_ref_v2 (session_id, message_id, blob_id, seq) \
-            SELECT " + /*^*/ sql_text(session_id) + /*^*/ ", "
-               + /*^*/ sql_text((crate::message::id(stored))) + /*^*/ ", b.id, " + /*^*/ sql_int(seq)
-               + /*^*/ " FROM blob_v2 b WHERE b.session_id = " + /*^*/ sql_text(session_id)
-               + /*^*/ " AND b.hash = " + /*^*/ sql_text(hash)
-               + /*^*/ " AND NOT EXISTS (SELECT 1 FROM blob_ref_v2 r WHERE \
-              r.session_id = " + /*^*/ sql_text(session_id)
-               + /*^*/ " AND r.message_id = " + /*^*/ sql_text((crate::message::id(stored)))
-               + /*^*/ " AND r.blob_id = b.id) ORDER BY b.time_created DESC LIMIT 1 \
-              ON CONFLICT(session_id, message_id, blob_id) DO UPDATE SET \
-              seq = excluded.seq;",
-             ]
-      ), crate::session_blob::refs_of(stored)))
-}
-
-// Release refs matching [where] (session/message scope), then blob
-//   rows no ref names; files go after commit via release_blob_files. 
-pub fn release_refs_sql(where_: RtTodo) { // RT-TODO: signature types for release_refs_sql
-      "CREATE TEMP TABLE IF NOT EXISTS _lion_rel (blob_id TEXT);\n\
-   DELETE FROM _lion_rel;\n\
-   INSERT INTO _lion_rel SELECT blob_id FROM blob_ref_v2 WHERE " + /*^*/ where_
-      + /*^*/ ";\nDELETE FROM blob_ref_v2 WHERE " + /*^*/ where_
-      + /*^*/ ";\nDELETE FROM blob_v2 WHERE id IN (SELECT blob_id FROM _lion_rel) \
-     AND NOT EXISTS (SELECT 1 FROM blob_ref_v2 r WHERE r.blob_id = blob_v2.id) \
-     AND NOT EXISTS (SELECT 1 FROM session_asset a WHERE a.blob_id = blob_v2.id);\n\
-   DELETE FROM _lion_rel;"
-}
-
-// BlobStore.release/reclaim: each hash in its own write
-//   transaction rechecking no row names it, so a write committing
-//   a row with those bytes can't race the unlink. Only released
-//   hashes are touched, never the whole folder. 
-pub fn release_blob_files(store: &mut SqliteStore, hashes: RtTodo) { // RT-TODO: signature types for release_blob_files
-      rt_list_iter((|hash|
-          if crate::session_blob::is_hash(hash) {
-            let nested = store.in_transaction;
-            if !nested {
-              rt_ignore(exec(store, "BEGIN IMMEDIATE;"));
-              store.in_transaction = true;
-            }
-            (match query(store, vec![ "1" ],
-                 ("FROM blob_v2 WHERE hash = ".to_string() + &sql_text(hash) + " LIMIT 1")) {
-            Ok([]) => {
-                let path = rt_filename_concat(blob_dir_of(store), hash);
-                (match rt_try(|| { rt_unix_chmod(path, 0o600) }) { _ => { () } });
-                (match rt_try(|| { rt_sys_remove(path) }) { _ => { () } })
-            }
-            _ => { () }
-            });
-            if !nested {
-              rt_ignore(exec(store, "COMMIT;"));
-              store.in_transaction = false;
-            }
-          }), hashes)
-}
-
-pub fn referenced_hashes(store: &mut SqliteStore, where_: RtTodo) { // RT-TODO: signature types for referenced_hashes
-      match
-        query(store, vec![ "b.hash" ],
-          ("FROM blob_ref_v2 r JOIN blob_v2 b ON b.id = r.blob_id WHERE " + /*^*/ where_))
-      {
-      Ok(rows) => { rt_list_filter_map((|__arg| match __arg { [ Some(h) ] => { Some(h) }, _ => { None } }), rows) }
-      Err(_) => { Vec::new() }
-      }
-}
-
-pub fn int64_of_text(__arg: RtTodo) { // RT-TODO: signature types for int64_of_text
-    match __arg {
-      Some(text) => {
-          match rt_try(|| { Ok(rt_int64_of_string(text)) }) {
-          Failure(_) => { Err(Decode_error("bad integer: ".to_string() + &text)) }
-          }
-      }
-      None => { Err(Decode_error("missing integer".to_string())) }
+/* session/info.ts fromRow */
+pub fn session_of_row(mut row: Vec<Option<String>>) -> Result<crate::session::T, Error> {
+    if row.len() != 37 {
+        return Err(Error::Decode_error("bad session row".to_string()));
     }
+    let mut fields = row.into_iter();
+    let mut next = || fields.next().unwrap();
+    let id = next();
+    let project_id = next();
+    let workspace_id = next();
+    let parent_id = next();
+    let fork_session_id = next();
+    let fork_boundary = next();
+    let _slug = next();
+    let directory = next();
+    let path = next();
+    let title = next();
+    let _version = next();
+    let _share_url = next();
+    let _summary_additions = next();
+    let _summary_deletions = next();
+    let _summary_files = next();
+    let _summary_diffs = next();
+    let metadata = next();
+    let cost = next();
+    let tokens_input = next();
+    let tokens_output = next();
+    let tokens_reasoning = next();
+    let tokens_cache_read = next();
+    let tokens_cache_write = next();
+    let revert = next();
+    let permission = next();
+    let agent = next();
+    let model = next();
+    let time_created = next();
+    let time_updated = next();
+    let time_busy = next();
+    let time_idle = next();
+    let time_viewed = next();
+    let idle_outcome = next();
+    let _time_compacting = next();
+    let time_archived = next();
+    let _time_suspended = next();
+    let _resume_attempts = next();
+    let (id, project_id, directory) = match (id, project_id, directory) {
+        (Some(id), Some(project_id), Some(directory)) => (id, project_id, directory),
+        _ => return Err(Error::Decode_error("bad session row".to_string())),
+    };
+    let model = model_of_sql(model)?;
+    let metadata = metadata_of_sql(metadata)?;
+    let revert = revert_of_sql(revert)?;
+    let permissions = json_of_sql(permission)?;
+    let time_created = int64_of_text(time_created)?;
+    let time_updated = int64_of_text(time_updated)?;
+    let time_busy = opt_int64(time_busy)?;
+    let time_idle = opt_int64(time_idle)?;
+    let time_viewed = opt_int64(time_viewed)?;
+    let time_archived = opt_int64(time_archived)?;
+    let int_or_0 = |value: Option<String>| match value {
+        Some(text) => text.parse::<i64>().unwrap_or(0),
+        None => 0,
+    };
+    let fork = match (fork_session_id, fork_boundary_of_sql(fork_boundary)) {
+        (Some(session_id), Some((boundary_type, boundary_message_id))) => Some(crate::session::Fork {
+            sessionID: session_id,
+            boundary_type,
+            boundary_messageID: boundary_message_id,
+        }),
+        _ => None,
+    };
+    /* Rows written before par191 carry project_id
+       "global:<directory>"; the original only ever stores the
+       resolved project id, so repair on load. */
+    let project_id = if project_id.starts_with("global:") {
+        let resolved: String = crate::project_id::resolve(directory.clone());
+        resolved
+    } else {
+        project_id
+    };
+    Ok(crate::session::T {
+        id,
+        parentID: parent_id,
+        fork,
+        projectID: project_id,
+        agent,
+        model,
+        cost: match cost {
+            Some(text) => text.parse::<f64>().unwrap_or(0.0),
+            None => 0.0,
+        },
+        tokens: crate::session::Tokens {
+            input: int_or_0(tokens_input),
+            output: int_or_0(tokens_output),
+            reasoning: int_or_0(tokens_reasoning),
+            cache_read: int_or_0(tokens_cache_read),
+            cache_write: int_or_0(tokens_cache_write),
+        },
+        outcome: idle_outcome,
+        title,
+        location: crate::session::Location { directory, workspaceID: workspace_id },
+        subpath: path,
+        metadata,
+        permissions,
+        revert,
+        time_created,
+        time_updated,
+        time_busy,
+        time_idle,
+        time_viewed,
+        time_archived,
+        messages_rev: vec![],
+        history_cache: None,
+    })
 }
 
-pub fn int_of_text(value: &str) { // RT-TODO: signature types for int_of_text
-      let /*let* Result bind*/ v = int64_of_text(value);
-      Ok(rt_int64_to_int(v))
-}
-
-// --- project --------------------------------------------------------------
-
-pub struct Project {
-    pub project_id: String,
-    pub worktree: String,
-    pub vcs: Option<String>,
-    pub name: Option<String>,
-}
-
-// project/sql.ts upsertProject: insert with sandboxes [], on conflict
-//   update vcs only. 
-pub fn upsert_project(store: &mut SqliteStore, id: &str, worktree: RtTodo, vcs: RtTodo, name: &str) { // RT-TODO: signature types for upsert_project
-      let now = now_ms();
-      let script =
-        "INSERT INTO project (id, worktree, vcs, name, time_created, \
-     time_updated, time_active, sandboxes) VALUES ("
-        + /*^*/ rt_string_concat(", ",
-            vec![
-              sql_text(id),
-              sql_text(worktree),
-              sql_text_opt(vcs),
-              sql_text_opt(name),
-              sql_int64(now),
-              sql_int64(now),
-              sql_int64(now),
-              sql_text("[]"),
-            ])
-        + /*^*/ ") ON CONFLICT(id) DO UPDATE SET vcs = excluded.vcs;"
-    ;
-      let /*let* Result bind*/ _ = exec(store, script);
-      Ok()
-}
-
-pub fn get_project(store: &mut SqliteStore, id: &str) { // RT-TODO: signature types for get_project
-      let /*let* Result bind*/ row =
-        query_one(store, vec![ "id", "worktree", "vcs", "name" ],
-          ("FROM project WHERE id = " + /*^*/ sql_text(id)))
-    ;
-      match row {
-      None => { Ok(None)
-      } /*close-arm*/
-      Some([ Some(project_id), Some(worktree), vcs, name ]) => { 
-          Ok(Some(Project { project_id: project_id, worktree: worktree, vcs: vcs, name: name }))
-      } /*close-arm*/
-      Some(_) => { Err(Decode_error("bad project row"))
-      } /*close-arm*/
-      } /*close-match*/
-}
-
-// --- session --------------------------------------------------------------
-
-// Insert-time row fields Session.Info does not carry (slug/version);
-//   project/directory/workspace/path mirror Session.t when present. 
-pub struct SessionLocation {
-    pub project_id: String,
-    pub directory: String,
-    pub slug: String,
-    pub version: String,
-    pub workspace_id: Option<String>,
-    pub path: Option<String>,
-}
-
-pub fn model_to_sql(__arg: RtTodo) { // RT-TODO: signature types for model_to_sql
-    match __arg {
-      None => { "NULL".to_string() }
-      Some(model) => {
-          sql_text(crate::message_json::json_to_string(crate::message_json::model_ref_to_json(model)))
-      }
-    }
-}
-
-pub fn model_of_sql(__arg: RtTodo) { // RT-TODO: signature types for model_of_sql
-    match __arg {
-      None => { Ok(None) }
-      Some(text) => {
-          match crate::message_json::json_of_string(text) {
-          Err(message) => { Err(Decode_error(message)) }
-          Ok(json) => {
-              match crate::message_json::model_ref_of_json(json) {
-              Err(message) => { Err(Decode_error(message)) }
-              Ok(model) => {
-                  // session/info.ts fromRow: variant defaults to "default".
-                  let variant =
-                    match model.variant {
-                    Some(_) => { model.variant }
-                    None => { Some("default".to_string()) }
-                    };
-                  Ok(Some({ let mut __m = model; __m.variant = variant; __m }))
-              }
-              }
-          }
-          }
-      }
-    }
-}
-
-pub fn json_of_sql(__arg: RtTodo) { // RT-TODO: signature types for json_of_sql
-    match __arg {
-      None => { Ok(None) }
-      Some(text) => {
-          match crate::json::parse(text) {
-          Ok(json) => { Ok(Some(json)) }
-          Err(e) => { Err(Decode_error(crate::json::error_to_string(e))) }
-          }
-      }
-    }
-}
-
-pub fn json_to_sql(__arg: RtTodo) { // RT-TODO: signature types for json_to_sql
-    match __arg {
-      None => { "NULL".to_string() }
-      Some(json) => { sql_text(crate::json::to_string(json)) }
-    }
-}
-
-// metadata column: the experimental cwd key stays in the stored
-//   record (cwd-store.ts writeStored preserves it across metadata
-//   updates); Session.public_metadata strips it from Session.Info. 
-pub fn metadata_of_sql(value: &str) { // RT-TODO: signature types for metadata_of_sql
-      let /*let* Result bind*/ json = json_of_sql(value);
-      match json /*record*/ {
-      Some(crate::json::Json::Object(fields)) => { 
-          Ok(if fields == Vec::new() { None } else { Some(fields) })
-      } /*close-arm*/
-      _ => { Ok(None)
-      } /*close-arm*/
-      } /*close-match*/
-}
-
-pub fn metadata_to_sql(__arg: RtTodo) { // RT-TODO: signature types for metadata_to_sql
-    match __arg {
-      None => { "NULL".to_string() }
-      Some(fields) => { sql_text(crate::json::to_string(crate::json::Json::Object(fields))) }
-    }
-}
-
-pub fn revert_of_sql(value: &str) { // RT-TODO: signature types for revert_of_sql
-      let /*let* Result bind*/ json = json_of_sql(value);
-      match json {
-      Some(crate::json::Json::Object(fields)) => {
-          match rt_list_assoc_opt("messageID", fields) {
-          Some(crate::json::Json::String(messageID)) => {
-              let str = |name|
-                match rt_list_assoc_opt(name, fields) {
-                Some(crate::json::Json::String(v)) => { Some(v) }
-                _ => { None }
-                };
-              // PersistedRevert legacy files carry path, current file.
-              let files =
-                match rt_list_assoc_opt("files", fields) {
-                Some(crate::json::Json::Array(items)) => {
-                    Some(rt_list_map((|__arg| match __arg {
-                           crate::json::Json::Object(f) if crate::list::mem_assoc("path", f) => {
-                               crate::json::Json::Object(rt_list_map((|(k, v)|
-                                      if k == "path" { ("file".to_string(), v) } else { (k, v) }
-                                    ), f))
-                           }
-                           other => { other }
-                         }), items))
-                }
-                _ => { None }
-                };
-              Ok(Some(crate::session::Revert {
-                     messageID: messageID, partID: str("partID"), snapshot: str("snapshot"),
-                     files: files,
-                   }))
-          }
-          _ => { Ok(None) }
-          }
-      }
-      _ => { Ok(None) }
-      }
-}
-
-pub fn revert_to_sql(revert: RtTodo) { // RT-TODO: signature types for revert_to_sql
-      json_to_sql(rt_option_map(crate::session::revert_json, revert))
-}
-
-pub fn fork_boundary_of_sql(__arg: RtTodo) { // RT-TODO: signature types for fork_boundary_of_sql
-    match __arg {
-      None => { None }
-      Some(text) => {
-          match crate::json::parse(text) {
-          Ok(crate::json::Json::Object(fields)) => {
-              match (rt_list_assoc_opt("type", fields),
-                  rt_list_assoc_opt("messageID", fields)) {
-              (Some(crate::json::Json::String(t)), Some(crate::json::Json::String(m))) => { Some((t, m)) }
-              _ => { None }
-              }
-          }
-          _ => { None }
-          }
-      }
-    }
-}
-
-pub fn fork_boundary_to_sql(__arg: RtTodo) { // RT-TODO: signature types for fork_boundary_to_sql
-    match __arg {
-      None => { "NULL".to_string() }
-      Some(fork) => {
-          sql_text(crate::json::to_string(crate::json::Json::Object(vec![
-                    ("type".to_string(), crate::json::Json::String(fork.boundary_type)),
-                    ("messageID".to_string(), crate::json::Json::String(fork.boundary_messageID)),
-                  ])))
-      }
-    }
-}
-
-pub fn opt_int64(__arg: RtTodo) { // RT-TODO: signature types for opt_int64
-    match __arg {
-      None => { Ok(None) }
-      Some(text) => {
-          let /*let* Result bind*/ v = int64_of_text(Some(text));
-          Ok(Some(v))
-      }
-    }
-}
-
-pub fn opt_int64_sql(__arg: RtTodo) { // RT-TODO: signature types for opt_int64_sql
-    match __arg {
-      None => { "NULL".to_string() }
-      Some(v) => { sql_int64(v) }
-    }
-}
-
-// session/info.ts fromRow
-pub fn session_of_row(__arg: RtTodo) { // RT-TODO: signature types for session_of_row
-    match __arg /*record*/ { /*function*/
-      [
-          Some(id),
-          Some(project_id),
-          workspace_id,
-          parentID,
-          fork_session_id,
-          fork_boundary,
-          _slug,
-          Some(directory),
-          path,
-          title,
-          _version,
-          _share_url,
-          _summary_additions,
-          _summary_deletions,
-          _summary_files,
-          _summary_diffs,
-          metadata,
-          cost,
-          tokens_input,
-          tokens_output,
-          tokens_reasoning,
-          tokens_cache_read,
-          tokens_cache_write,
-          revert,
-          permission,
-          agent,
-          model,
-          time_created,
-          time_updated,
-          time_busy,
-          time_idle,
-          time_viewed,
-          idle_outcome,
-          _time_compacting,
-          time_archived,
-          _time_suspended,
-          _resume_attempts,
-        ] => {
-          let /*let* Result bind*/ model = model_of_sql(model);
-          let /*let* Result bind*/ metadata = metadata_of_sql(metadata);
-          let /*let* Result bind*/ revert = revert_of_sql(revert);
-          let /*let* Result bind*/ permissions = json_of_sql(permission);
-          let /*let* Result bind*/ time_created = int64_of_text(time_created);
-          let /*let* Result bind*/ time_updated = int64_of_text(time_updated);
-          let /*let* Result bind*/ time_busy = opt_int64(time_busy);
-          let /*let* Result bind*/ time_idle = opt_int64(time_idle);
-          let /*let* Result bind*/ time_viewed = opt_int64(time_viewed);
-          let /*let* Result bind*/ time_archived = opt_int64(time_archived);
-          fn int_or_0(__arg: Option<String>) -> i64 {
-            match __arg {
-            Some(text) => { rt_option_value(rt_int_of_string_opt(text), 0) }
-            None => { 0 }
-            }
-          }
-          let fork =
-            match (fork_session_id, fork_boundary_of_sql(fork_boundary)) {
-            (Some(sessionID), Some((boundary_type, boundary_messageID))) => {
-                Some(crate::session::Fork { sessionID: sessionID, boundary_type: boundary_type, boundary_messageID: boundary_messageID })
-            } /*close-arm*/
-            _ => { None
-            } /*close-arm*/
-            } /*close-match*/
-    ;
-          // Rows written before par191 carry project_id
-//         "global:<directory>"; the original only ever stores the
-//         resolved project id, so repair on load. 
-          let project_id =
-            if
-              rt_string_length(project_id) >= 7
-              && rt_string_sub(project_id, 0, 7) == "global:"
-            { crate::project_id::resolve(directory)
-            } else { project_id };
-          let session =
-            crate::session::create_new(parentID, fork,
-              /*projectID*/ project_id, agent, model,
-              /*cost*/ (match cost {
-                 Some(text) => { rt_option_value(rt_float_of_string_opt(text), 0.) }
-                 None => { 0. }
-                }),
-              /*tokens*/ crate::session::Tokens {
-                  input: int_or_0(tokens_input), output: int_or_0(tokens_output), reasoning: int_or_0(tokens_reasoning), cache_read: int_or_0(tokens_cache_read), cache_write: int_or_0(tokens_cache_write),
-                },
-              /*outcome*/ idle_outcome, title,
-              /*location*/ crate::session::Location { directory: directory, workspaceID: workspace_id },
-              /*subpath*/ path, metadata, permissions, revert, time_created,
-              time_updated, time_busy, time_idle, time_viewed, time_archived, id);
-          Ok(session)
-      } /*close-arm*/
-      _ => { Err(Decode_error("bad session row"))
-    } /*close-arm*/
-    } /*close-function*/
-}
-
-pub static session_columns: &[&str] = &[
-    "id", "project_id", "workspace_id", "parent_id", "fork_session_id",
+pub fn session_columns() -> Vec<String> {
+    vec!["id", "project_id", "workspace_id", "parent_id", "fork_session_id",
     "fork_boundary", "slug", "directory", "path", "title", "version",
     "share_url", "summary_additions", "summary_deletions", "summary_files",
     "summary_diffs", "metadata", "cost", "tokens_input", "tokens_output",
     "tokens_reasoning", "tokens_cache_read", "tokens_cache_write", "revert",
     "permission", "agent", "model", "time_created", "time_updated",
     "time_busy", "time_idle", "time_viewed", "idle_outcome",
-    "time_compacting", "time_archived", "time_suspended", "resume_attempts",
-  ]; // RT-TODO: lazy static init
-
-pub fn session_sets(location: RtTodo, session: crate::session::Session) { // RT-TODO: signature types for session_sets
-      let (project_id, directory, workspace_id, path) =
-        match location {
-        Some(loc) => { 
-            (loc.project_id, loc.directory, loc.workspace_id, loc.path)
-        } /*close-arm*/
-        None => { 
-            ( session.projectID,
-              session.location.directory,
-              session.location.workspaceID,
-              session.subpath )
-        } /*close-arm*/
-        } /*close-match*/
-    ;
-      // Without an explicit location, a default-project session must
-//     not overwrite the row's project/directory (FK); a loaded
-//     session carries its real project and updates them. 
-      let location_sets =
-        if location == None && session.projectID == crate::session::global_project_id
-        { Vec::new()
-        } else {
-          vec![
-            ("project_id", sql_text(project_id)),
-            ("workspace_id", sql_text_opt(workspace_id)),
-            ("directory", sql_text(directory)),
-            ("path", sql_text_opt(path)),
-          ]
-        };
-      { let mut __v = location_sets; __v.extend(vec![
-        ("parent_id", sql_text_opt(session.parentID)),
-        ( "fork_session_id",
-          sql_text_opt(rt_option_map((|f| f.sessionID), session.fork)) ),
-        ("fork_boundary", fork_boundary_to_sql(session.fork)),
-        ("title", sql_text_opt(session.title)),
-        ("metadata", metadata_to_sql(session.metadata)),
-        ("cost", format!("{}", session.cost)),
-        ("tokens_input", sql_int(session.tokens.input)),
-        ("tokens_output", sql_int(session.tokens.output)),
-        ("tokens_reasoning", sql_int(session.tokens.reasoning)),
-        ("tokens_cache_read", sql_int(session.tokens.cache_read)),
-        ("tokens_cache_write", sql_int(session.tokens.cache_write)),
-        ("revert", revert_to_sql(session.revert)),
-        ("permission", json_to_sql(session.permissions)),
-        ("agent", sql_text_opt(session.agent)),
-        ("model", model_to_sql(session.model)),
-        ("time_updated", sql_int64(session.time_updated)),
-        ("time_busy", opt_int64_sql(session.time_busy)),
-        ("time_idle", opt_int64_sql(session.time_idle)),
-        ("time_viewed", opt_int64_sql(session.time_viewed)),
-        ("idle_outcome", sql_text_opt(session.outcome)),
-        ("time_archived", opt_int64_sql(session.time_archived)),
-      ]); __v }
+    "time_compacting", "time_archived", "time_suspended", "resume_attempts"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
 }
 
-pub fn put_session(store: &mut SqliteStore, location: RtTodo, session: crate::session::Session) { // RT-TODO: signature types for put_session
-      let /*let* Result bind*/ present = exists(store, "session_v2", session.id);
-      if present {
-        let extra =
-          match location {
-          None => { Vec::new()
-          } /*close-arm*/
-          Some(loc) => { 
-              vec![ ("slug", sql_text(loc.slug)), ("version", sql_text(loc.version)) ]
-          } /*close-arm*/
-          } /*close-match*/
-    ;
-        let script =
-          "UPDATE session_v2 SET "
-          + /*^*/ rt_string_concat(", ",
-              rt_list_map((|(name, value)| name + /*^*/ " = " + /*^*/ value),
-                 { let mut __v = session_sets(location, session); __v.extend(extra); __v }))
-          + /*^*/ " WHERE id = " + /*^*/ sql_text(session.id) + /*^*/ ";"
-    ;
-        let /*let* Result bind*/ _ = exec(store, script);
+pub fn session_sets(mut location: Option<SessionLocation>, mut session: crate::session::T) -> Vec<(String, String)> {
+    let (project_id, directory, workspace_id, path) = match location.clone() {
+        Some(loc) => (loc.project_id, loc.directory, loc.workspace_id, loc.path),
+        None => (
+            session.projectID.clone(),
+            session.location.directory.clone(),
+            session.location.workspaceID.clone(),
+            session.subpath.clone(),
+        ),
+    };
+    /* Without an explicit location, a default-project session must
+       not overwrite the row's project/directory (FK); a loaded
+       session carries its real project and updates them. */
+    let mut sets: Vec<(String, String)> = vec![];
+    if !(location.is_none() && session.projectID == "global".to_string()) {
+        sets.push(("project_id".to_string(), sql_text(project_id)));
+        sets.push(("workspace_id".to_string(), sql_text_opt(workspace_id)));
+        sets.push(("directory".to_string(), sql_text(directory)));
+        sets.push(("path".to_string(), sql_text_opt(path)));
+    }
+    sets.push(("parent_id".to_string(), sql_text_opt(session.parentID.clone())));
+    sets.push(("fork_session_id".to_string(), sql_text_opt(session.fork.clone().map(|fork| fork.sessionID))));
+    sets.push(("fork_boundary".to_string(), fork_boundary_to_sql(session.fork.clone())));
+    sets.push(("title".to_string(), sql_text_opt(session.title.clone())));
+    sets.push(("metadata".to_string(), metadata_to_sql(session.metadata.clone())));
+    sets.push(("cost".to_string(), format!("{}", session.cost)));
+    sets.push(("tokens_input".to_string(), sql_int(session.tokens.input)));
+    sets.push(("tokens_output".to_string(), sql_int(session.tokens.output)));
+    sets.push(("tokens_reasoning".to_string(), sql_int(session.tokens.reasoning)));
+    sets.push(("tokens_cache_read".to_string(), sql_int(session.tokens.cache_read)));
+    sets.push(("tokens_cache_write".to_string(), sql_int(session.tokens.cache_write)));
+    sets.push(("revert".to_string(), revert_to_sql(session.revert.clone())));
+    sets.push(("permission".to_string(), json_to_sql(session.permissions.clone())));
+    sets.push(("agent".to_string(), sql_text_opt(session.agent.clone())));
+    sets.push(("model".to_string(), model_to_sql(session.model.clone())));
+    sets.push(("time_updated".to_string(), sql_int64(session.time_updated)));
+    sets.push(("time_busy".to_string(), opt_int64_sql(session.time_busy)));
+    sets.push(("time_idle".to_string(), opt_int64_sql(session.time_idle)));
+    sets.push(("time_viewed".to_string(), opt_int64_sql(session.time_viewed)));
+    sets.push(("idle_outcome".to_string(), sql_text_opt(session.outcome.clone())));
+    sets.push(("time_archived".to_string(), opt_int64_sql(session.time_archived)));
+    sets
+}
+
+pub fn put_session(mut store: SqliteStore, mut location: Option<SessionLocation>, mut session: crate::session::T) -> Result<crate::session::T, Error> {
+    let present = exists(store.clone(), "session_v2".to_string(), session.id.clone())?;
+    if present {
+        let mut sets = session_sets(location.clone(), session.clone());
+        if let Some(loc) = location {
+            sets.push(("slug".to_string(), sql_text(loc.slug)));
+            sets.push(("version".to_string(), sql_text(loc.version)));
+        }
+        let script = format!("UPDATE session_v2 SET {} WHERE id = {};",
+            sets.into_iter().map(|(name, value)| format!("{} = {}", name, value)).collect::<Vec<_>>().join(", "),
+            sql_text(session.id.clone()));
+        exec(store, script)?;
         Ok(session)
-      } else {
+    } else {
         match location {
-        None => { 
-            Err(Invalid("session_location is required to insert a new session row \
-              (project_id, directory, slug, version are NOT NULL)"))
-        } /*close-arm*/
-        Some(loc) => { 
-            let sets =
-              { let mut __v = session_sets(loc, session); __v.extend(vec![
-                  ("id", sql_text(session.id)),
-                  ("slug", sql_text(loc.slug)),
-                  ("version", sql_text(loc.version)),
-                  ("time_created", sql_int64(session.time_created)),
-                ]); __v };
-            let script =
-              "INSERT INTO session_v2 ("
-              + /*^*/ rt_string_concat(", ", rt_list_map(fst, sets))
-              + /*^*/ ") VALUES ("
-              + /*^*/ rt_string_concat(", ", rt_list_map(snd, sets))
-              + /*^*/ ");"
-    ;
-            let /*let* Result bind*/ _ = exec(store, script);
-            Ok(session)
-        } /*close-arm*/
-        } /*close-match*/
-      } /*close-if*/
+            None => Err(Error::Invalid(
+                "session_location is required to insert a new session row (project_id, directory, slug, version are NOT NULL)".to_string())),
+            Some(loc) => {
+                let mut sets = session_sets(Some(loc.clone()), session.clone());
+                sets.push(("id".to_string(), sql_text(session.id.clone())));
+                sets.push(("slug".to_string(), sql_text(loc.slug)));
+                sets.push(("version".to_string(), sql_text(loc.version)));
+                sets.push(("time_created".to_string(), sql_int64(session.time_created)));
+                let script = format!("INSERT INTO session_v2 ({}) VALUES ({});",
+                    sets.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>().join(", "),
+                    sets.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().join(", "));
+                exec(store, script)?;
+                Ok(session)
+            }
+        }
+    }
 }
 
-// --- message --------------------------------------------------------------
+/* --- message -------------------------------------------------------------- */
 
-// Every field name the message/part schema knows, at any depth.
-//   A rewrite of a stored row (assistant/compaction update,
-//   save_session cache miss) re-encodes the typed message, which
-//   drops nested fields this build does not know (in model,
-//   tokens, error, a part, its state, ...). The original only
-//   rewrites the row an event touches and copies fork rows raw,
-//   so an untouched nested field is never lost there. Merging
-//   the old row back under the new encoding keeps unknown names
-//   verbatim while a known name absent from the new encoding
-//   stays deleted. Arrays merge by index only when they did not
-//   shrink, so a removed item's unknown fields cannot migrate
-//   onto its neighbour.
-//
-//   The merge must not let stale fields cross onto a different
-//   entity (audit-sqlite-stale): parts and array items match the
-//   old row by identity (type + id, e.g. a tool call id), never
-//   by ordinal alone, so a new tool call replacing or reordering
-//   past an old one inherits nothing from it; an id-less item
-//   whose known scalar fields changed is a replacement, not the
-//   same item. Free-form records (metadata/input/native/data and
-//   the raw files/agents/skills lists) are data the typed layer
-//   already carries verbatim, so the new value wins wholesale --
-//   recursing into them resurrected keys the rewrite deleted.
-//   Unknown names present in the new encoding are likewise
-//   authoritative (they rode in verbatim via base.extra). 
-pub static known_schema_keys: &[&str] = &[
-    "id", "type", "metadata", "time", "created", "completed",
+/* Every field name the message/part schema knows, at any depth.
+   A rewrite of a stored row (assistant/compaction update,
+   save_session cache miss) re-encodes the typed message, which
+   drops nested fields this build does not know (in model,
+   tokens, error, a part, its state, ...). The original only
+   rewrites the row an event touches and copies fork rows raw,
+   so an untouched nested field is never lost there. Merging
+   the old row back under the new encoding keeps unknown names
+   verbatim while a known name absent from the new encoding
+   stays deleted. Arrays merge by index only when they did not
+   shrink, so a removed item's unknown fields cannot migrate
+   onto its neighbour.
+
+   The merge must not let stale fields cross onto a different
+   entity (audit-sqlite-stale): parts and array items match the
+   old row by identity (type + id, e.g. a tool call id), never
+   by ordinal alone, so a new tool call replacing or reordering
+   past an old one inherits nothing from it; an id-less item
+   whose known scalar fields changed is a replacement, not the
+   same item. Free-form records (metadata/input/native/data and
+   the raw files/agents/skills lists) are data the typed layer
+   already carries verbatim, so the new value wins wholesale --
+   recursing into them resurrected keys the rewrite deleted.
+   Unknown names present in the new encoding are likewise
+   authoritative (they rode in verbatim via base.extra). */
+pub fn known_schema_keys() -> Vec<String> {
+    vec!["id", "type", "metadata", "time", "created", "completed",
     "firstToken", "streamed", "ran", "text", "files", "agents",
     "skills", "agent", "model", "providerID", "variant",
     "credentialID", "content", "snapshot", "start", "end",
@@ -613,40 +244,378 @@ pub static known_schema_keys: &[&str] = &[
     "name", "shellID", "command", "exit", "cursor", "size",
     "truncated", "executed", "state", "data", "uri", "mime",
     "source", "mention", "provider", "encrypted", "keepID",
-    "subagents", "background", "recent",
-  ]; // RT-TODO: lazy static init
-
-// Known keys whose value is a free-form record/list the typed
-//   layer carries verbatim: the new value is authoritative. 
-pub static opaque_record_keys: &[&str] = &[ "metadata", "input", "native", "data", "files", "agents", "skills" ]; // RT-TODO: lazy static init
-
-// Known keys holding a nested schema object/array (or evolving
-//   in place, like executed): a difference here does not by
-//   itself make an id-less array item a different item. 
-pub static container_schema_keys: &[&str] = &[
-    "time", "state", "content", "error", "tokens", "cache", "model",
-    "snapshot", "retry", "location", "previous", "source", "mention",
-    "provider", "output", "executed", "messages",
-  ]; // RT-TODO: lazy static init
-
-pub fn json_string_field(name: &str, __arg: RtTodo) { // RT-TODO: signature types for json_string_field
-     match __arg {
-      crate::message::Message::Object(fields) => {
-          match rt_list_assoc_opt(name, fields) {
-          Some(crate::message::Message::String(value)) => { Some(value) }
-          _ => { None }
-          }
-      }
-      _ => { None }
-     }
+    "subagents", "background", "recent"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
 }
 
-// Same slot, different entity: id or type both present and
-//   unequal. Nothing carries across. 
-pub fn identity_mismatch(old_json: RtTodo, new_json: RtTodo) { // RT-TODO: signature types for identity_mismatch
-      rt_list_exists((|name|
-          match (json_string_field(name, old_json), json_string_field(name, new_json)) {
-          (Some(old_value), Some(new_value)) => { old_value != new_value }
-          _ => { false }
-          }), vec![ "id", "type" ])
+/* Known keys whose value is a free-form record/list the typed
+   layer carries verbatim: the new value is authoritative. */
+pub fn opaque_record_keys() -> Vec<String> {
+    vec!["metadata", "input", "native", "data", "files", "agents", "skills"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
+}
+
+/* Known keys holding a nested schema object/array (or evolving
+   in place, like executed): a difference here does not by
+   itself make an id-less array item a different item. */
+pub fn container_schema_keys() -> Vec<String> {
+    vec!["time", "state", "content", "error", "tokens", "cache", "model",
+    "snapshot", "retry", "location", "previous", "source", "mention",
+    "provider", "output", "executed", "messages"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
+}
+
+pub fn json_string_field(mut name: String, mut json: crate::message::Json) -> Option<String> {
+    match json {
+        crate::message::Json::Object(fields) => match fields.into_iter().find(|(key, _)| *key == name) {
+            Some((_, crate::message::Json::String(value))) => Some(value),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/* Same slot, different entity: id or type both present and
+   unequal. Nothing carries across. */
+pub fn identity_mismatch(mut old_json: crate::message::Json, mut new_json: crate::message::Json) -> bool {
+    vec!["id", "type"].into_iter().any(|name| {
+        match (json_string_field(name.to_string(), old_json.clone()), json_string_field(name.to_string(), new_json.clone())) {
+            (Some(old_value), Some(new_value)) => old_value != new_value,
+            _ => false,
+        }
+    })
+}
+
+/* An id-less item whose known scalar fields changed (new
+   output text, a different uri, ...) replaced the old item;
+   the old item's unknown fields are not its own. */
+pub fn replaced_item(mut old_json: crate::message::Json, mut new_json: crate::message::Json) -> bool {
+    match (old_json, new_json) {
+        (crate::message::Json::Object(old_fields), crate::message::Json::Object(new_fields)) => {
+            new_fields.into_iter().any(|(name, value)| {
+                known_schema_keys().contains(&name)
+                    && !container_schema_keys().contains(&name)
+                    && !opaque_record_keys().contains(&name)
+                    && match old_fields.iter().find(|(key, _)| *key == name) {
+                        Some((_, old_value)) => *old_value != value,
+                        None => false,
+                    }
+            })
+        }
+        _ => false,
+    }
+}
+
+/* The old array item a new item may merge unknown fields from:
+   by id when it has one (reordering keeps each item's own
+   fields), else the same-index item only when that item is
+   also id-less and was not replaced. */
+pub fn array_old_match(mut old_items: Vec<crate::message::Json>, mut index: i64, mut new_item: crate::message::Json) -> Option<crate::message::Json> {
+    match json_string_field("id".to_string(), new_item.clone()) {
+        Some(id) => old_items.into_iter().find(|old_item| {
+            json_string_field("id".to_string(), old_item.clone()) == Some(id.clone())
+                && !identity_mismatch(old_item.clone(), new_item.clone())
+        }),
+        None => match old_items.get(index as usize) {
+            Some(old_item) if json_string_field("id".to_string(), old_item.clone()).is_none()
+                && !identity_mismatch(old_item.clone(), new_item.clone())
+                && !replaced_item(old_item.clone(), new_item.clone()) => Some(old_item.clone()),
+            _ => None,
+        },
+    }
+}
+
+pub fn merge_unknown(mut old_json: crate::message::Json, mut new_json: crate::message::Json) -> crate::message::Json {
+    match (old_json.clone(), new_json.clone()) {
+        (crate::message::Json::Object(old_fields), crate::message::Json::Object(new_fields)) => {
+            if identity_mismatch(old_json.clone(), new_json.clone()) {
+                return new_json;
+            }
+            let mut merged: Vec<(String, crate::message::Json)> = new_fields.iter().map(|(name, value)| {
+                match old_fields.iter().find(|(key, _)| key == name) {
+                    Some((_, old_value)) if known_schema_keys().contains(name) && !opaque_record_keys().contains(name) => {
+                        (name.clone(), merge_unknown(old_value.clone(), value.clone()))
+                    }
+                    _ => (name.clone(), value.clone()),
+                }
+            }).collect::<Vec<_>>();
+            for (name, value) in old_fields {
+                if !new_fields.iter().any(|(key, _)| *key == name) && !known_schema_keys().contains(&name) {
+                    merged.push((name, value));
+                }
+            }
+            crate::message::Json::Object(merged)
+        }
+        (crate::message::Json::Array(old_items), crate::message::Json::Array(new_items))
+            if new_items.len() >= old_items.len() => {
+            crate::message::Json::Array(new_items.into_iter().enumerate().map(|(index, item)| {
+                match array_old_match(old_items.clone(), index as i64, item.clone()) {
+                    Some(old_item) => merge_unknown(old_item, item),
+                    None => item,
+                }
+            }).collect::<Vec<_>>())
+        }
+        _ => new_json,
+    }
+}
+
+/* Merge each new part with the old part that is the same
+   entity: a tool/compaction part by type + call id wherever it
+   sat in the old row (each old part consumed once, so a
+   duplicated id cannot stamp its fields onto two calls), an
+   id-less part only with the same-ordinal, same-type,
+   unreplaced old part. A new tool call at a recycled ordinal
+   matches nothing and inherits nothing. */
+pub fn merge_old_parts(mut old_parts: Vec<crate::message::Json>, mut new_parts: Vec<crate::message::Json>) -> Vec<crate::message::Json> {
+    let mut remaining: Vec<(i64, crate::message::Json)> = old_parts.into_iter().enumerate().map(|(ordinal, part)| (ordinal as i64, part)).collect::<Vec<_>>();
+    new_parts.into_iter().enumerate().map(|(ordinal, json)| {
+        let ordinal = ordinal as i64;
+        let position = match json_string_field("id".to_string(), json.clone()) {
+            Some(id) => remaining.iter().position(|(_, old_part)| {
+                json_string_field("id".to_string(), old_part.clone()) == Some(id.clone())
+                    && !identity_mismatch(old_part.clone(), json.clone())
+            }),
+            None => remaining.iter().position(|(old_ordinal, old_part)| {
+                *old_ordinal == ordinal
+                    && json_string_field("id".to_string(), old_part.clone()).is_none()
+                    && !identity_mismatch(old_part.clone(), json.clone())
+                    && !replaced_item(old_part.clone(), json.clone())
+            }),
+        };
+        match position {
+            Some(position) => {
+                let (_, old_part) = remaining.remove(position);
+                merge_unknown(old_part, json)
+            }
+            None => json,
+        }
+    }).collect::<Vec<_>>()
+}
+
+pub fn json_of_text_opt(mut value: Option<String>) -> Option<crate::message::Json> {
+    match value {
+        Some(text) => match crate::message_json::json_of_string(text) {
+            Ok(json) => Some(json),
+            Err(_) => None,
+        },
+        None => None,
+    }
+}
+
+/* The stored row being rewritten, for [merge_unknown]: envelope
+   data plus part rows in ordinal order. */
+pub fn old_row_json(mut store: SqliteStore, mut session_id: String, mut message_id: String) -> (Option<crate::message::Json>, Vec<crate::message::Json>) {
+    let read = |store: SqliteStore, session_id: String, message_id: String| {
+        let data = match query_one(store.clone(), vec!["data".to_string()],
+            format!("FROM session_message WHERE id = {} AND session_id = {}", sql_text(message_id.clone()), sql_text(session_id))) {
+            Ok(Some(row)) => match row.as_slice() {
+                [data] => json_of_text_opt(data.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let parts = match query(store, vec!["data".to_string()],
+            format!("FROM session_part WHERE message_id = {} ORDER BY ordinal ASC", sql_text(message_id))) {
+            Ok(rows) => rows.into_iter().filter_map(|row| match row.as_slice() {
+                [data] => json_of_text_opt(data.clone()),
+                _ => None,
+            }).collect::<Vec<_>>(),
+            Err(_) => vec![],
+        };
+        (data, parts)
+    };
+    let (data, parts) = read(store.clone(), session_id, message_id.clone());
+    if data.is_some() {
+        return (data, parts);
+    }
+    /* a fork copy's first save merges its source row */
+    let source = store.inner.lock().fork_sources.remove(&message_id);
+    match source {
+        Some((source_session_id, source_message_id)) => read(store, source_session_id, source_message_id),
+        None => (None, vec![]),
+    }
+}
+
+/* Stored data: encoded message without id/type (columns carry them);
+   assistant content moves to session_part rows, envelope keeps
+   content: [] exactly like the original projector. [old] is the
+   row being rewritten, merged under the new encoding so nested
+   unknown fields survive. */
+pub fn message_data_sql(mut old: Option<(Option<crate::message::Json>, Vec<crate::message::Json>)>, mut message: crate::message::Message) -> (String, Vec<crate::message::Json>) {
+    let fields = match crate::message_json::to_json(message.clone()) {
+        crate::message::Json::Object(fields) => fields.into_iter().filter(|(name, _)| *name != "id".to_string() && *name != "type".to_string()).collect::<Vec<_>>(),
+        _ => panic!("message_data_sql: non-object message json"),
+    };
+    let (old_data, old_parts) = old.unwrap_or((None, vec![]));
+    /* a legacy row's inline content is its parts */
+    let old_parts = if old_parts.is_empty() {
+        match old_data.clone() {
+            Some(crate::message::Json::Object(old_fields)) => match old_fields.into_iter().find(|(name, _)| *name == "content".to_string()) {
+                Some((_, crate::message::Json::Array(items))) => items,
+                _ => vec![],
+            },
+            _ => vec![],
+        }
+    } else {
+        old_parts
+    };
+    let (fields, parts) = match message.clone() {
+        crate::message::Message::Assistant { content, .. } if !content.is_empty() => {
+            let fields = fields.into_iter().map(|(name, value)| {
+                if name == "content".to_string() {
+                    (name, crate::message::Json::Array(vec![]))
+                } else {
+                    (name, value)
+                }
+            }).collect::<Vec<_>>();
+            let parts = merge_old_parts(old_parts, content.into_iter().map(|part| crate::message_json::assistant_content_to_json(part)).collect::<Vec<_>>());
+            (fields, parts)
+        }
+        _ => (fields, vec![]),
+    };
+    let fields = match old_data {
+        Some(old_json @ crate::message::Json::Object(_)) => {
+            match merge_unknown(old_json, crate::message::Json::Object(fields.clone())) {
+                crate::message::Json::Object(merged) => {
+                    /* the envelope content split above stands: a
+                       legacy inline content merged back in would
+                       duplicate the part rows on the next read */
+                    if parts.is_empty() {
+                        merged
+                    } else {
+                        merged.into_iter().map(|(name, value)| {
+                            if name == "content".to_string() {
+                                (name, crate::message::Json::Array(vec![]))
+                            } else {
+                                (name, value)
+                            }
+                        }).collect::<Vec<_>>()
+                    }
+                }
+                _ => fields,
+            }
+        }
+        _ => fields,
+    };
+    (crate::message_json::json_to_string(crate::message::Json::Object(fields)), parts)
+}
+
+pub fn part_insert_sql(mut session_id: String, mut message_id: String, mut ordinal: i64, mut part_json: crate::message::Json, mut time_created: i64, mut time_updated: i64) -> String {
+    let field = |name: &str| match part_json.clone() {
+        crate::message::Json::Object(fields) => fields.into_iter().find(|(key, _)| key == name).map(|(_, value)| value),
+        _ => None,
+    };
+    let type_ = match field("type") {
+        Some(crate::message::Json::String(type_)) => type_,
+        _ => "text".to_string(),
+    };
+    let call_id = if type_ == "tool".to_string() {
+        match field("id") {
+            Some(crate::message::Json::String(id)) => Some(id),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    format!("INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data) VALUES ({});",
+        vec![sql_text(message_id), sql_text(session_id), sql_int(ordinal), sql_text(type_), sql_text_opt(call_id), sql_int64(time_created), sql_int64(time_updated), sql_text(crate::message_json::json_to_string(part_json))].join(", "))
+}
+
+pub fn message_insert_sql(mut old: Option<(Option<crate::message::Json>, Vec<crate::message::Json>)>, mut session_id: String, mut seq: i64, mut message: crate::message::Message) -> String {
+    let (data, parts) = message_data_sql(old, message.clone());
+    let time_created: i64 = crate::message::time_created(message.clone());
+    let message_id: String = crate::message::id(message.clone());
+    let type_name: String = crate::message::type_name(message);
+    let mut statements = vec![format!(
+        "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES ({});",
+        vec![sql_text(message_id.clone()), sql_text(session_id.clone()), sql_text(type_name), sql_int(seq), sql_int64(time_created), sql_int64(time_created), sql_text(data)].join(", "))];
+    for (ordinal, part) in parts.into_iter().enumerate() {
+        statements.push(part_insert_sql(session_id.clone(), message_id.clone(), ordinal as i64, part, time_created, time_created));
+    }
+    statements.join("\n")
+}
+
+/* session/asset.ts assetRows: index what one message shows.
+   Drafts come from Session_asset.extract; candidate files are
+   checked in the local environment (workspace sessions are
+   unchecked: file drafts without bytes show nothing yet, hashed
+   drafts key by sha256). A file's appearances share
+   file:<environmentID>:<path>; duplicates within the message
+   show once. Blob columns resolve from blob_v2 by session+hash. */
+pub fn asset_basename(mut path: String) -> String {
+    match path.rfind(|c| c == '/' || c == '\\') {
+        Some(index) => path[index + 1..].to_string(),
+        None => path,
+    }
+}
+
+/* asset.ts CHECK_TIMEOUT ("10 seconds"): placement and each
+   findFile candidate scan are bounded by it; a check that times
+   out or fails with Environment.Failed is unchecked, never
+   absent. Missing/not-a-file/refused (too long, unreadable,
+   looping) names no file and the next candidate is tried. */
+pub const asset_check_timeout_ms: i64 = 10000;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum AssetFileCheck {
+    Found(String, i64),
+    Absent,
+    Failed,
+}
+
+pub fn asset_file_check(mut candidate: String) -> AssetFileCheck {
+    match std::fs::metadata(&candidate) {
+        Ok(meta) if meta.is_file() => AssetFileCheck::Found(candidate, meta.len() as i64),
+        Ok(_) => AssetFileCheck::Absent,
+        Err(error) => match error.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::InvalidInput => AssetFileCheck::Absent,
+            _ => AssetFileCheck::Failed,
+        },
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum AssetFind {
+    Asset_found(String, i64),
+    Asset_absent,
+    Asset_unchecked,
+}
+
+/* The whole candidate scan races CHECK_TIMEOUT, as in the
+   original findFile timeoutTo(CHECK_TIMEOUT, none). A scan that
+   loses the race is abandoned; its result is never read. */
+pub fn find_asset_file_with(mut check: std::sync::Arc<dyn Fn(String) -> AssetFileCheck + Send + Sync + Drop>, mut timeout_ms: i64, mut candidates: Vec<String>) -> AssetFind {
+    let result: std::sync::Arc<std::sync::Mutex<Option<AssetFind>>> = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let result2 = result.clone();
+    std::thread::spawn(move || {
+        let mut found = AssetFind::Asset_absent;
+        for candidate in candidates {
+            match check(candidate) {
+                AssetFileCheck::Found(path, size) => {
+                    found = AssetFind::Asset_found(path, size);
+                    break;
+                }
+                AssetFileCheck::Absent => {}
+                AssetFileCheck::Failed => {
+                    found = AssetFind::Asset_unchecked;
+                    break;
+                }
+            }
+        }
+        *result2.lock() = Some(found);
+    });
+    let deadline = unix_gettimeofday() + timeout_ms as f64 / 1000.0;
+    loop {
+        if let Some(found) = result.lock().clone() {
+            return found;
+        }
+        if unix_gettimeofday() >= deadline {
+            return AssetFind::Asset_unchecked;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+pub fn find_asset_file(mut candidates: Vec<String>) -> AssetFind {
+    find_asset_file_with(
+        std::sync::Arc::new(|candidate: String| asset_file_check(candidate)),
+        asset_check_timeout_ms,
+        candidates)
 }

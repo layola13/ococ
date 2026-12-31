@@ -1,32 +1,461 @@
 // Ported from lib/tool_task.ml (ococ 0.1.249)
 // part 02 of tool_task
 
+// ---------- question ----------
+
+pub mod question {
+    use crate::tool_task::p01::{
+        assoc, json_string_to_string, validate_string, Issue,
+        PermissionRequest,
+    };
+    use crate::json::Json;
+
+    pub fn name() -> &'static str { "question" }
+    pub fn id() -> &'static str { "opencode.tool.question" }
+    pub fn codemode() -> bool { false }
+
+    // core/src/tool/plugin/question.ts description, v2.6.6 wording
+    // (the longer "genuinely need" text was v2.6.4's; 2.6.5/2.6.6
+    // reverted it)
+    pub fn description() -> &'static str {
+        "Use this tool when you need to ask the user questions during execution. This allows you to:\n\
+         1. Gather user preferences or requirements\n\
+         2. Clarify ambiguous instructions\n\
+         3. Get decisions on implementation choices as you work\n\
+         4. Offer choices to the user about what direction to take.\n\
+         \n\
+         Usage notes:\n\
+         - A \"Type your own answer\" option is added automatically; don't include a separate option for free form answers\n\
+         - Set `multiple: true` to allow selecting more than one option\n\
+         - If you recommend a specific option, make that the first option in the list and add \"(Recommended)\" at the end of the label"
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct PromptOption {
+        pub label: String,
+        pub description: String,
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct Prompt {
+        pub question: String,
+        pub header: String,
+        pub options: Vec<PromptOption>,
+        pub multiple: Option<bool>,
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct Input {
+        pub questions: Vec<Prompt>,
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct Output {
+        pub answers: Vec<Vec<String>>,
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct Result {
+        pub output: Output,
+        pub content: String,
+        pub metadata: Json,
+    }
+
+    // QuestionTool.CancelledError: a dismissal without a message is
+    // a defect, never model-facing tool output; it resurfaces as a
+    // typed failure at the execution boundary. OCaml raises the
+    // Cancelled exception; here execute panics with this message.
+    pub fn cancelled_message() -> &'static str {
+        "The user dismissed this question"
+    }
+
+    pub fn permission_request() -> PermissionRequest {
+        PermissionRequest {
+            action: "question".to_string(),
+            resources: vec!["*".to_string()],
+            save: None,
+        }
+    }
+
+    pub fn to_model_content(
+        questions: &[Prompt],
+        answers: &[Vec<String>],
+    ) -> String {
+        let formatted: Vec<String> = questions
+            .iter()
+            .enumerate()
+            .map(|(index, question)| {
+                let answer = match answers.get(index) {
+                    Some(values) if !values.is_empty() => values.join(", "),
+                    _ => "Unanswered".to_string(),
+                };
+                format!(
+                    "{}={}",
+                    json_string_to_string(&question.question),
+                    json_string_to_string(&answer)
+                )
+            })
+            .collect();
+        format!(
+            "User has answered your questions: {}. You can now continue with the user's answers in mind.",
+            formatted.join(", ")
+        )
+    }
+
+    // Form field for one question (question.ts toField).
+    #[derive(Clone, Drop)]
+    pub struct Field {
+        pub key: String,
+        pub title: String,
+        pub description: String,
+        pub type_: String,
+        // value, label, description
+        pub options: Vec<(String, String, String)>,
+        pub custom: bool,
+    }
+
+    pub fn to_field(question: &Prompt, index: i64) -> Field {
+        Field {
+            key: format!("q{}", index),
+            title: question.header.clone(),
+            description: question.question.clone(),
+            type_: if question.multiple == Some(true) {
+                "multiselect".to_string()
+            } else {
+                "string".to_string()
+            },
+            options: question
+                .options
+                .iter()
+                .map(|option_| {
+                    (
+                        option_.label.clone(),
+                        option_.label.clone(),
+                        option_.description.clone(),
+                    )
+                })
+                .collect(),
+            custom: true,
+        }
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct FormRequest {
+        pub session_id: String,
+        pub title: String,
+        pub metadata: Json,
+        pub fields: Vec<Field>,
+    }
+
+    #[derive(Clone, Drop)]
+    pub enum AnswerValue {
+        Single(String),
+        Multiple(Vec<String>),
+    }
+
+    #[derive(Clone, Drop)]
+    pub enum FormState {
+        Answered(Vec<(String, AnswerValue)>),
+        Cancelled(Option<String>),
+    }
+
+    pub fn form_request(
+        session_id: &str,
+        message_id: Option<&str>,
+        parent_id: Option<&str>,
+        call_id: &str,
+        input: &Input,
+    ) -> FormRequest {
+        let mut tool_fields: Vec<(String, Json)> = Vec::new();
+        if let Some(message_id) = message_id {
+            tool_fields.push((
+                "messageID".to_string(),
+                Json::String(message_id.to_string()),
+            ));
+        }
+        tool_fields.push((
+            "id".to_string(),
+            Json::String(parent_id.unwrap_or(call_id).to_string()),
+        ));
+        FormRequest {
+            session_id: session_id.to_string(),
+            title: "Questions".to_string(),
+            metadata: Json::Object(vec![
+                ("kind".to_string(), Json::String("question".to_string())),
+                ("tool".to_string(), Json::Object(tool_fields)),
+            ]),
+            fields: input
+                .questions
+                .iter()
+                .enumerate()
+                .map(|(index, q)| to_field(q, index as i64))
+                .collect(),
+        }
+    }
+
+    pub fn execute(
+        authorize: &dyn Fn(&PermissionRequest) -> bool,
+        ask: &dyn Fn(&FormRequest) -> FormState,
+        session_id: &str,
+        message_id: Option<&str>,
+        parent_id: Option<&str>,
+        call_id: &str,
+        input: &Input,
+    ) -> std::result::Result<Result, String> {
+        if !authorize(&permission_request()) {
+            return Err("Permission denied: question".to_string());
+        }
+        match ask(&form_request(
+            session_id, message_id, parent_id, call_id, input,
+        )) {
+            FormState::Cancelled(Some(message)) => Err(message),
+            FormState::Cancelled(None) => {
+                panic!("{}", cancelled_message())
+            }
+            FormState::Answered(answers) => {
+                let output = Output {
+                    answers: input
+                        .questions
+                        .iter()
+                        .enumerate()
+                        .map(|(index, _)| {
+                            let key = format!("q{}", index);
+                            match answers
+                                .iter()
+                                .find(|(name, _)| name == &key)
+                            {
+                                None => Vec::new(),
+                                Some((_, AnswerValue::Multiple(values))) => {
+                                    values.clone()
+                                }
+                                Some((_, AnswerValue::Single(value))) => {
+                                    vec![value.clone()]
+                                }
+                            }
+                        })
+                        .collect(),
+                };
+                Ok(Result {
+                    content: to_model_content(
+                        &input.questions,
+                        &output.answers,
+                    ),
+                    metadata: Json::Object(vec![(
+                        "answers".to_string(),
+                        Json::Array(
+                            output
+                                .answers
+                                .iter()
+                                .map(|values| {
+                                    Json::Array(
+                                        values
+                                            .iter()
+                                            .map(|v| Json::String(v.clone()))
+                                            .collect(),
+                                    )
+                                })
+                                .collect(),
+                        ),
+                    )]),
+                    output,
+                })
+            }
+        }
+    }
+
+    // Input schema decode with Effect issue paths/messages:
+    // questions[0].options[1].label and friends, all collected.
+    pub fn validate(json: &Json) -> std::result::Result<Input, Vec<Issue>> {
+        let fields = match json {
+            Json::Object(fields) => fields,
+            _ => {
+                return Err(vec![(
+                    "root".to_string(),
+                    "Expected an object".to_string(),
+                )])
+            }
+        };
+        let mut issues: Vec<Issue> = Vec::new();
+        let questions = match assoc("questions", fields) {
+            None => {
+                issues.push((
+                    "questions".to_string(),
+                    "Missing key".to_string(),
+                ));
+                None
+            }
+            Some(Json::Array(items)) if items.is_empty() => {
+                issues.push((
+                    "questions".to_string(),
+                    "Expected a value with a length of at least 1"
+                        .to_string(),
+                ));
+                None
+            }
+            Some(Json::Array(items)) => Some(
+                items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, item)| {
+                        validate_prompt(&mut issues, index, item)
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            Some(_) => {
+                issues.push((
+                    "questions".to_string(),
+                    "Expected an array".to_string(),
+                ));
+                None
+            }
+        };
+        match (issues.is_empty(), questions) {
+            (true, Some(questions)) => Ok(Input { questions }),
+            _ => Err(issues),
+        }
+    }
+
+    fn validate_option(
+        issues: &mut Vec<Issue>,
+        path: &str,
+        json: &Json,
+    ) -> Option<PromptOption> {
+        match json {
+            Json::Object(fields) => {
+                let label = validate_string(
+                    issues,
+                    fields,
+                    &format!("{}.label", path),
+                    "label",
+                );
+                let description = validate_string(
+                    issues,
+                    fields,
+                    &format!("{}.description", path),
+                    "description",
+                );
+                match (label, description) {
+                    (Some(label), Some(description)) => {
+                        Some(PromptOption { label, description })
+                    }
+                    _ => None,
+                }
+            }
+            _ => {
+                issues.push((
+                    path.to_string(),
+                    "Expected an object".to_string(),
+                ));
+                None
+            }
+        }
+    }
+
+    fn validate_prompt(
+        issues: &mut Vec<Issue>,
+        index: usize,
+        json: &Json,
+    ) -> Option<Prompt> {
+        let path = format!("questions[{}]", index);
+        let fields = match json {
+            Json::Object(fields) => fields,
+            _ => {
+                issues.push((path, "Expected an object".to_string()));
+                return None;
+            }
+        };
+        let question = validate_string(
+            issues,
+            fields,
+            &format!("{}.question", path),
+            "question",
+        );
+        let header =
+            validate_string(issues, fields, &format!("{}.header", path), "header");
+        let options = match assoc("options", fields) {
+            None => {
+                issues.push((
+                    format!("{}.options", path),
+                    "Missing key".to_string(),
+                ));
+                None
+            }
+            Some(Json::Array(items)) => Some(
+                items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, item)| {
+                        validate_option(
+                            issues,
+                            &format!("{}.options[{}]", path, index),
+                            item,
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            Some(_) => {
+                issues.push((
+                    format!("{}.options", path),
+                    "Expected an array".to_string(),
+                ));
+                None
+            }
+        };
+        let multiple = match assoc("multiple", fields) {
+            None => None,
+            Some(Json::Bool(value)) => Some(*value),
+            Some(_) => {
+                issues.push((
+                    format!("{}.multiple", path),
+                    "Expected boolean".to_string(),
+                ));
+                None
+            }
+        };
+        match (question, header, options) {
+            (Some(question), Some(header), Some(options)) => {
+                Some(Prompt { question, header, options, multiple })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn input_of_json(json: &Json) -> std::result::Result<Input, String> {
+        match validate(json) {
+            Ok(input) => Ok(input),
+            Err(issues) => match issues.into_iter().next() {
+                Some((path, message)) => Err(format!("{}: {}", path, message)),
+                None => Err("invalid input".to_string()),
+            },
+        }
+    }
+}
+
+// ---------- todowrite ----------
+
 pub mod todo {
-    pub fn name() -> &'static str {
-     "todowrite"
-    } // RT-TODO: value binding, call-site shape
+    use crate::tool_task::p01::{
+        assoc, json_string_to_string, validate_string, Issue,
+        PermissionRequest,
+    };
+    use crate::json::Json;
 
-    pub fn id() -> &'static str {
-     "opencode.tool.todo"
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn codemode() -> bool {
-     false
+    pub fn name() -> &'static str { "todowrite" }
+    pub fn id() -> &'static str { "opencode.tool.todo" }
+    pub fn codemode() -> bool { false }
 
     // tool/todowrite.txt, verbatim.
-    } // RT-TODO: value binding, call-site shape
-
     pub fn description() -> &'static str {
-      r#"Create and update a todo list_ for the current session. The user sees it as your working plan.
+        "Create and update a todo list for the current session. The user sees it as your working plan.\n\
+         \n\
+         Use it proactively when a task has 3 or more distinct steps, or when the user gives several tasks or asks for a todo list. Skip it for a single simple task or a purely conversational request. When in doubt, use it.\n\
+         \n\
+         - Send the full list on every call; it replaces the previous one.\n\
+         - Mark items `in_progress` when you start them and `completed` as soon as they're actually done.\n\
+         - Only call it when the list changes.\n"
+    }
 
-Use it proactively when a task has 3 or more distinct steps, or when the user gives several tasks or asks for a todo list_. Skip it for a single simple task or a purely conversational request. When in doubt, use it.
-
-- Send the full list_ on every call; it replaces the previous one.
-- Mark items `in_progress` when you start them and `completed` as soon as they're actually done.
-- Only call it when the list_ changes.
-"#
-    } // RT-TODO: value binding, call-site shape
-
+    #[derive(Clone, Copy, PartialEq, Eq, Drop)]
     pub enum Status {
         Pending,
         In_progress,
@@ -34,199 +463,241 @@ Use it proactively when a task has 3 or more distinct steps, or when the user gi
         Cancelled,
     }
 
-    pub fn status_to_string<T0>(arg0: T0) {     match arg0 {
-      Pending => "pending",
-      In_progress => "in_progress",
-      Completed => "completed",
-      Cancelled => "cancelled",
-     }
-    } // RT-TODO: value binding, call-site shape
+    pub fn status_to_string(status: Status) -> &'static str {
+        match status {
+            Status::Pending => "pending",
+            Status::In_progress => "in_progress",
+            Status::Completed => "completed",
+            Status::Cancelled => "cancelled",
+        }
+    }
 
-    pub fn status_of_string<T0>(arg0: T0) {     match arg0 {
-      "pending" => Some Pending,
-      "in_progress" => Some In_progress,
-      "completed" => Some Completed,
-      "cancelled" => Some Cancelled,
-      _ => None,
-     }
-    } // RT-TODO: value binding, call-site shape
+    pub fn status_of_string(text: &str) -> Option<Status> {
+        match text {
+            "pending" => Some(Status::Pending),
+            "in_progress" => Some(Status::In_progress),
+            "completed" => Some(Status::Completed),
+            "cancelled" => Some(Status::Cancelled),
+            _ => None,
+        }
+    }
 
+    #[derive(Clone, Drop)]
     pub struct Info {
         pub content: String,
         pub status: Status,
     }
 
+    #[derive(Clone, Drop)]
     pub struct Input {
         pub todos: Vec<Info>,
     }
 
+    #[derive(Clone, Drop)]
     pub struct Output {
         pub todos: Vec<Info>,
     }
 
+    #[derive(Clone, Drop)]
     pub struct Result {
         pub output: Output,
         pub content: String,
-        pub metadata: crate::json::Json,
+        pub metadata: Json,
     }
 
-    pub fn available<T0>(enabled: T0) {
-     enabled
+    // The tool registers only under the opt-in [todo] flag.
+    pub fn available(enabled: bool) -> bool { enabled }
+
+    pub fn permission_request() -> PermissionRequest {
+        PermissionRequest {
+            action: name().to_string(),
+            resources: vec!["*".to_string()],
+            save: Some(vec!["*".to_string()]),
+        }
     }
 
-    pub fn permission_request() {
-      super::PermissionRequest { action: name().to_string(), resources: vec!["*".to_string()], save: Some(vec!["*".to_string()]) }
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn summarize(todos: Vec<Info>) {
-      match todos {
-      Vec::new() => "Todos cleared",
-      _ =>
-          let count status =
-            crate::list::length((crate::list::filter((|todo, :, info| todo.status = status), todos)))
-          ;
-          let counts =
-            crate::printf::sprintf("{}/{} completed", (count Completed))
-              (crate::list::length(todos))
-            /*RT-TODO cons*/ :: crate::list::filter_map
-                 (|status|
-                   let n = count status ;
-                   if n == 0 { None
-                   } else {
-                     Some
-                       (crate::printf::sprintf("{} {}", n)
-                          (crate::string::map
-                             (|c| if c = '_' { ' ' } else { c)
-                             (status_to_string status))))
-                 [ In_progress, Pending, Cancelled ]
-            |> crate::string::concat(", ")
-          ;
-          let active =
-            crate::list::filter((|todo, :, info| todo.status = In_progress), todos)
-            |> crate::list::map((|todo, :, info| crate::json::to_string((crate::json::string(todo.content)))))
-          ;
-          "Todos updated: "  /*RT-TODO concat*/ +  counts
-           /*RT-TODO concat*/ + 
-          if active == Vec::new() { ""
-          } else { ". In progress: "  /*RT-TODO concat*/ +  crate::string::concat(", ", active),
-}}
-
-    }}} // RT-TODO: close previous declaration (part-split shape)
-    pub fn info_to_json(todo: Info) {
-      crate::json::object
-        [
-          ("content", crate::json::string(todo.content)),
-          ("status", crate::json::string((status_to_string todo.status))),
-        ]
+    pub fn summarize(todos: &[Info]) -> String {
+        if todos.is_empty() {
+            return "Todos cleared".to_string();
+        }
+        let count = |status: Status| {
+            todos.iter().filter(|todo| todo.status == status).count()
+        };
+        let mut parts = vec![format!(
+            "{}/{} completed",
+            count(Status::Completed),
+            todos.len()
+        )];
+        for status in [Status::In_progress, Status::Pending, Status::Cancelled] {
+            let n = count(status);
+            if n != 0 {
+                parts.push(format!(
+                    "{} {}",
+                    n,
+                    status_to_string(status).replace('_', " ")
+                ));
+            }
+        }
+        let counts = parts.join(", ");
+        let active: Vec<String> = todos
+            .iter()
+            .filter(|todo| todo.status == Status::In_progress)
+            .map(|todo| json_string_to_string(&todo.content))
+            .collect();
+        format!(
+            "Todos updated: {}{}",
+            counts,
+            if active.is_empty() {
+                String::new()
+            } else {
+                format!(". In progress: {}", active.join(", "))
+            }
+        )
     }
 
-    pub fn todos_to_json(todos: Vec<Info>) {
-     crate::json::array((crate::list::map(info_to_json, todos)))
-
-    // Session todo state: each call replaces the full list_. The
-// original projects it from the tool output/metadata.
+    pub fn info_to_json(todo: &Info) -> Json {
+        Json::Object(vec![
+            ("content".to_string(), Json::String(todo.content.clone())),
+            (
+                "status".to_string(),
+                Json::String(status_to_string(todo.status).to_string()),
+            ),
+        ])
     }
 
+    pub fn todos_to_json(todos: &[Info]) -> Json {
+        Json::Array(todos.iter().map(info_to_json).collect())
+    }
+
+    // Session todo state: each call replaces the full list. The
+    // original projects it from the tool output/metadata.
+    #[derive(Clone, Drop)]
     pub struct State {
         pub current: Vec<Info>,
     }
 
-    pub fn create_state() {
-     State { current: Vec::new() }
+    pub fn create_state() -> State {
+        State { current: Vec::new() }
     }
 
-    pub fn execute<T0, T1, T2>(authorize: T0, state: T1, input: T2) {
-      if !(authorize permission_request) {
-        Err("Unable to update todos")
-      } else { {
-        (match state { Some(state) => state.current = input.todos, None => () });
-        let output = { todos:  input.todos } ;
-        Ok
-          {
-            output;
-            content:  summarize input.todos;
-            metadata:  crate::json::object [ ("todos", todos_to_json input.todos) ];
-}}
+    pub fn execute(
+        authorize: &dyn Fn(&PermissionRequest) -> bool,
+        state: Option<&mut State>,
+        input: &Input,
+    ) -> std::result::Result<Result, String> {
+        if !authorize(&permission_request()) {
+            return Err("Unable to update todos".to_string());
+        }
+        if let Some(state) = state {
+            state.current = input.todos.clone();
+        }
+        Ok(Result {
+            output: Output { todos: input.todos.clone() },
+            content: summarize(&input.todos),
+            metadata: Json::Object(vec![(
+                "todos".to_string(),
+                todos_to_json(&input.todos),
+            )]),
+        })
+    }
 
     // Input schema decode with Effect issue paths/messages.
+    pub fn validate(json: &Json) -> std::result::Result<Input, Vec<Issue>> {
+        let fields = match json {
+            Json::Object(fields) => fields,
+            _ => {
+                return Err(vec![(
+                    "root".to_string(),
+                    "Expected an object".to_string(),
+                )])
+            }
+        };
+        let mut issues: Vec<Issue> = Vec::new();
+        let todos = match assoc("todos", fields) {
+            None => {
+                issues.push(("todos".to_string(), "Missing key".to_string()));
+                None
+            }
+            Some(Json::Array(items)) => Some(
+                items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, item)| {
+                        validate_info(&mut issues, index, item)
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            Some(_) => {
+                issues.push((
+                    "todos".to_string(),
+                    "Expected an array".to_string(),
+                ));
+                None
+            }
+        };
+        match (issues.is_empty(), todos) {
+            (true, Some(todos)) => Ok(Input { todos }),
+            _ => Err(issues),
+        }
     }
 
-    } // RT-TODO: close previous declaration (part-split shape)
-    pub fn validate<T0>(json: T0) {
-      match json {
-      crate::json::object(fields) =>
-          let issues = Vec::new() ;
-          let validate_info index json =
-            let path = crate::printf::sprintf("todos[{}]", index) ;
-            match json {
-            crate::json::object(fields) =>
-                let content =
-                  validate_string issues fields (path  /*RT-TODO concat*/ +  ".content") "content"
-                ;
-                let status =
-                  match crate::list::assoc_opt("status", fields) {
-                  None =>
-                      issues: 
-                        issues /*RT-TODO append*/ + [ (path  /*RT-TODO concat*/ +  ".status", "Missing key") ];
-                      None,
-                  Some(crate::json::string(text)) => (
-                      match status_of_string(text) {
-                      Some(status) => Some(status),
-                      None =>
-                          issues: 
-                            issues
-                            /*RT-TODO append*/ + [
-                                ( path  /*RT-TODO concat*/ +  ".status",
-                                  "Expected \"pending\" | \"in_progress\" | \
-                                 \"completed\" | \"cancelled\"" ),
-                              ];
-                          None),
-                      },
-                  Some(_) =>
-                      issues: 
-                        issues
-                        /*RT-TODO append*/ + [
-                            ( path  /*RT-TODO concat*/ +  ".status",
-                              "Expected \"pending\" | \"in_progress\" | \
-                             \"completed\" | \"cancelled\"" ),
-                          ];
-                      None,
-                  }
-                ;
-                (match (content, status) {
-                (Some(content), Some(status)) => Some { content, status },
-                _ => None),
-                },
-            _ =>
-                issues:  issues /*RT-TODO append*/ + [ (path, "Expected an object") ];
-                None,
+    fn validate_info(
+        issues: &mut Vec<Issue>,
+        index: usize,
+        json: &Json,
+    ) -> Option<Info> {
+        let path = format!("todos[{}]", index);
+        let fields = match json {
+            Json::Object(fields) => fields,
+            _ => {
+                issues.push((path, "Expected an object".to_string()));
+                return None;
             }
-          ;
-          let todos =
-            match crate::list::assoc_opt("todos", fields) {
-            None =>
-                issues:  issues /*RT-TODO append*/ + [ ("todos", "Missing key") ];
-                None,
-            Some(crate::json::array(items)) =>
-                Some
-                  (crate::list::filter_map
-                     (|(index, item)| validate_info index item)
-                     (crate::list::mapi((|index, item| (index, item)), items))),
-            Some(_) =>
-                issues:  issues /*RT-TODO append*/ + [ ("todos", "Expected an array") ];
-                None,
+        };
+        let content = validate_string(
+            issues,
+            fields,
+            &format!("{}.content", path),
+            "content",
+        );
+        let expected = "Expected \"pending\" | \"in_progress\" | \
+                        \"completed\" | \"cancelled\"";
+        let status = match assoc("status", fields) {
+            None => {
+                issues.push((
+                    format!("{}.status", path),
+                    "Missing key".to_string(),
+                ));
+                None
             }
-          ;
-          (match (issues, todos) {
-          Vec::new(), Some(todos) => Ok { todos },
-          _ => Err(issues)),
-          },
-      _ => Err [ ("root", "Expected an object") ],
-}}
+            Some(Json::String(text)) => match status_of_string(text) {
+                Some(status) => Some(status),
+                None => {
+                    issues.push((
+                        format!("{}.status", path),
+                        expected.to_string(),
+                    ));
+                    None
+                }
+            },
+            Some(_) => {
+                issues.push((format!("{}.status", path), expected.to_string()));
+                None
+            }
+        };
+        match (content, status) {
+            (Some(content), Some(status)) => Some(Info { content, status }),
+            _ => None,
+        }
+    }
 
-    pub fn input_of_json<T0>(json: T0) {
-      match validate(json) {
-      Ok(input) => Ok(input),
-      Err((path, message) /*RT-TODO cons*/ :: _) => Err(path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message),
-      Err Vec::new() => Err("invalid input"),
-}}}
+    pub fn input_of_json(json: &Json) -> std::result::Result<Input, String> {
+        match validate(json) {
+            Ok(input) => Ok(input),
+            Err(issues) => match issues.into_iter().next() {
+                Some((path, message)) => Err(format!("{}: {}", path, message)),
+                None => Err("invalid input".to_string()),
+            },
+        }
+    }
+}

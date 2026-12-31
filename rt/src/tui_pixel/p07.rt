@@ -7,469 +7,381 @@
 // reconstructed to positional with None/Some), String/Vec ownership.
 // Part p07 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
+use super::{notty_attr, notty_image};
 
-pub fn connect_oauth_body_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut url: Option<String>, mut instructions: Option<Arg0>, mut notice: Option<Arg1>,
-mut message: String){
-    {
-        let mut bg = theme.dialog_background_base;
-        /* OAuthView order: LinkRows, instructions, notice, message */ gap_rows(bg, width, (concat_vec((match url {
-            Some(url) => { vec![connect_link_rows_image(theme, width, url)] },
-            None => {
-                vec![]
-            },}),
-        concat_vec((match instructions {
-            Some(text) if (text != "".to_string()) => { vec![paragraph(Some(theme.text_muted), bg, None, width, text)] },
-            _ => {
-                vec![]
-            },}),
-        concat_vec((match notice {
-            Some(text) => { vec![paragraph(Some(theme.text_muted), bg, None, width, text)] },
-            None => {
-                vec![]
-            },}),
-        vec![paragraph(Some(theme.text_muted), bg, None, width, message)])))))
-    }}
-
-// Mouse geometry for OAuthView, sharing the rendered body height:
-// footer band content row and primary action spans (copy, open),
-// and the link rows at the top of the body.
-
-pub fn connect_oauth_geometry(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: crate::connect::Attempt, mut message: String) {
-    {
-        let mut bw = box_width(width, crate::tui_dialog::Medium);
-        {
-            let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-            {
-                let mut box_x = std::cmp::max(0, ((((width - bw)) / 2)));
-                {
-                    let mut body = connect_oauth_body_image(theme, inner, Some(attempt.url), Some(attempt.instructions), Some(attempt.notice), message);
-                    {
-                        let mut content_height = (((/* dialog.setFit(true): content = pad+header+gap+body+gap+band(2); tight drops pad/gap rows */ 3 + notty_image::height(body)) + 1) + 2);
-                        {
-                            let mut tight = dialog_tight(true, height, content_height);
-                            {
-                                let mut shown_height = if tight {
-                                    (content_height - 3)
-                                }
-                                else {
-                                    content_height
-                                };
-                                {
-                                    let mut box_y = dialog_top(true, false, height, shown_height, tight);
-                                    {
-                                        let mut head = if tight {
-                                            1
-                                        }
-                                        else {
-                                            3
-                                        };
-                                        {
-                                            let mut footer_y = (((/* head rows, body, footer gap (dropped when tight), band top */ box_y + head) + notty_image::height(body)) + (if tight {
-                                                1
-                                            }
-                                            else {
-                                                2
-                                            }));
-                                            {
-                                                let mut actions = vec![(crate::connect::copy_action_title(attempt), "c".to_string()), ("open link".to_string(), "enter".to_string())];
-                                                {
-                                                    let mut widths = actions.into_iter().map((|(title, key)| ((crate::tui::text_width(title) + crate::tui::text_width(key)) + 3))).collect::<Vec<_>>();
-                                                    {
-                                                        let mut total = (widths.into_iter().fold(0, (|__a, __b| (__a + __b))) + std::cmp::max(0, (((widths.len() as i64) - 1))));
-                                                        {
-                                                            let mut footer_x = (((box_x + bw) - ((inset - 1))) - total);
-                                                            {
-                                                                let mut link_rows = /* same width the body renders LinkRows at: inner + insets + 2 */ ((crate::connect::link_rows((((inner + ((2 * inset))) + 2)), attempt.url)).len() as i64);
-                                                                (box_x, box_y, bw, footer_x, footer_y, widths, (box_y + head), link_rows)
-                                                            }}}}}}}}}}}}}}}}
-
-pub fn connect_oauth_footer_at(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: i64, mut message: String, mut x: i64,
-mut y: i64) {
-    {
-        let mut (_box_x, _box_y, _bw, footer_x, footer_y, widths, _link_y, _rows) = connect_oauth_geometry(theme, width, height, attempt, message);
-        if (y != footer_y) {
-            None
-        }
-        else {
-            {
-                fn go<Arg0, Arg1>(mut index: i64, mut cursor: Arg0, mut __arg: Arg1){
-                    match __arg {
-                        [] => { None },
-                        [w, rest @ ..] => {
-                            if ((x >= cursor) && (x < (cursor + w))) {
-                                Some(index)
-                            }
-                            else {
-                                go(((index + 1)), (((cursor + w) + 1)), rest)
-                            }},}}
-                /* RT-TODO: recursive local fn captures */;
-                go(0, footer_x, widths)
-            }}}}
-
-pub fn connect_oauth_link_at(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: i64, mut message: String, mut x: i64,
-mut y: i64) {
-    {
-        let mut (box_x, _box_y, bw, _fx, _fy, _widths, link_y, link_rows) = connect_oauth_geometry(theme, width, height, attempt, message);
-        {
-            /* OAuthView body order: LinkRows first, then instructions, notice, message — the link sits at the top of the body */ ignore(theme);
-            ((((x >= (box_x + inset)) && (x < ((box_x + bw) - inset))) && (y >= link_y)) && (y < (link_y + link_rows)))
-        }}}
-
-// OAuthView: link rows, instructions, notice, waiting message;
-// primary copy/open actions in the band, legacy secondary
-// open o / copy c. Also the external/starting message view.
-
-pub fn connect_oauth_view_image<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
-mut height: i64, mut title: String, mut url: Option<String>, mut instructions: Option<Arg0>, mut notice: Option<Arg1>, mut message: String, mut copy_title: Option<Arg2>,
-mut can_copy: Option<Arg3>, mut can_open: Option<Arg4>, mut footer_hovered: Option<Arg5>){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    let copy_title = copy_title.unwrap_or_else(|| "copy link".to_string());
-    let can_copy = can_copy.unwrap_or_else(|| false);
-    let can_open = can_open.unwrap_or_else(|| false);
-    {
-        let mut bw = box_width(width, crate::tui_dialog::Medium);
-        {
-            let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-            {
-                let mut body = connect_oauth_body_image(theme, inner, url, instructions, notice, message);
-                {
-                    let mut primary = concat_vec((if can_copy {
-                        vec![(copy_title, "c".to_string())]
-                    }
-                    else {
-                        vec![]
-                    }),
-                    if can_open {
-                        vec![("open link".to_string(), "enter".to_string())]
-                    }
-                    else {
-                        vec![]
-                    });
-                    {
-                        let mut footer = match primary {
-                            [] => { None },
-                            _ => {
-                                Some((footer_band_image(theme, bw, None, None, primary, Some(footer_hovered), None)))
-                            },};
-                        {
-                            let mut legacy_secondary = concat_vec((if can_open {
-                                vec![("open".to_string(), "o".to_string())]
-                            }
-                            else {
-                                vec![]
-                            }),
-                            if can_copy {
-                                vec![("copy".to_string(), "c".to_string())]
-                            }
-                            else {
-                                vec![]
-                            });
-                            {
-                                let mut legacy_footer = (legacy_secondary, vec![]);
-                                dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, legacy_footer, None, Some(true), theme, width, height, crate::tui_dialog::Medium,
-                                false, title, body, footer, None)
-                            }}}}}}}}
-
-// CommandView: large, esc close, raised.high bleed output box,
-// muted waiting message.
-
-pub fn connect_command_view_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
-mut height: i64, mut title: String, mut output: Arg0, mut message: String){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Large);
-            {
-                let mut raised = theme.dialog_background_raised_high;
-                {
-                    let mut output_img = {
-                        let mut trimmed = /* dialogs/integration Command::poll: the pending message is trimmed with Rust whitespace (U+0085 NEL and the Unicode spaces go, U+FEFF stays), not ASCII-only String.trim */ crate::fuzzy::trim_rust(output);
-                        {
-                            let mut lines = if (trimmed == "".to_string()) {
-                                vec!["".to_string()]
-                            }
-                            else {
-                                trimmed.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()
-                            };
-                            {
-                                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                                notty_image::vcat((concat_vec(vec![fill(bw, 1, raised)], concat_vec(lines.into_iter().map((|line| exact(Some(raised), bw, 1, (notty_image::hcat(vec![fill(inset, 1, raised), text(Some(theme.text_base), Some(raised), None, inner, line), fill(inset, 1, raised)]))))).collect::<Vec<_>>(), vec![fill(bw, 1, raised)]))))
-                            }}};
-                    {
-                        let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                        {
-                            let mut body = notty_image::vcat(vec![output_img, fill(bw, 1, bg), exact(bg, bw, 1, (notty_image::hcat(vec![fill(inset, 1, bg), (|__p_img| exact(bg, inner, 1, __p_img), paragraph(Some(theme.text_muted), bg, None, inner, message)), fill(inset, 1, bg)])))]);
-                            dialog_image(base, new_designs, Some("esc close".to_string()), None, None, None, None, None, None, Some(true), None, None, None, None, theme, width, height,
-                            crate::tui_dialog::Large, false, title, body, None, None)
-                        }}}}}}}
-
-// KeyMethod DialogPrompt: API key placeholder, error description.
-
-pub fn connect_key_image<Arg0, Arg1, Arg2>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut title: String, mut error: Option<Arg0>, mut value: Arg1, mut cursor: Arg2){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut description = match error {
-            None => { None },
-            Some(error) => {
-                Some((|width| paragraph(Some(theme.base), Some(theme.dialog_background_base), None, width, error)))
-            },};
-        prompt_image(base, new_designs, description, None, None, None, theme, width, height, None, None, title, crate::connect::key_placeholder, value, cursor)
-    }}
-
-// OAuthCode DialogPrompt: instructions/notice/link/error above
-// the authorization-code input.
-
-pub fn connect_oauth_code_image<Arg0, Arg1, Arg2>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
-mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<Arg0>, mut value: Arg1, mut cursor: Arg2){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    prompt_image(base, new_designs, Some((|width| connect_description_image(theme, width, Some(attempt.instructions), Some(attempt.notice), Some(attempt.url), error, None))),
-    None, Some(true), None, theme, width, height, None, None, title, crate::connect::code_placeholder, value, cursor)
-}
-
-// OAuthAuto paste DialogPrompt: copy-link hint action, waiting
-// text, error.
-
-pub fn connect_oauth_paste_image<Arg0, Arg1, Arg2, Arg3>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut copy_key: Option<Arg0>, mut theme: crate::tui_theme::T,
-mut width: i64, mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<Arg1>, mut value: Arg2, mut cursor: Arg3){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    let copy_key = copy_key.unwrap_or_else(|| crate::connect::copy_key);
-    prompt_image(base, new_designs, Some((|width| connect_description_image(theme, width, Some(attempt.instructions), Some(attempt.notice), Some(attempt.url), error, Some(crate::connect::paste_waiting_text)))),
-    Some((if (copy_key == "".to_string()) {
-        vec![]
+pub fn connect_oauth_body_image(mut theme: crate::tui_theme::T, mut width: i64, mut url: Option<String>, mut instructions: Option<String>, mut notice: Option<String>, mut message: String) -> notty_image::Image {
+    let bg = theme.dialog_background_base.clone();
+    /* OAuthView order: LinkRows, instructions, notice, message */
+    let mut parts: Vec<notty_image::Image> = vec![];
+    if let Some(url) = url {
+        parts.push(connect_link_rows_image(theme.clone(), width, url));
     }
-    else {
-        vec![("copy link".to_string(), copy_key)]
-    })),
-    Some(true), None, theme, width, height, None, None, title, crate::connect::paste_placeholder, value, cursor)
-}
-
-// Rename account DialogPrompt.
-
-pub fn connect_rename_image<Arg0, Arg1>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut value: Arg0, mut cursor: Arg1){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    prompt_image(base, new_designs, None, None, None, None, theme, width, height, None, None, crate::connect::rename_title, crate::connect::rename_placeholder,
-    value, cursor)
-}
-
-// Form field views (formAnswer): boolean/string options and
-// multiselect/external are DialogSelects; text is DialogPrompt
-// with description/error.
-
-pub fn connect_form_select_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
-mut height: i64, mut footer_hovered: Option<Arg0>, mut state: crate::tui_dialog::State){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    select_image(base, new_designs, None, None, theme, width, height, footer_hovered, state)
-}
-
-pub fn connect_form_text_image<Arg0, Arg1, Arg2, Arg3>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
-mut height: i64, mut title: String, mut placeholder: Option<Arg0>, mut description: Option<String>, mut error: Option<Arg1>, mut value: Arg2, mut cursor: Arg3){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut description = match (description, error) {
-            (None, None) => { None },
-            _ => {
-                Some((|width| connect_description_image(theme, width, Some(description), None, None, error, None)))
-            },};
-        prompt_image(base, new_designs, description, None, None, None, theme, width, height, None, None, title, (placeholder.unwrap_or("Enter text".to_string())),
-        value, cursor)
-    }}
-
-// StringChoiceField: numbered rows (formfield focused/base),
-// description indented 3, custom row with inline textarea or
-// (I18n.tr "Type your own answer"), Skip row, error below; footer
-// secondary select/confirm/cancel or submit/back while editing.
-// Scrollbox height min(count+descriptions, max(3, h/2-6)).
-
-pub fn connect_string_choice_image<Arg0, Arg1, Arg2, Arg3>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64,
-mut height: i64, mut title: String, mut description: Option<String>, mut rows: i64, mut selected: String, mut editing: Arg0, mut value: String, mut placeholder: Option<Arg1>,
-mut required: Arg2, mut error: Option<Arg3>){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let fg = |index| if (selected == index) {
-                        theme.focused
-                    }
-                    else {
-                        theme.base
-                    };
-                    {
-                        let mut row_lines = rows.into_iter().enumerate().map(|(__i, __x)| ((|index, (label, row_description)| notty_image::vcat((cons(row(bg, inner, (text(Some((fg(index))), bg, None, inner, (format!("{}. {}", ((index + 1)), label))))), (match row_description {
-                            Some(text) => {
-                                vec![exact(bg, inner, (notty_image::height((paragraph(Some(theme.text_muted), bg, None, (std::cmp::max(1, ((inner - 3)))), text)))), (notty_image::hcat(vec![fill(3, (notty_image::height((paragraph(Some(theme.text_muted), bg, None, (std::cmp::max(1, ((inner - 3)))), text)))), bg), paragraph(Some(theme.text_muted), bg, None, (std::cmp::max(1, ((inner - 3)))), text)])))]
-                            },
-                            None => {
-                                vec![]
-                            },}))))))
-                        (__i as i64, __x)).collect::<Vec<_>>();
-                        {
-                            let mut custom_index = (rows.len() as i64);
-                            {
-                                let mut custom_row = {
-                                    let mut prefix = format!("{}. ", ((custom_index + 1)));
-                                    {
-                                        let mut shown = if editing {
-                                            if (custom_text == "".to_string()) {
-                                                placeholder.unwrap_or(crate::connect::type_your_own_title)
-                                            }
-                                            else {
-                                                custom_text
-                                            }}
-                                        else {
-                                            if (custom_text == "".to_string()) {
-                                                crate::connect::type_your_own_title
-                                            }
-                                            else {
-                                                custom_text
-                                            }};
-                                        {
-                                            let mut shown_fg = if (editing && (custom_text == "".to_string())) {
-                                                theme.text_muted
-                                            }
-                                            else {
-                                                fg(custom_index)
-                                            };
-                                            row(bg, inner, (notty_image::hcat(vec![text(Some((fg(custom_index))), bg, None, (crate::tui::text_width(prefix)), prefix), text(Some(shown_fg), bg, None, (std::cmp::max(0, ((inner - crate::tui::text_width(prefix))))), shown)])))
-                                        }}};
-                                {
-                                    let mut skip_row = if required {
-                                        vec![]
-                                    }
-                                    else {
-                                        vec![row(bg, inner, (text(Some((fg(((custom_index + 1))))), bg, None, inner, (format!("{}. {}", ((custom_index + 2)), crate::connect::skip_title)))))]
-                                    };
-                                    {
-                                        let mut count = ((rows.len() as i64) + if required {
-                                            1
-                                        }
-                                        else {
-                                            2
-                                        });
-                                        {
-                                            let mut described = ((rows.into_iter().filter(|__x| ((|(_, d)| (d != None)))(__x.clone())).collect::<Vec<_>>()).len() as i64);
-                                            {
-                                                let mut list_height = std::cmp::min((((count + described) + std::cmp::max(0, ((count - 1))))), (std::cmp::max(3, (((height / 2) - 6)))));
-                                                {
-                                                    let mut entries = |imgs| concat_vec(imgs, concat_vec(vec![custom_row], skip_row), (|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, img| if (i == 0) {
-                                                        img
-                                                    }
-                                                    else {
-                                                        notty_image::vcat(vec![fill(inner, 1, bg), img])
-                                                    }))
-                                                    (__i as i64, __x)).collect::<Vec<_>>(), row_lines));
-                                                    {
-                                                        let mut list = exact(bg, inner, list_height, (notty_image::vcat(entries)));
-                                                        {
-                                                            let mut body = gap_rows(bg, inner, (concat_vec((match description {
-                                                                Some(text) => {
-                                                                    vec![paragraph(Some(theme.text_muted), bg, None, inner, text)]
-                                                                },
-                                                                None => {
-                                                                    vec![]
-                                                                },}),
-                                                            concat_vec(vec![list], match error {
-                                                                Some(text) => {
-                                                                    vec![paragraph(Some(theme.base), bg, None, inner, text)]
-                                                                },
-                                                                None => {
-                                                                    vec![]
-                                                                },}))));
-                                                            {
-                                                                let mut secondary = if editing {
-                                                                    vec![("submit".to_string(), "enter".to_string()), ("back".to_string(), "esc".to_string())]
-                                                                }
-                                                                else {
-                                                                    vec![("select".to_string(), "↑/↓".to_string()), ("confirm".to_string(), "enter".to_string()), ("cancel".to_string(), "esc".to_string())]
-                                                                };
-                                                                {
-                                                                    let mut footer = Some((footer_band_image(theme, bw, None, secondary, None, None, None)));
-                                                                    dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, Some((secondary, vec![])), None, None, theme, width, height, crate::tui_dialog::Medium,
-                                                                    false, title, body, footer, None)
-                                                                }}}}}}}}}}}}}}}}}
-
-// ---------- component/usage.tsx structured ----------
-
-pub fn usage_view_image<Arg0>(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut footer_hovered: Option<Arg0>,
-mut view: i64){
-    match view {
-        crate::tui_dialogs::Usage_limits_view {
-            description, rows
+    if let Some(text) = instructions {
+        /* dialogs/integration oauth_view: instructions show only
+           when non-empty; a present notice shows even empty */
+        if text != "".to_string() {
+            parts.push(paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, text));
         }
-        => { select_image(base, None, None, None, theme, width, height, footer_hovered, (crate::tui_dialogs::usage_dialog(theme, description, rows))) },
-        crate::tui_dialogs::Usage_loading_view => { usage_image(base, theme, width, height, vec![crate::tui_dialogs::usage_loading]) },
-        crate::tui_dialogs::Usage_signed_out_view => { usage_image(base, theme, width, height, vec![crate::tui_dialogs::usage_signed_out_text]) },
-        crate::tui_dialogs::Usage_lines_view(lines) => {
+    }
+    if let Some(text) = notice {
+        parts.push(paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, text));
+    }
+    parts.push(paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, message));
+    gap_rows(bg, width, parts)
+}
+
+/* Mouse geometry for OAuthView, sharing the rendered body height:
+   footer band content row and primary action spans (copy, open),
+   and the link rows at the top of the body. */
+pub fn connect_oauth_geometry(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: crate::connect::Attempt, mut message: String) -> (i64, i64, i64, i64, i64, Vec<i64>, i64, i64) {
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let box_x = std::cmp::max(0, (width - bw) / 2);
+    let body = connect_oauth_body_image(theme.clone(), inner, Some(attempt.url.clone()), Some(attempt.instructions.clone()), attempt.notice.clone(), message);
+    /* dialog.setFit(true): content = pad+header+gap+body+gap+band(2);
+       tight drops pad/gap rows */
+    let content_height = 3 + notty_image::height(&body) + 1 + 2;
+    let tight = dialog_tight(true, height, content_height);
+    let shown_height = if tight { content_height - 3 } else { content_height };
+    let box_y = dialog_top(true, false, height, shown_height, tight);
+    let head = if tight { 1 } else { 3 };
+    /* head rows, body, footer gap (dropped when tight), band top */
+    let footer_y = box_y + head + notty_image::height(&body) + (if tight { 1 } else { 2 });
+    let copy_title: String = crate::connect::copy_action_title(attempt.clone());
+    let actions = vec![(copy_title, "c".to_string()), ("open link".to_string(), "enter".to_string())];
+    let widths: Vec<i64> = actions.iter().map(|(title, key)| crate::tui::text_width(title.clone()) + crate::tui::text_width(key.clone()) + 3).collect::<Vec<_>>();
+    let total = widths.iter().sum::<i64>() + std::cmp::max(0, widths.len() as i64 - 1);
+    let footer_x = box_x + bw - (inset - 1) - total;
+    /* same width the body renders LinkRows at: inner + insets + 2 */
+    let link_rows_list: Vec<String> = crate::connect::link_rows(inner + 2 * inset + 2, attempt.url.clone());
+    let link_rows = link_rows_list.len() as i64;
+    (box_x, box_y, bw, footer_x, footer_y, widths, box_y + head, link_rows)
+}
+
+pub fn connect_oauth_footer_at(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: crate::connect::Attempt, mut message: String, mut x: i64, mut y: i64) -> Option<i64> {
+    let (_box_x, _box_y, _bw, footer_x, footer_y, widths, _link_y, _rows) =
+        connect_oauth_geometry(theme, width, height, attempt, message);
+    if y != footer_y {
+        None
+    } else {
+        let mut index = 0i64;
+        let mut cursor = footer_x;
+        let mut result = None;
+        for w in widths {
+            if x >= cursor && x < cursor + w {
+                result = Some(index);
+                break;
+            }
+            index += 1;
+            cursor += w + 1;
+        }
+        result
+    }
+}
+
+pub fn connect_oauth_link_at(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut attempt: crate::connect::Attempt, mut message: String, mut x: i64, mut y: i64) -> bool {
+    let (box_x, _box_y, bw, _fx, _fy, _widths, link_y, link_rows) =
+        connect_oauth_geometry(theme, width, height, attempt, message);
+    /* OAuthView body order: LinkRows first, then instructions,
+       notice, message — the link sits at the top of the body */
+    x >= box_x + inset
+        && x < box_x + bw - inset
+        && y >= link_y
+        && y < link_y + link_rows
+}
+
+/* OAuthView: link rows, instructions, notice, waiting message;
+   primary copy/open actions in the band, legacy secondary
+   open o / copy c. Also the external/starting message view. */
+pub fn connect_oauth_view_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut title: String, mut url: Option<String>, mut instructions: Option<String>, mut notice: Option<String>, mut message: String, mut copy_title: Option<String>, mut can_copy: Option<bool>, mut can_open: Option<bool>, mut footer_hovered: Option<i64>) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let copy_title = copy_title.unwrap_or("copy link".to_string());
+    let can_copy = can_copy.unwrap_or(false);
+    let can_open = can_open.unwrap_or(false);
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = connect_oauth_body_image(theme.clone(), inner, url, instructions, notice, message);
+    let mut primary: Vec<(String, String)> = vec![];
+    if can_copy {
+        primary.push((copy_title, "c".to_string()));
+    }
+    if can_open {
+        primary.push(("open link".to_string(), "enter".to_string()));
+    }
+    let footer = if primary.is_empty() {
+        None
+    } else {
+        Some(footer_band_image(theme.clone(), bw, None, None, Some(primary), footer_hovered, None))
+    };
+    let mut legacy_secondary: Vec<(String, String)> = vec![];
+    if can_open {
+        legacy_secondary.push(("open".to_string(), "o".to_string()));
+    }
+    if can_copy {
+        legacy_secondary.push(("copy".to_string(), "c".to_string()));
+    }
+    dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, Some((Some(legacy_secondary), Some(vec![]))), None, Some(true), theme, width, height, crate::tui_dialog::Size::Medium, false, title, body, footer, None)
+}
+
+/* CommandView: large, esc close, raised.high bleed output box,
+   muted waiting message. */
+pub fn connect_command_view_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut title: String, mut output: String, mut message: String) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Large);
+    let raised = theme.dialog_background_raised_high.clone();
+    let output_img = {
+        /* dialogs/integration Command::poll: the pending message is
+           trimmed with Rust whitespace (U+0085 NEL and the Unicode
+           spaces go, U+FEFF stays), not ASCII-only String.trim */
+        let trimmed: String = crate::fuzzy::trim_rust(output);
+        let lines: Vec<String> = if trimmed == "".to_string() {
+            vec!["".to_string()]
+        } else {
+            trimmed.split('\n').map(|s| s.to_string()).collect::<Vec<_>>()
+        };
+        let inner = std::cmp::max(0, bw - 2 * inset);
+        let mut rows = vec![fill(bw, 1, raised.clone())];
+        for line in lines {
+            rows.push(exact(Some(raised.clone()), bw, 1, notty_image::hcat(vec![
+                fill(inset, 1, raised.clone()),
+                text(Some(theme.text_base.clone()), Some(raised.clone()), None, inner, line),
+                fill(inset, 1, raised.clone()),
+            ])));
+        }
+        rows.push(fill(bw, 1, raised.clone()));
+        notty_image::vcat(rows)
+    };
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = notty_image::vcat(vec![
+        output_img,
+        fill(bw, 1, bg.clone()),
+        exact(Some(bg.clone()), bw, 1, notty_image::hcat(vec![
+            fill(inset, 1, bg.clone()),
+            exact(Some(bg.clone()), inner, 1, paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, message)),
+            fill(inset, 1, bg.clone()),
+        ])),
+    ]);
+    dialog_image(base, Some(new_designs), Some("esc close".to_string()), None, None, None, None, None, None, Some(true), None, None, None, None, theme, width, height, crate::tui_dialog::Size::Large, false, title, body, None, None)
+}
+
+/* KeyMethod DialogPrompt: API key placeholder, error description. */
+pub fn connect_key_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut title: String, mut error: Option<String>, mut value: String, mut cursor: i64) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let description: Option<PromptDescription> = match error {
+        None => None,
+        Some(error) => {
+            let theme2 = theme.clone();
+            Some(std::sync::Arc::new(move |width: i64| {
+                paragraph(Some(theme2.text_feedback_error.base.clone()), Some(theme2.dialog_background_base.clone()), None, width, error.clone())
+            }))
+        }
+    };
+    prompt_image(base, Some(new_designs), description, None, None, None, theme, width, height, None, None, title, crate::connect::key_placeholder.to_string(), value, cursor)
+}
+
+/* OAuthCode DialogPrompt: instructions/notice/link/error above
+   the authorization-code input. */
+pub fn connect_oauth_code_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<String>, mut value: String, mut cursor: i64) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let theme2 = theme.clone();
+    let description: PromptDescription = std::sync::Arc::new(move |width: i64| {
+        connect_description_image(theme2.clone(), width, Some(attempt.instructions.clone()), attempt.notice.clone(), Some(attempt.url.clone()), error.clone(), None)
+    });
+    prompt_image(base, Some(new_designs), Some(description), None, Some(true), None, theme, width, height, None, None, title, crate::connect::code_placeholder.to_string(), value, cursor)
+}
+
+/* OAuthAuto paste DialogPrompt: copy-link hint action, waiting
+   text, error. */
+pub fn connect_oauth_paste_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut copy_key: Option<String>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut title: String, mut attempt: crate::connect::Attempt, mut error: Option<String>, mut value: String, mut cursor: i64) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let copy_key = copy_key.unwrap_or(crate::connect::copy_key.to_string());
+    let theme2 = theme.clone();
+    let description: PromptDescription = std::sync::Arc::new(move |width: i64| {
+        connect_description_image(theme2.clone(), width, Some(attempt.instructions.clone()), attempt.notice.clone(), Some(attempt.url.clone()), error.clone(), Some(crate::connect::paste_waiting_text.to_string()))
+    });
+    let hints = if copy_key == "".to_string() { vec![] } else { vec![("copy link".to_string(), copy_key)] };
+    prompt_image(base, Some(new_designs), Some(description), Some(hints), Some(true), None, theme, width, height, None, None, title, crate::connect::paste_placeholder.to_string(), value, cursor)
+}
+
+/* Rename account DialogPrompt. */
+pub fn connect_rename_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut value: String, mut cursor: i64) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    prompt_image(base, Some(new_designs), None, None, None, None, theme, width, height, None, None, crate::connect::rename_title.to_string(), crate::connect::rename_placeholder.to_string(), value, cursor)
+}
+
+/* Form field views (formAnswer): boolean/string options and
+   multiselect/external are DialogSelects; text is DialogPrompt
+   with description/error. */
+pub fn connect_form_select_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut footer_hovered: Option<i64>, mut state: crate::tui_dialog::State) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    select_image(base, Some(new_designs), None, None, theme, width, height, footer_hovered, state)
+}
+
+pub fn connect_form_text_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut title: String, mut placeholder: Option<String>, mut description: Option<String>, mut error: Option<String>, mut value: String, mut cursor: i64) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let description: Option<PromptDescription> = if description.is_none() && error.is_none() {
+        None
+    } else {
+        let theme2 = theme.clone();
+        Some(std::sync::Arc::new(move |width: i64| {
+            connect_description_image(theme2.clone(), width, description.clone(), None, None, error.clone(), None)
+        }))
+    };
+    prompt_image(base, Some(new_designs), description, None, None, None, theme, width, height, None, None, title, placeholder.unwrap_or("Enter text".to_string()), value, cursor)
+}
+
+/* StringChoiceField: numbered rows (formfield focused/base),
+   description indented 3, custom row with inline textarea or
+   (I18n.tr "Type your own answer"), Skip row, error below; footer
+   secondary select/confirm/cancel or submit/back while editing.
+   Scrollbox height min(count+descriptions, max(3, h/2-6)). */
+pub fn connect_string_choice_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut title: String, mut description: Option<String>, mut rows: Vec<(String, Option<String>)>, mut selected: i64, mut editing: bool, mut custom_text: String, mut placeholder: Option<String>, mut required: bool, mut error: Option<String>) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let fg = |index: i64| {
+        if selected == index { theme.text_formfield.focused.clone() } else { theme.text_formfield.base.clone() }
+    };
+    let row_lines: Vec<notty_image::Image> = rows.iter().enumerate().map(|(index, (label, row_description))| {
+        let mut parts = vec![row(Some(bg.clone()), inner, text(Some(fg(index as i64)), Some(bg.clone()), None, inner, format!("{}. {}", index + 1, label)))];
+        if let Some(text) = row_description {
+            let desc = paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, std::cmp::max(1, inner - 3), text.clone());
+            let desc_h = notty_image::height(&desc);
+            parts.push(exact(Some(bg.clone()), inner, desc_h, notty_image::hcat(vec![
+                fill(3, desc_h, bg.clone()),
+                desc,
+            ])));
+        }
+        notty_image::vcat(parts)
+    }).collect::<Vec<_>>();
+    let custom_index = rows.len() as i64;
+    let custom_row = {
+        let prefix = format!("{}. ", custom_index + 1);
+        let shown = if editing {
+            if custom_text == "".to_string() {
+                placeholder.clone().unwrap_or(crate::connect::type_your_own_title.to_string())
+            } else {
+                custom_text.clone()
+            }
+        } else if custom_text == "".to_string() {
+            crate::connect::type_your_own_title.to_string()
+        } else {
+            custom_text.clone()
+        };
+        let shown_fg = if editing && custom_text == "".to_string() { theme.text_muted.clone() } else { fg(custom_index) };
+        row(Some(bg.clone()), inner, notty_image::hcat(vec![
+            text(Some(fg(custom_index)), Some(bg.clone()), None, crate::tui::text_width(prefix.clone()), prefix.clone()),
+            text(Some(shown_fg), Some(bg.clone()), None, std::cmp::max(0, inner - crate::tui::text_width(prefix)), shown),
+        ]))
+    };
+    let skip_row: Vec<notty_image::Image> = if required {
+        vec![]
+    } else {
+        vec![row(Some(bg.clone()), inner, text(Some(fg(custom_index + 1)), Some(bg.clone()), None, inner, format!("{}. {}", custom_index + 2, crate::connect::skip_title)))]
+    };
+    let count = rows.len() as i64 + if required { 1 } else { 2 };
+    let described = rows.iter().filter(|(_, d)| d.is_some()).count() as i64;
+    let list_height = std::cmp::min(count + described + std::cmp::max(0, count - 1), std::cmp::max(3, height / 2 - 6));
+    let mut entries: Vec<notty_image::Image> = row_lines.into_iter().enumerate().map(|(i, img)| {
+        if i == 0 { img } else { notty_image::vcat(vec![fill(inner, 1, bg.clone()), img]) }
+    }).collect::<Vec<_>>();
+    entries.push(custom_row);
+    entries.extend(skip_row);
+    let list = exact(Some(bg.clone()), inner, list_height, notty_image::vcat(entries));
+    let mut body_parts: Vec<notty_image::Image> = vec![];
+    if let Some(text) = description {
+        body_parts.push(paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, text));
+    }
+    body_parts.push(list);
+    if let Some(text) = error {
+        body_parts.push(paragraph(Some(theme.text_feedback_error.base.clone()), Some(bg.clone()), None, inner, text));
+    }
+    let body = gap_rows(bg.clone(), inner, body_parts);
+    let secondary = if editing {
+        vec![("submit".to_string(), "enter".to_string()), ("back".to_string(), "esc".to_string())]
+    } else {
+        vec![("select".to_string(), "\u{2191}/\u{2193}".to_string()), ("confirm".to_string(), "enter".to_string()), ("cancel".to_string(), "esc".to_string())]
+    };
+    let footer = Some(footer_band_image(theme.clone(), bw, None, Some(secondary.clone()), None, None, None));
+    dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, Some((Some(secondary), Some(vec![]))), None, None, theme, width, height, crate::tui_dialog::Size::Medium, false, title, body, footer, None)
+}
+
+/* ---------- component/usage.tsx structured ---------- */
+
+pub fn usage_view_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut footer_hovered: Option<i64>, mut view: crate::tui_dialogs::UsageView) -> notty_image::Image {
+    match view {
+        crate::tui_dialogs::UsageView::Usage_limits_view { description, rows } => {
+            let state: crate::tui_dialog::State = crate::tui_dialogs::usage_dialog(Some(theme.clone()), None, description, rows);
+            select_image(base, None, None, None, theme, width, height, footer_hovered, state)
+        }
+        crate::tui_dialogs::UsageView::Usage_loading_view => {
+            usage_image(base, theme, width, height, vec![crate::tui_dialogs::usage_loading.to_string()])
+        }
+        crate::tui_dialogs::UsageView::Usage_signed_out_view => {
+            usage_image(base, theme, width, height, vec![crate::tui_dialogs::usage_signed_out_text.to_string()])
+        }
+        crate::tui_dialogs::UsageView::Usage_lines_view(lines) => {
             usage_image(base, theme, width, height, lines)
-        },}}
+        }
+    }
+}
 
-// DialogUsageModel: "Usage › name" header, bold remaining (error
-// when short), resets muted, Limits list with the binding limit
-// marked • in warning/error, scope muted paddingLeft 2.
+/* DialogUsageModel: "Usage › name" header, bold remaining (error
+   when short), resets muted, Limits list with the binding limit
+   marked • in warning/error, scope muted paddingLeft 2. */
+pub fn usage_model_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut detail: crate::tui_dialogs::UsageModelDetail) -> notty_image::Image {
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = match detail.left.clone() {
+        None => paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, crate::tui_dialogs::usage_no_limits(&detail.model_name)),
+        Some(left) => {
+            let mut head_rows = vec![row(Some(bg.clone()), inner, text(
+                Some(if detail.short { theme.text_feedback_error.base.clone() } else { theme.text_base.clone() }),
+                Some(bg.clone()), Some(true), inner, format!("{} remaining", left)))];
+            if let Some(resets) = detail.resets.clone() {
+                head_rows.push(row(Some(bg.clone()), inner, text(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, format!("Resets {}", resets))));
+            }
+            let head = notty_image::vcat(head_rows);
+            let limits = notty_image::vcat(detail.limits.iter().enumerate().map(|(index, (spent, budget, scope))| {
+                let marker_fg = if index > 0 {
+                    theme.text_muted.clone()
+                } else if detail.reached {
+                    theme.text_feedback_error.base.clone()
+                } else {
+                    theme.text_feedback_warning.base.clone()
+                };
+                let scope_img = paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, std::cmp::max(1, inner - 2), scope.clone());
+                let scope_h = notty_image::height(&scope_img);
+                notty_image::vcat(vec![
+                    exact(Some(bg.clone()), inner, 1, notty_image::hcat(vec![
+                        text(Some(marker_fg), Some(bg.clone()), None, 2, format!("{} ", if index == 0 { "\u{2022}" } else { "-" })),
+                        text(Some(theme.text_base.clone()), Some(bg.clone()), None, std::cmp::max(0, inner - 2), format!("{} used of {}", spent, budget)),
+                    ])),
+                    exact(Some(bg.clone()), inner, scope_h, notty_image::hcat(vec![
+                        fill(2, scope_h, bg.clone()),
+                        scope_img,
+                    ])),
+                ])
+            }).collect::<Vec<_>>());
+            gap_rows(bg.clone(), inner, vec![
+                head,
+                notty_image::vcat(vec![
+                    row(Some(bg.clone()), inner, text(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, "Limits".to_string())),
+                    limits,
+                ]),
+            ])
+        }
+    };
+    dialog_image(base, None, None, None, None, None, None, None, Some("Usage \u{203a} ".to_string()), None, None, None, None, None, theme, width, height, crate::tui_dialog::Size::Medium, false, detail.model_name.clone(), body, None, None)
+}
 
-pub fn usage_model_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut detail: crate::tui_dialogs::UsageModelDetail) {
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let mut body = match detail.left {
-                        None => { paragraph(Some(theme.text_muted), bg, None, inner, (crate::tui_dialogs::usage_no_limits(detail.model_name))) },
-                        Some(left) => {
-                            {
-                                let mut head = notty_image::vcat((concat_vec(vec![row(bg, inner, (text(Some((if detail.short {
-                                    theme.base
-                                }
-                                else {
-                                    theme.text_base
-                                })),
-                                bg, Some(true), inner, (format!("{}{}", left, " remaining".to_string())))))], (match detail.resets {
-                                    Some(resets) => {
-                                        vec![row(bg, inner, (text(Some(theme.text_muted), bg, None, inner, (format!("{}{}", "Resets ".to_string(), resets)))))]
-                                    },
-                                    None => {
-                                        vec![]
-                                    },}))));
-                                {
-                                    let mut limits = notty_image::vcat((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|index, (spent, budget, scope)| {
-                                        let mut marker_fg = if (index > 0) {
-                                            theme.text_muted
-                                        }
-                                        else {
-                                            if detail.reached {
-                                                theme.base
-                                            }
-                                            else {
-                                                theme.base
-                                            }};
-                                        notty_image::vcat(vec![exact(bg, inner, 1, (notty_image::hcat(vec![text(Some(marker_fg), bg, None, 2, (format!("{}{}", (if (index == 0) {
-                                            "•".to_string()
-                                        }
-                                        else {
-                                            "-".to_string()
-                                        }),
-                                        " ".to_string()))), text(Some(theme.text_base), bg, None, (std::cmp::max(0, ((inner - 2)))), (format!("{}{}", spent, format!("{}{}", " used of ".to_string(), budget))))]))), exact(bg, inner, (notty_image::height((paragraph(Some(theme.text_muted), bg, None, (std::cmp::max(1, ((inner - 2)))), scope)))), (notty_image::hcat(vec![fill(2, (notty_image::height((paragraph(Some(theme.text_muted), bg, None, (std::cmp::max(1, ((inner - 2)))), scope)))), bg), paragraph(Some(theme.text_muted), bg, None, (std::cmp::max(1, ((inner - 2)))), scope)])))])
-                                    }))
-                                    (__i as i64, __x)).collect::<Vec<_>>(), detail.limits));
-                                    gap_rows(bg, inner, vec![head, notty_image::vcat(vec![row(bg, inner, (text(Some(theme.text_muted), bg, None, inner, "Limits".to_string()))), limits])])
-                                }}},};
-                    dialog_image(base, None, None, None, None, None, None, None, Some("Usage › ".to_string()), None, None, None, None, None, theme, width, height, crate::tui_dialog::Medium,
-                    false, detail.model_name, body, None, None)
-                }}}}}
-
-// Toast box geometry for mouse hover/click (top=1 right=2).
-
-pub fn toast_box<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut state: Arg0){
+/* Toast box geometry for mouse hover/click (top=1 right=2). */
+pub fn toast_box(mut theme: crate::tui_theme::T, mut width: i64, mut state: crate::tui_screens::ToastQueue) -> Option<(i64, i64, i64, i64)> {
     match toast_image(None, theme, width, state) {
-        None => { None },
-        Some(img) => {
-            Some((std::cmp::max(0, (((width - 2) - notty_image::width(img)))), 1, notty_image::width(img), notty_image::height(img)))
-        },}}
+        None => None,
+        Some(img) => Some((std::cmp::max(0, width - 2 - notty_image::width(&img)), 1, notty_image::width(&img), notty_image::height(&img))),
+    }
+}

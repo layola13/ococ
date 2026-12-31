@@ -108,7 +108,7 @@ pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<
                             let session_id = crate::session::id(super::tui(state).session);
                             (
                                 if args == "" { state } else { super::rename_optimistic(state, session_id, args) },
-                                super::Action::Rename_submit((session_id, args)),
+                                super::Action::Rename_submit(session_id, args),
                             )
                         }
                         "session.cd" =>
@@ -306,7 +306,7 @@ pub fn request_permission(state: super::State, request: crate::permission::Reque
 //   at most 1Hz (Host_metrics cache), only while the sidebar
 //   is open or auto-shown wide, never on the first frame.
 //   Unavailable readings render as an em dash.
-pub fn host_rows_of_metrics(m: crate::host_metrics::HostMetrics) -> Vec<super::RtUnknown> {
+pub fn host_rows_of_metrics(m: crate::host_metrics::HostMetrics) -> Vec<Vec<(String, crate::tui_sidebar::HostLevel)>> {
     // RT-TODO: let open Tui_sidebar in -- bare names qualified to that module
     // cxu progressColor: >=85 bad, >=65 warn, else ok;
     //     unavailable muted (never invented green)
@@ -527,7 +527,7 @@ pub fn tick(now: Option<f64>, state: super::State) -> super::State {
         .into_iter().any(|tab: crate::tui_sidebar::Tab| tab.session_id == crate::session::id(session) && session.title != None && tab.title != session.title) {
         state.tabs.tabs.clone()
             .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == crate::session::id(session) && session.title != None && tab.title != session.title {
-                super::RtUnknown /* RT-TODO: record type */ { title: session.title, draft: false, ..tab }
+                crate::tui_sidebar::Tab { title: session.title, draft: false, ..tab }
             } else {
                 tab
             })

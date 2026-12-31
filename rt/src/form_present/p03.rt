@@ -1,65 +1,713 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn clamp_review_scroll(app_width: RtAny, width: RtAny, height: RtAny, view: RtAny) { panic!("RT-TODO: form_present::clamp_review_scroll body not yet ported"); }
-//  if view.review_scroll <= 0 { { view { // RT-TODO: with review_scroll = 0 }
-//  } else {
-//  let mut box =
-//    min (review_lines app_width view) (review_max_height height)
-//  let mut max_scroll = max 0 (review_row_count width view - box);
-//  { view { // RT-TODO: with review_scroll = max 0 (min view.review_scroll max_scroll) }
-// /* form.tsx mouse layer: option onMouseMove/onMouseDown selects,
-//   onMouseUp selectOption (the Enter semantics); tab onMouseUp
-//   selectTabFromMouse commits a textual/custom edit first and
-//   only moves backwards when that commit fails validation. */
-pub fn select_option(view: RtAny, index: RtAny) { panic!("RT-TODO: form_present::select_option body not yet ported"); }
-//    { view with selected = index }
-pub fn select_tab(view: RtAny, tab: RtAny) { panic!("RT-TODO: form_present::select_tab body not yet ported"); }
-//  let mut is_textual =
-//    match current_field view {
-//    Some(field) => textual field
-//    None => false
-//  if /*is_textual) && *view.editing { focus_tab view tab
-//  } else {
-//    let view = |__arg0, ok| { commit_input view in };
-//    if ok || tab < view.tab { focus_tab view tab } else { view
-pub fn confirm_option(view: RtAny) { panic!("RT-TODO: form_present::confirm_option body not yet ported"); }
-//    step_view view Enter_key
-// /* form.rs paste (bracketed paste and prompt.paste alike): a
-//   textual field or an open custom edit takes the text into its
-//   textarea (newlines kept); otherwise the paste jumps to the
-//   custom row, appends to the custom answer and opens the edit.
-//   A confirm tab, or a choice field without custom, takes
-//   nothing -- a pasted "1" or "j" must never pick/move. */
-pub fn paste_view(view: RtAny, text: RtAny) { panic!("RT-TODO: form_present::paste_view body not yet ported"); }
-//  /* form.rs on_paste / paste_clipboard: strip ANSI sequences
-//     and fold CRLF/CR to LF before the text lands anywhere */
-//  let mut text =
-//    let mut text = crate::tui_util::strip_ansi text;
-//    let mut buf = buffer::create (String::length text);
-//    let go = |i| {  };
-//      if i < String::length text {
-//        if text[i] = b'\r' { (
-//          pub buffer: :add_char buf b'\n',
-//          go
-//            (if i + 1 < String::length text && text[i + 1] = b'\n'
-//             { i + 2
-//             } else { i + 1))
-//        } else { (
-//          pub buffer: :add_char buf text[i],
-//          go (i + 1))
-//    go 0;
-//    buffer::contents buf
-//  match current_field view {
-//  None => (view, None)
-//  Some(field) =>
-//      if textual field { ({ view { // RT-TODO: with text = view.text + text }, None)
-//      } else { if view.editing {
-//        (update_custom view field (view.text + text), None)
-//      } else { if has_custom field {
-//        let mut view =
-//          {
-//            view { // RT-TODO: with
-//            selected = list::length (rows_of view field);
-//            editing = true;
-//            text = custom_input view field;
-//        (update_custom view field (view.text + text), None)
-//      } else { (view, None)
+// Ported from lib/form_present.ml (ococ 0.1.249), part 3 of 3.
+
+use super::p01::*;
+use super::p02::*;
+use crate::json::Json;
+
+pub fn step_view(view: View, key: ViewKey) -> (View, Option<Outcome>) {
+    let field = current_field(view.clone());
+    let is_textual = match &field {
+        Some(field) => textual(field.clone()),
+        None => false,
+    };
+    // form.tsx keymap interceptor: while the custom row is
+    // selected (other()) and the edit is not open, a typed
+    // character is consumed as custom input before the plain
+    // layer's h/l tab, j/k selection and digit-pick commands
+    // can see it -- typing "j" there starts the answer "j",
+    // it does not move. Arrows still navigate. Mini keeps its
+    // own h/l navigation (mini_live translates them to arrows
+    // before delegating), so this is the session form only.
+    let on_custom = match &field {
+        Some(field) => {
+            has_custom(field.clone())
+                && !is_textual
+                && !view.editing
+                && view.selected
+                    == rows_of(view.clone(), field.clone()).len() as i64
+        }
+        None => false,
+    };
+    // form.tsx keymap layers: the editing/textual layer
+    // (priority 1) owns escape/tab/shift-tab/up/return and
+    // prompt.clear (ctrl+c); the plain layer owns app.exit
+    // (ctrl+c/ctrl+d), left/h, right/l, tab/shift-tab and, per
+    // stage, digits/up/down/j/k/return/space/escape.
+    match &key {
+        ViewKey::Escape_key => {
+            if view.editing && !is_textual {
+                return (View { editing: false, ..view }, None);
+            }
+            return (view, Some(Outcome::Cancelled));
+        }
+        ViewKey::Ctrl_c_key => {
+            if view.editing || is_textual {
+                if view.text != "" {
+                    // prompt.clear: clear the textarea; a custom
+                    // edit live-updates the answer to empty, a
+                    // textual field keeps its committed answer
+                    // until the next commit
+                    let view = match &field {
+                        Some(field) if view.editing && !is_textual => {
+                            update_custom(
+                                view,
+                                field.clone(),
+                                String::new(),
+                            )
+                        }
+                        _ => View {
+                            text: String::new(),
+                            ..view
+                        },
+                    };
+                    return (view, None);
+                } else if is_textual {
+                    return (view, Some(Outcome::Cancelled));
+                } else {
+                    return (View { editing: false, ..view }, None);
+                }
+            }
+            return (view, Some(Outcome::Cancelled));
+        }
+        ViewKey::Ctrl_d_key => {
+            if view.editing || is_textual {
+                return (view, None);
+            }
+            return (view, Some(Outcome::Cancelled));
+        }
+        ViewKey::Tab_key => {
+            if view.editing || is_textual {
+                return (submit_input(view, 1), None);
+            }
+            let tab = view.tab + 1;
+            return (focus_tab(view, tab), None);
+        }
+        ViewKey::Shift_tab_key => {
+            if view.editing || is_textual {
+                return (submit_input(view, -1), None);
+            }
+            let tab = view.tab - 1;
+            return (focus_tab(view, tab), None);
+        }
+        ViewKey::Left_key if !view.editing && !is_textual => {
+            let tab = view.tab - 1;
+            return (focus_tab(view, tab), None);
+        }
+        ViewKey::Char_key(text)
+            if text == "h" && !view.editing && !is_textual && !on_custom =>
+        {
+            let tab = view.tab - 1;
+            return (focus_tab(view, tab), None);
+        }
+        ViewKey::Right_key if !view.editing && !is_textual => {
+            let tab = view.tab + 1;
+            return (focus_tab(view, tab), None);
+        }
+        ViewKey::Char_key(text)
+            if text == "l" && !view.editing && !is_textual && !on_custom =>
+        {
+            let tab = view.tab + 1;
+            return (focus_tab(view, tab), None);
+        }
+        _ => {}
+    }
+    match field {
+        None => {
+            // review / Submit tab: enter submits, up/k down/j
+            // scroll the review (form.rs confirm layer)
+            match key {
+                ViewKey::Enter_key => match validate(view.clone()) {
+                    Some(error) => (View { error, ..view }, None),
+                    None => {
+                        let answers = reply_answers(view.clone());
+                        (view, Some(Outcome::Answered(answers)))
+                    }
+                },
+                ViewKey::Up_key => (
+                    View {
+                        review_scroll: std::cmp::max(
+                            0,
+                            view.review_scroll - 1,
+                        ),
+                        ..view
+                    },
+                    None,
+                ),
+                ViewKey::Char_key(text) if text == "k" => (
+                    View {
+                        review_scroll: std::cmp::max(
+                            0,
+                            view.review_scroll - 1,
+                        ),
+                        ..view
+                    },
+                    None,
+                ),
+                ViewKey::Down_key => (
+                    View {
+                        review_scroll: view.review_scroll + 1,
+                        ..view
+                    },
+                    None,
+                ),
+                ViewKey::Char_key(text) if text == "j" => (
+                    View {
+                        review_scroll: view.review_scroll + 1,
+                        ..view
+                    },
+                    None,
+                ),
+                _ => (view, None),
+            }
+        }
+        Some(field) if field.type_ == "external" => {
+            // form.tsx external key layer: return acknowledges
+            // (open link, then I finished, then continue), c
+            // copies the link; navigation keys already ran
+            // above
+            match key {
+                ViewKey::Enter_key => acknowledge_external(view, field),
+                ViewKey::Char_key(text) if text == "c" => (
+                    View {
+                        effect: Some(Effect::Copy_external(
+                            field.url.clone().unwrap_or_default(),
+                        )),
+                        ..view
+                    },
+                    None,
+                ),
+                _ => (view, None),
+            }
+        }
+        Some(field) => {
+            let field_rows = rows_of(view.clone(), field.clone());
+            let row_count = field_rows.len() as i64
+                + if has_custom(field.clone()) { 1 } else { 0 };
+            let move_by = |view: View, delta: i64| -> View {
+                if row_count == 0 {
+                    view
+                } else {
+                    let selected = ((view.selected + delta) % row_count
+                        + row_count)
+                        % row_count;
+                    View { selected, ..view }
+                }
+            };
+            let edit_text = |view: View, text: String| -> View {
+                if view.editing && !is_textual {
+                    update_custom(view, field.clone(), text)
+                } else {
+                    View { text, ..view }
+                }
+            };
+            match key {
+                ViewKey::Up_key => {
+                    if view.editing && !is_textual {
+                        // leave the custom edit upwards
+                        // (single-line buffer: the cursor is
+                        // always on the top row); on the first
+                        // row there is nowhere to leave to
+                        if view.selected == 0 {
+                            (view, None)
+                        } else {
+                            let selected = view.selected - 1;
+                            (
+                                View {
+                                    editing: false,
+                                    selected,
+                                    ..view
+                                },
+                                None,
+                            )
+                        }
+                    } else if is_textual {
+                        (view, None)
+                    } else {
+                        (move_by(view, -1), None)
+                    }
+                }
+                ViewKey::Down_key => {
+                    if view.editing || is_textual {
+                        (view, None)
+                    } else {
+                        (move_by(view, 1), None)
+                    }
+                }
+                ViewKey::Char_key(text)
+                    if text == "k"
+                        && !is_textual
+                        && !view.editing
+                        && !on_custom =>
+                {
+                    (move_by(view, -1), None)
+                }
+                ViewKey::Char_key(text)
+                    if text == "j"
+                        && !is_textual
+                        && !view.editing
+                        && !on_custom =>
+                {
+                    (move_by(view, 1), None)
+                }
+                ViewKey::Char_key(digit)
+                    if !is_textual
+                        && !view.editing
+                        && !on_custom
+                        && digit.len() == 1
+                        && digit.as_bytes()[0] >= b'1'
+                        && digit.as_bytes()[0] <= b'9' =>
+                {
+                    let index =
+                        (digit.as_bytes()[0] - b'1') as i64;
+                    if index < row_count {
+                        select_option_at(
+                            View {
+                                selected: index,
+                                ..view
+                            },
+                            field,
+                        )
+                    } else {
+                        (view, None)
+                    }
+                }
+                ViewKey::Backspace_key if is_textual || view.editing => {
+                    let text = drop_last(view.text.clone());
+                    (edit_text(view, text), None)
+                }
+                ViewKey::Space_key if is_textual || view.editing => {
+                    let text = view.text.clone() + " ";
+                    (edit_text(view, text), None)
+                }
+                ViewKey::Char_key(text)
+                    if is_textual || view.editing =>
+                {
+                    let text = view.text.clone() + &text;
+                    (edit_text(view, text), None)
+                }
+                ViewKey::Space_key if field.type_ == "multiselect" => {
+                    select_option_at(view, field)
+                }
+                ViewKey::Char_key(text)
+                    if has_custom(field.clone())
+                        && ((view.selected == field_rows.len() as i64
+                            // form.tsx keymap interceptor: a
+                            // typed character starts the custom
+                            // edit only when it is a single
+                            // non-control, non-line/paragraph-
+                            // separator character
+                            // (/^[^\p{C}\p{Zl}\p{Zp}]$/u); space
+                            // is excluded too and arrives as
+                            // Space_key
+                            && custom_char_ok(text.clone()))
+                            // paste: a multi-grapheme chunk jumps
+                            // to the custom row from anywhere
+                            // (pasteCustom)
+                            || crate::tui_util::graphemes(text.clone())
+                                .len()
+                                > 1) =>
+                {
+                    // typing on the custom row starts the edit
+                    // with that character (keymap interceptor)
+                    let view = View {
+                        selected: field_rows.len() as i64,
+                        editing: true,
+                        text: custom_input(view.clone(), field.clone()),
+                        ..view
+                    };
+                    let text = view.text.clone() + &text;
+                    (update_custom(view, field, text), None)
+                }
+                ViewKey::Enter_key => {
+                    if is_textual {
+                        (submit_input(view, 1), None)
+                    } else if view.editing {
+                        let text = rust_trim(view.text.clone());
+                        let (view, ok) = commit_input(view);
+                        if !ok
+                            || field.type_ == "multiselect"
+                            || text == ""
+                        {
+                            (view, None)
+                        } else {
+                            advance(view)
+                        }
+                    } else {
+                        select_option_at(view, field)
+                    }
+                }
+                _ => (view, None),
+            }
+        }
+    }
+}
+
+// The single-character custom-edit gate from step_view:
+// \p{C}: Cc, Cf (soft hyphen, Arabic format marks,
+// bidi/word-joiner controls, interlinear annotation, tag
+// characters), Co private use in all three planes, and the
+// FDD0-FDEF / xFFFE / xFFFF noncharacters; Zl/Zp above.
+fn custom_char_ok(text: String) -> bool {
+    let cps = crate::tui_util::codepoints(text);
+    if cps.len() != 1 {
+        return false;
+    }
+    let cp = cps[0].0;
+    cp >= 0x20
+        && !(cp >= 0x7f && cp < 0xa0)
+        && cp != 0x2028
+        && cp != 0x2029
+        && cp != 0x00ad
+        && !(cp >= 0x0600 && cp <= 0x0605)
+        && cp != 0x061c
+        && cp != 0x06dd
+        && cp != 0x070f
+        && !(cp >= 0x0890 && cp <= 0x0891)
+        && cp != 0x08e2
+        && cp != 0x180e
+        && !(cp >= 0x200b && cp <= 0x200f)
+        && !(cp >= 0x202a && cp <= 0x202e)
+        && !(cp >= 0x2060 && cp <= 0x2064)
+        && !(cp >= 0x2066 && cp <= 0x206f)
+        && cp != 0xfeff
+        && !(cp >= 0xfff9 && cp <= 0xfffb)
+        && cp != 0x110bd
+        && cp != 0x110cd
+        && !(cp >= 0x13430 && cp <= 0x1343f)
+        && !(cp >= 0x1bca0 && cp <= 0x1bca3)
+        && !(cp >= 0x1d173 && cp <= 0x1d182)
+        && cp != 0xe0001
+        && !(cp >= 0xe0020 && cp <= 0xe007f)
+        && !(cp >= 0xe000 && cp <= 0xf8ff)
+        && !(cp >= 0xf0000 && cp <= 0xffffd)
+        && !(cp >= 0x100000 && cp <= 0x10fffd)
+        && !(cp >= 0xfdd0 && cp <= 0xfdef)
+        && cp & 0xffff < 0xfffe
+}
+
+pub fn action_label(view: View) -> String {
+    if confirm(view.clone()) {
+        "submit".to_string()
+    } else {
+        match current_field(view.clone()) {
+            None => "submit".to_string(),
+            Some(field) if field.type_ == "external" => {
+                if answer_of(view.clone(), field.key.clone())
+                    == Some(Json::Bool(true))
+                {
+                    "continue".to_string()
+                } else if view
+                    .external_ready
+                    .iter()
+                    .any(|k| *k == field.key)
+                {
+                    "I finished".to_string()
+                } else {
+                    "open link".to_string()
+                }
+            }
+            Some(field) => {
+                if field.type_ == "multiselect" {
+                    let other = has_custom(field.clone())
+                        && view.selected
+                            == rows_of(view.clone(), field.clone()).len()
+                                as i64;
+                    if other && view.editing {
+                        "done".to_string()
+                    } else if other
+                        && custom_input(view.clone(), field.clone()) == ""
+                    {
+                        "edit".to_string()
+                    } else {
+                        "toggle".to_string()
+                    }
+                } else if single(view) {
+                    "submit".to_string()
+                } else {
+                    "confirm".to_string()
+                }
+            }
+        }
+    }
+}
+
+// form.tsx placeholder memo for the textual textarea
+pub fn placeholder(field: Field) -> String {
+    if field.type_ == "string" {
+        match field.placeholder {
+            // routes/session/form.rs placeholder(): the
+            // field's own placeholder wins as-is -- a
+            // present-but-empty one stays empty, it does not
+            // fall through to the format
+            Some(placeholder) => placeholder,
+            None => match field.format.as_deref() {
+                Some("email") => "name@example.com".to_string(),
+                Some("uri") => "https://example.com".to_string(),
+                Some("date") => "YYYY-MM-DD".to_string(),
+                Some("date-time") => {
+                    "YYYY-MM-DDTHH:MM:SSZ".to_string()
+                }
+                _ => "Type your answer".to_string(),
+            },
+        }
+    } else if field.type_ == "number" || field.type_ == "integer" {
+        match (field.minimum, field.maximum) {
+            (Some(minimum), Some(maximum)) => {
+                crate::json::js_number_text(minimum)
+                    + "-"
+                    + &crate::json::js_number_text(maximum)
+            }
+            (Some(minimum), None) => {
+                "at least ".to_string()
+                    + &crate::json::js_number_text(minimum)
+            }
+            (None, Some(maximum)) => {
+                "at most ".to_string()
+                    + &crate::json::js_number_text(maximum)
+            }
+            (None, None) => "Type your answer".to_string(),
+        }
+    } else {
+        "Type your answer".to_string()
+    }
+}
+
+// form.tsx review row: external shows Acknowledged /
+// (acknowledgement required); an answer field's validation
+// error replaces the value, an unanswered optional field is
+// "(not answered)".
+pub fn display_value(view: View, field: Field) -> String {
+    if field.type_ == "external" {
+        if answer_of(view, field.key.clone()) == Some(Json::Bool(true)) {
+            "Acknowledged".to_string()
+        } else {
+            "(acknowledgement required)".to_string()
+        }
+    } else {
+        match validate_field(view.clone(), field.clone()) {
+            Some(error) => error,
+            None => match answer_of(view, field.key.clone()) {
+                None => "(not answered)".to_string(),
+                Some(Json::Array(values)) => {
+                    if values.is_empty() {
+                        "(none)".to_string()
+                    } else {
+                        values
+                            .into_iter()
+                            .map(|value| {
+                                match rows(field.clone())
+                                    .into_iter()
+                                    .find(|(row_value, _, _)| {
+                                        *row_value == value
+                                    }) {
+                                    Some((_, label, _)) => label,
+                                    None => scalar_text(value),
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                }
+                Some(value) => {
+                    match rows(field.clone()).into_iter().find(
+                        |(row_value, _, _)| *row_value == value,
+                    ) {
+                        Some((_, label, _)) => label,
+                        None => scalar_text(value),
+                    }
+                }
+            },
+        }
+    }
+}
+
+// routes/session/form.rs review_view: the scrollbox height and
+// the footer's scroll hint read an estimate, not the field
+// count -- each visible field takes
+// ceil((chars(name) + 1 + chars(value)) / available) rows, at
+// least one, where name is the label truncated to 40 chars
+// plus ":", value is the review display value, and available
+// is the app width minus 12 (at least 1). Char counts, not
+// display width: a CJK answer estimates half its cells. The
+// box caps at review_max_height (terminal height - 14, at
+// least 3); the hint shows only when the estimate passes it.
+pub fn review_max_height(height: i64) -> i64 {
+    std::cmp::max(3, height - 14)
+}
+
+pub fn review_lines(app_width: i64, view: View) -> i64 {
+    let available = std::cmp::max(1, app_width - 12);
+    active_fields(view.clone())
+        .into_iter()
+        .fold(0, |total, field| {
+            let name = truncate_label(40, field_label(field.clone())) + ":";
+            let value = display_value(view.clone(), field);
+            let chars = label_char_count(name)
+                + 1
+                + label_char_count(value);
+            total + std::cmp::max(1, (chars + available - 1) / available)
+        })
+}
+
+// The review scrollbox's actual content rows at column
+// [width] (the paint wraps "name: value" grapheme by grapheme
+// into width - 3 cells, a newline in the value flushing its
+// row), as opposed to the char-count estimate above that sizes
+// the box. A CJK answer takes twice the rows its estimate
+// gave the box, and those rows are scrollable.
+pub fn review_row_count(width: i64, view: View) -> i64 {
+    let room = std::cmp::max(1, width - 3);
+    active_fields(view.clone())
+        .into_iter()
+        .fold(0, |total, field| {
+            let text = truncate_label(40, field_label(field.clone()))
+                + ": "
+                + &display_value(view.clone(), field);
+            let mut rows: i64 = 0;
+            let mut used: i64 = 0;
+            let mut started = false;
+            for grapheme in crate::tui_util::graphemes(text) {
+                if grapheme == "\n" {
+                    rows += 1;
+                    used = 0;
+                    started = false;
+                } else {
+                    let w = std::cmp::max(
+                        1,
+                        crate::tui_util::grapheme_width(grapheme),
+                    );
+                    if used > 0 && used + w > room {
+                        rows += 1;
+                        used = 0;
+                    }
+                    used += w;
+                    started = true;
+                }
+            }
+            total + rows + if started || rows == 0 { 1 } else { 0 }
+        })
+}
+
+// form.tsx review scrollbox / form.rs scroll_review:
+// scrollBy clamps at the content end, so pressing down past
+// the last row and then up moves at once. The stored offset
+// must clamp the same way -- to actual rows minus the box
+// (the estimate capped at review_max_height) -- or the
+// overshoot is remembered and the first up presses do
+// nothing while the paint's own clamp hides it.
+pub fn clamp_review_scroll(
+    app_width: i64,
+    width: i64,
+    height: i64,
+    view: View,
+) -> View {
+    if view.review_scroll <= 0 {
+        View {
+            review_scroll: 0,
+            ..view
+        }
+    } else {
+        let box_height = std::cmp::min(
+            review_lines(app_width, view.clone()),
+            review_max_height(height),
+        );
+        let max_scroll =
+            std::cmp::max(0, review_row_count(width, view.clone()) - box_height);
+        let review_scroll = std::cmp::max(
+            0,
+            std::cmp::min(view.review_scroll, max_scroll),
+        );
+        View {
+            review_scroll,
+            ..view
+        }
+    }
+}
+
+// form.tsx mouse layer: option onMouseMove/onMouseDown
+// selects, onMouseUp selectOption (the Enter semantics); tab
+// onMouseUp selectTabFromMouse commits a textual/custom edit
+// first and only moves backwards when that commit fails
+// validation.
+pub fn select_option(view: View, index: i64) -> View {
+    View {
+        selected: index,
+        ..view
+    }
+}
+
+pub fn select_tab(view: View, tab: i64) -> View {
+    let is_textual = match current_field(view.clone()) {
+        Some(field) => textual(field),
+        None => false,
+    };
+    if !is_textual && !view.editing {
+        focus_tab(view, tab)
+    } else {
+        let (view, ok) = commit_input(view);
+        if ok || tab < view.tab {
+            focus_tab(view, tab)
+        } else {
+            view
+        }
+    }
+}
+
+pub fn confirm_option(view: View) -> (View, Option<Outcome>) {
+    step_view(view, ViewKey::Enter_key)
+}
+
+// form.rs paste (bracketed paste and prompt.paste alike): a
+// textual field or an open custom edit takes the text into
+// its textarea (newlines kept); otherwise the paste jumps to
+// the custom row, appends to the custom answer and opens the
+// edit. A confirm tab, or a choice field without custom,
+// takes nothing -- a pasted "1" or "j" must never pick/move.
+pub fn paste_view(view: View, text: String) -> (View, Option<Outcome>) {
+    // form.rs on_paste / paste_clipboard: strip ANSI sequences
+    // and fold CRLF/CR to LF before the text lands anywhere
+    let stripped = crate::tui_util::strip_ansi(text);
+    let bytes = stripped.as_bytes();
+    let mut text = String::with_capacity(stripped.len());
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' {
+            text.push_str(&stripped[start..i]);
+            text.push('\n');
+            i += if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                2
+            } else {
+                1
+            };
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    text.push_str(&stripped[start..]);
+    match current_field(view.clone()) {
+        None => (view, None),
+        Some(field) => {
+            if textual(field.clone()) {
+                let text = view.text.clone() + &text;
+                (View { text, ..view }, None)
+            } else if view.editing {
+                let text = view.text.clone() + &text;
+                (update_custom(view, field, text), None)
+            } else if has_custom(field.clone()) {
+                let view = View {
+                    selected: rows_of(view.clone(), field.clone()).len()
+                        as i64,
+                    editing: true,
+                    text: custom_input(view.clone(), field.clone()),
+                    ..view
+                };
+                let text = view.text.clone() + &text;
+                (update_custom(view, field, text), None)
+            } else {
+                (view, None)
+            }
+        }
+    }
+}

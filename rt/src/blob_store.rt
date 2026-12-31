@@ -10,19 +10,20 @@
 // anchor cursors carrying their filter, and released hashes are
 // reclaimed only once no row names them.
 use crate::json::Json;
-use crate::sqlite_store::{self, Db};
-use std::collections::HashMap;
+use crate::sqlite_store::{self, SqliteStore as Db};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Error {
     Not_found(String),
     In_use(String),
     Invalid_cursor,
     Unavailable(String),
 }
+
+pub use Error::{In_use, Invalid_cursor, Not_found, Unavailable};
 
 pub fn error_message(e: &Error) -> String {
     match e {
@@ -168,7 +169,7 @@ pub fn stage(dir: &str, bytes: &str) -> Result<String, Error> {
 
 // --- rows / Info ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Row {
     pub id: String,
     pub session_id: Option<String>,
@@ -224,7 +225,7 @@ pub fn info_of_row(row: &Row) -> Json {
         base.push(("name".into(), Json::String(name.clone())));
     }
     if let Some(raw) = &row.metadata {
-        if let Ok(value) = crate::json::parse(raw) {
+        if let Ok(value) = crate::json::parse(raw.clone()) {
             base.push(("metadata".into(), value));
         }
     }
@@ -257,15 +258,15 @@ pub fn info_of_row(row: &Row) -> Json {
     Json::Object(fields)
 }
 
-pub fn find_row(db: &Db, id: &str) -> Option<Row> {
-    match sqlite_store::query_one(db, &columns(),
+pub fn find_row(db: &mut Db, id: &str) -> Option<Row> {
+    match sqlite_store::query_one(db, columns(),
         &format!("FROM blob_v2 WHERE id = {}", sqlite_store::sql_text(id))) {
         Ok(Some(fields)) => row_of(&fields),
         _ => None,
     }
 }
 
-pub fn get(db: &Db, id: &str) -> Result<Json, Error> {
+pub fn get(db: &mut Db, id: &str) -> Result<Json, Error> {
     match find_row(db, id) {
         Some(row) => Ok(info_of_row(&row)),
         None => Err(Error::Not_found(id.to_string())),
@@ -274,13 +275,13 @@ pub fn get(db: &Db, id: &str) -> Result<Json, Error> {
 
 // --- write ---
 
-pub fn write(db: &Db, dir: &str, session_id: Option<&str>,
+pub fn write(db: &mut Db, dir: &str, session_id: Option<&str>,
         name: Option<&str>, mime: Option<&str>, bytes: &str)
         -> Result<Json, Error> {
     let id = create_id();
     let part = concat(dir, &format!("{}.part", id));
     let cleanup = |part: &str| unlink(part);
-    let run = |id: &str, part: &str| -> Result<Json, Error> {
+    let mut run = |db: &mut Db, id: &str, part: &str| -> Result<Json, Error> {
         mkdir_p(dir);
         write_part(part, bytes).map_err(|m| unavailable(id, &m))?;
         let hash = crate::provider_bedrock::sha256_hex(bytes);
@@ -290,7 +291,7 @@ pub fn write(db: &Db, dir: &str, session_id: Option<&str>,
             Some(detected) => detected,
             None => mime.unwrap_or("application/octet-stream").to_string(),
         };
-        let now = sqlite_store::now_ms() as i64;
+        let now = sqlite_store::now_ms();
         let row = Row {
             id: id.to_string(),
             session_id: session_id.map(|s| s.to_string()),
@@ -301,7 +302,7 @@ pub fn write(db: &Db, dir: &str, session_id: Option<&str>,
             created: now.to_string(), updated: now.to_string(),
         };
         // The row and the file land together.
-        let landed = sqlite_store::transaction(db, || {
+        let landed = sqlite_store::transaction(db, |db: &mut Db| {
             match sqlite_store::exec(db, &format!(
                 "INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, \
                  name, width, height, duration_ms, metadata, time_created, \
@@ -326,7 +327,7 @@ pub fn write(db: &Db, dir: &str, session_id: Option<&str>,
         }
     };
     // OCaml catches Unix_error/Sys_error around the whole body.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&id, &part))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(db, &id, &part))) {
         Ok(result) => result,
         Err(payload) => {
             cleanup(&part);
@@ -387,7 +388,7 @@ pub fn base64url_decode(s: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Anchor {
     pub session_id: Option<String>,
     pub mime: Option<String>,
@@ -415,7 +416,7 @@ pub fn cursor_of_anchor(anchor: &Anchor) -> String {
 
 pub fn anchor_of_cursor(cursor: &str) -> Result<Anchor, Error> {
     let text = base64url_decode(cursor).ok_or(Error::Invalid_cursor)?;
-    let json = crate::json::parse(&text).map_err(|_| Error::Invalid_cursor)?;
+    let json = crate::json::parse(text).map_err(|_| Error::Invalid_cursor)?;
     let string_field = |name: &str| match crate::json::find(name, &json) {
         Some(Json::String(value)) => Some(value.clone()),
         _ => None,
@@ -436,7 +437,7 @@ pub fn anchor_of_cursor(cursor: &str) -> Result<Anchor, Error> {
     }
 }
 
-pub fn list(db: &Db, session_id: Option<&str>, mime: Option<&str>,
+pub fn list(db: &mut Db, session_id: Option<&str>, mime: Option<&str>,
         limit: Option<i64>, cursor: Option<&str>)
         -> Result<(Vec<Json>, Option<String>, Option<String>), Error> {
     let limit = limit.unwrap_or(50);
@@ -476,7 +477,7 @@ pub fn list(db: &Db, session_id: Option<&str>, mime: Option<&str>,
         else { format!("WHERE {} ", conditions.join(" AND ")) };
     let order = if previous { "ORDER BY time_created ASC, id DESC" }
         else { "ORDER BY time_created DESC, id ASC" };
-    match sqlite_store::query(db, &columns(),
+    match sqlite_store::query(db, columns(),
             &format!("FROM blob_v2 {}{} LIMIT {}", where_clause, order, limit)) {
         Err(error) => Err(Error::Unavailable(
             sqlite_store::error_to_string(&error))),
@@ -499,7 +500,7 @@ pub fn list(db: &Db, session_id: Option<&str>, mime: Option<&str>,
 
 // The bytes, or the given range of them. A missing file is
 // NotFound even though the row (and get/list) still answer.
-pub fn content(db: &Db, dir: &str, id: &str, range: Option<(i64, i64)>)
+pub fn content(db: &mut Db, dir: &str, id: &str, range: Option<(i64, i64)>)
         -> Result<(Row, String), Error> {
     let row = find_row(db, id)
         .ok_or_else(|| Error::Not_found(id.to_string()))?;
@@ -532,13 +533,13 @@ pub fn content(db: &Db, dir: &str, id: &str, range: Option<(i64, i64)>)
 
 // --- update / remove ---
 
-pub fn update(db: &Db, id: &str, name: Option<&str>,
+pub fn update(db: &mut Db, id: &str, name: Option<&str>,
         metadata: Option<&Json>) -> Result<Json, Error> {
     if name.is_none() && metadata.is_none() { return get(db, id); }
     if find_row(db, id).is_none() {
         return Err(Error::Not_found(id.to_string()));
     }
-    let now = sqlite_store::now_ms() as i64;
+    let now = sqlite_store::now_ms();
     let mut assignments: Vec<String> = Vec::new();
     if let Some(name) = name {
         assignments.push(format!("name = {}", sqlite_store::sql_text(name)));
@@ -558,26 +559,25 @@ pub fn update(db: &Db, id: &str, name: Option<&str>,
 
 // In one write transaction with the reference check, so a write
 // of the same bytes can't land between them and lose its file.
-pub fn remove(db: &Db, dir: &str, id: &str) -> Result<(), Error> {
-    let mut outcome: Result<(), Error> = Err(Error::Not_found(id.to_string()));
-    let result = sqlite_store::transaction(db, || {
-        match sqlite_store::query_one(db, &["blob_id".to_string()],
+pub fn remove(db: &mut Db, dir: &str, id: &str) -> Result<(), Error> {
+    let result = sqlite_store::transaction(db, |db: &mut Db| {
+        match sqlite_store::query_one(db, vec!["blob_id".to_string()],
                 &format!("FROM blob_ref_v2 WHERE blob_id = {} LIMIT 1",
                     sqlite_store::sql_text(id))) {
-            Ok(Some(_)) => outcome = Err(Error::In_use(id.to_string())),
+            Ok(Some(_)) => Err(Error::In_use(id.to_string())),
             _ => match find_row(db, id) {
-                None => outcome = Err(Error::Not_found(id.to_string())),
+                None => Err(Error::Not_found(id.to_string())),
                 Some(row) => {
                     let _ = sqlite_store::exec(db, &format!(
                         "DELETE FROM blob_v2 WHERE id = {};",
                         sqlite_store::sql_text(id)));
-                    match sqlite_store::query_one(db, &["id".to_string()],
+                    match sqlite_store::query_one(db, vec!["id".to_string()],
                             &format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
                                 sqlite_store::sql_text(&row.hash))) {
-                        Ok(Some(_)) => outcome = Ok(()),
+                        Ok(Some(_)) => Ok(()),
                         _ => {
                             if is_hash(&row.hash) { unlink(&path(dir, &row.hash)); }
-                            outcome = Ok(());
+                            Ok(())
                         }
                     }
                 }
@@ -585,7 +585,7 @@ pub fn remove(db: &Db, dir: &str, id: &str) -> Result<(), Error> {
         }
     });
     match result {
-        Ok(()) => outcome,
+        Ok(outcome) => outcome,
         Err(error) => Err(Error::Unavailable(
             sqlite_store::error_to_string(&error))),
     }
@@ -593,15 +593,14 @@ pub fn remove(db: &Db, dir: &str, id: &str) -> Result<(), Error> {
 
 // --- release / reclaim ---
 
-pub static RELEASED: Mutex<Option<HashMap<String, ()>>> = Mutex::new(None);
+pub static RELEASED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub static RECLAIM_THREAD_STARTED: Mutex<bool> = Mutex::new(false);
 
-pub fn reclaim(db: &Db, dir: &str) {
+pub fn reclaim(db: &mut Db, dir: &str) {
     let hashes: Vec<String> = {
-        let mut guard = RELEASED.lock().unwrap();
-        let map = guard.get_or_insert_with(HashMap::new);
-        let hashes: Vec<String> = map.keys().cloned().collect();
-        map.clear();
+        let mut guard = RELEASED.lock();
+        let hashes = guard.clone();
+        guard.clear();
         hashes
     };
     for hash in hashes {
@@ -609,8 +608,8 @@ pub fn reclaim(db: &Db, dir: &str) {
             // OCaml raises Exit inside the transaction on query error
             // (rollback); here Err from the closure signals the same.
             // RT-TODO: transaction closure error channel shape.
-            let result = sqlite_store::transaction(db, || {
-                match sqlite_store::query_one(db, &["id".to_string()],
+            let result = sqlite_store::transaction(db, |db: &mut Db| {
+                match sqlite_store::query_one(db, vec!["id".to_string()],
                         &format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
                             sqlite_store::sql_text(&hash))) {
                     Ok(Some(_)) => Ok(()),
@@ -621,8 +620,8 @@ pub fn reclaim(db: &Db, dir: &str) {
             if result.is_err() {
                 // Tried again on the next pass, such as when the
                 // database was busy.
-                RELEASED.lock().unwrap()
-                    .get_or_insert_with(HashMap::new).insert(hash, ());
+                let mut guard = RELEASED.lock();
+                if !guard.contains(&hash) { guard.push(hash); }
             }
         }
     }
@@ -632,15 +631,15 @@ pub fn reclaim(db: &Db, dir: &str) {
 // still roll back: each file goes shortly after (5s reclaim
 // pass), once a fresh transaction finds no row with its hash.
 // Only hashes released here are touched, never the whole folder.
-pub fn release(db: &'static Db, dir: &'static str, hashes: &[String]) {
-    // RT-TODO: db/dir lifetimes for the reclaim thread (Arc in fix phase).
+pub fn release(db: Arc<Mutex<Db>>, dir: String, hashes: &[String]) {
     {
-        let mut guard = RELEASED.lock().unwrap();
-        let map = guard.get_or_insert_with(HashMap::new);
-        for hash in hashes { map.insert(hash.clone(), ()); }
+        let mut guard = RELEASED.lock();
+        for hash in hashes {
+            if !guard.contains(hash) { guard.push(hash.clone()); }
+        }
     }
     let start = {
-        let mut started = RECLAIM_THREAD_STARTED.lock().unwrap();
+        let mut started = RECLAIM_THREAD_STARTED.lock();
         let start = !*started;
         if start { *started = true; }
         start
@@ -649,9 +648,9 @@ pub fn release(db: &'static Db, dir: &'static str, hashes: &[String]) {
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs_f64(5.0));
             let _ = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| reclaim(db, dir)));
+                std::panic::AssertUnwindSafe(|| reclaim(&mut db.lock(), &dir)));
         });
     }
 }
 
-pub fn flush_released(db: &Db, dir: &str) { reclaim(db, dir) }
+pub fn flush_released(db: &mut Db, dir: &str) { reclaim(db, dir) }

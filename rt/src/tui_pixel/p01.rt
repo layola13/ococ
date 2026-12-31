@@ -7,6 +7,7 @@
 // reconstructed to positional with None/Some), String/Vec ownership.
 // Part p01 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
+use super::{notty_attr, notty_image};
 
 // Cell-exact ("pixel") notty rendering for the dialog surfaces
 // whose layout the ANSI line model cannot express: ui/dialog.tsx
@@ -31,11 +32,11 @@ use super::*;
 
 // ---------- attributes / primitives ----------
 
-pub fn color_attr(mut c: crate::tui_theme::Color) {
+pub fn color_attr(mut c: crate::tui_theme::Color)  -> notty_attr::Color {
     notty_attr::rgb_888((crate::tui_theme::clamp_channel(c.r)), (crate::tui_theme::clamp_channel(c.g)), (crate::tui_theme::clamp_channel(c.b)))
 }
 
-pub fn attr(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut bold: Option<bool>) {
+pub fn attr(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut bold: Option<bool>)  -> notty_attr::Attr {
     let bold = bold.unwrap_or_else(|| false);
     {
         let mut a = notty_attr::empty;
@@ -58,19 +59,19 @@ pub fn attr(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_t
                     a
                 }}}}}
 
-pub fn repeat_str(mut s: String, mut n: i64) {
-    ((0..((std::cmp::max(0, n)))).map((|_| s)).collect::<Vec<_>>()).join(&"".to_string())
+pub fn repeat_str(mut s: String, mut n: i64)  -> String {
+    s.repeat(std::cmp::max(0, n) as usize)
 }
 
-pub fn fill(mut width: i64, mut height: i64, mut bg: crate::tui_theme::Color) {
+pub fn fill(mut width: i64, mut height: i64, mut bg: crate::tui_theme::Color)  -> notty_image::Image {
     if ((width <= 0) || (height <= 0)) {
         notty_image::void((std::cmp::max(0, width)), (std::cmp::max(0, height)))
     }
     else {
-        notty_image::char((attr(None, bg, None)), b' ', width, height)
+        notty_image::char((attr(None, Some(bg.clone()), None)), b' ', width, height)
     }}
 
-pub fn blank(mut width: i64, mut height: i64) {
+pub fn blank(mut width: i64, mut height: i64)  -> notty_image::Image {
     notty_image::void((std::cmp::max(0, width)), (std::cmp::max(0, height)))
 }
 
@@ -86,7 +87,7 @@ pub fn blank(mut width: i64, mut height: i64) {
 // invalid bytes become U+FFFD. A newline in single-line
 // text becomes a space (paragraph keeps line breaks).
 
-pub fn sanitize_line(mut s: String) {
+pub fn sanitize_line(mut s: String)  -> String {
     {
         let mut s = String::from_utf8(s.bytes().map((|c| if ((c == b'\n') || (c == b'\r')) {
             b' '
@@ -95,16 +96,16 @@ pub fn sanitize_line(mut s: String) {
             c
         }))
         .collect::<Vec<u8>>()).unwrap_or_default();
-        fst((crate::tui_notty::sanitize_segment(0, s)))
+        { let __r: (String, i64) = crate::tui_notty::sanitize_segment(0, s); fst(__r) }
     }}
 
-pub fn sanitize_text(mut s: String) {
-    ((s.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).into_iter().map((|line| fst((crate::tui_notty::sanitize_segment(0, line))))).collect::<Vec<_>>()).join(&"\n".to_string())
+pub fn sanitize_text(mut s: String)  -> String {
+    s.split('\n').map(|line| { let __r: (String, i64) = crate::tui_notty::sanitize_segment(0, line.to_string()); fst(__r) }).collect::<Vec<String>>().join("\n")
 }
 
 // Text truncated to [width] cells (no wrap), left-aligned.
 
-pub fn text(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut bold: Option<bool>, mut width: i64, mut s: String) {
+pub fn text(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut bold: Option<bool>, mut width: i64, mut s: String)  -> notty_image::Image {
     {
         let mut shown = crate::tui::truncate((std::cmp::max(0, width)), (sanitize_line(s)));
         if (shown == "".to_string()) {
@@ -117,34 +118,34 @@ pub fn text(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_t
 // Force exactly [width]x[height]: crop overflow, pad with void
 // (transparent, so an overlay below shows through) or with [bg].
 
-pub fn exact(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut height: i64, mut img: notty_image::Image) {
+pub fn exact(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut height: i64, mut img: notty_image::Image)  -> notty_image::Image {
     {
         let mut width = std::cmp::max(0, width);
         let mut height = std::cmp::max(0, height);
         {
-            let mut img = notty_image::vsnap(Top, height, None, notty_image::hsnap(Left, width, img));
+            let mut img = notty_image::vsnap(Top, height, notty_image::hsnap(Left, width, img));
             match bg {
                 None => { img },
                 Some(bg) => {
                     {
-                        let mut under = fill(width, height, bg);
+                        let mut under = fill(width, height, bg.clone());
                         (notty_image::overlay(img, under))
                     }},}}}}
 
-pub fn row(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut img: notty_image::Image) {
+pub fn row(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut img: notty_image::Image) -> notty_image::Image {
     exact(bg, width, 1, img)
 }
 
-pub fn vcat_exact<Arg0>(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut images: Vec<Arg0>){
-    exact(bg, width, (images.into_iter().fold(0, (|n, i| (n + notty_image::height(i))))), (notty_image::vcat(images)))
+pub fn vcat_exact(mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut images: Vec<notty_image::Image>) -> notty_image::Image {
+    exact(bg, width, (images.iter().fold(0, (|n, i: &notty_image::Image| (n + notty_image::height(&i))))), (notty_image::vcat(images)))
 }
 
 // Overlay [top] on [base] at cell ([x], [y]); base geometry wins.
 
-pub fn overlay(mut x: i64, mut y: i64, mut top: notty_image::Image, mut base: notty_image::Image) {
+pub fn overlay(mut x: i64, mut y: i64, mut top: notty_image::Image, mut base: notty_image::Image)  -> notty_image::Image {
     {
-        let mut width = notty_image::width(base);
-        let mut height = notty_image::height(base);
+        let mut width = notty_image::width(&base);
+        let mut height = notty_image::height(&base);
         {
             let mut placed = notty_image::pad((std::cmp::max(0, x)), 0, (std::cmp::max(0, y)), 0, top);
             exact(None, width, height, (notty_image::overlay(placed, base)))
@@ -159,7 +160,7 @@ pub fn overlay(mut x: i64, mut y: i64, mut top: notty_image::Image, mut base: no
 
 pub const backdrop_alpha: i64 = 150;
 
-pub fn dim_channel(mut c: u8) {
+pub fn dim_channel(mut c: i64)  -> i64 {
     ((crate::tui_theme::clamp_channel(c) * ((255 - backdrop_alpha))) / 255)
 }
 
@@ -180,7 +181,7 @@ pub fn dim_color(mut c: crate::tui_theme::Color) -> crate::tui_theme::Color {
 // decrease(background.raised.base), thumb border.base); dialog
 // scrollboxes all set scrollbarOptions visible:false.
 
-pub fn scrollbar_geometry(mut height: i64, mut total: i64, mut view: i64, mut offset: i64) {
+pub fn scrollbar_geometry(mut height: i64, mut total: i64, mut view: i64, mut offset: i64)  -> (i64, i64) {
     if (((height <= 0) || (total <= 0)) || (view >= total)) {
         (0, height)
     }
@@ -196,82 +197,72 @@ pub fn scrollbar_geometry(mut height: i64, mut total: i64, mut view: i64, mut of
                         (start, thumb)
                     }}}}}}
 
-pub fn scrollbar_image(mut theme: crate::tui_theme::T, mut height: i64, mut total: i64, mut view: i64, mut offset: i64) {
-    {
-        let mut track = crate::tui_theme::decrease(theme, theme.background_raised_base, 1);
-        {
-            let mut (start, thumb) = scrollbar_geometry(height, total, view, offset);
-            (|__p_img| exact(Some(track), 1, height, __p_img), notty_image::vcat(vec![fill(1, start, track), /* thumb: border.base on the track background */ notty_image::vcat(((0..(thumb)).map((|_| text(Some(theme.border_base), Some(track), None, 1, "█".to_string()))).collect::<Vec<_>>())),
-            fill(1, (std::cmp::max(0, (((height - start) - thumb)))), track)]))
-        }}}
+pub fn scrollbar_image(mut theme: crate::tui_theme::T, mut height: i64, mut total: i64, mut view: i64, mut offset: i64) -> notty_image::Image {
+    let track: crate::tui_theme::Color = crate::tui_theme::decrease(theme.clone(), theme.background_raised_base.clone(), 1);
+    let (start, thumb) = scrollbar_geometry(height, total, view, offset);
+    let thumb_img = notty_image::vcat((0..thumb).map(|_| text(Some(theme.border_base.clone()), Some(track.clone()), None, 1, "\u{2588}".to_string())).collect::<Vec<_>>());
+    exact(Some(track.clone()), 1, height, notty_image::vcat(vec![fill(1, start, track.clone()), thumb_img, fill(1, std::cmp::max(0, height - start - thumb), track.clone())]))
+}
 
 // Word-wrapped paragraph (wrapMode="word"), each line exact width.
 
-pub fn paragraph(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut bold: Option<bool>, mut width: i64, mut s: String) {
-    notty_image::vcat((|__x| __x.into_iter().map((|line| row(bg, width, (text(fg, bg, bold, width, line))))).collect::<Vec<_>>(), /* sanitize before wrapping so expanded tabs count toward the width instead of overflowing the row in [text] */ crate::tui_screens::wrap_words(width, (sanitize_text(s)))))
+pub fn paragraph(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut bold: Option<bool>, mut width: i64, mut s: String) -> notty_image::Image {
+    /* sanitize before wrapping so expanded tabs count toward the width instead of overflowing the row in [text] */
+    let lines: Vec<String> = crate::tui_screens::wrap_words(width, sanitize_text(s));
+    notty_image::vcat(lines.into_iter().map(|line| row(bg.clone(), width, text(fg.clone(), bg.clone(), bold, width, line))).collect::<Vec<_>>())
 }
 
 // The first character of [s] whole: a glyph wider than the row
 // still lands (or drops) intact, never split at one byte
 
-pub fn first_codepoint(mut s: String) {
-    {
-        let mut decode = get_utf_8_uchar(s, 0) /* RT-TODO Uchar decode */;
-        s[(0) as usize..((0) + ((std::cmp::max(1, (utf_decode_length(decode) /* RT-TODO Uchar decode */))))) as usize].to_string()
-    }}
+pub fn first_codepoint(mut s: String) -> String {
+    match s.chars().next() {
+        Some(c) => c.to_string(),
+        None => String::new(),
+    }
+}
 
 // Hard-wrapped text (link URLs: wrapMode default breaks anywhere).
 
-pub fn hard_wrap(mut width: i64, mut s: String) {
-    if (width <= 0) {
-        vec![s]
+pub fn hard_wrap(mut width: i64, mut s: String) -> Vec<String> {
+    if width <= 0 {
+        return vec![s];
     }
-    else {
-        {
-            fn go<Arg0>(mut s: String, mut acc: Vec<Arg0>){
-                if (crate::tui::text_width(s) <= width) {
-                    {
-                        let mut __v = (cons(s, acc));
-                        __v.reverse();
-                        __v
-                    }}
-                else {
-                    {
-                        let mut head = crate::tui::truncate(width, s);
-                        {
-                            let mut head = if (/* truncate may stop short on a wide glyph; still progress */ head == "".to_string()) {
-                                first_codepoint(s)
-                            }
-                            else {
-                                head
-                            };
-                            {
-                                let mut rest = s[(((head.len() as i64))) as usize..((((head.len() as i64))) + ((((s.len() as i64) - (head.len() as i64))))) as usize].to_string();
-                                if (rest == "".to_string()) {
-                                    {
-                                        let mut __v = (cons(head, acc));
-                                        __v.reverse();
-                                        __v
-                                    }}
-                                else {
-                                    go(rest, (cons(head, acc)))
-                                }}}}}}
-            /* RT-TODO: recursive local fn captures */;
-            go(s, vec![])
-        }}}
+    let mut acc: Vec<String> = vec![];
+    loop {
+        if crate::tui::text_width(s.clone()) <= width {
+            acc.push(s);
+            break;
+        }
+        let mut head = crate::tui::truncate(width, s.clone());
+        if head == "".to_string() {
+            /* truncate may stop short on a wide glyph; still progress */
+            head = first_codepoint(s.clone());
+        }
+        let rest = s[head.len()..].to_string();
+        if rest == "".to_string() {
+            acc.push(head);
+            break;
+        }
+        acc.push(head);
+        s = rest;
+    }
+    acc
+}
 
-pub fn hard_paragraph(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut s: String) {
-    notty_image::vcat((|__x| __x.into_iter().map((|line| row(bg, width, (text(fg, bg, None, width, line))))).collect::<Vec<_>>(), hard_wrap(width, s)))
+pub fn hard_paragraph(mut fg: Option<crate::tui_theme::Color>, mut bg: Option<crate::tui_theme::Color>, mut width: i64, mut s: String) -> notty_image::Image {
+    notty_image::vcat(hard_wrap(width, s).into_iter().map(|line| row(bg.clone(), width, text(fg.clone(), bg.clone(), None, width, line))).collect::<Vec<_>>())
 }
 
 // ---------- ui/dialog.tsx ----------
 
-pub use crate::tui_dialog::dialog_inset as inset;
+pub const inset: i64 = 3; // Tui_dialog.dialog_inset
 
 // DIALOG_INSET = 3
 
-pub fn box_width(mut width: i64, mut size: i64) {
-    std::cmp::min((crate::tui_dialog::dialog_width(size)), (std::cmp::max(1, ((width - 2)))))
+pub fn box_width(mut width: i64, mut size: crate::tui_dialog::Size) -> i64 {
+    let dw: i64 = crate::tui_dialog::dialog_width(size);
+    std::cmp::min(dw, std::cmp::max(1, width - 2))
 }
 
 // DialogHeader: title left (bold only without new-designs, or
@@ -279,25 +270,25 @@ pub fn box_width(mut width: i64, mut size: i64) {
 // and the close label, close label right, space-between with
 // [gap] minimum. A new-designs description renders muted below.
 
-pub fn header_image<Arg0, Arg1>(mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>, mut description_always: Option<bool>,
-mut extra: Option<Arg0>, mut gap: Option<i64>, mut title_bold: Option<bool>, mut title_prefix: Option<Arg1>, mut theme: crate::tui_theme::T, mut width: i64,
-mut title: String){
+pub fn header_image(mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>, mut description_always: Option<bool>,
+mut extra: Option<(String, crate::tui_theme::Color)>, mut gap: Option<i64>, mut title_bold: Option<bool>, mut title_prefix: Option<String>, mut theme: crate::tui_theme::T, mut width: i64,
+mut title: String) -> notty_image::Image {
     let new_designs = new_designs.unwrap_or_else(|| true);
     let close_label = close_label.unwrap_or_else(|| "esc".to_string());
     let description_always = description_always.unwrap_or_else(|| false);
     let gap = gap.unwrap_or_else(|| 1);
     {
-        let mut bg = theme.dialog_background_base;
+        let mut bg = theme.dialog_background_base.clone();
         {
-            let mut close_w = crate::tui::text_width(close_label);
+            let mut close_w = crate::tui::text_width(close_label.clone());
             {
-                let mut extra_w = match extra {
-                    Some((label, _)) => { (crate::tui::text_width(label) + gap) },
+                let mut extra_w = match extra.clone() {
+                    Some((label, _)) => { (crate::tui::text_width(label.clone()) + gap) },
                     None => {
                         0
                     },};
                 {
-                    let mut prefix_w = match title_prefix {
+                    let mut prefix_w = match title_prefix.clone() {
                         Some(p) => { crate::tui::text_width(p) },
                         None => {
                             0
@@ -305,30 +296,30 @@ mut title: String){
                     {
                         let mut shown = crate::tui::truncate((std::cmp::max(0, (((((width - close_w) - extra_w) - gap) - prefix_w)))), title);
                         {
-                            let mut title_w = (prefix_w + crate::tui::text_width(shown));
+                            let mut title_w = (prefix_w + crate::tui::text_width(shown.clone()));
                             {
                                 let mut fill_w = std::cmp::max(gap, ((((width - title_w) - extra_w) - close_w)));
                                 {
                                     let mut bold = title_bold.unwrap_or(((!new_designs)));
                                     {
-                                        let mut row_img = (|__p_img| row(bg, width, __p_img), notty_image::hcat((concat_vec((match title_prefix {
+                                        let mut row_img = row(Some(bg.clone()), width, notty_image::hcat((concat_vec((match title_prefix {
                                             Some(prefix) => {
-                                                vec![text(Some(theme.text_muted), bg, None, prefix_w, prefix)]
+                                                vec![text(Some(theme.text_muted.clone()), Some(bg.clone()), None, prefix_w, prefix)]
                                             },
                                             None => {
                                                 vec![]
                                             },}),
-                                        concat_vec(vec![text(Some(theme.text_base), bg, bold, (crate::tui::text_width(shown)), shown), fill(fill_w, 1, bg)], concat_vec((match extra {
+                                        concat_vec(vec![text(Some(theme.text_base.clone()), Some(bg.clone()), Some(bold), (crate::tui::text_width(shown.clone())), shown), fill(fill_w, 1, bg.clone())], concat_vec((match extra {
                                             Some((label, fg)) => {
-                                                vec![text(fg, bg, None, (crate::tui::text_width(label)), label), fill(gap, 1, bg)]
+                                                vec![text(Some(fg), Some(bg.clone()), None, crate::tui::text_width(label.clone()), label), fill(gap, 1, bg.clone())]
                                             },
                                             None => {
                                                 vec![]
                                             },}),
-                                        vec![text(Some(theme.text_muted), bg, None, close_w, close_label)]))))));
+                                        vec![text(Some(theme.text_muted.clone()), Some(bg.clone()), None, close_w, close_label)]))))));
                                         match ((new_designs || description_always), description) {
                                             (true, Some(description)) => {
-                                                notty_image::vcat(vec![row_img, paragraph(Some(theme.text_muted), bg, None, width, description)])
+                                                notty_image::vcat(vec![row_img, paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, description)])
                                             },
                                             _ => {
                                                 row_img
@@ -339,34 +330,34 @@ mut title: String){
 // with background/text.action.primary.focused, inactive muted on
 // the dialog background. No brackets.
 
-pub fn buttons_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut hints: Option<Vec<Arg0>>, mut active: bool, mut labels: Vec<Arg1>){
+pub fn buttons_image(mut theme: crate::tui_theme::T, mut width: i64, mut hints: Option<Vec<(String, String)>>, mut active: i64, mut labels: Vec<String>) -> notty_image::Image {
     let hints = hints.unwrap_or_else(|| vec![]);
     {
-        let mut bg = theme.dialog_background_base;
+        let mut bg = theme.dialog_background_base.clone();
         {
-            let button = |index, label| {
-                let mut w = (crate::tui::text_width(label) + 2);
+            let button = |index: i64, label: String| {
+                let mut w = (crate::tui::text_width(label.clone()) + 2);
                 if (index == active) {
-                    row(Some(theme.focused), w, (notty_image::hcat(vec![fill(1, 1, theme.focused), text(Some(theme.focused), Some(theme.focused), None, (crate::tui::text_width(label)), label), fill(1, 1, theme.focused)])))
+                    row(Some(theme.background_action_primary.focused.clone()), w, (notty_image::hcat(vec![fill(1, 1, theme.background_action_primary.focused.clone()), text(Some(theme.background_action_primary.focused.clone()), Some(theme.background_action_primary.focused.clone()), None, (crate::tui::text_width(label.clone())), label), fill(1, 1, theme.background_action_primary.focused.clone())])))
                 }
                 else {
-                    row(bg, w, (notty_image::hcat(vec![fill(1, 1, bg), text(Some(theme.text_muted), bg, None, (crate::tui::text_width(label)), label), fill(1, 1, bg)])))
+                    row(Some(bg.clone()), w, (notty_image::hcat(vec![fill(1, 1, bg.clone()), text(Some(theme.text_muted.clone()), Some(bg.clone()), None, (crate::tui::text_width(label.clone())), label), fill(1, 1, bg.clone())])))
                 }};
             {
                 let mut buttons = notty_image::hcat((labels.into_iter().enumerate().map(|(__i, __x)| (button)(__i as i64, __x)).collect::<Vec<_>>()));
                 {
-                    let mut hints_img = notty_image::hcat((|__x| __x.into_iter().map((|(title, key)| /* DialogFooterItem secondary: padding 1, title base, key muted */ notty_image::hcat(vec![fill(1, 1, bg), text(Some(theme.text_base), bg, None, (crate::tui::text_width(title)), title), text(Some(theme.text_muted), bg, None, ((1 + crate::tui::text_width(key))), (format!("{}{}", " ".to_string(), key))), fill(1, 1, bg)]))).collect::<Vec<_>>(),
-                    hints));
+                    let hints_empty = hints.is_empty();
+                    let mut hints_img = notty_image::hcat(hints.into_iter().map(|(title, key)| notty_image::hcat(vec![fill(1, 1, bg.clone()), text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(title.clone()), title), text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 1 + crate::tui::text_width(key.clone()), format!(" {}", key)), fill(1, 1, bg.clone())])).collect::<Vec<_>>());
                     {
-                        let mut left = if (/* hints pull back one cell (marginLeft -1) to line up with body */ hints == vec![]) {
+                        let mut left = if (/* hints pull back one cell (marginLeft -1) to line up with body */ hints_empty) {
                             blank(0, 1)
                         }
                         else {
                             notty_image::hcrop(1, 0, hints_img)
                         };
                         {
-                            let mut gap = std::cmp::max(0, (((width - notty_image::width(left)) - notty_image::width(buttons))));
-                            row(bg, width, (notty_image::hcat(vec![left, fill(gap, 1, bg), buttons])))
+                            let mut gap = std::cmp::max(0, (((width - notty_image::width(&left)) - notty_image::width(&buttons))));
+                            row(Some(bg.clone()), width, (notty_image::hcat(vec![left, fill(gap, 1, bg.clone()), buttons])))
                         }}}}}}}
 
 // DialogFooter band (new-designs): raised.high, bleeds across the
@@ -375,83 +366,73 @@ pub fn buttons_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64,
 // secondary actions, as in dialog-image-preview.
 // DialogFooterAction: color overrides title and key (copied).
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct FooterAction {
     pub action_title: String,
     pub action_key: String,
     pub action_color: Option<crate::tui_theme::Color>,
 }
 
-pub fn footer_action(mut color: Option<crate::tui_theme::Color>, mut title: String, mut key: String) {
+pub fn footer_action(mut color: Option<crate::tui_theme::Color>, mut title: String, mut key: String) -> FooterAction {
     FooterAction {
         action_title: title, action_key: key, action_color: color
     }}
 
-pub fn footer_band_actions_image<Arg0, Arg1, Arg2, Arg3>(mut theme: crate::tui_theme::T, mut box_width: i64, mut children: Option<Vec<Arg0>>, mut secondary: Option<Vec<Arg1>>,
-mut primary: Option<Arg2>, mut hovered: Option<bool>, mut band_inset: Option<Arg3>){
-    let secondary = secondary.unwrap_or_else(|| vec![]);
-    let primary = primary.unwrap_or_else(|| vec![]);
-    let band_inset = band_inset.unwrap_or_else(|| (inset - 1));
-    {
-        let mut band = theme.dialog_background_raised_high;
-        {
-            let mut item_index = std::cell::RefCell::new(((-1)));
-            {
-                let item = |action| {
-                    {
-                        *item_index.borrow_mut() += 1;
-                    };
-                    {
-                        let mut band = if (hovered == Some((*item_index.borrow()))) {
-                            theme.dialog_action_hovered
-                        }
-                        else {
-                            band
-                        };
-                        {
-                            let mut title = action.action_title;
-                            let mut key = action.action_key;
-                            {
-                                let mut title_fg = action.action_color.unwrap_or(theme.text_base);
-                                {
-                                    let mut key_fg = action.action_color.unwrap_or(theme.text_muted);
-                                    notty_image::hcat(vec![fill(1, 1, band), text(Some(title_fg), Some(band), None, (crate::tui::text_width(title)), title), (if (key == "".to_string()) {
-                                        blank(0, 1)
-                                    }
-                                    else {
-                                        text(Some(key_fg), Some(band), None, ((1 + crate::tui::text_width(key))), (format!("{}{}", " ".to_string(), key)))
-                                    }),
-                                    fill(1, 1, band)])
-                                }}}}};
-                {
-                    let group = |gap, actions| notty_image::hcat((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, action| if (i == 0) {
-                        item(action)
-                    }
-                    else {
-                        notty_image::hcat(vec![fill(gap, 1, band), item(action)])
-                    }))
-                    (__i as i64, __x)).collect::<Vec<_>>(), actions));
-                    {
-                        let mut left = notty_image::hcat(vec![(match children {
-                            Some(img) => { img },
-                            None => {
-                                blank(0, 1)
-                            },}),
-                        group(1, secondary)]);
-                        {
-                            let mut right = group(1, primary);
-                            {
-                                let mut inner = /* bandInset = DIALOG_INSET + 0 - 1: the hover padding cell is given back so labels keep the body column */ std::cmp::max(0, ((box_width - ((2 * band_inset)))));
-                                {
-                                    let mut gap = std::cmp::max(0, (((inner - notty_image::width(left)) - notty_image::width(right))));
-                                    {
-                                        let mut content = notty_image::hcat(vec![fill(band_inset, 1, band), exact(Some(band), inner, 1, (notty_image::hcat(vec![left, fill(gap, 1, band), right]))),
-                                        fill(band_inset, 1, band)]);
-                                        notty_image::vcat(vec![fill(box_width, 1, band), row(Some(band), box_width, content), fill(box_width, 1, band)])
-                                    }}}}}}}}}}
+pub fn footer_band_actions_image(mut theme: crate::tui_theme::T, mut box_width: i64, mut children: Option<notty_image::Image>, mut secondary: Option<Vec<FooterAction>>,
+mut primary: Option<Vec<FooterAction>>, mut hovered: Option<i64>, mut band_inset: Option<i64>) -> notty_image::Image {
+    let secondary = secondary.unwrap_or(vec![]);
+    let primary = primary.unwrap_or(vec![]);
+    let band_inset = band_inset.unwrap_or(inset - 1);
+    let band = theme.dialog_background_raised_high.clone();
+    let mut item_index = -1i64;
+    let mut render_group = |gap: i64, actions: Vec<FooterAction>, item_index: &mut i64| {
+        let mut parts: Vec<notty_image::Image> = vec![];
+        for (i, action) in actions.into_iter().enumerate() {
+            *item_index += 1;
+            let item_band = if hovered == Some(*item_index) {
+                theme.dialog_action_hovered.clone()
+            } else {
+                band.clone()
+            };
+            let title = action.action_title.clone();
+            let key = action.action_key.clone();
+            let title_fg = action.action_color.clone().unwrap_or(theme.text_base.clone());
+            let key_fg = action.action_color.clone().unwrap_or(theme.text_muted.clone());
+            let item = notty_image::hcat(vec![
+                fill(1, 1, item_band.clone()),
+                text(Some(title_fg), Some(item_band.clone()), None, crate::tui::text_width(title.clone()), title),
+                if key == "".to_string() {
+                    blank(0, 1)
+                } else {
+                    text(Some(key_fg), Some(item_band.clone()), None, 1 + crate::tui::text_width(key.clone()), format!(" {}", key))
+                },
+                fill(1, 1, item_band.clone()),
+            ]);
+            if i == 0 {
+                parts.push(item);
+            } else {
+                parts.push(notty_image::hcat(vec![fill(gap, 1, band.clone()), item]));
+            }
+        }
+        notty_image::hcat(parts)
+    };
+    let secondary_img = render_group(1, secondary, &mut item_index);
+    let left = notty_image::hcat(vec![children.unwrap_or(blank(0, 1)), secondary_img]);
+    let right = render_group(1, primary, &mut item_index);
+    /* bandInset = DIALOG_INSET + 0 - 1: the hover padding cell is
+       given back so labels keep the body column */
+    let inner = std::cmp::max(0, box_width - 2 * band_inset);
+    let gap = std::cmp::max(0, inner - notty_image::width(&left) - notty_image::width(&right));
+    let content = notty_image::hcat(vec![
+        fill(band_inset, 1, band.clone()),
+        exact(Some(band.clone()), inner, 1, notty_image::hcat(vec![left, fill(gap, 1, band.clone()), right])),
+        fill(band_inset, 1, band.clone()),
+    ]);
+    notty_image::vcat(vec![fill(box_width, 1, band.clone()), row(Some(band.clone()), box_width, content), fill(box_width, 1, band.clone())])
+}
 
-pub fn footer_band_image<Arg0, Arg1, Arg2, Arg3>(mut theme: crate::tui_theme::T, mut box_width: i64, mut children: Option<Vec<Arg0>>, mut secondary: Option<Vec<Arg1>>, mut primary: Option<Arg2>,
-mut hovered: Option<bool>, mut band_inset: Option<Arg3>){
+pub fn footer_band_image(mut theme: crate::tui_theme::T, mut box_width: i64, mut children: Option<notty_image::Image>, mut secondary: Option<Vec<(String, String)>>, mut primary: Option<Vec<(String, String)>>,
+mut hovered: Option<i64>, mut band_inset: Option<i64>) -> notty_image::Image {
     let secondary = secondary.unwrap_or_else(|| vec![]);
     let primary = primary.unwrap_or_else(|| vec![]);
     footer_band_actions_image(theme, box_width, children, Some((secondary.into_iter().map((|(t, k)| footer_action(None, t, k))).collect::<Vec<_>>())), Some((primary.into_iter().map((|(t, k)| footer_action(None, t, k))).collect::<Vec<_>>())),
@@ -463,55 +444,49 @@ mut hovered: Option<bool>, mut band_inset: Option<Arg3>){
 // secondary stacks in a column when the terminal is narrow
 // (width < 60). [width] is the row width inside the inset.
 
-pub fn legacy_footer_actions_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<Arg0>>,
-mut primary: Option<Arg1>){
+pub fn legacy_footer_actions_image(mut theme: crate::tui_theme::T, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<FooterAction>>,
+mut primary: Option<Vec<FooterAction>>) -> notty_image::Image {
     let terminal_width = terminal_width.unwrap_or_else(|| width);
     let secondary = secondary.unwrap_or_else(|| vec![]);
     let primary = primary.unwrap_or_else(|| vec![]);
     {
-        let mut bg = theme.dialog_background_base;
+        let mut bg = theme.dialog_background_base.clone();
         {
-            let item = |action| {
+            let item = |action: FooterAction| {
                 let mut title = action.action_title;
                 let mut key = action.action_key;
                 {
-                    let mut title_fg = action.action_color.unwrap_or(theme.text_base);
+                    let mut title_fg = action.action_color.clone().unwrap_or(theme.text_base.clone());
                     {
-                        let mut key_fg = action.action_color.unwrap_or(theme.text_muted);
-                        notty_image::hcat(vec![text(Some(title_fg), bg, None, (crate::tui::text_width(title)), title), (if (key == "".to_string()) {
+                        let mut key_fg = action.action_color.clone().unwrap_or(theme.text_muted.clone());
+                        notty_image::hcat(vec![text(Some(title_fg), Some(bg.clone()), None, (crate::tui::text_width(title.clone())), title), (if (key == "".to_string()) {
                             blank(0, 1)
                         }
                         else {
-                            text(Some(key_fg), bg, None, ((1 + crate::tui::text_width(key))), (format!("{}{}", " ".to_string(), key)))
+                            text(Some(key_fg), Some(bg.clone()), None, ((1 + crate::tui::text_width(key.clone()))), (format!("{}{}", " ".to_string(), key)))
                         })])}}};
             {
-                let group = |actions| notty_image::hcat((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, action| if (i == 0) {
-                    item(action)
-                }
-                else {
-                    notty_image::hcat(vec![fill(2, 1, bg), item(action)])
-                }))
-                (__i as i64, __x)).collect::<Vec<_>>(), actions));
-                if ((terminal_width < 60) && (secondary != vec![])) {
+                let group = |actions: Vec<FooterAction>| notty_image::hcat(actions.into_iter().enumerate().map(|(i, action)| if i == 0 { item(action) } else { notty_image::hcat(vec![fill(2, 1, bg.clone()), item(action)]) }).collect::<Vec<_>>());
+                if ((terminal_width < 60) && (!secondary.is_empty())) {
                     {
-                        let mut rows = concat_vec(secondary.into_iter().map((|action| row(bg, width, (item(action))))).collect::<Vec<_>>(), (if (primary == vec![]) {
+                        let mut rows = concat_vec(secondary.into_iter().map((|action| row(Some(bg.clone()), width, (item(action))))).collect::<Vec<_>>(), (if (primary.is_empty()) {
                             vec![]
                         }
                         else {
-                            vec![row(bg, width, (group(primary)))]
+                            vec![row(Some(bg.clone()), width, (group(primary)))]
                         }));
-                        exact(bg, width, ((rows.len() as i64)), (notty_image::vcat(rows)))
+                        exact(Some(bg.clone()), width, ((rows.len() as i64)), (notty_image::vcat(rows)))
                     }}
                 else {
                     {
                         let mut left = group(secondary);
                         let mut right = group(primary);
                         {
-                            let mut gap = std::cmp::max(2, (((width - notty_image::width(left)) - notty_image::width(right))));
-                            row(bg, width, (notty_image::hcat(vec![left, fill(gap, 1, bg), right])))
+                            let mut gap = std::cmp::max(2, (((width - notty_image::width(&left)) - notty_image::width(&right))));
+                            row(Some(bg.clone()), width, (notty_image::hcat(vec![left, fill(gap, 1, bg.clone()), right])))
                         }}}}}}}
 
-pub fn legacy_footer_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<Arg0>>, mut primary: Option<Arg1>){
+pub fn legacy_footer_image(mut theme: crate::tui_theme::T, mut width: i64, mut terminal_width: Option<i64>, mut secondary: Option<Vec<(String, String)>>, mut primary: Option<Vec<(String, String)>>) -> notty_image::Image {
     let secondary = secondary.unwrap_or_else(|| vec![]);
     let primary = primary.unwrap_or_else(|| vec![]);
     legacy_footer_actions_image(theme, width, terminal_width, Some((secondary.into_iter().map((|(t, k)| footer_action(None, t, k))).collect::<Vec<_>>())),
@@ -523,45 +498,39 @@ pub fn legacy_footer_image<Arg0, Arg1>(mut theme: crate::tui_theme::T, mut width
 // focused background+text when active, otherwise the given
 // inactive colors on the dialog background.
 
-pub fn legacy_button<Arg0, Arg1, Arg2>(mut theme: crate::tui_theme::T, mut padding: Arg0, mut active: bool, mut inactive_bg: Option<Arg1>, mut inactive_fg: Option<Arg2>, mut bold: Option<bool>,
-mut label: String){
+pub fn legacy_button(mut theme: crate::tui_theme::T, mut padding: i64, mut active: bool, mut inactive_bg: Option<crate::tui_theme::Color>, mut inactive_fg: Option<crate::tui_theme::Color>, mut bold: Option<bool>,
+mut label: String) -> notty_image::Image {
     let bold = bold.unwrap_or_else(|| false);
     {
-        let mut bg = theme.dialog_background_base;
+        let mut bg = theme.dialog_background_base.clone();
         {
             let mut button_bg = if active {
-                theme.focused
+                theme.background_action_primary.focused.clone()
             }
             else {
-                inactive_bg.unwrap_or(bg)
+                inactive_bg.unwrap_or(bg.clone())
             };
             {
                 let mut fg = if active {
-                    theme.focused
+                    theme.background_action_primary.focused.clone()
                 }
                 else {
-                    inactive_fg.unwrap_or(theme.text_muted)
+                    inactive_fg.unwrap_or(theme.text_muted.clone())
                 };
                 {
-                    let mut w = (crate::tui::text_width(label) + ((2 * padding)));
-                    row(Some(button_bg), w, (notty_image::hcat(vec![fill(padding, 1, button_bg), text(fg, Some(button_bg), bold, (crate::tui::text_width(label)), label), fill(padding, 1, button_bg)])))
+                    let mut w = (crate::tui::text_width(label.clone()) + ((2 * padding)));
+                    row(Some(button_bg.clone()), w, (notty_image::hcat(vec![fill(padding, 1, button_bg.clone()), text(Some(fg.clone()), Some(button_bg.clone()), Some(bold), (crate::tui::text_width(label.clone())), label), fill(padding, 1, button_bg.clone())])))
                 }}}}}
 
 // Right-aligned legacy button row (justifyContent flex-end,
 // gap between buttons).
 
-pub fn legacy_buttons_row<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut gap: i64, mut buttons: Vec<Arg0>){
+pub fn legacy_buttons_row(mut theme: crate::tui_theme::T, mut width: i64, mut gap: i64, mut buttons: Vec<notty_image::Image>) -> notty_image::Image {
     {
-        let mut bg = theme.dialog_background_base;
+        let mut bg = theme.dialog_background_base.clone();
         {
-            let mut group = notty_image::hcat((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, button| if (i == 0) {
-                button
-            }
-            else {
-                notty_image::hcat(vec![fill(gap, 1, bg), button])
-            }))
-            (__i as i64, __x)).collect::<Vec<_>>(), buttons));
-            row(bg, width, (notty_image::hcat(vec![fill((std::cmp::max(0, ((width - notty_image::width(group))))), 1, bg), group])))
+            let mut group = notty_image::hcat(buttons.into_iter().enumerate().map(|(i, button)| if i == 0 { button } else { notty_image::hcat(vec![fill(gap, 1, bg.clone()), button]) }).collect::<Vec<_>>());
+            row(Some(bg.clone()), width, (notty_image::hcat(vec![fill((std::cmp::max(0, ((width - notty_image::width(&group))))), 1, bg.clone()), group])))
         }}}
 
 // DialogLayout + Dialog shell: width dialogWidth(size) capped at
@@ -577,11 +546,11 @@ pub fn legacy_buttons_row<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, 
 // until the terminal resizes (here: derived from the non-tight
 // content height, so it cannot flip back at the same height).
 
-pub fn dialog_tight<Arg0>(mut fit: bool, mut height: i64, mut content_height: Arg0){
+pub fn dialog_tight(mut fit: bool, mut height: i64, mut content_height: i64) -> bool {
     (fit && (content_height > height))
 }
 
-pub fn dialog_top<Arg0>(mut fit: bool, mut centered: bool, mut height: i64, mut content_height: Arg0, mut tight: bool){
+pub fn dialog_top(mut fit: bool, mut centered: bool, mut height: i64, mut content_height: i64, mut tight: bool) -> i64 {
     if centered {
         std::cmp::max(0, ((((height - content_height)) / 2)))
     }
@@ -602,219 +571,131 @@ pub fn dialog_top<Arg0>(mut fit: bool, mut centered: bool, mut height: i64, mut 
                     std::cmp::max(0, (std::cmp::min(base, ((height - ((content_height - trailing)))))))
                 }}}}}
 
-pub fn dialog_image<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>,
-mut description_always: Option<bool>, mut header_extra: Option<Arg0>, mut header_gap: Option<Arg1>, mut title_bold: Option<bool>, mut title_prefix: Option<Arg2>,
-mut bleed_body: Option<Arg3>, mut footer_gap: Option<Arg4>, mut legacy_footer: Option<Arg5>, mut legacy_footer_custom: Option<Arg6>, mut fit: Option<bool>, mut theme: crate::tui_theme::T,
-mut width: i64, mut height: i64, mut size: i64, mut centered: bool, mut title: String, mut body: Arg7, mut footer: Option<Arg8>, mut buttons: Option<Vec<Arg9>>){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    let description_always = description_always.unwrap_or_else(|| false);
-    let bleed_body = bleed_body.unwrap_or_else(|| false);
-    let footer_gap = footer_gap.unwrap_or_else(|| 1);
-    let fit = fit.unwrap_or_else(|| false);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, size);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let inset_row = |img| exact(bg, bw, (notty_image::height(img)), (notty_image::hcat(vec![fill(inset, (notty_image::height(img)), bg), exact(bg, inner, (notty_image::height(img)), img), fill(inset, (notty_image::height(img)), bg)])));
-                    {
-                        let mut body_img = if bleed_body {
-                            exact(None, bw, (notty_image::height(body)), body)
-                        }
-                        else {
-                            exact(bg, inner, (notty_image::height(body)), body)
-                        };
-                        {
-                            let build = |tight| {
-                                let mut pad = if tight {
-                                    vec![]
-                                }
-                                else {
-                                    vec![fill(bw, 1, bg)]
-                                };
-                                {
-                                    let mut tail = match (buttons, footer, legacy_footer) {
-                                        (_, _, _) if (((!new_designs)) && (legacy_footer_custom != None)) => {
-                                            concat_vec(pad, concat_vec(vec![inset_row((legacy_footer_custom.unwrap()))], pad))
-                                        },
-                                        (Some(buttons), _, None) => {
-                                            concat_vec(pad, concat_vec(vec![inset_row(buttons)], pad))
-                                        },
-                                        (Some(buttons), _, Some(_)) if new_designs => {
-                                            concat_vec(pad, concat_vec(vec![inset_row(buttons)], pad))
-                                        },
-                                        (_, _, Some((secondary, primary))) if (!new_designs) => {
-                                            concat_vec(pad, concat_vec(vec![inset_row((legacy_footer_image(theme, inner, Some(width), secondary, primary)))], pad))
-                                        },
-                                        (None, Some(band), _) => {
-                                            concat_vec((if tight {
-                                                vec![]
-                                            }
-                                            else {
-                                                (0..((std::cmp::max(0, footer_gap)))).map((|_| fill(bw, 1, bg))).collect::<Vec<_>>()
-                                            }),
-                                            vec![exact(bg, bw, (notty_image::height(band)), band)])
-                                        },
-                                        _ => {
-                                            pad
-                                        },};
-                                    notty_image::vcat((concat_vec(pad, concat_vec(vec![inset_row((header_image(new_designs, close_label, description, description_always, Some(header_extra), Some(header_gap), title_bold, title_prefix, theme, inner, title)))], concat_vec(pad, concat_vec(vec![(if bleed_body {
-                                        body_img
-                                    }
-                                    else {
-                                        notty_image::hcat(vec![fill(inset, (notty_image::height(body_img)), bg), body_img, fill(inset, (notty_image::height(body_img)), bg)])
-                                    })],
-                                    tail))))))
-                                }};
-                            {
-                                let mut loose = build(false);
-                                {
-                                    let mut tight = dialog_tight(fit, height, (notty_image::height(loose)));
-                                    {
-                                        let mut box_ = if tight {
-                                            build(true)
-                                        }
-                                        else {
-                                            loose
-                                        };
-                                        {
-                                            let mut x = std::cmp::max(0, ((((width - bw)) / 2)));
-                                            {
-                                                let mut y = dialog_top(fit, centered, height, (notty_image::height(box_)), tight);
-                                                {
-                                                    let mut base = match base {
-                                                        Some(base) => { exact(None, width, height, base) },
-                                                        None => {
-                                                            blank(width, height)
-                                                        },};
-                                                    overlay(x, y, box_, base)
-                                                }}}}}}}}}}}}}
+pub fn dialog_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut close_label: Option<String>, mut description: Option<String>,
+    mut description_always: Option<bool>, mut header_extra: Option<(String, crate::tui_theme::Color)>, mut header_gap: Option<i64>, mut title_bold: Option<bool>, mut title_prefix: Option<String>,
+    mut bleed_body: Option<bool>, mut footer_gap: Option<i64>, mut legacy_footer: Option<(Option<Vec<(String, String)>>, Option<Vec<(String, String)>>)>, mut legacy_footer_custom: Option<notty_image::Image>, mut fit: Option<bool>, mut theme: crate::tui_theme::T,
+    mut width: i64, mut height: i64, mut size: crate::tui_dialog::Size, mut centered: bool, mut title: String, mut body: notty_image::Image, mut footer: Option<notty_image::Image>, mut buttons: Option<notty_image::Image>) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let description_always = description_always.unwrap_or(false);
+    let bleed_body = bleed_body.unwrap_or(false);
+    let footer_gap = footer_gap.unwrap_or(1);
+    let fit = fit.unwrap_or(false);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, size);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let inset_row = |img: notty_image::Image| {
+        let h = notty_image::height(&img);
+        exact(Some(bg.clone()), bw, h, notty_image::hcat(vec![fill(inset, h, bg.clone()), exact(Some(bg.clone()), inner, h, img), fill(inset, h, bg.clone())]))
+    };
+    let body_img = if bleed_body {
+        exact(None, bw, notty_image::height(&body), body)
+    } else {
+        exact(Some(bg.clone()), inner, notty_image::height(&body), body)
+    };
+    let build = |tight: bool| {
+        let pad: Vec<notty_image::Image> = if tight { vec![] } else { vec![fill(bw, 1, bg.clone())] };
+        let tail: Vec<notty_image::Image> = if !new_designs && legacy_footer_custom.is_some() {
+            let mut v = pad.clone();
+            v.push(inset_row(legacy_footer_custom.clone().unwrap()));
+            v.extend(pad.clone());
+            v
+        } else if buttons.is_some() && (legacy_footer.is_none() || new_designs) {
+            let mut v = pad.clone();
+            v.push(inset_row(buttons.clone().unwrap()));
+            v.extend(pad.clone());
+            v
+        } else if !new_designs && legacy_footer.is_some() {
+            let (secondary, primary) = legacy_footer.clone().unwrap();
+            let mut v = pad.clone();
+            v.push(inset_row(legacy_footer_image(theme.clone(), inner, Some(width), secondary, primary)));
+            v.extend(pad.clone());
+            v
+        } else if buttons.is_none() && footer.is_some() {
+            let band = footer.clone().unwrap();
+            let mut v: Vec<notty_image::Image> = if tight {
+                vec![]
+            } else {
+                (0..std::cmp::max(0, footer_gap)).map(|_| fill(bw, 1, bg.clone())).collect::<Vec<_>>()
+            };
+            v.push(exact(Some(bg.clone()), bw, notty_image::height(&band), band.clone()));
+            v
+        } else {
+            pad.clone()
+        };
+        let mut rows = pad.clone();
+        rows.push(inset_row(header_image(Some(new_designs), close_label.clone(), description.clone(), Some(description_always), header_extra.clone(), header_gap, title_bold, title_prefix.clone(), theme.clone(), inner, title.clone())));
+        rows.extend(pad.clone());
+        rows.push(if bleed_body {
+            body_img.clone()
+        } else {
+            let h = notty_image::height(&body_img);
+            notty_image::hcat(vec![fill(inset, h, bg.clone()), body_img.clone(), fill(inset, h, bg.clone())])
+        });
+        rows.extend(tail);
+        notty_image::vcat(rows)
+    };
+    let loose = build(false);
+    let tight = dialog_tight(fit, height, notty_image::height(&loose));
+    let box_ = if tight { build(true) } else { loose };
+    let x = std::cmp::max(0, (width - bw) / 2);
+    let y = dialog_top(fit, centered, height, notty_image::height(&box_), tight);
+    let base = match base {
+        Some(base) => exact(None, width, height, base),
+        None => blank(width, height),
+    };
+    overlay(x, y, box_, base)
+}
 
 // ---------- component/dialog-pair.tsx ----------
 
-pub fn pair_horizontal(mut width: i64) {
+pub fn pair_horizontal(mut width: i64)  -> bool {
     (width >= 96)
 }
 
 pub const pair_left_width: i64 = 29;
 
-pub fn pair_body_image<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut scroll: Option<i64>, mut load: Arg0){
-    let scroll = scroll.unwrap_or_else(|| 0);
-    {
-        let mut bg = theme.dialog_background_base;
-        match load {
-            crate::tui_screens::Pair_loading => { paragraph(Some(theme.text_muted), bg, None, width, crate::tui_screens::pair_loading) },
-            crate::tui_screens::Pair_failed(message) => {
-                notty_image::vcat(vec![row(bg, width, (text(Some(theme.base), bg, Some(true), width, crate::tui_screens::pair_error_title))), paragraph(Some(theme.text_muted),
-                bg, None, width, message), paragraph(Some(theme.text_muted), bg, None, width, crate::tui_screens::pair_error_hint)])
-            },
-            crate::tui_screens::Pair_loaded(_) => {
-                {
-                    /* loaded content is pair_content_image; see pair_image */ ignore((height, scroll));
-                    blank(width, 0)
-                }},}}}
+pub fn pair_body_image(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut scroll: Option<i64>, mut load: crate::tui_screens::PairLoad) -> notty_image::Image {
+    let scroll = scroll.unwrap_or(0);
+    let bg = theme.dialog_background_base.clone();
+    match load {
+        crate::tui_screens::PairLoad::Pair_loading => {
+            let msg: String = crate::tui_screens::pair_loading.to_string();
+            paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, msg)
+        }
+        crate::tui_screens::PairLoad::Pair_failed(message) => {
+            let title: String = crate::tui_screens::pair_error_title.to_string();
+            let hint: String = crate::tui_screens::pair_error_hint.to_string();
+            notty_image::vcat(vec![
+                row(Some(bg.clone()), width, text(Some(theme.text_base.clone()), Some(bg.clone()), Some(true), width, title)),
+                paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, message),
+                paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, width, hint),
+            ])
+        }
+        crate::tui_screens::PairLoad::Pair_loaded(_) => {
+            /* loaded content is pair_content_image; see pair_image */
+            ignore((height, scroll));
+            blank(width, 0)
+        }
+    }
+}
 
 // The two-column content: left column 29 wide (flexShrink 0, gap 1
 // between blocks), gap 2, QR column flexGrow 1 alignItems flex-end
 // when the terminal is >= 96 wide; otherwise a centered column
 // (alignItems center, left width 100%, QR centered).
 
-// RT-STUB: Notty.I / Notty.A (notty terminal image/attribute library).
-// No std equivalent; compile phase supplies the real cell-grid image type.
-// Every entry is loud (panic), never silent success.
-pub mod notty_image {
-    #[derive(Clone)]
-    pub struct Image {
-        pub width: i64, pub height: i64
-    }
-    fn stub(name: &str) -> ! {
-        panic!("RT-STUB: Notty.I.{}", name)
-    }
-    pub fn void(_w: i64, _h: i64) -> Image {
-        stub("void")
-    }
-    pub fn char<A>(_a: A, _c: u8, _w: i64, _h: i64) -> Image {
-        stub("char")
-    }
-    pub fn string<A>(_a: A, _s: String) -> Image {
-        stub("string")
-    }
-    pub fn uchar<A>(_a: A, _u: u32, _w: i64, _h: i64) -> Image {
-        stub("uchar")
-    }
-    pub fn hcat(_imgs: Vec<Image>) -> Image {
-        stub("hcat")
-    }
-    pub fn vcat(_imgs: Vec<Image>) -> Image {
-        stub("vcat")
-    }
-    pub fn width(_i: Image) -> i64 {
-        stub("width")
-    }
-    pub fn height(_i: Image) -> i64 {
-        stub("height")
-    }
-    pub fn hsnap(_align: super::Align, _w: i64, _i: Image) -> Image {
-        stub("hsnap")
-    }
-    pub fn vsnap(_align: super::Align, _h: i64, _i: Image) -> Image {
-        stub("vsnap")
-    }
-    pub fn vcrop(_top: i64, _bottom: i64, _i: Image) -> Image {
-        stub("vcrop")
-    }
-    pub fn hcrop(_l: i64, _r: i64, _i: Image) -> Image {
-        stub("hcrop")
-    }
-    pub fn pad(_l: i64, _r: i64, _t: i64, _b: i64, _i: Image) -> Image {
-        stub("pad")
-    }
-    pub fn overlay(_top: Image, _base: Image) -> Image {
-        stub("overlay </>")
-    }}
-pub mod notty_attr {
-    #[derive(Clone)]
-    pub struct Attr;
-    fn stub(name: &str) -> ! {
-        panic!("RT-STUB: Notty.A.{}", name)
-    }
-    pub fn rgb_888(_r: i64, _g: i64, _b: i64) -> Attr {
-        stub("rgb_888")
-    }
-    pub fn fg(_c: Attr) -> Attr {
-        stub("fg")
-    }
-    pub fn bg(_c: Attr) -> Attr {
-        stub("bg")
-    }
-    pub fn st(_s: Attr) -> Attr {
-        stub("st")
-    }
-    pub fn combine(_a: Attr, _b: Attr) -> Attr {
-        stub("++")
-    }
-    pub const empty: Attr = Attr;
-    pub const bold: Attr = Attr;
-}
-#[derive(Clone, Copy)]
-pub enum Align {
-    Left, Right, Top, Bottom, Middle
-}
-
 // ---- copy-phase local helpers (OCaml stdlib shapes used above) ----
 // RT-TODO: replace with crate std helpers / real std equivalents in compile phase.
-pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> {
+pub fn cons<T: Clone + Drop>(head: T, tail: Vec<T>) -> Vec<T> {
     let mut v = vec![head];
     v.extend(tail);
     v
 }
-pub fn concat_vec<T: Clone>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> {
+pub fn concat_vec<T: Clone + Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> {
     a.extend(b);
     a
 }
-pub fn fst<A: Clone, B>(p: (A, B)) -> A {
+pub fn fst<A: Clone + Drop, B: Drop>(p: (A, B)) -> A {
     p.0
 }
 pub fn float_of_int(x: i64) -> f64 {
@@ -826,11 +707,11 @@ pub fn int_of_float(x: f64) -> i64 {
 pub fn string_of_int(x: i64) -> String {
     x.to_string()
 }
-pub fn compare<T: Ord>(a: T, b: T) -> i64 {
+pub fn compare<T: Ord + Drop>(a: T, b: T) -> i64 {
     match a.cmp(&b) {
         std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1
     }}
-pub fn ignore<T>(_: T) {
+pub fn ignore<T: Drop>(_: T) {
 }
 // RT-STUB: Unix errno / file-kind discriminants (std::io::Error raw_os_error /
 // std::fs::FileType in compile phase); values are the Linux errno numbers.

@@ -105,7 +105,7 @@ pub fn omits_function_call_ids(model_id: &str) -> bool {
 // type tool = Provider_openai.tool
 pub type Tool = crate::provider_openai::Tool;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ToolCall {
     pub id: String,
     pub name: String,
@@ -116,7 +116,7 @@ pub struct ToolCall {
 // type part = Ai_core.Content_part.t
 pub type Part = crate::ai_core::content_part::ContentPart;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Message {
     // chronological system update, wrapped as user text
     System(String),
@@ -135,7 +135,7 @@ pub enum Message {
     AssistantContent(Vec<Part>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ToolChoice {
     Auto,
     NoneChoice,
@@ -143,7 +143,7 @@ pub enum ToolChoice {
     Function(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ThinkingConfig {
     pub thinking_budget: Option<i64>,
     pub include_thoughts: Option<bool>,
@@ -151,7 +151,7 @@ pub struct ThinkingConfig {
     pub thinking_level: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Options {
     pub cached_content: Option<String>,
     pub safety_settings: Option<MessageJson>,
@@ -173,7 +173,7 @@ pub fn default_options() -> Options {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Request {
     pub provider: String,
     pub model: String,
@@ -220,7 +220,7 @@ pub fn default_request(
 pub fn obj(fields: Vec<(String, MessageJson)>) -> MessageJson {
     crate::provider_openai::obj(fields)
 }
-pub fn str_(s: &str) -> MessageJson { crate::provider_openai::str_(s) }
+pub fn str_(s: &str) -> MessageJson { crate::provider_openai::str(s.to_string()) }
 pub fn field(name: &str, json: &MessageJson) -> Option<MessageJson> {
     crate::provider_openai::field(name, json)
 }
@@ -799,7 +799,14 @@ pub fn classify(
     // OCaml: Provider_openai.classify ~message ?status ?code
     // ?raw_body ?url ?headers ?retry_after_ms ?cause ()
     crate::provider_openai::classify(
-        message, status, code, raw_body, None, None, None, None,
+        message.to_string(),
+        status,
+        code.map(|c| c.to_string()),
+        raw_body.map(|b| b.to_string()),
+        None,
+        None,
+        None,
+        None,
     )
 }
 
@@ -867,21 +874,21 @@ pub fn map_finish_reason(
     match finish_reason {
         None => {
             if has_tool_calls {
-                FinishReason::ToolCalls
+                FinishReason::Tool_calls
             } else {
                 FinishReason::Unknown
             }
         }
         Some("STOP") => {
             if has_tool_calls {
-                FinishReason::ToolCalls
+                FinishReason::Tool_calls
             } else {
                 FinishReason::Stop
             }
         }
         Some("MAX_TOKENS") => FinishReason::Length,
         Some(reason) if content_filtered(Some(reason)) => {
-            FinishReason::ContentFilter
+            FinishReason::Content_filter
         }
         Some(reason) if error_finish_reasons().contains(&reason) => {
             FinishReason::Error

@@ -1,0 +1,408 @@
+// C shim bindings: subprocess / pty / termios / signals.
+// Implementation: rt/cshim/ococ_cshim.c (see rt/C-SHIM.md and
+// rt/cshim/README.md). Rattle std has no process::Command, pty or
+// termios surface, so every caller goes through this module.
+// Errors are loud: Result<_, Error> carrying the real errno and
+// the operation name. Nothing here fakes success.
+
+use std::ffi::{c_char, CString};
+use std::ptr;
+
+pub type RawFd = i32;
+
+pub const OCSH_INHERIT: i32 = 0;
+pub const OCSH_PIPE: i32 = 1;
+pub const OCSH_FD: i32 = 2;
+pub const OCSH_NULL: i32 = 3;
+
+unsafe extern "C" {
+    fn ocsh_spawn(
+        argv: *const *const c_char,
+        envp: *const *const c_char,
+        cwd: *const c_char,
+        stdin_mode: i32,
+        stdout_mode: i32,
+        stderr_mode: i32,
+        stdin_fd: i32,
+        stdout_fd: i32,
+        stderr_fd: i32,
+        out_pid: *mut i32,
+        parent_stdin: *mut i32,
+        parent_stdout: *mut i32,
+        parent_stderr: *mut i32,
+    ) -> i32;
+    fn ocsh_wait(pid: i32, options: i32, kind: *mut i32, code: *mut i32) -> i32;
+    fn ocsh_kill(pid: i32, sig: i32) -> i32;
+    fn ocsh_pipe(read_fd: *mut i32, write_fd: *mut i32) -> i32;
+    fn ocsh_dup2(old_fd: i32, new_fd: i32) -> i32;
+    fn ocsh_close(fd: i32) -> i32;
+    fn ocsh_set_cloexec(fd: i32, on: i32) -> i32;
+    fn ocsh_set_nonblock(fd: i32, on: i32) -> i32;
+    fn ocsh_pty_spawn(
+        argv: *const *const c_char,
+        envp: *const *const c_char,
+        cwd: *const c_char,
+        cols: i32,
+        rows: i32,
+        out_pid: *mut i32,
+        out_master: *mut i32,
+    ) -> i32;
+    fn ocsh_pty_open(
+        out_master: *mut i32,
+        out_slave: *mut i32,
+        cols: i32,
+        rows: i32,
+    ) -> i32;
+    fn ocsh_winsize_set(fd: i32, cols: i32, rows: i32) -> i32;
+    fn ocsh_winsize_get(fd: i32, cols: *mut i32, rows: *mut i32) -> i32;
+    fn ocsh_termios_size() -> i32;
+    fn ocsh_term_raw(fd: i32, saved: *mut u8, cap: usize) -> i32;
+    fn ocsh_term_restore(fd: i32, saved: *const u8) -> i32;
+    fn ocsh_isatty(fd: i32) -> i32;
+    fn ocsh_signal_ignore(sig: i32) -> i32;
+    fn ocsh_signal_default(sig: i32) -> i32;
+    fn ocsh_term_restore_install(seq: *const u8, len: usize) -> i32;
+    fn ocsh_term_restore_set_active(active: i32) -> i32;
+    fn ocsh_strerror(err: i32, buf: *mut u8, cap: usize) -> i32;
+}
+
+/// A failed shim call: the operation and the real errno (positive).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Error {
+    pub op: &'static str,
+    pub errno: i32,
+}
+
+impl Error {
+    pub fn message(&self) -> String {
+        let mut buf = [0u8; 128];
+        let rc = unsafe { ocsh_strerror(self.errno, buf.as_mut_ptr(), buf.len()) };
+        if rc != 0 {
+            return format!("{}: errno {}", self.op, self.errno);
+        }
+        let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+        format!(
+            "{}: {} (errno {})",
+            self.op,
+            String::from_utf8_lossy(&buf[..end]),
+            self.errno
+        )
+    }
+}
+
+fn check(op: &'static str, rc: i32) -> Result<(), Error> {
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(Error { op, errno: if rc < 0 { -rc } else { rc } })
+    }
+}
+
+fn cstrings(items: &[String], op: &'static str) -> Result<Vec<CString>, Error> {
+    let mut out = Vec::new();
+    for item in items {
+        match CString::new(item.as_str()) {
+            Ok(s) => out.push(s),
+            // Interior NUL: EINVAL, named, never silently truncated.
+            Err(_) => return Err(Error { op, errno: 22 }),
+        }
+    }
+    Ok(out)
+}
+
+fn ptr_array(items: &[CString]) -> Vec<*const c_char> {
+    let mut out: Vec<*const c_char> = items.iter().map(|s| s.as_c_str().as_ptr()).collect();
+    out.push(ptr::null());
+    out
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stdio {
+    Inherit,
+    Pipe,
+    Fd(RawFd),
+    Null,
+}
+
+impl Stdio {
+    fn mode_fd(&self) -> (i32, i32) {
+        match *self {
+            Stdio::Inherit => (OCSH_INHERIT, -1),
+            Stdio::Pipe => (OCSH_PIPE, -1),
+            Stdio::Fd(fd) => (OCSH_FD, fd),
+            Stdio::Null => (OCSH_NULL, -1),
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct SpawnOptions {
+    pub argv: Vec<String>,
+    /// None inherits environ; Some replaces it ("KEY=value" items).
+    pub env: Option<Vec<String>>,
+    pub cwd: Option<String>,
+    pub stdin: Stdio,
+    pub stdout: Stdio,
+    pub stderr: Stdio,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitStatus {
+    Exited(i32),
+    Signaled(i32),
+    Stopped(i32),
+    Continued,
+}
+
+#[derive(Drop)]
+pub struct Child {
+    pub pid: i32,
+    pub stdin: Option<RawFd>,
+    pub stdout: Option<RawFd>,
+    pub stderr: Option<RawFd>,
+}
+
+impl Child {
+    pub fn wait(&self) -> Result<ExitStatus, Error> {
+        wait_pid(self.pid, 0).map(|s| s.expect("blocking wait reaps"))
+    }
+
+    /// Ok(None) when the child has not changed state yet.
+    pub fn try_wait(&self) -> Result<Option<ExitStatus>, Error> {
+        wait_pid(self.pid, 1) // WNOHANG
+    }
+
+    pub fn kill(&self, sig: i32) -> Result<(), Error> {
+        kill_pid(self.pid, sig)
+    }
+}
+
+pub fn spawn(opts: &SpawnOptions) -> Result<Child, Error> {
+    let argv = cstrings(&opts.argv, "spawn argv")?;
+    let argv_ptrs = ptr_array(&argv);
+    let env_strings = match &opts.env {
+        Some(env) => Some(cstrings(env, "spawn env")?),
+        None => None,
+    };
+    let env_ptrs = env_strings.as_ref().map(|e| ptr_array(e));
+    let cwd_string = match &opts.cwd {
+        Some(cwd) => Some(
+            CString::new(cwd.as_str())
+                .map_err(|_| Error { op: "spawn cwd", errno: 22 })?,
+        ),
+        None => None,
+    };
+    let (in_mode, in_fd) = opts.stdin.mode_fd();
+    let (out_mode, out_fd) = opts.stdout.mode_fd();
+    let (err_mode, err_fd) = opts.stderr.mode_fd();
+    let mut pid: i32 = -1;
+    let mut parent_in: i32 = -1;
+    let mut parent_out: i32 = -1;
+    let mut parent_err: i32 = -1;
+    let rc = unsafe {
+        ocsh_spawn(
+            argv_ptrs.as_ptr(),
+            env_ptrs.as_ref().map_or(ptr::null(), |p| p.as_ptr()),
+            cwd_string
+                .as_ref()
+                .map_or(ptr::null(), |s| s.as_c_str().as_ptr()),
+            in_mode,
+            out_mode,
+            err_mode,
+            in_fd,
+            out_fd,
+            err_fd,
+            &mut pid,
+            &mut parent_in,
+            &mut parent_out,
+            &mut parent_err,
+        )
+    };
+    check("spawn", rc)?;
+    let some_fd = |fd: i32| if fd >= 0 { Some(fd) } else { None };
+    Ok(Child {
+        pid,
+        stdin: some_fd(parent_in),
+        stdout: some_fd(parent_out),
+        stderr: some_fd(parent_err),
+    })
+}
+
+pub fn wait_pid(pid: i32, options: i32) -> Result<Option<ExitStatus>, Error> {
+    let mut kind: i32 = -1;
+    let mut code: i32 = 0;
+    let rc = unsafe { ocsh_wait(pid, options, &mut kind, &mut code) };
+    check("waitpid", rc)?;
+    Ok(match kind {
+        -1 => None,
+        0 => Some(ExitStatus::Exited(code)),
+        1 => Some(ExitStatus::Signaled(code)),
+        2 => Some(ExitStatus::Stopped(code)),
+        _ => Some(ExitStatus::Continued),
+    })
+}
+
+pub fn kill_pid(pid: i32, sig: i32) -> Result<(), Error> {
+    check("kill", unsafe { ocsh_kill(pid, sig) })
+}
+
+pub fn pipe() -> Result<(RawFd, RawFd), Error> {
+    let mut read_fd: i32 = -1;
+    let mut write_fd: i32 = -1;
+    let rc = unsafe { ocsh_pipe(&mut read_fd, &mut write_fd) };
+    check("pipe", rc)?;
+    Ok((read_fd, write_fd))
+}
+
+pub fn dup2(old_fd: RawFd, new_fd: RawFd) -> Result<(), Error> {
+    check("dup2", unsafe { ocsh_dup2(old_fd, new_fd) })
+}
+
+pub fn close(fd: RawFd) -> Result<(), Error> {
+    check("close", unsafe { ocsh_close(fd) })
+}
+
+pub fn set_cloexec(fd: RawFd, on: bool) -> Result<(), Error> {
+    check("set_cloexec", unsafe { ocsh_set_cloexec(fd, on as i32) })
+}
+
+pub fn set_nonblock(fd: RawFd, on: bool) -> Result<(), Error> {
+    check("set_nonblock", unsafe { ocsh_set_nonblock(fd, on as i32) })
+}
+
+#[derive(Drop)]
+pub struct PtyChild {
+    pub pid: i32,
+    pub master: RawFd,
+}
+
+impl PtyChild {
+    pub fn wait(&self) -> Result<ExitStatus, Error> {
+        wait_pid(self.pid, 0).map(|s| s.expect("blocking wait reaps"))
+    }
+
+    pub fn kill(&self, sig: i32) -> Result<(), Error> {
+        kill_pid(self.pid, sig)
+    }
+
+    pub fn resize(&self, cols: i32, rows: i32) -> Result<(), Error> {
+        winsize_set(self.master, cols, rows)
+    }
+}
+
+/// forkpty spawn: controlling terminal, own session, winsize set
+/// before exec. Mirrors ocaml_pty_spawn in lib/pty_stubs.c.
+pub fn pty_spawn(
+    argv: &[String],
+    env: Option<&[String]>,
+    cwd: Option<&str>,
+    cols: i32,
+    rows: i32,
+) -> Result<PtyChild, Error> {
+    let argv_strings = cstrings(argv, "pty_spawn argv")?;
+    let argv_ptrs = ptr_array(&argv_strings);
+    let env_strings = match env {
+        Some(env) => Some(cstrings(env, "pty_spawn env")?),
+        None => None,
+    };
+    let env_ptrs = env_strings.as_ref().map(|e| ptr_array(e));
+    let cwd_string = match cwd {
+        Some(cwd) => Some(
+            CString::new(cwd).map_err(|_| Error { op: "pty_spawn cwd", errno: 22 })?,
+        ),
+        None => None,
+    };
+    let mut pid: i32 = -1;
+    let mut master: i32 = -1;
+    let rc = unsafe {
+        ocsh_pty_spawn(
+            argv_ptrs.as_ptr(),
+            env_ptrs.as_ref().map_or(ptr::null(), |p| p.as_ptr()),
+            cwd_string
+                .as_ref()
+                .map_or(ptr::null(), |s| s.as_c_str().as_ptr()),
+            cols,
+            rows,
+            &mut pid,
+            &mut master,
+        )
+    };
+    check("pty_spawn", rc)?;
+    Ok(PtyChild { pid, master })
+}
+
+pub fn pty_open(cols: i32, rows: i32) -> Result<(RawFd, RawFd), Error> {
+    let mut master: i32 = -1;
+    let mut slave: i32 = -1;
+    let rc = unsafe { ocsh_pty_open(&mut master, &mut slave, cols, rows) };
+    check("pty_open", rc)?;
+    Ok((master, slave))
+}
+
+pub fn winsize_set(fd: RawFd, cols: i32, rows: i32) -> Result<(), Error> {
+    check("winsize_set", unsafe { ocsh_winsize_set(fd, cols, rows) })
+}
+
+pub fn winsize_get(fd: RawFd) -> Result<(i32, i32), Error> {
+    let mut cols: i32 = 0;
+    let mut rows: i32 = 0;
+    let rc = unsafe { ocsh_winsize_get(fd, &mut cols, &mut rows) };
+    check("winsize_get", rc)?;
+    Ok((cols, rows))
+}
+
+/// Saved termios state (opaque bytes), restored verbatim.
+#[derive(Drop)]
+pub struct SavedTermios {
+    bytes: Vec<u8>,
+}
+
+/// Put fd into raw mode (cfmakeraw), returning the previous state.
+pub fn term_raw(fd: RawFd) -> Result<SavedTermios, Error> {
+    let size = unsafe { ocsh_termios_size() };
+    if size <= 0 {
+        return Err(Error { op: "termios_size", errno: 38 }); // ENOSYS
+    }
+    let mut bytes = vec![0u8; size as usize];
+    let rc = unsafe { ocsh_term_raw(fd, bytes.as_mut_ptr(), bytes.len()) };
+    check("term_raw", rc)?;
+    Ok(SavedTermios { bytes })
+}
+
+pub fn term_restore(fd: RawFd, saved: &SavedTermios) -> Result<(), Error> {
+    check("term_restore", unsafe {
+        ocsh_term_restore(fd, saved.bytes.as_ptr())
+    })
+}
+
+pub fn isatty(fd: RawFd) -> Result<bool, Error> {
+    let rc = unsafe { ocsh_isatty(fd) };
+    if rc >= 0 {
+        Ok(rc == 1)
+    } else {
+        Err(Error { op: "isatty", errno: -rc })
+    }
+}
+
+pub fn signal_ignore(sig: i32) -> Result<(), Error> {
+    check("signal_ignore", unsafe { ocsh_signal_ignore(sig) })
+}
+
+pub fn signal_default(sig: i32) -> Result<(), Error> {
+    check("signal_default", unsafe { ocsh_signal_default(sig) })
+}
+
+/// Arm the crash-safe terminal restore (lib/term_stubs.c shape):
+/// call before raw mode with the mode-release escape sequence,
+/// then set_active(true) while the TUI owns the terminal.
+pub fn term_restore_install(seq: &[u8]) -> Result<(), Error> {
+    check("term_restore_install", unsafe {
+        ocsh_term_restore_install(seq.as_ptr(), seq.len())
+    })
+}
+
+pub fn term_restore_set_active(active: bool) -> Result<(), Error> {
+    check("term_restore_set_active", unsafe {
+        ocsh_term_restore_set_active(active as i32)
+    })
+}

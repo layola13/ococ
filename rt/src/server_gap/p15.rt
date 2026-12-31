@@ -11,7 +11,7 @@ use super::*;
 // stays open.
 pub fn automation_watch_deliver(state: &mut State, id: String, update: AutomationWatchUpdate) -> RtValue {
 let mutex = automation_delivery_mutex(state, id); let _rt_guard1 = (
-             mutex).lock().unwrap(); 
+             mutex).lock(); 
   rt_protect(
              (std::sync::Arc::new(move |_rt_unit| { drop(_rt_guard1) })), 
     (std::sync::Arc::new(move |_rt_unit| { 
@@ -244,7 +244,7 @@ match automation_find(state, id) {
 
                       ((match generation { None => { true } 
                          Some(generation) => { let _rt_guard1 = (
-                                state.automation_mutex).lock().unwrap(); 
+                                state.automation_mutex).lock(); 
                                let current = 
 
                              (rt_hashtbl_find_opt(&(state.automation_watches), id) == Some(generation)); drop(_rt_guard1); 
@@ -315,8 +315,8 @@ let mut expired = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
                                ("updated", crate::json::Json::Number(((now).to_string())))])), 
 
                           (automation_set_next_due(item, None))))); 
-                             *expired.lock().unwrap() = rt_cons(id, (*expired.lock().unwrap()).clone()) }  } } }  } } })), (*((collection(state, "automation"))).lock().unwrap()).clone()); 
-  rt_list_rev((*expired.lock().unwrap()).clone())
+                             *expired.lock() = rt_cons(id, (*expired.lock()).clone()) }  } } }  } } })), (*((collection(state, "automation"))).lock()).clone()); 
+  rt_list_rev((*expired.lock()).clone())
 }
 
 pub fn automation_tick(state: &mut State, now: i64) -> RtValue {
@@ -350,7 +350,7 @@ if
          rt_list_sort((std::sync::Arc::new(move |a, b| { 
              rt_compare(
                (rt_option_bind((crate::json::find("nextDueAt", a)), crate::json::as_int)), 
-               (rt_option_bind((crate::json::find("nextDueAt", b)), crate::json::as_int))) })), rt_list_filter(eligible, (*automations.lock().unwrap()).clone())); 
+               (rt_option_bind((crate::json::find("nextDueAt", b)), crate::json::as_int))) })), rt_list_filter(eligible, (*automations.lock()).clone())); 
 
         let started = 
       rt_list_filter_map(
@@ -358,7 +358,7 @@ if
                 string_field(item, "id") { 
             None => { None } 
             Some(id) => { let _rt_guard1 = (
-                         state.automation_mutex).lock().unwrap(); 
+                         state.automation_mutex).lock(); 
                   let busy = 
 
                 (rt_hashtbl_mem(&(state.automation_manual), id) || rt_hashtbl_mem(&(state.automation_scheduled), id)); 
@@ -377,7 +377,7 @@ if
             (std::sync::Arc::new(move |_rt_unit| { 
               rt_protect(
                          (std::sync::Arc::new(move |_rt_unit| { let _rt_guard2 = (
-                             state.automation_mutex).lock().unwrap(); 
+                             state.automation_mutex).lock(); 
                   rt_hashtbl_remove(&(state.automation_scheduled), id); drop(_rt_guard2); 
                   // The next slot may be sooner than the loop's
 // wait, which was set before this run moved it.
@@ -430,7 +430,7 @@ let matching =
             (((string_field(trigger, "type") == Some("event")) && (string_field(trigger, "server") == Some(server))) && 
                                 (string_field(trigger, "event") == Some(event_name))) } 
           None => { false }  }) })), 
-      (*((collection(state, "automation"))).lock().unwrap()).clone()); 
+      (*((collection(state, "automation"))).lock()).clone()); 
 
   rt_list_filter_map(
     (std::sync::Arc::new(move |item| { match 
@@ -477,7 +477,7 @@ state.automation_session_agent = Some(hook)
 pub fn automation_active_items(state: &mut State) -> RtValue {
 rt_list_filter(
     (std::sync::Arc::new(move |item| { (string_field(item, "status") == Some("active")) })), 
-    (*((collection(state, "automation"))).lock().unwrap()).clone())
+    (*((collection(state, "automation"))).lock()).clone())
 }
 
 // Only an active timer has a due time.
@@ -512,7 +512,7 @@ let directories =
 // A run still in flight keeps leadership after its automation is
 // paused, so what it did is still recorded.
 pub fn automation_has_work(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
       let inflight = (rt_hashtbl_length(&(state.automation_inflight)) > 0); drop(_rt_guard1); 
 
            (inflight || automation_has_enabled_rows(state))
@@ -597,7 +597,7 @@ pub fn automation_reconcile_watches(state: &mut State, now: i64) -> RtValue {
       (automation_active_items(state))); 
 
       let ids = rt_list_filter_map((std::sync::Arc::new(move |item| { string_field(item, "id") })), active); let _rt_guard1 = (
-             state.automation_mutex).lock().unwrap(); 
+             state.automation_mutex).lock(); 
       let open_ids = 
     rt_hashtbl_fold((std::sync::Arc::new(move |id, _, acc| { rt_cons(id, acc) })), &(state.automation_watches), vec![]); drop(_rt_guard1); 
 
@@ -625,7 +625,7 @@ pub fn automation_reconcile_watches(state: &mut State, now: i64) -> RtValue {
 
                { let _rt_guard2 = (
 
-                       state.automation_mutex).lock().unwrap(); 
+                       state.automation_mutex).lock(); 
             state.automation_watch_generation = 
                                 (state.automation_watch_generation + 1); 
                 let generation = state.automation_watch_generation; 
@@ -635,7 +635,7 @@ pub fn automation_reconcile_watches(state: &mut State, now: i64) -> RtValue {
               (rt_thread_create(
                  (std::sync::Arc::new(move |_rt_unit| { 
                    { let _ = (automation_watch_open(generation, state, id)); }; let _rt_guard3 = (
-                              state.automation_mutex).lock().unwrap(); 
+                              state.automation_mutex).lock(); 
                    if 
 
                      (rt_hashtbl_find_opt(&(state.automation_watches), id) == Some(generation)) { 

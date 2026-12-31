@@ -1,0 +1,164 @@
+// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 4 of 4.
+
+use super::p01::*;
+
+/* Cancel: (method, path suffix) or Unsupported. provider is
+   the protocol key; host is the provider serving it (a gateway
+   host names itself in the Unsupported wording:
+   media-client.ts `${model.provider}/${model.api.name}`). */
+pub fn video_cancel_spec_host(
+    host: &str,
+    provider: &str,
+    id: &str,
+) -> Result<(String, String), AiError> {
+    match provider {
+        "google" => Ok((
+            "POST".to_string(),
+            format!("/interactions/{}/cancel", encode_job_id(id)),
+        )),
+        "byteplus" | "volcengine" => Ok((
+            "DELETE".to_string(),
+            format!("/contents/generations/tasks/{}", encode_job_id(id)),
+        )),
+        "minimax" => Ok((
+            "DELETE".to_string(),
+            format!("/v2/video_generation/{}", encode_job_id(id)),
+        )),
+        "xai" => Ok((
+            "DELETE".to_string(),
+            format!("/videos/{}", encode_job_id(id)),
+        )),
+        _ => unsupported(
+            "video.cancel",
+            &format!(
+                "{}/{}-video has no way to cancel a video generation",
+                host, provider
+            ),
+        ),
+    }
+}
+
+pub fn video_cancel_spec(
+    provider: &str,
+    id: &str,
+) -> Result<(String, String), AiError> {
+    video_cancel_spec_host(provider, provider, id)
+}
+
+// ---- Image jobs (image-job.test.ts) ----
+
+/* Every job call on an inline route fails Unsupported before
+   sending; queued routes (Interactions) start/status/result/cancel. */
+pub fn image_job_check(
+    route: &crate::provider_media::Route,
+    operation: &str,
+) -> Result<(), AiError> {
+    if route.queued {
+        Ok(())
+    } else {
+        unsupported(
+            &format!("image.{}", operation),
+            &format!("{} does not support image.{}", route.name, operation),
+        )
+    }
+}
+
+/* media-client.ts notQueued: start/status/result/cancel on an
+   inline or stream route fail Unsupported before sending. Speech
+   routes are all stream, so every speech job op lands here;
+   transcription only AssemblyAI is queued. */
+pub fn media_job_check(
+    modality: &str,
+    route: &crate::provider_media::Route,
+    operation: &str,
+) -> Result<(), AiError> {
+    if route.queued {
+        Ok(())
+    } else {
+        unsupported(
+            &format!("{}.{}", modality, operation),
+            &format!(
+                "{}/{} is not a queued route; use generate or stream",
+                route.provider, route.id
+            ),
+        )
+    }
+}
+
+pub fn interactions_job_path(id: &str) -> String {
+    format!("/interactions/{}", encode_job_id(id))
+}
+
+pub fn interactions_cancel_path(id: &str) -> String {
+    format!("{}/cancel", interactions_job_path(id))
+}
+
+// ---- Promise client lifecycle (promise.test.ts) ----
+
+#[derive(Clone, Drop)]
+pub struct PromiseClient {
+    pub disposed: std::sync::Arc<std::sync::Mutex<bool>>,
+    pub is_default: bool,
+}
+pub type promise_client = PromiseClient; // OCaml type name alias
+
+pub fn promise_client() -> PromiseClient {
+    PromiseClient {
+        disposed: std::sync::Arc::new(std::sync::Mutex::new(false)),
+        is_default: false,
+    }
+}
+
+pub fn default_promise_client() -> PromiseClient {
+    PromiseClient {
+        disposed: std::sync::Arc::new(std::sync::Mutex::new(false)),
+        is_default: true,
+    }
+}
+
+// The default client has no dispose to kill its shared runtime.
+pub fn promise_dispose(client: &PromiseClient) -> Result<(), AiError> {
+    if client.is_default {
+        Err(AiError {
+            tag: "InvalidRequest".to_string(),
+            operation: None,
+            message: "the default client cannot be disposed".to_string(),
+        })
+    } else {
+        *client.disposed.lock() = true;
+        Ok(())
+    }
+}
+
+pub fn promise_check(
+    client: &PromiseClient,
+    aborted: bool,
+    abort_reason: &str,
+) -> Result<(), AiError> {
+    if *client.disposed.lock() {
+        invalid("this AI client has been disposed")
+    } else if aborted {
+        Err(AiError {
+            tag: "Aborted".to_string(),
+            operation: None,
+            message: abort_reason.to_string(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+// ai.text rejects built requests / tools without sending.
+pub fn promise_text_input(
+    built_request: bool,
+    has_tools: bool,
+    has_tool_choice: bool,
+) -> Result<(), AiError> {
+    if built_request || has_tools || has_tool_choice {
+        invalid(
+            "ai.text takes a plain prompt; use ai.generate for tools or built requests",
+        )
+    } else {
+        Ok(())
+    }
+}

@@ -1,16 +1,13 @@
 pub type RtAny = String; // RT-TODO: placeholder type
 use super::*; // RT-TODO: cross-part names (split module)
-pub fn running_jobs(session_id: RtAny) {
-  mutex::lock jobs_mutex,
+pub fn running_jobs(session_id: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut running =
-    hashtbl::fold
-      (fun _ (job : Job) acc ->
-        if job.session_id = session_id && job.status = "running" {
-          { id = job.id; session_id; started_at = job.started_at } /*RT-TODO: cons ::*/ , acc
-        } else { acc)
-      jobs []
-  mutex::unlock jobs_mutex,
-  list_::sort (fun (a : JobInfo) b -> compare a.started_at b.started_at) running
+    crate::codemode_exec::rt_hashtbl_fold(fun(_,job : Job,acc) ->
+        if job.session_id == session_id && job.status == "running" {
+          JobInfo{ id: job.id, session_id, started_at: job.started_at } /*RT-TODO: cons ::*/ , acc
+        } else { acc,jobs,[],crate::codemode_exec::rt_mutex_unlock,jobs_mutex),
+  crate::codemode_exec::rt_list_sort(fun(a : JobInfo,b) -> crate::codemode_exec::rt_compare(a.started_at,b.started_at),running)
 
 /* Listed running scripts (job/list.ts + jobs-tab.tsx listedJobs):
    backgrounded only -- a foreground execute still blocking its
@@ -19,81 +16,75 @@ pub fn running_jobs(session_id: RtAny) {
 
 
 }}
-pub fn running_listed_jobs(session_id: RtAny) {
-  mutex::lock jobs_mutex,
+pub fn running_listed_jobs(session_id: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut running = 
-    hashtbl::fold
-      (fun _ (job : Job) acc ->
+    crate::codemode_exec::rt_hashtbl_fold(fun(_,job : Job,acc) ->
         if
-          job.session_id = session_id && job.status = "running"
+          job.session_id == session_id && job.status == "running"
           && job.backgrounded && *job.quiet_cancelled
         {
-          { id = job.id; session_id; started_at = job.started_at } /*RT-TODO: cons ::*/ , acc
-        } else { acc)
-      jobs []
-  mutex::unlock jobs_mutex,
-  list_::sort (fun (a : JobInfo) b -> compare a.started_at b.started_at) running
+          JobInfo{ id: job.id, session_id, started_at: job.started_at } /*RT-TODO: cons ::*/ , acc
+        } else { acc,jobs,[],crate::codemode_exec::rt_mutex_unlock,jobs_mutex),
+  crate::codemode_exec::rt_list_sort(fun(a : JobInfo,b) -> crate::codemode_exec::rt_compare(a.started_at,b.started_at),running)
 
 /* Claim a job's result inline; false when already claimed. */
 /* Every running job, for compaction_jobs outstanding lists. */
 
 
 }}
-pub fn all_running_jobs() {
-  mutex::lock jobs_mutex,
+pub fn all_running_jobs() -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut running = 
-    hashtbl::fold
-      (fun _ (job : Job) acc ->
-        if job.status = "running" {
-          { id = job.id; session_id = job.session_id;
-            started_at = job.started_at }
+    crate::codemode_exec::rt_hashtbl_fold(fun(_,job : Job,acc) ->
+        if job.status == "running" {
+          JobInfo{ id: job.id, session_id: job.session_id, started_at: job.started_at }
           /*RT-TODO: cons ::*/ , acc
-        } else { acc)
-      jobs []
-  mutex::unlock jobs_mutex,
-  list_::sort (fun (a : JobInfo) b -> compare a.started_at b.started_at) running
+        } else { acc,jobs,[],crate::codemode_exec::rt_mutex_unlock,jobs_mutex),
+  crate::codemode_exec::rt_list_sort(fun(a : JobInfo,b) -> crate::codemode_exec::rt_compare(a.started_at,b.started_at),running)
 
 
 
 }}
-pub fn claim_job(id: RtAny) {
-  mutex::lock jobs_mutex,
+pub fn claim_job(id: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut claimed = 
-    match hashtbl::find_opt jobs id {
-    Some(job) if *job.claimed => 
-        job.claimed <- true;
-        true
+    match crate::codemode_exec::rt_hashtbl_find_opt(jobs,id) {
+    Some((job)) if *job.claimed => 
+        job.claimed = true;
+        true,
     _ => false
-  mutex::unlock jobs_mutex,
+  crate::codemode_exec::rt_mutex_unlock(jobs_mutex),
   claimed
 
 
 
 }}
-pub fn job_status(id: RtAny) {
-  mutex::lock jobs_mutex,
+pub fn job_status(id: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut status = 
-    match hashtbl::find_opt jobs id {
-    Some(job) => Some(job).status
+    match crate::codemode_exec::rt_hashtbl_find_opt(jobs,id) {
+    Some((job)) => Some((job).status),
     None => None
-  mutex::unlock jobs_mutex,
+  crate::codemode_exec::rt_mutex_unlock(jobs_mutex),
   status
 
 
 
 }}
-pub fn job_files(id: RtAny) {
-  mutex::lock jobs_mutex,
+pub fn job_files(id: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut files = 
-    match hashtbl::find_opt jobs id {
-    Some(job) => diff_files job.diffs
+    match crate::codemode_exec::rt_hashtbl_find_opt(jobs,id) {
+    Some((job)) => diff_files(job.diffs),
     None => []
-  mutex::unlock jobs_mutex,
+  crate::codemode_exec::rt_mutex_unlock(jobs_mutex),
   files
 
 
 
 }}
+#[derive(Drop)]
 pub struct JobSnapshot {
     pub id: String,
     pub session_id: String,
@@ -104,53 +95,31 @@ pub struct JobSnapshot {
     pub body: Option<String>,
 
 }
-pub fn job_body(job: Job) {
+pub fn job_body(job: Job) -> RtAny /*RT-TODO: return type*/ {
   match job.outcome {
-  None => None
+  None => None,
   Some(outcome) => 
-      let calls = |tool_calls| {  };
-        list::map
-          (|c : tool_call_record|
-            { crate::codemode::tool = c.name; status = c.status; input = c.input })
-          tool_calls
-      Some
-        (match outcome {
-        Success { value; warnings; logs; tool_calls; _ } => 
-            crate::codemode::format_result /*~*/ok: true /*~*/value: (Some(value))
-              /*~*/error_message: "" /*~*/error_kind: "" /*~*/suggestions: []
-              /*~*/warnings: 
-                (list_::map (|w| (w.kind, w.message)) warnings)
-              logs (calls tool_calls)
-        Failure { error; logs; tool_calls; _ } => 
-            crate::codemode::format_result /*~*/ok: false /*~*/value: None
-              /*~*/error_message: error.message /*~*/error_kind: error.kind
-              /*~*/suggestions: error.suggestions /*~*/warnings: [] logs
-              (calls tool_calls))
+      let calls =,tool_calls, {  };
+        crate::codemode_exec::rt_list_map(,c : tool_call_record|
+            match { crate::codemode::tool == c.name; status = c.status; input = c.input },tool_calls,Some(match outcome {
+        Success { value, warnings, logs, tool_calls, _ } => 
+            crate::codemode::format_result(true,Some(value),"","",[],crate::codemode_exec::rt_list_map(,w, (w.kind, w.message),warnings),logs,calls(tool_calls))
+        Failure { error, logs, tool_calls, _ } => 
+            crate::codemode::format_result(false,None error.message,error.kind,error.suggestions,[],logs,calls(tool_calls))))
 
 /* All jobs for a session (wait/cancel background list). */
 
 
 }}}
-pub fn job_snapshots(session_id: RtAny) {
-  mutex::lock jobs_mutex,
+pub fn job_snapshots(session_id: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut snapshots = 
-    hashtbl::fold
-      (fun _ (job : Job) acc ->
-        if job.session_id = session_id && *job.quiet_cancelled {
-          {
-            id = job.id;
-            session_id;
-            status = job.status;
-            started_at = job.started_at;
-            completed_at = job.completed_at;
-            claimed = job.claimed;
-            body = job_body job;
-          }
+    crate::codemode_exec::rt_hashtbl_fold(fun(_,job : Job,acc) ->
+        if job.session_id == session_id && *job.quiet_cancelled {
+          JobSnapshot{ id: job.id, session_id, status: job.status, started_at: job.started_at, completed_at: job.completed_at, claimed: job.claimed, body: job_body(job) }
           /*RT-TODO: cons ::*/ , acc
-        } else { acc)
-      jobs []
-  mutex::unlock jobs_mutex,
-  list_::sort (fun (a : JobSnapshot) b -> compare a.started_at b.started_at) snapshots
+        } else { acc,jobs,[],crate::codemode_exec::rt_mutex_unlock,jobs_mutex),
+  crate::codemode_exec::rt_list_sort(fun(a : JobSnapshot,b) -> crate::codemode_exec::rt_compare(a.started_at,b.started_at),snapshots)
 
 /* job.list: every listed (backgrounded, unconsumed) job across
    sessions, oldest first. Suspended jobs keep only their resume
@@ -158,29 +127,18 @@ pub fn job_snapshots(session_id: RtAny) {
 
 
 }}
-pub fn all_job_snapshots() {
-  mutex::lock jobs_mutex,
+pub fn all_job_snapshots() -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut snapshots = 
-    hashtbl::fold
-      (fun _ (job : Job) acc ->
+    crate::codemode_exec::rt_hashtbl_fold(fun(_,job : Job,acc) ->
         if
           job.backgrounded && *job.claimed && *job.quiet_cancelled
           && job.status != "suspended"
         {
-          {
-            id = job.id;
-            session_id = job.session_id;
-            status = job.status;
-            started_at = job.started_at;
-            completed_at = job.completed_at;
-            claimed = job.claimed;
-            body = job_body job;
-          }
+          JobSnapshot{ id: job.id, session_id: job.session_id, status: job.status, started_at: job.started_at, completed_at: job.completed_at, claimed: job.claimed, body: job_body(job) }
           /*RT-TODO: cons ::*/ , acc
-        } else { acc)
-      jobs []
-  mutex::unlock jobs_mutex,
-  list_::sort (fun (a : JobSnapshot) b -> compare a.started_at b.started_at) snapshots
+        } else { acc,jobs,[],crate::codemode_exec::rt_mutex_unlock,jobs_mutex),
+  crate::codemode_exec::rt_list_sort(fun(a : JobSnapshot,b) -> crate::codemode_exec::rt_compare(a.started_at,b.started_at),snapshots)
 
 /* Job.cancel (243b76b9): a running job settles as cancelled;
    quiet sends no notice and drops it from job.list, non-quiet
@@ -192,85 +150,77 @@ pub fn all_job_snapshots() {
 
 
 }}
-pub fn cancel_job(quiet: Option<RtAny>, id: RtAny) {
+pub fn cancel_job(quiet: Option<RtAny>, id: String) -> RtAny /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(quiet = true) id =
-  mutex::lock jobs_mutex,
+  crate::codemode_exec::rt_mutex_lock(jobs_mutex),
   let mut cancelled_job = 
-    match hashtbl::find_opt jobs id {
-    Some(job) if job.status = "running" && *job.claimed => 
-        job.cancelled <- true;
-        job.quiet_cancelled <- quiet;
-        job.status <- "cancelled";
-        job.completed_at <- Some (unix::gettimeofday ());
-        if (not quiet) && *notice_handler != None { job.claimed <- true;
-        Some(job)
+    match crate::codemode_exec::rt_hashtbl_find_opt(jobs,id) {
+    Some((job)) if job.status == "running" && *job.claimed => 
+        job.cancelled = true;
+        job.quiet_cancelled = quiet;
+        job.status = "cancelled";
+        job.completed_at = Some((crate::codemode_exec::rt_unix_gettimeofday()));
+        if (! quiet) && *notice_handler != None { job.claimed = true;
+        Some((job))
     _ => None
-  pub mutex: :unlock jobs_mutex,
-  pub option: :iter notify_updated cancelled_job,
-  (match cancelled_job {
-   Some(job) if *quiet => (
-       match *notice_handler {
+  pub mutex: :unlock(jobs_mutex),
+  pub option: :iter(notify_updated,cancelled_job),
+  match (match cancelled_job {
+   Some((job)) if *quiet => (
+       match *notice_handler({
        Some(handler) => 
            (/*RT-TODO: try*/
-              handler /*~*/session_id: job.session_id /*~*/job_id: job.id
-                /*~*/status: "cancelled" /*~*/output: None /*~*/error: None
+              handler job.session_id job.id "cancelled" None None
             { // RT-TODO: with _ -> ())
        None => ())
    _ => ());
-  option::is_some cancelled_job
+  crate::codemode_exec::rt_option_is_some(cancelled_job)
 
 /* revert.ts stage / session delete: quiet-cancel every running
    background job of the session. The worker thread cannot be
    killed, but its repl commit is discarded by the epoch bump
    that follows (repl_forget), and no notice is delivered. */
 }
-}}}}}
-pub fn cancel_session_jobs(session_id: RtAny) {
-  pub mutex: :lock jobs_mutex,
-  let mut cancelled = ref [];
-  hashtbl::iter
-    (fun _ (job : job) ->
-      if job.session_id = session_id && job.status = "running" { {
-        job.cancelled <- true;
-        job.quiet_cancelled <- true;
-        job.status <- "cancelled";
-        job.completed_at <- Some (unix::gettimeofday ());
+})}}}}
+pub fn cancel_session_jobs(session_id: String) -> RtAny /*RT-TODO: return type*/ {
+  pub mutex: :lock(jobs_mutex),
+  let mut cancelled = crate::codemode_exec::rt_ref([]);
+  crate::codemode_exec::rt_hashtbl_iter(fun(_,job : job) ->
+      if job.session_id == session_id && job.status == "running" { {
+        job.cancelled = true;
+        job.quiet_cancelled = true;
+        job.status = "cancelled";
+        job.completed_at = Some(crate::codemode_exec::rt_unix_gettimeofday());
         cancelled = job /*RT-TODO: cons ::*/ , *cancelled
-      })
-    jobs;
-  pub mutex: :unlock jobs_mutex,
-  list::iter notify_updated *cancelled
+      },jobs);
+  pub mutex: :unlock(jobs_mutex),
+  crate::codemode_exec::rt_list_iter(notify_updated) *cancelled
 
 /* Blocks until the job settles (or timeout_ms passes) */
 }
 }
-pub fn wait_job(timeout_ms: Option<RtAny>, background_flag: Option<RtAny>, id: RtAny) {
+pub fn wait_job(timeout_ms: Option<i64>, background_flag: Option<RtAny>, id: String) -> RtAny /*RT-TODO: return type*/ {
   let mut deadline = 
-    option::map
-      (|timeout| unix::gettimeofday () + (float_of_int timeout / 1000.))
-      timeout_ms
+    crate::codemode_exec::rt_option_map(|timeout| crate::codemode_exec::rt_unix_gettimeofday() + (crate::codemode_exec::rt_float_of_int(timeout) / 1000.),timeout_ms)
   let loop = || {  };
-    pub mutex: :lock jobs_mutex,
+    pub mutex: :lock(jobs_mutex),
     let mut outcome = 
-      match hashtbl::find_opt jobs id {
-      Some(job) => job.outcome
+      match crate::codemode_exec::rt_hashtbl_find_opt(jobs,id) {
+      Some((job)) => job.outcome,
       None => None
-    let mut known = hashtbl::mem jobs id;
-    pub mutex: :unlock jobs_mutex,
+    let mut known = crate::codemode_exec::rt_hashtbl_mem(jobs,id);
+    pub mutex: :unlock(jobs_mutex),
     match outcome {
-    Some(outcome) => Some(outcome)
+    Some((outcome)) => Some((outcome)),
     None => 
-        if *known { None
-        } else { if
-          match background_flag with Some(flag) -> *flag | None -> false
-        { None
-        } else { if
+        if *known({ None }) else { if
+          match background_flag { Some(flag) => *flag, None => false
+        { None } else { if
           match deadline {
-          Some(deadline) => unix::gettimeofday () >= deadline
+          Some((deadline)) => crate::codemode_exec::rt_unix_gettimeofday() >= deadline,
           None => false
-        { None
-        } else { (
-          pub thread: :delay 0.01,
+        { None } else { (
+          pub thread: :delay(0.01),
           loop ())
   loop ()
 
@@ -280,139 +230,104 @@ pub fn wait_job(timeout_ms: Option<RtAny>, background_flag: Option<RtAny>, id: R
    standalone tools go to Other, namespace tools only via search)
    and render it for the model. */
 }
-}}}}}}
-pub fn catalog_inventory(entries: Vec<ToolEntry>, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Codemode.entry*/, list: RtAny) {
+}} }}}}}
+pub fn catalog_inventory(entries: Vec<ToolEntry>, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern crate::codemode::entry*/, list: RtAny) -> RtAny /*RT-TODO: return type*/ {
   let insert = |nodes, segments, tool, ns_desc| {  };
     match segments {
-    [] => nodes
-    [ name ] => 
+    [] => nodes([ name ]) => 
         nodes
         /*RT-TODO: list append @*/ + [
             crate::codemode::Tool
               {
                 pub crate: :codemode::name,
-                description = tool.description;
+                description == tool.description;
                 signature = tool.signature;
                 pinned = tool.pinned;
                 order = 0;
-              };
-          ]
-    | name /*RT-TODO: cons ::*/ , rest ->
+              },
+          ], name /*RT-TODO: cons ::*/ , rest =>
         let mut description = 
-          match ns_desc {
-          | d /*RT-TODO: cons ::*/ , _ when d != "" => Some(d)
+          match ns_desc { d /*RT-TODO: cons ::*/ , _ if d != "" => Some((d)),
           _ => None
         let mut go = match __arg { // RT-TODO: function
           [] => 
               [
                 crate::codemode::Namespace
-                  {
-                    name;
-                    description;
-                    tools =
-                      insert [] rest tool
-                        (match ns_desc with _ /*RT-TODO: cons ::*/ , tl -> tl | [] -> []);
-                  };
-              ]
-          | crate::codemode::Namespace ns /*RT-TODO: cons ::*/ , tail when ns.name = name ->
+                  { name, description, tools:
+                      insert([],rest,tool,match ns_desc { _ } , tl -> tl | [] -> []) },
+              ], crate::codemode::Namespace ns /*RT-TODO: cons ::*/ , tail if ns.name == name =>
               crate::codemode::Namespace
                 {
-                  ns { // RT-TODO: with
-                  description =
-                    (match ns.description {
-                    Some(_) => ns.description
+                  ns(ToolEntry)ToolEntry{ description:
+                    match (match ns.description {
+                    Some((_)) => ns.description,
                     None => description);
                   tools =
-                    insert ns.tools rest tool
-                      (match ns_desc with _ /*RT-TODO: cons ::*/ , tl -> tl | [] -> []);
-                }
-              /*RT-TODO: cons ::*/ , tail
-          | other /*RT-TODO: cons ::*/ , tail => other /*RT-TODO: cons ::*/ , go tail
-        go Vec<nodes>::fold_left
-    (fun nodes (tool : tool_entry) ->
-      insert nodes (String::split_on_char b'.' tool.path) tool
-        tool.namespace_description)
-    [] entries
-
-}
+                    insert(ns.tools,rest,tool,match ns_desc { _ } , tl => tl, [] => []);
+                } , tail
+          | other , tail => other , go(tail,go,Vec)<nodes>::fold_left(fun(nodes,tool : tool_entry) ->
+      insert(nodes,crate::codemode_exec::rt_string_split_on_char(b'.',&tool.path),tool,tool.namespace_description),[],entries) }
 }}}}}
-pub fn catalog_text(entries: RtAny) {
-  crate::codemode::render_catalog (crate::codemode::build_catalog (catalog_inventory entries))
+pub fn catalog_text(entries: Vec<(String, crate::json::Json)>) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode::render_catalog((crate::codemode::build_catalog(catalog_inventory(entries))))
 
 /* ---------- execute tool registration (tool.ts) ---------- */
 
 }
-pub fn tool_name() {
+pub fn tool_name() -> String /*RT-TODO: return type*/ {
     "execute"
 }
-pub fn tool_id() {
+pub fn tool_id() -> String /*RT-TODO: return type*/ {
     "opencode.tool.execute"
 
 /* The catalog is the core/codemode instructions entry
-   (Codemode.instructions_source), never part of the execute
+   (crate::codemode::instructions_source), never part of the execute
    description (codemode/tool.ts). [entries] is accepted for
    callers that already hold the inventory. */
 }
-pub fn definition(mode: Option<RtAny>, wait: Option<RtAny>, entries: Option<RtAny>) {
+pub fn definition(mode: Option<RtAny>, wait: Option<RtAny>, entries: Option<Vec<(String, crate::json::Json)>>) -> ToolCallRecord /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(mode = crate::codemode::plain_mode) ?(wait = false) ?entries:_ () : crate::tool_loop::definition =
-  {
-    name = tool_name;
-    id = tool_id;
-    description =
-      crate::codemode::execute_description_with_agents /*~*/agents: mode.agents
-        /*~*/full: mode.full
-        /*~*/repl: mode.repl wait;
-    codemode_description = None;
-    permission_action = "execute";
-    codemode = crate::tool_loop::Direct;
-    namespace = None;
-    leaf_name = tool_name;
-    idempotent = false;
-    pinned = false;
-    async_ = None;
-    native = None;
-    freeform = None;
-  }
+  ToolCallRecord{ name: tool_name, id: tool_id, description:
+      crate::codemode::execute_description_with_agents( mode.agentsfull: mode.fullrepl: mode.repl wait, codemode_description: None, permission_action: "execute", codemode: crate::tool_loop::Direct, namespace: None, leaf_name: tool_name, idempotent: false, pinned: false, async_: None, native: None, freeform: None }
 
 }
-pub fn input_schema(mode: Option<RtAny>) {
+pub fn input_schema(mode: Option<RtAny>) -> RtAny /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(mode = crate::codemode::plain_mode) () =
-  crate::message::Object
+  crate::message::Json::Object
     [
-      ("type", crate::message::String "object");
+      ("type", crate::message::Json::String("object")),
       ( "properties",
-        crate::message::Object
-          ([
+        crate::message::Json::Object(([
              ( "code",
-               crate::message::Object
+               crate::message::Json::Object
                  [
-                   ("type", crate::message::String "string");
+                   ("type", crate::message::Json::String "string"),
                    ( "description",
-                     crate::message::String
-                       "OCaml to run in the Code Mode runtime (confined OCaml subset; tool calls look like tools.ns.tool_name { field = value })." );
-                 ] );
+                     crate::message::Json::String
+                       "OCaml to run in the Code Mode runtime (confined OCaml subset; tool calls look like tools.ns.tool_name { field = value })." ),
+                 ] ),
            ]
           /*RT-TODO: list append @*/ +
           if mode.full {
             [
               ( "timeout",
-                crate::message::Object
+                crate::message::Json::Object
                   [
-                    ("type", crate::message::String "number");
+                    ("type", crate::message::Json::String "number"),
                     ( "description",
                       pub crate: :message::String crate::codemode::full_input_timeout_description ),
-                  ] );
+                  ] ),
               ( "background",
-                crate::message::Object
+                crate::message::Json::Object
                   [
-                    ("type", crate::message::String "boolean");
+                    ("type", crate::message::Json::String "boolean"),
                     ( "description",
-                      crate::message::String
+                      crate::message::Json::String
                         pub crate: :codemode::full_input_background_description ),
-                  ] );
+                  ] ),
             ]
-          } else { []) );
-      ("required", crate::message::Array [ crate::message::String "code" ]);
+          } else { [])) );
+      ("required", crate::message::Json::Array([ crate::message::Json::String "code" ]));
     ]
 
 /* Default tool handler over Tool_loop's registry: inner calls run
@@ -424,30 +339,26 @@ pub fn input_schema(mode: Option<RtAny>) {
 /* JSON-schema property surgery for the shell Code Mode variants. */
 }
 }
-pub fn schema_properties(schema: RtAny) {
+pub fn schema_properties(schema: RtAny) -> RtAny /*RT-TODO: return type*/ {
   match schema {
-  crate::message::Object(fields) => (
-      Vec<match>::assoc_opt "properties" fields {
-      Some (crate::message::Object(properties)) => properties
-      _ => [])
+  crate::message::Json::Object((fields)) => (
+      match crate::codemode_exec::rt_list_assoc_opt("properties",fields) {
+      Some((crate::message::Json::Object(properties))) => properties, _ => []),
   _ => []
 
 }
 }}
-pub fn schema_with_properties(schema: RtAny, properties: RtAny) {
+pub fn schema_with_properties(schema: RtAny, properties: RtAny) -> RtAny /*RT-TODO: return type*/ {
   match schema {
-  crate::message::Object(fields) => 
-      crate::message::Object
-        (list::map
-           (fun (key, value) ->
-             if key = "properties" { (key, crate::message::Object(properties))
-             } else { (key, value))
-           fields)
+  crate::message::Json::Object((fields)) => 
+      crate::message::Json::Object((crate::codemode_exec::rt_list_map(fun(key, value) =>
+             if key = "properties" { (key, crate::message::Json::Object(properties))
+             } else { (key, value),fields)))
   other => other
 
 }
 }}
-pub fn registry_entries(mode: Option<RtAny>, input_schemas: Option<RtAny>, output_schemas: Option<RtAny>, gates: Option<RtAny>, artifact_description: Option<RtAny>, image: Option<RtAny>, video: Option<RtAny>, machines: Option<RtAny>, decision: Option<RtAny>, hidden: Option<RtAny>, denied_actions: Option<RtAny>, extra_entries: Option<RtAny>, subagent_join: Option<RtAny>, codemode_shell_timeout: Option<RtAny>, shell_name: Option<RtAny>, local: Option<RtAny>, local_id: Option<RtAny>) {
+pub fn registry_entries(mode: Option<RtAny>, input_schemas: Option<RtAny>, output_schemas: Option<RtAny>, gates: Option<RtAny>, artifact_description: Option<RtAny>, image: Option<RtAny>, video: Option<RtAny>, machines: Option<RtAny>, decision: Option<RtAny>, hidden: Option<RtAny>, denied_actions: Option<RtAny>, extra_entries: Option<RtAny>, subagent_join: Option<RtAny>, codemode_shell_timeout: Option<RtAny>, shell_name: Option<RtAny>, local: Option<RtAny>, local_id: Option<RtAny>) -> RtAny /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(mode = crate::codemode::plain_mode) ?(input_schemas = []) ?(output_schemas) ?(gates) ?artifact_description ?(image) ?(video) ?(machines) ?(decision) ?(hidden) ?(denied_actions) ?(extra_entries) ?(subagent_join) ?(codemode_shell_timeout) ?shell_name ?(local) ?(local_id) () =
   /* shell.ts Code Mode registration: input drops background (and
      timeout unless codemode_shell_timeout, which re-describes it);
@@ -455,23 +366,20 @@ pub fn registry_entries(mode: Option<RtAny>, input_schemas: Option<RtAny>, outpu
      shellID/pid unless persistent can background it. */
   let shell_input = |schema| {  };
     let mut properties = 
-      schema_properties schema
-      /*RT-TODO: pipe |>*/ list::filter (fun (name, _) ->
+      schema_properties(schema,crate::codemode_exec::rt_list_filter,fun(name, _) ->
              name != "background"
              && (codemode_shell_timeout || name != "timeout")
-             && name != "persistent")
-      /*RT-TODO: pipe |>*/ list::map (fun (name, value) ->
-             if name = "timeout" {
+             && name != "persistent",crate::codemode_exec::rt_list_map,fun(name, value) ->
+             if name == "timeout" {
                ( name,
-                 crate::message::Object
+                 crate::message::Json::Object
                    [
-                     ("type", crate::message::String "integer");
-                     ("minimum", crate::message::Int 0);
+                     ("type", crate::message::Json::String "integer"),
+                     ("minimum", crate::message::Json::Int 0),
                      ( "description",
-                       crate::message::String
-                         (format!
-                            "Stops the command and throws after this many milliseconds (default %d, max %d)."
-                            crate::tool_bash::codemode_timeout_ms
+                       crate::message::Json::String
+                         (format!(
+                            "Stops the command and throws after this many milliseconds (default {}, max {}).",crate::tool_bash::codemode_timeout_ms)
                             pub crate: :tool_bash::codemode_max_timeout_ms) ),
                    ] )
              } else { (name, value))
@@ -480,29 +388,18 @@ pub fn registry_entries(mode: Option<RtAny>, input_schemas: Option<RtAny>, outpu
         properties
         /*RT-TODO: list append @*/ + [
             ( "persistent",
-              crate::message::Object
-                [
-                  ("type", crate::message::String "boolean");
+              crate::message::Json::Object([
+                  ("type", crate::message::Json::String "boolean"),
                   ( "description",
                     pub crate: :message::String crate::tool_bash::persistent_marker ),
-                ] );
+                ]) ),
           ]
-      } else { properties
-    schema_with_properties schema properties
+      } else { properties(schema_with_properties,schema,properties)
   let shell_output = |schema| {  };
-    if subagent_join { schema
-    } else {
-      schema_with_properties schema
-        (list::filter
-           (fun (name, _) -> name != "shellID" && name != "pid")
-           (schema_properties schema))
-  /* tool.ts snapshot: hidden tools and whole-tool permission-denied
-     actions never enter the Code Mode inventory, so they appear in
-     neither the catalog instructions nor the runtime search. */
-  (list::filter
-    (fun (d : crate::tool_loop::definition) ->
-      (!(list::mem d.name hidden))
-      && (!(list::mem d.permission_action denied_actions))
+    if subagent_join { schema } else {
+      schema_with_properties(schema,crate::codemode_exec::rt_list_filter(fun(name, _) -> name != "shellID" && name != "pid",schema_properties(schema)),crate::codemode_exec::rt_list_filter(fun(d : crate::tool_loop::definition) ->
+      (!(crate::codemode_exec::rt_list_mem(d.name,hidden)))
+      && (!(crate::codemode_exec::rt_list_mem(d.permission_action,denied_actions)))
       &&
       (match d.codemode {
       crate::tool_loop::Direct => false
@@ -513,61 +410,36 @@ pub fn registry_entries(mode: Option<RtAny>, input_schemas: Option<RtAny>, outpu
       && (d.name != "cd" || machines)
       && (d.name != "classify" || decision)
       &&
-      match crate::tool_namespace::find_effective d.name {
+      match crate::tool_namespace::find_effective(d.name) {
       Some(definition) => 
-          crate::tool_namespace::enabled local local_id gates definition
-      None => true)
-    crate::tool_loop::registry
-  /*RT-TODO: pipe |>*/ list::map
-    (fun (d : crate::tool_loop::definition) ->
-      entry /*~*/path: (crate::tool_loop::qualified_path d)
-        /*~*/description: 
-          (if d.name = "shell" {
-             crate::tool_bash::codemode_description
-               /*~*/shell: 
-                 (option::value shell_name
-                    /*~*/default: 
-                      (crate::platform::shell::name (crate::tool_bash::select_shell ())))
-               /*~*/timeout: codemode_shell_timeout
-               /*~*/persistent: subagent_join ()
+          crate::tool_namespace::enabled(local,local_id,gates,definition),
+      None => true,crate::tool_loop::registry,crate::codemode_exec::rt_list_map,fun(d : crate::tool_loop::definition) =>
+      entry(crate::tool_loop::qualified_path(d),if d.name == "shell" {
+             crate::tool_bash::codemode_description(crate::codemode_exec::rt_option_value(shell_name,crate::platform::shell::name (crate::tool_bash::select_shell ())),codemode_shell_timeout,subagent_join,)
            } else { if d.name = "opencode_artifact_create" {
-             option::value artifact_description /*~*/default: d.description
+             crate::codemode_exec::rt_option_value(artifact_description,d.description)
            } else {
-             option::value d.codemode_description /*~*/default: d.description)
-        /*~*/namespace_description: 
-          (match d.namespace {
+             match crate::codemode_exec::rt_option_value(d.codemode_description,d.description),match d.namespace {
           Some(namespace) => 
-              list::filter_map
-                (fun (name, description) ->
+              crate::codemode_exec::rt_list_filter_map,
+                (fun(name, description) =>
                   if
                     name = namespace
-                    || String::starts_with /*~*/prefix: (name + ".") namespace
+                    || String::starts_with(name + ".",namespace)
                   { Some(description)
                   } else { None)
                 crate::tool_namespace::namespace_descriptions
-          None => [])
-        /*~*/freeform: (d.name = "patch")
-        /*?*/input_schema: 
-          (option::map
-             (|schema|
-               if d.name = "shell" { shell_input schema } else { schema)
-             (list::assoc_opt d.name input_schemas))
-        /*?*/output_schema: 
-          (option::map
-             (|schema|
-               if d.name = "shell" { shell_output schema } else { schema)
-             (list::assoc_opt d.name output_schemas))
-        /*~*/pinned: d.pinned ())) /*RT-TODO: list append @*/ + extra_entries
+          None => [],d.name == "patch",crate::codemode_exec::rt_option_map(|schema|
+               if d.name == "shell" { shell_input(schema) } else { schema,crate::codemode_exec::rt_list_assoc_opt(d.name,input_schemas)),crate::codemode_exec::rt_option_map(|schema|
+               if d.name == "shell" { shell_output(schema) } else { schema,crate::codemode_exec::rt_list_assoc_opt(d.name,output_schemas)),d.pinned,))) /*RT-TODO: list append @*/ + extra_entries
 
 /* Entries from arbitrary tool schemas (MCP/plugin tools):
    (path, description, input schema, output schema, freeform) */
 }
 }}}}}}}}}}}
-pub fn entries_of_schemas(tools: RtAny) {
-  list::map
-    (fun (path, description, input_schema, output_schema, freeform) ->
-      entry path description freeform input_schema ?output_schema ())
-    tools
+pub fn entries_of_schemas(tools: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_list_map(fun(path, description, input_schema, output_schema, freeform) ->
+      entry(path,description,freeform,input_schema,output_schema,),tools)
 
 /* ---------- durable shell phases (tool/plugin/shell.ts) ----------
 
@@ -579,80 +451,72 @@ pub fn entries_of_schemas(tools: RtAny) {
    shell ID, still running or already exited; [cancel] stops it on
    a real interrupt, never on suspend. */
 }
-pub fn codemode_shell_timeout_ms() {
+pub fn codemode_shell_timeout_ms() -> i64 /*RT-TODO: return type*/ {
     10 * 60 * 1000
 }
-pub fn codemode_shell_max_timeout_ms() {
+pub fn codemode_shell_max_timeout_ms() -> i64 /*RT-TODO: return type*/ {
     2 * 60 * 60 * 1000
 
 }
-pub fn shell_durable_phases(registry: RtAny, authorize: RtAny, cwd: RtAny, session_id: Option<RtAny>, codemode_timeout: Option<RtAny>, subagent_join: Option<RtAny>, automation: Option<RtAny>, shell: Option<RtAny>, max_lines: Option<RtAny>, max_bytes: Option<RtAny>, extra_env: Option<RtAny>) {
+pub fn shell_durable_phases(registry: RtAny, authorize: RtAny, cwd: RtAny, session_id: Option<String>, codemode_timeout: Option<RtAny>, subagent_join: Option<RtAny>, automation: Option<RtAny>, shell: Option<RtAny>, max_lines: Option<RtAny>, max_bytes: Option<RtAny>, extra_env: Option<RtAny>) -> RtAny /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(codemode_timeout = false) ?(subagent_join) ?(automation) ?shell ?max_lines ?max_bytes ?(extra_env) () : durable_phases =
   let output_json = |info, running, background| {  };
     let mut raw = 
       match
-        crate::shell_registry::output registry info.id /*~*/cursor: (Some(0))
-          /*~*/limit: (Some (16 * 1024 * 1024))
+        crate::shell_registry::output(registry,info.id, (Some((0))) (Some((16 * 1024 * 1024)))
       { // RT-TODO: with
       Some(json) => (
-          match crate::json::find "output" json {
-          Some (crate::json::String(text)) => text
-          _ => "")
+          match crate::json::find("output",json) {
+          Some((crate::json::Json::String(text))) => text, _ => ""),
       None => ""
-    let text = |__arg0, truncated| {  };
-      if running && background {
+    let text =,__arg0, truncated, {  };
+      if running && background({
         /* backgroundResult: the notice, output streams to file. */
-        ( String::concat "\n"
-            ([
-               format!
-                 "Command moved to the background (shell ID: %s)." info.id;
+        ( crate::codemode_exec::rt_string_concat("\n",[
+               format!(
+                 "Command moved to the background (shell ID: {}).",info.id),
              ]
-            /*RT-TODO: list append @*/ + (match info.pid {
-               Some(pid) => [ format! "PID: %d" pid ]
+            match /*RT-TODO: list append @*/ + (match info.pid {
+               Some(pid) => [ format!( "PID: {}",pid) ],
                None => [])
-            /*RT-TODO: list append @*/ + [ format! "Output is streaming to: %s" info.file ]),
+            /*RT-TODO: list append @*/ + [ format!( "Output is streaming to: {}",info.file) ]),
           false )
       } else { if running { (raw, false)
       } else {
-        crate::tool_bash::truncate_output ?max_lines ?max_bytes
-          /*~*/full_output_path: info.file raw
-    ( crate::message::Object
-        ((if background { [ ("shellID", crate::message::String info.id) ]
+        crate::tool_bash::truncate_output(max_lines,max_bytes, info.file raw
+    ( crate::message::Json::Object
+        ((if background { [ ("shellID", crate::message::Json::String info.id) ]
           } else { [])
         /*RT-TODO: list append @*/ + [
             ( "exitCode",
               match info.exit {
-              Some(code) => crate::message::Int code
-              None => crate::message::Null );
+              Some(code) => crate::message::Json::Int code,
+              None => crate::message::Json::Null );
           ]
-        /*RT-TODO: list append @*/ + (match info.signal {
-           Some(signal) => [ ("signal", crate::message::String(signal)) ]
+        match /*RT-TODO: list append @*/ + (match info.signal {
+           Some(signal) => [ ("signal", crate::message::Json::String(signal)) ],
            None => [])
-        /*RT-TODO: list append @*/ + (match info.killed {
-           Some(killed) => [ ("killed", crate::message::String(killed)) ]
+        match /*RT-TODO: list append @*/ + (match info.killed {
+           Some(killed) => [ ("killed", crate::message::Json::String(killed)) ],
            None => [])
-        /*RT-TODO: list append @*/ + [ ("truncated", crate::message::Bool(truncated)) ]
-        /*RT-TODO: list append @*/ + (if truncated || running {
-             [ ("fullOutputPath", crate::message::String info.file) ]
-           } else { [])
+        /*RT-TODO: list append @*/ + [ ("truncated", crate::message::Json::Bool(truncated)) ]
+        /*RT-TODO: list append @*/ + (if truncated || running({
+             [ ("fullOutputPath", crate::message::Json::String info.file) ]
+           }) else { [])
         /*RT-TODO: list append @*/ + (match (background, info.pid) {
-           true, Some(pid) => [ ("pid", crate::message::Int(pid)) ]
+           true, Some(pid) => [ ("pid", crate::message::Json::Int(pid)) ],
            _ => [])
         /*RT-TODO: list append @*/ + [
             ( "wallTimeSeconds",
-              crate::message::Float
-                (float_of_int
-                   (option::value info.completed
-                      /*~*/default: (crate::pty::now_ms ())
-                   - info.started)
-                / 1000.) );
-            ("output", crate::message::String(text));
+              crate::message::Json::Float
+                (crate::codemode_exec::rt_float_of_int(crate::codemode_exec::rt_option_value(info.completed,crate::pty::now_ms(),- info.started))
+                / 1000.) ),
+            ("output", crate::message::Json::String(text)),
           ]),
       text,
       truncated )
-  let timed_out_message = |command, timeout, output, full_output_path| {  };
-    crate::tool_bash::timed_out_message command timeout output full_output_path
-      /*~*/capped: codemode_timeout
+  let timed_out_message =,command, timeout, output, full_output_path, {  };
+    crate::tool_bash::timed_out_message(command,timeout,output,full_output_path, codemode_timeout
   /* shell.ts startJob: every non-automation codemode shell
      registers its job at start (id = shellID, title = command,
      recovery kind shell, persistent marker when persistent).
@@ -663,290 +527,206 @@ pub fn shell_durable_phases(registry: RtAny, authorize: RtAny, cwd: RtAny, sessi
      does not) until something backgrounds it. Idempotent:
      resume/reattach calls this again and must not replace the
      live job (a second watch thread would double-deliver). */
-  let ensure_shell_job = |persistent, info| {  };
+  let ensure_shell_job =,persistent, info| {  };
     match session_id {
     Some(session_id)
-      when crate::background_jobs::find session_id info.id = None ->
-        let mut notice_metadata = ref [];
-        crate::background_jobs::watch
-          (crate::background_jobs::register session_id notice_metadata
-             /*~*/kind: crate::background_jobs::Shell /*~*/id: info.id persistent
-             /*~*/backgrounded: persistent
-             /*?*/notification_id: 
-               (if persistent {
-                  crate::job_recovery::shell_notification_id info.id
-                } else { None)
-             /*~*/recovery: 
-               (crate::job_recovery::shell_recovery_json
-                  {
-                    pub crate: :job_recovery::shell_session_id = session_id,
-                    shell_id = info.id;
+      if crate::background_jobs::find(session_id,info.id) == None =>
+        let mut notice_metadata = crate::codemode_exec::rt_ref([]);
+        crate::background_jobs::watch(crate::background_jobs::register(session_id,notice_metadata,crate::background_jobs::Shell info.id,persistent,persistent,if persistent {
+                  crate::job_recovery::shell_notification_id(info.id)
+                } else { None,crate::job_recovery::shell_recovery_json({
+                    pub crate: :job_recovery::shell_session_id == session_id,
+                    shell_id == info.id;
                     command = info.command;
                     persistent;
-                  })
-             /*~*/command: info.command /*~*/path: info.file
-             /*~*/cancel: (||
-               let mut _ = (crate::shell_registry::stop registry info.id "killed");
-               let mut _ = (crate::shell_registry::release registry info.id))
-             /*~*/poll: (||
-               match crate::shell_registry::get registry info.id {
+                  }),info.command) info.file (||
+               let mut _ = (crate::shell_registry::stop(registry,info.id,"killed"));
+               let mut _ = (crate::shell_registry::release(registry,info.id))) (||
+               match crate::shell_registry::get(registry,info.id) {
                Some(current) if current.status != "running" => 
-                   let _json = |__arg0, __arg1, truncated| {  };
-                     output_json current /*~*/running: false /*~*/background: true
+                   let _json =,__arg0, __arg1, truncated, {  };
+                     output_json(current,false,true)
                    let mut output = 
-                     {
-                       output = text;
-                       truncated;
-                       exit = current.exit;
-                       signal = current.signal;
-                       timeout = current.status = "timeout";
-                       killed = current.killed;
-                     }
+                     AskInput{ output: text, truncated, crate::codemode_exec::rt_exit: current.exit, signal: current.signal, timeout: current.status == "timeout", killed: current.killed }
                    notice_metadata =
-                     crate::shell_result::metadata output
-                     /*RT-TODO: list append @*/ + crate::shell_result::background_metadata output;
-                   Some (crate::background_jobs::Completed, text)
-               _ => None)
+                     crate::shell_result::metadata(output)
+                     /*RT-TODO: list append @*/ + crate::shell_result::background_metadata(output);,
+                   Some(crate::background_jobs::Completed, text)
+               _ => None),
              ())
     _ => ()
-  {
-    start =
-      (fun key input ->
-        let mut command = string_field input "command";
+  DurablePhases{ start:
+      (|key, input|
+        let mut command = string_field(input,"command");
         let mut workdir = 
-          match field_of input "workdir" {
-          Some (crate::message::String(dir)) => Some(dir)
+          match field_of(input,"workdir") {
+          Some(crate::message::Json::String(dir)) => Some(dir),
           _ => None
         let mut requested = 
-          match field_of input "timeout" {
-          Some (crate::message::Int(n)) => Some(n)
-          Some (crate::message::Float(f)) => Some (int_of_float f)
+          match field_of(input,"timeout") {
+          Some(crate::message::Json::Int(n)) => Some(n)
+          Some (crate::message::Json::Float(f)) => Some(crate::codemode_exec::rt_int_of_float(f)),
           _ => None
-        /* Code Mode has no background parameter: a stray one is
-           not honored. Persistent (subagent_join) implies it. */
         let mut persistent = 
           subagent_join
-          && (match field_of input "persistent" {
-              Some (crate::message::Bool(b)) => b
-              _ => false)
+          match && (match field_of(input,"persistent") {
+              Some(crate::message::Json::Bool(b)) => b, _ => false)
         let mut background = persistent;
         let mut tool_input = 
           { command; workdir; timeout = requested; background = Some(background) }
-        let mut authorize_all = match __arg { // RT-TODO: function
-          [] => Ok ()
-          | request /*RT-TODO: cons ::*/ , rest => (
-              match authorize request {
-              Ok () => authorize_all rest
-              Error _ as error => error)
-        if subagent_join && automation && persistent {
+        let mut authorize_all = match __arg {
+          [] => Ok(), request , rest => (
+              match authorize(request) {
+              Ok() => authorize_all(rest,Error _) as error => error)
+        if subagent_join && automation && persistent({
           Error
-            (diagnostic "ToolFailure"
-               crate::tool_bash::persistent_automation_error)
-        } else {
-        match authorize_all (crate::tool_bash::permission_requests cwd tool_input) {
-        Error message => Error (diagnostic "ToolFailure" message)
-        Ok () => 
-            /* A Code Mode command's timeout stops it; only the
-               script's own timeout moves it to the background.
-               Persistent shells have no timeout. */
+            (diagnostic("ToolFailure",crate::tool_bash::persistent_automation_error))
+        }) else {
+        match authorize_all(crate::tool_bash::permission_requests(cwd,tool_input)) {
+        Error message => Error (diagnostic("ToolFailure",message)),
+        Ok() =>
             let mut timeout = 
               if persistent { 0
               } else { if codemode_timeout {
-                min
-                  (match requested {
-                  Some(t) if t > 0 => t
-                  _ => codemode_shell_timeout_ms)
-                  codemode_shell_max_timeout_ms
-              } else { option::value requested /*~*/default: 0
+                match crate::codemode_exec::rt_min(match requested {
+                  Some(t) if t > 0 => t, _ => codemode_shell_timeout_ms,codemode_shell_max_timeout_ms)
+              } else { crate::codemode_exec::rt_option_value( 0
             let mut resolved_workdir = 
-              crate::tool_bash::resolve cwd (option::value workdir /*~*/default: cwd)
-            if !(sys::file_exists resolved_workdir) {
+              crate::tool_bash::resolve(cwd,crate::codemode_exec::rt_option_value( cwd)
+            if !(crate::codemode_exec::rt_sys_file_exists(&resolved_workdir)) {
               Error
-                (diagnostic "ToolFailure"
-                   (format! "Working directory does not exist: %s"
-                      resolved_workdir))
-            } else { if !(sys::is_directory resolved_workdir) {
+                (diagnostic("ToolFailure",format!( "Working directory does not exist: {}",resolved_workdir)))
+            } else { if !(crate::codemode_exec::rt_sys_is_directory(&resolved_workdir)) {
               Error
-                (diagnostic "ToolFailure"
-                   (format!
-                      "Working directory is not a directory: %s"
-                      resolved_workdir))
+                (diagnostic("ToolFailure",format!(
+                      "Working directory is not a directory: {}",resolved_workdir)))
             } else {
             (match
-               crate::shell_registry::create ?shell
-                 /*~*/env: 
-                   (crate::tool_bash::shell_environment ?session_id extra_env ())
-                 registry
+               crate::shell_registry::create( 
+                   (crate::tool_bash::shell_environment(session_id,extra_env,)),registry)
                  {
                    command;
                    cwd = Some(resolved_workdir);
                    timeout_ms = Some(timeout);
                    metadata =
-                     crate::json::Object
+                     crate::json::Json::Object
                        ([
-                          ("callID", crate::json::String(key));
-                        ]
-                       /*RT-TODO: list append @*/ + (match session_id {
-                          Some(id) => [ ("sessionID", crate::json::String(id)) ]
-                          None => [])
-                       /*RT-TODO: list append @*/ + (if background {
-                            [ ("background", crate::json::Bool(true)) ]
-                          } else { [])
-                       /*RT-TODO: list append @*/ +
+                          ("callID", crate::json::Json::String(key)),
+                        match ] + (match session_id {
+                          Some(id) => [ ("sessionID", crate::json::Json::String(id)) ],
+                          None => []) + (if background {
+                            [ ("background", crate::json::Json::Bool(true)) ]
+                          } else { []) +
                        if persistent {
-                         [ ("persistent", crate::json::Bool(true)) ]
+                         [ ("persistent", crate::json::Json::Bool(true)) ]
                        } else { []);
                  }
-             { // RT-TODO: with
+             match {
             Error message => 
                 Error
-                  (diagnostic "ToolFailure"
-                     ("Unable to execute command: " + command + ": " + message))
+                  (diagnostic("ToolFailure",format!("{}{}", "Unable to execute command: ", command) + format!("{}{}", ": ", message))),
             Ok(info) => 
-                if *automation {
-                  ensure_shell_job persistent info;
-                Ok
-                  (crate::message::Object
+                if *automation({
+                  ensure_shell_job(persistent,info);
+                Ok(crate::message::Json::Object
                      [
-                       ("shellID", crate::message::String info.id);
-                       ("command", crate::message::String(command));
-                       ("timeout", crate::message::Int(timeout));
-                       ("background", crate::message::Bool(background));
-                       ("persistent", crate::message::Bool(persistent));
-                       ("automation", crate::message::Bool(automation));
-                       ("timeoutBackgrounds", crate::message::Bool(false));
+                       ("shellID", crate::message::Json::String info.id),
+                       ("command", crate::message::Json::String(command)),
+                       ("timeout", crate::message::Json::Int(timeout)),
+                       ("background", crate::message::Json::Bool(background)),
+                       ("persistent", crate::message::Json::Bool(persistent)),
+                       ("automation", crate::message::Json::Bool(automation)),
+                       ("timeoutBackgrounds", crate::message::Json::Bool(false)),
                      ])));
     wait =
-      (fun /*~*/key: RtAny data ->
-        match field_of data "shellID" {
-        None | Some(crate::message::Null) => 
+      (|, key, :, RtAny data|
+        match field_of(data,"shellID") {
+        None | Some(crate::message::Json::Null) => 
             Error
-              (diagnostic "ToolFailure"
-                 "The durable shell call has no shell ID.")
-        Some (crate::message::String(id)) => 
+              (diagnostic("ToolFailure","The durable shell call has no shell ID."))
+        Some (crate::message::Json::String(id)) => 
             if
-              String::length id <= 3
-              || String::sub id 0 3 != "sh_"
+              crate::codemode_exec::rt_string_length(&id) <= 3
+              || crate::codemode_exec::rt_string_sub(&id,0,3) != "sh_"
             {
               Error
-                (diagnostic "ToolFailure"
-                   (format!
-                      "The durable shell call has an invalid shell ID: %s"
-                      id))
+                (diagnostic("ToolFailure",format!(
+                      "The durable shell call has an invalid shell ID: {}",id)))
             } else {
               let mut background = 
-                match field_of data "background" {
-                Some (crate::message::Bool(b)) => b
-                _ => false
-              /* reconnect reattach: a persistent shell resumed
-                 in a process that never registered its job gets
-                 the background entry back before the handle
-                 returns. */
+                match field_of(data,"background") {
+                Some(crate::message::Json::Bool(b)) => b, _ => false
               (match
-                 ( field_of data "persistent",
-                   crate::shell_registry::get registry id )
-               { // RT-TODO: with
-               Some (crate::message::Bool(true)), Some(info)
-                 when *automation ->
-                   ensure_shell_job /*~*/persistent: true info
+                 ( field_of(data,"persistent"),
+                   crate::shell_registry::get(registry,id) )
+               {
+               Some(crate::message::Json::Bool(true)), Some(info)
+                 if *automation =>
+                   ensure_shell_jobpersistent: true info,
                _ => ());
               let settle = || {  };
-                match crate::shell_registry::get registry id {
+                match crate::shell_registry::get(registry,id) {
                 None => 
                     Error
-                      (diagnostic "ToolFailure"
-                         (format!
+                      (diagnostic("ToolFailure",format!(),
                             "Shell command %s is no longer available. It \
                              may have been lost with the process daemon \
                              that ran it."
                             id))
-                Some(info) => 
-                    /* A foreground job backgrounded while the call
-                       waited (session.background) settles as the
-                       background handle, like jobs.block's
-                       backgrounded outcome; its notice follows. */
+                Some(info) =>
                     let mut background = 
                       background
-                      || (match session_id {
+                      match || (match session_id {
                           Some(session_id) => (
                               match
-                                crate::background_jobs::find session_id id
-                              { // RT-TODO: with
-                              Some(job) => job.crate::background_jobs::backgrounded
-                              None => false)
+                                crate::background_jobs::find(session_id,id)
+                              match {
+                              Some(job) => job.none => false),
                           None => false)
                     if background || info.status != "running" {
                       let json = |__arg0, __arg1, truncated| {  };
-                        output_json info /*~*/running: (info.status = "running")
+                        output_json( (info.status == "running")
                           background
-                      if info.status = "timeout" {
+                      if info.status == "timeout" {
                         Error
-                          (diagnostic "ToolFailure"
-                             (timed_out_message
-                                /*~*/command: (string_field data "command")
-                                /*~*/timeout: 
-                                  (match field_of data "timeout" {
-                                  Some (crate::message::Int(n)) => n
-                                  _ => 0)
-                                /*~*/output: text
-                                /*~*/full_output_path: 
+                          (diagnostic("ToolFailure",timed_out_messagecommand: (string_field(data,"command"))timeout: 
+                                  match (match field_of(data,"timeout") {
+                                  Some(crate::message::Json::Int(n)) => n,
+                                  _ => 0)output: textfull_output_path: 
                                   (if truncated { Some(info).file
                                    } else { None)))
                       } else { {
-                        /* Foreground result read inline: consume
-                           the job so no notice follows. A
-                           backgrounded/persistent handle keeps its
-                           job and durable row. */
-                        (match session_id {
+                        match (match session_id {
                          Some(session_id) if *background => (
                              match
-                               crate::background_jobs::find session_id id
-                             { // RT-TODO: with
+                               crate::background_jobs::find(session_id,id)
+                             {
                              Some(job)
-                               when *job.crate::background_jobs::backgrounded ->
-                                 crate::background_jobs::consume job
-                             _ => ())
+                               if *job.backgrounded =>
+                                 crate::background_jobs::consume(job),
+                             _ => ()),
                          _ => ());
                         Ok(json)
 }
                     } else { (
-                      pub thread: :delay 0.01,
-                      settle ())
+                      pub thread: :delay(0.01),
+                      settle())
               settle ()
         Some(_) => 
             Error
-              (diagnostic "ToolFailure"
-                 "The durable shell call has no shell ID."));
+              (diagnostic("ToolFailure","The durable shell call has no shell ID.")));
     cancel =
       (|data|
-        match field_of data "shellID" {
-        Some (crate::message::String(id)) => 
-            /* Quiet-cancel the background job first (its cancel
-               stops/releases the shell and suppresses the
-               notice); an unregistered shell stops directly. */
+        match field_of(data,"shellID") {
+        Some(crate::message::Json::String(id)) =>
             let mut cancelled = 
               match session_id {
               Some(session_id) => 
-                  crate::background_jobs::cancel /*~*/quiet: true session_id id
-                  = crate::background_jobs::Cancelled_now
+                  crate::background_jobs::cancelquiet: true session_id id
+                  == crate::background_jobs::Cancelled_now,
               None => false
-            if *cancelled { {
-              let mut _ = (crate::shell_registry::stop registry id "killed");
-              let mut _ = (crate::shell_registry::release registry id)
+            if *cancelled({ {
+              let mut _ = (crate::shell_registry::stop(registry,id,"killed"));
+              let mut _ = (crate::shell_registry::release(registry,id))
             }
-        _ => ());
-  }
-
-/* Register the shell tool's durable phases on a host/program so a
-   suspend is allowed once the command has started and resume
-   reconnects by shell ID. */
-
-}}
-}}
-}}
-}}
-}}
-}}
-}}
-}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+        _ => ());)))})}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

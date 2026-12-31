@@ -858,4 +858,4 @@ pub fn input_decoder() {
     (create_decoder)(())
 }
 
-/* RT-TODO: global ref input_queue; Mutex cell */ pub static input_queue: std::sync::Mutex<_> = std::sync::Mutex::new(Vec::new());
+/* RT-TODO: global ref input_queue; Mutex cell */ pub static input_queue: std::sync::Mutex<Vec<super::RtTodo>> = std::sync::Mutex::new(Vec::new());

@@ -33,7 +33,7 @@
 // previous module body, moved, with identity predicates now
 // read from the single [os] value above.
 
-
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Os {
     Windows,
     Cygwin,
@@ -42,90 +42,134 @@ pub enum Os {
     Other_unix,
 }
 
-
-// RT-STUB: external uname_field = "ocaml_uname_field"
-
-pub fn uname_field() { panic!("RT-STUB uname_field") } // RT-TODO: signature i64 -> String
-
-
-// RT-STUB: external mem_total_kb_stub = "ocaml_platform_mem_total_kb"  // Total physical memory KiB; None when the OS will not say.
-
-pub fn mem_total_kb_stub() { panic!("RT-STUB mem_total_kb_stub") } // RT-TODO: signature () -> i64
-
-
-pub fn mem_total_kb() {
-  match mem_total_kb_stub () { kb if kb > 0 => Some(kb), _ => None }
-
-// Pure identity decision, testable on any host.
+// external uname_field : int -> string = "ocaml_uname_field"
+// Fields: 0 sysname, 1 machine, 2 release. Linux answers from
+// cfg + /proc; other hosts go through the C shim (rt/C-SHIM.md).
+pub fn uname_field(field: i64) -> String {
+    match field {
+        0 => {
+            if std::env::consts::OS == "windows" {
+                "Windows".to_string()
+            } else if std::env::consts::OS == "macos" {
+                "Darwin".to_string()
+            } else if std::env::consts::OS == "linux" {
+                "Linux".to_string()
+            } else {
+                panic!("RT-STUB: uname_field sysname, C shim not landed")
+            }
+        }
+        1 => {
+            if std::env::consts::ARCH == "x86_64" {
+                "x86_64".to_string()
+            } else if std::env::consts::ARCH == "aarch64" {
+                "aarch64".to_string()
+            } else if std::env::consts::ARCH == "arm" {
+                "armv7l".to_string()
+            } else {
+                panic!("RT-STUB: uname_field machine, C shim not landed")
+            }
+        }
+        2 => std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|_| {
+                panic!("RT-STUB: uname_field release, C shim not landed")
+            }),
+        _ => panic!("RT-STUB: uname_field({}), C shim not landed", field),
+    }
 }
 
+// external mem_total_kb_stub = "ocaml_platform_mem_total_kb"
+// Total physical memory KiB; None when the OS will not say.
+pub fn mem_total_kb_stub() -> i64 {
+    // Linux: /proc/meminfo MemTotal. Other hosts: C shim.
+    if let Ok(text) = std::fs::read_to_string("/proc/meminfo") {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("MemTotal:") {
+                if let Some(kb) = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|v| v.parse::<i64>().ok())
+                {
+                    return kb;
+                }
+            }
+        }
+    }
+    0
+}
 
-pub fn os_of<T0, T1>(os_type: T0, uname_sysname: T1) {
-  match os_type {
-  "Win32" => Windows,
-  "Cygwin" => Cygwin,
-  _ => (
-      match uname_sysname {
-      "Darwin" => Darwin,
-      "Linux" => Linux,
-      _ => Other_unix),
-      },
-}}
+pub fn mem_total_kb() -> Option<i64> {
+    let kb = mem_total_kb_stub();
+    if kb > 0 { Some(kb) } else { None }
+}
 
+// Pure identity decision, testable on any host.
+pub fn os_of(os_type: &str, uname_sysname: &str) -> Os {
+    match os_type {
+        "Win32" => Os::Windows,
+        "Cygwin" => Os::Cygwin,
+        _ => match uname_sysname {
+            "Darwin" => Os::Darwin,
+            "Linux" => Os::Linux,
+            _ => Os::Other_unix,
+        },
+    }
+}
 
-pub fn os_type_string() {
- crate::sys::os_type
-} // RT-TODO: value binding, call-site shape
+pub fn os_type_string() -> &'static str {
+    if std::env::consts::OS == "windows" {
+        "Win32"
+    } else {
+        "Unix"
+    }
+}
 
+pub fn node_platform() -> &'static str {
+    match os() {
+        Os::Windows => "win32",
+        Os::Darwin => "darwin",
+        Os::Linux => "linux",
+        Os::Cygwin => "cygwin",
+        Os::Other_unix => "unix",
+    }
+}
 
-pub fn os() {
- os_of , crate::sys::os_type , (uname_field 0)
-} // RT-TODO: value binding, call-site shape
+pub fn devnull_path() -> &'static str {
+    if is_windows() { "NUL" } else { "/dev/null" }
+}
 
+pub fn os() -> Os {
+    if std::env::consts::OS == "windows" {
+        Os::Windows
+    } else if std::env::consts::OS == "macos" {
+        Os::Darwin
+    } else if std::env::consts::OS == "linux" {
+        Os::Linux
+    } else {
+        Os::Other_unix
+    }
+}
 
-pub fn is_windows() {
- os = Windows
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_cygwin() {
- os = Cygwin
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_darwin() {
- os = Darwin
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_linux() {
- os = Linux
+pub fn is_windows() -> bool { os() == Os::Windows }
+pub fn is_cygwin() -> bool { os() == Os::Cygwin }
+pub fn is_darwin() -> bool { os() == Os::Darwin }
+pub fn is_linux() -> bool { os() == Os::Linux }
 
 // POSIX process/path semantics: everything except native Win32
 // (Cygwin forks and uses POSIX paths).
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_posix() {
- not is_windows
+pub fn is_posix() -> bool { !is_windows() }
 
 // Windows-shaped filesystem rules (permission policy): native
 // Win32 and Cygwin both ignore case.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn case_insensitive_fs() {
- is_windows || is_cygwin
+pub fn case_insensitive_fs() -> bool { is_windows() || is_cygwin() }
 
 // WSL: a Linux userland on a Windows host; clipboard/browser
 // bridges and slow /mnt mounts care, process semantics do not.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_wsl() {
-  is_linux
-  && (crate::sys::getenv_opt("WSL_DISTRO_NAME") != None
-      || crate::sys::getenv_opt("WSL_INTEROP") != None)
+pub fn is_wsl() -> bool {
+    is_linux()
+        && (std::env::var_os("WSL_DISTRO_NAME").is_some()
+            || std::env::var_os("WSL_INTEROP").is_some())
+}
 
 // Android/Termux: uname still says Linux and the process/path
 // semantics are POSIX, so [os] stays Linux; what moves is the
@@ -134,52 +178,47 @@ pub fn is_wsl() {
 // writable /tmp outside that tree.  Phone-first: the TUI is
 // designed for a small portrait screen plus soft keyboard,
 // tablets just get a bigger terminal.
-} // RT-TODO: value binding, call-site shape
+pub fn termux_prefix_of<F: Fn(&str) -> Option<String> + Drop>(
+    getenv: F,
+) -> Option<String> {
+    match getenv("PREFIX") {
+        Some(prefix)
+            if !prefix.is_empty()
+                && (getenv("TERMUX_VERSION").is_some()
+                    || prefix
+                        .rsplit('/')
+                        .nth(1)
+                        .map(|parent| parent == "files")
+                        .unwrap_or(false)) =>
+        {
+            Some(prefix)
+        }
+        _ => None,
+    }
+}
 
+pub fn termux_prefix() -> Option<String> {
+    termux_prefix_of(|name| std::env::var(name).ok())
+}
 
-pub fn termux_prefix_of<T0>(getenv: T0) {
-  match getenv "PREFIX" {
-  | Some(prefix)
-    if /*RT-TODO guard*/ prefix != ""
-         && (getenv "TERMUX_VERSION" != None
-            | crate::filename::basename((crate::filename::dirname(prefix))) = "files") =>
-      Some(prefix)
-  _ => None,
-}}
+pub fn is_termux() -> bool { termux_prefix().is_some() }
 
-
-pub fn termux_prefix() {
- termux_prefix_of crate::sys::getenv_opt
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_termux() {
- termux_prefix != None
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn is_android() {
- is_termux || crate::sys::file_exists("/system/bin/linker64")
+pub fn is_android() -> bool {
+    is_termux() || std::path::Path::new("/system/bin/linker64").exists()
+}
 
 // Real Android vs termux-docker: the container fakes the
 // Termux prefix and /system/bin/linker64 (a glibc ld.so stub
 // that prints its helper banner and exits), but direct
 // execve works there and linker64 rewriting breaks it.
 // Real devices have /system/build.prop and an Android
-// kernel release string_.
-} // RT-TODO: value binding, call-site shape
+// kernel release string.
+pub fn is_real_android() -> bool {
+    is_termux()
+        && (std::path::Path::new("/system/build.prop").exists()
+            || uname_field(2).to_ascii_lowercase().contains("android"))
+}
 
-
-pub fn is_real_android() {
-  is_termux
-  && (crate::sys::file_exists("/system/build.prop")
-      ||
-      let release = crate::string::lowercase_ascii((uname_field 2)) ;
-      let /*RT-TODO rec*/ contains i =
-        i + 7 <= crate::string::length(release)
-        && (crate::string::sub(release, i, 7) = "android" || contains (i + 1))
-      ;
-      contains 0)
 
 // ---------- Android/Termux unified interface ----------
 //
@@ -193,777 +232,709 @@ pub fn is_real_android() {
 // entry stub) is build-time: bin/link_flags.ml,
 // sqrequest/link_flags.ml, .github/scripts/android-entry.S,
 // gated by bench/android_sim_gate.py.  See docs/ANDROID.md.
-} // RT-TODO: value binding, call-site shape
-
-
 pub mod android {
-    pub fn prefix() {
-     termux_prefix
-    } // RT-TODO: value binding, call-site shape
+    pub fn prefix() -> Option<String> { super::termux_prefix() }
+    pub fn is_termux() -> bool { super::is_termux() }
+    pub fn is_android() -> bool { super::is_android() }
+    pub fn is_real() -> bool { super::is_real_android() }
+    pub fn linker64() -> &'static str { "/system/bin/linker64" }
+}
 
-    pub fn is_termux() {
-     is_termux
-    } // RT-TODO: value binding, call-site shape
+static LOG_HOOK: std::sync::Mutex<Option<Box<dyn Fn(&str) + Send + Drop>>> =
+    std::sync::Mutex::new(None);
 
-    pub fn is_android() {
-     is_android
-    } // RT-TODO: value binding, call-site shape
+pub fn set_log_hook(hook: Box<dyn Fn(&str) + Send + Drop>) {
+    *LOG_HOOK.lock() = Some(hook);
+}
 
-    pub fn is_real() {
-     is_real_android
-    } // RT-TODO: value binding, call-site shape
+pub fn logf(line: &str) { log_line(line) }
 
-    pub fn linker64() {
-     "/system/bin/linker64"
+pub fn log_line(line: &str) {
+    let guard = LOG_HOOK.lock();
+    if let Some(hook) = &*guard {
+        hook(line);
     }
-
-    // process.platform spelling.
-    // } // RT-TODO stitch: value binding, call-site shape
 }
-
-
-pub fn node_platform() {
-  match os {
-  Windows => "win32",
-  Cygwin => "cygwin",
-  Darwin => "darwin",
-  Linux => "linux",
-  Other_unix => "unix"
-
-// process.arch spelling, pure for tests.
-  }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn arch_of_machine<T0>(machine: T0) {
-  match crate::string::lowercase_ascii(machine) {
-  "x86_64" | "amd64" => "x64",
-  "aarch64" | "arm64" => "arm64",
-  "i386" | "i686" | "x86" => "ia32",
-  }
-  other: > other
-}
-
-
-pub fn arch() {
- arch_of_machine (uname_field 1)
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn path_sep() {
- if is_windows { '\\' } else { '/'
-} // RT-TODO: value binding, call-site shape
-
-
-}
-pub fn path_delimiter() {
- if is_windows { ';' } else { ':'
-} // RT-TODO: value binding, call-site shape
-
-
-}
-pub fn exe_suffix() {
- if is_windows { ".exe" } else { ""
-} // RT-TODO: value binding, call-site shape
-
-
-}
-pub fn devnull_path() {
- if is_windows { "NUL" } else { "/dev/null"
-} // RT-TODO: value binding, call-site shape
-
-
-}
-pub fn hosts_file_path() {
-  if is_windows {
-    let root =
-      match crate::sys::getenv_opt("SystemRoot") {
-      Some(root) => root,
-      None => (
-          match crate::sys::getenv_opt("windir") {
-          Some(root) => root,
-          None => "C:\\Windows"),
-          },
-      }
-    ;
-    crate::filename::concat
-      (crate::filename::concat((crate::filename::concat(root, "System32")), "drivers"))
-      (crate::filename::concat("etc", "hosts"))
-  } else { "/etc/hosts"
-
-// Diagnostic log hook: Process.kill logging used to call
-// Debug_log directly, but Debug_log needs Paths, which would
-// cycle.  Debug_log registers itself here at startup; before
-// that (and in tests that never link it) logging is a no-op,
-// exactly as Debug_log with the log disabled.
-} // RT-TODO: value binding, call-site shape
-
-
-}
-pub fn log_hook<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_ -> unit)*/, ref_: T2) {
- (|_| ())
-}
-
-
-pub fn set_log_hook<T0>(hook: T0) {
- log_hook = hook
-}
-
-
-pub fn logf<T0>(fmt: T0) {
- crate::printf::ksprintf((|line| log_hook line), fmt)
-}
-
 
 pub mod ca {
     // Anchor policy contract shared with sqrequest: explicit env
-// file wins, then the OS store/bundle.  Windows has no
-// /etc/ssl bundle, so sqrequest enumerates the crypt32 ROOT
-// store; macOS ships /etc/ssl/cert.pem; Linux bundles vary.
-
+    // file wins, then the OS store/bundle.  Windows has no
+    // /etc/ssl bundle, so sqrequest enumerates the crypt32 ROOT
+    // store; macOS ships /etc/ssl/cert.pem; Linux bundles vary.
+    #[derive(Clone, Drop)]
     pub enum Source {
         Env_file(String),
         System_store,
         Bundle(Vec<String>),
     }
 
-    pub fn env_vars() {
-     [ "SQREQUEST_CA_FILE", "SSL_CERT_FILE" ]
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn bundle_candidates_for<T0>(arg0: T0) {     match arg0 {
-      Windows => Vec::new(),
-      Darwin => [ "/etc/ssl/cert.pem" ],
-      Linux | Cygwin | Other_unix =>
-          [
-            "/etc/ssl/certs/ca-certificates.crt",
-            "/etc/pki/tls/certs/ca-bundle.crt",
-            "/etc/ssl/cert.pem",
-          ],
-     }
-    } // RT-TODO: value binding, call-site shape
-
-    pub fn source_for<T0, T1>(os: T0, getenv: T1) {
-      match
-        crate::list::find_map
-          (|var|
-            match getenv var {
-            Some(path) if path != "" => Some(path),
-            _ => None),
-            }
-          env_vars
-      /*RT-TODO with*/
-      Some(path) => Env_file path
-      None => (
-          // Termux ca-certificates bundle lives under PREFIX;
-// Android has no /etc/ssl bundle to fall back to.
-          let termux_candidates =
-            match termux_prefix_of getenv {
-            Some(prefix) => [ prefix  /*RT-TODO concat*/ +  "/etc/tls/cert.pem" ],
-            None => Vec::new(),
-            }
-          ;
-          match termux_candidates /*RT-TODO append*/ + bundle_candidates_for os {
-          Vec::new() => System_store,
-          }
-          candidates: > Bundle candidates)
+    pub fn env_vars() -> &'static [&'static str] {
+        &["SQREQUEST_CA_FILE", "SSL_CERT_FILE"]
     }
 
-    pub fn source() {
-     source_for os crate::sys::getenv_opt
-}}
+    pub fn bundle_candidates_for(os: super::Os) -> Vec<String> {
+        match os {
+            super::Os::Windows => Vec::new(),
+            super::Os::Darwin => vec!["/etc/ssl/cert.pem".to_string()],
+            super::Os::Linux | super::Os::Cygwin | super::Os::Other_unix => {
+                vec![
+                    "/etc/ssl/certs/ca-certificates.crt".to_string(),
+                    "/etc/pki/tls/certs/ca-bundle.crt".to_string(),
+                    "/etc/ssl/cert.pem".to_string(),
+                ]
+            }
+        }
+    }
 
+    pub fn source_for<F: Fn(&str) -> Option<String> + Drop>(
+        os: super::Os,
+        getenv: F,
+    ) -> Source {
+        for var in env_vars() {
+            if let Some(path) = getenv(var) {
+                if !path.is_empty() {
+                    return Source::Env_file(path);
+                }
+            }
+        }
+        // Termux ca-certificates bundle lives under PREFIX;
+        // Android has no /etc/ssl bundle to fall back to.
+        let mut candidates: Vec<String> =
+            match super::termux_prefix_of(&getenv) {
+                Some(prefix) => vec![format!("{}/etc/tls/cert.pem", prefix)],
+                None => Vec::new(),
+            };
+        candidates.extend(bundle_candidates_for(os));
+        if candidates.is_empty() {
+            Source::System_store
+        } else {
+            Source::Bundle(candidates)
+        }
+    }
+
+    pub fn source() -> Source {
+        source_for(super::os(), |name| std::env::var(name).ok())
+    }
+}
 
 pub mod paths {
     // Global paths mirror opencode packages/util/src/global.ts and
-// global-roots.ts, and the [debug paths] output order.
-//
-// The record shape, field order, and override variables
-// (OPENCODE_TEST_HOME, OPENCODE_CONFIG_DIR, OPENCODE_DB, the
-// XDG variables) are the same on every platform; only the
-// default roots move.
-// POSIX keeps the XDG layout under [$HOME]. Win32 (native
-// Windows, [Sys.os_type = "Win32"]; Cygwin keeps the POSIX
-// layout, as its home and paths are POSIX-shaped) resolves
-// home from [USERPROFILE] like Node [os.homedir()], config
-// under [%APPDATA%] (roaming) and data/cache/state under
-// [%LOCALAPPDATA%], joined with backslashes like
-// [path.win32.join]. An explicitly set XDG_* variable still
-// wins over the APPDATA/LOCALAPPDATA defaults, so a Windows
-// user who already has an XDG layout keeps it.
-}
+    // global-roots.ts, and the [debug paths] output order.
+    //
+    // The record shape, field order, and override variables
+    // (OPENCODE_TEST_HOME, OPENCODE_CONFIG_DIR, OPENCODE_DB, the
+    // XDG variables) are the same on every platform; only the
+    // default roots move.
+    // POSIX keeps the XDG layout under [$HOME]. Win32 (native
+    // Windows, [Sys.os_type = "Win32"]; Cygwin keeps the POSIX
+    // layout, as its home and paths are POSIX-shaped) resolves
+    // home from [USERPROFILE] like Node [os.homedir()], config
+    // under [%APPDATA%] (roaming) and data/cache/state under
+    // [%LOCALAPPDATA%], joined with backslashes like
+    // [path.win32.join]. An explicitly set XDG_* variable still
+    // wins over the APPDATA/LOCALAPPDATA defaults, so a Windows
+    // user who already has an XDG layout keeps it.
 
-
-pub struct Platform {
-    pub home: String,
-    pub data: String,
-    pub cache: String,
-    pub config: String,
-    pub state: String,
-    pub tmp: String,
-    pub bin: String,
-    pub log: String,
-    pub repos: String,
-    pub db: String,
-}
-
-
-pub fn is_win32<T0>(os_type: T0) {
- os_type = "Win32"
-}
-
-
-pub fn join<T0, T1>(dir: T0, name: T1) {
-  if dir = "" { name
-  } else { if dir.[crate::string::length(dir) - 1] = '/' { dir  /*RT-TODO concat*/ +  name
-  } else { dir  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  name
-
-// path.win32.join for the appended segment: a root already
-// ending in either separator takes the name directly.
-}
-
-
-}}
-pub fn join_win32<T0, T1>(dir: T0, name: T1) {
-  if dir = "" { name
-  } else {
-    let last = dir.[crate::string::length(dir) - 1] ;
-    if last = '\\' || last = '/' { dir  /*RT-TODO concat*/ +  name } else { dir  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  name
-}
-
-
-}}
-pub fn join_for<T0, T1, T2>(win32: T0, dir: T1, name: T2) {
-  if win32 { join_win32 dir name } else { join dir name
-}
-
-
-}
-pub fn join_all<T0, T1>(dir: T0, parts: T1) {
- crate::list::fold_left(join, dir, parts)
-}
-
-
-pub fn join_all_for<T0, T1, T2>(win32: T0, dir: T1, parts: T2) {
-  crate::list::fold_left((join_for win32), dir, parts)
-
-// JavaScript [process.env.X || fallback]: empty string_ falls back.
-}
-
-
-pub fn env_or<T0, T1, T2>(env: T0, name: T1, fallback: T2) {
-  match env name /*RT-TODO with*/ Some value if /*RT-TODO guard*/ value != "" -> value | _ -> fallback
-
-// Node path.resolve(data, filename): an absolute filename wins,
-// a relative one resolves against [data], and a relative [data]
-// resolves against the cwd; "." and ".." segments collapse.
-// OPENCODE_DB uses [??] in the original, so an empty value is
-// kept and resolves to the data directory itself.
-}
-
-
-pub fn resolve_path<T0, T1>(base: T0, name: T1) {
-  let path =
-    if crate::string::length(name) > 0 && name.[0] = '/' { name
-    } else { if crate::string::length(base) > 0 && base.[0] = '/' { join base name
-    } else { join (join (crate::sys::getcwd(())) base) name
-  ;
-  let parts = crate::string::split_on_char('/', path) ;
-  let /*RT-TODO rec*/ go acc = match arg0 {
-    Vec::new() => crate::list::rev(acc),
-    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest,
-    ".." /*RT-TODO cons*/ :: rest => (
-        match acc { [_, tail @ ..] => go tail rest, Vec::new() => go Vec::new() rest), }
-    [part, rest @ ..] => go (part /*RT-TODO cons*/ :: acc) rest,
-  }
-  ;
-  "/"  /*RT-TODO concat*/ +  crate::string::concat("/", (go Vec::new() parts))
-
-// path.win32.resolve(data, filename): drive-absolute
-// ([C:\...] / [C:/...]) and UNC ([\\server\share\...])
-// filenames win, a root-relative filename ([\...]) keeps the
-// base drive/share, a drive-relative filename ([C:foo]) joins
-// the base when the drive matches and otherwise resolves
-// against that drive's root (Node would use the per-drive
-// cwd, which this process does not track), and a relative
-// filename resolves against [data] (itself against the cwd
-// when relative). "." and ".." collapse without escaping the
-// drive/share root; the result is backslash-joined.
-}
-
-
-}}
-pub fn resolve_path_win32<T0, T1>(base: T0, name: T1) {
-  let is_sep = |c| c = '\\' || c = '/' ;
-  let is_drive_letter c =
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-  ;
-  let split_segments path =
-    crate::string::split_on_char('\\', path)
-    |> crate::list::concat_map((crate::string::split_on_char('/')))
-  ;
-  // (root prefix, remaining segments) for an absolute or
-// root-relative path, [None] for a relative one. The prefix
-// ends in a separator for drive/UNC roots.
-  let absolute_parts path =
-    let len = crate::string::length(path) ;
-    if len >= 2 && is_sep path.[0] && is_sep path.[1] {
-      match
-        crate::list::filter((|part| part != ""), (split_segments path))
-      /*RT-TODO with*/
-      server /*RT-TODO cons*/ :: share /*RT-TODO cons*/ :: rest => Some("\\\\"  /*RT-TODO concat*/ +  server  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  share  /*RT-TODO concat*/ +  "\\", rest)
-      _ => Some("\\\\", Vec::new())
-    } else { if
-      len >= 3 && is_drive_letter path.[0] && path.[1] = ':' && is_sep path.[2]
-    {
-      Some
-        ( crate::string::make(1, path).[0]  /*RT-TODO concat*/ +  ":\\",
-          split_segments (crate::string::sub(path, 3, (len - 3))) )
-    } else { if len >= 1 && is_sep path.[0] {
-      // Root-relative: keep the base root, resolved below by
-// the caller passing [base]'s prefix.
-      Some("", split_segments path)
-    } else { None
-  ;
-  let base_prefix, base_segments =
-    match absolute_parts base {
-    Some("", segments) => ("\\", segments),
-    Some(parts) => parts,
-    None => (
-        match absolute_parts (crate::sys::getcwd(())) {
-        Some("", segments) => ("\\", segments /*RT-TODO append*/ + split_segments base),
-        Some((prefix, segments)) =>
-            (prefix, segments /*RT-TODO append*/ + split_segments base),
-        None => ("\\", split_segments base)),
-        },
+    #[derive(Clone, Drop)]
+    pub struct Paths {
+        pub home: String,
+        pub data: String,
+        pub cache: String,
+        pub config: String,
+        pub state: String,
+        pub tmp: String,
+        pub bin: String,
+        pub log: String,
+        pub repos: String,
+        pub db: String,
     }
-  ;
-  let prefix, segments =
-    match absolute_parts name {
-    Some("", segments) => (base_prefix, segments),
-    Some(parts) => parts,
-    None =>
-        let len = crate::string::length(name) ;
-        if len >= 2 && is_drive_letter name.[0] && name.[1] = ':' {
-          let drive = crate::string::make(1, name).[0] ;
-          let rest = crate::string::sub(name, 2, (len - 2)) ;
-          if
-            crate::string::length(base_prefix) >= 2
-            && crate::string::lowercase_ascii((crate::string::sub(base_prefix, 0, 1)))
-               = crate::string::lowercase_ascii(drive)
-          { (base_prefix, base_segments /*RT-TODO append*/ + split_segments rest)
-          } else { (drive  /*RT-TODO concat*/ +  ":\\", split_segments rest)
-        } else { (base_prefix, base_segments /*RT-TODO append*/ + split_segments name),
+
+    pub type T = Paths;
+
+    pub fn is_win32(os_type: &str) -> bool { os_type == "Win32" }
+
+    pub fn join(dir: &str, name: &str) -> String {
+        if dir.is_empty() {
+            name.to_string()
+        } else if dir.ends_with('/') {
+            format!("{}{}", dir, name)
+        } else {
+            format!("{}/{}", dir, name)
+        }
     }
-  ;
-  let /*RT-TODO rec*/ go acc = match arg0 {
-    Vec::new() => crate::list::rev(acc),
-    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest,
-    ".." /*RT-TODO cons*/ :: rest => (
-        match acc { [_, tail @ ..] => go tail rest, Vec::new() => go Vec::new() rest), }
-    [part, rest @ ..] => go (part /*RT-TODO cons*/ :: acc) rest,
-  }
-  ;
-  prefix  /*RT-TODO concat*/ +  crate::string::concat("\\", (go Vec::new() segments))
-}
 
+    // path.win32.join for the appended segment: a root already
+    // ending in either separator takes the name directly.
+    pub fn join_win32(dir: &str, name: &str) -> String {
+        if dir.is_empty() {
+            name.to_string()
+        } else if dir.ends_with('\\') || dir.ends_with('/') {
+            format!("{}{}", dir, name)
+        } else {
+            format!("{}\\{}", dir, name)
+        }
+    }
 
-}}}}}
-pub fn resolve_path_for<T0, T1, T2>(win32: T0, base: T1, name: T2) {
-  if win32 { resolve_path_win32 base name } else { resolve_path base name
-}
+    pub fn join_for(win32: bool, dir: &str, name: &str) -> String {
+        if win32 { join_win32(dir, name) } else { join(dir, name) }
+    }
 
+    pub fn join_all(dir: &str, parts: &[&str]) -> String {
+        parts.iter().fold(dir.to_string(), |acc, part| join(&acc, part))
+    }
 
-}
-pub fn database_path_for<T0, T1, T2>(win32: T0, env: T1, data: T2) {
-  let filename =
-    match env "OPENCODE_DB" /*RT-TODO with*/ Some value -> value | None -> "opencode.db"
-  ;
-  if filename = ":memory:" { filename
-  } else { resolve_path_for win32 data filename
-}
+    pub fn join_all_for(win32: bool, dir: &str, parts: &[&str]) -> String {
+        parts
+            .iter()
+            .fold(dir.to_string(), |acc, part| join_for(win32, &acc, part))
+    }
 
+    // JavaScript [process.env.X || fallback]: empty string falls back.
+    pub fn env_or<F: Fn(&str) -> Option<String> + Drop>(
+        env: &F,
+        name: &str,
+        fallback: &str,
+    ) -> String {
+        match env(name) {
+            Some(value) if !value.is_empty() => value,
+            _ => fallback.to_string(),
+        }
+    }
 
-}
-pub fn database_path<T0, T1>(env: T0, data: T1) {
- database_path_for , false env data
+    fn cwd() -> String {
+        std::env::current_dir()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
 
-// os.homedir(): $HOME when set and non-empty, else the passwd
-// entry for the current uid. On win32 Node reads USERPROFILE,
-// then HOMEDRIVE+HOMEPATH; HOME is kept as a last env fallback
-// (git-bash style shells set it) and the passwd lookup is
-// skipped, as there is no uid entry to consult.
-}
+    fn collapse(segments: Vec<&str>) -> Vec<String> {
+        let mut acc: Vec<String> = Vec::new();
+        for part in segments {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    acc.pop();
+                }
+                part => acc.push(part.to_string()),
+            }
+        }
+        acc
+    }
 
+    // Node path.resolve(data, filename): an absolute filename wins,
+    // a relative one resolves against [data], and a relative [data]
+    // resolves against the cwd; "." and ".." segments collapse.
+    // OPENCODE_DB uses [??] in the original, so an empty value is
+    // kept and resolves to the data directory itself.
+    pub fn resolve_path(base: &str, name: &str) -> String {
+        let path = if name.starts_with('/') {
+            name.to_string()
+        } else if base.starts_with('/') {
+            join(base, name)
+        } else {
+            join(&join(&cwd(), base), name)
+        };
+        format!("/{}", collapse(path.split('/').collect()).join("/"))
+    }
 
-pub fn os_home_for<T0, T1>(win32: T0, env: T1) {
-  if win32 {
-    match env "USERPROFILE" {
-    Some(value) if value != "" => value,
-    _ => (
-        match (env "HOMEDRIVE", env "HOMEPATH") {
-        Some(drive), Some path if drive != "" && path != "" =>
-            drive  /*RT-TODO concat*/ +  path,
-        _ => (
-            match env "HOME" {
-            Some(value) if value != "" => value,
-            _ => "")),
+    // path.win32.resolve(data, filename): drive-absolute
+    // ([C:\...] / [C:/...]) and UNC ([\\server\share\...])
+    // filenames win, a root-relative filename ([\...]) keeps the
+    // base drive/share, a drive-relative filename ([C:foo]) joins
+    // the base when the drive matches and otherwise resolves
+    // against that drive's root (Node would use the per-drive
+    // cwd, which this process does not track), and a relative
+    // filename resolves against [data] (itself against the cwd
+    // when relative). "." and ".." collapse without escaping the
+    // drive/share root; the result is backslash-joined.
+    pub fn resolve_path_win32(base: &str, name: &str) -> String {
+        let is_sep = |c: u8| c == b'\\' || c == b'/';
+        let split_segments = |path: &str| -> Vec<String> {
+            path.split(|c| c == '\\' || c == '/')
+                .map(|part| part.to_string())
+                .collect()
+        };
+        // (root prefix, remaining segments) for an absolute or
+        // root-relative path, [None] for a relative one. The prefix
+        // ends in a separator for drive/UNC roots.
+        let absolute_parts = |path: &str| -> Option<(String, Vec<String>)> {
+            let bytes = path.as_bytes();
+            let len = bytes.len();
+            if len >= 2 && is_sep(bytes[0]) && is_sep(bytes[1]) {
+                let parts: Vec<String> = split_segments(path)
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect();
+                if parts.len() >= 2 {
+                    Some((
+                        format!("\\\\{}\\{}\\", parts[0], parts[1]),
+                        parts[2..].to_vec(),
+                    ))
+                } else {
+                    Some(("\\\\".to_string(), Vec::new()))
+                }
+            } else if len >= 3
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && is_sep(bytes[2])
+            {
+                Some((
+                    format!("{}:\\", bytes[0] as char),
+                    split_segments(&path[3..]),
+                ))
+            } else if len >= 1 && is_sep(bytes[0]) {
+                // Root-relative: keep the base root, resolved below by
+                // the caller passing [base]'s prefix.
+                Some((String::new(), split_segments(path)))
+            } else {
+                None
+            }
+        };
+        let (base_prefix, base_segments) = match absolute_parts(base) {
+            Some((prefix, segments)) if prefix.is_empty() => {
+                ("\\".to_string(), segments)
+            }
+            Some(parts) => parts,
+            None => match absolute_parts(&cwd()) {
+                Some((prefix, mut segments)) if prefix.is_empty() => {
+                    segments.extend(split_segments(base));
+                    ("\\".to_string(), segments)
+                }
+                Some((prefix, mut segments)) => {
+                    segments.extend(split_segments(base));
+                    (prefix, segments)
+                }
+                None => ("\\".to_string(), split_segments(base)),
             },
-        },
+        };
+        let (prefix, segments) = match absolute_parts(name) {
+            Some((prefix, segments)) if prefix.is_empty() => {
+                (base_prefix.clone(), segments)
+            }
+            Some(parts) => parts,
+            None => {
+                let bytes = name.as_bytes();
+                if bytes.len() >= 2
+                    && bytes[0].is_ascii_alphabetic()
+                    && bytes[1] == b':'
+                {
+                    let drive = (bytes[0] as char).to_string();
+                    let rest = &name[2..];
+                    if base_prefix.len() >= 2
+                        && base_prefix[..1].eq_ignore_ascii_case(&drive)
+                    {
+                        let mut segments = base_segments.clone();
+                        segments.extend(split_segments(rest));
+                        (base_prefix.clone(), segments)
+                    } else {
+                        (format!("{}:\\", drive), split_segments(rest))
+                    }
+                } else {
+                    let mut segments = base_segments.clone();
+                    segments.extend(split_segments(name));
+                    (base_prefix.clone(), segments)
+                }
+            }
+        };
+        let collapsed =
+            collapse(segments.iter().map(|s| s.as_str()).collect());
+        format!("{}{}", prefix, collapsed.join("\\"))
     }
-  } else {
-    match env "HOME" {
-    Some(value) if value != "" => value,
-    _ => (
-        /*RT-TODO try*/ (crate::unix::getpwuid((crate::unix::getuid(())))).crate::unix::pw_dir
-        /*RT-TODO with*/ Not_found | crate::unix::unix_error(_) -> ""),
-}}
 
-
-}
-pub fn os_home<T0>(env: T0) {
- os_home_for , (is_windows) env
-}
-
-
-pub fn mkdir_p<T0>(dir: T0) {
-  let /*RT-TODO rec*/ go path =
-    if path = "" || path = "/" || path = "." { ()
-    } else { if crate::sys::file_exists(path) { ()
-    } else { {
-      let parent = crate::filename::dirname(path) ;
-      // A drive/UNC root is its own parent on win32.
-      if parent != path { go parent;
-      /*RT-TODO try*/ crate::unix::mkdir(path, 0)o755 /*RT-TODO with*/ crate::unix::unix_error(_) -> ()
-    }
-  ;
-  go dir
-
-// Global.acquire in the original creates every global directory
-// before any command runs (even --help/--version).
-}
-
-
-}}}
-pub fn ensure_directories<T0>(paths: T0) {
-  crate::list::iter(mkdir_p)
-    [ paths.data, paths.config, paths.state, paths.log, paths.bin,
-      paths.repos, paths.tmp ]
-}
-
-
-pub fn of_env_for<T0, T1>(os_type: T0, env: T1) {
-  let win32 = is_win32 os_type ;
-  let os_home = os_home_for win32 env ;
-  // OPENCODE_TEST_HOME only overrides the reported home
-// (global.ts Path.home); the roots still resolve from
-// os.homedir().
-  let home =
-    match env "OPENCODE_TEST_HOME" /*RT-TODO with*/ Some value -> value | None -> os_home
-  ;
-  let root_home = os_home ;
-  let data, cache, config_root, state, tmp =
-    if win32 { {
-      // %APPDATA% is the roaming root (config), %LOCALAPPDATA%
-// the local root (data, with cache/state nested under
-// the app directory so the three do not collide).
-// Defaults follow the standard profile layout when the
-// variables are unset.
-      let roaming =
-        env_or env "APPDATA"
-          (join_all_for win32 root_home [ "AppData", "Roaming" ])
-      ;
-      let local =
-        env_or env "LOCALAPPDATA"
-          (join_all_for win32 root_home [ "AppData", "Local" ])
-      ;
-      let data =
-        join_for win32
-          (env_or env "XDG_DATA_HOME" local)
-          "opencode"
-      ;
-      let cache =
-        match env "XDG_CACHE_HOME" {
-        Some(value) if value != "" => join_for win32 value "opencode",
-        _ => join_all_for win32 local [ "opencode", "cache" ],
+    pub fn resolve_path_for(win32: bool, base: &str, name: &str) -> String {
+        if win32 {
+            resolve_path_win32(base, name)
+        } else {
+            resolve_path(base, name)
         }
-      ;
-      let config_root =
-        join_for win32
-          (env_or env "XDG_CONFIG_HOME" roaming)
-          "opencode"
-      ;
-      let state =
-        match env "XDG_STATE_HOME" {
-        Some(value) if value != "" => join_for win32 value "opencode",
-        _ => join_all_for win32 local [ "opencode", "state" ],
+    }
+
+    pub fn database_path_for<F: Fn(&str) -> Option<String> + Drop>(
+        win32: bool,
+        env: &F,
+        data: &str,
+    ) -> String {
+        let filename = env("OPENCODE_DB").unwrap_or_else(|| "opencode.db".to_string());
+        if filename == ":memory:" {
+            filename
+        } else {
+            resolve_path_for(win32, data, &filename)
         }
-      ;
-      // os.tmpdir() on win32: TMP, then TEMP. TMPDIR is kept
-// after them so an explicit POSIX-style override still
-// works, ahead of the profile Temp default.
-      let tmp_base =
-        env_or env "TMP"
-          (env_or env "TEMP"
-             (env_or env "TMPDIR" (join_for win32 local "Temp")))
-      ;
-      (data, cache, config_root, state, join_for win32 tmp_base "opencode")
     }
-    } else { {
-      let data =
-        join
-          (env_or env "XDG_DATA_HOME"
-             (join_all root_home [ ".local", "share" ]))
-          "opencode"
-      ;
-      let cache =
-        join (env_or env "XDG_CACHE_HOME" (join root_home ".cache"))
-          "opencode"
-      ;
-      let config_root =
-        join (env_or env "XDG_CONFIG_HOME" (join root_home ".config"))
-          "opencode"
-      ;
-      let state =
-        join
-          (env_or env "XDG_STATE_HOME"
-             (join_all root_home [ ".local", "state" ]))
-          "opencode"
-      ;
-      let tmp = join (env_or env "TMPDIR" "/tmp") "opencode" ;
-      (data, cache, config_root, state, tmp)
+
+    pub fn database_path<F: Fn(&str) -> Option<String> + Drop>(
+        env: &F,
+        data: &str,
+    ) -> String {
+        database_path_for(false, env, data)
     }
-  ;
-  // cli/index.ts passes OPENCODE_CONFIG_DIR only when truthy,
-// so an empty value falls back to the config root.
-  let config =
-    match env "OPENCODE_CONFIG_DIR" {
-    Some(value) if value != "" => value,
-    _ => config_root,
+
+    // os.homedir(): $HOME when set and non-empty, else the passwd
+    // entry for the current uid. On win32 Node reads USERPROFILE,
+    // then HOMEDRIVE+HOMEPATH; HOME is kept as a last env fallback
+    // (git-bash style shells set it) and the passwd lookup is
+    // skipped, as there is no uid entry to consult.
+    pub fn os_home_for<F: Fn(&str) -> Option<String> + Drop>(
+        win32: bool,
+        env: &F,
+    ) -> String {
+        if win32 {
+            if let Some(value) = env("USERPROFILE") {
+                if !value.is_empty() {
+                    return value;
+                }
+            }
+            if let (Some(drive), Some(path)) = (env("HOMEDRIVE"), env("HOMEPATH")) {
+                if !drive.is_empty() && !path.is_empty() {
+                    return format!("{}{}", drive, path);
+                }
+            }
+            match env("HOME") {
+                Some(value) if !value.is_empty() => value,
+                _ => String::new(),
+            }
+        } else {
+            match env("HOME") {
+                Some(value) if !value.is_empty() => value,
+                // RT-TODO: passwd entry lookup (getpwuid) via C shim.
+                _ => String::new(),
+            }
+        }
     }
-  ;
-  {
-    home;
-    data;
-    cache;
-    config;
-    state;
-    tmp;
-    bin:  join_for win32 cache "bin";
-    log:  join_for win32 data "log";
-    repos:  join_for win32 data "repos";
-    db:  database_path_for win32 env data;
-}}
 
+    pub fn os_home<F: Fn(&str) -> Option<String> + Drop>(env: &F) -> String {
+        os_home_for(super::is_windows(), env)
+    }
 
+    pub fn mkdir_p(dir: &str) {
+        if dir.is_empty() || dir == "/" || dir == "." {
+            return;
+        }
+        if std::path::Path::new(dir).exists() {
+            return;
+        }
+        let parent = match dir.rfind(|c| c == '/' || c == '\\') {
+            None => ".",
+            Some(0) => "/",
+            Some(i) => &dir[..i],
+        };
+        // A drive/UNC root is its own parent on win32.
+        if parent != dir {
+            mkdir_p(parent);
+        }
+        let _ = std::fs::create_dir(dir);
+    }
+
+    // Global.acquire in the original creates every global directory
+    // before any command runs (even --help/--version).
+    pub fn ensure_directories(paths: &Paths) {
+        for dir in [
+            &paths.data,
+            &paths.config,
+            &paths.state,
+            &paths.log,
+            &paths.bin,
+            &paths.repos,
+            &paths.tmp,
+        ] {
+            mkdir_p(dir);
+        }
+    }
+
+    pub fn of_env_for<F: Fn(&str) -> Option<String> + Drop>(
+        os_type: &str,
+        env: &F,
+    ) -> Paths {
+        let win32 = is_win32(os_type);
+        let os_home = os_home_for(win32, env);
+        // OPENCODE_TEST_HOME only overrides the reported home
+        // (global.ts Path.home); the roots still resolve from
+        // os.homedir().
+        let home = env("OPENCODE_TEST_HOME").unwrap_or_else(|| os_home.clone());
+        let root_home = os_home;
+        let (data, cache, config_root, state, tmp) = if win32 {
+            // %APPDATA% is the roaming root (config), %LOCALAPPDATA%
+            // the local root (data, with cache/state nested under
+            // the app directory so the three do not collide).
+            // Defaults follow the standard profile layout when the
+            // variables are unset.
+            let roaming = env_or(
+                env,
+                "APPDATA",
+                &join_all_for(true, &root_home, &["AppData", "Roaming"]),
+            );
+            let local = env_or(
+                env,
+                "LOCALAPPDATA",
+                &join_all_for(true, &root_home, &["AppData", "Local"]),
+            );
+            let data = join_for(
+                true,
+                &env_or(env, "XDG_DATA_HOME", &local),
+                "opencode",
+            );
+            let cache = match env("XDG_CACHE_HOME") {
+                Some(value) if !value.is_empty() => {
+                    join_for(true, &value, "opencode")
+                }
+                _ => join_all_for(true, &local, &["opencode", "cache"]),
+            };
+            let config_root = join_for(
+                true,
+                &env_or(env, "XDG_CONFIG_HOME", &roaming),
+                "opencode",
+            );
+            let state = match env("XDG_STATE_HOME") {
+                Some(value) if !value.is_empty() => {
+                    join_for(true, &value, "opencode")
+                }
+                _ => join_all_for(true, &local, &["opencode", "state"]),
+            };
+            // os.tmpdir() on win32: TMP, then TEMP. TMPDIR is kept
+            // after them so an explicit POSIX-style override still
+            // works, ahead of the profile Temp default.
+            let tmp_base = env_or(
+                env,
+                "TMP",
+                &env_or(
+                    env,
+                    "TEMP",
+                    &env_or(env, "TMPDIR", &join_for(true, &local, "Temp")),
+                ),
+            );
+            (
+                data,
+                cache,
+                config_root,
+                state,
+                join_for(true, &tmp_base, "opencode"),
+            )
+        } else {
+            let data = join(
+                &env_or(
+                    env,
+                    "XDG_DATA_HOME",
+                    &join_all(&root_home, &[".local", "share"]),
+                ),
+                "opencode",
+            );
+            let cache = join(
+                &env_or(env, "XDG_CACHE_HOME", &join(&root_home, ".cache")),
+                "opencode",
+            );
+            let config_root = join(
+                &env_or(env, "XDG_CONFIG_HOME", &join(&root_home, ".config")),
+                "opencode",
+            );
+            let state = join(
+                &env_or(
+                    env,
+                    "XDG_STATE_HOME",
+                    &join_all(&root_home, &[".local", "state"]),
+                ),
+                "opencode",
+            );
+            let tmp = join(&env_or(env, "TMPDIR", "/tmp"), "opencode");
+            (data, cache, config_root, state, tmp)
+        };
+        // cli/index.ts passes OPENCODE_CONFIG_DIR only when truthy,
+        // so an empty value falls back to the config root.
+        let config = match env("OPENCODE_CONFIG_DIR") {
+            Some(value) if !value.is_empty() => value,
+            _ => config_root,
+        };
+        Paths {
+            bin: join_for(win32, &cache, "bin"),
+            log: join_for(win32, &data, "log"),
+            repos: join_for(win32, &data, "repos"),
+            db: database_path_for(win32, env, &data),
+            home,
+            data,
+            cache,
+            config,
+            state,
+            tmp,
+        }
+    }
+
+    pub fn of_env<F: Fn(&str) -> Option<String> + Drop>(env: &F) -> Paths {
+        of_env_for(super::os_type_string(), env)
+    }
+
+    pub fn current() -> Paths {
+        of_env(&|name| std::env::var(name).ok())
+    }
+
+    // Same order as [opencode debug paths].
+    pub fn entries(paths: &Paths) -> Vec<(&'static str, String)> {
+        vec![
+            ("home", paths.home.clone()),
+            ("data", paths.data.clone()),
+            ("cache", paths.cache.clone()),
+            ("config", paths.config.clone()),
+            ("state", paths.state.clone()),
+            ("tmp", paths.tmp.clone()),
+            ("bin", paths.bin.clone()),
+            ("log", paths.log.clone()),
+            ("repos", paths.repos.clone()),
+            ("db", paths.db.clone()),
+        ]
+    }
+
+    pub fn names() -> &'static [&'static str] {
+        &[
+            "db", "home", "data", "config", "cache", "state", "tmp", "bin",
+            "log", "repos",
+        ]
+    }
+
+    pub fn get(paths: &Paths, name: &str) -> Option<String> {
+        entries(paths)
+            .into_iter()
+            .find_map(|(key, value)| if key == name { Some(value) } else { None })
+    }
+
+    // global.ts acquire: data/config/state/log/bin/repos/tmp are
+    // created recursively on every CLI start (even --help).
+    pub fn ensure_dirs(paths: &Paths) {
+        ensure_directories(paths)
+    }
 }
-pub fn of_env<T0>(env: T0) {
- of_env_for , os_type_string env
-}
 
-
-pub fn current() {
- of_env crate::sys::getenv_opt
-
-// Same order as [opencode debug paths].
-}
-
-
-pub fn entries<T0>(paths: T0) {
-  [
-    ("home", paths.home),
-    ("data", paths.data),
-    ("cache", paths.cache),
-    ("config", paths.config),
-    ("state", paths.state),
-    ("tmp", paths.tmp),
-    ("bin", paths.bin),
-    ("log", paths.log),
-    ("repos", paths.repos),
-    ("db", paths.db),
-  ]
-}
-
-
-pub fn names() {
-  [ "db", "home", "data", "config", "cache", "state", "tmp", "bin", "log",
-    "repos" ]
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn get<T0, T1>(paths: T0, name: T1) {
- crate::list::assoc_opt(name, (entries paths))
-
-// global.ts acquire: data/config/state/log/bin/repos/tmp are
-// created recursively on every CLI start (even --help).
-}
-
-
-pub fn ensure_dirs<T0>(paths: T0) {
-  let /*RT-TODO rec*/ mkdir_p dir =
-    if dir != "" && dir != "." && dir != "/" { {
-      if !(crate::sys::file_exists(dir)) { {
-        let parent = crate::filename::dirname(dir) ;
-        if parent != dir { mkdir_p parent;
-        /*RT-TODO try*/ crate::unix::mkdir(dir, 0)o755
-        /*RT-TODO with*/ crate::unix::unix_error((crate::unix::e_e_x_i_s_t, _, _)) -> ()
-}}
-  ;
-  crate::list::iter
-    (|dir| /*RT-TODO try*/ mkdir_p dir /*RT-TODO with*/ _ -> ())
-    [ paths.data, paths.config, paths.state, paths.log, paths.bin,
-      paths.repos, paths.tmp ]
-
-}}
-
-
-}}
 pub mod which {
     // util/which.ts (read as plain text): PATH search with the global
-// bin directory appended, Windows Path/PathExt casing fallbacks and
-// PATHEXT extensions, and the Microsoft Store app-execution-alias
-// fallback (WindowsApps\pwsh.exe is a reparse point whose stat
-// rejects with EACCES, so a plain stat-based search skips the
-// Store PowerShell 7; the original checks lstat-is-symlink).
+    // bin directory appended, Windows Path/PathExt casing fallbacks and
+    // PATHEXT extensions, and the Microsoft Store app-execution-alias
+    // fallback (WindowsApps\pwsh.exe is a reparse point whose stat
+    // rejects with EACCES, so a plain stat-based search skips the
+    // Store PowerShell 7; the original checks lstat-is-symlink).
 
     // Pure shape of which.ts isAppExecutionAlias, testable on Linux.
-}
-
-
-pub fn app_execution_alias_kind<T0, T1>(os_type: T0, kind: T1) {
-  os_type = "Win32" && kind = crate::unix::s__l_n_k
-}
-
-
-pub fn is_app_execution_alias<T0>(file: T0) {
-  is_windows
-  &&
-  /*RT-TODO try*/
-    app_execution_alias_kind , os_type_string
-      (crate::unix::lstat(file)).crate::unix::st_kind
-  /*RT-TODO with*/ crate::unix::unix_error(_) -> false
-}
-
-
-pub fn is_executable<T0>(path: T0) {
-  /*RT-TODO try*/
-    let stat = crate::unix::stat(path) ;
-    stat.crate::unix::st_kind = crate::unix::s__r_e_g
-    && (is_windows
-        ||
-        (crate::unix::access(path, [ crate::unix::x__o_k ]);
-         true))
-  /*RT-TODO with*/ crate::unix::unix_error(_) -> is_app_execution_alias path
-}
-
-
-pub fn which<T0, T1, T2>(env: T0, bin: T1, cmd: T2) {
-  let getenv name =
-    match env {
-    Some(env) => crate::list::assoc_opt(name, env),
-    None => crate::sys::getenv_opt(name),
+    pub fn app_execution_alias_kind(os_type: &str, is_symlink: bool) -> bool {
+        os_type == "Win32" && is_symlink
     }
-  ;
-  let base =
-    match getenv "PATH" {
-    Some(path) => path,
-    None => (
-        match getenv "Path" {
-        Some(path) => path,
-        None => (
-            match crate::sys::getenv_opt("PATH") {
-            Some(path) => path,
-            None => crate::option::value((crate::sys::getenv_opt("Path"))) , "")),
-            },
-        },
+
+    pub fn is_app_execution_alias(file: &str) -> bool {
+        super::is_windows()
+            && std::fs::symlink_metadata(file)
+                .map(|metadata| {
+                    app_execution_alias_kind(
+                        super::os_type_string(),
+                        metadata.file_type().is_symlink(),
+                    )
+                })
+                .unwrap_or(false)
     }
-  ;
-  let separator = if is_windows { ';' } else { ':' ;
-  let directories =
-    crate::string::split_on_char(separator, base)
-    /*RT-TODO append*/ + (match bin /*RT-TODO with*/ Some bin if /*RT-TODO guard*/ bin != "" -> [ bin ] | _ -> Vec::new())
-    // Bundled dependencies ship next to the executable in the
-// Windows zip (sqlite3.exe/zstd.exe) and the macOS tarball;
-// CreateProcess also searches the executable directory on
-// Windows, so discovery must too or the deps gate reports
-// them missing on a clean machine.  Linux keeps PATH+bin
-// only (system deps, never bundled).
-    /*RT-TODO append*/ +     if is_windows || is_darwin || is_termux {
-      [ crate::filename::dirname(crate)::sys::executable_name ]
-    } else { Vec::new()
-  ;
-  let extensions =
-    if !is_windows { [ "" ]
-    } else {
-      let pathext =
-        match getenv "PATHEXT" {
-        Some(value) if value != "" => value,
-        _ => ".COM;.EXE;.BAT;.CMD",
+
+    pub fn is_executable(path: &str) -> bool {
+        match std::fs::metadata(path) {
+            Ok(metadata) => {
+                if !metadata.is_file() {
+                    return false;
+                }
+                if super::is_windows() {
+                    return true;
+                }
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    metadata.permissions().mode() & 0o111 != 0
+                }
+            }
+            Err(_) => is_app_execution_alias(path),
         }
-      ;
-      "" /*RT-TODO cons*/ :: (crate::string::split_on_char(';', pathext)
-             |> crate::list::map(crate)::string::lowercase_ascii)
-  ;
-  let has_separator =
-    crate::string::contains(cmd, '/') || (is_windows && crate::string::contains(cmd, '\\'))
-  ;
-  if has_separator {
-    extensions
-    |> crate::list::find_map((|ext|)
-           let candidate = cmd  /*RT-TODO concat*/ +  ext ;
-           if is_executable candidate { Some candidate } else { None)
-  } else {
-    directories
-    |> crate::list::find_map((|directory|)
-           let directory = if directory = "" { "." } else { directory ;
-           extensions
-           |> crate::list::find_map((|ext|)
-                  let candidate =
-                    crate::filename::concat(directory, (cmd  /*RT-TODO concat*/ +  ext))
-                  ;
-                  if is_executable candidate { Some(candidate)
-                  } else { None))
+    }
 
-}}
+    pub fn which(
+        env: Option<&[(String, String)]>,
+        bin: Option<&str>,
+        cmd: &str,
+    ) -> Option<String> {
+        let getenv = |name: &str| -> Option<String> {
+            match env {
+                Some(env) => env
+                    .iter()
+                    .find_map(|(key, value)| {
+                        if key == name { Some(value.clone()) } else { None }
+                    }),
+                None => std::env::var(name).ok(),
+            }
+        };
+        let base = getenv("PATH")
+            .or_else(|| getenv("Path"))
+            .or_else(|| std::env::var("PATH").ok())
+            .or_else(|| std::env::var("Path").ok())
+            .unwrap_or_default();
+        let separator = if super::is_windows() { ';' } else { ':' };
+        let mut directories: Vec<String> =
+            base.split(separator).map(|s| s.to_string()).collect();
+        if let Some(bin) = bin {
+            if !bin.is_empty() {
+                directories.push(bin.to_string());
+            }
+        }
+        // Bundled dependencies ship next to the executable in the
+        // Windows zip (sqlite3.exe/zstd.exe) and the macOS tarball;
+        // CreateProcess also searches the executable directory on
+        // Windows, so discovery must too or the deps gate reports
+        // them missing on a clean machine.  Linux keeps PATH+bin
+        // only (system deps, never bundled).
+        if super::is_windows() || super::is_darwin() || super::is_termux() {
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(parent) = exe.parent() {
+                    directories.push(parent.to_string_lossy().into_owned());
+                }
+            }
+        }
+        let extensions: Vec<String> = if !super::is_windows() {
+            vec![String::new()]
+        } else {
+            let pathext = match getenv("PATHEXT") {
+                Some(value) if !value.is_empty() => value,
+                _ => ".COM;.EXE;.BAT;.CMD".to_string(),
+            };
+            let mut extensions = vec![String::new()];
+            extensions.extend(
+                pathext
+                    .split(';')
+                    .map(|ext| ext.to_ascii_lowercase()),
+            );
+            extensions
+        };
+        let has_separator =
+            cmd.contains('/') || (super::is_windows() && cmd.contains('\\'));
+        if has_separator {
+            extensions.iter().find_map(|ext| {
+                let candidate = format!("{}{}", cmd, ext);
+                if is_executable(&candidate) {
+                    Some(candidate)
+                } else {
+                    None
+                }
+            })
+        } else {
+            directories.iter().find_map(|directory| {
+                let directory = if directory.is_empty() {
+                    ".".to_string()
+                } else {
+                    directory.clone()
+                };
+                extensions.iter().find_map(|ext| {
+                    let candidate = super::paths::join_for(
+                        super::is_windows(),
+                        &directory,
+                        &format!("{}{}", cmd, ext),
+                    );
+                    if is_executable(&candidate) {
+                        Some(candidate)
+                    } else {
+                        None
+                    }
+                })
+            })
+        }
+    }
+}
 
 
-}}}}}}
-pub mod process {
-    // Platform process spawning (Windows stage 2).
-//
-// [Unix.fork] does not exist on Windows (mingw OCaml raises
-// [Failure "Unix.fork not implemented"]), so every fork+exec site
-// goes through [spawn] instead:
-//
-// - Unix: the exact historical fork+dup2+exec shape (setsid,
-// chdir, exec failure exits 127 in the child), so Linux/macOS
-// behaviour is unchanged.
-// - Windows: [Unix.create_process_env] (CreateProcess).  There is
-// no setsid (ignored), no per-child cwd in the OCaml API (the
-// parent chdirs under a lock for the duration of the spawn --
-// the window is one CreateProcess call), and an exec failure
-// raises [Unix.Unix_error] in the parent instead of exiting
-// 127 in the child; callers that need the 127 shape catch it.
-//
-// Pipe/console readiness: [Unix.select] on Windows only works
-// on sockets, never on pipes or the console.  [select] below is
-// the pipe-safe replacement for the transport/sqlite paths and
-// the console-safe replacement for TUI stdin (stage 3): on Unix
-// it is [Unix.select] verbatim; on Windows pipe fds are polled
-// with PeekNamedPipe and console fds with PeekConsoleInput
-// (spawn_stubs.c) in short slices while socket fds go through
-// [Unix.select] with a zero timeout per slice.  Regular files
-// and character devices (NUL) are always readable, as POSIX
-// select reports them.
-// } // RT-TODO stitch: process items below stay inside mod process
-
-
-pub fn is_windows() {
- is_windows
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn devnull_path() {
- devnull_path
-} // RT-TODO: value binding, call-site shape
-} // RT-TODO stitch: close mod process (continues in p02)
+// Cross-shard caller shape (config_load): join at part level.
+pub use paths::join;

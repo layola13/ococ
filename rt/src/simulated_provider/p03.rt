@@ -119,7 +119,7 @@ fn serve_client_inner(
                 for frame in &frames {
                     match &frame.opcode {
                         Opcode::Ping => {
-                            let _guard = client.send_mutex.lock().unwrap();
+                            let _guard = client.send_mutex.lock();
                             write_all(fd, &websocket::pong_frame(&frame.payload))?;
                         }
                         Opcode::Close => return Err("Exit".to_string()),
@@ -135,7 +135,7 @@ fn serve_client_inner(
                 }
                 Ok(())
             }
-            websocket::FeedResult::ProtocolError(_) => {
+            websocket::FeedResult::Protocol_error(_) => {
                 write_all(fd, &websocket::close_frame("", 1002))?;
                 Err("Exit".to_string())
             }
@@ -185,6 +185,8 @@ pub fn start(endpoint: &str, version: &str) -> Result<Arc<SimulatedProvider>, St
             tool_pending: HashMap::new(),
             tool_order: Vec::new(),
             completed: HashMap::new(),
+            tool_completions: HashMap::new(),
+            stream_events: HashMap::new(),
             completed_order: Vec::new(),
             listen_fd: None, // moved into the accept thread below
             url: format!("ws://127.0.0.1:{}", actual_port),
@@ -234,15 +236,15 @@ pub fn stop(t: &SimulatedProvider) {
 static CURRENT: Mutex<Option<Arc<SimulatedProvider>>> = Mutex::new(None);
 
 pub fn current_opt() -> Option<Arc<SimulatedProvider>> {
-    CURRENT.lock().unwrap().clone()
+    CURRENT.lock().clone()
 }
 
 pub fn ensure_started(version: Option<&str>) -> Result<Arc<SimulatedProvider>, String> {
     let version = version.unwrap_or("2.6.6");
-    let mut current = CURRENT.lock().unwrap();
+    let mut current = CURRENT.lock();
     match &*current {
         Some(t) => Ok(t.clone()),
-        None => match drive_manifest::resolve() {
+        None => match drive_manifest::resolve(None) {
             Err(error) => Err(error.message.clone()),
             Ok(manifest) => {
                 let t = start(&manifest.backend, version)?;

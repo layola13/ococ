@@ -5,6 +5,7 @@ use super::p02::*;
 use super::p03::*;
 use crate::json::Json;
 
+#[derive(Drop)]
 struct FlowParser<'a> {
     text: &'a str,
     bytes: &'a [u8],
@@ -120,11 +121,7 @@ impl<'a> FlowParser<'a> {
             {
                 self.pos += 1;
             }
-            return yaml_anchors
-                .lock()
-                .unwrap()
-                .get(&self.text[start..self.pos])
-                .cloned();
+            return yaml_anchor_get(&self.text[start..self.pos]);
         }
         if self.bytes[self.pos] == b'&' || self.bytes[self.pos] == b'!' {
             let start = self.pos;
@@ -193,10 +190,7 @@ impl<'a> FlowParser<'a> {
                 let parsed = yaml_apply_tag(Some(&token), YamlValue::YString(raw));
                 if let Some(name) = &flow_anchor {
                     if parsed != YamlValue::YInvalid {
-                        yaml_anchors
-                            .lock()
-                            .unwrap()
-                            .insert(name.clone(), parsed.clone());
+                        yaml_anchor_insert(name.clone(), parsed.clone());
                     }
                 }
                 return if parsed == YamlValue::YInvalid {
@@ -223,17 +217,11 @@ impl<'a> FlowParser<'a> {
                 parsed
             };
             if token.starts_with('&') && parsed != YamlValue::YInvalid {
-                yaml_anchors
-                    .lock()
-                    .unwrap()
-                    .insert(token[1..].to_string(), parsed.clone());
+                yaml_anchor_insert(token[1..].to_string(), parsed.clone());
             }
             if let Some(name) = &flow_anchor {
                 if parsed != YamlValue::YInvalid {
-                    yaml_anchors
-                        .lock()
-                        .unwrap()
-                        .insert(name.clone(), parsed.clone());
+                    yaml_anchor_insert(name.clone(), parsed.clone());
                 }
             }
             // A nested tag that cannot resolve its node fails
@@ -395,7 +383,7 @@ pub fn parse_flow(js: bool, text: &str) -> Option<(YamlValue, String)> {
 
 // Bracket scan mirroring config/markdown.ts scanFlow: quotes only open
 // after a delimiter, a comment ends the scan.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum FlowStatus {
     Flow_closed(i64),
     Flow_open,
@@ -556,7 +544,7 @@ pub fn yaml_scalar(raw: &str) -> YamlValue {
         if !rest.is_empty() && !rest.starts_with('#') {
             YamlValue::YInvalid
         } else {
-            match yaml_anchors.lock().unwrap().get(&value[1..stop]).cloned() {
+            match yaml_anchor_get(&value[1..stop]) {
                 Some(aliased) => aliased,
                 None => YamlValue::YInvalid,
             }
@@ -663,10 +651,7 @@ pub fn yaml_scalar(raw: &str) -> YamlValue {
     // definition of the same name stays in force (par743).
     if let Some(name) = &anchor {
         if parsed != YamlValue::YInvalid {
-            yaml_anchors
-                .lock()
-                .unwrap()
-                .insert(name.clone(), parsed.clone());
+            yaml_anchor_insert(name.clone(), parsed.clone());
         }
     }
     parsed
@@ -698,7 +683,7 @@ pub fn yaml_to_json(value: &YamlValue) -> Json {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Frontmatter {
     pub fields: Vec<(String, YamlValue)>,
     pub metadata: Vec<(String, YamlValue)>,

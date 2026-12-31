@@ -85,7 +85,7 @@ let trimmed = crate::wellknown::strip_trailing_slashes(url); match
                                 message } })) }  }) }  } }) }  } })) }; 
 
                       let memory = 
-                               (*wellknown_memory.lock().unwrap()).clone(); 
+                               (*wellknown_memory.lock()).clone(); 
                       let kv = 
                                match state.db { 
                       Some(db) => { 
@@ -118,7 +118,7 @@ let trimmed = crate::wellknown::strip_trailing_slashes(url); match
                            (std::sync::Arc::new(move |item| { 
 
                              (string_field(item, "id") == Some(entry.integration_id)) })), 
-                            (*integrations.lock().unwrap()).clone()); 
+                            (*integrations.lock()).clone()); 
 
                            let connections = 
                                match existing { 
@@ -160,7 +160,7 @@ let trimmed = crate::wellknown::strip_trailing_slashes(url); match
                                rt_option_value(connections, 
                                 (crate::json::Json::Array(vec![]))))]); 
 
-                                *integrations.lock().unwrap() = 
+                                *integrations.lock() = 
 
                          (match existing { 
                             Some(_) => { 
@@ -171,9 +171,9 @@ let trimmed = crate::wellknown::strip_trailing_slashes(url); match
                                 (string_field(item, "id") == Some(entry.integration_id)) { 
                                 row } else { 
                                 item } })), 
-                                (*integrations.lock().unwrap()).clone()) } 
-                            None => { rt_list_append((*integrations.lock().unwrap()).clone(), vec![row]) }  }); 
-                       Some((*no_content.lock().unwrap()).clone()) }  }) }  } }  }) }  }) } 
+                                (*integrations.lock()).clone()) } 
+                            None => { rt_list_append((*integrations.lock()).clone(), vec![row]) }  }); 
+                       Some((*no_content.lock()).clone()) }  }) }  } }  }) }  }) } 
     "integration.connect.key" | "integration.connect.external" => { (match 
             integration_connect_denied(state, integration_id) { 
         Some(response) => { Some(response) } 
@@ -254,7 +254,7 @@ let trimmed = crate::wellknown::strip_trailing_slashes(url); match
                      integration_id, 
                             (string_field(payload, "label")), value) { 
 
-                  Ok(()) => { Some((*no_content.lock().unwrap()).clone()) } 
+                  Ok(()) => { Some((*no_content.lock()).clone()) } 
                   Error(message) => { 
                     Some(
                       (invalid(None, Some("integration_authorization"), message))) }  }) } } } } }  }) }  }) }  }) } 
@@ -404,7 +404,7 @@ Some((unknown_defect(()))) }
                            (executor.oauth_complete.clone())(integration_id, 
                      attempt_id, code) { 
 
-                  Ok(()) => { Some((*no_content.lock().unwrap()).clone()) } 
+                  Ok(()) => { Some((*no_content.lock()).clone()) } 
                   Error(message) => { 
                     Some(
                       (invalid(None, Some("integration_authorization"), 
@@ -426,7 +426,7 @@ Some((unknown_defect(()))) }
       (match rt_hashtbl_find_opt(&connect_attempts, attempt_id) { 
          Some(attempt) => { attempt.status = "expired" } 
          None => { () }  }); 
-      Some((*no_content.lock().unwrap()).clone()) } 
+      Some((*no_content.lock()).clone()) } 
     "integration.command.connect" => { (match 
             integration_connect_denied(state, integration_id) { 
         Some(response) => { Some(response) } 
@@ -570,7 +570,7 @@ let directory = location_directory(state, request);
       let find_server = std::sync::Arc::new(move |_rt_unit| { 
     rt_list_find_opt(
       (std::sync::Arc::new(move |item| { (string_field(item, "name") == Some(server)) })), 
-       (*servers.lock().unwrap()).clone()) }); 
+       (*servers.lock()).clone()) }); 
 
         match (operation).as_str() { 
     "experimental.mcp.add" => { (match 
@@ -591,7 +591,7 @@ let directory = location_directory(state, request);
                          ("status", 
                            crate::json::Json::Object(vec![("status", crate::json::Json::String("pending"))]))]); 
 
-                           *servers.lock().unwrap() = 
+                           *servers.lock() = 
 
                      rt_list_sort(
                        (std::sync::Arc::new(move |a, b| { 
@@ -601,22 +601,22 @@ let directory = location_directory(state, request);
                        (
 
                        rt_list_append(rt_list_filter((std::sync::Arc::new(move |candidate| { (string_field(candidate, "name") != Some(server)) })), 
-                           (*servers.lock().unwrap()).clone()), 
+                           (*servers.lock()).clone()), 
                          vec![item]))) }  }); 
-              Some((*no_content.lock().unwrap()).clone()) }  }) }  }) } 
+              Some((*no_content.lock()).clone()) }  }) }  }) } 
     "experimental.mcp.remove" => { (
                  match state.mcp_provider { 
         Some(provider) => { 
-          if (provider.mcp_remove.clone())(directory, server) { Some((*no_content.lock().unwrap()).clone()) } else { 
+          if (provider.mcp_remove.clone())(directory, server) { Some((*no_content.lock()).clone()) } else { 
                Some((mcp_not_found(server))) } } 
         None => { 
           if (find_server(()) == None) { Some((mcp_not_found(server))) } else { 
                { 
-                    *servers.lock().unwrap() = 
+                    *servers.lock() = 
               rt_list_filter(
                 (std::sync::Arc::new(move |candidate| { (string_field(candidate, "name") != Some(server)) })), 
-                 (*servers.lock().unwrap()).clone()); 
-            Some((*no_content.lock().unwrap()).clone()) } } }  }) } 
+                 (*servers.lock()).clone()); 
+            Some((*no_content.lock()).clone()) } } }  }) } 
 
     "experimental.mcp.connect" | "experimental.mcp.disconnect" => { (
                  match state.mcp_provider { 
@@ -626,7 +626,7 @@ let directory = location_directory(state, request);
                       (provider.mcp_connect.clone())(directory, server) } else { 
                          (provider.mcp_disconnect.clone())(directory, server) }; 
 
-          if ok { Some((*no_content.lock().unwrap()).clone()) } else { Some((mcp_not_found(server))) } } 
+          if ok { Some((*no_content.lock()).clone()) } else { Some((mcp_not_found(server))) } } 
         None => { (match 
             find_server(()) { 
         None => { Some((mcp_not_found(server))) } 
@@ -635,7 +635,7 @@ let directory = location_directory(state, request);
             if (operation == "experimental.mcp.connect") { "connected" } else { 
                  "disabled" }; 
 
-                  *servers.lock().unwrap() = 
+                  *servers.lock() = 
             rt_list_map(
               (std::sync::Arc::new(move |item| { 
                 if (string_field(item, "name") == Some(server)) { 
@@ -648,8 +648,8 @@ let directory = location_directory(state, request);
 
                     item) } else { 
                      item } })), 
-               (*servers.lock().unwrap()).clone()); 
-          Some((*no_content.lock().unwrap()).clone()) }  }) }  }) } 
+               (*servers.lock()).clone()); 
+          Some((*no_content.lock()).clone()) }  }) }  }) } 
     "mcp.resource.catalog" => { 
       Some(
         (loc(
@@ -659,10 +659,10 @@ let directory = location_directory(state, request);
                 crate::json::Json::Object(
                   vec![
                     ("resources", 
-                      crate::json::Json::Array((*((collection(state, "mcp_resource"))).lock().unwrap()).clone())), 
+                      crate::json::Json::Array((*((collection(state, "mcp_resource"))).lock()).clone())), 
                     ("templates", 
                       crate::json::Json::Array(
-                        (*((collection(state, "mcp_resource_template"))).lock().unwrap()).clone()))]) }  })))) } 
+                        (*((collection(state, "mcp_resource_template"))).lock()).clone()))]) }  })))) } 
 
     "experimental.mcp.app.resource" | "experimental.mcp.app.call" => { (match 
             parse_body(request) { 
@@ -774,7 +774,7 @@ pub fn plugin_handler(state: &mut State, request: &crate::http_server::Request, 
 { let _ = params; }; 
       let directory = location_directory(state, request); 
       let loc = std::sync::Arc::new(move |value| { location_data_at(directory, value) }); 
-      let plugins = (*((collection(state, "plugin"))).lock().unwrap()).clone(); 
+      let plugins = (*((collection(state, "plugin"))).lock()).clone(); 
       let package_targets = 
 
        rt_list_sort_uniq(
@@ -838,7 +838,7 @@ pub fn plugin_handler(state: &mut State, request: &crate::http_server::Request, 
               (invalid(Some("targets"), None, 
                  (
                  rt_concat(&("Plugin packages are not in the current server inventory: "), &(rt_string_concat(", ", unknown))))))) } else { 
-               Some((*no_content.lock().unwrap()).clone()) } }  }) } 
+               Some((*no_content.lock()).clone()) } }  }) } 
     _ => { None }  }
 }
 

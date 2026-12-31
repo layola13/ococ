@@ -1,131 +1,331 @@
-// Ported from lib/service.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/service.ml (ococ 0.1.249), part 2 of 4.
 
-/* probeResult: classify a registered ownerRtAny /api/info answer. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn probe(arg0: RtAny /* pattern: timeout_ms = 2_000 */, info: info) -> RtAny {
-      let endpoint = endpoint_of_info info ;
-      match http_get ~timeout_ms info.url (auth_headers endpoint) "/api/info" with
-      | None -> None
-      | Some (404, _, _) ->
-          Some
-            {
-              info;
-              endpoint;
-              version = info.version;
-              state = Ready;
-              compatible = false;
+use super::p01::*;
+use crate::json::Json;
+
+// --- registration file (Service.Info) ---
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Info {
+    pub id: Option<String>,
+    pub version: Option<String>,
+    pub url: String,
+    pub pid: i64,
+    pub password: Option<String>,
+}
+pub type info = Info; // OCaml type name alias
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Endpoint {
+    pub url: String,
+    pub password: Option<String>,
+}
+pub type endpoint = Endpoint; // OCaml type name alias
+
+pub fn endpoint_of_info(info: &Info) -> Endpoint {
+    Endpoint {
+        url: info.url.clone(),
+        password: info.password.clone(),
+    }
+}
+
+pub fn info_to_json(info: &Info) -> Json {
+    let mut fields = Vec::new();
+    if let Some(id) = &info.id {
+        fields.push(("id".to_string(), Json::String(id.clone())));
+    }
+    if let Some(version) = &info.version {
+        fields.push(("version".to_string(), Json::String(version.clone())));
+    }
+    fields.push(("url".to_string(), Json::String(info.url.clone())));
+    fields.push(("pid".to_string(), Json::Number(info.pid.to_string())));
+    if let Some(password) = &info.password {
+        fields.push(("password".to_string(), Json::String(password.clone())));
+    }
+    Json::Object(fields)
+}
+
+pub fn info_of_json(json: &Json) -> Option<Info> {
+    match (json_string(json, "url"), json_int(json, "pid")) {
+        (Some(url), Some(pid)) if pid > 0 => Some(Info {
+            id: json_string(json, "id"),
+            version: json_string(json, "version"),
+            url,
+            pid,
+            password: json_string(json, "password"),
+        }),
+        _ => None,
+    }
+}
+
+// A missing or corrupt file means no valid info.
+pub fn read_info(file: &str) -> Option<Info> {
+    let text = read_file(file)?;
+    match crate::json::parse(text) {
+        Ok(json) => info_of_json(&json),
+        Err(_) => None,
+    }
+}
+
+pub fn write_info(file: &str, info: &Info) {
+    mkdir_p(&filename_dirname(file));
+    let temp = format!(
+        "{}.{}.tmp",
+        file,
+        info.id.clone().unwrap_or_else(|| info.pid.to_string())
+    );
+    std::fs::write(&temp, crate::json::to_string(info_to_json(info)))
+        .expect("write_info temp");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(
+            &temp,
+            std::fs::Permissions::from_mode(0o600),
+        );
+    }
+    std::fs::rename(&temp, file).expect("write_info rename");
+}
+
+pub fn same_info(left: &Info, right: &Info) -> bool {
+    left.id == right.id
+        && left.version == right.version
+        && left.url == right.url
+        && left.pid == right.pid
+}
+
+pub fn owns_info(registered: &Info, info: &Info) -> bool {
+    same_info(registered, info) && registered.password == info.password
+}
+
+pub fn auth_headers(endpoint: &Endpoint) -> Vec<(String, String)> {
+    match &endpoint.password {
+        None => Vec::new(),
+        Some(password) => vec![(
+            "authorization".to_string(),
+            format!("Basic {}", base64_encode(&format!("opencode:{}", password))),
+        )],
+    }
+}
+
+// --- health probe (service-probe.ts) ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum ProbeState {
+    Ready,
+    Waiting,
+    Failed,
+}
+pub type probe_state = ProbeState; // OCaml type name alias
+pub use ProbeState::{Failed, Ready, Waiting};
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Probed {
+    pub info: Info,
+    pub endpoint: Endpoint,
+    pub version: Option<String>,
+    pub state: ProbeState,
+    pub compatible: bool,
+}
+pub type probed = Probed; // OCaml type name alias
+
+// Parse http://host[:port][/path]; https is not probed locally.
+pub fn parse_http_url(url: &str) -> Option<(String, i64, String)> {
+    let rest = url.strip_prefix("http://")?;
+    let (authority, path) = match rest.find('/') {
+        Some(index) => (&rest[..index], &rest[index..]),
+        None => (rest, ""),
+    };
+    let (host, port) = if authority.starts_with('[') {
+        match authority.find(']') {
+            Some(index) => {
+                let host = &authority[1..index];
+                let tail = &authority[index + 1..];
+                if let Some(port) = tail.strip_prefix(':') {
+                    (host.to_string(), port.parse::<i64>().ok())
+                } else {
+                    (host.to_string(), Some(80))
+                }
             }
-      | Some (status, _headers, body) -> (
-          match crate::json::parse body with
-          | Error _ -> None
-          | Ok json -> (
-              match ( crate_::json::find "version" json, crate_::json::find "pid" json) with
-              | Some (crate::json::String version), Some pid_value -> (
-                  match crate::json::as_int pid_value with
-                  | Some pid when pid >= 0 ->
-                      if pid != info.pid then None
-                      else if
-                        info.version != None && info.version != Some version
-                      then None
-                      else
-                        Some
-                          {
-                            info;
-                            endpoint;
-                            version = Some version;
-                            state =
-                              (if status >= 200 && status < 300 then Ready
-                               else if status = 500 then Failed
-                               else Waiting);
-                            compatible = true;
-                          }
-                  | _ -> None)
-              | _ -> None))
+            None => (authority.to_string(), None),
+        }
+    } else {
+        match authority.rfind(':') {
+            Some(index) => (
+                authority[..index].to_string(),
+                authority[index + 1..].parse::<i64>().ok(),
+            ),
+            None => (authority.to_string(), Some(80)),
+        }
+    };
+    match port {
+        Some(port) if !host.is_empty() && port > 0 && port <= 65_535 => {
+            Some((host, port, path.to_string()))
+        }
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn matches_version(version: RtAny, required: RtAny) -> RtAny {
-      match required with
-      | None -> true
-      | Some required -> version = Some required
+/* HTTP GET for the health probe. The OCaml original uses a raw
+   socket with select for http and the sqrequest/curl engine for
+   https; both are subprocess/socket paths that are loud RT-STUB
+   per rt/C-SHIM.md until the C shim lands. */
+pub fn http_get(
+    _timeout_ms: i64,
+    _url: &str,
+    _headers: &[(String, String)],
+    _path: &str,
+) -> Option<(i64, Vec<(String, String)>, String)> {
+    panic!("RT-STUB: service http_get socket/select subprocess (C shim)")
 }
 
-/* discover: read-only lookup, never spawns. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn discover(file: RtAny, version: RtAny, _unit: ()) -> RtAny {
-      let file =
-        rt_option_value file
-          default: (registration_file ( crate_::platform::paths::current ()) ())
-      ;
-      match read_info file with
-      | None -> None
-      | Some info -> (
-          match probe info with
-          | Some found
-            when found.state = Ready && found.compatible
-                 && matches_version found.version version ->
-              Some found.endpoint
-          | _ -> None)
+// probeResult: classify a registered owner's /api/info answer.
+pub fn probe(timeout_ms: i64, info: &Info) -> Option<Probed> {
+    let endpoint = endpoint_of_info(info);
+    match http_get(timeout_ms, &info.url, &auth_headers(&endpoint), "/api/info") {
+        None => None,
+        Some((404, _, _)) => Some(Probed {
+            info: info.clone(),
+            endpoint,
+            version: info.version.clone(),
+            state: ProbeState::Ready,
+            compatible: false,
+        }),
+        Some((status, _headers, body)) => {
+            let json = crate::json::parse(body).ok()?;
+            match (json_string(&json, "version"), json_int(&json, "pid")) {
+                (Some(version), Some(pid)) if pid >= 0 => {
+                    if pid != info.pid {
+                        None
+                    } else if info.version.is_some()
+                        && info.version.as_deref() != Some(version.as_str())
+                    {
+                        None
+                    } else {
+                        Some(Probed {
+                            info: info.clone(),
+                            endpoint,
+                            version: Some(version),
+                            state: if status >= 200 && status < 300 {
+                                ProbeState::Ready
+                            } else if status == 500 {
+                                ProbeState::Failed
+                            } else {
+                                ProbeState::Waiting
+                            },
+                            compatible: true,
+                        })
+                    }
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+pub fn matches_version(version: Option<&str>, required: Option<&str>) -> bool {
+    match required {
+        None => true,
+        Some(required) => version == Some(required),
+    }
+}
+
+// discover: read-only lookup, never spawns.
+pub fn discover(file: Option<&str>, version: Option<&str>) -> Option<Endpoint> {
+    let file = file
+        .map(|file| file.to_string())
+        .unwrap_or_else(|| {
+            registration_file(&crate::platform::paths::current(), default_channel)
+        });
+    let info = read_info(&file)?;
+    match probe(2_000, &info) {
+        Some(found)
+            if found.state == ProbeState::Ready
+                && found.compatible
+                && matches_version(found.version.as_deref(), version) =>
+        {
+            Some(found.endpoint)
+        }
+        _ => None,
+    }
 }
 
 /* incumbent: an authenticated compatible service at an expected URL,
    including while it starts or fails. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn incumbent(file: RtAny, version: RtAny, url: RtAny, _unit: ()) -> RtAny {
-      let file =
-        rt_option_value file
-          default: (registration_file ( crate_::platform::paths::current ()) ())
-      ;
-      match read_info file with
-      | None -> None
-      | Some info -> (
-          match probe { info with url } with
-          | Some found
-            when found.compatible && matches_version found.version version ->
-              Some (found.endpoint, found.state)
-          | _ -> None)
+pub fn incumbent(
+    file: Option<&str>,
+    version: Option<&str>,
+    url: &str,
+) -> Option<(Endpoint, ProbeState)> {
+    let file = file
+        .map(|file| file.to_string())
+        .unwrap_or_else(|| {
+            registration_file(&crate::platform::paths::current(), default_channel)
+        });
+    let info = read_info(&file)?;
+    let info = Info {
+        url: url.to_string(),
+        ..info
+    };
+    match probe(2_000, &info) {
+        Some(found)
+            if found.compatible
+                && matches_version(found.version.as_deref(), version) =>
+        {
+            Some((found.endpoint, found.state))
+        }
+        _ => None,
+    }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum ReplaceKind {
+    Handoff,
+    Clear,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Decision {
     Reuse,
     Wait,
-    Replace(RtAny), // RT-TODO poly variant Handoff
-    // RT-TODO variant: `Clear ]
+    Replace(ReplaceKind),
     Fail(String),
 }
+pub type decision = Decision; // OCaml type name alias
+pub use Decision::{Fail, Replace, Reuse, Wait};
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn decide(found: RtAny, version: RtAny, _unit: ()) -> RtAny {
-      if not (matches_version found.version version) then
-        Replace (if found.state = Ready then Poly::Handoff else Poly::Clear)
-      else if not found.compatible then
-        Fail
-          "Background service uses an incompatible health protocol. Update this \
-           client or explicitly restart the service."
-      else
-        match found.state with
-        | Ready -> Reuse
-        | Failed -> Fail "Background service failed to start"
-        | Waiting -> Wait
+pub fn decide(found: &Probed, version: Option<&str>) -> Decision {
+    if !matches_version(found.version.as_deref(), version) {
+        Decision::Replace(if found.state == ProbeState::Ready {
+            ReplaceKind::Handoff
+        } else {
+            ReplaceKind::Clear
+        })
+    } else if !found.compatible {
+        Decision::Fail(
+            "Background service uses an incompatible health protocol. Update this client or explicitly restart the service."
+                .to_string(),
+        )
+    } else {
+        match found.state {
+            ProbeState::Ready => Decision::Reuse,
+            ProbeState::Failed => {
+                Decision::Fail("Background service failed to start".to_string())
+            }
+            ProbeState::Waiting => Decision::Wait,
+        }
+    }
 }
 
-/* --- stop (effect/service.ts terminate) --- */
+// --- stop (effect/service.ts terminate) ---
 
 /* packages/client/src/service.ts: the single source both the
    stop poll below (service-timing.ts stopPollAttempts) and the
    cli shutdown deadline (shutdown-deadline.ts, here
    Shutdown_deadline) read; do not re-declare the values. */
-pub fn shutdown_deadline_ms() -> RtAny {
-     10_000
-}
+pub const shutdown_deadline_ms: i64 = 10_000;
+pub const shutdown_log_flush_ms: i64 = 1_500;
 
-pub fn shutdown_log_flush_ms() -> RtAny {
-     1_500
-}
-
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct Timing {
     pub poll_interval_ms: i64,
     pub request_timeout_ms: i64,
@@ -135,797 +335,302 @@ pub struct Timing {
     pub stop_poll_interval_ms: i64,
     pub stop_poll_attempts: i64,
 }
+pub type timing = Timing; // OCaml type name alias
 
-pub fn default_timing() -> RtAny {
-      {
-        poll_interval_ms = 25;
-        request_timeout_ms = 2_000;
-        spawn_delay_ms = 5_000;
-        max_spawn_delay_ms = 30_000;
-        promise_timeout_ms = 120_000;
-        stop_poll_interval_ms = 50;
-        stop_poll_attempts =
-          (shutdown_deadline_ms + shutdown_log_flush_ms + 49) / 50;
-      }
+pub fn default_timing() -> Timing {
+    Timing {
+        poll_interval_ms: 25,
+        request_timeout_ms: 2_000,
+        spawn_delay_ms: 5_000,
+        max_spawn_delay_ms: 30_000,
+        promise_timeout_ms: 120_000,
+        stop_poll_interval_ms: 50,
+        stop_poll_attempts: (shutdown_deadline_ms + shutdown_log_flush_ms + 49) / 50,
+    }
 }
 
-pub fn sleep_ms(ms: RtAny) -> RtAny {
-      if ms > 0 then ignore ( crate_::platform::process::select [] [] [] (float_of_int ms / 1000.0))
+pub fn sleep_ms(ms: i64) {
+    if ms > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }
 }
 
-// RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn process_running(pid: RtAny) -> RtAny {
-      /* Reap our own child first: a zombie still answers kill(pid, 0). */
-      match rt_unix_waitpid [ crate::unix::WNOHANG ] pid with
-      | 0, _ -> true
-      | _, _ -> false
-      | exception crate::unix::Unix_error (crate::unix::ECHILD, _, _) -> (
-          try
-            crate::platform::process::kill pid crate::platform::Process.Probe;
-            true
-          with crate::unix::Unix_error (crate::unix::ESRCH, _, _) -> false
-               | crate::unix::Unix_error (crate::unix::EPERM, _, _) -> true
-               | crate::unix::Unix_error _ -> false)
+/* Process probing/signalling (waitpid/kill) is a loud RT-STUB per
+   rt/C-SHIM.md until the C shim lands. */
+pub fn process_running(_pid: i64) -> bool {
+    panic!("RT-STUB: service process_running waitpid/kill (C shim)")
 }
 
-/* Unix signals the server alone, as before; Windows ends the
-   whole tree (original standalone shutdown: taskkill /T /F, so
-   the LSP/MCP servers it started do not outlive it). */
-// RT-TODO: compile-loop fix: exception handling
-pub fn signal(pid: RtAny, signum: RtAny) -> RtAny {
-      try
-        if crate::platform::is_windows then crate::platform::process::kill_tree pid (crate::platform::Process.Number signum)
-        else crate::platform::process::kill pid (crate::platform::Process.Number signum)
-      with crate::unix::Unix_error _ -> ()
+pub fn signal(_pid: i64, _signum: i64) {
+    panic!("RT-STUB: service signal kill/kill_tree (C shim)")
 }
 
-pub fn wait_stopped(timing: RtAny, pid: RtAny) -> RtAny {
-      let go attempts =
-        if not (process_running pid) then true
-        else if attempts <= 0 then false
-        else {
-          sleep_ms timing.stop_poll_interval_ms;
-          go (attempts - 1)
+pub const sigterm: i64 = 15;
+pub const sigkill: i64 = 9;
+
+pub fn wait_stopped(timing: &Timing, pid: i64) -> bool {
+    let mut attempts = timing.stop_poll_attempts;
+    loop {
+        if !process_running(pid) {
+            return true;
         }
-      ;
-      go timing.stop_poll_attempts
+        if attempts <= 0 {
+            return false;
+        }
+        sleep_ms(timing.stop_poll_interval_ms);
+        attempts -= 1;
+    }
 }
 
-// RT-TODO: compile-loop fix: exception handling, labelled arguments, match arms/application
-pub fn terminate(arg0: RtAny /* pattern: timing = default_timing */, file: RtAny, info: RtAny) -> RtAny {
-      match read_info file with
-      | Some current when same_info current info ->
-          signal info.pid rt_sys_sigterm;
-          if not (wait_stopped timing info.pid) then {
-            signal info.pid rt_sys_sigkill;
-            ignore (wait_stopped timing info.pid)
-          };
-          (match read_info file with
-           | Some latest when same_info latest info ->
-               (try rt_sys_remove file with Sys_error _ -> ())
-           | _ -> ())
-      | _ -> ()
+pub fn terminate(timing: &Timing, file: &str, info: &Info) {
+    match read_info(file) {
+        Some(current) if same_info(&current, info) => {
+            signal(info.pid, sigterm);
+            if !wait_stopped(timing, info.pid) {
+                signal(info.pid, sigkill);
+                let _ = wait_stopped(timing, info.pid);
+            }
+            match read_info(file) {
+                Some(latest) if same_info(&latest, info) => {
+                    let _ = std::fs::remove_file(file);
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn stop(file: RtAny, arg1: RtAny /* pattern: timing = default_timing */, _unit: ()) -> RtAny {
-      let file =
-        rt_option_value file
-          default: (registration_file ( crate_::platform::paths::current ()) ())
-      ;
-      match read_info file with
-      | None -> ()
-      | Some info -> terminate ~timing ~file info
+pub fn stop(file: Option<&str>, timing: &Timing) {
+    let file = file
+        .map(|file| file.to_string())
+        .unwrap_or_else(|| {
+            registration_file(&crate::platform::paths::current(), default_channel)
+        });
+    if let Some(info) = read_info(&file) {
+        terminate(timing, &file, &info);
+    }
 }
 
-/* --- ensure / start / status / restart --- */
+// --- ensure / start / status / restart ---
 
+#[derive(Clone, Drop)]
 pub struct Contender {
     pub pid: i64,
     pub stderr_file: String,
-    pub exited: Option<Result<(i64, i64), RtAny>>,
+    pub exited: std::sync::Arc<std::sync::Mutex<Option<Result<i64, i64>>>>,
+}
+pub type contender = Contender; // OCaml type name alias
+
+/* Subprocess spawn is a loud RT-STUB per rt/C-SHIM.md. */
+pub fn spawn_contender(
+    command: &[String],
+    _env: &[(String, String)],
+) -> Result<Contender, String> {
+    if command.is_empty() {
+        Err("Missing service command".to_string())
+    } else {
+        panic!("RT-STUB: service spawn_contender subprocess spawn (C shim)")
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
-pub fn spawn_contender(command: RtAny, env: RtAny) -> RtAny {
-      match command with
-      | [] -> Error "Missing service command"
-      | executable :: args -> (
-          try
-            let stderr_file =
-              rt_filename_temp_file "opencode-service-" ".stderr"
-            ;
-            let stderr_fd =
-              rt_unix_openfile stderr_file [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY; crate::unix::O_TRUNC ] 0o600
-            ;
-            let devnull =
-              rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_CLOEXEC; crate::unix::O_RDONLY ] 0
-            ;
-            let environment =
-              let inherited = rt_unix_environment () |> rt_array_to_list ;
-              let overridden = rt_list_map fst env ;
-              let kept =
-                rt_list_filter
-                  (fun entry ->
-                    match rt_string_index_opt entry '=' with
-                    | Some i ->
-                        not
-                          (rt_list_mem (rt_string_sub entry 0 i) overridden)
-                    | None -> true)
-                  inherited
-              ;
-              rt_array_of_list
-                (kept @ rt_list_map (fun (k, v) -> k + "=" + v) env)
-            ;
-            let pid =
-              crate::platform::process::create_process_env executable
-                (rt_array_of_list (executable :: args))
-                environment devnull stderr_fd stderr_fd
-            ;
-            rt_unix_close devnull;
-            rt_unix_close stderr_fd;
-            Ok { pid; stderr_file; exited = None }
-          with crate::unix::Unix_error (error, _, _) ->
-            Error ("Failed to start server: " + rt_unix_error_message error))
+pub fn contender_finished(_contender: &Contender) -> bool {
+    panic!("RT-STUB: service contender_finished waitpid (C shim)")
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn contender_finished(contender: RtAny) -> RtAny {
-      match contender.exited with
-      | Some _ -> true
-      | None -> (
-          match rt_unix_waitpid [ crate::unix::WNOHANG ] contender.pid with
-          | 0, _ -> false
-          | _, crate::unix::WEXITED code ->
-              contender.exited <- Some (Ok code);
-              true
-          | _, crate::unix::WSIGNALED signum ->
-              contender.exited <- Some (Error signum);
-              true
-          | _, crate::unix::WSTOPPED _ -> false
-          | exception crate::unix::Unix_error (crate::unix::ECHILD, _, _) ->
-              contender.exited <- Some (Ok 0);
-              true)
+pub fn signal_name(signum: i64) -> String {
+    // Sys.sigkill/sigterm/sigill/sigsegv/sigabrt on Linux.
+    match signum {
+        9 => "SIGKILL".to_string(),
+        15 => "SIGTERM".to_string(),
+        4 => "SIGILL".to_string(),
+        11 => "SIGSEGV".to_string(),
+        6 => "SIGABRT".to_string(),
+        _ => format!("signal {}", signum),
+    }
 }
 
-pub fn signal_name(signum: RtAny) -> RtAny {
-      if signum = rt_sys_sigkill then "SIGKILL"
-      else if signum = rt_sys_sigterm then "SIGTERM"
-      else if signum = rt_sys_sigill then "SIGILL"
-      else if signum = rt_sys_sigsegv then "SIGSEGV"
-      else if signum = rt_sys_sigabrt then "SIGABRT"
-      else format! "signal %d" signum
+pub fn contender_failure(contender: &Contender) -> Option<String> {
+    let stderr = match read_file(&contender.stderr_file) {
+        Some(text) => {
+            let text = trim(&text);
+            let limit = 8 * 1024;
+            if text.len() > limit {
+                text[text.len() - limit..].to_string()
+            } else {
+                text
+            }
+        }
+        None => String::new(),
+    };
+    let with_stderr = |message: String| {
+        if stderr.is_empty() {
+            message
+        } else {
+            format!("{}\n{}", message, stderr)
+        }
+    };
+    match *contender.exited.lock() {
+        Some(Ok(code)) if code != 0 => Some(with_stderr(format!(
+            "Server process exited with code {}",
+            code
+        ))),
+        Some(Err(signum)) => Some(with_stderr(format!(
+            "Server process terminated by {}",
+            signal_name(signum)
+        ))),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn contender_failure(contender: RtAny) -> RtAny {
-      let stderr =
-        match read_file contender.stderr_file with
-        | Some text ->
-            let text = trim text ;
-            let limit = 8 * 1024 ;
-            if rt_string_length text > limit then
-              rt_string_sub text (rt_string_length text - limit) limit
-            else text
-        | None -> ""
-      ;
-      let with_stderr message =
-        if stderr = "" then message else message + "\n" + stderr
-      ;
-      match contender.exited with
-      | Some (Ok code) when code != 0 ->
-          Some
-            (with_stderr
-               (format! "Server process exited with code %d" code))
-      | Some (Error signum) ->
-          Some
-            (with_stderr
-               (format! "Server process terminated by %s"
-                  (signal_name signum)))
-      | _ -> None
+pub fn now_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
 }
 
 /* ensure: reuse a healthy compatible service, replace a version
    mismatch, otherwise spawn contenders until one registers. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn ensure(file: RtAny, version: RtAny, arg2: RtAny /* pattern: command = [ "opencode"; "serve"; "--service" ] */, arg3: RtAny /* pattern: env = [] */, on_start: RtAny, arg5: RtAny /* pattern: timing = default_timing */, _unit: ()) -> RtAny {
-      let file =
-        rt_option_value file
-          default: (registration_file ( crate_::platform::paths::current ()) ())
-      ;
-      let deadline =
-        rt_unix_gettimeofday () + (float_of_int timing.promise_timeout_ms / 1000.0)
-      ;
-      let contenders = ref [] ;
-      let failure = ref None ;
-      let spawn_delay = ref timing.spawn_delay_ms ;
-      let last_spawn = ref 0.0 ;
-      let announced = ref false ;
-      let announce reason previous =
-        if not *announced then {
-          announced = true;
-          match on_start with Some f -> f reason previous | None -> ()
+pub fn ensure<F: Fn(&str, Option<&str>) + Drop>(
+    file: Option<&str>,
+    version: Option<&str>,
+    command: &[String],
+    env: &[(String, String)],
+    on_start: Option<&F>,
+    timing: &Timing,
+) -> Result<Endpoint, String> {
+    let file = file
+        .map(|file| file.to_string())
+        .unwrap_or_else(|| {
+            registration_file(&crate::platform::paths::current(), default_channel)
+        });
+    let deadline = now_seconds() + timing.promise_timeout_ms as f64 / 1000.0;
+    let mut contenders: Vec<Contender> = Vec::new();
+    let mut failure: Option<String> = None;
+    let mut spawn_delay = timing.spawn_delay_ms;
+    let mut last_spawn = 0.0f64;
+    let mut announced = false;
+    loop {
+        if now_seconds() >= deadline {
+            return Err(failure.unwrap_or_else(|| {
+                "Timed out waiting for the background service to start"
+                    .to_string()
+            }));
         }
-      ;
-      let loop () =
-        if rt_unix_gettimeofday () >= deadline then
-          Error
-            (rt_option_value *failure
-               default: "Timed out waiting for the background service to start")
-        else
-          let info = read_info file ;
-          let found =
-            match info with
-            | None -> None
-            | Some info -> probe timeout_ms: timing.request_timeout_ms info
-          ;
-          match found with
-          | Some found -> (
-              spawn_delay = timing.spawn_delay_ms;
-              match decide found ?version () with
-              | Reuse -> Ok found.endpoint
-              | Fail message -> Error message
-              | Replace _ ->
-                  announce "version-mismatch" found.version;
-                  stop ~file ~timing ();
-                  contenders =
-                    rt_list_filter
-                      (fun contender -> contender.pid != found.info.pid)
-                      *contenders;
-                  failure = None;
-                  last_spawn = 0.0;
-                  loop ()
-              | Wait ->
-                  sleep_ms timing.poll_interval_ms;
-                  loop ())
-          | None ->
-              let finished, alive =
-                rt_list_partition contender_finished *contenders
-              ;
-              (match *failure with
-               | None ->
-                   failure =
-                     rt_list_find_map contender_failure finished
-               | Some _ -> ());
-              if
-                rt_list_exists
-                  (fun contender -> contender.exited = Some (Ok 0))
-                  finished
-              then
-                spawn_delay =
-                  min (*spawn_delay * 2) timing.max_spawn_delay_ms;
-              contenders = alive;
-              if alive = [] && *failure != None then
-                Error (rt_option_get *failure)
-              else {
-                let now = rt_unix_gettimeofday () ;
-                if *last_spawn = 0.0 && info != None then last_spawn = now;
-                let should_recruit =
-                  *failure = None && rt_list_length alive < 2
-                  && now - *last_spawn
-                     >= float_of_int *spawn_delay / 1000.0
-                ;
-                if should_recruit then {
-                  announce "missing" None;
-                  match spawn_contender ~command ~env with
-                  | Ok contender ->
-                      contenders = contender :: *contenders;
-                      last_spawn = rt_unix_gettimeofday ()
-                  | Error message -> failure = Some message
-                };
-                sleep_ms timing.poll_interval_ms;
-                loop ()
-              }
-      ;
-      loop ()
-}
-
-pub fn start(file: RtAny, version: RtAny, command: RtAny, env: RtAny, on_start: RtAny, timing: RtAny, _unit: ()) -> RtAny {
-      ensure ?file ?version ?command ?env ?on_start ?timing ()
-}
-
-/* service status prints the url or "stopped". */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn status(file: RtAny, _unit: ()) -> RtAny {
-      match discover ?file () with
-      | Some endpoint -> endpoint.url
-      | None -> "stopped"
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn restart(file: RtAny, version: RtAny, command: RtAny, env: RtAny, on_start: RtAny, timing: RtAny, _unit: ()) -> RtAny {
-      stop ?file timing: (rt_option_value timing default: default_timing) ();
-      ensure ?file ?version ?command ?env ?on_start ?timing ()
-}
-
-/* --- service get / set / unset --- */
-
-pub fn config_key(key: RtAny) -> RtAny {
-      if rt_list_mem key config_keys then Ok key
-      else Error ("Unknown service config key: " + key)
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn service_get(paths: RtAny, channel: RtAny, key: RtAny, name: RtAny, _unit: ()) -> RtAny {
-// RT-TODO bind: let (let, ) = crate::result::bind ;
-      match key with
-      | None ->
-          let* config = read_config paths ?channel () ;
-          let safe = { config with password = None } ;
-          let json =
-            match config_to_json safe with
-            | crate::json::Object fields ->
-                crate::json::Object
-                  (rt_list_map
-                     (fun (name, value) ->
-                       if name = "remote" then (name, crate::json::Object [])
-                       else (name, value))
-                     fields)
-            | other -> other
-          ;
-          Ok ( crate_::json::to_string_pretty json)
-      | Some key ->
-          let* key = config_key key ;
-          if key != "env" && name != None then
-            Error ("Usage: opencode service get " + key)
-          else
-            let* config = read_config paths ?channel () ;
-            (match key with
-             | "disabled" ->
-                 Ok (string_of_bool (rt_option_value config.disabled default: false))
-             | "remote" -> Ok (string_of_bool (config.remote_route != None))
-             | "hostname" -> Ok (rt_option_value config.hostname default: "")
-             | "port" ->
-                 Ok
-                   (match config.port with
-                    | Some port -> string_of_int port
-                    | None -> "")
-             | "password" -> config_password paths ?channel ()
-             | "cors" ->
-                 Ok
-                   ( crate_::json::to_string_pretty
-                      (crate::json::Array
-                         (rt_list_map
-                            (fun value -> crate::json::String value)
-                            (rt_option_value config.cors default: []))))
-             | "env" ->
-                 let env = rt_option_value config.env default: [] ;
-                 (match name with
-                  | None ->
-                      Ok
-                        ( crate_::json::to_string_pretty
-                           (crate::json::Object
-                              (rt_list_map
-                                 (fun (k, v) -> (k, crate::json::String v))
-                                 env)))
-                  | Some name -> Ok (rt_option_value (rt_list_assoc_opt name env) default: ""))
-             | _ -> Error ("Unknown service config key: " + key))
-}
-
-/* service-config.ts: crate::url::Parse(origin) with http/https protocol and
-   url.origin === origin (no path, query, fragment, userinfo, or
-   default port). */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn valid_cors_origin(origin: RtAny) -> RtAny {
-      let scheme, rest =
-        if starts_with "http://" origin then
-          ("http", rt_string_sub origin 7 (rt_string_length origin - 7))
-        else if starts_with "https://" origin then
-          ("https", rt_string_sub origin 8 (rt_string_length origin - 8))
-        else ("", "")
-      ;
-      if scheme = "" || rest = "" then false
-      else if
-        rt_string_exists
-          (fun c -> c = '/' || c = '?' || c = '#' || c = '@' || c = ' ')
-          rest
-      then false
-      else
-        let host, port =
-          if starts_with "[" rest then
-            match rt_string_index_opt rest ']' with
-            | Some i ->
-                let tail =
-                  rt_string_sub rest (i + 1) (rt_string_length rest - i - 1)
-                ;
-                if tail = "" then (rt_string_sub rest 0 (i + 1), None)
-                else if starts_with ":" tail then
-                  ( rt_string_sub rest 0 (i + 1),
-                    int_of_string_opt
-                      (rt_string_sub tail 1 (rt_string_length tail - 1)) )
-                else ("", None)
-            | None -> ("", None)
-          else
-            match rt_string_rindex_opt rest ':' with
-            | Some i ->
-                ( rt_string_sub rest 0 i,
-                  int_of_string_opt
-                    (rt_string_sub rest (i + 1) (rt_string_length rest - i - 1)) )
-            | None -> (rest, None)
-        ;
-        let host_ok =
-          host != ""
-          && (starts_with "[" host
-              || rt_string_for_all
-                   (fun c ->
-                     (c >= RtAny' && c <= RtAny')
-                     || (c >= '0' && c <= '9')
-                     || c = '-' || c = '.')
-                   host)
-        ;
-        let port_ok =
-          match port with
-          | None -> rest = host
-          | Some port ->
-              port >= 1 && port <= 65535
-              && port != (if scheme = "https" then 443 else 80)
-              && rest = host + ":" + string_of_int port
-        ;
-        host_ok && port_ok
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn service_set(paths: RtAny, channel: RtAny, arg2: RtAny /* pattern: stop_service = fun () -> () */, key: RtAny, value: RtAny, nested_value: RtAny, _unit: ()) -> RtAny {
-// RT-TODO bind: let (let, ) = crate::result::bind ;
-      let* key = config_key key ;
-      if key != "env" && nested_value != None then
-        Error ("Usage: opencode service set " + key + " <value>")
-      else
-        let* config = read_config paths ?channel () ;
-        let write updated =
-          write_config paths ?channel updated;
-          Ok ()
-        ;
-        match key with
-        | "disabled" ->
-            if value != "true" && value != "false" then
-              Error "Disabled must be true or false"
-            else {
-              if value = "true" then stop_service ();
-              write { config with disabled = Some (value = "true") }
+        let info = read_info(&file);
+        let found = info
+            .as_ref()
+            .and_then(|info| probe(timing.request_timeout_ms, info));
+        match found {
+            Some(found) => {
+                spawn_delay = timing.spawn_delay_ms;
+                match decide(&found, version) {
+                    Decision::Reuse => return Ok(found.endpoint),
+                    Decision::Fail(message) => return Err(message),
+                    Decision::Replace(_) => {
+                        if !announced {
+                            announced = true;
+                            if let Some(on_start) = on_start {
+                                on_start(
+                                    "version-mismatch",
+                                    found.version.as_deref(),
+                                );
+                            }
+                        }
+                        stop(Some(&file), timing);
+                        contenders.retain(|contender| {
+                            contender.pid != found.info.pid
+                        });
+                        failure = None;
+                        last_spawn = 0.0;
+                    }
+                    Decision::Wait => sleep_ms(timing.poll_interval_ms),
+                }
             }
-        | "remote" ->
-            if value != "true" && value != "false" then
-              Error "Remote must be true or false"
-            else {
-              stop_service ();
-              if value = "true" then
-                write
-                  {
-                    config with
-                    remote_route =
-                      Some
-                        (rt_option_value config.remote_route
-                           default: (random_route ()));
-                  }
-              else
-                write
-                  {
-                    config with
-                    remote_route = None;
-                    remote_accepted =
-                      config.remote_accepted || config.remote_route != None;
-                  }
+            None => {
+                let (finished, alive): (Vec<Contender>, Vec<Contender>) =
+                    contenders
+                        .into_iter()
+                        .partition(|contender| contender_finished(contender));
+                if failure.is_none() {
+                    failure = finished
+                        .iter()
+                        .find_map(|contender| contender_failure(contender));
+                }
+                if finished.iter().any(|contender| {
+                    *contender.exited.lock() == Some(Ok(0))
+                }) {
+                    spawn_delay =
+                        (spawn_delay * 2).min(timing.max_spawn_delay_ms);
+                }
+                contenders = alive;
+                if contenders.is_empty() && failure.is_some() {
+                    return Err(failure.unwrap());
+                }
+                let now = now_seconds();
+                if last_spawn == 0.0 && info.is_some() {
+                    last_spawn = now;
+                }
+                let should_recruit = failure.is_none()
+                    && contenders.len() < 2
+                    && now - last_spawn >= spawn_delay as f64 / 1000.0;
+                if should_recruit {
+                    if !announced {
+                        announced = true;
+                        if let Some(on_start) = on_start {
+                            on_start("missing", None);
+                        }
+                    }
+                    match spawn_contender(command, env) {
+                        Ok(contender) => {
+                            contenders.push(contender);
+                            last_spawn = now_seconds();
+                        }
+                        Err(message) => failure = Some(message),
+                    }
+                }
+                sleep_ms(timing.poll_interval_ms);
             }
-        | "hostname" ->
-            stop_service ();
-            write { config with hostname = Some value }
-        | "port" -> (
-            match int_of_string_opt value with
-            | Some port when port >= 1 && port <= 65_535 ->
-                stop_service ();
-                write { config with port = Some port }
-            | _ -> Error "Port must be between 1 and 65535")
-        | "password" ->
-            stop_service ();
-            write { config with password = Some value }
-        | "env" -> (
-            match nested_value with
-            | None -> Error "Usage: opencode service set env <key> <value>"
-            | Some nested ->
-                stop_service ();
-                let env =
-                  (value, nested)
-                  :: rt_list_remove_assoc value (rt_option_value config.env default: [])
-                ;
-                write { config with env = Some env })
-        | "cors" ->
-            let cors =
-              rt_string_split_on_char ',' value |> rt_list_map trim
-            ;
-            if rt_list_exists (fun origin -> not (valid_cors_origin origin)) cors
-            then
-              Error
-                "CORS must be a comma-Vec<separated> of HTTP(S) origins without \
-                 paths or trailing slashes"
-            else begin
-              stop_service ();
-              write { config with cors = Some cors }
-            end
-        | _ -> Error ("Unknown service config key: " + key)
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn service_unset(paths: RtAny, channel: RtAny, arg2: RtAny /* pattern: stop_service = fun () -> () */, key: RtAny, name: RtAny, _unit: ()) -> RtAny {
-// RT-TODO bind: let (let, ) = crate::result::bind ;
-      let* key = config_key key ;
-      if key != "env" && name != None then
-        Error ("Usage: opencode service unset " + key)
-      else
-        let* config = read_config paths ?channel () ;
-        let write updated =
-          write_config paths ?channel updated;
-          Ok ()
-        ;
-        match key with
-        | "disabled" -> write { config with disabled = None }
-        | "remote" ->
-            stop_service ();
-            write
-              {
-                config with
-                remote_route = None;
-                remote_accepted =
-                  config.remote_accepted || config.remote_route != None;
-              }
-        | "hostname" ->
-            stop_service ();
-            write { config with hostname = None }
-        | "port" ->
-            stop_service ();
-            write { config with port = None }
-        | "password" ->
-            stop_service ();
-            write { config with password = None }
-        | "env" -> (
-            match name with
-            | None -> Error "Usage: opencode service unset env <key>"
-            | Some name ->
-                stop_service ();
-                let env =
-                  rt_list_remove_assoc name (rt_option_value config.env default: [])
-                ;
-                write
-                  { config with env = (if env = [] then None else Some env) })
-        | "cors" ->
-            stop_service ();
-            write { config with cors = None }
-        | _ -> Error ("Unknown service config key: " + key)
+pub fn default_command() -> Vec<String> {
+    vec![
+        "opencode".to_string(),
+        "serve".to_string(),
+        "--service".to_string(),
+    ]
 }
 
-/* --- CORS (server/src/cors.ts) --- */
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn is_opencode_origin(origin: RtAny) -> RtAny {
-      let suffix = ".opencode.ai" ;
-      starts_with "https://" origin
-      && (origin = "https://opencode.ai" || ends_with suffix origin)
-      &&
-      let host = rt_string_sub origin 8 (rt_string_length origin - 8) ;
-      host != ""
-      && rt_string_for_all
-           (fun c ->
-             match c with
-             | RtAny' .. RtAny' | '0' .. '9' | '-' | '.' -> true
-             | _ -> false)
-           host
+pub fn start<F: Fn(&str, Option<&str>) + Drop>(
+    file: Option<&str>,
+    version: Option<&str>,
+    command: &[String],
+    env: &[(String, String)],
+    on_start: Option<&F>,
+    timing: &Timing,
+) -> Result<Endpoint, String> {
+    ensure(file, version, command, env, on_start, timing)
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn is_allowed_cors_origin(arg0: RtAny /* pattern: cors = [] */, origin: RtAny) -> RtAny {
-      match origin with
-      | None -> true
-      | Some origin ->
-          starts_with "http://localhost:" origin
-          || starts_with "http://127.0.0.1:" origin
-          || starts_with "oc://renderer" origin
-          || origin = "tauri://localhost"
-          || origin = "http://tauri.localhost"
-          || origin = "https://tauri.localhost"
-          || is_opencode_origin origin
-          || rt_list_mem origin cors
+// service status prints the url or "stopped".
+pub fn status(file: Option<&str>) -> String {
+    match discover(file, None) {
+        Some(endpoint) => endpoint.url,
+        None => "stopped".to_string(),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn is_allowed_request_origin(cors: RtAny, origin: RtAny, host: RtAny) -> RtAny {
-      match origin with
-      | None -> true
-      | Some origin ->
-          let same_host =
-            match host with
-            | Some host ->
-                let authority =
-                  match rt_string_index_opt origin ':' with
-                  | Some i when starts_with "://" (rt_string_sub origin i (min 3 (rt_string_length origin - i))) ->
-                      let rest =
-                        rt_string_sub origin (i + 3) (rt_string_length origin - i - 3)
-                      ;
-                      (match rt_string_index_opt rest '/' with
-                       | Some j -> rt_string_sub rest 0 j
-                       | None -> rest)
-                  | _ -> ""
-                ;
-                authority = host
-            | None -> false
-          ;
-          same_host || is_allowed_cors_origin ?cors (Some origin)
-}
-
-/* --- server-info.ts connectionURLs --- */
-
-pub struct InterfaceEntry {
-    pub address: String,
-    pub family: String,
-    pub internal: bool,
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
-pub fn connection_urls(value: RtAny, requested_hostname: RtAny, interfaces: RtAny, _unit: ()) -> RtAny {
-      /* split scheme://authority/rest */
-      let scheme_end =
-        match rt_string_index_opt value ':' with
-        | Some i when starts_with "://" (rt_string_sub value i (min 3 (rt_string_length value - i))) -> i + 3
-        | _ -> 0
-      ;
-      let rest = rt_string_sub value scheme_end (rt_string_length value - scheme_end) ;
-      let authority, suffix =
-        match rt_string_index_opt rest '/' with
-        | Some i -> (rt_string_sub rest 0 i, rt_string_sub rest i (rt_string_length rest - i))
-        | None -> (rest, "")
-      ;
-      let hostname, port =
-        if starts_with "[" authority then
-          match rt_string_index_opt authority ']' with
-          | Some i ->
-              ( rt_string_sub authority 0 (i + 1),
-                rt_string_sub authority (i + 1) (rt_string_length authority - i - 1) )
-          | None -> (authority, "")
-        else
-          match rt_string_index_opt authority ':' with
-          | Some i ->
-              ( rt_string_sub authority 0 i,
-                rt_string_sub authority i (rt_string_length authority - i) )
-          | None -> (authority, "")
-      ;
-      let requested = rt_option_value requested_hostname default: hostname ;
-      let family =
-        if requested = "0.0.0.0" then Some "IPv4"
-        else if requested = "::" || requested = "[::]" then Some "IPv6"
-        else None
-      ;
-      match family with
-      | None -> [ value ]
-      | Some family ->
-          let entries =
-            try rt_list_concat_map snd (interfaces ()) with _ -> []
-          ;
-          let build host =
-            let url =
-              rt_string_sub value 0 scheme_end + host + port + suffix
-            ;
-            if ends_with "/" url then rt_string_sub url 0 (rt_string_length url - 1)
-            else url
-          ;
-          let loopback = build (if family = "IPv6" then "[::1]" else "127.0.0.1") ;
-          let extras =
-            entries
-            |> rt_list_filter (fun e -> (not e.internal) && e.family = family)
-            |> rt_list_map (fun e ->
-                   build (if family = "IPv6" then "[" + e.address + "]" else e.address))
-          ;
-          loopback
-          :: (extras
-             |> rt_list_filter (fun u -> u != loopback)
-             |> rt_list_fold_left
-                  (fun acc u -> if rt_list_mem u acc then acc else acc @ [ u ])
-                  [])
-}
-
-/* --- request-site.ts --- */
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn request_pathname(url: RtAny) -> RtAny {
-      let without_origin =
-        if starts_with "/" url then url
-        else
-          /* strip scheme://authority */
-          let find i =
-            if i + 1 < rt_string_length url && url[i] = '/' && url[i + 1] = '/' then
-              match rt_string_index_from_opt url (i + 2) '/' with
-              | Some j -> rt_string_sub url j (rt_string_length url - j)
-              | None -> ""
-            else if i < rt_string_length url then find (i + 1)
-            else url
-          ;
-          find 0
-      ;
-      let raw =
-        let cut =
-          rt_list_fold_left
-            (fun acc c ->
-              match rt_string_index_opt without_origin c with
-              | Some i -> min acc i
-              | None -> acc)
-            (rt_string_length without_origin) [ '?'; ';'; '#' ]
-        ;
-        rt_string_sub without_origin 0 cut
-      ;
-      let decoded =
-        /* decodeURI: percent-decode, leaving malformed sequences raw */
-        let buf = rt_buffer_create (rt_string_length raw) ;
-        let hex c =
-          match c with
-          | '0' .. '9' -> rt_char_code c - rt_char_code '0'
-          | RtAny' .. RtAny' -> rt_char_code c - rt_char_code RtAny' + 10
-          | 'A' .. 'F' -> rt_char_code c - rt_char_code 'A' + 10
-          | _ -> -1
-        ;
-        let go i =
-          if i < rt_string_length raw then
-            if
-              raw[i] = '%' && i + 2 < rt_string_length raw
-              && hex raw[i + 1] >= 0 && hex raw[i + 2] >= 0
-            then {
-              rt_buffer_add_char buf
-                (rt_char_chr ((hex raw[i + 1] * 16) + hex raw[i + 2]));
-              go (i + 3)
-            }
-            else {
-              rt_buffer_add_char buf raw[i];
-              go (i + 1)
-            }
-        ;
-        go 0;
-        rt_buffer_contents buf
-      ;
-      /* collapse duplicate slashes */
-      let buf = rt_buffer_create (rt_string_length decoded) ;
-      let prev_slash = ref false ;
-      rt_string_iter
-        (fun c ->
-          if c = '/' then {
-            if not *prev_slash then rt_buffer_add_char buf c;
-            prev_slash = true
-          }
-          else {
-            rt_buffer_add_char buf c;
-            prev_slash = false
-          })
-        decoded;
-      rt_buffer_contents buf
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn request_site_rejected(cors: RtAny, url: RtAny, headers: RtAny, _unit: ()) -> RtAny {
-      let header name = rt_list_assoc_opt name headers ;
-      match header "sec-fetch-site" with
-      | Some ("cross-site" | "same-site") ->
-          let pathname = rt_string_lowercase_ascii (request_pathname url) ;
-          if pathname != "/api" && not (starts_with "/api/" pathname) then false
-          else if
-            /* ARTIFACT_VIEW ^/api/experimental/artifacts/[^/]+/view(/|$) */
-            let prefix = "/api/experimental/artifacts/" ;
-            starts_with prefix pathname
-            &&
-            let rest =
-              rt_string_sub pathname (rt_string_length prefix)
-                (rt_string_length pathname - rt_string_length prefix)
-            ;
-            match rt_string_index_opt rest '/' with
-            | Some i when i > 0 ->
-                let tail =
-                  rt_string_sub rest i (rt_string_length rest - i)
-                ;
-                tail = "/view" || starts_with "/view/" tail
-            | _ -> false
-          then false
-          else if header "sec-fetch-mode" = Some "navigate" then true
-          else
-            (match header "origin" with
-             | None -> false
-             | Some origin ->
-                 not
-                   (is_allowed_request_origin ?cors (Some origin)
-                      (header "host")))
-      | _ -> false
+pub fn restart<F: Fn(&str, Option<&str>) + Drop>(
+    file: Option<&str>,
+    version: Option<&str>,
+    command: &[String],
+    env: &[(String, String)],
+    on_start: Option<&F>,
+    timing: &Timing,
+) -> Result<Endpoint, String> {
+    stop(file, timing);
+    ensure(file, version, command, env, on_start, timing)
 }

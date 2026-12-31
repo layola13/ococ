@@ -14,26 +14,324 @@
    7-day retention sweep. The server is single-threaded: registries
    poll on each operation instead of running wait fibers, which is
    also where timeout/stop escalation (SIGTERM, SIGKILL after 3s)
-   is enforced. */
+   is enforced. */ pub type RtAny = String;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn exited_limit() {
-    25
-
+pub fn cons<T: Drop>(head : T, mut tail : Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
+pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
+// RT-TODO: placeholder type
+// --- OCaml stdlib helpers (body-layer pass) ---
+fn char_code(c : u8) -> i64 {
+c as i64}
+fn string_of_int(v : i64) -> String {
+v.to_string()}
+fn float_of_int(v : i64) -> f64 {
+v as f64}
+fn max <T : PartialOrd + Drop >(a : T, b : T) -> T {
+if a >= b {
+a} else {
+b}}
+fn min <T : PartialOrd + Drop >(a : T, b : T) -> T {
+if a <= b {
+a} else {
+b}}
+fn exit(code : i64) -> !{
+std::process::exit(code as i32)}
+mod string {
+pub fn length(s : &str) -> i64 {
+s.len() as i64} pub fn sub(s : &str, off : i64, len : i64) -> String {
+s[off as usize ..(off + len) as usize].to_string()}
+pub fn concat(sep : &str, xs : Vec <String >) -> String {
+xs.join(sep)}
+pub fn split_on_char(c : u8, s : &str) -> Vec <String > {
+s.split(c as char).map(|x |x.to_string()).collect()}
+pub fn lowercase_ascii(s : &str) -> String {
+s.to_ascii_lowercase()}
+pub fn uppercase_ascii(s : &str) -> String {
+s.to_ascii_uppercase()}
+pub fn index_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().position(|x |x == c).map(|i |i as i64)}
+pub fn index_from_opt(s : &str, from : i64, c : u8) -> Option <i64 > {
+s.bytes().skip(from as usize).position(|x |x == c).map(|i |i as i64 + from)}
+pub fn rindex_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().rposition(|x |x == c).map(|i |i as i64)}
+pub fn trim(s : &str) -> String {
+s.trim().to_string()}
+pub fn contains(s : &str, c : u8) -> bool {
+s.bytes().any(|x |x == c)}
+pub fn for_all <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().all(|c |f(c))}
+pub fn exists <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().any(|c |f(c))}
+pub fn ends_with(suffix : &str, s : &str) -> bool {
+s.ends_with(suffix)}
+pub fn starts_with(prefix : &str, s : &str) -> bool {
+s.starts_with(prefix)}
+pub fn iter <F : Fn(u8) + Drop >(f : F, s : &str) {
+for c in s.bytes() {
+f(c);
+}}
+pub fn iteri <F : Fn(i64, u8) + Drop >(f : F, s : &str) {
+for(i, c) in s.bytes().enumerate() {
+f(i as i64, c);
+}}
+pub fn map <F : Fn(u8) -> u8 + Drop >(f : F, s : &str) -> String {
+s.bytes().map(|c |f(c) as char).collect()}
+pub fn make(n : i64, c : u8) -> String {
+std::iter::repeat(c as char).take(n as usize).collect()}
+pub fn init <F : Fn(i64) -> u8 + Drop >(n : i64, f : F) -> String {
+(0..n).map(|i |f(i) as char).collect()}
+pub fn compare(a : &str, b : &str) -> i64 {
+match a.cmp(b) {
+std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1}}
+pub fn equal(a : &str, b : &str) -> bool {
+a == b}
+pub fn get(s : &str, i : i64) -> u8 {
+s.as_bytes()[i as usize]}
+pub fn escaped(s : &str) -> String {
+s.escape_default().to_string()}
+pub fn cat(a : &str, b : &str) -> String {
+format!("{}{}", a, b)}
 }
-pub fn retention_seconds() {
-    7. * 24. * 3600.
-
+mod list {
+pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().map(f).collect()} pub fn mapi <A : Drop, B : Drop, F : Fn(i64, A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().enumerate().map(|(i, x) |f(i as i64, x)).collect()}
+pub fn filter <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().filter(|x |f(x)).collect()}
+pub fn filteri <A : Drop, F : Fn(i64, &A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().enumerate().filter(|(i, x) |f(*i as i64, x)).map(|(_, x) |x).collect()}
+pub fn filter_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().filter_map(f).collect()}
+pub fn fold_left <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, xs : Vec <A >) -> B {
+xs.into_iter().fold(init, f)}
+pub fn fold_right <A : Drop, B : Drop, F : Fn(A, B) -> B + Drop >(f : F, xs : Vec <A >, init : B) -> B {
+xs.into_iter().rev().fold(init, |acc, x |f(x, acc))}
+pub fn rev <A : Drop >(mut xs : Vec <A >) -> Vec <A > {
+xs.reverse();
+xs}
+pub fn rev_map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().rev().map(f).collect()}
+pub fn rev_append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v : Vec <A > = a.into_iter().rev().collect();
+v.extend(b);
+v}
+pub fn length <A >(xs : &Vec <A >) -> i64 {
+xs.len() as i64}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, xs : Vec <A >) {
+for x in xs {
+f(x);
+}}
+pub fn iteri <A : Drop, F : Fn(i64, A) + Drop >(f : F, xs : Vec <A >) {
+for(i, x) in xs.into_iter().enumerate() {
+f(i as i64, x);
+}}
+pub fn exists <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().any(|x |f(x))}
+pub fn for_all <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().all(|x |f(x))}
+pub fn assoc_opt <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Option <V > {
+xs.iter().find(|(k, _) |k == key).map(|(_, v) |v.clone())}
+pub fn assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> V {
+assoc_opt(key, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn mem_assoc <K : PartialEq + Drop, V : Drop >(key : &K, xs : &Vec <(K, V) >) -> bool {
+xs.iter().any(|(k, _) |k == key)}
+pub fn remove_assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Vec <(K, V) > {
+xs.iter().filter(|(k, _) |k != key).cloned().collect()}
+pub fn mem <A : PartialEq + Drop >(x : &A, xs : &Vec <A >) -> bool {
+xs.contains(x)}
+pub fn find_opt <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Option <A > {
+xs.into_iter().find(|x |f(x))}
+pub fn find <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> A {
+find_opt(f, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn find_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Option <B > {
+xs.into_iter().find_map(f)}
+pub fn sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn stable_sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn nth <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> A {
+xs[i as usize].clone()}
+pub fn nth_opt <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> Option <A > {
+xs.get(i as usize).cloned()}
+pub fn concat_map <A : Drop, B : Drop, F : Fn(A) -> Vec <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().flat_map(f).collect()}
+pub fn concat <A : Drop >(xs : Vec <Vec <A >>) -> Vec <A > {
+xs.into_iter().flatten().collect()}
+pub fn partition <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) ->(Vec <A >, Vec <A >) {
+xs.into_iter().partition(|x |f(x))}
+pub fn init <A : Drop, F : Fn(i64) -> A + Drop >(n : i64, f : F) -> Vec <A > {
+(0..n).map(f).collect()}
+pub fn hd <A : Drop >(xs : Vec <A >) -> A {
+xs.into_iter().next().unwrap_or_else(||panic!("hd"))}
+pub fn tl <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs.into_iter().skip(1).collect()}
+pub fn combine <A : Drop, B : Drop >(xs : Vec <A >, ys : Vec <B >) -> Vec <(A, B) > {
+xs.into_iter().zip(ys).collect()}
+pub fn split <A : Drop, B : Drop >(xs : Vec <(A, B) >) ->(Vec <A >, Vec <B >) {
+xs.into_iter().unzip()}
+pub fn map2 <A : Drop, B : Drop, C : Drop, F : Fn(A, B) -> C + Drop >(f : F, xs : Vec <A >, ys : Vec <B >) -> Vec <C > {
+xs.into_iter().zip(ys).map(|(x, y) |f(x, y)).collect()}
+pub fn append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v = a;
+v.extend(b);
+v}
+pub fn is_empty <A >(xs : &Vec <A >) -> bool {
+xs.is_empty()}
 }
-pub fn directory_name() {
-    "shell"
-
+mod option {
+pub fn value <A : Drop >(x : Option <A >, default : A) -> A {
+x.unwrap_or(default)} pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, x : Option <A >) -> Option <B > {
+x.map(f)}
+pub fn bind <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(x : Option <A >, f : F) -> Option <B > {
+x.and_then(f)}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, x : Option <A >) {
+if let Some(v) = x {
+f(v);
+}}
+pub fn join <A : Drop >(x : Option <Option <A >>) -> Option <A > {
+x.flatten()}
+pub fn get <A : Drop >(x : Option <A >) -> A {
+x.unwrap_or_else(||panic!("Option.get"))}
+pub fn is_some <A >(x : &Option <A >) -> bool {
+x.is_some()}
+pub fn is_none <A >(x : &Option <A >) -> bool {
+x.is_none()}
+pub fn fold <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, x : Option <A >) -> B {
+match x {
+Some(v) => f(init, v), None => init}}
+pub fn to_list <A : Drop >(x : Option <A >) -> Vec <A > {
+x.into_iter().collect()}
 }
-pub fn stop_grace_seconds() {
-    3.0
-
-
+mod array {
+pub fn of_list <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs} pub fn to_list <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs}
+pub fn length <A >(xs : &Vec <A >) -> i64 {
+xs.len() as i64}
+pub fn make <A : Clone + Drop >(n : i64, x : A) -> Vec <A > {
+vec![x; n as usize]}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, xs : Vec <A >) {
+for x in xs {
+f(x);
+}}
+pub fn iteri <A : Drop, F : Fn(i64, A) + Drop >(f : F, xs : Vec <A >) {
+for(i, x) in xs.into_iter().enumerate() {
+f(i as i64, x);
+}}
+pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().map(f).collect()}
+pub fn init <A : Drop, F : Fn(i64) -> A + Drop >(n : i64, f : F) -> Vec <A > {
+(0..n).map(f).collect()}
+pub fn get <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> A {
+xs[i as usize].clone()}
+pub fn set <A : Drop >(xs : &mut Vec <A >, i : i64, v : A) {
+xs[i as usize] = v;
 }
+pub fn copy <A : Clone + Drop >(xs : &Vec <A >) -> Vec <A > {
+xs.clone()}
+pub fn sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, xs : &mut Vec <A >) {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+}
+}
+mod filename {
+pub fn concat(a : &str, b : &str) -> String {
+if a.ends_with('/') {
+format!("{}{}", a, b)} else {
+format!("{}/{}", a, b)}} pub fn dirname(p : &str) -> String {
+match p.rfind('/') {
+Some(0) => "/".to_string(), Some(i) => p[..i].to_string(), None => ".".to_string()}}
+pub fn basename(p : &str) -> String {
+match p.rfind('/') {
+Some(i) => p[i + 1..].to_string(), None => p.to_string()}}
+pub fn is_relative(p : &str) -> bool {
+!p.starts_with('/')}
+pub fn check_suffix(p : &str, suffix : &str) -> bool {
+p.ends_with(suffix)}
+pub fn get_temp_dir_name() -> String {
+std::env::temp_dir().to_string_lossy().to_string()}
+pub fn temp_file(prefix : &str, suffix : &str) -> String {
+panic!("RT-STUB: Filename.temp_file {} {}", prefix, suffix)}
+pub fn quote(s : &str) -> String {
+format!("'{}'", s.replace('\'', "'\\''"))}
+}
+mod sys {
+pub fn file_exists(p : &str) -> bool {
+std::path::Path::new(p).exists()} pub fn is_directory(p : &str) -> bool {
+std::path::Path::new(p).is_dir()}
+pub fn getenv_opt(name : &str) -> Option <String > {
+std::env::var(name).ok()}
+pub fn getenv(name : &str) -> String {
+std::env::var(name).unwrap_or_else(|_ |panic!("Not_found"))}
+pub fn getcwd() -> String {
+std::env::current_dir().map(|p |p.to_string_lossy().to_string()).unwrap_or_default()}
+pub fn chdir(p : &str) {
+std::env::set_current_dir(p).unwrap_or_else(|e |panic!("Sys.chdir: {}", e));
+}
+pub fn remove(p : &str) {
+std::fs::remove_file(p).unwrap_or_else(|e |panic!("Sys.remove: {}", e));
+}
+pub fn readdir(p : &str) -> Vec <String > {
+match std::fs::read_dir(p) {
+Ok(rd) => rd.filter_map(|e |e.ok().map(|e |e.file_name().to_string_lossy().to_string())).collect(), Err(e) => panic!("Sys.readdir: {}", e)}}
+pub fn executable_name() -> String {
+std::env::current_exe().map(|p |p.to_string_lossy().to_string()).unwrap_or_default()}
+pub const sigusr1 : i64 = 10;
+pub const sigusr2 : i64 = 12;
+}
+mod unix {
+pub fn gettimeofday() -> f64 {
+std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d |d.as_secs_f64()).unwrap_or(0.0)} pub fn time() -> f64 {
+gettimeofday()}
+pub fn error_message(e : &str) -> String {
+e.to_string()}
+pub fn realpath(p : &str) -> String {
+std::fs::canonicalize(p).map(|x |x.to_string_lossy().to_string()).unwrap_or_else(|e |panic!("Unix.realpath: {}", e))}
+pub fn mkdir(p : &str, _perm : i64) {
+std::fs::create_dir(p).unwrap_or_else(|e |panic!("Unix.mkdir: {}", e));
+}
+pub fn chmod(p : &str, perm : i64) {
+use std::os::unix::fs::PermissionsExt;
+std::fs::set_permissions(p, std::fs::Permissions::from_mode(perm as u32)).unwrap_or_else(|e |panic!("Unix.chmod: {}", e));
+}
+pub fn environment() -> Vec <String > {
+std::env::vars().map(|(k, v) |format!("{}={}", k, v)).collect()}
+pub fn isatty(_fd : i64) -> bool {
+panic!("RT-STUB: Unix.isatty")}
+pub fn openfile(_p : &str, _flags : Vec <String >, _perm : i64) -> i64 {
+panic!("RT-STUB: Unix.openfile")}
+pub fn close(_fd : i64) {
+panic!("RT-STUB: Unix.close")}
+pub fn read(_fd : i64, _buf : &mut Vec <u8 >, _off : i64, _len : i64) -> i64 {
+panic!("RT-STUB: Unix.read")}
+pub fn write_substring(_fd : i64, _s : &str, _off : i64, _len : i64) -> i64 {
+panic!("RT-STUB: Unix.write_substring")}
+pub fn waitpid(_flags: Vec<String>, _pid: i64) -> (i64, crate::http_engine::ProcessStatus) {
+panic!("RT-STUB: Unix.waitpid subprocess")}
+pub fn pipe() ->(i64, i64) {
+panic!("RT-STUB: Unix.pipe subprocess")}
+pub fn open_process_in(_cmd : &str) -> i64 {
+panic!("RT-STUB: Unix.open_process_in subprocess")}
+pub fn close_process_in(_ic : i64) -> String {
+panic!("RT-STUB: Unix.close_process_in subprocess")}
+pub fn out_channel_of_descr(_fd : i64) -> i64 {
+panic!("RT-STUB: Unix.out_channel_of_descr")}
+pub fn set_close_on_exec(_fd : i64) {
+panic!("RT-STUB: Unix.set_close_on_exec")}
+pub fn fchmod(_fd : i64, _perm : i64) {
+panic!("RT-STUB: Unix.fchmod")}
+pub const stdin : i64 = 0;
+pub const stdout : i64 = 1;
+pub const stderr : i64 = 2;
+}
+
+pub const exited_limit: i64 = 25;
+pub const retention_seconds: f64 = 7.0 * 24.0 * 3600.0;
+pub const directory_name: &str = "shell";
+pub const stop_grace_seconds: f64 = 3.0;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Info {
     pub id: String,
     pub status: String,
@@ -44,50 +342,44 @@ pub struct Info {
     pub pid: Option<i64>,
     pub exit: Option<i64>,
     pub signal: Option<String>,
-    /* Why the command was killed when no exit/signal tells
-     (daemon stopped / worker lost), ShellResult capture.killed. */
+    // Why the command was killed when no exit/signal tells
+    // (daemon stopped / worker lost), ShellResult capture.killed.
     pub killed: Option<String>,
     pub metadata: crate::json::Json,
     pub started: i64,
     pub completed: Option<i64>,
-
 }
-pub fn info_json(info: RtAny) {
-  crate::json::Object
-    ([
-       ("id", crate::json::String info.id);
-       ("status", crate::json::String info.status);
-       ("command", crate::json::String info.command);
-       ("cwd", crate::json::String info.cwd);
-       ("shell", crate::json::String info.shell);
-       ("file", crate::json::String info.file);
-     ]
-    /*RT-TODO: list append @*/ + (match info.pid {
-       Some(pid) => [ ("pid", crate::json::Number (string_of_int pid)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + (match info.exit {
-       Some(exit) => [ ("exit", crate::json::Number (string_of_int exit)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + (match info.signal {
-       Some(signal) => [ ("signal", crate::json::String(signal)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + [
-        ("metadata", info.metadata);
-        ( "time",
-          crate::json::Object
-            ([
-               ("started", crate::json::Number (string_of_int info.started));
-             ]
-            /*RT-TODO: list append @*/ +
-            match info.completed {
-            Some(completed) => 
-                [ ("completed", crate::json::Number (string_of_int completed)) ]
-            None => []) );
-      ])
 
+pub fn info_json(info: &Info) -> crate::json::Json {
+    use crate::json::Json;
+    let mut fields = vec![
+        ("id".to_string(), Json::String(info.id.clone())),
+        ("status".to_string(), Json::String(info.status.clone())),
+        ("command".to_string(), Json::String(info.command.clone())),
+        ("cwd".to_string(), Json::String(info.cwd.clone())),
+        ("shell".to_string(), Json::String(info.shell.clone())),
+        ("file".to_string(), Json::String(info.file.clone())),
+    ];
+    if let Some(pid) = info.pid {
+        fields.push(("pid".into(), Json::Number(string_of_int(pid))));
+    }
+    if let Some(exit) = info.exit {
+        fields.push(("exit".into(), Json::Number(string_of_int(exit))));
+    }
+    if let Some(signal) = &info.signal {
+        fields.push(("signal".into(), Json::String(signal.clone())));
+    }
+    let mut time = vec![("started".to_string(),
+        Json::Number(string_of_int(info.started)))];
+    if let Some(completed) = info.completed {
+        time.push(("completed".into(), Json::Number(string_of_int(completed))));
+    }
+    fields.push(("metadata".into(), info.metadata.clone()));
+    fields.push(("time".into(), Json::Object(time)));
+    Json::Object(fields)
+}
 
-
-}}}}}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Run {
     pub info: Info,
     pub pid: i64,
@@ -95,445 +387,332 @@ pub struct Run {
     pub deadline: Option<f64>,
     pub kill_at: Option<f64>,
     pub retain: bool,
-
 }
+
+#[derive(Clone, Drop)]
 pub struct Registry {
     pub runs: Vec<Run>,
     pub exit_order: Vec<String>,
     pub output_dir: String,
     pub directory: String,
-    pub on_event: RtAny,
-
+    pub on_event: std::sync::Arc<dyn Fn(&str, crate::json::Json) + Drop>,
 }
-pub fn make(on_event: Option<RtAny>, output_dir: RtAny, directory: RtAny) {
-    // RT-TODO: signature spill: ?(on_event = fun _ _ -> ()) ~output_dir ~directory () =
-  { runs = []; exit_order = []; output_dir; directory; on_event }
 
-
+pub fn make(on_event: Option<std::sync::Arc<dyn Fn(&str, crate::json::Json) + Drop>>,
+        output_dir: String, directory: String) -> Registry {
+    Registry { runs: vec![], exit_order: vec![], output_dir, directory,
+        on_event: on_event.unwrap_or_else(||
+            std::sync::Arc::new(|_, _| {})) }
 }
-pub fn find(registry: RtAny, id: RtAny) {
-  list::find_opt (|run| run.info.id = id) registry.runs
 
-/* WSIGNALED carries OCaml Sys codes; name them like the tool. */
-
+pub fn find(registry: &Registry, id: &str) -> Option<Run> {
+    registry.runs.iter().find(|run| run.info.id == id).cloned()
 }
-pub fn signal_name() {
-    crate::tool_bash::signal_name
 
-
+fn find_index(registry: &Registry, id: &str) -> Option<usize> {
+    registry.runs.iter().position(|run| run.info.id == id)
 }
-pub fn forget(registry: RtAny, run: RtAny, remove_file: RtAny) {
-  registry.runs <-
-    list::filter (|candidate| candidate.info.id != run.info.id)
-      registry.runs;
-  registry.exit_order <-
-    list::filter (|id| id != run.info.id) registry.exit_order,
-  if run.info.status = "running" { {
-    crate::platform::process::kill_tree run.pid crate::platform::process::Term,
-    registry.on_event "shell.exited"
-      (crate::json::Object
-         [
-           ("id", crate::json::String run.info.id);
-           ("status", crate::json::String "killed");
-         ])
-  };
-  if remove_file { (/*RT-TODO: try*/ sys::remove run.info.file { // RT-TODO: with _ -> ());
-  registry.on_event "shell.deleted"
-    (crate::json::Object [ ("id", crate::json::String run.info.id) ])
 
+// WSIGNALED carries OCaml Sys codes; name them like the tool.
+pub fn signal_name(signal: i64) -> String { crate::tool_bash::signal_name(signal) }
 
-
-}}}}
-pub fn evict(registry: RtAny) {
-  let mut evictable =
-    list::filter
-      (|id|
-        match find registry id {
-        Some(run) => *run.retain
-        None => false)
-      registry.exit_order
-  Vec<If>::length evictable > exited_limit {
-    evictable
-    /*RT-TODO: pipe |>*/ list::filteri (fun index _ ->
-           index < list::length evictable - exited_limit)
-    /*RT-TODO: pipe |>*/ list::iter (|id|
-           match find registry id {
-           Some(run) => forget registry run /*~*/remove_file: false
-           None => ())
-
-
-
-
-}}}}
-pub fn finish(registry: RtAny, run: RtAny, status: RtAny, exit: RtAny, signal: RtAny) {
-  if run.info.status = "running" { {
-    run.info.status <- status;
-    run.info.exit <- exit;
-    run.info.signal <- signal;
-    run.info.completed <- Some (crate::pty::now_ms ());
-    run.deadline <- None;
-    run.kill_at <- None;
-    registry.on_event "shell.exited"
-      (crate::json::Object
-         ([ ("id", crate::json::String run.info.id) ]
-         /*RT-TODO: list append @*/ + (match exit {
-            Some(exit) => [ ("exit", crate::json::Number (string_of_int exit)) ]
-            None => [])
-         /*RT-TODO: list append @*/ + [ ("status", crate::json::String(status)) ]));
-    registry.exit_order <- registry.exit_order /*RT-TODO: list append @*/ + [ run.info.id ];
-    evict registry
-
-
-}}}}
-pub fn stop_run(run: RtAny, reason: RtAny) {
-  if run.stop_reason = None && run.info.status = "running" { {
-    run.stop_reason <- Some(reason);
-    run.deadline <- None;
-    run.kill_at <- Some (unix::gettimeofday () + stop_grace_seconds);
-    crate::platform::process::kill_tree run.pid crate::platform::process::Term
-
-
-}}}
-pub fn poll(registry: RtAny) {
-  let mut now = unix::gettimeofday ();
-  list::iter
-    (|run|
-      if run.info.status = "running" { {
-        (match run.deadline {
-         Some(deadline) if now >= deadline => stop_run run "timeout"
-         _ => ());
-        (match run.kill_at {
-         Some(kill_at) if now >= kill_at => 
-             run.kill_at <- None;
-             crate::platform::process::kill_tree run.pid crate::platform::process::Kill
-         _ => ());
-        match unix::waitpid [ unix::WNOHANG ] run.pid {
-        0, _ => ()
-        _, unix::WEXITED code => 
-            finish registry run
-              /*~*/status: (option_::value run.stop_reason /*~*/default: "exited")
-              /*~*/exit: (Some(code)) /*~*/signal: None
-        _, unix::WSIGNALED signal => 
-            finish registry run
-              /*~*/status: (option_::value run.stop_reason /*~*/default: "exited")
-              /*~*/exit: None /*~*/signal: (Some (signal_name signal))
-        _, unix::WSTOPPED _ => ()
-        exception unix::Unix_error (unix::ECHILD, _, _) => 
-            if run.stop_reason = None {
-              run.info.killed <-
-                Some("Command was killed: the process daemon stopped");
-            finish registry run
-              /*~*/status: (option_::value run.stop_reason /*~*/default: "killed")
-              /*~*/exit: None /*~*/signal: None
-        exception _ => ()
-      })
-    (list_::rev registry.runs)
-
-
-
-}}}}}}
-pub fn list(registry: RtAny) {
-  poll registry;
-  registry.runs
-  /*RT-TODO: pipe |>*/ list::filter (|run| run.info.status = "running")
-  /*RT-TODO: pipe |>*/ list::map (|run| run.info)
-
-
-
+pub fn forget(registry: &mut Registry, run: &Run, remove_file: bool) {
+    registry.runs.retain(|candidate| candidate.info.id != run.info.id);
+    registry.exit_order.retain(|id| id != &run.info.id);
+    if run.info.status == "running" {
+        crate::platform::process::kill_tree(run.pid,
+            crate::platform::process::Signal::Term);
+        (registry.on_event)("shell.exited", crate::json::Json::Object(vec![
+            ("id".into(), crate::json::Json::String(run.info.id.clone())),
+            ("status".into(), crate::json::Json::String("killed".into())),
+        ]));
+    }
+    if remove_file { let _ = sys::remove(&run.info.file); }
+    (registry.on_event)("shell.deleted", crate::json::Json::Object(vec![
+        ("id".into(), crate::json::Json::String(run.info.id.clone())),
+    ]));
 }
-pub fn get(registry: RtAny, id: RtAny) {
-  poll registry;
-  option::map (|run| run.info) (find registry id)
 
-
+pub fn evict(registry: &mut Registry) {
+    let evictable: Vec<String> = registry.exit_order.iter()
+        .filter(|id| match find(registry, id) {
+            Some(run) => !run.retain,
+            None => false,
+        }).cloned().collect();
+    if list::length(&evictable) > exited_limit {
+        let excess = list::length(&evictable) - exited_limit;
+        for (index, id) in evictable.iter().enumerate() {
+            if (index as i64) < excess {
+                if let Some(run) = find(registry, id) {
+                    forget(registry, &run, false);
+                }
+            }
+        }
+    }
 }
-pub fn mkdir_p(dir: RtAny) {
-  let go = |path| {  };
-    if path != "/" && path != "." && !(sys::file_exists path) { {
-      go (filename::dirname path);
-      unix::mkdir path 0o700
 
-  go dir
+pub fn finish(registry: &mut Registry, id: &str, status: &str,
+        exit: Option<i64>, signal: Option<String>) {
+    let index = match find_index(registry, id) { None => return, Some(i) => i };
+    if registry.runs[index].info.status != "running" { return; }
+    registry.runs[index].info.status = status.to_string();
+    registry.runs[index].info.exit = exit;
+    registry.runs[index].info.signal = signal;
+    registry.runs[index].info.completed = Some(crate::pty::now_ms());
+    registry.runs[index].deadline = None;
+    registry.runs[index].kill_at = None;
+    let mut fields = vec![("id".to_string(),
+        crate::json::Json::String(id.to_string()))];
+    if let Some(exit) = exit {
+        fields.push(("exit".into(), crate::json::Json::Number(string_of_int(exit))));
+    }
+    fields.push(("status".into(), crate::json::Json::String(status.to_string())));
+    (registry.on_event)("shell.exited", crate::json::Json::Object(fields));
+    registry.exit_order.push(id.to_string());
+    evict(registry);
+}
 
+pub fn stop_run(run: &mut Run, reason: &str) {
+    if run.stop_reason.is_none() && run.info.status == "running" {
+        run.stop_reason = Some(reason.to_string());
+        run.deadline = None;
+        run.kill_at = Some(unix::gettimeofday() + stop_grace_seconds);
+        crate::platform::process::kill_tree(run.pid,
+            crate::platform::process::Signal::Term);
+    }
+}
 
-}}}
+pub fn poll(registry: &mut Registry) {
+    let now = unix::gettimeofday();
+    let ids: Vec<String> = registry.runs.iter().rev()
+        .map(|run| run.info.id.clone()).collect();
+    for id in ids {
+        let index = match find_index(registry, &id) { None => continue, Some(i) => i };
+        if registry.runs[index].info.status != "running" { continue; }
+        if let Some(deadline) = registry.runs[index].deadline {
+            if now >= deadline { stop_run(&mut registry.runs[index], "timeout"); }
+        }
+        if let Some(kill_at) = registry.runs[index].kill_at {
+            if now >= kill_at {
+                registry.runs[index].kill_at = None;
+                let pid = registry.runs[index].pid;
+                crate::platform::process::kill_tree(pid,
+                    crate::platform::process::Signal::Kill);
+            }
+        }
+        let pid = registry.runs[index].pid;
+        // RT-STUB: waitpid needs the C shim (rt/C-SHIM.md); create
+        // already panics loud, so no running run reaches here yet.
+        let (waited, status) = unix::waitpid(vec!["WNOHANG".to_string()], pid);
+        if waited == 0 { continue; }
+        match status {
+            crate::http_engine::ProcessStatus::WEXITED(code) => {
+                let stop = registry.runs[index].stop_reason.clone();
+                finish(registry, &id,
+                    &option::value(stop, "exited".into()), Some(code), None);
+            }
+            crate::http_engine::ProcessStatus::WSIGNALED(signal) => {
+                let stop = registry.runs[index].stop_reason.clone();
+                finish(registry, &id,
+                    &option::value(stop, "exited".into()), None,
+                    Some(signal_name(signal)));
+            }
+            crate::http_engine::ProcessStatus::WSTOPPED(_) => {}
+        }
+    }
+}
+
+pub fn list(registry: &mut Registry) -> Vec<Info> {
+    poll(registry);
+    registry.runs.iter().filter(|run| run.info.status == "running")
+        .map(|run| run.info.clone()).collect()
+}
+
+pub fn get(registry: &mut Registry, id: &str) -> Option<Info> {
+    poll(registry);
+    find(registry, id).map(|run| run.info)
+}
+
+pub fn mkdir_p(dir: &str) {
+    fn go(path: &str) {
+        if path != "/" && path != "." && !sys::file_exists(path) {
+            go(&filename::dirname(path));
+            unix::mkdir(path, 0o700);
+        }
+    }
+    go(dir);
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CreateInput {
     pub command: String,
     pub cwd: Option<String>,
     pub timeout_ms: Option<i64>,
     pub metadata: crate::json::Json,
-
 }
-pub fn create(shell: Option<RtAny>, env: Option<RtAny>, registry: RtAny, input: RtAny) {
-  /* shell.ts resolves the cwd { // RT-TODO: with path.resolve against the
-     location directory after expanding a leading ~ (only "~" and
-     "~/...", not "~user"): "."/".."/duplicate-slash/trailing-slash
-     segments collapse in the reported cwd (dual-serve v2.5.1,
-     par177). */
-  let mut cwd = 
-    match input.cwd {
-    Some(cwd) if cwd != "" => 
-        let mut expanded = 
-          if cwd = "~" { crate::platform::paths::os_home sys::getenv_opt
-          } else { if String::length cwd >= 2 && String::sub cwd 0 2 = "~/" {
-            crate::platform::paths::join (crate::platform::paths::os_home sys::GetenvOpt)
-              (String::sub cwd 2 (String::length cwd - 2))
-          } else { cwd
-        crate::platform::paths::resolve_path registry.directory expanded
-    _ => registry.directory
-  let mut shell = 
-    option::value shell /*~*/default: (crate::platform::shell::environment ())
-  /* Spawn failure surfaces synchronously (shell.ts spawn): a
-     missing cwd is ENOENT, a file cwd is ENOTDIR. */
-  /* Spawn argument validation in the original (dual-serve
-     v2.5.1, par167): a NUL in the command or cwd fails the
-     spawn with the Rust nul-byte wording; a lone surrogate in
-     the command kills the pty helper before it responds. Env
-     and metadata values are not validated this way. */
-  let mut spawn_error = 
-    if
-      String::contains input.command '\000' || String::contains cwd '\000'
-    {
-      Some
-        (format!
-           "Command failed: %s: failed to spawn %s: nul byte found \
-            in provided data"
-           input.command shell)
-    } else { if crate::json::has_lone_surrogate input.command {
-      Some
-        (format!
-           "Command failed: %s: opencode-pty closed without response"
-           input.command)
-    } else { if !(sys::file_exists cwd) {
-      Some
-        (format!
-           "Command failed: %s: failed to spawn %s: No such file or \
-            directory (os error 2)"
-           input.command shell)
-    } else { if !(sys::is_directory cwd) {
-      Some
-        (format!
-           "Command failed: %s: failed to spawn %s: Not a directory \
-            (os error 20)"
-           input.command shell)
-    } else { None
-  match spawn_error {
-  Some(message) => Error message
-  None => 
-  let mut id = "sh_" + crate::message::identifier::ascending ();
-  /*RT-TODO: try*/
-    mkdir_p registry.output_dir;
-    (/*RT-TODO: try*/ unix::chmod regis/*RT-TODO: try*/.output_dir 0o700 { // RT-TODO: with _ -> ());
-    let mut file = filename::concat registry.output_dir (id + ".out");
-    let mut out_fd = 
-      unix::openfile file [ unix::O_CLOEXEC; unix::O_WRONLY; unix::O_CREAT; unix::O_TRUNC ] 0o600
-    let mut devnull = unix::openfile crate::platform::process::devnull_path [ unix::O_CLOEXEC; unix::O_RDONLY ] 0;
-    let mut env = 
-      option::value env
-        /*~*/default: (crate::pty::environment_with [] /*RT-TODO: pipe |>*/ array::OfList)
-    let mut pid = 
-      /* Platform.Process.spawn: Unix keeps fork+setsid+chdir+exec (failure
-         exits 127 in the child); Windows CreateProcess raises
-         Unix_error here, caught by the handler below as Error. */
-      match
-        crate::platform::process::spawn env /*~*/setsid: true cwd /*~*/prog: shell
-          /*~*/argv: (crate::tool_bash::shell_args shell input.command) /*~*/stdin: devnull
-          /*~*/stdout: out_fd /*~*/stderr: out_fd ()
-      { // RT-TODO: with
-      pid => pid
-      exception exn => 
-          unix::close out_fd,
-          unix::close devnull,
-          raise exn
-    unix::close out_fd,
-    unix::close devnull,
-    let mut info = 
-      {
-        id;
-        status = "running";
-        command = input.command;
-        cwd;
-        shell;
-        file;
-        pid = Some(pid);
-        exit = None;
-        signal = None;
-        killed = None;
-        metadata = input.metadata;
-        started = crate::pty::now_ms ();
-        completed = None;
-      }
-    let mut timeout = option::value input.timeout_ms /*~*/default: 0;
-    let mut run = 
-      {
-        info;
-        pid;
-        stop_reason = None;
-        deadline =
-          (if timeout > 0 {
-             Some (unix::gettimeofday () + (float_of_int timeout / 1000.))
-           } else { None);
-        kill_at = None;
-        retain = false;
-      }
-    registry.runs <- registry.runs /*RT-TODO: list append @*/ + [ run ];
-    if timeout = 0 && input.timeout_ms = Some(0) {
-      /* An explicit zero timeout stops immediately (shell.ts
-         attach: duration 0 arms stop, not no timeout). Only the
-         tool layer passes waited timeouts; the HTTP CreateInput
-         timeout is the same field, so keep the semantics. */
-      ();
-    registry.on_event "shell.created"
-      (crate::json::Object [ ("info", info_json info) ]);
-    Ok(info)
-  { // RT-TODO: with
-  unix::Unix_error (error, _, _) => Error (unix::error_message error)
-  Sys_error message => Error message
 
+pub fn create(shell: Option<String>, env: Option<Vec<String>>,
+        registry: &mut Registry, input: CreateInput) -> Result<Info, String> {
+    // shell.ts resolves the cwd with path.resolve against the
+    // location directory after expanding a leading ~ (only "~" and
+    // "~/...", not "~user").
+    let cwd = match &input.cwd {
+        Some(cwd) if cwd != "" => {
+            let expanded = if cwd == "~" {
+                crate::platform::paths::os_home(sys::getenv_opt)
+            } else if string::length(cwd) >= 2 && string::sub(cwd, 0, 2) == "~/" {
+                crate::platform::paths::join(
+                    crate::platform::paths::os_home(sys::getenv_opt),
+                    string::sub(cwd, 2, string::length(cwd) - 2))
+            } else { cwd.clone() };
+            crate::platform::paths::resolve_path(registry.directory.clone(), expanded)
+        }
+        _ => registry.directory.clone(),
+    };
+    let shell = option::value(shell, crate::platform::shell::environment());
+    // Spawn failure surfaces synchronously (shell.ts spawn): a
+    // missing cwd is ENOENT, a file cwd is ENOTDIR. NUL in the
+    // command or cwd fails with the Rust nul-byte wording; a lone
+    // surrogate in the command kills the pty helper.
+    let spawn_error = if string::contains(&input.command, 0)
+            || string::contains(&cwd, 0) {
+        Some(format!(
+            "Command failed: {}: failed to spawn {}: nul byte found in provided data",
+            input.command, shell))
+    } else if crate::json::has_lone_surrogate(&input.command) {
+        Some(format!(
+            "Command failed: {}: opencode-pty closed without response",
+            input.command))
+    } else if !sys::file_exists(&cwd) {
+        Some(format!(
+            "Command failed: {}: failed to spawn {}: No such file or directory (os error 2)",
+            input.command, shell))
+    } else if !sys::is_directory(&cwd) {
+        Some(format!(
+            "Command failed: {}: failed to spawn {}: Not a directory (os error 20)",
+            input.command, shell))
+    } else { None };
+    if let Some(message) = spawn_error { return Err(message); }
+    let id = format!("sh_{}", crate::message::identifier::ascending());
+    mkdir_p(&registry.output_dir);
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&registry.output_dir,
+        std::fs::Permissions::from_mode(0o700));
+    let file = filename::concat(&registry.output_dir, &format!("{}.out", id));
+    std::fs::write(&file, "").map_err(|e| e.to_string())?;
+    unix::chmod(&file, 0o600);
+    let _env = option::value(env, crate::pty::environment_with(vec![]));
+    let _argv = crate::tool_bash::shell_args(&shell, &input.command);
+    // RT-STUB: spawn (fork+setsid+chdir+exec / CreateProcess) needs
+    // the C shim (rt/C-SHIM.md); never fake a pid.
+    panic!("RT-STUB: shell_registry create spawn {} in {}", shell, cwd)
+}
 
+pub fn stop(registry: &mut Registry, id: &str, reason: &str) -> Option<Info> {
+    poll(registry);
+    let index = find_index(registry, id)?;
+    stop_run(&mut registry.runs[index], reason);
+    Some(registry.runs[index].info.clone())
+}
 
-}}}}}}}}}}}}}}
-pub fn stop(registry: RtAny, id: RtAny, reason: RtAny) {
-  poll registry;
-  match find registry id {
-  None => None
-  Some(run) => 
-      stop_run run reason;
-      Some(run).info
+pub fn set_timeout(registry: &mut Registry, id: &str, duration_ms: i64)
+        -> Option<Info> {
+    poll(registry);
+    let index = find_index(registry, id)?;
+    if registry.runs[index].stop_reason.is_none()
+            && registry.runs[index].info.status == "running" {
+        registry.runs[index].deadline = if duration_ms > 0 {
+            Some(unix::gettimeofday() + float_of_int(duration_ms) / 1000.0)
+        } else { None };
+    }
+    Some(registry.runs[index].info.clone())
+}
 
+pub fn release(registry: &mut Registry, id: &str) -> bool {
+    poll(registry);
+    let index = match find_index(registry, id) { None => return false, Some(i) => i };
+    if registry.runs[index].retain {
+        registry.runs[index].retain = false;
+        evict(registry);
+    }
+    true
+}
 
+pub fn remove(registry: &mut Registry, id: &str) -> bool {
+    poll(registry);
+    match find(registry, id) {
+        None => false,
+        Some(run) => { forget(registry, &run, true); true }
+    }
+}
 
-}}
-pub fn set_timeout(registry: RtAny, id: RtAny, duration_ms: RtAny) {
-  poll registry;
-  match find registry id {
-  None => None
-  Some(run) => 
-      if run.stop_reason = None && run.info.status = "running" {
-        run.deadline <-
-          (if duration_ms > 0 {
-             Some
-               (unix::gettimeofday () + (float_of_int duration_ms / 1000.))
-           } else { None);
-      Some(run).info
+// Output paging (shell.ts output): absolute byte cursor, default
+// limit 65536, UTF-8 characters never split at either edge while
+// running; truncated is always false on this surface.
+pub fn output(registry: &mut Registry, id: &str, cursor: Option<i64>,
+        limit: Option<i64>) -> Option<crate::json::Json> {
+    use crate::json::Json;
+    poll(registry);
+    let run = find(registry, id)?;
+    let cursor = option::value(cursor, 0);
+    let limit = option::value(limit, 65536);
+    let contents = std::fs::read(&run.info.file)
+        .map(|b| String::from_utf8_lossy(&b).to_string())
+        .unwrap_or_default();
+    let size = string::length(&contents);
+    let page = |text: String, cursor: i64| Json::Object(vec![
+        ("output".into(), Json::String(text)),
+        ("cursor".into(), Json::Number(string_of_int(cursor))),
+        ("size".into(), Json::Number(string_of_int(size))),
+        ("truncated".into(), Json::Bool(false)),
+    ]);
+    if cursor >= size {
+        return Some(page(String::new(), size));
+    }
+    if limit <= 0 {
+        return Some(page(String::new(), max(0, cursor)));
+    }
+    let start = max(0, cursor);
+    // Advance past continuation bytes at the start edge.
+    let mut from = start;
+    while from < size
+            && contents.as_bytes()[from as usize] & 0xc0 == 0x80 {
+        from += 1;
+    }
+    let raw_end = min(size, from + limit);
+    // Back off a trailing partial character.
+    let mut upto = raw_end;
+    if raw_end < size {
+        while upto > from && upto < size
+                && contents.as_bytes()[upto as usize] & 0xc0 == 0x80 {
+            upto -= 1;
+        }
+    }
+    if upto <= from { upto = raw_end; }
+    Some(page(string::sub(&contents, from, upto - from), upto))
+}
 
-
-
-}}}}
-pub fn release(registry: RtAny, id: RtAny) {
-  poll registry;
-  match find registry id {
-  None => false
-  Some(run) => 
-      if run.retain { {
-        run.retain <- false;
-        evict registry
-      };
-      true
-
-
-
-}}}
-pub fn remove(registry: RtAny, id: RtAny) {
-  poll registry;
-  match find registry id {
-  None => false
-  Some(run) => 
-      forget registry run /*~*/remove_file: true;
-      true
-
-/* Output paging (shell.ts output): absolute byte cursor, default
-   limit 65536, UTF-8 characters never split at either edge while
-   running; truncated is always false on this surface. */
-
-
-}}
-pub fn output(registry: RtAny, id: RtAny, cursor: RtAny, limit: RtAny) {
-  poll registry;
-  match find registry id {
-  None => None
-  Some(run) => 
-      let mut cursor = option::value cursor /*~*/default: 0;
-      let mut limit = option::value limit /*~*/default: 65536;
-      let mut contents = 
-        /*RT-TODO: try*/
-          let mut ic = open_in_bin run.info.file;
-          let mut text = really_input_string ic (in_channel_length ic);
-          close_in ic;
-          text
-        { // RT-TODO: with _ -> ""
-      let mut size = String::length contents;
-      if cursor >= size {
-        Some
-          (crate::json::Object
-             [
-               ("output", crate::json::String "");
-               ("cursor", crate::json::Number (string_of_int size));
-               ("size", crate::json::Number (string_of_int size));
-               ("truncated", crate::json::Bool(false));
-             ])
-      } else { if limit <= 0 {
-        Some
-          (crate::json::Object
-             [
-               ("output", crate::json::String "");
-               ("cursor", crate::json::Number (string_of_int (max 0 cursor)));
-               ("size", crate::json::Number (string_of_int size));
-               ("truncated", crate::json::Bool(false));
-             ])
-      } else {
-        let mut start = max 0 cursor;
-        /* Advance past continuation bytes at the start edge. */
-        let first = |i| {  };
-          if i < size && u8::code contents[i] & 0xc0 = 0x80 {
-            first (i + 1)
-          } else { i
-        let mut from = first start;
-        let mut raw_end = min size (from + limit);
-        /* Back off a trailing partial character. */
-        let last = |i| {  };
-          if i > from && i < size && u8::code contents[i] & 0xc0 = 0x80
-          { last (i - 1)
-          } else { i
-        let mut upto = if raw_end < size { last raw_end } else { raw_end;
-        let mut upto = if upto <= from { raw_end } else { upto;
-        Some
-          (crate::json::Object
-             [
-               ( "output",
-                 crate::json::String (String::sub contents from (upto - from)) ),
-               ("cursor", crate::json::Number (string_of_int upto));
-               ("size", crate::json::Number (string_of_int size));
-               ("truncated", crate::json::Bool(false));
-             ])
-
-/* 7-day retention sweep over <data>/shell/<project>/ *.out
-   (shell.ts cleanup + file-retention.ts), skipping running runs. */
-}}}}}}}}}
-pub fn cleanup(registry: RtAny) {
-  poll registry;
-  let mut cutoff = unix::gettimeofday () -. retention_seconds;
-  let mut running_files =
-    /*RT-TODO: pipe |>*/ list::map (|run| run.info.file)
-      (/*RT-TODO: pipe |>*/ list::filter (|run| run.info.status = "running")
-         registry.runs);
-  match sys::readdir registry.output_dir {
-  entries =>
-      array::iter
-        (|entry| {
-          let mut path = filename::concat registry.output_dir entry;
-          if
-            filename::check_suffix entry ".out"
-            && String::length entry > 15
-            && String::sub entry 0 3 = "sh_"
-            && not (list::mem path running_files)
-          {
-            /*RT-TODO: try*/ {
-              let mut stat = unix::stat path;
-              if stat.unix::st_mtime < cutoff { sys::remove path }
-            } // RT-TODO: with _ -> ()
-          }
-        })
-        entries
-  } // RT-TODO: match exception _ -> ()
+// 7-day retention sweep over <data>/shell/<project>/*.out
+// (shell.ts cleanup + file-retention.ts), skipping running runs.
+pub fn cleanup(registry: &mut Registry) {
+    poll(registry);
+    let cutoff = unix::gettimeofday() - retention_seconds;
+    let running_files: Vec<String> = registry.runs.iter()
+        .filter(|run| run.info.status == "running")
+        .map(|run| run.info.file.clone()).collect();
+    for entry in sys::readdir(&registry.output_dir) {
+        let path = filename::concat(&registry.output_dir, &entry);
+        if filename::check_suffix(&entry, ".out")
+                && string::length(&entry) > 15
+                && string::sub(&entry, 0, 3) == "sh_"
+                && !list::mem(&path, &running_files) {
+            if let Ok(meta) = std::fs::metadata(&path) {
+                if let Ok(modified) = meta.modified() {
+                    let mtime = modified.duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                    if mtime < cutoff { let _ = sys::remove(&path); }
+                }
+            }
+        }
+    }
 }

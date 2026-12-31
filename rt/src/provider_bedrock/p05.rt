@@ -14,9 +14,9 @@ pub fn finish_events(parser: &mut Parser) -> Vec<turn::Event> {
     };
     if parser.finished { return vec![]; }
     parser.finished = true;
-    let reason = if finish.reason == turn::Finish_reason::Stop
+    let reason = if matches!(finish.reason, turn::FinishReason::Stop)
             && parser.has_tool_calls {
-        turn::Finish_reason::Tool_calls
+        turn::FinishReason::Tool_calls
     } else { finish.reason.clone() };
     let mut finish = finish;
     finish.reason = reason;
@@ -116,8 +116,8 @@ pub mod vertex {
             location: &str, model_id: &str) -> Result<String, Error> {
         if api_key.is_some() && tuned(model_id) {
             return Err(crate::provider_openai::classify(
-                "Google Vertex tuned models do not support Express Mode API keys",
-                None, None, None));
+                "Google Vertex tuned models do not support Express Mode API keys".to_string(),
+                None, None, None, None, None, None, None));
         }
         match base_url {
             Some(url) => Ok(url.to_string()),
@@ -126,8 +126,8 @@ pub mod vertex {
                     Ok(express_base_url().to_string()),
                 _ => match project {
                     None => Err(crate::provider_openai::classify(
-                        "Google Vertex requires a project when baseURL is not configured",
-                        None, None, None)),
+                        "Google Vertex requires a project when baseURL is not configured".to_string(),
+                        None, None, None, None, None, None, None)),
                     Some(project) => Ok(format!(
                         "https://{}/v1beta1/projects/{}/locations/{}{}",
                         host(location), project, location,
@@ -151,8 +151,8 @@ pub mod vertex {
             Some(url) => Ok(url.to_string()),
             None => match project {
                 None => Err(crate::provider_openai::classify(
-                    "Google Vertex requires a project when baseURL is not configured",
-                    None, None, None)),
+                    "Google Vertex requires a project when baseURL is not configured".to_string(),
+                    None, None, None, None, None, None, None)),
                 Some(project) => Ok(format!(
                     "https://{}/v1/projects/{}/locations/{}/publishers/anthropic/models",
                     host(location), project, location)),
@@ -174,8 +174,8 @@ pub mod vertex {
             Some(url) => Ok(url.to_string()),
             None => match project {
                 None => Err(crate::provider_openai::classify(
-                    "Google Vertex requires a project when baseURL is not configured",
-                    None, None, None)),
+                    "Google Vertex requires a project when baseURL is not configured".to_string(),
+                    None, None, None, None, None, None, None)),
                 Some(project) => Ok(format!(
                     "https://{}/v1/projects/{}/locations/{}/publishers/mistralai/models",
                     host(location), project, location)),
@@ -215,8 +215,8 @@ pub mod vertex {
                     host(location), location)),
                 None => match project {
                     None => Err(crate::provider_openai::classify(
-                        "Google Vertex requires a project when baseURL is not configured",
-                        None, None, None)),
+                        "Google Vertex requires a project when baseURL is not configured".to_string(),
+                        None, None, None, None, None, None, None)),
                     Some(project) => Ok(format!(
                         "https://{}/v1beta1/projects/{}/locations/{}",
                         host(location), project, location)),
@@ -240,7 +240,7 @@ pub mod vertex {
         }
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub enum Auth_plan {
         Express_api_key(String),
         OAuth_bearer(String),
@@ -256,8 +256,8 @@ pub mod vertex {
             -> Result<Auth_plan, Error> {
         if api_key.is_some() && access_token.is_some() {
             return Err(crate::provider_openai::classify(
-                "Google Vertex apiKey cannot be combined with accessToken or auth",
-                None, None, None));
+                "Google Vertex apiKey cannot be combined with accessToken or auth".to_string(),
+                None, None, None, None, None, None, None));
         }
         match access_token {
             Some(token) => Ok(Auth_plan::OAuth_bearer(token.to_string())),
@@ -292,7 +292,7 @@ pub mod vertex {
 
     pub fn oauth_only_error(label: &str) -> Error {
         crate::provider_openai::classify(
-            &format!("Google Vertex {} does not support API keys", label),
-            None, None, None)
+            format!("Google Vertex {} does not support API keys", label),
+            None, None, None, None, None, None, None)
     }
 }

@@ -3,12 +3,14 @@
 // RT-STUB: rattle std::process has no Command/Stdio (exit/id/ExitCode
 // only); subprocess spawn is not yet implemented. Loud panic, never
 // fake success. Shapes mirror the Rust API the port was written to.
+#[derive(Drop)]
 pub struct RtStubStdio;
 impl RtStubStdio {
     pub fn piped() -> RtStubStdio { RtStubStdio }
     pub fn null() -> RtStubStdio { RtStubStdio }
     pub fn inherit() -> RtStubStdio { RtStubStdio }
 }
+#[derive(Drop)]
 pub struct RtStubPipe;
 impl std::io::Read for RtStubPipe {
     fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
@@ -23,11 +25,14 @@ impl std::io::Write for RtStubPipe {
         panic!("RT-STUB: subprocess pipe flush not yet implemented")
     }
 }
+#[derive(Drop)]
 pub struct RtStubStatus;
 impl RtStubStatus {
     pub fn success(&self) -> bool { false }
 }
+#[derive(Drop)]
 pub struct RtStubOutput { pub stdout: Vec<u8>, pub status: RtStubStatus }
+#[derive(Drop)]
 pub struct RtStubChild {
     pub stdin: Option<RtStubPipe>,
     pub stdout: Option<RtStubPipe>,
@@ -44,14 +49,15 @@ impl RtStubChild {
         panic!("RT-STUB: subprocess try_wait not yet implemented")
     }
 }
+#[derive(Drop)]
 pub struct RtStubCommand;
 impl RtStubCommand {
-    pub fn new<S: AsRef<std::ffi::OsStr>>(_program: S) -> RtStubCommand {
+    pub fn new<S: AsRef<std::ffi::OsStr> + Drop>(_program: S) -> RtStubCommand {
         panic!("RT-STUB: std::process::Command not in rattle std; subprocess spawn not yet implemented")
     }
-    pub fn arg<S: AsRef<std::ffi::OsStr>>(&mut self, _arg: S) -> &mut RtStubCommand { self }
+    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, _arg: S) -> &mut RtStubCommand { self }
     pub fn args<I, S>(&mut self, _args: I) -> &mut RtStubCommand
-    where I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr> { self }
+    where I: IntoIterator<Item = S> + Drop, S: AsRef<std::ffi::OsStr> + Drop { self }
     pub fn stdin(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
     pub fn stdout(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
     pub fn stderr(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
@@ -73,7 +79,7 @@ use std::collections::HashMap;
 pub fn shell_page_bytes() -> i64 { 64 * 1024 }
 pub fn shell_poll_interval_ms() -> i64 { 1000 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct Shell_poll {
     pub cursor: Option<i64>,
     pub output: String,
@@ -87,7 +93,7 @@ pub fn shell_poll_init() -> Shell_poll {
         missing: false, error: None }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct Shell_page {
     pub page_output: String,
     pub page_cursor: i64,
@@ -134,11 +140,21 @@ pub fn shell_poll_error(poll: &Shell_poll, not_found: bool) -> Shell_poll {
     poll
 }
 
-pub fn shell_view_of(command: &str, status: &str, poll: &Shell_poll)
-        -> crate::tui_screens::Shell_view {
-    crate::tui_screens::Shell_view {
+pub fn shell_view_of(command: &str,
+        status: &crate::tui_screens::ShellStatus, poll: &Shell_poll)
+        -> crate::tui_screens::ShellView {
+    crate::tui_screens::ShellView {
         shell_command: command.to_string(),
-        shell_status: status.to_string(),
+        shell_status: match status {
+            crate::tui_screens::ShellStatus::Shell_running =>
+                crate::tui_screens::ShellStatus::Shell_running,
+            crate::tui_screens::ShellStatus::Shell_timeout =>
+                crate::tui_screens::ShellStatus::Shell_timeout,
+            crate::tui_screens::ShellStatus::Shell_killed =>
+                crate::tui_screens::ShellStatus::Shell_killed,
+            crate::tui_screens::ShellStatus::Shell_exited(code) =>
+                crate::tui_screens::ShellStatus::Shell_exited(*code),
+        },
         shell_output: if poll.output.is_empty() { None }
             else { Some(poll.output.clone()) },
         shell_omitted: poll.omitted,
@@ -158,9 +174,9 @@ pub fn shell_view_of(command: &str, status: &str, poll: &Shell_poll)
 // priced, so only Go windows list.
 
 pub fn limited_model_of(_snapshot: &crate::models_catalog::Snapshot,
-        model: &crate::models_catalog::Model_info)
-        -> crate::tui_screens::Limited_model {
-    crate::tui_screens::Limited_model {
+        model: &crate::models_catalog::ModelInfo)
+        -> crate::tui_screens::LimitedModel {
+    crate::tui_screens::LimitedModel {
         limited_id: model.id.clone(),
         limited_provider_id: model.provider_id.clone(),
         limited_cost_input: model.cost.iter().map(|c| c.input).collect(),
@@ -170,9 +186,9 @@ pub fn limited_model_of(_snapshot: &crate::models_catalog::Snapshot,
 
 pub fn usage_rows_of_info(catalog: &[crate::models_catalog::Snapshot],
         now_ms: Option<f64>, info: &crate::usage_limits::Info)
-        -> (Vec<crate::tui_dialogs::Usage_row>,
-            Vec<crate::tui_dialogs::Usage_row>, Option<String>) {
-    let go: Vec<crate::tui_dialogs::Usage_row> = match &info.go {
+        -> (Vec<crate::tui_dialogs::UsageRow>,
+            Vec<crate::tui_dialogs::UsageRow>, Option<String>) {
+    let go: Vec<crate::tui_dialogs::UsageRow> = match &info.go {
         None => vec![],
         Some(go) => [
             ("rolling", "5-hour", &go.rolling),
@@ -180,21 +196,29 @@ pub fn usage_rows_of_info(catalog: &[crate::models_catalog::Snapshot],
             ("monthly", "Monthly", &go.monthly),
         ].iter().map(|(window, title, meter)| {
             crate::tui_dialogs::usage_row(
-                &format!("go:{}", window), title, Some("OpenCode Go"),
-                Some(&format!("resets {}",
-                    crate::tui_screens::format_reset(now_ms,
-                        meter.resets_at as f64))),
-                Some(&format!("{}% used",
-                    // Math.round: halves go toward +infinity, so a
-                    // (schema-finite) negative percent rounds like
-                    // JS, not Float.round's away-from-zero
-                    (meter.percent + 0.5).floor() as i64)),
-                meter.limited)
+                crate::tui_dialogs::UsageRowArgs {
+                    value: format!("go:{}", window),
+                    title: title.to_string(),
+                    category: Some("OpenCode Go".to_string()),
+                    description: Some(format!("resets {}",
+                        crate::tui_screens::format_reset(now_ms,
+                            meter.resets_at as f64))),
+                    footer: Some(format!("{}% used",
+                        // Math.round: halves go toward +infinity, so a
+                        // (schema-finite) negative percent rounds like
+                        // JS, not Float.round's away-from-zero
+                        (meter.percent + 0.5).floor() as i64)),
+                    left: None,
+                    footer_danger: meter.limited,
+                    footer_selected_only: false,
+                    label: None,
+                    detail: None,
+                })
         }).collect(),
     };
-    let mut models: Vec<(&crate::models_catalog::Model_info,
-            crate::tui_screens::Limited_model,
-            crate::tui_screens::Model_usage)> = Vec::new();
+    let mut models: Vec<(&crate::models_catalog::ModelInfo,
+            crate::tui_screens::LimitedModel,
+            crate::tui_screens::ModelUsage)> = Vec::new();
     for snapshot in catalog {
         for model in &snapshot.models {
             let limited = limited_model_of(snapshot, model);
@@ -206,42 +230,49 @@ pub fn usage_rows_of_info(catalog: &[crate::models_catalog::Snapshot],
             }
         }
     }
-    models.sort_by(|a, b| crate::fuzzy::locale_compare(&a.0.name, &b.0.name));
-    let rows: Vec<crate::tui_dialogs::Usage_row> = models.iter()
+    models.sort_by(|a, b| crate::fuzzy::locale_compare(
+        a.0.name.clone(), b.0.name.clone()).cmp(&0));
+    let rows: Vec<crate::tui_dialogs::UsageRow> = models.iter()
         .map(|(model, limited, usage)| {
             let level = crate::tui_screens::usage_level_of(usage, limited);
-            let detail = crate::tui_dialogs::Usage_model_detail {
+            let detail = crate::tui_dialogs::UsageModelDetail {
                 model_name: model.name.clone(),
                 left: Some(crate::tui_util::format_dollars(
                     usage.usage_left)),
                 resets: Some(crate::tui_screens::format_reset(now_ms,
                     usage.usage_resets_at as f64)),
-                short: level == crate::tui_screens::Usage_level::Usage_out
-                    || level
-                        == crate::tui_screens::Usage_level::Usage_reached,
+                short: matches!(level,
+                    crate::tui_screens::UsageLevel::Usage_out
+                    | crate::tui_screens::UsageLevel::Usage_reached),
                 reached: usage.usage_reached,
                 limits: usage.usage_limits.iter().map(|item| (
                     crate::tui_util::format_dollars(item.limit_spent),
                     crate::tui_util::format_dollars(
                         item.limit_budget.limit),
                     crate::tui_screens::limit_scope(&item.limit_budget,
-                        &info.workspace_name),
+                        info.workspace_name.as_deref().unwrap_or("")),
                 )).collect(),
             };
-            crate::tui_dialogs::usage_row_full(
-                &format!("{}/{}", model.provider_id, model.id),
-                &model.name,
-                if !go.is_empty() { Some("Console limits") } else { None },
-                Some(&format!("{} left",
-                    crate::tui_util::format_dollars(usage.usage_left))),
-                Some(usage.usage_left),
-                level == crate::tui_screens::Usage_level::Usage_out
-                    || level
-                        == crate::tui_screens::Usage_level::Usage_reached,
-                true,
-                crate::tui_screens::limit_label(Some(usage), limited)
-                    .as_deref(),
-                Some(detail))
+            crate::tui_dialogs::usage_row(
+                crate::tui_dialogs::UsageRowArgs {
+                    value: format!("{}/{}", model.provider_id, model.id),
+                    title: model.name.clone(),
+                    category: if !go.is_empty() {
+                        Some("Console limits".to_string())
+                    } else { None },
+                    description: None,
+                    footer: Some(format!("{} left",
+                        crate::tui_util::format_dollars(
+                            usage.usage_left))),
+                    left: Some(usage.usage_left),
+                    footer_danger: matches!(level,
+                        crate::tui_screens::UsageLevel::Usage_out
+                        | crate::tui_screens::UsageLevel::Usage_reached),
+                    footer_selected_only: true,
+                    label: crate::tui_screens::limit_label(
+                        Some(usage), limited),
+                    detail: Some(detail),
+                })
         }).collect();
     let resets = match models.first() {
         None => None,
@@ -261,28 +292,27 @@ pub fn usage_rows_of_info(catalog: &[crate::models_catalog::Snapshot],
 
 pub fn usage_state_of_json(catalog: &[crate::models_catalog::Snapshot],
         now_ms: Option<f64>, json: &Json)
-        -> crate::tui_effects::Usage_state {
+        -> crate::tui_effects::UsageState {
     match json {
-        Json::Null => crate::tui_effects::Usage_state::Usage_signed_out,
+        Json::Null => crate::tui_effects::UsageState::Usage_signed_out,
         json => match crate::usage_limits::info_of_json(json) {
-            None => crate::tui_effects::Usage_state::Usage_loading,
+            None => crate::tui_effects::UsageState::Usage_loading,
             Some(info) => {
                 let (go, rows, resets) =
                     usage_rows_of_info(catalog, now_ms, &info);
-                crate::tui_effects::Usage_state::Usage_limits(
-                    crate::tui_effects::Usage_limits_state {
-                        workspace: info.workspace_name.clone(),
-                        resets,
-                        go: go.iter().map(|row| (
-                            row.usage_title.clone(),
-                            row.usage_description.clone().unwrap_or_default(),
-                            row.usage_footer.clone().unwrap_or_default(),
-                        )).collect(),
-                        rows: rows.iter().map(|row| (
-                            row.usage_title.clone(),
-                            row.usage_footer.clone(),
-                        )).collect(),
-                    })
+                crate::tui_effects::UsageState::Usage_limits {
+                    workspace: info.workspace_name.clone(),
+                    resets,
+                    go: go.iter().map(|row| (
+                        row.usage_title.clone(),
+                        row.usage_description.clone().unwrap_or_default(),
+                        row.usage_footer.clone().unwrap_or_default(),
+                    )).collect(),
+                    rows: rows.iter().map(|row| (
+                        row.usage_title.clone(),
+                        row.usage_footer.clone(),
+                    )).collect(),
+                }
             }
         },
     }
@@ -293,16 +323,16 @@ pub fn usage_state_of_json(catalog: &[crate::models_catalog::Snapshot],
 // that has not landed yet is Loading, not session figures.
 pub fn usage_lines_of(catalog: &[crate::models_catalog::Snapshot],
         now_ms: Option<f64>, signed_in: bool,
-        fetch_limits: &dyn Fn() -> Option<Json>,
+        fetch_limits: &dyn Fn() -> Option<Json> + Drop,
         _tokens: Option<i64>, _cost: f64, _model_name: Option<&str>)
         -> Vec<String> {
     if !signed_in {
         crate::tui_effects::usage_lines(
-            &crate::tui_effects::Usage_state::Usage_signed_out)
+            &crate::tui_effects::UsageState::Usage_signed_out)
     } else {
         match fetch_limits() {
             None => crate::tui_effects::usage_lines(
-                &crate::tui_effects::Usage_state::Usage_loading),
+                &crate::tui_effects::UsageState::Usage_loading),
             Some(json) => crate::tui_effects::usage_lines(
                 &usage_state_of_json(catalog, now_ms, &json)),
         }
@@ -311,12 +341,12 @@ pub fn usage_lines_of(catalog: &[crate::models_catalog::Snapshot],
 
 pub fn usage_view_of_json(catalog: &[crate::models_catalog::Snapshot],
         now_ms: Option<f64>, json: &Json)
-        -> crate::tui_dialogs::Usage_view {
+        -> crate::tui_dialogs::UsageView {
     match json {
         Json::Null =>
-            crate::tui_dialogs::Usage_view::Usage_signed_out_view,
+            crate::tui_dialogs::UsageView::Usage_signed_out_view,
         json => match crate::usage_limits::info_of_json(json) {
-            None => crate::tui_dialogs::Usage_view::Usage_loading_view,
+            None => crate::tui_dialogs::UsageView::Usage_loading_view,
             Some(info) => {
                 let (go, rows, resets) =
                     usage_rows_of_info(catalog, now_ms, &info);
@@ -328,7 +358,7 @@ pub fn usage_view_of_json(catalog: &[crate::models_catalog::Snapshot],
                     .join(" \u{00b7} ");
                 let mut all_rows = go;
                 all_rows.extend(rows);
-                crate::tui_dialogs::Usage_view::Usage_limits_view {
+                crate::tui_dialogs::UsageView::Usage_limits_view {
                     description, rows: all_rows }
             }
         },
@@ -337,14 +367,14 @@ pub fn usage_view_of_json(catalog: &[crate::models_catalog::Snapshot],
 
 pub fn usage_view_of(catalog: &[crate::models_catalog::Snapshot],
         now_ms: Option<f64>, signed_in: bool,
-        fetch_limits: &dyn Fn() -> Option<Json>,
+        fetch_limits: &dyn Fn() -> Option<Json> + Drop,
         _tokens: Option<i64>, _cost: f64, _model_name: Option<&str>)
-        -> crate::tui_dialogs::Usage_view {
+        -> crate::tui_dialogs::UsageView {
     if !signed_in {
-        crate::tui_dialogs::Usage_view::Usage_signed_out_view
+        crate::tui_dialogs::UsageView::Usage_signed_out_view
     } else {
         match fetch_limits() {
-            None => crate::tui_dialogs::Usage_view::Usage_loading_view,
+            None => crate::tui_dialogs::UsageView::Usage_loading_view,
             Some(json) => usage_view_of_json(catalog, now_ms, &json),
         }
     }
@@ -352,21 +382,22 @@ pub fn usage_view_of(catalog: &[crate::models_catalog::Snapshot],
 
 // ---------- assembled screens snapshot ----------
 
+#[derive(Drop)]
 pub struct Env {
     pub paths: crate::platform::paths::Paths,
     pub directory: String,
     pub version: String,
     pub channel: String,
-    pub store: crate::session_store::Store,
+    pub store: crate::session_store::SessionStore,
     // Shared session-deep state (attach_db'd): fork/revert go
     // through it, never a throwaway.
     pub deep: Option<crate::session_deep::State>,
     pub current_session_id: Option<String>,
     pub server_urls: Vec<String>,
     pub signed_in: bool,
-    pub fetch_limits: Box<dyn Fn() -> Option<Json>>,
+    pub fetch_limits: Box<dyn Fn() -> Option<Json> + Drop>,
     pub project_info: Option<Project_info>,
-    pub fetch_update: std::sync::Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    pub fetch_update: std::sync::Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync + Drop>,
     pub model_name: Option<String>,
     pub tokens: Option<i64>,
     pub cost: f64,
@@ -386,11 +417,11 @@ pub fn diff_lines_of(directory: &str) -> Vec<String> {
     let base = {
         let (code, stdout, _) = git(&["symbolic-ref", "--short",
             "refs/remotes/origin/HEAD"]);
-        if code == 0 && !trim(&stdout).is_empty() {
+        if code == 0 && !trim(stdout.clone()).is_empty() {
             let (code, stdout, _) =
-                git(&["merge-base", &trim(&stdout), "HEAD"]);
-            if code == 0 && !trim(&stdout).is_empty() {
-                trim(&stdout)
+                git(&["merge-base", &trim(stdout.clone()), "HEAD"]);
+            if code == 0 && !trim(stdout.clone()).is_empty() {
+                trim(stdout.clone())
             } else { "HEAD".to_string() }
         } else { "HEAD".to_string() }
     };
@@ -473,7 +504,7 @@ pub fn stats_number(value: f64) -> String {
     } else { format_scaled(value / 1_000_000_000_000.0, "T") }
 }
 
-pub fn stats_lines_of(store: &crate::session_store::Store) -> Vec<String> {
+pub fn stats_lines_of(store: &crate::session_store::SessionStore) -> Vec<String> {
     let sessions = crate::session_store::list_all(store, 100000);
     let mut tokens = 0.0f64;
     let mut days: HashMap<i64, ()> = HashMap::new();
@@ -483,12 +514,12 @@ pub fn stats_lines_of(store: &crate::session_store::Store) -> Vec<String> {
         let session = crate::session_store::load_uncached(store, &listed.id)
             .unwrap_or_else(|| listed.clone());
         for message in crate::session::history(&session) {
-            if let crate::message::Message::Assistant(message) = message {
-                if let Some(t) = &message.tokens {
+            if let crate::message::Message::Assistant { base, tokens: message_tokens, .. } = message {
+                if let Some(t) = &message_tokens {
                     tokens += t.input + t.output + t.reasoning
                         + t.cache_read + t.cache_write;
                 }
-                let day = (message.base.time_created as f64
+                let day = (base.time_created as f64
                     / 86_400_000.0) as i64;
                 days.insert(day, ());
             }
@@ -529,7 +560,7 @@ pub fn stats_lines_of(store: &crate::session_store::Store) -> Vec<String> {
 // directory (vcs.diff mode working, context 12). Empty outside
 // a repository.
 pub fn diff_files_of_directory(directory: &str)
-        -> Vec<crate::tui_feature::Diff_file> {
+        -> Vec<crate::tui_feature::DiffFile> {
     let command = format!(
         "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C {} -c core.quotepath=false diff --no-color --no-ext-diff </dev/null --no-renames -U12 HEAD 2>{}",
         shell_quote(directory),

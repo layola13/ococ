@@ -8,268 +8,214 @@ pub type RtAny = String;
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append
 pub fn wait_jobs_of(_ctx: RtAny, session: RtAny) -> RtAny {
       let codemode =
-        crate::codemode_exec::job_snapshots session.crate::session::id
-        |> rt_list_map (fun (job : crate::codemode_exec::job_snapshot) ->
-               crate::tool_hooks::wait::job id: job.id session_id: session.crate::session::id
-                 kind: "codemode" status: job.status
-                 started_ms: (int_of_float (job.started_at * 1000.))
-                 completed_ms: 
-                   (rt_option_map
-                      (fun at -> int_of_float (at * 1000.))
-                      job.completed_at)
-                 ())
+        rt_list_map((|job: crate::codemode_exec::job_snapshot|
+               crate::tool_hooks::wait::job(job.id, session.id, "codemode", job.status, (rt_int_of_float((job.started_at * 1000.))), (rt_option_map((|at| rt_int_of_float((at * 1000.))), job.completed_at)), ())), crate::codemode_exec::job_snapshots(session.id))
       ;
       let subagents =
-        with_subagent_jobs (fun () ->
-            rt_hashtbl_fold
-              (fun child_id job acc ->
-                if job.parent_id = session.crate::session::id then
-                  crate::tool_hooks::wait::job id: child_id
-                    session_id: session.crate::session::id kind: "subagent"
-                    status: job.status agent: job.agent
-                    description: job.description started_ms: job.started_ms
-                    completed_ms: job.completed_ms ()
-                  :: acc
-                else acc)
-              subagent_jobs [])
+        with_subagent_jobs((||
+            rt_hashtbl_fold((|child_id, job, acc|
+                if job.parent_id == session.id {
+                  rt_cons(crate::tool_hooks::wait::job(child_id, session.id, "subagent", job.status, job.agent, job.description, job.started_ms, job.completed_ms, ()), acc)
+                } else { acc } ), subagent_jobs, vec![])))
       ;
       let background =
-        crate::background_jobs::list session.crate::session::id
-        |> rt_list_filter (fun (job : crate::background_jobs::job) ->
+        rt_list_map((|job: crate::background_jobs::job|
+               crate::tool_hooks::wait::job(job.id, session.id, ( crate::background_jobs::kind_to_string(job.kind)), ( crate::background_jobs::status_to_string(job.status)), (rt_option_value(job.command, "")), (rt_option_value(job.path, "")), (rt_int_of_float((job.started_at * 1000.))), (rt_option_map((|at| rt_int_of_float((at * 1000.))), job.completed_at)), ())), rt_list_filter((|job: crate::background_jobs::job|
                job.status = Running
-               || (not job.claimed && not job.quiet_cancelled))
-        |> rt_list_map (fun (job : crate::background_jobs::job) ->
-               crate::tool_hooks::wait::job id: job.id session_id: session.crate::session::id
-                 kind: ( crate_::background_jobs::kind_to_string job.kind)
-                 status: ( crate_::background_jobs::status_to_string job.status)
-                 command: (rt_option_value job.command default: "")
-                 path: (rt_option_value job.path default: "")
-                 started_ms: (int_of_float (job.started_at * 1000.))
-                 completed_ms: 
-                   (rt_option_map
-                      (fun at -> int_of_float (at * 1000.))
-                      job.completed_at)
-                 ())
+               || (not job.claimed && not job.quiet_cancelled)), crate::background_jobs::list(session.id)))
       ;
-      codemode @ subagents @ background
+      rt_append(rt_append(codemode, subagents), background)
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn wait_inbox_of(ctx: RtAny, session: RtAny) -> RtAny {
-      crate::session_deep::inbox_list ctx.deep session.crate::session::id
-      |> rt_list_map (fun (item : crate::session_deep::inbox_item) ->
+      rt_list_map((|item: crate::session_deep::inbox_item|
              let text =
-               match crate::json::find "text" item.payload with
-               | Some (crate::json::String text) -> text
-               | _ -> ""
-             ;
+               match crate::json::find("text", item.payload) {
+                Some(crate::json::String(text)) => ( text
+               ),  _ => ( ""
+             ) } ;
              let metadata =
-               match crate::json::find "metadata" item.payload with
-               | Some (crate::json::Object fields) -> fields
-               | _ -> []
-             ;
+               match crate::json::find("metadata", item.payload) {
+                Some(crate::json::Object(fields)) => ( fields
+               ),  _ => ( vec![]
+             ) } ;
              {
                crate::tool_hooks::wait::id = item.id;
                kind = item.kind;
                delivery = item.delivery;
                text;
                metadata;
-             })
+             }), crate::session_deep::inbox_list(ctx.deep, session.id))
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
 pub fn wait_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
-      fun () ->
-        let jobs () = wait_jobs_of ctx ~session ;
-        let inbox () = wait_inbox_of ctx ~session ;
-        let cancel_inbox inbox_id =
-          match crate::session_deep::find_inbox ctx.deep inbox_id with
-          | Some item when item.session_id = session.crate::session::id ->
-              crate::session_deep::remove_inbox ctx.deep inbox_id;
+      ||
+        let jobs() = wait_jobs_of(ctx, session) ;
+        let inbox() = wait_inbox_of(ctx, session) ;
+        let cancel_inbox = |inbox_id|
+          match crate::session_deep::find_inbox(ctx.deep, inbox_id) {
+           Some(item) if item.session_id == session.id => (
+              crate::session_deep::remove_inbox(ctx.deep, inbox_id);
               true
-          | _ -> false
-        ;
-        let collect claimable running_ids cap_ms steer_check =
+          ),  _ => ( false
+        ) } ;
+        let collect = |claimable, running_ids, cap_ms, steer_check|
           /* Job.collect: claim only jobs already finished when the
              wait ends; still-running jobs keep their completion
              notice. */
           let deadline =
-            rt_unix_gettimeofday () + (float_of_int cap_ms / 1000.)
+            rt_unix_gettimeofday() + (rt_float_of_int(cap_ms) / 1000.)
           ;
-          let poll () =
-            match steer_check () with
-            | crate::tool_hooks::Wait.Steer _ as reason -> reason
-            | _ ->
+          let poll() =
+            match steer_check() {
+             crate::tool_hooks::Wait.Steer _ as reason => ( reason
+            ),  _ => (
                 let settled =
-                  rt_list_exists
-                    (fun id ->
-                      match crate::codemode_exec::job_status id with
-                      | Some status -> status != "running"
-                      | None -> (
-                          match crate::background_jobs::find session.crate::session::id id with
-                          | Some job -> job.crate::background_jobs::status != Running
-                          | None ->
-                          with_subagent_jobs (fun () ->
-                              match rt_hashtbl_find_opt subagent_jobs id with
-                              | Some job -> job.status != "running"
-                              | None -> false)))
-                    running_ids
+                  rt_list_exists((|id|
+                      match crate::codemode_exec::job_status(id) {
+                       Some(status) => ( status != "running"
+                      ),  None => ( (
+                          match crate::background_jobs::find(session.id, id) {
+                           Some(job) => ( job.status != Running
+                          ),  None => (
+                          with_subagent_jobs((||
+                              match rt_hashtbl_find_opt(subagent_jobs, id) {
+                               Some(job) => ( job.status != "running"
+                              ),  None => ( false) } ))) } )) } ), running_ids)
                 ;
-                if settled then crate::tool_hooks::Wait.Job_wake
-                else if cap_ms <= 0 || rt_unix_gettimeofday () >= deadline then
+                if settled { crate::tool_hooks::Wait.Job_wake
+                } else { if cap_ms <= 0 || rt_unix_gettimeofday() >= deadline {
                   crate::tool_hooks::Wait.Timeout
-                else (
-                  rt_thread_delay 0.05;
-                  poll ())
-          ;
-          let woke_by = if cap_ms <= 0 then crate::tool_hooks::Wait.Timeout else poll () ;
+                } else { (
+                  rt_thread_delay(0.05);
+                  poll())
+          ) }  }  } ;
+          let woke_by = if cap_ms <= 0 { crate::tool_hooks::Wait.Timeout } else { poll()  } ;
           let finished =
-            (claimable
-            |> rt_list_filter_map (fun id ->
-                   match crate::background_jobs::find session.crate::session::id id with
-                   | Some job
-                     when job.crate::background_jobs::status != Running
-                          && not job.claimed && not job.quiet_cancelled ->
+            rt_append((rt_list_filter_map((|id|
+                   match crate::background_jobs::find(session.id, id) {
+                    Some(job)
+                     if job.status != Running
+                          && not job.claimed && not job.quiet_cancelled => (
                        Some
                          {
                            crate::tool_hooks::wait::id = job.id;
-                           status = crate::background_jobs::status_to_string job.status;
+                           status = crate::background_jobs::status_to_string(job.status);
                            duration_ms =
-                             rt_option_map
-                               (fun at ->
+                             rt_option_map((|at|
                                  max 0
-                                   (int_of_float
-                                      ((at - job.started_at) * 1000.)))
-                               job.completed_at;
-                           body = Some job.body;
-                           output_length = Some (rt_string_length job.body);
+                                   (rt_int_of_float(((at - job.started_at) * 1000.)))), job.completed_at);
+                           body = Some(job.body);
+                           output_length = Some(rt_string_length(job.body));
                          }
-                   | _ -> None))
-            @ (claimable
-            |> rt_list_filter_map (fun id ->
-                   crate::codemode_exec::job_snapshots session.crate::session::id
-                   |> rt_list_find_opt (fun (job : crate::codemode_exec::job_snapshot) ->
-                          job.id = id && job.status != "running")
-                   |> rt_option_map (fun (job : crate::codemode_exec::job_snapshot) ->
+                   ),  _ => ( None) } ), claimable)), (rt_list_filter_map((|id|
+                   rt_list_find_opt((|job: crate::codemode_exec::job_snapshot|
+                          job.id = id && job.status != "running"), crate::codemode_exec::job_snapshots(session.id))
+                   |> rt_option_map((|job: crate::codemode_exec::job_snapshot|
                           {
                             crate::tool_hooks::wait::id = job.id;
                             status = job.status;
                             duration_ms =
-                              rt_option_map
-                                (fun completed ->
+                              rt_option_map((|completed|
                                   max 0
-                                    (int_of_float
-                                       ((completed - job.started_at) * 1000.)))
-                                job.completed_at;
+                                    (rt_int_of_float(((completed - job.started_at) * 1000.)))), job.completed_at);
                             body = job.body;
                             output_length = None;
-                          })))
+                          }))), claimable)))
           ;
-          rt_list_iter
-            (fun (entry : crate::tool_hooks::wait::finished) ->
-              ignore ( crate_::codemode_exec::claim_job entry.id);
-              match crate::background_jobs::find session.crate::session::id entry.id with
-              | Some job -> crate::background_jobs::claim job
-              | None -> ())
-            finished;
+          rt_list_iter((|entry: crate::tool_hooks::wait::finished|
+              ignore ( crate::codemode_exec::claim_job(entry.id));
+              match crate::background_jobs::find(session.id, entry.id) {
+               Some(job) => ( crate::background_jobs::claim(job)
+              ),  None => ( ()) } ), finished);
           (woke_by, finished)
         ;
-        let get id =
-          rt_list_find_opt
-            (fun (job : crate::tool_hooks::wait::job) -> job.id = id)
-            (jobs ())
+        let get = |id|
+          rt_list_find_opt((|job: crate::tool_hooks::wait::job| job.id = id), (jobs()))
         ;
-        let save text =
-          let paths = crate::platform::paths::current () ;
+        let save = |text|
+          let paths = crate::platform::paths::current() ;
           let directory =
-            rt_filename_concat (rt_filename_concat paths.data "tool-output") ""
+            rt_filename_concat((rt_filename_concat(paths.data, "tool-output")), "")
           ;
-          (try rt_unix_mkdir (rt_filename_concat paths.data "tool-output") 0o700
-           with _ -> ());
+          (match rt_try(|| (rt_unix_mkdir((rt_filename_concat(paths.data, "tool-output"))) 0o700)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
           let path =
-            rt_filename_concat directory
-              ("tool_" + crate::message::identifier::ascending () + ".txt")
+            rt_filename_concat(directory, (rt_cat(rt_cat("tool_", crate::message::identifier::ascending()), ".txt")))
           ;
           try
             let channel = open_out_bin path ;
             output_string channel text;
             close_out channel;
-            Some path
+            Some(path)
           with _ -> None
         ;
-        Ok
-          ( crate_::tool_hooks::wait::execute session_id: session.crate::session::id
-             cap_ms: crate::tool_hooks::wait::max_wait_ms
-             now_ms: (fun () -> int_of_float (rt_unix_gettimeofday () * 1000.))
-             ~jobs ~inbox ~cancel_inbox ~collect ~get ~save)
+        Ok(( crate::tool_hooks::wait::execute session_id: session.id
+             cap_ms: crate::tool_hooks::wait::max_wait_ms((|| rt_int_of_float((rt_unix_gettimeofday() * 1000.))), jobs, inbox, cancel_inbox, collect, get, save)))
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn cancel_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
-      fun ids ->
-        let outcome id =
+      |ids|
+        let outcome = |id|
           let codemode =
-            crate::codemode_exec::job_snapshots session.crate::session::id
-            |> rt_list_find_opt (fun (job : crate::codemode_exec::job_snapshot) ->
-                   job.id = id && job.status = "running")
+            rt_list_find_opt((|job: crate::codemode_exec::job_snapshot|
+                   job.id = id && job.status = "running"), crate::codemode_exec::job_snapshots(session.id))
           ;
-          match codemode with
-          | Some _ ->
-              if crate::codemode_exec::cancel_job quiet: true id then
+          match codemode {
+           Some(_) => (
+              if crate::codemode_exec::cancel_job quiet: true id {
                 crate::tool_hooks::Cancel.Cancelled
-              else crate::tool_hooks::Cancel.Finished
-          | None -> (
-              match crate::background_jobs::cancel quiet: true session.crate::session::id id with
-              | crate::background_jobs::Cancelled_now -> crate::tool_hooks::Cancel.Cancelled
-              | crate::background_jobs::Already_finished -> crate::tool_hooks::Cancel.Finished
-              | crate::background_jobs::Missing -> (
+              } else { crate::tool_hooks::Cancel.Finished
+          )  }  None => ( (
+              match crate::background_jobs::cancel quiet: true session.id id {
+               [crate, background_jobs, Cancelled_now @ ..] => ( crate::tool_hooks::Cancel.Cancelled
+              ),  [crate, background_jobs, Already_finished @ ..] => ( crate::tool_hooks::Cancel.Finished
+              ),  [crate, background_jobs, Missing @ ..] => ( (
               /* Subagent child session of the caller. */
-              match crate::session_store::get ctx.store id with
-              | Some child when child.crate::session::parentID = Some session.crate::session::id ->
+              match crate::session_store::get(ctx.store, id) {
+               Some(child) if child.parentID == Some(session.id) => (
                   let reported =
-                    wait_inbox_of ctx ~session
-                    |> rt_list_exists (fun (item : crate::tool_hooks::wait::inbox_item) ->
+                    rt_list_exists((|item: crate::tool_hooks::wait::inbox_item|
                            item.kind = "synthetic"
-                           && rt_list_assoc_opt "childID" item.metadata
-                              = Some (crate::json::String id))
+                           && rt_list_assoc_opt("childID", item.metadata)
+                              = Some(crate::json::String(id))), wait_inbox_of(ctx, session))
                   ;
                   let busy =
-                    with_subagent_jobs (fun () ->
-                        match rt_hashtbl_find_opt subagent_jobs id with
-                        | Some job -> job.status = "running"
-                        | None -> false)
-                    || crate::session_deep::is_active ctx.deep id
-                    || rt_list_exists
-                         (fun (job : crate::background_jobs::job) ->
-                           job.status = Running)
-                         ( crate_::background_jobs::list id)
+                    with_subagent_jobs((||
+                        match rt_hashtbl_find_opt(subagent_jobs, id) {
+                         Some(job) => ( job.status = "running"
+                        ),  None => ( false) } ))
+                    || crate::session_deep::is_active(ctx.deep, id)
+                    || rt_list_exists((|job: crate::background_jobs::job|
+                           job.status = Running), ( crate::background_jobs::list(id)))
                   ;
-                  if not busy then
-                    if reported then crate::tool_hooks::Cancel.Finished
-                    else crate::tool_hooks::Cancel.Missing
-                  else (
+                  if not busy {
+                    if reported { crate::tool_hooks::Cancel.Finished
+                    } else { crate::tool_hooks::Cancel.Missing
+                  } else { (
                     let cancelled_job =
-                      with_subagent_jobs (fun () ->
-                          match rt_hashtbl_find_opt subagent_jobs id with
-                          | Some job when job.status = "running" ->
+                      with_subagent_jobs((||
+                          match rt_hashtbl_find_opt(subagent_jobs, id) {
+                           Some(job) if job.status == "running" => (
                               job.status <- "cancelled";
                               /* cancel tool is a quiet cancel: no
                                  notice, dropped from job.list */
                               job.claimed <- true;
                               job.completed_ms <-
-                                Some
-                                  (int_of_float (rt_unix_gettimeofday () * 1000.));
-                              Some job
-                          | _ -> None)
+                                Some((rt_int_of_float((rt_unix_gettimeofday() * 1000.))));
+                              Some(job)
+                          ),  _ => ( None) } ))
                     ;
-                    rt_option_iter (notify_subagent_updated id) cancelled_job;
-                    crate::background_jobs::cancel_session id;
-                    ignore ( crate_::session_execution::interrupt id);
-                    if reported then crate::tool_hooks::Cancel.Finished
-                    else crate::tool_hooks::Cancel.Cancelled)
-              | _ -> crate::tool_hooks::Cancel.Missing))
-        ;
-        Ok ( crate_::tool_hooks::cancel::execute ~outcome ids)
+                    rt_option_iter((notify_subagent_updated(id)), cancelled_job);
+                    crate::background_jobs::cancel_session(id);
+                    ignore ( crate::session_execution::interrupt(id));
+                    if reported { crate::tool_hooks::Cancel.Finished
+                    } else { crate::tool_hooks::Cancel.Cancelled } )
+              )  }  }  _ => ( crate::tool_hooks::Cancel.Missing) } )) } )
+        ) } ;
+        Ok( crate::tool_hooks::cancel::execute(outcome, ids))
 }
 
 /* ---------- env-secret store ---------- */
@@ -281,64 +227,58 @@ pub struct EnvSecretRow {
 }
 
 pub fn env_secret_memory(env_secret_row: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
-     ref []
+     rt_ref(vec![])
 }
 
 pub fn env_secret_retired(arg0: RtAny /* pattern: String * string */, list_: RtAny, ref_: RtAny) -> RtAny {
-     ref []
+     rt_ref(vec![])
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn env_secret_project_id(session: RtAny, _ctx: RtAny) -> RtAny {
-      project_id_of
-        (match session with
-         | Some session -> session_directory session
-         | None -> rt_sys_getcwd ())
+      project_id_of((match session {
+          Some(session) => ( session_directory(session)
+         ),  None => ( rt_sys_getcwd()) } ))
 }
 
 /* permission/saved.ts: always rules persist per project in the
    permission table; loaded as fallback policy each turn. */
 // RT-TODO: compile-loop fix: function pattern match, match arms/application
 pub fn permission_saved_load(ctx: RtAny, session: RtAny) -> RtAny {
-      match ctx.wired with
-      | None -> []
-      | Some wired -> (
-          let db = crate::store_wiring::db wired ;
-          let project_id = project_id_of (session_directory session) ;
+      match ctx.wired {
+       None => ( vec![]
+      ),  Some(wired) => ( (
+          let db = crate::store_wiring::db(wired) ;
+          let project_id = project_id_of((session_directory(session))) ;
           match
-            crate::sqlite_store::query db [ "action"; "resource" ]
-              (format!
+            crate::sqlite_store::query(db, vec![ "action", "resource" ], (format!
                  "FROM permission WHERE project_id = %s ORDER BY time_created ASC"
-                 ( crate_::sqlite_store::sql_text project_id))
-          with
-          | Ok rows ->
-              rt_list_filter_map
-                (function
-                  | [ Some action; Some resource ] -> Some (action, resource)
-                  | _ -> None)
-                rows
-          | Error _ -> [])
-}
+                 ( crate::sqlite_store::sql_text(project_id))))
+          {
+           Ok(rows) => (
+              rt_list_filter_map((|__rt_match| match __rt_match {  [ Some(action), Some(resource) ] => ( Some((action, resource))
+                  ),  _ => ( None) } ), rows)
+          ),  Err(_) => ( vec![]) } )
+) } }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn permission_saved_persist(ctx: RtAny, session: RtAny, action: RtAny, resource: RtAny) -> RtAny {
-      match ctx.wired with
-      | None -> ()
-      | Some wired ->
-          let db = crate::store_wiring::db wired ;
-          let project_id = project_id_of (session_directory session) ;
-          let now = int_of_float (rt_unix_gettimeofday () * 1000.) ;
+      match ctx.wired {
+       None => ( ()
+      ),  Some(wired) => (
+          let db = crate::store_wiring::db(wired) ;
+          let project_id = project_id_of((session_directory(session))) ;
+          let now = rt_int_of_float((rt_unix_gettimeofday() * 1000.)) ;
           ignore
-            ( crate_::sqlite_store::exec db
-               (format!
+            ( crate::sqlite_store::exec(db, (format!
                   "INSERT OR IGNORE INTO permission (id, project_id, action, \
                    resource, time_created, time_updated) VALUES (%s, %s, %s, %s, \
                    %d, %d);"
                   (Sqlite_store.sql_text
-                     ("psv_" + crate::message::identifier::ascending ()))
-                  ( crate_::sqlite_store::sql_text project_id)
-                  ( crate_::sqlite_store::sql_text action)
-                  ( crate_::sqlite_store::sql_text resource) now now))
+                     ("psv_" + crate::message::identifier::ascending()))
+                  ( crate::sqlite_store::sql_text project_id)
+                  ( crate::sqlite_store::sql_text action)
+                  ( crate::sqlite_store::sql_text resource) now now))
 }
 
 /* A failed read is not an empty Vec<secret> (original
@@ -355,15 +295,15 @@ pub fn env_secret_rows(session: RtAny, ctx: RtAny) -> RtAny {
           match
             crate::sqlite_store::query db [ "name"; "scope"; "value" ]
               (format!
-                 "FROM env_secret WHERE scope = RtAny' OR project_id = %s \
+                 "FROM env_secret WHERE scope = '' OR project_id = %s \
                   ORDER BY name ASC, scope ASC"
                  (Sqlite_store.sql_text project_id))
           with
           | Ok rows ->
-              List.filter_map
+              rt_list_filter_map
                 (function
                   | [ Some name; Some scope; Some value ] ->
-                      Option.map
+                      rt_option_map
                         (fun scope ->
                           { name; scope; value })
                         (crate::tool_hooks::Env_secret.scope_of_string scope)
@@ -415,18 +355,18 @@ pub fn env_secret_resolved(session: RtAny, ctx: RtAny) -> RtAny {
    id/time_created, retired values kept for redaction, summaries
    only out. Entry points: TUI /secret masked prompt, server
    PUT/DELETE /api/experimental/secret (server_gap). */
-pub fn env_secret_validate(name: RtAny, value: RtAny) -> RtAny {
-      if not ( crate_::tool_hooks::env_secret::valid_name name) then
-        Error ("Invalid secret name: " + name)
+pub fn env_secret_validate(name: &str, value: RtAny) -> RtAny {
+      if not ( crate::tool_hooks::env_secret::valid_name name) then
+        Err("Invalid secret name: " + name)
       else if rt_list_mem name crate::tool_hooks::env_secret::reserved_names then
-        Error ("Environment variable name is reserved: " + name)
+        Err("Environment variable name is reserved: " + name)
       else if value = "" || rt_string_contains value '\x00' then
         Error "Secret value is invalid"
-      else Ok ()
+      else Ok()
 }
 
 // RT-TODO: compile-loop fix: cons/list pattern
-pub fn env_secret_retire(name: RtAny, value: RtAny) -> RtAny {
+pub fn env_secret_retire(name: &str, value: RtAny) -> RtAny {
       if value != "" then
         env_secret_retired = (name, value) :: *env_secret_retired
 }
@@ -440,12 +380,12 @@ pub fn env_secret_retire(name: RtAny, value: RtAny) -> RtAny {
    publish through the same queue so attached clients observe
    the update whichever entry point stored the secret. */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn env_secret_publish_updated(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) -> RtAny {
+pub fn env_secret_publish_updated(session: RtAny, ctx: RtAny, name: &str, scope: RtAny) -> RtAny {
       crate::server_gap::record_event crate::server_gap::default_state "env_secret.updated"
         (crate::json::Object
            ([ ("name", crate::json::String name);
               ( "scope",
-                crate::json::String ( crate_::tool_hooks::env_secret::scope_to_string scope) ) ]
+                crate::json::String ( crate::tool_hooks::env_secret::scope_to_string scope) ) ]
            @
            match scope with
            | crate::tool_hooks::Env_secret.Project ->
@@ -454,10 +394,10 @@ pub fn env_secret_publish_updated(session: RtAny, ctx: RtAny, name: RtAny, scope
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn env_secret_set(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny, value: RtAny) -> RtAny {
+pub fn env_secret_set(session: RtAny, ctx: RtAny, name: &str, scope: RtAny, value: RtAny) -> RtAny {
       match env_secret_validate name value with
       | Error _ as e -> e
-      | Ok () ->
+      | Ok() ->
           let previous =
             rt_list_find_opt
               (fun row -> row.name = name && row.scope = scope)
@@ -480,7 +420,7 @@ pub fn env_secret_set(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny, val
                let project_id =
                  match scope with
                  | crate::tool_hooks::Env_secret.Project ->
-                     Some (env_secret_project_id ?session ctx)
+                     Some(env_secret_project_id ?session ctx)
                  | Global -> None
                ;
                let scope_key =
@@ -495,22 +435,22 @@ pub fn env_secret_set(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny, val
                        ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
                          time_created, time_updated) VALUES ("
                        ^ Sqlite_store.sql_text id ^ ", "
-                       ^ Sqlite_store.sql_text (Sys.getcwd ()) ^ ", '[]', "
-                       ^ Int64.to_string (Message.now_ms ()) ^ ", "
-                       ^ Int64.to_string (Message.now_ms ()) ^ ");")
-                     |> Result.map ignore
-                 | None -> Ok ()
+                       ^ Sqlite_store.sql_text (rt_sys_getcwd()) ^ ", 'vec![]', "
+                       ^ Int64.to_string (Message.now_ms()) ^ ", "
+                       ^ Int64.to_string (Message.now_ms()) ^ ");")
+                     |> rt_result_map ignore
+                 | None -> Ok()
                in
                (match project_result with
-                | Error error -> Error (Sqlite_store.error_to_string error)
-                | Ok () ->
-               let now = Int64.to_string (Message.now_ms ()) in
+                | Error error -> Err(Sqlite_store.error_to_string error)
+                | Ok() ->
+               let now = Int64.to_string (Message.now_ms());
                let sql =
                  "INSERT INTO env_secret (id, name, scope, scope_key, \
                   project_id, value, time_created, time_updated) VALUES ("
-                 ^ String.concat ", "
+                 ^ rt_string_concat ", "
                      [
-                       Sqlite_store.sql_text ("sec_" ^ crate::message::Identifier.ascending ());
+                       Sqlite_store.sql_text ("sec_" ^ crate::message::Identifier.ascending());
                        Sqlite_store.sql_text name;
                        Sqlite_store.sql_text
                          (crate::tool_hooks::Env_secret.scope_to_string scope);
@@ -529,11 +469,11 @@ pub fn env_secret_set(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny, val
                  | Ok _ ->
                      env_secret_publish_updated ?session ctx ~name ~scope;
                      Ok { crate::tool_hooks::env_secret::name; scope }
-                 | Error error -> Error ( crate_::sqlite_store::error_to_string error))))
+                 | Error error -> Err( crate::sqlite_store::error_to_string error))))
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) -> RtAny {
+pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: &str, scope: RtAny) -> RtAny {
       let previous =
         rt_list_find_opt
           (fun row -> row.name = name && row.scope = scope)
@@ -542,7 +482,7 @@ pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) 
       (match previous with
        | Some row -> env_secret_retire name row.value
        | None -> ());
-      let publish_if_deleted () =
+      let publish_if_deleted() =
         /* env-secret.ts remove: no row deleted, no event */
         match previous with
         | Some _ -> env_secret_publish_updated ?session ctx ~name ~scope
@@ -554,8 +494,8 @@ pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) 
             rt_list_filter
               (fun row -> not (row.name = name && row.scope = scope))
               *env_secret_memory;
-          publish_if_deleted ();
-          Ok ()
+          publish_if_deleted();
+          Ok()
       | Some wired ->
           let scope_key =
             match scope with
@@ -564,15 +504,15 @@ pub fn env_secret_remove(session: RtAny, ctx: RtAny, name: RtAny, scope: RtAny) 
             | Global -> "global"
           ;
           (match
-             crate::sqlite_store::exec ( crate_::store_wiring::db wired)
+             crate::sqlite_store::exec ( crate::store_wiring::db wired)
                ("DELETE FROM env_secret WHERE scope_key = "
                + crate::sqlite_store::sql_text scope_key + " AND name = "
                + crate::sqlite_store::sql_text name + ";")
            with
            | Ok _ ->
-               publish_if_deleted ();
-               Ok ()
-           | Error error -> Error ( crate_::sqlite_store::error_to_string error))
+               publish_if_deleted();
+               Ok()
+           | Error error -> Err( crate::sqlite_store::error_to_string error))
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
@@ -596,7 +536,7 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
               crate::form_present::make_field key: "scope" title: "Scope"
                 default: 
                   (crate::json::String
-                     ( crate_::tool_hooks::env_secret::scope_to_string
+                     ( crate::tool_hooks::env_secret::scope_to_string
                         request.default_scope))
                 options: 
                   [ ("project", "Project", None); ("global", "Global", None) ]
@@ -616,7 +556,7 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
               @ [
                   ( "defaultScope",
                     crate::json::String
-                      ( crate_::tool_hooks::env_secret::scope_to_string
+                      ( crate::tool_hooks::env_secret::scope_to_string
                          request.default_scope) );
                   ("projectID", crate::json::String (env_secret_project_id ~session ctx));
                 ]
@@ -634,19 +574,19 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
               | None -> [])
           ;
           match
-            form_ask ctx session_id: session.crate::session::id title: request.title
-              ~metadata ~fields ()
+            form_ask ctx session_id: session.id title: request.title
+              ~metadata ~fields()
           with
           | Form_cancelled message -> crate::tool_hooks::Env_secret.Cancelled message
           | Form_answered answer ->
               let status =
                 match rt_list_assoc_opt "status" answer with
-                | Some (crate::json::String status) -> status
+                | Some(crate::json::String status) -> status
                 | _ -> "skipped"
               ;
               let scope =
                 match rt_list_assoc_opt "scope" answer with
-                | Some (crate::json::String scope) ->
+                | Some(crate::json::String scope) ->
                     crate::tool_hooks::env_secret::scope_of_string scope
                 | _ -> None
               ;
@@ -673,18 +613,18 @@ pub fn env_secret_handler_of(ctx: RtAny, session: RtAny) -> RtAny {
    artifact/automation/machine state and the MCP wiring. */
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn namespace_gates(session_id: RtAny, ctx: RtAny) -> RtAny {
+pub fn namespace_gates(session_id: &str, ctx: RtAny) -> RtAny {
       crate::tool_namespace_wire::gates_of machines: (flag_of ctx "machines")
-        automations: (rt_option_value ctx.config.crate::config::automations default: true)
+        automations: (rt_option_value ctx.config.automations default: true)
         artifacts: 
           (rt_list_mem "opencode_artifact_create"
-             (gated_tools_of ctx).crate::flag_service::registered)
+             (gated_tools_of ctx).registered)
         session_search: (flag_of ctx "sqlite_fts")
         browser: 
           (match session_id with
            | Some session_id -> crate::browser_tools::is_attached session_id
-           | None -> crate::browser_tools::any_attached ())
-        console_watch: ( crate_::console_watch::is_active ())
+           | None -> crate::browser_tools::any_attached())
+        console_watch: ( crate::console_watch::is_active())
         ()
 }
 
@@ -697,7 +637,7 @@ pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
          registry immediately, not only on the next explicit refresh. */
       crate::plugin_wiring::on_artifact_reload (fun () ->
           ignore (refresh_artifact_providers ctx));
-      let registry = crate::artifact_provider::create_registry () ;
+      let registry = crate::artifact_provider::create_registry() ;
       let local : crate::artifact_provider::provider =
         {
           id = "local";
@@ -712,7 +652,7 @@ pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
               Ok
                 {
                   crate::artifact_provider::url =
-                    Some ("/api/experimental/artifacts/" + input.id + "/view/");
+                    Some("/api/experimental/artifacts/" + input.id + "/view/");
                   receipt = None;
                 });
           update =
@@ -720,21 +660,21 @@ pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
               Ok
                 {
                   crate::artifact_provider::url =
-                    Some ("/api/experimental/artifacts/" + id + "/view/");
+                    Some("/api/experimental/artifacts/" + id + "/view/");
                   receipt = None;
                 });
           read = (fun _ _ -> Error "local artifacts read through the server");
-          delete = (fun _ _ -> Ok ());
+          delete = (fun _ _ -> Ok());
         }
       ;
       crate::artifact_provider::add registry local;
       (match crate::credential::active_entry ctx.credentials "opencode" with
       | Some { crate::credential::value = crate::credential::External _; _ } -> ()
       | Some entry ->
-          let credential () = Some entry.crate::credential::value ;
+          let credential() = Some entry.value ;
           let metadata =
             rt_option_value
-              (match entry.crate::credential::value with
+              (match entry.value with
               | crate::credential::Key { metadata; _ } -> metadata
               | crate::credential::OAuth { metadata; _ } -> metadata
               | crate::credential::External { metadata; _ } -> metadata)
@@ -742,59 +682,51 @@ pub fn refresh_artifact_providers(ctx: RtAny) -> RtAny {
           ;
           let server = crate::connect::console_server metadata ;
           let token =
-            match entry.crate::credential::value with
+            match entry.value with
             | crate::credential::OAuth { access; _ } -> access
             | crate::credential::Key { key; _ } -> key
             | crate::credential::External _ -> ""
           ;
-          let transport ~method_ ~path ~body =
+          let transport = |method_, path, body|
             http_method_transport ~method_ url: (server + path)
               headers: 
                 (("Authorization", "Bearer " + token)
                 :: ("Accept", "application/json")
                 ::
                 (match rt_list_assoc_opt "orgID" metadata with
-                | Some (crate::json::String org_id) -> [ ("x-org-id", org_id) ]
-                | _ -> []))
+                | Some(crate::json::String org_id) -> [ ("x-org-id", org_id)) ]
+                ),  _ => ( vec![]) } ))
               ~body
           ;
-          let db = rt_option_map crate::store_wiring::db ctx.wired ;
-          crate::artifact_provider::add registry
-            ( crate_::artifact_provider::console_provider ~transport ~credential
-               storage_get: (fun key ->
-                 match db with
-                 | Some db -> (
-                     match crate::kv::get db key with
-                     | Some (crate::json::String slug) -> Some slug
-                     | _ -> None)
-                 | None -> None)
-               storage_set: (fun key slug ->
-                 match db with
-                 | Some db -> crate::kv::set db key (crate::json::String slug)
-                 | None -> ())
-               storage_remove: (fun key ->
-                 match db with
-                 | Some db -> crate::kv::remove db key
-                 | None -> ())
-               wakes: ( crate_::console_watch::is_active ()));
-          crate::artifact_provider::set_default registry
-            crate::artifact_provider::console_provider_id
+          let db = rt_option_map(crate::store_wiring::db, ctx.wired) ;
+          crate::artifact_provider::add(registry, ( crate::artifact_provider::console_provider(transport, credential, (|key|
+                 match db {
+                  Some(db) => ( (
+                     match crate::kv::get(db, key) {
+                      Some(crate::json::String(slug)) => ( Some(slug)
+                     ),  _ => ( None) } )
+                 ),  None => ( None) } ), (|key, slug|
+                 match db {
+                  Some(db) => ( crate::kv::set(db, key, (crate::json::String(slug)))
+                 ),  None => ( ()) } ), (|key|
+                 match db {
+                  Some(db) => ( crate::kv::remove(db, key)
+                 ),  None => ( ()) } ), ( crate::console_watch::is_active()))));
+          crate::artifact_provider::set_default(registry, crate::artifact_provider::console_provider_id)
       | None -> ());
       /* JS plugin experimental.artifact providers register over the
          built-ins; a plugin default.set wins over Console. */
-      (match ctx.plugin_wiring with
-       | Some wiring ->
-           rt_list_iter ( crate_::artifact_provider::add registry)
-             ( crate_::plugin_wiring::artifact_providers wiring);
-           rt_option_iter ( crate_::artifact_provider::set_default registry)
-             ( crate_::plugin_wiring::artifact_default wiring)
-       | None -> ());
+      (match ctx.plugin_wiring {
+        Some(wiring) => (
+           rt_list_iter(( crate::artifact_provider::add(registry)), ( crate::plugin_wiring::artifact_providers(wiring)));
+           rt_option_iter(( crate::artifact_provider::set_default(registry)), ( crate::plugin_wiring::artifact_default(wiring)))
+       ),  None => ( ()) } );
       crate::tool_namespace_wire::artifact_providers = registry;
       crate::artifact_provider::active = registry;
       registry
 }
 
 pub fn artifact_description_of(ctx: RtAny) -> RtAny {
-      ignore (refresh_artifact_providers ctx);
-      crate::tool_namespace_wire::artifact_create_description ()
+      ignore (refresh_artifact_providers(ctx));
+      crate::tool_namespace_wire::artifact_create_description()
 }

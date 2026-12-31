@@ -1,0 +1,784 @@
+// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 5 of 5.
+use super::p01::*;
+use super::p03::*;
+use super::p04::*;
+use crate::json::Json;
+use std::sync::Arc;
+
+/* Execute one direct call with plugin hooks around it (tool.ts
+   snapshot.execute + run): execute.before may mutate the input,
+   rename the call to another registered tool, or reject it with
+   an error the model sees; plugin tools run in the host,
+   built-ins delegate to Tool_loop.execute_call; execute.after
+   observes status/result (or error) and may rewrite the result,
+   but cannot fail the call. The settled call keeps the name the
+   model used. */
+pub fn execute_call_with(
+    timeout_ms: Option<i64>,
+    wiring: &Wiring,
+    context: &crate::tool_loop::Context,
+    call: crate::tool_loop::Call,
+) -> crate::tool_loop::Settled {
+    let hook_event = |name: &str, input: &crate::message::Json| {
+        let mut fields = vec![
+            ("tool".to_string(), Json::String(name.to_string())),
+            (
+                "sessionID".to_string(),
+                Json::String(context.session_id.clone()),
+            ),
+            ("callID".to_string(), Json::String(call.id.clone())),
+            ("codemode".to_string(), Json::Bool(context.codemode)),
+            ("input".to_string(), json_of_message(input)),
+        ];
+        if let Some(agent) = &context.agent_id {
+            fields.push(("agent".to_string(), Json::String(agent.clone())));
+        }
+        Json::Object(fields)
+    };
+    let mutated = match trigger_with(
+        timeout_ms,
+        None,
+        wiring,
+        "tool",
+        "execute.before",
+        hook_event(&call.name, &call.input),
+    ) {
+        Err(message) => {
+            return crate::tool_loop::failed(call, "tool.execution", &message)
+        }
+        Ok(mutated) => mutated,
+    };
+    let input = match json_find("input", &mutated) {
+        Some(input) => message_of_json(input),
+        None => call.input.clone(),
+    };
+    let renamed = match json_find("tool", &mutated) {
+        Some(Json::String(name)) if !name.is_empty() => name.clone(),
+        _ => call.name.clone(),
+    };
+    let dispatch = crate::tool_loop::Call {
+        name: renamed.clone(),
+        input: input.clone(),
+        ..call.clone()
+    };
+    let settled =
+        match execute_plugin_tool_with(timeout_ms, wiring, context, dispatch)
+        {
+            Some(settled) => settled,
+            None => crate::tool_loop::execute_call(
+                context,
+                crate::tool_loop::Call {
+                    name: renamed.clone(),
+                    input: input.clone(),
+                    ..call.clone()
+                },
+            ),
+        };
+    /* settle under the model's call name with the mutated input */
+    let settled = if renamed == call.name {
+        settled
+    } else {
+        crate::tool_loop::settle(
+            settled.error_metadata.clone(),
+            crate::tool_loop::Call { input: input.clone(), ..call.clone() },
+            settled.outcome.clone(),
+        )
+    };
+    let after_fields: Vec<(String, Json)> = match &settled.outcome {
+        crate::tool_loop::Outcome::Completed {
+            content,
+            metadata,
+            output,
+        } => {
+            let mut result_fields: Vec<(String, Json)> = Vec::new();
+            if let Some(output) = output {
+                result_fields
+                    .push(("output".to_string(), json_of_message(output)));
+            }
+            result_fields
+                .push(("content".to_string(), content_json(content)));
+            if let Some(metadata) = metadata {
+                result_fields.push((
+                    "metadata".to_string(),
+                    Json::Object(
+                        metadata
+                            .iter()
+                            .map(|(key, value)| {
+                                (key.clone(), json_of_message(value))
+                            })
+                            .collect(),
+                    ),
+                ));
+            }
+            vec![
+                ("status".to_string(), Json::String("completed".into())),
+                ("result".to_string(), Json::Object(result_fields)),
+                (
+                    "output".to_string(),
+                    match output {
+                        Some(output) => json_of_message(output),
+                        None => content_json(content),
+                    },
+                ),
+            ]
+        }
+        crate::tool_loop::Outcome::Failed(error) => vec![
+            ("status".to_string(), Json::String("error".into())),
+            (
+                "error".to_string(),
+                Json::Object(vec![(
+                    "message".to_string(),
+                    Json::String(error.message.clone()),
+                )]),
+            ),
+            ("output".to_string(), Json::String(error.message.clone())),
+        ],
+        crate::tool_loop::Outcome::Declined => {
+            let message = crate::tool_loop::declined_error().message;
+            vec![
+                ("status".to_string(), Json::String("error".into())),
+                (
+                    "error".to_string(),
+                    Json::Object(vec![(
+                        "message".to_string(),
+                        Json::String(message.clone()),
+                    )]),
+                ),
+                ("output".to_string(), Json::String(message)),
+            ]
+        }
+    };
+    let after_event = match hook_event(&renamed, &input) {
+        Json::Object(mut fields) => {
+            fields.extend(after_fields);
+            Json::Object(fields)
+        }
+        other => other,
+    };
+    match trigger_with(
+        timeout_ms,
+        None,
+        wiring,
+        "tool",
+        "execute.after",
+        after_event,
+    ) {
+        Ok(mutated) => {
+            /* complete(): the after hook's result is what settles */
+            match (&settled.outcome, json_find("result", &mutated)) {
+                (
+                    crate::tool_loop::Outcome::Completed { content, .. },
+                    Some(result @ Json::Object(_)),
+                ) => {
+                    let content = match json_find("content", result) {
+                        Some(content) => content_of_json(content),
+                        None => content.clone(),
+                    };
+                    let output = json_find("output", result)
+                        .map(message_of_json);
+                    let metadata = match json_find("metadata", result) {
+                        Some(Json::Object(fields)) => Some(
+                            fields
+                                .iter()
+                                .map(|(key, value)| {
+                                    (key.clone(), message_of_json(value))
+                                })
+                                .collect(),
+                        ),
+                        _ => None,
+                    };
+                    crate::tool_loop::settle(
+                        None,
+                        settled.call.clone(),
+                        crate::tool_loop::Outcome::Completed {
+                            content,
+                            metadata,
+                            output,
+                        },
+                    )
+                }
+                _ => settled,
+            }
+        }
+        Err(_) => settled,
+    }
+}
+
+pub fn execute_call(
+    wiring: &Wiring,
+    context: &crate::tool_loop::Context,
+    call: crate::tool_loop::Call,
+) -> crate::tool_loop::Settled {
+    execute_call_with(None, wiring, context, call)
+}
+
+/* Code Mode execute hooks (codemode/tool.ts progressHooks over the
+   registry): inner tool calls fire the plugin tool
+   execute.before/after points once. The hooks type cannot carry a
+   mutated input back, so a before-hook input rewrite is observed
+   but not applied (the direct-call path above applies it); a
+   before failure rejects the inner call.
+   RT-TODO: crate::codemode_exec::Hooks holds plain fn pointers,
+   which cannot capture the wiring/session; hooks are therefore
+   None until that type carries closures. */
+pub fn codemode_hooks(
+    wiring: &Wiring,
+    session_id: &str,
+) -> crate::codemode_exec::Hooks {
+    let _ = (wiring, session_id);
+    crate::codemode_exec::Hooks {
+        tool_before: None,
+        tool_after: None,
+        extension_before: None,
+        extension_after: None,
+    }
+}
+
+/* A step's calls concurrently, sharing Tool_loop's decline
+   settlement. */
+pub fn execute_calls(
+    wiring: &Wiring,
+    context: &crate::tool_loop::Context,
+    calls: Vec<crate::tool_loop::Call>,
+) -> Vec<crate::tool_loop::Settled> {
+    crate::tool_loop::reset_declined(context);
+    crate::tool_loop::execute_calls_with(
+        |context, call| execute_call(wiring, context, call),
+        context,
+        calls,
+    )
+}
+
+/* A whole step through the plugin layer: every direct call in the
+   main and subagent turns settles here when has_tool_surface. */
+pub fn settle_turn(
+    wiring: &Wiring,
+    context: &crate::tool_loop::Context,
+    calls: Vec<crate::tool_loop::Call>,
+    invalid: Vec<(String, String, String)>,
+) -> crate::tool_loop::StepResult {
+    crate::tool_loop::settle_turn_with(
+        |context, calls| execute_calls(wiring, context, calls),
+        context,
+        calls,
+        invalid,
+    )
+}
+
+// ---------- generation activation (core/src/plugin.ts,
+// core/src/plugin/supervisor.ts) ----------
+
+/* Supervisor resolve: operations select already-known generations
+   by id selector ("*", "<prefix>.*", exact, "opencode.*" builtin
+   ids), remove drops non-guarded matches, other targets load.
+   A failed load keeps the running generation in place and records
+   a failure; blocked drops the target; pending waits for install.
+   Duplicate ids keep the first in boot order and fail the rest. */
+#[derive(Clone, Drop)]
+pub struct Generation {
+    pub id: String,
+    pub revision: String,
+    pub source: Option<crate::plugin::Source>,
+    pub features: Option<crate::plugin::Features>,
+}
+pub type generation = Generation; // OCaml type name alias
+
+#[derive(Clone, Drop)]
+pub enum LoadOutcome {
+    Loaded(Generation),
+    Blocked,
+    Pending,
+    LoadFailed(String),
+}
+pub type load_outcome = LoadOutcome; // OCaml type name alias
+pub use LoadOutcome::{Blocked, LoadFailed, Loaded, Pending};
+
+#[derive(Clone, Drop)]
+pub struct ResolveResult {
+    pub plugins: Vec<Generation>,
+    pub packages: Vec<(String, Generation)>,
+    pub failures: Vec<crate::plugin::Info>,
+    pub pending: Vec<String>,
+}
+pub type resolve_result = ResolveResult; // OCaml type name alias
+
+pub fn selector_matches(selector: &str, target: &str) -> bool {
+    selector == "*"
+        || (selector.ends_with(".*")
+            && target.starts_with(&selector[..selector.len() - 1]))
+        || selector == target
+}
+
+pub fn resolve(
+    pre: &[Generation],
+    post: &[Generation],
+    guarded: &[String],
+    running: &[(String, Generation)],
+    load: &dyn Fn(&str) -> LoadOutcome,
+    operations: &[crate::plugin::Operation],
+) -> ResolveResult {
+    let definitions: Vec<Generation> =
+        pre.iter().chain(post.iter()).cloned().collect();
+    let mut enabled: Vec<String> =
+        definitions.iter().map(|plugin| plugin.id.clone()).collect();
+    let mut packages: Vec<(String, Generation)> = Vec::new();
+    let mut pending: Vec<String> = Vec::new();
+    let mut failures: Vec<(String, crate::plugin::Info)> = Vec::new();
+    let plugins_of = |packages: &Vec<(String, Generation)>| {
+        let mut all = definitions.clone();
+        all.extend(packages.iter().map(|(_, plugin)| plugin.clone()));
+        all
+    };
+    for operation in operations {
+        match operation {
+            crate::plugin::Operation::Remove(target) => {
+                if target == "*" {
+                    failures.clear();
+                }
+                for plugin in plugins_of(&packages) {
+                    if selector_matches(target, &plugin.id)
+                        && !guarded.contains(&plugin.id)
+                    {
+                        enabled.retain(|id| id != &plugin.id);
+                    }
+                }
+            }
+            crate::plugin::Operation::Add { target, .. } => {
+                let matched: Vec<Generation> = plugins_of(&packages)
+                    .into_iter()
+                    .filter(|plugin| selector_matches(target, &plugin.id))
+                    .collect();
+                let selects = !matched.is_empty()
+                    || target == "*"
+                    || target.ends_with(".*")
+                    || target.starts_with("opencode.");
+                if selects {
+                    for plugin in matched {
+                        if !enabled.contains(&plugin.id) {
+                            enabled.push(plugin.id);
+                        }
+                    }
+                } else {
+                    match load(target) {
+                        LoadOutcome::Blocked => {
+                            if let Some(previous) = packages
+                                .iter()
+                                .find(|(name, _)| name == target)
+                                .map(|(_, plugin)| plugin.clone())
+                            {
+                                enabled.retain(|id| id != &previous.id);
+                            }
+                            packages.retain(|(name, _)| name != target);
+                            failures.retain(|(name, _)| name != target);
+                        }
+                        LoadOutcome::Pending => {
+                            pending.insert(0, target.clone())
+                        }
+                        LoadOutcome::LoadFailed(error) => {
+                            failures.retain(|(name, _)| name != target);
+                            failures.insert(
+                                0,
+                                (
+                                    target.clone(),
+                                    crate::plugin::Info {
+                                        id: None,
+                                        source: if is_local_path(target) {
+                                            crate::plugin::Source::Local(
+                                                target.clone(),
+                                            )
+                                        } else {
+                                            crate::plugin::Source::Package {
+                                                target: target.clone(),
+                                                version: None,
+                                                outdated: false,
+                                                updating: false,
+                                            }
+                                        },
+                                        features:
+                                            crate::plugin::Features {
+                                                server: true,
+                                                ..crate::plugin::no_features()
+                                            },
+                                        state: crate::plugin::failed_state(
+                                            &error,
+                                        ),
+                                    },
+                                ),
+                            );
+                            /* The new revision never became a
+                               generation, so the one already running
+                               keeps its place. */
+                            let retained = packages
+                                .iter()
+                                .find(|(name, _)| name == target)
+                                .map(|(_, plugin)| plugin.clone())
+                                .or_else(|| {
+                                    running
+                                        .iter()
+                                        .find(|(name, _)| name == target)
+                                        .map(|(_, plugin)| plugin.clone())
+                                });
+                            if let Some(kept) = retained {
+                                packages
+                                    .retain(|(name, _)| name != target);
+                                packages
+                                    .insert(0, (target.clone(), kept.clone()));
+                                if !enabled.contains(&kept.id) {
+                                    enabled.push(kept.id);
+                                }
+                            }
+                        }
+                        LoadOutcome::Loaded(plugin) => {
+                            failures.retain(|(name, _)| name != target);
+                            if let Some(previous) = packages
+                                .iter()
+                                .find(|(name, _)| name == target)
+                                .map(|(_, plugin)| plugin.clone())
+                            {
+                                enabled.retain(|id| id != &previous.id);
+                            }
+                            packages.retain(|(name, _)| name != target);
+                            packages
+                                .insert(0, (target.clone(), plugin.clone()));
+                            if !enabled.contains(&plugin.id) {
+                                enabled.push(plugin.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut ordered: Vec<Generation> = Vec::new();
+    ordered.extend(
+        pre.iter()
+            .filter(|plugin| enabled.contains(&plugin.id))
+            .cloned(),
+    );
+    ordered.extend(
+        packages
+            .iter()
+            .rev()
+            .map(|(_, plugin)| plugin.clone())
+            .filter(|plugin| enabled.contains(&plugin.id)),
+    );
+    ordered.extend(
+        post.iter()
+            .filter(|plugin| enabled.contains(&plugin.id))
+            .cloned(),
+    );
+    let mut seen: Vec<String> = Vec::new();
+    let mut kept: Vec<Generation> = Vec::new();
+    let mut duplicates: Vec<Generation> = Vec::new();
+    for plugin in ordered {
+        if seen.contains(&plugin.id) {
+            duplicates.push(plugin);
+        } else {
+            seen.push(plugin.id.clone());
+            kept.push(plugin);
+        }
+    }
+    let mut failure_infos: Vec<crate::plugin::Info> =
+        failures.iter().rev().map(|(_, info)| info.clone()).collect();
+    failure_infos.extend(duplicates.iter().map(|plugin| {
+        crate::plugin::Info {
+            id: Some(plugin.id.clone()),
+            source: plugin
+                .source
+                .clone()
+                .unwrap_or(crate::plugin::Source::Builtin),
+            features: plugin.features.clone().unwrap_or(
+                crate::plugin::Features {
+                    server: true,
+                    ..crate::plugin::no_features()
+                },
+            ),
+            state: crate::plugin::failed_state(&format!(
+                "Duplicate plugin ID: {}",
+                plugin.id
+            )),
+        }
+    }));
+    ResolveResult {
+        plugins: kept,
+        packages: packages
+            .into_iter()
+            .filter(|(_, plugin)| enabled.contains(&plugin.id))
+            .collect(),
+        failures: failure_infos,
+        pending: pending.into_iter().rev().collect(),
+    }
+}
+
+/* Registry activation: only the unchanged prefix (same id and
+   revision, index-aligned) stays alive; the suffix closes in
+   reverse order and reloads in order. A failed new revision
+   restores the previous activation when there is one; a failed
+   revision is not retried until it changes. Duplicate ids are a
+   hard error, as in Plugin.activate. */
+#[derive(Clone, Drop)]
+pub struct GenerationDef<A> {
+    pub def_id: String,
+    pub def_revision: String,
+    pub def_load:
+        Arc<dyn Fn() -> Result<A, String> + Drop + Send + Sync>,
+    pub def_close: Arc<dyn Fn(A) + Drop + Send + Sync>,
+}
+pub type generation_def<A> = GenerationDef<A>; // OCaml alias
+
+#[derive(Clone, Drop)]
+pub struct Slot<A> {
+    pub slot_def: GenerationDef<A>,
+    pub slot_value: Option<A>,
+    pub slot_error: Option<String>,
+    pub slot_failed_revision: bool,
+}
+pub type slot<A> = Slot<A>; // OCaml type name alias
+
+#[derive(Clone, Drop)]
+pub struct GenerationRegistry<A> {
+    pub slots: Vec<Slot<A>>,
+}
+
+pub fn create_registry<A>() -> GenerationRegistry<A> {
+    GenerationRegistry { slots: Vec::new() }
+}
+
+pub fn activate<A: Clone + Drop>(
+    registry: &mut GenerationRegistry<A>,
+    definitions: Vec<GenerationDef<A>>,
+) -> Result<(), String> {
+    let ids: Vec<String> =
+        definitions.iter().map(|def| def.def_id.clone()).collect();
+    if let Some(id) = ids
+        .iter()
+        .find(|id| ids.iter().filter(|other| other == id).count() > 1)
+    {
+        return Err(format!("Duplicate plugin ID: {}", id));
+    }
+    let current = registry.slots.clone();
+    let mut prefix = 0;
+    while prefix < definitions.len() {
+        match current.get(prefix) {
+            Some(slot)
+                if slot.slot_def.def_id == definitions[prefix].def_id
+                    && slot.slot_def.def_revision
+                        == definitions[prefix].def_revision =>
+            {
+                prefix += 1;
+            }
+            _ => break,
+        }
+    }
+    if prefix == definitions.len() && current.len() == definitions.len() {
+        registry.slots = current
+            .into_iter()
+            .zip(definitions.into_iter())
+            .map(|(slot, def)| Slot { slot_def: def, ..slot })
+            .collect();
+        return Ok(());
+    }
+    let prefix_slots: Vec<Slot<A>> = current
+        .iter()
+        .take(prefix)
+        .enumerate()
+        .map(|(index, slot)| Slot {
+            slot_def: definitions[index].clone(),
+            ..slot.clone()
+        })
+        .collect();
+    let previous: Vec<Slot<A>> =
+        current.iter().skip(prefix).cloned().collect();
+    /* Close the suffix in reverse order; a failing finalizer
+       must not abort the swap. */
+    for slot in previous.iter().rev() {
+        if let Some(value) = &slot.slot_value {
+            if !slot.slot_failed_revision {
+                (slot.slot_def.def_close)(value.clone());
+            }
+        }
+    }
+    let mut suffix_slots: Vec<Slot<A>> = Vec::new();
+    for def in definitions.iter().skip(prefix) {
+        let slot = previous
+            .iter()
+            .find(|slot| slot.slot_def.def_id == def.def_id)
+            .cloned();
+        let new_slot = match &slot {
+            Some(slot)
+                if slot.slot_failed_revision
+                    && slot.slot_def.def_revision == def.def_revision =>
+            {
+                Slot { slot_def: def.clone(), ..slot.clone() }
+            }
+            _ => match (def.def_load)() {
+                Ok(value) => Slot {
+                    slot_def: def.clone(),
+                    slot_value: Some(value),
+                    slot_error: None,
+                    slot_failed_revision: false,
+                },
+                Err(error) => {
+                    /* Restore the previous activation if it was
+                       healthy; the requested revision stays failed. */
+                    match &slot {
+                        Some(old)
+                            if old.slot_value.is_some()
+                                && !old.slot_failed_revision =>
+                        {
+                            match (old.slot_def.def_load)() {
+                                Ok(value) => Slot {
+                                    slot_def: def.clone(),
+                                    slot_value: Some(value),
+                                    slot_error: Some(error),
+                                    slot_failed_revision: false,
+                                },
+                                Err(_) => Slot {
+                                    slot_def: def.clone(),
+                                    slot_value: None,
+                                    slot_error: Some(error),
+                                    slot_failed_revision: true,
+                                },
+                            }
+                        }
+                        _ => Slot {
+                            slot_def: def.clone(),
+                            slot_value: None,
+                            slot_error: Some(error),
+                            slot_failed_revision: true,
+                        },
+                    }
+                }
+            },
+        };
+        suffix_slots.push(new_slot);
+    }
+    registry.slots = prefix_slots;
+    registry.slots.extend(suffix_slots);
+    Ok(())
+}
+
+pub fn registry_slots<A>(
+    registry: &GenerationRegistry<A>,
+) -> Vec<Slot<A>>
+where
+    A: Clone,
+{
+    registry.slots.clone()
+}
+
+/* Reload the wiring against a new plan: unchanged target+revision
+   plugins keep running, removed/changed ones dispose in reverse
+   order, new/changed ones load in plan order, and a failed reload
+   keeps the previously running plugin with a failed info. */
+pub fn reload_with(
+    timeout_ms: Option<i64>,
+    location: Json,
+    previous: &Wiring,
+    plan: &Plan,
+) -> Wiring {
+    let wanted: Vec<(String, String)> = plan
+        .items
+        .iter()
+        .map(|item| (item.target.clone(), revision_of_item(item)))
+        .collect();
+    let keep = |plugin: &LoadedPlugin| {
+        wanted.iter().any(|(target, revision)| {
+            target == &plugin.plugin_target
+                && revision == &plugin.plugin_revision
+                && plugin.loaded.is_some()
+        })
+    };
+    for plugin in previous.plugins.iter().filter(|p| !keep(p)).rev() {
+        (plugin.dispose_transforms)();
+        if let (Some(host), Some(loaded)) = (&plugin.host, &plugin.loaded)
+        {
+            let _ =
+                crate::plugin_js::dispose(timeout_ms, host, &loaded.id);
+            shutdown_host(host);
+        }
+    }
+    let mut plugins: Vec<LoadedPlugin> = Vec::new();
+    for item in &plan.items {
+        let revision = revision_of_item(item);
+        let existing = previous
+            .plugins
+            .iter()
+            .find(|plugin| {
+                plugin.plugin_target == item.target
+                    && plugin.plugin_revision == revision
+                    && plugin.loaded.is_some()
+            })
+            .cloned();
+        let plugin = match existing {
+            Some(plugin) => plugin,
+            None => {
+                let old = previous
+                    .plugins
+                    .iter()
+                    .find(|plugin| {
+                        plugin.plugin_target == item.target
+                            && plugin.loaded.is_some()
+                    })
+                    .cloned();
+                let fresh = load_with(
+                    timeout_ms,
+                    location.clone(),
+                    None,
+                    None,
+                    Some(previous.registry.clone()),
+                    Json::Object(Vec::new()),
+                    &Plan {
+                        items: vec![item.clone()],
+                        diagnostics: Vec::new(),
+                    },
+                );
+                match fresh.plugins.into_iter().next() {
+                    Some(plugin) if plugin.loaded.is_some() => plugin,
+                    Some(plugin) => match old {
+                        Some(old) => LoadedPlugin {
+                            info: crate::plugin::Info {
+                                state: match &plugin.info.state {
+                                    crate::plugin::State::Failed {
+                                        ..
+                                    } => plugin.info.state.clone(),
+                                    crate::plugin::State::Active => {
+                                        old.info.state.clone()
+                                    }
+                                },
+                                ..old.info.clone()
+                            },
+                            ..old
+                        },
+                        None => plugin,
+                    },
+                    None => panic!("reload load produced no plugin"),
+                }
+            }
+        };
+        plugins.push(plugin);
+    }
+    Wiring {
+        plugins,
+        diagnostics: plan.diagnostics.clone(),
+        registry: previous.registry.clone(),
+        retained: previous.retained.clone(),
+    }
+}
+
+pub fn reload(previous: &Wiring, plan: &Plan) -> Wiring {
+    reload_with(None, Json::Object(Vec::new()), previous, plan)
+}
+
+/* Process serving [rpc_id]: the plugin that registered it. */
+pub fn host_for_rpc(
+    wiring: &Wiring,
+    rpc_id: &str,
+) -> Option<crate::plugin_js::Host> {
+    for (plugin, loaded) in active(wiring) {
+        if loaded.rpcs.iter().any(|rpc| rpc == rpc_id) {
+            return plugin.host;
+        }
+    }
+    None
+}

@@ -1,553 +1,557 @@
 // Ported from lib/embedding.ml (ococ 0.1.249), part 02
-// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
-// args are positional (labels kept as comments), partial applications,
-// closure-captured refs (lowered to mut locals) and record-variant
-// whole-bindings need compile-phase wiring; list patterns are slice
-// patterns; string indexing is byte-wise (char = u8); variant
-// constructors keep module paths pending owning shards.
 use crate::json::Json;
 use super::*;
 
-pub fn base64_decode(s: _) {
-    let mut value_of = |__arg| match __arg {
-        c @ b'A'..=b'Z' => {
-            ((c as i64) - (b'A' as i64))
-        }
-        c @ b'a'..=b'z' => {
-            (((c as i64) - (b'a' as i64)) + 26)
-        }
-        c @ b'0'..=b'9' => {
-            (((c as i64) - (b'0' as i64)) + 52)
-        }
-        b'+' => {
-            62
-        }
-        b'/' => {
-            63
-        }
-        _ => {
-            (-1)
-        }
-    };
-    let mut clean = (0..(s.len() as i64)).map(|__i| s.as_bytes()[__i as usize]).collect::<Vec<_>>().into_iter().filter_map(|c| if ((((c == b' ') || (c == b'\n')) || (c == b'\r')) || (c == b'\t')) {
-        None
-    } else {
-        Some(std::iter::repeat(c as char).take(1 as usize).collect::<String>())
-    }).collect::<Vec<_>>().join(&"");
-    let mut n = (clean.len() as i64);
-    if ((n % 4) != 0) {
-        None
-    } else {
-        let mut buf = String::with_capacity(((n / 4) * 3) as usize);
-        let mut ok = true;
-        let mut i = 0;
-        while (ok && (i < n)) {
-            let mut quad = clean[i as usize..(i + 4) as usize].to_string();
-            let mut pad = if (quad.as_bytes()[3 as usize] == b'=') {
-                if (quad.as_bytes()[2 as usize] == b'=') {
-                    2
-                } else {
-                    1
-                }
-            } else {
-                0
-            };
-            let mut vals = (0..4).map(|k| if (quad.as_bytes()[k as usize] == b'=') {
-                0
-            } else {
-                value_of(quad.as_bytes()[k as usize])
-            }).collect::<Vec<_>>();
-            if vals.iter().any(|__x| (|v| (v < 0))(__x.clone())) {
-                { ok = false; }
-            } else {
-                let mut (a, b, c, d) = (vals[0 as usize].clone(), vals[1 as usize].clone(), vals[2 as usize].clone(), vals[3 as usize].clone());
-                { buf.push((((a << 2) | (b >> 4)) as u8) as char); }
-                if (pad < 2) {
-                    { buf.push(((((b & 15) << 4) | (c >> 2)) as u8) as char); }
-                }
-                if (pad < 1) {
-                    { buf.push(((((c & 3) << 6) | d) as u8) as char); }
-                }
-            }
-            { i = (i + 4); }
-        }
-        if ok {
-            Some(buf.clone())
-        } else {
-            None
+pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    fn value_of(c: u8) -> i64 {
+        match c {
+            b'A'..=b'Z' => (c - b'A') as i64,
+            b'a'..=b'z' => (c - b'a') as i64 + 26,
+            b'0'..=b'9' => (c - b'0') as i64 + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => -1,
         }
     }
-}
-
-pub fn float32_le(bytes: _, offset: _) {
-    let mut bits = (((bytes.as_bytes()[offset as usize] as i64) as i32) | ((((bytes.as_bytes()[(offset + 1) as usize] as i64) as i32) << 8) | ((((bytes.as_bytes()[(offset + 2) as usize] as i64) as i32) << 16) | (((bytes.as_bytes()[(offset + 3) as usize] as i64) as i32) << 24))));
-    (f32::from_bits(bits as u32) as f64)
-}
-
-pub fn native_obj(req: _, fields: _) {
-    Some(obj(vec![(req.model.metadata_key, obj(fields))]))
-}
-
-pub fn decode_openai(req: _, json: _) {
-    let mut data = match crate::json::find("data", json) {
-        Some(Json::Array(items)) => {
-            items
-        }
-        _ => {
-            Vec::new()
-        }
-    };
-    let mut indexed = data.into_iter().enumerate().map(|(__i, __x)| (|position, item| {
-        let mut index = match crate::json::find("index", item) {
-            Some(v) => {
-                crate::json::as_int(v).unwrap_or(position)
+    let clean: Vec<u8> = s
+        .bytes()
+        .filter(|c| !matches!(c, b' ' | b'\n' | b'\r' | b'\t'))
+        .collect();
+    let n = clean.len();
+    if n % 4 != 0 {
+        return None;
+    }
+    let mut buf: Vec<u8> = Vec::with_capacity(n / 4 * 3);
+    let mut i = 0;
+    while i < n {
+        let quad = &clean[i..i + 4];
+        let pad = if quad[3] == b'=' {
+            if quad[2] == b'=' {
+                2
+            } else {
+                1
             }
-            None => {
-                position
-            }
+        } else {
+            0
         };
-        (index, crate::json::find("embedding", item))
-    })(__i as i64, __x)).collect::<Vec<_>>();
-    let mut sorted = { let mut __v = indexed.clone(); __v.sort_by(|__a, __b| match (|(a, _), (b, _)| match (a).cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 })(__a.clone(), __b.clone()) { __c if __c < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v };
-    let mut decode_one = |__arg| match __arg {
-        (_, Some(arr @ Json::Array(_))) => {
-            Ok(numbers_of(arr))
+        let vals: Vec<i64> = quad
+            .iter()
+            .map(|c| if *c == b'=' { 0 } else { value_of(*c) })
+            .collect();
+        if vals.iter().any(|v| *v < 0) {
+            return None;
         }
-        (_, Some(Json::String(encoded))) => {
-            match base64_decode(encoded) {
-                None => {
-                    invalid_output(req, "OpenAI Embeddings returned an invalid base64 embedding")
-                }
+        let (a, b, c, d) = (vals[0], vals[1], vals[2], vals[3]);
+        buf.push(((a << 2) | (b >> 4)) as u8);
+        if pad < 2 {
+            buf.push((((b & 15) << 4) | (c >> 2)) as u8);
+        }
+        if pad < 1 {
+            buf.push((((c & 3) << 6) | d) as u8);
+        }
+        i += 4;
+    }
+    Some(buf)
+}
+
+pub fn float32_le(bytes: &[u8], offset: usize) -> f64 {
+    let bits = (bytes[offset] as u32)
+        | ((bytes[offset + 1] as u32) << 8)
+        | ((bytes[offset + 2] as u32) << 16)
+        | ((bytes[offset + 3] as u32) << 24);
+    f32::from_bits(bits) as f64
+}
+
+pub fn native_obj(req: &Request, fields: Vec<(String, Json)>) -> Option<Json> {
+    Some(obj(vec![(req.model.metadata_key.clone(), obj(fields))]))
+}
+
+fn find_clone(key: &str, json: &Json) -> Option<Json> {
+    crate::json::find(key, json).cloned()
+}
+
+pub fn decode_openai(req: &Request, json: &Json) -> Result<Response, Error> {
+    let data = match find_clone("data", json) {
+        Some(Json::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    let mut indexed: Vec<(i64, Option<Json>)> = data
+        .into_iter()
+        .enumerate()
+        .map(|(position, item)| {
+            let index = match crate::json::find("index", &item) {
+                Some(v) => crate::json::as_int(v).unwrap_or(position as i64),
+                None => position as i64,
+            };
+            (index, find_clone("embedding", &item))
+        })
+        .collect();
+    indexed.sort_by(|a, b| a.0.cmp(&b.0));
+    let embeddings = map_result(
+        |entry: (i64, Option<Json>)| match entry.1 {
+            Some(arr @ Json::Array(_)) => Ok(numbers_of(arr)),
+            Some(Json::String(encoded)) => match base64_decode(&encoded) {
+                None => invalid_output(
+                    req,
+                    "OpenAI Embeddings returned an invalid base64 embedding".to_string(),
+                ),
                 Some(bytes) => {
-                    let mut len = (bytes.len() as i64);
-                    if ((len % 4) != 0) {
-                        invalid_output(req, format!("OpenAI Embeddings returned an invalid base64 embedding: \
-                    byte length {} is not a multiple of 4", len))
+                    if bytes.len() % 4 != 0 {
+                        invalid_output(
+                            req,
+                            format!(
+                                "OpenAI Embeddings returned an invalid base64 embedding: byte length {} is not a multiple of 4",
+                                bytes.len()
+                            ),
+                        )
                     } else {
-                        Ok((0..(len / 4)).map(|i| float32_le(bytes, (i * 4))).collect::<Vec<_>>())
+                        Ok((0..bytes.len() / 4)
+                            .map(|i| float32_le(&bytes, i * 4))
+                            .collect())
                     }
                 }
-            }
-        }
-        _ => {
-            Ok(Vec::new())
-        }
-    };
-    match map_result(decode_one, sorted) {
-        Err(e) => {
-            Err(e)
-        }
-        Ok(embeddings) => {
-            let mut usage_json = crate::json::find("usage", json);
-            let mut prompt = usage_json.and_then(|u| crate::json::find("prompt_tokens", u).and_then(crate::json::as_float));
-            let mut total = usage_json.and_then(|u| crate::json::find("total_tokens", u).and_then(crate::json::as_float));
-            let mut usage = match prompt {
-                None => {
-                    None
-                }
-                Some(p) => {
-                    Some(Usage { input_tokens: Some(p), total_tokens: total })
-                }
-            };
-            let mut native_fields = { let mut __v = match crate::json::find("model", json) {
-                Some(m) => {
-                    vec![("model", m)]
-                }
-                None => {
-                    Vec::new()
-                }
-            }.clone(); __v.extend(match usage_json {
-                Some(u) => {
-                    vec![("usage", u)]
-                }
-                None => {
-                    Vec::new()
-                }
-            }); __v };
-            Ok(Response { embeddings, usage, native: native_obj(req, native_fields) })
-        }
+            },
+            _ => Ok(Vec::new()),
+        },
+        indexed,
+    )?;
+    let usage_json = find_clone("usage", json);
+    let prompt = usage_json
+        .as_ref()
+        .and_then(|u| crate::json::find("prompt_tokens", u))
+        .and_then(|v| crate::json::as_float(v));
+    let total = usage_json
+        .as_ref()
+        .and_then(|u| crate::json::find("total_tokens", u))
+        .and_then(|v| crate::json::as_float(v));
+    let usage = prompt.map(|p| Usage {
+        input_tokens: Some(p),
+        total_tokens: total,
+    });
+    let mut native_fields: Vec<(String, Json)> = Vec::new();
+    if let Some(m) = find_clone("model", json) {
+        native_fields.push(("model".to_string(), m));
     }
-}
-
-pub fn gemini_usage(metadata: _) {
-    match metadata.and_then(|m| crate::json::find("promptTokenCount", m).and_then(crate::json::as_float)) {
-        None => {
-            None
-        }
-        Some(count) => {
-            Some(Usage { input_tokens: Some(count), total_tokens: None })
-        }
+    if let Some(u) = usage_json {
+        native_fields.push(("usage".to_string(), u));
     }
+    Ok(Response {
+        embeddings,
+        usage,
+        native: native_obj(req, native_fields),
+    })
 }
 
-pub fn decode_google(req: _, json: _) {
-    let mut embeddings = match crate::json::find("embeddings", json) {
-        Some(Json::Array(items)) => {
-            items.into_iter().map(|item| match crate::json::find("values", item) {
-                Some(arr) => {
-                    numbers_of(arr)
-                }
-                None => {
-                    Vec::new()
-                }
-            }).collect::<Vec<_>>()
-        }
-        _ => {
-            Vec::new()
-        }
-    };
-    let mut metadata = crate::json::find("usageMetadata", json);
-    Ok(Response { embeddings, usage: gemini_usage(metadata), native: native_obj(req, match metadata {
-        Some(m) => {
-            vec![("usageMetadata", m)]
-        }
-        None => {
-            Vec::new()
-        }
-    }) })
+pub fn gemini_usage(metadata: Option<&Json>) -> Option<Usage> {
+    let count = metadata
+        .and_then(|m| crate::json::find("promptTokenCount", m))
+        .and_then(|v| crate::json::as_float(v))?;
+    Some(Usage {
+        input_tokens: Some(count),
+        total_tokens: None,
+    })
 }
 
-pub fn decode_vertex_embed_content(req: _, json: _) {
-    let mut values = match crate::json::find("embedding", json) {
-        Some(embedding) => {
-            match crate::json::find("values", embedding) {
-                Some(arr) => {
-                    numbers_of(arr)
-                }
-                None => {
-                    Vec::new()
-                }
-            }
-        }
-        None => {
-            Vec::new()
-        }
+pub fn decode_google(req: &Request, json: &Json) -> Result<Response, Error> {
+    let embeddings = match find_clone("embeddings", json) {
+        Some(Json::Array(items)) => items
+            .into_iter()
+            .map(|item| match find_clone("values", &item) {
+                Some(arr) => numbers_of(arr),
+                None => Vec::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
     };
-    let mut metadata = crate::json::find("usageMetadata", json);
-    let mut native_fields = { let mut __v = match metadata {
-        Some(m) => {
-            vec![("usageMetadata", m)]
-        }
-        None => {
-            Vec::new()
-        }
-    }.clone(); __v.extend(match crate::json::find("truncated", json) {
-        Some(t) => {
-            vec![("truncated", t)]
-        }
-        None => {
-            Vec::new()
-        }
-    }); __v };
-    Ok(Response { embeddings: vec![values], usage: gemini_usage(metadata), native: native_obj(req, native_fields) })
+    let metadata = find_clone("usageMetadata", json);
+    let native_fields = match &metadata {
+        Some(m) => vec![("usageMetadata".to_string(), m.clone())],
+        None => Vec::new(),
+    };
+    Ok(Response {
+        embeddings,
+        usage: gemini_usage(metadata.as_ref()),
+        native: native_obj(req, native_fields),
+    })
 }
 
-pub fn decode_vertex_predict(req: _, json: _) {
-    let mut predictions = match crate::json::find("predictions", json) {
-        Some(Json::Array(items)) => {
-            items
-        }
-        _ => {
-            Vec::new()
-        }
+pub fn decode_vertex_embed_content(req: &Request, json: &Json) -> Result<Response, Error> {
+    let values = match find_clone("embedding", json) {
+        Some(embedding) => match find_clone("values", &embedding) {
+            Some(arr) => numbers_of(arr),
+            None => Vec::new(),
+        },
+        None => Vec::new(),
     };
-    let mut embeddings_of = |prediction| {
-        match crate::json::find("embeddings", prediction) {
-            Some(e) => {
-                e
-            }
-            None => {
-                obj(Vec::new())
-            }
-        }
+    let metadata = find_clone("usageMetadata", json);
+    let mut native_fields: Vec<(String, Json)> = Vec::new();
+    if let Some(m) = &metadata {
+        native_fields.push(("usageMetadata".to_string(), m.clone()));
+    }
+    if let Some(t) = find_clone("truncated", json) {
+        native_fields.push(("truncated".to_string(), t));
+    }
+    Ok(Response {
+        embeddings: vec![values],
+        usage: gemini_usage(metadata.as_ref()),
+        native: native_obj(req, native_fields),
+    })
+}
+
+pub fn decode_vertex_predict(req: &Request, json: &Json) -> Result<Response, Error> {
+    let predictions = match find_clone("predictions", json) {
+        Some(Json::Array(items)) => items,
+        _ => Vec::new(),
     };
-    let mut embeddings = predictions.into_iter().map(|p| match crate::json::find("values", embeddings_of(p)) {
-        Some(arr) => {
-            numbers_of(arr)
-        }
-        None => {
-            Vec::new()
-        }
-    }).collect::<Vec<_>>();
-    let mut statistics = predictions.into_iter().map(|p| crate::json::find("statistics", embeddings_of(p)).unwrap_or(obj(Vec::new()))).collect::<Vec<_>>();
-    let mut tokens = statistics.into_iter().map(|s| crate::json::find("token_count", s).and_then(crate::json::as_float)).collect::<Vec<_>>();
-    let mut usage = if (tokens.iter().all(|__x| (|__o| __o.is_some())(__x.clone())) && (tokens != Vec::new())) {
-        Some(Usage { input_tokens: Some(tokens.into_iter().fold(0., |acc, t| (acc + t.unwrap_or(0.)))), total_tokens: None })
+    fn embeddings_of(prediction: &Json) -> Json {
+        find_clone("embeddings", prediction).unwrap_or_else(|| obj(Vec::new()))
+    }
+    let embeddings: Vec<Vec<f64>> = predictions
+        .iter()
+        .map(|p| match find_clone("values", &embeddings_of(p)) {
+            Some(arr) => numbers_of(arr),
+            None => Vec::new(),
+        })
+        .collect();
+    let statistics: Vec<Json> = predictions
+        .iter()
+        .map(|p| {
+            find_clone("statistics", &embeddings_of(p)).unwrap_or_else(|| obj(Vec::new()))
+        })
+        .collect();
+    let tokens: Vec<Option<f64>> = statistics
+        .iter()
+        .map(|s| {
+            crate::json::find("token_count", s).and_then(|v| crate::json::as_float(v))
+        })
+        .collect();
+    let usage = if !tokens.is_empty() && tokens.iter().all(|t| t.is_some()) {
+        Some(Usage {
+            input_tokens: Some(tokens.iter().map(|t| t.unwrap_or(0.0)).sum()),
+            total_tokens: None,
+        })
     } else {
         None
     };
-    let mut native_fields = { let mut __v = vec![("statistics", Json::Array(statistics))].clone(); __v.extend(match crate::json::find("metadata", json) {
-        Some(m) => {
-            vec![("metadata", m)]
-        }
-        None => {
-            Vec::new()
-        }
-    }); __v };
-    Ok(Response { embeddings, usage, native: native_obj(req, native_fields) })
+    let mut native_fields = vec![("statistics".to_string(), Json::Array(statistics))];
+    if let Some(m) = find_clone("metadata", json) {
+        native_fields.push(("metadata".to_string(), m));
+    }
+    Ok(Response {
+        embeddings,
+        usage,
+        native: native_obj(req, native_fields),
+    })
 }
 
-pub fn decode(req: _, json: _) {
-    match req.model.api_name {
-        "openai-embeddings" => {
-            decode_openai(req, json)
-        }
-        "google-embed-content" => {
-            decode_google(req, json)
-        }
-        "google-vertex-embed-content" => {
-            decode_vertex_embed_content(req, json)
-        }
-        "google-vertex-predict-embeddings" => {
-            decode_vertex_predict(req, json)
-        }
-        other => {
-            Err(make_error(/*~tag*/ "Unsupported", format!("unknown embedding api {}", other)))
-        }
+pub fn decode(req: &Request, json: &Json) -> Result<Response, Error> {
+    match req.model.api_name.as_str() {
+        "openai-embeddings" => decode_openai(req, json),
+        "google-embed-content" => decode_google(req, json),
+        "google-vertex-embed-content" => decode_vertex_embed_content(req, json),
+        "google-vertex-predict-embeddings" => decode_vertex_predict(req, json),
+        other => Err(make_error(
+            "Unsupported",
+            None,
+            None,
+            None,
+            format!("unknown embedding api {}", other),
+        )),
     }
 }
 
 // ---------- client: split, join, count (embedding-client.ts) ----------
-pub fn url_of(req: _) {
-    let mut base = req.model.base_url;
-    let mut base = if (((base.len() as i64) > 0) && (base.as_bytes()[((base.len() as i64) - 1) as usize] == b'/')) {
-        base[0 as usize..(0 + ((base.len() as i64) - 1)) as usize].to_string()
-    } else {
-        base
-    };
+pub fn url_of(req: &Request) -> String {
+    let base = req.model.base_url.strip_suffix('/').unwrap_or(&req.model.base_url);
     format!("{}{}", base, req.model.path)
 }
 
-pub fn headers_of(req: _) {
-    crate::ai_request_transport::merge_headers(match req.model.auth_header {
-        Some(h) => {
-            vec![h]
-        }
-        None => {
-            Vec::new()
-        }
-    }, req.model.headers)
+pub fn headers_of(req: &Request) -> Vec<(String, String)> {
+    crate::ai_request_transport::merge_headers(
+        &match &req.model.auth_header {
+            Some(h) => vec![h.clone()],
+            None => Vec::new(),
+        },
+        &req.model.headers,
+    )
 }
 
-pub fn add_usage(total: _, step: _) {
+pub fn add_usage(total: Option<Usage>, step: Option<Usage>) -> Option<Usage> {
     match (total, step) {
-        (None, s) => {
-            s
-        }
-        (t, None) => {
-            t
-        }
+        (None, s) => s,
+        (t, None) => t,
         (Some(t), Some(s)) => {
-            let mut add = |a, b| {
+            fn add(a: Option<f64>, b: Option<f64>) -> Option<f64> {
                 match (a, b) {
-                    (None, None) => {
-                        None
-                    }
-                    _ => {
-                        Some((a.unwrap_or(0.) + b.unwrap_or(0.)))
-                    }
+                    (None, None) => None,
+                    _ => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
                 }
-            };
-            Some(Usage { input_tokens: add(t.input_tokens, s.input_tokens), total_tokens: add(t.total_tokens, s.total_tokens) })
+            }
+            Some(Usage {
+                input_tokens: add(t.input_tokens, s.input_tokens),
+                total_tokens: add(t.total_tokens, s.total_tokens),
+            })
         }
     }
 }
 
-pub fn join_responses(responses: Vec<Response>) {
-    match (responses).as_slice() {
-        [single] => {
-            single
-        }
-        _ => {
-            let mut embeddings = responses.into_iter().flat_map(|r| r.embeddings).collect::<Vec<_>>();
-            let mut usage = if responses.iter().all(|__x| (|r| (r.usage != None))(__x.clone())) {
-                responses.into_iter().fold(None, |acc, r| add_usage(acc, r.usage))
-            } else {
-                None
-            };
-            let mut keys = responses.into_iter().fold(Vec::new(), |acc, r| match r.native {
-                Some(Json::Object(fields)) => {
-                    fields.into_iter().fold(acc, |acc, (k, _)| if acc.contains(&k) {
-                        acc
-                    } else {
-                        { let mut __v = acc.clone(); __v.extend(vec![k]); __v }
-                    })
+pub fn join_responses(responses: Vec<Response>) -> Response {
+    if responses.len() == 1 {
+        return responses.into_iter().next().unwrap();
+    }
+    let embeddings: Vec<Vec<f64>> = responses
+        .iter()
+        .flat_map(|r| r.embeddings.clone())
+        .collect();
+    let usage = if responses.iter().all(|r| r.usage.is_some()) {
+        responses
+            .iter()
+            .fold(None, |acc, r| add_usage(acc, r.usage.clone()))
+    } else {
+        None
+    };
+    let mut keys: Vec<String> = Vec::new();
+    for r in &responses {
+        if let Some(Json::Object(fields)) = &r.native {
+            for (key, _) in fields {
+                if !keys.contains(key) {
+                    keys.push(key.clone());
                 }
-                _ => {
-                    acc
-                }
-            });
-            let mut native = if (keys == Vec::new()) {
-                None
-            } else {
-                Some(obj(keys.into_iter().map(|key| (key, obj(vec![("responses", Json::Array(responses.into_iter().map(|r| match r.native {
-                    Some(native) => {
-                        crate::json::find(key, native).unwrap_or(obj(Vec::new()))
-                    }
-                    None => {
-                        obj(Vec::new())
-                    }
-                }).collect::<Vec<_>>()))]))).collect::<Vec<_>>()))
-            };
-            Response { embeddings, usage, native }
+            }
         }
+    }
+    let native = if keys.is_empty() {
+        None
+    } else {
+        Some(obj(
+            keys.into_iter()
+                .map(|key| {
+                    let per_response: Vec<Json> = responses
+                        .iter()
+                        .map(|r| match &r.native {
+                            Some(native) => crate::json::find(&key, native)
+                                .cloned()
+                                .unwrap_or_else(|| obj(Vec::new())),
+                            None => obj(Vec::new()),
+                        })
+                        .collect();
+                    (
+                        key,
+                        obj_str(vec![("responses", Json::Array(per_response))]),
+                    )
+                })
+                .collect(),
+        ))
+    };
+    Response {
+        embeddings,
+        usage,
+        native,
     }
 }
 
-pub fn chunks_of(max_values: _, values: _) {
-    crate::ai_request_transport::embedding_chunks(/*~max_values*/ Some(|_| Some(max_values)), /*~model_id*/ "", values)
+pub fn chunks_of(max_values: i64, values: Vec<Value>) -> Vec<Vec<Value>> {
+    let cap: std::sync::Arc<dyn Fn(&str) -> Option<i64> + Send + Sync + Drop> =
+        std::sync::Arc::new(move |_: &str| Some(max_values));
+    crate::ai_request_transport::embedding_chunks(Some(&cap), "", values)
 }
 
 // send: url -> headers -> body -> response json
-pub fn generate(send: _, req: _) {
-    if (req.values == Vec::new()) {
-        Err(make_error(/*~tag*/ "InvalidRequest", "Embedding values must not be empty"))
+pub fn generate<F>(send: F, req: &Request) -> Result<Response, Error>
+where
+    F: Fn(String, Vec<(String, String)>, Json) -> Result<Json, Error> + Drop,
+{
+    if req.values.is_empty() {
+        return Err(make_error(
+            "InvalidRequest",
+            None,
+            None,
+            None,
+            "Embedding values must not be empty".to_string(),
+        ));
+    }
+    let parts: Vec<Request> = match req.model.max_values {
+        Some(max) if req.values.len() as i64 > max => chunks_of(max, req.values.clone())
+            .into_iter()
+            .map(|values| {
+                let mut part = req.clone();
+                part.values = values;
+                part
+            })
+            .collect(),
+        _ => vec![req.clone()],
+    };
+    let responses = map_result(
+        |part: Request| {
+            let body = body_of(&part)?;
+            let json = send(url_of(&part), headers_of(&part), body)?;
+            decode(&part, &json)
+        },
+        parts,
+    )?;
+    let response = join_responses(responses);
+    if response.embeddings.len() == req.values.len() {
+        Ok(response)
     } else {
-        let mut parts = match req.model.max_values {
-            Some(max) if ((req.values.len() as i64) > max) => {
-                chunks_of(max, req.values).into_iter().map(|values| { let mut __r = req.clone(); __r.values = values; __r }).collect::<Vec<_>>()
-            }
-            _ => {
-                vec![req]
-            }
-        };
-        let mut run_part = |part| {
-            match body_of(part) {
-                Err(e) => {
-                    Err(e)
-                }
-                Ok(body) => {
-                    match send(url_of(part), headers_of(part), body) {
-                        Err(e) => {
-                            Err(e)
-                        }
-                        Ok(json) => {
-                            decode(part, json)
-                        }
-                    }
-                }
-            }
-        };
-        match map_result(run_part, parts) {
-            Err(e) => {
-                Err(e)
-            }
-            Ok(responses) => {
-                let mut response = join_responses(responses);
-                if ((response.embeddings.len() as i64) == (req.values.len() as i64)) {
-                    Ok(response)
-                } else {
-                    invalid_output(req, format!("Expected {} embeddings, got {}", (req.values.len() as i64), (response.embeddings.len() as i64)))
-                }
-            }
-        }
+        invalid_output(
+            req,
+            format!(
+                "Expected {} embeddings, got {}",
+                req.values.len(),
+                response.embeddings.len()
+            ),
+        )
     }
 }
 
 // ---------- provider model constructors ----------
-pub fn openai_model(provider: Option<_>, metadata_key: Option<_>, base_url: Option<_>, api_key: Option<_>, headers: Option<_>, body_defaults: Option<_>, model_id: _) {
-    let mut provider = provider.unwrap_or("openai");
-    Model { provider, metadata_key: metadata_key.unwrap_or(provider), model_id, api_name: "openai-embeddings", base_url: base_url.unwrap_or("https://api.openai.com/v1"), path: "/embeddings", auth_header: api_key.map(|key| ("authorization", format!("{}{}", "Bearer ", key))), headers: headers.unwrap_or(Vec::new()), body_defaults, max_values: None }
-}
-
-pub fn google_model(api_key: Option<_>, headers: Option<_>, body_defaults: Option<_>, model_id: _) {
-    Model { provider: "google", metadata_key: "google", model_id, api_name: "google-embed-content", base_url: "https://generativelanguage.googleapis.com/v1beta", path: format!("{}{}", "/models/", format!("{}{}", model_id, ":batchEmbedContents")), auth_header: api_key.map(|key| ("x-goog-api-key", key)), headers: headers.unwrap_or(Vec::new()), body_defaults, max_values: Some(100) }
-}
-
-pub fn vertex_host(__arg: _) {
-    match __arg {
-        "global" => {
-            "aiplatform.googleapis.com"
-        }
-        location @ "eu" | "us" => {
-            format!("aiplatform.{}.rep.googleapis.com", location)
-        }
-        location => {
-            format!("{}{}", location, "-aiplatform.googleapis.com")
-        }
+pub fn openai_model(
+    provider: Option<String>,
+    metadata_key: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    headers: Option<Vec<(String, String)>>,
+    body_defaults: Option<Json>,
+    model_id: String,
+) -> Model {
+    let provider = provider.unwrap_or_else(|| "openai".to_string());
+    Model {
+        metadata_key: metadata_key.unwrap_or_else(|| provider.clone()),
+        provider,
+        model_id,
+        api_name: "openai-embeddings".to_string(),
+        base_url: base_url.unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
+        path: "/embeddings".to_string(),
+        auth_header: api_key.map(|key| ("authorization".to_string(), format!("Bearer {}", key))),
+        headers: headers.unwrap_or_default(),
+        body_defaults,
+        max_values: None,
     }
 }
 
-pub fn starts_with(prefix: _, s: _) {
-    (((s.len() as i64) >= (prefix.len() as i64)) && (s[0 as usize..(0 + (prefix.len() as i64)) as usize].to_string() == prefix))
+pub fn google_model(
+    api_key: Option<String>,
+    headers: Option<Vec<(String, String)>>,
+    body_defaults: Option<Json>,
+    model_id: String,
+) -> Model {
+    Model {
+        provider: "google".to_string(),
+        metadata_key: "google".to_string(),
+        path: format!("/models/{}:batchEmbedContents", model_id),
+        model_id,
+        api_name: "google-embed-content".to_string(),
+        base_url: "https://generativelanguage.googleapis.com/v1beta".to_string(),
+        auth_header: api_key.map(|key| ("x-goog-api-key".to_string(), key)),
+        headers: headers.unwrap_or_default(),
+        body_defaults,
+        max_values: Some(100),
+    }
+}
+
+pub fn vertex_host(location: &str) -> String {
+    match location {
+        "global" => "aiplatform.googleapis.com".to_string(),
+        "eu" | "us" => format!("aiplatform.{}.rep.googleapis.com", location),
+        location => format!("{}-aiplatform.googleapis.com", location),
+    }
+}
+
+pub fn starts_with(prefix: &str, s: &str) -> bool {
+    s.len() >= prefix.len() && &s[..prefix.len()] == prefix
 }
 
 // providers/google-vertex/embeddings.ts model() plus the publisher /
 // express-mode binding in google-vertex.ts.
-pub fn vertex_model(api_key: Option<_>, access_token: Option<_>, project: Option<_>, location: Option<_>, base_url: Option<_>, model_id: _) {
-    let mut api_name = if starts_with("gemini-embedding-2", model_id) {
+pub fn vertex_model(
+    api_key: Option<String>,
+    access_token: Option<String>,
+    project: Option<String>,
+    location: Option<String>,
+    base_url: Option<String>,
+    model_id: String,
+) -> Result<Model, Error> {
+    let api_name = if starts_with("gemini-embedding-2", &model_id) {
         "google-vertex-embed-content"
     } else {
         "google-vertex-predict-embeddings"
     };
-    let mut tuned = starts_with("endpoints/", model_id);
-    let mut express = ((api_key != None) && (access_token == None));
-    if (((express && (api_name == "google-vertex-embed-content")) && (base_url == None)) && (!tuned)) {
-        Err(make_error(/*~tag*/ "InvalidRequest", "Google Vertex embedContent does not support Express Mode API keys; use project credentials"))
-    } else {
-        if (express && tuned) {
-            Err(make_error(/*~tag*/ "InvalidRequest", "Google Vertex tuned models do not support Express Mode API keys"))
-        } else {
-            let mut location = location.unwrap_or("global");
-            let mut base = match base_url {
-                Some(base) => {
-                    Ok(base)
-                }
-                None => {
-                    match api_key {
-                        Some(key) if ((key != "") && (access_token == None)) => {
-                            Ok("https://aiplatform.googleapis.com/v1/publishers/google")
-                        }
-                        _ => {
-                            match project {
-                                None => {
-                                    Err(make_error(/*~tag*/ "InvalidRequest", "Google Vertex requires a project when baseURL is not configured"))
-                                }
-                                Some(project) => {
-                                    Ok(format!("https://{}/v1beta1/projects/{}/locations/{}{}", vertex_host(location), project, location, if tuned {
-                                        ""
-                                    } else {
-                                        "/publishers/google"
-                                    }))
-                                }
-                            }
-                        }
-                    }
-                }
-            };
-            match base {
-                Err(e) => {
-                    Err(e)
-                }
-                Ok(base_url) => {
-                    let mut path = if (api_name == "google-vertex-embed-content") {
-                        format!("{}{}", "/models/", format!("{}{}", model_id, ":embedContent"))
-                    } else {
-                        format!("{}{}", "/", format!("{}{}", if tuned {
-                            model_id
-                        } else {
-                            format!("{}{}", "models/", model_id)
-                        }, ":predict"))
-                    };
-                    let mut max_values = if (api_name == "google-vertex-embed-content") {
-                        Some(1)
-                    } else {
-                        if starts_with("gemini-embedding-001", model_id) {
-                            Some(1)
-                        } else {
-                            Some(250)
-                        }
-                    };
-                    Ok(Model { provider: "google-vertex", metadata_key: "vertex", model_id, api_name, base_url, path, auth_header: match access_token {
-                        Some(token) => {
-                            Some(("authorization", format!("{}{}", "Bearer ", token)))
-                        }
-                        None => {
-                            api_key.map(|key| ("x-goog-api-key", key))
-                        }
-                    }, headers: Vec::new(), body_defaults: None, max_values })
-                }
-            }
-        }
+    let tuned = starts_with("endpoints/", &model_id);
+    let express = api_key.is_some() && access_token.is_none();
+    if express && api_name == "google-vertex-embed-content" && base_url.is_none() && !tuned {
+        return Err(make_error(
+            "InvalidRequest",
+            None,
+            None,
+            None,
+            "Google Vertex embedContent does not support Express Mode API keys; use project credentials".to_string(),
+        ));
     }
+    if express && tuned {
+        return Err(make_error(
+            "InvalidRequest",
+            None,
+            None,
+            None,
+            "Google Vertex tuned models do not support Express Mode API keys".to_string(),
+        ));
+    }
+    let location = location.unwrap_or_else(|| "global".to_string());
+    let base_url = match base_url {
+        Some(base) => base,
+        None => match &api_key {
+            Some(key) if !key.is_empty() && access_token.is_none() => {
+                "https://aiplatform.googleapis.com/v1/publishers/google".to_string()
+            }
+            _ => match project {
+                None => {
+                    return Err(make_error(
+                        "InvalidRequest",
+                        None,
+                        None,
+                        None,
+                        "Google Vertex requires a project when baseURL is not configured"
+                            .to_string(),
+                    ))
+                }
+                Some(project) => format!(
+                    "https://{}/v1beta1/projects/{}/locations/{}{}",
+                    vertex_host(&location),
+                    project,
+                    location,
+                    if tuned { "" } else { "/publishers/google" }
+                ),
+            },
+        },
+    };
+    let path = if api_name == "google-vertex-embed-content" {
+        format!("/models/{}:embedContent", model_id)
+    } else if tuned {
+        format!("/{}:predict", model_id)
+    } else {
+        format!("/models/{}:predict", model_id)
+    };
+    let max_values = if api_name == "google-vertex-embed-content" {
+        Some(1)
+    } else if starts_with("gemini-embedding-001", &model_id) {
+        Some(1)
+    } else {
+        Some(250)
+    };
+    let auth_header = match access_token {
+        Some(token) => Some(("authorization".to_string(), format!("Bearer {}", token))),
+        None => api_key.map(|key| ("x-goog-api-key".to_string(), key)),
+    };
+    Ok(Model {
+        provider: "google-vertex".to_string(),
+        metadata_key: "vertex".to_string(),
+        model_id,
+        api_name: api_name.to_string(),
+        base_url,
+        path,
+        auth_header,
+        headers: Vec::new(),
+        body_defaults: None,
+        max_values,
+    })
 }

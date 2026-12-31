@@ -181,8 +181,8 @@ pub fn archived_update(mut options: Options, mut resume: String /* RT-TODO: para
 // --- rendering (noninteractive.ts renderer + ui.ts) ---
 #[derive(Clone, Debug)]
 pub struct Sink {
-    pub stdout: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-    pub stderr: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub stdout: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub stderr: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
     pub is_tty: bool,
 }
 
@@ -223,7 +223,7 @@ pub fn structured_error() -> &'static std::sync::Mutex<Option<crate::message::Er
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-pub fn set_structured_error(mut error: String /* RT-TODO: param type */) { *structured_error().lock().unwrap() = error }
+pub fn set_structured_error(mut error: String /* RT-TODO: param type */) { *structured_error().lock() = error }
 
 // SIGINT/SIGTERM (run.ts signal): the run cancels its session and
 // returns without an error line; exit code comes from the signal.
@@ -233,13 +233,13 @@ pub fn cancelled() -> &'static std::sync::Mutex<String /* RT-TODO: global ref ty
     CELL.get_or_init(|| std::sync::Mutex::new(false))
 }
 
-pub fn set_cancelled(mut value: String /* RT-TODO: param type */) { *cancelled().lock().unwrap() = value }
+pub fn set_cancelled(mut value: String /* RT-TODO: param type */) { *cancelled().lock() = value }
 
-pub fn is_cancelled() { cancelled().lock().unwrap().clone() }
+pub fn is_cancelled() { cancelled().lock().clone() }
 
 pub fn take_structured_error(mut message: String) {
-    let mut error = structured_error().lock().unwrap().clone();
-    *structured_error().lock().unwrap() = None;
+    let mut error = structured_error().lock().clone();
+    *structured_error().lock() = None;
     match error { Some(error) if (error.message == message) => { Some(error) }, _ => { None } }
 }
 
@@ -289,8 +289,8 @@ pub struct Request {
 
 // The transport emits one turn's events through the callback and
 // returns Ok when the stream ends, Error message on failure.
-pub type Transport = std::sync::Arc<dyn Fn(Request) -> std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync>) -> Result<(),
-    String> + Send + Sync> + Send + Sync>;
+pub type Transport = std::sync::Arc<dyn Fn(Request) -> std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>) -> Result<(),
+    String> + Send + Sync + Drop> + Send + Sync + Drop>;
 
 #[derive(Clone, Debug)]
 pub struct Outcome {

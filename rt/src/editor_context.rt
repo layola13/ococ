@@ -1,6 +1,4 @@
 // Ported from lib/editor_context.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* par718 probe: editor context (packages/tui/src/context/editor.ts
    + component/prompt/index.tsx in opencode v2.6.6, source read as
@@ -16,282 +14,372 @@ pub type RtAny = String;
    synthetic before the user prompt, markSelectionSent, queue
    rejection, preserve-from-new-session) is wired in tui_app.ml. */
 
+use crate::json::Json;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Position {
     pub line: i64,
     pub character: i64,
 }
+pub type position = Position; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Range {
     pub text: String,
-    pub start: position,
-    pub end_: position,
+    pub start: Position,
+    pub end_: Position,
 }
+pub type range = Range; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Selection {
     pub file_path: String,
     pub source: Option<String>,
-    pub ranges: Vec<range>,
+    pub ranges: Vec<Range>,
 }
+pub type selection = Selection; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum LabelState {
     Pending,
     Sent,
     None_state,
 }
+pub type label_state = LabelState; // OCaml type name alias
 
 /* editor.ts: port from CLAUDE_CODE_SSE_PORT || OPENCODE_EDITOR_SSE_PORT,
    parseInt base 10, kept only when integer in 1..65535. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn parse_port(value: RtAny) -> RtAny {
-      match value with
-      | None -> None
-      | Some raw ->
-          let trimmed = rt_string_trim raw ;
-          (match int_of_string_opt trimmed with
-           | Some port when port > 0 && port <= 65535 -> Some port
-           | _ -> None)
+pub fn parse_port(value: Option<String>) -> Option<i64> {
+    let raw = value?;
+    let trimmed = raw.trim();
+    match trimmed.parse::<i64>() {
+        Ok(port) if port > 0 && port <= 65535 => Some(port),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn env_port(getenv: RtAny) -> RtAny {
-      match getenv "CLAUDE_CODE_SSE_PORT" with
-      | Some _ as value -> parse_port value
-      | None -> parse_port (getenv "OPENCODE_EDITOR_SSE_PORT")
+pub fn env_port<F: Fn(&str) -> Option<String> + Drop>(getenv: F) -> Option<i64> {
+    match getenv("CLAUDE_CODE_SSE_PORT") {
+        Some(value) => parse_port(Some(value)),
+        None => parse_port(getenv("OPENCODE_EDITOR_SSE_PORT")),
+    }
 }
 
 /* editor.ts editorSelectionKey: filePath + per-range
    start.line/start.character/end.line/end.character/text joined
    by NUL; empty string for no selection. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match
-pub fn selection_key() -> RtAny {
-     function
-      | None -> ""
-      | Some selection ->
-          let parts =
-            selection.file_path
-            :: rt_list_concat_map
-                 (fun range ->
-                   [
-                     string_of_int range.start.line;
-                     string_of_int range.start.character;
-                     string_of_int range.end_.line;
-                     string_of_int range.end_.character;
-                     range.text;
-                   ])
-                 selection.ranges
-          ;
-          rt_string_concat "\000" parts
+pub fn selection_key(selection: Option<&Selection>) -> String {
+    match selection {
+        None => String::new(),
+        Some(selection) => {
+            let mut parts = vec![selection.file_path.clone()];
+            for range in &selection.ranges {
+                parts.push(range.start.line.to_string());
+                parts.push(range.start.character.to_string());
+                parts.push(range.end_.line.to_string());
+                parts.push(range.end_.character.to_string());
+                parts.push(range.text.clone());
+            }
+            parts.join("\0")
+        }
+    }
 }
 
-/* prompt/index.tsx hasEditorRangeSelection */
-pub fn has_range_selection(range: RtAny) -> RtAny {
-      range.start.line != range.end_.line
-      || range.start.character != range.end_.character
+// prompt/index.tsx hasEditorRangeSelection
+pub fn has_range_selection(range: &Range) -> bool {
+    range.start.line != range.end_.line
+        || range.start.character != range.end_.character
 }
 
-/* prompt/index.tsx getEditorRangeLabel */
-pub fn range_label(range: RtAny) -> RtAny {
-      if not (has_range_selection range) then None
-      else if range.start.line = range.end_.line then
-        Some (format! "#%d" range.start.line)
-      else Some (format! "#%d-%d" range.start.line range.end_.line)
+// prompt/index.tsx getEditorRangeLabel
+pub fn range_label(range: &Range) -> Option<String> {
+    if !has_range_selection(range) {
+        None
+    } else if range.start.line == range.end_.line {
+        Some(format!("#{}", range.start.line))
+    } else {
+        Some(format!("#{}-{}", range.start.line, range.end_.line))
+    }
 }
 
 /* prompt/index.tsx formatEditorContext: hidden system-update text
    admitted before the corresponding user prompt. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn format_context(selection: RtAny) -> RtAny {
-      let selected = rt_list_filter has_range_selection selection.ranges ;
-      match selected with
-      | [] ->
-          format!
-            "<system-update>Note: The user opened the file \"%s\". This may or may not be relevant to the current task.</system-update>\n"
+pub fn format_context(selection: &Selection) -> String {
+    let selected: Vec<&Range> = selection
+        .ranges
+        .iter()
+        .filter(|range| has_range_selection(range))
+        .collect();
+    if selected.is_empty() {
+        format!(
+            "<system-update>Note: The user opened the file \"{}\". This may or may not be relevant to the current task.</system-update>\n",
             selection.file_path
-      | _ ->
-          let multi = rt_list_length selected > 1 ;
-          let ranges =
-            rt_list_mapi
-              (fun index range ->
-                let prefix =
-                  if multi then format! "Selection %d: " (index + 1) else ""
-                ;
-                let label = rt_option_value (range_label range) default: "" ;
-                format! "Note: The user selected %s%s from \"%s\". ```%s```\n\n"
-                  prefix label selection.file_path range.text)
-              selected
-          ;
-          format!
-            "<system-update>%s This may or may not be relevant to the current task.</system-update>\n"
-            (rt_string_concat "\n" ranges)
+        )
+    } else {
+        let multi = selected.len() > 1;
+        let ranges: Vec<String> = selected
+            .iter()
+            .enumerate()
+            .map(|(index, range)| {
+                let prefix = if multi {
+                    format!("Selection {}: ", index + 1)
+                } else {
+                    String::new()
+                };
+                let label = range_label(range).unwrap_or_default();
+                format!(
+                    "Note: The user selected {}{} from \"{}\". ```{}```\n\n",
+                    prefix, label, selection.file_path, range.text
+                )
+            })
+            .collect();
+        format!(
+            "<system-update>{} This may or may not be relevant to the current task.</system-update>\n",
+            ranges.join("\n")
+        )
+    }
 }
 
 /* prompt/index.tsx editorSelectionLabel + editorFileLabel:
    basename, index.* keeps parent dir, first selected range label,
    +N for extra ranges. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn selection_label(selection: RtAny) -> RtAny {
-      match selection.ranges with
-      | [] -> None
-      | ranges ->
-          let first =
-            match rt_list_find_opt has_range_selection ranges with
-            | Some range -> range
-            | None -> rt_list_hd ranges
-          ;
-          let parts =
-            rt_list_filter_map
-              (fun part -> part)
-              [
-                range_label first;
-                (if rt_list_length ranges > 1 then
-                   Some (format! "+%d" (rt_list_length ranges - 1))
-                 else None);
-              ]
-          ;
-          (match parts with [] -> None | _ -> Some (rt_string_concat " " parts))
+pub fn selection_label(selection: &Selection) -> Option<String> {
+    if selection.ranges.is_empty() {
+        return None;
+    }
+    let ranges = &selection.ranges;
+    let first = ranges
+        .iter()
+        .find(|range| has_range_selection(range))
+        .unwrap_or(&ranges[0]);
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(label) = range_label(first) {
+        parts.push(label);
+    }
+    if ranges.len() > 1 {
+        parts.push(format!("+{}", ranges.len() - 1));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" "))
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn file_label(selection: RtAny) -> RtAny {
-      let filename = rt_filename_basename selection.file_path ;
-      let is_index =
-        rt_string_length filename > 6
-        && rt_string_sub filename 0 6 = "index."
-        && not (rt_string_contains_from filename 6 '.')
-        && not (rt_string_contains_from filename 6 '/')
-      ;
-      let file =
-        if is_index then
-          let parent = rt_filename_basename (rt_filename_dirname selection.file_path) ;
-          if parent = "" || parent = "." then filename else parent + "/" + filename
-        else filename
-      ;
-      file + rt_option_value (selection_label selection) default: ""
+fn basename(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rfind('/') {
+        Some(index) => trimmed[index + 1..].to_string(),
+        None => trimmed.to_string(),
+    }
 }
 
-/* editor.ts labelState */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn label_state(selection: RtAny, sent: RtAny) -> RtAny {
-      match selection with None -> None_state | Some _ -> if sent then Sent else Pending
+fn dirname(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(index) => trimmed[..index].to_string(),
+        None => ".".to_string(),
+    }
+}
+
+pub fn file_label(selection: &Selection) -> String {
+    let filename = basename(&selection.file_path);
+    let is_index = filename.len() > 6
+        && &filename[..6] == "index."
+        && !filename[6..].contains('.')
+        && !filename[6..].contains('/');
+    let file = if is_index {
+        let parent = basename(&dirname(&selection.file_path));
+        if parent.is_empty() || parent == "." {
+            filename
+        } else {
+            format!("{}/{}", parent, filename)
+        }
+    } else {
+        filename
+    };
+    format!("{}{}", file, selection_label(selection).unwrap_or_default())
+}
+
+// editor.ts labelState
+pub fn label_state(selection: Option<&Selection>, sent: bool) -> LabelState {
+    match selection {
+        None => LabelState::None_state,
+        Some(_) => {
+            if sent {
+                LabelState::Sent
+            } else {
+                LabelState::Pending
+            }
+        }
+    }
+}
+
+// Json.find/as_* from lib/json.ml, inlined because the crate::json
+// signatures have no types yet.
+fn json_find<'a>(key: &str, value: &'a Json) -> Option<&'a Json> {
+    match value {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
+
+fn json_as_string(value: &Json) -> Option<String> {
+    match value {
+        Json::String(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn json_as_int(value: &Json) -> Option<i64> {
+    match value {
+        Json::Number(raw) => match raw.parse::<f64>() {
+            Ok(f) if f.fract() == 0.0 && f.abs() < 9.007199254740992e15 => Some(f as i64),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /* editor.ts EditorSelectionSchema decode: ranges form requires
    minLength 1; legacy form carries text+selection at top level. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn position_of_json(json: RtAny) -> RtAny {
-      match ( crate_::json::find "line" json, crate_::json::find "character" json) with
-      | Some line, Some character -> (
-          match ( crate_::json::as_int line, crate_::json::as_int character) with
-          | Some line, Some character -> Some { line; character }
-          | _ -> None)
-      | _ -> None
+pub fn position_of_json(json: &Json) -> Option<Position> {
+    let line = json_find("line", json).and_then(json_as_int)?;
+    let character = json_find("character", json).and_then(json_as_int)?;
+    Some(Position { line, character })
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn range_of_json(json: RtAny) -> RtAny {
-      match
-        ( crate_::json::find "text" json,
-          crate::json::find "selection" json )
-      with
-      | Some text, Some sel -> (
-          match
-            ( crate_::json::as_string text,
-              rt_option_bind ( crate_::json::find "start" sel) position_of_json,
-              rt_option_bind ( crate_::json::find "end" sel) position_of_json )
-          with
-          | Some text, Some start, Some end_ -> Some { text; start; end_ }
-          | _ -> None)
-      | _ -> None
+pub fn range_of_json(json: &Json) -> Option<Range> {
+    let text = json_find("text", json).and_then(json_as_string)?;
+    let sel = json_find("selection", json)?;
+    let start = json_find("start", sel).and_then(position_of_json)?;
+    let end_ = json_find("end", sel).and_then(position_of_json)?;
+    Some(Range { text, start, end_ })
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn selection_of_json(json: RtAny) -> RtAny {
-      let source =
-        match rt_option_bind ( crate_::json::find "source" json) crate::json::as_string with
-        | Some ("websocket" | "zed" as value) -> Some value
-        | _ -> None
-      ;
-      match rt_option_bind ( crate_::json::find "filePath" json) crate::json::as_string with
-      | None -> None
-      | Some file_path -> (
-          match rt_option_bind ( crate_::json::find "ranges" json) crate::json::as_array with
-          | Some items when items != [] ->
-              let ranges = rt_list_filter_map range_of_json items ;
-              if rt_list_length ranges = rt_list_length items then
-                Some { file_path; source; ranges }
-              else None
-          | _ -> (
-              match range_of_json json with
-              | Some range -> Some { file_path; source; ranges = [ range ] }
-              | None -> None))
+pub fn selection_of_json(json: &Json) -> Option<Selection> {
+    let source = match json_find("source", json).and_then(json_as_string) {
+        Some(value) if value == "websocket" || value == "zed" => Some(value),
+        _ => None,
+    };
+    let file_path = json_find("filePath", json).and_then(json_as_string)?;
+    let items = match json_find("ranges", json) {
+        Some(Json::Array(items)) if !items.is_empty() => Some(items.clone()),
+        _ => None,
+    };
+    match items {
+        Some(items) => {
+            let ranges: Vec<Range> = items.iter().filter_map(range_of_json).collect();
+            if ranges.len() == items.len() {
+                Some(Selection {
+                    file_path,
+                    source,
+                    ranges,
+                })
+            } else {
+                None
+            }
+        }
+        None => range_of_json(json).map(|range| Selection {
+            file_path,
+            source,
+            ranges: vec![range],
+        }),
+    }
 }
 
 /* --- store state machine (context/editor.ts store +
    component/prompt/index.tsx dismissedEditorSelectionKey) --- */
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Store {
-    pub selection: Option<selection>,
+    pub selection: Option<Selection>,
     pub selection_sent: bool,
     pub dismissed_key: Option<String>,
 }
+pub type store = Store; // OCaml type name alias
 
-pub fn empty_store() -> RtAny {
-     { selection = None; selection_sent = false; dismissed_key = None }
+pub fn empty_store() -> Store {
+    Store {
+        selection: None,
+        selection_sent: false,
+        dismissed_key: None,
+    }
 }
 
 /* editor.ts setSelection: a changed selection key resets
    selectionSent; re-delivering the same selection keeps it. */
-pub fn set_selection(store: RtAny, selection: RtAny) -> RtAny {
-      let changed =
-        selection_key selection != selection_key store.selection
-      ;
-      {
-        store with
-        selection;
-        selection_sent = (if changed then false else store.selection_sent);
-      }
+pub fn set_selection(store: Store, selection: Option<Selection>) -> Store {
+    let changed =
+        selection_key(selection.as_ref()) != selection_key(store.selection.as_ref());
+    Store {
+        selection,
+        selection_sent: if changed {
+            false
+        } else {
+            store.selection_sent
+        },
+        ..store
+    }
 }
 
 /* editor.ts clearSelection (the Zed poll keys it also resets are
    transport state, not store state). */
-pub fn clear_selection(store: RtAny) -> RtAny {
-     set_selection store None
+pub fn clear_selection(store: Store) -> Store {
+    set_selection(store, None)
 }
 
 /* prompt/index.tsx editorContext memo: config.prompt.editor off
    hides the context, and a dismissed selection key stays hidden
    until a different selection arrives. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn visible_selection(store: RtAny, enabled: RtAny) -> RtAny {
-      if not enabled then None
-      else
-        match store.selection with
-        | None -> None
-        | Some selection ->
-            if store.dismissed_key = Some (selection_key (Some selection))
-            then None
-            else Some selection
+pub fn visible_selection(store: &Store, enabled: bool) -> Option<Selection> {
+    if !enabled {
+        return None;
+    }
+    match &store.selection {
+        None => None,
+        Some(selection) => {
+            if store.dismissed_key.as_deref()
+                == Some(selection_key(Some(selection)).as_str())
+            {
+                None
+            } else {
+                Some(selection.clone())
+            }
+        }
+    }
 }
 
 /* prompt/index.tsx dismissEditorContext: remember the visible
-   selectionRtAny key ("" when none is visible), then clear. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn dismiss(store: RtAny, enabled: RtAny) -> RtAny {
-      let dismissed_key = selection_key (visible_selection store ~enabled) ;
-      clear_selection { store with dismissed_key = Some dismissed_key }
+   selection's key ("" when none is visible), then clear. */
+pub fn dismiss(store: Store, enabled: bool) -> Store {
+    let dismissed_key = selection_key(visible_selection(&store, enabled).as_ref());
+    clear_selection(Store {
+        dismissed_key: Some(dismissed_key),
+        ..store
+    })
 }
 
-/* editor.ts markSelectionSent: no-op without a selection. */
-pub fn mark_selection_sent(store: RtAny) -> RtAny {
-      if store.selection = None then store
-      else { store with selection_sent = true }
+// editor.ts markSelectionSent: no-op without a selection.
+pub fn mark_selection_sent(store: Store) -> Store {
+    if store.selection.is_none() {
+        store
+    } else {
+        Store {
+            selection_sent: true,
+            ..store
+        }
+    }
 }
 
 /* editor.ts labelState reads the raw store selection, not the
    dismissed/config-filtered one. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn store_label_state(store: RtAny) -> RtAny {
-      label_state selection: store.selection sent: store.selection_sent
+pub fn store_label_state(store: &Store) -> LabelState {
+    label_state(store.selection.as_ref(), store.selection_sent)
 }
 
 /* prompt/index.tsx submitInner pendingEditorSelection: the
@@ -299,30 +387,31 @@ pub fn store_label_state(store: RtAny) -> RtAny {
    only while labelState is "pending" -- an already-sent or
    dismissed selection admits nothing on the next submit, and a
    pending selection blocks queue delivery. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn pending_selection(store: RtAny, enabled: RtAny) -> RtAny {
-      if store_label_state store != Pending then None
-      else visible_selection store ~enabled
+pub fn pending_selection(store: &Store, enabled: bool) -> Option<Selection> {
+    if store_label_state(store) != LabelState::Pending {
+        None
+    } else {
+        visible_selection(store, enabled)
+    }
 }
 
 /* prompt/index.tsx editorFileLabelDisplay budget:
    max(12, min(48, floor(terminal width / 3))). */
-pub fn label_max_width(terminal_width: RtAny) -> RtAny {
-      max 12 (min 48 (terminal_width / 3))
+pub fn label_max_width(terminal_width: i64) -> i64 {
+    12.max(48.min(terminal_width / 3))
 }
 
 /* prompt/index.tsx prompt.footer.file default content: shown
    only while labelState is not "none", text is the visible
-   selectionRtAny file label (undefined when dismissed or the
+   selection's file label (undefined when dismissed or the
    config gate is off, which hides it), pending paints accent,
    sent paints muted -- the caller truncates to label_max_width
    and styles by the returned state. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn label_display(store: RtAny, enabled: RtAny) -> RtAny {
-      if store_label_state store = None_state then None
-      else
-        match visible_selection store ~enabled with
-        | None -> None
-        | Some selection ->
-            Some (file_label selection, store_label_state store)
+pub fn label_display(store: &Store, enabled: bool) -> Option<(String, LabelState)> {
+    if store_label_state(store) == LabelState::None_state {
+        None
+    } else {
+        visible_selection(store, enabled)
+            .map(|selection| (file_label(&selection), store_label_state(store)))
+    }
 }

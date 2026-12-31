@@ -1,110 +1,154 @@
 // Ported from lib/compaction.ml (ococ 0.1.249)
-// /* Context compaction aligned { // RT-TODO: with opencode
-//   packages/core/src/session/compaction.ts, recent-text.ts,
-//   schema/src/session-message.ts (Compaction), schema/src/config/compaction.ts
-//   and config/normalize.ts legacy keys.
-//   This is the pure decision/text layer: settings, trigger threshold,
-//   prompt-size estimate, keep-tail split (the prune boundary), summary
-//   prompt assembly, transcript flattening/shortening, overflow shrink
-//   steps and the compaction message shape. The effectful service
-//   (background precompute fibers, LLM streaming, bus events, native
-//   provider compaction, hook results) joins with the session runner. */
-// /* ---------- settings (SessionCompaction.Settings / Config.Compaction) ---------- */
-pub type RtAny = String; // RT-TODO: placeholder type
+// Context compaction aligned with opencode
+// packages/core/src/session/compaction.ts, recent-text.ts,
+// schema/src/session-message.ts (Compaction), schema/src/config/compaction.ts
+// and config/normalize.ts legacy keys.
+// This is the pure decision/text layer: settings, trigger threshold,
+// prompt-size estimate, keep-tail split (the prune boundary), summary
+// prompt assembly, transcript flattening/shortening, overflow shrink
+// steps and the compaction message shape. The effectful service
+// (background precompute fibers, LLM streaming, bus events, native
+// provider compaction, hook results) joins with the session runner.
+
+use crate::message::Json as MessageJson;
+
+// ---------- settings (SessionCompaction.Settings / Config.Compaction) ----------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Buffer {
     Percent(f64),
     Tokens(i64),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub auto: bool,
     pub buffer: Option<Buffer>,
-    pub keep: i64, //tokens of recent conversation kept verbatim
+    pub keep: i64, // tokens of recent conversation kept verbatim
     pub background: bool,
-// /* state initial: { auto: true, keep: 15_000, background: true } */
 }
-pub fn default_settings() -> Settings { Settings { auto: true, buffer: None, keep: 15_000, background: true } }
-// /* Config.Compaction.Percent: /^([1-9]\d?(\.\d+)?)%$/ */
-pub fn parse_percent(text: RtAny) { panic!("RT-TODO: compaction::parse_percent body not yet ported"); }
-//  let length = String::length text;
-//  if length < 2 || text[length - 1] != b'%' { None
-//  } else {
-//    let mut digits = String::sub text 0 (length - 1);
-//    let mut valid =
-//      let loop = |i, seen_dot| {  };
-//        if i >= String::length digits { i > 0
-//        } else {
-//          match digits[i] {
-//          b'0' .. b'9' => loop (i + 1) seen_dot
-//          b'.' if *seen_dot && i > 0 => loop (i + 1) true
-//          _ => false
-//      String::length digits > 0
-//      && digits[0] >= b'1' && digits[0] <= b'9'
-//      && loop 0 false
-//      /* integer part is one or two digits: [1-9]\d? */
-//      && (match String::index_opt digits b'.' {
-//          None => String::length digits <= 2
-//          Some(dot) => dot <= 2 && dot < String::length digits - 1)
-//    if valid { float_of_string_opt digits } else { None
-pub fn buffer_of_json() { panic!("RT-TODO: compaction::buffer_of_json body not yet ported"); }
-//    function
-//  crate::json::String(text) => option::map (|p| Percent p) (parse_percent text)
-//  crate::json::Number _ as value =>
-//      option::map (|n| Tokens n)
-//        (option_::bind (crate::json::as_int value) (|n|
-//             if n >= 0 { Some(n) } else { None))
-//  _ => None
-pub fn non_negative_int() { panic!("RT-TODO: compaction::non_negative_int body not yet ported"); }
-//    function
-//  crate::json::Number _ as value =>
-//      option::bind (crate::json::as_int value) (|n|
-//          if n >= 0 { Some(n) } else { None)
-//  _ => None
-// /* Decode the [compaction] config object. Native keys win over the
-//   legacy V1 spellings (preserve_recent_tokens -> keep.tokens,
-//   reserved -> buffer); [prune] and [tail_turns] are unsupported in
-//   the current contract and dropped by normalize. Invalid values
-//   drop, leaving the default, as lenient config decoding does. */
-pub fn settings_of_json() { panic!("RT-TODO: compaction::settings_of_json body not yet ported"); }
-//    function
-//  crate::json::Object(fields) =>
-//      let find = |key| { list::assoc_opt key fields }
-//      let bool = |key, fallback| {  };
-//        match find key {
-//        Some (crate::json::Bool(value)) => value
-//        _ => fallback
-//      let mut keep =
-//        let mut native =
-//          match find "keep" {
-//          Some (crate::json::Object(keep_fields)) =>
-//              option::bind (list_::assoc_opt "tokens" keep_fields)
-//                non_negative_int
-//          _ => None
-//        let mut legacy =
-//          option::bind (find "preserve_recent_tokens") non_negative_int
-//        match (native, Legacy) {
-//        Some(tokens), _ | None, Some(tokens) => tokens
-//        None, None => default_settings.keep
-//      let mut buffer =
-//        let mut native = option::bind (find "buffer") buffer_of_json;
-//        let mut legacy = option::bind (find "reserved") buffer_of_json;
-//        match (native, Legacy) {
-//        Some(_), _ => native
-//        None, legacy => legacy
-//      {
-//        auto = bool "auto" default_settings.auto;
-//        buffer;
-//        keep;
-//        background = bool "background" default_settings.background;
-//  _ => default_settings
-// /* Config.t keeps [compaction] verbatim in [extra] until this section. */
-pub fn settings_of_config(config: RtAny) { panic!("RT-TODO: compaction::settings_of_config body not yet ported"); }
-// pub fn settings_of_config(config: crate::config::T) {
-//  Vec<Match>::assoc_opt "compaction" config.extra {
-//  Some(json) => settings_of_json json
-//  None => default_settings
-// /* ---------- constants (compaction.ts) ---------- */
-// /* After each "too long" rejection, the next attempt aims at this
-//   share of the first rejected request's size. */
+
+// state initial: { auto: true, keep: 15_000, background: true }
+pub fn default_settings() -> Settings {
+    Settings { auto: true, buffer: None, keep: 15_000, background: true }
+}
+
+// Config.Compaction.Percent: /^([1-9]\d?(\.\d+)?)%$/
+pub fn parse_percent(text: &str) -> Option<f64> {
+    let bytes = text.as_bytes();
+    let length = bytes.len();
+    if length < 2 || bytes[length - 1] != b'%' {
+        return None;
+    }
+    let digits = &text[..length - 1];
+    let d = digits.as_bytes();
+    let mut seen_dot = false;
+    let mut valid = !d.is_empty() && d[0] >= b'1' && d[0] <= b'9';
+    if valid {
+        for (i, &c) in d.iter().enumerate() {
+            match c {
+                b'0'..=b'9' => {}
+                b'.' if !seen_dot && i > 0 => seen_dot = true,
+                _ => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+    }
+    // integer part is one or two digits: [1-9]\d?
+    valid = valid
+        && match digits.find('.') {
+            None => d.len() <= 2,
+            Some(dot) => dot <= 2 && dot < d.len() - 1,
+        };
+    if valid {
+        digits.parse::<f64>().ok()
+    } else {
+        None
+    }
+}
+
+pub fn buffer_of_json(value: &crate::json::Json) -> Option<Buffer> {
+    match value {
+        crate::json::Json::String(text) => parse_percent(text).map(Buffer::Percent),
+        crate::json::Json::Number(_) => crate::json::as_int(value)
+            .and_then(|n| if n >= 0 { Some(Buffer::Tokens(n)) } else { None }),
+        _ => None,
+    }
+}
+
+pub fn non_negative_int(value: &crate::json::Json) -> Option<i64> {
+    match value {
+        crate::json::Json::Number(_) => {
+            crate::json::as_int(value).and_then(|n| if n >= 0 { Some(n) } else { None })
+        }
+        _ => None,
+    }
+}
+
+// Decode the [compaction] config object. Native keys win over the
+// legacy V1 spellings (preserve_recent_tokens -> keep.tokens,
+// reserved -> buffer); [prune] and [tail_turns] are unsupported in
+// the current contract and dropped by normalize. Invalid values
+// drop, leaving the default, as lenient config decoding does.
+pub fn settings_of_json(value: &crate::json::Json) -> Settings {
+    let fields = match value {
+        crate::json::Json::Object(fields) => fields,
+        _ => return default_settings(),
+    };
+    let find = |key: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
+    };
+    let bool_field = |key: &str, fallback: bool| match find(key) {
+        Some(crate::json::Json::Bool(value)) => *value,
+        _ => fallback,
+    };
+    let keep = {
+        let native = match find("keep") {
+            Some(crate::json::Json::Object(keep_fields)) => keep_fields
+                .iter()
+                .find(|(k, _)| k == "tokens")
+                .and_then(|(_, v)| non_negative_int(v)),
+            _ => None,
+        };
+        let legacy = find("preserve_recent_tokens").and_then(non_negative_int);
+        match (native, legacy) {
+            (Some(tokens), _) | (None, Some(tokens)) => tokens,
+            (None, None) => default_settings().keep,
+        }
+    };
+    let buffer = {
+        let native = find("buffer").and_then(buffer_of_json);
+        let legacy = find("reserved").and_then(buffer_of_json);
+        match native {
+            Some(_) => native,
+            None => legacy,
+        }
+    };
+    Settings {
+        auto: bool_field("auto", default_settings().auto),
+        buffer,
+        keep,
+        background: bool_field("background", default_settings().background),
+    }
+}
+
+// Config.t keeps [compaction] verbatim in [extra] until this section.
+pub fn settings_of_config(config: &crate::config::Config) -> Settings {
+    match config.extra.iter().find(|(k, _)| k == "compaction") {
+        Some((_, json)) => settings_of_json(json),
+        None => default_settings(),
+    }
+}
+
+// ---------- constants (compaction.ts) ----------
+
+// After each "too long" rejection, the next attempt aims at this
+// share of the first rejected request's size.
 pub fn shrink_steps() -> Vec<f64> { vec![0.85, 0.7, 0.5, 0.35] }
 pub fn reserve_min() -> i64 { 16_000 }
 pub fn reserve_share() -> f64 { 0.15 }
@@ -121,456 +165,716 @@ pub fn cache_margin_ms() -> i64 { 30_000 }
 pub fn precomputed_tail_share() -> f64 { 0.4 }
 pub fn precompute_max_failures() -> i64 { 2 }
 pub fn tool_output_max_chars() -> i64 { 1_250 }
-// /* Transcript shortening levels, in the order they apply. */
+
+// Transcript shortening levels, in the order they apply.
 pub fn outputs_clipped() -> i64 { 1 }
 pub fn outputs_removed() -> i64 { 2 }
 pub fn user_only() -> i64 { 3 }
 pub fn omitted_level() -> i64 { 4 }
-pub fn transcript_levels() -> Vec<i64> { vec![0, outputs_clipped(), outputs_removed(), user_only(), omitted_level()] }
-//    [ 0; outputs_clipped; outputs_removed; user_only; omitted_level ]
-// /* ---------- token estimate (util/token.ts) ---------- */
-// /* JS string length counts UTF-16 code units; count those so the
-//   estimate matches on non-ASCII text too. */
-pub fn utf16_length(text: RtAny) { panic!("RT-TODO: compaction::utf16_length body not yet ported"); }
-//  let length = String::length text;
-//  pub fn loop(i: RtAny, units: RtAny) {  };
-//    if i >= length { units
-//    } else {
-//      let mut byte = u8::code text[i];
-//      if byte < 0x80 { loop (i + 1) (units + 1)
-//      } else { if byte < 0xe0 { loop (i + 2) (units + 1)
-//      } else { if byte < 0xf0 { loop (i + 3) (units + 1)
-//      } else { loop (i + 4) (units + 2)
-//  loop 0 0
-// /* Token.estimate: max(0, round(length / CHARS_PER_TOKEN)), 4 chars/token */
-pub fn estimate_text(text: RtAny) { panic!("RT-TODO: compaction::estimate_text body not yet ported"); }
-//  max 0 (int_of_float (f64::round (float_of_int (utf16_length text) / 4.)))
-pub fn estimate_media(mime: RtAny, base64_length: RtAny) { panic!("RT-TODO: compaction::estimate_media body not yet ported"); }
-//  let mime = String::lowercase_ascii mime;
-//  pub fn starts(prefix: RtAny) {  };
-//    String::length mime >= String::length prefix
-//    && String::sub mime 0 (String::length prefix) = prefix
-//  if starts "image/" { image_token_estimate
-//  } else { if mime = "application/pdf" { pdf_token_estimate
-//  } else { if starts "video/" {
-//    max image_token_estimate
-//      ((base64_length + video_base64_per_token - 1) / video_base64_per_token)
-//  } else { if starts "audio/" {
-//    (base64_length + audio_base64_per_token - 1) / audio_base64_per_token
-//  } else { 0
-// /* ---------- model limits and ceiling ---------- */
-// /* Model.Info limit; 0 means unknown. */
+pub fn transcript_levels() -> Vec<i64> {
+    vec![0, outputs_clipped(), outputs_removed(), user_only(), omitted_level()]
+}
+
+// ---------- token estimate (util/token.ts) ----------
+
+// JS string length counts UTF-16 code units; count those so the
+// estimate matches on non-ASCII text too.
+pub fn utf16_length(text: &str) -> i64 {
+    let bytes = text.as_bytes();
+    let length = bytes.len() as i64;
+    let mut i: i64 = 0;
+    let mut units: i64 = 0;
+    while i < length {
+        let byte = bytes[i as usize];
+        if byte < 0x80 {
+            i += 1;
+            units += 1;
+        } else if byte < 0xe0 {
+            i += 2;
+            units += 1;
+        } else if byte < 0xf0 {
+            i += 3;
+            units += 1;
+        } else {
+            i += 4;
+            units += 2;
+        }
+    }
+    units
+}
+
+// Token.estimate: max(0, round(length / CHARS_PER_TOKEN)), 4 chars/token
+pub fn estimate_text(text: &str) -> i64 {
+    std::cmp::max(0, (utf16_length(text) as f64 / 4.0).round() as i64)
+}
+
+pub fn estimate_media(mime: &str, base64_length: i64) -> i64 {
+    let mime = mime.to_ascii_lowercase();
+    if mime.starts_with("image/") {
+        image_token_estimate()
+    } else if mime == "application/pdf" {
+        pdf_token_estimate()
+    } else if mime.starts_with("video/") {
+        std::cmp::max(
+            image_token_estimate(),
+            (base64_length + video_base64_per_token() - 1) / video_base64_per_token(),
+        )
+    } else if mime.starts_with("audio/") {
+        (base64_length + audio_base64_per_token() - 1) / audio_base64_per_token()
+    } else {
+        0
+    }
+}
+
+// ---------- model limits and ceiling ----------
+
+// Model.Info limit; 0 means unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limit {
     pub context: i64,
     pub input: i64,
     pub output: i64,
 }
-pub fn input_window(limit: RtAny) { panic!("RT-TODO: compaction::input_window body not yet ported"); }
-//  if limit.input > 0 && limit.context > 0 { min limit.input limit.context
-//  } else { max limit.input limit.context
-// /* Largest request leaving room for the reply: the configured buffer,
-//   else RESERVE_SHARE of the window or RESERVE_MIN when that is more
-//   (a window too small to give up RESERVE_MIN keeps RESERVE_SHARE).
-//   No window at all: infinity, only a provider rejection limits it.
-//   A buffer leaving no room is ignored. */
-pub fn calculate_ceiling(limit: RtAny, buffer: RtAny) { panic!("RT-TODO: compaction::calculate_ceiling body not yet ported"); }
-//  let window = input_window limit;
-//  if window <= 0 { f64::infinity
-//  } else {
-//    let mut tokens =
-//      match buffer {
-//      Some (Percent percent) =>
-//          Some (int_of_float (f64::round (float_of_int window * percent / 100.)))
-//      Some (Tokens tokens) => Some(tokens)
-//      None => None
-//    match tokens {
-//    Some(tokens) if tokens < window => float_of_int (window - tokens)
-//    _ =>
-//        let mut reserve =
-//          max
-//            (int_of_float (f64::floor (float_of_int window * reserve_share)))
-//            (if window >= 2 * reserve_min { reserve_min } else { 0)
-//        float_of_int (window - reserve)
-// /* Largest summary request leaving RESERVE_MIN (or the output limit
-//   when smaller) for the summary. Zero for an unknown window. */
-pub fn summary_room(output: Option<RtAny>) { panic!("RT-TODO: compaction::summary_room body not yet ported"); }
-//    reserve_min) limit =
-//  max 0 (input_window limit - min reserve_min output)
-// /* The size a compaction request aims for: the ceiling, { // RT-TODO: with a common
-//   window assumed when the model's is unknown. */
-pub fn cap(limit: RtAny, buffer: RtAny) { panic!("RT-TODO: compaction::cap body not yet ported"); }
-//  let ceiling = calculate_ceiling limit buffer;
-//  if f64::is_finite ceiling { int_of_float ceiling
-//  } else {
-//    int_of_float
-//      (calculate_ceiling { limit { // RT-TODO: with context = unknown_window } buffer)
-// /* model-request.ts outputLimit */
+
+pub fn input_window(limit: &Limit) -> i64 {
+    if limit.input > 0 && limit.context > 0 {
+        std::cmp::min(limit.input, limit.context)
+    } else {
+        std::cmp::max(limit.input, limit.context)
+    }
+}
+
+// Largest request leaving room for the reply: the configured buffer,
+// else RESERVE_SHARE of the window or RESERVE_MIN when that is more
+// (a window too small to give up RESERVE_MIN keeps RESERVE_SHARE).
+// No window at all: infinity, only a provider rejection limits it.
+// A buffer leaving no room is ignored.
+pub fn calculate_ceiling(limit: &Limit, buffer: Option<Buffer>) -> f64 {
+    let window = input_window(limit);
+    if window <= 0 {
+        return f64::INFINITY;
+    }
+    let tokens = match buffer {
+        Some(Buffer::Percent(percent)) => {
+            Some((window as f64 * percent / 100.0).round() as i64)
+        }
+        Some(Buffer::Tokens(tokens)) => Some(tokens),
+        None => None,
+    };
+    match tokens {
+        Some(tokens) if tokens < window => (window - tokens) as f64,
+        _ => {
+            let reserve = std::cmp::max(
+                (window as f64 * reserve_share()).floor() as i64,
+                if window >= 2 * reserve_min() { reserve_min() } else { 0 },
+            );
+            (window - reserve) as f64
+        }
+    }
+}
+
+// Largest summary request leaving RESERVE_MIN (or the output limit
+// when smaller) for the summary. Zero for an unknown window.
+// OCaml: summary_room ?(output = reserve_min) limit
+pub fn summary_room(output: Option<i64>, limit: &Limit) -> i64 {
+    let output = output.unwrap_or_else(reserve_min);
+    std::cmp::max(0, input_window(limit) - std::cmp::min(reserve_min(), output))
+}
+
+// The size a compaction request aims for: the ceiling, with a common
+// window assumed when the model's is unknown.
+pub fn cap(limit: &Limit, buffer: Option<Buffer>) -> i64 {
+    let ceiling = calculate_ceiling(limit, buffer);
+    if ceiling.is_finite() {
+        ceiling as i64
+    } else {
+        let widened = Limit { context: unknown_window(), ..*limit };
+        calculate_ceiling(&widened, buffer) as i64
+    }
+}
+
+// model-request.ts outputLimit
 pub fn output_token_fallback() -> i64 { 32_000 }
 pub fn output_token_max() -> i64 { 256_000 }
 pub fn output_token_min() -> i64 { 1_024 }
 pub fn estimate_error() -> f64 { 0.15 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Estimate {
     pub measured: i64,
     pub estimated: i64,
 }
-pub fn total(estimate: &Estimate) -> i64 { estimate.measured + estimate.estimated } // RT-TODO: orig param type RtAny
-//    estimate.measured + estimate.estimated
-pub fn output_limit(input_tokens: Option<RtAny>, headroom: Option<RtAny>) { panic!("RT-TODO: compaction::output_limit body not yet ported"); }
-//    0.) limit =
-//  let mut requested =
-//    min (if limit.output > 0 { limit.output } else { output_token_fallback)
-//      output_token_max
-//  match input_tokens {
-//  None => requested
-//  Some(input) =>
-//      if limit.context <= 0 { requested
-//      } else {
-//        let mut room =
-//          int_of_float (f64::floor (float_of_int limit.context * (1. - headroom)))
-//          - input.measured
-//          - int_of_float
-//              (f64::ceil (float_of_int input.estimated * (1. + estimate_error)))
-//        min requested (max output_token_min room)
-// /* fitOutput: lower a summary request's output limit to the room the
-//   request being sent leaves, with SUMMARY_OUTPUT_FLOOR of the room
-//   left without the estimate margin. */
-pub fn fit_output(current: RtAny, limit: RtAny, size: RtAny) { panic!("RT-TODO: compaction::fit_output body not yet ported"); }
-//  let mut input =
-//    match size {
-//    Some(size) => size
-//    None => { measured = 0; estimated = 0 }
-//  min current
-//    (max
-//       (output_limit /*~*/input_tokens: input limit)
-//       (min summary_output_floor
-//          (output_limit
-//             /*~*/input_tokens: { measured = total input; estimated = 0 }
-//             limit)))
-// /* ---------- compaction message (Session.Message.Compaction) ---------- */
+
+pub fn total(estimate: &Estimate) -> i64 { estimate.measured + estimate.estimated }
+
+// OCaml: output_limit ?input_tokens ?(headroom = 0.) limit
+pub fn output_limit(
+    input_tokens: Option<&Estimate>,
+    headroom: Option<f64>,
+    limit: &Limit,
+) -> i64 {
+    let headroom = headroom.unwrap_or(0.0);
+    let requested = std::cmp::min(
+        if limit.output > 0 { limit.output } else { output_token_fallback() },
+        output_token_max(),
+    );
+    match input_tokens {
+        None => requested,
+        Some(input) => {
+            if limit.context <= 0 {
+                requested
+            } else {
+                let room = (limit.context as f64 * (1.0 - headroom)).floor() as i64
+                    - input.measured
+                    - (input.estimated as f64 * (1.0 + estimate_error())).ceil() as i64;
+                std::cmp::min(requested, std::cmp::max(output_token_min(), room))
+            }
+        }
+    }
+}
+
+// fitOutput: lower a summary request's output limit to the room the
+// request being sent leaves, with SUMMARY_OUTPUT_FLOOR of the room
+// left without the estimate margin.
+pub fn fit_output(current: i64, limit: &Limit, size: Option<&Estimate>) -> i64 {
+    let input = match size {
+        Some(size) => *size,
+        None => Estimate { measured: 0, estimated: 0 },
+    };
+    let total_input = Estimate { measured: total(&input), estimated: 0 };
+    std::cmp::min(
+        current,
+        std::cmp::max(
+            output_limit(Some(&input), None, limit),
+            std::cmp::min(
+                summary_output_floor(),
+                output_limit(Some(&total_input), None, limit),
+            ),
+        ),
+    )
+}
+
+// ---------- compaction message (Session.Message.Compaction) ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     Auto,
     Manual,
 }
-pub fn reason_to_string() { panic!("RT-TODO: compaction::reason_to_string body not yet ported"); }
-//    function Auto -> "auto" | Manual -> "manual"
+
+pub fn reason_to_string(reason: Reason) -> &'static str {
+    match reason {
+        Reason::Auto => "auto",
+        Reason::Manual => "manual",
+    }
+}
+
+#[derive(Clone)]
 pub struct CompactionMessage {
-    pub base: RtAny, // RT-TODO: orig type crate::message::Base
+    pub base: crate::message::Base,
     pub reason: Reason,
     pub status: Status,
 }
+
+#[derive(Clone)]
 pub enum Status {
-//  Running { summary: String },
+    Running {
+        summary: String,
+    },
     Completed {
-        model: Option<RtAny>, // RT-TODO: orig type Option<crate::message::ModelRef>
-//      credentialID: Option<String>,
-//      /* Provider replacement window (native.messages), replayed
-//         instead of [summary]. */
-        native_messages: Option<Vec<RtAny>>, // RT-TODO: orig type Option<Vec<crate::message::Json>>
+        model: Option<crate::message::ModelRef>,
+        credentialID: Option<String>,
+        // Provider replacement window (native.messages), replayed
+        // instead of [summary].
+        native_messages: Option<Vec<MessageJson>>,
         summary: String,
         cost: Option<f64>,
-        tokens: Option<RtAny>, // RT-TODO: orig type Option<crate::message::Tokens>
+        tokens: Option<crate::message::Tokens>,
     },
     Failed {
-        error: RtAny, // RT-TODO: orig type crate::message::Error
+        error: crate::message::Error,
         cost: Option<f64>,
-        tokens: Option<RtAny>, // RT-TODO: orig type Option<crate::message::Tokens>
+        tokens: Option<crate::message::Tokens>,
     },
 }
-pub fn status_to_string() { panic!("RT-TODO: compaction::status_to_string body not yet ported"); }
-//    function
-//  Running _ => "running"
-//  Completed _ => "completed"
-//  Failed _ => "failed"
-// /* History entries: projected messages plus compaction checkpoints.
-//   Message.t gains its compaction variant when the runner wires this
-//   in; until then history carries both shapes explicitly. */
-pub enum Entry {
-    Message(RtAny), // RT-TODO: orig payload crate::message::Message
-    Compaction(CompactionMessage), // RT-TODO: orig payload compaction_message
+
+pub fn status_to_string(status: &Status) -> &'static str {
+    match status {
+        Status::Running { .. } => "running",
+        Status::Completed { .. } => "completed",
+        Status::Failed { .. } => "failed",
+    }
 }
-pub fn entry_id() { panic!("RT-TODO: compaction::entry_id body not yet ported"); }
-//    function
-//  Message message => crate::message::id message
-//  Compaction message => message.base.id
-pub fn is_completed_compaction() { panic!("RT-TODO: compaction::is_completed_compaction body not yet ported"); }
-//    function
-//  Compaction { status = Completed _; _ } => true
-//  _ => false
-pub fn is_native_compaction() { panic!("RT-TODO: compaction::is_native_compaction body not yet ported"); }
-//    function
-//  Compaction { status = Completed { native_messages = Some(_); _ }; _ } =>
-//      true
-//  _ => false
-// /* History loads from the latest completed compaction, so a previous
-//   one is always the first message. */
-pub fn previous_compaction(entries: RtAny) { panic!("RT-TODO: compaction::previous_compaction body not yet ported"); }
-//  match entries {
-//  | Compaction ({ status = Completed _; _ } as message) /*RT-TODO: cons ::*/ , _ => Some(message)
-//  _ => None
-pub fn previous_summary(entries: RtAny) { panic!("RT-TODO: compaction::previous_summary body not yet ported"); }
-//  match previous_compaction entries {
-//  Some { status = Completed { summary; _ }; _ } => Some(summary)
-//  _ => None
-// /* metadata.keepID / metadata.recent on a completed compaction */
-pub fn metadata_string(key: RtAny, message: CompactionMessage) { panic!("RT-TODO: compaction::metadata_string body not yet ported"); }
-//  match message.base.metadata {
-//    },
-//  Some(fields) => (
-//      Vec<Match>::assoc_opt key fields {
-//      Some (crate::message::String(value)) => Some(value)
-//      _ => None)
-//  None => None
-pub fn keep_id(message: RtAny) { panic!("RT-TODO: compaction::keep_id body not yet ported"); }
-//    metadata_string "keepID" message
-// /* SessionRecentText.kept: text stored by compactions written before
-//   the keepID reference; newer ones rebuild it from history. */
-pub fn kept_text(message: RtAny) { panic!("RT-TODO: compaction::kept_text body not yet ported"); }
-//  match metadata_string "recent" message { Some(text) -> text | None -> ""
-pub fn tokens_to_json(tokens: RtAny) { panic!("RT-TODO: compaction::tokens_to_json body not yet ported"); }
-// pub fn tokens_to_json(tokens: crate::message::Tokens) {
-//  crate::message::Object
-//    [
-//      ("input", crate::message::Float tokens.input);
-//      ("output", crate::message::Float tokens.output);
-//      ("reasoning", crate::message::Float tokens.reasoning);
-//      ( "cache",
-//        crate::message::Object
-//          [
-//            ("read", crate::message::Float tokens.cache_read);
-//            ("write", crate::message::Float tokens.cache_write);
-//          ] );
-//    ]
-pub fn error_to_json(error: RtAny) { panic!("RT-TODO: compaction::error_to_json body not yet ported"); }
-// pub fn error_to_json(error: crate::message::Error) {
-//  crate::message::Object
-//    ([
-//       ("type", crate::message::String error.type_);
-//       ("message", crate::message::String error.message);
-//     ]
-//    /*RT-TODO: list append @*/ + (match error.status {
-//       Some(status) => [ ("status", crate::message::Int(status)) ]
-//       None => [])
-//    /*RT-TODO: list append @*/ + (match error.response_body {
-//       Some(body) =>
-//           [ ("response", crate::message::Object [ ("body", crate::message::String(body)) ]) ]
-//       None => [])
-//    /*RT-TODO: list append @*/ +
-//    match error.retryAfterMs {
-//    Some(ms) => [ ("retryAfterMs", crate::message::Int(ms)) ]
-//    None => [])
-pub fn model_ref_to_json(ref_: RtAny) { panic!("RT-TODO: compaction::model_ref_to_json body not yet ported"); }
-// pub fn model_ref_to_json(ref_: crate::message::ModelRef) {
-//  crate::message::Object
-//    ([
-//       ("id", crate::message::String ref.id);
-//       ("providerID", crate::message::String ref.providerID);
-//     ]
-//    /*RT-TODO: list append @*/ +
-//    match ref.variant {
-//    Some(variant) => [ ("variant", crate::message::String(variant)) ]
-//    None => [])
-pub fn opt_field(name: RtAny, value: RtAny, fields: RtAny) { panic!("RT-TODO: compaction::opt_field body not yet ported"); }
-//  match value { None -> fields | Some(value) -> fields /*RT-TODO: list append @*/ + [ (name, Value) ]
-pub fn compaction_to_json(message: CompactionMessage) { panic!("RT-TODO: compaction::compaction_to_json body not yet ported"); }
-//  let mut fields =
-//    [
-//      ("id", crate::message::String message.base.id);
-//      ("type", crate::message::String "compaction");
-//      ( "time",
-//        crate::message::Object
-//          [ ("created", crate::message::Float (i64::to_float message.base.time_created)) ] );
-//    ]
-//  let mut fields =
-//    opt_field "metadata"
-//      (option_::map (|fields| crate::message::Object(fields)) message.base.metadata)
-//      fields
-//  let mut fields =
-//    fields
-//    /*RT-TODO: list append @*/ + [
-//        ("status", crate::message::String (status_to_string message.status));
-//        ("reason", crate::message::String (reason_to_string message.reason));
-//      ]
-//  let usage = |cost, Tokens, fields| {  };
-//    fields
-//    /*RT-TODO: pipe |>*/ opt_field "cost" (option_::map (|c| crate::message::Float(c)) cost)
-//    /*RT-TODO: pipe |>*/ opt_field "tokens" (option_::map tokens_to_json tokens)
-//  let mut fields =
-//    match message.status {
-//    Running { summary } => fields /*RT-TODO: list append @*/ + [ ("summary", crate::message::String(summary)) ]
-//    Completed completed =>
-//        fields
-//        /*RT-TODO: pipe |>*/ opt_field "model" (option_::map model_ref_to_json completed.model)
-//        /*RT-TODO: pipe |>*/ opt_field "credentialID"
-//             (option_::map (|id| crate::message::String(id)) completed.credentialID)
-//        /*RT-TODO: pipe |>*/ opt_field "native"
-//             (option_::map
-//                (|messages|
-//                  crate::message::Object [ ("messages", crate::message::Array(messages)) ])
-//                completed.native_messages)
-//        /*RT-TODO: pipe |>*/ |fields|
-//        usage completed.cost completed.tokens
-//          (fields /*RT-TODO: list append @*/ + [ ("summary", crate::message::String completed.summary) ])
-//    Failed failed =>
-//        usage failed.cost failed.tokens
-//          (fields /*RT-TODO: list append @*/ + [ ("error", error_to_json failed.error) ])
-//  crate::message::Object fields
-// /* ---------- recent text (session/recent-text.ts) ---------- */
-// /* First [count] code points; returns the byte length they occupy. */
-pub fn utf8_prefix_bytes(text: RtAny, count: RtAny) { panic!("RT-TODO: compaction::utf8_prefix_bytes body not yet ported"); }
-//  let mut length = String::length text;
-//  let loop = |i, kept| {  };
-//    if i >= length || kept >= count { i
-//    } else {
-//      let mut byte = u8::code text[i];
-//      let mut width =
-//        if byte < 0x80 { 1
-//        } else { if byte < 0xe0 { 2
-//        } else { if byte < 0xf0 { 3
-//        } else { 4
-//      loop (min length (i + width)) (kept + 1)
-//  loop 0 0
-pub fn codepoint_count(text: RtAny) { panic!("RT-TODO: compaction::codepoint_count body not yet ported"); }
-//  let mut length = String::length text;
-//  let loop = |i, count| {  };
-//    if i >= length { count
-//    } else {
-//      let mut byte = u8::code text[i];
-//      let mut width =
-//        if byte < 0x80 { 1
-//        } else { if byte < 0xe0 { 2
-//        } else { if byte < 0xf0 { 3
-//        } else { 4
-//      loop (min length (i + width)) (count + 1)
-//  loop 0 0
-pub fn truncate_tool_output(value: RtAny) { panic!("RT-TODO: compaction::truncate_tool_output body not yet ported"); }
-//  let mut end_bytes = utf8_prefix_bytes value tool_output_max_chars;
-//  if end_bytes >= String::length value { value
-//  } else { String::sub value 0 end_bytes + "\n[truncated]"
-pub fn serialize_tool_content(content: RtAny) { panic!("RT-TODO: compaction::serialize_tool_content body not yet ported"); }
-//  content
-//  /*RT-TODO: pipe |>*/ list::map (match __arg { // RT-TODO: function
-//       crate::message::ToolText { text } => text
-//       crate::message::ToolFile { mime; name; _ } =>
-//           "[Attached " + mime
-//           + (match name { None -> "" | Some(name) -> ": " + name)
-//           + "]")
-//  /*RT-TODO: pipe |>*/ String::concat "\n"
-pub fn json_string_field(name: RtAny) { panic!("RT-TODO: compaction::json_string_field body not yet ported"); }
-//    function
-//  crate::message::Object(fields) => (
-//      Vec<Match>::assoc_opt name fields {
-//      Some (crate::message::String(value)) => Some(value)
-//      _ => None)
-//  _ => None
-// /* One message as the recent, verbatim part of a summary shows it.
-//   Empty for messages that part leaves out (compaction, system,
-//   agent/model switches, idle). */
-pub fn message_to_text() { panic!("RT-TODO: compaction::message_to_text body not yet ported"); }
-//    function
-//  Compaction _ => ""
-//    },
-//  Message (crate::message::System(_)) => ""
-//  Message (crate::message::User(user)) =>
-//      let mut skills =
-//        match user.skills {
-//        None => []
-//        Some(skills) =>
-//            list::filter_map
-//              (|skill|
-//                match
-//                  (json_string_field "name" skill, json_string_field "text" skill)
-//                { // RT-TODO: with
-//                Some(name), Some(text) =>
-//                    Some ("[Skill activated: " + name + "]\n" + text)
-//                _ => None)
-//              skills
-//      let mut files =
-//        match user.files {
-//        None => []
-//        Some(files) =>
-//            list::map
-//              (|file|
-//                let mut mime =
-//                  option::value (json_string_field "mime" file) /*~*/default: ""
-//                let mut name =
-//                  match json_string_field "name" file {
-//                  Some(name) => name
-//                  None => (
-//                      match file {
-//                      crate::message::Object(fields) => (
-//                          Vec<Match>::assoc_opt "source" fields {
-//                          Some(source)
-//                            when json_string_field "type" source = Some("uri") ->
-//                              option::value (json_string_field "uri" source)
-//                                /*~*/default: "inline attachment"
-//                          _ => "inline attachment")
-//                      _ => "inline attachment")
-//                "[Attached " + mime + ": " + name + "]")
-//              files
-//      String::concat "\n" (skills /*RT-TODO: list append @*/ + [ "[User]: " + user.text ] /*RT-TODO: list append @*/ + files)
-//  Message (crate::message::Assistant(assistant)) =>
-//      assistant.content
-//      /*RT-TODO: pipe |>*/ list::concat_map (match __arg { // RT-TODO: function
-//           crate::message::Text { text; _ } => [ "[Assistant]: " + text ]
-//           /* Reasoning summaries are left out: written as text they
-//              can read like an attempt to extract the model's thinking. */
-//           crate::message::Reasoning _ | crate::message::Compaction_part(_) => []
-//           crate::message::Tool(tool) =>
-//               let mut input =
-//                 match tool.state {
-//                 crate::message::Streaming { input } => input
-//                 crate::message::Running { input; _ }
-//                 crate::message::Completed { input; _ }
-//                 crate::message::Error { input; _ } =>
-//                     crate::provider_openai::json_to_string (crate::message::Object(input))
-//               let mut call =
-//                 "[Assistant tool call]: " + tool.name + "(" + input + ")"
-//               (match tool.state {
-//                crate::message::Completed { content; _ } =>
-//                    [
-//                      call;
-//                      "[Tool result]: "
-//                      + truncate_tool_output (serialize_tool_content content);
-//                    ]
-//                crate::message::Error { error; _ } =>
-//                    [ call; "[Tool error]: " + error.message ]
-//                crate::message::Streaming _ | crate::message::Running(_) => [ call ]))
-//      /*RT-TODO: pipe |>*/ String::concat "\n"
-//  Message (crate::message::Synthetic(synthetic)) =>
-//      "[Synthetic context]: " + synthetic.text
-//  Message (crate::message::LocationSwitched(switched)) =>
-//      "[User]: The working directory has been changed to "
-//      + switched.location.directory + "."
-//  Message (crate::message::Skill(skill)) =>
-//      "[Skill activated: " + skill.name + "]\n" + skill.text
-//  Message (crate::message::Shell(shell)) =>
-//      let mut background =
-//        match shell.base.metadata {
-//        Some(fields) => list::assoc_opt "background" fields = Some (crate::message::Bool(true))
-//        None => false
-//      if background { ""
-//      } else {
-//        "[Shell]: " + shell.command + "\n"
-//        + truncate_tool_output
-//            (match shell.output { Some(o) -> o.output | None -> "")
-//  Message (crate::message::AgentSelected _ | crate::message::ModelSelected _ | crate::message::Idle _ | crate::message::Compaction(_))
-//    ->
-//      ""
-// /* ---------- compaction_jobs lists (compaction-subagents.ts +
-//   compaction-background.ts + subagent-completion.ts clean/truncate/line) ---------- */
-// /* clean: one line, whitespace runs collapsed. */
-pub fn clean_text(value: RtAny) { panic!("RT-TODO: compaction::clean_text body not yet ported"); }
-//  let mut buffer = buffer::create (String::length value);
-//  let mut pending_space = ref false;
-//  String::iter
-//    (|u8|
-//      if u8 = b' ' || u8 = b'\t' || u8 = b'\n' || u8 = b'\r' {
-//        pending_space = buffer::length buffer > 0
-//      } else { {
-//        if *pending_space { buffer::add_char buffer b' ';
-//        pending_space = false;
-//        buffer::add_char buffer u8
-//      })
-//    value;
-//  buffer::contents buffer
-// /* truncate: at most [max] characters, ellipsis when cut. */
+
+// History entries: projected messages plus compaction checkpoints.
+// Message.t gains its compaction variant when the runner wires this
+// in; until then history carries both shapes explicitly.
+#[derive(Clone)]
+pub enum Entry {
+    Message(crate::message::T),
+    Compaction(CompactionMessage),
+}
+
+pub fn entry_id(entry: &Entry) -> String {
+    match entry {
+        Entry::Message(message) => crate::message::id(message),
+        Entry::Compaction(message) => message.base.id.clone(),
+    }
+}
+
+pub fn is_completed_compaction(entry: &Entry) -> bool {
+    matches!(
+        entry,
+        Entry::Compaction(CompactionMessage { status: Status::Completed { .. }, .. })
+    )
+}
+
+pub fn is_native_compaction(entry: &Entry) -> bool {
+    matches!(
+        entry,
+        Entry::Compaction(CompactionMessage {
+            status: Status::Completed { native_messages: Some(_), .. },
+            ..
+        })
+    )
+}
+
+// History loads from the latest completed compaction, so a previous
+// one is always the first message.
+pub fn previous_compaction(entries: &[Entry]) -> Option<&CompactionMessage> {
+    match entries.first() {
+        Some(Entry::Compaction(
+            message @ CompactionMessage { status: Status::Completed { .. }, .. },
+        )) => Some(message),
+        _ => None,
+    }
+}
+
+pub fn previous_summary(entries: &[Entry]) -> Option<String> {
+    match previous_compaction(entries) {
+        Some(CompactionMessage { status: Status::Completed { summary, .. }, .. }) => {
+            Some(summary.clone())
+        }
+        _ => None,
+    }
+}
+
+// metadata.keepID / metadata.recent on a completed compaction
+pub fn metadata_string(key: &str, message: &CompactionMessage) -> Option<String> {
+    match &message.base.metadata {
+        Some(fields) => match fields.iter().find(|(k, _)| k == key) {
+            Some((_, MessageJson::String(value))) => Some(value.clone()),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+pub fn keep_id(message: &CompactionMessage) -> Option<String> {
+    metadata_string("keepID", message)
+}
+
+// SessionRecentText.kept: text stored by compactions written before
+// the keepID reference; newer ones rebuild it from history.
+pub fn kept_text(message: &CompactionMessage) -> String {
+    metadata_string("recent", message).unwrap_or_default()
+}
+
+pub fn tokens_to_json(tokens: &crate::message::Tokens) -> MessageJson {
+    MessageJson::Object(vec![
+        ("input".to_string(), MessageJson::Float(tokens.input)),
+        ("output".to_string(), MessageJson::Float(tokens.output)),
+        ("reasoning".to_string(), MessageJson::Float(tokens.reasoning)),
+        (
+            "cache".to_string(),
+            MessageJson::Object(vec![
+                ("read".to_string(), MessageJson::Float(tokens.cache_read)),
+                ("write".to_string(), MessageJson::Float(tokens.cache_write)),
+            ]),
+        ),
+    ])
+}
+
+pub fn error_to_json(error: &crate::message::Error) -> MessageJson {
+    let mut fields = vec![
+        ("type".to_string(), MessageJson::String(error.type_.clone())),
+        ("message".to_string(), MessageJson::String(error.message.clone())),
+    ];
+    if let Some(status) = error.status {
+        fields.push(("status".to_string(), MessageJson::Int(status)));
+    }
+    if let Some(body) = &error.response_body {
+        fields.push((
+            "response".to_string(),
+            MessageJson::Object(vec![(
+                "body".to_string(),
+                MessageJson::String(body.clone()),
+            )]),
+        ));
+    }
+    if let Some(ms) = error.retryAfterMs {
+        fields.push(("retryAfterMs".to_string(), MessageJson::Int(ms)));
+    }
+    MessageJson::Object(fields)
+}
+
+pub fn model_ref_to_json(ref_: &crate::message::ModelRef) -> MessageJson {
+    let mut fields = vec![
+        ("id".to_string(), MessageJson::String(ref_.id.clone())),
+        (
+            "providerID".to_string(),
+            MessageJson::String(ref_.providerID.clone()),
+        ),
+    ];
+    if let Some(variant) = &ref_.variant {
+        fields.push(("variant".to_string(), MessageJson::String(variant.clone())));
+    }
+    MessageJson::Object(fields)
+}
+
+pub fn opt_field(
+    name: &str,
+    value: Option<MessageJson>,
+    mut fields: Vec<(String, MessageJson)>,
+) -> Vec<(String, MessageJson)> {
+    if let Some(value) = value {
+        fields.push((name.to_string(), value));
+    }
+    fields
+}
+
+pub fn compaction_to_json(message: &CompactionMessage) -> MessageJson {
+    let fields = vec![
+        ("id".to_string(), MessageJson::String(message.base.id.clone())),
+        ("type".to_string(), MessageJson::String("compaction".to_string())),
+        (
+            "time".to_string(),
+            MessageJson::Object(vec![(
+                "created".to_string(),
+                MessageJson::Float(message.base.time_created as f64),
+            )]),
+        ),
+    ];
+    let fields = opt_field(
+        "metadata",
+        message
+            .base
+            .metadata
+            .as_ref()
+            .map(|fields| MessageJson::Object(fields.clone())),
+        fields,
+    );
+    let mut fields = fields;
+    fields.push((
+        "status".to_string(),
+        MessageJson::String(status_to_string(&message.status).to_string()),
+    ));
+    fields.push((
+        "reason".to_string(),
+        MessageJson::String(reason_to_string(message.reason).to_string()),
+    ));
+    fn usage(
+        cost: Option<f64>,
+        tokens: &Option<crate::message::Tokens>,
+        fields: Vec<(String, MessageJson)>,
+    ) -> Vec<(String, MessageJson)> {
+        let fields = opt_field("cost", cost.map(MessageJson::Float), fields);
+        opt_field("tokens", tokens.as_ref().map(tokens_to_json), fields)
+    }
+    let fields = match &message.status {
+        Status::Running { summary } => {
+            let mut fields = fields;
+            fields.push(("summary".to_string(), MessageJson::String(summary.clone())));
+            fields
+        }
+        Status::Completed { model, credentialID, native_messages, summary, cost, tokens } => {
+            let fields = opt_field(
+                "model",
+                model.as_ref().map(model_ref_to_json),
+                fields,
+            );
+            let fields = opt_field(
+                "credentialID",
+                credentialID
+                    .as_ref()
+                    .map(|id| MessageJson::String(id.clone())),
+                fields,
+            );
+            let fields = opt_field(
+                "native",
+                native_messages.as_ref().map(|messages| {
+                    MessageJson::Object(vec![(
+                        "messages".to_string(),
+                        MessageJson::Array(messages.clone()),
+                    )])
+                }),
+                fields,
+            );
+            let mut fields = fields;
+            fields.push(("summary".to_string(), MessageJson::String(summary.clone())));
+            usage(*cost, tokens, fields)
+        }
+        Status::Failed { error, cost, tokens } => {
+            let mut fields = fields;
+            fields.push(("error".to_string(), error_to_json(error)));
+            usage(*cost, tokens, fields)
+        }
+    };
+    MessageJson::Object(fields)
+}
+
+// ---------- recent text (session/recent-text.ts) ----------
+
+// First [count] code points; returns the byte length they occupy.
+pub fn utf8_prefix_bytes(text: &str, count: i64) -> i64 {
+    let bytes = text.as_bytes();
+    let length = bytes.len() as i64;
+    let mut i: i64 = 0;
+    let mut kept: i64 = 0;
+    while i < length && kept < count {
+        let byte = bytes[i as usize];
+        let width = if byte < 0x80 {
+            1
+        } else if byte < 0xe0 {
+            2
+        } else if byte < 0xf0 {
+            3
+        } else {
+            4
+        };
+        i = std::cmp::min(length, i + width);
+        kept += 1;
+    }
+    i
+}
+
+pub fn codepoint_count(text: &str) -> i64 {
+    let bytes = text.as_bytes();
+    let length = bytes.len() as i64;
+    let mut i: i64 = 0;
+    let mut count: i64 = 0;
+    while i < length {
+        let byte = bytes[i as usize];
+        let width = if byte < 0x80 {
+            1
+        } else if byte < 0xe0 {
+            2
+        } else if byte < 0xf0 {
+            3
+        } else {
+            4
+        };
+        i = std::cmp::min(length, i + width);
+        count += 1;
+    }
+    count
+}
+
+pub fn truncate_tool_output(value: &str) -> String {
+    let end_bytes = utf8_prefix_bytes(value, tool_output_max_chars());
+    if end_bytes >= value.len() as i64 {
+        value.to_string()
+    } else {
+        format!("{}\n[truncated]", &value[..end_bytes as usize])
+    }
+}
+
+pub fn serialize_tool_content(content: &[crate::message::ToolContent]) -> String {
+    content
+        .iter()
+        .map(|item| match item {
+            crate::message::ToolContent::ToolText { text } => text.clone(),
+            crate::message::ToolContent::ToolFile { mime, name, .. } => {
+                format!(
+                    "[Attached {}{}]",
+                    mime,
+                    match name {
+                        None => String::new(),
+                        Some(name) => format!(": {}", name),
+                    }
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn json_string_field(name: &str, value: &MessageJson) -> Option<String> {
+    match value {
+        MessageJson::Object(fields) => match fields.iter().find(|(k, _)| k == name) {
+            Some((_, MessageJson::String(value))) => Some(value.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+// One message as the recent, verbatim part of a summary shows it.
+// Empty for messages that part leaves out (compaction, system,
+// agent/model switches, idle).
+pub fn message_to_text(entry: &Entry) -> String {
+    use crate::message::{AssistantContent, T as Message, ToolState};
+    match entry {
+        Entry::Compaction(_) => String::new(),
+        Entry::Message(Message::System { .. }) => String::new(),
+        Entry::Message(Message::User { text, files, skills, .. }) => {
+            let skills: Vec<String> = match skills {
+                None => Vec::new(),
+                Some(skills) => skills
+                    .iter()
+                    .filter_map(|skill| {
+                        match (
+                            json_string_field("name", skill),
+                            json_string_field("text", skill),
+                        ) {
+                            (Some(name), Some(text)) => {
+                                Some(format!("[Skill activated: {}]\n{}", name, text))
+                            }
+                            _ => None,
+                        }
+                    })
+                    .collect(),
+            };
+            let files: Vec<String> = match files {
+                None => Vec::new(),
+                Some(files) => files
+                    .iter()
+                    .map(|file| {
+                        let mime = json_string_field("mime", file).unwrap_or_default();
+                        let name = match json_string_field("name", file) {
+                            Some(name) => name,
+                            None => match file {
+                                MessageJson::Object(fields) => {
+                                    match fields.iter().find(|(k, _)| k == "source") {
+                                        Some((_, source))
+                                            if json_string_field("type", source)
+                                                .as_deref()
+                                                == Some("uri") =>
+                                        {
+                                            json_string_field("uri", source)
+                                                .unwrap_or_else(|| {
+                                                    "inline attachment".to_string()
+                                                })
+                                        }
+                                        _ => "inline attachment".to_string(),
+                                    }
+                                }
+                                _ => "inline attachment".to_string(),
+                            },
+                        };
+                        format!("[Attached {}: {}]", mime, name)
+                    })
+                    .collect(),
+            };
+            let mut parts = skills;
+            parts.push(format!("[User]: {}", text));
+            parts.extend(files);
+            parts.join("\n")
+        }
+        Entry::Message(Message::Assistant { content, .. }) => {
+            let mut lines: Vec<String> = Vec::new();
+            for part in content {
+                match part {
+                    AssistantContent::Text { text, .. } => {
+                        lines.push(format!("[Assistant]: {}", text));
+                    }
+                    // Reasoning summaries are left out: written as text they
+                    // can read like an attempt to extract the model's thinking.
+                    AssistantContent::Reasoning { .. }
+                    | AssistantContent::Compaction_part { .. } => {}
+                    AssistantContent::Tool { name, state, .. } => {
+                        let input = match state {
+                            ToolState::Streaming { input } => input.clone(),
+                            ToolState::Running { input, .. }
+                            | ToolState::Completed { input, .. }
+                            | ToolState::Error { input, .. } => {
+                                crate::provider_openai::json_to_string(
+                                    &MessageJson::Object(input.clone()),
+                                )
+                            }
+                        };
+                        let call =
+                            format!("[Assistant tool call]: {}({})", name, input);
+                        match state {
+                            ToolState::Completed { content, .. } => {
+                                lines.push(call);
+                                lines.push(format!(
+                                    "[Tool result]: {}",
+                                    truncate_tool_output(&serialize_tool_content(
+                                        content
+                                    ))
+                                ));
+                            }
+                            ToolState::Error { error, .. } => {
+                                lines.push(call);
+                                lines.push(format!("[Tool error]: {}", error.message));
+                            }
+                            ToolState::Streaming { .. } | ToolState::Running { .. } => {
+                                lines.push(call);
+                            }
+                        }
+                    }
+                }
+            }
+            lines.join("\n")
+        }
+        Entry::Message(Message::Synthetic { text, .. }) => {
+            format!("[Synthetic context]: {}", text)
+        }
+        Entry::Message(Message::LocationSwitched { location, .. }) => {
+            format!(
+                "[User]: The working directory has been changed to {}.",
+                location.directory
+            )
+        }
+        Entry::Message(Message::Skill { name, text, .. }) => {
+            format!("[Skill activated: {}]\n{}", name, text)
+        }
+        Entry::Message(Message::Shell { base, command, output, .. }) => {
+            let background = match &base.metadata {
+                Some(fields) => fields.iter().any(|(k, v)| {
+                    k == "background" && matches!(v, MessageJson::Bool(true))
+                }),
+                None => false,
+            };
+            if background {
+                String::new()
+            } else {
+                format!(
+                    "[Shell]: {}\n{}",
+                    command,
+                    truncate_tool_output(
+                        output.as_ref().map(|o| o.output.as_str()).unwrap_or("")
+                    )
+                )
+            }
+        }
+        Entry::Message(
+            Message::AgentSelected { .. }
+            | Message::ModelSelected { .. }
+            | Message::Idle { .. }
+            | Message::Compaction { .. },
+        ) => String::new(),
+    }
+}
+
+// ---------- compaction_jobs lists (compaction-subagents.ts +
+// compaction-background.ts + subagent-completion.ts clean/truncate/line) ----------
+
+// clean: one line, whitespace runs collapsed.
+pub fn clean_text(value: &str) -> String {
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut pending_space = false;
+    for ch in value.bytes() {
+        if ch == b' ' || ch == b'\t' || ch == b'\n' || ch == b'\r' {
+            pending_space = !buffer.is_empty();
+        } else {
+            if pending_space {
+                buffer.push(b' ');
+            }
+            pending_space = false;
+            buffer.push(ch);
+        }
+    }
+    String::from_utf8_lossy(&buffer).into_owned()
+}

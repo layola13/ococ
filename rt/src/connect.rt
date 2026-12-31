@@ -12,6 +12,6 @@ pub use p04::*;
 pub use p05::*;
 pub use p06::*;
 // OCaml compare: negative/zero/positive.
-pub fn compare<T: PartialOrd>(a: T, b: T) -> i64 {
+pub fn compare<T: PartialOrd + Drop>(a: T, b: T) -> i64 {
     if a < b { -1 } else if a > b { 1 } else { 0 }
 }

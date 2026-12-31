@@ -8,43 +8,36 @@
 use crate::json::Json;
 use super::*;
 
-pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt: _) {
-    let mut ref_ = crate::server_media::model_ref(payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+pub fn dedicated_transcription_attempt(env: &Env, payload: &Json, resolved: &Resolved, attempt: &mut AttemptState) -> Result<Json, crate::server_media::GenError> {
+    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
     match require_secret(resolved) {
         Ok(secret) => {
-            match route_for(resolved, crate::provider_media::Transcription) {
+            match route_for(resolved, crate::provider_media::Kind::Transcription) {
                 None => {
-                    Err(unsupported_route(resolved, crate::provider_media::Transcription))
+                    Err(unsupported_route(resolved, crate::provider_media::Kind::Transcription))
                 }
                 Some(route) => {
-                    match crate::ai_media_jobs::validate_transcription(crate::ai_media_jobs::transcription_options(/*~route*/ route.id, /*~model*/ resolved.model.model_id, /*~diarize*/ match crate::json::find("diarize", payload) {
-                        Some(Json::Bool(b)) => {
-                            b
-                        }
-                        _ => {
-                            false
-                        }
-                    }, /*?timestamps*/ string_field(payload, "timestamps"), /*?prompt*/ string_field(payload, "prompt"), /*?speakers*/ crate::json::find("speakers", payload).and_then(crate::json::as_int), ())) {
+                    match crate::ai_media_jobs::validate_transcription(&{ let mut options = crate::ai_media_jobs::transcription_options(&route.id, &resolved.model.model_id); options.diarize = match crate::json::find("diarize".to_string(), payload.clone()) { Some(Json::Bool(b)) => b, _ => false }; options.timestamps = string_field(payload.clone(), "timestamps"); options.prompt = string_field(payload.clone(), "prompt"); options.speakers = crate::json::find("speakers".to_string(), payload.clone()).and_then(crate::json::as_int); options }) {
                         Err(e) => {
-                            Err(crate::server_media::Invalid_request { message: e.message, field: None })
+                            Err(crate::server_media::GenError::Invalid_request { message: e.message.clone(), field: None })
                         }
                         Ok(()) => {
-                            let mut audio = crate::json::find("audio", payload);
-                            let mut audio_data = "".unwrap_or("");
-                            let mut audio_mime = "audio/mpeg".unwrap_or("audio/mpeg");
-                            let mut audio_bytes = crate::provider_media::base64_decode(audio_data);
-                            let mut request = crate::provider_media::transcription_request(/*~model*/ resolved.model.model_id, /*?language*/ string_field(payload, "language"), /*?prompt*/ string_field(payload, "prompt"), /*?timestamps*/ string_field(payload, "timestamps"), /*?native*/ crate::json::find("native", payload), ());
-                            let mut path = crate::provider_media::path_of(route, /*~model*/ resolved.model.model_id, /*~voice*/ "", /*~edit*/ false);
-                            let mut finish = |status, text| {
-                                if crate::ai_media_outcomes::is_sse_body(text) {
-                                    match crate::ai_media_outcomes::collect_transcription_events(/*~route_name*/ route.name, crate::ai_media_outcomes::sse_events(text)) {
+                            let audio = crate::json::find("audio".to_string(), payload.clone());
+                            let audio_data = audio.clone().and_then(|a| string_field(a, "data")).unwrap_or_default();
+                            let audio_mime = audio.and_then(|a| string_field(a, "mime")).unwrap_or_else(|| "audio/mpeg".to_string());
+                            let audio_bytes = String::from_utf8_lossy(&crate::provider_media::base64_decode(&audio_data)).into_owned();
+                            let request = crate::provider_media::transcription_request(&resolved.model.model_id, None, string_field(payload.clone(), "language"), string_field(payload.clone(), "prompt"), None, string_field(payload.clone(), "timestamps"), None, crate::json::find("native".to_string(), payload.clone()));
+                            let path = crate::provider_media::path_of(&route, &resolved.model.model_id, "", false);
+                            let finish = |status: i64, text: String| {
+                                if crate::ai_media_outcomes::is_sse_body(&text) {
+                                    match crate::ai_media_outcomes::collect_transcription_events(&route.name, crate::ai_media_outcomes::sse_events(&text)) {
                                         Err(error) => {
-                                            Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: error.problem, status: Some(status), retry_after_ms: None })
+                                            Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: "provider".to_string(), message: error.problem.clone(), status: Some(status), retry_after_ms: None })
                                         }
                                         Ok(collected) => {
-                                            Ok(Json::Object({ let mut __v = vec![("text", Json::String(collected.text))].clone(); __v.extend({ let mut __v = match collected.language {
+                                            Ok(Json::Object({ let mut __v = vec![("text".to_string(), Json::String(collected.text.clone()))].clone(); __v.extend({ let mut __v = match collected.language {
                                                 Some(language) => {
-                                                    vec![("language", Json::String(language))]
+                                                    vec![("language".to_string(), Json::String(language))]
                                                 }
                                                 None => {
                                                     // Streaming transcription route: fold SSE through
@@ -54,14 +47,14 @@ pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt:
                                                 }
                                             }.clone(); __v.extend({ let mut __v = match collected.duration {
                                                 Some(duration) => {
-                                                    vec![("duration", Json::Number(format!("{}", duration)))]
+                                                    vec![("duration".to_string(), Json::Number(format!("{}", duration)))]
                                                 }
                                                 None => {
                                                     Vec::new()
                                                 }
-                                            }.clone(); __v.extend(usage_fields(Json::Object(match collected.usage {
+                                            }.clone(); __v.extend(usage_fields(&Json::Object(match collected.usage.clone() {
                                                 Some(usage) => {
-                                                    vec![("usage", usage)]
+                                                    vec![("usage".to_string(), usage)]
                                                 }
                                                 None => {
                                                     Vec::new()
@@ -70,10 +63,10 @@ pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt:
                                         }
                                     }
                                 } else {
-                                    match parse_json_body(/*~status*/ status, ref_.provider, text) {
+                                    match parse_json_body(Some(status), &ref_.provider, &text) {
                                         Ok(json) => {
                                             match if (route.id == "google-transcription") {
-                                                google_outcome_error(/*~status*/ status, ref_.provider, "transcription", json)
+                                                google_outcome_error(Some(status), &ref_.provider, "transcription", &json)
                                             } else {
                                                 None
                                             } {
@@ -81,15 +74,15 @@ pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt:
                                                     Err(error)
                                                 }
                                                 None => {
-                                                    match crate::provider_media::decode_transcription(route, json) {
+                                                    match crate::provider_media::decode_transcription(&route, &json) {
                                                         Err(error) => {
-                                                            Err(media_error(/*~status*/ status, ref_.provider, error))
+                                                            Err(media_error(Some(status), &ref_.provider, &error))
                                                         }
                                                         Ok(result) => {
-                                                            let mut timing_fields = |name, timings| {
-                                                                match (string_field(payload, "timestamps"), timings) {
+                                                            let timing_fields = |name: &str, timings: &Option<Vec<crate::provider_media::TranscriptionTiming>>| {
+                                                                match (string_field(payload.clone(), "timestamps"), timings) {
                                                                     (Some(_), Some(timings)) => {
-                                                                        vec![(name, Json::Array(timings.into_iter().map(|timing| Json::Object(vec![("text", Json::String(timing.text)), ("startSeconds", Json::Number(format!("{}", timing.start_seconds))), ("endSeconds", Json::Number(format!("{}", timing.end_seconds)))])).collect::<Vec<_>>()))]
+                                                                        vec![(name.to_string(), Json::Array(timings.iter().map(|timing| Json::Object(vec![("text".to_string(), Json::String(timing.text.clone())), ("startSeconds".to_string(), Json::Number(format!("{}", timing.start_seconds))), ("endSeconds".to_string(), Json::Number(format!("{}", timing.end_seconds)))])).collect::<Vec<_>>()))]
                                                                     }
                                                                     _ => {
                                                                         Vec::new()
@@ -99,23 +92,23 @@ pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt:
                                                             // (46051850), in text/language/duration/segments/
                                                             // words/usage/native order.
                                                             };
-                                                            Ok(Json::Object({ let mut __v = vec![("text", Json::String(result.text))].clone(); __v.extend({ let mut __v = match result.language {
+                                                            Ok(Json::Object({ let mut __v = vec![("text".to_string(), Json::String(result.text.clone()))].clone(); __v.extend({ let mut __v = match result.language {
                                                                 Some(language) => {
-                                                                    vec![("language", Json::String(language))]
+                                                                    vec![("language".to_string(), Json::String(language))]
                                                                 }
                                                                 None => {
                                                                     Vec::new()
                                                                 }
                                                             }.clone(); __v.extend({ let mut __v = match result.duration {
                                                                 Some(duration) => {
-                                                                    vec![("duration", Json::Number(format!("{}", duration)))]
+                                                                    vec![("duration".to_string(), Json::Number(format!("{}", duration)))]
                                                                 }
                                                                 None => {
                                                                     Vec::new()
                                                                 }
-                                                            }.clone(); __v.extend({ let mut __v = timing_fields("segments", result.segments).clone(); __v.extend({ let mut __v = timing_fields("words", result.words).clone(); __v.extend({ let mut __v = usage_fields(json).clone(); __v.extend(match crate::json::find("native", json) {
+                                                            }.clone(); __v.extend({ let mut __v = timing_fields("segments", &result.segments).clone(); __v.extend({ let mut __v = timing_fields("words", &result.words).clone(); __v.extend({ let mut __v = usage_fields(&json); __v.extend(match crate::json::find("native".to_string(), json.clone()) {
                                                                 Some(native) => {
-                                                                    vec![("native", native)]
+                                                                    vec![("native".to_string(), native)]
                                                                 }
                                                                 None => {
                                                                     Vec::new()
@@ -130,87 +123,85 @@ pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt:
                                     }
                                 }
                             };
-                            match route.id {
+                            match route.id.as_str() {
                                 "openai-transcription" | "elevenlabs-transcription" => {
-                                    let mut fields = if (route.id == "openai-transcription") {
-                                        crate::provider_media::openai_transcription_fields(request)
-                                    } else {
-                                        crate::provider_media::elevenlabs_transcription_fields(request)
-                                    };
-                                    let mut (boundary, body) = multipart_body(fields, Some(("file", "audio", audio_mime, audio_bytes)));
-                                    match post(env, resolved, route, /*~path*/ path, /*~body*/ body, /*~content_type*/ format!("{}{}", "multipart/form-data; boundary=", boundary), /*~attempt*/ attempt, secret) {
+                                    let fields = if (route.id == "openai-transcription") { crate::provider_media::openai_transcription_fields(&request) } else { crate::provider_media::elevenlabs_transcription_fields(&request) };
+                                    let (boundary, body) = multipart_body(fields, Some(("file".to_string(), "audio".to_string(), audio_mime.clone(), audio_bytes.clone())));
+                                    match post(env, resolved, &route, path.clone(), body, Some(format!("multipart/form-data; boundary={}", boundary)), None, None, Some(&mut *attempt), &secret) {
                                         Ok((info, text)) => {
-                                            finish(/*~status*/ info.status, text)
+                                            finish(info.status, text)
                                         }
                                         Err(__err) => Err(__err),
                                     }
                                 }
                                 "google-transcription" => {
-                                    let mut body = crate::provider_media::google_transcription_body({ let mut __r = request.clone(); __r.audio_url = Some(format!("data:{};base64,{}", audio_mime, audio_data)); __r });
-                                    match post(env, resolved, route, /*~path*/ path, /*~body*/ crate::json::to_string(body), /*~attempt*/ attempt, secret) {
+                                    let body = crate::provider_media::google_transcription_body(&{ let mut __r = request.clone(); __r.audio_url = Some(format!("data:{};base64,{}", audio_mime, audio_data)); __r });
+                                    match post(env, resolved, &route, path.clone(), crate::json::to_string(body), None, None, None, Some(&mut *attempt), &secret) {
                                         Ok((info, text)) => {
-                                            finish(/*~status*/ info.status, text)
+                                            finish(info.status, text)
                                         }
                                         Err(__err) => Err(__err),
                                     }
                                 }
                                 "deepgram-transcription" => {
-                                    let mut query = crate::provider_media::deepgram_transcription_query(request);
-                                    let mut path = if (query == "") {
-                                        path
-                                    } else {
-                                        format!("{}{}", path, format!("{}{}", "?", query))
-                                    };
-                                    match post(env, resolved, route, /*~path*/ path, /*~body*/ audio_bytes, /*~content_type*/ audio_mime, /*~attempt*/ attempt, secret) {
+                                    let query = crate::provider_media::deepgram_transcription_query(&request);
+                                    let path = if (query == "") { path.clone() } else { format!("{}?{}", path, query) };
+                                    match post(env, resolved, &route, path, audio_bytes.clone(), Some(audio_mime.clone()), None, None, Some(&mut *attempt), &secret) {
                                         Ok((info, text)) => {
-                                            finish(/*~status*/ info.status, text)
+                                            finish(info.status, text)
                                         }
                                         Err(__err) => Err(__err),
                                     }
                                 }
                                 "assemblyai-transcription" => {
-                                    match post(env, resolved, route, /*~path*/ "/v2/upload", /*~body*/ audio_bytes, /*~content_type*/ "application/octet-stream", /*~attempt*/ attempt, secret) {
+                                    match post(env, resolved, &route, "/v2/upload".to_string(), audio_bytes.clone(), Some("application/octet-stream".to_string()), None, None, Some(&mut *attempt), &secret) {
                                         Ok((info, upload_text)) => {
-                                            match parse_json_body(/*~status*/ info.status, ref_.provider, upload_text) {
+                                            match parse_json_body(Some(info.status), &ref_.provider, &upload_text) {
                                                 Ok(upload_json) => {
-                                                    let mut audio_url = string_field(upload_json, "upload_url").unwrap_or("");
-                                                    let mut body = crate::provider_media::assemblyai_transcription_body({ let mut __r = request.clone(); __r.audio_url = Some(audio_url); __r });
-                                                    match post(env, resolved, route, /*~path*/ path, /*~body*/ crate::json::to_string(body), /*~attempt*/ attempt, secret) {
+                                                    let audio_url = string_field(upload_json.clone(), "upload_url").unwrap_or_default();
+                                                    let body = crate::provider_media::assemblyai_transcription_body(&{ let mut __r = request.clone(); __r.audio_url = Some(audio_url); __r });
+                                                    match post(env, resolved, &route, path.clone(), crate::json::to_string(body), None, None, None, Some(&mut *attempt), &secret) {
                                                         Ok((info, submit_text)) => {
-                                                            match parse_json_body(/*~status*/ info.status, ref_.provider, submit_text) {
+                                                            match parse_json_body(Some(info.status), &ref_.provider, &submit_text) {
                                                                 Ok(submit_json) => {
                                                                     // Queued: upload, submit, poll once per second until the
                                                                     // job settles (retryBeforeSecondRequest: never resubmit).
-                                                                    let mut id = string_field(submit_json, "id").unwrap_or("");
-                                                                    fn poll(attempts: _) {
-                                                                        match get(env, resolved, route, /*~path*/ format!("{}{}", path, format!("{}{}", "/", url_encode(id))), /*~attempt*/ attempt, secret) {
-                                                                            Ok((info, text)) => {
-                                                                                match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
-                                                                                    Ok(json) => {
-                                                                                        match crate::provider_media::assemblyai_job_status(json) {
-                                                                                            Completed => {
-                                                                                                finish(/*~status*/ info.status, text)
-                                                                                            }
-                                                                                            Failed | Unknown => {
-                                                                                                Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: string_field(json, "error").unwrap_or("Transcription failed"), status: Some(info.status), retry_after_ms: None })
-                                                                                            }
-                                                                                            Pending => {
-                                                                                                if (attempts <= 0) {
-                                                                                                    Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: "Transcription timed out", status: None, retry_after_ms: None })
-                                                                                                } else {
-                                                                                                    std::thread::sleep(std::time::Duration::from_secs_f64(1.0));
-                                                                                                    poll((attempts - 1))
+                                                                    let id = string_field(submit_json.clone(), "id").unwrap_or_default();
+                                                                    {
+                                                                        let mut attempts: i64 = 600;
+                                                                        loop {
+                                                                            match get(env, resolved, &route, format!("{}/{}", path, url_encode(id.clone())), Some(&mut *attempt), &secret) {
+                                                                                Ok((info, text)) => {
+                                                                                    match parse_json_body(Some(info.status), &ref_.provider, &text) {
+                                                                                        Ok(json) => {
+                                                                                            match crate::provider_media::assemblyai_job_status(&json) {
+                                                                                                crate::provider_media::AssemblyaiJobStatus::Completed => {
+                                                                                                    break finish(info.status, text);
+                                                                                                }
+                                                                                                crate::provider_media::AssemblyaiJobStatus::Failed | crate::provider_media::AssemblyaiJobStatus::Unknown => {
+                                                                                                    break Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: "provider".to_string(), message: string_field(json.clone(), "error").unwrap_or_else(|| "Transcription failed".to_string()), status: Some(info.status), retry_after_ms: None });
+                                                                                                }
+                                                                                                crate::provider_media::AssemblyaiJobStatus::Pending => {
+                                                                                                    if (attempts <= 0) {
+                                                                                                        break Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: "provider".to_string(), message: "Transcription timed out".to_string(), status: None, retry_after_ms: None });
+                                                                                                    } else {
+                                                                                                        std::thread::sleep(std::time::Duration::from_secs_f64(1.0));
+                                                                                                        attempts = (attempts - 1);
+                                                                                                    }
                                                                                                 }
                                                                                             }
                                                                                         }
+                                                                                        Err(__err) => {
+                                                                                            break Err(__err);
+                                                                                        }
                                                                                     }
-                                                                                    Err(__err) => Err(__err),
+                                                                                }
+                                                                                Err(__err) => {
+                                                                                    break Err(__err);
                                                                                 }
                                                                             }
-                                                                            Err(__err) => Err(__err),
                                                                         }
                                                                     }
-                                                                    poll(600)
                                                                 }
                                                                 Err(__err) => Err(__err),
                                                             }
@@ -225,7 +216,7 @@ pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt:
                                     }
                                 }
                                 _ => {
-                                    Err(unsupported_route(resolved, crate::provider_media::Transcription))
+                                    Err(unsupported_route(resolved, crate::provider_media::Kind::Transcription))
                                 }
                             }
                         }
@@ -245,48 +236,47 @@ pub fn dedicated_transcription_attempt(env: _, payload: _, resolved: _, attempt:
 // retryBeforeSecondRequest (AssemblyAI's submit is the second
 // request after the upload; past it, never resubmit); the
 // language path retries inside language_generate only.
-pub fn generate_transcription(env: _, payload: _) {
-    let mut ref_ = crate::server_media::model_ref(payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+pub fn generate_transcription(env: &Env, payload: &Json) -> Result<Json, crate::server_media::GenError> {
+    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
     match transcription_input_error(payload) {
         Some(error) => {
             Err(error)
         }
         None => {
-            match lookup_model(env, ref_) {
+            match lookup_model(env, &ref_) {
                 None => {
-                    Err(missing(env, ref_, "transcription"))
+                    Err(missing(env, &ref_, "transcription"))
                 }
                 Some((snapshot, model)) => {
                     if (!model.enabled) {
-                        Err(crate::server_media::Model_not_found { provider: ref_.provider, model: ref_.id, message: format!("Model not found: {}/{}", ref_.provider, ref_.id) })
+                        Err(crate::server_media::GenError::Model_not_found { provider: ref_.provider.clone(), model: ref_.id.clone(), message: format!("Model not found: {}/{}", ref_.provider, ref_.id) })
                     } else {
                         if (model.type_ == "transcription") {
-                            if dedicated_transcription_package(model.package) {
-                                if (transcription_images(payload) != Vec::new()) {
-                                    Err(crate::server_media::Invalid_request { message: format!("{}/{} does not support image context", ref_.provider, ref_.id), field: Some("images") })
+                            if dedicated_transcription_package(&model.package) {
+                                if (!transcription_images(payload).is_empty()) {
+                                    Err(crate::server_media::GenError::Invalid_request { message: format!("{}/{} does not support image context", ref_.provider, ref_.id), field: Some("images".to_string()) })
                                 } else {
-                                    match resolve(env, ref_, "transcription") {
+                                    match resolve(env, &ref_, "transcription") {
                                         Err(error) => {
                                             Err(error)
                                         }
                                         Ok(resolved) => {
-                                            one_shot(/*~guarded*/ true, dedicated_transcription_attempt(env, payload, resolved))
+                                            one_shot(true, &|attempt: &mut AttemptState| dedicated_transcription_attempt(env, payload, &resolved, attempt))
                                         }
                                     }
                                 }
                             } else {
-                                transcribe_with_language_model(env, payload, ref_, snapshot, model, /*~dedicated_asr*/ true)
+                                transcribe_with_language_model(env, payload, &ref_, &snapshot, &model, true)
                             }
                         } else {
                             if ((model.type_ == "chat") || (model.type_ == "")) {
-                                if (!has_input_prefix(model, "audio")) {
-                                    Err(crate::server_media::Unsupported_model { provider: ref_.provider, model: ref_.id, capability: "transcription", message: format!("{}/{} is a chat model without audio input, not \
-                          a transcription model", ref_.provider, ref_.id) })
+                                if (!has_input_prefix(&model, "audio")) {
+                                    Err(crate::server_media::GenError::Unsupported_model { provider: ref_.provider.clone(), model: ref_.id.clone(), capability: "transcription".to_string(), message: format!("{}/{} is a chat model without audio input, not a transcription model", ref_.provider, ref_.id) })
                                 } else {
-                                    transcribe_with_language_model(env, payload, ref_, snapshot, model, /*~dedicated_asr*/ false)
+                                    transcribe_with_language_model(env, payload, &ref_, &snapshot, &model, false)
                                 }
                             } else {
-                                Err(missing(env, ref_, "transcription"))
+                                Err(missing(env, &ref_, "transcription"))
                             }
                         }
                     }
@@ -299,8 +289,8 @@ pub fn generate_transcription(env: _, payload: _) {
 // ---------- generate.speech ----------
 // http overlay (schema/options.ts mergeTransport): headers/query
 // records, body deep-merged last by each protocol.
-pub fn http_headers_of(payload: _) {
-    match crate::json::find("http", payload).and_then(crate::json::find("headers")) {
+pub fn http_headers_of(payload: &Json) -> Vec<(String, String)> {
+    match crate::json::find("http".to_string(), payload.clone()).and_then(|h| crate::json::find("headers".to_string(), h)) {
         Some(Json::Object(fields)) => {
             fields.into_iter().filter_map(|__arg| match __arg {
                 (name, Json::String(value)) => {
@@ -317,15 +307,15 @@ pub fn http_headers_of(payload: _) {
     }
 }
 
-pub fn http_query_of(payload: _) {
-    match crate::json::find("http", payload).and_then(crate::json::find("query")) {
+pub fn http_query_of(payload: &Json) -> Vec<(String, Vec<String>)> {
+    match crate::json::find("http".to_string(), payload.clone()).and_then(|h| crate::json::find("query".to_string(), h)) {
         Some(Json::Object(fields)) => {
             fields.into_iter().filter_map(|__arg| match __arg {
                 (name, Json::String(value)) => {
                     Some((name, vec![value]))
                 }
                 (name, Json::Array(items)) => {
-                    let mut values = items.into_iter().filter_map(|__arg| match __arg {
+                    let values = items.into_iter().filter_map(|__arg| match __arg {
                         Json::String(value) => {
                             Some(value)
                         }
@@ -333,7 +323,7 @@ pub fn http_query_of(payload: _) {
                             None
                         }
                     }).collect::<Vec<_>>();
-                    if (values == Vec::new()) {
+                    if values.is_empty() {
                         None
                     } else {
                         Some((name, values))
@@ -350,36 +340,33 @@ pub fn http_query_of(payload: _) {
     }
 }
 
-pub fn http_body_of(payload: _) {
-    crate::json::find("http", payload).and_then(crate::json::find("body"))
+pub fn http_body_of(payload: &Json) -> Option<Json> {
+    crate::json::find("http".to_string(), payload.clone()).and_then(|h| crate::json::find("body".to_string(), h))
 }
 
-pub fn query_string(fields: _) {
-    fields.into_iter().flat_map(|(name, values)| values.into_iter().map(|value| format!("{}{}", url_encode(name), format!("{}{}", "=", url_encode(value)))).collect::<Vec<_>>()).collect::<Vec<_>>().join(&"&")
+pub fn query_string(fields: &[(String, Vec<String>)]) -> String {
+    fields.iter().flat_map(|(name, values)| values.iter().map(|value| format!("{}={}", url_encode(name.clone()), url_encode(value.clone()))).collect::<Vec<_>>()).collect::<Vec<_>>().join("&")
 }
 
 // Endpoint.applyQuery: later query wins by name (searchParams.set),
 // array values append.
-pub fn apply_query_fields(base: _, overlay: _) {
-    overlay.into_iter().fold(base, |acc, (name, values)| { let mut __v = acc.into_iter().filter(|__x| (|(name', _)| (name' != name))(__x.clone())).collect::<Vec<_>>().clone(); __v.extend(vec![(name, values)]); __v })
+pub fn apply_query_fields(base: Vec<(String, Vec<String>)>, overlay: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<String>)> {
+    overlay.into_iter().fold(base, |acc, (name, values)| {
+        let mut __v = acc.into_iter().filter(|(existing, _)| (existing != &name)).collect::<Vec<_>>();
+        __v.push((name, values));
+        __v
+    })
 }
 
-pub fn append_query(path: _, fields: _) {
-    match (fields).as_slice() {
-        [] => {
-            path
-        }
-        fields => {
-            format!("{}{}", path, format!("{}{}", if path.as_bytes().contains(&b'?') {
-                "&"
-            } else {
-                "?"
-            }, query_string(fields)))
-        }
+pub fn append_query(path: String, fields: Vec<(String, Vec<String>)>) -> String {
+    if fields.is_empty() {
+        path
+    } else {
+        format!("{}{}{}", path, if path.as_bytes().contains(&b'?') { "&" } else { "?" }, query_string(&fields))
     }
 }
 
-pub fn merge_opt(base: _, overlay: _) {
+pub fn merge_opt(base: Option<Json>, overlay: Option<Json>) -> Option<Json> {
     match (base, overlay) {
         (Some(base), Some(overlay)) => {
             Some(crate::provider_media::merge(base, overlay))
@@ -393,11 +380,11 @@ pub fn merge_opt(base: _, overlay: _) {
     }
 }
 
-pub fn speech_body(provider: Option<_>, route: _, request: crate::provider_media::SpeechRequest) {
-    let mut provider = provider.unwrap_or("");
-    match route.id {
+pub fn speech_body(provider: Option<&str>, route: &crate::provider_media::Route, request: &crate::provider_media::SpeechRequest) -> Result<Json, crate::provider_media::Error> {
+    let provider = provider.unwrap_or("");
+    match route.id.as_str() {
         "openai-speech" => {
-            crate::provider_media::openai_speech_body(/*~language_allowed*/ (provider == "opencode"), request)
+            crate::provider_media::openai_speech_body(Some(provider == "opencode"), request)
         }
         "cartesia-speech" => {
             crate::provider_media::cartesia_speech_body(request)
@@ -415,345 +402,341 @@ pub fn speech_body(provider: Option<_>, route: _, request: crate::provider_media
             crate::provider_media::google_speech_body(request)
         }
         _ => {
-            crate::provider_media::openai_speech_body(request)
+            crate::provider_media::openai_speech_body(None, request)
         }
     }
 }
 
-pub fn speech_provider_error(provider: _, status: _, message: _) {
-    crate::server_media::Provider_request { provider, reason: "provider", message, status: Some(status), retry_after_ms: None }
+pub fn speech_provider_error(provider: &str, status: i64, message: String) -> crate::server_media::GenError {
+    crate::server_media::GenError::Provider_request { provider: provider.to_string(), reason: "provider".to_string(), message, status: Some(status), retry_after_ms: None }
 }
 
 // Core Generate.speech streams (core/generate.ts): mode is stream on
 // every route, mime comes from the requested format.
-pub fn generate_speech(env: _, payload: _) {
-    let mut ref_ = crate::server_media::model_ref(payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
-    match resolve(env, ref_, "speech") {
-        Ok(resolved) => {
-            match require_secret(resolved) {
-                Ok(secret) => {
-                    match route_for(resolved, crate::provider_media::Speech) {
-                        None => {
-                            Err(unsupported_route(resolved, crate::provider_media::Speech))
-                        }
-                        Some(route) => {
-                            let mut format = string_field(payload, "format");
-                            let mut timestamps = (crate::json::find("timestamps", payload) == Some(Json::Bool(true)));
-                            let mut (voice, voice_json) = match crate::json::find("voice", payload) {
-                                Some(Json::String(voice)) => {
-                                    (Some(voice), None)
-                                }
-                                Some(voice @ Json::Object(_)) => {
-                                    (string_field(voice, "id"), Some(voice))
-                                }
-                                _ => {
-                                    (None, None)
-                                }
-                            };
-                            let mut precheck = if (!crate::ai_speech::valid_speed(float_field(payload, "speed"))) {
-                                Err(crate::server_media::Invalid_request { message: "speech speed must be positive", field: None })
-                            } else {
-                                match crate::ai_speech::check_unsupported_full(/*~route*/ route.id, /*~provider*/ ref_.provider, /*~language_allowed*/ (ref_.provider == "opencode"), /*~speed*/ float_field(payload, "speed"), /*~language*/ string_field(payload, "language"), /*~model*/ resolved.model.model_id, /*~format*/ format, /*~timestamps*/ timestamps, /*~instructions*/ string_field(payload, "instructions"), /*~voice*/ voice, /*~stream*/ true, ()) {
-                                    Some(u) => {
-                                        let mut field = {
-                                            let mut prefix = "media.";
-                                            if (((u.operation.len() as i64) > (prefix.len() as i64)) && (u.operation[0 as usize..(0 + (prefix.len() as i64)) as usize].to_string() == prefix)) {
-                                                u.operation[(prefix.len() as i64) as usize..((prefix.len() as i64) + ((u.operation.len() as i64) - (prefix.len() as i64))) as usize].to_string()
-                                            } else {
-                                                u.operation
+pub fn generate_speech(env: &Env, payload: &Json) -> Result<(String, String), crate::server_media::GenError> {
+    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    let resolved = resolve(env, &ref_, "speech")?;
+    let secret = require_secret(&resolved)?;
+    let route = match route_for(&resolved, crate::provider_media::Kind::Speech) {
+        None => {
+            return Err(unsupported_route(&resolved, crate::provider_media::Kind::Speech));
+        }
+        Some(route) => route,
+    };
+    let format = string_field(payload.clone(), "format");
+    let timestamps = (crate::json::find("timestamps".to_string(), payload.clone()) == Some(Json::Bool(true)));
+    let (voice, voice_json) = match crate::json::find("voice".to_string(), payload.clone()) {
+        Some(Json::String(voice)) => {
+            (Some(voice), None)
+        }
+        Some(voice @ Json::Object(_)) => {
+            (string_field(voice.clone(), "id"), Some(voice))
+        }
+        _ => {
+            (None, None)
+        }
+    };
+    if (!crate::ai_speech::valid_speed(float_field(payload.clone(), "speed"))) {
+        return Err(crate::server_media::GenError::Invalid_request { message: "speech speed must be positive".to_string(), field: None });
+    }
+    match crate::ai_speech::check_unsupported_full(Some(float_field(payload.clone(), "speed")), Some(string_field(payload.clone(), "language")), Some(ref_.provider.clone()), (ref_.provider == "opencode"), &route.id, &resolved.model.model_id, format.clone(), timestamps, string_field(payload.clone(), "instructions"), voice.clone(), true, ()) {
+        Some(u) => {
+            let prefix = "media.";
+            let field = if (((u.operation.len() as i64) > (prefix.len() as i64)) && (u.operation[0 as usize..(0 + (prefix.len() as i64)) as usize].to_string() == prefix)) {
+                u.operation[(prefix.len() as i64) as usize..].to_string()
+            } else {
+                u.operation.clone()
+            };
+            return Err(crate::server_media::GenError::Unsupported_model { provider: u.provider.clone(), model: resolved.model.model_id.clone(), capability: u.operation.clone(), message: format!("{}/{} does not support {}", u.provider, u.route, field) });
+        }
+        None => {
+            ()
+        }
+    }
+    // Model native defaults under request native; settings
+    // body under request http.body (mergeTransport).
+    let native = merge_opt(settings_native(&resolved), crate::json::find("native".to_string(), payload.clone()));
+    let http_body = merge_opt(body_overlay(&resolved), http_body_of(payload));
+    let request = crate::provider_media::speech_request(&resolved.model.model_id, &string_field(payload.clone(), "text").unwrap_or_default(), voice, voice_json, string_field(payload.clone(), "instructions"), format.clone(), float_field(payload.clone(), "speed"), string_field(payload.clone(), "language"), Some(timestamps), Some(true), native, http_body.clone());
+    let body = match speech_body(Some(&ref_.provider), &route, &request) {
+        Err(error) => {
+            return Err(media_error(None, &ref_.provider, &error));
+        }
+        Ok(body) => body,
+    };
+    let body_query = match match route.id.as_str() {
+        "deepgram-speech" => {
+            crate::provider_media::deepgram_speech_query(&request)
+        }
+        "elevenlabs-speech" => {
+            crate::provider_media::elevenlabs_speech_query(&request)
+        }
+        _ => {
+            Ok(Vec::new())
+        }
+    } {
+        Err(error) => {
+            return Err(media_error(None, &ref_.provider, &error));
+        }
+        Ok(body_query) => body_query,
+    };
+    let path = match route.id.as_str() {
+        "cartesia-speech" => {
+            crate::provider_media::cartesia_speech_path(&request)
+        }
+        "elevenlabs-speech" => {
+            crate::provider_media::elevenlabs_speech_path(&request)
+        }
+        "google-speech" => {
+            crate::provider_media::google_speech_path(&resolved.model.model_id, true)
+        }
+        _ => {
+            crate::provider_media::path_of(&route, &resolved.model.model_id, request.voice.as_deref().unwrap_or(""), false)
+        }
+    };
+    let path = append_query(path, apply_query_fields(body_query, http_query_of(payload)));
+    let mut headers = if (route.id == "cartesia-speech") {
+        vec![("Cartesia-Version".to_string(), crate::provider_media::cartesia_api_version.to_string())]
+    } else {
+        Vec::new()
+    };
+    headers.extend(http_headers_of(payload));
+    let (info, bytes) = post(env, &resolved, &route, path, crate::json::to_string(body), None, Some(headers), Some(false), None, &secret)?;
+    let status = info.status;
+    let incomplete = |message: String| Err(speech_provider_error(&ref_.provider, status, message));
+    // RT-TODO: try/with: exception -> Result<_, String> in compile phase;
+    // framing failures surface as the incomplete-stream provider error.
+    let decoded: Result<String, crate::server_media::GenError> = match route.id.as_str() {
+        "openai-speech" if (crate::provider_media::openai_speech_supports_sse(&resolved.model.model_id) && (!match http_body.clone().and_then(|b| crate::json::find("stream_format".to_string(), b)) {
+            Some(Json::String(value)) if (value == "audio") => {
+                true
+            }
+            _ => {
+                false
+            }
+        })) => {
+            // SSE delta frames; speech.audio.done required.
+            match crate::stream::parse_all(false, None, None, &bytes) {
+                Err(error) => {
+                    incomplete(error.0.clone())
+                }
+                Ok(frames) => {
+                    let mut audio = String::new();
+                    let mut done_ = false;
+                    let mut failure: Option<String> = None;
+                    for frame in frames {
+                        match crate::ai_speech::classify_openai_frame(&frame) {
+                            Some(crate::ai_speech::StreamError::Invalid_output(_)) => {
+                                failure = Some(format!("OpenAI Speech returned an invalid stream frame: {}", frame));
+                                break;
+                            }
+                            _ => {
+                                match crate::json::parse(frame.clone()) {
+                                    Ok(json) => {
+                                        match string_field(json.clone(), "type").as_deref() {
+                                            Some("speech.audio.delta") => {
+                                                audio.push_str(&String::from_utf8_lossy(&crate::provider_media::base64_decode(&string_field(json.clone(), "audio").unwrap_or_default())).into_owned());
                                             }
-                                        };
-                                        Err(crate::server_media::Unsupported_model { provider: u.provider, model: resolved.model.model_id, capability: u.operation, message: format!("{}/{} does not support {}", u.provider, u.route, field) })
-                                    }
-                                    None => {
-                                        Ok(())
-                                    }
-                                }
-                            };
-                            match precheck {
-                                Err(error) => {
-                                    Err(error)
-                                }
-                                Ok(()) => {
-                                    let mut native = merge_opt(settings_native(resolved), crate::json::find("native", payload));
-                                    let mut http_body = merge_opt(body_overlay(resolved), http_body_of(payload));
-                                    let mut request = crate::provider_media::speech_request(/*~model*/ resolved.model.model_id, /*~timestamps*/ timestamps, /*~stream*/ true, /*~text*/ string_field(payload, "text").unwrap_or(""), /*?voice*/ voice, /*?voice_json*/ voice_json, /*?instructions*/ string_field(payload, "instructions"), /*?format*/ format, /*?speed*/ float_field(payload, "speed"), /*?language*/ string_field(payload, "language"), /*?native*/ native, /*?http_body*/ http_body, ());
-                                    match speech_body(/*~provider*/ ref_.provider, route, request) {
-                                        Err(error) => {
-                                            Err(media_error(ref_.provider, error))
-                                        }
-                                        Ok(body) => {
-                                            let mut query_result = match route.id {
-                                                "deepgram-speech" => {
-                                                    crate::provider_media::deepgram_speech_query(request)
-                                                }
-                                                "elevenlabs-speech" => {
-                                                    crate::provider_media::elevenlabs_speech_query(request)
-                                                // Model native defaults under request native; settings
-                                                // body under request http.body (mergeTransport).
-                                                }
-                                                _ => {
-                                                    Ok(Vec::new())
-                                                }
-                                            };
-                                            match query_result {
-                                                Err(error) => {
-                                                    Err(media_error(ref_.provider, error))
-                                                }
-                                                Ok(body_query) => {
-                                                    let mut path = match route.id {
-                                                        "cartesia-speech" => {
-                                                            crate::provider_media::cartesia_speech_path(request)
-                                                        }
-                                                        "elevenlabs-speech" => {
-                                                            crate::provider_media::elevenlabs_speech_path(request)
-                                                        }
-                                                        "google-speech" => {
-                                                            crate::provider_media::google_speech_path(/*~model*/ resolved.model.model_id, /*~stream*/ true)
-                                                        }
-                                                        _ => {
-                                                            crate::provider_media::path_of(route, /*~model*/ resolved.model.model_id, /*~voice*/ request.voice.unwrap_or(""), /*~edit*/ false)
-                                                        }
-                                                    };
-                                                    let mut path = append_query(path, apply_query_fields(body_query, http_query_of(payload)));
-                                                    let mut headers = { let mut __v = if (route.id == "cartesia-speech") {
-                                                        vec![("Cartesia-Version", crate::provider_media::cartesia_api_version)]
-                                                    } else {
-                                                        Vec::new()
-                                                    }.clone(); __v.extend(http_headers_of(payload)); __v };
-                                                    match post(env, resolved, route, /*~path*/ path, /*~body*/ crate::json::to_string(body), /*~headers*/ headers, /*~overlay*/ false, secret) {
-                                                        Ok((info, bytes)) => {
-                                                            let mut status = info.status;
-                                                            let mut incomplete = |message| Err(speech_provider_error(ref_.provider, status, message));
-                                                            match /* RT-TODO: try/with: exception -> Result<_, String> in compile phase */ match (|| -> Result<_, String> { Ok(match route.id {
-                                                                    "openai-speech" if (crate::provider_media::openai_speech_supports_sse(resolved.model.model_id) && (!match http_body.and_then(crate::json::find("stream_format")) {
-                                                                        Some(Json::String("audio")) => {
-                                                                            true
-                                                                        }
-                                                                        _ => {
-                                                                            false
-                                                                        }
-                                                                    })) => {
-                                                                        let mut frames = crate::stream::parse_all(bytes);
-                                                                        fn go(audio: _, done_: _) {
-                                                                            |__arg| match __arg.as_slice() {
-                                                                                [] => {
-                                                                                    if done_ {
-                                                                                        Ok(audio)
-                                                                                    } else {
-                                                                                        incomplete("The speech stream completed without a finish event")
-                                                                                    }
-                                                                                }
-                                                                                [frame, rest @ ..] => {
-                                                                                    match crate::ai_speech::classify_openai_frame(frame) {
-                                                                                        Some(crate::ai_speech::Invalid_output(_)) => {
-                                                                                            incomplete(format!("OpenAI Speech returned an invalid \
-                                          stream frame: {}", frame))
-                                                                                        }
-                                                                                        _ => {
-                                                                                            match crate::json::parse(frame) {
-                                                                                                Ok(json) => {
-                                                                                                    match string_field(json, "type") {
-                                                                                                        Some("speech.audio.delta") => {
-                                                                                                            go(format!("{}{}", audio, crate::provider_media::base64_decode(string_field(json, "audio").unwrap_or(""))), done_, rest)
-                                                                                                        }
-                                                                                                        Some("speech.audio.done") => {
-                                                                                                            go(audio, true, rest)
-                                                                                                        }
-                                                                                                        _ => {
-                                                                                                            go(audio, done_, rest)
-                                                                                                        }
-                                                                                                    }
-                                                                                                }
-                                                                                                Err(_) => {
-                                                                                                    go(audio, done_, rest)
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        // SSE delta frames; speech.audio.done required.
-                                                                        }
-                                                                        go("", false, frames)
-                                                                    }
-                                                                    "cartesia-speech" => {
-                                                                        let mut frames = crate::stream::parse_all(bytes);
-                                                                        fn go(audio: _, done_: _) {
-                                                                            |__arg| match __arg.as_slice() {
-                                                                                [] => {
-                                                                                    if done_ {
-                                                                                        Ok(audio)
-                                                                                    } else {
-                                                                                        incomplete("The speech stream completed without a finish event")
-                                                                                    }
-                                                                                }
-                                                                                [frame, rest @ ..] => {
-                                                                                    match crate::ai_speech::classify_cartesia_frame(frame) {
-                                                                                        Some(crate::ai_speech::Invalid_request(message)) => {
-                                                                                            incomplete(message)
-                                                                                        }
-                                                                                        _ => {
-                                                                                            match crate::json::parse(frame) {
-                                                                                                Ok(json) => {
-                                                                                                    match string_field(json, "type") {
-                                                                                                        Some("chunk") => {
-                                                                                                            go(format!("{}{}", audio, crate::provider_media::base64_decode(string_field(json, "data").unwrap_or(""))), done_, rest)
-                                                                                                        }
-                                                                                                        Some("done") => {
-                                                                                                            go(audio, true, rest)
-                                                                                                        }
-                                                                                                        _ => {
-                                                                                                            go(audio, done_, rest)
-                                                                                                        }
-                                                                                                    }
-                                                                                                }
-                                                                                                Err(_) => {
-                                                                                                    go(audio, done_, rest)
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        go("", false, frames)
-                                                                    }
-                                                                    "google-speech" => {
-                                                                        let mut frames = crate::stream::parse_all(bytes);
-                                                                        let mut documents = if (frames == Vec::new()) {
-                                                                            vec![bytes]
-                                                                        } else {
-                                                                            frames
-                                                                        };
-                                                                        fn go(audio: _, finished: _) {
-                                                                            |__arg| match __arg.as_slice() {
-                                                                                [] => {
-                                                                                    if finished {
-                                                                                        Ok(audio)
-                                                                                    } else {
-                                                                                        incomplete("The speech stream completed without a finish event")
-                                                                                    }
-                                                                                }
-                                                                                [frame, rest @ ..] => {
-                                                                                    match crate::json::parse(frame) {
-                                                                                        Err(_) => {
-                                                                                            go(audio, finished, rest)
-                                                                                        }
-                                                                                        Ok(json) => {
-                                                                                            match google_outcome_error(/*~status*/ status, ref_.provider, "speech", json) {
-                                                                                                Some(error) if ((crate::ai_speech::classify_google_body(frame) != None) || (match crate::json::find("candidates", json) {
-                                                                                                    // streamGenerateContent?alt=sse chunks; a
-                                                                                                    // finishReason is required, blocked fails.
-                                                                                                    Some(Json::Array([c, ..])) => {
-                                                                                                        Some(c)
-                                                                                                    }
-                                                                                                    _ => {
-                                                                                                        None
-                                                                                                    }
-                                                                                                }.and_then(|c| string_field(c, "finishReason")) != None)) => {
-                                                                                                    Err(error)
-                                                                                                }
-                                                                                                _ => {
-                                                                                                    let mut parts = match crate::json::find("candidates", json) {
-                                                                                                        Some(Json::Array([first, ..])) => {
-                                                                                                            match crate::json::find("content", first).and_then(crate::json::find("parts")) {
-                                                                                                                Some(Json::Array(parts)) => {
-                                                                                                                    parts
-                                                                                                                }
-                                                                                                                _ => {
-                                                                                                                    Vec::new()
-                                                                                                                }
-                                                                                                            }
-                                                                                                        }
-                                                                                                        _ => {
-                                                                                                            Vec::new()
-                                                                                                        }
-                                                                                                    };
-                                                                                                    let mut audio = parts.into_iter().fold(audio, |acc, part| match crate::json::find("inlineData", part) {
-                                                                                                        Some(inline) => {
-                                                                                                            format!("{}{}", acc, crate::provider_media::base64_decode(string_field(inline, "data").unwrap_or("")))
-                                                                                                        }
-                                                                                                        None => {
-                                                                                                            acc
-                                                                                                        }
-                                                                                                    });
-                                                                                                    let mut finished = (finished || match crate::json::find("candidates", json) {
-                                                                                                        Some(Json::Array([first, ..])) => {
-                                                                                                            (string_field(first, "finishReason") != None)
-                                                                                                        }
-                                                                                                        _ => {
-                                                                                                            false
-                                                                                                        }
-                                                                                                    });
-                                                                                                    go(audio, finished, rest)
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        go("", false, documents)
-                                                                    }
-                                                                    "elevenlabs-speech" if timestamps => {
-                                                                        let mut records = crate::ai_speech::records_of_chunks(vec![bytes]);
-                                                                        if (records == Vec::new()) {
-                                                                            incomplete("The speech stream completed without a finish event")
-                                                                        } else {
-                                                                            Ok(records.into_iter().map(|record| crate::provider_media::base64_decode(record.audio_base64)).collect::<Vec<_>>().join(&""))
-                                                                        }
-                                                                    }
-                                                                    "xai-speech" if timestamps => {
-                                                                        match crate::json::parse(bytes) {
-                                                                            Ok(json) => {
-                                                                                match string_field(json, "audio") {
-                                                                                    Some(audio) => {
-                                                                                        Ok(crate::provider_media::base64_decode(audio))
-                                                                                    }
-                                                                                    None => {
-                                                                                        incomplete("xAI Speech returned no audio")
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            Err(_) => {
-                                                                                incomplete("xAI Speech returned no audio")
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    _ => {
-                                                                        Ok(bytes)
-                                                                    }
-                                                                }) })() {
-                                                                Ok(__v) => __v,
-                                                                Err(message) => {
-                                                                    incomplete(message)
-                                                                }
-                                                            } {
-                                                                Ok(bytes) => {
-                                                                    if (bytes == "") {
-                                                                        incomplete("The provider returned no audio")
-                                                                    } else {
-                                                                        Ok((crate::server_media::speech_mime(format), bytes))
-                                                                    }
-                                                                }
-                                                                Err(__err) => Err(__err),
-                                                            }
-                                                        }
-                                                        Err(__err) => Err(__err),
-                                                    }
-                                                }
+                                            Some("speech.audio.done") => {
+                                                done_ = true;
+                                            }
+                                            _ => {
+                                                ()
                                             }
                                         }
+                                    }
+                                    Err(_) => {
+                                        ()
                                     }
                                 }
                             }
                         }
                     }
+                    match failure {
+                        Some(message) => {
+                            incomplete(message)
+                        }
+                        None => {
+                            if done_ {
+                                Ok(audio)
+                            } else {
+                                incomplete("The speech stream completed without a finish event".to_string())
+                            }
+                        }
+                    }
                 }
-                Err(__err) => Err(__err),
             }
         }
-        Err(__err) => Err(__err),
+        "cartesia-speech" => {
+            match crate::stream::parse_all(false, None, None, &bytes) {
+                Err(error) => {
+                    incomplete(error.0.clone())
+                }
+                Ok(frames) => {
+                    let mut audio = String::new();
+                    let mut done_ = false;
+                    let mut failure: Option<String> = None;
+                    for frame in frames {
+                        match crate::ai_speech::classify_cartesia_frame(&frame) {
+                            Some(crate::ai_speech::StreamError::Invalid_request(message)) => {
+                                failure = Some(message);
+                                break;
+                            }
+                            _ => {
+                                match crate::json::parse(frame.clone()) {
+                                    Ok(json) => {
+                                        match string_field(json.clone(), "type").as_deref() {
+                                            Some("chunk") => {
+                                                audio.push_str(&String::from_utf8_lossy(&crate::provider_media::base64_decode(&string_field(json.clone(), "data").unwrap_or_default())).into_owned());
+                                            }
+                                            Some("done") => {
+                                                done_ = true;
+                                            }
+                                            _ => {
+                                                ()
+                                            }
+                                        }
+                                    }
+                                    Err(_) => {
+                                        ()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    match failure {
+                        Some(message) => {
+                            incomplete(message)
+                        }
+                        None => {
+                            if done_ {
+                                Ok(audio)
+                            } else {
+                                incomplete("The speech stream completed without a finish event".to_string())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "google-speech" => {
+            // streamGenerateContent?alt=sse chunks; a
+            // finishReason is required, blocked fails.
+            match crate::stream::parse_all(false, None, None, &bytes) {
+                Err(error) => {
+                    incomplete(error.0.clone())
+                }
+                Ok(frames) => {
+                    let documents = if frames.is_empty() {
+                        vec![bytes.clone()]
+                    } else {
+                        frames
+                    };
+                    let mut audio = String::new();
+                    let mut finished = false;
+                    let mut failure: Option<crate::server_media::GenError> = None;
+                    for frame in documents {
+                        match crate::json::parse(frame.clone()) {
+                            Err(_) => {
+                                ()
+                            }
+                            Ok(json) => {
+                                let outcome_error = google_outcome_error(Some(status), &ref_.provider, "speech", &json);
+                                let has_finish = match crate::json::find("candidates".to_string(), json.clone()) {
+                                    Some(Json::Array(candidates)) if (!candidates.is_empty()) => {
+                                        string_field(candidates[0].clone(), "finishReason").is_some()
+                                    }
+                                    _ => {
+                                        false
+                                    }
+                                };
+                                if (outcome_error.is_some() && ((crate::ai_speech::classify_google_body(&frame) != None) || has_finish)) {
+                                    failure = outcome_error;
+                                    break;
+                                }
+                                let parts = match crate::json::find("candidates".to_string(), json.clone()) {
+                                    Some(Json::Array(candidates)) if (!candidates.is_empty()) => {
+                                        match crate::json::find("content".to_string(), candidates[0].clone()).and_then(|c| crate::json::find("parts".to_string(), c)) {
+                                            Some(Json::Array(parts)) => {
+                                                parts
+                                            }
+                                            _ => {
+                                                Vec::new()
+                                            }
+                                        }
+                                    }
+                                    _ => {
+                                        Vec::new()
+                                    }
+                                };
+                                for part in parts {
+                                    match crate::json::find("inlineData".to_string(), part) {
+                                        Some(inline) => {
+                                            audio.push_str(&String::from_utf8_lossy(&crate::provider_media::base64_decode(&string_field(inline, "data").unwrap_or_default())).into_owned());
+                                        }
+                                        None => {
+                                            ()
+                                        }
+                                    }
+                                }
+                                finished = (finished || has_finish);
+                            }
+                        }
+                    }
+                    match failure {
+                        Some(error) => {
+                            Err(error)
+                        }
+                        None => {
+                            if finished {
+                                Ok(audio)
+                            } else {
+                                incomplete("The speech stream completed without a finish event".to_string())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "elevenlabs-speech" if timestamps => {
+            let records = crate::ai_speech::records_of_chunks(vec![bytes.clone()]);
+            if records.is_empty() {
+                incomplete("The speech stream completed without a finish event".to_string())
+            } else {
+                Ok(records.into_iter().map(|record| String::from_utf8_lossy(&crate::provider_media::base64_decode(&record.audio_base64)).into_owned()).collect::<Vec<_>>().join(""))
+            }
+        }
+        "xai-speech" if timestamps => {
+            match crate::json::parse(bytes.clone()) {
+                Ok(json) => {
+                    match string_field(json, "audio") {
+                        Some(audio) => {
+                            Ok(String::from_utf8_lossy(&crate::provider_media::base64_decode(&audio)).into_owned())
+                        }
+                        None => {
+                            incomplete("xAI Speech returned no audio".to_string())
+                        }
+                    }
+                }
+                Err(_) => {
+                    incomplete("xAI Speech returned no audio".to_string())
+                }
+            }
+        }
+        _ => {
+            Ok(bytes.clone())
+        }
+    };
+    match decoded {
+        Ok(bytes) => {
+            if (bytes == "") {
+                incomplete("The provider returned no audio".to_string())
+            } else {
+                Ok((crate::server_media::speech_mime(format), bytes))
+            }
+        }
+        Err(error) => {
+            Err(error)
+        }
     }
 }

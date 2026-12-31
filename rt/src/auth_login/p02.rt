@@ -1,343 +1,345 @@
-// Ported from lib/auth_login.ml (ococ 0.1.249), part 2 of 4.
+// Ported from lib/auth_login.ml (ococ 0.1.249).
+// Part p02: URL and date-time form validators.
 
-pub fn form_valid_url_shape<Arg0>(value: Arg0){
-  enum UrlKind {
-    Special,
-    File,
-    Opaque,
-  }
-  let normalized = {
-    let len = string::length(value);
-    fn first<Arg0>(i: Arg0){
-      if i < len && value[i] <= ' ' { first(i + 1) } else { i }
+use super::*;
+
+pub fn url_normalized(value: String) -> String {
+    let bytes = value.as_bytes();
+    let mut lo = 0usize;
+    while lo < bytes.len() && bytes[lo] <= b' ' {
+        lo += 1;
     }
-    fn last<Arg0>(i: Arg0){
-      if i > 0 && value[i - 1] <= ' ' { last(i - 1) } else { i }
+    let mut hi = bytes.len();
+    while hi > 0 && bytes[hi - 1] <= b' ' {
+        hi -= 1;
     }
-    let lo = first(0);
-    let hi = last(len);
-    if lo >= hi { "" }
-    else {
-      string::sub(value, lo, hi - lo)
-      |> string::to_seq
-      |> seq::filter((|c| c != '\t' && c != '\n' && c != '\r'))
-      |> string::of_seq
+    if lo >= hi {
+        "".to_string()
+    } else {
+        value[lo..hi]
+            .chars()
+            .filter(|c| *c != '\t' && *c != '\n' && *c != '\r')
+            .collect()
     }
-  };
-  let len = string::length(normalized);
-  fn scheme_end<Arg0>(i: Arg0){
-    if i >= len { None
-    } else if normalized[i] == ':' { Some(i)
-    } else if
-      (normalized[i] >= 'a' && normalized[i] <= 'z')
-      || (normalized[i] >= 'A' && normalized[i] <= 'Z')
-      || (i > 0
-          && ((normalized[i] >= '0' && normalized[i] <= '9')
-             || normalized[i] == '+' || normalized[i] == '-'
-             || normalized[i] == '.'))
-    { scheme_end((i + 1))
-    } else { None
-  } }
-  fn percent_decode<Arg0>(text: Arg0){
-    let buf = buffer::create((string::length(text)));
-    fn hex<Arg0>(c: Arg0){
-      if c >= '0' && c <= '9' { Some(((char::code(c) - 48)))
-      } else if c >= 'a' && c <= 'f' { Some(((char::code(c) - 87)))
-      } else if c >= 'A' && c <= 'F' { Some(((char::code(c) - 55)))
-      } else { None
-    } }
-    fn go<Arg0>(i: Arg0){
-      if i < string::length(text) {
-        match
-          if text[i] == '%' && i + 2 < string::length(text) {
-            match (hex(text[i + 1]), hex(text[i + 2])) {
-              (Some(hi), Some(lo)) => { Some(((hi * 16) + lo))
-            } _ => { None
-          } } } else { None
-        } {
-          Some(byte) => {
-            buffer::add_char(buf, (char::chr(byte)));
-            go((i + 3))
-        } None => {
-            buffer::add_char(buf, text[i]);
-            go((i + 1))
-    } } } }
-    go(0);
-    buffer::contents(buf)
-  }
+}
+
+pub fn form_valid_url_shape(value: String) -> bool {
+    // util/form.ts validURL: new URL(value) succeeds. The WHATWG
+    // parser trims leading/trailing C0-or-space and drops tab/LF/CR
+    // anywhere; a scheme is required; the special schemes
+    // (http/https/ws/wss/ftp) need a non-empty host (any run of
+    // slashes/backslashes, or none, before the authority) with a
+    // numeric port <= 65535 when present (leading zeros are just
+    // zeros: :00080 is port 80); a domain ending in a number is
+    // parsed as IPv4 (999.1.1.1, example.123, 1.2.65536 and
+    // 0x100000000 reject, 0x7f.1 / 0177.0.0.1 / a trailing dot
+    // stay), after percent-decoding (%39%39%39.1.1.1 rejects);
+    // a bracketed host must be an IPv6 literal ([foo], [1::2::3],
+    // [::ffff:999.1.1.1] reject). file:// takes the same host
+    // (empty allowed) but no port; a non-special scheme with //
+    // takes an opaque host (forbidden code points and a bad
+    // bracket/port reject, an empty host stays); other schemes
+    // accept an opaque rest, even empty ("a:") or with spaces.
+    // ui/form.rs goes through the same WHATWG parser (url crate).
+    let normalized = url_normalized(value);
+    let bytes = normalized.as_bytes();
+    let len = bytes.len();
+    let mut scheme_end: Option<usize> = None;
+    let mut i = 0usize;
+    while i < len {
+        let c = bytes[i];
+        if c == b':' {
+            scheme_end = Some(i);
+            break;
+        } else if c.is_ascii_alphabetic()
+            || (i > 0 && (c.is_ascii_digit() || c == b'+' || c == b'-' || c == b'.'))
+        {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    let index = match scheme_end {
+        Some(index) if index > 0 => index,
+        _ => return false,
+    };
+    let scheme = normalized[..index].to_ascii_lowercase();
+    let rest = normalized[index + 1..].to_string();
+    if ["http", "https", "ws", "wss", "ftp"].contains(&scheme.as_str()) {
+        let mut start = 0usize;
+        while start < rest.len() && (rest.as_bytes()[start] == b'/' || rest.as_bytes()[start] == b'\\') {
+            start += 1;
+        }
+        authority_ok(0, authority_of(&rest, start, &[b'/', b'\\', b'?', b'#']))
+    } else if scheme == "file" {
+        let slash = |c: u8| c == b'/' || c == b'\\';
+        if rest.len() >= 2 && slash(rest.as_bytes()[0]) && slash(rest.as_bytes()[1]) {
+            authority_ok(1, authority_of(&rest, 2, &[b'/', b'\\', b'?', b'#']))
+        } else {
+            true
+        }
+    } else if rest.starts_with("//") {
+        authority_ok(2, authority_of(&rest, 2, &[b'/', b'?', b'#']))
+    } else {
+        true
+    }
+}
+
+pub fn authority_of(rest: &String, start: usize, stop_chars: &[u8]) -> String {
+    let mut i = start;
+    while i < rest.len() && !stop_chars.contains(&rest.as_bytes()[i]) {
+        i += 1;
+    }
+    rest[start..i].to_string()
+}
+
+pub fn percent_decode(text: String) -> String {
+    let hex = |c: u8| -> Option<u8> {
+        if c.is_ascii_digit() {
+            Some(c - b'0')
+        } else if (b'a'..=b'f').contains(&c) {
+            Some(c - b'a' + 10)
+        } else if (b'A'..=b'F').contains(&c) {
+            Some(c - b'A' + 10)
+        } else {
+            None
+        }
+    };
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = vec![];
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let decoded = if bytes[i] == b'%' && i + 2 < bytes.len() {
+            match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                (Some(hi), Some(lo)) => Some(hi * 16 + lo),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        match decoded {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 // WHATWG IPv4 number: 0x hex, a leading 0 octal, else
 // decimal; a bare prefix is zero, and a value past 2^32-1
 // caps above every limit
-  fn ipv4_number<Arg0>(part: Arg0){
-    if part == "" { None
+pub fn ipv4_number(part: String) -> Option<i64> {
+    if part == "" {
+        return None;
+    }
+    let (radix, rest) = if part.len() >= 2
+        && part.as_bytes()[0] == b'0'
+        && (part.as_bytes()[1] == b'x' || part.as_bytes()[1] == b'X')
+    {
+        (16i64, part[2..].to_string())
+    } else if part.as_bytes()[0] == b'0' {
+        (8i64, part[1..].to_string())
     } else {
-      let (radix, rest) =
-        if
-          string::length(part) >= 2 && part[0] == '0'
-          && (part[1] == 'x' || part[1] == 'X')
-        { (16, string::sub(part, 2, ((string::length(part) - 2))))
-        } else if part[0] == '0' {
-          (8, string::sub(part, 1, ((string::length(part) - 1))))
-        } else { (10, part)
-      };
-      if rest == "" { Some(0L)
-      } else {
-        fn digit<Arg0>(c: Arg0){
-          if c >= '0' && c <= '9' { (char::code(c) - 48)
-          } else if c >= 'a' && c <= 'f' { (char::code(c) - 87)
-          } else if c >= 'A' && c <= 'F' { (char::code(c) - 55)
-          } else { - 1
-        } }
-        fn go<Arg0, Arg1>(i: Arg0, acc: Arg1){
-          if i >= string::length(rest) { Some(acc)
-          } else {
-            let value = digit(rest[i]);
-            if value < 0 || value >= radix { None
-            } else {
-              go((i + 1),
-                (min(4294967296L,
-                   (int64::add(
-                      (int64::mul(acc, (int64::of_int(radix)))),
-                      (int64::of_int(value)))))))
-        } } }
-        go(0, 0L)
-  } } }
-  fn domain_ok<Arg0>(host: Arg0){
-    let parts = string::split_on_char('.', (percent_decode(host)));
-    let parts = {
-      let rev = list::rev(parts);
-      if list::length(rev) >= 2 && list::hd(rev) == "" {
-        list::rev(list::tl(rev))
-      } else { parts }
+        (10i64, part.clone())
     };
-    let last =
-      match list::rev(parts) {
-        [] => { "" }
-        rev => { list::hd(rev) }
-      };
-    let ends_in_number =
-      last != ""
-      && (string::for_all((|c| c >= '0' && c <= '9'), last)
-          || ipv4_number(last) != None)
-    ;
-    if !ends_in_number { true }
-    else if list::length(parts) > 4 { false
-    } else {
-      let numbers = list::map(ipv4_number, parts);
-      if list::exists((|value| value == None), numbers) { false
-      } else {
-        let values = list::map((|value| option::value(value, 0L)), numbers);
-        let limit =
-          match list::length(values) {
-            1 => { 4294967296L
-          } 2 => { 16777216L
-          } 3 => { 65536L
-          } _ => { 256L
-        } };
-        fn within<Arg0>(__arg: Arg0){
-          match __arg {
-            [] => { true }
-            [last] => { last < limit }
-            _ => {
-              list::hd(__arg) <= 255L && within(list::tl(__arg))
-            }
-          }
-        }
-        within(values)
-      }
+    if rest == "" {
+        return Some(0);
     }
-  }
-  fn ipv6_ok<Arg0>(inside: Arg0){
-    fn hex_group<Arg0>(group: Arg0){
-      let length = string::length(group);
-      length >= 1 && length <= 4
-      && string::for_all(
-           (|c|
-             (c >= '0' && c <= '9')
-             || (c >= 'a' && c <= 'f')
-             || (c >= 'A' && c <= 'F')),
-           group)
+    let mut acc = 0i64;
+    for c in rest.bytes() {
+        let digit = if c.is_ascii_digit() {
+            (c - b'0') as i64
+        } else if (b'a'..=b'f').contains(&c) {
+            (c - b'a' + 10) as i64
+        } else if (b'A'..=b'F').contains(&c) {
+            (c - b'A' + 10) as i64
+        } else {
+            -1
+        };
+        if digit < 0 || digit >= radix {
+            return None;
+        }
+        acc = std::cmp::min(4294967296, acc * radix + digit);
     }
-    fn groups_of<Arg0>(text: Arg0){
-      if text == "" { Some(vec![])
-      } else {
-        let parts = string::split_on_char(':', text);
-        if list::for_all(hex_group, parts) { Some(parts) } else { None
-    } } }
-// an embedded dotted quad counts as two groups
-    let inside =
-      if !string::contains(inside, '.') { Some(inside) }
-      else {
-        match string::rindex_opt(inside, ':') {
-          None => { None
-        } Some(colon) => {
-            let quad =
-              string::sub(inside, (colon + 1),
-                ((string::length(inside) - colon - 1)))
-            ;
-            fn piece<Arg0>(part: Arg0){
-              part != ""
-              && string::for_all((|c| c >= '0' && c <= '9'), part)
-              && {
-                fn drop<Arg0>(i: Arg0){
-                  if i < string::length(part) && part[i] == '0' {
-                    drop(i + 1)
-                  } else { string::sub(part, i, string::length(part) - i) }
-                }
-                let stripped = drop(0);
-                stripped == ""
-                || (string::length(stripped) <= 3
-                    && int_of_string(stripped) <= 255)
-              }
-            }
-            (match string::split_on_char('.', quad) {
-               [a, b, c, d] if list::for_all(piece, vec![a, b, c, d]) => {
-                 Some((string::sub(inside, 0, colon) + ":0:0"))
-             } _ => { None } })
+    Some(acc)
+}
+
+pub fn domain_ok(host: String) -> bool {
+    let mut parts: Vec<String> = percent_decode(host)
+        .split('.')
+        .map(|s| s.to_string())
+        .collect();
+    if parts.len() > 1 && parts[parts.len() - 1] == "" {
+        parts.pop();
+    }
+    let last = parts.last().cloned().unwrap_or_default();
+    let ends_in_number = last != ""
+        && (last.bytes().all(|c| c.is_ascii_digit()) || ipv4_number(last).is_some());
+    if !ends_in_number {
+        return true;
+    }
+    if parts.len() > 4 {
+        return false;
+    }
+    let numbers: Vec<Option<i64>> = parts.into_iter().map(ipv4_number).collect();
+    if numbers.iter().any(|value| value.is_none()) {
+        return false;
+    }
+    let values: Vec<i64> = numbers.into_iter().map(|value| value.unwrap_or(0)).collect();
+    let limit = match values.len() {
+        1 => 4294967296i64,
+        2 => 16777216,
+        3 => 65536,
+        _ => 256,
+    };
+    values.iter().enumerate().all(|(i, value)| {
+        if i + 1 == values.len() {
+            *value < limit
+        } else {
+            *value <= 255
         }
-        }
-      };
-    match inside {
-      None => { false
-    } Some(inside) => { (
-        fn find_double<Arg0>(from: Arg0){
-          if from + 1 >= string::length(inside) { None
-          } else if inside[from] == ':' && inside[from + 1] == ':' {
-            Some(from)
-          } else { find_double((from + 1))
-        } }
-        match find_double(0) {
-          None => { (
-            match groups_of(inside) {
-              Some(groups) => { list::length(groups) == 8
-            } None => { false } })
-        } Some(index) => {
-            let left = string::sub(inside, 0, index);
-            let right =
-              string::sub(inside, (index + 2),
-                ((string::length(inside) - index - 2)))
-            ;
-            fn has_double<Arg0>(from: Arg0){
-              from + 1 < string::length(right)
-              && ((right[from] == ':' && right[from + 1] == ':')
-                  || has_double((from + 1)))
-            }
-            if has_double(0) { false
+    })
+}
+
+pub fn ipv6_ok(inside: String) -> bool {
+    let hex_group = |group: &String| -> bool {
+        group.len() >= 1
+            && group.len() <= 4
+            && group.bytes().all(|c| c.is_ascii_hexdigit())
+    };
+    let groups_of = |text: &String| -> Option<Vec<String>> {
+        if text == "" {
+            Some(vec![])
+        } else {
+            let parts: Vec<String> = text.split(':').map(|s| s.to_string()).collect();
+            if parts.iter().all(|part| hex_group(part)) {
+                Some(parts)
             } else {
-              match (groups_of(left), groups_of(right)) {
-                (Some(left), Some(right)) => {
-                  list::length(left) + list::length(right) <= 7
-              } _ => { false } } } } })
-  } } }
-  let port_ok = |__arg| match __arg {
-      None | Some("") => { true
-    } Some(digits) => {
-        string::for_all((|c| c >= '0' && c <= '9'), digits)
-        && {
-          fn drop<Arg0>(i: Arg0){
-            if i < string::length(digits) && digits[i] == '0' {
-              drop(i + 1)
-            } else { string::sub(digits, i, string::length(digits) - i) }
-          }
-          let stripped = drop(0);
-          stripped == ""
-          || (string::length(stripped) <= 5
-              && int_of_string(stripped) <= 65535)
+                None
+            }
         }
-  } };
-  fn authority_ok<Arg0, Arg1>(kind: Arg0, authority: Arg1){
-    let host_port =
-      match string::rindex_opt(authority, '@') {
-        Some(at) => {
-          string::sub(authority, (at + 1),
-            ((string::length(authority) - at - 1)))
-      } None => { authority
-    } };
-    let bracketed = string::starts_with("[", host_port);
-    let (host, port) =
-      if bracketed {
-        match string::index_opt(host_port, ']') {
-          Some(close) => {
-            let host = string::sub(host_port, 0, (close + 1));
-            let tail =
-              string::sub(host_port, (close + 1),
-                ((string::length(host_port) - close - 1)))
-            ;
-            if tail == "" { (host, None)
-            } else if string::starts_with(":", tail) {
-              (host, Some((string::sub(tail, 1, ((string::length(tail) - 1))))))
-            } else { (host, Some(tail))
-        } } None => { (host_port, Some("invalid"))
-      } } } else {
-        match string::rindex_opt(host_port, ':') {
-          Some(colon) => {
-            (string::sub(host_port, 0, colon),
-              Some(
-                (string::sub(host_port, (colon + 1),
-                   ((string::length(host_port) - colon - 1))))))
-        } None => { (host_port, None)
-    } } };
-    let port_ok =
-      match kind {
-        UrlKind::File => { port == None
-      } UrlKind::Special | UrlKind::Opaque => { port_ok(port)
-    } };
-    let host_ok =
-      if bracketed {
-        string::length(host) >= 2
-        && host[string::length(host) - 1] == ']'
-        && ipv6_ok((string::sub(host, 1, ((string::length(host) - 2)))))
-      } else {
-        let forbidden =
-          string::exists(
-            (|c|
-              c <= ' '
-              || list::mem(c,
-                   vec!['<', '>', '^', '`', '{', '|', '}', '[', ']', '\\'])),
-            host)
-        ;
-        match kind {
-          UrlKind::Special => { host != "" && !forbidden && domain_ok(host) }
-          UrlKind::File => { host == "" || (!forbidden && domain_ok(host)) }
-          UrlKind::Opaque => { !forbidden }
+    };
+    // an embedded dotted quad counts as two groups
+    let inside: Option<String> = if !inside.contains('.') {
+        Some(inside)
+    } else {
+        match inside.rfind(':') {
+            None => None,
+            Some(colon) => {
+                let quad = inside[colon + 1..].to_string();
+                let piece = |part: &String| -> bool {
+                    if part == "" || !part.bytes().all(|c| c.is_ascii_digit()) {
+                        return false;
+                    }
+                    let stripped = part.trim_start_matches('0');
+                    stripped == ""
+                        || (stripped.len() <= 3 && stripped.parse::<i64>().unwrap_or(999) <= 255)
+                };
+                let pieces: Vec<String> = quad.split('.').map(|s| s.to_string()).collect();
+                if pieces.len() == 4 && pieces.iter().all(|part| piece(part)) {
+                    Some(format!("{}:0:0", &inside[..colon]))
+                } else {
+                    None
+                }
+            }
         }
-      };
-    host_ok && port_ok
-  }
-  fn authority_of<Arg0, Arg1, Arg2>(rest: Arg0, start: Arg1, stop_chars: Arg2){
-    fn stop<Arg0>(i: Arg0){
-      if i < string::length(rest) && !list::mem(rest[i], stop_chars) {
-        stop(i + 1)
-      } else { i }
+    };
+    let inside = match inside {
+        None => return false,
+        Some(inside) => inside,
+    };
+    match inside.find("::") {
+        None => match groups_of(&inside) {
+            Some(groups) => groups.len() == 8,
+            None => false,
+        },
+        Some(index) => {
+            let left = inside[..index].to_string();
+            let right = inside[index + 2..].to_string();
+            if right.contains("::") {
+                return false;
+            }
+            match (groups_of(&left), groups_of(&right)) {
+                (Some(left), Some(right)) => left.len() + right.len() <= 7,
+                _ => false,
+            }
+        }
     }
-    string::sub(rest, start, stop(start) - start)
-  }
-  match scheme_end(0) {
-    Some(index) if index > 0 => {
-      let scheme =
-        string::lowercase_ascii((string::sub(normalized, 0, index)))
-      ;
-      let rest = string::sub(normalized, (index + 1), ((len - index - 1)));
-      if list::mem(scheme, vec!["http", "https", "ws", "wss", "ftp"]) {
-        fn skip_slashes<Arg0>(i: Arg0){
-          if i < string::length(rest) && (rest[i] == '/' || rest[i] == '\\')
-          { skip_slashes((i + 1))
-          } else { i
-        } }
-        authority_ok(UrlKind::Special,
-          (authority_of(rest, (skip_slashes(0)), vec!['/', '\\', '?', '#'])))
-      } else if scheme == "file" {
-        fn slash<Arg0>(c: Arg0){ c == '/' || c == '\\' }
-        if
-          string::length(rest) >= 2 && slash(rest[0]) && slash(rest[1])
-        {
-          authority_ok(UrlKind::File,
-            (authority_of(rest, 2, vec!['/', '\\', '?', '#'])))
-        } else { true
-      } else if string::starts_with("//", rest) {
-        authority_ok(UrlKind::Opaque, (authority_of(rest, 2, vec!['/', '?', '#'])))
-      } else { true
-  } } } _ => { false } }
+}
+
+pub fn port_ok(port: Option<String>) -> bool {
+    match port {
+        None => true,
+        Some(digits) if digits == "" => true,
+        Some(digits) => {
+            if !digits.bytes().all(|c| c.is_ascii_digit()) {
+                return false;
+            }
+            let stripped = digits.trim_start_matches('0');
+            stripped == ""
+                || (stripped.len() <= 5 && stripped.parse::<i64>().unwrap_or(99999) <= 65535)
+        }
+    }
+}
+
+// kind: 0 special, 1 file, 2 opaque
+pub fn authority_ok(kind: i64, authority: String) -> bool {
+    let host_port = match authority.rfind('@') {
+        Some(at) => authority[at + 1..].to_string(),
+        None => authority,
+    };
+    let bracketed = host_port.starts_with('[');
+    let (host, port): (String, Option<String>) = if bracketed {
+        match host_port.find(']') {
+            Some(close) => {
+                let host = host_port[..close + 1].to_string();
+                let tail = host_port[close + 1..].to_string();
+                if tail == "" {
+                    (host, None)
+                } else if tail.starts_with(':') {
+                    (host, Some(tail[1..].to_string()))
+                } else {
+                    (host, Some(tail))
+                }
+            }
+            None => (host_port.clone(), Some("invalid".to_string())),
+        }
+    } else {
+        match host_port.rfind(':') {
+            Some(colon) => (
+                host_port[..colon].to_string(),
+                Some(host_port[colon + 1..].to_string()),
+            ),
+            None => (host_port.clone(), None),
+        }
+    };
+    let port_ok = if kind == 1 {
+        port.is_none()
+    } else {
+        port_ok(port)
+    };
+    let host_ok = if bracketed {
+        host.len() >= 2
+            && host.ends_with(']')
+            && ipv6_ok(host[1..host.len() - 1].to_string())
+    } else {
+        let forbidden = host.bytes().any(|c| {
+            c <= b' '
+                || [b'<', b'>', b'^', b'`', b'{', b'|', b'}', b'[', b']', b'\\'].contains(&c)
+        });
+        match kind {
+            0 => host != "" && !forbidden && domain_ok(host),
+            1 => host == "" || (!forbidden && domain_ok(host)),
+            _ => !forbidden,
+        }
+    };
+    host_ok && port_ok
 }
 
 // api-types js.rs parse_url (deviation A10-ascii-hosts): a
@@ -346,305 +348,441 @@ pub fn form_valid_url_shape<Arg0>(value: Arg0){
 // WHATWG parse, with its own message naming the raw input; the
 // userinfo is not part of the host, the port is. Non-special
 // schemes keep their opaque rest, non-ASCII included.
-pub fn form_url_non_ascii_host<Arg0>(value: Arg0){
-  let normalized = {
-    let len = string::length(value);
-    fn first<Arg0>(i: Arg0){
-      if i < len && value[i] <= ' ' { first(i + 1) } else { i }
-    }
-    fn last<Arg0>(i: Arg0){
-      if i > 0 && value[i - 1] <= ' ' { last(i - 1) } else { i }
-    }
-    let lo = first(0);
-    let hi = last(len);
-    if lo >= hi { "" }
-    else {
-      string::sub(value, lo, hi - lo)
-      |> string::to_seq
-      |> seq::filter((|c| c != '\t' && c != '\n' && c != '\r'))
-      |> string::of_seq
-    }
-  };
-  match string::index_opt(normalized, ':') {
-    None => { false
-  } Some(colon) => { (
-      let scheme =
-        string::lowercase_ascii((string::sub(normalized, 0, colon)))
-      ;
-      let rest =
-        string::sub(normalized, (colon + 1),
-          ((string::length(normalized) - colon - 1)))
-      ;
-      fn slash<Arg0>(c: Arg0){ c == '/' || c == '\\' }
-      let authority_source =
-        if list::mem(scheme, vec!["http", "https", "ws", "wss", "ftp"])
-        {
-          fn skip<Arg0>(i: Arg0){
-            if i < string::length(rest) && slash(rest[i]) { skip((i + 1))
-            } else { i
-          } }
-          let start = skip(0);
-          Some((string::sub(rest, start, ((string::length(rest) - start)))))
-        } else if
-          scheme == "file" && string::length(rest) >= 2 && slash(rest[0])
-          && slash(rest[1])
-        { Some((string::sub(rest, 2, ((string::length(rest) - 2)))))
-        } else { None
-      };
-      match authority_source {
-        None => { false
-      } Some(source) => {
-          let authority = {
-            fn stop<Arg0>(i: Arg0){
-              if i < string::length(source)
-                && !(slash(source[i]) || source[i] == '?' || source[i] == '#')
-              {
-                stop(i + 1)
-              } else { i }
+pub fn form_url_non_ascii_host(value: String) -> bool {
+    let normalized = url_normalized(value);
+    let colon = match normalized.find(':') {
+        None => return false,
+        Some(colon) => colon,
+    };
+    let scheme = normalized[..colon].to_ascii_lowercase();
+    let rest = normalized[colon + 1..].to_string();
+    let slash = |c: u8| c == b'/' || c == b'\\';
+    let authority_source: Option<String> =
+        if ["http", "https", "ws", "wss", "ftp"].contains(&scheme.as_str()) {
+            let mut start = 0usize;
+            while start < rest.len() && slash(rest.as_bytes()[start]) {
+                start += 1;
             }
-            string::sub(source, 0, stop(0))
-          };
-          let host_port =
-            match string::rindex_opt(authority, '@') {
-              Some(at) => {
-                string::sub(authority, at + 1,
-                  string::length(authority) - at - 1)
-              }
-              None => { authority }
-            };
-          fn hex_digit<Arg0>(c: Arg0){
-            if c >= '0' && c <= '9' { Some(char::code(c) - char::code('0')) }
-            else if c >= 'a' && c <= 'f' {
-              Some(char::code(c) - char::code('a') + 10)
-            } else if c >= 'A' && c <= 'F' {
-              Some(char::code(c) - char::code('A') + 10)
-            } else { None }
-          }
-          fn decodes_ascii<Arg0>(i: Arg0){
-            if i >= string::length(host_port) { true }
-            else if char::code(host_port[i]) >= 0x80 { false }
-            else if host_port[i] == '%' && i + 2 < string::length(host_port) {
-              match (hex_digit(host_port[i + 1]), hex_digit(host_port[i + 2])) {
-                (Some(hi), Some(lo)) => {
-                  hi * 16 + lo < 0x80 && decodes_ascii(i + 1)
-                }
-                _ => { decodes_ascii(i + 1) }
-              }
-            } else { decodes_ascii(i + 1) }
-          }
-          !decodes_ascii(0)
-        }
-      }
+            Some(rest[start..].to_string())
+        } else if scheme == "file"
+            && rest.len() >= 2
+            && slash(rest.as_bytes()[0])
+            && slash(rest.as_bytes()[1])
+        {
+            Some(rest[2..].to_string())
+        } else {
+            None
+        };
+    let source = match authority_source {
+        None => return false,
+        Some(source) => source,
+    };
+    let mut stop = 0usize;
+    while stop < source.len()
+        && !(slash(source.as_bytes()[stop])
+            || source.as_bytes()[stop] == b'?'
+            || source.as_bytes()[stop] == b'#')
+    {
+        stop += 1;
     }
-  }
+    let authority = source[..stop].to_string();
+    let host_port = match authority.rfind('@') {
+        Some(at) => authority[at + 1..].to_string(),
+        None => authority,
+    };
+    let hex_digit = |c: u8| -> Option<i64> {
+        if c.is_ascii_digit() {
+            Some((c - b'0') as i64)
+        } else if (b'a'..=b'f').contains(&c) {
+            Some((c - b'a' + 10) as i64)
+        } else if (b'A'..=b'F').contains(&c) {
+            Some((c - b'A' + 10) as i64)
+        } else {
+            None
+        }
+    };
+    let bytes = host_port.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] >= 0x80 {
+            return true;
+        }
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_digit(bytes[i + 1]), hex_digit(bytes[i + 2])) {
+                if hi * 16 + lo >= 0x80 {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
 }
+
 // ui/form.rs validate, uri arm: the non-ASCII-host error text
 // verbatim, else "Expected a URL"; [None] when valid.
-pub fn form_url_error<Arg0>(value: Arg0){
-  if form_url_non_ascii_host(value) {
-  Some(
-    (value
-     + ": a host name must be ASCII; write an international name \
-          in its punycode (xn--) form"
-                                    ))
-  } else if form_valid_url_shape(value) { None
-  } else { Some("Expected a URL") }
+pub fn form_url_error(value: String) -> Option<String> {
+    if form_url_non_ascii_host(value.clone()) {
+        Some(format!(
+            "{}: a host name must be ASCII; write an international name in its punycode (xn--) form",
+            value
+        ))
+    } else if form_valid_url_shape(value) {
+        None
+    } else {
+        Some("Expected a URL".to_string())
+    }
 }
 
-pub fn form_valid_url<Arg0>(value: Arg0){
-  form_url_error(value) == None
+pub fn form_valid_url(value: String) -> bool {
+    form_url_error(value).is_none()
 }
 
-pub fn form_valid_date_time<Arg0>(value: Arg0){
-  enum Field {
+#[derive(Clone, Copy, Drop)]
+pub enum DtField {
+    Lit(u8),
+    Space,
+    Frac,
     Year,
     Month,
     Day,
     Hour,
     Minute,
     Second,
-    Lit(char),
-    Space,
-    Frac,
-  }
-  let len = string::length(value);
-  fn digit<Arg0>(i: Arg0){ i < len && value[i] >= '0' && value[i] <= '9' }
-  fn pattern_ws<Arg0>(cp: Arg0){
-    (cp >= 0x09 && cp <= 0x0d)
-    || cp == 0x20 || cp == 0x85 || cp == 0x200e || cp == 0x200f
-    || cp == 0x2028 || cp == 0x2029
-  }
-  fn trim_ws<Arg0>(i: Arg0){
-    if i >= len { i
-    } else {
-      let (cp, step) = crate::tui_util::decode(value, i);
-      if pattern_ws(cp) { trim_ws((i + step)) } else { i
-  } } }
-// util/time.rs number(): at least [min], at most [max] ASCII
-// digits, the i64 accumulation checked
-  fn number<Arg0, Arg1, Arg2>(i: Arg0, min: Arg1, max: Arg2){
-    fn go<Arg0, Arg1, Arg2>(j: Arg0, count: Arg1, acc: Arg2){
-      if count < max && digit(j) {
-        let d = int64::of_int(char::code(value[j]) - 48);
-        if acc > int64::div(int64::sub(int64::max_int, d), 10L) { None }
-        else { go(j + 1, count + 1, int64::add(int64::mul(acc, 10L), d)) }
-      } else if count >= min { Some((j, acc)) }
-      else { None }
-    }
-    go(i, 0, 0L)
-  }
-// Date::new: the chrono year range and the month's last day
-  fn valid_ymd<Arg0, Arg1, Arg2>(year: Arg0, month: Arg1, day: Arg2){
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let last =
-      match month {
-        2 => { if leap { 29 } else { 28
-      } } 4 | 6 | 9 | 11 => { 30
-      } 1 | 3 | 5 | 7 | 8 | 10 | 12 => { 31
-      } _ => { 0
-    } };
-    year >= - 262143 && year <= 262142 && day >= 1 && day <= last
-  }
-// fields() over a format of numeric fields, literals, the
-// trimming space literal and the optional %.f fraction
-  fn fields<Arg0>(format: Arg0){
-    fn go<Arg0, Arg1, Arg2, Arg3, Arg4>(i: Arg0, year: Arg1, month: Arg2, day: Arg3, __arg: Arg4){
-      match __arg {
-        [] => { i == len && valid_ymd(year, month, day) }
-        _ => {
-          let field = list::hd(__arg);
-          let rest = list::tl(__arg);
-          match field {
-            Field::Lit(c) => {
-              i < len && value[i] == c && go(i + 1, year, month, day, rest)
-            }
-            Field::Space => { go(trim_ws(i), year, month, day, rest) }
-            Field::Frac => {
-              // nanosecond(): a digit, then any number more
-              if i < len && value[i] == '.' {
-                fn digits<Arg0>(j: Arg0){ if digit(j) { digits(j + 1) } else { j } }
-                let j = digits(i + 1);
-                j > i + 1 && go(j, year, month, day, rest)
-              } else { go(i, year, month, day, rest) }
-            }
-            Field::Year => {
-              let i = trim_ws(i);
-              let signed =
-                if i < len && value[i] == '-' { Some((i + 1, -1L)) }
-                else if i < len && value[i] == '+' { Some((i + 1, 1L)) }
-                else { None };
-              match signed {
-                Some((start, sign)) => {
-                  match number(start, 1, max_int) {
-                    Some((j, v)) => {
-                      let v = int64::mul(sign, v);
-                      v >= -2147483648L && v <= 2147483647L
-                      && go(j, int64::to_int(v), month, day, rest)
-                    }
-                    None => { false }
-                  }
-                }
-                None => {
-                  match number(i, 1, 4) {
-                    Some((j, v)) => { go(j, int64::to_int(v), month, day, rest) }
-                    None => { false }
-                  }
-                }
-              }
-            }
-            Field::Month | Field::Day | Field::Hour | Field::Minute
-            | Field::Second => {
-              let (lo, hi) =
-                match field {
-                  Field::Month => { (1, 12) }
-                  Field::Day => { (1, 31) }
-                  Field::Hour => { (0, 23) }
-                  Field::Minute => { (0, 59) }
-                  _ => { (0, 60) }
-                };
-              match number(trim_ws(i), 1, 2) {
-                Some((j, v)) => {
-                  let v = int64::to_int(v);
-                  v >= lo && v <= hi
-                  && go(j, year,
-                       if field == Field::Month { v } else { month },
-                       if field == Field::Day { v } else { day },
-                       rest)
-                }
-                None => { false }
-              }
-            }
-          }
-        }
-      }
-    }
-    go(0, 0, 0, 0, format)
-  }
-  let date = vec![Field::Year, Field::Lit('-'), Field::Month, Field::Lit('-'), Field::Day];
-  let rfc3339 = {
-    fn fixed<Arg0, Arg1>(i: Arg0, n: Arg1){
-      match number(i, n, n) {
-        Some((_, v)) => { Some(int64::to_int(v)) }
-        None => { None }
-      }
-    }
-    len >= 19
-    && list::mem(value[10], vec!['T', 't', ' '])
-    && value[4] == '-' && value[7] == '-' && value[13] == ':'
-    && value[16] == ':'
-    && match (fixed(0, 4), fixed(5, 2), fixed(8, 2), fixed(11, 2),
-              fixed(14, 2), fixed(17, 2)) {
-      (Some(year), Some(month), Some(day), Some(hour), Some(minute),
-       Some(second))
-        if valid_ymd(year, month, day) && hour <= 23 && minute <= 59
-           && second <= 60 => {
-        let rest =
-          if 19 < len && value[19] == '.' {
-            fn digits<Arg0>(j: Arg0){ if digit(j) { digits(j + 1) } else { j } }
-            let j = digits(20);
-            if j > 20 { Some(j) } else { None }
-          } else { Some(19) };
-        match rest {
-          None => { false }
-          Some(i) => {
-            if i + 1 == len && (value[i] == 'Z' || value[i] == 'z') {
-              true
+}
+
+pub fn form_valid_date_time(value: String) -> bool {
+    // ui/form.rs date_time(): parse_rfc3339, else the chrono-style
+    // "%Y-%m-%dT%H:%M:%S%.f" / "%Y-%m-%dT%H:%M" /
+    // "%Y-%m-%d %H:%M:%S" / bare "%Y-%m-%d" of util/time.rs
+    // fields(). That parser trims Pattern_White_Space before
+    // every number, takes 1-2 digits per field (the year 1-4,
+    // or signed with any length), bounds second at 60 (a leap
+    // second counts), and the space literal trims any amount,
+    // none included; a fraction point needs a digit after it.
+    // The RFC 3339 arm is strict-width and is the only zoned
+    // shape (Z/z or +-HH:MM, a U+2212 minus counts, offset
+    // hours below 24), so "2026-01-01T12:00Z",
+    // "2026-01-01 12:00" and a "-0530" offset do not validate,
+    // while "2026-1-1", "2026-01-01T1:2" and ":60" do.
+    let len = value.len();
+    let digit = |i: usize| i < len && value.as_bytes()[i].is_ascii_digit();
+    let pattern_ws = |cp: i64| {
+        (0x09..=0x0d).contains(&cp)
+            || cp == 0x20
+            || cp == 0x85
+            || cp == 0x200e
+            || cp == 0x200f
+            || cp == 0x2028
+            || cp == 0x2029
+    };
+    let trim_ws = |mut i: usize| -> usize {
+        while i < len {
+            let (cp, step) = crate::tui_util::decode(value.clone(), i as i64);
+            if pattern_ws(cp) {
+                i += step as usize;
             } else {
-              let start =
-                if i < len && (value[i] == '+' || value[i] == '-') {
-                  Some(i + 1)
-                } else if i + 2 < len
-                  && char::code(value[i]) == 0xe2
-                  && char::code(value[i + 1]) == 0x88
-                  && char::code(value[i + 2]) == 0x92
-                { Some(i + 3) }
-                else { None };
-              match start {
-                Some(start) => {
-                  start + 5 == len
-                  && value[start + 2] == ':'
-                  && digit(start) && digit(start + 1)
-                  && digit(start + 3) && digit(start + 4)
-                  && value[start + 3] <= '5'
-                  && (char::code(value[start]) - 48) * 10
-                     + char::code(value[start + 1]) - 48
-                     < 24
-                }
-                None => { false }
-              }
+                break;
             }
-          }
         }
-      }
-      _ => { false }
+        i
+    };
+    // util/time.rs number(): at least [min], at most [max] ASCII
+    // digits, the i64 accumulation checked
+    let number = |i: usize, min: i64, max: i64| -> Option<(usize, i64)> {
+        let mut j = i;
+        let mut count = 0i64;
+        let mut acc = 0i64;
+        while count < max && digit(j) {
+            let d = (value.as_bytes()[j] - b'0') as i64;
+            if acc > (i64::MAX - d) / 10 {
+                return None;
+            }
+            acc = acc * 10 + d;
+            j += 1;
+            count += 1;
+        }
+        if count >= min {
+            Some((j, acc))
+        } else {
+            None
+        }
+    };
+    // Date::new: the chrono year range and the month's last day
+    let valid_ymd = |year: i64, month: i64, day: i64| -> bool {
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let last = match month {
+            2 => {
+                if leap {
+                    29
+                } else {
+                    28
+                }
+            }
+            4 | 6 | 9 | 11 => 30,
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            _ => 0,
+        };
+        year >= -262143 && year <= 262142 && day >= 1 && day <= last
+    };
+    let fields = |format: Vec<DtField>| -> bool {
+        dt_fields(&value, &digit, &trim_ws, &number, &valid_ymd, 0, 0, 0, 0, &format)
+    };
+    let date = vec![
+        DtField::Year,
+        DtField::Lit(b'-'),
+        DtField::Month,
+        DtField::Lit(b'-'),
+        DtField::Day,
+    ];
+    let rfc3339 = {
+        let fixed = |i: usize, n: i64| -> Option<i64> {
+            number(i, n, n).map(|(_, v)| v)
+        };
+        len >= 19
+            && [b'T', b't', b' '].contains(&value.as_bytes()[10])
+            && value.as_bytes()[4] == b'-'
+            && value.as_bytes()[7] == b'-'
+            && value.as_bytes()[13] == b':'
+            && value.as_bytes()[16] == b':'
+            && match (
+                fixed(0, 4),
+                fixed(5, 2),
+                fixed(8, 2),
+                fixed(11, 2),
+                fixed(14, 2),
+                fixed(17, 2),
+            ) {
+                (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second))
+                    if valid_ymd(year, month, day)
+                        && hour <= 23
+                        && minute <= 59
+                        && second <= 60 =>
+                {
+                    let rest = if 19 < len && value.as_bytes()[19] == b'.' {
+                        let mut j = 20usize;
+                        while digit(j) {
+                            j += 1;
+                        }
+                        if j > 20 {
+                            Some(j)
+                        } else {
+                            None
+                        }
+                    } else {
+                        Some(19)
+                    };
+                    match rest {
+                        None => false,
+                        Some(i) => {
+                            if i + 1 == len
+                                && (value.as_bytes()[i] == b'Z' || value.as_bytes()[i] == b'z')
+                            {
+                                true
+                            } else {
+                                let start = if i < len
+                                    && (value.as_bytes()[i] == b'+'
+                                        || value.as_bytes()[i] == b'-')
+                                {
+                                    Some(i + 1)
+                                } else if i + 2 < len
+                                    && value.as_bytes()[i] == 0xe2
+                                    && value.as_bytes()[i + 1] == 0x88
+                                    && value.as_bytes()[i + 2] == 0x92
+                                {
+                                    Some(i + 3)
+                                } else {
+                                    None
+                                };
+                                match start {
+                                    Some(start) => {
+                                        start + 5 == len
+                                            && value.as_bytes()[start + 2] == b':'
+                                            && digit(start)
+                                            && digit(start + 1)
+                                            && digit(start + 3)
+                                            && digit(start + 4)
+                                            && value.as_bytes()[start + 3] <= b'5'
+                                            && ((value.as_bytes()[start] - b'0') as i64 * 10
+                                                + (value.as_bytes()[start + 1] - b'0') as i64)
+                                                < 24
+                                    }
+                                    None => false,
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => false,
+            }
+    };
+    rfc3339
+        || fields(
+            [
+                date.clone(),
+                vec![
+                    DtField::Lit(b'T'),
+                    DtField::Hour,
+                    DtField::Lit(b':'),
+                    DtField::Minute,
+                    DtField::Lit(b':'),
+                    DtField::Second,
+                    DtField::Frac,
+                ],
+            ]
+            .concat(),
+        )
+        || fields(
+            [
+                date.clone(),
+                vec![
+                    DtField::Lit(b'T'),
+                    DtField::Hour,
+                    DtField::Lit(b':'),
+                    DtField::Minute,
+                ],
+            ]
+            .concat(),
+        )
+        || fields(
+            [
+                date.clone(),
+                vec![
+                    DtField::Space,
+                    DtField::Hour,
+                    DtField::Lit(b':'),
+                    DtField::Minute,
+                    DtField::Lit(b':'),
+                    DtField::Second,
+                ],
+            ]
+            .concat(),
+        )
+        || fields(date)
+}
+
+pub fn dt_fields(
+    value: &String,
+    digit: &dyn Fn(usize) -> bool,
+    trim_ws: &dyn Fn(usize) -> usize,
+    number: &dyn Fn(usize, i64, i64) -> Option<(usize, i64)>,
+    valid_ymd: &dyn Fn(i64, i64, i64) -> bool,
+    i: usize,
+    year: i64,
+    month: i64,
+    day: i64,
+    format: &[DtField],
+) -> bool {
+    let len = value.len();
+    if format.is_empty() {
+        return i == len && valid_ymd(year, month, day);
     }
-  };
-  rfc3339
-  || fields(
-       (date
-       + vec![Field::Lit('T'), Field::Hour, Field::Lit(':'), Field::Minute, Field::Lit(':'), Field::Second, Field::Frac]))
-  || fields((date + vec![Field::Lit('T'), Field::Hour, Field::Lit(':'), Field::Minute]))
-  || fields(
-       (date + vec![Field::Space, Field::Hour, Field::Lit(':'), Field::Minute, Field::Lit(':'), Field::Second]))
-  || fields(date)
+    let rest = &format[1..];
+    match format[0] {
+        DtField::Lit(c) => {
+            i < len
+                && value.as_bytes()[i] == c
+                && dt_fields(value, digit, trim_ws, number, valid_ymd, i + 1, year, month, day, rest)
+        }
+        DtField::Space => dt_fields(
+            value,
+            digit,
+            trim_ws,
+            number,
+            valid_ymd,
+            trim_ws(i),
+            year,
+            month,
+            day,
+            rest,
+        ),
+        DtField::Frac => {
+            // nanosecond(): a digit, then any number more
+            if i < len && value.as_bytes()[i] == b'.' {
+                let mut j = i + 1;
+                while digit(j) {
+                    j += 1;
+                }
+                j > i + 1
+                    && dt_fields(value, digit, trim_ws, number, valid_ymd, j, year, month, day, rest)
+            } else {
+                dt_fields(value, digit, trim_ws, number, valid_ymd, i, year, month, day, rest)
+            }
+        }
+        DtField::Year => {
+            let i = trim_ws(i);
+            let signed = if i < len && value.as_bytes()[i] == b'-' {
+                Some((i + 1, -1i64))
+            } else if i < len && value.as_bytes()[i] == b'+' {
+                Some((i + 1, 1i64))
+            } else {
+                None
+            };
+            match signed {
+                Some((start, sign)) => match number(start, 1, i64::MAX) {
+                    Some((j, v)) => {
+                        let v = sign * v;
+                        v >= -2147483648
+                            && v <= 2147483647
+                            && dt_fields(
+                                value,
+                                digit,
+                                trim_ws,
+                                number,
+                                valid_ymd,
+                                j,
+                                v,
+                                month,
+                                day,
+                                rest,
+                            )
+                    }
+                    None => false,
+                },
+                None => match number(i, 1, 4) {
+                    Some((j, v)) => dt_fields(
+                        value,
+                        digit,
+                        trim_ws,
+                        number,
+                        valid_ymd,
+                        j,
+                        v,
+                        month,
+                        day,
+                        rest,
+                    ),
+                    None => false,
+                },
+            }
+        }
+        field => {
+            let (lo, hi) = match field {
+                DtField::Month => (1, 12),
+                DtField::Day => (1, 31),
+                DtField::Hour => (0, 23),
+                DtField::Minute => (0, 59),
+                _ => (0, 60),
+            };
+            match number(trim_ws(i), 1, 2) {
+                Some((j, v)) => {
+                    v >= lo
+                        && v <= hi
+                        && dt_fields(
+                            value,
+                            digit,
+                            trim_ws,
+                            number,
+                            valid_ymd,
+                            j,
+                            year,
+                            if matches!(field, DtField::Month) { v } else { month },
+                            if matches!(field, DtField::Day) { v } else { day },
+                            rest,
+                        )
+                }
+                None => false,
+            }
+        }
+    }
 }

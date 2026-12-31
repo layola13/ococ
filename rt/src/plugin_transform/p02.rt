@@ -1,446 +1,855 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub struct SeedThunks {
-    pub agent_seed: RtAny,
-    pub command_seed: RtAny,
-    pub skill_seed: RtAny,
-    pub provider_seed: RtAny,
-    pub model_seed: RtAny,
+use super::*;
+use super::helpers::*;
+use std::rc::Rc;
+use std::cell::RefCell;
 
-}
-pub fn empty_seed_thunks() {
-  pub fn empty() { crate::json::Object [] }
-  { agent_seed = empty; command_seed = empty; skill_seed = empty;
-    provider_seed = empty; model_seed = empty }
+// ---------- State: group / batch / notify (core/src/state.ts) ----------
 
+// Synchronous transcription of core/state.ts. Effects become plain
+// thunks; Scope finalizers become the returned dispose function.
+pub mod state {
+    use super::*;
+    use std::rc::Rc;
+    use std::cell::RefCell;
 
-}
-pub struct DomainRegistry {
-    pub agents: super::p01::state::t<super::p01::AgentState, super::p01::AgentEditor>,
-    pub commands: super::p01::state::t<super::p01::CommandState, super::p01::CommandEditor>,
-    pub skills: super::p01::state::t<super::p01::SkillState, super::p01::SkillEditor>,
-    pub providers: super::p01::state::t<super::p01::ProviderState, super::p01::ProviderEditor>,
-    pub models: super::p01::state::t<super::p01::ModelState, RtAny>,
-    pub events: Vec<String>,
+    #[derive(Clone, Debug, PartialEq, Drop)]
+    pub struct Failure { pub state: String, pub cause: String }
 
-}
-pub fn agent_state_of_json(value: RtAny) {
-  let mut agents =
-    match field "agents" value {
-    Some (crate::json::Array(items)) => 
-        list::filter_map
-          (|agent|
-            option::map (|id| (id, Agent)) (string_field "id" agent))
-          items
-    Some (crate::json::Object(fields)) => fields
-    _ => []
-  { agents; default = string_field "default" value }
+    #[derive(Clone, Drop)]
+    pub struct Group {
+        pub inner: Rc<RefCell<GroupInner>>,
+    }
 
+    #[derive(Drop)]
+    pub struct GroupInner {
+        pub failed: bool,
+        pub registrations: Vec<GroupedRegistration>,
+        pub report: Rc<dyn Fn(Failure, Rc<dyn Fn() + Drop>) + Drop>,
+    }
 
+    #[derive(Clone, Drop)]
+    pub struct GroupedRegistration {
+        pub remove: Rc<dyn Fn() -> bool + Drop>,
+        pub notify: Rc<dyn Fn() + Drop>,
+        // The owning State, for per-domain notification dedupe.
+        pub owner: i64,
+    }
 
+    pub fn group(report: Rc<dyn Fn(Failure, Rc<dyn Fn() + Drop>) + Drop>)
+            -> Group {
+        Group { inner: Rc::new(RefCell::new(GroupInner {
+            failed: false, registrations: vec![], report })) }
+    }
 
-}}
-pub fn command_state_of_json() {
-    function
-  crate::json::Array(items) => 
-      list::filter_map
-        (|command|
-          option::map (|name| (name, Command)) (string_field "name" command))
-        items
-  crate::json::Object(fields) => fields
-  _ => []
+    pub fn group_failed(group: &Group) -> bool { group.inner.borrow().failed }
 
-
-}
-pub fn skill_state_of_json() {
-    function
-  crate::json::Array(items) => 
-      list::filter_map
-        (|skill|
-          option::map (|id| (id, Skill)) (string_field "id" skill))
-        items
-  crate::json::Object(fields) => fields
-  _ => []
-
-
-}
-pub fn provider_record_of_json(value: RtAny) {
-  match field "provider" value {
-  Some(provider) => 
-      let mut models = 
-        match field "models" value {
-        Some (crate::json::Array(items)) => index_models items
-        Some (crate::json::Object(fields)) => fields
-        _ => []
-      Some
-        {
-          provider;
-          models;
-          source_connection =
-            (match field "sourceConnection" value {
-            Some(crate::json::Null) | None => None
-            Some(other) => Some(other));
+    pub fn disable(group: &Group, failure: Failure) {
+        let (registrations, report) = {
+            let mut inner = group.inner.borrow_mut();
+            if inner.failed { return; }
+            inner.failed = true;
+            (inner.registrations.clone(), inner.report.clone())
+        };
+        let mut notifications: Vec<(i64, Rc<dyn Fn() + Drop>)> = vec![];
+        for registration in &registrations {
+            (registration.remove)();
+            if !notifications.iter().any(|(owner, _)| *owner == registration.owner) {
+                notifications.push((registration.owner,
+                    registration.notify.clone()));
+            }
         }
-  None => None
+        notifications.reverse();
+        report(failure, Rc::new(move || {
+            for (_, notify) in &notifications { notify(); }
+        }));
+    }
 
+    #[derive(Clone, Drop)]
+    pub struct Batch {
+        pub active: Rc<RefCell<bool>>,
+        pub shutdown: bool,
+        pub notifications: Rc<RefCell<Vec<(i64, Rc<dyn Fn() + Drop>)>>>,
+    }
 
+    thread_local! {
+        pub static CURRENT_BATCH: RefCell<Option<Batch>> =
+            RefCell::new(None);
+        pub static CURRENT_GROUP: RefCell<Option<Group>> =
+            RefCell::new(None);
+    }
 
-}}}}
-pub fn provider_state_of_json() {
-    function
-  crate::json::Array(items) => 
-      list::filter_map
-        (|item|
-          option::bind (provider_record_of_json item) (|record|
-              option::map
-                (|id| (id, Record))
-                (string_field "id" record.provider)))
-        items
-  crate::json::Object(fields) => 
-      list::filter_map
-        (|id, item|
-          option::map (|record| (id, Record)) (provider_record_of_json item))
-        fields
-  _ => []
+    pub fn with_group<R: Drop>(group: Group, run: Rc<dyn Fn() -> R + Drop>)
+            -> R {
+        let previous = CURRENT_GROUP.with(|cell| {
+            cell.borrow_mut().replace(group)
+        });
+        let result = std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| run()));
+        CURRENT_GROUP.with(|cell| { *cell.borrow_mut() = previous; });
+        match result {
+            Ok(value) => value,
+            Err(cause) => std::panic::resume_unwind(cause),
+        }
+    }
 
+    pub fn run_batch<R: Drop>(shutdown: bool,
+            run: Rc<dyn Fn() -> R + Drop>) -> R {
+        let join = CURRENT_BATCH.with(|cell| {
+            match &*cell.borrow() {
+                Some(batch) => *batch.active.borrow() && !shutdown,
+                None => false,
+            }
+        });
+        if join { return run(); }
+        let batch = Batch { active: Rc::new(RefCell::new(true)), shutdown,
+            notifications: Rc::new(RefCell::new(vec![])) };
+        let previous = CURRENT_BATCH.with(|cell| {
+            cell.borrow_mut().replace(batch.clone())
+        });
+        let exit = std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| run()));
+        CURRENT_BATCH.with(|cell| { *cell.borrow_mut() = previous; });
+        *batch.active.borrow_mut() = false;
+        let mut first_error: Option<Box<dyn std::any::Any + Send + Drop>> = None;
+        let mut notifications = batch.notifications.borrow().clone();
+        notifications.reverse();
+        for (_, notify) in notifications {
+            if let Err(cause) = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| notify())) {
+                if first_error.is_none() { first_error = Some(cause); }
+            }
+        }
+        match (exit, first_error) {
+            (Err(cause), _) => std::panic::resume_unwind(cause),
+            (Ok(_), Some(cause)) => std::panic::resume_unwind(cause),
+            (Ok(value), None) => value,
+        }
+    }
 
+    pub fn batch<R: Drop>(run: Rc<dyn Fn() -> R + Drop>) -> R {
+        run_batch(false, run)
+    }
+
+    pub fn shutdown<R: Drop>(run: Rc<dyn Fn() -> R + Drop>) -> R {
+        run_batch(true, run)
+    }
+
+    // State.changes: notify only when the serialized projection
+    // differs from the last notified value; first always runs.
+    pub fn changes<S: Clone + Drop + 'static>(
+            project: Rc<dyn Fn(S) -> crate::json::Json + Drop>,
+            notify: Rc<dyn Fn(S) + Drop>) -> Rc<dyn Fn(S) + Drop> {
+        let published: Rc<RefCell<Option<String>>> =
+            Rc::new(RefCell::new(None));
+        Rc::new(move |state: S| {
+            let next = crate::json::to_string(&project(state.clone()));
+            if published.borrow().as_ref() != Some(&next) {
+                *published.borrow_mut() = Some(next);
+                notify(state);
+            }
+        })
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct Transform<E: Drop + 'static> {
+        pub run: Rc<dyn Fn(E) + Drop>,
+        pub transform_group: Option<Group>,
+        pub id: i64,
+    }
+
+    #[derive(Drop)]
+    pub struct Inner<S: Drop + 'static, E: Drop + 'static> {
+        pub name: String,
+        pub initial: Rc<dyn Fn() -> S + Drop>,
+        pub editor: Rc<dyn Fn(S) -> E + Drop>,
+        pub notify_state: Option<Rc<dyn Fn(S) + Drop>>,
+        pub value: Option<S>,
+        pub transforms: Vec<Transform<E>>,
+        pub dirty: bool,
+        pub closed: bool,
+        pub version: i64,
+        pub notify_thunk: Option<Rc<dyn Fn() + Drop>>,
+        pub next_transform_id: i64,
+    }
+
+    #[derive(Clone, Drop)]
+    pub struct T<S: Drop + 'static, E: Drop + 'static> {
+        pub inner: Rc<RefCell<Inner<S, E>>>,
+        pub owner_id: i64,
+    }
+
+    static NEXT_OWNER: std::sync::Mutex<i64> = std::sync::Mutex::new(1);
+
+    pub fn create<S: Drop + 'static, E: Drop + 'static>(name: Option<String>,
+            initial: Rc<dyn Fn() -> S + Drop>,
+            editor: Rc<dyn Fn(S) -> E + Drop>,
+            notify: Option<Rc<dyn Fn(S) + Drop>>) -> T<S, E> {
+        let owner_id = {
+            let mut next = NEXT_OWNER.lock();
+            let id = *next;
+            *next += 1;
+            id
+        };
+        T { owner_id, inner: Rc::new(RefCell::new(Inner {
+            name: name.unwrap_or_else(|| "anonymous".to_string()),
+            initial, editor, notify_state: notify,
+            value: None, transforms: vec![], dirty: true, closed: false,
+            version: 0, notify_thunk: None, next_transform_id: 1,
+        })) }
+    }
+
+    pub fn invalidate<S: Drop + 'static, E: Drop + 'static>(state: &T<S, E>) {
+        let mut inner = state.inner.borrow_mut();
+        inner.dirty = true;
+        inner.version += 1;
+    }
+
+    pub fn revision<S: Drop + 'static, E: Drop + 'static>(state: &T<S, E>) -> i64 {
+        state.inner.borrow().version
+    }
+
+    pub fn get<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) -> S {
+        let (value, closed, dirty) = {
+            let inner = state.inner.borrow();
+            (inner.value.clone(), inner.closed, inner.dirty)
+        };
+        if let Some(value) = value {
+            if closed || !dirty { return value; }
+        } else if closed {
+            // closed before the first read: the pre-lazy value was
+            // the bare initial state, transforms never applied
+            let initial = state.inner.borrow().initial.clone();
+            let value = initial();
+            state.inner.borrow_mut().value = Some(value.clone());
+            return value;
+        }
+        let started = state.inner.borrow().version;
+        let (initial, editor_fn, transforms, name) = {
+            let inner = state.inner.borrow();
+            (inner.initial.clone(), inner.editor.clone(),
+             inner.transforms.clone(), inner.name.clone())
+        };
+        let next = initial();
+        let editor = editor_fn(next.clone());
+        for transform in &transforms {
+            let run = transform.run.clone();
+            let editor = editor.clone();
+            if let Err(cause) = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| run(editor))) {
+                match &transform.transform_group {
+                    None => std::panic::resume_unwind(cause),
+                    Some(group) => {
+                        let cause_text = cause.downcast_ref::<&str>()
+                            .map(|s| s.to_string())
+                            .or_else(|| cause.downcast_ref::<String>().cloned())
+                            .unwrap_or_else(|| "unknown".to_string());
+                        disable(group, Failure {
+                            state: name.clone(), cause: cause_text });
+                    }
+                }
+            }
+            if state.inner.borrow().version != started {
+                return get(state);
+            }
+        }
+        if state.inner.borrow().version != started {
+            return get(state);
+        }
+        let mut inner = state.inner.borrow_mut();
+        inner.value = Some(next.clone());
+        inner.dirty = false;
+        next
+    }
+
+    // One stable notify thunk per State, so a batch holds it once.
+    pub fn notify_thunk<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(
+            state: &T<S, E>) -> Rc<dyn Fn() + Drop> {
+        if let Some(thunk) = &state.inner.borrow().notify_thunk {
+            return thunk.clone();
+        }
+        let notify_state = state.inner.borrow().notify_state.clone();
+        let state_clone = state.clone();
+        let thunk: Rc<dyn Fn() + Drop> = match notify_state {
+            None => Rc::new(|| {}),
+            Some(notify) => Rc::new(move || {
+                if !state_clone.inner.borrow().closed {
+                    notify(get(&state_clone));
+                }
+            }),
+        };
+        state.inner.borrow_mut().notify_thunk = Some(thunk.clone());
+        thunk
+    }
+
+    pub fn changed<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) {
+        if state.inner.borrow().closed { return; }
+        invalidate(state);
+        let batch = CURRENT_BATCH.with(|cell| cell.borrow().clone());
+        match batch {
+            Some(batch) if *batch.active.borrow() => {
+                if batch.shutdown {
+                    state.inner.borrow_mut().closed = true;
+                } else {
+                    let notify = notify_thunk(state);
+                    let mut notifications = batch.notifications.borrow_mut();
+                    if !notifications.iter()
+                            .any(|(owner, _)| *owner == state.owner_id) {
+                        notifications.push((state.owner_id, notify));
+                    }
+                }
+            }
+            _ => notify_thunk(state)(),
+        }
+    }
+
+    pub fn transform<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>,
+            update: Rc<dyn Fn(E) + Drop>) -> Rc<dyn Fn() + Drop> {
+        let group = CURRENT_GROUP.with(|cell| cell.borrow().clone());
+        if let Some(group) = &group {
+            if group_failed(group) {
+                return Rc::new(|| {});
+            }
+        }
+        let entry_id = {
+            let mut inner = state.inner.borrow_mut();
+            let id = inner.next_transform_id;
+            inner.next_transform_id += 1;
+            id
+        };
+        let entry = Transform { run: update,
+            transform_group: group.clone(), id: entry_id };
+        let registration_ref: Rc<RefCell<Option<GroupedRegistration>>> =
+            Rc::new(RefCell::new(None));
+        let remove = {
+            let state = state.clone();
+            let group = group.clone();
+            let registration_ref = registration_ref.clone();
+            Rc::new(move || -> bool {
+                let exists = state.inner.borrow().transforms.iter()
+                    .any(|t| t.id == entry_id);
+                if !exists { return false; }
+                state.inner.borrow_mut().transforms
+                    .retain(|t| t.id != entry_id);
+                if let Some(group) = &group {
+                    let registered = registration_ref.borrow().clone();
+                    if let Some(registered) = registered {
+                        group.inner.borrow_mut().registrations.retain(|r| {
+                            !(r.owner == registered.owner
+                                && Rc::ptr_eq(&r.remove, &registered.remove))
+                        });
+                    }
+                }
+                invalidate(&state);
+                true
+            })
+        };
+        let notify = {
+            let state = state.clone();
+            Rc::new(move || changed(&state))
+        };
+        let registration = GroupedRegistration {
+            remove: remove.clone(), notify, owner: state.owner_id };
+        *registration_ref.borrow_mut() = Some(registration.clone());
+        state.inner.borrow_mut().transforms.push(entry);
+        if let Some(group) = &group {
+            group.inner.borrow_mut().registrations.push(registration);
+        }
+        changed(state);
+        let state = state.clone();
+        Rc::new(move || {
+            if remove() { changed(&state); }
+        })
+    }
+
+    pub fn reload<S: Clone + Drop + 'static, E: Clone + Drop + 'static>(state: &T<S, E>) {
+        changed(state);
+    }
 }
-pub fn model_state_of_json(providers: RtAny, value: RtAny) {
-  let mut models = 
-    match field "models" value {
-    Some (crate::json::Object(fields)) => 
-        list::map
-          (|provider_id, models|
-            ( provider_id,
-              match models {
-              crate::json::Array(items) => index_models items
-              crate::json::Object(fields) => fields
-              _ => [] ))
-          fields
-    _ => []
-  let mut default_model = 
-    match field "defaultModel" value {
-    Some(default) => (
-        match
-          (string_field "providerID" default, string_field "modelID" default)
-        { // RT-TODO: with
-        Some(provider_id), Some(model_id) => Some (provider_id, ModelId)
-        _ => None)
-    None => None
-  { models; default_model; providers }
 
-/* Editors mutate a ref cell so State rebuilds produce fresh state
-   values while earlier reads stay untouched. */
+// ---------- domain registries over State ----------
 
-
-}}}}}
-pub fn agent_editor_ref(cell: RtAny) {
-  let editor = |__arg0, get| { agent_editor *cell }
-  let sync = || { cell = get () }
-  {
-    agent_list = editor.agent_list;
-    agent_get = editor.agent_get;
-    agent_default = (|id| editor.agent_default id; sync ());
-    agent_update = (fun id update -> editor.agent_update id update; sync ());
-    agent_remove = (|id| editor.agent_remove id; sync ());
-  }
-
-
+#[derive(Clone, Drop)]
+pub struct SeedThunks {
+    pub agent_seed: Rc<dyn Fn() -> Json + Drop>,
+    pub command_seed: Rc<dyn Fn() -> Json + Drop>,
+    pub skill_seed: Rc<dyn Fn() -> Json + Drop>,
+    pub provider_seed: Rc<dyn Fn() -> Json + Drop>,
+    pub model_seed: Rc<dyn Fn() -> Json + Drop>,
 }
-pub fn command_editor_ref(cell: RtAny) {
-  let editor = |__arg0, get| { command_editor *cell }
-  { command_add = (|definition| editor.command_add definition; cell = get ()) }
 
-
+pub fn empty_seed_thunks() -> SeedThunks {
+    let empty: Rc<dyn Fn() -> Json + Drop> =
+        Rc::new(|| Json::Object(vec![]));
+    SeedThunks { agent_seed: empty.clone(), command_seed: empty.clone(),
+        skill_seed: empty.clone(), provider_seed: empty.clone(),
+        model_seed: empty }
 }
-pub fn skill_editor_ref(cell: RtAny) {
-  let editor = |__arg0, get| { skill_editor *cell }
-  let sync = || { cell = get () }
-  {
-    skill_list = editor.skill_list;
-    skill_get = editor.skill_get;
-    skill_add = (|skill| editor.skill_add skill; sync ());
-    skill_update = (fun id update -> editor.skill_update id update; sync ());
-    skill_remove = (|id| editor.skill_remove id; sync ());
-  }
 
+pub type AgentCell = Rc<RefCell<AgentState>>;
+pub type CommandCell = Rc<RefCell<CommandState>>;
+pub type SkillCell = Rc<RefCell<SkillState>>;
+pub type ProviderCell = Rc<RefCell<ProviderState>>;
+pub type ModelCell = Rc<RefCell<ModelState>>;
 
+#[derive(Clone, Drop)]
+pub struct DomainRegistry {
+    pub agents: state::T<AgentCell, AgentEditor>,
+    pub commands: state::T<CommandCell, CommandEditor>,
+    pub skills: state::T<SkillCell, SkillEditor>,
+    pub providers: state::T<ProviderCell, ProviderEditor>,
+    pub models: state::T<ModelCell, ModelEditor>,
+    pub events: Rc<RefCell<Vec<String>>>,
 }
-pub fn provider_editor_ref(cell: RtAny) {
-  let editor = |__arg0, get| { provider_editor *cell }
-  let sync = || { cell = get () }
-  {
-    provider_list = editor.provider_list;
-    provider_get = editor.provider_get;
-    provider_add = (|record| editor.provider_add record; sync ());
-    provider_update =
-      (fun id update -> editor.provider_update id update; sync ());
-    provider_remove = (|id| editor.provider_remove id; sync ());
-    provider_models_set =
-      (fun id models -> editor.provider_models_set id models; sync ());
-    provider_models_update =
-      (fun p m update -> editor.provider_models_update p m update; sync ());
-    provider_models_remove =
-      (fun p m -> editor.provider_models_remove p m; sync ());
-  }
 
-
+pub fn agent_state_of_json(value: &Json) -> AgentState {
+    let agents = match field("agents", value) {
+        Some(Json::Array(items)) => items.iter().filter_map(|agent| {
+            string_field("id", agent).map(|id| (id, agent.clone()))
+        }).collect(),
+        Some(Json::Object(fields)) => fields,
+        _ => vec![],
+    };
+    AgentState { agents, default: string_field("default", value) }
 }
-pub fn model_editor_ref(cell: RtAny) {
-  let editor = |__arg0, get| { model_editor *cell }
-  let sync = || { cell = get () }
-  {
-    model_list = editor.model_list;
-    model_get = editor.model_get;
-    model_update = (fun p m update -> editor.model_update p m update; sync ());
-    model_remove = (fun p m -> editor.model_remove p m; sync ());
-    model_default_get = editor.model_default_get;
-    model_default_set = (fun p m -> editor.model_default_set p m; sync ());
-    model_provider_list = editor.model_provider_list;
-    model_provider_get = editor.model_provider_get;
-  }
 
-/* Per-domain seed thunks: each domain parses its slice only on
-   first read (State initial is lazy), so a registry nobody reads
-   -- every plugin needs_state=false with empty transforms --
-   never builds or parses the whole-catalog seed. Parsed slices
-   are memoized; rebuilds share them exactly as the eager seed
-   did. */
-
+pub fn command_state_of_json(value: &Json) -> CommandState {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|command| {
+            string_field("name", command).map(|name| (name, command.clone()))
+        }).collect(),
+        Json::Object(fields) => fields.clone(),
+        _ => vec![],
+    }
 }
-pub fn create_registry_lazy(seed: Option<RtAny>) {
-    empty_seed_thunks) ?on_event () =
-  let mut events = ref [];
-  let publish = |event| {  };
-    events = *events /*RT-TODO: list append @*/ + [ event ];
-    option::iter (|on_event| on_event event) on_event
-  let mut agent_seed = lazy (agent_state_of_json (seed.agent_seed ()));
-  let mut command_seed = lazy (command_state_of_json (seed.command_seed ()));
-  let mut skill_seed = lazy (skill_state_of_json (seed.skill_seed ()));
-  let mut provider_seed = lazy (provider_state_of_json (seed.provider_seed ()));
-  let mut model_seed = 
-    lazy (model_state_of_json (lazy_mod::force provider_seed) (seed.model_seed ()))
-  {
-    agents =
-      state::create /*~*/name: "agent"
-        /*~*/initial: (|| ref (lazy_mod::force agent_seed))
-        /*~*/editor: agent_editor_ref
-        /*~*/notify: 
-          (state::changes
-             (|cell| crate::json::Array (agent_list_sorted *cell))
-             (|_| publish "agent.updated"))
-        ();
-    commands =
-      state::create /*~*/name: "command"
-        /*~*/initial: (|| ref (lazy_mod::force command_seed))
-        /*~*/editor: command_editor_ref
-        /*~*/notify: 
-          (state::changes
-             (|cell| crate::json::Array (list_::map snd *cell))
-             (|_| publish "command.updated"))
-        ();
-    skills =
-      state::create /*~*/name: "skill"
-        /*~*/initial: (|| ref (lazy_mod::force skill_seed))
-        /*~*/editor: skill_editor_ref
-        /*~*/notify: 
-          (state::changes
-             (|cell| crate::json::Array (list_::map snd *cell))
-             (|_| publish "skill.updated"))
-        ();
-    providers =
-      state::create /*~*/name: "provider"
-        /*~*/initial: (|| ref (lazy_mod::force provider_seed))
-        /*~*/editor: provider_editor_ref
-        /*~*/notify: (|_| publish "provider.updated")
-        ();
-    models =
-      state::create /*~*/name: "model"
-        /*~*/initial: (|| ref (lazy_mod::force model_seed))
-        /*~*/editor: model_editor_ref
-        /*~*/notify: (|_| publish "model.updated")
-        ();
-    events;
-  }
 
-
+pub fn skill_state_of_json(value: &Json) -> SkillState {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|skill| {
+            string_field("id", skill).map(|id| (id, skill.clone()))
+        }).collect(),
+        Json::Object(fields) => fields.clone(),
+        _ => vec![],
+    }
 }
-pub fn create_registry(seed: Option<RtAny>) {
-    crate::json::Object []) ?on_event () =
-  let seed_field = |name| {  };
-    option::value (field name seed) /*~*/default: (crate::json::Object [])
-  create_registry_lazy
-    /*~*/seed: 
-      {
-        agent_seed = (|| seed_field "agent");
-        command_seed = (|| seed_field "command");
-        skill_seed = (|| seed_field "skill");
-        provider_seed = (|| seed_field "provider");
-        model_seed = (|| seed_field "model");
-      }
-    ?on_event ()
 
-
+pub fn provider_record_of_json(value: &Json) -> Option<ProviderRecord> {
+    let provider = field("provider", value)?;
+    let models = match field("models", value) {
+        Some(Json::Array(items)) => index_models(items),
+        Some(Json::Object(fields)) => fields,
+        _ => vec![],
+    };
+    Some(ProviderRecord { provider, models,
+        source_connection: match field("sourceConnection", value) {
+            Some(Json::Null) | None => None,
+            Some(other) => Some(other),
+        } })
 }
-pub fn registry_agents(registry: RtAny) {
-    !(state::get registry.agents)
 
+pub fn provider_state_of_json(value: &Json) -> ProviderState {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|item| {
+            provider_record_of_json(item).and_then(|record| {
+                string_field("id", &record.provider).map(|id| (id, record))
+            })
+        }).collect(),
+        Json::Object(fields) => fields.iter().filter_map(|(id, item)| {
+            provider_record_of_json(item).map(|record| (id.clone(), record))
+        }).collect(),
+        _ => vec![],
+    }
 }
-pub fn registry_commands(registry: RtAny) {
-    !(state::get registry.commands)
 
+pub fn model_state_of_json(providers: ProviderState, value: &Json)
+        -> ModelState {
+    let models = match field("models", value) {
+        Some(Json::Object(fields)) => fields.iter().map(|(provider_id, models)| {
+            (provider_id.clone(), match models {
+                Json::Array(items) => index_models(items.clone()),
+                Json::Object(fields) => fields.clone(),
+                _ => vec![],
+            })
+        }).collect(),
+        _ => vec![],
+    };
+    let default_model = match field("defaultModel", value) {
+        Some(default) => match (string_field("providerID", &default),
+                string_field("modelID", &default)) {
+            (Some(provider_id), Some(model_id)) => Some((provider_id, model_id)),
+            _ => None,
+        },
+        None => None,
+    };
+    ModelState { models, default_model, providers }
 }
-pub fn registry_skills(registry: RtAny) {
-    !(state::get registry.skills)
 
+// Editors mutate a ref cell so State rebuilds produce fresh state
+// values while earlier reads stay untouched.
+pub fn agent_editor_ref(cell: AgentCell) -> AgentEditor {
+    let (editor, get) = agent_editor(cell.borrow().clone());
+    let sync = {
+        let (cell, get) = (cell.clone(), get.clone());
+        Rc::new(move || { *cell.borrow_mut() = get(); })
+    };
+    let (inner, sync1) = (editor.agent_default.clone(), sync.clone());
+    let agent_default = Rc::new(move |id| { inner(id); sync1(); });
+    let (inner, sync2) = (editor.agent_update.clone(), sync.clone());
+    let agent_update = Rc::new(move |id, update| { inner(id, update); sync2(); });
+    let (inner, sync3) = (editor.agent_remove.clone(), sync.clone());
+    let agent_remove = Rc::new(move |id| { inner(id); sync3(); });
+    AgentEditor { agent_list: editor.agent_list, agent_get: editor.agent_get,
+        agent_default, agent_update, agent_remove }
 }
-pub fn registry_providers(registry: RtAny) {
-    !(state::get registry.providers)
 
+pub fn command_editor_ref(cell: CommandCell) -> CommandEditor {
+    let (editor, get) = command_editor(cell.borrow().clone());
+    let inner = editor.command_add.clone();
+    CommandEditor { command_add: Rc::new(move |definition| {
+        inner(definition);
+        *cell.borrow_mut() = get();
+    }) }
 }
-pub fn registry_models(registry: RtAny) {
-    !(state::get registry.models)
 
+pub fn skill_editor_ref(cell: SkillCell) -> SkillEditor {
+    let (editor, get) = skill_editor(cell.borrow().clone());
+    let sync = {
+        let (cell, get) = (cell.clone(), get.clone());
+        Rc::new(move || { *cell.borrow_mut() = get(); })
+    };
+    let (inner, sync1) = (editor.skill_add.clone(), sync.clone());
+    let skill_add = Rc::new(move |skill| { inner(skill); sync1(); });
+    let (inner, sync2) = (editor.skill_update.clone(), sync.clone());
+    let skill_update = Rc::new(move |id, update| { inner(id, update); sync2(); });
+    let (inner, sync3) = (editor.skill_remove.clone(), sync.clone());
+    let skill_remove = Rc::new(move |id| { inner(id); sync3(); });
+    SkillEditor { skill_list: editor.skill_list, skill_get: editor.skill_get,
+        skill_add, skill_update, skill_remove }
 }
-pub fn registry_events(registry: RtAny) {
-    !(registry.events)
 
-/* Seed shape plugin_js load expects (record.seed): agent
-   {agents:{id:agent},default}, command {name:info}, provider
-   {id:{provider,models:{id:model},sourceConnection}}, model
-   {models:{providerID:{id:model}},defaultModel,providers}. */
-
+pub fn provider_editor_ref(cell: ProviderCell) -> ProviderEditor {
+    let (editor, get) = provider_editor(cell.borrow().clone());
+    let sync = {
+        let (cell, get) = (cell.clone(), get.clone());
+        Rc::new(move || { *cell.borrow_mut() = get(); })
+    };
+    macro_rules! wrap {
+        ($field:ident, $sync:expr) => {{
+            let (inner, sync) = (editor.$field.clone(), $sync);
+            Rc::new(move |a| { inner(a); sync(); })
+        }};
+    }
+    let provider_add = wrap!(provider_add, sync.clone());
+    let provider_remove = wrap!(provider_remove, sync.clone());
+    let (inner, sync1) = (editor.provider_update.clone(), sync.clone());
+    let provider_update = Rc::new(move |id, update| { inner(id, update); sync1(); });
+    let (inner, sync2) = (editor.provider_models_set.clone(), sync.clone());
+    let provider_models_set = Rc::new(move |id, models| { inner(id, models); sync2(); });
+    let (inner, sync3) = (editor.provider_models_update.clone(), sync.clone());
+    let provider_models_update = Rc::new(move |p, m, update| { inner(p, m, update); sync3(); });
+    let (inner, sync4) = (editor.provider_models_remove.clone(), sync.clone());
+    let provider_models_remove = Rc::new(move |p, m| { inner(p, m); sync4(); });
+    ProviderEditor { provider_list: editor.provider_list,
+        provider_get: editor.provider_get, provider_add, provider_update,
+        provider_remove, provider_models_set, provider_models_update,
+        provider_models_remove }
 }
-pub fn registry_seed_json(registry: RtAny) {
-  let mut agents = registry_agents registry;
-  let mut providers = registry_providers registry;
-  let mut models = registry_models registry;
-  let provider_json = |__arg0| {  };
-    ( id,
-      crate::json::Object
-        ([
-           ("provider", record.provider);
-           ("models", crate::json::Object record.models);
-         ]
-        /*RT-TODO: list append @*/ +
-        match record.source_connection {
-        Some(connection) => [ ("sourceConnection", Connection) ]
-        None => []) )
-  crate::json::Object
-    [
-      ( "agent",
-        crate::json::Object
-          (("agents", crate::json::Object agents.agents)
-          /*RT-TODO: cons ::*/ ,
-          (match agents.default {
-           Some(default) => [ ("default", crate::json::String(default)) ]
-           None => [])) );
-      ("command", crate::json::Object (registry_commands registry));
-      ("skill", crate::json::Object (registry_skills registry));
-      ("provider", crate::json::Object (list_::map provider_json providers));
-      ( "model",
-        crate::json::Object
-          ([
-             ( "models",
-               crate::json::Object
-                 (list_::map
-                    (|id, models| (id, crate::json::Object(models)))
-                    models.models) );
-             ("providers", crate::json::Object (list_::map provider_json providers));
-           ]
-          /*RT-TODO: list append @*/ +
-          match models.default_model {
-          Some (provider_id, ModelId) => 
-              [
-                ( "defaultModel",
-                  crate::json::Object
-                    [
-                      ("providerID", crate::json::String(provider_id));
-                      ("modelID", crate::json::String(model_id));
-                    ] );
-              ]
-          None => []) );
-    ]
 
-/* Apply one plugin's transform snapshot (plugin_js loaded.transforms)
-   as a grouped registration per domain: the snapshot replaces the
-   seeded entries it names, exactly the editor operations the
-   plugin performed. A failure while replaying disables the group
-   (State.group) and reports through [report]; dispose removes the
-   plugin's contribution and rebuilds. */
+pub fn model_editor_ref(cell: ModelCell) -> ModelEditor {
+    let (editor, get) = model_editor(cell.borrow().clone());
+    let sync = {
+        let (cell, get) = (cell.clone(), get.clone());
+        Rc::new(move || { *cell.borrow_mut() = get(); })
+    };
+    let (inner, sync1) = (editor.model_update.clone(), sync.clone());
+    let model_update = Rc::new(move |p, m, update| { inner(p, m, update); sync1(); });
+    let (inner, sync2) = (editor.model_remove.clone(), sync.clone());
+    let model_remove = Rc::new(move |p, m| { inner(p, m); sync2(); });
+    let (inner, sync3) = (editor.model_default_set.clone(), sync.clone());
+    let model_default_set = Rc::new(move |p, m| { inner(p, m); sync3(); });
+    ModelEditor { model_list: editor.model_list, model_get: editor.model_get,
+        model_update, model_remove,
+        model_default_get: editor.model_default_get, model_default_set,
+        model_provider_list: editor.model_provider_list,
+        model_provider_get: editor.model_provider_get }
+}
 
+// Per-domain seed thunks: each domain parses its slice only on
+// first read (State initial is lazy), so a registry nobody reads
+// never builds or parses the whole-catalog seed.
+pub fn create_registry_lazy(seed: Option<SeedThunks>,
+        on_event: Option<Rc<dyn Fn(String) + Drop>>) -> DomainRegistry {
+    let seed = seed.unwrap_or_else(empty_seed_thunks);
+    let events: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(vec![]));
+    let publish: Rc<dyn Fn(String) + Drop> = {
+        let events = events.clone();
+        Rc::new(move |event: String| {
+            events.borrow_mut().push(event.clone());
+            if let Some(on_event) = &on_event { on_event(event); }
+        })
+    };
+    let agent_seed: Rc<RefCell<Option<AgentState>>> = Rc::new(RefCell::new(None));
+    let command_seed: Rc<RefCell<Option<CommandState>>> = Rc::new(RefCell::new(None));
+    let skill_seed: Rc<RefCell<Option<SkillState>>> = Rc::new(RefCell::new(None));
+    let provider_seed: Rc<RefCell<Option<ProviderState>>> = Rc::new(RefCell::new(None));
+    let model_seed: Rc<RefCell<Option<ModelState>>> = Rc::new(RefCell::new(None));
+    let agents = {
+        let (seed_fn, cache, publish) =
+            (seed.agent_seed.clone(), agent_seed.clone(), publish.clone());
+        state::create(Some("agent".into()),
+            Rc::new(move || {
+                if cache.borrow().is_none() {
+                    *cache.borrow_mut() =
+                        Some(agent_state_of_json(&seed_fn()));
+                }
+                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            }),
+            Rc::new(agent_editor_ref),
+            Some(state::changes(
+                Rc::new(|cell: AgentCell| Json::Array(
+                    agent_list_sorted(&cell.borrow()))),
+                Rc::new(move |_| publish("agent.updated".into())))))
+    };
+    let commands = {
+        let (seed_fn, cache, publish) =
+            (seed.command_seed.clone(), command_seed.clone(), publish.clone());
+        state::create(Some("command".into()),
+            Rc::new(move || {
+                if cache.borrow().is_none() {
+                    *cache.borrow_mut() =
+                        Some(command_state_of_json(&seed_fn()));
+                }
+                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            }),
+            Rc::new(command_editor_ref),
+            Some(state::changes(
+                Rc::new(|cell: CommandCell| Json::Array(
+                    cell.borrow().iter().map(|(_, c)| c.clone()).collect())),
+                Rc::new(move |_| publish("command.updated".into())))))
+    };
+    let skills = {
+        let (seed_fn, cache, publish) =
+            (seed.skill_seed.clone(), skill_seed.clone(), publish.clone());
+        state::create(Some("skill".into()),
+            Rc::new(move || {
+                if cache.borrow().is_none() {
+                    *cache.borrow_mut() =
+                        Some(skill_state_of_json(&seed_fn()));
+                }
+                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            }),
+            Rc::new(skill_editor_ref),
+            Some(state::changes(
+                Rc::new(|cell: SkillCell| Json::Array(
+                    cell.borrow().iter().map(|(_, s)| s.clone()).collect())),
+                Rc::new(move |_| publish("skill.updated".into())))))
+    };
+    let providers = {
+        let (seed_fn, cache, publish) =
+            (seed.provider_seed.clone(), provider_seed.clone(), publish.clone());
+        state::create(Some("provider".into()),
+            Rc::new(move || {
+                if cache.borrow().is_none() {
+                    *cache.borrow_mut() =
+                        Some(provider_state_of_json(&seed_fn()));
+                }
+                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            }),
+            Rc::new(provider_editor_ref),
+            Some(Rc::new(move |_| publish("provider.updated".into()))))
+    };
+    let models = {
+        let (seed_fn, cache, publish) =
+            (seed.model_seed.clone(), model_seed.clone(), publish.clone());
+        let (provider_fn, provider_cache) =
+            (seed.provider_seed.clone(), provider_seed.clone());
+        state::create(Some("model".into()),
+            Rc::new(move || {
+                if cache.borrow().is_none() {
+                    if provider_cache.borrow().is_none() {
+                        *provider_cache.borrow_mut() =
+                            Some(provider_state_of_json(&provider_fn()));
+                    }
+                    let providers =
+                        provider_cache.borrow().clone().unwrap();
+                    *cache.borrow_mut() =
+                        Some(model_state_of_json(providers, &seed_fn()));
+                }
+                Rc::new(RefCell::new(cache.borrow().clone().unwrap()))
+            }),
+            Rc::new(model_editor_ref),
+            Some(Rc::new(move |_| publish("model.updated".into()))))
+    };
+    DomainRegistry { agents, commands, skills, providers, models, events }
+}
 
-}}}}
-pub fn apply_snapshot(registry: RtAny, report: RtAny, snapshot: RtAny) {
-  let mut group = 
-    state::group (fun failure refresh ->
-        report failure.state::state (printexc::to_string failure.state::Cause);
-        refresh ())
-  let mut disposers = ref [];
-  state::with_group group (||
-      state::batch (||
-          (match field "agent" snapshot {
-          Some(agent) => 
-              let mut state = agent_state_of_json agent;
-              disposers =
-                state::transform registry.agents (|editor|
-                    list::iter
-                      (|id, value|
-                        editor.agent_update id (|_| clone value))
-                      state.agents;
-                    option::iter (|id| editor.agent_default (Some(id))) state.default)
-                /*RT-TODO: cons ::*/ , *disposers
-          None => ());
-          (match field "command" snapshot {
-          Some(command) => 
-              let mut state = command_state_of_json command;
-              disposers =
-                state::transform registry.commands (|editor|
-                    list::iter
-                      (|_, value| editor.command_add (clone value))
-                      state)
-                /*RT-TODO: cons ::*/ , *disposers
-          None => ());
-          (match field "skill" snapshot {
-          Some(skill) => 
-              let mut state = skill_state_of_json skill;
-              disposers =
-                state::transform registry.skills (|editor|
-                    list::iter
-                      (|_, value| editor.skill_add (clone value))
-                      state)
-                /*RT-TODO: cons ::*/ , *disposers
-          None => ());
-          (match field "provider" snapshot {
-          Some(provider) => 
-              let mut state = provider_state_of_json provider;
-              disposers =
-                state::transform registry.providers (|editor|
-                    list::iter
-                      (|_, record| editor.provider_add record)
-                      state)
-                /*RT-TODO: cons ::*/ , *disposers
-          None => ());
-          match field "model" snapshot {
-          Some(model) => 
-              let mut state = model_state_of_json [] model;
-              disposers =
-                state::transform registry.models (|editor|
-                    list::iter
-                      (|provider_id, models|
-                        list::iter
-                          (|model_id, value|
-                            editor.model_update provider_id model_id
-                              (|_| clone value))
-                          models)
-                      state.models;
-                    option::iter
-                      (|provider_id, model_id|
-                        editor.model_default_set provider_id model_id)
-                      state.default_model)
-                /*RT-TODO: cons ::*/ , *disposers
-          None => ()));
-  || state::batch (|| list::iter (|dispose| dispose ()) *disposers)
+pub fn create_registry(seed: Option<Json>,
+        on_event: Option<Rc<dyn Fn(String) + Drop>>) -> DomainRegistry {
+    let seed = seed.unwrap_or_else(|| Json::Object(vec![]));
+    let seed_field = {
+        let seed = seed.clone();
+        Rc::new(move |name: &str| {
+            field(name, &seed).unwrap_or_else(|| Json::Object(vec![]))
+        })
+    };
+    let make = |name: &'static str| {
+        let seed_field = seed_field.clone();
+        Rc::new(move || seed_field(name)) as Rc<dyn Fn() -> Json + Drop>
+    };
+    create_registry_lazy(Some(SeedThunks {
+        agent_seed: make("agent"), command_seed: make("command"),
+        skill_seed: make("skill"), provider_seed: make("provider"),
+        model_seed: make("model"),
+    }), on_event)
+}
 
+pub fn registry_agents(registry: &DomainRegistry) -> AgentState {
+    state::get(&registry.agents).borrow().clone()
+}
+pub fn registry_commands(registry: &DomainRegistry) -> CommandState {
+    state::get(&registry.commands).borrow().clone()
+}
+pub fn registry_skills(registry: &DomainRegistry) -> SkillState {
+    state::get(&registry.skills).borrow().clone()
+}
+pub fn registry_providers(registry: &DomainRegistry) -> ProviderState {
+    state::get(&registry.providers).borrow().clone()
+}
+pub fn registry_models(registry: &DomainRegistry) -> ModelState {
+    state::get(&registry.models).borrow().clone()
+}
+pub fn registry_events(registry: &DomainRegistry) -> Vec<String> {
+    registry.events.borrow().clone()
+}
 
+// Seed shape plugin_js load expects (record.seed).
+pub fn registry_seed_json(registry: &DomainRegistry) -> Json {
+    let agents = registry_agents(registry);
+    let providers = registry_providers(registry);
+    let models = registry_models(registry);
+    let provider_json = |(id, record): &(String, ProviderRecord)| {
+        let mut fields = vec![
+            ("provider".into(), record.provider.clone()),
+            ("models".into(), Json::Object(record.models.clone())),
+        ];
+        if let Some(connection) = &record.source_connection {
+            fields.push(("sourceConnection".into(), connection.clone()));
+        }
+        (id.clone(), Json::Object(fields))
+    };
+    let mut agent_fields = vec![("agents".into(), Json::Object(agents.agents))];
+    if let Some(default) = agents.default {
+        agent_fields.push(("default".into(), Json::String(default)));
+    }
+    let mut model_fields = vec![
+        ("models".into(), Json::Object(models.models.iter()
+            .map(|(id, models)| (id.clone(), Json::Object(models.clone())))
+            .collect())),
+        ("providers".into(), Json::Object(
+            providers.iter().map(provider_json).collect())),
+    ];
+    if let Some((provider_id, model_id)) = models.default_model {
+        model_fields.push(("defaultModel".into(), Json::Object(vec![
+            ("providerID".into(), Json::String(provider_id)),
+            ("modelID".into(), Json::String(model_id)),
+        ])));
+    }
+    Json::Object(vec![
+        ("agent".into(), Json::Object(agent_fields)),
+        ("command".into(), Json::Object(registry_commands(registry))),
+        ("skill".into(), Json::Object(registry_skills(registry))),
+        ("provider".into(), Json::Object(
+            providers.iter().map(provider_json).collect())),
+        ("model".into(), Json::Object(model_fields)),
+    ])
+}
 
-}}}}}}
+// Apply one plugin's transform snapshot as a grouped registration
+// per domain. A failure while replaying disables the group and
+// reports through [report]; dispose removes the plugin's
+// contribution and rebuilds.
+pub fn apply_snapshot(registry: &DomainRegistry,
+        report: Rc<dyn Fn(String, String) + Drop>, snapshot: &Json)
+        -> Rc<dyn Fn() + Drop> {
+    let group = state::group(Rc::new(move |failure: state::Failure, refresh| {
+        report(failure.state, failure.cause);
+        refresh();
+    }));
+    let disposers: Rc<RefCell<Vec<Rc<dyn Fn() + Drop>>>> =
+        Rc::new(RefCell::new(vec![]));
+    let registry = registry.clone();
+    let snapshot = snapshot.clone();
+    let disposers_inner = disposers.clone();
+    state::with_group(group, Rc::new(move || {
+        let registry = registry.clone();
+        let snapshot = snapshot.clone();
+        let disposers = disposers_inner.clone();
+        state::batch(Rc::new(move || {
+            if let Some(agent) = field("agent", &snapshot) {
+                let state = agent_state_of_json(&agent);
+                disposers.borrow_mut().push(state::transform(
+                    &registry.agents, Rc::new(move |editor: AgentEditor| {
+                        for (id, value) in &state.agents {
+                            let value = value.clone();
+                            (editor.agent_update)(id.clone(),
+                                Rc::new(move |_| clone_json(&value)));
+                        }
+                        if let Some(id) = &state.default {
+                            (editor.agent_default)(Some(id.clone()));
+                        }
+                    })));
+            }
+            if let Some(command) = field("command", &snapshot) {
+                let state = command_state_of_json(&command);
+                disposers.borrow_mut().push(state::transform(
+                    &registry.commands, Rc::new(move |editor: CommandEditor| {
+                        for (_, value) in &state {
+                            (editor.command_add)(clone_json(value));
+                        }
+                    })));
+            }
+            if let Some(skill) = field("skill", &snapshot) {
+                let state = skill_state_of_json(&skill);
+                disposers.borrow_mut().push(state::transform(
+                    &registry.skills, Rc::new(move |editor: SkillEditor| {
+                        for (_, value) in &state {
+                            (editor.skill_add)(clone_json(value));
+                        }
+                    })));
+            }
+            if let Some(provider) = field("provider", &snapshot) {
+                let state = provider_state_of_json(&provider);
+                disposers.borrow_mut().push(state::transform(
+                    &registry.providers, Rc::new(move |editor: ProviderEditor| {
+                        for (_, record) in &state {
+                            (editor.provider_add)(record.clone());
+                        }
+                    })));
+            }
+            if let Some(model) = field("model", &snapshot) {
+                let state = model_state_of_json(vec![], &model);
+                disposers.borrow_mut().push(state::transform(
+                    &registry.models, Rc::new(move |editor: ModelEditor| {
+                        for (provider_id, models) in &state.models {
+                            for (model_id, value) in models {
+                                let value = value.clone();
+                                (editor.model_update)(provider_id.clone(),
+                                    model_id.clone(),
+                                    Rc::new(move |_| clone_json(&value)));
+                            }
+                        }
+                        if let Some((provider_id, model_id)) =
+                                &state.default_model {
+                            (editor.model_default_set)(
+                                provider_id.clone(), model_id.clone());
+                        }
+                    })));
+            }
+        }))
+    }));
+    Rc::new(move || {
+        let disposers = disposers.clone();
+        state::batch(Rc::new(move || {
+            for dispose in disposers.borrow().iter() { dispose(); }
+        }))
+    })
+}

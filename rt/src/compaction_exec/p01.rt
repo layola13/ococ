@@ -1,5 +1,6 @@
 // Ported from lib/compaction_exec.ml (ococ 0.1.249)
 // part 01 of compaction_exec
+use super::{*, p02::*, p03::*};
 
 // Compaction execution: admission wake + inbox consumption +
 // summary execution, aligned with opencode
@@ -40,7 +41,7 @@
 // one nudge reminder before it counts as a failure
 // (compaction.ts summarize send).
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Outcome {
     Completed { summary: String },
     Failed(crate::message::Error),
@@ -48,194 +49,341 @@ pub enum Outcome {
     Nothing_to_compact,
 }
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Event {
     Inbox_delivered { session_id: String, inbox_id: String },
     Compaction_started { session_id: String, reason: String, input_id: Option<String> },
     Compaction_delta { session_id: String, text: String },
-    Compaction_ended { session_id: String, reason: String, summary: String, model: Option<crate::message::ModelRef>, credential_id: Option<String>, native_messages: Option<Vec<crate::message::Json>>, cost: Option<f64>, tokens: Option<crate::message::Tokens> },
-    Compaction_failed { session_id: String, reason: String, input_id: Option<String>, error: crate::message::Error },
+    Compaction_ended {
+        session_id: String,
+        reason: String,
+        summary: String,
+        model: Option<crate::message::ModelRef>,
+        credential_id: Option<String>,
+        native_messages: Option<Vec<crate::message::Json>>,
+        cost: Option<f64>,
+        tokens: Option<crate::message::Tokens>,
+    },
+    Compaction_failed {
+        session_id: String,
+        reason: String,
+        input_id: Option<String>,
+        error: crate::message::Error,
+    },
 }
 
-
+// One summary model call: the full request messages (unchanged
+// conversation prefix, or the flattened transcript as one user
+// message, with the summary prompt appended last) in, reply text
+// plus recorded usage out. A failed call still carries the usage
+// it was billed for (compaction.ts spend on finish).
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SummaryCall {
     pub text: String,
     pub usage: Option<crate::session_usage::Recorded>,
 }
 
-
+// compactNatively result: the replacement window as plain JSON
+// LLM messages, billed like a summary call.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct NativeCall {
     pub native_messages: Vec<crate::message::Json>,
     pub usage: Option<crate::session_usage::Recorded>,
 }
 
-
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct IdleWindow {
     pub id: String,
     pub start: i64,
     pub expires: i64,
 }
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct HeldResult {
     pub summary: String,
     pub metadata: Vec<(String, crate::message::Json)>,
 }
 
-
+// Precomputed: a background summary of everything before keep_id,
+// held until automatic compaction is due. The fiber is a thread;
+// interrupting marks it cancelled and its result is discarded.
+// OCaml refs become Arc<Mutex<..>> so the background thread and
+// the foreground share them; Clone shares the same cells.
+#[derive(Clone, Drop)]
 pub struct Precomputed {
-    pub idle: std::sync::Arc<std::sync::Mutex<Option<IdleWindow>>>, // RT-TODO ref_
+    pub idle: std::sync::Arc<std::sync::Mutex<Option<IdleWindow>>>,
     pub first_id: Option<String>,
     pub keep_id: String,
+    // Fingerprint of the summarized entries (ids + rendered text):
+    // a revert/edit that keeps ids but changes content must not
+    // reuse a summary of the old conversation.
     pub fingerprint: String,
     pub tail_limit: i64,
     pub failures: i64,
-    pub usage: std::sync::Arc<std::sync::Mutex<Vec<crate::session_usage::Recorded>>>, // RT-TODO ref_
-    pub result: std::sync::Arc<std::sync::Mutex<Result<HeldResult, Option<crate::message::Error>>>>, // RT-TODO ref_
-    pub cancelled: bool,
-    pub thread: std::sync::Arc<std::sync::Mutex<Option<crate::thread::Thread>>>, // RT-TODO ref_
+    pub usage: std::sync::Arc<std::sync::Mutex<Vec<crate::session_usage::Recorded>>>,
+    pub result: std::sync::Arc<
+        std::sync::Mutex<Option<Result<HeldResult, crate::message::Error>>>,
+    >,
+    pub cancelled: std::sync::Arc<std::sync::Mutex<bool>>,
+    pub thread: std::sync::Arc<std::sync::Mutex<Option<std::thread::JoinHandle<()>>>>,
+    // Model that produced (or is producing) the held summary:
+    // a held summary must never pose as another model's output
+    // when the selection changes under it (cxu save mode).
     pub model: Option<crate::message::ModelRef>,
 }
 
-
+// Result of a compaction, however produced (publish outcome).
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Acquired {
     pub text: String,
     pub native_messages: Option<Vec<crate::message::Json>>,
     pub metadata: Vec<(String, crate::message::Json)>,
 }
 
-
-pub fn merge_metadata<T0, T1>(base: T0, overlay: T1) {
-  crate::list::filter((|(key, _)| !(crate::list::mem_assoc(key, overlay))), base)
-  /*RT-TODO append*/ + overlay
+// Later fields win, as JS object spread.
+pub fn merge_metadata(
+    base: Vec<(String, crate::message::Json)>,
+    overlay: Vec<(String, crate::message::Json)>,
+) -> Vec<(String, crate::message::Json)> {
+    let mut out: Vec<(String, crate::message::Json)> = base
+        .into_iter()
+        .filter(|(key, _)| !overlay.iter().any(|(other, _)| other == key))
+        .collect();
+    out.extend(overlay);
+    out
+}
 
 // heldIndex: where the messages kept beside a held summary start,
 // or -1 when it no longer describes this conversation.
+pub fn entries_fingerprint(entries: &[crate::compaction::Entry]) -> String {
+    let joined = entries
+        .iter()
+        .map(|entry| {
+            format!(
+                "{}\u{0}{}",
+                crate::compaction::entry_id(entry),
+                crate::compaction::message_to_text(entry)
+            )
+        })
+        .collect::<Vec<String>>()
+        .join("\u{1}");
+    // RT-STUB: Digest.string/to_hex (MD5) not in std; loud panic.
+    rt_digest_to_hex(&rt_digest_string(&joined))
 }
 
-
-pub fn entries_fingerprint<T0>(entries: T0) {
-  entries
-  |> crate::list::map((|entry|)
-         crate::compaction::entry_id(entry)  /*RT-TODO concat*/ +  "\x00"
-          /*RT-TODO concat*/ +  crate::compaction::message_to_text(entry))
-  |> crate::string::concat("\x01")
-  |> crate::digest::string |> crate::digest::to_hex
-}
-
-
-pub fn held_index<T0, T1>(held: T0, entries: T1) {
-  let first_id =
-    match entries { Vec::new() => None, [entry, _ @ ..] => Some(crate::compaction::entry_id(entry) })
-  ;
-  if held.first_id != first_id { -1
-  } else {
-    let /*RT-TODO rec*/ find index = match arg0 {
-      Vec::new() => -1,
-      [entry, rest @ ..] =>
-          if crate::compaction::entry_id(entry) == held.keep_id { index
-          } else { find (index + 1) rest,
+pub fn held_index(held: &Precomputed, entries: &[crate::compaction::Entry]) -> i64 {
+    let first_id = entries.first().map(|entry| crate::compaction::entry_id(entry));
+    if held.first_id != first_id {
+        return -1;
     }
-    ;
-    let index = find 0 entries ;
-    if index < 0 { -1
-    } else { if
-      entries_fingerprint (crate::list::filteri((|i, _| i < index), entries))
-      != held.fingerprint
-    { -1
-    } else { index
+    let mut index: i64 = -1;
+    for (i, entry) in entries.iter().enumerate() {
+        if crate::compaction::entry_id(entry) == held.keep_id {
+            index = i as i64;
+            break;
+        }
+    }
+    if index < 0 {
+        return -1;
+    }
+    let before: Vec<crate::compaction::Entry> =
+        entries[..index as usize].to_vec();
+    if entries_fingerprint(&before) != held.fingerprint {
+        -1
+    } else {
+        index
+    }
 }
 
+pub type SummarizeFn = Box<
+    dyn Fn(
+            String,
+            Vec<crate::message::T>,
+        ) -> Result<
+            SummaryCall,
+            (
+                crate::session_runner::ProviderError,
+                Option<crate::session_usage::Recorded>,
+            ),
+        > + Send
+        + Sync
+        + Drop,
+>;
 
-}}}}
+#[derive(Drop)]
 pub struct Ops {
-    pub summarize: Box<dyn Fn(String, Vec<crate::message::Message>) -> Result<SummaryCall, (crate::session_runner::ProviderError, Option<crate::session_usage::Recorded>)>>,
-    pub publish: Box<dyn Fn(Event) -> ()>,
-    pub persist: Box<dyn Fn(crate::session::Session) -> ()>,
-    pub clear_media: Box<dyn Fn(String) -> ()>,
+    pub summarize: SummarizeFn,
+    pub publish: Box<dyn Fn(Event) + Send + Sync + Drop>,
+    // OCaml persist receives the mutated session object; here the
+    // settled session value is handed over (clone) for the caller
+    // to store/persist.
+    pub persist: Box<dyn Fn(crate::session::Session) + Send + Sync + Drop>,
+    // mediaLimits.clearSession on a completed compaction.
+    pub clear_media: Box<dyn Fn(String) + Send + Sync + Drop>,
     pub settings: crate::compaction::Settings,
-    pub model_of: Box<dyn Fn(String) -> Option<crate::message::ModelRef>>,
-    pub override_of: Box<dyn Fn(String) -> Option<crate::message::ModelRef>>,
-    pub override_error_of: Box<dyn Fn(String) -> Option<crate::message::Error>>,
-    pub limit_of: Box<dyn Fn(crate::message::ModelRef) -> crate::compaction::Limit>,
+    // selectModel: the compaction agent's model when configured,
+    // else the session model (None keeps the session model).
+    pub model_of: Box<dyn Fn(String) -> Option<crate::message::ModelRef> + Send + Sync + Drop>,
+    // Per-session compaction model override (cxu save mode,
+    // user 2026-12-29): when set it beats the compaction agent
+    // AND native compaction -- the user explicitly picked a
+    // cheap summary model. In-memory only, never persisted;
+    // None (the default for every new session) keeps the
+    // original selection.
+    pub override_of: Box<dyn Fn(String) -> Option<crate::message::ModelRef> + Send + Sync + Drop>,
+    // Set when an override exists but its model is no longer
+    // available (catalog and config both miss it): compaction
+    // refuses visibly with this error instead of silently
+    // falling back to the paid session/agent model.
+    pub override_error_of:
+        Box<dyn Fn(String) -> Option<crate::message::Error> + Send + Sync + Drop>,
+    // context.model.limit for the selected model.
+    pub limit_of: Box<dyn Fn(crate::message::ModelRef) -> crate::compaction::Limit + Send + Sync + Drop>,
     pub jobs: bool,
-    pub summarize_stream: Option<Box<dyn Fn(String, Vec<crate::message::Message>, Box<dyn Fn(String) -> ()>) -> Result<SummaryCall, (crate::session_runner::ProviderError, Option<crate::session_usage::Recorded>)>>>,
-    pub native_of: Box<dyn Fn(crate::message::ModelRef) -> bool>,
-    pub native_compact: Box<dyn Fn(String, Vec<crate::message::Message>, i64, i64) -> Result<NativeCall, (crate::session_runner::ProviderError, Option<crate::session_usage::Recorded>)>>,
-    pub cache_ttl_of: Box<dyn Fn(crate::message::ModelRef) -> Option<String>>,
-    pub credential_id_of: Box<dyn Fn(crate::message::ModelRef) -> Option<String>>,
+    pub summarize_stream: Option<
+        Box<
+            dyn Fn(
+                    String,
+                    Vec<crate::message::T>,
+                    std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>,
+                ) -> Result<
+                    SummaryCall,
+                    (
+                        crate::session_runner::ProviderError,
+                        Option<crate::session_usage::Recorded>,
+                    ),
+                > + Send
+                + Sync
+                + Drop,
+        >,
+    >,
+    pub native_of: Box<dyn Fn(crate::message::ModelRef) -> bool + Send + Sync + Drop>,
+    pub native_compact: Box<
+        dyn Fn(
+                String,
+                Vec<crate::message::T>,
+                i64,
+                i64,
+            ) -> Result<
+                NativeCall,
+                (
+                    crate::session_runner::ProviderError,
+                    Option<crate::session_usage::Recorded>,
+                ),
+            > + Send
+            + Sync
+            + Drop,
+    >,
+    pub cache_ttl_of: Box<dyn Fn(crate::message::ModelRef) -> Option<String> + Send + Sync + Drop>,
+    // context.model.credentialID for the selected model.
+    pub credential_id_of:
+        Box<dyn Fn(crate::message::ModelRef) -> Option<String> + Send + Sync + Drop>,
     pub idle_compaction: bool,
-    pub now_ms: Box<dyn Fn(()) -> i64>,
-    pub running_background: Box<dyn Fn(()) -> Vec<crate::message::Json>>,
-    pub system_of: Box<dyn Fn(String) -> Vec<String>>,
-    pub tools_of: Box<dyn Fn(String) -> Vec<String>>,
-    pub classify_error: Box<dyn Fn(crate::session_runner::ProviderError) -> crate::session_runner::ProviderError>,
-    pub retry_sleep: Box<dyn Fn(i64) -> ()>,
-    pub retry_hook: Box<dyn Fn(String, String, crate::message::ModelRef, i64, crate::message::Error, Option<String>, i64) -> Option<i64>>,
-    pub output_cap: std::collections::HashMap<String, i64>,
+    pub now_ms: Box<dyn Fn() -> i64 + Send + Sync + Drop>,
+    pub running_background: Box<dyn Fn() -> Vec<crate::message::Json> + Send + Sync + Drop>,
+    // estimatePrompt context: the shaped request's system parts and
+    // tool definitions (name+description+schema rendered), counted
+    // only with no measured anchor.
+    pub system_of: Box<dyn Fn(String) -> Vec<String> + Send + Sync + Drop>,
+    pub tools_of: Box<dyn Fn(String) -> Vec<String> + Send + Sync + Drop>,
+    // deliver() retry policy (runner/retry.ts): classify a summary
+    // call failure for ModelRetry, sleep between attempts, and the
+    // session.retry hook decision (None refuses, Some delay
+    // overrides; a negative delay keeps the policy delay).
+    // The full provider error travels explicitly from the summary
+    // call to the retry policy/hook (code/body/http/delivery), no
+    // side channel keyed by physical equality.
+    pub classify_error: Box<
+        dyn Fn(crate::session_runner::ProviderError) -> crate::session_runner::ProviderError
+            + Send
+            + Sync
+            + Drop,
+    >,
+    pub retry_sleep: Box<dyn Fn(i64) + Send + Sync + Drop>,
+    pub retry_hook: Box<
+        dyn Fn(
+                String,
+                String,
+                crate::message::ModelRef,
+                i64,
+                crate::message::Error,
+                Option<String>,
+                i64,
+            ) -> Option<i64>
+            + Send
+            + Sync
+            + Drop,
+    >,
+    // fitOutput cap for the summary call in flight, keyed by
+    // session: concurrent summaries for other sessions (and the
+    // primary turn) must not observe this session's cap.
+    pub output_cap: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
 }
 
+pub fn provider_error_of(error: crate::message::Error) -> crate::session_runner::ProviderError {
+    crate::session_runner::provider_error(None, None, None, None, None, None, error)
+}
 
-pub fn default_ops<T0>(summarize: T0) {
-  {
-    summarize;
-    publish:  (|_| ());
-    persist:  (|_| ());
-    clear_media:  (|_| ());
-    settings:  crate::compaction::default_settings;
-    model_of:  (|_| None);
-    override_of:  (|_| None);
-    override_error_of:  (|_| None);
-    limit_of: 
-      (|_| { crate::compaction::context = 0; input:  0; output:  0 });
-    jobs:  false;
-    summarize_stream:  None;
-    native_of:  (|_| false);
-    native_compact: 
-      (|/*RT-TODO, label*/, session_id:, _, /*RT-TODO, label*/, messages:, _, /*RT-TODO, label*/, keep:, _, /*RT-TODO, label*/, budget:, _|
-        Err
-          ( crate::session_runner::provider_error
-              {
-                crate::message::type_ = "provider.unsupported-operation";
-                message:  "Native compaction is not supported";
-                status:  None;
-                retryAfterMs:  None; response_body:  None;
-              },
-            None ));
-    cache_ttl_of:  (|_| None);
-    credential_id_of:  (|_| None);
-    idle_compaction:  false;
-    now_ms:  crate::message::now_ms;
-    running_background:  (|| Vec::new());
-    system_of:  (|_| Vec::new());
-    tools_of:  (|_| Vec::new());
-    classify_error: 
-      (|error|
-        if error.crate::session_runner::retryable { error
-        } else {
-          {
-            error /*RT-TODO with*/
-            crate::session_runner::retryable =
-              crate::list::mem(error.crate)::session_runner::error::message::type_
-                [
-                  "rate-limit",
-                  "provider.rate-limit",
-                  "internal",
-                  "provider.internal",
-                  "unknown",
-                  "provider.unknown",
-                  "incomplete-stream",
-                  "timeout",
-                  "network",
-                  "provider.transport",
-                ];
-          });
-    retry_sleep:  (|ms| crate::unix::sleepf((float_of_int ms / 1000.0)));
-    retry_hook: 
-      (fun , _ , _ , _ , _ , _ , _
-           delay_ms -> Some(delay_ms));
-    output_cap:  crate::hashtbl::create(8);
-  }
+pub fn default_ops(summarize: SummarizeFn) -> Ops {
+    Ops {
+        summarize,
+        publish: Box::new(|_| {}),
+        persist: Box::new(|_| {}),
+        clear_media: Box::new(|_| {}),
+        settings: crate::compaction::default_settings(),
+        model_of: Box::new(|_| None),
+        override_of: Box::new(|_| None),
+        override_error_of: Box::new(|_| None),
+        limit_of: Box::new(|_| crate::compaction::Limit { context: 0, input: 0, output: 0 }),
+        jobs: false,
+        summarize_stream: None,
+        native_of: Box::new(|_| false),
+        native_compact: Box::new(|_, _, _, _| {
+            Err((
+                provider_error_of(crate::message::Error {
+                    type_: "provider.unsupported-operation".to_string(),
+                    message: "Native compaction is not supported".to_string(),
+                    status: None,
+                    retryAfterMs: None,
+                    response_body: None,
+                }),
+                None,
+            ))
+        }),
+        cache_ttl_of: Box::new(|_| None),
+        credential_id_of: Box::new(|_| None),
+        idle_compaction: false,
+        now_ms: Box::new(|| crate::message::now_ms()),
+        running_background: Box::new(|| Vec::new()),
+        system_of: Box::new(|_| Vec::new()),
+        tools_of: Box::new(|_| Vec::new()),
+        classify_error: Box::new(|mut error| {
+            if !error.retryable {
+                error.retryable = [
+                    "rate-limit",
+                    "provider.rate-limit",
+                    "internal",
+                    "provider.internal",
+                    "unknown",
+                    "provider.unknown",
+                    "incomplete-stream",
+                    "timeout",
+                    "network",
+                    "provider.transport",
+                ]
+                .contains(&error.error.type_.as_str());
+            }
+            error
+        }),
+        retry_sleep: Box::new(|ms| {
+            if ms > 0 {
+                std::thread::sleep(std::time::Duration::from_secs_f64(ms as f64 / 1000.0));
+            }
+        }),
+        retry_hook: Box::new(|_, _, _, _, _, _, delay_ms| Some(delay_ms)),
+        output_cap: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+    }
+}
 
 // deliver() retry decision (compaction.ts stream + runner/retry.ts
 // decide): the policy schedule advances on every failure but a
@@ -244,445 +392,544 @@ pub fn default_ops<T0>(summarize: T0) {
 // seam encodes an unproposed decision as a negative delay; a
 // hook that leaves it negative (or refuses) settles, a
 // non-negative answer retries after that delay.
+pub fn retry_with_hook(
+    ops: &Ops,
+    session_id: &str,
+    agent: &str,
+    model: &crate::message::ModelRef,
+    retry_state: &mut crate::session_runner::RetryState,
+    retry_attempt: &mut i64,
+    error: crate::session_runner::ProviderError,
+) -> Option<i64> {
+    let classified = (ops.classify_error)(error.clone());
+    match crate::session_runner::retry_policy_decision(retry_state, &classified) {
+        None => None,
+        Some(decision) => {
+            let attempt = *retry_attempt + 1;
+            let delay = decision.delay_ms;
+            let proposed = if decision.retry { delay } else { -delay };
+            match (ops.retry_hook)(
+                session_id.to_string(),
+                agent.to_string(),
+                model.clone(),
+                attempt,
+                error.error.clone(),
+                error.body.clone(),
+                proposed,
+            ) {
+                None => None,
+                Some(override_delay) if decision.retry => {
+                    *retry_attempt = attempt;
+                    Some(if override_delay >= 0 { override_delay } else { delay })
+                }
+                Some(override_delay) if override_delay >= 0 => {
+                    *retry_attempt = attempt;
+                    Some(override_delay)
+                }
+                Some(_) => None,
+            }
+        }
+    }
 }
-
-
-}
-pub fn retry_with_hook<T0, T1, T2, T3, T4, T5, T6>(ops: T0, session_id: T1, agent: T2, model: T3, retry_state: T4, retry_attempt: T5, error: T6) {
-  match
-    crate::session_runner::retry_policy_decision(retry_state)
-      (ops.classify_error error)
-  /*RT-TODO with*/
-  None => None
-  Some(decision) =>
-      let attempt = retry_attempt + 1 ;
-      let delay = decision.crate::session_runner::delay_ms ;
-      (match
-         ops.retry_hook session_id agent model attempt
-           , error.crate::session_runner::error , error.crate::session_runner::body
-           , (if decision.crate::session_runner::retry { delay } else { -delay)
-       /*RT-TODO with*/
-       None => None
-       Some(override) if /*RT-TODO guard*/ decision.crate::session_runner::retry =>
-           retry_attempt:  attempt;
-           Some(if override >= 0 { override } else { delay)
-       Some(override) if /*RT-TODO guard*/ override >= 0 =>
-           retry_attempt:  attempt;
-           Some(override)
-       Some(_) => None)
 
 // ---------- summary execution (compaction.ts summarize) ----------
+
+// RT-TODO: Session.history cache ignored; messages_rev reversed.
+pub fn history_of(session: &crate::session::Session) -> Vec<crate::message::T> {
+    session.messages_rev.iter().rev().cloned().collect()
 }
 
-
-}}
-pub fn entries_of<T0>(session: T0) {
-  crate::compaction::window_entries((crate::session::history(session)))
+pub fn message_id(message: &crate::message::T) -> String {
+    use crate::message::T;
+    match message {
+        T::User { base, .. } => base.id.clone(),
+        T::Assistant { base, .. } => base.id.clone(),
+        T::System { base, .. } => base.id.clone(),
+        T::Synthetic { base, .. } => base.id.clone(),
+        T::AgentSelected { base, .. } => base.id.clone(),
+        T::ModelSelected { base, .. } => base.id.clone(),
+        T::Idle { base, .. } => base.id.clone(),
+        T::Compaction { base, .. } => base.id.clone(),
+        T::LocationSwitched { base, .. } => base.id.clone(),
+        T::Skill { base, .. } => base.id.clone(),
+        T::Shell { base, .. } => base.id.clone(),
+    }
 }
 
-
-pub fn replace_compaction<T0, T1>(session: T0, message: T1) {
-  let id = crate::message::id(message) ;
-  session.crate::session::messages_rev =
-    crate::list::map
-      (|existing|
-        if crate::message::id(existing) == id { message } else { existing)
-      session.crate::session::messages_rev;
-  crate::session::touch(session)
+pub fn user_message(text: String) -> crate::message::T {
+    crate::message::T::User {
+        base: crate::message::Base {
+            id: crate::message::create_id(),
+            metadata: None,
+            time_created: crate::message::now_ms(),
+            extra: Vec::new(),
+        },
+        text,
+        files: None,
+        agents: None,
+        skills: None,
+    }
 }
 
-
+pub fn entries_of(session: &crate::session::Session) -> Vec<crate::compaction::Entry> {
+    crate::compaction::window_entries(&history_of(session))
 }
-pub fn append_compaction<T0, T1, T2, T3, T4>(session: T0, id: T1, reason: T2, metadata: T3, status: T4) {
-  let message =
-    crate::message::compaction
-      {
-        base: 
-          {
-            crate::message::id;
-            metadata;
-            time_created:  crate::message::now_ms(());
-            extra:  Vec::new();
-          };
-        reason;
-        status;
-      }
-  ;
-  let _ = (crate::session::add_message(session, message));
-  message
+
+pub fn replace_compaction(session: &mut crate::session::Session, message: crate::message::T) {
+    let id = message_id(&message);
+    for existing in session.messages_rev.iter_mut() {
+        if message_id(existing) == id {
+            *existing = message.clone();
+        }
+    }
+    session.time_updated = crate::message::now_ms();
+}
+
+pub fn append_compaction(
+    session: &mut crate::session::Session,
+    id: String,
+    reason: String,
+    metadata: Option<Vec<(String, crate::message::Json)>>,
+    status: crate::message::CompactionStatus,
+) -> crate::message::T {
+    let message = crate::message::T::Compaction {
+        base: crate::message::Base {
+            id,
+            metadata,
+            time_created: crate::message::now_ms(),
+            extra: Vec::new(),
+        },
+        reason,
+        status,
+    };
+    // Session.add_message: idempotent by message id.
+    let message_id_value = message_id(&message);
+    if session
+        .messages_rev
+        .iter()
+        .any(|existing| message_id(existing) == message_id_value)
+    {
+        for existing in session.messages_rev.iter_mut() {
+            if message_id(existing) == message_id_value {
+                *existing = message.clone();
+            }
+        }
+    } else {
+        session.messages_rev.insert(0, message.clone());
+    }
+    session.time_updated = crate::message::now_ms();
+    message
+}
+
+pub fn estimate_messages(
+    system: &[String],
+    tools: &[String],
+    messages: &[crate::message::T],
+) -> i64 {
+    let entries: Vec<crate::compaction::Entry> =
+        messages.iter().map(|m| crate::compaction::entry_of_message(m)).collect();
+    crate::compaction::estimate_request(system, tools, &entries)
+}
+
+// send(): prompt appended to the request; a reply that skips the
+// template gets one nudge reminder appended after it, then counts
+// as a failure.
+pub fn send_summary(
+    ops: &Ops,
+    session_id: &str,
+    prompt: &str,
+    budget: i64,
+    limit: &crate::compaction::Limit,
+    system: &[String],
+    tools: &[String],
+    spend: &dyn Fn(Option<crate::session_usage::Recorded>),
+    on_delta: &Option<std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>>,
+    messages: Vec<crate::message::T>,
+    size: Option<crate::compaction::Estimate>,
+) -> Result<String, crate::session_runner::ProviderError> {
+    // fitOutput: prepare sized the output limit for a budget-sized
+    // request; lower it to the room this request leaves,
+    // prompt/nudge included in size.
+    let budget_estimate = crate::compaction::Estimate { measured: budget, estimated: 0 };
+    let current = crate::compaction::output_limit(Some(&budget_estimate), None, limit);
+    let call = |extra: &str,
+                messages: Vec<crate::message::T>|
+     -> Result<String, crate::session_runner::ProviderError> {
+        let input = match &size {
+            Some(size) => crate::compaction::Estimate {
+                measured: size.measured,
+                estimated: size.estimated + crate::compaction::estimate_text(extra),
+            },
+            None => crate::compaction::Estimate {
+                measured: 0,
+                estimated: estimate_messages(system, tools, &messages)
+                    + crate::compaction::estimate_text(extra),
+            },
+        };
+        ops.output_cap.lock().insert(
+            session_id.to_string(),
+            crate::compaction::fit_output(current, limit, Some(&input)),
+        );
+        let result = match (on_delta, &ops.summarize_stream) {
+            (Some(on_delta), Some(stream)) => {
+                stream(session_id.to_string(), messages, on_delta.clone())
+            }
+            _ => (ops.summarize)(session_id.to_string(), messages),
+        };
+        ops.output_cap.lock().remove(session_id);
+        match result {
+            Ok(reply) => {
+                spend(reply.usage);
+                Ok(reply.text)
+            }
+            Err((error, usage)) => {
+                spend(usage);
+                Err(error)
+            }
+        }
+    };
+    let mut first = messages.clone();
+    first.push(user_message(prompt.to_string()));
+    match call(prompt, first) {
+        Ok(text) if crate::compaction::summary_filled(&text) => Ok(text),
+        Ok(_) => {
+            let mut second = messages;
+            second.push(user_message(prompt.to_string()));
+            second.push(user_message(crate::compaction::nudge().to_string()));
+            let extra = format!("{}{}", prompt, crate::compaction::nudge());
+            match call(&extra, second) {
+                Ok(text) if crate::compaction::summary_filled(&text) => Ok(text),
+                Ok(text) => Err(provider_error_of(crate::compaction::summary_rejected(&text))),
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+// RT-TODO: session_runner::RetryState cannot be dropped (its
+// jitter/now_ms boxes lack +Drop, so RetryState has no Drop);
+// hold finished states here instead of failing every return
+// path. Remove once session_runner adds +Drop to those boxes
+// and derives Drop on RetryState. One small leak per summary
+// run until then.
+pub static HELD_RETRY_STATES: std::sync::Mutex<
+    Vec<std::mem::ManuallyDrop<crate::session_runner::RetryState>>,
+> = std::sync::Mutex::new(Vec::new());
+
+pub fn hold_retry_state(state: crate::session_runner::RetryState) {
+    HELD_RETRY_STATES
+        .lock()
+        .push(std::mem::ManuallyDrop::new(state));
+}
 
 // summarize(): one summary over [entries]/[window], deliver()
 // shrinking as needed. Foreground runs stream deltas through
 // [on_delta]; a background summary passes None and streams none.
 // [keep_id] is the tail kept beside the summary (undefined for a
 // non-idle background summary, whose tail is whatever follows).
+// OCaml labelled args become explicit positional; estimate is
+// accepted and ignored exactly as the original (~estimate:_).
+pub fn run_summary(
+    ops: &Ops,
+    session_id: &str,
+    agent: &str,
+    entries: &[crate::compaction::Entry],
+    window: &[crate::message::T],
+    keep_id: Option<String>,
+    prompt: &str,
+    budget: i64,
+    limit: &crate::compaction::Limit,
+    model: &crate::message::ModelRef,
+    _estimate: &crate::compaction::Estimate,
+    trigger: crate::compaction::TriggerReason,
+    spend: &dyn Fn(Option<crate::session_usage::Recorded>),
+    on_delta: Option<std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>>,
+) -> Result<String, crate::message::Error> {
+    // deliver() inputs (summarize): the unchanged conversation
+    // window, the same window without the kept tail, and the
+    // flattened transcript of the pre-tail history. Sending the
+    // prefix unchanged reuses the prompt cache; text is the
+    // fallback.
+    let (without_tail, without_tail_is_window) = match &keep_id {
+        None => (window.to_vec(), true),
+        Some(keep_id) => {
+            match window.iter().position(|m| message_id(m) == *keep_id) {
+                Some(index) => (window[..index].to_vec(), false),
+                None => (window.to_vec(), true),
+            }
+        }
+    };
+    let tail_entries: Vec<crate::compaction::Entry> = match &keep_id {
+        None => entries.to_vec(),
+        Some(keep_id) => {
+            match entries
+                .iter()
+                .position(|e| crate::compaction::entry_id(e) == *keep_id)
+            {
+                Some(index) => entries[..index].to_vec(),
+                None => entries.to_vec(),
+            }
+        }
+    };
+    let lead = match crate::compaction::previous_summary(entries) {
+        Some(summary) => {
+            let kept = match crate::compaction::previous_compaction(entries) {
+                Some(message) => crate::compaction::kept_text(message),
+                None => String::new(),
+            };
+            crate::compaction::checkpoint_text(None, &summary, &kept)
+        }
+        None => String::new(),
+    };
+    let overhead = crate::compaction::estimate_text(prompt)
+        + crate::compaction::estimate_text(crate::compaction::nudge());
+    let system = (ops.system_of)(session_id.to_string());
+    let tools = (ops.tools_of)(session_id.to_string());
+    let measured_estimate = if trigger == crate::compaction::TriggerReason::Overflow_trigger {
+        None
+    } else {
+        crate::compaction::measured_prompt(&system, &tools, model, entries)
+    };
+    // deliver() retry policy, one per deliver: other provider
+    // errors resend the same request under the session retry
+    // policy; a Failure (template) never retries.
+    let mut retry_state = crate::session_runner::fresh_retry_state(None, None);
+    let mut retry_attempt: i64 = 1;
+    let fit0 = (if trigger == crate::compaction::TriggerReason::Overflow_trigger {
+        budget
+    } else {
+        std::cmp::max(
+            budget,
+            crate::compaction::summary_room(
+                Some(if limit.output > 0 {
+                    limit.output
+                } else {
+                    crate::compaction::reserve_min()
+                }),
+                limit,
+            ),
+        )
+    }) - overhead;
+    // deliver(): unchanged when it fits, withoutTail when that
+    // fits, else text aimed at target. A too-long rejection
+    // shrinks to 85/70/50/35% of the first rejected estimate,
+    // re-flattening each time; payload-too-large/media-limit on
+    // an unchanged request resends as text without counting.
+    // Request kind replaces OCaml physical equality on lists:
+    // 0 = window, 1 = without_tail, 2 = flattened text.
+    let mut target = budget - overhead;
+    let mut fit = fit0;
+    let mut rejections: i64 = 0;
+    let mut rejected: Option<i64> = None;
+    let mut as_text = trigger == crate::compaction::TriggerReason::Overflow_trigger;
+    let result = loop {
+        let measured = if rejections == 0 {
+            measured_estimate.as_ref().map(|e| crate::compaction::total(e))
+        } else {
+            None
+        };
+        let unchanged: Option<(Vec<crate::message::T>, i64)> = if as_text {
+            None
+        } else if measured.unwrap_or_else(|| estimate_messages(&system, &tools, window)) <= fit
+        {
+            Some((window.to_vec(), 0))
+        } else if estimate_messages(&system, &tools, &without_tail) <= target {
+            Some((without_tail.clone(), 1))
+        } else {
+            None
+        };
+        let request: Option<(Vec<crate::message::T>, i64)> = match unchanged {
+            Some(request) => Some(request),
+            None => {
+                match crate::compaction::flatten_and_drop_oldest(&lead, "", target, &tail_entries)
+                {
+                    Some((transcript, _)) => {
+                        let mut messages = Vec::new();
+                        if !lead.is_empty() {
+                            messages.push(user_message(lead.clone()));
+                        }
+                        messages.push(user_message(transcript));
+                        Some((messages, 2))
+                    }
+                    None => {
+                        if rejections > 0 {
+                            None
+                        } else if as_text {
+                            match crate::compaction::flatten_and_drop_oldest(
+                                &lead,
+                                "",
+                                i64::MAX,
+                                &tail_entries,
+                            ) {
+                                Some((transcript, _)) => {
+                                    let mut messages = Vec::new();
+                                    if !lead.is_empty() {
+                                        messages.push(user_message(lead.clone()));
+                                    }
+                                    messages.push(user_message(transcript));
+                                    Some((messages, 2))
+                                }
+                                None => None,
+                            }
+                        } else {
+                            Some((without_tail.clone(), 1))
+                        }
+                    }
+                }
+            }
+        };
+        let (messages, kind) = match request {
+            None => {
+                break Err(crate::compaction::cannot_reduce());
+            }
+            Some(request) => request,
+        };
+        let is_window = kind == 0 || (kind == 1 && without_tail_is_window);
+        let size = if is_window && rejections == 0 {
+            measured_estimate.clone()
+        } else {
+            None
+        };
+        let messages_estimate = estimate_messages(&system, &tools, &messages);
+        match send_summary(
+            ops, session_id, prompt, budget, limit, &system, &tools, spend, &on_delta, messages,
+            size,
+        ) {
+            Ok(summary) => break Ok(summary),
+            Err(error) => {
+                let too_large = error.error.type_ == "payload-too-large";
+                let media_limit = error.error.type_ == "media-limit";
+                let overflow = error.error.type_ == "context-overflow";
+                let is_unchanged = kind == 0 || kind == 1;
+                if (too_large || media_limit) && is_unchanged {
+                    as_text = true;
+                } else if too_large || overflow {
+                    let rejected_value =
+                        rejected.unwrap_or_else(|| measured.unwrap_or(messages_estimate));
+                    match crate::compaction::next_shrink_target(rejections, rejected_value) {
+                        None => break Err(error.error),
+                        Some(next) => {
+                            rejected = Some(rejected_value);
+                            target = next;
+                            fit = next;
+                            rejections += 1;
+                            as_text = as_text || measured.is_some() || kind == 1;
+                        }
+                    }
+                } else {
+                    match retry_with_hook(
+                        ops,
+                        session_id,
+                        agent,
+                        model,
+                        &mut retry_state,
+                        &mut retry_attempt,
+                        error.clone(),
+                    ) {
+                        None => break Err(error.error),
+                        Some(delay) => {
+                            (ops.retry_sleep)(delay);
+                        }
+                    }
+                }
+            }
+        }
+    };
+    hold_retry_state(retry_state);
+    result
 }
-
-
-pub fn run_summary<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(ops: T0, session_id: T1, agent: T2, entries: T3, window: T4, keep_id: T5, prompt: T6, budget: T7, arg8: T8 /*RT-TODO pattern ~(limit : Compaction.limit)*/, model: T9, arg10: T10 /*RT-TODO pattern _*/, trigger: T11, spend: T12, on_delta: T13) {
-               // deliver() inputs (summarize): the unchanged
-// conversation window, the same window without the
-// kept tail, and the flattened transcript of the
-// pre-tail history. Sending the prefix unchanged
-// reuses the prompt cache; text is the fallback.
-               let without_tail =
-                 match keep_id {
-                 None => window,
-                 Some(keep_id) => (
-                     let /*RT-TODO rec*/ take acc = match arg0 {
-                       Vec::new() => None,
-                       message /*RT-TODO cons*/ :: _ if crate::message::id(message) = keep_id =>
-                           Some(crate::list::rev(acc)),
-                       [message, rest @ ..] => take (message /*RT-TODO cons*/ :: acc) rest,
-                     }
-                     ;
-                     crate::option::value((take Vec::new() window)) , window),
-                 }
-               ;
-               let tail_entries =
-                 match keep_id {
-                 None => entries,
-                 Some(keep_id) => (
-                     let /*RT-TODO rec*/ take acc = match arg0 {
-                       Vec::new() => None
-                       | entry /*RT-TODO cons*/ :: _
-                         if /*RT-TODO guard*/ crate::compaction::entry_id(entry) = keep_id ->
-                           Some(crate::list::rev(acc)),
-                       [entry, rest @ ..] => take (entry /*RT-TODO cons*/ :: acc) rest,
-                     }
-                     ;
-                     crate::option::value((take Vec::new() entries)) , entries),
-                 }
-               ;
-               let previous = crate::compaction::previous_summary(entries) ;
-               let lead =
-                 match previous {
-                 Some(summary) =>
-                     crate::compaction::checkpoint_text(summary)
-                       , 
-                         (match crate::compaction::previous_compaction(entries) {
-                          Some(message) => crate::compaction::kept_text(message),
-                          None => "") (),
-                         },
-                 None => "",
-                 }
-               ;
-               let overhead =
-                 crate::compaction::estimate_text(prompt)
-                 + crate::compaction::estimate_text(crate)::compaction::nudge
-               ;
-               let system = ops.system_of session_id ;
-               let tools = ops.tools_of session_id ;
-               // estimateRequest over the shaped request: system +
-// tools + messages.
-               let estimate_messages messages =
-                 crate::compaction::estimate_request(system, tools)
-                   (crate::list::map(crate)::compaction::entry_of_message messages)
-               ;
-               let measured_estimate =
-                 if trigger == crate::compaction::overflow_trigger { None
-                 } else {
-                   crate::compaction::measured_prompt(system, tools, model, entries)
-               ;
-               // send(): prompt appended to the request; a reply
-// that skips the template gets one nudge reminder
-// appended after it, then counts as a failure.
-               let send messages size =
-                 // fitOutput: prepare sized the output limit for a
-// budget-sized request; lower it to the room this
-// request leaves, prompt/nudge included in size.
-                 let current =
-                   crate::compaction::output_limit
-                     , { crate::compaction::measured = budget; estimated:  0 }
-                     limit
-                 ;
-                 let call extra messages =
-                   let input =
-                     match size {
-                     Some(size : crate::compaction::estimate) =>
-                         {
-                           size /*RT-TODO with*/
-                           crate::compaction::estimated =
-                             size.estimated + crate::compaction::estimate_text(extra);
-                         },
-                     None =>
-                         {
-                           crate::compaction::measured = 0;
-                           estimated: 
-                             estimate_messages messages
-                             + crate::compaction::estimate_text(extra);
-                         },
-                     }
-                   ;
-                   crate::hashtbl::replace(ops.output_cap, session_id)
-                     (crate::compaction::fit_output(current, limit, (Some(input))));
-                   crate::fun::protect
-                     , (||
-                       crate::hashtbl::remove(ops.output_cap, session_id))
-                     (||
-                       match
-                         match (on_delta, ops.summarize_stream) {
-                         (Some(on_delta), Some(stream)) =>
-                             stream session_id messages on_delta,
-                         _ => ops.summarize session_id messages,
-                         }
-                       /*RT-TODO with*/
-                       Ok(reply) =>
-                           spend reply.usage;
-                           Ok(reply.text)
-                       Err((error, usage)) =>
-                           spend usage;
-                           Err(error))
-                 ;
-                 match call prompt (messages /*RT-TODO append*/ + [ crate::message::user(prompt) ]) {
-                 Ok text if crate::compaction::summary_filled(text) => Ok(text),
-                 Ok(_) => (
-                     match
-                       call
-                         (prompt  /*RT-TODO concat*/ +  crate::compaction::nudge)
-                         (messages
-                         /*RT-TODO append*/ + [ crate::message::user(prompt), crate::message::user(crate)::compaction::nudge ])
-                     /*RT-TODO with*/
-                     Ok text if /*RT-TODO guard*/ crate::compaction::summary_filled(text) => Ok(text)
-                     Ok(text) => Err(crate::session_runner::provider_error((crate::compaction::summary_rejected(text))))
-                     Err _ as error => error),
-                 Err _ as error => error,
-                 }
-               ;
-               // deliver() retry policy, one per deliver: other
-// provider errors resend the same request under the
-// session retry policy; a Failure (template) never
-// retries.
-               let retry_state : crate::session_runner::retry_state =
-                 crate::session_runner::fresh_retry_state(())
-               ;
-               let retry_attempt = 1 ;
-               let retry_decision error =
-                 retry_with_hook ops session_id agent model
-                   retry_state retry_attempt error
-               ;
-               // deliver(): unchanged when it fits, withoutTail
-// when that fits, else text aimed at target. A
-// too-long rejection shrinks to 85/70/50/35% of the
-// first rejected estimate, re-flattening each time;
-// payload-too-large/media-limit on an unchanged
-// request resends as text without counting.
-               let fit0 =
-                 (if trigger = crate::compaction::overflow_trigger { budget
-                  } else {
-                    max budget
-                      (crate::compaction::summary_room
-                         , 
-                           (if limit.output > 0 { limit.output
-                            } else { crate::compaction::reserve_min)
-                         limit))
-                 - overhead
-               ;
-               let /*RT-TODO rec*/ deliver target fit rejections rejected as_text =
-                 let measured =
-                   if rejections == 0 {
-                     crate::option::map(crate)::compaction::total measured_estimate
-                   } else { None
-                 ;
-                 let unchanged =
-                   if as_text { None
-                   } else { if
-                     crate::option::value(measured)
-                       , (estimate_messages window)
-                     <= fit
-                   { Some(window)
-                   } else { if estimate_messages without_tail <= target {
-                     Some(without_tail)
-                   } else { None
-                 ;
-                 let request =
-                   match unchanged {
-                   Some _ as request => request,
-                   None => (
-                       match
-                         crate::compaction::flatten_and_drop_oldest(lead, target)
-                           tail_entries
-                       /*RT-TODO with*/
-                       Some((transcript, _)) =>
-                           Some
-                             ((if lead = "" { Vec::new()
-                               } else { [ crate::message::user(lead) ])
-                             /*RT-TODO append*/ + [ crate::message::user(transcript) ])
-                       None =>
-                           if rejections > 0 { None
-                           } else { if as_text {
-                             match
-                               crate::compaction::flatten_and_drop_oldest(lead)
-                                 , max_int tail_entries
-                             /*RT-TODO with*/
-                             Some((transcript, _)) =>
-                                 Some
-                                   ((if lead = "" { Vec::new()
-                                     } else { [ crate::message::user(lead) ])
-                                   /*RT-TODO append*/ + [ crate::message::user(transcript) ])
-                             None => None
-                           } else { Some(without_tail)),
-                   }
-                 ;
-                 match request {
-                 None => Err(crate::session_runner::provider_error(crate)::compaction::cannot_reduce),
-                 Some(messages) => (
-                     let size =
-                       if messages == window && rejections == 0 {
-                         measured_estimate
-                       } else { None
-                     ;
-                     match send messages size {
-                     Ok(summary) => Ok(summary),
-                     Err(error) =>
-                         let too_large =
-                           error.crate::session_runner::error::message::type_ = "payload-too-large"
-                         ;
-                         let media_limit =
-                           error.crate::session_runner::error::message::type_ = "media-limit"
-                         ;
-                         let overflow =
-                           error.crate::session_runner::error::message::type_ = "context-overflow"
-                         ;
-                         let is_unchanged =
-                           messages == window || messages == without_tail
-                         ;
-                         if (too_large || media_limit) && is_unchanged {
-                           deliver target fit rejections rejected
-                             , true
-                         } else { if too_large || overflow {
-                           match
-                             crate::compaction::next_shrink_target(rejections)
-                               , 
-                                 (crate::option::value(rejected)
-                                    , 
-                                      (crate::option::value(measured)
-                                         , 
-                                           (estimate_messages messages)))
-                           /*RT-TODO with*/
-                           None => Err(error)
-                           Some(next) =>
-                               let rejected =
-                                 crate::option::value(rejected)
-                                   , 
-                                     (crate::option::value(measured)
-                                        , 
-                                          (estimate_messages messages))
-                               ;
-                               deliver , next , next
-                                 , (rejections + 1)
-                                 , (Some(rejected))
-                                 , 
-                                   (as_text || measured != None
-                                   || messages == without_tail)
-                         } else {
-                           match retry_decision error {
-                           None => Err(error),
-                           Some(delay) =>
-                               ops.retry_sleep delay;
-                               deliver target fit rejections rejected
-                                 as_text),
-                           },
-                     },
-                 }
-               ;
-               (match
-                  deliver , (budget - overhead) , fit0
-                    , 0 , None
-                    , (trigger = crate::compaction::overflow_trigger)
-                /*RT-TODO with*/
-                Err(error) => Err error.crate::session_runner::error
-                Ok(summary) => Ok(summary))
 
 // compactNatively through deliver(): the unchanged window, then
 // the flattened transcript aimed at each shrink step after a
 // too-long rejection. The window replays only on its model, so
 // the summary text stays empty.
+pub fn run_native(
+    ops: &Ops,
+    session_id: &str,
+    agent: &str,
+    model: &crate::message::ModelRef,
+    entries: &[crate::compaction::Entry],
+    window: &[crate::message::T],
+    budget: i64,
+    spend: &dyn Fn(Option<crate::session_usage::Recorded>),
+) -> Result<Acquired, crate::message::Error> {
+    let system = (ops.system_of)(session_id.to_string());
+    let tools = (ops.tools_of)(session_id.to_string());
+    let mut retry_state = crate::session_runner::fresh_retry_state(None, None);
+    let mut retry_attempt: i64 = 1;
+    let mut messages = window.to_vec();
+    let mut rejections: i64 = 0;
+    let mut rejected: Option<i64> = None;
+    let mut as_text = false;
+    let result = loop {
+        match (ops.native_compact)(
+            session_id.to_string(),
+            messages.clone(),
+            ops.settings.keep,
+            budget,
+        ) {
+            Ok(call) => {
+                spend(call.usage);
+                break Ok(Acquired {
+                    text: String::new(),
+                    native_messages: Some(call.native_messages),
+                    metadata: Vec::new(),
+                });
+            }
+            Err((error, usage)) => {
+                spend(usage);
+                let too_large = error.error.type_ == "payload-too-large";
+                let media_limit = error.error.type_ == "media-limit";
+                let overflow = error.error.type_ == "context-overflow";
+                if (too_large || media_limit) && !as_text {
+                    // Bytes/media rejection on the unchanged window:
+                    // resend as text, without counting a shrink step.
+                    match crate::compaction::flatten_and_drop_oldest("", "", budget, entries) {
+                        None => break Err(crate::compaction::cannot_reduce()),
+                        Some((transcript, _)) => {
+                            messages = vec![user_message(transcript)];
+                            as_text = true;
+                        }
+                    }
+                } else if too_large || overflow {
+                    let rejected_value = rejected
+                        .unwrap_or_else(|| estimate_messages(&system, &tools, &messages));
+                    match crate::compaction::next_shrink_target(rejections, rejected_value) {
+                        None => break Err(error.error),
+                        Some(target) => {
+                            match crate::compaction::flatten_and_drop_oldest(
+                                "", "", target, entries,
+                            ) {
+                                None => break Err(crate::compaction::cannot_reduce()),
+                                Some((transcript, _)) => {
+                                    messages = vec![user_message(transcript)];
+                                    rejections += 1;
+                                    rejected = Some(rejected_value);
+                                    as_text = true;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    match retry_with_hook(
+                        ops,
+                        session_id,
+                        agent,
+                        model,
+                        &mut retry_state,
+                        &mut retry_attempt,
+                        error.clone(),
+                    ) {
+                        None => break Err(error.error),
+                        Some(delay) => {
+                            (ops.retry_sleep)(delay);
+                        }
+                    }
+                }
+            }
+        }
+    };
+    hold_retry_state(retry_state);
+    result
 }
-
-
-}}}}}}}}}}}}}}
-pub fn run_native<T0, T1, T2, T3, T4, T5, T6, T7>(ops: T0, session_id: T1, agent: T2, model: T3, entries: T4, window: T5, budget: T6, spend: T7) {
-  let estimate_messages messages =
-    crate::compaction::estimate_request , (ops.system_of session_id)
-      , (ops.tools_of session_id)
-      (crate::list::map(crate)::compaction::entry_of_message messages)
-  ;
-  let retry_state : crate::session_runner::retry_state =
-    crate::session_runner::fresh_retry_state(())
-  ;
-  let retry_attempt = 1 ;
-  let /*RT-TODO rec*/ attempt messages rejections rejected as_text =
-    match
-      ops.native_compact session_id messages , ops.settings.keep
-        budget
-    /*RT-TODO with*/
-    Ok(call) =>
-        spend call.usage;
-        Ok
-          {
-            text:  "",
-            native_messages:  Some(call.native_messages),
-            metadata:  Vec::new(),
-          }
-    Err((error, usage)) => (
-        spend usage;
-        let too_large = error.crate::session_runner::error::message::type_ = "payload-too-large" ;
-        let media_limit = error.crate::session_runner::error::message::type_ = "media-limit" ;
-        let overflow = error.crate::session_runner::error::message::type_ = "context-overflow" ;
-        if (too_large || media_limit) && !as_text {
-          // Bytes/media rejection on the unchanged window: resend
-// as text, without counting a shrink step.
-          match
-            crate::compaction::flatten_and_drop_oldest , "" , budget
-              entries
-          /*RT-TODO with*/
-          None => Err(crate::session_runner::provider_error(crate)::compaction::cannot_reduce)
-          Some((transcript, _)) =>
-              attempt
-                , [ crate::message::user(transcript) ]
-                rejections rejected , true
-        } else { if too_large || overflow {
-          let rejected =
-            crate::option::value(rejected) , (estimate_messages messages)
-          ;
-          match crate::compaction::next_shrink_target(rejections, rejected) {
-          None => Err(error),
-          Some(target) => (
-              match
-                crate::compaction::flatten_and_drop_oldest , "" target entries
-              /*RT-TODO with*/
-              None => Err(crate::session_runner::provider_error(crate)::compaction::cannot_reduce)
-              Some((transcript, _)) =>
-                  attempt
-                    , [ crate::message::user(transcript) ]
-                    , (rejections + 1) , (Some(rejected))
-                    , true),
-          }
-        } else {
-          match
-            retry_with_hook ops session_id agent model retry_state
-              retry_attempt error
-          /*RT-TODO with*/
-          None => Err(error)
-          Some(delay) =>
-              ops.retry_sleep delay;
-              attempt messages rejections rejected as_text)
-  ;
-  match attempt , window , 0 , None , false {
-  Ok _ as ok => ok,
-  Err(error) => Err error.crate::session_runner::error
-
-// One compaction run over the current history. [input_id] is the
-// delivered inbox item for a manual compaction (its id becomes
-// the compaction message id); automatic runs mint a fresh id.
-// Returns the outcome; the compaction message and events settle
-// exactly as publish() does.
-// [summary_model]: forced summary model for the cxu save
-// call-limit compaction -- the save override when set, else
-// the current chat model (never the compaction agent, never
-// native). The bool labels the divider as a save-model
-// summary; a forced chat model is not labelled $.
-}}
-
-}}

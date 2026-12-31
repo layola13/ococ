@@ -1,168 +1,187 @@
-// Ported from lib/media_lowering.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
-use super::*;
+// Ported from lib/media_lowering.ml (ococ 0.1.249), part 2 of 4.
+use super::p01::*;
 
-pub fn attachment_content(label_all_inline: Option<RtTodo> /* RT-TODO: default false */, paths: RtTodo, file: Attachment) { // RT-TODO: signature types for attachment_content
-      match transcription_part(file) {
-      Some("text") => { vec![ Text((decode_text(file.data))) ]
-      } /*close-arm*/
-      Some("media") => { vec![ media_of_attachment { file with native == None } ]
-      } /*close-arm*/
-      _ => { 
-      if file.mime == "text/plain" { vec![ text_attachment(file) ]
-      } else { if file.mime == "application/x-directory" {
-        vec![ directory_attachment(file) ]
-      } else { if is_media_attachment(file) {
-        match attachment_location(file) {
-        Some(location) => { 
-            vec![ Text(("Attached file: " + /*^*/ location)), media_of_attachment(file) ]
-        } /*close-arm*/
-        None => { (
-            match saved_path(paths, file) {
-            Some(saved) => { vec![ stored_file(file, saved, true), media_of_attachment(file) ]
-            } /*close-arm*/
-            None => { 
-                (match media_label(file, label_all_inline) {
-                 Some(label) => { vec![ Text(label) ]
-                 } /*close-arm*/
-                 None => { Vec::new())
-                } /*close-arm*/
-                } /*close-match*/
-                + /*@*/ vec![ media_of_attachment(file) ])
-      } else {
-            } /*close-arm*/
-            } /*close-match*/
-        // A type the model cannot take as media is still a file its
-//       tools can open. 
-        match saved_path(paths, file) {
-        Some(saved) => { vec![ stored_file(file, saved, false) ]
-        } /*close-arm*/
-        None => { Vec::new()
-        } /*close-arm*/
-        } /*close-match*/
-        } /*close-arm*/
-        } /*close-match*/
-      } /*close-if*/
-      } /*close-arm*/
-      } /*close-match*/
-}
-}}
-pub fn user_attachment_content(paths: RtTodo, files: Vec<RtTodo>) { // RT-TODO: signature types for user_attachment_content
-      let label_all_inline =
-        rt_list_exists
-          (|file|
-            is_media_attachment(file)
-            && file.source_inline
-            &&
-            match file.mention_text {
-            Some(mention) => { rt_string_length(mention) > 0 && mention.as_bytes()[(0) as usize] == b'@'
-            } /*close-arm*/
-            None => { false)
-            } /*close-arm*/
-            } /*close-match*/
-          files
-    ;
-      let eligible =
-        rt_list_filter
-          (|file|
-            is_media_attachment(file)
-            && file.source_inline
-            && file.mention_text != None)
-          files
-    ;
-      if rt_list_length(eligible) < 2 {
-        rt_list_concat_map((attachment_content(label_all_inline, paths)), files)
-      } else {
-        let seen = rt_hashtbl_create(16);
-        rt_list_concat_map
-          (|file|
-            if
-              (!(is_media_attachment(file)))
-              || !file.source_inline
-              || file.mention_text == None
-            { attachment_content(label_all_inline, paths, file)
+pub fn attachment_content(
+    label_all_inline: bool,
+    paths: Option<&AttachmentPaths>,
+    file: &Attachment,
+) -> Vec<Part> {
+    match transcription_part(file).as_deref() {
+        Some("text") => vec![Part::Text(decode_text(&file.data))],
+        Some("media") => {
+            let mut stripped = file.clone();
+            stripped.native = None;
+            vec![media_of_attachment(&stripped)]
+        }
+        _ => {
+            if file.mime == "text/plain" {
+                vec![text_attachment(file)]
+            } else if file.mime == "application/x-directory" {
+                vec![directory_attachment(file)]
+            } else if is_media_attachment(file) {
+                match attachment_location(file) {
+                    Some(location) => vec![
+                        Part::Text(format!("Attached file: {}", location)),
+                        media_of_attachment(file),
+                    ],
+                    None => match saved_path(paths, file) {
+                        Some(saved) => vec![
+                            stored_file(file, &saved, true),
+                            media_of_attachment(file),
+                        ],
+                        None => {
+                            let mut parts = match media_label(
+                                file,
+                                label_all_inline,
+                            ) {
+                                Some(label) => vec![Part::Text(label)],
+                                None => vec![],
+                            };
+                            parts.push(media_of_attachment(file));
+                            parts
+                        }
+                    },
+                }
             } else {
-              let metadata =
-                rt_string_concat("\000")
-                  vec![
-                    file.mime,
-                    rt_option_value(file.name) /*default*/ "",
-                    rt_option_value(file.description) /*default*/ "",
-                    rt_option_get(file.mention_text),
-                  ]
-    ;
-              let payloads =
-                match rt_hashtbl_find_opt(seen, metadata) {
-                Some(payloads) => { payloads
-                } /*close-arm*/
-                None => { 
-                    let payloads = rt_hashtbl_create(4);
-                    rt_hashtbl_replace(seen, metadata, payloads);
-                    payloads
-                } /*close-arm*/
-                } /*close-match*/
-    ;
-              if rt_hashtbl_mem(payloads, file.data) { Vec::new()
-              } else { {
-                rt_hashtbl_replace(payloads, file.data());
-                attachment_content(label_all_inline, paths, file)
-              } /*close-if*/
-              })
-          files
-      } /*close-if*/
+                // A type the model cannot take as media is still a file
+                // its tools can open.
+                match saved_path(paths, file) {
+                    Some(saved) => vec![stored_file(file, &saved, false)],
+                    None => vec![],
+                }
+            }
+        }
+    }
 }
 
-//* userContent: skill texts, then the prompt text, then
-//    attachments.
-}
-pub fn user_content(paths: RtTodo, message: crate::message::Message) { // RT-TODO: signature types for user_content
-      match message /*record*/ {
-      crate::message::Message::User /*record pat*/ { text, files, skills, .. } => { 
-          let skill_parts =
-            rt_option_value(skills) /*default*/ Vec::new()
-             /*|>*/  rt_list_filter_map (match __arg { /*function*/
-                 crate::message::Message::Object(fields) => { (
-                     match rt_list_assoc_opt("text", fields) {
-                     Some(crate::message::Message::String(text)) => { Some (Text text)
-                     } /*close-arm*/
-                     _ => { None)
-                     } /*close-arm*/
-                     } /*close-match*/
-                 } /*close-arm*/
-                 _ => { None)
-            } /*close-arm*/
-            } /*close-function*/
-    ;
-          skill_parts
-          + /*@*/ (if text == "" { Vec::new() } else { vec![ Text(text) ])
-          } /*close-if*/
-          + /*@*/ user_attachment_content(paths, (attachments_of_files(paths, files)))
-      } /*close-arm*/
-      _ => { Vec::new()
-      } /*close-arm*/
-      } /*close-match*/
+pub fn user_attachment_content(
+    paths: Option<AttachmentPaths>,
+    files: Vec<Attachment>,
+) -> Vec<Part> {
+    let label_all_inline = files.iter().any(|file| {
+        is_media_attachment(file)
+            && file.source_inline
+            && match &file.mention_text {
+                Some(mention) => mention.starts_with('@'),
+                None => false,
+            }
+    });
+    let eligible = files
+        .iter()
+        .filter(|file| {
+            is_media_attachment(file)
+                && file.source_inline
+                && file.mention_text.is_some()
+        })
+        .count();
+    if eligible < 2 {
+        return files
+            .iter()
+            .flat_map(|file| {
+                attachment_content(label_all_inline, paths.as_ref(), file)
+            })
+            .collect();
+    }
+    let mut seen: std::collections::HashMap<
+        String,
+        std::collections::HashSet<String>,
+    > = std::collections::HashMap::new();
+    let mut out = vec![];
+    for file in &files {
+        if !is_media_attachment(file)
+            || !file.source_inline
+            || file.mention_text.is_none()
+        {
+            out.extend(attachment_content(
+                label_all_inline,
+                paths.as_ref(),
+                file,
+            ));
+        } else {
+            let metadata = [
+                file.mime.clone(),
+                file.name.clone().unwrap_or_default(),
+                file.description.clone().unwrap_or_default(),
+                file.mention_text.clone().unwrap_or_default(),
+            ]
+            .join("\0");
+            let payloads = seen.entry(metadata).or_default();
+            if payloads.contains(&file.data) {
+                continue;
+            }
+            payloads.insert(file.data.clone());
+            out.extend(attachment_content(
+                label_all_inline,
+                paths.as_ref(),
+                file,
+            ));
+        }
+    }
+    out
 }
 
-pub fn has_media(parts: Vec<RtTodo>) { // RT-TODO: signature types for has_media
-      rt_list_exists((match __arg { Media(_) => { true }, Text(_) => { false), parts) } }
-}
-
-//* Tool result content as canonical parts: text stays text, files
-//    become media via Media.fromToolFile (toolFileMedia). 
-pub fn tool_content_parts(content: RtTodo) { // RT-TODO: signature types for tool_content_parts
-      rt_list_map
-        (match __arg /*record*/ { /*function*/
-          crate::message::Message::ToolText /*record pat*/ { text } => { Text(text)
-          } /*close-arm*/
-          crate::message::Message::ToolFile /*record pat*/ { uri, mime, name } => { 
-              Media
-                {
-     asset: crate::ai_core::media::from_tool_file(uri, mime), filename: name, native: None,
+// userContent: skill texts, then the prompt text, then attachments.
+pub fn user_content(
+    paths: Option<AttachmentPaths>,
+    message: &crate::message::Message,
+) -> Vec<Part> {
+    match message {
+        crate::message::T::User { text, files, skills, .. } => {
+            let mut parts: Vec<Part> = skills
+                .clone()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|json| match json {
+                    crate::message::Json::Object(fields) => {
+                        match fields
+                            .iter()
+                            .find(|(key, _)| key == "text")
+                        {
+                            Some((
+                                _,
+                                crate::message::Json::String(text),
+                            )) => Some(Part::Text(text.clone())),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
                 })
-        } /*close-arm*/
-        } /*close-function*/
-        content
+                .collect();
+            if !text.is_empty() {
+                parts.push(Part::Text(text.clone()));
+            }
+            parts.extend(user_attachment_content(
+                paths.clone(),
+                attachments_of_files(paths, files.clone()),
+            ));
+            parts
+        }
+        _ => vec![],
+    }
+}
+
+pub fn has_media(parts: &[Part]) -> bool {
+    parts.iter().any(|part| matches!(part, Part::Media { .. }))
+}
+
+// Tool result content as canonical parts: text stays text, files
+// become media via Media.fromToolFile (toolFileMedia).
+pub fn tool_content_parts(
+    content: &[crate::message::ToolContent],
+) -> Vec<Part> {
+    content
+        .iter()
+        .map(|item| match item {
+            crate::message::ToolContent::ToolText { text } => {
+                Part::Text(text.clone())
+            }
+            crate::message::ToolContent::ToolFile { uri, mime, name } => {
+                Part::Media {
+                    asset: crate::ai_core::media::from_tool_file(uri, mime),
+                    filename: name.clone(),
+                    native: None,
+                }
+            }
+        })
+        .collect()
 }

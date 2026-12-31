@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::io::Write;
 
 use crate::json::Json;
-use crate::message::Value;
+use crate::message::Json as Value;
 use crate::tui_input::{self, FileChip, HistoryEntry, Mention, MentionKind};
 
 use super::p01::*;
@@ -41,7 +41,7 @@ pub fn parse_frecency(text_: &str) -> Vec<FrecencyEntry> {
         .collect();
     let parsed: Vec<Json> = lines
         .iter()
-        .filter_map(|line| Json::parse(line).ok())
+        .filter_map(|line| crate::json::parse(line).ok())
         .collect();
     // a null line throws in the reduce (entry.path), so the whole
     // load fails: the store stays empty and the file is not
@@ -126,7 +126,7 @@ pub fn write_frecency(state_dir: &str, entries: &[FrecencyEntry]) {
     // try ... with _ -> ()
     let mut out = String::new();
     for entry in entries {
-        out.push_str(&frecency_entry_json(entry).to_string());
+        out.push_str(&crate::json::to_string(&frecency_entry_json(entry)));
         out.push('\n');
     }
     let _ = std::fs::write(frecency_path(state_dir), out);
@@ -259,7 +259,7 @@ pub fn record_frecency(
         .create(true)
         .open(frecency_path(state_dir))
     {
-        let _ = writeln!(oc, "{}", frecency_entry_json(&entry).to_string());
+        let _ = writeln!(oc, "{}", crate::json::to_string(&frecency_entry_json(&entry)));
     }
     // the store keeps first-seen key order: an existing path
     // stays in place, a new one appends
@@ -313,7 +313,7 @@ pub fn append_history(
     let entry = persistable_entry(server, state_dir, entry);
     let duplicate = match entries.last() {
         Some(last) => {
-            entry_to_json(last).to_string() == entry_to_json(&entry).to_string()
+            crate::json::to_string(&entry_to_json(last)) == crate::json::to_string(&entry_to_json(&entry))
         }
         None => false,
     };
@@ -336,7 +336,7 @@ pub fn append_history(
             .open(history_path(state_dir))
         {
             let last = entries.last().unwrap();
-            let _ = writeln!(oc, "{}", entry_to_json(last).to_string());
+            let _ = writeln!(oc, "{}", crate::json::to_string(&entry_to_json(last)));
         }
         entries
     }

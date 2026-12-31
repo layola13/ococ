@@ -1,892 +1,768 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 03 of runner_provider
 use super::{p01::*, p02::*, p04::*, p05::*, p06::*, p07::*, p08::*, p09::*};
-
-pub fn tool_output_schemas() {
-  let str = crate::message::object [ ("type_", crate::message::string("string_")) ] ;
-  let bool = crate::message::object [ ("type_", crate::message::string("boolean")) ] ;
-  let num = crate::message::object [ ("type_", crate::message::string("number")) ] ;
-  let int_ = crate::message::object [ ("type_", crate::message::string("integer")) ] ;
+pub fn tool_output_schemas() -> Vec<(String, crate::message::Json)> {
+  let str = rt_msg_object(vec![ ("type".to_string(), rt_msg_string("string")) ]) ;
+  let bool = rt_msg_object(vec![ ("type".to_string(), rt_msg_string("boolean")) ]) ;
+  let num = rt_msg_object(vec![ ("type".to_string(), rt_msg_string("number")) ]) ;
+  let int_ = rt_msg_object(vec![ ("type".to_string(), rt_msg_string("integer")) ]) ;
   // PositiveInt
   let positive_int =
-    crate::message::object
-      [
-        ("type_", crate::message::string("integer")),
-        ("exclusiveMinimum", crate::message::int(0)),
-      ]
+    rt_msg_object(vec![
+        ("type".to_string(), rt_msg_string("integer")),
+        ("exclusiveMinimum".to_string(), rt_msg_int(0)),
+      ])
   ;
-  let next description =
-    crate::message::object
-      [
-        ("type_", crate::message::string("integer")),
-        ("exclusiveMinimum", crate::message::int(0)),
-        ("description", crate::message::string(description)),
-      ]
+  let next = |description: &str|
+    rt_msg_object(vec![
+        ("type".to_string(), rt_msg_string("integer")),
+        ("exclusiveMinimum".to_string(), rt_msg_int(0)),
+        ("description".to_string(), rt_msg_string(description)),
+      ])
   ;
-  let nullable t =
-    crate::message::object
-      [ ("anyOf", crate::message::array [ t, crate::message::object [ ("type_", crate::message::string("null")) ] ]) ]
+  let nullable = |t: crate::message::Json|
+    rt_msg_object(vec![ ("anyOf".to_string(), rt_msg_array(vec![ t, rt_msg_object(vec![ ("type".to_string(), rt_msg_string("null")) ]) ])) ])
   ;
-  let arr items =
-    crate::message::object
-      [ ("type_", crate::message::string("array")), ("items", items) ]
+  let arr = |items: crate::message::Json|
+    rt_msg_object(vec![ ("type".to_string(), rt_msg_string("array")), ("items".to_string(), items) ])
   ;
-  let obj = |fields, required| schema fields required ;
-  [
-    ( "read",
-      crate::message::object
-        [
-          ( "anyOf",
-            crate::message::array
-              [
-                obj
-                  [
-                    ("type_", crate::message::object [ ("const", crate::message::string("text")) ]),
-                    ("offset", positive_int),
-                    ( "next",
-                      next
-                        "The line to continue reading from. Absent when the \
-                         content reaches the end of the file." ),
-                    ("content", str),
-                  ]
-                  [ "type_", "offset", "content" ],
-                obj
-                  [
-                    ( "type_",
-                      crate::message::object [ ("const", crate::message::string("directory")) ] ),
-                    ( "next",
-                      next
-                        "The entry to continue reading from. Absent when the \
-                         listing reaches the last entry." ),
-                    ("entries", arr str),
-                  ]
-                  [ "type_", "entries" ],
-                obj
-                  [
-                    ("type_", crate::message::object [ ("const", crate::message::string("media")) ]),
-                    ("uri", str),
-                    ("mime", str),
-                    ("name", str),
-                  ]
-                  [ "type_", "uri", "mime", "name" ],
-              ] ),
-        ] ),
-    ( "glob",
-      arr
-        (obj
-           [
-             ("path", str),
-             ( "type_",
-               crate::message::object
-                 [
-                   ( "anyOf",
-                     crate::message::array
-                       [
-                         crate::message::object
-                           [ ("const", crate::message::string("file")) ],
-                         crate::message::object
-                           [ ("const", crate::message::string("directory")) ],
-                       ] ),
-                 ] ),
-           ]
-           [ "path", "type_" ]) ),
-    ( "grep",
-      arr
-        (obj
-           [
-             ("entry", obj [ ("path", str), ("type_", str) ] [ "path", "type_" ]),
-             ("line", int_),
-             ("offset", int_),
-             ("text", str),
-             ( "submatches",
-               arr (obj [ ("text", str), ("start", int_), ("end", int_) ] [ "text", "start", "end" ]) ),
-           ]
-           [ "entry", "line", "offset", "text", "submatches" ]) ),
-    ("edit", str),
-    ("write", str),
-    ( "patch",
-      crate::message::object
-        [
-          ("type_", crate::message::string("object")),
-          ("additionalProperties", crate::message::bool(false)),
-        ] ),
-    ( "shell",
-      obj
-        [
-          ("output", str),
-          ("exitCode", nullable int_),
-          ("truncated", bool),
-          ("wallTimeSeconds", num),
-          ("shellID", str),
-          ("signal", str),
-          ("killed", str),
-          ("fullOutputPath", str),
-          ("pid", int_),
-        ]
-        [ "output", "exitCode", "truncated", "wallTimeSeconds" ] ),
+  let obj = |fields: Vec<(String, crate::message::Json)>, required: Vec<String>| schema(fields, required);
+  rt_append(vec![
+    ("read".to_string(),
+      rt_msg_object(vec![
+          ("anyOf".to_string(),
+            rt_msg_array(vec![
+                obj(vec![
+                    ("type".to_string(), rt_msg_object(vec![ ("const".to_string(), rt_msg_string("text")) ])),
+                    ("offset".to_string(), positive_int.clone()),
+                    ("next".to_string(),
+                      next("The line to continue reading from. Absent when the \
+                         content reaches the end of the file.") ),
+                    ("content".to_string(), str.clone()),
+                  ], vec!["type".to_string(), "offset".to_string(), "content".to_string()]),
+                obj(vec![
+                    ("type".to_string(),
+                      rt_msg_object(vec![ ("const".to_string(), rt_msg_string("directory")) ]) ),
+                    ("next".to_string(),
+                      next("The entry to continue reading from. Absent when the \
+                         listing reaches the last entry.") ),
+                    ("entries".to_string(), arr(str.clone())),
+                  ], vec!["type".to_string(), "entries".to_string()]),
+                obj(vec![
+                    ("type".to_string(), rt_msg_object(vec![ ("const".to_string(), rt_msg_string("media")) ])),
+                    ("uri".to_string(), str.clone()),
+                    ("mime".to_string(), str.clone()),
+                    ("name".to_string(), str.clone()),
+                  ], vec!["type".to_string(), "uri".to_string(), "mime".to_string(), "name".to_string()]),
+              ]) ),
+        ]) ),
+    ("glob".to_string(),
+      arr(obj(vec![
+             ("path".to_string(), str.clone()),
+             ("type".to_string(),
+               rt_msg_object(vec![
+                   ("anyOf".to_string(),
+                     rt_msg_array(vec![
+                         rt_msg_object(vec![ ("const".to_string(), rt_msg_string("file")) ]),
+                         rt_msg_object(vec![ ("const".to_string(), rt_msg_string("directory")) ]),
+                       ]) ),
+                 ]) ),
+           ], vec!["path".to_string(), "type".to_string()])) ),
+    ("grep".to_string(),
+      arr(obj(vec![
+             ("entry".to_string(), obj(vec![ ("path".to_string(), str.clone()), ("type".to_string(), str.clone()) ], vec!["path".to_string(), "type".to_string()])),
+             ("line".to_string(), int_.clone()),
+             ("offset".to_string(), int_.clone()),
+             ("text".to_string(), str.clone()),
+             ("submatches".to_string(),
+               arr(obj(vec![ ("text".to_string(), str.clone()), ("start".to_string(), int_.clone()), ("end".to_string(), int_.clone()) ], vec!["text".to_string(), "start".to_string(), "end".to_string()])) ),
+           ], vec!["entry".to_string(), "line".to_string(), "offset".to_string(), "text".to_string(), "submatches".to_string()])) ),
+    ("edit".to_string(), str.clone()),
+    ("write".to_string(), str.clone()),
+    ("patch".to_string(),
+      rt_msg_object(vec![
+          ("type".to_string(), rt_msg_string("object")),
+          ("additionalProperties".to_string(), rt_msg_bool(false)),
+        ]) ),
+    ("shell".to_string(),
+      obj(vec![
+          ("output".to_string(), str.clone()),
+          ("exitCode".to_string(), nullable(int_.clone())),
+          ("truncated".to_string(), bool.clone()),
+          ("wallTimeSeconds".to_string(), num.clone()),
+          ("shellID".to_string(), str.clone()),
+          ("signal".to_string(), str.clone()),
+          ("killed".to_string(), str.clone()),
+          ("fullOutputPath".to_string(), str.clone()),
+          ("pid".to_string(), int_.clone()),
+        ], vec!["output".to_string(), "exitCode".to_string(), "truncated".to_string(), "wallTimeSeconds".to_string()]) ),
     // Output items: only url is required; title/content/published
 // are optional (websearch.ts Output).
-    ("websearch", arr (obj [ ("url", str), ("title", str), ("content", str), ("published", num) ] [ "url" ])),
-    ("webfetch", obj [ ("contentType", str), ("output", str) ] [ "contentType", "output" ]),
-    ("question", obj [ ("answers", arr (arr str)) ] [ "answers" ]),
-    ( "subagent",
-      obj
-        [
-          ("sessionID", str),
-          ( "status",
-            crate::message::object [ ("const", crate::message::string("running")) ] ),
-          ("output", str),
-        ]
-        [ "sessionID", "status", "output" ] ),
-    ( "todowrite",
-      obj
-        [
-          ( "todos",
-            arr (obj [ ("content", str), ("status", str) ] [ "content", "status" ]) ),
-        ]
-        [ "todos" ] ),
-    ("skill", obj [ ("directory", str), ("content", str) ] [ "directory", "content" ]),
-    ("wait", str),
-    ("cancel", str),
-    ( "request_secret",
-      obj
-        [
-          ("name", str),
-          ( "status",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "enum",
-                  crate::message::array
-                    [
-                      crate::message::string("already_set"),
-                      crate::message::string("set"),
-                    ] ),
-              ] ),
-          ( "scope",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "enum",
-                  crate::message::array
-                    [ crate::message::string("global"), crate::message::string("project") ] ),
-              ] ),
-        ]
-        [ "name", "status", "scope" ] ),
-    ( "cd",
-      obj [ ("cwd", nullable str), ("environment", nullable str) ]
-        [ "cwd", "environment" ] ),
-    ( "classify",
-      crate::message::object
-        [
-          ("type_", crate::message::string("object")),
-          ( "additionalProperties",
-            crate::message::object
-              [
-                ( "anyOf",
-                  crate::message::array
-                    [
-                      obj
-                        [
-                          ( "type_",
-                            crate::message::object
-                              [ ("const", crate::message::string("predicate")) ] ),
-                          ("probability", num),
-                        ]
-                        [ "type_", "probability" ],
-                      obj
-                        [
-                          ( "type_",
-                            crate::message::object
-                              [ ("const", crate::message::string("choice")) ] ),
-                          ( "choice",
-                            crate::message::object
-                              [
-                                ( "anyOf",
-                                  crate::message::array [ str, bool, num ] ),
-                              ] ),
-                          ( "probabilities",
+    ("websearch".to_string(), arr(obj(vec![ ("url".to_string(), str.clone()), ("title".to_string(), str.clone()), ("content".to_string(), str.clone()), ("published".to_string(), num.clone()) ], vec!["url".to_string()]))),
+    ("webfetch".to_string(), obj(vec![ ("contentType".to_string(), str.clone()), ("output".to_string(), str.clone()) ], vec!["contentType".to_string(), "output".to_string()])),
+    ("question".to_string(), obj(vec![ ("answers".to_string(), arr (arr(str.clone()))) ], vec!["answers".to_string()])),
+    ("subagent".to_string(),
+      obj(vec![
+          ("sessionID".to_string(), str.clone()),
+          ("status".to_string(),
+            rt_msg_object(vec![ ("const".to_string(), rt_msg_string("running")) ]) ),
+          ("output".to_string(), str.clone()),
+        ], vec!["sessionID".to_string(), "status".to_string(), "output".to_string()]) ),
+    ("todowrite".to_string(),
+      obj(vec![
+          ("todos".to_string(),
+            arr(obj(vec![ ("content".to_string(), str.clone()), ("status".to_string(), str.clone()) ], vec!["content".to_string(), "status".to_string()])) ),
+        ], vec!["todos".to_string()]) ),
+    ("skill".to_string(), obj(vec![ ("directory".to_string(), str.clone()), ("content".to_string(), str.clone()) ], vec!["directory".to_string(), "content".to_string()])),
+    ("wait".to_string(), str.clone()),
+    ("cancel".to_string(), str.clone()),
+    ("request_secret".to_string(),
+      obj(vec![
+          ("name".to_string(), str.clone()),
+          ("status".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("enum".to_string(),
+                  rt_msg_array(vec![
+                      rt_msg_string("already_set"),
+                      rt_msg_string("set"),
+                    ]) ),
+              ]) ),
+          ("scope".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("enum".to_string(),
+                  rt_msg_array(vec![ rt_msg_string("global"), rt_msg_string("project") ]) ),
+              ]) ),
+        ], vec!["name".to_string(), "status".to_string(), "scope".to_string()]) ),
+    ("cd".to_string(),
+      obj(vec![ ("cwd".to_string(), nullable(str.clone())), ("environment".to_string(), nullable(str.clone())) ], vec!["cwd".to_string(), "environment".to_string()]) ),
+    ("classify".to_string(),
+      rt_msg_object(vec![
+          ("type".to_string(), rt_msg_string("object")),
+          ("additionalProperties".to_string(),
+            rt_msg_object(vec![
+                ("anyOf".to_string(),
+                  rt_msg_array(vec![
+                      obj(vec![
+                          ("type".to_string(),
+                            rt_msg_object(vec![ ("const".to_string(), rt_msg_string("predicate")) ]) ),
+                          ("probability".to_string(), num.clone()),
+                        ], vec!["type".to_string(), "probability".to_string()]),
+                      obj(vec![
+                          ("type".to_string(),
+                            rt_msg_object(vec![ ("const".to_string(), rt_msg_string("choice")) ]) ),
+                          ("choice".to_string(),
+                            rt_msg_object(vec![
+                                ("anyOf".to_string(),
+                                  rt_msg_array(vec![ str.clone(), bool.clone(), num.clone() ]) ),
+                              ]) ),
+                          ("probabilities".to_string(),
                             arr
-                              (obj
-                                 [
-                                   ( "value",
-                                     crate::message::object
-                                       [
-                                         ( "anyOf",
-                                           crate::message::array [ str, bool, num ] ),
-                                       ] ),
-                                   ("probability", num),
-                                 ]
-                                 [ "value", "probability" ]) ),
-                          ("confidence", num),
-                        ]
-                        [ "type_", "choice", "probabilities", "confidence" ],
-                      obj
-                        [
-                          ( "type_",
-                            crate::message::object
-                              [ ("const", crate::message::string("score")) ] ),
-                          ("score", num),
-                          ( "probabilities",
+                              (obj(vec![
+                                   ("value".to_string(),
+                                     rt_msg_object(vec![
+                                         ("anyOf".to_string(),
+                                           rt_msg_array(vec![ str.clone(), bool.clone(), num.clone() ]) ),
+                                       ]) ),
+                                   ("probability".to_string(), num.clone()),
+                                 ], vec!["value".to_string(), "probability".to_string()])) ),
+                          ("confidence".to_string(), num.clone()),
+                        ], vec!["type".to_string(), "choice".to_string(), "probabilities".to_string(), "confidence".to_string()]),
+                      obj(vec![
+                          ("type".to_string(),
+                            rt_msg_object(vec![ ("const".to_string(), rt_msg_string("score")) ]) ),
+                          ("score".to_string(), num.clone()),
+                          ("probabilities".to_string(),
                             arr
-                              (obj
-                                 [
-                                   ("value", int_),
-                                   ("label", str),
-                                   ("probability", num),
-                                 ]
-                                 [ "value", "label", "probability" ]) ),
-                          ("confidence", num),
-                        ]
-                        [ "type_", "score", "probabilities", "confidence" ],
-                      obj
-                        [
-                          ( "type_",
-                            crate::message::object
-                              [ ("const", crate::message::string("error")) ] ),
-                          ("reason", str),
-                          ("message", str),
-                        ]
-                        [ "type_", "reason" ],
-                    ] ),
-              ] ),
-        ] ),
-    ("generate_image", str),
-    ("generate_video", str),
-    ( "opencode_session_rename",
-      obj [ ("sessionID", str), ("title", str) ] [ "sessionID", "title" ] ),
-    ( "opencode_session_move",
-      obj [ ("sessionID", str), ("directory", str) ]
-        [ "sessionID", "directory" ] ),
-    ("opencode_worktree_create", obj [ ("directory", str) ] [ "directory" ]),
-    ( "opencode_worktree_list",
-      obj
-        [
-          ( "worktrees",
-            arr (obj [ ("directory", str), ("strategy", str) ] [ "directory" ]) ),
-        ]
-        [ "worktrees" ] ),
-    ( "opencode_worktree_remove",
-      obj [ ("directory", str), ("removed", bool) ] [ "directory", "removed" ] ),
-    ( "opencode_models",
-      obj
-        [
-          ( "providers",
-            arr
-              (obj
-                 [
-                   ("id", str),
-                   ("name", str),
-                   ( "models",
+                              (obj(vec![
+                                   ("value".to_string(), int_.clone()),
+                                   ("label".to_string(), str.clone()),
+                                   ("probability".to_string(), num.clone()),
+                                 ], vec!["value".to_string(), "label".to_string(), "probability".to_string()])) ),
+                          ("confidence".to_string(), num.clone()),
+                        ], vec!["type".to_string(), "score".to_string(), "probabilities".to_string(), "confidence".to_string()]),
+                      obj(vec![
+                          ("type".to_string(),
+                            rt_msg_object(vec![ ("const".to_string(), rt_msg_string("error")) ]) ),
+                          ("reason".to_string(), str.clone()),
+                          ("message".to_string(), str.clone()),
+                        ], vec!["type".to_string(), "reason".to_string()]),
+                    ]) ),
+              ]) ),
+        ]) ),
+    ("generate_image".to_string(), str.clone()),
+    ("generate_video".to_string(), str.clone()),
+    ("opencode_session_rename".to_string(),
+      obj(vec![ ("sessionID".to_string(), str.clone()), ("title".to_string(), str.clone()) ], vec!["sessionID".to_string(), "title".to_string()]) ),
+    ("opencode_session_move".to_string(),
+      obj(vec![ ("sessionID".to_string(), str.clone()), ("directory".to_string(), str.clone()) ], vec!["sessionID".to_string(), "directory".to_string()]) ),
+    ("opencode_worktree_create".to_string(), obj(vec![ ("directory".to_string(), str.clone()) ], vec!["directory".to_string()])),
+    ("opencode_worktree_list".to_string(),
+      obj(vec![
+          ("worktrees".to_string(),
+            arr(obj(vec![ ("directory".to_string(), str.clone()), ("strategy".to_string(), str.clone()) ], vec!["directory".to_string()])) ),
+        ], vec!["worktrees".to_string()]) ),
+    ("opencode_worktree_remove".to_string(),
+      obj(vec![ ("directory".to_string(), str.clone()), ("removed".to_string(), bool.clone()) ], vec!["directory".to_string(), "removed".to_string()]) ),
+    ("opencode_models".to_string(),
+      obj(vec![
+          ("providers".to_string(),
+            arr(obj(vec![
+                   ("id".to_string(), str.clone()),
+                   ("name".to_string(), str.clone()),
+                   ("models".to_string(),
                      arr
-                       (obj
-                          [
-                            ("id", str),
-                            ("name", str),
-                            ("released", str),
-                            ("variants", arr str),
-                            ( "cost",
-                              obj
-                                [
-                                  ("input", num),
-                                  ("output", num),
-                                  ("cacheRead", num),
-                                  ("cacheWrite", num),
-                                ]
-                                Vec::new() ),
-                            ( "status",
-                              crate::message::object
-                                [
-                                  ("type_", crate::message::string("string_")),
-                                  ( "enum",
-                                    crate::message::array
-                                      [
-                                        crate::message::string("active"),
-                                        crate::message::string("alpha"),
-                                        crate::message::string("beta"),
-                                        crate::message::string("deprecated"),
-                                      ] ),
-                                ] ),
-                          ]
-                          [ "id", "name" ]) ),
-                 ]
-                 [ "id", "name", "models" ]) ),
-          ("total", int_),
-          ("next", nullable int_),
-        ]
-        [ "providers", "total", "next" ] ),
-    ( "opencode_session_create",
-      obj [ ("sessionID", str), ("directory", str) ]
-        [ "sessionID", "directory" ] ),
-    ("opencode_session_prompt", obj [ ("delivered", bool) ] [ "delivered" ]),
-    ( "opencode_session_search",
-      obj
-        [
-          ("next", int_),
-          ( "results",
-            arr
-              (obj
-                 [
-                   ("sessionID", str),
-                   ("title", str),
-                   ("directory", str),
-                   ("updated", str),
-                   ("messageID", str),
-                   ("type_", str),
-                   ("snippet", str),
-                 ]
-                 [ "sessionID", "title", "directory", "updated" ]) ),
-          ( "sessions",
-            arr
-              (obj
-                 [
-                   ("sessionID", str),
-                   ("title", str),
-                   ("directory", str),
-                   ("updated", str),
-                   ("parentID", str),
-                   ("agent", str),
-                 ]
-                 [ "sessionID", "title", "directory", "updated" ]) ),
-        ]
-        Vec::new() ),
-    ( "opencode_session_read",
-      obj
-        [
-          ( "session",
-            obj
-              [
-                ("sessionID", str),
-                ("title", str),
-                ("directory", str),
-                ("updated", str),
-                ("parentID", str),
-                ("agent", str),
-              ]
-              [ "sessionID", "title", "directory", "updated" ] ),
-          ("older", str),
-          ("newer", str),
-          ( "messages",
-            arr
-              (obj
-                 [
-                   ("messageID", str),
-                   ("type_", str),
-                   ("time", str),
-                   ("text", str),
-                   ( "calls",
+                       (obj(vec![
+                            ("id".to_string(), str.clone()),
+                            ("name".to_string(), str.clone()),
+                            ("released".to_string(), str.clone()),
+                            ("variants".to_string(), arr(str.clone())),
+                            ("cost".to_string(),
+                              obj(vec![
+                                  ("input".to_string(), num.clone()),
+                                  ("output".to_string(), num.clone()),
+                                  ("cacheRead".to_string(), num.clone()),
+                                  ("cacheWrite".to_string(), num.clone()),
+                                ], Vec::new()) ),
+                            ("status".to_string(),
+                              rt_msg_object(vec![
+                                  ("type".to_string(), rt_msg_string("string")),
+                                  ("enum".to_string(),
+                                    rt_msg_array(vec![
+                                        rt_msg_string("active"),
+                                        rt_msg_string("alpha"),
+                                        rt_msg_string("beta"),
+                                        rt_msg_string("deprecated"),
+                                      ]) ),
+                                ]) ),
+                          ], vec!["id".to_string(), "name".to_string()])) ),
+                 ], vec!["id".to_string(), "name".to_string(), "models".to_string()])) ),
+          ("total".to_string(), int_.clone()),
+          ("next".to_string(), nullable(int_.clone())),
+        ], vec!["providers".to_string(), "total".to_string(), "next".to_string()]) ),
+    ("opencode_session_create".to_string(),
+      obj(vec![ ("sessionID".to_string(), str.clone()), ("directory".to_string(), str.clone()) ], vec!["sessionID".to_string(), "directory".to_string()]) ),
+    ("opencode_session_prompt".to_string(), obj(vec![ ("delivered".to_string(), bool.clone()) ], vec!["delivered".to_string()])),
+    ("opencode_session_search".to_string(),
+      obj(vec![
+          ("next".to_string(), int_.clone()),
+          ("results".to_string(),
+            arr(obj(vec![
+                   ("sessionID".to_string(), str.clone()),
+                   ("title".to_string(), str.clone()),
+                   ("directory".to_string(), str.clone()),
+                   ("updated".to_string(), str.clone()),
+                   ("messageID".to_string(), str.clone()),
+                   ("type".to_string(), str.clone()),
+                   ("snippet".to_string(), str.clone()),
+                 ], vec!["sessionID".to_string(), "title".to_string(), "directory".to_string(), "updated".to_string()])) ),
+          ("sessions".to_string(),
+            arr(obj(vec![
+                   ("sessionID".to_string(), str.clone()),
+                   ("title".to_string(), str.clone()),
+                   ("directory".to_string(), str.clone()),
+                   ("updated".to_string(), str.clone()),
+                   ("parentID".to_string(), str.clone()),
+                   ("agent".to_string(), str.clone()),
+                 ], vec!["sessionID".to_string(), "title".to_string(), "directory".to_string(), "updated".to_string()])) ),
+        ], Vec::new()) ),
+    ("opencode_session_read".to_string(),
+      obj(vec![
+          ("session".to_string(),
+            obj(vec![
+                ("sessionID".to_string(), str.clone()),
+                ("title".to_string(), str.clone()),
+                ("directory".to_string(), str.clone()),
+                ("updated".to_string(), str.clone()),
+                ("parentID".to_string(), str.clone()),
+                ("agent".to_string(), str.clone()),
+              ], vec!["sessionID".to_string(), "title".to_string(), "directory".to_string(), "updated".to_string()]) ),
+          ("older".to_string(), str.clone()),
+          ("newer".to_string(), str.clone()),
+          ("messages".to_string(),
+            arr(obj(vec![
+                   ("messageID".to_string(), str.clone()),
+                   ("type".to_string(), str.clone()),
+                   ("time".to_string(), str.clone()),
+                   ("text".to_string(), str.clone()),
+                   ("calls".to_string(),
                      arr
-                       (obj
-                          [
-                            ("tool", str),
-                            ("status", str),
-                            ("input", crate::message::object Vec::new()),
-                            ("output", crate::message::object Vec::new()),
-                            ("error", str),
-                          ]
-                          [ "tool", "status" ]) ),
-                 ]
-                 [ "messageID", "type_", "time" ]) ),
-        ]
-        [ "session", "messages" ] ),
-    ("opencode_session_interrupt", str),
-    ( "opencode_artifact_create",
-      obj
-        [
-          ("id", str),
-          ("provider", str),
-          ("sessionID", str),
-          ("title", str),
-          ("entry", str),
-          ("url", str),
-          ( "visibility",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "enum",
-                  crate::message::array
-                    [
-                      crate::message::string("local"),
-                      crate::message::string("private"),
-                      crate::message::string("public"),
-                    ] ),
-              ] ),
-          ( "time",
-            obj [ ("created", num), ("updated", num) ] [ "created", "updated" ] ),
-        ]
-        [ "id", "provider", "title", "entry", "url", "time" ] ),
-    ( "opencode_artifact_update",
-      obj
-        [
-          ("id", str),
-          ("provider", str),
-          ("sessionID", str),
-          ("title", str),
-          ("entry", str),
-          ("url", str),
-          ( "visibility",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "enum",
-                  crate::message::array
-                    [
-                      crate::message::string("local"),
-                      crate::message::string("private"),
-                      crate::message::string("public"),
-                    ] ),
-              ] ),
-          ( "time",
-            obj [ ("created", num), ("updated", num) ] [ "created", "updated" ] ),
-        ]
-        [ "id", "provider", "title", "entry", "url", "time" ] ),
-    ( "opencode_artifact_read",
-      obj
-        [
-          ( "info",
-            obj
-              [
-                ("id", str),
-                ("provider", str),
-                ("sessionID", str),
-                ("title", str),
-                ("entry", str),
-                ("url", str),
-                ("visibility", str),
-                ( "time",
-                  obj [ ("created", num), ("updated", num) ]
-                    [ "created", "updated" ] ),
-              ]
-              [ "id", "provider", "title", "entry", "url", "time" ] ),
-          ( "files",
-            crate::message::object
-              [
-                ("type_", crate::message::string("object")),
-                ("additionalProperties", str),
-              ] ),
-          ( "omitted",
-            crate::message::object
-              [
-                ("type_", crate::message::string("object")),
-                ("additionalProperties", num),
-              ] ),
-          ( "source",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "enum",
-                  crate::message::array
-                    [ crate::message::string("live"), crate::message::string("snapshot") ] ),
-              ] ),
-        ]
-        [ "info", "files", "omitted", "source" ] ),
-    ( "opencode_artifact_delete",
-      obj [ ("id", str), ("deleted", bool) ] [ "id", "deleted" ] ),
-    ( "opencode_list_mcp_resources",
-      obj
-        [
-          ( "resources",
+                       (obj(vec![
+                            ("tool".to_string(), str.clone()),
+                            ("status".to_string(), str.clone()),
+                            ("input".to_string(), rt_msg_object(Vec::new())),
+                            ("output".to_string(), rt_msg_object(Vec::new())),
+                            ("error".to_string(), str.clone()),
+                          ], vec!["tool".to_string(), "status".to_string()])) ),
+                 ], vec!["messageID".to_string(), "type".to_string(), "time".to_string()])) ),
+        ], vec!["session".to_string(), "messages".to_string()]) ),
+    ("opencode_session_interrupt".to_string(), str.clone()),
+    ("opencode_artifact_create".to_string(),
+      obj(vec![
+          ("id".to_string(), str.clone()),
+          ("provider".to_string(), str.clone()),
+          ("sessionID".to_string(), str.clone()),
+          ("title".to_string(), str.clone()),
+          ("entry".to_string(), str.clone()),
+          ("url".to_string(), str.clone()),
+          ("visibility".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("enum".to_string(),
+                  rt_msg_array(vec![
+                      rt_msg_string("local"),
+                      rt_msg_string("private"),
+                      rt_msg_string("public"),
+                    ]) ),
+              ]) ),
+          ("time".to_string(),
+            obj(vec![ ("created".to_string(), num.clone()), ("updated".to_string(), num.clone()) ], vec!["created".to_string(), "updated".to_string()]) ),
+        ], vec!["id".to_string(), "provider".to_string(), "title".to_string(), "entry".to_string(), "url".to_string(), "time".to_string()]) ),
+    ("opencode_artifact_update".to_string(),
+      obj(vec![
+          ("id".to_string(), str.clone()),
+          ("provider".to_string(), str.clone()),
+          ("sessionID".to_string(), str.clone()),
+          ("title".to_string(), str.clone()),
+          ("entry".to_string(), str.clone()),
+          ("url".to_string(), str.clone()),
+          ("visibility".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("enum".to_string(),
+                  rt_msg_array(vec![
+                      rt_msg_string("local"),
+                      rt_msg_string("private"),
+                      rt_msg_string("public"),
+                    ]) ),
+              ]) ),
+          ("time".to_string(),
+            obj(vec![ ("created".to_string(), num.clone()), ("updated".to_string(), num.clone()) ], vec!["created".to_string(), "updated".to_string()]) ),
+        ], vec!["id".to_string(), "provider".to_string(), "title".to_string(), "entry".to_string(), "url".to_string(), "time".to_string()]) ),
+    ("opencode_artifact_read".to_string(),
+      obj(vec![
+          ("info".to_string(),
+            obj(vec![
+                ("id".to_string(), str.clone()),
+                ("provider".to_string(), str.clone()),
+                ("sessionID".to_string(), str.clone()),
+                ("title".to_string(), str.clone()),
+                ("entry".to_string(), str.clone()),
+                ("url".to_string(), str.clone()),
+                ("visibility".to_string(), str.clone()),
+                ("time".to_string(),
+                  obj(vec![ ("created".to_string(), num.clone()), ("updated".to_string(), num.clone()) ], vec!["created".to_string(), "updated".to_string()]) ),
+              ], vec!["id".to_string(), "provider".to_string(), "title".to_string(), "entry".to_string(), "url".to_string(), "time".to_string()]) ),
+          ("files".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("object")),
+                ("additionalProperties".to_string(), str.clone()),
+              ]) ),
+          ("omitted".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("object")),
+                ("additionalProperties".to_string(), num.clone()),
+              ]) ),
+          ("source".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("enum".to_string(),
+                  rt_msg_array(vec![ rt_msg_string("live"), rt_msg_string("snapshot") ]) ),
+              ]) ),
+        ], vec!["info".to_string(), "files".to_string(), "omitted".to_string(), "source".to_string()]) ),
+    ("opencode_artifact_delete".to_string(),
+      obj(vec![ ("id".to_string(), str.clone()), ("deleted".to_string(), bool.clone()) ], vec!["id".to_string(), "deleted".to_string()]) ),
+    ("opencode_list_mcp_resources".to_string(),
+      obj(vec![
+          ("resources".to_string(),
+            arr(obj(vec![
+                   ("server".to_string(), str.clone()),
+                   ("name".to_string(), str.clone()),
+                   ("uri".to_string(), str.clone()),
+                   ("description".to_string(), str.clone()),
+                   ("mimeType".to_string(), str.clone()),
+                 ], vec!["server".to_string(), "name".to_string(), "uri".to_string()])) ),
+          ("templates".to_string(),
+            arr(obj(vec![
+                   ("server".to_string(), str.clone()),
+                   ("name".to_string(), str.clone()),
+                   ("uriTemplate".to_string(), str.clone()),
+                   ("description".to_string(), str.clone()),
+                   ("mimeType".to_string(), str.clone()),
+                 ], vec!["server".to_string(), "name".to_string(), "uriTemplate".to_string()])) ),
+        ], vec!["resources".to_string(), "templates".to_string()]) ),
+    ("opencode_read_mcp_resource".to_string(),
+      obj(vec![
+          ("server".to_string(), str.clone()),
+          ("uri".to_string(), str.clone()),
+          ("contents".to_string(),
             arr
-              (obj
-                 [
-                   ("server", str),
-                   ("name", str),
-                   ("uri", str),
-                   ("description", str),
-                   ("mimeType", str),
-                 ]
-                 [ "server", "name", "uri" ]) ),
-          ( "templates",
-            arr
-              (obj
-                 [
-                   ("server", str),
-                   ("name", str),
-                   ("uriTemplate", str),
-                   ("description", str),
-                   ("mimeType", str),
-                 ]
-                 [ "server", "name", "uriTemplate" ]) ),
-        ]
-        [ "resources", "templates" ] ),
-    ( "opencode_read_mcp_resource",
-      obj
-        [
-          ("server", str),
-          ("uri", str),
-          ( "contents",
-            arr
-              (crate::message::object
-                 [
-                   ( "anyOf",
-                     crate::message::array
-                       [
-                         obj
-                           [
-                             ("type_", const_schema "text"),
-                             ("uri", str),
-                             ("text", str),
-                             ("mimeType", str),
-                           ]
-                           [ "type_", "uri", "text" ],
-                         obj
-                           [
-                             ("type_", const_schema "blob"),
-                             ("uri", str),
-                             ("blob", str),
-                             ("mimeType", str),
-                           ]
-                           [ "type_", "uri", "blob" ],
-                       ] ),
-                 ]) ),
-        ]
-        [ "server", "uri", "contents" ] ),
-    ( "opencode_list_mcp_events",
-      obj
-        [
-          ( "events",
-            arr
-              (obj
-                 [
-                   ("server", str),
-                   ("event", str),
-                   ("description", str),
-                   ("args", crate::message::object Vec::new()),
-                   ("data", crate::message::object Vec::new()),
-                 ]
-                 [ "server", "event" ]) ),
-        ]
-        [ "events" ] ),
-    ( "machine_list",
-      obj
-        [
-          ( "machines",
-            arr
-              (obj
-                 [
-                   ("id", str),
-                   ( "status",
-                     crate::message::object
-                       [
-                         ("type_", crate::message::string("string_")),
-                         ( "enum",
-                           crate::message::array
-                             [
-                               crate::message::string("unpaired"),
-                               crate::message::string("offline"),
-                               crate::message::string("online"),
-                               crate::message::string("incompatible"),
-                             ] ),
-                       ] ),
-                 ]
-                 [ "id", "status" ]) ),
-        ]
-        [ "machines" ] ),
-    ("machine_copy", obj [ ("from", str), ("to", str) ] [ "from", "to" ]),
-    ("machine_move", obj [ ("from", str), ("to", str) ] [ "from", "to" ]),
-    ("machine_forward", obj [ ("id", str) ] [ "id" ]),
-    ("machine_unforward", obj [ ("removed", bool) ] [ "removed" ]),
-    ( "automation_create",
-      obj
-        [
-          ("id", str),
-          ("name", str),
-          ("trigger", automation_trigger_schema ""),
-          ("tz", str),
-          ("action", automation_action_schema ""),
-          ("status", str),
-          ("nextDueAt", str),
-          ("expires", str),
-          ("timeout", str),
-          ("runCount", int_),
-          ("lastRunAt", str),
-          ("lastOutcome", str),
-          ("lastOutput", str),
-          ("state", crate::message::object Vec::new()),
-        ]
-        [ "id", "name", "trigger", "tz", "action", "status", "runCount" ] ),
-    ( "automation_update",
-      obj
-        [
-          ("id", str),
-          ("name", str),
-          ("trigger", automation_trigger_schema ""),
-          ("tz", str),
-          ("action", automation_action_schema ""),
-          ("status", str),
-          ("nextDueAt", str),
-          ("expires", str),
-          ("timeout", str),
-          ("runCount", int_),
-          ("lastRunAt", str),
-          ("lastOutcome", str),
-          ("lastOutput", str),
-          ("state", crate::message::object Vec::new()),
-        ]
-        [ "id", "name", "trigger", "tz", "action", "status", "runCount" ] ),
-    ( "automation_pause",
-      obj
-        [
-          ("id", str),
-          ("name", str),
-          ("trigger", automation_trigger_schema ""),
-          ("tz", str),
-          ("action", automation_action_schema ""),
-          ("status", str),
-          ("nextDueAt", str),
-          ("expires", str),
-          ("timeout", str),
-          ("runCount", int_),
-          ("lastRunAt", str),
-          ("lastOutcome", str),
-          ("lastOutput", str),
-          ("state", crate::message::object Vec::new()),
-        ]
-        [ "id", "name", "trigger", "tz", "action", "status", "runCount" ] ),
-    ( "automation_resume",
-      obj
-        [
-          ("id", str),
-          ("name", str),
-          ("trigger", automation_trigger_schema ""),
-          ("tz", str),
-          ("action", automation_action_schema ""),
-          ("status", str),
-          ("nextDueAt", str),
-          ("expires", str),
-          ("timeout", str),
-          ("runCount", int_),
-          ("lastRunAt", str),
-          ("lastOutcome", str),
-          ("lastOutput", str),
-          ("state", crate::message::object Vec::new()),
-        ]
-        [ "id", "name", "trigger", "tz", "action", "status", "runCount" ] ),
-    ( "automation_list",
-      obj
-        [
-          ("now", str),
-          ( "automations",
-            arr
-              (obj
-                 [
-                   ("id", str),
-                   ("name", str),
-                   ("trigger", automation_trigger_schema ""),
-                   ("tz", str),
-                   ("action", automation_action_schema ""),
-                   ("status", str),
-                   ("nextDueAt", str),
-                   ("expires", str),
-                   ("timeout", str),
-                   ("runCount", int_),
-                   ("lastRunAt", str),
-                   ("lastOutcome", str),
-                   ("lastOutput", str),
-                   ("state", crate::message::object Vec::new()),
-                 ]
-                 [
-                   "id",
-                   "name",
-                   "trigger",
-                   "tz",
-                   "action",
-                   "status",
-                   "runCount",
-                 ]) ),
-        ]
-        [ "now", "automations" ] ),
-    ( "automation_delete",
-      obj [ ("id", str), ("removed", bool) ] [ "id", "removed" ] ),
+              (rt_msg_object(vec![
+                   ("anyOf".to_string(),
+                     rt_msg_array(vec![
+                         obj(vec![
+                             ("type".to_string(), const_schema("text")),
+                             ("uri".to_string(), str.clone()),
+                             ("text".to_string(), str.clone()),
+                             ("mimeType".to_string(), str.clone()),
+                           ], vec!["type".to_string(), "uri".to_string(), "text".to_string()]),
+                         obj(vec![
+                             ("type".to_string(), const_schema("blob")),
+                             ("uri".to_string(), str.clone()),
+                             ("blob".to_string(), str.clone()),
+                             ("mimeType".to_string(), str.clone()),
+                           ], vec!["type".to_string(), "uri".to_string(), "blob".to_string()]),
+                       ]) ),
+                 ])) ),
+        ], vec!["server".to_string(), "uri".to_string(), "contents".to_string()]) ),
+    ("opencode_list_mcp_events".to_string(),
+      obj(vec![
+          ("events".to_string(),
+            arr(obj(vec![
+                   ("server".to_string(), str.clone()),
+                   ("event".to_string(), str.clone()),
+                   ("description".to_string(), str.clone()),
+                   ("args".to_string(), rt_msg_object(Vec::new())),
+                   ("data".to_string(), rt_msg_object(Vec::new())),
+                 ], vec!["server".to_string(), "event".to_string()])) ),
+        ], vec!["events".to_string()]) ),
+    ("machine_list".to_string(),
+      obj(vec![
+          ("machines".to_string(),
+            arr(obj(vec![
+                   ("id".to_string(), str.clone()),
+                   ("status".to_string(),
+                     rt_msg_object(vec![
+                         ("type".to_string(), rt_msg_string("string")),
+                         ("enum".to_string(),
+                           rt_msg_array(vec![
+                               rt_msg_string("unpaired"),
+                               rt_msg_string("offline"),
+                               rt_msg_string("online"),
+                               rt_msg_string("incompatible"),
+                             ]) ),
+                       ]) ),
+                 ], vec!["id".to_string(), "status".to_string()])) ),
+        ], vec!["machines".to_string()]) ),
+    ("machine_copy".to_string(), obj(vec![ ("from".to_string(), str.clone()), ("to".to_string(), str.clone()) ], vec!["from".to_string(), "to".to_string()])),
+    ("machine_move".to_string(), obj(vec![ ("from".to_string(), str.clone()), ("to".to_string(), str.clone()) ], vec!["from".to_string(), "to".to_string()])),
+    ("machine_forward".to_string(), obj(vec![ ("id".to_string(), str.clone()) ], vec!["id".to_string()])),
+    ("machine_unforward".to_string(), obj(vec![ ("removed".to_string(), bool.clone()) ], vec!["removed".to_string()])),
+    ("automation_create".to_string(),
+      obj(vec![
+          ("id".to_string(), str.clone()),
+          ("name".to_string(), str.clone()),
+          ("trigger".to_string(), automation_trigger_schema("")),
+          ("tz".to_string(), str.clone()),
+          ("action".to_string(), automation_action_schema("")),
+          ("status".to_string(), str.clone()),
+          ("nextDueAt".to_string(), str.clone()),
+          ("expires".to_string(), str.clone()),
+          ("timeout".to_string(), str.clone()),
+          ("runCount".to_string(), int_.clone()),
+          ("lastRunAt".to_string(), str.clone()),
+          ("lastOutcome".to_string(), str.clone()),
+          ("lastOutput".to_string(), str.clone()),
+          ("state".to_string(), rt_msg_object(Vec::new())),
+        ], vec!["id".to_string(), "name".to_string(), "trigger".to_string(), "tz".to_string(), "action".to_string(), "status".to_string(), "runCount".to_string()]) ),
+    ("automation_update".to_string(),
+      obj(vec![
+          ("id".to_string(), str.clone()),
+          ("name".to_string(), str.clone()),
+          ("trigger".to_string(), automation_trigger_schema("")),
+          ("tz".to_string(), str.clone()),
+          ("action".to_string(), automation_action_schema("")),
+          ("status".to_string(), str.clone()),
+          ("nextDueAt".to_string(), str.clone()),
+          ("expires".to_string(), str.clone()),
+          ("timeout".to_string(), str.clone()),
+          ("runCount".to_string(), int_.clone()),
+          ("lastRunAt".to_string(), str.clone()),
+          ("lastOutcome".to_string(), str.clone()),
+          ("lastOutput".to_string(), str.clone()),
+          ("state".to_string(), rt_msg_object(Vec::new())),
+        ], vec!["id".to_string(), "name".to_string(), "trigger".to_string(), "tz".to_string(), "action".to_string(), "status".to_string(), "runCount".to_string()]) ),
+    ("automation_pause".to_string(),
+      obj(vec![
+          ("id".to_string(), str.clone()),
+          ("name".to_string(), str.clone()),
+          ("trigger".to_string(), automation_trigger_schema("")),
+          ("tz".to_string(), str.clone()),
+          ("action".to_string(), automation_action_schema("")),
+          ("status".to_string(), str.clone()),
+          ("nextDueAt".to_string(), str.clone()),
+          ("expires".to_string(), str.clone()),
+          ("timeout".to_string(), str.clone()),
+          ("runCount".to_string(), int_.clone()),
+          ("lastRunAt".to_string(), str.clone()),
+          ("lastOutcome".to_string(), str.clone()),
+          ("lastOutput".to_string(), str.clone()),
+          ("state".to_string(), rt_msg_object(Vec::new())),
+        ], vec!["id".to_string(), "name".to_string(), "trigger".to_string(), "tz".to_string(), "action".to_string(), "status".to_string(), "runCount".to_string()]) ),
+    ("automation_resume".to_string(),
+      obj(vec![
+          ("id".to_string(), str.clone()),
+          ("name".to_string(), str.clone()),
+          ("trigger".to_string(), automation_trigger_schema("")),
+          ("tz".to_string(), str.clone()),
+          ("action".to_string(), automation_action_schema("")),
+          ("status".to_string(), str.clone()),
+          ("nextDueAt".to_string(), str.clone()),
+          ("expires".to_string(), str.clone()),
+          ("timeout".to_string(), str.clone()),
+          ("runCount".to_string(), int_.clone()),
+          ("lastRunAt".to_string(), str.clone()),
+          ("lastOutcome".to_string(), str.clone()),
+          ("lastOutput".to_string(), str.clone()),
+          ("state".to_string(), rt_msg_object(Vec::new())),
+        ], vec!["id".to_string(), "name".to_string(), "trigger".to_string(), "tz".to_string(), "action".to_string(), "status".to_string(), "runCount".to_string()]) ),
+    ("automation_list".to_string(),
+      obj(vec![
+          ("now".to_string(), str.clone()),
+          ("automations".to_string(),
+            arr(obj(vec![
+                   ("id".to_string(), str.clone()),
+                   ("name".to_string(), str.clone()),
+                   ("trigger".to_string(), automation_trigger_schema("")),
+                   ("tz".to_string(), str.clone()),
+                   ("action".to_string(), automation_action_schema("")),
+                   ("status".to_string(), str.clone()),
+                   ("nextDueAt".to_string(), str.clone()),
+                   ("expires".to_string(), str.clone()),
+                   ("timeout".to_string(), str.clone()),
+                   ("runCount".to_string(), int_.clone()),
+                   ("lastRunAt".to_string(), str.clone()),
+                   ("lastOutcome".to_string(), str.clone()),
+                   ("lastOutput".to_string(), str.clone()),
+                   ("state".to_string(), rt_msg_object(Vec::new())),
+                 ], vec!["id".to_string(), "name".to_string(), "trigger".to_string(), "tz".to_string(), "action".to_string(), "status".to_string(), "runCount".to_string()])) ),
+        ], vec!["now".to_string(), "automations".to_string()]) ),
+    ("automation_delete".to_string(),
+      obj(vec![ ("id".to_string(), str.clone()), ("removed".to_string(), bool.clone()) ], vec!["id".to_string(), "removed".to_string()]) ),
     // plugin/provider/opencode-watches.ts outputs: Watch,
 // {id, removed}, {watches}, EventTypeList
-    ( "console_watch_watch",
-      obj
-        [
-          ("id", str),
-          ("sessionID", str),
-          ("routingKey", str),
-          ("mode", str),
-          ("expiresAt", str),
-          ("serverSlug", str),
-          ("eventType", str),
-          ( "arguments",
-            crate::message::object
-              [
-                ("type_", crate::message::string("object")),
-                ("additionalProperties", crate::message::object Vec::new()),
-              ] ),
-        ]
-        [ "id", "sessionID", "routingKey", "mode", "expiresAt" ] ),
-    ( "console_watch_unwatch",
-      obj [ ("id", str), ("removed", bool) ] [ "id", "removed" ] ),
-    ( "console_watch_watches",
-      obj
-        [
-          ( "watches",
-            arr
-              (obj
-                 [
-                   ("id", str),
-                   ("sessionID", str),
-                   ("routingKey", str),
-                   ("mode", str),
-                   ("expiresAt", str),
-                   ("serverSlug", str),
-                   ("eventType", str),
-                   ( "arguments",
-                     crate::message::object
-                       [
-                         ("type_", crate::message::string("object")),
-                         ("additionalProperties", crate::message::object Vec::new()),
-                       ] ),
-                 ]
-                 [ "id", "sessionID", "routingKey", "mode", "expiresAt" ]) ),
-        ]
-        [ "watches" ] ),
-    ( "console_watch_events",
-      obj
-        [
-          ( "types",
-            arr
-              (obj
-                 [
-                   ("server", str),
-                   ("name", str),
-                   ("description", str),
-                   ( "inputSchema",
-                     crate::message::object
-                       [
-                         ("type_", crate::message::string("object")),
-                         ("additionalProperties", crate::message::object Vec::new()),
-                       ] ),
-                 ]
-                 [ "server", "name", "inputSchema" ]) ),
-        ]
-        [ "types" ] ),
-  ]
-  /*RT-TODO append*/ + crate::list::map
-      (|operation, :, crate::browser_rpc::operation|
-        ( "browser_"
-           /*RT-TODO concat*/ +  crate::string::map((|c| if c = '.' { '_' } else { c), operation.name),
-          operation.output_schema ))
-      crate::browser_rpc::operations
-} // RT-TODO: value binding, call-site shape
-
-
+    ("console_watch_watch".to_string(),
+      obj(vec![
+          ("id".to_string(), str.clone()),
+          ("sessionID".to_string(), str.clone()),
+          ("routingKey".to_string(), str.clone()),
+          ("mode".to_string(), str.clone()),
+          ("expiresAt".to_string(), str.clone()),
+          ("serverSlug".to_string(), str.clone()),
+          ("eventType".to_string(), str.clone()),
+          ("arguments".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("object")),
+                ("additionalProperties".to_string(), rt_msg_object(Vec::new())),
+              ]) ),
+        ], vec!["id".to_string(), "sessionID".to_string(), "routingKey".to_string(), "mode".to_string(), "expiresAt".to_string()]) ),
+    ("console_watch_unwatch".to_string(),
+      obj(vec![ ("id".to_string(), str.clone()), ("removed".to_string(), bool.clone()) ], vec!["id".to_string(), "removed".to_string()]) ),
+    ("console_watch_watches".to_string(),
+      obj(vec![
+          ("watches".to_string(),
+            arr(obj(vec![
+                   ("id".to_string(), str.clone()),
+                   ("sessionID".to_string(), str.clone()),
+                   ("routingKey".to_string(), str.clone()),
+                   ("mode".to_string(), str.clone()),
+                   ("expiresAt".to_string(), str.clone()),
+                   ("serverSlug".to_string(), str.clone()),
+                   ("eventType".to_string(), str.clone()),
+                   ("arguments".to_string(),
+                     rt_msg_object(vec![
+                         ("type".to_string(), rt_msg_string("object")),
+                         ("additionalProperties".to_string(), rt_msg_object(Vec::new())),
+                       ]) ),
+                 ], vec!["id".to_string(), "sessionID".to_string(), "routingKey".to_string(), "mode".to_string(), "expiresAt".to_string()])) ),
+        ], vec!["watches".to_string()]) ),
+    ("console_watch_events".to_string(),
+      obj(vec![
+          ("types".to_string(),
+            arr(obj(vec![
+                   ("server".to_string(), str.clone()),
+                   ("name".to_string(), str.clone()),
+                   ("description".to_string(), str.clone()),
+                   ("inputSchema".to_string(),
+                     rt_msg_object(vec![
+                         ("type".to_string(), rt_msg_string("object")),
+                         ("additionalProperties".to_string(), rt_msg_object(Vec::new())),
+                       ]) ),
+                 ], vec!["server".to_string(), "name".to_string(), "inputSchema".to_string()])) ),
+        ], vec!["types".to_string()]) ),
+    ],
+    rt_list_map(
+      |operation: crate::browser_rpc::Operation| {
+        (
+          format!(
+            "{}{}",
+            "browser_",
+            rt_string_map(
+              |c| if c == b'.' { b'_' } else { c },
+              operation.name.as_str(),
+            )
+          ),
+          operation.output_schema,
+        )
+      },
+      crate::browser_rpc::operations(),
+    ),
+  )
 }
-pub fn direct_tool<T0, T1, T2, T3, T5, T6>(description: T0, arg1: T1 /*RT-TODO pattern ?(wait = false)*/, arg2: T2 /*RT-TODO pattern ?(subagent_join = false)*/, shell_name: T3, definition: crate::tool_loop::Definition, arg5: T5 /*RT-TODO pattern :*/, arg6: T6 /*RT-TODO pattern Provider_openai.tool*/) {
-  let wire =
-    crate::list::find_opt((|(name, _, _)| name = definition.name), crate)::tool_wire::overrides
-  ;
-  {
-    crate::provider_openai::name = definition.name;
-    description: 
-      (match (description, wire) {
-      (Some(description), _) => description,
-      None, _ if definition.name = "shell" =>
-          // Named for the selected compatible shell and OS;
-// persistent adds the cleanup sentence.
-          crate::tool_bash::description
-            , 
-              (crate::option::value(shell_name)
-                 , (crate::platform::shell::name((crate::tool_bash::select_shell(())))))
-            , subagent_join (),
-      None, Some((_, description, _)) => description,
-      None, None => crate::tool_loop::effective_description(definition));
-      }
-    input_schema: 
-      (if definition.name = "shell" {
-         shell_input_schema wait , subagent_join ()
-       } else {
-         match wire {
-         Some((_, _, schema)) => schema,
-         None =>
-             crate::option::value
-               (crate::list::assoc_opt(definition.name, tool_schemas))
-               , (schema Vec::new() Vec::new()));
-         }
-    async_:  definition.async_;
-    native:  definition.native;
-    freeform:  definition.freeform;
+pub fn direct_tool(
+  description: Option<String>,
+  wait: bool,
+  subagent_join: bool,
+  shell_name: Option<String>,
+  definition: &crate::tool_loop::Definition,
+) -> crate::provider_openai::Tool {
+  let wire = rt_list_find_opt(
+    |(name, _, _): &(String, String, crate::message::Json)| {
+      name == &definition.name
+    },
+    crate::tool_wire::overrides(),
+  );
+  let description = match (description, &wire) {
+    (Some(description), _) => description,
+    (None, _) if definition.name == "shell" => {
+      // Named for the selected compatible shell and OS;
+      // persistent adds the cleanup sentence.
+      crate::tool_bash::description(
+        rt_option_value(
+          shell_name,
+          crate::platform::shell::name(
+            &crate::tool_bash::select_shell(()),
+          ),
+        ),
+        subagent_join,
+        (),
+      )
+    }
+    (None, Some((_, description, _))) => description.clone(),
+    (None, None) => {
+      crate::tool_loop::effective_description(definition.clone())
+    }
+  };
+  let input_schema = if definition.name == "shell" {
+    shell_input_schema(wait, subagent_join, false, false)
+  } else {
+    match wire {
+      Some((_, _, schema)) => schema,
+      None => rt_option_value(
+        rt_list_assoc_opt(&definition.name, &tool_schemas()),
+        schema(Vec::new(), Vec::new()),
+      ),
+    }
+  };
+  crate::provider_openai::Tool {
+    name: definition.name.clone(),
+    description,
+    input_schema,
+    async_: definition.async_,
+    native: definition.native.clone(),
+    freeform: definition.freeform.clone(),
   }
-
+}
 // Code Mode execute definition (codemode/tool.ts create): appended
 // after the direct tools in Tool.snapshot definitions.
-}
-
-// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
-// let execute_tool ?(mode = crate::codemode::plain_mode) ?(wait = false)
-//     ?(gates = crate::tool_namespace::all_gates) ?artifact_description
-//     ?(image = false) ?(video = false) ?(machines = false)
-//     ?(decision = false) ?(hidden = Vec::new()) ?(denied_actions = Vec::new())
-//     ?(extra_entries = Vec::new()) ?(subagent_join = false)
-//     ?(codemode_shell_timeout = false) ?shell_name ?(local = true)
-//     ?(local_id = true) () : crate::provider_openai::tool =
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn execute_tool<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(mode: T0, wait: T1, gates: T2, artifact_description: T3, image: T4, video: T5, machines: T6, decision: T7, hidden: T8, denied_actions: T9, extra_entries: T10, subagent_join: T11, codemode_shell_timeout: T12, shell_name: T13, local: T14, local_id: T15) {
-  let entries =
-    crate::codemode_exec::registry_entries(mode) , tool_schemas
-      , tool_output_schemas gates ?artifact_description
-      image video machines decision hidden denied_actions
-      extra_entries subagent_join codemode_shell_timeout ?shell_name
-      local local_id ()
-  ;
-  let definition = crate::codemode_exec::definition(mode, wait, entries, ()) ;
-  if mode == crate::codemode::plain_mode && !wait {
-    match
-      crate::list::find_opt((|(name, _, _)| name = "execute"), crate)::tool_wire::overrides
-    /*RT-TODO with*/
-    Some((_, description, input_schema)) =>
-        {
-          crate::provider_openai::name = "execute";
-          description;
-          input_schema;
-          async_:  None;
-          native:  None;
-          freeform:  None;
+pub fn execute_tool(
+  mode: crate::codemode::Mode,
+  wait: bool,
+  gates: crate::tool_namespace::Gates,
+  artifact_description: Option<String>,
+  image: bool,
+  video: bool,
+  machines: bool,
+  decision: bool,
+  hidden: Vec<String>,
+  denied_actions: Vec<String>,
+  extra_entries: Vec<crate::codemode_exec::ToolEntry>,
+  subagent_join: bool,
+  codemode_shell_timeout: bool,
+  shell_name: Option<String>,
+  local: bool,
+  local_id: bool,
+) -> crate::provider_openai::Tool {
+  let entries = crate::codemode_exec::registry_entries(
+    mode.clone(),
+    tool_schemas(),
+    tool_output_schemas(),
+    gates,
+    artifact_description,
+    image,
+    video,
+    machines,
+    decision,
+    hidden,
+    denied_actions,
+    extra_entries,
+    subagent_join,
+    codemode_shell_timeout,
+    shell_name,
+    local,
+    local_id,
+  );
+  let definition =
+    crate::codemode_exec::definition(mode.clone(), wait, entries);
+  let plain = !mode.full && !mode.agents && !mode.repl && !mode.subagent;
+  if plain && !wait {
+    match rt_list_find_opt(
+      |(name, _, _): &(String, String, crate::message::Json)| {
+        name == "execute"
+      },
+      crate::tool_wire::overrides(),
+    ) {
+      Some((_, description, input_schema)) => {
+        crate::provider_openai::Tool {
+          name: "execute".to_string(),
+          description,
+          input_schema,
+          async_: None,
+          native: None,
+          freeform: None,
         }
-    None =>
-        {
-          crate::provider_openai::name = definition.name;
-          description:  definition.description;
-          input_schema:  crate::codemode_exec::input_schema(mode, ());
-          async_:  None;
-          native:  None;
-          freeform:  None;
-        }
-  } else {
-    {
-      crate::provider_openai::name = definition.name;
-      description:  definition.description;
-      input_schema:  crate::codemode_exec::input_schema(mode, ());
-      async_:  None;
-      native:  None;
-      freeform:  None;
+      }
+      None => crate::provider_openai::Tool {
+        name: definition.name.clone(),
+        description: definition.description.clone(),
+        input_schema: crate::codemode_exec::input_schema(mode),
+        async_: None,
+        native: None,
+        freeform: None,
+      },
     }
-
+  } else {
+    crate::provider_openai::Tool {
+      name: definition.name.clone(),
+      description: definition.description.clone(),
+      input_schema: crate::codemode_exec::input_schema(mode),
+      async_: None,
+      native: None,
+      freeform: None,
+    }
+  }
+}
 // structured_output (tool/plugin/codemode-agents.ts): codemode:false
 // direct tool, shown only to an agent() child with a schema, whose
 // own schema replaces the registered {type:object} input through
 // the context hook.
-
-
-}}
-pub fn structured_output_description() {
+pub fn structured_output_description() -> String {
   "Return your final result to the script that started you. Call it once when your work is done; your turn ends immediately once the result is accepted."
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn structured_output_tool<T0, T1, T2>(schema: T0, arg1: T1 /*RT-TODO pattern :*/, arg2: T2 /*RT-TODO pattern Provider_openai.tool*/) {
-  {
-    crate::provider_openai::name = "structured_output";
-    description:  structured_output_description;
-    input_schema:  schema;
-    async_:  None;
-    native:  None;
-    freeform:  None;
+    .to_string()
+}
+pub fn structured_output_tool(
+  schema: crate::message::Json,
+) -> crate::provider_openai::Tool {
+  crate::provider_openai::Tool {
+    name: "structured_output".to_string(),
+    description: structured_output_description(),
+    input_schema: schema,
+    async_: None,
+    native: None,
+    freeform: None,
   }
-
+}
 // Tool.snapshot definitions (tool.ts snapshot + tool/model-policy.ts
 // + session/context.ts): hidden tools and policy-denied actions are
 // dropped; codemode tools go to the execute catalog when execute is
@@ -900,34 +776,177 @@ pub fn structured_output_tool<T0, T1, T2>(schema: T0, arg1: T1 /*RT-TODO pattern
 // Simulated codemode entries from the latest model_tools call:
 // the system-prompt catalog renders from the same inventory, so
 // a Drive-registered tool is discoverable inside execute.
-}
-
-
-pub fn simulated_catalog_entries<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Codemode_exec.tool_entry*/, list_: T2, ref_: T3) {
- Vec::new()
-
+pub static SIMULATED_CATALOG_ENTRIES: std::sync::Mutex<
+  Vec<crate::codemode_exec::ToolEntry>,
+> = std::sync::Mutex::new(Vec::new());
 // Plugin codemode entries from the latest model_tools call, same
 // catalog-render contract as the simulated entries. Empty when no
 // plugin tool is registered, so the catalog (and prompt shape)
 // is unchanged.
-}
-
-
-pub fn plugin_catalog_entries<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Codemode_exec.tool_entry*/, list_: T2, ref_: T3) {
- Vec::new()
-
+pub static PLUGIN_CATALOG_ENTRIES: std::sync::Mutex<
+  Vec<crate::codemode_exec::ToolEntry>,
+> = std::sync::Mutex::new(Vec::new());
 // Hidden / whole-tool-denied names from the latest model_tools
 // call, for the same catalog render: tool.ts snapshot drops them
 // from the Code Mode inventory, not just the direct table.
+pub static CATALOG_HIDDEN: std::sync::Mutex<Vec<String>> =
+  std::sync::Mutex::new(Vec::new());
+pub static CATALOG_LOCAL: std::sync::Mutex<(bool, bool)> =
+  std::sync::Mutex::new((true, true));
+pub static CATALOG_DENIED_ACTIONS: std::sync::Mutex<Vec<String>> =
+  std::sync::Mutex::new(Vec::new());
+// Claude Agent dispatch: no HTTP prepare/transport. The request kind
+// header (x-opencode-claude-agent-kind) and session header
+// (x-opencode-session-id) of the original become fields here:
+// primary runs on the session's parked process with tools and the
+// claude_code preset system; compaction/generate are throwaway
+// branches forked from the session's transcript with tools and the
+// same preset; title and other utility kinds run tool-less with
+// opencode's own system prompt. A primary call on a forked session
+// snapshots its parent; the configDir pool rotates accounts on a
+// limit refusal. Streaming only, as the original's doGenerate throws.
+pub fn stream_claude_agent(
+  on_event: Option<
+    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+  >,
+  config: &Config,
+  request: &crate::session_runner::Request,
+  resolved: &Resolved,
+) -> Result<Vec<crate::turn::Event>, crate::session_runner::ProviderError> {
+  let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+  let emit_events = events.clone();
+  let config_on_event = config.on_event.clone();
+  let emit: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop> =
+    std::sync::Arc::new(move |event: crate::turn::Event| {
+      emit_events.lock().push(event.clone());
+      (config_on_event)(event.clone());
+      if let Some(callback) = &on_event {
+        (callback)(event);
+      }
+    });
+  let kind = &config.request_kind;
+  let primary = kind == "primary";
+  let branch = kind == "generate" || kind == "compaction";
+  let tools = if (primary || branch) && resolved.model.capabilities.tools {
+    rt_list_map(
+      |tool: crate::provider_openai::Tool| crate::claude_agent_proc::ToolDef {
+        name: tool.name,
+        description: tool.description,
+        input_schema: json_of_message_json(tool.input_schema),
+      },
+      config.tools.clone(),
+    )
+  } else {
+    Vec::new()
+  };
+  let system = if primary || branch {
+    crate::claude_agent::primary_system(
+      request.agent.system.clone(),
+      crate::claude_agent::instructions_of_system_parts(request.system.clone()),
+    )
+  } else {
+    crate::claude_agent::utility_system(request.system.clone())
+  };
+  let effort = match &resolved.variant {
+    Some(variant) if rt_list_mem(&variant.id, &crate::claude_agent::efforts()) => {
+      Some(variant.id.clone())
+    }
+    _ => json_string_field("effort", &resolved.settings),
+  };
+  let max_output_tokens = match first_some(vec![
+    json_int_field("maxTokens", &resolved.settings),
+    json_int_field("maxOutputTokens", &resolved.settings),
+  ]) {
+    Some(tokens) if tokens > 0 => Some(tokens),
+    _ => None,
+  };
+  let connection = crate::claude_agent_proc::connection_env(
+    config.getenv.clone(),
+    resolved.settings.clone(),
+    Some(resolved.headers.clone()),
+    resolved.body_overlay.clone(),
+  );
+  let storage = match &config.claude_storage {
+    Some(storage) => storage.clone(),
+    None => crate::claude_agent::default_storage(),
+  };
+  let effort = match crate::claude_agent::parse_effort(effort) {
+    Ok(effort) => effort,
+    Err(message) => {
+      return Err(make_provider_error(
+        Some("provider.invalid-request".to_string()),
+        Some(message.clone()),
+        false,
+        "provider.invalid-request".to_string(),
+        message,
+        None,
+        None,
+        None,
+        None,
+        None,
+      ));
+    }
+  };
+  let result = crate::claude_agent::run(crate::claude_agent::Request {
+    session_id: if primary { Some(request.session_id.clone()) } else { None },
+    source_id: if primary {
+      config.fork_session_id.clone()
+    } else if branch {
+      Some(request.session_id.clone())
+    } else {
+      None
+    },
+    config_dirs: crate::claude_agent_proc::config_dirs(
+      config.getenv.clone(),
+      match &resolved.settings {
+        Some(settings) => rt_json_find("configDir", settings),
+        None => None,
+      },
+    ),
+    watch: None,
+    model: resolved.model.model_id.clone(),
+    effort,
+    max_output_tokens,
+    connection,
+    system,
+    prompt: crate::claude_agent::prompt_of_history(
+      (config.attachment_paths)(request.history.clone()),
+      request.history.clone(),
+    ),
+    tools,
+    emit,
+    directory: config.directory.clone(),
+    getenv: config.getenv.clone(),
+    storage,
+  });
+  match result {
+    Ok(()) => Ok(events.lock().clone()),
+    Err(failure) => {
+      let type_ = if failure.limited {
+        "provider.quota".to_string()
+      } else if crate::provider_openai::contains_ci(&failure.message, "not logged in")
+        || crate::provider_openai::contains_ci(&failure.message, "Install Claude Code")
+      {
+        "provider.auth".to_string()
+      } else {
+        match failure.status {
+          Some(status) if status >= 500 => "provider.internal".to_string(),
+          Some(429) => "provider.rate-limit".to_string(),
+          _ => "provider.unknown".to_string(),
+        }
+      };
+      Err(make_provider_error(
+        None,
+        None,
+        false,
+        type_,
+        failure.message,
+        failure.status,
+        failure.retry_after_ms,
+        failure.body,
+        None,
+        None,
+      ))
+    }
+  }
 }
-
-
-pub fn catalog_hidden<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string_: T1, list_: T2, ref_: T3) {
- Vec::new()
-}
-
-
-pub fn catalog_local<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (bool * bool)*/, ref_: T2) {
- (true, true)
-}
-

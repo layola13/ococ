@@ -6,37 +6,33 @@ pub type RtAny = String;
 /* ---------- assembled hooks ---------- */
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn tool_hooks_of(ctx: RtAny, session: RtAny, agent: RtAny, emit: RtAny, run_child: RtAny, ask: RtAny, saved: RtAny, on_save: RtAny, _unit: ()) -> Session_runnerTool_hooks {
+pub fn tool_hooks_of(ctx: RtAny, session: RtAny, agent: RtAny, emit: RtAny, run_child: RtAny, ask: RtAny, saved: RtAny, on_save: RtAny, _unit: ()) -> crate::session_runner::ToolHooks {
       {
-        crate::session_runner::question_ask = Some (question_ask_of ctx);
+        crate::session_runner::question_ask = Some(question_ask_of(ctx));
         subagent_handler =
-          Some
-            (subagent_handler_of ctx ~session ~agent ~emit ~run_child ?ask
-               ?saved ?on_save ());
-        websearch_handler = Some (websearch_handler_of ctx ~session ~agent);
-        skill_resolve = Some (skill_resolve_of ctx ~session);
-        instruction_discover = Some (instruction_discover_of ctx ~session);
-        wait_handler = Some (wait_handler_of ctx ~session);
-        cancel_handler = Some (cancel_handler_of ctx ~session);
-        env_secret_handler = Some (env_secret_handler_of ctx ~session);
+          Some((subagent_handler_of(ctx, session, agent, emit, run_child, Some(ask), Some(saved), Some(on_save), ())));
+        websearch_handler = Some(websearch_handler_of(ctx, session, agent));
+        skill_resolve = Some(skill_resolve_of(ctx, session));
+        instruction_discover = Some(instruction_discover_of(ctx, session));
+        wait_handler = Some(wait_handler_of(ctx, session));
+        cancel_handler = Some(cancel_handler_of(ctx, session));
+        env_secret_handler = Some(env_secret_handler_of(ctx, session));
         shell_env =
-          (if flag_of ctx "env_secrets" then
-             Some (fun () -> env_secret_resolved ~session ctx)
-           else None);
+          (if flag_of(ctx, "env_secrets") {
+             Some(|| env_secret_resolved(session, ctx))
+           } else { None } );
         redactor =
-          (if flag_of ctx "env_secrets" then
-             Some
-               (fun () ->
-                 crate::tool_hooks::env_secret::create_redactor
-                   (env_secret_resolved ~session ctx) *env_secret_retired)
-           else None);
+          (if flag_of(ctx, "env_secrets") {
+             Some((||
+                 crate::tool_hooks::env_secret::create_redactor((env_secret_resolved(session, ctx)), *env_secret_retired)))
+           } else { None } );
         namespace_handler =
-          Some (namespace_handler_of ctx ~session ~run_child);
-        media_handler = Some (media_handler_of ctx ~session ~agent);
-        cd_handler = Some (cd_handler_of ctx ~session);
-        classify_handler = Some (classify_handler_of ctx ~session);
-        todo_enabled = Some (flag_of ctx "todo");
-        full_codemode = flag_of ctx "full_codemode";
+          Some(namespace_handler_of(ctx, session, run_child));
+        media_handler = Some(media_handler_of(ctx, session, agent));
+        cd_handler = Some(cd_handler_of(ctx, session));
+        classify_handler = Some(classify_handler_of(ctx, session));
+        todo_enabled = Some(flag_of(ctx, "todo"));
+        full_codemode = flag_of(ctx, "full_codemode");
       }
 }
 
@@ -48,11 +44,11 @@ pub fn tool_hooks_of(ctx: RtAny, session: RtAny, agent: RtAny, emit: RtAny, run_
 /* Inbox items admitted while their sessionRtAny turn is running:
    promoted (session.inbox.delivered) by the next drain. */
 pub fn wake_pending_inbox(arg0: RtAny /* pattern: String, Vec<String> */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 16
+      rt_hashtbl_create(16)
 }
 
 pub fn wake_mutex() -> RtAny {
-     rt_mutex_create ()
+     rt_mutex_create()
 }
 
 /* Compaction wake: codemode fetch reads it through these hooks.
@@ -61,175 +57,150 @@ pub fn wake_mutex() -> RtAny {
    TUI/run turn wakes the same executor serve uses, not only a
    serve-registered one. */
 pub fn compaction_wake_hook(arg0: RtAny /* hook type: RtAny /* pattern: String -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 pub fn compaction_wake_ctx_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* session/title.ts: beside the first turn of an untitled root
    session, the title agent names it (small model preferred,
    primary fallback); a rename meanwhile wins. */
 pub fn title_in_flight(arg0: RtAny /* pattern: String, unit */, ashtbl: RtAny, t: RtAny) -> RtAny {
-     rt_hashtbl_create 16
+     rt_hashtbl_create(16)
 }
 
 pub fn title_mutex() -> RtAny {
-     rt_mutex_create ()
+     rt_mutex_create()
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application, object
 pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = false */, session: RtAny, model: RtAny, _unit: ()) -> RtAny {
-      let untitled = crate::session::is_exact_root_fallback session ;
-      let captured_title = session.crate::session::title ;
+      let untitled = crate::session::is_exact_root_fallback(session) ;
+      let captured_title = session.title ;
       let first_user =
-        crate::session::history session
-        |> rt_list_find_map (function
-             | crate::message::User _ as message ->
-                 Some ( crate_::message::id message, crate_::message::text_of message)
-             | _ -> None)
+        rt_list_find_map((|__rt_match| match __rt_match {  crate::message::User(_), as message => (
+                 Some(( crate::message::id(message), crate::message::text_of(message)))
+             ),  _ => ( None) } ), crate::session::history(session))
       ;
-      match (session.crate::session::parentID, untitled || regenerate, first_user) with
-      | None, true, Some (first_id, first_text)
-        when rt_string_trim first_text != "" ->
-          rt_mutex_lock title_mutex;
-          let already = rt_hashtbl_mem title_in_flight session.crate::session::id ;
-          if not already then
-            rt_hashtbl_replace title_in_flight session.crate::session::id ();
-          rt_mutex_unlock title_mutex;
-          if not already then
+      match (session.parentID, untitled || regenerate, first_user) {
+       None, true, Some((first_id, first_text)),
+        if rt_string_trim(first_text) != "" => (
+          rt_mutex_lock(title_mutex());
+          let already = rt_hashtbl_mem(title_in_flight, session.id) ;
+          if not already {
+            rt_hashtbl_replace(title_in_flight, session.id, ()) } ;
+          rt_mutex_unlock(title_mutex());
+          if not already {
             ignore
-              (rt_thread_create
-                 (fun () ->
+              (rt_thread_create((||
                    (try
-                      let agent = agent_info ctx "title" ;
+                      let agent = agent_info(ctx, "title") ;
                       let primary = model ;
                       let preferred =
-                        match agent.crate::agent::model with
-                        | Some ( ref_: crate::model_ref::t) ->
+                        match agent.model {
+                         Some( ref_: crate::model_ref::t) => (
                             Some
                               {
                                 crate::message::id = ref.model_id;
                                 providerID = ref.provider_id;
                                 variant = ref.variant;
                               }
-                        | None -> (
+                        ),  None => ( (
                             match
-                              crate::models_catalog::small_model ctx.catalog
-                                primary.crate::message::providerID
-                            with
-                            | Some (info : crate::models_catalog::model_info) ->
+                              crate::models_catalog::small_model(ctx.catalog, primary.providerID)
+                            {
+                             Some(info : crate::models_catalog::model_info) => (
                                 Some
                                   {
                                     crate::message::id = info.id;
                                     providerID = info.provider_id;
                                     variant = None;
                                   }
-                            | None -> None)
-                      ;
+                            ),  None => ( None) } )
+                      ) } ;
                       /* session/title.ts generate: a titled session
                          regenerates from bounded conversation history
                          and must produce a different title */
                       let prompt =
-                        match (regenerate, captured_title) with
-                        | true, Some current when not untitled ->
-                            let head text limit =
-                              if rt_string_length text <= limit then text
-                              else rt_string_sub text 0 limit
-                            ;
-                            let tail text limit =
-                              if rt_string_length text <= limit then text
-                              else
-                                rt_string_sub text
-                                  (rt_string_length text - limit)
-                                  limit
-                            ;
+                        match (regenerate, captured_title) {
+                         true, Some(current) if not untitled => (
+                            let head = |text, limit|
+                              if rt_string_length(text) <= limit { text
+                              } else { rt_string_sub(text, 0, limit)
+                             } ;
+                            let tail = |text, limit|
+                              if rt_string_length(text) <= limit { text
+                              } else {
+                                rt_string_sub(text, (rt_string_length(text, - limit)), limit)
+                             } ;
                             let original =
-                              "Original request:\n" + head first_text 2000
+                              rt_cat("Original request:\n", head) first_text 2000
                             ;
                             let recent =
-                              crate::session::history session
-                              |> rt_list_filter_map (function
-                                   | crate::message::User _ as message
-                                     when crate::message::id message != first_id ->
-                                       Some
-                                         ("User: "
-                                         + rt_string_trim
-                                             ( crate_::message::text_of message))
-                                   | crate::message::Assistant _ as message ->
+                              rt_string_concat("\n\n", rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::User(_) as message
+                                     if crate::message::id(message) != first_id => (
+                                       Some((rt_cat("User: ", rt_string_trim(( crate::message::text_of(message))))))
+                                   ),  crate::message::Assistant(_), as message => (
                                        let text =
-                                         rt_string_trim
-                                           ( crate_::message::text_of message)
-                                       ;
-                                       if text = "" then None
-                                       else Some ("Assistant: " + text)
-                                   | _ -> None)
-                              |> rt_string_concat "\n\n"
+                                         rt_string_trim(( crate::message::text_of(message)))
+                                       ) } ;
+                                       if text == "" { None
+                                       } else { Some(rt_cat("Assistant: ", text))
+                                    } | _ -> None), crate::session::history(session)))
                             ;
-                            let framing text =
-                              "Here is the conversation so far:\n\n<conversation>\n"
-                              + text
-                              + "\n</conversation>\n\nCurrent title: "
-                              + current
-                              + "\nReply with only a different title."
+                            let framing = |text|
+                              rt_cat("Here is the conversation so far:\n\n<conversation>\n", text)
+                              + rt_cat(rt_cat("\n</conversation>\n\nCurrent title: ", current), "\nReply with only a different title.")
                             ;
-                            if recent = "" then framing original
-                            else
+                            if recent == "" { framing original
+                            } else {
                               let prefix =
-                                original + "\n\nRecent conversation:\n"
+                                rt_cat(original, "\n\nRecent conversation:\n")
                               ;
                               let budget =
-                                8000 - rt_string_length (framing "")
-                                - rt_string_length prefix
+                                8000 - rt_string_length((framing ""), - rt_string_length, prefix)
                               ;
                               framing
                                 (prefix + tail recent (max 0 budget))
-                        | _ ->
-                            "Here is the first message of the conversation:\n\n<message>\n"
-                            + first_text
-                            + "\n</message>\n\nReply with only the title."
-                      ;
-                      let attempt model_ref =
-                        let text = rt_buffer_create 128 ;
+                        )  }  _ => (
+                            rt_cat(rt_cat("Here is the first message of the conversation:\n\n<message>\n", first_text), "\n</message>\n\nReply with only the title.")
+                      ) } ;
+                      let attempt = |model_ref|
+                        let text = rt_buffer_create(128) ;
                         let request : crate::session_runner::request =
                           {
-                            session_id = session.crate::session::id;
+                            session_id = session.id;
                             agent;
                             model = model_ref;
                             step = 1;
                             attempt = 1;
                             last_step = false;
                             system =
-                              (match agent.crate::agent::system with
-                               | Some system -> [ system ]
-                               | None -> []);
-                            history = [ crate::message::user prompt ];
+                              (match agent.system {
+                                Some(system) => ( [ system ]
+                               ),  None => ( vec![]) } );
+                            history = [ crate::message::user(prompt) ];
                           }
                         ;
                         match
-                          crate::runner_routing::stream
-                            on_event: (function
-                              | crate::turn::Text_delta { text = delta; _ } ->
-                                  rt_buffer_add_string text delta
-                              | _ -> ())
-                            (runner_config tools: [] kind: "title" ctx) request
-                        with
-                        | Ok _ ->
-                            rt_buffer_contents text
-                            |> rt_string_split_on_char '\n'
-                            |> rt_list_map rt_string_trim
-                            |> rt_list_find_opt (fun line -> line != "")
-                        | Error _ -> None
-                      ;
-                      let once () =
-                        match preferred with
-                        | RtRef<Some> RtRef<when> != primary -> (
-                            match RtRef<attempt> with
-                            | Some _ as title -> title
-                            | None -> attempt primary)
-                        | _ -> attempt primary
-                      ;
+                          crate::runner_routing::stream((|__rt_match| match __rt_match {  crate::turn::Text_delta { text = delta; _ } => (
+                                  rt_buffer_add_string(text, delta)
+                              )  _ => ( ()) } ), (runner_config tools: vec![] kind: "title" ctx), request)
+                        {
+                         Ok(_) => (
+                            rt_list_find_opt((|line| line != ""), rt_list_map(rt_string_trim), rt_string_split_on_char(b'\n', rt_buffer_contents(text)))
+                        ),  Err(_) => ( None
+                      ) } ;
+                      let once() =
+                        match preferred {
+                         RtRef<Some> RtRef<if> != primary => ( (
+                            match RtRef<attempt> {
+                             Some(_), as title => ( title
+                            ),  None => ( attempt primary) } )
+                        ),  _ => ( attempt primary
+                      ) } ;
                       /* The free gateway refuses a second concurrent
                          request beside the turn (429 quota shape), so
                          a failed title attempt retries after the turn
@@ -237,29 +208,29 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
                       /* Total-duration cap: each attempt is up to two
                          provider calls, so the Vec<delay> alone does
                          not bound how long the title thread lives. */
-                      let deadline = rt_unix_gettimeofday () + 60. ;
-                      let retry delays =
-                        match once () with
-                        | Some _ as title -> title
-                        | None -> (
-                            match delays with
-                            | [] -> None
-                            | delay :: rest ->
-                                if rt_unix_gettimeofday () + delay > deadline
-                                then None
-                                else {
-                                  rt_unix_sleepf delay;
-                                  if session.crate::session::title != captured_title
-                                  then None
-                                  else retry rest
-                                })
-                      ;
-                      let title = retry [ 5.; 10.; 20. ] ;
-                      match title with
-                      | Some raw ->
-                          let title = crate::message::truncate_title (rt_string_trim raw) ;
+                      let deadline = rt_unix_gettimeofday() + 60. ;
+                      let retry = |delays|
+                        match once() {
+                         Some(_), as title => ( title
+                        ),  None => ( (
+                            match delays {
+                             vec![] => ( None
+                            ),  [delay, rest @ ..] => (
+                                if rt_unix_gettimeofday() + delay > deadline
+                                { None
+                                } else { {
+                                  rt_unix_sleepf(delay);
+                                  if session.title != captured_title
+                                  { None
+                                  } else { retry rest
+                                 } }) }  } )
+                      ) } ;
+                      let title = retry vec![ 5., 10., 20. ] ;
+                      match title {
+                       Some(raw) => (
+                          let title = crate::message::truncate_title((rt_string_trim(raw))) ;
                           let still_untitled =
-                            session.crate::session::title = captured_title
+                            session.title = captured_title
                           ;
                           /* The title thread outlives the turn: only
                              write back when this exact session object
@@ -267,31 +238,29 @@ pub fn maybe_generate_title(ctx: RtAny, arg1: RtAny /* pattern: regenerate = fal
                              replaced session is not resurrected by
                              persist. */
                           let still_stored =
-                            match crate::session_store::get ctx.store session.crate::session::id with
-                            | Some stored -> stored == session
-                            | None -> false
-                          ;
-                          if title != "" && still_untitled && still_stored then {
-                            session.crate::session::title <- Some title;
-                            crate::session::touch session;
-                            persist_session ctx session;
-                            notify_title_changed session_id: session.crate::session::id
-                              ~title
+                            match crate::session_store::get(ctx.store, session.id) {
+                            ),  Some(stored) => ( stored == session
+                            ) ),  None => ( false
+                          ) } ;
+                          if title != "" && still_untitled && still_stored { {
+                            session.title <- Some(title);
+                            crate::session::touch(session);
+                            persist_session(ctx, session);
+                            notify_title_changed(session.id, title)
                           }
-                      | None -> ()
-                    with _ -> ());
-                   rt_mutex_lock title_mutex;
-                   rt_hashtbl_remove title_in_flight session.crate::session::id;
-                   rt_mutex_unlock title_mutex)
-                 ())
-      | _ -> ()
-}
+                      )  }  None => ( ()
+                    with _ -> ()) } );
+                   rt_mutex_lock(title_mutex());
+                   rt_hashtbl_remove(title_in_flight, session.id);
+                   rt_mutex_unlock(title_mutex())), ()))
+      )  }  _ => ( ()
+) } }
 
 /* Serve SSE producer (set by serve_with_events): the whole serve
    turn publishes through it (execution/status/step/text/reasoning/
    tool events on the SSE bus, publish-stream-event.ts). */
 pub fn serve_event_producer(erver_events: RtAny, t: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 /* Plugin event.publish (tui events): also fan out to serve SSE
@@ -313,34 +282,34 @@ pub fn serve_event_producer(erver_events: RtAny, t: RtAny, option_: RtAny, ref_:
    error line, TUI/mini settle the assistant message with it,
    ACP reports it as service-failure data. */
 pub fn last_turn_errors(arg0: RtAny /* pattern: String, Message.error */, ashtbl: RtAny, t: RtAny) -> RtAny {
-     rt_hashtbl_create 8
+     rt_hashtbl_create(8)
 }
 
-pub fn session_error(error: MessageError) -> MessageError {
-      let starts prefix =
-        rt_string_length error.type_ >= rt_string_length prefix
-        && rt_string_sub error.type_ 0 (rt_string_length prefix) = prefix
+pub fn session_error(error: crate::message::Error) -> crate::message::Error {
+      let starts = |prefix|
+        rt_string_length(error.type_) >= rt_string_length(prefix)
+        && rt_string_sub(error.type_, 0, (rt_string_length(prefix))) = prefix
       ;
       if
         starts "provider." || starts "compaction." || starts "tool."
-        || rt_list_mem error.type_ [ "unknown"; "aborted" ]
-      then error
-      else
-        { error with type_ = crate::runner_provider::session_error_type error.type_ }
-}
+        || rt_list_mem(error.type_, vec![ "unknown", "aborted" ])
+      { error
+      } else {
+        { error with type_ = crate::runner_provider::session_error_type(error.type_) }
+ } }
 
-pub fn stash_turn_error(session_id: RtAny, error: RtAny) -> RtAny {
-      rt_hashtbl_replace last_turn_errors session_id (session_error error)
+pub fn stash_turn_error(session_id: &str, error: RtAny) -> RtAny {
+      rt_hashtbl_replace(last_turn_errors, session_id, (session_error(error)))
 }
 
 // RT-TODO: compile-loop fix: match arms/application
-pub fn take_turn_error(session_id: RtAny, message: RtAny) -> RtAny {
-      match rt_hashtbl_find_opt last_turn_errors session_id with
-      | Some error when error.crate::message::message = message ->
-          rt_hashtbl_remove last_turn_errors session_id;
-          Some error
-      | _ -> None
-}
+pub fn take_turn_error(session_id: &str, message: RtAny) -> RtAny {
+      match rt_hashtbl_find_opt(last_turn_errors, session_id) {
+       Some(error) if error.message == message => (
+          rt_hashtbl_remove(last_turn_errors, session_id);
+          Some(error)
+      ),  _ => ( None
+) } }
 
 /* runner/retry.ts decide: the session.retry plugin hook sees
    every policy decision, proposed or not, and may refuse it,
@@ -354,7 +323,7 @@ pub fn take_turn_error(session_id: RtAny, message: RtAny) -> RtAny {
 pub struct Retry_refresh_failed(pub String); // RT-STUB: OCaml exception
 
 // RT-TODO: compile-loop fix: extern, labelled arguments, list append, match arms/application
-pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model: RtAny, attempt: RtAny, error: RtAny, body: RtAny, retry: RtAny, delay_ms: RtAny, _unit: ()) -> RtAny {
+pub fn retry_hook_decision(ctx: RtAny, session_id: &str, agent_id: &str, model: RtAny, attempt: RtAny, error: RtAny, body: RtAny, retry: RtAny, delay_ms: RtAny, _unit: ()) -> RtAny {
       /* Built-in provider retry hooks (plugin/provider/ * .ts), applied
          before external session.retry plugins as in the original
          registration order: Claude Agent never replays a turn;
@@ -364,167 +333,154 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
          force-refreshes the saved OAuth credential and replays once
          immediately (Snowflake refresh failure is fatal in the
          original, so it propagates; GoogleRtAny is swallowed). */
-      let contains haystack needle =
-        let h = rt_string_length haystack and n = rt_string_length needle ;
-        let go i = i + n <= h && (rt_string_sub haystack i n = needle || go (i + 1)) ;
+      let contains = |haystack, needle|
+        let h = rt_string_length(haystack) and n = rt_string_length(needle) ;
+        let go = |i| i + n <= h && (rt_string_sub(haystack, i, n) = needle || go (i + 1)) ;
         n = 0 || go 0
       ;
-      let active_oauth integration_id method_id =
-        match crate::credential::active_entry ctx.credentials integration_id with
-        | Some ({ crate::credential::value = crate::credential::OAuth { method_id = actual; _ }; _ } as entry)
-          when actual = method_id ->
-            Some entry
-        | _ -> None
-      ;
-      let force_refresh integration_id method_id ~fatal =
-        match (*oauth_env_hook, active_oauth integration_id method_id) with
-        | Some build, Some entry -> (
+      let active_oauth = |integration_id, method_id|
+        match crate::credential::active_entry(ctx.credentials, integration_id) {
+         Some({ crate::credential::value = crate::credential::OAuth { method_id = actual; _ }; _ } as entry),
+          if actual == method_id => (
+            Some(entry)
+        ),  _ => ( None
+      ) } ;
+      let force_refresh = |integration_id, method_id, fatal|
+        match (*oauth_env_hook, active_oauth integration_id method_id) {
+         Some(build), Some(entry) => ( (
             let rejected =
-              match entry.crate::credential::value with
-              | crate::credential::OAuth { access; _ } -> Some access
-              | _ -> None
-            ;
+              match entry.value {
+               crate::credential::OAuth { access; _ } => ( Some(access)
+              ),  _ => ( None
+            ) } ;
             /* Stale check: another process/turn may already have
                refreshed past the rejected token. */
-            match crate::credential::get ctx.credentials entry.id with
-            | Some current
-              when (match current.crate::credential::value with
-                    | crate::credential::OAuth { access; _ } -> Some access != rejected
-                    | _ -> false) ->
+            match crate::credential::get(ctx.credentials, entry.id) {
+             Some(current)
+              if (match current.value {
+                     crate::credential::OAuth { access; _ } => ( Some(access) != rejected
+                    ),  _ => ( false) } ) => (
                 true
-            | _ -> (
+            ),  _ => ( (
                 match
-                  crate::oauth_exec::refresh_impl (build ctx) ~integration_id
-                    entry.crate::credential::value
-                with
-                | Some (Ok value) -> (
+                  crate::oauth_exec::refresh_impl((build ctx), integration_id, entry.value)
+                {
+                 Some(Ok(value)) => ( (
                     /* Persist before touching the in-memory copy: a
                        failed write must not report a refreshed
                        credential the database does not hold. */
-                    match ctx.wired with
-                    | Some wired -> (
+                    match ctx.wired {
+                     Some(wired) => ( (
                         match
-                          crate::store_wiring::credential_update wired entry.id ~value ()
-                        with
-                        | Ok _ ->
+                          crate::store_wiring::credential_update(wired, entry.id, value, ())
+                        {
+                         Ok(_) => (
                             ignore
-                              ( crate_::credential::update ctx.credentials entry.id ~value
-                                 ());
+                              ( crate::credential::update(ctx.credentials, entry.id, value, ()));
                             true
-                        | Error error ->
-                            if fatal then
-                              raise (Retry_refresh_failed ( crate_::store_wiring::error_to_string error))
-                            else false)
-                    | None ->
+                        ),  Err(error) => (
+                            if fatal {
+                              raise((Retry_refresh_failed ( crate::store_wiring::error_to_string(error))))
+                            } else { false) }  } )
+                    ),  None => (
                         ignore
-                          ( crate_::credential::update ctx.credentials entry.id ~value ());
-                        true)
-                | Some (Error message) ->
-                    if fatal then raise (Retry_refresh_failed message) else false
-                | None -> false))
-        | _ -> false
-      ;
-      let provider_id = model.crate::message::providerID ;
-      let retry, delay_ms =
-        if provider_id = "claude-agent" then (false, delay_ms)
-        else if
-          provider_id = "openai"
-          && rt_option_is_some (active_oauth "openai" "chatgpt-token-sharing")
+                          ( crate::credential::update(ctx.credentials, entry.id, value, ()));
+                        true) } )
+                ),  Some(Err(message)) => (
+                    if fatal { raise((Retry_refresh_failed message)) } else { false
+                )  }  None => ( false) } )) } )
+        ),  _ => ( false
+      ) } ;
+      let provider_id = model.providerID ;
+      let (retry, delay_ms ) =
+        if provider_id == "claude-agent" { (false, delay_ms)
+        } else { if
+          provider_id == "openai"
+          && rt_option_is_some((active_oauth "openai" "chatgpt-token-sharing"))
           &&
-          match body with
-          | Some body ->
-              rt_list_exists (contains body)
-                [
-                  "subscription_sharing_usage_limit_exceeded";
-                  "subscription_sharing_workplace_individual_usage_limit_exceeded";
-                  "subscription_sharing_user_not_eligible";
-                  "subscription_sharing_unsupported_capability";
-                  "subscription_sharing_route_not_supported";
-                  "subscription_sharing_invalid_user";
-                  "chatpass_v2_scope_not_authorized";
-                  "chatpass_v2_invalid_authorization_context";
-                ]
-          | None -> false
-        then (false, delay_ms)
-        else if
-          provider_id = "google-ai-plan" && retry
-          && rt_list_mem error.crate::message::status [ Some 503; Some 504 ]
-        then
-          if attempt > 3 then (false, delay_ms)
-          else (true, 2000 lsl (attempt - 2))
-        else if
-          provider_id = "google-ai-plan" && error.crate::message::status = Some 401
-          && attempt = 2
+          match body {
+           Some(body) => (
+              rt_list_exists((contains body), vec![
+                  "subscription_sharing_usage_limit_exceeded",
+                  "subscription_sharing_workplace_individual_usage_limit_exceeded",
+                  "subscription_sharing_user_not_eligible",
+                  "subscription_sharing_unsupported_capability",
+                  "subscription_sharing_route_not_supported",
+                  "subscription_sharing_invalid_user",
+                  "chatpass_v2_scope_not_authorized",
+                  "chatpass_v2_invalid_authorization_context"
+                ])
+          ),  None => ( false
+        { (false, delay_ms)
+        } else { if
+          provider_id == "google-ai-plan" && retry
+          && rt_list_mem(error.status, vec![ Some(503), Some(504) ])
+        {
+          if attempt > 3 { (false, delay_ms)
+          } else { (true, 2000 lsl (attempt - 2))
+        } else { if
+          provider_id == "google-ai-plan" && error.status == Some(401)
+          && attempt == 2
           && force_refresh "google-ai-plan" "google" fatal: false
-        then (true, 0)
-        else if
-          provider_id = "snowflake-cortex" && error.crate::message::status = Some 401
-          && attempt = 2
-          && rt_sys_getenv_opt "SNOWFLAKE_CORTEX_TOKEN" = None
-          && rt_sys_getenv_opt "SNOWFLAKE_CORTEX_PAT" = None
+        { (true, 0)
+        } else { if
+          provider_id == "snowflake-cortex" && error.status == Some(401)
+          && attempt == 2
+          && rt_sys_getenv_opt("SNOWFLAKE_CORTEX_TOKEN") == None
+          && rt_sys_getenv_opt("SNOWFLAKE_CORTEX_PAT") == None
           && force_refresh "snowflake-cortex" "browser" fatal: true
-        then (true, 0)
-        else (retry, delay_ms)
-      ;
-      let proposed = if retry then Some delay_ms else None ;
-      match ctx.plugin_wiring with
-      | Some wiring
-        when crate::plugin_wiring::has_hook_point wiring domain: "session"
-               name: "retry" -> (
+        { (true, 0)
+        } else { (retry, delay_ms)
+      ) }  }  }  }  }  } ;
+      let proposed = if retry { Some(delay_ms) } else { None  } ;
+      match ctx.plugin_wiring {
+       Some(wiring)
+        if crate::plugin_wiring::has_hook_point(wiring, "session", "retry") => ( (
           let event =
-            crate::json::Object
-              [
-                ("sessionID", crate::json::String session_id);
-                ("agent", crate::json::String agent_id);
+            crate::json::Object(vec![
+                ("sessionID", crate::json::String(session_id)),
+                ("agent", crate::json::String(agent_id)),
                 ( "model",
-                  crate::session_cmd::json_of_message_json
-                    ( crate_::message_json::model_ref_to_json model) );
+                  crate::session_cmd::json_of_message_json(( crate::message_json::model_ref_to_json(model))) ),
                 ( "error",
                   let base =
-                    crate::session_cmd::json_of_message_json
-                      ( crate_::message_json::error_to_json (session_error error))
+                    crate::session_cmd::json_of_message_json(( crate::message_json::error_to_json((session_error(error)))))
                   ;
-                  match (base, body) with
-                  | crate::json::Object fields, Some body ->
-                      crate::json::Object
-                        (fields
-                        @ [
+                  match (base, body) {
+                   crate::json::Object(fields), Some(body) => (
+                      crate::json::Object((rt_append(fields, vec![
                             ( "response",
-                              crate::json::Object [ ("body", crate::json::String body) ] );
-                          ])
-                  | _ -> base );
-                ("attempt", crate::json::Number (string_of_int attempt));
+                              crate::json::Object([ ("body", crate::json::String(body)) ]) )
+                          ])))
+                  ),  _ => ( base ) } ),
+                ("attempt", crate::json::Number((rt_string_of_int(attempt)))),
                 ( "decision",
-                  if retry then
-                    crate::json::Object
-                      [
-                        ("retry", crate::json::Bool true);
-                        ("delay", crate::json::Number (string_of_int delay_ms));
-                      ]
-                  else crate::json::Object [ ("retry", crate::json::Bool false) ] );
-              ]
+                  if retry {
+                    crate::json::Object(vec![
+                        ("retry", crate::json::Bool true),
+                        ("delay", crate::json::Number((rt_string_of_int(delay_ms))))
+                      ])
+                  } else { crate::json::Object([ ("retry", crate::json::Bool false) ])  } )
+              ])
           ;
           match
-            crate::plugin_wiring::trigger wiring domain: "session" name: "retry" event
-          with
-          | Error _ -> proposed
-          | Ok edited -> (
-              match crate::json::find "decision" edited with
-              | Some decision -> (
-                  match crate::json::find "retry" decision with
-                  | Some (crate::json::Bool false) -> None
-                  | Some (crate::json::Bool true) ->
-                      crate::session_runner::apply_retry_hook ~delay_ms
-                        (Some
-                           (match crate::json::find "delay" decision with
-                            | Some (crate::json::Number text) ->
-                                rt_option_value (float_of_string_opt text)
-                                  default: (float_of_int delay_ms)
-                            | _ -> float_of_int delay_ms))
-                  | _ -> proposed)
-              | None -> proposed))
-      | _ -> proposed
-}
+            crate::plugin_wiring::trigger(wiring, "session", "retry", event)
+          {
+           Err(_) => ( proposed
+          ),  Ok(edited) => ( (
+              match crate::json::find("decision", edited) {
+               Some(decision) => ( (
+                  match crate::json::find("retry", decision) {
+                   Some(crate::json::Bool false) => ( None
+                  ),  Some(crate::json::Bool true) => (
+                      crate::session_runner::apply_retry_hook(delay_ms, (Some((match crate::json::find("delay", decision) {
+                             Some(crate::json::Number(text)) => (
+                                rt_option_value((rt_float_of_string_opt(text)), (rt_float_of_int(delay_ms)))
+                            ),  _ => ( rt_float_of_int(delay_ms)) } ))))
+                  ),  _ => ( proposed) } )
+              ),  None => ( proposed) } )) } )
+      ),  _ => ( proposed
+) } }
 
 /* Copilot Auto model resolution (github-copilot.ts
    experimental.model.resolve + route): the Auto pseudo-model is
@@ -532,143 +488,121 @@ pub fn retry_hook_decision(ctx: RtAny, session_id: RtAny, agent_id: RtAny, model
    session token nears expiry, compaction, a tier change or an
    account change. Without discovery the model is left alone. */
 // RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, list append, match arms/application
-pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: MessageModel_ref) -> RtAny {
-      if model.providerID != "github-copilot" || model.id != "auto" then
-        Ok model
-      else
-        match *copilot_discovered with
-        | None -> Ok model
-        | Some (root, token, remotes, known_tiers) -> (
+}
+pub fn resolve_copilot_auto(ctx: RtAny, session: RtAny, model: crate::message::ModelRef) -> RtAny {
+      if model.providerID != "github-copilot" || model.id != "auto" {
+        Ok(model)
+      } else {
+        match *copilot_discovered({
+         })  None => ( Ok(model)
+        )  Some((root, token, remotes, known_tiers)) => ( (
             let tier =
-              match model.variant with
-              | None | Some "default" -> None
-              | Some variant -> Some variant
-            ;
+              match model.variant {
+               None | Some("default") => ( None
+              ),  Some(variant) => ( Some(variant)
+            ) } ;
             match
-              crate::subscription_models::copilot_auto::tier_error ~tier ~known_tiers
-            with
-            | Some error -> Error error
-            | None ->
-                let now_ms = rt_unix_gettimeofday () * 1000. ;
+              crate::subscription_models::copilot_auto::tier_error(tier, known_tiers)
+            {
+             Some(error) => ( Err(error)
+            ),  None => (
+                let now_ms = rt_unix_gettimeofday() * 1000. ;
                 let cached =
-                  crate::subscription_models::copilot_auto::get session.crate::session::id
+                  crate::subscription_models::copilot_auto::get(session.id)
                 ;
                 let usable =
-                  rt_option_bind cached
-                    ( crate_::subscription_models::copilot_auto::usable ~now_ms
-                       account: token ~tier)
+                  rt_option_bind(cached, ( crate::subscription_models::copilot_auto::usable(now_ms, token, tier)))
                 ;
                 let route_result =
-                  match usable with
-                  | Some route when not route.reroute -> Ok route
-                  | _ ->
+                  match usable {
+                  )  Some(route) if not route.reroute => ( Ok(route)
+                  ) ),  _ => (
                       let last_user =
-                        crate::session::history session
-                        |> rt_list_rev
-                        |> rt_list_find_map (function
-                             | crate::message::User _ as message -> Some message
-                             | _ -> None)
+                        rt_list_find_map((|__rt_match| match __rt_match {  crate::message::User(_), as message => ( Some(message)
+                             ),  _ => ( None) } ), rt_list_rev(crate::session::history(session)))
                       ;
                       let prompt =
-                        rt_option_fold last_user none: "" some: crate::message::text_of
+                        rt_option_fold(last_user, "", crate::message::text_of)
                       ;
                       let has_image =
-                        match last_user with
-                        | Some (crate::message::User user) ->
-                            rt_option_value user.files default: []
-                            |> rt_list_exists (fun file ->
-                                   match file with
-                                   | crate::message::Object fields -> (
-                                       match rt_list_assoc_opt "mime" fields with
-                                       | Some (crate::message::String mime) ->
-                                           rt_string_length mime >= 6
-                                           && rt_string_sub mime 0 6 = "image/"
-                                       | _ -> false)
-                                   | _ -> false)
-                        | _ -> false
-                      ;
+                        match last_user {
+                        ) ),  Some(crate::message::User(user)) => (
+                            rt_list_exists((|file|
+                                   match file {
+                                    crate::message::Object(fields) => ( (
+                                       match rt_list_assoc_opt("mime", fields) {
+                                        Some(crate::message::String(mime)) => (
+                                           rt_string_length(mime) >= 6
+                                           && rt_string_sub(mime, 0, 6), = "image/"
+                                       ),  _ => ( false) } )
+                                   ),  _ => ( false) } ), rt_option_value(user.files, vec![]))
+                        ) ) ),  _ => ( false
+                      ) } ;
                       let body =
-                        crate::subscription_models::copilot_auto::request_body ~prompt
-                          ~has_image ~tier
+                        crate::subscription_models::copilot_auto::request_body(prompt, has_image, tier)
                       ;
                       let headers =
-                        [
-                          ("authorization", "Bearer " + token);
-                          ("user-agent", user_agent ());
+                        vec![
+                          ("authorization", rt_cat("Bearer ", token)),
+                          ("user-agent", user_agent()),
                           ( "x-github-api-version",
-                            crate::subscription_models::copilot::api_version );
-                          ("content-type", "application/json");
+                            crate::subscription_models::copilot::api_version ),
+                          ("content-type", "application/json")
                         ]
                       ;
                       let picked =
-                        let curl_argv _config =
-                          [ "curl"; "-fsSL"; "--max-time"; "5"; "-X"; "POST" ]
-                          @ rt_list_concat_map
-                              (fun (name, value) ->
-                                [ "-H"; name + ": " + value ])
-                              headers
-                          @ [ "--data-binary"; crate::json::to_string body; root + "/auto" ]
+                        let curl_argv = |_config|
+                          rt_append(rt_append(vec![ "curl", "-fsSL", "--max-time", "5", "-X", "POST" ], rt_list_concat_map((|(name, value)|
+                                vec![ "-H", rt_cat(name, ": ") + value ]), headers)), vec![ "--data-binary", crate::json::to_string(body), rt_cat(root, "/auto") ])
                         ;
                         match
-                          crate::http_engine::request method_: "POST"
-                            url: (root + "/auto") ~headers
-                            body: (Some ( crate_::json::to_string body)) redirects: 0
-                            ~curl_argv
-                            deadline: (rt_unix_gettimeofday () + 5.0)
-                            ()
-                        with
-                        | Error _ -> None
-                        | Ok collected -> (
+                          crate::http_engine::request("POST", (rt_cat(root, "/auto")), headers, (Some( crate::json::to_string(body))), 0, curl_argv, (rt_unix_gettimeofday() + 5.0), ())
+                        {
+                        ) ),  Err(_) => ( None
+                        ) ) ),  Ok(collected) => ( (
                             let text =
-                              match collected.engine with
-                              | crate::sqrequest::Curl -> collected.raw
-                              | crate::sqrequest::Sqrequest _ -> (
-                                  match crate::http_engine::split_head collected.raw with
-                                  | Some (code, _headers, body)
-                                    when code >= 200 && code < 300 ->
+                              match collected.engine {
+                               [crate, sqrequest, Curl @ ..] => ( collected.raw
+                              ),  crate::sqrequest::Sqrequest(_) => ( (
+                                  match crate::http_engine::split_head(collected.raw) {
+                                   Some((code, _headers, body))
+                                    if code >= 200 && code < 300 => (
                                       body
-                                  | _ -> "")
-                            ;
-                            match collected.status with
-                            | crate::unix::WEXITED 0 -> (
-                                match crate::json::parse text with
-                                | Ok json ->
+                                  ),  _ => ( "") } )
+                            ) } ;
+                            match collected.status {
+                             crate::unix::WEXITED(0) => ( (
+                                match crate::json::parse(text) {
+                                 Ok(json) => (
                                     crate::subscription_models::Copilot_auto
                                     .decode_picked json
-                                | Error _ -> None)
-                            | _ -> None)
-                      ;
-                      crate::subscription_models::copilot_auto::decide ~now_ms
-                        account: token ~tier previous: usable ~picked
-                        available: 
-                          (rt_list_map
-                             (fun (r : crate::subscription_models::copilot::remote) -> r.id)
-                             remotes)
-                        ~remotes
-                ;
-                match route_result with
-                | Error _ as error -> error
-                | Ok route ->
-                    crate::subscription_models::copilot_auto::put ~now_ms
-                      session.crate::session::id route;
+                                ),  Err(_) => ( None) } )
+                            ),  _ => ( None) } )
+                      ) } ;
+                      crate::subscription_models::copilot_auto::decide(now_ms, token, tier, usable, picked, (rt_list_map((|r: crate::subscription_models::copilot::remote| r.id), remotes)), remotes)
+                ) } ;
+                match route_result {
+                ),  Err(_), as error => ( error
+                ) ),  Ok(route) => (
+                    crate::subscription_models::copilot_auto::put(now_ms, session.id, route);
                     ignore ctx;
                     Ok
                       {
                         crate::message::id = route.model;
                         providerID = "github-copilot";
                         variant = None;
-                      })
-}
+                      }) } ) } )
+) } }
 
 /* Plugin-registered tools for this contextRtAny model surface
    (tool.ts transform): empty when no plugin registers tools, so
    the surface and prompt shape stay plugin-free identical. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn plugin_surface_tools(ctx: RtAny) -> RtAny {
-      match ctx.plugin_wiring with
-      | Some wiring -> crate::plugin_wiring::surface_tools wiring
-      | None -> []
-}
+      match ctx.plugin_wiring {
+       Some(wiring) => ( crate::plugin_wiring::surface_tools(wiring)
+      ),  None => ( vec![]
+) } }
 
 /* priten auto-follow-up generation side call: one question
    from the chosen custom model over a capped recent-context
@@ -689,108 +623,90 @@ pub fn plugin_surface_tools(ctx: RtAny) -> RtAny {
    session execution, the TUI esc sets its drive flag
    through the per-thread Provider_transport check. */
 // RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn priten_interrupted(session_id: RtAny) -> RtAny {
-      crate::session_execution::is_interrupted session_id
+pub fn priten_interrupted(session_id: &str) -> RtAny {
+      crate::session_execution::is_interrupted(session_id)
       ||
-      match crate::provider_transport::interrupt_check () with
-      | Some check -> (try check () with _ -> false)
-      | None -> false
-}
+      match crate::provider_transport::interrupt_check() {
+       Some(check) => ( (match rt_try(|| (check())) { Ok(__rt_v) => (__rt_v), Err(_) => (false) } /* RT-TODO: try handler pattern */)
+      ),  None => ( false
+) } }
 
 // RT-TODO: compile-loop fix: closure, exception handling, function pattern match, labelled arguments, list append, match arms/application
-pub fn priten_generate(ctx: RtAny, session: Session, agent_id: RtAny, provider: RtAny, final_text: RtAny) -> RtAny {
+pub fn priten_generate(ctx: RtAny, session: crate::session::Session, agent_id: &str, provider: RtAny, final_text: RtAny) -> RtAny {
       let turns =
-        crate::session::history session
-        |> rt_list_filter_map (function
-             | crate::message::User { text; _ } -> Some ("user", text)
-             | crate::message::Assistant _ as message ->
-                 let text = crate::message::text_of message ;
-                 if rt_string_trim text = "" then None
-                 else Some ("assistant", text)
-             | crate::message::Synthetic { text; _ } -> Some ("system", text)
-             | _ -> None)
+        rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::User { text; _ } => ( Some(("user", text))
+             ),  crate::message::Assistant(_), as message => (
+                 let text = crate::message::text_of(message) ) } ;
+                 if rt_string_trim(text) == "" { None
+                 } else { Some(("assistant", text))
+              } | crate::message::Synthetic { text; _ } -> Some(("system", text))
+             | _ -> None), crate::session::history(session))
       ;
       let turns =
-        if rt_string_trim final_text = "" then turns
-        else turns @ [ ("assistant", final_text) ]
-      ;
-      let context = crate::priten_auto::excerpt_of_turns turns ;
+        if rt_string_trim(final_text) == "" { turns
+        } else { rt_append(turns, [ ("assistant", final_text) ])
+       } ;
+      let context = crate::priten_auto::excerpt_of_turns(turns) ;
       let request : crate::session_runner::request =
         {
-          session_id = session.crate::session::id;
-          agent = agent_info ctx agent_id;
+          session_id = session.id;
+          agent = agent_info(ctx, agent_id);
           model =
             { crate::message::id = model; providerID = provider; variant = None };
           step = 1;
           attempt = 1;
           last_step = false;
           system =
-            system_parts_for directory: (session_directory session)
-              ~session ctx (agent_info ctx agent_id);
+            system_parts_for((session_directory(session)), session, ctx, (agent_info(ctx, agent_id)));
           history =
-            [ crate::message::user ( crate_::priten_auto::generation_prompt ~context) ];
+            [ crate::message::user(( crate::priten_auto::generation_prompt(context))) ];
         }
       ;
-      let text = rt_buffer_create 256 ;
-      let outcome = ref None ;
-      let interrupt_check = crate::provider_transport::interrupt_check () ;
+      let text = rt_buffer_create(256) ;
+      let outcome = rt_ref(None) ;
+      let interrupt_check = crate::provider_transport::interrupt_check() ;
       ignore
-        (rt_thread_create
-           (fun () ->
-             crate::provider_transport::set_interrupt_check interrupt_check;
+        (rt_thread_create((||
+             crate::provider_transport::set_interrupt_check(interrupt_check);
              let result =
-               try
-                 crate::runner_routing::stream
-                   on_event: (function
-                     | crate::turn::Text_delta { text = delta; _ } ->
-                         rt_buffer_add_string text delta
-                     | _ -> ())
-                   (runner_config ~session
-                      tools: ( crate_::runner_provider::agent_shape_tools ())
-                      prompt_tool_names: [] kind: "compaction"
-                      output_cap: 256 ctx)
-                   request
-               with exn ->
-                 Error
-                   ( crate_::session_runner::provider_error
-                      {
+               match rt_try(|| (crate::runner_routing::stream((|__rt_match| match __rt_match {  crate::turn::Text_delta { text = delta; _ } => (
+                         rt_buffer_add_string(text, delta)
+                     ),  _ => ( ()) } ), (runner_config(session, ( crate::runner_provider::agent_shape_tools()), vec![], "compaction", 256, ctx)), request))) { Ok(__rt_v) => (__rt_v), Err(_) => (Err(( crate::session_runner::provider_error({
                         crate::message::type_ = "priten.generate.failed";
-                        message = crate::printexc::to_string exn;
+                        message = crate::printexc::to_string(exn);
                         status = None;
                         retryAfterMs = None;
                         response_body = None;
-                      })
-             ;
-             outcome = Some result)
-           ());
-      let deadline = rt_unix_gettimeofday () + 60. ;
-      let wait () =
-        match *outcome with
-        | Some _ -> ()
-        | None ->
-            if priten_interrupted session.crate::session::id then ()
-            else if rt_unix_gettimeofday () >= deadline then ()
-            else {
-              rt_thread_delay 0.02;
-              wait ()
+                      })))) } /* RT-TODO: try handler pattern */;
+             outcome = Some(result)), ()));
+      let deadline = rt_unix_gettimeofday() + 60. ;
+      let wait() =
+        match *outcome {
+         Some(_) => ( ()
+        ),  None => (
+            if priten_interrupted(session.id) { ()
+            } else { if rt_unix_gettimeofday() >= deadline { ()
+            } else { {
+              rt_thread_delay(0.02);
+              wait()
             }
-      ;
-      wait ();
-      match *outcome with
-      | Some (Ok _) -> (
-          match crate::priten_auto::clean_question (rt_buffer_contents text) with
-          | Some question -> Ok question
-          | None -> Error "generation returned no usable question")
-      | Some (Error error) ->
+      ) }  }  } ;
+      wait();
+      match *outcome {
+       Some(Ok(_)) => ( (
+          match crate::priten_auto::clean_question((rt_buffer_contents(text))) {
+           Some(question) => ( Ok(question)
+          ),  None => ( Err("generation returned no usable question")) } )
+      ),  Some(Err(error)) => (
           let message =
-            match error.crate::session_runner::body with
-            | Some body when body != "" ->
-                error.crate::session_runner::error.crate::message::message + "\n" + body
-            | _ -> error.crate::session_runner::error.crate::message::message
-          ;
-          Error message
-      | None ->
-          if priten_interrupted session.crate::session::id then
-            Error "interrupted"
-          else Error "generation timed out after 60s"
-}
+            match error.body {
+            )  Some(body) if body != "" => (
+                rt_cat(error.error.message, "\n"), + body
+            ) ),  _ => ( error.error.message
+          ) } ;
+          Err(message)
+      ),  None => (
+          if priten_interrupted(session.id) {
+            Err("interrupted")
+          } else { Err("generation timed out after 60s")
+) }  } }

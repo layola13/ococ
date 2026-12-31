@@ -10,86 +10,80 @@ use super::*;
 // The viewed session reads its live object (the ack clears it
 // in place); other tabs read the reactive tab_attention feed,
 // falling back to the sessions snapshot.
-pub fn tab_status_of<R>(state: State, tab: crate::tui_sidebar::Tab) -> R {
-    let mut session = (tui(state)).session;
-    let mut current = session.id;
- // context/session-tabs.tsx status(): attention and busy read
- // the whole family of the tab's root, not just the root row --
- // a subagent's permission/form ask or drive lights its root
- // tab, and a queued (non-synthetic pending) prompt counts as
- // busy. Unread stays root-only below.
-    let root_of = |id| {
-        fn go<T1>(seen: T1, id: String) -> Option<String> {
-            if list_mem(id, seen) {
-                id
+
+pub fn tab_root_of(state: &State, session: &crate::session::T, current: &str, id: String) -> String {
+    fn go(state: &State, session: &crate::session::T, current: &str, seen: Vec<String>, id: String) -> String {
+        if list_mem(id.clone(), seen.clone()) {
+            id
+        } else {
+            let parent = if id == current {
+                session.parentID.clone()
             } else {
-                let mut parent = if (id == current) {
-                    session.parentID
-                } else {
-                    match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == id)), state.sessions) {
-                        Some(entry) => entry.parent_id,
-                        None => None,
-                    }
-                };
-    // an empty parentID is falsy: the session is its own root
-                match parent {
-                    Some(parent) if (parent != "".to_string()) => go((list_cons(id, seen)), parent),
-                    _ => id,
+                match list_find_opt(|entry: crate::tui_dialog::SessionEntry| entry.id == id, state.sessions.clone()) {
+                    Some(entry) => entry.parent_id,
+                    None => None,
                 }
+            };
+            match parent {
+                Some(parent) if parent != "".to_string() => go(state, session, current, list_cons(id, seen), parent),
+                _ => id,
             }
         }
-        go(Vec::new(), id)
-    };
-    let mut tab_root = root_of(tab.session_id);
-    let in_family = |id| (root_of(id) == tab_root);
-    let mut busy = (((((in_family(current) && is_running(state))) || list_exists(in_family, (drive_running_ids()))) || crate::session_claim::foreign_active(tab.session_id)) || list_exists((|entry: PendingPrompt| in_family(entry.pending_session_id)), state.queued));
-    let mut attention = if ((match state.permission_owner {
-        Some(owner) => (in_family(owner) && (state.live.permission != None)),
+    }
+    go(state, session, current, Vec::new(), id)
+}
+
+pub fn tab_status_of(state: State, tab: crate::tui_sidebar::Tab) -> crate::tui_sidebar::Tab {
+    let session = (tui(state.clone())).session;
+    let current = session.id.clone();
+    let tab_root = tab_root_of(&state, &session, &current, tab.session_id.clone());
+    let in_family = |id: String| tab_root_of(&state, &session, &current, id) == tab_root;
+    let busy = (((in_family(current.clone()) && is_running(state.clone()))
+        || list_exists(|id: String| in_family(id), drive_running_ids()))
+        || crate::session_claim::foreign_active(tab.session_id.clone()))
+        || list_exists(|entry: PendingPrompt| in_family(entry.pending_session_id), state.queued.clone());
+    let attention = if ((match state.permission_owner.clone() {
+        Some(owner) => in_family(owner) && (state.live.permission != None),
         None => false,
-    }) || list_exists((|request: crate::permission::Request| in_family(request.session_id)), (crate::permission::pending_requests()))) {
-        Some(crate::tui_sidebar::Attention_permission)
+    }) || list_exists(|request: crate::permission::Request| in_family(request.session_id), crate::permission::pending_requests())) {
+        Some(crate::tui_sidebar::Attention::Attention_permission)
+    } else if ((match state.form_owner.clone() {
+        Some(owner) => in_family(owner),
+        None => false,
+    }) && (state.form_prompt != None)) {
+        Some(crate::tui_sidebar::Attention::Attention_question)
     } else {
-        if ((match state.form_owner {
-            Some(owner) => in_family(owner),
-            None => false,
-        }) && (state.form_prompt != None)) { Some(crate::tui_sidebar::Attention_question) } else { None }
+        None
     };
-    let mut unread = let mut kind = if (tab.session_id == current) {
-        crate::session_view::unread_kind(session.time_idle, session.time_viewed, session.outcome)
+    let kind = if tab.session_id == current {
+        crate::session_view::unread_kind(session.time_idle, session.time_viewed, session.outcome.clone())
     } else {
-        match list_assoc_opt(tab.session_id, state.tab_attention) {
+        match list_assoc_opt(tab.session_id.clone(), state.tab_attention.clone()) {
             Some(attention) => crate::session_view::unread_kind(attention.idle, attention.viewed, attention.outcome),
-            None => {
-                (match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == tab.session_id)), state.sessions) {
-                    Some(entry) => crate::session_view::unread_kind(entry.idle_ms, entry.viewed_ms, entry.outcome),
-                    None => None,
-                })
+            None => match list_find_opt(|entry: crate::tui_dialog::SessionEntry| entry.id == tab.session_id, state.sessions.clone()) {
+                Some(entry) => crate::session_view::unread_kind(entry.idle_ms, entry.viewed_ms, entry.outcome),
+                None => None,
             },
         }
     };
-    match (kind).as_deref() {
-        Some("Error") => Some(crate::tui_sidebar::Error_unread),
-        Some("Activity") => Some(crate::tui_sidebar::Activity),
+    let unread = match kind {
+        Some(crate::session_view::UnreadKind::Error) => Some(crate::tui_sidebar::Unread::Error_unread),
+        Some(crate::session_view::UnreadKind::Activity) => Some(crate::tui_sidebar::Unread::Activity),
         None => None,
     };
-    {
-        let mut __r = tab;
-        __r.busy = busy;
-        __r.attention = attention;
-        __r.unread = unread;
-        __r.detail = tab_detail_of(state, tab);
-        __r
-    }
+    let detail = tab_detail_of(state, tab.clone());
+    let mut __r = tab;
+    __r.busy = busy;
+    __r.attention = attention;
+    __r.unread = unread;
+    __r.detail = detail;
+    __r
 }
 
-// Merge a fresh attention poll for the open tabs (the wiring's
-// idle-tick read of the session rows, the event-fed
-// data.session store in the original). Identity when nothing
-// changed, so idle frames still skip.
-pub fn apply_tab_attention<T1>(state: State, updates: T1) -> State {
-    let mut merged = list_map({ |__arg0| {
+pub fn apply_tab_attention(state: State, updates: Vec<(String, crate::session_view::Attention)>) -> State {
+    let mut merged: Vec<(String, crate::session_view::Attention)> = list_map({ |__arg0: (String, crate::session_view::Attention)| {
         let (id, fresh) = __arg0;;
-        let mut attention = match list_assoc_opt(id, state.tab_attention) {
+        let mut attention = match list_assoc_opt(id.clone(), state.tab_attention.clone()) {
             Some(previous) => crate::session_view::merge_attention(previous, fresh),
             None => fresh,
         };
@@ -104,13 +98,13 @@ pub fn apply_tab_attention<T1>(state: State, updates: T1) -> State {
 // are codemode jobs (main session only, scripts-tab.tsx); subagents
 // are family sessions with a live drive (the subagent count is
 // completed at the footer render site).
-pub fn running_shell_jobs<R>(state: State) -> R {
-    crate::background_jobs::running_shells((tui(state)).session.id)
+pub fn running_shell_jobs(state: State) -> Vec<crate::background_jobs::Job> {
+    crate::background_jobs::running_shells(&(tui(state)).session.id)
 }
 
 // shell-tab.tsx / busyCounts shells: running shells of the
 // session, a foreground shell included
-pub fn running_script_jobs<R>(state: State) -> R {
+pub fn running_script_jobs(state: State) -> Vec<crate::codemode_exec::JobInfo> {
     let mut session = (tui(state)).session;
     if (match session.parentID {
         Some(p) => (p != "".to_string()),
@@ -125,11 +119,11 @@ pub fn running_script_jobs<R>(state: State) -> R {
 // slept at the 1s poll with the frame frozen, so a background
 // compile looked stopped.
 pub fn background_work_active(state: State) -> bool {
-    let mut session = (tui(state)).session;
-    ((crate::background_jobs::has_running_shell(session.id) || (running_script_jobs(state) != Vec::new())) || list_exists((|entry: crate::tui_dialog::SessionEntry| ((entry.parent_id == Some(session.id)) && drive_running(entry.id))), state.sessions))
+    let mut session = (tui(state.clone())).session;
+    ((crate::background_jobs::has_running_shell(&session.id) || (running_script_jobs(state.clone()) != Vec::new())) || list_exists((|entry: crate::tui_dialog::SessionEntry| ((entry.parent_id == Some(session.id.clone())) && drive_running(entry.id))), state.sessions.clone()))
 }
 
-pub fn live_label<T1>(count: i64, noun: T1) -> String {
+pub fn live_label(count: i64, noun: String) -> Option<String> {
     if (count == 0) {
         None
     } else {
@@ -144,12 +138,12 @@ pub fn script_label(state: State, job: crate::codemode_exec::JobInfo) -> String 
     let mut session = (tui(state)).session;
     let mut code = (|__a0| list_fold_left((|found, message| {
         match message {
-            crate::message::Assistant { content, .. } => {
+            crate::message::T::Assistant { content, .. } => {
                 list_fold_left((|found, part| {
                     match part {
-                        crate::message::Tool { name: "execute", state: crate::message::Completed { input, metadata: Some(metadata), .. }, .. } if (list_assoc_opt("jobID".to_string(), metadata) == Some((crate::message::String(job.id)))) => {
-                            (match list_assoc_opt("code".to_string(), input) {
-                                Some(crate::message::String(code)) => Some(code),
+                        crate::message::AssistantContent::Tool { name, state: crate::message::ToolState::Completed { input, metadata: Some(metadata), .. }, .. } if (name == "execute" && list_assoc_opt("jobID".to_string(), metadata.clone()) == Some((crate::message::Json::String(job.id.clone())))) => {
+                            (match list_assoc_opt("code".to_string(), input.clone()) {
+                                Some(crate::message::Json::String(code)) => Some(code),
                                 _ => found,
                             })
                         },
@@ -159,7 +153,7 @@ pub fn script_label(state: State, job: crate::codemode_exec::JobInfo) -> String 
             },
             _ => found,
         }
-    }), None, __a0))(crate::session::history(session));
+    }), None, __a0))(crate::session::history(&mut session));
     match code {
         None => "Code Mode script".to_string(),
         Some(code) => (|__a0| (__a0).unwrap_or("Code Mode script".to_string()))((|__a0| list_find_opt((|line| (line != "".to_string())), __a0))((|__a0| list_map(crate::fuzzy::trim_js, __a0))(str_split_on_char(b'\n', &code)))),
@@ -173,8 +167,8 @@ pub fn script_label(state: State, job: crate::codemode_exec::JobInfo) -> String 
 // numbers ("Infinityd NaNh" / "NaNd NaNh"), not through a
 // saturating int_of_float; a huge finite span likewise keeps
 // its exact JS day count.
-pub fn elapsed_label_of_ms<R>(ms: i64) -> R {
-    let mut ms = (0.0).max(ms);
+pub fn elapsed_label_of_ms(ms: f64) -> String {
+    let ms = if ms.is_nan() || ms >= 0.0 { ms } else { 0.0 };
     if (ms).is_nan() {
         "NaNd NaNh".to_string()
     } else {
@@ -198,7 +192,7 @@ pub fn elapsed_label_of_ms<R>(ms: i64) -> R {
     }
 }
 
-pub fn script_elapsed<R>(job: crate::codemode_exec::JobInfo) -> R {
+pub fn script_elapsed(job: crate::codemode_exec::JobInfo) -> String {
     elapsed_label_of_ms(((((unix_gettimeofday() - job.started_at)) * 1000.0)))
 }
 
@@ -209,7 +203,7 @@ pub fn script_elapsed<R>(job: crate::codemode_exec::JobInfo) -> R {
 // only; a scripts-only list keeps the Scripts name and rows,
 // a mixed list names every row's kind, kind padded to 6).
 // Subagents/Terminals entries are state-owned.
-pub fn running_media_jobs<R>(state: State) -> R {
+pub fn running_media_jobs(state: State) -> Vec<crate::background_jobs::Job> {
     let mut session = (tui(state)).session;
     if (match session.parentID {
         Some(p) => (p != "".to_string()),
@@ -218,26 +212,27 @@ pub fn running_media_jobs<R>(state: State) -> R {
         Vec::new()
     } else {
         (|__a0| list_filter((|job: crate::background_jobs::Job| {
-            ((((job.kind == crate::background_jobs::Image) || (job.kind == crate::background_jobs::Video))) && (job.status == Running))
-        }), __a0))(crate::background_jobs::list(session.id))
+            ((((job.kind == crate::background_jobs::Kind::Image) || (job.kind == crate::background_jobs::Kind::Video))) && (job.status() == crate::background_jobs::Status::Running))
+        }), __a0))(crate::background_jobs::list(&session.id))
     }
 }
 
-pub fn media_job_label(job: crate::background_jobs::Job) -> String {
-    let mut path = (job.path).unwrap_or("".to_string());
+pub fn media_job_label(job: crate::background_jobs::Job) -> (String, String, String) {
+    let mut path = (job.path.clone()).unwrap_or("".to_string());
  // util/session.ts jobLabel: basename of the output path (either
  // separator), image rows carry the model as detail
-    let mut title = match (|__a0| list_rev(__a0))((|__a0| list_concat_map((|__a0| str_split_on_char(b'\\', &__a0)), __a0))(str_split_on_char(b'/', &path))) {
-        [last, ..] if (last != "".to_string()) => last,
-        _ => path,
+    let parts = list_rev(list_concat_map(|part: String| str_split_on_char(b'\\', &part), str_split_on_char(b'/', &path)));
+    let title = match parts.first() {
+        Some(last) if *last != "".to_string() => last.clone(),
+        _ => path.clone(),
     };
-    match job.kind {
-        crate::background_jobs::Image => ("Image".to_string(), title, (job.model).unwrap_or("".to_string())),
+    match job.kind.clone() {
+        crate::background_jobs::Kind::Image => ("Image".to_string(), title, (job.model.clone()).unwrap_or("".to_string())),
         _ => ("Video".to_string(), title, "".to_string()),
     }
 }
 
-pub fn elapsed_of_started<R>(started_at: f64) -> R {
+pub fn elapsed_of_started(started_at: f64) -> String {
     elapsed_label_of_ms(((((unix_gettimeofday() - started_at)) * 1000.0)))
 }
 
@@ -246,16 +241,17 @@ pub fn elapsed_of_started<R>(started_at: f64) -> R {
 // step it names (message, else phase).
 pub fn job_progress_label(progress: Option<crate::json::Json>) -> Option<String> {
     match progress {
-        Some(crate::json::Object(fields)) => {
-            { let number = |name| {
-                match list_assoc_opt(name, fields) {
-                    Some(crate::json::Number(text)) => float_of_string_opt(text),
+        Some(crate::json::Json::Object(fields)) => {
+            { let fields2 = fields.clone();
+            let number = move |name| {
+                match list_assoc_opt(name, fields2.clone()) {
+                    Some(crate::json::Json::Number(text)) => float_of_string_opt(text),
                     _ => None,
                 }
             };
             let text = |name| {
-                match list_assoc_opt(name, fields) {
-                    Some(crate::json::String(value)) => Some(value),
+                match list_assoc_opt(name, fields.clone()) {
+                    Some(crate::json::Json::String(value)) => Some(value),
                     _ => None,
                 }
             };
@@ -272,7 +268,7 @@ pub fn job_progress_label(progress: Option<crate::json::Json>) -> Option<String>
                     Some((if (share).is_nan() {
                         "NaN%".to_string()
                     } else {
-                        format!("{}%", (((((((1.0).min(((0.0).max(share))) * 100.0))).round())) as i64))
+                        format!("{}%", (((share.clamp(0.0, 1.0) * 100.0).round()) as i64))
                     }))
                 },
                 None => {
@@ -294,180 +290,220 @@ pub fn job_progress_label(progress: Option<crate::json::Json>) -> Option<String>
 // or the title's "@{agent} subagent" suffix (stripped), else
 // "Subagent"; an entry is active while it runs or owns running
 // jobs anywhere in its tree.
-pub fn subagent_parent_of<R>(state: State, id: String) -> R {
-    match list_find_opt((|e: crate::tui_dialog::SessionEntry| (e.id == id)), state.sessions) {
+pub fn subagent_parent_of(state: State, id: String) -> Option<String> {
+    match list_find_opt((|e: crate::tui_dialog::SessionEntry| (e.id == id)), state.sessions.clone()) {
         Some(entry) => entry.parent_id,
         None => {
             let mut session = (tui(state)).session;
-            if (id == crate::session::id(session)) { session.parentID } else { None }
+            if (id == crate::session::id(&session)) { session.parentID } else { None }
         },
     }
 }
 
-pub fn subagent_root_of<R>(state: State, id: String) -> R {
-    fn go<T1, R>(seen: T1, id: String) -> R {
-        match subagent_parent_of(state, id) {
-            Some(parent) if !((list_mem(parent, seen))) => go((list_cons(id, seen)), parent),
+
+pub fn subagent_root_of(state: State, id: String) -> String {
+    fn go(state: &State, seen: Vec<String>, id: String) -> String {
+        match subagent_parent_of(state.clone(), id.clone()) {
+            Some(parent) if !list_mem(parent.clone(), seen.clone()) => go(state, list_cons(id, seen), parent),
             _ => id,
         }
     }
-    go(Vec::new(), id)
+    go(&state, Vec::new(), id)
 }
 
-pub fn subagent_family<R>(state: State) -> R {
-    let mut session = (tui(state)).session;
-    let mut root = subagent_root_of(state, (crate::session::id(session)));
- // sessionFamily walks data.session.list() as loaded: archived
- // descendants (and their subtrees) stay in the tree.
-    let children = |parent_id| {
-        list_filter((|e: crate::tui_dialog::SessionEntry| (e.parent_id == Some(parent_id))), state.sessions)
-    };
-    fn walk<T1, T2, R>(seen: T1, parent_id: String, ancestors: T2) -> R {
-        let mut group = list_filter((|e: crate::tui_dialog::SessionEntry| !((list_mem(e.id, seen)))), (children(parent_id)));
-        list_concat({ list_mapi({ |index, entry: crate::tui_dialog::SessionEntry| {
-            let mut last = (index == (list_length(group) - 1));
-            let mut prefix = match ancestors {
-                [] => "".to_string(),
-                [_, rest @ ..] => format!("{}{}", ((list_map((|ancestor| if ancestor { "   ".to_string() } else { "│  ".to_string() }), rest))).join(&"".to_string()), (if last { "└─ ".to_string() } else { "├─ ".to_string() })),
+
+pub fn subagent_family(state: State) -> Vec<(crate::tui_dialog::SessionEntry, String)> {
+    let session = (tui(state.clone())).session;
+    let root = subagent_root_of(state.clone(), crate::session::id(&session));
+    fn walk(state: &State, seen: Vec<String>, parent_id: String, ancestors: Vec<bool>) -> Vec<(crate::tui_dialog::SessionEntry, String)> {
+        let group = list_filter(
+            |e: crate::tui_dialog::SessionEntry| !list_mem(e.id.clone(), seen.clone()),
+            list_filter(|e: crate::tui_dialog::SessionEntry| e.parent_id == Some(parent_id.clone()), state.sessions.clone()),
+        );
+        let group_len = list_length(group.clone());
+        list_concat(list_mapi(|index: i64, entry: crate::tui_dialog::SessionEntry| {
+            let last = index == group_len - 1;
+            let prefix = if ancestors.is_empty() {
+                "".to_string()
+            } else {
+                format!("{}{}",
+                    list_map(|ancestor: bool| if ancestor { "   ".to_string() } else { "│  ".to_string() }, ancestors[1..].to_vec()).join(""),
+                    if last { "└─ ".to_string() } else { "├─ ".to_string() })
             };
-            list_cons((entry, prefix), walk((list_cons(entry.id, seen)), entry.id, (list_append(ancestors, vec![last]))))
-        } }, group) })
+            list_cons((entry.clone(), prefix),
+                walk(state, list_cons(entry.id.clone(), seen.clone()), entry.id.clone(), list_append(ancestors.clone(), vec![last])))
+        }, group))
     }
-    walk(vec![root], root, Vec::new())
+    walk(&state, vec![root.clone()], root, Vec::new())
 }
+
 
 pub fn subagent_subtree_ids(state: State, id: String) -> Vec<String> {
-    fn go<T1, R>(seen: T1, id: String) -> R {
-        if list_mem(id, seen) {
+    fn go(state: &State, seen: Vec<String>, id: String) -> Vec<String> {
+        if list_mem(id.clone(), seen.clone()) {
             seen
         } else {
-            list_fold_left(go, (list_cons(id, seen)), (list_filter_map((|e: crate::tui_dialog::SessionEntry| if (e.parent_id == Some(id)) { Some(e.id) } else { None }), state.sessions)))
+            let kids = list_filter_map(
+                |e: crate::tui_dialog::SessionEntry| if e.parent_id == Some(id.clone()) { Some(e.id) } else { None },
+                state.sessions.clone());
+            list_fold_left(|acc: Vec<String>, kid: String| go(state, acc, kid), list_cons(id, seen), kids)
         }
     }
-    go(Vec::new(), id)
+    go(&state, Vec::new(), id)
 }
+
 
 pub fn subagent_active(state: State, id: String) -> bool {
-    list_exists((|member| {
-        ((drive_running(member) || list_exists((|job: crate::background_jobs::Job| (job.status == crate::background_jobs::Running)), (crate::background_jobs::list(member)))) || (crate::codemode_exec::running_listed_jobs(member) != Vec::new()))
-    }), (subagent_subtree_ids(state, id)))
+    list_exists(|member: String| {
+        (drive_running(member.clone())
+            || list_exists(|job: crate::background_jobs::Job| job.status() == crate::background_jobs::Status::Running,
+                           crate::background_jobs::list(&member)))
+            || (crate::codemode_exec::running_listed_jobs(member) != Vec::new())
+    }, subagent_subtree_ids(state, id))
 }
 
-// prompt_footer.rs pill / footer.tsx live box: one pill for
-// the most pressing live work -- direct subagents active
-// themselves or below, else scripts, else shells -- and the
-// composer tab a click on it opens (session.child.first with
-// that tab argument: subagents / jobs / shell). The render
-// site and the mouse hit-test share this.
-pub fn footer_pill<R>(state: State) -> R {
-    let mut session = (tui(state)).session;
-    let mut subagents = list_length((list_filter((|entry: crate::tui_dialog::SessionEntry| ((entry.parent_id == Some(session.id)) && subagent_active(state, entry.id))), state.sessions)));
-    let mut scripts = list_length((running_script_jobs(state)));
-    let mut shells = list_length((running_shell_jobs(state)));
- // original prompt footer live labels: every busy kind
- // shown joined (scripts/subagents/shells), not one pill
-    let mut labels = list_filter_map(|__a0| __a0, vec![live_label(scripts, "script".to_string()), live_label(subagents, "subagent".to_string()), live_label(shells, "shell".to_string())]);
-    match labels {
-        [] => None,
-        _ => {
-            Some(((labels).join(&" · ".to_string()), if (subagents > 0) {
-                crate::tui_sidebar::Subagents
-            } else {
-                if (scripts > 0) { crate::tui_sidebar::Jobs } else { crate::tui_sidebar::Shell }
-            }))
-        },
+
+pub fn footer_pill(state: State) -> Option<(String, crate::tui_sidebar::ComposerTabId)> {
+    let session = (tui(state.clone())).session;
+    let subagents = list_length(list_filter(
+        |entry: crate::tui_dialog::SessionEntry| entry.parent_id == Some(session.id.clone()) && subagent_active(state.clone(), entry.id.clone()),
+        state.sessions.clone()));
+    let scripts = list_length(running_script_jobs(state.clone()));
+    let shells = list_length(running_shell_jobs(state));
+    let labels = list_filter_map(|x: Option<String>| x, vec![
+        live_label(scripts, "script".to_string()),
+        live_label(subagents, "subagent".to_string()),
+        live_label(shells, "shell".to_string())]);
+    if labels.is_empty() {
+        None
+    } else {
+        Some((str_join(" · ", labels), if subagents > 0 {
+            crate::tui_sidebar::ComposerTabId::Subagents
+        } else if scripts > 0 {
+            crate::tui_sidebar::ComposerTabId::Jobs
+        } else {
+            crate::tui_sidebar::ComposerTabId::Shell
+        }))
     }
 }
 
-pub fn subagent_label(_state: State, entry: crate::tui_dialog::SessionEntry, prefix: String) -> String {
-    let mut title = entry.title;
- // /@(\w+) subagent/ first match
-    let mut agent_match = let mut len = (title).len() as i64;
-    let word_char = |c| {
-        ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_'))
-    };
-    fn scan<R>(i: i64) -> R {
-        if (i >= len) {
-            None
+
+pub fn subagent_label(_state: State, entry: crate::tui_dialog::SessionEntry, prefix: String) -> (String, String) {
+    let title = entry.title.clone();
+    let bytes = title.as_bytes();
+    let len = bytes.len() as i64;
+    let word_char = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut agent_match: Option<(String, String)> = None;
+    let mut i = 0i64;
+    while i < len && agent_match.is_none() {
+        if bytes[i as usize] != b'@' {
+            i += 1;
         } else {
-            if ((title)[(i) as usize] != b'@') {
-                scan(((i + 1)))
+            let mut j = i + 1;
+            while j < len && word_char(bytes[j as usize]) { j += 1; }
+            if j > i + 1 && j + 9 <= len && str_sub(&title, j, 9) == " subagent".to_string() {
+                agent_match = Some((str_sub(&title, i + 1, j - i - 1),
+                    format!("{}{}", str_sub(&title, 0, i), str_sub(&title, j + 9, len - j - 9))));
             } else {
-                let mut j = ((i + 1));
-                ((while(j.clone()) < len) && word_char((title)[(j.clone()) as usize], do, incr, j, done));
-                if (((j.clone() > (i + 1)) && ((j.clone() + 9) <= len)) && (str_sub(&title, j.clone(), 9) == " subagent".to_string())) {
-                    Some((str_sub(&title, ((i + 1)), (((j.clone() - i) - 1))), format!("{}{}", str_sub(&title, 0, i), str_sub(&title, ((j.clone() + 9)), (((len - j.clone()) - 9))))))
-                } else {
-                    scan(((i + 1)))
-                }
+                i += 1;
             }
         }
     }
-    scan(0);
- // subagents-tab.tsx: the "@{agent} subagent" match is stripped
- // from the title whether or not SessionInfo.agent names the
- // agent; the agent label prefers SessionInfo.agent
-    let mut shown_title = match agent_match {
+    let shown_title = match agent_match.clone() {
         Some((_, stripped)) => {
-            let mut stripped = crate::fuzzy::trim_js(stripped);
-            if (stripped == "".to_string()) { title } else { stripped }
+            let stripped = crate::fuzzy::trim_js(stripped);
+            if stripped == "".to_string() { title.clone() } else { stripped }
         },
-        None => title,
+        None => title.clone(),
     };
-    let mut agent = match entry.agent {
-        Some(agent) if (agent != "".to_string()) => crate::tui::titlecase(agent),
-        _ => {
-            (match agent_match {
-                Some((agent, _)) => crate::tui::titlecase(agent),
-                None => "Subagent".to_string(),
-            })
+    let agent = match entry.agent.clone() {
+        Some(agent) if agent != "".to_string() => crate::tui::titlecase(&agent),
+        _ => match agent_match {
+            Some((agent, _)) => crate::tui::titlecase(&agent),
+            None => "Subagent".to_string(),
         },
     };
- // data.session.cost: a child session reports its own cost only;
- // the family sum is the root's (client data.ts cost()).
-    let mut cost = entry.cost;
-    let mut status = list_filter_map((|item| item), vec![(if ((cost).is_finite() && (cost > 0.0)) { Some((crate::tui_util::money(cost))) } else { None }), (if drive_running(entry.id) { Some((crate::i18n::tr("Running".to_string()))) } else { None })]);
- // subagents-tab.tsx row: title box flexGrow, status text at
- // the right edge -- returned apart from the label
-    (format!("{}{}", format!("{}{}", format!("{}{}", prefix, agent), ": ".to_string()), shown_title), (status).join(&" \u{00b7} ".to_string()))
+    let cost = entry.cost;
+    let status = list_filter_map(|item: Option<String>| item, vec![
+        if cost.is_finite() && cost > 0.0 { Some(crate::tui_util::money(cost)) } else { None },
+        if drive_running(entry.id.clone()) { Some(crate::i18n::tr("Running")) } else { None }]);
+    (format!("{}{}: {}", prefix, agent, shown_title), str_join(" \u{00b7} ", status))
 }
 
-// The unfiltered picker rows (id, label, status suffix, active).
-pub fn subagent_all_entries<R>(state: State) -> R {
-    list_map({ |__arg0| {
-        let (entry, prefix) = __arg0;;
-        let (label, suffix) = subagent_label(state, entry, prefix);
-        (entry.id, label, suffix, subagent_active(state, entry.id))
-    } }, (subagent_family(state)))
+
+pub fn subagent_all_entries(state: State) -> Vec<(String, String, String, bool)> {
+    list_map(|pair: (crate::tui_dialog::SessionEntry, String)| {
+        let (entry, prefix) = pair;
+        let (label, suffix) = subagent_label(state.clone(), entry.clone(), prefix);
+        (entry.id.clone(), label, suffix, subagent_active(state.clone(), entry.id.clone()))
+    }, subagent_family(state))
 }
 
-pub fn composer_with_live_jobs(state: State) -> State {
-    let mut composer = state.composer;
+// Local copies of Tui_sidebar composer_clamp/composer_move/
+// apply_subagent_filter (lib/tui_sidebar.ml) while the
+// tui_sidebar stubs return (); replace with crate calls when
+// that shard lands typed bodies.
+pub fn composer_entries_of(composer: &crate::tui_sidebar::Composer) -> Vec<String> {
+    list_assoc_opt(composer.active_tab.clone(), composer.entries.clone()).unwrap_or(Vec::new())
+}
+pub fn composer_clamp_local(mut composer: crate::tui_sidebar::Composer) -> crate::tui_sidebar::Composer {
+    let count = list_length(composer_entries_of(&composer));
+    composer.selected = if composer.selected < 0 { -1 } else { std::cmp::min(composer.selected, std::cmp::max(0, count - 1)) };
+    composer.scroll = std::cmp::min(std::cmp::max(0, composer.scroll), std::cmp::max(0, count - 5));
+    composer
+}
+pub fn composer_move_local(mut composer: crate::tui_sidebar::Composer, selected: i64) -> crate::tui_sidebar::Composer {
+    let count = list_length(composer_entries_of(&composer));
+    composer.scroll = if composer.active_tab == crate::tui_sidebar::ComposerTabId::Terminals {
+        std::cmp::min(std::cmp::max(0, composer.scroll), std::cmp::max(0, count - 5))
+    } else if composer.active_tab == crate::tui_sidebar::ComposerTabId::Subagents {
+        std::cmp::min(std::cmp::max(0, count - 5), std::cmp::max(0, selected - 2))
+    } else if selected < composer.scroll || selected >= composer.scroll + 5 {
+        std::cmp::min(std::cmp::max(0, count - 5), std::cmp::max(0, selected - 2))
+    } else {
+        composer.scroll
+    };
+    composer.selected = selected;
+    composer
+}
+pub fn apply_subagent_filter_local(mut composer: crate::tui_sidebar::Composer) -> crate::tui_sidebar::Composer {
+    let visible = list_filter(|row: (String, String, String, bool)| composer.subagents_active == row.3, composer.subagent_all.clone());
+    let replace = |tab: crate::tui_sidebar::ComposerTabId, values: Vec<String>, assoc: Vec<(crate::tui_sidebar::ComposerTabId, Vec<String>)>| {
+        list_cons((tab.clone(), values), list_filter(|pair: (crate::tui_sidebar::ComposerTabId, Vec<String>)| pair.0 != tab, assoc))
+    };
+    composer.entries = replace(crate::tui_sidebar::ComposerTabId::Subagents,
+        list_map(|row: (String, String, String, bool)| row.1, visible.clone()), composer.entries.clone());
+    composer.entry_ids = replace(crate::tui_sidebar::ComposerTabId::Subagents,
+        list_map(|row: (String, String, String, bool)| row.0, visible.clone()), composer.entry_ids.clone());
+    composer.entry_suffixes = replace(crate::tui_sidebar::ComposerTabId::Subagents,
+        list_map(|row: (String, String, String, bool)| row.2, visible), composer.entry_suffixes.clone());
+    composer
+}
+
+pub fn composer_with_live_jobs(state: State) -> crate::tui_sidebar::Composer {
+    let mut composer = state.composer.clone();
     if !(composer.open_) {
         composer
     } else {
-        let mut shells = running_shell_jobs(state);
-        let mut scripts = running_script_jobs(state);
-        let mut media = running_media_jobs(state);
+        let mut shells = running_shell_jobs(state.clone());
+        let mut scripts = running_script_jobs(state.clone());
+        let mut media = running_media_jobs(state.clone());
         let mut mixed = (media != Vec::new());
         let mut shell_entries = list_map((|job: crate::background_jobs::Job| {
-            (|__a0| list_hd(__a0))((|__a0| str_split_on_char(b'\n', &__a0))((job.command).unwrap_or("".to_string())))
-        }), shells);
+            (|__a0| list_hd(__a0))((|__a0| str_split_on_char(b'\n', &__a0))((job.command.clone()).unwrap_or("".to_string())))
+        }), shells.clone());
   // listedJobs order is start order across kinds
-        let mut listed = (|__a0| list_sort({ |__arg0, __arg1| {
-            let (a, _, _, _, _, _) = __arg0;;
-            let (b, _, _, _, _, _) = __arg1;;
-            cmp_i64(&a, &b)
-        } }, __a0))(list_append(list_map((|job: crate::codemode_exec::JobInfo| {
-            (job.started_at, job.id, "Script".to_string(), script_label(state, job), "".to_string(), None)
+        let mut listed: Vec<(f64, String, String, String, String, Option<String>)> = list_sort(
+            |a: &(f64, String, String, String, String, Option<String>), b: &(f64, String, String, String, String, Option<String>)| cmp_f64(a.0, b.0),(list_append(list_map((|job: crate::codemode_exec::JobInfo| {
+            (job.started_at, job.id.clone(), "Script".to_string(), script_label(state.clone(), job), "".to_string(), None)
         }), scripts), list_map({ |job: crate::background_jobs::Job| {
-            let (kind, title, detail) = media_job_label(job);
-            (job.started_at, job.id, kind, title, detail, job_progress_label(job.progress))
-        } }, media)));
+            let (kind, title, detail) = media_job_label(job.clone());
+            (job.started_at, job.id.clone(), kind, title, detail, job_progress_label(job.progress()))
+        } }, media));
         let mut job_entries = list_map({ |__arg0| {
             let (_, _, kind, title, detail, _) = __arg0;;
             format!("{}{}", format!("{}{}", (if mixed { format!("{:<6} ", kind) } else { "".to_string() }), title), if (detail == "".to_string()) { "".to_string() } else { format!("{}{}", " ".to_string(), detail) })
-        } }, listed);
+        } }, listed.clone());
   // jobs-tab.tsx row: progress and elapsed are flexShrink-0
   // texts at the right edge, gap 1 apart
         let mut job_suffixes = list_map({ |__arg0| {
@@ -476,61 +512,61 @@ pub fn composer_with_live_jobs(state: State) -> State {
                 Some(progress) if (progress != "".to_string()) => format!("{}{}", progress, " ".to_string()),
                 _ => "".to_string(),
             }), elapsed_of_started(started_at))
-        } }, listed);
+        } }, listed.clone());
         let mut job_ids = list_map({ |__arg0| {
             let (_, id, _, _, _, _) = __arg0;;
             id
-        } }, listed);
+        } }, listed.clone());
   // terminals-tab.tsx: the session's terminals plus the
   // "+ New terminal" row; registered whenever terminals are
   // available in a session (composer/index.tsx)
-        let mut terminal_entries = list_append(list_map(snd, state.terminal_entries), vec!["+ New terminal".to_string()]);
-        let mut terminal_ids = list_append(list_map(fst, state.terminal_entries), vec!["".to_string()]);
+        let mut terminal_entries = list_append(list_map(snd, state.terminal_entries.clone()), vec!["+ New terminal".to_string()]);
+        let mut terminal_ids = list_append(list_map(fst, state.terminal_entries.clone()), vec!["".to_string()]);
         let mut entries = (|rest| {
-            list_cons((crate::tui_sidebar::Shell, shell_entries), list_cons((crate::tui_sidebar::Terminals, terminal_entries), (if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::Jobs, job_entries), rest) })))
+            list_cons((crate::tui_sidebar::ComposerTabId::Shell, shell_entries), list_cons((crate::tui_sidebar::ComposerTabId::Terminals, terminal_entries), (if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_entries), rest) })))
         })((|__a0| list_filter({ |__arg0| {
             let (tab, _) = __arg0;;
-            (((tab != crate::tui_sidebar::Shell) && (tab != crate::tui_sidebar::Jobs)) && (tab != crate::tui_sidebar::Terminals))
+            (((tab != crate::tui_sidebar::ComposerTabId::Shell) && (tab != crate::tui_sidebar::ComposerTabId::Jobs)) && (tab != crate::tui_sidebar::ComposerTabId::Terminals))
         } }, __a0))(composer.entries));
         let mut entry_ids = (|rest| {
-            list_cons((crate::tui_sidebar::Shell, list_map((|j: crate::background_jobs::Job| j.id), shells)), list_cons((crate::tui_sidebar::Terminals, terminal_ids), (if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::Jobs, job_ids), rest) })))
+            list_cons((crate::tui_sidebar::ComposerTabId::Shell, list_map((|j: crate::background_jobs::Job| j.id.clone()), shells)), list_cons((crate::tui_sidebar::ComposerTabId::Terminals, terminal_ids), (if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_ids), rest) })))
         })((|__a0| list_filter({ |__arg0| {
             let (tab, _) = __arg0;;
-            (((tab != crate::tui_sidebar::Shell) && (tab != crate::tui_sidebar::Jobs)) && (tab != crate::tui_sidebar::Terminals))
+            (((tab != crate::tui_sidebar::ComposerTabId::Shell) && (tab != crate::tui_sidebar::ComposerTabId::Jobs)) && (tab != crate::tui_sidebar::ComposerTabId::Terminals))
         } }, __a0))(composer.entry_ids));
         let mut entry_suffixes = (|rest| {
-            if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::Jobs, job_suffixes), rest) }
+            if (listed == Vec::new()) { rest } else { list_cons((crate::tui_sidebar::ComposerTabId::Jobs, job_suffixes), rest) }
         })((|__a0| list_filter({ |__arg0| {
             let (tab, _) = __arg0;;
-            (tab != crate::tui_sidebar::Jobs)
+            (tab != crate::tui_sidebar::ComposerTabId::Jobs)
         } }, __a0))(composer.entry_suffixes));
-        let mut registered = list_append(list_append(vec![crate::tui_sidebar::Subagents, crate::tui_sidebar::Shell], (if (listed == Vec::new()) { Vec::new() } else { vec![crate::tui_sidebar::Jobs] })), (if is_home(state) { Vec::new() } else { vec![crate::tui_sidebar::Terminals] }));
+        let mut registered = list_append(list_append(vec![crate::tui_sidebar::ComposerTabId::Subagents, crate::tui_sidebar::ComposerTabId::Shell], (if (listed == Vec::new()) { Vec::new() } else { vec![crate::tui_sidebar::ComposerTabId::Jobs] })), (if is_home(state.clone()) { Vec::new() } else { vec![crate::tui_sidebar::ComposerTabId::Terminals] }));
   // tabs.ts createComposerTabs: pick() lands on defaultTab
   // when it is registered, else the first tab. It runs when
   // the active tab unregisters (the jobs tab leaving as its
   // last job ends -- back to the requested tab, not always
   // Subagents) and when the requested tab registers late
   // before the user has chosen one.
-        let mut pick_tab = match composer.default_tab {
-            Some(tab) if list_mem(tab, registered) => tab,
+        let mut pick_tab = match composer.default_tab.clone() {
+            Some(tab) if list_mem(tab.clone(), registered.clone()) => tab,
             _ => {
-                (match registered {
-                    [] => crate::tui_sidebar::Subagents,
-                    [first, ..] => first,
+                (match registered.as_slice() {
+                    [] => crate::tui_sidebar::ComposerTabId::Subagents,
+                    [first, ..] => first.clone(),
                 })
             },
         };
-        let mut late_tab = ((!(composer.chosen)) && match composer.default_tab {
-            Some(tab) => ((tab != composer.active_tab) && list_mem(tab, registered)),
+        let mut late_tab = ((!(composer.chosen)) && match composer.default_tab.clone() {
+            Some(tab) => ((tab != composer.active_tab) && list_mem(tab, registered.clone())),
             None => false,
         });
-        let mut active_tab = if (late_tab || !((list_mem(composer.active_tab, registered)))) { pick_tab } else { composer.active_tab };
+        let mut active_tab = if (late_tab || !((list_mem(composer.active_tab.clone(), registered)))) { pick_tab } else { composer.active_tab.clone() };
         let mut tab_switched = (active_tab != composer.active_tab);
   // subagents-tab entries are a live memo over the family:
   // status/cost/filter membership refresh while the picker is
   // open; a hand-built composer (no family snapshot) keeps its
   // entries. Footer hint shortcuts resolve through keybinds.
-        let mut family = subagent_all_entries(state);
+        let mut family = subagent_all_entries(state.clone());
         let mut had_family = (composer.subagent_all != Vec::new());
         let mut composer = {
             let mut __r = composer;
@@ -540,62 +576,62 @@ pub fn composer_with_live_jobs(state: State) -> State {
             __r.entry_ids = entry_ids;
             __r.entry_suffixes = entry_suffixes;
             __r.jobs_mixed = mixed;
-            __r.current_entry_id = Some((crate::session::id((tui(state)).session)));
-            __r.current_terminal_id = (if state.terminal_active { state.terminal_id } else { None });
+            __r.current_entry_id = Some((crate::session::id(&(tui(state.clone())).session)));
+            __r.current_terminal_id = (if state.terminal_active { state.terminal_id.clone() } else { None });
             __r.hint_shortcuts = list_map((|id| {
-                (id, match crate::tui_keybind::keys_for(state.screens.keybinds, id) {
+                (id.clone(), match list_assoc_opt(id.clone(), state.screens.keybinds.clone()).unwrap_or(Vec::new()) {
                     [key, ..] => key,
                     [] => "".to_string(),
                 })
             }), vec!["composer.subagent.interrupt".to_string(), "composer.shell.select".to_string(), "composer.shell.kill".to_string(), "composer.script.cancel".to_string()]);
-            __r.subagent_all = (if ((family != Vec::new()) || (composer.subagent_all != Vec::new())) { family } else { composer.subagent_all });
+            __r.subagent_all = (if ((family != Vec::new()) || (composer.subagent_all != Vec::new())) { family.clone() } else { composer.subagent_all.clone() });
             __r
         };
-        let mut composer = crate::tui_sidebar::composer_clamp((if ((family != Vec::new()) || had_family) { crate::tui_sidebar::apply_subagent_filter(composer) } else { composer }));
+        let mut composer = composer_clamp_local((if ((family != Vec::new()) || had_family) { apply_subagent_filter_local(composer) } else { composer }));
         if !(tab_switched) {
             composer
         } else {
-            match active_tab {
+            match active_tab.clone() {
     // the tab components own their selection stores: landing
     // on a tab by pick() restores its row (shell/scripts), or
     // re-lands like an activation (subagents on the current
     // session, terminals on the visible terminal)
-                crate::tui_sidebar::Subagents => {
-                    let mut session_id = crate::session::id((tui(state)).session);
-                    let mut visible_ids = ((list_assoc_opt(crate::tui_sidebar::Subagents, composer.entry_ids))).unwrap_or(Vec::new());
-                    fn go<T1>(index: i64, __arg: T1) -> i64 {
-                        match __arg {
+                crate::tui_sidebar::ComposerTabId::Subagents => {
+                    let mut session_id = crate::session::id(&(tui(state.clone())).session);
+                    let mut visible_ids = ((list_assoc_opt(crate::tui_sidebar::ComposerTabId::Subagents, composer.entry_ids.clone()))).unwrap_or(Vec::new());
+                    fn go(session_id: &str, index: i64, __arg: Vec<String>) -> i64 {
+                        match __arg.as_slice() {
                         [] => 0,
                         [id, ..] if (id == session_id) => index,
-                        [_, rest @ ..] => go(((index + 1)), rest),
+                        [_, rest @ ..] => go(session_id, index + 1, rest.to_vec()),
                     }
                     }
-                    crate::tui_sidebar::composer_move(composer, (go(0, visible_ids)))
+                    composer_move_local(composer, (go(&session_id, 0, visible_ids)))
                 },
-                crate::tui_sidebar::Terminals => {
-                    let mut selected = match composer.current_terminal_id {
+                crate::tui_sidebar::ComposerTabId::Terminals => {
+                    let mut selected = match composer.current_terminal_id.clone() {
                         Some(id) => {
-                            fn find<T1, R>(i: i64, __arg: T1) -> R {
-                                match __arg {
+                            fn find(id: &str, i: i64, __arg: Vec<(String, String)>) -> i64 {
+                                match __arg.as_slice() {
                                 [] => (-1),
                                 [(entry_id, _), ..] if (entry_id == id) => i,
-                                [_, rest @ ..] => find(((i + 1)), rest),
+                                [_, rest @ ..] => find(id, i + 1, rest.to_vec()),
                             }
                             }
-                            find(0, state.terminal_entries)
+                            find(&id, 0, state.terminal_entries.clone())
                         },
                         None => (-1),
                     };
-                    crate::tui_sidebar::composer_clamp({
+                    composer_clamp_local({
                         let mut __r = composer;
                         __r.selected = selected;
                         __r.scroll = (if (selected >= 5) { (selected - 4) } else { 0 });
                         __r
                     })
                 },
-                crate::tui_sidebar::Shell | crate::tui_sidebar::Jobs => {
-                    let (selected, scroll) = ((list_assoc_opt(active_tab, composer.saved_selected))).unwrap_or((0, 0));
-                    crate::tui_sidebar::composer_clamp({
+                crate::tui_sidebar::ComposerTabId::Shell | crate::tui_sidebar::ComposerTabId::Jobs => {
+                    let (selected, scroll) = ((list_assoc_opt(active_tab, composer.saved_selected.clone()))).unwrap_or((0, 0));
+                    composer_clamp_local({
                         let mut __r = composer;
                         __r.selected = selected;
                         __r.scroll = scroll;
@@ -609,8 +645,8 @@ pub fn composer_with_live_jobs(state: State) -> State {
 
 pub fn leader_pending(state: State) -> bool {
     match state.live.app.leader {
-        crate::tui_dialog::Leader_pending(_) => true,
-        Idle => false,
+        crate::tui_dialog::LeaderState::Leader_pending(_) => true,
+        crate::tui_dialog::LeaderState::Idle => false,
     }
 }
 
@@ -623,16 +659,16 @@ pub fn right_pane_focused(state: State) -> bool {
     ((state.plugin_panel_focused || state.diff_focused) || ((state.terminal_active && state.terminal_focused)))
 }
 
-pub fn leader_deadline(state: State) -> Option<String> {
+pub fn leader_deadline(state: State) -> Option<f64> {
     match state.live.app.leader {
-        crate::tui_dialog::Leader_pending(deadline) => Some(deadline),
-        Idle => None,
+        crate::tui_dialog::LeaderState::Leader_pending(deadline) => Some(deadline),
+        crate::tui_dialog::LeaderState::Idle => None,
     }
 }
 
 pub fn arm_leader(now: f64, state: State) -> State {
-    let mut app = state.live.app;
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.leader = crate::tui_dialog::Leader_pending(((now + (((state.screens.leader_timeout_ms) as f64 / 1000.0))))); __r }; __r }; __r }
+    let mut app = state.live.app.clone();
+    { let timeout = state.screens.leader_timeout_ms; let mut __r = state.clone(); __r.live = { let mut __r = state.live.clone(); __r.app = { let mut __r = app; __r.leader = crate::tui_dialog::LeaderState::Leader_pending(now + (timeout as f64 / 1000.0)); __r }; __r }; __r }
 }
 
 pub fn dialog_open(state: State) -> bool {
@@ -642,15 +678,15 @@ pub fn dialog_open(state: State) -> bool {
 // config/index.tsx useNewDesigns: on unless turned off
 // ui/help.rs DialogHelp: shortcut label from the keybind
 // registry; unbound interpolates as "undefined"
-pub fn palette_shortcut<R>(state: State) -> R {
+pub fn palette_shortcut(state: State) -> String {
     ((crate::tui_dialog::shortcut_label(state.screens.keybinds, "command.palette.show".to_string()))).unwrap_or("undefined".to_string())
 }
 
-pub fn new_designs<R>(state: State) -> R {
+pub fn new_designs(state: State) -> bool {
     (list_assoc_opt("new-designs".to_string(), state.screens.experiments_config) != Some(false))
 }
 
-pub fn rich_media<R>(state: State) -> R {
+pub fn rich_media(state: State) -> bool {
     (state.screens.experiments_flag_enabled)("rich_media".to_string())
 }
 
@@ -658,11 +694,12 @@ pub fn rich_media<R>(state: State) -> R {
 // config.experimental["session-find"] === true only -- it is
 // not a registry flag, so OPENCODE_FLAGS/all and the channel
 // default never turn it on
-pub fn session_find(state: State) -> crate::tui_dialog::State {
+pub fn session_find(state: State) -> bool {
     (list_assoc_opt("session-find".to_string(), state.screens.experiments_config) == Some(true))
 }
 
 // --- layout (ui/layout.ts via Tui_sidebar constants) ---
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Layout {
     pub tabs_width: i64,
     pub tabs_horizontal: bool,
@@ -682,10 +719,10 @@ pub fn sidebar_config_hide(state: State) -> bool {
         Some("hide") => true,
         Some("auto") => false,
         _ => {
-            (match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["session".to_string(), "sidebar".to_string()])), crate::tui_dialogs::settings) {
+            (match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["session".to_string(), "sidebar".to_string()])), crate::tui_dialogs::settings()) {
                 Some(setting) => {
                     (match (state.settings_stored)(setting) {
-                        Some(crate::tui_dialogs::SString("hide")) => true,
+                        Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "hide" => true,
                         _ => false,
                     })
                 },

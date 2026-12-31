@@ -40,7 +40,7 @@ crate::server9::back_off(follow,
 
 pub fn asset_follow_catch_up(state: &mut State, session_id: String) -> RtValue {
 let lock = asset_follow_lock(state, session_id); let _rt_guard1 = (
-             lock).lock().unwrap(); 
+             lock).lock(); 
   rt_protect(
              (std::sync::Arc::new(move |_rt_unit| { drop(_rt_guard1) })), 
     (std::sync::Arc::new(move |_rt_unit| { asset_follow_catch_up_unlocked(state, session_id) })))
@@ -103,7 +103,7 @@ fn loop_(_rt_unit: ()) -> RtValue { match
       None => { () } 
       Some(event) => { 
             let lock = asset_follow_lock(state, session_id); let _rt_guard1 = (
-                   lock).lock().unwrap(); 
+                   lock).lock(); 
         (match rt_try(|| { asset_follow_handle_locked(state, session_id, event) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { let exn = rt_exn.clone(); 
 
            eprintln!("{}", 
@@ -148,7 +148,7 @@ let follow = asset_follow(state, session_id);
       None => { None }  }; 
 
       let lock = asset_follow_lock(state, session_id); let _rt_guard1 = (
-             lock).lock().unwrap(); 
+             lock).lock(); 
   rt_protect(
              (std::sync::Arc::new(move |_rt_unit| { drop(_rt_guard1) })), 
     (std::sync::Arc::new(move |_rt_unit| { 
@@ -308,10 +308,10 @@ let (shell, argv) =
                       crate::platform::process::kill(pid, crate::platform::process::Kill) } }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
                          () }  } }); 
                   let (_, final_) = rt_unix_waitpid(vec![], pid); 
-                     *status.lock().unwrap() = Some(final_) } } else { 
+                     *status.lock() = Some(final_) } } else { 
 
                  loop_(()) } } (
-          _, final_) => { *status.lock().unwrap() = Some(final_) }  }, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
+          _, final_) => { *status.lock() = Some(final_) }  }, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { 
                                 () }  } } } 
 
       loop_(()); 
@@ -330,7 +330,7 @@ let (shell, argv) =
                  () }  } }); 
       rt_unix_close(out_r); 
           let exit = 
-              match (*status.lock().unwrap()).clone() { 
+              match (*status.lock()).clone() { 
           Some(RtUnixConst::Wexited(code)) => { Some(code) } 
           _ => { None }  }; 
 

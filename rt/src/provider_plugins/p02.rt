@@ -1,395 +1,614 @@
-// Ported from lib/provider_plugins.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/provider_plugins.ml (ococ 0.1.249), part 2 of 3.
 
-/* ---------- claude-agent ---------- */
+use super::p01::*;
+use crate::json::Json;
 
-// RT-TODO: nested module/functor
-pub mod claude_agent { // RT-TODO module
-  pub fn provider_id() -> RtAny {
-    "claude-agent"
-  }
-  pub fn integration_name() -> RtAny {
-    "Claude Agent"
-  }
-  pub fn setup_url() -> RtAny {
-    "https://code.claude.com/docs/en/setup"
+// ---------- poe.ts ----------
 
-  /* tools/names.ts: offered tools are exposed to Claude Code as
-     MCP tools under this prefix; the short name keeps the full
-     name within 64 chars. A name that is already short and made
-     of [a-zA-Z0-9_-] passes through; anything else is sanitized
-     and suffixed with the first 10 hex chars of its sha256 so
-     distinct names stay distinct. */
-  }
-  pub fn tool_prefix() -> RtAny {
-    "mcp__opencode__"
+pub mod poe {
+    use super::{contains_ci, trim};
 
-  }
-  pub fn short_tool_name(name: RtAny) -> RtAny {
-    let limit = 64 - rt_string_length tool_prefix in
-    let valid_char = function
-      | RtAny' .. RtAny' | 'A' .. 'Z' | '0' .. '9' | RtAny' | '-' -> true
-      | _ -> false
-    in
-    let rec all_valid i =
-      i >= rt_string_length name || (valid_char name[i] && all_valid (i + 1))
-    in
-    if
-      rt_string_length name > 0
-      && rt_string_length name <= limit
-      && all_valid 0
-    then name
-    else
-      let sanitized =
-        rt_string_map (fun c -> if valid_char c then c else RtAny') name
-      in
-      let keep = min (rt_string_length sanitized) (limit - 11) in
-      rt_string_sub sanitized 0 keep
-      + "_"
-      + rt_string_sub ( crate_::provider_bedrock::sha256_hex name) 0 10
+    pub const client_id: &str = "client_728290227fc048cc9262091a1ea197ea";
+    pub const issuer: &str = "https://poe.com";
+    pub const token_url: &str = "https://api.poe.com/token";
+    pub const scope: &str = "apikey:create";
+    pub const max_expiry: i64 = 8_640_000_000_000_000;
 
-  /* Undefined for a tool we did not offer: Claude Code answers
-     those calls itself, without our hooks or server. */
-  }
-  pub fn original_tool_name(name: RtAny, tools: RtAny) -> RtAny {
-    rt_list_find_opt (fun tool -> tool_prefix + short_tool_name tool = name) tools
+    pub fn authorize_url(redirect_uri: &str, challenge: &str, state: &str) -> String {
+        format!(
+            "{}/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge={}&code_challenge_method=S256&state={}",
+            issuer, client_id, redirect_uri, scope, challenge, state
+        )
+    }
 
-  /* query-options.ts toolAliases: Claude Code also accepts the
-     bare short name and resolves it to the MCP name for hooks
-     and the tool server. No tools, no aliases; a short name
-     already carrying the prefix gets no self-alias; a repeated
-     short name keeps the later toolRtAny mapping. */
-  }
-  pub fn tool_aliases(tools: RtAny) -> RtAny {
-    match tools with
-    | [] -> None
-    | _ ->
-        let add aliases tool =
-          let name = short_tool_name tool in
-          if rt_string_starts_with prefix: tool_prefix name then aliases
-          else if rt_list_mem_assoc name aliases then
-            rt_list_map
-              (fun (key, value) ->
-                if key = name then (key, tool_prefix + name) else (key, value))
-              aliases
-          else aliases @ [ (name, tool_prefix + name) ]
-        in
-        Some (rt_list_fold_left add [] tools)
+    /* callbackError: state first, issuer only when present, error
+       detail never echoes the state. */
+    pub fn callback_error<F: Fn(&str) -> Option<String> + Drop>(
+        state: &str,
+        param: &F,
+    ) -> Option<String> {
+        if param("state").as_deref() != Some(state) {
+            return Some("Invalid OAuth state".to_string());
+        }
+        match param("iss") {
+            Some(iss) if iss != issuer => {
+                return Some("Invalid OAuth issuer".to_string())
+            }
+            _ => {}
+        }
+        match param("error") {
+            Some(error) => {
+                let detail = match param("error_description") {
+                    Some(description) if !description.is_empty() => description,
+                    _ => error,
+                };
+                Some(if contains_ci(state, &detail) {
+                    "Poe authorization failed".to_string()
+                } else {
+                    detail
+                })
+            }
+            None => match param("code") {
+                Some(code) if !trim(&code).is_empty() => None,
+                _ => Some("Missing authorization code".to_string()),
+            },
+        }
+    }
 
-  /* session.ts: Claude Code resolves aliases for hooks and MCP,
-     but the assistant message keeps the modelRtAny spelling, so a
-     bare tool_use name is rewritten to its MCP name here. */
-  }
-  pub fn rewrite_bare_tool_name(aliases: RtAny, name: RtAny) -> RtAny {
-    match aliases with
-    | None -> name
-    | Some aliases -> rt_option_value (rt_list_assoc_opt name aliases) default: name
+    pub fn cancelled<F: Fn(&str) -> Option<String> + Drop>(
+        state: &str,
+        param: &F,
+    ) -> bool {
+        param("state").as_deref() == Some(state)
+            && match param("iss") {
+                None => true,
+                Some(iss) => iss == issuer,
+            }
+            && param("error").as_deref() == Some("access_denied")
+    }
 
-  /* claude-agent-error.ts: the rejected usage window rides on
-     quota errors as JSON so plugins can read the window and its
-     reset without parsing the message; only a limited error
-     with a reported window carries a body. */
-  }
-  pub fn quota_body(limited: RtAny, rejected: RtAny) -> RtAny {
-    if limited then rt_option_map crate::json::to_string rejected else None
-  }
+    pub fn expires(now_ms: i64, seconds: Option<i64>) -> Result<i64, String> {
+        match seconds {
+            None => Ok(max_expiry),
+            Some(seconds) => {
+                let expires = now_ms + seconds * 1000;
+                if expires > max_expiry {
+                    Err("Invalid Poe API key expiry".to_string())
+                } else {
+                    Ok(expires)
+                }
+            }
+        }
+    }
+
+    pub const refresh_error: &str = "Poe API key expired. Log in with Poe again.";
 }
 
+// ---------- databricks.ts / neon.ts / sap-ai-core.ts ----------
 
-/* ---------- attribution.ts ---------- */
+pub mod databricks {
+    use super::{contains_ci, strip_trailing_slashes, trim};
 
-// RT-TODO: nested module/functor
-pub mod attribution { // RT-TODO module
-  pub enum UserWins { All, Keys(Vec<String>) }
+    /* The template adds its own scheme; tooling documents the host
+       with one, so strip scheme and trailing slashes. */
+    pub fn normalize_host(host: &str) -> String {
+        let host = trim(host);
+        let host = if let Some(rest) = host.strip_prefix("https://") {
+            rest.to_string()
+        } else if let Some(rest) = host.strip_prefix("http://") {
+            rest.to_string()
+        } else {
+            host
+        };
+        strip_trailing_slashes(&host)
+    }
 
-  pub struct Rule {
+    pub fn substitute_host(base_url: &str, host: &str) -> String {
+        if !contains_ci("${DATABRICKS_HOST}", base_url) {
+            return base_url.to_string();
+        }
+        base_url.replace("${DATABRICKS_HOST}", &normalize_host(host))
+    }
+
+    // Claude models cache only through explicit cache_control.
+    pub fn cache_format(model_id: &str) -> Option<&'static str> {
+        if contains_ci("claude", model_id) {
+            Some("anthropic")
+        } else {
+            None
+        }
+    }
+}
+
+pub mod sap {
+    pub const env_names: [&str; 3] = [
+        "AICORE_SERVICE_KEY",
+        "AICORE_DEPLOYMENT_ID",
+        "AICORE_RESOURCE_GROUP",
+    ];
+
+    pub fn factory_error(package: &str) -> String {
+        format!(
+            "Package {} provider factory export is not callable",
+            package
+        )
+    }
+}
+
+// ---------- local.ts + ollama/lmstudio/vllm ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct LocalModel {
     pub id: String,
-    pub package: String,
-    pub base_url: Option<String>,
-    pub headers: Vec<(String, String)>,
-    pub user_wins: UserWins,
-    pub configured_only: bool,
-    pub active_only: bool,
-    pub provider_id: Option<String>,
-  }
+    pub name: String,
+    pub family: Option<String>,
+    pub tools: bool,
+    pub vision: bool,
+    pub context: Option<i64>,
+    pub decision: bool,
+}
+pub type local_model = LocalModel; // OCaml type name alias
 
-  pub fn referer() -> RtAny {
-    [ ("HTTP-Referer", "https://opencode.ai/"); ("X-Title", "opencode") ]
+pub mod local {
+    use super::{strip_trailing_slashes, trim};
 
-  }
-  pub fn openai_compatible() -> RtAny {
-    "@opencode/ai/providers/openai-compatible"
+    pub const request_timeout_s: i64 = 15;
+    pub const discovery_interval_s: i64 = 30;
+    pub const package: &str = "@opencode/ai/providers/openai-compatible";
+    pub const decision_package: &str =
+        "@opencode/ai/providers/openai-compatible/decisions";
 
-  }
-  pub fn kilo() -> RtAny {
-    {
-      id = "opencode.provider.kilo";
-      package = openai_compatible;
-      base_url = Some "https://api.kilo.ai/api/gateway";
-      headers = referer;
-      user_wins = Keys [];
-      configured_only = false;
-      active_only = false;
-      provider_id = None;
+    // Configured baseURL root: strip the client suffix (default /v1).
+    pub fn root_of(suffixes: &[&str], base_url: &str) -> String {
+        let mut root = strip_trailing_slashes(&trim(base_url));
+        for suffix in suffixes {
+            if root.ends_with(suffix) {
+                root = root[..root.len() - suffix.len()].to_string();
+            }
+        }
+        root
     }
-
-  }
-  pub fn zenmux() -> RtAny {
-    {
-      id = "opencode.provider.zenmux";
-      package = openai_compatible;
-      base_url = Some "https://zenmux.ai/api/v1";
-      headers = referer;
-      user_wins = All;
-      configured_only = false;
-      active_only = false;
-      provider_id = None;
-    }
-
-  }
-  pub fn nvidia() -> RtAny {
-    {
-      id = "opencode.provider.nvidia";
-      package = openai_compatible;
-      base_url = Some "https://integrate.api.nvidia.com/v1";
-      headers = referer @ [ ("X-BILLING-INVOKE-ORIGIN", "OpenCode") ];
-      user_wins = Keys [ "X-BILLING-INVOKE-ORIGIN" ];
-      configured_only = false;
-      active_only = false;
-      provider_id = None;
-    }
-
-  }
-  pub fn cerebras() -> RtAny {
-    {
-      id = "opencode.provider.cerebras";
-      package = "@opencode/ai/providers/cerebras";
-      base_url = None;
-      headers = [ ("X-Cerebras-3rd-Party-Integration", "opencode") ];
-      user_wins = Keys [];
-      configured_only = false;
-      active_only = false;
-      /* Only the catalog cerebras provider, not a custom
-         provider that merely uses the cerebras package. */
-      provider_id = Some "cerebras";
-    }
-
-  }
-  pub fn llmgateway() -> RtAny {
-    {
-      id = "opencode.provider.llmgateway";
-      package = openai_compatible;
-      base_url = Some "https://api.llmgateway.io/v1";
-      headers = referer @ [ ("X-Source", "opencode") ];
-      user_wins = Keys [];
-      configured_only = true;
-      active_only = true;
-      provider_id = None;
-    }
-
-  }
-  pub fn rules() -> RtAny {
-    [ kilo; zenmux; nvidia; cerebras; llmgateway ]
-
-  }
-  pub fn base_url_of(provider: RtAny, crate_: RtAny) -> RtAny {
-    match provider.settings with
-    | Some settings -> (
-        match crate::json::find "baseURL" settings with
-        | Some (crate::json::String url) -> Some url
-        | _ -> None)
-    | None -> None
-
-  }
-  pub fn matches(configured: RtAny, rule: RtAny, provider: RtAny, crate_: RtAny) -> RtAny {
-    (not (rule.active_only && provider.activation = crate::models_catalog::Disabled))
-    && provider.package = rule.package
-    && (match rule.provider_id with
-        | None -> true
-        | Some id -> provider.id = id)
-    && (match rule.base_url with
-        | None -> true
-        | Some url -> base_url_of provider = Some url)
-    && (match configured with
-        | None -> true
-        | Some ids -> rt_list_mem provider.id ids)
-
-  /* stamp: user-configured values stay for userWins headers (all of
-     them when userWins is true); the rest are overwritten. */
-  }
-  pub fn stamp(rule: RtAny, current: RtAny) -> RtAny {
-    let kept =
-      match rule.user_wins with
-      | All -> rt_list_map fst rule.headers
-      | Keys keys -> keys
-    in
-    let current = rt_option_value current default: [] in
-    rt_list_fold_left
-      (fun headers (key, value) ->
-        if rt_list_mem key kept && rt_list_mem_assoc key current then headers
-        else
-          rt_list_map
-            (fun (k, v) -> if k = key then (k, value) else (k, v))
-            headers
-          |> fun headers ->
-          if rt_list_mem_assoc key headers then headers
-          else headers @ [ (key, value) ])
-      current rule.headers
-
-  }
-  pub fn apply(configured: RtAny, rule: RtAny, providers: RtAny) -> RtAny {
-    rt_list_map
-      (fun (provider : crate::models_catalog::provider_info) ->
-        if matches ?configured rule provider then
-          { provider with headers = Some (stamp rule provider.headers) }
-        else provider)
-      providers
-  }
 }
 
-
-/* ---------- registry ---------- */
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn all() -> RtAny {
-      [
-        plugin "opencode.provider.github.copilot" "github-copilot"
-          [
-            oauth_method method_id: "device" "Login with GitHub Copilot";
-            env_method [ "COPILOT_GITHUB_TOKEN" ];
-          ];
-        plugin "opencode.provider.azure" "azure"
-          [
-            env_method [ "AZURE_API_KEY"; "AZURE_COGNITIVE_SERVICES_API_KEY" ];
-            key_method "API key";
-            external_method "azure-cli" "Microsoft Entra ID (Azure CLI)";
-          ];
-        {
-          (plugin "opencode.provider.cloudflare.ai.gateway"
-             "cloudflare-ai-gateway"
-             [ key_method form: [ crate::cloudflare::account_field; crate::cloudflare::gateway_field ]
-                 "Gateway API token" ])
-          with
-          integration_id = "cloudflare-ai-gateway";
-        };
-        plugin "opencode.provider.cloudflare.workers.ai" "cloudflare-workers-ai"
-          [
-            env_method
-              [ "CLOUDFLARE_API_KEY"; "CLOUDFLARE_WORKERS_AI_TOKEN";
-                "CLOUDFLARE_API_TOKEN" ];
-            key_method form: [ crate::cloudflare::account_field ] "API key";
-          ];
-        {
-          (plugin "opencode.provider.openrouter" "openrouter"
-             [ env_method [ "OPENROUTER_API_KEY" ]; key_method "API key" ])
-          with
-          discovery_path = Some "/models/user?output_modalities=all";
-          default_base_url = Some crate::openrouter::default_base_url;
-        };
-        plugin "opencode.provider.xai" "xai"
-          [
-            oauth_method method_id: "device" "SuperGrok Subscription";
-            key_method "Manually enter API Key";
-          ];
-        {
-          (plugin "opencode.provider.chatgpt" "openai"
-             [
-               oauth_method method_id: "chatgpt-token-sharing"
-                 "Sign in with ChatGPT";
-               oauth_method method_id: "chatgpt-browser"
-                 "Codex browser (legacy)";
-               oauth_method method_id: "chatgpt-headless"
-                 "Codex device code (legacy)";
-             ])
-          with
-          integration_id = "openai";
-        };
-        plugin "opencode.provider.digitalocean" "digitalocean"
-          [ oauth_method "Login with DigitalOcean" ];
-        plugin "opencode.provider.claude-agent" crate::claude_agent::provider_id
-          [ external_method "claude-login" "Claude Agent" ];
-        plugin "opencode.provider.gitlab" "gitlab"
-          [
-            oauth_method method_id: "pkce" "Login with GitLab (OAuth)";
-            env_method [ "GITLAB_TOKEN" ];
-          ];
-        {
-          (plugin "opencode.provider.ollama" "ollama" [ key_method "API key" ]) with
-          discovery_path = Some "/api/tags";
-          default_base_url = Some crate::ollama::origin;
-        };
-        {
-          (plugin "opencode.provider.lmstudio" "lmstudio" [ key_method "API key" ])
-          with
-          discovery_path = Some "/api/v1/models";
-          default_base_url = Some crate::lmstudio::origin;
-        };
-        {
-          (plugin "opencode.provider.vllm" "vllm" [ key_method "API key" ]) with
-          discovery_path = Some "/v1/models";
-          default_base_url = Some crate::vllm::origin;
-        };
-        {
-          (plugin "opencode.provider.litellm" "litellm"
-             [
-               oauth_method "Sign in with LiteLLM";
-               key_method "LiteLLM API key";
-               env_method crate::gateway_plugin::litellm.key_env;
-             ])
-          with
-          discovery_path = Some "/v1/models";
-        };
-        {
-          (plugin "opencode.provider.portkey" "portkey"
-             [ key_method "Portkey API key"; env_method [ "PORTKEY_API_KEY" ] ])
-          with
-          default_base_url = Some "https://api.portkey.ai";
-          key_header = Some "x-portkey-api-key";
-        };
-        {
-          (plugin "opencode.provider.kong" "kong"
-             [ key_method "Kong API key"; env_method [ "KONG_API_KEY" ] ])
-          with
-          key_header = Some "apikey";
-        };
-        {
-          (plugin "opencode.provider.bifrost" "bifrost"
-             [ key_method "Bifrost virtual key"; env_method [ "BIFROST_API_KEY" ] ])
-          with
-          key_header = Some "x-bf-vk";
-        };
-        plugin "opencode.provider.databricks" "databricks"
-          [ env_method [ "DATABRICKS_TOKEN" ] ];
-        plugin "opencode.provider.neon" "neon"
-          [ env_method [ "NEON_AI_GATEWAY_TOKEN" ] ];
-        plugin "opencode.provider.modal" "modal"
-          [ env_method [ crate::modal::env_name ]; key_method "API key" ];
-        plugin "opencode.provider.poe" "poe"
-          [ oauth_method "Login with Poe (browser)" ];
-        plugin "opencode.provider.sap.ai.core" "sap-ai-core"
-          [ env_method [ "AICORE_SERVICE_KEY" ] ];
-        plugin "opencode.provider.snowflake.cortex" "snowflake-cortex"
-          [
-            key_method "Paste PAT or bearer token";
-            env_method [ "SNOWFLAKE_CORTEX_TOKEN"; "SNOWFLAKE_CORTEX_PAT" ];
-            oauth_method "Login with Snowflake (External Browser)";
-          ];
-      ]
+pub fn sort_models(models: &mut [LocalModel]) {
+    models.sort_by(|a, b| a.id.cmp(&b.id));
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn find(provider_id: RtAny) -> RtAny {
-     rt_list_find_opt (fun p -> p.provider_id = provider_id) all
+pub mod ollama {
+    use super::*;
+
+    pub const origin: &str = "http://127.0.0.1:11434";
+    pub const strip_suffixes: [&str; 2] = ["/v1", "/api"];
+
+    /* /api/tags summaries; completion capability (from /api/show)
+       decides inclusion, tools/vision/context come from show. */
+    pub fn decode<F: Fn(&str) -> Option<Json> + Drop>(
+        tags: &Json,
+        show: &F,
+    ) -> Vec<LocalModel> {
+        let items = match json_find("models", tags) {
+            Some(Json::Array(items)) => items.clone(),
+            _ => return Vec::new(),
+        };
+        let mut named: Vec<(String, Json)> = items
+            .into_iter()
+            .filter_map(|item| match json_string(&item, "model") {
+                Some(model) if !model.is_empty() => Some((model, item)),
+                _ => None,
+            })
+            .collect();
+        named.sort_by(|a, b| a.0.cmp(&b.0));
+        named
+            .into_iter()
+            .filter_map(|(model, item)| {
+                let info = show(&model)?;
+                let capabilities: Vec<String> =
+                    match json_find("capabilities", &info) {
+                        Some(Json::Array(caps)) => caps
+                            .iter()
+                            .filter_map(|cap| match cap {
+                                Json::String(text) => Some(text.clone()),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                if !capabilities.iter().any(|cap| cap == "completion") {
+                    return None;
+                }
+                let family = match json_find("details", &info) {
+                    Some(details) => json_string(details, "family"),
+                    None => match json_find("details", &item) {
+                        Some(details) => json_string(details, "family"),
+                        None => None,
+                    },
+                };
+                let context = match json_find("model_info", &info) {
+                    Some(Json::Object(fields)) => fields.iter().find_map(
+                        |(key, value)| {
+                            if key.ends_with(".context_length") {
+                                match value {
+                                    Json::Number(raw) => raw
+                                        .parse::<f64>()
+                                        .ok()
+                                        .map(|value| value as i64)
+                                        .filter(|value| *value > 0),
+                                    _ => None,
+                                }
+                            } else {
+                                None
+                            }
+                        },
+                    ),
+                    _ => None,
+                };
+                Some(LocalModel {
+                    name: json_string(&item, "name")
+                        .unwrap_or_else(|| model.clone()),
+                    id: model,
+                    family,
+                    tools: capabilities.iter().any(|cap| cap == "tools"),
+                    vision: capabilities.iter().any(|cap| cap == "vision"),
+                    context,
+                    decision: false,
+                })
+            })
+            .collect()
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn env_names(provider_id: RtAny) -> RtAny {
-      match find provider_id with
-      | None -> []
-      | Some plugin ->
-          rt_list_concat_map
-            (fun m -> if m.kind = Env then m.env_names else [])
-            plugin.methods
+pub mod lmstudio {
+    use super::*;
+
+    pub const origin: &str = "http://127.0.0.1:1234";
+    pub const strip_suffixes: [&str; 2] = ["/api/v1", "/v1"];
+
+    pub fn decode(json: &Json) -> Vec<LocalModel> {
+        let items = match json_find("models", json) {
+            Some(Json::Array(items)) => items.clone(),
+            _ => return Vec::new(),
+        };
+        let mut models: Vec<LocalModel> = items
+            .iter()
+            .filter_map(|item| {
+                let kind = json_string(item, "type")?;
+                let key = json_string(item, "key")?;
+                if (kind != "llm" && kind != "decision") || key.is_empty() {
+                    return None;
+                }
+                let capabilities = json_find("capabilities", item);
+                let cap = |field_name: &str| match capabilities {
+                    Some(caps) => json_bool(caps, field_name),
+                    None => None,
+                };
+                let loaded_contexts: Vec<i64> =
+                    match json_find("loaded_instances", item) {
+                        Some(Json::Array(instances)) => instances
+                            .iter()
+                            .filter_map(|instance| {
+                                json_find("config", instance)
+                                    .and_then(|config| {
+                                        json_int(config, "context_length")
+                                    })
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                let context = if loaded_contexts.is_empty() {
+                    json_int(item, "max_context_length")
+                } else {
+                    loaded_contexts.into_iter().min()
+                };
+                Some(LocalModel {
+                    name: match json_string(item, "display_name") {
+                        Some(name) if !name.is_empty() => name,
+                        _ => key.clone(),
+                    },
+                    id: key,
+                    family: json_string(item, "architecture"),
+                    tools: cap("trained_for_tool_use").unwrap_or(false),
+                    vision: match cap("vision") {
+                        Some(value) => value,
+                        None => {
+                            json_bool(item, "has_vision_adapter").unwrap_or(false)
+                        }
+                    },
+                    context,
+                    decision: kind == "decision",
+                })
+            })
+            .collect();
+        sort_models(&mut models);
+        models
+    }
+}
+
+pub mod vllm {
+    use super::*;
+
+    pub const origin: &str = "http://127.0.0.1:8000";
+
+    pub fn decode(json: &Json) -> Vec<LocalModel> {
+        let items = match json_find("data", json) {
+            Some(Json::Array(items)) => items.clone(),
+            _ => return Vec::new(),
+        };
+        let mut models: Vec<LocalModel> = items
+            .iter()
+            .filter_map(|item| {
+                let id = json_string(item, "id")?;
+                if json_string(item, "owned_by").as_deref() != Some("vllm")
+                    || id.is_empty()
+                {
+                    return None;
+                }
+                Some(LocalModel {
+                    name: id.clone(),
+                    id,
+                    family: None,
+                    tools: false,
+                    vision: false,
+                    context: json_int(item, "max_model_len"),
+                    decision: false,
+                })
+            })
+            .collect();
+        sort_models(&mut models);
+        models
+    }
+}
+
+// ---------- gateways: litellm/portkey/kong/bifrost/modal ----------
+
+pub mod gateway_plugin {
+    use super::contains_ci;
+
+    #[derive(Clone, Debug, PartialEq, Drop)]
+    pub struct Spec {
+        pub provider_id: String,
+        pub key_env: Vec<String>,
+        pub base_url_env: Vec<String>,
+        pub key_header: Option<String>,
+        pub default_root: Option<String>,
+        pub non_chat_markers: Vec<String>,
+        pub max_pages: Option<i64>,
+    }
+    pub type spec = Spec; // OCaml type name alias
+
+    fn strings(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    pub fn litellm() -> Spec {
+        Spec {
+            provider_id: "litellm".to_string(),
+            key_env: strings(&["LITELLM_API_KEY", "LITELLM_PROXY_API_KEY"]),
+            base_url_env: strings(&["LITELLM_BASE_URL", "LITELLM_PROXY_URL"]),
+            key_header: None,
+            default_root: None,
+            non_chat_markers: Vec::new(),
+            max_pages: None,
+        }
+    }
+
+    pub fn portkey() -> Spec {
+        Spec {
+            provider_id: "portkey".to_string(),
+            key_env: strings(&["PORTKEY_API_KEY"]),
+            base_url_env: strings(&["PORTKEY_BASE_URL"]),
+            key_header: Some("x-portkey-api-key".to_string()),
+            default_root: Some("https://api.portkey.ai".to_string()),
+            non_chat_markers: strings(&[
+                "embed",
+                "rerank",
+                "moderation",
+                "whisper",
+                "transcribe",
+                "tts",
+                "dall-e",
+                "image-gen",
+            ]),
+            max_pages: Some(50),
+        }
+    }
+
+    pub fn kong() -> Spec {
+        Spec {
+            provider_id: "kong".to_string(),
+            key_env: strings(&["KONG_API_KEY"]),
+            base_url_env: strings(&["KONG_BASE_URL"]),
+            key_header: Some("apikey".to_string()),
+            default_root: None,
+            non_chat_markers: Vec::new(),
+            max_pages: None,
+        }
+    }
+
+    pub fn bifrost() -> Spec {
+        Spec {
+            provider_id: "bifrost".to_string(),
+            key_env: strings(&["BIFROST_API_KEY"]),
+            base_url_env: strings(&["BIFROST_BASE_URL"]),
+            key_header: Some("x-bf-vk".to_string()),
+            default_root: None,
+            non_chat_markers: strings(&[
+                "embed",
+                "rerank",
+                "moderation",
+                "whisper",
+                "transcri",
+                "tts",
+                "dall-e",
+                "image",
+                "audio",
+                "realtime",
+                "speech",
+                "container",
+            ]),
+            max_pages: Some(20),
+        }
+    }
+
+    pub fn is_chat_model(spec: &Spec, id: &str) -> bool {
+        !spec
+            .non_chat_markers
+            .iter()
+            .any(|marker| contains_ci(marker, id))
+    }
+
+    // LiteLLM chat modes kept from deployment discovery.
+    pub fn litellm_chat_mode(mode: &str) -> bool {
+        mode == "chat" || mode == "responses"
+    }
+
+    /* discovery.ts gateway list cache key: one SharedCache entry
+       per provider connection, so a credential, key, header,
+       format, or list-URL change refetches at once while an
+       unchanged gateway refreshes on the cache interval. Secrets
+       enter only as fingerprints. */
+    pub fn discovery_cache_key(
+        provider_id: &str,
+        credential_id: &str,
+        api_key: Option<&str>,
+        headers: &[(String, String)],
+        format: &str,
+        list_url: &str,
+    ) -> String {
+        let headers_text = headers
+            .iter()
+            .map(|(field_name, value)| format!("{}={}", field_name, value))
+            .collect::<Vec<String>>()
+            .join("\n");
+        [
+            "gateway-discovery".to_string(),
+            provider_id.to_string(),
+            credential_id.to_string(),
+            crate::shared_cache::fingerprint(api_key.unwrap_or_default()),
+            crate::shared_cache::fingerprint(&headers_text),
+            format.to_string(),
+            list_url.to_string(),
+        ]
+        .join(":")
+    }
+}
+
+pub mod modal {
+    use super::strip_trailing_slashes;
+
+    pub const env_name: &str = "MODAL_PROXY_TOKEN";
+
+    pub fn models_cache_key(
+        connection_key: Option<&str>,
+        fingerprint: &str,
+        base_url: &str,
+    ) -> String {
+        format!(
+            "modal:{}:{}:{}",
+            connection_key.unwrap_or("env:MODAL_PROXY_TOKEN"),
+            fingerprint,
+            strip_trailing_slashes(base_url)
+        )
+    }
+}
+
+// ---------- claude-agent ----------
+
+pub mod claude_agent {
+    use crate::json::Json;
+
+    pub const provider_id: &str = "claude-agent";
+    pub const integration_name: &str = "Claude Agent";
+    pub const setup_url: &str = "https://code.claude.com/docs/en/setup";
+
+    /* tools/names.ts: offered tools are exposed to Claude Code as
+       MCP tools under this prefix; the short name keeps the full
+       name within 64 chars. A name that is already short and made
+       of [a-zA-Z0-9_-] passes through; anything else is sanitized
+       and suffixed with the first 10 hex chars of its sha256 so
+       distinct names stay distinct. */
+    pub const tool_prefix: &str = "mcp__opencode__";
+
+    pub fn short_tool_name(name: &str) -> String {
+        let limit = 64 - tool_prefix.len();
+        let valid_char =
+            |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
+        if !name.is_empty()
+            && name.len() <= limit
+            && name.bytes().all(valid_char)
+        {
+            return name.to_string();
+        }
+        let sanitized: String = name
+            .bytes()
+            .map(|byte| if valid_char(byte) { byte as char } else { '_' })
+            .collect();
+        let keep = sanitized.len().min(limit - 11);
+        format!(
+            "{}_{}",
+            &sanitized[..keep],
+            &crate::provider_bedrock::sha256_hex(name)[..10]
+        )
+    }
+
+    /* Undefined for a tool we did not offer: Claude Code answers
+       those calls itself, without our hooks or server. */
+    pub fn original_tool_name(name: &str, tools: &[String]) -> Option<String> {
+        tools
+            .iter()
+            .find(|tool| format!("{}{}", tool_prefix, short_tool_name(tool)) == name)
+            .cloned()
+    }
+
+    /* query-options.ts toolAliases: Claude Code also accepts the
+       bare short name and resolves it to the MCP name for hooks
+       and the tool server. No tools, no aliases; a short name
+       already carrying the prefix gets no self-alias; a repeated
+       short name keeps the later tool's mapping. */
+    pub fn tool_aliases(tools: &[String]) -> Option<Vec<(String, String)>> {
+        if tools.is_empty() {
+            return None;
+        }
+        let mut aliases: Vec<(String, String)> = Vec::new();
+        for tool in tools {
+            let name = short_tool_name(tool);
+            if name.starts_with(tool_prefix) {
+                continue;
+            }
+            if let Some(entry) = aliases.iter_mut().find(|(key, _)| key == &name) {
+                entry.1 = format!("{}{}", tool_prefix, name);
+            } else {
+                aliases.push((name.clone(), format!("{}{}", tool_prefix, name)));
+            }
+        }
+        Some(aliases)
+    }
+
+    /* session.ts: Claude Code resolves aliases for hooks and MCP,
+       but the assistant message keeps the model's spelling, so a
+       bare tool_use name is rewritten to its MCP name here. */
+    pub fn rewrite_bare_tool_name(
+        aliases: Option<&[(String, String)]>,
+        name: &str,
+    ) -> String {
+        match aliases {
+            None => name.to_string(),
+            Some(aliases) => aliases
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+                .unwrap_or_else(|| name.to_string()),
+        }
+    }
+
+    /* claude-agent-error.ts: the rejected usage window rides on
+       quota errors as JSON so plugins can read the window and its
+       reset without parsing the message; only a limited error
+       with a reported window carries a body. */
+    pub fn quota_body(limited: bool, rejected: Option<&Json>) -> Option<String> {
+        if limited {
+            rejected.map(|rejected| crate::json::to_string(rejected.clone()))
+        } else {
+            None
+        }
+    }
 }

@@ -8,7 +8,7 @@
 
 // RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
 //   ?max_rows = 10
-pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn autocomplete_lines(color: Option<bool>, max_rows: i64, width: i64, state: super::State) -> Vec<String> {
     match state.input.autocomplete {
         None => vec![],
         Some(ac) => {
@@ -55,7 +55,7 @@ pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width:
                 ac.options.clone()
         .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i >= start && i < start + size)(*__rt_i as i64, __rt_x.clone()))
             .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
-                .into_iter().enumerate().map(|(offset, x)| { let offset = offset as i64; {
+                .into_iter().enumerate().map(|(offset, option)| { let offset = offset as i64; {
                     let i = start + offset;
                     let selected = i == ac.selected;
                     // autocomplete.tsx confirming row: the destructive
@@ -87,7 +87,7 @@ pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width:
                     //                  contentWidth = width - 4 - (label + 2), so a long
                     //                  @file path keeps its tail instead of only its head
                     let content_width =
-                        (1).max(width - 4 - (if kind == "" { 0 } else { crate::tui::text_width(kind) + 2 }));
+                        (1).max(width - 4 - (if kind == "" { 0 } else { crate::tui::text_width(&kind) + 2 }));
                     let display = crate::tui_util::truncate_middle(
                         if confirming { "Press ctrl+d to confirm".to_string() } else { option.display },
                         content_width,
@@ -107,18 +107,18 @@ pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width:
                     //                  focused), rail border.base (selected:
                     //                  text.formfield.focused, confirming: error).
                     let content_room = (0).max(width - 4);
-                    let label_room = if kind == "" { 0 } else { crate::tui::text_width(kind) + 2 };
+                    let label_room = if kind == "" { 0 } else { crate::tui::text_width(&kind) + 2 };
                     let description = crate::tui::truncate(
                         (0).max(content_room - crate::tui::text_width(display) - label_room),
-                        description,
+                        &description,
                     );
                     let spacer = if kind == "" {
                         "".to_string()
                     } else {
-                        std::iter::repeat(b' ' as char).take((2).max(content_room - crate::tui::text_width(display) - crate::tui::text_width(description) - crate::tui::text_width(kind)) as usize).collect::<String>()
+                        std::iter::repeat(b' ' as char).take((2).max(content_room - crate::tui::text_width(display) - crate::tui::text_width(&description) - crate::tui::text_width(&kind)) as usize).collect::<String>()
                     };
                     let visible_width =
-                        2 + crate::tui::text_width(display) + crate::tui::text_width(description) + crate::tui::text_width(spacer) + crate::tui::text_width(kind);
+                        2 + crate::tui::text_width(display) + crate::tui::text_width(&description) + crate::tui::text_width(&spacer) + crate::tui::text_width(&kind);
                     let fg = if confirming {
                         theme.text_action_destructive.focused
                     } else if selected { theme.text_action_primary.focused } else { theme.text_base };
@@ -148,7 +148,7 @@ pub fn autocomplete_lines(color: Option<super::RtUnknown>, max_rows: i64, width:
 // Prompt area from the input state: multiline textarea lines
 //   (maxHeight max(6, height/3), component/prompt), metadata row,
 //   bottomLeft ╹. Same border/padding/background as Tui.prompt_lines.
-pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super::RtUnknown, state: super::State) -> super::RtUnknown {
+pub fn prompt_lines(color: Option<bool>, width: i64, _height: i64, state: super::State) -> Vec<String> {
     let state = super::State {
         input: crate::tui_input::TuiInput {
             tips: crate::tui::tips_enabled(()),
@@ -192,8 +192,8 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
             if super::is_home(state) { crate::tui::placeholder_visible(state.live.app.width, tui) } else { "".to_string() };
         vec![
             line(
-                crate::tui::truncate(inner, placeholder),
-                super::styled(color, state, theme.text_muted, bg, crate::tui::truncate(inner, placeholder)),
+                &crate::tui::truncate(inner, &placeholder),
+                super::styled(color, state, theme.text_muted, bg, crate::tui::truncate(inner, &placeholder)),
             ),
         ]
     } else {
@@ -210,7 +210,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
             let visible = match (crate::tui_input::selection_range(state.input), ranges.get(i as usize).cloned()) {
                 (Some((sel_lo, sel_hi)), Some((row_lo, row_hi))) if sel_hi > row_lo && sel_lo < row_hi => {
                     let col_of = |offset| crate::tui::text_width(
-                            state.input.text[row_lo as usize..(row_lo + (row_lo).max((offset).min(row_hi)) - row_lo) as usize].to_string(),
+                            &state.input.text[row_lo as usize..(row_lo + (row_lo).max((offset).min(row_hi)) - row_lo) as usize].to_string(),
                         );
                     super::highlight_selection_line(visible, col_of(sel_lo), col_of(sel_hi))
                 }
@@ -227,7 +227,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
             match ghost_suffix {
                 None =>
                     line(
-                        visible,
+                        &visible,
                         super::styled(
                         color,
                         state,
@@ -237,9 +237,9 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
                     ),
                     ),
                 Some(suffix) => {
-                    let suffix = crate::tui::truncate((0).max(inner - crate::tui::text_width(visible)), suffix);
+                    let suffix = crate::tui::truncate((0).max(inner - crate::tui::text_width(&visible)), suffix);
                     line(
-                        format!("{}{}", visible, suffix),
+                        &format!("{}{}", visible, suffix),
                         format!("{}{}", super::styled(
                         color,
                         state,
@@ -267,18 +267,18 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
                     .collect::<Vec<_>>().join(" ");
             let header = format!("{}{}", "↩ Replying to ", author);
             let close = "✕".to_string();
-            let header_visible = crate::tui::truncate((0).max(inner - 2), header);
-            let header_line = format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, header_visible), std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(header_visible) - crate::tui::text_width(close)) as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, close))));
+            let header_visible = crate::tui::truncate((0).max(inner - 2), &header);
+            let header_line = format!("{}{}", super::styled(color, state, border_color, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, header_visible), std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(&header_visible) - crate::tui::text_width(&close)) as usize).collect::<String>(), super::styled(color, state, theme.text_muted, bg, close))));
             vec![
                 header_line,
                 line(
-                    crate::tui::truncate(inner, format!("{}{}", "│ ", preview)),
+                    &crate::tui::truncate(inner, &format!("{}{}", "│ ", preview)),
                     super::styled(
                     color,
                     state,
                     theme.text_muted,
                     bg,
-                    crate::tui::truncate(inner, format!("{}{}", "│ ", preview)),
+                    crate::tui::truncate(inner, &format!("{}{}", "│ ", preview)),
                 ),
                 ),
             ]
@@ -299,7 +299,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
     crate::tui::Tui { limit_label: label, ..tui }
 };
     let metadata_layout = crate::tui::metadata_layout(inner, state.live.app.width, tui);
-    let metadata_visible = crate::tui::truncate(inner, crate::tui::metadata_layout_text(metadata_layout));
+    let metadata_visible = crate::tui::truncate(inner, &crate::tui::metadata_layout_text(metadata_layout));
     // prompt/attach.rs Previews: draft media tiles above the
     //     textarea; the text layer reserves the rows and paints the
     //     "+N more" label, the pixel overlay draws the tiles
@@ -308,7 +308,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
         Some(strip) =>
             (0..strip.strip_height + 1)
         .map(|row| if row == strip.strip_height {
-                    line("".to_string(), "".to_string())
+                    line(&"".to_string(), "".to_string())
                 } else {
                     let mut cells = vec![b' '; inner as usize];
                     if row == strip.strip_height / 2 {
@@ -317,13 +317,13 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
                                 Some(label) => {
                                     let label = crate::tui::truncate(tile.strip_width, label);
                                     let start =
-                                        tile.strip_x + (0).max((tile.strip_width - crate::tui::text_width(label)) / 2);
+                                        tile.strip_x + (0).max((tile.strip_width - crate::tui::text_width(&label)) / 2);
                                     for (__rt_i, __rt_c) in label.bytes()
             .enumerate() { (|i, c| if start + i < inner { cells[start + i as usize] = c; })(__rt_i as i64, __rt_c); }
                                 }
                             })(__rt_item); }
                         let visible = String::from_utf8_lossy(&cells).into_owned();
-                        line(visible, super::styled(color, state, theme.text_muted, bg, visible))
+                        line(&visible, super::styled(color, state, theme.text_muted, bg, visible))
                     }
                 })
                 .collect::<Vec<_>>(),
@@ -331,10 +331,10 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
     // component/prompt: textarea padding rows above/below the input;
     //     placeholder shows only while the input is empty, typing replaces
     //     it (textarea placeholder semantics)
-    super::rt_append(reply_card_lines, super::rt_append(strip_lines, super::rt_append(super::rt_cons(line("".to_string(), "".to_string()), text_lines), vec![
-        line("".to_string(), "".to_string()),
+    super::rt_append(reply_card_lines, super::rt_append(strip_lines, super::rt_append(super::rt_cons(line(&"".to_string(), "".to_string()), text_lines), vec![
+        line(&"".to_string(), "".to_string()),
         line(
-            metadata_visible,
+            &metadata_visible,
             if metadata_visible == crate::tui::metadata_layout_text(metadata_layout) {
             crate::tui::metadata_segments_layout(color, leader_muted, tui, metadata_layout)
         } else {
@@ -351,7 +351,7 @@ pub fn prompt_lines(color: Option<super::RtUnknown>, width: i64, _height: super:
 //   (placeholder "Find in session..."), "Find · N of M" / "Find ·
 //   No matches" where the agent and model go, keys in the footer.
 //   Border is border.base, background one step below raised.
-pub fn find_bar_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn find_bar_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
     let tui = super::tui(state);
     let theme = tui.theme;
     let padding = super::narrow_pad(state.live.app.width);
@@ -360,7 +360,7 @@ pub fn find_bar_lines(color: Option<super::RtUnknown>, width: i64, state: super:
     let line = |visible, rendered| format!("{}{}", super::styled(color, state, theme.border_base, bg, "┃".to_string()), super::styled(color, state, None::<String>, bg, format!("{}{}{}", std::iter::repeat(b' ' as char).take(padding as usize).collect::<String>(), rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) + padding as usize).collect::<String>())));
     let query = state.find_query;
     let (query_visible, query_rendered) = if query == "" {
-        let placeholder = crate::tui::truncate(inner, "Find in session...".to_string());
+        let placeholder = crate::tui::truncate(inner, &"Find in session...".to_string());
         (placeholder, super::styled(color, state, theme.text_muted, bg, placeholder))
     } else {
         // the input scrolls horizontally to keep the cursor in
@@ -420,7 +420,7 @@ pub fn find_bar_lines(color: Option<super::RtUnknown>, width: i64, state: super:
 // FindBar footer: enter next / shift+enter previous (width >=
 //   50) / esc close, right-aligned where the prompt footer shows
 //   its shortcuts.
-pub fn find_footer_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<String> {
+pub fn find_footer_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
     let theme = super::tui(state).theme;
     let hint = |key, label| format!("{}{}", super::styled(color, state, None::<String>, theme.text_base, key), super::styled(color, state, None::<String>, theme.text_muted, format!("{}{}", " ", label)));
     let parts = super::rt_append(if width >= 50 {
@@ -532,7 +532,7 @@ pub fn sidebar_plugin_order() -> Vec<String> {
     }
 }
 
-pub fn slot_resolved(state: super::State) -> super::RtUnknown {
+pub fn slot_resolved(state: super::State) -> crate::tui_slot::Resolved {
     let order = super::sidebar_plugin_order();
     // Section identity is the header at the start of the claim
     //     (after ANSI styling), never a substring of the body: a
@@ -638,11 +638,11 @@ match __rt_arg.clone().as_slice() {
     )
 }
 
-pub fn slot_compose(state: super::State, path: String, children: super::RtUnknown) -> super::RtUnknown {
+pub fn slot_compose(state: super::State, path: String, children: Vec<String>) -> Vec<String> {
     crate::tui_slot::compose_lines(super::slot_resolved(state), path, children)
 }
 
-pub fn slot_compose_inline(state: super::State, path: String, children: super::RtUnknown) -> super::RtUnknown {
+pub fn slot_compose_inline(state: super::State, path: String, children: Vec<String>) -> String {
     crate::tui_slot::compose_inline(super::slot_resolved(state), path, children)
 }
 
@@ -652,7 +652,7 @@ pub fn slot_compose_inline(state: super::State, path: String, children: super::R
 //   claim rows there and the route shrinks by that many rows --
 //   a replace claim takes over the empty slot, never the whole
 //   frame.
-pub fn app_slot_lines(state: super::State) -> super::RtUnknown {
+pub fn app_slot_lines(state: super::State) -> Vec<String> {
     super::slot_compose(state, "app".to_string(), vec![])
 }
 
@@ -686,7 +686,7 @@ pub fn plugin_slot_input(state: super::State) -> crate::tui_plugin_js::TuiPlugin
 //       leak onto home (user 2026-12-30, still seen on 222)
 // Apply a slot re-render: fresh claim texts plus the render
 //   input callbacks (focus/close/toggleFullscreen).
-pub fn apply_plugin_slots(state: super::State, texts: super::RtUnknown, events: Vec<crate::tui_plugin_js::PanelEvent>) -> super::State {
+pub fn apply_plugin_slots(state: super::State, texts: Vec<(String, String, String)>, events: Vec<crate::tui_plugin_js::PanelEvent>) -> super::State {
     let state =
         super::State { screens: crate::tui_screens::Data { plugin_slot_texts: texts, ..state.screens }, ..state };
     events.clone().into_iter().fold(state, |state, event| match event {
@@ -734,7 +734,7 @@ pub fn apply_plugin_slots(state: super::State, texts: super::RtUnknown, events: 
 //   immediately above the prompt instead of inserting them into
 //   the layout, so the prompt and its bottom border stay fixed
 //   while typing opens/closes/changes the completion list.
-pub fn overlay_autocomplete(prompt_start: super::RtUnknown, autocomplete: Vec<super::RtUnknown>, lines: Vec<String>) -> Vec<String> {
+pub fn overlay_autocomplete(prompt_start: i64, autocomplete: Vec<String>, lines: Vec<String>) -> Vec<String> {
     let n = (autocomplete.len() as i64);
     if n == 0 {
         lines

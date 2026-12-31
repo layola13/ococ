@@ -9,66 +9,302 @@
    AssistantContent tagged [text] / [reasoning] / [tool]. The old
    message.part.* surface is V1-only. Field names below follow the
    original JSON naming (providerID, credentialID, rawFinish, ...).
-   Times are DateTimeUtcFromMillis: milliseconds since epoch. */
+   Times are DateTimeUtcFromMillis: milliseconds since epoch. */ pub type RtAny = String;
+// RT-TODO: placeholder type
+// --- OCaml stdlib helpers (body-layer pass) ---
+fn char_code(c : u8) -> i64 {
+c as i64}
+fn min <T : PartialOrd + Drop >(a : T, b : T) -> T {
+if a <= b {
+a} else {
+b}}
+fn exit(code : i64) -> !{
+std::process::exit(code as i32)}
+fn i64_of_float(v : f64) -> i64 {
+v as i64}
+mod string {
+pub fn length(s : &str) -> i64 {
+s.len() as i64} pub fn sub(s : &str, off : i64, len : i64) -> String {
+s[off as usize ..(off + len) as usize].to_string()}
+pub fn concat(sep : &str, xs : Vec <String >) -> String {
+xs.join(sep)}
+pub fn split_on_char(c : u8, s : &str) -> Vec <String > {
+s.split(c as char).map(|x |x.to_string()).collect()}
+pub fn lowercase_ascii(s : &str) -> String {
+s.to_ascii_lowercase()}
+pub fn uppercase_ascii(s : &str) -> String {
+s.to_ascii_uppercase()}
+pub fn index_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().position(|x |x == c).map(|i |i as i64)}
+pub fn index_from_opt(s : &str, from : i64, c : u8) -> Option <i64 > {
+s.bytes().skip(from as usize).position(|x |x == c).map(|i |i as i64 + from)}
+pub fn rindex_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().rposition(|x |x == c).map(|i |i as i64)}
+pub fn trim(s : &str) -> String {
+s.trim().to_string()}
+pub fn contains(s : &str, c : u8) -> bool {
+s.bytes().any(|x |x == c)}
+pub fn for_all <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().all(|c |f(c))}
+pub fn exists <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().any(|c |f(c))}
+pub fn ends_with(suffix : &str, s : &str) -> bool {
+s.ends_with(suffix)}
+pub fn starts_with(prefix : &str, s : &str) -> bool {
+s.starts_with(prefix)}
+pub fn iter <F : Fn(u8) + Drop >(f : F, s : &str) {
+for c in s.bytes() {
+f(c);
+}}
+pub fn iteri <F : Fn(i64, u8) + Drop >(f : F, s : &str) {
+for(i, c) in s.bytes().enumerate() {
+f(i as i64, c);
+}}
+pub fn map <F : Fn(u8) -> u8 + Drop >(f : F, s : &str) -> String {
+s.bytes().map(|c |f(c) as char).collect()}
+pub fn make(n : i64, c : u8) -> String {
+std::iter::repeat(c as char).take(n as usize).collect()}
+pub fn init <F : Fn(i64) -> u8 + Drop >(n : i64, f : F) -> String {
+(0..n).map(|i |f(i) as char).collect()}
+pub fn compare(a : &str, b : &str) -> i64 {
+match a.cmp(b) {
+std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1}}
+pub fn equal(a : &str, b : &str) -> bool {
+a == b}
+pub fn get(s : &str, i : i64) -> u8 {
+s.as_bytes()[i as usize]}
+pub fn escaped(s : &str) -> String {
+s.escape_default().to_string()}
+pub fn cat(a : &str, b : &str) -> String {
+format!("{}{}", a, b)}
+}
+mod list {
+pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().map(f).collect()} pub fn mapi <A : Drop, B : Drop, F : Fn(i64, A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().enumerate().map(|(i, x) |f(i as i64, x)).collect()}
+pub fn filter <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().filter(|x |f(x)).collect()}
+pub fn filteri <A : Drop, F : Fn(i64, &A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().enumerate().filter(|(i, x) |f(*i as i64, x)).map(|(_, x) |x).collect()}
+pub fn filter_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().filter_map(f).collect()}
+pub fn fold_left <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, xs : Vec <A >) -> B {
+xs.into_iter().fold(init, f)}
+pub fn fold_right <A : Drop, B : Drop, F : Fn(A, B) -> B + Drop >(f : F, xs : Vec <A >, init : B) -> B {
+xs.into_iter().rev().fold(init, |acc, x |f(x, acc))}
+pub fn rev <A : Drop >(mut xs : Vec <A >) -> Vec <A > {
+xs.reverse();
+xs}
+pub fn rev_map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().rev().map(f).collect()}
+pub fn rev_append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v : Vec <A > = a.into_iter().rev().collect();
+v.extend(b);
+v}
+pub fn length <A >(xs : &Vec <A >) -> i64 {
+xs.len() as i64}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, xs : Vec <A >) {
+for x in xs {
+f(x);
+}}
+pub fn iteri <A : Drop, F : Fn(i64, A) + Drop >(f : F, xs : Vec <A >) {
+for(i, x) in xs.into_iter().enumerate() {
+f(i as i64, x);
+}}
+pub fn exists <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().any(|x |f(x))}
+pub fn for_all <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().all(|x |f(x))}
+pub fn assoc_opt <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Option <V > {
+xs.iter().find(|(k, _) |k == key).map(|(_, v) |v.clone())}
+pub fn assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> V {
+assoc_opt(key, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn mem_assoc <K : PartialEq + Drop, V : Drop >(key : &K, xs : &Vec <(K, V) >) -> bool {
+xs.iter().any(|(k, _) |k == key)}
+pub fn remove_assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Vec <(K, V) > {
+xs.iter().filter(|(k, _) |k != key).cloned().collect()}
+pub fn mem <A : PartialEq + Drop >(x : &A, xs : &Vec <A >) -> bool {
+xs.contains(x)}
+pub fn find_opt <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Option <A > {
+xs.into_iter().find(|x |f(x))}
+pub fn find <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> A {
+find_opt(f, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn find_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Option <B > {
+xs.into_iter().find_map(f)}
+pub fn sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn stable_sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn nth <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> A {
+xs[i as usize].clone()}
+pub fn nth_opt <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> Option <A > {
+xs.get(i as usize).cloned()}
+pub fn concat_map <A : Drop, B : Drop, F : Fn(A) -> Vec <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().flat_map(f).collect()}
+pub fn concat <A : Drop >(xs : Vec <Vec <A >>) -> Vec <A > {
+xs.into_iter().flatten().collect()}
+pub fn partition <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) ->(Vec <A >, Vec <A >) {
+xs.into_iter().partition(|x |f(x))}
+pub fn init <A : Drop, F : Fn(i64) -> A + Drop >(n : i64, f : F) -> Vec <A > {
+(0..n).map(f).collect()}
+pub fn hd <A : Drop >(xs : Vec <A >) -> A {
+xs.into_iter().next().unwrap_or_else(||panic!("hd"))}
+pub fn tl <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs.into_iter().skip(1).collect()}
+pub fn combine <A : Drop, B : Drop >(xs : Vec <A >, ys : Vec <B >) -> Vec <(A, B) > {
+xs.into_iter().zip(ys).collect()}
+pub fn split <A : Drop, B : Drop >(xs : Vec <(A, B) >) ->(Vec <A >, Vec <B >) {
+xs.into_iter().unzip()}
+pub fn map2 <A : Drop, B : Drop, C : Drop, F : Fn(A, B) -> C + Drop >(f : F, xs : Vec <A >, ys : Vec <B >) -> Vec <C > {
+xs.into_iter().zip(ys).map(|(x, y) |f(x, y)).collect()}
+pub fn append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v = a;
+v.extend(b);
+v}
+pub fn is_empty <A >(xs : &Vec <A >) -> bool {
+xs.is_empty()}
+}
+mod option {
+pub fn value <A : Drop >(x : Option <A >, default : A) -> A {
+x.unwrap_or(default)} pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, x : Option <A >) -> Option <B > {
+x.map(f)}
+pub fn bind <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(x : Option <A >, f : F) -> Option <B > {
+x.and_then(f)}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, x : Option <A >) {
+if let Some(v) = x {
+f(v);
+}}
+pub fn join <A : Drop >(x : Option <Option <A >>) -> Option <A > {
+x.flatten()}
+pub fn get <A : Drop >(x : Option <A >) -> A {
+x.unwrap_or_else(||panic!("Option.get"))}
+pub fn is_some <A >(x : &Option <A >) -> bool {
+x.is_some()}
+pub fn is_none <A >(x : &Option <A >) -> bool {
+x.is_none()}
+pub fn fold <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, x : Option <A >) -> B {
+match x {
+Some(v) => f(init, v), None => init}}
+pub fn to_list <A : Drop >(x : Option <A >) -> Vec <A > {
+x.into_iter().collect()}
+}
+mod unix {
+pub fn gettimeofday() -> f64 {
+std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d |d.as_secs_f64()).unwrap_or(0.0)} pub fn time() -> f64 {
+gettimeofday()}
+pub fn error_message(e : &str) -> String {
+e.to_string()}
+pub fn realpath(p : &str) -> String {
+std::fs::canonicalize(p).map(|x |x.to_string_lossy().to_string()).unwrap_or_else(|e |panic!("Unix.realpath: {}", e))}
+pub fn mkdir(p : &str, _perm : i64) {
+std::fs::create_dir(p).unwrap_or_else(|e |panic!("Unix.mkdir: {}", e));
+}
+pub fn chmod(p : &str, perm : i64) {
+use std::os::unix::fs::PermissionsExt;
+std::fs::set_permissions(p, std::fs::Permissions::from_mode(perm as u32)).unwrap_or_else(|e |panic!("Unix.chmod: {}", e));
+}
+pub fn environment() -> Vec <String > {
+std::env::vars().map(|(k, v) |format!("{}={}", k, v)).collect()}
+pub fn isatty(_fd : i64) -> bool {
+panic!("RT-STUB: Unix.isatty")}
+pub fn openfile(_p : &str, _flags : Vec <String >, _perm : i64) -> i64 {
+panic!("RT-STUB: Unix.openfile")}
+pub fn close(_fd : i64) {
+panic!("RT-STUB: Unix.close")}
+pub fn read(_fd : i64, _buf : &mut Vec <u8 >, _off : i64, _len : i64) -> i64 {
+panic!("RT-STUB: Unix.read")}
+pub fn write_substring(_fd : i64, _s : &str, _off : i64, _len : i64) -> i64 {
+panic!("RT-STUB: Unix.write_substring")}
+pub fn waitpid(_flags : Vec <String >, _pid : i64) ->(i64, String) {
+panic!("RT-STUB: Unix.waitpid subprocess")}
+pub fn pipe() ->(i64, i64) {
+panic!("RT-STUB: Unix.pipe subprocess")}
+pub fn open_process_in(_cmd : &str) -> i64 {
+panic!("RT-STUB: Unix.open_process_in subprocess")}
+pub fn close_process_in(_ic : i64) -> String {
+panic!("RT-STUB: Unix.close_process_in subprocess")}
+pub fn out_channel_of_descr(_fd : i64) -> i64 {
+panic!("RT-STUB: Unix.out_channel_of_descr")}
+pub fn set_close_on_exec(_fd : i64) {
+panic!("RT-STUB: Unix.set_close_on_exec")}
+pub fn fchmod(_fd : i64, _perm : i64) {
+panic!("RT-STUB: Unix.fchmod")}
+pub const stdin : i64 = 0;
+pub const stdout : i64 = 1;
+pub const stderr : i64 = 2;
+}
+pub type Message = T;
+// cross-shard alias for OCaml Message.t
+pub type Value = Json;
+// cross-shard alias for OCaml Message.json
 
-pub type RtAny = String; // RT-TODO: placeholder type
 pub mod identifier {
-  /* identifier.ts: 26 chars, 12 hex chars of time/counter then
-     14 base62 random chars. ascending for msg_, descending for ses_. */
-  pub const CHARS: &str =
-    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    // identifier.ts: 26 chars, 12 hex chars of time/counter then
+    // 14 base62 random chars. ascending for msg_, descending for ses_.
+    pub const CHARS: &str =
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    pub static LAST_TIMESTAMP: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
+    pub static COUNTER: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
+    static SEED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
 
-  pub static LAST_TIMESTAMP: i64 = 0;
-  pub static COUNTER: i64 = 0;
+    fn random_index() -> usize {
+        let mut seed = SEED.lock();
+        if *seed == 0 {
+            *seed = (super::unix::gettimeofday() * 1000000.0) as u64
+                ^ (std::process::id() as u64) << 32 ^ 0x9e3779b97f4a7c15;
+        }
+        // xorshift64* (Random.int 62 replacement).
+        let mut x = *seed;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        *seed = x;
+        (x.wrapping_mul(0x2545F4914F6CDD1D) % 62) as usize
+    }
 
-  pub fn create(descending: bool) {
-    let mut timestamp = 
-      i64::of_float (unix::gettimeofday () * 1000.)
-    if timestamp != *last_timestamp { {
-      last_timestamp = timestamp;
-      counter = 0
-    };
-    counter += 1;
-    let mut current = 
-      i64::add (i64::shift_left timestamp 12) (i64::of_int *counter)
-    let mut value = if descending { i64::lognot current } else { current;
-    let mut time = 
-      String::init 12 (|i|
-          let mut byte_index = i / 2;
-          let mut byte = 
-            i64::to_int
-              (i64::logand
-                 (i64::shift_right_logical value (40 - (8 * byte_index)))
-                 0xffL)
-          let mut nibble = if i % 2 = 0 { byte >> 4 } else { byte & 0xf;
-          "0123456789abcdef"[nibble])
-    let mut random = 
-      String::init 14 (|_| chars[random::i64 62])
-    time + random
-  }}}}
-  pub fn ascending() { create /*~*/descending: false }
-  pub fn descending() { create /*~*/descending: true }
+    pub fn create(descending: bool) -> String {
+        let timestamp = (super::unix::gettimeofday() * 1000.0) as i64;
+        let counter = {
+            let mut last = LAST_TIMESTAMP.lock();
+            let mut count = COUNTER.lock();
+            if timestamp != *last {
+                *last = timestamp;
+                *count = 0;
+            }
+            *count += 1;
+            *count
+        };
+        let current = (timestamp << 12) + counter;
+        let value = if descending { !current } else { current };
+        let mut time = String::new();
+        for i in 0..12i64 {
+            let byte_index = i / 2;
+            let byte = ((value >> (40 - 8 * byte_index)) & 0xff) as usize;
+            let nibble = if i % 2 == 0 { byte >> 4 } else { byte & 0xf };
+            time.push(b"0123456789abcdef"[nibble] as char);
+        }
+        let mut random = String::new();
+        for _ in 0..14 {
+            random.push(CHARS.as_bytes()[random_index()] as char);
+        }
+        format!("{}{}", time, random)
+    }
 
-
-
+    pub fn ascending() -> String { create(false) }
+    pub fn descending() -> String { create(true) }
 }
-pub fn init() {
-    random::self_init ()
 
-/* Session.Message.ID: "msg_" ^ ascending() */
+// Session.Message.ID: "msg_" ^ ascending()
+pub fn create_id() -> String { format!("msg_{}", identifier::ascending()) }
 
+// Session.ID: "ses_" ^ descending()
+pub fn create_session_id() -> String {
+    format!("ses_{}", identifier::descending())
 }
-pub fn create_id() {
-    "msg_" + identifier::ascending ()
 
-/* Session.ID: "ses_" ^ descending() */
-
-}
-pub fn create_session_id() {
-    "ses_" + identifier::descending ()
-
-
-}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Json {
     Null,
     Bool(bool),
@@ -77,595 +313,463 @@ pub enum Json {
     String(String),
     Array(Vec<Json>),
     Object(Vec<(String, Json)>),
-    
-    /* Model.Ref */
-
 }
-pub struct ModelRef { pub id: String, pub providerID: String, pub variant: Option<String> }
-    
-pub fn parse_model_ref(input: RtAny) {
-  match String::index_opt input b'/' {
-  None | Some(0) => return Err(String::from ("Invalid model reference: " + input)
-  Some(provider_end) => 
-      let mut providerID = String::sub input 0 provider_end;
-      let mut rest = 
-        String::sub input (provider_end + 1)
-          (String::length input - provider_end - 1)
-      let id = |__arg0, variant| {  };
-        match String::index_opt rest b'#' {
-        None => (rest, None)
-        Some(i) => 
-            ( String::sub rest 0 i,
-              Some (String::sub rest (i + 1) (String::length rest - i - 1)) )
-      if
-        id = "" || String::contains providerID b'#'
-        || (match variant {
-            Some(v) => v = "" || String::contains v b'#'
-            None => false)
-      { return Err(String::from ("Invalid model reference: " + input);
-      { id; providerID; variant }
 
+// Model.Ref
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ModelRef {
+    pub id: String,
+    pub providerID: String,
+    pub variant: Option<String>,
+}
 
+pub fn parse_model_ref(input: &str) -> ModelRef {
+    let provider_end = match string::index_opt(input, b'/') {
+        None => panic!("Invalid model reference: {}", input),
+        Some(0) => panic!("Invalid model reference: {}", input),
+        Some(i) => i,
+    };
+    let providerID = string::sub(input, 0, provider_end);
+    let rest = string::sub(input, provider_end + 1,
+        string::length(input) - provider_end - 1);
+    let (id, variant) = match string::index_opt(&rest, b'#') {
+        None => (rest.clone(), None),
+        Some(i) => (string::sub(&rest, 0, i),
+            Some(string::sub(&rest, i + 1, string::length(&rest) - i - 1))),
+    };
+    if id == "" || string::contains(&providerID, b'#')
+        || match &variant {
+            Some(v) => v == "" || string::contains(v, b'#'),
+            None => false,
+        } {
+        panic!("Invalid model reference: {}", input);
+    }
+    ModelRef { id, providerID, variant }
+}
 
-}}}}}
-pub fn model_ref_to_string(ref_: RtAny) {
-  ref.providerID + "/" + ref.id
-  + (match ref.variant { None -> "" | Some(v) -> "#" + v)
+pub fn model_ref_to_string(ref_: &ModelRef) -> String {
+    format!("{}/{}{}", ref_.providerID, ref_.id,
+        match &ref_.variant { None => String::new(), Some(v) => format!("#{}", v) })
+}
 
-/* SessionError.Error */
-
-
-}}
+// SessionError.Error
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
     pub type_: String,
     pub message: String,
     pub status: Option<i64>,
     pub retryAfterMs: Option<i64>,
     pub response_body: Option<String>,
-
-/* to-session-error.ts classification for errors that reach a
-   surface as a bare message string: the free-usage refusal
-   (429 FreeUsageLimitError, wording from runner_provider) is
-   provider.free-limit, which drives the FreeLimitNotice and
-   the Go upsell; everything else stays unknown. */
 }
-pub fn error_of_message(message: RtAny) {
-  let contains = |needle| {  };
-    let mut n = String::length message and m = String::length needle;
-    let go = |i| {  };
-      i + m <= n && (String::sub message i m = needle || go (i + 1))
-    go 0
-  let mut type_ = 
-    if
-      contains "FreeUsageLimitError"
-      || contains "Free usage limit reached"
-    { "provider.free-limit"
-    } else { "unknown"
-  { type_; message; status = None; retryAfterMs = None; response_body = None }
 
-/* to-session-error.ts legacyNames: a provider failure kind
-   (rate-limit, quota, auth, ...) becomes its session error type
-   (provider.rate-limit, ...) at every surface that records or
-   reports it; already-normalized types pass through. */
+// to-session-error.ts classification for errors that reach a
+// surface as a bare message string: the free-usage refusal
+// (429 FreeUsageLimitError, wording from runner_provider) is
+// provider.free-limit, which drives the FreeLimitNotice and
+// the Go upsell; everything else stays unknown.
+pub fn error_of_message(message: &str) -> Error {
+    let type_ = if message.contains("FreeUsageLimitError")
+            || message.contains("Free usage limit reached") {
+        "provider.free-limit"
+    } else {
+        "unknown"
+    }.to_string();
+    Error { type_, message: message.to_string(), status: None,
+        retryAfterMs: None, response_body: None }
+}
 
+// to-session-error.ts legacyNames: a provider failure kind
+// (rate-limit, quota, auth, ...) becomes its session error type
+// (provider.rate-limit, ...) at every surface that records or
+// reports it; already-normalized types pass through.
+pub fn normalize_error(error: Error) -> Error {
+    let starts = |prefix: &str| string::starts_with(prefix, &error.type_);
+    if starts("provider.") || starts("compaction.") || starts("tool.")
+        || ["unknown", "aborted", "output-limit"].contains(&error.type_.as_str()) {
+        return error;
+    }
+    let type_ = match error.type_.as_str() {
+        "rate-limit" => "provider.rate-limit".to_string(),
+        "quota" => "provider.quota".to_string(),
+        "context-overflow" | "payload-too-large" | "media-limit"
+        | "invalid-reasoning" | "invalid-request" =>
+            "provider.invalid-request".to_string(),
+        "auth" => "provider.auth".to_string(),
+        "content-policy" | "content-filter" =>
+            "provider.content-filter".to_string(),
+        "internal" => "provider.internal".to_string(),
+        "unknown-provider" => "provider.unknown".to_string(),
+        "invalid-output" | "incomplete-stream" =>
+            "provider.invalid-output".to_string(),
+        "timeout" | "network" => "provider.transport".to_string(),
+        "unsupported" => "provider.unsupported-operation".to_string(),
+        "provider-configuration" => "unknown".to_string(),
+        other => format!("provider.{}", other),
+    };
+    Error { type_, ..error }
+}
 
-}}
-pub fn normalize_error(error: Error, __arg1: RtAny /*RT-TODO: pattern :*/, error: RtAny) {
-  let starts = |prefix| {  };
-    String::length error.type_ >= String::length prefix
-    && String::sub error.type_ 0 (String::length prefix) = prefix
-  if
-    starts "provider." || starts "compaction." || starts "tool."
-    || list::mem error.type_ [ "unknown"; "aborted"; "output-limit" ]
-  { error
-  } else {
-    let mut type_ = 
-      match error.type_ {
-      "rate-limit" => "provider.rate-limit"
-      "quota" => "provider.quota"
-      "context-overflow" | "payload-too-large" | "media-limit"
-      "invalid-reasoning" | "invalid-request" => 
-          "provider.invalid-request"
-      "auth" => "provider.auth"
-      "content-policy" | "content-filter" => "provider.content-filter"
-      "internal" => "provider.internal"
-      "unknown-provider" => "provider.unknown"
-      "invalid-output" | "incomplete-stream" => 
-          "provider.invalid-output"
-      "timeout" | "network" => "provider.transport"
-      "unsupported" => "provider.unsupported-operation"
-      "provider-configuration" => "unknown"
-      other => "provider." + other
-    { error { // RT-TODO: with type_ }
-
-/* TokenUsage.Info */
-
-
-}}}}}
+// TokenUsage.Info
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Tokens {
     pub input: f64,
     pub output: f64,
     pub reasoning: f64,
     pub cache_read: f64,
     pub cache_write: f64,
-
-/* Tool.Content */
 }
+
+// Tool.Content
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ToolContent {
     ToolText { text: String },
     ToolFile { uri: String, mime: String, name: Option<String> },
-    
-    /* Session.Message.ToolState, tagged by status */
-
 }
+
+// Session.Message.ToolState, tagged by status
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ToolState {
     Streaming { input: String },
-    Running {
-    input: Vec<(String , Json)>,
-    metadata: Vec<(String , Json)>,
-    data: Option<Json>,
-
-    },
-  Completed {
-      input: Vec<(String , Json)>,
-      content: Vec<ToolContent>,
-      metadata: Option<Vec<(String , Json)>>,
-    },
-  Error {
-      input: Vec<(String , Json)>,
-      error: Error,
-      content: Option<Vec<ToolContent>>,
-      metadata: Option<Vec<(String , Json)>>,
-    }
-
-
+    Running { input: Vec<(String, Json)>, metadata: Vec<(String, Json)>,
+        data: Option<Json> },
+    Completed { input: Vec<(String, Json)>, content: Vec<ToolContent>,
+        metadata: Option<Vec<(String, Json)>> },
+    Error { input: Vec<(String, Json)>, error: Error,
+        content: Option<Vec<ToolContent>>,
+        metadata: Option<Vec<(String, Json)>> },
 }
-pub fn tool_state_status() {
-    function
-  Streaming _ => "streaming"
-  Running _ => "running"
-  Completed _ => "completed"
-  Error _ => "error"
 
-/* Session.Message.AssistantContent, tagged by type.
-   This is the current-contract equivalent of message parts. */
-
+pub fn tool_state_status(state: &ToolState) -> String {
+    match state {
+        ToolState::Streaming { .. } => "streaming",
+        ToolState::Running { .. } => "running",
+        ToolState::Completed { .. } => "completed",
+        ToolState::Error { .. } => "error",
+    }.to_string()
 }
+
+// Session.Message.AssistantContent, tagged by type.
+// This is the current-contract equivalent of message parts.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum AssistantContent {
     Text { text: String, native: Option<Vec<(String, Json)>> },
-    Reasoning {
-    text: String,
-    native: Option<Vec<(String , Json)>>,
-    time_created: Option<i64>,
-    time_completed: Option<i64>,
-
-  /* Canonical compaction part (ai schema/messages.ts): an
-     encrypted checkpoint (Responses) or a summary text
-     (Anthropic), replayed only to its originating provider/API.
-     It appears in native compaction windows, not in ordinary
-     session replies. */
-    },
-  Compaction_part {
-      provider: String,
-      id: Option<String>,
-      encrypted: Option<String>,
-      text: Option<String>,
-    },
-  Tool {
-      id: String,
-      name: String,
-      executed: Option<bool>,
-      native: Option<Vec<(String , Json)>>,
-      state: ToolState,
-      time_created: i64,
-      time_ran: Option<i64>,
-      time_completed: Option<i64>,
-    }
-
-
+    Reasoning { text: String, native: Option<Vec<(String, Json)>>,
+        time_created: Option<i64>, time_completed: Option<i64> },
+    // Canonical compaction part (ai schema/messages.ts): an
+    // encrypted checkpoint (Responses) or a summary text
+    // (Anthropic), replayed only to its originating provider/API.
+    Compaction_part { provider: String, id: Option<String>,
+        encrypted: Option<String>, text: Option<String> },
+    Tool { id: String, name: String, executed: Option<bool>,
+        native: Option<Vec<(String, Json)>>, state: ToolState,
+        time_created: i64, time_ran: Option<i64>,
+        time_completed: Option<i64> },
 }
-pub fn assistant_content_type() {
-    function
-  Text _ => "text"
-  Reasoning _ => "reasoning"
-  Compaction_part _ => "compaction"
-  Tool _ => "tool"
 
-
+pub fn assistant_content_type(content: &AssistantContent) -> String {
+    match content {
+        AssistantContent::Text { .. } => "text",
+        AssistantContent::Reasoning { .. } => "reasoning",
+        AssistantContent::Compaction_part { .. } => "compaction",
+        AssistantContent::Tool { .. } => "tool",
+    }.to_string()
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Base {
     pub id: String,
-    pub metadata: Option<Vec<(String , Json)>>,
+    pub metadata: Option<Vec<(String, Json)>>,
     pub time_created: i64,
-    /* Top-level fields this build does not know, carried verbatim
-     from a stored row (a newer/older writer's fields). The
-     original fork projection copies row.data raw, so they
-     survive a fork; a typed decode/encode round trip here used
-     to drop them on every history rewrite (fork copy,
-     compaction/assistant update, save_session cache miss),
-     losing content the row still held. Nested unknown fields
-     are preserved at the sqlite rewrite layer
-     (Sqlite_store.merge_unknown). */
-    pub extra: Vec<(String , Json)>,
-
+    // Top-level fields this build does not know, carried verbatim
+    // from a stored row (a newer/older writer's fields).
+    pub extra: Vec<(String, Json)>,
 }
-pub fn now_ms() {
-    i64::of_float (unix::gettimeofday () * 1000.)
 
+pub fn now_ms() -> i64 { (unix::gettimeofday() * 1000.0) as i64 }
 
+pub fn base(id: Option<String>, metadata: Option<Vec<(String, Json)>>,
+        time_created: Option<i64>, extra: Option<Vec<(String, Json)>>) -> Base {
+    Base {
+        id: id.unwrap_or_else(create_id),
+        metadata,
+        time_created: time_created.unwrap_or_else(now_ms),
+        extra: extra.unwrap_or_default(),
+    }
 }
-pub fn base(id: Option<RtAny>, metadata: Option<RtAny>, time_created: Option<RtAny>, extra: Option<RtAny>) {
-    // RT-TODO: signature spill: ?(extra = []) () =
-  {
-    id = option::value id /*~*/default: (create_id ());
-    metadata;
-    time_created = option::value time_created /*~*/default: (now_ms ());
-    extra;
-  }
 
-/* publish-stream-event.ts failUnsettledTools: a tool call left
-   streaming/running when the step settles (interrupt, provider
-   failure) fails with the aborted error, so history always
-   carries a tool output for every call -- otherwise the next
-   request is rejected ("No tool output found for function
-   call ..."). */
-
+// publish-stream-event.ts failUnsettledTools: a tool call left
+// streaming/running when the step settles (interrupt, provider
+// failure) fails with the aborted error, so history always
+// carries a tool output for every call.
+pub fn tools_interrupted_error() -> Error {
+    Error { type_: "aborted".into(),
+        message: "Tool execution interrupted".into(),
+        status: None, retryAfterMs: None, response_body: None }
 }
-pub fn tools_interrupted_error(__arg0: RtAny /*RT-TODO: pattern :*/, error: RtAny) {
-  {
-    type_ = "aborted";
-    message = "Tool execution interrupted";
-    status = None;
-    retryAfterMs = None; response_body = None;
-  }
 
-
+pub fn fail_unsettled_tools(content: Vec<AssistantContent>)
+        -> Vec<AssistantContent> {
+    content.into_iter().map(|item| match item {
+        AssistantContent::Tool { id, name, executed, native,
+                state: ToolState::Streaming { .. }, time_created, time_ran, .. } =>
+            AssistantContent::Tool { id, name, executed, native,
+                state: ToolState::Error { input: vec![],
+                    error: tools_interrupted_error(),
+                    content: None, metadata: None },
+                time_created, time_ran, time_completed: Some(now_ms()) },
+        AssistantContent::Tool { id, name, executed, native,
+                state: ToolState::Running { input, metadata, .. },
+                time_created, time_ran, .. } =>
+            AssistantContent::Tool { id, name, executed, native,
+                state: ToolState::Error { input,
+                    error: tools_interrupted_error(), content: None,
+                    metadata: if metadata.is_empty() { None } else { Some(metadata) } },
+                time_created, time_ran, time_completed: Some(now_ms()) },
+        other => other,
+    }).collect()
 }
-pub fn fail_unsettled_tools(content: RtAny) {
-  list::map
-    (match __arg { // RT-TODO: function
-      Tool ({ state = Streaming _; _ } as tool) => 
-          Tool
-            {
-              tool { // RT-TODO: with
-              state =
-                Error
-                  {
-                    input = [];
-                    error = tools_interrupted_error;
-                    content = None;
-                    metadata = None;
-                  };
-              time_completed = Some (now_ms ());
-            },
-      Tool ({ state = Running { input; metadata; _ }; _ } as tool) => 
-          Tool
-            {
-              tool { // RT-TODO: with
-              state =
-                Error
-                  {
-                    input;
-                    error = tools_interrupted_error;
-                    content = None;
-                    metadata =
-                      (if metadata = [] { None } else { Some(metadata));
-                  };
-              time_completed = Some (now_ms ());
-            }
-      other => other)
-    content
 
-/* Location.Ref (schema/src/location.ts) */
+// Location.Ref (schema/src/location.ts)
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct LocationRef {
+    pub directory: String,
+    pub workspaceID: Option<String>,
+}
 
-
-}}}}}
-pub struct LocationRef { pub directory: String, pub workspaceID: Option<String>  }
-    
-    /* Shell.Output (schema/src/shell.ts) */
+// Shell.Output (schema/src/shell.ts)
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ShellOutput {
     pub output: String,
     pub cursor: i64,
     pub size: i64,
     pub truncated: bool,
-
-/* Session.Message.Info variants (session-message.ts). */
 }
+
+// Session.Message.Info variants (session-message.ts).
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum CompactionStatus {
     Compaction_running { summary: String },
-    Compaction_completed {
-    model: Option<ModelRef>,
-    credentialID: Option<String>,
-    native_messages: Option<Vec<Json>>,
-    /* Native record keys other than [messages], preserved so an
-         export/import round trip keeps the whole native record. */
-    native_extra: Vec<(String , Json)>,
-    summary: String,
-    cost: Option<f64>,
-    tokens: Option<Tokens>,
-
-    },
-  Compaction_failed {
-      error: Error,
-      cost: Option<f64>,
-      tokens: Option<Tokens>,
-    }
-/* Session.Message.Assistant snapshot / retry (session-message.ts) */
-
+    Compaction_completed { model: Option<ModelRef>,
+        credentialID: Option<String>, native_messages: Option<Vec<Json>>,
+        native_extra: Vec<(String, Json)>, summary: String,
+        cost: Option<f64>, tokens: Option<Tokens> },
+    Compaction_failed { error: Error, cost: Option<f64>,
+        tokens: Option<Tokens> },
 }
+
+// Session.Message.Assistant snapshot / retry (session-message.ts)
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AssistantSnapshot {
     pub start: Option<String>,
     pub end_: Option<String>,
     pub files: Option<Vec<String>>,
-
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AssistantRetry {
-     pub attempt: i64, pub at: i64, pub error: Error }
-    
+    pub attempt: i64,
+    pub at: i64,
+    pub error: Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum T {
-    User {
-    base: Base,
-    text: String,
-    files: Option<Vec<Json>>,
-    agents: Option<Vec<Json>>,
-    skills: Option<Vec<Json>>,
+    User { base: Base, text: String, files: Option<Vec<Json>>,
+        agents: Option<Vec<Json>>, skills: Option<Vec<Json>> },
+    Assistant { base: Base, agent: String, model: ModelRef,
+        credentialID: Option<String>, content: Vec<AssistantContent>,
+        snapshot: Option<AssistantSnapshot>, finish: Option<String>,
+        rawFinish: Option<String>,
+        native: Option<Vec<(String, Json)>>, cost: Option<f64>,
+        tokens: Option<Tokens>, error: Option<Error>,
+        retry: Option<AssistantRetry>, time_first_token: Option<i64>,
+        time_streamed: Option<i64>, time_completed: Option<i64> },
+    System { base: Base, text: String, description: Option<String> },
+    Synthetic { base: Base, text: String, description: Option<String> },
+    AgentSelected { base: Base, agent: String, previous: Option<String> },
+    ModelSelected { base: Base, model: ModelRef,
+        previous: Option<ModelRef> },
+    Idle { base: Base, outcome: String, error: Option<Error> },
+    Compaction { base: Base, reason: String, status: CompactionStatus },
+    LocationSwitched { base: Base, location: LocationRef,
+        projectID: Option<String>, subpath: Option<String>,
+        previous: Option<(LocationRef, Option<String>, Option<String>)> },
+    Skill { base: Base, skill: String, name: String, text: String },
+    Shell { base: Base, shellID: String, command: String, status: String,
+        exit: Option<f64>, output: Option<ShellOutput>,
+        time_completed: Option<i64> },
+}
 
-    },
-  Assistant {
-      base: Base,
-      agent: String,
-      model: ModelRef,
-      credentialID: Option<String>,
-      content: Vec<AssistantContent>,
-      snapshot: Option<AssistantSnapshot>,
-      finish: Option<String>,
-      rawFinish: Option<String>,
-      native: Option<Vec<(String , Json)>>,
-      cost: Option<f64>,
-      tokens: Option<Tokens>,
-      error: Option<Error>,
-      retry: Option<AssistantRetry>,
-      time_first_token: Option<i64>,
-      time_streamed: Option<i64>,
-      time_completed: Option<i64>,
-    },
-  System { base: Base, text: String, description: Option<String> },
-  Synthetic { base: Base, text: String, description: Option<String> },
-  AgentSelected {
-      base: Base,
-      agent: String,
-      previous: Option<String>,
-    },
-  ModelSelected {
-      base: Base,
-      model: ModelRef,
-      previous: Option<ModelRef>,
-    },
-  Idle { base: Base, outcome: String, error: Option<Error> },
-  Compaction {
-      base: Base,
-      reason: String, /* auto | manual */
-      status: CompactionStatus,
-    },
-  LocationSwitched {
-      base: Base,
-      location: LocationRef,
-      projectID: Option<String>,
-      subpath: Option<String>,
-      previous: Option<(LocationRef , Option<String> , Option<String>)>,
-        /* previous location, projectID, subpath */
-    },
-  Skill { base: Base, skill: String, name: String, text: String },
-  Shell {
-      base: Base,
-      shellID: String,
-      command: String,
-      status: String, /* running | exited | timeout | killed */
-      exit: Option<f64>,
-      output: Option<ShellOutput>,
-      time_completed: Option<i64>,
+pub fn type_name(message: &T) -> String {
+    match message {
+        T::User { .. } => "user",
+        T::Assistant { .. } => "assistant",
+        T::System { .. } => "system",
+        T::Synthetic { .. } => "synthetic",
+        T::AgentSelected { .. } => "agent-switched",
+        T::ModelSelected { .. } => "model-switched",
+        T::Idle { .. } => "idle",
+        T::Compaction { .. } => "compaction",
+        T::LocationSwitched { .. } => "location-switched",
+        T::Skill { .. } => "skill",
+        T::Shell { .. } => "shell",
+    }.to_string()
+}
+
+pub fn base_of(message: &T) -> Base {
+    match message {
+        T::User { base, .. } | T::Assistant { base, .. }
+        | T::System { base, .. } | T::Synthetic { base, .. }
+        | T::AgentSelected { base, .. } | T::ModelSelected { base, .. }
+        | T::Idle { base, .. } | T::Compaction { base, .. }
+        | T::LocationSwitched { base, .. } | T::Skill { base, .. }
+        | T::Shell { base, .. } => base.clone(),
     }
-
-
 }
-pub fn type_name() {
-    function
-  User _ => "user"
-  Assistant _ => "assistant"
-  System _ => "system"
-  Synthetic _ => "synthetic"
-  AgentSelected _ => "agent-switched"
-  ModelSelected _ => "model-switched"
-  Idle _ => "idle"
-  Compaction _ => "compaction"
-  LocationSwitched _ => "location-switched"
-  Skill _ => "skill"
-  Shell _ => "shell"
 
+pub fn id(message: &T) -> String { base_of(message).id }
 
+pub fn time_created(message: &T) -> i64 { base_of(message).time_created }
+
+pub fn user(id: Option<String>, metadata: Option<Vec<(String, Json)>>,
+        files: Option<Vec<Json>>, agents: Option<Vec<Json>>,
+        skills: Option<Vec<Json>>, time_created: Option<i64>,
+        text: String) -> T {
+    T::User { base: base(id, metadata, time_created, None),
+        text, files, agents, skills }
 }
-pub fn base_of() {
-    function
-  User m => m.base
-  Assistant m => m.base
-  System m => m.base
-  Synthetic m => m.base
-  AgentSelected m => m.base
-  ModelSelected m => m.base
-  Idle m => m.base
-  Compaction m => m.base
-  LocationSwitched m => m.base
-  Skill m => m.base
-  Shell m => m.base
 
-
+pub fn model_selected(previous: Option<ModelRef>, model: ModelRef) -> T {
+    T::ModelSelected { base: base(None, None, None, None), model, previous }
 }
-pub fn id(message: RtAny) {
-    (base_of message).id
 
-
+pub fn system(metadata: Option<Vec<(String, Json)>>,
+        description: Option<String>, text: String) -> T {
+    T::System { base: base(None, metadata, None, None), text, description }
 }
-pub fn time_created(message: RtAny) {
-    (base_of message).time_created
 
-
+pub fn synthetic(metadata: Option<Vec<(String, Json)>>,
+        description: Option<String>, text: String) -> T {
+    T::Synthetic { base: base(None, metadata, None, None), text, description }
 }
-pub fn user(id: Option<RtAny>, metadata: Option<RtAny>, files: Option<RtAny>, agents: Option<RtAny>, skills: Option<RtAny>, time_created: Option<RtAny>, text: RtAny) {
-  User { base = base ?id ?metadata ?time_created (); text; files; agents; skills }
 
-
+pub fn assistant(id: Option<String>, metadata: Option<Vec<(String, Json)>>,
+        credentialID: Option<String>, snapshot: Option<AssistantSnapshot>,
+        finish: Option<String>, rawFinish: Option<String>,
+        native: Option<Vec<(String, Json)>>, cost: Option<f64>,
+        tokens: Option<Tokens>, error: Option<Error>,
+        retry: Option<AssistantRetry>, time_created: Option<i64>,
+        time_first_token: Option<i64>, time_streamed: Option<i64>,
+        time_completed: Option<i64>, agent: String, model: ModelRef,
+        content: Vec<AssistantContent>) -> T {
+    T::Assistant { base: base(id, metadata, time_created, None), agent, model,
+        credentialID, content, snapshot, finish, rawFinish, native, cost,
+        tokens, error, retry, time_first_token, time_streamed, time_completed }
 }
-pub fn model_selected(previous: Option<RtAny>, model: RtAny) {
-  ModelSelected { base = base (); model; previous }
 
-
+pub fn assistant_text(metadata: Option<Vec<(String, Json)>>,
+        credentialID: Option<String>, finish: Option<String>,
+        cost: Option<f64>, tokens: Option<Tokens>,
+        time_completed: Option<i64>, agent: String, model: ModelRef,
+        text: String) -> T {
+    assistant(None, metadata, credentialID, None, finish, None, None, cost,
+        tokens, None, None, None, None, None, time_completed, agent, model,
+        vec![AssistantContent::Text { text, native: None }])
 }
-pub fn system(metadata: Option<RtAny>, description: Option<RtAny>, text: RtAny) {
-  System { base = base ?metadata (); text; description }
 
-
+pub fn idle(metadata: Option<Vec<(String, Json)>>, error: Option<Error>,
+        outcome: String) -> T {
+    T::Idle { base: base(None, metadata, None, None), outcome, error }
 }
-pub fn synthetic(metadata: Option<RtAny>, description: Option<RtAny>, text: RtAny) {
-  Synthetic { base = base ?metadata (); text; description }
 
-
+pub fn location_switched(metadata: Option<Vec<(String, Json)>>,
+        projectID: Option<String>, subpath: Option<String>,
+        previous: Option<(LocationRef, Option<String>, Option<String>)>,
+        location: LocationRef) -> T {
+    T::LocationSwitched { base: base(None, metadata, None, None),
+        location, projectID, subpath, previous }
 }
-pub fn assistant(id: Option<RtAny>, metadata: Option<RtAny>, credentialID: Option<RtAny>, snapshot: Option<RtAny>, finish: Option<RtAny>, rawFinish: Option<RtAny>, native: Option<RtAny>, cost: Option<RtAny>, tokens: Option<RtAny>, error: Option<RtAny>, retry: Option<RtAny>, time_created: Option<RtAny>, time_first_token: Option<RtAny>, time_streamed: Option<RtAny>, time_completed: Option<RtAny>, agent: RtAny, model: RtAny, content: RtAny) {
-  Assistant
-    {
-      base = base ?id ?metadata ?time_created ();
-      agent;
-      model;
-      credentialID;
-      content;
-      snapshot;
-      finish;
-      rawFinish;
-      native;
-      cost;
-      tokens;
-      error;
-      retry;
-      time_first_token;
-      time_streamed;
-      time_completed;
+
+pub fn skill(metadata: Option<Vec<(String, Json)>>, skill: String,
+        name: String, text: String) -> T {
+    T::Skill { base: base(None, metadata, None, None), skill, name, text }
+}
+
+pub fn shell(id: Option<String>, metadata: Option<Vec<(String, Json)>>,
+        exit: Option<f64>, output: Option<ShellOutput>,
+        time_completed: Option<i64>, time_created: Option<i64>,
+        shellID: String, command: String, status: String) -> T {
+    T::Shell { base: base(id, metadata, time_created, None), shellID, command,
+        status, exit, output, time_completed }
+}
+
+// Display/search text: user/system/synthetic text, or the assistant
+// text content joined in order. Reasoning and tool content excluded,
+// matching the original search index reading assistant text.
+pub fn text_of(message: &T) -> String {
+    match message {
+        T::User { text, .. } => text.clone(),
+        T::System { text, .. } => text.clone(),
+        T::Synthetic { text, .. } => text.clone(),
+        T::Assistant { content, .. } => content.iter().filter_map(|item| {
+            match item {
+                AssistantContent::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            }
+        }).collect::<Vec<_>>().join(""),
+        T::Skill { text, .. } => text.clone(),
+        _ => String::new(),
     }
-
-
 }
-pub fn assistant_text(metadata: Option<RtAny>, credentialID: Option<RtAny>, finish: Option<RtAny>, cost: Option<RtAny>, tokens: Option<RtAny>, time_completed: Option<RtAny>, agent: RtAny, model: RtAny, text: RtAny) {
-  assistant ?metadata ?credentialID ?finish ?cost ?tokens ?time_completed
-    agent model [ Text { text; native = None } ]
 
-
-}
-pub fn idle(metadata: Option<RtAny>, error: Option<RtAny>, outcome: RtAny) {
-  Idle { base = base ?metadata (); outcome; error }
-
-
-}
-pub fn location_switched(metadata: Option<RtAny>, projectID: Option<RtAny>, subpath: Option<RtAny>, previous: Option<RtAny>, location: RtAny) {
-  LocationSwitched
-    { base = base ?metadata (); location; projectID; subpath; previous }
-
-
-}
-pub fn skill(metadata: Option<RtAny>, skill: RtAny, name: RtAny, text: RtAny) {
-  Skill { base = base ?metadata (); skill; name; text }
-
-
-}
-pub fn shell(id: Option<RtAny>, metadata: Option<RtAny>, exit: Option<RtAny>, output: Option<RtAny>, time_completed: Option<RtAny>, time_created: Option<RtAny>, shellID: RtAny, command: RtAny, status: RtAny) {
-  Shell
-    {
-      base = base ?id ?metadata ?time_created ();
-      shellID;
-      command;
-      status;
-      exit;
-      output;
-      time_completed;
+// to-llm-message.ts user-role text for the notice variants:
+// location-switched, skill, and shell (background shell results
+// enter context through their completion inbox item instead).
+pub fn llm_user_text(message: &T) -> Option<String> {
+    match message {
+        T::LocationSwitched { location, .. } => Some(format!(
+            "The working directory has been changed to {}.", location.directory)),
+        T::Skill { text, .. } => Some(text.clone()),
+        T::Shell { base, command, output, .. } => {
+            let background = match &base.metadata {
+                Some(fields) => fields.iter().any(|(k, v)|
+                    k == "background" && *v == Json::Bool(true)),
+                None => false,
+            };
+            if background { None } else {
+                Some(format!("The following shell command was executed by the user:\n\nCommand:\n{}\n\nOutput:\n{}",
+                    command,
+                    output.as_ref().map(|o| o.output.clone()).unwrap_or_default()))
+            }
+        }
+        _ => None,
     }
-
-/* Display/search text: user/system/synthetic text, or the assistant
-   text content joined in order. Reasoning and tool content excluded,
-   matching the original search index reading assistant text. */
-
 }
-pub fn text_of() {
-    function
-  User m => m.text
-  System m => m.text
-  Synthetic m => m.text
-  Assistant m => 
-      m.content
-      /*RT-TODO: pipe |>*/ list::filter_map (match __arg { // RT-TODO: function
-           Text t => Some(t).text
-           Reasoning _ | Compaction_part _ | Tool _ => None)
-      /*RT-TODO: pipe |>*/ String::concat ""
-  Skill m => m.text
-  AgentSelected _ | ModelSelected _ | Idle _ | Compaction _
-  LocationSwitched _ | Shell _ => 
-      ""
 
-/* to-llm-message.ts user-role text for the notice variants:
-   location-switched, skill, and shell (background shell results
-   enter context through their completion inbox item instead). */
-
-
-}}
-pub fn llm_user_text() {
-    function
-  LocationSwitched { location; _ } => 
-      Some
-        ("The working directory has been changed to " + location.directory
-       + ".")
-  Skill { text; _ } => Some(text)
-  Shell { base; command; output; _ } => 
-      let mut background = 
-        match base.metadata {
-        Some(fields) => 
-            list::assoc_opt "background" fields = Some (Bool true)
-        None => false
-      if background { None
-      } else {
-        Some
-          ("The following shell command was executed by the user:\n\n\
-            Command:\n" ^ command ^ "\n\nOutput:\n"
-          + (match output { Some(o) -> o.output | None -> ""))
-  User _ | Assistant _ | System _ | Synthetic _ | AgentSelected _
-  ModelSelected _ | Idle _ | Compaction _ => 
-      None
-
-/* session/title.ts truncate: at most 100 UTF-16 code units, else
-   head(value, 97) ^ "..." where head counts UTF-16 units and never
-   splits a code point (util/text-boundary.ts). */
-
-
-
-}}}}
-pub fn truncate_title(value: RtAny) {
-  let mut units = ref 0;
-  let mut cut = ref None;
-  let mut i = ref 0;
-  let mut n = String::length value;
-  while *i < n {
-    let mut byte = u8::code value[*i];
-    let len = |__arg0, width| {  };
-      if byte < 0x80 { (1, 1)
-      } else { if byte < 0xe0 { (2, 1)
-      } else { if byte < 0xf0 { (3, 1)
-      } else { (4, 2)
-    if *units + width > 97 && *cut = None { cut = Some *i;
-    units = *units + width;
-    i = *i + min len (n - *i)
-  };
-  if *units <= 100 { value
-  } else {
-    match *cut {
-    Some(index) => String::sub value 0 index + "..."
-    None => value + "..."
-
-
-
-}}}}}}}
+// session/title.ts truncate: at most 100 UTF-16 code units, else
+// head(value, 97) ^ "..." where head counts UTF-16 units and never
+// splits a code point (util/text-boundary.ts).
+pub fn truncate_title(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut units = 0i64;
+    let mut cut: Option<usize> = None;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        let (len, width) = if byte < 0x80 { (1, 1) }
+            else if byte < 0xe0 { (2, 1) }
+            else if byte < 0xf0 { (3, 1) }
+            else { (4, 2) };
+        if units + width > 97 && cut.is_none() { cut = Some(i); }
+        units += width;
+        i += min(len, bytes.len() - i);
+    }
+    if units <= 100 {
+        value.to_string()
+    } else {
+        match cut {
+            Some(index) => format!("{}...", &value[..index]),
+            None => format!("{}...", value),
+        }
+    }
+}

@@ -37,20 +37,22 @@ pub fn capabilities() -> Vec<&'static str> {
     ]
 }
 
+#[derive(Drop)]
 pub struct Harness {
-    pub capture: Box<dyn Fn() -> Json + Send + Sync>,
-    pub state: Box<dyn Fn() -> Json + Send + Sync>,
-    pub snapshot: Box<dyn Fn() -> Json + Send + Sync>,
-    pub matches: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    pub capture: Box<dyn Fn() -> Json + Send + Sync + Drop>,
+    pub state: Box<dyn Fn() -> Json + Send + Sync + Drop>,
+    pub snapshot: Box<dyn Fn() -> Json + Send + Sync + Drop>,
+    pub matches: Box<dyn Fn(&str) -> bool + Send + Sync + Drop>,
     // method + params -> resulting state, or the action error
     // message (actions.ts execute failures)
-    pub execute: Box<dyn Fn(&str, &Json) -> Result<Json, String> + Send + Sync>,
+    pub execute: Box<dyn Fn(&str, &Json) -> Result<Json, String> + Send + Sync + Drop>,
 }
 
 // OCaml type t. listen_fd was a Unix.file_descr; here the std
 // TcpListener. stopped was a mutable field shared with the
 // accept thread, hence AtomicBool; the record is shared as
 // Arc<DriveUi> with the accept/client threads.
+#[derive(Drop)]
 pub struct DriveUi {
     pub harness: Arc<Harness>,
     pub version: String,
@@ -178,7 +180,7 @@ pub fn dispatch(t: &DriveUi, send: &dyn Fn(&str), input: &str) {
             ),
         ])))
     };
-    match crate::json::parse(input) {
+    match crate::json::parse(input.to_string()) {
         Err(error) => fail(&None, &error.message),
         Ok(request) => {
             let id = crate::json::find("id", &request).cloned();
@@ -230,7 +232,7 @@ pub fn serve_client(t: Arc<DriveUi>, fd: TcpStream) {
         let fd = fd.try_clone().expect("clone client stream");
         let send_mutex = Arc::clone(&send_mutex);
         move |message: &str| {
-            let _guard = send_mutex.lock().unwrap();
+            let _guard = send_mutex.lock();
             // OCaml write errors raised out of dispatch; here the
             // send closure cannot fail, so a failed write is
             // dropped and the read loop sees the closed peer.
@@ -329,14 +331,14 @@ fn serve_client_inner(
                     fragment: &mut String|
      -> Result<(), ()> {
         match crate::websocket::feed(parser, data) {
-            crate::websocket::Feed::Frames(frames) => {
+            crate::websocket::FeedResult::Frames(frames) => {
                 for frame in &frames {
                     handle_frame(frame, fragment)?;
                 }
                 Ok(())
             }
-            crate::websocket::Feed::ProtocolError(_) => {
-                let _ = write_all(fd, &crate::websocket::close_frame(1002));
+            crate::websocket::FeedResult::Protocol_error(_) => {
+                let _ = write_all(fd, &crate::websocket::close_frame("", 1002));
                 Err(())
             }
         }

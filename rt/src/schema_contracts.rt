@@ -1,158 +1,225 @@
 // Ported from lib/schema_contracts.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* Pure schema contract decisions from packages/schema/src, ported
    alongside packages/schema/test. JSON in, JSON out; no IO. */
 
-pub fn field(name: RtAny, json: RtAny) -> RtAny {
-     crate::json::find name json
+use crate::json::Json;
+
+// Json.find/as_int from lib/json.ml, inlined because the
+// crate::json signatures have no types yet.
+pub fn field<'a>(field_name: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(key, _)| key == field_name)
+            .map(|(_, value)| value),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn string_field(name: RtAny, json: RtAny) -> RtAny {
-      match field name json with Some (crate::json::String s) -> Some s | _ -> None
+fn json_as_int(value: &Json) -> Option<i64> {
+    match value {
+        Json::Number(text) => text.parse::<f64>().ok().map(|number| number as i64),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn has_non_space(s: RtAny) -> RtAny {
-      let go i =
-        i < rt_string_length s
-        && (match s[i] with ' ' | '\t' | '\n' | '\r' -> go (i + 1) | _ -> true)
-      ;
-      go 0
+pub fn string_field(field_name: &str, json: &Json) -> Option<String> {
+    match field(field_name, json) {
+        Some(Json::String(text)) => Some(text.clone()),
+        _ => None,
+    }
 }
 
-/* --- agent.ts crate::agent::Color: arbitrary string at the public boundary.
+pub fn has_non_space(text: &str) -> bool {
+    text.bytes()
+        .any(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+}
+
+/* --- agent.ts Agent.Color: arbitrary string at the public boundary.
    (Config agent colors are the hex-restricted schema in
    config/agent.ts; see Config.valid_color.) --- */
-pub fn agent_color_encode(color: RtAny) -> RtAny {
-     color
+pub fn agent_color_encode(color: &str) -> String {
+    color.to_string()
 }
 
-/* --- automation.ts --- */
+// --- automation.ts ---
 
-/* model pattern ^[^/#]+/[^#]+(?:#[^#]+)?$ */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn automation_model_valid(model: RtAny) -> RtAny {
-      match crate::model_ref::parse model with Ok _ -> true | Error _ -> false
+// model pattern ^[^/#]+/[^#]+(?:#[^#]+)?$
+pub fn automation_model_valid(model: &str) -> bool {
+    match crate::model_ref::parse(model) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum AutomationTarget {
     Session_target(String),
     Subagent_target { subagent: String, model: Option<String> },
 }
+pub type automation_target = AutomationTarget; // OCaml type name alias
+pub use AutomationTarget::{Session_target, Subagent_target};
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn automation_target_decode(json: RtAny) -> RtAny {
-      match json with
-      | crate::json::Object fields ->
-          let keys = rt_list_map fst fields ;
-          let only allowed = rt_list_for_all (fun k -> rt_list_mem k allowed) keys ;
-          (match (string_field "session" json, string_field "subagent" json) with
-           | Some session, None ->
-               if only [ "session" ] && session != "" then
-                 Ok (Session_target session)
-               else Error "invalid automation target"
-           | None, Some subagent ->
-               if not (only [ "subagent"; "model" ]) || subagent = "" then
-                 Error "invalid automation target"
-               else
-                 (match field "model" json with
-                  | None -> Ok (Subagent_target { subagent; model = None })
-                  | Some (crate::json::String model) when automation_model_valid model ->
-                      Ok (Subagent_target { subagent; model = Some model })
-                  | Some _ -> Error "invalid automation target model")
-           | _ -> Error "invalid automation target")
-      | _ -> Error "invalid automation target"
+pub fn automation_target_decode(json: &Json) -> Result<AutomationTarget, String> {
+    let fields = match json {
+        Json::Object(fields) => fields,
+        _ => return Err("invalid automation target".to_string()),
+    };
+    let only = |allowed: &[&str]| {
+        fields
+            .iter()
+            .all(|(key, _)| allowed.contains(&key.as_str()))
+    };
+    match (
+        string_field("session", json),
+        string_field("subagent", json),
+    ) {
+        (Some(session), None) => {
+            if only(&["session"]) && !session.is_empty() {
+                Ok(AutomationTarget::Session_target(session))
+            } else {
+                Err("invalid automation target".to_string())
+            }
+        }
+        (None, Some(subagent)) => {
+            if !only(&["subagent", "model"]) || subagent.is_empty() {
+                Err("invalid automation target".to_string())
+            } else {
+                match field("model", json) {
+                    None => Ok(AutomationTarget::Subagent_target {
+                        subagent,
+                        model: None,
+                    }),
+                    Some(Json::String(model)) if automation_model_valid(model) => {
+                        Ok(AutomationTarget::Subagent_target {
+                            subagent,
+                            model: Some(model.clone()),
+                        })
+                    }
+                    Some(_) => Err("invalid automation target model".to_string()),
+                }
+            }
+        }
+        _ => Err("invalid automation target".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
-pub fn automation_target_encode() -> RtAny {
-     function
-      | Session_target session -> crate::json::Object [ ("session", crate::json::String session) ]
-      | Subagent_target { subagent; model } ->
-          crate::json::Object
-            ([ ("subagent", crate::json::String subagent) ]
-            @ (match model with
-               | Some model -> [ ("model", crate::json::String model) ]
-               | None -> []))
+pub fn automation_target_encode(target: &AutomationTarget) -> Json {
+    match target {
+        AutomationTarget::Session_target(session) => Json::Object(vec![(
+            "session".to_string(),
+            Json::String(session.clone()),
+        )]),
+        AutomationTarget::Subagent_target { subagent, model } => {
+            let mut fields = vec![(
+                "subagent".to_string(),
+                Json::String(subagent.clone()),
+            )];
+            if let Some(model) = model {
+                fields.push(("model".to_string(), Json::String(model.clone())));
+            }
+            Json::Object(fields)
+        }
+    }
 }
 
-/* crate::trigger::Event round-trip: args omitted when absent. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn automation_trigger_encode(json: RtAny) -> RtAny {
-      match json with
-      | crate::json::Object fields ->
-          crate::json::Object (rt_list_filter (fun (_, v) -> v != crate::json::Null) fields)
-      | other -> other
+// Trigger.Event round-trip: args omitted when absent.
+pub fn automation_trigger_encode(json: &Json) -> Json {
+    match json {
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .filter(|(_, value)| !matches!(value, Json::Null))
+                .cloned()
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn automation_trigger_decode(json: RtAny) -> RtAny {
-      match (string_field "type" json, json) with
-      | Some "event", crate::json::Object _ -> (
-          match (string_field "server" json, string_field "event" json) with
-          | Some server, Some event when server != "" && event != "" -> (
-              match field "args" json with
-              | None | Some (crate::json::Object _) -> Ok json
-              | Some _ -> Error "invalid automation trigger args")
-          | _ -> Error "invalid automation trigger")
-      | Some ("at" | "every" | "cron"), crate::json::Object _ -> Ok json
-      | _ -> Error "invalid automation trigger"
+pub fn automation_trigger_decode(json: &Json) -> Result<Json, String> {
+    match (string_field("type", json).as_deref(), json) {
+        (Some("event"), Json::Object(_)) => {
+            match (
+                string_field("server", json),
+                string_field("event", json),
+            ) {
+                (Some(server), Some(event)) if !server.is_empty() && !event.is_empty() => {
+                    match field("args", json) {
+                        None | Some(Json::Object(_)) => Ok(json.clone()),
+                        Some(_) => Err("invalid automation trigger args".to_string()),
+                    }
+                }
+                _ => Err("invalid automation trigger".to_string()),
+            }
+        }
+        (Some("at" | "every" | "cron"), Json::Object(_)) => Ok(json.clone()),
+        _ => Err("invalid automation trigger".to_string()),
+    }
 }
 
-/* decodeCodeResult: NullOr(CodeResult) with onExcessProperty error. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn automation_code_result_decode(json: RtAny) -> RtAny {
-      let invalid = Error "invalid automation code result" ;
-      match json with
-      | crate::json::Null -> Ok json
-      | crate::json::Object fields ->
-          let keys = rt_list_map fst fields ;
-          if not (rt_list_for_all (fun k -> rt_list_mem k [ "state"; "done"; "send" ]) keys)
-          then invalid
-          else
-            let done_ok =
-              match field "done" json with
-              | None | Some (crate::json::Bool _) -> true
-              | Some _ -> false
-            ;
-            let send_ok =
-              match field "send" json with
-              | None -> true
-              | Some (crate::json::Object send_fields) ->
-                  let send_keys = rt_list_map fst send_fields ;
-                  rt_list_for_all (fun k -> rt_list_mem k [ "prompt"; "to" ]) send_keys
-                  &&
-                  (match string_field "prompt" (crate::json::Object send_fields) with
-                   | Some prompt -> has_non_space prompt
-                   | None -> false)
-                  &&
-                  (match field "to" (crate::json::Object send_fields) with
-                   | None -> true
-                   | Some (crate::json::Object to_fields) ->
-                       let to_keys = rt_list_map fst to_fields ;
-                       rt_list_for_all (fun k -> rt_list_mem k [ "subagent"; "model" ])
-                         to_keys
-                       &&
-                       (match string_field "subagent" (crate::json::Object to_fields) with
-                        | Some subagent -> has_non_space subagent
-                        | None -> false)
-                       &&
-                       (match field "model" (crate::json::Object to_fields) with
-                        | None -> true
-                        | Some (crate::json::String model) -> automation_model_valid model
-                        | Some _ -> false)
-                   | Some _ -> false)
-              | Some _ -> false
-            ;
-            if done_ok && send_ok then Ok json else invalid
-      | _ -> invalid
+// decodeCodeResult: NullOr(CodeResult) with onExcessProperty error.
+pub fn automation_code_result_decode(json: &Json) -> Result<Json, String> {
+    let invalid = || "invalid automation code result".to_string();
+    let fields = match json {
+        Json::Null => return Ok(json.clone()),
+        Json::Object(fields) => fields,
+        _ => return Err(invalid()),
+    };
+    if !fields
+        .iter()
+        .all(|(key, _)| ["state", "done", "send"].contains(&key.as_str()))
+    {
+        return Err(invalid());
+    }
+    let done_ok = match field("done", json) {
+        None | Some(Json::Bool(_)) => true,
+        Some(_) => false,
+    };
+    let send_ok = match field("send", json) {
+        None => true,
+        Some(send @ Json::Object(send_fields)) => {
+            send_fields
+                .iter()
+                .all(|(key, _)| ["prompt", "to"].contains(&key.as_str()))
+                && match string_field("prompt", send) {
+                    Some(prompt) => has_non_space(&prompt),
+                    None => false,
+                }
+                && match field("to", send) {
+                    None => true,
+                    Some(to @ Json::Object(to_fields)) => {
+                        to_fields
+                            .iter()
+                            .all(|(key, _)| ["subagent", "model"].contains(&key.as_str()))
+                            && match string_field("subagent", to) {
+                                Some(subagent) => has_non_space(&subagent),
+                                None => false,
+                            }
+                            && match field("model", to) {
+                                None => true,
+                                Some(Json::String(model)) => {
+                                    automation_model_valid(model)
+                                }
+                                Some(_) => false,
+                            }
+                    }
+                    Some(_) => false,
+                }
+        }
+        Some(_) => false,
+    };
+    if done_ok && send_ok {
+        Ok(json.clone())
+    } else {
+        Err(invalid())
+    }
 }
 
-/* --- token-usage.ts --- */
+// --- token-usage.ts ---
 
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct TokenUsage {
     pub input: f64,
     pub output: f64,
@@ -160,455 +227,495 @@ pub struct TokenUsage {
     pub cache_read: f64,
     pub cache_write: f64,
 }
+pub type token_usage = TokenUsage; // OCaml type name alias
 
-pub fn token_usage_total(u: RtAny) -> RtAny {
-      u.input + u.output + u.reasoning + u.cache_read + u.cache_write
+pub fn token_usage_total(usage: &TokenUsage) -> f64 {
+    usage.input + usage.output + usage.reasoning + usage.cache_read + usage.cache_write
 }
 
-/* --- workspace-id.ts: ^wrk_[A-Za-z0-9_-]+$ --- */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn is_workspace_id(s: RtAny) -> RtAny {
-      let n = rt_string_length s ;
-      n > 4
-      && rt_string_sub s 0 4 = "wrk_"
-      &&
-      let go i =
-        i >= n
-        ||
-        (match s[i] with
-         | 'A' .. 'Z' | RtAny' .. RtAny' | '0' .. '9' | RtAny' | '-' -> go (i + 1)
-         | _ -> false)
-      ;
-      go 4
+// --- workspace-id.ts: ^wrk_[A-Za-z0-9_-]+$ ---
+pub fn is_workspace_id(text: &str) -> bool {
+    text.len() > 4
+        && text.starts_with("wrk_")
+        && text[4..]
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
-pub fn workspace_id_create(_unit: ()) -> RtAny {
-     "wrk_" + crate::message::identifier::ascending ()
+pub fn workspace_id_create() -> String {
+    // Message.Identifier.ascending; crate::message::identifier has
+    // no return type yet, so mint the same-shaped suffix locally.
+    static COUNTER: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
+    let mut guard = COUNTER.lock();
+    *guard += 1;
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    format!("wrk_{:012x}{:014x}", millis, *guard)
 }
 
-/* --- vcs.ts --- */
-pub fn vcs_base_sources() -> RtAny {
-     [ "reflog"; "default" ]
+// --- vcs.ts ---
+pub const vcs_base_sources: [&str; 2] = ["reflog", "default"];
+pub const vcs_modes: [&str; 3] = ["working", "branch", "committed"];
+
+pub fn vcs_base_decode(json: &Json) -> Result<Json, String> {
+    match (
+        string_field("name", json),
+        string_field("ref", json),
+        string_field("source", json),
+    ) {
+        (Some(_), Some(_), Some(source))
+            if vcs_base_sources.contains(&source.as_str()) =>
+        {
+            Ok(json.clone())
+        }
+        _ => Err("invalid vcs base".to_string()),
+    }
 }
 
-pub fn vcs_modes() -> RtAny {
-     [ "working"; "branch"; "committed" ]
+pub fn vcs_mode_decode(json: &Json) -> Result<String, String> {
+    match json {
+        Json::String(mode) if vcs_modes.contains(&mode.as_str()) => Ok(mode.clone()),
+        _ => Err("invalid vcs mode".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn vcs_base_decode(json: RtAny) -> RtAny {
-      match
-        (string_field "name" json, string_field "ref" json, string_field "source" json)
-      with
-      | Some _, Some _, Some source when rt_list_mem source vcs_base_sources -> Ok json
-      | _ -> Error "invalid vcs base"
+// --- worktree.ts ---
+pub fn worktree_create_input_decode(json: &Json) -> Result<Json, String> {
+    if string_field("projectID", json).is_none() {
+        return Err("worktree create requires projectID".to_string());
+    }
+    let fields = match json {
+        Json::Object(fields) => fields.as_slice(),
+        _ => &[],
+    };
+    if fields.iter().any(|(key, _)| key == "strategy")
+        || fields.iter().any(|(key, _)| key == "location")
+    {
+        Err("worktree strategy is configuration-owned".to_string())
+    } else {
+        Ok(json.clone())
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn vcs_mode_decode() -> RtAny {
-     function
-      | crate::json::String mode when rt_list_mem mode vcs_modes -> Ok mode
-      | _ -> Error "invalid vcs mode"
+pub fn worktree_remove_input_decode(json: &Json) -> Result<Json, String> {
+    match (
+        string_field("projectID", json),
+        string_field("directory", json),
+    ) {
+        (Some(_), Some(_)) => Ok(json.clone()),
+        _ => Err("worktree remove requires projectID and directory".to_string()),
+    }
 }
 
-/* --- worktree.ts --- */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn worktree_create_input_decode(json: RtAny) -> RtAny {
-      match string_field "projectID" json with
-      | None -> Error "worktree create requires projectID"
-      | Some _ ->
-          let fields =
-            match json with crate::json::Object fields -> fields | _ -> []
-          ;
-          if rt_list_mem_assoc "strategy" fields || rt_list_mem_assoc "location" fields
-          then Error "worktree strategy is configuration-owned"
-          else Ok json
+pub fn worktree_directory_decode(json: &Json) -> Result<Json, String> {
+    match (
+        string_field("directory", json),
+        string_field("strategy", json),
+    ) {
+        (Some(_), Some(_)) => Ok(json.clone()),
+        _ => Err("invalid worktree directory".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn worktree_remove_input_decode(json: RtAny) -> RtAny {
-      match (string_field "projectID" json, string_field "directory" json) with
-      | Some _, Some _ -> Ok json
-      | _ -> Error "worktree remove requires projectID and directory"
+// OperationError: forceRequired omitted when absent.
+pub fn worktree_operation_error_encode(
+    message: &str,
+    force_required: Option<bool>,
+) -> Json {
+    let mut fields = vec![("message".to_string(), Json::String(message.to_string()))];
+    if let Some(value) = force_required {
+        fields.push(("forceRequired".to_string(), Json::Bool(value)));
+    }
+    Json::Object(fields)
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn worktree_directory_decode(json: RtAny) -> RtAny {
-      match (string_field "directory" json, string_field "strategy" json) with
-      | Some _, Some _ -> Ok json
-      | _ -> Error "invalid worktree directory"
+// --- session-error.ts: open envelope, future fields dropped ---
+pub const session_error_identifier: &str = "Session.StructuredError";
+
+pub fn session_error_decode(json: &Json) -> Result<Json, String> {
+    let (type_, message) = match (
+        string_field("type", json),
+        string_field("message", json),
+    ) {
+        (Some(type_), Some(message)) => (type_, message),
+        _ => return Err("session error requires type and message".to_string()),
+    };
+    let mut fields = vec![
+        ("type".to_string(), Json::String(type_)),
+        ("message".to_string(), Json::String(message)),
+    ];
+    if let Some(value) = field("status", json) {
+        match json_as_int(value) {
+            Some(number) if (100..=599).contains(&number) => {
+                fields.push(("status".to_string(), Json::Number(number.to_string())));
+            }
+            _ => return Err("invalid session error status".to_string()),
+        }
+    }
+    if let Some(response) = field("response", json) {
+        match string_field("body", response) {
+            Some(body) => fields.push((
+                "response".to_string(),
+                Json::Object(vec![("body".to_string(), Json::String(body))]),
+            )),
+            None => return Err("invalid session error response".to_string()),
+        }
+    }
+    if let Some(value) = field("retryAfterMs", json) {
+        match json_as_int(value) {
+            Some(number) if number >= 0 => {
+                fields.push((
+                    "retryAfterMs".to_string(),
+                    Json::Number(number.to_string()),
+                ));
+            }
+            _ => return Err("invalid session error retryAfterMs".to_string()),
+        }
+    }
+    Ok(Json::Object(fields))
 }
 
-/* OperationError: forceRequired omitted when absent. */
-// RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
-pub fn worktree_operation_error_encode(message: RtAny, force_required: RtAny, _unit: ()) -> RtAny {
-      crate::json::Object
-        ([ ("message", crate::json::String message) ]
-        @ (match force_required with
-           | Some value -> [ ("forceRequired", crate::json::Bool value) ]
-           | None -> []))
+// llm.ts FinishReason closed set
+pub const finish_reasons: [&str; 6] = [
+    "stop",
+    "length",
+    "tool-calls",
+    "content-filter",
+    "error",
+    "unknown",
+];
+
+pub fn finish_reason_decode(json: &Json) -> Result<String, String> {
+    match json {
+        Json::String(reason) if finish_reasons.contains(&reason.as_str()) => {
+            Ok(reason.clone())
+        }
+        _ => Err("invalid finish reason".to_string()),
+    }
 }
 
-/* --- session-error.ts: open envelope, future fields dropped --- */
-pub fn session_error_identifier() -> RtAny {
-     "crate::session::StructuredError"
+// session-event.ts Step.Failed: finish may only be content-filter
+pub fn step_failed_decode(json: &Json) -> Result<Json, String> {
+    match field("finish", json) {
+        None => Ok(json.clone()),
+        Some(Json::String(finish)) if finish == "content-filter" => Ok(json.clone()),
+        Some(_) => Err("failed step finish must be content-filter".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: list append, match arms/application
-pub fn session_error_decode(json: RtAny) -> RtAny {
-      match (string_field "type" json, string_field "message" json) with
-      | Some type_, Some message ->
-          let status =
-            match field "status" json with
-            | None -> Ok []
-            | Some value -> (
-                match crate::json::as_int value with
-                | Some n when n >= 100 && n <= 599 ->
-                    Ok [ ("status", crate::json::Number (string_of_int n)) ]
-                | _ -> Error "invalid session error status")
-          ;
-          let response =
-            match field "response" json with
-            | None -> Ok []
-            | Some response -> (
-                match string_field "body" response with
-                | Some body ->
-                    Ok
-                      [
-                        ( "response",
-                          crate::json::Object [ ("body", crate::json::String body) ] );
-                      ]
-                | None -> Error "invalid session error response")
-          ;
-          let retry =
-            match field "retryAfterMs" json with
-            | None -> Ok []
-            | Some value -> (
-                match crate::json::as_int value with
-                | Some n when n >= 0 ->
-                    Ok [ ("retryAfterMs", crate::json::Number (string_of_int n)) ]
-                | _ -> Error "invalid session error retryAfterMs")
-          ;
-          (match (status, response, retry) with
-           | Ok status, Ok response, Ok retry ->
-               Ok
-                 (crate::json::Object
-                    ([ ("type", crate::json::String type_); ("message", crate::json::String message) ]
-                    @ status @ response @ retry))
-           | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e)
-      | _ -> Error "session error requires type and message"
+// --- model.ts ---
+pub fn reasoning_field_decode(json: &Json) -> Result<String, String> {
+    match json {
+        Json::String(field_name) if !field_name.is_empty() => Ok(field_name.clone()),
+        _ => Err("invalid reasoning field".to_string()),
+    }
 }
 
-/* llm.ts FinishReason closed set */
-pub fn finish_reasons() -> RtAny {
-      [ "stop"; "length"; "tool-calls"; "content-filter"; "error"; "unknown" ]
+pub const model_compatibility_fields: [&str; 8] = [
+    "reasoningField",
+    "requireReasoning",
+    "maxTokensField",
+    "requireFinishReason",
+    "requireAssistantAfterTool",
+    "requireSignature",
+    "supportsEffortUpdates",
+    "supportsThinkingBlockBinding",
+];
+
+pub fn model_compatibility_decode(json: &Json) -> Result<Json, String> {
+    match json {
+        Json::Object(fields) => {
+            if fields
+                .iter()
+                .all(|(key, _)| model_compatibility_fields.contains(&key.as_str()))
+            {
+                Ok(json.clone())
+            } else {
+                Err("unknown model compatibility field".to_string())
+            }
+        }
+        _ => Err("invalid model compatibility".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn finish_reason_decode() -> RtAny {
-     function
-      | crate::json::String reason when rt_list_mem reason finish_reasons -> Ok reason
-      | _ -> Error "invalid finish reason"
+// Provider.Compaction
+pub fn provider_compaction_decode(json: &Json) -> Result<Json, String> {
+    match string_field("type", json).as_deref() {
+        Some("native" | "summary") => Ok(json.clone()),
+        _ => Err("invalid provider compaction".to_string()),
+    }
 }
 
-/* session-event.ts crate::step::Failed: finish may only be content-filter */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn step_failed_decode(json: RtAny) -> RtAny {
-      match field "finish" json with
-      | None -> Ok json
-      | Some (crate::json::String "content-filter") -> Ok json
-      | Some _ -> Error "failed step finish must be content-filter"
+// Model.Realtime / RealtimeAuth
+pub const realtime_auth_values: [&str; 3] = ["ephemeral", "none", "direct"];
+
+pub fn model_realtime_decode(json: &Json) -> Result<Json, String> {
+    if string_field("protocol", json).is_none() {
+        return Err("realtime requires protocol".to_string());
+    }
+    match field("auth", json) {
+        None => Ok(json.clone()),
+        Some(Json::String(auth)) if realtime_auth_values.contains(&auth.as_str()) => {
+            Ok(json.clone())
+        }
+        Some(_) => Err("invalid realtime auth".to_string()),
+    }
 }
 
-/* --- model.ts --- */
-// RT-TODO: compile-loop fix: function pattern match
-pub fn reasoning_field_decode() -> RtAny {
-     function
-      | crate::json::String field when field != "" -> Ok field
-      | _ -> Error "invalid reasoning field"
+// --- config/policy.ts ---
+pub const policy_actions: [&str; 11] = [
+    "provider.use",
+    "tool.use",
+    "experimental.tool.auto",
+    "experimental.permission.save",
+    "experimental.server.pair",
+    "integration.connect",
+    "integration.use",
+    "mcp.use",
+    "skill.use",
+    "plugin.use",
+    "websearch.use",
+];
+
+pub fn policy_decode(json: &Json) -> Result<Json, String> {
+    let (action, resource, effect) = match (
+        string_field("action", json),
+        string_field("resource", json),
+        string_field("effect", json),
+    ) {
+        (Some(action), Some(resource), Some(effect))
+            if policy_actions.contains(&action.as_str())
+                && (effect == "allow" || effect == "deny") =>
+        {
+            (action, resource, effect)
+        }
+        _ => return Err("invalid policy statement".to_string()),
+    };
+    let (action, resource) = if action == "integration.use" {
+        match resource.find(':') {
+            Some(index) => {
+                let prefix = &resource[..index];
+                let rest = resource[index + 1..].to_string();
+                match prefix {
+                    "mcp" => ("mcp.use".to_string(), rest),
+                    "skill" => ("skill.use".to_string(), rest),
+                    "plugin" => ("plugin.use".to_string(), rest),
+                    _ => (action, resource),
+                }
+            }
+            None => (action, resource),
+        }
+    } else {
+        (action, resource)
+    };
+    Ok(Json::Object(vec![
+        ("action".to_string(), Json::String(action)),
+        ("resource".to_string(), Json::String(resource)),
+        ("effect".to_string(), Json::String(effect)),
+    ]))
 }
 
-pub fn model_compatibility_fields() -> RtAny {
-      [
-        "reasoningField";
-        "requireReasoning";
-        "maxTokensField";
-        "requireFinishReason";
-        "requireAssistantAfterTool";
-        "requireSignature";
-        "supportsEffortUpdates";
-        "supportsThinkingBlockBinding";
-      ]
+pub fn policies_decode(json: &Json) -> Result<Json, String> {
+    match json {
+        Json::Array(items) => {
+            let mut decoded = Vec::new();
+            for item in items {
+                decoded.push(policy_decode(item)?);
+            }
+            Ok(Json::Array(decoded))
+        }
+        _ => Err("policies must be an array".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn model_compatibility_decode(json: RtAny) -> RtAny {
-      match json with
-      | crate::json::Object fields ->
-          if
-            rt_list_for_all
-              (fun (k, _) -> rt_list_mem k model_compatibility_fields)
-              fields
-          then Ok json
-          else Error "unknown model compatibility field"
-      | _ -> Error "invalid model compatibility"
+// config.ts worktree: directory-only, non-blank
+pub fn config_worktree_decode(json: &Json) -> Result<Json, String> {
+    match string_field("directory", json) {
+        Some(directory) if has_non_space(&directory) => Ok(json.clone()),
+        _ => Err("worktree config requires a directory".to_string()),
+    }
 }
 
-/* crate::provider::Compaction */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn provider_compaction_decode(json: RtAny) -> RtAny {
-      match string_field "type" json with
-      | Some ("native" | "summary") -> Ok json
-      | _ -> Error "invalid provider compaction"
+// config.ts websearch: false | {provider} (random is a literal)
+pub fn config_websearch_decode(json: &Json) -> Result<Json, String> {
+    match json {
+        Json::Bool(false) => Ok(Json::Bool(false)),
+        Json::Object(_) => match string_field("provider", json) {
+            Some(provider) if !provider.is_empty() => Ok(json.clone()),
+            _ => Err("invalid websearch selection".to_string()),
+        },
+        _ => Err("invalid websearch selection".to_string()),
+    }
 }
 
-/* crate::model::Realtime / RealtimeAuth */
-pub fn realtime_auth_values() -> RtAny {
-     [ "ephemeral"; "none"; "direct" ]
+// config/flag.ts: wildcard switches are reserved, not registry keys
+pub const flag_wildcard: &str = "all";
+pub fn flag_registry_contains(field_name: &str) -> bool {
+    field_name != flag_wildcard && field_name != "all_flags"
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn model_realtime_decode(json: RtAny) -> RtAny {
-      match string_field "protocol" json with
-      | None -> Error "realtime requires protocol"
-      | Some _ -> (
-          match field "auth" json with
-          | None -> Ok json
-          | Some (crate::json::String auth) when rt_list_mem auth realtime_auth_values ->
-              Ok json
-          | Some _ -> Error "invalid realtime auth")
-}
+// --- event.ts definitions ---
 
-/* --- config/policy.ts --- */
-pub fn policy_actions() -> RtAny {
-      [
-        "provider.use";
-        "tool.use";
-        "experimental.tool.auto";
-        "experimental.permission.save";
-        "experimental.server.pair";
-        "integration.connect";
-        "integration.use";
-        "mcp.use";
-        "skill.use";
-        "plugin.use";
-        "websearch.use";
-      ]
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn policy_decode(json: RtAny) -> RtAny {
-      match
-        ( string_field "action" json,
-          string_field "resource" json,
-          string_field "effect" json )
-      with
-      | Some action, Some resource, Some effect
-        when rt_list_mem action policy_actions && (effect = "allow" || effect = "deny") ->
-          let action, resource =
-            if action = "integration.use" then
-              match rt_string_index_opt resource ':' with
-              | Some i -> (
-                  let prefix = rt_string_sub resource 0 i ;
-                  let rest =
-                    rt_string_sub resource (i + 1) (rt_string_length resource - i - 1)
-                  ;
-                  match prefix with
-                  | "mcp" -> ("mcp.use", rest)
-                  | "skill" -> ("skill.use", rest)
-                  | "plugin" -> ("plugin.use", rest)
-                  | _ -> (action, resource))
-              | None -> (action, resource)
-            else (action, resource)
-          ;
-          Ok
-            (crate::json::Object
-               [
-                 ("action", crate::json::String action);
-                 ("resource", crate::json::String resource);
-                 ("effect", crate::json::String effect);
-               ])
-      | _ -> Error "invalid policy statement"
-}
-
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
-pub fn policies_decode(json: RtAny) -> RtAny {
-      match json with
-      | crate::json::Array items ->
-          let go acc = function
-            | [] -> Ok (crate::json::Array (rt_list_rev acc))
-            | item :: rest -> (
-                match policy_decode item with
-                | Ok decoded -> go (decoded :: acc) rest
-                | Error e -> Error e)
-          ;
-          go [] items
-      | _ -> Error "policies must be Vec<an>"
-}
-
-/* config.ts worktree: directory-only, non-blank */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn config_worktree_decode(json: RtAny) -> RtAny {
-      match string_field "directory" json with
-      | Some directory when has_non_space directory -> Ok json
-      | _ -> Error "worktree config requires a directory"
-}
-
-/* config.ts websearch: false | {provider} (random is a literal) */
-// RT-TODO: compile-loop fix: function pattern match, match arms/application
-pub fn config_websearch_decode() -> RtAny {
-     function
-      | crate::json::Bool false -> Ok (crate::json::Bool false)
-      | crate::json::Object _ as json -> (
-          match string_field "provider" json with
-          | Some provider when provider != "" -> Ok json
-          | _ -> Error "invalid websearch selection")
-      | _ -> Error "invalid websearch selection"
-}
-
-/* config/flag.ts: wildcard switches are reserved, not registry keys */
-pub fn flag_wildcard() -> RtAny {
-     "all"
-}
-
-pub fn flag_registry_contains(name: RtAny) -> RtAny {
-     name != flag_wildcard && name != "all_flags"
-}
-
-/* --- event.ts definitions --- */
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct EventDefinition {
     pub type_: String,
-    pub durable: Option<(String, i64)>,
-    // RT-TODO field: /* aggregate, version */
+    pub durable: Option<(String, i64)>, // aggregate, version
+}
+pub type event_definition = EventDefinition; // OCaml type name alias
+
+pub fn ephemeral_definition(type_: &str) -> EventDefinition {
+    EventDefinition {
+        type_: type_.to_string(),
+        durable: None,
+    }
 }
 
-pub fn ephemeral_definition(type_: RtAny) -> RtAny {
-     { type_; durable = None }
+pub fn durable_definition(
+    type_: &str,
+    aggregate: &str,
+    version: i64,
+) -> EventDefinition {
+    EventDefinition {
+        type_: type_.to_string(),
+        durable: Some((aggregate.to_string(), version)),
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn durable_definition(type_: RtAny, aggregate: RtAny, version: RtAny) -> RtAny {
-      { type_; durable = Some (aggregate, version) }
+// inventory() is empty: defining events does not register them
+pub fn event_inventory() -> Vec<EventDefinition> {
+    Vec::new()
 }
 
-/* inventory() is empty: defining events does not register them */
-pub fn event_inventory(_unit: ()) -> RtAny {
-     []
+pub fn event_latest(
+    definitions: &[EventDefinition],
+) -> Vec<(String, EventDefinition)> {
+    let mut acc: Vec<(String, EventDefinition)> = Vec::new();
+    for definition in definitions {
+        if let Some((_, version)) = &definition.durable {
+            match acc.iter().position(|(key, _)| key == &definition.type_) {
+                Some(index) => {
+                    let existing_version = match &acc[index].1.durable {
+                        Some((_, version)) => *version,
+                        None => 0,
+                    };
+                    if *version > existing_version {
+                        acc.remove(index);
+                        acc.insert(0, (definition.type_.clone(), definition.clone()));
+                    }
+                }
+                None => acc.insert(0, (definition.type_.clone(), definition.clone())),
+            }
+        }
+    }
+    acc
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn event_latest(definitions: RtAny) -> RtAny {
-      rt_list_fold_left
-        (fun acc definition ->
-          match definition.durable with
-          | None -> acc
-          | Some (_, version) -> (
-              match rt_list_assoc_opt definition.type_ acc with
-              | Some existing ->
-                  let existing_version =
-                    match existing.durable with Some (_, v) -> v | None -> 0
-                  ;
-                  if version > existing_version then
-                    (definition.type_, definition)
-                    :: rt_list_remove_assoc definition.type_ acc
-                  else acc
-              | None -> (definition.type_, definition) :: acc))
-        [] definitions
+pub fn event_durable_map(
+    definitions: &[EventDefinition],
+) -> Vec<(String, EventDefinition)> {
+    definitions
+        .iter()
+        .filter_map(|definition| match &definition.durable {
+            Some((_, version)) => Some((
+                format!("{}.{}", definition.type_, version),
+                definition.clone(),
+            )),
+            None => None,
+        })
+        .collect()
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn event_durable_map(definitions: RtAny) -> RtAny {
-      rt_list_filter_map
-        (fun definition ->
-          match definition.durable with
-          | Some (_, version) ->
-              Some (definition.type_ + "." + string_of_int version, definition)
-          | None -> None)
-        definitions
+// event-log.ts Synced marker
+pub fn event_log_synced_encode(aggregate_id: &str, seq: Option<i64>) -> Json {
+    let mut fields = vec![
+        ("type".to_string(), Json::String("log.synced".to_string())),
+        (
+            "aggregateID".to_string(),
+            Json::String(aggregate_id.to_string()),
+        ),
+    ];
+    if let Some(seq) = seq {
+        fields.push(("seq".to_string(), Json::Number(seq.to_string())));
+    }
+    Json::Object(fields)
 }
 
-/* event-log.ts Synced marker */
-// RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
-pub fn event_log_synced_encode(aggregate_id: RtAny, seq: RtAny, _unit: ()) -> RtAny {
-      crate::json::Object
-        ([ ("type", crate::json::String "log.synced"); ("aggregateID", crate::json::String aggregate_id) ]
-        @ (match seq with
-           | Some seq -> [ ("seq", crate::json::Number (string_of_int seq)) ]
-           | None -> []))
+// legacy-event.ts / session-v1.ts definitions
+pub const legacy_session_event_types: [&str; 10] = [
+    "session.created",
+    "session.updated",
+    "session.deleted",
+    "message.updated",
+    "message.removed",
+    "message.part.updated",
+    "message.part.removed",
+    "message.part.delta",
+    "session.diff",
+    "session.error",
+];
+
+pub const legacy_transient_event_types: [&str; 7] = [
+    "message.part.delta",
+    "session.diff",
+    "session.error",
+    "permission.asked",
+    "permission.replied",
+    "project.updated",
+    "command.executed",
+];
+
+// --- mcp.ts resource catalog/content round-trip ---
+pub fn mcp_resource_catalog_decode(json: &Json) -> Result<Json, String> {
+    let entries = |field_name: &str, required: &[&str]| match field(field_name, json) {
+        Some(Json::Array(items)) => items.iter().all(|item| {
+            required
+                .iter()
+                .all(|key| string_field(key, item).is_some())
+        }),
+        _ => false,
+    };
+    if entries("resources", &["server", "name", "uri"])
+        && entries("templates", &["server", "name", "uriTemplate"])
+    {
+        Ok(json.clone())
+    } else {
+        Err("invalid mcp resource catalog".to_string())
+    }
 }
 
-/* legacy-event.ts / session-v1.ts definitions */
-pub fn legacy_session_event_types() -> RtAny {
-      [
-        "session.created";
-        "session.updated";
-        "session.deleted";
-        "message.updated";
-        "message.removed";
-        "message.part.updated";
-        "message.part.removed";
-        "message.part.delta";
-        "session.diff";
-        "session.error";
-      ]
+pub fn mcp_resource_content_decode(json: &Json) -> Result<Json, String> {
+    match (
+        string_field("server", json),
+        string_field("uri", json),
+        field("contents", json),
+    ) {
+        (Some(_), Some(_), Some(Json::Array(contents)))
+            if contents.iter().all(|item| {
+                match string_field("type", item).as_deref() {
+                    Some("text") => string_field("text", item).is_some(),
+                    Some("blob") => string_field("blob", item).is_some(),
+                    _ => false,
+                }
+            }) =>
+        {
+            Ok(json.clone())
+        }
+        _ => Err("invalid mcp resource content".to_string()),
+    }
 }
 
-pub fn legacy_transient_event_types() -> RtAny {
-      [
-        "message.part.delta";
-        "session.diff";
-        "session.error";
-        "permission.asked";
-        "permission.replied";
-        "project.updated";
-        "command.executed";
-      ]
-}
+// --- go-refusal.ts ---
 
-/* --- mcp.ts resource catalog/content round-trip --- */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn mcp_resource_catalog_decode(json: RtAny) -> RtAny {
-      let entries name required =
-        match field name json with
-        | Some (crate::json::Array items) ->
-            rt_list_for_all
-              (fun item ->
-                rt_list_for_all
-                  (fun key -> string_field key item != None)
-                  required)
-              items
-        | _ -> false
-      ;
-      if
-        entries "resources" [ "server"; "name"; "uri" ]
-        && entries "templates" [ "server"; "name"; "uriTemplate" ]
-      then Ok json
-      else Error "invalid mcp resource catalog"
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn mcp_resource_content_decode(json: RtAny) -> RtAny {
-      match (string_field "server" json, string_field "uri" json, field "contents" json) with
-      | Some _, Some _, Some (crate::json::Array contents)
-        when rt_list_for_all
-               (fun item ->
-                 match string_field "type" item with
-                 | Some "text" -> string_field "text" item != None
-                 | Some "blob" -> string_field "blob" item != None
-                 | _ -> false)
-               contents ->
-          Ok json
-      | _ -> Error "invalid mcp resource content"
-}
-
-/* --- go-refusal.ts --- */
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct GoAction {
     pub kind: String,
     pub url: String,
 }
+pub type go_action = GoAction; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct GoRefusal {
     pub workspace: Option<String>,
     pub reason: Option<String>,
@@ -616,164 +723,158 @@ pub struct GoRefusal {
     pub limit_name: Option<String>,
     pub product: Option<String>,
     pub source: Option<String>,
-    pub action: Option<go_action>,
-    pub secondary: Option<go_action>,
+    pub action: Option<GoAction>,
+    pub secondary: Option<GoAction>,
+}
+pub type go_refusal = GoRefusal; // OCaml type name alias
+
+pub const go_action_kinds: [&str; 7] = [
+    "renew",
+    "pay",
+    "update_payment",
+    "resume",
+    "extra_usage",
+    "upgrade",
+    "add_balance",
+];
+
+pub fn go_console_action(json: &Json) -> Option<GoAction> {
+    let (kind, url) = match (string_field("kind", json), string_field("url", json)) {
+        (Some(kind), Some(url)) if go_action_kinds.contains(&kind.as_str()) => (kind, url),
+        _ => return None,
+    };
+    let prefix = "https://";
+    if url.len() <= prefix.len() || !url.starts_with(prefix) {
+        return None;
+    }
+    let rest = &url[prefix.len()..];
+    let authority = match rest.find('/') {
+        Some(index) => &rest[..index],
+        None => rest,
+    };
+    if !authority.contains('@')
+        && (authority == "opencode.ai"
+            || (authority.len() > 12 && authority.ends_with(".opencode.ai")))
+    {
+        Some(GoAction { kind, url })
+    } else {
+        None
+    }
 }
 
-pub fn go_action_kinds() -> RtAny {
-      [ "renew"; "pay"; "update_payment"; "resume"; "extra_usage"; "upgrade"; "add_balance" ]
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn go_console_action(json: RtAny) -> RtAny {
-      match (string_field "kind" json, string_field "url" json) with
-      | Some kind, Some url when rt_list_mem kind go_action_kinds ->
-          let prefix = "https://" ;
-          if
-            rt_string_length url > rt_string_length prefix
-            && rt_string_sub url 0 (rt_string_length prefix) = prefix
-          then
-            let rest =
-              rt_string_sub url (rt_string_length prefix)
-                (rt_string_length url - rt_string_length prefix)
-            ;
-            let authority =
-              match rt_string_index_opt rest '/' with
-              | Some i -> rt_string_sub rest 0 i
-              | None -> rest
-            ;
-            if
-              (not (rt_string_contains authority '@'))
-              && (authority = "opencode.ai"
-                  || (rt_string_length authority > 12
-                      && rt_string_sub authority (rt_string_length authority - 12) 12
-                         = ".opencode.ai"))
-            then Some { kind; url }
-            else None
-          else None
-      | _ -> None
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn go_workspace_valid(workspace: RtAny) -> RtAny {
-      let check prefix =
-        rt_string_length workspace > rt_string_length prefix
-        && rt_string_sub workspace 0 (rt_string_length prefix) = prefix
-        &&
-        let go i =
-          i >= rt_string_length workspace
-          ||
-          (match workspace[i] with
-           | 'A' .. 'Z' | RtAny' .. RtAny' | '0' .. '9' | RtAny' | '-' -> go (i + 1)
-           | _ -> false)
-        ;
-        go (rt_string_length prefix)
-      ;
-      check "org_" || check "wrk_"
+pub fn go_workspace_valid(workspace: &str) -> bool {
+    let check = |prefix: &str| {
+        workspace.len() > prefix.len()
+            && workspace.starts_with(prefix)
+            && workspace[prefix.len()..]
+                .bytes()
+                .all(|byte| {
+                    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+                })
+    };
+    check("org_") || check("wrk_")
 }
 
 /* ISO-8601 UTC instant to epoch ms (Date.parse for the shapes the
    gateway sends, e.g. 2027-01-10T00:00:00.000Z). */
-// RT-TODO: compile-loop fix: exception handling
-pub fn parse_iso_ms(s: RtAny) -> RtAny {
-      try
-        if rt_string_length s < 20 then None
-        else
-          let num start len = int_of_string (rt_string_sub s start len) ;
-          let year = num 0 4 and month = num 5 2 and day = num 8 2 ;
-          let hour = num 11 2 and minute = num 14 2 and second = num 17 2 ;
-          if
-            s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':'
-            || s[16] != ':'
-          then None
-          else
-            let millis =
-              if rt_string_length s > 20 && s[19] = '.' then
-                let digits = ref "" ;
-                let i = ref 20 ;
-                while
-                  *i < rt_string_length s && s[*i] >= '0' && s[*i] <= '9'
-                do
-                  digits = *digits + rt_string_make 1 s[*i];
-                  incr i
-                done;
-                let d = *digits ;
-                if d = "" then 0
-                else
-                  int_of_string
-                    (rt_string_sub (d + "000") 0 3)
-              else 0
-            ;
-            /* days from civil (Howard HinnantRtAny algorithm) */
-            let y = if month <= 2 then year - 1 else year ;
-            let era = (if y >= 0 then y else y - 399) / 400 ;
-            let yoe = y - (era * 400) ;
-            let mp = (month + 9) % 12 ;
-            let doy = ((153 * mp) + 2) / 5 + day - 1 ;
-            let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy ;
-            let days = (era * 146097) + doe - 719468 ;
-            Some
-              (float_of_int
-                 ((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000
-                 + millis))
-      with _ -> None
+pub fn parse_iso_ms(text: &str) -> Option<f64> {
+    if text.len() < 20 {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    let num = |start: usize, len: usize| -> Option<i64> {
+        text.get(start..start + len)?.parse::<i64>().ok()
+    };
+    let year = num(0, 4)?;
+    let month = num(5, 2)?;
+    let day = num(8, 2)?;
+    let hour = num(11, 2)?;
+    let minute = num(14, 2)?;
+    let second = num(17, 2)?;
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let millis = if text.len() > 20 && bytes[19] == b'.' {
+        let digits: String = text[20..]
+            .chars()
+            .take_while(|char| char.is_ascii_digit())
+            .collect();
+        if digits.is_empty() {
+            0
+        } else {
+            format!("{}000", digits)[..3].parse::<i64>().ok()?
+        }
+    } else {
+        0
+    };
+    // days from civil (Howard Hinnant's algorithm)
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some((((days * 24 + hour) * 60 + minute) * 60 + second) as f64 * 1000.0 + millis as f64)
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn go_refusal_decode(body: RtAny) -> RtAny {
-      match body with
-      | None -> None
-      | Some body -> (
-          match crate::json::parse body with
-          | Error _ -> None
-          | Ok json -> (
-              match field "metadata" json with
-              | Some (crate::json::Object _ as metadata) ->
-                  let lenient_string name = string_field name metadata ;
-                  let reason =
-                    match lenient_string "reason" with
-                    | Some r
-                      when rt_list_mem r
-                             [ "none"; "upcoming"; "lapsed"; "paused"; "ended" ] ->
-                        Some r
-                    | _ -> None
-                  ;
-                  let source =
-                    match lenient_string "source" with
-                    | Some s when rt_list_mem s [ "go_balance"; "balance" ] -> Some s
-                    | _ -> None
-                  ;
-                  Some
-                    {
-                      workspace =
-                        (match lenient_string "workspace" with
-                         | Some w when go_workspace_valid w -> Some w
-                         | _ -> None);
-                      reason;
-                      resumes_at_ms =
-                        rt_option_bind (lenient_string "resumesAt") parse_iso_ms;
-                      limit_name = lenient_string "limitName";
-                      product = lenient_string "product";
-                      source;
-                      action =
-                        rt_option_bind (field "action" metadata) go_console_action;
-                      secondary =
-                        rt_option_bind (field "secondary" metadata) go_console_action;
-                    }
-              | _ -> None))
+pub fn go_refusal_decode(body: Option<&str>) -> Option<GoRefusal> {
+    let body = body?;
+    let json = crate::json::parse(body.to_string()).ok()?;
+    let metadata = match field("metadata", &json) {
+        Some(metadata @ Json::Object(_)) => metadata.clone(),
+        _ => return None,
+    };
+    let lenient_string = |field_name: &str| string_field(field_name, &metadata);
+    let reason = match lenient_string("reason") {
+        Some(reason)
+            if ["none", "upcoming", "lapsed", "paused", "ended"]
+                .contains(&reason.as_str()) =>
+        {
+            Some(reason)
+        }
+        _ => None,
+    };
+    let source = match lenient_string("source") {
+        Some(source) if ["go_balance", "balance"].contains(&source.as_str()) => {
+            Some(source)
+        }
+        _ => None,
+    };
+    Some(GoRefusal {
+        workspace: match lenient_string("workspace") {
+            Some(workspace) if go_workspace_valid(&workspace) => Some(workspace),
+            _ => None,
+        },
+        reason,
+        resumes_at_ms: lenient_string("resumesAt")
+            .and_then(|text| parse_iso_ms(&text)),
+        limit_name: lenient_string("limitName"),
+        product: lenient_string("product"),
+        source,
+        action: field("action", &metadata).and_then(go_console_action),
+        secondary: field("secondary", &metadata).and_then(go_console_action),
+    })
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn go_plan_name() -> RtAny {
-     function
-      | Some "go-teams" -> "Go Teams"
-      | Some "go-plus" -> "Go Plus"
-      | _ -> "Go"
+pub fn go_plan_name(product: Option<&str>) -> &'static str {
+    match product {
+        Some("go-teams") => "Go Teams",
+        Some("go-plus") => "Go Plus",
+        _ => "Go",
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn go_page() -> RtAny {
-     function
-      | Some workspace -> "https://opencode.ai/console/" + workspace + "/go"
-      | None -> "https://opencode.ai/console/go"
+pub fn go_page(workspace: Option<&str>) -> String {
+    match workspace {
+        Some(workspace) => {
+            format!("https://opencode.ai/console/{}/go", workspace)
+        }
+        None => "https://opencode.ai/console/go".to_string(),
+    }
 }

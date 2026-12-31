@@ -1,231 +1,273 @@
-// Ported from lib/plugin.ml (ococ 0.1.249), part 01.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/plugin.ml (ococ 0.1.249), part 1 of 2.
 
-/* Plugin system, aligned with opencode.
+use crate::json::Json;
 
-   Sources (read as plain text):
-   - packages/schema/src/config/plugin.ts: a configured plugin is a
-     string or { package, options? } where options is a string-keyed
-     record of unknown values.
-   - packages/schema/src/plugin.ts: crate::plugin::Info { id?, source,
-     features, state }; source builtin/package/local/sdk; state
-     active or failed { error, ref? }; event plugin.updated.
-   - packages/core/src/config/plugin/source.ts: String entries
-     starting with "-" are remove operations ("-" alone is an error),
-     "./" "../" resolve against the config file directory, "file://"
-     is unwrapped, discovered plugins come first and explicit config
-     is applied last so it can remove auto-discovered packages, a
-     configured local path that is a file is warned about and skipped
-     ("configured plugin path must be a directory").
-   - packages/core/src/plugin/source-directory.ts: discovery scans
-     the "plugin" and "plugins" subdirectories of each config
-     directory; children sorted by target path; a child counts when
-     it is a .ts/.js file, a directory, or a symlink to either.
-   - packages/plugin/src/host.ts: entrypoints server (subpath
-     "server" then package root), tui, rpc, gui-experimental;
-     packageID falls back to package.json name then directory name.
-   - packages/core/src/plugin/module.ts: load failures are
-     LoadError with messages "Plugin entrypoint not found: <target>"
-     and "Plugin must export a default definition with an id and an
-     effect or setup function."; a plugin definition is
-     { id, effect } or { id, setup } (promise form).
-   - packages/core/src/plugin/hooks.ts + packages/plugin/src/effect:
-     hook domains aisdk/session/permission/push/shell/tool, called
-     in registration order over a mutable event; only
-     tool execute.before may fail (rejects the call); model hooks
-     may be scoped to a providerID.
-   - packages/cli/src/commands/handlers/plugin: list/add/check/
-     update/remove output wording transcribed below.
+// Local JSON field lookup (crate::json::find signature untyped).
+pub fn json_find<'a>(key: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(field_name, _)| field_name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
 
-   Plugin execution is OCaml-only (plugin_ocaml.ml /
-   plugin_wiring.ml); module resolution below mirrors host.ts
-   resolve/resolveGui over
-   util/runtime-import resolveModule (Bun.resolveSync, or Node
-   import.meta.resolve scoped to the package directory with
-   extension inference): self-referencing exports, node_modules
-   upward lookup, package.json main, and #imports. */
+// --- configured entries (schema/config/plugin.ts) ---
 
-/* --- configured entries (schema/config/plugin.ts) --- */
-
+#[derive(Clone, Drop)]
 pub enum Entry {
     Spec(String),
-    Entry { package: String, options: Vec<(String, Json)> },
+    Entry {
+        package: String,
+        options: Vec<(String, Json)>,
+    },
+}
+pub type entry = Entry; // OCaml type name alias
+pub use Entry::{Entry as EntryRecord, Spec};
+
+pub fn entry_target(entry: &Entry) -> String {
+    match entry {
+        Entry::Spec(spec) => spec.clone(),
+        Entry::Entry { package, .. } => package.clone(),
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn entry_target() -> RtAny {
-     function Spec s -> s | Entry e -> e.package
-}
-
-// RT-TODO: compile-loop fix: match arms/application, object
-pub fn decode_entry(value: Json) -> Result<entry, String> {
-      match value with
-      | crate::json::String s -> Ok (Spec s)
-      | crate::json::Object fields -> (
-          match rt_list_assoc_opt "package" fields with
-          | Some (crate::json::String package) -> (
-              match rt_list_assoc_opt "options" fields with
-              | None -> Ok (Entry { package; options = [] })
-              | Some (crate::json::Object options) -> Ok (Entry { package; options })
-              | Some _ -> Error "options must be an object")
-          | _ -> Error "package must be a string")
-      | _ -> Error "plugin entry must be a string or an object"
+pub fn decode_entry(value: &Json) -> Result<Entry, String> {
+    match value {
+        Json::String(spec) => Ok(Entry::Spec(spec.clone())),
+        Json::Object(fields) => {
+            let package = fields
+                .iter()
+                .find(|(field_name, _)| field_name == "package")
+                .map(|(_, value)| value);
+            match package {
+                Some(Json::String(package)) => {
+                    let options = fields
+                        .iter()
+                        .find(|(field_name, _)| field_name == "options")
+                        .map(|(_, value)| value);
+                    match options {
+                        None => Ok(Entry::Entry {
+                            package: package.clone(),
+                            options: Vec::new(),
+                        }),
+                        Some(Json::Object(options)) => Ok(Entry::Entry {
+                            package: package.clone(),
+                            options: options.clone(),
+                        }),
+                        Some(_) => Err("options must be an object".to_string()),
+                    }
+                }
+                _ => Err("package must be a string".to_string()),
+            }
+        }
+        _ => Err("plugin entry must be a string or an object".to_string()),
+    }
 }
 
 /* Invalid entries are dropped with a diagnostic, matching how config
    decoding treats invalid fields elsewhere; valid ones keep order. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn decode_entries(values: Vec<t>) -> (Vec<entry>, Vec<String>) {
-      let entries, diagnostics =
-        rt_list_fold_left
-          (fun (entries, diagnostics) value ->
-            match decode_entry value with
-            | Ok entry -> (entry :: entries, diagnostics)
-            | Error message -> (entries, message :: diagnostics))
-          ([], []) values
-      ;
-      (rt_list_rev entries, rt_list_rev diagnostics)
+pub fn decode_entries(values: &[Json]) -> (Vec<Entry>, Vec<String>) {
+    let mut entries = Vec::new();
+    let mut diagnostics = Vec::new();
+    for value in values {
+        match decode_entry(value) {
+            Ok(entry) => entries.push(entry),
+            Err(message) => diagnostics.push(message),
+        }
+    }
+    (entries, diagnostics)
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn entries_of_config(config: Config) -> (Vec<entry>, Vec<String>) {
-      match config.crate::config::plugins with
-      | None -> ([], [])
-      | Some values -> decode_entries values
+pub fn entries_of_config(
+    config: &crate::config::Config,
+) -> (Vec<Entry>, Vec<String>) {
+    match &config.plugins {
+        None => (Vec::new(), Vec::new()),
+        Some(values) => decode_entries(values),
+    }
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match
-pub fn entry_to_json() -> RtAny {
-     function
-      | Spec s -> crate::json::String s
-      | Entry { package; options } ->
-          crate::json::Object
-            (("package", crate::json::String package)
-            :: (if options = [] then [] else [ ("options", crate::json::Object options) ]))
+pub fn entry_to_json(entry: &Entry) -> Json {
+    match entry {
+        Entry::Spec(spec) => Json::String(spec.clone()),
+        Entry::Entry { package, options } => {
+            let mut fields =
+                vec![("package".to_string(), Json::String(package.clone()))];
+            if !options.is_empty() {
+                fields.push((
+                    "options".to_string(),
+                    Json::Object(options.clone()),
+                ));
+            }
+            Json::Object(fields)
+        }
+    }
 }
 
-/* --- operations (core/config/plugin/source.ts parse) --- */
+// --- operations (core/config/plugin/source.ts parse) ---
 
+#[derive(Clone, Drop)]
 pub enum Operation {
-    Add { target: String, options: Vec<(String, Json)> },
+    Add {
+        target: String,
+        options: Vec<(String, Json)>,
+    },
     Remove(String),
 }
+pub type operation = Operation; // OCaml type name alias
+pub use Operation::{Add, Remove};
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn operation_of_entry(entry: entry) -> Result<operation, String> {
-      match entry with
-      | Entry { package; options } -> Ok (Add { target = package; options })
-      | Spec s ->
-          if not (rt_string_starts_with prefix: "-" s) then
-            Ok (Add { target = s; options = [] })
-          else if rt_string_length s = 1 then
-            Error "Plugin remove operation requires a target"
-          else Ok (Remove (rt_string_sub s 1 (rt_string_length s - 1)))
+pub fn operation_of_entry(entry: &Entry) -> Result<Operation, String> {
+    match entry {
+        Entry::Entry { package, options } => Ok(Operation::Add {
+            target: package.clone(),
+            options: options.clone(),
+        }),
+        Entry::Spec(spec) => {
+            if !spec.starts_with('-') {
+                Ok(Operation::Add {
+                    target: spec.clone(),
+                    options: Vec::new(),
+                })
+            } else if spec.len() == 1 {
+                Err("Plugin remove operation requires a target".to_string())
+            } else {
+                Ok(Operation::Remove(spec[1..].to_string()))
+            }
+        }
+    }
+}
+
+pub fn filename_concat(directory: &str, name: &str) -> String {
+    if directory.is_empty() {
+        name.to_string()
+    } else if directory.ends_with('/') {
+        format!("{}{}", directory, name)
+    } else {
+        format!("{}/{}", directory, name)
+    }
 }
 
 /* "./" and "../" resolve against the directory holding the config
    document; "file://" unwraps to a path; anything else (package
    specifiers, absolute paths) passes through unchanged. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn resolve_target(config_directory: RtAny, target: RtAny) -> RtAny {
-      if rt_string_starts_with prefix: "file://" target then
-        rt_string_sub target 7 (rt_string_length target - 7)
-      else if
-        rt_string_starts_with prefix: "./" target
-        || rt_string_starts_with prefix: "../" target
-      then rt_filename_concat config_directory target
-      else target
+pub fn resolve_target(config_directory: &str, target: &str) -> String {
+    if let Some(rest) = target.strip_prefix("file://") {
+        rest.to_string()
+    } else if target.starts_with("./") || target.starts_with("../") {
+        filename_concat(config_directory, target)
+    } else {
+        target.to_string()
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match, labelled arguments
-pub fn operation_resolved(config_directory: RtAny) -> RtAny {
-     function
-      | Remove _ as op -> op
-      | Add { target; options } ->
-          Add { target = resolve_target ~config_directory target; options }
+pub fn operation_resolved(
+    config_directory: &str,
+    operation: &Operation,
+) -> Operation {
+    match operation {
+        Operation::Remove(_) => operation.clone(),
+        Operation::Add { target, options } => Operation::Add {
+            target: resolve_target(config_directory, target),
+            options: options.clone(),
+        },
+    }
 }
 
 /* Discovered operations first, configured last, so explicit config
    can remove auto-discovered plugins. A Remove drops earlier Adds
    with the same target; a later Add re-adds it. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
-pub fn apply_operations(operations: Vec<operation>) -> Vec<operation> {
-      let kept =
-        rt_list_fold_left
-          (fun kept operation ->
-            match operation with
-            | Add _ -> operation :: kept
-            | Remove target ->
-                rt_list_filter
-                  (function
-                    | Add { target = t; _ } -> t != target | Remove _ -> true)
-                  kept)
-          [] operations
-      ;
-      rt_list_rev kept
+pub fn apply_operations(operations: &[Operation]) -> Vec<Operation> {
+    let mut kept: Vec<Operation> = Vec::new();
+    for operation in operations {
+        match operation {
+            Operation::Add { .. } => kept.push(operation.clone()),
+            Operation::Remove(target) => {
+                kept.retain(|candidate| match candidate {
+                    Operation::Add { target: added, .. } => added != target,
+                    Operation::Remove(_) => true,
+                });
+                kept.push(operation.clone());
+            }
+        }
+    }
+    kept
 }
 
-/* Entries that never name a loadable plugin Vec<in>/inventory:
+/* Entries that never name a loadable plugin in list/inventory:
    remove operations, "*", "<prefix>.*" wildcards and builtin
-   "opencode.*" ids are skipped (cli Vec<plugin>/inventory). */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn is_skipped_target(target: RtAny) -> RtAny {
-      rt_string_starts_with prefix: "-" target
-      || target = "*"
-      || rt_string_ends_with suffix: ".*" target
-      || rt_string_starts_with prefix: "opencode." target
+   "opencode.*" ids are skipped (cli plugin list/inventory). */
+pub fn is_skipped_target(target: &str) -> bool {
+    target.starts_with('-')
+        || target == "*"
+        || target.ends_with(".*")
+        || target.starts_with("opencode.")
 }
 
-/* --- discovery (core/plugin/source-directory.ts) --- */
+// --- discovery (core/plugin/source-directory.ts) ---
 
-pub fn source_directory_names() -> RtAny {
-     [ "plugin"; "plugins" ]
+pub fn source_directory_names() -> Vec<&'static str> {
+    vec!["plugin", "plugins"]
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn has_source_extension(name: RtAny) -> RtAny {
-      rt_string_ends_with suffix: ".ts" name || rt_string_ends_with suffix: ".js" name
-      /* OCaml plugins: a standalone compiled executable (or .ml
-         source, which fails with an explicit compile-first error
-         instead of being silently skipped). */
-      || rt_string_ends_with suffix: ".ml" name
-      || crate::plugin_ocaml::is_executable_file name
+pub fn has_source_extension(name: &str) -> bool {
+    name.ends_with(".ts")
+        || name.ends_with(".js")
+        /* OCaml plugins: a standalone compiled executable (or .ml
+           source, which fails with an explicit compile-first error
+           instead of being silently skipped). */
+        || name.ends_with(".ml")
+        || crate::plugin_ocaml::is_executable_file(name)
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn discover_in(directory: String) -> Vec<String> {
-      let children =
-        rt_list_concat_map
-          (fun source ->
-            let dir = rt_filename_concat directory source ;
-            match rt_sys_readdir dir with
-            | exception Sys_error _ -> []
-            | names ->
-                rt_array_to_list names
-                |> rt_list_map (fun name -> rt_filename_concat dir name))
-          source_directory_names
-      ;
-      let children = rt_list_sort rt_string_compare children ;
-      rt_list_filter
-        (fun target ->
-          match rt_unix_lstat target with
-          | exception crate::unix::Unix_error _ -> false
-          | { rt_unix_st_kind = crate::unix::S_REG; _ } -> has_source_extension target
-          | { rt_unix_st_kind = crate::unix::S_DIR; _ } -> true
-          | { rt_unix_st_kind = crate::unix::S_LNK; _ } -> (
-              match rt_unix_stat target with
-              | exception crate::unix::Unix_error _ -> false
-              | { rt_unix_st_kind = crate::unix::S_REG; _ } -> has_source_extension target
-              | { rt_unix_st_kind = crate::unix::S_DIR; _ } -> true
-              | _ -> false)
-          | _ -> false)
-        children
+pub fn discover_in(directory: &str) -> Vec<String> {
+    let mut children: Vec<String> = Vec::new();
+    for source in source_directory_names() {
+        let dir = filename_concat(directory, source);
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                children.push(filename_concat(
+                    &dir,
+                    &entry.file_name().to_string_lossy(),
+                ));
+            }
+        }
+    }
+    children.sort();
+    children
+        .into_iter()
+        .filter(|target| match std::fs::symlink_metadata(target) {
+            Err(_) => false,
+            Ok(metadata) => {
+                let kind = metadata.file_type();
+                if kind.is_file() {
+                    has_source_extension(target)
+                } else if kind.is_dir() {
+                    true
+                } else if kind.is_symlink() {
+                    match std::fs::metadata(target) {
+                        Err(_) => false,
+                        Ok(resolved) => {
+                            if resolved.is_file() {
+                                has_source_extension(target)
+                            } else {
+                                resolved.is_dir()
+                            }
+                        }
+                    }
+                } else {
+                    false
+                }
+            }
+        })
+        .collect()
 }
 
-/* --- entrypoints (plugin/host.ts, conventional local layout) --- */
+// --- entrypoints (plugin/host.ts, conventional local layout) ---
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Entrypoints {
     pub server: Option<String>,
     pub tui: Option<String>,
@@ -233,107 +275,154 @@ pub struct Entrypoints {
     pub gui: Option<String>,
     pub gui_error: Option<String>,
 }
+pub type entrypoints = Entrypoints; // OCaml type name alias
 
-pub fn no_entrypoints() -> RtAny {
-      { server = None; tui = None; rpc = None; gui = None; gui_error = None }
+pub fn no_entrypoints() -> Entrypoints {
+    Entrypoints {
+        server: None,
+        tui: None,
+        rpc: None,
+        gui: None,
+        gui_error: None,
+    }
 }
 
 /* Extension inference order of the Node resolveModule wrapper
    (runtime/import.node.ts), which retries a missing extensionless
    specifier with each of these; Bun.resolveSync infers likewise. */
-pub fn module_extensions() -> RtAny {
-      [ ".ts"; ".tsx"; ".js"; ".jsx"; ".mts"; ".mjs"; ".cts"; ".cjs" ]
+pub fn module_extensions() -> Vec<&'static str> {
+    vec![".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"]
 }
 
-// RT-TODO: compile-loop fix: exception handling
-pub fn is_file(path: RtAny) -> RtAny {
-      rt_sys_file_exists path
-      && (try not (rt_sys_is_directory path) with Sys_error _ -> false)
+pub fn is_file(path: &str) -> bool {
+    std::fs::metadata(path)
+        .map(|metadata| metadata.is_file())
+        .unwrap_or(false)
 }
 
-// RT-TODO: compile-loop fix: exception handling
-pub fn is_directory(path: RtAny) -> RtAny {
-      try rt_sys_is_directory path with Sys_error _ -> false
+pub fn is_directory(path: &str) -> bool {
+    std::fs::metadata(path)
+        .map(|metadata| metadata.is_dir())
+        .unwrap_or(false)
 }
 
 /* Lexical "." / ".." collapsing, as path.resolve / file URLs present
    resolved paths; symlinks are not chased. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn normalize_path(path: RtAny) -> RtAny {
-      let absolute = not (rt_filename_is_relative path) ;
-      let parts =
-        rt_list_fold_left
-          (fun parts part ->
-            match part with
-            | "" | "." -> parts
-            | ".." -> (
-                match parts with
-                | ".." :: _ -> ".." :: parts
-                | _ :: rest -> rest
-                | [] -> if absolute then [] else [ ".." ])
-            | part -> part :: parts)
-          [] (rt_string_split_on_char '/' path)
-      ;
-      let joined = rt_string_concat "/" (rt_list_rev parts) ;
-      if absolute then "/" + joined
-      else if joined = "" then "."
-      else joined
+pub fn normalize_path(path: &str) -> String {
+    let absolute = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => match parts.last() {
+                Some(&"..") => parts.push(".."),
+                Some(_) => {
+                    parts.pop();
+                }
+                None => {
+                    if !absolute {
+                        parts.push("..");
+                    }
+                }
+            },
+            part => parts.push(part),
+        }
+    }
+    let joined = parts.join("/");
+    if absolute {
+        format!("/{}", joined)
+    } else if joined.is_empty() {
+        ".".to_string()
+    } else {
+        joined
+    }
 }
 
-pub fn absolutize(path: RtAny) -> RtAny {
-      if rt_filename_is_relative path then
-        normalize_path (rt_filename_concat (rt_sys_getcwd ()) path)
-      else normalize_path path
+pub fn absolutize(path: &str) -> String {
+    if !path.starts_with('/') {
+        let cwd = std::env::current_dir()
+            .map(|cwd| cwd.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        normalize_path(&filename_concat(&cwd, path))
+    } else {
+        normalize_path(path)
+    }
+}
+
+pub fn filename_extension(path: &str) -> String {
+    let base = path.rsplit('/').next().unwrap_or(path);
+    match base.rfind('.') {
+        Some(index) if index > 0 => base[index..].to_string(),
+        _ => String::new(),
+    }
+}
+
+pub fn filename_basename(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/".to_string();
+    }
+    trimmed.rsplit('/').next().unwrap_or(trimmed).to_string()
+}
+
+pub fn filename_dirname(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(index) => trimmed[..index].to_string(),
+    }
 }
 
 /* A file, or an extensionless path completed with an inferred
    extension. */
-// RT-TODO: compile-loop fix: closure
-pub fn resolve_file(path: RtAny) -> RtAny {
-      let path = normalize_path path ;
-      if is_file path then Some path
-      else if rt_filename_extension path = "" then
-        rt_list_find_map
-          (fun extension ->
-            let candidate = path + extension ;
-            if is_file candidate then Some candidate else None)
-          module_extensions
-      else None
+pub fn resolve_file(path: &str) -> Option<String> {
+    let path = normalize_path(path);
+    if is_file(&path) {
+        Some(path)
+    } else if filename_extension(&path).is_empty() {
+        module_extensions().into_iter().find_map(|extension| {
+            let candidate = format!("{}{}", path, extension);
+            if is_file(&candidate) {
+                Some(candidate)
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    }
 }
 
-/* A file (above) or a directoryRtAny index file, as Bun.resolveSync
+/* A file (above) or a directory's index file, as Bun.resolveSync
    resolves directory specifiers. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn resolve_path(path: RtAny) -> RtAny {
-      match resolve_file path with
-      | Some _ as found -> found
-      | None ->
-          if is_directory path then
-            resolve_file (rt_filename_concat path "index")
-          else None
+pub fn resolve_path(path: &str) -> Option<String> {
+    match resolve_file(path) {
+        Some(found) => Some(found),
+        None => {
+            if is_directory(path) {
+                resolve_file(&filename_concat(path, "index"))
+            } else {
+                None
+            }
+        }
+    }
 }
 
 /* package.json manifest fields resolution reads (plugin/host.ts
    Manifest): name and exports, both unknown-typed. A manifest that
    is not a JSON object counts as missing. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn package_manifest(directory: RtAny) -> RtAny {
-      let file = rt_filename_concat directory "package.json" ;
-      match open_in_bin file with
-      | exception Sys_error _ -> None
-      | channel ->
-          let text =
-            crate::fun::protect
-              finally: (fun () -> close_in_noerr channel)
-              (fun () -> crate::in_channel::input_all channel)
-          ;
-          (match crate::json::parse text with
-          | Ok (crate::json::Object _ as value) -> Some value
-          | _ -> None)
+pub fn package_manifest(directory: &str) -> Option<Json> {
+    let file = filename_concat(directory, "package.json");
+    let text = std::fs::read_to_string(&file).ok()?;
+    match crate::json::parse(text) {
+        Ok(value @ Json::Object(_)) => Some(value),
+        _ => None,
+    }
 }
 
 /* Node/Bun exports-map resolution for a self-referencing package
-   (host.ts resolve via resolveModule: crate::bun::Resolvesync / Node
+   (host.ts resolve via resolveModule: Bun.resolveSync / Node
    import.meta.resolve from the package directory). Conditions the
    runtime offers, in the order the map lists them: bun, node,
    import, default. "types"/"require" never match an ESM import.
@@ -342,598 +431,137 @@ pub fn package_manifest(directory: RtAny) -> RtAny {
    keys ("./features/ *.js") substitute the matched middle, longest
    prefix wins. Targets must start with "./" and name an existing
    file; a missing file is a missing entrypoint (MISSING_CODES). */
-pub fn export_conditions() -> RtAny {
-     [ "bun"; "node"; "import"; "default" ]
+pub fn export_conditions() -> Vec<&'static str> {
+    vec!["bun", "node", "import", "default"]
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn substitute_capture(capture: RtAny, target: RtAny) -> RtAny {
-      match capture with
-      | None -> target
-      | Some middle ->
-          let buffer = rt_buffer_create (rt_string_length target) ;
-          rt_string_iter
-            (fun c ->
-              if c = '*' then rt_buffer_add_string buffer middle
-              else rt_buffer_add_char buffer c)
-            target;
-          rt_buffer_contents buffer
+pub fn substitute_capture(capture: Option<&str>, target: &str) -> String {
+    match capture {
+        None => target.to_string(),
+        Some(middle) => target.replace('*', middle),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments
-pub fn resolve_export_target(directory: RtAny, capture: RtAny) -> RtAny {
-     function
-      | crate::json::String target ->
-          if not (rt_string_starts_with prefix: "./" target) then None
-          else
-            let target = substitute_capture capture target ;
-            let path =
-              rt_filename_concat directory
-                (rt_string_sub target 2 (rt_string_length target - 2))
-            ;
-            if rt_sys_file_exists path && not (rt_sys_is_directory path) then Some path
-            else None
-      | crate::json::Array targets ->
-          rt_list_find_map (resolve_export_target directory capture) targets
-      | crate::json::Object conditions ->
-          rt_list_find_map
-            (fun (condition, target) ->
-              if rt_list_mem condition export_conditions then
-                resolve_export_target directory capture target
-              else None)
-            conditions
-      | _ -> None
+pub fn resolve_export_target(
+    directory: &str,
+    capture: Option<&str>,
+    target: &Json,
+) -> Option<String> {
+    match target {
+        Json::String(target) => {
+            if !target.starts_with("./") {
+                None
+            } else {
+                let target = substitute_capture(capture, target);
+                let path = filename_concat(directory, &target[2..]);
+                if is_file(&path) {
+                    Some(path)
+                } else {
+                    None
+                }
+            }
+        }
+        Json::Array(targets) => targets
+            .iter()
+            .find_map(|target| resolve_export_target(directory, capture, target)),
+        Json::Object(conditions) => conditions.iter().find_map(
+            |(condition, target)| {
+                if export_conditions().contains(&condition.as_str()) {
+                    resolve_export_target(directory, capture, target)
+                } else {
+                    None
+                }
+            },
+        ),
+        _ => None,
+    }
 }
 
 /* Exact key first, then pattern keys ("./x/ *.js", "#x/ *.js") with
    the middle captured; longest literal prefix wins, then longest key
    (Node PACKAGE_IMPORTS_EXPORTS_RESOLVE order). Shared by the
    exports and #imports maps. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn match_map_key(fields: RtAny, key: RtAny) -> RtAny {
-      match rt_list_assoc_opt key fields with
-      | Some target -> Some (None, target)
-      | None ->
-          let patterns =
-            rt_list_filter_map
-              (fun (pattern, target) ->
-                match rt_string_index_opt pattern '*' with
-                | None -> None
-                | Some star ->
-                    let prefix = rt_string_sub pattern 0 star ;
-                    let suffix =
-                      rt_string_sub pattern (star + 1)
-                        (rt_string_length pattern - star - 1)
-                    ;
-                    if
-                      rt_string_starts_with ~prefix key
-                      && rt_string_ends_with ~suffix key
-                      && rt_string_length key
-                         >= rt_string_length prefix + rt_string_length suffix
-                    then
-                      let middle =
-                        rt_string_sub key (rt_string_length prefix)
-                          (rt_string_length key - rt_string_length prefix
-                         - rt_string_length suffix)
-                      ;
-                      Some (prefix, pattern, middle, target)
-                    else None)
-              fields
-          ;
-          let patterns =
-            rt_list_sort
-              (fun (prefix_a, pattern_a, _, _) (prefix_b, pattern_b, _, _) ->
-                match compare (rt_string_length prefix_b) (rt_string_length prefix_a) with
-                | 0 -> compare (rt_string_length pattern_b) (rt_string_length pattern_a)
-                | order -> order)
-              patterns
-          ;
-          (match patterns with
-          | (_, _, middle, target) :: _ -> Some (Some middle, target)
-          | [] -> None)
+pub fn match_map_key<'a>(
+    fields: &'a [(String, Json)],
+    key: &str,
+) -> Option<(Option<String>, &'a Json)> {
+    if let Some((_, target)) = fields.iter().find(|(name, _)| name == key) {
+        return Some((None, target));
+    }
+    let mut patterns: Vec<(String, String, String, &Json)> = fields
+        .iter()
+        .filter_map(|(pattern, target)| {
+            let star = pattern.find('*')?;
+            let prefix = &pattern[..star];
+            let suffix = &pattern[star + 1..];
+            if key.starts_with(prefix)
+                && key.ends_with(suffix)
+                && key.len() >= prefix.len() + suffix.len()
+            {
+                let middle =
+                    key[prefix.len()..key.len() - suffix.len()].to_string();
+                Some((
+                    prefix.to_string(),
+                    pattern.clone(),
+                    middle,
+                    target,
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+    patterns.sort_by(|a, b| {
+        b.0.len()
+            .cmp(&a.0.len())
+            .then_with(|| b.1.len().cmp(&a.1.len()))
+    });
+    patterns
+        .into_iter()
+        .next()
+        .map(|(_, _, middle, target)| (Some(middle), target))
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn resolve_exports(directory: RtAny, exports: RtAny, subpath: RtAny) -> RtAny {
-      let key = if subpath = "" then "." else "./" + subpath ;
-      match exports with
-      | crate::json::String _ | crate::json::Array _ ->
-          if key = "." then resolve_export_target directory None exports else None
-      | crate::json::Object fields ->
-          if
-            rt_list_exists
-              (fun (name, _) -> rt_string_starts_with prefix: "./" name || name = ".")
-              fields
-          then
-            rt_option_bind (match_map_key fields key) (fun (capture, target) ->
-                resolve_export_target directory capture target)
-          else if key = "." then resolve_export_target directory None exports
-          else None
-      | _ -> None
+pub fn resolve_exports(
+    directory: &str,
+    exports: &Json,
+    subpath: &str,
+) -> Option<String> {
+    let key = if subpath.is_empty() {
+        ".".to_string()
+    } else {
+        format!("./{}", subpath)
+    };
+    match exports {
+        Json::String(_) | Json::Array(_) => {
+            if key == "." {
+                resolve_export_target(directory, None, exports)
+            } else {
+                None
+            }
+        }
+        Json::Object(fields) => {
+            if fields
+                .iter()
+                .any(|(name, _)| name.starts_with("./") || name == ".")
+            {
+                let (capture, target) = match_map_key(fields, &key)?;
+                resolve_export_target(directory, capture.as_deref(), target)
+            } else if key == "." {
+                resolve_export_target(directory, None, exports)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn exports_declares(exports: RtAny, subpath: RtAny) -> RtAny {
-      match exports with
-      | crate::json::Object fields ->
-          rt_list_exists
-            (fun (name, value) -> name = "./" + subpath && value != crate::json::Null)
-            fields
-      | _ -> false
-}
-
-/* --- installed-package module resolution (resolveModule) ---
-
-   Host.resolve hands resolveModule a specifier scoped to the plugin
-   directory: "<name>", "<name>/server" etc. for a named (installed
-   or self-describing) package, an absolute path for a local one.
-   Node/Bun then apply, in order: #imports of the enclosing package,
-   self-referencing exports, node_modules upward lookup, and inside
-   the found package its exports map or, without one, the legacy
-   layout (main / index / module at the root, plain subpath files).
-   Results are filesystem paths, not the file URLs the original
-   returns; [None] is its missing-module error (MISSING_CODES). */
-
-/* The package scope of a directory: nearest ancestor holding a
-   package.json, never escaping through a node_modules segment
-   (NodeRtAny package-scope lookup). */
-pub fn package_scope(directory: RtAny) -> RtAny {
-      let go directory =
-        if rt_filename_basename directory = "node_modules" then None
-        else if is_file (rt_filename_concat directory "package.json") then
-          Some directory
-        else
-          let parent = rt_filename_dirname directory ;
-          if parent = directory then None else go parent
-      ;
-      go (absolutize directory)
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn manifest_string(manifest: RtAny, key: RtAny) -> RtAny {
-      match rt_option_bind manifest ( crate_::json::find key) with
-      | Some (crate::json::String value) when value != "" -> Some value
-      | _ -> None
-}
-
-/* Root entry of a package without exports, as Bun.resolveSync
-   (util/src/runtime/import.bun.ts, the resolveModule host.ts
-   calls) reads the legacy fields at runtime: "main" first, then
-   an implicit index file, then "module" -- BunRtAny runtime resolver
-   does not prefer the module field, it only falls back to it when
-   neither main nor index is present. The "browser" field is a
-   bundler/browser-target remap and is ignored at runtime, in both
-   its string and object forms. A main naming a directory resolves
-   its index; a declared main that names nothing is missing, with
-   no index/module fallback. A module naming a directory likewise
-   resolves its index, and a module naming nothing is missing. */
-// RT-TODO: compile-loop fix: closure, match arms/application, nested module/functor
-pub fn main_entrypoint(directory: RtAny) -> RtAny {
-      let manifest = package_manifest directory ;
-      let declared field =
-        rt_option_map
-          (fun entry ->
-            resolve_path
-              (if rt_filename_is_relative entry then rt_filename_concat directory entry
-               else entry))
-          (manifest_string manifest field)
-      ;
-      match declared "main" with
-      | Some entry -> entry
-      | None -> (
-          match resolve_file (rt_filename_concat directory "index") with
-          | Some _ as entry -> entry
-          | None -> rt_option_join (declared "module"))
-}
-
-/* Inside one package directory: exports map when declared (a
-   subpath it does not export is blocked, never a legacy file),
-   otherwise main/index/module at the root, plain files below it. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn resolve_package_directory(directory: RtAny, subpath: RtAny) -> RtAny {
-      let manifest = package_manifest directory ;
-      match rt_option_bind manifest ( crate_::json::find "exports") with
-      | Some exports -> resolve_exports directory exports subpath
-      | None ->
-          if subpath = "" then main_entrypoint directory
-          else resolve_path (rt_filename_concat directory subpath)
-}
-
-/* Bare specifier split: "@scope/name/sub" and "name/sub". */
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn split_bare_specifier(specifier: RtAny) -> RtAny {
-      match rt_string_split_on_char '/' specifier with
-      | scope :: name :: rest
-        when rt_string_starts_with prefix: "@" scope
-             && rt_string_length scope > 1 && name != "" ->
-          Some (scope + "/" + name, rt_string_concat "/" rest)
-      | name :: rest when name != "" && not (rt_string_starts_with prefix: "@" name) ->
-          Some (name, rt_string_concat "/" rest)
-      | _ -> None
-}
-
-// RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, match arms/application
-pub fn resolve_import_target(package_directory: RtAny, capture: RtAny) -> RtAny {
-     function
-      | crate::json::String target ->
-          let target = substitute_capture capture target ;
-          if
-            rt_string_starts_with prefix: "./" target
-            || rt_string_starts_with prefix: "../" target
-          then resolve_path (rt_filename_concat package_directory target)
-          else if not (rt_filename_is_relative target) then resolve_path target
-          else if
-            rt_string_starts_with prefix: "#" target
-            || rt_string_starts_with prefix: "node:" target
-          then None
-          else
-            /* An imports target may itself be a bare specifier, resolved
-               from the package that declares it. */
-            resolve_module from_directory: package_directory target
-      | crate::json::Array targets ->
-          rt_list_find_map (resolve_import_target ~package_directory capture) targets
-      | crate::json::Object conditions ->
-          rt_list_find_map
-            (fun (condition, target) ->
-              if rt_list_mem condition export_conditions then
-                resolve_import_target ~package_directory capture target
-              else None)
-            conditions
-      | _ -> None
-
-    /* "#imports" of the enclosing package.json: exact and pattern keys,
-       condition objects Vec<and> fallbacks, like exports; targets may
-       be "./", "../", absolute or bare specifiers. */
-    and resolve_imports ~from_directory specifier =
-      match package_scope from_directory with
-      | None -> None
-      | Some package_directory -> (
-          let manifest = package_manifest package_directory ;
-          match rt_option_bind manifest ( crate_::json::find "imports") with
-          | Some (crate::json::Object fields) ->
-              rt_option_bind (match_map_key fields specifier)
-                (fun (capture, target) ->
-                  resolve_import_target ~package_directory capture target)
-          | _ -> None)
-
-    and resolve_bare ~from_directory specifier =
-      match split_bare_specifier specifier with
-      | None -> None
-      | Some (package, subpath) -> (
-          /* Self-reference: the enclosing package naming itself resolves
-             through its exports, and only through them. Without exports
-             it falls through to node_modules, which is how an installed
-             package without exports finds itself from its own directory
-             (the ancestor node_modules holds it). */
-          let self_reference =
-            match package_scope from_directory with
-            | Some scope ->
-                let manifest = package_manifest scope ;
-                if manifest_string manifest "name" = Some package then
-                  rt_option_map
-                    (fun exports -> resolve_exports scope exports subpath)
-                    (rt_option_bind manifest ( crate_::json::find "exports"))
-                else None
-            | None -> None
-          ;
-          match self_reference with
-          | Some resolved -> resolved
-          | None ->
-              /* node_modules upward: each ancestorRtAny node_modules, never
-                 node_modules/node_modules. The first package directory
-                 found decides, even when the subpath is missing inside
-                 it; lookup does not continue past it. */
-              let go directory =
-                let candidate =
-                  if rt_filename_basename directory = "node_modules" then None
-                  else
-                    Some
-                      (rt_filename_concat
-                         (rt_filename_concat directory "node_modules")
-                         package)
-                ;
-                match candidate with
-                | Some candidate when is_directory candidate ->
-                    resolve_package_directory directory: candidate ~subpath
-                | _ ->
-                    let parent = rt_filename_dirname directory ;
-                    if parent = directory then None else go parent
-              ;
-              go (absolutize from_directory))
-
-    and resolve_module_once ~from_directory specifier =
-      if specifier = "" then None
-      else if rt_string_starts_with prefix: "#" specifier then
-        if specifier = "#" || rt_string_starts_with prefix: "#/" specifier then None
-        else resolve_imports ~from_directory specifier
-      else if rt_string_starts_with prefix: "node:" specifier then None
-      else if rt_string_starts_with prefix: "file://" specifier then
-        resolve_path
-          (rt_string_sub specifier 7 (rt_string_length specifier - 7))
-      else if
-        specifier = "." || specifier = ".."
-        || rt_string_starts_with prefix: "./" specifier
-        || rt_string_starts_with prefix: "../" specifier
-      then
-        resolve_path (rt_filename_concat (absolutize from_directory) specifier)
-      else if not (rt_filename_is_relative specifier) then resolve_path specifier
-      else resolve_bare ~from_directory specifier
-
-    /* resolveModule(specifier, directory): a missing extensionless
-       specifier is retried with each inferred extension, so an exports
-       map declaring only "./server.js" still answers "<name>/server"
-       and an imports map only "#foo.ts" answers "#foo". */
-    and resolve_module ~from_directory specifier =
-      match resolve_module_once ~from_directory specifier with
-      | Some _ as found -> found
-      | None ->
-          if rt_filename_extension specifier = "" then
-            rt_list_find_map
-              (fun extension ->
-                resolve_module_once ~from_directory (specifier + extension))
-              module_extensions
-          else None
-}
-
-/* classifyGui: plugin.toml is the Psychoscript manifest, .js/.cjs
-   the legacy bundle; anything else (or a non-file) is unsupported. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn classify_gui(path: RtAny) -> RtAny {
-      if rt_sys_file_exists path && not (rt_sys_is_directory path) then
-        if rt_filename_basename path = "plugin.toml" then Some path
-        else if
-          rt_string_ends_with suffix: ".js" path
-          || rt_string_ends_with suffix: ".cjs" path
-        then Some path
-        else None
-      else None
-}
-
-/* host.ts resolve: a named target -- an installed package, or a
-   local directory whose package.json names the package and maps
-   exports -- resolves "<name>", "<name>/server", ... through
-   resolveModule from its directory, so exports, node_modules upward
-   lookup and the legacy main/subpath layout all apply (server
-   subpath then package root, tui, rpc, ./gui-experimental).
-   Without a name it resolves conventional root paths instead and
-   package.json main is not consulted. A declared but invalid
-   gui-experimental export is a guiError, not a silent miss; an
-   undeclared one is simply absent.
-
-   OCaml entry fallback (both branches): our plugin packages ship
-   compiled [server]/[tui] executables and no package.json, so
-   host.ts module resolution alone never sees them -- on Windows
-   they are [server.exe]/[tui.exe], which no module extension
-   inference matches, and features.tui stayed false so the TUI
-   plugin never loaded (windows gate panel FAIL, run
-   52073296776). When module resolution misses, fall back to
-   Plugin_ocaml.resolve_entry_for, whose caliber is Win32
-   [.exe]-only (an extensionless file cannot be launched there)
-   and extensionless elsewhere. On Win32 a present [.exe] also
-   wins over a module-resolution hit: the conventional branch
-   would otherwise return an extensionless sibling file and
-   shadow the launchable entry. POSIX keeps the host.ts order
-   (module hit first, OCaml executable as fallback), so POSIX
-   resolution is unchanged for every layout it already resolved.
-   [~os_type] is the test seam, as in Plugin_ocaml. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application, nested module/functor
-pub fn resolve_entrypoints(name: RtAny, arg1: RtAny /* pattern: os_type = Sys.os_type */, directory: RtAny) -> RtAny {
-      let ocaml_entry js_entry bases =
-        let ocaml = crate::plugin_ocaml::resolve_entry_for ~os_type directory bases ;
-        if os_type = "Win32" then
-          match ocaml with Some _ as found -> found | None -> js_entry
-        else
-          match js_entry with Some _ as found -> found | None -> ocaml
-      ;
-      let manifest = package_manifest directory ;
-      let manifest_name =
-        match rt_option_bind manifest ( crate_::json::find "name") with
-        | Some (crate::json::String name) -> Some name
-        | _ -> None
-      ;
-      let exports = rt_option_bind manifest ( crate_::json::find "exports") ;
-      let package =
-        match name with
-        | Some _ as name -> name
-        | None ->
-            if manifest_name != None && exports != None then manifest_name
-            else None
-      ;
-      match package with
-      | Some package ->
-          let entry subpaths =
-            rt_list_find_map
-              (fun subpath ->
-                resolve_module from_directory: directory
-                  (if subpath = "" then package else package + "/" + subpath))
-              subpaths
-          ;
-          let gui, gui_error =
-            match entry [ "gui-experimental" ] with
-            | Some file -> (
-                match classify_gui file with
-                | Some _ as gui -> (gui, None)
-                | None ->
-                    (None, Some ("Unsupported ./gui-experimental target: " + file)))
-            | None ->
-                if
-                  rt_option_fold none: false
-                    some: (fun exports ->
-                      exports_declares exports "gui-experimental")
-                    exports
-                then
-                  ( None,
-                    Some
-                      (format! "Cannot find module '%s/gui-experimental'"
-                         package) )
-                else (None, None)
-          ;
-          {
-            server =
-              ocaml_entry (entry [ "server"; "" ]) [ "server"; "index" ];
-            tui = ocaml_entry (entry [ "tui" ]) [ "tui" ];
-            rpc = entry [ "rpc" ];
-            gui;
-            gui_error;
-          }
-      | None ->
-          let entry bases =
-            rt_list_find_map
-              (fun base ->
-                resolve_module from_directory: directory
-                  (rt_filename_concat (absolutize directory) base))
-              bases
-          ;
-          let gui_file =
-            rt_list_find_map
-              (fun base ->
-                let candidate = rt_filename_concat directory base ;
-                if is_file candidate then Some candidate else None)
-              [ "plugin.toml"; "gui-experimental.cjs"; "gui-experimental.js" ]
-          ;
-          let gui, gui_error =
-            match gui_file with
-            | Some file -> (
-                match classify_gui file with
-                | Some _ as gui -> (gui, None)
-                | None -> (None, Some ("Invalid GUI entrypoint: " + file)))
-            | None ->
-                let manifest_file = rt_filename_concat directory "plugin.toml" ;
-                if rt_sys_file_exists manifest_file then
-                  (None, Some ("plugin.toml is not a file: " + manifest_file))
-                else (None, None)
-          ;
-          {
-            server =
-              ocaml_entry (entry [ "server"; "index" ]) [ "server"; "index" ];
-            tui = ocaml_entry (entry [ "tui" ]) [ "tui" ];
-            rpc = entry [ "rpc" ];
-            gui;
-            gui_error;
-          }
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn package_name(directory: RtAny) -> RtAny {
-      let manifest = rt_filename_concat directory "package.json" ;
-      match open_in_bin manifest with
-      | exception Sys_error _ -> None
-      | channel ->
-          let text =
-            crate::fun::protect
-              finally: (fun () -> close_in_noerr channel)
-              (fun () -> crate::in_channel::input_all channel)
-          ;
-          (match crate::json::parse text with
-          | Ok value -> (
-              match crate::json::find "name" value with
-              | Some (crate::json::String name) when name != "" -> Some name
-              | _ -> None)
-          | Error _ -> None)
-}
-
-/* Host.packageID: package name, else package.json name, else the
-   directory base name. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn package_id(name: RtAny, directory: RtAny) -> RtAny {
-      match name with
-      | Some name -> name
-      | None -> (
-          match package_name directory with
-          | Some name -> name
-          | None -> rt_filename_basename directory)
-}
-
-/* --- plugin info (schema/plugin.ts) --- */
-
-pub enum Source {
-    Builtin,
-    Package {
-      target: String,
-      version: Option<String>,
-      outdated: bool,
-      updating: bool,
-    },
-    Local(String),
-    Sdk,
-}
-
-pub struct Features {
-    pub server: bool,
-    pub tui: bool,
-    pub rpc: bool,
-    pub gui: bool,
-}
-
-pub fn no_features() -> RtAny {
-     { server = false; tui = false; rpc = false; gui = false }
-}
-
-/* crate::plugin::Info features from resolved entrypoints (host.ts):
-   a part exists iff its entrypoint resolved. */
-pub fn features_of_entrypoints(entrypoints: entrypoints) -> RtAny {
-      {
-        server = entrypoints.server != None;
-        tui = entrypoints.tui != None;
-        rpc = entrypoints.rpc != None;
-        gui = entrypoints.gui != None;
-      }
-}
-
-pub enum State {
-    Active,
-    Failed { error: String, ref_: Option<String> },
-}
-
-pub struct Info {
-    pub id: Option<String>,
-    pub source: source,
-    pub features: features,
-    pub state: state,
-}
-
-/* One inventory row per plugin (tui plugin/discovery.ts
-   mergePluginTargets + context.tsx desired-by-id): the same
-   package reached through explicit config AND auto-discovery
-   (or installed twice under two paths) is one plugin, not two
-   rows. First occurrence wins at equal version -- callers
-   list configured targets before discovered ones -- but a
-   strictly newer local copy (VERSION file, our plugin
-   tarballs) beats an older one wherever it sits: an old copy
-   under plugin/ or named by stale config must not shadow the
-   freshly installed plugins/ copy (user 2026-12-30: 222
-   install left swarm/priten panels on the old build).
-   Features union across copies so a copy whose entrypoints
-   resolved wider does not lose a part. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn local_version(info: RtAny) -> RtAny {
-      match info.source with
-      | Local path -> crate::plugin_ocaml::read_version path
-      | _ -> None
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn compare_versions(a: RtAny, b: RtAny) -> RtAny {
-      let parts v =
-        rt_string_split_on_char '.' v
-        |> rt_list_map (fun part ->
-               let digits =
-                 let buf = rt_buffer_create 4 ;
-                 rt_string_iter
-                   (fun c ->
-                     if c >= '0' && c <= '9' then rt_buffer_add_char buf c)
-                   part;
-                 rt_buffer_contents buf
-               ;
-               rt_option_value (int_of_string_opt digits) default: 0)
-      ;
-      let go xs ys =
-        match (xs, ys) with
-        | [], [] -> 0
-        | x :: xs, [] -> if x = 0 then go xs [] else 1
-        | [], y :: ys -> if y = 0 then go [] ys else -1
-        | x :: xs, y :: ys ->
-            if x != y then compare x y else go xs ys
-      ;
-      go (parts a) (parts b)
+pub fn exports_declares(exports: &Json, subpath: &str) -> bool {
+    match exports {
+        Json::Object(fields) => fields.iter().any(|(name, value)| {
+            name == &format!("./{}", subpath) && !matches!(value, Json::Null)
+        }),
+        _ => false,
+    }
 }

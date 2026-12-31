@@ -192,7 +192,7 @@ pub fn timers() {
     Timers { entries: Vec::new() }
 }
 
-/* RT-TODO: global ref timers_installed; Mutex cell */ pub static timers_installed: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref timers_installed; Mutex cell */ pub static timers_installed: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 pub fn fire_due_timers(_unit: ()) {
     {
@@ -658,7 +658,7 @@ pub fn merge_transforms(agents: super::RtTodo, catalog: super::RtTodo, commands:
 /* Load configured/discovered plugins with the seeded state and
    merge each transform snapshot back in plan order. No plugins
    planned = no host spawned, registries unchanged.  */
-/* RT-TODO: global ref plugin_generation_cache; Mutex cell */ pub static plugin_generation_cache: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref plugin_generation_cache; Mutex cell */ pub static plugin_generation_cache: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
 
 pub fn load_plugins(install: super::RtTodo, config_directories: super::RtTodo, config_directory: super::RtTodo, entries: super::RtTodo, agents: super::RtTodo, catalog: super::RtTodo, commands: super::RtTodo) {
     {

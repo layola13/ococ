@@ -1,34 +1,35 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 05 of tui_screens
+use super::*;
 use super::{p01::*, p02::*, p03::*, p04::*, p06::*, p07::*};
 
-pub fn media_pip_place<T0, T1, T2, T3, T4>(width: T0, height: T1, pip_width: T2, video_height: T3, moved: T4) {
-  let left, top =
+pub fn media_pip_place(width: i64, height: i64, pip_width: i64, video_height: i64, moved: Option<RtTodo>) -> Option<RtTodo> {
+  let (left, top) =
     match moved {
     Some(place) => place,
-    None => (width - pip_width - 2, height - video_height - 10),
+    None => (width - pip_width, - 2, height - video_height, - 10),
     }
   ;
-  ( max 0 (min (width - pip_width) left),
-    max 0 (min (height - video_height - 2) top) )
+  ( max(0, (min (width - pip_width) left)),
+    max(0, (min (height - video_height, - 2) top)) )
 
 // seek-bar.tsx TransportControls: the total goes before the bar
 // would shrink below 10 cells (gap 2 viewer / 1 pip)
 }
 
 
-pub fn media_show_total<T0, T1, T2, T3>(bar_width: T0, total: T1, gap: T2, shown: T3) {
-  bar_width >= 10 + (if shown { 0 } else { crate::string::length(total) + gap)
+pub fn media_show_total(bar_width: i64, total: String, gap: i64, shown: bool) -> i64 {
+  bar_width >= 10 + (if shown { 0 } else { rt_string_length(total) + gap)
 
 // seek-bar.tsx SeekBar head column
 }
 
 
 }
-pub fn media_seek_head<T0, T1, T2>(width: T0, position: T1, duration: T2) {
+pub fn media_seek_head(width: i64, position: String, duration: i64) -> String {
   if duration > 0.0 && width > 1 {
     int_of_float
-      (crate::float::round((min duration position / duration * float_of_int (width - 1))))
+      (rt_float_round((min(duration, position) / duration * float_of_int((width - 1)))))
   } else { 0
 
 // viewer.tsx KEYS panel content
@@ -36,29 +37,29 @@ pub fn media_seek_head<T0, T1, T2>(width: T0, position: T1, duration: T2) {
 
 
 }
-pub fn media_keys_groups() {
-  [
-    ( "Playback",
-      [
-        ("space", "Play or pause"),
-        ("⇧← ⇧→", "Seek 5 seconds"),
-        (", .", "Step one frame"),
-        ("0–9", "Jump to 0–90%"),
-        ("↑ ↓", "Volume"),
-        ("m", "Mute"),
-        ("l", "Loop"),
+pub fn media_keys_groups() -> Vec<String> {
+  vec![
+    ( "Playback".to_string(),
+      vec![
+        ("space".to_string(), "Play or pause"),
+        ("⇧← ⇧→".to_string(), "Seek 5 seconds"),
+        (", .".to_string(), "Step one frame"),
+        ("0–9".to_string(), "Jump to 0–90%"),
+        ("↑ ↓".to_string(), "Volume"),
+        ("m".to_string(), "Mute"),
+        ("l".to_string(), "Loop"),
       ] ),
-    ("Navigate", [ ("← →", "Previous or next"), ("p", "Picture-in-picture"), ("esc", (crate::i18n::tr("Close"))) ]),
-    ( "View",
-      [
-        ("+ -", "Zoom"),
-        ("f", "Fit, fill, actual size"),
-        ("r", "Reset zoom"),
-        ("⇧← ⇧→", "Pan a zoomed picture"),
-        ("drag", "Pan a zoomed picture"),
-        ("i", "Details"),
-        ("c", "Copy path"),
-        ("?", "Keys"),
+    ("Navigate".to_string(), vec![ ("← →".to_string(), "Previous or next"), ("p".to_string(), "Picture-in-picture"), ("esc".to_string(), (crate::i18n::tr("Close"))) ]),
+    ( "View".to_string(),
+      vec![
+        ("+ -".to_string(), "Zoom"),
+        ("f".to_string(), "Fit, fill, actual size"),
+        ("r".to_string(), "Reset zoom"),
+        ("⇧← ⇧→".to_string(), "Pan a zoomed picture"),
+        ("drag".to_string(), "Pan a zoomed picture"),
+        ("i".to_string(), "Details"),
+        ("c".to_string(), "Copy path"),
+        ("?".to_string(), "Keys"),
       ] ),
   ]
 
@@ -68,8 +69,8 @@ pub fn media_keys_groups() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn media_poster_time<T0>(duration: T0) {
-  if duration < 3.0 { 0.0 } else { min (duration * 0.1) 30.0
+pub fn media_poster_time(duration: i64) -> String {
+  if duration < 3.0 { 0.0 } else { min((duration * 0.1), 30.0)
 
 // strip.tsx stripTiles: the tile widths a strip shows in
 // [width] cells — all that fit, beside "+N more" while some
@@ -79,46 +80,43 @@ pub fn media_poster_time<T0>(duration: T0) {
 
 
 }
-pub fn media_strip_tiles<T0, T1, T2>(items: T0, width: T1, height: T2) {
+pub fn media_strip_tiles(items: Vec<RtTodo>, width: i64, height: i64) -> Vec<String> {
   let widths =
-    crate::list::map
+    rt_list_map
       (|item|
         int_of_float
-          (crate::float::round
-             (float_of_int height
-             * if item.kind = Media_video { 32.0 / 9.0 } else { 2.0)))
+          (rt_float_round
+             (float_of_int(height)
+             * if item.kind == MediaKind::Media_video { 32.0 / 9.0 } else { 2.0)))
       items
   ;
-  let ends, used =
-    crate::list::fold_left
+  let (ends, used) =
+    rt_list_fold_left
       (|(ends, used, tile)|
         let used = used + tile + 1 ;
-        (ends /*RT-TODO append*/ + [ used ], used))
+        (rt_append(ends, vec![ used ]), used))
       (Vec::new(), -1) widths
   ;
-  if used <= width { widths
-  } else {
+  if used <= width( { widths
+  }) else {
     let reserve =
-      crate::string::length(("+"  /*RT-TODO concat*/ +  string_of_int (crate::list::length(items))  /*RT-TODO concat*/ +  " more")) + 3
+      rt_string_length(("+".to_string() +  string_of_int((rt_list_length(&items)))  +  " more")) + 3
     ;
     let hidden =
-      let /*RT-TODO rec*/ find index = match arg0 {
-        Vec::new() => crate::list::length(ends),
+      let find = |index_, arg0|  match arg0 {
+        [] => rt_list_length(&ends),
         [end_, rest @ ..] =>
-            if end_ + reserve > width { index } else { find (index + 1) rest,
+            if end_ + reserve > width( { index_ }) else { find((index_ + 1), rest),
       }
       ;
-      find 0 ends
+      find(0, ends)
     ;
     // at least one shows; a lone tile that does not fit shrinks
 // to the space beside the "+N more" tile
-    let count = max 1 hidden ;
+    let count = max(1, hidden) ;
     let room =
-      max 4 (width - if count < crate::list::length(items) { reserve } else { 0)
-    ;
-    widths
-    |> crate::list::filteri((|index, _| index < count))
-    |> crate::list::map((|tile| min room tile))
+      max(4, width - if, count < rt_list_length(&items) { reserve } else { 0)
+    ;rt_list_map((|tile| min(room, tile)), rt_list_filteri((|index_, _| index_ < count), widths))
 
 // strip.tsx keepMediaItems: [next] reusing the item in
 // [previous] with the same id and file, so a strip keeps its
@@ -128,25 +126,25 @@ pub fn media_strip_tiles<T0, T1, T2>(items: T0, width: T1, height: T2) {
 
 
 }}}}
-pub fn media_keep_items<T0, T1>(previous: T0, next: T1) {
+pub fn media_keep_items(previous: Vec<RtTodo>, next: bool) -> Vec<String> {
   let kept =
-    crate::list::map
+    rt_list_map
       (|item|
         match
-          crate::list::find_opt((|old| old.media_id = item.media_id), previous)
+          rt_list_find_opt((|old| old.media_id == item.media_id), previous)
         /*RT-TODO with*/
         | Some(old)
-          if /*RT-TODO guard*/ (match old.path {
-                Some(path) => Some path = item.path,
-                None => old.uri = item.uri) ->
+          if (match old.path {
+                Some(path) => Some(path) == item.path,
+                None => old.uri == item.uri) =>
             old,
           }
         _ => item)
       next
   ;
   if
-    crate::list::length(kept) = crate::list::length(previous)
-    && crate::list::for_all2((|a, b| a == b), kept, previous)
+    rt_list_length(&kept) == rt_list_length(&previous)
+    && rt_list_for_all2((|a, b| a == b), kept, previous)
   { previous
   } else { kept
 
@@ -157,12 +155,14 @@ pub fn media_keep_items<T0, T1>(previous: T0, next: T1) {
 
 
 }
+#[derive(Clone, PartialEq, Drop)]
 pub struct MediaSize {
     pub media_w: f64,
     pub media_h: f64,
 }
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct MediaRegion {
     pub region_left: f64,
     pub region_top: f64,
@@ -171,6 +171,7 @@ pub struct MediaRegion {
 }
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct MediaZoomView {
     pub zoom: f64,
     pub zoom_x: f64,
@@ -178,6 +179,7 @@ pub struct MediaZoomView {
 }
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct MediaZoomLayout {
     pub layout_view: MediaZoomView,
     pub crop: MediaRegion,
@@ -186,75 +188,65 @@ pub struct MediaZoomLayout {
 }
 
 
-pub fn media_max_zoom() {
- 32.
+pub fn media_max_zoom() -> String {
+ 32.0
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn media_initial_view<T0>(source: T0) {
-  { zoom:  1.0, zoom_x:  source.media_w / 2.0, zoom_y:  source.media_h / 2.0 }
+pub fn media_initial_view(source: MediaSize) -> MediaZoomView {
+  MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView MediaZoomView { zoom:  1.0, zoom_x:  source.media_w / 2.0, zoom_y:  source.media_h / 2.0 }
 }
 
 
-pub fn media_clamp<T0, T1, T2>(value: T0, low: T1, high: T2) {
- min high (max low value)
+pub fn media_clamp<T0: Clone + Drop>(value: T0, low: i64, high: i64) -> String {
+ min(high, (max( low, value)))
 }
 
 
-pub fn media_fit_scale<T0, T1, T2>(source: T0, stage: T1, cell_aspect: T2) {
-  min (stage.media_w / source.media_w)
+pub fn media_fit_scale<T2: Clone + Drop>(source: MediaSize, stage: MediaSize, cell_aspect: T2) -> String {
+  min((stage.media_w / source.media_w))
     (stage.media_h * cell_aspect / source.media_h)
 }
 
 
-pub fn media_layout_view<T0, T1, T2, T3>(source: T0, stage: T1, cell_aspect: T2, view: T3) {
-  let zoom = media_clamp view.zoom 1.0 media_max_zoom ;
-  let scale = media_fit_scale source stage cell_aspect * zoom ;
-  let exact_w = min source.media_w (stage.media_w / scale) ;
+pub fn media_layout_view<T2: Clone + Drop>(source: MediaSize, stage: MediaSize, cell_aspect: T2, view: MediaZoomView) -> String {
+  let zoom = media_clamp(view.zoom, 1.0, media_max_zoom) ;
+  let scale = media_fit_scale(source, stage, cell_aspect) * zoom ;
+  let exact_w = min(source.media_w, (stage.media_w / scale)) ;
   let exact_h =
-    min source.media_h (stage.media_h * cell_aspect / scale)
+    min(source.media_h, (stage.media_h * cell_aspect / scale))
   ;
   let x =
-    media_clamp view.zoom_x (exact_w / 2.0) (source.media_w - (exact_w / 2.0))
+    media_clamp(view.zoom_x, (exact_w / 2.0), (source.media_w - (exact_w / 2.0)))
   ;
   let y =
-    media_clamp view.zoom_y (exact_h / 2.0) (source.media_h - (exact_h / 2.0))
+    media_clamp(view.zoom_y, (exact_h / 2.0), (source.media_h - (exact_h / 2.0)))
   ;
-  let width = media_clamp (crate::float::round(exact_w)) 1.0 source.media_w ;
-  let height = media_clamp (crate::float::round(exact_h)) 1.0 source.media_h ;
+  let width = media_clamp((rt_float_round(exact_w)), 1.0, source.media_w) ;
+  let height = media_clamp((rt_float_round(exact_h)), 1.0, source.media_h) ;
   let crop =
-    {
-      region_left: 
+    MediaRegion { region_left: 
         media_clamp
-          (crate::float::round((x - (width / 2.0))))
-          0.0 (source.media_w - width);
-      region_top: 
+          (rt_float_round((x - (, width) / 2.0)))
+          0.0 (source.media_w - width), region_top: 
         media_clamp
-          (crate::float::round((y - (height / 2.0))))
-          0.0 (source.media_h - height);
-      region_w:  width;
-      region_h:  height;
-    }
+          (rt_float_round((y - (, height) / 2.0)))
+          0.0 (source.media_h - height), region_w:  width, region_h:  height }
   ;
   // fittedRect: as fit="fit" sizes and centers the crop
   let aspect = crop.region_w / crop.region_h * cell_aspect ;
-  let rows = min (stage.media_w / aspect) stage.media_h ;
-  let rect_w = max 1.0 (crate::float::round((aspect * rows))) ;
-  let rect_h = max 1.0 (crate::float::round(rows)) ;
+  let rows = min((stage.media_w / aspect), stage.media_h) ;
+  let rect_w = max(1.0, (rt_float_round((aspect * rows)))) ;
+  let rect_h = max(1.0, (rt_float_round(rows))) ;
   let rect =
-    {
-      region_left:  crate::float::floor(((stage.media_w - rect_w) / 2.0)),
-      region_top:  crate::float::floor(((stage.media_h - rect_h) / 2.0)),
-      region_w:  rect_w,
-      region_h:  rect_h,
-    }
+    MediaRegion { region_left:  rt_float_floor(((stage.media_w - rect_w) / 2.0)), region_top:  rt_float_floor(((stage.media_h - rect_h) / 2.0)), region_w:  rect_w, region_h:  rect_h }
   ;
-  { layout_view:  { zoom, zoom_x:  x, zoom_y:  y }; crop; rect; scale }
+  { layout_view:  MediaZoomView { zoom, zoom_x:  x, zoom_y:  y }; crop; rect; scale }
 }
 
 
-pub fn media_source_point<T0, T1, T2, T3>(layout: T0, source: T1, x: T2, y: T3) {
-  let rect = layout.rect and crop = layout.crop ;
+pub fn media_source_point(layout: MediaZoomLayout, source: MediaSize, x: i64, y: i64) -> String {
+  let rect = layout.rect; let crop = layout.crop ;
   ( media_clamp
       (crop.region_left
       + ((x + 0.5 - rect.region_left) / rect.region_w * crop.region_w))
@@ -270,27 +262,25 @@ pub fn media_source_point<T0, T1, T2, T3>(layout: T0, source: T1, x: T2, y: T3) 
 }
 
 
-pub fn media_zoom_at<T0, T1, T2, T3, T4, T5>(source: T0, stage: T1, cell_aspect: T2, view: T3, factor: T4, point: T5) {
-  let current = media_layout_view source stage cell_aspect view ;
-  let point_x, point_y =
-    crate::option::value(point) , (stage.media_w / 2.0, stage.media_h / 2.0)
-  ;
-  let anchor_x, anchor_y =
-    media_source_point current source , point_x , point_y
-  ;
+pub fn media_zoom_at<T2: Clone + Drop, T3: Clone + Drop>(source: String, stage: MediaSize, cell_aspect: T2, view: T3, factor: i64, point: Option<RtTodo>) -> i64 {
+  let current = media_layout_view(source, stage, cell_aspect, view) ;
+  let (point_x, point_y) =
+    rt_option_value(point, (stage.media_w / 2.0, stage.media_h / 2.0));
+  let (anchor_x, anchor_y) =
+    media_source_point(current, source, point_x , point_y);
   let product = current.layout_view.zoom * factor ;
   let zoom =
     media_clamp
-      (if abs_float (product - 1.0) < 1e-9 { 1.0 } else { product)
+      (if abs_float((product - 1.0)) < 1e-9 { 1.0 } else { product)
       1.0 media_max_zoom
   ;
-  let scale = media_fit_scale source stage cell_aspect * zoom ;
+  let scale = media_fit_scale(source, stage, cell_aspect) * zoom ;
   let x = anchor_x - ((point_x + 0.5 - (stage.media_w / 2.0)) / scale) ;
   let y =
     anchor_y
     - ((point_y + 0.5 - (stage.media_h / 2.0)) * cell_aspect / scale)
   ;
-  (media_layout_view source stage cell_aspect { zoom, zoom_x:  x, zoom_y:  y })
+  (media_layout_view(source, stage, cell_aspect) MediaZoomView { zoom, zoom_x:  x, zoom_y:  y })
     .layout_view
 
 // panBy: move the image by whole cells, as dragging does
@@ -298,15 +288,11 @@ pub fn media_zoom_at<T0, T1, T2, T3, T4, T5>(source: T0, stage: T1, cell_aspect:
 
 
 }
-pub fn media_pan_by<T0, T1, T2, T3, T4, T5>(source: T0, stage: T1, cell_aspect: T2, view: T3, dx: T4, dy: T5) {
-  let current = media_layout_view source stage cell_aspect view ;
-  (media_layout_view source stage cell_aspect
-     {
-       zoom:  current.layout_view.zoom,
-       zoom_x:  current.layout_view.zoom_x - (dx / current.scale),
-       zoom_y: 
-         current.layout_view.zoom_y - (dy * cell_aspect / current.scale);
-     })
+pub fn media_pan_by<T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T5: Clone + Drop>(source: String, stage: String, cell_aspect: T2, view: T3, dx: T4, dy: T5) -> String {
+  let current = media_layout_view(source, stage, cell_aspect, view) ;
+  (media_layout_view(source, stage, cell_aspect)
+     MediaZoomView { zoom:  current.layout_view.zoom, zoom_x:  current.layout_view.zoom_x - (dx / current.scale), zoom_y: 
+         current.layout_view.zoom_y - (dy * cell_aspect / current.scale) })
     .layout_view
 
 // fillZoom: the zoom at which the source covers the stage;
@@ -314,16 +300,16 @@ pub fn media_pan_by<T0, T1, T2, T3, T4, T5>(source: T0, stage: T1, cell_aspect: 
 }
 
 
-pub fn media_fill_zoom<T0, T1, T2>(source: T0, stage: T1, cell_aspect: T2) {
+pub fn media_fill_zoom<T2: Clone + Drop>(source: MediaSize, stage: MediaSize, cell_aspect: T2) -> String {
   let columns = stage.media_w / source.media_w ;
   let rows = stage.media_h * cell_aspect / source.media_h ;
-  media_clamp (max columns rows / min columns rows) 1.0 media_max_zoom
+  media_clamp((max( columns, rows) / min( columns, rows)), 1.0, media_max_zoom)
 }
 
 
-pub fn media_actual_zoom<T0, T1, T2, T3>(source: T0, stage: T1, cell_aspect: T2, cell_pixels: T3) {
+pub fn media_actual_zoom<T2: Clone + Drop>(source: String, stage: String, cell_aspect: T2, cell_pixels: i64) -> String {
   media_clamp
-    (1.0 / cell_pixels / media_fit_scale source stage cell_aspect)
+    (1.0 / cell_pixels / media_fit_scale(source, stage, cell_aspect))
     1.0 media_max_zoom
 
 // media/file.ts pruneMediaFiles selection: unused past the
@@ -334,30 +320,30 @@ pub fn media_actual_zoom<T0, T1, T2, T3>(source: T0, stage: T1, cell_aspect: T2,
 }
 
 
-pub fn media_file_limits() {
+pub fn media_file_limits() -> String {
   (7 * 24 * 60 * 60 * 1000, 2 * 1024 * 1024 * 1024, 24 * 60 * 60 * 1000)
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn media_prune_selection<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(limits = media_file_limits)*/, now_ms: T1, files: T2) {
-  let unused_ms, byte_limit, temporary_ms = limits ;
+pub fn media_prune_selection(limits: i64, now_ms: f64, files: i64) -> Option<RtTodo> {
+  let (unused_ms, byte_limit, temporary_ms) = limits ;
   let sorted =
-    crate::list::sort((|(_, _, a, _, _, b)| compare b a), files)
+    rt_list_sort((|(_, _, a, _, _, b)| compare(b, a)), files)
   ;
   let total = 0 ;
-  crate::list::filter_map
+  rt_list_filter_map
     (|(name, size, used)|
       let temporary =
-        crate::string::length(name) >= 4
-        && crate::string::sub(name, (crate::string::length(name) - 4), 4) = ".tmp"
+        rt_string_length(name) >= 4
+        && rt_string_sub(name, (rt_string_length(name) - 4), 4) == ".tmp"
       ;
       if temporary {
-        if now_ms - used > temporary_ms { Some name } else { None
+        if now_ms - used > temporary_ms { Some(name) } else { None
       } else { if now_ms - used > unused_ms { Some(name)
       } else { {
         total:  total + size,
-        if total > byte_limit { Some name } else { None
-      })
+        if total > byte_limit { Some(name) } else { None
+      }
     sorted
 
 // seek-bar.tsx createSeekThrottle: at most one seek per
@@ -367,7 +353,8 @@ pub fn media_prune_selection<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(limits = m
 }
 
 
-}}}}
+}}})}
+#[derive(Clone, PartialEq, Drop)]
 pub struct MediaSeekThrottle {
     pub seek_pending: Option<f64>,
     pub seek_last: Option<f64>,
@@ -376,17 +363,12 @@ pub struct MediaSeekThrottle {
 }
 
 
-pub fn media_seek_throttle_init() {
-  {
-    seek_pending:  None,
-    seek_last:  None,
-    seek_next_ms:  neg_infinity,
-    seek_timer:  false,
-  }
+pub fn media_seek_throttle_init() -> MediaSeekThrottle {
+  MediaSeekThrottle { seek_pending:  None, seek_last:  None, seek_next_ms:  f64::NEG_INFINITY, seek_timer:  false }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn media_seek_interval_ms() {
+pub fn media_seek_interval_ms() -> i64 {
  120.0
 
 // flush: run now (unless a repeat), dropping a pending call.
@@ -395,20 +377,20 @@ pub fn media_seek_interval_ms() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn media_seek_flush<T0, T1>(throttle: T0, time: T1) {
+pub fn media_seek_flush(throttle: MediaSeekThrottle, time: i64) -> Option<RtTodo> {
   let throttle = { seek_pending: None, seek_timer:  false, ..throttle } ;
-  if throttle.seek_last == Some time { (throttle, None)
+  if throttle.seek_last == Some(time) { (throttle, None)
   } else { ({ seek_last: Some(time), ..throttle }, Some(time))
 }
 
 
 }
-pub fn media_seek_ran<T0, T1, T2>(throttle: T0, started_ms: T1, finished_ms: T2) {
+pub fn media_seek_ran<T0: Clone + Drop>(throttle: T0, started_ms: i64, finished_ms: i64) -> String {
   {
-    throttle /*RT-TODO with*/
-    seek_next_ms: 
+    throttle( /*RT-TODO with*/
+    seek_next_ms): 
       started_ms
-      + max media_seek_interval_ms (2.0 * (finished_ms - started_ms));
+      + max(media_seek_interval_ms((2.0 * (finished_ms - started_ms))));
   }
 
 // push: seek now if the interval has passed, else schedule;
@@ -416,27 +398,27 @@ pub fn media_seek_ran<T0, T1, T2>(throttle: T0, started_ms: T1, finished_ms: T2)
 }
 
 
-pub fn media_seek_push<T0, T1, T2>(throttle: T0, now_ms: T1, time: T2) {
+pub fn media_seek_push(throttle: MediaSeekThrottle, now_ms: f64, time: i64) -> Option<RtTodo> {
   let throttle = { seek_pending: Some(time), ..throttle } ;
   if throttle.seek_timer { (throttle, None, None)
   } else {
     let wait = throttle.seek_next_ms - now_ms ;
     if wait <= 0.0 {
-      let throttle, run = media_seek_flush throttle time ;
+      let (throttle, run) = media_seek_flush(throttle, time) ;
       (throttle, run, None)
     } else { ({ seek_timer: true, ..throttle }, None, Some(wait))
 }
 
 
 }}
-pub fn media_seek_timer_fired<T0>(throttle: T0) {
+pub fn media_seek_timer_fired(throttle: MediaSeekThrottle) -> Option<RtTodo> {
   match throttle.seek_pending {
-  Some(time) => media_seek_flush throttle time,
+  Some(time) => media_seek_flush(throttle, time),
   None => ({ seek_timer: false, ..throttle }, None),
 }}
 
 
-pub fn media_seek_reset<T0>(throttle: T0) {
+pub fn media_seek_reset<T0: Clone + Drop>(throttle: T0) -> String {
  { seek_last: None, ..throttle }
 
 
@@ -457,7 +439,7 @@ pub const MEDIA_VIEWER_Z_INDEX: i64 = 2500; // RT-TODO: value media_viewer_z_ind
 pub const MEDIA_POSTER_LIMIT: i64 = 4; // RT-TODO: value media_poster_limit
 
 
-pub fn media_poster_grace_ms() {
+pub fn media_poster_grace_ms() -> i64 {
  2_000
 } // RT-TODO: value binding, call-site shape
 
@@ -465,7 +447,7 @@ pub fn media_poster_grace_ms() {
 pub const MEDIA_HOVER_REST_MS: i64 = 300; // RT-TODO: value media_hover_rest_ms
 
 
-pub fn media_thumbnail_fps<T0>(arg0: T0) { match arg0 {
+pub fn media_thumbnail_fps(arg0: String) -> i64 { match arg0 {
   "kitty" => 15,
   "sixel" => 10,
   _ => 12
@@ -478,23 +460,23 @@ pub fn media_thumbnail_fps<T0>(arg0: T0) { match arg0 {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn media_cell_geometry<T0, T1, T2, T3>(protocol: T0, resolution: T1, width: T2, height: T3) {
+pub fn media_cell_geometry(protocol: String, resolution: Option<RtTodo>, width: i64, height: i64) -> f64 {
   let cell_width =
     match resolution {
     Some((pixel_w, pixel_h)) if pixel_w > 0 && pixel_h > 0 && width > 0 =>
-        float_of_int pixel_w / float_of_int width,
+        float_of_int(pixel_w) / float_of_int(width),
     _ => 0.0,
     }
   ;
   let cell_aspect =
     match resolution {
     Some((_, pixel_h)) if cell_width > 0.0 && height > 0 =>
-        float_of_int pixel_h / float_of_int height / cell_width,
+        float_of_int(pixel_h) / float_of_int(height) / cell_width,
     _ => 2.0,
     }
   ;
   let cell_pixels =
-    if protocol = "blocks" { 2.0
+    if protocol == "blocks" { 2.0
     } else { if cell_width > 0.0 { cell_width
     } else { 10.0
   ;
@@ -505,6 +487,7 @@ pub fn media_cell_geometry<T0, T1, T2, T3>(protocol: T0, resolution: T1, width: 
 
 
 }}
+#[derive(Clone, PartialEq, Drop)]
 pub enum ShellStatus {
     Shell_running,
     Shell_timeout,
@@ -513,7 +496,7 @@ pub enum ShellStatus {
 }
 
 
-pub fn shell_page_bytes() {
+pub fn shell_page_bytes() -> String {
  64 * 1024
 } // RT-TODO: value binding, call-site shape
 
@@ -521,47 +504,47 @@ pub fn shell_page_bytes() {
 pub const SHELL_POLL_INTERVAL_MS: i64 = 1000; // RT-TODO: value shell_poll_interval_ms
 
 
-pub fn shell_title() {
- "Shell output"
+pub fn shell_title() -> String {
+ "Shell output".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn shell_omitted() {
- "Earlier output omitted · showing recent output"
+pub fn shell_omitted() -> String {
+ "Earlier output omitted · showing recent output".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn shell_loading() {
- "Loading output…"
+pub fn shell_loading() -> String {
+ "Loading output…".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn shell_no_output() {
-  "No captured output. Output redirected to files is not shown here."
+pub fn shell_no_output() -> String {
+  "No captured output. Output redirected to files is not shown here.".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn shell_missing() {
- "Shell output is no longer available."
+pub fn shell_missing() -> String {
+ "Shell output is no longer available.".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn shell_retrying() {
- "Unable to read shell output. Retrying…"
+pub fn shell_retrying() -> String {
+ "Unable to read shell output. Retrying…".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn shell_height<T0>(terminal_height: T0) {
-  max 3 (terminal_height * 60 / 100 - 6)
+pub fn shell_height(terminal_height: i64) -> i64 {
+  max(3, (terminal_height * 60 / 100 - 6))
 }
 
 
-pub fn shell_status_label<T0>(arg0: T0) { match arg0 {
-  Shell_running => (crate::i18n::tr("Running")),
-  Shell_timeout => "Timed out",
-  Shell_killed => "Killed",
-  Shell_exited None => "Exited",
-  Shell_exited (Some(code)) => "Exited · code "  /*RT-TODO concat*/ +  string_of_int code
+pub fn shell_status_label(arg0: ShellStatus) -> String { match arg0 {
+  ShellStatus::Shell_running => (crate::i18n::tr("Running")),
+  ShellStatus::Shell_timeout => "Timed out".to_string(),
+  ShellStatus::Shell_killed => "Killed".to_string(),
+  ShellStatus::Shell_exited(None) => "Exited".to_string(),
+  ShellStatus::Shell_exited((Some(code))) => "Exited · code ".to_string() +  string_of_int(code)
 
 // stripAnsi + CRLF normalization (text memo): the full
 // strip_ansi_sequences (OSC hyperlinks, DCS/APC strings, C1
@@ -570,7 +553,7 @@ pub fn shell_status_label<T0>(arg0: T0) { match arg0 {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn shell_text<T0>(output: T0) {
+pub fn shell_text(output: String) -> String {
   crate::tui_input::normalize_newlines((crate::tui_input::strip_ansi(output)))
 
 // TextBoundary.tail(next, PAGE_BYTES): the budget counts UTF-16
@@ -580,89 +563,78 @@ pub fn shell_text<T0>(output: T0) {
 }
 
 
-pub fn shell_tail<T0>(output: T0) {
-  let n = crate::string::length(output) ;
+pub fn shell_tail(output: String) -> String {
+  let n = rt_string_length(output) ;
   // (byte offset, UTF-16 units) per character, forward
-  let chars = crate::array::make((n + 1), (0, 0)) ;
+  let chars = rt_array_make((n + 1), (0, 0)) ;
   let count = 0 ;
   let i = 0 ;
-  while i < n { /*RT-TODO do*/
-    let decode = crate::string::get_utf_8_uchar(output, i) ;
-    let step = max 1 (crate::uchar::utf_decode_length(decode)) ;
+  while i < n( { /*RT-TODO do*/
+    let decode = rt_string_get_utf_8_uchar(output, i) ;
+    let step = max(1, (rt_uchar_utf_decode_length(decode))) ;
     let units =
       if
-        crate::uchar::utf_decode_is_valid(decode)
-        && crate::uchar::to_int((crate::uchar::utf_decode_uchar(decode))) >= 0x10000
+        rt_uchar_utf_decode_is_valid(decode)
+        && rt_uchar_to_int((rt_uchar_utf_decode_uchar(decode))) >= 0x10000
       { 2
       } else { 1
     ;
-    chars.(count) = (i, units);
+    chars[(count) as usize] == (i, units);
     count += 1;
     i:  i + step
   };
   let units = 0 ;
   let first = count ;
-  while first > 0 && units + snd chars.(first - 1) <= shell_page_bytes { /*RT-TODO do*/
-    units:  units + snd chars.(first - 1);
+  while first > 0 && units + snd(chars).(first - 1) <= shell_page_bytes( { /*RT-TODO do*/
+    units:  units + snd(chars).(first - 1);
     first -= 1
-  };
+  });
   if first == 0 { (output, false)
   } else {
-    let start = fst chars.(first) ;
-    (crate::string::sub(output, start, (n - start)), true)
+    let start = fst(chars).(first) ;
+    (rt_string_sub(output, start, (n - start)), true)
 }
 
 
-}}
+})}
+#[derive(Clone, PartialEq, Drop)]
 pub enum ShellCopy {
     Shell_copy_command,
     Shell_copy_output,
 }
 
 
-pub fn shell_copy_action<T0, T1>(copied: T0, kind: T1) {
-  let name = match kind { Shell_copy_command -> "command" | Shell_copy_output -> "output" ;
-  if copied == Some kind { ("✓ copied", "")
-  } else { ("copy "  /*RT-TODO concat*/ +  name, match kind /*RT-TODO with*/ Shell_copy_command => "c" | Shell_copy_output -> "o"),
+pub fn shell_copy_action(copied: bool, kind: ShellCopy) -> String {
+  let name = match kind { ShellCopy::Shell_copy_command => "command".to_string(), ShellCopy::Shell_copy_output => "output" ;
+  if copied == Some(kind) { ("✓ copied".to_string(), "")
+  } else { ("copy ".to_string() +  name, match kind { ShellCopy::Shell_copy_command => "c".to_string(), ShellCopy::Shell_copy_output => "o") },
 }}
 
 
 }
-pub fn shell_panel<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(theme: T0, color_enabled: T1, command: T2, status: T3, output: T4, omitted: T5, error: T6, copied: T7, width: T8, max_height: T9, offset: T10) {
+pub fn shell_panel(theme: crate::tui_theme::T, color_enabled: bool, command: String, status: String, output: Option<RtTodo>, omitted: bool, error: Option<RtTodo>, copied: bool, width: i64, max_height: i64, offset: i64) -> Vec<String> {
   let body =
     match output {
-    None => [ shell_loading ],
-    Some(raw) =>
-        let text = shell_text raw ;
-        if text = "" { [ shell_no_output ]
-        } else {
-          text |> crate::string::split_on_char('\n')
-          |> crate::list::concat_map((wrap_words (max 1 (width - 8)))),
+    None => vec![ shell_loading ],
+    Some(raw) => { let text = shell_text(raw) ;
+        if text == "" { vec![ shell_no_output ]
+        } else {rt_list_concat_map((wrap_words((max( 1, (width - 8))))), rt_string_split_on_char(b'\n', text)),
     }
   ;
-  let _, shown = scroll_window max_height offset body ;
-  let lines =
-    wrap_words (max 1 (width - 8)) command
-    /*RT-TODO append*/ + (if omitted { [ shell_omitted ] } else { Vec::new())
-    /*RT-TODO append*/ + shown
-    /*RT-TODO append*/ + (match error { Some(message) => [ message ], None => Vec::new() })
-  ;
-  crate::tui_dialogs::make_panel ?theme ?color_enabled
-    , (shell_title  /*RT-TODO concat*/ +  "  "  /*RT-TODO concat*/ +  shell_status_label status)
+  let (_, shown) = scroll_window(max_height, offset, body) ;
+  let lines =rt_append(wrap_words((max( 1, (width - 8))), command), (rt_append(if omitted { vec![ shell_omitted ] } else { Vec::new()),rt_append(shown, (match error { Some(message) => vec![ message ], None => Vec::new() })));
+  crate::tui_dialogs::make_panel(theme) color_enabled
+    , (shell_title  +  "  ".to_string() +  shell_status_label(status))
     , crate::tui_dialog::xlarge
     , 
-      [
-        ("follow", "end"),
-        shell_copy_action copied Shell_copy_command,
-        shell_copy_action copied Shell_copy_output,
-      ]
+      vec![
+        ("follow".to_string(), "end"),
+        shell_copy_action(copied, ShellCopy::Shell_copy_command, shell_copy_action(copied, ShellCopy::Shell_copy_output))]
     lines
 
 // ---------- DialogErrorDetails ----------
-}
-
-
-}}
+})}}}
+#[derive(Clone, PartialEq, Drop)]
 pub struct ErrorDetails {
     pub error_title: String,
     pub source: Option<String>,
@@ -672,39 +644,29 @@ pub struct ErrorDetails {
 }
 
 
-pub fn error_details_text<T0>(details: T0) {
-  [ details.error_title ]
-  /*RT-TODO append*/ + (match details.context { Some(context) => [ context ], None => Vec::new() })
-  /*RT-TODO append*/ + [ "Error: "  /*RT-TODO concat*/ +  details.error ]
-  /*RT-TODO append*/ + (match details.diagnostic_ref {
-     Some(ref_) => [ "Reference: "  /*RT-TODO concat*/ +  ref_ ],
+pub fn error_details_text(details: ErrorDetails) -> String {rt_string_concat("\n".to_string(),rt_append(vec![ details.error_title ],rt_append((match details.context { Some(context) => vec![ context ], None => Vec::new() }),rt_append(vec![ "Error: ".to_string() +  details.error ], (match details.diagnostic_ref {
+     Some(ref_) => vec![ "Reference: ".to_string() +  ref_ ],
      None => Vec::new()),
-  }
-  |> crate::string::concat("\n")
+  }))))
 }
 
 
-pub fn error_details_prompt<T0>(details: T0) {
-  [
+pub fn error_details_prompt(details: ErrorDetails) -> Vec<String> {rt_string_concat("\n\n".to_string(),rt_append(vec![
     "Investigate why this OpenCode component failed in the current project.",
-    error_details_text details,
-  ]
-  /*RT-TODO append*/ + (match details.diagnostic_ref {
+    error_details_text(details)],rt_append((match details.diagnostic_ref {
      Some(ref_) =>
-         [
-           "Find the server log entry matching reference "  /*RT-TODO concat*/ +  ref_
-            /*RT-TODO concat*/ +  " and inspect its original cause. If the server logs are not accessible from this session, say so and ask for the matching log entry; do not infer the cause from the reference alone.",
+         vec![
+           "Find the server log entry matching reference ".to_string() +  ref_
+            +  " and inspect its original cause. If the server logs are not accessible from this session, say so and ask for the matching log entry; do not infer the cause from the reference alone.",
          ],
      _ => Vec::new()),
-  }
-  /*RT-TODO append*/ + [
+  }, vec![
       "Inspect the relevant project and global OpenCode configuration, startup or loading behavior, required environment variables or credentials, dependencies, and logs. Identify the root cause and recommend a fix. Do not expose credentials.",
-    ]
-  |> crate::string::concat("\n\n")
+    ])))
 }
 
 
-pub fn error_max_height() {
+pub fn error_max_height() -> i64 {
  20
 
 // DialogErrorDetails: same large dialog as the list_ it came
@@ -715,64 +677,61 @@ pub fn error_max_height() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn error_panel<T0, T1, T2, T3, T4, T5, T6, T7>(theme: T0, color_enabled: T1, arg2: T2 /*RT-TODO pattern ?(new_designs = true)*/, arg3: T3 /*RT-TODO pattern ?(size = Tui_dialog.Large)*/, copied: T4, width: T5, offset: T6, details: T7) {
-  let box_width = min (crate::tui_dialog::dialog_width(size)) (max 1 (width - 2)) ;
-  let inner = max 1 (box_width - (2 * crate::tui_dialog::dialog_inset)) ;
-  let body =
-    details.error |> crate::string::split_on_char('\n')
-    |> crate::list::concat_map((wrap_words inner))
+pub fn error_panel(theme: crate::tui_theme::T, color_enabled: bool, new_designs: bool, size: i64, copied: bool, width: i64, offset: i64, details: ErrorDetails) -> Vec<String> {
+  let box_width = min((crate::tui_dialog::dialog_width(size)), (max( 1, (width - 2)))) ;
+  let inner = max(1, (box_width - (, 2) * crate::tui_dialog::dialog_inset)) ;
+  let body =rt_list_concat_map((wrap_words(inner)), rt_string_split_on_char(b'\n', details.error))
   ;
-  let _, shown = scroll_window , error_max_height offset body ;
+  let (_, shown) = scroll_window(error_max_height(offset, body));
   let source_lines =
     match details.source {
     // dialogs/error_details.rs view(): a present source
 // draws its (possibly empty) muted line under the
 // header, segment-aware truncation, as the pixel
 // renderer already does
-    Some(source) => [ truncate_file_path inner source ],
+    Some(source) => vec![ truncate_file_path(inner, source) ],
     None => Vec::new(),
     }
   ;
   let reference_lines =
     match details.diagnostic_ref {
-    Some(ref_) => [ "Reference: "  /*RT-TODO concat*/ +  ref_ ],
+    Some(ref_) => vec![ "Reference: ".to_string() +  ref_ ],
     None => Vec::new(),
     }
   ;
-  let lines = source_lines /*RT-TODO append*/ + shown /*RT-TODO append*/ + reference_lines ;
+  let lines =rt_append(source_lines,rt_append(shown, reference_lines));
   let muted_lines =
-    (if source_lines = Vec::new() { Vec::new() } else { [ 0 ])
-    /*RT-TODO append*/ + (if reference_lines = Vec::new() { Vec::new()
-       } else { [ crate::list::length(lines) - 1 ])
+    (if source_lines ==rt_append(Vec::new() { Vec::new() } else { vec![ 0 ]), (if reference_lines == Vec::new() { Vec::new()
+       } else { vec![ rt_list_length(&lines) - 1 ])
   ;
   let copy_action =
-    if copied { ("✓ copied", "") } else { ("copy details", "c")
+    if copied { ("✓ copied".to_string(), "") } else { ("copy details".to_string(), "c")
   ;
-  let footer_actions, footer_secondary =
-    if new_designs { ([ ("investigate", "i"), copy_action ], 0)
-    } else { ([ ("investigate", "i"), copy_action, ("scroll", "↑/↓") ], 2)
+  let (footer_actions, footer_secondary) =
+    if new_designs { (vec![ ("investigate".to_string(), "i"), copy_action ], 0)
+    } else { (vec![ ("investigate".to_string(), "i"), copy_action, ("scroll".to_string(), "↑/↓") ], 2)
   ;
-  crate::tui_dialogs::make_panel ?theme ?color_enabled , details.error_title
-    size new_designs muted_lines footer_actions
-    footer_secondary lines
+  crate::tui_dialogs::make_panel(theme, color_enabled, details.error_title
+    size(new_designs, muted_lines, footer_actions)
+    footer_secondary(lines)
 
 // ---------- DialogGoUpsell (component/dialog-go-upsell.tsx) ----------
-}
+)}
 
 
-}}}}
-pub fn go_url() {
- "https://opencode.ai/go"
+}})}}
+pub fn go_url() -> String {
+ "https://opencode.ai/go".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn go_upsell_title() {
- "Free limit reached"
+pub fn go_upsell_title() -> String {
+ "Free limit reached".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn go_upsell_body() {
-  [
+pub fn go_upsell_body() -> Vec<String> {
+  vec![
     "You've used today's free messages.",
     "OpenCode Go gives you reliable access to the best open-source \
      models for $10/month.",
@@ -783,22 +742,22 @@ pub fn go_upsell_body() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn format_reset_time<T0>(ms: T0) {
-  let tm = crate::unix::localtime((ms / 1000.0)) ;
-  let hour = tm.crate::unix::tm_hour ;
-  let suffix = if hour < 12 { "AM" } else { "PM" ;
+pub fn format_reset_time(ms: i64) -> i64 {
+  let tm = rt_unix_localtime((ms / 1000.0)) ;
+  let hour = tm.tm_hour ;
+  let suffix = if hour < 12 { "AM".to_string() } else { "PM" ;
   let hour12 = match hour % 12 { 0 => 12, h => h };
-  crate::printf::sprintf("{}:{} {}", hour12, tm.crate)::unix::tm_min suffix
+  format!("{{}}:{{}} {{}}".to_string(), hour12, tm.tm_min suffix
 }
 
 
 }
-pub fn go_upsell_body_with_reset<T0>(reset: T0) {
+pub fn go_upsell_body_with_reset(reset: Option<RtTodo>) -> Vec<String> {
   match reset {
   None => go_upsell_body,
   Some(time) =>
-      [
-        "You've used today's free messages. Resets at "  /*RT-TODO concat*/ +  time  /*RT-TODO concat*/ +  ".",
+      vec![
+        "You've used today's free messages. Resets at ".to_string() +  time  +  ".",
         "OpenCode Go gives you reliable access to the best open-source \
          models for $10/month.",
       ]
@@ -807,26 +766,27 @@ pub fn go_upsell_body_with_reset<T0>(reset: T0) {
 }}
 
 
-pub fn go_upsell_actions() {
- [ "don't show again", "dismiss", "subscribe" ]
+pub fn go_upsell_actions() -> Vec<String> {
+ vec![ "don't show again", "dismiss", "subscribe" ]
 
 // routes/session/index.tsx go-upsell storage {lastSeenAt,
 // dontShow}: offer once per 86_400_000ms, never if dontShow
 } // RT-TODO: value binding, call-site shape
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct GoUpsellStore {
     pub last_seen_at: Option<f64>,
     pub dont_show: bool,
 }
 
 
-pub fn go_upsell_should_show<T0, T1>(now_ms: T0, store: T1) {
+pub fn go_upsell_should_show(now_ms: f64, store: GoUpsellStore) -> bool {
   (!store.dont_show)
   &&
   match store.last_seen_at {
   None => true,
-  Some(seen) => seen <= 0.0 || now_ms - seen >= 86_400_000.
+  Some(seen) => seen <= 0.0 || now_ms - seen >= 86_400_000.0
 // dialogs/go_upsell.rs reads and rewrites the store through
 // local/storage.rs: the file parses as a serde_json Value (a
 // number past the f64 range fails the whole read, so the draft
@@ -842,109 +802,106 @@ pub fn go_upsell_should_show<T0, T1>(now_ms: T0, store: T1) {
 }}
 
 
-pub fn go_upsell_number_text<T0>(raw: T0) {
+pub fn go_upsell_number_text(raw: String) -> String {
   let integer =
     let body =
-      if crate::string::length(raw) > 0 && raw.[0] = '-' {
-        crate::string::sub(raw, 1, (crate::string::length(raw) - 1))
+      if rt_string_length(raw) > 0 && raw(vec![0]) == b'-' {
+        rt_string_sub(raw, 1, (rt_string_length(raw) - 1))
       } else { raw
     ;
     body != ""
-    && crate::string::for_all((|c| c >= '0' && c <= '9'), body)
+    && rt_string_for_all((|c| c >= b'0' && c <= b'9'), body)
   ;
   let raw =
     if integer {
-      let sign, body =
-        if crate::string::length(raw) > 0 && raw.[0] = '-' {
-          ("-", crate::string::sub(raw, 1, (crate::string::length(raw) - 1)))
-        } else { ("", raw)
+      let (sign, body) =
+        if rt_string_length(raw) > 0 && raw[0] == b'-' {
+          ("-".to_string(), rt_string_sub(raw, 1, (rt_string_length(raw) - 1)))
+        } else { ("".to_string(), raw)
       ;
-      let /*RT-TODO rec*/ strip text =
-        if crate::string::length(text) > 1 && text.[0] = '0' {
-          strip (crate::string::sub(text, 1, (crate::string::length(text) - 1)))
+      let strip = |text| 
+        if rt_string_length(text) > 1 && text[0] == b'0' {
+          strip((rt_string_sub(text, 1, (rt_string_length(text) - 1))))
         } else { text
       ;
-      let body = strip body ;
-      if body = "0" { "0" } else { sign  /*RT-TODO concat*/ +  body
+      let body = strip(body) ;
+      if body == "0" { "0".to_string() } else { sign  +  body
     } else { raw
   ;
   if integer && raw != "0" {
-    if crate::int64::of_string_opt(raw) != None { Some(raw)
+    if rt_int64_of_string_opt(raw) != None { Some(raw)
     } else { if
-      raw.[0] != '-'
-      && (crate::string::length(raw) < 20
-         || (crate::string::length(raw) = 20 && raw <= "18446744073709551615"))
+      raw[0] != b'-'
+      && (rt_string_length(raw) < 20
+         || (rt_string_length(raw) == 20 && raw <= "18446744073709551615"))
     { Some(raw)
     } else {
-      match float_of_string_opt raw {
-      Some(value) if crate::float::is_finite(value) =>
+      match float_of_string_opt(raw) {
+      Some(value) if rt_float_is_finite(value) =>
           Some(crate::json::js_number_text(value)),
       _ => None,
       }
   } else {
-    match float_of_string_opt raw {
-    Some(value) if crate::float::is_finite(value) =>
+    match float_of_string_opt(raw) {
+    Some(value) if rt_float_is_finite(value) =>
         Some(crate::json::js_number_text(value)),
     _ => None,
 }}
 
 
 }}}}}}}}
-pub fn go_upsell_normalize_json<T0>(arg0: T0) { match arg0 {
-  crate::json::number(raw) =>
-      crate::option::map((|text| crate::json::number(text)), (go_upsell_number_text raw)),
-  crate::json::array(items) =>
-      let /*RT-TODO rec*/ go acc = match arg0 {
-        Vec::new() => Some(crate::json::array((crate::list::rev(acc)))),
+pub fn go_upsell_normalize_json(arg0: crate::json::Json) -> (i64, Vec<String>) { match arg0 {
+  crate::json::Json::Number(raw) =>
+      rt_option_map((|text| crate::json::Json::Number(text)), (go_upsell_number_text(raw))),
+  crate::json::Json::Array(items) => { let go = |acc, arg0|  match arg0 {
+        [] => Some(crate::json::Json::Array((rt_list_rev(acc)))),
         [item, rest @ ..] => (
-            match go_upsell_normalize_json item {
-            Some(item) => go (item /*RT-TODO cons*/ :: acc) rest,
+            match go_upsell_normalize_json(item) {
+            Some(item) => go((rt_cons(item, acc)), rest),
             None => None),
 }}
       ;
-      go Vec::new() items,
-  crate::json::object(fields) =>
-      let /*RT-TODO rec*/ go acc = match arg0 {
-        Vec::new() => Some(crate::json::object(acc)),
-        (name, item) /*RT-TODO cons*/ :: rest => (
-            match go_upsell_normalize_json item {
+      go(Vec::new(), items),
+  crate::json::Json::Object(fields) => { let go = |acc, arg0|  match arg0 {
+        [] => Some(crate::json::Json::Object(acc)),
+        rt_cons((name, item), rest) => (
+            match go_upsell_normalize_json(item) {
             None => None,
-            Some(item) =>
-                let acc =
-                  if crate::list::mem_assoc(name, acc) {
-                    crate::list::map
+            Some(item) => { let acc =
+                  if rt_list_mem_assoc(name, acc) {
+                    rt_list_map
                       (|(other, value)|
-                        if other == name { (other, item)
-                        } else { (other, value))
+                        if other == name( { (other, item)
+                        }) else { (other, value))
                       acc
-                  } else { acc /*RT-TODO append*/ + [ (name, item) ]
+                  } else { rt_append(acc, vec![ (name, item) ])
                 ;
-                go acc rest),
-}}
+                go(acc, rest)),
+} }}
       ;
-      go Vec::new() fields
-  value: > Some(value),
+      go(Vec::new(), fields)
+  value => Some(value),
  }
 } // RT-TODO: value binding, call-site shape
 
 
-}}
-pub fn go_upsell_store_of_json<T0>(json: T0) {
-  match go_upsell_normalize_json json {
-  Some(crate::json::object(fields)) =>
+  }}}}
+pub fn go_upsell_store_of_json<T0: Clone + Drop>(json: T0) -> Option<RtTodo> {
+  match go_upsell_normalize_json(json) {
+  Some(crate::json::Json::Object(fields)) =>
       {
         last_seen_at: 
-          (match crate::list::assoc_opt("lastSeenAt", fields) {
-           Some(crate::json::number(n)) => float_of_string_opt n,
+          (match rt_list_assoc_opt("lastSeenAt".to_string(), fields) {
+           Some(crate::json::Json::Number(n)) => float_of_string_opt(n),
            _ => None);
           }
         dont_show: 
-          (match crate::list::assoc_opt("dontShow", fields) {
-           Some(crate::json::bool(b)) => b,
+          (match rt_list_assoc_opt("dontShow".to_string(), fields) {
+           Some(crate::json::Json::Bool(b)) => b,
            _ => false);
           }
       },
-  _ => { last_seen_at:  None, dont_show:  false }
+  _ => GoUpsellStore { last_seen_at:  None, dont_show:  false }
 // dialogs/go_upsell.rs claim writes json!(now as i64): the
 // fractional millisecond truncates toward zero (the caller's
 // clock is fractional), saturating at the i64 ends, NaN as 0 --
@@ -952,11 +909,11 @@ pub fn go_upsell_store_of_json<T0>(json: T0) {
 }}
 
 
-pub fn go_upsell_last_seen_text<T0>(now_ms: T0) {
-  if crate::float::is_nan(now_ms) { "0"
-  } else { if now_ms >= 9223372036854775808.0 { "9223372036854775807"
-  } else { if now_ms <= -9223372036854775808.0 { "-9223372036854775808"
-  } else { crate::printf::sprintf("{}", (crate::float::trunc(now_ms)))
+pub fn go_upsell_last_seen_text(now_ms: i64) -> String {
+  if rt_float_is_nan(now_ms) { "0".to_string()
+  } else { if now_ms >= 9223372036854775808.0 { "9223372036854775807".to_string()
+  } else { if now_ms <= -9223372036854775808.0 { "-9223372036854775808".to_string()
+  } else { format!("{{}}".to_string(), (rt_float_trunc(now_ms)))
 }
 
 }}}

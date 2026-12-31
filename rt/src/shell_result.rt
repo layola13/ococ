@@ -3,9 +3,10 @@
 // shell/result.ts (ShellResult): what the model and the user read for
 // a finished, killed or interrupted shell command.
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Info {
     pub id: String,
-    pub status: String,
+    pub status: String, // running | completed | killed | timeout | ...
     pub command: String,
     pub cwd: String,
     pub shell: String,
@@ -14,17 +15,20 @@ pub struct Info {
     pub signal: Option<String>,
 }
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Capture {
     pub output: String,
     pub truncated: bool,
     pub killed: Option<String>,
 }
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Result {
     pub info: Info,
     pub capture: Option<Capture>,
 }
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Output {
     pub output: String,
     pub truncated: bool,
@@ -34,17 +38,22 @@ pub struct Output {
     pub killed: Option<String>,
 }
 
-pub fn no_output<T0>(exit: T0) {
- if exit == Some 0 { "(no output, exit code 0)" } else { "(no output)"
+// What the model reads for a command that printed nothing; the output
+// itself stays empty. A failed exit has its own notice.
+pub fn no_output(exit: Option<i64>) -> String {
+    if exit == Some(0) {
+        "(no output, exit code 0)".to_string()
+    } else {
+        "(no output)".to_string()
+    }
 }
 
+pub fn missing() -> String {
+    "Shell command output is no longer available.".to_string()
 }
-pub fn missing() {
- "Shell command output is no longer available."
 
 // Shell.Output shape: cursor/size are byte lengths.
-} // RT-TODO: value binding, call-site shape
-
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct UnavailableOutput {
     pub unavailable_output: String,
     pub cursor: i64,
@@ -52,251 +61,348 @@ pub struct UnavailableOutput {
     pub unavailable_truncated: bool,
 }
 
-pub fn unavailable() {
-  {
-    unavailable_output:  missing,
-    cursor:  crate::string::length(missing),
-    size:  crate::string::length(missing),
-    unavailable_truncated:  false,
-  }
-} // RT-TODO: value binding, call-site shape
+pub fn unavailable() -> UnavailableOutput {
+    let missing = missing();
+    UnavailableOutput {
+        cursor: missing.len() as i64,
+        size: missing.len() as i64,
+        unavailable_output: missing,
+        unavailable_truncated: false,
+    }
+}
 
-pub fn output<T0>(result: T0) {
-  {
-    output: 
-      (match result.capture {
-      Some(capture) => capture.output,
-      None => unavailable.unavailable_output);
-      }
-    truncated: 
-      (match result.capture { Some(capture) => capture.truncated, None => false });
-    exit:  result.info.exit;
-    signal:  result.info.signal;
-    timeout:  result.info.status = "timeout";
-    killed: 
-      (match result.capture { Some(capture) => capture.killed, None => None });
-}}
+pub fn output(result: Result) -> Output {
+    Output {
+        output: match &result.capture {
+            Some(capture) => capture.output.clone(),
+            None => unavailable().unavailable_output,
+        },
+        truncated: match &result.capture {
+            Some(capture) => capture.truncated,
+            None => false,
+        },
+        exit: result.info.exit,
+        signal: result.info.signal.clone(),
+        timeout: result.info.status == "timeout",
+        killed: match &result.capture {
+            Some(capture) => capture.killed.clone(),
+            None => None,
+        },
+    }
+}
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Interrupted {
     pub output: String,
     pub notice: String,
     pub message: String,
 }
 
-pub fn interrupted<T0>(result: T0) {
-  let stopping =
-    if result.info.status = "running" { "; it is still being stopped" } else { ""
-  ;
-  let stopped =
-    crate::printf::sprintf("Command interrupted by the user (shell ID: {}){}.", result.info.id)
-      stopping
-  ;
-  let output, notice =
-    match result.capture {
-    None => (unavailable.unavailable_output, stopped),
-    Some(capture) if capture.truncated => (capture.output, stopped),
-    Some(capture) if capture.output = "" =>
-        ("", crate::printf::sprintf("[no output; output file: {}]\n\n{}", result.info.file, stopped)),
-    Some(capture) =>
-        let trimmed =
-          let text = capture.output ;
-          if crate::string::length(text) > 0 && text.[crate::string::length(text) - 1] = '\n' {
-            crate::string::sub(text, 0, (crate::string::length(text) - 1))
-          } else { text
-        ;
-        (trimmed, crate::printf::sprintf("[full output saved to {}]\n\n{}", result.info.file, stopped)),
+// What the model gets for a command stopped because the user
+// interrupted its call (message): the output so far, where the full
+// output is, and the shell ID, even when the output fits (which
+// [output] leaves unsaid). [output] and [notice] are its two parts,
+// so a renderer can show the output like a finished call's, then the
+// notice.
+pub fn interrupted(result: Result) -> Interrupted {
+    let stopping = if result.info.status == "running" {
+        "; it is still being stopped"
+    } else {
+        ""
+    };
+    let stopped = format!(
+        "Command interrupted by the user (shell ID: {}){}.",
+        result.info.id, stopping
+    );
+    let (output, notice) = match &result.capture {
+        None => (unavailable().unavailable_output, stopped.clone()),
+        Some(capture) if capture.truncated => (capture.output.clone(), stopped.clone()),
+        Some(capture) if capture.output.is_empty() => (
+            String::new(),
+            format!("[no output; output file: {}]\n\n{}", result.info.file, stopped),
+        ),
+        Some(capture) => {
+            let text = &capture.output;
+            let trimmed = if text.ends_with('\n') {
+                text[..text.len() - 1].to_string()
+            } else {
+                text.clone()
+            };
+            (
+                trimmed,
+                format!("[full output saved to {}]\n\n{}", result.info.file, stopped),
+            )
+        }
+    };
+    let message = if !output.is_empty() {
+        format!("{}\n\n{}", output, notice)
+    } else {
+        notice.clone()
+    };
+    Interrupted {
+        output,
+        notice,
+        message,
     }
-  ;
-  {
-    output;
-    notice;
-    message:  (if output != "" { output  /*RT-TODO concat*/ +  "\n\n"  /*RT-TODO concat*/ +  notice } else { notice);
-  }
-
-// os.constants.signals on Linux.
 }
 
-}}}
-pub fn signal_number<T0>(arg0: T0) { match arg0 {
-  "SIGHUP" => Some 1,
-  "SIGINT" => Some 2,
-  "SIGQUIT" => Some 3,
-  "SIGILL" => Some 4,
-  "SIGTRAP" => Some 5,
-  "SIGABRT" | "SIGIOT" => Some 6,
-  "SIGBUS" => Some 7,
-  "SIGFPE" => Some 8,
-  "SIGKILL" => Some 9,
-  "SIGUSR1" => Some 10,
-  "SIGSEGV" => Some 11,
-  "SIGUSR2" => Some 12,
-  "SIGPIPE" => Some 13,
-  "SIGALRM" => Some 14,
-  "SIGTERM" => Some 15,
-  "SIGSTKFLT" => Some 16,
-  "SIGCHLD" => Some 17,
-  "SIGCONT" => Some 18,
-  "SIGSTOP" => Some 19,
-  "SIGTSTP" => Some 20,
-  "SIGTTIN" => Some 21,
-  "SIGTTOU" => Some 22,
-  "SIGURG" => Some 23,
-  "SIGXCPU" => Some 24,
-  "SIGXFSZ" => Some 25,
-  "SIGVTALRM" => Some 26,
-  "SIGPROF" => Some 27,
-  "SIGWINCH" => Some 28,
-  "SIGIO" | "SIGPOLL" | "SIGLOST" => Some 29,
-  "SIGPWR" => Some 30,
-  "SIGSYS" | "SIGUNUSED" => Some 31,
-  _ => None
+// os.constants.signals on Linux.
+pub fn signal_number(name: &str) -> Option<i64> {
+    match name {
+        "SIGHUP" => Some(1),
+        "SIGINT" => Some(2),
+        "SIGQUIT" => Some(3),
+        "SIGILL" => Some(4),
+        "SIGTRAP" => Some(5),
+        "SIGABRT" | "SIGIOT" => Some(6),
+        "SIGBUS" => Some(7),
+        "SIGFPE" => Some(8),
+        "SIGKILL" => Some(9),
+        "SIGUSR1" => Some(10),
+        "SIGSEGV" => Some(11),
+        "SIGUSR2" => Some(12),
+        "SIGPIPE" => Some(13),
+        "SIGALRM" => Some(14),
+        "SIGTERM" => Some(15),
+        "SIGSTKFLT" => Some(16),
+        "SIGCHLD" => Some(17),
+        "SIGCONT" => Some(18),
+        "SIGSTOP" => Some(19),
+        "SIGTSTP" => Some(20),
+        "SIGTTIN" => Some(21),
+        "SIGTTOU" => Some(22),
+        "SIGURG" => Some(23),
+        "SIGXCPU" => Some(24),
+        "SIGXFSZ" => Some(25),
+        "SIGVTALRM" => Some(26),
+        "SIGPROF" => Some(27),
+        "SIGWINCH" => Some(28),
+        "SIGIO" | "SIGPOLL" | "SIGLOST" => Some(29),
+        "SIGPWR" => Some(30),
+        "SIGSYS" | "SIGUNUSED" => Some(31),
+        _ => None,
+    }
+}
 
 // A signal reads as the shell's 128 + signal number convention,
 // followed by its name.
- }
-} // RT-TODO: value binding, call-site shape
+pub fn exit_code(output: &Output) -> String {
+    match output.exit {
+        Some(exit) => exit.to_string(),
+        None => match &output.signal {
+            None => "unknown".to_string(),
+            Some(signal) => match signal_number(signal) {
+                None => "unknown".to_string(),
+                Some(number) => format!("{} ({})", 128 + number, signal),
+            },
+        },
+    }
+}
 
-pub fn exit_code(output: Output) {
-  match output.exit {
-  Some(exit) => string_of_int exit,
-  None => (
-      match output.signal {
-      None => "unknown",
-      Some(signal) => (
-          match signal_number signal {
-          None => "unknown",
-          Some(number) => crate::printf::sprintf("{} ({})", (128 + number), signal))),
-          },
-      },
-}}
-
-pub fn notice<T0>(timeout_ms: T0, output: Output) {
-  match output.killed {
-  Some(killed) => Some(killed),
-  None =>
-      if output.timeout {
-        let after =
-          match timeout_ms {
-          Some(timeout) if timeout != 0 =>
-              let seconds = float_of_int timeout / 1000.0 ;
-              let rendered =
-                if crate::float::is_integer(seconds) { string_of_int (int_of_float seconds)
-                } else {
-                  let text = crate::printf::sprintf("{}", seconds) ;
-                  text
-              ;
-              crate::printf::sprintf(" after {} seconds", rendered),
-          _ => "",
-          }
-        ;
-        Some
-          (crate::printf::sprintf
-             "Command timed out{}. If it needs longer and isn't waiting for input, \
-              rerun with a larger timeout.\nExit code: {}"
-             after (exit_code output))
-      } else { if output.signal != None || (output.exit != None && output.exit != Some 0)
-      { Some(crate::printf::sprintf("Exit code: {}", (exit_code output)))
-      } else { None
+// OCaml: notice ?timeout_ms output
+pub fn notice(timeout_ms: Option<i64>, output: &Output) -> Option<String> {
+    match &output.killed {
+        Some(killed) => Some(killed.clone()),
+        None => {
+            if output.timeout {
+                let after = match timeout_ms {
+                    Some(timeout) if timeout != 0 => {
+                        let seconds = timeout as f64 / 1000.0;
+                        let rendered = if seconds.fract() == 0.0 {
+                            (seconds as i64).to_string()
+                        } else {
+                            format!("{}", seconds)
+                        };
+                        format!(" after {} seconds", rendered)
+                    }
+                    _ => String::new(),
+                };
+                Some(format!(
+                    "Command timed out{}. If it needs longer and isn't waiting for input, rerun with a larger timeout.\nExit code: {}",
+                    after,
+                    exit_code(output)
+                ))
+            } else if output.signal.is_some()
+                || (output.exit.is_some() && output.exit != Some(0))
+            {
+                Some(format!("Exit code: {}", exit_code(output)))
+            } else {
+                None
+            }
+        }
+    }
+}
 
 // Metadata entries in the original's insertion order; absent fields
 // are omitted, killed collapses to [true].
-}}
-
-}}
-} // RT-TODO: close unclosed brace(s) before next item
-pub fn metadata(output: Output) {
-  [ ("truncated", crate::json::bool(output.truncated)) ]
-  /*RT-TODO append*/ + (match output.exit {
-    Some(exit) => [ ("exit", crate::json::number((string_of_int exit))) ],
-    None => Vec::new()),
-  }
-  /*RT-TODO append*/ + (match output.signal {
-    Some(signal) => [ ("signal", crate::json::string(signal)) ],
-    None => Vec::new()),
-  }
-  /*RT-TODO append*/ + (if output.timeout { [ ("timeout", crate::json::bool(true)) ] } else { Vec::new())
-  /*RT-TODO append*/ + (match output.killed { Some(_) => [ ( }"killed", crate::json::bool(true)) ] | None -> Vec::new())
+pub fn metadata(output: &Output) -> Vec<(String, crate::json::Json)> {
+    let mut entries = vec![(
+        "truncated".to_string(),
+        crate::json::Json::Bool(output.truncated),
+    )];
+    if let Some(exit) = output.exit {
+        entries.push((
+            "exit".to_string(),
+            crate::json::Json::Number(exit.to_string()),
+        ));
+    }
+    if let Some(signal) = &output.signal {
+        entries.push((
+            "signal".to_string(),
+            crate::json::Json::String(signal.clone()),
+        ));
+    }
+    if output.timeout {
+        entries.push(("timeout".to_string(), crate::json::Json::Bool(true)));
+    }
+    if output.killed.is_some() {
+        entries.push(("killed".to_string(), crate::json::Json::Bool(true)));
+    }
+    entries
+}
 
 // A command can print text that looks like an exit notice. Keep the
 // boundary between the command's own text and the notice the shell
-// appended. Length is JS string_ length (UTF-16 code units).
+// appended. Length is JS string length (UTF-16 code units).
+pub fn utf16_length(s: &str) -> i64 {
+    let bytes = s.as_bytes();
+    let length = bytes.len() as i64;
+    let mut i = 0;
+    let mut acc = 0;
+    while i < length {
+        let b = bytes[i as usize] as i64;
+        if b < 0x80 {
+            i += 1;
+            acc += 1;
+        } else if b < 0xE0 {
+            i += 2;
+            acc += 1;
+        } else if b < 0xF0 {
+            i += 3;
+            acc += 1;
+        } else {
+            i += 4;
+            acc += 2;
+        }
+    }
+    acc
 }
 
-}
-pub fn utf16_length<T0>(s: T0) {
-  let length = crate::string::length(s) ;
-  let /*RT-TODO rec*/ go i acc =
-    if i >= length { acc
+pub fn background_metadata(output: &Output) -> Vec<(String, crate::json::Json)> {
+    let text = if !output.output.is_empty() {
+        output.output.clone()
     } else {
-      let b = crate::char::code(s).[i] ;
-      if b < 0x80 { go (i + 1) (acc + 1)
-      } else { if b < 0xE0 { go (i + 2) (acc + 1)
-      } else { if b < 0xF0 { go (i + 3) (acc + 1)
-      } else { go (i + 4) (acc + 2)
-  ;
-  go 0 0
+        no_output(output.exit)
+    };
+    vec![(
+        "outputLength".to_string(),
+        crate::json::Json::Number(utf16_length(&text).to_string()),
+    )]
 }
-
-}}}}
-pub fn background_metadata(output: Output) {
-  let text = if output.output != "" { output.output } else { no_output output.exit ;
-  [ ("outputLength", crate::json::number((string_of_int (utf16_length text)))) ]
 
 // session/background-result.ts render.
+pub fn background_render(attributes: &str, body: &str) -> String {
+    format!("<background-result {}>\n{}\n</background-result>", attributes, body)
 }
 
-}
-pub fn background_render<T0, T1>(attributes: T0, body: T1) {
-  crate::printf::sprintf("<background-result {}>\n{}\n</background-result>", attributes, body)
-}
-
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Notification {
     pub text: String,
     pub metadata: Vec<(String, crate::json::Json)>,
 }
 
-pub fn notification<T0, T1, T2, T3, T4, T5>(shell_id: T0, job_id: T1, command: T2, state: T3, text: T4, output: T5) {
-  {
-    text: 
-      background_render
-        (crate::printf::sprintf("kind=\"shell\" id=\"{}\" state=\"{}\" command=\"{}\"")
-           (match job_id { Some(job_id) => job_id, None => shell_id })
-           state command)
-        text;
-    metadata: 
-      [ ("source", crate::json::string("shell")), ("shellID", crate::json::string(shell_id)) ]
-      /*RT-TODO append*/ + (match job_id { Some(job_id) => [ ( }"jobID", crate::json::string(job_id)) ] | None -> Vec::new())
-      /*RT-TODO append*/ + [ ("state", crate::json::string(state)) ]
-      /*RT-TODO append*/ + (match output { Some(output) => metadata output, None => Vec::new() })
-      /*RT-TODO append*/ + (match (job_id, output) {
-        (Some(_), Some(output)) => background_metadata output,
-        _ => Vec::new());
-}}}
-
-pub fn user_notification<T0>(result: T0) {
-  let captured = output result ;
-  let status =
-    if result.info.status = "killed" { Some "Cancelled"
-    } else { if captured.exit = Some 0 { None
-    } else {
-      Some
-        (match notice captured {
-        Some(notice) => notice,
-        None => "Exit code: unknown"),
+// OCaml: notification ~shell_id ?job_id ~command ~state ~text ?output ()
+pub fn notification(
+    shell_id: String,
+    job_id: Option<String>,
+    command: String,
+    state: String,
+    text: String,
+    output: Option<Output>,
+) -> Notification {
+    let rendered = background_render(
+        &format!(
+            "kind=\"shell\" id=\"{}\" state=\"{}\" command=\"{}\"",
+            match &job_id {
+                Some(job_id) => job_id.clone(),
+                None => shell_id.clone(),
+            },
+            state,
+            command
+        ),
+        &text,
+    );
+    let mut metadata_entries = vec![
+        (
+            "source".to_string(),
+            crate::json::Json::String("shell".to_string()),
+        ),
+        (
+            "shellID".to_string(),
+            crate::json::Json::String(shell_id),
+        ),
+    ];
+    if let Some(job_id) = &job_id {
+        metadata_entries.push((
+            "jobID".to_string(),
+            crate::json::Json::String(job_id.clone()),
+        ));
+    }
+    metadata_entries.push(("state".to_string(), crate::json::Json::String(state)));
+    if let Some(output) = &output {
+        metadata_entries.extend(metadata(output));
+    }
+    if job_id.is_some() {
+        if let Some(output) = &output {
+            metadata_entries.extend(background_metadata(output));
         }
-  ;
-  let body =
-    [ Some(if captured.output != "" { captured.output } else { no_output captured.exit), status ]
-    |> crate::list::filter_map((|item| item))
-    |> crate::list::filter((|item| item != ""))
-    |> crate::string::concat("\n\n")
-  ;
-  let message =
-    notification , result.info.id , result.info.command
-      , (if result.info.status = "killed" { "cancelled" } else { "completed")
-      , body , captured ()
-  ;
-  {
-    message /*RT-TODO with*/
-    text:  "The following shell command was executed by the user:\n"  /*RT-TODO concat*/ +  message.text;
-}}}}}}
+    }
+    Notification {
+        text: rendered,
+        metadata: metadata_entries,
+    }
+}
+
+pub fn user_notification(result: Result) -> Notification {
+    let captured = output(result.clone());
+    let status = if result.info.status == "killed" {
+        Some("Cancelled".to_string())
+    } else if captured.exit == Some(0) {
+        None
+    } else {
+        Some(match notice(None, &captured) {
+            Some(notice) => notice,
+            None => "Exit code: unknown".to_string(),
+        })
+    };
+    let first = if !captured.output.is_empty() {
+        captured.output.clone()
+    } else {
+        no_output(captured.exit)
+    };
+    let body = vec![Some(first), status]
+        .into_iter()
+        .filter_map(|item| item)
+        .filter(|item| !item.is_empty())
+        .collect::<Vec<String>>()
+        .join("\n\n");
+    let message = notification(
+        result.info.id.clone(),
+        None,
+        result.info.command.clone(),
+        if result.info.status == "killed" {
+            "cancelled".to_string()
+        } else {
+            "completed".to_string()
+        },
+        body,
+        Some(captured),
+    );
+    Notification {
+        text: format!(
+            "The following shell command was executed by the user:\n{}",
+            message.text
+        ),
+        metadata: message.metadata,
+    }
+}

@@ -1,10 +1,15 @@
 // Ported from lib/tui_plugin_js.ml (ococ 0.1.249)
-// Compile/fix round 1 (parse/shape): OCaml transliteration converted to
-// Rattle syntax script-assisted; names/types unresolved (RtAny = String
-// placeholder), labelled/optional args positional, polymorphic variants
-// spelled Poly*, cons as rt_cons, try/with as rt_try -- all RT-TODO for
-// the semantic rounds. Behaviour/text/strings/comments preserved.
-pub type RtAny = String;
+// Compile/fix round 3: typed bodies. NDJSON protocol logic is real;
+// raw fd select/read, pipe spawn and waitpid/kill remain loud
+// RT-STUBs until the C shim lands (see rt/C-SHIM.md).
+use crate::json::Json;
+use std::io::Write;
+
+// OCaml out_channel / in_channel over the plugin pipe fds
+// (Unix.out_channel_of_descr / in_channel_of_descr; C-shim backed
+// fd IO in the fix phase, see rt/C-SHIM.md).
+pub type OutChannel = std::fs::File;
+pub type InChannel = std::fs::File;
 
 /* OCaml TUI plugins (packages/plugin/src/tui/{plugin,context}.ts,
    packages/tui/src/plugin/context.tsx semantics): an external TUI
@@ -19,19 +24,14 @@ pub type RtAny = String;
    JS/TS TUI entries fail with an explicit migration error and
    Bun/Node is never spawned. (Module name kept from the legacy
    JS host this protocol replaced.) */
-/* owning TUI plugin id, tagged by the host when it
-     flattens per-plugin command lists: slash completion
-     gates on it so a toggled-off plugin's commands vanish
-     even from a candidates snapshot built before the
-     toggle landed */
-/* bind: false */
-/* keymap layer fields (KeymapLayer): mode defaults to base,
-     global opts out, priority resolves conflicts, target limits
-     to a focused renderable */
-/* KeymapLayer.bindings: configured bindings for these command
-   IDs are active in the layer */
+#[derive(Clone, Drop)]
 pub struct Command {
     pub key: String,
+    /* owning TUI plugin id, tagged by the host when it
+       flattens per-plugin command lists: slash completion
+       gates on it so a toggled-off plugin's commands vanish
+       even from a candidates snapshot built before the
+       toggle landed */
     pub owner: Option<String>,
     pub id: Option<String>,
     pub title: Option<String>,
@@ -43,20 +43,22 @@ pub struct Command {
     pub prompt_prefix: Option<String>,
     pub context_menu: Option<String>,
     pub bind: Option<String>,
-    pub bind_disabled: bool,
+    pub bind_disabled: bool, /* bind: false */
     pub palette: bool,
     pub suggested: bool,
     pub enabled: bool,
+    /* keymap layer fields (KeymapLayer): mode defaults to base,
+       global opts out, priority resolves conflicts, target limits
+       to a focused renderable */
     pub layer_mode: String,
     pub layer_priority: i64,
     pub layer_enabled: bool,
     pub layer_target: Option<String>,
     pub layer_target_active: bool,
 }
-/* ui.toast.show options (plugin/tui/context.ts ToastOptions):
-   variant defaults to info and duration to 5000 in the host
-   (ui/toast.tsx); sessionID drives the title-default + Open
-   action adaptation in plugin/api.tsx. */
+/* KeymapLayer.bindings: configured bindings for these command
+   IDs are active in the layer */
+#[derive(Clone, Drop)]
 pub struct LayerBinding {
     pub binding_id: String,
     pub binding_mode: String,
@@ -64,8 +66,11 @@ pub struct LayerBinding {
     pub binding_enabled: bool,
     pub binding_target_active: bool,
 }
-/* ui.dialog request from the plugin: confirm/prompt/select/alert
-   block the plugin until the TUI answers (dialog_result). */
+/* ui.toast.show options (plugin/tui/context.ts ToastOptions):
+   variant defaults to info and duration to 5000 in the host
+   (ui/toast.tsx); sessionID drives the title-default + Open
+   action adaptation in plugin/api.tsx. */
+#[derive(Clone, Drop)]
 pub struct Toast {
     pub title: Option<String>,
     pub message: String,
@@ -73,6 +78,9 @@ pub struct Toast {
     pub duration_ms: Option<i64>,
     pub session_id: Option<String>,
 }
+/* ui.dialog request from the plugin: confirm/prompt/select/alert
+   block the plugin until the TUI answers (dialog_result). */
+#[derive(Clone, Drop)]
 pub struct DialogOption {
     pub option_title: String,
     pub option_description: Option<String>,
@@ -80,29 +88,25 @@ pub struct DialogOption {
     pub option_category: Option<String>,
     pub option_disabled: bool,
 }
-/* "required" | "none" */
+#[derive(Clone, Drop)]
 pub struct DialogAction {
     pub action_bind: Option<String>,
     pub action_title: String,
     pub action_side: Option<String>,
-    pub action_selection: String,
+    pub action_selection: String, /* "required" | "none" */
 }
-/* plugin dialog seq; 0 = none (JS show) */
-/* confirm defaults to Cancel unless false */
-/* select: preset search text */
-/* select: answer {index, filter} */
-/* dialog.set size, medium default */
-/* DialogSelectOptions.search round-trip to the plugin; None
-     keeps the built-in fuzzy filter */
-/* DialogSelectAction onTrigger round-trip: action index,
-     selected option index */
-/* ui.dialog.clear/set arriving while the dialog is open
-     (dialog.tsx clear/setCentered/setSize are live): polled by
-     the presenting loop; Clear resolves the dialog undefined */
-/* panel-host.tsx Slot input + focus/close/toggleFullscreen
-   callbacks surfacing as events for the wiring loop. */
+// ui.dialog.clear/set arriving while the dialog is open
+// (dialog.tsx clear/setCentered/setSize are live): polled by
+// the presenting loop; Clear resolves the dialog undefined
+#[derive(Clone, Drop)]
+pub enum ClearPoll {
+    PolyNone,
+    PolyClear,
+    PolySet(String, bool),
+}
+#[derive(Drop)]
 pub struct DialogRequest {
-    pub seq: i64,
+    pub seq: i64, /* plugin dialog seq; 0 = none (JS show) */
     pub kind: String,
     pub title: String,
     pub message: Option<String>,
@@ -113,18 +117,25 @@ pub struct DialogRequest {
     pub multiline: bool,
     pub confirm_label: Option<String>,
     pub cancel_label: Option<String>,
-    pub danger: bool,
-    pub filter: Option<String>,
-    pub return_filter: bool,
+    pub danger: bool, /* confirm defaults to Cancel unless false */
+    pub filter: Option<String>, /* select: preset search text */
+    pub return_filter: bool, /* select: answer {index, filter} */
     pub options: Vec<DialogOption>,
     pub current_index: Option<i64>,
     pub actions: Vec<DialogAction>,
-    pub size: String,
+    pub size: String, /* dialog.set size, medium default */
     pub centered: bool,
-    pub search_fn: Option<fn(String) -> Option<Vec<i64>>>, // mutable
-    pub action_fn: Option<fn(i64, Option<i64>) -> ()>, // mutable
-    pub clear_poll: fn() -> ClearPoll, // mutable
+    /* DialogSelectOptions.search round-trip to the plugin; None
+       keeps the built-in fuzzy filter */
+    pub search_fn: Option<Box<dyn FnMut(String) -> Option<Vec<i64>> + Drop>>,
+    /* DialogSelectAction onTrigger round-trip: action index,
+       selected option index */
+    pub action_fn: Option<Box<dyn FnMut(i64, Option<i64>) + Drop>>,
+    pub clear_poll: Box<dyn FnMut() -> ClearPoll + Drop>,
 }
+/* panel-host.tsx Slot input + focus/close/toggleFullscreen
+   callbacks surfacing as events for the wiring loop. */
+#[derive(Clone, Drop)]
 pub struct SlotInput {
     pub session_id: String,
     pub name: String,
@@ -132,65 +143,37 @@ pub struct SlotInput {
     pub presentation: String,
     pub focused: bool,
 }
-// RT-TODO: polymorphic-variant clear_poll results (`None/`Clear/`Set) as an enum;
-// constructors below are spelled PolyNone/PolyClear/PolySet at use sites.
-pub enum ClearPoll {
-    PolyNone,
-    PolyClear,
-    PolySet(String, bool),
-}
+#[derive(Clone, Drop)]
 pub enum PanelEvent {
     Panel_focus,
     Panel_close,
     Panel_toggle(String),
 }
-pub fn default_slot_input() -> RtAny { SlotInput { session_id: "", name: "", width: 80, presentation: "panel", focused: false, } }
-/* ui.dialog requests raised during setup, answered by the
-     TUI after startup instead of blocking activation */
-/* name, presentation */
-/* setup toasts, drained once by the host */
-/* mid-dispatch ui.toast */
-/* "placement:path" claims */
-/* Reverse RPC handler (board.* / session.* / quota.query/...):
-     a panel command's async work thread may call the host
-     while a dialog (e.g. dialog_loading Working) is open.
-     Serviced wherever plugin lines are read -- the request
-     loop and the dialog clear_poll drain -- otherwise the
-     reply never comes and the dialog sticks forever. */
-/* reqId correlation: a timed-out request's late result
-       has the same type as the next request's result
-       (slot_render_result / dispatch_result), so type-only
-       matching accepted the stale reply as fresh -- one
-       cycle behind forever under a slow plugin, and a
-       stale dispatch_result could carry the previous
-       command's toasts/openSession. Native plugins echo
-       reqId; a reply without one is accepted (compat). */
-/* Serializes pipe writes only (not whole requests): a
-     pending-dialog answer from the idle tick can land
-     while a panel dispatch owns the request on another
-     thread, and two output_string+flush pairs must never
-     interleave bytes mid-line. */
-/* Serializes pipe reads (inbuf/pending_lines): the
-     dialog clear_poll runs on the ticker thread while a
-     mid-turn panel dispatch presents its dialog on the
-     panel thread, and a dialog search/action round-trip
-     reads on that thread -- two unguarded readers split
-     lines between them and the round-trip never rechecks
-     pending_lines, freezing search for its 120s deadline.
-     clear_poll try-locks and skips while a reader waits. */
+pub fn default_slot_input() -> SlotInput {
+    SlotInput {
+        session_id: String::new(),
+        name: String::new(),
+        width: 80,
+        presentation: "panel".to_string(),
+        focused: false,
+    }
+}
+#[derive(Drop)]
 pub struct Loaded {
     pub plugin_id: String,
     pub entry: String,
     pub commands: Vec<Command>, // mutable
     pub bindings: Vec<LayerBinding>, // mutable
     pub modes: Vec<String>, // mutable
+    /* ui.dialog requests raised during setup, answered by the
+       TUI after startup instead of blocking activation */
     pub pending_dialogs: Vec<(i64, DialogRequest)>, // mutable
     pub dialog_size: String, // mutable
     pub dialog_centered: bool, // mutable
-    pub panel_state: Option<(String , String)>, // mutable
+    pub panel_state: Option<(String, String)>, // mutable, name/presentation
     pub panel_events: Vec<PanelEvent>, // mutable
-    pub pending_theme: Option<crate::json::Json>, // mutable
-    pub pending_layout: Option<crate::json::Json>, // mutable
+    pub pending_theme: Option<Json>, // mutable
+    pub pending_layout: Option<Json>, // mutable
     pub pending_mode: Option<String>, // mutable
     pub pending_permission: Option<String>, // mutable
     pub pending_model: Option<String>, // mutable
@@ -199,278 +182,314 @@ pub struct Loaded {
     pub pending_rotate_upstream: Option<String>, // mutable
     pub pending_priten_auto: Option<String>, // mutable
     pub pending_open_session: Option<String>, // mutable
-    pub toasts: Vec<Toast>, // mutable
-    pub pending_toasts: Vec<Toast>, // mutable
-    pub slots: Vec<String>,
-    pub slot_texts: Vec<(String , String , String)>, // mutable
+    pub toasts: Vec<Toast>, // mutable, setup toasts drained once
+    pub pending_toasts: Vec<Toast>, // mutable, mid-dispatch ui.toast
+    pub slots: Vec<String>, /* "placement:path" claims */
+    pub slot_texts: Vec<(String, String, String)>, // mutable
     pub pages: Vec<String>,
     pub oc: OutChannel,
     pub ic: InChannel,
-    pub inbuf: Box<String>,
-    pub pending_lines: Box<Vec<String>>,
+    pub inbuf: String,
+    pub pending_lines: Vec<String>,
     pub pid: i64,
     pub alive: bool, // mutable
-    pub on_reverse: Option<fn(String, crate::json::Json) -> Result<(crate::json::Json, String), String>>,
+    /* Reverse RPC handler (board.* / session.* / quota.query/...):
+       a panel command's async work thread may call the host
+       while a dialog (e.g. dialog_loading Working) is open.
+       Serviced wherever plugin lines are read -- the request
+       loop and the dialog clear_poll drain -- otherwise the
+       reply never comes and the dialog sticks forever. */
+    pub on_reverse: Option<Box<dyn Fn(String, Json) -> Result<Json, String> + Drop>>,
     pub request_mutex: std::sync::Mutex<()>,
     pub next_request_id: i64, // mutable
+    /* Serializes pipe writes only (not whole requests): a
+       pending-dialog answer from the idle tick can land
+       while a panel dispatch owns the request on another
+       thread, and two output_string+flush pairs must never
+       interleave bytes mid-line. */
     pub write_mutex: std::sync::Mutex<()>,
+    /* Serializes pipe reads (inbuf/pending_lines): the
+       dialog clear_poll runs on the ticker thread while a
+       mid-turn panel dispatch presents its dialog on the
+       panel thread, and a dialog search/action round-trip
+       reads on that thread -- two unguarded readers split
+       lines between them and the round-trip never rechecks
+       pending_lines, freezing search for its 120s deadline.
+       clear_poll try-locks and skips while a reader waits. */
     pub read_mutex: std::sync::Mutex<()>,
 }
-pub fn write_line(loaded: RtAny, text: RtAny) -> RtAny {
-    mutex_lock(loaded.write_mutex);
-    crate::fun::protect((|| mutex_unlock(loaded.write_mutex)), (|| { output_string(loaded.oc, text); flush(loaded.oc) }))
+
+pub fn assoc(fields: &[(String, Json)], name: &str) -> Option<Json> {
+    fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
 }
-pub fn string_field(fields: RtAny, name: RtAny) -> RtAny { match list_assoc_opt(name, fields) { Some(crate::json::String(value)) => Some(value), _ => None, } }
-pub fn toasts_of_json(_arg: RtAny) -> RtAny {
-    match _arg {
-        crate::json::Array(items) => {
-            list_filter_map(|_arg| {
-                match _arg {
-                crate::json::Object(fields) => {
-                    option_map((|message| {
-                        Toast {
-                            title: string_field(fields, "title"), message,
-                            variant: string_field(fields, "variant"),
-                            duration_ms: (match list_assoc_opt("duration", fields) { Some(crate::json::Number(n)) => option_map(int_of_float, (float_of_string_opt(n))), _ => None, }),
-                            session_id: string_field(fields, "sessionID"),
-                        }
-                    }), (string_field(fields, "message")))
+pub fn string_field(fields: &[(String, Json)], name: &str) -> Option<String> {
+    match assoc(fields, name) {
+        Some(Json::String(value)) => Some(value),
+        _ => None,
+    }
+}
+fn bool_field(fields: &[(String, Json)], name: &str, default: bool) -> bool {
+    match assoc(fields, name) {
+        Some(Json::Bool(b)) => b,
+        _ => default,
+    }
+}
+fn int_field(fields: &[(String, Json)], name: &str) -> Option<i64> {
+    match assoc(fields, name) {
+        Some(Json::Number(n)) => n.parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+pub fn write_line(loaded: &mut Loaded, text: &str) {
+    let _guard = loaded.write_mutex.lock();
+    // Sys_error propagates as a panic until the C shim gives
+    // fd IO a Result shape; never silently drop a protocol line.
+    loaded.oc.write_all(text.as_bytes())
+        .expect("TUI plugin pipe write failed");
+    loaded.oc.flush().expect("TUI plugin pipe flush failed");
+}
+
+pub fn toasts_of_json(value: &Json) -> Vec<Toast> {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|item| match item {
+            Json::Object(fields) => string_field(fields, "message").map(|message| Toast {
+                title: string_field(fields, "title"),
+                message,
+                variant: string_field(fields, "variant"),
+                duration_ms: match assoc(fields, "duration") {
+                    Some(Json::Number(n)) =>
+                        n.parse::<f64>().ok().map(|f| f as i64),
+                    _ => None,
                 },
-                _ => None,
-                }
-            }, items)
-        },
+                session_id: string_field(fields, "sessionID"),
+            }),
+            _ => None,
+        }).collect(),
         _ => vec![],
     }
 }
-pub fn commands_of_json(_arg: RtAny) -> RtAny {
-    match _arg {
-        crate::json::Array(items) => {
-            list_filter_map(|_arg| {
-                match _arg {
-                crate::json::Object(fields) => {
-                    Some(Command {
-                        owner: None,
-                        key: option_value((string_field(fields, "key")), (option_value((string_field(fields, "id")), ""))),
-                        id: string_field(fields, "id"),
-                        title: string_field(fields, "title"),
-                        description: string_field(fields, "description"),
-                        group: string_field(fields, "group"),
-                        slash_name: string_field(fields, "slash"),
-                        slash_aliases: (match list_assoc_opt("aliases", fields) {
-                            Some(crate::json::Array(aliases)) => list_filter_map(|_arg| { match _arg { crate::json::String(a) => Some(a), _ => None, } }, aliases),
-                            _ => vec![],
-                        }),
-                        slash_arguments: (match list_assoc_opt("arguments", fields) { Some(crate::json::Bool(b)) => b, _ => false, }),
-                        prompt_prefix: string_field(fields, "promptPrefix"),
-                        context_menu: string_field(fields, "contextMenu"),
-                        bind: string_field(fields, "bind"),
-                        bind_disabled: (match list_assoc_opt("bindDisabled", fields) { Some(crate::json::Bool(b)) => b, _ => false, }),
-                        enabled: (match list_assoc_opt("enabled", fields) { Some(crate::json::Bool(b)) => b, _ => true, }),
-                        layer_mode: option_value((string_field(fields, "mode")), "base"),
-                        layer_priority: (match list_assoc_opt("priority", fields) { Some(crate::json::Number(n)) => option_value(0, int_of_string_opt(n)), _ => 0, }),
-                        layer_enabled: (match list_assoc_opt("layerEnabled", fields) { Some(crate::json::Bool(b)) => b, _ => true, }),
-                        layer_target: string_field(fields, "target"),
-                        layer_target_active: (match list_assoc_opt("targetActive", fields) { Some(crate::json::Bool(b)) => b, _ => true, }),
-                        palette: (match list_assoc_opt("palette", fields) { Some(crate::json::Bool(b)) => b, _ => false, }),
-                        suggested: (match list_assoc_opt("suggested", fields) { Some(crate::json::Bool(b)) => b, _ => false, }),
-                    })
+
+pub fn commands_of_json(value: &Json) -> Vec<Command> {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|item| match item {
+            Json::Object(fields) => Some(Command {
+                owner: None,
+                key: string_field(fields, "key")
+                    .or_else(|| string_field(fields, "id"))
+                    .unwrap_or_default(),
+                id: string_field(fields, "id"),
+                title: string_field(fields, "title"),
+                description: string_field(fields, "description"),
+                group: string_field(fields, "group"),
+                slash_name: string_field(fields, "slash"),
+                slash_aliases: match assoc(fields, "aliases") {
+                    Some(Json::Array(aliases)) => aliases.iter()
+                        .filter_map(|a| match a {
+                            Json::String(a) => Some(a.clone()),
+                            _ => None,
+                        }).collect(),
+                    _ => vec![],
                 },
-                _ => None,
-                }
-            }, items)
-        },
+                slash_arguments: bool_field(fields, "arguments", false),
+                prompt_prefix: string_field(fields, "promptPrefix"),
+                context_menu: string_field(fields, "contextMenu"),
+                bind: string_field(fields, "bind"),
+                bind_disabled: bool_field(fields, "bindDisabled", false),
+                palette: bool_field(fields, "palette", false),
+                suggested: bool_field(fields, "suggested", false),
+                enabled: bool_field(fields, "enabled", true),
+                layer_mode: string_field(fields, "mode")
+                    .unwrap_or_else(|| "base".to_string()),
+                layer_priority: int_field(fields, "priority").unwrap_or(0),
+                layer_enabled: bool_field(fields, "layerEnabled", true),
+                layer_target: string_field(fields, "target"),
+                layer_target_active: bool_field(fields, "targetActive", true),
+            }),
+            _ => None,
+        }).collect(),
         _ => vec![],
     }
 }
-pub fn bindings_of_json(_arg: RtAny) -> RtAny {
-    match _arg {
-        crate::json::Array(items) => {
-            list_filter_map(|_arg| {
-                match _arg {
-                crate::json::Object(fields) => {
-                    option_map((|binding_id| {
-                        LayerBinding {
-                            binding_id, binding_mode: option_value((string_field(fields, "mode")), "base"),
-                            binding_priority: (match list_assoc_opt("priority", fields) { Some(crate::json::Number(n)) => option_value(0, int_of_string_opt(n)), _ => 0, }),
-                            binding_enabled: (match list_assoc_opt("enabled", fields) { Some(crate::json::Bool(b)) => b, _ => true, }),
-                            binding_target_active: (match list_assoc_opt("targetActive", fields) { Some(crate::json::Bool(b)) => b, _ => true, }),
-                        }
-                    }), (string_field(fields, "id")))
-                },
-                _ => None,
+
+pub fn bindings_of_json(value: &Json) -> Vec<LayerBinding> {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|item| match item {
+            Json::Object(fields) => string_field(fields, "id").map(|binding_id| {
+                LayerBinding {
+                    binding_id,
+                    binding_mode: string_field(fields, "mode")
+                        .unwrap_or_else(|| "base".to_string()),
+                    binding_priority: int_field(fields, "priority").unwrap_or(0),
+                    binding_enabled: bool_field(fields, "enabled", true),
+                    binding_target_active: bool_field(fields, "targetActive", true),
                 }
-            }, items)
-        },
+            }),
+            _ => None,
+        }).collect(),
         _ => vec![],
     }
 }
-pub fn slot_texts_of_json(_arg: RtAny) -> RtAny {
-    match _arg {
-        crate::json::Array(items) => {
-            list_filter_map(|_arg| {
-                match _arg {
-                crate::json::Object(fields) => {
-                    (match (string_field(fields, "placement"), string_field(fields, "path"), string_field(fields, "text")) {
-                        (Some(placement), Some(path), Some(text)) if (text != "") => Some((placement, path, text)),
-                        _ => None,
-                    })
-                },
+
+pub fn slot_texts_of_json(value: &Json) -> Vec<(String, String, String)> {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|item| match item {
+            Json::Object(fields) => match (
+                string_field(fields, "placement"),
+                string_field(fields, "path"),
+                string_field(fields, "text"),
+            ) {
+                (Some(placement), Some(path), Some(text)) if !text.is_empty() =>
+                    Some((placement, path, text)),
                 _ => None,
-                }
-            }, items)
-        },
+            },
+            _ => None,
+        }).collect(),
         _ => vec![],
     }
 }
-// RT-TODO: labelled/optional param size = "medium"
-// RT-TODO: labelled/optional param centered = false
-// RT-TODO: labelled/optional param seq = 0
-// RT-TODO: labelled/optional params (positional here)
-pub fn dialog_request_of_fields(size: RtAny, centered: RtAny, seq: RtAny, fields: RtAny) -> RtAny {
+
+// OCaml defaults size="medium", centered=false, seq=0.
+pub fn dialog_request_of_fields(size: &str, centered: bool, seq: i64,
+        fields: &[(String, Json)]) -> DialogRequest {
     DialogRequest {
         seq,
-        kind: option_value((string_field(fields, "kind")), "alert"),
-        title: option_value((string_field(fields, "title")), ""),
+        kind: string_field(fields, "kind").unwrap_or_else(|| "alert".to_string()),
+        title: string_field(fields, "title").unwrap_or_default(),
         message: string_field(fields, "message"),
         description: string_field(fields, "description"),
         placeholder: string_field(fields, "placeholder"),
         value: string_field(fields, "value"),
-        secret: (match list_assoc_opt("secret", fields) { Some(crate::json::Bool(b)) => b, _ => false, }),
-        multiline: (match list_assoc_opt("multiline", fields) { Some(crate::json::Bool(b)) => b, _ => false, }),
+        secret: bool_field(fields, "secret", false),
+        multiline: bool_field(fields, "multiline", false),
         confirm_label: string_field(fields, "confirmLabel"),
         cancel_label: string_field(fields, "cancelLabel"),
-        danger: (match list_assoc_opt("danger", fields) { Some(crate::json::Bool(b)) => b, _ => true, }),
+        danger: bool_field(fields, "danger", true),
         filter: string_field(fields, "filter"),
-        return_filter: (match list_assoc_opt("returnFilter", fields) { Some(crate::json::Bool(b)) => b, _ => false, }),
-        current_index: (match list_assoc_opt("currentIndex", fields) { Some(crate::json::Number(n)) => int_of_string_opt(n), _ => None, }),
-        actions: (match list_assoc_opt("actions", fields) {
-            Some(crate::json::Array(items)) => {
-                list_filter_map(|_arg| {
-                    match _arg {
-                    crate::json::Object(action) => {
-                        Some(DialogAction {
-                            action_bind: string_field(action, "bind"),
-                            action_title: option_value((string_field(action, "title")), ""),
-                            action_side: string_field(action, "side"),
-                            action_selection: option_value((string_field(action, "selection")), "required"),
-                        })
-                    },
-                    _ => None,
-                    }
-                }, items)
-            },
+        return_filter: bool_field(fields, "returnFilter", false),
+        options: match assoc(fields, "options") {
+            Some(Json::Array(items)) => items.iter().filter_map(|item| match item {
+                Json::Object(option) => Some(DialogOption {
+                    option_title: string_field(option, "title").unwrap_or_default(),
+                    option_description: string_field(option, "description"),
+                    option_footer: string_field(option, "footer"),
+                    option_category: string_field(option, "category"),
+                    option_disabled: bool_field(option, "disabled", false),
+                }),
+                _ => None,
+            }).collect(),
             _ => vec![],
-        }),
-        size: (match string_field(fields, "size") { requested @ (Some("large" | "xlarge" | "medium")) => option_value(requested, size), _ => size, }),
+        },
+        current_index: int_field(fields, "currentIndex"),
+        actions: match assoc(fields, "actions") {
+            Some(Json::Array(items)) => items.iter().filter_map(|item| match item {
+                Json::Object(action) => Some(DialogAction {
+                    action_bind: string_field(action, "bind"),
+                    action_title: string_field(action, "title").unwrap_or_default(),
+                    action_side: string_field(action, "side"),
+                    action_selection: string_field(action, "selection")
+                        .unwrap_or_else(|| "required".to_string()),
+                }),
+                _ => None,
+            }).collect(),
+            _ => vec![],
+        },
+        size: match string_field(fields, "size") {
+            Some(requested)
+                if ["large", "xlarge", "medium"].contains(&requested.as_str()) =>
+                requested,
+            _ => size.to_string(),
+        },
         centered,
         search_fn: None,
         action_fn: None,
-        clear_poll: (|| PolyNone),
-        options: (match list_assoc_opt("options", fields) {
-            Some(crate::json::Array(items)) => {
-                list_filter_map(|_arg| {
-                    match _arg {
-                    crate::json::Object(option) => {
-                        Some(DialogOption {
-                            option_title: option_value((string_field(option, "title")), ""),
-                            option_description: string_field(option, "description"),
-                            option_footer: string_field(option, "footer"),
-                            option_category: string_field(option, "category"),
-                            option_disabled: (match list_assoc_opt("disabled", option) { Some(crate::json::Bool(b)) => b, _ => false, }),
-                        })
-                    },
-                    _ => None,
-                    }
-                }, items)
-            },
-            _ => vec![],
-        }),
+        clear_poll: Box::new(|| ClearPoll::PolyNone),
     }
 }
-pub fn strings_of_json(_arg: RtAny) -> RtAny {
-    match _arg {
-        crate::json::Array(items) => list_filter_map(|_arg| { match _arg { crate::json::String(s) => Some(s), _ => None, } }, items),
+
+pub fn strings_of_json(value: &Json) -> Vec<String> {
+    match value {
+        Json::Array(items) => items.iter().filter_map(|item| match item {
+            Json::String(s) => Some(s.clone()),
+            _ => None,
+        }).collect(),
         _ => vec![],
     }
 }
+
 /* Plugin enable order (plugin/context.tsx registrations are an
    ordered record; slot claims compose in enable order, the
    first matching command host dispatches): sort [items] by
    their key's position in [order]; unknown keys keep their
    relative order after the known ones. */
-pub fn in_enable_order(order: RtAny, key: RtAny, items: RtAny) -> RtAny {
-    let rank = |item| {
-        let go = |index, _arg| {
-            match _arg {
-            [] => list_length(order),
-            [id, rest @ ..] => if (id == key(item)) { index } else { go(((index + 1)), rest) },
-        }
-        };
-        go(0, order)
+pub fn in_enable_order<T: Drop, F: Fn(&T) -> String + Drop>(
+        order: &[String], key: F, mut items: Vec<T>) -> Vec<T> {
+    let rank = |item: &T| -> i64 {
+        let item_key = key(item);
+        order.iter().position(|id| *id == item_key)
+            .map(|i| i as i64).unwrap_or(order.len() as i64)
     };
-    list_stable_sort((|a, b| compare((rank(a)), (rank(b)))), items)
+    items.sort_by_key(|item| rank(item));
+    items
 }
+
 /* Entry resolution: a directory plugin resolves its OCaml
    [tui] executable first; failing that, package.json
    exports["./tui"] / main, else index.{ts,js,mjs} / tui.{ts,js}
    are still resolved so a JS entry can be named in the
    migration error instead of silently skipped. A file entry is
    used as-is. */
-pub fn resolve_entry(path: RtAny) -> RtAny {
-    if sys_is_directory(path) {
+pub fn resolve_entry(path: &str) -> Option<String> {
+    let concat = |a: &str, b: &str| -> String {
+        std::path::Path::new(a).join(b).to_string_lossy().into_owned()
+    };
+    if std::path::Path::new(path).is_dir() {
         match crate::plugin_ocaml::resolve_tui_entry(path) {
             found @ Some(_) => found,
             None => {
-                {
-                    let manifest = filename_concat(path, "package.json");
-                    let from_manifest = /* RT-TODO: try -> Result match */ rt_try(|| {
-                        let ic = open_in(manifest);
-                        let text = really_input_string(ic, (in_channel_length(ic)));
-                        close_in(ic);
-                        match crate::json::parse(text) {
-                            Ok(crate::json::Object(fields)) => {
-                                {
-                                    let exports_tui = match list_assoc_opt("exports", fields) {
-                                        Some(crate::json::Object(exports)) => {
-                                            (match list_assoc_opt("./tui", exports) {
-                                                Some(crate::json::String(entry)) => Some(entry),
-                                                Some(crate::json::Object(conditions)) => list_find_map((|key| string_field(conditions, key)), vec![ "import", "default", "bun", "node", ]),
-                                                _ => None,
-                                            })
-                                        },
+                let manifest = concat(path, "package.json");
+                let from_manifest = std::fs::read_to_string(&manifest).ok()
+                    .and_then(|text| match crate::json::parse(text) {
+                        Ok(Json::Object(fields)) => {
+                            let exports_tui = match assoc(&fields, "exports") {
+                                Some(Json::Object(exports)) =>
+                                    match assoc(&exports, "./tui") {
+                                        Some(Json::String(entry)) => Some(entry),
+                                        Some(Json::Object(conditions)) =>
+                                            ["import", "default", "bun", "node"]
+                                                .iter()
+                                                .find_map(|key| string_field(&conditions, key)),
                                         _ => None,
-                                    };
-                                    match exports_tui { found @ Some(_) => found, None => string_field(fields, "main"), }
-                                }
-                            },
-                            _ => None,
+                                    },
+                                _ => None,
+                            };
+                            exports_tui.or_else(|| string_field(&fields, "main"))
                         }
-                    }, |__exn| match __exn {
-                            _ => None,
-                        });
-                    match from_manifest {
-                        Some(entry) => Some((filename_concat(path, entry))),
-                        None => {
-                            list_find_map((|name| {
-                                let candidate = filename_concat(path, name);
-                                if sys_file_exists(candidate) { Some(candidate) } else { None }
-                            }), vec![
-                                "index.ts",
-                                "index.js",
-                                "index.mjs",
-                                "tui.ts",
-                                "tui.js",
-                            ])
-                        },
-                    }
+                        _ => None,
+                    });
+                match from_manifest {
+                    Some(entry) => Some(concat(path, &entry)),
+                    None => ["index.ts", "index.js", "index.mjs", "tui.ts", "tui.js"]
+                        .iter()
+                        .map(|name| concat(path, name))
+                        .find(|candidate| std::path::Path::new(candidate).exists()),
                 }
-            },
+            }
         }
+    } else if std::path::Path::new(path).exists() {
+        Some(path.to_string())
     } else {
-        if sys_file_exists(path) { Some(path) } else { None }
+        None
     }
 }
+
+#[derive(Clone, Drop)]
+pub enum LineStatus {
+    PolyLine(String),
+    PolyTimeout,
+    PolyEof,
+}
+
 /* Buffered host line reader over the raw fd: input_line would
    pre-buffer bytes the dialog clear/set poll must see.
    Accumulate in a Buffer and scan only each fresh chunk for
@@ -478,218 +497,163 @@ pub fn resolve_entry(path: RtAny) -> RtAny {
    ~3MB) used to be re-concatenated and re-scanned whole on
    every 4K read -- O(n^2) copying that froze the TUI for
    seconds between the loading dialog clearing and the
-   panel painting, with Esc queued behind it. */
-// RT-TODO: labelled/optional param timeout_s = 120.
-// RT-TODO: labelled/optional params (positional here)
-pub fn host_read_line_status(timeout_s: RtAny, read_mutex: RtAny, ic: RtAny, inbuf: RtAny, pending_lines: RtAny) -> RtAny {
-    mutex_lock(read_mutex);
-    crate::fun::protect((|| mutex_unlock(read_mutex)), (|| {
-        let deadline = (unix_gettimeofday(()) + timeout_s);
-        match (*pending_lines) {
-            [line, rest @ ..] => { (*pending_lines) = rest; PolyLine(line) },
-            [] => {
-                (match string_index_opt((*inbuf), '\n') {
-                    Some(at) => {
-                        let line = string_sub((*inbuf), 0, at);
-                        (*inbuf) = string_sub((*inbuf), ((at + 1)), (((string_length((*inbuf)) - at) - 1)));
-                        PolyLine(line)
-                    },
-                    None => {
-                        let buf = buffer_create(8192);
-                        buffer_add_string(buf, (*inbuf));
-                        (*inbuf) = "";
-                        let chunk = bytes_create(65536);
-                        let fd = unix_descr_of_in_channel(ic);
-                        let go = || {
-                            let remaining = (deadline - unix_gettimeofday(()));
-                            if (remaining <= 0.0) {
-                                { (*inbuf) = buffer_contents(buf); PolyTimeout }
-                            } else {
-                                match crate::platform::process::select(vec![fd], vec![], vec![], remaining) {
-                                    ([], _, _) => { (*inbuf) = buffer_contents(buf); PolyTimeout },
-                                    _ => {
-                                        (match unix_read(fd, chunk, 0, 65536) {
-                                            0 => { (*inbuf) = buffer_contents(buf); PolyEof },
-                                            count => {
-                                                (match bytes_index_opt(chunk, '\n') {
-                                                    Some(at) if (at < count) => {
-                                                        buffer_add_subbytes(buf, chunk, 0, at);
-                                                        (*inbuf) = bytes_sub_string(chunk, ((at + 1)), (((count - at) - 1)));
-                                                        PolyLine((buffer_contents(buf)))
-                                                    },
-                                                    _ => { buffer_add_subbytes(buf, chunk, 0, count); go(()) },
-                                                })
-                                            },
-                                            /* RT-TODO: exception arm unix_Unix_error(_) */ _ => { (*inbuf) = buffer_contents(buf); PolyEof },
-                                        })
-                                    },
-                                }
-                            }
-                        };
-                        go(())
-                    },
-                })
-            },
-        }
-    }))
+   panel painting, with Esc queued behind it.
+   Pending/inbuf lines are served here; the select+read chunk
+   loop is a loud RT-STUB until the C shim lands. */
+// OCaml default timeout_s = 120.
+pub fn host_read_line_status(_timeout_s: f64, loaded: &mut Loaded) -> LineStatus {
+    let _guard = loaded.read_mutex.lock();
+    if !loaded.pending_lines.is_empty() {
+        return LineStatus::PolyLine(loaded.pending_lines.remove(0));
+    }
+    if let Some(at) = loaded.inbuf.find('\n') {
+        let line = loaded.inbuf[..at].to_string();
+        loaded.inbuf = loaded.inbuf[at + 1..].to_string();
+        return LineStatus::PolyLine(line);
+    }
+    panic!("RT-STUB: Unix.select/read on plugin pipe (C shim)")
 }
-// RT-TODO: labelled/optional params (positional here)
-pub fn host_read_line(timeout_s: RtAny, read_mutex: RtAny, ic: RtAny, inbuf: RtAny, pending_lines: RtAny) -> RtAny {
-    match host_read_line_status(timeout_s, read_mutex, ic, inbuf, pending_lines) { PolyLine(line) => Some(line), PolyTimeout | PolyEof => None, }
+
+pub fn host_read_line(timeout_s: f64, loaded: &mut Loaded) -> Option<String> {
+    match host_read_line_status(timeout_s, loaded) {
+        LineStatus::PolyLine(line) => Some(line),
+        LineStatus::PolyTimeout | LineStatus::PolyEof => None,
+    }
 }
+
 /* Service one reverse-RPC line {reverse_id, method, params}
    from the plugin, replying on the same pipe. True when the
    line was a reverse request (handled, never queued). */
-// RT-TODO: labelled/optional params (positional here)
-pub fn service_reverse_line(oc: RtAny, on_reverse: RtAny, write_mutex: RtAny, line: RtAny) -> RtAny {
-    match crate::json::parse(line) {
-        Ok(crate::json::Object(fields)) => {
-            {
-                let (reverse_key, reverse_id) = match list_assoc_opt("reverse_id", fields) { found @ Some(_) => ("reverse_id", found), None => ("reverseId", list_assoc_opt("reverseId", fields)), };
-                match (reverse_id, string_field(fields, "method")) {
-                    (Some(reverse_id), Some(method_name)) => {
-                        let params = option_value((list_assoc_opt("params", fields)), (crate::json::Object(vec![])));
-                        let outcome = match on_reverse {
-                            Some(handler) => {
-                                (match (/* RT-TODO: try -> Result match */ rt_try(|| {
-                                    handler(method_name, params)
-                                }, |__exn| match __exn {
-                                        exn => Error((printexc_to_string(exn))),
-                                    })) {
-                                    Ok(result) => crate::json::Object(vec![(reverse_key, reverse_id), ("result", result)]),
-                                    Error(text) => crate::json::Object(vec![(reverse_key, reverse_id), ("error", crate::json::String(text))]),
-                                })
-                            },
-                            None => {
-                                crate::json::Object(vec![
-                                    (reverse_key, reverse_id),
-                                    ("error", crate::json::String((("Reverse RPC is not available: " + method_name)))),
-                                ])
-                            },
-                        };
-                        (/* RT-TODO: try -> Result match */ rt_try(|| {
-                            match write_mutex {
-                                Some(mutex) => {
-                                    mutex_lock(mutex);
-                                    crate::fun::protect((|| mutex_unlock(mutex)), (|| { output_string(oc, ((crate::json::to_string(outcome) + "\n"))); flush(oc) }))
-                                },
-                                None => { output_string(oc, ((crate::json::to_string(outcome) + "\n"))); flush(oc) },
-                            }
-                        }, |__exn| match __exn {
-                                Sys_error(_) => (),
-                            }));
-                        true
-                    },
-                    _ => false,
+pub fn service_reverse_line(loaded: &mut Loaded, line: &str) -> bool {
+    match crate::json::parse(line.to_string()) {
+        Ok(Json::Object(fields)) => {
+            let (reverse_key, reverse_id) = match assoc(&fields, "reverse_id") {
+                found @ Some(_) => ("reverse_id", found),
+                None => ("reverseId", assoc(&fields, "reverseId")),
+            };
+            match (reverse_id, string_field(&fields, "method")) {
+                (Some(reverse_id), Some(method_name)) => {
+                    let params = assoc(&fields, "params")
+                        .unwrap_or(Json::Object(vec![]));
+                    let outcome = match &loaded.on_reverse {
+                        Some(handler) => match handler(method_name, params) {
+                            Ok(result) => Json::Object(vec![
+                                (reverse_key.to_string(), reverse_id),
+                                ("result".to_string(), result),
+                            ]),
+                            Err(text) => Json::Object(vec![
+                                (reverse_key.to_string(), reverse_id),
+                                ("error".to_string(), Json::String(text)),
+                            ]),
+                        },
+                        None => Json::Object(vec![
+                            (reverse_key.to_string(), reverse_id),
+                            ("error".to_string(), Json::String(format!(
+                                "Reverse RPC is not available: {}", method_name))),
+                        ]),
+                    };
+                    let text = format!("{}\n", crate::json::to_string(outcome));
+                    // OCaml swallows Sys_error on the reply write.
+                    let _guard = loaded.write_mutex.lock();
+                    let _ = loaded.oc.write_all(text.as_bytes());
+                    let _ = loaded.oc.flush();
+                    true
                 }
+                _ => false,
             }
-        },
+        }
         _ => false,
     }
 }
+
 /* Non-blocking drain of host lines while a dialog is open:
    dialog_clear/dialog_set are consumed live, anything else
    queues for the request loop. Host EOF clears (PluginBoundary
-   onCrash dialog.clear). */
-// RT-TODO: labelled/optional param seq = 0
-// RT-TODO: labelled/optional params (positional here)
-pub fn host_poll_dialog(seq: RtAny, loaded: RtAny) -> RtAny {
-    if !((mutex_try_lock(loaded.read_mutex))) {
-        PolyNone
-    } else {
-        crate::fun::protect((|| mutex_unlock(loaded.read_mutex)), (|| {
-            /* a clear/set consumed by a search/action
-           round-trip reader is queued in pending_lines;
-           honor it before draining the fd */
-            let take_pending = |kept, _arg| {
-                match _arg {
-                [] => (None, kept),
-                [line, rest @ ..] => {
-                    (match crate::json::parse(line) {
-                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("dialog_clear")) => {
-                            (match list_assoc_opt("seq", fields) {
-                                Some(crate::json::Number(n)) if ((seq != 0) && (int_of_string_opt(n) != Some(seq))) => /* stale clear: drop it, keep scanning */ take_pending(kept, rest),
-                                _ => { (*loaded.pending_lines) = (list_rev(kept) + rest); (Some(PolyClear), kept) },
-                            })
-                        },
-                        Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("dialog_set")) => {
-                            let size = option_value((string_field(fields, "size")), "medium");
-                            let centered = match list_assoc_opt("centered", fields) { Some(crate::json::Bool(b)) => b, _ => false, };
-                            loaded.dialog_size = size;
-                            loaded.dialog_centered = centered;
-                            (*loaded.pending_lines) = (list_rev(kept) + rest);
-                            (Some((PolySet(size, centered))), kept)
-                        },
-                        _ => take_pending((rt_cons(line, kept)), rest),
-                    })
-                },
+   onCrash dialog.clear). Pending/inbuf lines are handled here;
+   the fd drain is a loud RT-STUB until the C shim lands. */
+// OCaml default seq = 0.
+pub fn host_poll_dialog(seq: i64, loaded: &mut Loaded) -> ClearPoll {
+    let guard = match loaded.read_mutex.try_lock() {
+        Ok(guard) => guard,
+        Err(_) => return ClearPoll::PolyNone,
+    };
+    /* a clear/set consumed by a search/action round-trip reader
+       is queued in pending_lines; honor it before draining
+       the fd */
+    let mut kept: Vec<String> = Vec::new();
+    let pending = std::mem::take(&mut loaded.pending_lines);
+    for (index, line) in pending.iter().enumerate() {
+        let parsed = crate::json::parse(line.clone());
+        if let Ok(Json::Object(fields)) = &parsed {
+            if string_field(fields, "type").as_deref() == Some("dialog_clear") {
+                let stale = match assoc(fields, "seq") {
+                    Some(Json::Number(n)) =>
+                        seq != 0 && n.parse::<i64>().ok() != Some(seq),
+                    _ => false,
+                };
+                if stale {
+                    // stale clear: drop it, keep scanning
+                    continue;
+                }
+                loaded.pending_lines = kept;
+                loaded.pending_lines.extend_from_slice(&pending[index + 1..]);
+                return ClearPoll::PolyClear;
             }
-            };
-            match take_pending(vec![], (*(loaded.pending_lines))) {
-                (Some(outcome), _) => outcome,
-                (None, kept) => {
-                    /* persist the stale-clear drops even when no
-               clear/set matched: leaving them queued made
-               every clear_poll re-parse the whole pending
-               list past the same stale clear forever */
-                    (*loaded.pending_lines) = list_rev(kept);
-                    let fd = unix_descr_of_in_channel(loaded.ic);
-                    /* buffered complete lines first: an action round-trip can
-     read result+clear in one chunk, leaving the clear in
-     inbuf with the fd empty -- select alone would never
-     see it and the dialog would never close */
-                    let lines = || {
-                        match string_index_opt((*(loaded.inbuf)), '\n') {
-                            None => drain(()),
-                            Some(at) => {
-                                let line = string_sub((*(loaded.inbuf)), 0, at);
-                                (*loaded.inbuf) = string_sub((*(loaded.inbuf)), ((at + 1)), (((string_length((*(loaded.inbuf))) - at) - 1)));
-                                (match crate::json::parse(line) {
-                                    Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("dialog_clear")) => {
-                                        (match list_assoc_opt("seq", fields) { Some(crate::json::Number(n)) if ((seq != 0) && (int_of_string_opt(n) != Some(seq))) => lines(()), _ => PolyClear, })
-                                    },
-                                    Ok(crate::json::Object(fields)) if (string_field(fields, "type") == Some("dialog_set")) => {
-                                        let size = option_value((string_field(fields, "size")), "medium");
-                                        let centered = match list_assoc_opt("centered", fields) { Some(crate::json::Bool(b)) => b, _ => false, };
-                                        loaded.dialog_size = size;
-                                        loaded.dialog_centered = centered;
-                                        PolySet(size, centered)
-                                    },
-                                    _ => {
-                                        if service_reverse_line(loaded.oc, loaded.on_reverse, loaded.write_mutex, line) {
-                                            lines(())
-                                        } else {
-                                            { (*loaded.pending_lines) = ((*(loaded.pending_lines)) + vec![line]); lines(()) }
-                                        }
-                                    },
-                                })
-                            },
-                        }
-                    };
-                    let drain = || {
-                        if string_contains((*(loaded.inbuf)), '\n') {
-                            lines(())
-                        } else {
-                            match crate::platform::process::select(vec![fd], vec![], vec![], 0.0) {
-                                ([], _, _) => PolyNone,
-                                _ => {
-                                    let chunk = bytes_create(4096);
-                                    (match unix_read(fd, chunk, 0, 4096) {
-                                        0 => { loaded.alive = false; PolyClear },
-                                        count => { (*loaded.inbuf) = ((*(loaded.inbuf)) + bytes_sub_string(chunk, 0, count)); lines(()) },
-                                        /* RT-TODO: exception arm unix_Unix_error(_) */ _ => PolyNone,
-                                    })
-                                },
-                            }
-                        }
-                    };
-                    /* RT-TODO: try -> Result match */ rt_try(|| {
-                        drain(())
-                    }, |__exn| match __exn {
-                            unix_Unix_error(_) => PolyNone,
-                        })
-                },
+            if string_field(fields, "type").as_deref() == Some("dialog_set") {
+                let size = string_field(fields, "size")
+                    .unwrap_or_else(|| "medium".to_string());
+                let centered = bool_field(fields, "centered", false);
+                loaded.dialog_size = size.clone();
+                loaded.dialog_centered = centered;
+                loaded.pending_lines = kept;
+                loaded.pending_lines.extend_from_slice(&pending[index + 1..]);
+                return ClearPoll::PolySet(size, centered);
             }
-        }))
+        }
+        kept.push(line.clone());
+    }
+    /* persist the stale-clear drops even when no clear/set
+       matched: leaving them queued made every clear_poll
+       re-parse the whole pending list past the same stale
+       clear forever */
+    loaded.pending_lines = kept;
+    /* buffered complete lines first: an action round-trip can
+       read result+clear in one chunk, leaving the clear in
+       inbuf with the fd empty -- select alone would never
+       see it and the dialog would never close */
+    drop(guard);
+    loop {
+        let Some(at) = loaded.inbuf.find('\n') else {
+            panic!("RT-STUB: Unix.select/read drain on plugin pipe (C shim)")
+        };
+        let line = loaded.inbuf[..at].to_string();
+        loaded.inbuf = loaded.inbuf[at + 1..].to_string();
+        match crate::json::parse(line.clone()) {
+            Ok(Json::Object(fields))
+                if string_field(&fields, "type").as_deref() == Some("dialog_clear") => {
+                let stale = match assoc(&fields, "seq") {
+                    Some(Json::Number(n)) =>
+                        seq != 0 && n.parse::<i64>().ok() != Some(seq),
+                    _ => false,
+                };
+                if !stale {
+                    return ClearPoll::PolyClear;
+                }
+            }
+            Ok(Json::Object(fields))
+                if string_field(&fields, "type").as_deref() == Some("dialog_set") => {
+                let size = string_field(&fields, "size")
+                    .unwrap_or_else(|| "medium".to_string());
+                let centered = bool_field(&fields, "centered", false);
+                loaded.dialog_size = size.clone();
+                loaded.dialog_centered = centered;
+                return ClearPoll::PolySet(size, centered);
+            }
+            _ => {
+                if !service_reverse_line(loaded, &line) {
+                    loaded.pending_lines.push(line);
+                }
+            }
+        }
     }
 }

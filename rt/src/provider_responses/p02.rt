@@ -1,313 +1,323 @@
 // Ported from lib/provider_responses.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
 pub fn body<T0>(request: T0) {
-let options = request.options;
-  list_iter validate_hosted_tool request.hosted_tools;
-  let custom = custom_tools request.tools request.freeform_formats;
-  let call_names =
-    list_concat_map
-      (match _arg { /* RT-TODO: function arms/close */
-        crate::provider_openai::Assistant { tool_calls; _ } =>             list_map (|(call : tool_call)| (call.id, call.name)) tool_calls,
-        _ => Vec::new())
-      request.messages;
-  /* openai-responses.ts lowerToolLayout: on extension routes
-     whose model tools.updates includes add (and no automatic
-     context_management), non-hosted tools declare in a leading
-     additional_tools item; hosted stay top-level. Declared
-     empty falls back to top-level for everything. */
-  let declares_in_place =
-    request.tool_update_extension
-    && request.context_management = Vec::new()
-    && list_mem "add" request.tool_updates;
-  let declared_tools =
-    if declares_in_place {
-      list_filter (|(tool : tool)| tool.native = None) request.tools
-    } else { Vec::new();
-  let top_tools =
-    if declared_tools == Vec::new() { request.tools
-    } else { list_filter (|(tool : tool)| tool.native != None) request.tools;
-  let lower_declared (tool : tool) =
-    lower_tool request.provider
-      request.native_tool_key
-      (list_assoc_opt tool.name custom) tool;
-  let head =
-    if declared_tools == Vec::new() { Vec::new()
-    } else {
-      [
-        obj
-          [
-            ("type", str "additional_tools"),
-            ("role", str "developer"),
-            ( "tools",
-              crate::message::Array (ListMap LowerDeclared DeclaredTools) ),
-          ],
-      ];
-  let input =
-    head + lower_system request.system
-    + list_concat_map
-        (lower_message request.provider custom call_names)
-        request.messages
-    + request.hosted_items;
-  /* Persistent timing items (reasoning_deadline/current_time_reminder/
-     clock_call/clock_call_output) only go while persistent reasoning
-     stays on; OpenAI treats a history holding them as persistent. */
-  let input =
-    if request.persistent_deadline != None { input
-    } else {
-      list_filter
-        (|item|           match item { /* RT-TODO: match arms/close */
-          crate::message::Object fields => (
-              match list_assoc_opt "type" fields { /* RT-TODO: match arms/close */
-              Some (crate::message::String type_) => !(list_mem type_ persistent_timing_types),
-              _ => true),
-          _ => true)
-        input;
-  /* Consecutive configuration_updates coalesce, newest wins. */
-  let input =
-    list_fold_left
-      (|acc item|         let is_update = match _arg { /* RT-TODO: function arms/close */
-          crate::message::Object fields =>               list_assoc_opt "type" fields
-              = Some (crate::message::String "configuration_update")
-          _ => false;
-        match (list_rev acc, is_update item) { /* RT-TODO: match arms/close */
-        last  /* RT-TODO: cons */ +  rest, true if is_update last =>             list_rev rest + [ item ],
-        _ => acc + [ item ])
-      Vec::new() input;
-  let fields =
-    [ ("model", str request.model), ("input", crate::message::Array input) ];
-  let fields = fields + [ ("stream", crate::message::bool true) ];
-  let fields = opt_int_field "max_output_tokens" request.max_output_tokens fields;
-  let fields = opt_float_field "temperature" request.temperature fields;
-  let fields = opt_float_field "top_p" request.top_p fields;
-  let fields =
-    opt_float_field "presence_penalty" request.presence_penalty fields;
-  let fields =
-    opt_float_field "frequency_penalty" request.frequency_penalty fields;
-  let fields = opt_bool_field "store" options.store fields;
-  let fields =
-    opt_field "metadata"
-      (option_map
-         (|pairs| obj (list_map (|(k, v)| (k, str v)) pairs))
-         options.metadata)
-      fields;
-  let fields =
-    opt_string_field "safety_identifier" options.safety_identifier fields;
-  let fields =
-    opt_field "stream_options"
-      (option_map
-         (|include_obfuscation|            obj
-             [
-               ( "include_obfuscation",
-                 crate::message::bool IncludeObfuscation ),
-             ])
-         options.include_obfuscation)
-      fields;
-  let fields = opt_int_field "top_logprobs" options.top_logprobs fields;
-  let fields =
-    opt_string_field "prompt_cache_key" request.prompt_cache_key fields;
-  let fields =
-    match options.include_ { /* RT-TODO: match arms/close */
-    Some (_  /* RT-TODO: cons */ +  _ as include_) =>         fields
-        + [ ("include", crate::message::Array (list_map str include_)) ]
-    _ => fields;
-  let fields =
-    if
-      options.reasoning_effort != None
-      || options.reasoning_summary != None
-      || request.reasoning_mode != None
-      || request.reasoning_context != None
-      || request.persistent_deadline != None
-    {
-      let reasoning =
-        Vec::new()
-        opt_string_field "effort"
-             (if request.persistent_deadline != None { None
-              } else { options.reasoning_effort }
-        opt_string_field "summary" options.reasoning_summary
-        opt_string_field "mode" request.reasoning_mode
-        opt_string_field "context" request.reasoning_context
-        opt_field "experimental"
-             (option_map
-                (|deadline|                   obj
-                    [
-                      ( "persistent",
-                        obj [ ("deadline", str deadline) ] ),
-                    ])
-                request.persistent_deadline);
-      fields + [ ("reasoning", obj reasoning) ]
-    } else { fields;
-  let fields =
-    opt_field "text"
-      (option_map
-         (|verbosity| obj [ ("verbosity", str verbosity) ])
-         options.text_verbosity)
-      fields;
-  let fields = opt_string_field "service_tier" options.service_tier fields;
-  let fields = opt_int_field "max_tool_calls" options.max_tool_calls fields;
-  let fields =
-    opt_bool_field "parallel_tool_calls" options.parallel_tool_calls fields;
-  let fields = opt_string_field "truncation" options.truncation fields;
-  let fields =
-    if request.context_management == Vec::new() { fields
-    } else {
-      fields
-      + [
-          ( "context_management",
-            crate::message::Array
-              (list_map
-                 (|threshold|                    obj
-                     (opt_int_field "compact_threshold" threshold
-                        [ ("type", str "compaction") ]))
-                 request.context_management) ),
-        ];
-  let fields =
-    if
-      top_tools = Vec::new() && request.hosted_tools = Vec::new()
-      && request.persistent_deadline = None
-    { fields }
-    else {
-      fields
-      + [
-          ( "tools",
-            crate::message::Array
-              (list_map lower_declared top_tools
-              + request.hosted_tools
-              +               if request.persistent_deadline != None {
-                [ obj [ ("type", str "clock") ] ]
-              } else { Vec::new()) ),
-        ];
-  /* A forced name must be one of the request's tools (hosted
-     declarations count); auto/none/required without active tools
-     are omitted below (empty-tool-choice.test.ts). */
-  (match request.tool_choice { /* RT-TODO: match arms/close */
-   Some (crate::provider_openai::Function name)
-     when not
-            (list_exists (|(tool : tool)| tool.name = name) request.tools
-             || list_exists
-                  (|tool| string_field "type" tool = Some(name))
-                  request.hosted_tools) =>        return Err(/* RT-TODO: failwith */
-         (printf_sprintf
-            "Tool choice names %S, which is not one of the request's tools"
-            name)
-   _ => ());
-  /* lowerChoice: no tools means no tool_choice; allowed_tools wins
-     over the request choice. */
-  let fields =
-    if request.tools == Vec::new() && request.hosted_tools = Vec::new() { fields
-    } else {
-      match options.allowed_tools { /* RT-TODO: match arms/close */
-      Some (mode, (_  /* RT-TODO: cons */ +  _ as names)) =>           fields
-          + [
-              ( "tool_choice",
-                obj
-                  [
-                    ("type", str "allowed_tools"),
-                    ("mode", str mode),
-                    ( "tools",
-                      crate::message::Array
-                        (list_map
-                           (|name|                              obj
-                               [
-                                 ( "type",
-                                   str
-                                     (if list_mem_assoc name custom { "custom"
-                                      } else { "function") ),
-                                 ("name", str name),
-                               ])
-                           names) ),
-                  ] ),
-            ]
-      _ => (
-          match request.tool_choice { /* RT-TODO: match arms/close */
-          None => fields
-          Some (crate::provider_openai::Function name)
-            when list_exists
-                   (|tool| string_field "type" tool = Some(name))
-                   request.hosted_tools =>               fields
-              + [ ("tool_choice", obj [ ("type", str name) ]) ]
-          Some(choice) =>               fields
-              + [ ("tool_choice", lower_tool_choice custom choice) ]);
-  obj fields
-
-
-/* OpenResponses.lowerConversation: conversation only -- generation
-   settings, native options and tool definitions are excluded. */
-}}}}}}}}}}}}}}}}}}}
+    // RT-STUB: provider_responses::body body not yet ported; original copy-phase body preserved below.
+//let options = request.options;
+//  list_iter validate_hosted_tool request.hosted_tools;
+//  let custom = custom_tools request.tools request.freeform_formats;
+//  let call_names =
+//    list_concat_map
+//      (match _arg { /* RT-TODO: function arms/close */
+//        crate::provider_openai::Assistant { tool_calls; _ } =>             list_map (|(call : tool_call)| (call.id, call.name)) tool_calls,
+//        _ => Vec::new())
+//      request.messages;
+//  /* openai-responses.ts lowerToolLayout: on extension routes
+//     whose model tools.updates includes add (and no automatic
+//     context_management), non-hosted tools declare in a leading
+//     additional_tools item; hosted stay top-level. Declared
+//     empty falls back to top-level for everything. */
+//  let declares_in_place =
+//    request.tool_update_extension
+//    && request.context_management = Vec::new()
+//    && list_mem "add" request.tool_updates;
+//  let declared_tools =
+//    if declares_in_place {
+//      list_filter (|(tool : tool)| tool.native = None) request.tools
+//    } else { Vec::new();
+//  let top_tools =
+//    if declared_tools == Vec::new() { request.tools
+//    } else { list_filter (|(tool : tool)| tool.native != None) request.tools;
+//  let lower_declared (tool : tool) =
+//    lower_tool request.provider
+//      request.native_tool_key
+//      (list_assoc_opt tool.name custom) tool;
+//  let head =
+//    if declared_tools == Vec::new() { Vec::new()
+//    } else {
+//      [
+//        obj
+//          [
+//            ("type", str "additional_tools"),
+//            ("role", str "developer"),
+//            ( "tools",
+//              crate::message::Array (ListMap LowerDeclared DeclaredTools) ),
+//          ],
+//      ];
+//  let input =
+//    head + lower_system request.system
+//    + list_concat_map
+//        (lower_message request.provider custom call_names)
+//        request.messages
+//    + request.hosted_items;
+//  /* Persistent timing items (reasoning_deadline/current_time_reminder/
+//     clock_call/clock_call_output) only go while persistent reasoning
+//     stays on; OpenAI treats a history holding them as persistent. */
+//  let input =
+//    if request.persistent_deadline != None { input
+//    } else {
+//      list_filter
+//        (|item|           match item { /* RT-TODO: match arms/close */
+//          crate::message::Object fields => (
+//              match list_assoc_opt "type" fields { /* RT-TODO: match arms/close */
+//              Some (crate::message::String type_) => !(list_mem type_ persistent_timing_types),
+//              _ => true),
+//          _ => true)
+//        input;
+//  /* Consecutive configuration_updates coalesce, newest wins. */
+//  let input =
+//    list_fold_left
+//      (|acc item|         let is_update = match _arg { /* RT-TODO: function arms/close */
+//          crate::message::Object fields =>               list_assoc_opt "type" fields
+//              = Some (crate::message::String "configuration_update")
+//          _ => false;
+//        match (list_rev acc, is_update item) { /* RT-TODO: match arms/close */
+//        last  /* RT-TODO: cons */ +  rest, true if is_update last =>             list_rev rest + [ item ],
+//        _ => acc + [ item ])
+//      Vec::new() input;
+//  let fields =
+//    [ ("model", str request.model), ("input", crate::message::Array input) ];
+//  let fields = fields + [ ("stream", crate::message::bool true) ];
+//  let fields = opt_int_field "max_output_tokens" request.max_output_tokens fields;
+//  let fields = opt_float_field "temperature" request.temperature fields;
+//  let fields = opt_float_field "top_p" request.top_p fields;
+//  let fields =
+//    opt_float_field "presence_penalty" request.presence_penalty fields;
+//  let fields =
+//    opt_float_field "frequency_penalty" request.frequency_penalty fields;
+//  let fields = opt_bool_field "store" options.store fields;
+//  let fields =
+//    opt_field "metadata"
+//      (option_map
+//         (|pairs| obj (list_map (|(k, v)| (k, str v)) pairs))
+//         options.metadata)
+//      fields;
+//  let fields =
+//    opt_string_field "safety_identifier" options.safety_identifier fields;
+//  let fields =
+//    opt_field "stream_options"
+//      (option_map
+//         (|include_obfuscation|            obj
+//             [
+//               ( "include_obfuscation",
+//                 crate::message::bool IncludeObfuscation ),
+//             ])
+//         options.include_obfuscation)
+//      fields;
+//  let fields = opt_int_field "top_logprobs" options.top_logprobs fields;
+//  let fields =
+//    opt_string_field "prompt_cache_key" request.prompt_cache_key fields;
+//  let fields =
+//    match options.include_ { /* RT-TODO: match arms/close */
+//    Some (_  /* RT-TODO: cons */ +  _ as include_) =>         fields
+//        + [ ("include", crate::message::Array (list_map str include_)) ]
+//    _ => fields;
+//  let fields =
+//    if
+//      options.reasoning_effort != None
+//      || options.reasoning_summary != None
+//      || request.reasoning_mode != None
+//      || request.reasoning_context != None
+//      || request.persistent_deadline != None
+//    {
+//      let reasoning =
+//        Vec::new()
+//        opt_string_field "effort"
+//             (if request.persistent_deadline != None { None
+//              } else { options.reasoning_effort }
+//        opt_string_field "summary" options.reasoning_summary
+//        opt_string_field "mode" request.reasoning_mode
+//        opt_string_field "context" request.reasoning_context
+//        opt_field "experimental"
+//             (option_map
+//                (|deadline|                   obj
+//                    [
+//                      ( "persistent",
+//                        obj [ ("deadline", str deadline) ] ),
+//                    ])
+//                request.persistent_deadline);
+//      fields + [ ("reasoning", obj reasoning) ]
+//    } else { fields;
+//  let fields =
+//    opt_field "text"
+//      (option_map
+//         (|verbosity| obj [ ("verbosity", str verbosity) ])
+//         options.text_verbosity)
+//      fields;
+//  let fields = opt_string_field "service_tier" options.service_tier fields;
+//  let fields = opt_int_field "max_tool_calls" options.max_tool_calls fields;
+//  let fields =
+//    opt_bool_field "parallel_tool_calls" options.parallel_tool_calls fields;
+//  let fields = opt_string_field "truncation" options.truncation fields;
+//  let fields =
+//    if request.context_management == Vec::new() { fields
+//    } else {
+//      fields
+//      + [
+//          ( "context_management",
+//            crate::message::Array
+//              (list_map
+//                 (|threshold|                    obj
+//                     (opt_int_field "compact_threshold" threshold
+//                        [ ("type", str "compaction") ]))
+//                 request.context_management) ),
+//        ];
+//  let fields =
+//    if
+//      top_tools = Vec::new() && request.hosted_tools = Vec::new()
+//      && request.persistent_deadline = None
+//    { fields }
+//    else {
+//      fields
+//      + [
+//          ( "tools",
+//            crate::message::Array
+//              (list_map lower_declared top_tools
+//              + request.hosted_tools
+//              +               if request.persistent_deadline != None {
+//                [ obj [ ("type", str "clock") ] ]
+//              } else { Vec::new()) ),
+//        ];
+//  /* A forced name must be one of the request's tools (hosted
+//     declarations count); auto/none/required without active tools
+//     are omitted below (empty-tool-choice.test.ts). */
+//  (match request.tool_choice { /* RT-TODO: match arms/close */
+//   Some (crate::provider_openai::Function name)
+//     when not
+//            (list_exists (|(tool : tool)| tool.name = name) request.tools
+//             || list_exists
+//                  (|tool| string_field "type" tool = Some(name))
+//                  request.hosted_tools) =>        return Err(/* RT-TODO: failwith */
+//         (printf_sprintf
+//            "Tool choice names %S, which is not one of the request's tools"
+//            name)
+//   _ => ());
+//  /* lowerChoice: no tools means no tool_choice; allowed_tools wins
+//     over the request choice. */
+//  let fields =
+//    if request.tools == Vec::new() && request.hosted_tools = Vec::new() { fields
+//    } else {
+//      match options.allowed_tools { /* RT-TODO: match arms/close */
+//      Some (mode, (_  /* RT-TODO: cons */ +  _ as names)) =>           fields
+//          + [
+//              ( "tool_choice",
+//                obj
+//                  [
+//                    ("type", str "allowed_tools"),
+//                    ("mode", str mode),
+//                    ( "tools",
+//                      crate::message::Array
+//                        (list_map
+//                           (|name|                              obj
+//                               [
+//                                 ( "type",
+//                                   str
+//                                     (if list_mem_assoc name custom { "custom"
+//                                      } else { "function") ),
+//                                 ("name", str name),
+//                               ])
+//                           names) ),
+//                  ] ),
+//            ]
+//      _ => (
+//          match request.tool_choice { /* RT-TODO: match arms/close */
+//          None => fields
+//          Some (crate::provider_openai::Function name)
+//            when list_exists
+//                   (|tool| string_field "type" tool = Some(name))
+//                   request.hosted_tools =>               fields
+//              + [ ("tool_choice", obj [ ("type", str name) ]) ]
+//          Some(choice) =>               fields
+//              + [ ("tool_choice", lower_tool_choice custom choice) ]);
+//  obj fields
+//
+//
+///* OpenResponses.lowerConversation: conversation only -- generation
+//   settings, native options and tool definitions are excluded. */
+//}}}}}}}}}}}}}}}}}}}
+//}
+    panic!("RT-STUB: provider_responses::body not yet ported");
 }
 pub fn lower_conversation<T0>(request: T0) {
-let stripped =
-    {
-      (default_request request.provider request.model
-         request.messages)
-      with
-      system = request.system;
-    };
-  match body stripped { /* RT-TODO: match arms/close */
-  crate::message::Object fields =>       obj
-        (list_filter
-           (|(name, _)| name = "model" || name = "input")
-           fields)
-  other => other
-
-/* --- usage mapping (mapUsage) --- */
-}}
-pub fn map_usage<T0>(usage_json: T0) {
-match usage_json { /* RT-TODO: match arms/close */
-  None | Some(crate::message::Null) => None,
-  Some(usage) =>       let input = float_field "input_tokens" usage;
-      let output = float_field "output_tokens" usage;
-      let input_details = field "input_tokens_details" usage;
-      let cached =
-        option_bind input_details (float_field "cached_tokens");
-      let cache_write =
-        option_bind input_details (float_field "cache_write_tokens");
-      let reasoning =
-        option_bind (field "output_tokens_details" usage)
-          (float_field "reasoning_tokens");
-      let non_cached =
-        match input { /* RT-TODO: match arms/close */
-        None => None,
-        Some(i) =>             Some
-              (max 0.
-                 (i
-                  - option_value
-                       (crate::provider_openai::sum_tokens [ cached, cache_write ])
-                       0.));
-      let cost_usd, cost_source =
-        crate::turn::reported_billing (FloatField "Cost" Usage)
-          
-            (option_bind (field "copilot_usage" usage)
-               (float_field "total_nano_aiu"));
-      Some
-        {
-          crate::turn::empty_usage With
-          inputTokens = input;
-          outputTokens = output;
-          nonCachedInputTokens = non_cached;
-          cacheReadInputTokens = cached;
-          cacheWriteInputTokens = cache_write;
-          reasoningTokens = reasoning;
-          totalTokens =
-            (match float_field "total_tokens" usage { /* RT-TODO: match arms/close */
-             Some _ as total => total,
-             None => crate::provider_openai::sum_tokens [ input, output ]);
-          cost_usd;
-          cost_source;
+    // RT-STUB: provider_responses::lower_conversation body not yet ported; original copy-phase body preserved below.
+//let stripped =
+//    {
+//      (default_request request.provider request.model
+//         request.messages)
+//      with
+//      system = request.system;
+//    };
+//  match body stripped { /* RT-TODO: match arms/close */
+//  crate::message::Object fields =>       obj
+//        (list_filter
+//           (|(name, _)| name = "model" || name = "input")
+//           fields)
+//  other => other
+//
+///* --- usage mapping (mapUsage) --- */
+//}}
+    panic!("RT-STUB: provider_responses::lower_conversation not yet ported");
 }
-
-/* --- stream parser --- */
-}}}}
+pub fn map_usage<T0>(usage_json: T0) {
+    // RT-STUB: provider_responses::map_usage body not yet ported; original copy-phase body preserved below.
+//match usage_json { /* RT-TODO: match arms/close */
+//  None | Some(crate::message::Null) => None,
+//  Some(usage) =>       let input = float_field "input_tokens" usage;
+//      let output = float_field "output_tokens" usage;
+//      let input_details = field "input_tokens_details" usage;
+//      let cached =
+//        option_bind input_details (float_field "cached_tokens");
+//      let cache_write =
+//        option_bind input_details (float_field "cache_write_tokens");
+//      let reasoning =
+//        option_bind (field "output_tokens_details" usage)
+//          (float_field "reasoning_tokens");
+//      let non_cached =
+//        match input { /* RT-TODO: match arms/close */
+//        None => None,
+//        Some(i) =>             Some
+//              (max 0.
+//                 (i
+//                  - option_value
+//                       (crate::provider_openai::sum_tokens [ cached, cache_write ])
+//                       0.));
+//      let cost_usd, cost_source =
+//        crate::turn::reported_billing (FloatField "Cost" Usage)
+//
+//            (option_bind (field "copilot_usage" usage)
+//               (float_field "total_nano_aiu"));
+//      Some
+//        {
+//          crate::turn::empty_usage With
+//          inputTokens = input;
+//          outputTokens = output;
+//          nonCachedInputTokens = non_cached;
+//          cacheReadInputTokens = cached;
+//          cacheWriteInputTokens = cache_write;
+//          reasoningTokens = reasoning;
+//          totalTokens =
+//            (match float_field "total_tokens" usage { /* RT-TODO: match arms/close */
+//             Some _ as total => total,
+//             None => crate::provider_openai::sum_tokens [ input, output ]);
+//          cost_usd;
+//          cost_source;
+//}
+//
+///* --- stream parser --- */
+//}}}}
+    panic!("RT-STUB: provider_responses::map_usage not yet ported");
+}
 pub struct ToolState {
     pub call_id: String,
     pub name: String,
     pub namespace: Option<String>,
     pub custom: bool,
-    pub input: BufferT,
+    pub input: Vec<u8>,
     pub native: crate::turn::Native,
 }
 pub struct Parser {
     pub metadata_key: String,
-    pub custom_tools: Vec<(String , crate::ai_freeform::custom)>,
+    pub custom_tools: Vec<(String , crate::ai_freeform::Custom)>,
     pub include_raw: bool,
     pub hosted: Vec<String>,
     pub message_id: Option<String>,
@@ -325,336 +335,393 @@ pub struct Parser {
 }/* Hosted item vocabulary per adapter: the common set everywhere,
    OpenAI's extra items on the openai metadata key. */
 pub fn common_hosted() {
-[ "web_search_call", "file_search_call", "code_interpreter_call", "mcp_call" ]
+    // RT-STUB: provider_responses::common_hosted body not yet ported; original copy-phase body preserved below.
+//[ "web_search_call", "file_search_call", "code_interpreter_call", "mcp_call" ]
+//}
+    panic!("RT-STUB: provider_responses::common_hosted not yet ported");
 }
 pub fn openai_hosted() {
-common_hosted
-  + [
-      "web_search_preview_call",
-      "computer_call",
-      "image_generation_call",
-      "video_metadata_call",
-      "video_metadata_call_output",
-      "video_read_call",
-      "video_read_call_output",
-      "reasoning_deadline",
-      "current_time_reminder",
-      "clock_call",
-      "clock_call_output",
-    ]
-
-/* xai-responses.ts HOSTED_TOOLS: common + x_search/image_generation. */
+    // RT-STUB: provider_responses::openai_hosted body not yet ported; original copy-phase body preserved below.
+//common_hosted
+//  + [
+//      "web_search_preview_call",
+//      "computer_call",
+//      "image_generation_call",
+//      "video_metadata_call",
+//      "video_metadata_call_output",
+//      "video_read_call",
+//      "video_read_call_output",
+//      "reasoning_deadline",
+//      "current_time_reminder",
+//      "clock_call",
+//      "clock_call_output",
+//    ]
+//
+///* xai-responses.ts HOSTED_TOOLS: common + x_search/image_generation. */
+//}
+    panic!("RT-STUB: provider_responses::openai_hosted not yet ported");
 }
 pub fn xai_hosted() {
-common_hosted + [ "x_search_call", "image_generation_call" ]
+    // RT-STUB: provider_responses::xai_hosted body not yet ported; original copy-phase body preserved below.
+//common_hosted + [ "x_search_call", "image_generation_call" ]
+//}
+    panic!("RT-STUB: provider_responses::xai_hosted not yet ported");
 }
 pub fn create_parser<T0, T1, T2, T3, T4>(metadata_key: T0, include_raw: T1, false_arg2: T2, hosted: T3, custom_tools: T4) /* RT-TODO: labelled/optional params */ {
-{
-    metadata_key;
-    custom_tools;
-    include_raw;
-    hosted =
-      (match hosted { /* RT-TODO: match arms/close */
-       Some(hosted) => hosted,
-       None =>            if metadata_key = "openai" { openai_hosted } else { common_hosted);
-    message_id = None;
-    message_phase = None;
-    text_open = hashtbl_create 4;
-    reasoning_open = hashtbl_create 4;
-    reasoning_items = hashtbl_create 4;
-    tools = hashtbl_create 4;
-    tool_order = Vec::new();
-    output_items = hashtbl_create 4;
-    completed_compactions = hashtbl_create 4;
-    has_function_call = false;
-    refused = false;
-    finished = false;
-}}}}
+    // RT-STUB: provider_responses::create_parser body not yet ported; original copy-phase body preserved below.
+//{
+//    metadata_key;
+//    custom_tools;
+//    include_raw;
+//    hosted =
+//      (match hosted { /* RT-TODO: match arms/close */
+//       Some(hosted) => hosted,
+//       None =>            if metadata_key = "openai" { openai_hosted } else { common_hosted);
+//    message_id = None;
+//    message_phase = None;
+//    text_open = hashtbl_create 4;
+//    reasoning_open = hashtbl_create 4;
+//    reasoning_items = hashtbl_create 4;
+//    tools = hashtbl_create 4;
+//    tool_order = Vec::new();
+//    output_items = hashtbl_create 4;
+//    completed_compactions = hashtbl_create 4;
+//    has_function_call = false;
+//    refused = false;
+//    finished = false;
+//}}}}
+    panic!("RT-STUB: provider_responses::create_parser not yet ported");
+}
 pub fn native<T0, T1>(parser: T0, fields: T1) {
-Some([ (parser.metadata_key, obj fields) ])
+    // RT-STUB: provider_responses::native body not yet ported; original copy-phase body preserved below.
+//Some([ (parser.metadata_key, obj fields) ])
+//}
+    panic!("RT-STUB: provider_responses::native not yet ported");
 }
 pub fn message_native<T0, T1, T2>(parser: T0, id: T1, phase: T2) {
-native parser
-    (("itemId", str id)
-     /* RT-TODO: cons */ +  (match phase { /* RT-TODO: match arms/close */
-        Some(phase) => [ ("phase", phase) ],
-        None => Vec::new()))
-}}
+    // RT-STUB: provider_responses::message_native body not yet ported; original copy-phase body preserved below.
+//native parser
+//    (("itemId", str id)
+//     /* RT-TODO: cons */ +  (match phase { /* RT-TODO: match arms/close */
+//        Some(phase) => [ ("phase", phase) ],
+//        None => Vec::new()))
+//}}
+    panic!("RT-STUB: provider_responses::message_native not yet ported");
+}
 pub fn reasoning_native<T0, T1>(parser: T0, item: T1) {
-let encrypted =
-    match field "encrypted_content" item { /* RT-TODO: match arms/close */
-    Some (crate::message::String _ as value) => value,
-    _ => crate::message::Null;
-  native parser
-    [
-      ("itemId", str (option_value (string_field "id" item) "")),
-      ("reasoningEncryptedContent", encrypted),
-    ]
-}}
+    // RT-STUB: provider_responses::reasoning_native body not yet ported; original copy-phase body preserved below.
+//let encrypted =
+//    match field "encrypted_content" item { /* RT-TODO: match arms/close */
+//    Some (crate::message::String _ as value) => value,
+//    _ => crate::message::Null;
+//  native parser
+//    [
+//      ("itemId", str (option_value (string_field "id" item) "")),
+//      ("reasoningEncryptedContent", encrypted),
+//    ]
+//}}
+    panic!("RT-STUB: provider_responses::reasoning_native not yet ported");
+}
 pub fn event_error<T0>(message: T0) {
-{ message, problem: "invalid-output", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
-
-/* MessagePhase is intentionally strict in the original: only
-   commentary/final_answer/null survive, anything else is dropped. */
+    // RT-STUB: provider_responses::event_error body not yet ported; original copy-phase body preserved below.
+//{ message, problem: "invalid-output", status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None }
+//
+///* MessagePhase is intentionally strict in the original: only
+//   commentary/final_answer/null survive, anything else is dropped. */
+//}
+    panic!("RT-STUB: provider_responses::event_error not yet ported");
 }
 pub fn message_phase<T0>(item: T0) {
-match field "phase" item { /* RT-TODO: match arms/close */
-  Some(crate::message::Null) => Some(crate::message::Null),
-  Some (crate::message::String ("commentary" | "final_answer") as phase) =>       Some(phase),
-  _ => None
-}}
+    // RT-STUB: provider_responses::message_phase body not yet ported; original copy-phase body preserved below.
+//match field "phase" item { /* RT-TODO: match arms/close */
+//  Some(crate::message::Null) => Some(crate::message::Null),
+//  Some (crate::message::String ("commentary" | "final_answer") as phase) =>       Some(phase),
+//  _ => None
+//}}
+    panic!("RT-STUB: provider_responses::message_phase not yet ported");
+}
 pub fn item_id_prefix() {
-match _arg { /* RT-TODO: function arms/close */
-  "message" => "msg",
-  "reasoning" => "rs",
-  "function_call" => "fc",
-  "custom_tool_call" => "ctc",
-  "compaction" => "cmp",
-  _ => "item"
-}}
+    // RT-STUB: provider_responses::item_id_prefix body not yet ported; original copy-phase body preserved below.
+//match _arg { /* RT-TODO: function arms/close */
+//  "message" => "msg",
+//  "reasoning" => "rs",
+//  "function_call" => "fc",
+//  "custom_tool_call" => "ctc",
+//  "compaction" => "cmp",
+//  _ => "item"
+//}}
+    panic!("RT-STUB: provider_responses::item_id_prefix not yet ported");
+}
 pub fn mint_counter() {
-std::sync::Arc::new(crate::sync::Mutex::new(0))
-
-/* resolveItem: an item adopts the id already open in its output
-   slot; otherwise it keeps its id or gets a locally minted one. */
+    // RT-STUB: provider_responses::mint_counter body not yet ported; original copy-phase body preserved below.
+//std::sync::Arc::new(crate::sync::Mutex::new(0))
+//
+///* resolveItem: an item adopts the id already open in its output
+//   slot; otherwise it keeps its id or gets a locally minted one. */
+//}
+    panic!("RT-STUB: provider_responses::mint_counter not yet ported");
 }
 pub fn resolve_item_id<T0, T1, T2>(parser: T0, item: T1, output_index: T2) {
-match option_bind output_index (hashtbl_find_opt parser.output_items) { /* RT-TODO: match arms/close */
-  Some(id) => id,
-  None => (
-      match string_field "id" item { /* RT-TODO: match arms/close */
-      Some(id) => id,
-      None =>           mint_counter += 1;
-          printf_sprintf "%s_local%d"
-            (item_id_prefix
-               (option_value (string_field "type" item) ""))
-            mint_counter)
-}}}
+    // RT-STUB: provider_responses::resolve_item_id body not yet ported; original copy-phase body preserved below.
+//match option_bind output_index (hashtbl_find_opt parser.output_items) { /* RT-TODO: match arms/close */
+//  Some(id) => id,
+//  None => (
+//      match string_field "id" item { /* RT-TODO: match arms/close */
+//      Some(id) => id,
+//      None =>           mint_counter += 1;
+//          printf_sprintf "%s_local%d"
+//            (item_id_prefix
+//               (option_value (string_field "type" item) ""))
+//            mint_counter)
+//}}}
+    panic!("RT-STUB: provider_responses::resolve_item_id not yet ported");
+}
 pub fn text_start<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, native: T3) {
-if !(hashtbl_mem parser.text_open id) { {
-    hashtbl_replace parser.text_open id ();
-    events =
-      crate::turn::Text_start { id; native }  /* RT-TODO: cons */ +  events
-}}}
+    // RT-STUB: provider_responses::text_start body not yet ported; original copy-phase body preserved below.
+//if !(hashtbl_mem parser.text_open id) { {
+//    hashtbl_replace parser.text_open id ();
+//    events =
+//      crate::turn::Text_start { id; native }  /* RT-TODO: cons */ +  events
+//}}}
+    panic!("RT-STUB: provider_responses::text_start not yet ported");
+}
 pub fn text_end<T0, T1, T2, T3, T4>(parser: T0, events: T1, id: T2, native: T3, text: T4) {
-if hashtbl_mem parser.text_open id { {
-    hashtbl_remove parser.text_open id;
-    events = crate::turn::Text_end { id; text; native }  /* RT-TODO: cons */ +  events
-}}}
+    // RT-STUB: provider_responses::text_end body not yet ported; original copy-phase body preserved below.
+//if hashtbl_mem parser.text_open id { {
+//    hashtbl_remove parser.text_open id;
+//    events = crate::turn::Text_end { id; text; native }  /* RT-TODO: cons */ +  events
+//}}}
+    panic!("RT-STUB: provider_responses::text_end not yet ported");
+}
 pub fn reasoning_start<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, native: T3) {
-if !(hashtbl_mem parser.reasoning_open id) { {
-    hashtbl_replace parser.reasoning_open id ();
-    events = crate::turn::Reasoning_start { id; native }  /* RT-TODO: cons */ +  events
-}}}
+    // RT-STUB: provider_responses::reasoning_start body not yet ported; original copy-phase body preserved below.
+//if !(hashtbl_mem parser.reasoning_open id) { {
+//    hashtbl_replace parser.reasoning_open id ();
+//    events = crate::turn::Reasoning_start { id; native }  /* RT-TODO: cons */ +  events
+//}}}
+    panic!("RT-STUB: provider_responses::reasoning_start not yet ported");
+}
 pub fn reasoning_end<T0, T1, T2, T3, T4>(parser: T0, events: T1, id: T2, native: T3, text: T4) {
-if hashtbl_mem parser.reasoning_open id { {
-    hashtbl_remove parser.reasoning_open id;
-    events = crate::turn::Reasoning_end { id; text; native }  /* RT-TODO: cons */ +  events
-}}}
+    // RT-STUB: provider_responses::reasoning_end body not yet ported; original copy-phase body preserved below.
+//if hashtbl_mem parser.reasoning_open id { {
+//    hashtbl_remove parser.reasoning_open id;
+//    events = crate::turn::Reasoning_end { id; text; native }  /* RT-TODO: cons */ +  events
+//}}}
+    panic!("RT-STUB: provider_responses::reasoning_end not yet ported");
+}
 pub fn finish_tool<T0, T1, T2, T3, T4>(parser: T0, events: T1, item_id: T2, tool: T3, override_arg4: T4) {
-hashtbl_remove parser.tools item_id;
-  parser.tool_order =
-    list_filter (|id| id != item_id) parser.tool_order;
-  let raw = option_value override (buffer_contents tool.input);
-  let call =
-    if tool.custom {
-      /* OpenAIFreeform.close + settle: streamed fragments decode
-         to the raw text; a differing final raw sets the input and
-         the streamed fragment stays unclosed. The @options header
-         lands in native metadata. */
-      let custom = list_assoc_opt tool.name parser.custom_tools;
-      let field =
-        match custom { /* RT-TODO: match arms/close */ Some(custom) => custom.crate::ai_freeform::field | None => "input";
-      let streamed =
-        match crate::json::parse (buffer_contents tool.input + crate::ai_freeform::stream_end) { /* RT-TODO: match arms/close */
-        Ok(value) => (
-            match crate::json::find field value { /* RT-TODO: match arms/close */
-            Some (crate::json::String text) => Some(text),
-            _ => None),
-        Err(_) => None;
-      let final_raw, close_fragment =
-        match override { /* RT-TODO: match arms/close */
-        Some(final) if streamed != Some(final) => (final, false),
-        _ => (option_value streamed "", buffer_length tool.input > 0);
-      if close_fragment {
-        events =
-          crate::turn::Tool_input_delta
-            {
-              id = tool.call_id;
-              name = tool.name;
-              namespace = tool.namespace;
-              text = crate::ai_freeform::stream_end;
+    // RT-STUB: provider_responses::finish_tool body not yet ported; original copy-phase body preserved below.
+//hashtbl_remove parser.tools item_id;
+//  parser.tool_order =
+//    list_filter (|id| id != item_id) parser.tool_order;
+//  let raw = option_value override (buffer_contents tool.input);
+//  let call =
+//    if tool.custom {
+//      /* OpenAIFreeform.close + settle: streamed fragments decode
+//         to the raw text; a differing final raw sets the input and
+//         the streamed fragment stays unclosed. The @options header
+//         lands in native metadata. */
+//      let custom = list_assoc_opt tool.name parser.custom_tools;
+//      let field =
+//        match custom { /* RT-TODO: match arms/close */ Some(custom) => custom.crate::ai_freeform::field | None => "input";
+//      let streamed =
+//        match crate::json::parse (buffer_contents tool.input + crate::ai_freeform::stream_end) { /* RT-TODO: match arms/close */
+//        Ok(value) => (
+//            match crate::json::find field value { /* RT-TODO: match arms/close */
+//            Some (crate::json::String text) => Some(text),
+//            _ => None),
+//        Err(_) => None;
+//      let final_raw, close_fragment =
+//        match override { /* RT-TODO: match arms/close */
+//        Some(final) if streamed != Some(final) => (final, false),
+//        _ => (option_value streamed "", buffer_length tool.input > 0);
+//      if close_fragment {
+//        events =
+//          crate::turn::Tool_input_delta
+//            {
+//              id = tool.call_id;
+//              name = tool.name;
+//              namespace = tool.namespace;
+//              text = crate::ai_freeform::stream_end;
+//}
+//           /* RT-TODO: cons */ +  events;
+//      let parsed = crate::ai_freeform::parse custom final_raw;
+//      let native =
+//        match (parsed.crate::ai_freeform::header, tool.native) { /* RT-TODO: match arms/close */
+//        Some(header), Some(entries) =>             Some
+//              (list_map
+//                 (|(key, value)|                    if key = parser.metadata_key {
+//                     match value { /* RT-TODO: match arms/close */
+//                     crate::message::Object fields =>                          ( key,
+//                           obj
+//                             (list_filter (|(k, _)| k != "header") fields
+//                             + [ ("header", str header) ]) )
+//                     other => (key, other)
+//                   } else { (key, value) }
+//                 entries)
+//        _ => tool.native;
+//      (match crate::json::parse parsed.crate::ai_freeform::input { /* RT-TODO: match arms/close */
+//       Ok(input) =>            crate::turn::Tool_call
+//             {
+//               id = tool.call_id;
+//               name = tool.name;
+//               namespace = tool.namespace;
+//               input = message_of_json input;
+//               providerExecuted = None;
+//               native;
+//}
+//       Err(_) =>            crate::turn::Tool_input_error
+//             {
+//               id = tool.call_id;
+//               name = tool.name;
+//               namespace = tool.namespace;
+//               raw = parsed.crate::ai_freeform::input;
+//             })
+//    } else {
+//      let parsed =
+//        if string_trim raw == "" { Some (obj Vec::new())
+//        } else { crate::stream::Json.parse_opt raw;
+//      match parsed { /* RT-TODO: match arms/close */
+//      Some(input) =>           crate::turn::Tool_call
+//            {
+//              id = tool.call_id;
+//              name = tool.name;
+//              namespace = tool.namespace;
+//              input;
+//              providerExecuted = None;
+//              native = tool.native;
+//}
+//      None =>           crate::turn::Tool_input_error
+//            {
+//              id = tool.call_id;
+//              name = tool.name;
+//              namespace = tool.namespace;
+//              raw;
+//            };
+//  parser.has_function_call = true;
+//  events =
+//    call
+//     /* RT-TODO: cons */ +  crate::turn::Tool_input_end
+//         {
+//           id = tool.call_id;
+//           name = tool.name;
+//           namespace = tool.namespace;
+//           native = tool.native;
+//}
+//     /* RT-TODO: cons */ +  events
+//}}}}}}}}}}}}
+    panic!("RT-STUB: provider_responses::finish_tool not yet ported");
 }
-           /* RT-TODO: cons */ +  events;
-      let parsed = crate::ai_freeform::parse custom final_raw;
-      let native =
-        match (parsed.crate::ai_freeform::header, tool.native) { /* RT-TODO: match arms/close */
-        Some(header), Some(entries) =>             Some
-              (list_map
-                 (|(key, value)|                    if key = parser.metadata_key {
-                     match value { /* RT-TODO: match arms/close */
-                     crate::message::Object fields =>                          ( key,
-                           obj
-                             (list_filter (|(k, _)| k != "header") fields
-                             + [ ("header", str header) ]) )
-                     other => (key, other)
-                   } else { (key, value) }
-                 entries)
-        _ => tool.native;
-      (match crate::json::parse parsed.crate::ai_freeform::input { /* RT-TODO: match arms/close */
-       Ok(input) =>            crate::turn::Tool_call
-             {
-               id = tool.call_id;
-               name = tool.name;
-               namespace = tool.namespace;
-               input = message_of_json input;
-               providerExecuted = None;
-               native;
-}
-       Err(_) =>            crate::turn::Tool_input_error
-             {
-               id = tool.call_id;
-               name = tool.name;
-               namespace = tool.namespace;
-               raw = parsed.crate::ai_freeform::input;
-             })
-    } else {
-      let parsed =
-        if string_trim raw == "" { Some (obj Vec::new())
-        } else { crate::stream::Json.parse_opt raw;
-      match parsed { /* RT-TODO: match arms/close */
-      Some(input) =>           crate::turn::Tool_call
-            {
-              id = tool.call_id;
-              name = tool.name;
-              namespace = tool.namespace;
-              input;
-              providerExecuted = None;
-              native = tool.native;
-}
-      None =>           crate::turn::Tool_input_error
-            {
-              id = tool.call_id;
-              name = tool.name;
-              namespace = tool.namespace;
-              raw;
-            };
-  parser.has_function_call = true;
-  events =
-    call
-     /* RT-TODO: cons */ +  crate::turn::Tool_input_end
-         {
-           id = tool.call_id;
-           name = tool.name;
-           namespace = tool.namespace;
-           native = tool.native;
-}
-     /* RT-TODO: cons */ +  events
-}}}}}}}}}}}}
 pub fn on_output_item_added<T0, T1, T2, T3>(parser: T0, events: T1, item: T2, output_index: T3) {
-let id = resolve_item_id parser item output_index;
-  (match output_index { /* RT-TODO: match arms/close */
-   Some(index) => hashtbl_replace parser.output_items index id,
-   None => ());
-  match string_field "type" item { /* RT-TODO: match arms/close */
-  Some("message") =>       /* A new message closes earlier messages. */
-      let open_ids =
-        hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.text_open Vec::new();
-      list_iter
-        (|open_id|           if open_id != id {
-            text_end parser events open_id
-              (message_native parser open_id
-                 (if parser.message_id = Some(open_id) {
-                    parser.message_phase
-                  } else { None) }
-              None)
-        open_ids;
-      let phase = message_phase item;
-      parser.message_phase =
-        (match phase { /* RT-TODO: match arms/close */
-         Some(_) => phase,
-         None =>              if parser.message_id = Some(id) { parser.message_phase
-             } else { None);
-      parser.message_id = Some(id);
-      Ok ()
-  Some("reasoning") =>       if hashtbl_mem parser.reasoning_items id { Ok ()
-      } else { if hashtbl_length parser.reasoning_open > 0 {
-        Err
-          (event_error
-             "response.output_item.added started reasoning before the \
-              previous item ended")
-      } else { {
-        hashtbl_replace parser.reasoning_items id ();
-        reasoning_start parser events (id + ":0")
-          (reasoning_native parser item);
-        Ok ()
+    // RT-STUB: provider_responses::on_output_item_added body not yet ported; original copy-phase body preserved below.
+//let id = resolve_item_id parser item output_index;
+//  (match output_index { /* RT-TODO: match arms/close */
+//   Some(index) => hashtbl_replace parser.output_items index id,
+//   None => ());
+//  match string_field "type" item { /* RT-TODO: match arms/close */
+//  Some("message") =>       /* A new message closes earlier messages. */
+//      let open_ids =
+//        hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.text_open Vec::new();
+//      list_iter
+//        (|open_id|           if open_id != id {
+//            text_end parser events open_id
+//              (message_native parser open_id
+//                 (if parser.message_id = Some(open_id) {
+//                    parser.message_phase
+//                  } else { None) }
+//              None)
+//        open_ids;
+//      let phase = message_phase item;
+//      parser.message_phase =
+//        (match phase { /* RT-TODO: match arms/close */
+//         Some(_) => phase,
+//         None =>              if parser.message_id = Some(id) { parser.message_phase
+//             } else { None);
+//      parser.message_id = Some(id);
+//      Ok ()
+//  Some("reasoning") =>       if hashtbl_mem parser.reasoning_items id { Ok ()
+//      } else { if hashtbl_length parser.reasoning_open > 0 {
+//        Err
+//          (event_error
+//             "response.output_item.added started reasoning before the \
+//              previous item ended")
+//      } else { {
+//        hashtbl_replace parser.reasoning_items id ();
+//        reasoning_start parser events (id + ":0")
+//          (reasoning_native parser item);
+//        Ok ()
+//}
+//  Some ("function_call" | "custom_tool_call" as kind) => (
+//      match string_field "call_id" item { /* RT-TODO: match arms/close */
+//      None => Ok (),
+//      Some(call_id) =>           if hashtbl_mem parser.tools id { Ok ()
+//          } else { {
+//            let custom = kind = "custom_tool_call";
+//            let tool =
+//              {
+//                call_id;
+//                name = option_value (string_field "name" item) "";
+//                namespace = string_field "namespace" item;
+//                custom;
+//                input = buffer_create 64;
+//                native =
+//                  native parser
+//                    (("itemId", str id)
+//                     /* RT-TODO: cons */ +  (if custom { [ ("custom", crate::message::bool true) ]
+//                        } else { Vec::new()));
+//              };
+//            let opened =
+//              if custom {
+//                /* streamStart: raw text re-encoded as a JSON
+//                   fragment opening. */
+//                let fragment =
+//                  crate::ai_freeform::stream_start
+//                    (list_assoc_opt tool.name parser.custom_tools)
+//                    (option_value (string_field "input" item) "");
+//                buffer_add_string tool.input fragment;
+//                Some(fragment)
+//              } else { {
+//                buffer_add_string tool.input
+//                  (option_value (string_field "arguments" item) "");
+//                None
+//              };
+//            hashtbl_replace parser.tools id tool;
+//            parser.tool_order = parser.tool_order + [ id ];
+//            events =
+//              crate::turn::Tool_input_start
+//                {
+//                  id = call_id;
+//                  name = tool.name;
+//                  namespace = tool.namespace;
+//                  providerExecuted = None;
+//                  native = tool.native;
+//}
+//               /* RT-TODO: cons */ +  events;
+//            (match opened { /* RT-TODO: match arms/close */
+//             Some(fragment) =>                  events =
+//                   crate::turn::Tool_input_delta
+//                     {
+//                       id = call_id;
+//                       name = tool.name;
+//                       namespace = tool.namespace;
+//                       text = fragment;
+//}
+//                    /* RT-TODO: cons */ +  events
+//             None => ());
+//            Ok ()
+//          })
+//  _ => Ok ()
+//}}}}}}}}}}}}}
+    panic!("RT-STUB: provider_responses::on_output_item_added not yet ported");
 }
-  Some ("function_call" | "custom_tool_call" as kind) => (
-      match string_field "call_id" item { /* RT-TODO: match arms/close */
-      None => Ok (),
-      Some(call_id) =>           if hashtbl_mem parser.tools id { Ok ()
-          } else { {
-            let custom = kind = "custom_tool_call";
-            let tool =
-              {
-                call_id;
-                name = option_value (string_field "name" item) "";
-                namespace = string_field "namespace" item;
-                custom;
-                input = buffer_create 64;
-                native =
-                  native parser
-                    (("itemId", str id)
-                     /* RT-TODO: cons */ +  (if custom { [ ("custom", crate::message::bool true) ]
-                        } else { Vec::new()));
-              };
-            let opened =
-              if custom {
-                /* streamStart: raw text re-encoded as a JSON
-                   fragment opening. */
-                let fragment =
-                  crate::ai_freeform::stream_start
-                    (list_assoc_opt tool.name parser.custom_tools)
-                    (option_value (string_field "input" item) "");
-                buffer_add_string tool.input fragment;
-                Some(fragment)
-              } else { {
-                buffer_add_string tool.input
-                  (option_value (string_field "arguments" item) "");
-                None
-              };
-            hashtbl_replace parser.tools id tool;
-            parser.tool_order = parser.tool_order + [ id ];
-            events =
-              crate::turn::Tool_input_start
-                {
-                  id = call_id;
-                  name = tool.name;
-                  namespace = tool.namespace;
-                  providerExecuted = None;
-                  native = tool.native;
-}
-               /* RT-TODO: cons */ +  events;
-            (match opened { /* RT-TODO: match arms/close */
-             Some(fragment) =>                  events =
-                   crate::turn::Tool_input_delta
-                     {
-                       id = call_id;
-                       name = tool.name;
-                       namespace = tool.namespace;
-                       text = fragment;
-}
-                    /* RT-TODO: cons */ +  events
-             None => ());
-            Ok ()
-          })
-  _ => Ok ()
-}}}}}}}}}}}}}
 pub fn join_parts<T0>(parts: T0) {
-let present = list_filter_map (|part| part) parts;
-  if list_exists (|text| text != "") present {
-    Some (string_concat "\n\n" present)
-  } else { None
-}
-
+    // RT-STUB: provider_responses::join_parts body not yet ported; original copy-phase body preserved below.
+//let present = list_filter_map (|part| part) parts;
+//  if list_exists (|text| text != "") present {
+//    Some (string_concat "\n\n" present)
+//  } else { None
+//}
+//
+//}
+    panic!("RT-STUB: provider_responses::join_parts not yet ported");
 }

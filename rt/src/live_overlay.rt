@@ -7,144 +7,602 @@
 // parts; this keeps clients that load a session mid-stream from
 // seeing an empty part or empty metadata.
 
+// RT helpers: OCaml stdlib shapes mapped to std equivalents.
+// RtTodo marks signature types not yet pinned to real types.
+pub type RtTodo = String;
+pub fn rt_ignore<T: Drop>(_x: T) {}
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .map_err(|_| "OCaml exception".to_string())
+}
+pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn rt_compare<T: Ord + Drop>(a: T, b: T) -> i64 {
+    match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 }
+}
+pub fn int_of_string<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().trim().parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn int_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> { s.as_ref().trim().parse().ok() }
+pub fn string_of_int(v: i64) -> String { v.to_string() }
+pub fn float_of_string<S: AsRef<str> + Drop>(s: S) -> f64 { s.as_ref().trim().parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn float_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<f64> { s.as_ref().trim().parse().ok() }
+pub fn string_of_float(v: f64) -> String { v.to_string() }
+pub fn int_of_float(v: f64) -> i64 { v as i64 }
+pub fn float_of_int(v: i64) -> f64 { v as f64 }
+pub fn abs_float(v: f64) -> f64 { v.abs() }
+pub fn string_of_bool(v: bool) -> String { v.to_string() }
+pub fn bool_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<bool> { s.as_ref().parse().ok() }
+pub fn min<T: Ord + Drop>(a: T, b: T) -> T { if a < b { a } else { b } }
+pub fn max<T: Ord + Drop>(a: T, b: T) -> T { if a > b { a } else { b } }
+pub fn fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+pub fn ignore<T: Drop>(_x: T) {}
+pub fn failwith<S: AsRef<str> + Drop>(s: S) -> ! { panic!("Failure: {}", s.as_ref()) }
+pub fn invalid_arg<S: AsRef<str> + Drop>(s: S) -> ! { panic!("Invalid_argument: {}", s.as_ref()) }
+pub fn exit(code: i64) -> ! { std::process::exit(code as i32) }
+pub fn print_string<S: AsRef<str> + Drop>(s: S) { print!("{}", s.as_ref()); }
+pub fn print_endline<S: AsRef<str> + Drop>(s: S) { println!("{}", s.as_ref()); }
+pub fn prerr_string<S: AsRef<str> + Drop>(s: S) { eprint!("{}", s.as_ref()); }
+pub fn prerr_endline<S: AsRef<str> + Drop>(s: S) { eprintln!("{}", s.as_ref()); }
+pub fn rt_string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+pub fn rt_string_sub<S: AsRef<str> + Drop>(s: S, off: i64, len: i64) -> String {
+    s.as_ref()[off as usize..(off + len) as usize].to_string()
+}
+pub fn rt_string_concat<S: AsRef<str> + Drop>(sep: S, xs: Vec<String>) -> String { xs.join(sep.as_ref()) }
+pub fn rt_string_split_on_char<S: AsRef<str> + Drop>(c: u8, s: S) -> Vec<String> {
+    s.as_ref().split(c as char).map(|x| x.to_string()).collect()
+}
+pub fn rt_string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
+pub fn rt_string_uppercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_uppercase() }
+pub fn rt_string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+pub fn rt_string_contains<S: AsRef<str> + Drop>(s: S, c: u8) -> bool { s.as_ref().bytes().any(|x| x == c) }
+pub fn rt_string_index_opt<S: AsRef<str> + Drop>(s: S, c: u8) -> Option<i64> {
+    s.as_ref().bytes().position(|x| x == c).map(|i| i as i64)
+}
+pub fn rt_string_index_from_opt<S: AsRef<str> + Drop>(s: S, from: i64, c: u8) -> Option<i64> {
+    s.as_ref().bytes().skip(from.max(0) as usize).position(|x| x == c).map(|i| i as i64 + from.max(0))
+}
+pub fn rt_string_rindex_opt<S: AsRef<str> + Drop>(s: S, c: u8) -> Option<i64> {
+    s.as_ref().bytes().rposition(|x| x == c).map(|i| i as i64)
+}
+pub fn rt_string_rindex_from_opt<S: AsRef<str> + Drop>(s: S, from: i64, c: u8) -> Option<i64> {
+    s.as_ref().bytes().take((from + 1).max(0) as usize).collect::<Vec<u8>>().iter().rposition(|x| *x == c).map(|i| i as i64)
+}
+pub fn rt_string_for_all<S: AsRef<str> + Drop, F: Fn(u8) -> bool + Drop>(f: F, s: S) -> bool { s.as_ref().bytes().all(|c| f(c)) }
+pub fn rt_string_exists<S: AsRef<str> + Drop, F: Fn(u8) -> bool + Drop>(f: F, s: S) -> bool { s.as_ref().bytes().any(|c| f(c)) }
+pub fn rt_string_iter<S: AsRef<str> + Drop, F: Fn(u8) + Drop>(f: F, s: S) { for c in s.as_ref().bytes() { f(c); } }
+pub fn rt_string_iteri<S: AsRef<str> + Drop, F: Fn(i64, u8) + Drop>(f: F, s: S) {
+    for (i, c) in s.as_ref().bytes().enumerate() { f(i as i64, c); }
+}
+pub fn rt_string_map<S: AsRef<str> + Drop, F: Fn(u8) -> u8 + Drop>(f: F, s: S) -> String {
+    s.as_ref().bytes().map(|c| f(c) as char).collect()
+}
+pub fn rt_string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n.max(0) as usize).collect() }
+pub fn rt_string_get<S: AsRef<str> + Drop>(s: S, i: i64) -> u8 { s.as_ref().as_bytes()[i as usize] }
+pub fn rt_string_compare<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> i64 { rt_compare(a.as_ref(), b.as_ref()) }
+pub fn rt_string_equal<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> bool { a.as_ref() == b.as_ref() }
+pub fn rt_string_is_valid_utf_8<S: AsRef<str> + Drop>(s: S) -> bool { std::str::from_utf8(s.as_ref().as_bytes()).is_ok() }
+pub fn rt_string_starts_with<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(s: A, prefix: B) -> bool { s.as_ref().starts_with(prefix.as_ref()) }
+pub fn rt_string_ends_with<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(s: A, suffix: B) -> bool { s.as_ref().ends_with(suffix.as_ref()) }
+pub fn rt_string_escaped<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().escape_default().to_string() }
+pub fn rt_string_fold_left<S: AsRef<str> + Drop, A: Drop, F: Fn(A, u8) -> A + Drop>(f: F, init: A, s: S) -> A {
+    s.as_ref().bytes().fold(init, f)
+}
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &String) -> String { b.clone() }
+pub fn rt_buffer_add_string<S: AsRef<str> + Drop>(b: &mut String, s: S) { b.push_str(s.as_ref()); }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring<S: AsRef<str> + Drop>(b: &mut String, s: S, off: i64, len: i64) {
+    b.push_str(&s.as_ref()[off as usize..(off + len) as usize]);
+}
+pub fn rt_buffer_add_subbytes(b: &mut String, s: &Vec<u8>, off: i64, len: i64) {
+    b.push_str(&String::from_utf8_lossy(&s[off as usize..(off + len) as usize]));
+}
+pub fn rt_buffer_length(b: &String) -> i64 { b.len() as i64 }
+pub fn rt_buffer_clear(b: &mut String) { b.clear(); }
+pub fn rt_buffer_reset(b: &mut String) { b.clear(); }
+pub fn rt_list_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(|x| f(x)).collect() }
+pub fn rt_list_mapi<A: Drop, B: Drop, F: FnMut(i64, A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect()
+}
+pub fn rt_list_filter<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
+    xs.into_iter().filter(|x| f(x)).collect()
+}
+pub fn rt_list_filteri<A: Drop, F: FnMut(i64, &A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
+    xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect()
+}
+pub fn rt_list_filter_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().filter_map(|x| f(x)).collect()
+}
+pub fn rt_list_iter<A: Drop, F: FnMut(A) + Drop>(mut f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A: Drop, F: FnMut(i64, A) + Drop>(mut f: F, xs: Vec<A>) {
+    for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); }
+}
+pub fn rt_list_fold_left<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(mut f: F, init: B, xs: Vec<A>) -> B {
+    xs.into_iter().fold(init, |acc, x| f(acc, x))
+}
+pub fn rt_list_fold_right<A: Drop, B: Drop, F: FnMut(A, B) -> B + Drop>(mut f: F, xs: Vec<A>, init: B) -> B {
+    xs.into_iter().rev().fold(init, |acc, x| f(x, acc))
+}
+pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_rev_append<A: Drop>(mut a: Vec<A>, b: Vec<A>) -> Vec<A> { a.reverse(); a.extend(b); a }
+pub fn rt_list_rev_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().rev().map(|x| f(x)).collect()
+}
+pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> {
+    xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v)
+}
+pub fn rt_list_assoc<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> V {
+    rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found"))
+}
+pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> {
+    let mut seen = false;
+    xs.into_iter().filter(|(a, _)| { if !seen && *a == k { seen = true; false } else { true } }).collect()
+}
+pub fn rt_list_exists<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_find_opt<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Option<A> {
+    xs.into_iter().find(|x| f(x))
+}
+pub fn rt_list_find<A: Drop, F: FnMut(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> A {
+    rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found"))
+}
+pub fn rt_list_find_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Option<B> {
+    xs.into_iter().find_map(|x| f(x))
+}
+pub fn rt_list_concat_map<A: Drop, B: Drop, F: FnMut(A) -> Vec<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().flat_map(|x| f(x)).collect()
+}
+pub fn rt_list_concat<A: Drop>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_flatten<A: Drop>(xs: Vec<Vec<A>>) -> Vec<A> { rt_list_concat(xs) }
+pub fn rt_list_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut f: F, mut xs: Vec<A>) -> Vec<A> {
+    xs.sort_by(|a, b| f(a, b).cmp(&0)); xs
+}
+pub fn rt_list_sort_uniq<A: PartialEq + Drop, F: FnMut(&A, &A) -> i64 + Drop>(f: F, xs: Vec<A>) -> Vec<A> {
+    let mut ys = rt_list_sort(f, xs); ys.dedup(); ys
+}
+pub fn rt_list_init<A: Drop, F: FnMut(i64) -> A + Drop>(n: i64, mut f: F) -> Vec<A> { (0..n).map(|i| f(i)).collect() }
+pub fn rt_list_partition<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) {
+    xs.into_iter().partition(|x| f(x))
+}
+pub fn rt_list_partition_map<A: Drop, B: Drop, C: Drop, F: FnMut(A) -> Result<B, C> + Drop>(mut f: F, xs: Vec<A>) -> (Vec<B>, Vec<C>) {
+    let mut a = Vec::new(); let mut b = Vec::new();
+    for x in xs { match f(x) { Ok(v) => a.push(v), Err(v) => b.push(v) } }
+    (a, b)
+}
+pub fn rt_list_hd<A: Drop>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A: Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_nth<A: Clone + Drop>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_nth_opt<A: Clone + Drop>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_combine<A: Drop, B: Drop>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A: Drop, B: Drop>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, x: Option<A>) -> Option<B> { x.map(|v| f(v)) }
+pub fn rt_option_bind<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(x: Option<A>, mut f: F) -> Option<B> {
+    x.and_then(|v| f(v))
+}
+pub fn rt_option_get<A: Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A: Drop>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A: Drop>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_fold<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(mut f: F, init: B, x: Option<A>) -> B {
+    match x { Some(v) => f(init, v), None => init }
+}
+pub fn rt_option_iter<A: Drop, F: FnMut(A) + Drop>(mut f: F, x: Option<A>) { if let Some(v) = x { f(v); } }
+pub fn rt_option_to_list<A: Drop>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn rt_result_map<A: Drop, B: Drop, E: Drop, F: FnMut(A) -> B + Drop>(mut f: F, x: Result<A, E>) -> Result<B, E> { x.map(|v| f(v)) }
+pub fn rt_result_bind<A: Drop, B: Drop, E: Drop, F: FnMut(A) -> Result<B, E> + Drop>(x: Result<A, E>, mut f: F) -> Result<B, E> {
+    x.and_then(|v| f(v))
+}
+pub fn rt_result_map_error<A: Drop, E: Drop, E2: Drop, F: FnMut(E) -> E2 + Drop>(mut f: F, x: Result<A, E>) -> Result<A, E2> {
+    x.map_err(|v| f(v))
+}
+pub fn rt_hashtbl_create<K: std::hash::Hash + Eq + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) {
+    t.insert(k, v);
+}
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) {
+    t.insert(k, v); // RT-TODO: OCaml add shadows; replace semantics differ on find
+}
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> {
+    t.get(&k).cloned()
+}
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> V {
+    t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found"))
+}
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: K) -> bool {
+    t.contains_key(&k)
+}
+pub fn rt_hashtbl_fold<K: std::hash::Hash + Eq + Drop, V: Drop, A: Drop, F: FnMut(&K, &V, A) -> A + Drop>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A {
+    t.iter().fold(init, |acc, (k, v)| f(k, v, acc))
+}
+pub fn rt_hashtbl_iter<K: std::hash::Hash + Eq + Drop, V: Drop, F: FnMut(&K, &V) + Drop>(mut f: F, t: &std::collections::HashMap<K, V>) {
+    for (k, v) in t { f(k, v); }
+}
+pub fn rt_hashtbl_length<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_copy<K: std::hash::Hash + Eq + Clone + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> {
+    t.clone()
+}
+pub fn rt_array_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_of_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_to_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_init<A: Drop, F: FnMut(i64) -> A + Drop>(n: i64, mut f: F) -> Vec<A> { (0..n).map(|i| f(i)).collect() }
+pub fn rt_array_make<A: Clone + Drop>(n: i64, x: A) -> Vec<A> { vec![x; n.max(0) as usize] }
+pub fn rt_array_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
+pub fn rt_array_iter<A: Drop, F: FnMut(A) + Drop>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
+pub fn rt_array_copy<A: Clone + Drop>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
+pub fn rt_bytes_of_string<S: AsRef<str> + Drop>(s: S) -> Vec<u8> { s.as_ref().as_bytes().to_vec() }
+pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).into_owned() }
+pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n.max(0) as usize] }
+pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n.max(0) as usize] }
+pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
+pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
+pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
+pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String {
+    String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).into_owned()
+}
+pub fn rt_bytes_blit(src: &Vec<u8>, so: i64, dst: &mut Vec<u8>, doff: i64, len: i64) {
+    dst[doff as usize..(doff + len) as usize].copy_from_slice(&src[so as usize..(so + len) as usize]);
+}
+pub fn rt_bytes_blit_string<S: AsRef<str> + Drop>(s: S, so: i64, dst: &mut Vec<u8>, doff: i64, len: i64) {
+    dst[doff as usize..(doff + len) as usize]
+        .copy_from_slice(&s.as_ref().as_bytes()[so as usize..(so + len) as usize]);
+}
+pub fn rt_bytes_iter<F: FnMut(u8) + Drop>(mut f: F, b: &Vec<u8>) { for c in b { f(*c); } }
+pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
+pub fn rt_filename_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String {
+    std::path::Path::new(a.as_ref()).join(b.as_ref()).to_string_lossy().into_owned()
+}
+pub fn rt_filename_dirname<S: AsRef<str> + Drop>(p: S) -> String {
+    std::path::Path::new(p.as_ref()).parent().map(|x| x.to_string_lossy().into_owned())
+        .unwrap_or_else(|| ".".to_string())
+}
+pub fn rt_filename_basename<S: AsRef<str> + Drop>(p: S) -> String {
+    std::path::Path::new(p.as_ref()).file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()
+}
+pub fn rt_filename_is_relative<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).is_relative() }
+pub fn rt_filename_check_suffix<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(p: S, suf: T) -> bool {
+    p.as_ref().ends_with(suf.as_ref())
+}
+pub fn rt_sys_getenv_opt<S: AsRef<str> + Drop>(k: S) -> Option<String> { std::env::var(k.as_ref()).ok() }
+pub fn rt_sys_getenv<S: AsRef<str> + Drop>(k: S) -> String {
+    std::env::var(k.as_ref()).unwrap_or_else(|_| panic!("Not_found"))
+}
+pub fn rt_sys_file_exists<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).exists() }
+pub fn rt_sys_is_directory<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).is_dir() }
+pub fn rt_sys_getcwd() -> String {
+    std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned()
+}
+pub fn rt_sys_remove<S: AsRef<str> + Drop>(p: S) {
+    std::fs::remove_file(p.as_ref()).unwrap_or_else(|e| panic!("Sys_error: {}", e));
+}
+pub fn rt_sys_readdir<S: AsRef<str> + Drop>(p: S) -> Vec<String> {
+    std::fs::read_dir(p.as_ref())
+        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect())
+        .unwrap_or_else(|e| panic!("Sys_error: {}", e))
+}
+pub fn rt_sys_argv() -> Vec<String> { std::env::args().collect() }
+pub fn rt_sys_os_type() -> String { "Unix".to_string() }
+pub fn rt_sys_executable_name() -> String {
+    std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned()
+}
+pub fn rt_sys_time() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+pub fn rt_sys_chdir<S: AsRef<str> + Drop>(p: S) {
+    std::env::set_current_dir(p.as_ref()).unwrap_or_else(|e| panic!("Sys_error: {}", e));
+}
+pub fn rt_sys_mkdir<S: AsRef<str> + Drop>(p: S, _mode: i64) {
+    std::fs::create_dir(p.as_ref()).unwrap_or_else(|e| panic!("Sys_error: {}", e));
+}
+pub fn rt_sys_rmdir<S: AsRef<str> + Drop>(p: S) {
+    std::fs::remove_dir(p.as_ref()).unwrap_or_else(|e| panic!("Sys_error: {}", e));
+}
+pub fn rt_sys_rename<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) {
+    std::fs::rename(a.as_ref(), b.as_ref()).unwrap_or_else(|e| panic!("Sys_error: {}", e));
+}
+pub fn rt_mutex_create() -> std::sync::Arc<std::sync::Mutex<()>> {
+    std::sync::Arc::new(std::sync::Mutex::new(()))
+}
+// RT-STUB: Mutex.lock/unlock guard lifetime across statements (C shim /
+// scoped-guard rewrite pending); loud panic, never fake success.
+pub fn rt_mutex_lock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.lock guard lifetime"); }
+pub fn rt_mutex_unlock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.unlock guard lifetime"); }
+pub fn rt_mutex_try_lock<T: Drop>(_m: T) -> bool { panic!("RT-STUB: Mutex.try_lock guard lifetime"); }
+pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
+pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
+pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
+pub fn rt_condition_wait<T: Drop, U: Drop>(_c: T, _m: U) { panic!("RT-STUB: Condition.wait guard lifetime"); }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static + Drop>(f: F) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(f)
+}
+pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs.max(0.0))); }
+pub fn rt_thread_yield() { std::thread::yield_now(); }
+pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
+pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) }
+pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
+pub fn rt_json_find<S: AsRef<str> + Drop>(key: S, value: &crate::json::Json) -> Option<crate::json::Json> {
+    match value {
+        crate::json::Json::Object(fields) => fields.iter()
+            .find(|(k, _)| k == key.as_ref()).map(|(_, v)| v.clone()),
+        _ => None,
+    }
+}
+pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A {
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    finally();
+    match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) }
+}
+pub fn rt_lazy_force<A: Drop>(x: A) -> A { x }
+pub fn rt_queue_create<T: Drop>() -> std::collections::VecDeque<T> { std::collections::VecDeque::new() }
+pub fn rt_queue_add<T: Drop>(x: T, q: &mut std::collections::VecDeque<T>) { q.push_back(x); }
+pub fn rt_queue_take<T: Drop>(q: &mut std::collections::VecDeque<T>) -> T {
+    q.pop_front().unwrap_or_else(|| panic!("Queue.Empty"))
+}
+pub fn rt_queue_is_empty<T: Drop>(q: &std::collections::VecDeque<T>) -> bool { q.is_empty() }
+pub fn rt_queue_length<T: Drop>(q: &std::collections::VecDeque<T>) -> i64 { q.len() as i64 }
+pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int64_of_string<S: AsRef<str> + Drop>(s: S) -> i64 { int_of_string(s) }
+pub fn rt_int64_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> { int_of_string_opt(s) }
+pub fn rt_int64_of_int(v: i64) -> i64 { v }
+pub fn rt_int64_to_int(v: i64) -> i64 { v }
+pub fn rt_int64_compare(a: i64, b: i64) -> i64 { rt_compare(a, b) }
+pub fn rt_int32_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int32_of_string<S: AsRef<str> + Drop>(s: S) -> i64 { int_of_string(s) }
+pub fn rt_int32_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> { int_of_string_opt(s) }
+pub fn rt_int32_of_int(v: i64) -> i64 { v }
+pub fn rt_int32_to_int(v: i64) -> i64 { v }
+pub fn rt_int32_compare(a: i64, b: i64) -> i64 { rt_compare(a, b) }
+pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn rt_float_to_string(v: f64) -> String { v.to_string() }
+pub fn rt_float_of_string<S: AsRef<str> + Drop>(s: S) -> f64 { float_of_string(s) }
+pub fn rt_random_int(n: i64) -> i64 {
+    // RT-TODO: Random.int PRNG state; time-seeded splitmix, range-checked.
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let mut z = seed.wrapping_add(0x9E3779B97F4A7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    ((z ^ (z >> 31)) % (n.max(1) as u64)) as i64
+}
+pub fn rt_random_self_init() {}
+pub fn rt_printexc_to_string<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_string() }
+pub fn rt_float_floor(v: f64) -> f64 { v.floor() }
+pub fn rt_float_ceil(v: f64) -> f64 { v.ceil() }
+pub fn rt_float_abs(v: f64) -> f64 { v.abs() }
+pub fn rt_float_compare(a: f64, b: f64) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn rt_filename_quote<S: AsRef<str> + Drop>(s: S) -> String {
+    format!("'{}'", s.as_ref().replace('\'', "'\\''"))
+}
+pub fn rt_int64_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_int64_to_float(v: i64) -> f64 { v as f64 }
+pub fn rt_list_for_all2<A: Drop, B: Drop, F: FnMut(&A, &B) -> bool + Drop>(mut f: F, xs: Vec<A>, ys: Vec<B>) -> bool {
+    xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b))
+}
+pub fn rt_option_join<A: Drop>(x: Option<Option<A>>) -> Option<A> { x.flatten() }
+pub fn rt_fun_id<A: Drop>(x: A) -> A { x }
+// Unix shapes: fd is i64; constants are Linux open(2) flag values.
+pub const rt_unix_o__r_d_o_n_l_y: i64 = 0;
+pub const rt_unix_o__w_r_o_n_l_y: i64 = 1;
+pub const rt_unix_o__c_l_o_e_x_e_c: i64 = 0o2000000;
+pub const rt_unix_stdin: i64 = 0;
+pub const rt_unix_e_n_o_e_n_t: i64 = 2;
+pub fn rt_unix_isatty(fd: i64) -> bool {
+    // RT-STUB: Unix.isatty needs libc isatty via C shim; assume tty on fd 0..2
+    // is wrong for pipes, so stay loud rather than fake.
+    panic!("RT-STUB: Unix.isatty({})", fd)
+}
+pub fn rt_unix_close(fd: i64) {
+    panic!("RT-STUB: Unix.close({})", fd)
+}
+pub fn rt_unix_openfile<S: AsRef<str> + Drop>(path: S, _flags: Vec<i64>, _perm: i64) -> i64 {
+    panic!("RT-STUB: Unix.openfile({})", path.as_ref())
+}
+pub fn rt_unix_pipe() -> (i64, i64) { panic!("RT-STUB: Unix.pipe") }
+pub fn rt_unix_write(_fd: i64, _buf: Vec<u8>, _off: i64, _len: i64) -> i64 {
+    panic!("RT-STUB: Unix.write")
+}
+pub fn rt_unix_waitpid(_flags: Vec<i64>, _pid: i64) -> (i64, RtUnixStatus) {
+    panic!("RT-STUB: Unix.waitpid")
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum RtUnixStatus { WEXITED(i64), WSIGNALED(i64), WSTOPPED(i64) }
+pub fn rt_unix_mkdir<S: AsRef<str> + Drop>(path: S, _perm: i64) {
+    std::fs::create_dir(path.as_ref())
+        .unwrap_or_else(|e| panic!("Unix_error mkdir {}: {}", path.as_ref(), e));
+}
+pub fn rt_unix_rename<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) {
+    std::fs::rename(a.as_ref(), b.as_ref())
+        .unwrap_or_else(|e| panic!("Unix_error rename {} {}: {}", a.as_ref(), b.as_ref(), e));
+}
+pub fn rt_unix_localtime(_t: f64) -> RtUnixTm { panic!("RT-STUB: Unix.localtime") }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub struct RtUnixTm {
+    pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64,
+    pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64,
+    pub tm_isdst: bool,
+}
+pub fn rt_sys_command<S: AsRef<str> + Drop>(_cmd: S) -> i64 { panic!("RT-STUB: Sys.command") }
+
 pub mod live_text {
-    pub fn live<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_, string_)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
-     crate::hashtbl::create(16)
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    pub static LIVE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+    fn with_live<R: Drop, F: FnOnce(&mut HashMap<String, String>) -> R + Drop>(f: F) -> R {
+        let mut guard = LIVE.lock();
+        f(guard.get_or_insert_with(HashMap::new))
     }
 
-    pub fn set<T0, T1>(message_id: T0, text: T1) {
-     crate::hashtbl::replace(live, message_id, text)
+    pub fn set(message_id: String, text: String) {
+        with_live(|live| rt_hashtbl_replace(live, message_id, text));
     }
 
-    pub fn append<T0, T1>(message_id: T0, delta: T1) {
-      match crate::hashtbl::find_opt(live, message_id) {
-      None => (),
-      Some(text) => crate::hashtbl::replace(live, message_id, (text  /*RT-TODO concat*/ +  delta)),
-}}
-
-    pub fn clear<T0>(message_id: T0) {
-     crate::hashtbl::remove(live, message_id)
+    pub fn append(message_id: &str, delta: &str) {
+        with_live(|live| {
+            if let Some(text) = rt_hashtbl_find_opt(live, message_id.to_string()) {
+                rt_hashtbl_replace(live, message_id.to_string(), text + delta);
+            }
+        });
     }
 
-    pub fn overlay<T0>(message: T0) {
-      match message {
-      crate::message::assistant(m) => (
-          match crate::hashtbl::find_opt(live, m.base.id) {
-          None => message,
-          Some(text) =>
-              let index =
-                let /*RT-TODO rec*/ find position = match arg0 {
-                  Vec::new() => -1,
-                  crate::message::text(_) /*RT-TODO cons*/ :: rest =>
-                      let later = find (position + 1) rest ;
-                      if later == -1 { position } else { later,
-                  [_, rest @ ..] => find (position + 1) rest,
+    pub fn clear(message_id: &str) {
+        with_live(|live| rt_hashtbl_remove(live, message_id.to_string()));
+    }
+
+    pub fn overlay(message: crate::message::T) -> crate::message::T {
+        let text = with_live(|live| {
+            rt_hashtbl_find_opt(live, crate::message::base_of(&message).id)
+        });
+        let text = match text {
+            None => return message,
+            Some(text) => text,
+        };
+        match message {
+            crate::message::T::Assistant { base, agent, model, credentialID,
+                    content, snapshot, finish, rawFinish, native, cost, tokens,
+                    error, retry, time_first_token, time_streamed,
+                    time_completed } => {
+                // Last Text part wins (OCaml rec find keeps the later hit).
+                let index = content.iter().rposition(|part| match part {
+                    crate::message::AssistantContent::Text { .. } => true,
+                    _ => false,
+                });
+                match index {
+                    None => crate::message::T::Assistant { base, agent, model,
+                        credentialID, content, snapshot, finish, rawFinish,
+                        native, cost, tokens, error, retry, time_first_token,
+                        time_streamed, time_completed },
+                    Some(index) => {
+                        let content = rt_list_mapi(|position, part| {
+                            if position == index as i64 {
+                                match part {
+                                    crate::message::AssistantContent::Text {
+                                            text: _, native } =>
+                                        crate::message::AssistantContent::Text {
+                                            text: text.clone(), native },
+                                    other => other,
+                                }
+                            } else { part }
+                        }, content);
+                        crate::message::T::Assistant { base, agent, model,
+                            credentialID, content, snapshot, finish, rawFinish,
+                            native, cost, tokens, error, retry,
+                            time_first_token, time_streamed, time_completed }
+                    }
                 }
-                ;
-                find 0 m.content
-              ;
-              if index == -1 { message
-              } else {
-                crate::message::assistant
-                  {
-                    m /*RT-TODO with*/
-                    content: 
-                      crate::list::mapi
-                        (|position, part|
-                          if position == index {
-                            match part {
-                            crate::message::text(t) => crate::message::text { t /*RT-TODO with*/ text },
-                            }
-                            other: > other
-                          } else { part)
-                        m.content;
-                  }),
-          },
-      _ => message,
-}}}
-
-}}}
-pub mod live_tool_metadata {
-    pub fn live<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_, (string_, (string_ * Message.json) list_) Hashtbl.t)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
-      crate::hashtbl::create(16)
-    }
-
-    pub fn set<T0, T1, T2>(message_id: T0, call_id: T1, metadata: T2) {
-      let calls =
-        match crate::hashtbl::find_opt(live, message_id) {
-        Some(calls) => calls,
-        None =>
-            let calls = crate::hashtbl::create(4) ;
-            crate::hashtbl::replace(live, message_id, calls);
-            calls,
+            }
+            other => other,
         }
-      ;
-      crate::hashtbl::replace(calls, call_id, metadata)
+    }
+}
+
+pub mod live_tool_metadata {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    pub type Metadata = Vec<(String, crate::message::Json)>;
+    pub static LIVE: Mutex<Option<HashMap<String, HashMap<String, Metadata>>>> =
+        Mutex::new(None);
+
+    fn with_live<R: Drop,
+            F: FnOnce(&mut HashMap<String, HashMap<String, Metadata>>) -> R + Drop>(
+            f: F) -> R {
+        let mut guard = LIVE.lock();
+        f(guard.get_or_insert_with(HashMap::new))
     }
 
-    pub fn clear<T0, T1>(call_id: T0, message_id: T1) {
-      match call_id {
-      None => crate::hashtbl::remove(live, message_id),
-      Some(call_id) => (
-          match crate::hashtbl::find_opt(live, message_id) {
-          None => (),
-          Some(calls) =>
-              crate::hashtbl::remove(calls, call_id);
-              if crate::hashtbl::length(calls) == 0 { crate::hashtbl::remove(live, message_id))
+    pub fn set(message_id: String, call_id: String, metadata: Metadata) {
+        with_live(|live| {
+            let calls = live.entry(message_id).or_insert_with(HashMap::new);
+            rt_hashtbl_replace(calls, call_id, metadata);
+        });
+    }
+
+    pub fn clear(call_id: Option<String>, message_id: &str) {
+        with_live(|live| match call_id {
+            None => rt_hashtbl_remove(live, message_id.to_string()),
+            Some(call_id) => {
+                if let Some(calls) = live.get_mut(message_id) {
+                    rt_hashtbl_remove(calls, call_id);
+                    if rt_hashtbl_length(calls) == 0 {
+                        rt_hashtbl_remove(live, message_id.to_string());
+                    }
+                }
+            }
+        });
+    }
 
     // { ...state.metadata, ...metadata }: later keys win, first-seen
-// key order kept, matching JS object spread.
-          },
-}}
-
-    pub fn merge<T0, T1>(base: T0, overlay: T1) {
-      let merged =
-        crate::list::map
-          (|(key, value)|
-            (key, crate::option::value((crate::list::assoc_opt(key, overlay))) , value))
-          base
-      ;
-      merged
-      /*RT-TODO append*/ + crate::list::filter((|(key, _)| !(crate::list::mem_assoc(key, base))), overlay)
+    // key order kept, matching JS object spread.
+    pub fn merge(base: Metadata, overlay: Metadata) -> Metadata {
+        let merged = rt_list_map(|(key, value)| {
+            let value = rt_option_value(
+                rt_list_assoc_opt(key.clone(), overlay.clone()), value);
+            (key, value)
+        }, base.clone());
+        rt_append(merged, rt_list_filter(
+            |(key, _)| !rt_list_mem_assoc(key.clone(), base.clone()), overlay))
     }
 
-    pub fn overlay<T0>(message: T0) {
-      match message {
-      crate::message::assistant(m) => (
-          match crate::hashtbl::find_opt(live, m.base.id) {
-          None => message,
-          Some(calls) =>
-              crate::message::assistant
-                {
-                  m /*RT-TODO with*/
-                  content: 
-                    crate::list::map
-                      (|part|
-                        match part {
-                        crate::message::tool(t) => (
-                            match t.state {
-                            crate::message::running(state) => (
-                                match crate::hashtbl::find_opt(calls, t.id) {
-                                None => part,
-                                Some(metadata) =>
-                                    crate::message::tool
-                                      {
-                                        t /*RT-TODO with*/
-                                        state: 
-                                          crate::message::running
-                                            {
-                                              state /*RT-TODO with*/
-                                              metadata: 
-                                                merge state.metadata metadata;
-                                            };
-                                      }),
-                                },
-                            _ => part),
-                            },
-                        }
-                        other: > other)
-                      m.content;
-                }),
-          },
-      _ => message,
-}}}}
+    pub fn overlay(message: crate::message::T) -> crate::message::T {
+        let calls = with_live(|live| {
+            rt_hashtbl_find_opt(live, crate::message::base_of(&message).id)
+        });
+        let calls = match calls {
+            None => return message,
+            Some(calls) => calls,
+        };
+        match message {
+            crate::message::T::Assistant { base, agent, model, credentialID,
+                    content, snapshot, finish, rawFinish, native, cost, tokens,
+                    error, retry, time_first_token, time_streamed,
+                    time_completed } => {
+                let content = rt_list_map(|part| match part {
+                    crate::message::AssistantContent::Tool { id, name, executed,
+                            native, state, time_created, time_ran,
+                            time_completed } => {
+                        let state = match state {
+                            crate::message::ToolState::Running { input,
+                                    metadata, data } => {
+                                match rt_hashtbl_find_opt(&calls, id.clone()) {
+                                    None => crate::message::ToolState::Running {
+                                        input, metadata, data },
+                                    Some(overlay) =>
+                                        crate::message::ToolState::Running {
+                                            input,
+                                            metadata: merge(metadata, overlay),
+                                            data },
+                                }
+                            }
+                            other => other,
+                        };
+                        crate::message::AssistantContent::Tool { id, name,
+                            executed, native, state, time_created, time_ran,
+                            time_completed }
+                    }
+                    other => other,
+                }, content);
+                crate::message::T::Assistant { base, agent, model, credentialID,
+                    content, snapshot, finish, rawFinish, native, cost, tokens,
+                    error, retry, time_first_token, time_streamed, time_completed }
+            }
+            other => other,
+        }
+    }
+}

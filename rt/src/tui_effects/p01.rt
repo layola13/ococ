@@ -1,5 +1,6 @@
 // Ported from lib/tui_effects.ml (ococ 0.1.249)
 // part 01 of tui_effects
+use super::*;
 use super::{p02::*};
 
 // TUI dialog side effects, 1:1 opencode:
@@ -29,538 +30,529 @@ use super::{p02::*};
 // and NaN/Infinity become null (serde Number::from_f64).
 
 
-pub fn json_of_setting_value<T0>(arg0: T0) { match arg0 {
-  crate::tui_dialogs::s_bool(value) => crate::json::bool(value),
-  crate::tui_dialogs::s_string(value) => crate::json::string(value),
-  crate::tui_dialogs::s_number(value) =>
-      if !(crate::float::is_finite(value)) { crate::json::null
-      } else { if crate::float::is_integer(value) && crate::float::abs(value) < 9.0e15 {
-        crate::json::number((string_of_int (int_of_float value)))
-      } else { crate::json::number((crate::json::js_number_text(value))),
- }
-} // RT-TODO: value binding, call-site shape
+pub fn json_of_setting_value(value: crate::tui_dialogs::SettingValue)
+        -> crate::json::Json {
+    match value {
+        crate::tui_dialogs::SettingValue::SBool(value) =>
+            crate::json::Json::Bool(value),
+        crate::tui_dialogs::SettingValue::SString(value) =>
+            crate::json::Json::String(value),
+        crate::tui_dialogs::SettingValue::SNumber(value) => {
+            if !rt_float_is_finite(value) { crate::json::Json::Null }
+            else if rt_float_is_integer(value) && rt_float_abs(value) < 9.0e15 {
+                crate::json::Json::Number(
+                    string_of_int(int_of_float(value)))
+            } else {
+                crate::json::Json::Number(
+                    crate::json::js_number_text(value))
+            }
+        }
+    }
+}
 
+pub fn setting_value_of_json(json: crate::json::Json)
+        -> Option<crate::tui_dialogs::SettingValue> {
+    match json {
+        crate::json::Json::Bool(value) =>
+            Some(crate::tui_dialogs::SettingValue::SBool(value)),
+        crate::json::Json::String(value) =>
+            Some(crate::tui_dialogs::SettingValue::SString(value)),
+        crate::json::Json::Number(raw) => float_of_string_opt(&raw)
+            .map(crate::tui_dialogs::SettingValue::SNumber),
+        _ => None,
+    }
+}
 
-}}
-pub fn setting_value_of_json<T0>(arg0: T0) { match arg0 {
-  crate::json::bool(value) => Some(crate::tui_dialogs::s_bool(value)),
-  crate::json::string(value) => Some(crate::tui_dialogs::s_string(value)),
-  crate::json::number(raw) =>
-      crate::option::map((|value| crate::tui_dialogs::s_number(value)))
-        (float_of_string_opt raw),
-  _ => None,
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn get_path<T0>(json: T0) {
- match arg0 {
-  Vec::new() => Some(json),
-  [key, rest @ ..] => (
-      match crate::json::find(key, json) {
-      Some(child) => get_path child rest,
-      None => None)
+pub fn get_path(json: crate::json::Json, path: Vec<String>)
+        -> Option<crate::json::Json> {
+    if path.is_empty() { return Some(json); }
+    let key = path[0].clone();
+    let rest: Vec<String> = path[1..].to_vec();
+    match crate::json::find(key, json) {
+        Some(child) => get_path(child, rest),
+        None => None,
+    }
+}
 
 // config.update draft mutation: intermediate non-objects are
 // replaced with objects, exactly as dialog-config change().
-}}}
-
-
-pub fn set_path<T0, T1, T2>(json: T0, path: T1, value: T2) {
-  match path {
-  Vec::new() => value,
-  [ key ] => (
-      match json {
-      crate::json::object(fields) =>
-          if crate::list::mem_assoc(key, fields) {
-            crate::json::object
-              (crate::list::map
-                 (|(k, v)| if k = key { (k, value) } else { (k, v))
-                 fields)
-          } else { crate::json::object((fields /*RT-TODO append*/ + [ (key, value) ])),
-      _ => crate::json::object [ (key, value) ]),
-      },
-  [key, rest @ ..] => (
-      match json {
-      crate::json::object(fields) =>
-          let child =
-            match crate::list::assoc_opt(key, fields) {
-            Some(crate::json::object(_) as child) => child,
-            _ => crate::json::object Vec::new(),
+pub fn set_path(json: crate::json::Json, path: Vec<String>,
+        value: crate::json::Json) -> crate::json::Json {
+    if path.is_empty() { return value; }
+    if path.len() == 1 {
+        let key = path[0].clone();
+        return match json {
+            crate::json::Json::Object(fields) => {
+                if fields.iter().any(|(k, _)| *k == key) {
+                    crate::json::Json::Object(fields.into_iter()
+                        .map(|(k, v)| if k == key {
+                            (k, value.clone())
+                        } else { (k, v) }).collect())
+                } else {
+                    let mut fields = fields;
+                    fields.push((key, value));
+                    crate::json::Json::Object(fields)
+                }
             }
-          ;
-          let child = set_path child rest value ;
-          if crate::list::mem_assoc(key, fields) {
-            crate::json::object
-              (crate::list::map
-                 (|(k, v)| if k = key { (k, child) } else { (k, v))
-                 fields)
-          } else { crate::json::object((fields /*RT-TODO append*/ + [ (key, child) ])),
-      _ => crate::json::object [ (key, set_path (crate::json::object Vec::new()) rest value) ]),
-      },
-}}
+            _ => crate::json::Json::Object(vec![(key, value)]),
+        };
+    }
+    let key = path[0].clone();
+    let rest: Vec<String> = path[1..].to_vec();
+    match json {
+        crate::json::Json::Object(fields) => {
+            let child = match fields.iter().find(|(k, _)| *k == key) {
+                Some((_, crate::json::Json::Object(_))) =>
+                    fields.iter().find(|(k, _)| *k == key)
+                        .map(|(_, v)| v.clone()).unwrap(),
+                _ => crate::json::Json::Object(Vec::new()),
+            };
+            let child = set_path(child, rest, value);
+            if fields.iter().any(|(k, _)| *k == key) {
+                crate::json::Json::Object(fields.into_iter()
+                    .map(|(k, v)| if k == key {
+                        (k, child.clone())
+                    } else { (k, v) }).collect())
+            } else {
+                let mut fields = fields;
+                fields.push((key, child));
+                crate::json::Json::Object(fields)
+            }
+        }
+        _ => crate::json::Json::Object(vec![(key,
+            set_path(crate::json::Json::Object(Vec::new()), rest, value))]),
+    }
+}
 
-
-}}}}
-pub fn read_file<T0>(path: T0) {
-  match open_in_bin path {
-  exception Sys_error _ => None,
-  }
-  channel: >
-      let text =
-        crate::fun::protect
-          , (|| close_in_noerr channel)
-          (|| really_input_string channel (in_channel_length channel))
-      ;
-      Some(text)
+pub fn read_file(path: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
 
 // cli/src/config/config.ts mergeRecords: deep-merge records,
 // overlay wins; OPENCODE_CLI_CONFIG_CONTENT (parsed as a record,
 // invalid ignored) merges over the cli.json file content.
+pub fn merge_records(base: crate::json::Json, overlay: crate::json::Json)
+        -> crate::json::Json {
+    match (base, overlay) {
+        (crate::json::Json::Object(base_fields),
+                crate::json::Json::Object(overlay_fields)) => {
+            let mut fields = base_fields;
+            for (key, value) in overlay_fields {
+                match fields.iter().position(|(k, _)| *k == key) {
+                    Some(index) => {
+                        let existing = fields[index].1.clone();
+                        fields[index].1 = match (&existing, &value) {
+                            (crate::json::Json::Object(_),
+                                    crate::json::Json::Object(_)) =>
+                                merge_records(existing, value),
+                            _ => value,
+                        };
+                    }
+                    None => fields.push((key, value)),
+                }
+            }
+            crate::json::Json::Object(fields)
+        }
+        (_, overlay) => overlay,
+    }
 }
 
-
-pub fn merge_records<T0, T1>(base: T0, overlay: T1) {
-  match (base, overlay) {
-  crate::json::object(base_fields), crate::json::object(overlay_fields) =>
-      crate::json::object
-        (crate::list::fold_left
-           (|(fields, key, value)|
-             match crate::list::assoc_opt(key, fields) {
-             Some(crate::json::object(_) as existing) => (
-                 match value {
-                 crate::json::object(_) =>
-                     crate::list::map
-                       (|(k, v)|
-                         if k == key { (k, merge_records existing value)
-                         } else { (k, v))
-                       fields,
-                 _ =>
-                     crate::list::map
-                       (|(k, v)| if k = key { (k, value) } else { (k, v))
-                       fields),
-                 },
-             Some(_) =>
-                 crate::list::map
-                   (|(k, v)| if k = key { (k, value) } else { (k, v))
-                   fields,
-             None => fields /*RT-TODO append*/ + [ (key, value) ]),
-             }
-           base_fields overlay_fields),
-  _, overlay => overlay
+pub type Validator = Box<dyn Fn(crate::json::Json)
+    -> Option<crate::json::Json> + Drop>;
 
 // cli/src/config/schema.ts Info = $schema + tui config Info,
 // decoded with Effect Schema.decodeUnknownOption and no
 // onExcessProperty option: excess fields are stripped
 // (recursively), never an error; a known field with the wrong
-// type_/literal/constraint (JSON null included, since every
+// type/literal/constraint (JSON null included, since every
 // field is Schema.optional) fails the whole decode. The
 // published JSON Schema's additionalProperties:false comes from
 // script/schema.ts passing onExcessProperty:"error" for the
 // document only. Exceptions that keep excess: keybind
 // BindingObject rest, plugins[].options, experimental values
 // (bool-checked). Returns the stripped document.
-}}
-
-
-}}}
-pub fn decode_cli_config<T0>(json: T0) {
-  let v_string = match arg0 { crate::json::string(_) as v -> Some v | _ -> None ;
-  let v_bool = match arg0 { crate::json::bool(_) as v => Some v | _ -> None ;
-  }
-  let v_literals = |values| match arg0 {
-    crate::json::string(value) as v if crate::list::mem(value, values) => Some(v),
-    _ => None,
-}}
-  ;
-  let v_number = |check| match arg0 {
-    crate::json::number(raw) as v => (
-        match float_of_string_opt raw {
-        | Some(number)
-          if /*RT-TODO guard*/ crate::float::is_finite(number) && check number ->
-            Some(v)
-        _ => None),
-        }
-    _ => None,
-  }
-  ;
-  let v_int_gt0 =
-    v_number (|n| crate::float::is_integer(n) && n > 0.0)
-  ;
-  // Struct: object only, known fields validated, excess stripped.
-// Duplicate keys keep the first, as List.assoc_opt reads.
-  let v_struct = |fields| match arg0 {
-    crate::json::object(entries) =>
-        let /*RT-TODO rec*/ go seen acc = match arg0 {
-          Vec::new() => Some(crate::json::object((crate::list::rev(acc)))),
-          (key, value) /*RT-TODO cons*/ :: rest =>
-              if crate::list::mem(key, seen) { go seen acc rest
-              } else { (
-                match crate::list::assoc_opt(key, fields) {
-                None => go (key /*RT-TODO cons*/ :: seen) acc rest,
-                Some(validate) => (
-                    match validate value {
-                    Some(decoded) =>
-                        go (key /*RT-TODO cons*/ :: seen) ((key, decoded) /*RT-TODO cons*/ :: acc) rest,
-                    None => None)),
-                    },
-}}
-        ;
-        go Vec::new() Vec::new() entries,
-    _ => None,
-  }
-  ;
-  let v_record = |validate| match arg0 {
-    crate::json::object(entries) =>
-        let /*RT-TODO rec*/ go acc = match arg0 {
-          Vec::new() => Some(crate::json::object((crate::list::rev(acc)))),
-          (key, value) /*RT-TODO cons*/ :: rest => (
-              match validate value {
-              Some(decoded) => go ((key, decoded) /*RT-TODO cons*/ :: acc) rest,
-              None => None),
-}}
-        ;
-        go Vec::new() entries,
-    _ => None,
-  }
-  ;
-  let show_hide = v_literals [ "show", "hide" ] ;
-  // tui config/keybind.ts BindingValue
-  let key_stroke =
-    v_struct
-      [
-        ("name", v_string),
-        ("ctrl", v_bool),
-        ("shift", v_bool),
-        ("meta", v_bool),
-        ("super", v_bool),
-        ("hyper", v_bool),
-      ]
-  ;
-  let key_stroke value =
-    match value {
-    crate::json::object(fields, if, crate)::list::mem_assoc "name" fields =>
-        key_stroke value,
-    _ => None,
+pub fn decode_cli_config(json: crate::json::Json)
+        -> Option<crate::json::Json> {
+    fn v_string() -> Validator {
+        Box::new(|value| match value {
+            crate::json::Json::String(_) => Some(value),
+            _ => None,
+        })
     }
-  ;
-  let binding_object = match arg0 {
-    crate::json::object(fields) => (
-        match crate::list::assoc_opt("key", fields) {
-        Some(key) => (
-            let key_ok =
-              match key {
-              crate::json::string(_) => true,
-              _ => key_stroke key != None,
-              }
-            ;
-            let field_ok name validate =
-              match crate::list::assoc_opt(name, fields) {
-              None => true,
-              Some(value) => validate value != None,
-              }
-            ;
-            if
-              key_ok
-              && field_ok "event" (v_literals [ "press", "release" ])
-              && field_ok "preventDefault" v_bool
-              && field_ok "fallthrough" v_bool
-            { Some(crate::json::object(fields))
-            } else { None),
-        None => None),
-        }
-    _ => None,
-  }
-  ;
-  let binding_item value =
-    match value {
-    crate::json::string(_) => Some(value),
-    crate::json::object(fields) =>
-        if crate::list::mem_assoc("key", fields) { binding_object value
-        } else { key_stroke value,
-    _ => None,
+    fn v_bool() -> Validator {
+        Box::new(|value| match value {
+            crate::json::Json::Bool(_) => Some(value),
+            _ => None,
+        })
     }
-  ;
-  let binding_value = match arg0 {
-    crate::json::bool(false) as v => Some(v),
-    crate::json::string(_) as v => Some(v),
-    crate::json::object(_) as v => binding_item v,
-    crate::json::array(items) =>
-        let /*RT-TODO rec*/ go acc = match arg0 {
-          Vec::new() => Some(crate::json::array((crate::list::rev(acc)))),
-          [item, rest @ ..] => (
-              match binding_item item {
-              Some(decoded) => go (decoded /*RT-TODO cons*/ :: acc) rest,
-              None => None),
-}}
-        ;
-        go Vec::new() items,
-    _ => None,
-  }
-  ;
-  let keybinds =
-    v_struct
-      (crate::list::map
-         (|definition, :, crate::tui_keybind::definition|
-           (definition.name, binding_value))
-         crate::tui_keybind::definitions)
-  ;
-  let plugin_entry = match arg0 {
-    crate::json::string(_) as v => Some(v),
-    crate::json::object(fields) => (
-        match crate::list::assoc_opt("package", fields) {
-        Some(crate::json::string(_)) => (
-            match crate::list::assoc_opt("options", fields) {
-            None => Some(crate::json::object [ ("package", crate::list::assoc("package", fields)) ]),
-            Some(crate::json::object(_) as options) =>
-                Some
-                  (crate::json::object
-                     [
-                       ("package", crate::list::assoc("package", fields)),
-                       ("options", options),
-                     ]),
-            Some(_) => None),
-            },
-        _ => None),
-        }
-    _ => None,
-  }
-  ;
-  let plugins = match arg0 {
-    crate::json::array(entries) =>
-        let /*RT-TODO rec*/ go acc = match arg0 {
-          Vec::new() => Some(crate::json::array((crate::list::rev(acc)))),
-          [entry, rest @ ..] => (
-              match plugin_entry entry {
-              Some(decoded) => go (decoded /*RT-TODO cons*/ :: acc) rest,
-              None => None),
-}}
-        ;
-        go Vec::new() entries,
-    _ => None,
-  }
-  ;
-  v_struct
-    [
-      ("$schema", v_string),
-      ( "theme",
-        v_struct
-          [
-            ("name", v_string),
-            ("mode", v_literals [ "system", "dark", "light" ]),
-          ] ),
-      ("keybinds", keybinds),
-      ("plugins", plugins),
-      ("leader", v_struct [ ("timeout", v_int_gt0) ]),
-      ( "scroll",
-        v_struct
-          [
-            ("speed", v_number (|n| n >= 0.001)),
-            ("acceleration", v_bool),
-          ] ),
-      ( "attention",
-        v_struct
-          [
-            ("notifications", v_bool),
-            ("sound", v_bool),
-            ("volume", v_number (|n| n >= 0.0 && n <= 1.0)),
-            ("sound_pack", v_string),
-            ( "sounds",
-              // Record(AttentionSoundName, String): an unknown
-// sound key is a decode failure, not excess.
-              |value|
-                match value {
-                | crate::json::object(entries)
-                  if /*RT-TODO guard*/ crate::list::for_all
-                         (|(key, entry)|
-                           crate::list::mem(key)
-                             [
-                               "default",
-                               "question",
-                               "permission",
-                               "error",
-                               "done",
-                               "subagent_done",
-                             ]
-                           && v_string entry != None)
-                         entries ->
-                    Some(value)
-                _ => None ),
+    fn v_literals(values: Vec<&'static str>) -> Validator {
+        Box::new(move |value| match &value {
+            crate::json::Json::String(text)
+                if values.iter().any(|v| *v == text.as_str()) =>
+                Some(value),
+            _ => None,
+        })
+    }
+    fn v_number(check: fn(f64) -> bool) -> Validator {
+        Box::new(move |value| match &value {
+            crate::json::Json::Number(raw) => {
+                match float_of_string_opt(raw) {
+                    Some(number) if rt_float_is_finite(number)
+                        && check(number) => Some(value),
+                    _ => None,
                 }
-          ] ),
-      ( "diffs",
-        v_struct
-          [
-            ( "source",
-              v_literals [ "working", "branch", "committed", "turn" ] ),
-            ("wrap", v_literals [ "word", "none" ]),
-            ("tree", v_bool),
-            ("single", v_bool),
-            ("fullscreen", v_bool),
-            ("view", v_literals [ "auto", "split", "unified" ]),
-          ] ),
-      ( "terminal",
-        v_struct
-          [
-            ("title", v_bool),
-            ("copy", v_literals [ "manual", "select" ]),
-          ] ),
-      ( "prompt",
-        v_struct
-          [
-            ("editor", v_bool),
-            ("paste", v_literals [ "compact", "full" ]),
-            ("image_preview", v_bool),
-            ("hints", v_bool),
-          ] ),
-      ( "session",
-        v_struct
-          [
-            ("sidebar", v_literals [ "auto", "hide" ]),
-            ("scrollbar", v_bool),
-            ("submit_scroll", v_literals [ "bottom", "keep" ]),
-            ("thinking", show_hide),
-            ("grouping", v_literals [ "auto", "none" ]),
-            ("verbosity", v_literals [ "low", "medium", "high" ]),
-            ("image_preview", v_bool),
-            ("tps", v_bool),
-            ("footer_cost", v_bool),
-            ("markdown", v_literals [ "source", "rendered" ]),
-            ("new_location", v_literals [ "launch", "inherit" ]),
-            ("permissions", v_literals [ "prompt", "autoaccept" ]),
-          ] ),
-      ( "tabs",
-        v_struct
-          [
-            ("mode", v_literals [ "auto", "on", "off" ]),
-            ("enabled", v_bool),
-            ("scope", v_literals [ "global", "cwd" ]),
-            ("layout", v_literals [ "horizontal", "vertical" ]),
-            ("indicators", v_literals [ "status", "numbers" ]),
-          ] ),
-      ( "mini",
-        v_struct
-          [
-            ("thinking", show_hide),
-            ("tools", show_hide),
-            ("shell_output", show_hide),
-            ("turn_summary", show_hide),
-            ("footer", show_hide),
-            ("splash", show_hide),
-            ( "work_spinner",
-              v_literals
-                [
-                  "block-soft-slide",
-                  "block-soft-sweep",
-                  "block-low-comet",
-                  "block-low-duet",
-                  "block-shuttle",
-                  "block-bridge",
-                  "block-squeeze",
-                  "small-toggle",
-                  "square-toggle",
-                  "grow-shrink",
-                  "quadrant-orbit",
-                  "crosshatch",
-                  "density-wave",
-                  "seed",
-                ] ),
-            ("mono", v_bool),
-            ("replay", v_bool),
-            ("replay_limit", v_int_gt0),
-          ] ),
-      ( "debug",
-        v_struct
-          [
-            ("devtools", v_bool),
-            ("timing", v_bool),
+            }
+            _ => None,
+        })
+    }
+    fn v_int_gt0() -> Validator {
+        v_number(|n| rt_float_is_integer(n) && n > 0.0)
+    }
+    // Struct: object only, known fields validated, excess stripped.
+    // Duplicate keys keep the first, as List.assoc_opt reads.
+    fn v_struct(fields: Vec<(String, Validator)>) -> Validator {
+        Box::new(move |value| match value {
+            crate::json::Json::Object(entries) => {
+                let mut seen: Vec<String> = Vec::new();
+                let mut acc: Vec<(String, crate::json::Json)> = Vec::new();
+                for (key, value) in entries {
+                    if seen.contains(&key) { continue; }
+                    match fields.iter().find(|(name, _)| name == &key) {
+                        None => seen.push(key),
+                        Some((_, validate)) => match validate(value) {
+                            Some(decoded) => {
+                                seen.push(key.clone());
+                                acc.push((key, decoded));
+                            }
+                            None => return None,
+                        },
+                    }
+                }
+                Some(crate::json::Json::Object(acc))
+            }
+            _ => None,
+        })
+    }
+    fn v_record(validate: Validator) -> Validator {
+        Box::new(move |value| match value {
+            crate::json::Json::Object(entries) => {
+                let mut acc = Vec::new();
+                for (key, value) in entries {
+                    match validate(value) {
+                        Some(decoded) => acc.push((key, decoded)),
+                        None => return None,
+                    }
+                }
+                Some(crate::json::Json::Object(acc))
+            }
+            _ => None,
+        })
+    }
+    fn show_hide() -> Validator { v_literals(vec!["show", "hide"]) }
+    // tui config/keybind.ts BindingValue
+    fn key_stroke(value: crate::json::Json) -> Option<crate::json::Json> {
+        match &value {
+            crate::json::Json::Object(fields)
+                if fields.iter().any(|(k, _)| k == "name") => {
+                v_struct(vec![
+                    ("name".to_string(), v_string()),
+                    ("ctrl".to_string(), v_bool()),
+                    ("shift".to_string(), v_bool()),
+                    ("meta".to_string(), v_bool()),
+                    ("super".to_string(), v_bool()),
+                    ("hyper".to_string(), v_bool()),
+                ])(value)
+            }
+            _ => None,
+        }
+    }
+    fn binding_object(value: crate::json::Json)
+            -> Option<crate::json::Json> {
+        match &value {
+            crate::json::Json::Object(fields) => {
+                match fields.iter().find(|(k, _)| k == "key") {
+                    Some((_, key)) => {
+                        let key_ok = match key {
+                            crate::json::Json::String(_) => true,
+                            _ => key_stroke(key.clone()).is_some(),
+                        };
+                        let field_ok = |name: &str,
+                                validate: Validator| {
+                            match fields.iter().find(|(k, _)| k == name) {
+                                None => true,
+                                Some((_, value)) =>
+                                    validate(value.clone()).is_some(),
+                            }
+                        };
+                        if key_ok
+                                && field_ok("event",
+                                    v_literals(vec!["press", "release"]))
+                                && field_ok("preventDefault", v_bool())
+                                && field_ok("fallthrough", v_bool()) {
+                            Some(value)
+                        } else { None }
+                    }
+                    None => None,
+                }
+            }
+            _ => None,
+        }
+    }
+    fn binding_item(value: crate::json::Json)
+            -> Option<crate::json::Json> {
+        match &value {
+            crate::json::Json::String(_) => Some(value),
+            crate::json::Json::Object(fields) => {
+                if fields.iter().any(|(k, _)| k == "key") {
+                    binding_object(value)
+                } else { key_stroke(value) }
+            }
+            _ => None,
+        }
+    }
+    fn binding_value() -> Validator {
+        Box::new(|value| match &value {
+            crate::json::Json::Bool(false) => Some(value),
+            crate::json::Json::String(_) => Some(value),
+            crate::json::Json::Object(_) => binding_item(value),
+            crate::json::Json::Array(items) => {
+                let mut acc = Vec::new();
+                for item in items.iter() {
+                    match binding_item(item.clone()) {
+                        Some(decoded) => acc.push(decoded),
+                        None => return None,
+                    }
+                }
+                Some(crate::json::Json::Array(acc))
+            }
+            _ => None,
+        })
+    }
+    let keybinds = v_struct(crate::tui_keybind::definitions().iter()
+        .map(|definition| (definition.name.clone(), binding_value()))
+        .collect());
+    fn plugin_entry(value: crate::json::Json)
+            -> Option<crate::json::Json> {
+        match &value {
+            crate::json::Json::String(_) => Some(value),
+            crate::json::Json::Object(fields) => {
+                match fields.iter().find(|(k, _)| k == "package") {
+                    Some((_, crate::json::Json::String(_))) => {
+                        let package = fields.iter()
+                            .find(|(k, _)| k == "package")
+                            .map(|(_, v)| v.clone()).unwrap();
+                        match fields.iter().find(|(k, _)| k == "options") {
+                            None => Some(crate::json::Json::Object(
+                                vec![("package".to_string(), package)])),
+                            Some((_, crate::json::Json::Object(_))) => {
+                                let options = fields.iter()
+                                    .find(|(k, _)| k == "options")
+                                    .map(|(_, v)| v.clone()).unwrap();
+                                Some(crate::json::Json::Object(vec![
+                                    ("package".to_string(), package),
+                                    ("options".to_string(), options),
+                                ]))
+                            }
+                            Some(_) => None,
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+    fn plugins() -> Validator {
+        Box::new(|value| match value {
+            crate::json::Json::Array(entries) => {
+                let mut acc = Vec::new();
+                for entry in entries {
+                    match plugin_entry(entry) {
+                        Some(decoded) => acc.push(decoded),
+                        None => return None,
+                    }
+                }
+                Some(crate::json::Json::Array(acc))
+            }
+            _ => None,
+        })
+    }
+    v_struct(vec![
+        ("$schema".to_string(), v_string()),
+        ("theme".to_string(), v_struct(vec![
+            ("name".to_string(), v_string()),
+            ("mode".to_string(), v_literals(vec!["system", "dark", "light"])),
+        ])),
+        ("keybinds".to_string(), keybinds),
+        ("plugins".to_string(), plugins()),
+        ("leader".to_string(), v_struct(vec![("timeout".to_string(), v_int_gt0())])),
+        ("scroll".to_string(), v_struct(vec![
+            ("speed".to_string(), v_number(|n| n >= 0.001)),
+            ("acceleration".to_string(), v_bool()),
+        ])),
+        ("attention".to_string(), v_struct(vec![
+            ("notifications".to_string(), v_bool()),
+            ("sound".to_string(), v_bool()),
+            ("volume".to_string(), v_number(|n| n >= 0.0 && n <= 1.0)),
+            ("sound_pack".to_string(), v_string()),
+            // Record(AttentionSoundName, String): an unknown
+            // sound key is a decode failure, not excess.
+            ("sounds".to_string(), Box::new(|value| match &value {
+                crate::json::Json::Object(entries)
+                    if entries.iter().all(|(key, entry)| {
+                        ["default", "question", "permission", "error",
+                            "done", "subagent_done"]
+                            .contains(&key.as_str())
+                            && matches!(entry,
+                                crate::json::Json::String(_))
+                    }) => Some(value),
+                _ => None,
+            }) as Validator),
+        ])),
+        ("diffs".to_string(), v_struct(vec![
+            ("source".to_string(), v_literals(
+                vec!["working", "branch", "committed", "turn"])),
+            ("wrap".to_string(), v_literals(vec!["word", "none"])),
+            ("tree".to_string(), v_bool()),
+            ("single".to_string(), v_bool()),
+            ("fullscreen".to_string(), v_bool()),
+            ("view".to_string(), v_literals(vec!["auto", "split", "unified"])),
+        ])),
+        ("terminal".to_string(), v_struct(vec![
+            ("title".to_string(), v_bool()),
+            ("copy".to_string(), v_literals(vec!["manual", "select"])),
+        ])),
+        ("prompt".to_string(), v_struct(vec![
+            ("editor".to_string(), v_bool()),
+            ("paste".to_string(), v_literals(vec!["compact", "full"])),
+            ("image_preview".to_string(), v_bool()),
+            ("hints".to_string(), v_bool()),
+        ])),
+        ("session".to_string(), v_struct(vec![
+            ("sidebar".to_string(), v_literals(vec!["auto", "hide"])),
+            ("scrollbar".to_string(), v_bool()),
+            ("submit_scroll".to_string(), v_literals(vec!["bottom", "keep"])),
+            ("thinking".to_string(), show_hide()),
+            ("grouping".to_string(), v_literals(vec!["auto", "none"])),
+            ("verbosity".to_string(), v_literals(vec!["low", "medium", "high"])),
+            ("image_preview".to_string(), v_bool()),
+            ("tps".to_string(), v_bool()),
+            ("footer_cost".to_string(), v_bool()),
+            ("markdown".to_string(), v_literals(vec!["source", "rendered"])),
+            ("new_location".to_string(), v_literals(vec!["launch", "inherit"])),
+            ("permissions".to_string(), v_literals(vec!["prompt", "autoaccept"])),
+        ])),
+        ("tabs".to_string(), v_struct(vec![
+            ("mode".to_string(), v_literals(vec!["auto", "on", "off"])),
+            ("enabled".to_string(), v_bool()),
+            ("scope".to_string(), v_literals(vec!["global", "cwd"])),
+            ("layout".to_string(), v_literals(vec!["horizontal", "vertical"])),
+            ("indicators".to_string(), v_literals(vec!["status", "numbers"])),
+        ])),
+        ("mini".to_string(), v_struct(vec![
+            ("thinking".to_string(), show_hide()),
+            ("tools".to_string(), show_hide()),
+            ("shell_output".to_string(), show_hide()),
+            ("turn_summary".to_string(), show_hide()),
+            ("footer".to_string(), show_hide()),
+            ("splash".to_string(), show_hide()),
+            ("work_spinner".to_string(), v_literals(vec![
+                "block-soft-slide", "block-soft-sweep", "block-low-comet",
+                "block-low-duet", "block-shuttle", "block-bridge",
+                "block-squeeze", "small-toggle", "square-toggle",
+                "grow-shrink", "quadrant-orbit", "crosshatch",
+                "density-wave", "seed",
+            ])),
+            ("mono".to_string(), v_bool()),
+            ("replay".to_string(), v_bool()),
+            ("replay_limit".to_string(), v_int_gt0()),
+        ])),
+        ("debug".to_string(), v_struct(vec![
+            ("devtools".to_string(), v_bool()),
+            ("timing".to_string(), v_bool()),
             // user addition: /fps persists here
-            ("show_fps", v_bool),
-            ( "turn_tokens",
-              |value|
-                match value {
-                crate::json::bool(_) => Some(value),
-                crate::json::string("verbose") => Some(value),
-                _ => None ),
-                }
-          ] ),
-      ("experimental", v_record v_bool),
-      ("animations", v_bool),
-      ("highlights", v_bool),
-      ("mouse", v_bool),
-      ( "cursor",
-        v_struct
-          [
-            ( "style",
-              v_literals [ "block", "underline", "line", "default" ] ),
-            ("blinking", v_bool),
-          ] ),
-    ]
-    json
+            ("show_fps".to_string(), v_bool()),
+            ("turn_tokens".to_string(), Box::new(|value| match &value {
+                crate::json::Json::Bool(_) => Some(value),
+                crate::json::Json::String(text) if text == "verbose" =>
+                    Some(value),
+                _ => None,
+            }) as Validator),
+        ])),
+        ("experimental".to_string(), v_record(v_bool())),
+        ("animations".to_string(), v_bool()),
+        ("highlights".to_string(), v_bool()),
+        ("mouse".to_string(), v_bool()),
+        ("cursor".to_string(), v_struct(vec![
+            ("style".to_string(), v_literals(
+                vec!["block", "underline", "line", "default"])),
+            ("blinking".to_string(), v_bool()),
+        ])),
+    ])(json)
+}
 
 // cli config/schema.ts normalizeLegacyTabs: tabs.enabled feeds
 // mode when mode is absent, then enabled is dropped. Applied to
 // each merge input, not to the merged result.
+pub fn normalize_legacy_tabs(json: crate::json::Json)
+        -> crate::json::Json {
+    match json {
+        crate::json::Json::Object(fields) => {
+            let tabs = fields.iter().find(|(k, _)| k == "tabs")
+                .map(|(_, v)| v.clone());
+            match tabs {
+                Some(crate::json::Json::Object(tabs)) => {
+                    let enabled = tabs.iter()
+                        .find(|(k, _)| k == "enabled")
+                        .map(|(_, v)| v.clone());
+                    match enabled {
+                        Some(crate::json::Json::Bool(enabled)) => {
+                            let mut tabs: Vec<(String,
+                                    crate::json::Json)> = tabs.into_iter()
+                                .filter(|(k, _)| k != "enabled").collect();
+                            if !tabs.iter().any(|(k, _)| k == "mode") {
+                                tabs.push(("mode".to_string(),
+                                    crate::json::Json::String(
+                                        if enabled { "on" } else { "off" }
+                                            .to_string())));
+                            }
+                            crate::json::Json::Object(fields.into_iter()
+                                .map(|(k, v)| if k == "tabs" {
+                                    (k, crate::json::Json::Object(
+                                        tabs.clone()))
+                                } else { (k, v) }).collect())
+                        }
+                        _ => crate::json::Json::Object(fields),
+                    }
+                }
+                _ => crate::json::Json::Object(fields),
+            }
+        }
+        json => json,
+    }
 }
-
-
-}}}
-pub fn normalize_legacy_tabs<T0>(arg0: T0) { match arg0 {
-  crate::json::object(fields) as json => (
-      match crate::list::assoc_opt("tabs", fields) {
-      Some(crate::json::object(tabs)) => (
-          match crate::list::assoc_opt("enabled", tabs) {
-          Some(crate::json::bool(enabled)) =>
-              let tabs =
-                crate::list::filter((|(key, _)| key != "enabled"), tabs)
-              ;
-              let tabs =
-                if crate::list::mem_assoc("mode", tabs) { tabs
-                } else {
-                  tabs
-                  /*RT-TODO append*/ + [
-                      ( "mode",
-                        crate::json::string((if enabled { "on" } else { "off")) ),
-                    ]
-              ;
-              crate::json::object
-                (crate::list::map
-                   (|(key, value)|
-                     if key = "tabs" { (key, crate::json::object(tabs))
-                     } else { (key, value))
-                   fields),
-          _ => json),
-          },
-      _ => json),
-      }
-  json: > json
 
 // config.ts merge(...values): deep-merge the normalized inputs,
 // decode the result; a merged document that fails decode is
 // {} (it replaces last, it does not fall back).
- }
-} // RT-TODO: value binding, call-site shape
-
-
-}}}
-pub fn merge_cli_config<T0, T1>(file: T0, content: T1) {
-  let merged =
-    merge_records (normalize_legacy_tabs file)
-      (normalize_legacy_tabs
-         (crate::option::value(content) , (crate::json::object Vec::new())))
-  ;
-  crate::option::value((decode_cli_config merged)) , (crate::json::object Vec::new())
+pub fn merge_cli_config(file: crate::json::Json,
+        content: Option<crate::json::Json>) -> crate::json::Json {
+    let merged = merge_records(normalize_legacy_tabs(file),
+        normalize_legacy_tabs(content
+            .unwrap_or(crate::json::Json::Object(Vec::new()))));
+    decode_cli_config(merged)
+        .unwrap_or(crate::json::Json::Object(Vec::new()))
 }
 
-
-pub fn cli_config_content() {
-  match crate::sys::getenv_opt("OPENCODE_CLI_CONFIG_CONTENT") {
-  Some(text) if text != "" => (
-      match crate::json::parse(text) {
-      Ok(json) => decode_cli_config json,
-      Err(_) => None),
-      },
-  _ => None
+pub fn cli_config_content() -> Option<crate::json::Json> {
+    match rt_sys_getenv_opt("OPENCODE_CLI_CONFIG_CONTENT") {
+        Some(text) if text != "" => match crate::json::parse(text) {
+            Ok(json) => decode_cli_config(json),
+            Err(_) => None,
+        },
+        _ => None,
+    }
+}
 
 // cli/src/config/config.ts `last`: the service keeps the last
 // successfully loaded (or updated) config, starting from
@@ -569,119 +561,116 @@ pub fn cli_config_content() {
 // document, or a read error other than NotFound) instead of
 // resetting every setting; a missing file loads as
 // merge(content) and becomes the new [last].
-}}
+pub static LAST_GOOD: std::sync::Mutex<Option<
+    std::collections::HashMap<String, crate::json::Json>>>
+    = std::sync::Mutex::new(None);
 
-
-pub fn last_good<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_, Json.t)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
- crate::hashtbl::create(4)
+pub fn with_last_good<R: Drop>(
+        f: impl FnOnce(&mut std::collections::HashMap<String,
+            crate::json::Json>) -> R) -> R {
+    let mut guard = LAST_GOOD.lock();
+    let table = guard.get_or_insert_with(std::collections::HashMap::new);
+    f(table)
 }
 
-
-pub fn last_good_mutex() {
- crate::mutex::create(())
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn with_last_good<T0>(f: T0) {
-  crate::mutex::lock(last_good_mutex);
-  crate::fun::protect , (|| crate::mutex::unlock(last_good_mutex)) f
+pub fn initial_last() -> crate::json::Json {
+    merge_cli_config(crate::json::Json::Object(Vec::new()),
+        cli_config_content())
 }
 
-
-pub fn initial_last() {
- merge_cli_config (crate::json::object Vec::new()) (cli_config_content ())
+pub fn remember_last(path: &str, config: crate::json::Json)
+        -> crate::json::Json {
+    with_last_good(|table| {
+        table.insert(path.to_string(), config.clone());
+    });
+    config
 }
 
-
-pub fn remember_last<T0, T1>(path: T0, config: T1) {
-  with_last_good (|| crate::hashtbl::replace(last_good, path, config));
-  config
+pub fn recall_last(path: &str) -> crate::json::Json {
+    with_last_good(|table| table.get(path).cloned())
+        .unwrap_or_else(initial_last)
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ReadConfig {
+    Missing,
+    Unreadable,
+    Text(String),
+}
 
-pub fn recall_last<T0>(path: T0) {
-  with_last_good (|| crate::hashtbl::find_opt(last_good, path))
-  |> crate::option::value , (initial_last ())
-
-// Missing only for NotFound; any other read failure is a load
+// `Missing only for NotFound; any other read failure is a load
 // failure in the original (catchReason NotFound), not an empty
 // config.
-}
-
-
-pub fn read_config_file<T0>(path: T0) {
-  match crate::unix::openfile(path, [ crate::unix::o__r_d_o_n_l_y, crate::unix::o__c_l_o_e_x_e_c ], 0) {
-  exception crate::unix::unix_error((crate::unix::e_n_o_e_n_t, _, _)) => Missing,
-  exception crate::unix::unix_error(_) => Unreadable,
-  }
-  fd: >
-      let channel = crate::unix::in_channel_of_descr(fd) ;
-      crate::fun::protect
-        , (|| close_in_noerr channel)
-        (||
-          /*RT-TODO try*/
-            Text
-              (really_input_string channel (in_channel_length channel))
-          /*RT-TODO with*/ Sys_error _ -> Unreadable)
-}
-
-
-pub fn load_config<T0>(path: T0) {
-  let content = cli_config_content () ;
-  // The legacy tui.json migration source keeps its v1 shape
-// (theme as a string_ and friends); the cli schema decode
-// applies to cli.json itself, not to the migration input.
-  let legacy = false ;
-  let source =
-    match read_config_file path {
-    Missing if crate::filename::basename(path) = "cli.json" =>
-        legacy:  true;
-        read_config_file
-          (crate::filename::concat((crate::filename::dirname(path)), "tui.json")),
+pub fn read_config_file(path: &str) -> ReadConfig {
+    match std::fs::read_to_string(path) {
+        Ok(text) => ReadConfig::Text(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound =>
+            ReadConfig::Missing,
+        Err(_) => ReadConfig::Unreadable,
     }
-    source: > source
-  ;
-  match source {
-  Missing => remember_last path (merge_cli_config (crate::json::object Vec::new()) content),
-  Unreadable => recall_last path,
-  Text text => (
-      match crate::json::parse(text) {
-      Ok(crate::json::object(_) as json) =>
-          if legacy {
-            remember_last path
-              (match content {
-               Some(content) => merge_records json content,
-               None => json),
-              }
-          } else { (
-            match decode_cli_config json {
-            Some(decoded) =>
-                remember_last path (merge_cli_config decoded content),
-            None => recall_last path),
-            },
-      Ok _ | Err(_) => recall_last path),
-      },
-}}
-
-
-}
-pub fn stored_of_config<T0>(config: T0, setting: crate::tui_dialogs::Setting) {
-  match get_path config setting.path {
-  Some(json) => setting_value_of_json json,
-  None => None,
-}}
-
-
-pub fn stored_lookup<T0, T1>(config: T0, setting: T1) {
- stored_of_config config setting
 }
 
+pub fn load_config(path: &str) -> crate::json::Json {
+    let content = cli_config_content();
+    // The legacy tui.json migration source keeps its v1 shape
+    // (theme as a string and friends); the cli schema decode
+    // applies to cli.json itself, not to the migration input.
+    let mut legacy = false;
+    let source = match read_config_file(path) {
+        ReadConfig::Missing
+            if rt_filename_basename(path) == "cli.json" => {
+            legacy = true;
+            read_config_file(&rt_filename_concat(
+                &rt_filename_dirname(path), "tui.json"))
+        }
+        source => source,
+    };
+    match source {
+        ReadConfig::Missing => remember_last(path,
+            merge_cli_config(crate::json::Json::Object(Vec::new()),
+                content)),
+        ReadConfig::Unreadable => recall_last(path),
+        ReadConfig::Text(text) => match crate::json::parse(text) {
+            Ok(json @ crate::json::Json::Object(_)) => {
+                if legacy {
+                    remember_last(path, match content {
+                        Some(content) => merge_records(json, content),
+                        None => json,
+                    })
+                } else {
+                    match decode_cli_config(json) {
+                        Some(decoded) => remember_last(path,
+                            merge_cli_config(decoded, content)),
+                        None => recall_last(path),
+                    }
+                }
+            }
+            _ => recall_last(path),
+        },
+    }
+}
 
-pub fn mkdir_p<T0>(dir: T0) {
-  if dir != "" && dir != "." && !(crate::sys::file_exists(dir)) { {
-    mkdir_p (crate::filename::dirname(dir));
-    /*RT-TODO try*/ crate::unix::mkdir(dir, 0)o755 /*RT-TODO with*/ crate::unix::unix_error(_) -> ()
-  }
+pub fn stored_of_config(config: crate::json::Json,
+        setting: &crate::tui_dialogs::Setting)
+        -> Option<crate::tui_dialogs::SettingValue> {
+    match get_path(config, setting.path.clone()) {
+        Some(json) => setting_value_of_json(json),
+        None => None,
+    }
+}
+
+pub fn stored_lookup(config: crate::json::Json,
+        setting: &crate::tui_dialogs::Setting)
+        -> Option<crate::tui_dialogs::SettingValue> {
+    stored_of_config(config, setting)
+}
+
+pub fn mkdir_p(dir: &str) {
+    if dir != "" && dir != "." && !rt_sys_file_exists(dir) {
+        mkdir_p(&rt_filename_dirname(dir));
+        let _ = rt_try(|| rt_unix_mkdir(dir.to_string(), 0o755));
+    }
+}
 
 // config.ts update(): load first -- a schema-invalid (or
 // unreadable/non-record) file on disk fails the whole update
@@ -694,250 +683,263 @@ pub fn mkdir_p<T0>(dir: T0) {
 // An edit whose result fails decode is not written either.
 // Writing goes through a temp file + rename so a crash cannot
 // truncate the user's TUI config.
+pub fn update_config_error() -> &'static str {
+    "Failed to update CLI config"
 }
-
-
-}
-pub fn update_config_error() {
- "Failed to update CLI config"
 
 // (config, error): error is the cli config.ts update() failure
 // message; callers toast it (dialog-config.tsx .catch(toast.error),
 // app.toggle.* likewise) and the stored value stays put.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn update_config_result<T0, T1, T2>(path: T0, config: T1, apply: T2) {
-  let disk =
-    match read_config_file path {
-    Missing =>
-        // update() edits into {"$schema": SchemaURL} when the
-// file does not exist yet.
-        Some
-          (crate::json::object
-             [ ("$schema", crate::json::string("https://opencode.ai/v2/cli.json")) ]),
-    Unreadable => None,
-    Text text => (
-        match crate::json::parse(text) {
-        Ok(crate::json::object(_) as json) => (
-            match decode_cli_config json {
-            Some(_) => Some(json),
-            None => None),
-            },
-        _ => None),
+pub fn update_config_result(path: &str, config: crate::json::Json,
+        apply: &dyn Fn(crate::json::Json) -> crate::json::Json)
+        -> (crate::json::Json, Option<String>) {
+    let disk = match read_config_file(path) {
+        ReadConfig::Missing => {
+            // update() edits into {"$schema": SchemaURL} when the
+            // file does not exist yet.
+            Some(crate::json::Json::Object(vec![(
+                "$schema".to_string(),
+                crate::json::Json::String(
+                    "https://opencode.ai/v2/cli.json".to_string()))]))
+        }
+        ReadConfig::Unreadable => None,
+        ReadConfig::Text(text) => match crate::json::parse(text) {
+            Ok(json @ crate::json::Json::Object(_)) => {
+                match decode_cli_config(json.clone()) {
+                    Some(_) => Some(json),
+                    None => None,
+                }
+            }
+            _ => None,
         },
+    };
+    let raw = match disk {
+        None => return (config, Some(update_config_error().to_string())),
+        Some(raw) => raw,
+    };
+    let content = cli_config_content();
+    let current = merge_cli_config(
+        decode_cli_config(raw.clone())
+            .unwrap_or(crate::json::Json::Object(Vec::new())),
+        content.clone());
+    let next = apply(current.clone());
+    match decode_cli_config(next) {
+        None => {
+            // last was already replaced by the pre-edit load.
+            let _ = remember_last(path, current);
+            (config, Some(update_config_error().to_string()))
+        }
+        Some(next) => {
+            fn edits(path: Vec<String>, before: &crate::json::Json,
+                    after: &crate::json::Json)
+                    -> Vec<(Vec<String>, Option<crate::json::Json>)> {
+                if before == after { return Vec::new(); }
+                match (before, after) {
+                    (crate::json::Json::Object(before_fields),
+                            crate::json::Json::Object(after_fields)) => {
+                        let mut keys: Vec<String> = before_fields.iter()
+                            .map(|(k, _)| k.clone())
+                            .chain(after_fields.iter()
+                                .map(|(k, _)| k.clone())).collect();
+                        keys.sort();
+                        keys.dedup();
+                        let mut out = Vec::new();
+                        for key in keys {
+                            let mut edit_path = path.clone();
+                            edit_path.push(key.clone());
+                            match (before_fields.iter()
+                                        .find(|(k, _)| *k == key),
+                                    after_fields.iter()
+                                        .find(|(k, _)| *k == key)) {
+                                (Some((_, old)), Some((_, value))) =>
+                                    out.extend(edits(edit_path, old,
+                                        value)),
+                                (None, Some((_, value))) =>
+                                    out.push((edit_path,
+                                        Some(value.clone()))),
+                                (Some(_), None) =>
+                                    out.push((edit_path, None)),
+                                (None, None) => {}
+                            }
+                        }
+                        out
+                    }
+                    _ => vec![(path, Some(after.clone()))],
+                }
+            }
+            fn remove_path(json: crate::json::Json, path: Vec<String>)
+                    -> crate::json::Json {
+                if path.is_empty() { return json; }
+                if path.len() == 1 {
+                    let key = path[0].clone();
+                    return match json {
+                        crate::json::Json::Object(fields) =>
+                            crate::json::Json::Object(fields.into_iter()
+                                .filter(|(k, _)| *k != key).collect()),
+                        json => json,
+                    };
+                }
+                let key = path[0].clone();
+                let rest: Vec<String> = path[1..].to_vec();
+                match json {
+                    crate::json::Json::Object(fields) =>
+                        crate::json::Json::Object(fields.into_iter()
+                            .map(|(k, v)| if k == key {
+                                (k, remove_path(v, rest.clone()))
+                            } else { (k, v) }).collect()),
+                    json => json,
+                }
+            }
+            let mut written = raw;
+            for (edit_path, value) in edits(Vec::new(), &current, &next) {
+                written = match value {
+                    Some(value) => set_path(written, edit_path, value),
+                    None => remove_path(written, edit_path),
+                };
+            }
+            let write = || -> Result<(), String> {
+                mkdir_p(&rt_filename_dirname(path));
+                let tmp = path.to_string() + ".tmp";
+                std::fs::write(&tmp,
+                    crate::json::to_string_pretty(written.clone()) + "\n")
+                    .map_err(|e| e.to_string())?;
+                rt_try(|| rt_unix_rename(tmp.clone(), path.to_string()))
+                    .map_err(|_| "rename failed".to_string())
+            };
+            match write() {
+                Ok(()) => (remember_last(path, merge_cli_config(
+                    decode_cli_config(written)
+                        .unwrap_or(crate::json::Json::Object(Vec::new())),
+                    content)), None),
+                Err(_) => (config,
+                    Some(update_config_error().to_string())),
+            }
+        }
     }
-  ;
-  match disk {
-  None => (config, Some(update_config_error)),
-  Some(raw) =>
-      let content = cli_config_content () ;
-      let current =
-        merge_cli_config
-          (crate::option::value((decode_cli_config raw)) , (crate::json::object Vec::new()))
-          content
-      ;
-      let next = apply current ;
-      (match decode_cli_config next {
-       None =>
-           // last was already replaced by the pre-edit load.
-           let _ = (remember_last path current);
-           (config, Some(update_config_error)),
-       Some(next) =>
-           let /*RT-TODO rec*/ edits path before after =
-             if before == after { Vec::new()
-             } else {
-               match (before, after) {
-               crate::json::object(before_fields), crate::json::object(after_fields) =>
-                   let keys =
-                     crate::list::sort_uniq(crate)::string::compare
-                       (crate::list::map(fst, before_fields)
-                       /*RT-TODO append*/ + crate::list::map(fst, after_fields))
-                   ;
-                   crate::list::concat_map
-                     (|key|
-                       match
-                         ( crate::list::assoc_opt(key, before_fields),
-                           crate::list::assoc_opt(key, after_fields) )
-                       /*RT-TODO with*/
-                       (Some(old), Some(value)) =>
-                           edits (path /*RT-TODO append*/ + [ key ]) old value
-                       None, Some(value) => [ (path /*RT-TODO append*/ + [ key ], Some(value)) ]
-                       Some(_), None => [ (path /*RT-TODO append*/ + [ key ], None) ]
-                       None, None => Vec::new())
-                     keys,
-               _ => [ (path, Some(after)) ],
-               }
-           ;
-           let /*RT-TODO rec*/ remove_path json = match arg0 {
-             Vec::new() => json,
-             [ key ] => (
-                 match json {
-                 crate::json::object(fields) =>
-                     crate::json::object
-                       (crate::list::filter((|(k, _)| k != key), fields)),
-                 _ => json),
-                 }
-             [key, rest @ ..] => (
-                 match json {
-                 crate::json::object(fields) =>
-                     crate::json::object
-                       (crate::list::map
-                          (|(k, v)|
-                            if k == key { (k, remove_path v rest)
-                            } else { (k, v))
-                          fields),
-                 _ => json),
-}}
-           ;
-           let written =
-             crate::list::fold_left
-               (|(document, edit_path, value)|
-                 match value {
-                 Some(value) => set_path document edit_path value,
-                 None => remove_path document edit_path),
-                 }
-               raw (edits Vec::new() current next)
-           ;
-           match
-             mkdir_p (crate::filename::dirname(path));
-             let tmp = path  /*RT-TODO concat*/ +  ".tmp" ;
-             let channel = open_out_bin tmp ;
-             crate::fun::protect
-               , (|| close_out_noerr channel)
-               (||
-                 output_string channel (crate::json::to_string_pretty(written));
-                 output_char channel '\n');
-             crate::unix::rename(tmp, path)
-           /*RT-TODO with*/
-           () =>
-               ( remember_last path
-                   (merge_cli_config
-                      (crate::option::value((decode_cli_config written))
-                         , (crate::json::object Vec::new()))
-                      content),
-                 None )
-           exception _ => (config, Some(update_config_error))),
-      },
-}}
-
-
-}}
-pub fn update_config<T0, T1, T2>(path: T0, config: T1, apply: T2) {
-  fst (update_config_result path config apply)
 }
 
-
-pub fn save_setting_result<T0, T1, T3>(path: T0, config: T1, setting: crate::tui_dialogs::Setting, value: T3) {
-  update_config_result path config (|current|
-      set_path current setting.path (json_of_setting_value value))
+pub fn update_config(path: &str, config: crate::json::Json,
+        apply: &dyn Fn(crate::json::Json) -> crate::json::Json)
+        -> crate::json::Json {
+    update_config_result(path, config, apply).0
 }
 
-
-pub fn save_setting<T0, T1, T3>(path: T0, config: T1, setting: crate::tui_dialogs::Setting, value: T3) {
-  fst (save_setting_result path config setting value)
+pub fn save_setting_result(path: &str, config: crate::json::Json,
+        setting: &crate::tui_dialogs::Setting,
+        value: crate::tui_dialogs::SettingValue)
+        -> (crate::json::Json, Option<String>) {
+    let setting_path = setting.path.clone();
+    update_config_result(path, config, &|current| {
+        set_path(current, setting_path.clone(),
+            json_of_setting_value(value.clone()))
+    })
 }
 
+pub fn save_setting(path: &str, config: crate::json::Json,
+        setting: &crate::tui_dialogs::Setting,
+        value: crate::tui_dialogs::SettingValue) -> crate::json::Json {
+    save_setting_result(path, config, setting, value).0
+}
 
-pub fn find_setting<T0>(id: T0) {
-  crate::list::find_opt
-    (|setting| crate::tui_dialogs::setting_id(setting) = id)
-    crate::tui_dialogs::settings
+pub fn find_setting(id: &str) -> Option<crate::tui_dialogs::Setting> {
+    crate::tui_dialogs::settings().into_iter()
+        .find(|setting| crate::tui_dialogs::setting_id(setting) == id)
+}
 
 // --- MCP toggle decision (dialog-mcp toggle()) ---
-}
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum McpToggle {
     Mcp_connect(String),
     Mcp_disconnect(String),
-    Mcp_sign_in(String),
-    Mcp_busy,
+    Mcp_sign_in(String), // integrationID
+    Mcp_busy, // already loading or pending: toggle is a no-op
     Mcp_unknown,
 }
 
-
-pub fn mcp_toggle<T0, T2>(loading: T0, servers: Vec<crate::tui_dialogs::McpServer>, name: T2) {
-  if crate::list::mem(name, loading) { Mcp_busy
-  } else {
-    match crate::list::find_opt((|s| s.crate::tui_dialogs::name = name), servers) {
-    None => Mcp_unknown,
-    Some(server) => (
-        match (server.status, server.integration_id) {
-        "pending", _ => Mcp_busy,
-        "needs_auth", Some(integration) => Mcp_sign_in integration,
-        "connected", _ => Mcp_disconnect name,
-        _ => Mcp_connect name)
+pub fn mcp_toggle(loading: Vec<String>,
+        servers: Vec<crate::tui_dialogs::McpServer>, name: &str)
+        -> McpToggle {
+    if loading.iter().any(|n| n == name) { return McpToggle::Mcp_busy; }
+    match servers.iter().find(|s| s.name == name) {
+        None => McpToggle::Mcp_unknown,
+        Some(server) => match (server.status.as_str(),
+                &server.integration_id) {
+            ("pending", _) => McpToggle::Mcp_busy,
+            ("needs_auth", Some(integration)) =>
+                McpToggle::Mcp_sign_in(integration.clone()),
+            ("connected", _) =>
+                McpToggle::Mcp_disconnect(name.to_string()),
+            _ => McpToggle::Mcp_connect(name.to_string()),
+        },
+    }
+}
 
 // After a toggle call settles the loading mark clears; the
-// mcp.status.changed event refreshes the list_ itself.
-        },
-}}
-
-
-}
-pub fn mcp_settle<T0, T1>(loading: T0, name: T1) {
- crate::list::filter((|n| n != name), loading)
+// mcp.status.changed event refreshes the list itself.
+pub fn mcp_settle(loading: Vec<String>, name: &str) -> Vec<String> {
+    loading.into_iter().filter(|n| n != name).collect()
 }
 
-
-pub fn mcp_error_detail(server: crate::tui_dialogs::McpServer) {
-  ( "MCP server: "  /*RT-TODO concat*/ +  server.name,
-    crate::option::value(server.error) , "Unknown MCP connection error",
-    "Status: "  /*RT-TODO concat*/ +  server.status  /*RT-TODO concat*/ +  "\nConfiguration: mcp.servers."  /*RT-TODO concat*/ +  server.name
-     /*RT-TODO concat*/ + 
-    match server.integration_id {
-    Some(integration) => "\nIntegration: "  /*RT-TODO concat*/ +  integration,
-    None => "" )
+pub fn mcp_error_detail(server: &crate::tui_dialogs::McpServer)
+        -> (String, String, String) {
+    ("MCP server: ".to_string() + &server.name,
+        server.error.clone()
+            .unwrap_or_else(|| "Unknown MCP connection error".to_string()),
+        "Status: ".to_string() + &server.status
+            + "\nConfiguration: mcp.servers." + &server.name
+            + &match &server.integration_id {
+                Some(integration) =>
+                    "\nIntegration: ".to_string() + integration,
+                None => String::new(),
+            })
+}
 
 // --- Debug clipboard ---
 
 // OSC 52 clipboard write, the terminal-native path opentui uses;
 // external tools are the fallback when the terminal is unknown.
-}}
-
-
-pub fn base64<T0>(alphabet_input: T0) {
-  let alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  ;
-  let len = crate::string::length(alphabet_input) ;
-  let buffer = crate::buffer::create(((len + 2) / 3 * 4)) ;
-  let /*RT-TODO rec*/ go i =
-    if i < len { {
-      let a = crate::char::code(alphabet_input).[i] ;
-      let b = if i + 1 < len { crate::char::code(alphabet_input).[i + 1] } else { 0 ;
-      let c = if i + 2 < len { crate::char::code(alphabet_input).[i + 2] } else { 0 ;
-      crate::buffer::add_char(buffer, alphabet).[a >> 2];
-      crate::buffer::add_char(buffer, alphabet).[((a & 3) << 4) | (b >> 4)];
-      crate::buffer::add_char(buffer)
-        (if i + 1 < len { alphabet.[((b & 15) << 2) | (c >> 6)]
-         } else { '=');
-      crate::buffer::add_char(buffer)
-        (if i + 2 < len { alphabet.[c & 63] } else { '=');
-      go (i + 3)
+pub fn base64(alphabet_input: &str) -> String {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ\
+        abcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = alphabet_input.as_bytes();
+    let len = bytes.len() as i64;
+    let mut buffer = String::new();
+    let mut i = 0;
+    while i < len {
+        let a = bytes[i as usize] as i64;
+        let b = if i + 1 < len { bytes[(i + 1) as usize] as i64 }
+            else { 0 };
+        let c = if i + 2 < len { bytes[(i + 2) as usize] as i64 }
+            else { 0 };
+        buffer.push(alphabet[(a >> 2) as usize] as char);
+        buffer.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+        buffer.push(if i + 1 < len {
+            alphabet[(((b & 15) << 2) | (c >> 6)) as usize] as char
+        } else { '=' });
+        buffer.push(if i + 2 < len {
+            alphabet[(c & 63) as usize] as char
+        } else { '=' });
+        i += 3;
     }
-  ;
-  go 0;
-  crate::buffer::contents(buffer)
+    buffer
 }
 
-
-}}}}}
-pub fn osc52<T0>(text: T0) {
- "\027]52;c;"  /*RT-TODO concat*/ +  base64 text  /*RT-TODO concat*/ +  "\007"
+pub fn osc52(text: &str) -> String {
+    "\u{1b}]52;c;".to_string() + &base64(text) + "\u{7}"
+}
 
 // Inside tmux/screen the sequence can ride the DCS passthrough
 // to the outer terminal (the one owning the clipboard).
+pub fn osc52_wrapped(env: &dyn Fn(&str) -> Option<String>, text: &str)
+        -> String {
+    let seq = osc52(text);
+    if env("TMUX").is_some() {
+        "\u{1b}Ptmux;\u{1b}".to_string() + &seq + "\u{1b}\\"
+    } else if env("STY").is_some() {
+        "\u{1b}P".to_string() + &seq + "\u{1b}\\"
+    } else { seq }
 }
-
-
-pub fn osc52_wrapped<T0, T1>(env: T0, text: T1) {
-  let seq = osc52 text ;
-  if env "TMUX" != None {
-    "\027Ptmux;\027"  /*RT-TODO concat*/ +  seq  /*RT-TODO concat*/ +  "\027\\"
-  } else { if env "STY" != None { "\027P"  /*RT-TODO concat*/ +  seq  /*RT-TODO concat*/ +  "\027\\"
-  } else { seq
 
 // Every terminal route at once (same payload, idempotent):
 // Google Cloud Shell runs the shell inside tmux, where the DCS
@@ -951,19 +953,10 @@ pub fn osc52_wrapped<T0, T1>(env: T0, text: T1) {
 // through tmux itself (load-buffer -w), which makes the tmux
 // server emit OSC 52 to the attached client under stock
 // defaults. Whichever route the setup honors lands the copy.
-}
-
-
-}}
-pub fn osc52_sequences<T0, T1>(env: T0, text: T1) {
-  let seq = osc52 text ;
-  if env "TMUX" != None || env "STY" != None {
-    seq  /*RT-TODO concat*/ +  osc52_wrapped env text
-  } else { seq
-
-// clip.exe decodes stdin in the console ANSI/OEM codepage unless
-// a UTF-16LE BOM says otherwise; raw UTF-8 Chinese pastes as
-// mojibake on WSL. Encode UTF-8 input as UTF-16LE with BOM.
-}
-
+pub fn osc52_sequences(env: &dyn Fn(&str) -> Option<String>, text: &str)
+        -> String {
+    let seq = osc52(text);
+    if env("TMUX").is_some() || env("STY").is_some() {
+        seq + &osc52_wrapped(env, text)
+    } else { seq }
 }

@@ -13,20 +13,8 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p43_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
-match () {
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
+pub fn p43_fragment(now: f64, hover: bool, state: super::State, event: crate::tui_app::notty::Event, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
+if plugin_command_for_key(state, event).is_some() { match plugin_command_for_key(state, event) { // stitch: global key chain continued from p42
                              Some(command) => dispatch_command(state, command.id),
                              None => (state, Continue),
                              }
@@ -48,7 +36,7 @@ match () {
                              dispatch_command(state, "session.first".to_string())
                              } else if bound(state, "session.last".to_string(), event) {
                              dispatch_command(state, "session.last".to_string())
-                             } else if plugin_command_for_key(state, event) != None {
+                             } else if plugin_command_for_key(state, event).is_some() {
                              match plugin_command_for_key(state, event) {
                              Some(command) => dispatch_command(state, command.id),
                              None => (state, Continue),
@@ -72,9 +60,9 @@ match () {
                              let app = state.live.app;
                              (
                              State {
-                             live: Live {
-                             app: App {
-                             leader: crate::tui_dialog::Leader_pending(
+                             live: crate::tui_live::State {
+                             app: crate::tui_notty::App {
+                             leader: crate::tui_dialog::LeaderState::Leader_pending(
                              now
                              + (state.screens.leader_timeout_ms) as f64
                              / 1000.0,
@@ -189,12 +177,12 @@ match () {
                              "escape".to_string(),
                              )
                              && state.input.autocomplete.is_none()
-                             && state.input.mode == crate::tui_input::Normal
+                             && state.input.mode == crate::tui_input::Mode::Normal
 /* routes/session/index.tsx: the sidebar
                     esc/ctrl+c layer is priority 10, above the
                     prompt interrupt bindings -- esc closes an
                     open sidebar overlay before arming */
-                             && !(((event == super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new())) || (match event { super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })) && layout(state).sidebar_overlay))
+                             && !(((event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new())) || (match event { crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })) && layout(state).sidebar_overlay))
                              && is_running(state)
                              || crate::session_claim::foreign_active(
                              crate::session::id(tui(state).session),
@@ -270,7 +258,7 @@ match () {
                              crate::session::id(tui(state).session),
                              )
                              })) {
-                             Ok(__v) => __v,
+                             crate::fs_util::Outcome::Ok(__v) => __v,
                              Err(_) => { /* OCaml handler: _ */
                              None
                              }
@@ -299,7 +287,7 @@ match () {
                              show_toast(
                              state,
                              crate::tui_screens::toast_make(
-                             /*variant=*/ crate::tui_screens::Toast_info,
+                             /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                              /*duration_ms=*/ 5000,
                              match
                              crate::session_claim::owner_pid(
@@ -322,9 +310,9 @@ match () {
                              }
                              }
                              } else if 
-                             event == super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new()))
+                             event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new()))
                              || match event {
-                             super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => {
+                             crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'c' | b'C'), mods)) => {
                              crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl)
                              }
                              _ => false,
@@ -372,7 +360,7 @@ match () {
                              } else if 
                              bound(state, "app.exit".to_string(), event)
                              && state.input.text == "".to_string()
-                             && state.input.mode == crate::tui_input::Normal
+                             && state.input.mode == crate::tui_input::Mode::Normal
                               {
                              (state, Exit)
                              } else if bound(state, "prompt.stash".to_string(), event) {
@@ -416,16 +404,6 @@ match () {
                              ),
                              )
                              }
-                             }
-                             }
-                             }
-                         }
-                     }
-                 }
-             }
-         }
-     }
- }
 }
 
 /* Drain the tui.* mailbox (schema/tui-event.ts handlers):
@@ -433,20 +411,20 @@ events for another location (or none) are dropped, the rest
 land in publish order. Returns the actions the wiring loop
 must execute (submit/interrupt/activate/plugin command...),
 Continue filtered out. */
-pub fn apply_tui_events(state: State) {
+pub fn apply_tui_events(state: State) -> (State, Vec<super::Action>) {
  let directory = tui(state).directory;
  let apply_one = |(state, actions), (event_directory, event)| {
      if event_directory != Some(directory) {
          (state, actions)
      } else {
          match event {
-             Tui_prompt_append(text) => {
+             super::TuiEvent::Tui_prompt_append(text) => {
 /* component/prompt/index.tsx: insertText at the
           cursor (replacing any selection), then
           gotoBufferEnd. The prompt stays mounted under a
           dialog, so the append lands either way. */
                  let input = crate::tui_input::insert_text(state.input, text);
-                 let input = Input { cursor: (input.text).len() as i64, anchor: None, ..input.clone() };
+                 let input = crate::tui_input::State { cursor: (input.text).len() as i64, anchor: None, ..input.clone() };
                  (sync_input(State { input, ..state }), actions)
              }
              Tui_toast_show { title, message, variant, duration_ms, .. } => {
@@ -463,7 +441,7 @@ pub fn apply_tui_events(state: State) {
                      actions,
                  )
              }
-             Tui_session_select(session_id) => {
+             super::TuiEvent::Tui_session_select(session_id) => {
 /* app.tsx route.navigate to the session route */
                  if session_id == crate::session::id(tui(state).session) {
                      (state, actions)
@@ -471,7 +449,7 @@ pub fn apply_tui_events(state: State) {
                      (state, [actions, vec![Activate_session(session_id)]].concat())
                  }
              }
-             Tui_command_execute(command) => {
+             super::TuiEvent::Tui_command_execute(command) => {
 /* app.tsx keymap.dispatch(command). prompt.clear /
           prompt.submit / session.interrupt are prompt-layer
           commands (component/prompt/index.tsx) with no
@@ -503,7 +481,7 @@ pub fn apply_tui_events(state: State) {
                           {
                              (state, actions)
                          } else {
-                             let (state, action) = step_term_event(now, false, state, super::TermEvent::Key((crate::tui_app::notty::Key::Enter, Vec::new())));
+                             let (state, action) = step_term_event(now, false, state, crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Enter, Vec::new())));
                              (
                              state,
                              if action == Continue {
@@ -527,7 +505,7 @@ pub fn apply_tui_events(state: State) {
                           {
                              (state, actions)
                          } else {
-                             let (state, action) = step_term_event(now, false, state, super::TermEvent::Key((crate::tui_app::notty::Key::Escape, Vec::new())));
+                             let (state, action) = step_term_event(now, false, state, crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Escape, Vec::new())));
                              (
                              state,
                              if action == Continue {
@@ -554,7 +532,7 @@ pub fn apply_tui_events(state: State) {
 }
 
 /* --- rendering --- */
-pub fn connect_view_image<Tg0>(state: State, view: Tg0) {
+pub fn connect_view_image(state: State, view: super::ConnectView) -> crate::tui_pixel::notty_image::Image {
  let width = width(state);
  let height = height(state);
  let theme = tui(state).theme;
@@ -571,7 +549,7 @@ pub fn connect_view_image<Tg0>(state: State, view: Tg0) {
              dialog: None,
              panel: None,
              connect_view: None,
-             toast_queue: crate::tui_screens::toast_empty,
+             toast_queue: crate::tui_screens::toast_empty(),
              ..state
          },
      ),
@@ -800,7 +778,7 @@ pub fn connect_view_image<Tg0>(state: State, view: Tg0) {
 /* view.rs image_body picture: the working-tree image in its
 card slot (halfblock cells; the text frame keeps the slot
 rows blank) */
-pub fn diff_image_overlay(state: State, base: crate::tui_pixel::Image) {
+pub fn diff_image_overlay(state: State, base: crate::tui_pixel::notty_image::Image) -> crate::tui_pixel::notty_image::Image {
  if !(diff_panel_open(state)) || state.diff_help {
      base
  } else {
@@ -833,7 +811,7 @@ pub fn diff_image_overlay(state: State, base: crate::tui_pixel::Image) {
                          && match
                              (state.diff_previews).iter().find(|(__k, _)| *__k == (file.file)).map(|(_, __v)| __v.clone())
                          {
-                             Some(crate::tui_feature::Diff_preview_ready(_)) => true,
+                             Some(crate::tui_feature::DiffPreview::Diff_preview_ready(_)) => true,
                              _ => false,
                          }
                   => {
@@ -875,7 +853,7 @@ pub fn diff_image_overlay(state: State, base: crate::tui_pixel::Image) {
  }
 }
 
-pub fn draft_strip_overlay(state: State, base: crate::tui_pixel::Image) {
+pub fn draft_strip_overlay(state: State, base: crate::tui_pixel::notty_image::Image) -> crate::tui_pixel::notty_image::Image {
  match draft_strip_geometry(state) {
      None => base,
      Some((x0, y0, strip)) => {
@@ -928,7 +906,7 @@ pub fn draft_strip_overlay(state: State, base: crate::tui_pixel::Image) {
  }
 }
 
-pub fn image_of_state(state: State) {
+pub fn image_of_state(state: State) -> crate::tui_pixel::notty_image::Image {
  let width = width(state);
  let height = height(state);
  let theme = tui(state).theme;
@@ -953,7 +931,7 @@ pub fn image_of_state(state: State) {
      dim_base_lines(
          State {
              panel: (if diff_docked_at(/*width=*/ width, state) { state.panel } else { None }),
-             toast_queue: crate::tui_screens::toast_empty,
+             toast_queue: crate::tui_screens::toast_empty(),
              ..state
          },
      )
@@ -983,7 +961,6 @@ pub fn image_of_state(state: State) {
                      state.screens.update_state,
                  )
              }
-}
 }
 }
 }

@@ -26,6 +26,7 @@ use crate::json::Json;
 use crate::pty;
 use crate::websocket::{self, Frame, Opcode, Parser};
 
+#[derive(Drop)]
 pub struct ConnInner {
     pub fd: TcpStream,
     pub parser: Parser,
@@ -33,9 +34,9 @@ pub struct ConnInner {
     pub out_offset: i64,
     pub closed: bool,
     pub close_queued: bool,
-    pub detach: Box<dyn FnMut()>,
-    pub on_message: Box<dyn FnMut(String)>,
-    pub tick: Box<dyn FnMut()>,
+    pub detach: Box<dyn FnMut() + Drop>,
+    pub on_message: Box<dyn FnMut(String) + Drop>,
+    pub tick: Box<dyn FnMut() + Drop>,
     pub keepalive: Option<(String, f64)>,
     pub last_write: f64,
     pub fragment_opcode: Option<Opcode>,
@@ -43,16 +44,16 @@ pub struct ConnInner {
     // Binary-socket consumers (browser stream tunnel) distinguish
     // text/binary and observe close/pong; [None] keeps the terminal
     // behavior of [on_message] for both.
-    pub on_binary: Option<Box<dyn FnMut(String)>>,
-    pub on_text: Option<Box<dyn FnMut(String)>>,
-    pub on_close: Option<Box<dyn FnMut(i64, String)>>,
-    pub on_pong: Option<Box<dyn FnMut()>>,
+    pub on_binary: Option<Box<dyn FnMut(String) + Drop>>,
+    pub on_text: Option<Box<dyn FnMut(String) + Drop>>,
+    pub on_close: Option<Box<dyn FnMut(i64, String) + Drop>>,
+    pub on_pong: Option<Box<dyn FnMut() + Drop>>,
     pub close_notified: bool,
 }
 
 // Shared handle: OCaml records are heap references and the connect
 // handlers close over the connection before it exists (conn_ref).
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Connection(pub Rc<RefCell<ConnInner>>);
 
 fn gettimeofday() -> f64 {
@@ -90,9 +91,9 @@ pub fn queue_close(conn: &Connection, code: i64, reason: &str) {
 
 pub fn make(
     fd: TcpStream,
-    detach: Box<dyn FnMut()>,
-    on_message: Box<dyn FnMut(String)>,
-    tick: Box<dyn FnMut()>,
+    detach: Box<dyn FnMut() + Drop>,
+    on_message: Box<dyn FnMut(String) + Drop>,
+    tick: Box<dyn FnMut() + Drop>,
     keepalive: Option<(String, f64)>,
 ) -> Connection {
     // Unix.set_nonblock fd
@@ -136,16 +137,16 @@ pub fn buffered_amount(conn: &Connection) -> i64 {
     c.out.len() as i64 - c.out_offset
 }
 
-pub fn set_on_binary(conn: &Connection, handler: Box<dyn FnMut(String)>) {
+pub fn set_on_binary(conn: &Connection, handler: Box<dyn FnMut(String) + Drop>) {
     conn.0.borrow_mut().on_binary = Some(handler);
 }
-pub fn set_on_text(conn: &Connection, handler: Box<dyn FnMut(String)>) {
+pub fn set_on_text(conn: &Connection, handler: Box<dyn FnMut(String) + Drop>) {
     conn.0.borrow_mut().on_text = Some(handler);
 }
-pub fn set_on_close(conn: &Connection, handler: Box<dyn FnMut(i64, String)>) {
+pub fn set_on_close(conn: &Connection, handler: Box<dyn FnMut(i64, String) + Drop>) {
     conn.0.borrow_mut().on_close = Some(handler);
 }
-pub fn set_on_pong(conn: &Connection, handler: Box<dyn FnMut()>) {
+pub fn set_on_pong(conn: &Connection, handler: Box<dyn FnMut() + Drop>) {
     conn.0.borrow_mut().on_pong = Some(handler);
 }
 
@@ -334,7 +335,7 @@ pub fn readable(conn: &Connection) {
                         handle_frame(conn, frame);
                     }
                 }
-                websocket::FeedResult::ProtocolError(_) => {
+                websocket::FeedResult::Protocol_error(_) => {
                     queue_close(conn, 1002, "")
                 }
             }
@@ -481,9 +482,9 @@ pub fn empty_response(status: i64) -> Response {
 // replay meta see the same frame shape throughout.
 //
 // RT-TODO: registry/tickets concrete types come from crate::pty.
-pub fn connect_pty<R, T>(
-    registry: &Rc<R>,
-    tickets: &T,
+pub fn connect_pty(
+    registry: &Rc<RefCell<pty::Registry>>,
+    tickets: &mut pty::ticket::T,
     password: Option<&str>,
     directory: &str,
     request: &Request,
@@ -496,7 +497,7 @@ pub fn connect_pty<R, T>(
     let ticket = single_query_param(request, "ticket");
     let ticket_ok = match &ticket {
         Some(ticket) => {
-            pty::ticket::consume(tickets, &pty::ticket::scope(Some(directory), pty_id), ticket)
+            pty::ticket::consume(tickets, &pty::ticket::scope(Some(directory.to_string()), None, pty_id), ticket)
         }
         None => false,
     };
@@ -506,7 +507,7 @@ pub fn connect_pty<R, T>(
     if ticket.is_none() && !http_server::authorized(password, request) {
         return Err(http_server::unauthorized(request));
     }
-    if pty::get(registry, pty_id).is_none() {
+    if pty::get(&mut registry.borrow_mut(), pty_id).is_none() {
         return Err(empty_response(404));
     }
     let key = match http_server::header(request, "sec-websocket-key") {
@@ -519,7 +520,7 @@ pub fn connect_pty<R, T>(
     let attachment_ref: Rc<RefCell<Option<Rc<pty::Attachment>>>> =
         Rc::new(RefCell::new(None));
     let conn_ref: Rc<RefCell<Option<Connection>>> = Rc::new(RefCell::new(None));
-    let enqueue: Rc<dyn Fn(String)> = {
+    let enqueue: Rc<dyn Fn(String) + Drop> = {
         let outbox = outbox.clone();
         let conn_ref = conn_ref.clone();
         Rc::new(move |frame: String| match &*conn_ref.borrow() {
@@ -531,11 +532,11 @@ pub fn connect_pty<R, T>(
         let enqueue_data = enqueue.clone();
         let conn_ref_end = conn_ref.clone();
         pty::attach(
-            registry,
+            &mut registry.borrow_mut(),
             pty_id,
             cursor,
-            Box::new(move |chunk: String, end_cursor: i64| {
-                enqueue_data(websocket::binary_frame(&chunk));
+            Box::new(move |chunk: &str, end_cursor: i64| {
+                enqueue_data(websocket::binary_frame(chunk));
                 enqueue_data(websocket::binary_frame(&pty::meta_frame(end_cursor)));
             }),
             Box::new(move |_| {
@@ -544,8 +545,9 @@ pub fn connect_pty<R, T>(
                 }
             }),
         )
+        .map(Rc::new)
     };
-    let detach: Box<dyn FnMut()> = match &attachment {
+    let detach: Box<dyn FnMut() + Drop> = match &attachment {
         Ok(att) => {
             *attachment_ref.borrow_mut() = Some(att.clone());
             enqueue(websocket::binary_frame(&pty::meta_frame(att.replay_start)));
@@ -559,7 +561,7 @@ pub fn connect_pty<R, T>(
             let att2 = att.clone();
             Box::new(move || (att2.detach)())
         }
-        Err(pty::AttachError::NotFound) => {
+        Err(pty::AttachError::Not_found) => {
             enqueue(websocket::close_frame("session not found", 4404));
             Box::new(|| {})
         }
@@ -568,18 +570,18 @@ pub fn connect_pty<R, T>(
             Box::new(|| {})
         }
     };
-    let on_message: Box<dyn FnMut(String)> = {
+    let on_message: Box<dyn FnMut(String) + Drop> = {
         let attachment_ref = attachment_ref.clone();
         Box::new(move |message: String| {
             let att = attachment_ref.borrow().clone();
             if let (Some(att), Some(data)) = (att, pty::decode_input(&message)) {
-                (att.write)(data);
+                (att.write)(&data);
             }
         })
     };
-    let tick_fn: Box<dyn FnMut()> = {
+    let tick_fn: Box<dyn FnMut() + Drop> = {
         let registry = registry.clone();
-        Box::new(move || pty::poll(&registry))
+        Box::new(move || pty::poll(&mut registry.borrow_mut()))
     };
     let conn = make(fd, detach, on_message, tick_fn, None);
     *conn_ref.borrow_mut() = Some(conn.clone());
@@ -602,7 +604,7 @@ pub fn persistent_event_frame(event: &pty::persistent::Event) -> String {
             rows,
             generation,
             checkpoint,
-        } => websocket::text_frame(&Json::Object(vec![
+        } => websocket::text_frame(&crate::json::to_string(&Json::Object(vec![
             ("type".to_string(), Json::String("resized".to_string())),
             ("cols".to_string(), Json::Number(cols.to_string())),
             ("rows".to_string(), Json::Number(rows.to_string())),
@@ -614,8 +616,7 @@ pub fn persistent_event_frame(event: &pty::persistent::Event) -> String {
                 "checkpoint".to_string(),
                 Json::String(websocket::base64_encode(checkpoint)),
             ),
-        ])
-        .to_string()),
+        ]))),
         Event::Exited {
             exit_code,
             final_offset,
@@ -630,12 +631,12 @@ pub fn persistent_event_frame(event: &pty::persistent::Event) -> String {
             if let Some(code) = exit_code {
                 fields.push(("exitCode".to_string(), Json::Number(code.to_string())));
             }
-            websocket::text_frame(&Json::Object(fields).to_string())
+            websocket::text_frame(&crate::json::to_string(&Json::Object(fields)))
         }
-        Event::ControllerChanged {
+        Event::Controller_changed {
             attachment_id,
             generation,
-        } => websocket::text_frame(&Json::Object(vec![
+        } => websocket::text_frame(&crate::json::to_string(&Json::Object(vec![
             (
                 "type".to_string(),
                 Json::String("controller_changed".to_string()),
@@ -651,17 +652,15 @@ pub fn persistent_event_frame(event: &pty::persistent::Event) -> String {
                 "generation".to_string(),
                 Json::Number(generation.to_string()),
             ),
-        ])
-        .to_string()),
-        Event::TitleChanged(title) => websocket::text_frame(&Json::Object(vec![
+        ]))),
+        Event::Title_changed(title) => websocket::text_frame(&crate::json::to_string(&Json::Object(vec![
             (
                 "type".to_string(),
                 Json::String("title_changed".to_string()),
             ),
             ("title".to_string(), Json::String(title.clone())),
-        ])
-        .to_string()),
-        Event::ForegroundChanged(process) => websocket::text_frame(&Json::Object(vec![
+        ]))),
+        Event::Foreground_changed(process) => websocket::text_frame(&crate::json::to_string(&Json::Object(vec![
             (
                 "type".to_string(),
                 Json::String("foreground_process_changed".to_string()),
@@ -673,8 +672,7 @@ pub fn persistent_event_frame(event: &pty::persistent::Event) -> String {
                     None => Json::Null,
                 },
             ),
-        ])
-        .to_string()),
+        ]))),
     }
 }
 
@@ -682,9 +680,9 @@ pub fn persistent_event_frame(event: &pty::persistent::Event) -> String {
 // role / takeover / attachment_id / input_protocol query, attached
 // + replay + replay_complete frames, framed input (type byte +
 // big-endian cols/rows) when input_protocol=1, 20s keepalive.
-pub fn connect_persistent<R, T>(
-    registry: &Rc<R>,
-    tickets: &T,
+pub fn connect_persistent(
+    registry: &Rc<RefCell<pty::persistent::Registry>>,
+    tickets: &mut pty::ticket::T,
     password: Option<&str>,
     request: &Request,
     pty_id: &str,
@@ -696,7 +694,7 @@ pub fn connect_persistent<R, T>(
     let ticket = single_query_param(request, "ticket");
     let ticket_ok = match &ticket {
         Some(ticket) => {
-            pty::ticket::consume(tickets, &pty::ticket::scope(None, pty_id), ticket)
+            pty::ticket::consume(tickets, &pty::ticket::scope(None, None, pty_id), ticket)
         }
         None => false,
     };
@@ -706,7 +704,7 @@ pub fn connect_persistent<R, T>(
     if ticket.is_none() && !http_server::authorized(password, request) {
         return Err(http_server::unauthorized(request));
     }
-    if pty::persistent::get(registry, pty_id).is_none() {
+    if pty::persistent::get(&mut registry.borrow_mut(), pty_id).is_none() {
         return Err(empty_response(400));
     }
     let cursor = match persistent_cursor(request) {
@@ -730,7 +728,7 @@ pub fn connect_persistent<R, T>(
     http_server::write_all(&fd, &websocket::handshake_response(&key));
     let outbox: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let conn_ref: Rc<RefCell<Option<Connection>>> = Rc::new(RefCell::new(None));
-    let enqueue: Rc<dyn Fn(String)> = {
+    let enqueue: Rc<dyn Fn(String) + Drop> = {
         let outbox = outbox.clone();
         let conn_ref = conn_ref.clone();
         Rc::new(move |frame: String| match &*conn_ref.borrow() {
@@ -742,14 +740,14 @@ pub fn connect_persistent<R, T>(
         let enqueue_event = enqueue.clone();
         let conn_ref_end = conn_ref.clone();
         pty::persistent::attach(
-            registry,
+            &mut registry.borrow_mut(),
             pty_id,
-            cursor,
+            Some(cursor),
             &attachment_id,
             role,
             takeover,
-            Box::new(move |event| {
-                enqueue_event(persistent_event_frame(&event));
+            Box::new(move |event: &pty::persistent::Event| {
+                enqueue_event(persistent_event_frame(event));
             }),
             Box::new(move || {
                 if let Some(conn) = &*conn_ref_end.borrow() {
@@ -757,24 +755,25 @@ pub fn connect_persistent<R, T>(
                 }
             }),
         )
+        .map(Rc::new)
     };
     let size_of = |info: &Json| -> (i64, i64) {
-        match info.find("size") {
+        match crate::json::find("size", info) {
             Some(size) => (
-                size.find("cols")
-                    .and_then(|v| v.as_int())
+                crate::json::find("cols", size)
+                    .and_then(|v| crate::json::as_int(v))
                     .unwrap_or(80),
-                size.find("rows")
-                    .and_then(|v| v.as_int())
+                crate::json::find("rows", size)
+                    .and_then(|v| crate::json::as_int(v))
                     .unwrap_or(24),
             ),
             None => (80, 24),
         }
     };
-    let (detach, on_message): (Box<dyn FnMut()>, Box<dyn FnMut(String)>) =
+    let (detach, on_message): (Box<dyn FnMut() + Drop>, Box<dyn FnMut(String) + Drop>) =
         match &attachment {
             Ok(att) => {
-                enqueue(websocket::text_frame(&Json::Object(vec![
+                enqueue(websocket::text_frame(&crate::json::to_string(&Json::Object(vec![
                     ("type".to_string(), Json::String("attached".to_string())),
                     (
                         "attachmentID".to_string(),
@@ -787,7 +786,7 @@ pub fn connect_persistent<R, T>(
                     ("info".to_string(), att.info.clone()),
                     (
                         "role".to_string(),
-                        Json::String(pty::persistent::role_string(&att.role)),
+                        Json::String(pty::persistent::role_string(&att.role).to_string()),
                     ),
                     (
                         "generation".to_string(),
@@ -814,12 +813,11 @@ pub fn connect_persistent<R, T>(
                             ),
                         ]),
                     ),
-                ])
-                .to_string()));
+                ]))));
                 if !att.replay_data.is_empty() {
                     enqueue(websocket::binary_frame(&att.replay_data));
                 }
-                enqueue(websocket::text_frame(&Json::Object(vec![
+                enqueue(websocket::text_frame(&crate::json::to_string(&Json::Object(vec![
                     (
                         "type".to_string(),
                         Json::String("replay_complete".to_string()),
@@ -828,25 +826,24 @@ pub fn connect_persistent<R, T>(
                         "endOffset".to_string(),
                         Json::Number(att.replay_end.to_string()),
                     ),
-                ])
-                .to_string()));
+                ]))));
                 let (cols, rows) = size_of(&att.info);
-                let detach: Box<dyn FnMut()> = {
+                let detach: Box<dyn FnMut() + Drop> = {
                     let att2 = att.clone();
                     Box::new(move || (att2.detach)())
                 };
-                let on_message: Box<dyn FnMut(String)> = {
+                let on_message: Box<dyn FnMut(String) + Drop> = {
                     let registry = registry.clone();
                     let pty_id = pty_id.to_string();
                     let attachment_id = attachment_id.clone();
                     Box::new(move |message: String| {
                         if !framed_input {
                             let _ = pty::persistent::input(
-                                &registry,
+                                &mut registry.borrow_mut(),
                                 &pty_id,
-                                &attachment_id,
-                                cols,
-                                rows,
+                                Some(&attachment_id),
+                                Some(cols),
+                                Some(rows),
                                 &message,
                             );
                         } else if message.len() >= 5 {
@@ -857,7 +854,7 @@ pub fn connect_persistent<R, T>(
                             if (type_ == 0 || type_ == 1) && cols > 0 && rows > 0 {
                                 if type_ == 0 {
                                     let _ = pty::persistent::control(
-                                        &registry,
+                                        &mut registry.borrow_mut(),
                                         &pty_id,
                                         &attachment_id,
                                         cols,
@@ -865,11 +862,11 @@ pub fn connect_persistent<R, T>(
                                     );
                                 } else {
                                     let _ = pty::persistent::input(
-                                        &registry,
+                                        &mut registry.borrow_mut(),
                                         &pty_id,
-                                        &attachment_id,
-                                        cols,
-                                        rows,
+                                        Some(&attachment_id),
+                                        Some(cols),
+                                        Some(rows),
                                         &message[5..],
                                     );
                                 }
@@ -879,21 +876,21 @@ pub fn connect_persistent<R, T>(
                 };
                 (detach, on_message)
             }
-            Err(pty::persistent::AttachError::NotFound) => {
+            Err(pty::persistent::AttachError::NotFound)
+            | Err(pty::persistent::AttachError::Exited) => {
                 enqueue(websocket::close_frame("terminal unavailable", 4404));
                 (Box::new(|| {}), Box::new(|_| {}))
             }
         };
-    let tick_fn: Box<dyn FnMut()> = {
+    let tick_fn: Box<dyn FnMut() + Drop> = {
         let registry = registry.clone();
-        Box::new(move || pty::persistent::poll(&registry))
+        Box::new(move || pty::persistent::poll(&mut registry.borrow_mut()))
     };
     let keepalive = Some((
-        Json::Object(vec![(
+        crate::json::to_string(&Json::Object(vec![(
             "type".to_string(),
             Json::String("keepalive".to_string()),
-        )])
-        .to_string(),
+        )])),
         20.0,
     ));
     let conn = make(fd, detach, on_message, tick_fn, keepalive);

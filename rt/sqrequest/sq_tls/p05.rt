@@ -62,7 +62,7 @@ pub fn unix_setsockopt_float(
 
 // Unix error carried as (errno name, fn, arg), mirroring
 // Unix.Unix_error (err, fn, arg).
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct UnixError {
     pub err: String,
     pub func: String,
@@ -91,6 +91,7 @@ pub fn unix_error_message(err: &str) -> String {
 // EWOULDBLOCK where POSIX reports EINPROGRESS; both mean the
 // attempt is pending and select-for-writable decides it) /
 // Failed (Unix_error, socket already closed).
+#[derive(Drop)]
 pub enum ConnectOutcome {
     Connected,
     Pending,

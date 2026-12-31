@@ -6,361 +6,306 @@ pub type RtAny = String;
 /* --- acp --- */
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, labelled arguments, match arms/application
-pub fn acp_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string acp_help;
+pub fn acp_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(acp_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
-          parse_spec server_flags: false command: "opencode acp" value_flags: []
+          parse_spec server_flags: false command: "opencode acp" value_flags: vec![]
             bool_flags: [ "--login" ] args
-        with
-        | Error message -> error_exit acp_help message
-        | Ok parsed ->
+        {
+         }  }  Err(message) => ( error_exit(acp_help(), message)
+        ),  Ok(parsed) => (
             /* handlers/acp.ts: OPENCODE_CLIENT=acp for provider headers */
-            rt_unix_putenv "OPENCODE_CLIENT" "acp";
-            if parsed.positionals != [] then
-              error_exit acp_help
-                (unexpected_positionals parsed.positionals)
-            else if has_bool parsed "--login" then auth_login_command []
-            else {
-              flush_deps_gate ();
-              let ctx = load_context () ;
+            rt_unix_putenv("OPENCODE_CLIENT", "acp");
+            if parsed.positionals != vec![] {
+              error_exit(acp_help(), (unexpected_positionals(parsed.positionals)))
+            } else { if has_bool(parsed, "--login") { auth_login_command(vec![])
+            } else { {
+              flush_deps_gate();
+              let ctx = load_context() ;
               /* The ACP server owns its session store; the turn closure
                  reads history from it once create_server returns. */
-              let acp_store = ref None ;
-              let acp_server = ref None ;
+              let acp_store = rt_ref(None) ;
+              let acp_server = rt_ref(None) ;
               /* acp/translate.ts sessionEvent fold, one translator per
                  session: root updates emit directly, child updates
                  route through emit_child_live (child.ts project). */
-              let make_translator ~cwd ~sink =
-                let assistant_id = crate::message::create_id () ;
-                let events = ref [] ;
+              let make_translator = |cwd, sink|
+                let assistant_id = crate::message::create_id() ;
+                let events = rt_ref(vec![]) ;
                 let emit = sink ;
-                    let tools = rt_hashtbl_create 8 ;
-                    let tool_of id name =
-                      match rt_hashtbl_find_opt tools id with
-                      | Some tool -> tool
-                      | None ->
+                    let tools = rt_hashtbl_create(8) ;
+                    let tool_of = |id, name|
+                      match rt_hashtbl_find_opt(tools, id) {
+                       Some(tool) => ( tool
+                      ),  None => (
                           let tool =
-                            ( rt_option_value name default: "tool",
-                              ref (Some (crate::message::Object [])),
-                              ref None )
+                            ( rt_option_value(name, "tool"),
+                              ref (Some(crate::message::Object(vec![]))),
+                              rt_ref(None) )
                           ;
-                          rt_hashtbl_replace tools id tool;
+                          rt_hashtbl_replace(tools, id, tool);
                           tool
-                    ;
-                    let emit_event event =
-                      events = event :: *events;
-                      match event with
-                      | crate::turn::Text_delta { text; _ } ->
+                    ) } ;
+                    let emit_event = |event|
+                      events = rt_cons(event, *events);
+                      match event {
+                       crate::turn::Text_delta { text; _ } => (
                           emit
-                            ( crate_::acp::agent_message_chunk message_id: assistant_id
+                            ( crate::acp::agent_message_chunk message_id: assistant_id
                                text)
-                      | crate::turn::Reasoning_delta { text; _ } ->
+                      )  crate::turn::Reasoning_delta { text; _ } => (
                           emit
-                            ( crate_::acp::agent_thought_chunk message_id: assistant_id
+                            ( crate::acp::agent_thought_chunk message_id: assistant_id
                                ordinal: 0 text)
-                      | crate::turn::Tool_input_start { id; name; _ } ->
-                          ignore (tool_of id (Some name));
+                      )  crate::turn::Tool_input_start { id; name; _ } => (
+                          ignore (tool_of id (Some(name)));
                           emit
-                            ( crate_::acp::pending_tool_call ~cwd tool_call_id: id
-                               tool_name: name
-                               input: (Some (crate::message::Object [])))
-                      | crate::turn::Tool_call { id; name; input; _ } ->
-                          let _, input_ref, _ = tool_of id (Some name) ;
-                          input_ref = Some input;
+                            ( crate::acp::pending_tool_call(cwd, id, name, (Some(crate::message::Object(vec![])))))
+                      )  crate::turn::Tool_call { id; name; input; _ } => (
+                          let (_, input_ref, _ ) = tool_of id (Some(name)) ;
+                          input_ref = Some(input);
                           emit
-                            ( crate_::acp::running_tool_update ~cwd tool_call_id: id
-                               tool_name: name input: (Some input))
-                      | crate::turn::Tool_progress { id; metadata } -> (
-                          match rt_hashtbl_find_opt tools id with
-                          | None -> ()
-                          | Some (name, input_ref, metadata_ref) ->
-                              metadata_ref = Some metadata;
+                            ( crate::acp::running_tool_update(cwd, id, name, (Some(input))))
+                      )  crate::turn::Tool_progress { id; metadata } => ( (
+                          match rt_hashtbl_find_opt(tools, id) {
+                           None => ( ()
+                          )  Some((name, input_ref, metadata_ref)) => (
+                              metadata_ref = Some(metadata);
                               emit
-                                ( crate_::acp::running_tool_update ~cwd
-                                   tool_call_id: id tool_name: name
-                                   input: *input_ref))
-                      | crate::turn::Tool_result { id; name; result; metadata; _ } ->
-                          let tool_name, input_ref, metadata_ref =
-                            tool_of id (Some name)
+                                ( crate::acp::running_tool_update(cwd, id, name, *input_ref))) } )
+                      )  crate::turn::Tool_result { id; name; result; metadata; _ } => (
+                          let (tool_name, input_ref, metadata_ref ) =
+                            tool_of id (Some(name))
                           ;
-                          rt_hashtbl_remove tools id;
-                          let field key =
-                            match result with
-                            | crate::message::Object fields ->
-                                rt_list_assoc_opt key fields
-                            | _ -> None
-                          ;
-                          (match field "type" with
-                           | Some (crate::message::String "error") ->
+                          rt_hashtbl_remove(tools, id);
+                          let field = |key|
+                            match result {
+                            ),  crate::message::Object(fields) => (
+                                rt_list_assoc_opt(key, fields)
+                            ) ),  _ => ( None
+                          ) } ;
+                          (match field "type" {
+                            Some(crate::message::String("error")) => (
                                let error =
-                                 match field "value" with
-                                 | Some (crate::message::String message) -> message
-                                 | Some (crate::message::Object fields) -> (
-                                     match rt_list_assoc_opt "error" fields with
-                                     | Some (crate::message::Object error) -> (
+                                 match field "value" {
+                                 ),  Some(crate::message::String(message)) => ( message
+                                 ) ),  Some(crate::message::Object(fields)) => ( (
+                                     match rt_list_assoc_opt("error", fields) {
+                                      Some(crate::message::Object(error)) => ( (
                                          match
-                                           rt_list_assoc_opt "message" error
-                                         with
-                                         | Some (crate::message::String message) ->
+                                           rt_list_assoc_opt("message", error)
+                                         {
+                                          Some(crate::message::String(message)) => (
                                              message
-                                         | _ -> "")
-                                     | _ -> "")
-                                 | _ -> ""
-                               ;
+                                         ),  _ => ( "") } )
+                                     ),  _ => ( "") } )
+                                 ) ),  _ => ( ""
+                               ) } ;
                                emit
-                                 ( crate_::acp::error_tool_update ~cwd
-                                    tool_call_id: id ~tool_name
-                                    input: *input_ref
-                                    metadata: 
-                                      (match metadata with
-                                       | Some _ -> metadata
-                                       | None -> *metadata_ref)
-                                    content: [] ~error)
-                           | _ ->
+                                 ( crate::acp::error_tool_update(cwd, id, tool_name, *input_ref, (match metadata {
+                                        Some(_) => ( metadata
+                                       ),  None => ( *metadata_ref) } ), vec![], error))
+                           ),  _ => (
                                let content =
-                                 match (field "type", field "value") with
-                                 | Some (crate::message::String "text"), Some (crate::message::String text) ->
+                                 match (field "type", field "value") {
+                                 )  Some(crate::message::String("text")), Some(crate::message::String(text)) => (
                                      [ crate::message::ToolText { text } ]
-                                 | Some (crate::message::String "content"), Some (crate::message::Array items) ->
-                                     rt_list_filter_map
-                                       (function
-                                         | crate::message::Object fields -> (
+                                 ) )  Some(crate::message::String("content")), Some(crate::message::Array(items)) => (
+                                     rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::Object(fields) => ( (
                                              match
-                                               ( rt_list_assoc_opt "type" fields,
-                                                 rt_list_assoc_opt "text" fields,
-                                                 rt_list_assoc_opt "uri" fields,
-                                                 rt_list_assoc_opt "mime" fields )
-                                             with
-                                             | Some (crate::message::String "text"), Some (crate::message::String text), _, _ ->
-                                                 Some (crate::message::ToolText { text })
-                                             | Some (crate::message::String "file"), _, Some (crate::message::String uri), Some (crate::message::String mime) ->
-                                                 Some
-                                                   (crate::message::ToolFile
-                                                      { uri; mime; name = None })
-                                             | _ -> None)
-                                         | _ -> None)
-                                       items
-                                 | _, Some value ->
-                                     [
+                                               ( rt_list_assoc_opt("type", fields),
+                                                 rt_list_assoc_opt("text", fields),
+                                                 rt_list_assoc_opt("uri", fields),
+                                                 rt_list_assoc_opt("mime", fields) )
+                                             {
+                                              Some(crate::message::String("text")), Some(crate::message::String(text)), _, _ => (
+                                                 Some(crate::message::ToolText { text })
+                                             )  Some(crate::message::String("file")), _, Some(crate::message::String(uri)), Some(crate::message::String(mime)) => (
+                                                 Some((crate::message::ToolFile
+                                                      { uri; mime; name = None }))
+                                             ),  _ => ( None) } )
+                                         ),  _ => ( None) } ), items)
+                                 ) ),  _, Some(value) => (
+                                     vec![
                                        crate::message::ToolText
                                          {
                                            text =
-                                             crate::json::to_string
-                                               ( crate_::acp::json_of_message value);
-                                         };
+                                             crate::json::to_string(( crate::acp::json_of_message(value)));
+                                         }
                                      ]
-                                 | _ -> []
-                               ;
+                                 ) ),  _ => ( vec![]
+                               ) } ;
                                emit
-                                 ( crate_::acp::with_completed_diffs ~cwd
-                                    {
+                                 ( crate::acp::with_completed_diffs(cwd, {
                                       crate::acp::tool_name;
                                       input = *input_ref;
                                       metadata;
-                                    }
-                                    ( crate_::acp::completed_tool_update ~cwd
-                                       tool_call_id: id ~tool_name
-                                       input: *input_ref ~metadata ~content)))
-                      | _ -> ()
-                    ;
+                                    }, ( crate::acp::completed_tool_update(cwd, id, tool_name, *input_ref, metadata, content))))) } )
+                      ),  _ => ( ()
+                    ) } ;
                     (events, emit_event)
               ;
               /* acp/permission.ts: ask the client via
                  session/request_permission; no channel or a failed
                  round trip rejects. Shared by the prompt turn and
                  background/woken turns. */
-              let acp_ask request =
-                match *acp_server with
-                | None ->
-                    (crate::permission::Reject, Some crate::permission::permission_rejected_feedback)
-                | Some server -> (
+              let acp_ask = |request|
+                match *acp_server {
+                 None => (
+                    (crate::permission::Reject, Some(crate::permission::permission_rejected_feedback))
+                ),  Some(server) => ( (
                     let cwd =
                       match
-                        crate::session_store::get ctx.store request.crate::permission::session_id
-                      with
-                      | Some session -> session.crate::session::location.directory
-                      | None -> rt_sys_getcwd ()
-                    ;
+                        crate::session_store::get(ctx.store, request.session_id)
+                      {
+                       Some(session) => ( session.location.directory
+                      ),  None => ( rt_sys_getcwd()
+                    ) } ;
                     match
-                      crate::acp::request_permission server
-                        child: 
-                          (match
-                             crate::session_store::get ctx.store
-                               request.crate::permission::session_id
-                           with
-                           | Some child_session ->
-                               rt_option_map snd (acp_child_of ctx child_session)
-                           | None -> None)
-                        ~cwd request
-                    with
-                    | Ok reply -> (reply, None)
-                    | Error _ ->
+                      crate::acp::request_permission(server, (match
+                             crate::session_store::get(ctx.store, request.session_id)
+                           {
+                            Some(child_session) => (
+                               rt_option_map(snd, (acp_child_of(ctx, child_session)))
+                           )  None => ( None) } ), cwd, request)
+                    {
+                     Ok(reply) => ( (reply, None)
+                    ),  Err(_) => (
                         ( crate::permission::Reject,
-                          Some crate::permission::permission_rejected_feedback ))
-              ;
+                          Some(crate::permission::permission_rejected_feedback) )) } )
+              ) } ;
               let turn ~session_id prompt: prepared ~emit =
                 let session =
-                  rt_option_bind *acp_store (fun store ->
-                      crate::session_store::get store session_id)
+                  rt_option_bind(*acp_store, (|store|
+                      crate::session_store::get(store, session_id)))
                 ;
-                match session with
-                | None ->
-                    Error
-                      ( crate_::acp::service_failure ("Session not found: " + session_id))
-                | Some session ->
-                    let cwd = session.crate::session::location.directory ;
-                    let events, emit_event =
+                match session {
+                 None => (
+                    Err(( crate::acp::service_failure((rt_cat("Session not found: ", session_id)))))
+                ),  Some(session) => (
+                    let cwd = session.location.directory ;
+                    let (events, emit_event ) =
                       make_translator ~cwd sink: emit
                     ;
                     let model =
-                      rt_option_value session.crate::session::model
-                        default: empty_model_ref
+                      rt_option_value(session.model, empty_model_ref)
                     ;
                     let agent_id =
-                      rt_option_value session.crate::session::agent
-                        default: (default_agent_id ctx)
+                      rt_option_value(session.agent, (default_agent_id(ctx)))
                     ;
                     /* turn.ts submit: synthetic context first (steer,
                        resume:false), then compaction / catalog command
                        / prompt with files+skills. Previously only the
                        visible text was admitted and the rest dropped. */
-                    if prepared.crate::acp::synthetic != [] then
+                    if prepared.synthetic != vec![] {
                       ignore
-                        ( crate_::session_deep::admit ctx.deep ~session_id
-                           id: ("msg_" + crate::message::identifier::ascending ())
-                           kind: "synthetic"
-                           payload: 
-                             (crate::json::Object
-                                [
+                        ( crate::session_deep::admit(ctx.deep, session_id, (rt_cat("msg_", crate::message::identifier::ascending())), "synthetic", (crate::json::Object(vec![
                                   ( "text",
-                                    crate::json::String
-                                      (rt_string_concat "\n\n"
-                                         prepared.crate::acp::synthetic) );
+                                    crate::json::String((rt_string_concat("\n\n", prepared.synthetic))) ),
                                   ( "description",
-                                    crate::json::String "ACP embedded context" );
-                                ])
-                           delivery: "steer"
-                           admitted_after: ( crate_::session::count session));
-                    let slash = prepared.crate::acp::slash ;
+                                    crate::json::String("ACP embedded context") )
+                                ])), "steer", ( crate::session::count(session)))) } ;
+                    let slash = prepared.slash ;
                     let command_names =
-                      crate::server_seed::commands_with
-                        plugin_commands: ctx.plugin_commands
-                        entries: ctx.config_entries mcp_prompts: [] ctx.config
-                      |> rt_list_filter_map (fun command ->
-                             match crate::json::find "name" command with
-                             | Some (crate::json::String name) -> Some name
-                             | _ -> None)
+                      rt_list_filter_map((|command|
+                             match crate::json::find("name", command) {
+                              Some(crate::json::String(name)) => ( Some(name)
+                             ),  _ => ( None) } ), crate::server_seed::commands_with(ctx.plugin_commands, ctx.config_entries, vec![], ctx.config))
                     ;
                     let outcome =
-                      match slash with
-                      | Some ("compact", _) ->
-                          compact_session_now ctx session_id;
+                      match slash {
+                      ),  Some(("compact", _)) => (
+                          compact_session_now(ctx, session_id);
                           Poly::Done
-                      | Some (name, args)
-                        when rt_list_mem name command_names -> (
-                          match *acp_command_hook with
-                          | Some hook -> (
+                      ) )  Some((name, args)),
+                        if rt_list_mem(name, command_names) => ( (
+                          match *acp_command_hook({
+                           Some(hook) => ( (
                               match
                                 hook ctx directory: cwd ~session_id ~name
                                   text: args
-                              with
-                              | Ok true -> Poly::Command
-                              | Ok false -> Poly::Done
-                              | Error message -> Poly::Error message)
-                          | None -> Poly::Prompt)
-                      | _ -> Poly::Prompt
-                    ;
-                    (match outcome with
-                     | Poly::Done ->
-                         Ok ( crate_::acp::prompt_response terminal: crate::acp::Succeeded ())
-                     | Poly::Error message -> Error ( crate_::acp::service_failure message)
-                     | Poly::Command ->
+                              {
+                               Ok(true) => ( Poly::Command
+                              ),  Ok(false) => ( Poly::Done
+                              ),  Err(message) => ( Poly::Error(message)) } )
+                          ),  None => ( Poly::Prompt) }) )
+                      ) ),  _ => ( Poly::Prompt
+                    ) } ;
+                    (match outcome {
+                      [Poly, Done @ ..] => (
+                         Ok( crate::acp::prompt_response terminal: crate::acp::Succeeded())
+                     ),  Poly::Error(message) => ( Err( crate::acp::service_failure(message))
+                     ),  [Poly, Command @ ..] => (
                          /* turn.ts execute: command prompt returns
                             succeeded at once; the admitted turn streams
                             behind it through the live emit. */
                          ignore
-                           (rt_thread_create
-                              (fun () ->
+                           (rt_thread_create((||
                                 ignore
                                   (stream_turn ask: acp_ask ctx ~session
                                      ~agent_id
                                      model: 
-                                       (rt_option_value session.crate::session::model
-                                          default: model)
+                                       (rt_option_value(session.model, model))
                                      emit: emit_event);
-                                persist_session ctx session)
-                              ());
-                         Ok ( crate_::acp::prompt_response terminal: crate::acp::Succeeded ())
-                     | Poly::Prompt ->
+                                persist_session(ctx, session)), ()));
+                         Ok( crate::acp::prompt_response terminal: crate::acp::Succeeded())
+                     ),  [Poly, Prompt @ ..] => (
                          let skill =
-                           match slash with
-                           | Some (name, _) ->
-                               rt_list_find_opt
-                                 (fun (skill : crate::instructions::skill) ->
-                                   skill.id = name)
-                                 (skills_of directory: cwd ctx)
-                           | None -> None
-                         ;
-                         (match skill with
-                          | Some skill ->
+                           match slash {
+                           ),  Some((name, _)) => (
+                               rt_list_find_opt((|skill: crate::instructions::skill|
+                                   skill.id = name), (skills_of directory: cwd ctx))
+                           ) ),  None => ( None
+                         ) } ;
+                         (match skill {
+                           Some(skill) => (
                               ignore
-                                ( crate_::session::add_message session
-                                   (crate::message::Skill
+                                ( crate::session::add_message(session, (crate::message::Skill
                                       {
                                         base =
                                           {
-                                            crate::message::id = crate::message::create_id ();
+                                            crate::message::id = crate::message::create_id();
                                             metadata = None;
-                                            time_created = crate::message::now_ms ();
-                                            extra = [];
+                                            time_created = crate::message::now_ms();
+                                            extra = vec![];
                                           };
                                         skill = skill.id;
                                         name = skill.name;
                                         text = skill.content;
-                                      }))
-                          | None -> ());
+                                      })))
+                          ),  None => ( ()) } );
                          let files =
-                           match prepared.crate::acp::files with
-                           | [] -> None
-                           | files ->
-                               Some
-                                 (rt_list_map
-                                    (fun (uri, name) ->
-                                      crate::message::Object
-                                        ([ ("uri", crate::message::String uri) ]
+                           match prepared.files {
+                           ),  vec![] => ( None
+                           ) ),  files => (
+                               Some((rt_list_map((|(uri, name)|
+                                      crate::message::Object(([ ("uri", crate::message::String(uri)) ]
                                         @
-                                        match name with
-                                        | Some name ->
-                                            [ ("name", crate::message::String name) ]
-                                        | None -> []))
-                                    files)
-                         ;
+                                        match name {
+                                         Some(name) => (
+                                            [ ("name", crate::message::String(name)) ]
+                                        ),  None => ( vec![]) } ))), files)))
+                         ) } ;
                          let skills =
-                           rt_option_map
-                             (fun (skill : crate::instructions::skill) ->
-                               [
-                                 crate::message::Object
-                                   [
-                                     ("id", crate::message::String skill.id);
-                                     ("name", crate::message::String skill.name);
-                                     ("text", crate::message::String skill.content);
-                                   ];
-                               ])
-                             skill
+                           rt_option_map((|skill: crate::instructions::skill|
+                               vec![
+                                 crate::message::Object(vec![
+                                     ("id", crate::message::String(skill.id)),
+                                     ("name", crate::message::String(skill.name)),
+                                     ("text", crate::message::String(skill.content))
+                                   ])
+                               ]), skill)
                          ;
                          ignore
-                           ( crate_::session::add_message session
-                              ( crate_::message::user ?files ?skills prepared.crate::acp::text));
-                         persist_session ctx session;
+                           ( crate::session::add_message(session, ( crate::message::user(Some(files), Some(skills), prepared.text))));
+                         persist_session(ctx, session)) } ;
                     (let turn_result =
-                       stream_turn
-                         ask: acp_ask
-                         ctx ~session ~agent_id ~model emit: emit_event
+                       stream_turn(acp_ask, ctx, session, agent_id, model, emit_event)
                      ;
                      /* acp/turn.ts settle + translate.ts failure():
                         interrupted (aborted) and content-filter are
@@ -369,54 +314,47 @@ pub fn acp_command(args: RtAny) -> RtAny {
                         usage. Other errors ride as service/errorName/
                         status/retryAfterMs data. */
                      let turn_error =
-                       match turn_result with
-                       | Error message -> take_turn_error session_id message
-                       | Ok () -> None
-                     ;
+                       match turn_result {
+                        Err(message) => ( take_turn_error(session_id, message)
+                       ),  Ok() => ( None
+                     ) } ;
                      let interrupted =
-                       match turn_error with
-                       | Some error -> error.crate::message::type_ = "aborted"
-                       | None -> false
-                     ;
+                       match turn_error {
+                        Some(error) => ( error.type_ = "aborted"
+                       ),  None => ( false
+                     ) } ;
                      let content_filter =
-                       match turn_error with
-                       | Some error ->
-                           error.crate::message::type_ = "provider.content-filter"
-                       | None -> false
-                     ;
-                     match turn_result with
-                     | Error message when not (interrupted || content_filter) -> (
-                         match turn_error with
-                         | Some error
-                           when error.crate::message::type_ = "provider.auth" ->
-                             Error crate::acp::auth_required
-                         | Some error ->
-                             Error
-                               ( crate_::acp::service_failure service: "session"
-                                  error_name: error.crate::message::type_
-                                  status: error.crate::message::status
-                                  retry_after_ms: error.crate::message::retryAfterMs
-                                  (if error.crate::message::message = "" then
+                       match turn_error {
+                        Some(error) => (
+                           error.type_ = "provider.content-filter"
+                       ),  None => ( false
+                     ) } ;
+                     match turn_result {
+                      Err(message) if not (interrupted || content_filter) => ( (
+                         match turn_error {
+                          Some(error),
+                           if error.type_ == "provider.auth" => (
+                             Err(crate::acp::auth_required)
+                         ),  Some(error) => (
+                             Err(( crate::acp::service_failure service: "session"
+                                  error_name: error.type_
+                                  status: error.status
+                                  retry_after_ms: error.retryAfterMs
+                                  (if error.message == "" {
                                      "OpenCode prompt failed"
-                                   else error.crate::message::message))
-                         | None -> Error ( crate_::acp::service_failure message))
-                     | _ ->
-                         let finish, text =
-                           match crate::turn::complete ( crate_::turn::fold (rt_list_rev, events)) with
-                           | Ok turn ->
-                               ( Some
-                                   ( crate_::turn::finish_reason_to_string
-                                      turn.crate::turn::finish.reason),
-                                 turn.crate::turn::content
-                                 |> rt_list_filter_map (function
-                                      | crate::message::Text { text; _ } -> Some text
-                                      | _ -> None)
-                                 |> rt_string_concat "" )
-                           | Error _ -> (None, "")
-                         ;
-                         if text != "" && turn_result = Ok () then
-                           crate::session::add_assistant agent: agent_id ~model session
-                             text;
+                                   } else { error.message } )))
+                         ),  None => ( Err( crate::acp::service_failure(message))) } )
+                     ),  _ => (
+                         let (finish, text ) =
+                           match crate::turn::complete(( crate::turn::fold((rt_list_rev, events)))) {
+                           ),  Ok(turn) => (
+                               ( Some(( crate::turn::finish_reason_to_string(turn.finish.reason))),
+                                 rt_string_concat("", rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::Text { text; _ } => ( Some(text)
+                                      ),  _ => ( None) } ), turn.content)) )
+                           ) ),  Err(_) => ( (None, "")
+                         ) } ;
+                         if text != "" && turn_result == Ok() {
+                           crate::session::add_assistant(agent_id, model, session, text) } ;
                          /* turn.ts settle: usage_update before the
                             response (used = last step total, size =
                             model context limit, cost = session +
@@ -424,29 +362,21 @@ pub fn acp_command(args: RtAny) -> RtAny {
                             Step_finish is per step; Finish repeats the
                             last step, so it only counts alone. */
                          let step_usages =
-                           rt_list_filter_map
-                             (function
-                               | crate::turn::Step_finish { usage = Some usage; _ } ->
-                                   Some usage
-                               | _ -> None)
-                             (rt_list_rev *events)
+                           rt_list_filter_map((|__rt_match| match __rt_match {  crate::turn::Step_finish { usage = Some(usage); _ } => (
+                                   Some(usage)
+                               ),  _ => ( None) } ), (rt_list_rev(*events)))
                          ;
                          let step_usages =
-                           match step_usages with
-                           | [] ->
-                               rt_list_filter_map
-                                 (function
-                                   | crate::turn::Finish { usage = Some usage; _ } ->
-                                       Some usage
-                                   | _ -> None)
-                                 (rt_list_rev *events)
-                           | usages -> usages
-                         ;
+                           match step_usages {
+                           ),  vec![] => (
+                               rt_list_filter_map((|__rt_match| match __rt_match {  crate::turn::Finish { usage = Some(usage); _ } => (
+                                       Some(usage)
+                                   ),  _ => ( None) } ), (rt_list_rev(*events)))
+                           ) ),  usages => ( usages
+                         ) } ;
                          let step_tokens =
-                           rt_list_map
-                             (fun (usage : crate::turn::usage) ->
-                               ( crate_::session_usage::record
-                                  {
+                           rt_list_map((|usage: crate::turn::usage|
+                               ( crate::session_usage::record({
                                     crate::session_usage::non_cached_input_tokens =
                                       usage.nonCachedInputTokens;
                                     cache_read_input_tokens =
@@ -458,83 +388,66 @@ pub fn acp_command(args: RtAny) -> RtAny {
                                     context_tokens = usage.contextTokens;
                                     cost_usd = usage.cost_usd;
                                     cost_source = usage.cost_source;
-                                    native = [];
-                                  }
-                                  [])
-                                 .crate::session_usage::tokens)
-                             step_usages
+                                    native = vec![];
+                                  }, vec![]))
+                                 .tokens), step_usages)
                          ;
                          let acp_usage =
-                           match step_tokens with
-                           | [] -> None
-                           | tokens ->
-                               let sum pick =
-                                 rt_list_fold_left
-                                   (fun acc t -> acc + pick t)
-                                   0. tokens
+                           match step_tokens {
+                           ),  vec![] => ( None
+                           ) ),  tokens => (
+                               let sum = |pick|
+                                 rt_list_fold_left((|acc, t| acc + pick t), 0). tokens
                                ;
                                Some
                                  {
                                    crate::acp::input_tokens =
-                                     int_of_float
-                                       (sum (fun t -> t.crate::message::input));
+                                     rt_int_of_float((sum (|t| t.input)));
                                    output_tokens =
-                                     int_of_float
-                                       (sum (fun t -> t.crate::message::output));
+                                     rt_int_of_float((sum (|t| t.output)));
                                    reasoning_tokens =
-                                     int_of_float
-                                       (sum (fun t -> t.crate::message::reasoning));
+                                     rt_int_of_float((sum (|t| t.reasoning)));
                                    cache_read_tokens =
-                                     int_of_float
-                                       (sum (fun t -> t.crate::message::cache_read));
+                                     rt_int_of_float((sum (|t| t.cache_read)));
                                    cache_write_tokens =
-                                     int_of_float
-                                       (sum (fun t -> t.crate::message::cache_write));
+                                     rt_int_of_float((sum (|t| t.cache_write)));
                                  }
-                         ;
-                         (match rt_list_rev step_tokens with
-                          | last :: _ ->
+                         ) } ;
+                         (match rt_list_rev(step_tokens) {
+                           [last, _ @ ..] => (
                               let used =
-                                int_of_float ( crate_::acp::tokens_total last)
+                                rt_int_of_float(( crate::acp::tokens_total(last)))
                               ;
                               let size =
                                 match
-                                  crate::models_catalog::find_model ctx.catalog
-                                    model.providerID model.id
-                                with
-                                | Some info -> info.limit_context
-                                | None -> 0
-                              ;
-                              if used > 0 && size > 0 then {
-                                let subagent_cost session_id =
-                                  crate::session_store::list ctx.store limit: 100000 ()
-                                  |> rt_list_filter (fun (child : crate::session::t) ->
-                                         child.parentID = Some session_id)
-                                  |> rt_list_fold_left
-                                       (fun acc (child : crate::session::t) ->
+                                  crate::models_catalog::find_model(ctx.catalog, model.providerID, model.id)
+                                {
+                                ),  Some(info) => ( info.limit_context
+                                ) ),  None => ( 0
+                              ) } ;
+                              if used > 0 && size > 0 { {
+                                let subagent_cost = |session_id|
+                                  rt_list_fold_left((|acc, child: crate::session::t|
                                          acc + child.cost
-                                         + subagent_cost child.id)
-                                       0.
+                                         + subagent_cost child.id), 0, rt_list_filter((|child: crate::session::t|
+                                         child.parentID = Some(session_id)), crate::session_store::list(ctx.store, 100000, ()))).
                                 ;
                                 emit
-                                  ( crate_::acp::usage_update ~used ~size
-                                     cost: 
-                                       (session.crate::session::cost
-                                       + subagent_cost session_id))
+                                  ( crate::acp::usage_update(used, size, (session.cost
+                                       + subagent_cost session_id)))
                               }
-                          | [] -> ());
-                         Ok
-                           ( crate_::acp::prompt_response
+                          )  }  vec![] => ( ()) } );
+                         Ok(( crate::acp::prompt_response
                               terminal: 
-                                (if interrupted then crate::acp::Interrupted
-                                 else crate::acp::Succeeded)
+                                (if interrupted { crate::acp::Interrupted
+                                 } else { crate::acp::Succeeded } )
                               ?finish
                               error: 
-                                (if content_filter then
-                                   Some "provider.content-filter"
-                                 else None)
-                              usage: acp_usage ())))
-              ;
+                                (if content_filter {
+                                   Some("provider.content-filter")
+                                 } else { None } )
+                              usage: acp_usage()))) } ))
+              ) } ;
               /* acp/catalog.ts: models/modes/commands for
                  configOptions + available_commands_update, loaded
                  per session location (catalog.get(cwd)): agents,
@@ -542,108 +455,88 @@ pub fn acp_command(args: RtAny) -> RtAny {
                  config discovery, not the process startup directory.
                  Models stay on the live ctx catalog (provider config
                  overlay is not re-derived per location). */
-              let acp_catalog ~cwd =
-                ensure_catalog_full ctx;
-                let paths = crate::platform::paths::current () ;
-                let config, config_entries, agents =
+              let acp_catalog = |cwd|
+                ensure_catalog_full(ctx);
+                let paths = crate::platform::paths::current() ;
+                let (config, config_entries, agents ) =
                   if
-                    crate::acp::resolve_directory cwd
-                    = crate::acp::resolve_directory (rt_sys_getcwd ())
-                  then (ctx.config, ctx.config_entries, ctx.agents)
-                  else
+                    crate::acp::resolve_directory(cwd)
+                    == crate::acp::resolve_directory((rt_sys_getcwd()))
+                  { (ctx.config, ctx.config_entries, ctx.agents)
+                  } else {
                     try
-                      let sources = discover_sources paths cwd ;
+                      let sources = discover_sources(paths, cwd) ;
                       let loaded =
-                        crate::config_load::load
-                          content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT")
-                          ~paths ~sources start: cwd ()
+                        crate::config_load::load((rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT")), paths, sources, cwd, ())
                       ;
                       let entries =
-                        insert_remote_entries loaded.crate::config_load::entries
+                        insert_remote_entries(loaded.entries)
                       ;
                       let agents =
-                        crate::agent::apply_documents home: paths.home
-                          ( crate_::agent::registry_of
-                             ( crate_::agent::builtins home: paths.home
-                                full_codemode: (flag_of ctx "full_codemode")
-                                ()))
-                          (agent_documents entries)
+                        crate::agent::apply_documents(paths.home, ( crate::agent::registry_of(( crate::agent::builtins home: paths.home
+                                full_codemode: (flag_of(ctx, "full_codemode"))
+                                ()))), (agent_documents(entries)))
                       ;
-                      (loaded.crate::config_load::config, entries, agents)
+                      (loaded.config, entries, agents)
                     with _ -> (ctx.config, ctx.config_entries, ctx.agents)
-                ;
+                 } ;
                 let available =
-                  crate::models_catalog::available_catalog getenv: rt_sys_getenv_opt
-                    connected_ids: ctx.connected_ids ctx.catalog
+                  crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
                 ;
-                let provider_name provider_id =
+                let provider_name = |provider_id|
                   match
-                    rt_list_find_opt
-                      (fun (snap : crate::models_catalog::snapshot) ->
-                        snap.provider.id = provider_id)
-                      available
-                  with
-                  | Some snap -> snap.provider.name
-                  | None -> provider_id
-                ;
+                    rt_list_find_opt((|snap: crate::models_catalog::snapshot|
+                        snap.provider.id = provider_id), available)
+                  {
+                   Some(snap) => ( snap.provider.name
+                  ),  None => ( provider_id
+                ) } ;
                 let models =
-                  crate::models_catalog::available_models available
-                  |> rt_list_map (fun (model : crate::models_catalog::model_info) ->
+                  rt_list_map((|model: crate::models_catalog::model_info|
                          {
                            crate::acp::provider_id = model.provider_id;
                            provider_name = provider_name model.provider_id;
                            model_id = model.id;
                            model_name = model.name;
                            variants =
-                             rt_list_map
-                               (fun (variant : crate::models_catalog::variant) ->
-                                 variant.id)
-                               model.variants;
-                         })
+                             rt_list_map((|variant: crate::models_catalog::variant|
+                                 variant.id), model.variants);
+                         }), crate::models_catalog::available_models(available))
                 ;
                 let modes =
-                  crate::agent::list agents
-                  |> rt_list_filter (fun (agent : crate::agent::info) ->
-                         (agent.mode = crate::agent::Primary || agent.mode = crate::agent::All)
-                         && not agent.hidden)
-                  |> rt_list_map (fun (agent : crate::agent::info) ->
+                  rt_list_map((|agent: crate::agent::info|
                          {
                            crate::acp::mode_id = agent.id;
                            mode_name = agent.name;
                            mode_description = agent.description;
-                         })
+                         }), rt_list_filter((|agent: crate::agent::info|
+                         (agent.mode = crate::agent::Primary || agent.mode = crate::agent::All)
+                         && not agent.hidden), crate::agent::list(agents)))
                 ;
                 let mcp_prompts =
-                  match *namespace_mcp_registry with
-                  | Some registry -> crate::mcp_wiring::prompts registry
-                  | None -> []
-                ;
+                  match *namespace_mcp_registry({
+                   Some(registry) => ( crate::mcp_wiring::prompts(registry)
+                  ),  None => ( vec![]
+                ) }) ;
                 /* acp/catalog.ts: command.list (builtins, MCP prompts,
                    config/markdown, plugin) minus ACP builtin compact;
                    skills whose id no command claims. */
                 let acp_commands =
-                  crate::server_seed::commands_with
-                    plugin_commands: ctx.plugin_commands
-                    entries: config_entries ~mcp_prompts config
-                  |> rt_list_filter_map (fun command ->
-                         match crate::json::find "name" command with
-                         | Some (crate::json::String name) when name != "compact" ->
-                             Some
-                               ( name,
-                                 match crate::json::find "description" command with
-                                 | Some (crate::json::String text) -> text
-                                 | _ -> "" )
-                         | _ -> None)
+                  rt_list_filter_map((|command|
+                         match crate::json::find("name", command) {
+                          Some(crate::json::String(name)), if name != "compact" => (
+                             Some(( name,
+                                 match crate::json::find("description", command) {
+                                  Some(crate::json::String(text)) => ( text
+                                 ),  _ => ( "" ) } ))
+                         ),  _ => ( None) } ), crate::server_seed::commands_with(ctx.plugin_commands, config_entries, mcp_prompts, config))
                 ;
-                let claimed = "compact" :: rt_list_map fst acp_commands ;
+                let claimed = rt_cons("compact", rt_list_map(fst, acp_commands)) ;
                 let acp_skills =
-                  rt_list_filter_map
-                    (fun (skill : crate::instructions::skill) ->
-                      if rt_list_mem skill.id claimed then None
-                      else
-                        Some
-                          (skill.id, rt_option_value skill.description default: ""))
-                    (skills_of directory: cwd ctx)
+                  rt_list_filter_map((|skill: crate::instructions::skill|
+                      if rt_list_mem(skill.id, claimed) { None
+                      } else {
+                        Some((skill.id, rt_option_value(skill.description, ""))) } ), (skills_of directory: cwd ctx))
                 ;
                 {
                   crate::acp::models;
@@ -653,180 +546,126 @@ pub fn acp_command(args: RtAny) -> RtAny {
                      it is in the Vec<enabled>, else the first model. */
                   default_model =
                     (let preferred =
-                       match config.crate::config::model with
-                       | Some ( ref_: crate::model_ref::t) ->
-                           Some (ref.provider_id, ref.model_id)
-                       | None ->
-                           rt_option_map
-                             (fun ( ref_: crate::message::model_ref) ->
-                               (ref.providerID, ref.id))
-                             (default_model_ref ctx)
-                     ;
-                     match preferred with
-                     | Some (provider_id, model_id)
-                       when rt_list_exists
-                              (fun (model : crate::acp::catalog_model) ->
+                       match config.model {
+                        Some( ref_: crate::model_ref::t) => (
+                           Some((ref.provider_id, ref.model_id))
+                       ),  None => (
+                           rt_option_map((|ref_: crate::message::model_ref|
+                               (ref.providerID, ref.id)), (default_model_ref(ctx)))
+                     ) } ;
+                     match preferred {
+                      Some((provider_id, model_id))
+                       if rt_list_exists((|model: crate::acp::catalog_model|
                                 model.provider_id = provider_id
-                                && model.model_id = model_id)
-                              models ->
+                                && model.model_id = model_id), models) => (
                          preferred
-                     | _ -> (
-                         match models with
-                         | model :: _ ->
-                             Some (model.provider_id, model.model_id)
-                         | [] -> None));
+                     ),  _ => ( (
+                         match models {
+                          [model, _ @ ..] => (
+                             Some((model.provider_id, model.model_id))
+                         ),  vec![] => ( None) } )) } );
                   default_mode =
-                    rt_option_map
-                      (fun (agent : crate::agent::info) -> agent.id)
-                      ( crate_::agent::selected_default agents);
+                    rt_option_map((|agent: crate::agent::info| agent.id), ( crate::agent::selected_default(agents)));
                   commands = acp_commands;
                   skills = acp_skills;
                 }
               ;
               let server =
-                crate::acp::create_server ~version ~turn
-                  catalog_for: (fun ~cwd -> Ok (acp_catalog ~cwd))
-                  store: ctx.store persist: (persist_session ctx)
-                  db: (rt_option_map crate::store_wiring::db ctx.wired) ()
+                crate::acp::create_server(version(), turn, (|cwd| Ok(acp_catalog ~cwd)), ctx.store, (persist_session(ctx)), (rt_option_map(crate::store_wiring::db, ctx.wired)), ())
               ;
-              server.crate::acp::cancel_handler <-
-                Some
-                  (fun session_id ->
-                    ignore ( crate_::session_execution::interrupt session_id));
-              server.crate::acp::steer_handler <-
-                Some
-                  (fun session_id prepared ->
-                    if not ( crate_::session_execution::is_active session_id) then false
-                    else {
-                      rt_list_iter
-                        (fun text ->
+              server.cancel_handler <-
+                Some((|session_id|
+                    ignore ( crate::session_execution::interrupt(session_id))));
+              server.steer_handler <-
+                Some((|session_id, prepared|
+                    if not ( crate::session_execution::is_active(session_id)) { false
+                    } else { {
+                      rt_list_iter((|text|
                           ignore
-                            ( crate_::session_deep::admit ctx.deep ~session_id
-                               id: ("msg_" + crate::message::identifier::ascending ())
-                               kind: "synthetic"
-                               payload: 
-                                 (crate::json::Object [ ("text", crate::json::String text) ])
-                               delivery: "steer" admitted_after: 0))
-                        prepared.crate::acp::synthetic;
+                            ( crate::session_deep::admit(ctx.deep, session_id, (rt_cat("msg_", crate::message::identifier::ascending())), "synthetic", (crate::json::Object([ ("text", crate::json::String(text)) ])), "steer", 0))), prepared.synthetic);
                       ignore
-                        ( crate_::session_deep::admit ctx.deep ~session_id
-                           id: ("msg_" + crate::message::identifier::ascending ())
-                           kind: "user"
-                           payload: 
-                             (crate::json::Object
-                                ([ ("text", crate::json::String prepared.crate::acp::text) ]
+                        ( crate::session_deep::admit(ctx.deep, session_id, (rt_cat("msg_", crate::message::identifier::ascending())), "user", (crate::json::Object(([ ("text", crate::json::String(prepared.text)) ]
                                 @
-                                match prepared.crate::acp::files with
-                                | [] -> []
-                                | files ->
-                                    [
+                                match prepared.files {
+                                 vec![] => ( vec![]
+                                ),  files => (
+                                    vec![
                                       ( "files",
-                                        crate::json::Array
-                                          (rt_list_map
-                                             (fun (uri, name) ->
-                                               crate::json::Object
-                                                 ([ ("uri", crate::json::String uri) ]
+                                        crate::json::Array((rt_list_map((|(uri, name)|
+                                               crate::json::Object(([ ("uri", crate::json::String(uri)) ]
                                                  @
-                                                 match name with
-                                                 | Some name ->
-                                                     [
+                                                 match name {
+                                                  Some(name) => (
+                                                     vec![
                                                        ( "name",
-                                                         crate::json::String name );
+                                                         crate::json::String(name) )
                                                      ]
-                                                 | None -> []))
-                                             files) );
-                                    ]))
-                           delivery: "steer" admitted_after: 0);
+                                                 ),  None => ( vec![]) } ))), files))) )
+                                    ]) } ))), "steer", 0));
                       true
-                    });
-              acp_store = Some server.crate::acp::store;
-              acp_server = Some server;
+                    } } ));
+              acp_store = Some(server.store);
+              acp_server = Some(server);
               acp_child_sink =
-                Some
-                  (fun ~root_session_id child event ->
-                    crate::acp::emit_child_live server ~root_session_id child event);
+                Some((|root_session_id, child, event|
+                    crate::acp::emit_child_live(server, root_session_id, child, event)));
               acp_child_emit_hook =
-                Some
-                  (fun ~root_session_id child ~cwd ->
-                    let _, emit_event =
+                Some((|root_session_id, child, cwd|
+                    let (_, emit_event ) =
                       make_translator ~cwd
-                        sink: (fun update ->
-                          crate::acp::emit_child_live server ~root_session_id child
-                            (crate::acp::Child_update update))
+                        sink: (|update|
+                          crate::acp::emit_child_live(server, root_session_id, child, (crate::acp::Child_update(update))))
                     ;
-                    Some emit_event);
-              acp_ask_hook = Some acp_ask;
+                    Some(emit_event)));
+              acp_ask_hook = Some(acp_ask);
               acp_goal_hook =
-                Some
-                  (fun ~session_id goal ->
-                    crate::acp::emit_session_update server ~session_id
-                      ( crate_::acp::session_info_update
+                Some((|session_id, goal|
+                    crate::acp::emit_session_update(server, session_id, ( crate::acp::session_info_update
                          meta: 
-                           (crate::json::Object
-                              [
+                           (crate::json::Object(vec![
                                 ( "opencode/goal",
-                                  match goal with
-                                  | Some state -> crate::goal::state_to_json state
-                                  | None -> crate::json::Null );
-                              ])
-                         ()));
+                                  match goal {
+                                   Some(state) => ( crate::goal::state_to_json(state)
+                                  ),  None => ( crate::json::Null ) } )
+                              ]))
+                         ()))));
               acp_title_hook =
-                Some
-                  (fun ~session_id ~title ->
-                    crate::acp::emit_title_update server ~session_id ~title);
+                Some((|session_id, title|
+                    crate::acp::emit_title_update(server, session_id, title)));
               acp_wake_emit_hook =
-                Some
-                  (fun ~session_id ~cwd ->
-                    let _, emit_event =
+                Some((|session_id, cwd|
+                    let (_, emit_event ) =
                       make_translator ~cwd
-                        sink: (fun update ->
-                          crate::acp::emit_session_update server ~session_id update)
+                        sink: (|update|
+                          crate::acp::emit_session_update(server, session_id, update))
                     ;
-                    Some emit_event);
+                    Some(emit_event)));
               acp_elicit_hook =
-                Some
-                  (fun ~session_id ~title ~metadata ~fields ->
+                Some((|session_id, title, metadata, fields|
                     match
-                      crate::form_elicitation::requested_schema
-                        form_elicitation: 
-                          server.crate::acp::capabilities.crate::acp::form_elicitation
-                        metadata: (Some metadata) ~fields
-                    with
-                    | None -> None
-                    | Some requested_schema -> (
+                      crate::form_elicitation::requested_schema(server.capabilities.form_elicitation, (Some(metadata)), fields)
+                    {
+                     None => ( None
+                    ),  Some(requested_schema) => ( (
                         match
                           let child =
-                          match crate::session_store::get ctx.store session_id with
-                          | Some child_session ->
-                              rt_option_map snd (acp_child_of ctx child_session)
-                          | None -> None
-                        ;
+                          match crate::session_store::get(ctx.store, session_id) {
+                           Some(child_session) => (
+                              rt_option_map(snd, (acp_child_of(ctx, child_session)))
+                          ),  None => ( None
+                        ) } ;
                         let tool_call_id =
-                          match crate::json::find "tool" metadata with
-                          | Some tool ->
-                              rt_option_map
-                                ( crate_::acp::child_tool_call_id child)
-                                (rt_option_bind ( crate_::json::find "id" tool)
-                                   crate::json::as_string)
-                          | None -> None
-                        ;
-                        crate::acp::elicit server
-                            ( crate_::form_elicitation::create_params ~session_id
-                               ?tool_call_id
-                               message: ( crate_::acp::child_prefix_title child title)
-                               ~requested_schema ())
+                          match crate::json::find("tool", metadata) {
+                           Some(tool) => (
+                              rt_option_map(( crate::acp::child_tool_call_id(child)), (rt_option_bind(( crate::json::find("id", tool)), crate::json::as_string)))
+                          ),  None => ( None
+                        ) } ;
+                        crate::acp::elicit(server, ( crate::form_elicitation::create_params(session_id, Some(tool_call_id), ( crate::acp::child_prefix_title(child, title)), requested_schema, ())))
                         with
-                        | Error _ -> None
-                        | Ok response ->
-                            crate::form_elicitation::answer ~fields
-                              action: 
-                                (rt_option_value
-                                   (rt_option_bind
-                                      ( crate_::json::find "action" response)
-                                      crate::json::as_string)
-                                   default: "cancel")
-                              content: ( crate_::json::find "content" response)));
-              crate::acp::serve_stdio server ();
+                        | Err(_) -> None
+                        | Ok(response) ->
+                            crate::form_elicitation::answer(fields, (rt_option_value((rt_option_bind(( crate::json::find("action", response)), crate::json::as_string)), "cancel")), ( crate::json::find("content", response))))) } ));
+              crate::acp::serve_stdio(server, ());
               acp_child_sink = None;
               acp_child_emit_hook = None;
               acp_ask_hook = None;
@@ -834,7 +673,7 @@ pub fn acp_command(args: RtAny) -> RtAny {
               acp_title_hook = None;
               acp_wake_emit_hook = None;
               acp_elicit_hook = None;
-              close_context ctx;
+              close_context(ctx);
               0
             }
-}
+) }  }  } }

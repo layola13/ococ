@@ -1,87 +1,108 @@
 // Ported from lib/mime.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_find_opt<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x)) }
+fn list_init<T: Drop, F: FnMut(i64) -> T + Drop>(n: i64, mut f: F) -> Vec<T> { (0..n).map(|i| f(i)).collect() }
+fn fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
+fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.into_iter().count() as i64 }
+fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
+fn list_nth<T: Drop>(xs: Vec<T>, n: i64) -> T { xs.into_iter().nth(n as usize).unwrap_or_else(|| panic!("List.nth")) }
+fn min<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::min(a, b) }
+fn string_index_opt<S: AsRef<str> + Drop>(s: S, c: char) -> Option<i64> { s.as_ref().find(c).map(|i| i as i64) }
+fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+fn string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
+fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+
+fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+fn buffer_contents(b: &str) -> String { b.to_string() }
+fn buffer_create(_n: i64) -> String { String::new() }
+fn char_chr(n: i64) -> u8 { n as u8 }
+fn char_code(c: u8) -> i64 { c as i64 }
+fn float_of_int(n: i64) -> f64 { n as f64 }
+
 /* Mime detection aligned with opencode packages/core/src/mime.ts,
    sharing the container sniffer from
    packages/ai/src/utils/media-type.ts (Media.detectMediaType) so
    attachments, reads and stored blobs agree. */
-pub fn starts_with<T0, T1>(bytes: T0, prefix: T1) {
-let len = string_length bytes;
+pub fn starts_with<T0: Drop, T1: Drop>(bytes: T0, prefix: T1) {
+let len = string_length(bytes);
   let /* RT-TODO: local rec fn */ go i =
-    i >= list_length prefix
-    || (i < len && char_code bytes[i] = list_nth prefix i && go (i + 1));
+    i >= list_length(prefix)
+    || (i < len && char_code(bytes[i]) = list_nth(prefix, i) && go (i + 1));
   go 0
 }
-pub fn ascii<T0, T1, T2>(bytes: T0, start: T1, stop: T2) {
-let len = string_length bytes;
-  let stop = min stop len;
-  if start >= stop { "" } else { string_sub bytes start (stop - start }
+pub fn ascii<T0: Drop, T1: Drop, T2: Drop>(bytes: T0, start: T1, stop: T2) {
+let len = string_length(bytes);
+  let stop = min(stop, len);
+  if start >= stop { "" } else { string_sub(bytes, start, (stop - start })
 }
-pub fn contains_sub<T0, T1>(haystack: T0, needle: T1) {
-let hlen = string_length haystack; let nlen = string_length needle;
+pub fn contains_sub<T0: Drop, T1: Drop>(haystack: T0, needle: T1) {
+let hlen = string_length(haystack); let nlen = string_length(needle);
   let /* RT-TODO: local rec fn */ go i =
-    i + nlen <= hlen && (string_sub haystack i nlen = needle || go (i + 1));
+    i + nlen <= hlen && (string_sub(haystack, i, nlen) = needle || go (i + 1));
   nlen = 0 || go 0
 
 /* ai/src/utils/media-type.ts detectMediaType */
 }
-pub fn detect_media_type<T0>(bytes: T0) {
-let len = string_length bytes;
-  if starts_with bytes [ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a ] { Some("image/png")
-  } else { if starts_with bytes [ 0xff, 0xd8, 0xff ] { Some("image/jpeg")
-  } else { if starts_with bytes [ 0x47, 0x49, 0x46, 0x38 ] { Some("image/gif")
-  } else { if len >= 12 && ascii bytes 0 4 = "RIFF" {
-    match ascii bytes 8 12 { /* RT-TODO: match arms/close */
+pub fn detect_media_type<T0: Drop>(bytes: T0) {
+let len = string_length(bytes);
+  if starts_with(bytes, [ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a ]) { Some("image/png")
+  } else { if starts_with(bytes, [ 0xff, 0xd8, 0xff ]) { Some("image/jpeg")
+  } else { if starts_with(bytes, [ 0x47, 0x49, 0x46, 0x38 ]) { Some("image/gif")
+  } else { if len >= 12 && ascii(bytes, 0, 4) = "RIFF" {
+    match ascii(bytes, 8, 12) { /* RT-TODO: match arms/close */
     "WEBP" => Some("image/webp"),
     "WAVE" => Some("audio/wav"),
     "AVI " => Some("video/x-msvideo"),
     _ => None
   } else { if
-    len >= 12 && ascii bytes 0 4 = "FORM"
-    && (ascii bytes 8 12 = "AIFF" || ascii bytes 8 12 = "AIFC")
+    len >= 12 && ascii(bytes, 0, 4) = "FORM"
+    && (ascii(bytes, 8, 12) = "AIFF" || ascii(bytes, 8, 12) = "AIFC")
   { Some("audio/aiff") }
-  else { if starts_with bytes [ 0x25, 0x50, 0x44, 0x46 ] {
+  else { if starts_with(bytes, [ 0x25, 0x50, 0x44, 0x46 ]) {
     Some("application/pdf")
-  } else { if len >= 12 && ascii bytes 4 8 = "ftyp" { {
+  } else { if len >= 12 && ascii(bytes, 4, 8) = "ftyp" { {
     /* AVIF, HEIC, QuickTime and M4A share MP4's container; the major
        brand tells them apart, and generic HEIF brands list
        avif/avis among the compatible brands that follow the minor
        version. */
-    let brand = ascii bytes 8 12;
+    let brand = ascii(bytes, 8, 12);
     let box_size =
-      (char_code bytes[0] lsl 24)
-      | (char_code bytes[1] lsl 16)
-      | (char_code bytes[2] lsl 8)
-      | char_code bytes[3];
-    let box_end = min box_size len;
+      (char_code(bytes[0]) lsl 24)
+      (char_code(bytes[1]) lsl 16)
+      (char_code(bytes[2]) lsl 8)
+      | char_code(bytes[3]);
+    let box_end = min(box_size, len);
     let compatible =
       let count = (box_end - 16) / 4;
-      list_init (max 0 count) (|index|           ascii bytes (16 + (index * 4)) (20 + (index * 4)));
+      list_init((max(0, count)), (|index|           ascii(bytes, (16 + (index * 4)), (20 + (index * 4)))));
     let generic = brand = "mif1" || brand = "msf1";
     if
       brand = "avif" || brand = "avis"
-      || (generic && (list_mem "avif" compatible || list_mem "avis" compatible))
+      || (generic && (list_mem("avif", compatible) || list_mem("avis", compatible)))
     { Some("image/avif") }
-    else { if generic || list_mem brand [ "heic", "heix", "hevc", "hevx" ] {
+    else { if generic || list_mem(brand, [ "heic", "heix", "hevc", "hevx" ]) {
       Some("image/heic")
     } else { if brand = "qt  " { Some("video/quicktime")
     } else { if brand = "M4A " { Some("audio/mp4")
     } else { Some("video/mp4" }
 }
-  else { if starts_with bytes [ 0x1a, 0x45, 0xdf, 0xa3 ] {
+  else { if starts_with(bytes, [ 0x1a, 0x45, 0xdf, 0xa3 ]) {
     /* EBML header; its DocType element (ID 0x4282) names WebM or
        Matroska within the first few dozen bytes. */
     Some
-      (if contains_sub (ascii bytes 4 64) "\x42\x82\x88matroska" {
+      (if contains_sub((ascii(bytes, 4, 64)), b)"\x42\x82\x88matroska" /* RT-TODO: contains_sub/ascii byte-based */ {
          "video/x-matroska"
        } else { "video/webm" }
   else { if
-    starts_with bytes [ 0x49, 0x44, 0x33 ]
+    starts_with(bytes, [ 0x49, 0x44, 0x33 ])
     && len >= 4
-    && char_code bytes[3] >= 2
-    && char_code bytes[3] <= 4
+    && char_code(bytes[3]) >= 2
+    && char_code(bytes[3]) <= 4
   { Some("audio/mpeg") }
-  else { if len >= 3 && char_code bytes[0] = 0xff { {
-    let b1 = char_code bytes[1]; let b2 = char_code bytes[2];
+  else { if len >= 3 && char_code(bytes[0]) = 0xff { {
+    let b1 = char_code(bytes[1]); let b2 = char_code(bytes[2]);
     /* AAC ADTS: a 12-bit sync and layer bits 00. */
     if b1 & 0xf6 == 0xf0 { Some("audio/aac")
     } else {
@@ -99,11 +120,11 @@ let len = string_length bytes;
       { Some("audio/mpeg") }
       else { None
 }
-  else { if starts_with bytes [ 0x4f, 0x67, 0x67, 0x53, 0x00 ] {
+  else { if starts_with(bytes, [ 0x4f, 0x67, 0x67, 0x53, 0x00 ]) {
     /* An Ogg page; a Theora identification header in the first
        packet marks video. */
-    Some (if ascii bytes 28 35 = "\x80theora" { "video/ogg" } else { "audio/ogg" }
-  else { if starts_with bytes [ 0x66, 0x4c, 0x61, 0x43 ] { Some("audio/flac")
+    Some (if ascii(bytes, 28, 35) = b"\x80theora" /* RT-TODO: ascii byte-based */ { "video/ogg" } else { "audio/ogg" }
+  else { if starts_with(bytes, [ 0x66, 0x4c, 0x61, 0x43 ]) { Some("audio/flac")
   } else { None
 }}}}}}}}}}}}}}}
 }}}}}}}}
@@ -136,23 +157,22 @@ pub fn extensions() {
     ("csv", "text/csv"),
   ]
 }
-pub fn extension_media_type<T0>(path: T0) {
+pub fn extension_media_type<T0: Drop>(path: T0) {
 let dot =
     let /* RT-TODO: local rec fn */ go i =
       if i < 0 { -1 } else { if path[i] == '.' { i } else { go (i - 1);
-    go (string_length path - 1);
+    go (string_length(path) - 1);
   let ext =
-    string_lowercase_ascii
-      (string_sub path (dot + 1) (string_length path - dot - 1));
-  list_assoc_opt ext extensions
+    string_lowercase_ascii((string_sub(path, (dot + 1), (string_length path - dot - 1))));
+  list_assoc_opt(ext, extensions())
 
 /* Media type of a file's contents: sniffed magic bytes, then the
    path's extension. */
 }}}
-pub fn file_media_type<T0, T1>(bytes: T0, path: T1) {
-match detect_media_type bytes { /* RT-TODO: match arms/close */
-  Some _ as found => found,
-  None => extension_media_type path
+pub fn file_media_type<T0: Drop, T1: Drop>(bytes: T0, path: T1) {
+match detect_media_type(bytes) { /* RT-TODO: match arms/close */
+  Some(_) as found => found,
+  None => extension_media_type(path)
 }}
 pub fn extension_aliases() {
 [
@@ -168,14 +188,14 @@ pub fn extension_aliases() {
 /* The bare type, lowercased and without parameters:
    [Application/PDF; name=a.pdf] is [application/pdf]. */
 }
-pub fn essence<T0>(mime: T0) {
+pub fn essence<T0: Drop>(mime: T0) {
 let bare =
-    match string_index_opt mime ';' { /* RT-TODO: match arms/close */
-    Some(index) => string_sub mime 0 index,
+    match string_index_opt(mime, ';') { /* RT-TODO: match arms/close */
+    Some(index) => string_sub(mime, 0, index),
     None => mime;
   let trim = |s|
-    let len = string_length s;
-    let mut = |start| 0; let stop = ref len;
+    let len = string_length(s);
+    let mut start = 0; let stop = ref(len);
     while
       start < len
       && (s[start] = ' ' || s[start] = '\t' || s[start] = '\n'
@@ -190,22 +210,21 @@ let bare =
     {
       stop -= 1
     };
-    string_sub s start (stop - start);
-  string_lowercase_ascii (trim bare)
+    string_sub(s, start, (stop - start));
+  string_lowercase_ascii((trim bare))
 }}
-pub fn media_type_extension<T0>(media_type: T0) {
-let type_ = essence media_type;
-  match list_assoc_opt type_ extension_aliases { /* RT-TODO: match arms/close */
-  Some _ as found => found,
-  None =>       option_map fst
-        (list_find_opt (|(_, known)| known = type_) extensions)
+pub fn media_type_extension<T0: Drop>(media_type: T0) {
+let type_ = essence(media_type);
+  match list_assoc_opt(type_, extension_aliases()) { /* RT-TODO: match arms/close */
+  Some(_) as found => found,
+  None =>       option_map fst((list_find_opt((|(_, known)| known = type_), extensions)))
 
 /* core/src/mime.ts isText: a sample may end inside a UTF-8
    character (streaming decode), NUL bytes are binary, and more
    than 30% control bytes is binary. */
 }}
-pub fn is_text<T0>(bytes: T0) {
-let len = string_length bytes;
+pub fn is_text<T0: Drop>(bytes: T0) {
+let len = string_length(bytes);
   if len == 0 { true
   } else { if string_contains bytes '\000' { false
   } else {
@@ -213,7 +232,7 @@ let len = string_length bytes;
       let /* RT-TODO: local rec fn */ go i =
         if i >= len { true
         } else {
-          let c = char_code bytes[i];
+          let c = char_code(bytes[i]);
           if c < 0x80 { go (i + 1)
           } else {
             let extra, min_code =
@@ -227,7 +246,7 @@ let len = string_length bytes;
                  present must still be continuation bytes. */
               let /* RT-TODO: local rec fn */ cont j =
                 j >= len
-                || (char_code bytes[j] & 0xc0 = 0x80 && cont (j + 1));
+                || (char_code(bytes[j]) & 0xc0 = 0x80 && cont (j + 1));
               cont (i + 1)
             } else {
               let /* RT-TODO: local rec fn */ cont j code =
@@ -236,7 +255,7 @@ let len = string_length bytes;
                   && !(code >= 0xd800 && code <= 0xdfff)
                   && go (i + extra + 1)
                 } else {
-                  let byte = char_code bytes[i + j];
+                  let byte = char_code(bytes[i + j]);
                   byte & 0xc0 = 0x80
                   && cont (j + 1) ((code lsl 6) | (byte & 0x3f));
               let lead_mask = if extra = 1 { 0x1f } else { if extra = 2 { 0x0f } else { 0x07;
@@ -244,64 +263,64 @@ let len = string_length bytes;
       go 0;
     if !valid_utf8_prefix { false
     } else {
-      let mut = |controls| 0;
+      let mut controls = 0;
       string_iter
-        (|c|           let code = char_code c;
+        (|c|           let code = char_code(c);
           if code < 9 || (code > 13 && code < 32) { controls += 1)
         bytes;
-      float_of_int controls / float_of_int len <= 0.3
+      float_of_int(controls) / float_of_int(len) <= 0.3
 }}}}}}}}}}}}}}}
-pub fn detect_media<T0>(bytes: T0) {
-let len = string_length bytes;
-  if starts_with bytes [ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a ] { Some("image/png")
-  } else { if starts_with bytes [ 0xff, 0xd8, 0xff ] { Some("image/jpeg")
+pub fn detect_media<T0: Drop>(bytes: T0) {
+let len = string_length(bytes);
+  if starts_with(bytes, [ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a ]) { Some("image/png")
+  } else { if starts_with(bytes, [ 0xff, 0xd8, 0xff ]) { Some("image/jpeg")
   } else {
-    let signature = ascii bytes 0 6;
+    let signature = ascii(bytes, 0, 6);
     if signature == "GIF87a" || signature = "GIF89a" { Some("image/gif")
     } else { if
       len >= 18
-      && starts_with bytes [ 0x42, 0x4d ]
+      && starts_with(bytes, [ 0x42, 0x4d ])
       &&
       let get_u32_le = |offset|
-        char_code bytes[offset]
-        | (char_code bytes[offset + 1] lsl 8)
-        | (char_code bytes[offset + 2] lsl 16)
-        | (char_code bytes[offset + 3] lsl 24);
+        char_code(bytes[offset])
+        (char_code(bytes[offset + 1]) lsl 8)
+        (char_code(bytes[offset + 2]) lsl 16)
+        (char_code(bytes[offset + 3]) lsl 24);
       let pixels = get_u32_le 10; let dib = get_u32_le 14;
       /* Pixels follow the 14-byte file header and a Windows or OS/2
          DIB header, possibly beyond this sample. */
-      list_mem dib [ 12, 16, 40, 52, 56, 64, 108, 124 ] && pixels >= 14 + dib
+      list_mem(dib, [ 12, 16, 40, 52, 56, 64, 108, 124 ]) && pixels >= 14 + dib
     { Some("image/bmp") }
-    else { if starts_with bytes [ 0x25, 0x50, 0x44, 0x46, 0x2d ] {
+    else { if starts_with(bytes, [ 0x25, 0x50, 0x44, 0x46, 0x2d ]) {
       Some("application/pdf")
     } else { if
-      starts_with bytes [ 0x52, 0x49, 0x46, 0x46 ]
-      && ascii bytes 8 12 = "WEBP"
+      starts_with(bytes, [ 0x52, 0x49, 0x46, 0x46 ])
+      && ascii(bytes, 8, 12) = "WEBP"
     { Some("image/webp") }
     else {
       /* Audio, video and ISO-BMFF images share the model layer's
          sniffer so attachments, reads and stored blobs agree. */
-      match detect_media_type bytes { /* RT-TODO: match arms/close */
+      match detect_media_type(bytes) { /* RT-TODO: match arms/close */
       Some(container)
-        when (string_length container >= 6
-              && (string_sub container 0 6 = "audio/"
-                  || string_sub container 0 6 = "video/"))
+        when (string_length(container) >= 6
+              && (string_sub(container, 0, 6) = "audio/"
+                  || string_sub(container, 0, 6) = "video/"))
              || container = "image/avif" || container = "image/heic" =>           Some(container),
       _ =>           /* A PDF header within the first kilobyte, preceded only by
              text, in an otherwise binary sample. */
-          let head = ascii bytes 0 1024;
+          let head = ascii(bytes, 0, 1024);
           let pdf_at =
             let /* RT-TODO: local rec fn */ search i =
-              if i + 9 > string_length head { None
+              if i + 9 > string_length(head) { None
               } else { if
-                string_sub head i 5 = "%PDF-"
+                string_sub(head, i, 5) = "%PDF-"
                 && head[i + 5] >= '0' && head[i + 5] <= '9'
                 && head[i + 6] = '.'
                 && head[i + 7] >= '0' && head[i + 7] <= '9'
               {
                 let /* RT-TODO: local rec fn */ skip_ws j =
                   if
-                    j < string_length head
+                    j < string_length(head)
                     && (head[j] = ' ' || head[j] = '\t' || head[j] = '\n'
                        || head[j] = '\r' || head[j] = '\x0b'
                        || head[j] = '\x0c')
@@ -309,12 +328,12 @@ let len = string_length bytes;
                   else { j;
                 let j = skip_ws (i + 8);
                 if
-                  j + 4 < string_length head
+                  j + 4 < string_length(head)
                   && head[j] = '%'
-                  && char_code head[j + 1] >= 0x80
-                  && char_code head[j + 2] >= 0x80
-                  && char_code head[j + 3] >= 0x80
-                  && char_code head[j + 4] >= 0x80
+                  && char_code(head[j + 1]) >= 0x80
+                  && char_code(head[j + 2]) >= 0x80
+                  && char_code(head[j + 3]) >= 0x80
+                  && char_code(head[j + 4]) >= 0x80
                 { Some(i) }
                 else { search (i + 1 }
               else { search (i + 1);
@@ -322,18 +341,18 @@ let len = string_length bytes;
           (match pdf_at { /* RT-TODO: match arms/close */
            Some(pdf)
              when pdf > 0
-                  && is_text (string_sub bytes 0 pdf)
-                  && !(is_text bytes) =>                Some("application/pdf"),
+                  && is_text((string_sub(bytes, 0, pdf)))
+                  && !(is_text(bytes)) =>                Some("application/pdf"),
            _ => None)
 }}}}}}}}
 }}}}}
-pub fn detect<T0>(bytes: T0) {
-match detect_media bytes { /* RT-TODO: match arms/close */
+pub fn detect<T0: Drop>(bytes: T0) {
+match detect_media(bytes) { /* RT-TODO: match arms/close */
   Some(mime) => mime,
-  None => if is_text bytes { "text/plain" } else { "application/octet-stream"
+  None => if is_text(bytes) { "text/plain" } else { "application/octet-stream"
 }}}
-pub fn valid_base64<T0>(value: T0) {
-let len = string_length value;
+pub fn valid_base64<T0: Drop>(value: T0) {
+let len = string_length(value);
   len > 0
   && len % 4 != 1
   &&
@@ -356,68 +375,66 @@ let len = string_length value;
   go 0 && (value[len - 1] != '=' || len % 4 = 0)
 }}}
 }
-pub fn is_space<T0>(c: T0) {
+pub fn is_space<T0: Drop>(c: T0) {
 c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b' || c = '\x0c'
 
 /* Validates non-empty standard base64 (ignoring ASCII whitespace)
    without copying clean inputs. */
 }
-pub fn is_valid_base64<T0>(value: T0) {
+pub fn is_valid_base64<T0: Drop>(value: T0) {
 if value == "" { false
-  } else { if !(string_exists is_space value) { valid_base64 value
+  } else { if !(string_exists is_space(value)) { valid_base64(value)
   } else {
-    let buf = buffer_create (string_length value);
-    string_iter (|c| if !(is_space c) { buffer_add_char buf c) value;
-    valid_base64 (buffer_contents buf)
+    let buf = buffer_create((string_length(value)));
+    string_iter (|c| if !(is_space(c)) { buffer_add_char(buf, c)) value;
+    valid_base64((buffer_contents(buf)))
 }}}}
-pub fn base64_decode<T0>(value: T0) {
+pub fn base64_decode<T0: Drop>(value: T0) {
 let value_of = match _arg { /* RT-TODO: function arms/close */
-    'A' .. 'Z' as c => char_code c - char_code 'A',
-    'a' .. 'z' as c => char_code c - char_code 'a' + 26,
-    '0' .. '9' as c => char_code c - char_code '0' + 52,
+    'A' .. 'Z' as c => char_code(c) - char_code('A'),
+    'a' .. 'z' as c => char_code(c) - char_code('a') + 26,
+    '0' .. '9' as c => char_code(c) - char_code('0') + 52,
     '+' => 62,
     '/' => 63,
     _ => 0;
-  let buf = buffer_create (string_length value * 3 / 4);
-  let len = string_length value;
+  let buf = buffer_create((string_length(value) * 3 / 4));
+  let len = string_length(value);
   let /* RT-TODO: local rec fn */ go i =
     if i + 4 <= len { {
       let a = value_of value[i]
       and b = value_of value[i + 1]
       and c = value_of value[i + 2]
       and d = value_of value[i + 3];
-      buffer_add_char buf (char_chr ((a lsl 2) | (b lsr 4)));
+      buffer_add_char(buf, (char_chr(((a lsl 2) | (b lsr 4)))));
       if value[i + 2] != '=' {
-        buffer_add_char buf (char_chr (((b & 15) lsl 4) | (c lsr 2)));
+        buffer_add_char(buf, (char_chr((((b & 15) lsl 4) | (c lsr 2)))));
       if value[i + 3] != '=' {
-        buffer_add_char buf (char_chr (((c & 3) lsl 6) | d));
+        buffer_add_char(buf, (char_chr((((c & 3) lsl 6) | d))));
       go (i + 4)
     };
   go 0;
-  buffer_contents buf
+  buffer_contents(buf)
 
 /* Sniffs media magic bytes from the leading 48 decoded bytes of a
    base64 string. */
 }}}}}
-pub fn detect_media_from_base64<T0>(value: T0) {
+pub fn detect_media_from_base64<T0: Drop>(value: T0) {
 let slice = |s, start, stop|
-    let len = string_length s;
-    let stop = min stop len;
-    if start >= stop { "" } else { string_sub s start (stop - start);
+    let len = string_length(s);
+    let stop = min(stop, len);
+    if start >= stop { "" } else { string_sub(s, start, (stop - start));
   let sample =
-    if string_exists is_space (slice value 0 96) {
-      let buf = buffer_create 256;
+    if string_exists is_space((slice value 0 96)) {
+      let buf = buffer_create(256);
       string_iter
-        (|c| if !(is_space c) { buffer_add_char buf c)
+        (|c| if !(is_space(c)) { buffer_add_char(buf, c))
         (slice value 0 256);
-      buffer_contents buf
+      buffer_contents(buf)
     } else { value;
   let head = slice sample 0 64;
-  if string_length head < 4 { None
+  if string_length(head) < 4 { None
   } else {
-    detect_media
-      (base64_decode
-         (string_sub head 0 (string_length head - (string_length head % 4))))
+    detect_media((base64_decode((string_sub head 0 (string_length head - (string_length head % 4))))))
 
 /* Audio and video formats Gemini, the main model family that
    accepts them, documents. Other containers stay binary files,
@@ -443,15 +460,15 @@ pub fn audio_video() {
     "video/3gpp",
   ]
 }
-pub fn is_textual<T0>(mime: T0) {
+pub fn is_textual<T0: Drop>(mime: T0) {
 mime = ""
-  || (string_length mime >= 5 && string_sub mime 0 5 = "text/")
+  || (string_length(mime) >= 5 && string_sub(mime, 0, 5) = "text/")
   || mime = "application/json"
-  || (string_length mime >= 5
-      && string_sub mime (string_length mime - 5) 5 = "+json")
+  || (string_length(mime) >= 5
+      && string_sub(mime, (string_length(mime) - 5), 5) = "+json")
   || mime = "application/xml"
-  || (string_length mime >= 4
-      && string_sub mime (string_length mime - 4) 4 = "+xml")
+  || (string_length(mime) >= 4
+      && string_sub(mime, (string_length(mime) - 4), 4) = "+xml")
   || mime = "application/javascript"
   || mime = "application/x-javascript"
 }

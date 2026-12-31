@@ -820,6 +820,7 @@ pub fn file_diff(status: Option<Status>, file: &str, before: &str, after: &str) 
 }
 
 /* ---------- target resolution and permission ---------- */
+#[derive(Clone, Drop)]
 pub struct Target {
     pub absolute: String,
     pub resource: String,

@@ -44,7 +44,7 @@ pub fn contains_directory(parent: &str, child: &str) -> bool {
 
 // --- instruction files ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct File {
     pub path: String,
     pub content: String,
@@ -53,7 +53,7 @@ pub struct File {
 // Guidance belongs in context; a file this large is not guidance.
 pub const max_bytes: i64 = 512 * 1024;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum ReadOutcome {
     Found(File),
     Missing,
@@ -154,7 +154,7 @@ pub fn read_first(targets: &[String]) -> ReadOutcome {
     ReadOutcome::Missing
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Discovered {
     pub files: Vec<File>,
     pub unavailable: bool,
@@ -515,7 +515,7 @@ pub fn match_configured(
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Drop)]
 pub struct Options {
     pub project: bool,
     pub global: bool,
@@ -524,7 +524,7 @@ pub struct Options {
 
 pub const default_options: Options = Options { project: true, global: true, claude: true };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum LoadError {
     Unavailable,
 }
@@ -625,7 +625,7 @@ pub fn load(
 
 // --- skills ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Skill {
     pub id: String,
     pub name: String,
@@ -641,18 +641,18 @@ pub struct Skill {
 // beside the record so approval can save <id>@<version> without
 // widening every skill constructor. Registration overwrites, so
 // a re-listed MCP skill approves against its current version.
-pub static origin_versions: std::sync::Mutex<HashMap<String, String>> =
-    std::sync::Mutex::new(HashMap::new());
+pub static origin_versions: std::sync::Mutex<Option<HashMap<String, String>>> =
+    std::sync::Mutex::new(None);
 
 pub fn register_origin_version(id: &str, version: &str) {
     origin_versions
         .lock()
-        .unwrap()
+        .get_or_insert_with(HashMap::new)
         .insert(id.to_string(), version.to_string());
 }
 
 pub fn origin_version_of(id: &str) -> Option<String> {
-    origin_versions.lock().unwrap().get(id).cloned()
+    origin_versions.lock().as_ref().and_then(|versions| versions.get(id).cloned())
 }
 
 pub fn instructions_text(skill: &Skill) -> String {
@@ -665,7 +665,7 @@ pub fn instructions_text(skill: &Skill) -> String {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Source {
     Directory_source(String),
     Url_source(String),
@@ -769,7 +769,7 @@ pub fn is_uri(value: &str) -> bool {
     value.len() >= 8 && &value[..8] == "skill://"
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Address {
     pub address_id: String,
     pub file: Option<String>,
@@ -875,7 +875,7 @@ pub fn compatibility_directories(claude: &[String], agents: &[String]) -> Vec<St
 pub const ignored_directories: [&str; 5] =
     ["node_modules", ".git", ".venv", "venv", "__pycache__"];
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Drop)]
 enum ScanKind {
     Directory,
     File,

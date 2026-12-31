@@ -3,12 +3,14 @@
 // RT-STUB: rattle std::process has no Command/Stdio (exit/id/ExitCode
 // only); subprocess spawn is not yet implemented. Loud panic, never
 // fake success. Shapes mirror the Rust API the port was written to.
+#[derive(Drop)]
 pub struct RtStubStdio;
 impl RtStubStdio {
     pub fn piped() -> RtStubStdio { RtStubStdio }
     pub fn null() -> RtStubStdio { RtStubStdio }
     pub fn inherit() -> RtStubStdio { RtStubStdio }
 }
+#[derive(Drop)]
 pub struct RtStubPipe;
 impl std::io::Read for RtStubPipe {
     fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
@@ -23,11 +25,14 @@ impl std::io::Write for RtStubPipe {
         panic!("RT-STUB: subprocess pipe flush not yet implemented")
     }
 }
+#[derive(Drop)]
 pub struct RtStubStatus;
 impl RtStubStatus {
     pub fn success(&self) -> bool { false }
 }
+#[derive(Drop)]
 pub struct RtStubOutput { pub stdout: Vec<u8>, pub status: RtStubStatus }
+#[derive(Drop)]
 pub struct RtStubChild {
     pub stdin: Option<RtStubPipe>,
     pub stdout: Option<RtStubPipe>,
@@ -44,14 +49,15 @@ impl RtStubChild {
         panic!("RT-STUB: subprocess try_wait not yet implemented")
     }
 }
+#[derive(Drop)]
 pub struct RtStubCommand;
 impl RtStubCommand {
     pub fn new<S: AsRef<std::ffi::OsStr>>(_program: S) -> RtStubCommand {
         panic!("RT-STUB: std::process::Command not in rattle std; subprocess spawn not yet implemented")
     }
-    pub fn arg<S: AsRef<std::ffi::OsStr>>(&mut self, _arg: S) -> &mut RtStubCommand { self }
+    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, _arg: S) -> &mut RtStubCommand { self }
     pub fn args<I, S>(&mut self, _args: I) -> &mut RtStubCommand
-    where I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr> { self }
+    where I: IntoIterator<Item = S> + Drop, S: AsRef<std::ffi::OsStr> + Drop { self }
     pub fn stdin(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
     pub fn stdout(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
     pub fn stderr(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
@@ -70,7 +76,7 @@ impl RtStubCommand {
 pub mod request_encoding {
     use std::io::{Read, Write};
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     pub enum RequestEncoding {
         Zstd,
         Gzip,
@@ -115,6 +121,7 @@ pub mod request_encoding {
         input: &str,
     ) -> Option<String> {
         let program = crate::platform::which::which(
+            None,
             Some(&crate::platform::paths::current().bin),
             program,
         )?;
@@ -233,7 +240,7 @@ pub mod route_adapter {
     use crate::json::Json;
     use std::rc::Rc;
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Error {
         pub tag: String,
         pub message: String,
@@ -250,7 +257,7 @@ pub mod route_adapter {
         }
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Tool {
         pub name: String,
         pub description: String,
@@ -258,29 +265,31 @@ pub mod route_adapter {
 
     // Request messages as content parts; only text parts are named
     // here, other parts pass through untouched for the protocol.
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub enum Part {
         Text(String),
         Other(Json),
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Message {
         pub role: String,
         pub content: Vec<Part>,
     }
 
     // type ('body, 'frame, 'state) protocol
+    #[derive(Drop)]
     pub struct Protocol<Body, Frame, State> {
         pub id: String,
-        pub body_from: Rc<dyn Fn(&[Message], &[Tool]) -> Body>,
-        pub body_json: Rc<dyn Fn(&Body) -> Json>,
-        pub frame: Rc<dyn Fn(&str) -> Vec<Frame>>,
-        pub initial: Rc<dyn Fn() -> State>,
+        pub body_from: Rc<dyn Fn(&[Message], &[Tool]) -> Body + Drop>,
+        pub body_json: Rc<dyn Fn(&Body) -> Json + Drop>,
+        pub frame: Rc<dyn Fn(&str) -> Vec<Frame> + Drop>,
+        pub initial: Rc<dyn Fn() -> State + Drop>,
         pub step:
-            Rc<dyn Fn(State, Frame) -> (State, Vec<crate::turn::Event>)>,
+            Rc<dyn Fn(State, Frame) -> (State, Vec<crate::turn::Event>) + Drop>,
     }
 
+    #[derive(Drop)]
     pub struct Api<Body, Frame, State> {
         pub name: String,
         pub kind: String,
@@ -307,12 +316,14 @@ pub mod route_adapter {
         Api { base_url: Some(base_url), ..api }
     }
 
+    #[derive(Drop)]
     pub struct Model<Body, Frame, State> {
         pub id: String,
         pub provider: String,
         pub api: Api<Body, Frame, State>,
     }
 
+    #[derive(Drop)]
     pub struct Request<Body, Frame, State> {
         pub model: Model<Body, Frame, State>,
         pub messages: Vec<Message>,
@@ -334,6 +345,7 @@ pub mod route_adapter {
         }
     }
 
+    #[derive(Drop)]
     pub struct Prepared<Body> {
         pub api: String,
         pub body: Body,
@@ -402,7 +414,7 @@ pub mod route_adapter {
     // events, require the terminal event.
     // OCaml: stream ~send request
     // (send : url:string -> body:string -> string)
-    pub fn stream<Body, Frame, State, F>(
+    pub fn stream<Body: Drop, Frame: Drop, State: Drop, F: Drop>(
         send: F,
         request: &Request<Body, Frame, State>,
     ) -> Result<Vec<crate::turn::Event>, Error>
@@ -413,7 +425,7 @@ pub mod route_adapter {
         let response = send(
             &prepared.url,
             &crate::json::to_string(
-                &(request.model.api.protocol.body_json)(&prepared.body),
+                (request.model.api.protocol.body_json)(&prepared.body),
             ),
         );
         let mut state = (request.model.api.protocol.initial)();
@@ -429,17 +441,17 @@ pub mod route_adapter {
 
     // generate is the same pipeline folded into a response.
     // OCaml: generate ~send request
-    pub fn generate<Body, Frame, State, F>(
+    pub fn generate<Body: Drop, Frame: Drop, State: Drop, F: Drop>(
         send: F,
         request: &Request<Body, Frame, State>,
-    ) -> Result<crate::turn::Response, Error>
+    ) -> Result<crate::turn::Result, Error>
     where
         F: Fn(&str, &str) -> String,
     {
         match stream(send, request) {
             Err(error) => Err(error),
             Ok(events) => {
-                match crate::turn::complete(crate::turn::fold(events)) {
+                match crate::turn::complete(&crate::turn::fold(events)) {
                     Ok(response) => Ok(response),
                     Err(message) => Err(Error {
                         tag: "Provider".to_string(),

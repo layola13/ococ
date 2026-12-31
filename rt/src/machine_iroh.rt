@@ -261,10 +261,10 @@ fn now_seconds() -> f64 {
 // messages); String is the contract mapping, so the compile phase
 // must switch this carrier lane to Vec<u8> if Machine_link::Carrier
 // does, otherwise non-UTF8 frames corrupt through from_utf8_lossy.
-pub type ReadFn = Arc<dyn Fn(i64) -> Result<String, String> + Send + Sync>;
-pub type WriteFn = Arc<dyn Fn(String) -> Result<(), String> + Send + Sync>;
-pub type DropFn = Arc<dyn Fn() + Send + Sync>;
-pub type PathsFn = Arc<dyn Fn() -> Vec<Path> + Send + Sync>;
+pub type ReadFn = Arc<dyn Fn(i64) -> Result<String, String> + Send + Sync + Drop>;
+pub type WriteFn = Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>;
+pub type DropFn = Arc<dyn Fn() + Send + Sync + Drop>;
+pub type PathsFn = Arc<dyn Fn() -> Vec<Path> + Send + Sync + Drop>;
 
 // One bidirectional stream as the link's carrier, either side of it:
 // each message is its 2-byte big-endian length and its bytes. What
@@ -286,7 +286,7 @@ pub fn carrier(
         let read = read.clone();
         move |length: usize| -> bool {
             loop {
-                if held.lock().unwrap().len() - *offset.lock().unwrap() >= length {
+                if held.lock().len() - *offset.lock() >= length {
                     return true;
                 }
                 let piece = read(CHUNK).unwrap_or_default();
@@ -294,8 +294,8 @@ pub fn carrier(
                     return false;
                 }
                 {
-                    let mut held_guard = held.lock().unwrap();
-                    let mut offset_guard = offset.lock().unwrap();
+                    let mut held_guard = held.lock();
+                    let mut offset_guard = offset.lock();
                     if *offset_guard > 0 {
                         *held_guard = held_guard[*offset_guard..].to_string();
                         *offset_guard = 0;
@@ -323,13 +323,13 @@ pub fn carrier(
             let write = write.clone();
             let _writer = std::thread::spawn(move || {
                 let failed = write(bytes).is_err();
-                let mut guard = writer_state.lock().unwrap();
+                let mut guard = writer_state.lock();
                 guard.1 = failed;
                 guard.0 = true;
             });
             let deadline = now_seconds() + STALL_S;
             let finished = loop {
-                if state.lock().unwrap().0 {
+                if state.lock().0 {
                     break true;
                 }
                 let remaining = deadline - now_seconds();
@@ -340,10 +340,10 @@ pub fn carrier(
                 std::thread::yield_now();
                 std::thread::sleep(Duration::from_secs_f64(0.001f64.min(remaining)));
             };
-            if !finished || state.lock().unwrap().1 {
+            if !finished || state.lock().1 {
                 drop();
             }
-        }) as Arc<dyn Fn(String) + Send + Sync>
+        }) as Arc<dyn Fn(String) + Send + Sync + Drop>
     };
     let receive = {
         let held = held.clone();
@@ -354,16 +354,16 @@ pub fn carrier(
                 return None;
             }
             let length = {
-                let held_guard = held.lock().unwrap();
-                let offset_guard = offset.lock().unwrap();
+                let held_guard = held.lock();
+                let offset_guard = offset.lock();
                 ((held_guard.as_bytes()[*offset_guard] as usize) << 8)
                     | (held_guard.as_bytes()[*offset_guard + 1] as usize)
             };
             if !fill(2 + length) {
                 return None;
             }
-            let mut held_guard = held.lock().unwrap();
-            let mut offset_guard = offset.lock().unwrap();
+            let mut held_guard = held.lock();
+            let mut offset_guard = offset.lock();
             let message =
                 held_guard[*offset_guard + 2..*offset_guard + 2 + length].to_string();
             *offset_guard += 2 + length;
@@ -372,9 +372,9 @@ pub fn carrier(
                 *offset_guard = 0;
             }
             Some(message)
-        }) as Arc<dyn Fn() -> Option<String> + Send + Sync>
+        }) as Arc<dyn Fn() -> Option<String> + Send + Sync + Drop>
     };
-    let describe_fn: Option<Arc<dyn Fn() -> Json + Send + Sync>> = match paths {
+    let describe_fn: Option<Arc<dyn Fn() -> Json + Send + Sync + Drop>> = match paths {
         None => Some(Arc::new(|| describe(&[]))),
         Some(paths) => Some(Arc::new(move || describe(&paths()))),
     };
@@ -392,7 +392,7 @@ pub fn carrier_of_fd(fd: RawFd, paths: Option<PathsFn>) -> Carrier {
     let closed = Arc::new(Mutex::new(false));
     let read_closed = closed.clone();
     let read: ReadFn = Arc::new(move |count: i64| {
-        if *read_closed.lock().unwrap() {
+        if *read_closed.lock() {
             return Ok(String::new());
         }
         let mut buffer = vec![0u8; count as usize];
@@ -428,7 +428,7 @@ pub fn carrier_of_fd(fd: RawFd, paths: Option<PathsFn>) -> Carrier {
     });
     let drop_closed = closed.clone();
     let drop: DropFn = Arc::new(move || {
-        let mut guard = drop_closed.lock().unwrap();
+        let mut guard = drop_closed.lock();
         if !*guard {
             *guard = true;
             unsafe {
@@ -477,7 +477,7 @@ where
         return None;
     }
     let admitted = {
-        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        let mut count = HANDSHAKES_IN_PROGRESS.lock();
         let admitted = *count < MAX_HANDSHAKES;
         if admitted {
             *count += 1;
@@ -492,20 +492,20 @@ where
     let result = crate::machine_link::serve(
         persist,
         Some(Arc::new(move || {
-            *refused_flag.lock().unwrap() = true;
-        }) as Arc<dyn Fn() + Send + Sync>),
+            *refused_flag.lock() = true;
+        }) as Arc<dyn Fn() + Send + Sync + Drop>),
         budgets,
         registry,
         carrier,
     );
     {
-        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        let mut count = HANDSHAKES_IN_PROGRESS.lock();
         *count -= 1;
     }
     match result {
         Ok(connection) => Some(connection),
         Err(_) => {
-            if *refused.lock().unwrap() {
+            if *refused.lock() {
                 let _ = flush();
             }
             None
@@ -525,31 +525,31 @@ where
 pub struct Stream {
     pub read: ReadFn,
     pub write_all: WriteFn,
-    pub finish: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
-    pub stopped: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+    pub finish: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
+    pub stopped: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
 }
 
 pub struct Connection {
-    pub accept_bi: Arc<dyn Fn() -> Result<Stream, String> + Send + Sync>,
+    pub accept_bi: Arc<dyn Fn() -> Result<Stream, String> + Send + Sync + Drop>,
     pub paths: PathsFn,
-    pub close: Arc<dyn Fn(i64) + Send + Sync>,
+    pub close: Arc<dyn Fn(i64) + Send + Sync + Drop>,
 }
 
 pub struct Incoming {
-    pub refuse: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
-    pub accept: Arc<dyn Fn() -> Arc<dyn Fn() -> Result<Connection, String> + Send + Sync> + Send + Sync>,
+    pub refuse: Arc<dyn Fn() -> Result<(), String> + Send + Sync + Drop>,
+    pub accept: Arc<dyn Fn() -> Arc<dyn Fn() -> Result<Connection, String> + Send + Sync + Drop> + Send + Sync + Drop>,
 }
 
 pub struct Endpoint {
-    pub accept_next: Arc<dyn Fn() -> Result<Option<Incoming>, String> + Send + Sync>,
-    pub close_endpoint: Arc<dyn Fn() + Send + Sync>,
+    pub accept_next: Arc<dyn Fn() -> Result<Option<Incoming>, String> + Send + Sync + Drop>,
+    pub close_endpoint: Arc<dyn Fn() + Send + Sync + Drop>,
     pub endpoint_id: String,
 }
 
 // builder.bind() with the plan [builder_plan] describes and the
 // home identity's seed as the secret key.
 pub struct EndpointBuilder {
-    pub bind: Arc<dyn Fn(Vec<BuilderStep>, String) -> Result<Endpoint, String> + Send + Sync>,
+    pub bind: Arc<dyn Fn(Vec<BuilderStep>, String) -> Result<Endpoint, String> + Send + Sync + Drop>,
 }
 
 pub fn with_timeout<T, F>(seconds: f64, f: F) -> Option<Result<T, String>>
@@ -561,12 +561,12 @@ where
     let thread_result = result.clone();
     let _thread = std::thread::spawn(move || {
         let value = f();
-        *thread_result.lock().unwrap() = Some(value);
+        *thread_result.lock() = Some(value);
     });
     let deadline = now_seconds() + seconds;
     loop {
         {
-            let mut guard = result.lock().unwrap();
+            let mut guard = result.lock();
             if guard.is_some() {
                 return guard.take();
             }
@@ -613,7 +613,7 @@ where
         return None;
     }
     let admitted = {
-        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        let mut count = HANDSHAKES_IN_PROGRESS.lock();
         let admitted = *count < MAX_HANDSHAKES;
         if admitted {
             *count += 1;
@@ -659,14 +659,14 @@ where
         let served = crate::machine_link::serve(
             persist,
             Some(Arc::new(move || {
-                *refused_flag.lock().unwrap() = Some(stream_for_refused.clone());
-            }) as Arc<dyn Fn() + Send + Sync>),
+                *refused_flag.lock() = Some(stream_for_refused.clone());
+            }) as Arc<dyn Fn() + Send + Sync + Drop>),
             budgets,
             registry,
             carrier,
         );
         if served.is_err() {
-            if let Some(refused) = refused_stream.lock().unwrap().as_ref() {
+            if let Some(refused) = refused_stream.lock().as_ref() {
                 flush_stream(refused);
             }
         }
@@ -674,7 +674,7 @@ where
         served
     })();
     {
-        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        let mut count = HANDSHAKES_IN_PROGRESS.lock();
         *count -= 1;
     }
     match result {
@@ -695,8 +695,8 @@ pub fn listen_with<P, B>(
     budgets: Option<B>,
     builder: &EndpointBuilder,
     registry: Arc<Registry>,
-    admit: Arc<dyn Fn() -> bool + Send + Sync>,
-    connect: Arc<dyn Fn(&crate::machine_link::Connection) + Send + Sync>,
+    admit: Arc<dyn Fn() -> bool + Send + Sync + Drop>,
+    connect: Arc<dyn Fn(&crate::machine_link::Connection) + Send + Sync + Drop>,
     offline: bool,
     relays: Relays,
     seed: String,

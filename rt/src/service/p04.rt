@@ -1,0 +1,652 @@
+// Ported from lib/service.ml (ococ 0.1.249), part 4 of 4.
+
+use super::p01::*;
+use super::p02::*;
+use crate::json::Json;
+
+// --- serve options (commands.ts serve spec + server-process.ts) ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum ServeMode {
+    Default,
+    ServiceMode,
+    StdioMode,
+}
+pub type serve_mode = ServeMode; // OCaml type name alias
+pub use ServeMode::{Default, ServiceMode as Service_mode, StdioMode as Stdio_mode};
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ServeOptions {
+    pub hostname: Option<String>,
+    pub port: Option<i64>,
+    pub cors: Vec<String>,
+    pub service: bool,
+    pub stdio: bool,
+}
+pub type serve_options = ServeOptions; // OCaml type name alias
+
+pub fn default_serve_options() -> ServeOptions {
+    ServeOptions {
+        hostname: None,
+        port: None,
+        cors: Vec::new(),
+        service: false,
+        stdio: false,
+    }
+}
+
+pub fn validate_serve_options(options: &ServeOptions) -> Result<(), String> {
+    if options.service && options.stdio {
+        Err("--service and --stdio cannot be combined".to_string())
+    } else {
+        match options.port {
+            Some(port) if port < 0 || port > 65_535 => Err(format!(
+                "Invalid value for flag --port: \"{}\". Expected: Schema validation failed: Expected a value between 0 and 65535",
+                port
+            )),
+            _ => {
+                if options.cors.iter().any(|origin| origin.is_empty()) {
+                    Err("cors origin must not be empty".to_string())
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+/* options.ts ServerOptions decode (pure fields; fetch is a host
+   function and cannot arrive as JSON). */
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ServerOptions {
+    pub port: Option<i64>,
+    pub cors: Option<Vec<String>>,
+    pub app_name: Option<String>,
+    pub app_version: Option<String>,
+    pub app_channel: Option<String>,
+    pub events_persist: Option<bool>,
+}
+pub type server_options = ServerOptions; // OCaml type name alias
+
+pub fn decode_server_options(json: &Json) -> Result<ServerOptions, String> {
+    let port = match json_find("port", json) {
+        None => None,
+        Some(_) => match json_int(json, "port") {
+            Some(port) if port >= 0 && port <= 65_535 => Some(port),
+            _ => return Err("port must be between 0 and 65535".to_string()),
+        },
+    };
+    let cors = match json_find("cors", json) {
+        None => None,
+        Some(Json::Array(items)) => {
+            if items.iter().all(|item| matches!(item, Json::String(_))) {
+                Some(
+                    items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Json::String(value) => Some(value.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                )
+            } else {
+                return Err("cors must be an array of strings".to_string());
+            }
+        }
+        Some(_) => return Err("cors must be an array of strings".to_string()),
+    };
+    let app_field = |field_name: &str| {
+        json_find("app", json).and_then(|app| json_string(app, field_name))
+    };
+    Ok(ServerOptions {
+        port,
+        cors,
+        app_name: app_field("name"),
+        app_version: app_field("version"),
+        app_channel: app_field("channel"),
+        events_persist: json_find("events", json).and_then(|events| {
+            match json_find("persist", events) {
+                Some(Json::Bool(value)) => Some(*value),
+                _ => None,
+            }
+        }),
+    })
+}
+
+pub fn serve_mode(options: &ServeOptions) -> ServeMode {
+    if options.service {
+        ServeMode::ServiceMode
+    } else if options.stdio {
+        ServeMode::StdioMode
+    } else {
+        ServeMode::Default
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ResolvedServe {
+    pub mode: ServeMode,
+    pub hostname: String,
+    pub port: Option<i64>,
+    pub cors: Vec<String>,
+    pub password: String,
+    pub environment_password: bool,
+}
+pub type resolved_serve = ResolvedServe; // OCaml type name alias
+
+pub fn env_password<F: Fn(&str) -> Option<String> + Drop>(
+    env: &F,
+) -> Option<String> {
+    match env("OPENCODE_PASSWORD") {
+        Some(value) if !value.is_empty() => Some(value),
+        _ => match env("OPENCODE_SERVER_PASSWORD") {
+            Some(value) if !value.is_empty() => Some(value),
+            _ => None,
+        },
+    }
+}
+
+pub fn resolve_serve<F: Fn(&str) -> Option<String> + Drop>(
+    env: &F,
+    channel: &str,
+    paths: &crate::platform::paths::Paths,
+    options: &ServeOptions,
+) -> Result<ResolvedServe, String> {
+    validate_serve_options(options)?;
+    let mode = serve_mode(options);
+    let config = if mode == ServeMode::ServiceMode {
+        read_config(paths, channel)?
+    } else {
+        empty_config()
+    };
+    let hostname = options
+        .hostname
+        .clone()
+        .unwrap_or_else(|| {
+            config
+                .hostname
+                .clone()
+                .unwrap_or_else(|| "127.0.0.1".to_string())
+        });
+    let port = match options.port {
+        Some(port) => Some(port),
+        None => match config.port {
+            Some(port) => Some(port),
+            None => {
+                if mode == ServeMode::ServiceMode {
+                    Some(default_port(
+                        channel,
+                        crate::platform::node_platform(),
+                    ))
+                } else {
+                    None
+                }
+            }
+        },
+    };
+    let cors = if !options.cors.is_empty() {
+        options.cors.clone()
+    } else {
+        config.cors.clone().unwrap_or_default()
+    };
+    let environment = env_password(env);
+    let password = match mode {
+        ServeMode::ServiceMode => {
+            config.password.clone().unwrap_or_else(random_password)
+        }
+        ServeMode::Default | ServeMode::StdioMode => {
+            environment.clone().unwrap_or_else(random_password)
+        }
+    };
+    if password.is_empty() {
+        Err("Missing server password".to_string())
+    } else {
+        Ok(ResolvedServe {
+            mode,
+            hostname,
+            port,
+            cors,
+            password,
+            environment_password: environment.is_some(),
+        })
+    }
+}
+
+pub fn service_url(hostname: &str, port: i64) -> String {
+    format!(
+        "http://{}:{}",
+        if hostname.contains(':') {
+            format!("[{}]", hostname)
+        } else {
+            hostname.to_string()
+        },
+        port
+    )
+}
+
+/* listen(): an explicit port binds once; no port tries 4096 upward.
+   Socket listen is a loud RT-STUB per rt/C-SHIM.md (crate::http_server
+   listen signature untyped). */
+pub fn listen_serve(_resolved: &ResolvedServe) -> i64 {
+    panic!("RT-STUB: service listen_serve socket listen (C shim)")
+}
+
+/* Run the server process. handler is the app; version is registered
+   in service mode. Returns when a service-mode registration is replaced
+   or should_stop fires; default mode runs until killed.
+   Socket accept loop is a loud RT-STUB per rt/C-SHIM.md. */
+pub fn run_serve<F: Fn(&str) -> Option<String> + Drop>(
+    env: &F,
+    channel: &str,
+    _version: &str,
+    _should_stop: &dyn Fn() -> bool,
+    paths: &crate::platform::paths::Paths,
+    options: &ServeOptions,
+) -> Result<(), String> {
+    let _resolved = resolve_serve(env, channel, paths, options)?;
+    panic!("RT-STUB: service run_serve socket listen/accept loop (C shim)")
+}
+
+// --- server URL flags (service-urls.ts) ---
+
+pub fn is_loopback(hostname: &str) -> bool {
+    let normalized = hostname.strip_suffix('.').unwrap_or(hostname);
+    normalized == "localhost"
+        || normalized.ends_with(".localhost")
+        || normalized == "::1"
+        || normalized == "[::1]"
+        || normalized.starts_with("127.")
+}
+
+pub fn split_url(value: &str) -> Option<(String, String, String)> {
+    let index = value.find(':')?;
+    if !value[index..].starts_with("://") {
+        return None;
+    }
+    let scheme = &value[..index];
+    let rest = &value[index + 3..];
+    let end = rest
+        .find(|c| c == '/' || c == '?' || c == '#')
+        .unwrap_or(rest.len());
+    Some((
+        scheme.to_string(),
+        rest[..end].to_string(),
+        rest[end..].to_string(),
+    ))
+}
+
+pub fn parse_server_url(value: &str) -> Result<String, String> {
+    match split_url(value) {
+        Some((scheme, authority, tail))
+            if (scheme == "http" || scheme == "https")
+                && !authority.is_empty()
+                && !authority.contains('@')
+                && !tail.contains('?')
+                && !tail.contains('#') =>
+        {
+            Ok(value.trim_end_matches('/').to_string())
+        }
+        _ => Err("Invalid server URL".to_string()),
+    }
+}
+
+pub fn infer_server_url(value: &str) -> Result<String, String> {
+    if value.contains("://") {
+        match split_url(value) {
+            Some((scheme, authority, _))
+                if (scheme == "http" || scheme == "https")
+                    && !authority.is_empty() =>
+            {
+                Ok(value.to_string())
+            }
+            _ => Err("Invalid server URL".to_string()),
+        }
+    } else {
+        let host = match value.find('/') {
+            Some(index) => &value[..index],
+            None => value,
+        };
+        let hostname = if host.starts_with('[') {
+            match host.find(']') {
+                Some(index) => &host[..index + 1],
+                None => host,
+            }
+        } else {
+            match host.rfind(':') {
+                Some(index) => &host[..index],
+                None => host,
+            }
+        };
+        if host.is_empty() {
+            Err("Invalid server URL".to_string())
+        } else {
+            Ok(format!(
+                "{}://{}",
+                if is_loopback(hostname) { "http" } else { "https" },
+                value
+            ))
+        }
+    }
+}
+
+// --- standalone private server (standalone.ts) ---
+
+#[derive(Clone, Drop)]
+pub struct Standalone {
+    pub endpoint: Endpoint,
+    pub pid: i64,
+    pub stdin: i64,
+}
+pub type standalone = Standalone; // OCaml type name alias
+
+/* Subprocess pipe/spawn is a loud RT-STUB per rt/C-SHIM.md. */
+pub fn start_standalone(command: &[String]) -> Result<Standalone, String> {
+    if command.is_empty() {
+        Err("Failed to resolve standalone server command".to_string())
+    } else {
+        panic!("RT-STUB: service start_standalone subprocess pipe/spawn (C shim)")
+    }
+}
+
+pub fn stop_standalone(_standalone: &Standalone) {
+    panic!("RT-STUB: service stop_standalone close/kill/waitpid (C shim)")
+}
+
+// --- connection resolution (server-connection.ts) ---
+
+#[derive(Clone, Drop)]
+pub enum Connection {
+    Explicit(Endpoint),
+    StandaloneConn(Standalone),
+    Managed(Endpoint),
+}
+pub type connection = Connection; // OCaml type name alias
+pub use Connection::{Explicit, Managed, StandaloneConn as Standalone_conn};
+
+pub fn connection_endpoint(connection: &Connection) -> Endpoint {
+    match connection {
+        Connection::Explicit(endpoint) => endpoint.clone(),
+        Connection::StandaloneConn(standalone) => standalone.endpoint.clone(),
+        Connection::Managed(endpoint) => endpoint.clone(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum Mismatch {
+    Ignore,
+    Replace,
+    Error,
+}
+
+pub fn js_render(value: &Json) -> String {
+    match value {
+        Json::String(version) => version.clone(),
+        Json::Number(number) => number.clone(),
+        Json::Bool(value) => value.to_string(),
+        Json::Null => "null".to_string(),
+        Json::Array(items) => items
+            .iter()
+            .map(|item| match item {
+                Json::Null => String::new(),
+                item => js_render(item),
+            })
+            .collect::<Vec<String>>()
+            .join(","),
+        Json::Object(_) => "[object Object]".to_string(),
+    }
+}
+
+pub fn resolve_connection<F: Fn(&str) -> Option<String> + Drop>(
+    env: &F,
+    server: Option<&str>,
+    standalone: bool,
+    autostart: bool,
+    mismatch: Mismatch,
+    version: Option<&str>,
+    file: Option<&str>,
+    command: &[String],
+    standalone_command: &[String],
+    paths: &crate::platform::paths::Paths,
+) -> Result<Connection, String> {
+    if server.is_some() && standalone {
+        return Err("--server and --standalone cannot be combined".to_string());
+    }
+    match server {
+        Some(url) => resolve_explicit(env, url, version),
+        None => {
+            let disabled = match read_config(paths, default_channel) {
+                Ok(config) => config.disabled == Some(true),
+                Err(_) => false,
+            };
+            if standalone || disabled {
+                match start_standalone(standalone_command) {
+                    Ok(standalone) => Ok(Connection::StandaloneConn(standalone)),
+                    Err(error) => Err(error),
+                }
+            } else if !autostart {
+                match discover(file, None) {
+                    Some(endpoint) => Ok(Connection::Managed(endpoint)),
+                    None => match start_standalone(standalone_command) {
+                        Ok(standalone) => {
+                            Ok(Connection::StandaloneConn(standalone))
+                        }
+                        Err(error) => Err(error),
+                    },
+                }
+            } else {
+                let ensure_version = match mismatch {
+                    Mismatch::Ignore => None,
+                    Mismatch::Replace | Mismatch::Error => version,
+                };
+                match mismatch {
+                    Mismatch::Error => match discover(file, version) {
+                        Some(endpoint) => Ok(Connection::Managed(endpoint)),
+                        None => match discover(file, None) {
+                            Some(_) => Err(
+                                "Background server version does not match this client"
+                                    .to_string(),
+                            ),
+                            None => {
+                                let timing = default_timing();
+                                match ensure(
+                                    file,
+                                    version,
+                                    command,
+                                    &[],
+                                    None::<&fn(&str, Option<&str>)>,
+                                    &timing,
+                                ) {
+                                    Ok(endpoint) => {
+                                        Ok(Connection::Managed(endpoint))
+                                    }
+                                    Err(error) => Err(error),
+                                }
+                            }
+                        },
+                    },
+                    Mismatch::Ignore | Mismatch::Replace => {
+                        let timing = default_timing();
+                        match ensure(
+                            file,
+                            ensure_version,
+                            command,
+                            &[],
+                            None::<&fn(&str, Option<&str>)>,
+                            &timing,
+                        ) {
+                            Ok(endpoint) => Ok(Connection::Managed(endpoint)),
+                            Err(error) => Err(error),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn resolve_explicit<F: Fn(&str) -> Option<String> + Drop>(
+    env: &F,
+    url: &str,
+    version: Option<&str>,
+) -> Result<Connection, String> {
+    let password = env_password(env);
+    let endpoint = Endpoint {
+        url: url.to_string(),
+        password: password.clone(),
+    };
+    match http_get(5_000, url, &auth_headers(&endpoint), "/api/info") {
+        Some((status, headers, body)) => {
+            /* server-connection.ts resolve + the generated promise
+               client (client.ts request/responseError/json,
+               server.info successStatus 200, declaredStatuses
+               [400, 401]): only 200 is success; success and
+               declared-error bodies go through json(), which
+               rejects a non-JSON content-type as
+               UnsupportedContentType (detail = the header value)
+               and an empty/unparseable body as MalformedResponse;
+               other statuses are UnexpectedStatus. connectError
+               wraps ClientErrors in the compatible-V2 headline,
+               except a declared UnauthorizedError, which names the
+               password problem. Cause encoded after \x00 for the
+               CLI Cause.pretty shape. */
+            let headline = |reason: &str| {
+                format!(
+                    "Server at {} did not provide a compatible V2 health response: {}",
+                    url, reason
+                )
+            };
+            let json_body = || -> Result<Json, String> {
+                let content_type = headers
+                    .iter()
+                    .find(|(key, _)| key == "content-type")
+                    .map(|(_, value)| value.clone());
+                let is_json = match &content_type {
+                    None => false,
+                    Some(value) => {
+                        let essence = match value.find(';') {
+                            Some(index) => &value[..index],
+                            None => value.as_str(),
+                        };
+                        trim(essence).to_ascii_lowercase() == "application/json"
+                            || value.contains("+json")
+                    }
+                };
+                if !is_json {
+                    Err(match &content_type {
+                        Some(detail) => format!(
+                            "{}\x00ClientError: UnsupportedContentType: {}",
+                            headline(&format!(
+                                "UnsupportedContentType: {}",
+                                detail
+                            )),
+                            detail
+                        ),
+                        None => format!(
+                            "{}\x00ClientError: UnsupportedContentType",
+                            headline("UnsupportedContentType")
+                        ),
+                    })
+                } else if body.is_empty() {
+                    Err(format!(
+                        "{}\x00ClientError: MalformedResponse",
+                        headline("MalformedResponse")
+                    ))
+                } else {
+                    match crate::json::parse(body.clone()) {
+                        Ok(json) => Ok(json),
+                        Err(_) => Err(format!(
+                            "{}\x00ClientError: MalformedResponse",
+                            headline("MalformedResponse")
+                        )),
+                    }
+                }
+            };
+            if status == 200 {
+                let json = json_body()?;
+                /* health.version !== OPENCODE_VERSION warns on
+                   stderr and continues; the generated client
+                   does not validate the shape, so a missing or
+                   non-string version renders like JS template
+                   interpolation (undefined, 123, null, ...). */
+                let server_version = match json_find("version", &json) {
+                    Some(value) => js_render(value),
+                    None => "undefined".to_string(),
+                };
+                let client_version = version.unwrap_or("2.6.6");
+                if server_version != client_version {
+                    eprint!(
+                        "Warning: Server at {} has version {}; this client is {}. Continuing anyway.\n",
+                        url, server_version, client_version
+                    );
+                }
+                Ok(Connection::Explicit(endpoint))
+            } else if status == 400 || status == 401 {
+                let json = json_body()?;
+                match (json_string(&json, "_tag"), json_string(&json, "message")) {
+                    (Some(tag), message) if tag == "UnauthorizedError" => {
+                        let message = message
+                            .unwrap_or_else(|| "Authentication required".to_string());
+                        Err(format!(
+                            "{}\x00UnauthorizedError: {}",
+                            if password.is_none() {
+                                format!(
+                                    "Server at {} requires a password; set OPENCODE_PASSWORD",
+                                    url
+                                )
+                            } else {
+                                format!("Server at {} rejected the password", url)
+                            },
+                            message
+                        ))
+                    }
+                    (Some(tag), Some(message)) => Err(format!(
+                        "{}\x00{}: {}",
+                        headline(&message),
+                        tag,
+                        message
+                    )),
+                    _ => {
+                        let data_message = json_find("data", &json)
+                            .and_then(|data| json_string(data, "message"));
+                        match (json_string(&json, "name"), data_message.clone()) {
+                            (Some(name), Some(message)) => Err(format!(
+                                "{}\x00{}: {}",
+                                headline(&message),
+                                name,
+                                message
+                            )),
+                            _ => {
+                                /* declared(): Error(body.message ??
+                                   body.data?.message), name from _tag;
+                                   a shapeless body gives an empty
+                                   message. */
+                                let message = json_string(&json, "message")
+                                    .or(data_message)
+                                    .unwrap_or_default();
+                                let name = json_string(&json, "_tag")
+                                    .unwrap_or_else(|| "Error".to_string());
+                                Err(format!(
+                                    "{}\x00{}: {}",
+                                    headline(&message),
+                                    name,
+                                    message
+                                ))
+                            }
+                        }
+                    }
+                }
+            } else {
+                Err(format!(
+                    "{}\x00ClientError: UnexpectedStatus: {}\x01{}",
+                    headline(&format!("UnexpectedStatus: {}", status)),
+                    status,
+                    status
+                ))
+            }
+        }
+        None => Err(format!(
+            "Could not reach server at {}: ECONNREFUSED: Unable to connect. Is the computer able to access the url?",
+            url
+        )),
+    }
+}

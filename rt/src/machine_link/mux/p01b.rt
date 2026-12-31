@@ -1,0 +1,549 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249), module Mux.
+// Part mux/p01b: session/channel state and channel ops, split
+// from p01 for the 1000-line cap.
+use super::super::*;
+use super::p01::*;
+
+#[derive(Clone, Drop)]
+pub struct ResumableState {
+    pub cs: i64,
+    pub cr: i64,
+    pub cc: i64,
+    pub cw: i64,
+    pub nc: i64,
+    pub lr: i64,
+    pub mb: i64,
+    pub ps: bool,
+}
+
+#[derive(Clone, Drop, PartialEq)]
+pub enum Role {
+    Home,
+    Worker,
+}
+
+// mux.ts ChannelClass: the local scheduling/budget class of a
+// dynamic channel. Only bulk opens exist on the wire; pty, mcp and
+// forward channels are opened locally with their class.
+#[derive(Clone, Drop, PartialEq)]
+pub enum ChannelClass {
+    Pty,
+    Mcp,
+    Forward,
+    Bulk,
+}
+
+pub fn channel_class_name(channel_class: ChannelClass) -> &'static str {
+    match channel_class {
+        ChannelClass::Pty => "pty",
+        ChannelClass::Mcp => "mcp",
+        ChannelClass::Forward => "forward",
+        ChannelClass::Bulk => "bulk",
+    }
+}
+
+pub fn class_of_open(_open: OpenPayload) -> ChannelClass {
+    ChannelClass::Bulk
+}
+
+pub fn quantum_of_class(channel_class: ChannelClass, relayed: bool) -> i64 {
+    match channel_class {
+        ChannelClass::Mcp => 32 * 1024,
+        ChannelClass::Bulk => {
+            if relayed {
+                relayed_bulk_payload
+            } else {
+                max_payload
+            }
+        }
+        ChannelClass::Pty | ChannelClass::Forward => 16 * 1024,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct ChannelState {
+    pub cs_id: i64,
+    pub cs_class: ChannelClass,
+    pub recv_window: i64,
+    pub reserved: i64,
+    pub send_credit: i64,
+    pub send_window: i64,
+    pub recv_credit: i64,
+    pub consumed_since_update: i64,
+    pub local_fin_queued: bool,
+    pub local_fin_sent: bool,
+    pub remote_fin: bool,
+    pub cs_closed: bool,
+    pub deficit: i64,
+    pub outbound: std::collections::VecDeque<(String, i64, bool)>,
+    pub outbound_bytes: i64,
+    pub inbound: std::collections::VecDeque<String>,
+    pub inbound_error: Option<ChannelError>,
+    pub ack_result: Option<Result<OpenAck, ChannelError>>,
+    pub ack_waiting: bool,
+}
+
+pub type ChannelStateRef = std::sync::Arc<std::sync::Mutex<ChannelState>>;
+
+#[derive(Clone, Drop)]
+pub struct Channel {
+    pub channel_id: i64,
+    pub ack: OpenAck,
+    pub session: Session,
+    pub state: ChannelStateRef,
+}
+
+#[derive(Clone, Drop)]
+pub struct Incoming {
+    pub incoming_id: i64,
+    pub incoming_open: OpenPayload,
+    pub accept: std::sync::Arc<
+        dyn Fn(i64, Option<crate::json::Json>) -> Option<Channel>
+            + Send
+            + Sync
+            + Drop,
+    >,
+    pub reject: std::sync::Arc<
+        dyn Fn(i64, String, Option<crate::json::Json>) -> ()
+            + Send
+            + Sync
+            + Drop,
+    >,
+}
+
+pub type Listener = std::sync::Arc<dyn Fn(i64) -> () + Send + Sync + Drop>;
+
+#[derive(Clone, Drop)]
+pub struct SessionInner {
+    pub carrier: Carrier,
+    pub ciphers: Ciphers,
+    pub role: Role,
+    pub budgets: Budgets,
+    pub relayed: bool,
+    pub supported: Vec<String>,
+    pub on_control: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub on_open:
+        Option<std::sync::Arc<dyn Fn(Incoming) -> () + Send + Sync + Drop>>,
+    pub on_close: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
+    pub on_state_change:
+        Option<std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>>,
+    pub closed: bool,
+    pub peer_settings_received: bool,
+    pub peer_max_bulk_payload: i64,
+    pub next_channel_id: i64,
+    pub last_remote_channel_id: i64,
+    pub peer_go_away: Option<i64>,
+    pub local_go_away: bool,
+    pub pty_available: i64,
+    pub mcp_available: i64,
+    pub bulk_available: i64,
+    pub control_send_credit: i64,
+    pub control_recv_credit: i64,
+    pub control_consumed: i64,
+    pub control_window: i64,
+    pub control_outbound: std::collections::VecDeque<(String, i64, bool)>,
+    pub control_pending_in: Vec<String>,
+    pub control_pending_bytes: i64,
+    pub tier0: std::collections::VecDeque<Frame>,
+    pub channels: std::collections::HashMap<i64, ChannelStateRef>,
+    pub pending_incoming: std::collections::HashMap<i64, ()>,
+    pub tier2_order: Vec<i64>,
+    pub tier3_order: Vec<i64>,
+    pub tombstones: std::collections::HashMap<i64, ()>,
+    pub tombstone_order: Vec<i64>,
+    pub listeners: Vec<Listener>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Session {
+    pub inner: std::sync::Arc<std::sync::Mutex<SessionInner>>,
+}
+
+pub fn record_tombstone(inner: &mut SessionInner, id: i64) {
+    if !inner.tombstones.contains_key(&id) {
+        inner.tombstones.insert(id, ());
+        inner.tombstone_order.push(id);
+        if inner.tombstone_order.len() as i64 > reset_tombstone_cap {
+            let oldest = inner.tombstone_order.remove(0);
+            inner.tombstones.remove(&oldest);
+        }
+    }
+}
+
+pub fn is_closed_channel(inner: &SessionInner, id: i64) -> bool {
+    if inner.tombstones.contains_key(&id) {
+        true
+    } else if id < 2
+        || inner.channels.contains_key(&id)
+        || inner.pending_incoming.contains_key(&id)
+    {
+        false
+    } else if (id % 2 == 1) == (inner.role == Role::Home) {
+        id < inner.next_channel_id
+    } else {
+        id <= inner.last_remote_channel_id
+    }
+}
+
+pub fn notify_busy(inner: &SessionInner) {
+    let open_count = inner.channels.len() as i64;
+    for listener in inner.listeners.clone() {
+        listener(open_count);
+    }
+}
+
+pub fn enqueue_tier0(inner: &mut SessionInner, frame: Frame) {
+    if !inner.closed {
+        inner.tier0.push_back(frame);
+    }
+}
+
+// mux.ts budgetKey: forward channels draw on the bulk budget.
+pub fn budget_available(inner: &SessionInner, channel_class: ChannelClass) -> i64 {
+    match channel_class {
+        ChannelClass::Pty => inner.pty_available,
+        ChannelClass::Mcp => inner.mcp_available,
+        ChannelClass::Forward | ChannelClass::Bulk => inner.bulk_available,
+    }
+}
+
+pub fn budget_add(
+    inner: &mut SessionInner,
+    channel_class: ChannelClass,
+    delta: i64,
+) {
+    match channel_class {
+        ChannelClass::Pty => inner.pty_available += delta,
+        ChannelClass::Mcp => inner.mcp_available += delta,
+        ChannelClass::Forward | ChannelClass::Bulk => {
+            inner.bulk_available += delta
+        }
+    }
+}
+
+pub fn return_budget(inner: &mut SessionInner, ch: &ChannelStateRef) {
+    let mut state = ch.lock();
+    if state.reserved != 0 {
+        let class = state.cs_class.clone();
+        let reserved = state.reserved;
+        state.reserved = 0;
+        drop(state);
+        budget_add(inner, class, reserved);
+    }
+}
+
+pub fn release_channel(
+    inner: &mut SessionInner,
+    ch: &ChannelStateRef,
+    error: Option<ChannelError>,
+) {
+    let id = {
+        let mut state = ch.lock();
+        if state.cs_closed {
+            return;
+        }
+        state.cs_closed = true;
+        state.outbound.clear();
+        state.outbound_bytes = 0;
+        if let Some(error) = error {
+            if state.inbound_error.is_none() {
+                state.inbound_error = Some(error.clone());
+            }
+            if state.ack_waiting && state.ack_result.is_none() {
+                state.ack_result = Some(Err(error));
+            }
+        }
+        state.cs_id
+    };
+    record_tombstone(inner, id);
+    inner.channels.remove(&id);
+    inner.tier2_order.retain(|other| *other != id);
+    inner.tier3_order.retain(|other| *other != id);
+    return_budget(inner, ch);
+    notify_busy(inner);
+}
+
+pub fn maybe_finalize(inner: &mut SessionInner, ch: &ChannelStateRef) {
+    let done = {
+        let state = ch.lock();
+        state.local_fin_sent && state.remote_fin
+    };
+    if done {
+        release_channel(inner, ch, None);
+    }
+}
+
+pub fn close_session(session: Session) {
+    let (was_closed, on_close) = {
+        let mut inner = session.inner.lock();
+        let was_closed = inner.closed;
+        if !was_closed {
+            inner.closed = true;
+            let error = channel_error(reset_code::cancel, "Link closed".to_string());
+            let channels: Vec<ChannelStateRef> =
+                inner.channels.values().cloned().collect();
+            for ch in channels {
+                release_channel(&mut inner, &ch, Some(error.clone()));
+            }
+        }
+        (was_closed, inner.on_close.clone())
+    };
+    if !was_closed {
+        on_close(());
+    }
+}
+
+pub fn send_control_window(inner: &mut SessionInner) {
+    if inner.closed || inner.control_consumed == 0 {
+        return;
+    }
+    if inner.control_consumed < inner.control_window / 2
+        && inner.control_recv_credit >= max_payload
+    {
+        return;
+    }
+    let increment = inner.control_consumed;
+    inner.control_consumed = 0;
+    inner.control_recv_credit += increment;
+    enqueue_tier0(inner, Frame::Window_update(control_channel, increment));
+}
+
+pub fn send_channel_window(
+    inner: &mut SessionInner,
+    ch: &ChannelStateRef,
+    consumed: i64,
+) {
+    let mut state = ch.lock();
+    if state.cs_closed
+        || state.remote_fin
+        || consumed <= 0
+        || state.recv_window == 0
+    {
+        return;
+    }
+    state.consumed_since_update += consumed;
+    if state.consumed_since_update >= state.recv_window / 2 {
+        let increment = state.consumed_since_update;
+        state.consumed_since_update = 0;
+        state.recv_credit += increment;
+        let id = state.cs_id;
+        drop(state);
+        enqueue_tier0(inner, Frame::Window_update(id, increment));
+    }
+}
+
+pub fn per_channel_cap(
+    inner: &SessionInner,
+    channel_class: ChannelClass,
+    requested: i64,
+) -> i64 {
+    match channel_class {
+        ChannelClass::Bulk | ChannelClass::Forward => std::cmp::min(
+            requested,
+            if inner.relayed {
+                relayed_per_channel_bulk_credit
+            } else {
+                std::cmp::min(
+                    per_channel_bulk_credit,
+                    std::cmp::max(min_channel_window, inner.budgets.bulk / 2),
+                )
+            },
+        ),
+        ChannelClass::Pty | ChannelClass::Mcp => requested,
+    }
+}
+
+// Caller holds the session lock; waits poll with it released
+// (no Condvar in std). Returns Err(ChannelError) where OCaml raises.
+pub fn reserve_budget(
+    session: &Session,
+    channel_class: ChannelClass,
+    requested: i64,
+) -> Result<i64, ChannelError> {
+    loop {
+        {
+            let mut inner = session.inner.lock();
+            let requested = per_channel_cap(&inner, channel_class.clone(), requested);
+            let min_required = if requested > 0 {
+                std::cmp::min(requested, min_channel_window)
+            } else {
+                0
+            };
+            if inner.closed {
+                return Err(channel_error(
+                    reset_code::cancel,
+                    "Link closed".to_string(),
+                ));
+            }
+            if inner.peer_go_away.is_some() || inner.local_go_away {
+                return Err(channel_error(
+                    reset_code::superseded,
+                    "Link superseded".to_string(),
+                ));
+            }
+            if requested == 0 {
+                return Ok(0);
+            }
+            if budget_available(&inner, channel_class.clone()) >= min_required {
+                let take = std::cmp::min(
+                    requested,
+                    budget_available(&inner, channel_class.clone()),
+                );
+                budget_add(&mut inner, channel_class.clone(), -take);
+                return Ok(take);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+pub fn make_channel(
+    session: Session,
+    ch: ChannelStateRef,
+    ack: OpenAck,
+) -> Channel {
+    let channel_id = ch.lock().cs_id;
+    Channel {
+        channel_id,
+        ack,
+        session,
+        state: ch,
+    }
+}
+
+pub fn channel_send(
+    channel: Channel,
+    msg_end: bool,
+    bytes: String,
+) -> Result<(), ChannelError> {
+    let session = channel.session.clone();
+    let ch = channel.state.clone();
+    {
+        let _inner = session.inner.lock();
+        let mut state = ch.lock();
+        if state.cs_closed || state.local_fin_queued {
+            return Err(channel_error(
+                reset_code::cancel,
+                "Channel closed for writing".to_string(),
+            ));
+        }
+        if !bytes.is_empty() || msg_end {
+            state.outbound_bytes += bytes.len() as i64;
+            state.outbound.push_back((bytes, 0, msg_end));
+        } else {
+            return Ok(());
+        }
+    }
+    loop {
+        {
+            let _inner = session.inner.lock();
+            let state = ch.lock();
+            let high_water = std::cmp::max(state.send_window, 256 * 1024);
+            if state.outbound_bytes < high_water {
+                return Ok(());
+            }
+            if state.cs_closed {
+                return Err(channel_error(
+                    reset_code::cancel,
+                    "Channel closed".to_string(),
+                ));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+pub fn channel_finish(channel: Channel) -> Result<(), ChannelError> {
+    let session = channel.session.clone();
+    let ch = channel.state.clone();
+    {
+        let _inner = session.inner.lock();
+        let mut state = ch.lock();
+        if state.local_fin_sent {
+            return Ok(());
+        }
+        if state.cs_closed {
+            return Err(channel_error(
+                reset_code::cancel,
+                "Channel closed before finish".to_string(),
+            ));
+        }
+        state.local_fin_queued = true;
+    }
+    loop {
+        {
+            let _inner = session.inner.lock();
+            let state = ch.lock();
+            if state.local_fin_sent {
+                return Ok(());
+            }
+            if state.cs_closed {
+                return Err(channel_error(
+                    reset_code::cancel,
+                    "Channel closed before finish".to_string(),
+                ));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+pub fn channel_reset(channel: Channel, code: i64, reason: Option<String>) {
+    let session = channel.session.clone();
+    let ch = channel.state.clone();
+    let mut inner = session.inner.lock();
+    if !ch.lock().cs_closed {
+        let reason = truncate_reason(reason);
+        let id = ch.lock().cs_id;
+        record_tombstone(&mut inner, id);
+        enqueue_tier0(&mut inner, Frame::Reset(id, code, reason.clone()));
+        release_channel(
+            &mut inner,
+            &ch,
+            Some(channel_error(
+                code,
+                reason.unwrap_or_else(|| "Channel reset".to_string()),
+            )),
+        );
+    }
+}
+
+// Next inbound chunk, None at remote FIN; Err(ChannelError) where
+// OCaml raises Channel_error.
+pub fn channel_receive(
+    channel: Channel,
+) -> Result<Option<String>, ChannelError> {
+    let session = channel.session.clone();
+    let ch = channel.state.clone();
+    loop {
+        {
+            let mut inner = session.inner.lock();
+            let chunk = {
+                let mut state = ch.lock();
+                state.inbound.pop_front()
+            };
+            if let Some(chunk) = chunk {
+                send_channel_window(&mut inner, &ch, chunk.len() as i64);
+                return Ok(Some(chunk));
+            }
+            let state = ch.lock();
+            if state.remote_fin {
+                return Ok(None);
+            }
+            if let Some(error) = state.inbound_error.clone() {
+                return Err(error);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+pub fn channel_collect(channel: Channel) -> Result<String, ChannelError> {
+    let mut buf = String::new();
+    loop {
+        match channel_receive(channel.clone())? {
+            Some(chunk) => buf.push_str(&chunk),
+            None => return Ok(buf),
+        }
+    }
+}

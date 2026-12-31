@@ -1,7 +1,4 @@
-// Ported from lib/plugin_js.ml (ococ 0.1.249), part 01.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/plugin_js.ml (ococ 0.1.249), part 1 of 1.
 
 /* OCaml plugin process RPC client (module name kept from the
    JS-host era to avoid churn in callers; there is no JS host
@@ -19,419 +16,164 @@ pub type RtAny = String;
    other hook failure is swallowed by the wiring so one plugin
    cannot break the others (core/test/plugin-failure.test.ts).
    The child's stderr is drained to a tail buffer for
-   diagnostics and never mixed into the protocol stream. */
+   diagnostics and never mixed into the protocol stream.
 
+   RT-STUB: spawning/pipe IO/waitpid are subprocess operations;
+   Rattle std has no subprocess and the C shim (rt/C-SHIM.md) is
+   not landed, so spawn/request/shutdown stay loud stubs. The
+   message shapes and load-result parsing below are real. */
+
+use crate::json::Json;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Runtime {
     Ocaml,
 }
+pub type runtime = Runtime; // OCaml type name alias
+pub use Runtime::Ocaml;
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn runtime_name() -> RtAny {
-     function Ocaml -> "ocaml"
+pub fn runtime_name(runtime: Runtime) -> &'static str {
+    match runtime {
+        Runtime::Ocaml => "ocaml",
+    }
 }
 
 /* Reverse RPC: plugin code calling back into the host (storage,
    list domains, credential activation). The handler receives the
    method name ("storage.get", "agent.list", ...) and JSON params;
    an Error reply rejects the plugin-side promise/effect. */
-pub type ReverseHandler = fn(String, Json) -> Result<Json, String>;
+pub type ReverseHandler =
+    Arc<dyn Fn(&str, Json) -> Result<Json, String> + Drop + Send + Sync>;
+pub type reverse_handler = ReverseHandler; // OCaml type name alias
 
-pub struct Host {
-    pub runtime: runtime,
-    pub on_reverse: Option<reverse_handler>,
-    pub events: Vec<t>,
+#[derive(Drop)]
+pub struct HostState {
+    pub events: Vec<Json>,
     pub stashed: Vec<(i64, Json)>,
-    pub pid: i64,
-    pub stdin: UnixFile_descr,
-    pub stdout: UnixFile_descr,
-    pub stderr: UnixFile_descr,
     pub buffer: String,
     pub stderr_tail: String,
     pub next_id: i64,
     pub closed: bool,
-    // RT-TODO field: /* One plugin process serves requests sequentially (its stdin
-    // RT-TODO field cont: loop), and co
-    pub lock_owner: i64,
-    pub lock_depth: i64,
 }
 
-pub fn max_frame() -> RtAny {
-     16 * 1024 * 1024
+#[derive(Drop)]
+pub struct HostInner {
+    pub runtime: Runtime,
+    pub on_reverse: Option<ReverseHandler>,
+    pub pid: i64,
+    pub stdin: i64,
+    pub stdout: i64,
+    pub stderr: i64,
+    pub state: Mutex<HostState>,
+    /* One plugin process serves requests sequentially (its stdin
+       loop), and concurrent tool calls settle on separate threads:
+       serialize requests per host. Reentrant for reverse-RPC
+       handlers that call back into the same host. */
+    pub lock: Mutex<()>,
 }
 
-pub fn stderr_tail_limit() -> RtAny {
-     1000
-}
+pub type Host = Arc<HostInner>;
+pub type host = Host; // OCaml type name alias
+
+pub const max_frame: i64 = 16 * 1024 * 1024;
+pub const stderr_tail_limit: i64 = 1000;
 
 /* Spawn one OCaml plugin process: [program] is the plugin
    executable itself, speaking the NDJSON RPC above. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn spawn_program(on_reverse: RtAny, program: RtAny, args: RtAny, _unit: ()) -> RtAny {
-      let stdin_read, stdin_write = rt_unix_pipe cloexec: true () ;
-      let stdout_read, stdout_write = rt_unix_pipe cloexec: true () ;
-      let stderr_read, stderr_write = rt_unix_pipe cloexec: true () ;
-      /* [execv] shape: no PATH search.  Windows CreateProcess
-         failure raises here instead of the child exiting 127; the
-         exception branch below closes every pipe end and reports
-         it as [Error], the existing fork-failure shape. */
-      match
-        crate::platform::process::spawn search_path: false prog: program
-          argv: (rt_array_of_list (program :: args)) stdin: stdin_read
-          stdout: stdout_write stderr: stderr_write ()
-      with
-      | pid ->
-          rt_unix_close stdin_read;
-          rt_unix_close stdout_write;
-          rt_unix_close stderr_write;
-          crate::platform::process::set_nonblock stderr_read;
-          Ok
-            {
-              runtime = Ocaml;
-              on_reverse;
-              events = [];
-              stashed = [];
-              pid;
-              stdin = stdin_write;
-              stdout = stdout_read;
-              stderr = stderr_read;
-              buffer = "";
-              stderr_tail = "";
-              next_id = 1;
-              closed = false;
-              lock = rt_mutex_create ();
-              lock_owner = -1;
-              lock_depth = 0;
-            }
-      | exception crate::unix::Unix_error (error, _, _) ->
-          rt_list_iter
-            (fun fd -> try rt_unix_close fd with _ -> ())
-            [
-              stdin_read;
-              stdin_write;
-              stdout_read;
-              stdout_write;
-              stderr_read;
-              stderr_write;
-            ];
-          Error (rt_unix_error_message error)
+pub fn spawn_program(
+    on_reverse: Option<ReverseHandler>,
+    program: &str,
+    args: &[String],
+) -> Result<Host, String> {
+    let _ = (on_reverse, args);
+    panic!(
+        "RT-STUB: plugin_js::spawn_program({}) subprocess pipe/spawn, C shim not landed (rt/C-SHIM.md)",
+        program
+    )
 }
 
-/* One OCaml plugin = one process. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn spawn_ocaml(on_reverse: RtAny, program: RtAny, _unit: ()) -> RtAny {
-      spawn_program ?on_reverse ~program args: [] ()
+// One OCaml plugin = one process.
+pub fn spawn_ocaml(
+    on_reverse: Option<ReverseHandler>,
+    program: &str,
+) -> Result<Host, String> {
+    spawn_program(on_reverse, program, &[])
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn drain_stderr(host: RtAny) -> RtAny {
-      let chunk = crate::bytes::create 4096 ;
-      let loop () =
-        /* Windows pipes stay blocking ([crate::platform::Process.set_nonblock] is a
-           no-op there), so only read when [crate::platform::Process.select] reports
-           data or EOF ready; on Unix this is the EAGAIN exit. */
-        let ready =
-          match crate::platform::process::select [ host.stderr ] [] [] 0.0 with
-          | [], _, _ -> false
-          | _ -> true
-          | exception crate::unix::Unix_error _ -> false
-        ;
-        if ready then
-          match rt_unix_read host.stderr chunk 0 ( crate_::bytes::length chunk) with
-          | 0 -> ()
-          | n ->
-              let text = host.stderr_tail + crate::bytes::sub_string chunk 0 n ;
-              let len = rt_string_length text ;
-              host.stderr_tail <-
-                (if len > stderr_tail_limit then
-                   rt_string_sub text (len - stderr_tail_limit) stderr_tail_limit
-                 else text);
-              loop ()
-          | exception crate::unix::Unix_error (crate::unix::EAGAIN, _, _) -> ()
-          | exception crate::unix::Unix_error _ -> ()
-      ;
-      loop ()
+pub fn drain_stderr(host: &Host) {
+    let _ = host;
+    panic!(
+        "RT-STUB: plugin_js::drain_stderr pipe select/read, C shim not landed (rt/C-SHIM.md)"
+    )
 }
 
-pub fn write_all(fd: RtAny, text: RtAny) -> RtAny {
-      let bytes = crate::bytes::of_string text ;
-      let loop offset =
-        if offset < crate::bytes::length bytes then
-          let written = rt_unix_write fd bytes offset ( crate_::bytes::length bytes - offset) ;
-          loop (offset + written)
-      ;
-      loop 0
+pub fn write_all(fd: i64, text: &str) {
+    let _ = (fd, text);
+    panic!(
+        "RT-STUB: plugin_js::write_all pipe write, C shim not landed (rt/C-SHIM.md)"
+    )
 }
 
 /* Read one NDJSON reply line, honouring the timeout; stderr is
    drained while waiting so a chatty plugin cannot deadlock. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn read_line(host: RtAny, timeout_ms: RtAny) -> RtAny {
-      let deadline = rt_unix_gettimeofday () + (float_of_int timeout_ms / 1000.) ;
-      let chunk = crate::bytes::create 65536 ;
-      let loop () =
-        match rt_string_index_opt host.buffer '\n' with
-        | Some index ->
-            let line = rt_string_sub host.buffer 0 index ;
-            host.buffer <-
-              rt_string_sub host.buffer (index + 1)
-                (rt_string_length host.buffer - index - 1);
-            Ok line
-        | None ->
-            if rt_string_length host.buffer > max_frame then
-              Error "Plugin frame exceeds 16 MiB"
-            else
-              let remaining = deadline - rt_unix_gettimeofday () ;
-              if remaining <= 0. then Error "Plugin request timed out"
-              else
-                match crate::platform::process::select [ host.stdout; host.stderr ] [] [] remaining with
-                | [], _, _ -> Error "Plugin request timed out"
-                | ready, _, _ ->
-                    if rt_list_mem host.stderr ready then drain_stderr host;
-                    if rt_list_mem host.stdout ready then (
-                      match rt_unix_read host.stdout chunk 0 ( crate_::bytes::length chunk) with
-                      | 0 ->
-                          drain_stderr host;
-                          Error
-                            (format!
-                               "Plugin process exited: %s"
-                               (rt_string_trim host.stderr_tail))
-                      | n ->
-                          host.buffer <-
-                            host.buffer + crate::bytes::sub_string chunk 0 n;
-                          loop ()
-                      | exception crate::unix::Unix_error (error, _, _) ->
-                          Error (rt_unix_error_message error))
-                    else loop ()
-                | exception crate::unix::Unix_error (error, _, _) ->
-                    Error (rt_unix_error_message error)
-      ;
-      loop ()
+pub fn read_line(host: &Host, timeout_ms: i64) -> Result<String, String> {
+    let _ = (host, timeout_ms);
+    panic!(
+        "RT-STUB: plugin_js::read_line pipe select/read, C shim not landed (rt/C-SHIM.md)"
+    )
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn with_host_lock(host: RtAny, run: RtAny) -> RtAny {
-      let self = rt_thread_id (rt_thread_self ()) ;
-      if host.lock_owner = self then {
-        host.lock_depth <- host.lock_depth + 1;
-        crate::fun::protect
-          finally: (fun () -> host.lock_depth <- host.lock_depth - 1)
-          run
-      }
-      else {
-        rt_mutex_lock host.lock;
-        host.lock_owner <- self;
-        host.lock_depth <- 1;
-        crate::fun::protect
-          finally: (fun () ->
-            host.lock_owner <- -1;
-            host.lock_depth <- 0;
-            rt_mutex_unlock host.lock)
-          run
-      }
+pub fn request(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    method_name: &str,
+    params: Json,
+) -> Result<Json, String> {
+    let _ = (timeout_ms, host, params);
+    panic!(
+        "RT-STUB: plugin_js::request({}) subprocess NDJSON RPC, C shim not landed (rt/C-SHIM.md)",
+        method_name
+    )
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, labelled arguments, list append, match arms/application
-pub fn request_inner(arg0: RtAny /* pattern: timeout_ms = 30_000 */, host: RtAny, method_name: RtAny, params: RtAny) -> RtAny {
-      if host.closed then Error "Plugin process is closed"
-      else
-        let id = host.next_id ;
-        host.next_id <- id + 1;
-        let payload =
-          crate::json::Object
-            [
-              ("id", crate::json::Number (string_of_int id));
-              ("method", crate::json::String method_name);
-              ("params", params);
-            ]
-        ;
-        /* Writer thread: a >4KiB payload written inline deadlocks
-           when the host fills stdout (reverse RPC / events) before
-           consuming stdin; reading replies concurrently drains it. */
-        let write_error = ref None ;
-        let _writer =
-          rt_thread_create
-            (fun () ->
-              match write_all host.stdin ( crate_::json::to_string payload + "\n") with
-              | () -> ()
-              | exception crate::unix::Unix_error (error, _, _) ->
-                  write_error = Some (rt_unix_error_message error))
-            ()
-        ;
-        match *write_error with
-        | Some message -> Error message
-        | None -> (
-            let reply_of message =
-              match crate::json::find "error" message with
-              | Some (crate::json::String text) -> Error text
-              | _ ->
-                  Ok
-                    (match crate::json::find "result" message with
-                     | Some result -> result
-                     | None -> crate::json::Null)
-            ;
-            /* While awaiting our reply, service reverse RPC calls from
-               plugin code and queue unsolicited rpc events; replies to
-               nested requests (a reverse handler calling back in) are
-               stashed for their own await. */
-            let service_reverse message =
-              /* Accept both reverse_id (current SDK) and reverseId
-                 (plugins compiled against the first SDK); reply with
-                 the same key the plugin used. */
-              let reverse_key, reverse_id =
-                match crate::json::find "reverse_id" message with
-                | Some _ as found -> ("reverse_id", found)
-                | None -> ("reverseId", crate_::json::find "reverseId" message)
-              ;
-              match (reverse_id, crate_::json::find "method" message) with
-              | Some reverse_id, Some (crate::json::String method_name) ->
-                  let params =
-                    match crate::json::find "params" message with
-                    | Some params -> params
-                    | None -> crate::json::Object []
-                  ;
-                  let outcome =
-                    match host.on_reverse with
-                    | Some handler -> (
-                        match handler method_name params with
-                        | Ok result ->
-                            crate::json::Object
-                              [ (reverse_key, reverse_id); ("result", result) ]
-                        | Error text ->
-                            crate::json::Object
-                              [
-                                (reverse_key, reverse_id);
-                                ("error", crate::json::String text);
-                              ])
-                    | None ->
-                        crate::json::Object
-                          [
-                            ("reverse_id", reverse_id);
-                            ( "error",
-                              crate::json::String
-                                ("Reverse RPC is not available: " + method_name)
-                            );
-                          ]
-                  ;
-                  (try write_all host.stdin ( crate_::json::to_string outcome + "\n")
-                   with crate::unix::Unix_error _ -> ());
-                  true
-              | _ -> false
-            ;
-            /* One deadline for the whole request: reverse RPC /
-               event lines serviced while waiting must not restart
-               the timeout, or a chatty hung plugin never times
-               out. On timeout the caller settles the request as
-               terminated, so propagate a cancel notification to
-               the plugin host process -- without it the plugin
-               keeps running the "terminated" work to completion
-               behind the UI (external audit item 2). The frame
-               has no [id] (notification, no reply expected);
-               params carry the timed-out [requestID]. Written
-               from a thread so a full pipe cannot block the
-               caller that just timed out. Old SDKs answer it
-               with a stray error reply (id null), which
-               [await_reply] already discards. */
-            let deadline =
-              rt_unix_gettimeofday () + (float_of_int timeout_ms / 1000.)
-            ;
-            let send_cancel () =
-              let frame =
-                crate::json::Object
-                  [
-                    ("method", crate::json::String "cancel");
-                    ( "params",
-                      crate::json::Object
-                        [
-                          ("requestID", crate::json::Number (string_of_int id));
-                          ("method", crate::json::String method_name);
-                        ] );
-                  ]
-              ;
-              ignore
-                (rt_thread_create
-                   (fun () ->
-                     try write_all host.stdin ( crate_::json::to_string frame + "\n")
-                     with crate::unix::Unix_error _ -> ())
-                   ())
-            ;
-            let await_reply () =
-              match rt_list_assoc_opt id host.stashed with
-              | Some message ->
-                  host.stashed <- rt_list_remove_assoc id host.stashed;
-                  reply_of message
-              | None -> (
-                  let remaining_ms =
-                    int_of_float ((deadline - rt_unix_gettimeofday ()) * 1000.)
-                  ;
-                  match
-                    if remaining_ms <= 0 then
-                      Error "Plugin request timed out"
-                    else read_line host timeout_ms: remaining_ms
-                  with
-                  | Error "Plugin request timed out" as error ->
-                      send_cancel ();
-                      error
-                  | Error _ as error -> error
-                  | Ok line -> (
-                      match crate::json::parse line with
-                      | Error _ -> await_reply ()
-                      | Ok message ->
-                          if service_reverse message then await_reply ()
-                          else if crate::json::find "event" message != None then {
-                            host.events <- host.events @ [ message ];
-                            await_reply ()
-                          }
-                          else (
-                            match crate::json::find "id" message with
-                            | Some value when crate::json::as_int value = Some id ->
-                                reply_of message
-                            | Some value -> (
-                                match crate::json::as_int value with
-                                | Some other ->
-                                    host.stashed <-
-                                      (other, message) :: host.stashed;
-                                    await_reply ()
-                                | None -> await_reply ())
-                            | None -> await_reply ())))
-            ;
-            await_reply ())
-}
-
-// RT-TODO: compile-loop fix: closure
-pub fn request(timeout_ms: RtAny, host: RtAny, method_name: RtAny, params: RtAny) -> RtAny {
-      with_host_lock host (fun () -> request_inner ?timeout_ms host method_name params)
-}
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct HookRegistration {
     pub domain: String,
     pub name: String,
     pub provider_id: Option<String>,
 }
+pub type hook_registration = HookRegistration; // OCaml type name alias
 
+#[derive(Clone, Drop)]
 pub struct ToolInfo {
     pub name: String,
     pub description: String,
-    pub input: Option<t>,
-    // RT-TODO field: /* ToolDefinition.async / native declared by the plugin tool
-    // RT-TODO field cont: (ai schema/too
-    // RT-TODO field: read through when present. */
+    pub input: Option<Json>,
+    /* ToolDefinition.async / native declared by the plugin tool
+       (ai schema/tools.ts); read through when present. */
     pub async_: Option<bool>,
-    pub native: Option<t>,
-    pub freeform: Option<format>,
-    // RT-TODO field: /* Tool.Options (schema/tool.ts): codemode false registers a
-    // RT-TODO field cont: direct tool, a
-    // RT-TODO field: permission names the
-    // RT-TODO field cont:whole-tool permission action (default: the tool name).
+    pub native: Option<Json>,
+    pub freeform: Option<crate::ai_freeform::Format>,
+    /* Tool.Options (schema/tool.ts): codemode false registers a
+       direct tool, absent/true joins the Code Mode catalog
+       (tool/runtime.ts defaultCodeMode); permission names the
+       whole-tool permission action (default: the tool name). */
+    pub codemode: Option<bool>,
     pub permission: Option<String>,
 }
+pub type tool_info = ToolInfo; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CommandInfo {
     pub name: String,
     pub description: Option<String>,
 }
+pub type command_info = CommandInfo; // OCaml type name alias
 
 /* experimental.artifact provider definition metadata; the
    callbacks stay in the plugin process (artifact_call). */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ArtifactProviderInfo {
     pub artifact_id: String,
     pub artifact_name: String,
@@ -441,488 +183,540 @@ pub struct ArtifactProviderInfo {
     pub prompt: String,
     pub has_read: bool,
 }
+pub type artifact_provider_info = ArtifactProviderInfo; // OCaml type name alias
 
 /* vcs/worktree provider metadata (plugin/{effect,promise}/
    {vcs,worktree}.ts): callbacks stay in the plugin process
    (vcs_call/worktree_call). */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CallbackProviderInfo {
     pub provider_id: String,
     pub provider_name: Option<String>,
     pub has_init: bool,
     pub has_base: bool,
 }
+pub type callback_provider_info = CallbackProviderInfo; // OCaml type name alias
 
+#[derive(Clone, Drop)]
 pub struct Loaded {
     pub id: String,
-    pub hooks: Vec<hook_registration>,
-    pub tools: Vec<tool_info>,
+    pub hooks: Vec<HookRegistration>,
+    pub tools: Vec<ToolInfo>,
     pub rpcs: Vec<String>,
-    pub commands: Vec<command_info>,
+    pub commands: Vec<CommandInfo>,
     pub transforms: Json,
-    // RT-TODO field: /* Mutable: experimental.artifact reload pushes a fresh
-    // RT-TODO field cont: provider snapshot b
+    /* Mutable in OCaml: experimental.artifact reload pushes a
+       fresh provider snapshot back (artifact.reload reverse RPC);
+       here the snapshot fields sit behind one Mutex. */
+    pub snapshot: Arc<Mutex<LoadedSnapshot>>,
+}
+pub type loaded = Loaded; // OCaml type name alias
+
+#[derive(Clone, Drop)]
+pub struct LoadedSnapshot {
+    pub artifact_providers: Vec<ArtifactProviderInfo>,
     pub artifact_default: Option<String>,
-    pub vcs_providers: Vec<callback_provider_info>,
+    pub vcs_providers: Vec<CallbackProviderInfo>,
     pub vcs_default: Option<String>,
-    pub worktree_providers: Vec<callback_provider_info>,
+    pub worktree_providers: Vec<CallbackProviderInfo>,
     pub worktree_default: Option<String>,
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn string_field(name: RtAny, json: RtAny) -> RtAny {
-      match crate::json::find name json with Some (crate::json::String s) -> Some s | _ -> None
+// Json.find from lib/json.ml, inlined because the crate::json
+// signature has no types yet.
+fn json_find<'a>(key: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(field_name, _)| field_name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, match arms/application
-pub fn artifact_providers_of_json( result_: RtAny) -> RtAny {
-      let strings name item =
-        match crate::json::find name item with
-        | Some (crate::json::Array items) ->
-            rt_list_filter_map
-              (function crate::json::String value -> Some value | _ -> None)
-              items
-        | _ -> []
-      ;
-      match crate::json::find "artifactProviders" result with
-      | Some (crate::json::Array items) ->
-          rt_list_filter_map
-            (fun item ->
-              match string_field "id" item with
-              | Some artifact_id ->
-                  Some
-                    {
-                      artifact_id;
-                      artifact_name =
-                        rt_option_value (string_field "name" item)
-                          default: artifact_id;
-                      capabilities = strings "capabilities" item;
-                      audiences = strings "audiences" item;
-                      default_audience =
-                        rt_option_value (string_field "defaultAudience" item)
-                          default: "local";
-                      prompt =
-                        rt_option_value (string_field "prompt" item) default: "";
-                      has_read =
-                        (match crate::json::find "hasRead" item with
-                         | Some (crate::json::Bool value) -> value
-                         | _ -> false);
-                    }
-              | None -> None)
-            items
-      | _ -> []
+pub fn string_field(field_name: &str, json: &Json) -> Option<String> {
+    match json_find(field_name, json) {
+        Some(Json::String(text)) => Some(text.clone()),
+        _ => None,
+    }
 }
 
-/* artifact.reload reverse RPC: replace a loaded pluginRtAny provider
-   snapshot with the pluginRtAny fresh snapshot. */
-pub fn apply_artifact_reload(loaded: loaded, params: RtAny) -> RtAny {
-      loaded.artifact_providers <- artifact_providers_of_json params;
-      loaded.artifact_default <- string_field "artifactDefault" params
+fn bool_field(field_name: &str, json: &Json) -> bool {
+    matches!(json_find(field_name, json), Some(Json::Bool(true)))
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn callback_providers_of_json(kind: RtAny, result_: RtAny) -> RtAny {
-      match crate::json::find (kind + "Providers") result with
-      | Some (crate::json::Array items) ->
-          rt_list_filter_map
-            (fun item ->
-              match string_field "id" item with
-              | Some provider_id ->
-                  Some
-                    {
-                      provider_id;
-                      provider_name = string_field "name" item;
-                      has_init =
-                        (match crate::json::find "hasInit" item with
-                         | Some (crate::json::Bool value) -> value
-                         | _ -> false);
-                      has_base =
-                        (match crate::json::find "hasBase" item with
-                         | Some (crate::json::Bool value) -> value
-                         | _ -> false);
-                    }
-              | None -> None)
-            items
-      | _ -> []
+pub fn artifact_providers_of_json(result: &Json) -> Vec<ArtifactProviderInfo> {
+    let strings = |field_name: &str, item: &Json| -> Vec<String> {
+        match json_find(field_name, item) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::String(value) => Some(value.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    match json_find("artifactProviders", result) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| {
+                let artifact_id = string_field("id", item)?;
+                Some(ArtifactProviderInfo {
+                    artifact_name: string_field("name", item)
+                        .unwrap_or_else(|| artifact_id.clone()),
+                    artifact_id,
+                    capabilities: strings("capabilities", item),
+                    audiences: strings("audiences", item),
+                    default_audience: string_field("defaultAudience", item)
+                        .unwrap_or_else(|| "local".to_string()),
+                    prompt: string_field("prompt", item).unwrap_or_default(),
+                    has_read: bool_field("hasRead", item),
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/* artifact.reload reverse RPC: replace a loaded plugin's provider
+   snapshot with the plugin's fresh snapshot. */
+pub fn apply_artifact_reload(loaded: &Loaded, params: &Json) {
+    let mut snapshot = loaded.snapshot.lock();
+    snapshot.artifact_providers = artifact_providers_of_json(params);
+    snapshot.artifact_default = string_field("artifactDefault", params);
+}
+
+pub fn callback_providers_of_json(
+    kind: &str,
+    result: &Json,
+) -> Vec<CallbackProviderInfo> {
+    match json_find(&format!("{}Providers", kind), result) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| {
+                let provider_id = string_field("id", item)?;
+                Some(CallbackProviderInfo {
+                    provider_id,
+                    provider_name: string_field("name", item),
+                    has_init: bool_field("hasInit", item),
+                    has_base: bool_field("hasBase", item),
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /* vcs.reload / worktree.reload reverse RPC: replace the loaded
-   pluginRtAny provider snapshot with the pluginRtAny fresh snapshot. */
-pub fn apply_callback_reload(loaded: loaded, kind: RtAny, params: RtAny) -> RtAny {
-      if crate::json::find (kind + "Providers") params = None then ()
-      else if kind = "vcs" then {
-        loaded.vcs_providers <- callback_providers_of_json "vcs" params;
-        loaded.vcs_default <- string_field "vcsDefault" params
-      }
-      else {
-        loaded.worktree_providers <-
-          callback_providers_of_json "worktree" params;
-        loaded.worktree_default <- string_field "worktreeDefault" params
-      }
+   plugin's provider snapshot with the plugin's fresh snapshot. */
+pub fn apply_callback_reload(loaded: &Loaded, kind: &str, params: &Json) {
+    if json_find(&format!("{}Providers", kind), params).is_none() {
+        return;
+    }
+    let mut snapshot = loaded.snapshot.lock();
+    if kind == "vcs" {
+        snapshot.vcs_providers = callback_providers_of_json("vcs", params);
+        snapshot.vcs_default = string_field("vcsDefault", params);
+    } else {
+        snapshot.worktree_providers = callback_providers_of_json("worktree", params);
+        snapshot.worktree_default = string_field("worktreeDefault", params);
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, match arms/application
-pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: options = crate::json::Object [] */, arg2: RtAny /* pattern: location = crate::json::Object [] */, arg3: RtAny /* pattern: state = fun () -> crate::json::Object [] */, host: RtAny, path: RtAny) -> RtAny {
-      if not (rt_sys_file_exists path) then
-        Error ( crate_::plugin::entrypoint_not_found path)
-      else
-        /* describe negotiation: a plugin that never reads the seeded
-           registry state (whole-catalog JSON) opts out, and load
-           sends an empty state instead of serializing + shipping +
-           parsing megabytes per plugin. Old SDKs answer describe
-           with an unknown-method error and get the full seed. The
-           state is a thunk: building the seed JSON per plugin only
-           to discard it here was most of server-plugin load time
-           with several needs_state=false plugins installed. */
-        let state =
-          match request ?timeout_ms host "describe" (crate::json::Object []) with
-          | Ok result
-            when crate::json::find "needsState" result = Some (crate::json::Bool false) ->
-              crate::json::Object []
-          | _ -> state ()
-        ;
-        let params =
-          crate::json::Object
-            [
-              ("path", crate::json::String path);
-              ("options", options);
-              ("location", location);
-              ("state", state);
-            ]
-        ;
-        match request ?timeout_ms host "load" params with
-        | Error _ as error -> error
-        | Ok result -> (
-            match string_field "id" result with
-            | None -> Error crate::plugin::invalid_definition
-            | Some id ->
-                let hooks =
-                  match crate::json::find "hooks" result with
-                  | Some (crate::json::Array items) ->
-                      rt_list_filter_map
-                        (fun item ->
-                          match (string_field "domain" item, string_field "name" item)
-                          with
-                          | Some domain, Some name
-                            when crate::plugin::is_hook_point domain name ->
-                              Some
-                                {
-                                  domain;
-                                  name;
-                                  provider_id = string_field "providerID" item;
-                                }
-                          | _ -> None)
-                        items
-                  | _ -> []
-                ;
-                let tools =
-                  match crate::json::find "tools" result with
-                  | Some (crate::json::Array items) ->
-                      rt_list_filter_map
-                        (fun item ->
-                          match string_field "name" item with
-                          | Some name ->
-                              Some
-                                {
-                                  name;
-                                  description =
-                                    rt_option_value
-                                      (string_field "description" item)
-                                      default: "";
-                                  input =
-                                    (match crate::json::find "input" item with
-                                     | Some crate::json::Null -> None
-                                     | other -> other);
-                                  async_ =
-                                    (match crate::json::find "async" item with
-                                     | Some (crate::json::Bool value) -> Some value
-                                     | _ -> None);
-                                  native =
-                                    (match crate::json::find "native" item with
-                                     | Some (crate::json::Object _ as value) -> Some value
-                                     | _ -> None);
-                                  freeform =
-                                    rt_option_bind ( crate_::json::find "freeform" item)
-                                      crate::ai_freeform::format_of_json;
-                                  codemode =
-                                    (let options = crate::json::find "options" item ;
-                                     let declared =
-                                       match
-                                         rt_option_bind options ( crate_::json::find "codemode")
-                                       with
-                                       | Some _ as value -> value
-                                       | None -> crate::json::find "codemode" item
-                                     ;
-                                     match declared with
-                                     | Some (crate::json::Bool value) -> Some value
-                                     | Some (crate::json::Object _) -> Some true
-                                     | _ -> None);
-                                  permission =
-                                    (match
-                                       rt_option_bind ( crate_::json::find "options" item)
-                                         (fun options ->
-                                           string_field "permission" options)
-                                     with
-                                     | Some _ as value -> value
-                                     | None -> string_field "permission" item);
-                                }
-                          | None -> None)
-                        items
-                  | _ -> []
-                ;
-                let rpcs =
-                  match crate::json::find "rpcs" result with
-                  | Some (crate::json::Array items) ->
-                      rt_list_filter_map
-                        (function crate::json::String id -> Some id | _ -> None)
-                        items
-                  | _ -> []
-                ;
-                let commands =
-                  match crate::json::find "commands" result with
-                  | Some (crate::json::Array items) ->
-                      rt_list_filter_map
-                        (fun item ->
-                          match string_field "name" item with
-                          | Some name ->
-                              Some
-                                {
-                                  name;
-                                  description = string_field "description" item;
-                                }
-                          | None -> None)
-                        items
-                  | _ -> []
-                ;
-                let transforms =
-                  match crate::json::find "transforms" result with
-                  | Some value -> value
-                  | None -> crate::json::Object []
-                ;
-                let artifact_providers = artifact_providers_of_json result ;
-                let artifact_default = string_field "artifactDefault" result ;
-                let vcs_providers = callback_providers_of_json "vcs" result ;
-                let vcs_default = string_field "vcsDefault" result ;
-                let worktree_providers =
-                  callback_providers_of_json "worktree" result
-                ;
-                let worktree_default = string_field "worktreeDefault" result ;
-                Ok
-                  {
-                    id;
-                    hooks;
-                    tools;
-                    rpcs;
-                    commands;
-                    transforms;
-                    artifact_providers;
-                    artifact_default;
-                    vcs_providers;
-                    vcs_default;
-                    worktree_providers;
-                    worktree_default;
-                  })
+pub fn load(
+    timeout_ms: Option<i64>,
+    options: Json,
+    location: Json,
+    state: &dyn Fn() -> Json,
+    host: &Host,
+    path: &str,
+) -> Result<Loaded, String> {
+    if !std::path::Path::new(path).exists() {
+        return Err(format!("Plugin entrypoint not found: {}", path));
+    }
+    /* describe negotiation: a plugin that never reads the seeded
+       registry state (whole-catalog JSON) opts out, and load
+       sends an empty state instead of serializing + shipping +
+       parsing megabytes per plugin. Old SDKs answer describe
+       with an unknown-method error and get the full seed. The
+       state is a thunk: building the seed JSON per plugin only
+       to discard it here was most of server-plugin load time
+       with several needs_state=false plugins installed. */
+    let state = match request(timeout_ms, host, "describe", Json::Object(Vec::new())) {
+        Ok(result)
+            if matches!(
+                json_find("needsState", &result),
+                Some(Json::Bool(false))
+            ) =>
+        {
+            Json::Object(Vec::new())
+        }
+        _ => state(),
+    };
+    let params = Json::Object(vec![
+        ("path".to_string(), Json::String(path.to_string())),
+        ("options".to_string(), options),
+        ("location".to_string(), location),
+        ("state".to_string(), state),
+    ]);
+    let result = request(timeout_ms, host, "load", params)?;
+    let id = match string_field("id", &result) {
+        None => {
+            return Err(
+                "Plugin must export a default definition with an id and an effect or setup function.".to_string(),
+            )
+        }
+        Some(id) => id,
+    };
+    let hooks = match json_find("hooks", &result) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| {
+                let domain = string_field("domain", item)?;
+                let name = string_field("name", item)?;
+                if crate::plugin::is_hook_point(&domain, &name) {
+                    Some(HookRegistration {
+                        domain,
+                        name,
+                        provider_id: string_field("providerID", item),
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let tools = match json_find("tools", &result) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| {
+                let name = string_field("name", item)?;
+                Some(ToolInfo {
+                    name,
+                    description: string_field("description", item)
+                        .unwrap_or_default(),
+                    input: match json_find("input", item) {
+                        Some(Json::Null) | None => None,
+                        Some(value) => Some(value.clone()),
+                    },
+                    async_: match json_find("async", item) {
+                        Some(Json::Bool(value)) => Some(*value),
+                        _ => None,
+                    },
+                    native: match json_find("native", item) {
+                        Some(value @ Json::Object(_)) => Some(value.clone()),
+                        _ => None,
+                    },
+                    freeform: json_find("freeform", item)
+                        .and_then(crate::ai_freeform::format_of_json),
+                    codemode: {
+                        let declared = json_find("options", item)
+                            .and_then(|options| json_find("codemode", options))
+                            .or_else(|| json_find("codemode", item));
+                        match declared {
+                            Some(Json::Bool(value)) => Some(*value),
+                            Some(Json::Object(_)) => Some(true),
+                            _ => None,
+                        }
+                    },
+                    permission: json_find("options", item)
+                        .and_then(|options| string_field("permission", options))
+                        .or_else(|| string_field("permission", item)),
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let rpcs = match json_find("rpcs", &result) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                Json::String(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let commands = match json_find("commands", &result) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| {
+                let name = string_field("name", item)?;
+                Some(CommandInfo {
+                    name,
+                    description: string_field("description", item),
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let transforms = json_find("transforms", &result)
+        .cloned()
+        .unwrap_or_else(|| Json::Object(Vec::new()));
+    Ok(Loaded {
+        id,
+        hooks,
+        tools,
+        rpcs,
+        commands,
+        transforms,
+        snapshot: Arc::new(Mutex::new(LoadedSnapshot {
+            artifact_providers: artifact_providers_of_json(&result),
+            artifact_default: string_field("artifactDefault", &result),
+            vcs_providers: callback_providers_of_json("vcs", &result),
+            vcs_default: string_field("vcsDefault", &result),
+            worktree_providers: callback_providers_of_json("worktree", &result),
+            worktree_default: string_field("worktreeDefault", &result),
+        })),
+    })
 }
 
-/* Trigger one pluginRtAny callbacks for a hook point over the shared
+/* Trigger one plugin's callbacks for a hook point over the shared
    mutable event; the mutated event comes back. Only tool
    execute.before surfaces an error; the wiring swallows the rest. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn trigger_hook(timeout_ms: RtAny, provider_id: RtAny, host: RtAny, plugin_id: RtAny, domain: RtAny, name: RtAny, event: RtAny) -> RtAny {
-      let params =
-        crate::json::Object
-          [
-            ("pluginID", crate::json::String plugin_id);
-            ("domain", crate::json::String domain);
-            ("name", crate::json::String name);
-            ( "providerID",
-              match provider_id with
-              | Some id -> crate::json::String id
-              | None -> crate::json::Null );
-            ("event", event);
-          ]
-      ;
-      request ?timeout_ms host "hook" params
+pub fn trigger_hook(
+    timeout_ms: Option<i64>,
+    provider_id: Option<&str>,
+    host: &Host,
+    plugin_id: &str,
+    domain: &str,
+    name: &str,
+    event: Json,
+) -> Result<Json, String> {
+    let params = Json::Object(vec![
+        ("pluginID".to_string(), Json::String(plugin_id.to_string())),
+        ("domain".to_string(), Json::String(domain.to_string())),
+        ("name".to_string(), Json::String(name.to_string())),
+        (
+            "providerID".to_string(),
+            match provider_id {
+                Some(id) => Json::String(id.to_string()),
+                None => Json::Null,
+            },
+        ),
+        ("event".to_string(), event),
+    ]);
+    request(timeout_ms, host, "hook", params)
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn call_tool(timeout_ms: RtAny, arg1: RtAny /* pattern: context = crate::json::Object [] */, host: RtAny, plugin_id: RtAny, name: RtAny, input: RtAny) -> RtAny {
-      let params =
-        crate::json::Object
-          [
-            ("pluginID", crate::json::String plugin_id);
-            ("name", crate::json::String name);
-            ("input", input);
-            ("context", context);
-          ]
-      ;
-      request ?timeout_ms host "tool" params
+pub fn call_tool(
+    timeout_ms: Option<i64>,
+    context: Json,
+    host: &Host,
+    plugin_id: &str,
+    name: &str,
+    input: Json,
+) -> Result<Json, String> {
+    let params = Json::Object(vec![
+        ("pluginID".to_string(), Json::String(plugin_id.to_string())),
+        ("name".to_string(), Json::String(name.to_string())),
+        ("input".to_string(), input),
+        ("context".to_string(), context),
+    ]);
+    request(timeout_ms, host, "tool", params)
 }
 
 /* Execute a command a plugin registered through command.transform;
    unknown names fail with the original NotFound wording. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn command_execute(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, name: RtAny, invocation: RtAny) -> RtAny {
-      let params =
-        crate::json::Object
-          [
-            ("pluginID", crate::json::String plugin_id);
-            ("name", crate::json::String name);
-            ("invocation", invocation);
-          ]
-      ;
-      match request ?timeout_ms host "command_execute" params with
-      | Ok _ -> Ok ()
-      | Error _ as error -> error
+pub fn command_execute(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    plugin_id: &str,
+    name: &str,
+    invocation: Json,
+) -> Result<(), String> {
+    let params = Json::Object(vec![
+        ("pluginID".to_string(), Json::String(plugin_id.to_string())),
+        ("name".to_string(), Json::String(name.to_string())),
+        ("invocation".to_string(), invocation),
+    ]);
+    request(timeout_ms, host, "command_execute", params)?;
+    Ok(())
 }
 
 /* experimental.artifact provider callback in the plugin process:
    destination/create/update/read/delete over JSON (file bytes
    base64 on the wire). */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn artifact_call(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, provider_id: RtAny, op: RtAny, input: RtAny) -> RtAny {
-      let params =
-        crate::json::Object
-          [
-            ("pluginID", crate::json::String plugin_id);
-            ("providerID", crate::json::String provider_id);
-            ("op", crate::json::String op);
-            ("input", input);
-          ]
-      ;
-      request ?timeout_ms host "artifact_call" params
+pub fn artifact_call(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    plugin_id: &str,
+    provider_id: &str,
+    op: &str,
+    input: Json,
+) -> Result<Json, String> {
+    let params = Json::Object(vec![
+        ("pluginID".to_string(), Json::String(plugin_id.to_string())),
+        (
+            "providerID".to_string(),
+            Json::String(provider_id.to_string()),
+        ),
+        ("op".to_string(), Json::String(op.to_string())),
+        ("input".to_string(), input),
+    ]);
+    request(timeout_ms, host, "artifact_call", params)
 }
 
 /* Invoke a vcs/worktree definition callback in the plugin
    process. The abort deadline (abortAfterMs) fires just before
    the request timeout so a hung callback can observe it. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn callback_call(kind: RtAny, timeout_ms: RtAny, host: RtAny, plugin_id: RtAny, provider_id: RtAny, op: RtAny, input: RtAny) -> RtAny {
-      let timeout_ms = rt_option_value timeout_ms default: 30_000 ;
-      let params =
-        crate::json::Object
-          [
-            ("pluginID", crate::json::String plugin_id);
-            ("providerID", crate::json::String provider_id);
-            ("op", crate::json::String op);
-            ("input", input);
-            ( "abortAfterMs",
-              crate::json::Number (string_of_int (max 1 (timeout_ms - 50))) );
-          ]
-      ;
-      request ~timeout_ms host (kind + "_call") params
+pub fn callback_call(
+    kind: &str,
+    timeout_ms: Option<i64>,
+    host: &Host,
+    plugin_id: &str,
+    provider_id: &str,
+    op: &str,
+    input: Json,
+) -> Result<Json, String> {
+    let timeout_ms = timeout_ms.unwrap_or(30_000);
+    let params = Json::Object(vec![
+        ("pluginID".to_string(), Json::String(plugin_id.to_string())),
+        (
+            "providerID".to_string(),
+            Json::String(provider_id.to_string()),
+        ),
+        ("op".to_string(), Json::String(op.to_string())),
+        ("input".to_string(), input),
+        (
+            "abortAfterMs".to_string(),
+            Json::Number((timeout_ms - 50).max(1).to_string()),
+        ),
+    ]);
+    request(
+        Some(timeout_ms),
+        host,
+        &format!("{}_call", kind),
+        params,
+    )
 }
 
-pub fn vcs_call() -> RtAny {
-     callback_call "vcs"
+pub fn vcs_call(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    plugin_id: &str,
+    provider_id: &str,
+    op: &str,
+    input: Json,
+) -> Result<Json, String> {
+    callback_call("vcs", timeout_ms, host, plugin_id, provider_id, op, input)
 }
 
-pub fn worktree_call() -> RtAny {
-     callback_call "worktree"
+pub fn worktree_call(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    plugin_id: &str,
+    provider_id: &str,
+    op: &str,
+    input: Json,
+) -> Result<Json, String> {
+    callback_call(
+        "worktree",
+        timeout_ms,
+        host,
+        plugin_id,
+        provider_id,
+        op,
+        input,
+    )
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn dispose(timeout_ms: RtAny, host: RtAny, plugin_id: RtAny) -> RtAny {
-      match
-        request ?timeout_ms host "dispose"
-          (crate::json::Object [ ("pluginID", crate::json::String plugin_id) ])
-      with
-      | Ok _ -> Ok ()
-      | Error _ as error -> error
+pub fn dispose(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    plugin_id: &str,
+) -> Result<(), String> {
+    request(
+        timeout_ms,
+        host,
+        "dispose",
+        Json::Object(vec![(
+            "pluginID".to_string(),
+            Json::String(plugin_id.to_string()),
+        )]),
+    )?;
+    Ok(())
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn ping(timeout_ms: RtAny, host: RtAny) -> RtAny {
-      match request ?timeout_ms host "ping" (crate::json::Object []) with
-      | Ok _ -> Ok ()
-      | Error _ as error -> error
+pub fn ping(timeout_ms: Option<i64>, host: &Host) -> Result<(), String> {
+    request(timeout_ms, host, "ping", Json::Object(Vec::new()))?;
+    Ok(())
 }
 
 /* RPC failure shape from core/src/rpc.ts: {type, message, data?}
    with rpc.unavailable / rpc.method_not_found / rpc.internal for
    system errors and the declared type for handler errors. */
+#[derive(Clone, Drop)]
 pub struct RpcFailure {
     pub type_: String,
     pub message: String,
-    pub data: Option<t>,
+    pub data: Option<Json>,
+}
+pub type rpc_failure = RpcFailure; // OCaml type name alias
+
+pub fn rpc_call(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    rpc_id: &str,
+    method_name: &str,
+    input: Json,
+) -> Result<Json, RpcFailure> {
+    let params = Json::Object(vec![
+        ("rpcID".to_string(), Json::String(rpc_id.to_string())),
+        ("method".to_string(), Json::String(method_name.to_string())),
+        ("input".to_string(), input),
+    ]);
+    let result = match request(timeout_ms, host, "rpc_call", params) {
+        Err(message) => {
+            return Err(RpcFailure {
+                type_: "rpc.internal".to_string(),
+                message,
+                data: None,
+            })
+        }
+        Ok(result) => result,
+    };
+    if matches!(json_find("ok", &result), Some(Json::Bool(true))) {
+        Ok(json_find("result", &result).cloned().unwrap_or(Json::Null))
+    } else {
+        let failure = json_find("failure", &result)
+            .cloned()
+            .unwrap_or_else(|| Json::Object(Vec::new()));
+        Err(RpcFailure {
+            type_: string_field("type", &failure)
+                .unwrap_or_else(|| "rpc.internal".to_string()),
+            message: string_field("message", &failure)
+                .unwrap_or_else(|| "RPC call failed".to_string()),
+            data: json_find("data", &failure).cloned(),
+        })
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn rpc_call(timeout_ms: RtAny, host: RtAny, rpc_id: RtAny, method_name: RtAny, input: RtAny, arg5: RtAny /* pattern: Json, rpc_failure */, result_: RtAny) -> RtAny {
-      let params =
-        crate::json::Object
-          [
-            ("rpcID", crate::json::String rpc_id);
-            ("method", crate::json::String method_name);
-            ("input", input);
-          ]
-      ;
-      match request ?timeout_ms host "rpc_call" params with
-      | Error message ->
-          Error { type_ = "rpc.internal"; message; data = None }
-      | Ok result -> (
-          match crate::json::find "ok" result with
-          | Some (crate::json::Bool true) ->
-              Ok
-                (match crate::json::find "result" result with
-                 | Some value -> value
-                 | None -> crate::json::Null)
-          | _ ->
-              let failure =
-                match crate::json::find "failure" result with
-                | Some failure -> failure
-                | None -> crate::json::Object []
-              ;
-              Error
-                {
-                  type_ =
-                    rt_option_value (string_field "type" failure)
-                      default: "rpc.internal";
-                  message =
-                    rt_option_value (string_field "message" failure)
-                      default: "RPC call failed";
-                  data = crate::json::find "data" failure;
-                })
+// Unsolicited rpc events emitted by plugins, oldest first.
+pub fn drain_events(host: &Host) -> Vec<Json> {
+    std::mem::take(&mut host.state.lock().events)
 }
 
-/* Unsolicited rpc events emitted by plugins, oldest first. */
-pub fn drain_events(host: RtAny) -> RtAny {
-      let events = host.events ;
-      host.events <- [];
-      events
+pub fn emit_event(
+    timeout_ms: Option<i64>,
+    host: &Host,
+    event: Json,
+) -> Result<(), String> {
+    request(
+        timeout_ms,
+        host,
+        "emit_event",
+        Json::Object(vec![("event".to_string(), event)]),
+    )?;
+    Ok(())
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn emit_event(timeout_ms: RtAny, host: RtAny, event: RtAny) -> RtAny {
-      match
-        request ?timeout_ms host "emit_event"
-          (crate::json::Object [ ("event", event) ])
-      with
-      | Ok _ -> Ok ()
-      | Error _ as error -> error
-}
-
-// RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn shutdown(host: RtAny) -> RtAny {
-      if not host.closed then {
-        host.closed <- true;
-        (try rt_unix_close host.stdin with _ -> ());
-        let deadline = rt_unix_gettimeofday () + 3. ;
-        let wait () =
-          match rt_unix_waitpid [ crate::unix::WNOHANG ] host.pid with
-          | 0, _ ->
-              if rt_unix_gettimeofday () < deadline then {
-                rt_unix_sleepf 0.05;
-                wait ()
-              }
-              else {
-                (try crate::platform::process::kill host.pid crate::platform::Process.Kill with _ -> ());
-                ignore (rt_unix_waitpid [] host.pid)
-              }
-          | _ -> ()
-          | exception crate::unix::Unix_error _ -> ()
-        ;
-        wait ();
-        (try rt_unix_close host.stdout with _ -> ());
-        (try rt_unix_close host.stderr with _ -> ())
-      }
+pub fn shutdown(host: &Host) {
+    let _ = host;
+    panic!(
+        "RT-STUB: plugin_js::shutdown close/waitpid/kill, C shim not landed (rt/C-SHIM.md)"
+    )
 }

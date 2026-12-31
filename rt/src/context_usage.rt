@@ -1,10 +1,4 @@
 // Ported from lib/context_usage.ml (ococ 0.1.249).
-// RT-TODO (copy phase, compile phase fixes): inferred parameter types
-// (`_` placeholders), missing return types, record struct names marked
-// at site, recursive local fn captures, slice patterns for OCaml list
-// cons, RefCell for OCaml ref, try/with exception mapping at site,
-// labelled/optional args of external modules (own-module calls are
-// reconstructed to positional with None/Some), String/Vec ownership.
 
 // util/session.ts contextUsage + client solid/usage.ts
 // lastAssistantWithUsage, with the 2.6.4 cache fields the sidebar /
@@ -25,75 +19,72 @@
 // clamped at 0, as cacheHitPercent does). The cache percent is
 // shown only with support and not on a cold start.
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ContextUsage {
+    // grouped display: the raw total rounded
     pub tokens: i64,
+    // sidebar_context.rs Usage.tokens
     pub raw_tokens: f64,
     pub model: crate::message::ModelRef,
     pub cached_percent: Option<String>,
     pub cold_start: bool,
     pub has_cache_support: bool,
 }
+pub type T = ContextUsage;
 
-// grouped display: the raw total rounded
-// sidebar_context.rs Usage.tokens
-
-pub fn last_assistant_with_usage<Arg0>(mut boundary: Option<String>, mut messages: Vec<Arg0>){
-    {
-        let mut boundary = match /* sidebar_context.rs usage(): an empty boundary is no boundary */ boundary {
-            Some("") => { None },
-            other => {
-                other
-            },};
+pub fn last_assistant_with_usage(
+    boundary: Option<String>,
+    messages: &Vec<crate::message::Message>,
+) -> Option<(crate::message::Tokens, crate::message::ModelRef)> {
+    // sidebar_context.rs usage(): an empty boundary is no boundary
+    let boundary = match boundary {
+        Some(s) if s.is_empty() => None,
+        other => other,
+    };
+    let boundary_index = match &boundary {
+        None => None,
+        Some(id) => {
+            let mut found = None;
+            for (index, message) in messages.iter().enumerate() {
+                if &crate::message::id(message) == id {
+                    found = Some(index as i64);
+                    break;
+                }
+            }
+            found
+        }
+    };
+    if boundary.is_some() && boundary_index.is_none() {
+        return None;
+    }
+    let end_index = boundary_index.unwrap_or(messages.len() as i64);
+    let mut compaction_index: i64 = -1;
+    for (index, message) in messages.iter().enumerate() {
+        let index = index as i64;
+        if let crate::message::Message::Compaction {
+            status: crate::message::CompactionStatus::Compaction_completed { .. },
+            ..
+        } = message
         {
-            let mut boundary_index = match boundary {
-                None => { None },
-                Some(id) => {
-                    {
-                        fn go<Arg0>(mut index: i64, mut __arg: Arg0){
-                            match __arg {
-                                [] => { None },
-                                [message, rest @ ..] => {
-                                    if (crate::message::id(message) == id) {
-                                        Some(index)
-                                    }
-                                    else {
-                                        go(((index + 1)), rest)
-                                    }},}}
-                        /* RT-TODO: recursive local fn captures */;
-                        go(0, messages)
-                    }},};
-            match (boundary, boundary_index) {
-                (Some(_), None) => { None },
-                _ => {
-                    {
-                        let mut end_index = match boundary_index {
-                            Some(index) => { index },
-                            None => {
-                                (messages.len() as i64)
-                            },};
-                        {
-                            let mut compaction_index = (messages.into_iter().enumerate().map(|(__i, __x)| ((|index, message| (index, message)))(__i as i64, __x)).collect::<Vec<_>>()).into_iter().fold(((-1)),
-                            (|acc, (index, message)| match message {
-                                crate::message::Message::Compaction {
-                                    status: crate::message::Message::Compaction_completed(_), ..
-                                }
-                                if (index < end_index) => { index },
-                                _ => {
-                                    acc
-                                },}));
-                            (messages.into_iter().enumerate().map(|(__i, __x)| ((|index, message| (index, message)))(__i as i64, __x)).collect::<Vec<_>>()).into_iter().fold(None, (|acc,
-                            (index, message)| match message {
-                                crate::message::Message::Assistant {
-                                    tokens: Some(tokens), model, ..
-                                }
-                                if ((index > compaction_index) && (index < end_index)) => { Some((tokens, model)) },
-                                _ => {
-                                    acc
-                                },}))}}},}}}}
+            if index < end_index {
+                compaction_index = index;
+            }
+        }
+    }
+    let mut acc = None;
+    for (index, message) in messages.iter().enumerate() {
+        let index = index as i64;
+        if let crate::message::Message::Assistant { tokens: Some(tokens), model, .. } = message {
+            if index > compaction_index && index < end_index {
+                acc = Some((tokens.clone(), model.clone()));
+            }
+        }
+    }
+    acc
+}
 
-pub fn model_key(mut model: crate::message::ModelRef) {
-    format!("{}{}", model.providerID, format!("{}{}", "/".to_string(), model.id))
+pub fn model_key(model: &crate::message::ModelRef) -> String {
+    format!("{}/{}", model.providerID, model.id)
 }
 
 // sidebar_context.rs usage(): percent is the rounded ratio only
@@ -102,82 +93,79 @@ pub fn model_key(mut model: crate::message::ModelRef) {
 // to infinity and yields no percent, never a wrapped negative);
 // a finite ratio past the int range saturates like Rust's
 // [as i64] cast, to the widest int this type holds
-
-pub fn percent_of(mut raw_tokens: i64, mut limit: i64) {
-    if (limit <= 0) {
+pub fn percent_of(raw_tokens: f64, limit: i64) -> Option<i64> {
+    if limit <= 0 {
         None
+    } else {
+        let ratio = raw_tokens / (limit as f64) * 100.0;
+        if !ratio.is_finite() {
+            None
+        } else if ratio >= i64::MAX as f64 {
+            Some(i64::MAX)
+        } else if ratio <= i64::MIN as f64 {
+            Some(i64::MIN)
+        } else {
+            Some(ratio.round() as i64)
+        }
     }
-    else {
-        {
-            let mut ratio = ((raw_tokens / float_of_int(limit)) * 100.);
-            if (!((ratio).is_finite())) {
-                None
-            }
-            else {
-                if (ratio >= float_of_int(i64::MAX)) {
-                    Some(i64::MAX)
-                }
-                else {
-                    if (ratio <= float_of_int(i64::MIN)) {
-                        Some(i64::MIN)
-                    }
-                    else {
-                        Some((int_of_float(((ratio).round()))))
-                    }}}}}}
+}
 
 // Model cost-tier cache support: any tier prices cache read or
 // write. [costs] is Models_catalog.model_info.cost.
-
-pub fn cost_tiers_price_cache(mut costs: Vec<crate::models_catalog::Cost>) {
-    costs.into_iter().any((|cost| ((cost.cache_read > 0.) || (cost.cache_write > 0.))))
+pub fn cost_tiers_price_cache(costs: &Vec<crate::models_catalog::Cost>) -> bool {
+    costs.iter().any(|cost| cost.cache_read > 0.0 || cost.cache_write > 0.0)
 }
 
-pub fn of_messages<Arg0, Arg1>(mut boundary: Option<String>, mut cache_support: Option<Arg0>, mut messages: Vec<Arg1>){
-    let cache_support = cache_support.unwrap_or_else(|| vec![]);
-    match last_assistant_with_usage(boundary, messages) {
-        None => { None },
-        Some((tokens, model)) => {
-            {
-                let mut total = ((((tokens.input + tokens.output) + tokens.reasoning) + tokens.cache_read) + tokens.cache_write);
-                if (/* sidebar_context.rs usage(): a non-finite or non-positive raw total hides the usage; the shown count is grouped(total) = round(total), not a truncation, and the percent ratio uses the raw total */ ((!((total).is_finite()))) || (total <= 0.)) {
-                    None
-                }
-                else {
-                    {
-                        let mut any_cache = messages.into_iter().any((|__arg| match __arg {
-                            crate::message::Message::Assistant {
-                                tokens: Some(usage), ..
-                            }
-                            => { ((usage.cache_read > 0.) || (usage.cache_write > 0.)) },
-                            _ => {
-                                false
-                            },}));
-                        {
-                            let mut has_cache_support = (any_cache || (cache_support.into_iter().find(|(__k, _)| *__k == (model_key(model))).map(|(_, __v)| __v) == Some(true)));
-                            {
-                                let mut cached_percent = if (!has_cache_support) {
-                                    None
-                                }
-                                else {
-                                    crate::tui_util::cache_hit_percent(tokens.input, tokens.cache_read, tokens.cache_write)
-                                };
-                                {
-                                    let mut cold_start = ((/* sidebar_context.rs usage(): cold_start needs the cache percent itself present -- a prompt sum overflowing to infinity (input and cache.write near f64::MAX, the raw total kept finite by a negative output) has no percent and is not a cold start, however positive the clamped prompt sum reads */ has_cache_support && (cached_percent != None)) && (tokens.cache_read <= 0.));
-                                    Some(ContextUsage {
-                                        tokens: (if (total >= float_of_int(i64::MAX)) {
-                                            i64::MAX
-                                        }
-                                        else {
-                                            int_of_float(((total).round()))
-                                        }),
-                                        raw_tokens: total, model, cached_percent, cold_start, has_cache_support
-                                    })}}}}}}},}}
-
-// ---- copy-phase local helpers (OCaml stdlib shapes used above) ----
-// RT-TODO: replace with crate std helpers / real std equivalents in compile phase.
-pub fn float_of_int(x: i64) -> f64 {
-    x as f64
-}
-pub fn int_of_float(x: f64) -> i64 {
-    x as i64
+pub fn of_messages(
+    boundary: Option<String>,
+    cache_support: Vec<(String, bool)>,
+    messages: &Vec<crate::message::Message>,
+) -> Option<ContextUsage> {
+    let (tokens, model) = last_assistant_with_usage(boundary, messages)?;
+    let total =
+        tokens.input + tokens.output + tokens.reasoning + tokens.cache_read + tokens.cache_write;
+    // sidebar_context.rs usage(): a non-finite or non-positive
+    // raw total hides the usage; the shown count is
+    // grouped(total) = round(total), not a truncation, and the
+    // percent ratio uses the raw total
+    if !total.is_finite() || total <= 0.0 {
+        return None;
+    }
+    let any_cache = messages.iter().any(|message| match message {
+        crate::message::Message::Assistant { tokens: Some(usage), .. } => {
+            usage.cache_read > 0.0 || usage.cache_write > 0.0
+        }
+        _ => false,
+    });
+    let has_cache_support = any_cache
+        || cache_support
+            .iter()
+            .find(|(k, _)| k == &model_key(&model))
+            .map(|(_, v)| *v)
+            == Some(true);
+    let cached_percent = if !has_cache_support {
+        None
+    } else {
+        crate::tui_util::cache_hit_percent(tokens.input, tokens.cache_read, tokens.cache_write)
+    };
+    // sidebar_context.rs usage(): cold_start needs the cache
+    // percent itself present -- a prompt sum overflowing to
+    // infinity (input and cache.write near f64::MAX, the raw
+    // total kept finite by a negative output) has no percent
+    // and is not a cold start, however positive the clamped
+    // prompt sum reads
+    let cold_start =
+        has_cache_support && cached_percent.is_some() && tokens.cache_read <= 0.0;
+    Some(ContextUsage {
+        tokens: if total >= i64::MAX as f64 {
+            i64::MAX
+        } else {
+            total.round() as i64
+        },
+        raw_tokens: total,
+        model,
+        cached_percent,
+        cold_start,
+        has_cache_support,
+    })
 }

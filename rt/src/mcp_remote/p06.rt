@@ -10,7 +10,7 @@ use crate::json::Json;
 // ---------- prompts / resources catalog ----------
 
 // Resources/templates validate strictly (par181), like local.
-pub fn catalog_list<T: Clone>(
+pub fn catalog_list<T: Clone + Drop>(
     strict: Option<bool>,
     capability: &str,
     method_name: &str,
@@ -333,7 +333,7 @@ pub fn events_check(
     client: &Arc<Client>,
     name: &str,
     arguments: Option<&Json>,
-) -> Result<(), crate::mcp::EventError> {
+) -> Result<(), crate::mcp::EventStreamError> {
     let known = match client.event_types.with(|m| m.get(name).cloned()) {
         Some(known) => Some(known),
         None => match events_list(timeout_ms, client) {
@@ -354,7 +354,7 @@ pub fn events_check(
             ) {
                 Ok(())
             } else {
-                Err(crate::mcp::EventError::EventRejected {
+                Err(crate::mcp::EventStreamError::Event_rejected {
                     code: -32602,
                     message: format!(
                         "Arguments for {} do not match its inputSchema",
@@ -363,7 +363,7 @@ pub fn events_check(
                 })
             }
         }
-        _ => Err(crate::mcp::EventError::EventRejected {
+        _ => Err(crate::mcp::EventStreamError::Event_rejected {
             code: -32023,
             message: format!(
                 "No push event type {} on MCP server {}",
@@ -382,7 +382,7 @@ pub fn events_stream(
     cursor: Option<Option<&str>>,
     max_age_ms: Option<i64>,
     on_message: &dyn Fn(&crate::mcp::EventMessage),
-) -> Result<(), crate::mcp::EventError> {
+) -> Result<(), crate::mcp::EventStreamError> {
     events_check(timeout_ms, client, name, arguments)?;
     let mut fields: Vec<(String, Json)> =
         vec![("name".to_string(), Json::String(name.to_string()))];
@@ -440,29 +440,29 @@ pub fn events_stream(
             std::thread::spawn(move || {
                 let result =
                     request(&headers, &client, timeout_ms, "events/stream", &params);
-                *outcome.lock().unwrap() = Some(result);
+                *outcome.lock() = Some(result);
                 crate::mcp::poke_event_stream(&stream);
             })
         };
         let finish = |client: &Client,
                       stream: &Arc<crate::mcp::EventStream>,
-                      result: Result<(), crate::mcp::EventError>|
-         -> Result<(), crate::mcp::EventError> {
+                      result: Result<(), crate::mcp::EventStreamError>|
+         -> Result<(), crate::mcp::EventStreamError> {
             client.event_streams.with_mut(|m| m.remove(&id));
             let _ = std::panic::catch_unwind(|| unix_close(stream.wake_r));
             let _ = std::panic::catch_unwind(|| unix_close(stream.wake_w));
             result
         };
         // Returns Some(result) to finish, None to retry the attempt.
-        let attempt_result: Option<Result<(), crate::mcp::EventError>> = loop {
+        let attempt_result: Option<Result<(), crate::mcp::EventStreamError>> = loop {
             let messages: Vec<crate::mcp::EventMessage> = {
-                let mut queue = stream.queue.lock().unwrap();
+                let mut queue = stream.queue.lock();
                 let drained: Vec<_> = queue.drain(..).collect();
                 drained
             };
             for message in &messages {
                 match message {
-                    crate::mcp::EventMessage::EventEvent {
+                    crate::mcp::EventMessage::Event_event {
                         name: event_name,
                         data,
                         ..
@@ -486,10 +486,10 @@ pub fn events_stream(
                 break Some(finish(
                     client,
                     &stream,
-                    Err(crate::mcp::EventError::EventTerminated(error)),
+                    Err(crate::mcp::EventStreamError::Event_terminated(error)),
                 ));
             }
-            let outcome_now = outcome.lock().unwrap().clone();
+            let outcome_now = outcome.lock().clone();
             match outcome_now {
                 Some(Ok(_)) => {
                     let _ = worker.join();
@@ -507,7 +507,7 @@ pub fn events_stream(
                                 Ok(_) => break None,
                                 Err(error) => {
                                     break Some(Err(
-                                        crate::mcp::EventError::EventFailed(
+                                        crate::mcp::EventStreamError::Event_failed(
                                             error_to_string(&error),
                                         ),
                                     ))
@@ -521,7 +521,7 @@ pub fn events_stream(
                             break Some(finish(
                                 client,
                                 &stream,
-                                Err(crate::mcp::EventError::EventRejected {
+                                Err(crate::mcp::EventStreamError::Event_rejected {
                                     code,
                                     message,
                                 }),
@@ -531,7 +531,7 @@ pub fn events_stream(
                             break Some(finish(
                                 client,
                                 &stream,
-                                Err(crate::mcp::EventError::EventFailed(
+                                Err(crate::mcp::EventStreamError::Event_failed(
                                     error_to_string(&error),
                                 )),
                             ));
@@ -546,7 +546,7 @@ pub fn events_stream(
                         break Some(finish(
                             client,
                             &stream,
-                            Err(crate::mcp::EventError::EventFailed(format!(
+                            Err(crate::mcp::EventStreamError::Event_failed(format!(
                                 "MCP server {} stopped sending event stream heartbeats",
                                 client.name
                             ))),
@@ -635,7 +635,7 @@ pub fn skills_get(
 }
 
 // OCaml skills_read polymorphic-variant errors `Failed / `Mismatch.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum SkillsReadError {
     Failed(String),
     Mismatch(crate::mcp::SkillMismatch),
@@ -656,7 +656,7 @@ pub fn skills_read(
         ))),
         Ok(Some(content)) => {
             let file = content.contents.iter().find_map(|part| match part {
-                crate::mcp::ResourcePart::ResourceText {
+                crate::mcp::ResourceContentPart::Resource_text {
                     uri: part_uri,
                     text,
                     ..
@@ -665,7 +665,7 @@ pub fn skills_read(
                     text: Some(text.clone()),
                     blob: None,
                 }),
-                crate::mcp::ResourcePart::ResourceBlob {
+                crate::mcp::ResourceContentPart::Resource_blob {
                     uri: part_uri,
                     blob,
                     ..

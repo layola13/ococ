@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 // --- tool history normalization (tool-history.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct HistoryToolResult {
     pub id: String,
     pub name: String,
@@ -16,7 +16,7 @@ pub struct HistoryToolResult {
     pub result: Json,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum HistoryPart {
     HistoryText(String),
     HistoryToolCall {
@@ -29,7 +29,7 @@ pub enum HistoryPart {
     HistoryFile(Json),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct HistoryMessage {
     pub role: String,
     pub content: Vec<HistoryPart>,
@@ -190,14 +190,10 @@ fn normalize_result(
                                                 .find(|(key, _)| key == k)
                                                 .map(|(_, v)| v.clone())
                                         };
-                                        !(getp("type")
-                                            == Some(Json::String(
-                                                "text".to_string(),
-                                            ))
-                                            && getp("text")
-                                                == Some(Json::String(
-                                                    "".to_string(),
-                                                )))
+                                        !(matches!(getp("type"),
+                                                Some(Json::String(t)) if t == "text")
+                                            && matches!(getp("text"),
+                                                Some(Json::String(t)) if t.is_empty()))
                                     }
                                     _ => true,
                                 })
@@ -236,7 +232,7 @@ fn normalize_result(
 // streaming tool entries; the ai fold only appends a tool call once
 // the completed tool-call event arrives.
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct FoldToolCall {
     pub id: String,
     pub name: String,
@@ -246,7 +242,7 @@ pub struct FoldToolCall {
     pub native: crate::turn::Native,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct FoldToolResult {
     pub id: String,
     pub name: String,
@@ -256,7 +252,7 @@ pub struct FoldToolResult {
     pub native: crate::turn::Native,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum FoldContent {
     FoldText { text: String, native: crate::turn::Native },
     FoldReasoning { text: String, native: crate::turn::Native },
@@ -269,13 +265,13 @@ pub enum FoldContent {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum FoldSlotKind {
     Text,
     Reasoning,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct FoldSlot {
     pub kind: FoldSlotKind,
     pub chunks: Vec<String>,
@@ -283,12 +279,13 @@ pub struct FoldSlot {
     pub native: crate::turn::Native,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum FoldEntry {
     FoldSlot(Rc<RefCell<FoldSlot>>),
     FoldContent(FoldContent),
 }
 
+#[derive(Drop)]
 pub struct FoldState {
     pub entries: Vec<FoldEntry>,
     pub text_slots: HashMap<String, Rc<RefCell<FoldSlot>>>,
@@ -420,29 +417,29 @@ pub fn fold_reduce<'a>(
     use crate::turn::Event;
     state.events.insert(0, event.clone());
     match event {
-        Event::TextStart { id, native } => {
+        Event::Text_start { id, native } => {
             let _ = fold_ensure_slot(state, FoldSlotKind::Text, &id, native);
         }
-        Event::TextDelta { id, text, native } => {
+        Event::Text_delta { id, text, native } => {
             fold_delta(state, FoldSlotKind::Text, &id, &text, native);
         }
-        Event::TextEnd { id, text, native } => {
+        Event::Text_end { id, text, native } => {
             fold_end(state, FoldSlotKind::Text, &id, text, native);
         }
-        Event::ReasoningStart { id, native } => {
+        Event::Reasoning_start { id, native } => {
             let _ =
                 fold_ensure_slot(state, FoldSlotKind::Reasoning, &id, native);
         }
-        Event::ReasoningDelta { id, text, native } => {
+        Event::Reasoning_delta { id, text, native } => {
             fold_delta(state, FoldSlotKind::Reasoning, &id, &text, native);
         }
-        Event::ReasoningEnd { id, text, native } => {
+        Event::Reasoning_end { id, text, native } => {
             fold_end(state, FoldSlotKind::Reasoning, &id, text, native);
         }
-        Event::ToolInputError { id, name, raw, .. } => {
+        Event::Tool_input_error { id, name, raw, .. } => {
             state.invalid.push((id, name, raw));
         }
-        Event::ToolCall {
+        Event::Tool_call {
             id,
             name,
             namespace,
@@ -461,7 +458,7 @@ pub fn fold_reduce<'a>(
                 }),
             ));
         }
-        Event::ToolResult {
+        Event::Tool_result {
             id,
             name,
             namespace,
@@ -481,7 +478,7 @@ pub fn fold_reduce<'a>(
                 }),
             ));
         }
-        Event::StepFinish { usage, .. } => {
+        Event::Step_finish { usage, .. } => {
             if usage.is_some() {
                 state.usage = usage;
             }
@@ -497,11 +494,11 @@ pub fn fold_reduce<'a>(
                 FoldContent::FoldCompaction { provider, id, representation },
             ));
         }
-        Event::StepStart { .. }
-        | Event::ToolInputStart { .. }
-        | Event::ToolInputDelta { .. }
-        | Event::ToolInputEnd { .. }
-        | Event::ToolProgress { .. }
+        Event::Step_start { .. }
+        | Event::Tool_input_start { .. }
+        | Event::Tool_input_delta { .. }
+        | Event::Tool_input_end { .. }
+        | Event::Tool_progress { .. }
         | Event::Raw(_) => {}
     }
     state
@@ -562,7 +559,7 @@ pub fn fold_tool_calls(state: &FoldState) -> Vec<FoldToolCall> {
         .collect()
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct FoldResponse {
     pub content: Vec<FoldContent>,
     pub text: String,

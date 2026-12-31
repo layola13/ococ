@@ -42,18 +42,18 @@ let text = rt_string_trim((rt_lowercase_ascii(text)));
           let mut i = std::sync::Arc::new(std::sync::Mutex::new(0)); 
       while 
 
-        (((*i.lock().unwrap()).clone() < rt_string_length(rest)) && (((((rt_byte_at(&(rest), (*i.lock().unwrap()).clone()) >= b'0') && (rt_byte_at(&(rest), (*i.lock().unwrap()).clone()) <= b'9'))) || (rt_byte_at(&(rest), (*i.lock().unwrap()).clone()) == b'.')))) { 
+        (((*i.lock()).clone() < rt_string_length(rest)) && (((((rt_byte_at(&(rest), (*i.lock()).clone()) >= b'0') && (rt_byte_at(&(rest), (*i.lock()).clone()) <= b'9'))) || (rt_byte_at(&(rest), (*i.lock()).clone()) == b'.')))) { 
 
-        { let mut rt_g = i.lock().unwrap(); *rt_g += 1; } }; 
+        { let mut rt_g = i.lock(); *rt_g += 1; } }; 
 
-      if ((*i.lock().unwrap()).clone() == 0) { None } else { match 
+      if ((*i.lock()).clone() == 0) { None } else { match 
 
-              rt_float_of_string_opt((rt_string_sub(rest, 0, (*i.lock().unwrap()).clone()))) { 
+              rt_float_of_string_opt((rt_string_sub(rest, 0, (*i.lock()).clone()))) { 
           None => { None } 
           Some(amount) => { 
                 let tail = 
               rt_string_trim(
-                (std::sync::Arc::new(move |rt_a0| rt_string_sub(rest, ((*i.lock().unwrap()).clone())(((rt_string_length(rest) - (*i.lock().unwrap()).clone()))), rt_a0)))); 
+                (std::sync::Arc::new(move |rt_a0| rt_string_sub(rest, ((*i.lock()).clone())(((rt_string_length(rest) - (*i.lock()).clone()))), rt_a0)))); 
 
                 let matched = 
               rt_list_find_opt(
@@ -124,12 +124,12 @@ let text = rt_string_trim(text);
                 let mut i = std::sync::Arc::new(std::sync::Mutex::new(20)); 
             while 
 
-                                ((((*i.lock().unwrap()).clone() < rt_string_length(text)) && (rt_byte_at(&(text), (*i.lock().unwrap()).clone()) >= b'0')) && (rt_byte_at(&(text), (*i.lock().unwrap()).clone()) <= b'9')) { 
+                                ((((*i.lock()).clone() < rt_string_length(text)) && (rt_byte_at(&(text), (*i.lock()).clone()) >= b'0')) && (rt_byte_at(&(text), (*i.lock()).clone()) <= b'9')) { 
 
-                   *frac.lock().unwrap() = rt_concat(&((*frac.lock().unwrap()).clone()), &(rt_string_make(1, rt_byte_at(&(text), (*i.lock().unwrap()).clone())))); 
-              { let mut rt_g = i.lock().unwrap(); *rt_g += 1; } }; 
+                   *frac.lock() = rt_concat(&((*frac.lock()).clone()), &(rt_string_make(1, rt_byte_at(&(text), (*i.lock()).clone())))); 
+              { let mut rt_g = i.lock(); *rt_g += 1; } }; 
 
-                let padded = (rt_concat(&((*frac.lock().unwrap()).clone()), &("000"))); 
+                let padded = (rt_concat(&((*frac.lock()).clone()), &("000"))); 
             rt_option_value(
               (rt_int_of_string_opt((rt_string_sub(padded, 0, 3)))), 
                        0) } else { 
@@ -201,7 +201,7 @@ let names =
         let mut ok = std::sync::Arc::new(std::sync::Mutex::new(true)); 
     rt_list_iter(
       (std::sync::Arc::new(move |part| { 
-        if (*ok.lock().unwrap()).clone() { 
+        if (*ok.lock()).clone() { 
               let (base, step) = match (
                   rt_split_on_char(b'/', part)).as_slice() { 
               [base] => { (base, 1) } 
@@ -209,10 +209,10 @@ let names =
                       rt_int_of_string_opt(step) { 
                   Some(step) if (step > 0) => { (base, step) } 
                   _ => { 
-                       *ok.lock().unwrap() = false; 
+                       *ok.lock() = false; 
                     (base, 1) }  }) } 
               _ => { 
-                   *ok.lock().unwrap() = false; 
+                   *ok.lock() = false; 
                 (part, 1) }  }; 
 
               let range = 
@@ -228,17 +228,17 @@ let names =
                 _ => { None }  } }; 
 
                 match range { 
-            None => { *ok.lock().unwrap() = false } 
+            None => { *ok.lock() = false } 
             Some((first, last)) => { 
-              if (((first < lo) || (last > hi)) || (first > last)) { *ok.lock().unwrap() = false } else { 
+              if (((first < lo) || (last > hi)) || (first > last)) { *ok.lock() = false } else { 
 
                     let mut value = std::sync::Arc::new(std::sync::Mutex::new(first)); 
-                while ((*value.lock().unwrap()).clone() <= last) { 
-                         *values.lock().unwrap() = rt_cons((*value.lock().unwrap()).clone(), (*values.lock().unwrap()).clone()); 
-                        *value.lock().unwrap() = ((*value.lock().unwrap()).clone() + step) } } }  } } })), 
+                while ((*value.lock()).clone() <= last) { 
+                         *values.lock() = rt_cons((*value.lock()).clone(), (*values.lock()).clone()); 
+                        *value.lock() = ((*value.lock()).clone() + step) } } }  } } })), 
 
       (rt_split_on_char(b',', field))); 
-    if (*ok.lock().unwrap()).clone() { Some((*values.lock().unwrap()).clone()) } else { None } }); 
+    if (*ok.lock()).clone() { Some((*values.lock()).clone()) } else { None } }); 
 
     match (
 
@@ -545,18 +545,18 @@ crate::server9::guard_generation(state.automation_guard)
 // top of an iteration; waiting is bounded by the caller's
 // timeout (MAX_SLEEP or nextWake).
 pub fn automation_ring_doorbell(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_doorbell_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_doorbell_mutex).lock(); 
   state.automation_doorbell_open = true; 
   rt_condition_broadcast(&(state.automation_doorbell_cond)); drop(_rt_guard1); ()
 }
 
 pub fn automation_close_doorbell(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_doorbell_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_doorbell_mutex).lock(); 
   state.automation_doorbell_open = false; drop(_rt_guard1); ()
 }
 
 pub fn automation_doorbell_is_open(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_doorbell_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_doorbell_mutex).lock(); 
       let open_ = state.automation_doorbell_open; drop(_rt_guard1); 
 
   open_
@@ -587,18 +587,18 @@ pub fn automation_start_heartbeat(interval_ms: i64, state: &mut State) -> RtValu
     Some(_) => { () } 
     None => { 
           let stop = std::sync::Arc::new(std::sync::Mutex::new(false)); 
-      state.automation_heartbeat_stop = Some((*stop.lock().unwrap()).clone()); 
+      state.automation_heartbeat_stop = Some((*stop.lock()).clone()); 
       { let _ = 
         (rt_thread_create(
            (std::sync::Arc::new(move |_rt_unit| { 
-             while !((*stop.lock().unwrap()).clone()) { 
+             while !((*stop.lock()).clone()) { 
                    let deadline = 
                                 (rt_gettimeofday(()) + (((interval_ms as f64) / 1000.0))); 
 
-               while ((!((*stop.lock().unwrap()).clone())) && (rt_gettimeofday(()) < deadline)) { 
+               while ((!((*stop.lock()).clone())) && (rt_gettimeofday(()) < deadline)) { 
                  rt_thread_delay(0.01) }; 
 
-               if !((*stop.lock().unwrap()).clone()) { 
+               if !((*stop.lock()).clone()) { 
                  { let _ = (automation_claim(state, (now_ms(())))); } } } })), 
 
            ())); } }  }
@@ -614,12 +614,12 @@ match state.automation_heartbeat_stop {
 
 // Close one open watch (FiberMap.remove watches).
 pub fn automation_close_watch(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
   rt_hashtbl_remove(&(state.automation_watches), id); drop(_rt_guard1); ()
 }
 
 pub fn automation_watch_is_open(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
       let open_ = rt_hashtbl_mem(&(state.automation_watches), id); drop(_rt_guard1); 
 
   open_
@@ -629,7 +629,7 @@ let _rt_guard1 = (state.automation_mutex).lock().unwrap();
 // In-flight runs are not interrupted here; their settle still
 // records (per-run claim stops new work).
 pub fn automation_demote(state: &mut State) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
   rt_hashtbl_clear(&(state.automation_watches)); drop(_rt_guard1); 
 
   automation_stop_heartbeat(state); 
@@ -649,7 +649,7 @@ automation_demote(state); match
 
 // Semaphore.make(RUN_CONCURRENCY) withPermit.
 pub fn automation_with_slot(state: &mut State, f: RtValue) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
   while (state.automation_slots_used >= automation_run_concurrency) { 
     { _rt_guard1 = (state.automation_slot_cond).wait(_rt_guard1).unwrap(); } }; 
 
@@ -657,7 +657,7 @@ let _rt_guard1 = (state.automation_mutex).lock().unwrap();
 
   rt_protect(
              (std::sync::Arc::new(move |_rt_unit| { let _rt_guard2 = (
-                 state.automation_mutex).lock().unwrap(); 
+                 state.automation_mutex).lock(); 
       state.automation_slots_used = (state.automation_slots_used - 1); 
       rt_condition_signal(&(state.automation_slot_cond)); drop(_rt_guard2); () })), 
 
@@ -666,14 +666,14 @@ let _rt_guard1 = (state.automation_mutex).lock().unwrap();
 
 // running(id, effect): in-flight count behind Info.running.
 pub fn automation_running(state: &mut State, id: String, f: RtValue) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
   rt_hashtbl_replace(&(state.automation_inflight), id, 
     (
     (rt_option_value((rt_hashtbl_find_opt(&(state.automation_inflight), id)), 0) + 1))); drop(_rt_guard1); 
 
   rt_protect(
              (std::sync::Arc::new(move |_rt_unit| { let _rt_guard2 = (
-                 state.automation_mutex).lock().unwrap(); 
+                 state.automation_mutex).lock(); 
       (match rt_hashtbl_find_opt(&(state.automation_inflight), id) { 
          Some(count) if (count > 1) => { 
            rt_hashtbl_replace(&(state.automation_inflight), id, ((count - 1))) } 
@@ -683,7 +683,7 @@ let _rt_guard1 = (state.automation_mutex).lock().unwrap();
 }
 
 pub fn automation_is_running(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
       let running = rt_hashtbl_mem(&(state.automation_inflight), id); drop(_rt_guard1); 
 
   running
@@ -719,18 +719,18 @@ match item {
 pub fn automation_replace(state: &mut State, updated: RtValue) -> RtValue {
 let mut automations = collection(state, "automation"); 
       let id = string_field(updated, "id"); 
-              *automations.lock().unwrap() = 
+              *automations.lock() = 
     rt_list_map(
       (std::sync::Arc::new(move |candidate| { 
         if (string_field(candidate, "id") == id) { updated } else { candidate } })), 
-       (*automations.lock().unwrap()).clone()); 
+       (*automations.lock()).clone()); 
   persist_automation(state, updated)
 }
 
 pub fn automation_find(state: &mut State, id: String) -> RtValue {
 rt_list_find_opt(
     (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), 
-    (*((collection(state, "automation"))).lock().unwrap()).clone())
+    (*((collection(state, "automation"))).lock()).clone())
 }
 
 // checkWatch: the authorizing session must still sit in the
@@ -787,7 +787,7 @@ let position =
 // cannot cut a delivery between its inbox write and cursor
 // commit, and two events never run the same watch at once.
 pub fn automation_delivery_mutex(state: &mut State, id: String) -> RtValue {
-let _rt_guard1 = (state.automation_mutex).lock().unwrap(); 
+let _rt_guard1 = (state.automation_mutex).lock(); 
       let mutex = match 
           rt_hashtbl_find_opt(&(state.automation_delivery), id) { 
       Some(mutex) => { mutex } 

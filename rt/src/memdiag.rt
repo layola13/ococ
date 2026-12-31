@@ -116,8 +116,8 @@ pub fn memprof_track(n_samples: i64, callstack: &RawBacktrace) -> Option<i64> {
     } else {
         let words = n_samples;
         let site = site_of_callstack(callstack);
-        let mut live = live().lock().unwrap();
-        let mut next = next_id().lock().unwrap();
+        let mut live = live().lock();
+        let mut next = next_id().lock();
         *next += 1;
         let id = *next;
         live.insert(id, (words, site));
@@ -127,7 +127,7 @@ pub fn memprof_track(n_samples: i64, callstack: &RawBacktrace) -> Option<i64> {
 
 pub fn memprof_untrack(id: i64) {
     if !on_dumper() {
-        live().lock().unwrap().remove(&id);
+        live().lock().remove(&id);
     }
 }
 
@@ -165,7 +165,7 @@ pub fn dump_memprof(file: &str, rate: f64) {
     DUMPING_THREAD.store(current_thread_id(), Ordering::SeqCst);
     {
         // Fun.protect ~finally: unlock + clear dumping_thread
-        let live = live().lock().unwrap();
+        let live = live().lock();
         for (_id, (w, site)) in live.iter() {
             let prev = by_site.get(site).copied().unwrap_or(0);
             by_site.insert(site.clone(), prev + w);

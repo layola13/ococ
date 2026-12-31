@@ -1,0 +1,807 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p05b: worker side, split from p05 for the 1000-line cap.
+use super::*;
+
+// --- worker side (reference for opencode-worker) ---
+
+#[derive(Clone, Drop)]
+pub struct WorkerInner {
+    pub machine: String,
+    pub carrier: Carrier,
+    pub ciphers: Ciphers,
+    pub worker_mux: Option<mux::Session>,
+    pub control_inbox: std::collections::VecDeque<String>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Worker {
+    pub inner: std::sync::Arc<std::sync::Mutex<WorkerInner>>,
+}
+
+pub fn make_worker(machine: String, carrier: Carrier, ciphers: Ciphers) -> Worker {
+    Worker {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(WorkerInner {
+            machine,
+            carrier,
+            ciphers,
+            worker_mux: None,
+            control_inbox: std::collections::VecDeque::new(),
+        })),
+    }
+}
+
+pub fn worker_connect(
+    carrier: Carrier,
+    home: String,
+    identity: Identity,
+    secret: Option<String>,
+    hello: crate::json::Json,
+) -> Worker {
+    let (machine, ciphers) = dial_handshake(
+        carrier.clone(),
+        home,
+        identity,
+        secret,
+        None,
+        None,
+        None,
+    );
+    write_frames(
+        carrier.clone(),
+        ciphers.clone(),
+        crate::json::to_string(hello),
+    );
+    make_worker(machine, carrier, ciphers)
+}
+
+pub fn worker_send(worker: Worker, json: crate::json::Json) {
+    let (session, carrier, ciphers) = {
+        let inner = worker.inner.lock();
+        (
+            inner.worker_mux.clone(),
+            inner.carrier.clone(),
+            inner.ciphers.clone(),
+        )
+    };
+    match session {
+        Some(session) => {
+            mux::send_control(session, crate::json::to_string(json))
+        }
+        None => write_frames(carrier, ciphers, crate::json::to_string(json)),
+    }
+}
+
+pub fn worker_receive(worker: Worker) -> crate::json::Json {
+    let bytes = {
+        let (has_mux, carrier, ciphers) = {
+            let inner = worker.inner.lock();
+            (
+                inner.worker_mux.is_some(),
+                inner.carrier.clone(),
+                inner.ciphers.clone(),
+            )
+        };
+        if has_mux {
+            loop {
+                if let Some(bytes) =
+                    worker.inner.lock().control_inbox.pop_front()
+                {
+                    break bytes;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        } else {
+            read_frames(carrier, ciphers)
+        }
+    };
+    match crate::json::parse(bytes) {
+        Ok(json) => json,
+        Err(_) => panic!("Refused"),
+    }
+}
+
+fn file_info(path: &str) -> Result<crate::json::Json, std::io::Error> {
+    let metadata = std::fs::metadata(path)?;
+    let kind = if metadata.is_file() {
+        "file"
+    } else if metadata.is_dir() {
+        "directory"
+    } else if metadata.file_type().is_symlink() {
+        "symlink"
+    } else {
+        "other"
+    };
+    let mtime_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as f64)
+        .unwrap_or(0.0);
+    Ok(crate::json::Json::Object(vec![
+        (
+            "type".to_string(),
+            crate::json::Json::String(kind.to_string()),
+        ),
+        (
+            "size".to_string(),
+            crate::json::Json::Number(metadata.len().to_string()),
+        ),
+        (
+            "mtimeMs".to_string(),
+            crate::json::Json::Number(format!("{:.0}", mtime_ms)),
+        ),
+    ]))
+}
+
+fn fs_error_json(kind: &str, message: &str) -> crate::json::Json {
+    crate::json::Json::Object(vec![
+        (
+            "kind".to_string(),
+            crate::json::Json::String(kind.to_string()),
+        ),
+        (
+            "message".to_string(),
+            crate::json::Json::String(message.to_string()),
+        ),
+    ])
+}
+
+fn reject_io(incoming: &mux::Incoming, path: &str, error: std::io::Error) {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        let message = format!("not found: {}", path);
+        (incoming.reject)(
+            mux::reset_code::io_error,
+            message.clone(),
+            Some(fs_error_json("not_found", &message)),
+        );
+    } else {
+        let message = error.to_string();
+        (incoming.reject)(
+            mux::reset_code::io_error,
+            message.clone(),
+            Some(fs_error_json("failed", &message)),
+        );
+    }
+}
+
+// Bulk channel handler against the local filesystem (worker side).
+pub fn worker_bulk_open(incoming: mux::Incoming) {
+    match incoming.incoming_open.clone() {
+        mux::OpenPayload::Bulk_read { path, range, .. } => {
+            let info = match file_info(&path) {
+                Ok(info) => info,
+                Err(error) => {
+                    reject_io(&incoming, &path, error);
+                    return;
+                }
+            };
+            let size = match crate::json::find("size".to_string(), info.clone())
+            {
+                Some(value) => crate::json::as_int(value).unwrap_or(0),
+                None => 0,
+            };
+            let (offset, length) = match range {
+                Some((offset, length)) => (offset, length),
+                None => (0, size),
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    reject_io(&incoming, &path, error);
+                    return;
+                }
+            };
+            let start = std::cmp::min(offset.max(0) as usize, bytes.len());
+            let end = std::cmp::min(
+                start + length.max(0) as usize,
+                bytes.len(),
+            );
+            let slice =
+                String::from_utf8_lossy(&bytes[start..end]).into_owned();
+            if let Some(channel) = (incoming.accept)(0, Some(info)) {
+                let _ = mux::channel_send(channel.clone(), false, slice);
+                let _ = mux::channel_finish(channel);
+            }
+        }
+        mux::OpenPayload::Bulk_write { path, mode, .. } => {
+            if let Some(channel) = (incoming.accept)(256 * 1024, None) {
+                if let Ok(body) = mux::channel_collect(channel.clone()) {
+                    let outcome = write_file_mode(&path, &mode, &body)
+                        .map_err(|message| fs_error_json("failed", &message));
+                    let _ = mux::channel_send(
+                        channel.clone(),
+                        true,
+                        mux::encode_bulk_write_outcome(outcome),
+                    );
+                    let _ = mux::channel_finish(channel);
+                }
+            }
+        }
+    }
+}
+
+fn write_file_mode(
+    path: &str,
+    mode: &str,
+    body: &str,
+) -> Result<(), String> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true);
+    if mode == "append" {
+        options.append(true);
+    } else {
+        options.truncate(true);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|error| error.to_string())?;
+    file.write_all(body.as_bytes())
+        .map_err(|error| error.to_string())
+}
+
+// Worker process table: start/attach/kill/release/stdin (wire.ts).
+#[derive(Clone, Drop)]
+pub struct WorkerProcessInner {
+    pub wp_id: String,
+    pub wp_pid: i64,
+    pub wp_stdin: Option<i64>,
+    pub wp_output: String,
+    pub wp_attached: bool,
+    pub wp_exit: Option<crate::json::Json>,
+}
+
+#[derive(Clone, Drop)]
+pub struct WorkerProcess {
+    pub inner: std::sync::Arc<std::sync::Mutex<WorkerProcessInner>>,
+}
+
+pub fn worker_processes() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, WorkerProcess>,
+> {
+    static PROCESSES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, WorkerProcess>>,
+    > = std::sync::OnceLock::new();
+    PROCESSES
+        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn worker_failed(
+    worker: &Worker,
+    id: &str,
+    request: &str,
+    message: &str,
+) {
+    worker_send(
+        worker.clone(),
+        crate::json::Json::Object(vec![
+            (
+                "type".to_string(),
+                crate::json::Json::String("failed".to_string()),
+            ),
+            (
+                "id".to_string(),
+                crate::json::Json::String(id.to_string()),
+            ),
+            (
+                "request".to_string(),
+                crate::json::Json::String(request.to_string()),
+            ),
+            (
+                "message".to_string(),
+                crate::json::Json::String(message.to_string()),
+            ),
+        ]),
+    );
+}
+
+pub fn worker_handle_process(worker: Worker, json: crate::json::Json) -> bool {
+    let kind = string_field(json.clone(), "type".to_string());
+    let id = string_field(json.clone(), "id".to_string());
+    let (kind, id) = match (kind, id) {
+        (Some(kind), Some(id)) => (kind, id),
+        _ => return false,
+    };
+    match kind.as_str() {
+        "start" => {
+            // RT-STUB: subprocess spawn (pipes, create_process_env,
+            // waitpid, kill) until the C shim lands
+            // (rt/C-SHIM.md). Loud failure reply, never fake
+            // success.
+            worker_failed(
+                &worker,
+                &id,
+                "start",
+                "RT-STUB worker start (subprocess)",
+            );
+            true
+        }
+        "attach" => {
+            let process = worker_processes().lock().get(&id).cloned();
+            match process {
+                None => worker_failed(&worker, &id, "attach", "unknown process"),
+                Some(process) => {
+                    let from =
+                        int_field(json, "from".to_string()).unwrap_or(0);
+                    let (output, exit) = {
+                        let mut inner = process.inner.lock();
+                        inner.wp_attached = true;
+                        (inner.wp_output.clone(), inner.wp_exit.clone())
+                    };
+                    if from < output.len() as i64 {
+                        worker_send(
+                            worker.clone(),
+                            crate::json::Json::Object(vec![
+                                (
+                                    "type".to_string(),
+                                    crate::json::Json::String(
+                                        "output".to_string(),
+                                    ),
+                                ),
+                                (
+                                    "id".to_string(),
+                                    crate::json::Json::String(id.clone()),
+                                ),
+                                (
+                                    "offset".to_string(),
+                                    crate::json::Json::Number(
+                                        from.to_string(),
+                                    ),
+                                ),
+                                (
+                                    "stream".to_string(),
+                                    crate::json::Json::String(
+                                        "stdout".to_string(),
+                                    ),
+                                ),
+                                (
+                                    "data".to_string(),
+                                    crate::json::Json::String(
+                                        base64_encode(
+                                            output[from as usize..]
+                                                .to_string(),
+                                        ),
+                                    ),
+                                ),
+                            ]),
+                        );
+                    }
+                    if let Some(exit) = exit {
+                        worker_send(worker.clone(), exit);
+                    }
+                }
+            }
+            true
+        }
+        "kill" => {
+            let process = worker_processes().lock().get(&id).cloned();
+            match process {
+                None => worker_failed(&worker, &id, "kill", "unknown process"),
+                Some(_process) => {
+                    // RT-STUB: Platform.Process.kill until the C
+                    // shim lands; loud panic, never fake success.
+                    panic!("RT-STUB worker kill (signal)");
+                }
+            }
+            true
+        }
+        "release" => {
+            worker_processes().lock().remove(&id);
+            true
+        }
+        "stdin" => {
+            let req = crate::json::find("req".to_string(), json.clone());
+            let process = worker_processes().lock().get(&id).cloned();
+            let reply = |ok: bool, message: Option<String>| {
+                let mut fields = vec![
+                    (
+                        "type".to_string(),
+                        crate::json::Json::String("stdin".to_string()),
+                    ),
+                    (
+                        "id".to_string(),
+                        crate::json::Json::String(id.clone()),
+                    ),
+                ];
+                if let Some(req) = req.clone() {
+                    fields.push(("req".to_string(), req));
+                }
+                fields.push(("ok".to_string(), crate::json::Json::Bool(ok)));
+                if let Some(message) = message {
+                    fields.push((
+                        "message".to_string(),
+                        crate::json::Json::String(message),
+                    ));
+                }
+                worker_send(worker.clone(), crate::json::Json::Object(fields));
+            };
+            let has_stdin = match &process {
+                Some(process) => process.inner.lock().wp_stdin.is_some(),
+                None => false,
+            };
+            if has_stdin {
+                // RT-STUB: Unix.write/close on the stdin fd until
+                // the C shim lands; loud failure reply.
+                reply(
+                    false,
+                    Some("RT-STUB worker stdin (Unix.write)".to_string()),
+                );
+            } else {
+                reply(false, Some("stdin not open".to_string()));
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+// A worker with a peer transport (Iroh) answers PeerCalls itself;
+// without one the replies below stand. The hook receives the call
+// and may return its peer reply.
+pub fn worker_peer_hook() -> &'static std::sync::Mutex<
+    std::sync::Arc<
+        dyn Fn(crate::json::Json) -> Option<crate::json::Json>
+            + Send
+            + Sync
+            + Drop,
+    >,
+> {
+    static HOOK: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::sync::Arc<
+                dyn Fn(crate::json::Json) -> Option<crate::json::Json>
+                    + Send
+                    + Sync
+                    + Drop,
+            >,
+        >,
+    > = std::sync::OnceLock::new();
+    HOOK.get_or_init(|| {
+        std::sync::Mutex::new(std::sync::Arc::new(
+            |_json: crate::json::Json| None,
+        ))
+    })
+}
+
+// Serves fs calls from the home against the local filesystem until
+// the link ends; other messages go to [on_message].
+pub fn worker_serve_fs(
+    worker: Worker,
+    on_message: std::sync::Arc<
+        dyn Fn(crate::json::Json) -> () + Send + Sync + Drop,
+    >,
+) {
+    loop {
+        // worker_receive panics Refused/Closed where OCaml raises
+        // and the loop ends.
+        let json = worker_receive(worker.clone());
+        if worker_handle_process(worker.clone(), json.clone()) {
+            continue;
+        }
+        let kind = string_field(json.clone(), "type".to_string());
+        if kind.as_deref() == Some("fs") {
+            let reply = handle_fs(json);
+            worker_send(worker.clone(), reply);
+        } else if matches!(
+            kind.as_deref(),
+            Some(
+                "peer-accept"
+                    | "peer-connect"
+                    | "peer-receive"
+                    | "peer-send"
+                    | "peer-allow"
+                    | "peer-forward"
+                    | "peer-revoke"
+                    | "peer-close"
+            )
+        ) {
+            // This worker has no Iroh binding, so peer links cannot come
+            // up (iroh.ts); revoking a grant and closing a link still
+            // answer, and a close is reported back (wire.ts).
+            let req = crate::json::find("req".to_string(), json.clone());
+            let reply = |ok: bool, message: Option<String>| {
+                let mut fields = vec![(
+                    "type".to_string(),
+                    crate::json::Json::String("peer".to_string()),
+                )];
+                if let Some(req) = req.clone() {
+                    fields.push(("req".to_string(), req));
+                }
+                fields.push(("ok".to_string(), crate::json::Json::Bool(ok)));
+                if let Some(message) = message {
+                    fields.push((
+                        "message".to_string(),
+                        crate::json::Json::String(message),
+                    ));
+                }
+                crate::json::Json::Object(fields)
+            };
+            let hook = worker_peer_hook().lock().clone();
+            match hook(json.clone()) {
+                Some(peer_reply) => worker_send(worker.clone(), peer_reply),
+                None => match kind.as_deref() {
+                    Some("peer-revoke") => {
+                        worker_send(worker.clone(), reply(true, None))
+                    }
+                    Some("peer-close") => {
+                        worker_send(worker.clone(), reply(true, None));
+                        if let Some(link) =
+                            string_field(json, "link".to_string())
+                        {
+                            worker_send(
+                                worker.clone(),
+                                crate::json::Json::Object(vec![
+                                    (
+                                        "type".to_string(),
+                                        crate::json::Json::String(
+                                            "peer-closed".to_string(),
+                                        ),
+                                    ),
+                                    (
+                                        "link".to_string(),
+                                        crate::json::Json::String(link),
+                                    ),
+                                ]),
+                            );
+                        }
+                    }
+                    _ => worker_send(
+                        worker.clone(),
+                        reply(
+                            false,
+                            Some(
+                                "no Iroh build for this platform".to_string(),
+                            ),
+                        ),
+                    ),
+                },
+            }
+        } else {
+            on_message(json);
+        }
+    }
+}
+
+fn handle_fs(json: crate::json::Json) -> crate::json::Json {
+    let req = crate::json::find("req".to_string(), json.clone());
+    let reply = |ok: bool, fields: Vec<(String, crate::json::Json)>| {
+        let mut all = vec![(
+            "type".to_string(),
+            crate::json::Json::String("fs".to_string()),
+        )];
+        if let Some(req) = req.clone() {
+            all.push(("req".to_string(), req));
+        }
+        all.push(("ok".to_string(), crate::json::Json::Bool(ok)));
+        all.extend(fields);
+        crate::json::Json::Object(all)
+    };
+    let path = string_field(json.clone(), "path".to_string()).unwrap_or_default();
+    let result: Result<crate::json::Json, (String, String)> =
+        handle_fs_inner(&json, &path);
+    match result {
+        Ok(result) => reply(true, vec![("result".to_string(), result)]),
+        Err((kind, message)) => reply(
+            false,
+            vec![("error".to_string(), fs_error_json(&kind, &message))],
+        ),
+    }
+}
+
+fn io_fs_error(path: &str, error: std::io::Error) -> (String, String) {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        ("not_found".to_string(), format!("not found: {}", path))
+    } else {
+        ("failed".to_string(), error.to_string())
+    }
+}
+
+fn handle_fs_inner(
+    json: &crate::json::Json,
+    path: &str,
+) -> Result<crate::json::Json, (String, String)> {
+    let call = string_field(json.clone(), "call".to_string());
+    match call.as_deref() {
+        Some("stat") => {
+            file_info(path).map_err(|error| io_fs_error(path, error))
+        }
+        Some("list") => {
+            let mut names: Vec<String> = std::fs::read_dir(path)
+                .map_err(|error| io_fs_error(path, error))?
+                .filter_map(|entry| {
+                    entry.ok().map(|entry| {
+                        entry.file_name().to_string_lossy().into_owned()
+                    })
+                })
+                .collect();
+            names.sort();
+            let items = names
+                .into_iter()
+                .map(|name| {
+                    let kind = match std::fs::symlink_metadata(
+                        format!("{}/{}", path, name),
+                    ) {
+                        Ok(metadata) => {
+                            if metadata.file_type().is_symlink() {
+                                "symlink"
+                            } else if metadata.is_file() {
+                                "file"
+                            } else if metadata.is_dir() {
+                                "directory"
+                            } else {
+                                "other"
+                            }
+                        }
+                        Err(_) => "other",
+                    };
+                    crate::json::Json::Object(vec![
+                        (
+                            "name".to_string(),
+                            crate::json::Json::String(name),
+                        ),
+                        (
+                            "type".to_string(),
+                            crate::json::Json::String(kind.to_string()),
+                        ),
+                    ])
+                })
+                .collect();
+            Ok(crate::json::Json::Array(items))
+        }
+        Some("read") => {
+            let info =
+                file_info(path).map_err(|error| io_fs_error(path, error))?;
+            let size = match crate::json::find("size".to_string(), info.clone())
+            {
+                Some(value) => crate::json::as_int(value).unwrap_or(0),
+                None => 0,
+            };
+            let (offset, length) =
+                match crate::json::find("range".to_string(), json.clone()) {
+                    Some(range) => (
+                        int_field(range.clone(), "offset".to_string())
+                            .unwrap_or(0),
+                        int_field(range, "length".to_string())
+                            .unwrap_or(size),
+                    ),
+                    None => (0, size),
+                };
+            let bytes = std::fs::read(path)
+                .map_err(|error| io_fs_error(path, error))?;
+            let start = std::cmp::min(offset.max(0) as usize, bytes.len());
+            // OCaml input reads once: a short read stays short.
+            let end = std::cmp::min(
+                start + length.max(0) as usize,
+                bytes.len(),
+            );
+            Ok(crate::json::Json::Object(vec![
+                ("info".to_string(), info),
+                (
+                    "bytes".to_string(),
+                    crate::json::Json::String(base64_encode(
+                        String::from_utf8_lossy(&bytes[start..end])
+                            .into_owned(),
+                    )),
+                ),
+            ]))
+        }
+        Some("write") | Some("append") => {
+            let bytes =
+                match crate::json::find("bytes".to_string(), json.clone()) {
+                    Some(crate::json::Json::String(encoded)) => {
+                        base64_decode(encoded).unwrap_or_default()
+                    }
+                    _ => "".to_string(),
+                };
+            let mode = if call.as_deref() == Some("append") {
+                "append"
+            } else {
+                "write"
+            };
+            write_file_mode(path, mode, &bytes)
+                .map_err(|message| ("failed".to_string(), message))?;
+            Ok(crate::json::Json::Null)
+        }
+        Some("remove") => {
+            if std::fs::remove_file(path).is_err() {
+                std::fs::remove_dir(path)
+                    .map_err(|error| io_fs_error(path, error))?;
+            }
+            Ok(crate::json::Json::Null)
+        }
+        Some("mkdir") => {
+            std::fs::create_dir(path)
+                .map_err(|error| io_fs_error(path, error))?;
+            Ok(crate::json::Json::Null)
+        }
+        Some("move") => {
+            let from =
+                string_field(json.clone(), "from".to_string())
+                    .unwrap_or_default();
+            let to = string_field(json.clone(), "to".to_string())
+                .unwrap_or_default();
+            std::fs::rename(&from, &to)
+                .map_err(|error| io_fs_error(path, error))?;
+            Ok(crate::json::Json::Null)
+        }
+        _ => Err((
+            "failed".to_string(),
+            "unknown fs call".to_string(),
+        )),
+    }
+}
+
+// Worker protocol 4: hello in wire-v3 framing, first frame back must
+// be mux SETTINGS, then a worker-role mux session (link.ts
+// connectMux).
+pub fn worker_connect_mux(
+    carrier: Carrier,
+    home: String,
+    identity: Identity,
+    secret: Option<String>,
+    hello: crate::json::Json,
+) -> Worker {
+    let (machine, ciphers) = dial_handshake(
+        carrier.clone(),
+        home,
+        identity,
+        secret,
+        None,
+        None,
+        None,
+    );
+    write_frames(
+        carrier.clone(),
+        ciphers.clone(),
+        crate::json::to_string(hello),
+    );
+    let first = match (carrier.receive)(()) {
+        None => panic!("Refused"),
+        Some(ciphertext) => match cipher_decrypt(ciphers.clone(), ciphertext) {
+            Ok(plaintext) => plaintext,
+            Err(_) => panic!("Refused"),
+        },
+    };
+    if !mux::is_mux_frame(first.clone()) {
+        panic!("Refused");
+    }
+    let settings = match mux::decode_frame(first) {
+        Ok(mux::Frame::Settings(settings)) => settings,
+        _ => panic!("Refused"),
+    };
+    let worker = make_worker(machine, carrier.clone(), ciphers.clone());
+    let on_control_worker = worker.clone();
+    let session = mux::open_session(
+        carrier,
+        ciphers,
+        mux::Role::Worker,
+        None,
+        false,
+        true,
+        None,
+        Some(mux::ResumableState {
+            cs: settings.control_credit,
+            cr: mux::default_budgets().control,
+            cc: 0,
+            cw: mux::default_budgets().control,
+            nc: 2,
+            lr: 0,
+            mb: settings.max_bulk_payload.unwrap_or(mux::max_payload),
+            ps: true,
+        }),
+        std::sync::Arc::new(move |bytes: String| {
+            on_control_worker
+                .inner
+                .lock()
+                .control_inbox
+                .push_back(bytes);
+        }),
+        Some(std::sync::Arc::new(|incoming: mux::Incoming| {
+            worker_bulk_open(incoming);
+        })),
+        std::sync::Arc::new(|()| {}),
+        None,
+    );
+    worker.inner.lock().worker_mux = Some(session);
+    worker
+}

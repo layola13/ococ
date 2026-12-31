@@ -1,10 +1,11 @@
 // Ported from lib/provider_bedrock.ml (ococ 0.1.249).
 use super::p01::*;
-use crate::ai_core::content_part::Content_part;
+use crate::ai_core::content_part::ContentPart as Content_part;
 use crate::message::Json;
 use std::collections::HashMap;
 
 // BedrockMedia.lower (protocols/utils/bedrock-media.ts).
+#[derive(Drop)]
 pub struct Media_state {
     pub document_names: HashMap<String, ()>,
     pub pending_media: Vec<Json>,
@@ -195,9 +196,9 @@ pub fn lower_media_part(state: &mut Media_state,
             Some(filename) if filename != name => vec![
                 text_block(&format!(
                     "Attached file {} has document label {}.",
-                    crate::json::to_string(&crate::json::Json::String(
+                    crate::json::to_string(crate::json::Json::String(
                         filename.to_string())),
-                    crate::json::to_string(&crate::json::Json::String(
+                    crate::json::to_string(crate::json::Json::String(
                         name.clone())))),
                 block,
             ],
@@ -386,12 +387,12 @@ pub fn claude_5m() -> Vec<&'static str> {
 
 pub fn explicit_of_request(request: &Request) -> cache::Explicit {
     request.cache_explicit.clone()
-        .unwrap_or(cache::Explicit::Explicit_all)
+        .unwrap_or(cache::Explicit::ExplicitAll)
 }
 
 pub fn cache_supported(request: &Request) -> bool {
     let declared_tools = match &request.cache_explicit {
-        Some(cache::Explicit::Explicit_targets { targets, .. }) =>
+        Some(cache::Explicit::ExplicitTargets { targets, .. }) =>
             targets.iter().any(|t| t == "tools"),
         _ => false,
     };
@@ -472,9 +473,9 @@ pub fn abstract_message(message: &Message) -> cache::Message {
 pub fn cache_placement(request: &Request) -> cache::Manual {
     let system: Vec<&String> = request.system.iter()
         .filter(|s| !s.trim().is_empty()).collect();
-    cache::manual_of_applied(&cache::apply(&cache::with_manual(
-        cache::Input {
-            tools: request.tools.iter().map(|tool| cache::Tool {
+    cache::manual_of_applied(&cache::apply(cache::with_manual(
+        cache::Request {
+            tools: request.tools.iter().map(|tool| cache::ToolEntry::Tool {
                 name: tool.name.clone(), cache: None }).collect(),
             system: system.iter().map(|_| abstract_part("text")).collect(),
             messages: request.messages.iter().map(abstract_message).collect(),
@@ -490,7 +491,7 @@ pub fn cache_markers(request: &Request)
         -> (Vec<Option<Json>>, Vec<Option<Json>>,
             Vec<Vec<Option<Json>>>) {
     let placed = cache_placement(request);
-    let mut breakpoints = cache::new_breakpoints();
+    let mut breakpoints = cache::new_breakpoints(None);
     let tool_markers: Vec<Option<Json>> = request.tools.iter().enumerate()
         .map(|(index, _)| cache_point_block(request, &mut breakpoints,
             placed.tool_hints.iter().find(|(i, _)| *i == index as i64)
@@ -652,7 +653,7 @@ pub fn lower_message_cached(state: &mut Media_state,
 // non-tool message and at the end.
 pub fn lower_messages_gen<F>(model: &str, lower: F, messages: &[Message])
         -> Result<Vec<Json>, String>
-where F: Fn(&mut Media_state, i64, &Message) -> Result<Option<Json>, String> {
+where F: Fn(&mut Media_state, i64, &Message) -> Result<Option<Json>, String> + Drop {
     let mut state = make_media_state(model);
     fn role_of(json: &Json) -> String {
         match json {

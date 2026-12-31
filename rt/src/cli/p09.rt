@@ -4,85 +4,66 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn system_parts_for(directory: RtAny, session: RtAny, ctx: RtAny, agent: RtAny) -> RtAny {
-      let paths = crate::platform::paths::current () ;
-      let directory = rt_option_value directory default: (rt_sys_getcwd ()) ;
+pub fn system_parts_for(directory: &str, session: RtAny, ctx: RtAny, agent: RtAny) -> RtAny {
+      let paths = crate::platform::paths::current() ;
+      let directory = rt_option_value(directory, (rt_sys_getcwd())) ;
       /* skill/instructions.ts: guidance over the full registry
          (builtin, compat, config, MCP), deny-filtered by the
          agent+session policy. */
       let skills =
-        skills_of ~directory ctx
-        |> crate::instructions::available
-             (match session with
-              | Some session -> policy_of agent session
-              | None -> agent_policy_of agent)
+        crate::instructions::available((match session {
+               Some(session) => ( policy_of(agent, session)
+              ),  None => ( agent_policy_of(agent)) } ), skills_of(directory, ctx))
       ;
       /* mcp/instructions.ts: server instructions for servers with a
          reachable tool, first in session/context.ts order. The registry
          is the one the tool namespace connected; guidance never forces
          a connect of its own. */
       let mcp_instructions =
-        match *namespace_mcp_registry with
-        | None -> []
-        | Some registry -> (
+        match *namespace_mcp_registry({
+         None => ( vec![]
+        ),  Some(registry) => ( (
             match
-              crate::mcp_wiring::guidance_summaries
-                policy: 
-                  (match session with
-                   | Some session -> policy_of agent session
-                   | None -> agent_policy_of agent)
-                registry
-            with
-            | [] -> []
-            | summaries -> [ crate::instructions::render_mcp_summaries summaries ])
-      ;
+              crate::mcp_wiring::guidance_summaries((match session {
+                    Some(session) => ( policy_of(agent, session)
+                   )  None => ( agent_policy_of(agent)) } ), registry)
+            {
+             vec![] => ( vec![]
+            ),  summaries => ( [ crate::instructions::render_mcp_summaries(summaries) ]) } )
+      ) }) ;
       /* reference/instructions.ts: described project references from
          config, ahead of skills (session/context.ts order). */
       let reference_instructions =
-        let infos = crate::reference::list (reference_service_of ~directory ctx) ;
-        match crate::instructions::reference_summaries infos with
-        | [] -> []
-        | summaries -> [ crate::instructions::render_reference_summaries summaries ]
-      ;
+        let infos = crate::reference::list((reference_service_of(directory, ctx))) ;
+        match crate::instructions::reference_summaries(infos) {
+         vec![] => ( vec![]
+        ),  summaries => ( [ crate::instructions::render_reference_summaries(summaries) ]
+      ) } ;
       let skill_instructions =
         if
-          rt_list_exists
-            (fun (skill : crate::instructions::skill) ->
-              skill.description != None && skill.autoinvoke != Some false)
-            skills
-        then [ crate::instructions::render_guidance skills ]
-        else []
-      ;
+          rt_list_exists((|skill: crate::instructions::skill|
+              skill.description != None && skill.autoinvoke != Some(false)), skills)
+        { [ crate::instructions::render_guidance(skills) ]
+        } else { vec![]
+       } ;
       let discovery =
         match
-          crate::instructions::load ~paths start: directory root: directory
-            options: 
-              { crate::instructions::default_options with
-                claude = claude_prompt_enabled () }
-            configured: 
-              (rt_option_value ctx.config.crate::config::instructions default: [])
-            ()
-        with
-        | Ok files when files != [] -> [ crate::instructions::render files ]
-        | _ -> []
-      ;
+          crate::instructions::load(paths, directory, directory, { crate::instructions::default_options with
+                claude = claude_prompt_enabled() }, (rt_option_value(ctx.config.instructions, vec![])), ())
+        {
+         Ok(files), if files != vec![] => ( [ crate::instructions::render(files) ]
+        ),  _ => ( vec![]
+      ) } ;
       let builtins =
-        crate::system_prompt::builtin_instructions ~directory
-          project_directory: ( crate_::system_prompt::project_directory directory)
-          git: ( crate_::system_prompt::is_git_directory directory) tmp: paths.tmp
+        crate::system_prompt::builtin_instructions(directory, ( crate::system_prompt::project_directory(directory)), ( crate::system_prompt::is_git_directory(directory)), paths.tmp)
       ;
       let agent_instructions =
-        match crate::agent::instruction_texts agent with
-        | Some texts -> [ texts.crate::agent::active ]
-        | None -> []
-      ;
+        match crate::agent::instruction_texts(agent) {
+         Some(texts) => ( [ texts.active ]
+        ),  None => ( vec![]
+      ) } ;
       let parts =
-        crate::agent::system_parts
-          default_prompt: ( crate_::system_prompt::make crate::tool_loop::names)
-          agent
-          initial_instructions: 
-            (mcp_instructions @ reference_instructions @ skill_instructions
-             @ discovery @ builtins @ agent_instructions)
+        crate::agent::system_parts(( crate::system_prompt::make(crate::tool_loop::names)), agent, (rt_append(rt_append(rt_append(mcp_instructions, reference_instructions), rt_append(skill_instructions, discovery)), rt_append(builtins, agent_instructions))))
       ;
       /* session/context plugin hook (hooks.ts): interface retained,
          but prompt rewriting is forbidden. The free-model gateway
@@ -92,48 +73,39 @@ pub fn system_parts_for(directory: RtAny, session: RtAny, ctx: RtAny, agent: RtA
          2026-12-21, legacy codex prompt state). A plugin returning
          the event unchanged is fine; any rewrite is rejected with
          an error and never reaches the model. See Prompt_guard. */
-      (match ctx.plugin_wiring with
-       | Some wiring
-         when crate::plugin_wiring::has_hook_point wiring domain: "session"
-                name: "context" ->
+      (match ctx.plugin_wiring {
+        Some(wiring)
+         if crate::plugin_wiring::has_hook_point(wiring, "session", "context") => (
            let tools =
-             rt_list_map
-               (fun (definition : crate::tool_loop::definition) ->
-                 (definition.name, definition.description))
-               crate::tool_loop::registry
+             rt_list_map((|definition: crate::tool_loop::definition|
+                 (definition.name, definition.description)), crate::tool_loop::registry)
            ;
            let event =
-             crate::json::Object
-               [
+             crate::json::Object(vec![
                  ( "sessionID",
-                   match session with
-                   | Some session -> crate::json::String session.crate::session::id
-                   | None -> crate::json::Null );
-                 ("agent", crate::json::String agent.crate::agent::id);
+                   match session {
+                    Some(session) => ( crate::json::String(session.id)
+                   ),  None => ( crate::json::Null ) } ),
+                 ("agent", crate::json::String(agent.id)),
                  ( "system",
-                   crate::json::Array (rt_list_map (fun part -> crate::json::String part) parts) );
+                   crate::json::Array((rt_list_map((|part| crate::json::String(part)), parts))) ),
                  ( "tools",
-                   crate::json::Array
-                     (rt_list_map
-                        (fun (name, description) ->
-                          crate::json::Object
-                            [
-                              ("name", crate::json::String name);
-                              ("description", crate::json::String description);
-                            ])
-                        tools) );
-               ]
+                   crate::json::Array((rt_list_map((|(name, description)|
+                          crate::json::Object(vec![
+                              ("name", crate::json::String(name)),
+                              ("description", crate::json::String(description))
+                            ])), tools))) )
+               ])
            ;
            (match
-              crate::plugin_wiring::trigger wiring domain: "session" name: "context"
-                event
-            with
-            | Error message -> failwith message
-            | Ok edited -> (
-                match crate::prompt_guard::validate system: parts ~tools edited with
-                | Ok () -> ()
-                | Error message -> failwith message))
-       | _ -> ());
+              crate::plugin_wiring::trigger(wiring, "session", "context", event)
+            {
+             Err(message) => ( failwith(message)
+            ),  Ok(edited) => ( (
+                match crate::prompt_guard::validate(parts, tools, edited) {
+                 Ok() => ( ()
+                ),  Err(message) => ( failwith(message)) } )) } )
+       ),  _ => ( ()) } );
       parts
 }
 
@@ -149,13 +121,13 @@ pub fn empty_model_ref(essage: RtAny, model_ref: RtAny) -> RtAny {
 }
 
 pub fn codemode_hosts(arg0: RtAny /* pattern: String, Codemode_exec.host */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 8
+      rt_hashtbl_create(8)
 }
 
 /* codemode/warmup.ts: once per process, background, full Code
    Mode only, failures ignored. */
 pub fn codemode_warmup_started() -> RtAny {
-     ref false
+     rt_ref(false)
 }
 
 /* repl.ts forget: session projector (fork/revert) drops warm
@@ -178,12 +150,12 @@ pub fn rt_init_repl_cancel() -> RtAny {
    (execute-script tools ask through the same surface as direct
    tools, not the default reject of the spawning turn). */
 pub fn codemode_contexts(arg0: RtAny /* pattern: String, Tool_loop.context */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 8
+      rt_hashtbl_create(8)
 }
 
 pub fn codemode_asks(arg0: RtAny /* pattern: String,
      (Permission.request -> Permission.reply * strin */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 8
+      rt_hashtbl_create(8)
 }
 
 /* projector session delete: repl.releaseSession warm side. */
@@ -205,7 +177,7 @@ pub fn codemode_asks(arg0: RtAny /* pattern: String,
    tool handler reaches it through this hook, filled at module
    load before any command runs. */
 pub fn worktree_wiring_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> directory:string -> Worktree_wire.wiring * Worktr */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* Compaction wiring hooks (runner/llm.ts advanceToStep boundary +
@@ -214,26 +186,26 @@ pub fn worktree_wiring_hook(arg0: RtAny /* hook type: RtAny /* pattern: context 
    auto returns Error when the step must fail; overflow reports
    whether recovery compacted and the step should retry. */
 pub fn compaction_boundary_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 pub fn compaction_auto_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> Result<unit, Message.error> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 pub fn compaction_overflow_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> bool */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* precompute before the step and again at idle (with the cache
    window); resume takes a ready idle summary before the prompt
    is promoted. */
 pub fn compaction_precompute_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> Option<(i64, Option<String>)> -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 pub fn compaction_resume_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> String -> bool */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* ---------- host-hook tools wiring (question/subagent/websearch/
@@ -252,10 +224,7 @@ pub fn compaction_resume_hook(arg0: RtAny /* hook type: RtAny /* pattern: contex
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
 pub fn flag_of(ctx: RtAny, key: RtAny) -> RtAny {
-      crate::server_seed::resolve_flags channel: app_channel ctx.config_entries
-      |> rt_list_assoc_opt key
-      |> rt_option_map (fun (state : crate::server_seed::flag_state) -> state.enabled)
-      |> rt_option_value default: false
+      rt_option_value(rt_option_map((|state: crate::server_seed::flag_state| state.enabled)), rt_list_assoc_opt(key, crate::server_seed::resolve_flags(app_channel(), ctx.config_entries))) default: false
 }
 
 /* experimental.subagent_depth from the last config document
@@ -265,37 +234,36 @@ pub fn flag_of(ctx: RtAny, key: RtAny) -> RtAny {
 // RT-TODO: compile-loop fix: closure, match arms/application
 pub fn subagent_depth_limit(ctx: RtAny) -> RtAny {
       let experimental =
-        rt_list_fold_left
-          (fun acc entry ->
-            match entry with
-            | crate::config_load::Document { info; _ } -> (
-                match rt_list_assoc_opt "experimental" info.crate::config::extra with
-                | Some (crate::json::Object fields as value)
-                  when rt_list_mem_assoc "subagent_depth" fields ->
-                    Some value
-                | _ -> acc)
-            | crate::config_load::Integration { info; _ } -> (
-                match rt_list_assoc_opt "experimental" info.crate::config::extra with
-                | Some (crate::json::Object fields as value)
-                  when rt_list_mem_assoc "subagent_depth" fields ->
-                    Some value
-                | _ -> acc)
-            | crate::config_load::Wellknown { info; _ } -> (
-                match rt_list_assoc_opt "experimental" info.crate::config::extra with
-                | Some (crate::json::Object fields as value)
-                  when rt_list_mem_assoc "subagent_depth" fields ->
-                    Some value
-                | _ -> acc)
-            | crate::config_load::Directory _ -> acc)
+        rt_list_fold_left((|acc, entry|
+            match entry {
+             crate::config_load::Document { info; _ } => ( (
+                match rt_list_assoc_opt("experimental", info.extra) {
+                 Some(crate::json::Object(fields) as value),
+                  if rt_list_mem_assoc("subagent_depth", fields) => (
+                    Some(value)
+                ),  _ => ( acc) } )
+            )  crate::config_load::Integration { info; _ } => ( (
+                match rt_list_assoc_opt("experimental", info.extra) {
+                 Some(crate::json::Object(fields) as value),
+                  if rt_list_mem_assoc("subagent_depth", fields) => (
+                    Some(value)
+                ),  _ => ( acc) } )
+            )  crate::config_load::Wellknown { info; _ } => ( (
+                match rt_list_assoc_opt("experimental", info.extra) {
+                 Some(crate::json::Object(fields) as value),
+                  if rt_list_mem_assoc("subagent_depth", fields) => (
+                    Some(value)
+                ),  _ => ( acc) } )
+            ),  crate::config_load::Directory(_) => ( acc) } ))
           None ctx.config_entries
       ;
-      crate::tool_task::subagent::depth_limit_of_experimental experimental
+      crate::tool_task::subagent::depth_limit_of_experimental(experimental)
 }
 
 /* True while serving: form asks wait for an external client reply
    instead of prompting/cancelling locally. */
 pub fn form_client_attached() -> RtAny {
-     ref false
+     rt_ref(false)
 }
 
 /* ACP elicitation hook (acp/elicitation.ts): installed by the acp
@@ -308,48 +276,47 @@ pub fn acp_child_sink(root_session_id: RtAny /* hook type: String ->
      AcpChild_session ->
      AcpChild_event ->
      () */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* translate.ts childCreated: depth is parent depth + 1 (root
    children are 1), title is the session title, root is the
    topmost ancestor. */
 // RT-TODO: compile-loop fix: cons/list pattern, match arms/application
-pub fn acp_child_of(ctx: RtAny, session: Session) -> RtAny {
-      match session.parentID with
-      | None -> None
-      | Some parent_id ->
-          let walk depth seen id =
-            if rt_list_mem id seen then (depth, id)
-            else
-              match crate::session_store::get ctx.store id with
-              | Some parent -> (
-                  match parent.crate::session::parentID with
-                  | Some grandparent -> walk (depth + 1) (id :: seen) grandparent
-                  | None -> (depth, id))
-              | None -> (depth, id)
-          ;
-          let depth, root_session_id = walk 1 [ session.id ] parent_id ;
-          Some
-            ( root_session_id,
+pub fn acp_child_of(ctx: RtAny, session: crate::session::Session) -> RtAny {
+      match session.parentID {
+       None => ( None
+      ),  Some(parent_id) => (
+          let walk = |depth, seen, id|
+            if rt_list_mem(id, seen) { (depth, id)
+            } else {
+              match crate::session_store::get(ctx.store, id) {
+              )  }  Some(parent) => ( (
+                  match parent.parentID {
+                   Some(grandparent) => ( walk (depth + 1) (rt_cons(id, seen)), grandparent
+                  ),  None => ( (depth, id)) } )
+              ) ),  None => ( (depth, id)
+          ) } ;
+          let (depth, root_session_id ) = walk 1 [ session.id ] parent_id ;
+          Some(( root_session_id,
               {
                 crate::acp::child_id = session.id;
                 parent_id;
                 depth;
                 child_title = session.title;
-              } )
-}
+              } ))
+) } }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
 pub fn acp_child_status(ctx: RtAny, child_id: RtAny, status: RtAny, error: RtAny) -> RtAny {
-      match (*acp_child_sink, crate_::session_store::get ctx.store child_id) with
-      | Some sink, Some session -> (
-          match acp_child_of ctx session with
-          | Some (root_session_id, child) ->
+      match (*acp_child_sink, crate::session_store::get(ctx.store, child_id)) {
+       Some(sink), Some(session) => ( (
+          match acp_child_of(ctx, session) {
+           Some((root_session_id, child)) => (
               sink ~root_session_id child (crate::acp::Child_status { status; error })
-          | None -> ())
-      | _ -> ()
-}
+          ),  None => ( ()) } )
+      ),  _ => ( ()
+) } }
 
 /* Child internal updates (translate.ts route): installed by the
    acp command; a child sessionRtAny stream_turn emits through its
@@ -359,55 +326,55 @@ pub fn acp_child_emit_hook(root_session_id: RtAny /* hook type: String ->
      AcpChild_session ->
      cwd:String ->
      (TurnEvent -> ()) option */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
-pub fn acp_elicit_hook(session_id: RtAny /* hook type: String ->
+pub fn acp_elicit_hook(session_id: &str /* hook type: String ->
      title:String ->
      metadata:Json ->
      fields:Vec<t> ->
-     Option<Vec<(String, Json)>> */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+     Option<Vec<(String, crate::json::Json)>> */, option_: RtAny, ref_: RtAny) -> RtAny {
+      rt_ref(None)
 }
 
 /* Background consumer seams (acp/turn.ts handoff): a turn woken
    by a background-result notice while the ACP server serves
    streams to the client and asks through it, instead of the
    serve publisher / wait_reply registry. */
-pub fn acp_wake_emit_hook(session_id: RtAny /* hook type: String -> cwd:String -> (TurnEvent -> ()) option */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+pub fn acp_wake_emit_hook(session_id: &str /* hook type: String -> cwd:String -> (TurnEvent -> ()) option */, option_: RtAny, ref_: RtAny) -> RtAny {
+      rt_ref(None)
 }
 
 pub fn acp_ask_hook(arg0: RtAny /* hook type: RtAny /* pattern: crate::permission::Request -> Permission.reply * Option<String> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* ACP goal changed -> session_info_update _meta opencode/goal */
-pub fn acp_goal_hook(session_id: RtAny /* hook type: String -> Option<state> -> () */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+pub fn acp_goal_hook(session_id: &str /* hook type: String -> Option<state> -> () */, option_: RtAny, ref_: RtAny) -> RtAny {
+      rt_ref(None)
 }
 
 /* ACP session.renamed -> session_info_update title (sessions.ts) */
-pub fn acp_title_hook(session_id: RtAny /* hook type: String -> title:String -> () */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+pub fn acp_title_hook(session_id: &str /* hook type: String -> title:String -> () */, option_: RtAny, ref_: RtAny) -> RtAny {
+      rt_ref(None)
 }
 
 /* session.renamed funnel (session.ts rename + title.ts): every
    title write publishes to ACP (session_info_update) and serve
    SSE (session.renamed) alike; producers register here. */
 pub fn title_event_producer(erver_events: RtAny, t: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn notify_title_changed(session_id: RtAny, title: RtAny) -> RtAny {
-      (match *acp_title_hook with
-       | Some hook -> hook ~session_id ~title
-       | None -> ());
-      match *title_event_producer with
-      | Some producer -> crate::server_events::session_renamed producer ~session_id ~title
-      | None -> ()
-}
+pub fn notify_title_changed(session_id: &str, title: &str) -> RtAny {
+      (match *acp_title_hook({
+        Some(hook) => ( hook ~session_id ~title
+       ),  None => ( ()) }) );
+      match *title_event_producer({
+       Some(producer) => ( crate::server_events::session_renamed(producer, session_id, title)
+      ),  None => ( ()
+) }) }
 
 /* ACP slash command execution (turn.ts submit -> session.command):
    execute_server_command is defined with the serve section below;
@@ -415,7 +382,7 @@ pub fn notify_title_changed(session_id: RtAny, title: RtAny) -> RtAny {
 pub fn acp_command_hook(arg0: RtAny /* hook type: RtAny /* pattern: context ->
      directory:string ->
      session_id:string - */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* TUI typed server command (prompt/index.tsx session.command):
@@ -427,18 +394,18 @@ pub fn acp_command_hook(arg0: RtAny /* hook type: RtAny /* pattern: context ->
 pub fn tui_server_command_hook(arg0: RtAny /* hook type: RtAny /* pattern: context ->
      directory:string ->
      mcp_registry:Mcp_wi */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* run (noninteractive.ts): forms are never shown on a TTY; a
    question cancels with feedback, any other input request cancels
    and fails the run. Set for the duration of [run]. */
 pub fn noninteractive_forms() -> RtAny {
-     ref false
+     rt_ref(false)
 }
 
-pub fn question_cancelled_feedback() -> RtAny {
-      "This non-interactive run cannot ask the user questions, so the question \
+pub fn question_cancelled_feedback() -> String {
+      "This non-interactive run(cannot, ask, the, user, questions), so the question \
        was cancelled. Continue without an answer; make reasonable assumptions \
        and state them."
 }
@@ -452,17 +419,17 @@ pub enum FormField {
 }
 
 // RT-TODO: compile-loop fix: closure, function pattern match, list append, match arms/application
-pub fn form_field_json(field: form_field) -> RtAny {
-      let opt_string name = function
+pub fn form_field_json(field: crate::form_present::Field) -> RtAny {
+      let opt_string = |name| function
         | Some value -> [ (name, crate::json::String value) ]
         | None -> []
       ;
-      let opt_int name = function
-        | Some value -> [ (name, crate::json::Number (string_of_int value)) ]
+      let opt_int = |name| function
+        | Some value -> [ (name, crate::json::Number (rt_string_of_int value)) ]
         | None -> []
       ;
-      let opt_float name = function
-        | Some value -> [ (name, crate::json::Number ( crate_::json::js_number_text value)) ]
+      let opt_float = |name| function
+        | Some value -> [ (name, crate::json::Number ( crate::json::js_number_text value)) ]
         | None -> []
       ;
       crate::json::Object
@@ -520,7 +487,7 @@ pub fn form_field_json(field: form_field) -> RtAny {
 }
 
 pub enum FormOutcome {
-    Form_answered(Vec<(String, Json)>),
+    Form_answered(Vec<(String, crate::json::Json)>),
     Form_cancelled(Option<String>),
 }
 
@@ -536,52 +503,52 @@ pub fn read_terminal_line(_unit: ()) -> RtAny {
 /* Terminal form UI: numbered options, free text when custom,
    comma-separated numbers for multiselect, EOF cancels. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, extern, function pattern match, labelled arguments, match arms/application
-pub fn terminal_form(title: RtAny, fields: RtAny) -> RtAny {
-      print! "%s\n%!" title;
+pub fn terminal_form(title: &str, fields: RtAny) -> RtAny {
+      print!("{}\n", title);
       /* inactive when-fields are neither asked nor answered;
          external fields print their URL and wait for an enter
          acknowledgement; answers validate against the field
          constraints and re-ask on error (auth/form.ts) */
-      let go acc = function
+      let go = |acc| function
         | [] -> Form_answered (rt_list_rev acc)
-        | (field : form_field) :: rest ->
+        | (field : crate::form_present::Field) :: rest ->
             let view =
               {
-                ( crate_::form_present::create_view ~title ~fields) with
+                ( crate::form_present::create_view ~title ~fields) with
                 crate::form_present::answers = rt_list_rev acc;
               }
             ;
             if
               not
                 (rt_list_exists
-                   (fun (active : form_field) -> active.key = field.key)
-                   ( crate_::form_present::active_fields view))
+                   (fun (active : crate::form_present::Field) -> active.key = field.key)
+                   ( crate::form_present::active_fields view))
             then go acc rest
             else if field.type_ = "external" then {
               (match field.title with
-               | Some title -> print! "%s\n%!" title
+               | Some title -> print!("{}\n", title)
                | None -> ());
               (match field.description with
-               | Some description -> print! "%s\n%!" description
+               | Some description -> print!("{}\n", description)
                | None -> ());
-              print! "%s\n%!"
+              print!("{}\n")
                 (rt_option_value field.url default: "");
               print!
                 "Complete the external action, then press enter to confirm.\n> %!";
-              match read_terminal_line () with
+              match read_terminal_line() with
               | None -> Form_cancelled None
               | Some _ -> go ((field.key, crate::json::Bool true) :: acc) rest
             }
             else
-              let ask () =
+              let ask() =
                 (match field.title with
-                 | Some title -> print! "%s\n%!" title
+                 | Some title -> print!("{}\n", title)
                  | None -> ());
                 (match field.description with
-                 | Some description -> print! "%s\n%!" description
+                 | Some description -> print!("{}\n", description)
                  | None -> ());
                 if field.type_ = "boolean" then
-                  print! "  1. Yes\n  2. No\n%!"
+                  print!("  1. Yes\n  2. No\n")
                 else
                   rt_list_iteri
                     (fun index (_, label, description) ->
@@ -591,14 +558,14 @@ pub fn terminal_form(title: RtAny, fields: RtAny) -> RtAny {
                          | None -> ""))
                     field.options;
                 if field.custom && field.options != [] then
-                  print! "  Type your own answer\n%!";
-                print! "> %!";
-                match read_terminal_line () with
+                  print!("  Type your own answer\n", );
+                print!("> ", );
+                match read_terminal_line() with
                 | None -> Form_cancelled None
                 | Some line ->
                     let line = rt_string_trim line ;
-                    let pick text =
-                      match int_of_string_opt text with
+                    let pick = |text|
+                      match rt_int_of_string_opt text with
                       | Some number
                         when number >= 1
                              && number <= rt_list_length field.options ->
@@ -638,9 +605,9 @@ pub fn terminal_form(title: RtAny, fields: RtAny) -> RtAny {
                         if line = "" then
                           rt_option_value field.default default: (crate::json::String "")
                         else
-                          match float_of_string_opt line with
+                          match rt_float_of_string_opt line with
                           | Some number when rt_float_is_finite number ->
-                              crate::json::Number ( crate_::json::js_number_text number)
+                              crate::json::Number ( crate::json::js_number_text number)
                           | _ -> crate::json::String line
                       else
                         match pick line with
@@ -660,11 +627,11 @@ pub fn terminal_form(title: RtAny, fields: RtAny) -> RtAny {
                     ;
                     (match crate::form_present::validate_field candidate field with
                      | Some error ->
-                         print! "%s\n%!" error;
-                         ask ()
+                         print!("{}\n", error);
+                         ask()
                      | None -> go ((field.key, answer) :: acc) rest)
               ;
-              ask ()
+              ask()
       ;
       go [] fields
 }
@@ -674,7 +641,7 @@ pub fn terminal_form(title: RtAny, fields: RtAny) -> RtAny {
    surface. [timeout_ms] bounds the external wait (websearch
    provider selection: 1 minute). */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn form_ask_deep(deep: RtAny, session_id: RtAny, title: RtAny, metadata: RtAny, fields: RtAny, form_id: RtAny, timeout_ms: RtAny, cancel_message: RtAny, _unit: ()) -> RtAny {
+pub fn form_ask_deep(deep: RtAny, session_id: &str, title: &str, metadata: RtAny, fields: RtAny, form_id: RtAny, timeout_ms: RtAny, cancel_message: RtAny, _unit: ()) -> RtAny {
       let entry =
         crate::session_deep::form_create deep id: form_id ~session_id ~title
           metadata: (Some metadata)
@@ -683,21 +650,21 @@ pub fn form_ask_deep(deep: RtAny, session_id: RtAny, title: RtAny, metadata: RtA
       match entry with
       | Error _ -> Form_cancelled cancel_message
       | Ok entry ->
-          let settle outcome =
+          let settle = |outcome|
             (match outcome with
             | Form_answered answer ->
                 ignore
-                  ( crate_::session_deep::form_reply deep id: entry.form_id ~answer)
+                  ( crate::session_deep::form_reply deep id: entry.form_id ~answer)
             | Form_cancelled message ->
                 ignore
-                  ( crate_::session_deep::form_cancel deep id: entry.form_id ~message));
+                  ( crate::session_deep::form_cancel deep id: entry.form_id ~message));
             outcome
           ;
           if *noninteractive_forms then
             settle
               (Form_cancelled
                  (match crate::json::find "kind" metadata with
-                  | Some (crate::json::String "question") ->
+                  | Some(crate::json::String "question") ->
                       Some question_cancelled_feedback
                   | _ -> cancel_message))
           else
@@ -712,7 +679,7 @@ pub fn form_ask_deep(deep: RtAny, session_id: RtAny, title: RtAny, metadata: RtA
                   settle
                     (Form_cancelled
                        (match crate::json::find "kind" metadata with
-                       | Some (crate::json::String "question") ->
+                       | Some(crate::json::String "question") ->
                            Some crate::form_elicitation::unshown_question_message
                        | _ -> cancel_message)))
           | None -> (
@@ -725,11 +692,11 @@ pub fn form_ask_deep(deep: RtAny, session_id: RtAny, title: RtAny, metadata: RtA
                 crate::form_present::present session_id: (Some session_id) ~title
                   message: 
                     (match crate::json::find "message" metadata with
-                     | Some (crate::json::String message) -> Some message
+                     | Some(crate::json::String message) -> Some message
                      | _ -> None)
                   ~fields ~timeout_ms
               with
-              | Some (crate::form_present::Answered answer) ->
+              | Some(crate::form_present::Answered answer) ->
                   settle (Form_answered answer)
               | Some crate::form_present::Cancelled ->
                   /* form.tsx esc: cancel without message -> dismissal
@@ -740,34 +707,34 @@ pub fn form_ask_deep(deep: RtAny, session_id: RtAny, title: RtAny, metadata: RtA
           if *form_client_attached then
             let deadline =
               rt_option_map
-                (fun ms -> rt_unix_gettimeofday () + (float_of_int ms / 1000.))
+                (fun ms -> rt_unix_gettimeofday() + (rt_float_of_int ms / 1000.))
                 timeout_ms
             ;
-            let poll () =
+            let poll() =
               match crate::session_deep::form_get deep entry.form_id with
               | Some current -> (
                   match crate::json::find "status" current.state with
-                  | Some (crate::json::String "answered") -> (
+                  | Some(crate::json::String "answered") -> (
                       match crate::json::find "answer" current.state with
-                      | Some (crate::json::Object answer) -> Form_answered answer
+                      | Some(crate::json::Object answer) -> Form_answered answer
                       | _ -> Form_answered [])
-                  | Some (crate::json::String "cancelled") ->
+                  | Some(crate::json::String "cancelled") ->
                       Form_cancelled
                         (match crate::json::find "message" current.state with
-                        | Some (crate::json::String message) -> Some message
+                        | Some(crate::json::String message) -> Some message
                         | _ -> cancel_message)
                   | _ ->
                       if
                         match deadline with
-                        | Some deadline -> rt_unix_gettimeofday () >= deadline
+                        | Some deadline -> rt_unix_gettimeofday() >= deadline
                         | None -> false
                       then settle (Form_cancelled cancel_message)
                       else (
                         rt_thread_delay 0.05;
-                        poll ()))
+                        poll()))
               | None -> Form_cancelled cancel_message
             ;
-            poll ()
+            poll()
           else if rt_unix_isatty rt_unix_stdin && rt_unix_isatty rt_unix_stdout then
             settle (terminal_form ~title fields)
           else settle (Form_cancelled cancel_message))
@@ -850,7 +817,7 @@ pub fn question_ask_of(ctx: RtAny) -> RtAny {
         match
           form_ask ctx session_id: request.session_id title: request.title
             metadata: request.metadata ~fields
-            cancel_message: question_cancelled_feedback ()
+            cancel_message: question_cancelled_feedback()
         with
         | Form_cancelled message -> crate::tool_task::Question.Cancelled message
         | Form_answered answer ->
@@ -864,7 +831,7 @@ pub fn question_ask_of(ctx: RtAny) -> RtAny {
                            (rt_list_filter_map crate::json::as_string values)
                      | crate::json::String value -> crate::tool_task::Question.Single value
                      | other ->
-                         crate::tool_task::Question.Single ( crate_::json::to_string other) ))
+                         crate::tool_task::Question.Single ( crate::json::to_string other) ))
                  answer)
 }
 
@@ -890,13 +857,13 @@ pub fn subagent_jobs(arg0: RtAny /* pattern: String, subagent_job */, ashtbl: Rt
 }
 
 pub fn subagent_jobs_mutex() -> RtAny {
-     rt_mutex_create ()
+     rt_mutex_create()
 }
 
 // RT-TODO: compile-loop fix: exception handling
 pub fn with_subagent_jobs(f: RtAny) -> RtAny {
       rt_mutex_lock subagent_jobs_mutex;
-      let result_ = try f () with exn -> rt_mutex_unlock subagent_jobs_mutex; raise exn ;
+      let result_ = try f() with exn -> rt_mutex_unlock subagent_jobs_mutex; raise exn ;
       rt_mutex_unlock subagent_jobs_mutex;
       result
 }
@@ -916,25 +883,23 @@ pub fn subagent_job_json(child_id: RtAny, job: RtAny) -> RtAny {
           ( "time",
             crate::json::Object
               ([
-                 ("started", crate::json::Number (string_of_int job.started_ms));
+                 ("started", crate::json::Number (rt_string_of_int job.started_ms));
                ]
               @
               match job.completed_ms with
-              | Some at -> [ ("completed", crate::json::Number (string_of_int at)) ]
+              | Some at -> [ ("completed", crate::json::Number (rt_string_of_int at)) ]
               | None -> []) );
           ("childSessionID", crate::json::String child_id);
           ("agent", crate::json::String job.agent);
-          ("description", crate::json::String job.description);
+          ("description", crate::json::String(job.description));
         ]
 }
 
 pub fn subagent_updated_hook(arg0: RtAny /* hook type: RtAny /* pattern: Json -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling
 pub fn notify_subagent_updated(child_id: RtAny, job: RtAny) -> RtAny {
-      rt_option_iter
-        (fun hook -> try hook (subagent_job_json child_id job) with _ -> ())
-        *subagent_updated_hook
+      rt_option_iter((|hook| match rt_try(|| (hook (subagent_job_json(child_id, job)))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */), *subagent_updated_hook)
 }

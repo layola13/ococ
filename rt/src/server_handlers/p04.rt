@@ -4,7 +4,7 @@
                    Option.iter (|wake| wake session_id)
                      ctx.prompt_wake);
             Ok(no_content)
-        Error () =>
+        Err() =>
             Error
               (error "ConflictError"
                  [ ("resource", Json.String inbox_id) ]
@@ -16,126 +16,104 @@
 
 */
 pub type RtAny = String; // RT-TODO: placeholder type
-pub fn form_not_found(form_id: RtAny) {
-  error "FormNotFoundError"
-    [ ("id", Json.String form_id) ]
-    ("Form not found: " ^ form_id)
+pub fn form_not_found(form_id: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  error("FormNotFoundError",[ ("id", crate::json::Json::String form_id) ],format!("{}{}", "Form not found: ", form_id))
 
 
 }
-pub fn form_already_settled(form_id: RtAny) {
-  error "FormAlreadySettledError"
-    [ ("id", Json.String form_id) ]
-    ("Form already settled: " ^ form_id)
+pub fn form_already_settled(form_id: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  error("FormAlreadySettledError",[ ("id", crate::json::Json::String form_id) ],format!("{}{}", "Form already settled: ", form_id))
 
 }
-pub fn session_form_list(ctx: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id _ ->
-      Ok
-        (data_response
-           (Json.Array
-              (List.map crate::session_deep::FormInfoJson
-                 (crate::session_deep::FormList ctx.deep ~session_id ())))))
+pub fn session_form_list(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, _|
+      Ok(data_response(crate::json::Json::Array
+              (crate::server_handlers::rt_list_map(crate::session_deep::form_info_json,crate::session_deep::form_list(ctx.deep,session_id,))))))
 
 /* The Form service is per-location (handlers/form.ts): listing
    another location returns none of this location's pending forms.
    A form whose session is unknown belongs to the serve location. */
 }
-pub fn form_list(ctx: Context, request: RtAny) {
+pub fn form_list(ctx: super::Context, request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
   let directory =
-    match crate::http_server::QueryParam request "location[directory]" {
-    Some(directory) when directory <> "" =>
-        crate::server_gap::NormalizeDirectory directory
+    match crate::http_server::query_param(request,"location[directory]") {
+    Some((directory)) if directory != "" =>
+        crate::server_gap::normalize_directory(directory),
     _ => (
-        match crate::http_server::Header request "x-opencode-directory" {
-        Some(directory) when directory <> "" =>
-            crate::server_gap::NormalizeDirectory
-              (crate::http_server::PercentDecode directory)
+        match crate::http_server::header(request,"x-opencode-directory") {
+        Some((directory)) if directory != "" =>
+            crate::server_gap::normalize_directory((crate::http_server::percent_decode(directory))),
         _ => ctx.directory)
   in
   let in_location entry =
-    match crate::session_store::Get ctx.store entry.crate::session_deep::SessionId {
-    Some(session) =>
-        crate::server_gap::NormalizeDirectory session.crate::session::Location.directory
-        = directory
+    match crate::session_store::get(ctx.store,entry.session_id) {
+    Some((session)) =>
+        crate::server_gap::normalize_directory(session.location.directory)
+        == directory,
     None => directory = ctx.directory
   in
-  Ok
-    (location_response_for ctx request
-       (Json.Array
-          (List.map crate::session_deep::FormInfoJson
-             (List.filter in_location (crate::session_deep::FormList ctx.deep ())))))
+  Ok((location_response_for(ctx,request,crate::json::Json::Array
+          (crate::server_handlers::rt_list_map(crate::session_deep::form_info_json,crate::server_handlers::rt_list_filter(in_location,crate::session_deep::form_list(ctx.deep,)))))))
 }}}}
-pub fn session_form_create(ctx: RtAny, request: RtAny, params: RtAny) {
-  let session_id = Option.value (param params "sessionID") ~default:"" in
-  let* payload = parse_body request in
-  let* id = string_field payload "id" in
-  let* title = string_field payload "title" in
+pub fn session_form_create(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  let session_id = crate::server_handlers::rt_option_value(param(params,"sessionID"),"") ;
+  let payload = parse_body(request)? ;
+  let id = string_field(payload,"id")? ;
+  let title = string_field(payload,"title")? ;
   let fields =
-    match crate::json::Find "fields" payload {
-    Some (Json.Array fields) => fields
-    _ => []
+    match crate::json::find("fields",payload) {
+    Some((crate::json::Json::Array fields)) => fields, _ => []
   in
   match title {
-  None => Error (invalid_request ~field:"title" "title is required")
+  None => Err(invalid_request("title","title is required")),
   Some(title) => (
       match
-        crate::session_deep::FormCreate ctx.deep ~id ~session_id ~title
-          ~metadata:(crate::json::Find "metadata" payload) ~fields
-      with
-      Ok(entry) => Ok (data_response (crate::session_deep::FormInfoJson entry))
-      Error (Session_deep.Form_already_exists form_id) =>
+        crate::session_deep::form_create(ctx.deep,id,session_id,title,(crate::json::find("metadata",payload)),fields) { },
+      Ok(entry) => Ok(data_response(crate::session_deep::form_info_json(entry)),Error) (Session_deep.Form_already_exists form_id) =>
           Error
-            (error "ConflictError"
-               [ ("resource", Json.String form_id) ]
-               ("Form already exists: " ^ form_id))
-      Error (Session_deep.Form_invalid message) =>
-          Error (invalid_request ~field:"fields" message))
+            (error("ConflictError",[ ("resource", crate::json::Json::String form_id) ],format!("{}{}", "Form already exists: ", form_id))),
+      Err(Session_deep.Form_invalid message) =>
+          Err(invalid_request("fields",message)))
 }}}
-pub fn owned_form(ctx: RtAny, params: RtAny) {
-  let session_id = Option.value (param params "sessionID") ~default:"" in
-  let form_id = Option.value (param params "formID") ~default:"" in
-  match crate::session_store::Get ctx.store session_id {
-  None => Error (session_not_found session_id)
+pub fn owned_form(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  let session_id = crate::server_handlers::rt_option_value(param(params,"sessionID"),"") ;
+  let form_id = crate::server_handlers::rt_option_value(param(params,"formID"),"") ;
+  match crate::session_store::get(ctx.store,session_id) {
+  None => Err(session_not_found(session_id)),
   Some(_) => (
-      match crate::session_deep::FormGet ctx.deep form_id {
-      Some(entry) when entry.crate::session_deep::SessionId = session_id =>
-          Ok (form_id, Entry)
-      _ => Error (form_not_found form_id))
+      match crate::session_deep::form_get(ctx.deep,form_id) {
+      Some((entry)) if entry.session_id == session_id =>,
+          Ok((form_id, Entry))
+      _ => Err(form_not_found(form_id)))
 }}}
-pub fn session_form_get(ctx: RtAny, params: RtAny) {
-  let* _, entry = owned_form ctx params in
-  Ok (data_response (crate::session_deep::FormDetailJson entry))
+pub fn session_form_get(ctx: super::Context, params: Vec<(String, String)>) -> Result<RtAny, String> /*RT-TODO: return type*/ {
+  let _, entry == owned_form(ctx,params)? ;
+  Ok((data_response(crate::session_deep::form_detail_json(entry))))
 }
-pub fn session_form_reply(ctx: RtAny, request: RtAny, params: RtAny) {
-  let* form_id, _ = owned_form ctx params in
-  let* payload = parse_body request in
+pub fn session_form_reply(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  let form_id, _ == owned_form(ctx,params)? ;
+  let payload = parse_body(request)? ;
   let answer =
-    match crate::json::Find "answer" payload {
-    Some (Json.Object answer) => answer
-    _ => []
+    match crate::json::find("answer",payload) {
+    Some((crate::json::Json::Object answer)) => answer, _ => []
   in
-  match crate::session_deep::FormReply ctx.deep ~id:form_id ~answer {
-  Ok () => Ok(no_content)
-  Error Session_deep.Form_not_found => Error (form_not_found form_id)
+  match crate::session_deep::form_reply(ctx.deep,form_id,answer) {
+  Ok(()) => Ok(no_content,Error) Session_deep.Form_not_found => Err(form_not_found(form_id)),
   Error Session_deep.Form_already_settled =>
-      Error (form_already_settled form_id)
-  Error (Session_deep.Form_invalid_answer message) =>
+      Err(form_already_settled(form_id)),
+  Err(Session_deep.Form_invalid_answer message) =>
       Error
-        (error "FormInvalidAnswerError"
-           [ ("id", Json.String form_id) ]
-           message)
+        (error("FormInvalidAnswerError",[ ("id", crate::json::Json::String form_id) ],message))
 }}}
-pub fn session_form_cancel(ctx: RtAny, request: RtAny, params: RtAny) {
-  let* form_id, _ = owned_form ctx params in
-  let message = crate::http_server::QueryParam request "message" in
-  match crate::session_deep::FormCancel ctx.deep ~id:form_id ~message {
-  Ok () => Ok(no_content)
-  Error Session_deep.Form_not_found => Error (form_not_found form_id)
+pub fn session_form_cancel(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  let form_id, _ == owned_form(ctx,params)? ;
+  let message = crate::http_server::query_param(request,"message") ;
+  match crate::session_deep::form_cancel(ctx.deep,form_id,message) {
+  Ok(()) => Ok(no_content,Error) Session_deep.Form_not_found => Err(form_not_found(form_id)),
   Error Session_deep.Form_already_settled =>
-      Error (form_already_settled form_id)
-  Error (Session_deep.Form_invalid_answer message) =>
-      Error (invalid_request message)
+      Err(form_already_settled(form_id)),
+  Err(Session_deep.Form_invalid_answer message) =>
+      Err(invalid_request(message))
 
 /* --- session permission / command / skill / synthetic / shell /
    wait / background / environment / view / context / usage / asset /
@@ -146,111 +124,97 @@ pub fn session_form_cancel(ctx: RtAny, request: RtAny, params: RtAny) {
    raised by real tools on serve worker threads and asks created
    through this route share one pending set. */
 }}
-pub fn permission_request_json(request: crate::permission::Request) {
-  Json.Object
-    ([
-       ("id", Json.String request.id),
-       ("sessionID", Json.String request.session_id);
-       ("action", Json.String request.action);
+pub fn permission_request_json(request: crate::permission::Request) -> crate::json::Json /*RT-TODO: return type*/ {
+  crate::json::Json::Object((crate::server_handlers::rt_append(crate::server_handlers::rt_append(crate::server_handlers::rt_append(crate::server_handlers::rt_append([
+       ("id", crate::json::Json::String request.id),
+       ("sessionID", crate::json::Json::String request.session_id),
+       ("action", crate::json::Json::String request.action),
        ( "resources",
-         Json.Array (List.map (|r| Json.String r) request.resources) );
-     ]
-    @ (match request.save {
+         crate::json::Json::Array (crate::server_handlers::rt_list_map(|r| crate::json::Json::String r,request.resources)) ),
+     match ], (match request.save {
       Some(save) =>
-          [ ("save", Json.Array (List.map (|s| Json.String s) save)) ]
-      None => [])
-    @
-    (let metadata_fields =
-       crate::permission::MetadataJsonOfRequest request
-       @ (if request.required then [ ("required", Json.Bool true) ] else [])
-     in
+          [ ("save", crate::json::Json::Array (crate::server_handlers::rt_list_map(,s, crate::json::Json::String s,save))) ],
+      None => [])), (let metadata_fields =
+       crate::server_handlers::rt_append(crate::permission::metadata_json_of_request(request), (if request.required { [ ("required", crate::json::Json::Bool true) ] } else { [] }))
+     ;
      match metadata_fields {
      [] => []
-     fields => [ ("metadata", Json.Object fields) ])
-    @ (match request.source {
+     match fields => [ ("metadata", crate::json::Json::Object fields) ])), (match request.source {
       Some(source) =>
           [
             ( "source",
-              Json.Object
+              crate::json::Json::Object
                 [
-                  ("type", Json.String "tool");
-                  ("messageID", Json.String source.message_id);
-                  ("id", Json.String source.id);
-                ] );
-          ]
-      None => [])
-    @ (match request.message {
-      Some(message) => [ ("message", Json.String message) ]
-      None => []))
+                  ("type", crate::json::Json::String "tool"),
+                  ("messageID", crate::json::Json::String source.message_id),
+                  ("id", crate::json::Json::String source.id),
+                ] ),
+          ],
+      match None => [])), (match request.message {
+      Some(message) => [ ("message", crate::json::Json::String message) ],
+      None => []))))
 }}}}}
-pub fn permission_not_found(request_id: RtAny) {
-  error "PermissionNotFoundError"
-    [ ("requestID", Json.String request_id) ]
-    ("Permission request not found: " ^ request_id)
+pub fn permission_not_found(request_id: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  error("PermissionNotFoundError",[ ("requestID", crate::json::Json::String request_id) ],format!("{}{}", "Permission request not found: ", request_id))
 }
-pub fn session_permission_create(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
-      let* payload = parse_body request in
-      let* action = string_field payload "action" in
+pub fn session_permission_create(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
+      let payload = parse_body(request)? ;
+      let action = string_field(payload,"action")? ;
       let resources =
-        match crate::json::Find "resources" payload {
-        Some (Json.Array items) => List.filter_map crate::json::AsString items
+        match crate::json::find("resources",payload) {
+        Some(crate::json::Json::Array items) => crate::server_handlers::rt_list_filter_map(crate::json::as_string,items),
         _ => []
       in
       match action {
-      None => Error (invalid_request ~field:"action" "action is required")
+      None => Err(invalid_request("action","action is required")),
       Some(action) =>
           let id =
-            match crate::json::Find "id" payload {
-            Some (Json.String id) => Some(id)
+            match crate::json::find("id",payload) {
+            Some(crate::json::Json::String id) => Some(id),
             _ => None
           in
-          (match id {
-          Some(id) when crate::permission::FindPending id <> None =>
+          match (match id {
+          Some(id) if crate::permission::find_pending(id) != None =>
               Error
-                (error "ConflictError"
-                   [ ("resource", Json.String id) ]
-                   ("Permission request already pending: " ^ id))
+                (error("ConflictError",[ ("resource", crate::json::Json::String id) ],format!("{}{}", "Permission request already pending: ", id))),
           _ =>
               let save =
-                match crate::json::Find "save" payload {
-                Some (Json.Array items) =>
-                    Some (List.filter_map crate::json::AsString items)
+                match crate::json::find("save",payload) {
+                Some(crate::json::Json::Array items) =>
+                    Some(crate::server_handlers::rt_list_filter_map(crate::json::as_string,items)),
                 _ => None
               in
               let source =
-                match crate::json::Find "source" payload {
+                match crate::json::find("source",payload) {
                 Some(source) => (
                     match
-                      ( crate::json::Find "messageID" source,
-                        crate::json::Find "id" source )
-                    with
-                    Some (Json.String message_id), Some (Json.String id) =>
-                        Some { crate::permission::MessageId; id }
-                    _ => None)
+                      ( crate::json::find("messageID",source),
+                        match crate::json::find("id",source) ) {
+                    Some(crate::json::Json::String message_id) }, Some(crate::json::Json::String id) =>
+                        Some({ crate::permission::MessageId; id }),
+                    _ => None),
                 None => None
               in
               let metadata =
-                match crate::json::Find "metadata" payload {
-                Some (Json.Object fields) =>
-                    List.filter_map
-                      (|key, value|
+                match crate::json::find("metadata",payload) {
+                Some(crate::json::Json::Object fields) =>
+                    crate::server_handlers::rt_list_filter_map(,key, value,
                         match value {
-                        Json.String text => Some (key, Text)
-                        _ => None)
-                      fields
+                        crate::json::Json::String text => Some(key, Text),
+                        _ => None,fields),
                 _ => []
               in
               /* metadata is Record<string, unknown>: metadata.files
                  (FileDiff.Info array) is kept on the request so the
                  asked event / list / get answers carry it back. */
               let files =
-                match crate::json::Find "metadata" payload {
+                match crate::json::find("metadata",payload) {
                 Some(metadata) => (
-                    match crate::json::Find "files" metadata {
-                    Some(files) =>
-                        Some (crate::session_cmd::MessageJsonOfJson files)
-                    None => None)
+                    match crate::json::find("files",metadata) {
+                    Some(files) =>,
+                        Some(crate::session_cmd::message_json_of_json(files))
+                    None => None),
                 None => None
               in
               /* Original: the Permission service is per-location and
@@ -264,271 +228,209 @@ pub fn session_permission_create(ctx: RtAny, request: RtAny, params: RtAny) {
                  serve project settled other-project asks). */
               let scope =
                 if
-                  session.crate::session::Projectid <> ""
-                  && session.crate::session::Projectid <> crate::session::GlobalProjectId
-                then session.crate::session::Projectid
-                else if ctx.project_id <> "" then ctx.project_id
-                else crate::project_id::Resolve ctx.directory
-              in
+                  session.projectID != ""
+                  && session.projectID != crate::session::global_project_id({ session.ctx.project_id != "" { ctx.project_id }
+                else { crate::project_id::resolve(ctx.directory) } })
+              ;
               /* metadata is Record<string, unknown>: keep native
                  values on the wire (files rides separately). */
               let metadata_json =
-                match crate::json::Find "metadata" payload {
-                Some (Json.Object fields) =>
-                    Some
-                      (List.filter_map
-                         (|key, value|
-                           if key = "files" then None
-                           else
-                             Some
-                               (key, crate::session_cmd::MessageJsonOfJson value))
-                         fields)
+                match crate::json::find("metadata",payload) {
+                Some(crate::json::Json::Object fields) =>
+                    Some(crate::server_handlers::rt_list_filter_map(,key, value,
+                           if key == "files" { None }
+                           else {
+                             Some(key, crate::session_cmd::message_json_of_json(value)) },fields)),
                 _ => None
               in
               let request =
-                crate::permission::MakeRequest ?id ?save ?source ~metadata
-                  ?metadata_json ?files ~scope ~session_id ~action ~resources
+                crate::permission::make_request(id,save,source,metadata,metadata_json,files,scope,session_id) ~action ~resources
                   ()
-              in
+              ;
               /* handlers/permission.ts calls the same evaluateInput
                  as tools: agent+session rules, saved approvals and
                  managed policy, in that order. */
               let saved =
                 let from_collection =
-                  !(crate::server_gap::Collection crate::server_gap::DefaultState
-                      "permission_saved")
-                  |> List.filter_map (|item|
+                  !crate::server_handlers::rt_pipe((crate::server_gap::collection(crate::server_gap::default_state,"permission_saved")), crate::server_handlers::rt_list_filter_map) (,item,
                          match
-                           ( crate::json::Find "projectID" item,
-                             crate::json::Find "action" item,
-                             crate::json::Find "resource" item )
-                         with
-                         | Some (Json.String project), Some (Json.String a),
-                           Some (Json.String r)
-                           when project = scope ->
-                             Some (a, r)
+                           ( crate::json::find("projectID",item),
+                             crate::json::find("action",item),
+                             crate::json::find("resource",item) ) { Some(crate::json::Json::String project) }, Some(crate::json::Json::String a),
+                           Some(crate::json::Json::String r)
+                           if project == scope =>,
+                             Some(a, r)
                          _ => None)
-                in
+                ;
                 /* Saved approvals live in the permission table
                    (always replies); evaluate against them too. */
                 let from_db =
                   match crate::server_gap::RtAny {
-                  None => []
+                  None => [],
                   Some(db) => (
                       match
-                        crate::sqlite_store::Query db [ "action"; "resource" ]
-                          (Printf.sprintf
-                             "FROM permission WHERE project_id = %s ORDER BY \
-                              time_created ASC"
-                             (crate::sqlite_store::SqlText scope))
-                      with
+                        crate::sqlite_store::query(db,[ "action", "resource" ],format!(
+                             "FROM permission WHERE project_id = {} ORDER BY \
+                              time_created ASC",crate::sqlite_store::sql_text(scope))) { },
                       Ok(rows) =>
-                          List.filter_map
-                            (function
-                              [ Some(a); Some(r) ] => Some (a, r)
-                              _ => None)
-                            rows
-                      Error _ => [])
-                in
-                from_db
-                @ List.filter (|pair| not (List.mem pair from_db))
-                    from_collection
-              in
+                          crate::server_handlers::rt_list_filter_map(,__arg, match __arg {
+                              [ Some(a), Some(r) ] => Some(a, r),
+                              _ => None},rows,Error) _ => [])
+                crate::server_handlers::rt_append(in
+                from_db, crate::server_handlers::rt_list_filter(,pair, ! (crate::server_handlers::rt_list_mem(pair,from_db)),from_collection))
+              ;
               let agent_id =
-                Option.value session.crate::session::Agent ~default:"build"
-              in
+                crate::server_handlers::rt_option_value(session.agent,"build")
+              ;
               let rules =
                 match
-                  List.find_opt
-                    (|agent|
-                      crate::json::Find "id" agent = Some (Json.String agent_id))
-                    ctx.agents
-                with
+                  crate::server_handlers::rt_list_find_opt(,agent|
+                      match crate::json::find("id",agent) = Some(crate::json::Json::String agent_id),ctx.agents) {
                 Some(agent) => (
-                    match crate::json::Find "permissions" agent {
-                    Some (Json.Array items) =>
-                        List.filter_map
-                          (|item|
+                    match crate::json::find("permissions",agent) {
+                    Some(crate::json::Json::Array items) =>
+                        crate::server_handlers::rt_list_filter_map(,item,
                             match
-                              ( crate::json::Find "action" item,
-                                crate::json::Find "resource" item,
-                                crate::json::Find "effect" item )
-                            with
-                            | ( Some (Json.String action),
-                                Some (Json.String resource),
-                                Some (Json.String effect) ) ->
-                                Option.map
-                                  (|effect|
-                                    { crate::permission::Action; resource; effect })
-                                  (crate::permission::EffectOfString effect)
-                            _ => None)
-                          items
-                    _ => [])
+                              ( crate::json::find("action",item),
+                                crate::json::find("resource",item),
+                                crate::json::find("effect",item) ) { ( Some(crate::json::Json::String action),
+                                Some(crate::json::Json::String resource),
+                                Some(crate::json::Json::String effect) ) =>
+                                crate::server_handlers::rt_option_map(,effect,
+                                    { crate::permission::Action; resource; effect },crate::permission::effect_of_string(effect)),
+                            _ => None },items),
+                    _ => []),
                 None => []
               in
               let managed =
-                crate::managed_policy::StatementsOfJson
-                  crate::server_gap::RtAny
-              in
+                crate::managed_policy::statements_of_json(crate::server_gap::RtAny)
+              ;
               /* plugin-browser permission.evaluate hook: a configured
                  deny wins over the attachment grant. */
               let browser_denied =
-                request.crate::permission::Action = "browser"
-                && crate::browser_connection::Denial
-                     (rules
-                     @ List.filter
-                         (|rule|
-                           not (crate::browser_connection::IsGrantRule rule))
-                         (crate::permission::RulesOfJson
-                            session.crate::session::Permissions))
-                     request.crate::permission::Resources
-                   <> None
-              in
+                request.action = "browser"
+                && crate::browser_connection::denial(crate::server_handlers::rt_append(rules, crate::server_handlers::rt_list_filter)
+                         (,rule,
+                           ! (crate::browser_connection::is_grant_rule(rule)))
+                         (crate::permission::rules_of_json(session.permissions)),request.resources)
+                   != None
+              ;
               let effect, pending =
-                if browser_denied then ("deny", Request)
-                else
+                if browser_denied { ("deny", Request) }
+                else {
                 match
-                  crate::permission::Decide ~managed
-                    ~policy:
-                      /* plugin-browser agent transform: ACCESS deny
-                         after the agent's configured rules, before
-                         the session grant. */
-                      (crate::permission::FromRules
-                         [
-                           rules;
-                           crate::browser_connection::AccessDenyRules;
-                           crate::permission::RulesOfJson
-                             session.crate::session::Permissions;
-                         ])
-                    ~saved request
-                with
-                Permission.Allowed => ("allow", Request)
-                Permission.Denied _ => ("deny", Request)
+                  crate::permission::decide(managed,,crate::permission::from_rules([
+                           rules,
+                           crate::browser_connection::access_deny_rules,
+                           crate::permission::rules_of_json
+                             session.permissions,
+                         ]),saved,request) {
+                Permission.Allowed } } => ("allow", Request),
+                Permission.Denied _ => ("deny", Request),
                 Permission.Asking pending =>
-                    ignore (crate::permission::RegisterPending pending);
+                    crate::server_handlers::rt_ignore(crate::permission::register_pending(pending));
                     ("ask", Pending)
-              in
-              Ok
-                (data_response
-                   (Json.Object
+              ;
+              Ok(data_response(crate::json::Json::Object
                       [
-                        ("id", Json.String pending.id);
-                        ("effect", Json.String effect);
-                      ]))))
+                        ("id", crate::json::Json::String pending.id),
+                        ("effect", crate::json::Json::String effect),
+                      ]))) })
 }}}}}}}}}}}}}}
-pub fn session_permission_list(ctx: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id _session ->
+pub fn session_permission_list(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,session_id, _session|
       let requests =
-        List.filter_map
-          (|request|
-            if request.crate::permission::SessionId = session_id then
-              Some (permission_request_json request)
-            else None)
-          (crate::permission::PendingRequests ())
-      in
-      Ok (data_response (Json.Array requests)))
+        crate::server_handlers::rt_list_filter_map(|request|
+            if request.session_id = session_id({
+              Some(permission_request_json request) })
+            else { None },crate::permission::pending_requests())
+      ;
+      Ok(data_response(crate::json::Json::Array requests)))
 }
-pub fn owned_permission(ctx: RtAny, params: RtAny) {
-  let request_id = Option.value (param params "requestID") ~default:"" in
-  match param params "sessionID" {
-  None => Error (invalid_request "sessionID is required")
+pub fn owned_permission(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  let request_id = crate::server_handlers::rt_option_value(param(params,"requestID"),"") ;
+  match param(params,"sessionID") {
+  None => Err(invalid_request("sessionID is required")),
   Some(session_id) => (
-      match crate::session_store::Get ctx.store session_id {
-      None => Error (session_not_found session_id)
+      match crate::session_store::get(ctx.store,session_id) {
+      None => Err(session_not_found(session_id)),
       Some(_) => (
-          match crate::permission::FindPending request_id {
-          Some(request) when request.crate::permission::SessionId = session_id =>
+          match crate::permission::find_pending(request_id) {
+          Some(request) if request.session_id == session_id =>,
               Ok(request)
-          _ => Error (permission_not_found request_id)))
+          _ => Err(permission_not_found(request_id))))
 }}}}
-pub fn session_permission_get(ctx: RtAny, params: RtAny) {
-  let* request = owned_permission ctx params in
-  Ok (data_response (permission_request_json request))
+pub fn session_permission_get(ctx: super::Context, params: Vec<(String, String)>) -> Result<RtAny, String> /*RT-TODO: return type*/ {
+  let request = owned_permission(ctx,params)? ;
+  Ok(data_response(permission_request_json(request)))
 }
-pub fn session_permission_reply(ctx: RtAny, request: RtAny, params: RtAny) {
-  let* pending = owned_permission ctx params in
-  let* payload = parse_body request in
-  let* decision = string_field payload "decision" in
+pub fn session_permission_reply(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  let pending = owned_permission(ctx,params)? ;
+  let payload = parse_body(request)? ;
+  let decision = string_field(payload,"decision")? ;
   match decision {
-  Some ("once" | "always" | "reject" as decision) =>
+  Some("once" | "always" | "reject" as decision) =>
       let reply =
         match decision {
-        "once" => Permission.Once
-        "always" => Permission.Always
+        "once" => Permission.Once,
+        "always" => Permission.Always,
         _ => Permission.Reject
       in
       let message =
-        match crate::json::Find "message" payload {
-        Some (Json.String message) => Some(message)
+        match crate::json::find("message",payload) {
+        Some(crate::json::Json::String message) => Some(message),
         _ => None
       in
       /* An always reply saves its patterns per project
          (permission/saved.ts), including asks created through
          this route with no tool waiter to persist them. */
-      (if reply = Permission.Always && not pending.required then
+      (if reply == Permission.Always && ! pending.required {
          match pending.save {
          Some(resources) => (
              match crate::server_gap::RtAny {
-             None => ()
+             None => (),
              Some(db) =>
                  let scope =
                    match pending.scope {
-                   Some(scope) when scope <> "" => scope
-                   _ =>
-                       if ctx.project_id <> "" then ctx.project_id
-                       else crate::project_id::Resolve ctx.directory
+                   Some(scope) if scope != "" => scope, _ =>
+                       if ctx.project_id != "" then ctx.project_id
+                       else crate::project_id::resolve(ctx.directory)
                  in
-                 let now = int_of_float (Unix.gettimeofday () *. 1000.) in
-                 List.iter
-                   (|resource|
-                     ignore
-                       (crate::sqlite_store::Exec db
-                          (Printf.sprintf
+                 let now = crate::server_handlers::rt_int_of_float(crate::server_handlers::rt_unix_gettimeofday() * 1000.) ;
+                 crate::server_handlers::rt_list_iter(,resource,
+                     crate::server_handlers::rt_ignore(crate::sqlite_store::exec(db,format!(
                              "INSERT INTO permission (id, project_id, \
                               action, resource, time_created, time_updated) \
-                              SELECT %s, %s, %s, %s, %d, %d WHERE NOT EXISTS \
+                              SELECT {}, {}, {}, {}, {}, {} WHERE NOT EXISTS \
                               (SELECT 1 FROM permission WHERE project_id = \
-                              %s AND action = %s AND resource = %s);"
-                             (crate::sqlite_store::SqlText
-                                ("psv_" ^ RtAny ()))
-                             (crate::sqlite_store::SqlText scope)
-                             (crate::sqlite_store::SqlText pending.action)
-                             (crate::sqlite_store::SqlText resource) now now
-                             (crate::sqlite_store::SqlText scope)
-                             (crate::sqlite_store::SqlText pending.action)
-                             (crate::sqlite_store::SqlText resource))))
-                   resources)
+                              {} AND action = {} AND resource = {});",crate::sqlite_store::sql_text
+                                (format!("{}{}", "psv_", RtAny ())),crate::sqlite_store::sql_text scope,crate::sqlite_store::sql_text pending.action,crate::sqlite_store::sql_text resource,now,now,crate::sqlite_store::sql_text scope)
+                             (crate::sqlite_store::sql_text(pending.action))
+                             (crate::sqlite_store::sql_text(resource)))),resources)),
          None => ());
-      ignore
-        (crate::permission::ResolvePending ~request_id:pending.id ~reply ?message
-           ());
+      crate::server_handlers::rt_ignore(crate::permission::resolve_pending(pending.id,reply,message), ());,
       Ok(no_content)
   _ =>
       Error
-        (invalid_request ~field:"decision"
-           "decision must be once, always or reject")
-}}}}}}}
+        (invalid_request("decision","decision must be once, always or reject"))
+}} }}}}}}
 // RT-TODO: original: let command_hook : (session_id: string, name:string, text: string, payload:crate::json::T -> Result< (), string * string>) option ref = ref None
 pub static command_hook: std::sync::Mutex<Option<RtAny>> = std::sync::Mutex::new(None);
-pub fn session_command(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id _session ->
-      let* payload = parse_body request in
-      let payload = normalize_agents_payload payload in
-      let* name = string_field payload "name" in
-      let* text = string_field payload "text" in
-      let* delivery = string_field payload "delivery" in
+pub fn session_command(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, _session|
+      let payload = parse_body(request)? ;
+      let payload = normalize_agents_payload(payload) ;
+      let name = string_field(payload,"name")? ;
+      let text = string_field(payload,"text")? ;
+      let delivery = string_field(payload,"delivery")? ;
       let command_not_found name =
         Error
-          (error "CommandNotFoundError"
-             [ ("command", Json.String name) ]
-             ("Command not found: " ^ name))
-      in
+          (error("CommandNotFoundError",[ ("command", crate::json::Json::String name) ],format!("{}{}", "Command ! found: ", name)))
+      ;
       let command_execution_error name message =
         Error
-          (error "CommandExecutionError"
-             [ ("command", Json.String name) ]
-             message)
-      in
+          (error("CommandExecutionError",[ ("command", crate::json::Json::String name) ],message))
+      ;
       /* The goal plugin registers /goal on the same command
          registry (plugin/goal.ts ctx.command.transform), after
          the init/review builtins and before the config/plugin
@@ -539,220 +441,178 @@ pub fn session_command(ctx: RtAny, request: RtAny, params: RtAny) {
          goal instance, and its failures surface verbatim as
          CommandExecutionError. */
       let wake () =
-        match ctx.prompt_wake { Some(wake) -> wake session_id | None -> ()
+        match ctx.prompt_wake { Some(wake) => wake(session_id), None => ()
       in
       let execute_goal name text =
-        match crate::goal_wire::ExecuteServerCommand ~session_id ~name ~text ~payload {
-        Some (Ok(drives)) =>
-            if drives then wake ();
+        match crate::goal_wire::execute_server_command(session_id,name,text,payload) {
+        Some(Ok(drives)) =>
+            if drives { wake() };,
             Ok(no_content)
-        Some (Error message) => command_execution_error name message
-        None => command_not_found name
+        Some (Err(message)) => command_execution_error(name,message),
+        None => command_not_found(name)
       in
       match delivery {
-      Some(delivery) when delivery <> "steer" && delivery <> "queue" =>
-          Error
-            (invalid_request ~field:"delivery"
-               "delivery must be steer or queue")
+      Some(delivery) if delivery != "steer" && delivery != "queue" =>,
+          Error,
+            (invalid_request("delivery","delivery must be steer or queue"))
       _ => (
           match (name, Text) {
           Some(name), Some(text) => (
-              match !command_hook {
+              match !command_hook({
               Some(hook) => (
-                  match hook ~session_id ~name ~text ~payload {
-                  Ok () =>
-                      wake ();
+                  match hook(session_id,name,text,payload) {
+                  Ok() =>
+                      wake();,
                       Ok(no_content)
-                  Error ("not_found", _) => execute_goal name text
-                  Error (_, Message) =>
-                      command_execution_error name message)
-              None => execute_goal name text)
-          None, _ => Error (payload_missing [ "name" ])
-          _, None => Error (payload_missing [ "text" ])))
-}}}}}}}
-pub fn session_skill(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
-      let* () = require_open session in
-      let* payload = parse_body request in
-        let* id = string_field payload "id" in
+                  Err("not_found", _) => execute_goal(name,text),
+                  Err(_, Message) =>
+                      command_execution_error(name,message)),
+              None => execute_goal(name,text)),
+          None, _ => Err(payload_missing([ "name" ])),
+          _, None => Err(payload_missing([ "text" ]))))
+}})}}}}}
+pub fn session_skill(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
+      let () = require_open(session)? ;
+      let payload = parse_body(request)? ;
+        let id = string_field(payload,"id")? ;
         match id {
-        None => Error (invalid_request ~field:"id" "id is required")
+        None => Err(invalid_request("id","id is required")),
         Some(skill_id) =>
-            /* Session.skill uses get, not resolve: MCP URI
+            /* crate::session::skill uses get, not resolve: MCP URI
                addresses are SkillNotFound here; registry is the
                session location's, fresh per request. */
             match
               if
-                crate::server_gap::PolicyEffect crate::server_gap::DefaultState "skill.use"
-                  skill_id
-                = Some("deny")
-              then None
-              else
-                List.find_opt
-                  (|pub skill: crate::instructions::Skill| skill.id = skill_id)
-                  (registry_skills ctx session.crate::session::Location.directory)
+                crate::server_gap::policy_effect(crate::server_gap::default_state,"skill.use",skill_id)
+                == Some("deny")
+              { None }
+              else {
+                crate::server_handlers::rt_list_find_opt(|pub skill: crate::instructions::Skill| skill.id == skill_id,registry_skills(ctx,session.location.directory))
             with
-            None =>
+            None } =>
                 Error
-                  (error "SkillNotFoundError"
-                     [ ("skill", Json.String skill_id) ]
-                     ("Skill not found: " ^ skill_id))
+                  (error("SkillNotFoundError",[ ("skill", crate::json::Json::String skill_id) ],format!("{}{}", "Skill ! found: ", skill_id))),
             Some(skill) =>
-                let name = skill.name in
-                let text = crate::instructions::InstructionsText skill in
-                ignore
-                  (crate::session::AddMessage session
-                     (crate::message::Skill ~skill:skill_id ~name text)),
-                (match ctx.on_skill_activated {
+                let name = skill.name ;
+                let text = crate::instructions::instructions_text(skill) ;
+                crate::server_handlers::rt_ignore(crate::session::add_message(session,crate::message::skill(skill_id,name,text))),
+                match (match ctx.on_skill_activated {
                  Some(publish) =>
-                     publish ~session_id ~id:skill_id ~name ~text
+                     publish(session_id,skill_id,name,text),
                  None =>
-                     crate::server_gap::RecordEvent crate::server_gap::DefaultState
-                       "session.skill.activated"
-                       (Json.Object
+                     crate::server_gap::record_event(crate::server_gap::default_state,"session.skill.activated",crate::json::Json::Object
                           [
-                            ("sessionID", Json.String session_id);
-                            ("id", Json.String skill_id);
-                            ("name", Json.String name);
-                            ("text", Json.String text);
+                            ("sessionID", crate::json::Json::String session_id),
+                            ("id", crate::json::Json::String skill_id),
+                            ("name", crate::json::Json::String name),
+                            ("text", crate::json::Json::String text),
                           ]));
-                Option.iter (|persist| persist session)
-                  ctx.persist_session;
-                if crate::json::Find "resume" payload <> Some (Json.Bool false) then
-                  Option.iter (|wake| wake session_id) ctx.prompt_wake;
+                crate::server_handlers::rt_option_iter(,persist, persist(session),ctx.persist_session);
+                if crate::json::find("resume",payload) != Some(crate::json::Json::Bool false) {
+                  crate::server_handlers::rt_option_iter(|wake| wake(session_id),ctx.prompt_wake) };
                 Ok(no_content))
 }}}
-pub fn session_synthetic(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
-      let* payload = parse_body request in
-      let* text = string_field payload "text" in
-      let* description = string_field payload "description" in
-      let* delivery = string_field payload "delivery" in
+pub fn session_synthetic(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
+      let payload = parse_body(request)? ;
+      let text = string_field(payload,"text")? ;
+      let description = string_field(payload,"description")? ;
+      let delivery = string_field(payload,"delivery")? ;
       match text {
-      None => Error (invalid_request ~field:"text" "text is required")
+      None => Err(invalid_request("text","text is required")),
       Some(text) =>
           let id =
-            match crate::json::Find "id" payload {
-            Some (Json.String id) => id
-            _ => crate::message::CreateId ()
+            match crate::json::find("id",payload) {
+            Some(crate::json::Json::String id) => id, _ => crate::message::create_id()
           in
-          (match crate::session_deep::FindInbox ctx.deep id {
-          | Some(item)
-            when not
-                   (item.crate::session_deep::Kind = "synthetic"
-                   && item.crate::session_deep::SessionId = session_id) ->
+          (match crate::session_deep::find_inbox(ctx.deep,id) { Some(item)
+            if !
+                   (item.kind == "synthetic"
+                   && item.session_id == session_id) =>
               Error
-                (error "ConflictError"
-                   [ ("resource", Json.String id) ]
-                   ("Synthetic input ID conflicts with an existing durable \
-                     record: " ^ id))
+                (error("ConflictError",[ ("resource", crate::json::Json::String id) ],format!("{}{}", "Synthetic input ID conflicts with an existing durable \
+                     record: ", id))),
           Some(item) =>
-              Ok (data_response (crate::session_deep::InboxItemJson item))
+              Ok(data_response(crate::session_deep::inbox_item_json(item))),
           None =>
-              let delivery = Option.value delivery ~default:"steer" in
+              let delivery = crate::server_handlers::rt_option_value(delivery,"steer") ;
               let synthetic_payload =
-                Json.Object
-                  ([ ("text", Json.String text) ]
-                  @ (match description {
+                crate::json::Json::Object
+                  match (crate::server_handlers::rt_append([ ("text", crate::json::Json::String text) ], (match description {
                     Some(description) =>
-                        [ ("description", Json.String description) ]
-                    None => [])
-                  @ match crate::json::Find "metadata" payload {
-                    Some(metadata) => [ ("metadata", Metadata) ]
+                        [ ("description", crate::json::Json::String description) ],
+                    None => []))
+                  match @ match crate::json::find("metadata",payload) {
+                    Some(metadata) => [ ("metadata", Metadata) ],
                     None => [])
               in
               let item =
-                crate::session_deep::Admit ctx.deep ~session_id ~id
-                  ~kind:"synthetic" ~payload:synthetic_payload ~delivery
-                  ~admitted_after:(List.length (crate::session::History session))
-              in
-              (match ctx.on_inbox_enqueued {
+                crate::session_deep::admit(ctx.deep,session_id,id,"synthetic",synthetic_payload,delivery,(crate::server_handlers::rt_list_length(&crate::session::history(session))))
+              ;
+              match (match ctx.on_inbox_enqueued {
                Some(publish) =>
-                   publish ~session_id ~inbox_id:id
-                     ~item:(crate::session_deep::InboxItemJson item)
-                     ~location:false
+                   publish(session_id,id,(crate::session_deep::inbox_item_json(item)),false),
                None => ());
-              if crate::json::Find "resume" payload <> Some (Json.Bool false) then
-                (match ctx.prompt_wake_inbox {
-                 Some(wake) => wake ~session_id ~inbox_id:id
+              if crate::json::find("resume",payload) != Some(crate::json::Json::Bool false) {
+                match (match ctx.prompt_wake_inbox {
+                 Some(wake) => wake(session_id,id),
                  None => (
                      match ctx.prompt_wake {
-                     Some(wake) => wake session_id
+                     Some(wake) => wake(session_id),
                      None => ()));
-              Ok (data_response (crate::session_deep::InboxItemJson item))))
+              Ok(data_response(crate::session_deep::inbox_item_json(item)))))
 
 /* ShellResult.userNotification (core/shell/result.ts): the
    synthetic text/metadata recorded when a user shell command ends,
-   and the failed-to-start synthetic. */
+   and the failed-to-start synthetic. */ }
 }}}}}}}}}
-pub fn shell_user_notification(info: crate::shell_registry::Info, _output_text: RtAny) {
-  let text, truncated =
-    crate::tool_bash::TruncateFile ~full_output_path:info.crate::shell_registry::File
-      info.crate::shell_registry::File
-  in
-  let notification =
-    crate::shell_result::UserNotification
-      {
-        crate::shell_result::Info =
-          {
-            id = info.crate::shell_registry::Id;
-            status = info.crate::shell_registry::Status;
-            command = info.crate::shell_registry::Command;
-            cwd = info.crate::shell_registry::Cwd;
-            shell = info.crate::shell_registry::Shell;
-            file = info.crate::shell_registry::File;
-            exit = info.crate::shell_registry::Exit;
-            signal = info.crate::shell_registry::Signal;
-          };
+pub fn shell_user_notification(info: crate::shell_registry::Info, _output_text: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  let text, truncated ==
+    crate::tool_bash::truncate_file(info.info.notification) ==
+    crate::shell_result::user_notification({
+        crate::shell_result::Info ==
+          { id: info.id, status: info.status, command: info.command, cwd: info.cwd, shell: info.shell, file: info.file, crate::server_handlers::rt_exit: info.exit, signal: info.signal };
         capture =
-          Some
-            {
-              output = text;
-              truncated;
-              killed = info.crate::shell_registry::Killed;
-            };
-      }
-  in
-  (notification.text, Json.Object notification.metadata)
+          Some({ output: text, truncated, killed: info.killed });
+      })
+  ;
+  (notification.text, crate::json::Json::Object(notification.metadata))
 }
-pub fn session_shell(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
-        let* payload = parse_body request in
-        let* command = required_string_field payload "command" in
-        let* () = require_open session in
+pub fn session_shell(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
+        let payload = parse_body(request)? ;
+        let command = required_string_field(payload,"command")? ;
+        let () = require_open(session)? ;
         match Some(command) {
-        None => Error (payload_missing [ "command" ])
+        None => Err(payload_missing([ "command" ])),
         Some(command) =>
-            /* Session.shell (core/session/session.ts): start on the
+            /* crate::session::shell (core/session/session.ts): start on the
                shell registry (timeout 0, background metadata),
                publish session.shell.started, wait for the terminal
                state, publish session.shell.ended with the 1MiB
                output preview, then admit the synthetic user
                notification (resume false). A start failure admits
                the error synthetic and answers ServiceUnavailable. */
-            let directory = (location_of ctx session).directory in
+            let directory = (location_of(ctx,session)).directory ;
             let registry =
-              crate::server_gap::ShellRegistry crate::server_gap::DefaultState
-            in
+              crate::server_gap::shell_registry(crate::server_gap::default_state)
+            ;
             let admit_synthetic text description metadata =
-              let id = crate::message::CreateId () in
+              let id = crate::message::create_id() ;
               let item =
-                crate::session_deep::Admit ctx.deep ~session_id ~id
-                  ~kind:"synthetic"
-                  ~payload:
-                    (Json.Object
+                crate::session_deep::admit(ctx.deep,session_id,id,"synthetic",
+                    (crate::json::Json::Object
                        ([
-                          ("text", Json.String text);
-                          ("metadata", Metadata);
+                          ("text", crate::json::Json::String text),
+                          ("metadata", Metadata),
                         ]
                        @
                        match description {
                        Some(description) =>
-                           [ ("description", Json.String description) ]
-                       None => []))
-                  ~delivery:"steer"
-                  ~admitted_after:
-                    (List.length (crate::session::History session))
+                           [ ("description", crate::json::Json::String description) ],
+                       None => [])),"steer",
+                    (crate::server_handlers::rt_list_length(&crate::session::history(session))))
               in
               /* synthetic admission publishes session.inbox.enqueued
                  (session.ts synthetic -> inbox admit), after
@@ -760,20 +620,18 @@ pub fn session_shell(ctx: RtAny, request: RtAny, params: RtAny) {
                  the same event queue as shell.started/ended so the
                  bus order stays started -> ended -> enqueued; the
                  event item is {type, delivery, payload}. */
-              crate::server_gap::RecordEvent crate::server_gap::DefaultState
-                "session.inbox.enqueued"
-                (Json.Object
+              crate::server_gap::record_event(crate::server_gap::default_state,"session.inbox.enqueued",crate::json::Json::Object
                    [
-                     ("inboxID", Json.String id);
-                     ("sessionID", Json.String session_id);
+                     ("inboxID", crate::json::Json::String id),
+                     ("sessionID", crate::json::Json::String session_id),
                      ( "item",
-                       Json.Object
+                       crate::json::Json::Object
                          [
-                           ("type", Json.String item.crate::session_deep::Kind);
+                           ("type", crate::json::Json::String item.kind),
                            ( "delivery",
-                             Json.String item.crate::session_deep::Delivery );
-                           ("payload", item.crate::session_deep::Payload);
-                         ] );
+                             crate::json::Json::String item.delivery ),
+                           ("payload", item.payload),
+                         ] ),
                    ])
             in
             /* payload id (SessionMessage.ID, optional): the shell
@@ -782,169 +640,147 @@ pub fn session_shell(ctx: RtAny, request: RtAny, params: RtAny) {
                (message-updater.ts shell.started fold:
                id = SessionMessage.ID.fromEvent(event.id)). */
             let message_id =
-              match crate::json::Find "id" payload {
-              Some (Json.String id) => id
-              _ => crate::message::CreateId ()
+              match crate::json::find("id",payload) {
+              Some(crate::json::Json::String id) => id, _ => crate::message::create_id()
             in
             let started_event_id =
               if
-                String.length message_id >= 4
-                && String.sub message_id 0 4 = "msg_"
-              then
-                "evt_"
-                ^ String.sub message_id 4 (String.length message_id - 4)
-              else message_id
-            in
+                crate::server_handlers::rt_string_length(&message_id) >= 4
+                && crate::server_handlers::rt_string_sub(&message_id,0,4) = "msg_"
+              {
+                format!(("{}{}", "evt_", crate::server_handlers::rt_string_sub),message_id,4,crate::server_handlers::rt_string_length(&message_id,- 4)) }
+              else { message_id }
+            ;
             let persist () =
-              Option.iter (|persist| persist session)
-                ctx.persist_session
-            in
+              crate::server_handlers::rt_option_iter(,persist, persist(session),ctx.persist_session)
+            ;
             /* Reusing a durable message id for a shell message
                fails the insert in the original: 500 UnknownError. */
             let id_conflict =
-              match crate::json::Find "id" payload {
-              Some (Json.String id) =>
-                  find_message_owner ctx id <> None
+              match crate::json::find("id",payload) {
+              Some(crate::json::Json::String id) =>
+                  find_message_owner(ctx,id) != None,
               _ => false
             in
-            if id_conflict then Error (defect_error ())
-            else
+            if id_conflict { Err(defect_error()) }
+            else {
             /* Admission under the mutation lock; the wait below
                runs unlocked so other HTTP requests observe the
                running shell (original async handler). */
             let admission =
-              with_mutation_lock (||
+              with_mutation_lock(||
                   match
-                    crate::shell_registry::Create registry
+                    crate::shell_registry::create(registry)
                  {
                    crate::shell_registry::Command;
                    cwd = Some(directory);
                    timeout_ms = None;
                    metadata =
-                     Json.Object
+                     crate::json::Json::Object
                        [
-                         ("sessionID", Json.String session_id);
-                         ("background", Json.Bool true);
+                         ("sessionID", crate::json::Json::String session_id),
+                         ("background", crate::json::Json::Bool true),
                        ];
                  }
              with
-             Error message =>
-                 admit_synthetic
-                   ("User shell command failed to start:\n" ^ command
-                    ^ "\n\n" ^ message)
-                   (Some(command))
-                   (Json.Object
+             Err(message) =>
+                 admit_synthetic(format!("{}{}", "User shell command failed to start:\n", command)
+                    + format!("{}{}", "\n\n", message),Some(command),crate::json::Json::Object
                       [
-                        ("source", Json.String "shell");
-                        ("state", Json.String "error");
+                        ("source", crate::json::Json::String "shell"),
+                        ("state", crate::json::Json::String "error"),
                       ]);
                  Error
-                   (error "ServiceUnavailableError"
-                      [ ("service", Json.String "shell") ]
-                      message)
+                   (error("ServiceUnavailableError",[ ("service", crate::json::Json::String "shell") ],message))
                   Ok(info) =>
                  /* message-updater.ts: session.shell.started appends
                     the Shell message (running, metadata
                     background:true from the shell metadata) so the
                     message list shows it immediately, in transcript
                     order; session.shell.ended settles it in place. */
-                 let created = crate::message::NowMs () in
-                 ignore
-                   (crate::session::AddMessage session
-                      (crate::message::Shell ~id:message_id
-                         ~metadata:[ ("background", Message.Bool true) ]
+                 let created = crate::message::now_ms() in
+                 crate::server_handlers::rt_ignore(crate::session::add_message(session,crate::message::shell ~id:message_id
+                         ~metadata:[ ("background", crate::message::Json::Bool true) ]
                          ~time_created:created
-                         ~shellID:info.crate::shell_registry::Id ~command
-                         ~status:info.crate::shell_registry::Status ()));
+                         ~shellID:info.id ~command
+                         ~status:info.status ()));
                  /* Queue started before persisting: the serve loop
                     drains the queue concurrently, and a slow persist
                     would let shell.exited overtake started and the
                     mutable info status settle before serialization. */
-                 crate::server_gap::RecordEventId crate::server_gap::DefaultState
-                   ~id:started_event_id "session.shell.started"
-                   (Json.Object
+                 crate::server_gap::record_event_id(crate::server_gap::default_state,started_event_id,"session.shell.started",crate::json::Json::Object
                       [
-                        ("sessionID", Json.String session_id);
-                        ("shell", crate::shell_registry::InfoJson info);
+                        ("sessionID", crate::json::Json::String session_id),
+                        ("shell", crate::shell_registry::info_json(info)),
                       ]);
-                 persist ();
-                 Ok (info, Created))
-            in
+                 persist();
+                 Ok(info, Created)) }
+            ;
             match admission {
-            Error _ as error => error
-            Ok (info, Created) =>
+            Err(_) as error => error(Ok) (info, Created) =>
                  let wait () =
-                   match crate::shell_registry::Get registry info.crate::shell_registry::Id {
-                   | Some(current)
-                     when current.crate::shell_registry::Status = "running" ->
-                       Unix.sleepf 0.01;
-                       wait ()
-                   Some(current) => current
+                   match crate::shell_registry::get(registry,info.id) { Some(current)
+                     if current.status == "running" =>
+                       crate::server_handlers::rt_unix_sleepf(0.01);
+                       wait(),
+                   Some(current) => current,
                    None => info
                  in
-                 let terminal = wait () in
+                 let terminal = wait() ;
                  let preview =
                    match
-                     crate::shell_registry::Output registry
-                       info.crate::shell_registry::Id ~cursor:(Some(0))
-                       ~limit:(Some (1024 * 1024))
-                   with
-                   Some(output) => output
+                     crate::shell_registry::output(registry,info.id,(Some(0)),(Some(1024 * 1024))) { },
+                   Some(output) => output,
                    None =>
-                       Json.Object
+                       crate::json::Json::Object
                          [
                            ( "output",
-                             Json.String
+                             crate::json::Json::String
                                "Shell command output is no longer \
-                                available." );
-                           ("cursor", Json.Number "45");
-                           ("size", Json.Number "45");
-                           ("truncated", Json.Bool false);
+                                available." ),
+                           ("cursor", crate::json::Json::Number "45"),
+                           ("size", crate::json::Json::Number "45"),
+                           ("truncated", crate::json::Json::Bool false),
                          ]
-                 in
-                 with_mutation_lock (||
-                 crate::server_gap::RecordEvent crate::server_gap::DefaultState
-                   "session.shell.ended"
-                   (Json.Object
+                 ;
+                 with_mutation_lock(||
+                 crate::server_gap::record_event(crate::server_gap::default_state,"session.shell.ended",crate::json::Json::Object
                       [
-                        ("sessionID", Json.String session_id);
-                        ("shell", crate::shell_registry::InfoJson terminal);
-                        ("output", Preview);
+                        ("sessionID", crate::json::Json::String session_id),
+                        ("shell", crate::shell_registry::info_json(terminal)),
+                        ("output", Preview),
                       ]);
                  /* message-updater.ts shell.ended fold: status,
                     exit, output preview and time.completed settle
                     on the same message id. */
                  let preview_output =
                    let text_field name =
-                     match crate::json::Find name preview {
-                     Some (Json.String text) => text
+                     match crate::json::find(name,preview) {
+                     Some(crate::json::Json::String text) => text,
                      _ => ""
                    in
                    let int_field name =
-                     match crate::json::Find name preview {
-                     Some (Json.Number text) =>
-                         Option.value (int_of_string_opt text) ~default:0
+                     match crate::json::find(name,preview) {
+                     Some(crate::json::Json::Number text) =>
+                         crate::server_handlers::rt_option_value(crate::server_handlers::rt_int_of_string_opt(text),0),
                      _ => 0
                    in
                    {
-                     crate::message::Output = text_field "output";
-                     cursor = int_field "cursor";
-                     size = int_field "size";
+                     crate::message::Output == text_field("output");
+                     cursor = int_field("cursor");
+                     size = int_field("size");
                      truncated =
-                       crate::json::Find "truncated" preview
-                       = Some (Json.Bool true);
+                       crate::json::find("truncated",preview)
+                       == Some(crate::json::Json::Bool true);
                    }
                  in
-                 ignore
-                   (crate::session::ReplaceMessage session
-                      (crate::message::Shell ~id:message_id
-                         ~metadata:[ ("background", Message.Bool true) ]
+                 crate::server_handlers::rt_ignore(crate::session::replace_message(session,crate::message::shell ~id:message_id
+                         ~metadata:[ ("background", crate::message::Json::Bool true) ]
                          ~time_created:created
-                         ~shellID:terminal.crate::shell_registry::Id ~command
-                         ~status:terminal.crate::shell_registry::Status
-                         ?exit:
-                           (Option.map float_of_int
-                              terminal.crate::shell_registry::Exit)
+                         ~shellID:terminal.id ~command
+                         ~status:terminal.status
+                         ?crate::server_handlers::rt_exit:
+                           (crate::server_handlers::rt_option_map crate::server_handlers::rt_float_of_int
+                              terminal.exit)
                          ~output:preview_output
-                         ~time_completed:
-}}}}}}}}}
+                         ~time_completed:))))}}}}}}}}}

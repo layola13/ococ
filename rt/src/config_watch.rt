@@ -5,7 +5,7 @@
 // observable. The watcher itself stays with the caller.
 use crate::config_discovery::{self, Sources};
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Drop)]
 pub enum Target {
     Directory { path: String, ignore: Vec<String> },
     Entries { path: String, names: Vec<String> },
@@ -125,11 +125,11 @@ pub fn plan(sources: &Sources) -> Vec<Target> {
 // reference files (identity when resolution fails, as in the
 // original orElseSucceed).
 pub fn inputs(sources: &Sources, references: &[String])
-    -> impl Fn(&str) -> bool {
+    -> Box<dyn Fn(&str) -> bool + Drop> {
     inputs_with(|path| path.to_string(), sources, references)
 }
-pub fn inputs_with<F: Fn(&str) -> String>(real_path: F, sources: &Sources,
-        references: &[String]) -> impl Fn(&str) -> bool {
+pub fn inputs_with<F: Fn(&str) -> String + Drop>(real_path: F, sources: &Sources,
+        references: &[String]) -> Box<dyn Fn(&str) -> bool + Drop> {
     fn key(file: &str) -> String {
         config_discovery::normalize(file).to_ascii_lowercase()
     }
@@ -150,7 +150,7 @@ pub fn inputs_with<F: Fn(&str) -> String>(real_path: F, sources: &Sources,
     paths.extend(references.iter().cloned());
     paths.extend(references.iter().map(|r| real_path(r)));
     let paths: Vec<String> = paths.iter().map(|p| key(p)).collect();
-    move |file: &str| paths.contains(&key(file))
+    Box::new(move |file: &str| paths.contains(&key(file)))
 }
 
 // Polling snapshot over the watch plan (the native watcher in

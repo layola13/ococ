@@ -168,7 +168,7 @@ pub fn extra_fields() -> Vec<&'static str> {
 pub static DIAGNOSTICS: Mutex<Vec<Diagnostic>> = Mutex::new(Vec::new());
 
 pub fn diagnose(kind: DiagnosticKind, path: Vec<String>, message: &str) {
-    DIAGNOSTICS.lock().unwrap().insert(
+    DIAGNOSTICS.lock().insert(
         0,
         Diagnostic {
             kind,
@@ -350,7 +350,7 @@ fn field<T, F: Fn(Vec<String>, &Json) -> Option<T>>(
 pub fn decode_agent(path: Vec<String>, value: &Json) -> Option<Agent> {
     match value {
         Json::Object(_) => {
-            let before = DIAGNOSTICS.lock().unwrap().len();
+            let before = DIAGNOSTICS.lock().len();
             let agent = Agent {
                 model: field(value, &path, "model", decode_model),
                 request: crate::json::find("request", value.clone()),
@@ -379,7 +379,7 @@ pub fn decode_agent(path: Vec<String>, value: &Json) -> Option<Agent> {
                 disabled: field(value, &path, "disabled", decode_bool),
                 permissions: field(value, &path, "permissions", decode_permissions),
             };
-            if DIAGNOSTICS.lock().unwrap().len() > before {
+            if DIAGNOSTICS.lock().len() > before {
                 None
             } else {
                 Some(agent)
@@ -392,7 +392,7 @@ pub fn decode_agent(path: Vec<String>, value: &Json) -> Option<Agent> {
 pub fn decode_provider(path: Vec<String>, value: &Json) -> Option<Provider> {
     match value {
         Json::Object(_) => {
-            let before = DIAGNOSTICS.lock().unwrap().len();
+            let before = DIAGNOSTICS.lock().len();
             let provider = Provider {
                 canonical: field(value, &path, "canonical", decode_string),
                 name: field(value, &path, "name", decode_string),
@@ -430,7 +430,7 @@ pub fn decode_provider(path: Vec<String>, value: &Json) -> Option<Provider> {
                 },
                 compatibility: crate::json::find("compatibility", value.clone()),
             };
-            if DIAGNOSTICS.lock().unwrap().len() > before {
+            if DIAGNOSTICS.lock().len() > before {
                 None
             } else {
                 Some(provider)
@@ -446,7 +446,7 @@ pub fn decode_formatter_entry(
 ) -> Option<FormatterEntry> {
     match value {
         Json::Object(_) => {
-            let before = DIAGNOSTICS.lock().unwrap().len();
+            let before = DIAGNOSTICS.lock().len();
             let entry = FormatterEntry {
                 disabled: field(value, &path, "disabled", decode_bool),
                 command: field(value, &path, "command", decode_string_list),
@@ -477,7 +477,7 @@ pub fn decode_formatter_entry(
                 },
                 extensions: field(value, &path, "extensions", decode_string_list),
             };
-            if DIAGNOSTICS.lock().unwrap().len() > before {
+            if DIAGNOSTICS.lock().len() > before {
                 None
             } else {
                 Some(entry)
@@ -535,7 +535,7 @@ pub fn decode_map<T, F: Fn(Vec<String>, &Json) -> Option<T>>(
 }
 
 pub fn decode(value: &Json) -> Result<(Config, Vec<Diagnostic>), Vec<Diagnostic>> {
-    DIAGNOSTICS.lock().unwrap().clear();
+    DIAGNOSTICS.lock().clear();
     match value {
         Json::Object(fields) => {
             let get = |name: &str| {
@@ -649,7 +649,7 @@ pub fn decode(value: &Json) -> Result<(Config, Vec<Diagnostic>), Vec<Diagnostic>
                     .cloned()
                     .collect(),
             };
-            let mut found = DIAGNOSTICS.lock().unwrap().clone();
+            let mut found = DIAGNOSTICS.lock().clone();
             found.reverse();
             Ok((config, found))
         }

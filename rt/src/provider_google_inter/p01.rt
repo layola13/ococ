@@ -26,7 +26,7 @@ pub fn rt_fold_left<A, T, F: FnMut(
     A, T
 ) -> A>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
 pub fn rt_for_all<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> bool { xs.iter().all(|x| f(x)) }
-pub fn rt_hashtbl_fold<K: Clone, V: Clone, A, F: FnMut(
+pub fn rt_hashtbl_fold<K: Eq + std::hash::Hash + Clone, V: Clone, A, F: FnMut(
     K, V, A
 ) -> A>(mut f: F, h: std::collections::HashMap<K, V>, init: A) -> A { h.into_iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
 pub fn rt_init<T, F: FnMut(i64) -> T>(n: i64, mut f: F) -> Vec<T> { (0..n).map(|i| f(i)).collect() }

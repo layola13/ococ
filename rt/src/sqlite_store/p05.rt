@@ -1,623 +1,415 @@
-// Ported from lib/sqlite_store.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
 
-pub fn list_session_assets(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for list_session_assets
-      let columns = vec![
-          "id", "session_id", "message_id", "seq", "position", "call_id",
-          "source", "type", "mime", "name", "key", "blob_id", "path",
-          "environment_id", "bytes", "width", "height", "duration_ms", "text",
-          "time_created", "time_updated",
-        ];
-      let /*let* Result bind*/ rows =
-        query(store, columns,
-          ("FROM session_asset WHERE session_id = ".to_string() + &sql_text(session_id)
-           + " AND seq < COALESCE((SELECT m.seq FROM session_v2 s JOIN \
-          session_message m ON m.session_id = s.id AND m.id = \
-          json_extract(s.revert, '$.messageID') WHERE s.id = "
-           + &sql_text(session_id)
-           + "), 9223372036854775807) ORDER BY seq ASC, position ASC"));
-      Ok(rt_list_filter_map(asset_row_of_columns, rows))
+pub fn messages(mut store: SqliteStore, mut session_id: String, mut order: Option<crate::session_store::Order>, mut limit: Option<i64>, mut type_: Option<String>) -> Result<Vec<crate::message::Message>, Error> {
+    let order = order.unwrap_or(crate::session_store::Order::Desc);
+    let present = exists(store.clone(), "session_v2".to_string(), session_id.clone())?;
+    if !present {
+        return Err(Error::Not_found(session_id));
+    }
+    let direction = match order {
+        crate::session_store::Order::Asc => "ASC",
+        crate::session_store::Order::Desc => "DESC",
+    };
+    let type_filter = match type_ {
+        None => "".to_string(),
+        Some(wanted) => format!(" AND type = {}", sql_text(wanted)),
+    };
+    let limit_sql = match limit {
+        None => "".to_string(),
+        Some(n) => format!(" LIMIT {}", sql_int(n)),
+    };
+    let rows = query(store.clone(), vec!["id".to_string(), "session_id".to_string(), "type".to_string(), "seq".to_string(), "data".to_string()],
+        format!("FROM session_message WHERE session_id = {}{} ORDER BY seq {}{}", sql_text(session_id), type_filter, direction, limit_sql))?;
+    let mut result: Vec<crate::message::Message> = vec![];
+    for row in rows {
+        result.push(decode_message_row(store.clone(), row)?);
+    }
+    Ok(result)
 }
 
-pub fn append_message(store: &mut SqliteStore, session_id: &str, message: crate::message::Message) { // RT-TODO: signature types for append_message
-      let /*let* Result bind*/ present = exists(store, "session_v2", session_id);
-      if !present { Err(Not_found(session_id))
-      } else {
-        let /*let* Result bind*/ row =
-          query_one(store, vec![ "COALESCE(MAX(seq), -1) + 1" ],
-            ("FROM session_message WHERE session_id = ".to_string() + &sql_text(session_id)));
-        let /*let* Result bind*/ seq =
-          match row {
-          Some([ value ]) => { int_of_text(value) }
-          _ => { Err(Decode_error("bad seq row")) }
-          };
-        let /*let* Result bind*/ (stored, blobs) = externalize_for_store(store, message);
-        let script =
-          "BEGIN IMMEDIATE;
-".to_string()
-          + &message_insert_sql(None, session_id, seq, stored)
-          + "
-" + &blob_refs_sql(store, session_id, seq, stored, blobs)
-          + "
-" + &asset_rows_sql(store, session_id, seq, stored)
-          + "
-UPDATE session_v2 SET time_updated = "
-          + &sql_int64(now_ms())
-          + " WHERE id = " + &sql_text(session_id) + ";
-COMMIT;";
-        let /*let* Result bind*/ _ = exec(store, script);
-        match rt_hashtbl_find_opt(store.saved_messages, session_id) {
-         Some(cache) => {
-             rt_hashtbl_replace(cache, crate::message::id(message), (message, seq))
-         }
-         None => { () }
+pub fn get_message(mut store: SqliteStore, mut message_id: String) -> Result<Option<(String, crate::message::Message)>, Error> {
+    let row = query_one(store.clone(), vec!["id".to_string(), "session_id".to_string(), "type".to_string(), "seq".to_string(), "data".to_string()],
+        format!("FROM session_message WHERE id = {}", sql_text(message_id)))?;
+    match row {
+        None => Ok(None),
+        Some(row) => {
+            let session_id = match row.get(1) {
+                Some(Some(session_id)) => session_id.clone(),
+                _ => return Err(Error::Decode_error("bad session_message row".to_string())),
+            };
+            let message = decode_message_row(store, row)?;
+            Ok(Some((session_id, message)))
         }
-        Ok(seq)
-      }
+    }
 }
 
-pub fn decode_message_row(store: &mut SqliteStore, __arg: RtTodo) { // RT-TODO: signature types for decode_message_row
-     match __arg {
-      [ Some(id), Some(_session_id), Some(type_), _seq, Some(data) ] => {
-          let /*let* Result bind*/ parts_rows =
-            query(store, vec![ "data" ],
-              ("FROM session_part WHERE message_id = ".to_string() + &sql_text(id)
-             + " ORDER BY ordinal ASC"));
-          let /*let* Result bind*/ parts =
-            rt_list_fold_right((|row, acc| {
-                let /*let* Result bind*/ rest = acc;
-                match row {
-                [ Some(part_data) ] => {
-                    match crate::message_json::json_of_string(part_data) {
-                    Err(message) => { Err(Decode_error(message)) }
-                    Ok(json) => {
-                        match crate::message_json::assistant_content_of_json(json) {
-                        Ok(part) => { Ok({ let mut __v = vec![part]; __v.extend(rest); __v }) }
-                        Err(message) => { Err(Decode_error(message)) }
-                        }
-                    }
-                    }
-                }
-                _ => { Err(Decode_error("bad session_part row")) }
-                }
-              }), parts_rows, Ok(Vec::new()));
-          match crate::message_json::json_of_string(data) {
-           Err(message) => { Err(Decode_error(message)) }
-           Ok(crate::message::Message::Object(fields)) => {
-               // history.ts rowInput: {...data, id, type}; parts merge
-               // ahead of any inline content.
-               let fields =
-                 if parts == Vec::new() { fields
-                 } else {
-                   let inline =
-                     match rt_list_assoc_opt("content", fields) {
-                     Some(crate::message::Message::Array(items)) => { items }
-                     _ => { Vec::new() }
-                     };
-                   let content =
-                     crate::message::Message::Array(
-                       { let mut __v = rt_list_map(crate::message_json::assistant_content_to_json, parts); __v.extend(inline); __v });
-                   { let mut __v = vec![("content", content)]; __v.extend(rt_list_filter((|(name, _)| name != "content"), fields)); __v }
-                 };
-               let json =
-                 crate::message::Message::Object(
-                   { let mut __v = fields; __v.extend(vec![ ("id", crate::message::Message::String(id)), ("type", crate::message::Message::String(type_)) ]); __v });
-               match crate::message_json::of_json(json) {
-                Ok(message) => { Ok(message) }
-                Err(message) => { Err(Decode_error(message)) }
-               }
-           }
-           Ok(_) => { Err(Decode_error("session_message.data is not an object")) }
-          }
-      }
-      _ => { Err(Decode_error("bad session_message row")) }
-     }
+pub fn update_message(mut store: SqliteStore, mut session_id: String, mut message: crate::message::Message) -> Result<bool, Error> {
+    let message_id: String = crate::message::id(message.clone());
+    let present = exists(store.clone(), "session_message".to_string(), message_id.clone())?;
+    if !present {
+        return Ok(false);
+    }
+    let (stored, blobs) = externalize_for_store(store.clone(), message.clone())?;
+    let seq = match query_one(store.clone(), vec!["seq".to_string()],
+        format!("FROM session_message WHERE id = {}", sql_text(message_id.clone()))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [value] => int_of_text(value.clone()).unwrap_or(0),
+            _ => 0,
+        },
+        _ => 0,
+    };
+    let old_hashes = referenced_hashes(store.clone(), format!("r.message_id = {}", sql_text(message_id.clone())));
+    let (data, parts) = message_data_sql(
+        Some(old_row_json(store.clone(), session_id.clone(), message_id.clone())),
+        stored.clone());
+    let now = now_ms();
+    let type_name: String = crate::message::type_name(stored.clone());
+    let time_created: i64 = crate::message::time_created(message);
+    let mut statements = vec![
+        format!("BEGIN IMMEDIATE;\nUPDATE session_message SET type = {}, time_updated = {}, data = {} WHERE id = {} AND session_id = {};\nDELETE FROM session_part WHERE message_id = {};",
+            sql_text(type_name), sql_int64(now), sql_text(data), sql_text(message_id.clone()), sql_text(session_id.clone()), sql_text(message_id.clone())),
+    ];
+    for (ordinal, part) in parts.into_iter().enumerate() {
+        statements.push(part_insert_sql(session_id.clone(), message_id.clone(), ordinal as i64, part, time_created, now));
+    }
+    statements.push(format!("DELETE FROM session_asset WHERE message_id = {};", sql_text(message_id.clone())));
+    statements.push(release_refs_sql(format!("message_id = {}", sql_text(message_id.clone()))));
+    statements.push(blob_refs_sql(store.clone(), session_id.clone(), seq, stored.clone(), blobs));
+    statements.push(asset_rows_sql(store.clone(), session_id, seq, stored));
+    statements.push("COMMIT;".to_string());
+    exec(store.clone(), statements.join("\n"))?;
+    release_blob_files(store, old_hashes);
+    Ok(true)
 }
 
-// session/asset.ts catchUp/indexSession: reindex the whole
-//   session from its messages (correct for sessions from before
-//   the index and after a restart), returning the diff against
-//   the previous rows for Added/Updated/Removed publication.
-//   Rows equal except time_updated count as unchanged. 
-pub struct AssetDiff {
-    pub added: Vec<AssetRow>,
-    pub updated: Vec<AssetRow>,
-    pub removed: Vec<AssetRow>,
+pub fn delete_message(mut store: SqliteStore, mut message_id: String) -> Result<bool, Error> {
+    let present = exists(store.clone(), "session_message".to_string(), message_id.clone())?;
+    if !present {
+        return Ok(false);
+    }
+    /* session_part rows cascade via foreign key; blob refs release. */
+    let hashes = referenced_hashes(store.clone(), format!("r.message_id = {}", sql_text(message_id.clone())));
+    exec(store.clone(), format!(
+        "BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE message_id = {};\n{}\nDELETE FROM session_message WHERE id = {};\nCOMMIT;",
+        sql_text(message_id.clone()),
+        release_refs_sql(format!("message_id = {}", sql_text(message_id.clone()))),
+        sql_text(message_id)))?;
+    release_blob_files(store, hashes);
+    Ok(true)
 }
 
-pub fn asset_row_equal(a: RtTodo, b: RtTodo) { // RT-TODO: signature types for asset_row_equal
-      { let mut __a = a.clone(); __a.asset_time_updated = 0; __a } == { let mut __b = b.clone(); __b.asset_time_updated = 0; __b }
-}
-
-pub fn all_session_assets(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for all_session_assets
-      let columns = vec![
-          "id", "session_id", "message_id", "seq", "position", "call_id",
-          "source", "type", "mime", "name", "key", "blob_id", "path",
-          "environment_id", "bytes", "width", "height", "duration_ms", "text",
-          "time_created", "time_updated",
-        ];
-      match query(store, columns,
-          ("FROM session_asset WHERE session_id = ".to_string() + &sql_text(session_id)
-           + " ORDER BY seq ASC, position ASC")) {
-      Ok(rows) => { rt_list_filter_map(asset_row_of_columns, rows) }
-      Err(_) => { Vec::new() }
-      }
-}
-
-// asset follow watermark: (db path, session) -> (max seq
-//   indexed, message count). catchUp reindexes only messages
-//   past the watermark (asset.ts follow); a count drop or a
-//   missing watermark falls back to the full reindex. 
-pub static asset_follow_watermarks: std::collections::HashMap<(String, String), (i64, i64)> = rt_hashtbl_create(16); // RT-TODO: lazy static init
-
-pub fn asset_follow_watermark(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for asset_follow_watermark
-      rt_hashtbl_find_opt(asset_follow_watermarks, (store.path, session_id))
-}
-
-pub fn session_unchecked_message_ids(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for session_unchecked_message_ids
-      let (directory, workspace_id) =
-        match query_one(store, vec![ "directory", "workspace_id" ],
-            ("FROM session_v2 WHERE id = ".to_string() + &sql_text(session_id))) {
-        Ok(Some([ Some(directory), workspace_id ])) => { (directory, workspace_id) }
-        _ => { (rt_sys_getcwd(()), None) }
-        };
-      let local = workspace_id == None;
-      let home = rt_sys_getenv_opt("HOME");
-      match query(store, vec![ "id", "session_id", "type", "seq", "data" ],
-          ("FROM session_message WHERE session_id = ".to_string() + &sql_text(session_id)
-           + " ORDER BY seq ASC")) {
-      Err(_) => { Vec::new() }
-      Ok(rows) => {
-          rt_list_filter_map((|row| {
-              match row {
-              [ Some(id), _, _, _, _ ] => {
-                  match decode_message_row(store, row) {
-                  Err(_) => { None /* corrupt: checked, shows nothing */ }
-                  Ok(message) => {
-                      let drafts =
-                        crate::session_asset::extract(home, message, directory);
-                      let pending_home =
-                        crate::message::type_name(message) == "assistant" && home == None;
-                      let unchecked =
-                        pending_home
-                        || rt_list_exists((|draft: crate::session_asset::draft| {
-                               match draft.candidates {
-                               None => { false }
-                               Some(candidates) => {
-                                   if !local { true /* cold sandbox */
-                                   } else {
-                                     find_asset_file(candidates) == Asset_unchecked
-                                   }
-                               }
-                               }
-                             }), drafts);
-                      if unchecked { Some(id) } else { None }
-                  }
-                  }
-              }
-              _ => { None }
-              }
-            }), rows)
-      }
-      }
-}
-
-pub fn catch_up_session_assets(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for catch_up_session_assets
-      let before = all_session_assets(store, session_id);
-      let total_count =
-        match query(store, vec![ "count(*)" ],
-            ("FROM session_message WHERE session_id = ".to_string() + &sql_text(session_id))) {
-        Ok([[Some(count)]]) => { rt_option_value(rt_int_of_string_opt(count), 0) }
-        _ => { 0 }
-        };
-      let asset_max_seq =
-        match query(store, vec![ "max(seq)" ],
-            ("FROM session_asset WHERE session_id = ".to_string() + &sql_text(session_id))) {
-        Ok([[Some(seq)]]) => { rt_int_of_string_opt(seq) }
-        _ => { None }
-        };
-      let message_max_seq =
-        match query(store, vec![ "max(seq)" ],
-            ("FROM session_message WHERE session_id = ".to_string() + &sql_text(session_id))) {
-        Ok([[Some(seq)]]) => { rt_int_of_string_opt(seq) }
-        _ => { None }
-        };
-      let follow_from =
-        match asset_follow_watermark(store, session_id) {
-        Some((max_seq, count))
-          if count <= total_count
-               && (match (asset_max_seq, message_max_seq) {
-                   (Some(asset_max), Some(message_max)) => {
-                       asset_max <= message_max
-                   }
-                   _ => { true }
-               }) => {
-            Some(max_seq)
-        }
-        _ => { None }
-        };
-      let message_rows =
-        match query(store, vec![ "id", "session_id", "type", "seq", "data" ],
-            ("FROM session_message WHERE session_id = ".to_string() + &sql_text(session_id)
-             + &(match follow_from {
-                Some(max_seq) => { " AND seq > ".to_string() + &rt_string_of_int(max_seq) }
-                None => { "".to_string() }
-             })
-             + " ORDER BY seq ASC")) {
-        Ok(rows) => { rows }
-        Err(_) => { Vec::new() }
-        };
-      // asset.ts catchUp also reindexes the unchecked messages
-      // (RETRY_AFTER follow): with no new messages past the
-      // watermark, an unchecked message still gets a fresh check
-      // instead of the early return.
-      let (follow_from, message_rows) =
-        if message_rows == Vec::new() && follow_from != None
-          && session_unchecked_message_ids(store, session_id) != Vec::new() {
-          ( None,
-            match query(store, vec![ "id", "session_id", "type", "seq", "data" ],
-                ("FROM session_message WHERE session_id = ".to_string()
-                + &sql_text(session_id) + " ORDER BY seq ASC")) {
-            Ok(rows) => { rows }
-            Err(_) => { Vec::new() }
-            } )
-        } else { (follow_from, message_rows) };
-      let undecodable =
-        rt_list_exists((|row| {
-            match decode_message_row(store, row) { Ok(_) => { false }, Err(_) => { true } }
-          }), message_rows);
-      if message_rows == Vec::new() && follow_from != None {
-        match asset_follow_watermark(store, session_id) {
-         Some((max_seq, _)) => {
-             rt_hashtbl_replace(asset_follow_watermarks, (store.path, session_id), (max_seq, total_count))
-         }
-         None => { () }
-        }
-        Ok(AssetDiff { added: Vec::new(), updated: Vec::new(), removed: Vec::new() })
-      } else if message_rows == Vec::new() || undecodable {
-        // No messages: placement is undefined (deleted session);
-        // existing rows stay, as in the original catchUp. A message
-        // that fails to decode likewise keeps the previous rows:
-        // what failed is indexed again on the next list.
-        Ok(AssetDiff { added: Vec::new(), updated: Vec::new(), removed: Vec::new() })
-      } else {
-      let inserts =
-        rt_list_filter_map((|row| {
-            match row {
-            [ _, _, _, Some(seq), _ ] => {
-                match (rt_int_of_string_opt(seq), decode_message_row(store, row)) {
-                (Some(seq), Ok(message)) => {
-                    Some(asset_rows_sql(store, session_id, seq, message))
-                }
-                _ => { None }
+/* Row plus full history replacement, in one transaction. */
+/* Incremental save: only new/changed messages are deleted and
+   reinserted (with their parts/assets/blob refs), seq-only
+   moves are UPDATEs, vanished messages are deleted. The old
+   full-history delete+reinsert ran on every turn settle (and
+   every intermediate step persist), so final completion froze
+   for a duration proportional to the whole conversation
+   (0.1.57). Unchanged detection is physical identity of the
+   immutable message record against the last written/loaded
+   copy; a cache miss (first save of a session this store has
+   not loaded) rewrites that message, never loses it. */
+pub fn save_session(mut store: SqliteStore, mut location: Option<SessionLocation>, mut session: crate::session::T) -> Result<crate::session::T, Error> {
+    put_session(store.clone(), location, session.clone())?;
+    let session_id = session.id.clone();
+    let history: Vec<crate::message::Message> = session.messages_rev.iter().rev().cloned().collect::<Vec<_>>();
+    let cache: std::collections::HashMap<String, (crate::message::Message, i64)> = {
+        let mut inner = store.inner.lock();
+        inner.saved_messages.entry(session_id.clone()).or_insert_with(|| std::collections::HashMap::new()).clone()
+    };
+    let indexed: Vec<(i64, crate::message::Message)> = history.into_iter().enumerate().map(|(seq, message)| (seq as i64, message)).collect::<Vec<_>>();
+    let present: Vec<String> = indexed.iter().map(|(_, message)| {
+        let id: String = crate::message::id(message.clone());
+        id
+    }).collect::<Vec<_>>();
+    let deleted: Vec<String> = cache.keys().filter(|id| !present.contains(id)).cloned().collect::<Vec<_>>();
+    let mut changed: Vec<(i64, crate::message::Message)> = vec![];
+    let mut seq_only: Vec<(i64, crate::message::Message)> = vec![];
+    for (seq, message) in indexed.clone() {
+        let message_id: String = crate::message::id(message.clone());
+        match cache.get(&message_id) {
+            Some((saved, saved_seq)) if *saved == message => {
+                if *saved_seq != seq {
+                    seq_only.push((seq, message));
                 }
             }
-            _ => { None }
-            }
-          }), message_rows);
-      let delete_sql =
-        match follow_from {
-        Some(max_seq) => {
-            "DELETE FROM session_asset WHERE session_id = ".to_string()
-            + &sql_text(session_id) + " AND seq > " + &rt_string_of_int(max_seq)
-            + ";
-"
+            _ => changed.push((seq, message)),
         }
+    }
+    if changed.is_empty() && seq_only.is_empty() && deleted.is_empty() {
+        return Ok(session);
+    }
+    let mut stored_changed: Vec<(i64, crate::message::Message, Vec<crate::session_blob::Blob>, (Option<crate::message::Json>, Vec<crate::message::Json>))> = vec![];
+    for (seq, message) in changed.clone() {
+        let (stored, blobs) = externalize_for_store(store.clone(), message.clone())?;
+        let message_id: String = crate::message::id(message);
+        let old = old_row_json(store.clone(), session_id.clone(), message_id);
+        stored_changed.push((seq, stored, blobs, old));
+    }
+    let mut touched_ids = deleted.clone();
+    for (_, message) in changed.clone() {
+        let id: String = crate::message::id(message);
+        touched_ids.push(id);
+    }
+    let old_hashes = if touched_ids.is_empty() {
+        vec![]
+    } else {
+        referenced_hashes(store.clone(), format!("r.session_id = {} AND r.message_id IN ({})",
+            sql_text(session_id.clone()),
+            touched_ids.iter().map(|id| sql_text(id.clone())).collect::<Vec<_>>().join(", ")))
+    };
+    let mut statements = vec!["BEGIN IMMEDIATE;".to_string()];
+    for id in touched_ids {
+        statements.push(format!(
+            "DELETE FROM session_asset WHERE session_id = {} AND message_id = {};\n{}\nDELETE FROM session_part WHERE session_id = {} AND message_id = {};\nDELETE FROM session_message WHERE session_id = {} AND id = {};",
+            sql_text(session_id.clone()), sql_text(id.clone()),
+            release_refs_sql(format!("session_id = {} AND message_id = {}", sql_text(session_id.clone()), sql_text(id.clone()))),
+            sql_text(session_id.clone()), sql_text(id.clone()),
+            sql_text(session_id.clone()), sql_text(id)));
+    }
+    for (seq, stored, blobs, old) in stored_changed {
+        statements.push(message_insert_sql(Some(old), session_id.clone(), seq, stored.clone()));
+        statements.push(blob_refs_sql(store.clone(), session_id.clone(), seq, stored.clone(), blobs));
+        statements.push(asset_rows_sql(store.clone(), session_id.clone(), seq, stored));
+    }
+    for (seq, message) in seq_only {
+        let message_id: String = crate::message::id(message);
+        let id = sql_text(message_id);
+        statements.push(format!(
+            "UPDATE session_message SET seq = {} WHERE session_id = {} AND id = {};\nUPDATE session_asset SET seq = {} WHERE session_id = {} AND message_id = {};\nUPDATE blob_ref_v2 SET seq = {} WHERE session_id = {} AND message_id = {};",
+            sql_int(seq), sql_text(session_id.clone()), id,
+            sql_int(seq), sql_text(session_id.clone()), id,
+            sql_int(seq), sql_text(session_id.clone()), id));
+    }
+    statements.push("COMMIT;".to_string());
+    exec(store.clone(), statements.join("\n"))?;
+    /* cache only after the write lands */
+    {
+        let mut inner = store.inner.lock();
+        let cache = inner.saved_messages.entry(session_id.clone()).or_insert_with(|| std::collections::HashMap::new());
+        for id in deleted {
+            cache.remove(&id);
+        }
+        for (seq, message) in indexed {
+            let message_id: String = crate::message::id(message.clone());
+            cache.insert(message_id, (message, seq));
+        }
+    }
+    release_blob_files(store, old_hashes);
+    Ok(session)
+}
+
+pub fn get_session(mut store: SqliteStore, mut session_id: String) -> Result<Option<crate::session::T>, Error> {
+    let row = query_one(store.clone(), session_columns(),
+        format!("FROM session_v2 WHERE id = {}", sql_text(session_id.clone())))?;
+    match row {
+        None => Ok(None),
+        Some(row) => {
+            let mut session = session_of_row(row)?;
+            let history = messages(store.clone(), session_id.clone(), Some(crate::session_store::Order::Asc), None, None)?;
+            session.messages_rev = history.iter().rev().cloned().collect::<Vec<_>>();
+            /* loaded rows are the incremental-save baseline */
+            let mut cache: std::collections::HashMap<String, (crate::message::Message, i64)> = std::collections::HashMap::new();
+            for (seq, message) in history.into_iter().enumerate() {
+                let message_id: String = crate::message::id(message.clone());
+                cache.insert(message_id, (message, seq as i64));
+            }
+            store.inner.lock().saved_messages.insert(session_id, cache);
+            Ok(Some(session))
+        }
+    }
+}
+
+/* Session row without history, like a [list_sessions] entry: the
+   lazy store's existence / parent-inheritance probe. */
+pub fn get_session_metadata(mut store: SqliteStore, mut session_id: String) -> Result<Option<crate::session::T>, Error> {
+    let row = query_one(store, session_columns(),
+        format!("FROM session_v2 WHERE id = {}", sql_text(session_id)))?;
+    match row {
+        None => Ok(None),
+        Some(row) => Ok(Some(session_of_row(row)?)),
+    }
+}
+
+/* store.ts titlePattern: % -> *, _ -> ?, cased letters become a
+   case class of their single-character case forms, GLOB
+   metacharacters stay literal. */
+pub fn title_pattern(mut search: String) -> String {
+    let mut buf = String::new();
+    buf.push('*');
+    let codepoints: Vec<i64> = crate::fuzzy::codepoints(search);
+    for cp in codepoints {
+        match cp {
+            0x25 => buf.push('*'), /* % */
+            0x5F => buf.push('?'), /* _ */
+            0x2A | 0x3F | 0x5B => { /* * ? [ */
+                buf.push('[');
+                crate::fuzzy::encode_cp(&mut buf, cp);
+                buf.push(']');
+            }
+            cp => {
+                let variants: Vec<i64> = crate::session_store::title_case_variants(cp);
+                if variants.len() == 1 {
+                    crate::fuzzy::encode_cp(&mut buf, cp);
+                } else {
+                    buf.push('[');
+                    for variant in variants {
+                        crate::fuzzy::encode_cp(&mut buf, variant);
+                    }
+                    buf.push(']');
+                }
+            }
+        }
+    }
+    buf.push('*');
+    buf
+}
+
+/* Listed sessions carry no loaded history, like the original Info. */
+pub fn list_sessions(mut store: SqliteStore, mut order: Option<crate::session_store::Order>, mut parent: Option<crate::session_store::ParentFilter>, mut search: Option<String>, mut directory: Option<String>, mut project_id: Option<String>, mut archived: Option<bool>, mut limit: Option<i64>) -> Result<Vec<crate::session::T>, Error> {
+    let order = order.unwrap_or(crate::session_store::Order::Desc);
+    let parent = parent.unwrap_or(crate::session_store::ParentFilter::All);
+    let limit = limit.unwrap_or(50);
+    let mut conditions: Vec<String> = vec![];
+    match parent {
+        crate::session_store::ParentFilter::All => {}
+        crate::session_store::ParentFilter::Root => conditions.push("parent_id IS NULL".to_string()),
+        crate::session_store::ParentFilter::Parent(parent_id) => conditions.push(format!("parent_id = {}", sql_text(parent_id))),
+    }
+    if let Some(pattern) = search {
+        if pattern != "".to_string() {
+            conditions.push(format!("title GLOB {}", sql_text(title_pattern(pattern))));
+        }
+    }
+    if let Some(directory) = directory {
+        conditions.push(format!("directory = {}", sql_text(directory)));
+    }
+    if let Some(project_id) = project_id {
+        conditions.push(format!("project_id = {}", sql_text(project_id)));
+    }
+    match archived {
+        Some(true) => conditions.push("time_archived IS NOT NULL".to_string()),
+        Some(false) => conditions.push("time_archived IS NULL".to_string()),
+        None => {}
+    }
+    let where_clause = if conditions.is_empty() {
+        "".to_string()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
+    let direction = match order {
+        crate::session_store::Order::Asc => "ASC",
+        crate::session_store::Order::Desc => "DESC",
+    };
+    let rows = query(store, session_columns(),
+        format!("FROM session_v2{} ORDER BY time_updated {}, id {} LIMIT {}", where_clause, direction, direction, sql_int(limit)))?;
+    let mut result: Vec<crate::session::T> = vec![];
+    for row in rows {
+        result.push(session_of_row(row)?);
+    }
+    Ok(result)
+}
+
+pub fn children(mut store: SqliteStore, mut session_id: String) -> Result<Vec<crate::session::T>, Error> {
+    list_sessions(store, None, Some(crate::session_store::ParentFilter::Parent(session_id)), None, None, None, None, Some(i64::MAX))
+}
+
+/* Session_store.create semantics over SQLite. */
+pub fn create_session(mut store: SqliteStore, mut id: Option<String>, mut parent_id: Option<String>, mut agent: Option<String>, mut model: Option<crate::message::ModelRef>, mut title: Option<String>, mut location: SessionLocation) -> Result<crate::session::T, Error> {
+    let session_id = match id {
+        Some(id) => id,
         None => {
-            "DELETE FROM session_asset WHERE session_id = ".to_string()
-            + &sql_text(session_id) + ";
-"
+            let created: String = crate::message::create_session_id();
+            created
         }
-        };
-      let script =
-        "BEGIN IMMEDIATE;
-".to_string() + &delete_sql + &rt_string_concat("
-", inserts)
-        + "
-COMMIT;";
-      match exec(store, script) {
-      error @ Err(_) => { error }
-      Ok(_) => {
-          let max_seq =
-            rt_list_fold_left((|acc, row| {
-                match row {
-                [ _, _, _, Some(seq), _ ] => {
-                    std::cmp::max(acc, rt_option_value(rt_int_of_string_opt(seq), acc))
-                }
-                _ => { acc }
-                }
-              }), rt_option_value(follow_from, 0), message_rows);
-          rt_hashtbl_replace(asset_follow_watermarks, (store.path, session_id), (max_seq, total_count));
-          let after = all_session_assets(store, session_id);
-          let before_by_id =
-            rt_list_map((|row| (row.asset_id, row)), before);
-          let after_ids = rt_list_map((|row| row.asset_id), after);
-          Ok(AssetDiff {
-     added:
-                rt_list_filter((|row| !(rt_list_mem_assoc(row.asset_id, before_by_id))), after),
-     updated:
-                rt_list_filter((|row| {
-                    match rt_list_assoc_opt(row.asset_id, before_by_id) {
-                    Some(old) => { !(asset_row_equal(old, row)) }
-                    None => { false }
-                    }
-                  }), after),
-     removed:
-                rt_list_filter((|row| !(rt_list_mem(row.asset_id, after_ids))), before),
-          })
-      }
-      }
-      }
-}
-
-pub fn messages(store: &mut SqliteStore, session_id: &str, order: Option<RtTodo> /* RT-TODO: default Session_store.Desc */, limit: RtTodo, type_: RtTodo) { // RT-TODO: signature types for messages
-      let /*let* Result bind*/ present = exists(store, "session_v2", session_id);
-      if !present { Err(Not_found(session_id))
-      } else {
-        let direction = match order { Some(crate::session_store::Session_store::Asc) => { "ASC" }, _ => { "DESC" } };
-        let type_filter =
-          match type_ {
-          None => { "".to_string() }
-          Some(wanted) => { " AND type = ".to_string() + &sql_text(wanted) }
-          };
-        let limit_sql =
-          match limit { None => { "".to_string() }, Some(n) => { " LIMIT ".to_string() + &sql_int(n) } };
-        let /*let* Result bind*/ rows =
-          query(store, vec![ "id", "session_id", "type", "seq", "data" ],
-            ("FROM session_message WHERE session_id = ".to_string() + &sql_text(session_id)
-            + &type_filter + " ORDER BY seq " + direction + &limit_sql));
-        rt_list_fold_right((|row, acc| {
-            let /*let* Result bind*/ rest = acc;
-            let /*let* Result bind*/ message = decode_message_row(store, row);
-            Ok({ let mut __v = vec![message]; __v.extend(rest); __v })
-          }), rows, Ok(Vec::new()))
-      }
-}
-
-pub fn get_message(store: &mut SqliteStore, message_id: &str) { // RT-TODO: signature types for get_message
-      let /*let* Result bind*/ row =
-        query_one(store, vec![ "id", "session_id", "type", "seq", "data" ],
-          ("FROM session_message WHERE id = ".to_string() + &sql_text(message_id)));
-      match row {
-      None => { Ok(None) }
-      Some(row @ [ _, Some(session_id), _, _, _ ]) => {
-          let /*let* Result bind*/ message = decode_message_row(store, row);
-          Ok(Some((session_id, message)))
-      }
-      Some(_) => { Err(Decode_error("bad session_message row")) }
-      }
-}
-
-pub fn update_message(store: &mut SqliteStore, session_id: &str, message: crate::message::Message) { // RT-TODO: signature types for update_message
-      let /*let* Result bind*/ present = exists(store, "session_message", crate::message::id(message));
-      if !present { Ok(false)
-      } else {
-        let /*let* Result bind*/ (stored, blobs) = externalize_for_store(store, message);
-        let seq =
-          match query_one(store, vec![ "seq" ],
-              ("FROM session_message WHERE id = ".to_string()
-              + &sql_text(crate::message::id(message)))) {
-          Ok(Some([ value ])) => {
-              match int_of_text(value) { Ok(n) => { n }, Err(_) => { 0 } }
-          }
-          _ => { 0 }
-          };
-        let old_hashes =
-          referenced_hashes(store, ("r.message_id = ".to_string() + &sql_text(crate::message::id(message))));
-        let (data, parts) =
-          message_data_sql(old_row_json(store, session_id, crate::message::id(message)), stored);
-        let now = now_ms();
-        let script =
-          "BEGIN IMMEDIATE;
-UPDATE session_message SET type = ".to_string()
-          + &sql_text(crate::message::type_name(stored))
-          + ", time_updated = " + &sql_int64(now) + ", data = " + &sql_text(data)
-          + " WHERE id = " + &sql_text(crate::message::id(message))
-          + " AND session_id = " + &sql_text(session_id)
-          + ";
-DELETE FROM session_part WHERE message_id = "
-          + &sql_text(crate::message::id(message)) + ";
-"
-          + &rt_string_concat("
-",
-              rt_list_mapi((|ordinal, part|
-                   part_insert_sql(session_id, crate::message::id(message), ordinal, part, crate::message::time_created(message), now)), parts))
-          + "
-DELETE FROM session_asset WHERE message_id = "
-          + &sql_text(crate::message::id(message)) + ";
-"
-          + &release_refs_sql("message_id = ".to_string() + &sql_text(crate::message::id(message)))
-          + "
-"
-          + &blob_refs_sql(store, session_id, seq, stored, blobs)
-          + "
-"
-          + &asset_rows_sql(store, session_id, seq, stored)
-          + "
-COMMIT;";
-        let /*let* Result bind*/ _ = exec(store, script);
-        release_blob_files(store, old_hashes);
-        Ok(true)
-      }
-}
-
-pub fn delete_message(store: &mut SqliteStore, message_id: &str) { // RT-TODO: signature types for delete_message
-      let /*let* Result bind*/ present = exists(store, "session_message", message_id);
-      if !present { Ok(false)
-      } else {
-        // session_part rows cascade via foreign key; blob refs release.
-        let hashes =
-          referenced_hashes(store, ("r.message_id = ".to_string() + &sql_text(message_id)));
-        let /*let* Result bind*/ _ =
-          exec(store,
-            ("BEGIN IMMEDIATE;
-DELETE FROM session_asset WHERE message_id = ".to_string()
-            + &sql_text(message_id) + ";
-"
-            + &release_refs_sql("message_id = ".to_string() + &sql_text(message_id))
-            + "
-DELETE FROM session_message WHERE id = " + &sql_text(message_id)
-            + ";
-COMMIT;"));
-        release_blob_files(store, hashes);
-        Ok(true)
-      }
-}
-
-// Row plus full history replacement, in one transaction.
-// Incremental save: only new/changed messages are deleted and
-//   reinserted (with their parts/assets/blob refs), seq-only
-//   moves are UPDATEs, vanished messages are deleted. The old
-//   full-history delete+reinsert ran on every turn settle (and
-//   every intermediate step persist), so final completion froze
-//   for a duration proportional to the whole conversation
-//   (0.1.57). Unchanged detection is physical identity of the
-//   immutable message record against the last written/loaded
-//   copy; a cache miss (first save of a session this store has
-//   not loaded) rewrites that message, never loses it. 
-pub fn save_session(store: &mut SqliteStore, location: RtTodo, session: crate::session::Session) { // RT-TODO: signature types for save_session
-      let /*let* Result bind*/ _ = put_session(store, location, session);
-      let session_id = session.id;
-      let history = crate::session::history(session);
-      let cache =
-        match rt_hashtbl_find_opt(store.saved_messages, session_id) {
-        Some(cache) => { cache }
+    };
+    let existing = get_session(store.clone(), session_id.clone())?;
+    match existing {
+        Some(recorded) => Ok(recorded),
         None => {
-            let cache = rt_hashtbl_create(64);
-            rt_hashtbl_replace(store.saved_messages, session_id, cache);
-            cache
+            let parent_ok = match parent_id.clone() {
+                None => true,
+                Some(parent_id) => exists(store.clone(), "session_v2".to_string(), parent_id)?,
+            };
+            if !parent_ok {
+                Err(Error::Not_found(parent_id.unwrap_or("".to_string())))
+            } else {
+                let now = now_ms();
+                let session = crate::session::T {
+                    id: session_id,
+                    parentID: parent_id,
+                    fork: None,
+                    projectID: location.project_id.clone(),
+                    agent,
+                    model,
+                    cost: 0.0,
+                    tokens: crate::session::Tokens { input: 0, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 },
+                    outcome: None,
+                    title,
+                    location: crate::session::Location { directory: location.directory.clone(), workspaceID: location.workspace_id.clone() },
+                    subpath: location.path.clone(),
+                    metadata: None,
+                    permissions: None,
+                    revert: None,
+                    time_created: now,
+                    time_updated: now,
+                    time_busy: None,
+                    time_idle: None,
+                    time_viewed: None,
+                    time_archived: None,
+                    messages_rev: vec![],
+                    history_cache: None,
+                };
+                put_session(store, Some(location), session)
+            }
         }
-        };
-      let indexed = rt_list_mapi((|seq, message| (seq, message)), history);
-      let present = rt_hashtbl_create(64);
-      rt_list_iter((|(_, message)| rt_hashtbl_replace(present, crate::message::id(message), ())), indexed);
-      let deleted =
-        rt_hashtbl_fold((|id, _, acc| {
-            if rt_hashtbl_mem(present, id) { acc } else { { let mut __v = vec![id]; __v.extend(acc); __v } }
-          }), cache, Vec::new());
-      let (changed, seq_only) =
-        rt_list_fold_left((|(changed, seq_only), (seq, message)| {
-            match rt_hashtbl_find_opt(cache, crate::message::id(message)) {
-            Some((saved, saved_seq)) if saved == message => {
-                if saved_seq == seq { (changed, seq_only)
-                } else { (changed, { let mut __v = vec![(seq, message)]; __v.extend(seq_only); __v }) }
-            }
-            _ => { ({ let mut __v = vec![(seq, message)]; __v.extend(changed); __v }, seq_only) }
-            }
-          }), (Vec::new(), Vec::new()), indexed);
-      let changed = rt_list_rev(changed);
-      if changed == Vec::new() && seq_only == Vec::new() && deleted == Vec::new() { Ok(session)
-      } else {
-        let /*let* Result bind*/ stored_changed =
-          rt_result_map(rt_list_rev, rt_list_fold_left((|acc, (seq, message)| {
-              match acc {
-              e @ Err(_) => { e }
-              Ok(items) => {
-                  match externalize_for_store(store, message) {
-                  Ok((stored, blobs)) => {
-                      let old =
-                        old_row_json(store, session_id, crate::message::id(message));
-                      Ok({ let mut __v = vec![(seq, stored, blobs, old)]; __v.extend(items); __v })
-                  }
-                  e @ Err(_) => { e }
-                  }
-              }
-              }
-            }), Ok(Vec::new()), changed));
-        let touched_ids =
-          { let mut __v = deleted; __v.extend(rt_list_map((|(_, message)| crate::message::id(message)), changed)); __v };
-        let old_hashes =
-          match touched_ids {
-          [] => { Vec::new() }
-          ids => {
-              referenced_hashes(store,
-                ("r.session_id = ".to_string() + &sql_text(session_id)
-                 + " AND r.message_id IN ("
-                 + &rt_string_concat(", ", rt_list_map(sql_text, ids))
-                 + ")"))
-          }
-          };
-        let delete_message_sql = |id| {
-          "DELETE FROM session_asset WHERE session_id = ".to_string()
-          + &sql_text(session_id) + " AND message_id = " + &sql_text(id)
-          + ";
-"
-          + &release_refs_sql("session_id = ".to_string() + &sql_text(session_id)
-               + " AND message_id = " + &sql_text(id))
-          + "
-DELETE FROM session_part WHERE session_id = "
-          + &sql_text(session_id) + " AND message_id = " + &sql_text(id)
-          + ";
-DELETE FROM session_message WHERE session_id = "
-          + &sql_text(session_id) + " AND id = " + &sql_text(id) + ";"
-        };
-        let script =
-          "BEGIN IMMEDIATE;
-".to_string()
-          + &rt_string_concat("
-", rt_list_map(delete_message_sql, touched_ids))
-          + "
-"
-          + &rt_string_concat("
-",
-              rt_list_map((|(seq, stored, blobs, old)| {
-                   message_insert_sql(old, session_id, seq, stored) + "
-"
-                   + &blob_refs_sql(store, session_id, seq, stored, blobs) + "
-"
-                   + &asset_rows_sql(store, session_id, seq, stored)
-                 }), stored_changed))
-          + "
-"
-          + &rt_string_concat("
-",
-              rt_list_map((|(seq, message)| {
-                   let id = sql_text(crate::message::id(message));
-                   "UPDATE session_message SET seq = ".to_string() + &sql_int(seq)
-                   + " WHERE session_id = " + &sql_text(session_id)
-                   + " AND id = " + &id
-                   + ";
-UPDATE session_asset SET seq = " + &sql_int(seq)
-                   + " WHERE session_id = " + &sql_text(session_id)
-                   + " AND message_id = " + &id
-                   + ";
-UPDATE blob_ref_v2 SET seq = " + &sql_int(seq)
-                   + " WHERE session_id = " + &sql_text(session_id)
-                   + " AND message_id = " + &id + ";"
-                 }), seq_only))
-          + "
-COMMIT;";
-        let /*let* Result bind*/ _ = exec(store, script);
-        // cache only after the write lands
-        rt_list_iter((|id| rt_hashtbl_remove(cache, id)), deleted);
-        rt_list_iter((|(seq, message)|
-            rt_hashtbl_replace(cache, crate::message::id(message), (message, seq))), indexed);
-        release_blob_files(store, old_hashes);
-        Ok(session)
-      }
+    }
 }
 
-pub fn get_session(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for get_session
-      let /*let* Result bind*/ row =
-        query_one(store, session_columns,
-          ("FROM session_v2 WHERE id = ".to_string() + &sql_text(session_id)));
-      match row {
-      None => { Ok(None) }
-      Some(row) => {
-          let /*let* Result bind*/ session = session_of_row(row);
-          let /*let* Result bind*/ history =
-            messages(store, session_id, Some(crate::session_store::Session_store::Asc), None, None);
-          session.messages_rev = rt_list_rev(history);
-          // loaded rows are the incremental-save baseline
-          let cache = rt_hashtbl_create(64);
-          rt_list_iteri((|seq, message|
-              rt_hashtbl_replace(cache, crate::message::id(message), (message, seq))), history);
-          rt_hashtbl_replace(store.saved_messages, session_id, cache);
-          Ok(Some(session))
-      }
-      }
+/* Recursive delete like Session_store.remove: parent row first, then
+   descendants; message/part rows cascade by foreign key. */
+pub fn remove_session(mut store: SqliteStore, mut session_id: String) -> Result<(), Error> {
+    let present = exists(store.clone(), "session_v2".to_string(), session_id.clone())?;
+    if !present {
+        return Err(Error::Not_found(session_id));
+    }
+    let rows = query(store.clone(), vec!["id".to_string()],
+        format!("FROM (WITH RECURSIVE descendants(id) AS (SELECT id FROM session_v2 WHERE parent_id = {} UNION ALL SELECT s.id FROM session_v2 s JOIN descendants d ON s.parent_id = d.id) SELECT id FROM descendants)",
+            sql_text(session_id.clone())))?;
+    let descendant_ids: Vec<String> = rows.into_iter().filter_map(|row| match row.as_slice() {
+        [Some(id)] => Some(id.clone()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    let mut all_ids = vec![session_id.clone()];
+    all_ids.extend(descendant_ids);
+    let mut hashes: Vec<String> = vec![];
+    for id in all_ids.clone() {
+        hashes.extend(referenced_hashes(store.clone(), format!("r.session_id = {}", sql_text(id))));
+    }
+    let mut statements = vec!["BEGIN IMMEDIATE;".to_string()];
+    for id in all_ids.clone() {
+        statements.push(format!("DELETE FROM session_asset WHERE session_id = {};", sql_text(id.clone())));
+        statements.push(release_refs_sql(format!("session_id = {}", sql_text(id.clone()))));
+        statements.push(format!("DELETE FROM codemode_repl_session WHERE session_id = {};", sql_text(id.clone())));
+        statements.push(format!("DELETE FROM codemode_repl_blob_ref WHERE session_id = {};", sql_text(id.clone())));
+        statements.push(format!("DELETE FROM session_v2 WHERE id = {};", sql_text(id)));
+    }
+    statements.push("COMMIT;".to_string());
+    exec(store.clone(), statements.join("\n"))?;
+    let _ = exec(store.clone(), "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);".to_string());
+    {
+        let mut inner = store.inner.lock();
+        for id in all_ids.clone() {
+            inner.saved_messages.remove(&id);
+        }
+    }
+    for id in all_ids {
+        run_repl_release_hook(id);
+    }
+    release_blob_files(store, hashes);
+    Ok(())
+}
+
+pub fn delete_session(mut store: SqliteStore, mut session_id: String) -> Result<(), Error> {
+    remove_session(store, session_id)
 }

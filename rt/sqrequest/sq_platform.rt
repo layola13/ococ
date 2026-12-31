@@ -1,6 +1,4 @@
 // Ported from sqrequest/sq_platform.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* Platform interface for the standalone sqrequest program.
    It cannot link the main program's Platform library (separate
@@ -9,65 +7,91 @@ pub type RtAny = String;
    CSPRNG, CA anchors, socket timeout encoding.  Keep the
    policy shapes in sync with lib/platform.ml Platform.Ca. */
 
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
 pub enum Os {
     Windows,
     Cygwin,
     Darwin,
     Linux,
-    Other_unix,
+    OtherUnix,
 }
 
-// RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn os() -> RtAny {
-      match rt_sys_os_type with
-      | "Win32" -> Windows
-      | "Cygwin" -> Cygwin
-      | _ -> (
-          /* No uname stub in this binary; the bundle candidates
-             below cover Darwin/Linux alike, and identity beyond
-             Windows only selects CA bundle paths. */
-          try
-            let ic = open_in "/etc/ssl/cert.pem" ;
-            close_in ic;
-            if rt_sys_file_exists "/System/Library/CoreServices" then Darwin
-            else Linux
-          with Sys_error _ -> Linux)
+// OCaml: match Sys.os_type with "Win32" -> Windows | "Cygwin" ->
+// Cygwin | _ -> (try open /etc/ssl/cert.pem; Darwin if
+// /System/Library/CoreServices exists else Linux with Sys_error
+// _ -> Linux). Rattle std::env::consts::OS is the Sys.os_type
+// analogue ("windows" for Win32; this std only hosts linux, so
+// the other arms are the faithful shape for other hosts).
+pub fn os() -> Os {
+    match std::env::consts::OS {
+        "windows" => Os::Windows,
+        "cygwin" => Os::Cygwin,
+        _ => {
+            /* No uname stub in this binary; the bundle candidates
+               below cover Darwin/Linux alike, and identity beyond
+               Windows only selects CA bundle paths. */
+            match std::fs::File::open("/etc/ssl/cert.pem") {
+                Ok(_ic) => {
+                    if std::fs::metadata("/System/Library/CoreServices")
+                        .is_ok()
+                    {
+                        Os::Darwin
+                    } else {
+                        Os::Linux
+                    }
+                }
+                Err(_) => Os::Linux,
+            }
+        }
+    }
 }
 
-pub fn is_windows() -> RtAny {
-     os = Windows
+pub fn is_windows() -> bool {
+    os() == Os::Windows
 }
 
-// RT-TODO: nested module/functor
 pub mod random {
-  pub fn bytes(n: super::RtAny) -> super::RtAny {
-    panic!("RT-STUB caml_sq_random_bytes")
-  }
-  pub fn string(n: super::RtAny) -> super::RtAny {
-    crate::bytes::to_string (bytes n)
-  }
+    // BCryptGenRandom on Windows, /dev/urandom on POSIX
+    // (sq_stubs.c caml_sq_random_bytes). No Rattle std CSPRNG
+    // surface yet: loud RT-STUB per rt/C-SHIM.md until the C
+    // shim lands; never fake randomness.
+    pub fn bytes(_n: i64) -> Vec<u8> {
+        panic!("RT-STUB caml_sq_random_bytes")
+    }
+
+    // OCaml Bytes.to_string (bytes n): binary string, here the
+    // same Vec<u8> wire shape.
+    pub fn string(n: i64) -> Vec<u8> {
+        bytes(n)
+    }
 }
 
-
-// RT-TODO: nested module/functor
 pub mod ca {
-  pub fn system_store_pem(_unit: ()) -> super::RtAny {
-    panic!("RT-STUB caml_sq_system_ca_pem")
-  }
-  pub fn env_vars() -> super::RtAny {
-    [ "SQREQUEST_CA_FILE"; "SSL_CERT_FILE" ]
-  }
-  pub fn bundle_candidates_for(arg0: super::RtAny) -> super::RtAny {
-    match arg0 with
-    | Windows -> []
-    | Darwin -> [ "/etc/ssl/cert.pem" ]
-    | Linux | Cygwin | Other_unix ->
-        [
-          "/etc/ssl/certs/ca-certificates.crt";
-          "/etc/pki/tls/certs/ca-bundle.crt";
-          "/etc/ssl/cert.pem";
-        ]
-  }
+    use super::Os;
+
+    // Windows ROOT store via crypt32 as PEM; None elsewhere
+    // (sq_stubs.c caml_sq_system_ca_pem). Loud RT-STUB per
+    // rt/C-SHIM.md until the C shim lands; returning None here
+    // would silently drop the Windows system anchors.
+    pub fn system_store_pem() -> Option<String> {
+        panic!("RT-STUB caml_sq_system_ca_pem")
+    }
+
+    pub fn env_vars() -> Vec<&'static str> {
+        vec!["SQREQUEST_CA_FILE", "SSL_CERT_FILE"]
+    }
+
+    pub fn bundle_candidates_for(os: Os) -> Vec<&'static str> {
+        match os {
+            Os::Windows => Vec::new(),
+            Os::Darwin => vec!["/etc/ssl/cert.pem"],
+            Os::Linux | Os::Cygwin | Os::OtherUnix => vec![
+                "/etc/ssl/certs/ca-certificates.crt",
+                "/etc/pki/tls/certs/ca-bundle.crt",
+                "/etc/ssl/cert.pem",
+            ],
+        }
+    }
 }
 
 /* OCaml win32unix passes a struct timeval to setsockopt, but
@@ -75,6 +99,10 @@ pub mod ca {
    count and read tv_sec as milliseconds (60.0 -> 60ms, CI
    gate ETIMEDOUT); encode the millisecond count in the
    tv_sec field there. */
-pub fn sockopt_timeout_value(secs: RtAny) -> RtAny {
-      if is_windows then float_of_int (int_of_float (secs * 1000.)) else secs
+pub fn sockopt_timeout_value(secs: f64) -> f64 {
+    if is_windows() {
+        (secs * 1000.0) as i64 as f64
+    } else {
+        secs
+    }
 }

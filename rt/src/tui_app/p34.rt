@@ -179,7 +179,7 @@ made later hover motion look like a selection drag */
                    show_toast(
                        State { indicator_hovered: Some(e.name), ..state },
                        crate::tui_screens::toast_make(
-                       /*variant=*/ crate::tui_screens::Toast_info,
+                       /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                        /*duration_ms=*/ 3000,
                        format!("{}{}",
                        e.icon,
@@ -354,12 +354,7 @@ arm autoscroll (tick steps it); back inside disarms */
                        super::list_filter(
                        |(_, line)| {
                        // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
-                       let contains = |j| {
-                       j + (first).len() as i64 <= (line).len() as i64
-                       && (line)[((j) as usize)..(((j) + ((first).len() as i64)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
-                       == first
-                       || contains((j + 1))
-                       };
+                       let contains = |j| super::rt_contains_from(&line, &first, j);
                        contains(0)
                        },
                        (lines).iter().enumerate().map(|(__i, __x)| ((|i, line| (i, line)))(__i as i64, __x.clone())).collect::<Vec<_>>(),
@@ -395,16 +390,13 @@ arm autoscroll (tick steps it); back inside disarms */
            /*x=*/ x,
            /*y=*/ y,
        );
-   let stuck_hit = state.dialog.is_none()
-       && state.panel.is_none()
-       && state.connect_view.is_none()
-       && !(is_home(state))
-       && let layout = layout_of(/*width=*/ w, state);
+   let stuck_hit = { let layout = layout_of(/*width=*/ w, state);
        let strip = if layout.tabs_horizontal { 1 } else { 0 };
-       y == strip
+       state.dialog.is_none() && state.panel.is_none() && state.connect_view.is_none()
+           && !(is_home(state)) && y == strip
            && x >= layout.tabs_width
            && x < layout.tabs_width + layout.content_width
-           && stuck_header_of(state) != None;
+           && stuck_header_of(state).is_some() };
 /* group-view.tsx / CompactionMessage / TurnTokenUsage /
 SessionNoticeMessageV2 / ExecuteCallView / InlineTool
 onMouseOver/onMouseOut: the disclosure header (or
@@ -430,7 +422,7 @@ stuck_hovered's. */
                || x >= layout.tabs_width + layout.content_width
                || y < strip
                || y >= strip + view
-               || (y == strip && stuck_header_of(state) != None)
+               || (y == strip && stuck_header_of(state).is_some())
         {
            None
        } else {
@@ -441,10 +433,10 @@ stuck_hovered's. */
                    super::list_find_opt(
                        |span| {
                        crate::tui_message::is_transcript_hover_key(span.span_key)
-                       && span.span_offset == history_row
-                       || crate::tui_message::is_transcript_hover_range_key(span.span_key)
+                       && (span.span_offset == history_row
+                       || (crate::tui_message::is_transcript_hover_range_key(span.span_key)
                        && span.span_offset <= history_row
-                       && history_row < span.span_offset + span.span_height
+                       && history_row < span.span_offset + span.span_height))
                        },
                        group_summary_spans_of(state),
                    ),
@@ -539,7 +531,7 @@ ending a selection opens nothing here) */
            {
                Some((id, _, _)) => {
                    match message_by_id(state, id) {
-                       Some(crate::message::User(_)) => Some(id),
+                       Some(crate::message::T::User(_)) => Some(id),
                        _ => None,
                    }
                }
@@ -554,25 +546,23 @@ on the staged-revert panel clears the revert (the
 session.redo arm: busy rejects with a toast, the
 restored prompt leaves the composer); a click ending
 a selection does nothing */
-   let revert_click = plain_click
-       && state.dialog.is_none()
-       && state.panel.is_none()
-       && state.connect_view.is_none()
-       && state.text_selection.is_none()
-       && !(is_home(state))
-       && let layout = layout_of(/*width=*/ w, state);
+   let revert_click = { let layout = layout_of(/*width=*/ w, state);
        let strip = if layout.tabs_horizontal { 1 } else { 0 };
        let (_, view, _, offset) = transcript_metrics(state);
-       x >= layout.tabs_width
+       let history_row = offset + (y - strip) - 1;
+       plain_click && state.dialog.is_none() && state.panel.is_none()
+           && state.connect_view.is_none() && state.text_selection.is_none()
+           && !(is_home(state))
+           && x >= layout.tabs_width
            && x < layout.tabs_width + layout.content_width
            && y >= strip
            && y < strip + view
-           && let history_row = offset + (y - strip) - 1;
-           match revert_row_range_of(state) {
+           && match revert_row_range_of(state) {
                Some((start, len)) => history_row >= start && history_row < start + len,
                None => false,
-           };
-   let goal_click = plain_click
+           } };
+   let goal_click = { let label = match state.goal_view { Some(view) => crate::tui_screens::goal_footer_label(view.goal_status), None => "".to_string() };
+       plain_click
        && state.dialog.is_none()
        && state.panel.is_none()
        && state.connect_view.is_none()
@@ -580,7 +570,7 @@ a selection does nothing */
 /* the label lives in the prompt footer (bottom rows);
   a transcript row quoting it must not open the dialog */
        && y >= h - 3
-       && let label = crate::tui_screens::goal_footer_label((state.goal_view).unwrap().goal_status);
+       &&
 /* cell columns, not byte offsets: a multibyte prefix
   (live-counts "↓ 1 shell · ", tabs rail) shifted the
   old byte-index window right of the visible label and
@@ -590,7 +580,7 @@ a selection does nothing */
            label,
            /*x=*/ x,
            /*y=*/ y,
-       );
+       ) };
    if session_link_hit.is_some() {
        match session_link_hit {
            Some((clear_dialogs, session_id)) => {
@@ -613,13 +603,15 @@ a selection does nothing */
            && state.panel.is_none()
            && state.connect_view.is_none()
            && !(is_home(state))
-           && file_link_target_at(state, /*x=*/ x, /*y=*/ y) != None
+           && file_link_target_at(state, /*x=*/ x, /*y=*/ y).is_some()
     {
        match file_link_target_at(state, /*x=*/ x, /*y=*/ y) {
            Some(path) => open_file_preview(state, path),
            None => (state, Continue),
        }
    } else if {
+ let layout = layout_of(/*width=*/ w, state);
+
 /* sidebar lock row click (user 2026-12-30): toggles the
   lock, persisted as sidebarLocked in layout.json */
        plain_click
@@ -630,8 +622,8 @@ a selection does nothing */
            && state.screens.plugin_panel.is_none()
            && !(state.terminal_active)
            && !(diff_panel_open(state))
-           && let layout = layout_of(/*width=*/ w, state);
-           match sidebar_geometry(/*width=*/ w, state, layout) {
+           
+           && match sidebar_geometry(/*width=*/ w, state, layout) {
                Some((panel_x, panel_w)) => {
                    let strip = if layout.tabs_horizontal { 1 } else { 0 };
                    x >= panel_x
@@ -640,13 +632,14 @@ a selection does nothing */
                }
                None => false,
            }
-   } {
+   
+} {
        let locked = !(state.sidebar.locked);
        (
            show_toast(
                State {
                    sidebar_floating: (if locked { false } else { state.sidebar_floating }),
-                   sidebar: Sidebar {
+                   sidebar: crate::tui_sidebar::Sidebar {
                        locked,
                        open_: locked || state.sidebar.open_,
                        visible: true,
@@ -656,7 +649,7 @@ a selection does nothing */
                    ..state
                },
                crate::tui_screens::toast_make(
-                   /*variant=*/ crate::tui_screens::Toast_info,
+                   /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                    /*duration_ms=*/ 5000,
                    if locked {
                        "Sidebar locked u{2014} it will not auto-hide".to_string()
@@ -676,6 +669,8 @@ a selection does nothing */
            ),
        )
    } else if {
+ let layout = layout_of(/*width=*/ w, state);
+
 /* sidebar.rs overlay on_mouse: a click on the scrim,
   outside the panel, closes any sidebar shown over the
   transcript -- a floated one with no layout state
@@ -685,21 +680,22 @@ a selection does nothing */
            && state.panel.is_none()
            && state.connect_view.is_none()
            && !(is_home(state))
-           && let layout = layout_of(/*width=*/ w, state);
-           layout.sidebar_overlay
+           
+           && layout.sidebar_overlay
                && !(state.sidebar.locked)
                && match sidebar_geometry(/*width=*/ w, state, layout) {
                    Some((panel_x, _)) => x < panel_x,
                    None => false,
                }
-   } {
+   
+} {
        if sidebar_floating_shown(state) {
            (State { sidebar_floating: false, ..state }, Continue)
        } else {
            (
                State {
                    layout_sidebar: Some("hide".to_string()),
-                   sidebar: Sidebar { visible: false, open_: false, ..state.sidebar.clone() },
+                   sidebar: crate::tui_sidebar::Sidebar { visible: false, open_: false, ..state.sidebar.clone() },
                    ..state
                },
                Layout_changed(
@@ -708,6 +704,13 @@ a selection does nothing */
            )
        }
    } else if {
+ let live_width = match footer_pill(state) {
+                   Some((label, _)) => crate::tui::text_width(label) + 2,
+                   None => 0,
+               };
+
+ let layout = layout_of(/*width=*/ w, state);
+
 /* prompt_footer.rs indicator Click: session.sidebar.toggle
   with input "float" -- floats the hidden sidebar over
   the transcript at any width (no layout state
@@ -723,12 +726,8 @@ a selection does nothing */
            && !(diff_panel_open(state))
            && y >= h - 3
            && (state.live.interrupt_armed_at.is_none() || w >= 80)
-           && let layout = layout_of(/*width=*/ w, state);
-           !(layout.sidebar_overlay)
-               && let live_width = match footer_pill(state) {
-                   Some((label, _)) => crate::tui::text_width(label) + 2,
-                   None => 0,
-               };
+           && !(layout.sidebar_overlay)
+               && {
                let label = crate::tui::footer_indicator_visible(
                    /*hints=*/ setting_bool_of(state, vec!["prompt".to_string(), "hints".to_string()], true),
                    /*live_width=*/ live_width,
@@ -754,8 +753,10 @@ a selection does nothing */
                        label,
                        /*x=*/ x,
                        /*y=*/ y,
-                   )
-   } {
+                   ) }
+   
+
+} {
        let layout = layout_of(/*width=*/ w, state);
        if !(state.terminal_active) && layout.sidebar_width > 0 {
 /* placed docked: float() toggles, persisting hide */
@@ -775,7 +776,7 @@ a selection does nothing */
    } else if plain_click && jump_hit {
 /* session-jump-to-latest onMouseUp=toBottom */
        (transcript_last(state), Continue)
-   } else if plain_click && indicator_at(state, /*x=*/ x, /*y=*/ y) != None {
+   } else if plain_click && indicator_at(state, /*x=*/ x, /*y=*/ y).is_some() {
        match indicator_at(state, /*x=*/ x, /*y=*/ y) {
            Some((_, command)) => submit_prompt(state, command),
            None => (state, Continue),
@@ -854,7 +855,7 @@ a selection does nothing */
                        show_toast(
                        state,
                        crate::tui_screens::toast_make(
-                       /*variant=*/ crate::tui_screens::Toast_info,
+                       /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                        "Copied to clipboard".to_string(),
                        ),
                        ),

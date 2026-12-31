@@ -25,7 +25,7 @@ match rt_stitch { _ => { { {
                                             crate::tui_effects::copy_to_clipboard(text) {
                                             true
                                             }  else { { { state = crate::tui_app::show_toast((crate::tui_app::set_export_copied((state).clone() /* deref */,
-                                            false)), (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            false)), (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             "Failed to copy to clipboard"))); true
                                             }
                                             }
@@ -34,8 +34,8 @@ match rt_stitch { _ => { { {
                                             { let mut ok = /* routes/session copy commands toast success only after the clipboard write resolves */ crate::tui_effects::copy_to_clipboard(text); {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
                                             (crate::tui_screens::toast_make((if ok {
-                                            crate::tui_screens::TuiScreens::Toast_success
-                                            }  else { crate::tui_screens::TuiScreens::Toast_error
+                                            crate::tui_screens::ToastVariant::Toast_success
+                                            }  else { crate::tui_screens::ToastVariant::Toast_error
                                             }), (if ok { success
                                             }  else { failure
                                             })))); true
@@ -54,7 +54,7 @@ match rt_stitch { _ => { { {
                                             crate::prompt_attach::clipboard_read_error(result) {
                                             Some(message) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             message)))
                                             }, None => { ()
                                             }
@@ -116,10 +116,10 @@ match rt_stitch { _ => { { {
                                             (crate::tui_app::tui((state).clone() /* deref */)).session; {
                                             (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                             { let mut content = match options.export_format {
-                                            crate::tui_screens::TuiScreens::Export_markdown => {
+                                            crate::tui_screens::ExportFormat::Export_markdown => {
                                             crate::session_cmd::format_session_transcript(options.export_thinking,
                                             options.export_tools, session, (crate::session::history(session)))
-                                            }, crate::tui_screens::TuiScreens::Export_json => {
+                                            }, crate::tui_screens::ExportFormat::Export_json => {
                                             crate::session_cmd::export(crate::session_cmd::Format {
                                             session: session, project_id: session.projectID, directory: directory
                                             }, options.export_sanitize, ())
@@ -131,21 +131,21 @@ match rt_stitch { _ => { { {
                                                never the success toast */
                                             (!(crate::tui_effects::copy_to_clipboard(content))) {
                                             { panic!("{}", "clipboard") /* RT-TODO: exception->Result */; state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_success,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
                                             (crate::i18n::tr("Copied to clipboard")))))
                                             };
                                             }
                                             }
                                             }  else { { { let mut dir = match options.export_location {
-                                            crate::tui_screens::TuiScreens::Export_temp => {
+                                            crate::tui_screens::ExportLocation::Export_temp => {
                                             crate::filename::get_temp_dir_name(())
-                                            }, crate::tui_screens::TuiScreens::Export_project => {
+                                            }, crate::tui_screens::ExportLocation::Export_project => {
                                             directory
                                             }
                                             }; { let mut ext = match options.export_format {
-                                            crate::tui_screens::TuiScreens::Export_markdown => {
+                                            crate::tui_screens::ExportFormat::Export_markdown => {
                                             "md"
-                                            }, crate::tui_screens::TuiScreens::Export_json => {
+                                            }, crate::tui_screens::ExportFormat::Export_json => {
                                             "json"
                                             }
                                             }; { let mut path = filename_concat(dir, (format!("session-{}.{}",
@@ -180,7 +180,7 @@ match rt_stitch { _ => { { {
                                             }
                                             })) { Ok(__v) => __v, Err(_) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             "Failed to export session")))
                                             }
                                             }
@@ -201,7 +201,7 @@ match rt_stitch { _ => { { {
                                                kickoff synthetic. */
                                             crate::tui_app::submit_prompt((state).clone() /* deref */, "/goal resume"); {
                                             state = next; (match action {
-                                            crate::tui_app::TuiApp::Submit(prompt) => {
+                                            crate::tui_app::Action::Submit(prompt) => {
                                             { draw(true, ()); drive(prompt); refresh(())
                                             }
                                             }, _ => { execute_goal_command("resume")
@@ -239,7 +239,7 @@ match rt_stitch { _ => { { {
                                             }
                                             }, /* restoreExtmarksFromPrompt after the editor result realigns the chips */ Error(message) =>
                                             { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make("Failed to open editor", crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make("Failed to open editor", crate::tui_screens::ToastVariant::Toast_error,
                                             message)))
                                             }
                                             }); true
@@ -293,15 +293,15 @@ match rt_stitch { _ => { { {
                                             { crate::editor_transport::clear_selection(editor_transport); {
                                             let mut apply_editor_transport = | (): () | {
                                             { list_iter(((| mut event: String /* RT-TODO: param type */ | {
-                                            match event { crate::editor_transport::EditorTransport::Selection_changed(selection) =>
+                                            match event { crate::editor_transport::Event::Selection_changed(selection) =>
                                             { { state = crate::tui_app::set_editor_selection((state).clone() /* deref */,
                                             selection); needs_draw = true
                                             }
-                                            }, crate::editor_transport::EditorTransport::Mention(mention) =>
+                                            }, crate::editor_transport::Event::Mention(mention) =>
                                             { { state = crate::tui_app::insert_editor_mention((state).clone() /* deref */,
                                             (sys_getcwd()), mention); needs_draw = true
                                             }
-                                            }, crate::editor_transport::EditorTransport::Server(_) | crate::editor_transport::EditorTransport::Status(_) =>
+                                            }, crate::editor_transport::Event::Server(_) | crate::editor_transport::Event::Status(_) =>
                                             { ()
                                             }
                                             }
@@ -400,7 +400,7 @@ match rt_stitch { _ => { { {
                                             ()
                                             }, Some((next, action)) => {
                                             { startup_prompt_pending = None; state = next; (match action {
-                                            crate::tui_app::TuiApp::Submit(prompt) => {
+                                            crate::tui_app::Action::Submit(prompt) => {
                                             { draw(true, ()); drive(prompt); refresh(())
                                             }
                                             }, action => { {
@@ -512,16 +512,16 @@ match rt_stitch { _ => { { {
                                                state, like the original's reactive read */
                                             surface_of((state).clone() /* deref */); if (surface != (prev_surface).clone() /* deref */) {
                                             { { { prev_surface = surface; (match surface {
-                                            (_, Some(crate::tui_app::TuiApp::Models | crate::tui_app::TuiApp::Connect)) =>
+                                            (_, Some(crate::tui_app::DialogKind::Models | crate::tui_app::DialogKind::Connect)) =>
                                             { hooks.on_catalog_needed(())
                                             }, _ => { ()
                                             }
                                             }); match surface {
                                             (None, None) => {
                                             ()
-                                            }, (_, Some(crate::tui_app::TuiApp::Models | crate::tui_app::TuiApp::Connect)) =>
+                                            }, (_, Some(crate::tui_app::DialogKind::Models | crate::tui_app::DialogKind::Connect)) =>
                                             { refresh_models(())
-                                            }, (Some(crate::tui_app::TuiApp::Diff), _) => {
+                                            }, (Some(crate::tui_app::PanelKind::Diff), _) => {
                                             if
                                             /* paint "Loading diff…" instead of a false empty state while
                                                the diff lane runs; Esc closes the panel meanwhile (the
@@ -538,7 +538,7 @@ match rt_stitch { _ => { { {
                                             }))); refresh_diff(())
                                             };
                                             }
-                                            }, (Some(crate::tui_app::TuiApp::Stats), _) => {
+                                            }, (Some(crate::tui_app::PanelKind::Stats), _) => {
                                             refresh_stats(())
                                             }, _ => { refresh(())
                                             }

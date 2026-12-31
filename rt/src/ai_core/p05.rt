@@ -8,19 +8,19 @@
 pub mod cache_policy {
     use crate::message::Json as MessageJson;
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Hint {
         pub ttl: Option<String>,
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     pub enum MessagesStrategy {
         LatestUserMessage,
         LatestAssistant,
         Tail(i64),
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub enum Policy {
         Auto,
         NonePolicy,
@@ -32,7 +32,7 @@ pub mod cache_policy {
         },
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub enum Explicit {
         NoExplicit,
         ExplicitAll,
@@ -42,26 +42,26 @@ pub mod cache_policy {
         },
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Part {
         pub kind: String,
         pub cache: Option<Hint>,
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Message {
         pub role: String,
         pub content: Vec<Part>,
         pub marker: bool,
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub enum ToolEntry {
         Tool { name: String, cache: Option<Hint> },
         Namespace { name: String, tools: Vec<ToolEntry> },
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Request {
         pub tools: Vec<ToolEntry>,
         pub system: Vec<Part>,
@@ -102,7 +102,7 @@ pub mod cache_policy {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     pub struct Resolved {
         pub r_tools: bool,
         pub r_system: bool,
@@ -416,7 +416,7 @@ pub mod cache_policy {
     // [apply] preserves them and counts them against the cap; the
     // per-protocol lowering then spends its own 4-breakpoint budget
     // in protocol order (utils/cache.ts).
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Manual {
         pub tool_hints: Vec<(i64, Hint)>,
         pub system_hints: Vec<(i64, Hint)>,
@@ -579,7 +579,7 @@ pub mod cache_policy {
     }
 
     // utils/cache.ts Breakpoints: shared counter, dropped past cap.
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Breakpoints {
         pub remaining: i64,
         pub dropped: i64,

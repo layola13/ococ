@@ -1,5 +1,4 @@
 // Ported from lib/provider_env.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 /* Provider environment variables and config field names, mirroring
    opencode. Provider env lists come from the models.dev snapshot
    (packages/core/src/models-dev/snapshot.txt, SourceProvider.env in
@@ -10,163 +9,133 @@
    packages/core/src/config/plugin/provider.ts). No default provider
    or model is invented here: config model is optional in the
    original (packages/schema/src/config.ts). */
-pub fn config_model_field() {
-"model"
-}
-pub fn config_providers_field() {
-"providers"
-}
-pub fn provider_env_field() {
-"env"
-
+pub fn config_model_field() -> &'static str { "model" }
+pub fn config_providers_field() -> &'static str { "providers" }
+pub fn provider_env_field() -> &'static str { "env" }
 /* providers.<id>.settings.apiKey, read by
    packages/core/src/plugin/provider/configured.ts. */
+pub fn provider_settings_api_key_field() -> &'static str { "settings.apiKey" }
+pub fn known_env_names(provider_id: &str) -> Option<Vec<&'static str>> {
+    match provider_id {
+        "opencode" => Some(vec!["OPENCODE_API_KEY"]),
+        "anthropic" => Some(vec!["ANTHROPIC_API_KEY"]),
+        "openai" => Some(vec!["OPENAI_API_KEY"]),
+        "google" => Some(vec!["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]),
+        "google-vertex" => Some(vec!["GOOGLE_VERTEX_API_KEY"]),
+        "github-copilot" => Some(vec!["COPILOT_GITHUB_TOKEN"]),
+        "azure" => Some(vec!["AZURE_API_KEY", "AZURE_COGNITIVE_SERVICES_API_KEY", "AZURE_OPENAI_API_KEY"]),
+        "amazon-bedrock" => Some(vec!["AWS_BEARER_TOKEN_BEDROCK"]),
+        "cloudflare-ai-gateway" => Some(vec!["CLOUDFLARE_API_TOKEN", "CF_AIG_TOKEN"]),
+        "alibaba" => Some(vec!["DASHSCOPE_API_KEY", "ALIBABA_API_KEY"]),
+        "openrouter" => Some(vec!["OPENROUTER_API_KEY"]),
+        "groq" => Some(vec!["GROQ_API_KEY"]),
+        "mistral" => Some(vec!["MISTRAL_API_KEY"]),
+        "xai" => Some(vec!["XAI_API_KEY"]),
+        "meta" => Some(vec!["META_API_KEY"]),
+        "deepseek" => Some(vec!["DEEPSEEK_API_KEY"]),
+        "bifrost" => Some(vec!["BIFROST_API_KEY"]),
+        "kong" => Some(vec!["KONG_API_KEY"]),
+        "litellm" => Some(vec!["LITELLM_API_KEY", "LITELLM_PROXY_API_KEY"]),
+        "portkey" => Some(vec!["PORTKEY_API_KEY"]),
+        "databricks" => Some(vec!["DATABRICKS_TOKEN"]),
+        "neon" => Some(vec!["NEON_AI_GATEWAY_TOKEN"]),
+        "cloudflare-workers-ai" => Some(vec!["CLOUDFLARE_API_KEY", "CLOUDFLARE_WORKERS_AI_TOKEN", "CLOUDFLARE_API_TOKEN"]),
+        "snowflake-cortex" => Some(vec!["SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT"]),
+        "digitalocean" => Some(vec!["DIGITALOCEAN_ACCESS_TOKEN", "DIGITALOCEAN_API_KEY", "DO_INFERENCE_API_KEY"]),
+        "moonshot" | "moonshotai" | "moonshotai-cn" => Some(vec!["MOONSHOT_API_KEY", "MOONSHOTAI_API_KEY"]),
+        "togetherai" => Some(vec!["TOGETHER_API_KEY", "TOGETHER_AI_API_KEY"]),
+        "vercel" | "vercel-ai-gateway" => Some(vec!["AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"]),
+        "zai" | "zai-coding-plan" => Some(vec!["ZAI_API_KEY", "ZHIPU_API_KEY"]),
+        "fireworks" | "fireworks-ai" => Some(vec!["FIREWORKS_API_KEY"]),
+        "minimax" | "minimax-cn" => Some(vec!["MINIMAX_API_KEY"]),
+        "baseten" => Some(vec!["BASETEN_API_KEY"]),
+        "cerebras" => Some(vec!["CEREBRAS_API_KEY"]),
+        "deepinfra" => Some(vec!["DEEPINFRA_API_KEY"]),
+        "typesafe-ai" => Some(vec!["TYPESAFE_API_KEY"]),
+        "deepgram" => Some(vec!["DEEPGRAM_API_KEY"]),
+        "cartesia" => Some(vec!["CARTESIA_API_KEY"]),
+        "assemblyai" => Some(vec!["ASSEMBLYAI_API_KEY"]),
+        "elevenlabs" => Some(vec!["ELEVENLABS_API_KEY"]),
+        "byteplus" => Some(vec!["BYTEPLUS_API_KEY"]),
+        "cohere" => Some(vec!["COHERE_API_KEY"]),
+        "venice" => Some(vec!["VENICE_API_KEY"]),
+        "volcengine" => Some(vec!["ARK_API_KEY"]),
+        "alibaba-cn" => Some(vec!["DASHSCOPE_API_KEY", "ALIBABA_API_KEY"]),
+        "minimax-coding-plan" | "minimax-cn-coding-plan" => Some(vec!["MINIMAX_API_KEY"]),
+        "zhipuai" | "zhipuai-coding-plan" => Some(vec!["ZAI_API_KEY", "ZHIPU_API_KEY"]),
+        "modal" => Some(vec!["MODAL_PROXY_TOKEN"]),
+        "gitlab" => Some(vec!["GITLAB_TOKEN"]),
+        "sap-ai-core" => Some(vec!["AICORE_SERVICE_KEY"]),
+        "poe" => Some(vec!["POE_API_KEY"]),
+        _ => None,
+    }
 }
-pub fn provider_settings_api_key_field() {
-"settings.apiKey"
-}
-pub fn known_env_names() {
-match _arg { /* RT-TODO: function arms/close */
-  "opencode" => Some([ "OPENCODE_API_KEY" ]),
-  "anthropic" => Some([ "ANTHROPIC_API_KEY" ]),
-  "openai" => Some([ "OPENAI_API_KEY" ])
-  /* providers/google.ts auth order, not the snapshot order. */
-  "google" =>       Some
-        [ "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY" ]
-  "google-vertex" => Some([ "GOOGLE_VERTEX_API_KEY" ]),
-  "github-copilot" => Some([ "COPILOT_GITHUB_TOKEN" ]),
-  "azure" =>       Some
-        [
-          "AZURE_API_KEY",
-          "AZURE_COGNITIVE_SERVICES_API_KEY",
-          "AZURE_OPENAI_API_KEY",
-        ]
-  "amazon-bedrock" => Some([ "AWS_BEARER_TOKEN_BEDROCK" ]),
-  "cloudflare-ai-gateway" => Some([ "CLOUDFLARE_API_TOKEN", "CF_AIG_TOKEN" ]),
-  "alibaba" => Some([ "DASHSCOPE_API_KEY", "ALIBABA_API_KEY" ]),
-  "openrouter" => Some([ "OPENROUTER_API_KEY" ]),
-  "groq" => Some([ "GROQ_API_KEY" ]),
-  "mistral" => Some([ "MISTRAL_API_KEY" ]),
-  "xai" => Some([ "XAI_API_KEY" ]),
-  "meta" => Some([ "META_API_KEY" ]),
-  "deepseek" => Some([ "DEEPSEEK_API_KEY" ]),
-  "bifrost" => Some([ "BIFROST_API_KEY" ]),
-  "kong" => Some([ "KONG_API_KEY" ]),
-  "litellm" => Some([ "LITELLM_API_KEY", "LITELLM_PROXY_API_KEY" ]),
-  "portkey" => Some([ "PORTKEY_API_KEY" ]),
-  "databricks" => Some([ "DATABRICKS_TOKEN" ]),
-  "neon" => Some([ "NEON_AI_GATEWAY_TOKEN" ]),
-  "cloudflare-workers-ai" =>       Some([ "CLOUDFLARE_API_KEY", "CLOUDFLARE_WORKERS_AI_TOKEN", "CLOUDFLARE_API_TOKEN" ]),
-  "snowflake-cortex" => Some([ "SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT" ])
-  /* Provider package auth env (packages/ai/src/providers/ *.ts):
-     aliases beyond the models.dev snapshot list, in original
-     order. zai also keeps the snapshot name ZHIPU_API_KEY so
-     either spelling resolves; the known list still overrides
-     the catalog list wholesale (see credential_env_names), so
-     catalog setup values are never sent as the credential. */
-  "digitalocean" =>       Some
-        [
-          "DIGITALOCEAN_ACCESS_TOKEN";
-          "DIGITALOCEAN_API_KEY";
-          "DO_INFERENCE_API_KEY";
-        ]
-  "moonshot" | "moonshotai" | "moonshotai-cn" =>       Some [ "MOONSHOT_API_KEY"; "MOONSHOTAI_API_KEY" ]
-  "togetherai" => Some [ "TOGETHER_API_KEY"; "TOGETHER_AI_API_KEY" ]
-  "vercel" | "vercel-ai-gateway" =>       Some [ "AI_GATEWAY_API_KEY"; "VERCEL_OIDC_TOKEN" ]
-  "zai" | "zai-coding-plan" => Some [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]
-  "fireworks" | "fireworks-ai" => Some [ "FIREWORKS_API_KEY" ]
-  "minimax" | "minimax-cn" => Some [ "MINIMAX_API_KEY" ]
-  "baseten" => Some [ "BASETEN_API_KEY" ]
-  "cerebras" => Some [ "CEREBRAS_API_KEY" ]
-  "deepinfra" => Some [ "DEEPINFRA_API_KEY" ]
-  /* Remaining provider package auth env singles. typesafe-ai,
-     deepgram, cartesia and assemblyai have no models.dev snapshot
-     entry, so without these the catalog fallback is empty and an
-     env credential is never found; the rest pin the package name
-     over the snapshot list like the singles above. Id variants
-     sharing the package env (alibaba-cn, minimax coding plans,
-     zhipuai via the zai package) resolve the same names; plan
-     ids whose snapshot env is a distinct key (alibaba coding /
-     token plans, kimi code plans) keep the catalog list. */
-  "typesafe-ai" => Some [ "TYPESAFE_API_KEY" ]
-  "deepgram" => Some [ "DEEPGRAM_API_KEY" ]
-  "cartesia" => Some [ "CARTESIA_API_KEY" ]
-  "assemblyai" => Some [ "ASSEMBLYAI_API_KEY" ]
-  "elevenlabs" => Some [ "ELEVENLABS_API_KEY" ]
-  "byteplus" => Some [ "BYTEPLUS_API_KEY" ]
-  "cohere" => Some [ "COHERE_API_KEY" ]
-  "venice" => Some [ "VENICE_API_KEY" ]
-  "volcengine" => Some [ "ARK_API_KEY" ]
-  "alibaba-cn" => Some [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
-  "minimax-coding-plan" | "minimax-cn-coding-plan" =>       Some [ "MINIMAX_API_KEY" ]
-  "zhipuai" | "zhipuai-coding-plan" =>       Some [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ]
-  /* Provider plugin env methods (plugin/provider/ *.ts) whose
-     snapshot entry carries the same single name: pinning them
-     here keeps env_names non-empty before the catalog loads,
-     so an env-only connection still resolves. modal reads
-     MODAL_PROXY_TOKEN directly, gitlab registers GITLAB_TOKEN
-     beside its OAuth method, sap-ai-core registers
-     AICORE_SERVICE_KEY; poe has no env method in the plugin
-     (browser login) but the snapshot env is POE_API_KEY. */
-  "modal" => Some [ "MODAL_PROXY_TOKEN" ]
-  "gitlab" => Some [ "GITLAB_TOKEN" ]
-  "sap-ai-core" => Some [ "AICORE_SERVICE_KEY" ]
-  "poe" => Some [ "POE_API_KEY" ]
-  _ => None
 
 /* Configured providers.<id>.env replaces the built-in list, matching
    config/plugin/provider.ts which registers the configured names as
    the env auth method. */
-}}
-pub fn env_names(configured: _, provider_id: _) /* RT-TODO: labelled/optional params */ {
-match configured { /* RT-TODO: match arms/close */
-  Some names => names
-  None => (
-      match known_env_names provider_id { /* RT-TODO: match arms/close */ Some names => names | None => Vec::new())
+pub fn env_names(configured: Option<Vec<String>>, provider_id: &str) -> Vec<String> {
+    match configured {
+        Some(names) => names,
+        None => known_env_names(provider_id)
+            .map(|names| names.iter().map(|n| n.to_string()).collect())
+            .unwrap_or_default(),
+    }
+}
 
 /* Secret lookup names: the provider plugin's env method overrides
    the models.dev catalog list, whose entries include setup values
    (resource name, project, region, host) that must never be sent
    as the credential (models-dev.ts plugin override). Providers
    without a known override keep the catalog list. */
-}}}
-pub fn credential_env_names(provider_id: _, catalog_names: _) {
-match known_env_names provider_id { /* RT-TODO: match arms/close */
-  Some names => names
-  None => catalog_names
+pub fn credential_env_names(provider_id: &str, catalog_names: Vec<String>) -> Vec<String> {
+    match known_env_names(provider_id) {
+        Some(names) => names.iter().map(|n| n.to_string()).collect(),
+        None => catalog_names,
+    }
+}
 
 /* The original treats an empty value as unset: integration.ts filters
    on process.env[name] being truthy and discovery.ts picks the first
    truthy value. */
-}}
-pub fn lookup(getenv: _, names: _) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => None
-    name  /* RT-TODO: cons */ +  rest => (
-        match getenv name { /* RT-TODO: match arms/close */
-        Some value when value != "" => Some (name, value)
-        _ => go rest);
-  go names
-}}}
-pub fn present_names(getenv: _, names: _) /* RT-TODO: labelled/optional params */ {
-list_filter
-    (|name| match getenv name { /* RT-TODO: match arms/close */ Some value => value != "" | None => false)
+pub fn lookup<F: Fn(&str) -> Option<String> + Drop>(
+    getenv: F,
+    names: &[String],
+) -> Option<(String, String)> {
+    for name in names {
+        if let Some(value) = getenv(name) {
+            if !value.is_empty() {
+                return Some((name.clone(), value));
+            }
+        }
+    }
+    None
+}
+pub fn present_names<F: Fn(&str) -> Option<String> + Drop>(
+    getenv: F,
+    names: &[String],
+) -> Vec<String> {
     names
-}}
-pub fn getenv(name: _) {
-sys_getenv_opt name
+        .iter()
+        .filter(|name| getenv(name).map(|v| !v.is_empty()).unwrap_or(false))
+        .cloned()
+        .collect()
+}
+pub fn getenv(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
 
 /* Config model selection: the short string form of
    ConfigModel.Selection (packages/schema/src/config/model.ts), parsed
    with Model.Ref.parse. Absent config model stays absent. */
+pub fn configured_model(
+    text: Option<&str>,
+) -> Result<Option<crate::model_ref::ModelRef>, String> {
+    match text {
+        None => Ok(None),
+        Some(text) => match crate::model_ref::parse(text) {
+            Ok(ref_) => Ok(Some(ref_)),
+            Err(message) => Err(message),
+        },
+    }
 }
-pub fn configured_model() {
-match _arg { /* RT-TODO: function arms/close */
-  None => Ok None
-  Some text => (
-      match crate::model_ref::parse text { /* RT-TODO: match arms/close */
-      Ok ref => Ok (Some ref)
-      Err message => Err message)
-}
-
-}}

@@ -1,31 +1,48 @@
 // Ported from lib/ai_executor.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+fn list_find_opt<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x)) }
+fn list_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().all(|x| f(&x)) }
+fn list_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
+fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
+fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+
+fn string_of_int(n: i64) -> String { n.to_string() }
+
 /* Port of opencode packages/ai executor + websocket pool pure logic
    (route/executor.ts, route/transport/websocket*.ts; read as text
    only). Effect/Stream become synchronous scripted handlers with a
    virtual clock; classification delegates to Provider_error. */
 use crate::provider_error as p_e; /* RT-TODO: module alias */
+#[derive(Drop)]
 pub struct Cause {
     pub message: String,
     pub code: Option<String>,
-    pub inner: Option<Cause>,
+    pub inner: Option<Box<Cause>>,
 }
-pub fn cause<T0, T1, T2>(code: T0, inner: T1, message: T2) /* RT-TODO: labelled/optional params */ {
-{ message; code; inner }
+pub fn cause<T0: Drop, T1: Drop, T2: Drop>(code: T0, inner: T1, message: T2) /* RT-TODO: labelled/optional params */ {
+Cause { message: message, code: code, inner: inner }
 }
+#[derive(Drop)]
 pub struct Error {
-    pub reason: PE::reason,
+    pub reason: crate::provider_error::Reason,
     pub cause: Option<Cause>,
     pub rate_limit: Option<Vec<(String , Vec<(String , String)>)>>,
     pub phase: Option<String>,
 }
-pub fn make_error<T0, T1, T2, T3>(cause: T0, rate_limit: T1, phase: T2, reason: T3) /* RT-TODO: labelled/optional params */ {
-{ reason; cause; rate_limit; phase }
+pub fn make_error<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(cause: T0, rate_limit: T1, phase: T2, reason: T3) /* RT-TODO: labelled/optional params */ {
+Error { reason: reason, cause: cause, rate_limit: rate_limit, phase: phase }
 }
-pub fn message_of_error<T0>(e: T0) {
+pub fn message_of_error<T0: Drop>(e: T0) {
 e.reason.p_e::message
 }
-pub fn is_retryable<T0>(e: T0) {
+pub fn is_retryable<T0: Drop>(e: T0) {
 p_e::is_retryable E.reason
 
 /* executor.ts retryAfterMs: retry-after-ms, else retry-after
@@ -34,22 +51,22 @@ p_e::is_retryable E.reason
 pub fn parse_retry_after() {
 crate::provider_transport::retry_after_ms
 }
-pub fn lower_headers<T0>(headers: T0) {
-list_map (|(k, v)| (string_lowercase_ascii k, v)) headers
+pub fn lower_headers<T0: Drop>(headers: T0) {
+list_map((|(k, v)| (string_lowercase_ascii(k), v)), headers)
 
 /* Rate-limit diagnostics: OpenAI x-ratelimit-* and Anthropic
    anthropic-ratelimit-* layouts, grouped limit/remaining/reset. */
 }
-pub fn rate_limit_diagnostics<T0>(headers: T0) {
-let headers = lower_headers headers;
+pub fn rate_limit_diagnostics<T0: Drop>(headers: T0) {
+let headers = lower_headers(headers);
   let collect = |prefix, suffix|
     list_filter_map
-      (|(k, v)|         let lp = string_length prefix; let ls = string_length suffix;
+      (|(k, v)|         let lp = string_length(prefix); let ls = string_length(suffix);
         if
-          string_length k > lp + ls
-          && string_sub k 0 lp = prefix
-          && string_sub k (string_length k - ls) ls = suffix
-        { Some (string_sub k lp (string_length k - lp - ls), v) }
+          string_length(k) > lp + ls
+          && string_sub(k, 0, lp) = prefix
+          && string_sub(k, (string_length(k) - ls), ls) = suffix
+        { Some (string_sub(k, lp, (string_length(k) - lp - ls)), v) }
         else { None }
       headers;
   let groups =
@@ -59,13 +76,13 @@ let headers = lower_headers headers;
         collect "x-ratelimit-remaining-" "" + collect "anthropic-ratelimit-" "-remaining" ),
       ("reset", collect "x-ratelimit-reset-" "" + collect "anthropic-ratelimit-" "-reset"),
     ];
-  if list_for_all (|(_, v)| v == Vec::new()) groups { None } else { Some(groups) }
+  if list_for_all((|(_, v)| v == Vec::new()), groups) { None } else { Some(groups) }
 
 /* RequestExecutor.httpFailure: externally captured HTTP errors keep
    their body/cause; http context exists only with url+status. */
 }
-pub fn http_failure<T0, T1, T2, T3, T4, T5>(message: T0, url: T1, status: T2, headers: T3, body: T4, cause: T5) /* RT-TODO: labelled/optional params */ {
-let headers = lower_headers headers;
+pub fn http_failure<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(message: T0, url: T1, status: T2, headers: T3, body: T4, cause: T5) /* RT-TODO: labelled/optional params */ {
+let headers = lower_headers(headers);
   let http =
     match (url, status) { /* RT-TODO: match arms/close */
     Some(url), Some(status) => Some { p_e::url, status, headers },
@@ -73,23 +90,25 @@ let headers = lower_headers headers;
   let reason =
     p_e::classify_provider_failure Message Status Body Http
       (parse_retry_after headers) ();
-  make_error cause (option_value (rate_limit_diagnostics headers) Vec::new())
-    { reason with p_e::body = (match body { /* RT-TODO: match arms/close */ Some(_) => body | None => reason.p_e::body) }
-  |e| { e with rate_limit = rate_limit_diagnostics headers }
+  make_error cause (option_value((rate_limit_diagnostics(headers)), Vec::new()))
+    { reason with p_e::body = (match body { /* RT-TODO: match arms/close */ Some(_) => body, None => reason.p_e::body) }
+  |e| { let mut __r = e; __r.rate_limit = rate_limit_diagnostics(headers); __r }
 
 /* Executor error message for a status response: executor.ts
    providerMessage, shared with the transport path (trimmed body,
    HTML fallback with origin+pathname, UTF-16 2000-char cap). */
 }}}
-pub fn status_error_message<T0, T1, T2, T3>(method_: T0, url: T1, status: T2, body: T3) /* RT-TODO: labelled/optional params */ {
-crate::provider_transport::provider_message Method Url Status Body
+pub fn status_error_message<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(method_: T0, url: T1, status: T2, body: T3) /* RT-TODO: labelled/optional params */ {
+crate::provider_transport::provider_message(Method, Url, Status, Body)
 }
+#[derive(Drop)]
 pub struct Request {
     pub method_: String,
     pub url: String,
     pub headers: Vec<(String , String)>,
     pub tls: Option<(String , String)>,
 }
+#[derive(Drop)]
 pub struct Response {
     pub status: i64,
     pub headers: Vec<(String , String)>,
@@ -98,25 +117,25 @@ pub struct Response {
   pub read_failure: Option<Cause>,
     pub chunks: Vec<String>,
 }
-pub fn respond<T0, T1, T2, T3, T4>(status: T0, headers: T1, read_failure: T2, chunks: T3, body: T4) /* RT-TODO: labelled/optional params */ {
-{ status; headers; body; read_failure; chunks }
+pub fn respond<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(status: T0, headers: T1, read_failure: T2, chunks: T3, body: T4) /* RT-TODO: labelled/optional params */ {
+Response { status: status, headers: headers, body: body, read_failure: read_failure, chunks: chunks }
 }
-pub type Handler = Box<dyn Fn(Request) -> Result<Response, Error>>;
-pub type Middleware = Box<dyn Fn(Request, Handler) -> Result<Response, Error>>;
-pub fn current_tls<T0, T1, T2>(string_arg0: T0, option_arg1: T1, ref_arg2: T2) {
+pub type Handler = Box<dyn Fn(Request) -> Result<Response, Error> + Drop>;
+pub type Middleware = Box<dyn Fn(Request, Handler) -> Result<Response, Error> + Drop>;
+pub fn current_tls<T0: Drop, T1: Drop, T2: Drop>(string_arg0: T0, option_arg1: T1, ref_arg2: T2) {
 std::sync::Arc::new(crate::sync::Mutex::new(None))
 }
 pub fn in_scoped() {
-std::sync::Arc::new(crate::sync::Mutex::new(False))
+std::sync::Arc::new(crate::sync::Mutex::new(false))
 }
-pub fn deepest_cause<T0>(c: T0) {
-match c.inner { /* RT-TODO: match arms/close */ Some(inner) => deepest_cause inner | None => c
+pub fn deepest_cause<T0: Drop>(c: T0) {
+match c.inner { /* RT-TODO: match arms/close */ Some(inner) => deepest_cause(inner), None => c
 
 /* Transport failure: unwrap native cause; message is
    "CODE: detail" when a code exists, else the cause message. */
 }}
-pub fn transport_error<T0, T1>(url: T0, c: T1) /* RT-TODO: labelled/optional params */ {
-let deep = deepest_cause c;
+pub fn transport_error<T0: Drop, T1: Drop>(url: T0, c: T1) /* RT-TODO: labelled/optional params */ {
+let deep = deepest_cause(c);
   let message =
     match deep.code { /* RT-TODO: match arms/close */
     Some(code) => code + ": " + deep.message,
@@ -131,10 +150,10 @@ let deep = deepest_cause c;
   let _ = url;
   make_error c reason
 }}
-pub fn network_read_error<T0, T1, T2>(url: T0, status: T1, c: T2) /* RT-TODO: labelled/optional params */ {
+pub fn network_read_error<T0: Drop, T1: Drop, T2: Drop>(url: T0, status: T1, c: T2) /* RT-TODO: labelled/optional params */ {
 let message, code =
     match c { /* RT-TODO: match arms/close */
-    Some(c) =>         let deep = deepest_cause c;
+    Some(c) =>         let deep = deepest_cause(c);
         ( (match deep.code { /* RT-TODO: match arms/close */
           Some(code) =>               "Connection lost while reading the response: " + code + ": " + deep.message,
           None => "Connection lost while reading the response"),
@@ -150,18 +169,19 @@ let message, code =
     };
   make_error c reason
 }}}
+#[derive(Drop)]
 pub struct Executor {
     pub shared: Vec<Middleware>,
     pub handler: Handler,
 }
-pub fn make_executor<T0, T1>(shared: T0, handler: T1) /* RT-TODO: labelled/optional params */ {
-{ shared; handler }
+pub fn make_executor<T0: Drop, T1: Drop>(shared: T0, handler: T1) /* RT-TODO: labelled/optional params */ {
+Executor { shared: shared, handler: handler }
 
 /* Execute once (no retry). Middleware order: shared, scoped
    outer-first, per-call, handler. A request scoped middleware sends
    itself is not re-wrapped in scoped middleware. */
 }
-pub fn execute<T0, T1, T2, T3>(scoped: T0, per_call: T1, executor: T2, req: T3) /* RT-TODO: labelled/optional params */ {
+pub fn execute<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(scoped: T0, per_call: T1, executor: T2, req: T3) /* RT-TODO: labelled/optional params */ {
 let base (req : request) =
     current_tls = req.tls;
     let result = executor.handler req;
@@ -171,9 +191,9 @@ let base (req : request) =
     let layers =
       executor.shared
       + (if in_scoped { Vec::new() } else { scoped }
-      + (match per_call { /* RT-TODO: match arms/close */ Some(m) => [ m ] | None => Vec::new());
-    list_fold_right (|mw next req| mw req next) layers base;
-  let was_scoped = in_scoped;
+      + (match per_call { /* RT-TODO: match arms/close */ Some(m) => [ m ], None => Vec::new());
+    list_fold_right((|mw next req| mw req next), layers, base);
+  let was_scoped = in_scoped();
   if scoped != Vec::new() { in_scoped: true;
   pub const result: &str =
     /* RT-TODO: try/exception => Result match */ { chain req { /* RT-TODO: match arms/close */ exn =>       Err
@@ -181,7 +201,7 @@ let base (req : request) =
            (p_e::make_reason "Provider" (printexc_to_string exn)));
   in_scoped = was_scoped;
   match result { /* RT-TODO: match arms/close */
-  Err _ as e => e,
+  Err(_) as e => e,
   Ok(response) =>       if response.status >= 400 {
         let message =
           status_error_message req.method_ req.url
@@ -199,31 +219,33 @@ let base (req : request) =
 /* Read a successful response body; a mid-stream failure is a
    Network/read error, never a decode error, retryable. */
 }}}}}}}}
-pub fn read_body<T0, T1, T2>(req: T0, request: T1, response: T2) {
+pub fn read_body<T0: Drop, T1: Drop, T2: Drop>(req: T0, request: T1, response: T2) {
 match response.read_failure { /* RT-TODO: match arms/close */
-  Some(c) => Err (network_read_error req.url response.status (Some(c))),
-  None => Ok (response.chunks, response.body)
+  Some(c) => Err (network_read_error(req.url, response.status, (Some(c)))),
+  None => Ok((response.chunks, response.body))
 }}
-pub fn middleware_error<T0>(message: T0) {
+pub fn middleware_error<T0: Drop>(message: T0) {
 make_error (cause message) (p_e::make_reason "Provider" message)
 
 /* ---- WebSocket channel execution ---- */
 }
+#[derive(Drop)]
 pub enum SocketState {
     Connecting,
     Open,
     Closed,
 }
+#[derive(Drop)]
 pub struct Connection {
     pub state: SocketState,
     pub closes: Vec<i64>,
     pub sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     pub send_failure: Option<Cause>,
 }
-pub fn make_connection<T0, T1, T2>(state: T0, pen: T1, send_failure: T2) /* RT-TODO: labelled/optional params */ {
-{ state, closes: Vec::new(), sent: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), send_failure }
+pub fn make_connection<T0: Drop, T1: Drop, T2: Drop>(state: T0, pen: T1, send_failure: T2) /* RT-TODO: labelled/optional params */ {
+Connection { state: state, closes: Vec::new(), sent: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), send_failure: send_failure }
 }
-pub fn ws_error<T0, T1, T2, T3, T4, T5>(message: T0, code: T1, phase: T2, delivery: T3, body: T4, cause: T5) /* RT-TODO: labelled/optional params */ {
+pub fn ws_error<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(message: T0, code: T1, phase: T2, delivery: T3, body: T4, cause: T5) /* RT-TODO: labelled/optional params */ {
 let reason =
     {
       (p_e::make_reason "Network" message) with
@@ -234,15 +256,15 @@ let reason =
     };
   make_error cause phase reason
 }
-pub fn close_event_error<T0, T1>(code: T0, reason: T1) /* RT-TODO: labelled/optional params */ {
-ws_error (printf_sprintf "WebSocket closed with code %d" code)
-    (string_of_int code) "close" reason
+pub fn close_event_error<T0: Drop, T1: Drop>(code: T0, reason: T1) /* RT-TODO: labelled/optional params */ {
+ws_error (format!("WebSocket closed with code {}", code))
+    (string_of_int(code)) "close" reason
     (cause reason) ()
 }
-pub fn opening_error<T0, T1>(message: T0, cause: T1) /* RT-TODO: labelled/optional params */ {
+pub fn opening_error<T0: Drop, T1: Drop>(message: T0, cause: T1) /* RT-TODO: labelled/optional params */ {
 ws_error message "connect" "not-sent" c ()
 }
-pub fn send_frame<T0, T1>(conn: T0, frame: T1) {
+pub fn send_frame<T0: Drop, T1: Drop>(conn: T0, frame: T1) {
 if conn.state != Open {
     Err
       (ws_error "WebSocket is not open" "send"
@@ -251,60 +273,63 @@ if conn.state != Open {
     match conn.send_failure { /* RT-TODO: match arms/close */
     Some(c) => Err (ws_error c.message "send" c ()),
     None =>         conn.sent = !(conn.sent) + [ frame ];
-        Ok ()
+        Ok(())
 }}}
 pub fn max_frame_bytes() {
 16 * 1024 * 1024
 }
+#[derive(Drop)]
 pub enum Frame {
     Text(String),
     Binary(String),
 }
-pub fn receive_frame<T0>(conn: T0) {
+pub fn receive_frame<T0: Drop>(conn: T0) {
 match _arg { /* RT-TODO: function arms/close */
-  Binary(_) =>       Err
+  Frame::Binary(_) =>       Err
         (ws_error "Binary WebSocket frames are not supported"
            "message" "receive" "accepted" ())
-  Text(text) =>       if string_length text > max_frame_bytes { (
+  Text(text) =>       if string_length(text) > max_frame_bytes { (
         conn.closes = conn.closes + [ 1009 ];
         Err
           (ws_error "WebSocket message too large"
              "message-too-large" "receive"
-             (crate::tui_util::utf8_prefix text 2000) ()))
+             (crate::tui_util::utf8_prefix(text, 2000)) ()))
       } else { Ok(text) }
 }}
+#[derive(Drop)]
 pub enum Observation {
     Frame(String),
     Completed(String , Option<crate::json::Json> /* frame, checkpoint */),
-    Rejected(String , error /* recovery, error */),
-    Provider_failure(error),
+    Rejected(String, Error /* recovery, error */),
+    Provider_failure(Error),
 }
+#[derive(Drop)]
 pub struct Driver {
-    pub create: Box<dyn Fn(Option<crate::json::Json>) -> String , String>,
+    pub create: Box<dyn Fn(Option<crate::json::Json>) -> (String, String) + Drop>,
     pub observe: Box<dyn Fn(String) -> Observation>,
 }/* Annotate transport delivery without dropping diagnostic fields. */
-pub fn annotate_delivery<T0, T1>(delivery: T0, e: T1) {
-{ e with reason = { e.reason with p_e::delivery = Some(delivery) } }
+pub fn annotate_delivery<T0: Drop, T1: Drop>(delivery: T0, e: T1) {
+{ let mut __r = e; __r.reason = { e.reason with p_e::delivery = Some(delivery) }; __r }
 
 /* Run a channel driver over scripted frames. Stops at completed;
    provider failure keeps the raw frame as body and known http. */
 }
-pub fn run_channel<T0, T1, T2>(http: T0, driver: T1, frames: T2) /* RT-TODO: labelled/optional params */ {
+pub fn run_channel<T0: Drop, T1: Drop, T2: Drop>(http: T0, driver: T1, frames: T2) /* RT-TODO: labelled/optional params */ {
 let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Ok (list_rev acc, None),
-    frame  /* RT-TODO: cons */ +  rest => (
+    Vec::new() => Ok((list_rev(acc), None)),
+    [frame, rest @ ..] => (
         match driver.observe frame { /* RT-TODO: match arms/close */
-        Frame(f) => go (f  /* RT-TODO: cons */ +  acc) rest,
-        Completed (f, checkpoint) => Ok (list_rev (f  /* RT-TODO: cons */ +  acc), checkpoint),
-        Rejected (_, e) => Err(e),
-        Provider_failure(e) =>             Err
+        Observation::Frame(f) => go ({ let mut __v = vec![f]; __v.extend(acc); __v }) rest,
+        Observation::Completed (f, checkpoint) => Ok (list_rev(({ let mut __v = vec![f]; __v.extend(acc); __v })), checkpoint),
+        Observation::Rejected (_, e) => Err(e),
+        Observation::Provider_failure(e) =>             Err
               {
                 e with
                 reason =
                   {
                     e.reason with
                     p_e::body = Some(frame);
-                    http = (match http { /* RT-TODO: match arms/close */ Some(_) => http | None => e.reason.p_e::http);
+                    http = (match http { /* RT-TODO: match arms/close */ Some(_) => http, None => e.reason.p_e::http);
                   };
               });
   go Vec::new() frames
@@ -312,22 +337,25 @@ let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/
 /* Commit only after complete consumption: error, partial take, or
    interruption never commits. */
 }}}}
+#[derive(Drop)]
 pub enum Consumption {
     Complete,
     Failed,
     Partial,
     Interrupted,
 }
-pub fn commit_channel<T0, T1>(commits: T0, consumption: T1) /* RT-TODO: labelled/optional params */ {
-match consumption { /* RT-TODO: match arms/close */ Complete => commits += 1 | _ => ()
+pub fn commit_channel<T0: Drop, T1: Drop>(commits: T0, consumption: T1) /* RT-TODO: labelled/optional params */ {
+match consumption { /* RT-TODO: match arms/close */ Consumption::Complete => commits += 1, _ => ()
 
 /* ---- WebSocket pool ---- */
 }}
+#[derive(Drop)]
 pub enum Fallback {
     Sticky,
     Request,
     Never,
 }
+#[derive(Drop)]
 pub struct PoolSocket {
     pub session: String,
     pub sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -336,6 +364,7 @@ pub struct PoolSocket {
     pub opened_at: i64,
     pub poisoned: bool,
 }
+#[derive(Drop)]
 pub struct Pool {
     pub now_ms: i64,
     pub sockets: Vec<PoolSocket>,
@@ -343,43 +372,35 @@ pub struct Pool {
     pub events: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     pub fallback: Fallback,
     pub rotate_after_ms: Option<i64>,
-    pub connect: Box<dyn Fn(String) -> Result<PoolSocket, Error>>,
+    pub connect: Box<dyn Fn(String) -> Result<PoolSocket, Error> + Drop>,
     pub scope_closed: bool,
 }
-pub fn make_pool<T0, T1, T2, T3>(fallback: T0, equest: T1, rotate_after_ms: T2, connect: T3) /* RT-TODO: labelled/optional params */ {
-{
-    now_ms = 0;
-    sockets = Vec::new();
-    sticky_http = Vec::new();
-    events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    fallback;
-    rotate_after_ms;
-    connect;
-    scope_closed = false;
-}}
-pub fn pool_event<T0, T1, T2>(pool: T0, session: T1, kind: T2) {
+pub fn make_pool<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(fallback: T0, equest: T1, rotate_after_ms: T2, connect: T3) /* RT-TODO: labelled/optional params */ {
+Pool { now_ms: 0, sockets: Vec::new(), sticky_http: Vec::new(), events: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), fallback: fallback, rotate_after_ms: rotate_after_ms, connect: connect, scope_closed: false }}
+pub fn pool_event<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, kind: T2) {
 pool.events = !(pool.events) + [ session + ":" + kind ]
 }
-pub fn advance_clock<T0, T1>(pool: T0, ms: T1) {
+pub fn advance_clock<T0: Drop, T1: Drop>(pool: T0, ms: T1) {
 pool.now_ms = pool.now_ms + ms
 }
-pub fn close_socket<T0, T1>(pool: T0, socket: T1) {
+pub fn close_socket<T0: Drop, T1: Drop>(pool: T0, socket: T1) {
 if socket.closed == 0 { socket.closed = 1;
-  pool.sockets = list_filter (|s| s != socket) pool.sockets
+  pool.sockets = list_filter((|s| s != socket), pool.sockets)
 }}
-pub fn pool_close<T0, T1>(pool: T0, session: T1) {
+pub fn pool_close<T0: Drop, T1: Drop>(pool: T0, session: T1) {
 list_iter
-    (|s| if s.session = session { close_socket pool s)
-    (list_filter (|s| s.session = session) pool.sockets)
+    (|s| if s.session = session { close_socket(pool, s))
+    (list_filter((|s| s.session = session), pool.sockets))
 }}
-pub fn pool_close_all<T0>(pool: T0) {
-list_iter (close_socket pool) pool.sockets;
+pub fn pool_close_all<T0: Drop>(pool: T0) {
+list_iter((close_socket pool), pool.sockets);
   pool.sockets = Vec::new()
 }
-pub fn pool_close_scope<T0>(pool: T0) {
-pool_close_all pool;
+pub fn pool_close_scope<T0: Drop>(pool: T0) {
+pool_close_all(pool);
   pool.scope_closed = true
 }
+#[derive(Drop)]
 pub struct Exchange {
     pub id: String,
     pub rotate_after_ms: Option<i64>,
@@ -391,66 +412,58 @@ pub struct Exchange {
     pub stall_ms: i64,
     /* RT-TODO: field / * simulated silence before frames */
 }
-pub fn exchange<T0, T1, T2, T3, T4, T5, T6>(rotate_after_ms: T0, idle_timeout_ms: T1, request_chunk_timeout_ms: T2, stall_ms: T3, id: T4, driver: T5, frames: T6) /* RT-TODO: labelled/optional params */ {
-{
-    id;
-    rotate_after_ms;
-    driver;
-    frames;
-    idle_timeout_ms;
-    request_chunk_timeout_ms;
-    stall_ms;
-}}
-pub fn idle_timeout_of<T0>(ex: T0) {
+pub fn exchange<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(rotate_after_ms: T0, idle_timeout_ms: T1, request_chunk_timeout_ms: T2, stall_ms: T3, id: T4, driver: T5, frames: T6) /* RT-TODO: labelled/optional params */ {
+Exchange { id: id, rotate_after_ms: rotate_after_ms, driver: driver, frames: frames, idle_timeout_ms: idle_timeout_ms, request_chunk_timeout_ms: request_chunk_timeout_ms, stall_ms: stall_ms }}
+pub fn idle_timeout_of<T0: Drop>(ex: T0) {
 match ex.idle_timeout_ms { /* RT-TODO: match arms/close */
   Some(value) => value,
   None => ex.request_chunk_timeout_ms
 
 /* One pooled call. Returns frames or fallback marker. */
 }}
-pub fn pool_run<T0, T1, T2>(pool: T0, session: T1, ex: T2) /* RT-TODO: labelled/optional params */ {
-if list_mem session pool.sticky_http && pool.fallback == Sticky {
+pub fn pool_run<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, ex: T2) /* RT-TODO: labelled/optional params */ {
+if list_mem(session, pool.sticky_http) && pool.fallback == Sticky {
     Ok([ "fallback:" + ex.id ])
   } else {
     let existing =
-      list_find_opt (|s| s.session = session && !s.poisoned) pool.sockets;
+      list_find_opt((|s| s.session = session && !s.poisoned), pool.sockets);
     let rotate_after =
-      match pool.rotate_after_ms { /* RT-TODO: match arms/close */ Some _ as v => v | None => ex.rotate_after_ms;
+      match pool.rotate_after_ms { /* RT-TODO: match arms/close */ Some(_) as v => v, None => ex.rotate_after_ms;
     let existing =
       match (existing, rotate_after) { /* RT-TODO: match arms/close */
-      Some(socket), Some(limit) if pool.now_ms - socket.opened_at >= limit =>           pool_event pool session "rotation";
-          close_socket pool socket;
+      Some(socket), Some(limit) if pool.now_ms - socket.opened_at >= limit =>           pool_event(pool, session, "rotation");
+          close_socket(pool, socket);
           None
       other, _ => other;
     let socket_result =
       match existing { /* RT-TODO: match arms/close */
-      Some(socket) =>           pool_event pool session "reuse";
+      Some(socket) =>           pool_event(pool, session, "reuse");
           Ok(socket)
       None => (
           match pool.connect session { /* RT-TODO: match arms/close */
           Ok(socket) =>               socket.opened_at = pool.now_ms;
               pool.sockets = pool.sockets + [ socket ];
-              pool_event pool session "connect";
+              pool_event(pool, session, "connect");
               Ok(socket)
           Err(e) => Err(e));
     match socket_result { /* RT-TODO: match arms/close */
     Err(e) => (
         match pool.fallback { /* RT-TODO: match arms/close */
-        Never => Err(e),
-        Sticky =>             pool.sticky_http = session  /* RT-TODO: cons */ +  pool.sticky_http;
+        Fallback::Never => Err(e),
+        Fallback::Sticky =>             pool.sticky_http = { let mut __v = vec![session]; __v.extend(pool.sticky_http); __v };
             Ok([ "fallback:" + ex.id ])
         Request => Ok([ "fallback:" + ex.id ])),
     Ok(socket) => (
         let checkpoint = socket.checkpoint;
         let message, _mode = ex.driver.create checkpoint;
         socket.sent = !(socket.sent) + [ message ];
-        pool_event pool session "send";
+        pool_event(pool, session, "send");
         /* idle timeout */
-        match idle_timeout_of ex { /* RT-TODO: match arms/close */
+        match idle_timeout_of(ex) { /* RT-TODO: match arms/close */
         Some(limit) if ex.stall_ms >= limit =>             let delivery =
               if ex.frames == Vec::new() { "ambiguous" } else { "accepted";
             socket.poisoned = true;
-            close_socket pool socket;
+            close_socket(pool, socket);
             Err
               (ws_error "WebSocket idle timeout" "idle-timeout"
                  "receive" delivery ())
@@ -458,64 +471,64 @@ if list_mem session pool.sticky_http && pool.fallback == Sticky {
             /* binary / oversized frames */
             let conn = make_connection ();
             let /* RT-TODO: local rec fn */ check_frames = match _arg { /* RT-TODO: function arms/close */
-              Vec::new() => Ok (),
-              frame  /* RT-TODO: cons */ +  rest => (
-                  match receive_frame conn frame { /* RT-TODO: match arms/close */
+              Vec::new() => Ok(()),
+              [frame, rest @ ..] => (
+                  match receive_frame(conn) frame { /* RT-TODO: match arms/close */
                   Err(e) => Err(e),
                   Ok(_) => check_frames rest);
             match check_frames ex.frames { /* RT-TODO: match arms/close */
             Err(e) =>                 socket.poisoned = true;
-                close_socket pool socket;
+                close_socket(pool, socket);
                 Err(e)
-            Ok () => (
+            Ok(()) => (
                 let texts =
-                  list_filter_map (match _arg { /* RT-TODO: function arms/close */ Text(t) => Some(t) | Binary(_) => None) ex.frames;
-                match run_channel ex.driver texts () { /* RT-TODO: match arms/close */
-                Ok (frames, new_checkpoint) =>                     socket.checkpoint = new_checkpoint;
-                    pool_event pool session "terminal";
+                  list_filter_map (|_arg| match _arg { /* RT-TODO: function arms/close */ Text(t) => Some(t), Frame::Binary(_) => None) ex.frames;
+                match run_channel(ex.driver, texts, ()) { /* RT-TODO: match arms/close */
+                Ok((frames, new_checkpoint)) =>                     socket.checkpoint = new_checkpoint;
+                    pool_event(pool, session, "terminal");
                     Ok(frames)
                 Err(e) =>                     /* rejected continuation: drop socket+checkpoint so
                        the retry goes in full on a new socket */
                     socket.checkpoint = None;
                     socket.poisoned = true;
-                    close_socket pool socket;
+                    close_socket(pool, socket);
                     Err(e))))
 
 /* Server close handling: 1009 moves a sticky session to HTTP,
    other codes just drop the socket. */
 }}}}}}}}}}}}}}}
-pub fn pool_server_close<T0, T1, T2>(pool: T0, session: T1, code: T2) /* RT-TODO: labelled/optional params */ {
-pool_close pool session;
+pub fn pool_server_close<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, code: T2) /* RT-TODO: labelled/optional params */ {
+pool_close(pool, session);
   if code == 1009 && pool.fallback = Sticky {
-    pool.sticky_http = session  /* RT-TODO: cons */ +  pool.sticky_http
+    pool.sticky_http = { let mut __v = vec![session]; __v.extend(pool.sticky_http); __v }
 
 /* Interrupted call poisons and closes its socket. */
 }}
-pub fn pool_interrupt<T0, T1>(pool: T0, session: T1) /* RT-TODO: labelled/optional params */ {
+pub fn pool_interrupt<T0: Drop, T1: Drop>(pool: T0, session: T1) /* RT-TODO: labelled/optional params */ {
 list_iter
     (|s|       if s.session = session { (
         s.poisoned = true;
-        close_socket pool s))
+        close_socket(pool, s)))
     pool.sockets
 
 /* Serialize concurrent calls on one session: frames never
    interleave; run in submission order. */
 }}
-pub fn pool_run_serial<T0, T1, T2>(pool: T0, session: T1, exchanges: T2) /* RT-TODO: labelled/optional params */ {
-list_map (pool_run pool session) exchanges
+pub fn pool_run_serial<T0: Drop, T1: Drop, T2: Drop>(pool: T0, session: T1, exchanges: T2) /* RT-TODO: labelled/optional params */ {
+list_map((pool_run pool session), exchanges)
 
 /* Continuation frame: previous_response_id + only the new input. */
 }
-pub fn continuation_frame<T0, T1>(previous_response_id: T0, new_input: T1) /* RT-TODO: labelled/optional params */ {
+pub fn continuation_frame<T0: Drop, T1: Drop>(previous_response_id: T0, new_input: T1) /* RT-TODO: labelled/optional params */ {
 crate::json::Object
     [
-      ("type", crate::json::String "response.create"),
-      ("previous_response_id", crate::json::String previous_response_id),
+      ("type", crate::json::Json::String("response.create")),
+      ("previous_response_id", crate::json::Json::String(previous_response_id)),
       ("input", new_input),
     ]
 }
-pub fn full_frame<T0>(input: T0) /* RT-TODO: labelled/optional params */ {
-crate::json::Object [ ("Type", crate::json::String "Response.create"), ("Input", Input) ]
+pub fn full_frame<T0: Drop>(input: T0) /* RT-TODO: labelled/optional params */ {
+crate::json::Object [ ("Type", crate::json::Json::String("Response.create")), ("Input", Input) ]
 }
 pub fn connect_timeout_error() {
 ws_error "WebSocket connect timeout" "connect-timeout"

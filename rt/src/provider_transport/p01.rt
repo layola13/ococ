@@ -694,7 +694,7 @@ pub fn is_free_request(request: &Request) -> bool {
 }
 
 pub fn warn_free_fallback(request: &Request) {
-    let mut warned = FREE_FALLBACK_WARNED.lock().unwrap();
+    let mut warned = FREE_FALLBACK_WARNED.lock();
     if !*warned && is_free_request(request) {
         *warned = true;
         eprint!(
@@ -915,7 +915,7 @@ pub fn write_all_bounded<W: Write + Send + 'static>(
     text: String,
     timeout_s: f64,
 ) -> (bool, Option<W>) {
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, receiver) = super::rt_mpsc::channel();
     std::thread::spawn(move || {
         let ok = writer.write_all(text.as_bytes()).is_ok()
             && writer.flush().is_ok();

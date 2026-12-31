@@ -20,7 +20,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Delivery {
     Steer,
     Queue,
@@ -41,7 +41,7 @@ pub fn delivery_of_string(text: &str) -> Option<Delivery> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct InboxItem {
     pub id: String,
     pub session_id: String,
@@ -53,7 +53,7 @@ pub struct InboxItem {
     pub time_created: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ProviderError {
     pub error: crate::message::Error,
     pub retryable: bool,
@@ -90,7 +90,7 @@ pub fn provider_error(
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Drop)]
 pub struct Request {
     pub session_id: String,
     pub agent: crate::agent::Info,
@@ -102,11 +102,43 @@ pub struct Request {
     pub history: Vec<crate::message::Message>,
 }
 
+// agent::Info has no Clone derive yet; copy it field by field
+// (every field is Clone) until the agent module derives it.
+pub fn clone_info(info: &crate::agent::Info) -> crate::agent::Info {
+    crate::agent::Info {
+        id: info.id.clone(),
+        name: info.name.clone(),
+        model: info.model.clone(),
+        request: info.request.clone(),
+        system: info.system.clone(),
+        instructions: info.instructions.clone(),
+        description: info.description.clone(),
+        mode: info.mode,
+        hidden: info.hidden,
+        color: info.color.clone(),
+        steps: info.steps,
+        permissions: info.permissions.clone(),
+    }
+}
+
+pub fn clone_request(request: &Request) -> Request {
+    Request {
+        session_id: request.session_id.clone(),
+        agent: clone_info(&request.agent),
+        model: request.model.clone(),
+        step: request.step,
+        attempt: request.attempt,
+        last_step: request.last_step,
+        system: request.system.clone(),
+        history: request.history.clone(),
+    }
+}
+
 // OCaml type provider = request -> (Turn.event list, provider_error) result
 pub type Provider =
-    Box<dyn Fn(&Request) -> Result<Vec<crate::turn::Event>, ProviderError> + Send + Sync>;
+    Box<dyn Fn(&Request) -> Result<Vec<crate::turn::Event>, ProviderError> + Send + Sync + Drop>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Event {
     PromptAdmitted(InboxItem),
     PromptPromoted(InboxItem),
@@ -136,7 +168,7 @@ pub enum Event {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Outcome {
     Succeeded,
     Failed(crate::message::Error),
@@ -209,7 +241,7 @@ pub fn has_visible_output(content: &[crate::message::AssistantContent]) -> bool 
         crate::message::AssistantContent::Text { text, .. } => text_has_visible(text),
         crate::message::AssistantContent::Tool { .. } => true,
         crate::message::AssistantContent::Reasoning { .. }
-        | crate::message::AssistantContent::CompactionPart { .. } => false,
+        | crate::message::AssistantContent::Compaction_part { .. } => false,
     })
 }
 
@@ -263,7 +295,7 @@ pub type HostResultString = Result<
     ),
     String,
 >;
-pub type ProgressSink = Box<dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync>;
+pub type ProgressSink = Box<dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync + Drop>;
 
 // Host services for the direct built-ins (question form,
 // subagent child sessions, websearch provider, skill resolution,
@@ -275,39 +307,51 @@ pub struct ToolHooks {
             dyn Fn(
                     &crate::tool_task::question::FormRequest,
                 ) -> crate::tool_task::question::FormState
-                + Send
-                + Sync,
+                + Drop,
         >,
     >,
-    pub subagent_handler:
-        Option<Box<dyn Fn(&crate::message::Json, &ProgressSink) -> HostResult + Send + Sync>>,
-    pub websearch_handler:
-        Option<Box<dyn Fn(&crate::message::Json, &ProgressSink) -> HostResult + Send + Sync>>,
+    pub subagent_handler: Option<
+        Box<
+            dyn Fn(
+                    &crate::message::Json,
+                    &dyn Fn(Vec<(String, crate::message::Json)>),
+                ) -> crate::tool_loop::HostedResult
+                + Drop,
+        >,
+    >,
+    pub websearch_handler: Option<
+        Box<
+            dyn Fn(
+                    &crate::message::Json,
+                    &dyn Fn(Vec<(String, crate::message::Json)>),
+                ) -> crate::tool_loop::HostedResult
+                + Drop,
+        >,
+    >,
     pub todo_enabled: Option<bool>,
     pub full_codemode: bool,
     pub skill_resolve: Option<
-        Box<dyn Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Send + Sync>,
+        Box<dyn Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop>,
     >,
     pub instruction_discover:
-        Option<Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Send + Sync>>,
-    pub wait_handler: Option<Box<dyn Fn() -> Result<String, String> + Send + Sync>>,
+        Option<Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Drop>>,
+    pub wait_handler: Option<Box<dyn Fn() -> Result<String, String> + Drop>>,
     pub cancel_handler:
-        Option<Box<dyn Fn(&[String]) -> Result<String, String> + Send + Sync>>,
+        Option<Box<dyn Fn(Vec<String>) -> Result<String, String> + Drop>>,
     pub env_secret_handler: Option<
         Box<
             dyn Fn(
                     &crate::tool_hooks::env_secret::Input,
-                ) -> Result<crate::tool_hooks::env_secret::HookResult, String>
-                + Send
-                + Sync,
+                ) -> Result<crate::tool_hooks::env_secret::EnvSecretResult, String>
+                + Drop,
         >,
     >,
-    pub shell_env: Option<Box<dyn Fn() -> Vec<(String, String)> + Send + Sync>>,
+    pub shell_env: Option<Box<dyn Fn() -> Vec<(String, String)> + Drop>>,
     pub redactor: Option<
-        Box<dyn Fn() -> crate::tool_hooks::env_secret::Redactor + Send + Sync>,
+        Box<dyn Fn() -> crate::tool_hooks::env_secret::Redactor + Drop>,
     >,
     pub namespace_handler: Option<
-        Box<dyn Fn(&str, &crate::message::Json) -> HostResultString + Send + Sync>,
+        Box<dyn Fn(&str, &crate::message::Json) -> HostResultString + Drop>,
     >,
     pub media_handler: Option<
         Box<
@@ -317,22 +361,20 @@ pub struct ToolHooks {
                     &str,
                     &crate::message::Json,
                 ) -> HostResultString
-                + Send
-                + Sync,
+                + Drop,
         >,
     >,
     pub cd_handler: Option<
         Box<
             dyn Fn(
                     &crate::tool_cd_classify::cd::Authorize,
-                    Option<&str>,
+                    Option<String>,
                 ) -> HostResultString
-                + Send
-                + Sync,
+                + Drop,
         >,
     >,
     pub classify_handler:
-        Option<Box<dyn Fn(&crate::message::Json) -> HostResultString + Send + Sync>>,
+        Option<Box<dyn Fn(&crate::message::Json) -> HostResultString + Drop>>,
 }
 
 pub fn no_tool_hooks() -> ToolHooks {
@@ -363,21 +405,22 @@ pub struct SessionRunner {
     pub agents: crate::agent::Registry,
     pub cwd: String,
     pub provider: Provider,
-    pub title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
-    pub sleep_ms: Box<dyn Fn(i64) + Send + Sync>,
-    pub on_event: Box<dyn Fn(&Event) + Send + Sync>,
-    pub ask: Box<
+    pub title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>>,
+    pub sleep_ms: Box<dyn Fn(i64) + Send + Sync + Drop>,
+    pub on_event: Box<dyn Fn(&Event) + Send + Sync + Drop>,
+    pub ask: Arc<
         dyn Fn(
                 &crate::permission::Request,
             ) -> (crate::permission::Reply, Option<String>)
             + Send
-            + Sync,
+            + Sync
+            + Drop,
     >,
-    pub formatter: Option<crate::formatter::Formatter>,
-    pub tool_output: Option<crate::tool_output::ToolOutput>,
-    pub shell_select: Option<crate::platform::shell::Shell>,
+    pub formatter: Option<std::rc::Rc<crate::formatter::Formatter>>,
+    pub tool_output: Option<std::rc::Rc<crate::tool_output::ToolOutput>>,
+    pub shell_select: Option<std::rc::Rc<crate::platform::shell::T>>,
     pub tool_hooks:
-        Option<Box<dyn Fn(&str, &crate::agent::Info) -> ToolHooks + Send + Sync>>,
+        Option<Box<dyn Fn(&str, &crate::agent::Info) -> ToolHooks + Send + Sync + Drop>>,
     pub inbox: Mutex<Vec<InboxItem>>,
     pub active: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub next_seq: Mutex<i64>,
@@ -391,22 +434,23 @@ pub fn create(
     agents: crate::agent::Registry,
     cwd: String,
     provider: Provider,
-    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
-    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync>>,
-    on_event: Option<Box<dyn Fn(&Event) + Send + Sync>>,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>>,
+    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync + Drop>>,
+    on_event: Option<Box<dyn Fn(&Event) + Send + Sync + Drop>>,
     ask: Option<
-        Box<
+        Arc<
             dyn Fn(
                     &crate::permission::Request,
                 ) -> (crate::permission::Reply, Option<String>)
                 + Send
-                + Sync,
+                + Sync
+                + Drop,
         >,
     >,
-    formatter: Option<crate::formatter::Formatter>,
-    tool_output: Option<crate::tool_output::ToolOutput>,
-    shell_select: Option<crate::platform::shell::Shell>,
-    tool_hooks: Option<Box<dyn Fn(&str, &crate::agent::Info) -> ToolHooks + Send + Sync>>,
+    formatter: Option<std::rc::Rc<crate::formatter::Formatter>>,
+    tool_output: Option<std::rc::Rc<crate::tool_output::ToolOutput>>,
+    shell_select: Option<std::rc::Rc<crate::platform::shell::T>>,
+    tool_hooks: Option<Box<dyn Fn(&str, &crate::agent::Info) -> ToolHooks + Send + Sync + Drop>>,
 ) -> SessionRunner {
     SessionRunner {
         store,
@@ -421,10 +465,10 @@ pub fn create(
         }),
         on_event: on_event.unwrap_or_else(|| Box::new(|_| {})),
         ask: ask.unwrap_or_else(|| {
-            Box::new(|_| {
+            Arc::new(|_| {
                 (
                     crate::permission::Reply::Reject,
-                    Some(crate::permission::permission_rejected_feedback.clone()),
+                    Some(crate::permission::permission_rejected_feedback().to_string()),
                 )
             })
         }),

@@ -1,109 +1,152 @@
 // Ported from lib/ai_request_transport.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 /* Per-request transport fields (opencode packages/ai
    test/request-transport.test.ts and the http option merging in
    src/route/client.ts, read as text only): a call that brings its
    own fetch sends through it, never the client's HTTP client; call
    headers win over provider headers; call query lands on the URL. */
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum FetchChoice {
     Call_fetch,
     Client_fetch,
 }
-pub fn choose_fetch<T0>(call_fetch: T0) /* RT-TODO: labelled/optional params */ {
-if call_fetch { Call_fetch } else { Client_fetch
+pub fn choose_fetch(call_fetch: bool) -> FetchChoice {
+    if call_fetch { FetchChoice::Call_fetch } else { FetchChoice::Client_fetch }
+}
 
 /* Headers merge per key, later (call) wins; key comparison is
    case-insensitive like HTTP, the winning spelling is kept. */
-}}
-pub fn merge_headers<T0, T1>(base: T0, overlay: T1) {
-let lower = string_lowercase_ascii;
-  let kept =
-    list_filter
-      (|(key, _)|         !(list_exists (|(k, _)| lower k = lower key) overlay))
-      base;
-  kept + overlay
+pub fn merge_headers(
+    base: &[(String, String)],
+    overlay: &[(String, String)],
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = base
+        .iter()
+        .filter(|(key, _)| {
+            !overlay
+                .iter()
+                .any(|(k, _)| k.to_ascii_lowercase() == key.to_ascii_lowercase())
+        })
+        .cloned()
+        .collect();
+    out.extend(overlay.iter().cloned());
+    out
 }
-pub fn header<T0, T1>(headers: T0, name: T1) {
-let lower = string_lowercase_ascii;
-  list_find_map
-    (|(key, value)| if lower key = lower name { Some(value) } else { None }
+pub fn header(headers: &[(String, String)], name: &str) -> Option<String> {
     headers
+        .iter()
+        .find(|(key, _)| key.to_ascii_lowercase() == name.to_ascii_lowercase())
+        .map(|(_, value)| value.clone())
+}
 
 /* Endpoint render with call query (route/endpoint.ts applyQuery). */
+pub fn render_url(
+    base_url: &str,
+    path: &str,
+    query: &[(String, Vec<String>)],
+) -> Result<String, String> {
+    crate::ai_core::endpoint_render(Some(base_url), path, query)
 }
-pub fn render_url<T0, T1, T2>(base_url: T0, path: T1, query: T2) /* RT-TODO: labelled/optional params */ {
-crate::ai_core::endpoint_render BaseUrl Path Query ()
+pub fn render_url_opt(
+    base_url: Option<&str>,
+    path: &str,
+    query: &[(String, Vec<String>)],
+) -> Result<String, String> {
+    crate::ai_core::endpoint_render(base_url, path, query)
 }
-pub fn render_url_opt<T0, T1, T2>(base_url: T0, path: T1, query: T2) /* RT-TODO: labelled/optional params */ {
-crate::ai_core::endpoint_render BaseUrl Path Query ()
 
 /* Api.with (api-media.test.ts): chained with calls merge query and
    headers per key (later wins), an explicit undefined field is
    ignored, and an effect/thunk base URL is read when the request
    is sent. The API's own query/headers sit under the model's. */
-}
+#[derive(Clone, Drop)]
 pub struct ApiConfig {
-    pub base_url: Option<Box<dyn Fn() -> String>>,
-    pub query: Vec<(String , Vec<String>)>,
-    pub headers: Vec<(String , String)>,
-    pub max_values: Option<Box<dyn Fn(String) -> Option<i64>>>,
+    pub base_url: Option<std::sync::Arc<dyn Fn() -> String + Send + Sync + Drop>>,
+    pub query: Vec<(String, Vec<String>)>,
+    pub headers: Vec<(String, String)>,
+    pub max_values: Option<std::sync::Arc<dyn Fn(&str) -> Option<i64> + Send + Sync + Drop>>,
 }
-pub fn empty_api() {
-{ base_url: None, query: Vec::new(), headers: Vec::new(), max_values: None }
+pub fn empty_api() -> ApiConfig {
+    ApiConfig { base_url: None, query: Vec::new(), headers: Vec::new(), max_values: None }
 }
-pub fn merge_query<T0, T1>(base: T0, overlay: T1) {
-list_filter (|(key, _)| !(list_mem_assoc key overlay)) base
-  + overlay
+pub fn merge_query(
+    base: &[(String, Vec<String>)],
+    overlay: &[(String, Vec<String>)],
+) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = base
+        .iter()
+        .filter(|(key, _)| !overlay.iter().any(|(k, _)| k == key))
+        .cloned()
+        .collect();
+    out.extend(overlay.iter().cloned());
+    out
 }
-pub fn api_with<T0, T1, T2, T3, T4>(api: T0, base_url: T1, query: T2, headers: T3, max_values: T4) /* RT-TODO: labelled/optional params */ {
-{
-    base_url = (match base_url { /* RT-TODO: match arms/close */ Some _ as value => value | None => api.base_url);
-    query =
-      (match query { /* RT-TODO: match arms/close */
-       Some(query) => merge_query api.query query,
-       None => api.query);
-    headers =
-      (match headers { /* RT-TODO: match arms/close */
-       Some(headers) => merge_headers api.headers headers,
-       None => api.headers);
-    max_values =
-      (match max_values { /* RT-TODO: match arms/close */
-       Some _ as value => value,
-       None => api.max_values);
+pub fn api_with(
+    api: &ApiConfig,
+    base_url: Option<std::sync::Arc<dyn Fn() -> String + Send + Sync + Drop>>,
+    query: Option<Vec<(String, Vec<String>)>>,
+    headers: Option<Vec<(String, String)>>,
+    max_values: Option<std::sync::Arc<dyn Fn(&str) -> Option<i64> + Send + Sync + Drop>>,
+) -> ApiConfig {
+    ApiConfig {
+        base_url: match base_url {
+            value @ Some(_) => value,
+            None => api.base_url.clone(),
+        },
+        query: match query {
+            Some(query) => merge_query(&api.query, &query),
+            None => api.query.clone(),
+        },
+        headers: match headers {
+            Some(headers) => merge_headers(&api.headers, &headers),
+            None => api.headers.clone(),
+        },
+        max_values: match max_values {
+            value @ Some(_) => value,
+            None => api.max_values.clone(),
+        },
+    }
 }
 
 /* Resolve at send time: base URL thunk, API query under call
    query, API headers under model/call headers. */
-}}}}}
-pub fn resolve_api<T0, T1, T2, T3>(api: T0, path: T1, query: T2, headers: T3) /* RT-TODO: labelled/optional params */ {
-let base_url = option_map (|thunk| thunk ()) api.base_url;
-  ( render_url_opt base_url path (merge_query api.query query) (),
-    merge_headers api.headers headers )
+pub fn resolve_api(
+    api: &ApiConfig,
+    path: &str,
+    query: &[(String, Vec<String>)],
+    headers: &[(String, String)],
+) -> (Result<String, String>, Vec<(String, String)>) {
+    let base_url = api.base_url.as_ref().map(|thunk| thunk());
+    (
+        render_url_opt(base_url.as_deref(), path, &merge_query(&api.query, query)),
+        merge_headers(&api.headers, headers),
+    )
+}
 
 /* Embedding maxValues: a fixed cap or picked by model ID; values
    split into request chunks of at most the cap. */
+pub fn embedding_chunks<T: Drop>(
+    max_values: Option<&std::sync::Arc<dyn Fn(&str) -> Option<i64> + Send + Sync + Drop>>,
+    model_id: &str,
+    values: Vec<T>,
+) -> Vec<Vec<T>> {
+    let cap = match max_values {
+        Some(pick) => pick(model_id),
+        None => None,
+    };
+    match cap {
+        None => vec![values],
+        Some(cap) if cap <= 0 => vec![values],
+        Some(cap) => {
+            let mut out = Vec::new();
+            let mut rest = values.into_iter();
+            loop {
+                let chunk: Vec<T> = rest.by_ref().take(cap as usize).collect();
+                if chunk.is_empty() {
+                    break;
+                }
+                out.push(chunk);
+            }
+            out
+        }
+    }
 }
-pub fn embedding_chunks<T0, T1, T2>(max_values: T0, model_id: T1, values: T2) /* RT-TODO: labelled/optional params */ {
-let cap =
-    match max_values { /* RT-TODO: match arms/close */
-    Some(pick) => pick model_id,
-    None => None;
-  match cap { /* RT-TODO: match arms/close */
-  None => [ values ],
-  Some(cap) if cap <= 0 => [ values ],
-  Some(cap) =>       let /* RT-TODO: local rec fn */ go acc rest =
-        match rest { /* RT-TODO: match arms/close */
-        Vec::new() => list_rev acc,
-        _ =>             let /* RT-TODO: local rec fn */ take n xs =
-              if n == 0 { (Vec::new(), xs)
-              } else {
-                match xs { /* RT-TODO: match arms/close */
-                Vec::new() => (Vec::new(), Vec::new()),
-                x  /* RT-TODO: cons */ +  tl =>                     let taken, remaining = take (n - 1) tl;
-                    (x  /* RT-TODO: cons */ +  taken, remaining);
-            let chunk, remaining = take cap rest;
-            go (chunk  /* RT-TODO: cons */ +  acc) remaining;
-      go Vec::new() values
-}
-
-}}}}}

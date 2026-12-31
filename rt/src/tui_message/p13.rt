@@ -1,230 +1,920 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-/* RT-TODO: continuation of tool_part_lines, reconnect in compile loop */
-pub fn tool_part_lines_cont1() {
-                   (4 * max 20 (width - 6));
-               /* the preview box is paddingLeft 3 and each
-                  <text> is the ↳/two-space prefix plus the line,
-                  word-wrapping at width - 3 with continuation
-                  rows flush at the padding, no hanging indent */
-               string_split_on_char '\n' preview
-               mapi_tail (|i line| (i, line))
-               concat_map_tail (|(i, line)|                       wrap_plain (width - 3)
-                        ((if i = 0 { "↳ " } else { "  ") + line }
-                      map_tail (|segment|                              "   "
-                             + styled color
-                                 theme.crate::tui_theme::text_feedback_error.base
-                                 segment));
-           row icon "execute" true
-             (status = "streaming" || status = "running")
-             
-               (if has_error {
-                  /* InlineTool fg: Execute's explicit color prop
-                     (error.base on a runtime error) wins over
-                     permission and hover alike */
-                  Some(theme).crate::tui_theme::text_feedback_error.base
-                } else { if
-                  (!permission)
-                  && hovered_key = Some ("execute-dialog:" + part_id)
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+
+pub fn tool_patch_lines(env: &ToolEnv) -> Vec<String> {
+    let width = env.te_width;
+    /* ApplyPatch: changed files, else applied resources, else
+       the single target named in the patch text */
+    let applied: Vec<(String, String)> =
+        match list_assoc_opt("applied".to_string(), env.te_metadata.clone()) {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::message::Json::Object(fields) => {
+                        match (json_string(fields, "type"), json_string(fields, "resource")) {
+                            (Some(type_), Some(resource))
+                                if type_ != "" && resource != "" =>
+                            {
+                                Some((type_, resource))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    let targets: Vec<String> = {
+        /* /\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)/g,
+           trimmed: the marker may sit anywhere in a line */
+        match te_str(env, "patchText") {
+            None => Vec::new(),
+            Some(patch) => {
+                let prefixes = ["*** Add File: ", "*** Update File: ", "*** Delete File: "];
+                let len = patch.len() as i64;
+                let mut acc: Vec<String> = Vec::new();
+                let mut i: i64 = 0;
+                while i < len {
+                    let found = prefixes.iter().find_map(|prefix| {
+                        let plen = prefix.len() as i64;
+                        if i + plen <= len && string_sub(&patch, i, plen) == *prefix {
+                            Some(i + plen)
+                        } else {
+                            None
+                        }
+                    });
+                    match found {
+                        Some(start)
+                            if start < len
+                                && patch.as_bytes()[start as usize] != b'\n'
+                                && patch.as_bytes()[start as usize] != b'\r' =>
+                        {
+                            let mut stop = start;
+                            while stop < len
+                                && patch.as_bytes()[stop as usize] != b'\n'
+                                && patch.as_bytes()[stop as usize] != b'\r'
+                            {
+                                stop += 1;
+                            }
+                            acc.push(js_trim(&string_sub(&patch, start, stop - start)));
+                            i = stop;
+                        }
+                        _ => i += 1,
+                    }
+                }
+                acc
+            }
+        }
+    };
+    let files = metadata_files(&env.te_metadata);
+    if files.is_empty() && !applied.is_empty() {
+        let mut out: Vec<String> = Vec::new();
+        for (type_, resource) in &applied {
+            let label = if type_ == "add" {
+                "# Created"
+            } else if type_ == "delete" {
+                "# Deleted"
+            } else {
+                "← Patched"
+            };
+            let fg = if type_ == "delete" {
+                env.te_theme.diff.text_removed.clone()
+            } else {
+                env.te_theme.text_muted.clone()
+            };
+            /* ApplyPatch applied: the header path is
+               formatted, the body FilePath shows the
+               resource verbatim (truncated to
+               width - 5); BlockTool carries the part,
+               so a failed patch repeats its error in
+               every applied block */
+            if !out.is_empty() {
+                out.push(String::new());
+            }
+            let path = te_format_path(env, &Some(resource.clone()));
+            out.extend(te_block(
+                env,
+                None,
+                Some((label, &path)),
+                false,
+                te_header_fg(env),
+                false,
+                append_tail(
+                    plain_body(
+                        env.te_color,
+                        env.te_theme,
+                        Some(fg),
+                        vec![crate::tui_util::truncate_file_path(
+                            resource,
+                            max(2, width - 5),
+                        )],
+                    ),
+                    te_block_error(env, None),
+                ),
+            ));
+        }
+        out
+    } else if files.is_empty() {
+        let label = if env.te_status == "error" {
+            "# Patch failed"
+        } else {
+            "Patching"
+        };
+        let spinner = env.te_status == "streaming" || env.te_status == "running";
+        let header_fg = Some(if env.te_permission {
+            te_warning_fg(env)
+        } else if env.te_status == "error" {
+            env.te_theme.text_feedback_error.base.clone()
+        } else {
+            env.te_theme.text_muted.clone()
+        });
+        let mut body = te_block_error(
+            env,
+            Some(if env.te_status == "error" {
+                env.te_theme.text_muted.clone()
+            } else {
+                env.te_theme.text_feedback_error.base.clone()
+            }),
+        );
+        if body.first() == Some(&(String::new(), String::new())) {
+            body.remove(0);
+        }
+        if targets.len() == 1 {
+            let path = te_format_path(env, &Some(targets[0].clone()));
+            te_block(
+                env,
+                None,
+                Some((label, &path)),
+                spinner,
+                header_fg,
+                false,
+                body,
+            )
+        } else {
+            te_block(env, Some(label), None, spinner, header_fg, false, body)
+        }
+    } else {
+        let mut out: Vec<String> = Vec::new();
+        for (type_, path, patch, additions, deletions) in &files {
+            let label = if type_ == "add" {
+                "# Created"
+            } else if type_ == "delete" {
+                "# Deleted"
+            } else {
+                "← Patched"
+            };
+            let body = if type_ != "delete" && contains(patch, "@@") {
+                diff_lines(
+                    env.te_color,
+                    env.te_theme,
+                    env.te_diff_view,
+                    env.te_diff_wrap,
+                    max(1, width - 7),
+                    patch,
+                )
+                .iter()
+                .map(|l| (string_make(max(0, width - 5), b' '), l.clone()))
+                .collect()
+            } else {
+                change_counts_body(env.te_color, env.te_theme, *additions, *deletions)
+            };
+            /* PatchedFiles passes the part to every
+               BlockTool, so a failed patch repeats its
+               error row in each file block (the execute
+               script changes above pass no part and
+               stay error-free) */
+            if !out.is_empty() {
+                out.push(String::new());
+            }
+            let path = te_format_path(env, &Some(path.clone()));
+            out.extend(te_block(
+                env,
+                None,
+                Some((label, &path)),
+                false,
+                te_header_fg(env),
+                false,
+                append_tail(body, te_block_error(env, None)),
+            ));
+        }
+        out
+    }
+}
+
+pub fn tool_subagent_lines(env: &ToolEnv) -> Vec<String> {
+    /* routes/session Subagent: child session from metadata
+       (sessionID/sessionId), else the continuation input
+       unless the call failed (a failed continuation may
+       name an unrelated session, such as the parent);
+       running while the call runs or the child session
+       does; the row appends the requested model label and
+       the child session's cost (client data.ts
+       session.cost: a child reports its own cost) once it
+       has spent anything. */
+    let description = te_str(env, "description");
+    /* Boolean(stringValue(input.sessionID)): an empty
+       sessionID is not a continuation */
+    let continuation = match te_str(env, "sessionID") {
+        Some(id) => id != "",
+        None => false,
+    };
+    let child_id = json_string(&env.te_metadata, "sessionID")
+        .or_else(|| json_string(&env.te_metadata, "sessionId"))
+        .or_else(|| {
+            if env.te_status == "error" {
+                None
+            } else {
+                te_str(env, "sessionID")
+            }
+        });
+    let running = env.te_status == "running"
+        || match &child_id {
+            Some(id) => env.te_subagent_running.contains(id),
+            None => false,
+        };
+    let icon = if running {
+        "│"
+    } else if continuation {
+        "↳"
+    } else if env.te_status == "completed" {
+        "✓"
+    } else {
+        "│"
+    };
+    let agent = te_str(env, "agent").or_else(|| te_str(env, "subagent_type"));
+    let model = subagent_model_label(te_str(env, "model").as_deref(), env.te_model_names);
+    let cost = match &child_id {
+        Some(id) => match list_assoc_opt(id.clone(), env.te_subagent_costs.clone()) {
+            Some(cost) if cost.is_finite() && cost > 0.0 => {
+                Some(crate::tui_util::money(cost))
+            }
+            _ => None,
+        },
+        None => None,
+    };
+    te_row(
+        env,
+        icon,
+        "Delegating…",
+        match &description {
+            Some(d) => d != "",
+            None => false,
+        },
+        running,
+        running,
+        /* InlineTool fg: Subagent always passes onClick, so
+           the row takes text.base under the pointer; the
+           permission warning and a shown failure outrank
+           it, a running child's hidden error does not.  The
+           span naming the child is the hover gate. */
+        if !env.te_permission
+            && !(env.te_failed && !running)
+            && match &child_id {
+                Some(child) if child != "" => {
+                    env.te_hovered_key == Some(format!("subagent:{}", child).as_str())
+                }
+                _ => false,
+            }
+        {
+            Some(env.te_theme.text_base.clone())
+        } else {
+            None
+        },
+        &format!(
+            "{} — {}{}{}",
+            if continuation {
+                "Continue subagent".to_string()
+            } else {
+                format!(
+                    "{} Subagent",
+                    titlecase(agent.as_deref().unwrap_or("General"))
+                )
+            },
+            description.as_deref().unwrap_or("Subagent"),
+            match &model {
+                Some(model) => format!(" \u{b7} {}", model),
+                None => String::new(),
+            },
+            match &cost {
+                Some(cost) => format!(" \u{b7} {}", cost),
+                None => String::new(),
+            }
+        ),
+    )
+}
+
+pub fn tool_execute_lines(env: &ToolEnv) -> Vec<String> {
+    let width = env.te_width;
+    /* Execute: the row, one summary row per inner call from
+       metadata.toolCalls, then one block per change in
+       metadata.files (live from progress while running,
+       final from the settled metadata). */
+    let has_error = env.te_status == "error"
+        || list_assoc_opt("error".to_string(), env.te_metadata.clone())
+            == Some(crate::message::Json::Bool(true));
+    let icon = if has_error {
+        "✗"
+    } else if env.te_status == "completed" {
+        "✓"
+    } else {
+        "│"
+    };
+    let calls: Vec<(String, String, String, Vec<(String, crate::message::Json)>)> =
+        match list_assoc_opt("toolCalls".to_string(), env.te_metadata.clone()) {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::message::Json::Object(fields) => {
+                        match (json_string(fields, "tool"), json_string(fields, "status")) {
+                            (Some(tool), Some(call_status))
+                                if ["running", "completed", "error", "interrupted"]
+                                    .contains(&call_status.as_str()) =>
+                            {
+                                let call_input =
+                                    match list_assoc_opt("input".to_string(), fields.clone()) {
+                                        Some(crate::message::Json::Object(input)) => input,
+                                        _ => Vec::new(),
+                                    };
+                                let args: Vec<(String, String)> =
+                                    /* Object.entries order */
+                                    js_entries_msg(&call_input)
+                                        .iter()
+                                        .filter_map(|(key, value)| match value {
+                                            crate::message::Json::String(v) => {
+                                                Some((key.clone(), v.clone()))
+                                            }
+                                            crate::message::Json::Int(i) => {
+                                                Some((key.clone(), format!("{}", i)))
+                                            }
+                                            crate::message::Json::Float(f) => Some((
+                                                key.clone(),
+                                                crate::json::js_number_text(*f),
+                                            )),
+                                            crate::message::Json::Bool(b) => {
+                                                Some((key.clone(), format!("{}", b)))
+                                            }
+                                            _ => None,
+                                        })
+                                        .collect();
+                                Some((
+                                    tool.clone(),
+                                    fit_execute_call_summary(
+                                        &tool,
+                                        args,
+                                        max(1, width - 5),
+                                    ),
+                                    call_status,
+                                    call_input,
+                                ))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    let mut call_rows: Vec<String> = Vec::new();
+    for (index, (tool, summary, call_status, call_input)) in calls.iter().enumerate() {
+        let index = index as i64;
+        let expanded = env
+            .te_expanded_keys
+            .contains(&tool_execute_key(&env.te_part_id, index));
+        /* ExecuteCallView color(): error, then hover
+           (text.base; the signal only sets on an
+           expandable call, input non-empty), then
+           expanded/interrupted decrease(muted) */
+        let fg = if call_status == "error" {
+            env.te_theme.text_feedback_error.base.clone()
+        } else if !call_input.is_empty()
+            && env.te_hovered_key
+                == Some(tool_execute_key(&env.te_part_id, index).as_str())
+        {
+            env.te_theme.text_base.clone()
+        } else if expanded || call_status == "interrupted" {
+            crate::tui_theme::decrease(env.te_theme, env.te_theme.text_muted.clone(), 1)
+        } else {
+            env.te_theme.text_muted.clone()
+        };
+        let row_line = format!(
+            "   {}",
+            styled(
+                env.te_color,
+                fg,
+                &format!(
+                    "{} {}",
+                    if call_status == "error" { "✗" } else { "›" },
+                    crate::tui::truncate(
+                        max(1, width - 5),
+                        if expanded { tool } else { summary },
+                    )
+                ),
+            )
+        );
+        call_rows.push(row_line);
+        if expanded {
+            /* details: left rule, "key: value" rows,
+               non-string values pretty JSON */
+            let border_fg =
+                crate::tui_theme::decrease(env.te_theme, env.te_theme.text_muted.clone(), 1);
+            for (key, value) in js_entries_msg(call_input) {
+                let value = match &value {
+                    crate::message::Json::String(text) => text.clone(),
+                    other => crate::json::to_string_pretty(&message_json_to_json(other)),
+                };
+                let head = format!("{}: ", key);
+                for (i, line) in detail_value_lines(
+                    env.te_color,
+                    env.te_theme,
+                    max(1, width - 5 - crate::tui::text_width(&head)),
+                    &value,
+                )
+                .iter()
+                .enumerate()
                 {
-                  /* Execute always passes onClick (openDetails):
-                     text.base under the pointer */
-                  Some(theme).crate::tui_theme::text_base
-                } else { None }
-             "execute"
-           |rows|            append_tail rows
-             (append_tail call_rows
-                (append_tail output_preview file_blocks))
-       "todowrite" => (
-           let todos =
-             match list_assoc_opt "todos" input { /* RT-TODO: match arms/close */
-             Some (crate::message::Array items) =>                  items
-                 filter_map_tail (match _arg { /* RT-TODO: function arms/close */
-                      crate::message::Object fields =>                           (match json_string fields "content" { /* RT-TODO: match arms/close */,
-                           Some(content) if content != "" =>                                let status =
-                                 match json_string fields "status" { /* RT-TODO: match arms/close */
-                                 Some
-                                     (("pending" | "in_progress"
-                                      "completed" | "cancelled") as st) =>                                      st,
-                                 _ => "pending";
-                               Some (content, status)
-                           _ => None),
-                      _ => None),
-             _ => Vec::new();
-           if status == "completed" && todos != Vec::new() {
-             /* util/todo.ts todoMarker */
-             let marker = match _arg { /* RT-TODO: function arms/close */
-               "completed" => "[✓]",
-               "in_progress" => "[•]",
-               "cancelled" => "[-]",
-               _ => "[ ]";
-             /* component/todo-item.tsx: marker column flexShrink 0,
-                content flexGrow wrapMode word; cancelled strikes
-                the content only, not the marker */
-             block_tool_lines color theme width
-              
-                (if permission { warning_fg
-                 } else { theme.crate::tui_theme::text_muted }
-              "# Todos"
-               (todos
-               concat_map_tail (|(content, todo_status)|                       let fg =
-                        match todo_status { /* RT-TODO: match arms/close */
-                        "in_progress" =>                             theme.crate::tui_theme::text_feedback_warning.base,
-                        "cancelled" => theme.crate::tui_theme::text_faint,
-                        _ => theme.crate::tui_theme::text_muted;
-                      let inner = max 1 (width - 1 - 4 - 4);
-                      wrap_plain inner content
-                      mapi_tail (|i line|                              let head =
-                               if i == 0 { marker todo_status + " "
-                               } else { "    ";
-                             ( head + line,
-                               styled color fg head
-                               + (let rendered = styled color fg line;
-                                  if todo_status == "cancelled" {
-                                    strikethrough color rendered
-                                  } else { rendered) ))) }
-           else {
-             row "⚙" "Updating todos…"
-               (status = "completed" || status = "error")
-               (if status = "error" { "Todo update failed"
-                } else { "Cleared todos") }
-       "question" => (
-           /* Question: with metadata.answers, a "# Questions"
-              block of muted question + base answer per item */
-           let questions =
-             match list_assoc_opt "questions" input { /* RT-TODO: match arms/close */
-             Some (crate::message::Array items) =>                  filter_map_tail
-                   (match _arg { /* RT-TODO: function arms/close */
-                     crate::message::Object fields => (
-                         match json_string fields "question" { /* RT-TODO: match arms/close */
-                         Some(q) if q != "" => Some(q),
-                         _ => None),
-                     _ => None)
-                   items
-             _ => Vec::new();
-           let answers =
-             match list_assoc_opt "answers" metadata { /* RT-TODO: match arms/close */
-             Some (crate::message::Array items) =>                  Some
-                   (list_map
-                      (match _arg { /* RT-TODO: function arms/close */
-                        crate::message::Array values =>                             list_filter_map
-                              (match _arg { /* RT-TODO: function arms/close */
-                                crate::message::String value => Some(value),
-                                _ => None)
-                              values
-                        _ => Vec::new())
-                      items)
-             _ => None;
-           match answers { /* RT-TODO: match arms/close */
-           Some(answers) =>                let body =
-                 questions
-                 list_mapi (|index question|                         let answer =
-                          match list_nth_opt answers index { /* RT-TODO: match arms/close */
-                          Some (_  /* RT-TODO: cons */ +  _ as values) =>                               string_concat ", " values,
-                          _ => "(no answer)";
-                        (if index = 0 { Vec::new() } else { [ ("", "") ] }
-                        + (wrap_plain (max 1 (width - 5)) question
-                           map_tail (|l|                                   ( l,
-                                    styled color
-                                      theme.crate::tui_theme::text_muted l )))
-                        + (wrap_plain (max 1 (width - 5)) answer
-                           map_tail (|l|                                   ( l,
-                                    styled color
-                                      theme.crate::tui_theme::text_base l ))))
-                 concat_tail;
-               block_tool_lines color theme width
-                 
-                   (if permission { warning_fg
-                    } else { theme.crate::tui_theme::text_muted }
-                 "# Questions"
-                 (append_tail body (block_error ()))
-           None =>                let count = list_length questions;
-               row "→" "Asking questions…"
-                 (count > 0)
-                 (printf_sprintf "Asked %d question%s" count
-                    (if count != 1 { "s" } else { "")) }
-       "skill" =>            let name =
-             match json_string metadata "name" { /* RT-TODO: match arms/close */
-             Some _ as v => v,
-             None => str "id";
-           row "→" "Loading skill…"
-             (match name { /* RT-TODO: match arms/close */ Some(n) => n != "" | None => false)
-             (printf_sprintf "Skill \"%s\"" (opt name))
-       _ =>            /* GenericTool: summary tool [k=v, ...], pending is the
-              tool name, spinner while streaming/running. */
-           let args =
-             /* primitiveInputSummary: Object.entries order */
-             crate::json::js_entries Input
-             filter_map_tail (|(key, value)|                     match value { /* RT-TODO: match arms/close */
-                    crate::message::String s => Some (key + "=" + s),
-                    crate::message::Int i => Some (key + "=" + string_of_int i),
-                    crate::message::Float f =>                         Some (key + "=" + crate::json::js_number_text f),
-                    crate::message::bool b => Some (key + "=" + string_of_bool b),
-                    _ => None);
-           /* genericToolSummary: args collapse, tool name verbatim */
-           let summary =
-             name
-             + (match primitive_summary args { /* RT-TODO: match arms/close */
-                "" => "",
-                summary => " " + summary);
-           /* GenericTool expandable (input entries or the
-              JS-trimmed, ANSI-stripped output) is when it passes
-              onClick; InlineTool fg then takes text.base under
-              the pointer, below permission and a shown failure
-              (a denied call still hovers, struck through) */
-           let expandable =
-             input != Vec::new()
-             || crate::tui_util::strip_ansi (js_trim output) != "";
-           let rows =
-             row
-               (if status = "error" { "✗" } else { "✓" }
-               name (status = "completed")
-               (status = "streaming" || status = "running")
-               
-                 (if
-                    expandable && (!permission) && (!failed)
-                    && hovered_key = Some (tool_details_key part_id)
-                  { Some(theme).crate::tui_theme::text_base }
-                  else { None }
-               summary;
-           if !(list_mem (tool_details_key part_id) expanded_keys) { rows
-           } else {
-             /* GenericTool details: inputs then output, padding
-                3 + icon width, key muted / value base; the output
-                is stripAnsi(output.trim()) -- JS trim, so U+FEFF
-                edges trim and U+0085 edges stay (cli-rs
-                generic.rs Rust-trims, the reverse; TS is the
-                shipped surface, par444) */
-             let shown_output =
-               crate::tui_util::strip_ansi (js_trim output);
-             let detail_rows =
-               (map_tail
-                  (|(key, value)|                     ( key,
-                      match value { /* RT-TODO: match arms/close */
-                      crate::message::String text => text,
-                      other =>                           crate::json::to_string_pretty
-                            (message_json_to_json other) ))
-                  (crate::json::js_entries input)
-               +                if shown_output = "" { Vec::new()
-               } else { [ ("output", shown_output) ] }
-               concat_map_tail (|(key, value)|                       let head = key + ": ";
-                      detail_value_lines color theme
-                        (max 1 (width - 5 - crate::tui::text_width head))
-                        value
-                      mapi_tail (|i line|                              "     "
-                             + (if i = 0 {
-                                  styled color
-                                    theme.crate::tui_theme::text_muted head
-                                } else {
-                                  string_make (crate::tui::text_width head) ' ')
-                             + line));
-             append_tail rows detail_rows)
-  _ => Vec::new()
-
-/* --- whole messages --- */
+                    call_rows.push(format!(
+                        "   {} {}{}",
+                        styled(env.te_color, border_fg.clone(), "┃"),
+                        if i == 0 {
+                            styled(env.te_color, env.te_theme.text_muted.clone(), &head)
+                        } else {
+                            string_make(crate::tui::text_width(&head), b' ')
+                        },
+                        line
+                    ));
+                }
+            }
+        }
+    }
+    let changes: Vec<(String, String, String, Option<f64>, Option<f64>)> =
+        match list_assoc_opt("files".to_string(), env.te_metadata.clone()) {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::message::Json::Object(fields) => {
+                        match (json_string(fields, "file"), json_string(fields, "status")) {
+                            (Some(file), Some(st))
+                                if ["added", "deleted", "modified"]
+                                    .contains(&st.as_str())
+                                    && file != "" =>
+                            {
+                                Some((
+                                    file,
+                                    st,
+                                    json_string(fields, "patch").unwrap_or_default(),
+                                    json_number(fields, "additions"),
+                                    json_number(fields, "deletions"),
+                                ))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    let mut file_blocks: Vec<String> = Vec::new();
+    for (file, st, patch, additions, deletions) in &changes {
+        let label = match st.as_str() {
+            "added" => "# Created",
+            "deleted" => "# Deleted",
+            _ => "← Patched",
+        };
+        let body = if st != "deleted" && contains(patch, "@@") {
+            diff_lines(
+                env.te_color,
+                env.te_theme,
+                env.te_diff_view,
+                env.te_diff_wrap,
+                max(1, width - 7),
+                patch,
+            )
+            .iter()
+            .map(|l| (string_make(max(0, width - 5), b' '), l.clone()))
+            .collect()
+        } else {
+            change_counts_body(
+                env.te_color,
+                env.te_theme,
+                additions.unwrap_or(0.0),
+                deletions.unwrap_or(0.0),
+            )
+        };
+        file_blocks.push(String::new());
+        let path = te_format_path(env, &Some(file.clone()));
+        file_blocks.extend(te_block(
+            env,
+            None,
+            Some((label, &path)),
+            false,
+            None,
+            false,
+            body,
+        ));
+    }
+    /* Execute: a runtime error previews its output, collapsed
+       to 4 lines, under a ↳ marker */
+    let output_preview: Vec<String> = {
+        let out = normalize_line_endings(&crate::tui_util::strip_ansi(&js_trim(
+            &env.te_output,
+        )));
+        if out.is_empty() || !has_error {
+            Vec::new()
+        } else {
+            let (preview, _overflow) =
+                crate::tui_util::collapse_tool_output(&out, 4, 4 * max(20, width - 6));
+            /* the preview box is paddingLeft 3 and each
+               <text> is the ↳/two-space prefix plus the line,
+               word-wrapping at width - 3 with continuation
+               rows flush at the padding, no hanging indent */
+            let mut rows: Vec<String> = Vec::new();
+            for (i, line) in string_split_on_char(b'\n', &preview).iter().enumerate() {
+                for segment in wrap_plain(
+                    width - 3,
+                    &format!("{}{}", if i == 0 { "↳ " } else { "  " }, line),
+                ) {
+                    rows.push(format!(
+                        "   {}",
+                        styled(
+                            env.te_color,
+                            env.te_theme.text_feedback_error.base.clone(),
+                            &segment,
+                        )
+                    ));
+                }
+            }
+            rows
+        }
+    };
+    let rows = te_row(
+        env,
+        icon,
+        "execute",
+        true,
+        env.te_status == "streaming" || env.te_status == "running",
+        false,
+        if has_error {
+            /* InlineTool fg: Execute's explicit color prop
+               (error.base on a runtime error) wins over
+               permission and hover alike */
+            Some(env.te_theme.text_feedback_error.base.clone())
+        } else if !env.te_permission
+            && env.te_hovered_key == Some(format!("execute-dialog:{}", env.te_part_id).as_str())
+        {
+            /* Execute always passes onClick (openDetails):
+               text.base under the pointer */
+            Some(env.te_theme.text_base.clone())
+        } else {
+            None
+        },
+        "execute",
+    );
+    append_tail(rows, append_tail(call_rows, append_tail(output_preview, file_blocks)))
 }
 
+pub fn tool_todowrite_lines(env: &ToolEnv) -> Vec<String> {
+    let width = env.te_width;
+    let todos: Vec<(String, String)> =
+        match list_assoc_opt("todos".to_string(), env.te_input.clone()) {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::message::Json::Object(fields) => {
+                        match json_string(fields, "content") {
+                            Some(content) if content != "" => {
+                                let status = match json_string(fields, "status") {
+                                    Some(st)
+                                        if ["pending", "in_progress", "completed", "cancelled"]
+                                            .contains(&st.as_str()) =>
+                                    {
+                                        st
+                                    }
+                                    _ => "pending".to_string(),
+                                };
+                                Some((content, status))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    if env.te_status == "completed" && !todos.is_empty() {
+        /* util/todo.ts todoMarker */
+        let marker = |status: &str| match status {
+            "completed" => "[✓]",
+            "in_progress" => "[•]",
+            "cancelled" => "[-]",
+            _ => "[ ]",
+        };
+        /* component/todo-item.tsx: marker column flexShrink 0,
+           content flexGrow wrapMode word; cancelled strikes
+           the content only, not the marker */
+        let mut body: Vec<(String, String)> = Vec::new();
+        for (content, todo_status) in &todos {
+            let fg = match todo_status.as_str() {
+                "in_progress" => env.te_theme.text_feedback_warning.base.clone(),
+                "cancelled" => env.te_theme.text_faint.clone(),
+                _ => env.te_theme.text_muted.clone(),
+            };
+            let inner = max(1, width - 1 - 4 - 4);
+            for (i, line) in wrap_plain(inner, content).iter().enumerate() {
+                let head = if i == 0 {
+                    format!("{} ", marker(todo_status))
+                } else {
+                    "    ".to_string()
+                };
+                let rendered = styled(env.te_color, fg.clone(), line);
+                body.push((
+                    format!("{}{}", head, line),
+                    format!(
+                        "{}{}",
+                        styled(env.te_color, fg.clone(), &head),
+                        if todo_status == "cancelled" {
+                            strikethrough(env.te_color, &rendered)
+                        } else {
+                            rendered
+                        }
+                    ),
+                ));
+            }
+        }
+        te_block(
+            env,
+            Some("# Todos"),
+            None,
+            false,
+            te_header_fg(env),
+            false,
+            body,
+        )
+    } else {
+        te_row(
+            env,
+            "⚙",
+            "Updating todos…",
+            env.te_status == "completed" || env.te_status == "error",
+            false,
+            false,
+            None,
+            if env.te_status == "error" {
+                "Todo update failed"
+            } else {
+                "Cleared todos"
+            },
+        )
+    }
 }
 
-}}}}}}}}}}}}}}}}}}}}}}
-}}
+pub fn tool_question_lines(env: &ToolEnv) -> Vec<String> {
+    let width = env.te_width;
+    /* Question: with metadata.answers, a "# Questions"
+       block of muted question + base answer per item */
+    let questions: Vec<String> =
+        match list_assoc_opt("questions".to_string(), env.te_input.clone()) {
+            Some(crate::message::Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::message::Json::Object(fields) => {
+                        match json_string(fields, "question") {
+                            Some(q) if q != "" => Some(q),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    let answers: Option<Vec<Vec<String>>> =
+        match list_assoc_opt("answers".to_string(), env.te_metadata.clone()) {
+            Some(crate::message::Json::Array(items)) => Some(
+                items
+                    .iter()
+                    .map(|item| match item {
+                        crate::message::Json::Array(values) => values
+                            .iter()
+                            .filter_map(|value| match value {
+                                crate::message::Json::String(value) => Some(value.clone()),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        };
+    match answers {
+        Some(answers) => {
+            let mut body: Vec<(String, String)> = Vec::new();
+            for (index, question) in questions.iter().enumerate() {
+                let answer = match answers.get(index) {
+                    Some(values) if !values.is_empty() => values.join(", "),
+                    _ => "(no answer)".to_string(),
+                };
+                if index > 0 {
+                    body.push((String::new(), String::new()));
+                }
+                for l in wrap_plain(max(1, width - 5), question) {
+                    body.push((
+                        l.clone(),
+                        styled(env.te_color, env.te_theme.text_muted.clone(), &l),
+                    ));
+                }
+                for l in wrap_plain(max(1, width - 5), &answer) {
+                    body.push((
+                        l.clone(),
+                        styled(env.te_color, env.te_theme.text_base.clone(), &l),
+                    ));
+                }
+            }
+            te_block(
+                env,
+                Some("# Questions"),
+                None,
+                false,
+                te_header_fg(env),
+                false,
+                append_tail(body, te_block_error(env, None)),
+            )
+        }
+        None => {
+            let count = questions.len() as i64;
+            te_row(
+                env,
+                "→",
+                "Asking questions…",
+                count > 0,
+                false,
+                false,
+                None,
+                &format!(
+                    "Asked {} question{}",
+                    count,
+                    if count != 1 { "s" } else { "" }
+                ),
+            )
+        }
+    }
+}
+
+pub fn tool_part_lines(color: bool, theme: &crate::tui_theme::Tui_theme, animations: bool, frame: i64, error_expanded: bool, permission: bool, diff_view: DiffView, diff_wrap: DiffWrap, subagent_costs: &Vec<(String, f64)>, model_names: &Vec<(String, String, String)>, subagent_running: &Vec<String>, directory: Option<&str>, expanded_keys: &Vec<String>, hovered_key: Option<&str>, width: i64, part: &crate::message::AssistantContent) -> Vec<String> {
+    /* Edit view: config diffs.view, auto = split when the full
+       session width > 120 (routes/session/index.tsx), not the
+       diff pane width */
+    let diff_view = match diff_view {
+        DiffView::Auto => {
+            if width > 120 {
+                DiffView::Split
+            } else {
+                DiffView::Unified
+            }
+        }
+        view => view,
+    };
+    match part {
+        crate::message::AssistantContent::Tool { id: part_id, name, state, .. } => {
+            let input = tool_input(state);
+            let metadata = tool_metadata(state);
+            let status = crate::message::tool_state_status(state);
+            let error_message = match state {
+                crate::message::ToolState::Error { error, .. } => Some(error.message.clone()),
+                _ => None,
+            };
+            /* InlineTool: error = stripAnsi(message) before the
+               denied/failed checks, so ANSI codes splitting a denied
+               phrase still read as denied and an ANSI-only error is
+               not a failure. Block tools strip their own copy. */
+            let inline_error = error_message
+                .as_ref()
+                .map(|m| crate::tui_util::strip_ansi(m));
+            let denied = match &inline_error {
+                Some(m) => denied_error(m),
+                None => false,
+            };
+            /* Inline::failed: a non-empty error that was not denied */
+            let failed = (match &inline_error {
+                Some(m) => m != "",
+                None => false,
+            }) && !denied;
+            let error_expanded = error_expanded
+                || expanded_keys.contains(&tool_error_key(part_id));
+            let env = ToolEnv {
+                te_color: color,
+                te_theme: theme,
+                te_animations: animations,
+                te_frame: frame,
+                te_error_expanded: error_expanded,
+                te_permission: permission,
+                te_diff_view: diff_view,
+                te_diff_wrap: diff_wrap,
+                te_subagent_costs: subagent_costs,
+                te_model_names: model_names,
+                te_subagent_running: subagent_running,
+                te_directory: directory,
+                te_expanded_keys: expanded_keys,
+                te_hovered_key: hovered_key,
+                te_width: width,
+                te_part_id: part_id.clone(),
+                te_name: name.clone(),
+                te_input: input,
+                te_metadata: metadata,
+                te_status: status,
+                te_error_message: error_message,
+                te_inline_error: inline_error,
+                te_denied: denied,
+                te_failed: failed,
+                te_output: tool_output(state).unwrap_or_default(),
+            };
+            match tool_display(name) {
+                "shell" => tool_shell_lines(&env),
+                "read" => tool_read_lines(&env),
+                "glob" => tool_glob_grep_lines(&env, true),
+                "grep" => tool_glob_grep_lines(&env, false),
+                "webfetch" => te_row(
+                    &env,
+                    "%",
+                    "Fetching from the web…",
+                    match te_str(&env, "url") {
+                        Some(u) => u != "",
+                        None => false,
+                    },
+                    false,
+                    false,
+                    None,
+                    &format!("WebFetch {}", te_opt(&te_str(&env, "url"))),
+                ),
+                "websearch" => {
+                    let provider =
+                        web_search_provider_name(json_string(&env.te_metadata, "provider").as_deref());
+                    te_row(
+                        &env,
+                        "◈",
+                        "Searching web…",
+                        match te_str(&env, "query") {
+                            Some(q) => q != "",
+                            None => false,
+                        },
+                        false,
+                        false,
+                        None,
+                        &format!(
+                            "{} \"{}\"",
+                            if provider.is_empty() {
+                                "Web Search".to_string()
+                            } else {
+                                format!("Web Search via {}", provider)
+                            },
+                            te_opt(&te_str(&env, "query"))
+                        ),
+                    )
+                }
+                "write" => tool_write_lines(&env),
+                "edit" => tool_edit_lines(&env),
+                "patch" => tool_patch_lines(&env),
+                "subagent" => tool_subagent_lines(&env),
+                "execute" => tool_execute_lines(&env),
+                "todowrite" => tool_todowrite_lines(&env),
+                "question" => tool_question_lines(&env),
+                "skill" => {
+                    let name = json_string(&env.te_metadata, "name")
+                        .or_else(|| te_str(&env, "id"));
+                    te_row(
+                        &env,
+                        "→",
+                        "Loading skill…",
+                        match &name {
+                            Some(n) => n != "",
+                            None => false,
+                        },
+                        false,
+                        false,
+                        None,
+                        &format!("Skill \"{}\"", te_opt(&name)),
+                    )
+                }
+                _ => tool_generic_lines(&env),
+            }
+        }
+        _ => Vec::new(),
+    }
+}

@@ -202,7 +202,7 @@ pub fn tabs_enabled_of(mut settings_stored: String /* RT-TODO: param type */) {
     match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
             (setting.path == vec!["tabs", "mode"])
         })), crate::tui_dialogs::settings) { Some(setting) => {
-            (match settings_stored(setting) { Some(crate::tui_dialogs::TuiDialogs::SString("off")) => {
+            (match settings_stored(setting) { Some(crate::tui_dialogs::SettingValue::SString("off")) => {
                         false
                     }, _ => { true
                     }
@@ -219,7 +219,7 @@ pub fn tabs_enabled_of(mut settings_stored: String /* RT-TODO: param type */) {
 pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut prefix: Option<String> /* RT-TODO: param type */,
     mut kind: Option<String> /* RT-TODO: param type */, mut directory: String /* RT-TODO: param type */) {
     let mut cap = cap.unwrap_or(2000); let mut prefix = prefix.unwrap_or("");
-    let mut kind = kind.unwrap_or(crate::tui_input::TuiInput::OFile);
+    let mut kind = kind.unwrap_or(crate::tui_input::OptionKind::OFile);
     { let mut skip = vec![".git", "node_modules", "_build", ".opencode"];
         { let mut found = Vec::new(); { let mut count = 0; {
                     let mut deadline =
@@ -256,7 +256,7 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                                                omits symlink directories, so a reference walk never
                                                descends through one into files outside the referenced
                                                root. */
-                                            (((kind == crate::tui_input::TuiInput::OReference) && is_dir) && match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            (((kind == crate::tui_input::OptionKind::OReference) && is_dir) && match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                             ((unix_lstat(path)).st_kind == "S_LNK".to_string() /* Unix.S_LNK */)
                                             })) { Ok(__v) => __v, Err(_) => {
                                             false
@@ -269,7 +269,7 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                                             display: string_cat(prefix, string_cat(rel, "/")), value: string_cat(prefix,
                                             string_cat(rel, "/")), description: None, kind: kind, is_directory: true,
                                             aliases: Vec::new(), queueable: false, takes_arguments: false,
-                                            command_id: None, plugin_owner: None, server_path: (if (kind == crate::tui_input::TuiInput::OReference) {
+                                            command_id: None, plugin_owner: None, server_path: (if (kind == crate::tui_input::OptionKind::OReference) {
                                             Some((string_cat(filename_concat(directory, rel), "/")))
                                             }  else { None
                                             })
@@ -280,7 +280,7 @@ pub fn file_candidates(mut cap: Option<String> /* RT-TODO: param type */, mut pr
                                             display: string_cat(prefix, rel), value: string_cat(prefix, rel),
                                             description: None, kind: kind, is_directory: false, aliases: Vec::new(),
                                             queueable: false, takes_arguments: false, command_id: None, plugin_owner: None,
-                                            server_path: (if (kind == crate::tui_input::TuiInput::OReference) {
+                                            server_path: (if (kind == crate::tui_input::OptionKind::OReference) {
                                             Some((filename_concat(directory, rel)))
                                             }  else { None
                                             })
@@ -341,24 +341,24 @@ pub fn candidates_of(mut files: Option<String> /* RT-TODO: param type */, mut sk
                            slow WSL mount); the original searches files on demand, so the light
                            first-frame build skips it and the startup-thread full build fills it in. */
                         if reference.ref_hidden { Vec::new()
-                        }  else { file_candidates(500, (string_cat(reference.ref_name, "/")), crate::tui_input::TuiInput::OReference,
+                        }  else { file_candidates(500, (string_cat(reference.ref_name, "/")), crate::tui_input::OptionKind::OReference,
                             reference.ref_path)
                         }
                     })), references))
                 }  else { Vec::new()
                 }), agents: list_map(((| (id, description): String /* RT-TODO: param type */ | {
                     crate::tui_input::OptionKind { display: string_cat("@", id), value: id, description: description,
-                        kind: crate::tui_input::TuiInput::OAgent, is_directory: false, aliases: Vec::new(),
+                        kind: crate::tui_input::OptionKind::OAgent, is_directory: false, aliases: Vec::new(),
                         queueable: false, takes_arguments: false, command_id: None, plugin_owner: None, server_path: None
                     }
                 })), agents), skills: list_map(((| mut skill: crate::tui_dialogs::Skill | {
                     crate::tui_input::OptionKind { display: string_cat("@", skill.id), value: skill.id, description: skill.description,
-                        kind: crate::tui_input::TuiInput::OSkill, is_directory: false, aliases: Vec::new(),
+                        kind: crate::tui_input::OptionKind::OSkill, is_directory: false, aliases: Vec::new(),
                         queueable: false, takes_arguments: false, command_id: None, plugin_owner: None, server_path: None
                     }
                 })), skills), references: list_map(((| mut reference: String /* RT-TODO: param type */ | {
                     crate::tui_input::OptionKind { display: string_cat("@", reference.ref_name), value: reference.ref_name,
-                        description: reference.ref_description, kind: crate::tui_input::TuiInput::OReference,
+                        description: reference.ref_description, kind: crate::tui_input::OptionKind::OReference,
                         is_directory: true, aliases: Vec::new(), queueable: false, takes_arguments: false,
                         command_id: None, plugin_owner: None, server_path: Some(reference.ref_path)
                     }
@@ -475,7 +475,7 @@ pub fn usage_detail_of_history(mut prices: Option<String> /* RT-TODO: param type
                                             key) { Some(price) => {
                                             (price.currency, crate::token_price::step_cost(price, t.input,
                                             t.output, t.reasoning, t.cache_read, t.cache_write), true)
-                                            }, None => { (crate::token_price::TokenPrice::USD, option_value(c,
+                                            }, None => { (crate::token_price::Currency::USD, option_value(c,
                                             0.0), false)
                                             }
                                             }; { add_cost(currency, step_cost); {
@@ -507,7 +507,7 @@ pub fn usage_detail_of_history(mut prices: Option<String> /* RT-TODO: param type
                                             }
                                             })), history); {
                                         let mut (i, o, r, cr, cw) = (totals).clone() /* deref */;
-                                        { let mut usd_cost = option_value((list_assoc_opt(crate::token_price::TokenPrice::USD,
+                                        { let mut usd_cost = option_value((list_assoc_opt(crate::token_price::Currency::USD,
                                             (cost_totals).clone() /* deref */)), 0.0);
                                         if (((((((i + o) + r) + cr) + cw) <= 0.0) && list_for_all(((| (_,
                                             amount): String /* RT-TODO: param type */ | {
@@ -702,12 +702,12 @@ pub fn todos_of_session(mut session: String /* RT-TODO: param type */) {
                                             { Some(/* RT-TODO: record type */ crate::tui_sidebar::Todo {
                                             content: content, status: (match status {
                                             Some(crate::message::Message::String("in_progress")) => {
-                                            crate::tui_sidebar::TuiSidebar::In_progress
+                                            crate::tui_sidebar::TodoStatus::In_progress
                                             }, Some(crate::message::Message::String("completed")) => {
-                                            crate::tui_sidebar::TuiSidebar::Completed
+                                            crate::tui_sidebar::TodoStatus::Completed
                                             }, Some(crate::message::Message::String("cancelled")) => {
-                                            crate::tui_sidebar::TuiSidebar::Cancelled
-                                            }, _ => { crate::tui_sidebar::TuiSidebar::Pending
+                                            crate::tui_sidebar::TodoStatus::Cancelled
+                                            }, _ => { crate::tui_sidebar::TodoStatus::Pending
                                             }
                                             })
                                             })
@@ -745,7 +745,7 @@ pub fn todos_of_session(mut session: String /* RT-TODO: param type */) {
 // selected model from the usage snapshot ("$X left" footer).
 pub fn limit_of_usage(mut usage_view: String /* RT-TODO: param type */, mut provider: String /* RT-TODO: param type */,
     mut model: String /* RT-TODO: param type */) { match usage_view {
-        crate::tui_dialogs::TuiDialogs::Usage_limits_view {
+        crate::tui_dialogs::UsageView::Usage_limits_view {
             rows, _
         }
         => { { let mut value = string_cat(provider, string_cat("/", model));
@@ -790,7 +790,7 @@ pub fn limit_of_usage(mut usage_view: String /* RT-TODO: param type */, mut prov
 // plenty/unlimited models carry no label)
 pub fn limit_label_of_usage(mut usage_view: String /* RT-TODO: param type */, mut provider: String /* RT-TODO: param type */,
     mut model: String /* RT-TODO: param type */) { match usage_view {
-        crate::tui_dialogs::TuiDialogs::Usage_limits_view {
+        crate::tui_dialogs::UsageView::Usage_limits_view {
             rows, _
         }
         => { { let mut value = string_cat(provider, string_cat("/", model));

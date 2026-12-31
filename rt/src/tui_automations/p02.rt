@@ -1,453 +1,381 @@
 // Ported from lib/tui_automations.ml (ococ 0.1.249)
 // part 02 of tui_automations
+use super::*;
 use super::{p01::*, p03::*};
 
-pub fn cron_words<T0>(cron: T0) {
-  match split_words cron {
-  [ minute, hour, day, month, weekday ] => (
-      let months =
-        match month {
-        "*" => Some None,
-        _ => (
-            if
-              crate::string::length(month) > 2
-              && crate::string::sub(month, 0, 2) = "*/"
-            {
-              match
-                parse_u32 (crate::string::sub(month, 2, (crate::string::length(month) - 2)))
-              /*RT-TODO with*/
-              Some(every) if /*RT-TODO guard*/ every >= 2 && every < 12 => Some(Some(every))
-              _ => None
-            } else { None),
+pub fn cron_words(cron: &str) -> Option<Vec<String>> {
+    let words = split_words(cron.to_string());
+    if words.len() != 5 { return None; }
+    let (minute, hour, day, month, weekday) = (words[0].clone(),
+        words[1].clone(), words[2].clone(), words[3].clone(),
+        words[4].clone());
+    let months: Option<Option<i64>> = if month == "*" {
+        Some(None)
+    } else if rt_string_length(&month) > 2
+            && rt_string_sub(&month, 0, 2) == "*/" {
+        match parse_u32(&rt_string_sub(&month, 2,
+                rt_string_length(&month) - 2)) {
+            Some(every) if every >= 2 && every < 12 => Some(Some(every)),
+            _ => None,
         }
-      ;
-      match (months, cron_values minute 59, cron_values hour 23) {
-      (Some(months), Some(minutes), Some(hours)) => (
-          let day =
-            match day {
-            "*" => Some None,
-            _ => (
-                match parse_u32 day {
-                Some(day) if day >= 1 && day <= 31 => Some(Some(day)),
-                _ => None),
-                },
-            }
-          ;
-          let days =
-            match weekday {
-            "*" => Some None,
-            }
-            field: >
-                crate::option::map
-                  (|days| if days = "Every day" { None } else { Some(days))
-                  (cron_days field)
-          ;
-          match (day, days) {
-          (Some(day), Some(days)) =>
-              let time hour minute =
-                short_time
-                  { year:  1970, month:  1, day:  1, hour, minute, second:  0 }
-              ;
-              let clock hour minute =
-                let text = time hour minute ;
-                // "5 AM" for "5:00 AM"
-                match crate::string::split_on_char(':', text) {
-                [ hour, rest ] if crate::string::length(rest) >= 2 && crate::string::sub(rest, 0, 2) = "00" =>
-                    hour  /*RT-TODO concat*/ +  crate::string::sub(rest, 2, (crate::string::length(rest) - 2)),
-                _ => text,
-                }
-              ;
-              (match (minutes, hours) {
-               [ minute ], [ hour ] => (
-                   let at = time hour minute and short = clock hour minute ;
-                   match (day, days) {
-                   (Some(_), Some(_)) => None,
-                   Some(day), None => (
-                       match months {
-                       Some(every) =>
-                           Some
-                             [
-                               crate::printf::sprintf("Every {} months on day {} at {}")
-                                 every day at,
-                               crate::printf::sprintf("Every {} months, {} at {}", every)
-                                 (ordinal day) short,
-                               crate::printf::sprintf("Every {} months", every),
-                             ],
-                       None =>
-                           Some
-                             [
-                               crate::printf::sprintf("Monthly on day {} at {}", day, at),
-                               crate::printf::sprintf("Monthly, {} at {}", (ordinal day))
-                                 short,
-                             ]),
-                       },
-                   None, Some(days) =>
-                       Some
-                         [
-                           crate::printf::sprintf("{} at {}", days, at),
-                           crate::printf::sprintf("{} at {}", days, short),
-                         ],
-                   None, None =>
-                       Some [ crate::printf::sprintf("Every day at {}", at) ]),
-                   }
-               _ =>
-                   if day != None || months != None { None
-                   } else {
-                     let first = crate::list::hd(hours) ;
-                     let last = crate::list::nth(hours, (crate::list::length(hours) - 1)) ;
-                     let range =
-                       crate::list::length(hours) > 1 && crate::list::length(hours) < 24
-                       && last - first + 1 = crate::list::length(hours)
-                     ;
-                     let phrases =
-                       match
-                         (minutes, cron_step minutes 59, cron_step hours 23)
-                       /*RT-TODO with*/
-                       _, Some 1, Some 1 => Some [ "Every minute" ]
-                       _, Some(every), Some 1 =>
-                           Some
-                             [
-                               crate::printf::sprintf("Every {} minutes", every),
-                               crate::printf::sprintf("Every {} min", every),
-                             ]
-                       [ minute ], _, Some 1 =>
-                           Some
-                             [
-                               crate::printf::sprintf("Every hour at :{}", minute),
-                               "Hourly",
-                             ]
-                       [ minute ], _, Some(every) =>
-                           Some
-                             [
-                               crate::printf::sprintf("Every {} hours at :{}", every)
-                                 minute,
-                               crate::printf::sprintf("Every {} hours", every),
-                             ]
-                       [ minute ], _, _ if /*RT-TODO guard*/ range =>
-                           Some
-                             [
-                               crate::printf::sprintf
-                                 "Every hour at :{} from {} to {}" minute
-                                 (time first minute) (time last minute),
-                               crate::printf::sprintf("Hourly, {}\xe2\x80\x93{}")
-                                 (clock first minute) (clock last minute),
-                               "Hourly",
-                             ]
-                       [ minute ], _, _ if /*RT-TODO guard*/ crate::list::length(hours) <= 6 =>
-                           let times =
-                             crate::list::map((|hour| time hour minute), hours)
-                           ;
-                           let head, tail =
-                             let /*RT-TODO rec*/ split acc = match arg0 {
-                               [ last ] => (crate::list::rev(acc), last),
-                               [head, rest @ ..] => split (head /*RT-TODO cons*/ :: acc) rest,
-                               Vec::new() => (crate::list::rev(acc), ""),
-                             }
-                             ;
-                             split Vec::new() times
-                           ;
-                           let gaps =
-                             let /*RT-TODO rec*/ go = match arg0 {
-                               a /*RT-TODO cons*/ :: (b /*RT-TODO cons*/ :: _ as rest) => (b - a) /*RT-TODO cons*/ :: go rest,
-                               _ => Vec::new(),
-                             }
-                             ;
-                             go hours
-                           ;
-                           let phrases =
-                             [
-                               crate::printf::sprintf("Every day at {} and {}")
-                                 (crate::string::concat(", ", head)) tail,
-                             ]
-                           ;
-                           let phrases =
-                             match gaps {
-                             | gap /*RT-TODO cons*/ :: rest
-                               if /*RT-TODO guard*/ crate::list::for_all((|g| g = gap), rest) ->
-                                 phrases
-                                 /*RT-TODO append*/ + [
-                                     crate::printf::sprintf("Every {} hours from {}")
-                                       gap (clock first minute),
-                                   ]
-                             _ => phrases,
-                             }
-                           ;
-                           Some
-                             (phrases
-                             /*RT-TODO append*/ + [
-                                 crate::printf::sprintf("{} times a day")
-                                   (crate::list::length(hours)),
-                               ])
-                       _, Some(every), _ if /*RT-TODO guard*/ range =>
-                           let end_minute =
-                             crate::list::nth(minutes, (crate::list::length(minutes) - 1))
-                           ;
-                           Some
-                             [
-                               crate::printf::sprintf("Every {} minutes from {} to {}")
-                                 every (time first 0) (time last end_minute),
-                               crate::printf::sprintf("Every {} min, {}\xe2\x80\x93{}")
-                                 every (clock first 0)
-                                 (clock last end_minute),
-                               crate::printf::sprintf("Every {} min", every),
-                             ]
-                       _ => None
-                     ;
-                     crate::option::map
-                       (|phrases|
-                         match days {
-                         None => phrases,
-                         Some(days) =>
-                             let named =
-                               match days {
-                               "Weekdays" | "Weekends" =>
-                                   crate::string::lowercase_ascii(days),
-                               _ => days,
-                               }
-                             ;
-                             let all =
-                               crate::list::map
-                                 (|phrase| phrase  /*RT-TODO concat*/ +  " on "  /*RT-TODO concat*/ +  named)
-                                 phrases
-                               /*RT-TODO append*/ + crate::list::map
-                                   (|phrase| phrase  /*RT-TODO concat*/ +  ", "  /*RT-TODO concat*/ +  named)
-                                   phrases
-                             ;
-                             crate::list::sort
-                               (|a, b|
-                                 compare
-                                   (crate::list::length((crate::fuzzy::codepoints(b))))
-                                   (crate::list::length((crate::fuzzy::codepoints(a)))))
-                               all),
-                         }
-                       phrases),
-              },
-          _ => None),
-          },
-      _ => None),
-      },
-  _ => None,
-}}
-
-
-}}}
-pub fn schedule<T0, T1>(row: T0, zone: T1) {
-  match row.trigger {
-  At at_text =>
-      let instant =
-        match row.next_due_at {
-        Some _ as due => due,
-        None => parse_rfc3339 (trim at_text),
+    } else { None };
+    let months = match months { None => return None, Some(m) => m };
+    let minutes = match cron_values(&minute, 59) {
+        None => return None, Some(v) => v };
+    let hours = match cron_values(&hour, 23) {
+        None => return None, Some(v) => v };
+    let day: Option<Option<i64>> = if day == "*" {
+        Some(None)
+    } else {
+        match parse_u32(&day) {
+            Some(day) if day >= 1 && day <= 31 => Some(Some(day)),
+            _ => None,
         }
-      ;
-      let when_ =
-        // format.rs schedule: instant.and_then(zone.at) falls
-// through to the wall clock, then the last run, when the
-// instant has no reading
-        match crate::option::bind(instant, (at_opt zone)) {
-        Some _ as reading => reading,
-        None => (
-            match parse_wall_clock (trim at_text) {
-            Some _ as wall => wall,
-            None => crate::option::bind(row.last_run_at, (at_opt zone))),
-            },
-        }
-      ;
-      (match (when_, trim at_text) {
-       (Some(when_), _) => "Once, "  /*RT-TODO concat*/ +  date_time when_,
-       None, "" => "Once",
-       None, text => "Once, "  /*RT-TODO concat*/ +  text),
-      },
-  Every every => interval every,
-  Cron cron => (
-      match cron_words cron {
-      Some(phrase /*RT-TODO cons*/ :: _) => phrase,
-      _ => "Cron "  /*RT-TODO concat*/ +  trim cron),
-      },
-  Event { server, event } => event  /*RT-TODO concat*/ +  " from "  /*RT-TODO concat*/ +  server,
-  Unknown_trigger "" => "Unknown schedule",
-  Unknown_trigger tag => "On "  /*RT-TODO concat*/ +  tag,
-}}
-
-
-pub fn schedule_in<T0, T1, T2>(row: T0, zone: T1, width: T2) {
-  match row.trigger {
-  Cron cron => (
-      match cron_words cron {
-      Some(phrases) =>
-          let fits =
-            crate::list::find_opt
-              (|phrase| crate::list::length((crate::fuzzy::codepoints(phrase))) <= width)
-              phrases
-          ;
-          (match fits {
-           Some(phrase) => phrase,
-           None => crate::list::nth(phrases, (crate::list::length(phrases) - 1))),
-          },
-      None => schedule row zone),
-      },
-  _ => schedule row zone,
-}}
-
-
-pub fn relative<T0, T1, T2>(at_ms: T0, now: T1, zone: T2) {
-  let delta = at_ms - now ;
-  // format.rs relative: a far date with no reading reads ""
-  let far () =
-    match at_opt zone at_ms {
-    Some(when_) => month_day when_,
-    None => "",
+    };
+    let day = match day { None => return None, Some(d) => d };
+    let days: Option<Option<String>> = if weekday == "*" {
+        Some(None)
+    } else {
+        cron_days(&weekday).map(|days| {
+            if days == "Every day" { None } else { Some(days) }
+        })
+    };
+    let days = match days { None => return None, Some(d) => d };
+    fn time(hour: i64, minute: i64) -> String {
+        short_time(Datetime { year: 1970, month: 1, day: 1, hour, minute,
+            second: 0 })
     }
-  ;
-  if delta > 0.0 {
-    if delta < hour_ms {
-      crate::printf::sprintf("in {}m", (int_of_float (crate::float::ceil((delta / minute_ms)))))
-    } else { if delta < day_ms {
-      crate::printf::sprintf("in {}h", (int_of_float (crate::float::floor((delta / hour_ms)))))
-    } else { if delta < 7.0 * day_ms {
-      crate::printf::sprintf("in {}d", (int_of_float (crate::float::floor((delta / day_ms)))))
-    } else { far ()
-  } else {
-    let ago = -delta ;
-    if ago < minute_ms { "just now"
-    } else { if ago < hour_ms {
-      crate::printf::sprintf("{}m ago", (int_of_float (crate::float::floor((ago / minute_ms)))))
-    } else { if ago < day_ms {
-      crate::printf::sprintf("{}h ago", (int_of_float (crate::float::floor((ago / hour_ms)))))
-    } else { if ago < 7.0 * day_ms {
-      crate::printf::sprintf("{}d ago", (int_of_float (crate::float::floor((ago / day_ms)))))
-    } else { far ()
+    fn clock(hour: i64, minute: i64) -> String {
+        let text = time(hour, minute);
+        // "5 AM" for "5:00 AM"
+        let split = rt_string_split_on_char(b':', &text);
+        if split.len() == 2 && rt_string_length(&split[1]) >= 2
+                && rt_string_sub(&split[1], 0, 2) == "00" {
+            split[0].clone()
+                + &rt_string_sub(&split[1], 2, rt_string_length(&split[1]) - 2)
+        } else { text }
+    }
+    if minutes.len() == 1 && hours.len() == 1 {
+        let (minute, hour) = (minutes[0], hours[0]);
+        let at = time(hour, minute);
+        let short = clock(hour, minute);
+        return match (day, days) {
+            (Some(_), Some(_)) => None,
+            (Some(day), None) => match months {
+                Some(every) => Some(vec![
+                    format!("Every {} months on day {} at {}", every, day, at),
+                    format!("Every {} months, {} at {}", every,
+                        ordinal(day), short),
+                    format!("Every {} months", every),
+                ]),
+                None => Some(vec![
+                    format!("Monthly on day {} at {}", day, at),
+                    format!("Monthly, {} at {}", ordinal(day), short),
+                ]),
+            },
+            (None, Some(days)) => Some(vec![
+                format!("{} at {}", days, at),
+                format!("{} at {}", days, short),
+            ]),
+            (None, None) => Some(vec![format!("Every day at {}", at)]),
+        };
+    }
+    if day.is_some() || months.is_some() { return None; }
+    let first = hours[0];
+    let last = hours[hours.len() - 1];
+    let range = hours.len() > 1 && hours.len() < 24
+        && last - first + 1 == hours.len() as i64;
+    let phrases: Option<Vec<String>> = match (cron_step(&minutes, 59),
+            cron_step(&hours, 23)) {
+        (Some(1), Some(1)) => Some(vec!["Every minute".to_string()]),
+        (Some(every), Some(1)) => Some(vec![
+            format!("Every {} minutes", every),
+            format!("Every {} min", every),
+        ]),
+        _ if minutes.len() == 1 && cron_step(&hours, 23) == Some(1) =>
+            Some(vec![
+                format!("Every hour at :{:02}", minutes[0]),
+                "Hourly".to_string(),
+            ]),
+        _ if minutes.len() == 1 && cron_step(&hours, 23).is_some() => {
+            let every = cron_step(&hours, 23).unwrap();
+            Some(vec![
+                format!("Every {} hours at :{:02}", every, minutes[0]),
+                format!("Every {} hours", every),
+            ])
+        }
+        _ if minutes.len() == 1 && range => Some(vec![
+            format!("Every hour at :{:02} from {} to {}", minutes[0],
+                time(first, minutes[0]), time(last, minutes[0])),
+            format!("Hourly, {}\u{2013}{}", clock(first, minutes[0]),
+                clock(last, minutes[0])),
+            "Hourly".to_string(),
+        ]),
+        _ if minutes.len() == 1 && hours.len() <= 6 => {
+            let times: Vec<String> = hours.iter()
+                .map(|hour| time(*hour, minutes[0])).collect();
+            let (head, tail) = match times.split_last() {
+                Some((last, head)) => (head.to_vec(), last.clone()),
+                None => (Vec::new(), String::new()),
+            };
+            let gaps: Vec<i64> = hours.windows(2)
+                .map(|pair| pair[1] - pair[0]).collect();
+            let mut phrases = vec![format!("Every day at {} and {}",
+                rt_string_concat(", ", head), tail)];
+            if !gaps.is_empty()
+                    && gaps.iter().all(|gap| *gap == gaps[0]) {
+                phrases.push(format!("Every {} hours from {}", gaps[0],
+                    clock(first, minutes[0])));
+            }
+            phrases.push(format!("{} times a day", hours.len()));
+            Some(phrases)
+        }
+        _ if cron_step(&minutes, 59).is_some() && range => {
+            let every = cron_step(&minutes, 59).unwrap();
+            let end_minute = minutes[minutes.len() - 1];
+            Some(vec![
+                format!("Every {} minutes from {} to {}", every,
+                    time(first, 0), time(last, end_minute)),
+                format!("Every {} min, {}\u{2013}{}", every,
+                    clock(first, 0), clock(last, end_minute)),
+                format!("Every {} min", every),
+            ])
+        }
+        _ => None,
+    };
+    phrases.map(|phrases| match days {
+        None => phrases,
+        Some(days) => {
+            let named = if days == "Weekdays" || days == "Weekends" {
+                rt_string_lowercase_ascii(&days)
+            } else { days };
+            let mut all: Vec<String> = phrases.iter()
+                .map(|phrase| phrase.clone() + " on " + &named).collect();
+            all.extend(phrases.iter()
+                .map(|phrase| phrase.clone() + ", " + &named));
+            all.sort_by(|a, b| {
+                crate::fuzzy::codepoints(b.clone()).len()
+                    .cmp(&crate::fuzzy::codepoints(a.clone()).len())
+            });
+            all
+        }
+    })
 }
 
+pub fn schedule(row: &Row, zone: Zone) -> String {
+    match &row.trigger {
+        Trigger::At(at_text) => {
+            let instant = match row.next_due_at {
+                Some(_) => row.next_due_at,
+                None => parse_rfc3339(&trim(at_text.clone())),
+            };
+            let when_ = match instant.and_then(|ms| at_opt(zone, ms)) {
+                Some(reading) => Some(reading),
+                None => match parse_wall_clock(&trim(at_text.clone())) {
+                    Some(wall) => Some(wall),
+                    None => row.last_run_at
+                        .and_then(|ms| at_opt(zone, ms)),
+                },
+            };
+            match when_ {
+                Some(when_) => "Once, ".to_string() + &date_time(when_),
+                None => {
+                    let text = trim(at_text.clone());
+                    if text == "" { "Once".to_string() }
+                    else { "Once, ".to_string() + &text }
+                }
+            }
+        }
+        Trigger::Every(every) => interval(every),
+        Trigger::Cron(cron) => match cron_words(cron) {
+            Some(phrases) if !phrases.is_empty() => phrases[0].clone(),
+            _ => "Cron ".to_string() + &trim(cron.clone()),
+        },
+        Trigger::Event { server, event } =>
+            event.clone() + " from " + server,
+        Trigger::Unknown_trigger(tag) if tag == "" =>
+            "Unknown schedule".to_string(),
+        Trigger::Unknown_trigger(tag) => "On ".to_string() + tag,
+    }
+}
 
-}}}}}}}}
+pub fn schedule_in(row: &Row, zone: Zone, width: i64) -> String {
+    match &row.trigger {
+        Trigger::Cron(cron) => match cron_words(cron) {
+            Some(phrases) => {
+                match phrases.iter().find(|phrase| {
+                    crate::fuzzy::codepoints((*phrase).clone()).len() as i64
+                        <= width
+                }) {
+                    Some(phrase) => phrase.clone(),
+                    None => phrases[phrases.len() - 1].clone(),
+                }
+            }
+            None => schedule(row, zone),
+        },
+        _ => schedule(row, zone),
+    }
+}
+
+pub fn relative(at_ms: f64, now: f64, zone: Zone) -> String {
+    let delta = at_ms - now;
+    // format.rs relative: a far date with no reading reads ""
+    let far = || match at_opt(zone, at_ms) {
+        Some(when_) => month_day(when_),
+        None => String::new(),
+    };
+    if delta > 0.0 {
+        if delta < hour_ms() {
+            format!("in {}m",
+                int_of_float(rt_float_ceil(delta / minute_ms())))
+        } else if delta < day_ms() {
+            format!("in {}h",
+                int_of_float(rt_float_floor(delta / hour_ms())))
+        } else if delta < 7.0 * day_ms() {
+            format!("in {}d",
+                int_of_float(rt_float_floor(delta / day_ms())))
+        } else { far() }
+    } else {
+        let ago = -delta;
+        if ago < minute_ms() { "just now".to_string() }
+        else if ago < hour_ms() {
+            format!("{}m ago",
+                int_of_float(rt_float_floor(ago / minute_ms())))
+        } else if ago < day_ms() {
+            format!("{}h ago",
+                int_of_float(rt_float_floor(ago / hour_ms())))
+        } else if ago < 7.0 * day_ms() {
+            format!("{}d ago",
+                int_of_float(rt_float_floor(ago / day_ms())))
+        } else { far() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Tone {
     Plain,
     Warning,
     Error,
 }
 
-
-pub fn last_run<T0, T1, T2>(row: T0, now: T1, zone: T2) {
-  match row.last_run_at {
-  None => None,
-  Some(at_ms) =>
-      let ago = relative at_ms now zone ;
-      (match row.last_outcome {
-       Some Expired => None,
-       Some Failed => Some("failed "  /*RT-TODO concat*/ +  ago, Err),
-       Some Skipped => Some("skipped "  /*RT-TODO concat*/ +  ago, Warning),
-       Some Disabled_outcome => Some("disabled "  /*RT-TODO concat*/ +  ago, Warning),
-       _ => Some((ago, Plain))),
-      },
-}}
-
-
-pub fn when_next<T0, T1, T2, T3>(at_ms: T0, now: T1, zone: T2, full: T3) {
-  if at_ms <= now { "due now"
-  } else {
-    // format.rs when: either reading missing (an instant past
-// the chrono years) leaves the relative wording
-    match (at_opt zone at_ms, at_opt zone now) {
-    None, _ | _, None => relative at_ms now zone,
-    (Some(then_), Some(today)) =>,
+pub fn last_run(row: &Row, now: f64, zone: Zone)
+        -> Option<(String, Tone)> {
+    let at_ms = row.last_run_at?;
+    let ago = relative(at_ms, now, zone);
+    match row.last_outcome {
+        Some(Outcome::Expired) => None,
+        Some(Outcome::Failed) => Some(("failed ".to_string() + &ago,
+            Tone::Error)),
+        Some(Outcome::Skipped) => Some(("skipped ".to_string() + &ago,
+            Tone::Warning)),
+        Some(Outcome::Disabled_outcome) =>
+            Some(("disabled ".to_string() + &ago, Tone::Warning)),
+        _ => Some((ago, Tone::Plain)),
     }
-    if at_ms - now < hour_ms {
-      let ago = relative at_ms now zone ;
-      if full { ago  /*RT-TODO concat*/ +  ", at "  /*RT-TODO concat*/ +  short_time then_ } else { ago
-    } else {
-      let diff =
-        days_of_date then_.year then_.month then_.day
-        - days_of_date today.year today.month today.day
-      ;
-      if diff == 0 { short_time then_
-      } else { if diff >= 1 && diff <= 6 {
-        weekdays.(weekday_index then_)  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  short_time then_
-      } else { if full { date_time then_
-      } else { month_day then_
 }
 
-
-}}}}}}
-pub fn next_run<T0, T1, T2>(row: T0, now: T1, zone: T2) {
-  match row.status {
-  Paused => "paused",
-  Done if row.last_outcome = Some Expired => "expired",
-  Done => "done",
-  Unknown_status => "",
-  Active =>
-      crate::option::fold , ""
-        , (|at_ms| when_next at_ms now zone false)
-        row.next_due_at,
-}}
-
-
-pub fn last_line<T0, T1, T2>(row: T0, now: T1, zone: T2) {
-  match last_run row now zone {
-  None =>
-      let never = row.run_count = 0 && row.status = Done ;
-      ((if never { "Never ran" } else { "Not run yet"), Plain),
-  Some((text, tone)) =>
-      let text = if tone = Plain { "ran "  /*RT-TODO concat*/ +  text } else { text ;
-      let text =
-        if text = "" { text
-        } else {
-          crate::string::make(1, (crate::char::uppercase_ascii(text).[0]))
-           /*RT-TODO concat*/ +  crate::string::sub(text, 1, (crate::string::length(text) - 1))
-      ;
-      if row.run_count == 0 { (text, tone)
-      } else { (crate::printf::sprintf("{}, on run {}", text, row.run_count), tone),
-}}
-
-
-}}}}
-pub fn schedule_line<T0, T1, T2>(row: T0, now: T1, zone: T2) {
-  let schedule = schedule row zone ;
-  let next =
-    match (row.status, row.next_due_at) {
-    Active, Some(at_ms) => "next "  /*RT-TODO concat*/ +  when_next at_ms now zone true,
-    _ => next_run row now zone,
+pub fn when_next(at_ms: f64, now: f64, zone: Zone, full: bool) -> String {
+    if at_ms <= now { return "due now".to_string(); }
+    // format.rs when: either reading missing (an instant past
+    // the chrono years) leaves the relative wording
+    let (then_, today) = match (at_opt(zone, at_ms), at_opt(zone, now)) {
+        (Some(then_), Some(today)) => (then_, today),
+        _ => return relative(at_ms, now, zone),
+    };
+    if at_ms - now < hour_ms() {
+        let ago = relative(at_ms, now, zone);
+        if full { ago + ", at " + &short_time(then_) } else { ago }
+    } else {
+        let diff = days_of_date(then_.year, then_.month, then_.day)
+            - days_of_date(today.year, today.month, today.day);
+        if diff == 0 { short_time(then_) }
+        else if diff >= 1 && diff <= 6 {
+            weekdays()[weekday_index(then_) as usize].to_string()
+                + " " + &short_time(then_)
+        } else if full { date_time(then_) } else { month_day(then_) }
     }
-  ;
-  if next = "" { schedule } else { schedule  /*RT-TODO concat*/ +  " \xc2\xb7 "  /*RT-TODO concat*/ +  next
+}
+
+pub fn next_run(row: &Row, now: f64, zone: Zone) -> String {
+    match row.status {
+        Status::Paused => "paused".to_string(),
+        Status::Done if row.last_outcome == Some(Outcome::Expired) =>
+            "expired".to_string(),
+        Status::Done => "done".to_string(),
+        Status::Unknown_status => String::new(),
+        Status::Active => match row.next_due_at {
+            None => String::new(),
+            Some(at_ms) => when_next(at_ms, now, zone, false),
+        },
+    }
+}
+
+pub fn last_line(row: &Row, now: f64, zone: Zone) -> (String, Tone) {
+    match last_run(row, now, zone) {
+        None => {
+            let never = row.run_count == 0 && row.status == Status::Done;
+            ((if never { "Never ran" } else { "Not run yet" }).to_string(),
+                Tone::Plain)
+        }
+        Some((text, tone)) => {
+            let text = if tone == Tone::Plain {
+                "ran ".to_string() + &text
+            } else { text };
+            let text = if text == "" { text } else {
+                rt_string_make(1,
+                    rt_char_uppercase_ascii(text.as_bytes()[0]))
+                    + &rt_string_sub(&text, 1, rt_string_length(&text) - 1)
+            };
+            if row.run_count == 0 { (text, tone) }
+            else {
+                (format!("{}, on run {}", text, row.run_count), tone)
+            }
+        }
+    }
+}
+
+pub fn schedule_line(row: &Row, now: f64, zone: Zone) -> String {
+    let schedule = schedule(row, zone);
+    let next = match (row.status, row.next_due_at) {
+        (Status::Active, Some(at_ms)) =>
+            "next ".to_string() + &when_next(at_ms, now, zone, true),
+        _ => next_run(row, now, zone),
+    };
+    if next == "" { schedule }
+    else { schedule + " \u{b7} " + &next }
+}
 
 // Rows' order: failed (still runnable), active by next run,
 // paused, done, unknown; by name, then id, inside each.
-}
-
-
-}
-pub fn order_compare<T0, T1>(a: T0, b: T1) {
-  let rank row =
-    match row.status {
-    Done => 3,
-    _ if row.last_outcome = Some Failed => 0,
-    Active => 1,
-    Paused => 2,
-    Unknown_status => 4,
+pub fn order_compare(a: &Row, b: &Row) -> i64 {
+    fn rank(row: &Row) -> i64 {
+        match row.status {
+            Status::Done => 3,
+            _ if row.last_outcome == Some(Outcome::Failed) => 0,
+            Status::Active => 1,
+            Status::Paused => 2,
+            Status::Unknown_status => 4,
+        }
     }
-  ;
-  let next row =
-    match row.status {
-    Active => crate::option::value(row.next_due_at) , crate::float::infinity,
-    _ => crate::float::infinity,
+    fn next(row: &Row) -> f64 {
+        match row.status {
+            Status::Active => row.next_due_at.unwrap_or(f64::INFINITY),
+            _ => f64::INFINITY,
+        }
     }
-  ;
-  let by_rank = compare (rank a) (rank b) ;
-  if by_rank != 0 { by_rank
-  } else {
-    let by_next = crate::float::compare((next a), (next b)) ;
-    if by_next != 0 { by_next
-    } else {
-      // format.rs order: locale_compare on the name, so
-// punctuation ranks in ICU order ("a_b" before "a-b"),
-// not byte order
-      let by_name = crate::fuzzy::locale_compare(a.name, b.name) ;
-      if by_name != 0 { by_name } else { crate::string::compare(a.id, b.id)
+    let by_rank = rt_compare(rank(a), rank(b));
+    if by_rank != 0 { return by_rank; }
+    let by_next = rt_float_compare(next(a), next(b));
+    if by_next != 0 { return by_next; }
+    // format.rs order: locale_compare on the name, so
+    // punctuation ranks in ICU order ("a_b" before "a-b"),
+    // not byte order
+    let by_name = crate::fuzzy::locale_compare(a.name.clone(),
+        b.name.clone());
+    if by_name != 0 { by_name } else { rt_string_compare(&a.id, &b.id) }
 }
 
-
-}}}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub struct Offered {
     pub pause: bool,
     pub resume: bool,
@@ -455,288 +383,254 @@ pub struct Offered {
     pub delete: bool,
 }
 
-
-pub fn offered<T0>(row: T0) {
-  let active = row.status = Active ;
-  {
-    pause:  active,
-    resume:  row.status = Paused,
-    run: 
-      active
-      && (match row.trigger { Event _ => false, _ => true });
-    delete:  true;
-  }
+pub fn offered(row: &Row) -> Offered {
+    let active = row.status == Status::Active;
+    Offered {
+        pause: active,
+        resume: row.status == Status::Paused,
+        run: active && !matches!(row.trigger, Trigger::Event { .. }),
+        delete: true,
+    }
+}
 
 // Rust str::lines().next(): a \r\n terminator loses its \r, a
 // lone trailing \r stays
+pub fn first_line(text: &str) -> String {
+    match rt_string_index_opt(text, b'\n') {
+        Some(index) => {
+            let line = rt_string_sub(text, 0, index);
+            if rt_string_length(&line) > 0
+                    && line.as_bytes()[(rt_string_length(&line) - 1)
+                        as usize] == b'\r' {
+                rt_string_sub(&line, 0, rt_string_length(&line) - 1)
+            } else { line }
+        }
+        None => text.to_string(),
+    }
 }
-
-
-pub fn first_line<T0>(text: T0) {
-  match crate::string::index_opt(text, '\n') {
-  Some(index) =>
-      let line = crate::string::sub(text, 0, index) ;
-      if
-        crate::string::length(line) > 0
-        && line.[crate::string::length(line) - 1] = '\r'
-      { crate::string::sub(line, 0, (crate::string::length(line) - 1))
-      } else { line,
-  None => text
 
 // char::is_whitespace over the whole id, not just space/tab
-}}
-
-
-}
-pub fn has_rust_whitespace<T0>(text: T0) {
-  crate::list::exists(crate)::fuzzy::is_rust_whitespace (crate::fuzzy::codepoints(text))
+pub fn has_rust_whitespace(text: &str) -> bool {
+    crate::fuzzy::codepoints(text.to_string()).iter()
+        .any(|cp| crate::fuzzy::is_rust_whitespace(*cp))
 }
 
-
-pub fn strip_prefix<T0, T1>(prefix: T0, text: T1) {
-  if
-    crate::string::length(text) >= crate::string::length(prefix)
-    && crate::string::sub(text, 0, (crate::string::length(prefix))) = prefix
-  {
-    Some
-      (crate::string::sub(text, (crate::string::length(prefix)))
-         (crate::string::length(text) - crate::string::length(prefix)))
-  } else { None
+pub fn strip_prefix(prefix: &str, text: &str) -> Option<String> {
+    if rt_string_length(text) >= rt_string_length(prefix)
+            && rt_string_sub(text, 0, rt_string_length(prefix)) == prefix {
+        Some(rt_string_sub(text, rt_string_length(prefix),
+            rt_string_length(text) - rt_string_length(prefix)))
+    } else { None }
 }
 
-
-}
-pub fn run_session<T0>(row: T0) {
-  let first =
-    crate::option::fold , "" , first_line row.last_output
-  ;
-  let summary =
-    match strip_prefix "Prompted " first {
-    Some _ as value => value,
-    None => strip_prefix "Started subagent " first,
+pub fn run_session(row: &Row) -> Option<String> {
+    let first = match &row.last_output {
+        None => String::new(),
+        Some(output) => first_line(output),
+    };
+    let summary = match strip_prefix("Prompted ", &first) {
+        Some(value) => Some(value),
+        None => strip_prefix("Started subagent ", &first),
+    };
+    match summary {
+        Some(id) if rt_string_length(&id) >= 4
+                && rt_string_sub(&id, 0, 4) == "ses_"
+                && !has_rust_whitespace(&id) => Some(id),
+        _ => match &row.action {
+            Action::Prompt { target, .. } => {
+                if row.run_count == 0 { None }
+                else {
+                    match target {
+                        Target::Session_target(session) =>
+                            Some(session.clone()),
+                        Target::Subagent_target(_) =>
+                            Some(format!("ses_{}_{}", row.id,
+                                row.run_count)),
+                        Target::Unknown_target => None,
+                    }
+                }
+            }
+            _ => None,
+        },
     }
-  ;
-  match summary {
-  | Some(id)
-    if /*RT-TODO guard*/ crate::string::length(id) >= 4
-         && crate::string::sub(id, 0, 4) = "ses_"
-         && !(has_rust_whitespace id) ->
-      Some(id)
-  _ => (
-      match row.action {
-      Prompt { target, _ } =>
-          if row.run_count == 0 { None
-          } else {
-            (match target {
-             Session_target session => Some(session),
-             Subagent_target _ =>
-                 Some(crate::printf::sprintf("ses_{}_{}", row.id, row.run_count)),
-             Unknown_target => None),
-            },
-      _ => None),
-      },
-}}
-
-
-}
-pub fn fix_prompt<T0>(row: T0) {
-  let head =
-    crate::printf::sprintf("Fix the failing automation \xe2\x80\x9c{}\xe2\x80\x9d ({}).")
-      row.name row.id
-  ;
-  match
-    crate::option::bind(row.last_output, (|output|)
-        let trimmed = trim output ;
-        if trimmed = "" { None } else { Some(trimmed))
-  /*RT-TODO with*/
-  None => head
-  Some(output) =>
-      let cps = crate::fuzzy::codepoints(output) ;
-      let skip = max 0 (crate::list::length(cps) - 2000) ;
-      let kept =
-        crate::list::filteri((|index, _| index >= skip), cps)
-      ;
-      let buf = crate::buffer::create((crate::string::length(output))) ;
-      crate::list::iter((crate::fuzzy::encode_cp(buf)), kept);
-      head  /*RT-TODO concat*/ +  "\n\nError:\n"  /*RT-TODO concat*/ +  crate::buffer::contents(buf)
 }
 
-
+pub fn fix_prompt(row: &Row) -> String {
+    let head = format!("Fix the failing automation \u{201c}{}\u{201d} ({}).",
+        row.name, row.id);
+    let output = row.last_output.as_ref().and_then(|output| {
+        let trimmed = trim(output.clone());
+        if trimmed == "" { None } else { Some(trimmed) }
+    });
+    match output {
+        None => head,
+        Some(output) => {
+            let cps = crate::fuzzy::codepoints(output.clone());
+            let skip = max(0, cps.len() as i64 - 2000);
+            let mut buf = String::new();
+            for (index, cp) in cps.iter().enumerate() {
+                if index as i64 >= skip {
+                    crate::fuzzy::encode_cp(&mut buf, *cp);
+                }
+            }
+            head + "\n\nError:\n" + &buf
+        }
+    }
 }
-pub fn expires_text<T0, T1>(row: T0, zone: T1) {
-  // format.rs expires: zone.at, so an expiry past the chrono
-// years is no expiry at all
-  crate::option::bind(row.expires, (|at_ms|)
-      crate::option::map(date_time, (at_opt zone at_ms)))
+
+pub fn expires_text(row: &Row, zone: Zone) -> Option<String> {
+    // format.rs expires: zone.at, so an expiry past the chrono
+    // years is no expiry at all
+    row.expires.and_then(|at_ms| at_opt(zone, at_ms).map(date_time))
+}
 
 // The last output without the server's delivery line.
-}
-
-
-pub fn output_text<T0>(row: T0) {
-  match row.last_output {
-  None => None,
-  Some(output) =>
-      // trim_end() is Rust whitespace, a trailing no-break
-// space or vertical tab included
-      let output =
-        let /*RT-TODO rec*/ drop = match arg0 {
-          cp /*RT-TODO cons*/ :: rest if crate::fuzzy::is_rust_whitespace(cp) => drop rest
-          rest: > rest,
+pub fn output_text(row: &Row) -> Option<String> {
+    let output = match &row.last_output {
+        None => return None,
+        Some(output) => output.clone(),
+    };
+    // trim_end() is Rust whitespace, a trailing no-break
+    // space or vertical tab included
+    let output = {
+        let mut kept = crate::fuzzy::codepoints(output.clone());
+        while kept.last().map(|cp| crate::fuzzy::is_rust_whitespace(*cp))
+                == Some(true) {
+            kept.pop();
         }
-        ;
-        let kept =
-          crate::fuzzy::codepoints(output) |> crate::list::rev |> drop |> crate::list::rev
-        ;
-        let buf = crate::buffer::create((crate::string::length(output))) ;
-        crate::list::iter((crate::fuzzy::encode_cp(buf)), kept);
-        crate::buffer::contents(buf)
-      ;
-      let first = first_line output ;
-      let delivered =
-        match strip_prefix "Prompted ses_" first {
-        Some _ as value => value,
-        None => strip_prefix "Started subagent ses_" first,
+        let mut buf = String::new();
+        for cp in kept.iter() { crate::fuzzy::encode_cp(&mut buf, *cp); }
+        buf
+    };
+    let first = first_line(&output);
+    let delivered = match strip_prefix("Prompted ses_", &first) {
+        Some(value) => Some(value),
+        None => strip_prefix("Started subagent ses_", &first),
+    };
+    let rest = match delivered {
+        Some(id) if !has_rust_whitespace(&id) => {
+            match rt_string_index_opt(&output, b'\n') {
+                Some(index) => rt_string_sub(&output, index + 1,
+                    rt_string_length(&output) - index - 1),
+                None => String::new(),
+            }
         }
-      ;
-      let rest =
-        match delivered {
-        Some(id) if !(has_rust_whitespace id) => (
-            match crate::string::index_opt(output, '\n') {
-            Some(index) =>
-                crate::string::sub(output, (index + 1))
-                  (crate::string::length(output) - index - 1),
-            None => ""),
-            },
         _ => output,
+    };
+    if trim(rest.clone()) == "" { None } else { Some(rest) }
+}
+
+pub fn disabled_error(error: &str) -> bool {
+    let needle = "Automations are disabled";
+    let mut i = 0;
+    loop {
+        if i + rt_string_length(needle) > rt_string_length(error) {
+            return false;
         }
-      ;
-      if trim rest = "" { None } else { Some(rest),
-}}
-
-
-}
-pub fn disabled_error<T0>(error: T0) {
-  let needle = "Automations are disabled" ;
-  let /*RT-TODO rec*/ go i =
-    i + crate::string::length(needle) <= crate::string::length(error)
-    && (crate::string::sub(error, i, (crate::string::length(needle))) = needle || go (i + 1))
-  ;
-  go 0
-
-// ---------- list_ dialog (automations/mod.rs) ----------
+        if rt_string_sub(error, i, rt_string_length(needle)) == needle {
+            return true;
+        }
+        i += 1;
+    }
 }
 
+// ---------- list dialog (automations/mod.rs) ----------
 
-pub const SCHEDULE_WIDTH: i64 = 26; // RT-TODO: value schedule_width
+pub fn schedule_width() -> i64 { 26 }
+pub fn last_width() -> i64 { 15 }
+pub fn next_width() -> i64 { 12 }
 
-
-pub const LAST_WIDTH: i64 = 15; // RT-TODO: value last_width
-
-
-pub const NEXT_WIDTH: i64 = 12; // RT-TODO: value next_width
-
-
-pub fn char_count<T0>(text: T0) {
- crate::list::length((crate::fuzzy::codepoints(text)))
+pub fn char_count(text: &str) -> i64 {
+    crate::fuzzy::codepoints(text.to_string()).len() as i64
+}
 
 // mod.rs cut: truncate to width chars, ellipsis with no space
 // before it -- kept.trim_end() is Rust whitespace, so a
 // no-break space or NEL before the ellipsis goes too, and a
 // text that already ends in an ellipsis is trimmed the same
 // way even when nothing was cut
+pub fn cut(text: &str, width: i64) -> String {
+    let truncated = crate::tui_dialog::truncate_chars(width, text.to_string());
+    if rt_string_length(&truncated) >= 3
+            && rt_string_sub(&truncated,
+                rt_string_length(&truncated) - 3, 3) == "\u{2026}" {
+        let kept = rt_string_sub(&truncated, 0,
+            rt_string_length(&truncated) - 3);
+        let mut kept = crate::fuzzy::codepoints(kept);
+        while kept.last().map(|cp| crate::fuzzy::is_rust_whitespace(*cp))
+                == Some(true) {
+            kept.pop();
+        }
+        let mut buffer = String::new();
+        for cp in kept.iter() {
+            crate::fuzzy::encode_cp(&mut buffer, *cp);
+        }
+        buffer + "\u{2026}"
+    } else { truncated }
 }
 
-
-pub fn cut<T0, T1>(text: T0, width: T1) {
-  let truncated = crate::tui_dialog::truncate_chars(width, text) ;
-  if
-    crate::string::length(truncated) >= 3
-    && crate::string::sub(truncated, (crate::string::length(truncated) - 3), 3) = "\xe2\x80\xa6"
-  {
-    let kept = crate::string::sub(truncated, 0, (crate::string::length(truncated) - 3)) ;
-    let /*RT-TODO rec*/ drop = match arg0 {
-      cp /*RT-TODO cons*/ :: rest if crate::fuzzy::is_rust_whitespace(cp) => drop rest
-      rest: > rest,
-    }
-    ;
-    let kept =
-      crate::fuzzy::codepoints(kept) |> crate::list::rev |> drop |> crate::list::rev
-    ;
-    let buffer = crate::buffer::create((crate::string::length(text))) ;
-    crate::list::iter((crate::fuzzy::encode_cp(buffer)), kept);
-    crate::buffer::contents(buffer)  /*RT-TODO concat*/ +  "\xe2\x80\xa6"
-  } else { truncated
+pub fn pad_right(width: i64, text: &str) -> String {
+    text.to_string()
+        + &rt_string_make(max(0, width - char_count(text)), b' ')
 }
 
-
-}
-pub fn pad_right<T0, T1>(width: T0, text: T1) {
-  text  /*RT-TODO concat*/ +  crate::string::make((max 0 (width - char_count text)), ' ')
+pub fn pad_left(width: i64, text: &str) -> String {
+    rt_string_make(max(0, width - char_count(text)), b' ') + text
 }
 
-
-pub fn pad_left<T0, T1>(width: T0, text: T1) {
-  crate::string::make((max 0 (width - char_count text)), ' ')  /*RT-TODO concat*/ +  text
-}
-
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Cells {
     pub name: String,
     pub middle: Vec<(String, Tone)>,
     pub right: Option<(String, Tone)>,
 }
 
-
-pub fn cells<T0, T1, T2, T3>(row: T0, text: T1, now: T2, zone: T3) {
-  let last = last_run row now zone ;
-  let next = next_run row now zone ;
-  let wide = text >= 76 ;
-  let middle = (!wide) && text >= 43 ;
-  let name_width =
-    if wide { text - 56
-    } else { if middle { text - 29
-    } else { max 0 (text - (last_width + 1))
-  ;
-  let padded = |text, width| pad_right width (cut text (max 0 (width - 2))) ;
-  let name = padded row.name name_width ;
-  if (!wide) && !middle {
-    let cell, tone =
-      match last {
-      Some((text, tone)) if tone != Plain => (text, tone),
-      _ => (next, Plain),
-      }
-    ;
-    let right =
-      if cell = "" { None
-      } else { Some(pad_left last_width (cut cell last_width), tone)
-    ;
-    { name, middle:  Vec::new(), right }
-  } else {
-    let last_text, tone =
-      crate::option::value(last) , ("", Plain)
-    ;
-    let columns =
-      (if wide {
-         [
-           ( padded
-               (schedule_in row zone (schedule_width - 2))
-               schedule_width,
-             Plain ),
-         ]
-       } else { Vec::new())
-      /*RT-TODO append*/ + [ (pad_left last_width (cut last_text last_width), tone) ]
-    ;
-    let right =
-      if next = "" { None } else { Some(pad_left next_width next, Plain)
-    ;
-    { name, middle:  columns, right }
+// mod.rs cells: name column, schedule (from 76 cells) and last
+// run columns, next run at the right; below 43 cells one right
+// cell where a failure/skip wins over the next run.
+pub fn cells(row: &Row, text: i64, now: f64, zone: Zone) -> Cells {
+    let last = last_run(row, now, zone);
+    let next = next_run(row, now, zone);
+    let wide = text >= 76;
+    let middle = !wide && text >= 43;
+    let name_width = if wide { text - 56 }
+        else if middle { text - 29 }
+        else { max(0, text - (last_width() + 1)) };
+    fn padded(text: &str, width: i64) -> String {
+        pad_right(width, &cut(text, max(0, width - 2)))
+    }
+    let name = padded(&row.name, name_width);
+    if !wide && !middle {
+        let (cell, tone) = match last {
+            Some((text, tone)) if tone != Tone::Plain => (text, tone),
+            _ => (next, Tone::Plain),
+        };
+        let right = if cell == "" { None }
+            else {
+                Some((pad_left(last_width(), &cut(&cell, last_width())),
+                    tone))
+            };
+        Cells { name, middle: Vec::new(), right }
+    } else {
+        let (last_text, tone) = last.unwrap_or((String::new(),
+            Tone::Plain));
+        let mut columns = Vec::new();
+        if wide {
+            columns.push((padded(
+                &schedule_in(row, zone, schedule_width() - 2),
+                schedule_width()), Tone::Plain));
+        }
+        columns.push((pad_left(last_width(),
+            &cut(&last_text, last_width())), tone));
+        let right = if next == "" { None }
+            else { Some((pad_left(next_width(), &next), Tone::Plain)) };
+        Cells { name, middle: columns, right }
+    }
 }
 
-
-}}}}}}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ListState {
-    pub rows: Option<Result<Vec<Row>, String>>,
+    pub rows: Option<Result<Vec<Row>, String>>, // None = loading
     pub order: Vec<String>,
     pub creatable: bool,
     pub busy: Vec<String>,
@@ -745,254 +639,269 @@ pub struct ListState {
     pub refused: Option<(String, String)>,
 }
 
-
-pub fn empty_list_state() {
-  {
-    rows:  None,
-    order:  Vec::new(),
-    creatable:  false,
-    busy:  Vec::new(),
-    running_ids:  Vec::new(),
-    armed:  None,
-    refused:  None,
-  }
+pub fn empty_list_state() -> ListState {
+    ListState {
+        rows: None,
+        order: Vec::new(),
+        creatable: false,
+        busy: Vec::new(),
+        running_ids: Vec::new(),
+        armed: None,
+        refused: None,
+    }
+}
 
 // arrived(): keep the order since the dialog opened; unseen rows
 // go after, in sorted order.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn arrived<T0, T1>(state: T0, result: T1) {
-  match result {
-  crate::result::error(_) => { rows: Some(result), ..state },
-  crate::result::ok(rows) =>
-      let sorted = crate::list::sort(order_compare, rows) ;
-      let order =
-        crate::list::filter
-          (|id| crate::list::exists((|row| row.id = id), rows))
-          state.order
-      ;
-      let order =
-        crate::list::fold_left
-          (|order, row|
-            if crate::list::mem(row.id, order) { order } else { order /*RT-TODO append*/ + [ row.id ])
-          order sorted
-      ;
-      { rows: Some(result); order, ..state },
-}}
-
-
-}
-pub fn ordered_rows<T0>(state: T0) {
-  match state.rows {
-  Some(crate::result::ok(rows)) =>
-      crate::list::filter_map
-        (|id| crate::list::find_opt((|row| row.id = id), rows))
-        state.order,
-  _ => Vec::new(),
-}}
-
-
-pub fn row_by_id<T0, T1>(state: T0, id: T1) {
-  match state.rows {
-  Some(crate::result::ok(rows)) => crate::list::find_opt((|row| row.id = id), rows),
-  _ => None,
-}}
-
-
-pub fn creatable<T0>(state: T0) {
-  state.creatable
-  &&
-  match state.rows {
-  Some(crate::result::error(error)) => !(disabled_error error),
-  _ => true
-
-// empty(): what an empty list_ says, and whether it is an error.
-}}
-
-
-pub fn empty_text<T0, T1>(state: T0, matching: T1) {
-  match state.rows {
-  None => ("Loading automations\xe2\x80\xa6", false),
-  Some(crate::result::ok(rows)) if matching && rows != Vec::new() =>
-      ("No automation matches", false),
-  Some(crate::result::ok(_)) => ("No automations in this project yet", false),
-  Some(crate::result::error(error)) if disabled_error error =>
-      ("Automations are turned off on the server", false),
-  Some(crate::result::error(error)) =>
-      ("Could not load automations: "  /*RT-TODO concat*/ +  first_line error, true),
-}}
-
-
-pub fn dialog_size<T0>(terminal_width: T0) {
-  if terminal_width >= 120 { crate::tui_dialog::xlarge } else { crate::tui_dialog::large
+pub fn arrived(mut state: ListState,
+        result: Result<Vec<Row>, String>) -> ListState {
+    match &result {
+        Err(_) => { state.rows = Some(result); state }
+        Ok(rows) => {
+            let mut sorted = rows.clone();
+            sorted.sort_by(|a, b| order_compare(a, b).cmp(&0));
+            let mut order: Vec<String> = state.order.iter()
+                .filter(|id| rows.iter().any(|row| row.id == **id))
+                .cloned().collect();
+            for row in sorted.iter() {
+                if !order.contains(&row.id) { order.push(row.id.clone()); }
+            }
+            state.rows = Some(result);
+            state.order = order;
+            state
+        }
+    }
 }
 
-
+pub fn ordered_rows(state: &ListState) -> Vec<Row> {
+    match &state.rows {
+        Some(Ok(rows)) => state.order.iter()
+            .filter_map(|id| rows.iter().find(|row| row.id == *id).cloned())
+            .collect(),
+        _ => Vec::new(),
+    }
 }
-pub fn tone_color<T0>(theme: T0) {
- match arg0 {
-  Plain => None,
-  Warning => Some theme.crate::tui_theme::text_feedback_warning::base,
-  Err => Some theme.crate::tui_theme::text_feedback_error::base
 
-// The list_ dialog. [selected] is the focused row id (footer
+pub fn row_by_id(state: &ListState, id: &str) -> Option<Row> {
+    match &state.rows {
+        Some(Ok(rows)) => rows.iter().find(|row| row.id == id).cloned(),
+        _ => None,
+    }
+}
+
+pub fn creatable(state: &ListState) -> bool {
+    state.creatable && match &state.rows {
+        Some(Err(error)) => !disabled_error(error),
+        _ => true,
+    }
+}
+
+// empty(): what an empty list says, and whether it is an error.
+pub fn empty_text(state: &ListState, matching: bool) -> (String, bool) {
+    match &state.rows {
+        None => ("Loading automations\u{2026}".to_string(), false),
+        Some(Ok(rows)) if matching && !rows.is_empty() =>
+            ("No automation matches".to_string(), false),
+        Some(Ok(_)) =>
+            ("No automations in this project yet".to_string(), false),
+        Some(Err(error)) if disabled_error(error) =>
+            ("Automations are turned off on the server".to_string(), false),
+        Some(Err(error)) =>
+            ("Could not load automations: ".to_string() + &first_line(error),
+                true),
+    }
+}
+
+pub fn dialog_size(terminal_width: i64) -> crate::tui_dialog::Size {
+    if terminal_width >= 120 { crate::tui_dialog::Size::Xlarge }
+    else { crate::tui_dialog::Size::Large }
+}
+
+pub fn tone_color(theme: &crate::tui_theme::T, tone: Tone)
+        -> Option<crate::tui_theme::Color> {
+    match tone {
+        Tone::Plain => None,
+        Tone::Warning => Some(theme.text_feedback_warning.base.clone()),
+        Tone::Error => Some(theme.text_feedback_error.base.clone()),
+    }
+}
+
+pub fn dialog_item(value: String, title: String,
+        description: Option<String>,
+        description_spans: Option<Vec<(String,
+            Option<crate::tui_theme::Color>)>>,
+        footer: Option<String>,
+        footer_fg: Option<crate::tui_theme::Color>,
+        search_text: String, no_truncate: bool,
+        gutter: Option<String>) -> crate::tui_dialog::Item {
+    crate::tui_dialog::Item {
+        value, title, description, description_spans, footer, footer_fg,
+        search_text, no_truncate, gutter,
+        ..crate::tui_dialog::Item::default()
+    }
+}
+
+// The list dialog. [selected] is the focused row id (footer
 // actions follow it); [focus] preselects a row on open (back
 // from the open automation).
-}}
-
-
-pub fn list_dialog<T0, T1, T2, T3, T4, T5, T6, T7, T8>(theme: T0, color_enabled: T1, terminal_width: T2, now: T3, zone: T4, directory: T5, selected: T6, focus: T7, state: T8) {
-  let size = dialog_size terminal_width ;
-  let width =
-    min (crate::tui_dialog::dialog_width(size)) (max 0 (terminal_width - 2))
-  ;
-  let text = max 0 (width - (2 * crate::tui_dialog::dialog_list_inset)) ;
-  let options =
-    ordered_rows state
-    |> crate::list::map((|row|)
-           let cells = cells row text now zone ;
-           let description_spans =
-             match cells.middle {
-             Vec::new() => None,
-             }
-             middle: >
-                 Some
-                   (crate::list::map
-                      (|(cell, tone)| (cell, tone_color theme tone))
-                      middle)
-           ;
-           // dialogs/automations options(): the right cell's tone
-// is footer_fg, kept on the highlighted row
-           let footer, footer_fg =
-             match cells.right {
-             None => (None, None),
-             Some((cell, tone)) => (Some(cell), tone_color theme tone),
-             }
-           ;
-           let item =
-             crate::tui_dialog::make_item , row.id , cells.name
-               /*RT-TODO opt-label*/ description: 
-                 (crate::option::map
-                    (|spans|
-                      crate::string::concat(" ", (crate::list::map(fst, spans))))
-                    description_spans)
-               ?description_spans ?footer ?footer_fg
-               , (row.name  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  schedule row zone)
-               , true
-               /*RT-TODO opt-label*/ gutter: 
-                 (if crate::list::mem(row.id, state.running_ids) || row.running
-                  { Some "\xe2\x97\x90"
-                  } else { None)
-               ()
-           ;
-           let item =
-             if state.armed == Some row.id {
-               {
-                 item /*RT-TODO with*/
-                 crate::tui_dialog::title = "Press ctrl+d again to confirm";
-                 description:  None;
-                 description_spans:  None;
-                 row_bg: 
-                   Some theme.crate::tui_theme::background_action_destructive::focused;
-                 row_fg: 
-                   Some theme.crate::tui_theme::text_action_destructive::focused;
-               }
-             } else { item
-           ;
-           match state.refused {
-           Some((id, refused)) if id = row.id =>
-               {
-                 item /*RT-TODO with*/
-                 crate::tui_dialog::description = Some(refused);
-                 description_spans: 
-                   Some
-                     [
-                       ( refused,
-                         Some theme.crate::tui_theme::text_feedback_error::base ),
-                     ];
-                 footer:  None;
-               },
-           _ => item),
-           }
-  ;
-  let selected_row =
-    crate::option::bind(selected, (row_by_id state))
-  ;
-  let searching_actions =
-    // actions(): new is secondary (dialog run), the row actions
-// primary; hidden when the row does not offer them. The
-// caller rebuilds on selection/search change, so hidden
-// here is final for this frame.
-    let offered =
-      crate::option::map(offered, selected_row)
-    ;
-    let show condition =
-      match offered { Some(offered) => condition offered, None => false }
-    ;
-    (if creatable state { [ ("new", "ctrl+a") ] } else { Vec::new())
-    /*RT-TODO append*/ + (if show (|o| o.pause || o.resume) {
-         [
-           ( (if show (|o| o.resume) { "resume" } else { "pause"),
-             "space" ),
-         ]
-       } else { Vec::new())
-    /*RT-TODO append*/ + (if show (|o| o.run) { [ ("run now", "ctrl+r") ] } else { Vec::new())
-    /*RT-TODO append*/ + (if show (|o| o.delete) { [ ("delete", "ctrl+d") ] } else { Vec::new())
-  ;
-  let secondary = if creatable state { 1 } else { 0 ;
-  let empty, empty_error = empty_text state false ;
-  let no_match, _ = empty_text state true ;
-  let placeholder =
-    match crate::tui_screens::basename(directory) {
-    "" => "Search automations",
+pub fn list_dialog(theme: crate::tui_theme::T, color_enabled: bool,
+        terminal_width: i64, now: f64, zone: Zone, directory: String,
+        selected: Option<String>, focus: Option<String>,
+        state: &ListState) -> crate::tui_dialog::State {
+    let size = dialog_size(terminal_width);
+    let width = min(crate::tui_dialog::dialog_width(size),
+        max(0, terminal_width - 2));
+    let text = max(0, width - 2 * crate::tui_dialog::dialog_list_inset());
+    let options: Vec<crate::tui_dialog::Item> = ordered_rows(state).iter()
+        .map(|row| {
+            let cells = cells(row, text, now, zone);
+            let description_spans = if cells.middle.is_empty() { None }
+                else {
+                    Some(cells.middle.iter()
+                        .map(|(cell, tone)| (cell.clone(),
+                            tone_color(&theme, *tone)))
+                        .collect::<Vec<_>>())
+                };
+            // dialogs/automations options(): the right cell's tone
+            // is footer_fg, kept on the highlighted row
+            let (footer, footer_fg) = match cells.right.clone() {
+                None => (None, None),
+                Some((cell, tone)) => (Some(cell),
+                    tone_color(&theme, tone)),
+            };
+            let mut item = dialog_item(row.id.clone(), cells.name.clone(),
+                description_spans.as_ref().map(|spans| {
+                    rt_string_concat(" ",
+                        spans.iter().map(|(cell, _)| cell.clone()).collect())
+                }),
+                description_spans, footer, footer_fg,
+                row.name.clone() + " " + &schedule(row, zone), true,
+                if state.running_ids.contains(&row.id) || row.running {
+                    Some("\u{25d0}".to_string())
+                } else { None });
+            if state.armed.as_deref() == Some(row.id.as_str()) {
+                item.title = "Press ctrl+d again to confirm".to_string();
+                item.description = None;
+                item.description_spans = None;
+                item.row_bg = Some(theme.background_action_destructive
+                    .focused.clone());
+                item.row_fg = Some(theme.text_action_destructive
+                    .focused.clone());
+            }
+            match &state.refused {
+                Some((id, refused)) if *id == row.id => {
+                    item.description = Some(refused.clone());
+                    item.description_spans = Some(vec![(refused.clone(),
+                        Some(theme.text_feedback_error.base.clone()))]);
+                    item.footer = None;
+                    item
+                }
+                _ => item,
+            }
+        }).collect();
+    let selected_row = selected.as_ref()
+        .and_then(|id| row_by_id(state, id));
+    let searching_actions = {
+        // actions(): new is secondary (dialog run), the row actions
+        // primary; hidden when the row does not offer them. The
+        // caller rebuilds on selection/search change, so hidden
+        // here is final for this frame.
+        let offered = selected_row.as_ref().map(offered);
+        let show = |condition: fn(&Offered) -> bool| match offered {
+            Some(offered) => condition(&offered),
+            None => false,
+        };
+        let mut actions = Vec::new();
+        if creatable(state) {
+            actions.push(("new".to_string(), "ctrl+a".to_string()));
+        }
+        if show(|o| o.pause || o.resume) {
+            actions.push(((if show(|o| o.resume) { "resume" }
+                else { "pause" }).to_string(), "space".to_string()));
+        }
+        if show(|o| o.run) {
+            actions.push(("run now".to_string(), "ctrl+r".to_string()));
+        }
+        if show(|o| o.delete) {
+            actions.push(("delete".to_string(), "ctrl+d".to_string()));
+        }
+        actions
+    };
+    let secondary = if creatable(state) { 1 } else { 0 };
+    let (empty, empty_error) = empty_text(state, false);
+    let (no_match, _) = empty_text(state, true);
+    let placeholder = match crate::tui_screens::basename(&directory).as_str() {
+        "" => "Search automations".to_string(),
+        name => "Search automations in ".to_string() + name,
+    };
+    crate::tui_dialog::State {
+        kind: crate::tui_dialog::Kind::Commands,
+        title: "Automations".to_string(),
+        title_placeholder: placeholder,
+        search_in_title: true,
+        flat: true,
+        size,
+        footer_actions: searching_actions,
+        footer_secondary: secondary,
+        empty_view: empty,
+        no_match_view: no_match,
+        empty_error,
+        preserve_selection: true,
+        focus_target: focus,
+        theme,
+        color_enabled,
+        options,
+        ..crate::tui_dialog::State::default()
     }
-    name: > "Search automations in "  /*RT-TODO concat*/ +  name
-  ;
-  crate::tui_dialog::create(theme, color_enabled) , crate::tui_dialog::commands
-    , "Automations" , placeholder
-    , true , true size
-    , searching_actions , secondary
-    , empty , no_match empty_error
-    , true /*RT-TODO opt-label*/ focus_target: focus options
+}
 
 // ---------- working directory menu ----------
 
 // working_directory.rs options / usePathActions: copy path,
 // reveal folder, workspaces.
+pub fn working_directory_dialog(theme: crate::tui_theme::T,
+        color_enabled: bool, directory: String,
+        _exists: Option<bool>) -> crate::tui_dialog::State {
+    // dialogs/working_directory.rs show(): the folder is always
+    // Some(directory), so Reveal folder lists even when the
+    // directory no longer exists
+    let options = vec![
+        dialog_item("location.copy".to_string(), "Copy path".to_string(),
+            Some(directory), None, None, None, String::new(), false, None),
+        dialog_item("location.open".to_string(),
+            "Reveal folder".to_string(),
+            Some("in system file manager".to_string()), None, None, None,
+            String::new(), false, None),
+        dialog_item("session.move".to_string(), "Workspaces".to_string(),
+            Some("to another working directory".to_string()), None, None,
+            None, String::new(), false, None),
+    ];
+    crate::tui_dialog::State {
+        kind: crate::tui_dialog::Kind::Commands,
+        title: "Working directory".to_string(),
+        title_placeholder: "Search".to_string(),
+        render_filter: false,
+        flat: true,
+        theme,
+        color_enabled,
+        options,
+        ..crate::tui_dialog::State::default()
+    }
 }
-
-
-}}}}}}}}
-pub fn working_directory_dialog<T0, T1, T2, T3>(theme: T0, color_enabled: T1, directory: T2, arg3: T3 /*RT-TODO pattern _*/) {
-  // dialogs/working_directory.rs show(): the folder is always
-// Some(directory), so Reveal folder lists even when the
-// directory no longer exists
-  crate::tui_dialog::create(theme, color_enabled) , crate::tui_dialog::commands
-    , "Working directory" , "Search"
-    , false , true
-    ([ crate::tui_dialog::make_item , "location.copy" , "Copy path"
-         , directory (),
-       crate::tui_dialog::make_item , "location.open"
-         , "Reveal folder"
-         , "in system file manager" () ]
-     /*RT-TODO append*/ + [
-         crate::tui_dialog::make_item , "session.move" , "Workspaces"
-           , "to another working directory" (),
-       ])
 
 // ---------- open automation (mod.rs opened) ----------
-}
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Detail {
     pub title: String,
     pub title_prefix: String,
-    pub lines: Vec<(String, Option<crate::tui_theme::Color>)>,
+    // rich lines: (text, fg) segments per line
+    pub lines: Vec<Vec<(String, Option<crate::tui_theme::Color>)>>,
     pub footer_actions: Vec<(String, String)>,
     pub footer_secondary: i64,
-    pub whole: Option<(String, Option<String>, String, Option<String>, bool)>,
+    // whole-view (execute dialog) payload when a body was cut
+    pub whole: Option<(String, Option<String>, String, Option<String>,
+        bool)>, // label, filetype, body, output, failed
     pub session: Option<String>,
     pub failed: bool,
 }
-

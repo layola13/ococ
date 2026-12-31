@@ -26,7 +26,7 @@ pub mod p10;
 pub use p10::*;
 
 pub fn gzip_base64() -> String {
-    let mut = |s| String::new();
+    let mut s = String::new();
     s.push_str(gzip_base64_part01());
     s.push_str(gzip_base64_part02());
     s.push_str(gzip_base64_part03());

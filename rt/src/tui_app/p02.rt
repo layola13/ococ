@@ -2,6 +2,7 @@
 // Source lines 736-1570 of lib/tui_app.ml.
 use super::*;
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Action {
     Continue,
     Exit,
@@ -170,11 +171,11 @@ pub fn set_memory_indicator(enabled: bool) {
 }
 
 pub fn memory_indicator_is_enabled() -> bool {
-    memory_indicator_enabled().lock().clone()
+    (*memory_indicator_enabled().lock()).clone()
 }
 
 pub fn toggle_debug_fps() {
-    *debug_fps_enabled().lock() = !(debug_fps_enabled().lock().clone())
+    *debug_fps_enabled().lock() = !((*debug_fps_enabled().lock()).clone())
 }
 
 pub fn set_debug_fps(enabled: bool) {
@@ -185,6 +186,7 @@ pub fn set_debug_fps(enabled: bool) {
 // upstream has no such slash; app.debug / OPENCODE_DEBUG_FPS
 // toggle the same overlay. The host persists debug.show_fps
 // in cli.json and applies it here immediately.
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum FpsCommand {
     Fps_on,
     Fps_off,
@@ -233,11 +235,11 @@ pub fn console_lines() -> &'static std::sync::Mutex<Vec<String>> {
 }
 
 pub fn toggle_console() {
-    *console_open().lock() = !(console_open().lock().clone())
+    *console_open().lock() = !((*console_open().lock()).clone())
 }
 
 pub fn console_is_open() -> bool {
-    console_open().lock().clone()
+    (*console_open().lock()).clone()
 }
 
 pub fn console_mutex() -> &'static std::sync::Mutex<()> {
@@ -247,25 +249,25 @@ pub fn console_mutex() -> &'static std::sync::Mutex<()> {
 
 pub fn console_log(line: String) {
     let _guard_console_mutex = console_mutex().lock();
-    let mut lines = list_append(console_lines().lock().clone(), vec![line]);
-    let mut excess = (list_length(lines) - 200);
+    let mut lines = list_append((*console_lines().lock()).clone(), vec![line]);
+    let mut excess = (list_length(lines.clone()) - 200);
     *console_lines().lock() = (if (excess <= 0) {
         lines
     } else {
-        fn drop(n: i64, __arg: Vec<String>) -> Vec<String> {
+        fn drop_n(n: i64, __arg: Vec<String>) -> Vec<String> {
             match __arg {
             [] => Vec::new(),
-            [_, rest @ ..] if (n > 0) => drop(((n - 1)), rest),
+            [_, rest @ ..] if (n > 0) => drop_n(((n - 1)), rest),
             kept => kept,
         }
         }
-        drop(excess, lines)
+        drop_n(excess, lines)
     });
     drop(_guard_console_mutex);
 }
 
 pub fn console_captured() -> Vec<String> {
-    console_lines().lock().clone()
+    (*console_lines().lock()).clone()
 }
 
 // Host inbox admission for mid-turn prompts: the wiring/cli
@@ -273,17 +275,17 @@ pub fn console_captured() -> Vec<String> {
 // a steer promotes before the next model call (load_history)
 // and a queue stays parked. Update covers delivery change
 // (queue->steer, steer->queue) and cancel (delete/undo).
-pub fn pending_admit_hook() -> &'static std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> () + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> () + Send>>> = std::sync::OnceLock::new();
+pub fn pending_admit_hook() -> &'static std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> () + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(PendingPrompt) -> () + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| ()))))
 }
 
-pub fn pending_update_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> () + Send> + Send> + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> () + Send> + Send> + Send>>> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_, _, _| ()))))
+pub fn pending_update_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> () + Send + Drop> + Send + Drop> + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue | `Cancel] */) -> () + Send + Drop> + Send + Drop> + Send + Drop>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(Box::new(|_| Box::new(|_| Box::new(|_| ())))))
 }
 
-pub fn set_pending_hooks<T1, T2>(admit: T1, update: T2) {
+pub fn set_pending_hooks(admit: Box<dyn Fn(PendingPrompt) -> () + Send + Drop>, update: Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(&'static str) -> () + Send + Drop> + Send + Drop> + Send + Drop>) {
     *pending_admit_hook().lock() = admit;
     *pending_update_hook().lock() = update
 }
@@ -293,22 +295,22 @@ pub fn set_pending_hooks<T1, T2>(admit: T1, update: T2) {
 // turn starts, releases it when the turn settles, and reloads
 // a session another process appended to. Without these hooks
 // (tests, mini) turns still take the file lock.
-pub fn turn_started_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>>> = std::sync::OnceLock::new();
+pub fn turn_started_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| ()))))
 }
 
-pub fn turn_settled_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send>>> = std::sync::OnceLock::new();
+pub fn turn_settled_hook() -> &'static std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(crate::session::T) -> () + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| ()))))
 }
 
-pub fn reload_session_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::T> + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::T> + Send>>> = std::sync::OnceLock::new();
+pub fn reload_session_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::T> + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::session::T> + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| None))))
 }
 
-pub fn set_claim_hooks<T1, T2, T3>(started: T1, settled: T2, reload: T3) {
+pub fn set_claim_hooks(started: Box<dyn Fn(crate::session::T) -> () + Send + Drop>, settled: Box<dyn Fn(crate::session::T) -> () + Send + Drop>, reload: Box<dyn Fn(String) -> Option<crate::session::T> + Send + Drop>) {
     *turn_started_hook().lock() = started;
     *turn_settled_hook().lock() = settled;
     *reload_session_hook().lock() = reload
@@ -325,9 +327,9 @@ pub fn set_claim_hooks<T1, T2, T3>(started: T1, settled: T2, reload: T3) {
 // [None] when the name is not a server command at all (the
 // typed text then goes to the model as an ordinary prompt,
 // like the original).
-pub fn server_command_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>> + Send> + Send> + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>> + Send> + Send> + Send>>> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_, _, _| None))))
+pub fn server_command_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>> + Send + Drop> + Send + Drop> + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(String) -> Option<Result<Option<String>, String>> + Send + Drop> + Send + Drop> + Send + Drop>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(Box::new(|_| Box::new(|_| Box::new(|_| None)))))
 }
 
 // Plugin slash wake, installed by the host: plugins load lazily
@@ -340,8 +342,8 @@ pub fn server_command_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> 
 // when a plugin owns it, [None] for a genuinely unknown name
 // (the original ordinary-prompt behavior). It runs only on an
 // explicit slash submit, never on the first-frame path.
-pub fn plugin_slash_wake_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption> + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption> + Send>>> = std::sync::OnceLock::new();
+pub fn plugin_slash_wake_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption> + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<crate::tui_input::CompletionOption> + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| None))))
 }
 
@@ -351,8 +353,8 @@ pub fn plugin_slash_wake_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) 
 // dispatches that plugin command with the text instead of
 // inserting/sending it to the model. The cli hook wakes the
 // lazy plugin load on demand, like plugin slash.
-pub fn plugin_prompt_prefix_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<String> + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<String> + Send>>> = std::sync::OnceLock::new();
+pub fn plugin_prompt_prefix_hook() -> &'static std::sync::Mutex<Box<dyn Fn(String) -> Option<String> + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(String) -> Option<String> + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| None))))
 }
 
@@ -361,12 +363,12 @@ pub fn plugin_prompt_prefix_hook() -> &'static std::sync::Mutex<Box<dyn Fn(Strin
 // into the running turn), never as a pending user prompt. The
 // cli fills this with the goal plugin execute; Ok true = a
 // synthetic was admitted.
-pub fn goal_command_hook() -> &'static std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String> + Send> + Send> + Send> + Send> + Send>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String> + Send> + Send> + Send> + Send> + Send>>>> = std::sync::OnceLock::new();
+pub fn goal_command_hook() -> &'static std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String> + Send + Drop> + Send + Drop> + Send + Drop> + Send + Drop> + Send + Drop>>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */) -> Result<bool, String> + Send + Drop> + Send + Drop> + Send + Drop> + Send + Drop> + Send + Drop>>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-pub fn set_goal_command_hook<T1>(hook: T1) {
+pub fn set_goal_command_hook(hook: Box<dyn Fn(String) -> Box<dyn Fn(String) -> Box<dyn Fn(Vec<crate::tui_input::FileChip>) -> Box<dyn Fn(Vec<crate::tui_input::Mention>) -> Box<dyn Fn(&'static str) -> Result<bool, String> + Send + Drop> + Send + Drop> + Send + Drop> + Send + Drop> + Send + Drop>) {
     *goal_command_hook().lock() = Some(hook)
 }
 
@@ -381,23 +383,23 @@ pub fn goal_submit_stash() -> &'static std::sync::Mutex<Vec<(String, Vec<crate::
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-pub fn stash_goal_submit<T1, T2, T3, R>(session_id: String, files: T1, mentions: T2, delivery: T3) -> R {
-    *goal_submit_stash().lock() = list_cons((session_id, files, mentions, delivery), list_filter({ |__arg0| {
+pub fn stash_goal_submit(session_id: String, files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate::tui_input::Mention>, delivery: &'static str) {
+    *goal_submit_stash().lock() = list_cons((session_id.clone(), files, mentions, delivery), list_filter({ |__arg0| {
         let (id, _, _, _) = __arg0;;
         (id != session_id)
-    } }, goal_submit_stash().lock().clone()))
+    } }, (*goal_submit_stash().lock()).clone()));
 }
 
-pub fn take_goal_submit<R>(session_id: String) -> R {
+pub fn take_goal_submit(session_id: String) -> (Vec<crate::tui_input::FileChip>, Vec<crate::tui_input::Mention>, &'static str) {
     match list_find_opt({ |__arg0| {
         let (id, _, _, _) = __arg0;;
         (id == session_id)
-    } }, goal_submit_stash().lock().clone()) {
+    } }, (*goal_submit_stash().lock()).clone()) {
         Some((_, files, mentions, delivery)) => {
             *goal_submit_stash().lock() = list_filter({ |__arg0| {
                 let (id, _, _, _) = __arg0;;
                 (id != session_id)
-            } }, goal_submit_stash().lock().clone());
+            } }, (*goal_submit_stash().lock()).clone());
             (files, mentions, delivery)
         },
         None => (Vec::new(), Vec::new(), "Steer"),
@@ -418,18 +420,18 @@ pub fn goal_changed_mailbox() -> &'static std::sync::Mutex<Vec<(String, Option<c
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-pub fn notify_goal_changed<T1>(session_id: String, goal: T1) {
+pub fn notify_goal_changed(session_id: String, goal: Option<crate::tui_screens::GoalView>) {
     let _guard_goal_changed_mutex = goal_changed_mutex().lock();
-    *goal_changed_mailbox().lock() = list_cons((session_id, goal), list_filter({ |__arg0| {
+    *goal_changed_mailbox().lock() = list_cons((session_id.clone(), goal), list_filter({ |__arg0| {
         let (id, _) = __arg0;;
         (id != session_id)
-    } }, goal_changed_mailbox().lock().clone()));
+    } }, (*goal_changed_mailbox().lock()).clone()));
     drop(_guard_goal_changed_mutex);
 }
 
-pub fn take_goal_changed<R>() -> R {
+pub fn take_goal_changed() -> Vec<(String, Option<crate::tui_screens::GoalView>)> {
     let _guard_goal_changed_mutex = goal_changed_mutex().lock();
-    let mut pending = goal_changed_mailbox().lock().clone();
+    let mut pending = (*goal_changed_mailbox().lock()).clone();
     *goal_changed_mailbox().lock() = Vec::new();
     drop(_guard_goal_changed_mutex);
     pending
@@ -449,15 +451,15 @@ pub fn btw_result_mailbox() -> &'static std::sync::Mutex<Vec<(String, Result<Str
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-pub fn notify_btw_result<T1>(question: String, result: T1) {
+pub fn notify_btw_result(question: String, result: Result<String, String>) {
     let _guard_btw_result_mutex = btw_result_mutex().lock();
-    *btw_result_mailbox().lock() = list_append(btw_result_mailbox().lock().clone(), vec![(question, result)]);
+    *btw_result_mailbox().lock() = list_append((*btw_result_mailbox().lock()).clone(), vec![(question, result)]);
     drop(_guard_btw_result_mutex);
 }
 
-pub fn take_btw_results<R>() -> R {
+pub fn take_btw_results() -> Vec<(String, Result<String, String>)> {
     let _guard_btw_result_mutex = btw_result_mutex().lock();
-    let mut pending = btw_result_mailbox().lock().clone();
+    let mut pending = (*btw_result_mailbox().lock()).clone();
     *btw_result_mailbox().lock() = Vec::new();
     drop(_guard_btw_result_mutex);
     pending
@@ -475,15 +477,15 @@ pub fn memory_result_mailbox() -> &'static std::sync::Mutex<Vec<Result<String, S
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-pub fn notify_memory_result<T1>(result: T1) {
+pub fn notify_memory_result(result: Result<String, String>) {
     let _guard_memory_result_mutex = memory_result_mutex().lock();
-    *memory_result_mailbox().lock() = list_append(memory_result_mailbox().lock().clone(), vec![result]);
+    *memory_result_mailbox().lock() = list_append((*memory_result_mailbox().lock()).clone(), vec![result]);
     drop(_guard_memory_result_mutex);
 }
 
-pub fn take_memory_results<R>() -> R {
+pub fn take_memory_results() -> Vec<Result<String, String>> {
     let _guard_memory_result_mutex = memory_result_mutex().lock();
-    let mut pending = memory_result_mailbox().lock().clone();
+    let mut pending = (*memory_result_mailbox().lock()).clone();
     *memory_result_mailbox().lock() = Vec::new();
     drop(_guard_memory_result_mutex);
     pending
@@ -499,6 +501,7 @@ pub fn take_memory_results<R>() -> R {
 // in-process, so publishers (plugin reverse RPC, internal
 // code) land here and the wiring loop drains on its idle tick
 // and in the drive poller, like the goal/btw mailboxes.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum TuiEvent {
     Tui_prompt_append(String),
     Tui_command_execute(String),
@@ -524,24 +527,24 @@ pub fn tui_event_mailbox() -> &'static std::sync::Mutex<Vec<(Option<String>, Tui
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-pub fn notify_tui_event<T1>(directory: Option<bool>, event: T1) {
+pub fn notify_tui_event(directory: Option<String>, event: TuiEvent) {
     let _guard_tui_event_mutex = tui_event_mutex().lock();
-    if (list_length(tui_event_mailbox().lock().clone()) < 4096) {
-        *tui_event_mailbox().lock() = list_append(tui_event_mailbox().lock().clone(), vec![(directory, event)])
+    if (list_length((*tui_event_mailbox().lock()).clone()) < 4096) {
+        *tui_event_mailbox().lock() = list_append((*tui_event_mailbox().lock()).clone(), vec![(directory, event)])
     };
     drop(_guard_tui_event_mutex);
 }
 
 pub fn tui_events_pending() -> bool {
     let _guard_tui_event_mutex = tui_event_mutex().lock();
-    let mut pending = (tui_event_mailbox().lock().clone() != Vec::new());
+    let mut pending = ((*tui_event_mailbox().lock()).clone() != Vec::new());
     drop(_guard_tui_event_mutex);
     pending
 }
 
-pub fn take_tui_events<R>() -> R {
+pub fn take_tui_events() -> Vec<(Option<String>, TuiEvent)> {
     let _guard_tui_event_mutex = tui_event_mutex().lock();
-    let mut pending = tui_event_mailbox().lock().clone();
+    let mut pending = (*tui_event_mailbox().lock()).clone();
     *tui_event_mailbox().lock() = Vec::new();
     drop(_guard_tui_event_mutex);
     pending
@@ -553,34 +556,34 @@ pub fn take_tui_events<R>() -> R {
 // string), toast.show a message and an info/success/warning/
 // error variant with duration defaulting to 5000, session.
 // select a sessionID. Anything else is not a tui.* event.
-pub fn decode_tui_event<R>(json: crate::json::Json) -> R {
-    let mut directory = match crate::json::find("location".to_string(), json) {
+pub fn decode_tui_event(json: crate::json::Json) -> Option<(Option<String>, TuiEvent)> {
+    let mut directory = match crate::json::find("location".to_string(), json.clone()) {
         Some(location) => {
             (match crate::json::find("directory".to_string(), location) {
-                Some(crate::json::String(directory)) => Some(directory),
+                Some(crate::json::Json::String(directory)) => Some(directory),
                 _ => None,
             })
         },
         None => None,
     };
-    let mut data = ((crate::json::find("data".to_string(), json))).unwrap_or(crate::json::Null);
+    let mut data = ((crate::json::find("data".to_string(), json.clone()))).unwrap_or(crate::json::Json::Null);
     let string_field = |name| {
-        match crate::json::find(name, data) {
-            Some(crate::json::String(value)) => Some(value),
+        match crate::json::find(name, data.clone()) {
+            Some(crate::json::Json::String(value)) => Some(value),
             _ => None,
         }
     };
     match crate::json::find("type".to_string(), json) {
-        Some(crate::json::String("tui.prompt.append")) => ((string_field("text".to_string()))).map((|text| (directory, TuiEvent::Tui_prompt_append(text)))),
-        Some(crate::json::String("tui.command.execute")) => ((string_field("command".to_string()))).map((|command| (directory, TuiEvent::Tui_command_execute(command)))),
-        Some(crate::json::String("tui.toast.show")) => {
+        Some(crate::json::Json::String(__s)) if __s == "tui.prompt.append" => ((string_field("text".to_string()))).map((|text| (directory, TuiEvent::Tui_prompt_append(text)))),
+        Some(crate::json::Json::String(__s)) if __s == "tui.command.execute" => ((string_field("command".to_string()))).map((|command| (directory, TuiEvent::Tui_command_execute(command)))),
+        Some(crate::json::Json::String(__s)) if __s == "tui.toast.show" => {
             { match (string_field("message".to_string()), string_field("variant".to_string())) {
                 (Some(message), Some(variant)) => {
                     let mut variant = match (variant).as_str() {
-                        "info" => Some(crate::tui_screens::Toast_info),
-                        "success" => Some(crate::tui_screens::Toast_success),
-                        "warning" => Some(crate::tui_screens::Toast_warning),
-                        "error" => Some(crate::tui_screens::Toast_error),
+                        "info" => Some(crate::tui_screens::ToastVariant::Toast_info),
+                        "success" => Some(crate::tui_screens::ToastVariant::Toast_success),
+                        "warning" => Some(crate::tui_screens::ToastVariant::Toast_warning),
+                        "error" => Some(crate::tui_screens::ToastVariant::Toast_error),
                         _ => None,
                     };
                     (variant).map({ |variant| {
@@ -599,7 +602,7 @@ pub fn decode_tui_event<R>(json: crate::json::Json) -> R {
                 _ => None,
             } }
         },
-        Some(crate::json::String("tui.session.select")) => ((string_field("sessionID".to_string()))).map((|session_id| (directory, TuiEvent::Tui_session_select(session_id)))),
+        Some(crate::json::Json::String(__s)) if __s == "tui.session.select" => ((string_field("sessionID".to_string()))).map((|session_id| (directory, TuiEvent::Tui_session_select(session_id)))),
         _ => None,
     }
 }
@@ -612,11 +615,11 @@ pub fn btw_generate_prompt(question: String) -> String {
 }
 
 pub fn debug_fps_is_enabled() -> bool {
-    debug_fps_enabled().lock().clone()
+    (*debug_fps_enabled().lock()).clone()
 }
 
 pub fn set_frame_stats(fps: f64, frame_ms: i64) {
-    *debug_fps_stats().lock() = (fps, frame_ms)
+    *debug_fps_stats().lock() = (fps, frame_ms as f64)
 }
 
 pub fn toast_active(state: State) -> bool {
@@ -637,7 +640,7 @@ pub fn height(state: State) -> i64 {
 // 1000ms interval; Worktree.creating_dots_next). No start
 // recorded (a progress row restored without one) reads as the
 // initial 3.
-pub fn move_progress_dots<T1, R>(now: f64, since: T1) -> R {
+pub fn move_progress_dots(now: f64, since: Option<f64>) -> String {
     let mut elapsed = match since {
         None => 0,
         Some(start) => std::cmp::max(0, ((((now - start))) as i64)),
@@ -648,32 +651,32 @@ pub fn move_progress_dots<T1, R>(now: f64, since: T1) -> R {
 // config diffs.view (routes/session Edit + permission): the
 // string setting, plus the transcript enum form
 pub fn diff_view_setting(state: State) -> String {
-    match (state.settings_stored)((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "view".to_string()])), crate::tui_dialogs::settings))) {
-        Some(crate::tui_dialogs::SString(value)) => value,
+    match (state.settings_stored)((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "view".to_string()])), crate::tui_dialogs::settings()))) {
+        Some(crate::tui_dialogs::SettingValue::SString(value)) => value,
         _ => "auto".to_string(),
     }
 }
 
-pub fn diff_view_of_setting<R>(state: State) -> R {
+pub fn diff_view_of_setting(state: State) -> crate::tui_message::DiffView {
     match (diff_view_setting(state)).as_str() {
-        "split" => crate::tui_message::Split,
-        "unified" => crate::tui_message::Unified,
-        _ => crate::tui_message::Auto,
+        "split" => crate::tui_message::DiffView::Split,
+        "unified" => crate::tui_message::DiffView::Unified,
+        _ => crate::tui_message::DiffView::Auto,
     }
 }
 
 // config diffs.wrap (app.tsx diffWrapMode): "word" default
 pub fn diff_wrap_setting(state: State) -> String {
-    match (state.settings_stored)((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "wrap".to_string()])), crate::tui_dialogs::settings))) {
-        Some(crate::tui_dialogs::SString("none")) => "none".to_string(),
+    match (state.settings_stored)((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "wrap".to_string()])), crate::tui_dialogs::settings()))) {
+        Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "none" => "none".to_string(),
         _ => "word".to_string(),
     }
 }
 
-pub fn diff_wrap_of_setting<R>(state: State) -> R {
+pub fn diff_wrap_of_setting(state: State) -> crate::tui_message::DiffWrap {
     match (diff_wrap_setting(state)).as_str() {
-        "none" => crate::tui_message::Wrap_none,
-        _ => crate::tui_message::Wrap_word,
+        "none" => crate::tui_message::DiffWrap::Wrap_none,
+        _ => crate::tui_message::DiffWrap::Wrap_word,
     }
 }
 
@@ -682,21 +685,22 @@ pub fn diff_wrap_of_setting<R>(state: State) -> R {
 // Fractional speeds accumulate across ticks (opentui scrollbox
 // keeps the remainder); acceleration grows the step over a
 // rapid burst and resets after a pause.
-pub fn scroll_setting(state: State, path: String) -> Option<String> {
-    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == path)), crate::tui_dialogs::settings) {
+pub fn scroll_setting(state: State, path: Vec<String>) -> Option<crate::tui_dialogs::SettingValue> {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == path)), crate::tui_dialogs::settings()) {
         Some(setting) => (state.settings_stored)(setting),
         None => None,
     }
 }
 
-pub fn scroll_step<T1, R>(now: Option<f64>, state: State, direction: T1) -> R {
+pub fn scroll_step(now: Option<f64>, state: State, direction: String) -> (State, i64) {
     let now = now.unwrap_or_else(|| unix_gettimeofday());
     let mut sign = match (direction).as_str() {
         "Down" => 1.0,
         "Up" => (-1.0),
+        _ => panic!("scroll_step direction: {}", direction),
     };
-    let mut acceleration = match scroll_setting(state, vec!["scroll".to_string(), "acceleration".to_string()]) {
-        Some(crate::tui_dialogs::SBool(true)) => true,
+    let mut acceleration = match scroll_setting(state.clone(), vec!["scroll".to_string(), "acceleration".to_string()]) {
+        Some(crate::tui_dialogs::SettingValue::SBool(true)) => true,
         _ => false,
     };
     if acceleration {
@@ -714,8 +718,8 @@ pub fn scroll_step<T1, R>(now: Option<f64>, state: State, direction: T1) -> R {
             __r
         }, delta)
     } else {
-        let mut speed = match scroll_setting(state, vec!["scroll".to_string(), "speed".to_string()]) {
-            Some(crate::tui_dialogs::SNumber(value)) if (value > 0.0) => value,
+        let mut speed = match scroll_setting(state.clone(), vec!["scroll".to_string(), "speed".to_string()]) {
+            Some(crate::tui_dialogs::SettingValue::SNumber(value)) if (value > 0.0) => value,
             _ => 3.0,
         };
         let mut total = (state.scroll_remainder + ((sign * speed)));
@@ -730,11 +734,12 @@ pub fn scroll_step<T1, R>(now: Option<f64>, state: State, direction: T1) -> R {
 }
 
 pub fn is_running(state: State) -> bool {
-    crate::tui_live::is_running(state.live)
+    // Tui_live.is_running: phase = Running (inlined; tui_live stub returns ())
+    state.live.phase == crate::tui_live::Phase::Running
 }
 
 pub fn is_home(state: State) -> bool {
-    (((crate::session::history((tui(state)).session) == Vec::new()) && !((is_running(state)))) && match list_find_opt((|tab: crate::tui_sidebar::Tab| (tab.session_id == state.tabs.active)), state.tabs.tabs) {
+    (((crate::session::history(&mut (tui(state.clone())).session).is_empty()) && !((is_running(state.clone())))) && match list_find_opt((|tab: crate::tui_sidebar::Tab| (tab.session_id == state.tabs.active)), state.tabs.tabs.clone()) {
         Some(tab) => (tab.draft || (tab.title == None)),
         None => true,
     })
@@ -755,17 +760,17 @@ pub fn drive_registry_mutex() -> &'static std::sync::Mutex<()> {
     CELL.get_or_init(|| std::sync::Mutex::new(()))
 }
 
-pub fn with_registry_lock<T1, R>(f: T1) -> R {
+pub fn with_registry_lock<F: FnOnce() -> R + Drop, R: Drop>(f: F) -> R {
     let _guard_drive_registry_mutex = drive_registry_mutex().lock();
-    { let __protect_result = (f)(); ((|| drop(_guard_drive_registry_mutex);))(); __protect_result }
+    { let __protect_result = (f)(); drop(_guard_drive_registry_mutex); __protect_result }
 }
 
 pub fn drive_running(session_id: String) -> bool {
-    with_registry_lock((|| hashtbl_mem(&drive_registry().lock(), &session_id)))
+    with_registry_lock((|| hashtbl_mem(&*drive_registry().lock(), &session_id)))
 }
 
 pub fn drive_running_ids() -> Vec<String> {
-    with_registry_lock((|| hashtbl_fold((|id, _, acc| list_cons(id, acc)), &drive_registry(), Vec::new())))
+    with_registry_lock((|| hashtbl_fold((|id, _, acc| list_cons(id, acc)), &*drive_registry().lock(), Vec::new())))
 }
 
 // The original's execution.isActive(sessionID) for the viewed
@@ -775,8 +780,8 @@ pub fn drive_running_ids() -> Vec<String> {
 // BusyError, and session.undo interrupts + waits before staging,
 // whoever owns the turn.
 pub fn session_execution_active(state: State) -> bool {
-    let mut session_id = crate::session::id((tui(state)).session);
-    (((is_running(state) || drive_running(session_id)) || crate::session_execution::is_active(session_id)) || crate::session_claim::foreign_active(session_id))
+    let mut session_id = crate::session::id(&(tui(state.clone())).session);
+    (((is_running(state) || drive_running(session_id.clone())) || crate::session_execution::is_active(&session_id)) || crate::session_claim::foreign_active(session_id.clone()))
 }
 
 // A drain this process owns outside the TUI live fold (a
@@ -786,8 +791,8 @@ pub fn session_execution_active(state: State) -> bool {
 // "stream ended without a finish event". Foreign-terminal
 // ownership keeps its own queue-and-wait path in drive_impl.
 pub fn session_drain_active(state: State) -> bool {
-    let mut session_id = crate::session::id((tui(state)).session);
-    ((is_running(state) || drive_running(session_id)) || crate::session_execution::is_active(session_id))
+    let mut session_id = crate::session::id(&(tui(state.clone())).session);
+    ((is_running(state) || drive_running(session_id.clone())) || crate::session_execution::is_active(&session_id))
 }
 
 // component/session-tabs.tsx detail(): sessionTabDetail of
@@ -802,12 +807,12 @@ pub fn tab_detail_cache() -> &'static std::sync::Mutex<Vec<(String, String, f64,
     CELL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-pub fn tab_detail_of(state: State, tab: crate::tui_sidebar::Tab) -> Option<String> {
+pub fn tab_detail_of(state: State, tab: crate::tui_sidebar::Tab) -> String {
     if ((tab.detail != "".to_string()) || tab.draft) {
         tab.detail
     } else {
-        let mut session = (tui(state)).session;
-        let mut entry = list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == tab.session_id)), state.sessions);
+        let mut session = (tui(state.clone())).session;
+        let mut entry = list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == tab.session_id)), state.sessions.clone());
         let (directory, project_id, subpath) = match entry {
             Some(entry) => (entry.directory, entry.project_id, entry.subpath),
             None => {
@@ -826,34 +831,34 @@ pub fn tab_detail_of(state: State, tab: crate::tui_sidebar::Tab) -> Option<Strin
             match list_find_opt({ |__arg0| {
                 let (cached_key, _, at, _) = __arg0;;
                 ((cached_key == key) && ((now - at) < 5.0))
-            } }, tab_detail_cache().lock().clone()) {
+            } }, (*tab_detail_cache().lock()).clone()) {
                 Some((_, _, _, detail)) => detail,
                 None => {
                     let mut root = match subpath {
                         Some(subpath) if (subpath != "".to_string()) => {
                             let mut depth = list_length((list_filter((|part| ((part != "".to_string()) && (part != ".".to_string()))), (str_split_on_char(b'/', &subpath)))));
-                            fn up<R>(n: i64, path: String) -> R {
-                                if (n <= 0) { path } else { up(((n - 1)), (filename_dirname(&path))) }
+                            fn up_path(n: i64, path: String) -> String {
+                                if (n <= 0) { path } else { up_path(((n - 1)), (filename_dirname(&path))) }
                             }
-                            up(depth, directory)
+                            up_path(depth, directory.clone())
                         },
                         _ => directory,
                     };
-                    let mut project = list_find_opt((|project: crate::tui_screens::OpenProject| (project.project_id == Some(project_id))), state.screens.open_projects);
+                    let mut project = list_find_opt((|project: crate::tui_screens::OpenProject| (project.project_id == Some(project_id.clone()))), state.screens.open_projects.clone());
                     let mut canonical = match project {
-                        Some(project) => project.canonical,
+                        Some(ref project) => project.canonical.clone(),
                         None => root,
                     };
                     let mut project_name = if (canonical == "/".to_string()) {
                         filename_basename(&directory)
                     } else {
                         match project {
-                            Some { name: Some(name), .. } if (name != "".to_string()) => name,
+                            Some(crate::tui_screens::OpenProject { name: Some(name), .. }) if (name != "".to_string()) => name,
                             _ => filename_basename(&canonical),
                         }
                     };
                     let mut worktree = (root != canonical);
-                    let mut current_branch = if worktree { crate::tui::git_branch(root) } else { None };
+                    let mut current_branch = if worktree { crate::tui::git_branch(&root) } else { None };
                     let mut default_branch = if !(worktree) {
                         None
                     } else {
@@ -881,7 +886,7 @@ match (|| -> Result<_, String> { Ok({ let mut ic = std::fs::File::open(&path).ex
                             None => None,
                             Some(gitdir) => {
                                 let mut common = match read((filename_concat(&gitdir, &"commondir".to_string()))) {
-                                    Some(rel) if ((rel != "".to_string()) && ((rel)[(0) as usize] != b'/')) => filename_concat(&gitdir, &rel),
+                                    Some(rel) if ((rel != "".to_string()) && (rel.as_bytes()[0] != b'/')) => filename_concat(&gitdir, &rel),
                                     Some(abs) => abs,
                                     None => gitdir,
                                 };
@@ -900,10 +905,10 @@ match (|| -> Result<_, String> { Ok({ let mut ic = std::fs::File::open(&path).ex
                         }
                     };
                     let mut detail = crate::tui_sidebar::tab_detail(project_name, current_branch, default_branch, worktree);
-                    *tab_detail_cache().lock() = list_cons((key, directory, now, detail), list_filter({ |__arg0| {
+                    *tab_detail_cache().lock() = list_cons((key.clone(), directory, now, detail.clone()), list_filter({ |__arg0| {
                         let (cached_key, _, _, _) = __arg0;;
                         (cached_key != key)
-                    } }, tab_detail_cache().lock().clone()));
+                    } }, (*tab_detail_cache().lock()).clone()));
                     detail
                 },
             }

@@ -2,580 +2,648 @@
 // part 06 of runner_provider
 use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p07::*, p08::*, p09::*};
 
-pub fn resolve<T0>(config: T0, request: crate::session_runner::Request) {
-  match select_model config request {
-  Err _ as error => error,
-  Ok((snapshot, model, variant_id)) => (
-      match resolve_variant model variant_id {
-      Err _ as error => error,
-      Ok(variant) => (
-          let package = package_of snapshot model ;
-          match package {
-          None =>
-              Err
-                (no_route
-                   (crate::printf::sprintf("Unsupported package for {}/{}: {}")
-                      model.provider_id model.id "unknown")),
-          Some(package) => (
-              match route_of_package package {
-              None =>
-                  Err
-                    (no_route
-                       (crate::printf::sprintf("Unsupported package for {}/{}: {}")
-                          model.provider_id model.id package)),
-              Some(route) =>
-                  let settings =
-                    merge_json_options
-                      [
-                        snapshot.provider.settings,
-                        model.settings,
-                        crate::option::bind(variant, (|v| v.settings)),
-                        Some(request.agent.request.settings),
-                      ]
-                  ;
-                  let base_url =
-                    match route {
-                    Claude_agent => Ok "",
-                    Alibaba_chat | Alibaba_messages => (
-                        // providers/alibaba.ts placement: an explicit
-// baseURL replaces every API base; otherwise
-// region (+ workspaceID) selects the host.
-                        match
-                          crate::provider_alibaba::resolve_placement
-                            /*RT-TODO opt-label*/ region: (json_string_field "region" settings)
-                            /*RT-TODO opt-label*/ workspace_id: 
-                              (json_string_field "workspaceID" settings)
-                            /*RT-TODO opt-label*/ base_url: (json_string_field "baseURL" settings)
-                            ()
-                        /*RT-TODO with*/
-                        Ok(placement) =>
-                            Ok
-                              (crate::provider_alibaba::base_url_of(placement)
-                                 (route_api_name route))
-                        Err(error) => Err(no_route error.message)),
-                    _ => (
-                        match
-                          first_some
-                            [
-                              json_string_field "baseURL" settings,
-                              default_base_url route package
-                                model.provider_id,
-                            ]
-                        /*RT-TODO with*/
-                        Some(base) => Ok(base)
-                        None =>
-                            Err
-                              (no_route
-                                 (crate::printf::sprintf
-                                    "Cannot initialize {}/{}: baseURL is \
-                                     required"
-                                    model.provider_id model.id))),
-                    }
-                  ;
-                  (match base_url {
-                   Err _ as error => error,
-                   Ok(base_url) => (
-                       match
-                         substitute_variables config
-                           , model.provider_id , model.id
-                           settings base_url
-                       /*RT-TODO with*/
-                       Err _ as error => error
-                       Ok(base_url) => (
-                           let base_url =
-                             // Credential-aware provider transforms:
-// Codex legacy reroutes api.openai.com
-// to the ChatGPT backend; token-sharing
-// pins the resource; Copilot uses the
-// account endpoint from metadata.
-                             match model.provider_id {
-                             "openai" => (
-                                 match openai_oauth_method config {
-                                 | Some
-                                     ( ("chatgpt-browser"
-                                       | "chatgpt-headless"),
-                                       _ )
-                                   if /*RT-TODO guard*/ is_opencode_host base_url
-                                        || crate::string::lowercase_ascii
-                                             (crate::string::trim(base_url))
-                                           = "https://api.openai.com"
-                                        || crate::string::lowercase_ascii
-                                             (crate::string::trim(base_url))
-                                           = "https://api.openai.com/v1" ->
-                                     "https://chatgpt.com/backend-api/codex"
-                                 Some("chatgpt-token-sharing", _) =>
-                                     "https://api.openai.com/v1",
-                                 _ => base_url),
-                                 },
-                             "github-copilot" => (
-                                 match copilot_metadata config {
-                                 Some(fields) =>
-                                     let field key =
-                                       match crate::list::assoc_opt(key, fields) {
-                                       Some(crate::json::string(value)) =>
-                                           Some(value),
-                                       _ => None,
-                                       }
-                                     ;
-                                     crate::provider_plugins::copilot
-                                     .base_url_of_metadata
-                                       , (field "apiEndpoint")
-                                       , 
-                                         (field "enterpriseUrl"),
-                                 None => base_url),
-                                 },
-                             _ => base_url,
-                             }
-                           ;
-                           let headers =
-                             merge_header_options
-                               [
-                                 snapshot.provider.headers,
-                                 model.headers,
-                                 crate::option::bind(variant, (|v| v.headers)),
-                                 Some(request.agent.request.headers),
-                               ]
-                           ;
-                           let headers =
-                             let add name value headers =
-                               if
-                                 crate::list::exists
-                                   (|(key, _)|
-                                     crate::string::lowercase_ascii(key)
-                                     = crate::string::lowercase_ascii(name))
-                                   headers
-                               { headers
-                               } else { headers /*RT-TODO append*/ + [ (name, value) ]
-                             ;
-                             match model.provider_id {
-                             "google-ai-plan" =>
-                                 // http.request hook: plain harness
-// User-Agent for Google attribution.
-                                 crate::list::filter
-                                   (|(key, _)|
-                                     crate::string::lowercase_ascii(key)
-                                     != "user-agent")
-                                   headers
-                                 /*RT-TODO append*/ + [
-                                     ( "user-agent",
-                                       crate::subscription_models::google_quota
-                                       .user_agent config.app_version ),
-                                   ],
-                             "openai" => (
-                                 match openai_oauth_method config {
-                                 | Some
-                                     ( ("chatgpt-browser"
-                                       | "chatgpt-headless"),
-                                       metadata ) ->
-                                     let headers =
-                                       add "originator" "opencode" headers
-                                     ;
-                                     let headers =
-                                       add "x-codex-beta-features"
-                                         "remote_compaction_v2" headers
-                                     ;
-                                     (match metadata {
-                                      Some(fields) => (
-                                          match
-                                            crate::list::assoc_opt("accountID", fields)
-                                          /*RT-TODO with*/
-                                          | Some(crate::json::string(account_id))
-                                            if /*RT-TODO guard*/ account_id != "" ->
-                                              add "chatgpt-account-id"
-                                                account_id headers
-                                          _ => headers),
-                                      None => headers),
-                                     }
-                                 Some("chatgpt-token-sharing", _) =>
-                                     headers,
-                                 _ => headers),
-                                 },
-                             "github-copilot" =>
-                                 // applyHeaders sets (not adds) the
-// Copilot headers; x-initiator is
-// agent for non-agent interaction
-// kinds, else user unless declared.
-                                 let set name value headers =
-                                   crate::list::filter
-                                     (|(key, _)|
-                                       crate::string::lowercase_ascii(key)
-                                       != crate::string::lowercase_ascii(name))
-                                     headers
-                                   /*RT-TODO append*/ + [ (name, value) ]
-                                 ;
-                                 let headers =
-                                   set "Openai-Intent" "conversation-edits"
-                                     headers
-                                 ;
-                                 let headers =
-                                   set "X-GitHub-Api-Version"
-                                     crate::provider_plugins::copilot::api_version
-                                     headers
-                                 ;
-                                 let interaction =
-                                   crate::provider_plugins::copilot
-                                   .interaction_type
-                                     , config.request_kind
-                                     , 
-                                       (config.parent_session_id != None)
-                                 ;
-                                 let headers =
-                                   if interaction != "conversation-agent"
-                                   { set "x-initiator" "agent" headers
-                                   } else { add "x-initiator" "user" headers
-                                 ;
-                                 let headers =
-                                   add "X-Interaction-Type"
-                                     (crate::provider_plugins::copilot
-                                      .interaction_type
-                                        , config.request_kind
-                                        , 
-                                          (config.parent_session_id != None))
-                                     headers
-                                 ;
-                                 let headers =
-                                   add "X-Interaction-Id" (upstream_session_id config request)
-                                     headers
-                                 ;
-                                 // model.request hook: Auto session
-// token only for the picked model.
-                                 (match
-                                    crate::subscription_models::copilot_auto
-                                    .session_token_header (upstream_session_id config request)
-                                      model.model_id
-                                  /*RT-TODO with*/
-                                  Some((name, value)) =>
-                                      set name value headers
-                                  None => headers),
-                             _ => headers,
-                             }
-                           ;
-                           match identity_apply config snapshot headers {
-                           Err _ as error => error,
-                           Ok((headers, identity_auth)) => (
-                               match
-                                 match identity_auth {
-                                 Some(auth) => Ok(auth),
-                                 None =>
-                                     resolve_auth config snapshot model route
-                                       settings,
-                                 }
-                               /*RT-TODO with*/
-                               Err _ as error => error
-                               Ok((auth, auth_source, credential_id)) =>
-                               let body_overlay =
-                                 merge_json_options
-                                   [
-                                     snapshot.provider.body,
-                                     model.body,
-                                     crate::option::bind(variant, (|v| v.body)),
-                                     Some(request.agent.request.body),
-                                   ]
-                               ;
-                               Ok
-                                 {
-                                   snapshot;
-                                   model;
-                                   variant;
-                                   package;
-                                   route;
-                                   base_url;
-                                   url: 
-                                     (let url =
-                                       join_url
-                                         , snapshot.provider.id
-                                         route base_url
-                                     ;
-                                     // providers/azure.ts: chat query
-// is api-version (default v1)
-// under queryParams; a proxy
-// baseURL takes queryParams
-// alone.
-                                     if
-                                       snapshot.provider.id = "azure"
-                                       && route = Openai_chat
-                                     {
-                                       let params =
-                                         match json_field "queryParams" settings {
-                                         Some(crate::json::object(fields)) =>
-                                             crate::list::filter_map
-                                               (match arg0 {
-                                                 name, crate::json::string(value) =>
-                                                     Some((name, value)),
-                                                 _ => None),
-                                               }
-                                               fields,
-                                         _ => Vec::new(),
-                                         }
-                                       ;
-                                       let proxy =
-                                         let lower =
-                                           crate::string::lowercase_ascii(base_url)
-                                         ;
-                                         !(let needle =
-                                              ".openai.azure.com"
-                                            ;
-                                            let /*RT-TODO rec*/ go i =
-                                              i + crate::string::length(needle)
-                                              <= crate::string::length(lower)
-                                              && (crate::string::sub(lower, i)
-                                                    (crate::string::length(needle))
-                                                  = needle
-                                                 || go (i + 1))
-                                            ;
-                                            go 0)
-                                       ;
-                                       let query =
-                                         (if proxy { Vec::new()
-                                          } else {
-                                            [
-                                              ( "api-version",
-                                                crate::option::value
-                                                  (json_string_field
-                                                     "apiVersion" settings)
-                                                  , "v1" ),
-                                            ])
-                                         |> crate::list::filter((|(name, _)|)
-                                                !(crate::list::mem_assoc(name, params)))
-                                         |> |base| base /*RT-TODO append*/ + params
-                                       ;
-                                       match query {
-                                       Vec::new() => url,
-                                       _ =>
-                                           url
-                                            /*RT-TODO concat*/ +  (if crate::string::contains(url, '?') { "&" } else { "?")
-                                            /*RT-TODO concat*/ +  crate::string::concat("&")
-                                               (crate::list::map
-                                                  (|(name, value)|
-                                                    name  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  value)
-                                                  query),
-                                       }
-                                     } else { url);
-                                   auth;
-                                   auth_source;
-                                   credential_id;
-                                   settings;
-                                   headers;
-                                   body_overlay;
-                                   timeouts: 
-                                     timeouts_of config settings model;
-                                 })))))))
 
-// ---------- history lowering ----------
-                           }
-                  },
-              },
-          },
-      },
-}}
-
-
-}}}}} // RT-TODO: brace balance, missing close(s) before next item
-pub fn text_of_tool_content<T0>(content: T0) {
-  crate::list::filter_map
-    (match arg0 {
-      crate::message::tool_text { text } => Some(text),
-      crate::message::tool_file { uri, mime, name } =>
-          Some
-            (crate::printf::sprintf("[file {} {} {}]")
-               (crate::option::value(name) , "")
-               mime uri)),
+pub fn resolve(
+  config: &Config,
+  request: &crate::session_runner::Request,
+) -> Result<Resolved, crate::session_runner::ProviderError> {
+  let (snapshot, model, variant_id) = select_model(config, request)?;
+  let variant = resolve_variant(&model, &variant_id)?;
+  let package = match package_of(&snapshot, &model) {
+    None => {
+      return Err(no_route(format!(
+        "Unsupported package for {}/{}: {}",
+        model.provider_id, model.id, "unknown"
+      )));
     }
-    content
-  |> crate::string::concat("\n")
+    Some(package) => package,
+  };
+  let route = match route_of_package(&package) {
+    None => {
+      return Err(no_route(format!(
+        "Unsupported package for {}/{}: {}",
+        model.provider_id, model.id, package
+      )));
+    }
+    Some(route) => route,
+  };
+  let settings = merge_json_options(vec![
+    snapshot.provider.settings.clone(),
+    model.settings.clone(),
+    rt_option_bind(variant.clone(), |v| v.settings),
+    Some(request.agent.request.settings.clone()),
+  ]);
+  let base_url = match route {
+    Route::Claude_agent => Ok(String::new()),
+    Route::Alibaba_chat | Route::Alibaba_messages => {
+      // providers/alibaba.ts placement: an explicit
+      // baseURL replaces every API base; otherwise
+      // region (+ workspaceID) selects the host.
+      match crate::provider_alibaba::resolve_placement(
+        json_string_field("region", &settings),
+        json_string_field("workspaceID", &settings),
+        json_string_field("baseURL", &settings),
+      ) {
+        Ok(placement) => Ok(crate::provider_alibaba::base_url_of(
+          &placement,
+          &route_api_name(&route),
+        )),
+        Err(error) => Err(no_route(error.message)),
+      }
+    }
+    _ => {
+      match first_some(vec![
+        json_string_field("baseURL", &settings),
+        default_base_url(&route, &package, &model.provider_id),
+      ]) {
+        Some(base) => Ok(base),
+        None => Err(no_route(format!(
+          "Cannot initialize {}/{}: baseURL is required",
+          model.provider_id, model.id
+        ))),
+      }
+    }
+  }?;
+  let base_url = substitute_variables(
+    config,
+    &model.provider_id,
+    &model.id,
+    &settings,
+    &base_url,
+  )?;
+  let base_url = {
+    // Credential-aware provider transforms:
+    // Codex legacy reroutes api.openai.com
+    // to the ChatGPT backend; token-sharing
+    // pins the resource; Copilot uses the
+    // account endpoint from metadata.
+    match model.provider_id.as_str() {
+      "openai" => match openai_oauth_method(config) {
+        Some((method, _))
+          if (method == "chatgpt-browser"
+            || method == "chatgpt-headless")
+            && (is_opencode_host(&base_url)
+              || base_url.trim().to_ascii_lowercase()
+                == "https://api.openai.com"
+              || base_url.trim().to_ascii_lowercase()
+                == "https://api.openai.com/v1") =>
+        {
+          "https://chatgpt.com/backend-api/codex".to_string()
+        }
+        Some((method, _)) if method == "chatgpt-token-sharing" => {
+          "https://api.openai.com/v1".to_string()
+        }
+        _ => base_url,
+      },
+      "github-copilot" => match copilot_metadata(config) {
+        Some(fields) => {
+          let field = |key: &str| {
+            match rt_list_assoc_opt(&key.to_string(), &fields) {
+              Some(crate::json::Json::String(value)) => Some(value),
+              _ => None,
+            }
+          };
+          crate::provider_plugins::copilot::base_url_of_metadata(
+            field("apiEndpoint"),
+            field("enterpriseUrl"),
+            &base_url,
+          )
+        }
+        None => base_url,
+      },
+      _ => base_url,
+    }
+  };
+  let headers = merge_header_options(vec![
+    snapshot.provider.headers.clone(),
+    model.headers.clone(),
+    rt_option_bind(variant.clone(), |v| v.headers),
+    Some(request.agent.request.headers.clone()),
+  ]);
+  let headers = {
+    let add = |name: &str,
+               value: String,
+               headers: Vec<(String, String)>| {
+      if rt_list_exists(
+        |(key, _): &(String, String)| {
+          key.to_ascii_lowercase() == name.to_ascii_lowercase()
+        },
+        headers.clone(),
+      ) {
+        headers
+      } else {
+        rt_append(headers, vec![(name.to_string(), value)])
+      }
+    };
+    match model.provider_id.as_str() {
+      "google-ai-plan" => {
+        // http.request hook: plain harness
+        // User-Agent for Google attribution.
+        rt_append(
+          rt_list_filter(
+            |(key, _): &(String, String)| {
+              key.to_ascii_lowercase() != "user-agent"
+            },
+            headers,
+          ),
+          vec![(
+            "user-agent".to_string(),
+            crate::subscription_models::google_quota::user_agent(
+              &config.app_version,
+            ),
+          )],
+        )
+      }
+      "openai" => match openai_oauth_method(config) {
+        Some((method, metadata))
+          if method == "chatgpt-browser"
+            || method == "chatgpt-headless" =>
+        {
+          let headers = add("originator", "opencode".to_string(), headers);
+          let headers = add(
+            "x-codex-beta-features",
+            "remote_compaction_v2".to_string(),
+            headers,
+          );
+          match metadata {
+            Some(fields) => {
+              match rt_list_assoc_opt(
+                &"accountID".to_string(),
+                &fields,
+              ) {
+                Some(crate::json::Json::String(account_id))
+                  if !account_id.is_empty() =>
+                {
+                  add("chatgpt-account-id", account_id, headers)
+                }
+                _ => headers,
+              }
+            }
+            None => headers,
+          }
+        }
+        _ => headers,
+      },
+      "github-copilot" => {
+        // applyHeaders sets (not adds) the
+        // Copilot headers; x-initiator is
+        // agent for non-agent interaction
+        // kinds, else user unless declared.
+        let set = |name: &str,
+                   value: String,
+                   headers: Vec<(String, String)>| {
+          rt_append(
+            rt_list_filter(
+              |(key, _): &(String, String)| {
+                key.to_ascii_lowercase() != name.to_ascii_lowercase()
+              },
+              headers,
+            ),
+            vec![(name.to_string(), value)],
+          )
+        };
+        let headers = set(
+          "Openai-Intent",
+          "conversation-edits".to_string(),
+          headers,
+        );
+        let headers = set(
+          "X-GitHub-Api-Version",
+          crate::provider_plugins::copilot::api_version(),
+          headers,
+        );
+        let interaction =
+          crate::provider_plugins::copilot::interaction_type(
+            &config.request_kind,
+            config.parent_session_id.is_some(),
+          );
+        let headers = if interaction != "conversation-agent" {
+          set("x-initiator", "agent".to_string(), headers)
+        } else {
+          add("x-initiator", "user".to_string(), headers)
+        };
+        let headers = add(
+          "X-Interaction-Type",
+          crate::provider_plugins::copilot::interaction_type(
+            &config.request_kind,
+            config.parent_session_id.is_some(),
+          ),
+          headers,
+        );
+        let headers = add(
+          "X-Interaction-Id",
+          upstream_session_id(config, request),
+          headers,
+        );
+        // model.request hook: Auto session
+        // token only for the picked model.
+        match crate::subscription_models::copilot_auto::session_token_header(
+          &upstream_session_id(config, request),
+          &model.model_id,
+        ) {
+          Some((name, value)) => set(&name, value, headers),
+          None => headers,
+        }
+      }
+      _ => headers,
+    }
+  };
+  let (headers, identity_auth) =
+    identity_apply(config, &snapshot, headers)?;
+  let (auth, auth_source, credential_id) = match identity_auth {
+    Some(auth) => auth,
+    None => resolve_auth(config, &snapshot, &model, &route, &settings)?,
+  };
+  let body_overlay = merge_json_options(vec![
+    snapshot.provider.body.clone(),
+    model.body.clone(),
+    rt_option_bind(variant.clone(), |v| v.body),
+    Some(request.agent.request.body.clone()),
+  ]);
+  let url = {
+    let url = join_url(
+      &Some(snapshot.provider.id.clone()),
+      &route,
+      &base_url,
+    );
+    // providers/azure.ts: chat query
+    // is api-version (default v1)
+    // under queryParams; a proxy
+    // baseURL takes queryParams
+    // alone.
+    if snapshot.provider.id == "azure" && route == Route::Openai_chat {
+      let params = match json_field("queryParams", &settings) {
+        Some(crate::json::Json::Object(fields)) => {
+          rt_list_filter_map(
+            |(name, value)| match value {
+              crate::json::Json::String(value) => Some((name, value)),
+              _ => None,
+            },
+            fields,
+          )
+        }
+        _ => Vec::new(),
+      };
+      let proxy = !base_url
+        .to_ascii_lowercase()
+        .contains(".openai.azure.com");
+      let query = rt_append(
+        rt_list_filter(
+          |(name, _): &(String, String)| {
+            !rt_list_mem_assoc(name, &params)
+          },
+          if proxy {
+            Vec::new()
+          } else {
+            vec![(
+              "api-version".to_string(),
+              rt_option_value(
+                json_string_field("apiVersion", &settings),
+                "v1".to_string(),
+              ),
+            )]
+          },
+        ),
+        params,
+      );
+      if query.is_empty() {
+        url
+      } else {
+        format!(
+          "{}{}{}",
+          url,
+          if url.contains('?') { "&" } else { "?" },
+          rt_list_map(
+            |(name, value)| format!("{}={}", name, value),
+            query,
+          )
+          .join("&")
+        )
+      }
+    } else {
+      url
+    }
+  };
+  let timeouts = timeouts_of(config, &settings, &model);
+  Ok(Resolved {
+    snapshot,
+    model: model.clone(),
+    variant,
+    package,
+    route,
+    base_url,
+    url,
+    auth,
+    auth_source,
+    credential_id,
+    settings,
+    headers,
+    body_overlay,
+    timeouts,
+  })
 }
 
+// ---------- history lowering ----------
 
-pub fn tool_input_of_state<T0>(arg0: T0) { match arg0 {
-  crate::message::streaming { input } => (
-      match crate::json::parse(input) {
-      Ok(json) => message_json_of_json json,
-      Err(_) => crate::message::string(input)),
+pub fn text_of_tool_content(
+  content: Vec<crate::message::ToolContent>,
+) -> String {
+  rt_list_filter_map(
+    |item: crate::message::ToolContent| match item {
+      crate::message::ToolContent::ToolText { text } => Some(text),
+      crate::message::ToolContent::ToolFile { uri, mime, name } => {
+        Some(format!(
+          "[file {} {} {}]",
+          rt_option_value(name, String::new()),
+          mime,
+          uri
+        ))
       }
-  | crate::message::running { input, _ }
-  | crate::message::completed { input, _ },
-  crate::message::error { input, _ } =>
-      crate::message::object(input)
+    },
+    content,
+  )
+  .join("\n")
+}
+
+pub fn tool_input_of_state(
+  state: crate::message::ToolState,
+) -> crate::message::Json {
+  match state {
+    crate::message::ToolState::Streaming { input } => {
+      match crate::json::parse(&input) {
+        Ok(json) => message_json_of_json(json),
+        Err(_) => rt_msg_string(input),
+      }
+    }
+    crate::message::ToolState::Running { input, .. }
+    | crate::message::ToolState::Completed { input, .. }
+    | crate::message::ToolState::Error { input, .. } => {
+      rt_msg_object(input)
+    }
+  }
+}
 
 // Tool result: text form plus canonical parts when the content
 // carries media files (toolFileMedia lowering).
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn tool_parts_of_content<T0>(content: T0) {
-  if
-    crate::list::exists
-      (match /*RT-TODO function*/ crate::message::tool_file(_) -> true | _ -> false)
-      content
-  { Some(crate::media_lowering::tool_content_parts(content))
-  } else { None
+pub fn tool_parts_of_content(
+  content: Vec<crate::message::ToolContent>,
+) -> Option<Vec<crate::ai_core::content_part::ContentPart>> {
+  if rt_list_exists(
+    |item: &crate::message::ToolContent| {
+      matches!(item, crate::message::ToolContent::ToolFile { .. })
+    },
+    content.clone(),
+  ) {
+    Some(crate::media_lowering::tool_content_parts(&content))
+  } else {
+    None
+  }
+}
 
 // History lowering backfill: an unsettled call in settled
 // history (interrupted before failUnsettledTools landed, or
 // imported) still needs a tool output, or the provider rejects
 // the request ("No tool output found for function call ...").
 // Async-enabled routes keep a still-running call resultless.
-}
-
-
-}
-pub fn tool_result_of_content<T0>(arg0: T0 /*RT-TODO pattern ?(async_enabled = false)*/) {
- match arg0 {
-  | crate::message::tool
-      {
-        id;
-        state:  crate::message::completed { content, _ };
-        _;
-      } ->
-      Some((id, text_of_tool_content content, false, tool_parts_of_content content))
-  | crate::message::tool
-      {
-        id;
-        state:  crate::message::error { error, content, _ };
-        _;
-      } ->
-      let text =
-        match content {
-        Some(content) if content != Vec::new() => text_of_tool_content content,
-        _ => error.message,
+pub fn tool_result_of_content(
+  async_enabled: bool,
+  part: crate::message::AssistantContent,
+) -> Option<(
+  String,
+  String,
+  bool,
+  Option<Vec<crate::ai_core::content_part::ContentPart>>,
+)> {
+  match part {
+    crate::message::AssistantContent::Tool {
+      id,
+      state:
+        crate::message::ToolState::Completed { content, .. },
+      ..
+    } => Some((
+      id,
+      text_of_tool_content(content.clone()),
+      false,
+      tool_parts_of_content(content),
+    )),
+    crate::message::AssistantContent::Tool {
+      id,
+      state:
+        crate::message::ToolState::Error {
+          error, content, ..
+        },
+      ..
+    } => {
+      let text = match &content {
+        Some(content) if !content.is_empty() => {
+          text_of_tool_content(content.clone())
         }
-      ;
-      let parts =
-        match content {
-        Some(content) => tool_parts_of_content content,
+        _ => error.message.clone(),
+      };
+      let parts = match content {
+        Some(content) => tool_parts_of_content(content),
         None => None,
-        }
-      ;
+      };
       Some((id, text, true, parts))
-  | crate::message::tool
+    }
+    crate::message::AssistantContent::Tool {
+      id,
+      executed,
+      state:
+        crate::message::ToolState::Streaming { .. }
+        | crate::message::ToolState::Running { .. },
+      ..
+    } if !async_enabled && executed != Some(true) => Some((
+      id,
+      "Tool execution interrupted".to_string(),
+      true,
+      None,
+    )),
+    _ => None,
+  }
+}
+
+pub fn assistant_parts(
+  async_enabled: bool,
+  content: Vec<crate::message::AssistantContent>,
+) -> (
+  String,
+  Option<String>,
+  Option<String>,
+  Vec<crate::provider_openai::ToolCall>,
+  Vec<(
+    String,
+    String,
+    bool,
+    Option<Vec<crate::ai_core::content_part::ContentPart>>,
+  )>,
+) {
+  let text = rt_list_filter_map(
+    |part: crate::message::AssistantContent| match part {
+      crate::message::AssistantContent::Text { text, .. } => Some(text),
+      _ => None,
+    },
+    content.clone(),
+  )
+  .join("");
+  let reasoning = rt_list_filter_map(
+    |part: crate::message::AssistantContent| match part {
+      crate::message::AssistantContent::Reasoning { text, .. }
+        if !text.is_empty() =>
       {
-        id;
-        executed;
-        state:  crate::message::streaming(_) | crate::message::running(_);
-        _;
+        Some(text)
       }
-    if /*RT-TODO guard*/ (!async_enabled) && executed != Some true ->
-      Some(id, "Tool execution interrupted", true, None)
-  _ => None,
-}}
-
-
-pub fn assistant_parts<T0, T1>(arg0: T0 /*RT-TODO pattern ?(async_enabled = false)*/, content: T1) {
-  let text =
-    crate::list::filter_map
-      (match /*RT-TODO function*/ crate::message::text { text, _ } -> Some text | _ -> None)
-      content
-    |> crate::string::concat("")
-  ;
-  let reasoning =
-    crate::list::filter_map
-      (match arg0 {
-        crate::message::reasoning { text, _ } if text != "" => Some(text),
-        _ => None),
+      _ => None,
+    },
+    content.clone(),
+  )
+  .join("");
+  let signature = rt_list_find_map(
+    |part: crate::message::AssistantContent| match part {
+      crate::message::AssistantContent::Reasoning {
+        native: Some(native),
+        ..
+      } => match rt_list_assoc_opt(&"signature".to_string(), &native) {
+        Some(crate::message::Json::String(signature)) => {
+          Some(signature)
+        }
+        _ => None,
+      },
+      _ => None,
+    },
+    content.clone(),
+  );
+  let calls = rt_list_filter_map(
+    |part: crate::message::AssistantContent| match part {
+      crate::message::AssistantContent::Tool {
+        id,
+        name,
+        executed,
+        native,
+        state,
+        ..
+      } if executed != Some(true) => {
+        Some(crate::provider_openai::ToolCall {
+          id,
+          name,
+          input: tool_input_of_state(state),
+          native,
+        })
       }
-      content
-    |> crate::string::concat("")
-  ;
-  let signature =
-    crate::list::find_map
-      (match arg0 {
-        crate::message::reasoning { native:  Some(native), _ } => (
-            match crate::list::assoc_opt("signature", native) {
-            Some(crate::message::string(signature)) => Some(signature),
-            _ => None),
-            }
-        _ => None),
-      }
-      content
-  ;
-  let calls =
-    crate::list::filter_map
-      (match arg0 {
-        | crate::message::tool { id, name, executed, native, state, _ }
-          if /*RT-TODO guard*/ executed != Some true ->
-            Some
-              {
-                crate::provider_openai::id = id;
-                name;
-                input:  tool_input_of_state state;
-                native;
-              }
-        _ => None),
-      }
-      content
-  ;
-  let results =
-    crate::list::filter_map((tool_result_of_content async_enabled), content)
-  ;
-  (text, (if reasoning = "" { None } else { Some(reasoning)), signature, calls, results)
+      _ => None,
+    },
+    content.clone(),
+  );
+  let results = rt_list_filter_map(
+    |part| tool_result_of_content(async_enabled, part),
+    content,
+  );
+  (
+    text,
+    if reasoning.is_empty() {
+      None
+    } else {
+      Some(reasoning)
+    },
+    signature,
+    calls,
+    results,
+  )
+}
 
 // Canonical compaction parts in an assistant message (native
 // window replay). Responses/Anthropic lower them; other
 // protocols reject them as unsupported assistant content.
+pub fn compaction_parts(
+  content: Vec<crate::message::AssistantContent>,
+) -> Vec<(String, Option<String>, Option<String>, Option<String>)> {
+  rt_list_filter_map(
+    |part: crate::message::AssistantContent| match part {
+      crate::message::AssistantContent::Compaction_part {
+        provider,
+        id,
+        encrypted,
+        text,
+      } => Some((provider, id, encrypted, text)),
+      _ => None,
+    },
+    content,
+  )
 }
 
-
-}
-pub fn compaction_parts<T0>(content: T0) {
-  crate::list::filter_map
-    (match arg0 {
-      crate::message::compaction_part { provider, id, encrypted, text } =>
-          Some((provider, id, encrypted, text)),
-      _ => None),
-    }
-    content
-}
-
-
-pub fn reject_compaction<T0, T1>(route: T0, content: T1) {
-  if compaction_parts content != Vec::new() {
-    panic!
-      (crate::printf::sprintf
-         "{} assistant messages only support text, reasoning, and \
-          tool-call content for now"
-         route)
+pub fn reject_compaction(
+  route: &str,
+  content: Vec<crate::message::AssistantContent>,
+) {
+  if !compaction_parts(content).is_empty() {
+    panic!(
+      "{} assistant messages only support text, reasoning, and tool-call content for now",
+      route
+    );
+  }
 }
 
-
-}
-pub fn user_text(message: crate::message::Message) {
+pub fn user_text(message: &crate::message::Message) -> String {
   match message {
-  crate::message::user { text, skills, _ } =>
-      let skill_text =
-        crate::option::value(skills) , Vec::new()
-        |> crate::list::filter_map((match arg0 {)
-             crate::message::object(fields) => (
-                 match crate::list::assoc_opt("text", fields) {
-                 Some(crate::message::string(text)) => Some(text),
-                 _ => None),
-                 }
-             _ => None),
-        }
-      ;
-      crate::string::concat("\n\n", (skill_text /*RT-TODO append*/ + if text = "" { Vec::new() } else { [ text ])),
-  _ => ""
+    crate::message::Message::User { text, skills, .. } => {
+      let skill_text = rt_list_filter_map(
+        |json: crate::message::Json| match json {
+          crate::message::Json::Object(fields) => {
+            match rt_list_assoc_opt(&"text".to_string(), &fields) {
+              Some(crate::message::Json::String(text)) => Some(text),
+              _ => None,
+            }
+          }
+          _ => None,
+        },
+        skills.clone().unwrap_or_default(),
+      );
+      rt_append(
+        skill_text,
+        if text.is_empty() {
+          Vec::new()
+        } else {
+          vec![text.clone()]
+        },
+      )
+      .join("\n\n")
+    }
+    _ => String::new(),
+  }
+}
 
 // userContent parts: prompt text (with skills) then attachment
 // content; [None] when there is nothing beyond plain text.
-}}
-
-
-}
-pub fn user_parts<T0>(paths: T0, message: crate::message::Message) {
+pub fn user_parts(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  message: &crate::message::Message,
+) -> Option<Vec<crate::ai_core::content_part::ContentPart>> {
   match message {
-  crate::message::user { files, _ } =>
-      let attachments =
-        crate::media_lowering::user_attachment_content ?paths
-          (crate::media_lowering::attachments_of_files ?paths files)
-      ;
-      if attachments == Vec::new() { None
+    crate::message::Message::User { files, .. } => {
+      let attachments = crate::media_lowering::user_attachment_content(
+        paths.clone(),
+        crate::media_lowering::attachments_of_files(
+          paths,
+          files.clone(),
+        ),
+      );
+      if attachments.is_empty() {
+        None
       } else {
-        let text = user_text message ;
-        Some
-          ((if text = "" { Vec::new() } else { [ crate::ai_core::content_part::text(text) ])
-           /*RT-TODO append*/ + attachments),
-  _ => None
+        let text = user_text(message);
+        Some(rt_append(
+          if text.is_empty() {
+            Vec::new()
+          } else {
+            vec![crate::ai_core::content_part::ContentPart::Text(text)]
+          },
+          attachments,
+        ))
+      }
+    }
+    _ => None,
+  }
+}
 
 // Async-tool history (async-tools.ts applyAsyncTools): where the
 // route does not lower async tools, a running call whose final
@@ -583,304 +651,290 @@ pub fn user_parts<T0>(paths: T0, message: crate::message::Message) {
 // running tool part is dropped, the final call+result remain.
 // A still-running call keeps its part (lowering emits the call
 // with no result, as before).
-}}
-
-
-}}
-pub fn async_running_ids<T0>(history: T0) {
-  crate::list::concat_map
-    (match arg0 {
-      crate::message::assistant { content, _ } =>
-          crate::list::filter_map
-            (match arg0 {
-              crate::message::tool { id, state:  crate::message::running(_), _ } => Some(id),
-              _ => None),
-            }
-            content,
-      _ => Vec::new()),
-    }
-    history
+pub fn async_running_ids(
+  history: Vec<crate::message::Message>,
+) -> Vec<String> {
+  rt_list_concat_map(
+    |message: crate::message::Message| match message {
+      crate::message::Message::Assistant { content, .. } => {
+        rt_list_filter_map(
+          |part: crate::message::AssistantContent| match part {
+            crate::message::AssistantContent::Tool {
+              id,
+              state: crate::message::ToolState::Running { .. },
+              ..
+            } => Some(id),
+            _ => None,
+          },
+          content,
+        )
+      }
+      _ => Vec::new(),
+    },
+    history,
+  )
 }
 
-
-pub fn fold_async_history<T0>(history: T0) {
-  let final_ids =
-    crate::list::concat_map
-      (match arg0 {
-        crate::message::assistant { content, _ } =>
-            crate::list::filter_map
-              (match arg0 {
-                | crate::message::tool
-                    { id, state:  (crate::message::completed(_) | crate::message::error(_)), _ } ->
-                    Some(id)
-                _ => None),
-              }
-              content,
-        _ => Vec::new()),
+pub fn fold_async_history(
+  history: Vec<crate::message::Message>,
+) -> Vec<crate::message::Message> {
+  let final_ids = rt_list_concat_map(
+    |message: crate::message::Message| match message {
+      crate::message::Message::Assistant { content, .. } => {
+        rt_list_filter_map(
+          |part: crate::message::AssistantContent| match part {
+            crate::message::AssistantContent::Tool {
+              id,
+              state:
+                crate::message::ToolState::Completed { .. }
+                | crate::message::ToolState::Error { .. },
+              ..
+            } => Some(id),
+            _ => None,
+          },
+          content,
+        )
       }
-      history
-  ;
-  let running = async_running_ids history ;
-  let folded_ids = crate::list::filter((|id| crate::list::mem(id, final_ids)), running) ;
-  if folded_ids == Vec::new() { history
+      _ => Vec::new(),
+    },
+    history.clone(),
+  );
+  let running = async_running_ids(history.clone());
+  let folded_ids = rt_list_filter(
+    |id: &String| final_ids.contains(id),
+    running,
+  );
+  if folded_ids.is_empty() {
+    history
   } else {
-    crate::list::map
-      (match arg0 {
-        crate::message::assistant(({ content, _ } as message)) =>
-            crate::message::assistant
-              {
-                message /*RT-TODO with*/
-                content: 
-                  crate::list::filter
-                    (match arg0 {
-                      | crate::message::tool
-                          { id, state:  crate::message::running(_), _ } ->
-                          !(crate::list::mem(id, folded_ids))
-                      _ => true),
-                    }
-                    content;
-              }
-        message: > message),
-      }
-      history
+    rt_list_map(
+      |message: crate::message::Message| match message {
+        crate::message::Message::Assistant {
+          base,
+          agent,
+          model,
+          credentialID,
+          content,
+          snapshot,
+          finish,
+          rawFinish,
+          native,
+          cost,
+          tokens,
+          error,
+          retry,
+          time_first_token,
+          time_streamed,
+          time_completed,
+        } => crate::message::Message::Assistant {
+          base,
+          agent,
+          model,
+          credentialID,
+          content: rt_list_filter(
+            |part: &crate::message::AssistantContent| match part {
+              crate::message::AssistantContent::Tool {
+                id,
+                state: crate::message::ToolState::Running { .. },
+                ..
+              } => !folded_ids.contains(id),
+              _ => true,
+            },
+            content,
+          ),
+          snapshot,
+          finish,
+          rawFinish,
+          native,
+          cost,
+          tokens,
+          error,
+          retry,
+          time_first_token,
+          time_streamed,
+          time_completed,
+        },
+        message => message,
+      },
+      history,
+    )
+  }
+}
 
 // Responses body async marking for an async-enabled route:
 // tool.async declarations from the request tools plus the
 // settings.asyncTools channel.
-}
-
-
-}
-pub fn mark_async_responses_body<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(tools = [])*/, settings: T1, history: T2, body: T3) {
-  let declared =
-    crate::list::filter_map
-      (|tool, :, crate::provider_openai::tool|
-        if tool.async_ == Some true { Some tool.name } else { None)
-      tools
-  ;
-  let async_names =
-    declared /*RT-TODO append*/ + crate::ai_async_tools::async_tool_names_of_settings(settings)
-  ;
-  let running_ids = async_running_ids history ;
-  if async_names == Vec::new() && running_ids == Vec::new() { body
+pub fn mark_async_responses_body(
+  tools: Vec<crate::provider_openai::Tool>,
+  settings: &Option<crate::json::Json>,
+  history: Vec<crate::message::Message>,
+  body: crate::message::Json,
+) -> crate::message::Json {
+  let declared = rt_list_filter_map(
+    |tool: crate::provider_openai::Tool| {
+      if tool.async_ == Some(true) {
+        Some(tool.name)
+      } else {
+        None
+      }
+    },
+    tools,
+  );
+  let async_names = rt_append(
+    declared,
+    crate::ai_async_tools::async_tool_names_of_settings(
+      settings.as_ref(),
+    ),
+  );
+  let running_ids = async_running_ids(history);
+  if async_names.is_empty() && running_ids.is_empty() {
+    body
   } else {
-    message_json_of_json
-      (crate::ai_async_tools::mark_responses_body(async_names, running_ids)
-         (json_of_message_json body))
+    message_json_of_json(crate::ai_async_tools::mark_responses_body(
+      &async_names,
+      &running_ids,
+      json_of_message_json(body),
+    ))
+  }
+}
 
 // Detailed tool results for the native adapters (name/executed
 // matter there) and hosted-item replay.
-}
-
-
-}}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ToolResultDetail {
-    pub id: String,
-    pub name: String,
-    pub executed: bool,
-    pub native: Vec<(String, Option<crate::message::Json>)>,
-    pub text: String,
-    pub is_error: bool,
-    pub content: Vec<crate::message::ToolContent>,
+  pub id: String,
+  pub name: String,
+  pub executed: bool,
+  pub native: Option<Vec<(String, crate::message::Json)>>,
+  pub text: String,
+  pub is_error: bool,
+  pub content: Vec<crate::message::ToolContent>,
 }
 
-
-pub fn tool_result_details<T0>(content: T0) {
-  crate::list::filter_map
-    (match arg0 {
-      crate::message::tool { id, name, executed, native, state, _ } => (
-          match state {
-          crate::message::completed { content, _ } =>
-              Some
-                {
-                  id;
-                  name;
-                  executed:  executed = Some(true);
-                  native;
-                  text:  text_of_tool_content content;
-                  is_error:  false;
-                  content;
-                },
-          crate::message::error { error, content, _ } =>
-              let content = crate::option::value(content) , Vec::new() ;
-              Some
-                {
-                  id;
-                  name;
-                  executed:  executed = Some(true);
-                  native;
-                  text: 
-                    (if content != Vec::new() { text_of_tool_content content
-                     } else { error.message);
-                  is_error:  true;
-                  content;
-                },
-          _ => None),
-          }
-      _ => None),
-    }
-    content
+pub fn tool_result_details(
+  content: Vec<crate::message::AssistantContent>,
+) -> Vec<ToolResultDetail> {
+  rt_list_filter_map(
+    |part: crate::message::AssistantContent| match part {
+      crate::message::AssistantContent::Tool {
+        id,
+        name,
+        executed,
+        native,
+        state,
+        ..
+      } => match state {
+        crate::message::ToolState::Completed { content, .. } => {
+          Some(ToolResultDetail {
+            id,
+            name,
+            executed: executed == Some(true),
+            native,
+            text: text_of_tool_content(content.clone()),
+            is_error: false,
+            content,
+          })
+        }
+        crate::message::ToolState::Error {
+          error, content, ..
+        } => {
+          let content = content.unwrap_or_default();
+          Some(ToolResultDetail {
+            id,
+            name,
+            executed: executed == Some(true),
+            native,
+            text: if !content.is_empty() {
+              text_of_tool_content(content.clone())
+            } else {
+              error.message
+            },
+            is_error: true,
+            content,
+          })
+        }
+        _ => None,
+      },
+      _ => None,
+    },
+    content,
+  )
+}
 
 // Hosted Responses items to replay verbatim: a provider-executed
 // result stored as JSON text under the $opencodeJsonResult marker
 // whose item id matches the native itemId (to-llm-message.ts).
-}
-
-
-}
-pub fn hosted_items_of_content<T0>(content: T0) {
-  tool_result_details content
-  |> crate::list::filter_map((|result|)
-      if !result.executed { None
-      } else {
-        let native = crate::option::value(result.native) , Vec::new() ;
-        let marker =
-          crate::list::assoc_opt("$opencodeJsonResult", native)
-          = Some(crate::message::bool(true))
-        ;
-        let item_id =
-          match crate::list::assoc_opt("itemId", native) {
-          Some(crate::message::string(id)) => Some(id),
-          _ => (
-              crate::list::find_map
-                (match arg0 {
-                  _, crate::message::object(fields) => (
-                      match crate::list::assoc_opt("itemId", fields) {
-                      Some(crate::message::string(id)) => Some(id),
-                      _ => None),
-                      }
-                  _ => None),
-                }
-                native),
-          }
-        ;
-        match (marker, result.content) {
-        true, [ crate::message::tool_text { text } ] => (
-            match crate::json::parse(text) {
-            Ok(json) =>
-                let item = message_json_of_json json ;
-                let id =
-                  match item {
-                  crate::message::object(fields) => (
-                      match crate::list::assoc_opt("id", fields) {
-                      Some(crate::message::string(id)) => Some(id),
-                      _ => None),
-                      },
-                  _ => None,
-                  }
-                ;
-                if id != None && id == item_id { Some(item)
-                } else { None,
-            Err(_) => None),
-            },
-        _ => None),
-}}
-
-
-}}
-pub fn hosted_items(request: crate::session_runner::Request) {
-  crate::list::concat_map
-    (match arg0 {
-      crate::message::assistant { content, _ } => hosted_items_of_content content,
-      _ => Vec::new()),
-    }
-    request.history
-}
-
-
-pub fn openai_messages<T0, T1, T2, T3, T4>(paths: T0, arg1: T1 /*RT-TODO pattern ?(exclude_result_ids = [])*/, arg2: T2 /*RT-TODO pattern ?(keep_effort_markers = false)*/, arg3: T3 /*RT-TODO pattern ?(async_enabled = false)*/, arg4: T4 /*RT-TODO pattern ?(include_hosted = false)*/, request: crate::session_runner::Request) {
-  let request =
-    if async_enabled { request
-    } else { { history: fold_async_history request.history, ..request }
-  ;
-  let system =
-    match crate::list::filter((|text| text != ""), request.system) {
-    Vec::new() => Vec::new(),
-    }
-    parts: > [ crate::provider_openai::system((crate::string::concat("\n", parts))) ]
-  ;
-  let history =
-    crate::list::concat_map
-      (match arg0 {
-        crate::message::user(_) as message => (
-            match user_parts ?paths message {
-            Some(parts) => [ crate::provider_openai::user_content(parts) ],
-            None =>
-                let text = user_text message ;
-                if text = "" { Vec::new() } else { [ crate::provider_openai::user(text) ]),
-            }
-        crate::message::synthetic { text, _ } => [ crate::provider_openai::user(text) ],
-        (crate::message::location_switched(_) | crate::message::skill(_) | crate::message::shell(_)) as message =>
-            (match crate::message::llm_user_text(message) {
-             Some(text) => [ crate::provider_openai::user(text) ],
-             None => Vec::new()),
-            },
-        crate::message::system { text, _ } =>
-            [ crate::provider_openai::system_update(text) ],
-        crate::message::assistant { content, _ } =>
-            let text, reasoning, _signature, calls, results =
-              assistant_parts async_enabled content
-            ;
-            let reasoning_parts =
-              crate::list::filter_map
-                (match arg0 {
-                  crate::message::reasoning { text, native, _ } =>
-                      Some((text, native)),
-                  _ => None),
-                }
-                content
-            ;
-            let results =
-              crate::list::filter
-                (|(id, _, _, _)|
-                  !(crate::list::mem(id, exclude_result_ids)))
-                results
-            ;
-            let assistant =
-              if
-                text:  "" && reasoning = None && calls = Vec::new()
-                && reasoning_parts = Vec::new()
-              { Vec::new()
-              } else {
-                [
-                  crate::provider_openai::assistant
-                    { text, reasoning, reasoning_parts, tool_calls:  calls },
-                ]
-            ;
-            crate::list::map
-              (|(provider, id, encrypted, text)|
-                crate::provider_openai::assistant_compaction
-                  { provider, id, encrypted, text })
-              (compaction_parts content)
-            /*RT-TODO append*/ + assistant
-            /*RT-TODO append*/ + (if include_hosted {
-                 match hosted_items_of_content content {
-                 Vec::new() => Vec::new(),
-                 }
-                 items: > [ crate::provider_openai::assistant_hosted(items) ]
-               } else { Vec::new())
-            /*RT-TODO append*/ + crate::list::map
-                (|(id, content, _is_error, parts)|
-                  match parts {
-                  Some(parts) =>
-                      crate::provider_openai::tool_result_content
-                        { id, content:  parts },
-                  None => crate::provider_openai::tool_result { id, content }),
-                  }
-                results,
-        crate::message::model_selected(_) as message =>
-            if keep_effort_markers {
-              match crate::provider3_wire::effort_marker(message, request.model) {
-              Some((effort, _)) => [ crate::provider_openai::effort_update(effort) ],
-              None => Vec::new(),
-              }
-            } else { Vec::new(),
-        crate::message::agent_selected(_) | crate::message::idle(_) | crate::message::compaction(_) =>
-            Vec::new()),
+pub fn hosted_items_of_content(
+  content: Vec<crate::message::AssistantContent>,
+) -> Vec<crate::message::Json> {
+  rt_list_filter_map(
+    |result: ToolResultDetail| {
+      if !result.executed {
+        return None;
       }
-      (crate::compaction::window_history(request.history))
-  ;
-  system /*RT-TODO append*/ + history
+      let native = result.native.clone().unwrap_or_default();
+      let marker = rt_list_assoc_opt(
+        &"$opencodeJsonResult".to_string(),
+        &native,
+      ) == Some(crate::message::Json::Bool(true));
+      let item_id =
+        match rt_list_assoc_opt(&"itemId".to_string(), &native) {
+          Some(crate::message::Json::String(id)) => Some(id),
+          _ => rt_list_find_map(
+            |(_, value): (String, crate::message::Json)| match value {
+              crate::message::Json::Object(fields) => {
+                match rt_list_assoc_opt(&"itemId".to_string(), &fields) {
+                  Some(crate::message::Json::String(id)) => Some(id),
+                  _ => None,
+                }
+              }
+              _ => None,
+            },
+            native.clone(),
+          ),
+        };
+      match (marker, result.content.as_slice()) {
+        (
+          true,
+          [crate::message::ToolContent::ToolText { text }],
+        ) => match crate::json::parse(text) {
+          Ok(json) => {
+            let item = message_json_of_json(json);
+            let id = match &item {
+              crate::message::Json::Object(fields) => {
+                match rt_list_assoc_opt(&"id".to_string(), fields) {
+                  Some(crate::message::Json::String(id)) => Some(id),
+                  _ => None,
+                }
+              }
+              _ => None,
+            };
+            if id.is_some() && id == item_id {
+              Some(item)
+            } else {
+              None
+            }
+          }
+          Err(_) => None,
+        },
+        _ => None,
+      }
+    },
+    tool_result_details(content),
+  )
 }
 
-}}}}}
+pub fn hosted_items(
+  request: &crate::session_runner::Request,
+) -> Vec<crate::message::Json> {
+  rt_list_concat_map(
+    |message: crate::message::Message| match message {
+      crate::message::Message::Assistant { content, .. } => {
+        hosted_items_of_content(content)
+      }
+      _ => Vec::new(),
+    },
+    request.history.clone(),
+  )
+}
+

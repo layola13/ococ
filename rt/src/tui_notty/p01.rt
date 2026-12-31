@@ -439,7 +439,7 @@ pub fn image_of_line_uncached(line: super::RtTodo, default_bg: super::RtTodo) {
    Images are immutable, so sharing is safe. Bounded: clear at
    4096 entries (a few screens of distinct rows); long lines
    bypass so one huge row cannot pin the table.  */
-pub fn line_image_cache() -> crate::hashtbl::Hashtbl<String, (Option<crate::notty::a::Color>, crate::notty::i::I)> {
+pub fn line_image_cache() -> std::collections::HashMap<String, (Option<crate::notty::a::Color>, crate::notty::i::I)> {
     std::collections::HashMap::new()
 }
 
@@ -751,7 +751,7 @@ pub fn dim_line(line: super::RtTodo) {
    every frame. Bounded: clear past 1024 rows / long rows are
    not retained. Frame output bytes are unchanged (span diff
    already emits 0 for a static dialog).  */
-pub fn dim_cache() -> crate::hashtbl::Hashtbl<String, String> {
+pub fn dim_cache() -> std::collections::HashMap<String, String> {
     std::collections::HashMap::new()
 }
 
@@ -876,9 +876,9 @@ pub fn multiplexer_session(_unit: ()) {
    is the DECRQM 2026 answer (mode recognized), [answered] turns
    true on the DA1 reply that terminates the query batch (or on
    the DECRQM reply itself).  */
-/* RT-TODO: global ref sync_reported; Mutex cell */ pub static sync_reported: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref sync_reported; Mutex cell */ pub static sync_reported: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
 
-/* RT-TODO: global ref caps_answered; Mutex cell */ pub static caps_answered: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref caps_answered; Mutex cell */ pub static caps_answered: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 /* Replies to the rest of the startup batch, recorded as they
    arrive: DECRPM mode support (1016 SGR pixel mouse, 2027
@@ -887,7 +887,7 @@ pub fn multiplexer_session(_unit: ()) {
    XTVERSION (truecolor), kitty keyboard flags and graphics.
    Focus (CSI I/O) and color-scheme reports (CSI ?997;Ps n)
    are consumed here too so they never reach the key decoder.  */
-pub fn caps_modes() -> crate::hashtbl::Hashtbl<i64, bool> {
+pub fn caps_modes() -> std::collections::HashMap<i64, bool> {
     std::collections::HashMap::new()
 }
 
@@ -895,25 +895,25 @@ pub fn caps_mode_supported(mode: super::RtTodo) {
     false.unwrap_or(caps_modes.get(&mode).cloned())
 }
 
-/* RT-TODO: global ref truecolor_reported; Mutex cell */ pub static truecolor_reported: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref truecolor_reported; Mutex cell */ pub static truecolor_reported: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
-/* RT-TODO: global ref terminal_version; Mutex cell */ pub static terminal_version: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref terminal_version; Mutex cell */ pub static terminal_version: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
 
-/* RT-TODO: global ref kitty_keyboard_flags; Mutex cell */ pub static kitty_keyboard_flags: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref kitty_keyboard_flags; Mutex cell */ pub static kitty_keyboard_flags: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
 
-/* RT-TODO: global ref kitty_graphics_reported; Mutex cell */ pub static kitty_graphics_reported: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref kitty_graphics_reported; Mutex cell */ pub static kitty_graphics_reported: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 /* context/session-tabs.tsx focused signal: createSignal<boolean>()
    starts undefined; renderer focus/blur and any keyboard event
    (useKeyboard(onFocus)) set it. The session.view ack requires
    focused === true, so an untouched terminal must not ack.  */
-/* RT-TODO: global ref terminal_focused; Mutex cell */ pub static terminal_focused: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref terminal_focused; Mutex cell */ pub static terminal_focused: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
 
 /* Focus-in after switching away (web terminal tab remount)
    can land on a cleared screen at the same size: the row
    diff would emit nothing and the pending question options
    stay gone. Flag a full repaint for the next draw.  */
-/* RT-TODO: global ref focus_repaint_pending; Mutex cell */ pub static focus_repaint_pending: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref focus_repaint_pending; Mutex cell */ pub static focus_repaint_pending: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 pub fn take_focus_repaint(_unit: ()) {
     {

@@ -82,7 +82,7 @@ let directory = normalize_directory(directory);
     (match take_resolved_event(state, directory) { 
        Some(data) => { record_event(state, "worktree.resolved", data) } 
        None => { () }  }); 
-    ((*activation_project_hook.lock().unwrap()).clone())(state, directory); 
+    ((*activation_project_hook.lock()).clone())(state, directory); 
     record_activation_cascade(state, directory) } }
 }
 
@@ -792,11 +792,11 @@ let directory = location_directory(state, request); match
 
               rt_hashtbl_replace(&watched_files, absolute, 
                 ((rt_gettimeofday(()) + 86400.0), mtime)); 
-              (*no_content.lock().unwrap()).clone() }; } } } else { 
+              (*no_content.lock()).clone() }; } } } else { 
 
                { 
             rt_hashtbl_remove(&watched_files, absolute); 
-            (*no_content.lock().unwrap()).clone() } } }  }) }  }
+            (*no_content.lock()).clone() } } }  }) }  }
 }
 
 // RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:4047)
@@ -805,7 +805,7 @@ let now = rt_gettimeofday(());
       let mut expired = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
   rt_hashtbl_iter(
     (std::sync::Arc::new(move |path, _rt_arg1| { let (expiry, mtime) = _rt_arg1; 
-      if (now > expiry) { *expired.lock().unwrap() = rt_cons(path, (*expired.lock().unwrap()).clone()) } else { 
+      if (now > expiry) { *expired.lock() = rt_cons(path, (*expired.lock()).clone()) } else { 
 
               match (match rt_try(|| { Some((rt_unix_stat(path))) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { None }  } }) { 
           None => { 
@@ -815,7 +815,7 @@ let now = rt_gettimeofday(());
                    ("file", crate::json::Json::String(path)), 
                    ("event", crate::json::Json::String("unlink"))]))); 
 
-                    *expired.lock().unwrap() = rt_cons(path, (*expired.lock().unwrap()).clone()) } 
+                    *expired.lock() = rt_cons(path, (*expired.lock()).clone()) } 
           Some(stat) if (stat.st_mtime != mtime) => { 
             record_event(state, "filesystem.changed", 
               (crate::json::Json::Object(
@@ -826,6 +826,6 @@ let now = rt_gettimeofday(());
             rt_hashtbl_replace(&watched_files, path, (expiry, stat.st_mtime)) } 
           Some(_) => { () }  } } })), &watched_files); 
 
-  rt_list_iter((rt_hashtbl_remove(&watched_files)), (*expired.lock().unwrap()).clone())
+  rt_list_iter((rt_hashtbl_remove(&watched_files)), (*expired.lock()).clone())
 }
 

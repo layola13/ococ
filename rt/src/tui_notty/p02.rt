@@ -29,9 +29,9 @@ pub fn reset_terminal_focus(_unit: ()) {
 }
 
 // OSC 7501 support reply, when the terminal answers the query
-/* RT-TODO: global ref program_status_reported; Mutex cell */ pub static program_status_reported: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref program_status_reported; Mutex cell */ pub static program_status_reported: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
-/* RT-TODO: global ref color_scheme_reported; Mutex cell */ pub static color_scheme_reported: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref color_scheme_reported; Mutex cell */ pub static color_scheme_reported: std::sync::Mutex<Option<super::RtTodo>> = std::sync::Mutex::new(None);
 
 /* context/theme.tsx handleMode / renderer.themeMode: the
    terminal's color scheme (DEC private mode 2031 notifications,
@@ -849,7 +849,7 @@ pub fn write_frame_blocking(text: super::RtTodo) {
    (write_frame returns false, caller invalidates the diff
    and backs off) instead of piling up stale paints. A
    writer-side failure surfaces as false on the next call.  */
-pub fn frame_queue() -> crate::queue::Queue<String> {
+pub fn frame_queue() -> std::collections::VecDeque<String> {
     /* RT-TODO: stdlib Queue.create */ crate::ocaml_std::queue::create(())
 }
 
@@ -861,9 +861,9 @@ pub fn frame_queue_cond() {
     stub_condition_create(())
 }
 
-/* RT-TODO: global ref frame_writer_started; Mutex cell */ pub static frame_writer_started: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref frame_writer_started; Mutex cell */ pub static frame_writer_started: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
-/* RT-TODO: global ref frame_write_failed; Mutex cell */ pub static frame_write_failed: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+/* RT-TODO: global ref frame_write_failed; Mutex cell */ pub static frame_write_failed: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 pub fn start_frame_writer(_unit: ()) {
     {

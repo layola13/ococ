@@ -11,21 +11,22 @@ use super::*;
 // Issue one HTTP request inside an attempt: count it before it
 // is sent (the original middleware counts at send start, so a
 // second request that fails still trips the guard).
-pub fn http_call(env: _, attempt: Option<_>, request: _) {
-    note_request(attempt);
-    match env.http(request) {
+pub fn http_call(env: &Env, attempt: Option<&mut AttemptState>, request: &crate::provider_transport::Request) -> Result<(crate::provider_transport::ResponseInfo, String), crate::provider_transport::Error> {
+    let mut attempt = attempt;
+    note_request(attempt.as_deref_mut());
+    match (env.http)(request) {
         ok @ Ok(_) => {
-            note_transport_ok(attempt);
+            note_transport_ok(attempt.as_deref_mut());
             ok
         }
         Err(error) => {
-            note_transport_error(attempt, error);
+            note_transport_error(attempt.as_deref_mut(), error.clone());
             Err(error)
         }
     }
 }
 
-pub fn normalize_headers(headers: _) {
+pub fn normalize_headers(headers: Vec<(String, String)>) -> Vec<(String, String)> {
     headers.into_iter().map(|(name, value)| (name.to_ascii_lowercase(), value.trim().to_string())).collect::<Vec<_>>()
 }
 
@@ -37,27 +38,31 @@ pub fn normalize_headers(headers: _) {
 // status/headers when no http context was retained), and
 // code/body/delivery ride along. retryAfterMs survives only
 // on QuotaExceeded / RateLimit / Provider reasons.
-pub fn provider_error_of_transport(error: crate::provider_transport::Error) {
-    let mut type_ = match error.problem {
+pub fn provider_error_of_transport(error: &crate::provider_transport::Error) -> crate::session_runner::ProviderError {
+    let type_ = match error.problem.as_str() {
         "unknown" | "incomplete-stream" => {
-            "internal"
+            "internal".to_string()
         }
         problem => {
-            problem
+            problem.to_string()
         }
     };
-    let mut http = match (error.http, error.status) {
+    let http = match (&error.http, error.status) {
         (Some(http), _) => {
-            Some({ let mut __r = http.clone(); __r.headers = { let mut __v = normalize_headers(http.headers).clone(); __v.extend(normalize_headers(error.headers)); __v }; __r })
+            let mut merged = http.clone();
+            let mut headers = normalize_headers(http.headers.clone());
+            headers.extend(normalize_headers(error.headers.clone()));
+            merged.headers = headers;
+            Some(merged)
         }
         (None, Some(status)) => {
-            Some(crate::provider_error::HttpContext { url: "", status, headers: normalize_headers(error.headers) })
+            Some(crate::provider_error::HttpContext { url: String::new(), status, headers: normalize_headers(error.headers.clone()) })
         }
         (None, None) => {
             None
         }
     };
-    crate::session_runner::provider_error(/*?code*/ error.code, /*~raw_message*/ error.message, /*~retryable*/ error.retryable, /*?body*/ error.body, /*?http*/ http, /*?delivery*/ error.delivery, crate::message::Error { type_, message: error.message, status: error.status, retryAfterMs: match error.problem {
+    crate::session_runner::provider_error(error.code.clone(), Some(error.message.clone()), Some(error.retryable), error.body.clone(), http, error.delivery.clone(), crate::message::Error { type_, message: error.message.clone(), status: error.status, retryAfterMs: match error.problem.as_str() {
         "quota" | "rate-limit" | "internal" | "unknown" | "incomplete-stream" => {
             error.retry_after_ms
         }
@@ -70,11 +75,11 @@ pub fn provider_error_of_transport(error: crate::provider_transport::Error) {
 // A failure with no transport error behind it (resolution, body
 // build, decode of a settled job): judge it from the gen_error
 // reason the same way providerError derived it.
-pub fn provider_error_of_gen(gen_: crate::server_media::GenError) {
-    let mut make = |type_, message, status, retry_after_ms| crate::session_runner::provider_error(crate::message::Error { type_, message, status, retryAfterMs: retry_after_ms, response_body: None });
+pub fn provider_error_of_gen(gen_: &crate::server_media::GenError) -> crate::session_runner::ProviderError {
+    let make = |type_: &str, message: String, status: Option<i64>, retry_after_ms: Option<i64>| crate::session_runner::provider_error(None, None, None, None, None, None, crate::message::Error { type_: type_.to_string(), message, status, retryAfterMs: retry_after_ms, response_body: None });
     match gen_ {
-        crate::server_media::Provider_request { reason, message, status, retry_after_ms, .. } => {
-            let mut type_ = match reason {
+        crate::server_media::GenError::Provider_request { reason, message, status, retry_after_ms, .. } => {
+            let type_ = match reason.as_str() {
                 "rate_limit" => {
                     "rate-limit"
                 }
@@ -94,22 +99,22 @@ pub fn provider_error_of_gen(gen_: crate::server_media::GenError) {
                     other
                 }
             };
-            make(type_, message, status, retry_after_ms)
+            make(type_, message.clone(), *status, *retry_after_ms)
         }
-        crate::server_media::Invalid_request { message, .. } => {
-            make("invalid-request", message, None, None)
+        crate::server_media::GenError::Invalid_request { message, .. } => {
+            make("invalid-request", message.clone(), None, None)
         }
-        crate::server_media::Unavailable { message, .. } => {
-            make("unavailable", message, None, None)
+        crate::server_media::GenError::Unavailable { message, .. } => {
+            make("unavailable", message.clone(), None, None)
         }
-        crate::server_media::Model_not_found { message, .. } => {
-            make("unsupported", message, None, None)
+        crate::server_media::GenError::Model_not_found { message, .. } => {
+            make("unsupported", message.clone(), None, None)
         }
-        crate::server_media::Unsupported_model { message, .. } => {
-            make("unsupported", message, None, None)
+        crate::server_media::GenError::Unsupported_model { message, .. } => {
+            make("unsupported", message.clone(), None, None)
         }
-        crate::server_media::Video_not_found { message, .. } => {
-            make("unsupported", message, None, None)
+        crate::server_media::GenError::Video_not_found { message, .. } => {
+            make("unsupported", message.clone(), None, None)
         }
     }
 }
@@ -120,37 +125,37 @@ pub fn provider_error_of_gen(gen_: crate::server_media::GenError) {
 // never resubmitted (a queued job would be double-billed).
 // Unguarded (decisions) retries on not_run alone. The final
 // failure maps back to the attempt's gen_error unchanged.
-pub fn one_shot(guarded: _, run: _) {
-    let mut last_gen = None;
-    let mut attempt_run = |_unit| {
+pub fn one_shot<T: Drop>(guarded: bool, run: &dyn Fn(&mut AttemptState) -> Result<T, crate::server_media::GenError>) -> Result<T, crate::server_media::GenError> {
+    let last_gen = std::cell::RefCell::new(None);
+    let attempt_run = || {
         let mut attempt = fresh_attempt(());
-        match run(attempt) {
-            ok @ Ok(_) => {
-                Ok(ok)
+        match run(&mut attempt) {
+            Ok(value) => {
+                Ok(Ok(value))
             }
             Err(gen_) => {
-                { last_gen = Some(gen_); }
+                *last_gen.borrow_mut() = Some(gen_.clone());
                 if (guarded && (attempt.requests > 1)) {
                     Ok(Err(gen_))
                 } else {
-                    Err(match attempt.transport_error {
+                    Err(match &attempt.transport_error {
                         Some(error) => {
                             provider_error_of_transport(error)
                         }
                         None => {
-                            provider_error_of_gen(gen_)
+                            provider_error_of_gen(&gen_)
                         }
                     })
                 }
             }
         }
     };
-    match crate::session_runner::retry_one_shot(attempt_run) {
+    match crate::session_runner::retry_one_shot(None, &attempt_run) {
         Ok(result) => {
             result
         }
         Err(_) => {
-            Err(last_gen.unwrap() /* RT-TODO: Option.get raises Invalid_argument */)
+            Err(last_gen.borrow_mut().take().unwrap() /* RT-TODO: Option.get raises Invalid_argument */)
         }
     }
 }
@@ -171,24 +176,25 @@ pub const read_retry_max_delay_ms: i64 = 30000;
 // refusal), RateLimit/Provider always retry, Timeout unless
 // its scope is the poll deadline, Network unless delivery was
 // rejected or accepted outside a read.
-pub fn read_retryable(error: crate::provider_transport::Error) {
-    let mut hint = match error.status {
+pub fn read_retryable(error: &crate::provider_transport::Error) -> bool {
+    let hint = match error.status {
         Some(status) if (status >= 400) => {
-            let mut headers = { let mut __v = match error.http {
+            let mut headers = match &error.http {
                 Some(http) => {
-                    http.headers
+                    http.headers.clone()
                 }
                 None => {
                     Vec::new()
                 }
-            }.clone(); __v.extend(error.headers); __v };
-            crate::provider_transport::header_value("x-should-retry", headers)
+            };
+            headers.extend(error.headers.clone());
+            crate::provider_transport::header_value("x-should-retry", &headers)
         }
         _ => {
             None
         }
     };
-    if ((error.problem == "quota") && match error.body {
+    if ((error.problem == "quota") && match &error.body {
         Some(body) => {
             crate::provider_media::contains_sub(body, "FreeLimitGoActiveError")
         }
@@ -198,7 +204,7 @@ pub fn read_retryable(error: crate::provider_transport::Error) {
     }) {
         false
     } else {
-        match hint {
+        match hint.as_deref() {
             Some("true") => {
                 true
             }
@@ -206,15 +212,15 @@ pub fn read_retryable(error: crate::provider_transport::Error) {
                 false
             }
             _ => {
-                match error.problem {
+                match error.problem.as_str() {
                     "rate-limit" | "internal" | "unknown" | "incomplete-stream" => {
                         true
                     }
                     "timeout" => {
-                        (error.scope != Some("poll"))
+                        (error.scope.as_deref() != Some("poll"))
                     }
                     "network" => {
-                        ((error.delivery != Some("rejected")) && ((error.delivery != Some("accepted")) || (error.operation == Some("read"))))
+                        ((error.delivery.as_deref() != Some("rejected")) && ((error.delivery.as_deref() != Some("accepted")) || (error.operation.as_deref() == Some("read"))))
                     }
                     _ => {
                         false
@@ -225,10 +231,10 @@ pub fn read_retryable(error: crate::provider_transport::Error) {
     }
 }
 
-pub fn read_retry_delay_ms(retry_index: _, error: crate::provider_transport::Error) {
-    let mut base = std::cmp::min(read_retry_max_delay_ms, (1000 << std::cmp::min(5, retry_index)));
-    let mut jittered = ((((base as f64) * crate::session_runner::default_jitter(()))).ceil() as i64);
-    let mut raised = match (error.problem, error.retry_after_ms) {
+pub fn read_retry_delay_ms(retry_index: i64, error: &crate::provider_transport::Error) -> i64 {
+    let base = std::cmp::min(read_retry_max_delay_ms, (1000 << std::cmp::min(5, retry_index)));
+    let jittered = ((((base as f64) * crate::session_runner::default_jitter()).ceil()) as i64);
+    let raised = match (error.problem.as_str(), error.retry_after_ms) {
         ("rate-limit" | "internal" | "unknown" | "incomplete-stream", Some(retry_after)) => {
             std::cmp::max(jittered, retry_after)
         }
@@ -239,31 +245,32 @@ pub fn read_retry_delay_ms(retry_index: _, error: crate::provider_transport::Err
     std::cmp::min(read_retry_max_delay_ms, raised)
 }
 
-pub fn read_retry_http(env: _, attempt: Option<_>, request: _) {
-    fn go(retries: _) {
-        match http_call(env, /*?attempt*/ attempt, request) {
+pub fn read_retry_http(env: &Env, attempt: Option<&mut AttemptState>, request: &crate::provider_transport::Request) -> Result<(crate::provider_transport::ResponseInfo, String), crate::provider_transport::Error> {
+    let mut attempt = attempt;
+    let mut retries: i64 = 0;
+    loop {
+        match http_call(env, attempt.as_deref_mut(), request) {
             ok @ Ok(_) => {
-                ok
+                return ok;
             }
             Err(error) => {
-                if ((retries < read_retry_max) && read_retryable(error)) {
-                    std::thread::sleep(std::time::Duration::from_secs_f64(((read_retry_delay_ms(/*~retry_index*/ retries, error) as f64) / 1000.)));
-                    go((retries + 1))
+                if ((retries < read_retry_max) && read_retryable(&error)) {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(((read_retry_delay_ms(retries, &error) as f64) / 1000.0)));
+                    retries = (retries + 1);
                 } else {
-                    Err(error)
+                    return Err(error);
                 }
             }
         }
     }
-    go(0)
 }
 
 // A decode failure after the response arrived keeps its http
 // status (media-protocol.ts text(): InvalidOutput / ContentFilter
 // carry http); a body-build failure before sending has none and
 // is the caller's invalid request.
-pub fn media_error(status: Option<_>, provider: _, error: crate::provider_media::Error) {
-    let mut mapped_reason = match error.operation {
+pub fn media_error(status: Option<i64>, provider: &str, error: &crate::provider_media::Error) -> crate::server_media::GenError {
+    let mapped_reason = match error.operation.as_str() {
         "media.quota" | "media.rate_limit" => {
             Some("rate_limit")
         }
@@ -278,15 +285,15 @@ pub fn media_error(status: Option<_>, provider: _, error: crate::provider_media:
         }
     };
     if ((mapped_reason != None) && (status != None)) {
-        crate::server_media::Provider_request { provider, reason: mapped_reason.unwrap() /* RT-TODO: Option.get raises Invalid_argument */, message: error.message, status, retry_after_ms: None }
+        crate::server_media::GenError::Provider_request { provider: provider.to_string(), reason: mapped_reason.unwrap().to_string() /* RT-TODO: Option.get raises Invalid_argument */, message: error.message.clone(), status, retry_after_ms: None }
     } else {
         if (error.operation == "media.content_policy") {
-            crate::server_media::Provider_request { provider, reason: "content_filter", message: error.message, status, retry_after_ms: None }
+            crate::server_media::GenError::Provider_request { provider: provider.to_string(), reason: "content_filter".to_string(), message: error.message.clone(), status, retry_after_ms: None }
         } else {
             if (status != None) {
-                crate::server_media::Provider_request { provider, reason: "provider", message: error.message, status, retry_after_ms: None }
+                crate::server_media::GenError::Provider_request { provider: provider.to_string(), reason: "provider".to_string(), message: error.message.clone(), status, retry_after_ms: None }
             } else {
-                crate::server_media::Invalid_request { message: error.message, field: None }
+                crate::server_media::GenError::Invalid_request { message: error.message.clone(), field: None }
             }
         }
     }
@@ -297,13 +304,13 @@ pub fn media_error(status: Option<_>, provider: _, error: crate::provider_media:
 // a missing finishReason a Provider failure -- never silent
 // success with empty/partial media. The stream route attaches
 // the response http context, so status rides along.
-pub fn google_outcome_error(status: Option<_>, provider: _, modality: _, json: _) {
-    match crate::ai_media_outcomes::google_media_outcome(/*~modality*/ modality, json) {
+pub fn google_outcome_error(status: Option<i64>, provider: &str, modality: &str, json: &Json) -> Option<crate::server_media::GenError> {
+    match crate::ai_media_outcomes::google_media_outcome(modality, json) {
         Ok(()) => {
             None
         }
         Err(outcome) => {
-            let mut reason = match outcome.reason {
+            let reason = match outcome.reason.as_str() {
                 "ContentFilter" => {
                     "content_filter"
                 }
@@ -311,15 +318,15 @@ pub fn google_outcome_error(status: Option<_>, provider: _, modality: _, json: _
                     "provider"
                 }
             };
-            let mut message = match outcome.partial {
+            let message = match &outcome.partial {
                 Some(partial) if (partial != "") => {
                     format!("{}: {}", outcome.reason, partial)
                 }
                 _ => {
-                    outcome.reason
+                    outcome.reason.clone()
                 }
             };
-            Some(crate::server_media::Provider_request { provider, reason, message, status, retry_after_ms: None })
+            Some(crate::server_media::GenError::Provider_request { provider: provider.to_string(), reason: reason.to_string(), message, status, retry_after_ms: None })
         }
     }
 }
@@ -330,8 +337,8 @@ pub fn google_outcome_error(status: Option<_>, provider: _, modality: _, json: _
 // /deployments/<model>, a proxy baseURL (non-Azure host) is used
 // bare, otherwise /v1 is appended. Query is api-version (default
 // v1) under queryParams, except a proxy takes queryParams alone.
-pub fn trim_trailing_slash(url: _) {
-    let mut n = (url.len() as i64);
+pub fn trim_trailing_slash(url: String) -> String {
+    let n = (url.len() as i64);
     if ((n > 1) && (url.as_bytes()[(n - 1) as usize] == b'/')) {
         url[0 as usize..(0 + (n - 1)) as usize].to_string()
     } else {
@@ -339,27 +346,27 @@ pub fn trim_trailing_slash(url: _) {
     }
 }
 
-pub fn azure_root(resolved: _) {
+pub fn azure_root(resolved: &Resolved) -> Option<String> {
     match setting_of(resolved, "baseURL") {
         Some(url) => {
             Some(trim_trailing_slash(url.trim().to_string()))
         }
         None => {
-            setting_of(resolved, "resourceName").map(|resource| format!("{}{}", "https://", format!("{}{}", resource.trim().to_string(), ".openai.azure.com/openai")))
+            setting_of(resolved, "resourceName").map(|resource| format!("https://{}.openai.azure.com/openai", resource.trim()))
         }
     }
 }
 
-pub fn azure_proxy(resolved: _) {
+pub fn azure_proxy(resolved: &Resolved) -> bool {
     match setting_of(resolved, "baseURL") {
         None => {
             false
         }
         Some(url) => {
-            let mut host = match url.as_bytes().iter().position(|__c| *__c == b':').map(|__i| __i as i64) {
+            let host = match url.as_bytes().iter().position(|__c| *__c == b':').map(|__i| __i as i64) {
                 Some(colon) => {
-                    let mut rest = url[(colon + 1) as usize..((colon + 1) + (((url.len() as i64) - colon) - 1)) as usize].to_string();
-                    let mut rest = if (((rest.len() as i64) >= 2) && (rest[0 as usize..(0 + 2) as usize].to_string() == "//")) {
+                    let rest = url[(colon + 1) as usize..((colon + 1) + (((url.len() as i64) - colon) - 1)) as usize].to_string();
+                    let rest = if (((rest.len() as i64) >= 2) && (rest[0 as usize..(0 + 2) as usize].to_string() == "//")) {
                         rest[2 as usize..(2 + ((rest.len() as i64) - 2)) as usize].to_string()
                     } else {
                         rest
@@ -377,31 +384,31 @@ pub fn azure_proxy(resolved: _) {
                     url
                 }
             };
-            (!host.ends_with(&".openai.azure.com"))
+            (!host.ends_with(".openai.azure.com"))
         }
     }
 }
 
-pub fn azure_deployment(resolved: _) {
-    let mut flag = |settings| {
+pub fn azure_deployment(resolved: &Resolved) -> bool {
+    let flag = |settings: &Option<Json>| {
         match settings {
             Some(settings) => {
-                (crate::json::find("useDeploymentBasedUrls", settings) == Some(Json::Bool(true)))
+                (crate::json::find("useDeploymentBasedUrls".to_string(), settings.clone()) == Some(Json::Bool(true)))
             }
             None => {
                 false
             }
         }
     };
-    (flag(resolved.model.settings) || flag(resolved.snapshot.provider.settings))
+    (flag(&resolved.model.settings) || flag(&resolved.snapshot.provider.settings))
 }
 
-pub fn azure_query(resolved: _) {
-    let mut params = {
-        let mut pick = |settings| {
+pub fn azure_query(resolved: &Resolved) -> Vec<(String, String)> {
+    let params = {
+        let pick = |settings: &Option<Json>| {
             match settings {
                 Some(settings) => {
-                    match crate::json::find("queryParams", settings) {
+                    match crate::json::find("queryParams".to_string(), settings.clone()) {
                         Some(Json::Object(fields)) => {
                             fields.into_iter().filter_map(|__arg| match __arg {
                                 (name, Json::String(value)) => {
@@ -422,25 +429,29 @@ pub fn azure_query(resolved: _) {
                 }
             }
         };
-        { let mut __v = pick(resolved.snapshot.provider.settings).clone(); __v.extend(pick(resolved.model.settings)); __v }
+        let mut __v = pick(&resolved.snapshot.provider.settings);
+        __v.extend(pick(&resolved.model.settings));
+        __v
     };
-    let mut base = if (azure_proxy(resolved) && (!azure_deployment(resolved))) {
+    let base = if (azure_proxy(resolved) && (!azure_deployment(resolved))) {
         Vec::new()
     } else {
-        vec![("api-version", setting_of(resolved, "apiVersion").unwrap_or("v1"))]
+        vec![("api-version".to_string(), setting_of(resolved, "apiVersion").unwrap_or_else(|| "v1".to_string()))]
     };
-    { let mut __v = base.into_iter().filter(|__x| (|(name, _)| (!params.iter().any(|(__k, _)| *__k == name)))(__x.clone())).collect::<Vec<_>>().clone(); __v.extend(params); __v }
+    let mut __v = base.into_iter().filter(|(name, _)| (!params.iter().any(|(__k, _)| __k == name))).collect::<Vec<_>>();
+    __v.extend(params);
+    __v
 }
 
-pub fn base_url_of(resolved: _, route: _) {
+pub fn base_url_of(resolved: &Resolved, route: &crate::provider_media::Route) -> Option<String> {
     if (resolved.model.provider_id == "azure") {
         azure_root(resolved).map(|root| if azure_deployment(resolved) {
-            format!("{}{}", root, format!("{}{}", "/deployments/", resolved.model.model_id))
+            format!("{}/deployments/{}", root, resolved.model.model_id)
         } else {
             if azure_proxy(resolved) {
                 root
             } else {
-                format!("{}{}", root, "/v1")
+                format!("{}/v1", root)
             }
         })
     } else {
@@ -449,46 +460,46 @@ pub fn base_url_of(resolved: _, route: _) {
         if (resolved.model.provider_id == "deepinfra") {
             match setting_of(resolved, "baseURL") {
                 Some(url) => {
-                    let mut root = trim_trailing_slash(url);
-                    Some(if root.ends_with(&"/openai") {
+                    let root = trim_trailing_slash(url);
+                    Some(if root.ends_with("/openai") {
                         root
                     } else {
-                        format!("{}{}", root, "/openai")
+                        format!("{}/openai", root)
                     })
                 }
                 None => {
-                    route.base_url
+                    route.base_url.clone()
                 }
             }
         } else {
             match setting_of(resolved, "baseURL") {
-                Some(url) if ((route.id == "cloudflare-workers-ai-images") && url.ends_with(&"/ai/v1")) => {
-                    Some(format!("{}{}", url[0 as usize..(0 + ((url.len() as i64) - 3)) as usize].to_string(), "run"))
+                Some(url) if ((route.id == "cloudflare-workers-ai-images") && url.ends_with("/ai/v1")) => {
+                    Some(format!("{}run", url[0 as usize..(0 + ((url.len() as i64) - 3)) as usize].to_string()))
                 }
                 Some(url) => {
                     Some(url)
                 }
                 None => {
-                    let mut provider = resolved.model.provider_id;
-                    match (provider, route.id) {
+                    let provider = resolved.model.provider_id.as_str();
+                    match (provider, route.id.as_str()) {
                         ("cloudflare-workers-ai" | "cloudflare-ai-gateway", _) => {
-                            setting_of(resolved, "accountId").map(|account| format!("{}{}", "https://api.cloudflare.com/client/v4/accounts/", format!("{}{}", account, "/ai/run")))
+                            setting_of(resolved, "accountId").map(|account| format!("https://api.cloudflare.com/client/v4/accounts/{}/ai/run", account))
                         }
                         ("google-vertex", "interactions-images") => {
-                            let mut location = setting_of(resolved, "location").unwrap_or("global");
-                            let mut host = if (location == "global") {
-                                "aiplatform.googleapis.com"
+                            let location = setting_of(resolved, "location").unwrap_or_else(|| "global".to_string());
+                            let host = if (location == "global") {
+                                "aiplatform.googleapis.com".to_string()
                             } else {
-                                format!("{}{}", "aiplatform.", format!("{}{}", location, ".rep.googleapis.com"))
+                                format!("aiplatform.{}.rep.googleapis.com", location)
                             // Vertex Interactions: project/location host, Express Mode
                             // locations/global (google-interactions-images.test.ts).
                             };
                             match setting_of(resolved, "project") {
                                 Some(project) => {
-                                    Some(format!("{}{}", "https://", format!("{}{}", host, format!("{}{}", "/v1beta1/projects/", format!("{}{}", project, format!("{}{}", "/locations/", location))))))
+                                    Some(format!("https://{}/v1beta1/projects/{}/locations/{}", host, project, location))
                                 }
                                 None => {
-                                    Some(format!("{}{}", "https://", format!("{}{}", host, format!("{}{}", "/v1beta1/locations/", location))))
+                                    Some(format!("https://{}/v1beta1/locations/{}", host, location))
                                 }
                             }
                         }
@@ -497,32 +508,32 @@ pub fn base_url_of(resolved: _, route: _) {
                                 (Some(workspace), Some(region)) => {
                                     Some(format!("https://{}.{}.maas.aliyuncs.com/api/v1", workspace, region))
                                 }
-                                (_, Some("ap-southeast-1")) => {
-                                    Some("https://dashscope-intl.aliyuncs.com/api/v1")
+                                (_, Some(region)) if (region == "ap-southeast-1") => {
+                                    Some("https://dashscope-intl.aliyuncs.com/api/v1".to_string())
                                 }
-                                (_, Some("us-east-1")) => {
-                                    Some("https://dashscope-us.aliyuncs.com/api/v1")
+                                (_, Some(region)) if (region == "us-east-1") => {
+                                    Some("https://dashscope-us.aliyuncs.com/api/v1".to_string())
                                 }
                                 _ => {
-                                    Some("https://dashscope.aliyuncs.com/api/v1")
+                                    Some("https://dashscope.aliyuncs.com/api/v1".to_string())
                                 }
                             }
                         }
                         ("alibaba", "openai-embeddings") => {
-                            match setting_of(resolved, "region") {
+                            match setting_of(resolved, "region").as_deref() {
                                 Some("ap-southeast-1") => {
-                                    Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+                                    Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1".to_string())
                                 }
                                 Some("us-east-1") => {
-                                    Some("https://dashscope-us.aliyuncs.com/compatible-mode/v1")
+                                    Some("https://dashscope-us.aliyuncs.com/compatible-mode/v1".to_string())
                                 }
                                 _ => {
-                                    Some("https://dashscope.aliyuncs.com/compatible-mode/v1")
+                                    Some("https://dashscope.aliyuncs.com/compatible-mode/v1".to_string())
                                 }
                             }
                         }
                         _ => {
-                            route.base_url
+                            route.base_url.clone()
                         }
                     }
                 }
@@ -531,14 +542,10 @@ pub fn base_url_of(resolved: _, route: _) {
     }
 }
 
-pub fn is_openai_compatible(resolved: _) {
-    ((resolved.model.provider_id == "openai-compatible") || match resolved.model.package {
+pub fn is_openai_compatible(resolved: &Resolved) -> bool {
+    ((resolved.model.provider_id == "openai-compatible") || match &resolved.model.package {
         Some(package) => {
-            let mut needle = "openai-compatible";
-            fn go(i: _) {
-                (((i + (needle.len() as i64)) <= (package.len() as i64)) && ((package[i as usize..(i + (needle.len() as i64)) as usize].to_string() == needle) || go((i + 1))))
-            }
-            go(0)
+            package.contains("openai-compatible")
         }
         None => {
             false
@@ -546,48 +553,51 @@ pub fn is_openai_compatible(resolved: _) {
     })
 }
 
-pub fn post(env: _, resolved: _, route: _, path: _, body: _, content_type: Option<_>, headers: Option<_>, overlay: Option<_>, attempt: Option<_>, secret: _) {
-    let mut content_type = content_type.unwrap_or("application/json");
-    let mut headers = headers.unwrap_or(Vec::new());
+pub fn post(env: &Env, resolved: &Resolved, route: &crate::provider_media::Route, path: String, body: String, content_type: Option<String>, headers: Option<Vec<(String, String)>>, overlay: Option<bool>, attempt: Option<&mut AttemptState>, secret: &str) -> Result<(crate::provider_transport::ResponseInfo, String), crate::server_media::GenError> {
+    let content_type = content_type.unwrap_or_else(|| "application/json".to_string());
+    let headers = headers.unwrap_or_default();
     // Config settings may omit the required baseURL: fail before
     // sending so the key never reaches a host it wasn't meant for.
-    let mut overlay = overlay.unwrap_or(true);
+    let overlay = overlay.unwrap_or(true);
     match base_url_of(resolved, route) {
         None if is_openai_compatible(resolved) => {
-            Err(crate::server_media::Invalid_request { message: "OpenAI-compatible providers require a baseURL", field: None })
+            Err(crate::server_media::GenError::Invalid_request { message: "OpenAI-compatible providers require a baseURL".to_string(), field: None })
         }
         None => {
-            Err(crate::server_media::Unsupported_model { provider: resolved.model.provider_id, model: resolved.model.id, capability: crate::provider_media::kind_name(route.kind), message: format!("{}/{} has no {} API opencode can call (package {})", resolved.model.provider_id, resolved.model.id, crate::provider_media::kind_name(route.kind), resolved.model.package.unwrap_or(resolved.snapshot.provider.package)) })
+            Err(crate::server_media::GenError::Unsupported_model { provider: resolved.model.provider_id.clone(), model: resolved.model.id.clone(), capability: crate::provider_media::kind_name(route.kind).to_string(), message: format!("{}/{} has no {} API opencode can call (package {})", resolved.model.provider_id, resolved.model.id, crate::provider_media::kind_name(route.kind), resolved.model.package.clone().unwrap_or_else(|| resolved.snapshot.provider.package.clone())) })
         }
         Some(base) => {
-            let mut path = if (resolved.model.provider_id == "azure") {
-                match (azure_query(resolved)).as_slice() {
+            let path = if (resolved.model.provider_id == "azure") {
+                match azure_query(resolved).as_slice() {
                     [] => {
                         path
                     }
                     params => {
-                        format!("{}{}", path, format!("{}{}", if path.as_bytes().contains(&b'?') {
+                        format!("{}{}{}", path, if path.as_bytes().contains(&b'?') {
                             "&"
                         } else {
                             "?"
-                        }, params.into_iter().map(|(name, value)| format!("{}{}", url_encode(name), format!("{}{}", "=", url_encode(value)))).collect::<Vec<_>>().join(&"&")))
+                        }, params.iter().map(|(name, value)| format!("{}={}", url_encode(name.clone()), url_encode(value.clone()))).collect::<Vec<_>>().join("&"))
                     }
                 }
             } else {
                 path
             };
-            let mut body = if (overlay && (content_type == "application/json")) {
+            let body = if (overlay && (content_type == "application/json")) {
                 merge_body_overlay(resolved, route, body)
             } else {
                 body
             };
-            let mut request = crate::provider_transport::make_request(/*~url*/ join_url(base, path), /*~body*/ body, /*~headers*/ { let mut __v = vec![("User-Agent", env.user_agent)]; __v.extend({ let mut __v = headers_for(resolved, secret).clone(); __v.extend(headers); __v }); __v }, /*~auth*/ auth_of(resolved, secret), /*~content_type*/ content_type, ());
-            match http_call(env, /*?attempt*/ attempt, request) {
+            let mut all_headers = vec![("User-Agent".to_string(), env.user_agent.clone())];
+            all_headers.extend(headers_for(resolved, secret));
+            all_headers.extend(headers);
+            let request = crate::provider_transport::make_request(&join_url(base, path), &body, all_headers, auth_of(resolved, secret), crate::provider_transport::default_timeouts(), "curl", "POST", &content_type, None, true);
+            match http_call(env, attempt, &request) {
                 Ok((info, body)) => {
                     Ok((info, body))
                 }
                 Err(error) => {
-                    Err(provider_error(resolved.model.provider_id, error))
+                    Err(provider_error(&resolved.model.provider_id, &error))
                 }
             }
         }
@@ -598,19 +608,21 @@ pub fn post(env: _, resolved: _, route: _, path: _, body: _, content_type: Optio
 // (interactions polling, AssemblyAI polling, image/transcription
 // job read), so the exchange carries READ_RETRY; callers decode
 // and judge terminal states after it returns.
-pub fn get(env: _, resolved: _, route: _, path: _, attempt: Option<_>, secret: _) {
+pub fn get(env: &Env, resolved: &Resolved, route: &crate::provider_media::Route, path: String, attempt: Option<&mut AttemptState>, secret: &str) -> Result<(crate::provider_transport::ResponseInfo, String), crate::server_media::GenError> {
     match base_url_of(resolved, route) {
         None => {
-            Err(crate::server_media::Unavailable { message: "Generation credentials are unavailable", service: None })
+            Err(crate::server_media::GenError::Unavailable { message: "Generation credentials are unavailable".to_string(), service: None })
         }
         Some(base) => {
-            let mut request = crate::provider_transport::make_request(/*~url*/ join_url(base, path), /*~body*/ "", /*~headers*/ { let mut __v = vec![("User-Agent", env.user_agent)]; __v.extend(headers_for(resolved, secret)); __v }, /*~auth*/ auth_of(resolved, secret), /*~method_*/ "GET", ());
-            match read_retry_http(env, /*?attempt*/ attempt, request) {
+            let mut all_headers = vec![("User-Agent".to_string(), env.user_agent.clone())];
+            all_headers.extend(headers_for(resolved, secret));
+            let request = crate::provider_transport::make_request(&join_url(base, path), "", all_headers, auth_of(resolved, secret), crate::provider_transport::default_timeouts(), "curl", "GET", "application/json", None, true);
+            match read_retry_http(env, attempt, &request) {
                 Ok((info, body)) => {
                     Ok((info, body))
                 }
                 Err(error) => {
-                    Err(provider_error(resolved.model.provider_id, error))
+                    Err(provider_error(&resolved.model.provider_id, &error))
                 }
             }
         }
@@ -622,15 +634,15 @@ pub fn get(env: _, resolved: _, route: _, path: _, attempt: Option<_>, secret: _
 // openai-images protocol on OpenRouter's base and
 // google/interactions-images the queued Interactions protocol;
 // without a package the provider's own route of the kind wins.
-pub fn route_for(resolved: _, kind: _) {
-    let mut api = match resolved.model.package {
+pub fn route_for(resolved: &Resolved, kind: crate::provider_media::Kind) -> Option<crate::provider_media::Route> {
+    let api = match &resolved.model.package {
         Some(package) => {
             match crate::provider_packages::get(package) {
                 Some(spec) => {
                     Some(spec.api)
                 }
                 None => {
-                    Some(package)
+                    Some(package.clone())
                 }
             }
         }
@@ -638,12 +650,12 @@ pub fn route_for(resolved: _, kind: _) {
             None
         }
     };
-    let mut by_api = api.and_then(|api| match crate::provider_media::routes.into_iter().find(|__x| (|route| (((route.kind == kind) && (route.id == api)) && (route.provider == resolved.model.provider_id)))(__x.clone())) {
+    let by_api = api.and_then(|api| match crate::provider_media::routes().into_iter().find(|route| (((route.kind == kind) && (route.id == api)) && (route.provider == resolved.model.provider_id))) {
         route @ Some(_) => {
             route
         }
         None => {
-            crate::provider_media::routes.into_iter().find(|__x| (|route| ((route.kind == kind) && (route.id == api)))(__x.clone()))
+            crate::provider_media::routes().into_iter().find(|route| ((route.kind == kind) && (route.id == api)))
         }
     });
     match by_api {
@@ -651,36 +663,36 @@ pub fn route_for(resolved: _, kind: _) {
             route
         }
         None => {
-            crate::provider_media::routes.into_iter().find(|__x| (|route| ((route.kind == kind) && (route.provider == resolved.model.provider_id)))(__x.clone()))
+            crate::provider_media::routes().into_iter().find(|route| ((route.kind == kind) && (route.provider == resolved.model.provider_id)))
         }
     }
 }
 
-pub fn unsupported_route(resolved: _, kind: _) {
-    crate::server_media::Unsupported_model { provider: resolved.model.provider_id, model: resolved.model.id, capability: crate::provider_media::kind_name(kind), message: format!("{}/{} has no {} API opencode can call (package {})", resolved.model.provider_id, resolved.model.id, crate::provider_media::kind_name(kind), resolved.model.package.unwrap_or(resolved.snapshot.provider.package)) }
+pub fn unsupported_route(resolved: &Resolved, kind: crate::provider_media::Kind) -> crate::server_media::GenError {
+    crate::server_media::GenError::Unsupported_model { provider: resolved.model.provider_id.clone(), model: resolved.model.id.clone(), capability: crate::provider_media::kind_name(kind).to_string(), message: format!("{}/{} has no {} API opencode can call (package {})", resolved.model.provider_id, resolved.model.id, crate::provider_media::kind_name(kind), resolved.model.package.clone().unwrap_or_else(|| resolved.snapshot.provider.package.clone())) }
 }
 
-pub fn parse_json_body(status: Option<_>, provider: _, body: _) {
-    match crate::json::parse(body) {
+pub fn parse_json_body(status: Option<i64>, provider: &str, body: &str) -> Result<Json, crate::server_media::GenError> {
+    match crate::json::parse(body.to_string()) {
         Ok(json) => {
             Ok(json)
         }
         Err(_) => {
-            Err(crate::server_media::Provider_request { provider, reason: "provider", message: "Provider returned an invalid response", status, retry_after_ms: None })
+            Err(crate::server_media::GenError::Provider_request { provider: provider.to_string(), reason: "provider".to_string(), message: "Provider returned an invalid response".to_string(), status, retry_after_ms: None })
         }
     }
 }
 
-pub fn usage_fields(body: _) {
-    let mut usage = crate::json::find("usage", body);
-    let mut tokens = match usage {
+pub fn usage_fields(body: &Json) -> Vec<(String, Json)> {
+    let usage = crate::json::find("usage".to_string(), body.clone());
+    match usage {
         Some(usage) => {
-            let mut input = match crate::json::find("input_tokens", usage) {
+            let input = match crate::json::find("input_tokens".to_string(), usage.clone()) {
                 Some(v) => {
                     crate::json::as_float(v)
                 }
                 None => {
-                    match crate::json::find("prompt_tokens", usage) {
+                    match crate::json::find("prompt_tokens".to_string(), usage.clone()) {
                         Some(v) => {
                             crate::json::as_float(v)
                         }
@@ -690,12 +702,12 @@ pub fn usage_fields(body: _) {
                     }
                 }
             };
-            let mut output = match crate::json::find("output_tokens", usage) {
+            let output = match crate::json::find("output_tokens".to_string(), usage.clone()) {
                 Some(v) => {
                     crate::json::as_float(v)
                 }
                 None => {
-                    match crate::json::find("completion_tokens", usage) {
+                    match crate::json::find("completion_tokens".to_string(), usage) {
                         Some(v) => {
                             crate::json::as_float(v)
                         }
@@ -708,37 +720,38 @@ pub fn usage_fields(body: _) {
             if ((input == None) && (output == None)) {
                 Vec::new()
             } else {
-                vec![("tokens", Json::Object({ let mut __v = match input {
+                let mut fields = match input {
                     Some(n) => {
-                        vec![("input", Json::Number(format!("{}", n)))]
+                        vec![("input".to_string(), Json::Number(format!("{}", n)))]
                     }
                     None => {
                         Vec::new()
                     }
-                }.clone(); __v.extend(match output {
+                };
+                fields.extend(match output {
                     Some(n) => {
-                        vec![("output", Json::Number(format!("{}", n)))]
+                        vec![("output".to_string(), Json::Number(format!("{}", n)))]
                     }
                     None => {
                         Vec::new()
                     }
-                }); __v }))]
+                });
+                vec![("tokens".to_string(), Json::Object(fields))]
             }
         }
         None => {
             Vec::new()
         }
-    };
-    tokens
+    }
 }
 
 // let ( let* ) = Result.bind -- lowered to match Ok/Err at use sites in this module.
 
 // ---------- generate.image ----------
-pub fn image_body(provider: _, base_url: _, default_response_format: _, route: _, request: crate::provider_media::ImageRequest) {
-    match route.id {
+pub fn image_body(provider: Option<&str>, base_url: Option<&str>, default_response_format: Option<&str>, route: &crate::provider_media::Route, request: &crate::provider_media::ImageRequest) -> Result<Json, crate::provider_media::Error> {
+    match route.id.as_str() {
         "openai-images" => {
-            crate::provider_media::openai_images_body(/*~provider*/ provider, /*?base_url*/ base_url, /*?default_response_format*/ default_response_format, request)
+            crate::provider_media::openai_images_body(provider, base_url, default_response_format, request)
         }
         "meta-images" => {
             crate::provider_media::meta_images_body(request)
@@ -765,7 +778,7 @@ pub fn image_body(provider: _, base_url: _, default_response_format: _, route: _
             crate::provider_media::interactions_images_body(request)
         }
         _ => {
-            crate::provider_media::openai_images_body(/*~provider*/ provider, /*?base_url*/ base_url, /*?default_response_format*/ default_response_format, request)
+            crate::provider_media::openai_images_body(provider, base_url, default_response_format, request)
         }
     }
 }

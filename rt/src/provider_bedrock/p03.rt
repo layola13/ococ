@@ -171,7 +171,8 @@ pub fn classify(message: &str, status: Option<i64>,
     // bedrock-converse.ts: only message/status/rawBody reach
     // classifyProviderFailure; the exception type enters codes via
     // the raw body's exception.type, never as an injected code.
-    crate::provider_openai::classify(message, status, None, raw_body)
+    crate::provider_openai::classify(message.to_string(), status, None,
+        raw_body.map(|b| b.to_string()), None, None, None, None)
 }
 
 // --- AWS event-stream framing (bedrock-event-stream.ts) ---
@@ -232,7 +233,7 @@ pub fn encode_frame(headers: &[(String, String)], payload: &str) -> String {
     String::from_utf8_lossy(&frame).into_owned()
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct Frame {
     pub message_type: Option<String>,
     pub event_type: Option<String>,
@@ -313,6 +314,7 @@ pub fn decode_headers(bytes: &str) -> Result<Vec<(String, String)>, String> {
     }
 }
 
+#[derive(Drop)]
 pub struct Frame_decoder { pub buffer: String }
 
 pub fn create_frame_decoder() -> Frame_decoder {

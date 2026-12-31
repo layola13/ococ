@@ -1,0 +1,705 @@
+// Ported from lib/provider_error.ml (ococ 0.1.249), part 2:
+// provider codes, pattern tables, AIError reason, classification.
+
+use crate::json::Json;
+
+use super::*;
+
+// --- provider-codes.ts ---
+
+pub fn aws_error_type(value: Option<&str>) -> Vec<String> {
+    match value {
+        Some(value) => {
+            let no_suffix = match value.find(':') {
+                Some(idx) => &value[..idx],
+                None => value,
+            };
+            let name = match no_suffix.find('#') {
+                Some(idx) => &no_suffix[idx + 1..],
+                None => no_suffix,
+            };
+            vec![name.to_string()]
+        }
+        None => Vec::new(),
+    }
+}
+
+pub fn json_of_string(s: &str) -> Option<Json> {
+    crate::json::parse(s.to_string()).ok()
+}
+
+pub fn record_field<'a>(json: &'a Json, key: &str) -> Option<&'a Json> {
+    match json {
+        Json::Object(_) => crate::json::find(key, json),
+        _ => None,
+    }
+}
+
+pub fn string_field(json: &Json, key: &str) -> Option<String> {
+    match record_field(json, key) {
+        Some(Json::String(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+// root record: the value itself, or a one-element [{error: {...}}] wrap
+pub fn error_root<'a>(json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(_) => Some(json),
+        Json::Array(items) if items.len() == 1 => match &items[0] {
+            item @ Json::Object(_) => match crate::json::find("error", item) {
+                Some(Json::Object(_)) => Some(item),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn object_field<'a>(parent: Option<&'a Json>, key: &str) -> Option<&'a Json> {
+    match parent {
+        Some(p) => match crate::json::find(key, p) {
+            Some(v @ Json::Object(_)) => Some(v),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+pub fn provider_codes(value: Option<&Json>) -> Vec<String> {
+    let decoded: Option<Json> = match value {
+        Some(Json::String(s)) => json_of_string(s),
+        other => other.cloned(),
+    };
+    let root = match decoded.as_ref().and_then(error_root) {
+        None => return Vec::new(),
+        Some(root) => root.clone(),
+    };
+    let error = object_field(Some(&root), "error").cloned();
+    let inner = object_field(error.as_ref(), "innererror").cloned();
+    let metadata = object_field(error.as_ref(), "metadata").cloned();
+    let response = object_field(Some(&root), "response").cloned();
+    let response_error = object_field(response.as_ref(), "error").cloned();
+    let exception_ = object_field(Some(&root), "exception").cloned();
+    let field = |parent: &Option<Json>, key: &str| -> Option<String> {
+        parent.as_ref().and_then(|p| string_field(p, key))
+    };
+    let details: Vec<String> = match error
+        .as_ref()
+        .and_then(|e| crate::json::find("details", e))
+    {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| string_field(item, "reason"))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    out.extend(string_field(&root, "code"));
+    out.extend(aws_error_type(string_field(&root, "__type").as_deref()));
+    out.extend(aws_error_type(string_field(&root, "code").as_deref()));
+    for v in [
+        string_field(&root, "error_type"),
+        field(&error, "code"),
+        field(&error, "type"),
+        field(&error, "status"),
+        field(&error, "error_type"),
+    ] {
+        out.extend(v);
+    }
+    out.extend(details);
+    for v in [
+        field(&inner, "code"),
+        field(&metadata, "error_type"),
+        field(&response_error, "code"),
+        field(&response, "error_type"),
+        field(&exception_, "type"),
+    ] {
+        out.extend(v);
+    }
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct HttpContext {
+    pub url: String,
+    pub status: i64,
+    pub headers: Vec<(String, String)>,
+}
+
+pub fn reported_code(
+    body: Option<&str>,
+    http: Option<&HttpContext>,
+) -> Option<String> {
+    let from_body = match body {
+        None => Vec::new(),
+        Some(b) => provider_codes(Some(&Json::String(b.to_string()))),
+    };
+    let from_header = match http {
+        Some(h) => aws_error_type(
+            h.headers
+                .iter()
+                .find(|(k, _)| k == "x-amzn-errortype")
+                .map(|(_, v)| v.as_str()),
+        ),
+        None => Vec::new(),
+    };
+    from_body.into_iter().chain(from_header).next()
+}
+
+// --- provider-error.ts pattern tables (verbatim) ---
+
+pub fn overflow_patterns() -> Vec<&'static str> {
+    vec![
+        r#"prompt is too long"#,
+        r#"input is too long for (?:the )?(?:requested|selected) model"#,
+        r#"too large for the model'?s configured input limit"#,
+        r#"input tokens exceeds? the model'?s? context limit"#,
+        r#"exceeded this model context window limit"#,
+        r#"exceeds the context window"#,
+        r#"exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))"#,
+        r#"input token count.*exceeds the maximum"#,
+        r#"number of input tokens exceeds maximum length"#,
+        r#"tokens in request more than max tokens allowed"#,
+        r#"maximum prompt length is \d+"#,
+        r#"reduce the length of the messages"#,
+        r#"requested input length \d+ exceeds maximum input length"#,
+        r#"maximum context length is \d+ tokens"#,
+        r#"exceeds (?:the )?maximum allowed input length of [\d,]+ tokens?"#,
+        r#"input(?: \(\d+ tokens\))? is longer than the model'?s context length"#,
+        r#"exceeds the limit of \d+"#,
+        r#"exceeds the available context size"#,
+        r#"greater than the context length"#,
+        r#"`inputs` tokens \+ `max_new_tokens` must be <= \d+"#,
+        r#"context window exceeds limit"#,
+        r#"context window exceeded"#,
+        r#"exceeded model token limit"#,
+        r#"context[_ ]length[_ ]exceeded"#,
+        r#"context length is only \d+ tokens"#,
+        r#"input length.*exceeds.*context length"#,
+        r#"prompt (?:too long|exceeds max length|超长)"#,
+        r#"too large for model with \d+ maximum context length"#,
+        r#"prompt has [\d,]+ tokens?, but the configured context size is [\d,]+ tokens?"#,
+        r#"model_context_window_exceeded"#,
+        r#"range of input length should be"#,
+        r#"too many tokens"#,
+        r#"token limit exceeded"#,
+    ]
+}
+
+pub fn payload_patterns() -> Vec<&'static str> {
+    vec![
+        r#"request entity too large"#,
+        r#"payload too large"#,
+        r#"request too large"#,
+        r#"\bdecoded body exceeds \d+ bytes\b"#,
+        r#"\brequest bodies must be at most \d+(?:\.\d+)?\s*(?:b|bytes|kb|kib|mb|mib|gb|gib)\b"#,
+        r#"\bmessage size \(\d+ bytes\) exceeds [\d.]+\s*mb limit\b"#,
+        r#"\brequest body(?: is)? too large\b"#,
+        r#"\brequest size exceeds the limit of\b"#,
+        r#"\bexceeds the body size limit\b"#,
+        r#"\brequest exceeds the maximum (?:size|number of bytes)\b"#,
+        r#"\buse a smaller request size\b"#,
+    ]
+}
+
+pub fn media_limit_patterns() -> Vec<&'static str> {
+    vec![
+        r#"\btoo many (?:images?|pdfs?|videos?|audios?|media files?)\b(?!\s*(?:pages?|tokens?|pixels?|px|bytes?))"#,
+        r#"\btoo much media\b"#,
+        r#"\b(?:image|pdf|video|audio) count exceeds (?:the )?(?:max(?:imum)?|limit)\b"#,
+        r#"\brequest contains \d+ (?:images?|pdfs?|videos?|audios?),?\s*exceeding (?:the )?(?:max(?:imum)?|limit)\b"#,
+        r#"\b(?:total )?number of (?:the )?(?:input )?(?:images?|pdfs?|videos?|audios?)\b(?!\s*(?:pages?|tokens?|pixels?|px|bytes?)).{0,20}\bexceeds?\b.{0,25}\b(?:max(?:imum)?|limit)\b"#,
+        r#"\bexceed(?:s|ed|ing) (?:the )?max(?:imum)? (?:allowed )?(?:number|count) of (?:images?|pdfs?|videos?|audios?)\b(?!\s*(?:pages?|tokens?|pixels?|px|bytes?))"#,
+        r#"\bat most \d+ (?:new )?(?:image|pdf|video|audio)(?:s|\(s\))?\b(?!\s*(?:pixels?|px|mb|mib|kb|kib|gb|gib|bytes?|pages?|tokens?))"#,
+        r#"\b(?:images?|pdfs?|videos?|audios?) exceed(?:s|ed)? the api limit\b"#,
+        r#"\ba request may include (?:one|\d+) (?:images?|pdfs?|videos?|audios?)\b"#,
+    ]
+}
+
+pub fn overflow_exclusions() -> Vec<&'static str> {
+    vec![
+        r#"^(throttling error|service unavailable):"#,
+        r#"rate limit"#,
+        r#"too many requests"#,
+        r#"\brequest size exceeds the limit of\b"#,
+        r#"\brequest bodies must be at most\b"#,
+        r#"max[_ ]tokens must be less than"#,
+        r#"too many tokens(?: per day)?, please wait"#,
+    ]
+}
+pub fn media_limit_codes() -> Vec<&'static str> {
+    vec!["too_many_images", "too_many_videos", "too_many_pdfs", "too_many_audios"]
+}
+
+pub fn is_context_overflow_message(message: &str) -> bool {
+    !overflow_exclusions()
+        .iter()
+        .any(|p| re_test(p, message))
+        && (overflow_patterns().iter().any(|p| re_test(p, message))
+            || re_test(r#"^4(?:00|13)\s*(status code)?\s*\(no body\)"#, message))
+}
+
+pub fn is_payload_too_large(message: &str) -> bool {
+    payload_patterns().iter().any(|p| re_test(p, message))
+}
+
+pub fn is_media_limit(message: &str) -> bool {
+    media_limit_patterns().iter().any(|p| re_test(p, message))
+}
+
+pub fn quota_codes() -> Vec<&'static str> {
+    vec![
+        "insufficient_quota",
+        "usage_not_included",
+        "billing_error",
+        "gousagelimiterror",
+        "budgetlimiterror",
+        "freeusagelimiterror",
+        "freelimitgoactiveerror",
+        "creditlimitexceeded",
+    ]
+}
+
+pub fn auth_codes() -> Vec<&'static str> {
+    vec![
+        "authentication_error",
+        "permission_error",
+        "permission_denied",
+        "api_key_invalid",
+    ]
+}
+
+pub fn server_codes() -> Vec<&'static str> {
+    vec![
+        "api_error",
+        "internal_error",
+        "internalserverexception",
+        "modelstreamerrorexception",
+        "overloaded_error",
+        "server_error",
+        "server_is_overloaded",
+        "slow_down",
+        "serviceunavailableexception",
+    ]
+}
+
+pub fn invalid_request_codes() -> Vec<&'static str> {
+    vec![
+        "model_not_found",
+        "invalid_prompt",
+        "invalid_request",
+        "invalid_request_error",
+        "validationexception",
+    ]
+}
+
+pub fn content_policy_codes() -> Vec<&'static str> {
+    vec![
+        "content_filter",
+        "content_moderation",
+        "responsibleaipolicyviolation",
+        "content_policy_violation",
+        "image_content_policy_violation",
+        "cyber_policy",
+        "refusal",
+        "datainspectionfailed",
+        "moderation_blocked",
+        "imagine:content-moderated",
+        "safety",
+        "prohibited_content",
+        "blocklist",
+        "image_safety",
+        "content_blocked",
+        "sensitive_words_detected",
+    ]
+}
+
+pub const GATEWAY_CODE_LABEL: &str = r#"^[^:\n]+: \[([A-Za-z0-9_.-]+)\]"#;
+pub const AUTH_TEXT: &str = r#"incorrect api key provided"#;
+pub const RATE_LIMIT_TEXT: &str =
+    r#"rate increased too quickly|rate[-_\s]?limit|too[_\s]?many[_\s]?requests"#;
+pub const QUOTA_TEXT: &str = r#"insufficient[-_\s]?(?:quota|balance)|(?<!token_)quota[-_\s]?exceeded|budget exceeded|usage limit|(?<!rate[-_\s]?)limit exhausted|package has expired|plan does not yet include"#;
+pub const CONTENT_POLICY_TEXT: &str = r#"violating our usage policy|blocked by content filtering policy|content[-_\s]?policy|rejected (?:as a result of our|by the) safety system|detected potentially unsafe or sensitive content|rejected in accordance with our terms of use|contains sensitive content"#;
+pub const THINKING_SIGNATURE_TEXT: &str =
+    r#"invalid \W?signature\W? in \W?thinking\W? block"#;
+pub const SERVER_ERROR_TEXT: &str = r#"\b(?:try again|(?:please |you can )?retry (?:the |this |your )?request|try (?:the |this |your )?request again|(?:currently |temporarily )?at capacity|overloaded|temporarily unavailable|service[-_\s]?unavailable|(?:server|internal)[-_\s]?error|server (?:is )?busy|provider returned (?:an )?error|resource[-_\s]?exhausted|upstream (?:connect|connection|request)|request buffer limit while retrying upstream)\b"#;
+
+// providerErrorMessage: common error body layouts in priority order;
+// a message must contain a non-space character.
+pub fn provider_error_message(body: &str) -> Option<String> {
+    fn non_blank(value: Option<&Json>) -> Option<String> {
+        match value {
+            Some(Json::String(s)) if re_test(r#"\S"#, s) => Some(s.clone()),
+            _ => None,
+        }
+    }
+    fn nested_error_message(root: &Json) -> Option<String> {
+        match crate::json::find("error", root) {
+            Some(e @ Json::Object(_)) => {
+                non_blank(crate::json::find("message", e))
+            }
+            _ => None,
+        }
+    }
+    let json = json_of_string(body)?;
+    let candidates: Vec<Option<String>> = vec![
+        match &json {
+            Json::Object(_) => nested_error_message(&json),
+            _ => None,
+        },
+        match &json {
+            Json::Array(items) if items.len() == 1 => match &items[0] {
+                item @ Json::Object(_) => nested_error_message(item),
+                _ => None,
+            },
+            _ => None,
+        },
+        match &json {
+            Json::Object(_) => non_blank(crate::json::find("error", &json)),
+            _ => None,
+        },
+        match &json {
+            Json::Object(_) => non_blank(crate::json::find("message", &json)),
+            _ => None,
+        },
+        match &json {
+            Json::Object(_) => non_blank(crate::json::find("Message", &json)),
+            _ => None,
+        },
+        match &json {
+            Json::Object(_) => non_blank(crate::json::find("detail", &json)),
+            _ => None,
+        },
+        match &json {
+            Json::Object(_) => match crate::json::find("errors", &json) {
+                Some(Json::Array(items)) if !items.is_empty() => {
+                    match &items[0] {
+                        first @ Json::Object(_) => {
+                            non_blank(crate::json::find("message", first))
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        },
+    ];
+    candidates.into_iter().find_map(|x| x)
+}
+
+// --- AIError reason (schema/errors.ts) ---
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Reason {
+    pub tag: String,
+    pub message: String,
+    pub body: Option<String>,
+    pub http: Option<HttpContext>,
+    pub cause: Option<String>,
+    pub code: Option<String>,
+    pub retry_after_ms: Option<i64>,
+    pub problem: Option<String>,
+    pub operation: Option<String>,
+    pub scope: Option<String>,
+    pub timeout_ms: Option<i64>,
+    pub transport: Option<String>,
+    pub delivery: Option<String>,
+    pub provider: Option<String>,
+    pub route: Option<String>,
+    pub state: Option<String>,
+    pub job_id: Option<String>,
+    pub parameter: Option<String>,
+}
+
+pub fn make_reason(tag: &str, message: String) -> Reason {
+    Reason {
+        tag: tag.to_string(),
+        message,
+        body: None,
+        http: None,
+        cause: None,
+        code: None,
+        retry_after_ms: None,
+        problem: None,
+        operation: None,
+        scope: None,
+        timeout_ms: None,
+        transport: None,
+        delivery: None,
+        provider: None,
+        route: None,
+        state: None,
+        job_id: None,
+        parameter: None,
+    }
+}
+
+pub fn retry_hint(http: Option<&HttpContext>) -> Option<bool> {
+    match http {
+        None => None,
+        Some(h) if h.status < 400 => None,
+        Some(h) => match h
+            .headers
+            .iter()
+            .find(|(k, _)| k == "x-should-retry")
+            .map(|(_, v)| v.as_str())
+        {
+            Some("true") => Some(true),
+            Some("false") => Some(false),
+            _ => None,
+        },
+    }
+}
+
+pub fn contains_sub(haystack: &str, needle: &str) -> bool {
+    needle.is_empty()
+        || haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|w| w == needle.as_bytes())
+}
+
+pub fn is_retryable(reason: &Reason) -> bool {
+    match reason.tag.as_str() {
+        "ProviderConfiguration" => false,
+        "QuotaExceeded" => {
+            if reason
+                .body
+                .as_ref()
+                .map(|b| contains_sub(b, "FreeLimitGoActiveError"))
+                == Some(true)
+            {
+                false
+            } else {
+                retry_hint(reason.http.as_ref()).unwrap_or(false)
+            }
+        }
+        "RateLimit" | "Provider" => {
+            retry_hint(reason.http.as_ref()).unwrap_or(true)
+        }
+        "Timeout" => retry_hint(reason.http.as_ref())
+            .unwrap_or(reason.scope.as_deref() != Some("poll")),
+        "Network" => retry_hint(reason.http.as_ref()).unwrap_or(
+            reason.delivery.as_deref() != Some("rejected")
+                && (reason.delivery.as_deref() != Some("accepted")
+                    || reason.operation.as_deref() == Some("read")),
+        ),
+        _ => retry_hint(reason.http.as_ref()).unwrap_or(false),
+    }
+}
+
+pub fn is_context_overflow(reason: &Reason) -> bool {
+    reason.tag == "ContextOverflow"
+}
+
+// withContext: replace body/http; provider-reported reasons read their
+// code from them when they have none (Network keeps its own code).
+pub fn with_context(
+    reason: Reason,
+    body: Option<String>,
+    http: Option<HttpContext>,
+) -> Reason {
+    let mut next = Reason {
+        body: if body.is_some() { body } else { reason.body.clone() },
+        http: if http.is_some() { http } else { reason.http.clone() },
+        ..reason.clone()
+    };
+    let provider_reported = [
+        "RateLimit",
+        "QuotaExceeded",
+        "ContextOverflow",
+        "PayloadTooLarge",
+        "MediaLimit",
+        "InvalidReasoning",
+        "InvalidRequest",
+        "Authentication",
+        "ContentFilter",
+        "Provider",
+        "InvalidOutput",
+    ]
+    .contains(&reason.tag.as_str());
+    if provider_reported && next.code.is_none() {
+        if let Some(code) =
+            reported_code(next.body.as_deref(), next.http.as_ref())
+        {
+            next.code = Some(code);
+        }
+    }
+    next
+}
+
+pub fn configuration_error(provider: &str, message: String) -> Reason {
+    Reason {
+        provider: Some(provider.to_string()),
+        ..make_reason("ProviderConfiguration", message)
+    }
+}
+
+// --- classifyProviderFailure ---
+
+#[allow(clippy::too_many_arguments)]
+pub fn classify_provider_failure(
+    message: String,
+    status: Option<i64>,
+    raw_body: Option<String>,
+    data: Option<Json>,
+    http: Option<HttpContext>,
+    retry_after_ms: Option<i64>,
+    cause: Option<String>,
+) -> Reason {
+    let details = |tag: &str| -> Reason {
+        Reason {
+            body: raw_body.clone(),
+            http: http.clone(),
+            cause: cause.clone(),
+            code: reported_code(raw_body.as_deref(), http.as_ref()),
+            ..make_reason(tag, message.clone())
+        }
+    };
+    let body = raw_body.clone().unwrap_or_default();
+    let mut codes: Vec<String> = Vec::new();
+    codes.extend(provider_codes(data.as_ref()));
+    codes.extend(provider_codes(Some(&Json::String(body.clone()))));
+    codes.extend(provider_codes(Some(&Json::String(message.clone()))));
+    codes.extend(
+        re_exec_captures(GATEWAY_CODE_LABEL, &message).unwrap_or_default(),
+    );
+    codes.extend(aws_error_type(
+        http.as_ref().and_then(|h| {
+            h.headers
+                .iter()
+                .find(|(k, _)| k == "x-amzn-errortype")
+                .map(|(_, v)| v.as_str())
+        }),
+    ));
+    let codes: Vec<String> = codes
+        .into_iter()
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let has = |code: &str| codes.iter().any(|c| c == code);
+    let any_in = |set: Vec<&str>| {
+        codes.iter().any(|code| set.contains(&code.as_str()))
+    };
+    let text = [message.clone(), body]
+        .into_iter()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let client_scoped = match status {
+        None => true,
+        Some(s) => s >= 400 && s < 500,
+    };
+    let media_status = matches!(status, None | Some(400) | Some(413) | Some(422));
+    if media_status
+        && !has("throttlingexception")
+        && (any_in(media_limit_codes()) || is_media_limit(&text))
+    {
+        details("MediaLimit")
+    } else if status != Some(429)
+        && !has("throttlingexception")
+        && (has("request_too_large")
+            || has("user_request_timeout")
+            || is_payload_too_large(&text))
+    {
+        details("PayloadTooLarge")
+    } else if client_scoped
+        && (has("context_length_exceeded")
+            || has("model_context_window_exceeded")
+            || (status != Some(429)
+                && !has("throttlingexception")
+                && is_context_overflow_message(&text)))
+    {
+        details("ContextOverflow")
+    } else if status == Some(413) {
+        details("PayloadTooLarge")
+    } else if client_scoped
+        && status != Some(429)
+        && re_test(THINKING_SIGNATURE_TEXT, &message)
+    {
+        details("InvalidReasoning")
+    } else if any_in(content_policy_codes())
+        || (client_scoped && re_test(CONTENT_POLICY_TEXT, &message))
+    {
+        details("ContentFilter")
+    } else if status == Some(402)
+        || any_in(quota_codes())
+        || (status == Some(429) && re_test(QUOTA_TEXT, &text))
+    {
+        Reason {
+            retry_after_ms,
+            ..details("QuotaExceeded")
+        }
+    } else if status == Some(401)
+        || status == Some(403)
+        || any_in(auth_codes())
+        || (status == Some(400) && re_test(AUTH_TEXT, &text))
+    {
+        details("Authentication")
+    } else if status == Some(429)
+        || codes.iter().any(|code| {
+            contains_sub(code, "rate_limit")
+                || code == "too_many_requests"
+                || code == "throttlingexception"
+        })
+        || re_test(RATE_LIMIT_TEXT, &text)
+    {
+        Reason {
+            retry_after_ms,
+            ..details("RateLimit")
+        }
+    } else if status == Some(408)
+        || status == Some(409)
+        || matches!(status, Some(s) if s >= 500)
+        || ((match status {
+            None => true,
+            Some(s) => s < 400,
+        }) && ((!any_in(invalid_request_codes())
+            && re_test(SERVER_ERROR_TEXT, &text))
+            || codes.iter().any(|code| {
+                server_codes().contains(&code.as_str())
+                    || contains_sub(code, "exhausted")
+                    || contains_sub(code, "unavailable")
+            })))
+    {
+        Reason {
+            problem: Some("internal".to_string()),
+            retry_after_ms,
+            ..details("Provider")
+        }
+    } else if any_in(invalid_request_codes()) {
+        details("InvalidRequest")
+    } else if matches!(status, Some(s) if s >= 400 && s < 500) {
+        details("InvalidRequest")
+    } else {
+        Reason {
+            problem: Some("unknown".to_string()),
+            ..details("Provider")
+        }
+    }
+}
+
+// The replica's flat problem string for a classified reason.
+pub fn problem_of_reason(reason: &Reason) -> String {
+    match reason.tag.as_str() {
+        "ContextOverflow" => "context-overflow".to_string(),
+        "PayloadTooLarge" => "payload-too-large".to_string(),
+        "MediaLimit" => "media-limit".to_string(),
+        "InvalidReasoning" => "invalid-reasoning".to_string(),
+        "InvalidRequest" => "invalid-request".to_string(),
+        "Authentication" => "auth".to_string(),
+        "ContentFilter" => "content-policy".to_string(),
+        "QuotaExceeded" => "quota".to_string(),
+        "RateLimit" => "rate-limit".to_string(),
+        "Provider" => reason
+            .problem
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string()),
+        "InvalidOutput" => "invalid-output".to_string(),
+        "Unsupported" => "unsupported".to_string(),
+        "ProviderConfiguration" => "configuration".to_string(),
+        _ => "unknown".to_string(),
+    }
+}

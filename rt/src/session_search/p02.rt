@@ -1,681 +1,574 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn fail(db: RtAny, error: RtAny) {
-  immediate db (||
-      let* raw = read_state db;
-      match current raw {
-      Some(state) if state.status = Building => 
-          write_state db { state { // RT-TODO: with status = Failed; error = Some error }
-      _ => Ok ())
+use super::*;
+use super::helpers::*;
 
-/* Restarts a failed build from the beginning. */
+// --- query (search.ts) ---
 
-
-}}}}
-pub fn retry(db: RtAny) {
-  immediate db (||
-      let* raw = read_state db;
-      match current raw {
-      Some(state) if state.status = Failed => 
-          write_state db
-            {
-              state { // RT-TODO: with
-              status = Building;
-              phase = Titles;
-              after = None;
-              processed = 0;
-              skipped = 0;
-              error = None;
-            }
-      _ => Ok ())
-
-
-
-}}}
-pub fn state(db: RtAny) {
-  let* raw = read_state db;
-  Ok (current raw)
-
-/* Drives [ensure] + [build_chunk] to completion (the search-build
-   loop): busy/locked waits, a failing chunk is skipped once, then
-   the build is marked failed. */
-
+pub fn clamp(value: i64, low: i64, high: i64) -> i64 {
+    min(high, max(low, value))
 }
-pub fn build_all(db: RtAny) {
-  match ensure db {
-  Error _ as error => error
-  Ok (Unsupported reason) => Error reason
-  Ok(Newer) => Ok ()
-  Ok (Ready state) => 
-      if state.status != Building { Ok ()
-      } else {
-        let go = |skipped| {  };
-          match build_chunk db /*~*/skip: skipped () {
-          Ok(true) => Ok ()
-          Ok(false) => go false
-          Error message => 
-              if skipped {
-                let* () = fail db message;
-                Error message
-              } else { go true
-        go false
 
-/* --- query (search.ts) --- */
-
-
-
-}}}}}
-pub fn clamp(value: RtAny, low: RtAny, high: RtAny) {
-    min high (max low value)
-
-
+pub fn format_time(ms: i64) -> String {
+    // Unix.gmtime replacement: civil-from-days algorithm.
+    let secs = ms.div_euclid(1000);
+    let days = secs.div_euclid(86400);
+    let tod = secs.rem_euclid(86400);
+    let (hour, minute) = (tod / 3600, (tod % 3600) / 60);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", year, m, d, hour, minute)
 }
-pub fn format_time(ms: RtAny) {
-  let tm = unix::gmtime (i64::to_float ms / 1000.);
-  format! "%04d-%02d-%02d %02d:%02d" (tm.unix::tm_year + 1900)
-    (tm.unix::tm_mon + 1) tm.unix::tm_mday tm.unix::tm_hour tm.unix::tm_min
 
-
+pub fn normalize_dir(directory: &str) -> String {
+    let trimmed = directory.trim_matches(
+        |c| c == ' ' || c == '\t' || c == '\n' || c == '\r');
+    let slashed: String = trimmed.chars()
+        .map(|c| if c == '\\' { '/' } else { c }).collect();
+    let stripped = slashed.trim_end_matches('/');
+    if stripped == "" { "/".to_string() } else { stripped.to_string() }
 }
-pub fn normalize_dir(directory: RtAny) {
-  let mut trimmed =
-    let trim_left = |i| {  };
-      if i < String::length directory
-         && (directory[i] = b' ' || directory[i] = b'\t'
-            || directory[i] = b'\n' || directory[i] = b'\r')
-      { trim_left (i + 1)
-      } else { i
-    let trim_right = |i| {  };
-      if i > 0
-         && (directory[i - 1] = b' ' || directory[i - 1] = b'\t'
-            || directory[i - 1] = b'\n' || directory[i - 1] = b'\r')
-      { trim_right (i - 1)
-      } else { i
-    let mut start = trim_left 0;
-    let mut stop = trim_right (String::length directory);
-    if stop <= start { "" } else { String::sub directory start (stop - start)
-  let mut slashed = String::map (|c| if c = b'\\' { b'/' } else { c) trimmed;
-  let strip = |value| {  };
-    if String::length value > 0 && value[String::length value - 1] = b'/' {
-      strip (String::sub value 0 (String::length value - 1))
-    } else { value
-  let mut stripped = strip slashed;
-  if stripped = "" { "/" } else { stripped
 
-
-
-
-}}}}}}}
-pub fn escape_like(value: RtAny) {
-  value /*RT-TODO: pipe |>*/ |v| replace_all v "\\" "\\\\" /*RT-TODO: pipe |>*/ |v|
-  replace_all v "%" "\\%" /*RT-TODO: pipe |>*/ |v| replace_all v "_" "\\_"
-
-/* Session filter conditions over session_v2 (aliased by the caller
-   through [prefix], "" or "session_v2."). */
-
+pub fn escape_like(value: &str) -> String {
+    let v = replace_all(value, "\\", "\\\\");
+    let v = replace_all(&v, "%", "\\%");
+    replace_all(&v, "_", "\\_")
 }
-pub fn session_conditions(prefix: RtAny, session_id: Option<RtAny>, project_id: Option<RtAny>, directory: Option<RtAny>, subagents: RtAny) {
-  let mut conditions = ref [];
-  (match session_id {
-  Some(id) => conditions = (prefix + "id = " + text id) /*RT-TODO: cons ::*/ , *conditions
-  None => ());
-  (match project_id {
-  Some(id) => conditions = (prefix + "project_id = " + text id) /*RT-TODO: cons ::*/ , *conditions
-  None => ());
-  (match directory {
-  Some(directory) => 
-      let mut dir = normalize_dir directory;
-      let mut pattern = if dir = "/" { "/%" } else { escape_like dir + "/%";
-      conditions =
-        format! "(%sdirectory = %s OR %sdirectory LIKE %s ESCAPE '\\')"
-          prefix (text dir) prefix (text pattern)
-        /*RT-TODO: cons ::*/ , *conditions
-  None => ());
-  if *subagents {
-    conditions = (prefix + "parent_id IS NULL") /*RT-TODO: cons ::*/ , *conditions;
-  list::rev *conditions
 
-
-
-}}}}}}
-pub fn summary_of_row() {
-    function
-  [ Some(id); title; Some(directory); Some(created); Some(updated); parent ] => 
-      let mut title = 
-        match title { Some(title) when title != "" -> title | _ -> "(untitled)"
-      Some
-        (crate::json::Object
-           ([
-              ("sessionID", crate::json::String(id));
-              ("title", crate::json::String(title));
-              ("directory", crate::json::String(directory));
-              ( "created",
-                crate::json::String
-                  (format_time
-                     (option_::value (i64::of_string_opt created) /*~*/default: 0i64)) );
-              ( "updated",
-                crate::json::String
-                  (format_time
-                     (option_::value (i64::of_string_opt updated) /*~*/default: 0i64)) );
-            ]
-           /*RT-TODO: list append @*/ + match parent {
-             Some(parent) => [ ("parentID", crate::json::String(parent)) ]
-             None => []))
-  _ => None
-
-
-
-
-}}}
-pub fn summary_columns(prefix: RtAny) {
-  [
-    prefix + "id";
-    prefix + "title";
-    prefix + "directory";
-    prefix + "time_created";
-    prefix + "time_updated";
-    prefix + "parent_id";
-  ]
-
-
+// Session filter conditions over session_v2 (aliased by the caller
+// through [prefix], "" or "session_v2.").
+pub fn session_conditions(prefix: &str, session_id: Option<String>,
+        project_id: Option<String>, directory: Option<String>,
+        subagents: bool) -> Vec<String> {
+    let mut conditions: Vec<String> = vec![];
+    if let Some(id) = session_id {
+        conditions.push(format!("{}id = {}", prefix, text(&id)));
+    }
+    if let Some(id) = project_id {
+        conditions.push(format!("{}project_id = {}", prefix, text(&id)));
+    }
+    if let Some(directory) = directory {
+        let dir = normalize_dir(&directory);
+        let pattern = if dir == "/" { "/%".to_string() }
+            else { format!("{}/%", escape_like(&dir)) };
+        conditions.push(format!(
+            "({0}directory = {1} OR {0}directory LIKE {2} ESCAPE '\\')",
+            prefix, text(&dir), text(&pattern)));
+    }
+    if !subagents {
+        conditions.push(format!("{}parent_id IS NULL", prefix));
+    }
+    conditions
 }
+
+pub fn summary_of_row(row: &[Option<String>]) -> Option<Json> {
+    let (id, title, directory, created, updated, parent) = match row {
+        [Some(id), title, Some(directory), Some(created), Some(updated),
+            parent] =>
+            (id, title, directory, created, updated, parent),
+        _ => return None,
+    };
+    let title = match title {
+        Some(title) if title != "" => title.clone(),
+        _ => "(untitled)".to_string(),
+    };
+    let mut fields = vec![
+        ("sessionID".into(), Json::String(id.clone())),
+        ("title".into(), Json::String(title)),
+        ("directory".into(), Json::String(directory.clone())),
+        ("created".into(), Json::String(format_time(
+            i64_of_string_opt(created).unwrap_or(0)))),
+        ("updated".into(), Json::String(format_time(
+            i64_of_string_opt(updated).unwrap_or(0)))),
+    ];
+    if let Some(parent) = parent {
+        fields.push(("parentID".into(), Json::String(parent.clone())));
+    }
+    Some(Json::Object(fields))
+}
+
+pub fn summary_columns(prefix: &str) -> Vec<String> {
+    ["id", "title", "directory", "time_created", "time_updated", "parent_id"]
+        .iter().map(|name| format!("{}{}", prefix, name)).collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Input {
     pub query: Option<String>,
     pub project_id: Option<String>,
     pub session_id: Option<String>,
     pub directory: Option<String>,
-    pub subagents: Option<Bool>,
+    pub subagents: Option<bool>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
-
 }
-pub fn list_sessions(db: RtAny, input: RtAny) {
-  let mut limit = clamp (option_::value input.limit /*~*/default: 20) 1 100;
-  let mut offset = max 0 (option_::value input.offset /*~*/default: 0);
-  let mut conditions = 
-    session_conditions /*~*/prefix: "" /*?*/session_id: input.session_id
-      /*?*/project_id: (if input.session_id != None { None } else { input.project_id)
-      /*?*/directory: input.directory
-      /*~*/subagents: 
-        (if input.session_id != None { true
-         } else { option::value input.subagents /*~*/default: False)
-      ()
-  let mut where = 
-    if conditions = [] { ""
-    } else { "WHERE " + String::concat " AND " conditions + " "
-  let* rows =
-    query_rows db (summary_columns "")
-      (format!
-         "FROM session_v2 %sORDER BY time_updated DESC, id DESC LIMIT %d OFFSET %d"
-         where (limit + 1) offset)
-  let mut summaries = list::filter_map summary_of_row rows;
-  let mut page = list::filteri (fun i _ -> i < Limit) summaries;
-  Ok
-    (crate::json::Object
-       [
-         ( "sessions", crate::json::Array(page) );
-         ( "next",
-           Vec<If>::length rows > limit {
-             crate::json::Number (string_of_int (offset + limit))
-           } else { crate::json::Null );
-       ])
 
-/* --- snippet terms --- */
-
-/* UTF-8 decode to code points { // RT-TODO: with byte offsets. */
-
-
-}}}}}
-pub fn codepoints(text: RtAny) {
-  let mut points = ref [];
-  let mut i = ref 0;
-  let mut n = String::length text;
-  while *i < n {
-    let mut b = u8::code text[*i];
-    let len = |__arg0, cp| {  };
-      if b < 0x80 { (1, b)
-      } else { if b < 0xe0 && *i + 1 < n {
-        (2, ((b & 0x1f) << 6) | (u8::code text[*i + 1] & 0x3f))
-      } else { if b < 0xf0 && *i + 2 < n {
-        ( 3,
-          ((b & 0x0f) << 12)
-          (u8: :code text[*i + 1] & 0x3f << 6)
-          (u8::code text[*i + 2] & 0x3f) )
-      } else { if *i + 3 < n {
-        ( 4,
-          ((b & 0x07) << 18)
-          (u8: :code text[*i + 1] & 0x3f << 12)
-          (u8: :code text[*i + 2] & 0x3f << 6)
-          (u8::code text[*i + 3] & 0x3f) )
-      } else { (1, b)
-    points = (*i, len, cp) /*RT-TODO: cons ::*/ , *points;
-    i = *i + len
-  };
-  list::rev *points
-
+pub fn list_sessions(db: &Db, input: &Input) -> Result<Json, String> {
+    let limit = clamp(input.limit.unwrap_or(20), 1, 100);
+    let offset = max(0, input.offset.unwrap_or(0));
+    let conditions = session_conditions("",
+        input.session_id.clone(),
+        if input.session_id.is_some() { None } else { input.project_id.clone() },
+        input.directory.clone(),
+        if input.session_id.is_some() { true }
+        else { input.subagents.unwrap_or(false) });
+    let where_clause = if conditions.is_empty() { String::new() }
+        else { format!("WHERE {} ", conditions.join(" AND ")) };
+    let rows = query_rows(db, summary_columns(""), format!(
+        "FROM session_v2 {}ORDER BY time_updated DESC, id DESC LIMIT {} OFFSET {}",
+        where_clause, limit + 1, offset))?;
+    let row_count = rows.len() as i64;
+    let summaries: Vec<Json> = rows.iter()
+        .filter_map(|row| summary_of_row(row)).collect();
+    let page: Vec<Json> = summaries.into_iter().enumerate()
+        .filter(|(i, _)| (*i as i64) < limit)
+        .map(|(_, summary)| summary).collect();
+    Ok(Json::Object(vec![
+        ("sessions".into(), Json::Array(page)),
+        ("next".into(), if row_count > limit {
+            Json::Number(string_of_int(offset + limit))
+        } else { Json::Null }),
+    ]))
 }
-}}}}
-pub fn is_letter_or_number(cp: RtAny) {
-  (cp >= 0x30 && cp <= 0x39)
-  || (cp >= 0x41 && cp <= 0x5a)
-  || (cp >= 0x61 && cp <= 0x7a)
-  || cp >= 0xc0
 
-/* Diacritic stripping for the common Latin-1 / Latin Extended-A
-   range (NFD + \p{Diacritic} in the original); combining marks are
-   dropped. */
+// --- snippet terms ---
+
+// UTF-8 decode to code points with byte offsets.
+pub fn codepoints(text: &str) -> Vec<(i64, i64, i64)> {
+    let bytes = text.as_bytes();
+    let mut points = vec![];
+    let mut i = 0i64;
+    let n = string::length(text);
+    while i < n {
+        let b = bytes[i as usize] as i64;
+        let (len, cp) = if b < 0x80 {
+            (1, b)
+        } else if b < 0xe0 && i + 1 < n {
+            (2, ((b & 0x1f) << 6)
+                | (bytes[(i + 1) as usize] as i64 & 0x3f))
+        } else if b < 0xf0 && i + 2 < n {
+            (3, ((b & 0x0f) << 12)
+                | ((bytes[(i + 1) as usize] as i64 & 0x3f) << 6)
+                | (bytes[(i + 2) as usize] as i64 & 0x3f))
+        } else if i + 3 < n {
+            (4, ((b & 0x07) << 18)
+                | ((bytes[(i + 1) as usize] as i64 & 0x3f) << 12)
+                | ((bytes[(i + 2) as usize] as i64 & 0x3f) << 6)
+                | (bytes[(i + 3) as usize] as i64 & 0x3f))
+        } else {
+            (1, b)
+        };
+        points.push((i, len, cp));
+        i += len;
+    }
+    points
 }
-pub fn strip_diacritic(cp: RtAny) {
-  if cp >= 0x300 && cp <= 0x36f { None
-  } else { if cp >= 0xc0 && cp <= 0xc5 { Some(b)'a'
-  } else { if cp = 0xc6 { Some(b)'a'
-  } else { if cp = 0xc7 { Some(b)'c'
-  } else { if cp >= 0xc8 && cp <= 0xcb { Some(b)'e'
-  } else { if cp >= 0xcc && cp <= 0xcf { Some(b)'i'
-  } else { if cp >= 0xd2 && cp <= 0xd6 { Some(b)'o'
-  } else { if cp >= 0xd9 && cp <= 0xdc { Some(b)'u'
-  } else { if cp = 0xdd { Some(b)'y'
-  } else { if cp >= 0xe0 && cp <= 0xe5 { Some(b)'a'
-  } else { if cp = 0xe6 { Some(b)'a'
-  } else { if cp = 0xe7 { Some(b)'c'
-  } else { if cp >= 0xe8 && cp <= 0xeb { Some(b)'e'
-  } else { if cp >= 0xec && cp <= 0xef { Some(b)'i'
-  } else { if cp >= 0xf2 && cp <= 0xf6 { Some(b)'o'
-  } else { if cp >= 0xf9 && cp <= 0xfc { Some(b)'u'
-  } else { if cp = 0xfd || cp = 0xff { Some(b)'y'
-  } else { if cp = 0xf1 { Some(b)'n'
-  } else { if cp = 0xd1 { Some(b)'n'
-  } else { None
 
-/* foldText + NFD diacritic strip + lowercase, keeping a map back to
-   original byte offsets. ASCII '^' and '`' are Diacritic and go. */
+pub fn is_letter_or_number(cp: i64) -> bool {
+    (cp >= 0x30 && cp <= 0x39)
+        || (cp >= 0x41 && cp <= 0x5a)
+        || (cp >= 0x61 && cp <= 0x7a)
+        || cp >= 0xc0
 }
-}}}}}}}}}}}}}}}}}}}
-pub fn normalize_with_offsets(value: RtAny) {
-  let mut folded = fold_text value;
-  let mut buffer = buffer::create (String::length folded);
-  let mut offsets = ref [];
-  list::iter
-    (fun (offset, len, cp) ->
-      if cp < 128 { (
-        if cp != 94 && cp != 96 { (
-          pub buffer: :add_char buffer (u8::lowercase_ascii (u8::chr cp)),
-          offsets = offset /*RT-TODO: cons ::*/ , *offsets))
-      } else {
-        match strip_diacritic cp {
-        Some(ascii) => 
-            pub buffer: :add_char buffer ascii,
-            offsets = offset /*RT-TODO: cons ::*/ , *offsets
-        None => 
-            if cp >= 0x300 && cp <= 0x36f { ()
-            } else { (
-              pub buffer: :add_substring buffer folded offset len,
-              for _ = 1 to len {
-                offsets = offset /*RT-TODO: cons ::*/ , *offsets
-              }))
-    (codepoints folded);
-  (buffer::contents buffer, array::of_list (list::rev *offsets))
 
+// Diacritic stripping for the common Latin-1 / Latin Extended-A
+// range (NFD + \p{Diacritic} in the original); combining marks are
+// dropped.
+pub fn strip_diacritic(cp: i64) -> Option<u8> {
+    if cp >= 0x300 && cp <= 0x36f { None }
+    else if cp >= 0xc0 && cp <= 0xc5 { Some(b'a') }
+    else if cp == 0xc6 { Some(b'a') }
+    else if cp == 0xc7 { Some(b'c') }
+    else if cp >= 0xc8 && cp <= 0xcb { Some(b'e') }
+    else if cp >= 0xcc && cp <= 0xcf { Some(b'i') }
+    else if cp >= 0xd2 && cp <= 0xd6 { Some(b'o') }
+    else if cp >= 0xd9 && cp <= 0xdc { Some(b'u') }
+    else if cp == 0xdd { Some(b'y') }
+    else if cp >= 0xe0 && cp <= 0xe5 { Some(b'a') }
+    else if cp == 0xe6 { Some(b'a') }
+    else if cp == 0xe7 { Some(b'c') }
+    else if cp >= 0xe8 && cp <= 0xeb { Some(b'e') }
+    else if cp >= 0xec && cp <= 0xef { Some(b'i') }
+    else if cp >= 0xf2 && cp <= 0xf6 { Some(b'o') }
+    else if cp >= 0xf9 && cp <= 0xfc { Some(b'u') }
+    else if cp == 0xfd || cp == 0xff { Some(b'y') }
+    else if cp == 0xf1 { Some(b'n') }
+    else if cp == 0xd1 { Some(b'n') }
+    else { None }
 }
-}}}}
-pub fn normalize_text(value: RtAny) {
-    fst (normalize_with_offsets value)
 
+// foldText + NFD diacritic strip + lowercase, keeping a map back to
+// original byte offsets. ASCII '^' and '`' are Diacritic and go.
+pub fn normalize_with_offsets(value: &str) -> (String, Vec<i64>) {
+    let folded = fold_text(value);
+    let mut buffer = String::new();
+    let mut offsets: Vec<i64> = vec![];
+    for (offset, len, cp) in codepoints(&folded) {
+        if cp < 128 {
+            if cp != 94 && cp != 96 {
+                buffer.push((cp as u8).to_ascii_lowercase() as char);
+                offsets.push(offset);
+            }
+        } else {
+            match strip_diacritic(cp) {
+                Some(ascii) => {
+                    buffer.push(ascii as char);
+                    offsets.push(offset);
+                }
+                None => {
+                    if cp >= 0x300 && cp <= 0x36f {
+                    } else {
+                        buffer.push_str(&string::sub(&folded, offset, len));
+                        for _ in 0..len {
+                            offsets.push(offset);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (buffer, offsets)
 }
-pub fn parse_snippet_terms(query: RtAny) {
-  let mut normalized = normalize_text query;
-  let mut terms = ref [];
-  let mut current = buffer::create 16;
-  let flush = || {  };
-    if buffer::length current > 0 { (
-      let mut term = buffer::contents current;
-      pub buffer: :clear current,
-      if term != "and" && term != "or" && term != "not"
-         && !(list::mem term *terms)
-      { terms = term /*RT-TODO: cons ::*/ , *terms)
-  list::iter
-    (fun (offset, len, cp) ->
-      if is_letter_or_number cp {
-        buffer::add_substring current normalized offset len
-      } else { flush ())
-    (codepoints normalized);
-  flush ();
-  list::sort
-    (fun a b -> compare (String::length b) (String::length a))
-    *terms
 
-/* Strips common English inflection suffixes (including doubled
-   consonants like running -> run) for snippet centering. */
+pub fn normalize_text(value: &str) -> String {
+    normalize_with_offsets(value).0
 }
-}}}
-pub fn stem_prefix(term: RtAny) {
-  let mut suffixes = 
-    [ "ies"; "ing"; "ed"; "es"; "s"; "ly"; "er"; "est"; "tion"; "ment"; "ness" ]
-  let mut stripped = 
-    Vec<match>::find_opt
-        (|suffix|
-          String::length term > String::length suffix
-          && String::sub term
-               (String::length term - String::length suffix)
-               (String::length suffix)
-             = suffix
-          && String::length term - String::length suffix >= 3)
-        suffixes
-    { // RT-TODO: with
-    Some(suffix) => 
-        String::sub term 0 (String::length term - String::length suffix)
-    None => term
-  let mut base = 
-    let mut length = String::length stripped;
-    if length >= 4 {
-      let mut last = stripped[length - 1];
-      if
-        last = stripped[length - 2]
-        && String::contains "bcdfghjklmnpqrstvwxyz" last
-      { String::sub stripped 0 (length - 1)
-      } else { stripped
-    } else { stripped
-  String::sub base 0 (max 3 (String::length base) /*RT-TODO: pipe |>*/ min (String::length base))
 
+pub fn parse_snippet_terms(query: &str) -> Vec<String> {
+    let normalized = normalize_text(query);
+    let mut terms: Vec<String> = vec![];
+    let mut current = String::new();
+    for (offset, len, cp) in codepoints(&normalized) {
+        if is_letter_or_number(cp) {
+            current.push_str(&string::sub(&normalized, offset, len));
+        } else if !current.is_empty() {
+            let term = std::mem::take(&mut current);
+            if term != "and" && term != "or" && term != "not"
+                    && !list::mem(&term, &terms) {
+                terms.push(term);
+            }
+        }
+    }
+    if !current.is_empty() {
+        let term = current;
+        if term != "and" && term != "or" && term != "not"
+                && !list::mem(&term, &terms) {
+            terms.push(term);
+        }
+    }
+    terms.sort_by(|a, b| string::length(b).cmp(&string::length(a)));
+    terms
 }
-}}}
-pub fn make_snippet(text: RtAny, terms: RtAny) {
-  let normalized = |__arg0, offsets| { normalize_with_offsets text in };
-  let find = |term| {  };
-    let go = |i| {  };
-      if i + String::length term > String::length normalized { None
-      } else { if String::sub normalized i (String::length term) = term { Some(i)
-      } else { go (i + 1)
-    if term = "" { None } else { go 0
-  let mut exact = list::find_map find terms;
-  let mut at = 
-    match exact {
-    Some(_) as at => at
-    None => list::find_map (fun term -> find (stem_prefix term)) terms
-  let mut origin = 
-    match at {
-    Some(index) if index < array::length offsets => offsets.(index)
-    _ => 0
-  /* Context is in characters in the original; byte offsets here,
-     snapped to code-point boundaries. */
-  let mut start = max 0 (origin - snippet_context);
-  let mut start = 
-    let snap = |i| {  };
-      if i < String::length text && u8::code text[i] & 0xc0 = 0x80 {
-        snap (i + 1)
-      } else { i
-    snap start
-  let mut stop = min (String::length text) (origin + snippet_context);
-  let mut stop = 
-    let snap = |i| {  };
-      if i > start && i < String::length text
-         && u8::code text[i] & 0xc0 = 0x80
-      { snap (i - 1)
-      } else { i
-    snap stop
-  let mut body = String::sub text start (stop - start);
-  let mut body = 
-    let mut buffer = buffer::create (String::length body);
-    let mut pending_space = ref false;
-    String::iter
-      (|c|
-        if c = b' ' || c = b'\t' || c = b'\n' || c = b'\r' {
-          pending_space = buffer::length buffer > 0
-        } else { (
-          if *pending_space { buffer::add_char buffer b' ';
-          pending_space = false;
-          buffer::add_char buffer c))
-      body;
-    buffer::contents buffer
-  (if start > 0 { "…" } else { "") + body
-  + if stop < String::length text { "…" } else { ""
 
+// Strips common English inflection suffixes (including doubled
+// consonants like running -> run) for snippet centering.
+pub fn stem_prefix(term: &str) -> String {
+    let suffixes = ["ies", "ing", "ed", "es", "s", "ly", "er", "est",
+        "tion", "ment", "ness"];
+    let stripped = match suffixes.iter().find(|suffix| {
+        string::length(term) > string::length(suffix)
+            && string::sub(term,
+                string::length(term) - string::length(suffix),
+                string::length(suffix)) == **suffix
+            && string::length(term) - string::length(suffix) >= 3
+    }) {
+        Some(suffix) => string::sub(term, 0,
+            string::length(term) - string::length(suffix)),
+        None => term.to_string(),
+    };
+    let length = string::length(&stripped);
+    let base = if length >= 4 {
+        let bytes = stripped.as_bytes();
+        let last = bytes[(length - 1) as usize];
+        if last == bytes[(length - 2) as usize]
+                && "bcdfghjklmnpqrstvwxyz".contains(last as char) {
+            string::sub(&stripped, 0, length - 1)
+        } else { stripped }
+    } else { stripped };
+    let keep = min(string::length(&base), max(3, string::length(&base)));
+    string::sub(&base, 0, keep)
 }
-}}}}}}}}}}}
-pub fn has_fts_syntax(query: RtAny) {
-  String::contains query b'"' || String::contains query b'*'
-  ||
-  let words =
-    String.split_on_char ' ' query
-    |> List.concat_map (String.split_on_char '\t')
-  in
-  List.exists (fun word -> word = "AND" || word = "OR" || word = "NOT") words
 
-let plain_or_query folded =
-  let terms =
-    String.split_on_char ' ' folded
-    |> List.concat_map (fun part -> String.split_on_char '\t' part)
-    |> List.concat_map (fun part -> String.split_on_char '\n' part)
-    |> List.filter_map (fun raw ->
-           let cleaned = replace_all raw "\"" "" in
-           Vec<if>::exists
-               (fun (_, _, cp) -> is_letter_or_number cp)
-               (codepoints cleaned)
-           { Some ("\"" + cleaned + "\"")
-           } else { None)
-  if terms = [] { None } else { Some (String::concat " OR " terms)
-
+pub fn make_snippet(text: &str, terms: &[String]) -> String {
+    let (normalized, offsets) = normalize_with_offsets(text);
+    let find = |term: &str| -> Option<i64> {
+        if term == "" { return None; }
+        let mut i = 0i64;
+        while i + string::length(term) <= string::length(&normalized) {
+            if string::sub(&normalized, i, string::length(term)) == term {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    };
+    let exact = terms.iter().find_map(|term| find(term));
+    let at = match exact {
+        at @ Some(_) => at,
+        None => terms.iter().find_map(|term| find(&stem_prefix(term))),
+    };
+    let origin = match at {
+        Some(index) if index < offsets.len() as i64 =>
+            offsets[index as usize],
+        _ => 0,
+    };
+    // Context is in characters in the original; byte offsets here,
+    // snapped to code-point boundaries.
+    let bytes = text.as_bytes();
+    let mut start = max(0, origin - snippet_context);
+    while start < string::length(text)
+            && bytes[start as usize] as i64 & 0xc0 == 0x80 {
+        start += 1;
+    }
+    let mut stop = min(string::length(text), origin + snippet_context);
+    while stop > start && stop < string::length(text)
+            && bytes[stop as usize] as i64 & 0xc0 == 0x80 {
+        stop -= 1;
+    }
+    let body = string::sub(text, start, stop - start);
+    let mut collapsed = String::new();
+    let mut pending_space = false;
+    for c in body.bytes() {
+        if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' {
+            pending_space = !collapsed.is_empty();
+        } else {
+            if pending_space { collapsed.push(' '); }
+            pending_space = false;
+            collapsed.push(c as char);
+        }
+    }
+    format!("{}{}{}",
+        if start > 0 { "…" } else { "" },
+        collapsed,
+        if stop < string::length(text) { "…" } else { "" })
 }
-}}
-pub fn trim_query(query: RtAny) {
-  let left = |i| {  };
-    if i < String::length query
-       && (query[i] = b' ' || query[i] = b'\t' || query[i] = b'\n'
-          || query[i] = b'\r')
-    { left (i + 1)
-    } else { i
-  let right = |i| {  };
-    if i > 0
-       && (query[i - 1] = b' ' || query[i - 1] = b'\t' || query[i - 1] = b'\n'
-          || query[i - 1] = b'\r')
-    { right (i - 1)
-    } else { i
-  let mut start = left 0;
-  let mut stop = right (String::length query);
-  if stop <= start { "" } else { String::sub query start (stop - start)
 
-/* Indexed text of one message row, as extractIndexedText: user
-   text, completed compaction summary, assistant text parts. */
+pub fn has_fts_syntax(query: &str) -> bool {
+    if string::contains(query, b'"') || string::contains(query, b'*') {
+        return true;
+    }
+    string::split_on_char(b' ', query).iter()
+        .flat_map(|part| string::split_on_char(b'\t', part))
+        .any(|word| word == "AND" || word == "OR" || word == "NOT")
 }
-}}}
-pub fn extract_indexed_text(type_: RtAny, data: RtAny) {
-  let cap = |value| {  };
-    if String::length value > max_text { String::sub value 0 max_text
-    } else { value
-  match crate::json::parse data {
-  Error _ => ""
-  Ok(json) => (
-      match type_ {
-      "user" => (
-          match crate::json::find "text" json {
-          Some (crate::json::String(text)) => cap text
-          _ => "")
-      "compaction" => (
-          match (crate::json::find "status" json, crate::json::find "summary" json) {
-          Some (crate::json::String "completed"), Some (crate::json::String(summary)) => 
-              cap summary
-          _ => "")
-      "assistant" => (
-          match crate::json::find "content" json {
-          Some (crate::json::Array(parts)) => 
-              parts
-              /*RT-TODO: pipe |>*/ list::filter_map (|part|
-                     match (crate::json::find "type" part, crate::json::find "text" part) {
-                     Some (crate::json::String "text"), Some (crate::json::String(text))
-                       when trim_query text != "" ->
-                         Some (cap text)
-                     _ => None)
-              /*RT-TODO: pipe |>*/ String::concat "\n\n" /*RT-TODO: pipe |>*/ cap
-          _ => "")
-      _ => "")
 
+pub fn plain_or_query(folded: &str) -> Option<String> {
+    let terms: Vec<String> = string::split_on_char(b' ', folded).iter()
+        .flat_map(|part| string::split_on_char(b'\t', part))
+        .flat_map(|part| string::split_on_char(b'\n', &part))
+        .filter_map(|raw| {
+            let cleaned = replace_all(&raw, "\"", "");
+            if codepoints(&cleaned).iter()
+                    .any(|(_, _, cp)| is_letter_or_number(*cp)) {
+                Some(format!("\"{}\"", cleaned))
+            } else { None }
+        }).collect();
+    if terms.is_empty() { None } else { Some(terms.join(" OR ")) }
 }
-}}}}}}}
-pub fn search_sessions(db: RtAny, input: RtAny, query: RtAny) {
-  let mut folded = fold_text query;
-  match plain_or_query folded {
-  None => Ok (crate::json::Object [ ("results", crate::json::Array []) ])
-  Some(fallback) => 
-      let mut limit = clamp (option::value input.limit /*~*/default: 5) 1 20;
-      let mut hit_limit = min 400 (max 100 (limit * 20));
-      let mut filters = 
-        session_conditions /*~*/prefix: "session_v2." /*?*/session_id: input.session_id
-          /*?*/project_id: 
-            (if input.session_id != None { None } else { input.project_id)
-          /*?*/directory: input.directory
-          /*~*/subagents: 
-            (if input.session_id != None { true
-             } else { option::value input.subagents /*~*/default: true)
-          ()
-      let run_match = |expression| {  };
-        query_rows db
-          [ "d.source_id"; "d.session_id"; "bm25(session_search, 3.0, 2.0, 1.5, 1.0)" ]
-          (format!
-             "FROM session_search JOIN session_search_document AS d ON d.id = session_search.rowid JOIN session_v2 ON session_v2.id = d.session_id WHERE session_search MATCH %s%s ORDER BY bm25(session_search, 3.0, 2.0, 1.5, 1.0) LIMIT %d"
-             (text expression)
-             (if filters = [] { ""
-              } else { " AND " + String::concat " AND " filters)
-             hit_limit)
-      let mut raw = if has_fts_syntax folded { folded } else { fallback;
-      let mut hits = 
-        match run_match raw {
-        Ok(_) as ok => ok
-        Error _ => 
+
+pub fn trim_query(query: &str) -> String {
+    query.trim_matches(|c| c == ' ' || c == '\t' || c == '\n' || c == '\r')
+        .to_string()
+}
+
+// Indexed text of one message row, as extractIndexedText: user
+// text, completed compaction summary, assistant text parts.
+pub fn extract_indexed_text(type_: &str, data: &str) -> String {
+    let cap = |value: &str| {
+        if string::length(value) > max_text {
+            string::sub(value, 0, max_text)
+        } else { value.to_string() }
+    };
+    let json = match crate::json::parse(data) {
+        Err(_) => return String::new(),
+        Ok(json) => json,
+    };
+    match type_ {
+        "user" => match crate::json::find("text", &json) {
+            Some(Json::String(text)) => cap(text),
+            _ => String::new(),
+        },
+        "compaction" => match (crate::json::find("status", &json),
+                crate::json::find("summary", &json)) {
+            (Some(Json::String(status)), Some(Json::String(summary)))
+                    if status == "completed" => cap(summary),
+            _ => String::new(),
+        },
+        "assistant" => match crate::json::find("content", &json) {
+            Some(Json::Array(parts)) => {
+                let texts: Vec<String> = parts.iter().filter_map(|part| {
+                    match (crate::json::find("type", part),
+                            crate::json::find("text", part)) {
+                        (Some(Json::String(kind)), Some(Json::String(text)))
+                                if kind == "text"
+                                    && trim_query(text) != "" =>
+                            Some(cap(text)),
+                        _ => None,
+                    }
+                }).collect();
+                cap(&texts.join("\n\n"))
+            }
+            _ => String::new(),
+        },
+        _ => String::new(),
+    }
+}
+
+pub fn search_sessions(db: &Db, input: &Input, query: &str)
+        -> Result<Json, String> {
+    let folded = fold_text(query);
+    let fallback = match plain_or_query(&folded) {
+        None => return Ok(Json::Object(vec![
+            ("results".into(), Json::Array(vec![]))])),
+        Some(fallback) => fallback,
+    };
+    let limit = clamp(input.limit.unwrap_or(5), 1, 20);
+    let hit_limit = min(400, max(100, limit * 20));
+    let filters = session_conditions("session_v2.",
+        input.session_id.clone(),
+        if input.session_id.is_some() { None } else { input.project_id.clone() },
+        input.directory.clone(),
+        if input.session_id.is_some() { true }
+        else { input.subagents.unwrap_or(true) });
+    let run_match = |expression: &str| query_rows(db,
+        vec!["d.source_id".into(), "d.session_id".into(),
+            "bm25(session_search, 3.0, 2.0, 1.5, 1.0)".into()],
+        format!(
+            "FROM session_search JOIN session_search_document AS d ON d.id = session_search.rowid JOIN session_v2 ON session_v2.id = d.session_id WHERE session_search MATCH {}{} ORDER BY bm25(session_search, 3.0, 2.0, 1.5, 1.0) LIMIT {}",
+            text(expression),
+            if filters.is_empty() { String::new() }
+            else { format!(" AND {}", filters.join(" AND ")) },
+            hit_limit));
+    let raw = if has_fts_syntax(&folded) { folded.clone() }
+        else { fallback.clone() };
+    let hits = match run_match(&raw) {
+        ok @ Ok(_) => ok,
+        Err(_) => {
             if raw != fallback {
-              match run_match fallback {
-              Ok(_) as ok => ok
-              Error _ => Error index_unavailable
-            } else { Error index_unavailable
-      let* hits = hits;
-      /* Group by session in bm25 order, at most [limit] sessions and
-         [max_matches_per_session] sources each. */
-      let mut grouped = ref [];
-      list::iter
-        (match __arg { // RT-TODO: function
-          [ Some(source); Some(session); _ ] => (
-              Vec<match>::assoc_opt session *grouped {
-              Some(sources) => 
-                  Vec<if>::length *sources < max_matches_per_session
-                    && !(list::mem source *sources)
-                  { sources = *sources /*RT-TODO: list append @*/ + [ source ]
-              None => 
-                  Vec<if>::length *grouped < limit {
-                    grouped = *grouped /*RT-TODO: list append @*/ + [ (session, ref [ source ]) ])
-          _ => ())
-        hits;
-      if *grouped = [] { Ok (crate::json::Object [ ("results", crate::json::Array []) ])
-      } else {
-        let mut session_ids = list::map fst *grouped;
-        let in_list = |ids| { String::concat ", " (list::map text ids) in };
-        let* session_rows =
-          query_rows db (summary_columns "")
-            (format! "FROM session_v2 WHERE id IN (%s)"
-               (in_list session_ids))
-        let mut session_map = 
-          list::filter_map
-            (|row|
-              match (row, summary_of_row row) {
-              [ Some(id); title; _; created; _; _ ], Some(summary) => 
-                  Some (id, (summary, title, created))
-              _ => None)
-            session_rows
-        let mut message_ids = 
-          list::concat_map
-            (fun (session, sources) ->
-              list::filter (|source| source != session) *sources)
-            *grouped
-        let* message_rows =
-          if message_ids = [] { Ok []
-          } else {
-            query_rows db
-              [ "id"; "type"; "time_created"; "data" ]
-              (format! "FROM session_message WHERE id IN (%s)"
-                 (in_list message_ids))
-        let mut message_map = 
-          list::filter_map
-            (match __arg { // RT-TODO: function
-              [ Some(id); Some(type_); Some(created); Some(data) ] => 
-                  Some (id, (type_, created, data))
-              _ => None)
-            message_rows
-        let mut terms = parse_snippet_terms query;
-        let mut results = 
-          list::filter_map
-            (fun (session_id, sources) ->
-              Vec<match>::assoc_opt session_id session_map {
-              None => None
-              Some (summary, title, created) => 
-                  let mut matches = 
-                    list::filter_map
-                      (|source|
-                        if source = session_id {
-                          match title {
-                          Some(title) if title != "" => 
-                              Some
-                                (crate::json::Object
-                                   [
-                                     ("type", crate::json::String "title");
-                                     ( "time",
-                                       crate::json::String
-                                         (format_time
-                                            (option::value
-                                               (option::bind created
-                                                  i64::of_string_opt)
-                                               /*~*/default: 0i64)) );
-                                     ( "snippet",
-                                       pub crate: :json::String (make_snippet title terms) ),
-                                   ])
-                          _ => None
-                        } else {
-                          Vec<match>::assoc_opt source message_map {
-                          None => None
-                          Some (type_, created, data) => 
-                              let mut text = extract_indexed_text type_ data;
-                              if text = "" { None
-                              } else {
-                                Some
-                                  (crate::json::Object
-                                     [
-                                       ("messageID", crate::json::String(source));
-                                       ("type", crate::json::String(type_));
-                                       ( "time",
-                                         crate::json::String
-                                           (format_time
-                                              (option::value
-                                                 (i64::of_string_opt created)
-                                                 /*~*/default: 0i64)) );
-                                       ( "snippet",
-                                         crate::json::String (make_snippet text terms)
-                                       );
-                                     ]))
-                      *sources
-                  if matches = [] { None
-                  } else {
-                    match summary {
-                    crate::json::Object(fields) => 
-                        Some
-                          (crate::json::Object
-                             (fields /*RT-TODO: list append @*/ + [ ("matches", crate::json::Array(matches)) ]))
-                    other => Some(other))
-            *grouped
-        Ok (crate::json::Object [ ("results", crate::json::Array(results)) ])
-
-/* SessionSearch.search: empty query lists sessions, otherwise FTS. */
-}
-}}}}}}}}}}}}}}}}}}}}}}}
-pub fn search(db: RtAny, input: RtAny) {
-  match input.query {
-  None => list_sessions db input
-  Some(query) => 
-      let mut query = trim_query query;
-      if query = "" { list_sessions db input
-      } else { search_sessions db input query
-
+                match run_match(&fallback) {
+                    ok @ Ok(_) => ok,
+                    Err(_) => Err(index_unavailable.to_string()),
+                }
+            } else { Err(index_unavailable.to_string()) }
+        }
+    }?;
+    // Group by session in bm25 order, at most [limit] sessions and
+    // [max_matches_per_session] sources each.
+    let mut grouped: Vec<(String, Vec<String>)> = vec![];
+    for row in &hits {
+        if let [Some(source), Some(session), _] = row.as_slice() {
+            match grouped.iter_mut().find(|(id, _)| id == session) {
+                Some((_, sources)) => {
+                    if (sources.len() as i64) < max_matches_per_session
+                            && !list::mem(source, sources) {
+                        sources.push(source.clone());
+                    }
+                }
+                None => {
+                    if (grouped.len() as i64) < limit {
+                        grouped.push((session.clone(), vec![source.clone()]));
+                    }
+                }
+            }
+        }
+    }
+    if grouped.is_empty() {
+        return Ok(Json::Object(vec![("results".into(), Json::Array(vec![]))]));
+    }
+    let session_ids: Vec<String> = grouped.iter()
+        .map(|(session, _)| session.clone()).collect();
+    let in_list = |ids: &[String]| ids.iter().map(|id| text(id))
+        .collect::<Vec<_>>().join(", ");
+    let session_rows = query_rows(db, summary_columns(""),
+        format!("FROM session_v2 WHERE id IN ({})", in_list(&session_ids)))?;
+    let session_map: Vec<(String, (Json, Option<String>, Option<String>))> =
+        session_rows.iter().filter_map(|row| {
+            match (row.as_slice(), summary_of_row(row)) {
+                ([Some(id), title, _, created, _, _], Some(summary)) =>
+                    Some((id.clone(),
+                        (summary, title.clone(), created.clone()))),
+                _ => None,
+            }
+        }).collect();
+    let message_ids: Vec<String> = grouped.iter()
+        .flat_map(|(session, sources)| sources.iter()
+            .filter(|source| *source != session).cloned()
+            .collect::<Vec<_>>())
+        .collect();
+    let message_rows = if message_ids.is_empty() { vec![] } else {
+        query_rows(db,
+            vec!["id".into(), "type".into(), "time_created".into(),
+                "data".into()],
+            format!("FROM session_message WHERE id IN ({})",
+                in_list(&message_ids)))?
+    };
+    let message_map: Vec<(String, (String, String, String))> = message_rows
+        .iter().filter_map(|row| match row.as_slice() {
+            [Some(id), Some(type_), Some(created), Some(data)] =>
+                Some((id.clone(),
+                    (type_.clone(), created.clone(), data.clone()))),
+            _ => None,
+        }).collect();
+    let terms = parse_snippet_terms(query);
+    let results: Vec<Json> = grouped.iter().filter_map(|(session_id, sources)| {
+        let (summary, title, created) =
+            list::assoc_opt(session_id, &session_map)?;
+        let matches: Vec<Json> = sources.iter().filter_map(|source| {
+            if source == session_id {
+                match &title {
+                    Some(title) if title != "" => Some(Json::Object(vec![
+                        ("type".into(), Json::String("title".into())),
+                        ("time".into(), Json::String(format_time(
+                            created.as_deref()
+                                .and_then(i64_of_string_opt).unwrap_or(0)))),
+                        ("snippet".into(), Json::String(
+                            make_snippet(title, &terms))),
+                    ])),
+                    _ => None,
+                }
+            } else {
+                let (type_, created, data) =
+                    list::assoc_opt(source, &message_map)?;
+                let text = extract_indexed_text(&type_, &data);
+                if text == "" { None } else {
+                    Some(Json::Object(vec![
+                        ("messageID".into(), Json::String(source.clone())),
+                        ("type".into(), Json::String(type_.clone())),
+                        ("time".into(), Json::String(format_time(
+                            i64_of_string_opt(&created).unwrap_or(0)))),
+                        ("snippet".into(), Json::String(
+                            make_snippet(&text, &terms))),
+                    ]))
+                }
+            }
+        }).collect();
+        if matches.is_empty() { None } else {
+            match summary {
+                Json::Object(mut fields) => {
+                    fields.push(("matches".into(), Json::Array(matches)));
+                    Some(Json::Object(fields))
+                }
+                other => Some(other),
+            }
+        }
+    }).collect();
+    Ok(Json::Object(vec![("results".into(), Json::Array(results))]))
 }
 
-}}
-
-
-
-
-
-
+// SessionSearch.search: empty query lists sessions, otherwise FTS.
+pub fn search(db: &Db, input: &Input) -> Result<Json, String> {
+    match &input.query {
+        None => list_sessions(db, input),
+        Some(query) => {
+            let query = trim_query(query);
+            if query == "" { list_sessions(db, input) }
+            else { search_sessions(db, input, &query) }
+        }
+    }
+}

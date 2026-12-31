@@ -3,318 +3,489 @@
    (core/src/project.ts): a git checkout is identified by
    sha1("git-remote:<host>/<path>") of its origin remote, else the
    cached id in <git-dir>/opencode, else sha1("directory:<dir>")
-   of the resolved directory. Hash.fast is SHA-1 hex. */
+   of the resolved directory. Hash.fast is SHA-1 hex. */ pub type RtAny = String;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn sha1_hex(text: RtAny) {
-  // RT-TODO: local module alias
-  // RT-TODO: local operator definition
-  // RT-TODO: local operator definition
-  // RT-TODO: local operator definition
-  // RT-TODO: local operator definition
-  // RT-TODO: local operator definition
-  pub fn rol(x: RtAny, n: RtAny) { i::logor (i::shift_left x n) (i::shift_right_logical x (32 - n)) }
-  let len = String::length text;
-  let bitlen = i64::mul (i64::of_int len) 8i64;
-  let pad_len = (56 - ((len + 1) % 64) + 64) % 64;
-  let total = len + 1 + pad_len + 8;
-  let msg = Vec<u8>::make total '\x00';
-  Vec<u8>::blit_string text 0 msg 0 len;
-  Vec<u8>::set msg len '\x80';
-  for i = 0 to 7 {
-    Vec<u8>::set msg (total - 1 - i)
-      (u8::chr
-         (i64::to_int (i64::logand (i64::shift_right_logical bitlen (8 * i)) 0xffL)))
-  };
-  let mut h =
-    vec![
-      0x67452301l; 0xefcdab89l; 0x98badcfel; 0x10325476l; 0xc3d2e1f0l;
-    ];
-  let mut w = array::make 80 0i32;
-  for block = 0 to total / 64 - 1 {
-    for i = 0 to 15 {
-      let mut o = block * 64 + i * 4;
-      w[i] <-
-        i::logor
-          (i::shift_left (i::of_int (u8::code (Vec<u8>::get msg o))) 24)
-          (i::logor
-             (i::shift_left (i::of_int (u8::code (Vec<u8>::get msg (o + 1)))) 16)
-             (i::logor
-                (i::shift_left (i::of_int (u8::code (Vec<u8>::get msg (o + 2)))) 8)
-                (i::of_int (u8::code (Vec<u8>::get msg (o + 3))))))
-    };
-    for i = 16 to 79 {
-      w[i] <- rol (w[i - 3] +: w[i - 8] +: w[i - 14] +: w[i - 16]) 1
-    };
-    let mut a = ref h[0] and b = ref h[1] and c = ref h[2];
-    let mut d = ref h[3] and e = ref h[4];
-    for i = 0 to 79 {
-      let f = |__arg0, k| {  };
-        if i < 20 {
-          ((*b &: *c) |: (~: *b &: *d), 0x5a827999l)
-        } else { if i < 40 { (*b +: *c +: *d, 0x6ed9eba1l)
-        } else { if i < 60 {
-          ((*b &: *c) |: (*b &: *d) |: (*c &: *d), 0x8f1bbcdcl)
-        } else { (*b +: *c +: *d, 0xca62c1d6l)
-      let mut tmp = rol *a 5 +: f +: *e +: k +: w.(i);
-      e = *d;
-      d = *c;
-      c = rol *b 30;
-      b = *a;
-      a = tmp
-    };
-    h.(0) <- h.(0) +: *a;
-    h.(1) <- h.(1) +: *b;
-    h.(2) <- h.(2) +: *c;
-    h.(3) <- h.(3) +: *d;
-    h.(4) <- h.(4) +: *e
-  };
-  let mut buf = buffer::create 40;
-  pub array: :iter (|x| buffer::add_string buf (format! "%08lx" x)) h,
-  buffer::contents buf
-
+pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
+// RT-TODO: placeholder type
+// --- OCaml stdlib helpers (body-layer pass) ---
+fn char_code(c : u8) -> i64 {
+c as i64}
+fn char_chr(v : i64) -> u8 {
+v as u8}
+fn max <T : PartialOrd + Drop >(a : T, b : T) -> T {
+if a >= b {
+a} else {
+b}}
+fn cons <T : Drop >(head : T, mut tail : Vec <T >) -> Vec <T > {
+tail.insert(0, head);
+tail}
+mod string {
+pub fn length(s : &str) -> i64 {
+s.len() as i64} pub fn sub(s : &str, off : i64, len : i64) -> String {
+s[off as usize ..(off + len) as usize].to_string()}
+pub fn concat(sep : &str, xs : Vec <String >) -> String {
+xs.join(sep)}
+pub fn split_on_char(c : u8, s : &str) -> Vec <String > {
+s.split(c as char).map(|x |x.to_string()).collect()}
+pub fn lowercase_ascii(s : &str) -> String {
+s.to_ascii_lowercase()}
+pub fn uppercase_ascii(s : &str) -> String {
+s.to_ascii_uppercase()}
+pub fn index_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().position(|x |x == c).map(|i |i as i64)}
+pub fn index_from_opt(s : &str, from : i64, c : u8) -> Option <i64 > {
+s.bytes().skip(from as usize).position(|x |x == c).map(|i |i as i64 + from)}
+pub fn rindex_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().rposition(|x |x == c).map(|i |i as i64)}
+pub fn trim(s : &str) -> String {
+s.trim().to_string()}
+pub fn contains(s : &str, c : u8) -> bool {
+s.bytes().any(|x |x == c)}
+pub fn for_all <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().all(|c |f(c))}
+pub fn exists <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().any(|c |f(c))}
+pub fn ends_with(suffix : &str, s : &str) -> bool {
+s.ends_with(suffix)}
+pub fn starts_with(prefix : &str, s : &str) -> bool {
+s.starts_with(prefix)}
+pub fn iter <F : Fn(u8) + Drop >(f : F, s : &str) {
+for c in s.bytes() {
+f(c);
+}}
+pub fn iteri <F : Fn(i64, u8) + Drop >(f : F, s : &str) {
+for(i, c) in s.bytes().enumerate() {
+f(i as i64, c);
+}}
+pub fn map <F : Fn(u8) -> u8 + Drop >(f : F, s : &str) -> String {
+s.bytes().map(|c |f(c) as char).collect()}
+pub fn make(n : i64, c : u8) -> String {
+std::iter::repeat(c as char).take(n as usize).collect()}
+pub fn init <F : Fn(i64) -> u8 + Drop >(n : i64, f : F) -> String {
+(0..n).map(|i |f(i) as char).collect()}
+pub fn compare(a : &str, b : &str) -> i64 {
+match a.cmp(b) {
+std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1}}
+pub fn equal(a : &str, b : &str) -> bool {
+a == b}
+pub fn get(s : &str, i : i64) -> u8 {
+s.as_bytes()[i as usize]}
+pub fn escaped(s : &str) -> String {
+s.escape_default().to_string()}
+pub fn cat(a : &str, b : &str) -> String {
+format!("{}{}", a, b)}
 }
-}}}
-pub fn read_file(path: RtAny) {
-  /*RT-TODO: try*/
-    let mut ic = open_in_bin path;
-    let mut text = really_input_string ic (in_channel_length ic);
-    close_in ic;
-    Some(text)
-  { // RT-TODO: with _ -> None
-
+mod option {
+pub fn value <A : Drop >(x : Option <A >, default : A) -> A {
+x.unwrap_or(default)} pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, x : Option <A >) -> Option <B > {
+x.map(f)}
+pub fn bind <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(x : Option <A >, f : F) -> Option <B > {
+x.and_then(f)}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, x : Option <A >) {
+if let Some(v) = x {
+f(v);
+}}
+pub fn join <A : Drop >(x : Option <Option <A >>) -> Option <A > {
+x.flatten()}
+pub fn get <A : Drop >(x : Option <A >) -> A {
+x.unwrap_or_else(||panic!("Option.get"))}
+pub fn is_some <A >(x : &Option <A >) -> bool {
+x.is_some()}
+pub fn is_none <A >(x : &Option <A >) -> bool {
+x.is_none()}
+pub fn fold <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, x : Option <A >) -> B {
+match x {
+Some(v) => f(init, v), None => init}}
+pub fn to_list <A : Drop >(x : Option <A >) -> Vec <A > {
+x.into_iter().collect()}
+}
+mod array {
+pub fn of_list <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs} pub fn to_list <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs}
+pub fn length <A >(xs : &Vec <A >) -> i64 {
+xs.len() as i64}
+pub fn make <A : Clone + Drop >(n : i64, x : A) -> Vec <A > {
+vec![x; n as usize]}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, xs : Vec <A >) {
+for x in xs {
+f(x);
+}}
+pub fn iteri <A : Drop, F : Fn(i64, A) + Drop >(f : F, xs : Vec <A >) {
+for(i, x) in xs.into_iter().enumerate() {
+f(i as i64, x);
+}}
+pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().map(f).collect()}
+pub fn init <A : Drop, F : Fn(i64) -> A + Drop >(n : i64, f : F) -> Vec <A > {
+(0..n).map(f).collect()}
+pub fn get <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> A {
+xs[i as usize].clone()}
+pub fn set <A : Drop >(xs : &mut Vec <A >, i : i64, v : A) {
+xs[i as usize] = v;
+}
+pub fn copy <A : Clone + Drop >(xs : &Vec <A >) -> Vec <A > {
+xs.clone()}
+pub fn sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, xs : &mut Vec <A >) {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
 }
 }
-pub fn trim() {
-    String::trim
-
+mod buffer {
+pub fn create(_n : i64) -> String {
+String::new()} pub fn contents(b : &str) -> String {
+b.to_string()}
+pub fn add_char(b : &mut String, c : u8) {
+b.push(c as char);
+}
+pub fn add_string(b : &mut String, s : &str) {
+b.push_str(s);
+}
+pub fn add_substring(b : &mut String, s : &str, off : i64, len : i64) {
+b.push_str(&s[off as usize ..(off + len) as usize]);
+}
+pub fn add_subbytes(b : &mut String, s : &str, off : i64, len : i64) {
+add_substring(b, s, off, len);
+}
+pub fn length(b : &str) -> i64 {
+b.len() as i64}
+pub fn clear(b : &mut String) {
+b.clear();
+}
+pub fn add_channel(_b : &mut String, _ic : i64, _n : i64) {
+panic!("RT-STUB: Buffer.add_channel")}
+}
+mod filename {
+pub fn concat(a : &str, b : &str) -> String {
+if a.ends_with('/') {
+format!("{}{}", a, b)} else {
+format!("{}/{}", a, b)}} pub fn dirname(p : &str) -> String {
+match p.rfind('/') {
+Some(0) => "/".to_string(), Some(i) => p[..i].to_string(), None => ".".to_string()}}
+pub fn basename(p : &str) -> String {
+match p.rfind('/') {
+Some(i) => p[i + 1..].to_string(), None => p.to_string()}}
+pub fn is_relative(p : &str) -> bool {
+!p.starts_with('/')}
+pub fn check_suffix(p : &str, suffix : &str) -> bool {
+p.ends_with(suffix)}
+pub fn get_temp_dir_name() -> String {
+std::env::temp_dir().to_string_lossy().to_string()}
+pub fn temp_file(prefix : &str, suffix : &str) -> String {
+panic!("RT-STUB: Filename.temp_file {} {}", prefix, suffix)}
+pub fn quote(s : &str) -> String {
+format!("'{}'", s.replace('\'', "'\\''"))}
+}
+mod sys {
+pub fn file_exists(p : &str) -> bool {
+std::path::Path::new(p).exists()} pub fn is_directory(p : &str) -> bool {
+std::path::Path::new(p).is_dir()}
+pub fn getenv_opt(name : &str) -> Option <String > {
+std::env::var(name).ok()}
+pub fn getenv(name : &str) -> String {
+std::env::var(name).unwrap_or_else(|_ |panic!("Not_found"))}
+pub fn getcwd() -> String {
+std::env::current_dir().map(|p |p.to_string_lossy().to_string()).unwrap_or_default()}
+pub fn chdir(p : &str) {
+std::env::set_current_dir(p).unwrap_or_else(|e |panic!("Sys.chdir: {}", e));
+}
+pub fn remove(p : &str) {
+std::fs::remove_file(p).unwrap_or_else(|e |panic!("Sys.remove: {}", e));
+}
+pub fn readdir(p : &str) -> Vec <String > {
+match std::fs::read_dir(p) {
+Ok(rd) => rd.filter_map(|e |e.ok().map(|e |e.file_name().to_string_lossy().to_string())).collect(), Err(e) => panic!("Sys.readdir: {}", e)}}
+pub fn executable_name() -> String {
+std::env::current_exe().map(|p |p.to_string_lossy().to_string()).unwrap_or_default()}
+pub const sigusr1 : i64 = 10;
+pub const sigusr2 : i64 = 12;
+}
+mod unix {
+pub fn gettimeofday() -> f64 {
+std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d |d.as_secs_f64()).unwrap_or(0.0)} pub fn time() -> f64 {
+gettimeofday()}
+pub fn error_message(e : &str) -> String {
+e.to_string()}
+pub fn realpath(p : &str) -> String {
+std::fs::canonicalize(p).map(|x |x.to_string_lossy().to_string()).unwrap_or_else(|e |panic!("Unix.realpath: {}", e))}
+pub fn mkdir(p : &str, _perm : i64) {
+std::fs::create_dir(p).unwrap_or_else(|e |panic!("Unix.mkdir: {}", e));
+}
+pub fn chmod(p : &str, perm : i64) {
+use std::os::unix::fs::PermissionsExt;
+std::fs::set_permissions(p, std::fs::Permissions::from_mode(perm as u32)).unwrap_or_else(|e |panic!("Unix.chmod: {}", e));
+}
+pub fn environment() -> Vec <String > {
+std::env::vars().map(|(k, v) |format!("{}={}", k, v)).collect()}
+pub fn isatty(_fd : i64) -> bool {
+panic!("RT-STUB: Unix.isatty")}
+pub fn openfile(_p : &str, _flags : Vec <String >, _perm : i64) -> i64 {
+panic!("RT-STUB: Unix.openfile")}
+pub fn close(_fd : i64) {
+panic!("RT-STUB: Unix.close")}
+pub fn read(_fd : i64, _buf : &mut Vec <u8 >, _off : i64, _len : i64) -> i64 {
+panic!("RT-STUB: Unix.read")}
+pub fn write_substring(_fd : i64, _s : &str, _off : i64, _len : i64) -> i64 {
+panic!("RT-STUB: Unix.write_substring")}
+pub fn waitpid(_flags : Vec <String >, _pid : i64) ->(i64, String) {
+panic!("RT-STUB: Unix.waitpid subprocess")}
+pub fn pipe() ->(i64, i64) {
+panic!("RT-STUB: Unix.pipe subprocess")}
+pub fn open_process_in(_cmd : &str) -> i64 {
+panic!("RT-STUB: Unix.open_process_in subprocess")}
+pub fn close_process_in(_ic : i64) -> String {
+panic!("RT-STUB: Unix.close_process_in subprocess")}
+pub fn out_channel_of_descr(_fd : i64) -> i64 {
+panic!("RT-STUB: Unix.out_channel_of_descr")}
+pub fn set_close_on_exec(_fd : i64) {
+panic!("RT-STUB: Unix.set_close_on_exec")}
+pub fn fchmod(_fd : i64, _perm : i64) {
+panic!("RT-STUB: Unix.fchmod")}
+pub const stdin : i64 = 0;
+pub const stdout : i64 = 1;
+pub const stderr : i64 = 2;
+}
+pub fn sha1_hex(text : &str) -> String {
+    fn rol(x : u32, n : u32) -> u32 { x.rotate_left(n) }
+    let len = text.len();
+    let bitlen = (len as u64) * 8;
+    let pad_len = (56 - ((len + 1) % 64) + 64) % 64;
+    let total = len + 1 + pad_len + 8;
+    let mut msg = vec![0u8; total];
+    msg[..len].copy_from_slice(text.as_bytes());
+    msg[len] = 0x80;
+    for i in 0..8 {
+        msg[total - 1 - i] = ((bitlen >> (8 * i)) & 0xff) as u8;
+    }
+    let mut h : [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    let mut w = [0u32; 80];
+    for block in 0..(total / 64) {
+        for i in 0..16 {
+            let o = block * 64 + i * 4;
+            w[i] = ((msg[o] as u32) << 24) | ((msg[o + 1] as u32) << 16)
+                | ((msg[o + 2] as u32) << 8) | (msg[o + 3] as u32);
+        }
+        for i in 16..80 {
+            w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
+        for i in 0..80 {
+            let (f, k) = if i < 20 {
+                ((b & c) | ((!b) & d), 0x5a827999u32)
+            } else if i < 40 {
+                (b ^ c ^ d, 0x6ed9eba1)
+            } else if i < 60 {
+                ((b & c) | (b & d) | (c & d), 0x8f1bbcdc)
+            } else {
+                (b ^ c ^ d, 0xca62c1d6)
+            };
+            let tmp = rol(a, 5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(w[i]);
+            e = d;
+            d = c;
+            c = rol(b, 30);
+            b = a;
+            a = tmp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+    let mut buf = buffer::create(40);
+    for x in h {
+        buffer::add_string(&mut buf, &format!("{:08x}", x));
+    }
+    buffer::contents(&buf)
+}
+pub fn read_file(path : &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+pub fn trim(s : &str) -> String {
+    string::trim(s)
+}
 /* project.ts url()/parts(): host lowercased, pathname without
    leading/trailing slashes or a trailing .git. */
-}
-pub fn normalize_remote(value: RtAny) {
-  let mut value = trim value;
-  if value = "" { None
-  } else {
-    let parts = |host, name| {  };
-      let mut name = 
-        let strip_leading = |s| {  };
-          if String::length s > 0 && s[0] = b'/' {
-            strip_leading (String::sub s 1 (String::length s - 1))
-          } else { s
-        let strip_trailing = |s| {  };
-          if String::length s > 0 && s[String::length s - 1] = b'/' {
-            strip_trailing (String::sub s 0 (String::length s - 1))
-          } else { s
-        let mut name = strip_trailing (strip_leading name);
-        let mut name = 
-          if
-            String::length name >= 4
-            && String::sub name (String::length name - 4) 4 = ".git"
-          { strip_trailing (String::sub name 0 (String::length name - 4))
-          } else { name
-        name
-      if host = "" || name = "" { None
-      } else { Some (String::lowercase_ascii host + "/" + name)
-    match String::index_opt value b':' {
-    None => None
-    Some(colon) => (
-        let mut scheme = String::sub value 0 colon;
-        let mut rest = 
-          String::sub value (colon + 1) (String::length value - colon - 1)
-        if String::length rest >= 2 && String::sub rest 0 2 = "//" {
-          if scheme = "file" { None
-          } else {
-            let mut authority_path = 
-              String::sub rest 2 (String::length rest - 2)
-            (match String::index_opt authority_path b'/' {
-             None => None
-             Some(slash) => 
-                 let mut authority = String::sub authority_path 0 slash;
-                 let mut host = 
-                   match String::rindex_opt authority b'@' {
-                   Some(at) => 
-                       String::sub authority (at + 1)
-                         (String::length authority - at - 1)
-                   None => authority
-                 let mut host = 
-                   match String::index_opt host b':' {
-                   Some(port) => String::sub host 0 port
-                   None => host
-                 parts host
-                   (String::sub authority_path slash
-                      (String::length authority_path - slash)))
+pub fn normalize_remote(value : &str) -> Option<String> {
+    let value = trim(value);
+    if value == "" {
+        return None;
+    }
+    fn parts(host : &str, name : &str) -> Option<String> {
+        let mut name = name.to_string();
+        while name.starts_with('/') {
+            name = string::sub(&name, 1, string::length(&name) - 1);
+        }
+        while name.ends_with('/') {
+            name = string::sub(&name, 0, string::length(&name) - 1);
+        }
+        if string::length(&name) >= 4 && string::sub(&name, string::length(&name) - 4, 4) == ".git" {
+            name = string::sub(&name, 0, string::length(&name) - 4);
+            while name.ends_with('/') {
+                name = string::sub(&name, 0, string::length(&name) - 1);
+            }
+        }
+        if host == "" || name == "" {
+            None
         } else {
-          /* scp-like [user@]host:path */
-          match String::rindex_opt scheme b'@' {
-          Some(at) => 
-              parts
-                (String::sub scheme (at + 1) (String::length scheme - at - 1))
-                rest
-          None => parts scheme rest)
-
+            Some(string::lowercase_ascii(host) + "/" + &name)
+        }
+    }
+    let colon = string::index_opt(&value, b':')?;
+    let scheme = string::sub(&value, 0, colon);
+    let rest = string::sub(&value, colon + 1, string::length(&value) - colon - 1);
+    if string::length(&rest) >= 2 && string::sub(&rest, 0, 2) == "//" {
+        if scheme == "file" {
+            return None;
+        }
+        let authority_path = string::sub(&rest, 2, string::length(&rest) - 2);
+        let slash = string::index_opt(&authority_path, b'/')?;
+        let authority = string::sub(&authority_path, 0, slash);
+        let host = match string::rindex_opt(&authority, b'@') {
+            Some(at) => string::sub(&authority, at + 1, string::length(&authority) - at - 1),
+            None => authority,
+        };
+        let host = match string::index_opt(&host, b':') {
+            Some(port) => string::sub(&host, 0, port),
+            None => host,
+        };
+        parts(&host, &string::sub(&authority_path, slash, string::length(&authority_path) - slash))
+    } else {
+        /* scp-like [user@]host:path */
+        match string::rindex_opt(&scheme, b'@') {
+            Some(at) => parts(&string::sub(&scheme, at + 1, string::length(&scheme) - at - 1), &rest),
+            None => parts(&scheme, &rest),
+        }
+    }
 }
-}}}}}}}}}}}}
-pub fn origin_url(git_dir: RtAny) {
-  match read_file (filename::concat git_dir "config") {
-  None => None
-  Some(text) => 
-      let mut lines = String::split_on_char b'\n' text;
-      let scan = |in_origin| { match __arg { // RT-TODO: function };
-        [] => None
-        | line /*RT-TODO: cons ::*/ , rest ->
-            let mut line = trim line;
-            if String::length line > 0 && line[0] = b'[' {
-              scan (line = "[remote \"origin\"]") rest
-            } else { if in_origin {
-              match String::index_opt line b'=' {
-              Some(eq) if trim (String::sub line 0 eq) = "url" => 
-                  Some
-                    (trim
-                       (String::sub line (eq + 1)
-                          (String::length line - eq - 1)))
-              _ => scan in_origin rest
-            } else { scan in_origin rest
-      scan false lines
-
+pub fn origin_url(git_dir : &str) -> Option<String> {
+    let text = read_file(&filename::concat(git_dir, "config"))?;
+    let lines = string::split_on_char(b'\n', &text);
+    let mut in_origin = false;
+    for line in lines {
+        let line = trim(&line);
+        if string::length(&line) > 0 && line.as_bytes()[0] == b'[' {
+            in_origin = line == "[remote \"origin\"]";
+        } else if in_origin {
+            if let Some(eq) = string::index_opt(&line, b'=') {
+                if trim(&string::sub(&line, 0, eq)) == "url" {
+                    return Some(trim(&string::sub(&line, eq + 1, string::length(&line) - eq - 1)));
+                }
+            }
+        }
+    }
+    None
 }
-}}}}}}
-pub fn cached_id(git_dir: RtAny) {
-  match read_file (filename::concat git_dir "opencode") {
-  None => None
-  Some(text) => 
-      let mut value = trim text;
-      if value = "" { None } else { Some(value)
-
+pub fn cached_id(git_dir : &str) -> Option<String> {
+    let text = read_file(&filename::concat(git_dir, "opencode"))?;
+    let value = trim(&text);
+    if value == "" { None } else { Some(value) }
 }
-}}
-pub fn find_marker(directory: RtAny) {
-  let mut git = filename::concat directory ".git";
-  if sys::file_exists git { Some (directory, git)
-  } else {
-    let mut parent = filename::dirname directory;
-    if parent = directory { None } else { find_marker parent
-
+pub fn find_marker(directory : &str) -> Option<(String, String)> {
+    let git = filename::concat(directory, ".git");
+    if sys::file_exists(&git) {
+        Some((directory.to_string(), git))
+    } else {
+        let parent = filename::dirname(directory);
+        if parent == directory { None } else { find_marker(&parent) }
+    }
 }
-}}
-pub fn git_dir_of(directory: RtAny) {
-  let mut directory = 
-    /*RT-TODO: try*/ unix::realpath directory { // RT-TODO: with _ -> directory
-  match find_marker directory {
-  None => None
-  Some (root, git) => 
-      Some
-        ( root,
-          if sys::is_directory git { git
-          } else {
-            /* worktree/submodule: .git file { // RT-TODO: with gitdir: <path> */
-            match read_file git {
-            Some(text) => (
-                let mut text = trim text;
-                if String::length text > 8 && String::sub text 0 8 = "gitdir: "
-                {
-                  let mut path = 
-                    trim (String::sub text 8 (String::length text - 8))
-                  if filename::is_relative path { filename::concat root path
-                  } else { path
-                } else { git)
-            None => git )
-
+pub fn git_dir_of(directory : &str) -> Option<(String, String)> {
+    let directory = unix::realpath(directory);
+    let (root, git) = find_marker(&directory)?;
+    let git_dir = if sys::is_directory(&git) {
+        git
+    } else {
+        /* worktree/submodule: .git file with gitdir: <path> */
+        match read_file(&git) {
+            Some(text) => {
+                let text = trim(&text);
+                if string::length(&text) > 8 && string::sub(&text, 0, 8) == "gitdir: " {
+                    let path = trim(&string::sub(&text, 8, string::length(&text) - 8));
+                    if filename::is_relative(&path) { filename::concat(&root, &path) } else { path }
+                } else {
+                    git
+                }
+            }
+            None => git,
+        }
+    };
+    Some((root, git_dir))
+}
 /* A linked worktree's git dir (<main>/.git/worktrees/<name>)
    carries a commondir file pointing at the main .git; config
    and the cached opencode id live there, not in the per-
    worktree dir (dual-serve par187). */
+pub fn common_git_dir(git_dir : &str) -> String {
+    match read_file(&filename::concat(git_dir, "commondir")) {
+        Some(text) => {
+            let path = trim(&text);
+            if path == "" {
+                git_dir.to_string()
+            } else {
+                let path = if filename::is_relative(&path) {
+                    filename::concat(git_dir, &path)
+                } else {
+                    path
+                };
+                unix::realpath(&path)
+            }
+        }
+        None => git_dir.to_string(),
+    }
 }
-}}}}}}
-pub fn common_git_dir(git_dir: RtAny) {
-  match read_file (filename::concat git_dir "commondir") {
-  Some(text) => 
-      let mut path = trim text;
-      if path = "" { git_dir
-      } else {
-        let mut path = 
-          if filename::is_relative path { filename::concat git_dir path
-          } else { path
-        (/*RT-TODO: try*/ unix::realpath path { // RT-TODO: with _ -> path)
-  None => git_dir
-
 /* Normalized origin remote as host/path (project detection for
    GitLab workflow discovery). */
+pub fn origin_normalized(directory : &str) -> Option<String> {
+    let (_root, git_dir) = git_dir_of(directory)?;
+    option::bind(origin_url(&common_git_dir(&git_dir)), |url : String| normalize_remote(&url))
 }
-}}}}
-pub fn origin_normalized(directory: RtAny) {
-  match git_dir_of directory {
-  None => None
-  Some (_root, git_dir) => 
-      option::bind (origin_url (common_git_dir git_dir)) normalize_remote
-
+pub fn resolve(directory : &str) -> String {
+    match git_dir_of(directory) {
+        Some((root, git_dir)) => {
+            let git_dir = common_git_dir(&git_dir);
+            match option::bind(origin_url(&git_dir), |url : String| normalize_remote(&url)) {
+                Some(normalized) => sha1_hex(&("git-remote:".to_string() + &normalized)),
+                None => match cached_id(&git_dir) {
+                    Some(id) => id,
+                    None => {
+                        /* No origin remote: the root commit identifies the
+                           checkout (project.ts). Subprocess is a loud
+                           RT-STUB until the C shim lands (rt/C-SHIM.md). */
+                        let _ic = unix::open_process_in(&format!(
+                            "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C {} rev-list --max-parents=0 HEAD </dev/null 2>{}",
+                            filename::quote(&root), crate::platform::process::devnull_path()));
+                        sha1_hex(&("directory:".to_string() + &root))
+                    }
+                },
+            }
+        }
+        None => {
+            /* Non-git: id hashes the canonical directory (symlinks and
+               relative segments resolve, dual-serve par146). */
+            sha1_hex(&("directory:".to_string() + &unix::realpath(directory)))
+        }
+    }
 }
-}
-pub fn resolve(directory: RtAny) {
-  match git_dir_of directory {
-  Some (root, git_dir) => 
-      let mut git_dir = common_git_dir git_dir;
-      (Option<match>::bind (origin_url git_dir) normalize_remote {
-       Some(normalized) => sha1_hex ("git-remote:" + normalized)
-       None => (
-           match cached_id git_dir {
-           Some(id) => id
-           None => (
-               /* No origin remote: the root commit identifies the
-                  checkout (project.ts). */
-               let mut root_commit = 
-                 /*RT-TODO: try*/
-                   let mut ic = 
-                     unix::open_process_in
-                       (format!
-                          "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C %s rev-list --max-parents=0 HEAD </dev/null \
-                           2>%s"
-                          (filename::quote root) crate::platform::process::devnull_path)
-                   let mut line = 
-                     /*RT-TODO: try*/ trim (input_line ic) { // RT-TODO: with End_of_file -> ""
-                   let mut _ = (unix::close_process_in ic);
-                   if String::length line = 40 { Some(line) } else { None
-                 { // RT-TODO: with _ -> None
-               match root_commit {
-               Some(id) => id
-               None => sha1_hex ("directory:" + root))))
-  None => 
-      /* Non-git: id hashes the canonical directory (symlinks and
-         relative segments resolve, dual-serve par146). */
-      sha1_hex
-        ("directory:"
-        + (/*RT-TODO: try*/ unix::realpath directory { // RT-TODO: with _ -> directory))
-
 /* Project root for a location directory (location.get): the git
    checkout root when inside one, else the realpath of the
    directory itself (symlinks resolve into canonical). */
+pub fn root(directory : &str) -> String {
+    match git_dir_of(directory) {
+        Some((root, _)) => root,
+        None => unix::realpath(directory),
+    }
 }
-}}}}}}}}
-pub fn root(directory: RtAny) {
-  match git_dir_of directory {
-  Some (root, _) => root
-  None => (/*RT-TODO: try*/ unix::realpath directory { // RT-TODO: with _ -> directory)
-
 /* Canonical project directory (location.get project.canonical,
    project row worktree): the main checkout for a linked
    worktree (parent of the common .git), else the checkout
    root / realpath like root (dual-serve par187: a worktree
    location reports directory=<wt> canonical=<main>). */
+pub fn canonical(directory : &str) -> String {
+    match git_dir_of(directory) {
+        Some((root, git_dir)) => {
+            let common = common_git_dir(&git_dir);
+            if common == git_dir { root } else { filename::dirname(&common) }
+        }
+        None => unix::realpath(directory),
+    }
 }
-}}
-pub fn canonical(directory: RtAny) {
-  match git_dir_of directory {
-  Some (root, git_dir) => 
-      let mut common = common_git_dir git_dir;
-      if common = git_dir { root } else { filename::dirname common
-  None => (/*RT-TODO: try*/ unix::realpath directory { // RT-TODO: with _ -> directory)
-
-}
-
-}}}
-
-
-
-
-
-
-

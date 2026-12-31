@@ -1,5 +1,6 @@
 // Ported from lib/models_catalog.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
 /* Models catalog, mirroring opencode:
    - source shape and normalization: packages/core/src/models-dev.ts
      (SourceProvider/SourceModel, TYPES, route choice, cost/limit/
@@ -20,11 +21,13 @@
      (settings.apiKey non-empty)
    - default/small/resolve: packages/core/src/model.ts
    No network access here: fetching models.dev is the caller's job. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Activation {
     Auto,
     Enabled,
     Disabled,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Cost {
     pub tier_size: Option<i64>,
     pub input: f64,
@@ -32,6 +35,7 @@ pub struct Cost {
     pub cache_read: f64,
     pub cache_write: f64,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Capabilities {
     pub tools: bool,
     pub input: Vec<String>,
@@ -41,15 +45,15 @@ pub struct Capabilities {
      effort_updates (only a tested true turns it on) or config
      compatibility.supportsEffortUpdates, which may also turn it
      off. None keeps the protocol's model-id detection. */
-  pub reasoning_updates: Option<Bool>,
+  pub reasoning_updates: Option<bool>,
     /* RT-TODO: field / * capabilities.reasoning.blockBinding: config compatibility
      supportsThinkingBlockBinding. None keeps Claude >= 5.1
      model-id detection (claude-model.ts). */
-  pub reasoning_block_binding: Option<Bool>,
+  pub reasoning_block_binding: Option<bool>,
     /* RT-TODO: field / * capabilities.tools.async: catalog tools.async or config
      compatibility.supportsAsyncTools. None keeps model-id
      detection (gpt-6). */
-  pub tools_async: Option<Bool>,
+  pub tools_async: Option<bool>,
     /* RT-TODO: field / * capabilities.tools.freeform: catalog api.capabilities.tools.
      freeform formats (models-dev.ts route freeform, known formats
      only), or config capabilities.freeform. None/empty: freeform
@@ -63,14 +67,16 @@ pub struct Capabilities {
      api.capabilities.system_updates === true, or config
      compatibility.supportsSystemUpdates (may turn off). None
      keeps protocol model-id detection. */
-  pub system_updates: Option<Bool>,
+  pub system_updates: Option<bool>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Variant {
     pub id: String,
     pub settings: Option<crate::json::Json>,
     pub headers: Option<Vec<(String , String)>>,
     pub body: Option<crate::json::Json>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ModelInfo {
     pub id: String,
     pub model_id: String,
@@ -99,6 +105,7 @@ pub struct ModelInfo {
     pub limit_input: Option<i64>,
     pub limit_output: i64,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ProviderInfo {
     pub id: String,
     pub canonical: Option<String>,
@@ -111,17 +118,18 @@ pub struct ProviderInfo {
     pub body: Option<crate::json::Json>,
     pub identity: Option<String>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Snapshot {
     pub provider: ProviderInfo,
     pub models: Vec<ModelInfo>,
     pub environment: Vec<String>,
 }
 pub type Catalog = Vec<Snapshot>;
-pub fn default_source() {
-"https://models.opencode.ai"
+pub fn default_source() -> String {
+"https://models.opencode.ai".to_string()
 }
-pub fn model_types() {
-[
+pub fn model_types() -> Vec<String> {
+vec![
     "chat",
     "decision",
     "image",
@@ -132,24 +140,24 @@ pub fn model_types() {
     "speech",
   ]
 }
-pub fn catalog_path() {
-"/experimental/v2.0/api.json?type=" + string_concat "," model_types
+pub fn catalog_path() -> String {
+"/experimental/v2.0/api.json?type=" + string_concat( ",",  model_types())
   + "&include=openai-codex,openai-chatgpt"
 }
-pub fn cache_ttl_ms() {
+pub fn cache_ttl_ms() -> i64 {
 5 * 60 * 1000
 
 /* models-dev.ts cacheKey: the default source has a fixed key; other
    sources append Hash.fast(source) (SHA-1 hex, util/hash.ts). */
 }
-pub fn cache_key<T0>(source: T0) {
-if source == default_source { "models-dev:v8:catalog"
-  } else { "models-dev:v8:catalog:" + crate::service::sha1_hex source
+pub fn cache_key(source: String) -> String {
+if source == default_source() { "models-dev:v8:catalog"
+  } else { "models-dev:v8:catalog:" + crate::service::sha1_hex( source)
 }}
-pub fn cache_meta_key<T0>(source: T0) {
-cache_key source + ":meta"
+pub fn cache_meta_key(source: String) -> String {
+cache_key( source) + ":meta"
 }
-pub fn empty_provider<T0>(id: T0) {
+pub fn empty_provider<T0: Clone + Drop>(id: T0) {
 {
     id;
     canonical = None;
@@ -165,7 +173,7 @@ pub fn empty_provider<T0>(id: T0) {
 
 /* Model.Info.default in packages/schema/src/model.ts. */
 }
-pub fn empty_model<T0, T1>(provider_id: T0, id: T1) {
+pub fn empty_model<T0: Clone + Drop, T1: Clone + Drop>(provider_id: T0, id: T1) {
 {
     id;
     model_id = id;
@@ -179,9 +187,9 @@ pub fn empty_model<T0, T1>(provider_id: T0, id: T1) {
     headers = None;
     body = None;
     capabilities =
-      { tools: true, input: [ "text", "image" ], output: [ "text" ], temperature: None, reasoning_updates: None, reasoning_block_binding: None, tools_async: None, tools_freeform: None, tools_updates: Vec::new(), system_updates: None };
+      { tools: true, input: vec![ "text", "image" ], output: vec![ "text" ], temperature: None, reasoning_updates: None, reasoning_block_binding: None, tools_async: None, tools_freeform: None, tools_updates: Vec::new(), system_updates: None };
     variants = Vec::new();
-    released = 0.;
+    released = 0.0;
     cost = Vec::new();
     status = "active";
     enabled = true;
@@ -194,78 +202,79 @@ pub fn empty_model<T0, T1>(provider_id: T0, id: T1) {
 
 /* schema/model.ts: an unset type means chat. */
 }
-pub fn is_chat_model<T0>(model: T0) {
-model.type_ = "" || model.type_ = "chat"
+pub fn is_chat_model(model: ModelInfo) -> bool {
+model.type_ = "" || model.type_ ==  "chat"
 }
-pub fn supports_text<T0>(model: T0) {
+pub fn supports_text(model: ModelInfo) {
 let has_text = |items|
     items = Vec::new()
-    || list_exists
-         (|item|            string_length item >= 4 && string_sub item 0 4 = "text")
-         items;
-  has_text model.capabilities.input && has_text model.capabilities.output
+    || list_exists(
+         (|item|            string_length( item) >= 4 && string_sub( item,  0,  4) ==  "text"), 
+         items);
+  has_text( model.capabilities.input) && has_text( model.capabilities.output)
 
 /* --- JSON helpers --- */
 }
-pub fn field<T0, T1>(name: T0, value: T1) {
-crate::json::find Name Value
+pub fn field<T0: Clone + Drop, T1: Clone + Drop>(name: T0, value: T1) {
+crate::json::find( name, value)
 }
-pub fn field_string<T0, T1>(name: T0, value: T1) {
-option_bind (field name value) crate::json::as_string
+pub fn field_string<T0: Clone + Drop, T1: Clone + Drop>(name: T0, value: T1) {
+option_bind( (field( name,  value)),  crate::json::as_string)
 }
-pub fn field_bool<T0, T1>(name: T0, value: T1) {
-option_bind (field name value) crate::json::as_bool
+pub fn field_bool<T0: Clone + Drop, T1: Clone + Drop>(name: T0, value: T1) {
+option_bind( (field( name,  value)),  crate::json::as_bool)
 }
-pub fn field_float<T0, T1>(name: T0, value: T1) {
-option_bind (field name value) crate::json::as_float
+pub fn field_float<T0: Clone + Drop, T1: Clone + Drop>(name: T0, value: T1) {
+option_bind( (field( name,  value)),  crate::json::as_float)
 }
-pub fn field_int<T0, T1>(name: T0, value: T1) {
-option_bind (field name value) crate::json::as_int
+pub fn field_int<T0: Clone + Drop, T1: Clone + Drop>(name: T0, value: T1) {
+option_bind( (field( name,  value)),  crate::json::as_int)
 }
-pub fn field_string_list<T0, T1>(name: T0, value: T1) {
-match field name value { /* RT-TODO: match arms/close */
-  Some (crate::json::Array items) =>       let strings = list_filter_map crate::json::as_string items;
-      if list_length strings == list_length items { Some(strings) } else { None
+pub fn field_string_list<T0: Clone + Drop, T1: Clone + Drop>(name: T0, value: T1) {
+match field( name,  value,  { /* RT-TODO: match arms/close */
+  Some (crate::json::Json::Array( items)) =>       let strings = list_filter_map( crate::json::as_string,  items);
+      if list_length( strings) == list_length( items,  { Some(strings) }) else { None
   _ => None
-}}}
-pub fn headers_of_json() {
+}})}
+pub fn headers_of_json<T0: Clone + Drop>(_arg: T0) {
 match _arg { /* RT-TODO: function arms/close */
-  crate::json::Object fields =>       Some
-        (list_filter_map
-           (|(key, value)|              option_map (|text| (key, text)) (crate::json::as_string value))
+  crate::json::Json::Object( fields) =>       Some(
+        (list_filter_map(
+           (|(key, value)|              option_map(( (|text, (key, text)) (crate::json::as_string( value)))
            fields)
   _ => None
-}}
-pub fn json_number<T0>(value: T0) {
+))))}}
+pub fn json_number(value: bool) -> String {
 if float_is_integer value && abs_float value < 9.007199254740992e15 {
-    crate::json::Number (StringOfInt (IntOfFloat Value))
-  } else { crate::json::Number (printf_sprintf "%.15g" value }
+    crate::json::Json::Number (string_of_int (int_of_float Value))
+  } else { crate::json::Json::Number (format!("{}", value) )}
 }
-pub fn opt_field<T0, T1>(name: T0, encode: T1) {
+pub fn opt_field<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(name: T0, encode: T1, _arg: T2) {
 match _arg { /* RT-TODO: function arms/close */
   None => Vec::new(),
-  Some(value) => [ (name, encode value) ]
+  Some(value) => vec![ (name, encode( value)) ]
 
 /* Provider.mergeOverlay: records merge recursively, overlay wins. */
 }}
-pub fn merge_json<T0, T1>(base: T0, overlay: T1) {
+pub fn merge_json<T0: Clone + Drop, T1: Clone + Drop>(base: crate::message::Base, overlay: crate::variant::Overlay) {
 match (base, overlay) { /* RT-TODO: match arms/close */
-  crate::json::Object left, crate::json::Object right =>       let merged =
+  crate::json::Json::Object( left), crate::json::Json::Object( right) =>{        let merged =
         list_fold_left
-          (|acc (key, value)|             match list_assoc_opt key acc { /* RT-TODO: match arms/close */
-            Some(existing) =>                 list_map
-                  (|(k, v)|                     if k = key { (k, merge_json existing value)
+          (|acc (key, value)|             match list_assoc_opt( key,  acc,  { /* RT-TODO: match arms/close */
+            Some(existing) =>                 list_map(
+                  (|(k, v)|                     if k == key { (k, merge_json( existing,  value))
                     } else { (k, v) }
-                  acc
-            None => acc + [ (key, value) ])
-          left right;
-      crate::json::Object Merged
-  _, value => value
-}}}
-pub fn merge_overlay<T0, T1>(base: T0, overlay: T1) {
+                  acc(
+            None) => acc + vec![ (key, value) ]), 
+          left,  right);
+      crate::json::Json::Object( merged, 
+  _), value => value
+}))}}
+}
+pub fn merge_overlay(base: crate::message::Base, overlay: crate::variant::Overlay) {
 match (base, overlay) { /* RT-TODO: match arms/close */
   None, value | value, None => value,
-  Some(left), Some(right) => Some (merge_json left right)
+  Some(left), Some(right) => Some (merge_json( left,  right))
 
 /* compatibility.supportsPromptCacheKey (model-compatibility.ts,
    model-resolver.ts capabilities()): carried in settings under its
@@ -273,123 +282,119 @@ match (base, overlay) { /* RT-TODO: match arms/close */
    settings merge in the runner; model_to_json/provider_to_json
    move it back to compatibility and keep it out of settings. */
 }}
-pub fn with_prompt_cache_compatibility<T0, T1>(settings: T0, compatibility: T1) {
+pub fn with_prompt_cache_compatibility<T0: Clone + Drop, T1: Clone + Drop>(settings: T0, compatibility: T1) {
 let settings =
-    match option_bind compatibility (field_bool "supportsPromptCacheKey") { /* RT-TODO: match arms/close */
-    Some(value) =>         merge_overlay settings
-          (Some (crate::json::Object [ ("supportsPromptCacheKey", crate::json::bool value) ]))
-    None => settings;
+    match option_bind( compatibility (field_bool( "supportsPromptCacheKey")),  { /* RT-TODO: match arms/close */
+    Some(value) =>         merge_overlay( settings
+          (Some (crate::json::Json::Object( vec![ ("supportsPromptCacheKey", crate::json::bool( value)) ]))), 
+    None) => settings;
   /* compatibility string fields ride in settings like
      supportsPromptCacheKey; to_json moves them back. */
-  list_fold_left
-    (|settings name|       match option_bind compatibility (field_string name) { /* RT-TODO: match arms/close */
-      Some(value) =>           merge_overlay settings
-            (Some (crate::json::Object [ (name, crate::json::String value) ]))
-      None => settings)
-    settings [ "reasoningField", "maxTokensField", "mediaInput" ]
-}}}
-pub fn prompt_cache_compatibility<T0>(settings: T0) {
-option_bind settings (field_bool "supportsPromptCacheKey")
+  list_fold_left(
+    (|settings, name|       match option_bind(( compatibility (field_string( name)),  { /* RT-TODO: match arms/close */
+      Some(value) =>           merge_overlay( settings
+            (Some (crate::json::Json::Object( vec![ (name, crate::json::Json::String( value)) ]))), 
+      None) => settings}), 
+    settings [ "reasoningField", "maxTokensField", "mediaInput" ])
+))})}
+pub fn prompt_cache_compatibility<T0: Clone + Drop>(settings: T0) {
+option_bind( settings (field_bool( "supportsPromptCacheKey")))
 }
-pub fn without_prompt_cache_compatibility() {
+pub fn without_prompt_cache_compatibility<T0: Clone + Drop>(_arg: T0) {
 match _arg { /* RT-TODO: function arms/close */
-  Some (crate::json::Object fields) => (
+  Some (crate::json::Json::Object( fields)) => (
       match
-        list_filter
-          (|(name, _)|             not
-              (list_mem name
-                 [ "supportsPromptCacheKey", "reasoningField",
-                   "maxTokensField", "mediaInput" ]))
-          fields
+        list_filter(
+          (|(name, _)|             (list_mem( name(
+                 vec![ "supportsPromptCacheKey", "reasoningField",
+                   "maxTokensField", "mediaInput" ])))), 
+          fields)
       with
-      Vec::new() => None,
-      fields => Some (crate::json::Object fields)),
-  other => other
+      [] => None, fields => Some (crate::json::Json::Object( fields))), other => other
 
 /* Settings encode order: apiKey first, remaining keys in merge
    order (provider last when snapshot_model appends it). */
 /* Settings encode in schema order for the named Provider.Settings
    keys (timeout..tls), remaining keys in their existing order. */
 }}
-pub fn order_settings() {
+pub fn order_settings<T0: Clone + Drop>(_arg: T0) {
 match _arg { /* RT-TODO: function arms/close */
-  Some (crate::json::Object fields) =>       let named =
-        [
+  Some (crate::json::Json::Object( fields)) =>{        let named =
+        vec![
           "timeout", "headerTimeout", "chunkTimeout", "compaction",
           "cache", "transport", "encoding", "tls",
         ];
-      let front = named + [ "apiKey", "baseURL" ];
-      Some
-        (crate::json::Object
-           (list_filter_map
-              (|key|                 option_map (|value| (key, value))
-                  (list_assoc_opt key fields))
-              front
-           + list_filter (|(key, _)| !(list_mem key front)) fields))
-  other => other
+      let front = named + vec![ "apiKey", "baseURL" ];
+      Some(
+        (crate::json::Json::Object
+           (list_filter_map(
+              (|key|                 option_map( (|value| (key, value)), 
+                  (list_assoc_opt( key,  fields)))), 
+              front)
+           + list_filter( (|(key, _)| (list_mem( key,  front))),  fields))), 
+  other) => other }
 
 /* Provider.mergeHeaders: case-insensitive keys, overlay wins. */
 }}
-pub fn merge_headers<T0, T1>(base: T0, overlay: T1) {
+pub fn merge_headers(base: crate::message::Base, overlay: crate::variant::Overlay) {
 match (base, overlay) { /* RT-TODO: match arms/close */
   None, value | value, None => value,
   Some(left), Some(right) =>       Some
         (list_fold_left
-           (|acc (key, value)|              let lower = string_lowercase_ascii key;
+           (|acc (key, value)|{               let lower = string_lowercase_ascii( key);
              if
-               list_exists
-                 (|(other, _)| string_lowercase_ascii other = lower)
-                 acc
+               list_exists(
+                 (|(other, _)| string_lowercase_ascii( other) == lower), 
+                 acc, 
              {
                list_map
-                 (|(other, old)|                    if string_lowercase_ascii other = lower { (key, value)
+                 (|(other, old)|                    if string_lowercase_ascii( other) == lower { (key, value)
                    } else { (other, old) }
                  acc
-             } else { acc + [ (key, value) ] }
-           left right)
+             )} else { acc + vec![ (key, value) ] }
+           left( right))
 
 /* --- models.dev source decoding --- */
-}}
-pub fn modality<T0>(value: T0) {
+}) )}}
+pub fn modality(value: String) -> String {
 if value == "application/pdf" { "pdf"
   } else {
-    match string_index_opt value '/' { /* RT-TODO: match arms/close */
-    Some(index) =>         let kind = string_sub value 0 index;
-        if list_mem kind [ "text", "image", "audio", "video" ] { kind
-        } else { value
-    None => value
-}}}}
-pub fn modalities<T0>(values: T0) {
+    match string_index_opt( value,  '/',  { /* RT-TODO: match arms/close */
+    Some(index) =>         let kind = string_sub( value,  0,  index);
+        if list_mem( kind( vec![ "text", "image", "audio", "video" ]),  { kind
+        }) else { value(
+    None) => value
+}})}}
+pub fn modalities<T0: Clone + Drop>(values: T0) {
 list_fold_left
-    (|acc value|       let kind = modality value;
-      if list_mem kind acc { acc } else { acc + [ kind ] }
-    Vec::new() values
+    (|acc, value|{        let kind = modality( value);
+      if list_mem( kind,  acc,  { acc }) else { acc + vec![ kind ] }
+    Vec::new((),  values) }
 
 /* Date.parse of a YYYY-MM-DD release date, as epoch milliseconds. */
-}
-pub fn released_ms<T0>(date: T0) {
-let parts = string_split_on_char '-' date;
+)}
+pub fn released_ms(date: String) {
+let parts = string_split_on_char( '-',  date);
   match parts { /* RT-TODO: match arms/close */
-  [ year, month, day ] => (
+  vec![ year, month, day ] => (
       match
-        ( int_of_string_opt year,
-          int_of_string_opt month,
-          int_of_string_opt day )
+        ( int_of_string_opt( year),
+          int_of_string_opt( month),
+          int_of_string_opt( day) )
       with
       Some(y), Some(m), Some(d) =>           /* Howard Hinnant's days_from_civil. */
-          let y = if m <= 2 { y - 1 } else { y;
-          let era = (if y >= 0 { y } else { y - 399) / 400;
-          let yoe = y - era * 400;
-          let mp = if m > 2 { m - 3 } else { m + 9;
-          let doy = ((153 * mp + 2) / 5) + d - 1;
-          let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy;
-          let days = (era * 146097) + doe - 719468;
-          float_of_int days * 86_400_000.
-      _ => 0.),
-  _ => 0.
-}}}}}
+          let y = if m <= 2 { y( - 1) } else { y;
+          let era = (if y >= 0 { y } else { y( - 399)}) / 400;
+          let yoe = y( - era,  * 400);
+          let mp = if m > 2 { m( - 3) } else { m + 9;
+          let doy = ((153 * mp + 2) / 5) + d( - 1);
+          let doe = (yoe( * 365)) + (yoe / 4) - (yoe / 100) + doy;
+          let days = (era( * 146097)) + doe( - 719468);
+          float_of_int( days,  * 86_400_000).
+      _ => 0.0}}), _ => 0.0
+}}
 pub fn zero_cost() {
-{ tier_size: None, input: 0., output: 0., cache_read: 0., cache_write: 0. }
+{ tier_size: None, input: 0.0, output: 0.0, cache_read: 0.0, cache_write: 0.0 }
 
 /* mini/catalog.shared.ts defaultCost: the untiered entry prices
    the model in the mini catalog (the Free footer reads it), not
@@ -397,137 +402,137 @@ pub fn zero_cost() {
    untiered entry the first entry stands, and an all-zero cost
    list reads 0. No cost entries at all is no cost. */
 }
-pub fn default_cost_input<T0>(costs: T0) {
+pub fn default_cost_input<T0: Clone + Drop>(costs: T0) {
 let picked =
-    match list_find_opt (|(cost : cost)| cost.tier_size = None) costs { /* RT-TODO: match arms/close */
-    Some _ as picked => picked,
-    None => ( match costs { /* RT-TODO: match arms/close */ cost  /* RT-TODO: cons */ +  _ => Some(cost) | Vec::new() => None);
+    match list_find_opt( (|cost: Cost| cost.tier_size = None),  costs,  { /* RT-TODO: match arms/close */
+    Some( _) as picked => picked,
+    None => ( match costs { /* RT-TODO: match arms/close */ [cost, _ @ ..] => Some(cost) , [] => None});
   match picked { /* RT-TODO: match arms/close */
   None => None,
   Some(picked) =>       Some
-        (if list_for_all (|(cost : cost)| cost.input = 0.) costs { 0.
-         } else { picked.input }
-}}}}
-pub fn cache_write_price<T0>(cache: T0) {
+        (if list_for_all( (|cost: Cost| cost.input = 0.0),  costs,  { 0.0
+         }) else { picked.input }
+)}})}
+pub fn cache_write_price<T0: Clone + Drop, T1: Clone + Drop>(cache: T0, _arg: T1) {
 let first = match _arg { /* RT-TODO: function arms/close */
-    Some (crate::json::Number _ as value) => crate::json::as_float value,
-    Some (crate::json::Object ((_, value)  /* RT-TODO: cons */ +  _)) => crate::json::as_float value,
-    _ => None;
-  match first (field "write" cache) { /* RT-TODO: match arms/close */
-  Some _ as value => value,
-  None =>       option_bind (field "explicit" cache) (|explicit|           first (field "write" explicit))
+    Some (crate::json::Json::Number( _) as value) => crate::json::as_float value,
+    Some (crate::json::Json::Object (list_append(vec![(_, value)], _))) => crate::json::as_float value, _ => None;
+  match first (field( "write",  cache)) { /* RT-TODO: match arms/close */
+  Some( _) as value => value,
+  None =>       option_bind( (field( "explicit",  cache)),  (|explicit|           first (field( "write",  explicit))))
 
 /* Only per-token text prices are kept; anything else prices as
    free. Context overrides become tiers, merging field by field;
    other conditions (service tier, time of day) are left out here. */
 }}}
-pub fn decode_cost<T0>(value: T0) {
-let text = option_bind value (field "text");
-  let input = option_bind text (field "input");
-  let output = option_bind text (field "output");
+pub fn decode_cost<T0: Clone + Drop>(value: T0) {
+let text = option_bind( value (field( "text")));
+  let input = option_bind( text (field( "input")));
+  let output = option_bind( text (field( "output")));
   let per_token = |entry|
-    match field_string "unit" entry { /* RT-TODO: match arms/close */
+    match field_string( "unit",  entry,  { /* RT-TODO: match arms/close */
     None | Some("token") => true,
     Some(_) => false;
   match (input, output) { /* RT-TODO: match arms/close */
   Some(input), Some(output)
-    when per_token input && per_token output
-         && field_float "price" input != None
-         && field_float "price" output != None =>       let cache = field "cache" input;
+    if per_token( input) && per_token( output)
+         && field_float( "price",  input) != None
+         && field_float( "price",  output) != None =>{        let cache = field( "cache",  input);
       let base =
         {
           tier_size = None;
-          input = option_value (field_float "price" input) 0.;
-          output = option_value (field_float "price" output) 0.;
+          input = option_value( (field_float( "price",  input)),  0).;
+          output = option_value( (field_float( "price",  output)),  0).;
           cache_read =
-            option_value
-              (option_bind cache (field_float "read"))
-              0.;
+            option_value(
+              (option_bind( cache (field_float( "read")))), 
+              0).;
           cache_write =
-            option_value
-              (option_bind cache cache_write_price)
-              0.;
+            option_value(
+              (option_bind( cache,  cache_write_price)), 
+              0).;
         };
       let tier_size_of = |when_|
         match when_ { /* RT-TODO: match arms/close */
-        [ ("context", context) ] =>             let size =
-              match field_float "gt" context { /* RT-TODO: match arms/close */
-              Some _ as size => size,
-              None => field_float "gte" context;
-            option_map int_of_float size
-        _ => None;
-      let mut = |tiers| Vec::new();
+        vec![ ("context", context) ] =>{              let size =
+              match field_float( "gt",  context,  { /* RT-TODO: match arms/close */
+              Some( _) as size => size,
+              None => field_float( "gte",  context);
+            option_map( int_of_float,  size, 
+        _) => None;
+      let mut tiers = Vec::new();
       let tier_entry = |size|
-        match list_assoc_opt size tiers { /* RT-TODO: match arms/close */
+        match list_assoc_opt( size,  tiers,  { /* RT-TODO: match arms/close */
         Some(entry) => entry,
         None =>             let entry = { base with tier_size = Some(size) };
-            tiers = tiers + [ (size, entry) ];
+            tiers = tiers + vec![ (size, entry) ];
             entry;
-      let apply (entry : cost) override =
-        let cache = field "cache" override;
+      let apply (entry : cost) override ={ 
+        let cache = field( "cache",  override);
         {
           entry with
           input =
-            option_value (field_float "price" override) entry.input;
+            option_value( (field_float( "price",  override)),  entry.input);
           cache_read =
-            option_value
-              (option_bind cache (field_float "read"))
-              entry.cache_read;
+            option_value(
+              (option_bind( cache (field_float( "read")))), 
+              entry.cache_read);
           cache_write =
-            option_value
-              (option_bind cache cache_write_price)
-              entry.cache_write;
+            option_value(
+              (option_bind( cache,  cache_write_price)), 
+              entry.cache_write);
         };
       let overrides = |entry|
-        match field "overrides" entry { /* RT-TODO: match arms/close */
-        Some (crate::json::Array items) => items,
-        _ => Vec::new();
+        match field( "overrides",  entry,  { /* RT-TODO: match arms/close */
+        Some (crate::json::Json::Array( items)) => items, _ => Vec::new();
       list_iter
-        (|override|           match field "when" override { /* RT-TODO: match arms/close */
-          Some (crate::json::Object when_) => (
-              match tier_size_of when_ { /* RT-TODO: match arms/close */
-              Some(size) =>                   let entry = apply (tier_entry size) override;
+        (|override|           match field( "when",  override,  { /* RT-TODO: match arms/close */
+          Some (crate::json::Json::Object( when_)) => (
+              match tier_size_of( when_) { /* RT-TODO: match arms/close */
+              Some(size) =>{                    let entry = apply( (tier_entry( size)),  override);
                   tiers =
                     list_map
-                      (|(key, value)|                         if key = size { (key, entry) } else { (key, value) }
-                      tiers
-              None => ()),
-          _ => ())
-        (overrides input);
+                      (|(key, value)|                         if key == size { (key, entry) } else { (key, value) }
+                      tiers(
+              None) => ()) }, _ => ()})
+        (overrides( input));
       list_iter
-        (|override|           match field "when" override { /* RT-TODO: match arms/close */
-          Some (crate::json::Object when_) => (
-              match tier_size_of when_ { /* RT-TODO: match arms/close */
-              Some(size) =>                   let entry =
+        (|override|           match field( "when",  override,  { /* RT-TODO: match arms/close */
+          Some (crate::json::Json::Object( when_)) => (
+              match tier_size_of( when_) { /* RT-TODO: match arms/close */
+              Some(size) =>{                    let entry =
                     {
-                      (tier_entry size) with
+                      (tier_entry( size)) with
                       output =
-                        option_value (field_float "price" override)
-                          (tier_entry size).output;
+                        option_value( (field_float( "price",  override)), 
+                          (tier_entry( size))).output;
                     };
                   tiers =
                     list_map
-                      (|(key, value)|                         if key = size { (key, entry) } else { (key, value) }
-                      tiers
-              None => ()),
-          _ => ())
-        (overrides output);
-      base  /* RT-TODO: cons */ +  list_map snd tiers
-  _ => [ zero_cost ]
+                      (|(key, value)|                         if key == size { (key, entry) } else { (key, value) }
+                      tiers(
+              None) => ()) }, _ => ()})
+        (overrides( output));
+      list_append(vec![base], list_map( snd,  tiers, 
+  _)) => vec![ zero_cost() ]
 
 /* --- date-scoped costs (models-dev.ts DateCost / CompiledSnapshot) --- */
-}}}}}}}}}}}
+}))}))})}})})}}}}}
+)}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct DateRange {
     pub lt: Option<String>,
     pub lte: Option<String>,
     pub gt: Option<String>,
     pub gte: Option<String>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct DateCase {
     pub date: Option<DateRange>,
     pub case_cost: Vec<Cost>,
     pub case_promotion: Option<(f64 , String)>,
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct DateCost {
     pub provider_id: String,
     pub model_id: String,
@@ -536,242 +541,235 @@ pub struct DateCost {
    normalized snapshots (gzip lives in Catalog_fetch), [date_costs]
    carries the date-scoped cases the placeholder costs in [base]
    stand in for. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CompiledSnapshot {
     pub base: String,
     pub date_costs: Vec<DateCost>,
 }
-pub fn utc_day_of_ms<T0>(ms: T0) {
-let tm = unix_gmtime (ms / 1000.);
-  printf_sprintf "%04d-%02d-%02d" (tm.unix_tm_year + 1900)
-    (tm.unix_tm_mon + 1) tm.unix_tm_mday
+pub fn utc_day_of_ms(ms: f64) -> String {
+let tm = unix_gmtime (ms / 1000.0);
+  format!("{:04}-{:02}-{:02}", (tm.unix_tm_year + 1900), (tm.unix_tm_mon + 1), tm.unix_tm_mday)
 }
 pub fn utc_day() {
-utc_day_of_ms (unix_gettimeofday () * 1000.)
+utc_day_of_ms (unix_gettimeofday () * 1000.0)
 
 /* matchesDate: ISO days compare as strings. */
 }
-pub fn matches_date<T0>(date: T0) {
-(match date.lt { /* RT-TODO: match arms/close */ None => true | Some(lt) => today < lt),
-  && (match date.lte { /* RT-TODO: match arms/close */ None => true | Some(lte) => today <= lte),
-  && (match date.gt { /* RT-TODO: match arms/close */ None => true | Some(gt) => today > gt),
-  && (match date.gte { /* RT-TODO: match arms/close */ None => true | Some(gte) => today >= gte)
+pub fn matches_date(today: String, date: DateRange) -> bool {
+(match date.lt { None => true, Some(lt) => today < lt })
+  && (match date.lte { None => true, Some(lte) => today <= lte })
+  && (match date.gt { None => true, Some(gt) => today > gt })
+  && (match date.gte { None => true, Some(gte) => today >= gte })
 
 /* nextDay: an unvalidated day string, or one past the last Date,
    has none. */
-}}}}}
-pub fn next_day<T0>(day: T0) {
-let ms = released_ms day;
-  if ms == 0. && day != "1970-01-01" { None
+}
+pub fn next_day(day: String) {
+let ms = released_ms( day);
+  if ms == 0.0 && day != "1970-01-01" { None
   } else {
     let next = ms + 86_400_000.;
-    if next > 8.64e15 { None } else { Some (utc_day_of_ms next }
+    if next > 8.64e15 { None } else { Some (utc_day_of_ms( next) )}
 }}
-pub fn date_range_of_json<T0>(value: T0) {
+pub fn date_range_of_json<T0: Clone + Drop>(value: T0) {
 match value { /* RT-TODO: match arms/close */
-  crate::json::Object _ =>       let field_opt = |name|
-        match field name value { /* RT-TODO: match arms/close */
+  crate::json::Json::Object( _) =>{        let field_opt = |name|
+        match field( name,  value,  { /* RT-TODO: match arms/close */
         None => Some(None),
-        Some (crate::json::String text) => Some (Some(text)),
+        Some (crate::json::Json::String( text)) => Some (Some(text)),
         Some(_) => None;
-      (match (field_opt "lt", field_opt "lte", field_opt "gt", field_opt "gte") { /* RT-TODO: match arms/close */
-       Some(lt), Some(lte), Some(gt), Some(gte) => Some { lt; lte; gt; gte },
-       _ => None),
-  _ => None
-}}}}
-pub fn date_range_to_json<T0>(date: T0) {
-crate::json::Object
-    (opt_field "lt" (|s| crate::json::String s) date.lt
-     + opt_field "lte" (|s| crate::json::String s) date.lte
-     + opt_field "gt" (|s| crate::json::String s) date.gt
-     + opt_field "gte" (|s| crate::json::String s) date.gte)
+      (match (field_opt( "lt"), field_opt( "lte"), field_opt( "gt"), field_opt( "gte")) { /* RT-TODO: match arms/close */
+       Some(lt), Some(lte), Some(gt), Some(gte) => Some { lt; lte; gt; gte }, _ => None}), _ => None
+})}}}
+pub fn date_range_to_json(date: DateRange) {
+crate::json::Json::Object
+    (opt_field( "lt",  (|s| crate::json::Json::String( s)),  date.lt)
+     + opt_field( "lte",  (|s| crate::json::Json::String( s)),  date.lte)
+     + opt_field( "gt",  (|s| crate::json::Json::String( s)),  date.gt)
+     + opt_field( "gte",  (|s| crate::json::Json::String( s)),  date.gte))
 
 /* A number scales every price below it; an object scales only the
    prices it names. Prices an object factor doesn't name keep 1; a
    cache-write factor keyed by TTL keeps the first one. */
 }
-pub fn factor_at<T0, T1>(factor: T0, path: T1) {
+pub fn factor_at<T0: Clone + Drop, T1: Clone + Drop>(factor: T0, path: T1) {
 match (factor, path) { /* RT-TODO: match arms/close */
-  crate::json::Number _, _ =>       option_value (crate::json::as_float factor) 1.,
-  crate::json::Object fields, key  /* RT-TODO: cons */ +  rest => (
-      match list_assoc_opt key fields { /* RT-TODO: match arms/close */
-      Some(node) => factor_at node rest,
-      None => 1.),
-  crate::json::Object ((_, first)  /* RT-TODO: cons */ +  _), Vec::new() =>       option_value (crate::json::as_float first) 1.,
-  _ => 1.
-}}}
-pub fn valid_factor<T0>(factor: T0) {
-let /* RT-TODO: local rec fn */ check = match _arg { /* RT-TODO: function arms/close */
-    crate::json::Number _ as value => crate::json::as_float value != None,
-    crate::json::Object fields => list_for_all (|(_, v)| check v) fields,
-    _ => false;
+  crate::json::Json::Number( _), _ =>       option_value( (crate::json::as_float( factor)),  1).,
+  crate::json::Json::Object( fields), [key, rest @ ..] => (
+      match list_assoc_opt( key,  fields,  { /* RT-TODO: match arms/close */
+      Some(node) => factor_at( node,  rest),
+      None => 1.0}),
+  crate::json::Json::Object (list_append(vec![(_, first)], _)), [] =>       option_value( (crate::json::as_float( first)),  1)., _ => 1.0
+)}}
+pub fn valid_factor<T0: Clone + Drop, T1: Clone + Drop>(factor: T0, _arg: T1) {
+fn check<T0: Clone + Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
+    crate::json::Json::Number( _) as value => crate::json::as_float value.is_some(),
+    crate::json::Json::Object( fields) => list_for_all( (|(_, v)| check( v)),  fields), _ => false;
   check factor
 
 /* scaleModeCost: only the default entry scales, rounded to 1e10;
    context tiers are kept as they are. */
-}}
-pub fn scale_mode_cost<T0>(base: T0) {
+} }}
+pub fn scale_mode_cost(base: crate::message::Base) {
 match base { /* RT-TODO: match arms/close */
-  Vec::new() => base,
-  (default : cost)  /* RT-TODO: cons */ +  tiers =>       let scale = |price, path|
-        float_round (price * factor_at factor path * 1e10) / 1e10;
+  [] => base,
+  list_append(vec![(default : cost)], tiers) =>{        let scale = |price, path|
+        float_round (price( * factor_at,  factor,  path,  * 1e10)) / 1e10;
       {
         tier_size = None;
-        input = scale default.input [ "text", "input", "price" ];
-        output = scale default.output [ "text", "output", "price" ];
+        input = scale( default.input [ "text", "input", "price" ]);
+        output = scale( default.output [ "text", "output", "price" ]);
         cache_read =
-          scale default.cache_read [ "text", "input", "cache", "read" ];
+          scale( default.cache_read [ "text", "input", "cache", "read" ]);
         cache_write =
-          scale default.cache_write [ "text", "input", "cache", "write" ];
+          scale( default.cache_write [ "text", "input", "cache", "write" ]);
 }
-       /* RT-TODO: cons */ +  tiers
+       /* RT-TODO: cons */ +  tiers }
 
 /* withPromotions: a price for a while below the price on the day it
    ends is a promotion against that price, until that day. */
 }}
-pub fn with_promotions<T0>(cases: T0) {
-let price (item : Option<DateCase>) =
-    option_bind item (|item|         match item.case_cost { /* RT-TODO: match arms/close */
-        first  /* RT-TODO: cons */ +  _ => Some(first).input,
-        Vec::new() => None);
+pub fn with_promotions<T0: Clone + Drop>(cases: T0) {
+let price (item : Option<DateCase>) == option_bind( item (|item|         match item.case_cost { /* RT-TODO: match arms/close */
+        [first, _ @ ..] => first.input,
+        [] => None});
   list_map
-    (|(item : date_case)|       let until =
+    (|item: Date_case|{        let until =
         match item.date { /* RT-TODO: match arms/close */
         None => None,
         Some(date) => (
             match date.lt { /* RT-TODO: match arms/close */
-            Some _ as lt => lt,
-            None => option_bind date.lte next_day);
+            Some( _) as lt => lt,
+            None => option_bind( date.lte,  next_day)});
       let now = price (Some(item));
       let after =
         option_bind until (|until|             price
-              (list_find_opt
-                 (|(other : date_case)|                    match other.date { /* RT-TODO: match arms/close */
+              (list_find_opt(
+                 (|other: Date_case|                    match other.date { /* RT-TODO: match arms/close */
                    None => true,
-                   Some(date) => matches_date date until)
+                   Some(date) => matches_date( date,  until)})
                  cases));
       match (until, now, after) { /* RT-TODO: match arms/close */
-      Some(until), Some(now), Some(after) if after != 0. && now < after =>           {
+      Some(until), Some(now), Some(after) if after != 0.0 && now < after =>           {
             item with
             case_promotion =
-              Some (float_round (now / after * 100.) / 100., until);
+              Some (float_round (now / after( * 100).) / 100.0, until);
 }
-      _ => item)
+      _ => item})
     cases
-}}}}}}
+}}))}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Multiplier {
     pub when_: Vec<(String , crate::json::Json)>,
     pub factor: crate::json::Json,
 }
-pub fn multipliers_of_cost<T0>(value: T0) {
-match option_bind value (field "multipliers") { /* RT-TODO: match arms/close */
-  Some (crate::json::Array entries) =>       list_filter_map
-        (|entry|           match (field "when" entry, field "factor" entry) { /* RT-TODO: match arms/close */
-          Some (crate::json::Object when_), Some(factor) if valid_factor factor =>               Some { when_; factor },
-          _ => None)
-        entries
-  _ => Vec::new()
+pub fn multipliers_of_cost<T0: Clone + Drop>(value: T0) {
+match option_bind( value (field( "multipliers")),  { /* RT-TODO: match arms/close */
+  Some (crate::json::Json::Array( entries)) =>       list_filter_map(
+        (|entry|           match (field( "when",  entry), field( "factor",  entry)) { /* RT-TODO: match arms/close */
+          Some (crate::json::Json::Object( when_)), Some(factor) if valid_factor( factor) =>               Some { when_; factor }, _ => None})
+        entries(
+  _) => Vec::new()
 
 /* basePromotion: a model's own dated multiplier. Its price stays
    the base price; the promotion says what models.dev charges
    against it, and until when. When collecting date costs (compiled
    snapshot / cache), the cases are recorded and no promotion is
    baked in; the runtime applies them for the current UTC day. */
-}}}
-pub fn base_promotion<T0, T1, T2, T3, T4, T5>(collect: T0, today: T1, provider_id: T2, model_id: T3, source_cost: T4, base: T5) /* RT-TODO: labelled/optional params */ {
+)})}
+pub fn base_promotion<T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop>(collect: bool, today: String, provider_id: T2, model_id: T3, source_cost: T4, base: crate::message::Base) {
 let cases =
-    list_filter_map
+    list_filter_map(
       (|multiplier|         match multiplier.when_ { /* RT-TODO: match arms/close */
-        [ ("date", date_json) ] =>             option_map
+        vec![ ("date", date_json) ] =>             option_map(
               (|date|                 {
                   date = Some(date);
-                  case_cost = scale_mode_cost base multiplier.factor;
+                  case_cost = scale_mode_cost( base,  multiplier.factor);
                   case_promotion = None;
                 })
-              (date_range_of_json date_json)
-        _ => None)
-      (multipliers_of_cost source_cost);
-  if cases == Vec::new() { (None, None)
+              (date_range_of_json( date_json)), 
+        _) => None})
+      (multipliers_of_cost( source_cost));
+  if cases.is_empty() { (None, None)
   } else {
     let priced =
-      with_promotions
-        (cases + [ { date: None, case_cost: base, case_promotion: None } ])
-      list_map (|item| { item with case_cost = base });
+      with_promotions(
+        (cases + vec![ { date: None, case_cost: base, case_promotion: None } ]), 
+      list_map (|item| { item with case_cost = base }));
     if collect {
       (None, Some { provider_id, model_id, cases: priced })
     } else {
       let matched =
-        list_find_opt
-          (|(item : date_case)|             match item.date { /* RT-TODO: match arms/close */
+        list_find_opt(
+          (|item: Date_case|             match item.date { /* RT-TODO: match arms/close */
             None => true,
-            Some(date) => matches_date date today)
+            Some(date) => matches_date( date,  today)})
           priced;
-      (option_bind matched (|item| item.case_promotion), None)
+      (option_bind( matched (|item| item.case_promotion)), None)
 
 /* tierPrices: a tier's listed override prices (service tier, plus
    context size for a context tier) over the base entry. */
-}}}}}
-pub fn tier_prices<T0, T1>(source_cost: T0, base: T1) /* RT-TODO: labelled/optional params */ {
+)}})}
+pub fn tier_prices<T0: Clone + Drop>(source_cost: T0, base: Cost)                                         {
 let text_input =
-    option_bind (option_bind source_cost (field "text")) (field "input");
+    option_bind( (option_bind( source_cost (field( "text")))),  (field( "input")));
   let text_output =
-    option_bind (option_bind source_cost (field "text")) (field "output");
+    option_bind( (option_bind( source_cost (field( "text")))),  (field( "output")));
   let per_token = |entry|
-    match option_bind entry (field_string "unit") { /* RT-TODO: match arms/close */
+    match option_bind( entry (field_string( "unit")),  { /* RT-TODO: match arms/close */
     None | Some("token") => true,
     Some(_) => false;
   if
-    not
-      (per_token text_input && per_token text_output
-      && option_bind text_input (field_float "price") != None
-      && option_bind text_output (field_float "price") != None)
+    (per_token( text_input) && per_token( text_output)
+      && option_bind( text_input (field_float( "price"))) != None
+      && option_bind( text_output (field_float( "price"))) != None)
   { base }
   else {
-    let matches = |when_|
+    let matches = |when_|{ 
       let context_size =
-        match list_assoc_opt "context" when_ { /* RT-TODO: match arms/close */
-        Some(context) =>             (match field_float "gt" context { /* RT-TODO: match arms/close */,
-             Some _ as size => size,
-             None => field_float "gte" context),
+        match list_assoc_opt( "context",  when_,  { /* RT-TODO: match arms/close */
+        Some(context) =>             (match field_float( "gt",  context,  { /* RT-TODO: match arms/close */,
+             Some( _) as size => size,
+             None => field_float( "gte",  context)}),
         None => None;
       let service_tier =
-        match list_assoc_opt "service_tier" when_ { /* RT-TODO: match arms/close */
-        Some(value) => field_string "equals" value,
+        match list_assoc_opt( "service_tier",  when_,  { /* RT-TODO: match arms/close */
+        Some(value) => field_string( "equals",  value),
         None => None;
-      list_length when_ = (if base.tier_size = None { 1 } else { 2 }
-      && service_tier = Some(tier)
+      list_length( when_) == (if base.tier_size.is_none() { 1 } else { 2 }
+      && service_tier == Some(tier)
       &&
       match base.tier_size { /* RT-TODO: match arms/close */
       None => true,
-      Some(size) => context_size = Some (float_of_int size);
+      Some(size) => context_size = Some (float_of_int( size));
     let find_override = |entry|
-      match option_bind entry (field "overrides") { /* RT-TODO: match arms/close */
-      Some (crate::json::Array overrides) =>           list_find_opt
-            (|override|               match field "when" override { /* RT-TODO: match arms/close */
-              Some (crate::json::Object when_) => matches when_,
-              _ => false)
-            overrides
-      _ => None;
-    let input = find_override text_input;
-    let output = find_override text_output;
-    let cache = option_bind input (field "cache");
+      match option_bind entry (field( "overrides")) { /* RT-TODO: match arms/close */
+      Some (crate::json::Json::Array( overrides)) =>           list_find_opt(
+            (|override|               match field(( "when",  override,  { /* RT-TODO: match arms/close */
+              Some (crate::json::Json::Object( when_)) => matches( when_), _ => false}), 
+            overrides(
+      _)) => None;
+    let input = find_override( text_input);
+    let output = find_override( text_output);
+    let cache = option_bind( input (field( "cache")));
     {
       base with
       input =
-        option_value
-          (option_bind input (field_float "price"))
-          base.input;
+        option_value(
+          (option_bind( input (field_float( "price")))), 
+          base.input);
       output =
-        option_value
-          (option_bind output (field_float "price"))
-          base.output;
+        option_value(
+          (option_bind( output (field_float( "price")))), 
+          base.output);
       cache_read =
-        option_value
-          (option_bind cache (field_float "read"))
-          base.cache_read;
+        option_value(
+          (option_bind( cache (field_float( "read")))), 
+          base.cache_read);
       cache_write =
-        option_value
-          (option_bind cache cache_write_price)
-          base.cache_write;
+        option_value(
+          (option_bind( cache,  cache_write_price)), 
+          base.cache_write);
 }
 
 /* modeCost: a mode without its own cost takes the base prices
@@ -779,84 +777,79 @@ let text_input =
    default), or else the tier's own prices. A dated multiplier is
    recorded as a date cost when collecting, with the fallback as
    the deterministic placeholder. */
-}}}}}}}}
-}
-pub fn mode_cost<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(collect: T0, today: T1, provider_id: T2, model_id: T3, source_cost: T4, base: T5, cost: T6, list: T7, name: T8, service_tier: T9, mode_cost_json: T10) /* RT-TODO: labelled/optional params */ {
+))}})}))})}}})}
+
+pub fn mode_cost<T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop, T7: Clone + Drop, T8: Clone + Drop, T9: Clone + Drop, T10: Clone + Drop, T11: Clone + Drop>(collect: bool, today: String, provider_id: T2, model_id: T3, source_cost: T4, base: crate::message::Base, cost: Cost, list: T7, name: T8, service_tier: T9, mode_cost_json: T10, _arg: T11) {
 match mode_cost_json { /* RT-TODO: match arms/close */
-  Some(_) =>       ( (match decode_cost mode_cost_json { /* RT-TODO: match arms/close */,
-         first  /* RT-TODO: cons */ +  _ => first  /* RT-TODO: cons */ +  list_tl base,
-         Vec::new() => base),
+  Some(_) =>       ( (match decode_cost( mode_cost_json,  { /* RT-TODO: match arms/close */,
+         [first, _ @ ..] => list_append(vec![first], list_tl( base)),
+         [] => base}),
         None,
         None )
   None => (
       match base { /* RT-TODO: match arms/close */
-      Vec::new() => (base, None, None),
-      _ =>           let tier = option_value service_tier name;
-          let /* RT-TODO: local rec fn */ collect_cases dated acc = match _arg { /* RT-TODO: function arms/close */
-            Vec::new() => (dated, list_rev acc),
-            multiplier  /* RT-TODO: cons */ +  rest =>                 if
-                  not
-                    (list_for_all
-                       (|(key, _)| key = "service_tier" || key = "date")
-                       multiplier.when_)
-                { collect_cases dated acc rest }
+      [] => (base, None, None), _ =>{            let tier = option_value( service_tier,  name);
+          fn collect_cases<T2: Clone + Drop>(dated: bool, acc: Vec<String>, _arg: T2) { match _arg { /* RT-TODO: function arms/close */
+            [] => (dated, list_rev( acc)),
+            [multiplier, rest @ ..] =>                 if
+                  (list_for_all(
+                       (|(key, _)| key = "service_tier" || key ==  "date"), 
+                       multiplier.when_))
+                { collect_cases( dated,  acc,  rest) }
                 else {
                   let equals =
-                    match list_assoc_opt "service_tier" multiplier.when_ { /* RT-TODO: match arms/close */
-                    Some(value) => field_string "equals" value,
+                    match list_assoc_opt( "service_tier",  multiplier.when_,  { /* RT-TODO: match arms/close */
+                    Some(value) => field_string( "equals",  value),
                     None => None;
-                  if equals != Some(tier) { collect_cases dated acc rest
+                  if equals != Some(tier) { collect_cases( dated,  acc,  rest)
                   } else {
-                    match list_assoc_opt "date" multiplier.when_ { /* RT-TODO: match arms/close */
+                    match list_assoc_opt( "date",  multiplier.when_,  { /* RT-TODO: match arms/close */
                     None =>                         ( dated,
                           list_rev
                             ({
                                date = None;
                                case_cost =
-                                 scale_mode_cost base multiplier.factor;
+                                 scale_mode_cost( base,  multiplier.factor);
                                case_promotion = None;
 }
                              /* RT-TODO: cons */ +  acc) )
                     Some(date_json) => (
-                        match date_range_of_json date_json { /* RT-TODO: match arms/close */
-                        None => collect_cases dated acc rest,
+                        match date_range_of_json( date_json,  { /* RT-TODO: match arms/close */
+                        None => collect_cases( dated,  acc,  rest),
                         Some(date) =>                             collect_cases true
                               ({
                                  date = Some(date);
                                  case_cost =
-                                   scale_mode_cost base multiplier.factor;
+                                   scale_mode_cost( base,  multiplier.factor);
                                  case_promotion = None;
 }
                                /* RT-TODO: cons */ +  acc)
-                              rest);
-          let dated, cases =
-            collect_cases false Vec::new() (multipliers_of_cost source_cost);
-          let last = match list_rev cases { /* RT-TODO: match arms/close */ Vec::new() => None | x  /* RT-TODO: cons */ +  _ => Some(x);
+                              rest});
+          let dated, cases == collect_cases false Vec::new((),  (multipliers_of_cost( source_cost)));
+          let last = match list_rev( cases,  { /* RT-TODO: match arms/close */ [] => None | [x, _ @ ..] => Some(x);
           let fallback =
             match last { /* RT-TODO: match arms/close */
-            Some { date: None, case_cost, _ } => case_cost,
-            _ => list_map (|entry| tier_prices source_cost entry tier) base;
+            Some { date: None, case_cost, _ } => case_cost, _ => list_map( (|entry| tier_prices( source_cost,  entry,  tier)),  base);
           let cases =
             match last { /* RT-TODO: match arms/close */
-            Some { date: None, _ } => cases,
-            _ =>                 cases
-                + [ { date: None, case_cost: fallback, case_promotion: None } ];
-          let priced = with_promotions cases;
+            Some { date: None, _ } => cases, _ =>                 cases
+                + vec![ DateCase DateCase DateCase DateCase DateCase DateCase { date: None, case_cost: fallback, case_promotion: None } ];
+          let priced = with_promotions( cases);
           if dated && collect {
             ( fallback,
               None,
               Some { provider_id, model_id, cases: priced } )
           } else {
             let now =
-              list_find_opt
-                (|(item : date_case)|                   match item.date { /* RT-TODO: match arms/close */
+              list_find_opt(
+                (|item: Date_case|                   match item.date { /* RT-TODO: match arms/close */
                   None => true,
-                  Some(date) => matches_date date today)
+                  Some(date) => matches_date( date,  today)})
                 priced;
             ( (match now { /* RT-TODO: match arms/close */
                Some(item) => item.case_cost,
-               None => fallback),
-              option_bind now (|item| item.case_promotion),
+               None => fallback}),
+              option_bind( now (|item| item.case_promotion)),
               None ))
 
 /* Bundled ai catalog tool-update kinds by provider/model
@@ -865,4 +858,4 @@ match mode_cost_json { /* RT-TODO: match arms/close */
    fold tool changes. */
 }
 
-}}}}}}}}}}}}}}}
+}}}))})}})}} }}}))}}        

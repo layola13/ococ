@@ -1,291 +1,311 @@
 // Ported from lib/connect.ml (ococ 0.1.249).
+// Part p02: accounts/method dialogs, attempts, form plan.
 use super::*;
-//  manageConnections DialogSelect: optional "Add account" first
+
+// manageConnections DialogSelect: optional "Add account" first
 // (no category), accounts sorted under "Connected accounts",
 // active marker, sign-in footer, delete-confirm row in the
 // destructive colors; rename/delete footer actions hide per the
 // selected row. focusCurrent=false, preserveSelection.
-//  dialogs/integration build_manage: the focus is "add" while
-//   adding shows, else no focus target, so the select starts on
-//   its first row -- the first account in sorted row order
-//  focusCurrent=false: selected is the focus, not the current
-//   marker (that is the active account's ~current item flag).
-//   preserveSelection: the DialogSelect keeps its filter and
-//   scroll across option changes, reselects by value, and when
-//   the row is gone (deleted) reconciles to the clamped index
-//   (dialog-select.tsx + select-controller reconcileSelection).
-//  dialogs/integration build_manage: the rename action's
-//   hidden_when reads the highlighted row (the sorted first
-//   account on open, "add" while adding), and both actions hide
-//   while "add" is the built selection; a move across that line
-//   reopens the dialog, so the footer always follows the
-//   highlighted row, never the first credential in member
-//   order.
-//  DialogSelect visibleActions drops actions with no shortcut
-//   label (keybind set to "none")
-// RT-TODO: optional param theme is Option in port
-// RT-TODO: optional param color_enabled is Option in port
-// RT-TODO: optional param deleting is Option in port
-// RT-TODO: optional param selected is Option in port
-// RT-TODO: optional param selected_index is Option in port
-// RT-TODO: optional param filter default "" (caller passes explicitly in port)
-// RT-TODO: optional param scroll_offset default 0 (caller passes explicitly in port)
-// RT-TODO: optional param rename_shortcut default rename_key (caller passes explicitly in port)
-// RT-TODO: optional param delete_shortcut default delete_key (caller passes explicitly in port)
-pub fn accounts_dialog(theme: Option<String /* RT-TODO: theme type */>, color_enabled:
-    Option<bool>, new_designs: bool, deleting: Option<Option<String>>, selected: Option<&str>,
-    selected_index: Option<i64>, filter: String /* RT-TODO: param type */, scroll_offset: String /*
-    RT-TODO: param type */, rename_shortcut: String /* RT-TODO: param type */, delete_shortcut:
-    &str, members: Vec<Integration>, choices: Vec<Choice>) -> crate::tui_dialog::State {
-    {
-        let integration = members[0].clone();
-        {
-            let adding = adding_account(members, choices);
-            {
-                let selected = selected.unwrap_or(if adding {
-                        "add"
-                    } else {
-                        match (sorted_accounts(members)).as_slice() {
-                            [account,
-                                ..] => account.credential_id,
-                            [] => "add"
-                        }
-                    });
-                {
-                    let options = {
-                        let mut __v = if adding {
-                            vec![crate::tui_dialog::make_item("add", add_account_title)]
-                        } else {
-                            Vec::new()
-                        };
-                        __v.extend(sorted_accounts(members).iter().cloned().map(|account| {
-                                    let confirming = (deleting == Some(account.credential_id));
-                                    {
-                                        let title = if confirming {
-                                            confirm_delete_title(delete_shortcut, account)
-                                        } else {
-                                            account.label
-                                        };
-                                        {
-                                            let (row_bg, row_fg) = if confirming {
-                                                match theme {
-                                                    Some(theme) =>
-        (Some(theme.background_action_destructive.focused),
-        Some(theme.text_action_destructive.focused)),
-                                                    None => (None, None)
-                                                }
-                                            } else {
-                                                (None, None)
-                                            };
-                                           
-        crate::tui_dialog::make_item(connected_accounts_category, account.active, if
-        (account.status != None) {
-                                                    Some(sign_in_required)
-                                                } else {
-                                                    None
-                                                }, (account.status != None), row_bg, row_fg,
-        account.credential_id, title)
-                                        }
-                                    }
-                                }).collect::<Vec<_>>());
-                        __v
-                    };
-                    {
-                        let dialog = crate::tui_dialog::create(theme, color_enabled, new_designs, crate::tui_dialog::Commands, integration.name, "Search", false, true, active_accounts(members), options);
-                        {
-                            let dialog = {
-                                let mut __r = dialog.clone();
-                                __r.filter = filter;
-                                __r
-                            };
-                            {
-                                let visible = crate::tui_dialog::visible_options(dialog);
-                                {
-                                    fn find(index: i64, __arg: String /* RT-TODO: arg type */) {
-                                        match (__arg).as_slice() {
-                                            [] => None,
-                                            [item,
-                                                rest @ ..] => if (item.value == selected) {
-                                                Some(index)
-                                            } else {
-                                                find((index + 1), rest)
-                                            }
-                                        }
-                                    } {
-                                        let index = match find(0, visible) {
-                                            Some(index) => index,
-                                            None => {
-                                                let count = (visible.len() as i64);
-                                                if (count == 0) {
-                                                    0
-                                                } else {
-                                                    std::cmp::max(0, std::cmp::min((count - 1),
-        selected_index.unwrap_or(0)))
-                                                }
-                                            }
-                                        };
-                                        {
-                                            let actual = match visible.get((index) as
-        usize).cloned() {
-                                                Some(item) => item.value,
-                                                None => selected
-                                            };
-                                            {
-                                                let footer_selected = actual;
-                                                {
-                                                    let identity = shared_identity(members,
-        footer_selected);
-                                                    {
-                                                        let footer_actions = {
-                                                            let mut __v = if (rename_hidden(footer_selected, identity) || (rename_shortcut == "")) {
-                                                                Vec::new()
-                                                            } else {
-                                                                vec![(rename_action_title,
-        rename_shortcut)]
-                                                            };
-                                                            __v.extend(if (delete_hidden(footer_selected) || (delete_shortcut == "")) {
-                                                                    Vec::new()
-                                                                } else {
-                                                                   
-        vec![(delete_action_title(new_designs), delete_shortcut)]
-                                                                });
-                                                            __v
-                                                        };
-                                                        {
-                                                            let mut __r = dialog.clone();
-                                                            __r.selected = index;
-                                                            __r.footer_actions = footer_actions;
-                                                            __r.scroll_offset = scroll_offset;
-                                                            __r.navigated = true;
-                                                            __r
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+pub fn accounts_dialog(
+    theme: Option<crate::tui_theme::Theme>,
+    color_enabled: Option<bool>,
+    new_designs: bool,
+    deleting: Option<String>,
+    selected: Option<String>,
+    selected_index: Option<i64>,
+    filter: String,
+    scroll_offset: i64,
+    rename_shortcut: String,
+    delete_shortcut: String,
+    members: Vec<Integration>,
+    choices: Vec<Choice>,
+) -> crate::tui_dialog::State {
+    let integration = members[0].clone();
+    let adding = adding_account(members.clone(), choices);
+    // dialogs/integration build_manage: the focus is "add" while
+    // adding shows, else no focus target, so the select starts on
+    // its first row -- the first account in sorted row order
+    let selected = selected.unwrap_or_else(|| {
+        if adding {
+            "add".to_string()
+        } else {
+            match sorted_accounts(members.clone()).first() {
+                Some(account) => account.credential_id.clone(),
+                None => "add".to_string(),
             }
         }
+    });
+    let mut options: Vec<crate::tui_dialog::Item> = vec![];
+    if adding {
+        options.push(crate::tui_dialog::make_item(
+            "add".to_string(),
+            add_account_title.to_string(),
+            None::<String>,
+            None::<String>,
+            None::<String>,
+            None::<String>,
+            false,
+            false,
+            false,
+            None::<String>,
+            None::<String>,
+            None::<String>,
+        ));
     }
-}
-
-//  selectMethod DialogSelect: filter only in the legacy design.
-// RT-TODO: optional param theme is Option in port
-// RT-TODO: optional param color_enabled is Option in port
-pub fn method_dialog(theme: Option<String /* RT-TODO: theme type */>, color_enabled: Option<bool>,
-    new_designs: bool, integration: Integration, choices: Vec<Choice>) -> crate::tui_dialog::State {
-    {
-        let title = select_method_title(integration.name);
-        {
-            let options = choices.iter().cloned().zip(assigned_values(method_dialog_plain,
-        choices).iter().cloned()).map(|(__a, __b)| (|choice, value|
-        crate::tui_dialog::make_item(value, method_title(choice.method_)))(__a,
-        __b)).collect::<Vec<_>>();
-            crate::tui_dialog::create(theme, color_enabled, new_designs, crate::tui_dialog::Commands, title, "Search", !(new_designs), options)
+    for account in sorted_accounts(members.clone()) {
+        let confirming = deleting.as_deref() == Some(account.credential_id.as_str());
+        let title = if confirming {
+            confirm_delete_title(delete_shortcut.clone(), account.clone())
+        } else {
+            account.label.clone()
+        };
+        let (row_bg, row_fg) = if confirming {
+            match &theme {
+                Some(theme) => (
+                    Some(theme.background_action_destructive.focused.clone()),
+                    Some(theme.text_action_destructive.focused.clone()),
+                ),
+                None => (None, None),
+            }
+        } else {
+            (None, None)
+        };
+        options.push(crate::tui_dialog::make_item(
+            account.credential_id.clone(),
+            title,
+            Some(connected_accounts_category.to_string()),
+            None::<String>,
+            if account.status.is_some() {
+                Some(sign_in_required.to_string())
+            } else {
+                None
+            },
+            None::<String>,
+            false,
+            account.status.is_some(),
+            account.active,
+            None::<String>,
+            row_bg,
+            row_fg,
+        ));
+    }
+    // focusCurrent=false: selected is the focus, not the current
+    // marker (that is the active account's ~current item flag).
+    // preserveSelection: the DialogSelect keeps its filter and
+    // scroll across option changes, reselects by value, and when
+    // the row is gone (deleted) reconciles to the clamped index
+    // (dialog-select.tsx + select-controller reconcileSelection).
+    let mut dialog = crate::tui_dialog::create(
+        theme,
+        color_enabled,
+        new_designs,
+        crate::tui_dialog::Kind::Commands,
+        integration.name.clone(),
+        "Search".to_string(),
+        None::<String>,
+        None::<String>,
+        true,
+        false,
+        true,
+        active_accounts(members.clone()),
+        options,
+    );
+    dialog.filter = filter;
+    let visible = crate::tui_dialog::visible_options(dialog.clone());
+    let index = match visible.iter().position(|item| item.value == selected) {
+        Some(index) => index as i64,
+        None => {
+            let count = visible.len() as i64;
+            if count == 0 {
+                0
+            } else {
+                std::cmp::max(
+                    0,
+                    std::cmp::min(count - 1, selected_index.unwrap_or(0)),
+                )
+            }
         }
+    };
+    let actual = match visible.get(index as usize) {
+        Some(item) => item.value.clone(),
+        None => selected,
+    };
+    // dialogs/integration build_manage: the rename action's
+    // hidden_when reads the highlighted row (the sorted first
+    // account on open, "add" while adding), and both actions hide
+    // while "add" is the built selection; a move across that line
+    // reopens the dialog, so the footer always follows the
+    // highlighted row, never the first credential in member
+    // order.
+    let footer_selected = actual;
+    let identity = shared_identity(members, footer_selected.clone());
+    // DialogSelect visibleActions drops actions with no shortcut
+    // label (keybind set to "none")
+    let mut footer_actions: Vec<(String, String)> = vec![];
+    if !(rename_hidden(footer_selected.clone(), identity) || rename_shortcut == "") {
+        footer_actions.push((rename_action_title.to_string(), rename_shortcut));
     }
+    if !(delete_hidden(footer_selected) || delete_shortcut == "") {
+        footer_actions.push((delete_action_title(new_designs), delete_shortcut));
+    }
+    dialog.selected = index;
+    dialog.footer_actions = footer_actions;
+    dialog.scroll_offset = scroll_offset;
+    dialog.navigated = true;
+    dialog
 }
 
+// selectMethod DialogSelect: filter only in the legacy design.
+pub fn method_dialog(
+    theme: Option<crate::tui_theme::Theme>,
+    color_enabled: Option<bool>,
+    new_designs: bool,
+    integration: Integration,
+    choices: Vec<Choice>,
+) -> crate::tui_dialog::State {
+    let title = select_method_title(integration.name);
+    let values = assigned_values(
+        std::sync::Arc::new(method_dialog_plain),
+        choices.clone(),
+    );
+    let options: Vec<crate::tui_dialog::Item> = choices
+        .into_iter()
+        .zip(values)
+        .map(|(choice, value)| {
+            crate::tui_dialog::make_item(
+                value,
+                method_title(choice.method_),
+                None::<String>,
+                None::<String>,
+                None::<String>,
+                None::<String>,
+                false,
+                false,
+                false,
+                None::<String>,
+                None::<String>,
+                None::<String>,
+            )
+        })
+        .collect();
+    crate::tui_dialog::create(
+        theme,
+        color_enabled,
+        new_designs,
+        crate::tui_dialog::Kind::Commands,
+        title,
+        "Search".to_string(),
+        None::<String>,
+        None::<String>,
+        !new_designs,
+        true,
+        false,
+        Vec::<String>::new(),
+        options,
+    )
+}
+
+#[derive(Clone, Drop)]
 pub enum OpenAction {
-    Open_key(Choice),
-    Open_oauth(Choice),
-    Open_command(Choice),
-    Open_external(Choice),
+    OpenKey(Choice),
+    OpenOauth(Choice),
+    OpenCommand(Choice),
+    OpenExternal(Choice),
 }
 
 pub fn open_action(choice: Choice) -> OpenAction {
     match choice.method_ {
-        crate::auth_login::Key_method(_) => Open_key(choice),
-        crate::auth_login::OAuth_method(_) => Open_oauth(choice),
-        crate::auth_login::Command_method(_) => Open_command(choice),
-        crate::auth_login::External_method(_) => Open_external(choice),
-        crate::auth_login::Env_method(_) => Open_key(choice)
+        crate::auth_login::Method::Key_method { .. } => OpenAction::OpenKey(choice),
+        crate::auth_login::Method::OAuth_method { .. } => OpenAction::OpenOauth(choice),
+        crate::auth_login::Method::Command_method { .. } => OpenAction::OpenCommand(choice),
+        crate::auth_login::Method::External_method { .. } => OpenAction::OpenExternal(choice),
+        crate::auth_login::Method::Env_method { .. } => OpenAction::OpenKey(choice),
     }
 }
 
-//  --- key method ---
-pub const key_placeholder: &'static str = "API key";
+// --- key method ---
 
-pub fn key_title(integration: Integration, __arg: crate::auth_login::Method) -> String {
-    match __arg {
-        crate::auth_login::Key_method {
+pub const key_placeholder: &str = "API key";
+
+pub fn key_title(integration: Integration, method: crate::auth_login::Method) -> String {
+    match method {
+        crate::auth_login::Method::Key_method {
             label: Some(label),
             ..
         } => label,
-        _ => select_method_title(integration.name)
+        _ => select_method_title(integration.name),
     }
 }
 
-//  Empty key confirms do nothing.
-pub fn key_submit(key: &str) -> Option<String> {
-    if (key == "") {
+// Empty key confirms do nothing.
+pub fn key_submit(key: String) -> Option<String> {
+    if key == "" {
         None
     } else {
         Some(key)
     }
 }
 
-//  --- oauth / command / external attempts ---
-pub const starting_authorization: &'static str = "Starting authorization…";
+// --- oauth / command / external attempts ---
 
-pub const waiting_authorization: &'static str = "Waiting for authorization…";
+pub const starting_authorization: &str = "Starting authorization\u{2026}";
+pub const waiting_authorization: &str = "Waiting for authorization\u{2026}";
+pub const authorization_expired: &str = "Authorization expired";
+pub const authentication_expired: &str = "Authentication expired";
+pub const starting_command: &str = "Starting command\u{2026}";
+pub const waiting_command: &str = "Waiting for command to finish\u{2026}";
 
-pub const authorization_expired: &'static str = "Authorization expired";
-
-pub const authentication_expired: &'static str = "Authentication expired";
-
-pub const starting_command: &'static str = "Starting command…";
-
-pub const waiting_command: &'static str = "Waiting for command to finish…";
-
-//  dialogs/integration Command::poll: the pending message shows
+// dialogs/integration Command::poll: the pending message shows
 // trimmed (Rust str::trim -- U+0085 goes, U+FEFF stays), a
 // missing message as the empty output; the TS dialog kept the
 // raw text, cli-rs is the reference here as elsewhere.
 pub fn command_output_text(output: Option<String>) -> String {
-    crate::fuzzy::trim_rust(output.unwrap_or(""))
+    crate::fuzzy::trim_rust(output.unwrap_or_default())
 }
 
-pub const connecting_external: &'static str = "Connecting…";
-
-pub const copied_to_clipboard: &'static str = "Copied to clipboard";
-
-//  dialogs/go_upsell.rs copy(): copy_oauth's failure toast for the
+pub const connecting_external: &str = "Connecting\u{2026}";
+pub const copied_to_clipboard: &str = "Copied to clipboard";
+// dialogs/go_upsell.rs copy(): copy_oauth's failure toast for the
 // Go connect view, where dialogs/integration's own copy says
 // "Failed to copy to clipboard" (dialog-go-upsell.tsx copy()
 // toasts the clipboard error; cli-rs wording is the reference)
-pub const go_copy_failed: &'static str = "Could not copy to the clipboard";
+pub const go_copy_failed: &str = "Could not copy to the clipboard";
 
-//  dialogs/go_upsell.rs GLOBAL_REGION_MODELS / finish():
+// dialogs/go_upsell.rs GLOBAL_REGION_MODELS / finish():
 // Go models Console serves only to workspaces that allow
 // Global regions, which a new workspace has off, are skipped
 // when the first allowed Go model is picked after sign-in
 // (util/go-models.ts firstAllowedGoModel).
-pub const go_global_region_models: &'static [&'static str] = &["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-flash"];
-
-pub fn first_allowed_go_model(models: Vec<String>) -> Option<String> {
-    models.iter().cloned().find(|__x| (|(provider_id, model_id, deprecated)| (((provider_id == "opencode-go") && !(deprecated)) && !(go_global_region_models.contains(&model_id))))(__x.clone())).map(|(provider_id, model_id, _)| (provider_id, model_id))
+pub fn go_global_region_models() -> Vec<&'static str> {
+    vec!["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-flash"]
 }
 
-//  dialogs/go_upsell.rs valid(): the first credential
+pub fn first_allowed_go_model(
+    models: Vec<(String, String, bool)>,
+) -> Option<(String, String)> {
+    models
+        .into_iter()
+        .find(|(provider_id, model_id, deprecated)| {
+            provider_id == "opencode-go"
+                && !deprecated
+                && !go_global_region_models().contains(&model_id.as_str())
+        })
+        .map(|(provider_id, model_id, _)| (provider_id, model_id))
+}
+
+// dialogs/go_upsell.rs valid(): the first credential
 // connection of the opencode integration has no error status
 pub fn go_connect_valid(item: Integration) -> bool {
-    match (credential_connections(item)).as_slice() {
-        [crate::auth_models::Credential_connection {
-                status,
-                ..
-            },
-            ..] => (status == None),
-        _ => false
+    match credential_connections(item).first() {
+        Some(crate::auth_models::Connection::Credential_connection { status, .. }) => {
+            status.is_none()
+        }
+        _ => false,
     }
 }
 
-//  dialogs/go_upsell.rs start_oauth answer: the device
+// dialogs/go_upsell.rs start_oauth answer: the device
 // method's form defaults, external fields excluded; no
 // answer at all when nothing defaults. The filter reads the
 // fields as JSON (`field["type"] != "external" &&
@@ -296,138 +316,144 @@ pub fn go_connect_valid(item: Integration) -> bool {
 // last value -- a later external, defaultless or
 // null-default field of the same key contributes nothing
 // and does not erase the earlier default.
-pub fn go_form_answer(fields: Vec<crate::auth_login::FormField>) -> Option<Vec<(String,
-    crate::json::Json)>> {
-    {
-        let defaults = fields.iter().cloned().filter_map(|field| if (field.field_type == "external") {
+pub fn go_form_answer(
+    fields: Vec<crate::auth_login::FormField>,
+) -> Option<crate::auth_login::Answer> {
+    let defaults: Vec<(String, crate::json::Json)> = fields
+        .into_iter()
+        .filter_map(|field| {
+            if field.field_type == "external" {
                 None
             } else {
                 match field.default {
                     Some(crate::json::Json::Null) | None => None,
-                    Some(value) => Some((field.key, value))
-                }
-            }).collect::<Vec<_>>();
-        {
-            let keys = defaults.iter().cloned().fold(Vec::new(), |__acc, __x| (|keys, (key, _)| if
-        keys.contains(&key) {
-                        keys
-                    } else {
-                        {
-                            let mut __v = keys;
-                            __v.extend(vec![key]);
-                            __v
-                        }
-                    })(__acc, __x));
-            {
-                let answer = keys.iter().cloned().map(|key| (key,
-        defaults.iter().cloned().fold(crate::json::Null, |__acc, __x| (|value, (other, candidate)|
-        if (other == key) {
-                                    candidate
-                                } else {
-                                    value
-                                })(__acc, __x)))).collect::<Vec<_>>();
-                if (answer == Vec::new()) {
-                    None
-                } else {
-                    Some(answer)
+                    Some(value) => Some((field.key, value)),
                 }
             }
+        })
+        .collect();
+    let mut keys: Vec<String> = vec![];
+    for (key, _) in &defaults {
+        if !keys.contains(key) {
+            keys.push(key.clone());
         }
+    }
+    let answer: crate::auth_login::Answer = keys
+        .into_iter()
+        .map(|key| {
+            let mut value = crate::json::Json::Null;
+            for (other, candidate) in &defaults {
+                if *other == key {
+                    value = candidate.clone();
+                }
+            }
+            (key, value)
+        })
+        .collect();
+    if answer.is_empty() {
+        None
+    } else {
+        Some(answer)
     }
 }
 
-pub const could_not_open_browser: &'static str = "Could not open the browser. Copy the URL and continue manually.";
+pub const could_not_open_browser: &str =
+    "Could not open the browser. Copy the URL and continue manually.";
 
 pub const poll_interval_ms: i64 = 500;
 
+#[derive(Clone, Copy, PartialEq, Drop)]
+pub enum AttemptMode {
+    Auto,
+    Code,
+}
+
+#[derive(Clone, Drop)]
 pub struct Attempt {
     pub attempt_id: String,
     pub url: String,
     pub instructions: String,
     pub notice: Option<String>,
-    pub mode: String /* RT-TODO: polymorphic variant type */,
+    pub mode: AttemptMode,
     pub paste: bool,
     pub expires_ms: i64,
 }
 
-//  command output message
+#[derive(Clone, Drop)]
 pub enum AttemptStatus {
-    Pending(Option<String>),
+    Pending(Option<String>), // command output message
     Complete,
     Failed(String),
     Expired,
 }
 
-//  Poll outcome: pending reschedules after 500ms; complete connects;
+// Poll outcome: pending reschedules after 500ms; complete connects;
 // failed/expired toast and close. A not-found status error retries
 // while the attempt has not expired (registration may be reloading),
 // otherwise it toasts and closes; closing still cancels.
+#[derive(Clone, Drop)]
 pub enum PollAction {
-    Poll_again,
-    Poll_connected,
-    Poll_toast_close(String),
+    PollAgain,
+    PollConnected,
+    PollToastClose(String),
 }
 
-pub fn poll_step(oauth: bool, __arg: AttemptStatus) -> PollAction {
-    match __arg {
-        Pending(_) => Poll_again,
-        Complete => Poll_connected,
-        Failed(message) => Poll_toast_close(message),
-        Expired => Poll_toast_close(if oauth {
+pub fn poll_step(oauth: bool, status: AttemptStatus) -> PollAction {
+    match status {
+        AttemptStatus::Pending(_) => PollAction::PollAgain,
+        AttemptStatus::Complete => PollAction::PollConnected,
+        AttemptStatus::Failed(message) => PollAction::PollToastClose(message),
+        AttemptStatus::Expired => PollAction::PollToastClose(
+            if oauth {
                 authorization_expired
             } else {
                 authentication_expired
-            })
-    }
-}
-
-pub fn poll_error(now_ms: i64, expires_ms: i64, not_found: bool, message: &str) -> PollAction {
-    if (not_found && (now_ms < expires_ms)) {
-        Poll_again
-    } else {
-        Poll_toast_close(message)
-    }
-}
-
-//  Device-flow codes such as "R283-GOUEO"; when present they are
-// copied instead of the URL. OAUTH_CODE = /[A-Z0-9]{4}-[A-Z0-9]{4,5}/
-pub fn oauth_code(instructions: &str) -> Option<String> {
-    {
-        let len = (instructions.len() as i64);
-        {
-            fn is_code_char(c: String /* RT-TODO: param type */) {
-                (((c >= b'A') && (c <= b'Z')) || ((c >= b'0') && (c <= b'9')))
-            } {
-                fn scan(i: i64) {
-                    if ((i + 9) > len) {
-                        None
-                    } else {
-                        if ((((((((is_code_char(instructions.as_bytes()[(i) as usize]) &&
-        is_code_char(instructions.as_bytes()[((i + 1)) as usize])) &&
-        is_code_char(instructions.as_bytes()[((i + 2)) as usize])) &&
-        is_code_char(instructions.as_bytes()[((i + 3)) as usize])) && (instructions.as_bytes()[((i
-        + 4)) as usize] == b'-')) && is_code_char(instructions.as_bytes()[((i + 5)) as usize])) &&
-        is_code_char(instructions.as_bytes()[((i + 6)) as usize])) &&
-        is_code_char(instructions.as_bytes()[((i + 7)) as usize])) &&
-        is_code_char(instructions.as_bytes()[((i + 8)) as usize])) {
-                            {
-                                let tail = if (((i + 9) < len) &&
-        is_code_char(instructions.as_bytes()[((i + 9)) as usize])) {
-                                    10
-                                } else {
-                                    9
-                                };
-                                Some(instructions[(i) as usize..((i) + (tail)) as
-        usize].to_string())
-                            }
-                        } else {
-                            scan((i + 1))
-                        }
-                    }
-                } scan(0)
             }
-        }
+            .to_string(),
+        ),
     }
+}
+
+pub fn poll_error(
+    now_ms: i64,
+    expires_ms: i64,
+    not_found: bool,
+    message: String,
+) -> PollAction {
+    if not_found && now_ms < expires_ms {
+        PollAction::PollAgain
+    } else {
+        PollAction::PollToastClose(message)
+    }
+}
+
+// Device-flow codes such as "R283-GOUEO"; when present they are
+// copied instead of the URL. OAUTH_CODE = /[A-Z0-9]{4}-[A-Z0-9]{4,5}/
+pub fn oauth_code(instructions: String) -> Option<String> {
+    let bytes = instructions.as_bytes();
+    let is_code_char = |c: u8| c.is_ascii_uppercase() || c.is_ascii_digit();
+    let mut i = 0usize;
+    while i + 9 <= bytes.len() {
+        if is_code_char(bytes[i])
+            && is_code_char(bytes[i + 1])
+            && is_code_char(bytes[i + 2])
+            && is_code_char(bytes[i + 3])
+            && bytes[i + 4] == b'-'
+            && is_code_char(bytes[i + 5])
+            && is_code_char(bytes[i + 6])
+            && is_code_char(bytes[i + 7])
+            && is_code_char(bytes[i + 8])
+        {
+            let tail = if i + 9 < bytes.len() && is_code_char(bytes[i + 9]) {
+                10
+            } else {
+                9
+            };
+            return Some(instructions[i..i + tail].to_string());
+        }
+        i += 1;
+    }
+    None
 }
 
 pub fn copy_value(attempt: Attempt) -> String {
@@ -435,305 +461,294 @@ pub fn copy_value(attempt: Attempt) -> String {
 }
 
 pub fn copy_action_title(attempt: Attempt) -> String {
-    if (oauth_code(attempt.instructions) != None) {
-        "copy code"
+    if oauth_code(attempt.instructions).is_some() {
+        "copy code".to_string()
     } else {
-        "copy link"
+        "copy link".to_string()
     }
 }
 
-//  OAuthAuto keys when there is no paste prompt: open is return in
+// OAuthAuto keys when there is no paste prompt: open is return in
 // the new designs, "o" in the legacy footer; copy is "c".
 pub fn open_key(new_designs: bool) -> String {
     if new_designs {
-        "return"
+        "return".to_string()
     } else {
-        "o"
+        "o".to_string()
     }
 }
 
-pub const copy_shortcut: &'static str = "c";
+pub const copy_shortcut: &str = "c";
 
-pub const code_placeholder: &'static str = "Authorization code";
+pub const code_placeholder: &str = "Authorization code";
+pub const paste_placeholder: &str = "Redirect URL";
 
-pub const paste_placeholder: &'static str = "Redirect URL";
+pub const paste_waiting_text: &str = "Waiting for authorization\u{2026} Press enter to open the link. If the browser can't reach this machine, paste the URL it was redirected to.";
 
-pub const paste_waiting_text: &'static str = "Waiting for authorization… Press enter to open the link. If the browser can't reach this machine, paste the URL it was redirected to.";
+#[derive(Clone, Drop)]
+pub enum PasteSubmit {
+    Open,
+    Complete(String),
+}
 
-//  Paste prompt: empty confirm opens the link instead.
-//  dialogs/integration paste(): value.trim() is Rust trim
-pub fn paste_submit(value: &str) -> String /* RT-TODO: polymorphic variant */ {
-    if (crate::fuzzy::trim_rust(value) == "") {
-        Open
+// Paste prompt: empty confirm opens the link instead.
+pub fn paste_submit(value: String) -> PasteSubmit {
+    // dialogs/integration paste(): value.trim() is Rust trim
+    if crate::fuzzy::trim_rust(value.clone()) == "" {
+        PasteSubmit::Open
     } else {
-        (Complete)(value)
+        PasteSubmit::Complete(value)
     }
 }
 
-pub fn code_submit(code: &str) -> Option<String> {
-    if (code == "") {
+pub fn code_submit(code: String) -> Option<String> {
+    if code == "" {
         None
     } else {
         Some(code)
     }
 }
 
-//  dialogs/integration link_rows/link_text: at most two rows,
+// dialogs/integration link_rows/link_text: at most two rows,
 // broken where a URL would wrap, the second truncated. Width is
 // dialog medium minus insets, saturating; every count is in
 // characters (code points), not display width or UTF-16 units,
 // and the second row is select::truncate (width-1 chars plus
 // the ellipsis).
-pub fn link_rows(terminal_width: i64, url: &str) -> Vec<String> {
-    {
-        let width = std::cmp::max(0,
-        (std::cmp::min(crate::tui_dialog::dialog_width(crate::tui_dialog::Medium), std::cmp::max(0,
-        (terminal_width - 2))) - (crate::tui_dialog::dialog_inset * 2)));
-        {
-            let chars = crate::fuzzy::codepoints(url);
-            {
-                let count = (chars.len() as i64);
-                {
-                    fn text_of(first: i64, last: String /* RT-TODO: param type */) {
-                        {
-                            let buf = String::new();
-                            {
-                                for i in (first)..=((last - 1)) {
-                                    crate::fuzzy::encode_cp(buf, chars[(i) as usize]);
-                                };
-                                buf.clone()
-                            }
-                        }
-                    } if (count <= width) {
-                        vec![url]
-                    } else {
-                        {
-                            let head = std::cmp::min(width, count);
-                            {
-                                fn last_index(cp: i64) {
-                                    {
-                                        fn find(i: i64) {
-                                            if (i < 0) {
-                                                -(1)
-                                            } else {
-                                                if (chars[(i) as usize] == cp) {
-                                                    i
-                                                } else {
-                                                    find((i - 1))
-                                                }
-                                            }
-                                        } find((head - 1))
-                                    }
-                                } {
-                                    let cut = std::cmp::max(last_index((b'/' as i64)),
-        std::cmp::max(last_index((b'?' as i64)), last_index((b'&' as i64))));
-                                    {
-                                        let at = if ((cut > 0) && ((cut + 1) < width)) {
-                                            (cut + 1)
-                                        } else {
-                                            width
-                                        };
-                                        {
-                                            let rest_count = (count - at);
-                                            {
-                                                let second = if (rest_count <= width) {
-                                                    text_of(at, count)
-                                                } else {
-                                                    format!("{}{}", text_of(at, (at +
-        std::cmp::max(0, (width - 1)))), "\u{2026}")
-                                                };
-                                                vec![text_of(0, at),
-                                                    second]
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+pub fn link_rows(terminal_width: i64, url: String) -> Vec<String> {
+    let width = std::cmp::max(
+        0,
+        std::cmp::min(
+            crate::tui_dialog::dialog_width(crate::tui_dialog::Size::Medium),
+            std::cmp::max(0, terminal_width - 2),
+        ) - (crate::tui_dialog::dialog_inset * 2),
+    );
+    let chars = crate::fuzzy::codepoints(url.clone());
+    let count = chars.len() as i64;
+    let text_of = |first: i64, last: i64| -> String {
+        let mut buf = String::new();
+        let mut i = first;
+        while i < last {
+            buf = crate::fuzzy::encode_cp(buf, chars[i as usize]);
+            i += 1;
         }
+        buf
+    };
+    if count <= width {
+        vec![url]
+    } else {
+        let head = std::cmp::min(width, count);
+        let last_index = |cp: i64| -> i64 {
+            let mut i = head - 1;
+            while i >= 0 {
+                if chars[i as usize] == cp {
+                    return i;
+                }
+                i -= 1;
+            }
+            -1
+        };
+        let cut = std::cmp::max(
+            last_index('/' as i64),
+            std::cmp::max(last_index('?' as i64), last_index('&' as i64)),
+        );
+        let at = if cut > 0 && cut + 1 < width {
+            cut + 1
+        } else {
+            width
+        };
+        let rest_count = count - at;
+        let second = if rest_count <= width {
+            text_of(at, count)
+        } else {
+            text_of(at, at + std::cmp::max(0, width - 1)) + "\u{2026}"
+        };
+        vec![text_of(0, at), second]
     }
 }
 
-//  --- form answers (dialog-integration formAnswer) ---
-//  Fields are answered in order; inactive fields (when) are skipped,
+// --- form answers (dialog-integration formAnswer) ---
+
+// Fields are answered in order; inactive fields (when) are skipped,
 // hidden fields take their default, cancel aborts the whole
 // method. dialogs/integration/form.rs Run::next also skips
 // unknown field types outright, and a hidden external field
 // contributes no answer (initial_values has no external value),
 // so both leave the plan entirely.
-//  dialogs/integration/form.rs when_string / text initial: a
+// dialogs/integration/form.rs when_string / text initial: a
 // whole number prints with format!("{number:.0}"), any other
 // with Rust f64 Display -- shortest digits, never an exponent,
 // inf/NaN spelled so. The JS shortest text carries the same
 // digits; expand its exponent form.
 pub fn form_number_text(value: f64) -> String {
     if value.is_nan() {
-        "NaN"
+        "NaN".to_string()
+    } else if value == f64::INFINITY {
+        "inf".to_string()
+    } else if value == f64::NEG_INFINITY {
+        "-inf".to_string()
+    } else if value.fract() == 0.0 {
+        format!("{:.0}", value)
     } else {
-        if (value == crate::float::infinity) {
-            "inf"
-        } else {
-            if (value == crate::float::neg_infinity) {
-                "-inf"
-            } else {
-                if (value.fract() == 0.0 && value.is_finite()) {
-                    format!("{:.0}", value)
+        let text = crate::json::js_number_text(value);
+        match text.find('e') {
+            None => text,
+            Some(at) => {
+                let mantissa = text[..at].to_string();
+                let exponent: i64 = text[at + 1..].parse().unwrap_or(0);
+                let (sign, mantissa) = if mantissa.starts_with('-') {
+                    ("-".to_string(), mantissa[1..].to_string())
                 } else {
-                    {
-                        let text = crate::json::js_number_text(value);
-                        match text.find((b'e') as char).map(|__i| __i as i64) {
-                            None => text,
-                            Some(at) => {
-                                let mantissa = text[(0) as usize..((0) + (at)) as
-        usize].to_string();
-                                {
-                                    let exponent = (text[((at + 1)) as usize..(((at + 1)) +
-        ((((text.len() as i64) - at) - 1))) as usize].to_string()).parse::<i64>().unwrap_or(0);
-                                    {
-                                        let (sign, mantissa) = if mantissa.starts_with("-") {
-                                            ("-", mantissa[(1) as usize..((1) + (((mantissa.len() as i64) - 1))) as usize].to_string())
-                                        } else {
-                                            ("", mantissa)
-                                        };
-                                        {
-                                            let (digits, point) = match mantissa.find((b'.') as
-        char).map(|__i| __i as i64) {
-                                                Some(dot) => (format!("{}{}", mantissa[(0) as usize..((0) + (dot)) as usize].to_string(), mantissa[((dot + 1)) as usize..(((dot + 1)) + ((((mantissa.len() as i64) - dot) - 1))) as usize].to_string()), (dot + exponent)),
-                                                None => (mantissa, ((mantissa.len() as i64) +
-        exponent))
-                                            };
-                                            {
-                                                let len = (digits.len() as i64);
-                                                if (point <= 0) {
-                                                    format!("{}{}", format!("{}{}", format!("{}{}", sign, "0."), std::iter::repeat((b'0') as char).take((-(point)) as usize).collect::<String>()), digits)
-                                                } else {
-                                                    if (point >= len) {
-                                                        format!("{}{}", format!("{}{}", sign, digits), std::iter::repeat((b'0') as char).take(((point - len)) as usize).collect::<String>())
-                                                    } else {
-                                                        format!("{}{}", format!("{}{}", format!("{}{}", sign, digits[(0) as usize..((0) + (point)) as usize].to_string()), "."), digits[(point) as usize..((point) + ((len - point))) as usize].to_string())
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    ("".to_string(), mantissa)
+                };
+                let (digits, point) = match mantissa.find('.') {
+                    Some(dot) => (
+                        format!("{}{}", &mantissa[..dot], &mantissa[dot + 1..]),
+                        dot as i64 + exponent,
+                    ),
+                    None => {
+                        let len = mantissa.len() as i64;
+                        (mantissa, len + exponent)
                     }
+                };
+                let len = digits.len() as i64;
+                if point <= 0 {
+                    format!("{}0.{}{}", sign, "0".repeat((-point) as usize), digits)
+                } else if point >= len {
+                    format!("{}{}{}", sign, digits, "0".repeat((point - len) as usize))
+                } else {
+                    format!(
+                        "{}{}.{}",
+                        sign,
+                        &digits[..point as usize],
+                        &digits[point as usize..]
+                    )
                 }
             }
         }
     }
 }
 
-//  dialogs/integration/form.rs active(): every `when` holds on
+// dialogs/integration/form.rs active(): every `when` holds on
 // the answers so far, external fields included -- the CLI form
 // (Auth_login.field_active) exempts external fields, the TUI
 // form does not.
-//  form.rs active: the array holds strings, and
-//                 the wanted value reads as when_string -- a
-//                 number 1.0 or 1e2 wants "1" / "100"
-//  form.rs equal_when: numbers compare as f64, so
-//                 an answer spelled 1.0 or 1e2 meets a `when`
-//                 value of 1; other type pairs never match
-//  form.rs: other shapes never match
-pub fn form_field_active(field: crate::auth_login::FormField, answer: Vec<(String,
-    crate::json::Json)>) -> bool {
-    field.when_.iter().cloned().all(|(key, op, expected)| match answer.iter().find(|__p| __p.0 ==
-        key).map(|__p| __p.1.clone()) {
-            None => false,
-            Some(value) => {
-                let matches = match value {
-                    crate::json::Json::Array(items) => {
-                        let want = match expected {
-                            crate::json::Json::String(want) => want,
-                            crate::json::Json::Number(want) => match (want).parse::<f64>().ok() {
-                                Some(number) => form_number_text(number),
-                                None => want
-                            },
-                            crate::json::Json::Bool(want) => (want).to_string(),
-                            _ => ""
-                        };
-                        items.iter().cloned().any(|__arg| match __arg {
-                                crate::json::Json::String(text) => (text == want),
-                                _ => false
-                            })
+pub fn form_field_active(
+    field: crate::auth_login::FormField,
+    answer: crate::auth_login::Answer,
+) -> bool {
+    field.when_.into_iter().all(|(key, op, expected)| {
+        let value = match answer.iter().find(|(name, _)| *name == key) {
+            None => return false,
+            Some((_, value)) => value.clone(),
+        };
+        let matches = match &value {
+            crate::json::Json::Array(items) => {
+                // form.rs active: the array holds strings, and
+                // the wanted value reads as when_string -- a
+                // number 1.0 or 1e2 wants "1" / "100"
+                let want = match &expected {
+                    crate::json::Json::String(want) => want.clone(),
+                    crate::json::Json::Number(want) => match want.parse::<f64>() {
+                        Ok(number) => form_number_text(number),
+                        Err(_) => want.clone(),
                     },
-                    crate::json::Json::Number(actual) => match expected {
-                        crate::json::Json::Number(want) => match ((actual).parse::<f64>().ok(),
-        (want).parse::<f64>().ok()) {
-                            (Some(a), Some(b)) => (a == b),
-                            _ => (actual == want)
-                        },
-                        _ => false
-                    },
-                    crate::json::Json::String(_) | crate::json::Json::Bool(_) =>
-        crate::json::equal(value, expected),
-                    _ => false
+                    crate::json::Json::Bool(want) => want.to_string(),
+                    _ => "".to_string(),
                 };
-                if (op == "eq") {
-                    matches
-                } else {
-                    !(matches)
+                items.iter().any(|item| match item {
+                    crate::json::Json::String(text) => *text == want,
+                    _ => false,
+                })
+            }
+            crate::json::Json::Number(actual) => {
+                // form.rs equal_when: numbers compare as f64, so
+                // an answer spelled 1.0 or 1e2 meets a `when`
+                // value of 1; other type pairs never match
+                match &expected {
+                    crate::json::Json::Number(want) => {
+                        match (actual.parse::<f64>(), want.parse::<f64>()) {
+                            (Ok(a), Ok(b)) => a == b,
+                            _ => actual == want,
+                        }
+                    }
+                    _ => false,
                 }
             }
-        })
+            crate::json::Json::String(_) | crate::json::Json::Bool(_) => {
+                crate::json::equal(value, expected)
+            }
+            _ => false, // form.rs: other shapes never match
+        };
+        if op == "eq" {
+            matches
+        } else {
+            !matches
+        }
+    })
 }
 
-pub fn form_plan(fields: Vec<crate::auth_login::FormField>, answer: Vec<(String,
-    crate::json::Json)>) -> Vec<crate::auth_login::FormField> {
-    fields.iter().cloned().filter_map(|field| if !(vec!["string",
+#[derive(Clone, Drop)]
+pub enum FormPlanItem {
+    Default(crate::auth_login::FormField),
+    Ask(crate::auth_login::FormField),
+}
+
+pub fn form_plan(
+    fields: Vec<crate::auth_login::FormField>,
+    answer: crate::auth_login::Answer,
+) -> Vec<FormPlanItem> {
+    fields
+        .into_iter()
+        .filter_map(|field| {
+            if ![
+                "string",
                 "number",
                 "integer",
                 "boolean",
                 "multiselect",
-                "external"].contains(&field.field_type)) {
-            None
-        } else {
-            if !(form_field_active(field, answer)) {
+                "external",
+            ]
+            .contains(&field.field_type.as_str())
+            {
                 None
-            } else {
-                if field.hidden {
-                    if (field.field_type == "external") {
-                        None
-                    } else {
-                        Some((Default)(field))
-                    }
+            } else if !form_field_active(field.clone(), answer.clone()) {
+                None
+            } else if field.hidden {
+                if field.field_type == "external" {
+                    None
                 } else {
-                    Some((Ask)(field))
+                    Some(FormPlanItem::Default(field))
                 }
+            } else {
+                Some(FormPlanItem::Ask(field))
             }
-        }).collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 pub fn boolean_options(default: Option<crate::json::Json>) -> Vec<(String, bool)> {
-    if (default == Some(crate::json::Json::Bool(false))) {
-        vec![("No", false),
-            ("Yes", true)]
+    if matches!(default, Some(crate::json::Json::Bool(false))) {
+        vec![("No".to_string(), false), ("Yes".to_string(), true)]
     } else {
-        vec![("Yes", true),
-            ("No", false)]
+        vec![("Yes".to_string(), true), ("No".to_string(), false)]
     }
 }
 
-//  util/form.ts formValidateValue, wording verbatim. The CLI form
+// util/form.ts formValidateValue, wording verbatim. The CLI form
 // (Auth_login.validate_value) has its own messages; the TUI form
 // fields validate with these. Pattern uses the JS RegExp syntax;
 // the replica matches the common subset (literals, classes,
 // anchors, quantifiers, alternation) through a small backtracker
 // and reports an unparseable pattern the same way.
-pub fn form_pattern_match() -> bool {
-    crate::auth_login::form_pattern_match
+pub fn form_pattern_match(pattern: String, value: String) -> Option<bool> {
+    crate::auth_login::form_pattern_match(pattern, value)
 }
 
-pub fn form_valid_url() -> bool {
-    crate::auth_login::form_valid_url
+pub fn form_valid_url(value: String) -> bool {
+    crate::auth_login::form_valid_url(value)
 }
 
-pub fn form_valid_date_time() -> bool {
-    crate::auth_login::form_valid_date_time
+pub fn form_valid_date_time(value: String) -> bool {
+    crate::auth_login::form_valid_date_time(value)
 }
-

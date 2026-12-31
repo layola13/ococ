@@ -1,6 +1,8 @@
 // Ported from lib/http_server.ml (ococ 0.1.249)
 // part 04 of http_server
 
+use super::*;
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct GzipStream {
     pub crc: i32,
     pub size: i64,
@@ -9,17 +11,17 @@ pub struct GzipStream {
 }
 
 
-pub fn gzip_stream_create() {
-  { crc:  0l, size:  0, started:  false, finished:  false }
+pub fn gzip_stream_create() -> GzipStream {
+  GzipStream { crc:  0, size:  0, started:  false, finished:  false }
 }
 
 
-pub fn crc32_table() {
-  crate::array::init(256, (|i|)
-      let c = (crate::int32::of_int(i)) ;
-      for _ = 1 to 8 { /*RT-TODO do*/
+pub fn crc32_table() -> bool {
+  rt_array_init(256, |i|
+      let c = (rt_int32_of_int(i)) ;
+      for _ in (1)..=(8) { 
         c: 
-          if crate::int32::logand(c, 1)l != 0l {
+          if crate::int32::logand(c, 1)l != 0 {
             crate::int32::logxor(0)xedb88320l (crate::int32::shift_right_logical(c, 1))
           } else { crate::int32::shift_right_logical(c, 1)
       };
@@ -28,13 +30,13 @@ pub fn crc32_table() {
 
 
 }
-pub fn crc32_update<T0, T1>(crc: T0, text: T1) {
+pub fn crc32_update(crc: i64, text: String) -> RtTodo {
   let crc = (crate::int32::lognot(crc)) ;
-  crate::string::iter
+  rt_string_iter
     (|ch|
       let idx =
-        crate::int32::to_int
-          (crate::int32::logand((crate::int32::logxor(crc, (crate::int32::of_int((crate::char::code(ch)))))), 0)xffl)
+        rt_int32_to_int
+          (crate::int32::logand((crate::int32::logxor(crc, (rt_int32_of_int((rt_char_code(ch)))))), 0)xffl)
       ;
       crc: 
         crate::int32::logxor(crc32_table).(idx) (crate::int32::shift_right_logical(crc, 8)))
@@ -43,108 +45,105 @@ pub fn crc32_update<T0, T1>(crc: T0, text: T1) {
 }
 
 
-pub fn gzip_stored_block<T0, T1, T2>(buf: T0, final_: T1, text: T2) {
-  let n = crate::string::length(text) ;
-  crate::buffer::add_char(buf, (if final_ { '\x01' } else { '\x00'));
-  crate::buffer::add_char(buf, (crate::char::chr((n & 0xff))));
-  crate::buffer::add_char(buf, (crate::char::chr(((n >> 8) & 0xff))));
+pub fn gzip_stored_block(buf: RtTodo, final_: bool, text: String) -> RtTodo {
+  let n = rt_string_length(text) ;
+  rt_buffer_add_char(&mut buf, (if final_ { '\x01' } else { '\x00'));
+  rt_buffer_add_char(&mut buf, (rt_char_chr((n & 0xff))));
+  rt_buffer_add_char(&mut buf, (rt_char_chr(((n >> 8) & 0xff))));
   let nlen = lnot n & 0xffff ;
-  crate::buffer::add_char(buf, (crate::char::chr((nlen & 0xff))));
-  crate::buffer::add_char(buf, (crate::char::chr(((nlen >> 8) & 0xff))));
-  crate::buffer::add_string(buf, text)
+  rt_buffer_add_char(&mut buf, (rt_char_chr((nlen & 0xff))));
+  rt_buffer_add_char(&mut buf, (rt_char_chr(((nlen >> 8) & 0xff))));
+  rt_buffer_add_string(&mut buf, text)
 }
 
 
 }
-pub fn gzip_stream_frame<T0, T1>(stream: T0, text: T1) {
+pub fn gzip_stream_frame(mut stream: GzipStream, text: String) -> String {
   if stream.finished { ""
   } else { {
-    let buf = crate::buffer::create((crate::string::length(text) + 32)) ;
+    let mut buf = rt_buffer_create((rt_string_length(text) + 32)) ;
     if !stream.started { {
       stream.started = true;
-      crate::buffer::add_string(buf, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03")
+      rt_buffer_add_string(&mut buf, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03".to_string())
     };
-    stream.crc = crc32_update stream.crc text;
-    stream.size = stream.size + crate::string::length(text);
-    let /*RT-TODO rec*/ blocks offset =
-      let remaining = crate::string::length(text) - offset ;
+    stream.crc = crc32_update( stream.crc, text);
+    stream.size = stream.size + rt_string_length(text);
+    let mut blocks = |offset|
+      let remaining = rt_string_length(text) - offset ;
       if remaining > 65535 { {
-        gzip_stored_block buf , false (crate::string::sub(text, offset, 65535));
+        gzip_stored_block( buf) , false (rt_string_sub(text, offset, 65535));
         blocks (offset + 65535)
       }
       } else {
-        gzip_stored_block buf , false
-          (crate::string::sub(text, offset, remaining))
+        gzip_stored_block( buf) , false
+          (rt_string_sub(text, offset, remaining))
     ;
-    blocks 0;
+    blocks( 0);
     // Z_SYNC_FLUSH: empty stored block
-    crate::buffer::add_string(buf, "\x00\x00\x00\xff\xff");
-    crate::buffer::contents(buf)
+    rt_buffer_add_string(&mut buf, "\x00\x00\x00\xff\xff".to_string());
+    rt_buffer_contents(&buf)
 }}
 
 
 }}}
-pub fn gzip_stream_finish<T0>(stream: T0) {
+pub fn gzip_stream_finish(mut stream: GzipStream) -> String {
   if stream.finished { ""
   } else { {
     stream.finished = true;
-    let buf = crate::buffer::create(32) ;
+    let mut buf = rt_buffer_create(32) ;
     if !stream.started { {
       stream.started = true;
-      crate::buffer::add_string(buf, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03")
+      rt_buffer_add_string(&mut buf, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03".to_string())
     };
-    gzip_stored_block buf , true "";
-    let le32 value =
-      for i = 0 to 3 { /*RT-TODO do*/
-        crate::buffer::add_char(buf)
-          (crate::char::chr
-             (crate::int32::to_int
+    gzip_stored_block( buf) , true "";
+    let mut le32 = |value|
+      for i in (0)..=(3) { 
+        rt_buffer_add_char(buf)
+          (rt_char_chr
+             (rt_int32_to_int
                 (crate::int32::logand
-                   (crate::int32::shift_right_logical(value, (8 * i)))
+                   (crate::int32::shift_right_logical(value((8 * i)))
                    0xffl)))
       }
     ;
-    le32 stream.crc;
-    le32 (crate::int32::of_int((stream.size & 0xffffffff)));
-    crate::buffer::contents(buf)
+    le32( stream.crc);
+    le32 (rt_int32_of_int((stream.size & 0xffffffff)));
+    rt_buffer_contents(&buf)
 }}
 
 
 }}
-pub fn compress_response<T0, T1>(request: T0, response: T1) {
+pub fn compress_response(request: Request, response: Response) -> Response {
   let cache_control =
-    crate::option::value((crate::list::assoc_opt("cache-control", response.headers)))
-      , ""
-  ;
+    rt_option_value(rt_list_assoc_opt("cache-control".to_string(), response.headers), "".to_string());
   let no_transform =
-    let lower = crate::string::lowercase_ascii(cache_control) ;
-    let /*RT-TODO rec*/ find i =
-      i + 12 <= crate::string::length(lower)
-      && (crate::string::sub(lower, i, 12) = "no-transform" || find (i + 1))
+    let lower = rt_string_lowercase_ascii(cache_control) ;
+    let mut find = |i|
+      i + 12 <= rt_string_length(lower)
+      && (rt_string_sub(lower, i, 12) == "no-transform" || find (i + 1))
     ;
-    find 0
+    find( 0)
   ;
   if
-    response.status = 204 || response.status = 304
-    || crate::list::mem_assoc("x-no-compress", response.headers)
-    || crate::string::length(response.body) < 1024
-    || crate::list::mem_assoc("content-encoding", response.headers)
+    response.status == 204 || response.status == 304
+    || rt_list_mem_assoc("x-no-compress".to_string(), response.headers)
+    || rt_string_length(response.body) < 1024
+    || rt_list_mem_assoc("content-encoding".to_string(), response.headers)
     || no_transform
-    || !(accepts_gzip request || accepts_encoding request "deflate")
+    || !(accepts_gzip( request) || accepts_encoding( request, "deflate".to_string()))
   { response
   } else {
-    let encoding, compressed =
-      if accepts_gzip request { ("gzip", gzip_body response.body)
-      } else { ("deflate", deflate_body response.body)
+    let (encoding, compressed) =
+      if accepts_gzip( request) { ("gzip".to_string(), gzip_body( response.body))
+      } else { ("deflate".to_string(), deflate_body( response.body))
     ;
     match compressed {
     None => response,
     Some(compressed) =>
         {
           response /*RT-TODO with*/
-          headers: 
-            ("content-encoding", encoding)
-            /*RT-TODO cons*/ :: crate::list::filter
+          rt_cons(headers: 
+            ("content-encoding".to_string(), encoding), rt_list_filter)
                  (|(name, _)| name != "content-length")
                  response.headers;
           body:  compressed;
@@ -153,49 +152,47 @@ pub fn compress_response<T0, T1>(request: T0, response: T1) {
 
 
 }}
-pub fn handle<T0, T1, T2>(password: T0, arg1: T1 /*RT-TODO pattern ~(handler : handler)*/, request: T2) {
-  if request.method_ = "OPTIONS" { preflight_response request
-  } else { if request_site_rejected request {
+pub fn handle(password: RtTodo, handler: Handler, request: Request) -> Vec<RtTodo> {
+  if request.method_ == "OPTIONS" { preflight_response( request)
+  } else { if request_site_rejected( request, {
     let response =
       error_response "ForbiddenError" "Cross-site requests to the API are not allowed"
     ;
     {
       response /*RT-TODO with*/
       headers: 
-        response.headers
-        /*RT-TODO append*/ + [ ("vary", "Origin, Accept-Encoding") ]
-        /*RT-TODO append*/ + cors_headers request;
+        rt_append(rt_append(response.headers, vec![ ("vary".to_string(), "Origin, Accept-Encoding".to_string()) ]), cors_headers) request;
     }
-  } else {
+  }) else {
     // HEAD routes as GET; the original method rides along so
 // fs Range (GET-only in the original) and the web shell
 // can tell. The body is stripped but its length stays in
 // content-length, except the shell whose HEAD response is
 // empty with no synthesized length.
-    let head = request.method_ = "HEAD" ;
+    let head = request.method_ == "HEAD" ;
     let request =
       if head {
         {
           request /*RT-TODO with*/
           method_:  "GET";
-          headers:  ("x-original-method", "HEAD") /*RT-TODO cons*/ :: request.headers;
+          rt_cons(headers:  ("x-original-method".to_string(), "HEAD".to_string()), request.headers);
         }
       } else { request
     ;
-    let response = handle_inner ?password handler request ;
+    let response = handle_inner password handler request ;
     // ETag middleware before compression (2.6.6): validators hash
 // uncompressed bytes, 304 skips gzip; cors then merges Origin
 // into its Vary.
-    let response, etag_applied = etag_middleware request response ;
+    let (response, etag_applied) = etag_middleware( request, response) ;
     let response =
       if etag_applied {
         {
           response /*RT-TODO with*/
           headers: 
-            crate::list::map
+            rt_list_map
               (|(name, value)|
-                if name = "vary" && value != "*" {
-                  (name, value  /*RT-TODO concat*/ +  ", Origin")
+                if name == "vary" && value != "*" {
+                  (name, rt_str_concat(value(", Origin"))
                 } else { (name, value))
               response.headers;
         }
@@ -205,77 +202,72 @@ pub fn handle<T0, T1, T2>(password: T0, arg1: T1 /*RT-TODO pattern ~(handler : h
 // rule as the streaming path (explicit gzip only, GET only).
     let response =
       if
-        request.path = "/api/event" && request.method_ = "GET"
-        && header request "x-original-method" = None
-        && response.status = 200
-        && crate::list::assoc_opt("content-type_", response.headers)
-           = Some "text/event-stream"
-        && !(crate::list::mem_assoc("content-encoding", response.headers))
-        && accepts_explicit_gzip request
-      {
-        let stream = gzip_stream_create () ;
+        request.path == "/api/event" && request.method_ == "GET"
+        && header( request, "x-original-method".to_string()) == None
+        && response.status == 200
+        && rt_list_assoc_opt("content-type_".to_string(), response.headers)
+           == Some("text/event-stream".to_string())
+        && !(rt_list_mem_assoc("content-encoding".to_string(), response.headers))
+        && accepts_explicit_gzip( request, {
+        let mut stream = gzip_stream_create () ;
         {
           response /*RT-TODO with*/
           headers: 
-            response.headers /*RT-TODO append*/ + [ ("content-encoding", "gzip") ];
+            rt_append(response.headers, vec![ ("content-encoding".to_string(), "gzip".to_string()) ]);
           body: 
-            gzip_stream_frame stream response.body
-             /*RT-TODO concat*/ +  gzip_stream_finish stream;
+            gzip_stream_frame stream rt_str_concat(response.body, gzip_stream_finish) stream;
         }
-      } else { response
+      }) else { response
     ;
     // Compression runs before the HEAD body strip: the original
 // answers HEAD with content-encoding and the compressed
 // content-length (dual-serve v2.5.1, par149).
-    let response = compress_response request response ;
+    let response = compress_response( request, response) ;
     let shell_head =
       head
       && (match crate::protocol::match_route , "GET" , request.path {
           None => true,
-          Some(_) => false),
+          Some(_) => false,
       }
-      && !(crate::string::length(request.path) >= 5
-            && crate::string::sub(request.path, 0, 5) = "/api/")
+      && !(rt_string_length(request.path) >= 5
+            && rt_string_sub(request.path, 0, 5) == "/api/")
     ;
     let event_head =
       head
       && (match crate::protocol::match_route , "GET" , request.path {
-          Some((route, _)) => route.operation = "event.subscribe",
-          None => false),
+          Some((route, _)) => route.operation == "event.subscribe",
+          None => false,
       }
-      && response.status = 200
+      && response.status == 200
     ;
-    let empty_body = response.body = "" ;
+    let empty_body = response.body == "" ;
     let response =
       if event_head {
         {
           response /*RT-TODO with*/
           headers: 
-            crate::list::filter
+            rt_list_filter
               (|(name, _)| name != "content-length" && name != "vary")
-              response.headers
-            /*RT-TODO append*/ + [ ("vary", "Origin"), ("x-no-content-length", "") ];
+              rt_append(response.headers, vec![ ("vary".to_string(), "Origin".to_string()), ("x-no-content-length".to_string(), "".to_string()) ]);
           body:  "";
         }
-      } else { if head && response.body = "" {
+      } else { if head && response.body == "" {
         // HEAD on an empty response (bare 404, 204): the original
 // sends neither content-length nor chunked framing.
         {
           response /*RT-TODO with*/
-          headers:  response.headers /*RT-TODO append*/ + [ ("x-no-content-length", "") ];
+          headers:  rt_append(response.headers, vec![ ("x-no-content-length".to_string(), "".to_string()) ]);
         }
       } else { if head && response.body != "" {
         {
           response /*RT-TODO with*/
           headers: 
             (if shell_head {
-               crate::list::filter
+               rt_list_filter
                  (|(name, _)| name != "content-length")
-                 response.headers
-               /*RT-TODO append*/ + [ ("x-no-content-length", "") ]
+                 rt_append(response.headers, vec![ ("x-no-content-length".to_string(), "".to_string()) ])
              } else {
-               ("content-length", string_of_int (crate::string::length(response.body)))
-               /*RT-TODO cons*/ :: crate::list::filter
+               rt_cons(("content-length".to_string(), string_of_int (rt_string_length(response.body))), rt_list_filter)
                     (|(name, _)| name != "content-length")
                     response.headers);
           body:  "";
@@ -283,10 +275,10 @@ pub fn handle<T0, T1, T2>(password: T0, arg1: T1 /*RT-TODO pattern ~(handler : h
       } else { response
     ;
     let vary =
-      if crate::list::mem_assoc("vary", response.headers) { Vec::new()
+      if rt_list_mem_assoc("vary".to_string(), response.headers) { Vec::new()
       } else { if
         empty_body || shell_head
-        || crate::list::mem_assoc("x-no-compress", response.headers)
+        || rt_list_mem_assoc("x-no-compress".to_string(), response.headers)
       {
         // Empty responses (204 config.update, web-fallback 405,
 // bare 404), the HEAD web shell and raw Uint8Array
@@ -294,33 +286,31 @@ pub fn handle<T0, T1, T2>(password: T0, arg1: T1 /*RT-TODO pattern ~(handler : h
 // middleware in the original: Origin only (par164).
 // HEAD on an api route keeps Accept-Encoding: its body
 // was non-empty before the strip.
-        [ ("vary", "Origin") ]
-      } else { [ ("vary", "Origin, Accept-Encoding") ]
+        vec![ ("vary".to_string(), "Origin".to_string()) ]
+      } else { vec![ ("vary".to_string(), "Origin, Accept-Encoding".to_string()) ]
     ;
     // cors middleware overwrites, never duplicates, ACAO
-    let headers =
-      match cors_headers request {
+    let mut headers =
+      match cors_headers( request) {
       Vec::new() => response.headers,
       }
       cors: >
-          crate::list::filter
+          rt_list_filter
             (|(name, _)|
               name != "access-control-allow-origin")
-            response.headers
-          /*RT-TODO append*/ + cors
+            rt_append(response.headers, cors)
     ;
     {
       response /*RT-TODO with*/
       headers: 
-        headers /*RT-TODO append*/ + vary
-        /*RT-TODO append*/ + (if header request "x-expect-unread" != None {
-             [ ("x-connection-close-first", "") ]
-           } else { Vec::new());
+        rt_append(rt_append(headers, vary), (if header( request, "x-expect-unread".to_string()) != None {
+             vec![ ("x-connection-close-first".to_string(), "".to_string()) ]
+           } else { Vec::new()));
 }}
 
 
 }}}}}}}}}}}}}
-pub fn reason<T0>(arg0: T0) { match arg0 {
+pub fn reason(arg0: RtTodo) -> RtTodo { match arg0 {
   100 => "Continue",
   200 => "OK",
   201 => "Created",
@@ -351,17 +341,17 @@ pub fn reason<T0>(arg0: T0) { match arg0 {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn http_date_now() {
-  let tm = crate::unix::gmtime((crate::unix::time(()))) ;
-  let days = vec![ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" ] ;
+pub fn http_date_now() -> RtTodo {
+  let tm = rt_unix_gmtime((rt_unix_time())) ;
+  let days = vec![ "Sun".to_string(), "Mon".to_string(), "Tue".to_string(), "Wed".to_string(), "Thu".to_string(), "Fri".to_string(), "Sat" ] ;
   let months =
     vec![
-      "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
-      "Oct", "Nov", "Dec",
+      "Jan".to_string(), "Feb".to_string(), "Mar".to_string(), "Apr".to_string(), "May".to_string(), "Jun".to_string(), "Jul".to_string(), "Aug".to_string(), "Sep".to_string(),
+      "Oct".to_string(), "Nov".to_string(), "Dec".to_string(),
     ]
   ;
-  crate::printf::sprintf("{}, {} {} {} {}:{}:{} GMT", days).(tm.tm_wday)
-    tm.tm_mday months.(tm.tm_mon) (tm.tm_year + 1900) tm.tm_hour
+  format!("{{}}, {{}} {{}} {{}} {{}}:{{}}:{{}} GMT", days).(tm.tm_wday)
+    tm.tm_mday months[(tm.tm_mon) as usize] (tm.tm_year + 1900) tm.tm_hour
     tm.tm_min tm.tm_sec
 
 // Keep-alive disposition (dual-serve v2.5.1, par201): HTTP/1.1
@@ -372,19 +362,18 @@ pub fn http_date_now() {
 }
 
 
-pub fn keep_alive_of_request<T0>(request: T0) {
+pub fn keep_alive_of_request(request: Request) -> bool {
   let tokens =
-    match header request "connection" {
+    match header( request, "connection".to_string()) {
     Some(value) =>
-        crate::string::split_on_char(',', value)
-        |> crate::list::map((|part| trim (crate::string::lowercase_ascii(part)))),
+        rt_list_map((|part| trim (rt_string_lowercase_ascii(part))), rt_string_split_on_char(b',', value)),
     None => Vec::new(),
     }
   ;
-  if header request "x-expect-unread" != None { false
-  } else { if crate::list::mem("close", tokens) { false
-  } else { if header request "x-http-version" = Some "HTTP/1.0" { false
-  } else { true
+  if header( request, "x-expect-unread".to_string()) != None { false
+  } else { if rt_list_mem("close".to_string(), tokens) { false
+  } else { if header( request, "x-http-version".to_string()) == Some("HTTP/1.0".to_string(), { false
+  }) else { true
 
 // Wire framing (dual-serve v2.5.1, par201): handler headers in
 // set order, then content-length, access-control-allow-origin,
@@ -400,13 +389,14 @@ pub fn keep_alive_of_request<T0>(request: T0) {
 
 
 }}}
-pub fn render_response<T0, T1>(arg0: T0 /*RT-TODO pattern ?(keep_alive = false)*/, response: T1) {
-  if response.headers = Vec::new() && response.body = "" {
-    crate::printf::sprintf("HTTP/1.1 {} {}\r\nConnection: close\r\n\r\n")
-      response.status (reason response.status)
+pub fn render_response(keep_alive: Option<bool>, response: Response) -> Response {
+  let keep_alive = rt_option_value(keep_alive, false);
+  if response.headers == Vec::new() && response.body == "" {
+    format!("HTTP/1.1 {{}} {{}}\r\nConnection: close\r\n\r\n")
+      response.status (reason( response.status))
   } else {
-    let pseudo name =
-      crate::list::mem(name)
+    let mut pseudo = |name|
+      rt_list_mem(name)
         [
           "x-http-version",
           "x-original-method",
@@ -417,36 +407,36 @@ pub fn render_response<T0, T1>(arg0: T0 /*RT-TODO pattern ?(keep_alive = false)*
           "x-connection-close-first",
         ]
     ;
-    let headers =
-      crate::list::filter((|(name, _)| !(pseudo name)), response.headers)
+    let mut headers =
+      rt_list_filter((|(name, _)| !(pseudo( name))), response.headers)
     ;
-    let take name =
-      crate::list::filter((|(other, _)| other = name), headers)
+    let mut take = |name|
+      rt_list_filter((|(other, _)| other == name), headers)
     ;
     let no_length =
-      crate::list::mem_assoc("x-no-content-length", response.headers)
-      || response.status = 204 || response.status = 304
+      rt_list_mem_assoc("x-no-content-length".to_string(), response.headers)
+      || response.status == 204 || response.status == 304
     ;
     let chunked =
-      crate::list::mem_assoc("x-chunked", response.headers)
-      || (response.body = ""
+      rt_list_mem_assoc("x-chunked".to_string(), response.headers)
+      || (response.body == ""
           && (!no_length)
-          && !(crate::list::mem_assoc("content-length", headers)))
+          && !(rt_list_mem_assoc("content-length".to_string(), headers)))
     ;
     let length_headers =
-      match take "content-length" {
+      match take( "content-length") {
       Vec::new() if (!chunked) && !no_length =>
-          [ ("content-length", string_of_int (crate::string::length(response.body))) ],
+          vec![ ("content-length".to_string(), string_of_int (rt_string_length(response.body))) ],
       }
       explicit: > explicit
     ;
     let ordered =
-      if crate::list::mem_assoc("x-preflight", response.headers) { headers
+      if rt_list_mem_assoc("x-preflight".to_string(), response.headers) { headers
       } else {
         let rest =
-          crate::list::filter
+          rt_list_filter
             (|(name, _)|
-              !(crate::list::mem(name)
+              !(rt_list_mem(name)
                    [
                      "content-length",
                      "access-control-allow-origin",
@@ -456,43 +446,41 @@ pub fn render_response<T0, T1>(arg0: T0 /*RT-TODO pattern ?(keep_alive = false)*
                    ]))
             headers
         ;
-        rest /*RT-TODO append*/ + length_headers
-        /*RT-TODO append*/ + take "access-control-allow-origin" /*RT-TODO append*/ + take "vary"
-        /*RT-TODO append*/ + take "content-encoding"
+        rt_append(rt_append(rt_append(rt_append(rest, length_headers), take( "access-control-allow-origin")), take( "vary")), take( "content-encoding"))
     ;
-    let buf = crate::buffer::create(256) ;
-    crate::printf::bprintf(buf, "HTTP/1.1 {} {}\r\n", response.status)
-      (reason response.status);
-    crate::list::iter
-      (|(name, value)| crate::printf::bprintf(buf, "{}: {}\r\n", name, value))
+    let mut buf = rt_buffer_create(256) ;
+    rt_buffer_add_string(&mut buf, format!("HTTP/1.1 {{}} {{}}\r\n", response.status))
+      (reason( response.status));
+    rt_list_iter
+      (|(name, value)| rt_buffer_add_string(&mut buf, format!("{{}}: {{}}\r\n", name, value)))
       ordered;
     let close_first =
-      crate::list::mem_assoc("x-connection-close-first", response.headers)
+      rt_list_mem_assoc("x-connection-close-first".to_string(), response.headers)
     ;
-    if close_first { crate::buffer::add_string(buf, "connection: close\r\n");
-    (match take "date" {
-     (_, value) /*RT-TODO cons*/ :: _ => crate::printf::bprintf(buf, "Date: {}\r\n", value),
+    if close_first { rt_buffer_add_string(&mut buf, "connection: close\r\n".to_string());
+    (match take( "date") {
+     [(_, value), _ @ ..] => rt_buffer_add_string(&mut buf, format!("Date: {{}}\r\n", value)),
      Vec::new() =>
-         crate::printf::bprintf(buf, "Date: {}\r\n", (http_date_now ())));
+         rt_buffer_add_string(&mut buf, format!("Date: {{}}\r\n", (http_date_now ()))));
     }
     if !close_first { {
-      crate::buffer::add_string(buf)
-        (if keep_alive {
+      rt_buffer_add_string(buf)
+        (if keep_alive( {
            "Connection: keep-alive\r\nKeep-Alive: timeout=60\r\n"
-         } else { "Connection: close\r\n")
+         }) else { "Connection: close\r\n")
     };
-    if chunked { {
-      crate::buffer::add_string(buf, "Transfer-Encoding: chunked\r\n\r\n");
+    if chunked( { {
+      rt_buffer_add_string(&mut buf, "Transfer-Encoding: chunked\r\n\r\n".to_string());
       if response.body != "" {
-        crate::printf::bprintf(buf, "{}\r\n{}\r\n", (crate::string::length(response.body)))
+        rt_buffer_add_string(&mut buf, format!("{{}}\r\n{{}}\r\n", (rt_string_length(response.body))))
           response.body;
-      crate::buffer::add_string(buf, "0\r\n\r\n")
+      rt_buffer_add_string(&mut buf, "0\r\n\r\n".to_string())
     }
     } else { {
-      crate::buffer::add_string(buf, "\r\n");
-      crate::buffer::add_string(buf, response.body)
+      rt_buffer_add_string(&mut buf, "\r\n".to_string());
+      rt_buffer_add_string(&mut buf, response.body)
     };
-    crate::buffer::contents(buf)
+    rt_buffer_contents(&buf)
 
 // Node defaults: maxHeaderSize 16KiB (431 beyond), headersTimeout
 // 65s (2.6.6; keepAliveTimeout 60s), requestTimeout 300s. Leftover pipelined bytes stash per fd
@@ -500,134 +488,131 @@ pub fn render_response<T0, T1>(arg0: T0 /*RT-TODO pattern ?(keep_alive = false)*
 }
 
 
-}}}}}}}
-pub fn max_header_bytes() {
+})}}}}}}
+pub fn max_header_bytes() -> i64 {
  16 * 1024
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn headers_timeout_seconds() {
+pub fn headers_timeout_seconds() -> f64 {
  65.0
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn request_timeout_seconds() {
+pub fn request_timeout_seconds() -> f64 {
  300.0
 } // RT-TODO: value binding, call-site shape
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Header_too_large(); // RT-TODO: exception type_
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Expectation_failed(pub bool ,  bool); // RT-TODO: exception type_
 
 
-pub fn expectation_failed_response<T0, T1>(keep_alive: T0, head: T1) {
-  "HTTP/1.1 417 Expectation Failed\r\n"  /*RT-TODO concat*/ +  "Date: "  /*RT-TODO concat*/ +  http_date_now ()
-   /*RT-TODO concat*/ +  "\r\n"
-   /*RT-TODO concat*/ +  (if keep_alive {
+pub fn expectation_failed_response(keep_alive: Box<dyn Fn(RtTodo) -> RtTodo + Drop>, head: bool) -> Response {
+  rt_str_concat(rt_str_concat("HTTP/1.1 417 Expectation Failed\r\n".to_string(), "Date: ".to_string()), http_date_now) rt_str_concat(rt_str_concat(rt_str_concat((), "\r\n".to_string()), (if keep_alive( {
        "Connection: keep-alive\r\nKeep-Alive: timeout=60\r\n"
-     } else { "Connection: close\r\n")
-   /*RT-TODO concat*/ +  (if head { "\r\n"
-     } else { "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+     }) else { "Connection: close\r\n")), (if head { "\r\n"
+     } else { "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n"))
 }
 
 
 }}
-pub fn leftover<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (Unix.file_descr, string_)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
- crate::hashtbl::create(16)
-}
+pub static LEFTOVER: std::sync::Mutex<std::collections::HashMap<i64, String>> = std::sync::Mutex::new(std::collections::HashMap::new());
+pub fn leftover() -> std::collections::HashMap<i64, String> { LEFTOVER.lock().unwrap().clone() }
 
 
-pub fn leftover_mutex() {
- crate::mutex::create(())
+pub fn leftover_mutex() -> std::sync::Arc<std::sync::Mutex<()>> {
+ rt_mutex_create()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn take_leftover<T0>(fd: T0) {
-  crate::mutex::lock(leftover_mutex);
-  let value = crate::hashtbl::find_opt(leftover, fd) ;
-  crate::hashtbl::remove(leftover, fd);
-  crate::mutex::unlock(leftover_mutex);
-  crate::option::value(value) , ""
+pub fn take_leftover(fd: i64) -> RtTodo {
+  rt_mutex_lock(leftover_mutex());
+  let value = rt_hashtbl_find_opt(leftover(), fd) ;
+  rt_hashtbl_remove(leftover(), fd);
+  rt_mutex_unlock(leftover_mutex());
+  rt_option_value(value) , ""
 }
 
 
-pub fn stash_leftover<T0, T1>(fd: T0, value: T1) {
-  crate::mutex::lock(leftover_mutex);
-  if value = "" { crate::hashtbl::remove(leftover, fd)
-  } else { crate::hashtbl::replace(leftover, fd, value);
-  crate::mutex::unlock(leftover_mutex)
+pub fn stash_leftover(fd: i64, value: String) -> () {
+  rt_mutex_lock(leftover_mutex());
+  if value == "" { rt_hashtbl_remove(leftover(), fd)
+  } else { rt_hashtbl_replace(leftover(), fd, value);
+  rt_mutex_unlock(leftover_mutex())
 }
 
 
 }
-pub fn read_request<T0, T1>(password: T0, fd: T1) {
-  let started = crate::unix::gettimeofday(()) ;
-  let buf = crate::buffer::create(4096) ;
-  crate::buffer::add_string(buf, (take_leftover fd));
-  let chunk = crate::bytes::create(16384) ;
-  let read_more deadline =
-    let remaining = deadline - crate::unix::gettimeofday(()) ;
-    if remaining <= 0.0 { panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_t_i_m_e_d_o_u_t, "read", "")));
-    let readable, _, _ = crate::platform::process::select [ fd ] Vec::new() Vec::new() remaining ;
+pub fn read_request(password: RtTodo, fd: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> Result<RtTodo, RtTodo> {
+  let started = rt_unix_gettimeofday() ;
+  let mut buf = rt_buffer_create(4096) ;
+  rt_buffer_add_string(&mut buf, (take_leftover( fd)));
+  let chunk = rt_bytes_create(16384) ;
+  let mut read_more = |deadline|
+    let remaining = deadline - rt_unix_gettimeofday() ;
+    if remaining <= 0.0 { panic! /*RT-TODO raise*/ (rt_unix_unix_error((rt_unix_e_t_i_m_e_d_o_u_t, "read", "".to_string())));
+    let (readable, _, _) = crate::platform::process::select [ fd ] Vec::new() Vec::new() remaining ;
     if readable == Vec::new() {
-      panic! /*RT-TODO raise*/ (crate::unix::unix_error((crate::unix::e_t_i_m_e_d_o_u_t, "read", "")));
-    let n = crate::unix::read(fd, chunk, 0, (crate::bytes::length(chunk))) ;
+      panic! /*RT-TODO raise*/ (rt_unix_unix_error((rt_unix_e_t_i_m_e_d_o_u_t, "read", "".to_string())));
+    let n = rt_unix_read(fd, chunk, 0, (rt_bytes_length(&chunk))) ;
     if n == 0 { false
     } else { {
-      crate::buffer::add_subbytes(buf, chunk, 0, n);
+      rt_buffer_add_subbytes(&mut buf, chunk, 0, n);
       true
     }
   ;
-  let find_terminator raw =
-    let n = crate::string::length(raw) ;
-    let /*RT-TODO rec*/ find i =
+  let mut find_terminator = |raw|
+    let n = rt_string_length(raw) ;
+    let mut find = |i|
       if i >= n { None
       } else { if
-        raw.[i] = '\r' && i + 3 < n && raw.[i + 1] = '\n'
-        && raw.[i + 2] = '\r' && raw.[i + 3] = '\n'
+        raw.as_bytes()[(i) as usize] == b'\r' && i + 3 < n && raw.as_bytes()[(i + 1) as usize] == b'\n'
+        && raw.as_bytes()[(i + 2) as usize] == b'\r' && raw.as_bytes()[(i + 3) as usize] == b'\n'
       { Some(i + 4)
-      } else { if raw.[i] = '\n' && i + 1 < n && raw.[i + 1] = '\n' {
+      } else { if raw.as_bytes()[(i) as usize] == b'\n' && i + 1 < n && raw.as_bytes()[(i + 1) as usize] == b'\n' {
         Some(i + 2)
       } else { find (i + 1)
     ;
-    find 0
+    find( 0)
   ;
-  let /*RT-TODO rec*/ await_headers () =
-    let raw = crate::buffer::contents(buf) ;
-    match find_terminator raw {
+  let mut await_headers = ||
+    let raw = rt_buffer_contents(&buf) ;
+    match find_terminator( raw) {
     Some(head_len) =>
-        if head_len > max_header_bytes { panic! /*RT-TODO raise*/ Header_too_large
+        if head_len > max_header_bytes() { panic!("raise: {:?}", Header_too_large)
         } else { head_len,
     None =>
-        if crate::buffer::length(buf) > max_header_bytes {
-          panic! /*RT-TODO raise*/ Header_too_large
-        } else { if read_more (started + headers_timeout_seconds) {
+        if rt_buffer_length(&buf) > max_header_bytes( {
+          panic!("raise: {:?}", Header_too_large)
+        }) else { if read_more (started + headers_timeout_seconds()) {
           await_headers ()
-        } else { if crate::buffer::length(buf) = 0 { panic! /*RT-TODO raise*/ End_of_file
-        } else { crate::buffer::length(buf),
+        } else { if rt_buffer_length(&buf) == 0 { panic!("raise: {:?}", End_of_file)
+        } else { rt_buffer_length(&buf),
     }
   ;
   let head_len = await_headers () ;
-  let raw = crate::buffer::contents(buf) ;
+  let raw = rt_buffer_contents(&buf) ;
   // Framing from the head alone: parse_request needs the whole
 // body, so read the head fields directly here.
-  let head = crate::string::sub(raw, 0, head_len) ;
+  let head = rt_string_sub(raw, 0, head_len) ;
   let fields =
-    crate::string::split_on_char('\n', head)
-    |> crate::list::filter_map((|line|)
-           match crate::string::index_opt(line, ':') {
+    rt_list_filter_map(|line|
+           match rt_string_index_opt(line, b':') {
            Some(i) =>
                Some
-                 ( crate::string::lowercase_ascii((trim (crate::string::sub(line, 0, i)))),
+                 ( rt_string_lowercase_ascii((trim (rt_string_sub(line, 0, i)))),
                    trim
-                     (crate::string::sub(line, (i + 1))
-                        (crate::string::length(line) - i - 1)) ),
-           None => None),
+                     (rt_string_sub(line, (i + 1))
+                        (rt_string_length(line) - i - 1)) ),
+           None => None, rt_string_split_on_char(b'\n', head)),
            }
   ;
-  let field = |name| crate::list::assoc_opt(name, fields) ;
+  let field = |name| rt_list_assoc_opt(name, fields) ;
   // Expect handling (dual-serve v2.5.1, par179): Node answers a
 // non-100-continue Expect with a bare 417 before routing/auth
 // (HTTP/1.0 ignores the header). For 100-continue the framework
@@ -636,52 +621,43 @@ pub fn read_request<T0, T1>(password: T0, fd: T1) {
 // answered from the head alone and the connection closes.
   let expect_unread = false ;
   let version =
-    match crate::string::split_on_char('\n', head) {
+    match rt_string_split_on_char(b'\n', head) {
     [first, _ @ ..] => (
-        match crate::string::split_on_char(' ', (trim first)) {
+        match rt_string_split_on_char(b' ', (trim( first))) {
         [ _, _, version ] => version,
-        _ => ""),
+        _ => "",
         },
     Vec::new() => "",
     }
   ;
   let expect_values =
-    crate::list::filter_map
-      (|(name, value)| if name = "expect" { Some value } else { None)
+    rt_list_filter_map
+      (|(name, value)| if name == "expect" { Some( value) } else { None)
       fields
   ;
   if expect_values != Vec::new() { {
     let tokens =
-      expect_values
-      |> crate::list::concat_map((|value|)
-             crate::string::split_on_char(',', value)
-             |> crate::list::concat_map((crate::string::split_on_char(';')))
-             |> crate::list::concat_map((crate::string::split_on_char(' ')))
-             |> crate::list::concat_map((crate::string::split_on_char('\t'))))
-      |> crate::list::map((|token| trim (crate::string::lowercase_ascii(token))))
-      |> crate::list::filter((|token| token != ""))
+      rt_list_filter((|token| token != ""), rt_list_map((|token| trim (rt_string_lowercase_ascii(token))), rt_list_concat_map(|value|
+             rt_list_concat_map((rt_string_split_on_char(b'\t')), rt_list_concat_map((rt_string_split_on_char(b' ')), rt_list_concat_map((rt_string_split_on_char(b';')), rt_string_split_on_char(b',', value)))), expect_values)))
     ;
-    if !(crate::list::mem("100-continue", tokens)) { {
-      if version = "HTTP/1.1" { {
+    if !(rt_list_mem("100-continue".to_string(), tokens)) { {
+      if version == "HTTP/1.1" { {
         let connection =
-          crate::option::value((field "connection")) , ""
-          |> crate::string::lowercase_ascii
-        ;
+          rt_option_value(field( "connection"), rt_string_lowercase_ascii(""));
         let keep_alive =
-          !(crate::string::split_on_char(',', connection)
-            |> crate::list::exists((|part| trim part = "close")))
+          !(rt_list_exists((|part| trim part == "close"), rt_string_split_on_char(b',', connection)))
         ;
-        let method_ =
-          match crate::string::split_on_char('\n', head) {
+        let mut method_ =
+          match rt_string_split_on_char(b'\n', head) {
           [first, _ @ ..] => (
-              match crate::string::split_on_char(' ', (trim first)) {
+              match rt_string_split_on_char(b' ', (trim( first))) {
               [method_, _ @ ..] => method_,
-              Vec::new() => ""),
+              Vec::new() => "",
               },
           Vec::new() => "",
           }
         ;
-        panic! /*RT-TODO raise*/ (Expectation_failed (keep_alive, method_ = "HEAD"))
+        panic! /*RT-TODO raise*/ (Expectation_failed (keep_alive, method_ == "HEAD"))
       }
       } else { expect_unread = true
     };
@@ -690,15 +666,15 @@ pub fn read_request<T0, T1>(password: T0, fd: T1) {
       } else {
       match
         parse_request
-          (let n = crate::string::length(head) ;
+          {let n = rt_string_length(head) ;
            let stripped =
-             if n >= 4 && crate::string::sub(head, (n - 4), 4) = "\r\n\r\n" {
-               crate::string::sub(head, 0, (n - 4))
-             } else { if n >= 2 && crate::string::sub(head, (n - 2), 2) = "\n\n" {
-               crate::string::sub(head, 0, (n - 2))
+             if n >= 4 && rt_string_sub(head, (n - 4), 4) == "\r\n\r\n" {
+               rt_string_sub(head, 0, (n - 4))
+             } else { if n >= 2 && rt_string_sub(head, (n - 2), 2) == "\n\n" {
+               rt_string_sub(head, 0, (n - 2))
              } else { head
            ;
-           stripped  /*RT-TODO concat*/ +  "\r\nx-expect-unread: 1\r\n\r\n")
+           rt_str_concat(stripped, "\r\nx-expect-unread: 1\r\n\r\n".to_string())}
       /*RT-TODO with*/
       Err(_) => false
       Ok(request) => (
@@ -707,84 +683,82 @@ pub fn read_request<T0, T1>(password: T0, fd: T1) {
               , request.path
           /*RT-TODO with*/
           Some((route, _)) =>
-              route_has_payload route.crate::protocol::operation
-              && authorized ?password request
+              route_has_payload( route.operation)
+              && authorized password request
               && unsupported_content_type
-                   { request /*RT-TODO with*/ body = "x" }
+                   { request /*RT-TODO with*/ body == "x" }
                    route:  None
-              && (route.crate::protocol::operation != "experimental.fs.write"
+              && (route.operation != "experimental.fs.write"
                   ||
-                  match header request "content-type_" {
+                  match header( request, "content-type_".to_string()) {
                   Some(content_type) =>
                       let media =
-                        match crate::string::index_opt(content_type, ';') {
-                        Some(i) => trim (crate::string::sub(content_type, 0, i)),
-                        None => trim content_type,
+                        match rt_string_index_opt(content_type, b';') {
+                        Some(i) => trim (rt_string_sub(content_type, 0, i)),
+                        None => trim( content_type),
                         }
                       ;
-                      crate::string::lowercase_ascii(media)
-                      = "application/octet-stream",
-                  None => false),
+                      rt_string_lowercase_ascii(media)
+                      == "application/octet-stream",
+                  None => false,
                   }
           None => false)
     ;
-    if reads_body && version = "HTTP/1.1" { {
+    if reads_body && version == "HTTP/1.1" { {
       let interim = "HTTP/1.1 100 Continue\r\n\r\n" ;
-      let bytes = crate::bytes::of_string(interim) ;
-      let /*RT-TODO rec*/ write_all offset =
-        if offset < crate::bytes::length(bytes) {
-          let n = crate::unix::write(fd, bytes, offset, (crate::bytes::length(bytes) - offset)) ;
+      let bytes = rt_bytes_of_string(interim) ;
+      let mut write_all = |offset|
+        if offset < rt_bytes_length(&bytes) {
+          let n = rt_unix_write(fd, bytes, offset, (rt_bytes_length(&bytes) - offset)) ;
           write_all (offset + n)
       ;
-      /*RT-TODO try*/ write_all 0 /*RT-TODO with*/ _ -> ()
-    }
+      match rt_try(|| { write_all( 0) }) { Ok(__v) => __v, Err(_) => { () } }}
     } else { if !reads_body { expect_unread = true
   };
   let chunked =
-    match field "transfer-encoding" {
+    match field( "transfer-encoding") {
     Some(value) =>
-        let lower = crate::string::lowercase_ascii(value) ;
+        let lower = rt_string_lowercase_ascii(value) ;
         lower:  "chunked"
-        || (crate::string::length(lower) > 8
-            && crate::string::sub(lower, (crate::string::length(lower) - 8), 8) = ",chunked")
-        || (crate::string::length(lower) > 9
-            && crate::string::sub(lower, (crate::string::length(lower) - 9), 9) = ", chunked"),
+        || (rt_string_length(lower) > 8
+            && rt_string_sub(lower, (rt_string_length(lower) - 8), 8) == ",chunked")
+        || (rt_string_length(lower) > 9
+            && rt_string_sub(lower, (rt_string_length(lower) - 9), 9) == ", chunked"),
     None => false,
     }
   ;
   let content_length =
-    match field "content-length" {
-    Some(value) => crate::option::value((int_of_string_opt (trim value))) , 0,
+    match field( "content-length") {
+    Some(value) => rt_option_value(int_of_string_opt (trim( value)), 0),
     None => 0,
     }
   ;
-  let chunked_end raw =
-    let n = crate::string::length(raw) ;
-    let /*RT-TODO rec*/ line_end i =
+  let mut chunked_end = |raw|
+    let n = rt_string_length(raw) ;
+    let mut line_end = |i|
       if i >= n { None
-      } else { if raw.[i] = '\n' { Some(i)
+      } else { if raw.as_bytes()[(i) as usize] == b'\n' { Some(i)
       } else { line_end (i + 1)
     ;
-    let /*RT-TODO rec*/ go pos =
-      match line_end pos {
+    let mut go = |pos|
+      match line_end( pos) {
       None => None,
-      Some(eol) => (
-          let line = trim (crate::string::sub(raw, pos, (eol - pos))) ;
+      Some(eol) => {
+          let line = trim (rt_string_sub(raw, pos, (eol - pos))) ;
           let size_text =
-            match crate::string::index_opt(line, ';') {
-            Some(i) => trim (crate::string::sub(line, 0, i)),
+            match rt_string_index_opt(line, b';') {
+            Some(i) => trim (rt_string_sub(line, 0, i)),
             None => line,
             }
           ;
-          match int_of_string_opt ("0x"  /*RT-TODO concat*/ +  size_text) {
-          None => Some(pos) // malformed: hand to parse_request,
-          Some 0 =>
+          match int_of_string_opt (rt_str_concat("0x".to_string(), size_text)) {
+          None => Some(pos) // malformed: hand to parse_request(Some(0) =>
               // trailers until a blank line
-              let /*RT-TODO rec*/ trailers pos =
-                match line_end pos {
+              let mut trailers = |pos|
+                match line_end( pos) {
                 None => None,
                 Some(eol) =>
-                    if trim (crate::string::sub(raw, pos, (eol - pos))) = "" {
+                    if trim (rt_string_sub(raw, pos, (eol - pos))) == "" {
                       Some(eol + 1)
                     } else { trailers (eol + 1),
                 }
@@ -796,33 +770,33 @@ pub fn read_request<T0, T1>(password: T0, fd: T1) {
               } else {
                 let after = start + size ;
                 let after =
-                  if after + 1 < n && raw.[after] = '\r'
-                     && raw.[after + 1] = '\n'
+                  if after + 1 < n && raw.as_bytes()[(after) as usize] == b'\r'
+                     && raw.as_bytes()[(after + 1) as usize] == b'\n'
                   { after + 2
-                  } else { if after < n && raw.[after] = '\n' { after + 1
+                  } else { if after < n && raw.as_bytes()[(after) as usize] == b'\n' { after + 1
                   } else { after
                 ;
-                go after),
+                go( after)},
           },
       }
     ;
-    go head_len
+    go( head_len)
   ;
-  let /*RT-TODO rec*/ await_body () =
-    let raw = crate::buffer::contents(buf) ;
+  let mut await_body = ||
+    let raw = rt_buffer_contents(&buf) ;
     let complete_end =
-      if chunked { chunked_end raw
-      } else { if crate::string::length(raw) >= head_len + content_length {
+      if chunked { chunked_end( raw)
+      } else { if rt_string_length(raw) >= head_len + content_length {
         Some(head_len + content_length)
       } else { None
     ;
     match complete_end {
     Some(total) =>
-        stash_leftover fd
-          (crate::string::sub(raw, total, (crate::string::length(raw) - total)));
-        crate::string::sub(raw, 0, total),
+        stash_leftover( fd
+          (rt_string_sub(raw, total, (rt_string_length(raw) - total))));
+        rt_string_sub(raw, 0, total),
     None =>
-        if read_more (started + request_timeout_seconds) {
+        if read_more (started + request_timeout_seconds()) {
           await_body ()
         } else { raw // truncated: parse_request reports it,
     }
@@ -831,68 +805,68 @@ pub fn read_request<T0, T1>(password: T0, fd: T1) {
     // Head alone, flagged so parse_request skips the body-length
 // check and keep-alive is forced off. Buffered body bytes are
 // discarded with the connection.
-    stash_leftover fd "";
+    stash_leftover( fd, "".to_string());
     let stripped =
-      let n = crate::string::length(head) ;
-      if n >= 4 && crate::string::sub(head, (n - 4), 4) = "\r\n\r\n" {
-        crate::string::sub(head, 0, (n - 4))
-      } else { if n >= 2 && crate::string::sub(head, (n - 2), 2) = "\n\n" {
-        crate::string::sub(head, 0, (n - 2))
+      let n = rt_string_length(head) ;
+      if n >= 4 && rt_string_sub(head, (n - 4), 4) == "\r\n\r\n" {
+        rt_string_sub(head, 0, (n - 4))
+      } else { if n >= 2 && rt_string_sub(head, (n - 2), 2) == "\n\n" {
+        rt_string_sub(head, 0, (n - 2))
       } else { head
     ;
-    stripped  /*RT-TODO concat*/ +  "\r\nx-expect-unread: 1\r\n\r\n"
+    rt_str_concat(stripped, "\r\nx-expect-unread: 1\r\n\r\n".to_string())
   }
   } else { await_body ()
 }
 
 
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn write_all<T0, T1>(fd: T0, s: T1) {
-  let bytes = crate::bytes::of_string(s) ;
-  let /*RT-TODO rec*/ go offset =
-    if offset < crate::bytes::length(bytes) {
-      let n = crate::unix::write(fd, bytes, offset, (crate::bytes::length(bytes) - offset)) ;
+pub fn write_all(fd: i64, s: RtTodo) -> i64 {
+  let bytes = rt_bytes_of_string(s) ;
+  let mut go = |offset|
+    if offset < rt_bytes_length(&bytes) {
+      let n = rt_unix_write(fd, bytes, offset, (rt_bytes_length(&bytes) - offset)) ;
       go (offset + n)
   ;
-  go 0
+  go( 0)
 
 // Node binds by hostname: localhost and IPv6 literals resolve.
 }
 
 
 }
-pub fn listen<T0, T1>(arg0: T0 /*RT-TODO pattern ?(host = "127.0.0.1")*/, port: T1) {
+pub fn listen(host: Option<String>, port: i64) -> Vec<RtTodo> {
+  let host = rt_option_value(host, "127.0.0.1".to_string());
   let host =
     if
-      crate::string::length(host) >= 2
-      && host.[0] = '['
-      && host.[crate::string::length(host) - 1] = ']'
-    { crate::string::sub(host, 1, (crate::string::length(host) - 2))
+      rt_string_length(host) >= 2
+      && host.as_bytes()[(0) as usize] == b'['
+      && host.as_bytes()[(rt_string_length(host) - 1) as usize] == b']'
+    { rt_string_sub(host, 1, (rt_string_length(host) - 2))
     } else { host
   ;
   let infos =
-    crate::unix::getaddrinfo(host, (string_of_int port))
-      [ crate::unix::a_i__s_o_c_k_t_y_p_e(crate)::unix::s_o_c_k__s_t_r_e_a_m ]
+    rt_unix_getaddrinfo(host, (string_of_int( port)))
+      [ rt_unix_a_i__s_o_c_k_t_y_p_e(crate::unix::s_o_c_k__s_t_r_e_a_m ]
   ;
   match infos {
-  Vec::new() => panic! ("cannot resolve host: "  /*RT-TODO concat*/ +  host),
+  Vec::new() => panic!("{}", rt_str_concat("cannot resolve host: ".to_string(), host)),
   [info, _ @ ..] =>
-      let fd = crate::unix::socket(info.crate)::unix::ai_family crate::unix::s_o_c_k__s_t_r_e_a_m(0) ;
-      crate::unix::set_close_on_exec(fd);
-      crate::unix::setsockopt(fd, crate)::unix::s_o__r_e_u_s_e_a_d_d_r true;
-      (/*RT-TODO try*/
-         crate::unix::setsockopt(fd, crate)::unix::i_p_v6__o_n_l_y false
-       /*RT-TODO with*/ _ -> ());
-      crate::unix::bind(fd, info.crate)::unix::ai_addr;
-      crate::unix::listen(fd, 128);
+      let fd = rt_unix_socket(info.ai_family rt_unix_s_o_c_k__s_t_r_e_a_m(0) ;
+      rt_unix_set_close_on_exec(fd);
+      rt_unix_setsockopt(fd, crate::unix::s_o__r_e_u_s_e_a_d_d_r true;
+      match rt_try(|| { rt_unix_setsockopt(fd, crate::unix::i_p_v6__o_n_l_y false }) { Ok(__v) => __v, Err(_) => { ());
+      rt_unix_bind(fd, info.ai_addr;
+      rt_unix_listen(fd, 128);
       fd,
 }}
 
 
 }
-pub fn port_of_socket<T0>(fd: T0) {
-  match crate::unix::getsockname(fd) {
-  crate::unix::a_d_d_r__i_n_e_t((_, port)) => port,
+}} // RT-TODO: close unclosed brace(s) before next item
+pub fn port_of_socket(fd: i64) -> RtTodo {
+  match rt_unix_getsockname(fd) {
+  rt_unix_a_d_d_r__i_n_e_t((_, port)) => port,
   _ => 0
 
 // WebSocket upgrade hook (machine link): returns true when it took
@@ -901,36 +875,31 @@ pub fn port_of_socket<T0>(fd: T0) {
 }}
 
 
-pub fn upgrade_hook<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (request -> Unix.file_descr -> bool)*/, ref_: T2) {
-  (|_, _| false)
-
-// One thread per connection; keep-alive loops until the client
-// closes or asks to close. Parse failures are Node's bare 400,
-// oversized headers its bare 431.
-}
+pub static UPGRADE_HOOK: std::sync::Mutex<Option<Box<dyn Fn(Request, i64) -> bool + Drop>>> = std::sync::Mutex::new(None);
+pub fn upgrade_hook() -> Option<Box<dyn Fn(Request, i64) -> bool + Drop>> { panic!("RT-STUB: fn-ref global upgrade_hook() getter, call-site rewrite pending") }
 
 
-pub fn peer_is_loopback<T0>(client: T0) {
-  /*RT-TODO try*/
-    match crate::unix::getpeername(client) {
-    crate::unix::a_d_d_r__i_n_e_t((addr, _)) =>
-        let text = crate::unix::string_of_inet_addr(addr) ;
-        text:  "::1" || text = "::ffff:127.0.0.1"
-        || (crate::string::length(text) >= 4
-            && crate::string::sub(text, 0, 4) = "127.")
-        || (crate::string::length(text) >= 12
-            && crate::string::sub(text, 0, 12) = "::ffff:127."),
-    crate::unix::a_d_d_r__u_n_i_x(_) => true,
+pub fn peer_is_loopback(client: RtTodo) -> bool {
+  
+    match rt_unix_getpeername(client) {
+    rt_unix_a_d_d_r__i_n_e_t((addr, _)) =>
+        let text = rt_unix_string_of_inet_addr(addr) ;
+        text:  "::1" || text == "::ffff:127.0.0.1"
+        || (rt_string_length(text) >= 4
+            && rt_string_sub(text, 0, 4) == "127.")
+        || (rt_string_length(text) >= 12
+            && rt_string_sub(text, 0, 12) == "::ffff:127."),
+    rt_unix_a_d_d_r__u_n_i_x(_) => true,
     }
-  /*RT-TODO with*/ _ -> false
+  /*RT-TODO with*/ _ => false
 }
 
 
-pub fn mark_loopback<T1>(request: crate::http_server::Request, client: T1) {
-  if peer_is_loopback client {
+pub fn mark_loopback(request: crate::http_server::Request, client: RtTodo) -> Vec<RtTodo> {
+  if peer_is_loopback( client, {
     { request /*RT-TODO with*/
-      headers:  ("x-ococ-remote-loopback", "1") /*RT-TODO cons*/ :: request.headers }
-  } else { request
+      rt_cons(headers:  ("x-ococ-remote-loopback".to_string(), "1".to_string()), request.headers) }
+  }) else { request
 }
 
 }

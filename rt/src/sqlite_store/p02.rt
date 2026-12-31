@@ -1,699 +1,415 @@
-// Ported from lib/sqlite_store.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
 
-pub const schema_sql: &str = r#"
-CREATE TABLE IF NOT EXISTS `account_state` (
-          `id` integer PRIMARY KEY,
-          `active_account_id` text,
-          `active_org_id` text,
-          CONSTRAINT `fk_account_state_active_account_id_account_id_fk` FOREIGN KEY (`active_account_id`) REFERENCES `account`(`id`) ON DELETE SET NULL
-        );
-CREATE TABLE IF NOT EXISTS `account` (
-          `id` text PRIMARY KEY,
-          `email` text NOT NULL,
-          `url` text NOT NULL,
-          `access_token` text NOT NULL,
-          `refresh_token` text NOT NULL,
-          `token_expiry` integer,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `control_account` (
-          `email` text NOT NULL,
-          `url` text NOT NULL,
-          `access_token` text NOT NULL,
-          `refresh_token` text NOT NULL,
-          `token_expiry` integer,
-          `active` integer NOT NULL,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          CONSTRAINT `control_account_pk` PRIMARY KEY(`email`, `url`)
-        );
-CREATE TABLE IF NOT EXISTS `artifact` (
-          `id` text PRIMARY KEY,
-          `project_id` text NOT NULL,
-          `session_id` text,
-          `directory` text NOT NULL,
-          `provider` text NOT NULL,
-          `title` text NOT NULL,
-          `entry` text NOT NULL,
-          `url` text NOT NULL,
-          `visibility` text,
-          `destination` text,
-          `manifest` text DEFAULT '{"spa":false,"bindings":[],"crons":[]}' NOT NULL,
-          `receipt` text,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `automation` (
-          `id` text PRIMARY KEY,
-          `project_id` text NOT NULL,
-          `session_id` text,
-          `directory` text NOT NULL,
-          `name` text NOT NULL,
-          `trigger` text NOT NULL,
-          `tz` text NOT NULL,
-          `action` text NOT NULL,
-          `status` text DEFAULT 'active' NOT NULL,
-          `next_due_at` integer,
-          `expires_at` integer,
-          `run_count` integer DEFAULT 0 NOT NULL,
-          `failures` integer DEFAULT 0 NOT NULL,
-          `last_run_at` integer,
-          `last_message_id` text,
-          `last_outcome` text,
-          `last_output` text,
-          `timeout` text,
-          `retry_at` integer,
-          `state` text,
-          `event_position` text,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `blob_v2` (
-          `id` text PRIMARY KEY,
-          `session_id` text,
-          `hash` text NOT NULL,
-          `mime` text NOT NULL,
-          `bytes` integer NOT NULL,
-          `name` text,
-          `width` integer,
-          `height` integer,
-          `duration_ms` integer,
-          `metadata` text,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `codemode_repl_blob_ref` (
-          `session_id` text NOT NULL,
-          `hash` text NOT NULL,
-          CONSTRAINT `codemode_repl_blob_ref_pk` PRIMARY KEY(`session_id`, `hash`),
-          CONSTRAINT `fk_codemode_repl_blob_ref_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `codemode_repl_blob` (
-          `hash` text PRIMARY KEY,
-          `bytes` integer NOT NULL,
-          `data` blob NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `codemode_repl_session` (
-          `session_id` text PRIMARY KEY,
-          `visible_seq` integer NOT NULL,
-          `root_blob` blob NOT NULL,
-          `bytes` integer NOT NULL,
-          `metadata` text,
-          `time_updated` integer NOT NULL,
-          CONSTRAINT `fk_codemode_repl_session_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `credential` (
-          `id` text PRIMARY KEY,
-          `integration_id` text,
-          `label` text NOT NULL,
-          `value` text NOT NULL,
-          `connector_id` text,
-          `method_id` text,
-          `active` integer,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `env_secret` (
-          `id` text PRIMARY KEY,
-          `name` text NOT NULL,
-          `scope` text NOT NULL,
-          `scope_key` text NOT NULL,
-          `project_id` text,
-          `value` text NOT NULL,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          CONSTRAINT `fk_env_secret_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `event_sequence` (
-          `aggregate_id` text PRIMARY KEY,
-          `seq` integer NOT NULL,
-          `owner_id` text
-        );
-CREATE TABLE IF NOT EXISTS `event` (
-          `id` text PRIMARY KEY,
-          `aggregate_id` text NOT NULL,
-          `seq` integer NOT NULL,
-          `created` integer DEFAULT 0 NOT NULL,
-          `type` text NOT NULL,
-          `data` text NOT NULL,
-          CONSTRAINT `fk_event_aggregate_id_event_sequence_aggregate_id_fk` FOREIGN KEY (`aggregate_id`) REFERENCES `event_sequence`(`aggregate_id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `job` (
-          `notification_id` text PRIMARY KEY,
-          `id` text NOT NULL,
-          `session_id` text NOT NULL,
-          `child_session_id` text,
-          `kind` text NOT NULL,
-          `title` text,
-          `status` text NOT NULL,
-          `output` text,
-          `error` text,
-          `recovery` text NOT NULL,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `kv` (
-          `key` text PRIMARY KEY,
-          `value` text NOT NULL,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `machine` (
-          `id` text PRIMARY KEY,
-          `key` text,
-          `time_created` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `permission` (
-          `id` text PRIMARY KEY,
-          `project_id` text NOT NULL,
-          `action` text NOT NULL,
-          `resource` text NOT NULL,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          CONSTRAINT `fk_permission_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `project_directory` (
-          `project_id` text NOT NULL,
-          `directory` text NOT NULL,
-          `type` text,
-          `strategy` text,
-          `time_created` integer NOT NULL,
-          CONSTRAINT `project_directory_pk` PRIMARY KEY(`project_id`, `directory`),
-          CONSTRAINT `fk_project_directory_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `project` (
-          `id` text PRIMARY KEY,
-          `worktree` text NOT NULL,
-          `vcs` text,
-          `name` text,
-          `icon_url` text,
-          `icon_url_override` text,
-          `icon_color` text,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          `time_initialized` integer,
-          `time_active` integer DEFAULT 0 NOT NULL,
-          `time_archived` integer,
-          `sandboxes` text NOT NULL,
-          `commands` text
-        );
-CREATE TABLE IF NOT EXISTS `blob_ref_v2` (
-          `session_id` text NOT NULL,
-          `message_id` text NOT NULL,
-          `blob_id` text NOT NULL,
-          `seq` integer NOT NULL,
-          CONSTRAINT `blob_ref_v2_pk` PRIMARY KEY(`session_id`, `message_id`, `blob_id`),
-          CONSTRAINT `fk_blob_ref_v2_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,
-          CONSTRAINT `fk_blob_ref_v2_blob_id_blob_v2_id_fk` FOREIGN KEY (`blob_id`) REFERENCES `blob_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `instruction_blob` (
-          `hash` text PRIMARY KEY,
-          `value` text
-        );
-CREATE TABLE IF NOT EXISTS `instruction_entry` (
-          `session_id` text NOT NULL,
-          `key` text NOT NULL,
-          `value` text,
-          `removed` integer DEFAULT false NOT NULL,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          CONSTRAINT `instruction_entry_pk` PRIMARY KEY(`session_id`, `key`),
-          CONSTRAINT `fk_instruction_entry_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `instruction_state` (
-          `session_id` text PRIMARY KEY,
-          `epoch_start` integer NOT NULL,
-          `through_seq` integer NOT NULL,
-          `initial_values` text NOT NULL,
-          `current_values` text NOT NULL,
-          CONSTRAINT `fk_instruction_state_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `blob_ref` (
-          `session_id` text NOT NULL,
-          `message_id` text NOT NULL,
-          `hash` text NOT NULL,
-          `seq` integer NOT NULL,
-          CONSTRAINT `blob_ref_pk` PRIMARY KEY(`session_id`, `message_id`, `hash`),
-          CONSTRAINT `fk_blob_ref_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,
-          CONSTRAINT `fk_blob_ref_hash_blob_hash_fk` FOREIGN KEY (`hash`) REFERENCES `blob`(`hash`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `blob` (
-          `hash` text PRIMARY KEY,
-          `mime` text NOT NULL,
-          `bytes` integer NOT NULL,
-          `width` integer,
-          `height` integer,
-          `data` blob NOT NULL,
-          `time_created` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `session_asset` (
-          `id` text PRIMARY KEY,
-          `session_id` text NOT NULL,
-          `message_id` text NOT NULL,
-          `seq` integer NOT NULL,
-          `position` integer NOT NULL,
-          `call_id` text,
-          `source` text NOT NULL,
-          `type` text NOT NULL,
-          `mime` text NOT NULL,
-          `name` text,
-          `key` text NOT NULL,
-          `blob_id` text,
-          `path` text,
-          `environment_id` text,
-          `bytes` integer,
-          `width` integer,
-          `height` integer,
-          `duration_ms` integer,
-          `text` text,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          CONSTRAINT `fk_session_asset_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,
-          CONSTRAINT `fk_session_asset_blob_id_blob_v2_id_fk` FOREIGN KEY (`blob_id`) REFERENCES `blob_v2`(`id`) ON DELETE SET NULL
-        );
-CREATE TABLE IF NOT EXISTS `session_inbox` (
-          `id` text PRIMARY KEY,
-          `session_id` text NOT NULL,
-          `type` text NOT NULL,
-          `payload` text NOT NULL,
-          `delivery` text NOT NULL,
-          `wake_on_restart` integer DEFAULT false NOT NULL,
-          `enqueued_seq` integer NOT NULL,
-          `time_created` integer NOT NULL,
-          CONSTRAINT `fk_session_inbox_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `session_message` (
-          `id` text PRIMARY KEY,
-          `session_id` text NOT NULL,
-          `type` text NOT NULL,
-          `seq` integer NOT NULL,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          `data` text NOT NULL,
-          CONSTRAINT `fk_session_message_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `session_part` (
-          `message_id` text NOT NULL,
-          `session_id` text NOT NULL,
-          `ordinal` integer NOT NULL,
-          `type` text NOT NULL,
-          `call_id` text,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          `data` text NOT NULL,
-          CONSTRAINT `session_part_pk` PRIMARY KEY(`message_id`, `ordinal`),
-          CONSTRAINT `fk_session_part_message_id_session_message_id_fk` FOREIGN KEY (`message_id`) REFERENCES `session_message`(`id`) ON DELETE CASCADE,
-          CONSTRAINT `fk_session_part_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `session_v2` (
-          `id` text PRIMARY KEY,
-          `project_id` text NOT NULL,
-          `workspace_id` text,
-          `parent_id` text,
-          `fork_session_id` text,
-          `fork_boundary` text,
-          `slug` text NOT NULL,
-          `directory` text NOT NULL,
-          `path` text,
-          `title` text,
-          `version` text NOT NULL,
-          `share_url` text,
-          `summary_additions` integer,
-          `summary_deletions` integer,
-          `summary_files` integer,
-          `summary_diffs` text,
-          `metadata` text,
-          `cost` real DEFAULT 0 NOT NULL,
-          `tokens_input` integer DEFAULT 0 NOT NULL,
-          `tokens_output` integer DEFAULT 0 NOT NULL,
-          `tokens_reasoning` integer DEFAULT 0 NOT NULL,
-          `tokens_cache_read` integer DEFAULT 0 NOT NULL,
-          `tokens_cache_write` integer DEFAULT 0 NOT NULL,
-          `revert` text,
-          `permission` text,
-          `agent` text,
-          `model` text,
-          `time_created` integer NOT NULL,
-          `time_updated` integer NOT NULL,
-          `time_busy` integer,
-          `time_idle` integer,
-          `time_viewed` integer,
-          `idle_outcome` text,
-          `time_compacting` integer,
-          `time_archived` integer,
-          `time_suspended` integer,
-          `resume_attempts` integer DEFAULT 0 NOT NULL,
-          CONSTRAINT `fk_session_v2_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
-        );
-CREATE TABLE IF NOT EXISTS `space` (
-          `space` text NOT NULL,
-          `key` text NOT NULL,
-          `value` text,
-          `revision` integer NOT NULL,
-          CONSTRAINT `space_pk` PRIMARY KEY(`space`, `key`)
-        );
-CREATE TABLE IF NOT EXISTS `workspace` (
-          `id` text PRIMARY KEY,
-          `provider` text NOT NULL,
-          `binding` text,
-          `created_at` integer NOT NULL,
-          `last_used_at` integer NOT NULL
-        );
-CREATE TABLE IF NOT EXISTS `worktree` (
-          `project_id` text NOT NULL,
-          `directory` text NOT NULL,
-          `strategy` text,
-          `time_created` integer NOT NULL,
-          CONSTRAINT `worktree_pk` PRIMARY KEY(`project_id`, `directory`),
-          CONSTRAINT `fk_worktree_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
-        );
-CREATE INDEX IF NOT EXISTS `artifact_project_idx` ON `artifact` (`project_id`,`time_updated`);
-CREATE INDEX IF NOT EXISTS `artifact_session_idx` ON `artifact` (`session_id`);
-CREATE INDEX IF NOT EXISTS `automation_project_idx` ON `automation` (`project_id`);
-CREATE INDEX IF NOT EXISTS `automation_session_idx` ON `automation` (`session_id`);
-CREATE INDEX IF NOT EXISTS `automation_active_idx` ON `automation` (`next_due_at`) WHERE "automation"."status" = 'active';
-CREATE INDEX IF NOT EXISTS `blob_v2_hash_idx` ON `blob_v2` (`hash`);
-CREATE INDEX IF NOT EXISTS `blob_v2_session_hash_idx` ON `blob_v2` (`session_id`,`hash`);
-CREATE INDEX IF NOT EXISTS `blob_v2_session_idx` ON `blob_v2` (`session_id`,`time_created`) WHERE "blob_v2"."session_id" is not null;
-CREATE INDEX IF NOT EXISTS `codemode_repl_blob_ref_hash_idx` ON `codemode_repl_blob_ref` (`hash`);
-CREATE UNIQUE INDEX IF NOT EXISTS `env_secret_scope_key_name_idx` ON `env_secret` (`scope_key`,`name`);
-CREATE UNIQUE INDEX IF NOT EXISTS `event_aggregate_seq_idx` ON `event` (`aggregate_id`,`seq`);
-CREATE INDEX IF NOT EXISTS `event_aggregate_type_seq_idx` ON `event` (`aggregate_id`,`type`,`seq`);
-CREATE INDEX IF NOT EXISTS `job_session_idx` ON `job` (`session_id`);
-CREATE INDEX IF NOT EXISTS `job_child_session_idx` ON `job` (`child_session_id`);
-CREATE INDEX IF NOT EXISTS `job_id_idx` ON `job` (`id`);
-CREATE UNIQUE INDEX IF NOT EXISTS `machine_key_idx` ON `machine` (`key`);
-CREATE UNIQUE INDEX IF NOT EXISTS `permission_project_action_resource_idx` ON `permission` (`project_id`,`action`,`resource`);
-CREATE INDEX IF NOT EXISTS `blob_ref_v2_blob_idx` ON `blob_ref_v2` (`blob_id`);
-CREATE INDEX IF NOT EXISTS `blob_ref_v2_session_seq_idx` ON `blob_ref_v2` (`session_id`,`seq`);
-CREATE INDEX IF NOT EXISTS `blob_ref_hash_idx` ON `blob_ref` (`hash`);
-CREATE INDEX IF NOT EXISTS `blob_ref_session_seq_idx` ON `blob_ref` (`session_id`,`seq`);
-CREATE INDEX IF NOT EXISTS `session_asset_session_seq_idx` ON `session_asset` (`session_id`,`seq`,`position`);
-CREATE INDEX IF NOT EXISTS `session_asset_session_key_idx` ON `session_asset` (`session_id`,`key`);
-CREATE INDEX IF NOT EXISTS `session_asset_blob_idx` ON `session_asset` (`blob_id`);
-CREATE INDEX IF NOT EXISTS `session_inbox_session_delivery_seq_idx` ON `session_inbox` (`session_id`,`delivery`,`enqueued_seq`);
-CREATE UNIQUE INDEX IF NOT EXISTS `session_inbox_session_enqueued_seq_idx` ON `session_inbox` (`session_id`,`enqueued_seq`);
-CREATE UNIQUE INDEX IF NOT EXISTS `session_message_session_seq_idx` ON `session_message` (`session_id`,`seq`);
-CREATE INDEX IF NOT EXISTS `session_message_session_type_seq_idx` ON `session_message` (`session_id`,`type`,`seq`);
-CREATE INDEX IF NOT EXISTS `session_message_session_time_created_id_idx` ON `session_message` (`session_id`,`time_created`,`id`);
-CREATE INDEX IF NOT EXISTS `session_message_time_created_idx` ON `session_message` (`time_created`);
-CREATE INDEX IF NOT EXISTS `session_part_session_message_idx` ON `session_part` (`session_id`,`message_id`,`ordinal`);
-CREATE INDEX IF NOT EXISTS `session_v2_project_idx` ON `session_v2` (`project_id`);
-CREATE INDEX IF NOT EXISTS `session_v2_workspace_idx` ON `session_v2` (`workspace_id`);
-CREATE INDEX IF NOT EXISTS `session_v2_parent_time_updated_idx` ON `session_v2` (`parent_id`,`time_updated`);
-CREATE INDEX IF NOT EXISTS `session_v2_time_suspended_idx` ON `session_v2` (`time_suspended`) WHERE "session_v2"."time_suspended" is not null;
-CREATE INDEX IF NOT EXISTS `space_revision_idx` ON `space` (`space`,`revision`);
-CREATE INDEX IF NOT EXISTS `space_live_idx` ON `space` (`space`,`revision`) WHERE "space"."value" is not null;
-CREATE INDEX IF NOT EXISTS `space_tombstone_idx` ON `space` (`space`,`revision`,`value`) WHERE "space"."value" is null;
-"#;
-
-// database.ts pragmas, in the original order.
-// page cache: 64 MB in the original; the sqlite3 child is part of
-//   the session budget on a --mem tier (Gc_policy.tier) 
-pub fn cache_size_pragma() -> String {
-    format!("PRAGMA cache_size = -{};\n",
-      crate::gc_policy::by_tier(/*full*/ 64000, /*t128*/ 8000, /*t64*/ 2000, /*t32*/ 512, /*t16*/ 256, ()))
+/* session/store.ts claim/release/listSuspended: time_suspended is
+   the durable execution claim. Set when execution starts (the
+   null guard makes re-claiming a no-op), released by terminal
+   settlement; a claim surviving to the next boot marks a turn
+   whose process died or shut down mid-turn. Claim bookkeeping
+   never counts as user activity: time_updated is pinned. */
+pub fn claim_session(mut store: SqliteStore, mut session_id: String) -> Result<(), Error> {
+    exec(store, format!(
+        "UPDATE session_v2 SET time_suspended = {}, time_updated = time_updated WHERE id = {} AND time_suspended IS NULL;",
+        now_ms(), sql_text(session_id)))?;
+    Ok(())
 }
 
-pub fn bootstrap_sql() -> String {
-    ".bail on\n.mode list\n.headers off\n".to_string()
-  + "PRAGMA journal_mode = WAL;\n"
-  + "PRAGMA synchronous = NORMAL;\n"
-  + "PRAGMA busy_timeout = 5000;\n"
-  + &cache_size_pragma()
-  + "PRAGMA foreign_keys = ON;\n" + schema_sql
+pub fn release_session_claim(mut store: SqliteStore, mut session_id: String) -> Result<(), Error> {
+    exec(store, format!(
+        "UPDATE session_v2 SET time_suspended = NULL, resume_attempts = 0, time_updated = time_updated WHERE id = {};",
+        sql_text(session_id)))?;
+    Ok(())
 }
 
-pub fn mkdir_p(dir: &str) { // RT-TODO: signature types for mkdir_p
-      fn go(path: &str) {
-        if path == "" || path == "." || rt_sys_file_exists(path) { ()
-        } else {
-          go(rt_filename_dirname(path));
-          match rt_try(|| { rt_unix_mkdir(path, 0o755) }) { Unix_Unix_error(Unix_EEXIST, _, _) => { () } }
+/* session.view acknowledgement: advance time_viewed to the
+   observed idle watermark, never regressing it and never
+   touching time_updated (viewing is not activity). Row-only
+   update: the caller may hold a metadata copy without history,
+   so this must not go through save_session. */
+pub fn mark_session_viewed(mut store: SqliteStore, mut session_id: String, mut viewed: i64) -> Result<(), Error> {
+    exec(store, format!(
+        "UPDATE session_v2 SET time_viewed = CASE WHEN time_viewed IS NULL OR time_viewed < {} THEN {} ELSE time_viewed END, time_updated = time_updated WHERE id = {};",
+        viewed, viewed, sql_text(session_id)))?;
+    Ok(())
+}
+
+pub fn session_claimed(mut store: SqliteStore, mut session_id: String) -> Result<bool, Error> {
+    let row = query_one(store, vec!["1".to_string()],
+        format!("FROM session_v2 WHERE id = {} AND time_suspended IS NOT NULL LIMIT 1", sql_text(session_id)))?;
+    Ok(row.is_some())
+}
+
+pub fn list_suspended_sessions(mut store: SqliteStore) -> Result<Vec<String>, Error> {
+    let rows = query(store, vec!["id".to_string()],
+        "FROM session_v2 WHERE time_suspended IS NOT NULL".to_string())?;
+    Ok(rows.into_iter().filter_map(|row| match row.as_slice() {
+        [Some(id)] => Some(id.clone()),
+        _ => None,
+    }).collect::<Vec<_>>())
+}
+
+pub fn count_session_resume(mut store: SqliteStore, mut session_id: String) -> Result<Option<i64>, Error> {
+    exec(store.clone(), format!(
+        "UPDATE session_v2 SET resume_attempts = resume_attempts + 1, time_updated = time_updated WHERE id = {};",
+        sql_text(session_id.clone())))?;
+    let row = query_one(store, vec!["resume_attempts".to_string()],
+        format!("FROM session_v2 WHERE id = {} LIMIT 1", sql_text(session_id)))?;
+    Ok(match row {
+        Some(row) => match row.as_slice() {
+            [Some(attempts)] => attempts.parse::<i64>().ok(),
+            _ => None,
+        },
+        None => None,
+    })
+}
+
+/* instruction-entry.ts: per-session instructions state rows
+   (key -> stored value JSON text, removed flag). The codemode
+   catalog delta reads/writes its core/codemode row here so a
+   resumed session diffs against what the model was shown. */
+pub fn instruction_entries(mut store: SqliteStore, mut session_id: String) -> Result<Vec<(String, crate::json::Json)>, Error> {
+    let rows = query(store, vec!["key".to_string(), "value".to_string(), "removed".to_string()],
+        format!("FROM instruction_entry WHERE session_id = {}", sql_text(session_id)))?;
+    Ok(rows.into_iter().filter_map(|row| match row.as_slice() {
+        [Some(key), Some(value), Some(removed)] => {
+            if *removed == "1".to_string() || *value == "".to_string() {
+                None
+            } else {
+                match crate::json::parse(value.clone()) {
+                    Ok(json) => Some((key.clone(), json)),
+                    Err(_) => None,
+                }
+            }
         }
-      }
-      go(dir)
+        _ => None,
+    }).collect::<Vec<_>>())
 }
 
-// database.ts restrictToOwner: create missing file 0600, chmod the
-//   database and any existing -wal/-shm sidecars to 0600 (non-Windows). 
-pub fn restrict_to_owner(path: &str) { // RT-TODO: signature types for restrict_to_owner
-      if path != ":memory:" {
-        mkdir_p(rt_filename_dirname(path));
-        if !(rt_sys_file_exists(path)) {
-          let fd = rt_unix_openfile(path, vec![ Unix_O_CLOEXEC, Unix_O_CREAT, Unix_O_WRONLY ], 0o600);
-          rt_unix_close(fd);
+pub fn instruction_entry_put(mut store: SqliteStore, mut session_id: String, mut key: String, mut value: Option<crate::json::Json>) -> Result<(), Error> {
+    let now = now_ms();
+    let (value_sql, removed) = match value {
+        Some(json) => (sql_text(crate::json::to_string(json)), "0"),
+        None => ("NULL".to_string(), "1"),
+    };
+    exec(store, format!(
+        "INSERT INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) VALUES ({}, {}, {}, {}, {}, {}) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, removed = excluded.removed, time_updated = excluded.time_updated;",
+        sql_text(session_id), sql_text(key), value_sql, removed, now, now))?;
+    Ok(())
+}
+
+/* experimental.media_blob write side (session/blob.ts): when on,
+   message writes externalize inline media into <blob_dir>/<hash>
+   and link blob_ref_v2 rows; off keeps media inline. */
+pub fn set_media_blob(mut store: SqliteStore, mut enabled: bool, mut blob_dir: Option<String>) {
+    let mut inner = store.inner.lock();
+    inner.media_blob = enabled;
+    inner.blob_dir = blob_dir;
+}
+
+pub fn blob_dir_of(mut store: SqliteStore) -> String {
+    let (blob_dir, path) = {
+        let inner = store.inner.lock();
+        (inner.blob_dir.clone(), inner.path.clone())
+    };
+    match blob_dir {
+        Some(dir) => dir,
+        None => {
+            if path == ":memory:".to_string() {
+                format!("{}/opencode-blobs", std::env::temp_dir().to_string_lossy())
+            } else {
+                let parent = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or("".to_string());
+                format!("{}/blobs", parent)
+            }
         }
-        // The database holds credentials: a chmod failure on an
-        // existing file must surface, not leave it group/world
-        // readable in silence. Missing -wal/-shm sidecars are the
-        // only tolerated absence (ENOENT race included).
-        rt_list_iter((|file|
-            if rt_sys_file_exists(file) {
-              match rt_try(|| { rt_unix_chmod(file, 0o600) }) {
-              crate::unix::Unix::Unix_error(crate::unix::Unix::ENOENT, _, _) => { () }
-              }
-            }),
-          vec![ path, path.to_string() + "-wal", path.to_string() + "-shm" ]);
-      }
+    }
 }
 
-pub fn connect(store: &mut SqliteStore) { // RT-TODO: signature types for connect
-      spawn(store);
-      // Schema bootstrap only on the first connect: a respawn after
-//     an SQL error must not resurrect dropped/corrupt tables and
-//     turn the failure into an empty result (par90d). 
-      let script =
-        if store.schema && !store.bootstrapped { bootstrap_sql()
-        } else {
-          // Pragmas only: migrations own the schema on an existing
-//         database, and pre-creating subset tables would collide
-//         with their CREATE TABLE statements. 
-          ".bail on\n.mode list\n.headers off\n"
-          + /*^*/ "PRAGMA journal_mode = WAL;\n"
-          + /*^*/ "PRAGMA synchronous = NORMAL;\n"
-          + /*^*/ "PRAGMA busy_timeout = 5000;\n"
-          + /*^*/ cache_size_pragma()
-          + /*^*/ "PRAGMA foreign_keys = ON;\n"
-        } /*close-if*/
-    ;
-      match run_script(store, script) {
-      Ok(_) => { 
-          store.bootstrapped = true;
-          restrict_to_owner(store.path);
-          Ok()
-      } /*close-arm*/
-      Err(error) => { 
-          mark_dead(store);
-          Err(error)
-      } /*close-arm*/
-      } /*close-match*/
+pub fn externalize_for_store(mut store: SqliteStore, mut message: crate::message::Message) -> Result<(crate::message::Message, Vec<crate::session_blob::Blob>), Error> {
+    let enabled = store.inner.lock().media_blob;
+    match crate::session_blob::externalize(enabled, blob_dir_of(store), message) {
+        Ok(pair) => Ok(pair),
+        Err(message) => Err(Error::Sqlite_error(message)),
+    }
 }
 
-pub fn open_store(sqlite3: Option<RtTodo> /* RT-TODO: default "sqlite3" */, schema: Option<RtTodo> /* RT-TODO: default true */, path: &str) { // RT-TODO: signature types for open_store
-      (match rt_try(|| { rt_sys_set_signal(rt_sys_sigpipe, rt_sys_signal_ignore) }) { Invalid_argument(_) => { () } });
-      restrict_to_owner(path);
-      let store =
-        SqliteStore {
-          path: path, sqlite3: sqlite3, schema: schema, pid: None, stdin_fd: None, stdout_fd: None, counter: 0, media_blob: false, blob_dir: None, in_transaction: false, bootstrapped: false, mutex: rt_mutex_create(()), saved_messages: rt_hashtbl_create(16), fork_sources: rt_hashtbl_create(16),
+/* SQL linking [stored] message's refs: own blob_v2 row per hash
+   (reused when already referenced by this session), blob_ref_v2
+   upsert with seq. Bytes were staged before the transaction. */
+pub fn blob_refs_sql(mut store: SqliteStore, mut session_id: String, mut seq: i64, mut stored: crate::message::Message, mut blobs: Vec<crate::session_blob::Blob>) -> String {
+    let now = now_ms();
+    let refs: Vec<(String, String, Option<String>)> = crate::session_blob::refs_of(stored.clone());
+    let message_id: String = crate::message::id(stored);
+    let mut statements: Vec<String> = vec![];
+    for (hash, mime, name) in refs {
+        let size = match blobs.iter().find(|blob| blob.hash == hash) {
+            Some(blob) => blob.bytes.len() as i64,
+            None => {
+                let path = format!("{}/{}", blob_dir_of(store.clone()), hash);
+                std::fs::metadata(&path).map(|meta| meta.len() as i64).unwrap_or(0)
+            }
         };
-      match connect(store) { Ok(_) => { Ok(store) }, Err(e) => { Err(e) } }
+        let id = format!("blob_{}", crate::message::identifier::descending());
+        statements.push(format!(
+            "INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, name, width, height, duration_ms, metadata, time_created, time_updated) SELECT {} WHERE NOT EXISTS (SELECT 1 FROM blob_v2 b JOIN blob_ref_v2 r ON r.blob_id = b.id WHERE b.session_id = {} AND b.hash = {});",
+            vec![sql_text(id), sql_text(session_id.clone()), sql_text(hash.clone()), sql_text(mime), sql_int(size), sql_text_opt(name), "NULL".to_string(), "NULL".to_string(), "NULL".to_string(), "NULL".to_string(), sql_int64(now), sql_int64(now)].join(", "),
+            sql_text(session_id.clone()), sql_text(hash.clone())));
+        statements.push(format!(
+            "INSERT INTO blob_ref_v2 (session_id, message_id, blob_id, seq) SELECT {}, {}, b.id, {} FROM blob_v2 b WHERE b.session_id = {} AND b.hash = {} AND EXISTS (SELECT 1 FROM blob_ref_v2 r WHERE r.blob_id = b.id) ORDER BY b.time_created ASC LIMIT 1 ON CONFLICT(session_id, message_id, blob_id) DO UPDATE SET seq = excluded.seq;",
+            sql_text(session_id.clone()), sql_text(message_id.clone()), sql_int(seq), sql_text(session_id.clone()), sql_text(hash.clone())));
+        /* first link for a just-inserted row */
+        statements.push(format!(
+            "INSERT INTO blob_ref_v2 (session_id, message_id, blob_id, seq) SELECT {}, {}, b.id, {} FROM blob_v2 b WHERE b.session_id = {} AND b.hash = {} AND NOT EXISTS (SELECT 1 FROM blob_ref_v2 r WHERE r.session_id = {} AND r.message_id = {} AND r.blob_id = b.id) ORDER BY b.time_created DESC LIMIT 1 ON CONFLICT(session_id, message_id, blob_id) DO UPDATE SET seq = excluded.seq;",
+            sql_text(session_id.clone()), sql_text(message_id.clone()), sql_int(seq), sql_text(session_id.clone()), sql_text(hash.clone()), sql_text(session_id.clone()), sql_text(message_id.clone())));
+    }
+    statements.join("\n")
 }
 
-// Platform.Paths.db already applies OPENCODE_DB / XDG rules.
-pub fn open_default(sqlite3: RtTodo) { // RT-TODO: signature types for open_default
-      open_store(sqlite3, crate::platform::paths::current().db)
+/* Release refs matching [where] (session/message scope), then blob
+   rows no ref names; files go after commit via release_blob_files. */
+pub fn release_refs_sql(mut where_clause: String) -> String {
+    format!("CREATE TEMP TABLE IF NOT EXISTS _lion_rel (blob_id TEXT);\nDELETE FROM _lion_rel;\nINSERT INTO _lion_rel SELECT blob_id FROM blob_ref_v2 WHERE {};\nDELETE FROM blob_ref_v2 WHERE {};\nDELETE FROM blob_v2 WHERE id IN (SELECT blob_id FROM _lion_rel) AND NOT EXISTS (SELECT 1 FROM blob_ref_v2 r WHERE r.blob_id = blob_v2.id) AND NOT EXISTS (SELECT 1 FROM session_asset a WHERE a.blob_id = blob_v2.id);\nDELETE FROM _lion_rel;",
+        where_clause, where_clause)
 }
 
-pub fn close(store: &mut SqliteStore) { // RT-TODO: signature types for close
-      (match store.stdin_fd {
-       Some(_) => { rt_ignore(run_script(store, ".quit")) }
-       None => { () }
-      });
-      mark_dead(store)
+/* BlobStore.release/reclaim: each hash in its own write
+   transaction rechecking no row names it, so a write committing
+   a row with those bytes can't race the unlink. Only released
+   hashes are touched, never the whole folder. */
+pub fn release_blob_files(mut store: SqliteStore, mut hashes: Vec<String>) {
+    for hash in hashes {
+        let is_hash: bool = crate::session_blob::is_hash(hash.clone());
+        if is_hash {
+            let nested = store.inner.lock().in_transaction;
+            if !nested {
+                let _ = exec(store.clone(), "BEGIN IMMEDIATE;".to_string());
+                store.inner.lock().in_transaction = true;
+            }
+            match query(store.clone(), vec!["1".to_string()],
+                format!("FROM blob_v2 WHERE hash = {} LIMIT 1", sql_text(hash.clone()))) {
+                Ok(rows) if rows.is_empty() => {
+                    let path = format!("{}/{}", blob_dir_of(store.clone()), hash);
+                    let _ = std::fs::remove_file(&path);
+                }
+                _ => {}
+            }
+            if !nested {
+                let _ = exec(store.clone(), "COMMIT;".to_string());
+                store.inner.lock().in_transaction = false;
+            }
+        }
+    }
 }
 
-pub fn ensure_open(store: &mut SqliteStore) { // RT-TODO: signature types for ensure_open
-      match store.pid {
-      Some(_) => { Ok()
-      } /*close-arm*/
-      None => { 
-          if store.path == ":memory:" {
-            Err(Sqlite_error("sqlite3 connection is closed and :memory: cannot be reopened"))
-          } else { connect(store)
-          } /*close-if*/
-      } /*close-arm*/
-      } /*close-match*/
+pub fn referenced_hashes(mut store: SqliteStore, mut where_clause: String) -> Vec<String> {
+    match query(store, vec!["b.hash".to_string()],
+        format!("FROM blob_ref_v2 r JOIN blob_v2 b ON b.id = r.blob_id WHERE {}", where_clause)) {
+        Ok(rows) => rows.into_iter().filter_map(|row| match row.as_slice() {
+            [Some(hash)] => Some(hash.clone()),
+            _ => None,
+        }).collect::<Vec<_>>(),
+        Err(_) => vec![],
+    }
 }
 
-// Low-level escape hatch: run caller-built SQL, return raw output
-//   lines. Callers must not interpolate untrusted input; the typed CRUD
-//   below never does. 
-pub fn exec(store: &mut SqliteStore, script: &str) { // RT-TODO: signature types for exec
-      let /*let* Result bind*/ () = ensure_open(store);
-      run_script(store, script)
+pub fn int64_of_text(mut value: Option<String>) -> Result<i64, Error> {
+    match value {
+        Some(text) => match text.parse::<i64>() {
+            Ok(value) => Ok(value),
+            Err(_) => Err(Error::Decode_error(format!("bad integer: {}", text))),
+        },
+        None => Err(Error::Decode_error("missing integer".to_string())),
+    }
 }
 
-pub fn query(store: &mut SqliteStore, columns: Vec<String>, rest: &str) { // RT-TODO: signature types for query
-      let /*let* Result bind*/ lines = exec(store, select_encoded(columns, rest));
-      match rt_try(|| {
-        Ok(rt_list_filter_map((|line|
-               if is_encoded_row(line) { Some(decode_row(line)) } else { None }
-             ), lines))
-      }) {
-      Invalid_argument(message) => { Err(Decode_error(message)) }
-      }
+pub fn int_of_text(mut value: Option<String>) -> Result<i64, Error> {
+    int64_of_text(value)
 }
 
-pub fn query_one(store: &mut SqliteStore, columns: Vec<String>, rest: &str) { // RT-TODO: signature types for query_one
-      let /*let* Result bind*/ rows = query(store, columns, rest);
-      Ok(match rows { [row, ..] => { Some(row) }, [] => { None } })
+/* --- project -------------------------------------------------------------- */
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Project {
+    pub project_id: String,
+    pub worktree: String,
+    pub vcs: Option<String>,
+    pub name: Option<String>,
 }
 
-pub fn exists(store: &mut SqliteStore, table: &str, id: &str) { // RT-TODO: signature types for exists
-      let /*let* Result bind*/ row =
-        query_one(store, vec![ "1" ],
-          ("FROM " + /*^*/ table + /*^*/ " WHERE id = " + /*^*/ sql_text(id) + /*^*/ " LIMIT 1"))
-    ;
-      Ok(rt_option_is_some(row))
+/* project/sql.ts upsertProject: insert with sandboxes [], on conflict
+   update vcs only. */
+pub fn upsert_project(mut store: SqliteStore, mut id: String, mut worktree: String, mut vcs: Option<String>, mut name: Option<String>) -> Result<(), Error> {
+    let now = now_ms();
+    let script = format!(
+        "INSERT INTO project (id, worktree, vcs, name, time_created, time_updated, time_active, sandboxes) VALUES ({}) ON CONFLICT(id) DO UPDATE SET vcs = excluded.vcs;",
+        vec![sql_text(id), sql_text(worktree), sql_text_opt(vcs), sql_text_opt(name), sql_int64(now), sql_int64(now), sql_int64(now), sql_text("[]".to_string())].join(", "));
+    exec(store, script)?;
+    Ok(())
 }
 
-pub fn now_ms() -> i64 { crate::message::now_ms() }
-
-// session/store.ts claim/release/listSuspended: time_suspended is
-//   the durable execution claim. Set when execution starts (the
-//   null guard makes re-claiming a no-op), released by terminal
-//   settlement; a claim surviving to the next boot marks a turn
-//   whose process died or shut down mid-turn. Claim bookkeeping
-//   never counts as user activity: time_updated is pinned. 
-pub fn claim_session(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for claim_session
-      let /*let* Result bind*/ _ =
-        exec(store, format!(
-             "UPDATE session_v2 SET time_suspended = {}, time_updated = time_updated WHERE id = {} AND time_suspended IS NULL;",
-             now_ms(), sql_text(session_id)));
-
-      Ok()
+pub fn get_project(mut store: SqliteStore, mut id: String) -> Result<Option<Project>, Error> {
+    let row = query_one(store, vec!["id".to_string(), "worktree".to_string(), "vcs".to_string(), "name".to_string()],
+        format!("FROM project WHERE id = {}", sql_text(id)))?;
+    match row {
+        None => Ok(None),
+        Some(row) => match row.as_slice() {
+            [Some(project_id), Some(worktree), vcs, name] => Ok(Some(Project {
+                project_id: project_id.clone(),
+                worktree: worktree.clone(),
+                vcs: vcs.clone(),
+                name: name.clone(),
+            })),
+            _ => Err(Error::Decode_error("bad project row".to_string())),
+        },
+    }
 }
 
-pub fn release_session_claim(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for release_session_claim
-      let /*let* Result bind*/ _ =
-        exec(store, format!(
-             "UPDATE session_v2 SET time_suspended = NULL, resume_attempts = 0, time_updated = time_updated WHERE id = {};",
-             sql_text(session_id)));
+/* --- session -------------------------------------------------------------- */
 
-      Ok()
+/* Insert-time row fields Session.Info does not carry (slug/version);
+   project/directory/workspace/path mirror Session.t when present. */
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct SessionLocation {
+    pub project_id: String,
+    pub directory: String,
+    pub slug: String,
+    pub version: String,
+    pub workspace_id: Option<String>,
+    pub path: Option<String>,
 }
 
-// session.view acknowledgement: advance time_viewed to the
-//   observed idle watermark, never regressing it and never
-//   touching time_updated (viewing is not activity). Row-only
-//   update: the caller may hold a metadata copy without history,
-//   so this must not go through save_session. 
-pub fn mark_session_viewed(store: &mut SqliteStore, session_id: &str, viewed: RtTodo) { // RT-TODO: signature types for mark_session_viewed
-      let /*let* Result bind*/ _ =
-        exec(store, format!(
-             "UPDATE session_v2 SET time_viewed = CASE WHEN time_viewed IS NULL OR time_viewed < {} THEN {} ELSE time_viewed END, time_updated = time_updated WHERE id = {};",
-             viewed, viewed, sql_text(session_id)));
-
-      Ok()
+pub fn model_to_sql(mut model: Option<crate::message::ModelRef>) -> String {
+    match model {
+        None => "NULL".to_string(),
+        Some(model) => sql_text(crate::message_json::json_to_string(crate::message_json::model_ref_to_json(model))),
+    }
 }
 
-pub fn session_claimed(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for session_claimed
-      let /*let* Result bind*/ row =
-        query_one(store, vec![ "1" ],
-          ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id)
-         + /*^*/ " AND time_suspended IS NOT NULL LIMIT 1"))
-    ;
-      Ok(rt_option_is_some(row))
+pub fn model_of_sql(mut value: Option<String>) -> Result<Option<crate::message::ModelRef>, Error> {
+    match value {
+        None => Ok(None),
+        Some(text) => {
+            let json = crate::message_json::json_of_string(text).map_err(|message| Error::Decode_error(message))?;
+            let mut model = crate::message_json::model_ref_of_json(json).map_err(|message| Error::Decode_error(message))?;
+            /* session/info.ts fromRow: variant defaults to "default". */
+            if model.variant.is_none() {
+                model.variant = Some("default".to_string());
+            }
+            Ok(Some(model))
+        }
+    }
 }
 
-pub fn list_suspended_sessions(store: &mut SqliteStore) { // RT-TODO: signature types for list_suspended_sessions
-      let /*let* Result bind*/ rows =
-        query(store, vec![ "id" ],
-          "FROM session_v2 WHERE time_suspended IS NOT NULL")
-    ;
-      Ok(rt_list_filter_map((|__arg| match __arg { [ Some(id) ] => { Some(id) }, _ => { None } }), rows))
+pub fn json_of_sql(mut value: Option<String>) -> Result<Option<crate::json::Json>, Error> {
+    match value {
+        None => Ok(None),
+        Some(text) => match crate::json::parse(text) {
+            Ok(json) => Ok(Some(json)),
+            Err(error) => Err(Error::Decode_error(crate::json::error_to_string(error))),
+        },
+    }
 }
 
-pub fn count_session_resume(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for count_session_resume
-      let /*let* Result bind*/ _ =
-        exec(store, format!(
-             "UPDATE session_v2 SET resume_attempts = resume_attempts + 1, time_updated = time_updated WHERE id = {};",
-             sql_text(session_id)));
-
-      let /*let* Result bind*/ row =
-        query_one(store, vec![ "resume_attempts" ],
-          ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id) + /*^*/ " LIMIT 1"))
-    ;
-      Ok(match row {
-         Some([ Some(attempts) ]) => { rt_int_of_string_opt(attempts) }
-         _ => { None }
-        })
+pub fn json_to_sql(mut value: Option<crate::json::Json>) -> String {
+    match value {
+        None => "NULL".to_string(),
+        Some(json) => sql_text(crate::json::to_string(json)),
+    }
 }
 
-// instruction-entry.ts: per-session instructions state rows
-//   (key -> stored value JSON text, removed flag). The codemode
-//   catalog delta reads/writes its core/codemode row here so a
-//   resumed session diffs against what the model was shown. 
-pub fn instruction_entries(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for instruction_entries
-      let /*let* Result bind*/ rows =
-        query(store, vec![ "key", "value", "removed" ],
-          ("FROM instruction_entry WHERE session_id = " + /*^*/ sql_text(session_id)))
-    ;
-      Ok(rt_list_filter_map((|__arg| match __arg {
-             [ Some(key), Some(value), Some(removed) ] => {
-                 if removed == "1" || value == "" { None
-                 } else {
-                   match crate::json::parse(value) {
-                    Ok(json) => { Some((key, json)) }
-                    Err(_) => { None }
-                   }
-                 }
-             }
-             _ => { None }
-           }), rows))
+/* metadata column: the experimental cwd key stays in the stored
+   record (cwd-store.ts writeStored preserves it across metadata
+   updates); Session.public_metadata strips it from Session.Info. */
+pub fn metadata_of_sql(mut value: Option<String>) -> Result<Option<Vec<(String, crate::json::Json)>>, Error> {
+    match json_of_sql(value)? {
+        Some(crate::json::Json::Object(fields)) => Ok(if fields.is_empty() { None } else { Some(fields) }),
+        _ => Ok(None),
+    }
 }
 
-pub fn instruction_entry_put(store: &mut SqliteStore, session_id: &str, key: &str, value: &str) { // RT-TODO: signature types for instruction_entry_put
-      let now = now_ms();
-      let (value_sql, removed) =
-        match value {
-        Some(json) => { (sql_text((crate::json::to_string(json))), "0")
-        } /*close-arm*/
-        None => { ("NULL", "1")
-        } /*close-arm*/
-        } /*close-match*/
-    ;
-      let /*let* Result bind*/ _ =
-        exec(store, format!(
-             "INSERT INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) VALUES ({}, {}, {}, {}, {}, {}) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, removed = excluded.removed, time_updated = excluded.time_updated;",
-             sql_text(session_id), sql_text(key), value_sql, removed, now, now));
-
-      Ok()
+pub fn metadata_to_sql(mut value: Option<Vec<(String, crate::json::Json)>>) -> String {
+    match value {
+        None => "NULL".to_string(),
+        Some(fields) => sql_text(crate::json::to_string(crate::json::Json::Object(fields))),
+    }
 }
 
-// experimental.media_blob write side (session/blob.ts): when on,
-//   message writes externalize inline media into <blob_dir>/<hash>
-//   and link blob_ref_v2 rows; off keeps media inline. 
-pub fn set_media_blob(store: &mut SqliteStore, enabled: RtTodo, blob_dir: RtTodo) { // RT-TODO: signature types for set_media_blob
-      store.media_blob = enabled;
-      store.blob_dir = blob_dir
+pub fn revert_of_sql(mut value: Option<String>) -> Result<Option<crate::session::Revert>, Error> {
+    match json_of_sql(value)? {
+        Some(crate::json::Json::Object(fields)) => {
+            let message_id = match fields.iter().find(|(key, _)| *key == "messageID".to_string()) {
+                Some((_, crate::json::Json::String(message_id))) => message_id.clone(),
+                _ => return Ok(None),
+            };
+            let str_field = |name: &str| match fields.iter().find(|(key, _)| key == name) {
+                Some((_, crate::json::Json::String(value))) => Some(value.clone()),
+                _ => None,
+            };
+            /* PersistedRevert legacy files carry path, current file. */
+            let files = match fields.iter().find(|(key, _)| *key == "files".to_string()) {
+                Some((_, crate::json::Json::Array(items))) => Some(items.iter().map(|item| match item {
+                    crate::json::Json::Object(item_fields) if item_fields.iter().any(|(key, _)| *key == "path".to_string()) => {
+                        crate::json::Json::Object(item_fields.iter().map(|(key, value)| {
+                            if *key == "path".to_string() { ("file".to_string(), value.clone()) } else { (key.clone(), value.clone()) }
+                        }).collect::<Vec<_>>())
+                    }
+                    other => other.clone(),
+                }).collect::<Vec<_>>()),
+                _ => None,
+            };
+            Ok(Some(crate::session::Revert {
+                messageID: message_id,
+                partID: str_field("partID"),
+                snapshot: str_field("snapshot"),
+                files,
+            }))
+        }
+        _ => Ok(None),
+    }
 }
 
-pub fn blob_dir_of(store: &mut SqliteStore) { // RT-TODO: signature types for blob_dir_of
-      match store.blob_dir {
-      Some(dir) => { dir
-      } /*close-arm*/
-      None => { 
-          if store.path == ":memory:" { rt_filename_concat(crate::filename::get_temp_dir_name(()), "opencode-blobs")
-          } else { rt_filename_concat((rt_filename_dirname(store.path)), "blobs")
-          } /*close-if*/
-      } /*close-arm*/
-      } /*close-match*/
+pub fn revert_to_sql(mut revert: Option<crate::session::Revert>) -> String {
+    json_to_sql(revert.map(|revert| crate::session::revert_json(revert)))
+}
+
+pub fn fork_boundary_of_sql(mut value: Option<String>) -> Option<(String, String)> {
+    match value {
+        None => None,
+        Some(text) => match crate::json::parse(text) {
+            Ok(crate::json::Json::Object(fields)) => {
+                let type_ = match fields.iter().find(|(key, _)| *key == "type".to_string()) {
+                    Some((_, crate::json::Json::String(value))) => value.clone(),
+                    _ => return None,
+                };
+                let message_id = match fields.iter().find(|(key, _)| *key == "messageID".to_string()) {
+                    Some((_, crate::json::Json::String(value))) => value.clone(),
+                    _ => return None,
+                };
+                Some((type_, message_id))
+            }
+            _ => None,
+        },
+    }
+}
+
+pub fn fork_boundary_to_sql(mut fork: Option<crate::session::Fork>) -> String {
+    match fork {
+        None => "NULL".to_string(),
+        Some(fork) => sql_text(crate::json::to_string(crate::json::Json::Object(vec![
+            ("type".to_string(), crate::json::Json::String(fork.boundary_type)),
+            ("messageID".to_string(), crate::json::Json::String(fork.boundary_messageID)),
+        ]))),
+    }
+}
+
+pub fn opt_int64(mut value: Option<String>) -> Result<Option<i64>, Error> {
+    match value {
+        None => Ok(None),
+        Some(text) => Ok(Some(int64_of_text(Some(text))?)),
+    }
+}
+
+pub fn opt_int64_sql(mut value: Option<i64>) -> String {
+    match value {
+        None => "NULL".to_string(),
+        Some(value) => sql_int64(value),
+    }
 }

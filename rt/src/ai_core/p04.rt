@@ -9,7 +9,7 @@ pub mod secret {
     use crate::json::Json;
 
     // type t = string
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Secret(pub String);
 
     pub fn make(value: String) -> Secret {
@@ -33,28 +33,30 @@ pub mod auth {
     use super::secret::{self, Secret};
     use std::rc::Rc;
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Missing {
         pub source: String,
         pub message: String,
     }
 
     // type credential = { load : unit -> (Secret.t, missing) result }
+    #[derive(Drop)]
     pub struct Credential {
-        pub load: Rc<dyn Fn() -> Result<Secret, Missing>>,
+        pub load: Rc<dyn Fn() -> Result<Secret, Missing> + Drop>,
     }
 
     // type definition = {
     //   apply : (string*string) list ->
     //             ((string*string) list, missing) result;
     //   with_key : (credential -> definition) option }
+    #[derive(Drop)]
     pub struct Definition {
         pub apply: Rc<
             dyn Fn(
                 Vec<(String, String)>,
-            ) -> Result<Vec<(String, String)>, Missing>,
+            ) -> Result<Vec<(String, String)>, Missing> + Drop,
         >,
-        pub with_key: Option<Rc<dyn Fn(Credential) -> Definition>>,
+        pub with_key: Option<Rc<dyn Fn(Credential) -> Definition + Drop>>,
     }
 
     pub fn missing(source: &str) -> Missing {
@@ -105,9 +107,9 @@ pub mod auth {
         apply: Rc<
             dyn Fn(
                 Vec<(String, String)>,
-            ) -> Result<Vec<(String, String)>, Missing>,
+            ) -> Result<Vec<(String, String)>, Missing> + Drop,
         >,
-        with_key: Option<Rc<dyn Fn(Credential) -> Definition>>,
+        with_key: Option<Rc<dyn Fn(Credential) -> Definition + Drop>>,
     ) -> Definition {
         Definition { apply, with_key }
     }
@@ -117,7 +119,7 @@ pub mod auth {
         render: F,
     ) -> Definition
     where
-        F: Fn(&str) -> Vec<(String, String)> + 'static,
+        F: Fn(&str) -> Vec<(String, String)> + Drop + 'static,
     {
         let load = source.load.clone();
         make_definition(
@@ -194,7 +196,7 @@ pub mod auth {
     // OCaml: config ~env name
     pub fn config<F>(env: F, name: String) -> Credential
     where
-        F: Fn(&str) -> Option<String> + 'static,
+        F: Fn(&str) -> Option<String> + Drop + 'static,
     {
         Credential {
             load: Rc::new(move || match env(&name) {
@@ -222,21 +224,21 @@ pub mod auth {
     where
         F: Fn(Vec<(String, String)>)
                 -> Result<Vec<(String, String)>, Missing>
-            + 'static,
+            + Drop + 'static,
     {
         make_definition(Rc::new(apply), None)
     }
 
     pub fn with_key<F>(definition: Definition, override_: F) -> Definition
     where
-        F: Fn(Credential) -> Definition + 'static,
+        F: Fn(Credential) -> Definition + Drop + 'static,
     {
         make_definition(definition.apply, Some(Rc::new(override_)))
     }
 
     pub fn and_then(definition: Definition, that: Definition) -> Definition {
         let definition_apply = definition.apply.clone();
-        let override_: Option<Rc<dyn Fn(Credential) -> Definition>> =
+        let override_: Option<Rc<dyn Fn(Credential) -> Definition + Drop>> =
             match &that.with_key {
                 Some(right_key) => {
                     let right_key = right_key.clone();
@@ -304,7 +306,7 @@ pub mod auth {
         credential_header(optional(Some("value"), Some(key)), name)
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct ApiKey {
         pub env: Vec<String>,
         pub header: String,
@@ -344,7 +346,7 @@ pub mod auth {
         names: &[String],
     ) -> Credential
     where
-        F: Fn(&str) -> Option<String> + Clone + 'static,
+        F: Fn(&str) -> Option<String> + Clone + Drop + 'static,
     {
         names.iter().fold(
             optional(Some("apiKey"), key),
@@ -375,7 +377,7 @@ pub mod auth {
         key: Option<Option<Secret>>,
     ) -> Definition
     where
-        F: Fn(&str) -> Option<String> + Clone + 'static,
+        F: Fn(&str) -> Option<String> + Clone + Drop + 'static,
     {
         let render_format = format.clone();
         let render = move |cred: Credential| {
@@ -406,7 +408,7 @@ pub mod auth {
 pub mod media {
     use crate::json::Json;
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub enum Source {
         Bytes { data: String, media_type: String },
         Base64 { data: String, media_type: String },
@@ -422,7 +424,7 @@ pub mod media {
         },
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, PartialEq, Drop)]
     pub struct Asset {
         pub source: Source,
         pub media_type: String,
@@ -681,7 +683,7 @@ pub mod media {
         }
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub enum Input {
         Asset(Asset),
         BytesInput(String),
@@ -867,7 +869,7 @@ pub mod media {
                     // Printf.sprintf "%g"
                     fields.push((
                         "expiresAt".to_string(),
-                        Json::Number(crate::json::format_g(*e)),
+                        Json::Number(crate::ai_core::rt_format_g(*e)),
                     ));
                 }
                 Json::Object(fields)
@@ -891,7 +893,7 @@ pub mod media {
 
     pub fn source_of_json(json: &Json) -> Option<Source> {
         let str_field = |k: &str| -> Option<String> {
-            match crate::json::find(k, json) {
+            match crate::json::find(k.to_string(), json.clone()) {
                 Some(Json::String(s)) => Some(s),
                 _ => None,
             }
@@ -914,8 +916,8 @@ pub mod media {
                 Some(url) => Some(Source::Url {
                     url: url.trim().to_string(),
                     media_type: str_field("mediaType"),
-                    expires_at: crate::json::find("expiresAt", json)
-                        .and_then(|v| crate::json::as_float(&v)),
+                    expires_at: crate::json::find("expiresAt".to_string(), json.clone())
+                        .and_then(|v| crate::json::as_float(v)),
                 }),
                 None => None,
             },
@@ -977,7 +979,9 @@ pub mod media {
 // Canonical message content parts routed by this replica
 // (schema/messages.ts TextPart / MediaPart).
 pub mod content_part {
-    #[derive(Clone, Debug)]
+    // OCaml Ai_core.Content_part.t
+    pub type t = ContentPart;
+    #[derive(Clone, Drop)]
     pub enum ContentPart {
         Text(String),
         Media {

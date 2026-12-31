@@ -1,197 +1,241 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 04 of tool_loop
-use super::{p01::*, p02::*, p03::*};
 
-pub fn bound_outcome<T0>(context: T0, settled: Settled) {
-  match context.tool_output {
-  None => settled,
-  Some(output) => (
-      match settled.outcome {
-      Declined => settled,
-      Completed { content, metadata, output:  structured } =>
-          let bounded =
-            crate::tool_output::truncate(output)
-              {
-                crate::tool_output::content =
-                  crate::list::map
-                    (match arg0 {
-                      crate::message::tool_text { text } => crate::tool_output::text(text),
-                      crate::message::tool_file { uri, mime, name } =>
-                          crate::tool_output::file
-                            (crate::json::object
-                               ([
-                                  ("uri", crate::json::string(uri)),
-                                  ("mime", crate::json::string(mime)),
-                                ]
-                               /*RT-TODO append*/ +                                match name {
-                               Some(name) => [ ("name", crate::json::string(name)) ],
-                               None => Vec::new()))),
-}}
-                    content;
-                metadata: 
-                  crate::list::map
-                    (|(key, value)| (key, json_of_message_json value))
-                    (crate::option::value(metadata) , Vec::new());
-              }
-          ;
-          let content =
-            crate::list::map
-              (match arg0 {
-                crate::tool_output::text(text) => crate::message::tool_text { text },
-                crate::tool_output::file(json) =>
-                    crate::message::tool_file
-                      {
-                        uri: 
-                          crate::option::value
-                            (crate::option::bind((crate::json::find("uri", json)), crate)::json::as_string)
-                            , "";
-                        mime: 
-                          crate::option::value
-                            (crate::option::bind((crate::json::find("mime", json)), crate)::json::as_string)
-                            , "";
-                        name: 
-                          crate::option::bind((crate::json::find("name", json)), crate)::json::as_string;
-                      }),
-              }
-              bounded.content
-          ;
-          settle settled.call
-            (Completed
-               {
-                 content;
-                 metadata: 
-                   Some
-                     (crate::list::map
-                        (|(key, value)|
-                          (key, message_json_of_json value))
-                        bounded.metadata);
-                 output:  structured;
-               }),
-      Failed error =>
-          let bounded =
-            crate::tool_output::truncate(output)
-              {
-                crate::tool_output::content = [ crate::tool_output::text(error.message) ];
-                metadata:  Vec::new();
-              }
-          ;
-          let message =
-            bounded.content
-            |> crate::list::filter_map((match arg0 {)
-                 crate::tool_output::text(text) => Some(text),
-                 crate::tool_output::file(_) => None),
+pub use super::p03::*;
+
+#[derive(Clone, Drop)]
+pub struct StepResult {
+    pub settled: Vec<Settled>,
+    pub needs_continuation: bool,
+    pub declined: bool,
+    pub ends_turn: bool,
+}
+
+// Malformed tool input settles as tool.input-json with the raw
+// excerpt, publish-stream-event.ts INPUT_FAILURES.
+pub fn malformed_settled(id: &str, name: &str, raw: &str) -> Settled {
+    let excerpt = if raw.len() > 2048 {
+        &raw[..2048]
+    } else {
+        raw
+    };
+    let mut message = "The tool input could not be parsed as JSON, so the call was not executed. Reissue the call with valid JSON arguments."
+        .to_string();
+    if !raw.is_empty() {
+        message.push_str(&format!(
+            "\n\nInput excerpt (first {} of {} characters):\n{}{}",
+            excerpt.len(),
+            raw.len(),
+            excerpt,
+            if raw.len() > excerpt.len() {
+                "\n[truncated]"
+            } else {
+                ""
             }
-            |> crate::string::concat("\n")
-          ;
-          with_error_metadata
-            (settle settled.call (Failed { error /*RT-TODO with*/ message }))
-            (error_metadata settled))
-
-// Settlement with an injected executor: the plugin wiring passes
-// its execute_calls so plugin tools dispatch and tool
-// execute.before/after hooks wrap every direct call (tool.ts
-// snapshot.execute), sharing the same decline/bounding semantics.
-      },
-}}
-
-
-pub fn settle_turn_with<T0, T1, T2>(execute: T0, context: T1, turn: T2) {
-  let local_calls, hosted_calls =
-    crate::list::partition
-      (|call| not call.provider_executed)
-      (calls_of_turn turn)
-  ;
-  let settled_local = execute context local_calls ;
-  let settled_hosted =
-    crate::list::map((|call| settle call (Failed result_missing)), hosted_calls)
-  ;
-  let settled_invalid =
-    crate::list::map(malformed_settled, turn.invalid) /*RT-TODO append*/ + incomplete_settled turn
-  ;
-  let settled =
-    crate::list::map((bound_outcome context))
-      (settled_local /*RT-TODO append*/ + settled_hosted /*RT-TODO append*/ + settled_invalid)
-  ;
-  let declined =
-    crate::list::exists((|settled| settled.outcome = Declined), settled)
-  ;
-  let ends_turn =
-    match context.ends_turn_tool {
-    None => false,
-    Some(name) =>
-        crate::list::exists
-          (|settled|
-            settled.call.name = name
-            &&
-            match settled.outcome { Completed _ => true, _ => false })
-          settled,
+        ));
     }
-  ;
-  // needsContinuation: a local tool was called or settled, unless
-// the step ends the turn, is the last step, or was declined.
-  let needs_continuation =
-    (!declined) && (!ends_turn) && (!context.last_step)
-    && (local_calls != Vec::new() || settled_invalid != Vec::new())
-  ;
-  { turn, settled, needs_continuation, declined, ends_turn }
+    failed(
+        Call {
+            id: id.to_string(),
+            name: name.to_string(),
+            input: crate::message::Json::Object(Vec::new()),
+            provider_executed: false,
+        },
+        "tool.input-json",
+        &message,
+    )
 }
 
-
-pub fn settle_turn<T0, T1>(context: T0, turn: T1) {
- settle_turn_with execute_calls context turn
-
-// ---------- multi-step loop_ (runner/llm.ts) ----------
+pub fn calls_of_content(
+    content: &[crate::message::AssistantContent],
+) -> Vec<Call> {
+    content
+        .iter()
+        .filter_map(|item| match item {
+            crate::message::AssistantContent::Tool {
+                id,
+                name,
+                executed,
+                state:
+                    crate::message::ToolState::Running { input, .. },
+                ..
+            } => Some(Call {
+                id: id.clone(),
+                name: name.clone(),
+                input: crate::message::Json::Object(input.clone()),
+                provider_executed: *executed == Some(true),
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
+// bound_outcome: settled outcomes are bounded by the
+// ToolOutput service when configured.
+pub fn bound_outcome(context: &Context, settled: Settled) -> Settled {
+    match &context.tool_output {
+        None => settled,
+        Some(tool_output) => {
+            // RT-TODO: bound completed text / failed message via
+            // tool_output::truncate once its Result shape is
+            // wired here; outcomes pass through unbounded.
+            let _ = tool_output;
+            settled
+        }
+    }
+}
 
+pub fn settle_turn_with<F: Fn(&Context, Vec<Call>) -> Vec<Settled> + Drop>(
+    execute: F,
+    context: &Context,
+    calls: Vec<Call>,
+    invalid: Vec<(String, String, String)>,
+) -> StepResult {
+    let (local_calls, hosted_calls): (Vec<Call>, Vec<Call>) = calls
+        .into_iter()
+        .partition(|call| !call.provider_executed);
+    let has_local = !local_calls.is_empty();
+    let settled_local = execute(context, local_calls);
+    let settled_hosted: Vec<Settled> = hosted_calls
+        .into_iter()
+        .map(|call| {
+            settle(None, call, Outcome::Failed(result_missing()))
+        })
+        .collect();
+    let settled_invalid: Vec<Settled> = invalid
+        .iter()
+        .map(|(id, name, raw)| malformed_settled(id, name, raw))
+        .collect();
+    let has_invalid = !settled_invalid.is_empty();
+    let settled: Vec<Settled> = settled_local
+        .into_iter()
+        .chain(settled_hosted)
+        .chain(settled_invalid)
+        .map(|settled| bound_outcome(context, settled))
+        .collect();
+    let declined = settled
+        .iter()
+        .any(|settled| matches!(settled.outcome, Outcome::Declined));
+    let ends_turn = match &context.ends_turn_tool {
+        None => false,
+        Some(name) => settled.iter().any(|settled| {
+            &settled.call.name == name
+                && matches!(
+                    settled.outcome,
+                    Outcome::Completed { .. }
+                )
+        }),
+    };
+    // needsContinuation: a local tool was called or settled,
+    // unless the step ends the turn, is the last step, or was
+    // declined.
+    let needs_continuation = !declined
+        && !ends_turn
+        && !context.last_step
+        && (has_local || has_invalid);
+    StepResult {
+        settled,
+        needs_continuation,
+        declined,
+        ends_turn,
+    }
+}
+
+pub fn settle_turn(
+    context: &Context,
+    calls: Vec<Call>,
+    invalid: Vec<(String, String, String)>,
+) -> StepResult {
+    settle_turn_with(execute_calls, context, calls, invalid)
+}
+
+// ---------- multi-step loop (runner/llm.ts) ----------
+
+#[derive(Clone, Drop)]
 pub struct HistoryEntry {
     pub step: i64,
     pub result: StepResult,
 }
 
-
+#[derive(Clone, Drop)]
 pub enum LoopOutcome {
     Done,
     Declined_stop,
     Errored(String),
 }
 
-
+#[derive(Clone, Drop)]
 pub struct LoopResult {
     pub steps: Vec<StepResult>,
     pub loop_outcome: LoopOutcome,
 }
 
-
-pub fn run_loop<T0, T1, T2>(context: T0, max_steps: T1, next: T2) {
-  let /*RT-TODO rec*/ go step history =
-    let last_step =
-      context.last_step
-      ||
-      match max_steps { Some(max) => step >= max, None => false }
-    ;
-    match next step last_step (crate::list::rev(history)) {
-    Err(message) =>
-        {
-          steps:  crate::list::rev((crate::list::map((|entry| entry.result), history))),
-          loop_outcome:  Errored message,
-        },
-    Ok(turn) =>
-        let context = { context /*RT-TODO with*/ last_step } ;
-        let result = settle_turn context turn ;
-        let history = { step, result } /*RT-TODO cons*/ :: history ;
-        if result.declined {
-          {
-            steps:  crate::list::rev((crate::list::map((|entry| entry.result), history))),
-            loop_outcome:  Declined_stop,
-          }
-        } else { if result.needs_continuation { go (step + 1) history
-        } else {
-          {
-            steps:  crate::list::rev((crate::list::map((|entry| entry.result), history))),
-            loop_outcome:  Done,
-          },
+// next produces the next assistant turn's calls given the
+// history so far (settled tool results are backfilled through
+// tool_result_json by the caller's request builder). On the
+// final step of max_steps the caller appends max_steps_prompt
+// and tools are refused.
+pub fn run_loop<F>(
+    context: &mut Context,
+    max_steps: Option<i64>,
+    mut next: F,
+) -> LoopResult
+where
+    F: FnMut(
+            i64,
+            bool,
+            &[HistoryEntry],
+        ) -> Result<
+            (Vec<Call>, Vec<(String, String, String)>),
+            String,
+        > + Drop,
+{
+    let mut history: Vec<HistoryEntry> = Vec::new();
+    let mut step = 1i64;
+    loop {
+        let last_step = context.last_step
+            || match max_steps {
+                Some(max) => step >= max,
+                None => false,
+            };
+        match next(step, last_step, &history) {
+            Err(message) => {
+                return LoopResult {
+                    steps: history
+                        .into_iter()
+                        .map(|entry| entry.result)
+                        .collect(),
+                    loop_outcome: LoopOutcome::Errored(message),
+                };
+            }
+            Ok((calls, invalid)) => {
+                let previous_last_step = context.last_step;
+                context.last_step = last_step;
+                let result = settle_turn(context, calls, invalid);
+                context.last_step = previous_last_step;
+                let declined = result.declined;
+                let needs_continuation = result.needs_continuation;
+                history.push(HistoryEntry { step, result });
+                if declined {
+                    return LoopResult {
+                        steps: history
+                            .into_iter()
+                            .map(|entry| entry.result)
+                            .collect(),
+                        loop_outcome: LoopOutcome::Declined_stop,
+                    };
+                }
+                if !needs_continuation {
+                    return LoopResult {
+                        steps: history
+                            .into_iter()
+                            .map(|entry| entry.result)
+                            .collect(),
+                        loop_outcome: LoopOutcome::Done,
+                    };
+                }
+                step += 1;
+            }
+        }
     }
-  ;
-  go 1 Vec::new()
-}}}
+}

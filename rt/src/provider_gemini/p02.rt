@@ -5,7 +5,7 @@ use super::p01::*;
 use crate::message::Json as MessageJson;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Parser {
     pub route: String,
     pub metadata_key: String,
@@ -105,7 +105,7 @@ pub fn finish_events(parser: &mut Parser) -> Vec<crate::turn::Event> {
     } else {
         let mut events: Vec<Event> = Vec::new();
         if let Some(id) = parser.reasoning_id.take() {
-            events.push(Event::ReasoningEnd {
+            events.push(Event::Reasoning_end {
                 id,
                 text: None,
                 native: native_signature(
@@ -116,7 +116,7 @@ pub fn finish_events(parser: &mut Parser) -> Vec<crate::turn::Event> {
             parser.reasoning_signature = None;
         }
         if let Some(id) = parser.text_id.take() {
-            events.push(Event::TextEnd {
+            events.push(Event::Text_end {
                 id,
                 text: None,
                 native: native_signature(
@@ -127,7 +127,7 @@ pub fn finish_events(parser: &mut Parser) -> Vec<crate::turn::Event> {
             parser.text_signature = None;
         }
         let reason = match &prompt_block_reason {
-            Some(_) => crate::turn::FinishReason::ContentFilter,
+            Some(_) => crate::turn::FinishReason::Content_filter,
             None => map_finish_reason(
                 finish_reason.as_deref(),
                 parser.has_tool_calls,
@@ -309,7 +309,7 @@ pub fn step_inner(
                 if thought {
                     // end_text ()
                     if let Some(id) = parser.text_id.take() {
-                        events.push(Event::TextEnd {
+                        events.push(Event::Text_end {
                             id,
                             text: None,
                             native: native_signature(
@@ -328,14 +328,14 @@ pub fn step_inner(
                             );
                             parser.next_reasoning_id += 1;
                             parser.reasoning_id = Some(id.clone());
-                            events.push(Event::ReasoningStart {
+                            events.push(Event::Reasoning_start {
                                 id: id.clone(),
                                 native: None,
                             });
                             id
                         }
                     };
-                    events.push(Event::ReasoningDelta {
+                    events.push(Event::Reasoning_delta {
                         id,
                         text,
                         native: native_signature(parser, signature.as_deref()),
@@ -343,7 +343,7 @@ pub fn step_inner(
                 } else {
                     // end_reasoning ()
                     if let Some(id) = parser.reasoning_id.take() {
-                        events.push(Event::ReasoningEnd {
+                        events.push(Event::Reasoning_end {
                             id,
                             text: None,
                             native: native_signature(
@@ -359,14 +359,14 @@ pub fn step_inner(
                             let id = format!("text-{}", parser.next_text_id);
                             parser.next_text_id += 1;
                             parser.text_id = Some(id.clone());
-                            events.push(Event::TextStart {
+                            events.push(Event::Text_start {
                                 id: id.clone(),
                                 native: None,
                             });
                             id
                         }
                     };
-                    events.push(Event::TextDelta {
+                    events.push(Event::Text_delta {
                         id,
                         text,
                         native: native_signature(
@@ -410,7 +410,7 @@ pub fn step_inner(
                     };
                     // end_reasoning (); end_text ()
                     if let Some(end_id) = parser.reasoning_id.take() {
-                        events.push(Event::ReasoningEnd {
+                        events.push(Event::Reasoning_end {
                             id: end_id,
                             text: None,
                             native: native_signature(
@@ -421,7 +421,7 @@ pub fn step_inner(
                         parser.reasoning_signature = None;
                     }
                     if let Some(end_id) = parser.text_id.take() {
-                        events.push(Event::TextEnd {
+                        events.push(Event::Text_end {
                             id: end_id,
                             text: None,
                             native: native_signature(
@@ -431,7 +431,7 @@ pub fn step_inner(
                         });
                         parser.text_signature = None;
                     }
-                    events.push(Event::ToolCall {
+                    events.push(Event::Tool_call {
                         id,
                         name,
                         namespace: None,
@@ -458,11 +458,15 @@ pub fn step(
     parser: &mut Parser,
     payload: &str,
 ) -> Result<Vec<crate::turn::Event>, Error> {
-    crate::turn::with_raw(
-        parser.include_raw,
-        payload,
-        step_inner(parser, payload),
-    )
+    // turn::with_raw shape, keeping the Error settlement whole.
+    let events = step_inner(parser, payload)?;
+    if parser.include_raw {
+        let mut with_raw = vec![crate::turn::raw_of_payload(payload.to_string())];
+        with_raw.extend(events);
+        Ok(with_raw)
+    } else {
+        Ok(events)
+    }
 }
 
 // OCaml: parse_sse ?metadata_key ?route ?include_raw body
@@ -477,10 +481,10 @@ pub fn parse_sse(
     let mut parser = create_parser(metadata_key, route, include_raw);
     // Stream.parse_all raises Framing_error; the Result form is
     // Stream.parse_all_result (same settlement, see stream.ml).
-    let payloads = match crate::stream::parse_all_result(body) {
+    let payloads = match crate::stream::parse_all_result(false, None, None, body) {
         Ok(payloads) => payloads,
         Err(message) => {
-            return Err(crate::provider_openai::framing_error(&message))
+            return Err(crate::provider_openai::framing_error(message))
         }
     };
     let mut acc: Vec<crate::turn::Event> = Vec::new();

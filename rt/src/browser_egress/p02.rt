@@ -1,437 +1,437 @@
 // Ported from lib/browser_egress.ml (ococ 0.1.249).
 // Part p02 (split at top-level declaration boundaries; every .rt < 1000 lines).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: Printf format specifiers converted to {} (x12)
-// RT-TODO: as-pattern (x2)
-// RT-TODO: closures (fun) (x33)
-// RT-TODO: decr (x1)
-// RT-TODO: exception raise -> panic!/Err (x3)
-// RT-TODO: labelled/optional arguments (x20)
-// RT-TODO: list cons :: (x12)
-// RT-TODO: local let rec (x11)
-// RT-TODO: module-level mutable state (x2)
-// RT-TODO: pipe |> (x2)
-// RT-TODO: ref deref ! (x3)
-// RT-TODO: string/list concat ^ @ -> + (x1)
-// RT-TODO: try/catch exception handling (x9)
-// RT-TODO: variant record payload (x1)
-
 use super::*;
+use std::collections::{HashMap, HashSet};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::Mutex;
 
-//* Grants one attachment access to an explicit private preview
-//    host/port (and optional HMR ports). Refuses reserved metadata
-//    hostnames/IPs and management or server-owned ports.
-pub fn grant<Arg0, Arg1, Arg2, Arg3>(policy: Arg0, host: Arg1, port: Arg2, extra_ports: Arg3) {
-    let normalized = normalize_host host ;
-      if normalized == "" || is_metadata_host normalized {
-        Err (denied (format! "Cannot grant reserved metadata host: {}" host))
-      } else {
-        let literal_denied =
-          match parse_ip_literal normalized {
-           Some literal => (
-              match classify_ip literal.address {
-               Metadata , Reserved => true
-              , Public , Loopback , Private => false)
-          , None => false
-        ;
-        if literal_denied {
-          Err (denied (format! "Cannot grant reserved address: {}" host))
-        } else {
-          let ports = port /*RT-TODO: cons*/ , extra_ports ;
-          /*RT-TODO: local recursive fn*/ letcheck == match __arg {
-             [] => None
-            , candidate /*RT-TODO: cons*/ , rest =>
-                if candidate < 1 || candidate > 65_535 {
-                  Some (denied (format! "Invalid port in grant: {}" candidate))
-                } else if is_reserved_port policy candidate {
-                  Some
-                    (denied
-                       (format! "Cannot grant protected management port {}."
-                          candidate))
-                } else { check rest
-          ;
-          match check ports {
-           Some error => Err error
-          , None =>
-              Mutex::lock policy.granted_mutex;
-              let existing =
-                Option::value(Hashtbl::find_opt(policy.granted, normalized), vec![])
-              ;
-              Hashtbl::replace policy.granted normalized
-                (List::fold_left
-                   (|acc, port|
-                     if List::mem port acc { acc } else { port /*RT-TODO: cons*/ , acc)
-                   existing ports);
-              Mutex::unlock policy.granted_mutex;
-              Ok ()
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+// --- the attachment policy ---
+#[derive(Drop)]
+pub struct Policy {
+    pub granted: Mutex<HashMap<String, Vec<i64>>>,
+    pub allow_private_lan: bool,
+    pub reserved_local_ports: Box<dyn Fn() -> Vec<i64> + Send + Sync + Drop>,
+    pub pin_store: PinStore,
+    pub hosts_file_path: String,
+    pub resolve: Option<Resolver>,
+}
+
+pub fn default_resolve(host: &str) -> Result<Vec<ResolvedAddress>, String> {
+    // Unix.getaddrinfo host "0" [AI_SOCKTYPE SOCK_STREAM]
+    match (host, 0u16).to_socket_addrs() {
+        Ok(infos) => Ok(infos
+            .map(|addr| {
+                let address = addr.ip().to_string();
+                let family = if address.contains(':') { 6 } else { 4 };
+                ResolvedAddress { address, family }
+            })
+            .collect()),
+        Err(e) => Err(format!("getaddrinfo {} {}", e, host)),
     }
 }
 
-pub fn evaluate_address_internal<Arg0, Arg1, Arg2, Arg3, Arg4>(policy: Arg0, host: Arg1, port: Arg2, address: Arg3, hosts_loopback: Arg4) {
-    let normalized = normalize_host host ;
-      if normalized == "" || is_metadata_host normalized {
-        Denied
-          {
-            address_class : Metadata,
-            reason : "Target blocked by egress policy: metadata target.",
-          }
-      } else {
-        let cls = classify_ip address ;
-        if cls == Metadata || cls == Reserved {
-          Denied
-            {
-              address_class : cls,
-              reason : "Target blocked by egress policy: reserved target address.",
-            }
-        } else if
-          // RFC 6761 strictly, before grants or private-LAN opt-in:
-    //         .localhost may ONLY resolve to direct loopback.
-          is_reserved_localhost_domain normalized
-          && ! (is_direct_loopback_address address)
-        {
-          Denied
-            {
-              address_class : cls,
-              reason :
-                "Target blocked by egress policy: .localhost must resolve to \
-             loopback.",
-            }
-        } else {
-          match cls {
-           Loopback =>
-              if is_reserved_port policy port {
-                Denied
-                  {
-                    address_class : cls,
-                    reason :
-                      "Target blocked by egress policy: protected local port.",
-                  }
-              } else {
-                let hosts_authorized =
-                  is_direct_loopback_address address
-                  &&
-                  match hosts_loopback {
-                   Some hosts => Hashtbl::mem hosts normalized
-                  , None => false
-                ;
-                if
-                  is_loopback_host_name normalized
-                  || is_granted policy normalized port
-                  || hosts_authorized
-                { Allowed cls
-                } else {
-                  Denied
-                    {
-                      address_class : cls,
-                      reason :
-                        "Target blocked by egress policy: loopback target is \
-                     not authorized.",
-                    }
-          , Private =>
-              if is_reserved_port policy port {
-                Denied
-                  {
-                    address_class : cls,
-                    reason :
-                      "Target blocked by egress policy: protected private port.",
-                  }
-              } else if policy.allow_private_lan || is_granted policy normalized port
-              { Allowed cls
-              } else {
-                Denied
-                  {
-                    address_class : cls,
-                    reason :
-                      "Target blocked by egress policy: private network target \
-                   is not authorized.",
-                  }
-          , Public => Allowed Public
-          , Metadata , Reserved => assert! false
-    }
-    }
-    }
-    }
-    }
-    }
+// OCaml optional params: reserved_local_ports, allow_private_lan,
+// pin_store, hosts_file_path, resolve.
+pub fn make_policy(
+    reserved_local_ports: Option<Box<dyn Fn() -> Vec<i64> + Send + Sync + Drop>>,
+    allow_private_lan: Option<bool>,
+    pin_store: Option<PinStore>,
+    hosts_file_path: Option<String>,
+    resolve: Option<Resolver>,
+) -> Policy {
+    Policy {
+        granted: Mutex::new(HashMap::new()),
+        allow_private_lan: allow_private_lan
+            .unwrap_or_else(|| read_allow_private_lan_env(None)),
+        reserved_local_ports: reserved_local_ports.unwrap_or_else(|| Box::new(Vec::new)),
+        pin_store: pin_store.unwrap_or_else(|| create_pin_store(None, None)),
+        hosts_file_path: hosts_file_path.unwrap_or_else(default_hosts_file_path),
+        resolve,
     }
 }
 
-pub fn evaluate_address<Arg0, Arg1, Arg2, Arg3>(policy: Arg0, host: Arg1, port: Arg2, address: Arg3) {
-    evaluate_address_internal policy host port address ()
+pub fn is_reserved_port(policy: &Policy, port: i64) -> bool {
+    blocked_management_ports.contains(&port)
+        || (policy.reserved_local_ports)().contains(&port)
 }
 
-pub fn cancelled_error() {
-    plain "Browser tunnel connection was cancelled."
+pub fn is_granted(policy: &Policy, host: &str, port: i64) -> bool {
+    let granted = policy.granted.lock();
+    match granted.get(&normalize_host(host)) {
+        Some(ports) => ports.contains(&port),
+        None => false,
+    }
 }
 
-//* Resolves [host] once, validates EVERY resolved address against
-//    policy, enforces single-class answers and sticky process-wide
-//    class pins, and returns the complete verified list.
-pub fn resolve_target<Arg0, Arg1, Arg2, Arg3>(policy: Arg0, host: Arg1, port: Arg2, cancelled: Arg3) {
-    let normalized = normalize_host host ;
-      if normalized == "" {
-        Err (denied "Target blocked by egress policy: empty target host.")
-      } else if is_metadata_host normalized {
-        Err (denied "Target blocked by egress policy: metadata target.")
-      } else {
-        let literal = parse_ip_literal normalized ;
-        let resolved =
-          match literal {
-           Some literal => Ok [ literal ]
-          , None => (
-              match policy.resolve {
-               Some resolve => resolve normalized
-              , None => default_resolve normalized)
-        ;
-        match resolved {
-         Err message => Err (plain message)
-        , Ok resolved =>
-            if cancelled () { Err cancelled_error
-            } else if resolved == vec![] {
-              Err
-                (plain (format! "Could not resolve target host: {}" normalized))
+// Grants one attachment access to an explicit private preview
+// host/port (and optional HMR ports). Refuses reserved metadata
+// hostnames/IPs and management or server-owned ports.
+pub fn grant(
+    policy: &Policy,
+    host: &str,
+    port: i64,
+    extra_ports: Vec<i64>,
+) -> Result<(), Error> {
+    let normalized = normalize_host(host);
+    if normalized.is_empty() || is_metadata_host(&normalized) {
+        return Err(denied(format!("Cannot grant reserved metadata host: {}", host)));
+    }
+    let literal_denied = match parse_ip_literal(&normalized) {
+        Some(literal) => matches!(classify_ip(&literal.address), Metadata | Reserved),
+        None => false,
+    };
+    if literal_denied {
+        return Err(denied(format!("Cannot grant reserved address: {}", host)));
+    }
+    let mut ports = vec![port];
+    ports.extend(extra_ports);
+    for candidate in &ports {
+        if *candidate < 1 || *candidate > 65_535 {
+            return Err(denied(format!("Invalid port in grant: {}", candidate)));
+        } else if is_reserved_port(policy, *candidate) {
+            return Err(denied(format!(
+                "Cannot grant protected management port {}.",
+                candidate
+            )));
+        }
+    }
+    let mut granted = policy.granted.lock();
+    let existing = granted.get(&normalized).cloned().unwrap_or_default();
+    let mut merged = existing;
+    for port in ports {
+        if !merged.contains(&port) {
+            merged.insert(0, port);
+        }
+    }
+    granted.insert(normalized, merged);
+    Ok(())
+}
+
+pub fn evaluate_address_internal(
+    policy: &Policy,
+    host: &str,
+    port: i64,
+    address: &str,
+    hosts_loopback: Option<&HashSet<String>>,
+) -> Decision {
+    let normalized = normalize_host(host);
+    if normalized.is_empty() || is_metadata_host(&normalized) {
+        return Denied {
+            address_class: Metadata,
+            reason: "Target blocked by egress policy: metadata target.".to_string(),
+        };
+    }
+    let cls = classify_ip(address);
+    if cls == Metadata || cls == Reserved {
+        return Denied {
+            address_class: cls,
+            reason: "Target blocked by egress policy: reserved target address.".to_string(),
+        };
+    }
+    // RFC 6761 strictly, before grants or private-LAN opt-in:
+    // .localhost may ONLY resolve to direct loopback.
+    if is_reserved_localhost_domain(&normalized) && !is_direct_loopback_address(address) {
+        return Denied {
+            address_class: cls,
+            reason: "Target blocked by egress policy: .localhost must resolve to loopback."
+                .to_string(),
+        };
+    }
+    match cls {
+        Loopback => {
+            if is_reserved_port(policy, port) {
+                Denied {
+                    address_class: cls,
+                    reason: "Target blocked by egress policy: protected local port.".to_string(),
+                }
             } else {
-              let needs_hosts_check =
-                literal == None
-                && ! (is_loopback_host_name normalized)
-                && List::exists
-                     (|candidate| is_direct_loopback_address candidate.address)
-                     resolved
-              ;
-              let hosts_loopback =
-                if needs_hosts_check {
-                  Some (load_hosts_loopback_set path:policy.hosts_file_path ())
-                } else { None
-              ;
-              if cancelled () { Err cancelled_error
-              } else {
-                // Every address must pass AND share one uniform class.
-                /*RT-TODO: local recursive fn*/ let validate = |uniform| match __arg {
-                   [] => Ok uniform
-                  , candidate /*RT-TODO: cons*/ , rest => (
-                      match
-                        evaluate_address_internal policy host:normalized port
-                          address:candidate.address hosts_loopback ()
-                      {
-                       Denied { reason, _ } => Err (denied reason)
-                      , Allowed cls => (
-                          match cls {
-                           Metadata , Reserved =>
-                              Err
-                                (denied
-                                   "Target blocked by egress policy: reserved \
-                                target address.")
-                          , Public , Loopback , Private => (
-                              match uniform {
-                               None => validate (Some cls) rest
-                              , Some uniform if uniform == cls =>
-                                  validate (Some cls) rest
-                              , Some _ =>
-                                  Err
-                                    (denied
-                                       "Target blocked by egress policy: mixed \
-                                    address classes."))))
-                ;
-                (match validate None resolved {
-                 Err _ /*RT-TODO: as-pattern*/ @ error => error
-                , Ok None =>
-                    Err
-                      (denied
-                         "Target blocked by egress policy: unclassified target.")
-                , Ok (Some uniform_class) =>
-                    // Sticky pin for every non-literal, non-*.localhost
-    //                   hostname; never admit a host without recording it.
-                    if literal != None || is_loopback_host_name normalized {
-                      Ok resolved
-                    } else {
-                      let store = policy.pin_store ;
-                      Mutex::lock store.pin_mutex;
-                      let pinned =
-                        if Hashtbl::mem store.public_pins normalized {
-                          Some Public
-                        } else { Hashtbl::find_opt store.local_pins normalized
-                      ;
-                      let outcome =
-                        match pinned {
-                         Some pinned if pinned != uniform_class =>
-                            Err
-                              (denied
-                                 "Target blocked by egress policy: DNS address \
-                              class changed.")
-                        , Some _ => Ok resolved
-                        , None =>
-                            if uniform_class == Public {
-                              if
-                                Hashtbl::length store.public_pins
-                                >= store.max_public_pins
-                              {
-                                Err
-                                  (denied
-                                     "Target blocked by egress policy: DNS pin \
-                                  capacity exceeded.")
-                              } else { {
-                                Hashtbl::replace store.public_pins normalized ();
-                                Ok resolved
-                              }
-                            } else if
-                              Hashtbl::length store.local_pins
-                              >= store.max_local_pins
-                            {
-                              Err
-                                (denied
-                                   "Target blocked by egress policy: local DNS \
-                                pin capacity exceeded.")
-                            } else { {
-                              Hashtbl::replace store.local_pins normalized
-                                uniform_class;
-                              Ok resolved
-                            }
-                      ;
-                      Mutex::unlock store.pin_mutex;
-                      outcome)
+                let hosts_authorized = is_direct_loopback_address(address)
+                    && match hosts_loopback {
+                        Some(hosts) => hosts.contains(&normalized),
+                        None => false,
+                    };
+                if is_loopback_host_name(&normalized)
+                    || is_granted(policy, &normalized, port)
+                    || hosts_authorized
+                {
+                    Allowed(cls)
+                } else {
+                    Denied {
+                        address_class: cls,
+                        reason: "Target blocked by egress policy: loopback target is not authorized."
+                            .to_string(),
+                    }
+                }
+            }
+        }
+        Private => {
+            if is_reserved_port(policy, port) {
+                Denied {
+                    address_class: cls,
+                    reason: "Target blocked by egress policy: protected private port.".to_string(),
+                }
+            } else if policy.allow_private_lan || is_granted(policy, &normalized, port) {
+                Allowed(cls)
+            } else {
+                Denied {
+                    address_class: cls,
+                    reason:
+                        "Target blocked by egress policy: private network target is not authorized."
+                            .to_string(),
+                }
+            }
+        }
+        Public => Allowed(Public),
+        Metadata | Reserved => panic!("assert false: metadata/reserved handled above"),
     }
+}
+
+pub fn evaluate_address(policy: &Policy, host: &str, port: i64, address: &str) -> Decision {
+    evaluate_address_internal(policy, host, port, address, None)
+}
+
+pub fn cancelled_error() -> Error {
+    plain("Browser tunnel connection was cancelled.".to_string())
+}
+
+// Resolves [host] once, validates EVERY resolved address against
+// policy, enforces single-class answers and sticky process-wide
+// class pins, and returns the complete verified list.
+// OCaml optional param cancelled defaults to fun () -> false.
+pub fn resolve_target(
+    policy: &Policy,
+    host: &str,
+    port: i64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<ResolvedAddress>, Error> {
+    let normalized = normalize_host(host);
+    if normalized.is_empty() {
+        return Err(denied(
+            "Target blocked by egress policy: empty target host.".to_string(),
+        ));
     }
+    if is_metadata_host(&normalized) {
+        return Err(denied(
+            "Target blocked by egress policy: metadata target.".to_string(),
+        ));
     }
+    let literal = parse_ip_literal(&normalized);
+    let resolved = match &literal {
+        Some(literal) => Ok(vec![literal.clone()]),
+        None => match &policy.resolve {
+            Some(resolve) => resolve(&normalized),
+            None => default_resolve(&normalized),
+        },
+    };
+    let resolved = match resolved {
+        Err(message) => return Err(plain(message)),
+        Ok(resolved) => resolved,
+    };
+    if cancelled() {
+        return Err(cancelled_error());
     }
+    if resolved.is_empty() {
+        return Err(plain(format!(
+            "Could not resolve target host: {}",
+            normalized
+        )));
     }
+    let needs_hosts_check = literal.is_none()
+        && !is_loopback_host_name(&normalized)
+        && resolved
+            .iter()
+            .any(|candidate| is_direct_loopback_address(&candidate.address));
+    let hosts_loopback = if needs_hosts_check {
+        Some(load_hosts_loopback_set(Some(policy.hosts_file_path.clone())))
+    } else {
+        None
+    };
+    if cancelled() {
+        return Err(cancelled_error());
     }
+    // Every address must pass AND share one uniform class.
+    let mut uniform: Option<AddressClass> = None;
+    for candidate in &resolved {
+        match evaluate_address_internal(
+            policy,
+            &normalized,
+            port,
+            &candidate.address,
+            hosts_loopback.as_ref(),
+        ) {
+            Denied { reason, .. } => return Err(denied(reason)),
+            Allowed(cls) => match cls {
+                Metadata | Reserved => {
+                    return Err(denied(
+                        "Target blocked by egress policy: reserved target address."
+                            .to_string(),
+                    ));
+                }
+                Public | Loopback | Private => match uniform {
+                    None => uniform = Some(cls),
+                    Some(u) if u == cls => {}
+                    Some(_) => {
+                        return Err(denied(
+                            "Target blocked by egress policy: mixed address classes."
+                                .to_string(),
+                        ));
+                    }
+                },
+            },
+        }
     }
+    let uniform_class = match uniform {
+        None => {
+            return Err(denied(
+                "Target blocked by egress policy: unclassified target.".to_string(),
+            ));
+        }
+        Some(uniform_class) => uniform_class,
+    };
+    // Sticky pin for every non-literal, non-*.localhost hostname;
+    // never admit a host without recording it.
+    if literal.is_some() || is_loopback_host_name(&normalized) {
+        return Ok(resolved);
     }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+    let store = &policy.pin_store;
+    let mut inner = store.inner.lock();
+    let pinned = if inner.public_pins.contains(&normalized) {
+        Some(Public)
+    } else {
+        inner.local_pins.get(&normalized).copied()
+    };
+    match pinned {
+        Some(pinned) if pinned != uniform_class => Err(denied(
+            "Target blocked by egress policy: DNS address class changed.".to_string(),
+        )),
+        Some(_) => Ok(resolved),
+        None => {
+            if uniform_class == Public {
+                if inner.public_pins.len() as i64 >= store.max_public_pins {
+                    Err(denied(
+                        "Target blocked by egress policy: DNS pin capacity exceeded."
+                            .to_string(),
+                    ))
+                } else {
+                    inner.public_pins.insert(normalized);
+                    Ok(resolved)
+                }
+            } else if inner.local_pins.len() as i64 >= store.max_local_pins {
+                Err(denied(
+                    "Target blocked by egress policy: local DNS pin capacity exceeded."
+                        .to_string(),
+                ))
+            } else {
+                inner.local_pins.insert(normalized, uniform_class);
+                Ok(resolved)
+            }
+        }
     }
 }
 
 // --- connect to verified IPs only ---
-pub fn sockaddr_of_resolved<Arg1>(resolved: ResolvedAddress, port: Arg1) {
-    /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-        Some
-          (Unix::ADDR_INET
-             (Unix::inet_addr_of_string resolved.address, port))
-      { Failure _ => None
-    })() /*RT-TODO: catch arms*/ { }
-}
-}
-pub fn connect_one<Arg0, Arg1, Arg2>(sockaddr: Arg0, deadline: Arg1, cancelled: Arg2) {
-    let fd = Unix::socket (Unix::domain_of_sockaddr sockaddr) Unix::SOCK_STREAM 0 ;
-      Unix::set_close_on_exec fd;
-      let fail = |error|
-        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::close fd { Unix::Unix_error _ => ());
-        Err error
-      ;
-      /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
-        Unix::set_nonblock fd;
-        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::connect fd sockaddr
-         { Unix::Unix_error (Unix::EINPROGRESS, _, _) =>
-           /*RT-TODO: local recursive fn*/ let wait = |_|
-             if cancelled () { panic! Exit;
-             let remaining = deadline - Unix::gettimeofday () ;
-             if remaining <= 0.0 {
-               panic! (Unix::Unix_error (Unix::ETIMEDOUT, "connect", ""));
-             let slice = min remaining 0.05 ;
-             let (_, writable, _) = crate::platform::process::select(vec![], vec![fd], vec![], slice);
-             if writable == vec![] { wait ()
-             } else {
-               match Unix::getsockopt_error fd {
-                Some error => panic! (Unix::Unix_error (error, "connect", ""))
-               , None => ()
-           ;
-           wait ());
-        Unix::clear_nonblock fd;
-        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::setsockopt fd Unix::TCP_NODELAY true { Unix::Unix_error _ => ());
-        Ok fd
-      {
-       Exit => fail cancelled_error
-      , Unix::Unix_error (Unix::ETIMEDOUT, _, _) =>
-          fail (plain "Browser tunnel target connection timed out.")
-      , Unix::Unix_error (error, _, _) =>
-          fail
-            (plain
-               (format! "connect {}" (Unix::error_message error)))
-    })() /*RT-TODO: catch arms*/ { }
-    }
-    }
-    }
-    }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
-    })() /*RT-TODO: catch arms*/ { }
+pub fn sockaddr_of_resolved(resolved: &ResolvedAddress, port: i64) -> Option<SocketAddr> {
+    let ip: std::net::IpAddr = resolved.address.parse().ok()?;
+    Some(SocketAddr::new(ip, port as u16))
 }
 
-//* Connects only to verified IPs (resolveAndConnect). The returned
-//    fd is blocking, TCP_NODELAY, half-open capable.
-}}}}
-pub fn resolve_and_connect<Arg0, Arg1, Arg2, Arg3, Arg4>(policy: Arg0, host: Arg1, port: Arg2, cancelled: Arg3, timeout_ms: Arg4) {
-    if cancelled () { Err cancelled_error
-      } else {
-        match resolve_target policy host port cancelled () {
-         Err _ /*RT-TODO: as-pattern*/ @ error => error
-        , Ok verified =>
-            if cancelled () { Err cancelled_error
-            } else {
-              let deadline =
-                Unix::gettimeofday () + (float_of_int timeout_ms / 1000.0)
-              ;
-              /*RT-TODO: local recursive fn*/ let try_each = |last_error| match __arg {
-                 [] =>
-                    Err
-                      (Option::value(last_error,
-                           plain("Browser tunnel closed while connecting.")))
-                , (resolved : resolved_address) /*RT-TODO: cons*/ , rest => (
-                    match sockaddr_of_resolved resolved port {
-                     None =>
-                        try_each
-                          (Some
-                             (plain
-                                (format! "Invalid target address: {}"
-                                   resolved.address)))
-                          rest
-                    , Some sockaddr => (
-                        match connect_one sockaddr deadline cancelled {
-                         Ok fd => Ok fd
-                        , Err error =>
-                            if
-                              error.message
-                              == "Browser tunnel target connection timed out."
-                              || error == cancelled_error
-                            { Err error
-                            } else {
-                              // Node's error names the target; keep the
-    //                             connect wording with host:port appended by
-    //                             the caller-visible message.
-                              try_each
-                                (Some
-                                   {
-                                     error {
-                                     message :
-                                       format! "{} {}:{}" error.message
-                                         host port,
-                                   })
-                                rest))
-              ;
-              try_each None verified
-    }
-    }
-    }
-    }
-    }
-    }
+pub fn now_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+// OCaml: nonblock connect + Platform.Process.select wait slices of
+// 50ms under one deadline, cancelled checked per slice, then
+// clear_nonblock + TCP_NODELAY. std TcpStream has no nonblock
+// connect; connect_timeout in 50ms slices preserves the deadline /
+// cancellation / timeout-message behaviour (a timed-out slice
+// retries with a fresh socket).
+pub fn connect_one(
+    sockaddr: SocketAddr,
+    deadline: f64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<TcpStream, Error> {
+    loop {
+        if cancelled() {
+            return Err(cancelled_error());
+        }
+        let remaining = deadline - now_seconds();
+        if remaining <= 0.0 {
+            return Err(plain(
+                "Browser tunnel target connection timed out.".to_string(),
+            ));
+        }
+        let slice = remaining.min(0.05);
+        match TcpStream::connect_timeout(
+            &sockaddr,
+            std::time::Duration::from_secs_f64(slice),
+        ) {
+            Ok(fd) => {
+                let _ = fd.set_nodelay(true);
+                return Ok(fd);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                if now_seconds() >= deadline {
+                    return Err(plain(
+                        "Browser tunnel target connection timed out.".to_string(),
+                    ));
+                }
+            }
+            Err(e) => {
+                return Err(plain(format!("connect {}", e)));
+            }
+        }
     }
 }
+
+// Connects only to verified IPs (resolveAndConnect). The returned
+// fd is blocking, TCP_NODELAY, half-open capable.
+// OCaml optional params cancelled / timeout_ms (default 10_000).
+pub fn resolve_and_connect(
+    policy: &Policy,
+    host: &str,
+    port: i64,
+    cancelled: &dyn Fn() -> bool,
+    timeout_ms: i64,
+) -> Result<TcpStream, Error> {
+    if cancelled() {
+        return Err(cancelled_error());
+    }
+    let verified = resolve_target(policy, host, port, cancelled)?;
+    if cancelled() {
+        return Err(cancelled_error());
+    }
+    let deadline = now_seconds() + (timeout_ms as f64 / 1000.0);
+    let mut last_error: Option<Error> = None;
+    for resolved in &verified {
+        match sockaddr_of_resolved(resolved, port) {
+            None => {
+                last_error = Some(plain(format!(
+                    "Invalid target address: {}",
+                    resolved.address
+                )));
+            }
+            Some(sockaddr) => match connect_one(sockaddr, deadline, cancelled) {
+                Ok(fd) => return Ok(fd),
+                Err(error) => {
+                    if error.message == "Browser tunnel target connection timed out."
+                        || error == cancelled_error()
+                    {
+                        return Err(error);
+                    }
+                    // Node's error names the target; keep the connect
+                    // wording with host:port appended by the
+                    // caller-visible message.
+                    last_error = Some(Error {
+                        message: format!("{} {}:{}", error.message, host, port),
+                        denied: error.denied,
+                    });
+                }
+            },
+        }
+    }
+    Err(last_error
+        .unwrap_or_else(|| plain("Browser tunnel closed while connecting.".to_string())))
 }

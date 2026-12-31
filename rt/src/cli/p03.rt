@@ -9,49 +9,43 @@ pub type RtAny = String;
    argument, stats extra --log-level bogus the unexpected
    positional). Unknown-flag / missing-value errors still win. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, command: RtAny, value_flags: RtAny, bool_flags: RtAny, args: RtAny) -> RtAny {
+pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, command: RtAny, value_flags: RtAny, bool_flags: RtAny, args: Vec<String>) -> RtAny {
       let local_candidates =
-        rt_list_filter
-          (fun name ->
-            not (rt_list_mem name [ "--help"; "-h"; "--version"; "-v" ]))
-          (bool_flags @ rt_list_map fst value_flags)
+        rt_list_filter((|name|
+            not (rt_list_mem(name, vec![ "--help", "-h", "--version", "-v" ]))), (rt_append(bool_flags, rt_list_map(fst, value_flags))))
       ;
       let value_flags =
-        value_flags
-        @ (if server_flags then global_value_flags
-           else
-             rt_list_filter
-               (fun (name, _) -> name != "--server")
-               global_value_flags)
+        rt_append(value_flags, (if server_flags { global_value_flags()
+           } else {
+             rt_list_filter((|(name, _)| name != "--server"), global_value_flags()) } ))
       ;
       let bool_flags =
-        bool_flags
-        @ (if server_flags then global_bool_flags
-           else rt_list_filter (fun name -> name != "--standalone") global_bool_flags)
+        rt_append(bool_flags, (if server_flags { global_bool_flags()
+           } else { rt_list_filter((|name| name != "--standalone"), global_bool_flags()) } ))
       ;
-      let errors = ref [] ;
+      let errors = rt_ref(vec![]) ;
       /* (is_global, message): local flag validation beats positional
          arity, global flag validation (--log-level/--completions)
          loses to it (verified against the original binary). */
-      let validation = ref [] ;
+      let validation = rt_ref(vec![]) ;
       let add_validation ?(duplicate = false) canonical message =
         let is_global =
-          rt_list_mem canonical [ "--log-level"; "--completions"; "--server" ]
+          rt_list_mem(canonical, vec![ "--log-level", "--completions", "--server" ])
         ;
         /* Duplicate-occurrence validation beats value validation for
            the same flag (pair --url a --url b reports occurrences). */
-        if duplicate then validation = (is_global, message) :: *validation
-        else validation = *validation @ [ (is_global, message) ]
-      ;
-      let counts = ref [] ;
-      let count canonical =
+        if duplicate { validation = rt_cons((is_global, message), *validation)
+        } else { validation = *rt_append(validation, [ (is_global, message) ])
+       } ;
+      let counts = rt_ref(vec![]) ;
+      let count = |canonical|
         let n =
-          match rt_list_assoc_opt canonical *counts with
-          | Some n -> n + 1
-          | None -> 1
-        ;
-        counts = (canonical, n) :: rt_list_remove_assoc canonical *counts;
-        if n = 2 && not (rt_list_mem canonical repeatable_flags) then
+          match rt_list_assoc_opt(canonical, *counts) {
+           Some(n) => ( n + 1
+          ),  None => ( 1
+        ) } ;
+        counts = rt_cons((canonical, n), rt_list_remove_assoc(canonical, *counts));
+        if n == 2 && not (rt_list_mem(canonical, repeatable_flags())) {
           add_validation duplicate: true canonical
             (format!
                "Invalid value for flag %s: \"2 occurrences\". Expected: at \
@@ -60,7 +54,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
       in
       /* Short bool aliases share the long flagRtAny canonical name so
          duplicates across spellings count together (-c/--continue). */
-      let bool_canonical name =
+      let bool_canonical = |name|
         match
           rt_list_assoc_opt name
             [ ("-c", "--continue"); ("-f", "--force"); ("-y", "--yes") ]
@@ -68,8 +62,8 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
         | Some long when rt_list_mem long bool_flags -> long
         | _ -> name
       in
-      let add_bool bools canonical value =
-        let canonical = bool_canonical canonical in
+      let add_bool = |bools, canonical, value|
+        let canonical = bool_canonical canonical;
         count canonical;
         if value then
           if rt_list_mem canonical bools then bools
@@ -88,7 +82,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
           in
           marker :: rt_list_filter (fun name -> name != canonical) bools
       in
-      let record_value canonical value values =
+      let record_value = |canonical, value, values|
         (match (canonical, value) with
          | "--log-level", value
            when not
@@ -101,10 +95,9 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                    \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \
                    \"warning\" | \"error\" | \"fatal\" | \"none\""
                   value)
-         | "--completions", value
+          } | "--completions", value
            when not
-                  (rt_list_mem value
-                     [ "bash"; "zsh"; "fish"; "powershell"; "sh"; "pwsh" ]) ->
+                  (rt_list_mem(value, vec![ "bash", "zsh", "fish", "powershell", "sh", "pwsh" ])) ->
              add_validation "--completions"
                (format!
                   "Invalid value for flag --completions: %S. Expected: \
@@ -112,7 +105,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                    \"pwsh\""
                   value)
          | "--server", "" ->
-             errors =
+             errors ==
                *errors
                @ [
                    "Missing value for flag --server. Expected an http(s) \
@@ -121,94 +114,88 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
          | "--server", value
            when (let valid_host_port host =
                    let hostname, port =
-                     if String.length host > 0 && host.[0] = '[' then
-                       match String.index_opt host ']' with
+                     if rt_string_length host > 0 && host.[0] = '[' then
+                       match rt_string_index_opt host ']' with
                        | Some i ->
-                           ( String.sub host 0 (i + 1),
-                             if i + 1 < String.length host
+                           ( rt_string_sub host 0 (i + 1),
+                             if i + 1 < rt_string_length host
                                 && host.[i + 1] = ':'
                              then
                                Some
-                                 (String.sub host (i + 2)
-                                    (String.length host - i - 2))
-                             else if i + 1 = String.length host then None
+                                 (rt_string_sub host (i + 2)
+                                    (rt_string_length host - i - 2))
+                             else if i + 1 = rt_string_length host then None
                              else Some "" )
                        | None -> (host, Some "")
                      else
-                       match String.rindex_opt host ':' with
+                       match rt_string_rindex_opt host ':' with
                        | Some i ->
-                           ( String.sub host 0 i,
+                           ( rt_string_sub host 0 i,
                              Some
-                               (String.sub host (i + 1)
-                                  (String.length host - i - 1)) )
+                               (rt_string_sub host (i + 1)
+                                  (rt_string_length host - i - 1)) )
                        | None -> (host, None)
                    in
-                   hostname <> ""
-                   && String.for_all
+                   hostname != ""
+                   && rt_string_for_all
                         (fun c ->
-                          (c >= RtAny' && c <= RtAny')
+                          (c >= b'a' && c <= b'z')
                           || (c >= 'A' && c <= 'Z')
                           || (c >= '0' && c <= '9')
-                          || String.contains "._-[]:" c)
+                          || rt_string_contains "._-vec![]:" c)
                         hostname
                    &&
                    match port with
                    | None -> true
                    | Some port ->
-                       port <> ""
-                       && String.for_all
+                       port != ""
+                       && rt_string_for_all
                             (fun c -> c >= '0' && c <= '9')
                             port
                  in
                  let authority =
-                   match String.index_opt value ':' with
+                   match rt_string_index_opt value ':' with
                    | Some i
-                     when i + 2 < String.length value
-                          && String.sub value (i + 1) 2 = "//" ->
+                     when i + 2 < rt_string_length value
+                          && rt_string_sub value (i + 1) 2 = "//" ->
                        if
                          not
-                           (List.mem (String.sub value 0 i)
-                              [ "http"; "https" ])
-                       then None
-                       else
+                           (rt_list_mem((rt_string_sub(value, 0, i)), vec)![ "http", "https" ])
+                       { None
+                       } else {
                          let rest =
-                           String.sub value (i + 3)
-                             (String.length value - i - 3)
+                           rt_string_sub(value, (i + 3), (rt_string_length(value, - i) - 3))
                          in
-                         Some
-                           (match String.index_opt rest '/' with
-                            | Some j -> String.sub rest 0 j
-                            | None -> rest)
-                   | _ ->
-                       Some
-                         (match String.index_opt value '/' with
-                          | Some j -> String.sub value 0 j
-                          | None -> value)
+                         Some((match rt_string_index_opt(rest, b, '/', {
+                             Some(j) => ( rt_string_sub(rest, 0, j)
+                            ),  None => ( rest) }) ))
+                    } | _ ->
+                       Some((match rt_string_index_opt(value, b, '/', {
+                           Some(j) => ( rt_string_sub(value, 0, j)
+                          ),  None => ( value) }) ))
                  in
-                 String.exists
-                   (fun c -> c = ' ' || c = '\t' || c = '\n' || c = '@')
-                   value
+                 rt_string_exists((|c| c = b' ' || c = b'\t' || c = b'\n' || c = b'@'), value)
                  ||
-                 match authority with
-                 | None -> true
-                 | Some host -> not (valid_host_port host)) ->
+                 match authority {
+                  None => ( true
+                 ),  Some(host) => ( not (valid_host_port host)) } ) ->
              add_validation "--server"
-               (Printf.sprintf
+               (format!
                   "Invalid value for flag --server: %S. Expected an http(s) \
                    server URL or a host such as example.com"
                   value)
          | canonical, value
            when expected_of_flag ~command canonical = "key=value" -> (
-             match String.index_opt value '=' with
+             match rt_string_index_opt value '=' with
              | None ->
                  add_validation canonical
-                   (Printf.sprintf
+                   (format!
                       "Invalid value for flag %s: %S. Expected: Invalid \
                        key=value format. Expected format: key=value, got: %s"
                       canonical value value)
-             | Some i when i = 0 || i = String.length value - 1 ->
+             | Some i when i = 0 || i = rt_string_length value - 1 ->
                  add_validation canonical
-                   (Printf.sprintf
+                   (format!
                       "Invalid value for flag %s: %S. Expected: Invalid \
                        key=value format. Both key and value must be \
                        non-empty. Got: %s"
@@ -217,12 +204,12 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
          | canonical, value
            when (match (command, canonical) with
                  | "opencode Vec<auth>", "--format" ->
-                     not (List.mem value [ "default"; "json" ])
+                     not (rt_list_mem value [ "default"; "json" ])
                  | "opencode Vec<session>", "--format" ->
-                     not (List.mem value [ "table"; "json" ])
+                     not (rt_list_mem value [ "table"; "json" ])
                  | "opencode upgrade", "--method" ->
                      not
-                       (List.mem value
+                       (rt_list_mem value
                           [ "curl"; "npm"; "pnpm"; "bun"; "yarn"; "vp"; "brew";
                             "winget" ])
                  | _ -> false) ->
@@ -235,17 +222,17 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                      "winget" ]
              in
              add_validation canonical
-               (Printf.sprintf "Invalid value for flag %s: %S. Expected: %s"
+               (format!("Invalid value for flag {}: %S. Expected: {}")
                   canonical value
-                  (String.concat " | "
-                     (List.map (Printf.sprintf "%S") choices)))
+                  (rt_string_concat " | "
+                     (rt_list_map (format!("%S", ) choices))))
          | "--url", value
-           when command = "opencode pair" && value <> ""
+           when command = "opencode pair" && value != ""
                 && (match Service.parse_server_url value with
                     | Ok _ -> false
                     | Error _ -> true) ->
              add_validation "--url"
-               (Printf.sprintf
+               (format!
                   "Invalid value for flag --url: %S. Expected an HTTP(S) \
                    server URL without credentials, query parameters, or a \
                    fragment"
@@ -269,7 +256,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                     "Invalid value for flag %s: %S. Expected: omit the value \
                      and use --no-%s%s by itself to set %s to false"
                     canonical value
-                    (String.sub canonical 2 (String.length canonical - 2))
+                    (rt_string_sub canonical 2 (rt_string_length canonical - 2))
                     (if space_form then "" else "=" ^ value)
                     canonical;
                 ];
@@ -278,21 +265,21 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
             errors :=
               !errors
               @ [
-                  Printf.sprintf "Missing value for flag %s. Expected %s"
+                  format!("Missing value for flag {}. Expected {}")
                     canonical bool_expected;
                 ];
             None
         | Some value -> (
-            match bool_of_string_opt value with
+            match rt_bool_of_string_opt value with
             | Some parsed -> Some parsed
             | None ->
                 add_validation canonical
-                  (Printf.sprintf "Invalid value for flag %s: %S. Expected %s"
+                  (format!("Invalid value for flag {}: %S. Expected {}")
                      canonical value bool_expected);
                 None)
       in
       /* Resolve a long name: exact, --<short> alias, --no-<bool>. */
-      let resolve_long name =
+      let resolve_long = |name|
         match rt_list_assoc_opt name value_flags with
         | Some canonical -> Poly::Value canonical
         | None ->
@@ -315,7 +302,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
               Poly::Bool ("--" + rt_string_sub name 5 (rt_string_length name - 5), true)
             else if rt_string_length name = 3 && name[0] = '-' && name[1] = '-'
             then
-              let short = "-" + rt_string_make 1 name[2] in
+              let short = "-" + rt_string_make 1 name[2];
               match rt_list_assoc_opt short value_flags with
               | Some canonical -> Poly::Value canonical
               | None ->
@@ -323,11 +310,11 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                   else Poly::Unknown
             else Poly::Unknown
       in
-      let rec loop values bools pos = function
+      let rec = |loop, values, bools, pos| function
         | [] -> (values, bools, pos)
         | "--" :: rest -> (values, bools, rt_list_rev pos @ rest |> rt_list_rev)
         | arg :: rest -> (
-            let name, inline = split_eq arg in
+            let name, inline = split_eq arg;
             if name = "--" && inline != None then
               /* --=foo: empty flag name is a positional in the
                  original (root: No directory or command named). */
@@ -361,7 +348,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                   let inline, rest, space_form =
                     match (inline, rest) with
                     | None, next :: rest'
-                      when bool_of_string_opt next != None ->
+                      when rt_bool_of_string_opt next != None ->
                         (Some next, rest', true)
                     | _ -> (inline, rest, false)
                   in
@@ -389,10 +376,10 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
               let chars =
                 rt_list_init (rt_string_length name - 1) (fun i -> name[i + 1])
               in
-              let rec cluster values bools = function
+              let rec = |cluster, values, bools| function
                 | [] -> loop values bools pos rest
                 | [ last ] -> (
-                    let short = "-" + rt_string_make 1 last in
+                    let short = "-" + rt_string_make 1 last;
                     match rt_list_assoc_opt short value_flags with
                     | Some canonical -> (
                         count canonical;
@@ -421,7 +408,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                           let inline, rest =
                             match (inline, rest) with
                             | None, next :: rest'
-                              when bool_of_string_opt next != None ->
+                              when rt_bool_of_string_opt next != None ->
                                 (Some next, rest')
                             | _ -> (inline, rest)
                           in
@@ -431,7 +418,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                           | None ->
                               count (bool_canonical short);
                               loop values bools pos rest
-                        else if last = RtAny' || last = RtAny' then
+                        else if last = b'h' || last = b'v' then
                           loop values bools pos rest
                         else {
                           errors =
@@ -443,7 +430,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                           loop values bools pos rest
                         })
                 | char :: more -> (
-                    let short = "-" + rt_string_make 1 char in
+                    let short = "-" + rt_string_make 1 char;
                     match rt_list_assoc_opt short value_flags with
                     | Some canonical ->
                         count canonical;
@@ -453,7 +440,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
                     | None ->
                         if rt_list_mem short bool_flags then
                           cluster values (add_bool bools short true) more
-                        else if char = RtAny' || char = RtAny' then
+                        else if char = b'h' || char = b'v' then
                           cluster values bools more
                         else {
                           errors =
@@ -468,14 +455,14 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
               cluster values bools chars
             else loop values bools (arg :: pos) rest)
       in
-      let values, bools, pos = loop [] [] [] args in
-      let positionals = rt_list_rev pos in
+      let values, bools, pos = loop [] [] [] args;
+      let positionals = rt_list_rev pos;
       let arity =
         match arity with
         | Some _ -> arity
         | None ->
             /* Positional arity per command spec (commands.ts). */
-            let spec minimum maximum missing =
+            let spec = |minimum, maximum, missing|
               Some (minimum, maximum, missing)
             in
             (match command with
@@ -525,7 +512,7 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
         match arity with
         | None -> None
         | Some (minimum, maximum, missing) ->
-            let count = rt_list_length positionals in
+            let count = rt_list_length positionals;
             if count < minimum then
               Some
                 (match rt_list_nth_opt missing count with
@@ -552,17 +539,17 @@ pub fn parse_spec(arg0: RtAny /* pattern: server_flags = true */, arity: RtAny, 
       match (*errors, local_validation, arity_error, global_validation) with
       | [], None, None, None ->
           Ok { values = rt_list_rev values; bools = rt_list_rev bools; positionals }
-      | [], Some message, _, _ -> Error (format_errors [ message ])
-      | [], None, Some message, _ -> Error (format_errors [ message ])
-      | [], None, None, Some message -> Error (format_errors [ message ])
-      | errors, _, _, _ -> Error (format_errors errors)
+      | [], Some message, _, _ -> Err(format_errors [ message ])
+      | [], None, Some message, _ -> Err(format_errors [ message ])
+      | [], None, None, Some message -> Err(format_errors [ message ])
+      | errors, _, _, _ -> Err(format_errors errors)
 }
 
-pub fn value_of(parsed: RtAny, name: RtAny) -> RtAny {
+pub fn value_of(parsed: RtAny, name: &str) -> RtAny {
      rt_list_assoc_opt name parsed.values
 }
 
-pub fn has_bool(parsed: RtAny, name: RtAny) -> RtAny {
+pub fn has_bool(parsed: RtAny, name: &str) -> RtAny {
      rt_list_mem name parsed.bools
 }
 
@@ -616,8 +603,8 @@ pub fn is_global_flag_token(arg: RtAny) -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn scan_leading_flags(value_flags: RtAny, bool_flags: RtAny, args: RtAny) -> RtAny {
-      let scan leading unknowns = function
+pub fn scan_leading_flags(value_flags: RtAny, bool_flags: RtAny, args: Vec<String>) -> RtAny {
+      let scan = |leading, unknowns| function
         | [] -> (rt_list_rev leading, rt_list_rev unknowns, [])
         | "--" :: rest -> (rt_list_rev leading, rt_list_rev unknowns, "--" :: rest)
         | arg :: rest
@@ -648,7 +635,7 @@ pub fn scan_leading_flags(value_flags: RtAny, bool_flags: RtAny, args: RtAny) ->
               let unknown_chars =
                 rt_list_filter
                   (fun c ->
-                    c != RtAny' && c != RtAny'
+                    c != b'h' && c != b'v'
                     && not (rt_list_mem ("-" + rt_string_make 1 c) bool_flags)
                     && not (rt_list_mem ("-" + rt_string_make 1 c) value_flags))
                   chars
@@ -665,14 +652,14 @@ pub fn scan_leading_flags(value_flags: RtAny, bool_flags: RtAny, args: RtAny) ->
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: RtAny) -> RtAny {
+pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: Vec<String>) -> RtAny {
       let known = rt_list_map (fun (name, _, _) -> name) subs ;
       let leading, unknowns, rest =
         scan_leading_flags
           value_flags: [ "--server"; "--log-level"; "--completions" ]
           bool_flags: [] args
       ;
-      let unknown_errors () =
+      let unknown_errors() =
         format_errors
           (rt_list_map (unrecognized_flag ~command candidates: []) unknowns)
       ;
@@ -682,15 +669,15 @@ pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: RtAny) ->
             rt_list_find (fun (name, _, _) -> name = sub) subs
           ;
           if unknowns != [] && not (has_help args) then
-            error_exit sub_help (unknown_errors ())
+            error_exit sub_help (unknown_errors())
           else handler (leading @ sub_rest)
       | [] ->
           if has_help args then {
             print_string help;
             0
           }
-          else if has_version args then print_version ()
-          else if unknowns != [] then error_exit help (unknown_errors ())
+          else if has_version args then print_version()
+          else if unknowns != [] then error_exit help (unknown_errors())
           else
             /* Validate bare global flags (missing/duplicate/invalid)
                through the generic parser. */
@@ -712,7 +699,7 @@ pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: RtAny) ->
           /* After [--] every token is a positional, never a
              subcommand: auth -- list / auth -- --help are unexpected
              positionals, bare auth -- prints the parent help. */
-          if unknowns != [] then error_exit help (unknown_errors ())
+          if unknowns != [] then error_exit help (unknown_errors())
           else if extras = [] then {
             print_string help;
             0
@@ -723,7 +710,7 @@ pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: RtAny) ->
             print_string help;
             0
           }
-          else if unknowns != [] then error_exit help (unknown_errors ())
+          else if unknowns != [] then error_exit help (unknown_errors())
           else
             error_exit help (unknown_subcommand ~command candidates: known arg)
 }
@@ -731,24 +718,24 @@ pub fn parent_dispatch(help: RtAny, command: RtAny, subs: RtAny, args: RtAny) ->
 /* --- runtime context: config + sqlite-backed stores --- */
 
 pub struct Context {
-    pub config: Config,
-    pub config_entries: Vec<entry>,
-    pub wired: Option<t>,
-    pub store: Session_store,
-    pub credentials: CredentialStore,
-    pub catalog: Models_catalogCatalog,
+    pub config: crate::config::Config,
+    pub config_entries: Vec<crate::config_load::Entry>,
+    pub wired: Option<crate::store_wiring::StoreWiring>,
+    pub store: crate::session_store::SessionStore,
+    pub credentials: crate::credential::Store,
+    pub catalog: crate::models_catalog::Catalog,
     pub connected: bool,
     pub connected_ids: Vec<String>,
     // RT-TODO field: /* Recompute connection state from the credential store and
     // RT-TODO field cont: re-finalize the
-    pub agents: AgentRegistry,
+    pub agents: crate::agent::Registry,
     // RT-TODO field: /* Wired subsystems (Cli_wire): formatter service for this
     // RT-TODO field cont: location, identi
-    pub identity_service: RtRef<Option<service>>,
-    pub goal: RtRef<Option<t>>,
+    pub identity_service: RtRef<Option<crate::identity::Service>>,
+    pub goal: RtRef<Option<crate::goal_wire::GoalWire>>,
     pub plugin_commands: Vec<(String, Option<String>)>,
-    pub plugin_default_model: Option<t>,
-    pub plugin_wiring: Option<t>,
+    pub plugin_default_model: Option<crate::model_ref::ModelRef>,
+    pub plugin_wiring: Option<crate::plugin_wiring::Registry>, // RT-TODO: Plugin_wiring.t struct name
     // RT-TODO field: /* Server plugin load deferred off the TUI first frame
     // RT-TODO field cont:(root_tui)
     // RT-TODO field: run once by the startup thread, merging plugin
@@ -767,7 +754,7 @@ pub struct Context {
     // RT-TODO field: None keeps the reload's own
     // RT-TODO field cont: attribution/free fallback.
     pub finalize_reload: RtAny,
-    pub catalog_mutex: Mutex,
+    pub catalog_mutex: std::sync::Mutex<()>,
     // RT-TODO field: /* Session deep state (inbox/fork/move/revert/form), shared by
     // RT-TODO field cont: the server h
     // RT-TODO field: /* One compaction executor per context (wake coalescing and
@@ -777,32 +764,40 @@ pub struct Context {
     // RT-TODO field: /* cxu save mode (user 2026-12-29): per-session cheap
     // RT-TODO field cont: compaction model over
     // RT-TODO field: a new session (or a restart) starts off. */
-    pub compaction_model_override: RtAny,
-    pub compaction_model_override_mutex: Mutex,
+    pub compaction_model_override: std::collections::HashMap<String, crate::message::ModelRef>,
+    pub compaction_model_override_mutex: std::sync::Mutex<()>,
     // RT-TODO field: /* cxu save call limit (user 2026-12-29): per-session
     // RT-TODO field cont: dialogue call limit s
     // RT-TODO field: new session starts off. */
-    pub save_limits: std::collections::HashMap<String, RtAny>,
-    pub save_limits_mutex: Mutex,
+    pub save_limits: std::collections::HashMap<String, crate::save_limit::State>,
+    pub save_limits_mutex: std::sync::Mutex<()>,
     // RT-TODO field: /* priten auto-follow-up （自动追问， user 2026-12-29):
     // RT-TODO field cont: per-session state
     // RT-TODO field: default off, a new session starts off. */
-    pub priten_auto: RtAny,
-    pub priten_auto_mutex: Mutex,
+    pub priten_auto: std::collections::HashMap<String, crate::priten_auto::State>,
+    pub priten_auto_mutex: std::sync::Mutex<()>,
     // RT-TODO field: /* Forced summary model while a save-limit compaction runs
     // RT-TODO field cont: for a session (s
     // RT-TODO field: summarize reads it. */
-    pub save_limit_forced_model: RtAny,
+    pub save_limit_forced_model: std::collections::HashMap<String, crate::message::ModelRef>,
     // RT-TODO field: /* Generic upstream session id override registry (plugin
     // RT-TODO field cont: hook, SDK set/clear
     // RT-TODO field: cleared when the session is deleted. */
-    pub upstream_session_ids: Upstream_sessio,
+    pub upstream_session_ids: crate::upstream_session::UpstreamSession,
+    pub refresh_connected: fn(),
+    pub formatter: crate::formatter::Formatter,
+    pub deferred_plugin_load: RtRef<Option<fn()>>,
+    pub deferred_catalog_load: RtRef<Option<fn()>>,
+    pub catalog_plugins_wait: RtRef<Option<fn()>>,
+    pub deep: crate::session_deep::State,
+    pub compaction_executor: RtRef<Option<RtAny>>, // RT-TODO: Compaction_exec.t
+    pub config_wire: RtAny, // RT-TODO: Config_wire.t struct name
     // RT-TODO field: /* Config observers + the domain services they feed
     // RT-TODO field cont: (config/plugin/observer
 }
 
 pub fn shell_notice_ctx(context: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 /* Package plugin installer (plugin/module.ts Npm.add branch),
@@ -810,7 +805,7 @@ pub fn shell_notice_ctx(context: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
    Cli_wire.load_plugins so configured package specifiers install
    and load as installed {directory, name}. */
 pub fn plugin_install_hook(arg0: RtAny /* hook type: RtAny /* pattern: String -> Result<String * Option<String>, string> */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-      ref None
+      rt_ref(None)
 }
 
 /* Generic plugin host hooks (docs/SWARM-HOOKS.md): the cli
@@ -820,20 +815,20 @@ pub fn plugin_install_hook(arg0: RtAny /* hook type: RtAny /* pattern: String ->
    reaches it through this hook. Last context wins, matching
    the single active surface a plugin talks to. */
 pub fn plugin_host_hooks_register(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 /* Live permission mode for plugin-spawned child sessions:
    root_tui keeps this in sync with its RtRef<auto> (prompt |
    autoaccept); a worker inherits, never exceeds, it. */
 pub fn plugin_permission_auto( bool_: RtAny, ref_: RtAny) -> RtAny {
-     ref false
+     rt_ref(false)
 }
 
 /* Flag.enabled over the resolved experimental flags
    (core/flag.ts), as the media_blob wiring resolves it. */
 // RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn flag_enabled(ctx: RtAny, name: RtAny) -> RtAny {
+pub fn flag_enabled(ctx: RtAny, name: &str) -> RtAny {
       crate::server_seed::resolve_flags channel: app_channel ctx.config_entries
       |> rt_list_assoc_opt name
       |> rt_option_map (fun (state : crate::server_seed::flag_state) -> state.enabled)
@@ -857,12 +852,12 @@ pub fn app_name(_unit: ()) -> RtAny {
 }
 
 pub fn user_agent(_unit: ()) -> RtAny {
-      format! "opencode/%s/%s/%s" app_channel version (app_name ())
+      format!("opencode/{}/{}/{}", app_channel, version, (app_name()))
 }
 
 /* server-process.ts truthy(): only "1" / "true" (any case). */
 // RT-TODO: compile-loop fix: match arms/application
-pub fn truthy_env(name: RtAny) -> RtAny {
+pub fn truthy_env(name: &str) -> RtAny {
       match rt_sys_getenv_opt name with
       | Some value -> value = "1" || rt_string_lowercase_ascii value = "true"
       | None -> false
@@ -909,14 +904,14 @@ pub fn simulation_enabled(_unit: ()) -> RtAny {
 }
 
 pub fn integrations_activated() -> RtAny {
-     ref false
+     rt_ref(false)
 }
 
 /* Lazy catalog: subsystems that captured ctx.catalog at startup
    (generate/media ops env) re-configure when the deferred catalog
    lands; filled below once configure_generate_ops exists. */
 pub fn catalog_loaded_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 /* Background catalog/plugin landing notification for the TUI:
@@ -924,7 +919,7 @@ pub fn catalog_loaded_hook(arg0: RtAny /* hook type: RtAny /* pattern: context -
    updates in place when plugin models land (the originalRtAny
    reactive model store). None outside the TUI. */
 pub fn catalog_refreshed_hook(arg0: RtAny /* hook type: RtAny /* pattern: () -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }
 
 /* mini-host.ts startup.showTiming: OPENCODE_SHOW_TTFD 1/true. */

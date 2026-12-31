@@ -14,10 +14,10 @@
 // positional/struct here; compile phase aligns with tui_dialog /
 // tui_theme / tui owning shards.
 
-use crate::tui_dialog::{Dialog, Item, Key, Kind, Size};
-use crate::tui_theme::{Color, Tui_theme};
+use crate::tui_dialog::{State as Dialog, Item, Key, Kind, Size};
+use crate::tui_theme::{Color, T as Tui_theme};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct McpServer {
     pub name: String,
     pub status: String, // connected|failed|disabled|needs_auth|pending
@@ -27,7 +27,7 @@ pub struct McpServer {
 
 // Rich panel line segment (dialog-status.tsx: colored bullet,
 // bold name, muted detail). fg None = theme text.base.
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct PanelSegment {
     pub seg_text: String,
     pub seg_fg: Option<Color>,
@@ -39,7 +39,7 @@ pub fn segment(fg: Option<Color>, bold: bool, seg_text: &str) -> PanelSegment {
 }
 
 // Argument bundle for Tui_dialog.make_item / create (OCaml labels).
-#[derive(Default)]
+#[derive(Default, Drop)]
 pub struct MakeItem {
     pub value: String,
     pub title: String,
@@ -56,10 +56,17 @@ pub struct MakeItem {
     pub detail: Option<String>,
 }
 pub fn make_item(args: MakeItem) -> Item {
-    crate::tui_dialog::make_item(args)
+    crate::tui_dialog::make_item(
+        args.description, None, false, false, None, args.footer, None,
+        args.category, args.search_text.unwrap_or_default(), false, false,
+        false, None, args.footer_danger, args.footer_selected_only, vec![],
+        args.detail, None, args.footer_warning, args.footer_success, false,
+        false, args.footer_overhang, None, None, None, false, false, None,
+        None, vec![], None, None, None, false, None, false, None, false,
+        None, args.choice_footer, args.value, args.title)
 }
 
-#[derive(Default)]
+#[derive(Default, Drop)]
 pub struct CreateDialog {
     pub theme: Option<Tui_theme>,
     pub color_enabled: Option<bool>,
@@ -83,9 +90,22 @@ pub struct CreateDialog {
     pub options: Vec<Item>,
 }
 pub fn create_dialog(args: CreateDialog) -> Dialog {
-    crate::tui_dialog::create(args)
+    crate::tui_dialog::create(
+        args.flat, false, args.filter_threshold.unwrap_or(0.0), args.current,
+        None, args.size.unwrap_or(Size::Medium), false, args.footer_actions,
+        0, args.description, args.search_in_title,
+        args.render_filter.unwrap_or(true), true, args.empty_view,
+        args.no_match_view, false, false, true, args.focus_target,
+        args.preserve_selection, false, args.locked, false, false, vec![],
+        None, false, false, false, false,
+        args.new_designs.unwrap_or(true), vec![], false, None, None, false,
+        vec![], args.theme.unwrap_or_else(crate::tui_theme::default), None,
+        false, args.color_enabled.unwrap_or(true),
+        args.kind.unwrap_or(Kind::Commands), args.title,
+        args.title_placeholder, args.options)
 }
 
+#[derive(Drop)]
 enum Token {
     Word(PanelSegment),
     Break,
@@ -231,7 +251,7 @@ pub fn help_text(palette_shortcut: &str) -> String {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum HelpStep {
     Close,
     Continue,
@@ -323,7 +343,7 @@ pub const debug_copied_toast: &str = "Debug info copied to clipboard";
 // mark never sticks
 pub const copy_failed_toast: &str = "Failed to copy to clipboard";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct DebugEntry {
     pub label: String,
     pub value: String,
@@ -428,7 +448,7 @@ pub fn debug_lines(entries: &[DebugEntry]) -> Vec<String> {
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum DebugStep {
     Close,
     Copy(bool),
@@ -507,14 +527,14 @@ pub fn variant_value(variant: &str) -> Option<String> {
 
 // --- DialogSkill ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct Skill {
     pub id: String,
     pub skill_name: String,
     pub description: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum SkillLoad {
     Loading,
     Loaded(Vec<Skill>),
@@ -596,7 +616,7 @@ pub fn skill_dialog(
         SkillLoad::Loaded(skills) => {
             // dialogs/skill.rs pads titles to the widest name in
             // characters (format {:<width$}), not UTF-16 units
-            let char_length = |text: &str| crate::fuzzy::codepoints(text).len() as i64;
+            let char_length = |text: &str| crate::fuzzy::codepoints(text.to_string()).len() as i64;
             let max_width = skills
                 .iter()
                 .map(|skill| char_length(&skill.skill_name))
@@ -819,7 +839,7 @@ pub fn mcp_dialog(
     dialog
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum McpSelect {
     Mcp_sign_in(String), // integrationID
     Mcp_detail(McpServer),

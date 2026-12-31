@@ -45,37 +45,37 @@ pub struct Message {
 
 // "system" | "user" | "assistant" | "tool"
 // tool result messages
-pub fn message(role: RtTodo, content: RtTodo, tools: RtTodo, tool_id: RtTodo, tool_name: RtTodo, tool_namespace: RtTodo, tool_result: RtTodo, tool_native: RtTodo) {
+pub fn message(role: String, content: Vec<Part>, tools: Option<ToolChanges>, tool_id: Option<String>, tool_name: Option<String>, tool_namespace: Option<String>, tool_result: Option<crate::json::Json>, tool_native: Option<crate::json::Json>) -> Message {
     Message { role, content, tools, tool_id, tool_name, tool_namespace, tool_result, tool_native }
 }
 
-pub fn user(text: RtTodo) {
-    (message)("user", vec![Text(text)])
+pub fn user(text: String) -> Message {
+    message("user".to_string(), vec![Part::Text(text)], None, None, None, None, None, None)
 }
 
-pub fn system(text: RtTodo) {
-    (message)("system", vec![Text(text)])
+pub fn system(text: String) -> Message {
+    message("system".to_string(), vec![Part::Text(text)], None, None, None, None, None, None)
 }
 
-pub fn assistant(content: RtTodo) {
-    (message)("assistant", content)
+pub fn assistant(content: Vec<Part>) -> Message {
+    message("assistant".to_string(), content, None, None, None, None, None, None)
 }
 
 /* Message.tools: an empty system message carrying the changes.
    Removals may name tools or entries; only names are stored.  */
-pub fn tools_message(_unit: (), add: RtTodo, remove: RtTodo) {
+pub fn tools_message(_unit: (), add: Option<Vec<crate::tool_updates::Entry>>, remove: Option<Vec<String>>) -> Message {
     let add = add.unwrap_or(Vec::new());
     let remove = remove.unwrap_or(Vec::new());
-    (message)(ToolChanges { add, remove }, "system", Vec::new())
+    message("system".to_string(), Vec::new(), Some(ToolChanges { add, remove }), None, None, None, None, None)
 }
 
-pub fn tool_message(id: RtTodo, name: RtTodo, result: RtTodo, namespace: RtTodo, native: RtTodo) {
-    (message)(id, name, namespace, result, native, "tool", Vec::new())
+pub fn tool_message(id: String, name: String, result: crate::json::Json, namespace: Option<String>, native: Option<crate::json::Json>) -> Message {
+    message("tool".to_string(), Vec::new(), None, Some(id), Some(name), namespace, Some(result), native)
 }
 
-pub fn tool_calls_of(msg: RtTodo) {
+pub fn tool_calls_of(msg: Message) -> Vec<ToolCall> {
     msg.content.iter().cloned().filter_map(|__arg| match __arg {
-        Tool_call(call) => Some(call),
+        Part::Tool_call(call) => Some(call),
         _ => None,
     }).collect::<Vec<_>>()
 }
@@ -87,7 +87,7 @@ pub struct ToolChoice {
 }
 
 // "auto" | "none" | "required" | "tool"
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Request {
     pub model_id: String,
     pub provider: String,
@@ -102,7 +102,7 @@ pub struct Request {
 
 // model capabilities.tools.updates, for planToolUpdates
 // protocol tool-update encoding kinds; None = no encoding
-pub fn request(model_id: RtTodo, provider: RtTodo, messages: RtTodo, tools: RtTodo, tool_choice: RtTodo, tool_updates: RtTodo, encoding_kinds: RtTodo, declarable: RtTodo, placeable: RtTodo) {
+pub fn request(model_id: String, provider: String, messages: Vec<Message>, tools: Option<Vec<crate::tool_updates::Entry>>, tool_choice: Option<ToolChoice>, tool_updates: Option<Vec<String>>, encoding_kinds: Option<Vec<String>>, declarable: Option<fn(crate::tool_updates::Entry) -> bool>, placeable: Option<fn(Request, i64) -> bool>) -> Request {
     let tools = tools.unwrap_or(Vec::new());
     Request { model_id, provider, tools, messages, tool_choice, tool_updates, encoding_kinds, declarable, placeable }
 }
@@ -136,7 +136,7 @@ pub struct Usage {
 }
 
 // usd, source
-pub fn empty_usage() {
+pub fn empty_usage() -> Usage {
     Usage { context_tokens: None, input_tokens: None, output_tokens: None, non_cached_input_tokens: None, cache_read_input_tokens: None, cache_write_input_tokens: None, reasoning_tokens: None, total_tokens: None, web_searches: None, image: None, audio: None, video: None, experimental: None, cost: None, native: None }
 }
 
@@ -200,7 +200,7 @@ pub struct DispatchResult {
 }
 
 pub fn step_messages(response: Response, calls: Vec<PendingCall>, results: Vec<DispatchResult>) -> Vec<Message> {
-    { let mut v = vec![(step_assistant)(response, calls)]; v.extend(calls.iter().cloned().enumerate().map(|(i, x)| (|i, item| (tool_message)(item.call.id, item.call.name, item.call.namespace, item.call.native, results[(i) as usize].clone().result))(i as i64, x)).collect::<Vec<_>>()); v }
+    { let mut v = vec![(step_assistant)(response, calls)]; v.extend(calls.iter().cloned().enumerate().map(|(i, x)| (|i, item| (tool_message)(item.call.id, item.call.name, results[(i) as usize].clone().result, item.call.namespace, item.call.native))(i as i64, x)).collect::<Vec<_>>()); v }
 }
 
 /* The request for the step after [response]. A caller's forced
@@ -208,14 +208,14 @@ pub fn step_messages(response: Response, calls: Vec<PendingCall>, results: Vec<D
 pub fn next_request(req: Request, response: Response, calls: Vec<PendingCall>, results: Vec<DispatchResult>) -> Request {
     {
         let tool_choice = match req.tool_choice {
-            Some(_choice @ ToolChoice { kind: "required" | "tool", disable_parallel }) => Some(ToolChoice { kind: "auto", disable_parallel }),
+            Some(_choice @ ToolChoice { kind: "required" | "tool", disable_parallel }) => Some(ToolChoice { kind: "auto".to_string(), disable_parallel }),
             other => other,
         };
-        { tool_choice, messages: { let mut v = req.messages.clone(); v.extend((step_messages)(response, calls, results)); v }, ..req.clone() }
+        Request { tool_choice, messages: { let mut v = req.messages.clone(); v.extend((step_messages)(response, calls, results)); v }, ..req }
     }
 }
 
-pub fn add_count(left: RtTodo, right: RtTodo) {
+pub fn add_count(left: Option<f64>, right: Option<f64>) -> Option<f64> {
     match (left, right) {
         (None, None) => None,
         _ => Some((left.unwrap_or(0.0) + right.unwrap_or(0.0))),
@@ -227,7 +227,7 @@ pub fn add_counts(left: Option<Meter>, right: Option<Meter>) -> Option<Meter> {
         (None, _) => right,
         (_, None) => left,
         (Some(left), Some(right)) => {
-            let keys = right.iter().cloned().fold(left.iter().cloned().map(fst).collect::<Vec<_>>(), |acc, x| (|acc, __p1| {
+            let keys = right.iter().cloned().fold(left.iter().cloned().map(|(k, _)| k).collect::<Vec<_>>(), |acc, x| (|acc, __p1| {
                 let (key, _) = __p1;
                 if acc.contains(&key) {
                     acc
@@ -249,15 +249,15 @@ pub fn add_flow(left: Option<Flow>, right: Option<Flow>) -> Option<Flow> {
 }
 
 // A total is the host's charge only when every step's is.
-pub fn add_cost(left: RtTodo, right: RtTodo) {
+pub fn add_cost(left: Option<(f64, String)>, right: Option<(f64, String)>) -> Option<(f64, String)> {
     match (left, right) {
         (None, _) => right,
         (_, None) => left,
-        (Some(a, source_a), Some(b, source_b)) => Some((a + b), if ((source_a == "provider") && (source_b == "provider")) {
-            "provider"
+        (Some((a, source_a)), Some((b, source_b))) => Some(((a + b), if ((source_a == "provider") && (source_b == "provider")) {
+            "provider".to_string()
         } else {
-            "estimate"
-        }),
+            "estimate".to_string()
+        })),
     }
 }
 
@@ -584,7 +584,7 @@ pub fn map_tool_updates(req: Request, f: fn(Vec<crate::tool_updates::Entry>) -> 
 }
 
 // ---- ai.loop / ai.text pure runner (loop.ts) ----
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct LoopTool {
     pub tool_name: String,
     pub namespace: Option<String>,

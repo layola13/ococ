@@ -1,466 +1,549 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub struct ToolState { pub id: String, pub name: String, pub input: buffer::t }
-    
+use super::*;
+use super::helpers::*;
+use std::collections::HashMap;
+
+// --- error classification ---
+
+// Cohere's TOO_MANY_TOKENS split from provider-error.ts: a size
+// limit overflow is context-overflow, but an output limit above the
+// model maximum ("max tokens must be less than ...") is a plain
+// invalid request that compaction cannot fix.
+pub fn classify(message: String, status: Option<i64>, code: Option<String>)
+        -> Error {
+    let contains = |needle: &str|
+        crate::provider_openai::contains_ci(&message, needle);
+    if contains("too many tokens")
+            && !contains("max tokens must be less than")
+            && !contains("max_tokens must be less than")
+            && status != Some(429) {
+        Error { message, problem: "context-overflow".into(), status, code,
+            retry_after_ms: None, body: None, http: None, cause: None }
+    } else {
+        crate::provider_openai::classify(message, status, code, None, None,
+            None, None, None)
+    }
+}
+
+pub fn retryable(problem: &str) -> bool {
+    ["rate-limit", "internal", "incomplete-stream", "unknown"]
+        .contains(&problem)
+}
+
+// HTTP error envelope: { id, error_type, message } (also the common
+// { error: { message } } shape).
+pub fn error_of_http(status: i64, body: &str) -> Error {
+    let json = crate::stream::json::parse_opt(body);
+    let message = match &json {
+        Some(json) => match string_field("message", json) {
+            Some(message) if message != "" => Some(message),
+            _ => field("error", json)
+                .and_then(|error_json| string_field("message", &error_json)),
+        },
+        None => None,
+    };
+    let code = match &json {
+        Some(json) => match string_field("error_type", json) {
+            code @ Some(_) => code,
+            None => field("error", json)
+                .and_then(|error_json| string_field("error_type", &error_json)),
+        },
+        None => None,
+    };
+    classify(message.unwrap_or_else(|| body.to_string()), Some(status), code)
+}
+
+// --- finish / usage mapping ---
+
+pub fn map_finish_reason(reason: &str) -> crate::turn::FinishReason {
+    use crate::turn::FinishReason;
+    match reason {
+        "COMPLETE" | "STOP_SEQUENCE" => FinishReason::Stop,
+        "MAX_TOKENS" => FinishReason::Length,
+        "TOOL_CALL" => FinishReason::Tool_calls,
+        "ERROR" | "TIMEOUT" => FinishReason::Error,
+        _ => FinishReason::Unknown,
+    }
+}
+
+pub fn subtract_tokens(total: Option<f64>, subtrahend: Option<f64>)
+        -> Option<f64> {
+    match (total, subtrahend) {
+        (None, _) => None,
+        (Some(total), None) => Some(total),
+        (Some(total), Some(subtrahend)) =>
+            Some((total - subtrahend).max(0.0)),
+    }
+}
+
+// Inclusive usage: tokens.input/output already include cached and
+// reasoning; billed_units stay distinct in the native payload.
+pub fn map_usage(usage_json: Option<Json>) -> Option<crate::turn::Usage> {
+    let usage = match usage_json {
+        None | Some(Json::Null) => return None,
+        Some(usage) => usage,
+    };
+    let tokens = option::value(field("tokens", &usage), obj(vec![]));
+    let input = float_field("input_tokens", &tokens);
+    let output = float_field("output_tokens", &tokens);
+    let cached = float_field("cached_tokens", &usage);
+    let total = match (input, output) {
+        (None, None) => None,
+        _ => Some(input.unwrap_or(0.0) + output.unwrap_or(0.0)),
+    };
+    let mut usage_out = crate::turn::empty_usage();
+    usage_out.inputTokens = input;
+    usage_out.outputTokens = output;
+    usage_out.nonCachedInputTokens = subtract_tokens(input, cached);
+    usage_out.cacheReadInputTokens = cached;
+    usage_out.reasoningTokens = float_field("reasoning_tokens", &tokens);
+    usage_out.totalTokens = total;
+    Some(usage_out)
+}
+
+// --- stream parser ---
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ToolState { pub id: String, pub name: String, pub input: String }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Parser {
     pub include_raw: bool,
     pub started: bool,
     pub text_open: Vec<String>,
     pub reasoning_open: Vec<String>,
-    pub tools: std::collections::HashMap<i64, ToolState>,
+    pub tools: HashMap<i64, ToolState>,
     pub tool_order: Vec<i64>,
     pub finished: bool,
-
 }
-pub fn create_parser(include_raw: Option<RtAny>) {
-    false) () =
-  {
-    include_raw;
-    started = false;
-    text_open = [];
-    reasoning_open = [];
-    tools = hashtbl::create 4;
-    tool_order = [];
-    finished = false;
-  }
 
-
+pub fn create_parser(include_raw: Option<bool>) -> Parser {
+    Parser { include_raw: include_raw.unwrap_or(false), started: false,
+        text_open: vec![], reasoning_open: vec![], tools: HashMap::new(),
+        tool_order: vec![], finished: false }
 }
-pub fn invalid_output(message: RtAny) {
-  { crate::provider_openai::message; problem = "invalid-output"; status = None; code = None; retry_after_ms = None; body = None; http = None; cause = None }
 
-
+pub fn invalid_output(message: String) -> Error {
+    Error { message, problem: "invalid-output".into(), status: None,
+        code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
-pub fn tool_plan_native() {
-    Some [ ("cohere", obj [ ("toolPlan", crate::message::Bool(true)) ]) ]
 
-/* Lifecycle: deltas open blocks on demand, ends are no-ops for
-   closed blocks, finish closes reasoning blocks then text blocks. */
-
+pub fn tool_plan_native() -> Option<Vec<(String, Json)>> {
+    Some(vec![("cohere".into(),
+        obj(vec![("toolPlan".into(), Json::Bool(true))]))])
 }
-pub fn open_text(parser: RtAny, events: RtAny, id: RtAny) {
-  if !(list_::mem id parser.text_open) { {
-    parser.started <- true;
-    parser.text_open <- parser.text_open /*RT-TODO: list append @*/ + [ id ];
-    events = crate::turn::Text_start { id; native = None } /*RT-TODO: cons ::*/ , *events
 
-
-}}}
-pub fn open_reasoning(parser: RtAny, events: RtAny, id: RtAny, native: RtAny) {
-  if !(list_::mem id parser.reasoning_open) { {
-    parser.started <- true;
-    parser.reasoning_open <- parser.reasoning_open /*RT-TODO: list append @*/ + [ id ];
-    events = crate::turn::Reasoning_start { id; native } /*RT-TODO: cons ::*/ , *events
-
-
-}}}
-pub fn close_text(parser: RtAny, events: RtAny, id: RtAny) {
-  Vec<If>::mem id parser.text_open { {
-    parser.text_open <- list::filter (|open_id| open_id != id) parser.text_open;
-    events = crate::turn::Text_end { id; text = None; native = None } /*RT-TODO: cons ::*/ , *events
-
-
-}}}
-pub fn close_reasoning(parser: RtAny, events: RtAny, id: RtAny) {
-  Vec<If>::mem id parser.reasoning_open { {
-    parser.reasoning_open <-
-      list::filter (|open_id| open_id != id) parser.reasoning_open,
-    events = crate::turn::Reasoning_end { id; text = None; native = None } /*RT-TODO: cons ::*/ , *events
-
-
-}}}
-pub fn finish_tool(parser: RtAny, events: RtAny, index: RtAny) {
-  match hashtbl::find_opt parser.tools index {
-  None => ()
-  Some(tool) => 
-      hashtbl::remove parser.tools index,
-      parser.tool_order <-
-        list::filter (|i| i != index) parser.tool_order,
-      let mut raw = buffer::contents tool.input;
-      events =
-        crate::turn::Tool_input_end
-          { id = tool.id; name = tool.name; namespace = None; native = None }
-        /*RT-TODO: cons ::*/ , *events;
-      let mut parsed = 
-        crate::stream::crate::json::parse_opt (if raw = "" { "{}" } else { raw)
-      (match parsed {
-       Some(input) => 
-           events =
-             crate::turn::Tool_call
-               {
-                 id = tool.id;
-                 name = tool.name;
-                 namespace = None;
-                 input;
-                 providerExecuted = None;
-                 native = None;
-               }
-             /*RT-TODO: cons ::*/ , *events
-       None => 
-           events =
-             crate::turn::Tool_input_error
-               { id = tool.id; name = tool.name; namespace = None; raw }
-             /*RT-TODO: cons ::*/ , *events)
-
-
-
-}}}}
-pub fn delta_message(json: RtAny) {
-  match field "delta" json {
-  Some(delta) => field "message" delta
-  None => None
-
-
-
-}}
-pub fn step_inner(parser: RtAny, payload: RtAny) {
-  match crate::stream::crate::json::parse_opt payload {
-  None => Error (invalid_output "Invalid cohere-chat stream event")
-  Some(json) => (
-      let mut events = ref [];
-      match string_field "type" json {
-      Some("message-start") => 
-          parser.started <- true;
-          Ok []
-      Some ("content-start" | "content-delta") => (
-          match (int_field "index" json, delta_message json) {
-          Some(index), Some(message) => (
-              match field "content" message {
-              Some(content) => 
-                  let mut text = string_field "text" content;
-                  let mut thinking = string_field "thinking" content;
-                  if
-                    (field "text" content != None && text = None)
-                    || (field "thinking" content != None && thinking = None)
-                  { Error (invalid_output "Invalid cohere-chat stream event")
-                  } else { if string_field "type" json = Some("content-start") {
-                    /* content-start needs no handling; deltas open
-                       blocks on demand. */
-                    Ok []
-                  } else { {
-                    let mut id = string_of_int index;
-                    (match thinking {
-                     Some(thinking) => 
-                         open_reasoning parser events id None;
-                         events =
-                           crate::turn::Reasoning_delta
-                             { id; text = thinking; native = None }
-                           /*RT-TODO: cons ::*/ , *events
-                     None => 
-                         open_text parser events id;
-                         events =
-                           crate::turn::Text_delta
-                             {
-                               id;
-                               text = option::value text /*~*/default: "";
-                               native = None;
-                             }
-                           /*RT-TODO: cons ::*/ , *events);
-                    Ok (list_::rev *events)
-
-              None => Error (invalid_output "Invalid cohere-chat stream event"))
-          _ => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some("content-end") => (
-          match int_field "index" json {
-          Some(index) => 
-              let mut id = string_of_int index;
-              close_reasoning parser events id;
-              close_text parser events id;
-              Ok (list_::rev *events)
-          None => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some("tool-plan-delta") => (
-          match delta_message json {
-          Some(message) => (
-              match string_field "tool_plan" message {
-              Some(plan) => 
-                  open_reasoning parser events "tool-plan" tool_plan_native;
-                  events =
-                    crate::turn::Reasoning_delta
-                      { id = "tool-plan"; text = plan; native = tool_plan_native }
-                    /*RT-TODO: cons ::*/ , *events;
-                  Ok (list_::rev *events)
-              None => Error (invalid_output "Invalid cohere-chat stream event"))
-          None => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some ("tool-call-start" | "tool-call-delta") => (
-          match (int_field "index" json, delta_message json) {
-          Some(index), Some(message) => (
-              match field "tool_calls" message {
-              Some(call) => (
-                  let mut function_json = 
-                    option::value (field "function" call) /*~*/default: (obj [])
-                  let mut current = hashtbl::find_opt parser.tools index;
-                  let mut id = 
-                    match current {
-                    Some(tool) => Some(tool).id
-                    None => string_field "id" call
-                  let mut name = 
-                    match current {
-                    Some(tool) => Some(tool).name
-                    None => string_field "name" function_json
-                  match (id, Name) {
-                  Some(id), Some(name) => 
-                      let mut arguments = 
-                        option::value
-                          (string_field "arguments" function_json)
-                          /*~*/default: ""
-                      let mut tool = 
-                        match current {
-                        Some(tool) => tool
-                        None => 
-                            let mut tool = 
-                              { id; name; input = buffer::create 64 }
-                            hashtbl::replace parser.tools index tool,
-                            parser.tool_order <-
-                              parser.tool_order /*RT-TODO: list append @*/ + [ index ];
-                            events =
-                              crate::turn::Tool_input_start
-                                {
-                                  id;
-                                  name;
-                                  namespace = None;
-                                  providerExecuted = None;
-                                  native = None;
-                                }
-                              /*RT-TODO: cons ::*/ , *events;
-                            tool
-                      buffer::add_string tool.input arguments,
-                      if arguments != "" {
-                        events =
-                          crate::turn::Tool_input_delta
-                            { id; name; namespace = None; text = arguments }
-                          /*RT-TODO: cons ::*/ , *events;
-                      Ok (list_::rev *events)
-                  _ => 
-                      Error
-                        (invalid_output "Cohere tool call is missing id or name"))
-              None => Error (invalid_output "Invalid cohere-chat stream event"))
-          _ => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some("tool-call-end") => (
-          match int_field "index" json {
-          Some(index) => 
-              finish_tool parser events index;
-              Ok (list_::rev *events)
-          None => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some("message-end") => (
-          match field "delta" json {
-          Some(delta) => (
-              match string_field "finish_reason" delta {
-              Some(raw) => 
-                  let mut reason = map_finish_reason raw;
-                  if reason = crate::turn::Error {
-                    Error
-                      {
-                        crate::provider_openai::message =
-                          format! "Cohere Chat stopped { // RT-TODO: with %s" raw;
-                        problem =
-                          (if raw = "TIMEOUT" { "internal" } else { "unknown");
-                        status = None;
-                        code = None; retry_after_ms = None; body = None; http = None; cause = None;
-                      }
-                  } else { {
-                    list::iter (finish_tool parser events) parser.tool_order,
-                    list_::iter
-                      (close_reasoning parser events)
-                      parser.reasoning_open;
-                    list::iter (close_text parser events) parser.text_open,
-                    let mut usage_json = field "usage" delta;
-                    events =
-                      crate::turn::Finish
-                        {
-                          finish =
-                            { crate::turn::reason; detail = None; raw = Some(raw) };
-                          usage = map_usage usage_json;
-                          native =
-                            option::map
-                              (|usage| [ ("cohere", Usage) ])
-                              usage_json;
-                        }
-                      /*RT-TODO: cons ::*/ , *events;
-                    parser.finished <- true;
-                    parser.started <- false;
-                    Ok (list_::rev *events)
-                  }
-              None => Error (invalid_output "Invalid cohere-chat stream event"))
-          None => Error (invalid_output "Invalid cohere-chat stream event"))
-      Some ("citation-start" | "citation-end") => Ok []
-      Some(_) => 
-          /* Cohere may add stream event types; unknown types are
-             ignored, malformed known ones fail above. */
-          Ok []
-      None => Error (invalid_output "Invalid cohere-chat stream event"))
-
-/* EOF without message-end is the route's incomplete-stream error. */
-
-}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn finish_events(parser: RtAny) {
-  if parser.finished { Ok []
-  } else {
-    Error
-      {
-        crate::provider_openai::message = "The provider response ended unexpectedly.",
-        problem = "incomplete-stream";
-        status = None;
-        code = None; retry_after_ms = None; body = None; http = None; cause = None;
-      }
-
-
-
-}}
-pub fn step(parser: RtAny, payload: RtAny) {
-  crate::turn::with_raw parser.include_raw payload (step_inner parser payload)
-
-
+// Lifecycle: deltas open blocks on demand, ends are no-ops for
+// closed blocks, finish closes reasoning blocks then text blocks.
+pub fn open_text(parser: &mut Parser, events: &mut Vec<crate::turn::Event>,
+        id: &str) {
+    if !list::mem(&id.to_string(), &parser.text_open) {
+        parser.started = true;
+        parser.text_open.push(id.to_string());
+        events.push(crate::turn::Event::Text_start {
+            id: id.to_string(), native: None });
+    }
 }
-pub fn parse_sse(include_raw: Option<RtAny>, body: RtAny) {
-  /*RT-TODO: try*/ (
-  let parser = create_parser ?include_raw ();
-  let payloads = crate::stream::parse_all body;
-  pub fn go(acc: RtAny) { match __arg { // RT-TODO: function };
-    [] => (
-        match finish_events parser {
-        Ok(events) => Ok (list_::rev acc /*RT-TODO: list append @*/ + events)
-        Error e => Error e)
-    | payload /*RT-TODO: cons ::*/ , rest => (
-        match step parser payload {
-        Ok(events) => go (list_::rev_append events acc) rest
-        Error e => Error e)
-  go [] payloads
-  ) { // RT-TODO: with crate::stream::Framing_error message -> Error (crate::provider_openai::framing_error message)
 
-/* --- native /v2/embed (Cohere Embed API) --- */
-
-
-
-}}}}}}
-pub fn embed_path() {
-    "/embed"
-
+pub fn open_reasoning(parser: &mut Parser,
+        events: &mut Vec<crate::turn::Event>, id: &str,
+        native: Option<Vec<(String, Json)>>) {
+    if !list::mem(&id.to_string(), &parser.reasoning_open) {
+        parser.started = true;
+        parser.reasoning_open.push(id.to_string());
+        events.push(crate::turn::Event::Reasoning_start {
+            id: id.to_string(), native });
+    }
 }
-pub fn embed_adapter() {
-    "cohere-embed"
 
-
+pub fn close_text(parser: &mut Parser, events: &mut Vec<crate::turn::Event>,
+        id: &str) {
+    if list::mem(&id.to_string(), &parser.text_open) {
+        parser.text_open.retain(|open_id| open_id != id);
+        events.push(crate::turn::Event::Text_end {
+            id: id.to_string(), text: None, native: None });
+    }
 }
+
+pub fn close_reasoning(parser: &mut Parser,
+        events: &mut Vec<crate::turn::Event>, id: &str) {
+    if list::mem(&id.to_string(), &parser.reasoning_open) {
+        parser.reasoning_open.retain(|open_id| open_id != id);
+        events.push(crate::turn::Event::Reasoning_end {
+            id: id.to_string(), text: None, native: None });
+    }
+}
+
+pub fn finish_tool(parser: &mut Parser, events: &mut Vec<crate::turn::Event>,
+        index: i64) {
+    use crate::turn::Event;
+    let tool = match parser.tools.remove(&index) {
+        None => return,
+        Some(tool) => tool,
+    };
+    parser.tool_order.retain(|i| *i != index);
+    let raw = tool.input.clone();
+    events.push(Event::Tool_input_end { id: tool.id.clone(),
+        name: tool.name.clone(), namespace: None, native: None });
+    let parsed = crate::stream::json::parse_opt(
+        if raw == "" { "{}" } else { &raw });
+    match parsed {
+        Some(input) => events.push(Event::Tool_call {
+            id: tool.id, name: tool.name, namespace: None, input,
+            providerExecuted: None, native: None }),
+        None => events.push(Event::Tool_input_error {
+            id: tool.id, name: tool.name, namespace: None, raw }),
+    }
+}
+
+pub fn delta_message(json: &Json) -> Option<Json> {
+    field("delta", json).and_then(|delta| field("message", &delta))
+}
+
+pub fn step_inner(parser: &mut Parser, payload: &str)
+        -> Result<Vec<crate::turn::Event>, Error> {
+    use crate::turn::Event;
+    let json = match crate::stream::json::parse_opt(payload) {
+        None => return Err(invalid_output(
+            "Invalid cohere-chat stream event".into())),
+        Some(json) => json,
+    };
+    let mut events: Vec<Event> = vec![];
+    match string_field("type", &json).as_deref() {
+        Some("message-start") => {
+            parser.started = true;
+            Ok(vec![])
+        }
+        Some("content-start") | Some("content-delta") => {
+            let (index, message) = match (int_field("index", &json),
+                    delta_message(&json)) {
+                (Some(index), Some(message)) => (index, message),
+                _ => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            let content = match field("content", &message) {
+                Some(content) => content,
+                None => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            let text = string_field("text", &content);
+            let thinking = string_field("thinking", &content);
+            if (field("text", &content).is_some() && text.is_none())
+                    || (field("thinking", &content).is_some()
+                        && thinking.is_none()) {
+                return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into()));
+            }
+            if string_field("type", &json).as_deref() == Some("content-start") {
+                // content-start needs no handling; deltas open
+                // blocks on demand.
+                return Ok(vec![]);
+            }
+            let id = string_of_int(index);
+            match thinking {
+                Some(thinking) => {
+                    open_reasoning(parser, &mut events, &id, None);
+                    events.push(Event::Reasoning_delta {
+                        id, text: thinking, native: None });
+                }
+                None => {
+                    open_text(parser, &mut events, &id);
+                    events.push(Event::Text_delta { id,
+                        text: text.unwrap_or_default(), native: None });
+                }
+            }
+            Ok(events)
+        }
+        Some("content-end") => {
+            let index = match int_field("index", &json) {
+                Some(index) => index,
+                None => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            let id = string_of_int(index);
+            close_reasoning(parser, &mut events, &id);
+            close_text(parser, &mut events, &id);
+            Ok(events)
+        }
+        Some("tool-plan-delta") => {
+            let message = match delta_message(&json) {
+                Some(message) => message,
+                None => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            match string_field("tool_plan", &message) {
+                Some(plan) => {
+                    open_reasoning(parser, &mut events, "tool-plan",
+                        tool_plan_native());
+                    events.push(Event::Reasoning_delta {
+                        id: "tool-plan".into(), text: plan,
+                        native: tool_plan_native() });
+                    Ok(events)
+                }
+                None => Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            }
+        }
+        Some("tool-call-start") | Some("tool-call-delta") => {
+            let (index, message) = match (int_field("index", &json),
+                    delta_message(&json)) {
+                (Some(index), Some(message)) => (index, message),
+                _ => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            let call = match field("tool_calls", &message) {
+                Some(call) => call,
+                None => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            let function_json = option::value(field("function", &call),
+                obj(vec![]));
+            let current = parser.tools.get(&index).cloned();
+            let id = match &current {
+                Some(tool) => Some(tool.id.clone()),
+                None => string_field("id", &call),
+            };
+            let name = match &current {
+                Some(tool) => Some(tool.name.clone()),
+                None => string_field("name", &function_json),
+            };
+            let (id, name) = match (id, name) {
+                (Some(id), Some(name)) => (id, name),
+                _ => return Err(invalid_output(
+                    "Cohere tool call is missing id or name".into())),
+            };
+            let arguments = option::value(
+                string_field("arguments", &function_json), String::new());
+            if current.is_none() {
+                parser.tools.insert(index, ToolState {
+                    id: id.clone(), name: name.clone(), input: String::new() });
+                parser.tool_order.push(index);
+                events.push(Event::Tool_input_start { id: id.clone(),
+                    name: name.clone(), namespace: None,
+                    providerExecuted: None, native: None });
+            }
+            parser.tools.get_mut(&index).unwrap().input.push_str(&arguments);
+            if arguments != "" {
+                events.push(Event::Tool_input_delta {
+                    id, name, namespace: None, text: arguments });
+            }
+            Ok(events)
+        }
+        Some("tool-call-end") => {
+            let index = match int_field("index", &json) {
+                Some(index) => index,
+                None => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            finish_tool(parser, &mut events, index);
+            Ok(events)
+        }
+        Some("message-end") => {
+            let delta = match field("delta", &json) {
+                Some(delta) => delta,
+                None => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            let raw = match string_field("finish_reason", &delta) {
+                Some(raw) => raw,
+                None => return Err(invalid_output(
+                    "Invalid cohere-chat stream event".into())),
+            };
+            let reason = map_finish_reason(&raw);
+            if reason == crate::turn::FinishReason::Error {
+                return Err(Error {
+                    message: format!("Cohere Chat stopped with {}", raw),
+                    problem: if raw == "TIMEOUT" { "internal" } else { "unknown" }
+                        .into(),
+                    status: None, code: None, retry_after_ms: None,
+                    body: None, http: None, cause: None });
+            }
+            for index in parser.tool_order.clone() {
+                finish_tool(parser, &mut events, index);
+            }
+            for id in parser.reasoning_open.clone() {
+                close_reasoning(parser, &mut events, &id);
+            }
+            for id in parser.text_open.clone() {
+                close_text(parser, &mut events, &id);
+            }
+            let usage_json = field("usage", &delta);
+            events.push(Event::Finish {
+                finish: crate::turn::FinishDetails {
+                    reason, detail: None, raw: Some(raw) },
+                usage: map_usage(usage_json.clone()),
+                native: usage_json.map(|usage| vec![("cohere".into(), usage)]),
+            });
+            parser.finished = true;
+            parser.started = false;
+            Ok(events)
+        }
+        Some("citation-start") | Some("citation-end") => Ok(vec![]),
+        Some(_) => {
+            // Cohere may add stream event types; unknown types are
+            // ignored, malformed known ones fail above.
+            Ok(vec![])
+        }
+        None => Err(invalid_output("Invalid cohere-chat stream event".into())),
+    }
+}
+
+// EOF without message-end is the route's incomplete-stream error.
+pub fn finish_events(parser: &Parser) -> Result<Vec<crate::turn::Event>, Error> {
+    if parser.finished {
+        Ok(vec![])
+    } else {
+        Err(Error {
+            message: "The provider response ended unexpectedly.".into(),
+            problem: "incomplete-stream".into(), status: None, code: None,
+            retry_after_ms: None, body: None, http: None, cause: None })
+    }
+}
+
+pub fn step(parser: &mut Parser, payload: &str)
+        -> Result<Vec<crate::turn::Event>, Error> {
+    // Turn.with_raw shape, with the provider error type.
+    match step_inner(parser, payload) {
+        Ok(events) => {
+            if parser.include_raw {
+                let mut out = vec![crate::turn::raw_of_payload(
+                    payload.to_string())];
+                out.extend(events);
+                Ok(out)
+            } else { Ok(events) }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+pub fn parse_sse(include_raw: Option<bool>, body: &str)
+        -> Result<Vec<crate::turn::Event>, Error> {
+    let mut parser = create_parser(include_raw);
+    let payloads = match crate::stream::parse_all(false, None, None, body) {
+        Ok(payloads) => payloads,
+        Err(crate::stream::Framing_error(message)) =>
+            return Err(crate::provider_openai::framing_error(message)),
+    };
+    let mut acc: Vec<crate::turn::Event> = vec![];
+    for payload in &payloads {
+        acc.extend(step(&mut parser, payload)?);
+    }
+    acc.extend(finish_events(&parser)?);
+    Ok(acc)
+}
+
+// --- native /v2/embed (Cohere Embed API) ---
+
+pub const embed_path: &str = "/embed";
+pub const embed_adapter: &str = "cohere-embed";
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct EmbedRequest {
     pub embed_model: String,
     pub texts: Vec<String>,
-    pub images: Vec<String>, /* data URLs */
+    pub images: Vec<String>, // data URLs
     pub input_type: Option<String>,
     pub embedding_types: Vec<String>,
-    pub truncate: Option<String>, /* NONE|START|END */
+    pub truncate: Option<String>, // NONE|START|END
     pub output_dimension: Option<i64>,
-    pub embed_native: Vec<(String , crate::message::Json)>,
-
+    pub embed_native: Vec<(String, Json)>,
 }
-pub fn embed_request(model: RtAny, texts: Option<RtAny>) {
-    []) images: RtAny ?input_type
-    embedding_types: RtAny ?truncate ?output_dimension
-    native: RtAny () =
-  {
-    embed_model = model;
-    texts;
-    images;
-    input_type;
-    embedding_types;
-    truncate;
-    output_dimension;
-    embed_native = native;
-  }
 
-/* The shared embedding inputType (query|document, ai embedding.ts)
-   lowers to Cohere's search_query/search_document; native values
-   (classification, clustering, image) pass through. */
-
+pub fn embed_request(model: String, texts: Option<Vec<String>>,
+        images: Option<Vec<String>>, input_type: Option<String>,
+        embedding_types: Option<Vec<String>>, truncate: Option<String>,
+        output_dimension: Option<i64>,
+        native: Option<Vec<(String, Json)>>) -> EmbedRequest {
+    EmbedRequest { embed_model: model, texts: texts.unwrap_or_default(),
+        images: images.unwrap_or_default(), input_type,
+        embedding_types: embedding_types
+            .unwrap_or_else(|| vec!["float".into()]),
+        truncate, output_dimension,
+        embed_native: native.unwrap_or_default() }
 }
-pub fn embed_input_type() {
-    function
-  Some("query") => Some("search_query")
-  Some("document") => Some("search_document")
-  other => other
 
-
+// The shared embedding inputType (query|document, ai embedding.ts)
+// lowers to Cohere's search_query/search_document; native values
+// (classification, clustering, image) pass through.
+pub fn embed_input_type(input_type: Option<String>) -> Option<String> {
+    match input_type.as_deref() {
+        Some("query") => Some("search_query".into()),
+        Some("document") => Some("search_document".into()),
+        _ => input_type,
+    }
 }
-pub fn embed_body(request: RtAny) {
-  if request.texts = [] && request.images = [] {
-    Error (invalid_request "Cohere Embed requires texts or images")
-  } else { if
-    match request.truncate {
-    None | Some ("NONE" | "START" | "END") => false
-    Some(_) => true
-  {
-    Error
-      (invalid_request "Cohere Embed truncate must be NONE, START or END")
-  } else {
-    let mut fields = [ ("model", str request.embed_model) ];
-    let mut fields = 
-      if request.texts = [] { fields
-      } else {
-        fields
-        /*RT-TODO: list append @*/ + [ ("texts", crate::message::Array (list_::map str request.texts)) ]
-    let mut fields = 
-      if request.images = [] { fields
-      } else {
-        fields
-        /*RT-TODO: list append @*/ + [ ("images", crate::message::Array (list_::map str request.images)) ]
-    let mut fields = 
-      fields
-      /*RT-TODO: pipe |>*/ opt_field "input_type"
-           (option_::map str (embed_input_type request.input_type))
-      /*RT-TODO: pipe |>*/ opt_field "embedding_types"
-           (Some (crate::message::Array (list_::map str request.embedding_types)))
-      /*RT-TODO: pipe |>*/ opt_field "truncate" (option_::map str request.truncate)
-      /*RT-TODO: pipe |>*/ opt_field "output_dimension"
-           (option_::map (|v| crate::message::Int(v)) request.output_dimension)
-    let mut passthrough = 
-      list::filter
-        (|name, _| list::assoc_opt name fields = None)
-        request.embed_native
-    Ok (obj (fields /*RT-TODO: list append @*/ + passthrough))
 
+pub fn embed_body(request: &EmbedRequest) -> Result<Json, Error> {
+    if request.texts.is_empty() && request.images.is_empty() {
+        return Err(invalid_request(
+            "Cohere Embed requires texts or images".into()));
+    }
+    match request.truncate.as_deref() {
+        None | Some("NONE") | Some("START") | Some("END") => {}
+        Some(_) => return Err(invalid_request(
+            "Cohere Embed truncate must be NONE, START or END".into())),
+    }
+    let mut fields = vec![("model".into(), str(request.embed_model.clone()))];
+    if !request.texts.is_empty() {
+        fields.push(("texts".into(), Json::Array(
+            request.texts.iter().map(|t| str(t.clone())).collect())));
+    }
+    if !request.images.is_empty() {
+        fields.push(("images".into(), Json::Array(
+            request.images.iter().map(|t| str(t.clone())).collect())));
+    }
+    fields = opt_field("input_type",
+        embed_input_type(request.input_type.clone()).map(str), fields);
+    fields = opt_field("embedding_types",
+        Some(Json::Array(request.embedding_types.iter()
+            .map(|t| str(t.clone())).collect())), fields);
+    fields = opt_field("truncate", request.truncate.clone().map(str), fields);
+    fields = opt_field("output_dimension",
+        request.output_dimension.map(Json::Int), fields);
+    let passthrough: Vec<(String, Json)> = request.embed_native.iter()
+        .filter(|(name, _)| list::assoc_opt(name, &fields).is_none())
+        .cloned().collect();
+    fields.extend(passthrough);
+    Ok(obj(fields))
+}
 
-
-}}}}}}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct EmbedResult {
     pub id: Option<String>,
     pub embeddings: Vec<Vec<f64>>,
     pub input_tokens: Option<f64>,
-
-/* { id, embeddings: { float: [[...]] }, texts, meta: { billed_units:
-   { input_tokens } } }; a bare embeddings array is the v1 shape. */
 }
-pub fn decode_embed(body: RtAny) {
-  let floats = match __arg { // RT-TODO: function;
-    crate::message::Array(items) => 
-        list::filter_map
-          (match __arg { // RT-TODO: function
-            crate::message::Int(i) => Some (float_of_int i)
-            crate::message::Float(f) => Some(f)
-            _ => None)
-          items
-    _ => []
-  let mut vectors = 
-    match field "embeddings" body {
-    Some(embeddings) => (
-        match field "float" embeddings {
-        Some (crate::message::Array(items)) => Some (list_::map floats items)
-        _ => (
-            match embeddings {
-            crate::message::Array(items) => Some (list_::map floats items)
-            _ => None))
-    None => None
-  match vectors {
-  None => 
-      Error
-        (invalid_output "Cohere Embed returned no embeddings")
-  Some(embeddings) => 
-      let mut input_tokens = 
-        match field "meta" body {
-        Some(meta) => (
-            match field "billed_units" meta {
-            Some(billed) => float_field "input_tokens" billed
-            None => None)
-        None => None
-      Ok { id = string_field "id" body; embeddings; input_tokens }
 
-
-
-}}}}}}}}}
+// { id, embeddings: { float: [[...]] }, texts, meta: { billed_units:
+// { input_tokens } } }; a bare embeddings array is the v1 shape.
+pub fn decode_embed(body: &Json) -> Result<EmbedResult, Error> {
+    fn floats(value: &Json) -> Vec<f64> {
+        match value {
+            Json::Array(items) => items.iter().filter_map(|item| match item {
+                Json::Int(i) => Some(float_of_int(*i)),
+                Json::Float(f) => Some(*f),
+                _ => None,
+            }).collect(),
+            _ => vec![],
+        }
+    }
+    let vectors = match field("embeddings", body) {
+        Some(embeddings) => match field("float", &embeddings) {
+            Some(Json::Array(items)) =>
+                Some(items.iter().map(floats).collect()),
+            _ => match &embeddings {
+                Json::Array(items) => Some(items.iter().map(floats).collect()),
+                _ => None,
+            },
+        },
+        None => None,
+    };
+    let embeddings = match vectors {
+        None => return Err(invalid_output(
+            "Cohere Embed returned no embeddings".into())),
+        Some(embeddings) => embeddings,
+    };
+    let input_tokens = field("meta", body)
+        .and_then(|meta| field("billed_units", &meta))
+        .and_then(|billed| float_field("input_tokens", &billed));
+    Ok(EmbedResult { id: string_field("id", body), embeddings, input_tokens })
+}

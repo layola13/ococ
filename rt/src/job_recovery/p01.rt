@@ -1,22 +1,34 @@
 // Ported from lib/job_recovery.ml (ococ 0.1.249)
-// /* Video background-job recovery layer (core job.ts durable
-//   background rows + tool/plugin/video-generate.ts track +
-//   session/execution/restart.ts recoverVideoJob).
-//   A background video job is durable from before its run forks:
-//   the [job] row (notification_id PK) carries the recovery record
-//   until the completion notice is admitted, then the row is
-//   deleted. A restarted server sweeps pending rows: terminal rows
-//   re-deliver their synthetic notice, running rows re-track the
-//   same video (the video service keeps polling it), and running
-//   rows that cannot be recovered degrade to a cancelled notice.
-//   Difference from the original: there is no Environment.Place
-//   here, so [target.base]/[target.cwd] persist only the directory
-//   (encoded in the original Place shape {absolute, environment:
-//   {id:"local"}} so rows stay readable both ways; decoding also
-//   accepts a bare string). messageID/callID carry the
-//   authorization context of the generate_video call (the step
-//   message id is pre-allocated before tools settle). */
-pub type RtAny = String; // RT-TODO: placeholder type
+// Video background-job recovery layer (core job.ts durable
+// background rows + tool/plugin/video-generate.ts track +
+// session/execution/restart.ts recoverVideoJob).
+//
+// A background video job is durable from before its run forks:
+// the [job] row (notification_id PK) carries the recovery record
+// until the completion notice is admitted, then the row is
+// deleted. A restarted server sweeps pending rows: terminal rows
+// re-deliver their synthetic notice, running rows re-track the
+// same video (the video service keeps polling it), and running
+// rows that cannot be recovered degrade to a cancelled notice.
+//
+// Difference from the original: there is no Environment.Place
+// here, so [target.base]/[target.cwd] persist only the directory
+// (encoded in the original Place shape {absolute, environment:
+// {id:"local"}} so rows stay readable both ways; decoding also
+// accepts a bare string). messageID/callID carry the
+// authorization context of the generate_video call (the step
+// message id is pre-allocated before tools settle).
+
+use crate::json::Json;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+// OCaml: Sqlite_store.t option. Synchronous entry points take
+// &mut Db; track/attach take an owned clone for the run thread /
+// durable-row hooks.
+pub type Db = Option<crate::sqlite_store::SqliteStore>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub base_directory: String,
     pub cwd: Option<String>,
@@ -25,34 +37,46 @@ pub struct Target {
     pub call_id: String,
     pub authorized_external: Vec<String>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recovery {
     pub session_id: String,
     pub path: String,
     pub video_id: String,
     pub target: Option<Target>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Running,
     Completed,
     Error_status,
     Cancelled,
 }
-pub fn status_to_string() { panic!("RT-TODO: job_recovery::status_to_string body not yet ported"); }
-//    function
-//  Running => "running"
-//  Completed => "completed"
-//  Error_status => "error"
-//  Cancelled => "cancelled"
-pub fn status_of_string() { panic!("RT-TODO: job_recovery::status_of_string body not yet ported"); }
-//    function
-//  "running" => Some(Running)
-//  "completed" => Some(Completed)
-//  "error" => Some(Error_status)
-//  "cancelled" => Some(Cancelled)
-//  _ => None
+
+pub fn status_to_string(status: Status) -> &'static str {
+    match status {
+        Status::Running => "running",
+        Status::Completed => "completed",
+        Status::Error_status => "error",
+        Status::Cancelled => "cancelled",
+    }
+}
+
+pub fn status_of_string(value: &str) -> Option<Status> {
+    match value {
+        "running" => Some(Status::Running),
+        "completed" => Some(Status::Completed),
+        "error" => Some(Status::Error_status),
+        "cancelled" => Some(Status::Cancelled),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub notification_id: String,
-    pub id: String, //the video job id, = recovery.video_id
+    pub id: String, // the video job id, = recovery.video_id
     pub session_id: String,
     pub title: Option<String>,
     pub status: Status,
@@ -62,552 +86,839 @@ pub struct Record {
     pub time_created: i64,
     pub time_updated: i64,
 }
-pub fn make_record(notification_id: RtAny, recovery: RtAny, title: Option<RtAny>) { panic!("RT-TODO: job_recovery::make_record body not yet ported"); }
-//  let now = crate::message::now_ms ();
-//  {
-//    notification_id;
-//    id = recovery.video_id;
-//    session_id = recovery.session_id;
-//    title = (match title { Some(_) as t -> t | None -> Some(recovery).path);
-//    status = Running;
-//    output = None;
-//    error = None;
-//    recovery;
-//    time_created = now;
-//    time_updated = now;
-// /* ---------- recovery JSON codec ---------- */
-pub fn place_json(directory: RtAny) { panic!("RT-TODO: job_recovery::place_json body not yet ported"); }
-//  crate::json::Object
-//    [
-//      ("absolute", crate::json::String(directory));
-//      ("environment", crate::json::Object [ ("id", crate::json::String "local") ]);
-//    ]
-pub fn target_to_json(target: Target) { panic!("RT-TODO: job_recovery::target_to_json body not yet ported"); }
-//  crate::json::Object
-//    ([
-//       ("base", place_json target.base_directory);
-//     ]
-//    /*RT-TODO: list append @*/ + (match target.cwd {
-//       Some(cwd) => [ ("cwd", place_json cwd) ]
-//       None => [])
-//    /*RT-TODO: list append @*/ + (match target.agent {
-//       Some(agent) => [ ("agent", crate::json::String(agent)) ]
-//       None => [])
-//    /*RT-TODO: list append @*/ + [
-//        ("messageID", crate::json::String target.message_id);
-//        ("callID", crate::json::String target.call_id);
-//        ( "authorizedExternal",
-//          crate::json::Array
-//            (list_::map (|value| crate::json::String(value))
-//               target.authorized_external) );
-//      ])
-pub fn recovery_to_json(recovery: Recovery) { panic!("RT-TODO: job_recovery::recovery_to_json body not yet ported"); }
-//  crate::json::Object
-//    ([
-//       ("kind", crate::json::String "video");
-//       ("sessionID", crate::json::String recovery.session_id);
-//       ("path", crate::json::String recovery.path);
-//       ("videoID", crate::json::String recovery.video_id);
-//     ]
-//    /*RT-TODO: list append @*/ +
-//    match recovery.target {
-//    Some(target) => [ ("target", target_to_json target) ]
-//    None => [])
-pub fn string_field(json: RtAny, name: RtAny) { panic!("RT-TODO: job_recovery::string_field body not yet ported"); }
-//  option::bind (crate::json::find name json) crate::json::as_string
-pub fn place_of_json() { panic!("RT-TODO: job_recovery::place_of_json body not yet ported"); }
-//    function
-//  crate::json::String(directory) => Some(directory)
-//  crate::json::Object _ as json => string_field json "absolute"
-//  _ => None
-pub fn target_of_json(json: RtAny) { panic!("RT-TODO: job_recovery::target_of_json body not yet ported"); }
-//  Option<Match>::bind (crate::json::find "base" json) place_of_json {
-//  None => None
-//  Some(base_directory) =>
-//      let mut authorized_external =
-//        match crate::json::find "authorizedExternal" json {
-//        Some (crate::json::Array(items)) => list::filter_map crate::json::as_string items
-//        _ => []
-//      Some
-//        {
-//          base_directory;
-//          cwd = option::bind (crate::json::find "cwd" json) place_of_json;
-//          agent = string_field json "agent";
-//          message_id = option::value (string_field json "messageID") /*~*/default: "";
-//          call_id = option::value (string_field json "callID") /*~*/default: "";
-//          authorized_external;
-// /* Decode failure drops the row from pendingBackground (the row
-//   itself is left in place, as in the original). */
-pub fn recovery_of_json(json: RtAny) { panic!("RT-TODO: job_recovery::recovery_of_json body not yet ported"); }
-//  match
-//    ( string_field json "kind",
-//      string_field json "sessionID",
-//      string_field json "path",
-//      string_field json "videoID" )
-//  { // RT-TODO: with
-//  Some("video"), Some(session_id), Some(path), Some(video_id) =>
-//      let mut target =
-//        match crate::json::find "target" json {
-//        Some(target_json) => target_of_json target_json
-//        None => None
-//      Some { session_id; path; video_id; target }
-//  _ => None
-pub fn recovery_of_string(raw: RtAny) { panic!("RT-TODO: job_recovery::recovery_of_string body not yet ported"); }
-//  match crate::json::parse raw {
-//  Ok(json) => recovery_of_json json
-//  Error _ => None
-// /* ---------- wording (video-generate.ts / restart.ts) ---------- */
-pub fn finished_output(files: RtAny) { panic!("RT-TODO: job_recovery::finished_output body not yet ported"); }
-//  match files {
-//  [ file ] => "Video request finished. Saved video: " + file + "."
-//  _ =>
-//      format! "Video request finished. Saved %d videos: %s."
-//        (list_::length files) (String::concat ", " files)
-pub fn failed_output(path: RtAny, message: RtAny) { panic!("RT-TODO: job_recovery::failed_output body not yet ported"); }
-//  format! "Video request failed for %s: %s" path message
-pub fn cancelled_output(path: RtAny) { panic!("RT-TODO: job_recovery::cancelled_output body not yet ported"); }
-//  format! "Video request for %s was cancelled." path
+
+// OCaml: make_record ~notification_id ~recovery ?title ()
+pub fn make_record(
+    notification_id: &str,
+    recovery: Recovery,
+    title: Option<String>,
+) -> Record {
+    let now = crate::message::now_ms();
+    Record {
+        notification_id: notification_id.to_string(),
+        id: recovery.video_id.clone(),
+        session_id: recovery.session_id.clone(),
+        title: match title {
+            Some(_) => title,
+            None => Some(recovery.path.clone()),
+        },
+        status: Status::Running,
+        output: None,
+        error: None,
+        recovery,
+        time_created: now,
+        time_updated: now,
+    }
+}
+
+// ---------- recovery JSON codec ----------
+
+pub fn place_json(directory: &str) -> Json {
+    Json::Object(vec![
+        ("absolute".to_string(), Json::String(directory.to_string())),
+        (
+            "environment".to_string(),
+            Json::Object(vec![("id".to_string(), Json::String("local".to_string()))]),
+        ),
+    ])
+}
+
+pub fn target_to_json(target: &Target) -> Json {
+    let mut fields = vec![("base".to_string(), place_json(&target.base_directory))];
+    if let Some(cwd) = &target.cwd {
+        fields.push(("cwd".to_string(), place_json(cwd)));
+    }
+    if let Some(agent) = &target.agent {
+        fields.push(("agent".to_string(), Json::String(agent.clone())));
+    }
+    fields.push(("messageID".to_string(), Json::String(target.message_id.clone())));
+    fields.push(("callID".to_string(), Json::String(target.call_id.clone())));
+    fields.push((
+        "authorizedExternal".to_string(),
+        Json::Array(
+            target
+                .authorized_external
+                .iter()
+                .map(|value| Json::String(value.clone()))
+                .collect(),
+        ),
+    ));
+    Json::Object(fields)
+}
+
+pub fn recovery_to_json(recovery: &Recovery) -> Json {
+    let mut fields = vec![
+        ("kind".to_string(), Json::String("video".to_string())),
+        ("sessionID".to_string(), Json::String(recovery.session_id.clone())),
+        ("path".to_string(), Json::String(recovery.path.clone())),
+        ("videoID".to_string(), Json::String(recovery.video_id.clone())),
+    ];
+    if let Some(target) = &recovery.target {
+        fields.push(("target".to_string(), target_to_json(target)));
+    }
+    Json::Object(fields)
+}
+
+pub fn string_field(json: &Json, name: &str) -> Option<String> {
+    crate::json::find(name, json).and_then(|value| crate::json::as_string(value))
+}
+
+pub fn place_of_json(json: &Json) -> Option<String> {
+    match json {
+        Json::String(directory) => Some(directory.clone()),
+        Json::Object(_) => string_field(json, "absolute"),
+        _ => None,
+    }
+}
+
+pub fn target_of_json(json: &Json) -> Option<Target> {
+    let base_directory = crate::json::find("base", json).and_then(place_of_json)?;
+    let authorized_external = match crate::json::find("authorizedExternal", json) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| crate::json::as_string(item))
+            .collect(),
+        _ => Vec::new(),
+    };
+    Some(Target {
+        base_directory,
+        cwd: crate::json::find("cwd", json).and_then(place_of_json),
+        agent: string_field(json, "agent"),
+        message_id: string_field(json, "messageID").unwrap_or_default(),
+        call_id: string_field(json, "callID").unwrap_or_default(),
+        authorized_external,
+    })
+}
+
+// Decode failure drops the row from pendingBackground (the row
+// itself is left in place, as in the original).
+pub fn recovery_of_json(json: &Json) -> Option<Recovery> {
+    match (
+        string_field(json, "kind").as_deref(),
+        string_field(json, "sessionID"),
+        string_field(json, "path"),
+        string_field(json, "videoID"),
+    ) {
+        (Some("video"), Some(session_id), Some(path), Some(video_id)) => {
+            let target = match crate::json::find("target", json) {
+                Some(target_json) => target_of_json(target_json),
+                None => None,
+            };
+            Some(Recovery { session_id, path, video_id, target })
+        }
+        _ => None,
+    }
+}
+
+pub fn recovery_of_string(raw: &str) -> Option<Recovery> {
+    match crate::json::parse(raw) {
+        Ok(json) => recovery_of_json(&json),
+        Err(_) => None,
+    }
+}
+
+// ---------- wording (video-generate.ts / restart.ts) ----------
+
+pub fn finished_output(files: &[String]) -> String {
+    match files {
+        [file] => format!("Video request finished. Saved video: {}.", file),
+        _ => format!(
+            "Video request finished. Saved {} videos: {}.",
+            files.len(),
+            files.join(", ")
+        ),
+    }
+}
+
+pub fn failed_output(path: &str, message: &str) -> String {
+    format!("Video request failed for {}: {}", path, message)
+}
+
+pub fn cancelled_output(path: &str) -> String {
+    format!("Video request for {} was cancelled.", path)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Session_gone,
     Project_gone,
     Unexpected,
 }
-pub fn failure_text() { panic!("RT-TODO: job_recovery::failure_text body not yet ported"); }
-//    function
-//  Session_gone => "its session no longer exists"
-//  Project_gone => "its project folder no longer exists"
-//  Unexpected => "an unexpected recovery error"
-pub fn unrecoverable_output(path: RtAny, failure: RtAny) { panic!("RT-TODO: job_recovery::unrecoverable_output body not yet ported"); }
-//  format!
-//    "Video request for %s couldn't be saved after the server restarted: %s."
-//    path (failure_text failure)
-// /* restartMessage video body: a still-running row that cannot be
-//   recovered reports cancelled with the failure wording; terminal
-//   rows replay their stored output/error with the defaults. */
-pub fn body_of_record(failure: Option<RtAny>, record: Record) { panic!("RT-TODO: job_recovery::body_of_record body not yet ported"); }
-//  let mut path = record.recovery.path;
-//  match record.status {
-//  Running =>
-//      unrecoverable_output path
-//        (option_::value failure /*~*/default: Project_gone)
-//  Completed =>
-//      option::value record.output
-//        /*~*/default: ("Video request finished. Saved video: " + path + ".")
-//  Error_status =>
-//      option::value record.error
-//        /*~*/default: ("Video request failed for " + path + ".")
-//  Cancelled => cancelled_output path
-pub fn state_of_record(record: Record) { panic!("RT-TODO: job_recovery::state_of_record body not yet ported"); }
-//  match record.status {
-//  Running => "cancelled"
-//  status => status_to_string status
-pub fn notice_text(id: RtAny, state: RtAny, body: RtAny) { panic!("RT-TODO: job_recovery::notice_text body not yet ported"); }
-//  format!
-//    "<background-result kind=\"video\" id=\"%s\" state=\"%s\">\n%s\n</background-result>"
-//    id state body
-// /* The synthetic payload: description "Video generation", metadata
-//   {source:"generate_video", jobID, state, path}. */
-pub fn synthetic_payload(id: RtAny, state: RtAny, path: RtAny, body: RtAny) { panic!("RT-TODO: job_recovery::synthetic_payload body not yet ported"); }
-//  crate::json::Object
-//    [
-//      ("text", crate::json::String (notice_text id state body));
-//      ("description", crate::json::String "Video generation");
-//      ( "metadata",
-//        crate::json::Object
-//          [
-//            ("source", crate::json::String "generate_video");
-//            ("jobID", crate::json::String(id));
-//            ("state", crate::json::String(state));
-//            ("path", crate::json::String(path));
-//          ] );
-//    ]
-// /* ---------- persistence (job table, memory fallback) ---------- */
-// /* No database attached: rows live in this process-global table so
-//   track/settle/delete/pending still behave within the process
-//   (they just do not survive a restart). */
-pub fn memory(__arg0: RtAny, __arg1: RtAny, __arg2: RtAny) { panic!("RT-TODO: job_recovery::memory body not yet ported"); }
-// pub fn memory(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, record)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
-//    hashtbl::create 16
-pub fn memory_mutex() { panic!("RT-TODO: job_recovery::memory_mutex body not yet ported"); }
-//    mutex::create ()
-pub fn with_memory(f: RtAny) { panic!("RT-TODO: job_recovery::with_memory body not yet ported"); }
-//  mutex::lock memory_mutex,
-//  fun_mod::protect /*~*/finally: (|| mutex::unlock memory_mutex) f
-pub fn upsert_sql(record: Record) { panic!("RT-TODO: job_recovery::upsert_sql body not yet ported"); }
-//  let mut recovery = crate::json::Jsono_string (recovery_to_json record.recovery);
-//  "INSERT INTO job (notification_id, id, session_id, child_session_id, \
-//   kind, title, status, output, error, recovery, time_created, \
-//   time_updated) VALUES ("
-//  + String::concat ", "
-//      [
-//        crate::sqlite_store::sql_text record.notification_id,
-//        crate::sqlite_store::sql_text record.id,
-//        crate::sqlite_store::sql_text record.session_id,
-//        "NULL";
-//        crate::sqlite_store::sql_text "video",
-//        crate::sqlite_store::sql_text_opt record.title,
-//        crate::sqlite_store::sql_text (status_to_string record.status),
-//        crate::sqlite_store::sql_text_opt record.output,
-//        crate::sqlite_store::sql_text_opt record.error,
-//        crate::sqlite_store::sql_text recovery,
-//        crate::sqlite_store::sql_int64 record.time_created,
-//        crate::sqlite_store::sql_int64 record.time_updated,
-//      ]
-//  + ") ON CONFLICT(notification_id) DO UPDATE SET status = \
-//     excluded.status, output = excluded.output, error = excluded.error, \
-//     recovery = excluded.recovery, time_updated = excluded.time_updated;"
-pub fn persist(db: RtAny, record: Record) { panic!("RT-TODO: job_recovery::persist body not yet ported"); }
-//  match db {
-//  None =>
-//      with_memory (||
-//          hashtbl::replace memory record.notification_id record),
-//      true
-//  Some(db) => (
-//      match crate::sqlite_store::exec db (upsert_sql record) {
-//      Ok(_) => true
-//      Error _ => false)
-// /* Background start: the running row is durable before the run
-//   forks. */
-pub fn persist_running(db: RtAny, record: Record) { panic!("RT-TODO: job_recovery::persist_running body not yet ported"); }
-//  persist db
-//    { record { // RT-TODO: with status = Running; output = None; error = None }
-// /* Settle upserts the terminal row (completed/error only: a
-//   cancelled settle never persists here — caller-cancel persists
-//   its cancelled row through [persist_cancelled], quiet-cancel
-//   deletes the row, and a consumed/claimed job's row is deleted
-//   instead of resurrected). */
-pub fn persist_settled(db: RtAny, record: Record, status: RtAny, output: RtAny, error: RtAny) { panic!("RT-TODO: job_recovery::persist_settled body not yet ported"); }
-//  match status {
-//  Completed | Error_status =>
-//      persist db
-//        {
-//          record { // RT-TODO: with
-//          status;
-//          output;
-//          error;
-//          time_updated = crate::message::now_ms ();
-//  Running | Cancelled => false
-pub fn persist_cancelled(db: RtAny, record: Record) { panic!("RT-TODO: job_recovery::persist_cancelled body not yet ported"); }
-//  persist db
-//    {
-//      record { // RT-TODO: with
-//      status = Cancelled;
-//      output = None;
-//      error = None;
-//      time_updated = crate::message::now_ms ();
-pub fn delete(db: RtAny, notification_id: RtAny) { panic!("RT-TODO: job_recovery::delete body not yet ported"); }
-//  match db {
-//  None =>
-//      with_memory (|| hashtbl::remove memory notification_id);
-//      true
-//  Some(db) => (
-//      match
-//        crate::sqlite_store::exec db
-//          ("DELETE FROM job WHERE notification_id = "
-//          + crate::sqlite_store::sql_text notification_id + ";")
-//      { // RT-TODO: with
-//      Ok(_) => true
-//      Error _ => false)
-pub fn record_of_row(row: RtAny) { panic!("RT-TODO: job_recovery::record_of_row body not yet ported"); }
-//  match row {
-//  [
-//      Some(notification_id);
-//      Some(id);
-//      Some(session_id);
-//      _child_session_id;
-//      Some(kind);
-//      title;
-//      Some(status);
-//      output;
-//      error;
-//      Some(recovery_raw);
-//      Some(time_created);
-//      Some(time_updated);
-//    ] ->
-//      if kind != "video" { None
-//      } else { (
-//        match
-//          ( status_of_string status,
-//            recovery_of_string recovery_raw,
-//            i64::of_string_opt time_created,
-//            i64::of_string_opt time_updated )
-//        { // RT-TODO: with
-//        Some(status), Some(recovery), Some(time_created), Some(time_updated) =>
-//            Some
-//              {
-//                notification_id;
-//                id;
-//                session_id;
-//                title;
-//                status;
-//                output;
-//                error;
-//                recovery;
-//                time_created;
-//                time_updated;
-//        _ => None)
-//  _ => None
-// /* pendingBackground: every row, oldest first
-//   (time_created, notification_id); rows that do not decode as a
-//   video recovery are dropped from the result, not deleted. */
-pub fn pending(db: RtAny) { panic!("RT-TODO: job_recovery::pending body not yet ported"); }
-//  match db {
-//  None =>
-//      with_memory (||
-//          hashtbl::fold (fun _ record acc -> record /*RT-TODO: cons ::*/ , Acc) memory [])
-//      /*RT-TODO: pipe |>*/ list::sort (fun a b ->
-//             match i64::compare a.time_created b.time_created {
-//             0 => String::compare a.notification_id b.notification_id
-//             order => order)
-//  Some(db) => (
-//      match
-//        crate::sqlite_store::query db
-//          [
-//            "notification_id";
-//            "id";
-//            "session_id";
-//            "child_session_id";
-//            "kind";
-//            "title";
-//            "status";
-//            "output";
-//            "error";
-//            "recovery";
-//            "time_created";
-//            "time_updated";
-//          ]
-//          "FROM job ORDER BY time_created ASC, notification_id ASC"
-//      { // RT-TODO: with
-//      Ok(rows) => list::filter_map record_of_row rows
-//      Error _ => [])
-// /* ---------- track (video-generate.ts track) ---------- */
-pub type Delivery = RtAny;
+
+pub fn failure_text(failure: Failure) -> &'static str {
+    match failure {
+        Failure::Session_gone => "its session no longer exists",
+        Failure::Project_gone => "its project folder no longer exists",
+        Failure::Unexpected => "an unexpected recovery error",
+    }
+}
+
+pub fn unrecoverable_output(path: &str, failure: Failure) -> String {
+    format!(
+        "Video request for {} couldn't be saved after the server restarted: {}.",
+        path,
+        failure_text(failure)
+    )
+}
+
+// restartMessage video body: a still-running row that cannot be
+// recovered reports cancelled with the failure wording; terminal
+// rows replay their stored output/error with the defaults.
+// OCaml: body_of_record ?failure (record : record)
+pub fn body_of_record(failure: Option<Failure>, record: &Record) -> String {
+    let path = &record.recovery.path;
+    match record.status {
+        Status::Running => {
+            unrecoverable_output(path, failure.unwrap_or(Failure::Project_gone))
+        }
+        Status::Completed => record
+            .output
+            .clone()
+            .unwrap_or_else(|| format!("Video request finished. Saved video: {}.", path)),
+        Status::Error_status => record
+            .error
+            .clone()
+            .unwrap_or_else(|| format!("Video request failed for {}.", path)),
+        Status::Cancelled => cancelled_output(path),
+    }
+}
+
+pub fn state_of_record(record: &Record) -> &'static str {
+    match record.status {
+        Status::Running => "cancelled",
+        status => status_to_string(status),
+    }
+}
+
+pub fn notice_text(id: &str, state: &str, body: &str) -> String {
+    format!(
+        "<background-result kind=\"video\" id=\"{}\" state=\"{}\">\n{}\n</background-result>",
+        id, state, body
+    )
+}
+
+// The synthetic payload: description "Video generation", metadata
+// {source:"generate_video", jobID, state, path}.
+pub fn synthetic_payload(id: &str, state: &str, path: &str, body: &str) -> Json {
+    Json::Object(vec![
+        ("text".to_string(), Json::String(notice_text(id, state, body))),
+        (
+            "description".to_string(),
+            Json::String("Video generation".to_string()),
+        ),
+        (
+            "metadata".to_string(),
+            Json::Object(vec![
+                ("source".to_string(), Json::String("generate_video".to_string())),
+                ("jobID".to_string(), Json::String(id.to_string())),
+                ("state".to_string(), Json::String(state.to_string())),
+                ("path".to_string(), Json::String(path.to_string())),
+            ]),
+        ),
+    ])
+}
+
+// ---------- persistence (job table, memory fallback) ----------
+
+// No database attached: rows live in this process-global table so
+// track/settle/delete/pending still behave within the process
+// (they just do not survive a restart).
+pub static MEMORY: Mutex<Option<HashMap<String, Record>>> = Mutex::new(None);
+pub static SHELL_MEMORY: Mutex<Option<HashMap<String, ShellRecord>>> = Mutex::new(None);
+
+pub fn with_memory<T, F: FnOnce(&mut HashMap<String, Record>) -> T>(f: F) -> T {
+    let mut guard = MEMORY.lock();
+    f(guard.get_or_insert_with(HashMap::new))
+}
+
+pub fn with_shell_memory<T, F: FnOnce(&mut HashMap<String, ShellRecord>) -> T>(f: F) -> T {
+    let mut guard = SHELL_MEMORY.lock();
+    f(guard.get_or_insert_with(HashMap::new))
+}
+
+pub fn upsert_sql(record: &Record) -> String {
+    let recovery = crate::json::to_string(&recovery_to_json(&record.recovery));
+    format!(
+        "INSERT INTO job (notification_id, id, session_id, child_session_id, kind, title, status, output, error, recovery, time_created, time_updated) VALUES ({}) ON CONFLICT(notification_id) DO UPDATE SET status = excluded.status, output = excluded.output, error = excluded.error, recovery = excluded.recovery, time_updated = excluded.time_updated;",
+        [
+            crate::sqlite_store::sql_text(&record.notification_id),
+            crate::sqlite_store::sql_text(&record.id),
+            crate::sqlite_store::sql_text(&record.session_id),
+            "NULL".to_string(),
+            crate::sqlite_store::sql_text("video"),
+            crate::sqlite_store::sql_text_opt(record.title.as_deref()),
+            crate::sqlite_store::sql_text(status_to_string(record.status)),
+            crate::sqlite_store::sql_text_opt(record.output.as_deref()),
+            crate::sqlite_store::sql_text_opt(record.error.as_deref()),
+            crate::sqlite_store::sql_text(&recovery),
+            crate::sqlite_store::sql_int64(record.time_created),
+            crate::sqlite_store::sql_int64(record.time_updated),
+        ]
+        .join(", ")
+    )
+}
+
+pub fn persist(db: &mut Db, record: &Record) -> bool {
+    match db {
+        None => {
+            with_memory(|memory| {
+                memory.insert(record.notification_id.clone(), record.clone());
+            });
+            true
+        }
+        Some(db) => crate::sqlite_store::exec(db, &upsert_sql(record)).is_ok(),
+    }
+}
+
+// Background start: the running row is durable before the run
+// forks.
+pub fn persist_running(db: &mut Db, record: &Record) -> bool {
+    let mut record = record.clone();
+    record.status = Status::Running;
+    record.output = None;
+    record.error = None;
+    persist(db, &record)
+}
+
+// Settle upserts the terminal row (completed/error only: a
+// cancelled settle never persists here — caller-cancel persists
+// its cancelled row through [persist_cancelled], quiet-cancel
+// deletes the row, and a consumed/claimed job's row is deleted
+// instead of resurrected).
+pub fn persist_settled(
+    db: &mut Db,
+    record: &Record,
+    status: Status,
+    output: Option<String>,
+    error: Option<String>,
+) -> bool {
+    match status {
+        Status::Completed | Status::Error_status => {
+            let mut record = record.clone();
+            record.status = status;
+            record.output = output;
+            record.error = error;
+            record.time_updated = crate::message::now_ms();
+            persist(db, &record)
+        }
+        Status::Running | Status::Cancelled => false,
+    }
+}
+
+pub fn persist_cancelled(db: &mut Db, record: &Record) -> bool {
+    let mut record = record.clone();
+    record.status = Status::Cancelled;
+    record.output = None;
+    record.error = None;
+    record.time_updated = crate::message::now_ms();
+    persist(db, &record)
+}
+
+pub fn delete(db: &mut Db, notification_id: &str) -> bool {
+    match db {
+        None => {
+            with_memory(|memory| {
+                memory.remove(notification_id);
+            });
+            true
+        }
+        Some(db) => crate::sqlite_store::exec(
+            db,
+            &format!(
+                "DELETE FROM job WHERE notification_id = {};",
+                crate::sqlite_store::sql_text(notification_id)
+            ),
+        )
+        .is_ok(),
+    }
+}
+
+pub fn record_of_row(row: &[Option<String>]) -> Option<Record> {
+    let [
+        Some(notification_id),
+        Some(id),
+        Some(session_id),
+        _child_session_id,
+        Some(kind),
+        title,
+        Some(status),
+        output,
+        error,
+        Some(recovery_raw),
+        Some(time_created),
+        Some(time_updated),
+    ] = row
+    else {
+        return None;
+    };
+    if kind != "video" {
+        return None;
+    }
+    match (
+        status_of_string(status),
+        recovery_of_string(recovery_raw),
+        time_created.parse::<i64>().ok(),
+        time_updated.parse::<i64>().ok(),
+    ) {
+        (Some(status), Some(recovery), Some(time_created), Some(time_updated)) => {
+            Some(Record {
+                notification_id: notification_id.clone(),
+                id: id.clone(),
+                session_id: session_id.clone(),
+                title: title.clone(),
+                status,
+                output: output.clone(),
+                error: error.clone(),
+                recovery,
+                time_created,
+                time_updated,
+            })
+        }
+        _ => None,
+    }
+}
+
+pub fn job_columns() -> Vec<String> {
+    [
+        "notification_id",
+        "id",
+        "session_id",
+        "child_session_id",
+        "kind",
+        "title",
+        "status",
+        "output",
+        "error",
+        "recovery",
+        "time_created",
+        "time_updated",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+// pendingBackground: every row, oldest first
+// (time_created, notification_id); rows that do not decode as a
+// video recovery are dropped from the result, not deleted.
+pub fn pending(db: &mut Db) -> Vec<Record> {
+    match db {
+        None => {
+            let mut records: Vec<Record> =
+                with_memory(|memory| memory.values().cloned().collect());
+            records.sort_by(|a, b| {
+                a.time_created
+                    .cmp(&b.time_created)
+                    .then_with(|| a.notification_id.cmp(&b.notification_id))
+            });
+            records
+        }
+        Some(db) => match crate::sqlite_store::query(
+            db,
+            job_columns(),
+            "FROM job ORDER BY time_created ASC, notification_id ASC",
+        ) {
+            Ok(rows) => rows.iter().filter_map(|row| record_of_row(row)).collect(),
+            Err(_) => Vec::new(),
+        },
+    }
+}
+
+// ---------- track (video-generate.ts track) ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Delivered,
+    Session_gone,
+    Conflict,
+    Failed,
+}
+
 pub struct TrackOps {
-//    /* videos.wait: blob refs in save order, or the failure message
-//     (unwrapped; track adds the "Video request failed for" text). */
-    pub wait: RtAny,
-//    /* Admit the synthetic notice under the notification id.
-//     [resume:false] must not wake an idle owner. */
-    pub deliver: RtAny,
-// /* The single registration entry for a background video job,
-//   shared by the normal tool path and restart recovery: persist
-//   the running row, register the in-memory job, then fork the
-//   wait/copy/notice run. */
+    // videos.wait: blob refs in save order, or the failure message
+    // (unwrapped; track adds the "Video request failed for" text).
+    pub wait: Box<dyn Fn() -> Result<Vec<String>, String> + Send + Sync>,
+    // Per-file authorization re-walk (external_directory/edit) when
+    // the recovery carries a target; [Ok ()] without one.
+    pub authorize: Box<dyn Fn(i64, &str) -> Result<(), String> + Send + Sync>,
+    // Copy one blob to its saved path.
+    pub copy_blob: Box<dyn Fn(i64, &str, &str) -> Result<(), String> + Send + Sync>,
+    pub cancel: Box<dyn Fn() + Send + Sync>,
+    // Admit the synthetic notice under the notification id.
+    // [resume:false] must not wake an idle owner.
+    pub deliver: Box<dyn Fn(&Record, &str, &str, bool) -> Delivery + Send + Sync>,
 }
-pub fn track(db: RtAny, record: RtAny, model: RtAny, resume: RtAny, ops: RtAny) { panic!("RT-TODO: job_recovery::track body not yet ported"); }
-//  let mut _ = (persist_running db record);
-//  let mut recovery = record.recovery;
-//  let mut job =
-//    crate::background_jobs::register /*~*/session_id: recovery.session_id
-//      /*~*/kind: crate::background_jobs::Video /*~*/id: recovery.video_id
-//      /*~*/path: recovery.path ?model
-//      /*~*/notification_id: record.notification_id /*~*/cancel: ops.cancel ()
-//  let finish_cancelled = || {  };
-//    if job.crate::background_jobs::quiet_cancelled {
-//      /* Quiet cancel leaves no row and no notice. */
-//      let mut _ = (delete db record.notification_id)
-//    } else { if job.crate::background_jobs::claimed {
-//      /* Wait already returned the result inline. */
-//      let mut _ = (delete db record.notification_id)
-//    } else { {
-//      let mut _ = (persist_cancelled db record);
-//      let mut body = cancelled_output /*~*/path: recovery.path;
-//      match ops.deliver record /*~*/state: "cancelled" body resume {
-//      Delivered | Session_gone => let _ = (delete db record.notification_id)
-//      Conflict | Failed => ()
-//  let finish = |status, body| {  };
-//    if job.crate::background_jobs::status = crate::background_jobs::Cancelled {
-//      finish_cancelled ()
-//    } else { {
-//      crate::background_jobs::settle job
-//        (match status {
-//         Completed => crate::background_jobs::Completed(_) => crate::background_jobs::Error_status)
-//        body;
-//      if job.crate::background_jobs::claimed || job.crate::background_jobs::quiet_cancelled
-//      {
-//        /* Consumed inline by wait: skip the notice, drop the row
-//           rather than persisting a terminal row for it. */
-//        let mut _ = (delete db record.notification_id)
-//      } else { {
-//        ignore
-//          (persist_settled db record status
-//             /*~*/output: (if status = Completed { Some(body) } else { None)
-//             /*~*/error: (if status = Error_status { Some(body) } else { None));
-//        match
-//          ops.deliver record /*~*/state: (status_to_string status) body resume
-//        { // RT-TODO: with
-//        Delivered | Session_gone =>
-//            let mut _ = (delete db record.notification_id)
-//        Conflict | Failed =>
-//            /* The terminal row stays for the next restart sweep. */
-//            ()
-//  let run = || {  };
-//    match ops.wait () {
-//    Error message =>
-//        finish Error_status (failed_output /*~*/path: recovery.path message)
-//    Ok(blobs) => (
-//        let mut saved = ref [];
-//        let mut failure = ref None;
-//        list::iteri
-//          (fun index blob ->
-//            if *failure = None {
-//              let mut target = crate::video_generation::video_path recovery.path index;
-//              match ops.authorize index target {
-//              Error message => failure = Some(message)
-//              Ok () => (
-//                  match ops.copy_blob index target blob {
-//                  Ok () => saved = *saved /*RT-TODO: list append @*/ + [ target ]
-//                  Error message => failure = Some(message)))
-//          blobs;
-//        match /*saved, *failure) {
-//        [], Some(message) =>
-//            finish Error_status (failed_output /*~*/path: recovery.path message)
-//        [], None =>
-//            finish Error_status
-//              (failed_output /*~*/path: recovery.path "returned no video.")
-//        files, _ => finish Completed (finished_output files))
-//  ignore
-//    (thread::create
-//       (||
-//         /*RT-TODO: try*/ run ()
-//         { // RT-TODO: with exn ->
-//           finish Error_status
-//             (failed_output /*~*/path: recovery.path (printexc::to_string exn)))
-//       ());
-//  job
-// /* ---------- restart sweep (restart.ts recoverVideoJob) ---------- */
+
+fn current_job(record: &Record) -> Option<crate::background_jobs::Job> {
+    crate::background_jobs::find(&record.recovery.session_id, &record.recovery.video_id)
+}
+
+fn finish_cancelled(db: &mut Db, record: &Record, resume: bool, ops: &TrackOps) {
+    let job = current_job(record);
+    let quiet_cancelled = job.as_ref().map(|job| job.quiet_cancelled).unwrap_or(false);
+    let claimed = job.as_ref().map(|job| job.claimed).unwrap_or(false);
+    if quiet_cancelled {
+        // Quiet cancel leaves no row and no notice.
+        delete(db, &record.notification_id);
+    } else if claimed {
+        // Wait already returned the result inline.
+        delete(db, &record.notification_id);
+    } else {
+        persist_cancelled(db, record);
+        let body = cancelled_output(&record.recovery.path);
+        match (ops.deliver)(record, "cancelled", &body, resume) {
+            Delivery::Delivered | Delivery::Session_gone => {
+                delete(db, &record.notification_id);
+            }
+            Delivery::Conflict | Delivery::Failed => {}
+        }
+    }
+}
+
+fn finish(
+    db: &mut Db,
+    record: &Record,
+    resume: bool,
+    ops: &TrackOps,
+    status: Status,
+    body: String,
+) {
+    let job = current_job(record);
+    if job
+        .as_ref()
+        .map(|job| job.status == crate::background_jobs::Status::Cancelled)
+        .unwrap_or(false)
+    {
+        finish_cancelled(db, record, resume, ops);
+        return;
+    }
+    if let Some(job) = &job {
+        crate::background_jobs::settle(
+            job,
+            match status {
+                Status::Completed => crate::background_jobs::Status::Completed,
+                _ => crate::background_jobs::Status::Error_status,
+            },
+            &body,
+        );
+    }
+    let job = current_job(record).or(job);
+    let claimed = job.as_ref().map(|job| job.claimed).unwrap_or(false);
+    let quiet_cancelled = job.as_ref().map(|job| job.quiet_cancelled).unwrap_or(false);
+    if claimed || quiet_cancelled {
+        // Consumed inline by wait: skip the notice, drop the row
+        // rather than persisting a terminal row for it.
+        delete(db, &record.notification_id);
+    } else {
+        persist_settled(
+            db,
+            record,
+            status,
+            if status == Status::Completed { Some(body.clone()) } else { None },
+            if status == Status::Error_status { Some(body.clone()) } else { None },
+        );
+        match (ops.deliver)(record, status_to_string(status), &body, resume) {
+            Delivery::Delivered | Delivery::Session_gone => {
+                delete(db, &record.notification_id);
+            }
+            Delivery::Conflict | Delivery::Failed => {
+                // The terminal row stays for the next restart sweep.
+            }
+        }
+    }
+}
+
+// The single registration entry for a background video job,
+// shared by the normal tool path and restart recovery: persist
+// the running row, register the in-memory job, then fork the
+// wait/copy/notice run.
+// OCaml: track ~db ~record ~model ~resume ops
+pub fn track(
+    db: Db,
+    record: &Record,
+    model: Option<&str>,
+    resume: bool,
+    ops: TrackOps,
+) -> crate::background_jobs::Job {
+    let mut db = db;
+    persist_running(&mut db, record);
+    let recovery = record.recovery.clone();
+    let ops = Arc::new(ops);
+    let cancel_ops = ops.clone();
+    let job = crate::background_jobs::register(
+        &recovery.session_id,
+        crate::background_jobs::Kind::Video,
+        None,
+        Some(&recovery.path),
+        model,
+        Some(&recovery.video_id),
+        Some(&record.notification_id),
+        false,
+        true,
+        None,
+        Box::new(move || (cancel_ops.cancel)()),
+        Box::new(|| None),
+        Arc::new(Mutex::new(Vec::new())),
+        (),
+    );
+    let record = record.clone();
+    std::thread::spawn(move || {
+        let mut db = db;
+        let run = |db: &mut Db| match (ops.wait)() {
+            Err(message) => finish(
+                db,
+                &record,
+                resume,
+                &ops,
+                Status::Error_status,
+                failed_output(&record.recovery.path, &message),
+            ),
+            Ok(blobs) => {
+                let mut saved: Vec<String> = Vec::new();
+                let mut failure: Option<String> = None;
+                for (index, blob) in blobs.iter().enumerate() {
+                    if failure.is_none() {
+                        let index = index as i64;
+                        let target =
+                            crate::video_generation::video_path(&record.recovery.path, index);
+                        match (ops.authorize)(index, &target) {
+                            Err(message) => failure = Some(message),
+                            Ok(()) => match (ops.copy_blob)(index, &target, blob) {
+                                Ok(()) => saved.push(target),
+                                Err(message) => failure = Some(message),
+                            },
+                        }
+                    }
+                }
+                match (saved.as_slice(), &failure) {
+                    ([], Some(message)) => finish(
+                        db,
+                        &record,
+                        resume,
+                        &ops,
+                        Status::Error_status,
+                        failed_output(&record.recovery.path, message),
+                    ),
+                    ([], None) => finish(
+                        db,
+                        &record,
+                        resume,
+                        &ops,
+                        Status::Error_status,
+                        failed_output(&record.recovery.path, "returned no video."),
+                    ),
+                    (files, _) => finish(
+                        db,
+                        &record,
+                        resume,
+                        &ops,
+                        Status::Completed,
+                        finished_output(files),
+                    ),
+                }
+            }
+        };
+        if let Err(payload) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut db)))
+        {
+            let message = payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "panic".to_string());
+            finish(
+                &mut db,
+                &record,
+                resume,
+                &ops,
+                Status::Error_status,
+                failed_output(&record.recovery.path, &message),
+            );
+        }
+    });
+    job
+}
+
+// ---------- restart sweep (restart.ts recoverVideoJob) ----------
+
 pub struct SweepOps {
-//    /* Session lookup: [Some (agent, directory)] when the session
-//     still exists, [None] when it was deleted. */
-    pub session: Box<dyn Fn(String) -> Option<(Option<String>, String)>>, // RT-TODO: orig type String -> Option<(Option<String> , String)>
-    pub directory_exists: Box<dyn Fn(String) -> bool>, // RT-TODO: orig type String -> bool
-//    /* Re-track a running record under the same notification id;
-//     [agent] is target.agent ?? session.agent ?? default. May
-//     raise on an unexpected recovery error. */
-    pub track: Box<dyn Fn(Record, String) -> ()>, // RT-TODO: orig type record, agent:String -> ()
-    pub deliver: Box<dyn Fn(Record, String, String, bool) -> Delivery>, // RT-TODO: orig type record, state:String, body: String, resume:bool -> delivery
+    // Session lookup: [Some (agent, directory)] when the session
+    // still exists, [None] when it was deleted.
+    pub session: Box<dyn Fn(&str) -> Option<(Option<String>, String)> + Send + Sync>,
+    pub directory_exists: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    // Re-track a running record under the same notification id;
+    // [agent] is target.agent ?? session.agent ?? default. May
+    // raise on an unexpected recovery error.
+    pub track: Box<dyn Fn(&Record, &str) + Send + Sync>,
+    pub deliver: Box<dyn Fn(&Record, &str, &str, bool) -> Delivery + Send + Sync>,
 }
+
 pub fn default_agent() -> String { "build".to_string() }
-pub fn sweep(db: RtAny, ops: RtAny) { panic!("RT-TODO: job_recovery::sweep body not yet ported"); }
-//  let deliver_and_ack = |record, state, body| {  };
-//    match ops.deliver record state body /*~*/resume: false {
-//    Delivered | Session_gone => let _ = (delete db record.notification_id)
-//    Conflict | Failed =>
-//        /* Retain the row; the next sweep retries. */
-//        ()
-//  list::iter
-//    (|record|
-//      match record.status {
-//      Completed | Error_status | Cancelled =>
-//          deliver_and_ack record /*~*/state: (state_of_record record)
-//            /*~*/body: (body_of_record record)
-//      Running => (
-//          match
-//            (/*RT-TODO: try*/ Session (ops.session record.recovery.session_id)
-//             { // RT-TODO: with _ -> Unexpected)
-//          { // RT-TODO: with
-//          Session None =>
-//              /* The owner is gone; the notice is owed to nobody. */
-//              let mut _ = (delete db record.notification_id)
-//          Session (Some (session_agent, directory)) =>
-//              if !(ops.directory_exists directory) {
-//                deliver_and_ack record /*~*/state: "cancelled"
-//                  /*~*/body:
-//                    (body_of_record /*~*/failure: Project_gone record)
-//              } else {
-//                let mut agent =
-//                  match record.recovery.target {
-//                  Some { agent = Some(agent); _ } => agent
-//                  _ =>
-//                      option::value session_agent /*~*/default: default_agent
-//                (/*RT-TODO: try*/ ops.track record agent
-//                 { // RT-TODO: with _ ->
-//                   deliver_and_ack record /*~*/state: "cancelled"
-//                     /*~*/body: (body_of_record /*~*/failure: Unexpected record))
-//          Unexpected =>
-//              deliver_and_ack record /*~*/state: "cancelled"
-//                /*~*/body: (body_of_record /*~*/failure: Unexpected record)))
-//    (pending db)
-// /* ---------- shell recovery rows (job/recovery.ts Shell +
-//   restart.ts recoverShellJob/restartMessage) ----------
-//   A backgrounded shell job is durable from the moment it
-//   backgrounds (persistent codemode shells from start): the row
-//   carries {kind:"shell", sessionID, shellID, command,
-//   persistent?} until its completion notice is admitted. A
-//   restarted server reattaches a still-known shell, replays a
-//   terminal row's stored outcome, and reports a running row
-//   whose shell is gone as cancelled ("Command cancelled because
-//   the server restarted"). Foreground shells have no row until
-//   they background, exactly like job.ts markBackground. */
+
+// OCaml: sweep ~db ops
+pub fn sweep(db: &mut Db, ops: &SweepOps) {
+    fn deliver_and_ack(db: &mut Db, ops: &SweepOps, record: &Record, state: &str, body: &str) {
+        match (ops.deliver)(record, state, body, false) {
+            Delivery::Delivered | Delivery::Session_gone => {
+                delete(db, &record.notification_id);
+            }
+            Delivery::Conflict | Delivery::Failed => {
+                // Retain the row; the next sweep retries.
+            }
+        }
+    }
+    for record in pending(db) {
+        match record.status {
+            Status::Completed | Status::Error_status | Status::Cancelled => {
+                deliver_and_ack(
+                    db,
+                    ops,
+                    &record,
+                    state_of_record(&record),
+                    &body_of_record(None, &record),
+                );
+            }
+            Status::Running => {
+                let session = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    (ops.session)(&record.recovery.session_id)
+                }));
+                match session {
+                    Ok(None) => {
+                        // The owner is gone; the notice is owed to nobody.
+                        delete(db, &record.notification_id);
+                    }
+                    Ok(Some((session_agent, directory))) => {
+                        if !(ops.directory_exists)(&directory) {
+                            deliver_and_ack(
+                                db,
+                                ops,
+                                &record,
+                                "cancelled",
+                                &body_of_record(Some(Failure::Project_gone), &record),
+                            );
+                        } else {
+                            let agent = match &record.recovery.target {
+                                Some(Target { agent: Some(agent), .. }) => agent.clone(),
+                                _ => session_agent.unwrap_or_else(default_agent),
+                            };
+                            let tracked = std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(|| (ops.track)(&record, &agent)),
+                            );
+                            if tracked.is_err() {
+                                deliver_and_ack(
+                                    db,
+                                    ops,
+                                    &record,
+                                    "cancelled",
+                                    &body_of_record(Some(Failure::Unexpected), &record),
+                                );
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        deliver_and_ack(
+                            db,
+                            ops,
+                            &record,
+                            "cancelled",
+                            &body_of_record(Some(Failure::Unexpected), &record),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- shell recovery rows (job/recovery.ts Shell +
+// restart.ts recoverShellJob/restartMessage) ----------
+//
+// A backgrounded shell job is durable from the moment it
+// backgrounds (persistent codemode shells from start): the row
+// carries {kind:"shell", sessionID, shellID, command,
+// persistent?} until its completion notice is admitted. A
+// restarted server reattaches a still-known shell, replays a
+// terminal row's stored outcome, and reports a running row
+// whose shell is gone as cancelled ("Command cancelled because
+// the server restarted"). Foreground shells have no row until
+// they background, exactly like job.ts markBackground.
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellRecovery {
     pub shell_session_id: String,
     pub shell_id: String,
     pub command: String,
     pub persistent: bool,
 }
-pub fn shell_recovery_json(recovery: ShellRecovery) { panic!("RT-TODO: job_recovery::shell_recovery_json body not yet ported"); }
-// pub fn shell_recovery_json(recovery: shell_recovery) {
-//  crate::json::Object
-//    ([
-//       ("kind", crate::json::String "shell");
-//       ("sessionID", crate::json::String recovery.shell_session_id);
-//       ("shellID", crate::json::String recovery.shell_id);
-//       ("command", crate::json::String recovery.command);
-//     ]
-//    /*RT-TODO: list append @*/ +
-//    if recovery.persistent { [ ("persistent", crate::json::Bool(true)) ]
-//    } else { [])
-pub fn shell_recovery_of_json(json: RtAny) { panic!("RT-TODO: job_recovery::shell_recovery_of_json body not yet ported"); }
-//  match
-//    ( string_field json "kind",
-//      string_field json "sessionID",
-//      string_field json "shellID",
-//      string_field json "command" )
-//  { // RT-TODO: with
-//  Some("shell"), Some(shell_session_id), Some(shell_id), Some(command) =>
-//      Some
-//        {
-//          shell_session_id;
-//          shell_id;
-//          command;
-//          persistent =
-//            (match crate::json::find "persistent" json {
-//             Some (crate::json::Bool(true)) => true
-//             _ => false);
-//  _ => None
+
+pub fn shell_recovery_json(recovery: &ShellRecovery) -> Json {
+    let mut fields = vec![
+        ("kind".to_string(), Json::String("shell".to_string())),
+        (
+            "sessionID".to_string(),
+            Json::String(recovery.shell_session_id.clone()),
+        ),
+        ("shellID".to_string(), Json::String(recovery.shell_id.clone())),
+        ("command".to_string(), Json::String(recovery.command.clone())),
+    ];
+    if recovery.persistent {
+        fields.push(("persistent".to_string(), Json::Bool(true)));
+    }
+    Json::Object(fields)
+}
+
+pub fn shell_recovery_of_json(json: &Json) -> Option<ShellRecovery> {
+    match (
+        string_field(json, "kind").as_deref(),
+        string_field(json, "sessionID"),
+        string_field(json, "shellID"),
+        string_field(json, "command"),
+    ) {
+        (Some("shell"), Some(shell_session_id), Some(shell_id), Some(command)) => {
+            Some(ShellRecovery {
+                shell_session_id,
+                shell_id,
+                command,
+                persistent: matches!(
+                    crate::json::find("persistent", json),
+                    Some(Json::Bool(true))
+                ),
+            })
+        }
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellRecord {
     pub shell_notification_id: String,
-    pub shell_status: Status, // RT-TODO: orig type status
+    pub shell_status: Status,
     pub shell_output: Option<String>,
     pub shell_error: Option<String>,
-    pub shell_recovery: ShellRecovery, // RT-TODO: orig type shell_recovery
+    pub shell_recovery: ShellRecovery,
     pub shell_time_created: i64,
     pub shell_time_updated: i64,
 }
-pub fn shell_memory(__arg0: RtAny, __arg1: RtAny, __arg2: RtAny) { panic!("RT-TODO: job_recovery::shell_memory body not yet ported"); }
-// pub fn shell_memory(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (string, shell_record)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
-//    hashtbl::create 16
-pub fn shell_upsert_sql(record: ShellRecord) { panic!("RT-TODO: job_recovery::shell_upsert_sql body not yet ported"); }
-// pub fn shell_upsert_sql(record: shell_record) {
-//  "INSERT INTO job (notification_id, id, session_id, child_session_id, \
-//   kind, title, status, output, error, recovery, time_created, \
-//   time_updated) VALUES ("
-//  + String::concat ", "
-//      [
-//        pub crate: :sqlite_store::sql_text record.shell_notification_id,
-//        pub crate: :sqlite_store::sql_text record.shell_recovery.shell_id,
-//        pub crate: :sqlite_store::sql_text record.shell_recovery.shell_session_id,
-//        "NULL";
-//        pub crate: :sqlite_store::sql_text "shell",
-//        pub crate: :sqlite_store::sql_text record.shell_recovery.command,
-//        pub crate: :sqlite_store::sql_text (status_to_string record.shell_status),
-//        pub crate: :sqlite_store::sql_text_opt record.shell_output,
-//        pub crate: :sqlite_store::sql_text_opt record.shell_error,
-//        crate::sqlite_store::sql_text
-//          (crate::json::Jsono_string (shell_recovery_json record.shell_recovery));
-//        pub crate: :sqlite_store::sql_int64 record.shell_time_created,
-//        pub crate: :sqlite_store::sql_int64 record.shell_time_updated,
-//      ]
-//  + ") ON CONFLICT(notification_id) DO UPDATE SET status = \
-//     excluded.status, output = excluded.output, error = excluded.error, \
-//     recovery = excluded.recovery, time_updated = excluded.time_updated;"
+
+pub fn shell_upsert_sql(record: &ShellRecord) -> String {
+    format!(
+        "INSERT INTO job (notification_id, id, session_id, child_session_id, kind, title, status, output, error, recovery, time_created, time_updated) VALUES ({}) ON CONFLICT(notification_id) DO UPDATE SET status = excluded.status, output = excluded.output, error = excluded.error, recovery = excluded.recovery, time_updated = excluded.time_updated;",
+        [
+            crate::sqlite_store::sql_text(&record.shell_notification_id),
+            crate::sqlite_store::sql_text(&record.shell_recovery.shell_id),
+            crate::sqlite_store::sql_text(&record.shell_recovery.shell_session_id),
+            "NULL".to_string(),
+            crate::sqlite_store::sql_text("shell"),
+            crate::sqlite_store::sql_text(&record.shell_recovery.command),
+            crate::sqlite_store::sql_text(status_to_string(record.shell_status)),
+            crate::sqlite_store::sql_text_opt(record.shell_output.as_deref()),
+            crate::sqlite_store::sql_text_opt(record.shell_error.as_deref()),
+            crate::sqlite_store::sql_text(&crate::json::to_string(&shell_recovery_json(
+                &record.shell_recovery
+            ))),
+            crate::sqlite_store::sql_int64(record.shell_time_created),
+            crate::sqlite_store::sql_int64(record.shell_time_updated),
+        ]
+        .join(", ")
+    )
+}

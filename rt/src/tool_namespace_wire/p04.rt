@@ -292,8 +292,8 @@ pub fn mcp(mut env: Env, mut path: String, mut input: String /* RT-TODO: param t
 // ---------- dispatch ----------
 pub fn handler(mut env: Env, mut path: String, mut input: String /* RT-TODO: param type */) -> Outcome {
     match crate::tool_namespace::find_path(path) {
-                Some(definition) if (!(crate::tool_namespace::enabled((fst_pair(local_environment().lock().unwrap().clone())),
-            (snd_pair(local_environment().lock().unwrap().clone())), env.gates, definition))) => {
+                Some(definition) if (!(crate::tool_namespace::enabled((fst_pair(local_environment().lock().clone())),
+            (snd_pair(local_environment().lock().clone())), env.gates, definition))) => {
             fail((crate::tool_namespace::unavailable(definition)))
         },
         _ => {

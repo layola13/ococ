@@ -5,7 +5,7 @@
 use super::p01::*;
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use super::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 
 // --- resident sqrequest host (multiplexed) ---
@@ -96,28 +96,28 @@ pub static POOL_STATE: Mutex<Option<Arc<PoolHost>>> = Mutex::new(None);
 // dying.
 pub fn pool_enqueue(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>, item: PoolItem) {
     if let PoolItem::PoolChunk(text) = &item {
-        let mut bytes = entry.queue_bytes.lock().unwrap();
+        let mut bytes = entry.queue_bytes.lock();
         while *bytes > POOL_QUEUE_CAP
-            && !*entry.cancelled.lock().unwrap()
-            && !*entry.closed.lock().unwrap()
-            && !*host.dead.lock().unwrap()
+            && !*entry.cancelled.lock()
+            && !*entry.closed.lock()
+            && !*host.dead.lock()
         {
             bytes = host.queue_cond.wait(bytes).unwrap();
         }
         *bytes += text.len() as i64;
     }
-    if !*entry.cancelled.lock().unwrap() && !*entry.closed.lock().unwrap() {
-        entry.queue.lock().unwrap().push_back(item);
+    if !*entry.cancelled.lock() && !*entry.closed.lock() {
+        entry.queue.lock().push_back(item);
         entry.wake.notify_all();
     }
 }
 
 pub fn pool_lookup(host: &Arc<PoolHost>, id: i64) -> Option<Arc<PoolEntry>> {
-    host.entries.lock().unwrap().get(&id).cloned()
+    host.entries.lock().get(&id).cloned()
 }
 
 pub fn pool_remove(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
-    host.entries.lock().unwrap().remove(&entry.id);
+    host.entries.lock().remove(&entry.id);
     host.queue_cond.notify_all();
 }
 
@@ -138,7 +138,7 @@ pub fn pool_err_tail(host: &Arc<PoolHost>) -> String {
 // frame are retried by the caller through a one-off spawn.
 pub fn pool_host_died(host: &Arc<PoolHost>) {
     {
-        let mut state = POOL_STATE.lock().unwrap();
+        let mut state = POOL_STATE.lock();
         if let Some(current) = state.as_ref() {
             if Arc::ptr_eq(current, host) {
                 *state = None;
@@ -146,10 +146,10 @@ pub fn pool_host_died(host: &Arc<PoolHost>) {
         }
     }
     let (already, pending) = {
-        let mut dead = host.dead.lock().unwrap();
+        let mut dead = host.dead.lock();
         let already = *dead;
         *dead = true;
-        let mut entries = host.entries.lock().unwrap();
+        let mut entries = host.entries.lock();
         let pending: Vec<Arc<PoolEntry>> =
             entries.values().cloned().collect();
         entries.clear();
@@ -158,10 +158,10 @@ pub fn pool_host_died(host: &Arc<PoolHost>) {
     };
     if !already {
         {
-            let _write_guard = host.write_mutex.lock().unwrap();
-            *host.stdin_w.lock().unwrap() = None;
+            let _write_guard = host.write_mutex.lock();
+            *host.stdin_w.lock() = None;
         }
-        if let Some(mut child) = host.child.lock().unwrap().take() {
+        if let Some(mut child) = host.child.lock().take() {
             let _ = child.wait();
         }
         let tail = pool_err_tail(host);
@@ -176,7 +176,7 @@ pub fn pool_host_died(host: &Arc<PoolHost>) {
             host.pid, tail
         ));
         for entry in pending {
-            *entry.host_died.lock().unwrap() = true;
+            *entry.host_died.lock() = true;
             pool_enqueue(
                 host,
                 &entry,
@@ -186,7 +186,7 @@ pub fn pool_host_died(host: &Arc<PoolHost>) {
     }
 }
 
-pub fn pool_reader(host: Arc<PoolHost>, stdout: std::process::ChildStdout) {
+pub fn pool_reader(host: Arc<PoolHost>, stdout: super::ChildStdout) {
     let mut reader = BufReader::with_capacity(65536, stdout);
     let mut line = String::new();
     'outer: loop {
@@ -210,7 +210,7 @@ pub fn pool_reader(host: Arc<PoolHost>, stdout: std::process::ChildStdout) {
                         .collect::<String>()
                 );
                 if let Some(entry) = pool_lookup(&host, id) {
-                    *entry.head_seen.lock().unwrap() = true;
+                    *entry.head_seen.lock() = true;
                     pool_enqueue(&host, &entry, PoolItem::PoolChunk(head));
                 }
             }
@@ -248,7 +248,7 @@ pub fn pool_reader(host: Arc<PoolHost>, stdout: std::process::ChildStdout) {
                     _ => None,
                 };
                 if let Some(entry) = pool_lookup(&host, id) {
-                    *entry.fetch_error.lock().unwrap() = true;
+                    *entry.fetch_error.lock() = true;
                     pool_remove(&host, &entry);
                     pool_enqueue(
                         &host,
@@ -328,9 +328,9 @@ pub fn pool_start(path: &str) -> Result<Arc<PoolHost>, String> {
 }
 
 pub fn pool_acquire(path: &str) -> Option<Arc<PoolHost>> {
-    let mut state = POOL_STATE.lock().unwrap();
+    let mut state = POOL_STATE.lock();
     match state.as_ref() {
-        Some(host) if !*host.dead.lock().unwrap() && host.path == path => {
+        Some(host) if !*host.dead.lock() && host.path == path => {
             Some(host.clone())
         }
         Some(host) => {
@@ -339,8 +339,8 @@ pub fn pool_acquire(path: &str) -> Option<Arc<PoolHost>> {
             // whose pre-head requests replay one-shot.
             let old = host.clone();
             *state = None;
-            if !*old.dead.lock().unwrap() {
-                if let Some(child) = old.child.lock().unwrap().as_mut() {
+            if !*old.dead.lock() {
+                if let Some(child) = old.child.lock().as_mut() {
                     let _ = child.kill();
                 }
             }
@@ -366,13 +366,13 @@ fn pool_write_frame(host: &Arc<PoolHost>, frame: String, timeout_s: f64) -> bool
     // Take stdin out for the bounded write; put it back on success.
     // On timeout the writer thread still owns it and the host is
     // killed by the caller, as in the OCaml.
-    let stdin = host.stdin_w.lock().unwrap().take();
+    let stdin = host.stdin_w.lock().take();
     match stdin {
         None => false,
         Some(stdin) => {
             let (ok, returned) = write_all_bounded(stdin, frame, timeout_s);
             if let Some(stdin) = returned {
-                *host.stdin_w.lock().unwrap() = Some(stdin);
+                *host.stdin_w.lock() = Some(stdin);
             }
             ok
         }
@@ -388,14 +388,14 @@ pub fn pool_submit(
     headers: &[(String, String)],
 ) -> Option<Arc<PoolEntry>> {
     let entry = {
-        let mut entries = host.entries.lock().unwrap();
-        if *host.dead.lock().unwrap()
+        let mut entries = host.entries.lock();
+        if *host.dead.lock()
             || entries.len() as i64 >= POOL_MAX_ACTIVE
         {
             return None;
         }
         let id = {
-            let mut next = host.next_id.lock().unwrap();
+            let mut next = host.next_id.lock();
             let id = *next;
             *next = id + 1;
             id
@@ -432,15 +432,15 @@ pub fn pool_submit(
         &request.body,
     );
     let written = {
-        let _write_guard = host.write_mutex.lock().unwrap();
-        !*host.dead.lock().unwrap() && pool_write_frame(host, frame, 10.0)
+        let _write_guard = host.write_mutex.lock();
+        !*host.dead.lock() && pool_write_frame(host, frame, 10.0)
     };
     // A frame that cannot be written means the host is wedged;
     // kill it so the reader fails pending entries (pre-head
     // requests replay one-shot) instead of every later request
     // queueing behind the same blocked stdin.
     if !written {
-        if let Some(child) = host.child.lock().unwrap().as_mut() {
+        if let Some(child) = host.child.lock().as_mut() {
             let _ = child.kill();
         }
     }
@@ -448,18 +448,18 @@ pub fn pool_submit(
         Some(entry)
     } else {
         pool_remove(host, &entry);
-        *entry.closed.lock().unwrap() = true;
+        *entry.closed.lock() = true;
         None
     }
 }
 
 pub fn pool_cancel(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
-    *entry.cancelled.lock().unwrap() = true;
-    host.entries.lock().unwrap().remove(&entry.id);
+    *entry.cancelled.lock() = true;
+    host.entries.lock().remove(&entry.id);
     host.queue_cond.notify_all();
     let written = {
-        let _write_guard = host.write_mutex.lock().unwrap();
-        *host.dead.lock().unwrap()
+        let _write_guard = host.write_mutex.lock();
+        *host.dead.lock()
             || pool_write_frame(
                 host,
                 crate::sqrequest::cancel_frame(entry.id),
@@ -467,7 +467,7 @@ pub fn pool_cancel(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
             )
     };
     if !written {
-        if let Some(child) = host.child.lock().unwrap().as_mut() {
+        if let Some(child) = host.child.lock().as_mut() {
             let _ = child.kill();
         }
     }
@@ -475,15 +475,15 @@ pub fn pool_cancel(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
 
 pub fn pool_finish_entry(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
     pool_remove(host, entry);
-    *entry.closed.lock().unwrap() = true;
+    *entry.closed.lock() = true;
     host.queue_cond.notify_all();
     entry.wake.notify_all();
 }
 
 pub fn pool_pop(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) -> Option<PoolItem> {
-    let item = entry.queue.lock().unwrap().pop_front();
+    let item = entry.queue.lock().pop_front();
     if let Some(PoolItem::PoolChunk(text)) = &item {
-        *entry.queue_bytes.lock().unwrap() -= text.len() as i64;
+        *entry.queue_bytes.lock() -= text.len() as i64;
         host.queue_cond.notify_all();
     }
     item
@@ -499,7 +499,7 @@ pub fn pool_pop_wait(
     if let Some(item) = pool_pop(host, entry) {
         return Some(item);
     }
-    let queue = entry.queue.lock().unwrap();
+    let queue = entry.queue.lock();
     let (queue, _) = entry
         .wake
         .wait_timeout(queue, std::time::Duration::from_secs_f64(wait.max(0.0)))
@@ -511,15 +511,15 @@ pub fn pool_pop_wait(
 // Test hooks: observe/kill the resident host to exercise crash
 // recovery and spawn fallback.
 pub fn pool_pid_for_test() -> Option<i64> {
-    match POOL_STATE.lock().unwrap().as_ref() {
-        Some(host) if !*host.dead.lock().unwrap() => Some(host.pid),
+    match POOL_STATE.lock().as_ref() {
+        Some(host) if !*host.dead.lock() => Some(host.pid),
         _ => None,
     }
 }
 
 pub fn pool_kill_for_test() {
-    if let Some(host) = POOL_STATE.lock().unwrap().as_ref() {
-        if let Some(child) = host.child.lock().unwrap().as_mut() {
+    if let Some(host) = POOL_STATE.lock().as_ref() {
+        if let Some(child) = host.child.lock().as_mut() {
             let _ = child.kill();
         }
     }

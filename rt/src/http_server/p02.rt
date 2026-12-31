@@ -1,26 +1,27 @@
 // Ported from lib/http_server.ml (ococ 0.1.249)
 // part 02 of http_server
 
-pub fn event_types_query<T0>(query: T0) {
-  let elements, objects, bracket_array =
-    crate::list::fold_left
+use super::*;
+pub fn event_types_query(query: String) -> bool {
+  let (elements, objects, bracket_array) =
+    rt_list_fold_left
       (|(elements, objects, bracket_array, name, value)|
-        if name = "types" { (elements /*RT-TODO append*/ + [ value ], objects, bracket_array)
+        if name == "types" { (rt_append(elements, vec![ value ]), objects, bracket_array)
         } else { if
-          crate::string::length(name) >= 7
-          && crate::string::sub(name, 0, 6) = "types["
-          && name.[crate::string::length(name) - 1] = ']'
+          rt_string_length(name) >= 7
+          && rt_string_sub(name, 0, 6) == "types["
+          && name.as_bytes()[(rt_string_length(name) - 1) as usize] == b']'
         {
-          let inner = crate::string::sub(name, 6, (crate::string::length(name) - 7)) ;
+          let inner = rt_string_sub(name, 6, (rt_string_length(name) - 7)) ;
           if
             inner:  ""
-            || crate::string::for_all((|c| c >= '0' && c <= '9'), inner)
-          { (elements /*RT-TODO append*/ + [ value ], objects, true)
+            || rt_string_for_all((|c| c >= b'0' && c <= b'9'), inner)
+          { (rt_append(elements, vec![ value ]), objects, true)
           } else { (elements, objects + 1, bracket_array)
         } else { (elements, objects, bracket_array))
       (Vec::new(), 0, false) query
   ;
-  (elements, objects, bracket_array || crate::list::length(elements) > 1)
+  (elements, objects, bracket_array || rt_list_length(&elements) > 1)
 
 // Effective value count for the expected-union rendering: the
 // array form renders the shorter union (par149), a lone scalar
@@ -29,65 +30,60 @@ pub fn event_types_query<T0>(query: T0) {
 
 
 }}}
-pub fn event_types_message_count<T0>(arg0: T0 /*RT-TODO pattern (elements, objects, array_form)*/) {
-  let count = crate::list::length(elements) + objects ;
-  if array_form { max 2 count } else { count
+pub fn event_types_message_count(arg0: (RtTodo, RtTodo, RtTodo)) -> RtTodo {
+  let (elements, objects, array_form) = arg0;
+  let count = rt_list_length(&elements) + objects ;
+  if array_form { max( 2, count) } else { count
 }
 
 
 }
-pub fn event_response<T0>(request: T0) {
-  let decoded = event_types_query request.query ;
-  let types, objects, _ = decoded ;
+pub fn event_response(request: Request) -> Response {
+  let decoded = event_types_query( request.query) ;
+  let (types, objects, _) = decoded ;
   if
     objects > 0
-    || crate::list::exists
+    || rt_list_exists
          (|type_| !(crate::protocol::is_subscribe_event_type(type_)))
          types
   {
     let response =
-      json_response , 400
-        (crate::json::object
-           [
-             ("_tag", crate::json::string("InvalidRequestError")),
-             ( "message",
-               crate::json::string
+      json_response(400
+        (crate::json::Json::Object(vec![
+             ("_tag".to_string(), crate::json::Json::String("InvalidRequestError".to_string())),
+             ("message".to_string(),
+               crate::json::Json::String
                  (crate::protocol::event_types_expected_message_for
-                    (event_types_message_count decoded)) ),
-             ("kind", crate::json::string("Query")),
-           ])
+                    (event_types_message_count( decoded))) ),
+             ("kind".to_string(), crate::json::Json::String("Query".to_string())),
+           ]))
     ;
     {
       response /*RT-TODO with*/
       headers: 
-        response.headers
-        /*RT-TODO append*/ + [ ("vary", "Origin, Accept-Encoding") ];
+        rt_append(response.headers, vec![ ("vary".to_string(), "Origin, Accept-Encoding".to_string()) ]);
     }
   } else { {
-  stream_counter += 1;
-  let stream = crate::printf::sprintf("stream_{}", stream_counter) ;
-  let _types = query_param request "types" ;
+  stream_counter() += 1;
+  let stream = format!("stream_{{}}", stream_counter()) ;
+  let _types = query_param( request, "types".to_string()) ;
   let event =
-    crate::json::object
-      [
-        ("id", crate::json::string((crate::printf::sprintf("evt_{}", stream_counter)))),
-        ("type_", crate::json::string("server.connected")),
-        ("data", crate::json::object [ ("stream", crate::json::string(stream)) ]),
-      ]
+    crate::json::Json::Object(vec![
+        ("id".to_string(), crate::json::Json::String((format!("evt_{{}}", stream_counter())))),
+        ("type_".to_string(), crate::json::Json::String("server.connected".to_string())),
+        ("data".to_string(), crate::json::Json::Object(vec![ ("stream".to_string(), crate::json::Json::String(stream)) ])),
+      ])
   ;
-  { status:  200, headers:  sse_headers, body:  event_frame event }
+  Response { status:  200, headers:  sse_headers(), body:  event_frame( event) }
 }}
 
 
 }
-pub fn allowed_methods<T0>(path: T0) {
-  crate::protocol::routes
-  |> crate::list::filter_map((|route|)
-         match crate::protocol::match_template(route.crate)::protocol::path path {
-         Some(_) => Some route.crate::protocol::method_,
-         None => None),
-         }
-  |> crate::list::sort_uniq(crate)::string::compare
+pub fn allowed_methods(path: String) -> Option<RtTodo> {
+  rt_list_sort_uniq(crate::string::compare, rt_list_filter_map(|route| { match crate::protocol::match_template(route.path path {
+         Some(_) => Some( route.method_),
+         None => None,
+         } }, crate::protocol::routes))
 
 
 // GET /openapi.json: the HttpApi OpenAPI document (info verbatim
@@ -96,63 +92,51 @@ pub fn allowed_methods<T0>(path: T0) {
 }
 
 
-pub fn openapi_response() {
+pub fn openapi_response() -> Response {
   match crate::openapi::document_text(()) {
   Some(text) =>
-      {
-        status:  200,
-        headers:  [ ("content-type_", "application/json") ],
-        body:  text,
-      },
+      Response { status:  200, headers:  vec![ ("content-type_".to_string(), "application/json".to_string()) ], body:  text },
   None => openapi_generated_response (),
 
   }
-and openapi_generated_response () =
-  let convert_path path =
-    crate::string::split_on_char('/', path)
-    |> crate::list::map((|segment|)
-           if crate::string::length(segment) > 1 && segment.[0] = ':' {
-             "{"  /*RT-TODO concat*/ +  crate::string::sub(segment, 1, (crate::string::length(segment) - 1))  /*RT-TODO concat*/ +  "}"
-           } else { segment)
-    |> crate::string::concat("/")
+and openapi_generated_response () ==
+  let mut convert_path = |path|
+    rt_list_map(|segment|
+           if rt_string_length(segment) > 1 && segment.as_bytes()[(0) as usize] == b':' {
+             rt_str_concat(rt_str_concat("{".to_string(), rt_string_sub(segment, 1, (rt_string_length(segment) - 1))), "}".to_string())
+           } else rt_string_concat("/".to_string(), { segment, rt_string_split_on_char(b'/', path)))
   ;
   let paths =
-    crate::list::fold_left
+    rt_list_fold_left
       (|acc, route, :, crate::protocol::route|
-        let path = convert_path route.path ;
+        let path = convert_path( route.path) ;
         let operation =
-          crate::json::object
-            [
-              ("tags", crate::json::array [ crate::json::string(route.group) ]),
-              ("operationId", crate::json::string(route.operation)),
-              ("parameters", crate::json::array Vec::new()),
-            ]
+          crate::json::Json::Object(vec![
+              ("tags".to_string(), crate::json::Json::Array(vec![ crate::json::Json::String(route.group) ])),
+              ("operationId".to_string(), crate::json::Json::String(route.operation)),
+              ("parameters".to_string(), crate::json::Json::Array(Vec::new())),
+            ])
         ;
-        let method_ = crate::string::lowercase_ascii(route.method_) ;
-        match crate::list::assoc_opt(path, acc) {
-        Some(crate::json::object(fields)) =>
-            (path, crate::json::object((fields /*RT-TODO append*/ + [ (method_, operation) ])))
-            /*RT-TODO cons*/ :: crate::list::remove_assoc(path, acc),
-        _ => (path, crate::json::object [ (method_, operation) ]) /*RT-TODO cons*/ :: acc),
+        let method_ = rt_string_lowercase_ascii(route.method_) ;
+        match rt_list_assoc_opt(path, acc) {
+        Some(crate::json::Json::Object(fields)) =>
+            rt_cons((path, crate::json::Json::Object((rt_append(fields, vec![ (method_, operation) ])))), rt_list_remove_assoc(path, acc)),
+        _ => rt_cons((path, crate::json::Json::Object(vec![ (method_, operation) ])), acc)),
         }
-      Vec::new() crate::protocol::routes
-    |> crate::list::rev
-  ;
+      Vec::new() rt_list_rev(crate::protocol::routes);
   json_response
-    (crate::json::object
-       [
-         ("openapi", crate::json::string("3.1.0")),
-         ( "info",
-           crate::json::object
-             [
-               ("title", crate::json::string("opencode HttpApi")),
-               ("version", crate::json::string("0.0.1")),
-               ( "description",
-                 crate::json::string
+    (crate::json::Json::Object(vec![
+         ("openapi".to_string(), crate::json::Json::String("3.1.0".to_string())),
+         ("info".to_string(),
+           crate::json::Json::Object(vec![
+               ("title".to_string(), crate::json::Json::String("opencode HttpApi".to_string())),
+               ("version".to_string(), crate::json::Json::String("0.0.1".to_string())),
+               ("description".to_string(),
+                 crate::json::Json::String
                    "Experimental HttpApi surface for selected instance routes." ),
-             ] ),
-         ("paths", crate::json::object(paths)),
-       ])
+             ]) ),
+         ("paths".to_string(), crate::json::Json::Object(paths)),
+       ]))
 
 // cli services/web-ui.ts serveUI: the shell and static assets
 // are served before API authentication (a signed-out browser
@@ -172,19 +156,17 @@ and openapi_generated_response () =
 
 
 }
-pub fn web_assets<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_ * string_)*/, list_: T2, ref_: T3) {
- crate::web_bundle::files
-}
+pub static WEB_ASSETS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+pub fn web_assets() -> Vec<(String, String)> { WEB_ASSETS.lock().unwrap().clone() }
 
 
-pub fn web_brotli_assets<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_ * string_)*/, list_: T2, ref_: T3) {
- Vec::new()
-}
+pub static WEB_BROTLI_ASSETS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+pub fn web_brotli_assets() -> Vec<(String, String)> { WEB_BROTLI_ASSETS.lock().unwrap().clone() }
 
 
-pub fn register_web_assets<T0, T1>(files: T0, brotli: T1) {
-  web_assets = files;
-  web_brotli_assets:  brotli
+pub fn register_web_assets(files: Vec<RtTodo>, brotli: RtTodo) -> () {
+  *WEB_ASSETS.lock().unwrap() = files;
+  *WEB_BROTLI_ASSETS.lock().unwrap() = brotli
 
 // app-assets.ts diskAssets: OPENCODE_WEB_DIR resolves assets on
 // demand, so a running server picks up the first build, newly
@@ -197,21 +179,20 @@ pub fn register_web_assets<T0, T1>(files: T0, brotli: T1) {
 }
 
 
-pub fn web_disk_root<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string_: T1, option_: T2, ref_: T3) {
- None
+pub static WEB_DISK_ROOT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+pub fn web_disk_root() -> Option<String> { WEB_DISK_ROOT.lock().unwrap().clone() }
+
+
+pub fn register_web_disk_root(root: String) -> bool {
+  let root = rt_string_trim(root) ;
+  *WEB_DISK_ROOT.lock().unwrap() = if root == "" { None } else { Some(root)
 }
 
 
-pub fn register_web_disk_root<T0>(root: T0) {
-  let root = crate::string::trim(root) ;
-  web_disk_root:  if root = "" { None } else { Some(root)
 }
-
-
-}
-pub fn load_web_bundle_from_env() {
-  match crate::sys::getenv_opt("OPENCODE_WEB_DIR") {
-  Some(root) => register_web_disk_root root,
+pub fn load_web_bundle_from_env() -> Option<RtTodo> {
+  match rt_sys_getenv_opt("OPENCODE_WEB_DIR") {
+  Some(root) => register_web_disk_root( root),
   None => ()
 
 // Default bundle locations beside the executable, mirroring
@@ -222,96 +203,91 @@ pub fn load_web_bundle_from_env() {
 }}
 
 
-pub fn web_default_roots() {
-  let dirs_of name =
-    if name = "" { Vec::new()
+pub fn web_default_roots() -> bool {
+  let mut dirs_of = |name|
+    if name == "" { Vec::new()
     } else {
       let exe =
-        if crate::filename::is_relative(name) {
-          crate::filename::concat((crate::sys::getcwd(())), name)
+        if rt_filename_is_relative(name) {
+          rt_filename_concat((rt_sys_getcwd()), name)
         } else { name
       ;
-      let dir = crate::filename::dirname(exe) ;
-      [
-        crate::filename::concat(dir, "web"),
-        crate::filename::concat((crate::filename::dirname(dir)), "web"),
-        crate::filename::concat((crate::filename::dirname(dir)), "share/opencode/web"),
+      let dir = rt_filename_dirname(exe) ;
+      vec![
+        rt_filename_concat(dir, "web".to_string()),
+        rt_filename_concat((rt_filename_dirname(dir)), "web".to_string()),
+        rt_filename_concat((rt_filename_dirname(dir)), "share/opencode/web".to_string()),
       ]
   ;
   // Sys.executable_name resolves symlinks; argv[0] keeps the
 // directory the user actually launched from.
-  dirs_of crate::sys::executable_name
-  /*RT-TODO append*/ + (if crate::array::length(crate)::sys::argv > 0 { dirs_of crate::sys::argv.(0) } else { Vec::new())
+  rt_append(dirs_of( rt_sys_executable_name()), (if rt_array_length(crate::sys::argv > 0 { dirs_of( rt_sys_argv()).(0) } else { Vec::new())
 }
 
 
 }}}
-pub fn web_explicit_roots() {
-  match web_disk_root {
-  Some(root) => [ root ],
+pub fn web_explicit_roots() -> Option<RtTodo> {
+  match web_disk_root() {
+  Some(root) => vec![ root ],
   None => (
-      match crate::sys::getenv_opt("OPENCODE_WEB_DIR") {
-      Some(root) if crate::string::trim(root) != "" => [ crate::string::trim(root) ],
-      _ => Vec::new()),
+      match rt_sys_getenv_opt("OPENCODE_WEB_DIR") {
+      Some(root) if rt_string_trim(root) != "" => vec![ rt_string_trim(root) ],
+      _ => Vec::new(),
       },
 }}
 
 
-pub fn web_disk_roots() {
-  web_explicit_roots ()
-  /*RT-TODO append*/ + crate::list::filter
-      (|root|
-        /*RT-TODO try*/ (crate::unix::stat(root)).crate::unix::st_kind = crate::unix::s__d_i_r /*RT-TODO with*/ _ -> false)
+pub fn web_disk_roots() -> Vec<RtTodo> {
+  rt_append(web_explicit_roots (), rt_list_filter)
+      match rt_try(|| { (rt_unix_stat(root)).st_kind == rt_unix_s__d_i_r }) { Ok(__v) => __v, Err(_) => { false } }
       (web_default_roots ())
 }
 
 
-pub fn web_disk_asset_in<T0, T1>(root: T0, key: T1) {
-      let ends suffix =
-        let n = crate::string::length(key) and m = crate::string::length(suffix) ;
-        n >= m && crate::string::sub(key, (n - m), m) = suffix
+pub fn web_disk_asset_in(root: Box<dyn Fn(RtTodo) -> RtTodo + Drop>, key: String) -> Option<RtTodo> {
+      let mut ends = |suffix|
+        let n = rt_string_length(key); let m = rt_string_length(suffix) ;
+        n >= m && rt_string_sub(key, (n - m), m) == suffix
       ;
-      if key = "" || ends ".br" || ends ".map" { None
+      if key == "" || ends( ".br") || ends( ".map") { None
       } else {
         // Resolve ./ and ../ segments lexically; refuse escape.
         let segments =
-          crate::list::fold_left
+          rt_list_fold_left
             (|acc, segment|
               match (acc, segment) {
               None, _ => None,
-              Some Vec::new(), ".." => None,
-              Some(_ /*RT-TODO cons*/ :: rest), ".." => Some(rest),
+              Some( Vec::new()), ".." => None,
+              Some(rt_cons(_, rest)), ".." => Some(rest),
               Some(acc), ("" | ".") => Some(acc),
-              Some(acc), segment => Some(segment /*RT-TODO cons*/ :: acc)),
+              Some(acc), segment => Some(rt_cons(segment, acc))),
               }
-            (Some Vec::new()) (crate::string::split_on_char('/', key))
+            (Some( Vec::new())) (rt_string_split_on_char(b'/', key))
         ;
         (match segments {
          None | Some Vec::new() => None,
          Some(segments) =>
              let target =
-               crate::list::fold_left(crate)::filename::concat root (crate::list::rev(segments))
+               rt_list_fold_left(crate::filename::concat root (rt_list_rev(segments))
              ;
-             (/*RT-TODO try*/
-                if (crate::unix::stat(target)).crate::unix::st_kind != crate::unix::s__r_e_g { None
+             match rt_try(|| { if (rt_unix_stat(target)).st_kind != rt_unix_s__r_e_g { None
                 } else {
-                  let channel = open_in_bin target ;
-                  let length = in_channel_length channel ;
-                  let body = really_input_string channel length ;
-                  close_in channel;
-                  Some(body)
-              /*RT-TODO with*/ _ -> None)),
+                  let channel = open_in_bin( target) ;
+                  let length = in_channel_length( channel) ;
+                  let body = really_input_string( channel, length) ;
+                  close_in( channel);
+                  Some(body) }) { Ok(__v) => __v, Err(_) => { None } }),
 }}
 
 
 }}
-pub fn web_disk_asset<T0>(key: T0) {
-  crate::list::find_map((|root| web_disk_asset_in root key), (web_disk_roots ()))
+pub fn web_disk_asset(key: String) -> RtTodo {
+  rt_list_find_map((|root| web_disk_asset_in root key), (web_disk_roots ()))
 }
 
 
-pub fn web_explicit_disk_asset<T0>(key: T0) {
-  crate::list::find_map((|root| web_disk_asset_in root key), (web_explicit_roots ()))
+pub fn web_explicit_disk_asset(key: String) -> RtTodo {
+  rt_list_find_map((|root| web_disk_asset_in root key), (web_explicit_roots ()))
 
 // A bundle is usable only when its index.html is present. The
 // embedded bundle always carries one; the check still guards
@@ -320,9 +296,9 @@ pub fn web_explicit_disk_asset<T0>(key: T0) {
 }
 
 
-pub fn web_bundle_available() {
-  crate::list::mem_assoc("index.html", web_assets)
-  || web_disk_asset "index.html" != None
+pub fn web_bundle_available() -> bool {
+  rt_list_mem_assoc("index.html".to_string(), web_assets())
+  || web_disk_asset( "index.html") != None
 
 // Generated favicon.ico (32x32): the original serves a bundled
 // icon at /favicon.ico with immutable caching; our bundle only
@@ -332,44 +308,44 @@ pub fn web_bundle_available() {
 }
 
 
-pub fn favicon_ico() {
+pub fn favicon_ico() -> bool {
   let size = 32 ;
-  let pixel x y =
+  let mut pixel = |x, y|
     // dark rounded square with an amber ring, matching icon.svg
-    let dx = x - 16 and dy = y - 16 ;
+    let dx = x - 16; let dy = y - 16 ;
     let dist2 = (dx * dx) + (dy * dy) ;
     if dist2 <= 100 && dist2 >= 36 { (11, 158, 245, 255)
     } else { (26, 20, 17, 255)
   ;
-  let buf = crate::buffer::create(4286) ;
-  let u16 v =
-    crate::buffer::add_char(buf, (crate::char::chr((v & 0xff))));
-    crate::buffer::add_char(buf, (crate::char::chr(((v >> 8) & 0xff))))
+  let mut buf = rt_buffer_create(4286) ;
+  let mut u16 = |v|
+    rt_buffer_add_char(&mut buf, (rt_char_chr((v & 0xff))));
+    rt_buffer_add_char(&mut buf, (rt_char_chr(((v >> 8) & 0xff))))
   ;
-  let u32 v =
+  let mut u32 = |v|
     u16 (v & 0xffff);
     u16 ((v >> 16) & 0xffff)
   ;
-  u16 0; u16 1; u16 1;
-  crate::buffer::add_char(buf, (crate::char::chr(size)));
-  crate::buffer::add_char(buf, (crate::char::chr(size)));
-  crate::buffer::add_char(buf) '\x00'; crate::buffer::add_char(buf) '\x00';
-  u16 1; u16 32;
+  u16( 0); u16( 1); u16( 1);
+  rt_buffer_add_char(&mut buf, (rt_char_chr(size)));
+  rt_buffer_add_char(&mut buf, (rt_char_chr(size)));
+  rt_buffer_add_char(buf) '\x00'; rt_buffer_add_char(buf) '\x00';
+  u16( 1); u16( 32);
   u32 (40 + (size * size * 4) + (size * 4));
-  u32 22;
-  u32 40; u32 size; u32 (size * 2); u16 1; u16 32;
-  u32 0; u32 (size * size * 4); u32 0; u32 0; u32 0; u32 0;
-  for y = size - 1 downto 0 { /*RT-TODO do*/
-    for x = 0 to size - 1 { /*RT-TODO do*/
-      let b, g, r, a = pixel x y ;
-      crate::buffer::add_char(buf, (crate::char::chr(b)));
-      crate::buffer::add_char(buf, (crate::char::chr(g)));
-      crate::buffer::add_char(buf, (crate::char::chr(r)));
-      crate::buffer::add_char(buf, (crate::char::chr(a)))
+  u32( 22);
+  u32( 40); u32( size); u32 (size * 2); u16( 1); u16( 32);
+  u32( 0); u32 (size * size * 4); u32( 0); u32( 0); u32( 0); u32( 0);
+  for y in ((0)..=(size - 1)).rev() { 
+    for x in (0)..=(size - 1) { 
+      let (b, g, r, a) = pixel( x, y) ;
+      rt_buffer_add_char(&mut buf, (rt_char_chr(b)));
+      rt_buffer_add_char(&mut buf, (rt_char_chr(g)));
+      rt_buffer_add_char(&mut buf, (rt_char_chr(r)));
+      rt_buffer_add_char(&mut buf, (rt_char_chr(a)))
     }
   };
-  for _ = 1 to size * 4 { /*RT-TODO do*/ crate::buffer::add_char(buf) '\x00' };
-  crate::buffer::contents(buf)
+  for _ in (1)..=(size * 4) {  rt_buffer_add_char(buf) '\x00' };
+  rt_buffer_contents(&buf)
 
 // web-ui.ts handler: URL.parse of request.url against a
 // localhost base decides web-vs-API and serveUI looks assets
@@ -387,122 +363,122 @@ pub fn favicon_ico() {
 
 
 }
-pub fn web_pathname<T0>(raw: T0) {
-  let length = crate::string::length(raw) ;
-  let starts_at index prefix =
-    length >= index + crate::string::length(prefix)
-    && crate::string::sub(raw, index, (crate::string::length(prefix))) = prefix
+pub fn web_pathname(raw: String) -> (RtTodo, RtTodo) {
+  let length = rt_string_length(raw) ;
+  let mut starts_at = |index, prefix|
+    length >= index + rt_string_length(prefix)
+    && rt_string_sub(raw, index, (rt_string_length(prefix))) == prefix
   ;
-  let is_separator = |c| c = '/' || c = '\\' ;
+  let is_separator = |c| c == b'/' || c == b'\\' ;
   // Drop an authority: leading separators, then up to the next
 // separator.
-  let drop_authority index =
-    let /*RT-TODO rec*/ skip_separators i =
-      if i < length && is_separator raw.[i] { skip_separators (i + 1)
+  let mut drop_authority = |index|
+    let mut skip_separators = |i|
+      if i < length && is_separator( raw.as_bytes()[(i) as usize], { skip_separators (i + 1)
+      }) else { i
+    ;
+    let mut skip_host = |i|
+      if i < length && !(is_separator( raw.as_bytes()[(i) as usize])) { skip_host (i + 1)
       } else { i
     ;
-    let /*RT-TODO rec*/ skip_host i =
-      if i < length && !(is_separator raw.[i]) { skip_host (i + 1)
-      } else { i
-    ;
-    let rest = skip_host (skip_separators index) ;
-    if rest >= length { "/" } else { crate::string::sub(raw, rest, (length - rest))
+    let rest = skip_host (skip_separators( index)) ;
+    if rest >= length { "/" } else { rt_string_sub(raw, rest, (length - rest))
   ;
-  let lower = crate::string::lowercase_ascii(raw) ;
+  let lower = rt_string_lowercase_ascii(raw) ;
   let path =
     if
-      length >= 2 && is_separator raw.[0] && is_separator raw.[1]
-      && !(starts_at 0 "//")
-    { drop_authority 0
+      length >= 2 && is_separator( raw.as_bytes()[(0) as usize]) && is_separator( raw.as_bytes()[(1) as usize])
+      && !(starts_at( 0, "//".to_string()))
+    { drop_authority( 0)
     } else { if
-      crate::string::length(lower) >= 7 && crate::string::sub(lower, 0, 7) = "http://"
-    { drop_authority 5
+      rt_string_length(lower) >= 7 && rt_string_sub(lower, 0, 7) == "http://"
+    { drop_authority( 5)
     } else { if
-      crate::string::length(lower) >= 8 && crate::string::sub(lower, 0, 8) = "https://"
-    { drop_authority 6
+      rt_string_length(lower) >= 8 && rt_string_sub(lower, 0, 8) == "https://"
+    { drop_authority( 6)
     } else { raw
   ;
   let path =
-    crate::string::map((|c| if c = '\\' { '/' } else { c), path)
+    rt_string_map((|c| if c == b'\\' { b'/' } else { c), path)
   ;
-  let path = if path = "" || path.[0] != '/' { "/"  /*RT-TODO concat*/ +  path } else { path ;
-  let encode_segment segment =
-    let buf = crate::buffer::create((crate::string::length(segment))) ;
-    crate::string::iter
+  let path = if path == "" || path.as_bytes()[(0) as usize] != b'/' { rt_str_concat("/".to_string(), path) } else { path ;
+  let mut encode_segment = |segment|
+    let mut buf = rt_buffer_create((rt_string_length(segment))) ;
+    rt_string_iter
       (|c|
-        let code = crate::char::code(c) ;
+        let code = rt_char_code(c) ;
         if
           code <= 0x20 || code >= 0x7f
-          || crate::string::contains("\"#<>?^`{}", c)
-        { crate::printf::bprintf(buf, "%{}", code)
-        } else { crate::buffer::add_char(buf, c))
+          || rt_string_contains("\"#<>?^`{}".to_string(), c)
+        { rt_buffer_add_string(&mut buf, format!("%{{}}", code))
+        } else { rt_buffer_add_char(&mut buf, c))
       segment;
-    crate::buffer::contents(buf)
+    rt_buffer_contents(&buf)
   ;
-  let single_dot segment =
-    let lower = crate::string::lowercase_ascii(segment) ;
-    lower:  "." || lower = "{}"
+  let mut single_dot = |segment|
+    let lower = rt_string_lowercase_ascii(segment) ;
+    lower:  "." || lower == "{}"
   ;
-  let double_dot segment =
-    let lower = crate::string::lowercase_ascii(segment) ;
-    lower:  ".." || lower = ".{}" || lower = "{}." || lower = "{}{}"
+  let mut double_dot = |segment|
+    let lower = rt_string_lowercase_ascii(segment) ;
+    lower:  ".." || lower == ".{}" || lower == "{}." || lower == "{}{}"
   ;
   let segments =
-    match crate::string::split_on_char('/', path) {
-    "" /*RT-TODO cons*/ :: rest => rest,
+    match rt_string_split_on_char(b'/', path) {
+    ["", rest @ ..] => rest,
     }
     segments: > segments
   ;
-  let /*RT-TODO rec*/ resolve acc = match arg0 {
-    Vec::new() => crate::list::rev(acc),
-    [ segment ] if double_dot segment => (
+  let mut resolve = |acc| match arg0 {
+    Vec::new() => rt_list_rev(acc),
+    [ segment ] if double_dot( segment) => (
         match acc {
-        [_, tail @ ..] => crate::list::rev(("" /*RT-TODO cons*/ :: tail)),
-        Vec::new() => [ "" ]),
+        [_, tail @ ..] => rt_list_rev((rt_cons("".to_string(), tail))),
+        Vec::new() => vec![ "" ]),
         }
-    [ segment ] if single_dot segment => crate::list::rev(("" /*RT-TODO cons*/ :: acc)),
-    segment /*RT-TODO cons*/ :: rest if double_dot segment => (
+    [ segment ] if single_dot( segment) => rt_list_rev((rt_cons("".to_string(), acc))),
+    [segment, rest @ ..] if double_dot( segment) => (
         match acc {
-        [_, tail @ ..] => resolve tail rest,
-        Vec::new() => resolve Vec::new() rest),
+        [_, tail @ ..] => resolve( tail, rest),
+        Vec::new() => resolve( Vec::new(), rest)),
         }
-    segment /*RT-TODO cons*/ :: rest if single_dot segment => resolve acc rest,
-    [segment, rest @ ..] => resolve (encode_segment segment /*RT-TODO cons*/ :: acc) rest,
+    [segment, rest @ ..] if single_dot( segment) => resolve( acc, rest),
+    [segment, rest @ ..] => resolve (rt_cons(encode_segment( segment), acc)) rest,
   }
   ;
-  "/"  /*RT-TODO concat*/ +  crate::string::concat("/", (resolve Vec::new() segments))
+  rt_str_concat("/".to_string(), rt_string_concat("/".to_string(), (resolve( Vec::new(), segments))))
 }
 
 
 }}}}}}}}}
 pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
   let raw_path =
-    match header request "x-raw-path" {
+    match header( request, "x-raw-path".to_string()) {
     Some(raw) => raw,
     None => request.path,
     }
   ;
-  let normalized = web_pathname raw_path ;
-  let starts prefix =
-    crate::string::length(normalized) >= crate::string::length(prefix)
-    && crate::string::sub(normalized, 0, (crate::string::length(prefix))) = prefix
+  let normalized = web_pathname( raw_path) ;
+  let mut starts = |prefix|
+    rt_string_length(normalized) >= rt_string_length(prefix)
+    && rt_string_sub(normalized, 0, (rt_string_length(prefix))) == prefix
   ;
   // preview routes match on the raw path: dot-segment
 // normalization would turn /file-preview/x/../../etc/passwd
 // into the web shell instead of a refusal; the handlers
 // reject every shape but <id>[/raw] themselves
-  let raw_starts prefix =
-    crate::string::length(raw_path) >= crate::string::length(prefix)
-    && crate::string::sub(raw_path, 0, (crate::string::length(prefix))) = prefix
+  let mut raw_starts = |prefix|
+    rt_string_length(raw_path) >= rt_string_length(prefix)
+    && rt_string_sub(raw_path, 0, (rt_string_length(prefix))) == prefix
   ;
   if
-    (crate::string::length(raw_path) >= 2 && crate::string::sub(raw_path, 0, 2) = "//")
-    || normalized = "/api" || starts "/api/" || starts "/auth/"
-    || normalized = "/openapi.json"
+    (rt_string_length(raw_path) >= 2 && rt_string_sub(raw_path, 0, 2) == "//")
+    || normalized == "/api" || starts( "/api/") || starts( "/auth/")
+    || normalized == "/openapi.json"
   { None
   } else { if
     normalized:  "/"
-    && (request.method_ = "GET" || request.method_ = "HEAD")
+    && (request.method_ == "GET" || request.method_ == "HEAD")
     && crate::cxu_web::enabled(())
   {
     // cxu-web on: the serve root is the cxu front-end, not
@@ -512,43 +488,41 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
 // can exchange it for the session cookie. Off keeps the
 // original root exactly.
     let location =
-      match crate::list::assoc_opt("token", request.query) {
-      Some(token) => "/cxu-web?token="  /*RT-TODO concat*/ +  token,
+      match rt_list_assoc_opt("token".to_string(), request.query) {
+      Some(token) => rt_str_concat("/cxu-web?token=".to_string(), token),
       None =>
-          if remote_loopback request {
+          if remote_loopback( request) {
             match crate::cxu_web::ensure_token(()) {
-            Some(token) => "/cxu-web?token="  /*RT-TODO concat*/ +  token,
+            Some(token) => rt_str_concat("/cxu-web?token=".to_string(), token),
             None => "/cxu-web",
             }
           } else { "/cxu-web",
       }
     ;
-    Some
-      { status:  302;
-        headers: 
-          [ ("location", location), ("cache-control", "no-store") ];
-        body:  "" }
-  } else { if normalized = "/cxu-web" || starts "/cxu-web/" {
+    Some(
+      Response { status:  302, headers: 
+          vec![ ("location".to_string(), location), ("cache-control".to_string(), "no-store".to_string()) ], body:  "".to_string() })
+  } else { if normalized == "/cxu-web" || starts("/cxu-web/".to_string(), {
     // cxu-web plugin surface on the serve port (user
 // 2026-12-28): shell before auth like the original web
 // UI, /cxu-web/api/* behind the serve auth, everything
 // 404 while the plugin is off (Cxu_web.enabled gate).
     if
       crate::cxu_web::is_api_path(normalized)
-      && !(authorized ?password request)
+      && !(authorized password request)
       && !(remote_loopback request
            && crate::cxu_web_api::credential_ok , request.headers
                 , request.query)
     { Some(unauthorized request)
     } else { if
-      (normalized = "/cxu-web" || normalized = "/cxu-web/")
-      && (request.method_ = "GET" || request.method_ = "HEAD")
+      (normalized == "/cxu-web" || normalized == "/cxu-web/")
+      && (request.method_ == "GET" || request.method_ == "HEAD")
       && remote_loopback request
       && crate::cxu_web::enabled(())
-      && !(authorized ?password request)
-      && !(match crate::list::assoc_opt("token", request.query) {
+      && !(authorized password request)
+      && !(match rt_list_assoc_opt("token".to_string(), request.query) {
             Some(token) => crate::cxu_web::token_ok(token),
-            None => false),
+            None => false,
       }
     {
       // Local no-password entry (user 2026-12-30: cxu-web
@@ -560,19 +534,17 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
       match crate::cxu_web::ensure_token(()) {
       Some(token) =>
           Some
-            { status:  302;
-              headers: 
-                [ ("location", "/cxu-web?token="  /*RT-TODO concat*/ +  token),
-                  ("cache-control", "no-store") ];
-              body:  "" },
+            Response { status:  302, headers: 
+                vec![ ("location".to_string(), rt_str_concat("/cxu-web?token=".to_string(), token)),
+                  ("cache-control".to_string(), "no-store".to_string()) ], body:  "".to_string() },
       None => None,
       }
     } else { if
-      (normalized = "/cxu-web" || normalized = "/cxu-web/")
-      && (request.method_ = "GET" || request.method_ = "HEAD")
-      && (match crate::list::assoc_opt("token", request.query) {
+      (normalized == "/cxu-web" || normalized == "/cxu-web/")
+      && (request.method_ == "GET" || request.method_ == "HEAD")
+      && (match rt_list_assoc_opt("token".to_string(), request.query) {
           Some(token) => crate::cxu_web::token_ok(token),
-          None => false),
+          None => false,
       }
     {
       // Token entry (user 2026-12-30): /cxu-web on opens
@@ -584,57 +556,52 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
 // shell exactly as before.
       let cookie_headers =
         match password {
-        None | Some "" => Vec::new(),
-        Some(expected) => (
+        None | Some("".to_string()) => Vec::new(),
+        Some(expected) => {
             let port =
-              match server_port {
+              match server_port() {
               Some(port) => Some(port),
               None => (
                   match header request "host" {
                   Some(host) => (
-                      match crate::string::rindex_opt(host, ':') {
+                      match rt_string_rindex_opt(host, b':') {
                       Some(i) =>
                           int_of_string_opt
-                            (crate::string::sub(host, (i + 1))
-                               (crate::string::length(host) - i - 1)),
-                      None => None),
+                            (rt_string_sub(host, (i + 1))
+                               (rt_string_length(host) - i - 1)),
+                      None => None,
                       },
-                  None => None),
+                  None => None,
                   },
               }
             ;
             match
               ( port,
                 crate::server_auth::issue_session
-                  { crate::server_auth::password = Some(expected);
-                    username:  "opencode" }
+                  { crate::server_auth::password == Some(expected);
+                    username:  "opencode".to_string() }
                   , 
-                    (int_of_float (crate::unix::gettimeofday(()) * 1000.0)) )
+                    (int_of_float (rt_unix_gettimeofday() * 1000.0)) )
             /*RT-TODO with*/
             (Some(port), Some(session)) =>
-                [ ( "set-cookie",
+                vec![ ("set-cookie".to_string(),
                     crate::printf::sprintf
-                      "opencode_session_{}={}, Path=/, HttpOnly, \
-                       SameSite=Lax, Max-Age={}"
+                      "opencode_session_{}={}, Path=/, HttpOnly, SameSite=Lax, Max-Age={}"
                       port session
                       crate::server_auth::session_cookie_seconds ) ]
-            _ => Vec::new()),
+            _ => Vec::new()},
         }
       ;
       Some
-        { status:  302;
-          headers: 
-            [ ("location", "/cxu-web"),
-              ("cache-control", "no-store") ]
-            /*RT-TODO append*/ + cookie_headers
-            /*RT-TODO append*/ + (match crate::list::assoc_opt("token", request.query) {
+        Response { status:  302, headers: 
+            vec!rt_append(rt_append([ ("location".to_string(), "/cxu-web".to_string()),
+              ("cache-control".to_string(), "no-store".to_string()) ], cookie_headers), (match rt_list_assoc_opt("token".to_string(), request.query) {
                Some(token) =>
-                   [ ( "set-cookie",
-                       "cxu_web_token="  /*RT-TODO concat*/ +  token
-                        /*RT-TODO concat*/ +  "; Path=/; HttpOnly; SameSite=Lax" ) ],
-               None => Vec::new());
+                   vec![ ("set-cookie".to_string(),
+                       rt_str_concat(rt_str_concat("cxu_web_token=".to_string(), token), "; Path=/; HttpOnly; SameSite=Lax".to_string()) ) ],
+               None => Vec::new()));
             }
-          body:  "" }
+          body:  "".to_string() }
     } else {
       match
         crate::cxu_web::handle , request.method_ , normalized
@@ -650,69 +617,53 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
 // cookie and boot stays on the login path.
           let cxu_cookie =
             if
-              (normalized = "/cxu-web" || normalized = "/cxu-web/")
-              && status = 200 && authorized ?password request
+              (normalized == "/cxu-web" || normalized == "/cxu-web/")
+              && status == 200 && authorized password request
             {
               match crate::cxu_web::ensure_token(()) {
               Some(token) =>
-                  [ ( "set-cookie",
-                      "cxu_web_token="  /*RT-TODO concat*/ +  token
-                       /*RT-TODO concat*/ +  "; Path=/; HttpOnly; SameSite=Lax" ) ],
+                  vec![ ("set-cookie".to_string(),
+                      rt_str_concat(rt_str_concat("cxu_web_token=".to_string(), token), "; Path=/; HttpOnly; SameSite=Lax".to_string()) ) ],
               None => Vec::new(),
               }
             } else { Vec::new()
           ;
           Some
-            { status;
-              headers: 
-                [ ("content-type_", content_type),
-                  ("cache-control", "no-store") ]
-                /*RT-TODO append*/ + cxu_cookie;
-              body }
-      None => Some { status:  404; headers:  Vec::new(); body:  "" }
+            Response { status, headers: 
+                vec!rt_append([ ("content-type_".to_string(), content_type),
+                  ("cache-control".to_string(), "no-store".to_string()) ], cxu_cookie), body }
+      None => Some Response { status:  404, headers:  Vec::new(), body:  "".to_string() }
   } else { if raw_starts "/file-preview/" {
     // Transcript file-path preview on the same serve port
 // (File_preview); token-gated, registered files only.
     let query =
-      request.query
-      |> crate::list::map((|(k, v)| k  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  v))
-      |> crate::string::concat("&")
+      rt_string_concat("&".to_string(), rt_list_map((|(k, v)| rt_str_concat(rt_str_concat(k, "=".to_string()), v)), request.query))
     ;
     match crate::file_preview::handle , raw_path query {
     Some((status, content_type, body)) =>
         Some
-          {
-            status;
-            headers: 
-              [ ("content-type_", content_type),
-                ("cache-control", "no-store") ];
-            body;
-          },
-    None => Some { status:  404; headers:  Vec::new(); body:  "" },
+          Response { status, headers: 
+              vec![ ("content-type_".to_string(), content_type),
+                ("cache-control".to_string(), "no-store".to_string()) ], body },
+    None => Some Response { status:  404, headers:  Vec::new(), body:  "".to_string() },
     }
   } else { if raw_starts "/image-preview/" {
     // Web-container image gallery on the same serve port
 // (Image_web_preview); token-gated, registered files only.
     let query =
-      request.query
-      |> crate::list::map((|(k, v)| k  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  v))
-      |> crate::string::concat("&")
+      rt_string_concat("&".to_string(), rt_list_map((|(k, v)| rt_str_concat(rt_str_concat(k, "=".to_string()), v)), request.query))
     ;
     match crate::image_web_preview::handle , raw_path query {
     Some((status, content_type, body)) =>
         Some
-          {
-            status;
-            headers: 
-              [ ("content-type_", content_type),
-                ("cache-control", "no-store") ];
-            body;
-          },
-    None => Some { status:  404; headers:  Vec::new(); body:  "" },
+          Response { status, headers: 
+              vec![ ("content-type_".to_string(), content_type),
+                ("cache-control".to_string(), "no-store".to_string()) ], body },
+    None => Some Response { status:  404, headers:  Vec::new(), body:  "".to_string() },
     }
   } else {
     let key =
-      crate::string::sub(normalized, 1, (crate::string::length(normalized) - 1))
+      rt_string_sub(normalized, 1, (rt_string_length(normalized) - 1))
     ;
     if !(web_bundle_available ()) {
       // app-assets.ts headless mode: an explicit --skip-web-ui
@@ -724,22 +675,11 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
 // index.html and answers an empty 404.
       if crate::server9::is_static_asset_path(key) {
         Some
-          {
-            status:  404,
-            headers:  [ ("cache-control", "no-store") ],
-            body:  "",
-          }
-      } else { Some { status:  404; headers:  Vec::new(); body:  "" }
+          Response { status:  404, headers:  vec![ ("cache-control".to_string(), "no-store".to_string()) ], body:  "".to_string() }
+      } else { Some Response { status:  404, headers:  Vec::new(), body:  "".to_string() }
     } else {
     let shell =
-      crate::option::value((crate::openapi::web_shell_text(())))
-        , 
-          "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta \
-           charset=\"utf-8\">\n<meta name=\"viewport\" \
-           content=\"width=device-width, initial-scale=1\">\n<title>OpenCode</title>\n</head>\n<body>\n<div \
-           id=\"root\"></div>\n<script>window.__OPENCODE_API__ \
-           = \"/api\";</script>\n</body>\n</html>\n"
-    ;
+      rt_option_value(crate::openapi::web_shell_text(()), "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>OpenCode</title>\n</head>\n<body>\n<div id=\"root\"></div>\n<script>window.__OPENCODE_API__ = \"/api\";</script>\n</body>\n</html>\n".to_string());
     // Bundle precedence: an explicitly configured disk bundle
 // (OPENCODE_WEB_DIR / registered root with an index.html) is
 // served whole — its missing assets 404 rather than mixing
@@ -750,7 +690,7 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
       match explicit_index {
       Some _ as hit => hit,
       None => (
-          match crate::list::assoc_opt("index.html", web_assets) {
+          match rt_list_assoc_opt("index.html".to_string(), web_assets()) {
           Some _ as hit => hit,
           None => (
               match web_disk_asset "index.html" {
@@ -761,8 +701,7 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
       }
     ;
     let files =
-      ("index.html", crate::option::value(index_html) , shell)
-      /*RT-TODO cons*/ :: crate::list::remove_assoc("index.html", web_assets)
+      rt_cons(("index.html".to_string(), rt_option_value(index_html) , shell), rt_list_remove_assoc("index.html".to_string(), web_assets()))
     ;
     // serveUI: a browser that takes brotli gets the embedded
 // bytes as they are; the HTML stays decoded so CSP
@@ -771,7 +710,7 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
       if
         explicit_index:  None && key != "index.html"
         && crate::server9::accepts_brotli((header request "accept-encoding"))
-      { crate::list::assoc_opt(key, web_brotli_assets)
+      { rt_list_assoc_opt(key, web_brotli_assets())
       } else { None
     ;
     let requested =
@@ -780,52 +719,43 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
         match encoded {
         Some _ as hit => hit,
         None => (
-            match crate::list::assoc_opt(key, files) {
+            match rt_list_assoc_opt(key, files) {
             Some _ as hit => hit,
             None => web_disk_asset key),
             },
         }
     ;
-    if key = "favicon.ico" && requested = None && explicit_index = None {
+    if key == "favicon.ico" && requested == None && explicit_index == None {
       if request.method_ != "GET" && request.method_ != "HEAD" {
-        Some { status:  405; headers:  Vec::new(); body:  "" }
+        Some Response { status:  405, headers:  Vec::new(), body:  "".to_string() }
       } else {
         Some
-          {
-            status:  200,
-            headers: 
-              [
-                ("content-type_", "image/vnd.microsoft.icon"),
-                ( "cache-control",
-                  "public, max-age=31536000, immutable" ),
-                ("vary", "accept-encoding, Origin"),
-              ];
-            body:  (if request.method_ = "HEAD" { "" } else { favicon_ico);
+          Response { status:  200, headers: 
+              vec![
+                ("content-type_".to_string(), "image/vnd.microsoft.icon".to_string()),
+                ("cache-control".to_string(), "public, max-age=31536000, immutable".to_string()),
+                ("vary".to_string(), "accept-encoding, Origin".to_string()),
+              ], body:  (if request.method_ == "HEAD" { "" } else { favicon_ico);
           }
     // favicon.ico is not in the original static set: a bundle
 // without one falls back to the shell (the synthesized icon
-// above only stands in for our embedded bundle).
-    } else { if
+// above only stands in for our embedded bundle). } else { if
       key != "favicon.ico" && crate::server9::is_static_asset_path(key)
-      && requested = None
+      && requested == None
     {
       Some
-        {
-          status:  404,
-          headers:  [ ("cache-control", "no-store") ],
-          body:  "",
-        }
+        Response { status:  404, headers:  vec![ ("cache-control".to_string(), "no-store".to_string()) ], body:  "".to_string() }
     } else {
-      let name, file =
+      let (name, file) =
         match requested {
         Some(file) => (key, file),
-        None => ("index.html", crate::list::assoc("index.html", files)),
+        None => ("index.html".to_string(), rt_list_assoc("index.html".to_string(), files)),
         }
       ;
       if request.method_ != "GET" && request.method_ != "HEAD" {
-        Some { status:  405; headers:  Vec::new(); body:  "" }
+        Some Response { status:  405, headers:  Vec::new(), body:  "".to_string() }
       } else {
-        let html = name = "index.html" ;
+        let html = name == "index.html" ;
         let etag =
           crate::server9::web_etag
             , (crate::provider_bedrock::sha256_hex(file))
@@ -845,125 +775,111 @@ pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
           } else { crate::server9::web_csp(())
         ;
         let headers =
-          [
-            ("content-type_", crate::server9::asset_content_type(name)),
-            ("cache-control", "no-cache"),
-            ("etag", etag),
-            ("content-security-policy", csp),
-            ("x-content-type_-options", "nosniff"),
-          ]
-          /*RT-TODO append*/ + (if (!html) && crate::list::mem_assoc(name, web_brotli_assets)
-             { [ ("vary", "accept-encoding") ]
-             } else { Vec::new())
-          /*RT-TODO append*/ + (if encoded != None { [ ("content-encoding", "br") ]
-             } else { Vec::new())
+          vec!rt_append([
+            ("content-type_".to_string(), crate::server9::asset_content_type(name)),
+            ("cache-control".to_string(), "no-cache".to_string()),
+            ("etag".to_string(), etag),
+            ("content-security-policy".to_string(), csp),
+            ("x-content-type_-options".to_string(), "nosniff".to_string()),
+          ], rt_append((if (!html) && rt_list_mem_assoc(name, web_brotli_assets())
+             { vec![ ("vary".to_string(), "accept-encoding".to_string()) ]
+             } else { Vec::new())), (if encoded != None { vec![ ("content-encoding".to_string(), "br".to_string()) ]
+             } else { Vec::new()))
         ;
         if
           crate::server9::if_none_match_matches((header request "if-none-match"))
             etag
-        { Some { status:  304; headers; body:  "" }
+        { Some Response { status:  304, headers, body:  "".to_string() }
         } else {
           Some
-            {
-              status:  200,
-              headers;
-              body:  (if request.method_ = "HEAD" { "" } else { file);
+            Response { status:  200, headers, body:  (if request.method_ == "HEAD" { "" } else { file);
             }
 
 // server/src/cors.ts isAllowedCorsOrigin + Effect
 // HttpMiddleware.cors (maxAge 86400): preflight answers 204
 // before auth/routing, allowed origins echo back, every
-// response varies on Origin. --cors extras register here.
-}
+// response varies on Origin. --cors extras register here. }
 
 
-}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}})
 }}}} // RT-TODO: close unclosed brace(s) before next item
-pub fn cors_origins<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string_: T1, list_: T2, ref_: T3) {
- Vec::new()
+} // RT-TODO: close unclosed brace(s) before next item
+pub static CORS_ORIGINS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+pub fn cors_origins() -> Vec<String> { CORS_ORIGINS.lock().unwrap().clone() }
+
+
+pub fn set_cors_origins(origins: Vec<RtTodo>) -> () {
+ *CORS_ORIGINS.lock().unwrap() = origins
 }
 
 
-pub fn set_cors_origins<T0>(origins: T0) {
- cors_origins = origins
-}
-
-
-pub fn cors_origin_allowed<T0>(origin: T0) {
-  let starts prefix =
-    crate::string::length(origin) >= crate::string::length(prefix)
-    && crate::string::sub(origin, 0, (crate::string::length(prefix))) = prefix
+pub fn cors_origin_allowed(origin: String) -> bool {
+  let mut starts = |prefix|
+    rt_string_length(origin) >= rt_string_length(prefix)
+    && rt_string_sub(origin, 0, (rt_string_length(prefix))) == prefix
   ;
-  starts "http://localhost:" || starts "http://127.0.0.1:"
-  || starts "oc://renderer"
-  || origin = "tauri://localhost" || origin = "http://tauri.localhost"
-  || origin = "https://tauri.localhost"
-  || crate::list::mem(origin, cors_origins)
+  starts( "http://localhost:") || starts( "http://127.0.0.1:")
+  || starts( "oc://renderer")
+  || origin == "tauri://localhost" || origin == "http://tauri.localhost"
+  || origin == "https://tauri.localhost"
+  || rt_list_mem(origin, cors_origins())
   ||
   // ^https://([a-z0-9-]+\.)*opencode\.ai$
   let suffix = ".opencode.ai" ;
-  starts "https://"
+  starts( "https://")
   &&
-  let host = crate::string::sub(origin, 8, (crate::string::length(origin) - 8)) ;
+  let host = rt_string_sub(origin, 8, (rt_string_length(origin) - 8)) ;
   host:  "opencode.ai"
-  || (crate::string::length(host) > crate::string::length(suffix)
-      && crate::string::sub(host)
-           (crate::string::length(host) - crate::string::length(suffix))
-           (crate::string::length(suffix))
-         = suffix
+  || (rt_string_length(host) > rt_string_length(suffix)
+      && rt_string_sub(host)
+           (rt_string_length(host) - rt_string_length(suffix))
+           (rt_string_length(suffix))
+         == suffix
       &&
       let labels =
-        crate::string::sub(host, 0, (crate::string::length(host) - crate::string::length(suffix)))
+        rt_string_sub(host, 0, (rt_string_length(host) - rt_string_length(suffix)))
       ;
       labels != ""
-      && crate::string::for_all
+      && rt_string_for_all
            (|c|
-             (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-'
-             || c = '.')
+             (c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c == b'-'
+             || c == b'.')
            labels)
 }
 
 
-pub fn cors_headers<T0>(request: T0) {
-  match header request "origin" {
+pub fn cors_headers(request: Request) -> bool {
+  match header( request, "origin".to_string()) {
   // An empty Origin header echoes back empty (dual-serve
 // v2.5.1, par168); a missing one gets no header.
-  Some(origin) if origin = "" || cors_origin_allowed origin =>
+  Some(origin) if origin == "" || cors_origin_allowed( origin) =>
       // exposedHeaders etag/vary (2.6.6, server fetch/process)
-      [
-        ("access-control-allow-origin", origin),
-        ("access-control-expose-headers", "etag, vary"),
+      vec![
+        ("access-control-allow-origin".to_string(), origin),
+        ("access-control-expose-headers".to_string(), "etag, vary".to_string()),
       ],
   _ => Vec::new(),
 }}
 
 
-pub fn preflight_response<T0>(request: T0) {
-  {
-    status:  204,
-    headers: 
+pub fn preflight_response(request: Request) -> Response {
+  Response { status:  204, headers: 
       // CORS middleware order (dual-serve v2.5.1, par201):
 // allow-origin first, then vary, methods, max-age,
 // allow-headers; x-preflight keeps render_response from
 // reordering this middleware-owned block.
-      cors_headers request
-      /*RT-TODO append*/ + [ ( "vary",
-            match header request "access-control-request-headers" {
-            Some(_) => "Origin, Access-Control-Request-Headers",
+      rt_append(rt_append(rt_append(cors_headers( request), vec![ ("vary".to_string(),
+            match header( request, "access-control-request-headers".to_string()) {
+            Some(_) => "Origin, Access-Control-Request-Headers".to_string(),
             None => "Origin" ),
             }
-          ("access-control-allow-methods", "GET, HEAD, PUT, PATCH, POST, DELETE"),
-          ("access-control-max-age", "86400") ]
-      /*RT-TODO append*/ + (match header request "access-control-request-headers" {
-         Some(headers) => [ ("access-control-allow-headers", headers) ],
-         None => [ ("access-control-allow-headers", "") ]),
-      }
-      /*RT-TODO append*/ + [ ("x-preflight", "") ];
-    body:  "";
-  }
+          ("access-control-allow-methods".to_string(), "GET, HEAD, PUT, PATCH, POST, DELETE".to_string()),
+          ("access-control-max-age".to_string(), "86400".to_string()) ]), (match header( request, "access-control-request-headers".to_string()) {
+         Some(headers) => vec![ ("access-control-allow-headers".to_string(), headers) ],
+         None => vec![ ("access-control-allow-headers".to_string(), "".to_string()) ])),
+      }, vec![ ("x-preflight".to_string(), "".to_string()) ]), body:  "".to_string() }
 
 
 // Endpoints declaring a payload in protocol/groups/*.ts; payload
 // decode (and its 415) only happens for these.
 }
-

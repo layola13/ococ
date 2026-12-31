@@ -1,687 +1,736 @@
 // Ported from lib/v1_migration.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
 pub fn transform_session<T0, T1, T2, T3, T4>(session: T0, messages: T1, source_message: T2, list: T3, parts: T4) /* RT-TODO: labelled/optional params */ {
-let mut = |warnings| Vec::new();
-  let warn = |warning| warnings = warnings + [ warning ];
-  let decoded_messages =
-    list_filter_map
-      (|(row : source_message)|         let value =
-          match crate::json::parse row.data { /* RT-TODO: match arms/close */
-          Ok (crate::json::Object _ as value) => decode_message value,
-          _ => None;
-        match value { /* RT-TODO: match arms/close */
-        Some(value) => Some (row, value),
-        None =>             warn
-              {
-                reason = "invalid-message";
-                session_id = session.id;
-                message_id = Some(row).id;
-                part_id = None;
-                observed_type = None;
-              };
-            None)
-      messages
-    list_sort (|((a : source_message), _) ((b : source_message), _)|            match compare a.time_created b.time_created { /* RT-TODO: match arms/close */
-           0 => string_compare a.id b.id,
-           n => n);
-  let message_ids = list_map (|(row : source_message)| row.id) messages;
-  let decoded_parts =
-    list_filter_map
-      (|(row : source_part)|         let parsed =
-          match crate::json::parse row.part_data { /* RT-TODO: match arms/close */
-          Ok(value) => Some(value),
-          Err(_) => None;
-        let observed_type =
-          option_bind parsed (|value|               option_map
-                (match _arg { /* RT-TODO: function arms/close */
-                  crate::json::String text => text,
-                  crate::json::Number text => text,
-                  crate::json::bool b => string_of_bool b,
-                  crate::json::Null => "null",
-                  crate::json::Array _ => "[object Object]",
-                  crate::json::Object _ => "[object Object]")
-                (field "type" value));
-        if !(list_mem row.message_id message_ids) { {
-          warn
-            {
-              reason = "orphan-part";
-              session_id = session.id;
-              message_id = Some(row).message_id;
-              part_id = Some(row).part_id;
-              observed_type;
-            };
-          None
+    // RT-STUB: v1_migration::transform_session body not yet ported; original copy-phase body preserved below.
+//let mut = |warnings| Vec::new();
+//  let warn = |warning| warnings = warnings + [ warning ];
+//  let decoded_messages =
+//    list_filter_map
+//      (|(row : source_message)|         let value =
+//          match crate::json::parse row.data { /* RT-TODO: match arms/close */
+//          Ok (crate::json::Object _ as value) => decode_message value,
+//          _ => None;
+//        match value { /* RT-TODO: match arms/close */
+//        Some(value) => Some (row, value),
+//        None =>             warn
+//              {
+//                reason = "invalid-message";
+//                session_id = session.id;
+//                message_id = Some(row).id;
+//                part_id = None;
+//                observed_type = None;
+//              };
+//            None)
+//      messages
+//    list_sort (|((a : source_message), _) ((b : source_message), _)|            match compare a.time_created b.time_created { /* RT-TODO: match arms/close */
+//           0 => string_compare a.id b.id,
+//           n => n);
+//  let message_ids = list_map (|(row : source_message)| row.id) messages;
+//  let decoded_parts =
+//    list_filter_map
+//      (|(row : source_part)|         let parsed =
+//          match crate::json::parse row.part_data { /* RT-TODO: match arms/close */
+//          Ok(value) => Some(value),
+//          Err(_) => None;
+//        let observed_type =
+//          option_bind parsed (|value|               option_map
+//                (match _arg { /* RT-TODO: function arms/close */
+//                  crate::json::String text => text,
+//                  crate::json::Number text => text,
+//                  crate::json::bool b => string_of_bool b,
+//                  crate::json::Null => "null",
+//                  crate::json::Array _ => "[object Object]",
+//                  crate::json::Object _ => "[object Object]")
+//                (field "type" value));
+//        if !(list_mem row.message_id message_ids) { {
+//          warn
+//            {
+//              reason = "orphan-part";
+//              session_id = session.id;
+//              message_id = Some(row).message_id;
+//              part_id = Some(row).part_id;
+//              observed_type;
+//            };
+//          None
+//}
+//        else {
+//          match parsed { /* RT-TODO: match arms/close */
+//          Some (crate::json::Object _ as value) if valid_part value =>               Some (row, value),
+//          _ =>               warn
+//                {
+//                  reason = "invalid-part";
+//                  session_id = session.id;
+//                  message_id = Some(row).message_id;
+//                  part_id = Some(row).part_id;
+//                  observed_type;
+//                };
+//              None)
+//      parts
+//    list_sort (|((a : source_part), _) ((b : source_part), _)|            string_compare a.part_id b.part_id);
+//  let parts_of = |message_id|
+//    list_filter_map
+//      (|((row : source_part), value)|         if row.message_id = message_id { Some(value) } else { None }
+//      decoded_parts;
+//  let mut = |paired| Vec::new();
+//  let mut = |used| (list_map (|((row : source_message), _)| row.id) decoded_messages);
+//  let row_of (source : source_message) id type_ time_updated data =
+//    {
+//      id;
+//      session_id = source.session_id;
+//      type_;
+//      seq = 0;
+//      time_created = source.time_created;
+//      time_updated;
+//      data;
+//    };
+//  let serialize_recent = |tail|
+//    string_concat "\n\n"
+//      (list_concat_map
+//         (|((row : source_message), value)|            let owned = parts_of row.id;
+//           match value { /* RT-TODO: match arms/close */
+//           User(_) =>                [
+//                 "[User]: "
+//                 + string_concat "\n\n"
+//                     (list_filter_map
+//                        (|part|                           if
+//                            fstring "type" part = Some("text")
+//                            && fbool "ignored" part != Some(true)
+//                          { fstring "text" part }
+//                          else { None }
+//                        owned),
+//               ]
+//           Assistant(_) =>                list_filter_map
+//                 (|part|                    match fstring "type" part { /* RT-TODO: match arms/close */
+//                   Some("text") =>                        option_map
+//                         (|text| "[Assistant]: " + text)
+//                         (fstring "text" part)
+//                   Some("reasoning") => (
+//                       match fstring "text" part { /* RT-TODO: match arms/close */
+//                       Some(text) if text != "" =>                            Some ("[Assistant reasoning]: " + text),
+//                       _ => None),
+//                   _ => None)
+//                 owned)
+//         tail);
+//  let project ((row : source_message), value) =
+//    if list_mem row.id paired { Vec::new()
+//    } else {
+//      let owned = parts_of row.id;
+//      let part_type = |part| fstring "type" part;
+//      match value { /* RT-TODO: match arms/close */
+//      User(_) => (
+//          match list_find_opt (|part| part_type part = Some("compaction")) owned { /* RT-TODO: match arms/close */
+//          Some(compaction) => (
+//              let paired_summary =
+//                list_find_opt
+//                  (|((_candidate : source_message), value)|                     match value { /* RT-TODO: match arms/close */
+//                    Assistant(assistant) =>                         assistant.parent_id = row.id
+//                        && assistant.summary = Some(true)
+//                    User(_) => false)
+//                  decoded_messages;
+//              match paired_summary { /* RT-TODO: match arms/close */
+//              None => Vec::new(),
+//              Some ((summary_row : source_message), Assistant(summary)) =>                   paired = summary_row.id  /* RT-TODO: cons */ +  paired;
+//                  if summary.error != None || summary.time_completed == None { Vec::new()
+//                  } else {
+//                    let summary_text =
+//                      string_concat "\n\n"
+//                        (list_filter_map
+//                           (|part|                              if part_type part = Some("text") {
+//                               match fstring "text" part { /* RT-TODO: match arms/close */
+//                               Some(text) if text != "" => Some(text),
+//                               _ => None
+//                             } else { None }
+//                           (parts_of summary_row.id));
+//                    let index_of = |id|
+//                      let /* RT-TODO: local rec fn */ loop index = match _arg { /* RT-TODO: function arms/close */
+//                        Vec::new() => -1,
+//                        ((candidate : source_message), _)  /* RT-TODO: cons */ +  rest =>                             if candidate.id = id { index
+//                            } else { loop (index + 1) rest;
+//                      loop 0 decoded_messages;
+//                    let tail =
+//                      match fstring "tail_start_id" compaction { /* RT-TODO: match arms/close */
+//                      None => Vec::new(),
+//                      Some(tail_id) =>                           let tail_index = index_of tail_id;
+//                          let compaction_index = index_of row.id;
+//                          if tail_index < 0 { Vec::new()
+//                          } else {
+//                            list_filteri
+//                              (|index _|                                 index >= tail_index
+//                                && index < compaction_index)
+//                              decoded_messages;
+//                    let recent = serialize_recent tail;
+//                    [
+//                      row_of row row.id "compaction"
+//
+//                          (max row.time_updated summary_row.time_updated)
+//                        (crate::json::Object
+//                           ([
+//                              ("status", crate::json::String "completed"),
+//                              ( "reason",
+//                                crate::json::String
+//                                  (if fbool "auto" compaction = Some(true) { "auto"
+//                                   } else { "manual") ),
+//                              ("summary", crate::json::String summary_text),
+//                            ]
+//                            + (if recent != "" {
+//                                 [
+//                                   ( "metadata",
+//                                     crate::json::Object
+//                                       [ ("recent", crate::json::String recent) ] ),
+//                                 ]
+//                               } else { Vec::new() }
+//                            + [
+//                                ( "time",
+//                                  crate::json::Object
+//                                    [
+//                                      ( "created",
+//                                        json_int row.time_created ),
+//                                    ] ),
+//                              ])),
+//                    ]
+//              Some (_, User(_)) => Vec::new()),
+//          None =>               let subtasks =
+//                list_filter (|part| part_type part = Some("subtask")) owned;
+//              let visible =
+//                list_filter
+//                  (|part|                     part_type part = Some("text")
+//                    && fbool "ignored" part != Some(true))
+//                  owned;
+//              let files =
+//                list_filter (|part| part_type part = Some("file")) owned;
+//              let agents =
+//                list_filter (|part| part_type part = Some("agent")) owned;
+//              if subtasks != Vec::new() && visible == Vec::new() && files = Vec::new() && agents = Vec::new() { Vec::new()
+//              } else {
+//                let ordinary =
+//                  list_filter
+//                    (|part| fbool "synthetic" part != Some(true))
+//                    visible;
+//                let synthetic =
+//                  list_filter
+//                    (|part| fbool "synthetic" part = Some(true))
+//                    visible;
+//                let attachments = list_concat_map migrate_file files;
+//                let unavailable =
+//                  list_filter_map
+//                    (|part|                       let url =
+//                        option_value (fstring "url" part) "";
+//                      if starts_with "data:" url { None
+//                      } else { Some (unavailable_file part) }
+//                    files;
+//                let text =
+//                  string_concat "\n\n"
+//                    (list_filter_map
+//                       (|part|                          if
+//                           part_type part = Some("text")
+//                           && fbool "ignored" part != Some(true)
+//                           && fbool "synthetic" part != Some(true)
+//                         { fstring "text" part }
+//                         else { if
+//                           part_type part = Some("file")
+//                           && not
+//                                (starts_with "data:"
+//                                   (option_value (fstring "url" part)
+//                                      ""))
+//                         { Some (unavailable_file part) }
+//                         else { None }
+//                       owned);
+//                let agent_attachments =
+//                  list_map
+//                    (|part|                       crate::json::Object
+//                        ([
+//                           ( "name",
+//                             crate::json::String
+//                               (option_value (fstring "name" part)
+//                                  "") ),
+//                         ]
+//                         + (match field "source" part { /* RT-TODO: match arms/close */
+//                            Some(source) => (
+//                                match
+//                                  ( fstring "value" source,
+//                                    fint "start" source,
+//                                    fint "end" source )
+//                                with
+//                                Some(value), Some(start), Some(end_) =>                                     [
+//                                      ( "mention",
+//                                        crate::json::Object
+//                                          [
+//                                            ("text", crate::json::String value),
+//                                            ("start", json_int start),
+//                                            ("end", json_int end_),
+//                                          ] ),
+//                                    ]
+//                                _ => Vec::new()),
+//                            None => Vec::new())))
+//                    agents;
+//                let synthetic_text =
+//                  string_concat "\n\n"
+//                    (list_filter_map (fstring "text") synthetic);
+//                if
+//                  ordinary = Vec::new() && unavailable = Vec::new() && synthetic != Vec::new()
+//                  && attachments = Vec::new() && agent_attachments = Vec::new()
+//                {
+//                  [
+//                    row_of row row.id "synthetic"
+//                      row.time_updated
+//                      (crate::json::Object
+//                         [
+//                           ("text", crate::json::String synthetic_text),
+//                           ( "time",
+//                             crate::json::Object
+//                               [ ("created", json_int row.time_created) ] ),
+//                         ]),
+//                  ]
+//                } else {
+//                  let user =
+//                    row_of row row.id "user"
+//                      row.time_updated
+//                      (crate::json::Object
+//                         ([ ("text", crate::json::String text) ]
+//                          + (if attachments != Vec::new() {
+//                               [ ("files", crate::json::Array attachments) ]
+//                             } else { Vec::new() }
+//                          + (if agent_attachments != Vec::new() {
+//                               [ ("agents", crate::json::Array agent_attachments) ]
+//                             } else { Vec::new() }
+//                          + [
+//                              ( "time",
+//                                crate::json::Object
+//                                  [ ("created", json_int row.time_created) ]
+//                              ),
+//                            ]));
+//                  if synthetic == Vec::new() { [ user ]
+//                  } else {
+//                    [
+//                      user,
+//                      row_of row
+//                        (synthetic_id row.id used)
+//                        "synthetic" row.time_updated
+//                        (crate::json::Object
+//                           [
+//                             ("text", crate::json::String synthetic_text),
+//                             ( "time",
+//                               crate::json::Object
+//                                 [ ("created", json_int row.time_created) ] ),
+//                           ]),
+//                    ])
+//      Assistant(assistant) =>           let parent_parts =
+//            match
+//              list_find_opt
+//                (|((candidate : source_message), _)|                   candidate.id = assistant.parent_id)
+//                decoded_messages
+//            with
+//            Some ((parent : source_message), _) => parts_of parent.id,
+//            None => Vec::new();
+//          if
+//            list_exists (|part| part_type part = Some("subtask")) parent_parts
+//            && list_exists
+//                 (|part|                    part_type part = Some("tool")
+//                   && fstring "tool" part = Some("task"))
+//                 owned
+//          { Vec::new() }
+//          else {
+//            let content =
+//              list_filter_map
+//                (|part|                   match part_type part { /* RT-TODO: match arms/close */
+//                  Some("text") =>                       Some
+//                        (crate::json::Object
+//                           ([
+//                              ("type", crate::json::String "text"),
+//                              ( "text",
+//                                crate::json::String
+//                                  (option_value (fstring "text" part)
+//                                     "") ),
+//                            ]
+//                            + opt_field "native" fun::id
+//                                (field "metadata" part)))
+//                  Some("reasoning") =>                       let time = field "time" part;
+//                      Some
+//                        (crate::json::Object
+//                           ([
+//                              ("type", crate::json::String "reasoning"),
+//                              ( "text",
+//                                crate::json::String
+//                                  (option_value (fstring "text" part)
+//                                     "") ),
+//                            ]
+//                            + opt_field "native" fun::id
+//                                (field "metadata" part)
+//                            + [
+//                                ( "time",
+//                                  crate::json::Object
+//                                    ([
+//                                       ( "created",
+//                                         json_int
+//                                           (option_value
+//                                              (option_bind time
+//                                                 (nonneg_int "start"))
+//                                              0) ),
+//                                     ]
+//                                     + opt_field "completed" json_int
+//                                         (option_bind time
+//                                            (nonneg_int "end"))) ),
+//                              ]))
+//                  Some("tool") =>                       Some (migrate_tool part row.time_created),
+//                  _ => None)
+//                owned;
+//            let first_snapshot = |types|
+//              list_find_map
+//                (|part|                   if list_mem (part_type part) (list_map option_some types) {
+//                    match part_type part { /* RT-TODO: match arms/close */
+//                    Some("patch") => fstring "hash" part,
+//                    _ => fstring "snapshot" part
+//                  } else { None }
+//                owned;
+//            let start =
+//              match first_snapshot [ "step-start" ] { /* RT-TODO: match arms/close */
+//              Some _ as value => value,
+//              None => (
+//                  match first_snapshot [ "snapshot" ] { /* RT-TODO: match arms/close */
+//                  Some _ as value => value,
+//                  None => first_snapshot [ "patch" ]);
+//            let end_ =
+//              list_fold_left
+//                (|acc part|                   if part_type part = Some("step-finish") {
+//                    match fstring "snapshot" part { /* RT-TODO: match arms/close */
+//                    Some _ as value => value,
+//                    None => acc
+//                  } else { acc }
+//                None owned;
+//            let snapshot_files =
+//              list_fold_left
+//                (|acc part|                   if part_type part = Some("patch") {
+//                    match field "files" part { /* RT-TODO: match arms/close */
+//                    Some (crate::json::Array files) =>                         list_fold_left
+//                          (|acc file|                             match crate::json::as_string file { /* RT-TODO: match arms/close */
+//                            Some(name) if !(list_mem name acc) =>                                 acc + [ name ],
+//                            _ => acc)
+//                          acc files
+//                    _ => acc
+//                  } else { acc }
+//                Vec::new() owned;
+//            let finish = normalize_finish assistant.finish;
+//            [
+//              row_of row row.id "assistant"
+//                row.time_updated
+//                (crate::json::Object
+//                   ([
+//                      ("agent", crate::json::String assistant.agent),
+//                      ( "model",
+//                        crate::json::Object
+//                          [
+//                            ("providerID", crate::json::String assistant.provider_id),
+//                            ("id", crate::json::String assistant.model_id),
+//                            ( "variant",
+//                              crate::json::String
+//                                (option_value assistant.variant
+//                                   "default") ),
+//                          ] ),
+//                      ("content", crate::json::Array content),
+//                    ]
+//                    + (if start != None || end_ != None || snapshot_files != Vec::new() {
+//                         [
+//                           ( "snapshot",
+//                             crate::json::Object
+//                               (opt_field "start"
+//                                  (|s| crate::json::String s)
+//                                  start
+//                                + opt_field "end" (|s| crate::json::String s) end_
+//                                + (if snapshot_files != Vec::new() {
+//                                     [
+//                                       ( "files",
+//                                         crate::json::Array
+//                                           (list_map
+//                                              (|s| crate::json::String s)
+//                                              snapshot_files) ),
+//                                     ]
+//                                   } else { Vec::new())) ),
+//                         ]
+//                       } else { Vec::new() }
+//                    + opt_field "finish" (|s| crate::json::String s) finish
+//                    + [
+//                        ("cost", json_float assistant.cost),
+//                        ( "tokens",
+//                          crate::json::Object
+//                            [
+//                              ("input", json_float assistant.tokens_input),
+//                              ("output", json_float assistant.tokens_output),
+//                              ( "reasoning",
+//                                json_float assistant.tokens_reasoning ),
+//                              ( "cache",
+//                                crate::json::Object
+//                                  [
+//                                    ( "read",
+//                                      json_float
+//                                        assistant.tokens_cache_read ),
+//                                    ( "write",
+//                                      json_float
+//                                        assistant.tokens_cache_write ),
+//                                  ] ),
+//                            ] ),
+//                      ]
+//                    + opt_field "error" migrate_error assistant.error
+//                    + [
+//                        ( "time",
+//                          crate::json::Object
+//                            ([ ("created", json_int row.time_created) ]
+//                             + (if assistant.time_completed != None {
+//                                  [ ("completed", json_int row.time_updated) ]
+//                                } else { Vec::new())) ),
+//                      ])),
+//            ];
+//  let projected =
+//    list_concat_map project decoded_messages
+//    list_mapi (|seq message| { message with seq });
+//  let migrated =
+//    match list_rev projected { /* RT-TODO: match arms/close */
+//    Vec::new() => projected,
+//    last  /* RT-TODO: cons */ +  _ => (
+//        match legacy_tool_notice projected { /* RT-TODO: match arms/close */
+//        None => projected,
+//        Some(notice) =>             projected
+//            + [
+//                {
+//                  last with
+//                  id = synthetic_id last.id used,
+//                  type_ = "system",
+//                  seq = list_length projected,
+//                  data =
+//                    crate::json::Object
+//                      [
+//                        ("text", crate::json::String notice),
+//                        ( "time",
+//                          crate::json::Object
+//                            [ ("created", json_int last.time_created) ] ),
+//                      ],
+//                },
+//              ]);
+//  let assistants =
+//    list_filter_map
+//      (|(_, value)|         match value { /* RT-TODO: match arms/close */ Assistant(assistant) => Some(assistant) | User(_) => None)
+//      decoded_messages;
+//  let latest_user =
+//    list_fold_left
+//      (|acc ((row : source_message), value)|         match value { /* RT-TODO: match arms/close */
+//        User(user) =>             let owned = parts_of row.id;
+//            if
+//              list_exists
+//                (|part| fstring "type" part = Some("compaction"))
+//                owned
+//            { acc }
+//            else { if
+//              (not
+//                 (list_exists
+//                    (|part| fstring "type" part = Some("subtask"))
+//                    owned))
+//              || not
+//                   (list_for_all
+//                      (|part| fstring "type" part = Some("subtask"))
+//                      owned)
+//            { Some(user) }
+//            else { acc
+//        Assistant(_) => acc)
+//      None decoded_messages;
+//  let sum = |f| list_fold_left (|total a| total + f a) 0. assistants;
+//  {
+//    messages = migrated;
+//    session =
+//      {
+//        agent =
+//          (match session.agent { /* RT-TODO: match arms/close */
+//           Some _ as agent => agent,
+//           None => option_map (|(user : user_info)| user.agent) latest_user);
+//        model =
+//          (match session.model { /* RT-TODO: match arms/close */
+//           Some _ as model => model,
+//           None =>                option_map
+//                 (|(user : user_info)|                    crate::json::Object
+//                     [
+//                       ("id", crate::json::String user.model_id),
+//                       ("providerID", crate::json::String user.model_provider),
+//                       ( "variant",
+//                         crate::json::String
+//                           (option_value user.model_variant
+//                              "default") ),
+//                     ])
+//                 latest_user);
+//        cost = sum (|a| a.cost);
+//        tokens_input = sum (|a| a.tokens_input);
+//        tokens_output = sum (|a| a.tokens_output);
+//        tokens_reasoning = sum (|a| a.tokens_reasoning);
+//        tokens_cache_read = sum (|a| a.tokens_cache_read);
+//        tokens_cache_write = sum (|a| a.tokens_cache_write);
+//      };
+//    watermark = list_length migrated - 1;
+//    warnings = warnings;
+//}
+//
+///* --- status / run over the database --- */
+//}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//}}}}}}}
+    panic!("RT-STUB: v1_migration::transform_session not yet ported");
 }
-        else {
-          match parsed { /* RT-TODO: match arms/close */
-          Some (crate::json::Object _ as value) if valid_part value =>               Some (row, value),
-          _ =>               warn
-                {
-                  reason = "invalid-part";
-                  session_id = session.id;
-                  message_id = Some(row).message_id;
-                  part_id = Some(row).part_id;
-                  observed_type;
-                };
-              None)
-      parts
-    list_sort (|((a : source_part), _) ((b : source_part), _)|            string_compare a.part_id b.part_id);
-  let parts_of = |message_id|
-    list_filter_map
-      (|((row : source_part), value)|         if row.message_id = message_id { Some(value) } else { None }
-      decoded_parts;
-  let mut = |paired| Vec::new();
-  let mut = |used| (list_map (|((row : source_message), _)| row.id) decoded_messages);
-  let row_of (source : source_message) id type_ time_updated data =
-    {
-      id;
-      session_id = source.session_id;
-      type_;
-      seq = 0;
-      time_created = source.time_created;
-      time_updated;
-      data;
-    };
-  let serialize_recent = |tail|
-    string_concat "\n\n"
-      (list_concat_map
-         (|((row : source_message), value)|            let owned = parts_of row.id;
-           match value { /* RT-TODO: match arms/close */
-           User(_) =>                [
-                 "[User]: "
-                 + string_concat "\n\n"
-                     (list_filter_map
-                        (|part|                           if
-                            fstring "type" part = Some("text")
-                            && fbool "ignored" part != Some(true)
-                          { fstring "text" part }
-                          else { None }
-                        owned),
-               ]
-           Assistant(_) =>                list_filter_map
-                 (|part|                    match fstring "type" part { /* RT-TODO: match arms/close */
-                   Some("text") =>                        option_map
-                         (|text| "[Assistant]: " + text)
-                         (fstring "text" part)
-                   Some("reasoning") => (
-                       match fstring "text" part { /* RT-TODO: match arms/close */
-                       Some(text) if text != "" =>                            Some ("[Assistant reasoning]: " + text),
-                       _ => None),
-                   _ => None)
-                 owned)
-         tail);
-  let project ((row : source_message), value) =
-    if list_mem row.id paired { Vec::new()
-    } else {
-      let owned = parts_of row.id;
-      let part_type = |part| fstring "type" part;
-      match value { /* RT-TODO: match arms/close */
-      User(_) => (
-          match list_find_opt (|part| part_type part = Some("compaction")) owned { /* RT-TODO: match arms/close */
-          Some(compaction) => (
-              let paired_summary =
-                list_find_opt
-                  (|((_candidate : source_message), value)|                     match value { /* RT-TODO: match arms/close */
-                    Assistant(assistant) =>                         assistant.parent_id = row.id
-                        && assistant.summary = Some(true)
-                    User(_) => false)
-                  decoded_messages;
-              match paired_summary { /* RT-TODO: match arms/close */
-              None => Vec::new(),
-              Some ((summary_row : source_message), Assistant(summary)) =>                   paired = summary_row.id  /* RT-TODO: cons */ +  paired;
-                  if summary.error != None || summary.time_completed == None { Vec::new()
-                  } else {
-                    let summary_text =
-                      string_concat "\n\n"
-                        (list_filter_map
-                           (|part|                              if part_type part = Some("text") {
-                               match fstring "text" part { /* RT-TODO: match arms/close */
-                               Some(text) if text != "" => Some(text),
-                               _ => None
-                             } else { None }
-                           (parts_of summary_row.id));
-                    let index_of = |id|
-                      let /* RT-TODO: local rec fn */ loop index = match _arg { /* RT-TODO: function arms/close */
-                        Vec::new() => -1,
-                        ((candidate : source_message), _)  /* RT-TODO: cons */ +  rest =>                             if candidate.id = id { index
-                            } else { loop (index + 1) rest;
-                      loop 0 decoded_messages;
-                    let tail =
-                      match fstring "tail_start_id" compaction { /* RT-TODO: match arms/close */
-                      None => Vec::new(),
-                      Some(tail_id) =>                           let tail_index = index_of tail_id;
-                          let compaction_index = index_of row.id;
-                          if tail_index < 0 { Vec::new()
-                          } else {
-                            list_filteri
-                              (|index _|                                 index >= tail_index
-                                && index < compaction_index)
-                              decoded_messages;
-                    let recent = serialize_recent tail;
-                    [
-                      row_of row row.id "compaction"
-                        
-                          (max row.time_updated summary_row.time_updated)
-                        (crate::json::Object
-                           ([
-                              ("status", crate::json::String "completed"),
-                              ( "reason",
-                                crate::json::String
-                                  (if fbool "auto" compaction = Some(true) { "auto"
-                                   } else { "manual") ),
-                              ("summary", crate::json::String summary_text),
-                            ]
-                            + (if recent != "" {
-                                 [
-                                   ( "metadata",
-                                     crate::json::Object
-                                       [ ("recent", crate::json::String recent) ] ),
-                                 ]
-                               } else { Vec::new() }
-                            + [
-                                ( "time",
-                                  crate::json::Object
-                                    [
-                                      ( "created",
-                                        json_int row.time_created ),
-                                    ] ),
-                              ])),
-                    ]
-              Some (_, User(_)) => Vec::new()),
-          None =>               let subtasks =
-                list_filter (|part| part_type part = Some("subtask")) owned;
-              let visible =
-                list_filter
-                  (|part|                     part_type part = Some("text")
-                    && fbool "ignored" part != Some(true))
-                  owned;
-              let files =
-                list_filter (|part| part_type part = Some("file")) owned;
-              let agents =
-                list_filter (|part| part_type part = Some("agent")) owned;
-              if subtasks != Vec::new() && visible == Vec::new() && files = Vec::new() && agents = Vec::new() { Vec::new()
-              } else {
-                let ordinary =
-                  list_filter
-                    (|part| fbool "synthetic" part != Some(true))
-                    visible;
-                let synthetic =
-                  list_filter
-                    (|part| fbool "synthetic" part = Some(true))
-                    visible;
-                let attachments = list_concat_map migrate_file files;
-                let unavailable =
-                  list_filter_map
-                    (|part|                       let url =
-                        option_value (fstring "url" part) "";
-                      if starts_with "data:" url { None
-                      } else { Some (unavailable_file part) }
-                    files;
-                let text =
-                  string_concat "\n\n"
-                    (list_filter_map
-                       (|part|                          if
-                           part_type part = Some("text")
-                           && fbool "ignored" part != Some(true)
-                           && fbool "synthetic" part != Some(true)
-                         { fstring "text" part }
-                         else { if
-                           part_type part = Some("file")
-                           && not
-                                (starts_with "data:"
-                                   (option_value (fstring "url" part)
-                                      ""))
-                         { Some (unavailable_file part) }
-                         else { None }
-                       owned);
-                let agent_attachments =
-                  list_map
-                    (|part|                       crate::json::Object
-                        ([
-                           ( "name",
-                             crate::json::String
-                               (option_value (fstring "name" part)
-                                  "") ),
-                         ]
-                         + (match field "source" part { /* RT-TODO: match arms/close */
-                            Some(source) => (
-                                match
-                                  ( fstring "value" source,
-                                    fint "start" source,
-                                    fint "end" source )
-                                with
-                                Some(value), Some(start), Some(end_) =>                                     [
-                                      ( "mention",
-                                        crate::json::Object
-                                          [
-                                            ("text", crate::json::String value),
-                                            ("start", json_int start),
-                                            ("end", json_int end_),
-                                          ] ),
-                                    ]
-                                _ => Vec::new()),
-                            None => Vec::new())))
-                    agents;
-                let synthetic_text =
-                  string_concat "\n\n"
-                    (list_filter_map (fstring "text") synthetic);
-                if
-                  ordinary = Vec::new() && unavailable = Vec::new() && synthetic != Vec::new()
-                  && attachments = Vec::new() && agent_attachments = Vec::new()
-                {
-                  [
-                    row_of row row.id "synthetic"
-                      row.time_updated
-                      (crate::json::Object
-                         [
-                           ("text", crate::json::String synthetic_text),
-                           ( "time",
-                             crate::json::Object
-                               [ ("created", json_int row.time_created) ] ),
-                         ]),
-                  ]
-                } else {
-                  let user =
-                    row_of row row.id "user"
-                      row.time_updated
-                      (crate::json::Object
-                         ([ ("text", crate::json::String text) ]
-                          + (if attachments != Vec::new() {
-                               [ ("files", crate::json::Array attachments) ]
-                             } else { Vec::new() }
-                          + (if agent_attachments != Vec::new() {
-                               [ ("agents", crate::json::Array agent_attachments) ]
-                             } else { Vec::new() }
-                          + [
-                              ( "time",
-                                crate::json::Object
-                                  [ ("created", json_int row.time_created) ]
-                              ),
-                            ]));
-                  if synthetic == Vec::new() { [ user ]
-                  } else {
-                    [
-                      user,
-                      row_of row
-                        (synthetic_id row.id used)
-                        "synthetic" row.time_updated
-                        (crate::json::Object
-                           [
-                             ("text", crate::json::String synthetic_text),
-                             ( "time",
-                               crate::json::Object
-                                 [ ("created", json_int row.time_created) ] ),
-                           ]),
-                    ])
-      Assistant(assistant) =>           let parent_parts =
-            match
-              list_find_opt
-                (|((candidate : source_message), _)|                   candidate.id = assistant.parent_id)
-                decoded_messages
-            with
-            Some ((parent : source_message), _) => parts_of parent.id,
-            None => Vec::new();
-          if
-            list_exists (|part| part_type part = Some("subtask")) parent_parts
-            && list_exists
-                 (|part|                    part_type part = Some("tool")
-                   && fstring "tool" part = Some("task"))
-                 owned
-          { Vec::new() }
-          else {
-            let content =
-              list_filter_map
-                (|part|                   match part_type part { /* RT-TODO: match arms/close */
-                  Some("text") =>                       Some
-                        (crate::json::Object
-                           ([
-                              ("type", crate::json::String "text"),
-                              ( "text",
-                                crate::json::String
-                                  (option_value (fstring "text" part)
-                                     "") ),
-                            ]
-                            + opt_field "native" fun::id
-                                (field "metadata" part)))
-                  Some("reasoning") =>                       let time = field "time" part;
-                      Some
-                        (crate::json::Object
-                           ([
-                              ("type", crate::json::String "reasoning"),
-                              ( "text",
-                                crate::json::String
-                                  (option_value (fstring "text" part)
-                                     "") ),
-                            ]
-                            + opt_field "native" fun::id
-                                (field "metadata" part)
-                            + [
-                                ( "time",
-                                  crate::json::Object
-                                    ([
-                                       ( "created",
-                                         json_int
-                                           (option_value
-                                              (option_bind time
-                                                 (nonneg_int "start"))
-                                              0) ),
-                                     ]
-                                     + opt_field "completed" json_int
-                                         (option_bind time
-                                            (nonneg_int "end"))) ),
-                              ]))
-                  Some("tool") =>                       Some (migrate_tool part row.time_created),
-                  _ => None)
-                owned;
-            let first_snapshot = |types|
-              list_find_map
-                (|part|                   if list_mem (part_type part) (list_map option_some types) {
-                    match part_type part { /* RT-TODO: match arms/close */
-                    Some("patch") => fstring "hash" part,
-                    _ => fstring "snapshot" part
-                  } else { None }
-                owned;
-            let start =
-              match first_snapshot [ "step-start" ] { /* RT-TODO: match arms/close */
-              Some _ as value => value,
-              None => (
-                  match first_snapshot [ "snapshot" ] { /* RT-TODO: match arms/close */
-                  Some _ as value => value,
-                  None => first_snapshot [ "patch" ]);
-            let end_ =
-              list_fold_left
-                (|acc part|                   if part_type part = Some("step-finish") {
-                    match fstring "snapshot" part { /* RT-TODO: match arms/close */
-                    Some _ as value => value,
-                    None => acc
-                  } else { acc }
-                None owned;
-            let snapshot_files =
-              list_fold_left
-                (|acc part|                   if part_type part = Some("patch") {
-                    match field "files" part { /* RT-TODO: match arms/close */
-                    Some (crate::json::Array files) =>                         list_fold_left
-                          (|acc file|                             match crate::json::as_string file { /* RT-TODO: match arms/close */
-                            Some(name) if !(list_mem name acc) =>                                 acc + [ name ],
-                            _ => acc)
-                          acc files
-                    _ => acc
-                  } else { acc }
-                Vec::new() owned;
-            let finish = normalize_finish assistant.finish;
-            [
-              row_of row row.id "assistant"
-                row.time_updated
-                (crate::json::Object
-                   ([
-                      ("agent", crate::json::String assistant.agent),
-                      ( "model",
-                        crate::json::Object
-                          [
-                            ("providerID", crate::json::String assistant.provider_id),
-                            ("id", crate::json::String assistant.model_id),
-                            ( "variant",
-                              crate::json::String
-                                (option_value assistant.variant
-                                   "default") ),
-                          ] ),
-                      ("content", crate::json::Array content),
-                    ]
-                    + (if start != None || end_ != None || snapshot_files != Vec::new() {
-                         [
-                           ( "snapshot",
-                             crate::json::Object
-                               (opt_field "start"
-                                  (|s| crate::json::String s)
-                                  start
-                                + opt_field "end" (|s| crate::json::String s) end_
-                                + (if snapshot_files != Vec::new() {
-                                     [
-                                       ( "files",
-                                         crate::json::Array
-                                           (list_map
-                                              (|s| crate::json::String s)
-                                              snapshot_files) ),
-                                     ]
-                                   } else { Vec::new())) ),
-                         ]
-                       } else { Vec::new() }
-                    + opt_field "finish" (|s| crate::json::String s) finish
-                    + [
-                        ("cost", json_float assistant.cost),
-                        ( "tokens",
-                          crate::json::Object
-                            [
-                              ("input", json_float assistant.tokens_input),
-                              ("output", json_float assistant.tokens_output),
-                              ( "reasoning",
-                                json_float assistant.tokens_reasoning ),
-                              ( "cache",
-                                crate::json::Object
-                                  [
-                                    ( "read",
-                                      json_float
-                                        assistant.tokens_cache_read ),
-                                    ( "write",
-                                      json_float
-                                        assistant.tokens_cache_write ),
-                                  ] ),
-                            ] ),
-                      ]
-                    + opt_field "error" migrate_error assistant.error
-                    + [
-                        ( "time",
-                          crate::json::Object
-                            ([ ("created", json_int row.time_created) ]
-                             + (if assistant.time_completed != None {
-                                  [ ("completed", json_int row.time_updated) ]
-                                } else { Vec::new())) ),
-                      ])),
-            ];
-  let projected =
-    list_concat_map project decoded_messages
-    list_mapi (|seq message| { message with seq });
-  let migrated =
-    match list_rev projected { /* RT-TODO: match arms/close */
-    Vec::new() => projected,
-    last  /* RT-TODO: cons */ +  _ => (
-        match legacy_tool_notice projected { /* RT-TODO: match arms/close */
-        None => projected,
-        Some(notice) =>             projected
-            + [
-                {
-                  last with
-                  id = synthetic_id last.id used,
-                  type_ = "system",
-                  seq = list_length projected,
-                  data =
-                    crate::json::Object
-                      [
-                        ("text", crate::json::String notice),
-                        ( "time",
-                          crate::json::Object
-                            [ ("created", json_int last.time_created) ] ),
-                      ],
-                },
-              ]);
-  let assistants =
-    list_filter_map
-      (|(_, value)|         match value { /* RT-TODO: match arms/close */ Assistant(assistant) => Some(assistant) | User(_) => None)
-      decoded_messages;
-  let latest_user =
-    list_fold_left
-      (|acc ((row : source_message), value)|         match value { /* RT-TODO: match arms/close */
-        User(user) =>             let owned = parts_of row.id;
-            if
-              list_exists
-                (|part| fstring "type" part = Some("compaction"))
-                owned
-            { acc }
-            else { if
-              (not
-                 (list_exists
-                    (|part| fstring "type" part = Some("subtask"))
-                    owned))
-              || not
-                   (list_for_all
-                      (|part| fstring "type" part = Some("subtask"))
-                      owned)
-            { Some(user) }
-            else { acc
-        Assistant(_) => acc)
-      None decoded_messages;
-  let sum = |f| list_fold_left (|total a| total + f a) 0. assistants;
-  {
-    messages = migrated;
-    session =
-      {
-        agent =
-          (match session.agent { /* RT-TODO: match arms/close */
-           Some _ as agent => agent,
-           None => option_map (|(user : user_info)| user.agent) latest_user);
-        model =
-          (match session.model { /* RT-TODO: match arms/close */
-           Some _ as model => model,
-           None =>                option_map
-                 (|(user : user_info)|                    crate::json::Object
-                     [
-                       ("id", crate::json::String user.model_id),
-                       ("providerID", crate::json::String user.model_provider),
-                       ( "variant",
-                         crate::json::String
-                           (option_value user.model_variant
-                              "default") ),
-                     ])
-                 latest_user);
-        cost = sum (|a| a.cost);
-        tokens_input = sum (|a| a.tokens_input);
-        tokens_output = sum (|a| a.tokens_output);
-        tokens_reasoning = sum (|a| a.tokens_reasoning);
-        tokens_cache_read = sum (|a| a.tokens_cache_read);
-        tokens_cache_write = sum (|a| a.tokens_cache_write);
-      };
-    watermark = list_length migrated - 1;
-    warnings = warnings;
-}
-
-/* --- status / run over the database --- */
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}
 pub enum MigrationState {
     Sessions(Option<String>),
     Completed_state,
 }
 pub fn runtime_state<T0, T1, T2, T3, T4, T5, T6>(dle: T0, unning: T1, of: T2, progress: T3, rror: T4, string_arg5: T5, ref_arg6: T6) {
-ref `Idle
+    // RT-STUB: v1_migration::runtime_state body not yet ported; original copy-phase body preserved below.
+//ref `Idle
+//}
+    panic!("RT-STUB: v1_migration::runtime_state not yet ported");
 }
 pub fn update_progress<T0>(progress: T0) {
-match runtime_state { /* RT-TODO: match arms/close */
-  `Running(_) => runtime_state = `Running(progress),
-  _ => ()
+    // RT-STUB: v1_migration::update_progress body not yet ported; original copy-phase body preserved below.
+//match runtime_state { /* RT-TODO: match arms/close */
+//  `Running(_) => runtime_state = `Running(progress),
+//  _ => ()
+//}
+///* RT-TODO: let pattern ( let* ) */
+//}
+    panic!("RT-STUB: v1_migration::update_progress not yet ported");
 }
-/* RT-TODO: let pattern ( let* ) */
+pub fn init_binding() {
+    // RT-STUB: v1_migration::init_binding body not yet ported; original copy-phase body preserved below.
+    panic!("RT-STUB: v1_migration::init_binding not yet ported");
 }
-pub fn init_binding() { let _ = result_bind; }
 pub fn exec<T0, T1>(db: T0, script: T1) {
-let /* RT-TODO: let* bind */ _ = crate::sqlite_store::exec db script;
-  Ok ()
+    // RT-STUB: v1_migration::exec body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ _ = crate::sqlite_store::exec db script;
+//  Ok ()
+//}
+    panic!("RT-STUB: v1_migration::exec not yet ported");
 }
 pub fn query<T0, T1, T2>(db: T0, columns: T1, rest: T2) {
-crate::sqlite_store::query Db Columns Rest
+    // RT-STUB: v1_migration::query body not yet ported; original copy-phase body preserved below.
+//crate::sqlite_store::query Db Columns Rest
+//}
+    panic!("RT-STUB: v1_migration::query not yet ported");
 }
 pub fn query_one<T0, T1, T2>(db: T0, columns: T1, rest: T2) {
-crate::sqlite_store::query_one Db Columns Rest
+    // RT-STUB: v1_migration::query_one body not yet ported; original copy-phase body preserved below.
+//crate::sqlite_store::query_one Db Columns Rest
+//}
+    panic!("RT-STUB: v1_migration::query_one not yet ported");
 }
 pub fn table_exists<T0, T1>(db: T0, name: T1) {
-let /* RT-TODO: let* bind */ row =
-    query_one db [ "name" ]
-      ("FROM sqlite_master WHERE type = 'table' AND name = "
-      + crate::sqlite_store::sql_text name);
-  Ok (option_is_some row)
+    // RT-STUB: v1_migration::table_exists body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ row =
+//    query_one db [ "name" ]
+//      ("FROM sqlite_master WHERE type = 'table' AND name = "
+//      + crate::sqlite_store::sql_text name);
+//  Ok (option_is_some row)
+//}
+    panic!("RT-STUB: v1_migration::table_exists not yet ported");
 }
 pub fn has_legacy_sessions<T0>(db: T0) {
-table_exists db "session"
+    // RT-STUB: v1_migration::has_legacy_sessions body not yet ported; original copy-phase body preserved below.
+//table_exists db "session"
+//}
+    panic!("RT-STUB: v1_migration::has_legacy_sessions not yet ported");
 }
 pub fn parse_state<T0>(value: T0) {
-match value { /* RT-TODO: match arms/close */
-  crate::json::Object _ => (
-      match fstring "phase" value { /* RT-TODO: match arms/close */
-      Some("completed") => Some(Completed_state),
-      Some("sessions") => (
-          match field "cursor" value { /* RT-TODO: match arms/close */
-          None => Some (Sessions(None)),
-          Some (crate::json::String cursor) => Some (Sessions (Some(cursor))),
-          Some(_) => None),
-      _ => None),
-  _ => None
-}}}}
+    // RT-STUB: v1_migration::parse_state body not yet ported; original copy-phase body preserved below.
+//match value { /* RT-TODO: match arms/close */
+//  crate::json::Object _ => (
+//      match fstring "phase" value { /* RT-TODO: match arms/close */
+//      Some("completed") => Some(Completed_state),
+//      Some("sessions") => (
+//          match field "cursor" value { /* RT-TODO: match arms/close */
+//          None => Some (Sessions(None)),
+//          Some (crate::json::String cursor) => Some (Sessions (Some(cursor))),
+//          Some(_) => None),
+//      _ => None),
+//  _ => None
+//}}}}
+    panic!("RT-STUB: v1_migration::parse_state not yet ported");
+}
 pub fn read_state<T0>(db: T0) {
-let /* RT-TODO: let* bind */ has_kv = table_exists db "kv";
-  if !has_kv { Ok(None)
-  } else {
-    let /* RT-TODO: let* bind */ row =
-      query_one db [ "value" ]
-        ("FROM kv WHERE key = " + crate::sqlite_store::sql_text migration_state_key);
-    match row { /* RT-TODO: match arms/close */
-    Some([ Some(text) ]) => (
-        match crate::json::parse text { /* RT-TODO: match arms/close */
-        Ok(value) => Ok (parse_state value),
-        Err(_) => Ok(None)),
-    _ => Ok(None)
-}}}}
+    // RT-STUB: v1_migration::read_state body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ has_kv = table_exists db "kv";
+//  if !has_kv { Ok(None)
+//  } else {
+//    let /* RT-TODO: let* bind */ row =
+//      query_one db [ "value" ]
+//        ("FROM kv WHERE key = " + crate::sqlite_store::sql_text migration_state_key);
+//    match row { /* RT-TODO: match arms/close */
+//    Some([ Some(text) ]) => (
+//        match crate::json::parse text { /* RT-TODO: match arms/close */
+//        Ok(value) => Ok (parse_state value),
+//        Err(_) => Ok(None)),
+//    _ => Ok(None)
+//}}}}
+    panic!("RT-STUB: v1_migration::read_state not yet ported");
+}
 pub fn write_state<T0, T1, T2>(db: T0, now: T1, state: T2) /* RT-TODO: labelled/optional params */ {
-let value =
-    match state { /* RT-TODO: match arms/close */
-    Completed_state => crate::json::Object [ ("phase", crate::json::String "completed") ],
-    Sessions(cursor) =>         crate::json::Object
-          ([ ("phase", crate::json::String "sessions") ]
-           + opt_field "cursor" (|s| crate::json::String s) cursor);
-  exec db
-    (printf_sprintf
-       "INSERT INTO kv (key, value, time_created, time_updated) VALUES (%s, \
-        %s, %d, %d) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-        time_updated = excluded.time_updated;"
-       (crate::sqlite_store::sql_text migration_state_key)
-       (crate::sqlite_store::sql_text (crate::json::to_string value))
-       now now)
-}}
+    // RT-STUB: v1_migration::write_state body not yet ported; original copy-phase body preserved below.
+//let value =
+//    match state { /* RT-TODO: match arms/close */
+//    Completed_state => crate::json::Object [ ("phase", crate::json::String "completed") ],
+//    Sessions(cursor) =>         crate::json::Object
+//          ([ ("phase", crate::json::String "sessions") ]
+//           + opt_field "cursor" (|s| crate::json::String s) cursor);
+//  exec db
+//    (printf_sprintf
+//       "INSERT INTO kv (key, value, time_created, time_updated) VALUES (%s, \
+//        %s, %d, %d) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+//        time_updated = excluded.time_updated;"
+//       (crate::sqlite_store::sql_text migration_state_key)
+//       (crate::sqlite_store::sql_text (crate::json::to_string value))
+//       now now)
+//}}
+    panic!("RT-STUB: v1_migration::write_state not yet ported");
+}
 pub fn status<T0>(db: T0) {
-let /* RT-TODO: let* bind */ legacy = has_legacy_sessions db;
-  if !legacy { Ok(Completed)
-  } else {
-    let /* RT-TODO: let* bind */ state = read_state db;
-    Ok
-      (match runtime_state { /* RT-TODO: match arms/close */
-       `Running(progress) => Running(progress),
-       `Err(error) => Err(error),
-       `Idle => (
-           match state { /* RT-TODO: match arms/close */
-           Some(Completed_state) => Completed,
-           _ => Required))
-}}}}
+    // RT-STUB: v1_migration::status body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ legacy = has_legacy_sessions db;
+//  if !legacy { Ok(Completed)
+//  } else {
+//    let /* RT-TODO: let* bind */ state = read_state db;
+//    Ok
+//      (match runtime_state { /* RT-TODO: match arms/close */
+//       `Running(progress) => Running(progress),
+//       `Err(error) => Err(error),
+//       `Idle => (
+//           match state { /* RT-TODO: match arms/close */
+//           Some(Completed_state) => Completed,
+//           _ => Required))
+//}}}}
+    panic!("RT-STUB: v1_migration::status not yet ported");
+}
 pub fn int_of_row() {
-match _arg { /* RT-TODO: function arms/close */
-  Some([ Some(text) ]) => int_of_string_opt text,
-  _ => None
-}}
+    // RT-STUB: v1_migration::int_of_row body not yet ported; original copy-phase body preserved below.
+//match _arg { /* RT-TODO: function arms/close */
+//  Some([ Some(text) ]) => int_of_string_opt text,
+//  _ => None
+//}}
+    panic!("RT-STUB: v1_migration::int_of_row not yet ported");
+}
 pub fn count<T0, T1>(db: T0, rest: T1) {
-let /* RT-TODO: let* bind */ row = query_one db [ "COUNT(*)" ] rest;
-  Ok (option_value (int_of_row row) 0)
-
-/* storedAbsolutePath: posix-absolute or a Windows storage path. */
+    // RT-STUB: v1_migration::count body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ row = query_one db [ "COUNT(*)" ] rest;
+//  Ok (option_value (int_of_row row) 0)
+//
+///* storedAbsolutePath: posix-absolute or a Windows storage path. */
+//}
+    panic!("RT-STUB: v1_migration::count not yet ported");
 }
 pub fn stored_absolute_path<T0>(input: T0) {
-if starts_with "/" input { Some(input)
-  } else { if
-    string_length input >= 3
-    && ((input[0] >= 'A' && input[0] <= 'Z')
-       || (input[0] >= 'a' && input[0] <= 'z'))
-    && input[1] = ':'
-    && (input[2] = '/' || input[2] = '\\')
-  { Some(input) }
-  else { if starts_with "\\\\" input { Some(input)
-  } else { None
-}}}
+    // RT-STUB: v1_migration::stored_absolute_path body not yet ported; original copy-phase body preserved below.
+//if starts_with "/" input { Some(input)
+//  } else { if
+//    string_length input >= 3
+//    && ((input[0] >= 'A' && input[0] <= 'Z')
+//       || (input[0] >= 'a' && input[0] <= 'z'))
+//    && input[1] = ':'
+//    && (input[2] = '/' || input[2] = '\\')
+//  { Some(input) }
+//  else { if starts_with "\\\\" input { Some(input)
+//  } else { None
+//}}}
+//}
+    panic!("RT-STUB: v1_migration::stored_absolute_path not yet ported");
 }
 pub struct ResolvedDirectory {
     pub project_id: String,
@@ -697,170 +746,203 @@ pub struct Options {
     pub on_warning: Box<dyn Fn(String) -> ()>,
 }
 pub fn default_options<T0>(data_dir: T0) /* RT-TODO: labelled/optional params */ {
-{
-    data_dir;
-    next_database_path = None;
-    resolve_directory = (|_| None);
-    now_ms = (|()| int_of_float (unix_gettimeofday () * 1000.));
-    on_warning = (|_| ());
-}}
+    // RT-STUB: v1_migration::default_options body not yet ported; original copy-phase body preserved below.
+//{
+//    data_dir;
+//    next_database_path = None;
+//    resolve_directory = (|_| None);
+//    now_ms = (|()| int_of_float (unix_gettimeofday () * 1000.));
+//    on_warning = (|_| ());
+//}}
+    panic!("RT-STUB: v1_migration::default_options not yet ported");
+}
 pub fn next_path<T0>(options: T0) {
-match options.next_database_path { /* RT-TODO: match arms/close */
-  Some _ as path => path,
-  None =>       if sys_getenv_opt "OPENCODE_DB" = Some(":memory:") { None
-      } else { Some (filename_concat options.data_dir "opencode-next.db" }
-
-/* --- opencode-next.db import --- */
-}}
+    // RT-STUB: v1_migration::next_path body not yet ported; original copy-phase body preserved below.
+//match options.next_database_path { /* RT-TODO: match arms/close */
+//  Some _ as path => path,
+//  None =>       if sys_getenv_opt "OPENCODE_DB" = Some(":memory:") { None
+//      } else { Some (filename_concat options.data_dir "opencode-next.db" }
+//
+///* --- opencode-next.db import --- */
+//}}
+    panic!("RT-STUB: v1_migration::next_path not yet ported");
+}
 pub enum ColumnStrategy {
     Required,
     Nullable,
     Fallback(String),
 }
 pub fn next_project_columns() {
-[
-    ("id", Required),
-    ("worktree", Required),
-    ("vcs", Nullable),
-    ("name", Nullable),
-    ("icon_url", Nullable),
-    ("icon_url_override", Fallback "icon_url"),
-    ("icon_color", Nullable),
-    ("time_created", Required),
-    ("time_updated", Required),
-    ("time_initialized", Nullable),
-    ("sandboxes", Required),
-    ("commands", Nullable),
-  ]
+    // RT-STUB: v1_migration::next_project_columns body not yet ported; original copy-phase body preserved below.
+//[
+//    ("id", Required),
+//    ("worktree", Required),
+//    ("vcs", Nullable),
+//    ("name", Nullable),
+//    ("icon_url", Nullable),
+//    ("icon_url_override", Fallback "icon_url"),
+//    ("icon_color", Nullable),
+//    ("time_created", Required),
+//    ("time_updated", Required),
+//    ("time_initialized", Nullable),
+//    ("sandboxes", Required),
+//    ("commands", Nullable),
+//  ]
+//}
+    panic!("RT-STUB: v1_migration::next_project_columns not yet ported");
 }
 pub fn next_session_columns() {
-[
-    ("id", Required),
-    ("project_id", Required),
-    ("workspace_id", Nullable),
-    ("parent_id", Nullable),
-    ("fork_session_id", Nullable),
-    ("fork_boundary", Nullable),
-    ("slug", Required),
-    ("directory", Required),
-    ("path", Nullable),
-    ("title", Nullable),
-    ("version", Required),
-    ("share_url", Nullable),
-    ("summary_additions", Nullable),
-    ("summary_deletions", Nullable),
-    ("summary_files", Nullable),
-    ("summary_diffs", Nullable),
-    ("metadata", Nullable),
-    ("cost", Required),
-    ("tokens_input", Required),
-    ("tokens_output", Required),
-    ("tokens_reasoning", Required),
-    ("tokens_cache_read", Required),
-    ("tokens_cache_write", Required),
-    ("revert", Nullable),
-    ("permission", Nullable),
-    ("agent", Nullable),
-    ("model", Nullable),
-    ("time_created", Required),
-    ("time_updated", Required),
-    ("time_compacting", Nullable),
-    ("time_archived", Nullable),
-    ("time_suspended", Nullable),
-  ]
+    // RT-STUB: v1_migration::next_session_columns body not yet ported; original copy-phase body preserved below.
+//[
+//    ("id", Required),
+//    ("project_id", Required),
+//    ("workspace_id", Nullable),
+//    ("parent_id", Nullable),
+//    ("fork_session_id", Nullable),
+//    ("fork_boundary", Nullable),
+//    ("slug", Required),
+//    ("directory", Required),
+//    ("path", Nullable),
+//    ("title", Nullable),
+//    ("version", Required),
+//    ("share_url", Nullable),
+//    ("summary_additions", Nullable),
+//    ("summary_deletions", Nullable),
+//    ("summary_files", Nullable),
+//    ("summary_diffs", Nullable),
+//    ("metadata", Nullable),
+//    ("cost", Required),
+//    ("tokens_input", Required),
+//    ("tokens_output", Required),
+//    ("tokens_reasoning", Required),
+//    ("tokens_cache_read", Required),
+//    ("tokens_cache_write", Required),
+//    ("revert", Nullable),
+//    ("permission", Nullable),
+//    ("agent", Nullable),
+//    ("model", Nullable),
+//    ("time_created", Required),
+//    ("time_updated", Required),
+//    ("time_compacting", Nullable),
+//    ("time_archived", Nullable),
+//    ("time_suspended", Nullable),
+//  ]
+//}
+    panic!("RT-STUB: v1_migration::next_session_columns not yet ported");
 }
 pub fn table_columns<T0, T1>(db: T0, table: T1) {
-let /* RT-TODO: let* bind */ rows =
-    query db [ "name" ]
-      ("FROM pragma_table_info(" + crate::sqlite_store::sql_text table + ")");
-  Ok (list_filter_map (match _arg { /* RT-TODO: function arms/close */ [ Some(name) ] => Some(name) | _ => None) rows)
-}}
+    // RT-STUB: v1_migration::table_columns body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ rows =
+//    query db [ "name" ]
+//      ("FROM pragma_table_info(" + crate::sqlite_store::sql_text table + ")");
+//  Ok (list_filter_map (match _arg { /* RT-TODO: function arms/close */ [ Some(name) ] => Some(name) | _ => None) rows)
+//}}
+    panic!("RT-STUB: v1_migration::table_columns not yet ported");
+}
 pub fn select_next_rows<T0, T1, T2>(db: T0, table: T1, definition: T2) {
-let /* RT-TODO: let* bind */ columns = table_columns db table;
-  let missing =
-    list_filter_map
-      (|(column, strategy)|         if strategy = Required && !(list_mem column columns) {
-          Some(column)
-        } else { None }
-      definition;
-  if missing != Vec::new() {
-    Err
-      (crate::sqlite_store::Sqlite_error
-         (printf_sprintf
-            "Incompatible opencode-next.db: %s is missing required \
-             columns: %S"
-            table (string_concat ", " missing)))
-  } else {
-    let projection =
-      list_map
-        (|(column, strategy)|           if list_mem column columns { "\"" + column + "\""
-          } else {
-            match strategy { /* RT-TODO: match arms/close */
-            Fallback(fallback) if list_mem fallback columns =>                 "\"" + fallback + "\" AS \"" + column + "\"",
-            _ => "NULL AS \"" + column + "\"")
-        definition;
-    query db
-      (list_map fst definition)
-      ("FROM \"" + table + "\""
-      + if table = "session" { " ORDER BY \"id\" DESC" } else { ""
-      /* projection is embedded via the column list below */)
-    |result|     /* The generic query helper selects the named columns; when the
-       source schema lacks some, select the projection instead. */
-    if list_for_all (|(column, _)| list_mem column columns) definition { result
-    } else {
-      let /* RT-TODO: let* bind */ lines =
-        crate::sqlite_store::exec Db
-          ("SELECT "
-          + string_concat ", "
-              (list_map crate::sqlite_store::encoded_column projection)
-          + " FROM \"" + table + "\""
-          + (if table = "session" { " ORDER BY \"id\" DESC" } else { "" }
-          + ";");
-      Ok
-        (list_filter_map
-           (|line|              if crate::sqlite_store::is_encoded_row line {
-               Some (crate::sqlite_store::decode_row line)
-             } else { None }
-           lines)
-}}}}}}
+    // RT-STUB: v1_migration::select_next_rows body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ columns = table_columns db table;
+//  let missing =
+//    list_filter_map
+//      (|(column, strategy)|         if strategy = Required && !(list_mem column columns) {
+//          Some(column)
+//        } else { None }
+//      definition;
+//  if missing != Vec::new() {
+//    Err
+//      (crate::sqlite_store::Sqlite_error
+//         (printf_sprintf
+//            "Incompatible opencode-next.db: %s is missing required \
+//             columns: %S"
+//            table (string_concat ", " missing)))
+//  } else {
+//    let projection =
+//      list_map
+//        (|(column, strategy)|           if list_mem column columns { "\"" + column + "\""
+//          } else {
+//            match strategy { /* RT-TODO: match arms/close */
+//            Fallback(fallback) if list_mem fallback columns =>                 "\"" + fallback + "\" AS \"" + column + "\"",
+//            _ => "NULL AS \"" + column + "\"")
+//        definition;
+//    query db
+//      (list_map fst definition)
+//      ("FROM \"" + table + "\""
+//      + if table = "session" { " ORDER BY \"id\" DESC" } else { ""
+//      /* projection is embedded via the column list below */)
+//    |result|     /* The generic query helper selects the named columns; when the
+//       source schema lacks some, select the projection instead. */
+//    if list_for_all (|(column, _)| list_mem column columns) definition { result
+//    } else {
+//      let /* RT-TODO: let* bind */ lines =
+//        crate::sqlite_store::exec Db
+//          ("SELECT "
+//          + string_concat ", "
+//              (list_map crate::sqlite_store::encoded_column projection)
+//          + " FROM \"" + table + "\""
+//          + (if table = "session" { " ORDER BY \"id\" DESC" } else { "" }
+//          + ";");
+//      Ok
+//        (list_filter_map
+//           (|line|              if crate::sqlite_store::is_encoded_row line {
+//               Some (crate::sqlite_store::decode_row line)
+//             } else { None }
+//           lines)
+//}}}}}}
+    panic!("RT-STUB: v1_migration::select_next_rows not yet ported");
+}
 pub fn is_next_database<T0>(db: T0) {
-let /* RT-TODO: let* bind */ project = table_exists db "project";
-  let /* RT-TODO: let* bind */ session = table_exists db "session";
-  let /* RT-TODO: let* bind */ message = table_exists db "session_message";
-  Ok (project && session && message)
+    // RT-STUB: v1_migration::is_next_database body not yet ported; original copy-phase body preserved below.
+//let /* RT-TODO: let* bind */ project = table_exists db "project";
+//  let /* RT-TODO: let* bind */ session = table_exists db "session";
+//  let /* RT-TODO: let* bind */ message = table_exists db "session_message";
+//  Ok (project && session && message)
+//}
+    panic!("RT-STUB: v1_migration::is_next_database not yet ported");
 }
 pub fn open_next<T0>(path: T0) {
-if !(sys_file_exists path) { Ok(None)
-  } else {
-    match crate::sqlite_store::open_store false path { /* RT-TODO: match arms/close */
-    Ok(db) => Ok (Some(db)),
-    Err _ as error => error
-}}}
+    // RT-STUB: v1_migration::open_next body not yet ported; original copy-phase body preserved below.
+//if !(sys_file_exists path) { Ok(None)
+//  } else {
+//    match crate::sqlite_store::open_store false path { /* RT-TODO: match arms/close */
+//    Ok(db) => Ok (Some(db)),
+//    Err _ as error => error
+//}}}
+    panic!("RT-STUB: v1_migration::open_next not yet ported");
+}
 pub fn count_next_sessions<T0>(options: T0) {
-match next_path options { /* RT-TODO: match arms/close */
-  None => Ok(0),
-  Some(path) => (
-      let /* RT-TODO: let* bind */ opened = open_next path;
-      match opened { /* RT-TODO: match arms/close */
-      None => Ok(0),
-      Some(source) =>           fun::protect
-            (|()| crate::sqlite_store::close source)
-            (|()|               let /* RT-TODO: let* bind */ compatible = is_next_database source;
-              if !compatible { Ok(0) } else { count source "FROM session") }
-}}}
+    // RT-STUB: v1_migration::count_next_sessions body not yet ported; original copy-phase body preserved below.
+//match next_path options { /* RT-TODO: match arms/close */
+//  None => Ok(0),
+//  Some(path) => (
+//      let /* RT-TODO: let* bind */ opened = open_next path;
+//      match opened { /* RT-TODO: match arms/close */
+//      None => Ok(0),
+//      Some(source) =>           fun::protect
+//            (|()| crate::sqlite_store::close source)
+//            (|()|               let /* RT-TODO: let* bind */ compatible = is_next_database source;
+//              if !compatible { Ok(0) } else { count source "FROM session") }
+//}}}
+    panic!("RT-STUB: v1_migration::count_next_sessions not yet ported");
+}
 pub fn sql_opt() {
-crate::sqlite_store::sql_text_opt
+    // RT-STUB: v1_migration::sql_opt body not yet ported; original copy-phase body preserved below.
+//crate::sqlite_store::sql_text_opt
+//}
+    panic!("RT-STUB: v1_migration::sql_opt not yet ported");
 }
 pub fn upsert_event_sequence<T0, T1, T2, T3>(db: T0, session_id: T1, seq: T2, only_raise: T3) /* RT-TODO: labelled/optional params */ {
-let set =
-    if only_raise {
-      printf_sprintf "seq = max(event_sequence.seq, %d), owner_id = NULL" seq
-    } else { printf_sprintf "seq = %d, owner_id = NULL" seq;
-  exec db
-    (printf_sprintf
-       "INSERT INTO event_sequence (aggregate_id, seq) VALUES (%s, %d) ON \
-        CONFLICT(aggregate_id) DO UPDATE SET %s;"
-       (crate::sqlite_store::sql_text session_id) seq set)
-}
-
+    // RT-STUB: v1_migration::upsert_event_sequence body not yet ported; original copy-phase body preserved below.
+//let set =
+//    if only_raise {
+//      printf_sprintf "seq = max(event_sequence.seq, %d), owner_id = NULL" seq
+//    } else { printf_sprintf "seq = %d, owner_id = NULL" seq;
+//  exec db
+//    (printf_sprintf
+//       "INSERT INTO event_sequence (aggregate_id, seq) VALUES (%s, %d) ON \
+//        CONFLICT(aggregate_id) DO UPDATE SET %s;"
+//       (crate::sqlite_store::sql_text session_id) seq set)
+//}
+//
+//}
+    panic!("RT-STUB: v1_migration::upsert_event_sequence not yet ported");
 }

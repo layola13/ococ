@@ -1,225 +1,24 @@
-// Ported from lib/sqlite_store.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
-// RT-TODO: rt_* helpers are copy-phase stdlib shims (OCaml semantics);
-// compile phase replaces with std equivalents / inlines them.
-pub type RtTodo = String;
-pub fn rt_ignore<T>(_x: T) {}
-pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
-pub fn rt_string_of_int(v: i64) -> String { v.to_string() }
-pub fn rt_int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
-pub fn rt_int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
-pub fn rt_float_of_string(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("float_of_string")) }
-pub fn rt_float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
-pub fn rt_int_of_float(v: f64) -> i64 { v as i64 }
-pub fn rt_float_of_int(v: i64) -> f64 { v as f64 }
-pub fn rt_string_of_float(v: f64) -> String { v.to_string() }
-pub fn rt_string_of_bool(v: bool) -> String { v.to_string() }
-pub fn rt_bool_of_string_opt(s: &str) -> Option<bool> { s.parse().ok() }
-pub fn rt_buffer_create(_n: i64) -> String { String::new() }
-pub fn rt_buffer_contents(b: &str) -> String { b.to_string() }
-pub fn rt_buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
-pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
-pub fn rt_buffer_add_substring(b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
-pub fn rt_buffer_length(b: &str) -> i64 { b.len() as i64 }
-pub fn rt_buffer_clear(b: &mut String) { b.clear(); }
-pub fn rt_buffer_from(s: &str) -> String { s.to_string() }
-pub fn rt_string_length(s: &str) -> i64 { s.len() as i64 }
-pub fn rt_string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
-pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
-pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
-pub fn rt_string_iter<F: Fn(u8)>(f: F, s: &str) { for c in s.bytes() { f(c); } }
-pub fn rt_string_iteri<F: Fn(i64, u8)>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
-pub fn rt_string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
-pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
-pub fn rt_string_trim(s: &str) -> String { s.trim().to_string() }
-pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
-pub fn rt_string_contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
-pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
-pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
-pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
-pub fn rt_string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
-pub fn rt_string_uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
-pub fn rt_string_map<F: Fn(u8) -> u8>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
-pub fn rt_string_for_all<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
-pub fn rt_string_exists<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
-pub fn rt_string_get(s: &str, i: i64) -> u8 { s.as_bytes()[i as usize] }
-pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
-pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
-pub fn rt_char_code(c: u8) -> i64 { c as i64 }
-pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
-pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
-pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
-pub fn rt_list_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
-pub fn rt_list_filter_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
-pub fn rt_list_filter<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
-pub fn rt_list_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
-pub fn rt_list_iteri<A, F: Fn(i64, A)>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
-pub fn rt_list_fold_left<A, B, F: Fn(B, A) -> B>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
-pub fn rt_list_fold_right<A, B, F: Fn(A, B) -> B>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
-pub fn rt_list_rev_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
-pub fn rt_list_rev<A>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
-pub fn rt_list_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
-pub fn rt_list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
-pub fn rt_list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
-pub fn rt_list_assoc<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
-pub fn rt_list_mem<A: PartialEq>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
-pub fn rt_list_exists<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
-pub fn rt_list_for_all<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
-pub fn rt_list_for_all2<A, B, F: Fn(&A, &B) -> bool>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
-pub fn rt_list_find_opt<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
-pub fn rt_list_find_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
-pub fn rt_list_find<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
-pub fn rt_list_nth_opt<A: Clone>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
-pub fn rt_list_nth<A: Clone>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
-pub fn rt_list_mapi<A, B, F: Fn(i64, A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
-pub fn rt_list_concat_map<A, B, F: Fn(A) -> Vec<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
-pub fn rt_list_concat<A>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
-pub fn rt_list_sort<A, F: Fn(&A, &A) -> i64>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
-pub fn rt_list_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
-pub fn rt_list_partition<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
-pub fn rt_list_hd<A>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
-pub fn rt_list_tl<A>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
-pub fn rt_list_combine<A, B>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
-pub fn rt_list_split<A, B>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
-pub fn rt_array_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
-pub fn rt_array_make<A: Clone>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
-pub fn rt_array_copy<A: Clone>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
-pub fn rt_array_blit<A: Clone>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
-pub fn rt_array_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
-pub fn rt_array_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
-pub fn rt_array_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
-pub fn rt_array_to_list<A>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn rt_array_of_list<A>(xs: Vec<A>) -> Vec<A> { xs }
-pub fn rt_array_get<A: Clone>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
-pub fn rt_array_set<A>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
-pub fn rt_array_sort<A, F: Fn(&A, &A) -> i64>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
-pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
-pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
-pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
-pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
-pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String { String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).to_string() }
-pub fn rt_bytes_blit_string(s: &str, so: i64, b: &mut Vec<u8>, doff: i64, len: i64) { b[doff as usize..(doff + len) as usize].copy_from_slice(&s.as_bytes()[so as usize..(so + len) as usize]); }
-pub fn rt_bytes_unsafe_of_string(s: String) -> Vec<u8> { s.into_bytes() }
-pub fn rt_bytes_of_string(s: String) -> Vec<u8> { s.into_bytes() }
-pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to_string() }
-pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
-pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
-pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
-pub fn rt_option_value<A>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
-pub fn rt_option_map<A, B, F: Fn(A) -> B>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
-pub fn rt_option_bind<A, B, F: Fn(A) -> Option<B>>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
-pub fn rt_option_get<A>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
-pub fn rt_option_is_some<A>(x: &Option<A>) -> bool { x.is_some() }
-pub fn rt_option_is_none<A>(x: &Option<A>) -> bool { x.is_none() }
-pub fn rt_option_fold<A, B, F: Fn(B, A) -> B>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
-pub fn rt_option_to_list<A>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
-pub fn rt_result_map<A, B, E, F: Fn(A) -> B>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
-pub fn rt_result_bind<A, B, E, F: Fn(A) -> Result<B, E>>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
-pub fn rt_result_map_error<A, E, F2, F: Fn(E) -> F2>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
-pub fn rt_hashtbl_create<K: core::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
-pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
-pub fn rt_hashtbl_add<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
-pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
-pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
-pub fn rt_hashtbl_find<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
-pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq, V>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
-pub fn rt_hashtbl_fold<K: core::hash::Hash, V, A, F: Fn(&K, &V, A) -> A>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
-pub fn rt_hashtbl_iter<K: core::hash::Hash, V, F: Fn(&K, &V)>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
-pub fn rt_hashtbl_length<K: core::hash::Hash, V>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
-pub fn rt_hashtbl_clear<K: core::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
-pub fn rt_hashtbl_copy<K: core::hash::Hash + Clone, V: Clone>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
-pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
-pub fn rt_int64_of_string(s: &str) -> i64 { rt_int_of_string(s) }
-pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
-pub fn rt_int64_of_int(v: i64) -> i64 { v }
-pub fn rt_int64_to_int(v: i64) -> i64 { v }
-pub fn rt_int64_compare(a: i64, b: i64) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
-pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
-pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
-pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
-pub fn rt_filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().to_string() }
-pub fn rt_filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()) }
-pub fn rt_filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() }
-pub fn rt_sys_file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
-pub fn rt_sys_getenv_opt(k: &str) -> Option<String> { std::env::var(k).ok() }
-pub fn rt_sys_getenv(k: &str) -> String { std::env::var(k).unwrap_or_else(|_| panic!("Not_found")) }
-pub fn rt_sys_getcwd() -> String { std::env::current_dir().unwrap_or_default().to_string_lossy().to_string() }
-pub fn rt_sys_remove(p: &str) { let _ = std::fs::remove_file(p); }
-pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
-pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
-pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
-pub fn rt_lazy_force<A>(x: A) -> A { x } // RT-TODO: Lazy.t representation
-pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
-pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
-pub fn rt_fun_protect<A, F: FnOnce() -> A, G: FnOnce()>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
-pub fn rt_mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
-pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime") }
-pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime") }
-pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
-pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
-pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
-pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
-pub fn rt_thread_create<F: FnOnce() + Send + 'static>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
-pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
-pub fn rt_thread_yield() { std::thread::yield_now(); }
-pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
-pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } // RT-TODO: OCaml int thread id
-pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
-pub fn rt_ksprintf<A, F: Fn(String) -> A>(f: F, s: String) -> A { f(s) }
-// RT-STUB: no std equivalent wired in copy phase; loud panic, never fake success.
-macro_rules! rt_sys_set_signal { ($($t:tt)*) => { panic!("RT-STUB: Sys.set_signal") } }
-pub(crate) use rt_sys_set_signal; // RT-STUB: Sys.set_signal
-macro_rules! rt_sys_signal_ignore { ($($t:tt)*) => { panic!("RT-STUB: Sys.Signal_ignore") } }
-pub(crate) use rt_sys_signal_ignore; // RT-STUB: Sys.Signal_ignore
-macro_rules! rt_sys_sigpipe { ($($t:tt)*) => { panic!("RT-STUB: Sys.sigpipe") } }
-pub(crate) use rt_sys_sigpipe; // RT-STUB: Sys.sigpipe
-macro_rules! rt_unix_chmod { ($($t:tt)*) => { panic!("RT-STUB: Unix.chmod") } }
-pub(crate) use rt_unix_chmod; // RT-STUB: Unix.chmod
-macro_rules! rt_unix_close { ($($t:tt)*) => { panic!("RT-STUB: Unix.close") } }
-pub(crate) use rt_unix_close; // RT-STUB: Unix.close
-macro_rules! rt_unix_error_message { ($($t:tt)*) => { panic!("RT-STUB: Unix.error_message") } }
-pub(crate) use rt_unix_error_message; // RT-STUB: Unix.error_message
-macro_rules! rt_unix_gettimeofday { ($($t:tt)*) => { panic!("RT-STUB: Unix.gettimeofday") } }
-pub(crate) use rt_unix_gettimeofday; // RT-STUB: Unix.gettimeofday
-macro_rules! rt_unix_mkdir { ($($t:tt)*) => { panic!("RT-STUB: Unix.mkdir") } }
-pub(crate) use rt_unix_mkdir; // RT-STUB: Unix.mkdir
-macro_rules! rt_unix_openfile { ($($t:tt)*) => { panic!("RT-STUB: Unix.openfile") } }
-pub(crate) use rt_unix_openfile; // RT-STUB: Unix.openfile
-macro_rules! rt_unix_pipe { ($($t:tt)*) => { panic!("RT-STUB: Unix.pipe") } }
-pub(crate) use rt_unix_pipe; // RT-STUB: Unix.pipe
-macro_rules! rt_unix_read { ($($t:tt)*) => { panic!("RT-STUB: Unix.read") } }
-pub(crate) use rt_unix_read; // RT-STUB: Unix.read
-macro_rules! rt_unix_st_size { ($($t:tt)*) => { panic!("RT-STUB: Unix.st_size") } }
-pub(crate) use rt_unix_st_size; // RT-STUB: Unix.st_size
-macro_rules! rt_unix_stat { ($($t:tt)*) => { panic!("RT-STUB: Unix.stat") } }
-pub(crate) use rt_unix_stat; // RT-STUB: Unix.stat
-macro_rules! rt_unix_waitpid { ($($t:tt)*) => { panic!("RT-STUB: Unix.waitpid") } }
-pub(crate) use rt_unix_waitpid; // RT-STUB: Unix.waitpid
-macro_rules! rt_unix_write { ($($t:tt)*) => { panic!("RT-STUB: Unix.write") } }
-pub(crate) use rt_unix_write; // RT-STUB: Unix.write
 
-// SQLite persistence for session/message/credential, mirroring
-//   opencode's opencode.db (packages/core/src/database/database.ts,
-//   session/sql.ts, credential/sql.ts, database/schema.gen.ts).
-//
-//   Backend choice (see docs/SQLITE.md): the system [sqlite3] CLI as a
-//   long-lived child process, so no new OCaml dependency is introduced.
-//   The OCaml [sqlite3] bindings (5.4.2, MIT) need conf-sqlite3 build
-//   headers that are not present on this machine; this module keeps the
-//   same API shape a bindings backend would expose, so it can be swapped
-//   later without changing callers.
-//
-//   Table shapes are the original ones: the full schema.gen.ts
-//   schema (33 tables) with the original column order, defaults,
-//   foreign keys and index names. Assistant content lives in [session_part] rows and the
-//   message row keeps an empty [content] envelope, as in the original
-//   projector with part rows enabled; [session_message.data] omits
-//   [id] and [type], which are columns. 
+/* SQLite persistence for session/message/credential, mirroring
+   opencode's opencode.db (packages/core/src/database/database.ts,
+   session/sql.ts, credential/sql.ts, database/schema.gen.ts).
 
+   Backend choice (see docs/SQLITE.md): the system [sqlite3] CLI as a
+   long-lived child process, so no new OCaml dependency is introduced.
+   The OCaml [sqlite3] bindings (5.4.2, MIT) need conf-sqlite3 build
+   headers that are not present on this machine; this module keeps the
+   same API shape a bindings backend would expose, so it can be swapped
+   later without changing callers.
+
+   Table shapes are the original ones: the full schema.gen.ts
+   schema (33 tables) with the original column order, defaults,
+   foreign keys and index names. Assistant content lives in [session_part] rows and the
+   message row keeps an empty [content] envelope, as in the original
+   projector with part rows enabled; [session_message.data] omits
+   [id] and [type], which are columns. */
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Error {
     Sqlite_error(String),
     Not_found(String),
@@ -227,389 +26,958 @@ pub enum Error {
     Invalid(String),
 }
 
-pub fn error_to_string(__arg: RtTodo) { // RT-TODO: signature types for error_to_string
-    match __arg { /*function*/
-      Sqlite_error(message) => { message
-      } /*close-arm*/
-      Not_found(id) => { "not found: " + /*^*/ id
-      } /*close-arm*/
-      Decode_error(message) => { message
-      } /*close-arm*/
-      Invalid(message) => { message
-    } /*close-arm*/
-    } /*close-function*/
+pub fn error_to_string(mut error: Error) -> String {
+    match error {
+        Error::Sqlite_error(message) => message,
+        Error::Not_found(id) => format!("not found: {}", id),
+        Error::Decode_error(message) => message,
+        Error::Invalid(message) => message,
+    }
 }
 
-// RT-TODO: let* operator = Result bind; uses become ? in compile phase
-
-// Argument form for the sqlite3 CLI. Old sqlite3 releases (Debian 11
-//   3.34, Ubuntu 22.04 3.37) reject a [--] separator with "unknown
-//   option: -", so never pass one; a relative path whose first
-//   component starts with [-] gets a [./] prefix instead, which names
-//   the same file without looking like an option. Absolute paths and
-//   [:memory:] pass through unchanged. 
-pub fn cli_path(path: &str) { // RT-TODO: signature types for cli_path
-      if path == ":memory:" || path == "" || path.as_bytes()[(0) as usize] != b'-' { path
-      } else { "./" + /*^*/ path
-      } /*close-if*/
+/* Argument form for the sqlite3 CLI. Old sqlite3 releases (Debian 11
+   3.34, Ubuntu 22.04 3.37) reject a [--] separator with "unknown
+   option: -", so never pass one; a relative path whose first
+   component starts with [-] gets a [./] prefix instead, which names
+   the same file without looking like an option. Absolute paths and
+   [:memory:] pass through unchanged. */
+pub fn cli_path(mut path: String) -> String {
+    if path == ":memory:".to_string() || path == "".to_string() || !path.starts_with('-') {
+        path
+    } else {
+        format!("./{}", path)
+    }
 }
 
-// --- SQL literal encoding -------------------------------------------------
-//   Every caller string reaches SQLite as CAST(x'<hex>' AS TEXT), never
-//   interpolated raw, so quoting/injection is impossible by construction
-//   and arbitrary bytes (quotes, newlines, UTF-8) round-trip. Query
-//   results come back hex-encoded per column for the same reason. 
+/* --- SQL literal encoding -------------------------------------------------
+   Every caller string reaches SQLite as CAST(x'<hex>' AS TEXT), never
+   interpolated raw, so quoting/injection is impossible by construction
+   and arbitrary bytes (quotes, newlines, UTF-8) round-trip. Query
+   results come back hex-encoded per column for the same reason. */
 
-pub fn hex_encode(s: &str) { // RT-TODO: signature types for hex_encode
-      let buf = rt_buffer_create((rt_string_length(s) * 2));
-      rt_string_iter((|c| rt_buffer_add_string(buf, format!("{:02x}", rt_char_code(c)))), s);
-      rt_buffer_contents(buf)
-}
-
-pub fn hex_decode(s: &str) { // RT-TODO: signature types for hex_decode
-      let digit = |c|
-        match c /*record*/ {
-        b'0'..=b'9' => { rt_char_code(c) - rt_char_code(b'0')
-        } /*close-arm*/
-        b'a'..=b'f' => { rt_char_code(c) - rt_char_code(b'a') + 10
-        } /*close-arm*/
-        b'A'..=b'F' => { rt_char_code(c) - rt_char_code(b'A') + 10
-        } /*close-arm*/
-        _ => { panic!("bad hex")
-        } /*close-arm*/
-        } /*close-match*/
-    ;
-      if rt_string_length(s) % 2 != 0 { panic!("bad hex"); }
-      rt_string_init(rt_string_length(s) / 2, (|i|
-          rt_char_chr((digit(s.as_bytes()[(2 * i) as usize]) * 16) + digit(s.as_bytes()[((2 * i) + 1) as usize]))))
+pub fn hex_encode(mut s: String) -> String {
+    let mut out = String::new();
+    for byte in s.bytes() {
+        out.push_str(&format!("{:02x}", byte));
+    }
+    out
 }
 
-pub fn sql_text(s: &str) { // RT-TODO: signature types for sql_text
-     "CAST(x'" + /*^*/ hex_encode(s) + /*^*/ "' AS TEXT)"
-}
-pub fn sql_text_opt(__arg: RtTodo) { // RT-TODO: signature types for sql_text_opt
-    match __arg { None => { "NULL" }, Some(s) => { sql_text(s) } }
-}
-pub fn sql_int64(v: RtTodo) { // RT-TODO: signature types for sql_int64
-     rt_int64_to_string(v)
-}
-pub fn sql_int(v: RtTodo) { // RT-TODO: signature types for sql_int
-     rt_string_of_int(v)
-}
-pub fn sql_bool(v: RtTodo) { // RT-TODO: signature types for sql_bool
-     if v { "1" } else { "0"
-     } /*close-if*/
-}
-
-// One encoded result column: 'N' for NULL, 'V' ^ hex(text) otherwise.
-pub fn encoded_column(expr: RtTodo) { // RT-TODO: signature types for encoded_column
-      "(CASE WHEN (" + /*^*/ expr + /*^*/ ") IS NULL THEN 'N' ELSE 'V' || hex(CAST((" + /*^*/ expr
-      + /*^*/ ") AS TEXT)) END)"
-}
-
-pub fn select_encoded(columns: Vec<String>, rest: &str) { // RT-TODO: signature types for select_encoded
-      "SELECT "
-      + /*^*/ rt_string_concat(" || '|' || ", (rt_list_map(encoded_column, columns)))
-      + /*^*/ " " + /*^*/ rest + /*^*/ ";"
-}
-
-pub fn decode_row(line: RtTodo) { // RT-TODO: signature types for decode_row
-      rt_list_map((|field|
-             if field == "N" { None
-             } else if rt_string_length(field) > 0 && field.as_bytes()[(0) as usize] == b'V' {
-               Some(hex_decode(rt_string_sub(field, 1, (rt_string_length(field) - 1))))
-             } else { panic!("{}", ("bad encoded field: ".to_string() + field)) }
-      ), rt_string_split_on_char(b'|', line))
-}
-
-pub fn is_encoded_row(line: RtTodo) { // RT-TODO: signature types for is_encoded_row
-      fn fields(__arg: Vec<String>) -> bool {
-        match __arg {
-        [] => { true }
-        ["N", rest @ ..] => { fields(rest) }
-        [field, rest @ ..] => {
-            let hex = rt_string_sub(field, 1, (rt_string_length(field) - 1));
-            rt_string_length(field) > 0
-            && field.as_bytes()[(0) as usize] == b'V'
-            && rt_string_length(hex) % 2 == 0
-            && rt_string_for_all((|c|
-                       (c >= b'0' && c <= b'9')
-                       || (c >= b'a' && c <= b'f')
-                       || (c >= b'A' && c <= b'F')), hex)
-            && fields(rest)
+pub fn hex_decode(mut s: String) -> String {
+    fn digit(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            b'A'..=b'F' => c - b'A' + 10,
+            _ => panic!("bad hex"),
         }
-        }
-      }
-      line != "" && fields(rt_string_split_on_char(b'|', line))
+    }
+    if s.len() % 2 != 0 {
+        panic!("bad hex");
+    }
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = vec![];
+    let mut i = 0;
+    while i < bytes.len() {
+        out.push(digit(bytes[i]) * 16 + digit(bytes[i + 1]));
+        i += 2;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
-// --- child process --------------------------------------------------------
+pub fn sql_text(mut s: String) -> String {
+    format!("CAST(x'{}' AS TEXT)", hex_encode(s))
+}
 
-pub struct SqliteStore {
+pub fn sql_text_opt(mut value: Option<String>) -> String {
+    match value {
+        None => "NULL".to_string(),
+        Some(s) => sql_text(s),
+    }
+}
+
+pub fn sql_int64(mut v: i64) -> String {
+    v.to_string()
+}
+
+pub fn sql_int(mut v: i64) -> String {
+    v.to_string()
+}
+
+pub fn sql_bool(mut v: bool) -> String {
+    if v { "1".to_string() } else { "0".to_string() }
+}
+
+/* One encoded result column: 'N' for NULL, 'V' ^ hex(text) otherwise. */
+pub fn encoded_column(mut expr: String) -> String {
+    format!("(CASE WHEN ({}) IS NULL THEN 'N' ELSE 'V' || hex(CAST(({}) AS TEXT)) END)", expr, expr)
+}
+
+pub fn select_encoded(mut columns: Vec<String>, mut rest: String) -> String {
+    format!("SELECT {} {};",
+        columns.into_iter().map(|column| encoded_column(column)).collect::<Vec<_>>().join(" || '|' || "),
+        rest)
+}
+
+pub fn decode_row(mut line: String) -> Vec<Option<String>> {
+    line.split('|').map(|field| {
+        if field == "N" {
+            None
+        } else if field.len() > 0 && field.as_bytes()[0] == b'V' {
+            Some(hex_decode(field[1..].to_string()))
+        } else {
+            panic!("bad encoded field: {}", field)
+        }
+    }).collect::<Vec<_>>()
+}
+
+pub fn is_encoded_row(mut line: String) -> bool {
+    fn field_ok(field: &str) -> bool {
+        if field == "N" {
+            return true;
+        }
+        if field.len() == 0 || field.as_bytes()[0] != b'V' {
+            return false;
+        }
+        let hex = &field[1..];
+        hex.len() % 2 == 0 && hex.bytes().all(|c| c.is_ascii_hexdigit())
+    }
+    line != "".to_string() && line.split('|').all(|field| field_ok(field))
+}
+
+/* --- child process -------------------------------------------------------- */
+
+#[derive(Clone, Drop)]
+pub struct StoreInner {
     pub path: String,
     pub sqlite3: String,
     pub schema: bool,
-    pub pid: Option<i64>, /*mutable*/
-    pub stdin_fd: Option<std::os::unix::io::RawFd>, /*mutable*/
-    pub stdout_fd: Option<std::os::unix::io::RawFd>, /*mutable*/
-    pub counter: i64, /*mutable*/
-    pub media_blob: bool, /*mutable*/
-    pub blob_dir: Option<String>, /*mutable*/
-    pub in_transaction: bool, /*mutable*/
-    pub bootstrapped: bool, /*mutable*/
-    // One sqlite3 subprocess speaks a request/response protocol on
-//     its pipes; scheduler/heartbeat/watch threads share the store
-//     with handlers, so scripts serialize here. 
-    pub mutex: std::sync::Mutex<()>,
-    // Incremental save cache: session_id -> message_id ->
-//     (physical message, seq) as last written/loaded. Messages
-//     are immutable records, so physical identity means the row
-//     (data, parts, assets, blob refs) is already in the DB.
-//     Without this every settle persist deleted and reinserted
-//     the whole history, freezing the UI at final on long
-//     sessions (0.1.57). 
+    pub pid: Option<i64>,
+    pub stdin_fd: Option<i32>,
+    pub stdout_fd: Option<i32>,
+    pub counter: i64,
+    pub media_blob: bool,
+    pub blob_dir: Option<String>,
+    pub in_transaction: bool,
+    pub bootstrapped: bool,
+    /* Incremental save cache: session_id -> message_id ->
+       (physical message, seq) as last written/loaded. Messages
+       are immutable records, so physical identity means the row
+       (data, parts, assets, blob refs) is already in the DB.
+       Without this every settle persist deleted and reinserted
+       the whole history, freezing the UI at final on long
+       sessions (0.1.57). */
     pub saved_messages: std::collections::HashMap<String, std::collections::HashMap<String, (crate::message::Message, i64)>>,
-    // Fork copies not yet persisted: new message id -> (source
-//     session, source message). The original fork projection
-//     copies row.data raw; here the copy is a typed message, so
-//     its first save merges the source row under the encoding
-//     (merge_unknown) instead of dropping nested unknown fields.
-//     Entries are consumed by that save. 
+    /* Fork copies not yet persisted: new message id -> (source
+       session, source message). The original fork projection
+       copies row.data raw; here the copy is a typed message, so
+       its first save merges the source row under the encoding
+       (merge_unknown) instead of dropping nested unknown fields.
+       Entries are consumed by that save. */
     pub fork_sources: std::collections::HashMap<String, (String, String)>,
 }
 
-pub fn note_fork_copy(store: &mut SqliteStore, new_id: RtTodo, source_session_id: RtTodo, source_message_id: RtTodo) { // RT-TODO: signature types for note_fork_copy
-      rt_hashtbl_replace(store.fork_sources, new_id, (source_session_id, source_message_id))
+/* One sqlite3 subprocess speaks a request/response protocol on
+   its pipes; scheduler/heartbeat/watch threads share the store
+   with handlers, so scripts serialize here. */
+#[derive(Clone, Drop)]
+pub struct SqliteStore {
+    pub inner: std::sync::Arc<std::sync::Mutex<StoreInner>>,
 }
 
-// projector session delete: repl.releaseSession per deleted
-//   session (parent and descendants). The cli registers the warm
-//   side (forget + host cache drop); persisted repl rows are
-//   deleted in remove_session below. 
-pub static repl_release_hook: Box<Box<dyn Fn(String) -> ()>> = Box::new(|_| ()); // RT-TODO: lazy static init
+pub type T = SqliteStore;
 
-pub fn close_fds(store: &mut SqliteStore) { // RT-TODO: signature types for close_fds
-      (match store.stdin_fd {
-       Some(fd) => { match rt_try(|| { rt_unix_close(fd) }) { _ => { () } } }
-       None => { () }
-      });
-      (match store.stdout_fd {
-       Some(fd) => { match rt_try(|| { rt_unix_close(fd) }) { _ => { () } } }
-       None => { () }
-      });
-      store.stdin_fd = None;
-      store.stdout_fd = None
+pub fn note_fork_copy(mut store: SqliteStore, mut new_id: String, mut source_session_id: String, mut source_message_id: String) {
+    store.inner.lock().fork_sources.insert(new_id, (source_session_id, source_message_id));
 }
 
-pub fn reap(store: &mut SqliteStore) { // RT-TODO: signature types for reap
-      match store.pid {
-      None => { () }
-      Some(pid) => {
-          store.pid = None;
-          match rt_try(|| { rt_ignore(rt_unix_waitpid(Vec::new(), pid)) }) { _ => { () } }
-      }
-      }
+/* projector session delete: repl.releaseSession per deleted
+   session (parent and descendants). The cli registers the warm
+   side (forget + host cache drop); persisted repl rows are
+   deleted in remove_session below. */
+pub type ReplReleaseHook = std::sync::Arc<dyn Fn(String) + Send + Sync + Drop>;
+
+pub fn repl_release_hook() -> &'static std::sync::Mutex<Option<ReplReleaseHook>> {
+    static HOOK: std::sync::OnceLock<std::sync::Mutex<Option<ReplReleaseHook>>> = std::sync::OnceLock::new();
+    HOOK.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-pub fn mark_dead(store: &mut SqliteStore) { // RT-TODO: signature types for mark_dead
-      close_fds(store);
-      reap(store);
-      // A dead connection rolls any open transaction back.
-      store.in_transaction = false
+pub fn set_repl_release_hook(mut hook: ReplReleaseHook) {
+    *repl_release_hook().lock() = Some(hook);
 }
 
-pub fn spawn(store: &mut SqliteStore) { // RT-TODO: signature types for spawn
-      let (in_read, in_write) = rt_unix_pipe(true, ());
-      let (out_read, out_write) = rt_unix_pipe(true, ());
-      // Windows: CreateProcess failure raises here instead of the
-      // child exiting 127; surface it on the output pipe so the
-      // first script reports it exactly like the Unix child did.
-      let pid =
-        match rt_try(|| {
-          crate::platform::process::spawn(/*prog*/ store.sqlite3,
-            /*argv*/ vec![
-                store.sqlite3, "-batch", "-noheader", "-list",
-                cli_path(store.path),
-              ],
-            /*stdin*/ in_read, /*stdout*/ out_write, /*stderr*/ out_write,
-            /*exec_fail_message*/ (|exn|
-              format!("sqlite3: cannot execute {}: {}", store.sqlite3,
-                match exn {
-                 crate::unix::Unix::Unix_error(error, _, _) => { rt_unix_error_message(error) }
-                 _ => { crate::printexc::to_string(exn) }
-                })),
-            ())
-        }) {
-        crate::unix::Unix::Unix_error(error, _, _) => {
-          let message =
-            format!("sqlite3: cannot execute {}: {}
-", store.sqlite3,
-              rt_unix_error_message(error));
-          (match rt_try(|| {
-             rt_ignore(rt_unix_write(out_write, rt_bytes_unsafe_of_string(message), 0,
-                  rt_string_length(message)))
-           }) {
-           _ => { () }
-          });
-          -1
-        }
-        };
-      rt_unix_close(in_read);
-      rt_unix_close(out_write);
-      crate::platform::process::set_nonblock(in_write);
-      crate::platform::process::set_nonblock(out_read);
-      store.pid = (if pid > 0 { Some(pid) } else { None });
-      store.stdin_fd = Some(in_write);
-      store.stdout_fd = Some(out_read)
+pub fn run_repl_release_hook(mut session_id: String) {
+    let hook = repl_release_hook().lock().clone();
+    if let Some(hook) = hook {
+        hook(session_id);
+    }
 }
 
-// Send one script and collect output lines up to a unique sentinel row.
-//   [.bail on] makes the CLI exit on the first SQL error; EOF before the
-//   sentinel is therefore the error signal, with the CLI's stderr text
-//   (merged into stdout) as the message. A file-backed store respawns
-//   lazily on the next operation; [:memory:] cannot, its data is gone. 
-pub fn run_script_locked(store: &mut SqliteStore, script: &str) { // RT-TODO: signature types for run_script_locked
-      match (store.stdin_fd, store.stdout_fd) {
-      (Some(stdin_fd), Some(stdout_fd)) => {
-          store.counter = store.counter + 1;
-          let sentinel =
-            format!("__lion_sqlite_done_{}__", store.counter);
-          let payload =
-            script.to_string() + "\nSELECT " + &encoded_column(sql_text(sentinel)) + ";\n";
-          let deadline = rt_unix_gettimeofday(()) + 30.;
-          let written = Box::new(0);
-          // Windows pipes cannot select/nonblock: write the payload
-          // from a thread (blocking) and only poll the read side
-          // through Platform.Process.select.
-          if crate::platform::is_windows {
-            *written = rt_string_length(payload);
-            rt_ignore(rt_thread_create((|()|
-                   match rt_try(|| {
-                     fn write_all(pos: i64) {
-                       if pos < rt_string_length(payload) {
-                         write_all(pos
-                           + rt_unix_write(stdin_fd,
-                               rt_bytes_unsafe_of_string(payload),
-                               pos,
-                               (rt_string_length(payload) - pos)))
-                       }
-                     }
-                     write_all(0)
-                   }) {
-                   _ => { () }
-                   }), ()));
-          }
-          // Partial-line chunks, newest first. A row can be MBs of
-          // JSON on one line; re-splitting the whole pending buffer
-          // per 8K chunk made pump quadratic in the row size (pure
-          // CPU, seconds on a large session row). Chunks without a
-          // newline are only consed; the join+split happens once,
-          // when a newline actually arrives.
-          let pending = Box::new(Vec::new());
-          fn pending_text() -> String { rt_string_concat("", rt_list_rev((*pending))) }
-          let lines = Box::new(Vec::new());
-          let chunk = rt_bytes_create(8192);
-          fn pump() {
-            let remaining = deadline - rt_unix_gettimeofday(());
-            if remaining <= 0. {
-              (match store.pid {
-               Some(pid) => { match rt_try(|| { crate::platform::process::kill(pid, crate::platform::process::Kill) }) { _ => { () } } }
-               None => { () }
-              });
-              mark_dead(store);
-              Err(Sqlite_error("sqlite3 timed out".to_string()))
-            } else {
-              let want_write = (*written) < rt_string_length(payload);
-              let (readable, writable, _) =
-                match rt_try(|| {
-                  crate::platform::process::select(vec![ stdout_fd ],
-                    (if want_write { vec![ stdin_fd ] } else { Vec::new() }),
-                    Vec::new(), remaining)
-                }) {
-                crate::unix::Unix::Unix_error(crate::unix::Unix::EINTR, _, _) => { (Vec::new(), Vec::new(), Vec::new()) }
-                };
-              if writable != Vec::new() {
-                 match rt_try(|| {
-                   let n =
-                     rt_unix_write(stdin_fd,
-                       rt_bytes_unsafe_of_string(payload),
-                       (*written),
-                       (rt_string_length(payload) - (*written)));
-                   *written = (*written) + n
-                 }) {
-                 crate::unix::Unix::Unix_error(crate::unix::Unix::EAGAIN, _, _) => { () }
-                 crate::unix::Unix::Unix_error(_) => { *written = rt_string_length(payload) }
-                 }
-              }
-              if readable == Vec::new() { pump()
-              } else {
-                match
-                  match rt_try(|| { rt_unix_read(stdout_fd, chunk, 0, (rt_bytes_length(chunk))) }) {
-                  crate::unix::Unix::Unix_error(crate::unix::Unix::EAGAIN, _, _) => { -1 }
-                  }
-                {
-                -1 => { pump() }
-                0 => {
-                    // EOF: CLI exited (SQL error under .bail, or crash).
-                    let rest = pending_text();
-                    if rest != "" { *lines = { let mut __v = vec![rest]; __v.extend((*lines).clone()); __v }; }
-                    mark_dead(store);
-                    let output =
-                      rt_string_concat("\n",
-                        rt_list_filter((|line| line != ""),
-                          rt_list_rev((*lines))));
-                    Err(Sqlite_error(if output == "" { "sqlite3 exited unexpectedly".to_string()
-                          } else { output }))
-                }
-                n => {
-                    let piece = rt_bytes_sub_string(chunk, 0, n);
-                    if !(rt_string_contains(piece, b'\n')) {
-                      *pending = { let mut __v = vec![piece]; __v.extend((*pending).clone()); __v };
-                      pump()
-                    } else {
-                    let text = pending_text() + &piece;
-                    let parts = rt_string_split_on_char(b'\n', text);
-                    let (complete, tail) =
-                      match rt_list_rev(parts) {
-                      [last, rev_rest @ ..] => { (rt_list_rev(rev_rest), last) }
-                      [] => { (Vec::new(), "".to_string()) }
-                      };
-                    *pending = (if tail == "" { Vec::new() } else { vec![ tail ] });
-                    fn scan(__arg: Vec<String>) {
-                      match __arg {
-                      [] => { pump() }
-                      [line, rest @ ..] => {
-                          if
-                            is_encoded_row(line)
-                            && decode_row(line) == vec![ Some(sentinel) ]
-                          { Ok(rt_list_rev((*lines)))
-                          } else {
-                            *lines = { let mut __v = vec![line]; __v.extend((*lines).clone()); __v };
-                            scan(rest)
-                          }
-                      }
-                      }
-                    }
-                    scan(complete)
-                    }
-                }
-                }
-              }
+/* Unix fd helpers via C shim (rt/C-SHIM.md); loud until it lands. */
+pub fn unix_close(mut _fd: i32) {
+    panic!("RT-STUB: Unix.close, C shim not landed (rt/C-SHIM.md)")
+}
+
+pub fn unix_pipe() -> (i32, i32) {
+    panic!("RT-STUB: Unix.pipe, C shim not landed (rt/C-SHIM.md)")
+}
+
+pub fn unix_waitpid(mut _pid: i64) {
+    panic!("RT-STUB: Unix.waitpid, C shim not landed (rt/C-SHIM.md)")
+}
+
+pub fn unix_write(mut _fd: i32, mut _data: String, mut _pos: i64, mut _len: i64) -> i64 {
+    panic!("RT-STUB: Unix.write, C shim not landed (rt/C-SHIM.md)")
+}
+
+pub fn unix_read(mut _fd: i32, mut _len: i64) -> (i64, String) {
+    panic!("RT-STUB: Unix.read, C shim not landed (rt/C-SHIM.md)")
+}
+
+pub fn unix_gettimeofday() -> f64 {
+    panic!("RT-STUB: Unix.gettimeofday, C shim not landed (rt/C-SHIM.md)")
+}
+
+pub fn close_fds(mut inner: &mut StoreInner) {
+    if let Some(fd) = inner.stdin_fd {
+        unix_close(fd);
+    }
+    if let Some(fd) = inner.stdout_fd {
+        unix_close(fd);
+    }
+    inner.stdin_fd = None;
+    inner.stdout_fd = None;
+}
+
+pub fn reap(mut inner: &mut StoreInner) {
+    if let Some(pid) = inner.pid {
+        inner.pid = None;
+        unix_waitpid(pid);
+    }
+}
+
+pub fn mark_dead_locked(mut inner: &mut StoreInner) {
+    close_fds(inner);
+    reap(inner);
+    /* A dead connection rolls any open transaction back. */
+    inner.in_transaction = false;
+}
+
+pub fn mark_dead(mut store: SqliteStore) {
+    mark_dead_locked(&mut store.inner.lock());
+}
+
+pub fn spawn_locked(mut inner: &mut StoreInner) {
+    let (in_read, in_write) = unix_pipe();
+    let (out_read, out_write) = unix_pipe();
+    /* Windows: CreateProcess failure raises here instead of the
+       child exiting 127; surface it on the output pipe so the
+       first script reports it exactly like the Unix child did. */
+    let sqlite3 = inner.sqlite3.clone();
+    let options = crate::platform::process::SpawnOptions {
+        env: None,
+        cwd: None,
+        cwd_optional: false,
+        setsid: false,
+        search_path: true,
+        exec_fail_message: Some(Box::new(move |error: &str| {
+            format!("sqlite3: cannot execute {}: {}", sqlite3, error)
+        })),
+    };
+    let argv = vec![inner.sqlite3.clone(), "-batch".to_string(), "-noheader".to_string(), "-list".to_string(), cli_path(inner.path.clone())];
+    let pid = crate::platform::process::spawn(&options, &inner.sqlite3.clone(), &argv, in_read, out_write, out_write);
+    unix_close(in_read);
+    unix_close(out_write);
+    crate::platform::process::set_nonblock(in_write);
+    crate::platform::process::set_nonblock(out_read);
+    inner.pid = if pid > 0 { Some(pid) } else { None };
+    inner.stdin_fd = Some(in_write);
+    inner.stdout_fd = Some(out_read);
+}
+
+pub fn spawn(mut store: SqliteStore) {
+    spawn_locked(&mut store.inner.lock());
+}
+
+/* Send one script and collect output lines up to a unique sentinel row.
+   [.bail on] makes the CLI exit on the first SQL error; EOF before the
+   sentinel is therefore the error signal, with the CLI's stderr text
+   (merged into stdout) as the message. A file-backed store respawns
+   lazily on the next operation; [:memory:] cannot, its data is gone. */
+pub fn run_script_locked(mut inner: &mut StoreInner, mut script: String) -> Result<Vec<String>, Error> {
+    let (stdin_fd, stdout_fd) = match (inner.stdin_fd, inner.stdout_fd) {
+        (Some(stdin_fd), Some(stdout_fd)) => (stdin_fd, stdout_fd),
+        _ => return Err(Error::Sqlite_error("sqlite3 connection is closed".to_string())),
+    };
+    inner.counter += 1;
+    let sentinel = format!("__lion_sqlite_done_{}__", inner.counter);
+    let payload = format!("{}\nSELECT {};\n", script, encoded_column(sql_text(sentinel.clone())));
+    let deadline = unix_gettimeofday() + 30.0;
+    let mut written = 0i64;
+    /* Windows pipes cannot select/nonblock: write the payload
+       from a thread (blocking) and only poll the read side
+       through Platform.Process.select. */
+    if crate::platform::is_windows() {
+        written = payload.len() as i64;
+        let payload2 = payload.clone();
+        std::thread::spawn(move || {
+            let mut pos = 0i64;
+            while pos < payload2.len() as i64 {
+                pos += unix_write(stdin_fd, payload2.clone(), pos, payload2.len() as i64 - pos);
             }
-          }
-          pump()
-      }
-      _ => { Err(Sqlite_error("sqlite3 connection is closed".to_string())) }
-      }
+        });
+    }
+    /* Partial-line chunks, newest first. A row can be MBs of
+       JSON on one line; re-splitting the whole pending buffer
+       per 8K chunk made pump quadratic in the row size (pure
+       CPU, seconds on a large session row). Chunks without a
+       newline are only consed; the join+split happens once,
+       when a newline actually arrives. */
+    let mut pending: Vec<String> = vec![];
+    let mut lines: Vec<String> = vec![];
+    loop {
+        let remaining = deadline - unix_gettimeofday();
+        if remaining <= 0.0 {
+            if let Some(pid) = inner.pid {
+                crate::platform::process::kill(pid, crate::platform::process::Signal::Kill);
+            }
+            mark_dead_locked(inner);
+            return Err(Error::Sqlite_error("sqlite3 timed out".to_string()));
+        }
+        let want_write = written < payload.len() as i64;
+        let writers: Vec<i32> = if want_write { vec![stdin_fd] } else { vec![] };
+        let (readable, writable, _) = crate::platform::process::select(
+            &[stdout_fd],
+            &writers,
+            &[],
+            remaining,
+        );
+        if !writable.is_empty() {
+            let n = unix_write(stdin_fd, payload.clone(), written, payload.len() as i64 - written);
+            written += n;
+        }
+        if readable.is_empty() {
+            continue;
+        }
+        let (n, piece) = unix_read(stdout_fd, 8192);
+        if n < 0 {
+            continue;
+        }
+        if n == 0 {
+            /* EOF: CLI exited (SQL error under .bail, or crash). */
+            let rest: String = pending.iter().rev().cloned().collect::<Vec<_>>().join("");
+            if rest != "".to_string() {
+                lines.push(rest);
+            }
+            mark_dead_locked(inner);
+            let output = lines.into_iter().filter(|line| *line != "".to_string()).collect::<Vec<_>>().join("\n");
+            return Err(Error::Sqlite_error(if output == "".to_string() {
+                "sqlite3 exited unexpectedly".to_string()
+            } else {
+                output
+            }));
+        }
+        if !piece.contains('\n') {
+            pending.push(piece);
+            continue;
+        }
+        let text = format!("{}{}", pending.iter().rev().cloned().collect::<Vec<_>>().join(""), piece);
+        let mut parts: Vec<String> = text.split('\n').map(|s| s.to_string()).collect::<Vec<_>>();
+        let tail = parts.pop().unwrap_or("".to_string());
+        pending = if tail == "".to_string() { vec![] } else { vec![tail] };
+        for line in parts {
+            if is_encoded_row(line.clone()) && decode_row(line.clone()) == vec![Some(sentinel.clone())] {
+                return Ok(lines);
+            }
+            lines.push(line);
+        }
+    }
 }
 
-// Full current schema, database/schema.gen.ts verbatim (33 tables
-//   + indexes), with IF NOT EXISTS so opening an existing database
-//   only fills what is missing. 
-pub fn run_script(store: &mut SqliteStore, script: &str) { // RT-TODO: signature types for run_script
-      rt_mutex_lock(store.mutex);
-      rt_fun_protect(/*finally*/ (|()| rt_mutex_unlock(store.mutex)),
-        (|()| run_script_locked(store, script)))
+/* Full current schema, database/schema.gen.ts verbatim (33 tables
+   + indexes), with IF NOT EXISTS so opening an existing database
+   only fills what is missing. */
+pub fn run_script(mut store: SqliteStore, mut script: String) -> Result<Vec<String>, Error> {
+    run_script_locked(&mut store.inner.lock(), script)
 }
 
-pub static full_tables: &[&str] = &[ "account_state", "account", "control_account", "artifact", "automation", "blob_v2", "codemode_repl_blob_ref", "codemode_repl_blob", "codemode_repl_session", "credential", "env_secret", "event_sequence", "event", "job", "kv", "machine", "permission", "project_directory", "project", "blob_ref_v2", "instruction_blob", "instruction_entry", "instruction_state", "blob_ref", "blob", "session_asset", "session_inbox", "session_message", "session_part", "session_v2", "space", "workspace", "worktree" ]; // RT-TODO: lazy static init
+pub fn full_tables() -> Vec<String> {
+    vec!["account_state", "account", "control_account", "artifact", "automation", "blob_v2", "codemode_repl_blob_ref", "codemode_repl_blob", "codemode_repl_session", "credential", "env_secret", "event_sequence", "event", "job", "kv", "machine", "permission", "project_directory", "project", "blob_ref_v2", "instruction_blob", "instruction_entry", "instruction_state", "blob_ref", "blob", "session_asset", "session_inbox", "session_message", "session_part", "session_v2", "space", "workspace", "worktree"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
+}
+
+pub const schema_sql: &str = r#"
+CREATE TABLE IF NOT EXISTS `account_state` (
+          `id` integer PRIMARY KEY,
+          `active_account_id` text,
+          `active_org_id` text,
+          CONSTRAINT `fk_account_state_active_account_id_account_id_fk` FOREIGN KEY (`active_account_id`) REFERENCES `account`(`id`) ON DELETE SET NULL
+        );
+CREATE TABLE IF NOT EXISTS `account` (
+          `id` text PRIMARY KEY,
+          `email` text NOT NULL,
+          `url` text NOT NULL,
+          `access_token` text NOT NULL,
+          `refresh_token` text NOT NULL,
+          `token_expiry` integer,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `control_account` (
+          `email` text NOT NULL,
+          `url` text NOT NULL,
+          `access_token` text NOT NULL,
+          `refresh_token` text NOT NULL,
+          `token_expiry` integer,
+          `active` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `control_account_pk` PRIMARY KEY(`email`, `url`)
+        );
+CREATE TABLE IF NOT EXISTS `artifact` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `session_id` text,
+          `directory` text NOT NULL,
+          `provider` text NOT NULL,
+          `title` text NOT NULL,
+          `entry` text NOT NULL,
+          `url` text NOT NULL,
+          `visibility` text,
+          `destination` text,
+          `manifest` text DEFAULT '{"spa":false,"bindings":[],"crons":[]}' NOT NULL,
+          `receipt` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `automation` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `session_id` text,
+          `directory` text NOT NULL,
+          `name` text NOT NULL,
+          `trigger` text NOT NULL,
+          `tz` text NOT NULL,
+          `action` text NOT NULL,
+          `status` text DEFAULT 'active' NOT NULL,
+          `next_due_at` integer,
+          `expires_at` integer,
+          `run_count` integer DEFAULT 0 NOT NULL,
+          `failures` integer DEFAULT 0 NOT NULL,
+          `last_run_at` integer,
+          `last_message_id` text,
+          `last_outcome` text,
+          `last_output` text,
+          `timeout` text,
+          `retry_at` integer,
+          `state` text,
+          `event_position` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `blob_v2` (
+          `id` text PRIMARY KEY,
+          `session_id` text,
+          `hash` text NOT NULL,
+          `mime` text NOT NULL,
+          `bytes` integer NOT NULL,
+          `name` text,
+          `width` integer,
+          `height` integer,
+          `duration_ms` integer,
+          `metadata` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `codemode_repl_blob_ref` (
+          `session_id` text NOT NULL,
+          `hash` text NOT NULL,
+          CONSTRAINT `codemode_repl_blob_ref_pk` PRIMARY KEY(`session_id`, `hash`),
+          CONSTRAINT `fk_codemode_repl_blob_ref_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `codemode_repl_blob` (
+          `hash` text PRIMARY KEY,
+          `bytes` integer NOT NULL,
+          `data` blob NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `codemode_repl_session` (
+          `session_id` text PRIMARY KEY,
+          `visible_seq` integer NOT NULL,
+          `root_blob` blob NOT NULL,
+          `bytes` integer NOT NULL,
+          `metadata` text,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `fk_codemode_repl_session_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `credential` (
+          `id` text PRIMARY KEY,
+          `integration_id` text,
+          `label` text NOT NULL,
+          `value` text NOT NULL,
+          `connector_id` text,
+          `method_id` text,
+          `active` integer,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `env_secret` (
+          `id` text PRIMARY KEY,
+          `name` text NOT NULL,
+          `scope` text NOT NULL,
+          `scope_key` text NOT NULL,
+          `project_id` text,
+          `value` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `fk_env_secret_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `event_sequence` (
+          `aggregate_id` text PRIMARY KEY,
+          `seq` integer NOT NULL,
+          `owner_id` text
+        );
+CREATE TABLE IF NOT EXISTS `event` (
+          `id` text PRIMARY KEY,
+          `aggregate_id` text NOT NULL,
+          `seq` integer NOT NULL,
+          `created` integer DEFAULT 0 NOT NULL,
+          `type` text NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_event_aggregate_id_event_sequence_aggregate_id_fk` FOREIGN KEY (`aggregate_id`) REFERENCES `event_sequence`(`aggregate_id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `job` (
+          `notification_id` text PRIMARY KEY,
+          `id` text NOT NULL,
+          `session_id` text NOT NULL,
+          `child_session_id` text,
+          `kind` text NOT NULL,
+          `title` text,
+          `status` text NOT NULL,
+          `output` text,
+          `error` text,
+          `recovery` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `kv` (
+          `key` text PRIMARY KEY,
+          `value` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `machine` (
+          `id` text PRIMARY KEY,
+          `key` text,
+          `time_created` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `permission` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `action` text NOT NULL,
+          `resource` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `fk_permission_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `project_directory` (
+          `project_id` text NOT NULL,
+          `directory` text NOT NULL,
+          `type` text,
+          `strategy` text,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `project_directory_pk` PRIMARY KEY(`project_id`, `directory`),
+          CONSTRAINT `fk_project_directory_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `project` (
+          `id` text PRIMARY KEY,
+          `worktree` text NOT NULL,
+          `vcs` text,
+          `name` text,
+          `icon_url` text,
+          `icon_url_override` text,
+          `icon_color` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `time_initialized` integer,
+          `time_active` integer DEFAULT 0 NOT NULL,
+          `time_archived` integer,
+          `sandboxes` text NOT NULL,
+          `commands` text
+        );
+CREATE TABLE IF NOT EXISTS `blob_ref_v2` (
+          `session_id` text NOT NULL,
+          `message_id` text NOT NULL,
+          `blob_id` text NOT NULL,
+          `seq` integer NOT NULL,
+          CONSTRAINT `blob_ref_v2_pk` PRIMARY KEY(`session_id`, `message_id`, `blob_id`),
+          CONSTRAINT `fk_blob_ref_v2_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,
+          CONSTRAINT `fk_blob_ref_v2_blob_id_blob_v2_id_fk` FOREIGN KEY (`blob_id`) REFERENCES `blob_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `instruction_blob` (
+          `hash` text PRIMARY KEY,
+          `value` text
+        );
+CREATE TABLE IF NOT EXISTS `instruction_entry` (
+          `session_id` text NOT NULL,
+          `key` text NOT NULL,
+          `value` text,
+          `removed` integer DEFAULT false NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `instruction_entry_pk` PRIMARY KEY(`session_id`, `key`),
+          CONSTRAINT `fk_instruction_entry_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `instruction_state` (
+          `session_id` text PRIMARY KEY,
+          `epoch_start` integer NOT NULL,
+          `through_seq` integer NOT NULL,
+          `initial_values` text NOT NULL,
+          `current_values` text NOT NULL,
+          CONSTRAINT `fk_instruction_state_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `blob_ref` (
+          `session_id` text NOT NULL,
+          `message_id` text NOT NULL,
+          `hash` text NOT NULL,
+          `seq` integer NOT NULL,
+          CONSTRAINT `blob_ref_pk` PRIMARY KEY(`session_id`, `message_id`, `hash`),
+          CONSTRAINT `fk_blob_ref_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,
+          CONSTRAINT `fk_blob_ref_hash_blob_hash_fk` FOREIGN KEY (`hash`) REFERENCES `blob`(`hash`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `blob` (
+          `hash` text PRIMARY KEY,
+          `mime` text NOT NULL,
+          `bytes` integer NOT NULL,
+          `width` integer,
+          `height` integer,
+          `data` blob NOT NULL,
+          `time_created` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `session_asset` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `message_id` text NOT NULL,
+          `seq` integer NOT NULL,
+          `position` integer NOT NULL,
+          `call_id` text,
+          `source` text NOT NULL,
+          `type` text NOT NULL,
+          `mime` text NOT NULL,
+          `name` text,
+          `key` text NOT NULL,
+          `blob_id` text,
+          `path` text,
+          `environment_id` text,
+          `bytes` integer,
+          `width` integer,
+          `height` integer,
+          `duration_ms` integer,
+          `text` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `fk_session_asset_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,
+          CONSTRAINT `fk_session_asset_blob_id_blob_v2_id_fk` FOREIGN KEY (`blob_id`) REFERENCES `blob_v2`(`id`) ON DELETE SET NULL
+        );
+CREATE TABLE IF NOT EXISTS `session_inbox` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `type` text NOT NULL,
+          `payload` text NOT NULL,
+          `delivery` text NOT NULL,
+          `wake_on_restart` integer DEFAULT false NOT NULL,
+          `enqueued_seq` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `fk_session_inbox_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `session_message` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `type` text NOT NULL,
+          `seq` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_session_message_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `session_part` (
+          `message_id` text NOT NULL,
+          `session_id` text NOT NULL,
+          `ordinal` integer NOT NULL,
+          `type` text NOT NULL,
+          `call_id` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `session_part_pk` PRIMARY KEY(`message_id`, `ordinal`),
+          CONSTRAINT `fk_session_part_message_id_session_message_id_fk` FOREIGN KEY (`message_id`) REFERENCES `session_message`(`id`) ON DELETE CASCADE,
+          CONSTRAINT `fk_session_part_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `session_v2` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `workspace_id` text,
+          `parent_id` text,
+          `fork_session_id` text,
+          `fork_boundary` text,
+          `slug` text NOT NULL,
+          `directory` text NOT NULL,
+          `path` text,
+          `title` text,
+          `version` text NOT NULL,
+          `share_url` text,
+          `summary_additions` integer,
+          `summary_deletions` integer,
+          `summary_files` integer,
+          `summary_diffs` text,
+          `metadata` text,
+          `cost` real DEFAULT 0 NOT NULL,
+          `tokens_input` integer DEFAULT 0 NOT NULL,
+          `tokens_output` integer DEFAULT 0 NOT NULL,
+          `tokens_reasoning` integer DEFAULT 0 NOT NULL,
+          `tokens_cache_read` integer DEFAULT 0 NOT NULL,
+          `tokens_cache_write` integer DEFAULT 0 NOT NULL,
+          `revert` text,
+          `permission` text,
+          `agent` text,
+          `model` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `time_busy` integer,
+          `time_idle` integer,
+          `time_viewed` integer,
+          `idle_outcome` text,
+          `time_compacting` integer,
+          `time_archived` integer,
+          `time_suspended` integer,
+          `resume_attempts` integer DEFAULT 0 NOT NULL,
+          CONSTRAINT `fk_session_v2_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+CREATE TABLE IF NOT EXISTS `space` (
+          `space` text NOT NULL,
+          `key` text NOT NULL,
+          `value` text,
+          `revision` integer NOT NULL,
+          CONSTRAINT `space_pk` PRIMARY KEY(`space`, `key`)
+        );
+CREATE TABLE IF NOT EXISTS `workspace` (
+          `id` text PRIMARY KEY,
+          `provider` text NOT NULL,
+          `binding` text,
+          `created_at` integer NOT NULL,
+          `last_used_at` integer NOT NULL
+        );
+CREATE TABLE IF NOT EXISTS `worktree` (
+          `project_id` text NOT NULL,
+          `directory` text NOT NULL,
+          `strategy` text,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `worktree_pk` PRIMARY KEY(`project_id`, `directory`),
+          CONSTRAINT `fk_worktree_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+CREATE INDEX IF NOT EXISTS `artifact_project_idx` ON `artifact` (`project_id`,`time_updated`);
+CREATE INDEX IF NOT EXISTS `artifact_session_idx` ON `artifact` (`session_id`);
+CREATE INDEX IF NOT EXISTS `automation_project_idx` ON `automation` (`project_id`);
+CREATE INDEX IF NOT EXISTS `automation_session_idx` ON `automation` (`session_id`);
+CREATE INDEX IF NOT EXISTS `automation_active_idx` ON `automation` (`next_due_at`) WHERE "automation"."status" = 'active';
+CREATE INDEX IF NOT EXISTS `blob_v2_hash_idx` ON `blob_v2` (`hash`);
+CREATE INDEX IF NOT EXISTS `blob_v2_session_hash_idx` ON `blob_v2` (`session_id`,`hash`);
+CREATE INDEX IF NOT EXISTS `blob_v2_session_idx` ON `blob_v2` (`session_id`,`time_created`) WHERE "blob_v2"."session_id" is not null;
+CREATE INDEX IF NOT EXISTS `codemode_repl_blob_ref_hash_idx` ON `codemode_repl_blob_ref` (`hash`);
+CREATE UNIQUE INDEX IF NOT EXISTS `env_secret_scope_key_name_idx` ON `env_secret` (`scope_key`,`name`);
+CREATE UNIQUE INDEX IF NOT EXISTS `event_aggregate_seq_idx` ON `event` (`aggregate_id`,`seq`);
+CREATE INDEX IF NOT EXISTS `event_aggregate_type_seq_idx` ON `event` (`aggregate_id`,`type`,`seq`);
+CREATE INDEX IF NOT EXISTS `job_session_idx` ON `job` (`session_id`);
+CREATE INDEX IF NOT EXISTS `job_child_session_idx` ON `job` (`child_session_id`);
+CREATE INDEX IF NOT EXISTS `job_id_idx` ON `job` (`id`);
+CREATE UNIQUE INDEX IF NOT EXISTS `machine_key_idx` ON `machine` (`key`);
+CREATE UNIQUE INDEX IF NOT EXISTS `permission_project_action_resource_idx` ON `permission` (`project_id`,`action`,`resource`);
+CREATE INDEX IF NOT EXISTS `blob_ref_v2_blob_idx` ON `blob_ref_v2` (`blob_id`);
+CREATE INDEX IF NOT EXISTS `blob_ref_v2_session_seq_idx` ON `blob_ref_v2` (`session_id`,`seq`);
+CREATE INDEX IF NOT EXISTS `blob_ref_hash_idx` ON `blob_ref` (`hash`);
+CREATE INDEX IF NOT EXISTS `blob_ref_session_seq_idx` ON `blob_ref` (`session_id`,`seq`);
+CREATE INDEX IF NOT EXISTS `session_asset_session_seq_idx` ON `session_asset` (`session_id`,`seq`,`position`);
+CREATE INDEX IF NOT EXISTS `session_asset_session_key_idx` ON `session_asset` (`session_id`,`key`);
+CREATE INDEX IF NOT EXISTS `session_asset_blob_idx` ON `session_asset` (`blob_id`);
+CREATE INDEX IF NOT EXISTS `session_inbox_session_delivery_seq_idx` ON `session_inbox` (`session_id`,`delivery`,`enqueued_seq`);
+CREATE UNIQUE INDEX IF NOT EXISTS `session_inbox_session_enqueued_seq_idx` ON `session_inbox` (`session_id`,`enqueued_seq`);
+CREATE UNIQUE INDEX IF NOT EXISTS `session_message_session_seq_idx` ON `session_message` (`session_id`,`seq`);
+CREATE INDEX IF NOT EXISTS `session_message_session_type_seq_idx` ON `session_message` (`session_id`,`type`,`seq`);
+CREATE INDEX IF NOT EXISTS `session_message_session_time_created_id_idx` ON `session_message` (`session_id`,`time_created`,`id`);
+CREATE INDEX IF NOT EXISTS `session_message_time_created_idx` ON `session_message` (`time_created`);
+CREATE INDEX IF NOT EXISTS `session_part_session_message_idx` ON `session_part` (`session_id`,`message_id`,`ordinal`);
+CREATE INDEX IF NOT EXISTS `session_v2_project_idx` ON `session_v2` (`project_id`);
+CREATE INDEX IF NOT EXISTS `session_v2_workspace_idx` ON `session_v2` (`workspace_id`);
+CREATE INDEX IF NOT EXISTS `session_v2_parent_time_updated_idx` ON `session_v2` (`parent_id`,`time_updated`);
+CREATE INDEX IF NOT EXISTS `session_v2_time_suspended_idx` ON `session_v2` (`time_suspended`) WHERE "session_v2"."time_suspended" is not null;
+CREATE INDEX IF NOT EXISTS `space_revision_idx` ON `space` (`space`,`revision`);
+CREATE INDEX IF NOT EXISTS `space_live_idx` ON `space` (`space`,`revision`) WHERE "space"."value" is not null;
+CREATE INDEX IF NOT EXISTS `space_tombstone_idx` ON `space` (`space`,`revision`,`value`) WHERE "space"."value" is null;
+"#;
+
+/* database.ts pragmas, in the original order. */
+/* page cache: 64 MB in the original; the sqlite3 child is part of
+   the session budget on a --mem tier (Gc_policy.tier) */
+pub fn cache_size_pragma() -> String {
+    format!("PRAGMA cache_size = -{};\n",
+        crate::gc_policy::by_tier(64000, 8000, 2000, 512, 256))
+}
+
+pub fn bootstrap_sql() -> String {
+    format!(".bail on\n.mode list\n.headers off\nPRAGMA journal_mode = WAL;\nPRAGMA synchronous = NORMAL;\nPRAGMA busy_timeout = 5000;\n{}PRAGMA foreign_keys = ON;\n{}",
+        cache_size_pragma(), schema_sql)
+}
+
+pub fn mkdir_p(mut dir: String) {
+    if dir == "".to_string() || dir == ".".to_string() || std::path::Path::new(&dir).exists() {
+        return;
+    }
+    let parent = std::path::Path::new(&dir).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or("".to_string());
+    mkdir_p(parent);
+    match std::fs::create_dir(&dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => panic!("mkdir {}: {}", dir, error),
+    }
+}
+
+/* database.ts restrictToOwner: create missing file 0600, chmod the
+   database and any existing -wal/-shm sidecars to 0600 (non-Windows). */
+pub fn restrict_to_owner(mut path: String) {
+    if path != ":memory:".to_string() {
+        let parent = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or("".to_string());
+        mkdir_p(parent);
+        if !std::path::Path::new(&path).exists() {
+            std::fs::File::create(&path).unwrap_or_else(|error| panic!("openfile {}: {}", path, error));
+        }
+        /* The database holds credentials: a chmod failure on an
+           existing file must surface, not leave it group/world
+           readable in silence. Missing -wal/-shm sidecars are the
+           only tolerated absence (ENOENT race included). */
+        for file in vec![path.clone(), format!("{}-wal", path), format!("{}-shm", path)] {
+            if std::path::Path::new(&file).exists() {
+                unix_chmod(file, 0o600);
+            }
+        }
+    }
+}
+
+pub fn unix_chmod(mut _path: String, mut _perm: i64) {
+    panic!("RT-STUB: Unix.chmod, C shim not landed (rt/C-SHIM.md)")
+}
+
+pub fn connect(mut store: SqliteStore) -> Result<(), Error> {
+    spawn(store.clone());
+    /* Schema bootstrap only on the first connect: a respawn after
+       an SQL error must not resurrect dropped/corrupt tables and
+       turn the failure into an empty result (par90d). */
+    let (schema, bootstrapped, path) = {
+        let inner = store.inner.lock();
+        (inner.schema, inner.bootstrapped, inner.path.clone())
+    };
+    let script = if schema && !bootstrapped {
+        bootstrap_sql()
+    } else {
+        /* Pragmas only: migrations own the schema on an existing
+           database, and pre-creating subset tables would collide
+           with their CREATE TABLE statements. */
+        format!(".bail on\n.mode list\n.headers off\nPRAGMA journal_mode = WAL;\nPRAGMA synchronous = NORMAL;\nPRAGMA busy_timeout = 5000;\n{}PRAGMA foreign_keys = ON;\n",
+            cache_size_pragma())
+    };
+    match run_script(store.clone(), script) {
+        Ok(_) => {
+            store.inner.lock().bootstrapped = true;
+            restrict_to_owner(path);
+            Ok(())
+        }
+        Err(error) => {
+            mark_dead(store);
+            Err(error)
+        }
+    }
+}
+
+pub fn open_store(mut sqlite3: Option<String>, mut schema: Option<bool>, mut path: String) -> Result<SqliteStore, Error> {
+    let sqlite3 = sqlite3.unwrap_or("sqlite3".to_string());
+    let schema = schema.unwrap_or(true);
+    restrict_to_owner(path.clone());
+    let store = SqliteStore {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(StoreInner {
+            path,
+            sqlite3,
+            schema,
+            pid: None,
+            stdin_fd: None,
+            stdout_fd: None,
+            counter: 0,
+            media_blob: false,
+            blob_dir: None,
+            in_transaction: false,
+            bootstrapped: false,
+            saved_messages: std::collections::HashMap::new(),
+            fork_sources: std::collections::HashMap::new(),
+        })),
+    };
+    match connect(store.clone()) {
+        Ok(()) => Ok(store),
+        Err(error) => Err(error),
+    }
+}
+
+/* Platform.Paths.db already applies OPENCODE_DB / XDG rules. */
+pub fn open_default(mut sqlite3: Option<String>) -> Result<SqliteStore, Error> {
+    let paths: crate::platform::paths::Platform = crate::platform::paths::current();
+    open_store(sqlite3, None, paths.db)
+}
+
+pub fn close(mut store: SqliteStore) {
+    if store.inner.lock().stdin_fd.is_some() {
+        let _ = run_script(store.clone(), ".quit".to_string());
+    }
+    mark_dead(store);
+}
+
+pub fn ensure_open(mut store: SqliteStore) -> Result<(), Error> {
+    let (pid, path) = {
+        let inner = store.inner.lock();
+        (inner.pid, inner.path.clone())
+    };
+    match pid {
+        Some(_) => Ok(()),
+        None => {
+            if path == ":memory:".to_string() {
+                Err(Error::Sqlite_error("sqlite3 connection is closed and :memory: cannot be reopened".to_string()))
+            } else {
+                connect(store)
+            }
+        }
+    }
+}
+
+/* Low-level escape hatch: run caller-built SQL, return raw output
+   lines. Callers must not interpolate untrusted input; the typed CRUD
+   below never does. */
+pub fn exec(mut store: SqliteStore, mut script: String) -> Result<Vec<String>, Error> {
+    ensure_open(store.clone())?;
+    run_script(store, script)
+}
+
+pub fn query(mut store: SqliteStore, mut columns: Vec<String>, mut rest: String) -> Result<Vec<Vec<Option<String>>>, Error> {
+    let lines = exec(store, select_encoded(columns, rest))?;
+    Ok(lines.into_iter().filter_map(|line| {
+        if is_encoded_row(line.clone()) { Some(decode_row(line)) } else { None }
+    }).collect::<Vec<_>>())
+}
+
+pub fn query_one(mut store: SqliteStore, mut columns: Vec<String>, mut rest: String) -> Result<Option<Vec<Option<String>>>, Error> {
+    let rows = query(store, columns, rest)?;
+    Ok(rows.into_iter().next())
+}
+
+pub fn exists(mut store: SqliteStore, mut table: String, mut id: String) -> Result<bool, Error> {
+    let row = query_one(store, vec!["1".to_string()],
+        format!("FROM {} WHERE id = {} LIMIT 1", table, sql_text(id)))?;
+    Ok(row.is_some())
+}
+
+pub fn now_ms() -> i64 {
+    crate::message::now_ms()
+}

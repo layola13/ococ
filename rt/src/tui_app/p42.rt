@@ -13,16 +13,8 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
-{
-{
-{
-{
-{
-{
-{
-{
-{
+pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: crate::tui_app::notty::Event, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, draft: String, entry: super::PendingPrompt, dialog_scrut: Option<(super::DialogKind, crate::tui_dialog::State)>) -> (super::State, super::Action) {
+{{{{{{{{ let state = if true { // stitch: undo-pending arm continued from p41
                  let offset = if draft == "".to_string() {
                  0
                  } else {
@@ -34,21 +26,21 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                  );
                  let files = [
                  state.input.files,
-                 (entry.pending_files).iter().map(|__x| ((|f| F { start: f.start + offset, stop: f.stop + offset, ..f.clone() }))(__x.clone())).collect::<Vec<_>>(),
+                 (entry.pending_files).iter().map(|__x| ((|f| crate::tui_input::FileChip { start: f.start + offset, stop: f.stop + offset, ..f.clone() }))(__x.clone())).collect::<Vec<_>>(),
                  ].concat();
 /* appendPrompt shifts agents/skills/
                   file mentions by the same separator
                   offset; existing mentions stay */
                  let mentions = [
                  state.input.mentions,
-                 (entry.pending_mentions).iter().map(|__x| ((|m| M { start: m.start + offset, stop: m.stop + offset, ..m.clone() }))(__x.clone())).collect::<Vec<_>>(),
+                 (entry.pending_mentions).iter().map(|__x| ((|m| crate::tui_input::Mention { start: m.start + offset, stop: m.stop + offset, ..m.clone() }))(__x.clone())).collect::<Vec<_>>(),
                  ].concat();
                  sync_input(
                  State {
-                 input: Input {
+                 input: crate::tui_input::State {
                  text,
                  cursor: (text).len() as i64,
-                 mode: crate::tui_input::Normal,
+                 mode: crate::tui_input::Mode::Normal,
                  files,
                  mentions,
                  anchor: None,
@@ -79,6 +71,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                  }
                  }
              }
+             match dialog_scrut { // stitch: dialog arms
              Some((Stash, dialog)) if bound(state, "stash.delete".to_string(), event) => {
                  match crate::tui_dialog::selected_option(dialog) {
                  None => (state, Continue),
@@ -89,7 +82,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                  item.value,
                  )
                  {
-                 crate::tui_screens::Stash_arm(id) => {
+                 crate::tui_screens::StashDeleteStep::Stash_arm(id) => {
                  (
                  reopen_dialog(
                  State { stash_to_delete: Some(id), ..state },
@@ -98,7 +91,7 @@ pub fn p42_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                  Continue,
                  )
                  }
-                 crate::tui_screens::Stash_delete_now(id) => {
+                 crate::tui_screens::StashDeleteStep::Stash_delete_now(id) => {
                  let entries = (state.screens.stash_entries).iter().filter(|__x| ((|entry| entry.stash_id != id))((*__x).clone())).cloned().collect::<Vec<_>>();
                  (
                  reopen_dialog(
@@ -249,7 +242,7 @@ scope preference; only onMove disarms delete */
                  show_toast(
                  state,
                  crate::tui_screens::toast_make(
-                 /*variant=*/ crate::tui_screens::Toast_info,
+                 /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                  match title {
                  Some(title) if title != "".to_string() => {
                  format!("{}{}",
@@ -319,10 +312,10 @@ scope preference; only onMove disarms delete */
                  }
                  }
              }
-             Some((Models, _dialog)) if bound(state, "model.dialog.provider".to_string(), event) => {
+             Some((crate::acp::CatalogNotReadyReason::Models, _dialog)) if bound(state, "model.dialog.provider".to_string(), event) => {
                  dispatch_command(state, "provider.connect".to_string())
              }
-             Some((Models, dialog)) if bound(state, "model.dialog.favorite".to_string(), event) => {
+             Some((crate::acp::CatalogNotReadyReason::Models, dialog)) if bound(state, "model.dialog.favorite".to_string(), event) => {
 /* dialog-model.tsx footer action ctrl+f toggleFavorite */
                  match crate::tui_dialog::selected_option(dialog) {
                  None => (state, Continue),
@@ -353,7 +346,7 @@ scope preference; only onMove disarms delete */
                  selection,
                  )
                  {
-                 crate::worktree::Arm_confirmation(directory) => {
+                 crate::worktree::RemoveStep::Arm_confirmation(directory) => {
                  (
                  reopen_dialog(
                  State {
@@ -365,7 +358,7 @@ scope preference; only onMove disarms delete */
                  Continue,
                  )
                  }
-                 crate::worktree::Remove_now { directory, force: _, .. } => {
+                 crate::worktree::RemoveStep::Remove_now { directory, force: _, .. } => {
                  (
                  reopen_dialog(
                  State {
@@ -378,7 +371,7 @@ scope preference; only onMove disarms delete */
                  Workspace_delete(directory),
                  )
                  }
-                 crate::worktree::Ignore => (state, Continue),
+                 crate::worktree::RemoveStep::Ignore => (state, Continue),
                  }
                  }
                  }
@@ -404,13 +397,13 @@ scope preference; only onMove disarms delete */
              Some((Workspaces, dialog)) if 
                  !(dialog.locked)
                  && bound(state, "dialog.move_session.move".to_string(), event)
-                 || event == super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'm'), vec![crate::tui_app::notty::Mod::Ctrl]))
+                 || event == crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'm'), vec![crate::tui_app::notty::Mod::Ctrl]))
                  && (crate::tui_keybind::keys_for(state.screens.keybinds, "dialog.move_session.move".to_string())).contains(&("ctrl+m".to_string()))
               => {
                  match crate::tui_dialog::selected_option(dialog) {
                  Some(item) => {
                  match crate::tui_screens::workspace_decode(item.value) {
-                 Some(crate::worktree::Directory { directory, subdirectory: _, .. }) => {
+                 Some(crate::worktree::Selection::Directory { directory, subdirectory: _, .. }) => {
                  (close_dialog(state), Workspace_move(directory))
                  }
                  _ => (state, Continue),
@@ -424,7 +417,7 @@ scope preference; only onMove disarms delete */
                  || crate::tui_notty::is_ctrl(b'r', event)
                  || crate::tui_notty::is_ctrl(b'd', event)
                  || crate::tui_notty::dialog_key_of_event(event)
-                 == crate::tui_dialog::Char(" ".to_string())
+                 == crate::tui_dialog::Key::Char(" ".to_string())
                  && dialog.filter == "".to_string()
               => {
 /* automations/mod.rs actions: ctrl+a new (secondary),
@@ -448,14 +441,14 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  let offered = crate::tui_automations::offered(row);
                  if crate::tui_notty::is_ctrl(b'r', event) {
                  if offered.run {
-                 automation_act(state, id, Automation_run)
+                 automation_act(state, id, super::AutomationAction::Automation_run)
                  } else {
                  (state, Continue)
                  }
                  } else if crate::tui_notty::is_ctrl(b'd', event) {
-                 automation_act(state, id, Automation_delete)
+                 automation_act(state, id, super::AutomationAction::Automation_delete)
                  } else if offered.pause || offered.resume {
-                 automation_act(state, id, Automation_toggle)
+                 automation_act(state, id, super::AutomationAction::Automation_toggle)
                  } else {
                  (state, Continue)
                  }
@@ -466,8 +459,8 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  }
              }
              Some((Experiments, dialog)) if 
-                 crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Left
-                 || crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Right
+                 crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Left
+                 || crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Right
               => {
                  match crate::tui_dialog::selected_option(dialog) {
                  Some(item) => select_dialog(state, Experiments, item.value),
@@ -501,7 +494,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  dialog,
                  );
                  match action {
-                 crate::tui_dialog::Continue => {
+                 crate::tui_dialog::Action::Continue => {
 /* DiffBaseDialog onFilter: skipFilter; the search
     signal debounces 150ms before vcs.branch.list
     re-runs, previous results stay until it lands */
@@ -626,7 +619,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  };
                  if state.palette_lookup_pending {
                  match state.palette_lookup {
-                 Some((id, Loading)) => {
+                 Some((id, crate::tui_dialogs::SkillLoad::Loading)) => {
                  (
                  State {
                  palette_lookup_pending: false,
@@ -649,7 +642,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  (state, Continue)
                  }
                  }
-                 crate::tui_dialog::Close => {
+                 crate::tui_dialog::Action::Close => {
                  let state = if kind == Themes {
                  match dialog.current {
                  Some(initial) => (set_theme(state, initial)).0,
@@ -674,7 +667,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  (close_dialog(state), Continue)
                  }
                  }
-                 crate::tui_dialog::Select(value) => select_dialog(state, kind, value),
+                 crate::tui_dialog::Action::Select(value) => select_dialog(state, kind, value),
                  }
              }
              None => {
@@ -685,22 +678,22 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  composer_key_of_event(state, event),
                  );
 /* tab activation effects: Terminals preselects
-  the visible terminal or nothing, Subagents
+  the visible terminal or nothing, crate::tui_sidebar::ComposerTabId::Subagents
   re-lands on the current session's row (its
   wasActive effect dropped the remembered row
   when the tab deactivated); shell/scripts keep
   their stored selection across the switch */
                  let composer = if 
-                 composer.active_tab == crate::tui_sidebar::Subagents
-                 && composer_before.active_tab != crate::tui_sidebar::Subagents
+                 composer.active_tab == crate::tui_sidebar::ComposerTabId::Subagents
+                 && composer_before.active_tab != crate::tui_sidebar::ComposerTabId::Subagents
                   {
                  crate::tui_sidebar::composer_move(
                  composer,
                  composer_current_subagent_index(state, composer),
                  )
                  } else if 
-                 composer.active_tab == crate::tui_sidebar::Terminals
-                 && composer_before.active_tab != crate::tui_sidebar::Terminals
+                 composer.active_tab == crate::tui_sidebar::ComposerTabId::Terminals
+                 && composer_before.active_tab != crate::tui_sidebar::ComposerTabId::Terminals
                   {
                  let selected = match composer.current_terminal_id {
                  Some(id) => {
@@ -736,8 +729,8 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  };
                  let state = State { composer, ..state };
                  match action {
-                 crate::tui_sidebar::Composer_continue => (state, Continue),
-                 crate::tui_sidebar::Close_composer => {
+                 crate::tui_sidebar::ComposerAction::Composer_continue => (state, Continue),
+                 crate::tui_sidebar::ComposerAction::Close_composer => {
 /* Composer onClose: a child navigates to its
        parent, a root just closes; the tab stores
        keep their selections for the next open */
@@ -752,12 +745,12 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  _ => (state, Continue),
                  }
                  }
-                 crate::tui_sidebar::Select_entry(crate::tui_sidebar::Shell, index) => {
+                 crate::tui_sidebar::ComposerAction::Select_entry(crate::tui_sidebar::ComposerTabId::Shell, index) => {
 /* shell-tab.tsx composer.shell.select (return):
        dialog.replace(DialogShellOutput) for the
        selected running shell */
                  match
-                 (((state.composer.entry_ids).iter().find(|(__k, _)| *__k == (crate::tui_sidebar::Shell)).map(|(_, __v)| __v.clone())).unwrap_or(Vec::new())).get((index) as usize).cloned()
+                 (((state.composer.entry_ids).iter().find(|(__k, _)| *__k == (crate::tui_sidebar::ComposerTabId::Shell)).map(|(_, __v)| __v.clone())).unwrap_or(Vec::new())).get((index) as usize).cloned()
                  {
                  Some(job_id) => {
                  (open_shell_output(state, job_id), Continue)
@@ -765,7 +758,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  None => (state, Continue),
                  }
                  }
-                 crate::tui_sidebar::Select_entry(crate::tui_sidebar::Terminals, index) => {
+                 crate::tui_sidebar::ComposerAction::Select_entry(crate::tui_sidebar::ComposerTabId::Terminals, index) => {
 /* terminals-tab.tsx select: close the composer,
        then select the terminal or create a new one */
                  let state = State {
@@ -787,10 +780,10 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  None => (state, Command("session.terminal".to_string())),
                  }
                  }
-                 crate::tui_sidebar::Select_entry(tab, index) => {
+                 crate::tui_sidebar::ComposerAction::Select_entry(tab, index) => {
                  (state, Composer_select(tab, index))
                  }
-                 crate::tui_sidebar::Interrupt_entry(tab, index) => {
+                 crate::tui_sidebar::ComposerAction::Interrupt_entry(tab, index) => {
                  (state, Composer_interrupt(tab, index))
                  }
                  }
@@ -810,8 +803,8 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  /*now=*/ now,
                        false,
                  State {
-                 live: Live {
-                 app: App { leader: crate::tui_dialog::Idle, ..app.clone() },
+                 live: crate::tui_live::State {
+                 app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
                  ..state.live.clone()
                  },
                  ..state
@@ -825,8 +818,8 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  };
                  let app = state.live.app;
                  let state = State {
-                 live: Live {
-                 app: App { leader: crate::tui_dialog::Idle, ..app.clone() },
+                 live: crate::tui_live::State {
+                 app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
                  ..state.live.clone()
                  },
                  ..state
@@ -834,22 +827,24 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  match text {
                  Some("escape" | "backspace") => (state, Continue),
                  Some(digit) if {
-                 (digit).len() as i64 == 1
-                 && digit.as_bytes()[(0) as usize] >= b'0'
-                 && digit.as_bytes()[(0) as usize] <= b'9'
-                 && let n = if digit == "0".to_string() {
+ let n = if digit == "0".to_string() {
                  10
                  } else {
                  (digit.as_bytes()[(0) as usize]) as i64
                  - (b'0') as i64
                  };
+
+                 (digit).len() as i64 == 1
+                 && digit.as_bytes()[(0) as usize] >= b'0'
+                 && digit.as_bytes()[(0) as usize] <= b'9'
+                 
 /* app.tsx: session.tab.select.N registers
               only with tabs enabled,
               session.quick_switch.N only without;
               leader+0 is tab 10 only. A rebound or
               disabled binding leaves the digit to
               the generic leader layer below. */
-                 if state.session_tabs_enabled {
+                 && (if state.session_tabs_enabled {
                  leader_bound(
                  state,
                  format!("{}{}",
@@ -868,15 +863,16 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  ),
                  digit,
                  )
-                 }
-                 } => {
+                 })
+                 
+} => {
                  let n = if digit == "0".to_string() {
                  10
                  } else {
                  (digit.as_bytes()[(0) as usize]) as i64 - (b'0') as i64
                  };
                  if state.session_tabs_enabled {
-                 step_tabs_key(state, crate::tui_sidebar::Leader_digit(n))
+                 step_tabs_key(state, crate::tui_sidebar::Key::Leader_digit(n))
                  } else {
                  quick_switch(state, n)
                  }
@@ -889,7 +885,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  "w".to_string(),
                  )
                   => {
-                 step_tabs_key(state, crate::tui_sidebar::Leader_w)
+                 step_tabs_key(state, crate::tui_sidebar::Key::Leader_w)
                  }
                  Some(key) => {
                  match
@@ -970,7 +966,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
 /* Global bindings resolve through the keybind
       registry (config/keybind.ts + tui config
       keybinds override): session scroll, palette,
-      leader arm, agent cycle, app exit. Context
+      leader arm, agent cycle, app exit. crate::tui_message::DiffRow::Context
       guards (autocomplete, empty input, running)
       stay as in the original layers. */
                  if 
@@ -980,6 +976,7 @@ ctrl+r run now, ctrl+d delete (arm, then confirm) */
                  }
                   {
                  match plugin_command_for_key(state, event) {
+}
 }
 }
 }

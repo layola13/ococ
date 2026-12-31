@@ -481,16 +481,18 @@ pub fn pip_expand(state: super::State) -> (super::State, super::Action) {
     match state.pip_item {
         None => (state, super::Action::Continue),
         Some(item) => {
+            let (pip_playing, pip_position, pip_muted, pip_volume, pip_loop) =
+                (state.pip_playing, state.pip_position, state.pip_muted, state.pip_volume, state.pip_loop);
             let state = super::State { pip_item: None, ..state };
             super::open_media_viewer(
                 state,
                 vec![item],
                 0,
-                state.pip_playing,
-                state.pip_position,
-                state.pip_muted,
-                state.pip_volume,
-                state.pip_loop,
+                pip_playing,
+                pip_position,
+                pip_muted,
+                pip_volume,
+                pip_loop,
             )
         }
     }
@@ -604,7 +606,7 @@ match ranked.clone().as_slice() {
 //   config.prompt?.editor ?? true, prompt.paste !== "full",
 //   config.terminal?.title ?? true), not the settings-dialog
 //   defaults.
-pub fn stored_setting(state: super::State, path: Vec<String>) -> Option<crate::tui_dialogs::SettingValue> {
+pub fn stored_setting(state: &super::State, path: Vec<String>) -> Option<crate::tui_dialogs::SettingValue> {
     match crate::tui_dialogs::settings.into_iter()
         .find(|setting: crate::tui_dialogs::Setting| setting.path == path) {
         Some(setting) => (state.settings_stored)(setting),
@@ -615,8 +617,8 @@ pub fn stored_setting(state: super::State, path: Vec<String>) -> Option<crate::t
 // context/theme.tsx handleMode: a terminal color-scheme report
 //   applies only while theme.mode is not locked to dark/light
 //   (system or absent follows the terminal).
-pub fn apply_terminal_color_scheme(state: super::State, mode: super::RtUnknown /* poly variant type */) -> super::State {
-    match super::stored_setting(state, vec!["theme".to_string(), "mode".to_string()]) {
+pub fn apply_terminal_color_scheme(state: super::State, mode: String) -> super::State {
+    match super::stored_setting(&state, vec!["theme".to_string(), "mode".to_string()]) {
         Some(crate::tui_dialogs::SettingValue::SString(v)) if v == "dark" || v == "light" => state,
         _ =>
             super::set_theme_mode(
@@ -654,7 +656,7 @@ pub fn toggle_setting(state: super::State, id: String, next: crate::tui_dialogs:
         ("prompt.paste", crate::tui_dialogs::SettingValue::SString(value)) => super::State { input: crate::tui_input::TuiInput { paste_full: value == "full", ..state.input }, ..state },
         _ => state,
     };
-    (super::close_dialog(state), super::Action::Setting_changed((id, next)))
+    (super::close_dialog(state), super::Action::Setting_changed(id, next))
 }
 
 // context/local.tsx slots(): pinned sessions that still exist,

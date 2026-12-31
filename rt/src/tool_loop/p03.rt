@@ -1,956 +1,708 @@
 // Ported from lib/tool_loop.ml (ococ 0.1.249)
 // part 03 of tool_loop
-use super::{p01::*, p02::*, p04::*};
 
-pub fn execute_env_secret<T0, T1, T2>(context: T0, call: T1, input: T2) {
-  match decoder_of call.name input {
-  Err(message) => failed call "tool.execution" message,
-  Ok(decoder) =>
-      let name = req_string decoder "name" ;
-      if decoder.issues == Vec::new() { {
-        if crate::string::length(name) < 1 {
-          issue decoder "name" "Expected a length of at least 1"
-        } else { if crate::string::length(name) > 128 {
-          issue decoder "name" "Expected a length of at most 128"
-        } else { if !(crate::tool_hooks::env_secret::valid_name(name)) {
-          issue decoder "name"
-            "Expected a string_ matching the pattern ^[A-Z_][A-Z0-9_]*$"
-      };
-      let reason = opt_string decoder "reason" ;
-      let scope =
-        match opt_string decoder "scope" {
-        None => None,
-        Some(text) => (
-            match crate::tool_hooks::env_secret::scope_of_string(text) {
-            Some(scope) => Some(scope),
-            None =>
-                issue decoder "scope"
-                  "Expected \"global\" | \"project\"";
-                None),
-            },
+pub use super::p02::*;
+
+// Message.json <-> Json conversions (json_of_message /
+// message_of_json in lib/tool_loop.ml).
+pub fn json_of_message(json: &crate::message::Json) -> crate::json::Json {
+    match json {
+        crate::message::Json::Null => crate::json::Json::Null,
+        crate::message::Json::Bool(value) => {
+            crate::json::Json::Bool(*value)
         }
-      ;
-      (match
-         finish_decode call.name input decoder (||
-             { crate::tool_hooks::env_secret::name, reason, scope })
-       /*RT-TODO with*/
-      Err(message) => failed call "tool.execution" message
-      Ok(tool_input) => (
-          // Permission is asserted here, as the leaf does, before
-// the host store/form handler runs.
-          let request = crate::tool_hooks::env_secret::permission_request(tool_input) ;
-          if
-            !(authorize context call , request.action
-                 , request.resources , request.save)
-          {
-            failed call "tool.execution"
-              ("Permission denied: "  /*RT-TODO concat*/ +  crate::tool_hooks::env_secret::name)
-          } else {
-            match context.env_secret_handler {
-            None =>
-                failed call "tool.execution"
-                  (crate::printf::sprintf
-                     "{} is still not set. The user has to add it in                       OpenCode Secrets (the desktop app's Settings                       \xe2\x80\xba Secrets, or /secret {} in its composer)                       before shell commands can use it."
-                     tool_input.name tool_input.name),
-            Some(handler) => (
-                crate::tool_hooks::env_secret::form_tool =
-                  crate::option::map
-                    (|message_id| (message_id, call.id))
-                    context.message_id;
-                crate::tool_hooks::env_secret::last_error_metadata = None;
-                let outcome = handler tool_input ;
-                crate::tool_hooks::env_secret::form_tool = None;
-                match outcome {
-                Err(message) => (
-                    match crate::tool_hooks::env_secret::last_error_metadata {
-                    Some(crate::json::object(fields)) =>
-                        failed_with_metadata call "tool.execution" message
-                          (Some
-                             (crate::list::map
-                                (|(key, value)|
-                                  (key, message_of_json value))
-                                fields)),
-                    _ => failed call "tool.execution" message),
-                    },
-                Ok(result) =>
-                    completed_text call , result.content
-                      , (metadata_of_json result.metadata)
-                      , 
-                        (Some
-                           (crate::message::object
-                              [
-                                ("name", crate::message::string(result.output.name)),
-                                ( "status",
-                                  crate::message::string(result.output.status) ),
-                                ( "scope",
-                                  crate::message::string
-                                    (crate::tool_hooks::env_secret::scope_to_string
-                                       result.output.scope) ),
-                              ]))))),
-                },
-            },
-}}
-
-
-}}}}}
-pub fn execute_hosted<T0, T1, T2, T3>(context: T0, call: T1, handler: T2, unavailable: T3) {
-  match handler {
-  None => failed call "tool.execution" unavailable,
-  Some(handler) => (
-      let progress metadata =
-        match context.progress {
-        Some(progress) => progress , call.id metadata,
-        None => (),
+        crate::message::Json::Int(value) => {
+            crate::json::Json::Number(value.to_string())
         }
-      ;
-      match handler (call.input, progress) {
-      Err(failure) =>
-          failed_with_metadata call failure.type_ failure.message
-            failure.metadata,
-      Ok((content, output, metadata)) =>
-          completed_text call content metadata output)
-
-// generate_image / generate_video input decode
-// (tool/plugin/{image,video}-generate.ts Input): schema failures
-// are invalid-arguments, never a defaulted empty prompt.
-      },
-}}
-
-
-pub fn media_decode_issues<T0, T1>(name: T0, input: T1) {
-  let issues = Vec::new() ;
-  let issue = |path, message| issues = issues /*RT-TODO append*/ + [ (path, message) ] ;
-  (match input {
-   crate::message::object(fields) =>
-       let field = |name| crate::list::assoc_opt(name, fields) ;
-       let opt_string name =
-         match field name {
-         None => None,
-         Some(crate::message::string(value)) => Some(value),
-         Some(_) =>
-             issue name "Expected string_";
-             None,
-         }
-       ;
-       let non_empty name value =
-         match value {
-         Some("") => issue name "Expected a length of at least 1",
-         _ => (),
-         }
-       ;
-       (match field "prompt" {
-        Some(crate::message::string(prompt)) =>
-            if prompt = "" {
-              issue "prompt" "Expected a length of at least 1",
-        Some(_) => issue "prompt" "Expected string_",
-        None => issue "prompt" "Missing key");
-       }
-       let string_array name max =
-         match field name {
-         None => (),
-         Some(crate::message::array(items)) =>
-             if items == Vec::new() {
-               issue name "Expected a length of at least 1";
-             (match max {
-              Some(max) if crate::list::length(items) > max =>
-                  issue name
-                    (crate::printf::sprintf("Expected a length of at most {}", max)),
-              _ => ());
-             }
-             crate::list::iteri
-               (|index, item|
-                 match item {
-                 crate::message::string("") =>
-                     issue
-                       (crate::printf::sprintf("{}[{}]", name, index))
-                       "Expected a length of at least 1",
-                 crate::message::string(_) => (),
-                 _ =>
-                     issue
-                       (crate::printf::sprintf("{}[{}]", name, index))
-                       "Expected string_"),
-                 }
-               items,
-         Some(_) => issue name "Expected an array",
-         }
-       ;
-       if name = "generate_image" { {
-         string_array "images" , (Some 16);
-         let _ = (opt_string "aspect");
-         let _ = (opt_string "resolution");
-         let _ = (opt_string "model");
-         let _ = (opt_string "path")
-       }
-       } else { {
-         non_empty "start" (opt_string "start");
-         non_empty "end" (opt_string "end");
-         string_array "references" , None;
-         (match field "duration" {
-          None => (),
-          Some(crate::message::int(value)) =>
-              if value <= 0 {
-                issue "duration" "Expected a value greater than 0",
-          Some(crate::message::float(value)) if crate::float::is_integer(value) =>
-              if value <= 0.0 {
-                issue "duration" "Expected a value greater than 0",
-          Some(_) => issue "duration" "Expected integer");
-         }
-         let _ = (opt_string "aspect");
-         let _ = (opt_string "resolution");
-         (match field "sound" {
-          None | Some(crate::message::bool(_)) => (),
-          Some(_) => issue "sound" "Expected boolean");
-         }
-         let _ = (opt_string "model");
-         let _ = (opt_string "path")
-       },
-   _ => issue "root" "Expected an object");
-  }
-  issues
-
-// codemode execute dispatch hook, registered by Codemode_exec
-}
-
-
-}}}}}
-pub fn execute_hook<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (context -> call -> settled)*/, option_: T2, ref_: T3) {
- None
-
-// Permission.publish_authorizer is a process-global slot the
-// namespace handler reads; concurrent namespace calls serialize
-// around it so one call's authorizer cannot answer another's.
-}
-
-
-pub fn namespace_mutex() {
- crate::mutex::create(())
-
-// ---------- one call ----------
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn execute_call_inner<T0, T1>(context: T0, call: T1) {
-  /*RT-TODO try*/
-    if call.provider_executed {
-      // Hosted calls settle from the provider stream, never here;
-// unsettled at step end they fail result-missing.
-      settle call (Failed result_missing)
-    } else { if context.last_step && Some call.name != context.ends_turn_tool {
-      failed call "tool.execution" "Tools are disabled on the last step."
-    } else {
-      match call.name {
-      "read" => execute_read context call call.input,
-      "glob" => execute_glob context call call.input,
-      "grep" => execute_grep context call call.input,
-      "edit" => execute_edit context call call.input,
-      "write" => execute_write context call call.input,
-      "patch" => execute_patch context call call.input,
-      "shell" => execute_shell context call call.input,
-      "question" => execute_question context call call.input,
-      "subagent" => (
-          match crate::tool_task::subagent::validate((json_of_message call.input)) {
-          Err(issues) =>
-              failed call "tool.execution"
-                (invalid_arguments call.name issues call.input),
-          Ok(_) =>
-              execute_hosted context call context.subagent_handler
-                "Subagent is not available in this session."),
-          },
-      "todowrite" =>
-          if context.todo_enabled == Some false {
-            failed call "tool.execution"
-              "Tool is not available for this request: todowrite"
-          } else { execute_todowrite context call call.input,
-      "webfetch" =>
-          if context.full_codemode {
-            failed call "tool.execution"
-              "Tool is not available for this request: webfetch"
-          } else { execute_webfetch context call call.input,
-      "websearch" => (
-          // permission.assert (tool/plugin/websearch.ts): action
-// websearch, resources [query], save ["*"], metadata
-// {query}; ask goes to the surface permission footer,
-// deny blocks. The host handler only re-checks deny.
-          match call.input {
-          crate::message::object(fields) => (
-              match crate::list::assoc_opt("query", fields) {
-              Some(crate::message::string(query)) =>
-                  let _ = (authorize_with_metadata context call , "websearch"
-                       , [ query ] , [ ("query", query) ]
-                       , (Some [ "*" ]) ());
-                  execute_hosted context call context.websearch_handler
-                    ("Unable to search the web for "  /*RT-TODO concat*/ +  query),
-              Some(_) =>
-                  failed call "tool.execution"
-                    (invalid_arguments call.name
-                       [ ("query", "Expected string_") ] call.input),
-              None =>
-                  failed call "tool.execution"
-                    (invalid_arguments call.name
-                       [ ("query", "Missing key") ] call.input)),
-              },
-          _ =>
-              failed call "tool.execution"
-                (invalid_arguments call.name
-                   [ ("root", "Expected an object") ] call.input)),
-          },
-      "skill" => execute_skill context call call.input,
-      "wait" => execute_wait context call,
-      "cancel" => execute_cancel context call call.input,
-      "request_secret" => execute_env_secret context call call.input,
-      ("generate_image" | "generate_video") as name => (
-          match media_decode_issues name call.input {
-          _ /*RT-TODO cons*/ :: _ as issues =>
-              failed call "tool.execution"
-                (invalid_arguments name issues call.input),
-          Vec::new() => (
-              match context.media_handler {
-              None =>
-                  failed call "tool.execution"
-                    (if name = "generate_image" {
-                       "No image model is available."
-                     } else { "No video model is available."),
-              Some(handler) => (
-                  match
-                    with_leaf_authorizer context call (||
-                        handler , context.message_id , call.id name
-                          call.input)
-                  /*RT-TODO with*/
-                  Err(message) => failed call "tool.execution" message
-                  Ok((content, output, metadata)) =>
-                      completed_text call content metadata output))),
-              },
-          },
-      "cd" => (
-          match crate::tool_cd_classify::cd::decode_issues(call.input) {
-          Err(issues) =>
-              failed call "tool.execution"
-                (invalid_arguments
-                   , (expected_input_signature context "cd")
-                   "cd" issues call.input),
-          Ok(Some(path)) if crate::string::trim(path) = "" =>
-              failed call "tool.execution"
-                "Working directory path must not be empty.",
-          Ok(path) =>
-              let path = crate::option::map(crate)::string::trim path ;
-              (match context.cd_handler {
-               None =>
-                   failed call "tool.execution"
-                     (crate::tool_cd_classify::cd::unable(path)),
-               Some(handler) => (
-                   let authorize action resources save metadata =
-                     if
-                       authorize_with_metadata context call action resources
-                         , Vec::new() , metadata save ()
-                     { Ok()
-                     } else { Err("Permission denied: "  /*RT-TODO concat*/ +  action)
-                   ;
-                   match handler authorize path {
-                   Err(message) => failed call "tool.execution" message,
-                   Ok((content, output, metadata)) =>
-                       completed_text call content metadata output))),
-                   }
-              },
-          },
-      "classify" => (
-          match crate::tool_cd_classify::classify::decode_issues(call.input) {
-          Err(issues) =>
-              failed call "tool.execution"
-                (invalid_arguments call.name issues call.input),
-          Ok(payload) => (
-              match context.classify_handler {
-              None =>
-                  failed call "tool.execution"
-                    crate::tool_cd_classify::classify::no_model,
-              Some(handler) => (
-                  match handler payload {
-                  Err(message) => failed call "tool.execution" message,
-                  Ok((content, output, metadata)) =>
-                      completed_text call content metadata output))),
-                  },
-              },
-          },
-      "structured_output" =>
-          if context.codemode {
-            failed call "tool.execution"
-              "structured_output must be called directly, not inside execute."
-          } else { (
-            match context.structured_output {
-            None =>
-                failed call "tool.execution"
-                  "structured_output only works in an agent started by a Code Mode script with a schema.",
-            Some(handler) => (
-                match handler call.input {
-                Ok(text) =>
-                    settle call
-                      (Completed
-                         {
-                           content:  [ crate::message::tool_text { text } ],
-                           metadata:  None,
-                           // The leaf returns content only.
-                           output:  None;
-                         }),
-                Err(message) => failed call "tool.execution" message)),
-                },
-            },
-      "execute" => (
-          match execute_hook {
-          Some(hook) => hook context call,
-          None =>
-              failed call "tool.execution"
-                "No tool named \"execute\" is currently available. Please use a tool from the available tool list_."),
-          },
-      name if crate::list::mem(name, context.extra_tools) => (
-          match context.extra_handler {
-          None =>
-              failed call "tool.execution"
-                (crate::printf::sprintf
-                   "No tool named \"{}\" is currently available. Please use a \
-                    tool from the available tool list_."
-                   name),
-          Some(handler) => (
-              match handler name call.input {
-              Err(message) => failed call "tool.execution" message,
-              Ok(text) =>
-                  settle call
-                    (Completed
-                       {
-                         content:  [ crate::message::tool_text { text } ],
-                         metadata:  None,
-                         output:  None,
-                       }))),
-              },
-          },
-      name if crate::list::mem_assoc(name, context.simulated_tools) => (
-          let action = crate::list::assoc(name, context.simulated_tools) ;
-          let _ = (authorize context call action , [ "*" ]
-               , (Some [ "*" ]));
-          match context.simulated_handler {
-          None =>
-              failed call "tool.execution"
-                (crate::printf::sprintf
-                   "No tool named \"{}\" is currently available. Please use a \
-                    tool from the available tool list_."
-                   name),
-          Some(handler) => (
-              match handler name call.input {
-              Err(message) => failed call "tool.execution" message,
-              Ok((content, output, metadata)) =>
-                  settle call (Completed { content, metadata, output }))),
-              },
-          },
-      }
-      name: > (
-          match crate::tool_namespace::find_effective(name) {
-          Some(definition) => (
-              match crate::tool_namespace::decode(definition, call.input) {
-              Err(issues) =>
-                  failed call "tool.execution"
-                    (invalid_arguments name issues call.input),
-              Ok() => (,
-              }
-              match
-                crate::tool_namespace::validate , context.session_id
-                  definition call.input
-              /*RT-TODO with*/
-              Err(message) => failed call "tool.execution" message
-              Ok() => (
-                  match context.namespace_handler {
-                  None =>
-                      failed call "tool.execution"
-                        (crate::tool_namespace::unavailable(definition)),
-                  Some(handler) => (
-                      // Leaf permission assertions (the original
-// plugin executes assert before acting):
-// deny settles permission.rejected, ask goes
-// to the surface, as for direct tools. Runs
-// for direct and Code Mode calls alike, since
-// both dispatch through here.
-                      crate::list::iter
-                        (|request, :, crate::tool_namespace::permission_request|
-                          let _ = (authorize_with_metadata context call
-                               , request.action
-                               , request.resources
-                               , request.metadata
-                               , request.save ()))
-                        (crate::tool_namespace::permission_requests
-                           , context.cwd definition call.input);
-                      crate::mutex::lock(namespace_mutex);
-                      crate::fun::protect
-                        , (|| crate::mutex::unlock(namespace_mutex))
-                        (||
-                      // artifact_publish assertion for the namespace
-// artifact tools (tool/plugin/artifact.ts):
-// explicit allow only, resource and save are
-// destination:visibility, metadata carries the
-// prompt's title/provider/destination/visibility.
-                      let previous_authorizer =
-                        crate::permission::publish_authorizer
-                      ;
-                      crate::permission::publish_authorizer =
-                        Some
-                          (|target|
-                            let _ = (authorize_with_metadata context call
-                                 , "artifact_publish"
-                                 , 
-                                   [
-                                     target.destination  /*RT-TODO concat*/ +  ":"
-                                      /*RT-TODO concat*/ +  target.visibility,
-                                   ]
-                                 , 
-                                   [
-                                     ("title", target.title),
-                                     ("provider", target.provider),
-                                     ("destination", target.destination),
-                                     ("visibility", target.visibility),
-                                   ]
-                                 , 
-                                   (Some
-                                      [
-                                        target.destination  /*RT-TODO concat*/ +  ":"
-                                         /*RT-TODO concat*/ +  target.visibility,
-                                      ])
-                                 ());
-                            Ok());
-                      crate::permission::pending_tool_content = None;
-                      let outcome =
-                        /*RT-TODO try*/
-                          with_leaf_authorizer context call (||
-                              handler
-                                (crate::tool_namespace::qualified_path(definition))
-                                call.input)
-                        /*RT-TODO with*/ exn ->
-                          crate::permission::publish_authorizer =
-                            previous_authorizer;
-                          panic! /*RT-TODO raise*/ exn
-                      ;
-                      crate::permission::publish_authorizer =
-                        previous_authorizer;
-                      match outcome {
-                      Err(message) => failed call "tool.execution" message,
-                      Ok((content, output, metadata)) => (
-                          match crate::permission::pending_tool_content {
-                          Some(parts) =>
-                              crate::permission::pending_tool_content = None;
-                              settle call
-                                (Completed
-                                   { content:  parts, metadata, output }),
-                          None =>
-                              completed_text call content metadata
-                                output)))))),
-                          },
-                      },
-                  },
-          None =>
-              failed call "tool.execution"
-            (crate::printf::sprintf
-               "No tool named \"{}\" is currently available. Please use a \
-                tool from the available tool list_."
-                 name)),
-          }
-  /*RT-TODO with*/
-  Blocked_call blocked =>
-      // plugin/plan.ts: only the plan agent's edit/write/patch
-// permission blocks are rewritten; other failures keep
-// their message.
-      let message =
-        match (context.agent_id, context.home) {
-        | Some "plan", Some(home)
-          if /*RT-TODO guard*/ crate::list::mem(call.name, [ "edit", "write", "patch" ]) ->
-            crate::printf::sprintf
-              "Cannot use {} to modify files outside the Plan directory: {}"
-              call.name (crate::agent::plan_directory(home))
-        _ => crate::permission::blocked_message(blocked),
+        crate::message::Json::Float(value) => {
+            crate::json::Json::Number(format!("{}", value))
         }
-      ;
-      failed call "permission.rejected" message
-  Corrected_call feedback => failed call "permission.rejected" feedback
-  Declined_call => settle call Declined
-  Interrupted_call => settle call (Failed tools_interrupted)
-  crate::unix::unix_error((err, _, _)) =>
-      failed call "unknown" (crate::unix::error_message(err))
-  Sys_error message => failed call "unknown" message
-  exn: > failed call "tool.execution" (crate::printexc::to_string(exn))
-
-// env-secret tool execute.after: scrub settled content/output/
-// metadata and error messages through the redactor.
-}
-
-
-}}}}}}}
-pub fn scrub_settled<T0, T1>(context: T0, settled: T1) {
-  match context.redactor {
-  None => settled,
-  Some(resolve) => (
-      let redactor = resolve () ;
-      if !redactor.active { settled
-      } else {
-        let scrub_json json =
-          message_of_json (redactor.value (json_of_message json))
-        ;
-        let outcome =
-          match settled.outcome {
-          Completed { content, metadata, output } =>
-              Completed
-                {
-                  content: 
-                    crate::list::map
-                      (match arg0 {
-                        crate::message::tool_text { text } =>
-                            crate::message::tool_text { text:  redactor.text text }
-                        file: > file),
-                      }
-                      content;
-                  metadata: 
-                    crate::option::map
-                      (crate::list::map((|(key, value)|)
-                           (redactor.text key, scrub_json value)))
-                      metadata;
-                  output:  crate::option::map(scrub_json, output);
-                },
-          Failed error =>
-              Failed { message: redactor.text error.message, ..error },
-          Declined => Declined,
-          }
-        ;
-        settle
-          /*RT-TODO opt-label*/ error_metadata: 
-            (crate::option::map
-               (crate::list::map((|(key, value)|)
-                    (redactor.text key, scrub_json value)))
-               settled.error_metadata)
-          settled.call outcome),
-}}
-
-
-}
-pub fn execute_call<T0, T1>(context: T0, call: T1) {
-  let settled = scrub_settled context (execute_call_inner context call) ;
-  // tool.hook("execute.after") for shell (opencode-watches.ts):
-// watch what a finished command started, off the tool call's
-// path.
-  (if call.name = "shell" {
-     match settled.outcome {
-     Completed { output:  Some(crate::message::object(fields)), _ } =>
-         let command =
-           match call.input {
-           crate::message::object(input) => (
-               match crate::list::assoc_opt("command", input) {
-               Some(crate::message::string(command)) => Some(command),
-               _ => None),
-               },
-           _ => None,
-           }
-         ;
-         let exit_code =
-           match crate::list::assoc_opt("exitCode", fields) {
-           Some(crate::message::int(code)) => Some(code),
-           _ => None,
-           }
-         ;
-         let output =
-           match crate::list::assoc_opt("output", fields) {
-           Some(crate::message::string(output)) => Some(output),
-           _ => None,
-           }
-         ;
-         (match (command, output) {
-         (Some(command), Some(output)) =>
-             crate::console_watch::on_shell , context.session_id
-               command exit_code output,
-         _ => ()),
-         },
-     _ => ());
-     }
-  settled
-
-// A step's calls concurrently, settling in call order
-// (step.ts forkScoped per tool-call event, joined at step end).
-// A decline stops the step: siblings that had not finished when
-// the decline landed settle interrupted (failUnsettledTools),
-// siblings already settled keep their outcome. The executor is
-// injected so MCP/plugin dispatch shares the same concurrency
-// and decline semantics instead of re-serializing.
-}
-
-
-}
-pub fn execute_calls_with<T0, T1>(execute: T0, calls: T1) {
-  match calls {
-  Vec::new() => Vec::new(),
-  [ call ] => [ execute call ],
-  _ =>
-      let slots = crate::array::make((crate::list::length(calls)), None) ;
-      let threads =
-        crate::list::mapi
-          (|index, call|
-            crate::thread::create
-              (||
-                let settled =
-                  /*RT-TODO try*/ execute call
-                  /*RT-TODO with*/ exn ->
-                    failed call "tool.execution" (crate::printexc::to_string(exn))
-                ;
-                slots.(index) = Some(settled, crate::unix::gettimeofday(())))
-              ())
-          calls
-      ;
-      crate::list::iter(crate)::thread::join threads;
-      let results =
-        crate::array::to_list(slots)
-        |> crate::list::map((match arg0 {)
-             Some(result) => result,
-             None => assert false),
+        crate::message::Json::String(text) => {
+            crate::json::Json::String(text.clone())
         }
-      ;
-      let decline_at =
-        crate::list::fold_left
-          (|(acc, settled, finished_at)|
-            if settled.outcome == Declined {
-              match acc {
-              None => Some(finished_at),
-              Some(earliest) => Some(min earliest finished_at),
-              }
-            } else { acc)
-          None results
-      ;
-      crate::list::map
-        (|(settled, finished_at)|
-          match decline_at {
-          | Some(at)
-            if /*RT-TODO guard*/ settled.outcome != Declined && finished_at > at ->
-              settle settled.call (Failed tools_interrupted)
-          _ => settled),
-          }
-        results,
-}}
-
-
-}
-pub fn reset_declined<T0>(context: T0) {
- context.declined = false
-}
-
-
-pub fn execute_calls<T0, T1>(context: T0, calls: T1) {
-  reset_declined context;
-  execute_calls_with (execute_call context) calls
-
-// ---------- result backfill (to-llm-message.ts) ----------
-}
-
-
-pub fn tool_content_json<T0>(arg0: T0) { match arg0 {
-  crate::message::tool_text { text } =>
-      crate::message::object
-        [ ("type_", crate::message::string("text")), ("text", crate::message::string(text)) ],
-  crate::message::tool_file { uri, mime, name } =>
-      crate::message::object
-        ([ ("type_", crate::message::string("file")),
-           ("uri", crate::message::string(uri)),
-           ("mime", crate::message::string(mime)) ]
-         /*RT-TODO append*/ + opt_field "name" (crate::option::map((|n| crate::message::string(n)), name)))
-
-// ToolResultPart: completed single text becomes a text result,
-// other content a content result; errors carry the session error
-// plus any content.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn tool_result_json<T0>(settled: T0) {
-  let result =
-    match settled.outcome {
-    Completed { content:  [ crate::message::tool_text { text } ]; _ } =>
-        crate::message::object
-          [ ("type_", crate::message::string("text")), ("value", crate::message::string(text)) ],
-    Completed { content, _ } =>
-        crate::message::object
-          [
-            ("type_", crate::message::string("content")),
-            ("value", crate::message::array((crate::list::map(tool_content_json, content)))),
-          ],
-    Failed _ | Declined =>
-        let error =
-          match settled.outcome {
-          Declined => declined_error_for settled.call,
-          Failed error => error,
-          Completed _ => declined_error,
-          }
-        ;
-        crate::message::object
-          [
-            ("type_", crate::message::string("error")),
-            ( "value",
-              crate::message::object
-                [
-                  ( "error",
-                    crate::message::object
-                      [
-                        ("type_", crate::message::string(error.type_)),
-                        ("message", crate::message::string(error.message)),
-                      ] ),
-                  ("content", crate::message::array Vec::new()),
-                ] ),
-          ],
+        crate::message::Json::Array(items) => crate::json::Json::Array(
+            items.iter().map(json_of_message).collect(),
+        ),
+        crate::message::Json::Object(fields) => {
+            crate::json::Json::Object(
+                fields
+                    .iter()
+                    .map(|(key, value)| {
+                        (key.clone(), json_of_message(value))
+                    })
+                    .collect(),
+            )
+        }
     }
-  ;
-  crate::message::object
-    ([
-       ("type_", crate::message::string("tool-result")),
-       ("id", crate::message::string(settled.call.id)),
-       ("name", crate::message::string(settled.call.name)),
-       ("result", result),
-     ]
-     /*RT-TODO append*/ +      if settled.call.provider_executed {
-       [ ("providerExecuted", crate::message::bool(true)) ]
-     } else { Vec::new())
-
-// ---------- one step over a folded turn ----------
 }
 
-
-}
-pub struct StepResult {
-    pub turn: crate::turn::Result,
-    pub settled: Vec<Settled>,
-    pub needs_continuation: bool,
-    pub declined: bool,
-    pub ends_turn: bool,
-}
-
-
-pub fn malformed_settled<T0>(arg0: T0 /*RT-TODO pattern (id, name, raw)*/) {
-  let excerpt =
-    if crate::string::length(raw) > 2048 { crate::string::sub(raw, 0, 2048) } else { raw
-  ;
-  let message =
-    "The tool input could not be parsed as JSON, so the call was not \
-     executed. Reissue the call with valid JSON arguments."
-     /*RT-TODO concat*/ +  if raw = "" { ""
-      } else {
-        crate::printf::sprintf
-          "\n\nInput excerpt (first {} of {} characters):\n{}{}"
-          (crate::string::length(excerpt)) (crate::string::length(raw)) excerpt
-          (if crate::string::length(raw) > crate::string::length(excerpt) { "\n[truncated]"
-           } else { "")
-  ;
-  failed
-    { id, name, input:  crate::message::object Vec::new(), provider_executed:  false }
-    "tool.input-json" message
-}
-
-
-}
-}} // RT-TODO: brace balance, missing close(s) before next item
-pub fn calls_of_turn(turn: crate::turn::Result) {
-  crate::list::filter_map
-    (match arg0 {
-      crate::message::tool(tool) => (
-          match tool.state {
-          crate::message::running { input, _ } =>
-              Some
-                {
-                  id:  tool.id,
-                  name:  tool.name,
-                  input:  crate::message::object(input),
-                  provider_executed:  tool.executed = Some(true),
-                },
-          crate::message::streaming(_) | crate::message::completed(_) | crate::message::error(_) =>
-              None),
-          }
-      crate::message::text(_) | crate::message::reasoning(_) | crate::message::compaction_part(_) => None),
+pub fn message_of_json(json: &crate::json::Json) -> crate::message::Json {
+    match json {
+        crate::json::Json::Null => crate::message::Json::Null,
+        crate::json::Json::Bool(value) => {
+            crate::message::Json::Bool(*value)
+        }
+        crate::json::Json::Number(text) => {
+            match text.parse::<i64>() {
+                Ok(value) => crate::message::Json::Int(value),
+                Err(_) => crate::message::Json::Float(
+                    text.parse::<f64>().unwrap_or(0.0),
+                ),
+            }
+        }
+        crate::json::Json::String(text) => {
+            crate::message::Json::String(text.clone())
+        }
+        crate::json::Json::Array(items) => {
+            crate::message::Json::Array(
+                items.iter().map(message_of_json).collect(),
+            )
+        }
+        crate::json::Json::Object(fields) => {
+            crate::message::Json::Object(
+                fields
+                    .iter()
+                    .map(|(key, value)| {
+                        (key.clone(), message_of_json(value))
+                    })
+                    .collect(),
+            )
+        }
     }
-    turn.content
-
-// Streaming tool input that never became a call settles
-// tool.input-incomplete (length variant when the output limit
-// cut the arguments off).
 }
 
+pub fn json_of_message_json(
+    json: &crate::message::Json,
+) -> crate::json::Json {
+    json_of_message(json)
+}
 
-pub fn incomplete_settled<T0>(turn: T0) {
-  crate::list::filter_map
-    (match arg0 {
-      crate::message::tool(tool) => (
-          match tool.state {
-          crate::message::streaming { input } =>
-              let message =
-                if turn.crate::turn::finish::reason == crate::turn::length {
-                  "The tool call was not executed because the output \
-                   token limit (stop reason: length) was reached before \
-                   you could complete the arguments. Break large \
-                   payloads into smaller tool calls and reissue the \
-                   call with complete arguments."
+pub fn message_json_of_json(
+    json: &crate::json::Json,
+) -> crate::message::Json {
+    message_of_json(json)
+}
+
+pub fn metadata_of_json(
+    json: &crate::json::Json,
+) -> Option<Vec<(String, crate::message::Json)>> {
+    match json {
+        crate::json::Json::Object(fields) => Some(
+            fields
+                .iter()
+                .map(|(key, value)| {
+                    (key.clone(), message_of_json(value))
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn settle_authorize_error(
+    call: Call,
+    error: AuthorizeError,
+) -> Settled {
+    match error {
+        AuthorizeError::Blocked(blocked) => failed(
+            call,
+            "permission.rejected",
+            &crate::permission::blocked_message(&blocked),
+        ),
+        AuthorizeError::Corrected(feedback) => {
+            failed(call, "permission.rejected", &feedback)
+        }
+        AuthorizeError::Declined => settle(None, call, Outcome::Declined),
+        AuthorizeError::Interrupted => settle(
+            None,
+            call,
+            Outcome::Failed(tools_interrupted()),
+        ),
+    }
+}
+
+fn leaf_stub(name: &str) -> ! {
+    panic!(
+        "RT-STUB: tool_loop leaf {} (other shard module) not landed typed",
+        name
+    )
+}
+
+pub fn execute_todowrite(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    match crate::tool_task::todo::validate(&json_of_message(&input)) {
+        Err(issues) => failed(
+            call.clone(),
+            "tool.execution",
+            &invalid_arguments(None, &call.name, &issues, &input),
+        ),
+        Ok(tool_input) => {
+            let authorize_error =
+                std::cell::RefCell::new(None::<AuthorizeError>);
+            let authorize = |request: &crate::tool_task::PermissionRequest| {
+                match authorize(
+                    context,
+                    &call,
+                    &request.action,
+                    request.resources.clone(),
+                    request.save.clone(),
+                ) {
+                    Ok(_) => true,
+                    Err(error) => {
+                        *authorize_error.borrow_mut() = Some(error);
+                        false
+                    }
+                }
+            };
+            let mut state = context.todo_state.lock();
+            let result = crate::tool_task::todo::execute(
+                &authorize,
+                Some(&mut state),
+                &tool_input,
+            );
+            drop(state);
+            if let Some(error) = authorize_error.into_inner() {
+                return settle_authorize_error(call, error);
+            }
+            match result {
+                Err(message) => {
+                    failed(call, "tool.execution", &message)
+                }
+                Ok(result) => completed_text(
+                    call,
+                    &result.content,
+                    metadata_of_json(&result.metadata),
+                    Some(crate::message::Json::Object(vec![(
+                        "todos".to_string(),
+                        message_of_json(
+                            &crate::tool_task::todo::todos_to_json(
+                                &result.output.todos,
+                            ),
+                        ),
+                    )])),
+                ),
+            }
+        }
+    }
+}
+
+pub fn execute_question(context: &Context, call: Call) -> Settled {
+    let input = call.input.clone();
+    match crate::tool_task::question::validate(&json_of_message(&input)) {
+        Err(issues) => failed(
+            call.clone(),
+            "tool.execution",
+            &invalid_arguments(None, &call.name, &issues, &input),
+        ),
+        Ok(tool_input) => match &context.question_ask {
+            None => {
+                // no ask channel: dismissal defect, stop the turn
+                *context.declined.lock() = true;
+                settle(None, call, Outcome::Declined)
+            }
+            Some(ask) => {
+                let authorize_error =
+                    std::cell::RefCell::new(None::<AuthorizeError>);
+                let authorize =
+                    |request: &crate::tool_task::PermissionRequest| {
+                        match authorize(
+                            context,
+                            &call,
+                            &request.action,
+                            request.resources.clone(),
+                            request.save.clone(),
+                        ) {
+                            Ok(_) => true,
+                            Err(error) => {
+                                *authorize_error.borrow_mut() =
+                                    Some(error);
+                                false
+                            }
+                        }
+                    };
+                let ask_locked =
+                    |request: &crate::tool_task::question::FormRequest| {
+                        let _guard = context.question_mutex.lock();
+                        ask(request)
+                    };
+                let parent_id = if context.codemode {
+                    context.parent_call_id.lock().clone()
                 } else {
-                  "Tool call arguments were not completed and were not \
-                   executed. Reissue the call with complete arguments."
-              ;
-              let excerpt =
-                if crate::string::length(input) > 2048 { crate::string::sub(input, 0, 2048)
-                } else { input
-              ;
-              let message =
-                message
-                 /*RT-TODO concat*/ +  if input = "" { ""
-                  } else {
-                    crate::printf::sprintf
-                      "\n\nInput excerpt (first {} of {} characters):\n{}{}"
-                      (crate::string::length(excerpt)) (crate::string::length(input)) excerpt
-                      (if crate::string::length(input) > crate::string::length(excerpt) {
-                         "\n[truncated]"
-                       } else { "")
-              ;
-              Some
-                (failed
-                   {
-                     id:  tool.id,
-                     name:  tool.name,
-                     input:  crate::message::object Vec::new(),
-                     provider_executed:  tool.executed = Some(true),
-                   }
-                   "tool.input-incomplete" message),
-          _ => None),
-          }
-      crate::message::text(_) | crate::message::reasoning(_) | crate::message::compaction_part(_) => None),
+                    None
+                };
+                // Question execute panics with the cancelled
+                // message on dismissal (OCaml Cancelled).
+                let result = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| {
+                        crate::tool_task::question::execute(
+                            &authorize,
+                            &ask_locked,
+                            &context.session_id,
+                            context.message_id.as_deref(),
+                            parent_id.as_deref(),
+                            &call.id,
+                            &tool_input,
+                        )
+                    }),
+                );
+                if let Some(error) = authorize_error.into_inner() {
+                    return settle_authorize_error(call, error);
+                }
+                match result {
+                    Err(_) => {
+                        // dismissal defect: settle Declined so
+                        // the step interrupts instead of feeding
+                        // the model a tool error it continues
+                        // from (esc appeared to not cancel)
+                        *context.declined.lock() = true;
+                        settle(None, call, Outcome::Declined)
+                    }
+                    Ok(Err(message)) => {
+                        failed(call, "tool.execution", &message)
+                    }
+                    Ok(Ok(result)) => completed_text(
+                        call,
+                        &result.content,
+                        metadata_of_json(&result.metadata),
+                        Some(crate::message::Json::Object(vec![(
+                            "answers".to_string(),
+                            crate::message::Json::Array(
+                                result
+                                    .output
+                                    .answers
+                                    .iter()
+                                    .map(|values| {
+                                        crate::message::Json::Array(
+                                            values
+                                                .iter()
+                                                .map(|value| {
+                                                    crate::message::Json::String(
+                                                        value.clone(),
+                                                    )
+                                                })
+                                                .collect(),
+                                        )
+                                    })
+                                    .collect(),
+                            ),
+                        )])),
+                    ),
+                }
+            }
+        },
     }
-    turn.content
-
-// step.ts: executeTool outcome flatMap toolOutput.truncate; a
-// Tool.Error message is truncated as a single text part and the
-// bounded text joins back into the error message.
 }
 
-
+pub fn execute_call_inner(context: &Context, call: Call) -> Settled {
+    if call.provider_executed {
+        // Hosted calls settle from the provider stream, never
+        // here; unsettled at step end they fail result-missing.
+        return settle(
+            None,
+            call,
+            Outcome::Failed(result_missing()),
+        );
+    }
+    if context.last_step
+        && context.ends_turn_tool.as_deref() != Some(call.name.as_str())
+    {
+        return failed(
+            call,
+            "tool.execution",
+            "Tools are disabled on the last step.",
+        );
+    }
+    match call.name.as_str() {
+        "read" | "glob" | "grep" | "edit" | "write" | "patch"
+        | "shell" | "webfetch" | "skill" | "wait" | "cancel"
+        | "request_secret" | "generate_image" | "generate_video"
+        | "cd" | "classify" => leaf_stub(&call.name),
+        "question" => execute_question(context, call),
+        "subagent" => {
+            let input = call.input.clone();
+            match crate::tool_task::subagent::validate(
+                &json_of_message(&input),
+            ) {
+                Err(issues) => failed(
+                    call.clone(),
+                    "tool.execution",
+                    &invalid_arguments(
+                        None,
+                        &call.name,
+                        &issues,
+                        &input,
+                    ),
+                ),
+                Ok(_) => {
+                    let result = context.subagent_handler.as_ref().map(
+                        |handler| {
+                            handler(&call.input, &|metadata| {
+                                if let Some(progress) = &context.progress {
+                                    progress(&call.id, metadata);
+                                }
+                            })
+                        },
+                    );
+                    execute_hosted(
+                        call,
+                        result,
+                        "Subagent is not available in this session.",
+                    )
+                }
+            }
+        }
+        "todowrite" => {
+            if context.todo_enabled == Some(false) {
+                failed(
+                    call,
+                    "tool.execution",
+                    "Tool is not available for this request: todowrite",
+                )
+            } else {
+                execute_todowrite(context, call)
+            }
+        }
+        "websearch" => {
+            // permission.assert (tool/plugin/websearch.ts):
+            // action websearch, resources [query], save ["*"],
+            // metadata {query}; ask goes to the surface
+            // permission footer, deny blocks.
+            let input = call.input.clone();
+            match &input {
+                crate::message::Json::Object(fields) => {
+                    match fields
+                        .iter()
+                        .find(|(key, _)| key == "query")
+                        .map(|(_, value)| value)
+                    {
+                        Some(crate::message::Json::String(query)) => {
+                            let query = query.clone();
+                            match authorize_with_metadata(
+                                context,
+                                &call,
+                                "websearch",
+                                vec![query.clone()],
+                                vec![("query".to_string(), query.clone())],
+                                None,
+                                None,
+                                Some(vec!["*".to_string()]),
+                            ) {
+                                Err(error) => {
+                                    settle_authorize_error(call, error)
+                                }
+                                Ok(_) => {
+                                    let result = context
+                                        .websearch_handler
+                                        .as_ref()
+                                        .map(|handler| {
+                                            handler(
+                                                &call.input,
+                                                &|metadata| {
+                                                    if let Some(progress) =
+                                                        &context.progress
+                                                    {
+                                                        progress(
+                                                            &call.id,
+                                                            metadata,
+                                                        );
+                                                    }
+                                                },
+                                            )
+                                        });
+                                    execute_hosted(
+                                        call,
+                                        result,
+                                        &format!(
+                                            "Unable to search the web for {}",
+                                            query
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        Some(_) => failed(
+                            call.clone(),
+                            "tool.execution",
+                            &invalid_arguments(
+                                None,
+                                &call.name,
+                                &[(
+                                    "query".to_string(),
+                                    "Expected string".to_string(),
+                                )],
+                                &input,
+                            ),
+                        ),
+                        None => failed(
+                            call.clone(),
+                            "tool.execution",
+                            &invalid_arguments(
+                                None,
+                                &call.name,
+                                &[(
+                                    "query".to_string(),
+                                    "Missing key".to_string(),
+                                )],
+                                &input,
+                            ),
+                        ),
+                    }
+                }
+                _ => failed(
+                    call.clone(),
+                    "tool.execution",
+                    &invalid_arguments(
+                        None,
+                        &call.name,
+                        &[(
+                            "root".to_string(),
+                            "Expected an object".to_string(),
+                        )],
+                        &input,
+                    ),
+                ),
+            }
+        }
+        "execute" => failed(
+            call,
+            "tool.execution",
+            "No tool named \"execute\" is currently available. Please use a tool from the available tool list.",
+        ),
+        name if context.extra_tools.iter().any(|extra| extra == name) => {
+            match &context.extra_handler {
+                None => failed(
+                    call.clone(),
+                    "tool.execution",
+                    &format!(
+                        "No tool named \"{}\" is currently available. Please use a tool from the available tool list.",
+                        name
+                    ),
+                ),
+                Some(handler) => match handler(name, &call.input) {
+                    Err(message) => {
+                        failed(call, "tool.execution", &message)
+                    }
+                    Ok(text) => settle(
+                        None,
+                        call,
+                        Outcome::Completed {
+                            content: text_content(&text),
+                            metadata: None,
+                            output: None,
+                        },
+                    ),
+                },
+            }
+        }
+        name
+            if context
+                .simulated_tools
+                .iter()
+                .any(|(simulated, _)| simulated == name) =>
+        {
+            let action = context
+                .simulated_tools
+                .iter()
+                .find(|(simulated, _)| simulated == name)
+                .map(|(_, action)| action.clone())
+                .unwrap_or_default();
+            match authorize(
+                context,
+                &call,
+                &action,
+                vec!["*".to_string()],
+                Some(vec!["*".to_string()]),
+            ) {
+                Err(error) => settle_authorize_error(call, error),
+                Ok(_) => match &context.simulated_handler {
+                    None => failed(
+                        call.clone(),
+                        "tool.execution",
+                        &format!(
+                            "No tool named \"{}\" is currently available. Please use a tool from the available tool list.",
+                            name
+                        ),
+                    ),
+                    Some(handler) => match handler(name, &call.input) {
+                        Err(message) => {
+                            failed(call, "tool.execution", &message)
+                        }
+                        Ok((content, output, metadata)) => settle(
+                            None,
+                            call,
+                            Outcome::Completed {
+                                content,
+                                metadata,
+                                output,
+                            },
+                        ),
+                    },
+                },
+            }
+        }
+        name => failed(
+            call.clone(),
+            "tool.execution",
+            &format!(
+                "No tool named \"{}\" is currently available. Please use a tool from the available tool list.",
+                name
+            ),
+        ),
+    }
 }
-}}} // RT-TODO: brace balance, missing close(s) before next item
-pub fn json_of_message_json<T0>(arg0: T0) { match arg0 {
-  crate::message::null => crate::json::null,
-  crate::message::bool(value) => crate::json::bool(value),
-  crate::message::int(value) => crate::json::number((string_of_int value)),
-  crate::message::float(value) => crate::json::number((crate::printf::sprintf("{}", value))),
-  crate::message::string(value) => crate::json::string(value),
-  crate::message::array(items) => crate::json::array((crate::list::map(json_of_message_json, items))),
-  crate::message::object(fields) =>
-      crate::json::object
-        (crate::list::map((|(key, value)| (key, json_of_message_json value)), fields)),
- }
-} // RT-TODO: value binding, call-site shape
 
+pub fn execute_call(context: &Context, call: Call) -> Settled {
+    // scrub_settled (env-secret redaction) awaits the redactor
+    // leaf; settlement itself is execute_call_inner.
+    // RT-TODO: scrub via context.redactor once env_secret lands.
+    execute_call_inner(context, call)
+}
 
-pub fn message_json_of_json<T0>(arg0: T0) { match arg0 {
-  crate::json::null => crate::message::null,
-  crate::json::bool(value) => crate::message::bool(value),
-  crate::json::number(raw) => (
-      match int_of_string_opt raw {
-      Some(value) => crate::message::int(value),
-      None => crate::message::float((float_of_string raw))),
-      }
-  crate::json::string(value) => crate::message::string(value),
-  crate::json::array(items) => crate::message::array((crate::list::map(message_json_of_json, items))),
-  crate::json::object(fields) =>
-      crate::message::object
-        (crate::list::map((|(key, value)| (key, message_json_of_json value)), fields)),
- }
-} // RT-TODO: value binding, call-site shape
+pub fn execute_calls_with<F: Fn(&Context, Call) -> Settled + Drop>(
+    execute: F,
+    context: &Context,
+    calls: Vec<Call>,
+) -> Vec<Settled> {
+    // OCaml runs one thread per call and settles in call order;
+    // a decline interrupts siblings not yet finished. Sequential
+    // here preserves order and decline interruption of queued
+    // asks. RT-TODO: thread-per-call concurrency.
+    calls.into_iter().map(|call| execute(context, call)).collect()
+}
 
+pub fn reset_declined(context: &Context) {
+    *context.declined.lock() = false;
+}
+
+pub fn execute_calls(
+    context: &Context,
+    calls: Vec<Call>,
+) -> Vec<Settled> {
+    execute_calls_with(execute_call, context, calls)
+}
+
+pub fn tool_content_json(
+    content: &crate::message::ToolContent,
+) -> crate::message::Json {
+    match content {
+        crate::message::ToolContent::ToolText { text } => {
+            crate::message::Json::Object(vec![
+                (
+                    "type".to_string(),
+                    crate::message::Json::String("text".to_string()),
+                ),
+                (
+                    "text".to_string(),
+                    crate::message::Json::String(text.clone()),
+                ),
+            ])
+        }
+        crate::message::ToolContent::ToolFile { uri, mime, name } => {
+            let mut fields = vec![
+                (
+                    "type".to_string(),
+                    crate::message::Json::String("file".to_string()),
+                ),
+                (
+                    "uri".to_string(),
+                    crate::message::Json::String(uri.clone()),
+                ),
+                (
+                    "mime".to_string(),
+                    crate::message::Json::String(mime.clone()),
+                ),
+            ];
+            if let Some(name) = name {
+                fields.push((
+                    "name".to_string(),
+                    crate::message::Json::String(name.clone()),
+                ));
+            }
+            crate::message::Json::Object(fields)
+        }
+    }
+}
+
+pub fn tool_result_json(settled: &Settled) -> crate::message::Json {
+    let result = match &settled.outcome {
+        Outcome::Completed { content, metadata, output } => {
+            let mut fields = vec![
+                (
+                    "status".to_string(),
+                    crate::message::Json::String("completed".to_string()),
+                ),
+                (
+                    "content".to_string(),
+                    crate::message::Json::Array(
+                        content.iter().map(tool_content_json).collect(),
+                    ),
+                ),
+            ];
+            if let Some(metadata) = metadata {
+                fields.push((
+                    "metadata".to_string(),
+                    crate::message::Json::Object(metadata.clone()),
+                ));
+            }
+            if let Some(output) = output {
+                fields.push(("output".to_string(), output.clone()));
+            }
+            crate::message::Json::Object(fields)
+        }
+        Outcome::Failed(error) => crate::message::Json::Object(vec![
+            (
+                "status".to_string(),
+                crate::message::Json::String("error".to_string()),
+            ),
+            (
+                "error".to_string(),
+                crate::message::Json::Object(vec![
+                    (
+                        "type".to_string(),
+                        crate::message::Json::String(error.type_.clone()),
+                    ),
+                    (
+                        "message".to_string(),
+                        crate::message::Json::String(
+                            error.message.clone(),
+                        ),
+                    ),
+                ]),
+            ),
+        ]),
+        Outcome::Declined => crate::message::Json::Object(vec![
+            (
+                "status".to_string(),
+                crate::message::Json::String("error".to_string()),
+            ),
+            (
+                "error".to_string(),
+                crate::message::Json::Object(vec![
+                    (
+                        "type".to_string(),
+                        crate::message::Json::String(
+                            declined_error_for(&settled.call).type_,
+                        ),
+                    ),
+                    (
+                        "message".to_string(),
+                        crate::message::Json::String(
+                            declined_error_for(&settled.call).message,
+                        ),
+                    ),
+                ]),
+            ),
+        ]),
+    };
+    crate::message::Json::Object(vec![
+        (
+            "id".to_string(),
+            crate::message::Json::String(settled.call.id.clone()),
+        ),
+        (
+            "name".to_string(),
+            crate::message::Json::String(settled.call.name.clone()),
+        ),
+        ("result".to_string(), result),
+    ])
+}

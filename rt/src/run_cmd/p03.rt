@@ -464,7 +464,7 @@ pub fn execute(mut store: String /* RT-TODO: param type */, mut transport: Trans
                                                                                 let mut error = take_structured_error(message);
                                                                                                                                                                 crate::session::record_turn_failure(Some(error),
                                                                                     session, message);
-                                                                                if (!cancelled().lock().unwrap().clone()) {
+                                                                                if (!cancelled().lock().clone()) {
                                                                                                                                                                         report_error(sink,
                                                                                         options.format, session_id,
                                                                                         Some(error), message);

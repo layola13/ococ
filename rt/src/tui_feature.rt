@@ -6,3 +6,7 @@ pub mod p02;
 pub use p02::*;
 pub mod p03;
 pub use p03::*;
+// Cross-shard aliases (tui_data uses OCaml snake_case type names).
+pub type Diff_file = DiffFile;
+pub type Stats_input = StatsInput;
+pub type Plugin_info = crate::plugin::Info;

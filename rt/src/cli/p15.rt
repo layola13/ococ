@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application, object
-pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_final = false */, ctx: RtAny, session: RtAny, agent_id: RtAny, model: RtAny, emit: RtAny) -> RtAny {
+pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_final = false */, ctx: RtAny, session: RtAny, agent_id: &str, model: RtAny, emit: RtAny) -> RtAny {
       /* One drain per session: a concurrent turn for the same
          session (background-child notice resume, goal synthetic,
          second surface) coalesces into the active drain instead of
@@ -13,69 +13,63 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
          active drain reloads history each step, so it is seen, not
          lost. Re-entry on the owning thread (wake drain already
          registered) runs as before and does not finish the drain. */
-      let claim = crate::session_execution::claim_drain session.crate::session::id ;
-      if claim = crate::session_execution::Busy then Ok ()
-      else
+      let claim = crate::session_execution::claim_drain(session.id) ;
+      if claim == crate::session_execution::Busy { Ok()
+      } else {
         /* Transport-level interrupt: the streaming read polls this
            check every 50ms and aborts the response, so serve/ACP/
            run interrupts land mid-stream, not only at step
            boundaries (the TUI registers its own flag; chain it). */
-        let previous_interrupt_check = crate::provider_transport::interrupt_check () ;
-        crate::provider_transport::set_interrupt_check
-          (Some
-             (fun () ->
-               crate::session_execution::is_interrupted session.crate::session::id
+        let previous_interrupt_check = crate::provider_transport::interrupt_check() ;
+        crate::provider_transport::set_interrupt_check((Some((||
+               crate::session_execution::is_interrupted(session.id)
                ||
-               match previous_interrupt_check with
-               | Some check -> check ()
-               | None -> false));
-        crate::fun::protect
-          finally: (fun () ->
-            crate::provider_transport::set_interrupt_check previous_interrupt_check;
-            if claim = crate::session_execution::Owned then
-              crate::session_execution::finish_drain session.crate::session::id)
-          (fun () ->
+               match previous_interrupt_check {
+                Some(check) => ( check()
+               ),  None => ( false) } ))));
+        crate::fun::protect((||
+            crate::provider_transport::set_interrupt_check(previous_interrupt_check);
+            if claim == crate::session_execution::Owned {
+              crate::session_execution::finish_drain(session.id) } ), (||
             /* Identity: id-keyed lookups during the turn (compaction,
                goal, subagent) must resolve to this live object, the
                one carrying the admitted prompt -- not a store copy
                reloaded from DB. */
-            (match crate::session_store::get ctx.store session.crate::session::id with
-             | Some recorded when recorded == session -> ()
-             | _ -> ignore ( crate_::session_store::put ctx.store session));
+            (match crate::session_store::get(ctx.store, session.id) {
+              Some(recorded) if recorded == session => ( ()
+             ),  _ => ( ignore ( crate::session_store::put(ctx.store, session))) } );
             /* Admitted inbox items (background notices, resume:false
                prompts) land in history before the turn reads it. */
-            session.crate::session::time_busy <- Some ( crate_::message::now_ms ());
-            if crate::session_deep::promote_inbox reach: Poly::Input ctx.deep session > 0 then
-              persist_session ctx session;
+            session.time_busy <- Some( crate::message::now_ms());
+            if crate::session_deep::promote_inbox(Poly::Input, ctx.deep, session) > 0 {
+              persist_session(ctx, session) } ;
             /* cxu save call limit: turn-boundary trigger before
                the first model call of the turn (in-place
                compaction, optional upstream id rotation; the
                queued/steer inbox is untouched and this turnRtAny
                prompt rides the kept tail). */
-            rt_option_iter
-              (fun boundary -> boundary ctx session model)
-              *save_limit_turn_hook;
-            maybe_generate_title ctx ~session ~model ();
+            rt_option_iter((|boundary| boundary ctx session model), *save_limit_turn_hook);
+            maybe_generate_title(ctx, session, model, ());
             let emit =
-              match (*acp_child_emit_hook, acp_child_of ctx session) with
-              | Some hook, Some (root_session_id, child) -> (
+              match (*acp_child_emit_hook, acp_child_of(ctx, session)) {
+               Some(hook), Some((root_session_id, child)) => ( (
                   match
                     hook ~root_session_id child
-                      cwd: session.crate::session::location.directory
-                  with
-                  | Some child_emit -> child_emit
-                  | None -> emit)
-              | _ -> emit
-            ;
+                      cwd: session.location.directory
+                  {
+                   Some(child_emit) => ( child_emit
+                  ),  None => ( emit) } )
+              ),  _ => ( emit
+            ) } ;
             /* Goal watchdog: execution events arm/disarm the wait
                timer and pause on failure; a child turn touches the
                parent goalRtAny timer. */
-            let goal_event event =
-              match goal_of ctx with
-              | Some goal ->
-                  crate::goal_wire::on_event goal session_id: session.crate::session::id event
-              | None -> ()
-            ;
+            let goal_event = |event|
+              match goal_of(ctx) {
+               Some(goal) => (
+                  crate::goal_wire::on_event(goal, session.id, event)
+              ),  None => ( ()
+            ) } ;
             goal_event Poly::Execution_started;
             goal_event Poly::Step_started;
             /* Callers that do not fold events themselves (subagent
@@ -83,28 +77,27 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                assistant into its own session; otherwise the childRtAny
                answer never lands in child history and its events
                pollute the parent fold. */
-            let collected = ref [] ;
-            let emit event =
-              if settle_final then collected = event :: *collected;
+            let collected = rt_ref(vec![]) ;
+            let emit = |event|
+              if settle_final { collected = rt_cons(event, *collected) } ;
               emit event
             ;
             let result_ =
-              match resolve_copilot_auto ctx ~session model with
-              | Error error -> Error error
-              | Ok model ->
+              match resolve_copilot_auto(ctx, session, model) {
+               Err(error) => ( Err(error)
+              ),  Ok(model) => (
                   stream_turn_depth ?ask ?on_retry ctx depth: 0
                     overflow_recovered: false ~session ~agent_id ~model ~emit
-            ;
-            (match result with
-             | (Ok () | Error "Step interrupted") when settle_final -> (
-                 match crate::turn::complete ( crate_::turn::fold (rt_list_rev, collected)) with
-                 | Ok turn when turn.crate::turn::content != [] ->
+            ) } ;
+            (match result {
+              (Ok() | Err("Step interrupted")), if settle_final => ( (
+                 match crate::turn::complete(( crate::turn::fold((rt_list_rev, collected)))) {
+                  Ok(turn) if turn.content != vec![] => (
                      ignore
-                       ( crate_::session::add_message session
-                          ( crate_::message::assistant agent: agent_id ~model
+                       ( crate::session::add_message(session, ( crate::message::assistant agent: agent_id ~model
                              error: 
-                               (match result with
-                                | Error _ ->
+                               (match result {
+                                 Err(_) => (
                                     Some
                                       {
                                         crate::message::type_ = "aborted";
@@ -112,75 +105,66 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                         status = None;
                                         retryAfterMs = None; response_body = None;
                                       }
-                                | Ok () -> None)
-                             time_first_token: turn.crate::turn::time_first_token
-                             time_streamed: turn.crate::turn::time_streamed
-                             time_completed: ( crate_::message::now_ms ())
+                                ),  Ok() => ( None) } )
+                             time_first_token: turn.time_first_token
+                             time_streamed: turn.time_streamed
+                             time_completed: ( crate::message::now_ms())
                              finish: 
-                               ( crate_::turn::finish_reason_to_string
-                                  turn.crate::turn::finish.reason)
-                             tokens: turn.crate::turn::tokens turn.crate::turn::content));
-                     persist_session ctx session
-                 | _ -> ())
-             | _ -> ());
+                               ( crate::turn::finish_reason_to_string(turn.finish.reason))
+                             tokens: turn.tokens turn.content)));
+                     persist_session(ctx, session)
+                 ),  _ => ( ()) } )
+             ),  _ => ( ()) } );
             goal_event Poly::Step_ended;
-            (match result with
-             | Ok () -> goal_event Poly::Execution_succeeded
-             | Error _
-               when crate::session_execution::is_interrupted session.crate::session::id ->
-                 goal_event (Poly::Execution_interrupted "user")
-             | Error message -> goal_event (Poly::Execution_failed message));
-            result)
+            (match result {
+              Ok() => ( goal_event Poly::Execution_succeeded
+             )  Err(_),
+               if crate::session_execution::is_interrupted(session.id) => (
+                 goal_event (Poly::Execution_interrupted("user"))
+             ),  Err(message) => ( goal_event (Poly::Execution_failed(message))) } );
+            result))
 
     /* Wake a session for an admitted prompt: run its turn beside the
        caller. A prompt admitted to the session whose turn is already
        running (codemode fetch from inside that turn) coalesces into
        the active drain, which reloads history each step. */
     and wake_session ctx ?current_session_id session_id =
-      wake_session_ids ctx ?current_session_id inbox_ids: [] session_id
+      wake_session_ids ctx ?current_session_id inbox_ids: vec![] session_id
 
     and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
-      if current_session_id = Some session_id && inbox_ids = [] then ()
-      else (
-        let already = not ( crate_::session_execution::begin_drain session_id) ;
-        if already then {
-          rt_mutex_lock wake_mutex;
+      if current_session_id == Some(session_id) && inbox_ids == vec![] { ()
+      } else { (
+        let already = not ( crate::session_execution::begin_drain(session_id)) ;
+        if already { {
+          rt_mutex_lock(wake_mutex());
           let pending =
-            rt_option_value (rt_hashtbl_find_opt wake_pending_inbox session_id)
-              default: []
+            rt_option_value((rt_hashtbl_find_opt(wake_pending_inbox, session_id)), vec![])
           ;
-          rt_hashtbl_replace wake_pending_inbox session_id
-            (pending @ if inbox_ids = [] then [ "" ] else inbox_ids);
-          rt_mutex_unlock wake_mutex
-        };
-        if not already then
+          rt_hashtbl_replace(wake_pending_inbox, session_id, (pending @ if inbox_ids == vec![] { [ "" ] } else { inbox_ids } ));
+          rt_mutex_unlock(wake_mutex())
+        } } ;
+        if not already {
           ignore
-            (rt_thread_create
-               (fun () ->
-                 let drain_continue = ref false ;
+            (rt_thread_create((||
+                 let drain_continue = rt_ref(false) ;
                  (try
-                    match crate::session_store::get ctx.store session_id with
-                    | None -> ()
-                    | Some session ->
+                    match crate::session_store::get(ctx.store, session_id) {
+                     None => ( ()
+                    ),  Some(session) => (
                         let agent_id =
-                          rt_option_value session.crate::session::agent
-                            default: (default_agent_id ctx)
+                          rt_option_value(session.agent, (default_agent_id(ctx)))
                         ;
                         let model =
-                          rt_option_value session.crate::session::model
-                            default: 
-                              (rt_option_value (default_model_ref ctx)
-                                 default: empty_model_ref)
+                          rt_option_value(session.model, (rt_option_value((default_model_ref(ctx)), empty_model_ref)))
                         ;
-                        let events = ref [] ;
+                        let events = rt_ref(vec![]) ;
                         /* assistantMessageID is known at step start ;
                            the original; pre-generate it so the bus
                            frames name the message that settles below.
                            Later steps rotate it in the publisher. */
-                        let assistant_message_id = crate::message::create_id () ;
+                        let assistant_message_id = crate::message::create_id() ;
                         let publisher =
-                          rt_option_map
-                            (fun producer ->
+                          rt_option_map((|producer|
                               /* step.ts Input: resolved credential,
                                  catalog pricing, snapshot service. */
                               /* Resolved.credentialID from the actual
@@ -188,130 +172,101 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                  only, env/configured/keyless/identity
                                  carry none. */
                               let credential_id =
-                                crate::runner_routing::credential_id_of
-                                  (runner_config ctx)
-                                  {
+                                crate::runner_routing::credential_id_of((runner_config(ctx)), {
                                     crate::session_runner::session_id;
-                                    agent = agent_info ctx agent_id;
+                                    agent = agent_info(ctx, agent_id);
                                     model;
                                     step = 1;
                                     attempt = 1;
                                     last_step = false;
-                                    system = [];
-                                    history = [];
-                                  }
+                                    system = vec![];
+                                    history = vec![];
+                                  })
                               ;
                               let costs =
                                 match
-                                  crate::models_catalog::find_model ctx.catalog
-                                    model.providerID model.id
-                                with
-                                | Some info ->
-                                    rt_list_map
-                                      (fun (cost : crate::models_catalog::cost) ->
+                                  crate::models_catalog::find_model(ctx.catalog, model.providerID, model.id)
+                                {
+                                 Some(info) => (
+                                    rt_list_map((|cost: crate::models_catalog::cost|
                                         {
                                           crate::session_usage::tier_context_size =
-                                            rt_option_map float_of_int
-                                              cost.tier_size;
+                                            rt_option_map(rt_float_of_int, cost.tier_size);
                                           input = cost.input;
                                           output = cost.output;
                                           cache_read = cost.cache_read;
                                           cache_write = cost.cache_write;
-                                        })
-                                      info.cost
-                                | None -> []
-                              ;
+                                        }), info.cost)
+                                ),  None => ( vec![]
+                              ) } ;
                               let snapshot =
-                                ctx.config_wire.crate::config_wire::snapshot
+                                ctx.config_wire.snapshot
                               ;
-                              crate::server_events::turn_publisher producer
-                                ~session_id agent: agent_id ~model
-                                ~assistant_message_id ?credential_id ~costs
-                                capture_snapshot: (fun () ->
-                                  crate::snapshot::capture snapshot)
-                                snapshot_files: (fun ~from ~to_ ->
-                                  match crate::snapshot::files snapshot ~from ~to_ with
-                                  | Ok files -> Some files
-                                  | Error _ -> None)
-                                ())
-                            *serve_event_producer
+                              crate::server_events::turn_publisher(producer, session_id, agent_id, model, assistant_message_id, Some(credential_id), costs, (||
+                                  crate::snapshot::capture(snapshot)), (|from, to_|
+                                  match crate::snapshot::files(snapshot, from, to_) {
+                                   Ok(files) => ( Some(files)
+                                  ),  Err(_) => ( None) } ), ())), *serve_event_producer)
                         ;
-                        rt_option_iter
-                          (fun publisher ->
-                            crate::server_events::turn_begin publisher ~inbox_ids ())
-                          publisher;
+                        rt_option_iter((|publisher|
+                            crate::server_events::turn_begin(publisher, inbox_ids, ())), publisher);
                         let acp_emit =
-                          match *acp_wake_emit_hook with
-                          | Some hook ->
+                          match *acp_wake_emit_hook({
+                          ),  Some(hook) => (
                               hook ~session_id
-                                cwd: session.crate::session::location.directory
-                          | None -> None
-                        ;
-                        let emit event =
-                          events = event :: *events;
-                          rt_option_iter (fun emit -> emit event) acp_emit;
-                          match (publisher, event) with
-                          | Some publisher, crate::turn::Step_start { index } ->
-                              crate::server_events::turn_step_start publisher ~index
-                          | Some publisher, event ->
-                              crate::server_events::turn_publish_event publisher event
-                          | None, _ -> ()
-                        ;
+                                cwd: session.location.directory
+                          ) ),  None => ( None
+                        ) }) ;
+                        let emit = |event|
+                          events = rt_cons(event, *events);
+                          rt_option_iter((|emit| emit event), acp_emit);
+                          match (publisher, event) {
+                          )  Some(publisher), crate::turn::Step_start { index } => (
+                              crate::server_events::turn_step_start(publisher, index)
+                          ) ),  Some(publisher), event => (
+                              crate::server_events::turn_publish_event(publisher, event)
+                          ) ),  None, _ => ( ()
+                        ) } ;
                         (match
-                           stream_turn
-                             ask: 
-                               (match *acp_ask_hook with
-                                | Some ask -> ask
-                                | None -> crate::permission::wait_reply)
-                             on_retry: 
-                               (rt_option_map
-                                  (fun publisher ~attempt ~delay_ms ~error
-                                       ~fresh_assistant ->
-                                    crate::server_events::turn_retry_scheduled
-                                      publisher ~attempt ~delay_ms ~error
-                                      ~fresh_assistant)
-                                  publisher)
-                             ctx ~session ~agent_id ~model ~emit
-                         with
-                         | Ok () -> (
-                             rt_option_iter
-                               (fun publisher ->
-                                 crate::server_events::turn_finish publisher
-                                   outcome: (Ok ()))
-                               publisher;
+                           stream_turn((match *acp_ask_hook {
+                                 Some(ask) => ( ask
+                                )  None => ( crate::permission::wait_reply) } ), (rt_option_map((|publisher, attempt, delay_ms, error, fresh_assistant|
+                                    crate::server_events::turn_retry_scheduled(publisher, attempt, delay_ms, error, fresh_assistant)), publisher)), ctx, session, agent_id, model, emit)
+                         {
+                          Ok() => ( (
+                             rt_option_iter((|publisher|
+                                 crate::server_events::turn_finish(publisher, (Ok()))), publisher);
                              match
-                               crate::turn::complete ( crate_::turn::fold (rt_list_rev, events))
-                             with
-                             | Ok turn ->
-                                 let settled_snapshot, settled_raw_finish,
-                                     settled_cost, settled_credential =
-                                   match publisher with
-                                   | Some publisher ->
-                                       crate::server_events::turn_settled publisher
-                                   | None -> (None, None, None, None)
-                                 ;
+                               crate::turn::complete(( crate::turn::fold((rt_list_rev, events))))
+                             {
+                              Ok(turn) => (
+                                 let (settled_snapshot, settled_raw_finish,
+                                     settled_cost, settled_credential ) =
+                                   match publisher {
+                                   ),  Some(publisher) => (
+                                       crate::server_events::turn_settled(publisher)
+                                   ) ),  None => ( (None, None, None, None)
+                                 ) } ;
                                  ignore
-                                   ( crate_::session::add_message session
-                                      ( crate_::message::assistant
+                                   ( crate::session::add_message(session, ( crate::message::assistant
                                          time_first_token: turn.time_first_token
                                          time_streamed: turn.time_streamed
                                          id: 
-                                           (match publisher with
-                                            | Some publisher ->
+                                           (match publisher {
+                                             Some(publisher) => (
                                                 Server_events
                                                 .turn_assistant_message_id
                                                   publisher
-                                            | None -> assistant_message_id)
+                                            ),  None => ( assistant_message_id) } )
                                          agent: agent_id ~model
-                                         time_completed: ( crate_::message::now_ms ())
+                                         time_completed: ( crate::message::now_ms())
                                          finish: 
-                                           ( crate_::turn::finish_reason_to_string
-                                              turn.finish.reason)
+                                           ( crate::turn::finish_reason_to_string(turn.finish.reason))
                                          snapshot: settled_snapshot
                                          rawFinish: settled_raw_finish
                                          cost: settled_cost
                                          credentialID: settled_credential
-                                         tokens: turn.tokens turn.content));
+                                         tokens: turn.tokens turn.content)));
                                  /* SessionMessageIdle: the execution
                                     end records the idle marker after
                                     the assistant message (failure does
@@ -323,50 +278,34 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                                     drain continues with another turn,
                                     so no idle marker yet. */
                                  if
-                                   crate::session_deep::has_pending_input ctx.deep
-                                     session_id
-                                 then drain_continue = true
-                                 else {
+                                   crate::session_deep::has_pending_input(ctx.deep, session_id)
+                                 { drain_continue = true
+                                 } else { {
                                    let idle_message =
-                                     crate::message::idle "succeeded"
+                                     crate::message::idle("succeeded")
                                    ;
                                    ignore
-                                     ( crate_::session::add_message session
-                                        idle_message);
-                                   crate::session_view::apply_execution session
-                                     now: ( crate_::message::time_created idle_message)
-                                     outcome: "succeeded" reason: "user"
+                                     ( crate::session::add_message(session, idle_message));
+                                   crate::session_view::apply_execution(session, ( crate::message::time_created(idle_message)), "succeeded", "user")
                                  }
-                             | Error message ->
-                                 crate::session::record_turn_failure
-                                   agent: agent_id ~model session message)
-                         | Error message ->
+                             )  }  Err(message) => (
+                                 crate::session::record_turn_failure(agent_id, model, session, message)) } )
+                         ),  Err(message) => (
                              let typed_error =
-                               take_turn_error session_id message
+                               take_turn_error(session_id, message)
                              ;
-                             rt_option_iter
-                               (fun publisher ->
-                                 crate::server_events::turn_finish publisher
-                                   outcome: 
-                                     (Error
-                                        (rt_option_value typed_error
-                                           default: 
-                                             ( crate_::message::error_of_message
-                                                message))))
-                               publisher;
-                             crate::session::record_turn_failure agent: agent_id ~model
-                               error: typed_error session message);
-                        persist_session ctx session
-                  with _ -> ());
-                 crate::session_execution::finish_drain session_id;
-                 rt_mutex_lock wake_mutex;
+                             rt_option_iter((|publisher|
+                                 crate::server_events::turn_finish(publisher, (Err((rt_option_value(typed_error, ( crate::message::error_of_message(message)))))))), publisher);
+                             crate::session::record_turn_failure(agent_id, model, typed_error, session, message)) } );
+                        persist_session(ctx, session)
+                  with _ -> ()) } );
+                 crate::session_execution::finish_drain(session_id);
+                 rt_mutex_lock(wake_mutex());
                  let pending =
-                   rt_option_value
-                     (rt_hashtbl_find_opt wake_pending_inbox session_id)
-                     default: []
+                   rt_option_value((rt_hashtbl_find_opt(wake_pending_inbox, session_id)), vec![])
                  ;
-                 rt_hashtbl_remove wake_pending_inbox session_id;
-                 rt_mutex_unlock wake_mutex;
+                 rt_hashtbl_remove(wake_pending_inbox, session_id);
+                 rt_mutex_unlock(wake_mutex());
                  /* Drain loop: queued input (admitted resume:false,
                     or queue delivery behind this turn) runs next, one
                     queued item per turn; a failed turn leaves it
@@ -376,9 +315,8 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
                     is tracked by the idle marker: no idle marker and
                     input waiting means continue. */
                  let continue_drain = *drain_continue ;
-                 if pending != [] || continue_drain then
-                   wake_session_ids ctx inbox_ids: pending session_id)
-               ()))
+                 if pending != vec![] || continue_drain {
+                   wake_session_ids ctx inbox_ids: pending session_id } ), ())) } )
 
     /* Code Mode execute host for this session: real agent()/llm() over
        child sessions (Codemode_agents_wire) and background-job notice
@@ -386,54 +324,50 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
     and ensure_codemode ?ask ?saved ctx (session : crate::session::t) ~agent_id
         ~(model : crate::message::model_ref) ~emit =
       let ask_fn =
-        rt_option_value ask
-          default: (fun request ->
-            crate::permission::noninteractive_reply auto: false request)
-      ;
+        rt_option_value(ask, (|request|
+            crate::permission::noninteractive_reply auto: false request))
+       }  } ;
       let ask_ref =
-        match rt_hashtbl_find_opt codemode_asks session.id with
-        | Some existing ->
+        match rt_hashtbl_find_opt(codemode_asks, session.id) {
+         Some(existing) => (
             existing = ask_fn;
             existing
-        | None ->
+        ),  None => (
             let created = ref ask_fn ;
-            rt_hashtbl_replace codemode_asks session.id created;
+            rt_hashtbl_replace(codemode_asks, session.id, created);
             created
-      ;
-      (match rt_hashtbl_find_opt codemode_contexts session.id with
-       | Some context ->
-           context.crate::tool_loop::ask <- ask_fn;
-           (match saved with
-            | Some saved ->
-                context.crate::tool_loop::saved <- saved;
-                context.crate::tool_loop::permission_scope <-
-                  Some (project_id_of (session_directory session))
-            | None -> ())
-       | None -> ());
-      crate::codemode_exec::set_notice_handler
-        (fun ~session_id ~job_id ~status ~output ~error ->
+      ) } ;
+      (match rt_hashtbl_find_opt(codemode_contexts, session.id) {
+        Some(context) => (
+           context.ask <- ask_fn;
+           (match saved {
+             Some(saved) => (
+                context.saved <- saved;
+                context.permission_scope <-
+                  Some(project_id_of((session_directory(session))))
+            ),  None => ( ()) } )
+       ),  None => ( ()) } );
+      crate::codemode_exec::set_notice_handler((|session_id, job_id, status, output, error|
           ignore
-            ( crate_::codemode_agents_wire::deliver_notice store: ctx.store
-               persist: (persist_session ctx)
-               resume: (fun resumed ->
+            ( crate::codemode_agents_wire::deliver_notice store: ctx.store
+               persist: (persist_session(ctx))
+               resume: (|resumed|
                  ignore
                    (stream_turn settle_final: true ctx session: resumed
                       agent_id: 
-                        (rt_option_value resumed.crate::session::agent
-                           default: (default_agent_id ctx))
+                        (rt_option_value(resumed.agent, (default_agent_id(ctx))))
                       model: 
-                        (rt_option_value resumed.crate::session::model
-                           default: empty_model_ref)
-                      emit: (fun _ -> ())))
-               ~session_id ~job_id ~status ?output ?error ()));
+                        (rt_option_value(resumed.model, empty_model_ref))
+                      emit: (|_| ())))
+               ~session_id ~job_id ~status ?output ?error())));
       let flags =
-        crate::server_seed::resolve_flags channel: app_channel ctx.config_entries
+        crate::server_seed::resolve_flags(app_channel(), ctx.config_entries)
       ;
-      let flag key =
-        match rt_list_assoc_opt key flags with
-        | Some state -> state.crate::server_seed::enabled
-        | None -> false
-      ;
+      let flag = |key|
+        match rt_list_assoc_opt(key, flags) {
+         Some(state) => ( state.enabled
+        ),  None => ( false
+      ) } ;
       let mode : crate::codemode::mode =
         {
           full = flag "full_codemode";
@@ -447,409 +381,278 @@ pub fn stream_turn(ask: RtAny, on_retry: RtAny, arg2: RtAny /* pattern: settle_f
       let wait =
         mode.full && flag "codemode_wait" && not (flag "subagent_join")
       ;
-      if mode.full && not *codemode_warmup_started then {
-        codemode_warmup_started = true;
-        ignore (rt_thread_create crate::codemode_exec::warmup ())
-      };
+      if mode.full && not *codemode_warmup_started({ {
+        codemode_warmup_started() = true;
+        ignore (rt_thread_create(crate::codemode_exec::warmup, ()))
+      } }) ;
       /* tool.ts snapshot: hidden (model policy) and whole-tool
          permission-denied tools never enter the Code Mode inventory, so
          the runtime catalog/search cannot offer them. Rebuilt every
          turn: a browser attaching/detaching (or any gate/permission
          change) refreshes the cached hostRtAny inventory, matching the
          catalog text the runner rebuilds per request. */
-      let codemode_entries () =
-        let policy = policy_of (agent_info ctx agent_id) session ;
-        let gates = namespace_gates session_id: session.crate::session::id ctx ;
-        let plugin_tools = plugin_surface_tools ctx ;
+      let codemode_entries() =
+        let policy = policy_of((agent_info(ctx, agent_id)), session) ;
+        let gates = namespace_gates(session.id, ctx) ;
+        let plugin_tools = plugin_surface_tools(ctx) ;
         let plugin_claimed =
-          rt_list_map
-            (fun ((d : crate::tool_loop::definition), _) -> d.name)
-            plugin_tools
+          rt_list_map((|((d : crate::tool_loop::definition), _)| d.name), plugin_tools)
         ;
         let denied_actions =
-          rt_list_filter
-            ( crate_::permission::is_action_denied policy)
-            (rt_list_map
-               (fun (d : crate::tool_loop::definition) -> d.permission_action)
-               ( crate_::tool_loop::registry
-               @ rt_list_map fst plugin_tools))
+          rt_list_filter(( crate::permission::is_action_denied(policy)), (rt_list_map((|d: crate::tool_loop::definition| d.permission_action), ( rt_append(crate::tool_loop::registry, rt_list_map(fst, plugin_tools))))))
         ;
         let plugin_entries =
-          crate::codemode_exec::entries_of_schemas
-            (rt_list_filter_map
-               (fun ((d : crate::tool_loop::definition), input_schema) ->
+          crate::codemode_exec::entries_of_schemas((rt_list_filter_map((|((d : crate::tool_loop::definition), input_schema)|
                  if
-                   d.codemode = crate::tool_loop::Direct
-                   || rt_list_mem d.permission_action denied_actions
-                 then None
-                 else
-                   Some
-                     ( d.name,
+                   d.codemode == crate::tool_loop::Direct
+                   || rt_list_mem(d.permission_action, denied_actions)
+                 { None
+                 } else {
+                   Some(( d.name,
                        d.description,
-                       rt_option_value input_schema
-                         default: 
-                           (crate::message::Object
-                              [
-                                ("type", crate::message::String "object");
-                                ("properties", crate::message::Object []);
-                              ]),
+                       rt_option_value(input_schema, (crate::message::Object(vec![
+                                ("type", crate::message::String("object")),
+                                ("properties", crate::message::Object(vec![]))
+                              ]))),
                        None,
-                       d.freeform != None ))
-               plugin_tools)
+                       d.freeform != None )) } ), plugin_tools)))
         ;
-        crate::codemode_exec::registry_entries ~mode
-          input_schemas: crate::runner_provider::tool_schemas
-          output_schemas: crate::runner_provider::tool_output_schemas
-          subagent_join: (flag_of ctx "subagent_join")
-          codemode_shell_timeout: (flag_of ctx "codemode_shell_timeout")
-          shell_name: 
-            ( crate_::platform::shell::name
-               ( crate_::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
-                  crate::platform::Shell.Compat))
-          ~gates
-          artifact_description: 
-            (if gates.crate::tool_namespace::artifacts then
-               Some (artifact_description_of ctx)
-             else None)
-          image: (media_available ctx "image")
-          video: (media_available ctx "video")
-          machines: (flag_of ctx "machines")
-          decision: (media_models ctx "decision" != [])
-          hidden: 
-            ( crate_::codemode::model_tools_hidden
+        crate::codemode_exec::registry_entries(mode, crate::runner_provider::tool_schemas, crate::runner_provider::tool_output_schemas, (flag_of(ctx, "subagent_join")), (flag_of(ctx, "codemode_shell_timeout")), ( crate::platform::shell::name(( crate::platform::shell::resolve_service(ctx.config_wire.shell, crate::platform::Shell.Compat)))), gates, (if gates.artifacts {
+               Some(artifact_description_of(ctx))
+             } else { None } ), (media_available(ctx, "image")), (media_available(ctx, "video")), (flag_of(ctx, "machines")), (media_models(ctx, "decision") != vec![]), ( crate::codemode::model_tools_hidden
                model: 
-                 (if model.crate::message::id = "" then None
-                  else
+                 (if model.id == "" { None
+                  } else {
                     match
-                      crate::models_catalog::find_model ctx.catalog model.providerID
-                        model.id
-                    with
-                    | Some info -> Some (info.id, info.model_id)
-                    | None -> Some (model.id, model.id))
-               websearch: (websearch_available ctx)
-               full_codemode: mode.full ()
-            @ plugin_claimed)
-          ~denied_actions extra_entries: plugin_entries ()
+                      crate::models_catalog::find_model(ctx.catalog, model.providerID, model.id)
+                    {
+                     Some(info) => ( Some((info.id, info.model_id))
+                    ),  None => ( Some((model.id, model.id))) } )
+               websearch: (websearch_available(ctx))
+               full_codemode: mode.rt_append(full(), plugin_claimed)), denied_actions, plugin_entries, ())
       ;
-      (match rt_hashtbl_find_opt codemode_hosts session.id with
-      | Some host -> crate::codemode_exec::set_entries host (codemode_entries ())
-      | None -> ());
-      if not (rt_hashtbl_mem codemode_hosts session.id) then (
-        let generate ~model ~system ~prompt ~output =
+      (match rt_hashtbl_find_opt(codemode_hosts, session.id) {
+       Some(host) => ( crate::codemode_exec::set_entries(host, (codemode_entries()))
+      ),  None => ( ()) } );
+      if not (rt_hashtbl_mem(codemode_hosts, session.id)) { (
+        let generate = |model, system, prompt, output|
           let model =
-            match model with
-            | Some model -> model
-            | None ->
-                rt_option_value (default_model_ref ctx) default: empty_model_ref
-          ;
+            match model {
+             Some(model) => ( model
+            ),  None => (
+                rt_option_value((default_model_ref(ctx)), empty_model_ref)
+          ) } ;
           let prompt =
-            match output with
-            | None -> prompt
-            | Some (output : crate::codemode_exec::output_schema) ->
-                prompt
-                + "\n\nAnswer with only a JSON value matching this schema:\n"
-                + crate::json::to_string
-                    ( crate_::codemode_agents_wire::json_of_message output.json)
-          ;
-          let text = rt_buffer_create 256 ;
+            match output {
+             None => ( prompt
+            ),  Some(output : crate::codemode_exec::output_schema) => (
+                rt_cat(prompt, "\n\nAnswer with only a JSON value matching this schema:\n")
+                + crate::json::to_string(( crate::codemode_agents_wire::json_of_message(output.json)))
+          ) } ;
+          let text = rt_buffer_create(256) ;
           let request : crate::session_runner::request =
             {
               session_id = session.id;
-              agent = agent_info ctx agent_id;
+              agent = agent_info(ctx, agent_id);
               model;
               step = 1;
               attempt = 1;
               last_step = false;
               system =
-                (match system with Some system -> [ system ] | None -> []);
-              history = [ crate::message::user prompt ];
+                (match system { Some(system), -> [ system ]  None => ( vec![]) } );
+              history = [ crate::message::user(prompt) ];
             }
           ;
           match
-            crate::runner_routing::stream
-              on_event: (function
-                | crate::turn::Text_delta { text = delta; _ } ->
-                    rt_buffer_add_string text delta
-                | _ -> ())
-              (runner_config ~session tools: [] kind: "generate" ctx)
-              request
-          with
-          | Error error ->
-              Error
-                ( crate_::codemode_exec::call_error
+            crate::runner_routing::stream((|__rt_match| match __rt_match {  crate::turn::Text_delta { text = delta; _ } => (
+                    rt_buffer_add_string(text, delta)
+                )  _ => ( ()) } ), (runner_config(session, vec![], "generate", ctx)), request)
+          {
+           Err(error) => (
+              Err(( crate::codemode_exec::call_error
                    limit: 
-                     ( crate_::codemode_agents_wire::is_limit
-                        error.crate::session_runner::error.type_)
-                   error.crate::session_runner::error.message)
-          | Ok _ ->
-              let text = rt_buffer_contents text ;
-              if output = None then Ok (crate::message::String text)
-              else
-                match crate::json::parse text with
-                | Ok parsed ->
-                    let convert = function
-                      | crate::json::Null -> crate::message::Null
-                      | crate::json::Bool b -> crate::message::Bool b
-                      | crate::json::Number raw -> (
-                          match int_of_string_opt raw with
-                          | Some n -> crate::message::Int n
-                          | None -> crate::message::Float (float_of_string raw))
-                      | crate::json::String s -> crate::message::String s
-                      | crate::json::Array items ->
-                          crate::message::Array (rt_list_map convert items)
-                      | crate::json::Object fields ->
-                          crate::message::Object
-                            (rt_list_map (fun (k, v) -> (k, convert v)) fields)
-                    ;
-                    Ok (convert parsed)
-                | Error _ -> Ok (crate::message::String text)
-        ;
+                     ( crate::codemode_agents_wire::is_limit(error.error.type_))
+                   error.error.message))
+          ),  Ok(_) => (
+              let text = rt_buffer_contents(text) ;
+              if output == None { Ok(crate::message::String(text))
+              } else {
+                match crate::json::parse(text) {
+                )  }  Ok(parsed) => (
+                    let convert = |__rt_match| match __rt_match { ) ),  [crate, json, Null @ ..] => ( crate::message::Null
+                      ) ) ),  crate::json::Bool(b) => ( crate::message::Bool(b)
+                      ) ) ),  crate::json::Number(raw) => ( (
+                          match rt_int_of_string_opt(raw, {
+                           Some(n) => ( crate::message::Int(n)
+                          ),  None => ( crate::message::Float((rt_float_of_string(raw)))) }) )
+                      ) ) ),  crate::json::String(s) => ( crate::message::String(s)
+                      ) ) ),  crate::json::Array(items) => (
+                          crate::message::Array((rt_list_map(convert, items)))
+                      ) ) ),  crate::json::Object(fields) => (
+                          crate::message::Object((rt_list_map((|(k, v)| (k, convert v)), fields)))
+                    ) } ;
+                    Ok(convert parsed)
+                ) ),  Err(_) => ( Ok(crate::message::String(text))
+        ) } ) } ;
         let env : crate::codemode_agents_wire::env =
           {
             store = ctx.store;
             agents = ctx.agents;
             catalog = ctx.catalog;
             parent_id = session.id;
-            depth_limit = subagent_depth_limit ctx;
+            depth_limit = subagent_depth_limit(ctx);
             authorize =
-              (fun agent ->
-                let info = agent_info ctx agent_id ;
-                authorize_subagent
-                  policy: (policy_of info session)
-                  managed_fn: (fun () ->
-                    crate::managed_policy::statements_of_entries ctx.config_entries)
-                  session_id: session.id
-                  scope: (project_id_of (session_directory session))
-                  ask: (fun request -> *ask_ref request)
-                  ?saved
-                  on_save: (permission_saved_persist ctx session)
-                  {
+              (|agent|
+                let info = agent_info(ctx, agent_id) ;
+                authorize_subagent((policy_of(info, session)), (||
+                    crate::managed_policy::statements_of_entries(ctx.config_entries)), session.id, (project_id_of((session_directory(session)))), (|request| *ask_ref request), Some(saved), (permission_saved_persist(ctx, session)), {
                     crate::tool_task::action = "subagent";
                     resources = [ agent ];
-                    save = Some [ agent ];
-                  });
+                    save = Some([ agent ]);
+                  }));
             run_turn =
-              (fun child ->
+              (|child|
                 match
-                  stream_turn ask: (fun request -> *ask_ref request) ctx
-                    session: child
-                    agent_id: 
-                      (rt_option_value child.crate::session::agent default: "general")
-                    model: 
-                      (rt_option_value child.crate::session::model
-                         default: empty_model_ref)
-                    ~emit
-                with
-                | Ok () -> Ok ()
-                | Error message ->
-                    Error
-                      ( crate_::codemode_exec::call_error
-                         limit: ( crate_::codemode_agents_wire::is_limit message)
-                         message));
+                  stream_turn((|request| *ask_ref request), ctx, child, (rt_option_value(child.agent, "general")), (rt_option_value(child.model, empty_model_ref)), emit)
+                {
+                 Ok() => ( Ok()
+                ),  Err(message) => (
+                    Err(( crate::codemode_exec::call_error
+                         limit: ( crate::codemode_agents_wire::is_limit(message))
+                         message))) } );
             generate;
-            persist = persist_session ctx;
-            stop = (fun _ -> ());
+            persist = persist_session(ctx);
+            stop = (|_| ());
           }
         ;
         let hooks =
-          tool_hooks_of ctx ~session agent: (agent_info ctx agent_id) ~emit
-            run_child: (fun child ->
-              stream_turn ask: (fun request -> *ask_ref request)
+          tool_hooks_of(ctx, session, (agent_info(ctx, agent_id)), emit, (|child|
+              stream_turn((|request| *ask_ref request))
                 settle_final: true ctx session: child
                 agent_id: 
-                  (rt_option_value child.crate::session::agent default: "general")
+                  (rt_option_value(child.agent, "general"))
                 model: 
-                  (rt_option_value child.crate::session::model default: empty_model_ref)
-                emit: (fun _ -> ()))
-            ask: (fun request -> *ask_ref request) ?saved
-            on_save: (permission_saved_persist ctx session) ()
+                  (rt_option_value(child.model, empty_model_ref))
+                emit: (|_| ())), (|request| *ask_ref request), Some(saved), (permission_saved_persist(ctx, session)), ())
         ;
         let context =
-          crate::tool_loop::make_context cwd: (session_cwd_directory session)
-            location: (session_directory session)
-            project_directory: 
-              ( crate_::system_prompt::project_directory (session_directory session))
-            subagent_join: (flag_of ctx "subagent_join")
-            codemode_shell_timeout: (flag_of ctx "codemode_shell_timeout")
-            wait_offered: wait
-            session_id: session.id
-            permission_scope: (project_id_of (session_directory session))
-            policy: (policy_of (agent_info ctx agent_id) session)
-            managed_fn: (fun () ->
-              crate::managed_policy::statements_of_entries ctx.config_entries)
-            ask: ask_fn ?saved
-            formatter: ctx.formatter question_ask: hooks.question_ask
-            subagent_handler: hooks.subagent_handler
-            websearch_handler: hooks.websearch_handler
-            skill_resolve: hooks.skill_resolve
-            instruction_discover: hooks.instruction_discover
-            wait_handler: hooks.wait_handler cancel_handler: hooks.cancel_handler
-            env_secret_handler: hooks.env_secret_handler
-            shell_env: hooks.shell_env redactor: hooks.redactor
-            namespace_handler: hooks.namespace_handler
-            media_handler: hooks.media_handler
-            cd_handler: hooks.cd_handler
-            classify_handler: hooks.classify_handler
-            todo_enabled: (flag_of ctx "todo")
-            full_codemode: (flag_of ctx "full_codemode")
-            tool_output: ctx.config_wire.crate::config_wire::tool_output
-            shell_select: ctx.config_wire.crate::config_wire::shell ~agent_id
-            home: ( crate_::platform::paths::current ()).home
+          crate::tool_loop::make_context((session_cwd_directory(session)), (session_directory(session)), ( crate::system_prompt::project_directory((session_directory(session)))), (flag_of(ctx, "subagent_join")), (flag_of(ctx, "codemode_shell_timeout")), wait, session.id, (project_id_of((session_directory(session)))), (policy_of((agent_info(ctx, agent_id)), session)), (||
+              crate::managed_policy::statements_of_entries(ctx.config_entries)), ask_fn, Some(saved), ctx.formatter, hooks.question_ask, hooks.subagent_handler, hooks.websearch_handler, hooks.skill_resolve, hooks.instruction_discover, hooks.wait_handler, hooks.cancel_handler, hooks.env_secret_handler, hooks.shell_env, hooks.redactor, hooks.namespace_handler, hooks.media_handler, hooks.cd_handler, hooks.classify_handler, (flag_of(ctx, "todo")), (flag_of(ctx, "full_codemode")), ctx.config_wire.tool_output, ctx.config_wire.shell, agent_id, ( crate::platform::paths::current())).home
             simulated_tools: 
-              (simulated_permission_list (snd (simulated_tools_snapshot ())))
+              (simulated_permission_list((snd((simulated_tools_snapshot())))))
             simulated_handler: 
               (simulated_dynamic_handler session_id: session.id ~agent_id
-                 message_id: "" progress: (fun _ -> ()))
+                 message_id: "" progress: (|_| ()))
             ()
         ;
         let handler =
-          crate::codemode_exec::registry_handler
-            agents: 
-              (if mode.agents then Some ( crate_::codemode_agents_wire::handler env)
-               else None)
-            plugin_execute: (fun context call ->
+          crate::codemode_exec::registry_handler((if mode.agents { Some( crate::codemode_agents_wire::handler(env))
+               } else { None } ), (|context, call|
               /* dynamic: a plugin reload swaps ctx.plugin_wiring
                  under the cached codemode host */
-              match ctx.plugin_wiring with
-              | Some wiring ->
-                  crate::plugin_wiring::execute_plugin_tool wiring context call
-              | None -> None)
-            context
+              match ctx.plugin_wiring {
+               Some(wiring) => (
+                  crate::plugin_wiring::execute_plugin_tool(wiring, context, call)
+              ),  None => ( None) } ), context)
         ;
         /* fetch.ts fetchOpencode: the in-process API, gated by the
            opencode_api flag (disabled message otherwise), with
            x-opencode-directory injected for the session directory. */
         let codemode_api (request : crate::codemode_exec::api_request) =
           let flags =
-            crate::server_seed::resolve_flags channel: app_channel ctx.config_entries
+            crate::server_seed::resolve_flags(app_channel(), ctx.config_entries)
           ;
           let enabled =
-            match rt_list_assoc_opt "opencode_api" flags with
-            | Some state -> state.crate::server_seed::enabled
-            | None -> false
-          ;
-          if not enabled then
-            Error
-              ( crate_::codemode_exec::diagnostic "ExecutionFailure"
-                 crate::codemode::api_disabled_message)
-          else
-            let directory = session_directory session ;
+            match rt_list_assoc_opt("opencode_api", flags) {
+             Some(state) => ( state.enabled
+            ),  None => ( false
+          ) } ;
+          if not enabled {
+            Err(( crate::codemode_exec::diagnostic("ExecutionFailure", crate::codemode::api_disabled_message)))
+          } else {
+            let directory = session_directory(session) ;
             let headers =
-              crate::codemode_fetch::opencode_headers ~directory
-                path: request.api_path request.api_headers
+              crate::codemode_fetch::opencode_headers(directory, request.api_path, request.api_headers)
             ;
-            let path, query =
-              match rt_string_index_opt request.api_path '?' with
-              | Some i ->
-                  ( rt_string_sub request.api_path 0 i,
-                    rt_string_sub request.api_path (i + 1)
-                      (rt_string_length request.api_path - i - 1)
-                    |> rt_string_split_on_char '&'
-                    |> rt_list_filter_map (fun pair ->
-                           match rt_string_index_opt pair '=' with
-                           | Some j ->
-                               Some
-                                 ( crate_::http_server::percent_decode
-                                     (rt_string_sub pair 0 j), crate_::http_server::percent_decode
-                                     (rt_string_sub pair (j + 1)
-                                        (rt_string_length pair - j - 1)) )
-                           | None -> Some ( crate_::http_server::percent_decode pair, "")) )
-              | None -> (request.api_path, [])
-            ;
+            let (path, query ) =
+              match rt_string_index_opt(request.api_path, b'?') {
+               Some(i) => (
+                  ( rt_string_sub(request.api_path, 0, i),
+                    rt_list_filter_map((|pair|
+                           match rt_string_index_opt(pair, b'=') {
+                            Some(j) => (
+                               Some(( crate::http_server::percent_decode((rt_string_sub(pair, 0, j))), crate::http_server::percent_decode((rt_string_sub(pair, (j + 1), (rt_string_length(pair, - j) - 1)))) ))
+                           ),  None => ( Some(( crate::http_server::percent_decode(pair), ""))) } ), rt_string_split_on_char(b'&', rt_string_sub(request.api_path, (i + 1), (rt_string_length(request.api_path, - i) - 1)))) )
+              ),  None => ( (request.api_path, vec![])
+            ) } ;
             let server_ctx =
-              crate::server_handlers::make_context ~directory
-                project_id: (project_id_of directory) ~version
-                project_worktree: (project_worktree_of ctx)
-                deep: ctx.deep
-                prompt_wake: (wake_session ctx current_session_id: session.id)
-                compaction_wake: (fun session_id ->
-                  match *compaction_wake_ctx_hook with
-                  | Some wake -> wake ctx session_id
-                  | None -> (
-                      match *compaction_wake_hook with
-                      | Some wake -> wake session_id
-                      | None -> ()))
-                skill_registry: (fun ~directory -> skills_of ~directory ctx)
-                skill_resolve: (fun ~directory id ->
+              crate::server_handlers::make_context(directory, (project_id_of(directory)), version(), (project_worktree_of(ctx)), ctx.deep, (wake_session ctx current_session_id: session.id), (|session_id|
+                  match *compaction_wake_ctx_hook({
+                   Some(wake) => ( wake ctx session_id
+                  ),  None => ( (
+                      match *compaction_wake_hook({
+                       Some(wake) => ( wake session_id
+                      ),  None => ( ()) }) )) }) ), (|directory| skills_of(directory, ctx)), (|directory, id|
                   match
-                    rt_list_find_opt
-                      (fun (skill : crate::instructions::skill) -> skill.id = id)
-                      (skills_of ~directory ctx)
-                  with
-                  | Some _ as found -> Ok found
-                  | None -> (
-                      match mcp_skill_registry () with
-                      | None -> Ok None
-                      | Some registry -> (
-                          match crate::mcp_skill::resolve registry id with
-                          | Error message -> Error message
-                          | Ok None -> Ok None
-                          | Ok (Some resolved) ->
-                              Ok
-                                (rt_list_find_opt
-                                   (fun (skill : crate::instructions::skill) ->
-                                     skill.id = resolved)
-                                   ( crate_::mcp_skill::skills registry)))))
-                config_entries: ( crate_::server_seed::entries_json ctx.config_entries)
-                persist_session: (persist_session ctx)
-                ctx.store
+                    rt_list_find_opt((|skill: crate::instructions::skill| skill.id = id), (skills_of(directory, ctx)))
+                  {
+                   Some(_), as found => ( Ok(found)
+                  ),  None => ( (
+                      match mcp_skill_registry() {
+                       None => ( Ok(None)
+                      ),  Some(registry) => ( (
+                          match crate::mcp_skill::resolve(registry, id) {
+                           Err(message) => ( Err(message)
+                          ),  Ok(None) => ( Ok(None)
+                          ),  Ok(Some(resolved)) => (
+                              Ok((rt_list_find_opt((|skill: crate::instructions::skill|
+                                     skill.id = resolved), ( crate::mcp_skill::skills(registry)))))) } )) } )) } ), ( crate::server_seed::entries_json(ctx.config_entries)), (persist_session(ctx)), ctx.store)
             ;
-            server_ctx.crate::server_handlers::config_entries_for <-
-              Some config_entries_json_for;
+            server_ctx.config_entries_for <-
+              Some(config_entries_json_for);
             let response =
-              crate::http_server::handle handler: ( crate_::server_handlers::handler server_ctx)
-                {
+              crate::http_server::handle(( crate::server_handlers::handler(server_ctx)), {
                   crate::http_server::method_ = request.api_method;
                   path;
                   query;
                   headers;
-                  body = rt_option_value request.api_body default: "";
-                }
+                  body = rt_option_value(request.api_body, "");
+                })
             ;
             Ok
               {
                 crate::codemode_exec::api_status = response.status;
-                api_status_text = crate::http_server::reason response.status;
+                api_status_text = crate::http_server::reason(response.status);
                 api_response_headers = response.headers;
                 api_response_body = response.body;
               }
         ;
         let host =
-          crate::codemode_exec::spawn api: codemode_api entries: (codemode_entries ())
-            ~handler ()
+          crate::codemode_exec::spawn(codemode_api, (codemode_entries()), handler, ())
         ;
         /* Durable agent()/shell phases and plugin execute hooks enter
            the execute path (codemode/tool.ts Host wiring): agent only
            under codemode_agents, shell over a session registry in the
            data shell directory, hooks from the plugin wiring when one
            is loaded. */
-        crate::codemode_exec::set_directory host (session_directory session);
-        (match ctx.wired with
-         | Some wired ->
-             crate::codemode_exec::set_repl_db host ( crate_::store_wiring::db wired)
-               agents: mode.agents
-         | None -> ());
-        if mode.agents then
-          crate::codemode_exec::set_agent_durable host
-            ( crate_::codemode_agents_wire::agent_durable env);
+        crate::codemode_exec::set_directory(host, (session_directory(session)));
+        (match ctx.wired {
+          Some(wired) => (
+             crate::codemode_exec::set_repl_db(host, ( crate::store_wiring::db(wired)), mode.agents)
+         ),  None => ( ()) } );
+        if mode.agents {
+          crate::codemode_exec::set_agent_durable(host, ( crate::codemode_agents_wire::agent_durable(env))) } ;
         let shell_registry =
-          crate::shell_registry::make
-            output_dir: 
-              (rt_filename_concat
-                 (rt_filename_concat ( crate_::platform::paths::current ()).data
-                    crate::shell_registry::directory_name)
-                 (let project = project_id_of (session_directory session) ;
-                  if project = "" then "global" else project))
-            directory: (session_directory session) ()
+          crate::shell_registry::make((rt_filename_concat((rt_filename_concat(( crate::platform::paths::current())).data
+                    crate::shell_registry::directory_name), (let project = project_id_of((session_directory(session))) ;
+                  if project == "" { "global" } else { project } ))), (session_directory(session)), ())
         ;
-        crate::codemode_exec::register_shell_durable host
-          ( crate_::codemode_exec::shell_durable_phases registry: shell_registry
-             authorize: (fun (request : crate::tool_bash::permission_request) ->
+        crate::codemode_exec::register_shell_durable(host)
+          ( crate::codemode_exec::shell_durable_phases registry: shell_registry
+             authorize: (|request: crate::tool_bash::permission_request|
                match
-                 crate::tool_loop::authorize_with_metadata context
-                   ( crate_::tool_loop::call id: "execute" name: "shell" crate::message::Null)
-                   action: request.action resources: request.resources
-                   metadata: request.metadata save: request.save ()
-               with
-               | true -> Ok ()
-} // RT-TODO: giant decl split, see continuation
+                 crate::tool_loop::authorize_with_metadata(context, ( crate::tool_loop::call id: "execute" name: "shell" crate::message::Null), request.action, request.resources, request.metadata, request.save, ())
+               {
+                true => ( Ok()
+) } } // RT-TODO: giant decl split, see continuation
+ } }}

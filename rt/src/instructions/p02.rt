@@ -2,23 +2,17 @@
 // frontmatter YAML scalar resolution (unquote/number/timestamp/tags).
 use super::p01::*;
 use std::collections::HashMap;
-
 // --- frontmatter (gray-matter YAML subset, config/markdown.ts) ---
 // Valid YAML flow collections parse as collections; a leading bracketed
 // or braced tag with trailing text, and unquoted-colon values, recover
 // as plain strings (the sanitize fallback); unclosed or mismatched
 // flow collections are unparseable.
-
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum YamlValue {
-    YString(String),
-    YDate(String),
-    YBool(bool),
-    YNumber(f64),
-    YNull,
-    YList(Vec<YamlValue>),
-    YMap(Vec<(String, YamlValue)>),
-    YOther,
+    YString(String), YDate(String),
+    YBool(bool), YNumber(f64),
+    YNull, YList(Vec<YamlValue>),
+    YMap(Vec<(String, YamlValue)>), YOther,
     YInvalid,
 }
 pub fn trim(text: &str) -> &str {
@@ -155,9 +149,23 @@ pub fn yaml_unquote(value: &str) -> Option<String> {
 // underscores, and timestamps (which js-yaml returns as Dates, here
 // their ISO string form). Anchors/aliases are scoped to one document;
 // [parse_markdown] resets the table.
-pub static yaml_anchors: std::sync::Mutex<HashMap<String, YamlValue>> =
-    std::sync::Mutex::new(HashMap::new());
-
+pub static yaml_anchors: std::sync::Mutex<Option<HashMap<String, YamlValue>>> =
+    std::sync::Mutex::new(None);
+pub fn yaml_anchor_get(name: &str) -> Option<YamlValue> {
+    yaml_anchors
+        .lock()
+        .as_ref()
+        .and_then(|anchors| anchors.get(name).cloned())
+}
+pub fn yaml_anchor_insert(name: String, value: YamlValue) {
+    yaml_anchors
+        .lock()
+        .get_or_insert_with(HashMap::new)
+        .insert(name, value);
+}
+pub fn yaml_anchors_clear() {
+    *yaml_anchors.lock() = None;
+}
 pub fn yaml_is_digit(c: u8) -> bool {
     c.is_ascii_digit()
 }
@@ -184,7 +192,7 @@ pub fn yaml_number(raw: &str) -> Option<f64> {
             })
             && body
                 .bytes()
-                .all(|c| !yaml_is_digit(c) || (c - 48) as u32 < base)
+                .all(|c| !yaml_is_digit(c) || ((c - 48) as u32) < base)
     };
     let of_base = |base: u32, body: &str| -> Option<f64> {
         if digits_ok(base, body) {
@@ -607,7 +615,7 @@ pub fn yaml_alias_key(text: &str) -> Option<String> {
         None
     } else {
         let name = trim(&bare[1..]).to_string();
-        let found = yaml_anchors.lock().unwrap().get(&name).cloned();
+        let found = yaml_anchor_get(&name);
         match found {
             Some(YamlValue::YString(value)) => Some(value),
             Some(YamlValue::YBool(value)) => Some(value.to_string()),

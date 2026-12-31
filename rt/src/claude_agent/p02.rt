@@ -583,7 +583,7 @@ pub fn web_search_run(process: &crate::claude_agent_proc::Proc, query: String)
             .map(|d| d.as_secs_f64()).unwrap_or(0.0);
         std::cmp::max(0, ((deadline - now) * 1000.0) as i64) };
     let on_reverse = |_: crate::json::Json| super::Reply::Reply(crate::json::Json::Object(Vec::new()));
-    match proc::control(process, &on_reverse, Some(remaining_ms()),
+    match proc::control(process, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(remaining_ms()),
         proc::initialize_request(false,
             proc::System::Replace(vec![websearch_system()]), Vec::new())) {
         Ok(_) => {}
@@ -593,7 +593,7 @@ pub fn web_search_run(process: &crate::claude_agent_proc::Proc, query: String)
     proc::send_user_text(process, query);
     let mut errors = make_error_state();
     loop {
-        let frame = match proc::next_frame(process, &on_reverse, Some(remaining_ms())) {
+        let frame = match proc::next_frame(process, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(remaining_ms())) {
             Ok(frame) => frame,
             Err(e) if e == "timeout" => return super::fail(
                 "Claude did not finish the web search within a minute".to_string()),
@@ -724,7 +724,7 @@ pub fn probe_run(process: &crate::claude_agent_proc::Proc, discover_context: boo
     -> Result<ProbeResult, String> {
     use crate::claude_agent_proc as proc;
     let on_reverse = |_: crate::json::Json| super::Reply::Reply(crate::json::Json::Object(Vec::new()));
-    let init = match proc::control(process, &on_reverse, Some(30_000),
+    let init = match proc::control(process, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(30_000),
         proc::initialize_request(false,
             proc::System::Replace(vec![String::new()]), Vec::new())) {
         Ok(init) => init,
@@ -749,10 +749,10 @@ pub fn probe_run(process: &crate::claude_agent_proc::Proc, discover_context: boo
                 models.push(model);
                 continue; }
             let measured = (|| -> Result<ProbeModel, String> {
-                proc::set_model(process, &on_reverse, Some(budget), model.value.clone())?;
+                proc::set_model(process, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(budget), model.value.clone())?;
                 let budget = remaining_ms();
                 if budget <= 0 { return Ok(model.clone()); }
-                let usage = proc::context_usage(process, &on_reverse, Some(budget))?;
+                let usage = proc::context_usage(process, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(budget))?;
                 match crate::json::find("rawMaxTokens", usage)
                     .and_then(crate::json::as_int) {
                     Some(window) if window > 0 => Ok(ProbeModel {

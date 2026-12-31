@@ -1,0 +1,801 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p04b: peer links/forwards, fs RPC, bulk over mux,
+// split from p04 for the 1000-line cap.
+use super::*;
+
+// --- peer links and forwards (machines.ts link/forward/unforward,
+// driver.ts peer, wire.ts PeerCall) ---
+
+#[derive(Clone, Drop)]
+pub enum PeerError {
+    // machine, reason in message
+    Peer_failed(String),
+    Peer_not_sent(String),
+    Peer_unknown(String),
+}
+
+pub fn peer_error_message(error: PeerError) -> String {
+    match error {
+        PeerError::Peer_failed(message)
+        | PeerError::Peer_not_sent(message)
+        | PeerError::Peer_unknown(message) => message,
+    }
+}
+
+// One peer request on the machine's current connection, waiting for
+// its peer reply (driver.ts peer). A lost connection mid-request is
+// Unknown: the worker may still be doing what it was asked.
+pub fn peer_call(
+    registry: Registry,
+    name: String,
+    fields: Vec<(String, crate::json::Json)>,
+) -> Result<(), PeerError> {
+    let connection = match connection_of(registry, name.clone()) {
+        None => {
+            return Err(PeerError::Peer_not_sent(format!(
+                "{} is not connected",
+                name
+            )))
+        }
+        Some(connection) => connection,
+    };
+    let reply = rpc(
+        connection.clone(),
+        std::sync::Arc::new({
+            let fields = fields.clone();
+            move |req: i64| {
+                let mut fields = fields.clone();
+                fields.push((
+                    "req".to_string(),
+                    crate::json::Json::Number(req.to_string()),
+                ));
+                crate::json::Json::Object(fields)
+            }
+        }),
+    );
+    match reply {
+        None => Err(PeerError::Peer_unknown(format!(
+            "{} connection lost",
+            name
+        ))),
+        Some(reply) => {
+            match crate::json::find("ok".to_string(), reply.clone()) {
+                Some(crate::json::Json::Bool(true)) => {
+                    let fields_json = crate::json::Json::Object(fields);
+                    let kind =
+                        string_field(fields_json.clone(), "type".to_string());
+                    let link = string_field(fields_json, "link".to_string());
+                    match (kind.as_deref(), link) {
+                        (Some("peer-accept"), Some(link))
+                        | (Some("peer-connect"), Some(link)) => {
+                            connection.inner.lock().links.insert(link, ());
+                        }
+                        (Some("peer-close"), Some(link)) => {
+                            connection.inner.lock().links.remove(&link);
+                        }
+                        _ => {}
+                    }
+                    Ok(())
+                }
+                Some(crate::json::Json::Bool(false)) => {
+                    Err(PeerError::Peer_failed(
+                        string_field(reply, "message".to_string())
+                            .unwrap_or_else(|| {
+                                "peer request failed".to_string()
+                            }),
+                    ))
+                }
+                _ => Err(PeerError::Peer_unknown(format!(
+                    "{} answered unexpectedly",
+                    name
+                ))),
+            }
+        }
+    }
+}
+
+pub fn peer_revoke(registry: Registry, name: String, token: String) {
+    // Best effort and bounded (machines.ts revoke): never block the
+    // caller on a worker that does not answer.
+    std::thread::spawn(move || {
+        let _ = peer_call(
+            registry,
+            name,
+            vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("peer-revoke".to_string()),
+                ),
+                ("token".to_string(), crate::json::Json::String(token)),
+            ],
+        );
+    });
+}
+
+pub fn paired_key(registry: Registry, name: String) -> Result<String, PeerError> {
+    match entry_of(registry, name.clone()) {
+        None => Err(PeerError::Peer_failed(format!(
+            "No machine named \"{}\".",
+            name
+        ))),
+        Some(entry) => match entry.inner.lock().key.clone() {
+            None => Err(PeerError::Peer_failed("not paired".to_string())),
+            Some(key) => Ok(key),
+        },
+    }
+}
+
+fn peer_close_both(registry: &Registry, from_name: &str, to_name: &str, link: &str) {
+    for name in [from_name, to_name] {
+        let _ = peer_call(
+            registry.clone(),
+            name.to_string(),
+            vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("peer-close".to_string()),
+                ),
+                (
+                    "link".to_string(),
+                    crate::json::Json::String(link.to_string()),
+                ),
+            ],
+        );
+    }
+}
+
+// The peer link between two machines, opened when there is none
+// (machines.ts link): the to worker accepts, the from worker dials,
+// both naming the link and the other worker's key.
+pub fn peer_link(
+    registry: Registry,
+    from_name: String,
+    to_name: String,
+) -> Result<String, PeerError> {
+    if from_name == to_name {
+        return Err(PeerError::Peer_failed(
+            "both ends are on the same machine".to_string(),
+        ));
+    }
+    let from_key = paired_key(registry.clone(), from_name.clone())?;
+    let to_key = paired_key(registry.clone(), to_name.clone())?;
+    let _linking = registry.linking_mutex.lock();
+    let mut pair_names = vec![from_name.clone(), to_name.clone()];
+    pair_names.sort();
+    let pair = pair_names.join(" ");
+    let current = {
+        let inner = registry.inner.lock();
+        let _peer = registry.peer_mutex.lock();
+        inner.peer_links.get(&pair).cloned()
+    };
+    let up = |name: &str, link: &str| -> bool {
+        match connection_of(registry.clone(), name.to_string()) {
+            Some(connection) => {
+                connection.inner.lock().links.contains_key(link)
+            }
+            None => false,
+        }
+    };
+    if let Some(link) = &current {
+        if up(&from_name, link) && up(&to_name, link) {
+            return Ok(link.clone());
+        }
+    }
+    if let Some(link) = current {
+        {
+            let mut inner = registry.inner.lock();
+            let _peer = registry.peer_mutex.lock();
+            inner.peer_links.remove(&pair);
+        }
+        peer_close_both(&registry, &from_name, &to_name, &link);
+    }
+    let link = uuid();
+    let accept_result = std::sync::Arc::new(std::sync::Mutex::new(Err(
+        PeerError::Peer_unknown("pending".to_string()),
+    )));
+    let accept_thread = {
+        let registry = registry.clone();
+        let to_name = to_name.clone();
+        let link = link.clone();
+        let accept_result = accept_result.clone();
+        std::thread::spawn(move || {
+            *accept_result.lock() = peer_call(
+                registry,
+                to_name,
+                vec![
+                    (
+                        "type".to_string(),
+                        crate::json::Json::String("peer-accept".to_string()),
+                    ),
+                    (
+                        "link".to_string(),
+                        crate::json::Json::String(link),
+                    ),
+                    (
+                        "key".to_string(),
+                        crate::json::Json::String(from_key),
+                    ),
+                ],
+            );
+        })
+    };
+    let connect_result = peer_call(
+        registry.clone(),
+        from_name.clone(),
+        vec![
+            (
+                "type".to_string(),
+                crate::json::Json::String("peer-connect".to_string()),
+            ),
+            (
+                "link".to_string(),
+                crate::json::Json::String(link.clone()),
+            ),
+            ("key".to_string(), crate::json::Json::String(to_key)),
+        ],
+    );
+    let _ = accept_thread.join();
+    let accept_result = accept_result.lock().clone();
+    match (accept_result, connect_result) {
+        (Ok(()), Ok(())) => {
+            let mut inner = registry.inner.lock();
+            let _peer = registry.peer_mutex.lock();
+            inner.peer_links.insert(pair, link.clone());
+            Ok(link)
+        }
+        (Err(error), _) | (_, Err(error)) => {
+            peer_close_both(&registry, &from_name, &to_name, &link);
+            Err(error)
+        }
+    }
+}
+
+// Maps from's loopback port to to's over their peer link, returning
+// the forward's id (machines.ts forward): peer-allow on the far
+// side first, then peer-forward listening on the near side, both
+// presenting the home's grant token.
+pub fn forward(
+    registry: Registry,
+    from: (String, i64),
+    to: (String, i64),
+) -> Result<String, PeerError> {
+    let (from_name, from_port) = from;
+    let (to_name, to_port) = to;
+    let link = peer_link(registry.clone(), from_name.clone(), to_name.clone())?;
+    let grant = base64url_encode(random_bytes(32));
+    let allow = peer_call(
+        registry.clone(),
+        to_name.clone(),
+        vec![
+            (
+                "type".to_string(),
+                crate::json::Json::String("peer-allow".to_string()),
+            ),
+            (
+                "link".to_string(),
+                crate::json::Json::String(link.clone()),
+            ),
+            (
+                "token".to_string(),
+                crate::json::Json::String(grant.clone()),
+            ),
+            (
+                "port".to_string(),
+                crate::json::Json::Number(to_port.to_string()),
+            ),
+        ],
+    );
+    if let Err(error) = allow {
+        peer_revoke(registry, to_name, grant);
+        return Err(error);
+    }
+    let forwarded = peer_call(
+        registry.clone(),
+        from_name.clone(),
+        vec![
+            (
+                "type".to_string(),
+                crate::json::Json::String("peer-forward".to_string()),
+            ),
+            ("link".to_string(), crate::json::Json::String(link)),
+            (
+                "token".to_string(),
+                crate::json::Json::String(grant.clone()),
+            ),
+            (
+                "port".to_string(),
+                crate::json::Json::Number(from_port.to_string()),
+            ),
+        ],
+    );
+    match forwarded {
+        Err(error) => {
+            // A listener may already be up when the answer was
+            // lost, so both ends are revoked then.
+            peer_revoke(registry.clone(), to_name, grant.clone());
+            if matches!(error, PeerError::Peer_unknown(_)) {
+                peer_revoke(registry, from_name, grant);
+            }
+            Err(error)
+        }
+        Ok(()) => {
+            let id = uuid();
+            let mut inner = registry.inner.lock();
+            let _peer = registry.peer_mutex.lock();
+            inner
+                .forwards
+                .insert(id.clone(), (from_name, to_name, grant));
+            Ok(id)
+        }
+    }
+}
+
+// Ends a forward. False when there was no such forward.
+pub fn unforward(registry: Registry, id: String) -> bool {
+    let forward = {
+        let mut inner = registry.inner.lock();
+        let _peer = registry.peer_mutex.lock();
+        inner.forwards.remove(&id)
+    };
+    match forward {
+        None => false,
+        Some((from_name, to_name, grant)) => {
+            peer_revoke(registry.clone(), from_name, grant.clone());
+            peer_revoke(registry, to_name, grant);
+            true
+        }
+    }
+}
+
+pub fn active_forwards(registry: Registry) -> i64 {
+    let inner = registry.inner.lock();
+    let _peer = registry.peer_mutex.lock();
+    inner.forwards.len() as i64
+}
+
+#[derive(Clone, Drop)]
+pub struct FsError {
+    pub kind: String,
+    pub message: String,
+    pub actual: Option<String>,
+}
+
+pub type FsResult = Result<crate::json::Json, FsError>;
+
+pub fn fs_call(
+    connection: Connection,
+    fields: Vec<(String, crate::json::Json)>,
+) -> FsResult {
+    let reply = rpc(
+        connection,
+        std::sync::Arc::new(move |req: i64| {
+            let mut all = vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("fs".to_string()),
+                ),
+                (
+                    "req".to_string(),
+                    crate::json::Json::Number(req.to_string()),
+                ),
+            ];
+            all.extend(fields.clone());
+            crate::json::Json::Object(all)
+        }),
+    );
+    match reply {
+        None => Err(FsError {
+            kind: "failed".to_string(),
+            message: "machine is offline".to_string(),
+            actual: None,
+        }),
+        Some(reply) => {
+            match crate::json::find("ok".to_string(), reply.clone()) {
+                Some(crate::json::Json::Bool(true)) => Ok(
+                    crate::json::find("result".to_string(), reply)
+                        .unwrap_or(crate::json::Json::Null),
+                ),
+                _ => {
+                    let error =
+                        crate::json::find("error".to_string(), reply);
+                    Err(FsError {
+                        kind: match &error {
+                            Some(error) => string_field(
+                                error.clone(),
+                                "kind".to_string(),
+                            )
+                            .unwrap_or_else(|| "failed".to_string()),
+                            None => "failed".to_string(),
+                        },
+                        message: match &error {
+                            Some(error) => string_field(
+                                error.clone(),
+                                "message".to_string(),
+                            )
+                            .unwrap_or_else(|| {
+                                "file operation failed".to_string()
+                            }),
+                            None => "file operation failed".to_string(),
+                        },
+                        actual: match error {
+                            Some(error) => {
+                                string_field(error, "actual".to_string())
+                            }
+                            None => None,
+                        },
+                    })
+                }
+            }
+        }
+    }
+}
+
+pub fn fs_stat(connection: Connection, path: String) -> FsResult {
+    fs_call(
+        connection,
+        vec![
+            (
+                "call".to_string(),
+                crate::json::Json::String("stat".to_string()),
+            ),
+            ("path".to_string(), crate::json::Json::String(path)),
+        ],
+    )
+}
+
+pub fn fs_list(connection: Connection, path: String) -> FsResult {
+    fs_call(
+        connection,
+        vec![
+            (
+                "call".to_string(),
+                crate::json::Json::String("list".to_string()),
+            ),
+            ("path".to_string(), crate::json::Json::String(path)),
+        ],
+    )
+}
+
+pub fn fs_read(
+    connection: Connection,
+    path: String,
+    range: Option<(i64, i64)>,
+) -> Result<(crate::json::Json, String), FsError> {
+    let mut fields = vec![
+        (
+            "call".to_string(),
+            crate::json::Json::String("read".to_string()),
+        ),
+        ("path".to_string(), crate::json::Json::String(path)),
+    ];
+    if let Some((offset, length)) = range {
+        fields.push((
+            "range".to_string(),
+            crate::json::Json::Object(vec![
+                (
+                    "offset".to_string(),
+                    crate::json::Json::Number(offset.to_string()),
+                ),
+                (
+                    "length".to_string(),
+                    crate::json::Json::Number(length.to_string()),
+                ),
+            ]),
+        ));
+    }
+    let result = fs_call(connection, fields)?;
+    let info = crate::json::find("info".to_string(), result.clone());
+    let bytes = crate::json::find("bytes".to_string(), result);
+    match (info, bytes) {
+        (Some(info), Some(crate::json::Json::String(encoded))) => {
+            match base64_decode(encoded) {
+                Some(bytes) => Ok((info, bytes)),
+                None => Err(FsError {
+                    kind: "failed".to_string(),
+                    message: "invalid base64 in read result".to_string(),
+                    actual: None,
+                }),
+            }
+        }
+        _ => Err(FsError {
+            kind: "failed".to_string(),
+            message: "invalid read result".to_string(),
+            actual: None,
+        }),
+    }
+}
+
+// --- bulk over mux (driver.ts openBulkRead/bulkWriteStream) ---
+
+pub const bulk_threshold: i64 = 64 * 1024;
+pub const max_buffered_bulk_read: i64 = 64 * 1024 * 1024;
+
+pub fn mux_fs_error(error: mux::ChannelError) -> FsError {
+    match error.fs_error {
+        Some(fs) => FsError {
+            kind: string_field(fs.clone(), "kind".to_string())
+                .unwrap_or_else(|| "failed".to_string()),
+            message: string_field(fs.clone(), "message".to_string())
+                .unwrap_or_else(|| "failed".to_string()),
+            actual: string_field(fs, "actual".to_string()),
+        },
+        None => FsError {
+            kind: "failed".to_string(),
+            message: error.message,
+            actual: None,
+        },
+    }
+}
+
+pub fn bulk_read(
+    connection: Connection,
+    path: String,
+    range: Option<(i64, i64)>,
+) -> Result<(crate::json::Json, String), FsError> {
+    let session = match connection.inner.lock().mux.clone() {
+        None => {
+            return Err(FsError {
+                kind: "failed".to_string(),
+                message: "Link does not support mux bulk".to_string(),
+                actual: None,
+            })
+        }
+        Some(session) => session,
+    };
+    let channel = mux::open_channel(
+        session,
+        None,
+        mux::OpenPayload::Bulk_read {
+            path,
+            range,
+            initial_credit: mux::per_channel_bulk_credit,
+        },
+    )
+    .map_err(mux_fs_error)?;
+    let info = match channel.ack.clone() {
+        mux::OpenAck::Ack_ok {
+            info: Some(info), ..
+        } => info,
+        _ => {
+            mux::channel_reset(
+                channel,
+                mux::reset_code::protocol_error,
+                Some("missing FileInfo on bulk-read ack".to_string()),
+            );
+            return Err(mux_fs_error(mux::channel_error(
+                mux::reset_code::protocol_error,
+                "Worker omitted FileInfo on bulk-read".to_string(),
+            )));
+        }
+    };
+    let size = match crate::json::find("size".to_string(), info.clone()) {
+        Some(value) => crate::json::as_int(value).unwrap_or(0),
+        None => 0,
+    };
+    let expected = match range {
+        None => size,
+        Some((offset, length)) => {
+            std::cmp::min(std::cmp::max(0, size - offset), length)
+        }
+    };
+    if expected > max_buffered_bulk_read {
+        mux::channel_reset(
+            channel,
+            mux::reset_code::cancel,
+            Some("Read finished".to_string()),
+        );
+        return Err(FsError {
+            kind: "failed".to_string(),
+            message: format!(
+                "File read exceeds maximum buffered size ({} bytes); use stream",
+                max_buffered_bulk_read
+            ),
+            actual: None,
+        });
+    }
+    let bytes = match mux::channel_collect(channel.clone()) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            mux::channel_reset(
+                channel,
+                mux::reset_code::cancel,
+                Some("Read finished".to_string()),
+            );
+            return Err(mux_fs_error(error));
+        }
+    };
+    mux::channel_reset(
+        channel,
+        mux::reset_code::cancel,
+        Some("Read finished".to_string()),
+    );
+    Ok((info, bytes))
+}
+
+pub fn bulk_write(
+    connection: Connection,
+    path: String,
+    mode: String,
+    bytes: String,
+) -> Result<(), FsError> {
+    let session = match connection.inner.lock().mux.clone() {
+        None => {
+            return Err(FsError {
+                kind: "failed".to_string(),
+                message: "Link does not support mux bulk".to_string(),
+                actual: None,
+            })
+        }
+        Some(session) => session,
+    };
+    let channel = mux::open_channel(
+        session,
+        None,
+        mux::OpenPayload::Bulk_write {
+            path,
+            mode,
+            initial_credit: 4096,
+        },
+    )
+    .map_err(mux_fs_error)?;
+    let outcome = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let reader = {
+        let channel = channel.clone();
+        let outcome = outcome.clone();
+        std::thread::spawn(move || {
+            *outcome.lock() = Some(mux::channel_collect(channel));
+        })
+    };
+    let sent = mux::channel_send(channel.clone(), false, bytes)
+        .and_then(|()| mux::channel_finish(channel.clone()));
+    if let Err(error) = sent {
+        mux::channel_reset(
+            channel,
+            mux::reset_code::cancel,
+            Some("Write aborted".to_string()),
+        );
+        return Err(mux_fs_error(error));
+    }
+    let _ = reader.join();
+    let outcome = outcome.lock().clone();
+    match outcome {
+        Some(Ok(reply)) => match mux::decode_bulk_write_outcome(reply) {
+            Some(Ok(())) => Ok(()),
+            Some(Err(error)) => Err(FsError {
+                kind: string_field(error.clone(), "kind".to_string())
+                    .unwrap_or_else(|| "failed".to_string()),
+                message: string_field(error.clone(), "message".to_string())
+                    .unwrap_or_else(|| "bulk write failed".to_string()),
+                actual: string_field(error, "actual".to_string()),
+            }),
+            None => Err(FsError {
+                kind: "failed".to_string(),
+                message: "Worker returned unreadable bulk-write outcome"
+                    .to_string(),
+                actual: None,
+            }),
+        },
+        Some(Err(error)) => Err(mux_fs_error(error)),
+        None => Err(FsError {
+            kind: "failed".to_string(),
+            message: "bulk write failed".to_string(),
+            actual: None,
+        }),
+    }
+}
+
+pub fn remote_write(
+    connection: Connection,
+    path: String,
+    mode: String,
+    bytes: String,
+) -> Result<(), FsError> {
+    if connection.inner.lock().mux.is_some()
+        && bytes.len() as i64 > bulk_threshold
+    {
+        bulk_write(connection, path, mode, bytes)
+    } else {
+        match fs_call(
+            connection,
+            vec![
+                ("call".to_string(), crate::json::Json::String(mode)),
+                ("path".to_string(), crate::json::Json::String(path)),
+                (
+                    "bytes".to_string(),
+                    crate::json::Json::String(base64_encode(bytes)),
+                ),
+            ],
+        ) {
+            Ok(_) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+// Remote file read in chunks (handlers/machine.ts fileRead probe +
+// readAhead): probe one byte, then read the rest.
+pub fn remote_read(
+    connection: Connection,
+    path: String,
+) -> Result<(crate::json::Json, String), FsError> {
+    if connection.inner.lock().mux.is_some() {
+        return bulk_read(connection, path, None);
+    }
+    let (info, _probe) = fs_read(connection.clone(), path.clone(), Some((0, 1)))?;
+    let size = match crate::json::find("size".to_string(), info.clone()) {
+        Some(value) => crate::json::as_int(value).unwrap_or(0),
+        None => 0,
+    };
+    let chunk = 4 * 1024 * 1024i64;
+    let mut buf = String::new();
+    let mut offset = 0i64;
+    while offset < size {
+        let (_, bytes) = fs_read(
+            connection.clone(),
+            path.clone(),
+            Some((offset, std::cmp::min(chunk, size - offset))),
+        )?;
+        if bytes.is_empty() {
+            return Ok((info, buf));
+        }
+        offset += bytes.len() as i64;
+        buf.push_str(&bytes);
+    }
+    Ok((info, buf))
+}
+
+pub fn remote_list(
+    connection: Connection,
+    path: String,
+) -> Result<Vec<(String, String)>, FsError> {
+    match fs_list(connection, path)? {
+        crate::json::Json::Array(items) => Ok(items
+            .into_iter()
+            .filter_map(|item| {
+                let name = string_field(item.clone(), "name".to_string())?;
+                let kind = string_field(item, "type".to_string())?;
+                Some((name, kind))
+            })
+            .collect()),
+        _ => Err(FsError {
+            kind: "failed".to_string(),
+            message: "invalid list result".to_string(),
+            actual: None,
+        }),
+    }
+}
+
+// update RPC (wire.ts): first answer carries state/counts or a
+// refusal reason.
+pub fn remote_update(
+    connection: Connection,
+    version: String,
+    mode: Option<String>,
+) -> Option<crate::json::Json> {
+    rpc(
+        connection,
+        std::sync::Arc::new(move |req: i64| {
+            let mut fields = vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("update".to_string()),
+                ),
+                (
+                    "req".to_string(),
+                    crate::json::Json::Number(req.to_string()),
+                ),
+                (
+                    "version".to_string(),
+                    crate::json::Json::String(version.clone()),
+                ),
+            ];
+            if let Some(mode) = &mode {
+                fields.push((
+                    "mode".to_string(),
+                    crate::json::Json::String(mode.clone()),
+                ));
+            }
+            crate::json::Json::Object(fields)
+        }),
+    )
+}

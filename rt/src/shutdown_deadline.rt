@@ -38,11 +38,11 @@ pub const SIGINT: i64 = 2;
 pub const SIGHUP: i64 = 1;
 
 pub fn deadline_ms() -> i64 {
-    crate::service::shutdown_deadline_ms
+    crate::service::shutdown_deadline_ms()
 }
 
 pub fn log_flush_ms() -> i64 {
-    crate::service::shutdown_log_flush_ms
+    crate::service::shutdown_log_flush_ms()
 }
 
 // effect Duration.format for the deadline values this reports.
@@ -87,27 +87,29 @@ pub fn signal_name(n: i64) -> String {
 // OCaml type t. `started` was a mutable field shared with the
 // countdown thread and the signal handler, hence AtomicBool;
 // the record itself is shared as Arc<ShutdownDeadline>.
+#[derive(Drop)]
 pub struct ShutdownDeadline {
     pub started: AtomicBool,
     pub deadline_ms: i64,
     pub log_flush_ms: i64,
-    pub write: Box<dyn Fn(&str) + Send + Sync>,
-    pub exit: Box<dyn Fn(i64) + Send + Sync>,
-    pub pending: Box<dyn Fn() -> Vec<(String, i64)> + Send + Sync>,
+    pub write: Box<dyn Fn(&str) + Send + Sync + Drop>,
+    pub exit: Box<dyn Fn(i64) + Send + Sync + Drop>,
+    pub pending: Box<dyn Fn() -> Vec<(String, i64)> + Send + Sync + Drop>,
 }
 
 // OCaml polymorphic variants `First / `Second from note_signal.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Drop)]
 pub enum NoteSignal {
     First,
     Second,
 }
 
 // OCaml Sys.signal behaviour values.
+#[derive(Drop)]
 pub enum SignalHandler {
     Default,
     Ignore,
-    Handle(Box<dyn Fn(i64) + Send + Sync>),
+    Handle(Box<dyn Fn(i64) + Send + Sync + Drop>),
 }
 
 // RT-STUB: Sys.signal (install/restore a signal handler; no std equivalent)
@@ -120,9 +122,9 @@ pub fn sys_signal(_signum: i64, _handler: SignalHandler) -> Result<SignalHandler
 pub fn create(
     deadline_ms_arg: Option<i64>,
     log_flush_ms_arg: Option<i64>,
-    write: Option<Box<dyn Fn(&str) + Send + Sync>>,
-    exit: Option<Box<dyn Fn(i64) + Send + Sync>>,
-    pending: Option<Box<dyn Fn() -> Vec<(String, i64)> + Send + Sync>>,
+    write: Option<Box<dyn Fn(&str) + Send + Sync + Drop>>,
+    exit: Option<Box<dyn Fn(i64) + Send + Sync + Drop>>,
+    pending: Option<Box<dyn Fn() -> Vec<(String, i64)> + Send + Sync + Drop>>,
 ) -> Arc<ShutdownDeadline> {
     Arc::new(ShutdownDeadline {
         started: AtomicBool::new(false),
@@ -146,7 +148,7 @@ pub fn create(
 // First signal: start the countdown thread. Second signal:
 // report and exit at once, as the original's onSignal.
 pub fn note_signal(t: &Arc<ShutdownDeadline>, signum: i64) -> NoteSignal {
-    crate::debug_log::logf(&format!(
+    crate::debug_log::log(&format!(
         "shutdown signal {} started={} pid={} stack={}",
         signum,
         t.started.load(Ordering::SeqCst),
@@ -194,8 +196,8 @@ pub fn note_signal(t: &Arc<ShutdownDeadline>, signum: i64) -> NoteSignal {
 pub fn install(
     deadline_ms_arg: Option<i64>,
     log_flush_ms_arg: Option<i64>,
-    on_first: Box<dyn Fn(i64) + Send + Sync>,
-) -> Box<dyn Fn() + Send + Sync> {
+    on_first: Box<dyn Fn(i64) + Send + Sync + Drop>,
+) -> Box<dyn Fn() + Send + Sync + Drop> {
     let t = create(deadline_ms_arg, log_flush_ms_arg, None, None, None);
     let on_first = Arc::new(on_first);
     let make_on_signal = {
@@ -225,7 +227,7 @@ pub fn install(
     // invoked by console events shared with spawned children, which
     // killed a run parent twice within 100ms of spawning its
     // standalone server in CI.  Only SIGINT (ctrl-c) is real.
-    let old_term = if crate::platform::is_windows {
+    let old_term = if crate::platform::is_windows() {
         SignalHandler::Default
     } else {
         set_signal(SIGTERM, SignalHandler::Handle(Box::new(make_on_signal())))
@@ -255,25 +257,19 @@ pub fn install(
     let old_hup = std::sync::Mutex::new(Some(old_hup));
     Box::new(move || {
         if !t.started.load(Ordering::SeqCst) {
-            if !crate::platform::is_windows {
+            if !crate::platform::is_windows() {
                 let handler = old_term
-                    .lock()
-                    .unwrap()
-                    .take()
+                    .lock().take()
                     .unwrap_or(SignalHandler::Default);
                 let _ = set_signal(SIGTERM, handler);
             }
             let handler = old_int
-                .lock()
-                .unwrap()
-                .take()
+                .lock().take()
                 .unwrap_or(SignalHandler::Default);
             let _ = set_signal(SIGINT, handler);
             if hangup {
                 let handler = old_hup
-                    .lock()
-                    .unwrap()
-                    .take()
+                    .lock().take()
                     .unwrap_or(SignalHandler::Default);
                 let _ = set_signal(SIGHUP, handler);
             }

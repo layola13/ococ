@@ -62,10 +62,7 @@ fn finish(
     };
     if let Some(name) = anchor {
         if value != YamlValue::YInvalid {
-            yaml_anchors
-                .lock()
-                .unwrap()
-                .insert(name.clone(), value.clone());
+            yaml_anchor_insert(name.clone(), value.clone());
         }
     }
     // A tag that cannot resolve its block node is a
@@ -438,10 +435,7 @@ impl MdParser {
             };
             if header_ok && !yaml_nonprintable(&text) && applied != YamlValue::YInvalid {
                 if let Some(name) = &anchor {
-                    yaml_anchors
-                        .lock()
-                        .unwrap()
-                        .insert(name.clone(), applied.clone());
+                    yaml_anchor_insert(name.clone(), applied.clone());
                 }
                 Some(applied)
             } else if sanitize

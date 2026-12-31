@@ -1,11 +1,6 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 04 of runner_provider
 use super::{p01::*, p02::*, p03::*, p05::*, p06::*, p07::*, p08::*, p09::*};
-
-pub fn catalog_denied_actions<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string_: T1, list_: T2, ref_: T3) {
- Vec::new()
-}
-
 // RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
 // let model_tools ?(mode = crate::codemode::plain_mode) ?(wait = false)
 //     ?structured_schema ?(execute_denied = false) ?(todo_enabled = false)
@@ -17,189 +12,329 @@ pub fn catalog_denied_actions<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, st
 //     ?(plugin_tools = Vec::new()) ?(codemode_shell_timeout = false) ?shell_name
 //     ?(local = true)
 //     ?(local_id = true) () =
-pub fn model_tools<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24>(mode: T0, wait: T1, structured_schema: T2, execute_denied: T3, todo_enabled: T4, websearch: T5, env_secrets: T6, subagent_join: T7, subagent_description: T8, model: T9, delegate: T10, hidden: T11, denied_actions: T12, gates: T13, artifact_description: T14, image: T15, video: T16, machines: T17, decision: T18, simulated: T19, plugin_tools: T20, codemode_shell_timeout: T21, shell_name: T22, local: T23, local_id: T24) {
+pub fn model_tools(
+  mode: crate::codemode::Mode,
+  wait: bool,
+  structured_schema: Option<crate::message::Json>,
+  execute_denied: bool,
+  todo_enabled: bool,
+  websearch: bool,
+  env_secrets: bool,
+  subagent_join: bool,
+  subagent_description: Option<String>,
+  model: Option<(String, String)>,
+  delegate: bool,
+  hidden: Vec<String>,
+  denied_actions: Vec<String>,
+  gates: crate::tool_namespace::Gates,
+  artifact_description: Option<String>,
+  image: bool,
+  video: bool,
+  machines: bool,
+  decision: bool,
+  simulated: Vec<(
+    String,
+    String,
+    crate::message::Json,
+    Option<crate::message::Json>,
+    String,
+    bool,
+    String,
+  )>,
+  plugin_tools: Vec<(
+    crate::tool_loop::Definition,
+    Option<crate::message::Json>,
+  )>,
+  codemode_shell_timeout: bool,
+  shell_name: Option<String>,
+  local: bool,
+  local_id: bool,
+) -> Vec<crate::provider_openai::Tool> {
   let policy_hidden =
-    crate::codemode::model_tools_hidden ?model websearch , mode.full ()
-  ;
+    crate::codemode::model_tools_hidden(model, websearch, mode.full);
   // wait registers only when waitOffered ([wait] here), cancel
-// only under full_codemode, request_secret only under the
-// env_secrets flag (tool/plugin/{wait,cancel,env-secret}.ts).
-  let hidden =
-    hidden /*RT-TODO append*/ + policy_hidden
-    /*RT-TODO append*/ + (if delegate { Vec::new() } else { [ "subagent" ])
-    /*RT-TODO append*/ + (if todo_enabled { Vec::new() } else { [ "todowrite" ])
-    /*RT-TODO append*/ + (if wait { Vec::new() } else { [ "wait" ])
-    /*RT-TODO append*/ + (if mode.full { Vec::new() } else { [ "cancel" ])
-    /*RT-TODO append*/ + (if env_secrets { Vec::new() } else { [ "request_secret" ])
+  // only under full_codemode, request_secret only under the
+  // env_secrets flag (tool/plugin/{wait,cancel,env-secret}.ts).
+  let hidden = {
+    let mut hidden = rt_append(hidden, policy_hidden);
     // generate_image/generate_video register only while a model of
-// their type_ is available and experimental.<kind>_generate is
-// not false (tool/plugin/{image,video}-generate.ts).
-    /*RT-TODO append*/ + (if image { Vec::new() } else { [ "generate_image" ])
-    /*RT-TODO append*/ + (if video { Vec::new() } else { [ "generate_video" ])
+    // their type is available and experimental.<kind>_generate is
+    // not false (tool/plugin/{image,video}-generate.ts).
     // cd registers only under machines; classify only while a
-// decision model is available.
-    /*RT-TODO append*/ + (if machines { Vec::new() } else { [ "cd" ])
-    /*RT-TODO append*/ + (if decision { Vec::new() } else { [ "classify" ])
-  ;
-  // Plugin tools (tool.ts transform/commit): a claimed name
-// replaces the built-in registration, so the built-in leaves
-// the surface even when the plugin tool joins the catalog.
-  let plugin_claimed =
-    crate::list::map
-      (|definition, :, crate::tool_loop::definition),, _| definition.name)
-      plugin_tools
-  ;
-  let direct =
-    crate::tool_loop::registry
-    |> crate::list::filter((|definition, :, crate::tool_loop::definition|)
-           (!(crate::list::mem(definition.name, plugin_claimed)))
-           && (!(crate::list::mem(definition.name, hidden)))
-           && (!(crate::list::mem(definition.permission_action, denied_actions)))
-           &&
-           (match crate::tool_namespace::find_effective(definition.name) {
-           Some(namespace_definition) =>
-               crate::tool_namespace::enabled(local, local_id, gates)
-                 namespace_definition,
-           None => true),
-           }
-           &&
-           match definition.codemode {
-           crate::tool_loop::direct => true,
-           crate::tool_loop::codemode => execute_denied,
-           crate::tool_loop::full_codemode => execute_denied || !mode.full),
-           }
-    |> crate::list::map((|definition, :, crate::tool_loop::definition|)
-           // subagent description is wait/join-shaped and the
-// session context hook appends available subagents.
-           let description =
-             if definition.name = "opencode_artifact_create" {
-               artifact_description
-             } else { if definition.name = "subagent" {
-               Some
-                 (crate::option::value(subagent_description)
-                    , 
-                      (crate::tool_task::subagent::description(wait)
-                         , subagent_join ()))
-             } else { None
-           ;
-           direct_tool ?description wait subagent_join ?shell_name
-             definition)
-  ;
-  // Simulated tools (tool.snapshot): codemode tools join the
-// execute catalog unless execute is denied (then direct);
-// codemode:false registrations are direct. Policy-denied
-// permission actions are dropped.
-  let simulated =
-    crate::list::filter
-      (|(_, _, _, _, permission, _, _)|
-        !(crate::list::mem(permission, denied_actions)))
-      simulated
-  ;
-  let simulated_direct, simulated_catalog =
-    crate::list::partition
-      (|(_, _, _, _, _, codemode, _)| execute_denied || !codemode)
-      simulated
-  ;
-  let direct =
-    direct
-    /*RT-TODO append*/ + crate::list::map
-        (|(name, description, input_schema, _, _, _, _)|
-          {
-            crate::provider_openai::name;
-            description;
-            input_schema;
-            async_:  None;
-            native:  None;
-            freeform:  None;
-          })
-        simulated_direct
-  ;
-  let simulated_entries =
-    crate::codemode_exec::entries_of_schemas
-      (crate::list::map
-         (fun (_, description, input_schema, output_schema, _, _,
-               catalog_path) ->
-           (catalog_path, description, input_schema, output_schema, false))
-         simulated_catalog)
-  ;
-  simulated_catalog_entries:  simulated_entries;
-  // Plugin tools: codemode:false direct, otherwise catalog
-// (direct when execute is denied, tool.ts snapshot); hidden and
-// whole-tool-denied registrations drop out.
-  let plugin_visible =
-    crate::list::filter
-      (|definition, :, crate::tool_loop::definition),, _|
-        (!(crate::list::mem(definition.name, hidden)))
-        && !(crate::list::mem(definition.permission_action, denied_actions)))
-      plugin_tools
-  ;
-  let plugin_direct, plugin_catalog =
-    crate::list::partition
-      (|definition, :, crate::tool_loop::definition),, _|
-        execute_denied || definition.codemode = crate::tool_loop::direct)
-      plugin_visible
-  ;
-  let direct =
-    direct
-    /*RT-TODO append*/ + crate::list::map
-        (|definition, :, crate::tool_loop::definition),, input_schema|
-          {
-            crate::provider_openai::name = definition.name;
-            description:  definition.description;
-            input_schema: 
-              crate::option::value(input_schema) , (schema Vec::new() Vec::new());
-            async_:  definition.async_;
-            native:  definition.native;
-            freeform:  definition.freeform;
-          })
-        plugin_direct
-  ;
-  let plugin_entries =
-    crate::codemode_exec::entries_of_schemas
-      (crate::list::map
-         (|definition, :, crate::tool_loop::definition),, input_schema|
-           ( definition.name,
-             definition.description,
-             crate::option::value(input_schema) , (schema Vec::new() Vec::new()),
-             None,
-             definition.freeform != None ))
-         plugin_catalog)
-  ;
-  plugin_catalog_entries:  plugin_entries;
-  catalog_hidden:  hidden /*RT-TODO append*/ + plugin_claimed;
-  catalog_local:  (local, local_id);
-  catalog_denied_actions:  denied_actions;
-  let direct =
-    match structured_schema {
-    Some(schema) => structured_output_tool schema /*RT-TODO cons*/ :: direct,
-    None => direct,
+    // decision model is available.
+    for (enabled, name) in [
+      (delegate, "subagent"),
+      (todo_enabled, "todowrite"),
+      (wait, "wait"),
+      (mode.full, "cancel"),
+      (env_secrets, "request_secret"),
+      (image, "generate_image"),
+      (video, "generate_video"),
+      (machines, "cd"),
+      (decision, "classify"),
+    ] {
+      if !enabled {
+        hidden.push(name.to_string());
+      }
     }
-  ;
-  let direct =
-    crate::list::sort
-      (|a, :, crate::provider_openai::tool, b, :, crate::provider_openai::tool|
-        crate::string::compare(a.name, b.name))
-      direct
-  ;
-  if execute_denied { direct
-  } else {
+    hidden
+  };
+  // Plugin tools (tool.ts transform/commit): a claimed name
+  // replaces the built-in registration, so the built-in leaves
+  // the surface even when the plugin tool joins the catalog.
+  let plugin_claimed = rt_list_map(
+    |(definition, _): (
+      crate::tool_loop::Definition,
+      Option<crate::message::Json>,
+    )| definition.name,
+    plugin_tools.clone(),
+  );
+  let direct = rt_list_map(
+    |definition: crate::tool_loop::Definition| {
+      // subagent description is wait/join-shaped and the
+      // session context hook appends available subagents.
+      let description = if definition.name == "opencode_artifact_create" {
+        artifact_description.clone()
+      } else if definition.name == "subagent" {
+        Some(rt_option_value(
+          subagent_description.clone(),
+          crate::tool_task::subagent::description(
+            Some(wait),
+            Some(subagent_join),
+          ),
+        ))
+      } else {
+        None
+      };
+      direct_tool(
+        description,
+        wait,
+        subagent_join,
+        shell_name.clone(),
+        &definition,
+      )
+    },
+    rt_list_filter(
+      |definition: &crate::tool_loop::Definition| {
+        !rt_list_mem(&definition.name, &plugin_claimed)
+          && !rt_list_mem(&definition.name, &hidden)
+          && !rt_list_mem(&definition.permission_action, &denied_actions)
+          && (match crate::tool_namespace::find_effective(
+            &definition.name,
+          ) {
+            Some(namespace_definition) => {
+              crate::tool_namespace::enabled(
+                Some(local),
+                Some(local_id),
+                &gates,
+                &namespace_definition,
+              )
+            }
+            None => true,
+          })
+          && match definition.codemode {
+            crate::tool_loop::CodemodeOption::Direct => true,
+            crate::tool_loop::CodemodeOption::Codemode => execute_denied,
+            crate::tool_loop::CodemodeOption::Full_codemode => {
+              execute_denied || !mode.full
+            }
+          }
+      },
+      crate::tool_loop::registry(),
+    ),
+  );
+  // Simulated tools (tool.snapshot): codemode tools join the
+  // execute catalog unless execute is denied (then direct);
+  // codemode:false registrations are direct. Policy-denied
+  // permission actions are dropped.
+  let simulated = rt_list_filter(
+    |(_, _, _, _, permission, _, _): &(
+      String,
+      String,
+      crate::message::Json,
+      Option<crate::message::Json>,
+      String,
+      bool,
+      String,
+    )| !rt_list_mem(permission, &denied_actions),
+    simulated,
+  );
+  let (simulated_direct, simulated_catalog) = rt_list_partition(
+    |(_, _, _, _, _, codemode, _): &(
+      String,
+      String,
+      crate::message::Json,
+      Option<crate::message::Json>,
+      String,
+      bool,
+      String,
+    )| execute_denied || !codemode,
+    simulated,
+  );
+  let direct = rt_append(
+    direct,
+    rt_list_map(
+      |(name, description, input_schema, _, _, _, _)| {
+        crate::provider_openai::Tool {
+          name,
+          description,
+          input_schema,
+          async_: None,
+          native: None,
+          freeform: None,
+        }
+      },
+      simulated_direct,
+    ),
+  );
+  let simulated_entries = crate::codemode_exec::entries_of_schemas(
+    rt_list_map(
+      |(_, description, input_schema, output_schema, _, _, catalog_path)| {
+        (
+          catalog_path,
+          description,
+          input_schema,
+          output_schema,
+          false,
+        )
+      },
+      simulated_catalog,
+    ),
+  );
+  *SIMULATED_CATALOG_ENTRIES.lock() =
+    simulated_entries.clone();
+  // Plugin tools: codemode:false direct, otherwise catalog
+  // (direct when execute is denied, tool.ts snapshot); hidden and
+  // whole-tool-denied registrations drop out.
+  let plugin_visible = rt_list_filter(
+    |(definition, _): &(
+      crate::tool_loop::Definition,
+      Option<crate::message::Json>,
+    )| {
+      !rt_list_mem(&definition.name, &hidden)
+        && !rt_list_mem(&definition.permission_action, &denied_actions)
+    },
+    plugin_tools,
+  );
+  let (plugin_direct, plugin_catalog) = rt_list_partition(
+    |(definition, _): &(
+      crate::tool_loop::Definition,
+      Option<crate::message::Json>,
+    )| {
+      execute_denied
+        || definition.codemode
+          == crate::tool_loop::CodemodeOption::Direct
+    },
+    plugin_visible,
+  );
+  let direct = rt_append(
+    direct,
+    rt_list_map(
+      |(definition, input_schema): (
+        crate::tool_loop::Definition,
+        Option<crate::message::Json>,
+      )| crate::provider_openai::Tool {
+        name: definition.name.clone(),
+        description: definition.description.clone(),
+        input_schema: rt_option_value(
+          input_schema,
+          schema(Vec::new(), Vec::new()),
+        ),
+        async_: definition.async_,
+        native: definition.native.clone(),
+        freeform: definition.freeform.clone(),
+      },
+      plugin_direct,
+    ),
+  );
+  let plugin_entries = crate::codemode_exec::entries_of_schemas(
+    rt_list_map(
+      |(definition, input_schema): (
+        crate::tool_loop::Definition,
+        Option<crate::message::Json>,
+      )| {
+        (
+          definition.name.clone(),
+          definition.description.clone(),
+          rt_option_value(input_schema, schema(Vec::new(), Vec::new())),
+          None,
+          definition.freeform.is_some(),
+        )
+      },
+      plugin_catalog,
+    ),
+  );
+  *PLUGIN_CATALOG_ENTRIES.lock() = plugin_entries.clone();
+  *CATALOG_HIDDEN.lock() =
+    rt_append(hidden.clone(), plugin_claimed.clone());
+  *CATALOG_LOCAL.lock() = (local, local_id);
+  *CATALOG_DENIED_ACTIONS.lock() = denied_actions.clone();
+  let direct = match structured_schema {
+    Some(schema) => rt_cons(structured_output_tool(schema), direct),
+    None => direct,
+  };
+  let direct = rt_list_sort(
+    |a: &crate::provider_openai::Tool,
+     b: &crate::provider_openai::Tool| {
+      rt_string_compare(&a.name, &b.name)
+    },
+    direct,
+  );
+  if execute_denied {
     direct
-    /*RT-TODO append*/ + [
-        execute_tool mode wait gates ?artifact_description image video
-          local local_id
-          machines decision , (hidden /*RT-TODO append*/ + plugin_claimed)
-          denied_actions
-          , (simulated_entries /*RT-TODO append*/ + plugin_entries)
-          subagent_join
-          codemode_shell_timeout ?shell_name (),
-      ]
-
-
-}}}}}}}}}}}}
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn default_tools() {
- lazy (model_tools ())
-
+  } else {
+    rt_append(
+      direct,
+      vec![execute_tool(
+        mode,
+        wait,
+        gates,
+        artifact_description,
+        image,
+        video,
+        machines,
+        decision,
+        rt_append(hidden, plugin_claimed),
+        denied_actions,
+        rt_append(simulated_entries, plugin_entries),
+        subagent_join,
+        codemode_shell_timeout,
+        shell_name,
+        local,
+        local_id,
+      )],
+    )
+  }
+}
+pub fn default_tools() -> Vec<crate::provider_openai::Tool> {
+  model_tools(
+    crate::codemode::plain_mode(),
+    false,
+    None,
+    false,
+    false,
+    false,
+    false,
+    false,
+    None,
+    None,
+    true,
+    Vec::new(),
+    Vec::new(),
+    crate::tool_namespace::all_gates(),
+    None,
+    false,
+    false,
+    false,
+    false,
+    Vec::new(),
+    Vec::new(),
+    false,
+    None,
+    true,
+    true,
+  )
+}
 // Minimal coding-agent tool set for side calls that must not
 // look like plain chat on the wire (model probe, compaction
 // summary, priten generation): the classic read/search/edit/
@@ -211,22 +346,19 @@ pub fn default_tools() {
 // full surface's tokens. Built straight from the registry,
 // not model_tools, so the catalog-render globals a normal
 // turn maintains are not clobbered.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn agent_shape_tools_value() { // RT-TODO: lazy value, force wrapper below
-  lazy
-    (crate::list::filter_map
-       (|name| crate::option::map(direct_tool, (crate::tool_loop::find(name))))
-       [ "edit", "glob", "grep", "read", "shell", "write" ])
-// RT-TODO: value binding, call-site shape
-} // RT-TODO: brace balance, missing close
-
-
-pub fn agent_shape_tools() {
- crate::lazy::force(agent_shape_tools_value)
+pub fn agent_shape_tools() -> Vec<crate::provider_openai::Tool> {
+  rt_list_filter_map(
+    |name: &str| {
+      rt_option_map(
+        |definition: crate::tool_loop::Definition| {
+          direct_tool(None, false, false, None, &definition)
+        },
+        crate::tool_loop::find(name),
+      )
+    },
+    vec!["edit", "glob", "grep", "read", "shell", "write"],
+  )
 }
-
 // RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
 // let create catalog credentials ?(getenv = crate::provider_env::getenv)
 //     ?configured_model ?recent_model ?(tools = crate::lazy::force(default_tools))
@@ -236,725 +368,612 @@ pub fn agent_shape_tools() {
 //     ?fork_session_id ?upstream_session_id ?(on_event = |_| ()) ?oauth_env
 //     ?credential_lock_dir ?persist_credential ?identity_service
 //     ?config_entries ?attachment_paths
-//     ?(catalog_gates =
-//       {
-//         crate::tool_namespace::machines = false;
-//         automations:  true;
-//         artifacts:  false;
-//         session_search:  false;
-//         browser:  false;
-//         console_watch:  false;
-//       })
+//     ?(catalog_gates = { machines: false, automations: true,
+//         artifacts: false, session_search: false, browser: false,
+//         console_watch: false })
 //     ?(catalog_mode = crate::codemode::plain_mode) ?(catalog_image = true)
-//     ?(catalog_video = true) ?catalog_artifact_description ?catalog_state ?on_catalog_state
-//     ?catalog_state_on_change ?(request_kind = "primary") ?output_cap
-//     ?(verbatim_system = false) ?native_safety ?directory ?claude_storage () =
-pub fn create<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36>(catalog: T0, credentials: T1, getenv: T2, configured_model: T3, recent_model: T4, tools: T5, prompt_tool_names: T6, timeouts: T7, curl_path: T8, app_name: T9, app_version: T10, app_channel: T11, project_id: T12, parent_session_id: T13, fork_session_id: T14, upstream_session_id: T15, on_event: T16, oauth_env: T17, credential_lock_dir: T18, persist_credential: T19, identity_service: T20, config_entries: T21, attachment_paths: T22, catalog_gates: T23, catalog_mode: T24, catalog_image: T25, catalog_video: T26, catalog_artifact_description: T27, catalog_state: T28, on_catalog_state: T29, catalog_state_on_change: T30, request_kind: T31, output_cap: T32, verbatim_system: T33, native_safety: T34, directory: T35, claude_storage: T36) {
-  {
-    catalog;
-    credentials;
-    getenv;
-    configured_model;
-    recent_model;
-    tools;
-    prompt_tool_names;
-    output_cap;
-    timeouts;
-    curl_path;
-    app_name;
-    app_version;
-    app_channel;
-    project_id;
-    parent_session_id;
-    fork_session_id;
-    upstream_session_id;
-    on_event;
-    oauth_env;
-    credential_lock_dir;
-    persist_credential;
-    identity_service;
-    attachment_paths: 
-      (match attachment_paths {
-       Some(resolver) => resolver,
-       None =>
-           |history|
-             let flags =
-               crate::server_seed::resolve_flags(getenv) , app_channel
-                 (crate::option::value(config_entries) , Vec::new())
-             ;
-             if
-               !(match crate::list::assoc_opt("media_blob", flags) {
-                  Some(state) => state.crate::server_seed::enabled,
-                  None => false),
-               }
-             { None
-             } else {
-               let blobs =
-                 (crate::platform::paths::of_env(getenv)).data  /*RT-TODO concat*/ +  "/blobs"
-               ;
-               Some
-                 (crate::media_lowering::stored_hashes(history)
-                  |> crate::list::filter_map((|hash|)
-                         let path = blobs  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  hash ;
-                         if crate::sys::file_exists(path) { Some((hash, path))
-                         } else { None)));
-      }
-    catalog_gates;
-    catalog_mode;
-    catalog_image;
-    catalog_video;
-    catalog_artifact_description;
-    catalog_state;
-    on_catalog_state;
-    catalog_state_on_change;
-    request_kind;
-    verbatim_system;
-    native_safety;
-    directory:  crate::option::value(directory) , (crate::sys::getcwd(()));
-    claude_storage;
-  }
-
-// ---------- errors ----------
-
-
-}}
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn make_provider_error<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(code: T0, raw_message: T1, arg2: T2 /*RT-TODO pattern ?(retryable = false)*/, type_: T3, message: T4, status: T5, retry_after_ms: T6, body: T7, http: T8, delivery: T9) {
-  crate::session_runner::provider_error ?code ?raw_message retryable ?body ?http
-    ?delivery
-    { crate::message::type_; message; status; retryAfterMs:  retry_after_ms; response_body:  None }
-}
-
-
-pub fn no_route<T0>(message: T0) {
-  make_provider_error , "provider.no-route" message ()
-}
-
-
-pub fn session_error_type<T0>(problem: T0) {
-  match problem {
-  "provider.free-limit" => "provider.free-limit",
-  "rate-limit" => "provider.rate-limit",
-  "quota" => "provider.quota",
-  }
-  | "context-overflow" | "payload-too-large" | "media-limit"
-  "invalid-reasoning" | "invalid-request" =>
-      "provider.invalid-request"
-  "auth" => "provider.auth"
-  "content-policy" | "content-filter" => "provider.content-filter"
-  "internal" => "provider.internal"
-  "unknown" => "provider.unknown"
-  "invalid-output" | "incomplete-stream" => "provider.invalid-output"
-  "timeout" | "network" => "provider.transport"
-  "unsupported" => "provider.unsupported-operation"
-  "provider-configuration" => "unknown"
-  other: > "provider."  /*RT-TODO concat*/ +  other
-
-// to-session-error.ts: the opencode gateway's free-usage refusal
-// (429, error type_ FreeUsageLimitError) is its own session error,
-// not a retryable paid rate limit; the wording is the original's.
-}
-
-
-pub fn free_usage_limit_message() {
-  "Free usage limit reached. Connect a provider or subscribe to \
-   OpenCode Go to keep going, or switch models."
-
-// to-session-error.ts tokenSharingMessages, verbatim.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn token_sharing_messages() {
-  [
-    ( "subscription_sharing_user_not_eligible",
-      "ChatGPT token sharing isn't available for this account. Connect \
-       with an API key or choose another provider." ),
-    ( "subscription_sharing_usage_limit_exceeded",
-      "ChatGPT usage limit reached. Check ChatGPT Settings \xe2\x86\x92 Usage \
-       for details." ),
-    ( "subscription_sharing_workplace_individual_usage_limit_exceeded",
-      "You've reached the usage limit your ChatGPT workspace admin set \
-       for you. Ask them to raise it in the OpenAI Admin Console." ),
-    ( "subscription_sharing_usage_unavailable",
-      "ChatGPT usage can't be checked right now. Try again later." ),
-    ( "subscription_sharing_unsupported_capability",
-      "This request uses a feature ChatGPT token sharing doesn't \
-       support. Remove the unsupported feature and try again." ),
-    ( "subscription_sharing_route_not_supported",
-      "ChatGPT token sharing doesn't support this API route. Check the \
-       configured endpoint and HTTP method." ),
-    ( "subscription_sharing_invalid_user",
-      "This ChatGPT connection is no longer valid. Reconnect to ChatGPT." ),
-    ( "subscription_sharing_user_unavailable",
-      "Your ChatGPT account is temporarily unavailable. Try again later." ),
-    ( "chatpass_v2_scope_not_authorized",
-      "This ChatGPT connection isn't authorized for this request. \
-       Reconnect to ChatGPT or choose another connection." ),
-    ( "chatpass_v2_invalid_authorization_context",
-      "This ChatGPT connection isn't authorized for this request. \
-       Reconnect to ChatGPT or choose another connection." ),
-  ]
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn certificate_hint() {
-  "\n\nIf this certificate is trusted elsewhere, the OpenCode \
-   background service may have started before it changed. Set the CA \
-   with `opencode service set env NODE_EXTRA_CA_CERTS <pem>`, then run \
-   `opencode service restart`."
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn contains_exact<T0, T1>(haystack: T0, needle: T1) {
-  let hlen = crate::string::length(haystack) and nlen = crate::string::length(needle) ;
-  let /*RT-TODO rec*/ go i =
-    i + nlen <= hlen
-    && (crate::string::sub(haystack, i, nlen) = needle || go (i + 1))
-  ;
-  nlen:  0 || go 0
-
-// The value of a JSON string_ field in a raw body, as the original's
-// limitName and coverage pattern checks read it.
-}
-
-
-pub fn body_string_field<T0, T1>(body: T0, name: T1) {
-  match body {
-  None => None,
-  Some(body) => (
-      let needle = "\""  /*RT-TODO concat*/ +  name  /*RT-TODO concat*/ +  "\"" ;
-      let blen = crate::string::length(body) and nlen = crate::string::length(needle) ;
-      let /*RT-TODO rec*/ find i =
-        if i + nlen > blen { None
-        } else { if crate::string::sub(body, i, nlen) = needle { Some(i + nlen)
-        } else { find (i + 1)
-      ;
-      let skip_ws i =
-        let /*RT-TODO rec*/ go i =
-          if
-            i < blen
-            && (body.[i] = ' ' || body.[i] = '\t' || body.[i] = '\n'
-               || body.[i] = '\r')
-          { go (i + 1)
-          } else { i
-        ;
-        go i
-      ;
-      match find 0 {
-      None => None,
-      Some(after) => (
-          let colon = skip_ws after ;
-          if colon >= blen || body.[colon] != ':' { None
-          } else {
-            let quote = skip_ws (colon + 1) ;
-            if quote >= blen || body.[quote] != '"' { None
-            } else {
-              match crate::string::index_from_opt(body, (quote + 1), '"') {
-              Some(close) if close > quote + 1 =>
-                  Some(crate::string::sub(body, (quote + 1), (close - quote - 1))),
-              _ => None)),
-              },
-      },
-}}
-
-
-}}}}
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn host_of_url<T0>(url: T0) {
-  let authority =
-    match
-      let /*RT-TODO rec*/ find i =
-        if i + 3 > crate::string::length(url) { None
-        } else { if crate::string::sub(url, i, 3) = "://" { Some(i + 3)
-        } else { find (i + 1)
-      ;
-      find 0
-    /*RT-TODO with*/
-    None => None
-    Some(start) =>
-        let rest = crate::string::sub(url, start, (crate::string::length(url) - start)) ;
-        let stop =
-          crate::list::fold_left
-            (|acc, c|
-              match crate::string::index_opt(rest, c) {
-              Some(i) => min acc i,
-              None => acc),
-              }
-            (crate::string::length(rest)) [ '/', '?', '#' ]
-        ;
-        Some(crate::string::sub(rest, 0, stop))
-  ;
-  match authority {
-  None | Some "" => None,
-  Some(authority) =>
-      let authority =
-        match crate::string::rindex_opt(authority, '@') {
-        Some(i) =>
-            crate::string::sub(authority, (i + 1), (crate::string::length(authority) - i - 1)),
-        None => authority,
-        }
-      ;
-      if authority = "" { None
-      } else { if authority.[0] = '[' {
-        match crate::string::index_opt(authority, ']') {
-        Some(i) => Some(crate::string::sub(authority, 0, (i + 1))),
-        None => Some(authority),
-        }
+//     ?(catalog_video = true) ?catalog_artifact_description ?catalog_state
+//     ?on_catalog_state ?catalog_state_on_change ?(request_kind = "primary")
+//     ?output_cap ?(verbatim_system = false) ?native_safety ?directory
+//     ?claude_storage () =
+pub fn create(
+  catalog: crate::models_catalog::Catalog,
+  credentials: crate::credential::Store,
+  getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>,
+  configured_model: Option<crate::model_ref::ModelRef>,
+  recent_model: Option<crate::model_ref::ModelRef>,
+  tools: Vec<crate::provider_openai::Tool>,
+  prompt_tool_names: Option<Vec<String>>,
+  timeouts: Option<crate::provider_transport::Timeouts>,
+  curl_path: String,
+  app_name: String,
+  app_version: String,
+  app_channel: String,
+  project_id: Option<String>,
+  parent_session_id: Option<String>,
+  fork_session_id: Option<String>,
+  upstream_session_id: Option<String>,
+  on_event: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+  oauth_env: Option<crate::oauth_exec::Env>,
+  credential_lock_dir: Option<String>,
+  persist_credential: Option<
+    Box<dyn Fn(String, crate::credential::Value) -> Result<(), String> + Drop>,
+  >,
+  identity_service: Option<crate::identity::Service>,
+  config_entries: Option<Vec<(String, crate::json::Json)>>,
+  attachment_paths: Option<
+    Box<
+      dyn Fn(Vec<crate::message::Message>)
+          -> Option<crate::media_lowering::AttachmentPaths>
+        + Drop,
+    >,
+  >,
+  catalog_gates: crate::tool_namespace::Gates,
+  catalog_mode: crate::codemode::Mode,
+  catalog_image: bool,
+  catalog_video: bool,
+  catalog_artifact_description: Option<String>,
+  catalog_state: Option<Vec<(String, crate::json::Json)>>,
+  on_catalog_state: Option<
+    Box<dyn Fn(Vec<(String, crate::json::Json)>) -> () + Drop>,
+  >,
+  catalog_state_on_change: Option<
+    Box<
+      dyn Fn(
+          Vec<(String, Option<crate::json::Json>)>,
+          Vec<(String, Option<String>)>,
+          String,
+          bool,
+        ) -> ()
+        + Drop,
+    >,
+  >,
+  request_kind: String,
+  output_cap: Option<i64>,
+  verbatim_system: bool,
+  native_safety: Option<Vec<(String, String)>>,
+  directory: Option<String>,
+  claude_storage: Option<crate::claude_agent::Storage>,
+) -> Config {
+  // The default attachment resolver captures getenv/app_channel/
+  // config_entries; getenv is also a Config field, shared via Arc.
+  let getenv_for_resolver = getenv.clone();
+  let app_channel_for_resolver = app_channel.clone();
+  let attachment_paths = match attachment_paths {
+    Some(resolver) => resolver,
+    None => Box::new(move |history: Vec<crate::message::Message>| {
+      let flags = crate::server_seed::resolve_flags(
+        &|name: String| (getenv_for_resolver)(name),
+        &app_channel_for_resolver,
+        rt_option_value(config_entries.clone(), Vec::new()),
+      );
+      let enabled = match rt_list_assoc_opt(
+        &"media_blob".to_string(),
+        &flags,
+      ) {
+        Some(state) => state.enabled,
+        None => false,
+      };
+      if !enabled {
+        None
       } else {
-        match crate::string::index_opt(authority, ':') {
-        Some(i) => Some(crate::string::sub(authority, 0, i)),
-        None => Some(authority)
-
+        let blobs = format!(
+          "{}/blobs",
+          crate::platform::paths::of_env(
+            &|name: String| (getenv_for_resolver)(name),
+          )
+          .data
+        );
+        Some(rt_list_filter_map(
+          |hash: String| {
+            let path = format!("{}/{}", blobs, hash);
+            if rt_sys_file_exists(&path) {
+              Some((hash, path))
+            } else {
+              None
+            }
+          },
+          crate::media_lowering::stored_hashes(&history),
+        ))
+      }
+    })
+      as Box<
+        dyn Fn(Vec<crate::message::Message>)
+            -> Option<crate::media_lowering::AttachmentPaths>
+          + Drop,
+      >,
+  };
+  Config {
+    catalog,
+    credentials,
+    getenv,
+    configured_model,
+    recent_model,
+    tools,
+    prompt_tool_names,
+    request_kind,
+    output_cap,
+    timeouts,
+    curl_path,
+    app_name,
+    app_version,
+    app_channel,
+    project_id,
+    parent_session_id,
+    fork_session_id,
+    upstream_session_id,
+    on_event,
+    oauth_env,
+    credential_lock_dir,
+    persist_credential,
+    identity_service,
+    attachment_paths,
+    catalog_gates,
+    catalog_mode,
+    catalog_image,
+    catalog_video,
+    catalog_artifact_description,
+    catalog_state,
+    on_catalog_state,
+    catalog_state_on_change,
+    verbatim_system,
+    native_safety,
+    directory: rt_option_value(directory, rt_sys_getcwd()),
+    claude_storage,
+  }
+}
+// ---------- errors ----------
+pub fn make_provider_error(
+  code: Option<String>,
+  raw_message: Option<String>,
+  retryable: bool,
+  type_: String,
+  message: String,
+  status: Option<i64>,
+  retry_after_ms: Option<i64>,
+  body: Option<String>,
+  http: Option<crate::provider_error::HttpContext>,
+  delivery: Option<String>,
+) -> crate::session_runner::ProviderError {
+  crate::session_runner::provider_error(
+    code,
+    raw_message,
+    Some(retryable),
+    body,
+    http,
+    delivery,
+    crate::message::Error {
+      type_,
+      message,
+      status,
+      retryAfterMs: retry_after_ms,
+      response_body: None,
+    },
+  )
+}
+pub fn no_route(message: String) -> crate::session_runner::ProviderError {
+  make_provider_error(
+    None,
+    None,
+    false,
+    "provider.no-route".to_string(),
+    message,
+    None,
+    None,
+    None,
+    None,
+    None,
+  )
+}
+pub fn session_error_type(problem: &str) -> String {
+  match problem {
+    "provider.free-limit" => "provider.free-limit".to_string(),
+    "rate-limit" => "provider.rate-limit".to_string(),
+    "quota" => "provider.quota".to_string(),
+    "context-overflow" | "payload-too-large" | "media-limit"
+    | "invalid-reasoning" | "invalid-request" => {
+      "provider.invalid-request".to_string()
+    }
+    "auth" => "provider.auth".to_string(),
+    "content-policy" | "content-filter" => {
+      "provider.content-filter".to_string()
+    }
+    "internal" => "provider.internal".to_string(),
+    "unknown" => "provider.unknown".to_string(),
+    "invalid-output" | "incomplete-stream" => {
+      "provider.invalid-output".to_string()
+    }
+    "timeout" | "network" => "provider.transport".to_string(),
+    "unsupported" => "provider.unsupported-operation".to_string(),
+    "provider-configuration" => "unknown".to_string(),
+    other => format!("provider.{}", other),
+  }
+}
+// to-session-error.ts: the opencode gateway's free-usage refusal
+// (429, error type FreeUsageLimitError) is its own session error,
+// not a retryable paid rate limit; the wording is the original's.
+pub fn free_usage_limit_message() -> String {
+  "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
+    .to_string()
+}
+// to-session-error.ts tokenSharingMessages, verbatim.
+pub fn token_sharing_messages() -> Vec<(String, String)> {
+  vec![
+    (
+      "subscription_sharing_user_not_eligible".to_string(),
+      "ChatGPT token sharing isn't available for this account. Connect with an API key or choose another provider."
+        .to_string(),
+    ),
+    (
+      "subscription_sharing_usage_limit_exceeded".to_string(),
+      "ChatGPT usage limit reached. Check ChatGPT Settings → Usage for details."
+        .to_string(),
+    ),
+    (
+      "subscription_sharing_workplace_individual_usage_limit_exceeded"
+        .to_string(),
+      "You've reached the usage limit your ChatGPT workspace admin set for you. Ask them to raise it in the OpenAI Admin Console."
+        .to_string(),
+    ),
+    (
+      "subscription_sharing_usage_unavailable".to_string(),
+      "ChatGPT usage can't be checked right now. Try again later."
+        .to_string(),
+    ),
+    (
+      "subscription_sharing_unsupported_capability".to_string(),
+      "This request uses a feature ChatGPT token sharing doesn't support. Remove the unsupported feature and try again."
+        .to_string(),
+    ),
+    (
+      "subscription_sharing_route_not_supported".to_string(),
+      "ChatGPT token sharing doesn't support this API route. Check the configured endpoint and HTTP method."
+        .to_string(),
+    ),
+    (
+      "subscription_sharing_invalid_user".to_string(),
+      "This ChatGPT connection is no longer valid. Reconnect to ChatGPT."
+        .to_string(),
+    ),
+    (
+      "subscription_sharing_user_unavailable".to_string(),
+      "Your ChatGPT account is temporarily unavailable. Try again later."
+        .to_string(),
+    ),
+    (
+      "chatpass_v2_scope_not_authorized".to_string(),
+      "This ChatGPT connection isn't authorized for this request. Reconnect to ChatGPT or choose another connection."
+        .to_string(),
+    ),
+    (
+      "chatpass_v2_invalid_authorization_context".to_string(),
+      "This ChatGPT connection isn't authorized for this request. Reconnect to ChatGPT or choose another connection."
+        .to_string(),
+    ),
+  ]
+}
+pub fn certificate_hint() -> String {
+  "\n\nIf this certificate is trusted elsewhere, the OpenCode background service may have started before it changed. Set the CA with `opencode service set env NODE_EXTRA_CA_CERTS <pem>`, then run `opencode service restart`."
+    .to_string()
+}
+pub fn contains_exact(haystack: &str, needle: &str) -> bool {
+  needle.is_empty() || haystack.contains(needle)
+}
+// The value of a JSON string field in a raw body, as the original's
+// limitName and coverage pattern checks read it.
+pub fn body_string_field(
+  body: &Option<String>,
+  name: &str,
+) -> Option<String> {
+  let body = body.as_ref()?;
+  let needle = format!("\"{}\"", name);
+  let bytes = body.as_bytes();
+  let after = body.find(&needle)? + needle.len();
+  let skip_ws = |mut i: usize| {
+    while i < bytes.len()
+      && (bytes[i] == b' '
+        || bytes[i] == b'\t'
+        || bytes[i] == b'\n'
+        || bytes[i] == b'\r')
+    {
+      i += 1;
+    }
+    i
+  };
+  let colon = skip_ws(after);
+  if colon >= bytes.len() || bytes[colon] != b':' {
+    return None;
+  }
+  let quote = skip_ws(colon + 1);
+  if quote >= bytes.len() || bytes[quote] != b'"' {
+    return None;
+  }
+  let close = body[quote + 1..].find('"')? + quote + 1;
+  if close > quote + 1 {
+    Some(body[quote + 1..close].to_string())
+  } else {
+    None
+  }
+}
+pub fn host_of_url(url: &str) -> Option<String> {
+  let start = url.find("://")? + 3;
+  let rest = &url[start..];
+  let stop = ['/', '?', '#']
+    .iter()
+    .filter_map(|c| rest.find(*c))
+    .min()
+    .unwrap_or(rest.len());
+  let authority = &rest[..stop];
+  if authority.is_empty() {
+    return None;
+  }
+  let authority = match authority.rfind('@') {
+    Some(i) => &authority[i + 1..],
+    None => authority,
+  };
+  if authority.is_empty() {
+    None
+  } else if authority.starts_with('[') {
+    match authority.find(']') {
+      Some(i) => Some(authority[..i + 1].to_string()),
+      None => Some(authority.to_string()),
+    }
+  } else {
+    match authority.find(':') {
+      Some(i) => Some(authority[..i].to_string()),
+      None => Some(authority.to_string()),
+    }
+  }
+}
 // to-session-error.ts toSessionError for a provider failure: the
-// session error type_ and message. Body markers decide the ChatGPT
+// session error type and message. Body markers decide the ChatGPT
 // and Console quota refusals whatever the classified problem; a
 // 403 Go refusal reads as Go's standing; an unreachable host names
 // the network; a certificate failure gains the CA hint. The
-// default keeps the flat problem as the type_ (normalized to the
-// provider.* session type_ downstream).
-        },
-}}
-
-
-}}}}
-pub fn session_error_of<T0, T1, T2, T3, T4, T5>(problem: T0, message: T1, body: T2, status: T3, code: T4, http: T5) {
-  let body_has marker =
-    match body {
-    Some(body) => contains_exact body marker,
+// default keeps the flat problem as the type (normalized to the
+// provider.* session type downstream).
+pub fn session_error_of(
+  problem: &str,
+  message: String,
+  body: &Option<String>,
+  status: Option<i64>,
+  code: &Option<String>,
+  http: &Option<crate::provider_error::HttpContext>,
+) -> (String, String) {
+  let body_has = |marker: &str| match body {
+    Some(body) => contains_exact(body, marker),
     None => false,
-    }
-  ;
-  let body_or_code = |marker| body_has marker || code = Some(marker) ;
-  let token_sharing =
-    crate::list::find_map
-      (|(marker, text)| if body_or_code marker { Some text } else { None)
-      token_sharing_messages
-  ;
-  let network_error =
-    crate::session_runner::provider_error ?code , false ?body ?http
-      { crate::message::type_ = "network"; message; status; retryAfterMs:  None; response_body:  None }
-  ;
-  let with_hint text =
-    if problem = "network" && crate::session_runner::is_certificate_failure(network_error)
-    { text  /*RT-TODO concat*/ +  certificate_hint
-    } else { text
-  ;
-  if body_or_code "subscription_sharing_usage_limit_exceeded" {
-    ( "provider.chatgpt-limit",
-      crate::option::value(token_sharing) , message )
-  } else { if
-    body_or_code "subscription_sharing_workplace_individual_usage_limit_exceeded"
-  {
-    ( "provider.chatgpt-workspace-limit",
-      crate::option::value(token_sharing) , message )
-  } else { if
-    problem:  "auth" && status = Some 403
-    &&
-    match crate::schema_contracts::go_refusal_decode(body) {
-    Some(refusal) => refusal.reason != None && refusal.workspace != None,
-    None => false,
-    }
-  { ("provider.go-access", with_hint message)
-  } else { if problem = "quota" && body_has "FreeLimitGoActiveError" {
-    ( "provider.go-active",
-      "OpenCode Go is active. Switch to an OpenCode Go model to keep \
-       going." )
-  } else { if problem = "quota" && body_has "FreeUsageLimitError" { ("provider.free-limit", free_usage_limit_message)
-  } else { if problem = "quota" && body_has "BudgetLimitError" {
-    if body_string_field body "coverage" = Some "models" {
-      ( "provider.model-budget-limit",
-        "You've reached the spend limit for this model. Switch models \
-         to keep going." )
-    } else {
-      ( "provider.budget-limit",
-        "Workspace usage limit reached. Model use is paused until the \
-         limit resets." )
-  } else { if problem = "quota" && body_has "GoUsageLimitError" {
-    let name =
-      match body_string_field body "limitName" {
-      Some(name) => name  /*RT-TODO concat*/ +  " ",
-      None => "",
+  };
+  let body_or_code =
+    |marker: &str| body_has(marker) || code.as_deref() == Some(marker);
+  let token_sharing = rt_list_find_map(
+    |(marker, text): (String, String)| {
+      if body_or_code(&marker) {
+        Some(text)
+      } else {
+        None
       }
-    ;
-    ( "provider.go-limit",
-      "OpenCode Go "  /*RT-TODO concat*/ +  name
-       /*RT-TODO concat*/ +  "usage limit reached. Switch to a free model, or turn on Extra \
-         Usage on the Go page in OpenCode Console to keep going." )
-  } else { if problem = "network" && crate::session_runner::is_unreachable(network_error)
+    },
+    token_sharing_messages(),
+  );
+  let network_error = crate::session_runner::provider_error(
+    code.clone(),
+    None,
+    Some(false),
+    body.clone(),
+    http.clone(),
+    None,
+    crate::message::Error {
+      type_: "network".to_string(),
+      message: message.clone(),
+      status,
+      retryAfterMs: None,
+      response_body: None,
+    },
+  );
+  let with_hint = |text: String| {
+    if problem == "network"
+      && crate::session_runner::is_certificate_failure(&network_error)
+    {
+      format!("{}{}", text, certificate_hint())
+    } else {
+      text
+    }
+  };
+  if body_or_code("subscription_sharing_usage_limit_exceeded") {
+    (
+      "provider.chatgpt-limit".to_string(),
+      rt_option_value(token_sharing, message),
+    )
+  } else if body_or_code(
+    "subscription_sharing_workplace_individual_usage_limit_exceeded",
+  ) {
+    (
+      "provider.chatgpt-workspace-limit".to_string(),
+      rt_option_value(token_sharing, message),
+    )
+  } else if problem == "auth"
+    && status == Some(403)
+    && match crate::schema_contracts::go_refusal_decode(body) {
+      Some(refusal) => {
+        refusal.reason.is_some() && refusal.workspace.is_some()
+      }
+      None => false,
+    }
   {
-    let host =
-      match crate::option::bind(http, (|h, :, crate::provider_error::http_context|)
-          host_of_url h.url)
-      /*RT-TODO with*/
-      Some(host) => host
-      None => "the provider"
-    ;
-    ( "provider.transport",
-      "Can't reach "  /*RT-TODO concat*/ +  host
-       /*RT-TODO concat*/ +  ". Check the network connection. ("  /*RT-TODO concat*/ +  message  /*RT-TODO concat*/ +  ")" )
-  } else { if problem = "timeout" {
+    ("provider.go-access".to_string(), with_hint(message))
+  } else if problem == "quota" && body_has("FreeLimitGoActiveError") {
+    (
+      "provider.go-active".to_string(),
+      "OpenCode Go is active. Switch to an OpenCode Go model to keep going."
+        .to_string(),
+    )
+  } else if problem == "quota" && body_has("FreeUsageLimitError") {
+    (
+      "provider.free-limit".to_string(),
+      free_usage_limit_message(),
+    )
+  } else if problem == "quota" && body_has("BudgetLimitError") {
+    if body_string_field(body, "coverage").as_deref() == Some("models") {
+      (
+        "provider.model-budget-limit".to_string(),
+        "You've reached the spend limit for this model. Switch models to keep going."
+          .to_string(),
+      )
+    } else {
+      (
+        "provider.budget-limit".to_string(),
+        "Workspace usage limit reached. Model use is paused until the limit resets."
+          .to_string(),
+      )
+    }
+  } else if problem == "quota" && body_has("GoUsageLimitError") {
+    let name = match body_string_field(body, "limitName") {
+      Some(name) => format!("{} ", name),
+      None => String::new(),
+    };
+    (
+      "provider.go-limit".to_string(),
+      format!(
+        "OpenCode Go {}usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going.",
+        name
+      ),
+    )
+  } else if problem == "network"
+    && crate::session_runner::is_unreachable(&network_error)
+  {
+    let host = match http
+      .as_ref()
+      .and_then(|h| host_of_url(&h.url))
+    {
+      Some(host) => host,
+      None => "the provider".to_string(),
+    };
+    (
+      "provider.transport".to_string(),
+      format!(
+        "Can't reach {}. Check the network connection. ({})",
+        host, message
+      ),
+    )
+  } else if problem == "timeout" {
     // Plain words for the chunk/headers timeout (user
-// 2026-12-29): the model went silent past the bound
-// (15 min by default, chunkTimeout) -- long thinking,
-// a stalled relay, or the machine sleeping with the
-// terminal unfocused. History is intact; resending
-// continues the same conversation.
-    ( "timeout",
-      "The model sent no data for too long and the request \
-       timed out ("  /*RT-TODO concat*/ +  message
-       /*RT-TODO concat*/ +  "). Long thinking, a stalled relay, or the machine \
-         sleeping can cause this. Your conversation is \
-         intact -- send again to continue, or raise \
-         chunkTimeout in the provider settings." )
+    // 2026-12-29): the model went silent past the bound
+    // (15 min by default, chunkTimeout) -- long thinking,
+    // a stalled relay, or the machine sleeping with the
+    // terminal unfocused. History is intact; resending
+    // continues the same conversation.
+    (
+      "timeout".to_string(),
+      format!(
+        "The model sent no data for too long and the request timed out ({}). Long thinking, a stalled relay, or the machine sleeping can cause this. Your conversation is intact -- send again to continue, or raise chunkTimeout in the provider settings.",
+        message
+      ),
+    )
   } else {
-    ( problem,
-      with_hint (crate::option::value(token_sharing) , message) )
+    (
+      problem.to_string(),
+      with_hint(rt_option_value(token_sharing, message)),
+    )
+  }
 }
-
-
-}}}}}}
-}}}}}} // RT-TODO: brace balance, missing close(s) before next item
-pub fn error_of_transport(error: crate::provider_transport::Error) {
+pub fn error_of_transport(
+  error: crate::provider_transport::Error,
+) -> crate::session_runner::ProviderError {
   // to-session-error.ts providerError: status is reason.http.status
-// and retryAfterMs exists only on QuotaExceeded / RateLimit /
-// Provider-internal reasons; other failures drop the header.
-  let retry_after_ms =
-    match error.problem {
+  // and retryAfterMs exists only on QuotaExceeded / RateLimit /
+  // Provider-internal reasons; other failures drop the header.
+  let retry_after_ms = match error.problem.as_str() {
     "quota" | "rate-limit" | "internal" => error.retry_after_ms,
     _ => None,
-    }
-  ;
-  let http = error.http ;
-  let type_, message =
-    session_error_of , error.problem , error.message
-      , error.body , error.status , error.code http
-  ;
+  };
+  let (type_, message) = session_error_of(
+    &error.problem,
+    error.message.clone(),
+    &error.body,
+    error.status,
+    &error.code,
+    &error.http,
+  );
   // The free-usage and Go-active refusals settle at once so the
-// upsell surfaces; other quota refusals keep the transport's
-// retryable verdict (the x-should-retry hint).
+  // upsell surfaces; other quota refusals keep the transport's
+  // retryable verdict (the x-should-retry hint).
   let retryable =
-    if type_ = "provider.free-limit" || type_ = "provider.go-active"
-    { false
-    } else { error.retryable
-  ;
-  make_provider_error /*RT-TODO opt-label*/ code: error.code , error.message
-    retryable type_ message /*RT-TODO opt-label*/ status: error.status ?retry_after_ms
-    /*RT-TODO opt-label*/ body: error.body ?http /*RT-TODO opt-label*/ delivery: error.delivery ()
-
+    if type_ == "provider.free-limit" || type_ == "provider.go-active" {
+      false
+    } else {
+      error.retryable
+    };
+  make_provider_error(
+    error.code,
+    None,
+    retryable,
+    type_,
+    message,
+    error.status,
+    retry_after_ms,
+    error.body,
+    error.http,
+    error.delivery,
+  )
+}
 // google-ai-plan http.response hook: quota/limit/eligibility
 // answers are rewritten before classification (402 shown once,
 // burst 429 keeps Retry-After and retries).
-}
-
-
-}
-pub fn error_of_transport_for<T0>(provider_id: T0, error: crate::provider_transport::Error) {
-  if provider_id != "google-ai-plan" { error_of_transport error
-  } else {
-    match (error.status, error.body) {
-    (Some(status), Some(body)) => (
-        let retry_after_header =
-          crate::list::find_map
-            (|(name, value)|
-              if crate::string::lowercase_ascii(name) = "retry-after" {
-                float_of_string_opt (crate::string::trim(value))
-              } else { None)
-            error.headers
-        ;
-        match
-          crate::subscription_models::google_quota::rewrite_error(status, body)
-            retry_after_header
-        /*RT-TODO with*/
-        Some(429, message, retry_after_s) =>
-            make_provider_error , true
-              , "provider.rate-limit" message , 429
-              /*RT-TODO opt-label*/ retry_after_ms: 
-                (crate::option::map
-                   (|seconds| int_of_float (seconds * 1000.0))
-                   retry_after_s)
-              body /*RT-TODO opt-label*/ http: error.http /*RT-TODO opt-label*/ delivery: error.delivery ()
-        Some((status, message, _)) =>
-            make_provider_error , false , "provider.quota"
-              message status body /*RT-TODO opt-label*/ http: error.http
-              /*RT-TODO opt-label*/ delivery: error.delivery ()
-        None => error_of_transport error),
-    _ => error_of_transport error
-
-// ---------- JSON helpers ----------
-}}
-
-
-}}
-pub fn message_json_of_json<T0>(arg0: T0) { match arg0 {
-  crate::json::null => crate::message::null,
-  crate::json::bool(value) => crate::message::bool(value),
-  crate::json::number(text) => (
-      match int_of_string_opt text {
-      Some(value) => crate::message::int(value),
-      None => (
-          match float_of_string_opt text {
-          Some(value) => crate::message::float(value),
-          None => crate::message::string(text))),
-          },
+pub fn error_of_transport_for(
+  provider_id: &str,
+  error: crate::provider_transport::Error,
+) -> crate::session_runner::ProviderError {
+  if provider_id != "google-ai-plan" {
+    return error_of_transport(error);
+  }
+  match (error.status, error.body.clone()) {
+    (Some(status), Some(body)) => {
+      let retry_after_header = rt_list_find_map(
+        |(name, value): (String, String)| {
+          if rt_string_lowercase_ascii(&name) == "retry-after" {
+            rt_float_of_string_opt(&rt_string_trim(&value))
+          } else {
+            None
+          }
+        },
+        error.headers.clone(),
+      );
+      match crate::subscription_models::google_quota::rewrite_error(
+        status,
+        &body,
+        retry_after_header,
+      ) {
+        Some((429, message, retry_after_s)) => make_provider_error(
+          None,
+          None,
+          true,
+          "provider.rate-limit".to_string(),
+          message,
+          Some(429),
+          rt_option_map(
+            |seconds: f64| (seconds * 1000.0) as i64,
+            retry_after_s,
+          ),
+          Some(body),
+          error.http.clone(),
+          error.delivery.clone(),
+        ),
+        Some((status, message, _)) => make_provider_error(
+          None,
+          None,
+          false,
+          "provider.quota".to_string(),
+          message,
+          Some(status),
+          None,
+          Some(body),
+          error.http.clone(),
+          error.delivery.clone(),
+        ),
+        None => error_of_transport(error),
       }
-  crate::json::string(value) => crate::message::string(value),
-  crate::json::array(values) => crate::message::array((crate::list::map(message_json_of_json, values))),
-  crate::json::object(fields) =>
-      crate::message::object
-        (crate::list::map
-           (|(name, value)| (name, message_json_of_json value))
-           fields),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn json_of_message_json<T0>(arg0: T0) { match arg0 {
-  crate::message::null => crate::json::null,
-  crate::message::bool(value) => crate::json::bool(value),
-  crate::message::int(value) => crate::json::number((string_of_int value)),
-  crate::message::float(value) => crate::json::number((crate::printf::sprintf("{}", value))),
-  crate::message::string(value) => crate::json::string(value),
-  crate::message::array(values) => crate::json::array((crate::list::map(json_of_message_json, values))),
-  crate::message::object(fields) =>
-      crate::json::object
-        (crate::list::map
-           (|(name, value)| (name, json_of_message_json value))
-           fields),
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn json_field<T0>(name: T0) {
- match arg0 {
-  Some(json) => crate::json::find(name, json),
-  None => None,
-}}
-
-
-pub fn json_string_field<T0, T1>(name: T0, json: T1) {
-  crate::option::bind((json_field name json), crate)::json::as_string
-}
-
-
-pub fn json_float_field<T0, T1>(name: T0, json: T1) {
-  crate::option::bind((json_field name json), crate)::json::as_float
-}
-
-
-pub fn json_int_field<T0, T1>(name: T0, json: T1) {
- crate::option::bind((json_field name json), crate)::json::as_int
-}
-
-
-pub fn json_bool_field<T0, T1>(name: T0, json: T1) {
-  crate::option::bind((json_field name json), crate)::json::as_bool
-}
-
-
-pub fn first_some<T0>(values: T0) {
- crate::list::find_map(crate)::fun::id values
-
-// SessionAffinity + promptCacheKey: ses_<64 hex> strips prefix, then
-// clamp to 64 chars (model-request.ts, shared.ts).
-// model.cache.ttl (session/model-request.ts) and compatibility
-// cacheFormat (model-resolver.ts) from model settings.
-}
-
-
-pub fn cache_policy_of_settings<T0>(settings: T0) {
-  match json_field "cache" settings {
-  Some(cache) => (
-      match json_string_field "ttl" (Some(cache)) {
-      Some(ttl) =>
-          Some
-            (crate::ai_core::cache_policy::object
-               { tools:  None, system:  None, messages:  None, ttl:  Some ttl }),
-      None => None),
-      },
-  None => None,
-}}
-
-
-pub fn cache_explicit_of_settings<T0>(settings: T0) {
-  match json_string_field "cacheFormat" settings {
-  Some("alibaba") => Some crate::ai_core::cache_policy::qwen,
-  Some("anthropic") =>
-      Some
-        (crate::ai_core::cache_policy::explicit_targets
-           {
-             targets:  [ "tools", "system", "messages" ],
-             max_breakpoints:  None,
-           }),
-  _ => None
-
-// shared.ts promptCacheKey: the request affinity (model-request.ts
-// strips ses_ only for the ses_ + 64 hex form), clamped to 64
-// characters, unicode-aware. Callers pass the affinity id; the
-// strip here keeps a raw session id correct too.
-}}
-
-
-pub fn prompt_cache_key<T0>(affinity: T0) {
-  let is_hex = |c| (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ;
-  let affinity =
-    if
-      crate::string::length(affinity) = 68
-      && crate::string::sub(affinity, 0, 4) = "ses_"
-      && crate::string::for_all(is_hex, (crate::string::sub(affinity, 4, 64)))
-    { crate::string::sub(affinity, 4, 64)
-    } else { affinity
-  ;
-  let /*RT-TODO rec*/ clamp index count =
-    if index >= crate::string::length(affinity) || count == 64 { index
-    } else {
-      let byte = crate::char::code(affinity).[index] ;
-      // Continuation bytes do not start a character.
-      if byte & 0xC0 == 0x80 { clamp (index + 1) count
-      } else { clamp (index + 1) (count + 1)
-  ;
-  let length = clamp 0 0 ;
-  // The clamp stops at a character start; extend over the last
-// character's continuation bytes.
-  let /*RT-TODO rec*/ extend index =
-    if
-      index < crate::string::length(affinity)
-      && crate::char::code(affinity).[index] & 0xC0 = 0x80
-    { extend (index + 1)
-    } else { index
-  ;
-  crate::string::sub(affinity, 0, (extend length))
-}
-
-
-}}}}
-pub fn metadata_pairs<T0, T1>(settings: T0, overlay: T1) {
-  let from json =
-    match json_field "metadata" json {
-    Some(crate::json::object(fields)) =>
-        let pairs =
-          crate::list::filter_map
-            (|(k, v)| crate::option::map((|v| (k, v)), (crate::json::as_string(v))))
-            fields
-        ;
-        if pairs == Vec::new() { None } else { Some(pairs),
-    _ => None,
     }
-  ;
-  first_some [ from overlay, from settings ]
+    _ => error_of_transport(error),
+  }
 }
-
-
-}
-pub fn string_list_field<T0, T1, T2>(name: T0, settings: T1, overlay: T2) {
-  let from json =
-    match json_field name json {
-    Some(crate::json::array(values)) =>
-        let strings = crate::list::filter_map(crate)::json::as_string values ;
-        if strings == Vec::new() { None } else { Some(strings),
-    _ => None,
-    }
-  ;
-  first_some [ from overlay, from settings ]
-}
-
-
-}
-pub fn merge_json_options<T0>(values: T0) {
-  crate::list::fold_left(crate)::models_catalog::merge_overlay None values
-}
-
-
-pub fn merge_header_options<T0>(values: T0) {
-  crate::option::value
-    (crate::list::fold_left(crate)::models_catalog::merge_headers None values)
-    , Vec::new()
-
-// ---------- catalog selection ----------
-}
-
-
-pub fn integration_id(snapshot: crate::models_catalog::Snapshot) {
-  crate::option::value(snapshot.provider.integration_id)
-    , snapshot.provider.id
-}
-
-
-pub fn connected_provider_ids<T0>(config: T0) {
-  crate::list::filter_map
-    (|snapshot, :, crate::models_catalog::snapshot|
-      let identity_connected =
-        match (snapshot.provider.identity, config.identity_service) {
-        (Some(identity), Some(service)) => service.get identity != None,
-        _ => false,
-        }
-      ;
-      if
-        (!identity_connected)
-        && crate::credential::list(config.credentials, (integration_id snapshot)) = Vec::new()
-      { None
-      } else { Some(snapshot.provider.id))
-    config.catalog
-}
-
-
-}
-pub fn available_catalog<T0>(config: T0) {
-  crate::models_catalog::available_catalog , config.getenv
-    , (connected_provider_ids config)
-    config.catalog
-}
-
-
-pub fn find_snapshot<T0, T1>(catalog: T0, provider_id: T1) {
-  crate::list::find_opt
-    (|snapshot| snapshot.crate::models_catalog::provider::id = provider_id)
-    catalog
-}
-
-
-pub fn find_available<T0, T1, T2>(catalog: T0, provider_id: T1, model_id: T2) {
-  match find_snapshot catalog provider_id {
-  None => None,
-  Some(snapshot) =>
-      crate::list::find_opt
-        (|model, :, crate::models_catalog::model_info|
-          model.id = model_id && model.enabled && crate::models_catalog::is_chat_model(model))
-        snapshot.models
-      |> crate::option::map((|model| (snapshot, model))),
-}}
-
-
-pub fn model_unavailable<T0, T1>(provider_id: T0, model_id: T1) {
-  let message =
-    if provider_id = "azure-cognitive-services" {
-      crate::printf::sprintf
-        "Model unavailable: {}/{}. This provider has been deprecated; use \
-         azure/{} instead."
-        provider_id model_id model_id
-    } else { if provider_id = "google-vertex-anthropic" {
-      crate::printf::sprintf
-        "Model unavailable: {}/{}. This provider has been deprecated; use \
-         google-vertex/{} instead."
-        provider_id model_id model_id
-    } else { crate::printf::sprintf("Model unavailable: {}/{}", provider_id, model_id)
-  ;
-  no_route message
-}
-
-
-}
-} // RT-TODO: brace balance, missing close(s) before next item
-pub fn last_history_model<T0>(history: T0) {
-  crate::list::rev(history)
-  |> crate::list::find_map((match arg0 {)
-       | crate::message::assistant(message)
-         if /*RT-TODO guard*/ message.model.providerID != "" && message.model.id != "" ->
-           Some
-             {
-               crate::model_ref::provider_id = message.model.providerID;
-               model_id:  message.model.id;
-               variant:  message.model.variant;
-             }
-       _ => None),
-}}
-

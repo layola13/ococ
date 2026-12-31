@@ -1,67 +1,61 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn google_well_known_file(getenv: RtAny) {
-  match env getenv "CLOUDSDK_CONFIG" {
-  Some(config) => 
-      let mut directory = 
-        if config = "~" { home getenv
-        } else { if String::length config > 2 && String::sub config 0 2 = "~/" {
-          filename::concat (home getenv)
-            (String::sub config 2 (String::length config - 2))
-        } else { config
-      filename::concat directory "application_default_credentials.json"
-  None => (
-      match env getenv "APPDATA" {
-      Some(appdata) => 
-          filename::concat appdata "gcloud/application_default_credentials.json"
-      None => 
-          filename::concat (home getenv)
-            ".config/gcloud/application_default_credentials.json")
+use super::*;
+use super::helpers::*;
+use std::rc::Rc;
 
+pub fn google_well_known_file(getenv: &Getenv) -> String {
+    match env(getenv, "CLOUDSDK_CONFIG") {
+        Some(config) => {
+            let directory = if config == "~" { home(getenv) }
+                else if string::length(&config) > 2
+                        && string::sub(&config, 0, 2) == "~/" {
+                    filename::concat(&home(getenv),
+                        &string::sub(&config, 2, string::length(&config) - 2))
+                } else { config };
+            filename::concat(&directory, "application_default_credentials.json")
+        }
+        None => match env(getenv, "APPDATA") {
+            Some(appdata) => filename::concat(&appdata,
+                "gcloud/application_default_credentials.json"),
+            None => filename::concat(&home(getenv),
+                ".config/gcloud/application_default_credentials.json"),
+        },
+    }
+}
 
+pub fn google_metadata(getenv: &Getenv) -> Option<String> {
+    if env(getenv, "NO_GCE_CHECK") == Some("true".to_string()) { return None; }
+    let host = option::value(env(getenv, "GCE_METADATA_HOST"),
+        "metadata.google.internal".into());
+    let base = if string::length(&host) > 7
+            && (string::sub(&host, 0, 7) == "http://"
+                || (string::length(&host) >= 8
+                    && string::sub(&host, 0, 8) == "https://")) {
+        host
+    } else {
+        format!("http://{}", host)
+    };
+    match http(Some(2), Some(vec![("Metadata-Flavor".into(), "Google".into())]),
+            None, "GET",
+            &format!("{}/computeMetadata/v1/instance/service-accounts/default/token", base)) {
+        Ok((200, text)) => token_of_response(&text),
+        _ => None,
+    }
+}
 
-}}}}}
-pub fn google_metadata(getenv: RtAny) {
-  if env getenv "NO_GCE_CHECK" = Some("true") { None
-  } else {
-    let mut host = 
-      option::value (env getenv "GCE_METADATA_HOST")
-        /*~*/default: "metadata.google.internal"
-    let mut base = 
-      if
-        String::length host > 7
-        && (String::sub host 0 7 = "http://"
-           || String::sub host 0 8 = "https://")
-      { host
-      } else { "http://" + host
-    match
-      http /*~*/timeout: 2 /*~*/meth: "GET"
-        /*~*/headers: [ ("Metadata-Flavor", "Google") ]
-        (base + "/computeMetadata/v1/instance/service-accounts/default/token")
-    { // RT-TODO: with
-    Ok (200, Text) => token_of_response text
-    _ => None
-
-
-
-}}}}
-pub fn google_adc_token(getenv: RtAny) {
-  pub fn from_file(path: RtAny) {  };
-    match read_file path {
-    Some(text) => (
-        match parse_json text {
-        Some(Json) => google_from_json getenv Json
-        None => None)
-    None => None
-  match env getenv "GOOGLE_APPLICATION_CREDENTIALS" {
-  Some(path) => (
-      match from_file path {
-      Some(_) as token => token
-      None => google_metadata getenv)
-  None => (
-      match from_file (google_well_known_file getenv) {
-      Some(_) as token => token
-      None => google_metadata getenv)
-
-
-
-}}}}}}
+pub fn google_adc_token(getenv: &Getenv) -> Option<String> {
+    let from_file = |path: &str| -> Option<String> {
+        let text = read_file(path)?;
+        let json = parse_json(&text)?;
+        google_from_json(getenv, &json)
+    };
+    match env(getenv, "GOOGLE_APPLICATION_CREDENTIALS") {
+        Some(path) => match from_file(&path) {
+            token @ Some(_) => token,
+            None => google_metadata(getenv),
+        },
+        None => match from_file(&google_well_known_file(getenv)) {
+            token @ Some(_) => token,
+            None => google_metadata(getenv),
+        },
+    }
+}

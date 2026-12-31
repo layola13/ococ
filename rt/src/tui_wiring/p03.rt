@@ -37,17 +37,17 @@ pub fn sidebar_of(mut context_limit: Option<String> /* RT-TODO: param type */, m
                                             crate::tui_sidebar::McpStatus {
                                             name: server.name, status: (match server.status {
                                             "connected" => {
-                                            crate::tui_sidebar::TuiSidebar::Connected
+                                            crate::tui_sidebar::McpStatus::Connected
                                             }, "failed" => {
-                                            crate::tui_sidebar::TuiSidebar::Failed
+                                            crate::tui_sidebar::McpStatus::Failed
                                             }, "disabled" => {
-                                            crate::tui_sidebar::TuiSidebar::Disabled
+                                            crate::tui_sidebar::McpStatus::Disabled
                                             }, "needs_auth" => {
-                                            crate::tui_sidebar::TuiSidebar::Needs_auth
+                                            crate::tui_sidebar::McpStatus::Needs_auth
                                             }, "pending" => {
-                                            crate::tui_sidebar::TuiSidebar::Pending_mcp
+                                            crate::tui_sidebar::McpStatus::Pending_mcp
                                             }, /* sidebar/mcp.tsx Switch fallback shows the raw status of a server this build does not know */ status =>
-                                            { crate::tui_sidebar::TuiSidebar::Other_mcp(status)
+                                            { crate::tui_sidebar::McpStatus::Other_mcp(status)
                                             }
                                             })
                                             }
@@ -123,7 +123,7 @@ pub fn tabs_scope_of(mut settings_stored: String /* RT-TODO: param type */) {
     match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
             (setting.path == vec!["tabs", "scope"])
         })), crate::tui_dialogs::settings) { Some(setting) => {
-            (match settings_stored(setting) { Some(crate::tui_dialogs::TuiDialogs::SString("global")) => {
+            (match settings_stored(setting) { Some(crate::tui_dialogs::SettingValue::SString("global")) => {
                         "global"
                     }, _ => { "cwd"
                     }
@@ -159,7 +159,7 @@ pub fn data_of(mut commands: Option<String> /* RT-TODO: param type */, mut plugi
             None
         })); let mut integrations = integrations.unwrap_or(Vec::new());
     let mut mcp_servers = mcp_servers.unwrap_or(Vec::new());
-    let mut skills = skills.unwrap_or(crate::tui_dialogs::TuiDialogs::Loaded(Vec::new()));
+    let mut skills = skills.unwrap_or(crate::tui_dialogs::SkillLoad::Loaded(Vec::new()));
     let mut references = references.unwrap_or(Vec::new()); let mut debug_entries = debug_entries.unwrap_or(Vec::new());
     let mut light = light.unwrap_or(false); let mut models_loading = models_loading.unwrap_or(false);
     { let mut setting_string = | mut path: String /* RT-TODO: param type */ | {
@@ -170,7 +170,7 @@ pub fn data_of(mut commands: Option<String> /* RT-TODO: param type */, mut plugi
             match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
                     (setting.path == path)
                 })), crate::tui_dialogs::settings) { Some(setting) => {
-                    (match settings_stored(setting) { Some(crate::tui_dialogs::TuiDialogs::SString(value)) if (value != "") =>
+                    (match settings_stored(setting) { Some(crate::tui_dialogs::SettingValue::SString(value)) if (value != "") =>
                             { Some(value)
                             }, _ => { None
                             }
@@ -201,13 +201,13 @@ pub fn data_of(mut commands: Option<String> /* RT-TODO: param type */, mut plugi
                                    reply usually lands after data_of, so system/absent starts from the
                                    last report or dark and the live ColorScheme event corrects it. */
                                 setting_string(vec!["theme", "mode"]) {
-                                    Some("light") => { crate::tui_theme::TuiTheme::Light
-                                    }, Some("dark") => { crate::tui_theme::TuiTheme::Dark
+                                    Some("light") => { crate::tui_theme::Mode::Light
+                                    }, Some("dark") => { crate::tui_theme::Mode::Dark
                                     }, _ => { (match crate::tui_notty::color_scheme_mode(()) {
                                             Some(Light) => {
-                                            crate::tui_theme::TuiTheme::Light
+                                            crate::tui_theme::Mode::Light
                                             }, Some(Dark) | None => {
-                                            crate::tui_theme::TuiTheme::Dark
+                                            crate::tui_theme::Mode::Dark
                                             }
                                         })
                                     }
@@ -242,9 +242,9 @@ pub fn data_of(mut commands: Option<String> /* RT-TODO: param type */, mut plugi
                                             (entry.frecency_path, entry.frequency, entry.last_open)
                                             })), crate::prompt_attach::load_frecency((crate::platform::paths::current(())).state))),
                                             directory, (match skills {
-                                            crate::tui_dialogs::TuiDialogs::Loaded(loaded) => {
+                                            crate::tui_dialogs::SkillLoad::Loaded(loaded) => {
                                             loaded
-                                            }, crate::tui_dialogs::TuiDialogs::Loading | crate::tui_dialogs::TuiDialogs::Failed(_) =>
+                                            }, crate::tui_dialogs::SkillLoad::Loading | crate::tui_dialogs::SkillLoad::Failed(_) =>
                                             { Vec::new()
                                             }
                                             }), references, (mention_agents_of_registry(agents)), commands,
@@ -257,7 +257,7 @@ pub fn data_of(mut commands: Option<String> /* RT-TODO: param type */, mut plugi
                                         .. ((option_value(screens, crate::tui_screens::default_data))).clone()
                                         }
                                         /* RT-TODO: record update */, usage_lines: usage_lines, usage_view: option_value(usage_view,
-                                            (crate::tui_dialogs::TuiDialogs::Usage_lines_view(usage_lines))),
+                                            (crate::tui_dialogs::UsageView::Usage_lines_view(usage_lines))),
                                         settings_stored: settings_stored, integrations: integrations, mcp_servers: mcp_servers,
                                         plugin_failed: (match plugin_failed {
                                             Some(count) => {
@@ -437,7 +437,7 @@ pub fn create_state(mut width: Option<i64>, mut height: Option<i64>, mut agent: 
                                         (setting.path == vec!["animations"])
                                     })), crate::tui_dialogs::settings) {
                                         Some(setting) => { (match data.settings_stored(setting) {
-                                            Some(crate::tui_dialogs::TuiDialogs::SBool(value)) => {
+                                            Some(crate::tui_dialogs::SettingValue::SBool(value)) => {
                                             value
                                             }, _ => { true
                                             }
@@ -575,7 +575,7 @@ pub fn usage_warned() -> &'static std::sync::Mutex<Vec<String >> {
 pub fn usage_alert_state(mut state: String /* RT-TODO: param type */) {
     { let mut tui = crate::tui_app::tui(state); { let mut provider_id = tui.provider;
             let mut model_id = tui.model; match state.usage_view {
-                crate::tui_dialogs::TuiDialogs::Usage_limits_view {
+                crate::tui_dialogs::UsageView::Usage_limits_view {
                     rows, _
                 }
                 => { ({ let mut value = string_cat(provider_id, string_cat("/", model_id)); match list_find_opt(((| mut row: crate::tui_dialogs::UsageRow | {
@@ -584,10 +584,10 @@ pub fn usage_alert_state(mut state: String /* RT-TODO: param type */) {
                                         (Some((text, danger)), Some {
                                             left: Some(left), resets: Some(resets), _
                                         }) => { { let mut level = if (text == "Limit reached") {
-                                            crate::tui_screens::TuiScreens::Usage_reached
+                                            crate::tui_screens::UsageLevel::Usage_reached
                                             }  else { if danger {
-                                            crate::tui_screens::TuiScreens::Usage_out
-                                            }  else { crate::tui_screens::TuiScreens::Usage_low
+                                            crate::tui_screens::UsageLevel::Usage_out
+                                            }  else { crate::tui_screens::UsageLevel::Usage_low
                                             }
                                             }; { let mut (warned, toast) = crate::tui_screens::usage_alert((usage_warned(provider_id,
                                             model_id, row.usage_title, level, left, resets)).clone() /* deref */); {
@@ -651,7 +651,7 @@ pub fn refresh_data(mut state: String /* RT-TODO: param type */, mut data: Strin
                             old.stats_lines
                         }  else { fresh.stats_lines
                         }), update_state: (match old.update_state {
-                            /* an install in flight / finished / failed in the dialog is not clobbered by the async check landing again */ crate::tui_screens::TuiScreens::Update_installing(_) | crate::tui_screens::TuiScreens::Update_installed | crate::tui_screens::TuiScreens::Update_installed_version(_) | crate::tui_screens::TuiScreens::Update_failed(_) =>
+                            /* an install in flight / finished / failed in the dialog is not clobbered by the async check landing again */ crate::tui_screens::UpdateState::Update_installing(_) | crate::tui_screens::UpdateState::Update_installed | crate::tui_screens::UpdateState::Update_installed_version(_) | crate::tui_screens::UpdateState::Update_failed(_) =>
                             { old.update_state
                             }, _ => { fresh.update_state
                             }
@@ -836,12 +836,12 @@ pub fn refresh_data(mut state: String /* RT-TODO: param type */, mut data: Strin
                                     /* reactive DialogModel/DialogIntegration: fresh model and integration
                                        snapshots rebuild the open dialog in place (ui/select.rs
                                        options_changed, see Tui_app.refresh_model_connect_dialog) */
-                                    state.dialog { Some((crate::tui_app::TuiApp::Palette, _)) => {
+                                    state.dialog { Some((crate::tui_app::DialogKind::Palette, _)) => {
                                             crate::tui_app::rebuild_palette_dialog(state)
-                                        }, Some((crate::tui_app::TuiApp::Models, _)) | Some((crate::tui_app::TuiApp::Connect,
+                                        }, Some((crate::tui_app::DialogKind::Models, _)) | Some((crate::tui_app::DialogKind::Connect,
                                         _)) => { crate::tui_app::refresh_model_connect_dialog(state)
                                         }, _ => { (match /* build_manage subscribes even though the accounts view replaced the connect list (dialog is None here) */ state.connect_view {
-                                            Some(crate::tui_app::TuiApp::Connect_accounts(_)) => {
+                                            Some(crate::tui_app::ConnectView::Connect_accounts(_)) => {
                                             crate::tui_app::refresh_model_connect_dialog(state)
                                             }, _ => { state
                                             }

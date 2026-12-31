@@ -283,14 +283,14 @@ pub fn deepgram_speech_query(
     if let Some(value) = r
         .native
         .as_ref()
-        .and_then(|native| crate::json::find("sampleRate", native))
+        .and_then(|native| crate::json::find("sampleRate".to_string(), native.clone()))
     {
         fields.push(("sample_rate".to_string(), value.clone()));
     }
     if let Some(value) = r
         .native
         .as_ref()
-        .and_then(|native| crate::json::find("bitRate", native))
+        .and_then(|native| crate::json::find("bitRate".to_string(), native.clone()))
     {
         fields.push(("bit_rate".to_string(), value.clone()));
     }
@@ -536,7 +536,7 @@ pub fn google_speech_path(model: &str, stream: bool) -> String {
 }
 
 // OpenAI speech SSE events
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum SpeechEvent {
     SpeechDelta(String), // base64 audio
     SpeechDone(Option<f64>, Option<f64>, Option<f64>),
@@ -544,9 +544,9 @@ pub enum SpeechEvent {
 }
 
 pub fn decode_speech_event(body: &Json) -> Result<SpeechEvent, Error> {
-    match crate::json::find("type", body) {
+    match crate::json::find("type".to_string(), body.clone()) {
         Some(Json::String(kind)) if kind == "speech.audio.delta" => {
-            match crate::json::find("audio", body) {
+            match crate::json::find("audio".to_string(), body.clone()) {
                 Some(Json::String(audio)) => {
                     Ok(SpeechEvent::SpeechDelta(audio.clone()))
                 }
@@ -557,10 +557,10 @@ pub fn decode_speech_event(body: &Json) -> Result<SpeechEvent, Error> {
             }
         }
         Some(Json::String(kind)) if kind == "speech.audio.done" => {
-            let usage = crate::json::find("usage", body);
+            let usage = crate::json::find("usage".to_string(), body.clone());
             let field = |name: &str| -> Option<f64> {
-                match usage {
-                    Some(u) => match crate::json::find(name, u) {
+                match &usage {
+                    Some(u) => match crate::json::find(name.to_string(), u.clone()) {
                         Some(v) => crate::json::as_float(v),
                         None => None,
                     },
@@ -583,7 +583,7 @@ pub fn decode_speech_event(body: &Json) -> Result<SpeechEvent, Error> {
 
 // ---------- transcription ----------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct TranscriptionRequest {
     pub model: String,
     pub audio_url: Option<String>,
@@ -712,14 +712,14 @@ pub fn google_transcription_body(r: &TranscriptionRequest) -> Json {
 
 /* One timed piece of a transcript (46051850): a segment or a
    word, provider start/end seconds. */
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct TranscriptionTiming {
     pub text: String,
     pub start_seconds: f64,
     pub end_seconds: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct TranscriptionResult {
     pub text: String,
     pub language: Option<String>,
@@ -735,14 +735,14 @@ pub fn transcription_timings(
     name: &str,
     trim: bool,
 ) -> Option<Vec<TranscriptionTiming>> {
-    match crate::json::find(name, body) {
+    match crate::json::find(name.to_string(), body.clone()) {
         Some(Json::Array(items)) => {
             let timings: Vec<TranscriptionTiming> = items
                 .iter()
                 .filter_map(|item| {
                     let text = match (
-                        crate::json::find("text", item),
-                        crate::json::find("word", item),
+                        crate::json::find("text".to_string(), item.clone()),
+                        crate::json::find("word".to_string(), item.clone()),
                     ) {
                         (Some(Json::String(text)), _) => Some(text.clone()),
                         (_, Some(Json::String(text))) => Some(text.clone()),
@@ -750,9 +750,9 @@ pub fn transcription_timings(
                     };
                     match (
                         text,
-                        crate::json::find("start", item)
+                        crate::json::find("start".to_string(), item.clone())
                             .and_then(|v| crate::json::as_float(v)),
-                        crate::json::find("end", item)
+                        crate::json::find("end".to_string(), item.clone())
                             .and_then(|v| crate::json::as_float(v)),
                     ) {
                         (Some(text), Some(start_seconds), Some(end_seconds)) => {
@@ -785,8 +785,8 @@ pub fn decode_transcription(
     body: &Json,
 ) -> Result<TranscriptionResult, Error> {
     let text = match (
-        crate::json::find("text", body),
-        crate::json::find("transcript", body),
+        crate::json::find("text".to_string(), body.clone()),
+        crate::json::find("transcript".to_string(), body.clone()),
     ) {
         (Some(Json::String(t)), _) => Some(t.clone()),
         (_, Some(Json::String(t))) => Some(t.clone()),
@@ -799,11 +799,11 @@ pub fn decode_transcription(
         ),
         Some(text) => Ok(TranscriptionResult {
             text,
-            language: match crate::json::find("language", body) {
+            language: match crate::json::find("language".to_string(), body.clone()) {
                 Some(Json::String(l)) => Some(l.clone()),
                 _ => None,
             },
-            duration: match crate::json::find("duration", body) {
+            duration: match crate::json::find("duration".to_string(), body.clone()) {
                 Some(v) => crate::json::as_float(v),
                 None => None,
             },

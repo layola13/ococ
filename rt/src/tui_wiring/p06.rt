@@ -30,7 +30,7 @@ pub fn run_part06_stitch() {
                                             (setting.path == vec!["terminal", "title"])
                                             })), crate::tui_dialogs::settings) {
                                         Some(setting) => { (match st.settings_stored(setting) {
-                                            Some(crate::tui_dialogs::TuiDialogs::SBool(value)) => {
+                                            Some(crate::tui_dialogs::SettingValue::SBool(value)) => {
                                             value
                                             }, _ => { true
                                             }
@@ -68,7 +68,7 @@ pub fn run_part06_stitch() {
                                         }
                                         }
                                         }; { let mut config = match stored(vec!["attention", "notifications"]) {
-                                        Some(crate::tui_dialogs::TuiDialogs::SBool(value)) => {
+                                        Some(crate::tui_dialogs::SettingValue::SBool(value)) => {
                                         crate::plugin_transform::Batch /* RT-TODO: record type inferred (ambiguous) */ {
                                         notifications: value, .. (config).clone()
                                         }
@@ -76,7 +76,7 @@ pub fn run_part06_stitch() {
                                         }, _ => { config
                                         }
                                         }; { let mut config = match stored(vec!["attention", "sound"]) {
-                                        Some(crate::tui_dialogs::TuiDialogs::SBool(value)) => {
+                                        Some(crate::tui_dialogs::SettingValue::SBool(value)) => {
                                         crate::tui_attention::Request /* RT-TODO: record type inferred (ambiguous) */ {
                                         sound: value, .. (config).clone()
                                         }
@@ -84,7 +84,7 @@ pub fn run_part06_stitch() {
                                         }, _ => { config
                                         }
                                         }; match stored(vec!["attention", "volume"]) {
-                                        Some(crate::tui_dialogs::TuiDialogs::SNumber(value)) => {
+                                        Some(crate::tui_dialogs::SettingValue::SNumber(value)) => {
                                         crate::tui_attention::Config {
                                         volume: value, .. (config).clone()
                                         }
@@ -136,7 +136,7 @@ pub fn run_part06_stitch() {
                                             crate::tui_attention::TuiAttention::Focused
                                             }, Some(false) => {
                                             crate::tui_attention::TuiAttention::Blurred
-                                            }, None => { crate::tui_attention::TuiAttention::Unknown
+                                            }, None => { crate::tui_attention::Focus::Unknown
                                             }
                                             }), ((| mut message: String /* RT-TODO: param type */, mut title: String /* RT-TODO: param type */ | {
                                             { mutex_lock(draw_mutex); fun_protect(((| (): () | {
@@ -154,7 +154,7 @@ pub fn run_part06_stitch() {
                                         Some((title, message, _session_id)) => {
                                         crate::tui_app::with_state_lock(((| (): () | {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(title, crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(title, crate::tui_screens::ToastVariant::Toast_error,
                                             message)))
                                             })))
                                         }, None => { ()
@@ -170,7 +170,7 @@ pub fn run_part06_stitch() {
                                             let mut (prev_attention, prev_busy) = option_value((list_assoc_opt(id,
                                             (attention_prev).clone() /* deref */)), (status.attention, status.busy)); if (attention_seeded).clone() /* deref */ {
                                             { if (prev_busy && (!status.busy)) {
-                                            { { { emit((/* execution.started clears terminal/errored */ crate::tui_attention::TuiAttention::Execution_started(id))); match status.outcome {
+                                            { { { emit((/* execution.started clears terminal/errored */ crate::tui_attention::Event::Execution_started(id))); match status.outcome {
                                             Some("failed") => {
                                             { let mut (error_type, message) = {
                                             let mut session = if (id == crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session)) {
@@ -189,34 +189,34 @@ pub fn run_part06_stitch() {
                                             }, None => { ("", "Session failed")
                                             }
                                             }
-                                            }; emit((crate::tui_attention::TuiAttention::Execution_failed(/* RT-TODO: record type */ ExecutionFailed {
+                                            }; emit((crate::tui_attention::Event::Execution_failed(/* RT-TODO: record type */ ExecutionFailed {
                                             session_id: id, error_type: error_type, message: message
                                             })))
                                             }
                                             }, Some("interrupted") => {
-                                            emit((crate::tui_attention::TuiAttention::Execution_interrupted(id)))
-                                            }, _ => { emit((crate::tui_attention::TuiAttention::Execution_succeeded(id)))
+                                            emit((crate::tui_attention::Event::Execution_interrupted(id)))
+                                            }, _ => { emit((crate::tui_attention::Event::Execution_succeeded(id)))
                                             }
                                             }
                                             }
                                             }; (match (prev_attention, status.attention) {
-                                            (Some(crate::tui_program_status::TuiProgramStatus::Permission),
-                                            Some(crate::tui_program_status::TuiProgramStatus::Permission)) | (Some(crate::tui_program_status::TuiProgramStatus::Question),
-                                            Some(crate::tui_program_status::TuiProgramStatus::Question)) =>
+                                            (Some(crate::tui_program_status::Kind::Permission),
+                                            Some(crate::tui_program_status::Kind::Permission)) | (Some(crate::tui_program_status::Kind::Question),
+                                            Some(crate::tui_program_status::Kind::Question)) =>
                                             { ()
-                                            }, (_, Some(crate::tui_program_status::TuiProgramStatus::Permission)) =>
-                                            { { incr_ref(attention_counter); emit((crate::tui_attention::TuiAttention::Permission_asked(crate::codemode_exec::JobInfo /* RT-TODO: record type inferred (ambiguous) */ {
+                                            }, (_, Some(crate::tui_program_status::Kind::Permission)) =>
+                                            { { incr_ref(attention_counter); emit((crate::tui_attention::Event::Permission_asked(crate::codemode_exec::JobInfo /* RT-TODO: record type inferred (ambiguous) */ {
                                             id: string_cat(id, string_cat(":permission:", string_of_int((attention_counter).clone() /* deref */))),
                                             session_id: id
                                             })))
                                             }
-                                            }, (_, Some(crate::tui_program_status::TuiProgramStatus::Question)) =>
-                                            { { incr_ref(attention_counter); emit((crate::tui_attention::TuiAttention::Form_created(crate::mcp::FormRequest /* RT-TODO: record type inferred (ambiguous) */ {
+                                            }, (_, Some(crate::tui_program_status::Kind::Question)) =>
+                                            { { incr_ref(attention_counter); emit((crate::tui_attention::Event::Form_created(crate::mcp::FormRequest /* RT-TODO: record type inferred (ambiguous) */ {
                                             id: string_cat(id, string_cat(":form:", string_of_int((attention_counter).clone() /* deref */))),
                                             session_id: id, title: option_value(status.status_title, "")
                                             })))
                                             }
-                                            }, (Some(crate::tui_program_status::TuiProgramStatus::Permission),
+                                            }, (Some(crate::tui_program_status::Kind::Permission),
                                             _) => { notifications_state = crate::tui_attention::NotificationsState /* RT-TODO: record type inferred (ambiguous) */ {
                                             permissions: list_filter(((| mut item: String /* RT-TODO: param type */ | {
                                             (!(((string_length(item)> string_length(id)) && (string_sub(item,
@@ -224,7 +224,7 @@ pub fn run_part06_stitch() {
                                             })), (notifications_state.permissions).clone() /* deref */), .. ((notifications_state).clone() /* deref */).clone()
                                             }
                                             /* RT-TODO: record update */
-                                            }, (Some(crate::tui_program_status::TuiProgramStatus::Question),
+                                            }, (Some(crate::tui_program_status::Kind::Question),
                                             _) => { notifications_state = crate::tui_attention::NotificationsState /* RT-TODO: record type inferred (ambiguous) */ {
                                             forms: list_filter(((| mut item: String /* RT-TODO: param type */ | {
                                             (!(((string_length(item)> string_length(id)) && (string_sub(item,
@@ -331,23 +331,23 @@ pub fn run_part06_stitch() {
                                         }  else { if (now >= (migration_next_poll).clone() /* deref */) {
                                         { { migration_next_poll = (now + ((float_of_int(crate::tui_screens::migration_interval_ms) / 1000.0)));
                                         match crate::tui_screens::migration_poll_step((migration_failures((hooks.on_migration_status(())))).clone() /* deref */) {
-                                        crate::tui_screens::TuiScreens::Migration_show(progress) => {
+                                        crate::tui_screens::MigrationPoll::Migration_show(progress) => {
                                         { migration_failures = 0;
                                         migration_progress = progress
                                         }
-                                        }, crate::tui_screens::TuiScreens::Migration_done => {
+                                        }, crate::tui_screens::MigrationPoll::Migration_done => {
                                         { migration_done = true;
                                         migration_progress = None
                                         }
-                                        }, crate::tui_screens::TuiScreens::Migration_retry(failures) => {
+                                        }, crate::tui_screens::MigrationPoll::Migration_retry(failures) => {
                                         migration_failures = failures
-                                        }, crate::tui_screens::TuiScreens::Migration_failed(message) => {
+                                        }, crate::tui_screens::MigrationPoll::Migration_failed(message) => {
                                         { migration_done = true;
                                         migration_progress = None;
                                         crate::tui_app::with_state_lock(((| (): () | {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
                                             (crate::tui_screens::toast_make(crate::tui_screens::migration_error_title,
-                                            crate::tui_screens::migration_error_duration_ms, crate::tui_screens::TuiScreens::Toast_error,
+                                            crate::tui_screens::migration_error_duration_ms, crate::tui_screens::ToastVariant::Toast_error,
                                             message)))
                                             })))
                                         }
@@ -375,7 +375,7 @@ pub fn run_part06_stitch() {
                                         }
                                         }
                                         }; { let mut reconnecting = match (service_restart_since_ms).clone() /* deref */ {
-                                        Some(since_ms) if crate::tui_screens::reconnecting_visible(crate::tui_screens::TuiScreens::Reconnecting_status,
+                                        Some(since_ms) if crate::tui_screens::reconnecting_visible(crate::tui_screens::ConnectionStatus::Reconnecting_status,
                                             since_ms, now_ms) => {
                                         Some(true)
                                         }, _ => { None
@@ -439,17 +439,17 @@ pub fn run_part06_stitch() {
                                             })), tabs_status); {
                                             let mut attention = match tab {
                                             Some(tab) => { (match tab.attention {
-                                            Some(crate::tui_sidebar::TuiSidebar::Attention_permission) =>
-                                            { Some(crate::tui_program_status::TuiProgramStatus::Permission)
-                                            }, Some(crate::tui_sidebar::TuiSidebar::Attention_question) =>
-                                            { Some(crate::tui_program_status::TuiProgramStatus::Question)
+                                            Some(crate::tui_sidebar::Attention::Attention_permission) =>
+                                            { Some(crate::tui_program_status::Kind::Permission)
+                                            }, Some(crate::tui_sidebar::Attention::Attention_question) =>
+                                            { Some(crate::tui_program_status::Kind::Question)
                                             }, None => { None
                                             }
                                             })
                                             }, None => { if ((st.permission_owner == Some(id)) && (st.live.permission != None)) {
-                                            Some(crate::tui_program_status::TuiProgramStatus::Permission)
+                                            Some(crate::tui_program_status::Kind::Permission)
                                             }  else { if ((st.form_owner == Some(id)) && (st.form_prompt != None)) {
-                                            Some(crate::tui_program_status::TuiProgramStatus::Question)
+                                            Some(crate::tui_program_status::Kind::Question)
                                             }  else { None
                                             }
                                             }
@@ -505,7 +505,7 @@ pub fn run_part06_stitch() {
                                             })
                                             }
                                             }; { let mut has_jobs = (list_exists(((| mut job: crate::background_jobs::Job | {
-                                            (job.status == crate::background_jobs::BackgroundJobs::Running)
+                                            (job.status == crate::background_jobs::Status::Running)
                                             })), crate::background_jobs::list(id)) || (crate::codemode_exec::running_jobs(id) != Vec::new())); crate::tui_program_status::SessionStatus {
                                             status_id: id, status_title: title, attention: attention, busy: busy,
                                             unread: unread, outcome: outcome, has_jobs: has_jobs
@@ -715,7 +715,7 @@ pub fn run_part06_stitch() {
                                             }), (crate::platform::uname_field(2)), crate::platform::arch,
                                             (sys_getenv_opt("PROCESSOR_IDENTIFIER")))), (crate::tui_screens::describe_terminal(sys_getenv_opt)));
                                         { let mut selected = 0;
-                                        { let mut copy_state = crate::tui_screens::TuiScreens::Crash_idle;
+                                        { let mut copy_state = crate::tui_screens::CrashCopyState::Crash_idle;
 // RT-TODO: stitch suffix: closers for the delimiter stack open
 // at this split point (see prefix note); remove on reassembly.
 }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; };

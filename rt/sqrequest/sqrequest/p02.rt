@@ -1,464 +1,427 @@
-// Ported from sqrequest/sqrequest.ml (ococ 0.1.249).
-// Part p02 (split at top-level declaration boundaries; every .rt < 1000 lines).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: Gc runtime control (stub) (x6)
-// RT-TODO: Printf format specifiers converted to {} (x19)
-// RT-TODO: as-pattern (x2)
-// RT-TODO: closures (fun) (x149)
-// RT-TODO: downto loop (x1)
-// RT-TODO: exception raise -> panic!/Err (x53)
-// RT-TODO: exception type Cancelled (x1)
-// RT-TODO: incr (x22)
-// RT-TODO: labelled/optional arguments (x55)
-// RT-TODO: let-and / mutual recursion (x2)
-// RT-TODO: list cons :: (x12)
-// RT-TODO: local let rec (x30)
-// RT-TODO: module-level mutable state (x6)
-// RT-TODO: pipe |> (x18)
-// RT-TODO: ref deref ! (x117)
-// RT-TODO: string/list concat ^ @ -> + (x61)
-// RT-TODO: try/catch exception handling (x26)
+// Ported from sqrequest/sqrequest.ml (ococ 0.1.249), part 2 of 5.
+use super::p01::*;
 
-use super::*;
+// ---------- proxy environment (Bun fetch semantics) ----------
 
-pub fn percent_decode<Arg0>(s: Arg0) {
-    let hex = |c|
+// Bun fetch reads HTTP_PROXY / HTTPS_PROXY / ALL_PROXY (upper or
+// lower case) on every fetch, ALL_PROXY as fallback when the
+// scheme variable is unset. Extension beyond Bun (user order,
+// VPN egress via sing-box): a socks5:// or socks5h:// value is
+// honored with a real SOCKS5 tunnel instead of ignored; any
+// other proxy kind is still ignored. no_proxy lists bypass
+// hosts, NO_PROXY is read when no_proxy is unset or empty.
+// Entries are comma/whitespace separated: *, example.com /
+// .example.com / *.example.com (host + subdomains), IPs, CIDR
+// blocks, and any of those with :port. WebSocket mode does not
+// use the proxy environment (Bun applies it to fetch only), so
+// this is wired into [perform] only, re-resolved on every
+// redirect hop.
+
+pub fn base64_encode(s: &str) -> String {
+    let alphabet =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = s.as_bytes();
+    let mut buf = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let a = bytes[i] as usize;
+        let b = if i + 1 < bytes.len() {
+            bytes[i + 1] as usize
+        } else {
+            0
+        };
+        let c = if i + 2 < bytes.len() {
+            bytes[i + 2] as usize
+        } else {
+            0
+        };
+        buf.push(alphabet[a >> 2] as char);
+        buf.push(alphabet[((a & 3) << 4) | (b >> 4)] as char);
+        buf.push(if i + 1 < bytes.len() {
+            alphabet[((b & 15) << 2) | (c >> 6)] as char
+        } else {
+            '='
+        });
+        buf.push(if i + 2 < bytes.len() {
+            alphabet[c & 63] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    buf
+}
+
+pub fn percent_decode(s: &str) -> String {
+    let hex = |c: u8| -> i64 {
         match c {
-         b'0' .. b'9' => Char::code c - Char::code b'0'
-        , b'a' .. b'f' => Char::code c - Char::code b'a' + 10
-        , b'A' .. b'F' => Char::code c - Char::code b'A' + 10
-        , _ => -1
-      ;
-      let buf = Buffer::create (String::length s) ;
-      /*RT-TODO: local recursive fn*/ let go = |i|
-        if i < String::length s { {
-          if
-            s.as_bytes()[i] == b'%' && i + 2 < String::length s
-            && hex s.as_bytes()[i + 1] >= 0 && hex s.as_bytes()[i + 2] >= 0
-          { {
-            Buffer::add_char buf
-              (Char::chr ((hex s.as_bytes()[i + 1] << 4) | hex s.as_bytes()[i + 2]));
-            go (i + 3)
-          }
-          } else { {
-            Buffer::add_char buf s.as_bytes()[i];
-            go (i + 1)
-          }
+            b'0'..=b'9' => (c - b'0') as i64,
+            b'a'..=b'f' => (c - b'a') as i64 + 10,
+            b'A'..=b'F' => (c - b'A') as i64 + 10,
+            _ => -1,
         }
-      ;
-      go 0;
-      Buffer::contents buf
+    };
+    let bytes = s.as_bytes();
+    let mut buf: Vec<u8> = vec![];
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && hex(bytes[i + 1]) >= 0
+            && hex(bytes[i + 2]) >= 0
+        {
+            buf.push(((hex(bytes[i + 1]) << 4) | hex(bytes[i + 2])) as u8);
+            i += 3;
+        } else {
+            buf.push(bytes[i]);
+            i += 1;
+        }
     }
-    }
-    }
+    String::from_utf8_lossy(&buf).into_owned()
 }
 
 // Basic credentials from a URL userinfo, percent-decoded.
-//   [None] when the URL carried no userinfo.
-pub fn basic_auth_of_userinfo<Arg0>(__arg: Arg0) {
-    match __arg {
-       None => None
-      , Some ui =>
-          let decoded = percent_decode ui ;
-          let pair =
-            if String::contains decoded b':' { decoded
-            } else { decoded + ":"
-          ;
-          Some ("Basic " + base64_encode pair)
-    }
-    }
-}
-
-pub fn env_first_nonempty<Arg0>(names: Arg0) {
-    List::find_map
-        (|name|
-          match Sys::getenv_opt name {
-           Some v if String::trim v != "" => Some (String::trim v)
-          , _ => None)
-        names
+// [None] when the URL carried no userinfo.
+pub fn basic_auth_of_userinfo(
+    userinfo: &Option<String>,
+) -> Option<String> {
+    match userinfo {
+        None => None,
+        Some(ui) => {
+            let decoded = percent_decode(ui);
+            let pair = if decoded.contains(':') {
+                decoded
+            } else {
+                format!("{}:", decoded)
+            };
+            Some(format!("Basic {}", base64_encode(&pair)))
+        }
     }
 }
 
-pub fn parse_ipv4<Arg0>(s: Arg0) {
-    match String::split_on_char b'.' s {
-       [ a, b, c, d ] =>
-          let part = |x|
-            if
-              x != ""
-              && String::for_all (|ch| ch >= b'0' && ch <= b'9') x
-            {
-              match int_of_string_opt x {
-               Some n if n <= 255 => Some n
-              , _ => None
-            } else { None
-          ;
-          (match (part a, part b, part c, part d) {
-            Some a, Some b, Some c, Some d => Some [ a, b, c, d ]
-           , _ => None)
-      , _ => None
-    }
-    }
-    }
-    }
+pub fn env_first_nonempty(names: &[&str]) -> Option<String> {
+    names.iter().find_map(|name| match std::env::var(name) {
+        Ok(v) if !v.trim().is_empty() => Some(v.trim().to_string()),
+        _ => None,
+    })
 }
 
-pub fn parse_ipv6<Arg0>(s: Arg0) {
-    let group = |g|
-        if
-          g != "" && String::length g <= 4
-          && String::for_all
-               (|ch|
-                 (ch >= b'0' && ch <= b'9')
-                 || (ch >= b'a' && ch <= b'f')
-                 || (ch >= b'A' && ch <= b'F'))
-               g
-        { int_of_string_opt ("0x" + g)
-        } else { None
-      ;
-      let split_dc = |s|
-        let n = String::length s ;
-        /*RT-TODO: local recursive fn*/ let find = |i|
-          if i + 1 >= n { None
-          } else if s.as_bytes()[i] == b':' && s.as_bytes()[i + 1] == b':' { Some i
-          } else { find (i + 1)
-        ;
-        match find 0 {
-         None => None
-        , Some i =>
-            Some (String::sub s 0 i, String::sub s (i + 2) (n - i - 2))
-      ;
-      let groups_of = |part|
-        if part == "" { Some []
+pub fn parse_ipv4(s: &str) -> Option<Vec<i64>> {
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut out = vec![];
+    for x in parts {
+        if x.is_empty() || !x.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        match x.parse::<i64>() {
+            Ok(n) if n <= 255 => out.push(n),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+pub fn parse_ipv6(s: &str) -> Option<Vec<i64>> {
+    let group = |g: &str| -> Option<i64> {
+        if !g.is_empty()
+            && g.len() <= 4
+            && g.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            i64::from_str_radix(g, 16).ok()
         } else {
-          let parts = String::split_on_char b':' part ;
-          let head_parts, tail_words ==
-            match List::rev parts {
-             last /*RT-TODO: cons*/ , rest if String::contains last b'.' => (
-                match parse_ipv4 last {
-                 Some [ a, b, c, d ] =>
-                    (List::rev rest, vec![ (a << 8) | b, (c << 8) | d ])
-                , _ => (parts, vec![]))
-            , _ => (parts, vec![])
-          ;
-          if tail_words == vec![] && List::exists (|x| String::contains x b'.') parts
-          { None
-          } else {
-            match
-              List::fold_right
-                (|g, acc|
-                  match (group g, acc) {
-                   Some v, Some vs => Some (v /*RT-TODO: cons*/ , vs)
-                  , _ => None)
-                head_parts (Some [])
-            {
-             Some ws => Some (ws + tail_words)
-            , None => None
-      ;
-      let words =
-        match split_dc s {
-         Some (left, right) => (
-            match (groups_of left, groups_of right) {
-             Some l, Some r if List::length l + List::length r <= 8 =>
-                Some
-                  (l
-                   + List::init (8 - List::length l - List::length r)
-                       (|_| 0)
-                   + r)
-            , _ => None)
-        , None => (
-            match groups_of s {
-             Some ws if List::length ws == 8 => Some ws
-            , _ => None)
-      ;
-      match words {
-       None => None
-      , Some ws =>
-          Some
-            (List::concat_map (|w| [ w >> 8, w & 0xff ]) ws)
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-}
-
-pub fn parse_ip<Arg0>(s: Arg0) {
-    match parse_ipv4 s {
-       Some _ /*RT-TODO: as-pattern*/ @ v => v
-      , None => parse_ipv6 s
-    }
-}
-
-pub fn ip_in_cidr<Arg0, Arg1, Arg2>(ip: Arg0, network: Arg1, prefix_len: Arg2) {
-    if List::length ip != List::length network { false
-      } else if prefix_len < 0 || prefix_len > List::length ip * 8 {
-        false
-      } else { {
-        /*RT-TODO: local recursive fn*/ let go = |i, ip, network|
-          match (ip, network) {
-           [], vec![] => true
-          , a /*RT-TODO: cons*/ , ip', b /*RT-TODO: cons*/ , network' =>
-              let bits = prefix_len - (i * 8) ;
-              if bits <= 0 { true
-              } else if bits >= 8 { a == b && go (i + 1) ip' network'
-              } else {
-                let mask = (0xff << (8 - bits)) & 0xff ;
-                a & mask == b & mask
-          , _ => false
-        ;
-        go 0 ip network
-      }
-    }
-    }
-    }
-}
-
-pub fn strip_trailing_dot<Arg0>(s: Arg0) {
-    let n = String::length s ;
-      if n > 1 && s.as_bytes()[n - 1] == b'.' { String::sub s 0 (n - 1) } else { s
-    }
-}
-
-pub fn no_proxy_matches<Arg0>(url: Arg0) {
-    match env_first_nonempty [ "no_proxy", "NO_PROXY" ] {
-       None => false
-      , Some value =>
-          let host = strip_trailing_dot (String::lowercase_ascii url.host) ;
-          let entries =
-            value
-            /*RT-TODO: pipe*/ String::map (|c|
-                   if c == b',' || c == b' ' || c == b'\t' { b'\n' } else { c)
-            /*RT-TODO: pipe*/ String::split_on_char b'\n'
-            /*RT-TODO: pipe*/ List::map String::trim
-            /*RT-TODO: pipe*/ List::filter (|e| e != "")
-          ;
-          List::exists
-            (|raw_entry|
-              let entry = String::lowercase_ascii raw_entry ;
-              if entry == "*" { true
-              } else { {
-                // tolerate a scheme prefix on an entry
-                let entry =
-                  match String::index_opt entry b'/' {
-                   Some i
-                    if i + 2 < String::length entry
-                         && entry.as_bytes()[i + 1] == b'/' && entry.as_bytes()[i + 2] == b'/' =>
-                      String::sub entry (i + 3)
-                        (String::length entry - i - 3)
-                  , _ => entry
-                ;
-                // CIDR entry, optionally the whole entry
-                let cidr =
-                  match String::rindex_opt entry b'/' {
-                   Some i => (
-                      let net = String::sub entry 0 i ;
-                      let bits =
-                        String::sub entry (i + 1)
-                          (String::length entry - i - 1)
-                      ;
-                      match (parse_ip net, int_of_string_opt bits) {
-                       Some network, Some prefix_len =>
-                          Some (network, prefix_len)
-                      , _ => None)
-                  , None => None
-                ;
-                match cidr {
-                 Some (network, prefix_len) => (
-                    match parse_ip host {
-                     Some ip => ip_in_cidr ip network prefix_len
-                    , None => false)
-                , None =>
-                    let entry_host, entry_port ==
-                      if
-                        String::length entry > 0 && entry.as_bytes()[0] == b'['
-                      {
-                        match String::index_opt entry b']' {
-                         Some j =>
-                            let h = String::sub entry 1 (j - 1) ;
-                            let p =
-                              if
-                                j + 2 < String::length entry
-                                && entry.as_bytes()[j + 1] == b':'
-                              {
-                                int_of_string_opt
-                                  (String::sub entry (j + 2)
-                                     (String::length entry - j - 2))
-                              } else { None
-                            ;
-                            (h, p)
-                        , None => (entry, None)
-                      } else {
-                        match String::split_on_char b':' entry {
-                         [ h, p ] => (
-                            match int_of_string_opt p {
-                             Some port => (h, Some port)
-                            , None => (entry, None))
-                        , _ => (entry, None)
-                    ;
-                    if
-                      match entry_port {
-                       Some p => p != url.port
-                      , None => false
-                    { false
-                    } else { {
-                      let entry_host =
-                        let h = strip_trailing_dot entry_host ;
-                        if
-                          String::length h >= 2
-                          && String::sub h 0 2 == "*."
-                        { String::sub h 2 (String::length h - 2)
-                        } else if String::length h > 0 && h.as_bytes()[0] == b'.' {
-                          String::sub h 1 (String::length h - 1)
-                        } else { h
-                      ;
-                      match (parse_ip entry_host, parse_ip host) {
-                       Some a, Some b => a == b
-                      , Some _, None => false
-                      , None, _ =>
-                          host == entry_host
-                          || (String::length host
-                              > String::length entry_host
-                              && String::sub host
-                                   (String::length host
-                                    - String::length entry_host
-                                    - 1)
-                                   (String::length entry_host + 1)
-                                 == "." + entry_host)
+            None
+        }
+    };
+    let groups_of = |part: &str| -> Option<Vec<i64>> {
+        if part.is_empty() {
+            return Some(vec![]);
+        }
+        let parts: Vec<&str> = part.split(':').collect();
+        let (head_parts, tail_words): (Vec<&str>, Vec<i64>) =
+            match parts.last() {
+                Some(last) if last.contains('.') => {
+                    match parse_ipv4(last) {
+                        Some(v) if v.len() == 4 => (
+                            parts[..parts.len() - 1].to_vec(),
+                            vec![(v[0] << 8) | v[1], (v[2] << 8) | v[3]],
+                        ),
+                        _ => (parts.clone(), vec![]),
                     }
-              })
-            entries
+                }
+                _ => (parts.clone(), vec![]),
+            };
+        if tail_words.is_empty()
+            && parts.iter().any(|x| x.contains('.'))
+        {
+            return None;
+        }
+        let mut words = vec![];
+        for g in head_parts {
+            words.push(group(g)?);
+        }
+        words.extend(tail_words);
+        Some(words)
+    };
+    let words = match s.find("::") {
+        Some(i) => {
+            let left = groups_of(&s[..i])?;
+            let right = groups_of(&s[i + 2..])?;
+            if left.len() + right.len() > 8 {
+                return None;
+            }
+            let mut words = left;
+            words.extend(vec![0; 8 - words.len() - right.len()]);
+            words.extend(right);
+            words
+        }
+        None => {
+            let ws = groups_of(s)?;
+            if ws.len() != 8 {
+                return None;
+            }
+            ws
+        }
+    };
+    Some(
+        words
+            .into_iter()
+            .flat_map(|w| vec![w >> 8, w & 0xff])
+            .collect(),
+    )
+}
+
+pub fn parse_ip(s: &str) -> Option<Vec<i64>> {
+    parse_ipv4(s).or_else(|| parse_ipv6(s))
+}
+
+pub fn ip_in_cidr(
+    ip: &[i64],
+    network: &[i64],
+    prefix_len: i64,
+) -> bool {
+    if ip.len() != network.len()
+        || prefix_len < 0
+        || prefix_len > ip.len() as i64 * 8
+    {
+        return false;
     }
+    for i in 0..ip.len() {
+        let bits = prefix_len - i as i64 * 8;
+        if bits <= 0 {
+            return true;
+        } else if bits >= 8 {
+            if ip[i] != network[i] {
+                return false;
+            }
+        } else {
+            let mask = (0xff << (8 - bits)) & 0xff;
+            return ip[i] & mask == network[i] & mask;
+        }
     }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+    true
+}
+
+pub fn strip_trailing_dot(s: &str) -> String {
+    if s.len() > 1 && s.ends_with('.') {
+        s[..s.len() - 1].to_string()
+    } else {
+        s.to_string()
     }
 }
 
+pub fn no_proxy_matches(url: &Url) -> bool {
+    let value = match env_first_nonempty(&["no_proxy", "NO_PROXY"]) {
+        None => return false,
+        Some(value) => value,
+    };
+    let host = strip_trailing_dot(&url.host.to_ascii_lowercase());
+    let entries: Vec<String> = value
+        .chars()
+        .map(|c| {
+            if c == ',' || c == ' ' || c == '\t' {
+                '\n'
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .split('\n')
+        .map(|e| e.trim().to_string())
+        .filter(|e| !e.is_empty())
+        .collect();
+    entries.iter().any(|raw_entry| {
+        let entry = raw_entry.to_ascii_lowercase();
+        if entry == "*" {
+            return true;
+        }
+        // tolerate a scheme prefix on an entry
+        let entry = match entry.find('/') {
+            Some(i)
+                if i + 2 < entry.len()
+                    && &entry[i + 1..i + 3] == "//" =>
+            {
+                entry[i + 3..].to_string()
+            }
+            _ => entry,
+        };
+        // CIDR entry, optionally the whole entry
+        let cidr = match entry.rfind('/') {
+            Some(i) => {
+                let net = &entry[..i];
+                let bits = &entry[i + 1..];
+                match (parse_ip(net), bits.parse::<i64>()) {
+                    (Some(network), Ok(prefix_len)) => {
+                        Some((network, prefix_len))
+                    }
+                    _ => None,
+                }
+            }
+            None => None,
+        };
+        if let Some((network, prefix_len)) = cidr {
+            return match parse_ip(&host) {
+                Some(ip) => ip_in_cidr(&ip, &network, prefix_len),
+                None => false,
+            };
+        }
+        let (entry_host, entry_port) = if entry.starts_with('[') {
+            match entry.find(']') {
+                Some(j) => {
+                    let h = entry[1..j].to_string();
+                    let p = if j + 2 < entry.len()
+                        && entry.as_bytes()[j + 1] == b':'
+                    {
+                        entry[j + 2..].parse::<i64>().ok()
+                    } else {
+                        None
+                    };
+                    (h, p)
+                }
+                None => (entry.clone(), None),
+            }
+        } else {
+            let parts: Vec<&str> = entry.split(':').collect();
+            if parts.len() == 2 {
+                match parts[1].parse::<i64>() {
+                    Ok(port) => (parts[0].to_string(), Some(port)),
+                    Err(_) => (entry.clone(), None),
+                }
+            } else {
+                (entry.clone(), None)
+            }
+        };
+        if let Some(p) = entry_port {
+            if p != url.port {
+                return false;
+            }
+        }
+        let entry_host = {
+            let h = strip_trailing_dot(&entry_host);
+            if h.starts_with("*.") {
+                h[2..].to_string()
+            } else if h.starts_with('.') {
+                h[1..].to_string()
+            } else {
+                h
+            }
+        };
+        match (parse_ip(&entry_host), parse_ip(&host)) {
+            (Some(a), Some(b)) => a == b,
+            (Some(_), None) => false,
+            (None, _) => {
+                host == entry_host
+                    || (host.len() > entry_host.len()
+                        && host.ends_with(&format!(".{}", entry_host)))
+            }
+        }
+    })
+}
+
+#[derive(Clone, Debug, Drop)]
 pub struct Proxy {
     pub proxy_url: Url,
     pub proxy_auth: Option<String>,
 }
 
-pub fn proxy_for<Arg0>(url: Arg0) {
-    if url.scheme != "http" && url.scheme != "https" { None
-      } else if no_proxy_matches url { None
-      } else {
-        let specific =
-          if url.scheme == "https" { vec![ "https_proxy", "HTTPS_PROXY" ]
-          } else { [ "http_proxy", "HTTP_PROXY" ]
-        ;
-        let value =
-          match env_first_nonempty specific {
-           Some _ /*RT-TODO: as-pattern*/ @ v => v
-          , None => env_first_nonempty [ "all_proxy", "ALL_PROXY" ]
-        ;
-        match value {
-         None => None
-        , Some value => (
-            let with_scheme =
-              if String::contains value b':' {
-                // scheme present only if it is followed by ://;
-    //               a bare host:port gets http:// like curl
-                /*RT-TODO: local recursive fn*/ let has_scheme = |i|
-                  if i + 2 >= String::length value { false
-                  } else if
-                    value.as_bytes()[i] == b':' && value.as_bytes()[i + 1] == b'/'
-                    && value.as_bytes()[i + 2] == b'/'
-                  { true
-                  } else { has_scheme (i + 1)
-                ;
-                if has_scheme 0 { value } else { "http://" + value
-              } else { "http://" + value
-            ;
-            match parse_url with_scheme {
-             Ok proxy_url
-              if proxy_url.scheme == "http"
-                   || proxy_url.scheme == "https"
-                   || proxy_url.scheme == "socks5"
-                   || proxy_url.scheme == "socks5h" =>
-                Some
-                  {
-                    proxy_url,
-                    proxy_auth :
-                      basic_auth_of_userinfo proxy_url.userinfo,
-                  }
-            , Ok _ =>
-                // another kind of proxy: Bun ignores the value and
-    //               connects directly
-                None
-            , Err _ =>
-                // never echo the value: it may carry credentials
-                panic!
-                  "sqrequest: invalid proxy URL in environment")
+pub fn proxy_for(url: &Url) -> Option<Proxy> {
+    if url.scheme != "http" && url.scheme != "https" {
+        return None;
     }
+    if no_proxy_matches(url) {
+        return None;
     }
-    }
-    }
-    }
-    }
-    }
+    let specific: &[&str] = if url.scheme == "https" {
+        &["https_proxy", "HTTPS_PROXY"]
+    } else {
+        &["http_proxy", "HTTP_PROXY"]
+    };
+    let value = env_first_nonempty(specific)
+        .or_else(|| env_first_nonempty(&["all_proxy", "ALL_PROXY"]))?;
+    let with_scheme = if value.contains("://") {
+        value
+    } else {
+        format!("http://{}", value)
+    };
+    match parse_url(&with_scheme) {
+        Ok(proxy_url)
+            if ["http", "https", "socks5", "socks5h"]
+                .contains(&proxy_url.scheme.as_str()) =>
+        {
+            let proxy_auth = basic_auth_of_userinfo(&proxy_url.userinfo);
+            Some(Proxy { proxy_url, proxy_auth })
+        }
+        Ok(_) => {
+            // another kind of proxy: Bun ignores the value and
+            // connects directly
+            None
+        }
+        Err(_) => {
+            // never echo the value: it may carry credentials
+            panic!("sqrequest: invalid proxy URL in environment")
+        }
     }
 }
 
 // Channel that first drains [prefix] (bytes a buffered reader
-//   already pulled past a CONNECT response head), then the
-//   underlying channel.
+// already pulled past a CONNECT response head), then the
+// underlying channel.
 pub fn channel_with_prefix(prefix: String, ch: Channel) -> Channel {
     if prefix.is_empty() {
-        ch
-    } else {
-        let pos = std::rc::Rc::new(std::cell::RefCell::new(0i64));
-        let Channel {
-            read: mut inner_read,
-            write_all,
-            close,
-            shutdown,
-            set_read_timeout,
-        } = ch;
-        Channel {
-            read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
-                let start = *pos.borrow();
-                if start < prefix.len() as i64 {
-                    let take = len.min(prefix.len() as i64 - start);
-                    buf[off as usize..(off + take) as usize].copy_from_slice(
-                        &prefix.as_bytes()
-                            [start as usize..(start + take) as usize],
-                    );
-                    *pos.borrow_mut() = start + take;
-                    take
-                } else {
-                    inner_read(buf, off, len)
-                }
-            }),
-            write_all,
-            close,
-            shutdown,
-            set_read_timeout,
-        }
+        return ch;
     }
+    let state = std::sync::Arc::new(std::sync::Mutex::new((prefix, 0usize)));
+    let read_state = state.clone();
+    let read_ch = ch.clone();
+    let write_ch = ch.clone();
+    let close_ch = ch.clone();
+    let shutdown_ch = ch.clone();
+    let timeout_ch = ch;
+    Channel::new(ChannelInner {
+        read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
+            let mut guard = read_state.lock();
+            let (prefix, pos) = &mut *guard;
+            if *pos < prefix.len() {
+                let take = (len as usize).min(prefix.len() - *pos);
+                buf[off as usize..off as usize + take].copy_from_slice(
+                    &prefix.as_bytes()[*pos..*pos + take],
+                );
+                *pos += take;
+                take as i64
+            } else {
+                drop(guard);
+                read_ch.read(buf, off, len)
+            }
+        }),
+        write_all: Box::new(move |s: String| write_ch.write_all(s)),
+        close: Box::new(move || close_ch.close()),
+        shutdown: Box::new(move || shutdown_ch.shutdown()),
+        set_read_timeout: Box::new(move |secs: f64| {
+            timeout_ch.set_read_timeout(secs)
+        }),
+    })
 }
 
 pub fn authority_of(url: &Url) -> String {
@@ -470,397 +433,357 @@ pub fn authority_of(url: &Url) -> String {
 }
 
 // SOCKS5 tunnel (RFC 1928, username/password auth RFC 1929) to
-//   [target] over the already-connected proxy channel [ch].
-//   Hostnames go as ATYP=domain so the proxy resolves them
-//   (socks5h caliber for both socks5:// and socks5h://; local
-//   resolution would defeat a VPN egress). IPv4/IPv6 literals go
-//   as ATYP=1/4. Credentials come from the proxy URL userinfo,
-//   percent-decoded; they are never echoed in errors. Every
-//   failure is ERR_PROXY_TUNNEL, like a failed CONNECT. The
-//   channel already carries the phase read/write timeout, so a
-//   silent proxy cannot block the handshake forever.
-pub fn socks5_handshake<Arg0, Arg1, Arg2>(ch: Arg0, proxy_url: Arg1, target: Arg2) {
-    let fail = |msg| panic! ("ERR_PROXY_TUNNEL: " + msg) ;
-      let read_exactly = |n|
-        let buf = Bytes::create n ;
-        /*RT-TODO: local recursive fn*/ let go = |off|
-          if off < n { {
-            let got = ch.read buf off (n - off) ;
+// [target] over the already-connected proxy channel [ch].
+// Hostnames go as ATYP=domain so the proxy resolves them
+// (socks5h caliber for both socks5:// and socks5h://; local
+// resolution would defeat a VPN egress). IPv4/IPv6 literals go
+// as ATYP=1/4. Credentials come from the proxy URL userinfo,
+// percent-decoded; they are never echoed in errors. Every
+// failure is ERR_PROXY_TUNNEL, like a failed CONNECT. The
+// channel already carries the phase read/write timeout, so a
+// silent proxy cannot block the handshake forever.
+pub fn socks5_handshake(ch: &Channel, proxy_url: &Url, target: &Url) {
+    let fail = |msg: &str| -> ! {
+        panic!("ERR_PROXY_TUNNEL: {}", msg)
+    };
+    let read_exactly = |n: usize| -> Vec<u8> {
+        let mut buf = vec![0u8; n];
+        let mut off = 0usize;
+        while off < n {
+            let got = ch.read(&mut buf, off as i64, (n - off) as i64);
             if got <= 0 {
-              fail "proxy closed the SOCKS5 tunnel during handshake"
-            } else { go (off + got)
-          }
-        ;
-        go 0;
+                fail("proxy closed the SOCKS5 tunnel during handshake");
+            }
+            off += got as usize;
+        }
         buf
-      ;
-      let byte = |buf, i| Char::code (Bytes::get buf i) ;
-      let credentials =
-        match proxy_url.userinfo {
-         None => None
-        , Some ui =>
-            let decoded = percent_decode ui ;
-            let user, pass ==
-              match String::index_opt decoded b':' {
-               Some j =>
-                  ( String::sub decoded 0 j,
-                    String::sub decoded (j + 1)
-                      (String::length decoded - j - 1) )
-              , None => (decoded, "")
-            ;
-            if
-              user == "" || String::length user > 255
-              || String::length pass > 255
-            {
-              fail
-                "invalid SOCKS5 credentials in proxy URL in \
-             environment"
-            } else { Some (user, pass)
-      ;
-      let method_offered =
-        match credentials { Some _ => 0x02 , None => 0x00
-      ;
-      ch.write_all
-        (String::init 3 (|i|
-             Char::chr
-               (match i { 0 => 0x05 , 1 => 0x01 , _ => method_offered)));
-      let greeting = read_exactly 2 ;
-      if byte greeting 0 != 0x05 {
-        fail "proxy replied with a non-SOCKS5 greeting";
-      let method_chosen = byte greeting 1 ;
-      if method_chosen == 0xff {
-        fail
-          (if credentials == None {
-             "SOCKS5 proxy requires authentication but the proxy \
-          URL carries no credentials"
-           } else { "SOCKS5 proxy rejected the offered authentication");
-      if method_chosen != method_offered {
-        fail "SOCKS5 proxy chose an authentication method not offered";
-      (match credentials {
-        None => ()
-       , Some (user, pass) =>
-           let buf = Buffer::create (3 + String::length user + String::length pass) ;
-           Buffer::add_char buf b'\x01';
-           Buffer::add_char buf (Char::chr (String::length user));
-           Buffer::add_string buf user;
-           Buffer::add_char buf (Char::chr (String::length pass));
-           Buffer::add_string buf pass;
-           ch.write_all (Buffer::contents buf);
-           let reply = read_exactly 2 ;
-           if byte reply 0 != 0x01 || byte reply 1 != 0x00 {
-             fail "SOCKS5 proxy rejected the credentials");
-      let buf = Buffer::create 64 ;
-      Buffer::add_string buf "\x05\x01\x00";
-      (match parse_ipv4 target.host {
-        Some octets =>
-           Buffer::add_char buf b'\x01';
-           List::iter (|o| Buffer::add_char buf (Char::chr o)) octets
-       , None => (
-           match parse_ipv6 target.host {
-            Some octets =>
-               Buffer::add_char buf b'\x04';
-               List::iter (|o| Buffer::add_char buf (Char::chr o)) octets
-           , None =>
-               if target.host == "" || String::length target.host > 255
-               { fail "target host too long for SOCKS5 domain address"
-               } else { {
-                 Buffer::add_char buf b'\x03';
-                 Buffer::add_char buf (Char::chr (String::length target.host));
-                 Buffer::add_string buf target.host
-               }));
-      Buffer::add_char buf (Char::chr ((target.port >> 8) & 0xff));
-      Buffer::add_char buf (Char::chr (target.port & 0xff));
-      ch.write_all (Buffer::contents buf);
-      let head = read_exactly 4 ;
-      if byte head 0 != 0x05 {
-        fail "proxy replied with a non-SOCKS5 connect response";
-      let rep = byte head 1 ;
-      if rep != 0x00 {
-        fail
-          (format!
-             "SOCKS5 proxy CONNECT to {} failed with reply code {}"
-             (authority_of target) rep);
-      // bound address + port, shape by ATYP; contents unused
-      let bound_len =
-        match byte head 3 {
-         0x01 => 4
-        , 0x04 => 16
-        , 0x03 =>
-            let len = read_exactly 1 ;
-            byte len 0
-        , _ => fail "SOCKS5 proxy replied with an unknown address type"
-      ;
-      drop (read_exactly (bound_len + 2))
+    };
+    let credentials = match &proxy_url.userinfo {
+        None => None,
+        Some(ui) => {
+            let decoded = percent_decode(ui);
+            let (user, pass) = match decoded.find(':') {
+                Some(j) => (
+                    decoded[..j].to_string(),
+                    decoded[j + 1..].to_string(),
+                ),
+                None => (decoded, String::new()),
+            };
+            if user.is_empty() || user.len() > 255 || pass.len() > 255 {
+                fail(
+                    "invalid SOCKS5 credentials in proxy URL in environment",
+                );
+            }
+            Some((user, pass))
+        }
+    };
+    let method_offered: u8 = if credentials.is_some() { 0x02 } else { 0x00 };
+    ch.write_all(
+        String::from_utf8_lossy(&[0x05, 0x01, method_offered])
+            .into_owned(),
+    );
+    let greeting = read_exactly(2);
+    if greeting[0] != 0x05 {
+        fail("proxy replied with a non-SOCKS5 greeting");
     }
+    let method_chosen = greeting[1];
+    if method_chosen == 0xff {
+        fail(if credentials.is_none() {
+            "SOCKS5 proxy requires authentication but the proxy URL carries no credentials"
+        } else {
+            "SOCKS5 proxy rejected the offered authentication"
+        });
     }
+    if method_chosen != method_offered {
+        fail("SOCKS5 proxy chose an authentication method not offered");
     }
+    if let Some((user, pass)) = &credentials {
+        let mut buf: Vec<u8> = vec![0x01, user.len() as u8];
+        buf.extend_from_slice(user.as_bytes());
+        buf.push(pass.len() as u8);
+        buf.extend_from_slice(pass.as_bytes());
+        ch.write_all(String::from_utf8_lossy(&buf).into_owned());
+        let reply = read_exactly(2);
+        if reply[0] != 0x01 || reply[1] != 0x00 {
+            fail("SOCKS5 proxy rejected the credentials");
+        }
     }
+    let mut buf: Vec<u8> = vec![0x05, 0x01, 0x00];
+    match parse_ipv4(&target.host) {
+        Some(octets) => {
+            buf.push(0x01);
+            buf.extend(octets.into_iter().map(|o| o as u8));
+        }
+        None => match parse_ipv6(&target.host) {
+            Some(octets) => {
+                buf.push(0x04);
+                buf.extend(octets.into_iter().map(|o| o as u8));
+            }
+            None => {
+                if target.host.is_empty() || target.host.len() > 255 {
+                    fail("target host too long for SOCKS5 domain address");
+                }
+                buf.push(0x03);
+                buf.push(target.host.len() as u8);
+                buf.extend_from_slice(target.host.as_bytes());
+            }
+        },
     }
+    buf.push(((target.port >> 8) & 0xff) as u8);
+    buf.push((target.port & 0xff) as u8);
+    ch.write_all(String::from_utf8_lossy(&buf).into_owned());
+    let head = read_exactly(4);
+    if head[0] != 0x05 {
+        fail("proxy replied with a non-SOCKS5 connect response");
     }
+    let rep = head[1];
+    if rep != 0x00 {
+        panic!(
+            "ERR_PROXY_TUNNEL: SOCKS5 proxy CONNECT to {} failed with reply code {}",
+            authority_of(target),
+            rep
+        );
     }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+    // bound address + port, shape by ATYP; contents unused
+    let bound_len = match head[3] {
+        0x01 => 4,
+        0x04 => 16,
+        0x03 => read_exactly(1)[0] as usize,
+        _ => fail("SOCKS5 proxy replied with an unknown address type"),
+    };
+    let _ = read_exactly(bound_len + 2);
+}
+
+fn tls_over(
+    url: &Url,
+    tunnel: Channel,
+    timeout_from: &Channel,
+) -> Channel {
+    let read_ch = tunnel.clone();
+    let write_ch = tunnel.clone();
+    let close_ch = tunnel;
+    match Tls::connect_over(
+        &url.host,
+        url.port,
+        Box::new(move |buf: &mut [u8], off: i64, len: i64| {
+            Ok(read_ch.read(buf, off, len))
+        }),
+        Box::new(move |bytes: &[u8]| {
+            write_ch
+                .write_all(String::from_utf8_lossy(bytes).into_owned());
+            Ok(())
+        }),
+        Box::new(move || close_ch.close()),
+    ) {
+        Ok(c) => {
+            let channel = channel_of_tls(c);
+            let timeout_ch = timeout_from.clone();
+            let read_ch = channel.clone();
+            let write_ch = channel.clone();
+            let close_ch = channel.clone();
+            let shutdown_ch = channel;
+            Channel::new(ChannelInner {
+                read: Box::new(
+                    move |buf: &mut [u8], off: i64, len: i64| {
+                        read_ch.read(buf, off, len)
+                    },
+                ),
+                write_all: Box::new(move |s: String| {
+                    write_ch.write_all(s)
+                }),
+                close: Box::new(move || close_ch.close()),
+                shutdown: Box::new(move || shutdown_ch.shutdown()),
+                set_read_timeout: Box::new(move |secs: f64| {
+                    timeout_ch.set_read_timeout(secs)
+                }),
+            })
+        }
+        Err(e) => panic!("{}", e),
     }
 }
 
 // Connect for one fetch hop, through the environment proxy
-//   when one applies. Returns the channel, the request target
-//   (origin-form direct / through CONNECT, absolute-form for a
-//   plain-http target via proxy), and extra headers for the
-//   proxy leg (Proxy-Authorization on the absolute-form leg;
-//   the CONNECT leg carries it in the CONNECT request itself).
+// when one applies. Returns the channel, the request target
+// (origin-form direct / through CONNECT, absolute-form for a
+// plain-http target via proxy), and extra headers for the
+// proxy leg (Proxy-Authorization on the absolute-form leg;
+// the CONNECT leg carries it in the CONNECT request itself).
 pub fn connect_target_inner(
     url: &Url,
 ) -> (Channel, String, Vec<(String, String)>) {
-    match proxy_for(url) {
-        None => match connect(url) {
-            Ok(ch) => (ch, url.path.clone(), Vec::new()),
-            Err(e) => panic!("{}", e),
-        },
-        Some(Proxy {
-            proxy_url,
-            proxy_auth,
-        }) => {
-            if proxy_url.scheme == "socks5" || proxy_url.scheme == "socks5h" {
-                // SOCKS5 tunnel straight to the origin: origin-form
-                // target and no proxy headers for both schemes, TLS
-                // layered over the tunnel for https like CONNECT
-                let mut proxy_ch =
-                    connect_plain(&proxy_url.host, proxy_url.port);
-                // OCaml try ... with e -> close; raise e.
-                let result = std::panic::catch_unwind(
-                    std::panic::AssertUnwindSafe(|| {
-                        socks5_handshake(&mut proxy_ch, &proxy_url, url);
-                        if url.scheme == "https" {
-                            let Channel {
-                                read,
-                                write_all,
-                                close,
-                                shutdown: _,
-                                set_read_timeout,
-                            } = proxy_ch;
-                            let mut read = read;
-                            let mut write_all = write_all;
-                            let mut close = close;
-                            match Tls::connect_over(
-                                &url.host,
-                                url.port,
-                                Box::new(
-                                    move |buf: &mut [u8], off: i64, len: i64| {
-                                        Ok(read(buf, off, len))
-                                    },
-                                ),
-                                Box::new(move |bytes: &[u8]| {
-                                    write_all(
-                                        String::from_utf8_lossy(bytes)
-                                            .into_owned(),
-                                    );
-                                    Ok(())
-                                }),
-                                Box::new(move || close()),
-                            ) {
-                                Ok(c) => {
-                                    let mut ch = channel_of_tls(c);
-                                    ch.set_read_timeout = set_read_timeout;
-                                    (ch, url.path.clone(), Vec::new())
-                                }
-                                Err(e) => panic!("{}", e),
-                            }
-                        } else {
-                            (proxy_ch, url.path.clone(), Vec::new())
-                        }
-                    }),
-                );
-                match result {
-                    Ok(value) => value,
-                    Err(payload) => {
-                        // OCaml: (try proxy_ch.close () with _ -> ());
-                        // raise e. The close already ran through
-                        // the channel's own close on the TLS path;
-                        // on the plain path the channel was moved
-                        // into the closure, so only re-raise here.
-                        // RT-TODO: close-on-error needs the channel
-                        // kept outside the catch_unwind closure.
-                        std::panic::resume_unwind(payload)
-                    }
-                }
-            } else {
-                let mut proxy_ch = if proxy_url.scheme == "https" {
-                    match Tls::connect(&proxy_url.host, proxy_url.port)
-                    {
-                        Ok(c) => channel_of_tls(c),
-                        Err(e) => panic!("{}", e),
-                    }
-                } else {
-                    connect_plain(&proxy_url.host, proxy_url.port)
-                };
-                let auth_headers: Vec<(String, String)> = match proxy_auth {
-                    Some(auth) => {
-                        vec![("Proxy-Authorization".to_string(), auth)]
-                    }
-                    None => Vec::new(),
-                };
+    let proxy = match proxy_for(url) {
+        None => {
+            return match connect(url) {
+                Ok(ch) => (ch, url.path.clone(), vec![]),
+                Err(e) => panic!("{}", e),
+            }
+        }
+        Some(proxy) => proxy,
+    };
+    let Proxy { proxy_url, proxy_auth } = proxy;
+    if proxy_url.scheme == "socks5" || proxy_url.scheme == "socks5h" {
+        // SOCKS5 tunnel straight to the origin: origin-form
+        // target and no proxy headers for both schemes, TLS
+        // layered over the tunnel for https like CONNECT
+        let proxy_ch = connect_plain(&proxy_url.host, proxy_url.port);
+        let result = std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
+                socks5_handshake(&proxy_ch, &proxy_url, url);
                 if url.scheme == "https" {
-                    let authority = authority_of(url);
-                    let mut request =
-                        format!("CONNECT {} HTTP/1.1\r\n", authority);
-                    request.push_str(&format!("Host: {}\r\n", authority));
-                    for (k, v) in &auth_headers {
-                        request.push_str(&format!("{}: {}\r\n", k, v));
-                    }
-                    request.push_str("Proxy-Connection: Keep-Alive\r\n");
-                    request.push_str("\r\n");
-                    // OCaml try ... with e -> close; raise e.
-                    let result = std::panic::catch_unwind(
-                        std::panic::AssertUnwindSafe(|| {
-                            (proxy_ch.write_all)(request);
-                            let mut r = make_reader(proxy_ch);
-                            let (status, text) = loop {
-                                let head = read_head(&mut r);
-                                if head.is_empty() {
-                                    panic!(
-                                        "ERR_PROXY_TUNNEL: proxy closed the CONNECT tunnel"
-                                    );
-                                }
-                                let (status, text, _headers) =
-                                    parse_head(&head);
-                                if !(status >= 100
-                                    && status < 200
-                                    && status != 101)
-                                {
-                                    break (status, text);
-                                }
-                            };
-                            if status < 200 || status >= 300 {
-                                panic!(
-                                    "ERR_PROXY_TUNNEL: proxy CONNECT to {} failed with status {} {}",
-                                    authority, status, text
-                                );
-                            }
-                            let prefix = String::from_utf8_lossy(
-                                &r.buf[r.start as usize
-                                    ..(r.start + r.len) as usize],
-                            )
-                            .into_owned();
-                            let tunnel = channel_with_prefix(prefix, r.ch);
-                            let Channel {
-                                read,
-                                write_all,
-                                close,
-                                shutdown: _,
-                                set_read_timeout,
-                            } = tunnel;
-                            let mut read = read;
-                            let mut write_all = write_all;
-                            let mut close = close;
-                            match Tls::connect_over(
-                                &url.host,
-                                url.port,
-                                Box::new(
-                                    move |buf: &mut [u8], off: i64, len: i64| {
-                                        Ok(read(buf, off, len))
-                                    },
-                                ),
-                                Box::new(move |bytes: &[u8]| {
-                                    write_all(
-                                        String::from_utf8_lossy(bytes)
-                                            .into_owned(),
-                                    );
-                                    Ok(())
-                                }),
-                                Box::new(move || close()),
-                            ) {
-                                Ok(c) => {
-                                    let mut ch = channel_of_tls(c);
-                                    ch.set_read_timeout = set_read_timeout;
-                                    (ch, url.path.clone(), Vec::new())
-                                }
-                                Err(e) => panic!("{}", e),
-                            }
-                        }),
-                    );
-                    match result {
-                        Ok(value) => value,
-                        Err(payload) => {
-                            // RT-TODO: close-on-error, as above.
-                            std::panic::resume_unwind(payload)
-                        }
-                    }
-                } else {
                     (
-                        proxy_ch,
-                        format!(
-                            "{}://{}{}",
-                            url.scheme, url.host_header, url.path
-                        ),
-                        auth_headers,
+                        tls_over(url, proxy_ch.clone(), &proxy_ch),
+                        url.path.clone(),
+                        vec![],
                     )
+                } else {
+                    (proxy_ch.clone(), url.path.clone(), vec![])
+                }
+            }),
+        );
+        match result {
+            Ok(v) => v,
+            Err(payload) => {
+                proxy_ch.close();
+                std::panic::resume_unwind(payload)
+            }
+        }
+    } else {
+        let proxy_ch = if proxy_url.scheme == "https" {
+            match Tls::connect(&proxy_url.host, proxy_url.port) {
+                Ok(c) => channel_of_tls(c),
+                Err(e) => panic!("{}", e),
+            }
+        } else {
+            connect_plain(&proxy_url.host, proxy_url.port)
+        };
+        let auth_headers = match &proxy_auth {
+            Some(auth) => {
+                vec![("Proxy-Authorization".to_string(), auth.clone())]
+            }
+            None => vec![],
+        };
+        if url.scheme == "https" {
+            let authority = authority_of(url);
+            let mut request =
+                format!("CONNECT {} HTTP/1.1\r\n", authority);
+            request.push_str(&format!("Host: {}\r\n", authority));
+            for (k, v) in &auth_headers {
+                request.push_str(&format!("{}: {}\r\n", k, v));
+            }
+            request.push_str("Proxy-Connection: Keep-Alive\r\n");
+            request.push_str("\r\n");
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    proxy_ch.write_all(request);
+                    let mut r = make_reader(proxy_ch.clone());
+                    let (status, text) = loop {
+                        let head = read_head(&mut r);
+                        if head.is_empty() {
+                            panic!(
+                                "ERR_PROXY_TUNNEL: proxy closed the CONNECT tunnel"
+                            );
+                        }
+                        let (status, text, _headers) =
+                            parse_head(&head);
+                        if status >= 100
+                            && status < 200
+                            && status != 101
+                        {
+                            continue;
+                        }
+                        break (status, text);
+                    };
+                    if status < 200 || status >= 300 {
+                        panic!(
+                            "ERR_PROXY_TUNNEL: proxy CONNECT to {} failed with status {} {}",
+                            authority, status, text
+                        );
+                    }
+                    let prefix = String::from_utf8_lossy(
+                        &r.buf[r.start..r.start + r.len],
+                    )
+                    .into_owned();
+                    let tunnel =
+                        channel_with_prefix(prefix, proxy_ch.clone());
+                    (
+                        tls_over(url, tunnel, &proxy_ch),
+                        url.path.clone(),
+                        vec![],
+                    )
+                }),
+            );
+            match result {
+                Ok(v) => v,
+                Err(payload) => {
+                    proxy_ch.close();
+                    std::panic::resume_unwind(payload)
                 }
             }
+        } else {
+            (
+                proxy_ch,
+                format!(
+                    "{}://{}{}",
+                    url.scheme, url.host_header, url.path
+                ),
+                auth_headers,
+            )
         }
     }
 }
 
 // ---------- pull source: framed response body ----------
+
+#[derive(Drop)]
 pub struct Source {
-    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Send>,
+    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Send + Drop>,
+}
+
+impl Source {
+    pub fn read(&mut self, buf: &mut [u8], off: i64, len: i64) -> i64 {
+        (self.read)(buf, off, len)
+    }
 }
 
 // A dead residual proxy (e.g. proxy variables left pointing at
-//   a sing-box mixed port that is not running) must fail fast
-//   and say so, not surface as a bare "Connection refused" that
-//   reads like the model gateway is down. Host:port only, never
-//   the proxy URL (it may carry credentials). Startup does not
-//   touch proxy configuration; this is error wording only.
+// a sing-box mixed port that is not running) must fail fast
+// and say so, not surface as a bare "Connection refused" that
+// reads like the model gateway is down. Host:port only, never
+// the proxy URL (it may carry credentials). Startup does not
+// touch proxy configuration; this is error wording only.
 pub fn connect_target(
     url: &Url,
 ) -> (Channel, String, Vec<(String, String)>) {
-    match proxy_for(url) {
-        None => connect_target_inner(url),
-        Some(Proxy { proxy_url, .. }) => {
-            // OCaml arms: Failure message with ERR_PROXY prefix
-            // re-raised verbatim; other Failure and
-            // Unix_error (error_message) wrapped below. Panic
-            // payloads here are the message strings; the
-            // Failure/Unix_error distinction is carried by the
-            // producers (RT-TODO: typed error channel).
-            let result = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| connect_target_inner(url)),
-            );
-            match result {
-                Ok(value) => value,
-                Err(payload) => {
-                    let message = match payload.downcast_ref::<String>() {
-                        Some(message) => message.clone(),
-                        None => match payload.downcast_ref::<&str>() {
-                            Some(message) => message.to_string(),
-                            None => std::panic::resume_unwind(payload),
-                        },
-                    };
-                    if message.len() >= 9 && &message[..9] == "ERR_PROXY" {
-                        panic!("{}", message);
-                    }
-                    panic!(
-                        "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). Check the proxy environment variables (http_proxy/https_proxy/all_proxy) or start the proxy they point at.",
-                        proxy_url.host, proxy_url.port, message
-                    );
-                }
+    let proxy = match proxy_for(url) {
+        None => return connect_target_inner(url),
+        Some(proxy) => proxy,
+    };
+    let host = proxy.proxy_url.host.clone();
+    let port = proxy.proxy_url.port;
+    let result = std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| connect_target_inner(url)),
+    );
+    match result {
+        Ok(v) => v,
+        Err(payload) => {
+            let message = match payload.downcast_ref::<String>() {
+                Some(m) => m.clone(),
+                None => match payload.downcast_ref::<&str>() {
+                    Some(m) => m.to_string(),
+                    None => std::panic::resume_unwind(payload),
+                },
+            };
+            if message.starts_with("ERR_PROXY") {
+                panic!("{}", message);
             }
+            panic!(
+                "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). Check the proxy environment variables (http_proxy/https_proxy/all_proxy) or start the proxy they point at.",
+                host, port, message
+            );
         }
     }
 }
 
 pub fn empty_source() -> Source {
-    Source {
-        read: Box::new(|_buf: &mut [u8], _off: i64, _len: i64| 0),
-    }
+    Source { read: Box::new(|_, _, _| 0) }
 }

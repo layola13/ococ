@@ -1,124 +1,13 @@
-// Ported from lib/sqlite_store.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
 
-pub fn event_scan_type(store: &mut SqliteStore, type_: RtTodo) { // RT-TODO: signature types for event_scan_type
-      match query(store, vec![ "id", "aggregate_id", "seq", "created", "data" ],
-          ("FROM event WHERE type = ".to_string() + &sql_text(type_)
-          + " ORDER BY aggregate_id ASC, seq ASC")) {
-      Err(_) => { Vec::new() }
-      Ok(rows) => {
-          rt_list_filter_map((|__arg| {
-            match __arg {
-              [ Some(id), Some(aggregate_id), Some(seq), Some(created), Some(raw) ] => {
-                  match (rt_int_of_string_opt(seq), crate::json::parse(raw)) {
-                  (Some(seq), Ok(data)) => {
-                      Some(DurableEvent {
-     event_id: id,
-                          aggregate_id: aggregate_id,
-                          seq: seq, created:
-                            rt_option_value(rt_int64_of_string_opt(created), 0),
-                          type_: type_,
-                          data: data,
-                      })
-                  }
-                  _ => { None }
-                  }
-              }
-              _ => { None }
-            }
-            }), rows)
-      }
-      }
-}
-
-// InstructionState (core/session/instruction-state.ts): per-session
-//   instruction values persisted as key -> hash in instruction_state
-//   plus hash -> JSON value blobs in instruction_blob. Load returns
-//   the dereferenced key -> value map; save replaces current_values
-//   (initial_values/epoch kept from first insert) and upserts blobs. 
-pub fn instruction_values_load(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for instruction_values_load
-      match query_one(store, vec![ "current_values" ],
-          ("FROM instruction_state WHERE session_id = ".to_string() + &sql_text(session_id))) {
-      Err(_) | Ok(None) => { Vec::new() }
-      Ok(Some([ Some(raw) ])) => {
-          match crate::json::parse(raw) {
-          Ok(crate::json::Json::Object(fields)) => {
-              rt_list_filter_map((|(key, hash)| {
-                  match hash {
-                  crate::json::Json::String(hash) => {
-                      match query_one(store, vec![ "value" ],
-                          ("FROM instruction_blob WHERE hash = ".to_string()
-                          + &sql_text(hash))) {
-                      Ok(Some([ Some(value) ])) => {
-                          match crate::json::parse(value) {
-                          Ok(json) => { Some((key, json)) }
-                          Err(_) => { None }
-                          }
-                      }
-                      _ => { None }
-                      }
-                  }
-                  _ => { None }
-                  }
-                }), fields)
-          }
-          _ => { Vec::new() }
-          }
-      }
-      Ok(Some(_)) => { Vec::new() }
-      }
-}
-
-pub fn instruction_values_save(store: &mut SqliteStore, session_id: &str, values: RtTodo) { // RT-TODO: signature types for instruction_values_save
-      let hashes =
-        rt_list_map((|(key, value)| (key, crate::instructions::instruction_hash(value))), values);
-      let current =
-        crate::json::to_string(crate::json::Json::Object(
-             rt_list_map((|(key, hash)| (key, crate::json::Json::String(hash))), hashes)));
-      let blob_inserts =
-        crate::list::map2((|(_, value), (_, hash)| {
-            "INSERT OR REPLACE INTO instruction_blob (hash, value) VALUES (".to_string()
-            + &sql_text(hash) + ", " + &sql_text(crate::json::to_string(value)) + ");"
-          }), values, hashes);
-      let script =
-        rt_string_concat("
-",
-          { let mut __v = blob_inserts; __v.extend(vec![
-              "INSERT INTO instruction_state (session_id, epoch_start, \
-           through_seq, initial_values, current_values) VALUES (".to_string()
-              + &sql_text(session_id) + ", 0, 0, " + &sql_text(current) + ", "
-              + &sql_text(current)
-              + ") ON CONFLICT(session_id) DO UPDATE SET current_values = \
-             excluded.current_values;",
-            ]); __v });
-      match exec(store, script) { Ok(_) => { () }, Err(_) => { () } }
-}
-
-// InstructionState.advanceEpoch (instruction-state.ts): on
-//   compaction end the current values become the new epoch baseline
-//   at the compaction event seq, so pre-epoch update notices drop
-//   out of history/context-usage. No row: nothing to advance. 
-pub fn instruction_advance_epoch(store: &mut SqliteStore, session_id: &str, epoch_start: RtTodo) { // RT-TODO: signature types for instruction_advance_epoch
-      let script =
-        "UPDATE instruction_state SET epoch_start = ".to_string()
-        + &rt_string_of_int(epoch_start) + ", through_seq = "
-        + &rt_string_of_int(epoch_start)
-        + ", initial_values = current_values WHERE session_id = "
-        + &sql_text(session_id) + ";";
-      match exec(store, script) { Ok(_) => { () }, Err(_) => { () } }
-}
-
-// InstructionState.at (instruction-state.ts): the state the model
-//   was given through message [seq] -- epoch baseline plus the
-//   deltas of the instruction update notices (system messages with
-//   metadata.notice = instructions) up to it. None when [seq] is
-//   before the epoch start or a notice predates recorded deltas
-//   (metadata.instructionDelta missing/invalid). Values are the
-//   stored key -> hash maps, as JSON text. 
+/* InstructionState.at (instruction-state.ts): the state the model
+   was given through message [seq] -- epoch baseline plus the
+   deltas of the instruction update notices (system messages with
+   metadata.notice = instructions) up to it. None when [seq] is
+   before the epoch start or a notice predates recorded deltas
+   (metadata.instructionDelta missing/invalid). Values are the
+   stored key -> hash maps, as JSON text. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct InstructionAt {
     pub at_epoch_start: i64,
     pub at_through_seq: i64,
@@ -126,200 +15,197 @@ pub struct InstructionAt {
     pub at_current: String,
 }
 
-pub fn hash_map_of_json_text(raw: RtTodo) { // RT-TODO: signature types for hash_map_of_json_text
-      match crate::json::parse(raw) {
-      Ok(crate::json::Json::Object(fields)) => {
-          fn go(acc: Vec<String>, __arg: Vec<String>) {
-            match __arg {
-            [] => { Some(rt_list_rev(acc)) }
-            [(key, crate::json::Json::String(hash)), rest @ ..] => { go({ let mut __v = vec![(key, hash)]; __v.extend(acc); __v }, rest) }
-            _ => { None }
+pub fn hash_map_of_json_text(mut raw: String) -> Option<Vec<(String, String)>> {
+    match crate::json::parse(raw) {
+        Ok(crate::json::Json::Object(fields)) => {
+            let mut result: Vec<(String, String)> = vec![];
+            for (key, hash) in fields {
+                match hash {
+                    crate::json::Json::String(hash) => result.push((key, hash)),
+                    _ => return None,
+                }
             }
-          }
-          go(Vec::new(), fields)
-      }
-      _ => { None }
-      }
-}
-
-pub fn hash_map_to_json_text(values: RtTodo) { // RT-TODO: signature types for hash_map_to_json_text
-      crate::json::to_string(crate::json::Json::Object(
-           rt_list_map((|(key, hash)| (key, crate::json::Json::String(hash))), values)))
-}
-
-// Instructions.Delta decode: key -> hash, or "removed".
-pub enum InstructionDeltaValue {
-    Removed,
-    Hash(String),
-}
-pub use InstructionDeltaValue::*;
-
-pub fn instruction_delta_of_json(__arg: RtTodo) { // RT-TODO: signature types for instruction_delta_of_json
-    match __arg {
-      crate::json::Json::Object(fields) => {
-          fn go(acc: Vec<String>, __arg: Vec<String>) {
-            match __arg {
-            [] => { Some(rt_list_rev(acc)) }
-            [(key, crate::json::Json::String("removed")), rest @ ..] => { go({ let mut __v = vec![(key, Removed)]; __v.extend(acc); __v }, rest) }
-            [(key, crate::json::Json::String(hash)), rest @ ..] => { go({ let mut __v = vec![(key, Hash(hash))]; __v.extend(acc); __v }, rest) }
-            _ => { None }
-            }
-          }
-          go(Vec::new(), fields)
-      }
-      _ => { None }
+            Some(result)
+        }
+        _ => None,
     }
 }
 
-pub fn instruction_at(store: &mut SqliteStore, session_id: &str, seq: i64) { // RT-TODO: signature types for instruction_at
-      match query_one(store,
-          vec![ "epoch_start", "through_seq", "initial_values", "current_values" ],
-          ("FROM instruction_state WHERE session_id = ".to_string() + &sql_text(session_id))) {
-      Ok(Some([ Some(epoch), Some(through), Some(initial), Some(current) ])) => {
-          let epoch = rt_option_value(rt_int_of_string_opt(epoch), 0);
-          let through = rt_option_value(rt_int_of_string_opt(through), 0);
-          if seq < epoch { None
-          } else if seq >= through {
-            Some(InstructionAt {
-     at_epoch_start: epoch, at_through_seq: through, at_initial: initial, at_current: current,
-              })
-          } else {
-            match query(store, vec![ "seq", "data" ],
-                ("FROM session_message WHERE session_id = ".to_string()
-                + &sql_text(session_id)
-                + " AND type = 'system' AND seq >= " + &rt_string_of_int(epoch)
-                + " AND seq <= " + &rt_string_of_int(seq)
-                + " AND json_extract(data, '$.metadata.notice') = 'instructions'"
-                + " ORDER BY seq ASC")) {
-            Err(_) => { None }
-            Ok(rows) => {
-                let notices =
-                  rt_list_map((|__arg| {
-                    match __arg {
-                      [ Some(notice_seq), Some(data) ] => {
-                          match ( rt_int_of_string_opt(notice_seq),
-                              crate::json::parse(data) ) {
-                          (Some(notice_seq), Ok(crate::json::Json::Object(fields))) => {
-                              match rt_list_assoc_opt("metadata", fields) {
-                              Some(crate::json::Json::Object(metadata)) => {
-                                  match rt_list_assoc_opt("instructionDelta", metadata) {
-                                  Some(delta) => {
-                                      rt_option_map((|delta| (notice_seq, delta)), instruction_delta_of_json(delta))
-                                  }
-                                  None => { None }
-                                  }
-                              }
-                              _ => { None }
-                              }
-                          }
-                          _ => { None }
-                          }
-                      }
-                      _ => { None }
+pub fn hash_map_to_json_text(mut values: Vec<(String, String)>) -> String {
+    crate::json::to_string(crate::json::Json::Object(
+        values.into_iter().map(|(key, hash)| (key, crate::json::Json::String(hash))).collect::<Vec<_>>()))
+}
+
+/* Instructions.Delta decode: key -> hash, or "removed". */
+pub fn instruction_delta_of_json(mut json: crate::json::Json) -> Option<Vec<(String, crate::instructions::HashDelta)>> {
+    match json {
+        crate::json::Json::Object(fields) => {
+            let mut result: Vec<(String, crate::instructions::HashDelta)> = vec![];
+            for (key, value) in fields {
+                match value {
+                    crate::json::Json::String(hash) if hash == "removed".to_string() => {
+                        result.push((key, crate::instructions::HashDelta::Removed));
                     }
-                    }), rows);
-                if rt_list_exists((|notice| notice == None), notices) { None
-                } else {
-                  let notices = rt_list_filter_map((|notice| notice), notices);
-                  match hash_map_of_json_text(initial) {
-                  None => { None }
-                  Some(initial_values) => {
-                      let current_values =
-                        rt_list_fold_left((|values, (_, delta)|
-                            crate::instructions::apply_hash_delta(values, delta)), initial_values, notices);
-                      Some(InstructionAt {
-     at_epoch_start: epoch, at_through_seq:
-                            (match rt_list_rev(notices) {
-                             [(last_seq, _), _ @ ..] => { last_seq }
-                             [] => { epoch }
-                            }),
-     at_initial: initial, at_current: hash_map_to_json_text(current_values),
-                        })
-                  }
-                  }
+                    crate::json::Json::String(hash) => {
+                        result.push((key, crate::instructions::HashDelta::Hash(hash)));
+                    }
+                    _ => return None,
                 }
             }
-            }
-          }
-      }
-      _ => { None }
-      }
+            Some(result)
+        }
+        _ => None,
+    }
 }
 
-// Fork seeding (projector.ts projectFork): the fork inherits the
-//   parent's instruction entries and instruction state. The parent
-//   state through the copied history (InstructionState.at) keeps
-//   the fork's prompt identical to the parent's; before the
-//   parent's last compaction (or with unrecorded notice deltas)
-//   that state is gone, so the newest values become a fresh
-//   baseline after the copied seq, superseding copied notices.
-//   No parent state: nothing seeded. 
-pub fn instruction_fork_seed(store: &mut SqliteStore, parent_id: RtTodo, child_id: RtTodo, copied_seq: RtTodo) { // RT-TODO: signature types for instruction_fork_seed
-      let now = now_ms();
-      let entries =
-        format!("INSERT OR IGNORE INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) SELECT {}, key, value, removed, {}, {} FROM instruction_entry WHERE session_id = {};",
-          sql_text(child_id), now, now, sql_text(parent_id));
-      rt_ignore(exec(store, entries));
-      match query_one(store, vec![ "current_values" ],
-          ("FROM instruction_state WHERE session_id = ".to_string() + &sql_text(parent_id))) {
-      Ok(Some([ Some(current) ])) => {
-          let (epoch_start, through_seq, initial_values, current_values) =
-            match if copied_seq < 0 { None
-              } else { instruction_at(store, parent_id, copied_seq) } {
-            Some(at) => {
-                ( at.at_epoch_start,
-                  at.at_through_seq,
-                  at.at_initial,
-                  at.at_current )
-            }
-            None => { (copied_seq + 1, copied_seq + 1, current, current) }
-            };
-          rt_ignore(exec(store,
-               format!("INSERT OR IGNORE INTO instruction_state (session_id, epoch_start, through_seq, initial_values, current_values) VALUES ({}, {}, {}, {}, {});",
-                  sql_text(child_id), epoch_start, through_seq,
-                  sql_text(initial_values), sql_text(current_values))))
-      }
-      _ => { () }
-      }
-}
-
-// Durable seq of one stored message (fork boundary copiedSeq).
-pub fn message_seq(store: &mut SqliteStore, session_id: &str, message_id: &str) { // RT-TODO: signature types for message_seq
-      match query_one(store, vec![ "seq" ],
-          ("FROM session_message WHERE session_id = ".to_string() + &sql_text(session_id)
-          + " AND id = " + &sql_text(message_id))) {
-      Ok(Some([ Some(raw) ])) => { rt_int_of_string_opt(raw) }
-      _ => { None }
-      }
-}
-
-pub fn instruction_epoch_start(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for instruction_epoch_start
-      match query_one(store, vec![ "epoch_start" ],
-          ("FROM instruction_state WHERE session_id = ".to_string() + &sql_text(session_id))) {
-      Ok(Some([ Some(raw) ])) => { rt_int_of_string_opt(raw) }
-      _ => { None }
-      }
-}
-
-// Advance at the session's latest durable event seq (the
-//   compaction.ended projector seq in the original). 
-pub fn instruction_advance_epoch_current(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for instruction_advance_epoch_current
-      let seq =
-        match query_one(store, vec![ "COALESCE(MAX(seq), 0)" ],
-            ("FROM event WHERE aggregate_id = ".to_string() + &sql_text(session_id))) {
-        Ok(Some([ Some(raw) ])) => { rt_option_value(rt_int_of_string_opt(raw), 0) }
-        _ => { 0 }
+pub fn instruction_at(mut store: SqliteStore, mut session_id: String, mut seq: i64) -> Option<InstructionAt> {
+    let row = match query_one(store.clone(),
+        vec!["epoch_start".to_string(), "through_seq".to_string(), "initial_values".to_string(), "current_values".to_string()],
+        format!("FROM instruction_state WHERE session_id = {}", sql_text(session_id.clone()))) {
+        Ok(Some(row)) => row,
+        _ => return None,
+    };
+    if row.len() != 4 {
+        return None;
+    }
+    let (epoch, through, initial, current) = (row[0].clone()?, row[1].clone()?, row[2].clone()?, row[3].clone()?);
+    let epoch = epoch.parse::<i64>().unwrap_or(0);
+    let through = through.parse::<i64>().unwrap_or(0);
+    if seq < epoch {
+        return None;
+    }
+    if seq >= through {
+        return Some(InstructionAt {
+            at_epoch_start: epoch,
+            at_through_seq: through,
+            at_initial: initial,
+            at_current: current,
+        });
+    }
+    let rows = match query(store, vec!["seq".to_string(), "data".to_string()],
+        format!("FROM session_message WHERE session_id = {} AND type = 'system' AND seq >= {} AND seq <= {} AND json_extract(data, '$.metadata.notice') = 'instructions' ORDER BY seq ASC",
+            sql_text(session_id), epoch, seq)) {
+        Ok(rows) => rows,
+        Err(_) => return None,
+    };
+    let mut notices: Vec<(i64, Vec<(String, crate::instructions::HashDelta)>)> = vec![];
+    for row in rows {
+        if row.len() != 2 {
+            return None;
+        }
+        let (notice_seq, data) = (row[0].clone()?, row[1].clone()?);
+        let notice_seq = notice_seq.parse::<i64>().ok()?;
+        let fields = match crate::json::parse(data) {
+            Ok(crate::json::Json::Object(fields)) => fields,
+            _ => return None,
         };
-      instruction_advance_epoch(store, session_id, seq);
-      seq
+        let metadata = match fields.into_iter().find(|(key, _)| *key == "metadata".to_string()) {
+            Some((_, crate::json::Json::Object(metadata))) => metadata,
+            _ => return None,
+        };
+        let delta = match metadata.into_iter().find(|(key, _)| *key == "instructionDelta".to_string()) {
+            Some((_, delta)) => instruction_delta_of_json(delta)?,
+            None => return None,
+        };
+        notices.push((notice_seq, delta));
+    }
+    let initial_values = hash_map_of_json_text(initial.clone())?;
+    let mut current_values = initial_values;
+    for (_, delta) in notices.clone() {
+        current_values = crate::instructions::apply_hash_delta(current_values, &delta);
+    }
+    Some(InstructionAt {
+        at_epoch_start: epoch,
+        at_through_seq: match notices.last() {
+            Some((last_seq, _)) => *last_seq,
+            None => epoch,
+        },
+        at_initial: initial,
+        at_current: hash_map_to_json_text(current_values),
+    })
 }
 
-// Stats SQL aggregation (session stats): compaction usage sums
-//   computed in SQL over the durable event log instead of
-//   scanning every session.usage.recorded row into memory.
-//   Only rows that decode as UsageRecorded count: source literal
-//   compaction, numeric cost and full TokenUsage; token fields
-//   clamp at zero per row like the memory aggregation. 
+/* Fork seeding (projector.ts projectFork): the fork inherits the
+   parent's instruction entries and instruction state. The parent
+   state through the copied history (InstructionState.at) keeps
+   the fork's prompt identical to the parent's; before the
+   parent's last compaction (or with unrecorded notice deltas)
+   that state is gone, so the newest values become a fresh
+   baseline after the copied seq, superseding copied notices.
+   No parent state: nothing seeded. */
+pub fn instruction_fork_seed(mut store: SqliteStore, mut parent_id: String, mut child_id: String, mut copied_seq: i64) {
+    let now = now_ms();
+    let entries = format!(
+        "INSERT OR IGNORE INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) SELECT {}, key, value, removed, {}, {} FROM instruction_entry WHERE session_id = {};",
+        sql_text(child_id.clone()), now, now, sql_text(parent_id.clone()));
+    let _ = exec(store.clone(), entries);
+    let current = match query_one(store.clone(), vec!["current_values".to_string()],
+        format!("FROM instruction_state WHERE session_id = {}", sql_text(parent_id.clone()))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(current)] => current.clone(),
+            _ => return,
+        },
+        _ => return,
+    };
+    let at = if copied_seq < 0 {
+        None
+    } else {
+        instruction_at(store.clone(), parent_id, copied_seq)
+    };
+    let (epoch_start, through_seq, initial_values, current_values) = match at {
+        Some(at) => (at.at_epoch_start, at.at_through_seq, at.at_initial, at.at_current),
+        None => (copied_seq + 1, copied_seq + 1, current.clone(), current),
+    };
+    let _ = exec(store, format!(
+        "INSERT OR IGNORE INTO instruction_state (session_id, epoch_start, through_seq, initial_values, current_values) VALUES ({}, {}, {}, {}, {});",
+        sql_text(child_id), epoch_start, through_seq, sql_text(initial_values), sql_text(current_values)));
+}
+
+/* Durable seq of one stored message (fork boundary copiedSeq). */
+pub fn message_seq(mut store: SqliteStore, mut session_id: String, mut message_id: String) -> Option<i64> {
+    match query_one(store, vec!["seq".to_string()],
+        format!("FROM session_message WHERE session_id = {} AND id = {}", sql_text(session_id), sql_text(message_id))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(raw)] => raw.parse::<i64>().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn instruction_epoch_start(mut store: SqliteStore, mut session_id: String) -> Option<i64> {
+    match query_one(store, vec!["epoch_start".to_string()],
+        format!("FROM instruction_state WHERE session_id = {}", sql_text(session_id))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(raw)] => raw.parse::<i64>().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/* Advance at the session's latest durable event seq (the
+   compaction.ended projector seq in the original). */
+pub fn instruction_advance_epoch_current(mut store: SqliteStore, mut session_id: String) -> i64 {
+    let seq = match query_one(store.clone(), vec!["COALESCE(MAX(seq), 0)".to_string()],
+        format!("FROM event WHERE aggregate_id = {}", sql_text(session_id.clone()))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(raw)] => raw.parse::<i64>().unwrap_or(0),
+            _ => 0,
+        },
+        _ => 0,
+    };
+    instruction_advance_epoch(store, session_id, seq);
+    seq
+}
+
+/* Stats SQL aggregation (session stats): compaction usage sums
+   computed in SQL over the durable event log instead of
+   scanning every session.usage.recorded row into memory.
+   Only rows that decode as UsageRecorded count: source literal
+   compaction, numeric cost and full TokenUsage; token fields
+   clamp at zero per row like the memory aggregation. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CompactionUsage {
     pub usage_input: f64,
     pub usage_output: f64,
@@ -329,85 +215,74 @@ pub struct CompactionUsage {
     pub usage_cost: f64,
 }
 
-pub fn stats_compaction_usage(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo, to_ms: RtTodo) { // RT-TODO: signature types for stats_compaction_usage
-      if session_ids == Vec::new() { None
-      } else {
-        let ids =
-          rt_string_concat(", ", rt_list_map(sql_text, session_ids));
-        let numeric = |path| {
-          "typeof(json_extract(data, '".to_string() + path + "')) IN ('integer', 'real')"
-        };
-        let clamped = |path| {
-          "SUM(MAX(0, json_extract(data, '".to_string() + path + "')))"
-        };
-        let columns = vec![
-            clamped("$.tokens.input"),
-            clamped("$.tokens.output"),
-            clamped("$.tokens.reasoning"),
-            clamped("$.tokens.cache.read"),
-            clamped("$.tokens.cache.write"),
-            "SUM(json_extract(data, '$.cost'))".to_string(),
-          ];
-        match query(store, columns,
-            ("FROM event WHERE type = 'session.usage.recorded'".to_string()
-             + " AND aggregate_id IN (" + &ids + ")"
-             + " AND created >= " + &rt_string_of_int(from_ms)
-             + " AND created < " + &rt_string_of_int(to_ms)
-             + " AND json_extract(data, '$.source') = 'compaction'"
-             + " AND " + &numeric("$.cost")
-             + " AND " + &numeric("$.tokens.input")
-             + " AND " + &numeric("$.tokens.output")
-             + " AND " + &numeric("$.tokens.reasoning")
-             + " AND " + &numeric("$.tokens.cache.read")
-             + " AND " + &numeric("$.tokens.cache.write"))) {
-        Ok([row]) => {
-            let number = |index| {
-              match rt_list_nth_opt(row, index) {
-              Some(Some(raw)) => {
-                  rt_option_value(rt_float_of_string_opt(raw), 0.)
-              }
-              _ => { 0. }
-              }
-            };
-            Some(CompactionUsage {
-     usage_input: number(0), usage_output: number(1), usage_reasoning: number(2), usage_cache_read: number(3), usage_cache_write: number(4), usage_cost: number(5),
-              })
-        }
-        _ => { None }
-        }
-      }
+pub fn stats_compaction_usage(mut store: SqliteStore, mut session_ids: Vec<String>, mut from_ms: i64, mut to_ms: i64) -> Option<CompactionUsage> {
+    if session_ids.is_empty() {
+        return None;
+    }
+    let ids = session_ids.into_iter().map(|id| sql_text(id)).collect::<Vec<_>>().join(", ");
+    let numeric = |path: &str| format!("typeof(json_extract(data, '{}')) IN ('integer', 'real')", path);
+    let clamped = |path: &str| format!("SUM(MAX(0, json_extract(data, '{}')))", path);
+    let columns = vec![
+        clamped("$.tokens.input"),
+        clamped("$.tokens.output"),
+        clamped("$.tokens.reasoning"),
+        clamped("$.tokens.cache.read"),
+        clamped("$.tokens.cache.write"),
+        "SUM(json_extract(data, '$.cost'))".to_string(),
+    ];
+    let rows = query(store, columns, format!(
+        "FROM event WHERE type = 'session.usage.recorded' AND aggregate_id IN ({}) AND created >= {} AND created < {} AND json_extract(data, '$.source') = 'compaction' AND {} AND {} AND {} AND {} AND {} AND {}",
+        ids, from_ms, to_ms,
+        numeric("$.cost"), numeric("$.tokens.input"), numeric("$.tokens.output"),
+        numeric("$.tokens.reasoning"), numeric("$.tokens.cache.read"), numeric("$.tokens.cache.write"))).ok()?;
+    if rows.len() != 1 {
+        return None;
+    }
+    let row = rows.into_iter().next().unwrap();
+    Some(CompactionUsage {
+        usage_input: stats_number(row.clone(), 0),
+        usage_output: stats_number(row.clone(), 1),
+        usage_reasoning: stats_number(row.clone(), 2),
+        usage_cache_read: stats_number(row.clone(), 3),
+        usage_cache_write: stats_number(row.clone(), 4),
+        usage_cost: stats_number(row, 5),
+    })
 }
 
-// asset.ts assetRows checked/unchecked categories:
-//   - a corrupt message shows nothing and counts as checked;
-//   - a draft naming candidate files in a cold environment (a
-//     workspace session, whose sandbox is not answering here) is
-//     unchecked;
-//   - a local file check that fails for a reason other than
-//     missing/not-a-file/refused (too long, unreadable, looping)
-//     is unchecked (findFile Environment.Failed/timeout);
-//   - an assistant message while no home is known is unchecked
-//     (pendingHome: ~/... names produce no candidates yet). 
-// Placement environment: a workspace session's sandbox is cold
-//   here (no environment answering), a local session's is ready. 
-pub fn session_environment_ready(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for session_environment_ready
-      match query_one(store, vec![ "workspace_id" ],
-          ("FROM session_v2 WHERE id = ".to_string() + &sql_text(session_id))) {
-      Ok(Some([ None ])) => { true }
-      Ok(Some([ Some(_) ])) => { false }
-      _ => { true }
-      }
+/* asset.ts assetRows checked/unchecked categories:
+   - a corrupt message shows nothing and counts as checked;
+   - a draft naming candidate files in a cold environment (a
+     workspace session, whose sandbox is not answering here) is
+     unchecked;
+   - a local file check that fails for a reason other than
+     missing/not-a-file/refused (too long, unreadable, looping)
+     is unchecked (findFile Environment.Failed/timeout);
+   - an assistant message while no home is known is unchecked
+     (pendingHome: ~/... names produce no candidates yet). */
+/* Placement environment: a workspace session's sandbox is cold
+   here (no environment answering), a local session's is ready. */
+pub fn session_environment_ready(mut store: SqliteStore, mut session_id: String) -> bool {
+    match query_one(store, vec!["workspace_id".to_string()],
+        format!("FROM session_v2 WHERE id = {}", sql_text(session_id))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [None] => true,
+            [Some(_)] => false,
+            _ => true,
+        },
+        _ => true,
+    }
 }
 
-// Stats main aggregation in SQL (session/stats.ts): sessions /
-//   subagents / prompts / steps / tokens / cost over
-//   session_message joined to session_v2, in one query. Fork rule:
-//   a forked session counts only messages at or after its
-//   creation. Prompts count parent-session user messages only;
-//   steps count every assistant message. Token fields clamp at
-//   zero per row. Returns None unless every requested session is
-//   present in session_v2, so callers fall back to the memory
-//   aggregation for stores the database does not back. 
+/* Stats main aggregation in SQL (session/stats.ts): sessions /
+   subagents / prompts / steps / tokens / cost over
+   session_message joined to session_v2, in one query. Fork rule:
+   a forked session counts only messages at or after its
+   creation. Prompts count parent-session user messages only;
+   steps count every assistant message. Token fields clamp at
+   zero per row. Returns None unless every requested session is
+   present in session_v2, so callers fall back to the memory
+   aggregation for stores the database does not back. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StatsMain {
     pub main_sessions: i64,
     pub main_subagents: i64,
@@ -421,127 +296,122 @@ pub struct StatsMain {
     pub main_cost: f64,
 }
 
-pub fn stats_main_usage(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo, to_ms: RtTodo) { // RT-TODO: signature types for stats_main_usage
-      if session_ids == Vec::new() { None
-      } else {
-        let ids = rt_string_concat(", ", rt_list_map(sql_text, session_ids));
-        let present =
-          match query(store, vec![ "COUNT(DISTINCT id)" ],
-              ("FROM session_v2 WHERE id IN (".to_string() + &ids + ")")) {
-          Ok([[Some(count)]]) => { rt_int_of_string_opt(count) }
-          _ => { None }
-          };
-        match present {
-        Some(count) if count == rt_list_length(session_ids) => {
-            let clamped = |path| {
-              "COALESCE(SUM(CASE WHEN m.type = 'assistant' THEN MAX(0, \
-           COALESCE(json_extract(m.data, '".to_string() + path + "'), 0)) ELSE 0 END), 0)"
-            };
-            let columns = vec![
-                "COUNT(DISTINCT CASE WHEN s.parent_id IS NULL THEN s.id END)".to_string(),
-                "COUNT(DISTINCT CASE WHEN s.parent_id IS NOT NULL THEN s.id END)".to_string(),
-                "COALESCE(SUM(CASE WHEN m.type = 'user' AND s.parent_id IS \
-             NULL THEN 1 ELSE 0 END), 0)".to_string(),
-                "COALESCE(SUM(CASE WHEN m.type = 'assistant' THEN 1 ELSE 0 \
-             END), 0)".to_string(),
-                clamped("$.tokens.input"),
-                clamped("$.tokens.output"),
-                clamped("$.tokens.reasoning"),
-                clamped("$.tokens.cache.read"),
-                clamped("$.tokens.cache.write"),
-                "COALESCE(SUM(CASE WHEN m.type = 'assistant' THEN \
-             COALESCE(json_extract(m.data, '$.cost'), 0) ELSE 0 END), 0)".to_string(),
-              ];
-            match query(store, columns,
-                 ("FROM session_v2 s JOIN session_message m ON \
-               m.session_id = s.id WHERE s.id IN (".to_string() + &ids + ")"
-                  + " AND m.type IN ('user', 'assistant')"
-                  + " AND m.time_created >= " + &rt_string_of_int(from_ms)
-                  + " AND m.time_created < " + &rt_string_of_int(to_ms)
-                  + " AND (s.fork_session_id IS NULL OR m.time_created >= \
-                 s.time_created)")) {
-            Ok([row]) => {
-                let number = |index| {
-                  match rt_list_nth_opt(row, index) {
-                  Some(Some(raw)) => {
-                      rt_option_value(rt_float_of_string_opt(raw), 0.)
-                  }
-                  _ => { 0. }
-                  }
-                };
-                Some(StatsMain {
-     main_sessions: rt_int_of_float(number(0)), main_subagents: rt_int_of_float(number(1)), main_prompts: rt_int_of_float(number(2)), main_steps: rt_int_of_float(number(3)), main_input: number(4), main_output: number(5), main_reasoning: number(6), main_cache_read: number(7), main_cache_write: number(8), main_cost: number(9),
-                })
+pub fn stats_main_usage(mut store: SqliteStore, mut session_ids: Vec<String>, mut from_ms: i64, mut to_ms: i64) -> Option<StatsMain> {
+    if session_ids.is_empty() {
+        return None;
+    }
+    let count = session_ids.len() as i64;
+    let ids = session_ids.into_iter().map(|id| sql_text(id)).collect::<Vec<_>>().join(", ");
+    let present = match query(store.clone(), vec!["COUNT(DISTINCT id)".to_string()],
+        format!("FROM session_v2 WHERE id IN ({})", ids)) {
+        Ok(rows) => match rows.first() {
+            Some(row) => match row.first() {
+                Some(Some(count)) => count.parse::<i64>().ok(),
+                _ => None,
+            },
+            None => None,
+        },
+        Err(_) => None,
+    };
+    if present != Some(count) {
+        return None;
+    }
+    let clamped = |path: &str| format!(
+        "COALESCE(SUM(CASE WHEN m.type = 'assistant' THEN MAX(0, COALESCE(json_extract(m.data, '{}'), 0)) ELSE 0 END), 0)", path);
+    let columns = vec![
+        "COUNT(DISTINCT CASE WHEN s.parent_id IS NULL THEN s.id END)".to_string(),
+        "COUNT(DISTINCT CASE WHEN s.parent_id IS NOT NULL THEN s.id END)".to_string(),
+        "COALESCE(SUM(CASE WHEN m.type = 'user' AND s.parent_id IS NULL THEN 1 ELSE 0 END), 0)".to_string(),
+        "COALESCE(SUM(CASE WHEN m.type = 'assistant' THEN 1 ELSE 0 END), 0)".to_string(),
+        clamped("$.tokens.input"),
+        clamped("$.tokens.output"),
+        clamped("$.tokens.reasoning"),
+        clamped("$.tokens.cache.read"),
+        clamped("$.tokens.cache.write"),
+        "COALESCE(SUM(CASE WHEN m.type = 'assistant' THEN COALESCE(json_extract(m.data, '$.cost'), 0) ELSE 0 END), 0)".to_string(),
+    ];
+    let rows = query(store, columns, format!(
+        "FROM session_v2 s JOIN session_message m ON m.session_id = s.id WHERE s.id IN ({}) AND m.type IN ('user', 'assistant') AND m.time_created >= {} AND m.time_created < {} AND (s.fork_session_id IS NULL OR m.time_created >= s.time_created)",
+        ids, from_ms, to_ms)).ok()?;
+    if rows.len() != 1 {
+        return None;
+    }
+    let row = rows.into_iter().next().unwrap();
+    Some(StatsMain {
+        main_sessions: stats_number(row.clone(), 0) as i64,
+        main_subagents: stats_number(row.clone(), 1) as i64,
+        main_prompts: stats_number(row.clone(), 2) as i64,
+        main_steps: stats_number(row.clone(), 3) as i64,
+        main_input: stats_number(row.clone(), 4),
+        main_output: stats_number(row.clone(), 5),
+        main_reasoning: stats_number(row.clone(), 6),
+        main_cache_read: stats_number(row.clone(), 7),
+        main_cache_write: stats_number(row.clone(), 8),
+        main_cost: stats_number(row, 9),
+    })
+}
+
+/* Stats activity/models/tools in SQL (session/stats.ts): the
+   same joins and fork rule as stats_main_usage. Activity groups
+   assistant steps by local day in [timezone] (SQLite localtime
+   modifiers cannot name a zone, so the caller passes the day
+   expression it validated; UTC is the original default).
+   Models group by provider/id/variant with per-row token clamp.
+   Tools union session_part tool rows with inline content tools,
+   exactly as the original summary/detail queries. Each returns
+   None unless every requested session is in session_v2. */
+pub fn stats_sessions_present(mut store: SqliteStore, mut session_ids: Vec<String>) -> bool {
+    if session_ids.is_empty() {
+        return false;
+    }
+    let count = session_ids.len() as i64;
+    let ids = session_ids.into_iter().map(|id| sql_text(id)).collect::<Vec<_>>().join(", ");
+    match query(store, vec!["COUNT(DISTINCT id)".to_string()],
+        format!("FROM session_v2 WHERE id IN ({})", ids)) {
+        Ok(rows) => match rows.first() {
+            Some(row) => match row.first() {
+                Some(Some(found)) => found.parse::<i64>().ok() == Some(count),
+                _ => false,
+            },
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
+pub fn stats_scope(mut session_ids: Vec<String>, mut from_ms: i64, mut to_ms: i64) -> String {
+    let ids = session_ids.into_iter().map(|id| sql_text(id)).collect::<Vec<_>>().join(", ");
+    format!("s.id IN ({}) AND m.time_created >= {} AND m.time_created < {} AND (s.fork_session_id IS NULL OR m.time_created >= s.time_created)",
+        ids, from_ms, to_ms)
+}
+
+pub fn stats_number(mut row: Vec<Option<String>>, mut index: i64) -> f64 {
+    match row.get(index as usize) {
+        Some(Some(raw)) => raw.parse::<f64>().unwrap_or(0.0),
+        _ => 0.0,
+    }
+}
+
+pub fn stats_activity(mut store: SqliteStore, mut session_ids: Vec<String>, mut from_ms: i64, mut to_ms: i64, mut day_expr: String) -> Option<Vec<(String, i64)>> {
+    if !stats_sessions_present(store.clone(), session_ids.clone()) {
+        return None;
+    }
+    match query(store, vec![day_expr.clone(), "COUNT(*)".to_string()],
+        format!("FROM session_v2 s JOIN session_message m ON m.session_id = s.id WHERE {} AND m.type = 'assistant' GROUP BY {} ORDER BY {} ASC",
+            stats_scope(session_ids, from_ms, to_ms), day_expr, day_expr)) {
+        Ok(rows) => Some(rows.into_iter().filter_map(|row| {
+            if row.len() != 2 {
+                return None;
             }
-            _ => { None }
-            }
-        }
-        _ => { None }
-        }
-      }
+            let day = row[0].clone()?;
+            let steps = row[1].clone()?.parse::<i64>().ok()?;
+            Some((day, steps))
+        }).collect::<Vec<_>>()),
+        Err(_) => None,
+    }
 }
 
-// Stats activity/models/tools in SQL (session/stats.ts): the
-//   same joins and fork rule as stats_main_usage. Activity groups
-//   assistant steps by local day in [timezone] (SQLite localtime
-//   modifiers cannot name a zone, so the caller passes the day
-//   expression it validated; UTC is the original default).
-//   Models group by provider/id/variant with per-row token clamp.
-//   Tools union session_part tool rows with inline content tools,
-//   exactly as the original summary/detail queries. Each returns
-//   None unless every requested session is in session_v2. 
-pub fn stats_sessions_present(store: &mut SqliteStore, session_ids: RtTodo) { // RT-TODO: signature types for stats_sessions_present
-      if session_ids == Vec::new() { false
-      } else {
-        let ids = rt_string_concat(", ", rt_list_map(sql_text, session_ids));
-        match query(store, vec![ "COUNT(DISTINCT id)" ],
-            ("FROM session_v2 WHERE id IN (".to_string() + &ids + ")")) {
-        Ok([[Some(count)]]) => {
-            rt_int_of_string_opt(count) == Some(rt_list_length(session_ids))
-        }
-        _ => { false }
-        }
-      }
-}
-
-pub fn stats_scope(session_ids: RtTodo, from_ms: RtTodo, to_ms: RtTodo) { // RT-TODO: signature types for stats_scope
-      let ids = rt_string_concat(", ", rt_list_map(sql_text, session_ids));
-      "s.id IN (".to_string() + &ids + ")"
-      + " AND m.time_created >= " + &rt_string_of_int(from_ms)
-      + " AND m.time_created < " + &rt_string_of_int(to_ms)
-      + " AND (s.fork_session_id IS NULL OR m.time_created >= s.time_created)"
-}
-
-pub fn stats_number(row: RtTodo, index: i64) { // RT-TODO: signature types for stats_number
-      match rt_list_nth_opt(row, index) {
-      Some(Some(raw)) => { rt_option_value(rt_float_of_string_opt(raw), 0.) }
-      _ => { 0. }
-      }
-}
-
-pub fn stats_activity(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo, to_ms: RtTodo, day_expr: RtTodo) { // RT-TODO: signature types for stats_activity
-      if !(stats_sessions_present(store, session_ids)) { None
-      } else {
-        match query(store, vec![ day_expr, "COUNT(*)" ],
-            ("FROM session_v2 s JOIN session_message m ON m.session_id = s.id \
-          WHERE ".to_string() + &stats_scope(session_ids, from_ms, to_ms)
-             + " AND m.type = 'assistant' GROUP BY " + day_expr
-             + " ORDER BY " + day_expr + " ASC")) {
-        Ok(rows) => {
-            Some(rt_list_filter_map((|__arg| {
-                match __arg {
-                   [ Some(day), Some(steps) ] => {
-                       rt_option_map((|steps| (day, steps)), rt_int_of_string_opt(steps))
-                   }
-                   _ => { None }
-                }
-                 }), rows))
-        }
-        Err(_) => { None }
-        }
-      }
-}
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StatsModel {
     pub model_provider: String,
     pub model_id: String,
@@ -555,47 +425,48 @@ pub struct StatsModel {
     pub model_cost: f64,
 }
 
-pub fn stats_models(store: &mut SqliteStore, session_ids: RtTodo, from_ms: RtTodo, to_ms: RtTodo) { // RT-TODO: signature types for stats_models
-      if !(stats_sessions_present(store, session_ids)) { None
-      } else {
-        let clamped = |path| {
-          "COALESCE(SUM(MAX(0, COALESCE(json_extract(m.data, '".to_string() + path
-          + "'), 0))), 0)"
-        };
-        match query(store, vec![
-              "json_extract(m.data, '$.model.providerID')".to_string(),
-              "json_extract(m.data, '$.model.id')".to_string(),
-              "NULLIF(json_extract(m.data, '$.model.variant'), '')".to_string(),
-              "COUNT(*)".to_string(),
-              clamped("$.tokens.input"),
-              clamped("$.tokens.output"),
-              clamped("$.tokens.reasoning"),
-              clamped("$.tokens.cache.read"),
-              clamped("$.tokens.cache.write"),
-              "COALESCE(SUM(COALESCE(json_extract(m.data, '$.cost'), 0)), 0)".to_string(),
-            ], ("FROM session_v2 s JOIN session_message m ON m.session_id = s.id \
-          WHERE ".to_string() + &stats_scope(session_ids, from_ms, to_ms)
-             + " AND m.type = 'assistant'"
-             + " AND COALESCE(json_extract(m.data, '$.model.providerID'), '') <> ''"
-             + " AND COALESCE(json_extract(m.data, '$.model.id'), '') <> ''"
-             + " GROUP BY json_extract(m.data, '$.model.providerID'),             json_extract(m.data, '$.model.id'),             NULLIF(json_extract(m.data, '$.model.variant'), '')")) {
-        Ok(rows) => {
-            Some(rt_list_filter_map((|__arg| {
-                match __arg {
-                   row @ [ Some(provider), Some(id), variant, _, _, _, _, _, _, _ ] => {
-                       Some(StatsModel {
-     model_provider: provider, model_id: id, model_variant: variant, model_steps: rt_int_of_float(stats_number(row, 3)), model_input: stats_number(row, 4), model_output: stats_number(row, 5), model_reasoning: stats_number(row, 6), model_cache_read: stats_number(row, 7), model_cache_write: stats_number(row, 8), model_cost: stats_number(row, 9),
-                       })
-                   }
-                   _ => { None }
-                }
-                 }), rows))
-        }
-        Err(_) => { None }
-        }
-      }
+pub fn stats_models(mut store: SqliteStore, mut session_ids: Vec<String>, mut from_ms: i64, mut to_ms: i64) -> Option<Vec<StatsModel>> {
+    if !stats_sessions_present(store.clone(), session_ids.clone()) {
+        return None;
+    }
+    let clamped = |path: &str| format!(
+        "COALESCE(SUM(MAX(0, COALESCE(json_extract(m.data, '{}'), 0))), 0)", path);
+    match query(store, vec![
+            "json_extract(m.data, '$.model.providerID')".to_string(),
+            "json_extract(m.data, '$.model.id')".to_string(),
+            "NULLIF(json_extract(m.data, '$.model.variant'), '')".to_string(),
+            "COUNT(*)".to_string(),
+            clamped("$.tokens.input"),
+            clamped("$.tokens.output"),
+            clamped("$.tokens.reasoning"),
+            clamped("$.tokens.cache.read"),
+            clamped("$.tokens.cache.write"),
+            "COALESCE(SUM(COALESCE(json_extract(m.data, '$.cost'), 0)), 0)".to_string(),
+        ],
+        format!("FROM session_v2 s JOIN session_message m ON m.session_id = s.id WHERE {} AND m.type = 'assistant' AND COALESCE(json_extract(m.data, '$.model.providerID'), '') <> '' AND COALESCE(json_extract(m.data, '$.model.id'), '') <> '' GROUP BY json_extract(m.data, '$.model.providerID'), json_extract(m.data, '$.model.id'), NULLIF(json_extract(m.data, '$.model.variant'), '')",
+            stats_scope(session_ids, from_ms, to_ms))) {
+        Ok(rows) => Some(rows.into_iter().filter_map(|row| {
+            if row.len() != 10 {
+                return None;
+            }
+            Some(StatsModel {
+                model_provider: row[0].clone()?,
+                model_id: row[1].clone()?,
+                model_variant: row[2].clone(),
+                model_steps: stats_number(row.clone(), 3) as i64,
+                model_input: stats_number(row.clone(), 4),
+                model_output: stats_number(row.clone(), 5),
+                model_reasoning: stats_number(row.clone(), 6),
+                model_cache_read: stats_number(row.clone(), 7),
+                model_cache_write: stats_number(row.clone(), 8),
+                model_cost: stats_number(row, 9),
+            })
+        }).collect::<Vec<_>>()),
+        Err(_) => None,
+    }
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StatsTool {
     pub tool_name: Option<String>,
     pub tool_calls: i64,
@@ -603,4 +474,46 @@ pub struct StatsTool {
     pub tool_failed: i64,
     pub tool_unfinished: i64,
     pub tool_durations: Vec<f64>,
+}
+
+/* Detail rows grouped by name in SQL; durations come back as a
+   comma list per name for the median (original collects every
+   duration in memory too). Summary mode only needs the totals,
+   which the caller sums from these groups. */
+pub fn stats_tools(mut store: SqliteStore, mut session_ids: Vec<String>, mut from_ms: i64, mut to_ms: i64) -> Option<Vec<StatsTool>> {
+    if !stats_sessions_present(store.clone(), session_ids.clone()) {
+        return None;
+    }
+    let scope = stats_scope(session_ids, from_ms, to_ms);
+    let calls = format!(
+        "SELECT json_extract(p.data, '$.name') AS name, json_extract(p.data, '$.state.status') AS status, CASE WHEN json_extract(p.data, '$.time.completed') IS NULL THEN NULL ELSE json_extract(p.data, '$.time.completed') - coalesce(json_extract(p.data, '$.time.ran'), json_extract(p.data, '$.time.created')) END AS duration FROM session_part p JOIN session_message m ON m.id = p.message_id JOIN session_v2 s ON s.id = m.session_id WHERE {} AND m.type = 'assistant' AND p.type = 'tool' UNION ALL SELECT json_extract(c.value, '$.name'), json_extract(c.value, '$.state.status'), CASE WHEN json_extract(c.value, '$.time.completed') IS NULL THEN NULL ELSE json_extract(c.value, '$.time.completed') - coalesce(json_extract(c.value, '$.time.ran'), json_extract(c.value, '$.time.created')) END FROM session_message m JOIN session_v2 s ON s.id = m.session_id, json_each(m.data, '$.content') AS c WHERE {} AND m.type = 'assistant' AND json_array_length(m.data, '$.content') > 0 AND json_extract(c.value, '$.type') = 'tool'",
+        scope, scope);
+    match query(store, vec![
+            "name".to_string(),
+            "COUNT(*)".to_string(),
+            "COUNT(*) FILTER (WHERE status = 'completed')".to_string(),
+            "COUNT(*) FILTER (WHERE status = 'error')".to_string(),
+            "COUNT(*) FILTER (WHERE status IS NULL OR status NOT IN ('completed', 'error'))".to_string(),
+            "group_concat(duration)".to_string(),
+        ],
+        format!("FROM ({}) GROUP BY name", calls)) {
+        Ok(rows) => Some(rows.into_iter().map(|row| {
+            let durations: Vec<f64> = match row.get(5) {
+                Some(Some(raw)) => raw.split(',').filter_map(|value| value.parse::<f64>().ok()).collect::<Vec<_>>(),
+                _ => vec![],
+            };
+            StatsTool {
+                tool_name: match row.first() {
+                    Some(Some(name)) if *name != "".to_string() => Some(name.clone()),
+                    _ => None,
+                },
+                tool_calls: stats_number(row.clone(), 1) as i64,
+                tool_succeeded: stats_number(row.clone(), 2) as i64,
+                tool_failed: stats_number(row.clone(), 3) as i64,
+                tool_unfinished: stats_number(row, 4) as i64,
+                tool_durations: durations,
+            }
+        }).collect::<Vec<_>>()),
+        Err(_) => None,
+    }
 }

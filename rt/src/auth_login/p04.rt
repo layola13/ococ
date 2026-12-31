@@ -1,278 +1,363 @@
-// Ported from lib/auth_login.ml (ococ 0.1.249), part 4 of 4.
+// Ported from lib/auth_login.ml (ococ 0.1.249).
+// Part p04: command login, logout/switch, export/import.
 
-pub fn command_login<Arg0, Arg1, Arg2>(client: Arg0, integration: Arg1, method_id: Arg2){
-  client.emit((Spinner_start("Starting authentication command...")));
-  match client.command_connect(integration.id, method_id) {
-    error @ Error(_) => {
-      client.emit((Spinner_stop("Authentication failed", 1)));
-      error
-  } Ok(started) => {
-      fn finish<Arg0>(result: Arg0){
-        client.command_cancel(integration.id,
-                      started.command_attempt_id);
-        result
-      }
-      client.emit((Spinner_stop("Authentication command started", 0)));
-      client.emit((Log_step("Waiting for authentication command...")));
-      let printed = Box::new(0);
-      fn update<Arg0>(message: Arg0){
-        let end_index =
-          match string::rindex_opt(message, '\n') {
-            Some(index) => { index + 1
-          } None => { 0
-        } };
-        if end_index > *printed { (
-// auth.rs completed_lines: the slice is trimmed with
-// Rust str::trim (Unicode White_Space -- NBSP, U+2003,
-// U+0085 and VT go, U+FEFF stays), and a printed offset
-// a replaced status text put inside a character reads
-// as no output (message.get(..) is None), while the
-// offset still advances past the completed lines
-          let output =
-            if *printed > 0
-              && char::code(message[*printed]) & 0xC0 == 0x80
-            { "" }
-            else {
-              crate::fuzzy::trim_rust(
-                string::sub(message, *printed, end_index - *printed))
-            };
-          *printed = end_index;
-          if output != "" { client.emit(Log_message(output)); }
+use super::*;
+
+pub fn command_login(
+    client: Client,
+    integration: Integration,
+    method_id: String,
+) -> Result<(), String> {
+    (client.emit)(Event::Spinner_start(
+        "Starting authentication command...".to_string(),
+    ));
+    let started = match ((client.command_connect)(integration.id.clone()))(method_id) {
+        Err(error) => {
+            (client.emit)(Event::Spinner_stop("Authentication failed".to_string(), 1));
+            return Err(error);
         }
-      }
-      fn wait() {
-        let status =
-          client.command_status(integration.id,
-                        started.command_attempt_id)
-        ?;
-        match status {
-          Command_pending(message) => {
-            (match message { Some(message) => { update(message) } None => { () } });
-            client.sleep_ms(500);
-            wait()
-        } status => { Ok(status)
-      } } }
-      let result = {
-        let status = wait()?;
-        match status {
-          Command_complete => {
-            client.emit(
-              (Log_success((printf::sprintf("Connected to %s", integration.name)))));
-            Ok(())
-        } Command_failed(message) => { Error(message)
-        } Command_expired | Command_pending(_) => {
-            Error("Authentication expired")
-        } }
-      };
-      finish(result) } }
+        Ok(started) => started,
+    };
+    let finish = |result: Result<(), String>| {
+        ((client.command_cancel)(integration.id.clone()))(started.command_attempt_id.clone());
+        result
+    };
+    (client.emit)(Event::Spinner_stop(
+        "Authentication command started".to_string(),
+        0,
+    ));
+    (client.emit)(Event::Log_step(
+        "Waiting for authentication command...".to_string(),
+    ));
+    let mut printed = 0usize;
+    let result = (|| -> Result<(), String> {
+        loop {
+            let status = ((client.command_status)(integration.id.clone()))(
+                started.command_attempt_id.clone(),
+            )?;
+            match status {
+                CommandStatus::Command_pending(message) => {
+                    if let Some(message) = message {
+                        let end_index = match message.rfind('\n') {
+                            Some(index) => index + 1,
+                            None => 0,
+                        };
+                        if end_index > printed {
+                            // auth.rs completed_lines: the slice is trimmed with
+                            // Rust str::trim (Unicode White_Space -- NBSP, U+2003,
+                            // U+0085 and VT go, U+FEFF stays), and a printed offset
+                            // a replaced status text put inside a character reads
+                            // as no output (message.get(..) is None), while the
+                            // offset still advances past the completed lines
+                            let output = if printed > 0
+                                && printed < message.len()
+                                && message.as_bytes()[printed] & 0xC0 == 0x80
+                            {
+                                "".to_string()
+                            } else {
+                                crate::fuzzy::trim_rust(
+                                    message[printed..end_index].to_string(),
+                                )
+                            };
+                            printed = end_index;
+                            if output != "" {
+                                (client.emit)(Event::Log_message(output));
+                            }
+                        }
+                    }
+                    (client.sleep_ms)(500);
+                }
+                CommandStatus::Command_complete => {
+                    (client.emit)(Event::Log_success(format!(
+                        "Connected to {}",
+                        integration.name
+                    )));
+                    return Ok(());
+                }
+                CommandStatus::Command_failed(message) => return Err(message),
+                CommandStatus::Command_expired => {
+                    return Err("Authentication expired".to_string())
+                }
+            }
+        }
+    })();
+    finish(result)
 }
 
-pub fn login<Arg0, Arg1>(client: Arg0, input: Arg1){
-  let () =
-    match input.target {
-      Some(_) => { Ok(())
-    } None => {
-        require_interactive(input,
-          "Pass an integration ID or name when running without an \
-           interactive terminal")
-
-  } }?;
-  client.emit((Intro("Connect an integration")));
-  let integration = find_integration(client, input)?;
-  let methods = connect_methods(integration);
-  if methods == vec![] {
-    Error(
-      (printf::sprintf("%s has no interactive login methods", integration.name)))
-  } else {
-    let method_ = choose_method(client, input, methods)?;
-    let form =
-      match method_ { Command_method { .. } => { None } _ => { method_form(method_)
-    } };
-    let answer =
-      answer_form(client.prompt_field, form, input.answers)
-    ?;
-    let () =
-      match method_ {
-        Key_method { label, .. } => {
-          key_login(client, input, integration, label, answer)
-      } Command_method { id, .. } => { command_login(client, integration, id)
-      } External_method { id, .. } => { external_login(client, integration, id, answer)
-      } OAuth_method { id, .. } => {
-          oauth_login(client, input, integration, id, answer)
-      } Env_method { .. } => {
-          Error(
-            (printf::sprintf("%s has no interactive login methods",
-               integration.name)))
-    } }?;
-    client.emit((Outro("Done")));
-    Ok(()) }
+pub fn login(client: Client, input: LoginInput) -> Result<(), String> {
+    if input.target.is_none() {
+        require_interactive(
+            input.clone(),
+            "Pass an integration ID or name when running without an interactive terminal"
+                .to_string(),
+        )?;
+    }
+    (client.emit)(Event::Intro("Connect an integration".to_string()));
+    let integration = find_integration(client.clone(), input.clone())?;
+    let methods = connect_methods(integration.clone());
+    if methods.is_empty() {
+        return Err(format!(
+            "{} has no interactive login methods",
+            integration.name
+        ));
+    }
+    let method = choose_method(client.clone(), input.clone(), methods)?;
+    let form = match &method {
+        Method::Command_method { .. } => None,
+        _ => method_form(method.clone()),
+    };
+    let answer = answer_form(client.prompt_field.clone(), form, input.answers.clone())?;
+    match method {
+        Method::Key_method { label, .. } => {
+            key_login(client.clone(), input, integration, label, answer)?;
+        }
+        Method::Command_method { id, .. } => {
+            command_login(client.clone(), integration, id)?;
+        }
+        Method::External_method { id, .. } => {
+            external_login(client.clone(), integration, id, answer)?;
+        }
+        Method::OAuth_method { id, .. } => {
+            oauth_login(client.clone(), input, integration, id, answer)?;
+        }
+        Method::Env_method { .. } => {
+            return Err(format!(
+                "{} has no interactive login methods",
+                integration.name
+            ))
+        }
+    }
+    (client.emit)(Event::Outro("Done".to_string()));
+    Ok(())
 }
 
 // --- Logout / switch (account.ts + logout.ts + switch.ts) ---
-pub fn credential_connections<Arg0>(integration: Arg0){
-  list::filter_map(
-  (|__arg| match __arg {
-      crate::auth_models::Credential_connection { id, label, .. } => { Some((id, label))
-    } crate::auth_models::Env_connection { .. } => { None } }),
-  integration.connections)
+
+pub fn credential_connections(integration: Integration) -> Vec<(String, String)> {
+    integration
+        .connections
+        .into_iter()
+        .filter_map(|connection| match connection {
+            crate::auth_models::Connection::Credential_connection { id, label, .. } => {
+                Some((id, label))
+            }
+            crate::auth_models::Connection::Env_connection { .. } => None,
+        })
+        .collect()
 }
 
-pub fn env_connection_names<Arg0>(integration: Arg0){
-  list::filter_map(
-  (|__arg| match __arg {
-      crate::auth_models::Env_connection { name, .. } => { Some(name)
-    } crate::auth_models::Credential_connection { .. } => { None } }),
-  integration.connections)
+pub fn env_connection_names(integration: Integration) -> Vec<String> {
+    integration
+        .connections
+        .into_iter()
+        .filter_map(|connection| match connection {
+            crate::auth_models::Connection::Env_connection { name, .. } => Some(name),
+            crate::auth_models::Connection::Credential_connection { .. } => None,
+        })
+        .collect()
 }
 
-pub fn choose_account_integration<Arg0, Arg1>(integrations: Arg0, target: Arg1){
-  match target {
-  Some(target) => { resolve_integration(integrations, target)
-  } None => {
-    let configured =
-      list::filter(
-        (|integration| credential_connections(integration) != vec![]),
-        integrations)
-    ;
-    if configured == vec![] { Error("No stored credentials found")
-    } else {
-// The picker itself is CLI wiring; callers pass the picked id
-// back as [target].
-      Error("Select integration") } } }
-}
-
-pub fn choose_credential<Arg0, Arg1, Arg2>(integration: Arg0, action: Arg1, target: Arg2){
-  let credentials = credential_connections(integration);
-  if credentials == vec![] {
-    let environment = env_connection_names(integration);
-    if environment != vec![] && action == "log out" {
-      Error(
-        (printf::sprintf(
-           "%s is authenticated through %s; unset the environment variable \
-            to disconnect",
-
-           integration.name, (string::concat(", ", environment)))))
-    } else {
-      Error((printf::sprintf("No stored credentials for %s", integration.name)))
-    }
-  } else {
+pub fn choose_account_integration(
+    integrations: Vec<Integration>,
+    target: Option<String>,
+) -> Result<Integration, String> {
     match target {
-      Some(target) => { (
-        match list::find_opt((|(id, _)| id == target), credentials) {
-          Some((id, _)) => { Ok(id)
-        } None => { (
-            let matches =
-              list::filter(
-                (|(_, label)|
-// auth.rs choose_credential: label.to_lowercase()
-// is Rust Unicode lowercase, not ASCII
-                  crate::fuzzy::lowercase_string(label)
-                  == crate::fuzzy::lowercase_string(target)),
-                credentials)
-            ;
-            match matches {
-              [(id, _)] => { Ok(id)
-            } [] => {
-                Error(
-                  (printf::sprintf("Credential not found for %s: %s",
-                     integration.name, target)))
-            } _ => {
-                Error(
-                  (printf::sprintf(
-                     "Credential label \"%s\" is ambiguous. Use an ID: %s",
-                     target,
-                     (string::concat(", ", (list::map(fst, matches))))))) } }) } })
-    } None => { Error((printf::sprintf("Select %s account to %s", integration.name, action))) } } }
+        Some(target) => resolve_integration(integrations, target),
+        None => {
+            let configured: Vec<Integration> = integrations
+                .into_iter()
+                .filter(|integration| {
+                    !credential_connections(integration.clone()).is_empty()
+                })
+                .collect();
+            if configured.is_empty() {
+                Err("No stored credentials found".to_string())
+            } else {
+                // The picker itself is CLI wiring; callers pass the picked id
+                // back as [target].
+                Err("Select integration".to_string())
+            }
+        }
+    }
 }
 
+pub fn choose_credential(
+    integration: Integration,
+    action: String,
+    target: Option<String>,
+) -> Result<String, String> {
+    let credentials = credential_connections(integration.clone());
+    if credentials.is_empty() {
+        let environment = env_connection_names(integration.clone());
+        if !environment.is_empty() && action == "log out" {
+            Err(format!(
+                "{} is authenticated through {}; unset the environment variable to disconnect",
+                integration.name,
+                environment.join(", ")
+            ))
+        } else {
+            Err(format!("No stored credentials for {}", integration.name))
+        }
+    } else {
+        match target {
+            Some(target) => {
+                if let Some((id, _)) = credentials.iter().find(|(id, _)| *id == target) {
+                    return Ok(id.clone());
+                }
+                let matches: Vec<(String, String)> = credentials
+                    .into_iter()
+                    .filter(|(_, label)| {
+                        // auth.rs choose_credential: label.to_lowercase()
+                        // is Rust Unicode lowercase, not ASCII
+                        crate::fuzzy::lowercase_string(label.clone())
+                            == crate::fuzzy::lowercase_string(target.clone())
+                    })
+                    .collect();
+                match matches.len() {
+                    1 => Ok(matches.into_iter().next().unwrap().0),
+                    0 => Err(format!(
+                        "Credential not found for {}: {}",
+                        integration.name, target
+                    )),
+                    _ => Err(format!(
+                        "Credential label \"{}\" is ambiguous. Use an ID: {}",
+                        target,
+                        matches
+                            .iter()
+                            .map(|(id, _)| id.clone())
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )),
+                }
+            }
+            None => Err(format!(
+                "Select {} account to {}",
+                integration.name, action
+            )),
+        }
+    }
+}
+
+#[derive(Clone, Drop)]
 pub struct AccountInput {
-  pub account_target: Option<String>,
-  pub credential_target: Option<String>,
-  pub account_interactive: bool,
+    pub account_target: Option<String>,
+    pub credential_target: Option<String>,
+    pub account_interactive: bool,
 }
 
-pub fn account_flow<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7>(intro: Arg0, action: Arg1, progress: Arg2, success: Arg3, failure: Arg4, perform: Arg5, client: Arg6, input: Arg7){
-  fn require<Arg0>(message: Arg0){
-    if input.account_interactive { Ok(()) } else { Error(message)
-  } }
-  let () =
-    match input.account_target {
-      Some(_) => { Ok(())
-    } None => {
-        require(
-          "Pass an integration ID or name when running without an \
-           interactive terminal")
-
-  } }?;
-  let () =
-    match input.credential_target {
-      Some(_) => { Ok(())
-    } None => {
-        require(
-          "Pass a credential ID or label when running without an \
-           interactive terminal")
-
-  } }?;
-  client.emit((Intro(intro)));
-  let integrations = client.load_integrations(())?;
-  let integration =
-    choose_account_integration((sort_integrations(integrations)),
-      input.account_target)
-  ?;
-  let credential_id =
-    choose_credential(integration, action, input.credential_target)
-  ?;
-  let () =
-    with_spinner(client, progress,
-      (printf::sprintf("%s %s", success, integration.name)),
-      failure,
-      (|| perform(credential_id)))
-  ?;
-  client.emit((Outro("Done")));
-  Ok(())
+pub fn account_flow(
+    intro: String,
+    action: String,
+    progress: String,
+    success: String,
+    failure: String,
+    perform: std::sync::Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>,
+    client: Client,
+    input: AccountInput,
+) -> Result<(), String> {
+    let require = |message: &str| -> Result<(), String> {
+        if input.account_interactive {
+            Ok(())
+        } else {
+            Err(message.to_string())
+        }
+    };
+    if input.account_target.is_none() {
+        require("Pass an integration ID or name when running without an interactive terminal")?;
+    }
+    if input.credential_target.is_none() {
+        require("Pass a credential ID or label when running without an interactive terminal")?;
+    }
+    (client.emit)(Event::Intro(intro));
+    let integrations = (client.load_integrations)(())?;
+    let integration =
+        choose_account_integration(sort_integrations(integrations), input.account_target)?;
+    let credential_id = choose_credential(integration.clone(), action, input.credential_target)?;
+    with_spinner(
+        client.clone(),
+        progress,
+        format!("{} {}", success, integration.name),
+        failure,
+        std::sync::Arc::new(move |()| perform(credential_id.clone())),
+    )?;
+    (client.emit)(Event::Outro("Done".to_string()));
+    Ok(())
 }
 
-pub fn logout<Arg0, Arg1, Arg2>(remove: Arg0, client: Arg1, input: Arg2){
-  account_flow("Log out of an account", "log out",
-   "Removing credential...", "Removed account from",
-  "Failed to remove credential", remove, client, input)
+pub fn logout(
+    remove: std::sync::Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>,
+    client: Client,
+    input: AccountInput,
+) -> Result<(), String> {
+    account_flow(
+        "Log out of an account".to_string(),
+        "log out".to_string(),
+        "Removing credential...".to_string(),
+        "Removed account from".to_string(),
+        "Failed to remove credential".to_string(),
+        remove,
+        client,
+        input,
+    )
 }
 
-pub fn switch<Arg0, Arg1, Arg2>(activate: Arg0, client: Arg1, input: Arg2){
-  account_flow("Switch account", "switch to",
-   "Switching account...", "Switched account for",
-  "Failed to switch account", activate, client, input)
+pub fn switch(
+    activate: std::sync::Arc<dyn Fn(String) -> Result<(), String> + Send + Sync + Drop>,
+    client: Client,
+    input: AccountInput,
+) -> Result<(), String> {
+    account_flow(
+        "Switch account".to_string(),
+        "switch to".to_string(),
+        "Switching account...".to_string(),
+        "Switched account for".to_string(),
+        "Failed to switch account".to_string(),
+        activate,
+        client,
+        input,
+    )
 }
 
 // --- Export / import (export.ts + import.ts) ---
-pub const export_warning: &str = "Warning: the output contains secrets; redirect it to a file or pipe it \
-   to auth import";
+
+pub const export_warning: &str =
+    "Warning: the output contains secrets; redirect it to a file or pipe it to auth import";
 
 // Returns (stderr warning option, stdout text).
-pub fn export_output<Arg0, Arg1, Arg2, Arg3>(tty: Arg0, integrations: Arg1, target: Arg2, entries: Arg3){
-  let integration_id =
-    match target {
-      None => { Ok(None)
-    } Some(target) => {
-        let integration = resolve_integration(integrations, target)?;
-        Ok((Some(integration.id)))
-  } }?;
-  let credentials =
-    list::filter(
-      (|entry: crate::credential::Entry|
-        match integration_id {
-          None => { true
-        } Some(id) => { entry.integration_id == id } }),
-      entries)
-  ;
-  Ok(
-    ((if tty { Some(export_warning) } else { None }),
-      crate::json::to_string_pretty(
-        (crate::json::Array((list::map(crate::credential::entry_to_json, credentials)))))
-      + "\n"))
+pub fn export_output(
+    tty: bool,
+    integrations: Vec<Integration>,
+    target: Option<String>,
+    entries: Vec<crate::credential::Entry>,
+) -> Result<(Option<String>, String), String> {
+    let integration_id = match target {
+        None => None,
+        Some(target) => Some(resolve_integration(integrations, target)?.id),
+    };
+    let credentials: Vec<crate::credential::Entry> = entries
+        .into_iter()
+        .filter(|entry| match &integration_id {
+            None => true,
+            Some(id) => entry.integration_id == *id,
+        })
+        .collect();
+    Ok((
+        if tty {
+            Some(export_warning.to_string())
+        } else {
+            None
+        },
+        crate::json::to_string_pretty(crate::json::Json::Array(
+            credentials
+                .into_iter()
+                .map(crate::credential::entry_to_json)
+                .collect(),
+        )) + "\n",
+    ))
 }
 
-pub const import_no_input_error: &str = "Pipe auth export output into stdin or pass a file to import";
+pub const import_no_input_error: &str =
+    "Pipe auth export output into stdin or pass a file to import";
 
 // cli commands/auth.rs legacy::decode (the Effect Schema messages
 // of credential-legacy.ts Entry/Value, form.ts Answer): an export
@@ -282,223 +367,305 @@ pub const import_no_input_error: &str = "Pipe auth export output into stdin or p
 // bool or string-array values only) merging over its metadata;
 // metadata itself is checked last, after the value's own fields,
 // and an unknown or missing value type reads as the union.
-pub fn legacy_import_entries<Arg0>(items: Arg0){
-  fn fail<Arg0, Arg1>(message: Arg0, at: Arg1){ Error((message + "\n  at " + at)) }
-  fn field_at<Arg0, Arg1>(at: Arg0, key: Arg1){ at + "[\"" + key + "\"]" }
-  fn object_fields<Arg0, Arg1>(value: Arg0, at: Arg1){
-    match value {
-      crate::json::Object(fields) => { Ok(fields)
-    } _ => { fail("Expected object", at)
-  } } }
-  fn field<Arg0, Arg1, Arg2>(fields: Arg0, key: Arg1, at: Arg2){
-    match crate::json::find(key, (crate::json::Object(fields))) {
-      Some(value) => { Ok(value)
-    } None => { fail("Missing key", (field_at(at, key)))
-  } } }
-  fn string_field<Arg0, Arg1, Arg2, Arg3>(fields: Arg0, key: Arg1, at: Arg2, name: Arg3){
-    let value = field(fields, key, at)?;
-    match value {
-      crate::json::String(text) => { Ok(text)
-    } _ => { fail(("Expected " + name), (field_at(at, key)))
-  } } }
-  fn answer<Arg0, Arg1>(value: Arg0, at: Arg1){
-    let fields = object_fields(value, at)?;
-    fn check<Arg0>(__arg: Arg0){
-      match __arg {
-        [] => { Ok(fields) }
-        _ => {
-          let (key, item) = list::hd(__arg);
-          let rest = list::tl(__arg);
-          match item {
-            crate::json::String(_) | crate::json::Number(_) | crate::json::Bool(_) => { check(rest) }
-            crate::json::Array(values) => {
-              fn strings<Arg0, Arg1>(index: Arg0, __arg: Arg1){
-                match __arg {
-                  [] => { check(rest) }
-                  _ => {
-                    match list::hd(__arg) {
-                      crate::json::String(_) => {
-                        strings(index + 1, list::tl(__arg))
-                      }
-                      _ => {
-                        fail("Expected string",
-                          field_at(at, key) + "[" + string_of_int(index) + "]")
-                      }
-                    }
-                  }
-                }
-              }
-              strings(0, values)
-            }
-            _ => { fail("Expected Form.Value", field_at(at, key)) }
-          }
-        }
-      }
+pub fn legacy_import_entries(
+    items: Vec<crate::json::Json>,
+) -> Result<Vec<crate::credential::Entry>, String> {
+    let mut out: Vec<crate::credential::Entry> = vec![];
+    for (index, item) in items.into_iter().enumerate() {
+        out.push(legacy_entry(index as i64, item)?);
     }
-    check(fields)
-  }
-  fn metadata<Arg0, Arg1, Arg2>(fields: Arg0, at: Arg1, configuration: Arg2){
-    let base =
-      match crate::json::find("metadata", (crate::json::Object(fields))) {
-        None => { Ok(None)
-      } Some((crate::json::Object(metadata))) => { Ok((Some(metadata)))
-      } Some(_) => { fail("Expected object", (field_at(at, "metadata")))
-    } }?;
-    match configuration {
-      None => { Ok(base)
-    } Some(configuration) => {
-// {...metadata, ...configuration}: a configuration value
-// wins, keeping the metadata key's position
-        let base = option::value(base, vec![]);
-        let merged =
-          list::map(
-            (|(key, value)|
-              (key,
-                option::value((list::assoc_opt(key, configuration)),
-                           value))),
-            base)
-          + list::filter(
-              (|(key, _)| !( (list::mem_assoc(key, base)))),
-              configuration)
-        ;
-        Ok(Some(merged))
-      }
-    }
-  }
-  fn credential<Arg0, Arg1>(value: Arg0, at: Arg1){
-    let union =
-      fail(
-        "Expected { readonly \"type\": \"oauth\", ... } | { readonly \
-         \"type\": \"key\", ... } | { readonly \"type\": \"external\", \
-         ... }",
+    Ok(out)
+}
 
-        at)
-    ;
+pub fn legacy_fail(message: String, at: String) -> String {
+    format!("{}\n  at {}", message, at)
+}
+
+pub fn legacy_field_at(at: &String, key: &str) -> String {
+    format!("{}[\"{}\"]", at, key)
+}
+
+pub fn legacy_object_fields(
+    value: crate::json::Json,
+    at: String,
+) -> Result<Vec<(String, crate::json::Json)>, String> {
     match value {
-      crate::json::Object(fields) => { (
-        match crate::json::find("type", (crate::json::Object(fields))) {
-          Some((crate::json::String("oauth"))) => {
-            let method_id =
-              string_field(fields, "methodID", at, "Integration.MethodID")
-            ?;
-            let refresh = string_field(fields, "refresh", at, "string")?;
-            let access = string_field(fields, "access", at, "string")?;
-            let expires_value = field(fields, "expires", at)?;
-            let expires =
-              match expires_value {
-                crate::json::Number(_) => { (
-                  match crate::json::as_float(expires_value) {
-                    Some(number) => {
-                      if float::is_integer(number) && number >= 0. {
-                        Ok(if number >= 4611686018427387904. { max_int }
-                           else { int_of_float(number) })
-                      } else {
-                        fail("Expected an integer", field_at(at, "expires"))
-                      }
-                    }
-                    None => { fail("Expected an integer", field_at(at, "expires")) }
-                  }
-              } _ => { fail("Expected number", (field_at(at, "expires")))
-            } }?;
-            let metadata = metadata(fields, at, None)?;
-            Ok(
-              (crate::credential::OAuth { method_id: method_id, refresh: refresh, access: access, expires: expires, metadata: metadata }))
-        } Some((crate::json::String("key"))) => {
-            let key = string_field(fields, "key", at, "string")?;
-            let configuration =
-              match crate::json::find("configuration", (crate::json::Object(fields))) {
-                None => { Ok(None)
-              } Some(configuration) => {
-                  let configuration =
-                    answer(configuration, (field_at(at, "configuration")))
-                  ?;
-                  Ok((Some(configuration)))
-            } }?;
-            let metadata = metadata(fields, at, configuration)?;
-            Ok((crate::credential::Key { key: key, metadata: metadata }))
-        } Some((crate::json::String("external"))) => {
-            let method_id =
-              string_field(fields, "methodID", at, "Integration.MethodID")
-            ?;
-            let metadata = metadata(fields, at, None)?;
-            Ok((crate::credential::External { method_id: method_id, metadata: metadata }))
-        } _ => { union } })
-    } _ => { union
-  } } }
-  fn entry<Arg0, Arg1>(index: Arg0, item: Arg1){
-    let at = "[" + string_of_int(index) + "]";
-    let fields = object_fields(item, at)?;
-    let id = string_field(fields, "id", at, "Credential.ID")?;
-    let integration_id =
-      string_field(fields, "integrationID", at, "Integration.ID")
-    ?;
-    let label = string_field(fields, "label", at, "string")?;
-    let active_value = field(fields, "active", at)?;
-    let active =
-      match active_value {
-        crate::json::Bool(active) => { Ok(active)
-      } _ => { fail("Expected boolean", (field_at(at, "active")))
-    } }?;
-    let value = field(fields, "value", at)?;
-    let value = credential(value, (field_at(at, "value")))?;
-    Ok(crate::credential::Entry { id: id, integration_id: integration_id, label: label, active: active, value: value })
-  }
-  fn decode<Arg0, Arg1>(index: Arg0, __arg: Arg1){
-    match __arg {
-      [] => { Ok(vec![]) }
-      _ => {
-        let item = list::hd(__arg);
-        let rest = list::tl(__arg);
-        let entry = entry(index, item)?;
-        let entries = decode(index + 1, rest)?;
-        Ok(vec![entry] + entries)
-      }
+        crate::json::Json::Object(fields) => Ok(fields),
+        _ => Err(legacy_fail("Expected object".to_string(), at)),
     }
-  }
-  decode(0, items)
+}
+
+pub fn legacy_field(
+    fields: Vec<(String, crate::json::Json)>,
+    key: &str,
+    at: String,
+) -> Result<crate::json::Json, String> {
+    match crate::json::find(key.to_string(), crate::json::Json::Object(fields)) {
+        Some(value) => Ok(value),
+        None => Err(legacy_fail(
+            "Missing key".to_string(),
+            legacy_field_at(&at, key),
+        )),
+    }
+}
+
+pub fn legacy_string_field(
+    fields: Vec<(String, crate::json::Json)>,
+    key: &str,
+    at: String,
+    name: &str,
+) -> Result<String, String> {
+    match legacy_field(fields, key, at.clone())? {
+        crate::json::Json::String(text) => Ok(text),
+        _ => Err(legacy_fail(
+            format!("Expected {}", name),
+            legacy_field_at(&at, key),
+        )),
+    }
+}
+
+pub fn legacy_answer(
+    value: crate::json::Json,
+    at: String,
+) -> Result<Vec<(String, crate::json::Json)>, String> {
+    let fields = legacy_object_fields(value, at.clone())?;
+    for (key, item) in &fields {
+        match item {
+            crate::json::Json::String(_)
+            | crate::json::Json::Number(_)
+            | crate::json::Json::Bool(_) => {}
+            crate::json::Json::Array(values) => {
+                for (index, value) in values.iter().enumerate() {
+                    if !matches!(value, crate::json::Json::String(_)) {
+                        return Err(legacy_fail(
+                            "Expected string".to_string(),
+                            format!("{}[{}]", legacy_field_at(&at, key), index),
+                        ));
+                    }
+                }
+            }
+            _ => {
+                return Err(legacy_fail(
+                    "Expected Form.Value".to_string(),
+                    legacy_field_at(&at, key),
+                ))
+            }
+        }
+    }
+    Ok(fields)
+}
+
+pub fn legacy_metadata(
+    fields: Vec<(String, crate::json::Json)>,
+    at: String,
+    configuration: Option<Vec<(String, crate::json::Json)>>,
+) -> Result<Option<Vec<(String, crate::json::Json)>>, String> {
+    let base = match crate::json::find("metadata".to_string(), crate::json::Json::Object(fields))
+    {
+        None => None,
+        Some(crate::json::Json::Object(metadata)) => Some(metadata),
+        Some(_) => {
+            return Err(legacy_fail(
+                "Expected object".to_string(),
+                legacy_field_at(&at, "metadata"),
+            ))
+        }
+    };
+    match configuration {
+        None => Ok(base),
+        Some(configuration) => {
+            // {...metadata, ...configuration}: a configuration value
+            // wins, keeping the metadata key's position
+            let base = base.unwrap_or_default();
+            let mut merged: Vec<(String, crate::json::Json)> = base
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        key.clone(),
+                        configuration
+                            .iter()
+                            .find(|(name, _)| name == key)
+                            .map(|(_, value)| value.clone())
+                            .unwrap_or_else(|| value.clone()),
+                    )
+                })
+                .collect();
+            for (key, value) in configuration {
+                if !base.iter().any(|(name, _)| *name == key) {
+                    merged.push((key, value));
+                }
+            }
+            Ok(Some(merged))
+        }
+    }
+}
+
+pub fn legacy_credential(
+    value: crate::json::Json,
+    at: String,
+) -> Result<crate::credential::Value, String> {
+    let union = legacy_fail(
+        "Expected { readonly \"type\": \"oauth\", ... } | { readonly \"type\": \"key\", ... } | { readonly \"type\": \"external\", ... }"
+            .to_string(),
+        at.clone(),
+    );
+    let fields = match value {
+        crate::json::Json::Object(fields) => fields,
+        _ => return Err(union),
+    };
+    let kind = match crate::json::find("type".to_string(), crate::json::Json::Object(fields.clone())) {
+        Some(crate::json::Json::String(kind)) => kind,
+        _ => return Err(union),
+    };
+    match kind.as_str() {
+        "oauth" => {
+            let method_id =
+                legacy_string_field(fields.clone(), "methodID", at.clone(), "Integration.MethodID")?;
+            let refresh = legacy_string_field(fields.clone(), "refresh", at.clone(), "string")?;
+            let access = legacy_string_field(fields.clone(), "access", at.clone(), "string")?;
+            let expires_value = legacy_field(fields.clone(), "expires", at.clone())?;
+            let expires = match &expires_value {
+                crate::json::Json::Number(_) => match crate::json::as_float(expires_value.clone())
+                {
+                    Some(number) if number.fract() == 0.0 && number >= 0.0 => {
+                        if number >= 4611686018427387904.0 {
+                            i64::MAX
+                        } else {
+                            number as i64
+                        }
+                    }
+                    _ => {
+                        return Err(legacy_fail(
+                            "Expected an integer".to_string(),
+                            legacy_field_at(&at, "expires"),
+                        ))
+                    }
+                },
+                _ => {
+                    return Err(legacy_fail(
+                        "Expected number".to_string(),
+                        legacy_field_at(&at, "expires"),
+                    ))
+                }
+            };
+            let metadata = legacy_metadata(fields, at, None)?;
+            Ok(crate::credential::Value::OAuth {
+                method_id,
+                refresh,
+                access,
+                expires,
+                metadata,
+            })
+        }
+        "key" => {
+            let key = legacy_string_field(fields.clone(), "key", at.clone(), "string")?;
+            let configuration =
+                match crate::json::find("configuration".to_string(), crate::json::Json::Object(fields.clone())) {
+                    None => None,
+                    Some(configuration) => Some(legacy_answer(
+                        configuration,
+                        legacy_field_at(&at, "configuration"),
+                    )?),
+                };
+            let metadata = legacy_metadata(fields, at, configuration)?;
+            Ok(crate::credential::Value::Key { key, metadata })
+        }
+        "external" => {
+            let method_id =
+                legacy_string_field(fields.clone(), "methodID", at.clone(), "Integration.MethodID")?;
+            let metadata = legacy_metadata(fields, at, None)?;
+            Ok(crate::credential::Value::External {
+                method_id,
+                metadata,
+            })
+        }
+        _ => Err(union),
+    }
+}
+
+pub fn legacy_entry(
+    index: i64,
+    item: crate::json::Json,
+) -> Result<crate::credential::Entry, String> {
+    let at = format!("[{}]", index);
+    let fields = legacy_object_fields(item, at.clone())?;
+    let id = legacy_string_field(fields.clone(), "id", at.clone(), "Credential.ID")?;
+    let integration_id =
+        legacy_string_field(fields.clone(), "integrationID", at.clone(), "Integration.ID")?;
+    let label = legacy_string_field(fields.clone(), "label", at.clone(), "string")?;
+    let active = match legacy_field(fields.clone(), "active", at.clone())? {
+        crate::json::Json::Bool(active) => active,
+        _ => {
+            return Err(legacy_fail(
+                "Expected boolean".to_string(),
+                legacy_field_at(&at, "active"),
+            ))
+        }
+    };
+    let value = legacy_field(fields, "value", at.clone())?;
+    let value = legacy_credential(value, legacy_field_at(&at, "value"))?;
+    Ok(crate::credential::Entry {
+        id,
+        integration_id,
+        label,
+        active,
+        value,
+    })
 }
 
 // Import into the credential store: existing ids are skipped (the
 // original also treats a create conflict as skipped); the exported
 // active selection is adopted only for integrations new to the
 // destination. Returns the stderr summary line.
-pub fn import_text<Arg0, Arg1>(store: Arg0, text: Arg1){
-  let json =
-    match crate::json::parse(text) {
-      Ok(json) => { Ok(json)
-    } Error(_) => { Error("Expected a valid JSON string")
-  } }?;
-  let items =
-    match json {
-      crate::json::Array(items) => { Ok(items)
-    } _ => { Error("Expected array")
-  } }?;
-  let credentials = legacy_import_entries(items)?;
-  let existing = crate::credential::all(store);
-  let existing_ids = list::map((|entry| entry.id), existing);
-  let existing_integrations =
-    list::map((|entry| entry.integration_id), existing)
-  ;
-  let imported = Box::new(0);
-  let seen_ids = Box::new(existing_ids);
-  list::iter(
-    (|entry: crate::credential::Entry| {
-      if !list::mem(entry.id, *seen_ids) {
-        (*seen_ids).insert(0, entry.id);
-        let activate =
-          entry.active
-          && !list::mem(entry.integration_id, existing_integrations);
-        drop(crate::credential::create(store, entry.id, entry.label,
-             activate, entry.integration_id, entry.value));
-        *imported += 1;
-      }
-    }),
-    credentials);
-  let total = list::length(credentials);
-  Ok(
-    (printf::sprintf("Imported %d %s%s", *imported,
-       (if *imported == 1 { "credential" } else { "credentials" }),
-       (if total > *imported {
-          printf::sprintf(", skipped %d already present", (total - *imported))
-        } else { "" }))))
+pub fn import_text<Store: Clone + Drop>(
+    store: Store,
+    text: String,
+) -> Result<String, String> {
+    let json = match crate::json::parse(text) {
+        Ok(json) => json,
+        Err(_) => return Err("Expected a valid JSON string".to_string()),
+    };
+    let items = match json {
+        crate::json::Json::Array(items) => items,
+        _ => return Err("Expected array".to_string()),
+    };
+    let credentials = legacy_import_entries(items)?;
+    let existing = crate::credential::all(store.clone());
+    let existing_integrations: Vec<String> = existing
+        .iter()
+        .map(|entry| entry.integration_id.clone())
+        .collect();
+    let mut seen_ids: Vec<String> = existing.iter().map(|entry| entry.id.clone()).collect();
+    let mut imported = 0i64;
+    for entry in &credentials {
+        if !seen_ids.contains(&entry.id) {
+            seen_ids.push(entry.id.clone());
+            let activate =
+                entry.active && !existing_integrations.contains(&entry.integration_id);
+            let _ = crate::credential::create(
+                store.clone(),
+                entry.id.clone(),
+                entry.label.clone(),
+                activate,
+                entry.integration_id.clone(),
+                entry.value.clone(),
+            );
+            imported += 1;
+        }
+    }
+    let total = credentials.len() as i64;
+    Ok(format!(
+        "Imported {} {}{}",
+        imported,
+        if imported == 1 {
+            "credential"
+        } else {
+            "credentials"
+        },
+        if total > imported {
+            format!(", skipped {} already present", total - imported)
+        } else {
+            "".to_string()
+        }
+    ))
 }

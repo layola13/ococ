@@ -11,3 +11,4 @@ pub mod p06;
 // persistent is split across p03-p06; each part re-exports the previous
 // part's persistent, so p06::persistent is the unified module.
 pub use p06::persistent;
+pub use p01::ticket;

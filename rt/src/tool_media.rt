@@ -33,7 +33,7 @@ pub fn background_notice(kind: &str, id: &str, state: &str, body: &str) -> Strin
 
 // ---------- model resolution ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Model {
     pub provider_id: String,
     pub id: String,
@@ -41,7 +41,7 @@ pub struct Model {
     pub input: Vec<String>, // capabilities.input
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Configured {
     pub provider_id: String,
     pub model: String,
@@ -54,7 +54,7 @@ pub struct Configured {
 // explicit object, ConfigModel.Selection) and, for video, a
 // default duration. Read per field from the last config document
 // that sets it (the caller passes that document's value).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Setting {
     Disabled,
     Enabled(Option<Configured>),
@@ -126,7 +126,7 @@ pub fn accepts_images(model: &Model) -> bool {
         .any(|item| item.starts_with("image"))
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Resolved {
     pub model: Model,
     pub variant: Option<String>,

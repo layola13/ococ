@@ -4,3 +4,113 @@ pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
+
+// RT helpers: OCaml stdlib shapes mapped to std equivalents.
+// RtTodo marks signature types not yet pinned to real types.
+// RT helpers: OCaml stdlib shapes mapped to std equivalents.
+// RtTodo marks signature types not yet pinned to real types.
+pub type RtTodo = String;
+pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn int_of_string<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().trim().parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn int_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> { s.as_ref().trim().parse().ok() }
+pub fn string_of_int(v: i64) -> String { v.to_string() }
+pub fn int_of_float(v: f64) -> i64 { v as i64 }
+pub fn max<T: Ord + Drop>(a: T, b: T) -> T { if a > b { a } else { b } }
+pub fn fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn rt_string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+pub fn rt_string_sub<S: AsRef<str> + Drop>(s: S, off: i64, len: i64) -> String {
+    s.as_ref()[off as usize..(off + len) as usize].to_string()
+}
+pub fn rt_string_concat<S: AsRef<str> + Drop>(sep: S, xs: Vec<String>) -> String { xs.join(sep.as_ref()) }
+pub fn rt_string_split_on_char<S: AsRef<str> + Drop>(c: u8, s: S) -> Vec<String> {
+    s.as_ref().split(c as char).map(|x| x.to_string()).collect()
+}
+pub fn rt_string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
+pub fn rt_string_for_all<S: AsRef<str> + Drop, F: Fn(u8) -> bool + Drop>(f: F, s: S) -> bool { s.as_ref().bytes().all(|c| f(c)) }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &String) -> String { b.clone() }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_list_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(|x| f(x)).collect() }
+pub fn rt_list_mapi<A: Drop, B: Drop, F: FnMut(i64, A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect()
+}
+pub fn rt_list_filter<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
+    xs.into_iter().filter(|x| f(x)).collect()
+}
+pub fn rt_list_filteri<A: Drop, F: FnMut(i64, &A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
+    xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect()
+}
+pub fn rt_list_filter_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().filter_map(|x| f(x)).collect()
+}
+pub fn rt_list_iter<A: Drop, F: FnMut(A) + Drop>(mut f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_fold_left<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(mut f: F, init: B, xs: Vec<A>) -> B {
+    xs.into_iter().fold(init, |acc, x| f(acc, x))
+}
+pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> {
+    xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v)
+}
+pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> {
+    let mut seen = false;
+    xs.into_iter().filter(|(a, _)| { if !seen && *a == k { seen = true; false } else { true } }).collect()
+}
+pub fn rt_list_for_all<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_find_opt<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Option<A> {
+    xs.into_iter().find(|x| f(x))
+}
+pub fn rt_list_find_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Option<B> {
+    xs.into_iter().find_map(|x| f(x))
+}
+pub fn rt_list_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut f: F, mut xs: Vec<A>) -> Vec<A> {
+    xs.sort_by(|a, b| f(a, b).cmp(&0)); xs
+}
+pub fn rt_list_sort_uniq<A: PartialEq + Drop, F: FnMut(&A, &A) -> i64 + Drop>(f: F, xs: Vec<A>) -> Vec<A> {
+    let mut ys = rt_list_sort(f, xs); ys.dedup(); ys
+}
+pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, x: Option<A>) -> Option<B> { x.map(|v| f(v)) }
+pub fn rt_option_get<A: Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_hashtbl_create<K: std::hash::Hash + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) {
+    t.insert(k, v);
+}
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> {
+    t.get(&k).cloned()
+}
+pub fn rt_hashtbl_fold<K: std::hash::Hash + Drop, V: Drop, A: Drop, F: FnMut(&K, &V, A) -> A + Drop>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A {
+    t.iter().fold(init, |acc, (k, v)| f(k, v, acc))
+}
+pub fn rt_hashtbl_iter<K: std::hash::Hash + Drop, V: Drop, F: FnMut(&K, &V) + Drop>(mut f: F, t: &std::collections::HashMap<K, V>) {
+    for (k, v) in t { f(k, v); }
+}
+pub fn rt_sys_time() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+pub fn rt_json_find<S: AsRef<str> + Drop>(key: S, value: &crate::json::Json) -> Option<crate::json::Json> {
+    match value {
+        crate::json::Json::Object(fields) => fields.iter()
+            .find(|(k, _)| k == key.as_ref()).map(|(_, v)| v.clone()),
+        _ => None,
+    }
+}
+pub fn rt_random_int(n: i64) -> i64 {
+    // RT-TODO: Random.int PRNG state; time-seeded splitmix, range-checked.
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let mut z = seed.wrapping_add(0x9E3779B97F4A7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    ((z ^ (z >> 31)) % (n.max(1) as u64)) as i64
+}
+pub fn rt_str_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String { let mut s = a.as_ref().to_string(); s.push_str(b.as_ref()); s }
+// Unix shapes: real std equivalents where they exist; socket/pty/fork
+// routes are RT-STUB loud panics (C shim, rt/C-SHIM.md) until landed.
+pub fn rt_unix_gettimeofday() -> f64 { rt_sys_time() }
+pub fn trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+

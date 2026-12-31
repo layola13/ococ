@@ -4,7 +4,7 @@
 // RT-TODO summary for this part (in-site markers also present):
 // RT-TODO: list-pattern-slice x1 at source lines 19107
 
-pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: crate::tui_input::Key) -> (super::State, super::Action) {
+pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: crate::tui_dialog::Key) -> (super::State, super::Action) {
     match super::connect_form_current(form) {
         None => super::connect_form_finish(state, form),
         Some(field) => {
@@ -91,7 +91,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                 };
                                 match key {
                                     crate::tui_dialog::Key::Enter => {
-                                        let value = crate::connect::form_text_value(field, form.cf_text);
+                                        let value = crate::connect::form_text_value(field, &form.cf_text);
                                         match crate::connect::form_validate_value(field, value) {
                                             Some(error) =>
                                                 (
@@ -109,7 +109,7 @@ pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: cra
                                     _ =>
                                         match super::connect_prompt_edit(prompt, key) {
                                             Some(prompt) => {
-                                                let value = crate::connect::form_text_value(field, prompt.cp_text);
+                                                let value = crate::connect::form_text_value(field, &prompt.cp_text);
                                                 let cf_error = match form.cf_error {
                                                     Some(_) if crate::connect::form_validate_value(field, value) == None => None,
                                                     error => error,
@@ -658,7 +658,7 @@ match __rt_arg.clone().as_slice() {
                             };
                             match key {
                                 crate::tui_dialog::Key::Enter => {
-                                    let value = crate::connect::form_text_value(field, form.cf_text);
+                                    let value = crate::connect::form_text_value(field, &form.cf_text);
                                     match crate::connect::form_validate_value(field, value) {
                                         Some(error) =>
                                             (
@@ -703,7 +703,7 @@ match __rt_arg.clone().as_slice() {
 //   options, multiselect, external); shared by the pixel image and
 //   the mouse layer so geometry cannot drift. String-choice custom
 //   and text fields render as their own views (None here).
-pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field: crate::auth_login::FormField) -> Option<super::RtUnknown> {
+pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field: crate::auth_login::FormField) -> Option<crate::tui_dialog::State> {
     let title = super::form_dialog_title(form, field);
     let tui = super::tui(state);
     let build = |current, options| {

@@ -7,169 +7,163 @@
 // reconstructed to positional with None/Some), String/Vec ownership.
 // Part p05 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
+use super::{notty_attr, notty_image};
+
+// DialogExecute: xlarge centered, bold execute + status
+// (error feedback when failed) header gap 2, DialogBleed
+// raised.high scrollbox height min(max(3, floor(h*0.7)-6),
+// content+5) with Code/Output sections (bold muted headings,
+// guttered line numbers), footerGap 0; new-designs primary
+// copy code c / copy output o, legacy secondary scroll ↑/↓ +
+// copy actions + back esc. Syntax highlighting is the
+// markdown/syntax token layer; the cell model keeps base text
+// with the gutter.
 
 pub fn execute_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut offset: Option<i64>, mut title: Option<String>, mut label: Option<String>, mut copied: bool, mut view: crate::tui_screens::ExecuteView) {
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    let offset = offset.unwrap_or_else(|| 0);
-    let label = label.unwrap_or_else(|| "Code".to_string());
-    {
-        let mut band = theme.background_raised_high;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Xlarge);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let line_count = |text| match text {
-                        None => { 0 },
-                        Some(text) => {
-                            ((text.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).len() as i64)
-                        },};
-                    {
-                        let mut formatted_output = match /* digits: shared gutter sized by code and the indented JSON output only (dialog-execute.tsx); a plain output or the Warnings/Logs rest does not widen it */ view.execute_output {
-                            Some(output) if (output != "".to_string()) => { Some((crate::tui_screens::format_execute_output(output))) },
-                            _ => {
-                                None
-                            },};
-                        {
-                            let mut digits = ((string_of_int((std::cmp::max(1, (std::cmp::max((line_count(view.execute_code)), (line_count((match formatted_output {
-                                Some((json, _)) => { json },
-                                None => {
-                                    None
-                                },})))))))))
-                            .len() as i64);
-                            {
-                                let guttered = |body| {
-                                    let mut code_width = std::cmp::max(1, (((inner - digits) - 1)));
-                                    |rows| {
-                                        let mut numbered = {
-                                            let mut counter = std::cell::RefCell::new(0);
-                                            rows.into_iter().map((|(i, chunk)| if (i == 0) {
-                                                {
-                                                    {
-                                                        *counter.borrow_mut() += 1;
-                                                    };
-                                                    ((if (i == 0) {
-                                                        string_of_int((*counter.borrow()))
-                                                    }
-                                                    else {
-                                                        "".to_string()
-                                                    }),
-                                                    chunk)
-                                                };}))
-                                            .collect::<Vec<_>>()
-                                        };
-                                        notty_image::vcat((|__x| __x.into_iter().map((|(number, chunk)| (|__p_img| row(Some(band), inner, __p_img), notty_image::hcat(vec![text(Some(theme.text_muted), Some(band), None, digits, (format!("{}{}", number, std::iter::repeat(b' ' as char).take(((std::cmp::max(0, ((digits - (number.len() as i64)))))) as usize).collect::<String>()))), fill(1, 1, band), text(Some(theme.text_base), Some(band), None, (crate::tui::text_width(chunk)), chunk)])))).collect::<Vec<_>>(),
-                                        numbered))
-                                    }
-                                    ((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|_, (i, chunk)| (i, chunk)))(__i as i64, __x)).collect::<Vec<_>>(), (|__x| __x.into_iter().flat_map((|line| {
-                                        let mut wrapped = hard_wrap(code_width, line);
-                                        (|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, (_, chunk)| (i, chunk)))(__i as i64, __x)).collect::<Vec<_>>(), wrapped.into_iter().enumerate().map(|(__i, __x)| ((|i, chunk| (if (i == 0) {
-                                            line
-                                        }
-                                        else {
-                                            "".to_string()
-                                        }),
-                                        chunk))(__i as i64, __x)).collect::<Vec<_>>())
-                                    }))
-                                    .collect::<Vec<_>>(), (|__x| __x.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>(), body))))
-                                };
-                                {
-                                    let section = |heading, content| notty_image::vcat(vec![row(Some(band), inner, (text(Some(theme.text_muted), Some(band), Some(true), inner, heading))),
-                                    content]);
-                                    {
-                                        let mut code_section = section(label, (match view.execute_code {
-                                            Some(code) if (code != "".to_string()) => { guttered(code) },
-                                            _ => {
-                                                row(Some(band), inner, (text(Some(theme.text_muted), Some(band), None, inner, "Waiting for code…".to_string())))
-                                            },}));
-                                        {
-                                            let mut output_section = section("Output".to_string(), (match view.execute_output {
-                                                Some(output) if (output != "".to_string()) => {
-                                                    ( {
-                                                        let mut fg = if view.execute_failed {
-                                                            theme.base
-                                                        }
-                                                        else {
-                                                            theme.text_base
-                                                        };
-                                                        match formatted_output {
-                                                            Some((Some(json), rest)) => {
-                                                                /* JSON result guttered like the code; the Warnings/Logs rest indented to the content column, word-wrapped, error fg when failed */ notty_image::vcat((cons(guttered(json), (match rest {
-                                                                    Some(rest) if (rest != "".to_string()) => {
-                                                                        {
-                                                                            let mut rest_image = notty_image::vcat((|__x| __x.into_iter().map(((|__p_s| paragraph(fg, Some(band), None, (std::cmp::max(1, (((inner - digits) - 1)))), __p_s)))).collect::<Vec<_>>(), (|__x| __x.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>(), rest)));
-                                                                            vec![notty_image::hcat(vec![fill(((digits + 1)), (notty_image::height(rest_image)), band), rest_image])]
-                                                                        }},
-                                                                    _ => {
-                                                                        vec![]
-                                                                    },}))))},
-                                                            _ => {
-                                                                notty_image::vcat((|__x| __x.into_iter().map(((|__p_s| paragraph(fg, Some(band), None, inner, __p_s)))).collect::<Vec<_>>(), (|__x| __x.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>(), /* non-JSON output: plain word-wrapped text, no gutter (dialog-execute.tsx fallback) */ output)))
-                                                            },}})},
-                                                _ => {
-                                                    row(Some(band), inner, (text(Some(theme.text_muted), Some(band), None, inner, (if view.execute_completed {
-                                                        "No output".to_string()
-                                                    }
-                                                    else {
-                                                        "Waiting for output…".to_string()
-                                                    }))))},}));
-                                            {
-                                                let mut content = notty_image::vcat(vec![fill(bw, 1, band), notty_image::hcat(vec![fill(inset, (((notty_image::height(code_section) + 1) + notty_image::height(output_section))), band),
-                                                exact(Some(band), inner, (((notty_image::height(code_section) + 1) + notty_image::height(output_section))), (gap_rows(band, inner, vec![code_section, output_section]))),
-                                                fill(inset, (((notty_image::height(code_section) + 1) + notty_image::height(output_section))), band)]), fill(bw, 1, band)]);
-                                                {
-                                                    let mut body = scroll_image(band, bw, (crate::tui_screens::execute_dialog_height(width, height, digits, view.execute_code, view.execute_output)), offset,
-                                                    content);
-                                                    {
-                                                        let copy_action = |kind| {
-                                                            let mut (title, key) = crate::tui_screens::execute_copy_action(label, copied, kind);
-                                                            footer_action(Some((if (copied == Some(kind)) {
-                                                                Some(theme.base)
-                                                            }
-                                                            else {
-                                                                None
-                                                            })),
-                                                            title, key)
-                                                        };
-                                                        {
-                                                            let mut copies = vec![copy_action(crate::tui_screens::Execute_copy_code), copy_action(crate::tui_screens::Execute_copy_output)];
-                                                            {
-                                                                let mut footer = footer_band_actions_image(theme, bw, None, None, Some(copies), None, None);
-                                                                {
-                                                                    let mut legacy_footer_image = legacy_footer_actions_image(theme, inner, Some(width), Some((cons(footer_action(None, "scroll".to_string(), "↑/↓".to_string()), concat_vec(copies, vec![footer_action(None, "back".to_string(), "esc".to_string())])))),
-                                                                    None);
-                                                                    dialog_image(base, new_designs, None, None, None, Some((view.execute_status, if view.execute_failed {
-                                                                        theme.base
-                                                                    }
-                                                                    else {
-                                                                        theme.text_muted
-                                                                    })),
-                                                                    Some(2), Some(true), None, Some(true), Some(0), None, Some(legacy_footer_image), None, theme, width, height, crate::tui_dialog::Xlarge, true, (title.unwrap_or(crate::tui_screens::execute_title)),
-                                                                    body, footer, None)
-                                                                }}}}}}}}}}}}}}}}}
+    mut offset: Option<i64>, mut title: Option<String>, mut label: Option<String>, mut copied: Option<crate::tui_screens::ExecuteCopy>,
+    mut view: crate::tui_screens::ExecuteView) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let offset = offset.unwrap_or(0);
+    let label = label.unwrap_or("Code".to_string());
+    let band = theme.background_raised_high.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Xlarge);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let line_count = |text: &Option<String>| match text {
+        None => 0,
+        Some(text) => text.split('\n').count() as i64,
+    };
+    /* digits: shared gutter sized by code and the indented JSON
+       output only (dialog-execute.tsx); a plain output or the
+       Warnings/Logs rest does not widen it */
+    let formatted_output: Option<(Option<String>, Option<String>)> = match view.execute_output.clone() {
+        Some(output) if output != "".to_string() => {
+            let formatted: (Option<String>, Option<String>) = crate::tui_screens::format_execute_output(output);
+            Some(formatted)
+        }
+        _ => None,
+    };
+    let json_part: Option<String> = match formatted_output.clone() {
+        Some((json, _)) => json,
+        None => None,
+    };
+    let digits = std::cmp::max(1, std::cmp::max(line_count(&view.execute_code), line_count(&json_part))).to_string().len() as i64;
+    let guttered = |body: String| {
+        let code_width = std::cmp::max(1, inner - digits - 1);
+        let mut rows: Vec<(bool, String)> = vec![];
+        for line in body.split('\n') {
+            for (i, chunk) in hard_wrap(code_width, line.to_string()).into_iter().enumerate() {
+                rows.push((i == 0, chunk));
+            }
+        }
+        let mut counter = 0i64;
+        let numbered: Vec<(String, String)> = rows.into_iter().map(|(first, chunk)| {
+            if first {
+                counter += 1;
+            }
+            (if first { counter.to_string() } else { "".to_string() }, chunk)
+        }).collect::<Vec<_>>();
+        notty_image::vcat(numbered.into_iter().map(|(number, chunk)| {
+            let padded_number = format!("{}{}", number, " ".repeat(std::cmp::max(0, digits - number.len() as i64) as usize));
+            row(Some(band.clone()), inner, notty_image::hcat(vec![
+                text(Some(theme.text_muted.clone()), Some(band.clone()), None, digits, padded_number),
+                fill(1, 1, band.clone()),
+                text(Some(theme.text_base.clone()), Some(band.clone()), None, crate::tui::text_width(chunk.clone()), chunk),
+            ]))
+        }).collect::<Vec<_>>())
+    };
+    let section = |heading: String, content: notty_image::Image| {
+        notty_image::vcat(vec![
+            row(Some(band.clone()), inner, text(Some(theme.text_muted.clone()), Some(band.clone()), Some(true), inner, heading)),
+            content,
+        ])
+    };
+    let code_section = section(label.clone(), match view.execute_code.clone() {
+        Some(code) if code != "".to_string() => guttered(code),
+        _ => row(Some(band.clone()), inner, text(Some(theme.text_muted.clone()), Some(band.clone()), None, inner, "Waiting for code\u{2026}".to_string())),
+    });
+    let output_section = section("Output".to_string(), match view.execute_output.clone() {
+        Some(output) if output != "".to_string() => {
+            let fg = if view.execute_failed { theme.text_feedback_error.base.clone() } else { theme.text_base.clone() };
+            match formatted_output.clone() {
+                Some((Some(json), rest)) => {
+                    /* JSON result guttered like the code; the
+                       Warnings/Logs rest indented to the content
+                       column, word-wrapped, error fg when failed */
+                    let mut rows = vec![guttered(json)];
+                    if let Some(rest) = rest {
+                        if rest != "".to_string() {
+                            let rest_image = notty_image::vcat(rest.split('\n').map(|s| {
+                                paragraph(Some(fg.clone()), Some(band.clone()), None, std::cmp::max(1, inner - digits - 1), s.to_string())
+                            }).collect::<Vec<_>>());
+                            let rh = notty_image::height(&rest_image);
+                            rows.push(notty_image::hcat(vec![fill(digits + 1, rh, band.clone()), rest_image]));
+                        }
+                    }
+                    notty_image::vcat(rows)
+                }
+                _ => {
+                    /* non-JSON output: plain word-wrapped text, no
+                       gutter (dialog-execute.tsx fallback) */
+                    notty_image::vcat(output.split('\n').map(|s| {
+                        paragraph(Some(fg.clone()), Some(band.clone()), None, inner, s.to_string())
+                    }).collect::<Vec<_>>())
+                }
+            }
+        }
+        _ => row(Some(band.clone()), inner, text(Some(theme.text_muted.clone()), Some(band.clone()), None, inner,
+            if view.execute_completed { "No output".to_string() } else { "Waiting for output\u{2026}".to_string() })),
+    });
+    let sections_h = notty_image::height(&code_section) + 1 + notty_image::height(&output_section);
+    let content = notty_image::vcat(vec![
+        fill(bw, 1, band.clone()),
+        notty_image::hcat(vec![
+            fill(inset, sections_h, band.clone()),
+            exact(Some(band.clone()), inner, sections_h, gap_rows(band.clone(), inner, vec![code_section, output_section])),
+            fill(inset, sections_h, band.clone()),
+        ]),
+        fill(bw, 1, band.clone()),
+    ]);
+    let view_height: i64 = crate::tui_screens::execute_dialog_height(width, height, digits, view.execute_code.clone(), view.execute_output.clone());
+    let body = scroll_image(band.clone(), bw, view_height, offset, content);
+    let copy_action = |kind: crate::tui_screens::ExecuteCopy| {
+        let (title, key): (String, String) = crate::tui_screens::execute_copy_action(label.clone(), copied.clone(), kind.clone());
+        footer_action(
+            if copied == Some(kind) { Some(theme.text_feedback_success.base.clone()) } else { None },
+            title, key)
+    };
+    let copies = vec![
+        copy_action(crate::tui_screens::ExecuteCopy::Execute_copy_code),
+        copy_action(crate::tui_screens::ExecuteCopy::Execute_copy_output),
+    ];
+    let footer = footer_band_actions_image(theme.clone(), bw, None, None, Some(copies.clone()), None, None);
+    let mut legacy_secondary = vec![footer_action(None, "scroll".to_string(), "\u{2191}/\u{2193}".to_string())];
+    legacy_secondary.extend(copies);
+    legacy_secondary.push(footer_action(None, "back".to_string(), "esc".to_string()));
+    let legacy_footer_image = legacy_footer_actions_image(theme.clone(), inner, Some(width), Some(legacy_secondary), None);
+    let title = title.unwrap_or_else(|| crate::tui_screens::execute_title.to_string());
+    let header_fg = if view.execute_failed { theme.text_feedback_error.base.clone() } else { theme.text_muted.clone() };
+    dialog_image(base, Some(new_designs), None, None, None,
+        Some((view.execute_status.clone(), header_fg)), Some(2), Some(true), None, Some(true), Some(0), None, Some(legacy_footer_image), None,
+        theme, width, height, crate::tui_dialog::Size::Xlarge, true, title, body, Some(footer), None)
+}
 
 // DialogAlert: muted message; new-designs primary ok enter,
 // legacy right-aligned ok button padding 3.
 
 pub fn alert_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut title: String, mut message: String) {
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let mut body = paragraph(Some(theme.text_muted), bg, None, inner, message);
-                    {
-                        let mut footer = footer_band_image(theme, bw, None, None, Some(vec![("ok".to_string(), "enter".to_string())]), None, None);
-                        {
-                            let mut legacy_footer_image = legacy_buttons_row(theme, inner, 0, vec![legacy_button(theme, 3, true, None, None, None, "ok".to_string())]);
-                            dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None, theme, width, height, crate::tui_dialog::Medium,
-                            false, title, body, footer, None)
-                        }}}}}}}
+    mut title: String, mut message: String) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, message);
+    let footer = footer_band_image(theme.clone(), bw, None, None, Some(vec![("ok".to_string(), "enter".to_string())]), None, None);
+    let legacy_footer_image = legacy_buttons_row(theme.clone(), inner, 0, vec![
+        legacy_button(theme.clone(), 3, true, None, None, None, "ok".to_string()),
+    ]);
+    dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None,
+        theme, width, height, crate::tui_dialog::Size::Medium, false, title, body, Some(footer), None)
+}
 
 // DialogExportOptions: new-designs is the value list (Format /
 // Location / Options rows, copy c + save to file enter);
@@ -177,155 +171,135 @@ mut title: String, mut message: String) {
 // Copy/Export buttons padding 4 gap 1, the focused one on the
 // focused background, the other on action.primary.base.
 
-pub fn export_options_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut selected_row: Option<Arg0>, mut theme: crate::tui_theme::T,
-mut width: i64, mut height: i64, mut options: crate::tui_screens::ExportOptions){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    let selected_row = selected_row.unwrap_or_else(|| "format".to_string());
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                if new_designs {
-                    {
-                        {
-                            let include_label = |value| if value {
-                                "include".to_string()
-                            }
-                            else {
-                                "exclude".to_string()
-                            };
-                            {
-                                let mut rows = concat_vec(vec![("format".to_string(), "Format".to_string(), None, match options.export_format {
-                                    Export_markdown => { "markdown".to_string() },
-                                    Export_json => {
-                                        "json".to_string()
-                                    },}),
-                                ("location".to_string(), "Location".to_string(), None, match options.export_location {
-                                    Export_project => { "project".to_string() },
-                                    Export_temp => {
-                                        "temp".to_string()
-                                    },})],
-                                (match options.export_format {
-                                    Export_markdown => {
-                                        vec![("thinking".to_string(), (crate::i18n::tr("Thinking".to_string())), Some("Options".to_string()), include_label(options.export_thinking)), ("tools".to_string(), (crate::i18n::tr("Tools".to_string())), Some("Options".to_string()), include_label(options.export_tools))]
-                                    },
-                                    Export_json => {
-                                        vec![("sanitize".to_string(), "Sanitize".to_string(), Some("Options".to_string()), if options.export_sanitize {
-                                            "on".to_string()
-                                        }
-                                        else {
-                                            "off".to_string()
-                                        })]},}));
-                                {
-                                    let mut body = notty_image::vcat((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, (id, title, category, value)| {
-                                        let mut category_row = match category {
-                                            Some(category) if ((i == 0) || (match rows.get((((i - 1))) as usize).cloned() {
-                                                Some((_, _, previous, _)) => { (previous != Some(category)) },
-                                                None => {
-                                                    true
-                                                },}))
-                                            => {
-                                                concat_vec(/* DialogSelectCategory paddingTop 1 unless first */ (if (i == 0) {
-                                                    vec![]
-                                                }
-                                                else {
-                                                    vec![fill(inner, 1, bg)]
-                                                }),
-                                                vec![row(bg, inner, (text(Some(theme.text_muted), bg, Some(true), inner, category)))])
-                                            },
-                                            _ => {
-                                                vec![]
-                                            },};
-                                        {
-                                            let mut active = (/* DialogSelectChoice: only the selected row carries the ‹ › markers, the rest pad the value */ id == selected_row);
-                                            {
-                                                let mut value_img = notty_image::hcat(vec![text(Some(theme.text_muted), bg, None, 2, (if active {
-                                                    "‹ ".to_string()
-                                                }
-                                                else {
-                                                    "  ".to_string()
-                                                })),
-                                                text(Some(theme.text_base), bg, None, (crate::tui::text_width(value)), value), text(Some(theme.text_muted), bg, None, 2, (if active {
-                                                    " ›".to_string()
-                                                }
-                                                else {
-                                                    "  ".to_string()
-                                                }))]);
-                                                concat_vec(category_row, vec![row(bg, inner, (notty_image::hcat(vec![text(Some(theme.text_base), bg, None, (crate::tui::text_width(title)), title), fill((std::cmp::max(0, (((inner - crate::tui::text_width(title)) - notty_image::width(value_img))))), 1, bg), value_img])))])
-                                            }}}))
-                                    (__i as i64, __x)).collect::<Vec<_>>(), rows).concat());
-                                    {
-                                        let mut footer = footer_band_image(theme, bw, None, None, Some(vec![("copy".to_string(), "c".to_string()), ("save to file".to_string(), "enter".to_string())]),
-                                        None, None);
-                                        dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, None, None, None, theme, width, height, crate::tui_dialog::Medium,
-                                        false, crate::tui_screens::export_title, body, footer, None)
-                                    }}}}}}
-                else {
-                    {
-                        {
-                            let mark_color = |active, checked| if active {
-                                theme.focused
-                            }
-                            else {
-                                if checked {
-                                    theme.selected
-                                }
-                                else {
-                                    theme.text_muted
-                                }};
-                            {
-                                let label_color = |active| if active {
-                                    theme.focused
-                                }
-                                else {
-                                    theme.base
-                                };
-                                {
-                                    let radio = |format, label| {
-                                        let mut active = (options.export_active == (match format {
-                                            crate::tui_screens::Export_markdown => { "markdown".to_string() },
-                                            Export_json => {
-                                                "json".to_string()
-                                            },}));
-                                        {
-                                            let mut checked = (options.export_format == format);
-                                            notty_image::hcat(vec![fill(1, 1, bg), text(Some((mark_color(active, checked))), bg, None, 1, (if checked {
-                                                "◉".to_string()
-                                            }
-                                            else {
-                                                "○".to_string()
-                                            })),
-                                            fill(1, 1, bg), text(Some((label_color(active))), bg, None, (crate::tui::text_width(label)), label), fill(1, 1, bg)])
-                                        }};
-                                    {
-                                        let check = |name, label, checked| {
-                                            let mut active = (options.export_active == name);
-                                            row(bg, inner, (notty_image::hcat(vec![text(Some((mark_color(active, checked))), bg, None, 3, (if checked {
-                                                "[x]".to_string()
-                                            }
-                                            else {
-                                                "[ ]".to_string()
-                                            })),
-                                            fill(1, 1, bg), text(Some((label_color(active))), bg, None, (crate::tui::text_width(label)), label)])))
-                                        };
-                                        {
-                                            let mut body = gap_rows(bg, inner, (concat_vec(vec![row(bg, inner, (notty_image::hcat(vec![text(Some(theme.text_base), bg, None, 10, "Export as:".to_string()), fill(1, 1, bg), radio(Export_markdown, "Markdown".to_string()), fill(1, 1, bg), radio(Export_json, "JSON".to_string())])))], (match options.export_format {
-                                                Export_markdown => {
-                                                    vec![check("thinking".to_string(), "Include thinking".to_string(), options.export_thinking), check("tools".to_string(), "Include tools".to_string(), options.export_tools)]
-                                                },
-                                                Export_json => {
-                                                    vec![check("sanitize".to_string(), "Sanitize sensitive data".to_string(), options.export_sanitize)]
-                                                },}))));
-                                            {
-                                                let button = |name, label| legacy_button(theme, 4, ((options.export_active == name)), Some(theme.base), Some(theme.base), None, label);
-                                                {
-                                                    let mut legacy_footer_image = legacy_buttons_row(theme, inner, 1, vec![button("copy".to_string(), (crate::i18n::tr("Copy".to_string()))), button("export".to_string(),
-                                                    (crate::i18n::tr("Export".to_string())))]);
-                                                    dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None, theme, width, height, crate::tui_dialog::Medium,
-                                                    false, crate::tui_screens::export_title, body, None, None)
-                                                }}}}}}}}}}}}}
+pub fn export_options_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut selected_row: Option<String>, mut theme: crate::tui_theme::T,
+    mut width: i64, mut height: i64, mut options: crate::tui_screens::ExportOptions) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let selected_row = selected_row.unwrap_or("format".to_string());
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    if new_designs {
+        let include_label = |value: bool| if value { "include".to_string() } else { "exclude".to_string() };
+        let mut rows: Vec<(String, String, Option<String>, String)> = vec![
+            ("format".to_string(), "Format".to_string(), None,
+                match options.export_format {
+                    crate::tui_screens::ExportFormat::Export_markdown => "markdown".to_string(),
+                    crate::tui_screens::ExportFormat::Export_json => "json".to_string(),
+                }),
+            ("location".to_string(), "Location".to_string(), None,
+                match options.export_location {
+                    crate::tui_screens::ExportLocation::Export_project => "project".to_string(),
+                    crate::tui_screens::ExportLocation::Export_temp => "temp".to_string(),
+                }),
+        ];
+        match options.export_format {
+            crate::tui_screens::ExportFormat::Export_markdown => {
+                rows.push(("thinking".to_string(), crate::i18n::tr("Thinking".to_string()), Some("Options".to_string()), include_label(options.export_thinking)));
+                rows.push(("tools".to_string(), crate::i18n::tr("Tools".to_string()), Some("Options".to_string()), include_label(options.export_tools)));
+            }
+            crate::tui_screens::ExportFormat::Export_json => {
+                rows.push(("sanitize".to_string(), "Sanitize".to_string(), Some("Options".to_string()),
+                    if options.export_sanitize { "on".to_string() } else { "off".to_string() }));
+            }
+        }
+        let mut body_rows: Vec<notty_image::Image> = vec![];
+        for (i, (id, title, category, value)) in rows.iter().enumerate() {
+            if let Some(category) = category {
+                let previous = if i == 0 { None } else { rows[i - 1].2.clone() };
+                if i == 0 || previous.as_ref() != Some(category) {
+                    /* DialogSelectCategory paddingTop 1 unless first */
+                    if i != 0 {
+                        body_rows.push(fill(inner, 1, bg.clone()));
+                    }
+                    body_rows.push(row(Some(bg.clone()), inner, text(Some(theme.text_muted.clone()), Some(bg.clone()), Some(true), inner, category.clone())));
+                }
+            }
+            /* DialogSelectChoice: only the selected row carries
+               the ‹ › markers, the rest pad the value */
+            let active = *id == selected_row;
+            let value_img = notty_image::hcat(vec![
+                text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 2, if active { "\u{2039} ".to_string() } else { "  ".to_string() }),
+                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(value.clone()), value.clone()),
+                text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 2, if active { " \u{203a}".to_string() } else { "  ".to_string() }),
+            ]);
+            let value_w = notty_image::width(&value_img);
+            body_rows.push(row(Some(bg.clone()), inner, notty_image::hcat(vec![
+                text(Some(theme.text_base.clone()), Some(bg.clone()), None, crate::tui::text_width(title.clone()), title.clone()),
+                fill(std::cmp::max(0, inner - crate::tui::text_width(title.clone()) - value_w), 1, bg.clone()),
+                value_img,
+            ])));
+        }
+        let body = notty_image::vcat(body_rows);
+        let footer = footer_band_image(theme.clone(), bw, None, None, Some(vec![("copy".to_string(), "c".to_string()), ("save to file".to_string(), "enter".to_string())]), None, None);
+        dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, None, None,
+            theme, width, height, crate::tui_dialog::Size::Medium, false,
+            crate::tui_screens::export_title.to_string(), body, Some(footer), None)
+    } else {
+        let mark_color = |active: bool, checked: bool| {
+            if active {
+                theme.text_formfield.focused.clone()
+            } else if checked {
+                theme.text_formfield.selected.clone()
+            } else {
+                theme.text_muted.clone()
+            }
+        };
+        let label_color = |active: bool| {
+            if active { theme.text_formfield.focused.clone() } else { theme.text_formfield.base.clone() }
+        };
+        let radio = |format: crate::tui_screens::ExportFormat, label: String| {
+            let active = options.export_active == match format {
+                crate::tui_screens::ExportFormat::Export_markdown => "markdown".to_string(),
+                crate::tui_screens::ExportFormat::Export_json => "json".to_string(),
+            };
+            let checked = options.export_format == format;
+            notty_image::hcat(vec![
+                fill(1, 1, bg.clone()),
+                text(Some(mark_color(active, checked)), Some(bg.clone()), None, 1, if checked { "\u{25c9}".to_string() } else { "\u{25cb}".to_string() }),
+                fill(1, 1, bg.clone()),
+                text(Some(label_color(active)), Some(bg.clone()), None, crate::tui::text_width(label.clone()), label),
+                fill(1, 1, bg.clone()),
+            ])
+        };
+        let check = |name: String, label: String, checked: bool| {
+            let active = options.export_active == name;
+            row(Some(bg.clone()), inner, notty_image::hcat(vec![
+                text(Some(mark_color(active, checked)), Some(bg.clone()), None, 3, if checked { "[x]".to_string() } else { "[ ]".to_string() }),
+                fill(1, 1, bg.clone()),
+                text(Some(label_color(active)), Some(bg.clone()), None, crate::tui::text_width(label.clone()), label),
+            ]))
+        };
+        let mut blocks = vec![row(Some(bg.clone()), inner, notty_image::hcat(vec![
+            text(Some(theme.text_base.clone()), Some(bg.clone()), None, 10, "Export as:".to_string()),
+            fill(1, 1, bg.clone()),
+            radio(crate::tui_screens::ExportFormat::Export_markdown, "Markdown".to_string()),
+            fill(1, 1, bg.clone()),
+            radio(crate::tui_screens::ExportFormat::Export_json, "JSON".to_string()),
+        ]))];
+        match options.export_format {
+            crate::tui_screens::ExportFormat::Export_markdown => {
+                blocks.push(check("thinking".to_string(), "Include thinking".to_string(), options.export_thinking));
+                blocks.push(check("tools".to_string(), "Include tools".to_string(), options.export_tools));
+            }
+            crate::tui_screens::ExportFormat::Export_json => {
+                blocks.push(check("sanitize".to_string(), "Sanitize sensitive data".to_string(), options.export_sanitize));
+            }
+        }
+        let body = gap_rows(bg.clone(), inner, blocks);
+        let button = |name: String, label: String| {
+            legacy_button(theme.clone(), 4, options.export_active == name,
+                Some(theme.background_action_primary.base.clone()),
+                Some(theme.text_action_primary.base.clone()), None, label)
+        };
+        let legacy_footer_image = legacy_buttons_row(theme.clone(), inner, 1, vec![
+            button("copy".to_string(), crate::i18n::tr("Copy".to_string())),
+            button("export".to_string(), crate::i18n::tr("Export".to_string())),
+        ]);
+        dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None,
+            theme, width, height, crate::tui_dialog::Size::Medium, false,
+            crate::tui_screens::export_title.to_string(), body, None, None)
+    }
+}
 
 // DialogExportResult: new-designs Saved to <path> (muted,
 // underlined in the original) + primary copy path c (copied ✓
@@ -333,92 +307,104 @@ mut width: i64, mut height: i64, mut options: crate::tui_screens::ExportOptions)
 // padding 3.
 
 pub fn export_result_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut copied: bool, mut path: String) {
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let mut body = if new_designs {
-                        styled_paragraph(bg, inner, vec![span(None, theme.text_base, "Saved to ".to_string()), span(None, theme.text_muted, path)])
-                    }
-                    else {
-                        paragraph(Some(theme.text_base), bg, None, inner, path)
-                    };
-                    {
-                        let mut footer = footer_band_actions_image(theme, bw, None, None, Some(vec![(if copied {
-                            footer_action(Some(theme.base), "copied".to_string(), "✓".to_string())
-                        }
-                        else {
-                            footer_action(None, "copy path".to_string(), "c".to_string())
-                        })]),
-                        None, None);
-                        {
-                            let mut legacy_footer_image = legacy_buttons_row(theme, inner, 1, vec![legacy_button(theme, 3, true, None, None, None, (crate::i18n::tr("Close".to_string())))]);
-                            dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None, theme, width, height, crate::tui_dialog::Medium,
-                            false, crate::tui_screens::export_result_title, body, footer, None)
-                        }}}}}}}
+    mut copied: bool, mut path: String) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = if new_designs {
+        styled_paragraph(bg.clone(), inner, vec![
+            span(None, theme.text_base.clone(), "Saved to ".to_string()),
+            span(None, theme.text_muted.clone(), path),
+        ])
+    } else {
+        paragraph(Some(theme.text_base.clone()), Some(bg.clone()), None, inner, path)
+    };
+    let footer = footer_band_actions_image(theme.clone(), bw, None, None, Some(vec![
+        if copied {
+            footer_action(Some(theme.text_feedback_success.base.clone()), "copied".to_string(), "\u{2713}".to_string())
+        } else {
+            footer_action(None, "copy path".to_string(), "c".to_string())
+        },
+    ]), None, None);
+    let legacy_footer_image = legacy_buttons_row(theme.clone(), inner, 1, vec![
+        legacy_button(theme.clone(), 3, true, None, None, None, crate::i18n::tr("Close".to_string())),
+    ]);
+    dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None,
+        theme, width, height, crate::tui_dialog::Size::Medium, false,
+        crate::tui_screens::export_result_title.to_string(), body, Some(footer), None)
+}
 
 // Generic info panel (rename / mcp-detail placeholders) through
 // the same shell: lines base, footer actions primary.
 
 pub fn panel_image(mut base: Option<notty_image::Image>, mut offset: Option<i64>, mut max_body_height: Option<i64>, mut theme: crate::tui_theme::T,
-mut width: i64, mut height: i64, mut panel: crate::tui_dialogs::Panel) {
-    let offset = offset.unwrap_or_else(|| 0);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, panel.size);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let mut body = match panel.rich_lines {
-                        Some(rich) => {
-                            notty_image::vcat((|__x| __x.into_iter().map((|segments| row(bg, inner, (notty_image::hcat((segments.into_iter().map((|seg| text(Some((seg.seg_fg.unwrap_or(theme.text_base))), bg, Some(seg.seg_bold), (crate::tui::text_width(seg.seg_text)), seg.seg_text))).collect::<Vec<_>>())))))).collect::<Vec<_>>(),
-                            (|__x| __x.into_iter().flat_map((|segments| crate::tui_dialogs::wrap_panel_segments((std::cmp::max(1, inner)), segments))).collect::<Vec<_>>(), /* dialog-status.tsx: colored bullet, bold name, muted detail, wrapMode="word" with hanging indent */ rich)))
-                        },
-                        None => {
-                            (match panel.lines {
-                                [] => { blank(inner, 0) },
-                                lines => {
-                                    notty_image::vcat((|__x| __x.into_iter().map(((|__p_s| paragraph(Some(theme.text_base), bg, None, inner, __p_s)))).collect::<Vec<_>>(), lines))
-                                },})},};
-                    {
-                        let mut body = match max_body_height {
-                            None => { body },
-                            Some(max_height) => {
-                                {
-                                    let mut rows = /* scrollbox: slice the rendered rows at [offset] */ (0..((notty_image::height(body)))).map((|i| notty_image::vcrop(i, 1, body))).collect::<Vec<_>>().into_iter().enumerate().filter(|(__i,
-                                    __x)| ((|i, _| ((i >= offset) && (i < (offset + max_height)))))(*__i as i64, __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>();
-                                    (match rows {
-                                        [] => { blank(inner, 0) },
-                                        rows => {
-                                            notty_image::vcat(rows)
-                                        },})}},};
-                        {
-                            let mut footer = match panel.footer_actions {
-                                [] => { None },
-                                actions => {
-                                    {
-                                        let mut secondary = actions.into_iter().enumerate().filter(|(__i, __x)| ((|i, _| (i < panel.footer_secondary)))(*__i as i64, __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>();
-                                        {
-                                            let mut primary = actions.into_iter().enumerate().filter(|(__i, __x)| ((|i, _| (i >= panel.footer_secondary)))(*__i as i64, __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>();
-                                            {
-                                                let mut colored = (|__x| __x.into_iter().map((|(title, key)| footer_action((panel.footer_action_colors.into_iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v)), title, key))).collect::<Vec<_>>());
-                                                Some((footer_band_actions_image(theme, bw, None, Some((colored(secondary))), Some((colored(primary))), None, None)))
-                                            }}}},};
-                            dialog_image(base, None, Some(panel.close_label), None, None, None, None, None, Some(panel.title_prefix), None, None, None, None, None, theme, width, height,
-                            panel.size, false, panel.title, body, footer, None)
-                        }}}}}}}
-
-// ---------- ui/dialog-select.tsx ----------
-// Cell-exact DialogSelect: header/search at DIALOG_LIST_INSET,
-// DialogBleed list (bar gutter col 0, titles col 4, footers ending
-// at box-4), category headers bold muted with paddingTop 1 unless
-// first, scrollbox maxHeight floor(h/2)-6 with the selected row
-// kept visible, reserved detail area, footer band (bandInset 3 so
-// labels keep the list column) or one blank bottom row. Geometry
-// comes from Tui_dialog.layout, shared with mouse hit-testing.
+    mut width: i64, mut height: i64, mut panel: crate::tui_dialogs::Panel) -> notty_image::Image {
+    let offset = offset.unwrap_or(0);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, panel.size.clone());
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = match panel.rich_lines.clone() {
+        Some(rich) => {
+            /* dialog-status.tsx: colored bullet, bold name, muted
+               detail, wrapMode="word" with hanging indent */
+            let mut rows: Vec<notty_image::Image> = vec![];
+            for segments in rich {
+                let wrapped: Vec<Vec<crate::tui_dialogs::PanelSegment>> = crate::tui_dialogs::wrap_panel_segments(std::cmp::max(1, inner), segments);
+                for segments in wrapped {
+                    rows.push(row(Some(bg.clone()), inner, notty_image::hcat(segments.into_iter().map(|seg| {
+                        text(Some(seg.seg_fg.clone().unwrap_or(theme.text_base.clone())), Some(bg.clone()), Some(seg.seg_bold),
+                            crate::tui::text_width(seg.seg_text.clone()), seg.seg_text)
+                    }).collect::<Vec<_>>())));
+                }
+            }
+            notty_image::vcat(rows)
+        }
+        None => {
+            if panel.lines.is_empty() {
+                blank(inner, 0)
+            } else {
+                notty_image::vcat(panel.lines.clone().into_iter().map(|line| {
+                    paragraph(Some(theme.text_base.clone()), Some(bg.clone()), None, inner, line)
+                }).collect::<Vec<_>>())
+            }
+        }
+    };
+    let body = match max_body_height {
+        None => body,
+        Some(max_height) => {
+            /* scrollbox: slice the rendered rows at [offset] */
+            let bh = notty_image::height(&body);
+            let rows: Vec<notty_image::Image> = (0..bh)
+                .filter(|i| *i >= offset && *i < offset + max_height)
+                .map(|i| notty_image::vcrop(i, bh - i - 1, body.clone()))
+                .collect::<Vec<_>>();
+            if rows.is_empty() {
+                blank(inner, 0)
+            } else {
+                notty_image::vcat(rows)
+            }
+        }
+    };
+    let footer = if panel.footer_actions.is_empty() {
+        None
+    } else {
+        let secondary: Vec<(String, String)> = panel.footer_actions.iter().enumerate()
+            .filter(|(i, _)| (*i as i64) < panel.footer_secondary)
+            .map(|(_, action)| action.clone()).collect::<Vec<_>>();
+        let primary: Vec<(String, String)> = panel.footer_actions.iter().enumerate()
+            .filter(|(i, _)| (*i as i64) >= panel.footer_secondary)
+            .map(|(_, action)| action.clone()).collect::<Vec<_>>();
+        let colored = |actions: Vec<(String, String)>| {
+            actions.into_iter().map(|(title, key)| {
+                let color = panel.footer_action_colors.iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, color)| color.clone());
+                footer_action(color, title, key)
+            }).collect::<Vec<_>>()
+        };
+        Some(footer_band_actions_image(theme.clone(), bw, None, Some(colored(secondary)), Some(colored(primary)), None, None))
+    };
+    dialog_image(base, None, Some(panel.close_label.clone()), None, None, None, None, None, panel.title_prefix.clone(), None, None, None, None, None,
+        theme, width, height, panel.size.clone(), false, panel.title.clone(), body, footer, None)
+}

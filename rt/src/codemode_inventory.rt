@@ -12,64 +12,106 @@
 // A durable execute is never wrapped idempotent: it keeps its
 // start/wait/cancel phases instead.
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Registration {
     pub name: String,
     pub description: String,
+    // options.codemode as written: Json.Bool true, an object of
+    // overrides, or absent.
     pub codemode: Option<crate::json::Json>,
+    // execute was wrapped with schema/tool.ts [idempotent].
     pub execute_idempotent: bool,
+    // execute carries durable phases (schema/tool.ts [durable]).
     pub execute_durable: bool,
 }
 
-pub fn registration<T0, T1, T2, T3, T4>(codemode: T0, arg1: T1 /*RT-TODO pattern ?(execute_idempotent = false)*/, arg2: T2 /*RT-TODO pattern ?(execute_durable = false)*/, name: T3, description: T4) {
-  { name, description, codemode, execute_idempotent, execute_durable }
-
-// codemodeOverrides: the object form only; [true] is not overrides.
+// OCaml: registration ?codemode ?(execute_idempotent = false)
+//        ?(execute_durable = false) ~name ~description ()
+pub fn registration(
+    codemode: Option<crate::json::Json>,
+    execute_idempotent: bool,
+    execute_durable: bool,
+    name: String,
+    description: String,
+) -> Registration {
+    Registration {
+        name,
+        description,
+        codemode,
+        execute_idempotent,
+        execute_durable,
+    }
 }
 
-pub fn codemode_overrides<T0>(registration: T0) {
-  match registration.codemode {
-  Some(crate::json::object(_) as overrides) => Some(overrides),
-  _ => None
+// codemodeOverrides: the object form only; [true] is not overrides.
+pub fn codemode_overrides(registration: &Registration) -> Option<crate::json::Json> {
+    match &registration.codemode {
+        Some(value @ crate::json::Json::Object(_)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+fn json_find(key: &str, value: &crate::json::Json) -> Option<crate::json::Json> {
+    match value {
+        crate::json::Json::Object(fields) => fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.clone()),
+        _ => None,
+    }
+}
 
 // Whether a registered tool's Code Mode call may run again after a
 // suspend.
-}}
-
-pub fn code_mode_idempotent<T0>(registration: T0) {
-  registration.execute_idempotent
-  ||
-  match codemode_overrides registration {
-  Some(overrides) => crate::json::find("idempotent", overrides) = Some(crate::json::bool(true)),
-  None => false
+pub fn code_mode_idempotent(registration: &Registration) -> bool {
+    registration.execute_idempotent
+        || match codemode_overrides(registration) {
+            Some(overrides) => {
+                json_find("idempotent", &overrides)
+                    == Some(crate::json::Json::Bool(true))
+            }
+            None => false,
+        }
+}
 
 // The execute shape adaptTool produces: durable phases win over the
 // idempotent wrap. The tag is the one the codemode runtime stamps on
 // a wrapped execute ("CodeModeIdempotent"); a plain execute carries
 // no tag.
-}}
-
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum ExecuteShape {
     Plain,
     Idempotent,
     Durable,
 }
 
-pub fn execute_tag<T0>(arg0: T0) { match arg0 {
-  Idempotent => Some "CodeModeIdempotent",
-  Plain | Durable => None,
- }
-} // RT-TODO: value binding, call-site shape
+pub fn execute_tag(shape: ExecuteShape) -> Option<String> {
+    match shape {
+        ExecuteShape::Idempotent => Some("CodeModeIdempotent".to_string()),
+        ExecuteShape::Plain | ExecuteShape::Durable => None,
+    }
+}
 
-pub fn adapt<T0>(registration: T0) {
-  if registration.execute_durable { Durable
-  } else { if code_mode_idempotent registration { Idempotent
-  } else { Plain
+pub fn adapt(registration: &Registration) -> ExecuteShape {
+    if registration.execute_durable {
+        ExecuteShape::Durable
+    } else if code_mode_idempotent(registration) {
+        ExecuteShape::Idempotent
+    } else {
+        ExecuteShape::Plain
+    }
+}
 
 // inventoryTools, reduced to the wrapping decision per tool name; the
 // namespace tree rendering lives with the catalog/executor.
-}
-
-}}
-pub fn inventory_tools<T0>(registrations: T0) {
-  crate::list::map((|registration| (registration.name, adapt registration)), registrations)
+pub fn inventory_tools(
+    registrations: Vec<Registration>,
+) -> Vec<(String, ExecuteShape)> {
+    registrations
+        .into_iter()
+        .map(|registration| {
+            let shape = adapt(&registration);
+            (registration.name, shape)
+        })
+        .collect()
 }

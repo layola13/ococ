@@ -1,749 +1,553 @@
-// RT-TODO: extend_ranges split across parts (p01 head + this tail);
-// is_extend checks both halves, preserving the full sorted table.
-pub fn extend_ranges_tail() {
-  vec![
-      (0x11722, 0x11725),
-      (0x11727, 0x1172B),
-      (0x11A01, 0x11A0A),
-      (0x11A33, 0x11A38),
-      (0x11A3B, 0x11A3E),
-      (0x11A47, 0x11A47),
-      (0x11A51, 0x11A56),
-      (0x11A59, 0x11A5B),
-      (0x11A8A, 0x11A96),
-      (0x11A98, 0x11A99),
-      (0x11C30, 0x11C36),
-      (0x11C38, 0x11C3D),
-      (0x11C3F, 0x11C3F),
-      (0x11C92, 0x11CA7),
-      (0x11CAA, 0x11CB0),
-      (0x11CB2, 0x11CB3),
-      (0x11CB5, 0x11CB6),
-      (0x16AF0, 0x16AF4),
-      (0x16B30, 0x16B36),
-      (0x16F4F, 0x16F4F),
-      (0x16F8F, 0x16F92),
-      (0x16FE4, 0x16FE4),
-      (0x1BC9D, 0x1BC9E),
-      (0x1D167, 0x1D169),
-      (0x1D17B, 0x1D182),
-      (0x1D185, 0x1D18B),
-      (0x1D1AA, 0x1D1AD),
-      (0x1D242, 0x1D244),
-      (0x1DA00, 0x1DA36),
-      (0x1DA3B, 0x1DA6C),
-      (0x1DA75, 0x1DA75),
-      (0x1DA84, 0x1DA84),
-      (0x1DA9B, 0x1DA9F),
-      (0x1DAA1, 0x1DAAF),
-      (0x1E8D0, 0x1E8D6),
-      (0xE0100, 0xE01EF),
-    ]
-}
-pub type RtAny = String; // RT-TODO: placeholder type
+use super::*;
+use super::helpers::*;
+pub const extend_ranges: &[(i64, i64)] = &[
+    (0x300, 0x36F), (0x483, 0x489), (0x591, 0x5BD), (0x5BF, 0x5BF), (0x5C1, 0x5C2), (0x5C4, 0x5C7), 
+    (0x610, 0x61A), (0x64B, 0x65F), (0x670, 0x670), (0x6D6, 0x6DC), (0x6DF, 0x6E4), (0x6E7, 0x6E8), 
+    (0x6EA, 0x6ED), (0x711, 0x711), (0x730, 0x74A), (0x7A6, 0x7B0), (0x7EB, 0x7F3), (0x816, 0x819), 
+    (0x81B, 0x823), (0x825, 0x827), (0x829, 0x82D), (0x859, 0x85B), (0x8D3, 0x902), (0x93A, 0x93A), 
+    (0x93C, 0x93C), (0x941, 0x948), (0x94D, 0x94D), (0x951, 0x957), (0x962, 0x963), (0x981, 0x981), 
+    (0x9BC, 0x9BC), (0x9C1, 0x9C4), (0x9CD, 0x9CD), (0x9E2, 0x9E3), (0xA01, 0xA02), (0xA3C, 0xA3C), 
+    (0xA41, 0xA42), (0xA47, 0xA48), (0xA4B, 0xA4D), (0xA51, 0xA51), (0xA70, 0xA71), (0xA75, 0xA75), 
+    (0xA81, 0xA82), (0xABC, 0xABC), (0xAC1, 0xAC5), (0xAC7, 0xAC8), (0xACD, 0xACD), (0xAE2, 0xAE3), 
+    (0xB01, 0xB01), (0xB3C, 0xB3C), (0xB3F, 0xB3F), (0xB41, 0xB44), (0xB4D, 0xB4D), (0xB56, 0xB56), 
+    (0xB62, 0xB63), (0xB82, 0xB82), (0xBC0, 0xBC0), (0xBCD, 0xBCD), (0xC00, 0xC00), (0xC3E, 0xC40), 
+    (0xC46, 0xC48), (0xC4A, 0xC4D), (0xC55, 0xC56), (0xC62, 0xC63), (0xC81, 0xC81), (0xCBC, 0xCBC), 
+    (0xCBF, 0xCBF), (0xCC6, 0xCC6), (0xCCC, 0xCCD), (0xCE2, 0xCE3), (0xD01, 0xD01), (0xD41, 0xD44), 
+    (0xD4D, 0xD4D), (0xD62, 0xD63), (0xDCA, 0xDCA), (0xDD2, 0xDD4), (0xDD6, 0xDD6), (0xE31, 0xE31), 
+    (0xE34, 0xE3A), (0xE47, 0xE4E), (0xEB1, 0xEB1), (0xEB4, 0xEB9), (0xEBB, 0xEBC), (0xEC8, 0xECD), 
+    (0xF18, 0xF19), (0xF35, 0xF35), (0xF37, 0xF37), (0xF39, 0xF39), (0xF71, 0xF7E), (0xF80, 0xF84), 
+    (0xF86, 0xF87), (0xF8D, 0xF97), (0xF99, 0xFBC), (0xFC6, 0xFC6), (0x102D, 0x1030), (0x1032, 
+    0x1037), (0x1039, 0x103A), (0x103D, 0x103E), (0x1058, 0x1059), (0x105E, 0x1060), (0x1071, 
+    0x1074), (0x1082, 0x1082), (0x1085, 0x1086), (0x108D, 0x108D), (0x109D, 0x109D), (0x1160, 
+    0x11FF), (0x135D, 0x135F), (0x1712, 0x1714), (0x1732, 0x1734), (0x1752, 0x1753), (0x1772, 
+    0x1773), (0x17B4, 0x17B5), (0x17B7, 0x17BD), (0x17C6, 0x17C6), (0x17C9, 0x17D3), (0x17DD, 
+    0x17DD), (0x180B, 0x180E), (0x18A9, 0x18A9), (0x1920, 0x1922), (0x1927, 0x1928), (0x1932, 
+    0x1932), (0x1939, 0x193B), (0x1A17, 0x1A18), (0x1A1B, 0x1A1B), (0x1A56, 0x1A56), (0x1A58, 
+    0x1A5E), (0x1A60, 0x1A60), (0x1A62, 0x1A62), (0x1A65, 0x1A6C), (0x1A73, 0x1A7C), (0x1A7F, 
+    0x1A7F), (0x1AB0, 0x1ABE), (0x1B00, 0x1B03), (0x1B34, 0x1B34), (0x1B36, 0x1B3A), (0x1B3C, 
+    0x1B3C), (0x1B42, 0x1B42), (0x1B6B, 0x1B73), (0x1B80, 0x1B81), (0x1BA2, 0x1BA5), (0x1BA8, 
+    0x1BA9), (0x1BAB, 0x1BAD), (0x1BE6, 0x1BE6), (0x1BE8, 0x1BE9), (0x1BED, 0x1BED), (0x1BEF, 
+    0x1BF1), (0x1C2C, 0x1C33), (0x1C36, 0x1C37), (0x1CD0, 0x1CD2), (0x1CD4, 0x1CE0), (0x1CE2, 
+    0x1CE8), (0x1CED, 0x1CED), (0x1CF4, 0x1CF4), (0x1CF8, 0x1CF9), (0x1DC0, 0x1DF5), (0x1DFC, 
+    0x1DFF), (0x200C, 0x200C), (0x20D0, 0x20F0), (0x2CEF, 0x2CF1), (0x2D7F, 0x2D7F), (0x2DE0, 
+    0x2DFF), (0x302A, 0x302F), (0x3099, 0x309A), (0xA66F, 0xA672), (0xA674, 0xA67D), (0xA69E, 
+    0xA69F), (0xA6F0, 0xA6F1), (0xA802, 0xA802), (0xA806, 0xA806), (0xA80B, 0xA80B), (0xA825, 
+    0xA826), (0xA8C4, 0xA8C4), (0xA8E0, 0xA8F1), (0xA926, 0xA92D), (0xA947, 0xA951), (0xA980, 
+    0xA982), (0xA9B3, 0xA9B3), (0xA9B6, 0xA9B9), (0xA9BC, 0xA9BC), (0xA9E5, 0xA9E5), (0xAA29, 
+    0xAA2E), (0xAA31, 0xAA32), (0xAA35, 0xAA36), (0xAA43, 0xAA43), (0xAA4C, 0xAA4C), (0xAA7C, 
+    0xAA7C), (0xAAB0, 0xAAB0), (0xAAB2, 0xAAB4), (0xAAB7, 0xAAB8), (0xAABE, 0xAABF), (0xAAC1, 
+    0xAAC1), (0xAAEC, 0xAAED), (0xAAF6, 0xAAF6), (0xABE5, 0xABE5), (0xABE8, 0xABE8), (0xABED, 
+    0xABED), (0xFB1E, 0xFB1E), (0xFE00, 0xFE0F), (0xFE20, 0xFE2F), (0x101FD, 0x101FD), (0x102E0, 
+    0x102E0), (0x10376, 0x1037A), (0x10A01, 0x10A03), (0x10A05, 0x10A06), (0x10A0C, 0x10A0F), 
+    (0x10A38, 0x10A3A), (0x10A3F, 0x10A3F), (0x10AE5, 0x10AE6), (0x11001, 0x11001), (0x11038, 
+    0x11046), (0x11070, 0x11070), (0x11073, 0x11074), (0x1107F, 0x11081), (0x110B3, 0x110B6), 
+    (0x110B9, 0x110BA), (0x11100, 0x11102), (0x11127, 0x1112B), (0x1112D, 0x11134), (0x11173, 
+    0x11173), (0x11180, 0x11181), (0x111B6, 0x111BE), (0x111CA, 0x111CC), (0x1122F, 0x11231), 
+    (0x11234, 0x11234), (0x11236, 0x11237), (0x112DF, 0x112DF), (0x112E3, 0x112EA), (0x11300, 
+    0x11301), (0x1133C, 0x1133C), (0x11340, 0x11340), (0x11366, 0x1136C), (0x11370, 0x11374), 
+    (0x11438, 0x1143F), (0x11442, 0x11444), (0x11446, 0x11446), (0x114B3, 0x114B8), (0x114BA, 
+    0x114BA), (0x114BF, 0x114C0), (0x114C2, 0x114C3), (0x115B2, 0x115B5), (0x115BC, 0x115BD), 
+    (0x115BF, 0x115C0), (0x115DC, 0x115DD), (0x11633, 0x1163A), (0x1163D, 0x1163D), (0x1163F, 
+    0x11640), (0x116AB, 0x116AB), (0x116AD, 0x116AD), (0x116B0, 0x116B5), (0x116B7, 0x116B7), 
+    (0x1171D, 0x1171F), (0x11722, 0x11725), (0x11727, 0x1172B), (0x11A01, 0x11A0A), (0x11A33, 
+    0x11A38), (0x11A3B, 0x11A3E), (0x11A47, 0x11A47), (0x11A51, 0x11A56), (0x11A59, 0x11A5B), 
+    (0x11A8A, 0x11A96), (0x11A98, 0x11A99), (0x11C30, 0x11C36), (0x11C38, 0x11C3D), (0x11C3F, 
+    0x11C3F), (0x11C92, 0x11CA7), (0x11CAA, 0x11CB0), (0x11CB2, 0x11CB3), (0x11CB5, 0x11CB6), 
+    (0x16AF0, 0x16AF4), (0x16B30, 0x16B36), (0x16F4F, 0x16F4F), (0x16F8F, 0x16F92), (0x16FE4, 
+    0x16FE4), (0x1BC9D, 0x1BC9E), (0x1D167, 0x1D169), (0x1D17B, 0x1D182), (0x1D185, 0x1D18B), 
+    (0x1D1AA, 0x1D1AD), (0x1D242, 0x1D244), (0x1DA00, 0x1DA36), (0x1DA3B, 0x1DA6C), (0x1DA75, 
+    0x1DA75), (0x1DA84, 0x1DA84), (0x1DA9B, 0x1DA9F), (0x1DAA1, 0x1DAAF), (0x1E8D0, 0x1E8D6), 
+    (0xE0100, 0xE01EF), 
+];
 
-pub fn is_extend(cp: RtAny) {
-    in_ranges cp extend_ranges || in_ranges cp extend_ranges_tail
-  || (cp >= 0x1F3FB && cp <= 0x1F3FF)
-
-
-}
-pub fn spacing_mark_ranges() {
-  vec![
-      (0x903, 0x903);
-      (0x93B, 0x93B);
-      (0x93E, 0x940);
-      (0x949, 0x94C);
-      (0x94E, 0x94F);
-      (0x982, 0x983);
-      (0x9BE, 0x9C0);
-      (0x9C7, 0x9C8);
-      (0x9CB, 0x9CC);
-      (0x9D7, 0x9D7);
-      (0xA03, 0xA03);
-      (0xA3E, 0xA40);
-      (0xA83, 0xA83);
-      (0xABE, 0xAC0);
-      (0xAC9, 0xAC9);
-      (0xACB, 0xACC);
-      (0xB02, 0xB03);
-      (0xB3E, 0xB3E);
-      (0xB40, 0xB40);
-      (0xB47, 0xB48);
-      (0xB4B, 0xB4C);
-      (0xB57, 0xB57);
-      (0xBBE, 0xBBF);
-      (0xBC1, 0xBC2);
-      (0xBC6, 0xBC8);
-      (0xBCA, 0xBCC);
-      (0xBD7, 0xBD7);
-      (0xC01, 0xC03);
-      (0xC41, 0xC44);
-      (0xC82, 0xC83);
-      (0xCBE, 0xCBE);
-      (0xCC0, 0xCC4);
-      (0xCC7, 0xCC8);
-      (0xCCA, 0xCCB);
-      (0xCD5, 0xCD6);
-      (0xD02, 0xD03);
-      (0xD3E, 0xD40);
-      (0xD46, 0xD48);
-      (0xD4A, 0xD4C);
-      (0xD57, 0xD57);
-      (0xD82, 0xD82);
-      (0xDCA, 0xDCA);
-      (0xDCF, 0xDD1);
-      (0xDD8, 0xDDF);
-      (0xDF2, 0xDF3);
-      (0xE32, 0xE33);
-      (0xE45, 0xE46);
-      (0xEB2, 0xEB3);
-      (0xEC5, 0xEC6);
-      (0xF3E, 0xF3E);
-      (0xF3F, 0xF3F);
-      (0xF7F, 0xF7F);
-      (0x102B, 0x102C);
-      (0x1031, 0x1031);
-      (0x1038, 0x1038);
-      (0x103B, 0x103C);
-      (0x1056, 0x1057);
-      (0x1062, 0x1064);
-      (0x1067, 0x106D);
-      (0x1083, 0x1084);
-      (0x1087, 0x108C);
-      (0x108F, 0x108F);
-      (0x109A, 0x109C);
-      (0x17B6, 0x17B6);
-      (0x17BE, 0x17C5);
-      (0x17C7, 0x17C8);
-      (0x1923, 0x1926);
-      (0x1929, 0x192B);
-      (0x1930, 0x1931);
-      (0x1933, 0x1938);
-      (0x19B0, 0x19C0);
-      (0x19C8, 0x19C9);
-      (0x1A19, 0x1A1A);
-      (0x1A55, 0x1A55);
-      (0x1A57, 0x1A57);
-      (0x1A61, 0x1A61);
-      (0x1A63, 0x1A64);
-      (0x1A6D, 0x1A72);
-      (0x1B04, 0x1B04);
-      (0x1B35, 0x1B35);
-      (0x1B3B, 0x1B3B);
-      (0x1B3D, 0x1B41);
-      (0x1B43, 0x1B44);
-      (0x1B82, 0x1B82);
-      (0x1BA1, 0x1BA1);
-      (0x1BA6, 0x1BA7);
-      (0x1BAA, 0x1BAA);
-      (0x1BE7, 0x1BE7);
-      (0x1BEA, 0x1BEC);
-      (0x1BEE, 0x1BEE);
-      (0x1BF2, 0x1BF3);
-      (0x1C24, 0x1C2B);
-      (0x1C34, 0x1C35);
-      (0x1CE1, 0x1CE1);
-      (0x1CF7, 0x1CF7);
-      (0x302E, 0x302F);
-      (0xA788, 0xA788);
-      (0xA823, 0xA824);
-      (0xA827, 0xA827);
-      (0xA880, 0xA881);
-      (0xA8B4, 0xA8C3);
-      (0xA952, 0xA953);
-      (0xA983, 0xA983);
-      (0xA9B4, 0xA9B5);
-      (0xA9BA, 0xA9BB);
-      (0xA9BE, 0xA9C0);
-      (0xA9E6, 0xA9E6);
-      (0xAA2F, 0xAA30);
-      (0xAA33, 0xAA34);
-      (0xAA40, 0xAA42);
-      (0xAA7B, 0xAA7B);
-      (0xAAB1, 0xAAB1);
-      (0xAAB5, 0xAAB6);
-      (0xAAB9, 0xAABD);
-      (0xAAC0, 0xAAC0);
-      (0xAAC2, 0xAAC2);
-      (0xAADB, 0xAADD);
-      (0xABE3, 0xABE4);
-      (0xABE6, 0xABE7);
-      (0xABE9, 0xABEA);
-      (0xABEC, 0xABEC);
-      (0x11003, 0x11003);
-      (0x11082, 0x11082);
-      (0x110B0, 0x110B2);
-      (0x110B7, 0x110B8);
-      (0x11103, 0x11103);
-      (0x11182, 0x11182);
-      (0x111B3, 0x111B5);
-      (0x111BF, 0x111C0);
-      (0x111C2, 0x111C3);
-      (0x111C9, 0x111C9);
-      (0x111CE, 0x111CF);
-      (0x1122C, 0x1122E);
-      (0x11232, 0x11233);
-      (0x11235, 0x11235);
-      (0x112E0, 0x112E2);
-      (0x11302, 0x11303);
-      (0x1133D, 0x1133E);
-      (0x1133F, 0x1133F);
-      (0x11341, 0x11348);
-      (0x1134B, 0x1134C);
-      (0x11357, 0x11357);
-      (0x1135D, 0x11361);
-      (0x11435, 0x11437);
-      (0x11440, 0x11441);
-      (0x11445, 0x11445);
-      (0x114B1, 0x114B2);
-      (0x114B9, 0x114B9);
-      (0x114BB, 0x114BE);
-      (0x114C1, 0x114C1);
-      (0x115AF, 0x115B1);
-      (0x115B8, 0x115BB);
-      (0x115BE, 0x115BE);
-      (0x115C1, 0x115DB);
-      (0x11630, 0x11632);
-      (0x1163B, 0x1163C);
-      (0x1163E, 0x1163E);
-      (0x11643, 0x11643);
-      (0x1164D, 0x1164D);
-      (0x116B6, 0x116B6);
-      (0x11700, 0x11701);
-      (0x11704, 0x11704);
-      (0x11720, 0x11721);
-      (0x11726, 0x11726);
-      (0x11A0B, 0x11A32);
-      (0x11A39, 0x11A3A);
-      (0x11A3F, 0x11A46);
-      (0x11A48, 0x11A4A);
-      (0x11A57, 0x11A58);
-      (0x11A5C, 0x11A83);
-      (0x11A86, 0x11A89);
-      (0x11A97, 0x11A97);
-      (0x11C2C, 0x11C2F);
-      (0x11C3E, 0x11C3E);
-      (0x11C40, 0x11C45);
-      (0x11C50, 0x11C6C);
-      (0x11C92, 0x11C92);
-      (0x16B35, 0x16B35);
-      (0x16F51, 0x16F7E);
-      (0x16F93, 0x16F9F);
-      (0x16FE3, 0x16FE3);
-      (0x1BC9F, 0x1BC9F);
-      (0x1D165, 0x1D166);
-      (0x1D16D, 0x1D172);
-    ];
-
-
-}
-pub fn is_spacing_mark(cp: RtAny) {
-    in_ranges cp spacing_mark_ranges
-
-
-}
-pub fn prepend_ranges() {
-  vec![
-      (0x600, 0x605);
-      (0x6DD, 0x6DD);
-      (0x70F, 0x70F);
-      (0x890, 0x891);
-      (0x8E2, 0x8E2);
-      (0xD4E, 0xD4E);
-      (0x10A06, 0x10A0B);
-      (0x10A15, 0x10A15);
-      (0x10A38, 0x10A3A);
-      (0x10A3F, 0x10A3F);
-      (0x10AE5, 0x10AE6);
-      (0x110BD, 0x110BD);
-      (0x110CD, 0x110CD);
-      (0x111C0, 0x111C0);
-      (0x111C2, 0x111C5);
-      (0x111C9, 0x111C9);
-      (0x111D0, 0x111D0);
-      (0x1BCA0, 0x1BCA3);
-      (0x1D173, 0x1D17A);
-    ];
-
-
-}
-pub fn is_prepend(cp: RtAny) {
-    in_ranges cp prepend_ranges
-
-
-}
-pub fn is_control(cp: RtAny) {
-  (cp < 0x20 && cp != 0x0D && cp != 0x0A)
-  || (cp >= 0x7F && cp <= 0x9F)
-  || cp = 0xAD || cp = 0x61C || cp = 0x180E
-  || cp = 0x200B || (cp >= 0x200E && cp <= 0x200F)
-  || (cp >= 0x202A && cp <= 0x202E)
-  || (cp >= 0x2060 && cp <= 0x2064)
-  || (cp >= 0x2066 && cp <= 0x206F)
-  || cp = 0xFEFF || (cp >= 0xFFF0 && cp <= 0xFFFB)
-
-
-}
-pub fn extended_pictographic_ranges() {
-  vec![
-      (0xA9, 0xA9);
-      (0xAE, 0xAE);
-      (0x203C, 0x203C);
-      (0x2049, 0x2049);
-      (0x2122, 0x2122);
-      (0x2139, 0x2139);
-      (0x2194, 0x2199);
-      (0x21A9, 0x21AA);
-      (0x231A, 0x231B);
-      (0x2328, 0x2328);
-      (0x2388, 0x2388);
-      (0x23CF, 0x23CF);
-      (0x23E9, 0x23F3);
-      (0x23F8, 0x23FA);
-      (0x24C2, 0x24C2);
-      (0x25AA, 0x25AB);
-      (0x25B6, 0x25B6);
-      (0x25C0, 0x25C0);
-      (0x25FB, 0x25FE);
-      (0x2600, 0x27BF);
-      (0x2934, 0x2935);
-      (0x2B05, 0x2B07);
-      (0x2B1B, 0x2B1C);
-      (0x2B50, 0x2B50);
-      (0x2B55, 0x2B55);
-      (0x3030, 0x3030);
-      (0x303D, 0x303D);
-      (0x3297, 0x3297);
-      (0x3299, 0x3299);
-      (0x1F000, 0x1FAFF);
-    ];
-
-
-}
-pub fn is_extended_pictographic(cp: RtAny) {
-    in_ranges cp extended_pictographic_ranges
-
-
-}
-pub fn is_virama(cp: RtAny) {
-  list::mem cp
-    [
-      0x94D; 0x9CD; 0xA4D; 0xACD; 0xB4D; 0xBCD; 0xC4D; 0xCCD; 0xD4D;
-      0xDCA; 0x1039; 0x17D1; 0x17D3; 0x1B45; 0xA98B; 0xA9C0; 0xAAF6;
-      0xEB9; 0xEBA; 0x110B9; 0x11133; 0x111C0; 0x11241; 0x11722;
-      0x11A47; 0x11C3F; 0x16AF5;
-    ]
-
-
-}
-pub enum Jamo {
-    L,
-    V,
-    T,
-    LV,
-    LVT,
-    Other,
+pub fn is_extend(cp: i64) -> bool {
+    in_ranges(cp, extend_ranges) || (cp >= 0x1F3FB && cp <= 0x1F3FF)
 }
 
-/* UAX #29 Grapheme_Cluster_Break jamo classes, as Intl.Segmenter
-   (util/locale.ts graphemes) reads them: V is U+1160..U+11A7 and
-   T starts at U+11A8 -- a V range running to U+11FF swallowed
-   every T, so GB8 (LVT|T x T) never fired for the main block
-   and an LVT syllable split from its trailing T jamo. */
-pub fn jamo_class(cp: RtAny) {
-  if (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0xA960 && cp <= 0xA97C)
-  { L
-  } else { if (cp >= 0x1160 && cp <= 0x11A7) || (cp >= 0xD7B0 && cp <= 0xD7C6)
-  { V
-  } else { if (cp >= 0x11A8 && cp <= 0x11FF) || (cp >= 0xD7FB && cp <= 0xD7FF)
-  { T
-  } else { if cp >= 0xAC00 && cp <= 0xD7A3 {
-    if (cp - 0xAC00) % 28 = 0 { LV } else { LVT
-  } else { Other
+pub const spacing_mark_ranges: &[(i64, i64)] = &[
+    (0x903, 0x903), (0x93B, 0x93B), (0x93E, 0x940), (0x949, 0x94C), (0x94E, 0x94F), (0x982, 0x983), 
+    (0x9BE, 0x9C0), (0x9C7, 0x9C8), (0x9CB, 0x9CC), (0x9D7, 0x9D7), (0xA03, 0xA03), (0xA3E, 0xA40), 
+    (0xA83, 0xA83), (0xABE, 0xAC0), (0xAC9, 0xAC9), (0xACB, 0xACC), (0xB02, 0xB03), (0xB3E, 0xB3E), 
+    (0xB40, 0xB40), (0xB47, 0xB48), (0xB4B, 0xB4C), (0xB57, 0xB57), (0xBBE, 0xBBF), (0xBC1, 0xBC2), 
+    (0xBC6, 0xBC8), (0xBCA, 0xBCC), (0xBD7, 0xBD7), (0xC01, 0xC03), (0xC41, 0xC44), (0xC82, 0xC83), 
+    (0xCBE, 0xCBE), (0xCC0, 0xCC4), (0xCC7, 0xCC8), (0xCCA, 0xCCB), (0xCD5, 0xCD6), (0xD02, 0xD03), 
+    (0xD3E, 0xD40), (0xD46, 0xD48), (0xD4A, 0xD4C), (0xD57, 0xD57), (0xD82, 0xD82), (0xDCA, 0xDCA), 
+    (0xDCF, 0xDD1), (0xDD8, 0xDDF), (0xDF2, 0xDF3), (0xE32, 0xE33), (0xE45, 0xE46), (0xEB2, 0xEB3), 
+    (0xEC5, 0xEC6), (0xF3E, 0xF3E), (0xF3F, 0xF3F), (0xF7F, 0xF7F), (0x102B, 0x102C), (0x1031, 
+    0x1031), (0x1038, 0x1038), (0x103B, 0x103C), (0x1056, 0x1057), (0x1062, 0x1064), (0x1067, 
+    0x106D), (0x1083, 0x1084), (0x1087, 0x108C), (0x108F, 0x108F), (0x109A, 0x109C), (0x17B6, 
+    0x17B6), (0x17BE, 0x17C5), (0x17C7, 0x17C8), (0x1923, 0x1926), (0x1929, 0x192B), (0x1930, 
+    0x1931), (0x1933, 0x1938), (0x19B0, 0x19C0), (0x19C8, 0x19C9), (0x1A19, 0x1A1A), (0x1A55, 
+    0x1A55), (0x1A57, 0x1A57), (0x1A61, 0x1A61), (0x1A63, 0x1A64), (0x1A6D, 0x1A72), (0x1B04, 
+    0x1B04), (0x1B35, 0x1B35), (0x1B3B, 0x1B3B), (0x1B3D, 0x1B41), (0x1B43, 0x1B44), (0x1B82, 
+    0x1B82), (0x1BA1, 0x1BA1), (0x1BA6, 0x1BA7), (0x1BAA, 0x1BAA), (0x1BE7, 0x1BE7), (0x1BEA, 
+    0x1BEC), (0x1BEE, 0x1BEE), (0x1BF2, 0x1BF3), (0x1C24, 0x1C2B), (0x1C34, 0x1C35), (0x1CE1, 
+    0x1CE1), (0x1CF7, 0x1CF7), (0x302E, 0x302F), (0xA788, 0xA788), (0xA823, 0xA824), (0xA827, 
+    0xA827), (0xA880, 0xA881), (0xA8B4, 0xA8C3), (0xA952, 0xA953), (0xA983, 0xA983), (0xA9B4, 
+    0xA9B5), (0xA9BA, 0xA9BB), (0xA9BE, 0xA9C0), (0xA9E6, 0xA9E6), (0xAA2F, 0xAA30), (0xAA33, 
+    0xAA34), (0xAA40, 0xAA42), (0xAA7B, 0xAA7B), (0xAAB1, 0xAAB1), (0xAAB5, 0xAAB6), (0xAAB9, 
+    0xAABD), (0xAAC0, 0xAAC0), (0xAAC2, 0xAAC2), (0xAADB, 0xAADD), (0xABE3, 0xABE4), (0xABE6, 
+    0xABE7), (0xABE9, 0xABEA), (0xABEC, 0xABEC), (0x11003, 0x11003), (0x11082, 0x11082), (0x110B0, 
+    0x110B2), (0x110B7, 0x110B8), (0x11103, 0x11103), (0x11182, 0x11182), (0x111B3, 0x111B5), 
+    (0x111BF, 0x111C0), (0x111C2, 0x111C3), (0x111C9, 0x111C9), (0x111CE, 0x111CF), (0x1122C, 
+    0x1122E), (0x11232, 0x11233), (0x11235, 0x11235), (0x112E0, 0x112E2), (0x11302, 0x11303), 
+    (0x1133D, 0x1133E), (0x1133F, 0x1133F), (0x11341, 0x11348), (0x1134B, 0x1134C), (0x11357, 
+    0x11357), (0x1135D, 0x11361), (0x11435, 0x11437), (0x11440, 0x11441), (0x11445, 0x11445), 
+    (0x114B1, 0x114B2), (0x114B9, 0x114B9), (0x114BB, 0x114BE), (0x114C1, 0x114C1), (0x115AF, 
+    0x115B1), (0x115B8, 0x115BB), (0x115BE, 0x115BE), (0x115C1, 0x115DB), (0x11630, 0x11632), 
+    (0x1163B, 0x1163C), (0x1163E, 0x1163E), (0x11643, 0x11643), (0x1164D, 0x1164D), (0x116B6, 
+    0x116B6), (0x11700, 0x11701), (0x11704, 0x11704), (0x11720, 0x11721), (0x11726, 0x11726), 
+    (0x11A0B, 0x11A32), (0x11A39, 0x11A3A), (0x11A3F, 0x11A46), (0x11A48, 0x11A4A), (0x11A57, 
+    0x11A58), (0x11A5C, 0x11A83), (0x11A86, 0x11A89), (0x11A97, 0x11A97), (0x11C2C, 0x11C2F), 
+    (0x11C3E, 0x11C3E), (0x11C40, 0x11C45), (0x11C50, 0x11C6C), (0x11C92, 0x11C92), (0x16B35, 
+    0x16B35), (0x16F51, 0x16F7E), (0x16F93, 0x16F9F), (0x16FE3, 0x16FE3), (0x1BC9F, 0x1BC9F), 
+    (0x1D165, 0x1D166), (0x1D16D, 0x1D172), 
+];
 
+pub fn is_spacing_mark(cp: i64) -> bool {
+    in_ranges(cp, spacing_mark_ranges)
+}
 
+pub const prepend_ranges: &[(i64, i64)] = &[
+    (0x600, 0x605), (0x6DD, 0x6DD), (0x70F, 0x70F), (0x890, 0x891), (0x8E2, 0x8E2), (0xD4E, 0xD4E), 
+    (0x10A06, 0x10A0B), (0x10A15, 0x10A15), (0x10A38, 0x10A3A), (0x10A3F, 0x10A3F), (0x10AE5, 
+    0x10AE6), (0x110BD, 0x110BD), (0x110CD, 0x110CD), (0x111C0, 0x111C0), (0x111C2, 0x111C5), 
+    (0x111C9, 0x111C9), (0x111D0, 0x111D0), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), 
+];
 
-}}}}}}
-pub fn graphemes(s: RtAny) {
-  let cps = array::of_list (codepoints s);
-  pub fn ri_run_before(i: RtAny) {  };
-    let go = |j, count| {  };
-      if j < 0 { count
-      } else {
-        let mut cp = fst cps[j];
-        if cp >= 0x1F1E6 && cp <= 0x1F1FF { go (j - 1) (count + 1)
-        } else { count
-    go (i - 1) 0
-  /* GB11: Extended_Pictographic Extend* ZWJ x Extended_Pictographic */
-  let emoji_zwj_before = |i| {  };
-    /* cps.(i-1) is ZWJ; scan back over Extend for a pictograph */
-    let go = |j| {  };
-      if j < 0 { false
-      } else {
-        let mut cp = fst cps[j];
-        if is_extend cp { go (j - 1)
-        } else { is_extended_pictographic cp
-    i >= 2 && fst cps[i - 1] = 0x200D && go (i - 2)
-  let break_before = |i| {  };
-    if i = 0 { true
-    } else { {
-      let mut prev = fst cps[i - 1] and cp = fst cps[i];
-      if prev = 0x0D && cp = 0x0A { false /* GB3 */
-      } else { if prev = 0x0D || prev = 0x0A || is_control prev { true
-      } else { if cp = 0x0D || cp = 0x0A || is_control cp { true
-      } else { {
-        match (jamo_class prev, jamo_class cp) {
-        L, (L | V | LV | LVT) => false
-        (LV | V), (V | T) => false
-        (LVT | T), T => false
-        _ => 
-            if is_extend cp || cp = 0x200D { false /* GB9 */
-            } else { if is_spacing_mark cp { false /* GB9a */
-            } else { if is_prepend prev { false /* GB9b */
-            } else { if
-              /* GB9c: Indic consonant [Extend|Link]* Link x consonant */
-              is_virama prev
-              || (is_extend prev && i >= 2 && is_virama (fst cps[i - 2]))
-            { false
-            } else { if emoji_zwj_before i && is_extended_pictographic cp
-            { false /* GB11 */
-            } else { if
-              cp >= 0x1F1E6 && cp <= 0x1F1FF
-              && prev >= 0x1F1E6 && prev <= 0x1F1FF
-              && ri_run_before i % 2 = 1
-            { false /* GB12/GB13 */
-            } else { true
+pub fn is_prepend(cp: i64) -> bool { in_ranges(cp, prepend_ranges) }
 
+pub fn is_control(cp: i64) -> bool {
+    (cp < 0x20 && cp != 0x0D && cp != 0x0A)
+        || (cp >= 0x7F && cp <= 0x9F)
+        || cp == 0xAD || cp == 0x61C || cp == 0x180E
+        || cp == 0x200B || (cp >= 0x200E && cp <= 0x200F)
+        || (cp >= 0x202A && cp <= 0x202E)
+        || (cp >= 0x2060 && cp <= 0x2064)
+        || (cp >= 0x2066 && cp <= 0x206F)
+        || cp == 0xFEFF || (cp >= 0xFFF0 && cp <= 0xFFFB)
+}
+
+pub const extended_pictographic_ranges: &[(i64, i64)] = &[
+    (0xA9, 0xA9), (0xAE, 0xAE), (0x203C, 0x203C), (0x2049, 0x2049), (0x2122, 0x2122), (0x2139, 
+    0x2139), (0x2194, 0x2199), (0x21A9, 0x21AA), (0x231A, 0x231B), (0x2328, 0x2328), (0x2388, 
+    0x2388), (0x23CF, 0x23CF), (0x23E9, 0x23F3), (0x23F8, 0x23FA), (0x24C2, 0x24C2), (0x25AA, 
+    0x25AB), (0x25B6, 0x25B6), (0x25C0, 0x25C0), (0x25FB, 0x25FE), (0x2600, 0x27BF), (0x2934, 
+    0x2935), (0x2B05, 0x2B07), (0x2B1B, 0x2B1C), (0x2B50, 0x2B50), (0x2B55, 0x2B55), (0x3030, 
+    0x3030), (0x303D, 0x303D), (0x3297, 0x3297), (0x3299, 0x3299), (0x1F000, 0x1FAFF), 
+];
+
+pub fn is_extended_pictographic(cp: i64) -> bool {
+    in_ranges(cp, extended_pictographic_ranges)
+}
+
+pub fn is_virama(cp: i64) -> bool {
+    [0x94D, 0x9CD, 0xA4D, 0xACD, 0xB4D, 0xBCD, 0xC4D, 0xCCD, 0xD4D,
+     0xDCA, 0x1039, 0x17D1, 0x17D3, 0x1B45, 0xA98B, 0xA9C0, 0xAAF6,
+     0xEB9, 0xEBA, 0x110B9, 0x11133, 0x111C0, 0x11241, 0x11722,
+     0x11A47, 0x11C3F, 0x16AF5].contains(&cp)
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Jamo { L, V, T, LV, LVT, Other }
+
+// UAX #29 Grapheme_Cluster_Break jamo classes, as Intl.Segmenter
+// (util/locale.ts graphemes) reads them: V is U+1160..U+11A7 and
+// T starts at U+11A8 -- a V range running to U+11FF swallowed
+// every T, so GB8 (LVT|T x T) never fired for the main block
+// and an LVT syllable split from its trailing T jamo.
+pub fn jamo_class(cp: i64) -> Jamo {
+    if (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0xA960 && cp <= 0xA97C) {
+        Jamo::L
+    } else if (cp >= 0x1160 && cp <= 0x11A7)
+            || (cp >= 0xD7B0 && cp <= 0xD7C6) {
+        Jamo::V
+    } else if (cp >= 0x11A8 && cp <= 0x11FF)
+            || (cp >= 0xD7FB && cp <= 0xD7FF) {
+        Jamo::T
+    } else if cp >= 0xAC00 && cp <= 0xD7A3 {
+        if (cp - 0xAC00) % 28 == 0 { Jamo::LV } else { Jamo::LVT }
+    } else { Jamo::Other }
+}
+
+pub fn graphemes(s: &str) -> Vec<String> {
+    let cps = codepoints(s);
+    let ri_run_before = |i: usize| {
+        let mut count = 0i64;
+        let mut j = i;
+        while j > 0 {
+            let cp = cps[j - 1].0;
+            if cp >= 0x1F1E6 && cp <= 0x1F1FF {
+                count += 1;
+                j -= 1;
+            } else { break; }
+        }
+        count
+    };
+    // GB11: Extended_Pictographic Extend* ZWJ x Extended_Pictographic
+    let emoji_zwj_before = |i: usize| {
+        // cps[i-1] is ZWJ; scan back over Extend for a pictograph
+        if i < 2 || cps[i - 1].0 != 0x200D { return false; }
+        let mut j = i - 1;
+        loop {
+            if j == 0 { return false; }
+            let cp = cps[j - 1].0;
+            if is_extend(cp) { j -= 1; }
+            else { return is_extended_pictographic(cp); }
+        }
+    };
+    let break_before = |i: usize| {
+        if i == 0 { return true; }
+        let prev = cps[i - 1].0;
+        let cp = cps[i].0;
+        if prev == 0x0D && cp == 0x0A { return false; } // GB3
+        if prev == 0x0D || prev == 0x0A || is_control(prev) { return true; }
+        if cp == 0x0D || cp == 0x0A || is_control(cp) { return true; }
+        let jamo_break = match (jamo_class(prev), jamo_class(cp)) {
+            (Jamo::L, Jamo::L) | (Jamo::L, Jamo::V) | (Jamo::L, Jamo::LV)
+            | (Jamo::L, Jamo::LVT) => Some(false),
+            (Jamo::LV, Jamo::V) | (Jamo::LV, Jamo::T) | (Jamo::V, Jamo::V)
+            | (Jamo::V, Jamo::T) => Some(false),
+            (Jamo::LVT, Jamo::T) | (Jamo::T, Jamo::T) => Some(false),
+            _ => None,
+        };
+        if let Some(result) = jamo_break { return result; }
+        if is_extend(cp) || cp == 0x200D { return false; } // GB9
+        if is_spacing_mark(cp) { return false; } // GB9a
+        if is_prepend(prev) { return false; } // GB9b
+        // GB9c: Indic consonant [Extend|Link]* Link x consonant
+        if is_virama(prev)
+                || (is_extend(prev) && i >= 2 && is_virama(cps[i - 2].0)) {
+            return false;
+        }
+        if emoji_zwj_before(i) && is_extended_pictographic(cp) {
+            return false; // GB11
+        }
+        if cp >= 0x1F1E6 && cp <= 0x1F1FF
+                && prev >= 0x1F1E6 && prev <= 0x1F1FF
+                && ri_run_before(i) % 2 == 1 {
+            return false; // GB12/GB13
+        }
+        true
+    };
+    let mut clusters: Vec<String> = vec![];
+    let mut current = String::new();
+    for (i, (_, text)) in cps.iter().enumerate() {
+        if break_before(i) && !current.is_empty() {
+            clusters.push(std::mem::take(&mut current));
+        }
+        current.push_str(text);
     }
-  let mut clusters = ref [];
-  let mut current = buffer::create 8;
-  array::iteri
-    (fun i (_, Text) ->
-      if break_before i && buffer::length current > 0 { {
-        clusters = buffer::contents current /*RT-TODO: cons ::*/ , *clusters;
-        buffer::clear current
-      };
-      buffer::add_string current text)
-    cps;
-  if buffer::length current > 0 {
-    clusters = buffer::contents current /*RT-TODO: cons ::*/ , *clusters;
-  list::rev *clusters
-
-/* Terminal cell width, string-width 7 / Bun.stringWidth semantics
-   (util/string-width): ANSI escapes stripped, control and combining
-   count 0, East Asian Wide/Fullwidth and emoji presentation count
-   2, text-presentation emoji count 1 unless VS16/keycap/ZWJ joins
-   them, regional indicator pair counts 2, ambiguous counts 1. */
-
-}}}}}}}}}}}}}}}}}}}
-pub fn wide_ranges() {
-  vec![
-      (0x1100, 0x115F);
-      (0x231A, 0x231B);
-      (0x2329, 0x232A);
-      (0x23E9, 0x23EC);
-      (0x23F0, 0x23F0);
-      (0x23F3, 0x23F3);
-      (0x25FD, 0x25FE);
-      (0x2614, 0x2615);
-      (0x2648, 0x2653);
-      (0x267F, 0x267F);
-      (0x2693, 0x2693);
-      (0x26A1, 0x26A1);
-      (0x26AA, 0x26AB);
-      (0x26BD, 0x26BE);
-      (0x26C4, 0x26C5);
-      (0x26CE, 0x26CE);
-      (0x26D4, 0x26D4);
-      (0x26EA, 0x26EA);
-      (0x26F2, 0x26F3);
-      (0x26F5, 0x26F5);
-      (0x26FA, 0x26FA);
-      (0x26FD, 0x26FD);
-      (0x2705, 0x2705);
-      (0x270A, 0x270B);
-      (0x2728, 0x2728);
-      (0x274C, 0x274C);
-      (0x274E, 0x274E);
-      (0x2753, 0x2755);
-      (0x2757, 0x2757);
-      (0x2795, 0x2797);
-      (0x27B0, 0x27B0);
-      (0x27BF, 0x27BF);
-      (0x2B1B, 0x2B1C);
-      (0x2B50, 0x2B50);
-      (0x2B55, 0x2B55);
-      (0x2E80, 0x303E);
-      (0x3041, 0x33FF);
-      (0x3400, 0x4DBF);
-      (0x4E00, 0x9FFF);
-      (0xA000, 0xA4CF);
-      (0xAC00, 0xD7A3);
-      (0xF900, 0xFAFF);
-      (0xFE10, 0xFE19);
-      (0xFE30, 0xFE52);
-      (0xFE54, 0xFE66);
-      (0xFE68, 0xFE6B);
-      (0xFF00, 0xFF60);
-      (0xFFE0, 0xFFE6);
-      (0x16FE0, 0x16FE4);
-      (0x17000, 0x187F7);
-      (0x18800, 0x18CD5);
-      (0x18D00, 0x18D08);
-      (0x1AFF0, 0x1AFF3);
-      (0x1AFF5, 0x1AFFB);
-      (0x1AFFD, 0x1AFFE);
-      (0x1B000, 0x1B152);
-      (0x1B164, 0x1B167);
-      (0x1B170, 0x1B2FB);
-      (0x1F004, 0x1F004);
-      (0x1F0CF, 0x1F0CF);
-      (0x1F18E, 0x1F18E);
-      (0x1F191, 0x1F19A);
-      (0x1F200, 0x1F202);
-      (0x1F210, 0x1F23B);
-      (0x1F240, 0x1F248);
-      (0x1F250, 0x1F251);
-      (0x1F260, 0x1F265);
-      (0x1F300, 0x1F320);
-      (0x1F32D, 0x1F335);
-      (0x1F337, 0x1F37C);
-      (0x1F37E, 0x1F393);
-      (0x1F3A0, 0x1F3CA);
-      (0x1F3CF, 0x1F3D3);
-      (0x1F3E0, 0x1F3F0);
-      (0x1F3F4, 0x1F3F4);
-      (0x1F3F8, 0x1F43E);
-      (0x1F440, 0x1F440);
-      (0x1F442, 0x1F4FC);
-      (0x1F4FF, 0x1F53D);
-      (0x1F54B, 0x1F54E);
-      (0x1F550, 0x1F567);
-      (0x1F57A, 0x1F57A);
-      (0x1F595, 0x1F596);
-      (0x1F5A4, 0x1F5A4);
-      (0x1F5FB, 0x1F64F);
-      (0x1F680, 0x1F6C5);
-      (0x1F6CC, 0x1F6CC);
-      (0x1F6D0, 0x1F6D2);
-      (0x1F6D5, 0x1F6D7);
-      (0x1F6DC, 0x1F6DF);
-      (0x1F6EB, 0x1F6EC);
-      (0x1F6F4, 0x1F6FC);
-      (0x1F7E0, 0x1F7EB);
-      (0x1F7F0, 0x1F7F0);
-      (0x1F90C, 0x1F93A);
-      (0x1F93C, 0x1F945);
-      (0x1F947, 0x1F9FF);
-      (0x1FA70, 0x1FA74);
-      (0x1FA78, 0x1FA7C);
-      (0x1FA80, 0x1FA86);
-      (0x1FA90, 0x1FAAC);
-      (0x1FAB0, 0x1FABA);
-      (0x1FAC0, 0x1FAC5);
-      (0x1FAD0, 0x1FAD9);
-      (0x1FAE0, 0x1FAE7);
-      (0x1FAF0, 0x1FAF6);
-      (0x20000, 0x2FFFD);
-      (0x30000, 0x3FFFD);
-    ];
-
-
+    if !current.is_empty() { clusters.push(current); }
+    clusters
 }
-pub fn is_wide(cp: RtAny) {
-    in_ranges cp wide_ranges
 
+// Terminal cell width, string-width 7 / Bun.stringWidth semantics
+// (util/string-width): ANSI escapes stripped, control and combining
+// count 0, East Asian Wide/Fullwidth and emoji presentation count
+// 2, text-presentation emoji count 1 unless VS16/keycap/ZWJ joins
+// them, regional indicator pair counts 2, ambiguous counts 1.
+pub const wide_ranges: &[(i64, i64)] = &[
+    (0x1100, 0x115F), (0x231A, 0x231B), (0x2329, 0x232A), (0x23E9, 0x23EC), (0x23F0, 0x23F0), 
+    (0x23F3, 0x23F3), (0x25FD, 0x25FE), (0x2614, 0x2615), (0x2648, 0x2653), (0x267F, 0x267F), 
+    (0x2693, 0x2693), (0x26A1, 0x26A1), (0x26AA, 0x26AB), (0x26BD, 0x26BE), (0x26C4, 0x26C5), 
+    (0x26CE, 0x26CE), (0x26D4, 0x26D4), (0x26EA, 0x26EA), (0x26F2, 0x26F3), (0x26F5, 0x26F5), 
+    (0x26FA, 0x26FA), (0x26FD, 0x26FD), (0x2705, 0x2705), (0x270A, 0x270B), (0x2728, 0x2728), 
+    (0x274C, 0x274C), (0x274E, 0x274E), (0x2753, 0x2755), (0x2757, 0x2757), (0x2795, 0x2797), 
+    (0x27B0, 0x27B0), (0x27BF, 0x27BF), (0x2B1B, 0x2B1C), (0x2B50, 0x2B50), (0x2B55, 0x2B55), 
+    (0x2E80, 0x303E), (0x3041, 0x33FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xA000, 0xA4CF), 
+    (0xAC00, 0xD7A3), (0xF900, 0xFAFF), (0xFE10, 0xFE19), (0xFE30, 0xFE52), (0xFE54, 0xFE66), 
+    (0xFE68, 0xFE6B), (0xFF00, 0xFF60), (0xFFE0, 0xFFE6), (0x16FE0, 0x16FE4), (0x17000, 0x187F7), 
+    (0x18800, 0x18CD5), (0x18D00, 0x18D08), (0x1AFF0, 0x1AFF3), (0x1AFF5, 0x1AFFB), (0x1AFFD, 
+    0x1AFFE), (0x1B000, 0x1B152), (0x1B164, 0x1B167), (0x1B170, 0x1B2FB), (0x1F004, 0x1F004), 
+    (0x1F0CF, 0x1F0CF), (0x1F18E, 0x1F18E), (0x1F191, 0x1F19A), (0x1F200, 0x1F202), (0x1F210, 
+    0x1F23B), (0x1F240, 0x1F248), (0x1F250, 0x1F251), (0x1F260, 0x1F265), (0x1F300, 0x1F320), 
+    (0x1F32D, 0x1F335), (0x1F337, 0x1F37C), (0x1F37E, 0x1F393), (0x1F3A0, 0x1F3CA), (0x1F3CF, 
+    0x1F3D3), (0x1F3E0, 0x1F3F0), (0x1F3F4, 0x1F3F4), (0x1F3F8, 0x1F43E), (0x1F440, 0x1F440), 
+    (0x1F442, 0x1F4FC), (0x1F4FF, 0x1F53D), (0x1F54B, 0x1F54E), (0x1F550, 0x1F567), (0x1F57A, 
+    0x1F57A), (0x1F595, 0x1F596), (0x1F5A4, 0x1F5A4), (0x1F5FB, 0x1F64F), (0x1F680, 0x1F6C5), 
+    (0x1F6CC, 0x1F6CC), (0x1F6D0, 0x1F6D2), (0x1F6D5, 0x1F6D7), (0x1F6DC, 0x1F6DF), (0x1F6EB, 
+    0x1F6EC), (0x1F6F4, 0x1F6FC), (0x1F7E0, 0x1F7EB), (0x1F7F0, 0x1F7F0), (0x1F90C, 0x1F93A), 
+    (0x1F93C, 0x1F945), (0x1F947, 0x1F9FF), (0x1FA70, 0x1FA74), (0x1FA78, 0x1FA7C), (0x1FA80, 
+    0x1FA86), (0x1FA90, 0x1FAAC), (0x1FAB0, 0x1FABA), (0x1FAC0, 0x1FAC5), (0x1FAD0, 0x1FAD9), 
+    (0x1FAE0, 0x1FAE7), (0x1FAF0, 0x1FAF6), (0x20000, 0x2FFFD), (0x30000, 0x3FFFD), 
+];
 
+pub fn is_wide(cp: i64) -> bool { in_ranges(cp, wide_ranges) }
+
+pub fn cp_width(cp: i64) -> i64 {
+    // fast paths: no extend below 0x300, no wide below 0x1100;
+    // the common CJK block is wide without a table search
+    if cp < 0x300 {
+        if cp == 0 || is_control(cp) { 0 } else { 1 }
+    } else if cp >= 0x4E00 && cp <= 0x9FFF {
+        2
+    } else if cp == 0x200D || cp == 0x200C || is_control(cp) {
+        0
+    } else if is_extend(cp) {
+        0
+    } else if cp >= 0x1160 && cp <= 0x11FF {
+        0 // Hangul Jungseong/Jongseong
+    } else if is_wide(cp) {
+        2
+    } else if cp == 0x29C9 {
+        2
+        // U+29C9 copy glyph: terminals render it wide; width 1
+        // clipped its right half in the footer
+    } else { 1 }
 }
-pub fn cp_width(cp: RtAny) {
-  /* fast paths: no extend below 0x300, no wide below 0x1100;
-     the common CJK block is wide without a table search */
-  if cp < 0x300 { if cp = 0 || is_control cp { 0 } else { 1
-  } else { if cp >= 0x4E00 && cp <= 0x9FFF { 2
-  } else { if cp = 0x200D || cp = 0x200C || is_control cp { 0
-  } else { if is_extend cp { 0
-  } else { if cp >= 0x1160 && cp <= 0x11FF { 0 /* Hangul Jungseong/Jongseong */
-  } else { if is_wide cp { 2
-  } else { if cp = 0x29C9 { 2
-    /* U+29C9 copy glyph: terminals render it wide; width 1
-       clipped its right half in the footer */
-  } else { 1
 
-
-
-}}}}}}}}}
-pub fn grapheme_width(g: RtAny) {
-  let cps = list::map fst (codepoints g);
-  pub fn has(cp: RtAny) { list::mem cp cps }
-  if has 0x200D { 2
-  } else { if has 0x20E3 { 2 /* keycap */
-  } else { if has 0xFE0F {
-    /* VS16: emoji presentation, unless the base is plain text */
-    Vec<If>::exists is_extended_pictographic cps { 2
-    } else { list::fold_left (fun a cp -> a + cp_width cp) 0 cps
-  } else { Vec<If>::exists (|cp| cp >= 0x1F1E6 && cp <= 0x1F1FF) cps
-  { 2 /* regional indicator flag */
-  } else { list::fold_left (fun a cp -> a + cp_width cp) 0 cps
-
-/* strip-ansi (ansi-regex) as the transcript applies it to tool
-   output and error text, matched exactly as the regex does:
-   ESC or the C1 CSI (U+009B), intermediates []()#;? (greedy,
-   backtracking), then either the BEL alternative -- an optional
-   semicolon-params or alnum/semicolon-params group and a
-   BEL -- or digit/;/: params and a final in
-   [\dA-PR-TZcf-nq-uy=><~].  A bare escape (no [ or ]
-   intermediate) keeps the single-final reading par392
-   established -- ESC ) 0, ESC 7 and ESC # 8 strip without
-   eating the next letter, as the Rust frontend's strip does
-   -- while CSI/OSC forms follow the regex exactly.  So a
-   charset designate (ESC ( B), keypad mode (ESC = / ESC >),
-   save/restore cursor
-   (ESC 7 / ESC 8), reset (ESC c) and an OSC title/hyperlink
-   ending in BEL all strip, while sequences the regex cannot
-   finish stay as typed: a cursor-style ESC [ 1 SP q strips
-   only ESC [ 1, a soft reset ESC [ ! p stays whole, a
-   private ESC [ > 4 ; 2 m strips only ESC [ > (the params
-   stay), an OSC title with a space or an ST terminator
-   strips only the prefix the regex reaches, and a bare ESC
-   with no final (end of text, ESC Q, ESC \,
-   a lone ESC [).  Returns the index just past the sequence at
-   [i], or [None] when [i] starts none. */
-/* Helpers at top level, allocation-free: ansi_escape_end runs
-   for every escape in every rendered line via string_width;
-   per-call closures and a group-copying BEL check made home
-   frames ~3x the 0.1.187 cost (komodo SA keys_steady). */
-
-
-}}}}}}
-pub fn ansi_alnum(c: RtAny) {
-  (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
-  || (c >= b'0' && c <= b'9')
-
-
+pub fn grapheme_width(g: &str) -> i64 {
+    let cps: Vec<i64> = codepoints(g).into_iter().map(|(cp, _)| cp).collect();
+    let has = |cp: i64| cps.contains(&cp);
+    if has(0x200D) {
+        2
+    } else if has(0x20E3) {
+        2 // keycap
+    } else if has(0xFE0F) {
+        // VS16: emoji presentation, unless the base is plain text
+        if cps.iter().any(|cp| is_extended_pictographic(*cp)) { 2 }
+        else { cps.iter().map(|cp| cp_width(*cp)).sum() }
+    } else if cps.iter().any(|cp| *cp >= 0x1F1E6 && *cp <= 0x1F1FF) {
+        2 // regional indicator flag
+    } else {
+        cps.iter().map(|cp| cp_width(*cp)).sum()
+    }
 }
-pub fn ansi_param_char(c: RtAny) {
-  ansi_alnum c
-  ||
-  match c {
-  b'-' | b'/' | b'#' | b'&' | b'.' | b':' | b'=' | b'?' | b'%' | b'@'
-  b'~' | b'_' => 
-      true
-  _ => false
 
+// strip-ansi (ansi-regex) as the transcript applies it to tool
+// output and error text, matched exactly as the regex does:
+// ESC or the C1 CSI (U+009B), intermediates []()#;? (greedy,
+// backtracking), then either the BEL alternative -- an optional
+// semicolon-params or alnum/semicolon-params group and a
+// BEL -- or digit/;/: params and a final in
+// [\dA-PR-TZcf-nq-uy=><~].  A bare escape (no [ or ]
+// intermediate) keeps the single-final reading par392
+// established -- ESC ) 0, ESC 7 and ESC # 8 strip without
+// eating the next letter, as the Rust frontend's strip does
+// -- while CSI/OSC forms follow the regex exactly.  So a
+// charset designate (ESC ( B), keypad mode (ESC = / ESC >),
+// save/restore cursor
+// (ESC 7 / ESC 8), reset (ESC c) and an OSC title/hyperlink
+// ending in BEL all strip, while sequences the regex cannot
+// finish stay as typed: a cursor-style ESC [ 1 SP q strips
+// only ESC [ 1, a soft reset ESC [ ! p stays whole, a
+// private ESC [ > 4 ; 2 m strips only ESC [ > (the params
+// stay), an OSC title with a space or an ST terminator
+// strips only the prefix the regex reaches, and a bare ESC
+// with no final (end of text, ESC Q, ESC \,
+// a lone ESC [).  Returns the index just past the sequence at
+// [i], or [None] when [i] starts none.
+// Helpers at top level, allocation-free: ansi_escape_end runs
+// for every escape in every rendered line via string_width;
+// per-call closures and a group-copying BEL check made home
+// frames ~3x the 0.1.187 cost (komodo SA keys_steady).
+pub fn ansi_alnum(c: u8) -> bool { c.is_ascii_alphanumeric() }
 
-
-}}
-pub fn ansi_final(c: RtAny) {
-  (c >= b'0' && c <= b'9')
-  || (c >= b'A' && c <= b'P')
-  || (c >= b'R' && c <= b'T')
-  || c = b'Z'
-  || (c >= b'c' && c <= b'n')
-  || (c >= b'q' && c <= b'u')
-  || c = b'y' || c = b'=' || c = b'>' || c = b'<' || c = b'~'
-
-/* The BEL alternative at [pos]: the group must consume exactly
-   up to the first BEL, and its charset excludes BEL, so scan
-   the group charset and check what follows. The scan restricts
-   [pos, stop) to param_char/';', so the segment checks reduce
-   to: a leading-';' group needs no empty segment (no ";;", no
-   trailing ';'), otherwise the first segment is all alnum. */
-
+pub fn ansi_param_char(c: u8) -> bool {
+    ansi_alnum(c) || matches!(c,
+        b'-' | b'/' | b'#' | b'&' | b'.' | b':' | b'=' | b'?' | b'%'
+        | b'@' | b'~' | b'_')
 }
-pub fn ansi_bel_scan(s: RtAny, n: RtAny, j: RtAny) {
-  if j < n && (ansi_param_char s[j] || s[j] = b';') {
-    ansi_bel_scan s n (j + 1)
-  } else { j
 
-
-
-}}
-pub fn ansi_bel_no_empty(s: RtAny, stop: RtAny, j: RtAny) {
-  j + 1 >= stop
-  || (!(s[j] = b';' && s[j + 1] = b';')
-      && ansi_bel_no_empty s stop (j + 1))
-
-
+pub fn ansi_final(c: u8) -> bool {
+    c.is_ascii_digit()
+        || (b'A'..=b'P').contains(&c)
+        || (b'R'..=b'T').contains(&c)
+        || c == b'Z'
+        || (b'c'..=b'n').contains(&c)
+        || (b'q'..=b'u').contains(&c)
+        || c == b'y' || c == b'=' || c == b'>' || c == b'<' || c == b'~'
 }
-pub fn ansi_bel_first_alnum(s: RtAny, stop: RtAny, j: RtAny) {
-  j >= stop || s[j] = b';'
-  || (ansi_alnum s[j] && ansi_bel_first_alnum s stop (j + 1))
 
-
+// The BEL alternative at [pos]: the group must consume exactly
+// up to the first BEL, and its charset excludes BEL, so scan
+// the group charset and check what follows. The scan restricts
+// [pos, stop) to param_char/';', so the segment checks reduce
+// to: a leading-';' group needs no empty segment (no ";;", no
+// trailing ';'), otherwise the first segment is all alnum.
+pub fn ansi_bel_scan(s: &str, n: i64, mut j: i64) -> i64 {
+    let bytes = s.as_bytes();
+    while j < n && (ansi_param_char(bytes[j as usize])
+            || bytes[j as usize] == b';') {
+        j += 1;
+    }
+    j
 }
-pub fn ansi_bel_match(s: RtAny, n: RtAny, pos: RtAny) {
-  let stop = ansi_bel_scan s n pos;
-  if stop >= n || s[stop] != '\007' { None
-  } else { if pos = stop { Some (stop + 1)
-  } else {
-    let mut valid = 
-      if s[pos] = b';' {
-        s[stop - 1] != b';' && ansi_bel_no_empty s stop pos
-      } else { ansi_bel_first_alnum s stop pos
-    if valid { Some (stop + 1) } else { None
 
-/* The params/final alternative at [pos]: params are a digit-led
-   run of digits, ';' and ':' (or empty), taken as long as
-   possible while still leaving a final. */
-
-
-}}}}}
-pub fn ansi_params_scan(s: RtAny, n: RtAny, j: RtAny) {
-  if
-    j < n
-    && (let c = s[j] in
-        (c >= b'0' && c <= b'9') || c = b';' || c = b':')
-  { ansi_params_scan s n (j + 1)
-  } else { j
-
-
-
-}}
-pub fn ansi_params_try(s: RtAny, n: RtAny, pos: RtAny, len: RtAny) {
-  if len < 0 { None
-  } else { if
-    (len = 0 || (pos < n && s[pos] >= b'0' && s[pos] <= b'9'))
-    && pos + len < n && ansi_final s[pos + len]
-  { Some (pos + len + 1)
-  } else { ansi_params_try s n pos (len - 1)
-
-
-
-}}}
-pub fn ansi_params_match(s: RtAny, n: RtAny, pos: RtAny) {
-  ansi_params_try s n pos (ansi_params_scan s n pos - pos)
-
-
+pub fn ansi_bel_no_empty(s: &str, stop: i64, mut j: i64) -> bool {
+    let bytes = s.as_bytes();
+    while j + 1 < stop {
+        if bytes[j as usize] == b';' && bytes[(j + 1) as usize] == b';' {
+            return false;
+        }
+        j += 1;
+    }
+    true
 }
-pub fn ansi_attempt(s: RtAny, n: RtAny, base: RtAny, csi_or_osc: RtAny, count: RtAny) {
-  if count < 0 { None
-  } else {
-    match ansi_bel_match s n (base + count) {
-    Some(_) as found => found
-    None => (
-        match
-          if csi_or_osc { ansi_params_match s n (base + count)
-          } else { if base + count < n && ansi_final s[base + count]
-          { Some (base + count + 1)
-          } else { None
-        { // RT-TODO: with
-        Some(_) as found => found
-        None => ansi_attempt s n base csi_or_osc (count - 1))
 
+pub fn ansi_bel_first_alnum(s: &str, stop: i64, mut j: i64) -> bool {
+    let bytes = s.as_bytes();
+    while j < stop && bytes[j as usize] != b';' {
+        if !ansi_alnum(bytes[j as usize]) { return false; }
+        j += 1;
+    }
+    true
+}
 
+pub fn ansi_bel_match(s: &str, n: i64, pos: i64) -> Option<i64> {
+    let bytes = s.as_bytes();
+    let stop = ansi_bel_scan(s, n, pos);
+    if stop >= n || bytes[stop as usize] != 7 {
+        None
+    } else if pos == stop {
+        Some(stop + 1)
+    } else {
+        let valid = if bytes[pos as usize] == b';' {
+            bytes[(stop - 1) as usize] != b';'
+                && ansi_bel_no_empty(s, stop, pos)
+        } else {
+            ansi_bel_first_alnum(s, stop, pos)
+        };
+        if valid { Some(stop + 1) } else { None }
+    }
+}
 
-}}}}}}
-pub fn ansi_intermediates(s: RtAny, n: RtAny, base: RtAny, count: RtAny) {
-  if
-    base + count < n
-    &&
-    (match s[base + count] {
-     b'[' | b']' | b'(' | b')' | b'#' | b';' | b'?' => true
-     _ => false)
-  { ansi_intermediates s n base (count + 1)
-  } else { count
+// The params/final alternative at [pos]: params are a digit-led
+// run of digits, ';' and ':' (or empty), taken as long as
+// possible while still leaving a final.
+pub fn ansi_params_scan(s: &str, n: i64, mut j: i64) -> i64 {
+    let bytes = s.as_bytes();
+    while j < n && (bytes[j as usize].is_ascii_digit()
+            || bytes[j as usize] == b';' || bytes[j as usize] == b':') {
+        j += 1;
+    }
+    j
+}
 
+pub fn ansi_params_try(s: &str, n: i64, pos: i64, mut len: i64)
+        -> Option<i64> {
+    let bytes = s.as_bytes();
+    while len >= 0 {
+        if (len == 0 || (pos < n && bytes[pos as usize].is_ascii_digit()))
+                && pos + len < n && ansi_final(bytes[(pos + len) as usize]) {
+            return Some(pos + len + 1);
+        }
+        len -= 1;
+    }
+    None
+}
 
+pub fn ansi_params_match(s: &str, n: i64, pos: i64) -> Option<i64> {
+    ansi_params_try(s, n, pos, ansi_params_scan(s, n, pos) - pos)
+}
 
-}}}
+pub fn ansi_attempt(s: &str, n: i64, base: i64, csi_or_osc: bool,
+        mut count: i64) -> Option<i64> {
+    let bytes = s.as_bytes();
+    while count >= 0 {
+        if let found @ Some(_) = ansi_bel_match(s, n, base + count) {
+            return found;
+        }
+        let found = if csi_or_osc {
+            ansi_params_match(s, n, base + count)
+        } else if base + count < n
+                && ansi_final(bytes[(base + count) as usize]) {
+            Some(base + count + 1)
+        } else { None };
+        if found.is_some() { return found; }
+        count -= 1;
+    }
+    None
+}
+
+pub fn ansi_intermediates(s: &str, n: i64, base: i64, mut count: i64) -> i64 {
+    let bytes = s.as_bytes();
+    while base + count < n && matches!(bytes[(base + count) as usize],
+            b'[' | b']' | b'(' | b')' | b'#' | b';' | b'?') {
+        count += 1;
+    }
+    count
+}
+
+pub fn ansi_escape_end(s: &str, i: i64) -> Option<i64> {
+    let bytes = s.as_bytes();
+    let n = string::length(s);
+    let start_len = if i < n && bytes[i as usize] == 0x1B {
+        1
+    } else if i + 1 < n && bytes[i as usize] == 0xC2
+            && bytes[(i + 1) as usize] == 0x9B {
+        2
+    } else { 0 };
+    if start_len == 0 { return None; }
+    let base = i + start_len;
+    let csi_or_osc = start_len == 2
+        || (base < n && (bytes[base as usize] == b'['
+            || bytes[base as usize] == b']'));
+    ansi_attempt(s, n, base, csi_or_osc, ansi_intermediates(s, n, base, 0))
+}
+
+pub fn strip_ansi(s: &str) -> String {
+    let mut buf = String::new();
+    let mut i = 0i64;
+    while i < string::length(s) {
+        match ansi_escape_end(s, i) {
+            Some(after) => i = after,
+            None => {
+                buf.push(s.as_bytes()[i as usize] as char);
+                i += 1;
+            }
+        }
+    }
+    buf
+}
+
+pub fn string_width(s: &str) -> i64 {
+    // Fast scan: without ZWJ/keycap/VS16/regional-indicator
+    // clusters, grapheme width is exactly the sum of codepoint
+    // widths, so no cluster strings need allocating. ANSI CSI/OSC
+    // sequences are skipped inline (strip_ansi semantics). The
+    // rare special clusters fall back to the grapheme path.
+    // Imperative loop: the recursive version allocated a closure
+    // per escape/ASCII run, and string_width runs over every
+    // rendered line several times per frame.
+    let bytes = s.as_bytes();
+    let n = string::length(s);
+    let mut i = 0i64;
+    let mut acc = 0i64;
+    let mut special = false;
+    while i < n && !special {
+        let c = bytes[i as usize] as i64;
+        let escape = if c == 0x1B
+                || (c == 0xC2 && i + 1 < n && bytes[(i + 1) as usize] == 0x9B) {
+            ansi_escape_end(s, i)
+        } else { None };
+        match escape {
+            Some(after) => i = after,
+            None => {
+                if c < 0x80 {
+                    // ASCII: cp_width is 1 except NUL/other C0 (bar CR/LF)
+                    // and DEL, which are 0; a lone ESC is a control too.
+                    if !(c == 0 || c == 0x7F
+                            || (c < 0x20 && c != 0x0D && c != 0x0A)) {
+                        acc += 1;
+                    }
+                    i += 1;
+                } else {
+                    let (cp, step) = decode(s, i);
+                    if cp == 0x200D || cp == 0x20E3 || cp == 0xFE0F
+                            || (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
+                        special = true;
+                    } else {
+                        acc += cp_width(cp);
+                        i += step;
+                    }
+                }
+            }
+        }
+    }
+    if special {
+        graphemes(&strip_ansi(s)).iter()
+            .map(|g| grapheme_width(g)).sum()
+    } else { acc }
+}

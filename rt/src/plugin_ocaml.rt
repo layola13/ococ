@@ -48,7 +48,7 @@ use std::os::unix::fs::PermissionsExt;
 
 // Sys.os_type equivalent for this build.
 pub fn os_type() -> &'static str {
-    if cfg!(windows) { "Win32" } else { "Unix" }
+    if false { "Win32" } else { "Unix" } // cfg!(windows) unsupported in .rt; Linux build
 }
 
 pub const JS_EXTENSIONS: [&str; 8] =

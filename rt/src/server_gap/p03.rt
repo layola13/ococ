@@ -83,7 +83,7 @@ pub fn machine_remove(state: &mut State, params: &Vec<(String, String)>) -> RtVa
 if !(state.machines_enabled) { machine_disabled(()) } else { 
 
         let name = rt_option_value((rt_list_assoc_opt("name", params)), ""); 
-    if crate::machine_link::remove((registry_of(state)), name) { (*no_content.lock().unwrap()).clone() } else { 
+    if crate::machine_link::remove((registry_of(state)), name) { (*no_content.lock()).clone() } else { 
          machine_not_found(name) } }
 }
 
@@ -362,8 +362,8 @@ match rt_hashtbl_find_opt(&(state.collections), name) {
     Some(items) => { items } 
     None => { 
           let items = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
-      rt_hashtbl_replace(&(state.collections), name, (*items.lock().unwrap()).clone()); 
-      (*items.lock().unwrap()).clone() }  }
+      rt_hashtbl_replace(&(state.collections), name, (*items.lock()).clone()); 
+      (*items.lock()).clone() }  }
 }
 
 pub fn seed(state: &mut State, name: String, items: Vec<crate::json::Json>) -> () {
@@ -380,7 +380,7 @@ pub fn skill_rows(state: &mut State, request: &crate::http_server::Request) -> R
 let directory = requested_directory(state, request); 
              match state.skill_provider { 
     Some(provider) => { provider(directory) } 
-    _ => { (*((collection(state, "skill"))).lock().unwrap()).clone() }  }
+    _ => { (*((collection(state, "skill"))).lock()).clone() }  }
 }
 
 pub fn set_policies(state: &mut State, policies: Vec<crate::json::Json>) -> () {
@@ -402,7 +402,7 @@ match crate::json::find("id", item) {
 }
 
 pub fn find_item(state: &mut State, name: String, id: String) -> RtValue {
-rt_list_find_opt((std::sync::Arc::new(move |item| { (item_id(item) == Some(id)) })), (*((collection(state, name))).lock().unwrap()).clone())
+rt_list_find_opt((std::sync::Arc::new(move |item| { (item_id(item) == Some(id)) })), (*((collection(state, name))).lock()).clone())
 }
 
 pub fn next_id(state: &mut State, prefix: String) -> RtValue {

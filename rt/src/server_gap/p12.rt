@@ -27,47 +27,47 @@ match crate::json::find("info", item) { Some(info) => { info } None => { item } 
 // (Artifact_provider.active, filled by the CLI). ---
 
 pub static artifact_local_provider: std::sync::LazyLock<std::sync::Mutex<crate::artifact_provider::Provider>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
-  RtRecord { 
-         id: "local", 
-           name: "Local", 
-                   capabilities: vec!["static"], 
-                audiences: vec!["local"], 
-                       default_audience: "local", 
+  crate::artifact_provider::Provider {
+         id: "local".to_string(), 
+           name: "Local".to_string(), 
+                   capabilities: vec!["static".to_string()], 
+                audiences: vec!["local".to_string()], 
+                       default_audience: "local".to_string(), 
              prompt: crate::artifact_provider::local_prompt, 
-                  destination: (std::sync::Arc::new(move |_target| { Ok("local") })), 
+                  destination: (Box::new(move |_target| { Ok("local".to_string()) })), 
 
-      create: (std::sync::Arc::new(move |input| { 
+      create: (Box::new(move |input| { 
         Ok(
-          crate::artifact_provider::RtRecord { url: 
+          crate::artifact_provider::Published { url: 
 
               Some((rt_concat(&("/api/experimental/artifacts/"), &(rt_concat(&(input.id), &("/view/")))))), 
                       receipt: None }) })), 
 
       update: 
-      (std::sync::Arc::new(move |id, _input| { 
+      (Box::new(move |id, _input| { 
         Ok(
-          crate::artifact_provider::RtRecord { url: 
+          crate::artifact_provider::Published { url: 
 
               Some((rt_concat(&("/api/experimental/artifacts/"), &(rt_concat(&(id), &("/view/")))))), 
                       receipt: None }) })), 
 
-           read: (std::sync::Arc::new(move |_, _| { Error("local artifacts read through the server") })), 
-             delete: (std::sync::Arc::new(move |_, _| { Ok(()) })) }));
+           read: (Box::new(move |_, _| { Error("local artifacts read through the server".to_string()) })), 
+             delete: (Box::new(move |_, _| { Ok(()) })) }));
 
 // RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:8080)
 // RT-TODO: deref of external ref global (lib/server_gap.ml:8080)
 pub fn artifact_providers(_rt_unit: ()) -> RtValue {
-match ((*(crate::artifact_provider::active.providers).lock().unwrap()).clone()).as_slice() { 
-    [] => { vec![(*artifact_local_provider.lock().unwrap()).clone()] } 
+match ((*(crate::artifact_provider::active.providers).lock()).clone()).as_slice() { 
+    [] => { vec![(*artifact_local_provider.lock()).clone()] } 
     providers => { 
       if rt_list_exists((std::sync::Arc::new(move |p| { (p.id == "local") })), providers) { 
            providers } else { 
-                                rt_cons((*artifact_local_provider.lock().unwrap()).clone(), providers) } }  }
+                                rt_cons((*artifact_local_provider.lock()).clone(), providers) } }  }
 }
 
 // RT-TODO: deref of external ref global (lib/server_gap.ml:8088)
 pub fn artifact_default_provider_id(_rt_unit: ()) -> RtValue {
-match crate::artifact_provider::default_provider((*(crate::artifact_provider::active).lock().unwrap()).clone()) { 
+match crate::artifact_provider::default_provider((*(crate::artifact_provider::active).lock()).clone()) { 
     Some(provider) => { provider.id } 
     None => { "local" }  }
 }

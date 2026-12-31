@@ -1,0 +1,573 @@
+// Ported from lib/auth_login.ml (ococ 0.1.249).
+// Part p05: form_pattern_match regex engine (split for the
+// 1000-line limit).
+
+use super::*;
+
+#[derive(Clone, Drop)]
+pub enum Pred {
+    Digit,
+    NotDigit,
+    Word,
+    NotWord,
+    JsWs,
+    NotJsWs,
+    AnyChar,
+    Eq(i64),
+    Range(i64, i64),
+    Class(bool, Vec<Pred>),
+}
+
+pub fn pred_test(pred: &Pred, cp: i64) -> bool {
+    match pred {
+        Pred::Digit => (0x30..=0x39).contains(&cp),
+        Pred::NotDigit => !(0x30..=0x39).contains(&cp),
+        Pred::Word => {
+            (0x30..=0x39).contains(&cp)
+                || (0x41..=0x5A).contains(&cp)
+                || (0x61..=0x7A).contains(&cp)
+                || cp == 0x5F
+        }
+        Pred::NotWord => !pred_test(&Pred::Word, cp),
+        Pred::JsWs => crate::tui_util::is_js_whitespace(cp),
+        Pred::NotJsWs => !crate::tui_util::is_js_whitespace(cp),
+        Pred::AnyChar => cp != 0x0A && cp != 0x0D && cp != 0x2028 && cp != 0x2029,
+        Pred::Eq(want) => cp == *want,
+        Pred::Range(lo, hi) => cp >= *lo && cp <= *hi,
+        Pred::Class(negated, items) => {
+            let inside = items.iter().any(|item| pred_test(item, cp));
+            if *negated {
+                !inside
+            } else {
+                inside
+            }
+        }
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum Atom {
+    AnchorStart,
+    AnchorEnd,
+    Boundary(bool),
+    Char(Pred),
+    Group(Vec<Vec<(Atom, i64, i64)>>),
+}
+
+#[derive(Clone, Drop)]
+pub enum Escape {
+    Set(Pred),
+    Cp(i64),
+}
+
+#[derive(Clone, Drop)]
+pub struct PatternParser {
+    pub pat: Vec<i64>,
+    pub pos: i64,
+    pub fail: bool,
+}
+
+pub fn pp_peek(p: &PatternParser) -> Option<i64> {
+    if p.pos < (p.pat.len() as i64) {
+        Some(p.pat[p.pos as usize])
+    } else {
+        None
+    }
+}
+
+pub fn pp_peek2(p: &PatternParser) -> Option<i64> {
+    if p.pos + 1 < (p.pat.len() as i64) {
+        Some(p.pat[(p.pos + 1) as usize])
+    } else {
+        None
+    }
+}
+
+pub fn pp_is_digit(cp: i64) -> bool {
+    (0x30..=0x39).contains(&cp)
+}
+
+pub fn pp_is_word(cp: i64) -> bool {
+    pred_test(&Pred::Word, cp)
+}
+
+pub fn pp_hex_value(cp: i64) -> Option<i64> {
+    if pp_is_digit(cp) {
+        Some(cp - 0x30)
+    } else if (0x61..=0x66).contains(&cp) {
+        Some(cp - 0x61 + 10)
+    } else if (0x41..=0x46).contains(&cp) {
+        Some(cp - 0x41 + 10)
+    } else {
+        None
+    }
+}
+
+// \xHH / \uHHHH when the full hex run is present; otherwise the
+// letter stands for itself (JS Annex B: /\xZZ/ matches "xZZ",
+// /\u{41}/ is u repeated 41 times).
+pub fn pp_hex_escape(p: &mut PatternParser, letter: i64, count: i64) -> i64 {
+    let mut acc = 0i64;
+    for index in 0..count {
+        if p.pos + index < (p.pat.len() as i64) {
+            match pp_hex_value(p.pat[(p.pos + index) as usize]) {
+                Some(digit) => acc = acc * 16 + digit,
+                None => return letter,
+            }
+        } else {
+            return letter;
+        }
+    }
+    p.pos += count;
+    acc
+}
+
+// One escape after the backslash, as a set predicate or a
+// single codepoint. [in_class] turns \b into backspace.
+pub fn pp_escape(p: &mut PatternParser, in_class: bool) -> Escape {
+    match pp_peek(p) {
+        None => {
+            p.fail = true;
+            Escape::Cp(0)
+        }
+        Some(cp) => {
+            p.pos += 1;
+            match cp {
+                0x64 => Escape::Set(Pred::Digit),
+                0x44 => Escape::Set(Pred::NotDigit),
+                0x77 => Escape::Set(Pred::Word),
+                0x57 => Escape::Set(Pred::NotWord),
+                0x73 => Escape::Set(Pred::JsWs),
+                0x53 => Escape::Set(Pred::NotJsWs),
+                0x62 if in_class => Escape::Cp(0x08),
+                0x6E => Escape::Cp(0x0A),
+                0x72 => Escape::Cp(0x0D),
+                0x74 => Escape::Cp(0x09),
+                0x66 => Escape::Cp(0x0C),
+                0x76 => Escape::Cp(0x0B),
+                0x30 => Escape::Cp(0x00),
+                0x78 => Escape::Cp(pp_hex_escape(p, cp, 2)),
+                0x75 => Escape::Cp(pp_hex_escape(p, cp, 4)),
+                _ if !in_class && (0x31..=0x39).contains(&cp) => {
+                    // \1..\9: a backreference in JS, uncompilable in the
+                    // Rust client (V18); report Invalid pattern
+                    p.fail = true;
+                    Escape::Cp(cp)
+                }
+                _ => Escape::Cp(cp),
+            }
+        }
+    }
+}
+
+pub fn pp_parse_alt(p: &mut PatternParser) -> Vec<Vec<(Atom, i64, i64)>> {
+    let first = pp_parse_seq(p);
+    if pp_peek(p) == Some(0x7C) {
+        p.pos += 1;
+        let mut rest = pp_parse_alt(p);
+        rest.insert(0, first);
+        rest
+    } else {
+        vec![first]
+    }
+}
+
+pub fn pp_parse_seq(p: &mut PatternParser) -> Vec<(Atom, i64, i64)> {
+    match pp_peek(p) {
+        None | Some(0x7C) | Some(0x29) => vec![],
+        Some(0x2A) | Some(0x2B) | Some(0x3F) => {
+            // a quantifier with nothing to repeat
+            p.fail = true;
+            p.pos += 1;
+            pp_parse_seq(p)
+        }
+        Some(_) => {
+            let atom = pp_parse_atom(p);
+            let (lo, hi) = pp_parse_quantifier(p);
+            let mut rest = pp_parse_seq(p);
+            rest.insert(0, (atom, lo, hi));
+            rest
+        }
+    }
+}
+
+pub fn pp_parse_quantifier(p: &mut PatternParser) -> (i64, i64) {
+    let bounds = match pp_peek(p) {
+        Some(0x2A) => {
+            p.pos += 1;
+            if pp_peek(p) == Some(0x3F) {
+                p.pos += 1;
+            }
+            Some((0, i64::MAX))
+        }
+        Some(0x2B) => {
+            p.pos += 1;
+            if pp_peek(p) == Some(0x3F) {
+                p.pos += 1;
+            }
+            Some((1, i64::MAX))
+        }
+        Some(0x3F) => {
+            p.pos += 1;
+            if pp_peek(p) == Some(0x3F) {
+                p.pos += 1;
+            }
+            Some((0, 1))
+        }
+        Some(0x7B) => {
+            let start = p.pos;
+            p.pos += 1;
+            let lo = pp_read_int(p);
+            match lo {
+                Some(lo) if pp_peek(p) == Some(0x7D) => {
+                    p.pos += 1;
+                    if pp_peek(p) == Some(0x3F) {
+                        p.pos += 1;
+                    }
+                    Some((lo, lo))
+                }
+                Some(lo) if pp_peek(p) == Some(0x2C) => {
+                    p.pos += 1;
+                    let hi = pp_read_int(p);
+                    if pp_peek(p) == Some(0x7D) {
+                        p.pos += 1;
+                        if pp_peek(p) == Some(0x3F) {
+                            p.pos += 1;
+                        }
+                        let hi = hi.unwrap_or(i64::MAX);
+                        if lo > hi {
+                            p.fail = true;
+                        }
+                        Some((lo, hi))
+                    } else {
+                        p.pos = start;
+                        None
+                    }
+                }
+                _ => {
+                    p.pos = start;
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+    match bounds {
+        None => (1, 1),
+        Some(bounds) => {
+            // a second quantifier right after the first (a**, a*+)
+            // is malformed in both clients
+            match pp_peek(p) {
+                Some(0x2A) | Some(0x2B) | Some(0x3F) => p.fail = true,
+                _ => {}
+            }
+            bounds
+        }
+    }
+}
+
+pub fn pp_read_int(p: &mut PatternParser) -> Option<i64> {
+    let mut n: Option<i64> = None;
+    while match pp_peek(p) {
+        Some(cp) => pp_is_digit(cp),
+        None => false,
+    } {
+        let digit = p.pat[p.pos as usize] - 0x30;
+        n = Some(std::cmp::min(1_000_000_000, n.unwrap_or(0) * 10 + digit));
+        p.pos += 1;
+    }
+    n
+}
+
+pub fn pp_parse_atom(p: &mut PatternParser) -> Atom {
+    match pp_peek(p) {
+        None => {
+            p.fail = true;
+            Atom::Char(Pred::Class(false, vec![]))
+        }
+        Some(0x5E) => {
+            p.pos += 1;
+            Atom::AnchorStart
+        }
+        Some(0x24) => {
+            p.pos += 1;
+            Atom::AnchorEnd
+        }
+        Some(0x2E) => {
+            p.pos += 1;
+            Atom::Char(Pred::AnyChar)
+        }
+        Some(0x28) => {
+            p.pos += 1;
+            match (pp_peek(p), pp_peek2(p)) {
+                (Some(0x3F), Some(0x3A)) => p.pos += 2,
+                (Some(0x3F), Some(0x3C)) => {
+                    // (?<name>...) captures; (?<= / (?<! lookbehind does
+                    // not compile in the Rust client (V18)
+                    let name_start = p.pos + 2;
+                    let mut name_end = name_start;
+                    while name_end < (p.pat.len() as i64)
+                        && p.pat[name_end as usize] != 0x3E
+                    {
+                        name_end += 1;
+                    }
+                    let valid_name = name_end < (p.pat.len() as i64)
+                        && name_end > name_start
+                        && {
+                            let first = p.pat[name_start as usize];
+                            pp_is_word(first) && !pp_is_digit(first)
+                        }
+                        && (name_start..name_end)
+                            .all(|i| pp_is_word(p.pat[i as usize]));
+                    if valid_name {
+                        p.pos = name_end + 1;
+                    } else {
+                        p.fail = true;
+                    }
+                }
+                (Some(0x3F), _) => p.fail = true,
+                _ => {}
+            }
+            let alternatives = pp_parse_alt(p);
+            if pp_peek(p) == Some(0x29) {
+                p.pos += 1;
+            } else {
+                p.fail = true;
+            }
+            Atom::Group(alternatives)
+        }
+        Some(0x5B) => {
+            p.pos += 1;
+            let negated = if pp_peek(p) == Some(0x5E) {
+                p.pos += 1;
+                true
+            } else {
+                false
+            };
+            let mut items: Vec<Pred> = vec![];
+            let mut first = true;
+            while p.pos < (p.pat.len() as i64)
+                && (p.pat[p.pos as usize] != 0x5D || first)
+            {
+                first = false;
+                let item = if p.pat[p.pos as usize] == 0x5C {
+                    p.pos += 1;
+                    pp_escape(p, true)
+                } else {
+                    let cp = p.pat[p.pos as usize];
+                    p.pos += 1;
+                    Escape::Cp(cp)
+                };
+                match item {
+                    Escape::Set(predicate) => items.push(predicate),
+                    Escape::Cp(lo) => {
+                        if pp_peek(p) == Some(0x2D)
+                            && pp_peek2(p) != Some(0x5D)
+                            && pp_peek2(p).is_some()
+                        {
+                            p.pos += 1;
+                            let hi_item = if p.pat[p.pos as usize] == 0x5C {
+                                p.pos += 1;
+                                pp_escape(p, true)
+                            } else {
+                                let cp = p.pat[p.pos as usize];
+                                p.pos += 1;
+                                Escape::Cp(cp)
+                            };
+                            match hi_item {
+                                Escape::Set(predicate) => {
+                                    // [\d-z] / [a-\d]: the dash is a literal
+                                    items.push(predicate);
+                                    items.push(Pred::Eq(0x2D));
+                                    items.push(Pred::Eq(lo));
+                                }
+                                Escape::Cp(hi) => {
+                                    if hi < lo {
+                                        p.fail = true;
+                                    }
+                                    items.push(Pred::Range(lo, hi));
+                                }
+                            }
+                        } else {
+                            items.push(Pred::Eq(lo));
+                        }
+                    }
+                }
+            }
+            if pp_peek(p) == Some(0x5D) {
+                p.pos += 1;
+            } else {
+                p.fail = true;
+            }
+            Atom::Char(Pred::Class(negated, items))
+        }
+        Some(0x5C) => {
+            p.pos += 1;
+            match pp_peek(p) {
+                Some(0x62) => {
+                    p.pos += 1;
+                    Atom::Boundary(true)
+                }
+                Some(0x42) => {
+                    p.pos += 1;
+                    Atom::Boundary(false)
+                }
+                _ => match pp_escape(p, false) {
+                    Escape::Set(predicate) => Atom::Char(predicate),
+                    Escape::Cp(cp) => Atom::Char(Pred::Eq(cp)),
+                },
+            }
+        }
+        Some(cp) => {
+            p.pos += 1;
+            Atom::Char(Pred::Eq(cp))
+        }
+    }
+}
+
+pub type MatchK = std::sync::Arc<dyn Fn(i64) -> bool + Send + Sync + Drop>;
+
+// Backtracking match of one alternative sequence against the
+// value starting at [index]; JS RegExp.test is unanchored.
+pub fn pp_match_seq(
+    seq: Vec<(Atom, i64, i64)>,
+    vals: Vec<i64>,
+    index: i64,
+    k: MatchK,
+) -> bool {
+    if seq.is_empty() {
+        return k(index);
+    }
+    let (atom, lo, hi) = seq[0].clone();
+    let rest: Vec<(Atom, i64, i64)> = seq[1..].to_vec();
+    pp_repeat(atom, lo, hi, rest, vals, 0, index, k)
+}
+
+pub fn pp_repeat(
+    atom: Atom,
+    lo: i64,
+    hi: i64,
+    rest: Vec<(Atom, i64, i64)>,
+    vals: Vec<i64>,
+    count: i64,
+    index: i64,
+    k: MatchK,
+) -> bool {
+    let vlen = vals.len() as i64;
+    let boundary_at = |index: i64| -> bool {
+        let before = index > 0 && pp_is_word(vals[(index - 1) as usize]);
+        let after = index < vlen && pp_is_word(vals[index as usize]);
+        before != after
+    };
+    let zero_width_holds = match &atom {
+        Atom::AnchorStart => index == 0,
+        Atom::AnchorEnd => index == vlen,
+        Atom::Boundary(want) => boundary_at(index) == *want,
+        Atom::Char(_) | Atom::Group(_) => false,
+    };
+    let can_more = count < hi
+        && match &atom {
+            Atom::AnchorStart | Atom::AnchorEnd | Atom::Boundary(_) => {
+                zero_width_holds && count == 0
+            }
+            Atom::Char(test) => index < vlen && pred_test(test, vals[index as usize]),
+            Atom::Group(_) => true,
+        };
+    if count >= lo && pp_match_seq(rest.clone(), vals.clone(), index, k.clone()) {
+        return true;
+    }
+    if !can_more {
+        return false;
+    }
+    match &atom {
+        Atom::AnchorStart | Atom::AnchorEnd | Atom::Boundary(_) => {
+            // a zero-width atom repeats in place: ^\{2\}
+            // still matches at the start
+            pp_repeat(
+                atom.clone(),
+                lo,
+                hi,
+                rest,
+                vals,
+                std::cmp::max(count + 1, lo),
+                index,
+                k,
+            )
+        }
+        Atom::Char(_) => pp_repeat(atom.clone(), lo, hi, rest, vals, count + 1, index + 1, k),
+        Atom::Group(alternatives) => alternatives.iter().any(|alt| {
+            let atom2 = atom.clone();
+            let rest2 = rest.clone();
+            let vals2 = vals.clone();
+            let k2 = k.clone();
+            let cont: MatchK = std::sync::Arc::new(move |next: i64| {
+                if next > index {
+                    pp_repeat(
+                        atom2.clone(),
+                        lo,
+                        hi,
+                        rest2.clone(),
+                        vals2.clone(),
+                        count + 1,
+                        next,
+                        k2.clone(),
+                    )
+                } else {
+                    // an empty group match can repeat in
+                    // place, so it satisfies any lower
+                    // bound: (a|) and (?:)\{5\} match ""
+                    pp_match_seq(rest2.clone(), vals2.clone(), index, k2.clone())
+                }
+            });
+            pp_match_seq(alt.clone(), vals.clone(), index, cont)
+        }),
+    }
+}
+
+pub fn form_pattern_match(pattern: String, value: String) -> Option<bool> {
+    // util/form.ts formValidateValue pattern arm: new RegExp(pattern)
+    // with no flags, .test(value) (unanchored). The matcher works
+    // over codepoints, not bytes, so "." is one character (never a
+    // line terminator \n \r U+2028 U+2029), a quantifier binds the
+    // whole character ("é+" repeats é, not its last UTF-8 byte),
+    // and class ranges span codepoints. Supported: ^ $ . * + ?
+    // {n} {n,} {n,m} (lazy ? suffix), [...] [^...] with \d \D \w
+    // \W \s \S set items and ranges, (?:...) (...) (?<name>...)
+    // groups, | alternation, \b \B ASCII word boundaries, \d \w
+    // ASCII and \s the JS whitespace set, \n \r \t \f \v \0,
+    // \xHH, \uHHHH and escaped literals. Returns None for a
+    // pattern outside the subset or malformed in both clients
+    // (lookahead/backreference per cli-rs V18, a quantifier with
+    // nothing to repeat or doubled, {n,m} with n > m, a class
+    // range out of order, an unterminated group/class/escape):
+    // the caller reports Invalid pattern.
+    let pat: Vec<i64> = crate::tui_util::codepoints(pattern)
+        .into_iter()
+        .map(|(cp, _)| cp)
+        .collect();
+    let vals: Vec<i64> = crate::tui_util::codepoints(value)
+        .into_iter()
+        .map(|(cp, _)| cp)
+        .collect();
+    let plen = pat.len() as i64;
+    let vlen = vals.len() as i64;
+    let mut parser = PatternParser { pat, pos: 0, fail: false };
+    let alternatives = pp_parse_alt(&mut parser);
+    if parser.fail || parser.pos != plen {
+        return None;
+    }
+    let accept: MatchK = std::sync::Arc::new(|_| true);
+    let mut start = 0i64;
+    loop {
+        if start > vlen {
+            return Some(false);
+        }
+        if alternatives
+            .iter()
+            .any(|alt| pp_match_seq(alt.clone(), vals.clone(), start, accept.clone()))
+        {
+            return Some(true);
+        }
+        start += 1;
+    }
+}

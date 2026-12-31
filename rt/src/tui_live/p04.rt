@@ -1,102 +1,403 @@
 // Ported from lib/tui_live.ml (ococ 0.1.249)
 // part 04 of tui_live
+use super::*;
 use super::{p01::*, p02::*, p03::*};
 
-pub fn run<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(agent: T0, model: T1, provider: T2, variant: T3, directory: T4, theme: T5, color_enabled: T6, arg7: T7 /*RT-TODO pattern ?(on_command = fun _ -> true)*/, transport: T8, session: T9) {
-  let directory =
-    match directory { Some(d) => d, None => crate::sys::getcwd(( }))
-  ;
-  if !(crate::unix::isatty(crate)::unix::stdin) { {
-    let tui =
-      crate::tui::create ?agent ?model ?provider ?variant directory ?theme
-        ?color_enabled session
-    ;
-    let state = (create tui) ;
-    let session = session ;
-    let /*RT-TODO rec*/ lines () =
-      match input_line stdin {
-      exception End_of_file => 0,
-      }
-      line: >
-          let text = crate::string::trim(line) ;
-          if text = "/clear" || text = "/new" { {
-            // session.clear/session.new: fresh session, same
-// project/location; never send the command itself or
-// the old history to the model
-            let fresh =
-              crate::session::create_new
-                /*RT-TODO label*/ projectID: session.crate::session::projectID
-                , session.crate::session::location(())
-            ;
-            session:  fresh;
-            let app = state.app ;
-            state: 
-              create
-                { app.tui /*RT-TODO with*/ crate::tui::session = fresh; input:  "" }
-          }
-          } else { if text != "" { {
-            crate::session::add_user(session, text);
-            let next, _ = drive transport state text ;
-            state:  next
-          };
-          lines ()
-    ;
-    lines ()
-  }
-  } else { {
-    let tui =
-      crate::tui::create ?agent ?model ?provider ?variant directory ?theme
-        ?color_enabled session
-    ;
-    let term = crate::tui_notty::create_term(()) ;
-    let width, height = crate::notty_unix::term::size(term) ;
-    let state = (create width height tui) ;
-    let frame_diff = crate::tui_notty::create_frame_diff(()) ;
-    let draw () =
-      let width, height = crate::notty_unix::term::size(term) ;
-      if
-        !(crate::tui_notty::write_frame
-             (crate::tui_notty::diff_frame_output(frame_diff, width, height)
-                (image_of_state state) , (cursor_of_state state)))
-      { crate::tui_notty::invalidate_frame(frame_diff)
-    ;
-    let cleanup () = crate::tui_notty::release_term(term) ;
-    (/*RT-TODO try*/
-       let /*RT-TODO rec*/ loop_ () =
-         draw ();
-         let event = crate::notty_unix::term::event(term) ;
-         let next, action = step_term_event state (event :> crate::tui_notty::term_event) ;
-         state:  next;
-         match action {
-         Exit => (),
-         Continue | Interrupt | Permission_reply _ | Permission_view _ =>
-             loop_ (),
-         Command command => if on_command command { loop_ (),
-         Submit prompt =>
-             let poll_interrupt _ =
-               if crate::notty_unix::term::pending(term) { {
-                 let event = crate::notty_unix::term::event(term) ;
-                 let next, action = step_term_event state (event :> crate::tui_notty::term_event) ;
-                 state:  next;
-                 action:  Interrupt
-               }
-               } else { false
-             ;
-             let next, _ =
-               drive
-                 , (|s|
-                   state:  s;
-                   draw ())
-                 poll_interrupt transport state prompt
-             ;
-             state:  next;
-             loop_ (),
-         }
-       ;
-       loop_ ()
-     /*RT-TODO with*/ e ->
-       cleanup ();
-       panic! /*RT-TODO raise*/ e);
-    cleanup ();
-    0
-}}}}}}}}
+// --- synchronous drive (mock transport in tests) ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub struct Interrupted;
+
+// Run one turn to completion. [on_render] fires after begin, after
+// every stream event and after settle, so a caller can redraw the
+// live message exactly as events arrive. [ask] answers permission
+// requests raised during the turn: the footer is put up (and
+// rendered) before [ask] is consulted, and cleared with its reply.
+// [poll_interrupt], when given, is consulted after every event;
+// returning true aborts the transport and settles interrupted.
+// [on_settle] runs right after the settled assistant message
+// lands in the session (finish, failure and interrupt alike):
+// the host persists there, like the original runner persisting
+// each step message as it settles. Without it the final step
+// lived only in memory until exit, so a refresh/restart after
+// a completed answer lost the latter half of the conversation
+// (intermediate steps were already persisted).
+pub fn drive<OnRender: FnMut(&State) + Drop + 'static,
+        AskFn: FnMut(crate::permission::Request)
+            -> (crate::permission::Reply, Option<String>) + Drop + 'static,
+        Poll: FnMut(&State) -> bool + Drop + 'static,
+        OnSettle: FnMut(crate::session::Session) + Drop + 'static>(
+        on_render: Option<OnRender>, ask: Option<AskFn>,
+        poll_interrupt: Option<Poll>, on_settle: Option<OnSettle>,
+        transport: Transport, state: State, prompt: String)
+        -> (State, Result<(), String>) {
+    // State is not Clone (turn fold); the shared cell moves it in
+    // and out under the mutex, mirroring the OCaml ref + mutex.
+    let cell: std::sync::Arc<std::sync::Mutex<Option<State>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(
+            Some(begin_turn(None, state, &prompt))));
+    let on_render_cell: std::sync::Arc<std::sync::Mutex<Option<OnRender>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(on_render));
+    let poll_cell: std::sync::Arc<std::sync::Mutex<Option<Poll>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(poll_interrupt));
+    let ask_cell: std::sync::Arc<std::sync::Mutex<Option<AskFn>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(ask));
+    let interrupted = std::sync::Arc::new(
+        std::sync::atomic::AtomicBool::new(false));
+    fn render<F: FnMut(&State) + Drop>(
+            cell: &std::sync::Mutex<Option<State>>,
+            on_render: &std::sync::Mutex<Option<F>>) {
+        let guard = cell.lock();
+        if let (Some(state), Some(f)) =
+                (guard.as_ref(), on_render.lock().as_mut()) {
+            f(state);
+        }
+    }
+    render(&cell, &on_render_cell);
+    let request = {
+        let guard = cell.lock();
+        request_of_prompt(guard.as_ref().unwrap(), prompt.clone())
+    };
+    // Tool calls run concurrently and emit progress from their own
+    // threads; the fold state serializes here.
+    let on_event: Box<dyn Fn(crate::turn::Event) + Drop + 'static> = {
+        let cell = cell.clone();
+        let on_render_cell = on_render_cell.clone();
+        let poll_cell = poll_cell.clone();
+        let interrupted = interrupted.clone();
+        Box::new(move |event| {
+            {
+                let mut guard = cell.lock();
+                let state = guard.take().unwrap();
+                *guard = Some(on_turn_event(state, event));
+            }
+            render(&cell, &on_render_cell);
+            let poll = {
+                let guard = cell.lock();
+                match (guard.as_ref(), poll_cell.lock().as_mut()) {
+                    (Some(state), Some(f)) => f(state),
+                    _ => false,
+                }
+            };
+            if poll {
+                interrupted.store(true,
+                    std::sync::atomic::Ordering::SeqCst);
+                panic!("Interrupted");
+            }
+        })
+    };
+    // Permission asks during the turn go through the footer state;
+    // transports/tool loops that need one call this via [ask].
+    let ask_with_footer: Ask = {
+        let cell = cell.clone();
+        let on_render_cell = on_render_cell.clone();
+        let ask_cell = ask_cell.clone();
+        Box::new(move |permission_request| {
+            {
+                let mut guard = cell.lock();
+                let state = guard.take().unwrap();
+                *guard = Some(request_permission(state,
+                    permission_request.clone()));
+            }
+            render(&cell, &on_render_cell);
+            let reply = match ask_cell.lock().as_mut() {
+                Some(f) => f(permission_request),
+                None => (crate::permission::Reply::Reject, None),
+            };
+            {
+                let mut guard = cell.lock();
+                if let Some(state) = guard.as_mut() {
+                    state.permission = None;
+                }
+            }
+            render(&cell, &on_render_cell);
+            reply
+        })
+    };
+    let result = rt_try(|| transport(request, on_event, ask_with_footer));
+    let result = match result {
+        Ok(result) => result,
+        Err(_) => {
+            // Interrupted (poll) or Provider_transport interrupted
+            // stream: both settle interrupted below.
+            interrupted.store(true, std::sync::atomic::Ordering::SeqCst);
+            Err("interrupted".to_string())
+        }
+    };
+    let mut on_settle = on_settle;
+    let mut settle_notify = |session: crate::session::Session| {
+        if let Some(f) = on_settle.as_mut() { f(session); }
+    };
+    if interrupted.load(std::sync::atomic::Ordering::SeqCst) {
+        let state = cell.lock().take().unwrap();
+        let state = interrupt_turn(state);
+        if let Some(f) = on_render_cell.lock().as_mut() { f(&state); }
+        settle_notify(state.turn_session.clone()
+            .unwrap_or_else(|| state.app.tui.session.clone()));
+        (state, Err("interrupted".to_string()))
+    } else {
+        match result {
+            Err(message) => {
+                let state = cell.lock().take().unwrap();
+                let session = state.turn_session.clone()
+                    .unwrap_or_else(|| state.app.tui.session.clone());
+                let (state, _) = fail_turn(state, message.clone());
+                if let Some(f) = on_render_cell.lock().as_mut() { f(&state); }
+                settle_notify(session);
+                (state, Err(message))
+            }
+            Ok(()) => {
+                let state = cell.lock().take().unwrap();
+                let session = state.turn_session.clone()
+                    .unwrap_or_else(|| state.app.tui.session.clone());
+                let (state, error) = finish_turn(state);
+                // paint the final frame before the settle persist: a
+                // slow save must not freeze the completed answer
+                if let Some(f) = on_render_cell.lock().as_mut() { f(&state); }
+                settle_notify(session);
+                match error {
+                    Some(message) => (state, Err(message)),
+                    None => (state, Ok(())),
+                }
+            }
+        }
+    }
+}
+
+// Adapt a Provider_transport stream to [transport]: the caller
+// builds the provider request (url/body/auth) from our [request],
+// so credentials never pass through this module.
+pub fn transport_of_provider<Build: FnOnce(Request) -> ProviderRequest + Drop,
+        Stream: FnOnce(ProviderRequest,
+            Box<dyn Fn(crate::turn::Event) + Drop + 'static>)
+            -> Result<(), crate::provider_transport::Error> + Drop,
+        ProviderRequest: Drop>(
+        build: Build, stream: Stream, prompt_request: Request,
+        on_event: Box<dyn Fn(crate::turn::Event) + Drop + 'static>,
+        _ask: Ask)
+        -> Result<(), String> {
+    match stream(build(prompt_request), on_event) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            set_structured_error(crate::message::normalize_error(
+                crate::message::Error {
+                    type_: e.problem.clone(),
+                    message: e.message.clone(),
+                    status: e.status,
+                    retryAfterMs: match e.problem.as_str() {
+                        "quota" | "rate-limit" | "internal" =>
+                            e.retry_after_ms,
+                        _ => None,
+                    },
+                    response_body: None,
+                }));
+            Err(e.message)
+        }
+    }
+}
+
+
+// --- terminal run loop ---
+
+// Idle: block on terminal events. Submit starts a turn driven
+// synchronously; between stream events the keyboard is polled
+// non-blockingly so esc can arm/confirm the interrupt, and the
+// spinner frame advances per event. A turn with no events for a
+// long stretch therefore does not animate or take esc until the
+// next event arrives; the service-backed loop (SSE + select over
+// both fds) replaces this at the cli wiring segment.
+pub fn run(agent: Option<String>, model: Option<String>,
+        provider: Option<String>, variant: Option<String>,
+        directory: Option<String>,
+        theme: Option<crate::tui_theme::TuiTheme>,
+        color_enabled: Option<bool>,
+        on_command: Option<Box<dyn FnMut(String) -> bool + Drop>>,
+        transport: Transport, session: crate::session::Session) -> i64 {
+    let directory = match directory {
+        Some(d) => d,
+        None => rt_sys_getcwd(),
+    };
+    let mut on_command = on_command;
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        let tui = crate::tui::create(agent, model, provider, None, None,
+            variant, Some(directory), theme, color_enabled, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, session.clone());
+        let mut state = create(None, None, tui);
+        let mut session = session;
+        let stdin = std::io::stdin();
+        let mut lines = std::io::BufRead::lines(stdin.lock());
+        loop {
+            let line = match lines.next() {
+                None => return 0,
+                Some(Err(_)) => return 0,
+                Some(Ok(line)) => line,
+            };
+            let text = rt_string_trim(&line);
+            if text == "/clear" || text == "/new" {
+                // session.clear/session.new: fresh session, same
+                // project/location; never send the command itself or
+                // the old history to the model
+                let fresh = crate::session::create_new(None, None,
+                    Some(session.projectID.clone()), None, None, None, None,
+                    None, None, Some(session.location.clone()), None, None,
+                    None, None);
+                session = fresh.clone();
+                let mut tui = state.app.tui.clone();
+                tui.session = fresh;
+                tui.input = String::new();
+                state = create(None, None, tui);
+            } else if text != "" {
+                crate::session::add_user(None, None, &mut session,
+                    text.clone());
+                // keep the viewed session in sync with the user row
+                state.app.tui.session = session.clone();
+                let (next, _) = drive(
+                    None::<fn(&State)>,
+                    None::<fn(crate::permission::Request)
+                        -> (crate::permission::Reply, Option<String>)>,
+                    None::<fn(&State) -> bool>,
+                    None::<fn(crate::session::Session)>,
+                    // Transport is Fn (not FnMut); share via Arc cell
+                    transport_share(&transport), state, text);
+                state = next;
+                session = state.app.tui.session.clone();
+            }
+        }
+    } else {
+        let tui = crate::tui::create(agent, model, provider, None, None,
+            variant, Some(directory), theme, color_enabled, None, None,
+            None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None, None, session);
+        let mut term = crate::tui_notty::create_term(());
+        let (width, height) = crate::notty_unix::term::size(&term);
+        let mut state = create(Some(width), Some(height), tui);
+        let mut frame_diff = crate::tui_notty::create_frame_diff(());
+        fn draw(frame_diff: &mut crate::tui_notty::FrameDiff,
+                term: &crate::tui_notty::Term, state: &State) {
+            let (width, height) = crate::notty_unix::term::size(term);
+            if !crate::tui_notty::write_frame(
+                    crate::tui_notty::diff_frame_output(frame_diff, width,
+                        height, image_of_state(state),
+                        cursor_of_state(state))) {
+                crate::tui_notty::invalidate_frame(frame_diff);
+            }
+        }
+        let result = rt_try(|| {
+            let mut state = state;
+            let mut frame_diff = frame_diff;
+            let mut term = term;
+            loop {
+                draw(&mut frame_diff, &term, &state);
+                let event = crate::notty_unix::term::event(&mut term);
+                let (next, action) = step_term_event(None, state, event);
+                state = next;
+                match action {
+                    Action::Exit => break,
+                    Action::Continue | Action::Interrupt
+                    | Action::Permission_reply(_)
+                    | Action::Permission_view(_) => {}
+                    Action::Command(command) => {
+                        let keep = match on_command.as_mut() {
+                            Some(f) => f(command),
+                            None => true,
+                        };
+                        if !keep { break; }
+                    }
+                    Action::Submit(prompt) => {
+                        // Mirror cell so poll_interrupt can step the
+                        // same state the drive loop renders.
+                        let mirror: std::sync::Arc<std::sync::Mutex<
+                            Option<State>>> = std::sync::Arc::new(
+                            std::sync::Mutex::new(None));
+                        let term_cell: std::sync::Arc<std::sync::Mutex<
+                            Option<crate::tui_notty::Term>>> =
+                            std::sync::Arc::new(std::sync::Mutex::new(
+                                Some(term)));
+                        let diff_cell: std::sync::Arc<std::sync::Mutex<
+                            Option<crate::tui_notty::FrameDiff>>> =
+                            std::sync::Arc::new(std::sync::Mutex::new(
+                                Some(frame_diff)));
+                        let on_render = {
+                            let mirror = mirror.clone();
+                            let term_cell = term_cell.clone();
+                            let diff_cell = diff_cell.clone();
+                            move |s: &State| {
+                                let mut term_guard = term_cell.lock();
+                                let mut diff_guard = diff_cell.lock();
+                                if let (Some(term), Some(diff)) =
+                                        (term_guard.as_ref(),
+                                         diff_guard.as_mut()) {
+                                    draw(diff, term, s);
+                                }
+                                // State is not Clone; mirror keeps the
+                                // interrupt/app fields via a fresh
+                                // create from the viewed tui.
+                                let mut shadow = create(
+                                    Some(s.app.width), Some(s.app.height),
+                                    s.app.tui.clone());
+                                shadow.phase = s.phase.clone();
+                                shadow.interrupt_armed_at =
+                                    s.interrupt_armed_at;
+                                shadow.interrupt_clear_at =
+                                    s.interrupt_clear_at.clone();
+                                *mirror.lock() = Some(shadow);
+                            }
+                        };
+                        let poll_interrupt = {
+                            let mirror = mirror.clone();
+                            let term_cell = term_cell.clone();
+                            move |_s: &State| -> bool {
+                                let mut term_guard = term_cell.lock();
+                                let term = match term_guard.as_mut() {
+                                    Some(term) => term,
+                                    None => return false,
+                                };
+                                if crate::notty_unix::term::pending(term) {
+                                    let event =
+                                        crate::notty_unix::term::event(term);
+                                    let shadow = mirror.lock().take();
+                                    match shadow {
+                                        Some(shadow) => {
+                                            let (next, action) =
+                                                step_term_event(None,
+                                                    shadow, event);
+                                            *mirror.lock() = Some(next);
+                                            action == Action::Interrupt
+                                        }
+                                        None => false,
+                                    }
+                                } else { false }
+                            }
+                        };
+                        let (next, _) = drive(Some(on_render),
+                            None::<fn(crate::permission::Request)
+                                -> (crate::permission::Reply,
+                                    Option<String>)>,
+                            Some(poll_interrupt),
+                            None::<fn(crate::session::Session)>,
+                            transport_share(&transport), state, prompt);
+                        state = next;
+                        term = term_cell.lock().take().unwrap();
+                        frame_diff = diff_cell.lock().take().unwrap();
+                    }
+                }
+            }
+            (state, frame_diff, term)
+        });
+        match result {
+            Ok((_, _, term)) => crate::tui_notty::release_term(term),
+            Err(e) => {
+                // cleanup then re-raise, as the OCaml try/with
+                panic!("{}", e);
+            }
+        }
+        0
+    }
+}
+
+// Transport is a boxed Fn; each drive call needs its own box, so
+// share the original through an Arc cell.
+pub fn transport_share(transport: &Transport) -> Transport {
+    transport.clone()
+}

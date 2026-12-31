@@ -248,7 +248,7 @@ pub fn expand_leader(leader: RtTodo, key: RtTodo) {
    same bindings list; index it once per physical list instead
    of assoc-scanning ~250 entries per name. First definition
    wins, as List.assoc_opt.  */
-/* RT-TODO: global ref keys_for_cache; Mutex cell */ pub static keys_for_cache: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+/* RT-TODO: global ref keys_for_cache; Mutex cell */ pub static keys_for_cache: std::sync::Mutex<Option<RtTodo>> = std::sync::Mutex::new(None);
 
 pub fn keys_for(bindings: RtTodo, name: RtTodo) {
     {

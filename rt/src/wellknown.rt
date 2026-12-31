@@ -1,6 +1,4 @@
 // Ported from lib/wellknown.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* WellKnown sources (core/src/wellknown.ts): manifests at
    <origin>/.well-known/opencode carrying an auth command, embedded
@@ -10,488 +8,573 @@ pub type RtAny = String;
    after a restart. HTTP, KV and the Updated publish are injected;
    the 15 second request timeout belongs to the transport. */
 
+use crate::json::Json;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Auth {
     pub command: Vec<String>,
     pub env: String,
 }
+pub type auth = Auth; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RemoteConfig {
     pub url: String,
     pub headers: Option<Vec<(String, String)>>,
 }
+pub type remote_config = RemoteConfig; // OCaml type name alias
 
-// RT-TODO: compile-loop fix: object
+#[derive(Clone, Drop)]
 pub struct Manifest {
-    pub auth: Option<auth>,
-    pub config: Option<t>,
-    // RT-TODO field: /* object
-    // RT-TODO field: None covers absent and null */
-    pub remote_config: Option<remote_config>,
+    pub auth: Option<Auth>,
+    pub config: Option<Json>, // object; None covers absent and null
+    pub remote_config: Option<RemoteConfig>,
 }
+pub type manifest = Manifest; // OCaml type name alias
 
+#[derive(Clone, Drop)]
 pub struct Entry {
     pub origin: String,
     pub integration_id: String,
-    pub manifest: manifest,
+    pub manifest: Manifest,
 }
+pub type entry = Entry; // OCaml type name alias
 
-/* GET returning (status, body); Error is the transport failure. */
+// GET returning (status, body); Error is the transport failure.
 pub struct Http {
-    pub get: fn(String, Vec<(String, String)>) -> Result<(i64, String), String>, // RT-TODO get type
-    // RT-TODO get type cont: headers:Vec<(String, String)> ->
-    // RT-TODO get type cont: Result<i64 * String, String>,
+    pub get: Box<dyn Fn(String, Vec<(String, String)>) -> Result<(i64, String), String> + Drop>,
 }
+pub type http = Http; // OCaml type name alias
 
 pub struct Kv {
-    pub get: fn(String) -> Option<t>,
-    pub set: fn(String, Json) -> (),
-    pub remove: fn(String) -> (),
+    pub get: Box<dyn Fn(String) -> Option<Json> + Drop>,
+    pub set: Box<dyn Fn(String, Json) + Drop>,
+    pub remove: Box<dyn Fn(String) + Drop>,
+}
+pub type kv = Kv; // OCaml type name alias
+
+pub const sources_key: &str = "wellknown:sources";
+pub fn manifest_key(origin: &str) -> String {
+    format!("wellknown:manifest:{}", origin)
+}
+pub fn config_key(origin: &str) -> String {
+    format!("wellknown:config:{}", origin)
+}
+pub const updated_event: &str = "wellknown.updated";
+
+pub fn strip_trailing_slashes(value: &str) -> String {
+    value.trim_end_matches('/').to_string()
 }
 
-pub fn sources_key() -> RtAny {
-     "wellknown:sources"
+pub fn strings_of_json(value: &Json) -> Option<Vec<String>> {
+    match value {
+        Json::Array(items) => {
+            let mut out = Vec::new();
+            for item in items {
+                match item {
+                    Json::String(text) => out.push(text.clone()),
+                    _ => return None,
+                }
+            }
+            Some(out)
+        }
+        _ => None,
+    }
 }
 
-pub fn manifest_key(origin: RtAny) -> RtAny {
-     "wellknown:manifest:" + origin
+// Json.as_string/find/equal from lib/json.ml, inlined because the
+// crate::json signatures have no types yet.
+fn json_as_string(value: &Json) -> Option<String> {
+    match value {
+        Json::String(text) => Some(text.clone()),
+        _ => None,
+    }
 }
 
-pub fn config_key(origin: RtAny) -> RtAny {
-     "wellknown:config:" + origin
+fn json_find<'a>(key: &str, value: &'a Json) -> Option<&'a Json> {
+    match value {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
 }
 
-pub fn updated_event() -> RtAny {
-     "wellknown.updated"
+fn json_equal(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Null, Json::Null) => true,
+        (Json::Bool(x), Json::Bool(y)) => x == y,
+        (Json::Number(x), Json::Number(y)) => match (x.parse::<f64>(), y.parse::<f64>()) {
+            (Ok(fx), Ok(fy)) => fx == fy,
+            _ => x == y,
+        },
+        (Json::String(x), Json::String(y)) => x == y,
+        (Json::Array(xs), Json::Array(ys)) => {
+            xs.len() == ys.len()
+                && xs.iter().zip(ys.iter()).all(|(x, y)| json_equal(x, y))
+        }
+        (Json::Object(xs), Json::Object(ys)) => {
+            xs.len() == ys.len()
+                && xs.iter().all(|(key, value)| {
+                    match ys.iter().find(|(name, _)| name == key) {
+                        Some((_, other)) => json_equal(value, other),
+                        None => false,
+                    }
+                })
+        }
+        _ => false,
+    }
 }
 
-pub fn strip_trailing_slashes(value: RtAny) -> RtAny {
-      let len = ref (rt_string_length value) ;
-      while *len > 0 && value[*len - 1] = '/' do
-        decr len
-      done;
-      rt_string_sub value 0 *len
+fn assoc<'a>(key: &str, fields: &'a [(String, Json)]) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value)
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
-pub fn strings_of_json() -> RtAny {
-     function
-      | crate::json::Array items ->
-          rt_list_fold_right
-            (fun item acc ->
-              match (item, acc) with
-              | crate::json::String value, Some rest -> Some (value :: rest)
-              | _ -> None)
-            items (Some [])
-      | _ -> None
+pub fn manifest_of_json(value: &Json) -> Option<Manifest> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let auth = match assoc("auth", fields) {
+        None => Some(None),
+        Some(Json::Object(auth_fields)) => {
+            match (
+                assoc("command", auth_fields).and_then(strings_of_json),
+                assoc("env", auth_fields).and_then(json_as_string),
+            ) {
+                (Some(command), Some(env)) => Some(Some(Auth { command, env })),
+                _ => None,
+            }
+        }
+        Some(_) => None,
+    }?;
+    let config = match assoc("config", fields) {
+        None | Some(Json::Null) => Some(None),
+        Some(value @ Json::Object(_)) => Some(Some(value.clone())),
+        Some(_) => None,
+    }?;
+    let remote_config = match assoc("remote_config", fields) {
+        None => Some(None),
+        Some(Json::Object(remote_fields)) => {
+            let url = assoc("url", remote_fields).and_then(json_as_string)?;
+            let headers = match assoc("headers", remote_fields) {
+                None => Some(None),
+                Some(Json::Object(pairs)) => {
+                    let mut out = Vec::new();
+                    let mut valid = true;
+                    for (key, value) in pairs {
+                        match json_as_string(value) {
+                            Some(value) => out.push((key.clone(), value)),
+                            None => valid = false,
+                        }
+                    }
+                    if valid {
+                        Some(Some(out))
+                    } else {
+                        None
+                    }
+                }
+                Some(_) => None,
+            }?;
+            Some(Some(RemoteConfig { url, headers }))
+        }
+        Some(_) => None,
+    }?;
+    Some(Manifest {
+        auth,
+        config,
+        remote_config,
+    })
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
-pub fn manifest_of_json() -> RtAny {
-     function
-      | crate::json::Object fields ->
-          let auth =
-            match rt_list_assoc_opt "auth" fields with
-            | None -> Some None
-            | Some (crate::json::Object auth_fields) -> (
-                match
-                  ( rt_option_bind
-                      (rt_list_assoc_opt "command" auth_fields)
-                      strings_of_json,
-                    rt_option_bind (rt_list_assoc_opt "env" auth_fields) crate::json::as_string
-                  )
-                with
-                | Some command, Some env -> Some (Some { command; env })
-                | _ -> None)
-            | Some _ -> None
-          ;
-          let config =
-            match rt_list_assoc_opt "config" fields with
-            | None | Some crate::json::Null -> Some None
-            | Some (crate::json::Object _ as value) -> Some (Some value)
-            | Some _ -> None
-          ;
-          let remote_config =
-            match rt_list_assoc_opt "remote_config" fields with
-            | None -> Some None
-            | Some (crate::json::Object remote_fields) -> (
-                match
-                  rt_option_bind (rt_list_assoc_opt "url" remote_fields) crate::json::as_string
-                with
-                | None -> None
-                | Some url ->
-                    let headers =
-                      match rt_list_assoc_opt "headers" remote_fields with
-                      | None -> Some None
-                      | Some (crate::json::Object pairs) ->
-                          rt_list_fold_right
-                            (fun (key, value) acc ->
-                              match ( crate_::json::as_string value, acc) with
-                              | Some value, Some rest -> Some ((key, value) :: rest)
-                              | _ -> None)
-                            pairs (Some [])
-                          |> rt_option_map rt_option_some
-                      | Some _ -> None
-                    ;
-                    rt_option_map
-                      (fun headers -> Some { url; headers })
-                      headers)
-            | Some _ -> None
-          ;
-          (match (auth, config, remote_config) with
-          | Some auth, Some config, Some remote_config ->
-              Some { auth; config; remote_config }
-          | _ -> None)
-      | _ -> None
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, list append, match arms/application
-pub fn manifest_to_json(manifest: RtAny) -> RtAny {
-      crate::json::Object
-        ((match manifest.auth with
-          | None -> []
-          | Some auth ->
-              [
-                ( "auth",
-                  crate::json::Object
-                    [
-                      ( "command",
-                        crate::json::Array
-                          (rt_list_map (fun item -> crate::json::String item) auth.command) );
-                      ("env", crate::json::String auth.env);
-                    ] );
-              ])
-        @ (match manifest.config with
-          | None -> []
-          | Some config -> [ ("config", config) ])
-        @
-        match manifest.remote_config with
-        | None -> []
-        | Some remote ->
-            [
-              ( "remote_config",
-                crate::json::Object
-                  (( "url", crate::json::String remote.url)
-                  ::
-                  (match remote.headers with
-                  | None -> []
-                  | Some headers ->
-                      [
-                        ( "headers",
-                          crate::json::Object
-                            (rt_list_map
-                               (fun (key, value) -> (key, crate::json::String value))
-                               headers) );
-                      ])) );
-            ])
+pub fn manifest_to_json(manifest: &Manifest) -> Json {
+    let mut fields: Vec<(String, Json)> = Vec::new();
+    if let Some(auth) = &manifest.auth {
+        fields.push((
+            "auth".to_string(),
+            Json::Object(vec![
+                (
+                    "command".to_string(),
+                    Json::Array(
+                        auth.command
+                            .iter()
+                            .map(|item| Json::String(item.clone()))
+                            .collect(),
+                    ),
+                ),
+                ("env".to_string(), Json::String(auth.env.clone())),
+            ]),
+        ));
+    }
+    if let Some(config) = &manifest.config {
+        fields.push(("config".to_string(), config.clone()));
+    }
+    if let Some(remote) = &manifest.remote_config {
+        let mut remote_fields = vec![("url".to_string(), Json::String(remote.url.clone()))];
+        if let Some(headers) = &remote.headers {
+            remote_fields.push((
+                "headers".to_string(),
+                Json::Object(
+                    headers
+                        .iter()
+                        .map(|(key, value)| (key.clone(), Json::String(value.clone())))
+                        .collect(),
+                ),
+            ));
+        }
+        fields.push(("remote_config".to_string(), Json::Object(remote_fields)));
+    }
+    Json::Object(fields)
 }
 
 /* HttpClient.filterStatusOk + schemaBodyJson, with the original
    error wording. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn fetch_json(http: RtAny, url: RtAny, headers: RtAny, what: RtAny) -> RtAny {
-      /* wellknown.ts mapError keeps only "Failed to load <what> from
-         <url>"; the cause is attached, never appended to the message */
-      let failed = Error (format! "Failed to load %s from %s" what url) ;
-      /* The original HttpClient carries the app User-Agent
-         (opencode/latest/2.6.6/cli) unless the manifest overrides it. */
-      let headers =
-        if
-          rt_list_exists
-            (fun (name, _) -> rt_string_lowercase_ascii name = "user-agent")
-            headers
-        then headers
-        else ("user-agent", "opencode/latest/2.6.6/cli") :: headers
-      ;
-      match (http : http).get ~url ~headers with
-      | Error _cause -> failed
-      | Ok (status, _) when status < 200 || status >= 300 -> failed
-      | Ok (_, body) -> (
-          match crate::json::parse body with
-          | Ok value -> Ok value
-          | Error _error -> failed)
+pub fn fetch_json(
+    http: &Http,
+    url: &str,
+    headers: Vec<(String, String)>,
+    what: &str,
+) -> Result<Json, String> {
+    /* wellknown.ts mapError keeps only "Failed to load <what> from
+       <url>"; the cause is attached, never appended to the message */
+    let failed = format!("Failed to load {} from {}", what, url);
+    /* The original HttpClient carries the app User-Agent
+       (opencode/latest/2.6.6/cli) unless the manifest overrides it. */
+    let headers = if headers
+        .iter()
+        .any(|(name, _)| name.to_ascii_lowercase() == "user-agent")
+    {
+        headers
+    } else {
+        let mut with_agent = vec![(
+            "user-agent".to_string(),
+            "opencode/latest/2.6.6/cli".to_string(),
+        )];
+        with_agent.extend(headers);
+        with_agent
+    };
+    match (http.get)(url.to_string(), headers) {
+        Err(_cause) => Err(failed),
+        Ok((status, _)) if status < 200 || status >= 300 => Err(failed),
+        Ok((_, body)) => match crate::json::parse(body) {
+            Ok(value) => Ok(value),
+            Err(_error) => Err(failed),
+        },
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn inspect(http: RtAny, origin: RtAny) -> RtAny {
-      let url = strip_trailing_slashes origin + "/.well-known/opencode" ;
-      match
-        fetch_json http ~url headers: [ ("accept", "application/json") ]
-          what: "wellknown manifest"
-      with
-      | Error _ as error -> error
-      | Ok value -> (
-          match manifest_of_json value with
-          | Some manifest -> Ok manifest
-          | None ->
-              Error
-                (format! "Failed to load wellknown manifest from %s" url))
+pub fn inspect(http: &Http, origin: &str) -> Result<Manifest, String> {
+    let url = format!("{}/.well-known/opencode", strip_trailing_slashes(origin));
+    let value = fetch_json(
+        http,
+        &url,
+        vec![("accept".to_string(), "application/json".to_string())],
+        "wellknown manifest",
+    )?;
+    match manifest_of_json(&value) {
+        Some(manifest) => Ok(manifest),
+        None => Err(format!("Failed to load wellknown manifest from {}", url)),
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn substitute(variables: RtAny, value: RtAny) -> RtAny {
-      let buf = rt_buffer_create (rt_string_length value) ;
-      let len = rt_string_length value ;
-      let go at =
-        if at < len then
-          if
-            at + 5 < len
-            && rt_string_sub value at 5 = "{env:"
-          then
-            match rt_string_index_from_opt value (at + 5) '}' with
-            | Some close when close > at + 5 ->
-                let name = rt_string_sub value (at + 5) (close - at - 5) ;
-                let replacement =
-                  match rt_list_assoc_opt name variables with
-                  | Some value -> value
-                  | None -> rt_option_value (rt_sys_getenv_opt name) default: ""
-                ;
-                rt_buffer_add_string buf replacement;
-                go (close + 1)
-            | _ ->
-                rt_buffer_add_char buf value[at];
-                go (at + 1)
-          else {
-            rt_buffer_add_char buf value[at];
-            go (at + 1)
-          }
-      ;
-      go 0;
-      rt_buffer_contents buf
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn resolve_entry(http: RtAny, entry: RtAny, variables: RtAny) -> RtAny {
-      let configs =
-        match entry.manifest.config with Some config -> [ config ] | None -> []
-      ;
-      match entry.manifest.remote_config with
-      | None -> Ok configs
-      | Some remote ->
-          let url = substitute variables remote.url ;
-          let headers =
-            ("accept", "application/json")
-            :: rt_list_map
-                 (fun (key, value) -> (key, substitute variables value))
-                 (rt_option_value remote.headers default: [])
-          ;
-          (match
-             fetch_json http ~url ~headers what: "wellknown remote config"
-           with
-          | Error _ as error -> error
-          | Ok (crate::json::Object _ as remote_json) -> (
-              match crate::json::find "config" remote_json with
-              | Some (crate::json::Object _ as config) -> Ok (configs @ [ config ])
-              | _ -> Ok (configs @ [ remote_json ]))
-          | Ok _ ->
-              Error
-                (format! "Failed to load wellknown remote config from %s"
-                   url))
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn resolve(http: RtAny, origin: RtAny, arg2: RtAny /* pattern: variables = [] */, _unit: ()) -> RtAny {
-      match inspect http origin with
-      | Error _ as error -> error
-      | Ok manifest ->
-          resolve_entry http
-            {
-              origin;
-              integration_id = strip_trailing_slashes origin;
-              manifest;
+pub fn substitute(variables: &[(String, String)], value: &str) -> String {
+    let bytes = value.as_bytes();
+    let len = bytes.len();
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0usize;
+    while at < len {
+        if at + 5 < len && &value[at..at + 5] == "{env:" {
+            match value[at + 5..].find('}') {
+                Some(rel) if rel > 0 => {
+                    let close = at + 5 + rel;
+                    let name = &value[at + 5..close];
+                    let replacement = match variables.iter().find(|(key, _)| key == name) {
+                        Some((_, value)) => value.clone(),
+                        None => std::env::var(name).unwrap_or_default(),
+                    };
+                    out.extend_from_slice(replacement.as_bytes());
+                    at = close + 1;
+                }
+                _ => {
+                    out.push(bytes[at]);
+                    at += 1;
+                }
             }
-            variables
+        } else {
+            // Byte-wise like the OCaml Buffer.add_char loop.
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
-/* ---------- service ---------- */
+pub fn resolve_entry(
+    http: &Http,
+    entry: &Entry,
+    variables: &[(String, String)],
+) -> Result<Vec<Json>, String> {
+    let mut configs = match &entry.manifest.config {
+        Some(config) => vec![config.clone()],
+        None => Vec::new(),
+    };
+    let remote = match &entry.manifest.remote_config {
+        None => return Ok(configs),
+        Some(remote) => remote,
+    };
+    let url = substitute(variables, &remote.url);
+    let mut headers = vec![("accept".to_string(), "application/json".to_string())];
+    headers.extend(
+        remote
+            .headers
+            .clone()
+            .unwrap_or_default()
+            .iter()
+            .map(|(key, value)| (key.clone(), substitute(variables, value))),
+    );
+    match fetch_json(http, &url, headers, "wellknown remote config")? {
+        remote_json @ Json::Object(_) => {
+            match json_find("config", &remote_json) {
+                Some(config @ Json::Object(_)) => configs.push(config.clone()),
+                _ => configs.push(remote_json),
+            }
+            Ok(configs)
+        }
+        _ => Err(format!(
+            "Failed to load wellknown remote config from {}",
+            url
+        )),
+    }
+}
+
+pub fn resolve(
+    http: &Http,
+    origin: &str,
+    variables: &[(String, String)],
+) -> Result<Vec<Json>, String> {
+    let manifest = inspect(http, origin)?;
+    resolve_entry(
+        http,
+        &Entry {
+            origin: origin.to_string(),
+            integration_id: strip_trailing_slashes(origin),
+            manifest,
+        },
+        variables,
+    )
+}
+
+// ---------- service ----------
 
 pub struct Service {
-    pub http: http,
-    pub kv: kv,
-    pub publish: fn(()) -> (),
-    pub cache: std::collections::HashMap<String, entry>,
-    pub lock: Mutex,
+    pub http: Http,
+    pub kv: Kv,
+    pub publish: Box<dyn Fn() + Drop>,
+    pub cache: std::collections::HashMap<String, Entry>,
+    pub lock: std::sync::Mutex<()>,
+}
+pub type service = Service; // OCaml type name alias
+
+pub fn make_service(http: Http, kv: Kv, publish: Box<dyn Fn() + Drop>) -> Service {
+    Service {
+        http,
+        kv,
+        publish,
+        cache: std::collections::HashMap::new(),
+        lock: std::sync::Mutex::new(()),
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn make_service(http: RtAny, kv: RtAny, publish: RtAny) -> RtAny {
-      { http; kv; publish; cache = rt_hashtbl_create 8; lock = rt_mutex_create () }
+pub fn read_origins(service: &Service) -> Vec<String> {
+    match (service.kv.get)(sources_key.to_string()) {
+        Some(value) => strings_of_json(&value).unwrap_or_default(),
+        None => Vec::new(),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn with_lock(service: RtAny, run: RtAny) -> RtAny {
-      rt_mutex_lock service.lock;
-      crate::fun::protect finally: (fun () -> rt_mutex_unlock service.lock) run
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn read_origins(service: RtAny) -> RtAny {
-      match service.kv.get sources_key with
-      | Some value -> rt_option_value (strings_of_json value) default: []
-      | None -> []
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn load_entry(service: RtAny, origin: RtAny) -> RtAny {
-      match inspect service.http origin with
-      | Ok manifest ->
-          service.kv.set (manifest_key origin) (manifest_to_json manifest);
-          Ok { origin; integration_id = origin; manifest }
-      | Error error -> (
-          /* An unreachable source keeps its last manifest so its remote
-             config still loads after a restart. */
-          match
-            rt_option_bind (service.kv.get (manifest_key origin)) manifest_of_json
-          with
-          | Some manifest -> Ok { origin; integration_id = origin; manifest }
-          | None -> Error error)
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn load_source(service: RtAny, origin: RtAny) -> RtAny {
-      match load_entry service origin with Ok entry -> Some entry | Error _ -> None
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn entries(service: RtAny) -> RtAny {
-      let origins = read_origins service ;
-      let loaded =
-        rt_list_filter_map
-          (fun origin ->
-            match rt_hashtbl_find_opt service.cache origin with
-            | Some entry -> Some entry
-            | None -> load_source service origin)
-          origins
-      ;
-      rt_hashtbl_clear service.cache;
-      rt_list_iter
-        (fun entry -> rt_hashtbl_replace service.cache entry.origin entry)
-        loaded;
-      loaded
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern
-pub fn snapshot(service: RtAny) -> RtAny {
-      rt_hashtbl_fold (fun _ entry acc -> entry :: acc) service.cache []
-      |> rt_list_sort (fun a b -> rt_string_compare a.origin b.origin)
-}
-
-pub fn entry_equal(a: RtAny, b: RtAny) -> RtAny {
-      a.origin = b.origin
-      && crate::json::equal (manifest_to_json a.manifest) (manifest_to_json b.manifest)
-}
-
-// RT-TODO: compile-loop fix: closure
-pub fn refresh(service: RtAny) -> RtAny {
-      with_lock service (fun () ->
-          let origins = read_origins service ;
-          if origins = [] then false
-          else
-            let loaded = rt_list_filter_map (load_source service) origins ;
-            let current = snapshot service ;
-            let changed =
-              rt_list_length current != rt_list_length loaded
-              || not (rt_list_for_all2 entry_equal current loaded)
-            ;
-            if not changed then false
-            else {
-              rt_hashtbl_clear service.cache;
-              rt_list_iter
-                (fun entry -> rt_hashtbl_replace service.cache entry.origin entry)
-                loaded;
-              service.publish ();
-              true
+pub fn load_entry(service: &Service, origin: &str) -> Result<Entry, String> {
+    match inspect(&service.http, origin) {
+        Ok(manifest) => {
+            (service.kv.set)(manifest_key(origin), manifest_to_json(&manifest));
+            Ok(Entry {
+                origin: origin.to_string(),
+                integration_id: origin.to_string(),
+                manifest,
             })
+        }
+        Err(error) => {
+            /* An unreachable source keeps its last manifest so its remote
+               config still loads after a restart. */
+            match (service.kv.get)(manifest_key(origin))
+                .and_then(|value| manifest_of_json(&value))
+            {
+                Some(manifest) => Ok(Entry {
+                    origin: origin.to_string(),
+                    integration_id: origin.to_string(),
+                    manifest,
+                }),
+                None => Err(error),
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, list append, match arms/application
-pub fn add(service: RtAny, value: RtAny) -> RtAny {
-      with_lock service (fun () ->
-          let origin = strip_trailing_slashes value ;
-          match load_entry service origin with
-          | Error _ as error -> error
-          | Ok entry ->
-              if entry.manifest.auth = None then
-                Error (format! "No authentication method found at %s" origin)
-              else {
-                let origins = read_origins service ;
-                let origins =
-                  if rt_list_mem origin origins then origins else origins @ [ origin ]
-                ;
-                service.kv.set sources_key
-                  (crate::json::Array (rt_list_map (fun item -> crate::json::String item) origins));
-                rt_hashtbl_replace service.cache origin entry;
-                service.publish ();
-                Ok entry
-              })
+pub fn load_source(service: &Service, origin: &str) -> Option<Entry> {
+    load_entry(service, origin).ok()
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn remove(service: RtAny, value: RtAny) -> RtAny {
-      with_lock service (fun () ->
-          let origin = strip_trailing_slashes value ;
-          let origins = read_origins service ;
-          service.kv.set sources_key
-            (crate::json::Array
-               (rt_list_map
-                  (fun item -> crate::json::String item)
-                  (rt_list_filter (fun item -> item != origin) origins)));
-          service.kv.remove (manifest_key origin);
-          service.kv.remove (config_key origin);
-          rt_hashtbl_remove service.cache origin;
-          service.publish ())
+pub fn entries(service: &mut Service) -> Vec<Entry> {
+    let origins = read_origins(service);
+    let loaded: Vec<Entry> = origins
+        .iter()
+        .filter_map(|origin| match service.cache.get(origin) {
+            Some(entry) => Some(entry.clone()),
+            None => load_source(service, origin),
+        })
+        .collect();
+    service.cache.clear();
+    for entry in &loaded {
+        service.cache.insert(entry.origin.clone(), entry.clone());
+    }
+    loaded
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn resolve_service(service: RtAny, entry: RtAny, variables: RtAny) -> RtAny {
-      match resolve_entry service.http entry variables with
-      | Error _ as error -> error
-      | Ok configs ->
-          service.kv.set (config_key entry.origin) (crate::json::Array configs);
-          Ok configs
+pub fn snapshot(service: &Service) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = service.cache.values().cloned().collect();
+    entries.sort_by(|a, b| a.origin.cmp(&b.origin));
+    entries
 }
 
-// RT-TODO: compile-loop fix: function pattern match, match arms/application
-pub fn cached(service: RtAny, origin: RtAny) -> RtAny {
-      match service.kv.get (config_key origin) with
-      | Some (crate::json::Array items)
-        when rt_list_for_all (function crate::json::Object _ -> true | _ -> false) items ->
-          items
-      | _ -> []
+pub fn entry_equal(a: &Entry, b: &Entry) -> bool {
+    a.origin == b.origin
+        && json_equal(
+            &manifest_to_json(&a.manifest),
+            &manifest_to_json(&b.manifest),
+        )
 }
 
-pub fn clear_cached(service: RtAny, origin: RtAny) -> RtAny {
-     service.kv.remove (config_key origin)
+pub fn refresh(service: &mut Service) -> bool {
+    let _guard = service.lock.lock();
+    let origins = read_origins(service);
+    if origins.is_empty() {
+        return false;
+    }
+    let loaded: Vec<Entry> = origins
+        .iter()
+        .filter_map(|origin| load_source(service, origin))
+        .collect();
+    let current = snapshot(service);
+    let changed = current.len() != loaded.len()
+        || !current
+            .iter()
+            .zip(loaded.iter())
+            .all(|(a, b)| entry_equal(a, b));
+    if !changed {
+        return false;
+    }
+    service.cache.clear();
+    for entry in &loaded {
+        service.cache.insert(entry.origin.clone(), entry.clone());
+    }
+    (service.publish)();
+    true
 }
 
-pub fn origins(service: RtAny) -> RtAny {
-     read_origins service
+pub fn add(service: &mut Service, value: &str) -> Result<Entry, String> {
+    let _guard = service.lock.lock();
+    let origin = strip_trailing_slashes(value);
+    let entry = load_entry(service, &origin)?;
+    if entry.manifest.auth.is_none() {
+        return Err(format!("No authentication method found at {}", origin));
+    }
+    let mut origins = read_origins(service);
+    if !origins.contains(&origin) {
+        origins.push(origin.clone());
+    }
+    (service.kv.set)(
+        sources_key.to_string(),
+        Json::Array(origins.iter().map(|item| Json::String(item.clone())).collect()),
+    );
+    service.cache.insert(origin, entry.clone());
+    (service.publish)();
+    Ok(entry)
 }
 
-/* wellknown/plugin.ts: the integration is named by the originRtAny
+pub fn remove(service: &mut Service, value: &str) {
+    let _guard = service.lock.lock();
+    let origin = strip_trailing_slashes(value);
+    let origins = read_origins(service);
+    (service.kv.set)(
+        sources_key.to_string(),
+        Json::Array(
+            origins
+                .iter()
+                .filter(|item| *item != &origin)
+                .map(|item| Json::String(item.clone()))
+                .collect(),
+        ),
+    );
+    (service.kv.remove)(manifest_key(&origin));
+    (service.kv.remove)(config_key(&origin));
+    service.cache.remove(&origin);
+    (service.publish)();
+}
+
+pub fn resolve_service(
+    service: &Service,
+    entry: &Entry,
+    variables: &[(String, String)],
+) -> Result<Vec<Json>, String> {
+    let configs = resolve_entry(&service.http, entry, variables)?;
+    (service.kv.set)(config_key(&entry.origin), Json::Array(configs.clone()));
+    Ok(configs)
+}
+
+pub fn cached(service: &Service, origin: &str) -> Vec<Json> {
+    match (service.kv.get)(config_key(origin)) {
+        Some(Json::Array(items))
+            if items.iter().all(|item| matches!(item, Json::Object(_))) =>
+        {
+            items
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub fn clear_cached(service: &Service, origin: &str) {
+    (service.kv.remove)(config_key(origin));
+}
+
+pub fn origins(service: &Service) -> Vec<String> {
+    read_origins(service)
+}
+
+/* wellknown/plugin.ts: the integration is named by the origin's
    hostname (new URL(origin).hostname). */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn hostname_of_origin(origin: RtAny) -> RtAny {
-      let rest =
-        match rt_string_index_opt origin ':' with
-        | Some colon
-          when colon + 2 < rt_string_length origin
-               && rt_string_sub origin (colon + 1) 2 = "//" ->
-            rt_string_sub origin (colon + 3) (rt_string_length origin - colon - 3)
-        | _ -> origin
-      ;
-      let stop =
-        rt_list_fold_left
-          (fun acc char ->
-            match (rt_string_index_opt rest char, acc) with
-            | Some index, Some current -> Some (min index current)
-            | Some index, None -> Some index
-            | None, current -> current)
-          None [ '/'; ':'; '?'; '#' ]
-      ;
-      let host =
-        match stop with
-        | Some index -> rt_string_sub rest 0 index
-        | None -> rest
-      ;
-      if host = "" then origin else host
+pub fn hostname_of_origin(origin: &str) -> String {
+    let rest = match origin.find(':') {
+        Some(colon)
+            if colon + 2 < origin.len() && &origin[colon + 1..colon + 3] == "//" =>
+        {
+            &origin[colon + 3..]
+        }
+        _ => origin,
+    };
+    let stop = ['/', ':', '?', '#']
+        .iter()
+        .filter_map(|char| rest.find(*char))
+        .min();
+    let host = match stop {
+        Some(index) => &rest[..index],
+        None => rest,
+    };
+    if host.is_empty() {
+        origin.to_string()
+    } else {
+        host.to_string()
+    }
 }

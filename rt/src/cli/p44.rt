@@ -4,37 +4,31 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn machine_update_command(args: RtAny) -> RtAny {
+pub fn machine_update_command(args: Vec<String>) -> RtAny {
       match
-        machine_parse help: machine_update_help
-          command: "opencode machine update"
-          value_flags: [ ("--to", "--to") ]
-          bool_flags: [ "--all"; "--force"; "--wait" ] max_positionals: 1 args
-      with
-      | Error code -> code
-      | Ok parsed -> (
+        machine_parse(machine_update_help(), "opencode machine update", [ ("--to", "--to") ], vec![ "--all", "--force", "--wait" ], 1, args)
+      {
+       Err(code) => ( code
+      ),  Ok(parsed) => ( (
           let name =
-            match parsed.positionals with [] -> None | name :: _ -> Some name
-          ;
+            match parsed.positionals { vec![] -> None  [name, _ @ ..] => ( Some(name)
+          ) } ;
           /* ensureMachineClient refuses --standalone before the
              name/--all validation (verified against the binary). */
-          if has_bool parsed "--standalone" then
-            machine_report_error
-              ( crate_::machine::plain_error
-                 "--standalone starts a server for this command only; a machine needs one that keeps running.")
-          else if name != None && has_bool parsed "--all" then {
-            prerr_endline "Pass a machine name or --all, not both.";
+          if has_bool(parsed, "--standalone") {
+            machine_report_error(( crate::machine::plain_error("--standalone starts a server for this command only; a machine needs one that keeps running.")))
+          } else { if name != None && has_bool(parsed, "--all") { {
+            prerr_endline("Pass a machine name or --all, not both.");
             1
           }
-          else if name = None && not (has_bool parsed "--all") then {
-            prerr_endline
-              "Pass a machine name, or --all to update every online machine.";
+          } else { if name == None && not (has_bool(parsed, "--all")) { {
+            prerr_endline("Pass a machine name, or --all to update every online machine.");
             1
           }
-          else
-          match machine_client parsed with
-          | Error error -> machine_report_error ?name error
-          | Ok client -> (
+          } else {
+          match machine_client(parsed) {
+           }  }  }  Err(error) => ( machine_report_error(Some(name), error)
+          ),  Ok(client) => ( (
               let output =
                 {
                   crate::machine::stdout = print_endline;
@@ -42,27 +36,20 @@ pub fn machine_update_command(args: RtAny) -> RtAny {
                 }
               ;
               match
-                crate::machine::run_update client ~name
-                  all: (has_bool parsed "--all")
-                  version: (value_of parsed "--to")
-                  force: (has_bool parsed "--force")
-                  wait: (has_bool parsed "--wait") ~output ()
-              with
-              | Error error -> machine_report_error ?name error
-              | Ok failed -> if failed then 1 else 0))
-}
+                crate::machine::run_update(client, name, (has_bool(parsed, "--all")), (value_of(parsed, "--to")), (has_bool(parsed, "--force")), (has_bool(parsed, "--wait")), output, ())
+              {
+               Err(error) => ( machine_report_error(Some(name), error)
+              ),  Ok(failed) => ( if failed { 1 } else { 0) }  } )) } )
+) } }
 
 // RT-TODO: compile-loop fix: labelled arguments
-pub fn machine_command(args: RtAny) -> RtAny {
-      parent_dispatch help: machine_help command: "opencode machine"
-        subs: 
-          [
-            ("add", machine_add_help, machine_add_command);
-            ("list", machine_list_help, machine_list_command);
-            ("remove", machine_remove_help, machine_remove_command);
-            ("update", machine_update_help, machine_update_command);
-          ]
-        args
+pub fn machine_command(args: Vec<String>) -> RtAny {
+      parent_dispatch(machine_help(), "opencode machine", vec![
+            ("add", machine_add_help(), machine_add_command),
+            ("list", machine_list_help(), machine_list_command),
+            ("remove", machine_remove_help(), machine_remove_command),
+            ("update", machine_update_help(), machine_update_command)
+          ], args)
 }
 
 /* --- root --- */
@@ -73,274 +60,242 @@ pub fn machine_command(args: RtAny) -> RtAny {
    commandRtAny help + ERROR block, exit 1 (verified against the
    original binary). */
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn completions_help_for(args: RtAny) -> RtAny {
+pub fn completions_help_for(args: Vec<String>) -> RtAny {
       let args =
-        match args with
-        | parent :: rest
-          when rt_list_mem parent
-                 [ "auth"; "session"; "service"; "mcp"; "plugin"; "debug";
-                   "machine" ] ->
-            let _, _, rest =
-              scan_leading_flags
-                value_flags: [ "--server"; "--log-level"; "--completions" ]
-                bool_flags: [] rest
+        match args {
+         rt_cons(parent, rest)
+          if rt_list_mem(parent, vec![ "auth", "session", "service", "mcp", "plugin", "debug",
+                   "machine" ]) => (
+            let (_, _, rest ) =
+              scan_leading_flags(vec![ "--server", "--log-level", "--completions" ], vec![], rest)
             ;
-            parent :: rest
-        | _ -> args
-      ;
-      match args with
-      | "run" :: _ -> run_help
-      | "mini" :: _ -> mini_help
-      | "auth" :: "list" :: _ -> auth_list_help
-      | "auth" :: "login" :: _ -> auth_login_help
-      | "login" :: _ -> login_help
-      | "auth" :: "logout" :: _ -> auth_logout_help
-      | "auth" :: "export" :: _ -> auth_export_help
-      | "auth" :: "import" :: _ -> auth_import_help
-      | "auth" :: "switch" :: _ -> auth_switch_help
-      | "auth" :: _ -> auth_help
-      | "models" :: _ -> models_help
-      | "session" :: "list" :: _ -> session_list_help
-      | "session" :: "delete" :: _ -> session_delete_help
-      | "session" :: "export" :: _ -> session_export_help
-      | "session" :: "import" :: _ -> session_import_help
-      | "session" :: _ -> session_help
-      | "debug" :: "paths" :: _ -> debug_paths_help
-      | "debug" :: "agents" :: _ -> debug_agents_help
-      | "debug" :: "config" :: _ -> debug_config_help
-      | "debug" :: "heap-dump" :: _ -> debug_heap_dump_help
-      | "debug" :: _ -> debug_help
-      | "acp" :: _ -> acp_help
-      | "stats" :: _ -> stats_help
-      | "service" :: "start" :: _ ->
-          service_simple_help "Start the background server" "start"
-      | "service" :: "restart" :: _ ->
-          service_simple_help "Restart the background server" "restart"
-      | "service" :: "status" :: _ ->
-          service_simple_help "Show background server status" "status"
-      | "service" :: "stop" :: _ ->
-          service_simple_help "Stop the background server" "stop"
-      | "service" :: "get" :: _ -> service_get_help
-      | "service" :: "set" :: _ -> service_set_help
-      | "service" :: "unset" :: _ -> service_unset_help
-      | "service" :: _ -> service_help
-      | "serve" :: _ -> serve_help
-      | "mcp" :: "list" :: _ -> mcp_list_help
-      | "mcp" :: "add" :: _ -> mcp_add_help
-      | "mcp" :: "auth" :: _ -> mcp_auth_help
-      | "mcp" :: "logout" :: _ -> mcp_logout_help
-      | "mcp" :: _ -> mcp_help
-      | "plugin" :: "list" :: _ -> plugin_list_help
-      | "plugin" :: "add" :: _ -> plugin_add_help
-      | "plugin" :: "check" :: _ -> plugin_check_help
-      | "plugin" :: "update" :: _ -> plugin_update_help
-      | "plugin" :: "remove" :: _ -> plugin_remove_help
-      | "plugin" :: _ -> plugin_help
-      | ("upgrade" | "update") :: _ -> upgrade_help
-      | "uninstall" :: _ -> uninstall_help
-      | "api" :: _ -> api_help
-      | "reload" :: _ -> reload_help
-      | "machine" :: "add" :: _ -> machine_add_help
-      | "machine" :: "list" :: _ -> machine_list_help
-      | "machine" :: "remove" :: _ -> machine_remove_help
-      | "machine" :: "update" :: _ -> machine_update_help
-      | "machine" :: _ -> machine_help
-      | "pair" :: _ -> pair_help
-      | _ -> root_help
-}
+            rt_cons(parent, rest)
+        ),  _ => ( args
+      ) } ;
+      match args {
+       ["run", _ @ ..] => ( run_help()
+      ),  ["mini", _ @ ..] => ( mini_help()
+      ),  ["auth", "list", _ @ ..] => ( auth_list_help()
+      ),  ["auth", "login", _ @ ..] => ( auth_login_help()
+      ),  ["login", _ @ ..] => ( login_help()
+      ),  ["auth", "logout", _ @ ..] => ( auth_logout_help()
+      ),  ["auth", "export", _ @ ..] => ( auth_export_help()
+      ),  ["auth", "import", _ @ ..] => ( auth_import_help()
+      ),  ["auth", "switch", _ @ ..] => ( auth_switch_help()
+      ),  ["auth", _ @ ..] => ( auth_help()
+      ),  ["models", _ @ ..] => ( models_help()
+      ),  ["session", "list", _ @ ..] => ( session_list_help()
+      ),  ["session", "delete", _ @ ..] => ( session_delete_help()
+      ),  ["session", "export", _ @ ..] => ( session_export_help()
+      ),  ["session", "import", _ @ ..] => ( session_import_help()
+      ),  ["session", _ @ ..] => ( session_help()
+      ),  ["debug", "paths", _ @ ..] => ( debug_paths_help()
+      ),  ["debug", "agents", _ @ ..] => ( debug_agents_help()
+      ),  ["debug", "config", _ @ ..] => ( debug_config_help()
+      ),  ["debug", "heap-dump", _ @ ..] => ( debug_heap_dump_help()
+      ),  ["debug", _ @ ..] => ( debug_help()
+      ),  ["acp", _ @ ..] => ( acp_help()
+      ),  ["stats", _ @ ..] => ( stats_help()
+      ),  ["service", "start", _ @ ..] => (
+          service_simple_help("Start the background server", "start")
+      ),  ["service", "restart", _ @ ..] => (
+          service_simple_help("Restart the background server", "restart")
+      ),  ["service", "status", _ @ ..] => (
+          service_simple_help("Show background server status", "status")
+      ),  ["service", "stop", _ @ ..] => (
+          service_simple_help("Stop the background server", "stop")
+      ),  ["service", "get", _ @ ..] => ( service_get_help()
+      ),  ["service", "set", _ @ ..] => ( service_set_help()
+      ),  ["service", "unset", _ @ ..] => ( service_unset_help()
+      ),  ["service", _ @ ..] => ( service_help()
+      ),  ["serve", _ @ ..] => ( serve_help()
+      ),  ["mcp", "list", _ @ ..] => ( mcp_list_help()
+      ),  ["mcp", "add", _ @ ..] => ( mcp_add_help()
+      ),  ["mcp", "auth", _ @ ..] => ( mcp_auth_help()
+      ),  ["mcp", "logout", _ @ ..] => ( mcp_logout_help()
+      ),  ["mcp", _ @ ..] => ( mcp_help()
+      ),  ["plugin", "list", _ @ ..] => ( plugin_list_help()
+      ),  ["plugin", "add", _ @ ..] => ( plugin_add_help()
+      ),  ["plugin", "check", _ @ ..] => ( plugin_check_help()
+      ),  ["plugin", "update", _ @ ..] => ( plugin_update_help()
+      ),  ["plugin", "remove", _ @ ..] => ( plugin_remove_help()
+      ),  ["plugin", _ @ ..] => ( plugin_help()
+      )  ("upgrade" | "update"), :: _ => ( upgrade_help()
+      ),  ["uninstall", _ @ ..] => ( uninstall_help()
+      ),  ["api", _ @ ..] => ( api_help()
+      ),  ["reload", _ @ ..] => ( reload_help()
+      ),  ["machine", "add", _ @ ..] => ( machine_add_help()
+      ),  ["machine", "list", _ @ ..] => ( machine_list_help()
+      ),  ["machine", "remove", _ @ ..] => ( machine_remove_help()
+      ),  ["machine", "update", _ @ ..] => ( machine_update_help()
+      ),  ["machine", _ @ ..] => ( machine_help()
+      ),  ["pair", _ @ ..] => ( pair_help()
+      ),  _ => ( root_help()
+) } }
 
 /* Returns [Some exit_code] when --completions decides the
    invocation, [None] to dispatch normally. */
 // RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
-pub fn completions_command(args: RtAny) -> RtAny {
-      let scan occurrences = function
-        | [] | "--" :: _ -> rt_list_rev occurrences
-        | "--completions" :: rest ->
-            let value, rest =
-              match rest with
-              | value :: rest'
-                when value = "-" || value = ""
-                     || not (rt_string_length value > 1 && value[0] = '-') ->
-                  (Some value, rest')
-              | _ -> (None, rest)
-            ;
-            scan (value :: occurrences) rest
-        | arg :: rest ->
+pub fn completions_command(args: Vec<String>) -> RtAny {
+      let scan = |occurrences| |__rt_match| match __rt_match {  vec![] | ["--", _ @ ..] => ( rt_list_rev(occurrences)
+        ),  ["--completions", rest @ ..] => (
+            let (value, rest ) =
+              match rest {
+              )  rt_cons(value, rest)'
+                if value == "-" || value == ""
+                     || not (rt_string_length(value) > 1 && value[0] = b'-') => (
+                  (Some(value), rest')
+              ) ),  _ => ( (None, rest)
+            ) } ) } ;
+            scan (rt_cons(value, occurrences)) rest
+        | rt_cons(arg, rest) ->
             let prefix = "--completions=" ;
             if
-              rt_string_length arg >= rt_string_length prefix
-              && rt_string_sub arg 0 (rt_string_length prefix) = prefix
-            then
+              rt_string_length(arg) >= rt_string_length(prefix)
+              && rt_string_sub(arg, 0, (rt_string_length(prefix))) == prefix
+            {
               let value =
-                rt_string_sub arg (rt_string_length prefix)
-                  (rt_string_length arg - rt_string_length prefix)
+                rt_string_sub(arg, (rt_string_length(prefix)), (rt_string_length(arg, - rt_string_length, prefix)))
               ;
-              scan (Some value :: occurrences) rest
-            else scan occurrences rest
-      ;
-      match scan [] args with
-      | [] -> None
-      | occurrences ->
+              scan (rt_cons(Some(value), occurrences)) rest
+            } else { scan occurrences rest
+       } ;
+      match scan vec![] args {
+       vec![] => ( None
+      ),  occurrences => (
           /* --help wins, unless it is the token right after a bare
              --completions (then the value is simply missing). */
           let help_is_value_slot =
-            let go = function
-              | "--completions" :: ("--help" | "-h") :: _ -> true
-              | _ :: rest -> go rest
-              | [] -> false
-            ;
+            let go = |__rt_match| match __rt_match { )  "--completions" :: ("--help" | "-h"), :: _ => ( true
+              ) ),  [_, rest @ ..] => ( go rest
+              ) ),  vec![] => ( false
+            ) } ;
             go args
           ;
-          if has_help args && not help_is_value_slot then None
-          else
-            let help = completions_help_for args ;
-            (match occurrences with
-             | _ :: _ :: _ ->
-                 Some
-                   (error_exit help
-                      (format!
+          if has_help(args) && not help_is_value_slot { None
+          } else {
+            let help = completions_help_for(args) ;
+            (match occurrences {
+              [_, _, _ @ ..] => (
+                 Some((error_exit(help, (format!
                          "Invalid value for flag --completions: \"%d \
                           occurrences\". Expected: at most 1 value"
-                         (rt_list_length occurrences)))
-             | [ None ] -> Some (error_exit help crate::completions::missing_message)
-             | [ Some "" ] ->
-                 Some
-                   (error_exit help
+                         (rt_list_length(occurrences))))))
+             ),  [ None ] => ( Some(error_exit(help, crate::completions::missing_message))
+             ),  [ Some("") ] => (
+                 Some((error_exit(help)
                       "Missing value for flag --completions. Expected: \
                        \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \
-                       \"pwsh\"")
-             | [ Some value ] -> (
-                 match crate::completions::script value with
-                 | Some script ->
-                     if has_version args then None
-                     else {
-                       print_string script;
+                       \"pwsh\""))
+             ),  [ Some(value) ] => ( (
+                 match crate::completions::script(value) {
+                  Some(script) => (
+                     if has_version(args) { None
+                     } else { {
+                       print_string(script);
                        flush stdout;
-                       Some 0
+                       Some(0)
                      }
-                 | None ->
-                     Some
-                       (error_exit help ( crate_::completions::invalid_message value)))
-             | [] -> None)
-}
+                 )  }  None => (
+                     Some((error_exit(help, ( crate::completions::invalid_message(value)))))) } )
+             ),  vec![] => ( None) } )
+) }  } }
 
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn root_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string root_help;
+pub fn root_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(root_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
-          parse_spec command: "opencode"
-            value_flags: 
-              [
-                ("--session", "--session"); ("-s", "--session");
-                ("--prompt", "--prompt"); ("-p", "--prompt");
-              ]
-            bool_flags: 
-              [ "--auto"; "--yolo"; "--dangerously-skip-permissions";
-                "--continue"; "-c" ] args
-        with
-        | Error message -> error_exit root_help message
-        | Ok parsed -> (
+          parse_spec("opencode", vec![
+                ("--session", "--session"), ("-s", "--session"),
+                ("--prompt", "--prompt"), ("-p", "--prompt")
+              ], vec![ "--auto", "--yolo", "--dangerously-skip-permissions",
+                "--continue", "-c" ], args)
+        {
+         }  }  Err(message) => ( error_exit(root_help(), message)
+        ),  Ok(parsed) => ( (
             /* Session ID schema (starts with "ses") is checked after
                positional validation, before the TUI starts; an empty
                id reaches the server and fails there. */
             let session_error =
-              match value_of parsed "--session" with
-              | Some "" -> Some "Error: UnexpectedStatus: 500"
-              | Some id
-                when rt_string_length id < 3 || rt_string_sub id 0 3 != "ses" ->
+              match value_of(parsed, "--session") {
+               Some("") => ( Some("Error: UnexpectedStatus: 500")
+              )  Some(id)
+                if rt_string_length(id) < 3 || rt_string_sub(id, 0, 3) != "ses" => (
                   Some
                     "Error: Expected a string starting with \"ses\"\n  at \
                      [\"sessionID\"]"
               | _ -> None
             ;
-            let start directory =
+            let start = |directory|
               /* --server connects (and fails) before the session
                  schema check and the TUI, like the original root
                  handler; the TUI then reads/drives that server. */
               let server_endpoint =
-              (match value_of parsed "--server" with
-               | None -> None
-               | Some url ->
-                   if has_bool parsed "--standalone" then
-                     raise
-                       (server_connection_error handler_frames: false
+              (match value_of(parsed, "--server") {
+                None => ( None
+               ),  Some(url) => (
+                   if has_bool(parsed, "--standalone") {
+                     raise((server_connection_error handler_frames: false
                           handler: "root" chunk: "chunk-2j4be997.js"
                           resolve_at: "3:6726" definition_at: "2:471"
-                          "--server and --standalone cannot be combined")
-                   else
+                          "--server and --standalone cannot be combined"))
+                   } else {
                      match
-                       crate::service::resolve_connection
-                         ( crate_::platform::paths::current ())
-                         server: 
-                           (match crate::service::infer_server_url url with
-                            | Ok inferred -> inferred
-                            | Error _ -> url)
-                         standalone: false mismatch: Poly::Ignore
-                         ~version ()
-                     with
-                     | Ok connection ->
-                         Some ( crate_::service::connection_endpoint connection)
-                     | Error message ->
-                         raise
-                           (server_connection_error handler_frames: false
+                       crate::service::resolve_connection(( crate::platform::paths::current()), (match crate::service::infer_server_url(url) {
+                             Ok(inferred) => ( inferred
+                            )  Err(_) => ( url) } ))
+                         standalone: false mismatch: Poly::Ignore(version(), ())
+                     {
+                     )  }  Ok(connection) => (
+                         Some( crate::service::connection_endpoint(connection))
+                     ) ),  Err(message) => (
+                         raise((server_connection_error handler_frames: false
                               handler: "root" chunk: "chunk-2j4be997.js"
                               resolve_at: "3:6726" definition_at: "2:471"
-                              message))
+                              message))) } ) } )
               ;
               /* default.ts storageKey: explicit --server TUI storage
                  (tabs/terminals) is per-server unless it names the
                  registered service. Channel follows
                  OPENCODE_TUI_CHANNEL. */
-              (match value_of parsed "--server" with
-               | None -> ()
-               | Some url ->
+              (match value_of(parsed, "--server") {
+                None => ( ()
+               ),  Some(url) => (
                    let channel =
-                     rt_option_value (rt_sys_getenv_opt "OPENCODE_TUI_CHANNEL")
-                       default: app_channel
+                     rt_option_value((rt_sys_getenv_opt("OPENCODE_TUI_CHANNEL")), app_channel())
                    ;
-                   crate::tui_sidebar::set_server_storage_key
-                     ( crate_::service::storage_key ( crate_::platform::paths::current ()) ~channel
-                        server: 
-                          (match crate::service::infer_server_url url with
-                           | Ok inferred -> inferred
-                           | Error _ -> url)));
-              match session_error with
-              | Some message ->
-                  prerr_endline message;
+                   crate::tui_sidebar::set_server_storage_key(( crate::service::storage_key(( crate::platform::paths::current()), channel, (match crate::service::infer_server_url(url) {
+                            Ok(inferred) => ( inferred
+                           ),  Err(_) => ( url) } ))))) } );
+              match session_error({
+               Some(message) => (
+                  prerr_endline(message);
                   1
-              | None ->
-                  flush_deps_gate ();
-                  root_tui ~server_endpoint
-                    auto: 
-                      (has_bool parsed "--auto" || has_bool parsed "--yolo"
-                      || has_bool parsed "--dangerously-skip-permissions")
-                    ~directory
-                    prompt: (value_of parsed "--prompt")
-                    session_id: (value_of parsed "--session")
-                    continue_: 
-                      (has_bool parsed "--continue" || has_bool parsed "-c")
-            ;
-            match parsed.positionals with
-            | [] -> start (rt_sys_getcwd ())
-            | [ directory ] when is_directory directory ->
-                rt_sys_chdir directory;
-                start (rt_sys_getcwd ())
-            | [ arg ] ->
-                error_exit handler_log: true root_help
-                  (format! "No directory or command named \"%s\"" arg)
-            | _ :: extras ->
-                error_exit root_help (unexpected_positionals extras))
-}
+              ),  None => (
+                  flush_deps_gate();
+                  root_tui(server_endpoint, (has_bool(parsed, "--auto") || has_bool(parsed, "--yolo")
+                      || has_bool(parsed, "--dangerously-skip-permissions")), directory, (value_of(parsed, "--prompt")), (value_of(parsed, "--session")), (has_bool(parsed, "--continue") || has_bool(parsed, "-c")))
+            ) }) ;
+            match parsed.positionals {
+             vec![] => ( start (rt_sys_getcwd())
+            )  [ directory ] if is_directory(directory) => (
+                rt_sys_chdir(directory);
+                start (rt_sys_getcwd())
+            ),  [ arg ] => (
+                error_exit handler_log: true root_help((format!("No directory or command named \"{}\"", arg)))
+            ),  [_, extras @ ..] => (
+                error_exit(root_help(), (unexpected_positionals(extras)))) } )
+) } }
 
-pub fn known_commands() -> RtAny {
-      [ "run"; "mini"; "auth"; "login"; "models"; "session"; "debug"; "acp"; "stats";
-        "service"; "serve"; "mcp"; "plugin"; "upgrade"; "update"; "uninstall";
-        "api"; "reload"; "machine"; "pair" ]
+) } pub fn known_commands() -> RtAny {
+      vec![ "run", "mini", "auth", "login", "models", "session", "debug", "acp", "stats",
+        "service", "serve", "mcp", "plugin", "upgrade", "update", "uninstall",
+        "api", "reload", "machine", "pair" ]
 }
 
 /* Help/version precedence and global missing-value slots,
@@ -356,16 +311,16 @@ pub fn known_commands() -> RtAny {
    prompted (optional ones behind a Set? confirm), SUBCOMMANDS via
    a select, then "Run this command?" and exec of the built line.
    EOF/Ctrl-C cancels with exit 0. */
-pub struct Wizard_quit(pub ()); // RT-STUB: OCaml exception
+pub struct Wizard_quit(pub()); // RT-STUB: OCaml exception
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn wizard_read_char(_unit: ()) -> RtAny {
-      let buf = crate::bytes::create 1 ;
-      match rt_unix_read rt_unix_stdin buf 0 1 with
-      | 0 -> raise Wizard_quit
-      | _ -> crate::bytes::get buf 0
-      | exception crate::unix::Unix_error (crate::unix::EINTR, _, _) -> raise Wizard_quit
-}
+      let buf = crate::bytes::create(1) ;
+      match rt_unix_read(rt_unix_stdin, buf, 0, 1) {
+       0 => ( raise(Wizard_quit)
+      ),  _ => ( crate::bytes::get(buf, 0)
+      )  exception crate::unix::Unix_error((crate::unix::EINTR, _, _)) => ( raise(Wizard_quit)
+) } }
 
 /* Arrow-key prompt rendering, following wizard/prompt.rs
    (Effect CLI prompts): hide cursor, ❯ pointer with underline
@@ -376,148 +331,143 @@ pub fn wizard_read_char(_unit: ()) -> RtAny {
    fallback), as in the original. */
 // RT-TODO: compile-loop fix: match arms/application
 pub fn wizard_colors(_unit: ()) -> RtAny {
-      rt_unix_isatty rt_unix_stdout
+      rt_unix_isatty(rt_unix_stdout)
       &&
-      match rt_sys_getenv_opt "NO_COLOR" with
-      | None | Some "" -> true
-      | Some _ -> false
-}
+      match rt_sys_getenv_opt("NO_COLOR") {
+       None | Some("") => ( true
+      ),  Some(_) => ( false
+) } }
 
-pub fn wizard_annotate(text: RtAny, styles: RtAny) -> RtAny {
-      if wizard_colors () then rt_string_concat "" styles + text + "\027[0m"
-      else text
-}
+pub fn wizard_annotate(text: &str, styles: RtAny) -> String {
+      if wizard_colors() { rt_cat(rt_cat(rt_string_concat("", styles), text), "\027[0m")
+      } else { text
+ } }
 
-pub fn wizard_bold() -> RtAny {
+pub fn wizard_bold() -> String {
      "\027[1m"
 }
 
-pub fn wizard_italic() -> RtAny {
+pub fn wizard_italic() -> String {
      "\027[3m"
 }
 
-pub fn wizard_underline() -> RtAny {
+pub fn wizard_underline() -> String {
      "\027[4m"
 }
 
-pub fn wizard_red() -> RtAny {
+pub fn wizard_red() -> String {
      "\027[31m"
 }
 
-pub fn wizard_green() -> RtAny {
+pub fn wizard_green() -> String {
      "\027[32m"
 }
 
-pub fn wizard_magenta() -> RtAny {
+pub fn wizard_magenta() -> String {
      "\027[35m"
 }
 
-pub fn wizard_white() -> RtAny {
+pub fn wizard_white() -> String {
      "\027[37m"
 }
 
-pub fn wizard_muted() -> RtAny {
+pub fn wizard_muted() -> String {
      "\027[90m"
 }
 
-pub fn wizard_primary() -> RtAny {
+pub fn wizard_primary() -> String {
      "\027[96m"
 }
 
-pub fn wizard_write(text: RtAny) -> RtAny {
-      print! "%s%!" text
+pub fn wizard_write(text: &str) -> RtAny {
+      print!("{}", text)
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn wizard_columns(_unit: ()) -> RtAny {
-      match crate::notty_unix::winsize rt_unix_stdout with
-      | Some (width, _) -> width
-      | None -> 0
-}
+      match crate::notty_unix::winsize(rt_unix_stdout) {
+       Some((width, _)) => ( width
+      ),  None => ( 0
+) } }
 
 /* JavaScript string length, in UTF-16 units. */
-pub fn wizard_utf16_length(text: RtAny) -> RtAny {
-      let go i acc =
-        if i >= rt_string_length text then acc
-        else
-          let lead = rt_char_code text[i] ;
-          let size, units =
-            if lead < 0x80 then (1, 1)
-            else if lead >= 0xF0 then (4, 2)
-            else if lead >= 0xE0 then (3, 1)
-            else if lead >= 0xC0 then (2, 1)
-            else (1, 1)
-          ;
+pub fn wizard_utf16_length(text: &str) -> RtAny {
+      let go = |i, acc|
+        if i >= rt_string_length(text) { acc
+        } else {
+          let lead = rt_char_code(text, [i]) ;
+          let (size, units ) =
+            if lead < 0x80 { (1, 1)
+            } else { if lead >= 0xF0 { (4, 2)
+            } else { if lead >= 0xE0 { (3, 1)
+            } else { if lead >= 0xC0 { (2, 1)
+            } else { (1, 1)
+           }  }  }  } ;
           go (i + size) (acc + units)
-      ;
+       } ;
       go 0 0
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
 pub fn wizard_render_prompt(value: RtAny, message: RtAny, leading: RtAny, trailing: RtAny, plain: RtAny) -> RtAny {
       let lines =
-        rt_string_split_on_char '\n' message
-        |> rt_list_map (fun line ->
+        rt_list_map((|line|
                let line =
                  if
-                   rt_string_length line > 0
-                   && line[rt_string_length line - 1] = '\r'
-                 then rt_string_sub line 0 (rt_string_length line - 1)
-                 else line
-               ;
-               if plain then line else wizard_annotate line [ wizard_bold ])
+                   rt_string_length(line) > 0
+                   && line[rt_string_length(line) - 1] == b'\r'
+                 { rt_string_sub(line, 0, (rt_string_length(line) - 1))
+                 } else { line
+                } ;
+               if plain { line } else { wizard_annotate(line, [ wizard_bold() ]) } ), rt_string_split_on_char(b'\n', message))
       ;
-      let output = if leading = "" then "" else leading + " " ;
-      let output = output + rt_string_concat "\n" lines ;
+      let output = if leading == "" { "" } else { rt_cat(leading, " ")  } ;
+      let output = rt_cat(output, rt_string_concat("\n", lines)) ;
       let output =
-        if trailing != "" then output + " " + trailing else output
-      ;
-      if value != "" then output + " " + value
-      else if trailing != "" then output + " "
-      else output
-}
+        if trailing != "" { rt_cat(output, " ") + trailing } else { output
+       } ;
+      if value != "" { rt_cat(output, " ") + value
+      } else { if trailing != "" { rt_cat(output, " ")
+      } else { output
+ }  } }
 
 pub fn wizard_symbol(symbol: RtAny, styles: RtAny) -> RtAny {
-      if symbol = "" then "" else wizard_annotate symbol styles
-}
+      if symbol == "" { "" } else { wizard_annotate(symbol, styles)
+ } }
 
 pub fn wizard_active_symbols(_unit: ()) -> RtAny {
-      ( wizard_symbol "?" [ wizard_primary ],
-        wizard_symbol "›" [ wizard_muted ] )
+      ( wizard_symbol("?", [ wizard_primary() ]),
+        wizard_symbol("›", [ wizard_muted() ]) )
 }
 
 pub fn wizard_submitted_symbols(_unit: ()) -> RtAny {
-      ( wizard_symbol "✔" [ wizard_green ],
-        wizard_symbol "…" [ wizard_muted ] )
+      ( wizard_symbol("✔", [ wizard_green() ]),
+        wizard_symbol("…", [ wizard_muted() ]) )
 }
 
 pub fn wizard_erase_lines(rows: RtAny) -> RtAny {
-      let buf = rt_buffer_create 32 ;
+      let buf = rt_buffer_create(32) ;
       for index = 0 to rows - 1 do
-        rt_buffer_add_string buf "\027[2K";
-        if index + 1 < rows then rt_buffer_add_string buf "\027[1A"
-      done;
-      if rows > 0 then rt_buffer_add_string buf "\027[G";
-      rt_buffer_contents buf
+        rt_buffer_add_string(buf, "\027[2K");
+        if index + 1 < rows { rt_buffer_add_string(buf, "\027[1A", done) } ;
+      if rows > 0 { rt_buffer_add_string(buf, "\027[G") } ;
+      rt_buffer_contents(buf)
 }
 
 // RT-TODO: compile-loop fix: closure
-pub fn wizard_erase_text(text: RtAny, columns: RtAny) -> RtAny {
-      if columns = 0 then "\027[2K\027[1G"
-      else
+pub fn wizard_erase_text(text: &str, columns: RtAny) -> RtAny {
+      if columns == 0 { "\027[2K\027[1G"
+      } else {
         let rows =
-          rt_string_split_on_char '\n' text
-          |> rt_list_fold_left
-               (fun acc line ->
-                 acc + 1 + (max 0 (wizard_utf16_length line - 1) / columns))
-               0
+          rt_list_fold_left((|acc, line|
+                 acc + 1 + (max 0 (wizard_utf16_length(line) - 1) / columns)), 0, rt_string_split_on_char(b'\n', text))
         ;
-        wizard_erase_lines rows
-}
+        wizard_erase_lines(rows)
+ } }
 
 pub fn wizard_entries_to_display(cursor: RtAny, total: RtAny, max_per_page: RtAny) -> RtAny {
       let start =
-        min (total - max_per_page) (cursor - (max_per_page / 2)) |> max 0
+        min (total - max_per_page) max((cursor - (max_per_page / 2))) 0
       ;
       (start, min (start + max_per_page) total)
 }
@@ -542,77 +492,75 @@ pub enum WizardKey {
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn wizard_read_key(_unit: ()) -> RtAny {
-      match wizard_read_char () with
-      | '\003' | '\004' -> raise Wizard_quit
-      | '\r' | '\n' -> WEnter
-      | '\t' -> WTab
-      | '\127' | '\008' -> WBackspace
-      | '\001' -> WCtrl_a
-      | '\005' -> WCtrl_e
-      | '\021' -> WCtrl_u
-      | '\027' -> (
+      match wizard_read_char() {
+       '\003' | '\004' => ( raise(Wizard_quit)
+      ),  b'\r' | b'\n' => ( WEnter
+      ),  b'\t' => ( WTab
+      )  '\127' | '\008' => ( WBackspace
+      ),  '\001' => ( WCtrl_a
+      ),  '\005' => ( WCtrl_e
+      ),  '\021' => ( WCtrl_u
+      ),  '\027' => ( (
           /* Esc alone quits; an escape sequence is an arrow etc.
              Sequences arrive in one read on a tty, so a short
              select separates them. */
-          match crate::platform::process::select [ rt_unix_stdin ] [] [] 0.05 with
-          | [], _, _ -> raise Wizard_quit
-          | _ -> (
-              match wizard_read_char () with
-              | '[' -> (
-                  let params acc =
-                    match wizard_read_char () with
-                    | ('A' | 'B' | 'C' | 'D' | 'H' | 'F' | '~') as final ->
+          match crate::platform::process::select([ rt_unix_stdin ], vec![], vec![], 0.05) {
+           vec![], _, _ => ( raise(Wizard_quit)
+          ),  _ => ( (
+              match wizard_read_char() {
+               b'[' => ( (
+                  let params = |acc|
+                    match wizard_read_char() {
+                     (b'A' | b'B' | b'C' | b'D' | b'H' | b'F' | b'~'), as final => (
                         (acc, final)
-                    | c -> params (acc + rt_string_make 1 c)
-                  ;
-                  match params "" with
-                  | _, 'A' -> WUp
-                  | _, 'B' -> WDown
-                  | _, 'C' -> WRight
-                  | _, 'D' -> WLeft
-                  | _, 'H' -> WHome
-                  | _, 'F' -> WEnd
-                  | ("1" | "7"), '~' -> WHome
-                  | ("4" | "8"), '~' -> WEnd
-                  | "3", '~' -> WDelete
-                  | _ -> WOther)
-              | 'O' -> (
-                  match wizard_read_char () with
-                  | 'A' -> WUp
-                  | 'B' -> WDown
-                  | 'C' -> WRight
-                  | 'D' -> WLeft
-                  | 'H' -> WHome
-                  | 'F' -> WEnd
-                  | _ -> WOther)
-              | _ -> WOther)
-          | exception crate::unix::Unix_error _ -> raise Wizard_quit)
-      | c when rt_char_code c < 0x20 -> WOther
-      | c ->
-          let lead = rt_char_code c ;
+                    ),  c => ( params (acc + rt_string_make(1, c))
+                  ) } ;
+                  match params "" {
+                   _, b'A' => ( WUp
+                  ),  _, b'B' => ( WDown
+                  ),  _, b'C' => ( WRight
+                  ),  _, b'D' => ( WLeft
+                  ),  _, b'H' => ( WHome
+                  ),  _, b'F' => ( WEnd
+                  ),  ("1" | "7"), b'~' => ( WHome
+                  ),  ("4" | "8"), b'~' => ( WEnd
+                  ),  "3", b'~' => ( WDelete
+                  ),  _ => ( WOther) } )
+              ),  b'O' => ( (
+                  match wizard_read_char() {
+                   b'A' => ( WUp
+                  ),  b'B' => ( WDown
+                  ),  b'C' => ( WRight
+                  ),  b'D' => ( WLeft
+                  ),  b'H' => ( WHome
+                  ),  b'F' => ( WEnd
+                  ),  _ => ( WOther) } )
+              ),  _ => ( WOther) } )
+          ),  exception crate::unix::Unix_error(_) => ( raise(Wizard_quit)) } )
+      )  c if rt_char_code(c) < 0x20 => ( WOther
+      ),  c => (
+          let lead = rt_char_code(c) ;
           let size =
-            if lead >= 0xF0 then 3
-            else if lead >= 0xE0 then 2
-            else if lead >= 0xC0 then 1
-            else 0
-          ;
-          let buf = rt_buffer_create 4 ;
-          rt_buffer_add_char buf c;
+            if lead >= 0xF0 { 3
+            } else { if lead >= 0xE0 { 2
+            } else { if lead >= 0xC0 { 1
+            } else { 0
+           }  }  } ;
+          let buf = rt_buffer_create(4) ;
+          rt_buffer_add_char(buf, c);
           for _ = 1 to size do
-            rt_buffer_add_char buf (wizard_read_char ())
-          done;
-          WChar (rt_buffer_contents buf)
-}
+            rt_buffer_add_char(buf, (wizard_read_char()), done);
+          WChar (rt_buffer_contents(buf))
+) } }
 
 /* Raw mode as Node setRawMode: no echo/canon/signals, CR kept. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
 pub fn wizard_with_raw(f: RtAny) -> RtAny {
-      if not (rt_unix_isatty rt_unix_stdin) then
-        crate::fun::protect finally: (fun () -> wizard_write "\027[?25h") f
-      else
+      if not (rt_unix_isatty(rt_unix_stdin)) {
+        crate::fun::protect((|| wizard_write("\027[?25h")), f)
+      } else {
         let term_mode =
-          crate::platform::terminal::create rt_unix_stdin windows: crate::platform::Terminal.Raw_no_isig
-            (fun saved ->
+          crate::platform::terminal::create(rt_unix_stdin, crate::platform::Terminal.Raw_no_isig, (|saved|
               {
                 saved with
                 rt_unix_c_icanon = false;
@@ -622,15 +570,13 @@ pub fn wizard_with_raw(f: RtAny) -> RtAny {
                 c_inlcr = false;
                 c_igncr = false;
                 c_ixon = false;
-              })
+              }))
         ;
-        crate::platform::terminal::apply term_mode;
-        crate::fun::protect
-          finally: (fun () ->
-            (try crate::platform::terminal::restore term_mode with crate::unix::Unix_error _ -> ());
-            wizard_write "\027[?25h")
-          f
-}
+        crate::platform::terminal::apply(term_mode);
+        crate::fun::protect((||
+            (match rt_try(|| (crate::platform::terminal::restore(term_mode))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+            wizard_write("\027[?25h")), f)
+ } }
 
 pub enum WizardAction {
     WBeep,
@@ -641,206 +587,178 @@ pub enum WizardAction {
 /* runLoop: draw, read a key, clear + redraw, submit line. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn wizard_run_prompt(initial: RtAny, frame: RtAny, submitted: RtAny, clear: RtAny, process: RtAny) -> RtAny {
-      wizard_with_raw (fun () ->
+      wizard_with_raw((||
           let state = ref initial ;
-          wizard_write (frame *state);
-          let loop () =
-            let key = wizard_read_key () ;
-            match process key *state with
-            | WBeep ->
-                wizard_write "\007";
-                loop ()
-            | WNext next ->
-                let erase = clear *state (wizard_columns ()) ;
+          wizard_write((frame *state));
+          let loop() =
+            let key = wizard_read_key() ;
+            match process key *state {
+             WBeep => (
+                wizard_write("\007");
+                loop()
+            ),  WNext next => (
+                let erase = clear *state (wizard_columns()) ;
                 state = next;
-                wizard_write (erase + frame *state);
-                loop ()
-            | WSubmit value ->
-                let erase = clear *state (wizard_columns ()) ;
-                wizard_write (erase + submitted *state value);
+                wizard_write((erase + frame *state));
+                loop()
+            ),  WSubmit value => (
+                let erase = clear *state (wizard_columns()) ;
+                wizard_write((erase + submitted *state value));
                 value
-          ;
-          loop ())
+          ) } ;
+          loop()))
 }
 
 pub fn wizard_clear_of(plain_text: RtAny, columns: RtAny) -> RtAny {
-      wizard_erase_text plain_text columns + "\027[2K\027[G"
+      rt_cat(wizard_erase_text(plain_text, columns), "\027[2K\027[G")
 }
 
 /* --- Select --- */
 
 // RT-TODO: compile-loop fix: cons/list pattern, match arms/application
 pub fn wizard_select_choices(choices: RtAny, cursor: RtAny, plain: RtAny) -> RtAny {
-      let total = rt_list_length choices ;
-      let start, stop = wizard_entries_to_display cursor total 10 ;
-      let lines = ref [] ;
+      let total = rt_list_length(choices) ;
+      let (start, stop ) = wizard_entries_to_display(cursor, total, 10) ;
+      let lines = rt_ref(vec![]) ;
       for index = stop - 1 downto start do
         let paging =
-          if index = start && start > 0 then "↑"
-          else if index + 1 = stop && stop < total then "↓"
-          else " "
-        ;
+          if index == start && start > 0 { "↑"
+          } else { if index + 1 == stop && stop < total { "↓"
+          } else { " "
+         }  } ;
         let selected = index = cursor ;
         let prefix =
-          if selected && plain then "❯" + paging
-          else if selected then wizard_symbol "❯" [ wizard_primary ] + paging
-          else paging + " "
-        ;
-        let title, description = rt_list_nth choices index ;
+          if selected && plain { rt_cat("❯", paging)
+          } else { if selected { wizard_symbol("❯", [ wizard_primary() ]) + paging
+          } else { rt_cat(paging, " ")
+         }  } ;
+        let (title, description ) = rt_list_nth(choices, index) ;
         let title =
-          if selected && not plain then
-            wizard_annotate title [ wizard_underline; wizard_primary ]
-          else title
-        ;
+          if selected && not plain {
+            wizard_annotate(title, vec![ wizard_underline(), wizard_primary() ])
+          } else { title
+         } ;
         let description =
-          match description with
-          | Some desc when selected ->
-              let text = "- " + desc ;
-              if plain then text else wizard_annotate text [ wizard_muted ]
-          | _ -> ""
-        ;
-        lines = format! "%s%s %s" prefix title description :: *lines
+          match description {
+           Some(desc) if selected => (
+              let text = rt_cat("- ", desc) ;
+              if plain { text } else { wizard_annotate(text, [ wizard_muted() ])
+          )  }  _ => ( ""
+        ) } ;
+        lines = format!("{}{} {}", prefix, title, rt_cons(description, *lines))
       done;
-      rt_string_concat "\n" *lines
+      rt_string_concat("\n", *lines)
 }
 
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn wizard_select_frame(message: RtAny, choices: RtAny, cursor: RtAny) -> RtAny {
-      let leading, trailing = wizard_active_symbols () ;
-      "\027[?25l"
-      + wizard_render_prompt value: "" ~message ~leading ~trailing
-          plain: false
-      + "\n" + wizard_select_choices choices cursor false
+      let (leading, trailing ) = wizard_active_symbols() ;
+      rt_cat("\027[?25l", wizard_render_prompt("", message, leading, trailing))
+          plain: rt_cat(false, "\n") + wizard_select_choices(choices, cursor) false
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn wizard_select(message: RtAny, choices: RtAny) -> RtAny {
-      let total = rt_list_length choices ;
-      wizard_run_prompt initial: 0
-          frame: (wizard_select_frame message choices)
-          submitted: (fun cursor _ ->
-            let leading, trailing = wizard_submitted_symbols () ;
-            wizard_render_prompt value: "" ~message ~leading ~trailing
-              plain: false
-            + " "
-            + wizard_annotate (fst (rt_list_nth choices cursor))
-                [ wizard_white ]
-            + "\n")
-          clear: (fun cursor columns ->
-            wizard_clear_of
-              (wizard_render_prompt value: "" ~message leading: "?"
-                 trailing: "›" plain: true
-              + "\n" + wizard_select_choices choices cursor true)
-              columns)
-          process: (fun key cursor ->
-            match key with
-            | WChar "k" | WUp ->
-                WNext (if cursor = 0 then total - 1 else cursor - 1)
-            | WChar "j" | WDown ->
-                WNext (if cursor + 1 = total then 0 else cursor + 1)
-            | WTab -> WNext ((cursor + 1) % total)
-            | WEnter -> WSubmit cursor
-            | _ -> WBeep)
+      let total = rt_list_length(choices) ;
+      wizard_run_prompt(0, (wizard_select_frame(message, choices)), (|cursor, _|
+            let (leading, trailing ) = wizard_submitted_symbols() ;
+            wizard_render_prompt("", message, leading, trailing)
+              plain: rt_cat(false, " ")
+            + rt_cat(wizard_annotate((fst((rt_list_nth(choices, cursor)))), [ wizard_white() ]), "\n")), (|cursor, columns|
+            wizard_clear_of((wizard_render_prompt value: "" ~message leading: "?"
+                 trailing: "›" plain: rt_cat(true, "\n") + wizard_select_choices(choices, cursor) true), columns)), (|key, cursor|
+            match key {
+             WChar "k" | WUp => (
+                WNext (if cursor == 0 { total - 1 } else { cursor - 1 } )
+            ),  WChar "j" | WDown => (
+                WNext (if cursor + 1 == total { 0 } else { cursor + 1 } )
+            ),  WTab => ( WNext ((cursor + 1), % total)
+            ),  WEnter => ( WSubmit cursor
+            ),  _ => ( WBeep) } ))
 }
 
 /* --- Confirm / Toggle --- */
 
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn wizard_confirm_frame(message: RtAny, placeholders: RtAny, state: RtAny) -> RtAny {
-      let leading, trailing = wizard_active_symbols () ;
-      let placeholder = if state then fst placeholders else snd placeholders ;
-      "\027[?25l"
-      + wizard_render_prompt
-          value: (wizard_annotate placeholder [ wizard_muted ])
-          ~message ~leading ~trailing plain: false
+      let (leading, trailing ) = wizard_active_symbols() ;
+      let placeholder = if state { fst(placeholders) } else { snd(placeholders)  } ;
+      rt_cat("\027[?25l", wizard_render_prompt((wizard_annotate(placeholder, [ wizard_muted() ])), message, leading, trailing)) plain: false
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn wizard_confirm_gen(message: RtAny, labels: RtAny, placeholders: RtAny) -> RtAny {
       wizard_run_prompt initial: false
-          frame: (wizard_confirm_frame message placeholders)
-          submitted: (fun _ value ->
-            let leading, trailing = wizard_submitted_symbols () ;
-            wizard_render_prompt
-              value: (if value then fst labels else snd labels)
-              ~message ~leading ~trailing plain: false
-            + "\n")
-          clear: (fun state columns ->
-            wizard_clear_of
-              (wizard_render_prompt
-                 value: (if state then fst placeholders else snd placeholders)
-                 ~message leading: "?" trailing: "›" plain: true)
-              columns)
-          process: (fun key state ->
-            match key with
-            | WEnter -> WSubmit state
-            | WChar text ->
-                let value = rt_string_lowercase_ascii text ;
-                let starts c =
-                  rt_string_length value > 0 && value[0] = c
+          frame: (wizard_confirm_frame(message, placeholders))
+          submitted: (|_, value|
+            let (leading, trailing ) = wizard_submitted_symbols() ;
+            wizard_render_prompt((if value { fst(labels) } else { snd(labels) } ), message, leading, trailing) plain: rt_cat(false, "\n"))
+          clear: (|state, columns|
+            wizard_clear_of((wizard_render_prompt
+                 value: (if state { fst(placeholders) } else { snd(placeholders) } )
+                 ~message leading: "?" trailing: "›" plain: true), columns))
+          process: (|key, state|
+            match key {
+             WEnter => ( WSubmit state
+            ),  WChar text => (
+                let value = rt_string_lowercase_ascii(text) ;
+                let starts = |c|
+                  rt_string_length(value) > 0 && value[0] = c
                 ;
-                let ends c =
-                  rt_string_length value > 0
-                  && value[rt_string_length value - 1] = c
+                let ends = |c|
+                  rt_string_length(value) > 0
+                  && value[rt_string_length(value) - 1] = c
                 ;
-                if starts RtAny' || ends RtAny' then WSubmit true
-                else if starts RtAny' || ends RtAny' then WSubmit false
-                else WBeep
-            | _ -> WBeep)
+                if starts b'y' || ends b't' { WSubmit true
+                } else { if starts b'n' || ends b'f' { WSubmit false
+                } else { WBeep
+            )  }  }  _ => ( WBeep) } )
 }
 
 pub fn wizard_confirm(message: RtAny) -> RtAny {
-      wizard_confirm_gen message ("yes", "no") ("(Y/n)", "(y/N)")
+      wizard_confirm_gen(message, ("yes", "no"), ("(Y/n)", "(y/N)"))
 }
 
 pub fn wizard_confirm_bool(message: RtAny) -> RtAny {
-      wizard_confirm_gen message ("true", "false") ("(T/f)", "(t/F)")
+      wizard_confirm_gen(message, ("true", "false"), ("(T/f)", "(t/F)"))
 }
 
 pub fn wizard_toggle_text(active: RtAny, inactive: RtAny, value: RtAny, submitted: RtAny) -> RtAny {
-      let separator = wizard_symbol "/" [ wizard_muted ] ;
+      let separator = wizard_symbol("/", [ wizard_muted() ]) ;
       let selected =
-        [ wizard_underline; if submitted then wizard_white else wizard_primary ]
+        vec![ wizard_underline(), if submitted { wizard_white() } else { wizard_primary()  } ]
       ;
-      let active, inactive =
-        if value then (wizard_annotate active selected, inactive)
-        else (active, wizard_annotate inactive selected)
-      ;
-      format! "%s %s %s" active separator inactive
+      let (active, inactive ) =
+        if value { (wizard_annotate(active, selected), inactive)
+        } else { (active, wizard_annotate(inactive, selected))
+       } ;
+      format!("{} {} {}", active, separator, inactive)
 }
 
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn wizard_toggle_frame(message: RtAny, active: RtAny, inactive: RtAny, value: RtAny) -> RtAny {
-      let leading, trailing = wizard_active_symbols () ;
-      "\027[?25l"
-      + wizard_render_prompt
-          value: (wizard_toggle_text active inactive value false)
-          ~message ~leading ~trailing plain: false
+      let (leading, trailing ) = wizard_active_symbols() ;
+      rt_cat("\027[?25l", wizard_render_prompt((wizard_toggle_text(active, inactive, value) false), message, leading, trailing)) plain: false
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn wizard_toggle(message: RtAny, active: RtAny, inactive: RtAny) -> RtAny {
       wizard_run_prompt initial: true
-          frame: (wizard_toggle_frame message active inactive)
-          submitted: (fun state _ ->
-            let leading, trailing = wizard_submitted_symbols () ;
-            wizard_render_prompt
-              value: (wizard_toggle_text active inactive state true)
-              ~message ~leading ~trailing plain: false
-            + "\n")
-          clear: (fun _ columns ->
-            wizard_clear_of
-              (wizard_render_prompt
-                 value: (format! "%s / %s" active inactive)
-                 ~message leading: "?" trailing: "›" plain: true)
-              columns)
-          process: (fun key _state ->
-            match key with
-            | WChar ("0" | "j") | WDelete | WRight | WDown -> WNext false
-            | WChar ("1" | "k") | WLeft | WUp -> WNext true
-            | WTab -> WNext (not _state)
-            | WEnter -> WSubmit _state
-            | _ -> WBeep)
+          frame: (wizard_toggle_frame(message, active, inactive))
+          submitted: (|state, _|
+            let (leading, trailing ) = wizard_submitted_symbols() ;
+            wizard_render_prompt((wizard_toggle_text(active, inactive, state) true), message, leading, trailing) plain: rt_cat(false, "\n"))
+          clear: (|_, columns|
+            wizard_clear_of((wizard_render_prompt
+                 value: (format!("{} / {}", active, inactive))
+                 ~message leading: "?" trailing: "›" plain: true), columns))
+          process: (|key, _state|
+            match key {
+             WChar ("0" | "j") | WDelete | WRight | WDown => ( WNext false
+            )  WChar ("1" | "k"), | WLeft | WUp => ( WNext true
+            ),  WTab => ( WNext (not _state)
+            ),  WEnter => ( WSubmit _state
+            ),  _ => ( WBeep) } )
 }
 
 /* --- Text / Int fields --- */
@@ -853,66 +771,63 @@ pub struct WizardField {
 
 // RT-TODO: compile-loop fix: cons/list pattern
 pub fn wizard_field_of_string(value: RtAny) -> RtAny {
-      let go i acc =
-        if i >= rt_string_length value then rt_list_rev acc
-        else
-          let lead = rt_char_code value[i] ;
+      let go = |i, acc|
+        if i >= rt_string_length(value) { rt_list_rev(acc)
+        } else {
+          let lead = rt_char_code(value, [i]) ;
           let size =
-            if lead >= 0xF0 then 4
-            else if lead >= 0xE0 then 3
-            else if lead >= 0xC0 then 2
-            else 1
-          ;
-          let size = min size (rt_string_length value - i) ;
-          go (i + size) (rt_string_sub value i size :: acc)
-      ;
-      let chars = go 0 [] ;
-      { wcursor = rt_list_length chars; wvalue = chars; werror = None }
+            if lead >= 0xF0 { 4
+            } else { if lead >= 0xE0 { 3
+            } else { if lead >= 0xC0 { 2
+            } else { 1
+           }  }  } ;
+          let size = min size (rt_string_length(value, - i)) ;
+          go (i + size) (rt_cons(rt_string_sub(value, i, size), acc))
+       } ;
+      let chars = go 0 vec![] ;
+      { wcursor = rt_list_length(chars); wvalue = chars; werror = None }
 }
 
-pub fn wizard_field_text(field: RtAny) -> RtAny {
-     rt_string_concat "" field.wvalue
+pub fn wizard_field_text(field: RtAny) -> String {
+     rt_string_concat("", field.wvalue)
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn wizard_render_error(error: RtAny, plain: RtAny) -> RtAny {
-      match error with
-      | None -> ""
-      | Some error ->
-          if plain then "› " + error
-          else
-            "\027[s\n"
-            + wizard_symbol "›" [ wizard_red ]
-            + " "
-            + wizard_annotate error [ wizard_italic; wizard_red ]
-            + "\027[u"
-}
+      match error {
+       None => ( ""
+      ),  Some(error) => (
+          if plain { rt_cat("› ", error)
+          } else {
+            rt_cat("\027[s\n", wizard_symbol("›", [ wizard_red() ]))
+            + rt_cat(rt_cat(" ", wizard_annotate(error, vec![ wizard_italic(), wizard_red() ])), "\027[u")
+) }  } }
 
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn wizard_field_frame(message: RtAny, field: RtAny, submitted: RtAny) -> RtAny {
-      let leading, trailing =
-        if submitted then wizard_submitted_symbols ()
-        else wizard_active_symbols ()
-      ;
-      let text = wizard_field_text field ;
+      let (leading, trailing ) =
+        if submitted { wizard_submitted_symbols()
+        } else { wizard_active_symbols()
+       } ;
+      let text = wizard_field_text(field) ;
       let value =
-        if text = "" then ""
-        else if field.werror != None && not submitted then
-          wizard_annotate text [ wizard_red ]
-        else if submitted then wizard_annotate text [ wizard_white ]
-        else wizard_annotate text [ wizard_underline; wizard_primary ]
-      ;
+        if text == "" { ""
+        } else { if field.werror != None && not submitted {
+          wizard_annotate(text, [ wizard_red() ])
+        } else { if submitted { wizard_annotate(text, [ wizard_white() ])
+        } else { wizard_annotate(text, vec![ wizard_underline(), wizard_primary() ])
+       }  }  } ;
       let output =
-        wizard_render_prompt ~value ~message ~leading ~trailing
+        wizard_render_prompt(value, message, leading, trailing)
           plain: false
       ;
-      if submitted then output + "\n"
-      else
-        let offset = field.wcursor - rt_list_length field.wvalue ;
+      if submitted { rt_cat(output, "\n")
+      } else {
+        let offset = field.wcursor - rt_list_length(field.wvalue) ;
         let moved =
-          if offset = 0 then ""
-          else if offset > 0 then format! "\027[%dC" offset
-          else format! "\027[%dD" (-offset)
-        ;
-        output + wizard_render_error field.werror false + moved
-}
+          if offset == 0 { ""
+          } else { if offset > 0 { format!("\027[{}C", offset)
+          } else { format! "\027[%dD" (-offset)
+         }  } ;
+        output + wizard_render_error(field.werror) false + moved
+ } }

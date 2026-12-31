@@ -4,8 +4,8 @@
 // Index: declarations split at top-level boundaries into pNN parts;
 // the mux submodule is split under machine_link/mux/ (see mux.rt).
 // RT-TODO: list helpers to move to a shared runtime module in compile phase.
-pub fn cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
-pub fn list_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn cons<T: Drop>(head: T, mut tail: Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
+pub fn list_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
 // --- RT-STUBs: no std equivalent in copy phase; loud panic, never fake success. ---
 // RT-STUB: Condition.wait
 #[macro_export]
@@ -98,13 +98,21 @@ pub mod p01;
 pub use p01::*;
 pub mod p02;
 pub use p02::*;
+pub mod p02b;
+pub use p02b::*;
 pub mod mux;
 pub mod p03;
 pub use p03::*;
+pub mod p03b;
+pub use p03b::*;
 pub mod p04;
 pub use p04::*;
+pub mod p04b;
+pub use p04b::*;
 pub mod p05;
 pub use p05::*;
+pub mod p05b;
+pub use p05b::*;
 // RT-TODO: OCaml machine/home params are unannotated records; pin exact types in compile phase.
 pub type Machine = String;
 pub type Home = String;

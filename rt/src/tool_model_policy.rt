@@ -2,14 +2,14 @@
 // Tool model policy aligned with opencode
 // packages/core/src/tool/model-policy.ts (modelTools).
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Model {
     pub id: String,
     pub model_id: String,
 }
 
 // OCaml type result (not the Result type constructor).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PolicyResult {
     pub hidden: Vec<String>,
     pub direct: Vec<String>,

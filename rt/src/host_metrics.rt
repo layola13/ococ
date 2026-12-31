@@ -1,6 +1,4 @@
 // Ported from lib/host_metrics.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* Host performance sampling (user 2026-12-29): read-only,
    request/tick driven, at most one real sample per second,
@@ -11,17 +9,15 @@ pub type RtAny = String;
    SystemMetrics (packages/shared) so the cxu-web top-bar
    badge and the TUI sidebar host section read one contract. */
 
-pub struct Cli {
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct HostMetrics {
     pub timestamp_ms: f64,
-    pub cpu_percent: Option<f64>,
-    // RT-TODO field: /* whole host, 0..100 */
+    pub cpu_percent: Option<f64>, // whole host, 0..100
     pub cores: Option<i64>,
     pub cpu_model: Option<String>,
     pub load_avg: Option<(f64, f64, f64)>,
-    pub mem_total: Option<f64>,
-    // RT-TODO field: /* bytes */
-    pub mem_free: Option<f64>,
-    // RT-TODO field: /* MemAvailable caliber */
+    pub mem_total: Option<f64>, // bytes
+    pub mem_free: Option<f64>,  // MemAvailable caliber
     pub mem_used: Option<f64>,
     pub mem_percent: Option<f64>,
     pub swap_total: Option<f64>,
@@ -35,371 +31,429 @@ pub struct Cli {
     pub platform: String,
     pub arch: String,
     pub uptime_sec: Option<f64>,
-    pub app_cpu_percent: Option<f64>,
-    // RT-TODO field: /* this process, share of all cores */
-    pub app_rss: Option<f64>,
-    // RT-TODO field: /* bytes */
+    pub app_cpu_percent: Option<f64>, // this process, share of all cores
+    pub app_rss: Option<f64>,         // bytes
 }
 
-// RT-TODO: compile-loop fix: exception handling
-pub fn read_file(path: RtAny) -> RtAny {
-      try
-        let ic = open_in_bin path ;
-        let buf = rt_buffer_create 4096 ;
-        (try
-           while true do
-             rt_buffer_add_channel buf ic 4096
-           done
-         with End_of_file -> ());
-        close_in ic;
-        Some (rt_buffer_contents buf)
-      with _ -> None
+// OCaml type t
+pub type T = HostMetrics;
+
+// OCaml polymorphic max/min on floats: if x >= y then x else y
+// (resp. <=), so NaN propagates instead of being dropped the
+// way f64::max/f64::min drop it.
+fn fmax(x: f64, y: f64) -> f64 {
+    if x >= y { x } else { y }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn split_ws(line: RtAny) -> RtAny {
-      rt_string_split_on_char ' ' line
-      |> rt_list_filter (fun s -> s != "" && s != "\t")
+fn fmin(x: f64, y: f64) -> f64 {
+    if x <= y { x } else { y }
+}
+
+// float_of_string_opt. Rust's parser covers the /proc shapes
+// (plain decimal/integer); OCaml also accepts hex floats and
+// digit underscores, which /proc never emits.
+// RT-TODO: hex-float/underscore spellings not accepted.
+fn float_of_string_opt(s: &str) -> Option<f64> {
+    s.parse::<f64>().ok()
+}
+
+pub fn read_file(path: &str) -> Option<String> {
+    // OCaml: open_in_bin + Buffer.add_channel, any exception
+    // becomes None. /proc files are ASCII; lossy conversion
+    // keeps a stray non-UTF-8 byte from failing the whole read
+    // (OCaml would keep the raw byte).
+    match std::fs::read(path) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(_) => None,
+    }
+}
+
+pub fn split_ws(line: &str) -> Vec<&str> {
+    line.split(' ')
+        .filter(|s| *s != "" && *s != "\t")
+        .collect()
 }
 
 /* /proc/stat aggregate cpu line: (idle+iowait, total) jiffies */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn parse_stat_cpu(text: RtAny) -> RtAny {
-      let lines = rt_string_split_on_char '\n' text ;
-      match
-        rt_list_find_opt
-          (fun line ->
-            rt_string_length line > 4 && rt_string_sub line 0 4 = "cpu ")
-          lines
-      with
-      | None -> None
-      | Some line -> (
-          match split_ws line with
-          | _ :: fields -> (
-              let nums =
-                rt_list_filter_map float_of_string_opt fields
-              ;
-              match nums with
-              | _user :: _nice :: _sys :: idle :: iowait :: _ ->
-                  let total = rt_list_fold_left ( + ) 0. nums ;
-                  Some (idle + iowait, total)
-              | _ -> None)
-          | [] -> None)
+pub fn parse_stat_cpu(text: &str) -> Option<(f64, f64)> {
+    let line = text
+        .split('\n')
+        .find(|line| line.len() > 4 && &line[..4] == "cpu ")?;
+    let fields = split_ws(line);
+    let fields = fields.get(1..)?;
+    let nums: Vec<f64> = fields
+        .iter()
+        .filter_map(|field| float_of_string_opt(field))
+        .collect();
+    if nums.len() < 5 {
+        return None;
+    }
+    let idle = nums[3];
+    let iowait = nums[4];
+    let total = nums.iter().fold(0.0, |acc, n| acc + n);
+    Some((idle + iowait, total))
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn count_cores(text: RtAny) -> RtAny {
-      rt_string_split_on_char '\n' text
-      |> rt_list_filter (fun line ->
-             rt_string_length line > 3
-             && rt_string_sub line 0 3 = "cpu"
-             && line[3] >= '0' && line[3] <= '9')
-      |> rt_list_length
+pub fn count_cores(text: &str) -> i64 {
+    text.split('\n')
+        .filter(|line| {
+            line.len() > 3
+                && &line[..3] == "cpu"
+                && line.as_bytes()[3] >= b'0'
+                && line.as_bytes()[3] <= b'9'
+        })
+        .count() as i64
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn parse_meminfo(text: RtAny) -> RtAny {
-      let get key =
-        rt_string_split_on_char '\n' text
-        |> rt_list_find_map (fun line ->
-               let prefix = key + ":" ;
-               if
-                 rt_string_length line > rt_string_length prefix
-                 && rt_string_sub line 0 (rt_string_length prefix) = prefix
-               then
-                 match split_ws line with
-                 | _ :: value :: _ ->
-                     rt_option_map (fun kb -> kb * 1024.)
-                       (float_of_string_opt value)
-                 | _ -> None
-               else None)
-      ;
-      ( get "MemTotal",
-        (match get "MemAvailable" with
-         | Some _ as v -> v
-         | None -> get "MemFree"),
-        get "SwapTotal",
-        get "SwapFree" )
+pub fn parse_meminfo(
+    text: &str,
+) -> (Option<f64>, Option<f64>, Option<f64>, Option<f64>) {
+    let get = |key: &str| -> Option<f64> {
+        let prefix = format!("{}:", key);
+        text.split('\n').find_map(|line| {
+            if line.len() > prefix.len() && &line[..prefix.len()] == prefix.as_str() {
+                let fields = split_ws(line);
+                match fields.get(1) {
+                    Some(value) => float_of_string_opt(value).map(|kb| kb * 1024.0),
+                    None => None,
+                }
+            } else {
+                None
+            }
+        })
+    };
+    let mem_free = match get("MemAvailable") {
+        Some(v) => Some(v),
+        None => get("MemFree"),
+    };
+    (get("MemTotal"), mem_free, get("SwapTotal"), get("SwapFree"))
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
-pub fn parse_loadavg(text: RtAny) -> RtAny {
-      match split_ws text with
-      | a :: b :: c :: _ -> (
-          match
-            ( float_of_string_opt a,
-              float_of_string_opt b,
-              float_of_string_opt c )
-          with
-          | Some a, Some b, Some c -> Some (a, b, c)
-          | _ -> None)
-      | _ -> None
+pub fn parse_loadavg(text: &str) -> Option<(f64, f64, f64)> {
+    let fields = split_ws(text);
+    if fields.len() < 3 {
+        return None;
+    }
+    match (
+        float_of_string_opt(fields[0]),
+        float_of_string_opt(fields[1]),
+        float_of_string_opt(fields[2]),
+    ) {
+        (Some(a), Some(b), Some(c)) => Some((a, b, c)),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
-pub fn parse_uptime(text: RtAny) -> RtAny {
-      match split_ws text with
-      | first :: _ -> float_of_string_opt first
-      | [] -> None
+pub fn parse_uptime(text: &str) -> Option<f64> {
+    let fields = split_ws(text);
+    match fields.first() {
+        Some(first) => float_of_string_opt(first),
+        None => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn parse_cpu_model(text: RtAny) -> RtAny {
-      rt_string_split_on_char '\n' text
-      |> rt_list_find_map (fun line ->
-             let prefix = "model name" ;
-             if
-               rt_string_length line > rt_string_length prefix
-               && rt_string_sub line 0 (rt_string_length prefix) = prefix
-             then
-               match rt_string_index_opt line ':' with
-               | Some i ->
-                   let value =
-                     rt_string_sub line (i + 1)
-                       (rt_string_length line - i - 1)
-                     |> rt_string_trim
-                   ;
-                   if value = "" then None else Some value
-               | None -> None
-             else None)
+pub fn parse_cpu_model(text: &str) -> Option<String> {
+    let prefix = "model name";
+    text.split('\n').find_map(|line| {
+        if line.len() > prefix.len() && &line[..prefix.len()] == prefix {
+            match line.find(':') {
+                Some(i) => {
+                    let value = line[i + 1..].trim();
+                    if value == "" {
+                        None
+                    } else {
+                        Some(value.to_string())
+                    }
+                }
+                None => None,
+            }
+        } else {
+            None
+        }
+    })
 }
 
 /* /proc/self/stat: utime+stime jiffies (fields 14/15). The
    comm field may contain spaces/parens, so split after the
    last ')'. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn parse_self_cpu_jiffies(text: RtAny) -> RtAny {
-      match rt_string_rindex_opt text ')' with
-      | None -> None
-      | Some i ->
-          let rest =
-            rt_string_sub text (i + 1) (rt_string_length text - i - 1)
-          ;
-          (match split_ws rest with
-           | fields when rt_list_length fields >= 13 ->
-               /* fields[0] is state (field 3); utime is field 14 */
-               let utime = rt_list_nth fields 11 ;
-               let stime = rt_list_nth fields 12 ;
-               (match
-                  (float_of_string_opt utime, float_of_string_opt stime)
-                with
-                | Some u, Some s -> Some (u + s)
-                | _ -> None)
-           | _ -> None)
+pub fn parse_self_cpu_jiffies(text: &str) -> Option<f64> {
+    let i = text.rfind(')')?;
+    let rest = &text[i + 1..];
+    let fields = split_ws(rest);
+    if (fields.len() as i64) < 13 {
+        return None;
+    }
+    /* fields[0] is state (field 3); utime is field 14 */
+    match (
+        float_of_string_opt(fields[11]),
+        float_of_string_opt(fields[12]),
+    ) {
+        (Some(u), Some(s)) => Some(u + s),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn parse_self_rss(text: RtAny) -> RtAny {
-      rt_string_split_on_char '\n' text
-      |> rt_list_find_map (fun line ->
-             let prefix = "VmRSS:" ;
-             if
-               rt_string_length line > rt_string_length prefix
-               && rt_string_sub line 0 (rt_string_length prefix) = prefix
-             then
-               match split_ws line with
-               | _ :: value :: _ ->
-                   rt_option_map (fun kb -> kb * 1024.)
-                     (float_of_string_opt value)
-               | _ -> None
-             else None)
+pub fn parse_self_rss(text: &str) -> Option<f64> {
+    let prefix = "VmRSS:";
+    text.split('\n').find_map(|line| {
+        if line.len() > prefix.len() && &line[..prefix.len()] == prefix {
+            let fields = split_ws(line);
+            match fields.get(1) {
+                Some(value) => float_of_string_opt(value).map(|kb| kb * 1024.0),
+                None => None,
+            }
+        } else {
+            None
+        }
+    })
 }
 
-pub fn percent(used: RtAny, total: RtAny) -> RtAny {
-      if total > 0. then
-        Some (max 0. (min 100. (used / total * 100.)))
-      else None
+pub fn percent(used: f64, total: f64) -> Option<f64> {
+    if total > 0.0 {
+        Some(fmax(0.0, fmin(100.0, used / total * 100.0)))
+    } else {
+        None
+    }
 }
 
-// RT-TODO: compile-loop fix: extern
 // RT-STUB: ocaml_opencode_statvfs
-pub fn statvfs() -> RtAny { panic!("RT-STUB ocaml_opencode_statvfs") }
-
-pub fn disk_of(mount: RtAny) -> RtAny {
-      let total, free = statvfs mount ;
-      if total > 0. then
-        ( Some total,
-          Some free,
-          Some (max 0. (total - free)),
-          percent (max 0. (total - free)) total )
-      else (None, None, None, None)
+// OCaml external statvfs : string -> float * float, the C stub
+// behind disk totals. No std equivalent; lands with the C shim
+// (rt/C-SHIM.md). Loud panic until then, never invented numbers:
+// this makes sample()/sample_fresh() panic today, by design.
+pub fn statvfs(mount: &str) -> (f64, f64) {
+    let _ = mount;
+    panic!("RT-STUB ocaml_opencode_statvfs")
 }
 
-// RT-TODO: compile-loop fix: exception handling, labelled arguments
-pub fn empty(now: RtAny) -> RtAny {
-      {
-        timestamp_ms = now * 1000.;
-        cpu_percent = None;
-        cores = None;
-        cpu_model = None;
-        load_avg = None;
-        mem_total = None;
-        mem_free = None;
-        mem_used = None;
-        mem_percent = None;
-        swap_total = None;
-        swap_used = None;
-        disk_total = None;
-        disk_free = None;
-        disk_used = None;
-        disk_percent = None;
-        disk_mount = "/";
-        hostname =
-          (try Some (rt_unix_gethostname ()) with _ -> None);
-        platform = crate::platform::node_platform;
-        arch = crate::platform::arch;
-        uptime_sec = None;
-        app_cpu_percent = None;
-        app_rss = None;
-      }
+pub fn disk_of(
+    mount: &str,
+) -> (Option<f64>, Option<f64>, Option<f64>, Option<f64>) {
+    let (total, free) = statvfs(mount);
+    if total > 0.0 {
+        (
+            Some(total),
+            Some(free),
+            Some(fmax(0.0, total - free)),
+            percent(fmax(0.0, total - free), total),
+        )
+    } else {
+        (None, None, None, None)
+    }
+}
+
+fn hostname() -> Option<String> {
+    // OCaml: try Some (Unix.gethostname ()) with _ -> None.
+    // std has no gethostname; /proc/sys/kernel/hostname is the
+    // same kernel value on Linux/WSL. Elsewhere this reports
+    // None where OCaml would succeed.
+    // RT-TODO: gethostname via C shim for non-Linux.
+    match read_file("/proc/sys/kernel/hostname") {
+        Some(name) => {
+            let name = name.trim_end_matches('\n').trim_end_matches('\r');
+            if name.is_empty() {
+                None
+            } else {
+                Some(name.to_string())
+            }
+        }
+        None => None,
+    }
+}
+
+// OCaml empty ~now
+pub fn empty(now: f64) -> HostMetrics {
+    HostMetrics {
+        timestamp_ms: now * 1000.0,
+        cpu_percent: None,
+        cores: None,
+        cpu_model: None,
+        load_avg: None,
+        mem_total: None,
+        mem_free: None,
+        mem_used: None,
+        mem_percent: None,
+        swap_total: None,
+        swap_used: None,
+        disk_total: None,
+        disk_free: None,
+        disk_used: None,
+        disk_percent: None,
+        disk_mount: "/".to_string(),
+        hostname: hostname(),
+        platform: crate::platform::node_platform(),
+        arch: crate::platform::arch(),
+        uptime_sec: None,
+        app_cpu_percent: None,
+        app_rss: None,
+    }
 }
 
 /* USER_HZ is 100 on Linux/WSL in practice; app cpu share is
    jiffies delta / (elapsed * hz * cores). */
-pub fn user_hz() -> RtAny {
-     100.
-}
+pub const user_hz: f64 = 100.0;
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Prev {
     pub at: f64,
     pub cpu: Option<(f64, f64)>,
     pub self_jiffies: Option<f64>,
 }
 
-pub fn mutex() -> RtAny {
-     rt_mutex_create ()
+// OCaml: let mutex = Mutex.create (); cache/previous refs, every
+// access under the mutex. One Mutex<State> is the same shape
+// without a separate lock to forget.
+struct State {
+    cache: Option<(f64, HostMetrics)>,
+    previous: Option<Prev>,
 }
 
-pub fn cache(arg0: RtAny /* pattern: f64 * t */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+static STATE: std::sync::Mutex<State> = std::sync::Mutex::new(State {
+    cache: None,
+    previous: None,
+});
+
+fn lock_state() -> std::sync::MutexGuard<'static, State> {
+    // Rattle Mutex::lock returns the guard directly (no poison
+    // state), matching OCaml Mutex.lock/unlock under Fun.protect.
+    STATE.lock()
 }
 
-pub fn previous(prev: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn sample_fresh(now: RtAny) -> RtAny {
-      let disk_total, disk_free, disk_used, disk_percent =
-        disk_of "/"
-      ;
-      let base =
-        {
-          (empty ~now) with
-          disk_total;
-          disk_free;
-          disk_used;
-          disk_percent;
+// OCaml sample_fresh ~now; the state is threaded through so
+// sample() can hold the lock across the cache check, exactly as
+// the OCaml mutex is held across sample_fresh.
+fn sample_fresh_locked(now: f64, state: &mut State) -> HostMetrics {
+    let (disk_total, disk_free, disk_used, disk_percent) = disk_of("/");
+    let base = HostMetrics {
+        disk_total,
+        disk_free,
+        disk_used,
+        disk_percent,
+        ..empty(now)
+    };
+    if !crate::platform::is_linux() {
+        return base;
+    }
+    let stat = read_file("/proc/stat");
+    let cpu_now = stat.as_deref().and_then(parse_stat_cpu);
+    let cores = match &stat {
+        Some(text) => {
+            let n = count_cores(text);
+            if n > 0 { Some(n) } else { None }
         }
-      ;
-      if not crate::platform::is_linux then base
-      else
-        let stat = read_file "/proc/stat" ;
-        let cpu_now = rt_option_bind stat parse_stat_cpu ;
-        let cores =
-          match stat with
-          | Some text ->
-              let n = count_cores text ;
-              if n > 0 then Some n else None
-          | None -> None
-        ;
-        let mem_total, mem_free, swap_total, swap_free =
-          match read_file "/proc/meminfo" with
-          | Some text -> parse_meminfo text
-          | None -> (None, None, None, None)
-        ;
-        let mem_used =
-          match (mem_total, mem_free) with
-          | Some total, Some free -> Some (max 0. (total - free))
-          | _ -> None
-        ;
-        let swap_used =
-          match (swap_total, swap_free) with
-          | Some total, Some free -> Some (max 0. (total - free))
-          | _ -> None
-        ;
-        let self_jiffies =
-          rt_option_bind (read_file "/proc/self/stat")
-            parse_self_cpu_jiffies
-        ;
-        let cpu_percent, app_cpu_percent =
-          match *previous with
-          | Some prev when now - prev.at >= 0.2 ->
-              let cpu_percent =
-                match (prev.cpu, cpu_now) with
-                | Some (idle0, total0), Some (idle1, total1)
-                  when total1 > total0 ->
-                    let busy =
-                      1. - ((idle1 - idle0) / (total1 - total0))
-                    ;
-                    Some (max 0. (min 100. (busy * 100.)))
-                | _ -> None
-              ;
-              let app_cpu_percent =
-                match (prev.self_jiffies, self_jiffies) with
-                | Some before, Some after when after >= before ->
-                    let cores_f =
-                      float_of_int (rt_option_value cores default: 1)
-                    ;
+        None => None,
+    };
+    let (mem_total, mem_free, swap_total, swap_free) =
+        match read_file("/proc/meminfo") {
+            Some(text) => parse_meminfo(&text),
+            None => (None, None, None, None),
+        };
+    let mem_used = match (mem_total, mem_free) {
+        (Some(total), Some(free)) => Some(fmax(0.0, total - free)),
+        _ => None,
+    };
+    let swap_used = match (swap_total, swap_free) {
+        (Some(total), Some(free)) => Some(fmax(0.0, total - free)),
+        _ => None,
+    };
+    let self_jiffies = read_file("/proc/self/stat")
+        .as_deref()
+        .and_then(parse_self_cpu_jiffies);
+    let (cpu_percent, app_cpu_percent) = match &state.previous {
+        Some(prev) if now - prev.at >= 0.2 => {
+            let cpu_percent = match (prev.cpu, cpu_now) {
+                (Some((idle0, total0)), Some((idle1, total1)))
+                    if total1 > total0 =>
+                {
+                    let busy = 1.0 - ((idle1 - idle0) / (total1 - total0));
+                    Some(fmax(0.0, fmin(100.0, busy * 100.0)))
+                }
+                _ => None,
+            };
+            let app_cpu_percent = match (prev.self_jiffies, self_jiffies) {
+                (Some(before), Some(after)) if after >= before => {
+                    let cores_f = cores.unwrap_or(1) as f64;
                     let share =
-                      (after - before)
-                      / ((now - prev.at) * user_hz * cores_f)
-                      * 100.
-                    ;
-                    Some (max 0. share)
-                | _ -> None
-              ;
-              (cpu_percent, app_cpu_percent)
-          | _ -> (None, None)
-        ;
-        previous = Some { at = now; cpu = cpu_now; self_jiffies };
-        {
-          base with
-          cpu_percent;
-          cores;
-          cpu_model =
-            rt_option_bind (read_file "/proc/cpuinfo") parse_cpu_model;
-          load_avg =
-            rt_option_bind (read_file "/proc/loadavg") parse_loadavg;
-          mem_total;
-          mem_free;
-          mem_used;
-          mem_percent =
-            (match (mem_used, mem_total) with
-             | Some used, Some total -> percent used total
-             | _ -> None);
-          swap_total;
-          swap_used;
-          uptime_sec =
-            rt_option_bind (read_file "/proc/uptime") parse_uptime;
-          app_cpu_percent;
-          app_rss =
-            rt_option_bind (read_file "/proc/self/status") parse_self_rss;
+                        (after - before) / ((now - prev.at) * user_hz * cores_f)
+                            * 100.0;
+                    Some(fmax(0.0, share))
+                }
+                _ => None,
+            };
+            (cpu_percent, app_cpu_percent)
         }
+        _ => (None, None),
+    };
+    drop(std::mem::replace(
+        &mut state.previous,
+        Some(Prev {
+            at: now,
+            cpu: cpu_now,
+            self_jiffies,
+        }),
+    ));
+    HostMetrics {
+        cpu_percent,
+        cores,
+        cpu_model: read_file("/proc/cpuinfo")
+            .as_deref()
+            .and_then(parse_cpu_model),
+        load_avg: read_file("/proc/loadavg")
+            .as_deref()
+            .and_then(parse_loadavg),
+        mem_total,
+        mem_free,
+        mem_used,
+        mem_percent: match (mem_used, mem_total) {
+            (Some(used), Some(total)) => percent(used, total),
+            _ => None,
+        },
+        swap_total,
+        swap_used,
+        uptime_sec: read_file("/proc/uptime")
+            .as_deref()
+            .and_then(parse_uptime),
+        app_cpu_percent,
+        app_rss: read_file("/proc/self/status")
+            .as_deref()
+            .and_then(parse_self_rss),
+        ..base
+    }
+}
+
+pub fn sample_fresh(now: f64) -> HostMetrics {
+    let mut state = lock_state();
+    sample_fresh_locked(now, &mut state)
 }
 
 /* At most one real /proc sample per second across all
    callers (TUI tick, web endpoint); everyone else gets the
    cached reading. First call after start has no cpu delta
    yet and reports [None] for cpu/app cpu. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn sample(now: RtAny, _unit: ()) -> RtAny {
-      let now = rt_option_value now default: (rt_unix_gettimeofday ()) ;
-      rt_mutex_lock mutex;
-      crate::fun::protect
-        finally: (fun () -> rt_mutex_unlock mutex)
-        (fun () ->
-          match *cache with
-          | Some (at, metrics) when now - at < 1.0 -> metrics
-          | _ ->
-              let metrics = sample_fresh ~now ;
-              cache = Some (now, metrics);
-              metrics)
+// OCaml sample ?now (); callers pass the tick time, or the
+// current time for the ?now-omitted web endpoint shape.
+pub fn sample(now: f64, _unit: ()) -> HostMetrics {
+    let mut state = lock_state();
+    match &state.cache {
+        Some((at, metrics)) if now - at < 1.0 => metrics.clone(),
+        _ => {
+            let metrics = sample_fresh_locked(now, &mut state);
+            drop(std::mem::replace(&mut state.cache, Some((now, metrics.clone()))));
+            metrics
+        }
+    }
 }
 
-pub fn reset_for_test(_unit: ()) -> RtAny {
-      rt_mutex_lock mutex;
-      cache = None;
-      previous = None;
-      rt_mutex_unlock mutex
+// Unix.gettimeofday () for callers that omit ?now.
+pub fn now_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+pub fn reset_for_test(_unit: ()) {
+    let mut state = lock_state();
+    drop(std::mem::replace(&mut state.cache, None));
+    drop(std::mem::replace(&mut state.previous, None));
 }

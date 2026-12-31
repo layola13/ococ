@@ -19,7 +19,7 @@ pub mod cancel {
         "Ids of the background work to cancel."
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     pub enum Outcome {
         Cancelled,
         Finished,
@@ -40,7 +40,7 @@ pub mod cancel {
     // OCaml: execute ~outcome ids
     pub fn execute<F>(outcome: F, ids: &[String]) -> String
     where
-        F: Fn(&str) -> Outcome,
+        F: Fn(&str) -> Outcome + Drop,
     {
         let mut seen: Vec<String> = Vec::new();
         ids.iter()
@@ -123,7 +123,7 @@ pub mod env_secret {
         ]
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     pub enum Scope {
         Project,
         Global,
@@ -144,27 +144,27 @@ pub mod env_secret {
         }
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Summary {
         pub name: String,
         pub scope: Scope,
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Input {
         pub name: String,
         pub reason: Option<String>,
         pub scope: Option<Scope>,
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Output {
         pub name: String,
         pub status: String,
         pub scope: Scope,
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct EnvSecretResult {
         pub output: Output,
         pub content: String,
@@ -212,7 +212,7 @@ pub mod env_secret {
     // The generic form clients without the inline secret card show:
     // status (saved/skipped) + scope; secret values never travel
     // through a form answer.
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct FormRequest {
         pub title: String,
         pub message: String,
@@ -221,7 +221,7 @@ pub mod env_secret {
         pub default_scope: Scope,
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub enum FormState {
         Answered { status: String, scope: Option<Scope> },
         Cancelled(Option<String>),
@@ -287,11 +287,11 @@ pub mod env_secret {
         input: &Input,
     ) -> Result<EnvSecretResult, (String, Option<Json>)>
     where
-        A: Fn(&PermissionRequest) -> bool,
-        L: Fn() -> Vec<Summary>,
-        Ask: Fn(&FormRequest) -> FormState,
+        A: Fn(&PermissionRequest) -> bool + Drop,
+        L: Fn() -> Vec<Summary> + Drop,
+        Ask: Fn(&FormRequest) -> FormState + Drop,
     {
-        *last_error_metadata().lock().unwrap() = None;
+        *last_error_metadata().lock() = None;
         if !valid_name(&input.name) {
             Err((format!("Invalid secret name: {}", input.name), None))
         } else if !authorize(&permission_request(input)) {
@@ -321,7 +321,7 @@ pub mod env_secret {
                                 ),
                                 ("cancelled".to_string(), Json::Bool(true)),
                             ]);
-                            *last_error_metadata().lock().unwrap() =
+                            *last_error_metadata().lock() =
                                 Some(metadata.clone());
                             Err((
                                 message.unwrap_or_else(|| {
@@ -343,7 +343,7 @@ pub mod env_secret {
                                 ),
                                 ("skipped".to_string(), Json::Bool(true)),
                             ]);
-                            *last_error_metadata().lock().unwrap() =
+                            *last_error_metadata().lock() =
                                 Some(metadata.clone());
                             Err((
                                 format!(
@@ -381,9 +381,9 @@ pub mod env_secret {
         input: &Input,
     ) -> Result<EnvSecretResult, String>
     where
-        A: Fn(&PermissionRequest) -> bool,
-        L: Fn() -> Vec<Summary>,
-        Ask: Fn(&FormRequest) -> FormState,
+        A: Fn(&PermissionRequest) -> bool + Drop,
+        L: Fn() -> Vec<Summary> + Drop,
+        Ask: Fn(&FormRequest) -> FormState + Drop,
     {
         match execute_with_metadata(authorize, list, ask, input) {
             Ok(ok) => Ok(ok),
@@ -433,7 +433,7 @@ pub mod env_secret {
     }
 
     pub fn json_escaped(raw: &str) -> String {
-        let quoted = crate::json::to_string(&Json::String(raw.to_string()));
+        let quoted = crate::json::to_string(Json::String(raw.to_string()));
         quoted[1..quoted.len() - 1].to_string()
     }
 
@@ -508,11 +508,12 @@ pub mod env_secret {
         result
     }
 
+    #[derive(Drop)]
     pub struct Redactor {
         pub active: bool,
         pub max_needle_length: i64,
-        pub text: Box<dyn Fn(&str) -> String>,
-        pub value: Box<dyn Fn(&Json) -> Json>,
+        pub text: Box<dyn Fn(&str) -> String + Drop>,
+        pub value: Box<dyn Fn(&Json) -> Json + Drop>,
     }
 
     pub fn create_redactor(

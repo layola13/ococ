@@ -1,648 +1,896 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-/* RT-TODO: continuation of inline_markdown, reconnect in compile loop */
-pub fn inline_markdown_cont1() {
-                 match
-                   crate::session_mention::parse_mention
-                     (crate::session_mention::strip_code_fence raw)
-                 with
-                 Some(id) => (
-                     match session_label_of id { /* RT-TODO: match arms/close */
-                     Some(label) => Some (id, label),
-                     None => None),
-                 None => None;
-             /* a code span holding exactly an existing file path
-                links the same way (fences stay code segments) */
-             let code_file =
-               if code_mention != None { None
-               } else {
-                 match crate::file_preview::candidate_at inner 0 { /* RT-TODO: match arms/close */
-                 Some (stop, cand) if stop = string_length inner =>                      file_resolve cand,
-                 _ => None;
-             let render = |ctx|
-               let _, bold, italic, underline, strike = ctx;
-               match (code_mention, code_file) { /* RT-TODO: match arms/close */
-               None, Some(target) =>                    (match mode { /* RT-TODO: match arms/close */,
-                    Rendered => file_link_ctx ctx target inner,
-                    Source =>                         span_ctx (md.code, bold, italic, underline, strike)
-                          "`"
-                        + file_link_ctx ctx target inner
-                        + span_ctx (md.code, bold, italic, underline, strike)
-                            "`")
-               None, None =>                    span_ctx (md.code, bold, italic, underline, strike)
-                     shown
-               Some (_id, label), _ =>                    crate::session_mention::link_segments
-                     (mode = Rendered) false
-                     false true
-                     (|_| Some(label)) raw
-                   list_map (match _arg { /* RT-TODO: function arms/close */
-                        crate::session_mention::Plain s =>                             span_ctx
-                              (md.code, bold, italic, underline, strike)
-                              s
-                        crate::session_mention::Link { text; target } =>                             span_ctx (md.link, bold, italic, true, strike)
-                              (session_link_shown target text))
-                   string_concat "";
-             tokenize after (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
-         None =>              tokenize open_end
-               (plain_atom (string_sub text i count)  /* RT-TODO: cons */ +  acc))
-      } else { if c = '&' && entity_at i != None { (
-        match entity_at i { /* RT-TODO: match arms/close */
-        Some (rep, after) =>             let raw = string_sub text i (after - i);
-            let shown =
-              match mode { /* RT-TODO: match arms/close */ Rendered => rep | Source => raw;
-            tokenize after
-              (INAtom
-                 ( raw,
-                   |(_, bold, italic, underline, strike)|                      span_ctx
-                       ( theme.crate::tui_theme::syntax.string_,
-                         bold, italic, underline, strike )
-                       shown )
-                /* RT-TODO: cons */ +  acc)
-        None => plain_run i acc)
-      } else { if
-        /* reference / collapsed / shortcut link, image ref:
-           conceal brackets + label (markdown_inline query).  A
-           link label may hold an image ([![alt](/i)](/url) shows
-           "alt (/url)") though not another link, so the image
-           forms stay live under [in_link]; a label holding a
-           link of its own is not a link at all (the inner link
-           wins), so it falls through to literal text. */
-        ((!in_link) || alt_link || c = '!'
-         || (c = '[' && footnote_shortcut i))
-        && (c = '[' || (c = '!' && i + 1 < n && text[i + 1] = '['))
-        && parse_link (if c = '!' { i + 1 } else { i) = None
-        && bracket (if c = '!' { i + 1 } else { i) != None
-        && not
-             (c = '['
-             &&
-             match bracket i { /* RT-TODO: match arms/close */
-             Some (label, _) =>                  label_contains_link (i + 1)
-                   (i + 1 + string_length label)
-             None => false)
-      {
-        let img = c = '!',
-        let open_i = if img { i + 1 } else { i,
-        (match bracket open_i { /* RT-TODO: match arms/close */
-         Some (label, after) =>              let full =
-               if after < n && text[after] == '[' {
-                 match bracket after { /* RT-TODO: match arms/close */
-                 Some (lab2, after2) =>                      /* a link label must hold a non-whitespace
-                        character: "[A][ ]" Is A Shortcut Plus A
-                        literal "[ ]", not a full reference (the
-                        image form already shows it that way);
-                        the collapsed "[a][]" stays a reference.
-                        The link text itself may be empty or
-                        whitespace when the reference label is
-                        not: "[][Foo]", "[ ][Foo]" And The Image
-                        forms are full references, while the
-                        collapsed "[][]" / "[ ][]" and a bare
-                        "[]" stay literal, their label being
-                        the empty/whitespace text */
-                     if lab2 != "" && trim lab2 == "" {
-                       if trim label == "" { None
-                       } else { Some ("", after }
-                     else { if lab2 = "" && trim label = "" { None
-                     } else { Some (lab2, after2 }
-                 None => None
-               } else { if after < n && text[after] = ':' {
-                 /* definition line: [label]: shown verbatim --
-                    only a well-formed definition (destination
-                    plus optional title filling the line, or a
-                    footnote label) at the line start; a
-                    lookalike with junk after it is paragraph
-                    text and the bracket conceals as a shortcut */
-                 let at_line_start =
-                   let /* RT-TODO: local rec fn */ go q = q >= i || (text[q] = ' ' && go (q + 1)),
-                   i <= 3 && go 0,
-                 let valid_def =
-                   if string_length label > 0 && label[0] == '^' {
-                     true
-                   } else {
-                     let skip_ws = |q|
-                       let /* RT-TODO: local rec fn */ go q =
-                         if q < n && is_space text[q] { go (q + 1)
-                         } else { q,
-                       go q,
-                     let dest_end = |q|
-                       if q >= n { None
-                       } else { if text[q] = '<' {
-                         let /* RT-TODO: local rec fn */ go q =
-                           if q >= n { None
-                           } else { if text[q] = '\\' && q + 1 < n {
-                             go (q + 2)
-                           } else { if text[q] = '<' || text[q] = '\001' { None
-                           } else { if text[q] = '>' { Some (q + 1)
-                           } else { go (q + 1),
-                         go (q + 1)
-                       } else {
-                         let /* RT-TODO: local rec fn */ go q depth =
-                           if q >= n || is_space text[q] {
-                             if depth == 0 { Some(q) } else { None
-                           } else { if text[q] = '\\' && q + 1 < n {
-                             go (q + 2) depth
-                           } else { if text[q] = '(' {
-                             go (q + 1) (depth + 1)
-                           } else { if text[q] = ')' {
-                             if depth == 0 { None
-                             } else { go (q + 1) (depth - 1 }
-                           else { if
-                             char_code text[q] < 0x20
-                             || text[q] = '<' || text[q] = '>'
-                           { None }
-                           else { go (q + 1) depth,
-                         go q 0,
-                     let pos = skip_ws (after + 1),
-                     /* a bare "[label]:" with nothing after it
-                        has no destination: not a definition,
-                        the shortcut conceals (par428) */
-                     if pos >= n { false
-                     } else {
-                       match dest_end pos { /* RT-TODO: match arms/close */
-                       None => false,
-                       Some(dest_after) =>                            let q = skip_ws dest_after,
-                           if q >= n { true
-                           } else { if q = dest_after { false
-                           } else { if
-                             text[q] = '"' || text.[q] = '\''
-                             || text.[q] = '('
-                           then
-                             let closer =
-                               if text.[q] = '(' { ')' } else { text.[q];
-                             let /* RT-TODO: local rec fn */ go q =
-                               if q >= n { None
-                               } else { if text.[q] = '\\' && q + 1 < n {
-                                 go (q + 2)
-                               } else { if text.[q] = closer {
-                                 Some (q + 1)
-                               } else { go (q + 1);
-                             (match go (q + 1) { /* RT-TODO: match arms/close */
-                              Some title_after =>                                   skip_ws title_after >= n
-                              None => false)
-                           } else { false;
-                 if at_line_start && valid_def {
-                   Some ("\000def", after)
-                 } else { if trim label = "" { None
-                 } else { Some ("", after }
-               } else { if trim label = "" { None
-               } else { Some ("", after);
-             (match full { /* RT-TODO: match arms/close */
-              Some (lab2, after2)
-                when alt_link && not img && lab2 = ""
-                     && after2 = after
-                     && not (footnote_shortcut i) =>                   plain_run i acc
-              Some (lab2, after2) =>                   let raw = string_sub text i (after2 - i);
-                  /* a reference whose definition destination is
-                     an existing file opens the preview on click,
-                     through the same resolver (existence,
-                     sensitive-file refusal on open) as an inline
-                     link target; an undefined reference, a
-                     footnote and the definition line itself
-                     never link, and the shown text is unchanged */
-                  let file_target =
-                    if lab2 = "\000def" { None
-                    } else {
-                      let ref_label =
-                        if lab2 = "" { label } else { lab2;
-                      match
-                        list_assoc_opt
-                          (normalize_ref_label ref_label)
-                          refs
-                      with
-                      Some dest => file_resolve dest
-                      None => None;
-                  let render = |ctx|
-                    let _, bold, italic, _, strike = ctx;
-                    let link_ctx =
-                      (md.link_text, bold, italic, true, strike);
-                    let shown =
-                      match mode { /* RT-TODO: match arms/close */
-                      Rendered =>                           if lab2 = "\000def" {
-                            span_ctx link_ctx ("[" + label + "]")
-                          } else { if img {
-                          /* a full-reference image conceals its
-                             label like the link form and the
-                             collapsed/shortcut image forms:
-                             "![alt][foo]" shows just the alt,
-                             not "alt[foo]" (the whitespace-label
-                             fallback above ends the token before
-                             the second bracket, so "![a][ ]"
-                             still shows "a[ ]") */
-                            span_ctx link_ctx (alt_render label ctx)
-                          } else {
-                            span_ctx link_ctx (label_render label ctx)
-                      Source => span_ctx link_ctx raw;
-                    match file_target { /* RT-TODO: match arms/close */
-                    Some target => file_link_shown target shown
-                    None => shown;
-                  tokenize after2 (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
-              None => plain_run i acc)
-         None => plain_run i acc)
-      } else { if
-        /* GFM bare autolink at a word boundary */
-        ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-         || (c >= '0' && c <= '9'))
-        && (i = 0 || string_contains " \t\n\001(*_~" text.[i - 1])
-        && bare_autolink i != None
-      then (
-        match bare_autolink i { /* RT-TODO: match arms/close */
-        Some j =>             let raw = string_sub text i (j - i);
-            tokenize j
-              (INAtom
-                 ( raw,
-                   |(_, bold, italic, _, strike)|                      span_ctx (md.link, bold, italic, true, strike) raw )
-                /* RT-TODO: cons */ +  acc)
-        None => plain_run i acc)
-      } else { if
-        c = '!' && i + 1 < n && text.[i + 1] = '['
-        && parse_link (i + 1) != None
-      then (
-        match parse_link (i + 1) { /* RT-TODO: match arms/close */
-        Some (label, url, after, raw_inside) =>             let raw = string_sub text i (after - i);
-            let file_target = file_resolve url;
-            let render = |ctx|
-              let _, bold, italic, _, strike = ctx;
-              let shown =
-                match mode { /* RT-TODO: match arms/close */
-                Rendered =>                     span_ctx
-                      (md.link_text, bold, italic, true, strike)
-                      (alt_render label ctx)
-                Source =>                     span_ctx
-                      (md.link_text, bold, italic, true, strike)
-                      ("![" + label + "]")
-                    + span_ctx (md.link, bold, italic, true, strike)
-                        ("(" + raw_inside + ")");
-              match file_target { /* RT-TODO: match arms/close */
-              Some target => file_link_shown target shown
-              None => shown;
-            tokenize after (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
-        None => plain_run i acc)
-      } else { if
-        ((not in_link) || alt_link) && c = '[' && parse_link i != None
-        &&
-        (match parse_link i { /* RT-TODO: match arms/close */
-         Some (label, _, _, _) =>              not
-               (label_contains_link (i + 1)
-                  (i + 1 + string_length label))
-         None => false)
-      then (
-        match parse_link i { /* RT-TODO: match arms/close */
-        Some (label, url, after, raw_inside) =>             let raw = string_sub text i (after - i);
-            /* a markdown link whose target is an existing file
-               opens the preview on click (label and shown url) */
-            let file_target = file_resolve url;
-            let render = |ctx|
-              let _, bold, italic, _, strike = ctx;
-              let shown =
-                match mode { /* RT-TODO: match arms/close */
-                Rendered =>                     span_ctx
-                      (md.link_text, bold, italic, true, strike)
-                      (label_render label ctx)
-                    + span_ctx ctx " ("
-                    + span_ctx (md.link, bold, italic, true, strike) url
-                    + span_ctx ctx ")"
-                Source =>                     span_ctx
-                      (md.link_text, bold, italic, true, strike)
-                      ("[" + label + "]")
-                    + span_ctx (md.link, bold, italic, true, strike)
-                        ("(" + raw_inside + ")");
-              match file_target { /* RT-TODO: match arms/close */
-              Some target => file_link_shown target shown
-              None => shown;
-            tokenize after (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
-        None => plain_run i acc)
-      } else { if c = '<' {
-        /* uri/email autolink (CommonMark), else raw HTML token
-           verbatim (no markdown parsing inside), else plain */
-        match autolink_end_at i { /* RT-TODO: match arms/close */
-        Some after =>             let url = string_sub text (i + 1) (after - i - 2);
-            let raw = string_sub text i (after - i);
-            let shown =
-              match mode { /* RT-TODO: match arms/close */ Rendered => url | Source => raw;
-            tokenize after
-              (INAtom
-                 ( raw,
-                   |(_, bold, italic, _, strike)|                      span_ctx (md.link, bold, italic, true, strike) shown )
-                /* RT-TODO: cons */ +  acc)
-        None => (
-            match html_end_at i { /* RT-TODO: match arms/close */
-            Some after =>                 tokenize after
-                  (plain_atom (string_sub text i (after - i))  /* RT-TODO: cons */ +  acc)
-            None => plain_run i acc)
-      } else { if
-        c = '~' && i + 1 < n && text.[i + 1] = '~' && i + 2 < n
-        && not (is_space text.[i + 2] || text.[i + 2] = '\n')
-        && find_strike_close "~~" (i + 2) != None
-      then (
-        match find_strike_close "~~" (i + 2) { /* RT-TODO: match arms/close */
-        Some j =>             let inner = string_sub text (i + 2) (j - i - 2);
-            let raw = string_sub text i (j + 2 - i);
-            let render = |ctx|
-              let _, bold, italic, underline, _ = ctx;
-              let strike_ctx =
-                (theme.crate::tui_theme::text_muted, bold, italic, underline, true);
-              match mode { /* RT-TODO: match arms/close */
-              Rendered =>                   inline_markdown ~bold_base:bold ~italic_base:italic
-                    ~underline_base:underline ~strike_base:true ~refs
-                    ~in_link ~alt_link ?session_label
-                    ~session_link_targets ?file_link ~file_link_targets
-                    ~color ~theme ~mode
-                    ~base_fg:theme.crate::tui_theme::text_muted inner
-              Source when has_labelled_mention inner =>                   /* source mode keeps the markers but the mention
-                     inside still paints as a link */
-                  span_ctx strike_ctx "~~"
-                  + inline_markdown ~bold_base:bold ~italic_base:italic
-                      ~underline_base:underline ~strike_base:true ~refs
-                      ~in_link ~alt_link ?session_label
-                      ~session_link_targets ?file_link ~file_link_targets
-                      ~color ~theme ~mode
-                      ~base_fg:theme.crate::tui_theme::text_muted inner
-                  + span_ctx strike_ctx "~~"
-              Source => span_ctx strike_ctx raw;
-            tokenize (j + 2) (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
-        None => plain_run i acc)
-      } else { if
-        c = '~' && i + 1 < n && text.[i + 1] != '~'
-        && not (is_space text.[i + 1] || text.[i + 1] = '\n')
-        && find_strike_close "~" (i + 1) != None
-      then (
-        match find_strike_close "~" (i + 1) { /* RT-TODO: match arms/close */
-        Some j =>             let inner = string_sub text (i + 1) (j - i - 1);
-            let raw = string_sub text i (j + 1 - i);
-            let render = |ctx|
-              let _, bold, italic, underline, _ = ctx;
-              let strike_ctx =
-                (theme.crate::tui_theme::text_muted, bold, italic, underline, true);
-              match mode { /* RT-TODO: match arms/close */
-              Rendered =>                   inline_markdown ~bold_base:bold ~italic_base:italic
-                    ~underline_base:underline ~strike_base:true ~refs
-                    ~in_link ~alt_link ?session_label
-                    ~session_link_targets ?file_link ~file_link_targets
-                    ~color ~theme ~mode
-                    ~base_fg:theme.crate::tui_theme::text_muted inner
-              Source when has_labelled_mention inner =>                   /* source mode keeps the markers but the mention
-                     inside still paints as a link */
-                  span_ctx strike_ctx "~"
-                  + inline_markdown ~bold_base:bold ~italic_base:italic
-                      ~underline_base:underline ~strike_base:true ~refs
-                      ~in_link ~alt_link ?session_label
-                      ~session_link_targets ?file_link ~file_link_targets
-                      ~color ~theme ~mode
-                      ~base_fg:theme.crate::tui_theme::text_muted inner
-                  + span_ctx strike_ctx "~"
-              Source => span_ctx strike_ctx raw;
-            tokenize (j + 1) (INAtom (raw, render)  /* RT-TODO: cons */ +  acc)
-        None => plain_run i acc)
-      } else { if c = '*' || c = '_' {
-        let /* RT-TODO: local rec fn */ run j =
-          if j < n && text.[j] = c { run (j + 1) } else { j;
-        let after = run i;
-        let len = after - i;
-        tokenize after
-          (INDelim (c, ref len, can_open c i len, can_close c i len)
-            /* RT-TODO: cons */ +  acc)
-      } else { if
-        /* session-link.ts inline hook: a complete ses_ mention
-           in prose/heading text (link spans and table cells
-           never reach here: labels render with [in_link], table
-           cells get no resolver). An unlabelled mention stays
-           one plain atom, byte-identical to the plain run it
-           replaces. */
-        session_label != None && not in_link
-        && (c = 's' || c = '@')
-        && crate::session_mention::mention_at text i != None
-      then (
-        match crate::session_mention::mention_at text i { /* RT-TODO: match arms/close */
-        Some mention =>             let render = |ctx|
-              match session_label_of mention.id { /* RT-TODO: match arms/close */
-              None => span_ctx ctx mention.text
-              Some label =>                   session_link_ctx ctx mention.id
-                    (if mode = Rendered { "@" + label
-                     } else { mention.text);
-            tokenize mention.end_ (INAtom (mention.text, render)  /* RT-TODO: cons */ +  acc)
-        None => plain_run i acc)
-      } else { if
-        /* bare file path in prose: paints only when the file
-           exists (resolver), so path-shaped prose stays plain */
-        file_link != None && not in_link
-        && crate::file_preview::boundary_before text i
-        && (match crate::file_preview::candidate_at text i { /* RT-TODO: match arms/close */
-            Some (_, cand) => file_resolve cand != None
-            None => false)
-      then (
-        match crate::file_preview::candidate_at text i { /* RT-TODO: match arms/close */
-        Some (stop, cand) => (
-            match file_resolve cand { /* RT-TODO: match arms/close */
-            Some target =>                 tokenize stop
-                  (INAtom
-                     (cand, |ctx| file_link_ctx ctx target cand)
-                    /* RT-TODO: cons */ +  acc)
-            None => plain_run i acc)
-        None => plain_run i acc)
-      } else { plain_run i acc
-  and plain_run i acc =
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+
+/* --- tokenize into atoms and emphasis delimiter runs --- */
+pub fn plain_atom(s: String) -> InlineNode {
+    InlineNode::INAtom(s.clone(), AtomRender::ARPlain { shown: s })
+}
+
+pub fn label_render(env: &InlineEnv, label: &str, ctx: InlineCtx) -> String {
+    let (fg, bold, italic, underline, strike) = ctx;
+    inline_markdown(
+        bold, underline, italic, strike, env.ie_refs, true, false, None, false, None, false,
+        env.ie_color, env.ie_theme, env.ie_mode, fg, label,
+    )
+}
+
+/* a footnote reference [^label] is its own inline element,
+   not a link: it conceals inside a link label or image alt
+   ("[x[^1]](/u)" shows "x^1 (/u)") even though a bare
+   [bracket] there stays literal. Only the shortcut form:
+   followed by ( [ or : it is a link/definition instead */
+pub fn footnote_shortcut(env: &InlineEnv, i: i64) -> bool {
+    match bracket(env, i) {
+        Some((label, after)) => {
+            label.len() > 1
+                && label.as_bytes()[0] == b'^'
+                && (after >= ie_n(env)
+                    || !string_contains("([:", ie_byte(env, after)))
+        }
+        None => false,
+    }
+}
+
+/* an image's alt text is inline content of its own: a link
+   inside it conceals like a link anywhere else
+   ("![a [b](/u) c](/img)" shows "a b (/u) c", not the
+   literal "[b](/u)"), unless the image itself sits in a
+   link label, where links may not nest */
+pub fn alt_render(env: &InlineEnv, label: &str, ctx: InlineCtx) -> String {
+    let (fg, bold, italic, underline, strike) = ctx;
+    /* [alt_link]: inline/full/collapsed-reference links in
+       alt text conceal, a bare [bracket] stays literal, as
+       in a link label (par332) */
+    inline_markdown(
+        bold, underline, italic, strike, env.ie_refs, true, true, None, false, None, false,
+        env.ie_color, env.ie_theme, env.ie_mode, fg, label,
+    )
+}
+
+pub fn plain_run(env: &InlineEnv, i: i64, acc: &mut Vec<InlineNode>) -> i64 {
     /* plain text up to the next special construct; the first
        character is always taken, so a special character that
        formed nothing stays literal and scanning continues after
        it */
-    let /* RT-TODO: local rec fn */ stop_at j =
-      if j >= n { j
-      } else { if
-        j > i
-        && ((text.[j] >= 'a' && text.[j] <= 'z')
-           || (text.[j] >= 'A' && text.[j] <= 'Z')
-           || (text.[j] >= '0' && text.[j] <= '9'))
-        && string_contains " \t\n\001(*_~" text.[j - 1]
-        && bare_autolink j != None
-      then j
-      } else { if
-        /* a session mention starts here: the plain run stops so
-           tokenize can paint it as one link atom (its '_' would
-           otherwise split it into a delimiter) */
-        j > i && session_label != None && not in_link
-        && (text.[j] = 's' || text.[j] = '@')
-        && crate::session_mention::mention_at text j != None
-      then j
-      } else { if
-        /* an existing-file path starts here: stop so tokenize
-           paints it as one link atom */
-        j > i && file_link != None && not in_link
-        && crate::file_preview::boundary_before text j
-        && (match crate::file_preview::candidate_at text j { /* RT-TODO: match arms/close */
-            Some (_, cand) => file_resolve cand != None
-            None => false)
-      then j
-      } else { if j = i { stop_at (j + 1)
-      } else {
-        match text.[j] { /* RT-TODO: match arms/close */
-        '*' | '_' | '`' | '[' | '<' | '~' | '\\' | '&' => j
-        '!' when j + 1 < n && text.[j + 1] = '[' => j
-        _ => stop_at (j + 1);
-    let j = stop_at i;
-    tokenize j (plain_atom (string_sub text i (j - i))  /* RT-TODO: cons */ +  acc);
-  /* --- CommonMark emphasis: delimiter-stack matching --- */
-  let raw_of = match _arg { /* RT-TODO: function arms/close */
-    INAtom (raw, _) => raw
-    INEm (raw, _) => raw
-    INStrong (raw, _) => raw
-    INDelim (c, remaining, _, _) => string_make remaining c;
-  let process_emphasis = |nodes|
-    let slots =
-      list_map
-        (|node| { dll_node: node; dll_prev: None; dll_next: None })
-        nodes;
-    let /* RT-TODO: local rec fn */ link = match _arg { /* RT-TODO: function arms/close */
-      a  /* RT-TODO: cons */ +  (b  /* RT-TODO: cons */ +  _ as rest) =>           a.dll_next = Some b;
-          b.dll_prev = Some a;
-          link rest
-      _ => ();
-    link slots;
-    let mut = |head| (match slots { /* RT-TODO: match arms/close */ s  /* RT-TODO: cons */ +  _ => Some s | Vec::new() => None);
-    let unlink = |slot|
-      (match slot.dll_prev { /* RT-TODO: match arms/close */
-       Some prev => prev.dll_next = slot.dll_next
-       None => head = slot.dll_next);
-      (match slot.dll_next { /* RT-TODO: match arms/close */
-       Some next => next.dll_prev = slot.dll_prev
-       None => ());
-    /* openers before the current position, nearest first */
-    let mut = |openers| Vec::new();
-    let /* RT-TODO: local rec fn */ collect_between slot closer acc =
-      match slot { /* RT-TODO: match arms/close */
-      Some s when s != closer =>           collect_between s.dll_next closer (s.dll_node  /* RT-TODO: cons */ +  acc)
-      _ => list_rev acc;
-    let try_match = |closer, c, remaining, can_open_closer|
-      /* nearest preceding opener of the same character that the
-         rule of three allows */
-      let /* RT-TODO: local rec fn */ search = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => None
-        opener  /* RT-TODO: cons */ +  rest => (
-            match opener.dll_node { /* RT-TODO: match arms/close */
-            INDelim (oc, oremaining, _, ocan_close)
-              when oc = c && oremaining > 0 =>                 if
-                  (can_open_closer || ocan_close)
-                  && (oremaining + remaining) % 3 = 0
-                  && not (oremaining % 3 = 0 && remaining % 3 = 0)
-                then search rest
-                } else { Some opener
-            _ => search rest);
-      match search openers { /* RT-TODO: match arms/close */
-      None => false
-      Some opener => (
-          match opener.dll_node { /* RT-TODO: match arms/close */
-          INDelim (_, oremaining, _, _) =>               let use = if oremaining >= 2 && remaining >= 2 { 2 } else { 1;
-              let children =
-                collect_between opener.dll_next closer Vec::new();
-              let raw =
-                string_make use c
-                + string_concat "" (list_map raw_of children)
-                + string_make use c;
-              let wrapped =
-                if use = 2 { INStrong (raw, children)
-                } else { INEm (raw, children);
-              let slot =
-                { dll_node: wrapped; dll_prev: Some opener;
-                  dll_next = Some closer };
-              opener.dll_next = Some slot;
-              closer.dll_prev = Some slot;
-              /* delimiters between the pair can no longer match
-                 anything outside it: they are exactly the openers
-                 above [opener] in the stack */
-              let /* RT-TODO: local rec fn */ drop_above = match _arg { /* RT-TODO: function arms/close */
-                Vec::new() => Vec::new()
-                o  /* RT-TODO: cons */ +  rest when o == opener => o  /* RT-TODO: cons */ +  rest
-                _  /* RT-TODO: cons */ +  rest => drop_above rest;
-              openers = drop_above openers;
-              oremaining = oremaining - use;
-              remaining = remaining - use;
-              if oremaining = 0 { {
-                unlink opener;
-                openers = list_filter (|o| o != opener) openers
-              };
-              true
-          _ => false);
-    let /* RT-TODO: local rec fn */ walk slot =
-      match slot { /* RT-TODO: match arms/close */
-      None => ()
-      Some s => (
-          match s.dll_node { /* RT-TODO: match arms/close */
-          INDelim (c, remaining, can_open_d, can_close_d) =>               if can_close_d {
-                while remaining > 0 && try_match s c remaining can_open_d {
-                  ()
-                };
-              let next = s.dll_next;
-              if remaining = 0 { unlink s
-              } else { if can_open_d { openers: s  /* RT-TODO: cons */ +  openers;
-              walk next
-          _ => walk s.dll_next);
-    walk head;
-    let /* RT-TODO: local rec fn */ collect slot acc =
-      match slot { /* RT-TODO: match arms/close */
-      None => list_rev acc
-      Some s => collect s.dll_next (s.dll_node  /* RT-TODO: cons */ +  acc);
-    collect head Vec::new();
-  let /* RT-TODO: local rec fn */ render_node ctx node =
-    let _fg, bold, italic, underline, strike = ctx;
-    match node { /* RT-TODO: match arms/close */
-    INAtom (_, render) => render ctx
-    INDelim (c, remaining, _, _) =>         span_ctx ctx (string_make remaining c)
-    INEm (raw, children) => (
-        let em_ctx = (md.emphasis, bold, true, underline, strike);
-        match mode { /* RT-TODO: match arms/close */
-        Rendered => render_nodes em_ctx children
-        Source when has_labelled_mention raw =>             /* markers stay, the mention inside paints as a link */
-            let marker = string_make 1 raw.[0];
-            span_ctx em_ctx marker
-            + render_nodes em_ctx children
-            + span_ctx em_ctx marker
-        Source => span_ctx em_ctx raw)
-    INStrong (raw, children) => (
-        let strong_ctx = (md.strong, true, italic, underline, strike);
-        match mode { /* RT-TODO: match arms/close */
-        Rendered => render_nodes strong_ctx children
-        Source when has_labelled_mention raw =>             let marker = string_make 2 raw.[0];
-            span_ctx strong_ctx marker
-            + render_nodes strong_ctx children
-            + span_ctx strong_ctx marker
-        Source => span_ctx strong_ctx raw)
-  and render_nodes ctx nodes =
-    string_concat "" (list_map (render_node ctx) nodes);
-  render_nodes
-    (base_fg, bold_base, italic_base, underline_base, strike_base)
-    (process_emphasis (tokenize 0 Vec::new()))
-
-
-/* Syntax highlight for fenced code (theme.syntax tokens through
-   the generateSyntax scope rules, theme/src/tui/syntax.ts):
-   comment italic, keyword italic (import/export/from upright),
-   variable/parameter/property/method-call in variable color,
-   function definition in function color, type/module/class in
-   type color, builtin types/variables in feedback.error,
-   boolean/constant in number color, operators and delimiters in
-   operator color, brackets in punctuation color. The original
-   uses tree-sitter captures; this is a single-line tokenizer
-   approximating the same scopes. */
+    let n = ie_n(env);
+    let mut j = i;
+    loop {
+        if j >= n {
+            break;
+        } else if j > i
+            && ie_byte(env, j).is_ascii_alphanumeric()
+            && string_contains(" \t\n\u{1}(*_~", ie_byte(env, j - 1))
+            && bare_autolink(env, j).is_some()
+        {
+            break;
+        } else if
+            /* a session mention starts here: the plain run stops so
+               tokenize can paint it as one link atom (its '_' would
+               otherwise split it into a delimiter) */
+            j > i
+                && env.ie_session_label.is_some()
+                && !env.ie_in_link
+                && (ie_byte(env, j) == b's' || ie_byte(env, j) == b'@')
+                && crate::session_mention::mention_at(env.ie_text, j).is_some()
+        {
+            break;
+        } else if
+            /* an existing-file path starts here: stop so tokenize
+               paints it as one link atom */
+            j > i
+                && env.ie_file_link.is_some()
+                && !env.ie_in_link
+                && crate::file_preview::boundary_before(env.ie_text, j)
+                && (match crate::file_preview::candidate_at(env.ie_text, j) {
+                    Some((_, cand)) => file_resolve(env, &cand).is_some(),
+                    None => false,
+                })
+        {
+            break;
+        } else if j == i {
+            j += 1;
+        } else {
+            match ie_byte(env, j) {
+                b'*' | b'_' | b'`' | b'[' | b'<' | b'~' | b'\\' | b'&' => break,
+                b'!' if j + 1 < n && ie_byte(env, j + 1) == b'[' => break,
+                _ => j += 1,
+            }
+        }
+    }
+    acc.push(plain_atom(ie_sub(env, i, j - i)));
+    j
 }
 
+pub fn tokenize(env: &InlineEnv) -> Vec<InlineNode> {
+    let n = ie_n(env);
+    let md = &env.ie_theme.markdown;
+    let mut acc: Vec<InlineNode> = Vec::new();
+    let mut i: i64 = 0;
+    while i < n {
+        let c = ie_byte(env, i);
+        if c == b'\\' && i + 1 < n && ie_is_punct(ie_byte(env, i + 1)) {
+            /* backslash escape: rendered shows the punctuation */
+            let raw = ie_sub(env, i, 2);
+            let shown = match env.ie_mode {
+                MarkdownMode::Rendered => ie_sub(env, i + 1, 1),
+                MarkdownMode::Source => raw.clone(),
+            };
+            acc.push(InlineNode::INAtom(raw, AtomRender::ARPlain { shown }));
+            i += 2;
+        } else if c == b'`' {
+            let open_end = ie_ticks(env, i);
+            let count = open_end - i;
+            match skip_code_span(env, i) {
+                Some(after) => {
+                    let j = after - count;
+                    let inner_raw =
+                        /* line endings in a code span become spaces,
+                           hard-break sentinel included */
+                        replace_all("\n", " ", &replace_all("\u{1}", " ", &ie_sub(env, open_end, j - open_end)));
+                    let inner = {
+                        /* one leading+trailing space stripped when both
+                           present and the content is not all spaces */
+                        let len = inner_raw.len() as i64;
+                        if len > 2
+                            && inner_raw.as_bytes()[0] == b' '
+                            && inner_raw.as_bytes()[(len - 1) as usize] == b' '
+                            && trim(&inner_raw) != ""
+                        {
+                            string_sub(&inner_raw, 1, len - 2)
+                        } else {
+                            inner_raw
+                        }
+                    };
+                    let raw = ie_sub(env, i, after - i);
+                    let shown = match env.ie_mode {
+                        MarkdownMode::Rendered => inner.clone(),
+                        MarkdownMode::Source => raw.clone(),
+                    };
+                    /* session-link.ts: a code span links only when it
+                       is exactly a session ID (fence-stripped), so a
+                       command holding one stays copyable; the fences
+                       stay plain code segments around the link */
+                    let code_mention = if env.ie_session_label.is_none() || env.ie_in_link {
+                        None
+                    } else {
+                        match crate::session_mention::parse_mention(
+                            &crate::session_mention::strip_code_fence(&raw),
+                        ) {
+                            Some(id) => session_label_of(env, &id).map(|label| (id, label)),
+                            None => None,
+                        }
+                    };
+                    /* a code span holding exactly an existing file path
+                       links the same way (fences stay code segments) */
+                    let code_file = if code_mention.is_some() {
+                        None
+                    } else {
+                        match crate::file_preview::candidate_at(&inner, 0) {
+                            Some((stop, cand)) if stop == inner.len() as i64 => {
+                                file_resolve(env, &cand)
+                            }
+                            _ => None,
+                        }
+                    };
+                    acc.push(InlineNode::INAtom(
+                        raw.clone(),
+                        AtomRender::ARCode {
+                            shown,
+                            inner,
+                            raw,
+                            mention: code_mention,
+                            file: code_file,
+                        },
+                    ));
+                    i = after;
+                }
+                None => {
+                    acc.push(plain_atom(ie_sub(env, i, count)));
+                    i = open_end;
+                }
+            }
+        } else if c == b'&' && entity_at(env, i).is_some() {
+            match entity_at(env, i) {
+                Some((rep, after)) => {
+                    let raw = ie_sub(env, i, after - i);
+                    let shown = match env.ie_mode {
+                        MarkdownMode::Rendered => rep,
+                        MarkdownMode::Source => raw.clone(),
+                    };
+                    acc.push(InlineNode::INAtom(raw, AtomRender::AREntity { shown }));
+                    i = after;
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if
+            /* reference / collapsed / shortcut link, image ref:
+               conceal brackets + label (markdown_inline query).  A
+               link label may hold an image ([![alt](/i)](/url) shows
+               "alt (/url)") though not another link, so the image
+               forms stay live under [in_link]; a label holding a
+               link of its own is not a link at all (the inner link
+               wins), so it falls through to literal text. */
+            ((!env.ie_in_link) || env.ie_alt_link || c == b'!'
+                || (c == b'[' && footnote_shortcut(env, i)))
+                && (c == b'[' || (c == b'!' && i + 1 < n && ie_byte(env, i + 1) == b'['))
+                && parse_link(env, if c == b'!' { i + 1 } else { i }).is_none()
+                && bracket(env, if c == b'!' { i + 1 } else { i }).is_some()
+                && !(c == b'['
+                    && match bracket(env, i) {
+                        Some((label, _)) => {
+                            label_contains_link(env, i + 1, i + 1 + label.len() as i64)
+                        }
+                        None => false,
+                    })
+        {
+            let img = c == b'!';
+            let open_i = if img { i + 1 } else { i };
+            match bracket(env, open_i) {
+                Some((label, after)) => {
+                    let full: Option<(String, i64)> = if after < n && ie_byte(env, after) == b'[' {
+                        match bracket(env, after) {
+                            Some((lab2, after2)) => {
+                                /* a link label must hold a non-whitespace
+                                   character: "[a][ ]" is a shortcut plus a
+                                   literal "[ ]", not a full reference (the
+                                   image form already shows it that way);
+                                   the collapsed "[a][]" stays a reference.
+                                   The link text itself may be empty or
+                                   whitespace when the reference label is
+                                   not: "[][foo]", "[ ][foo]" and the image
+                                   forms are full references, while the
+                                   collapsed "[][]" / "[ ][]" and a bare
+                                   "[]" stay literal, their label being
+                                   the empty/whitespace text */
+                                if lab2 != "" && trim(&lab2) == "" {
+                                    if trim(&label) == "" {
+                                        None
+                                    } else {
+                                        Some((String::new(), after))
+                                    }
+                                } else if lab2 == "" && trim(&label) == "" {
+                                    None
+                                } else {
+                                    Some((lab2, after2))
+                                }
+                            }
+                            None => None,
+                        }
+                    } else if after < n && ie_byte(env, after) == b':' {
+                        /* definition line: [label]: shown verbatim --
+                           only a well-formed definition (destination
+                           plus optional title filling the line, or a
+                           footnote label) at the line start; a
+                           lookalike with junk after it is paragraph
+                           text and the bracket conceals as a shortcut */
+                        let at_line_start = i <= 3
+                            && (0..i).all(|q| ie_byte(env, q) == b' ');
+                        let valid_def = if !label.is_empty() && label.as_bytes()[0] == b'^' {
+                            true
+                        } else {
+                            let skip_ws = |mut q: i64| -> i64 {
+                                while q < n && ie_is_space(ie_byte(env, q)) {
+                                    q += 1;
+                                }
+                                q
+                            };
+                            let dest_end = |q: i64| -> Option<i64> {
+                                if q >= n {
+                                    return None;
+                                }
+                                if ie_byte(env, q) == b'<' {
+                                    let mut q = q + 1;
+                                    loop {
+                                        if q >= n {
+                                            return None;
+                                        } else if ie_byte(env, q) == b'\\' && q + 1 < n {
+                                            q += 2;
+                                        } else if ie_byte(env, q) == b'<' || ie_byte(env, q) == 1 {
+                                            return None;
+                                        } else if ie_byte(env, q) == b'>' {
+                                            return Some(q + 1);
+                                        } else {
+                                            q += 1;
+                                        }
+                                    }
+                                } else {
+                                    let mut q = q;
+                                    let mut depth: i64 = 0;
+                                    loop {
+                                        if q >= n || ie_is_space(ie_byte(env, q)) {
+                                            return if depth == 0 { Some(q) } else { None };
+                                        } else if ie_byte(env, q) == b'\\' && q + 1 < n {
+                                            q += 2;
+                                        } else if ie_byte(env, q) == b'(' {
+                                            q += 1;
+                                            depth += 1;
+                                        } else if ie_byte(env, q) == b')' {
+                                            if depth == 0 {
+                                                return None;
+                                            }
+                                            q += 1;
+                                            depth -= 1;
+                                        } else if ie_byte(env, q) < 0x20
+                                            || ie_byte(env, q) == b'<'
+                                            || ie_byte(env, q) == b'>'
+                                        {
+                                            return None;
+                                        } else {
+                                            q += 1;
+                                        }
+                                    }
+                                }
+                            };
+                            let pos = skip_ws(after + 1);
+                            /* a bare "[label]:" with nothing after it
+                               has no destination: not a definition,
+                               the shortcut conceals (par428) */
+                            if pos >= n {
+                                false
+                            } else {
+                                match dest_end(pos) {
+                                    None => false,
+                                    Some(dest_after) => {
+                                        let q = skip_ws(dest_after);
+                                        if q >= n {
+                                            true
+                                        } else if q == dest_after {
+                                            false
+                                        } else if ie_byte(env, q) == b'"'
+                                            || ie_byte(env, q) == b'\''
+                                            || ie_byte(env, q) == b'('
+                                        {
+                                            let closer = if ie_byte(env, q) == b'(' {
+                                                b')'
+                                            } else {
+                                                ie_byte(env, q)
+                                            };
+                                            let mut q = q + 1;
+                                            let title_after = loop {
+                                                if q >= n {
+                                                    break None;
+                                                } else if ie_byte(env, q) == b'\\' && q + 1 < n {
+                                                    q += 2;
+                                                } else if ie_byte(env, q) == closer {
+                                                    break Some(q + 1);
+                                                } else {
+                                                    q += 1;
+                                                }
+                                            };
+                                            match title_after {
+                                                Some(title_after) => skip_ws(title_after) >= n,
+                                                None => false,
+                                            }
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                }
+                            }
+                        };
+                        if at_line_start && valid_def {
+                            Some(("\u{0}def".to_string(), after))
+                        } else if trim(&label) == "" {
+                            None
+                        } else {
+                            Some((String::new(), after))
+                        }
+                    } else if trim(&label) == "" {
+                        None
+                    } else {
+                        Some((String::new(), after))
+                    };
+                    match full {
+                        Some((lab2, after2))
+                            if env.ie_alt_link
+                                && !img
+                                && lab2 == ""
+                                && after2 == after
+                                && !footnote_shortcut(env, i) =>
+                        {
+                            i = plain_run(env, i, &mut acc);
+                        }
+                        Some((lab2, after2)) => {
+                            let raw = ie_sub(env, i, after2 - i);
+                            /* a reference whose definition destination is
+                               an existing file opens the preview on click,
+                               through the same resolver (existence,
+                               sensitive-file refusal on open) as an inline
+                               link target; an undefined reference, a
+                               footnote and the definition line itself
+                               never link, and the shown text is unchanged */
+                            let file_target = if lab2 == "\u{0}def" {
+                                None
+                            } else {
+                                let ref_label = if lab2 == "" { &label } else { &lab2 };
+                                match list_assoc_opt(
+                                    normalize_ref_label(ref_label),
+                                    env.ie_refs.to_vec(),
+                                ) {
+                                    Some(dest) => file_resolve(env, &dest),
+                                    None => None,
+                                }
+                            };
+                            acc.push(InlineNode::INAtom(
+                                raw.clone(),
+                                AtomRender::ARRef { label, lab2, img, raw, file_target },
+                            ));
+                            i = after2;
+                        }
+                        None => i = plain_run(env, i, &mut acc),
+                    }
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if
+            /* GFM bare autolink at a word boundary */
+            c.is_ascii_alphanumeric()
+                && (i == 0 || string_contains(" \t\n\u{1}(*_~", ie_byte(env, i - 1)))
+                && bare_autolink(env, i).is_some()
+        {
+            match bare_autolink(env, i) {
+                Some(j) => {
+                    let raw = ie_sub(env, i, j - i);
+                    acc.push(InlineNode::INAtom(
+                        raw.clone(),
+                        AtomRender::ARBare { raw },
+                    ));
+                    i = j;
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if c == b'!' && i + 1 < n && ie_byte(env, i + 1) == b'['
+            && parse_link(env, i + 1).is_some()
+        {
+            match parse_link(env, i + 1) {
+                Some((label, url, after, raw_inside)) => {
+                    let raw = ie_sub(env, i, after - i);
+                    let file_target = file_resolve(env, &url);
+                    acc.push(InlineNode::INAtom(
+                        raw,
+                        AtomRender::ARImage { label, url, raw_inside, file_target },
+                    ));
+                    i = after;
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if ((!env.ie_in_link) || env.ie_alt_link)
+            && c == b'['
+            && parse_link(env, i).is_some()
+            && match parse_link(env, i) {
+                Some((label, _, _, _)) => {
+                    !label_contains_link(env, i + 1, i + 1 + label.len() as i64)
+                }
+                None => false,
+            }
+        {
+            match parse_link(env, i) {
+                Some((label, url, after, raw_inside)) => {
+                    let raw = ie_sub(env, i, after - i);
+                    /* a markdown link whose target is an existing file
+                       opens the preview on click (label and shown url) */
+                    let file_target = file_resolve(env, &url);
+                    acc.push(InlineNode::INAtom(
+                        raw,
+                        AtomRender::ARLink { label, url, raw_inside, file_target },
+                    ));
+                    i = after;
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if c == b'<' {
+            /* uri/email autolink (CommonMark), else raw HTML token
+               verbatim (no markdown parsing inside), else plain */
+            match autolink_end_at(env, i) {
+                Some(after) => {
+                    let url = ie_sub(env, i + 1, after - i - 2);
+                    let raw = ie_sub(env, i, after - i);
+                    let shown = match env.ie_mode {
+                        MarkdownMode::Rendered => url,
+                        MarkdownMode::Source => raw.clone(),
+                    };
+                    acc.push(InlineNode::INAtom(raw, AtomRender::ARAngle { shown }));
+                    i = after;
+                }
+                None => match html_end_at(env, i) {
+                    Some(after) => {
+                        acc.push(plain_atom(ie_sub(env, i, after - i)));
+                        i = after;
+                    }
+                    None => i = plain_run(env, i, &mut acc),
+                },
+            }
+        } else if c == b'~'
+            && i + 1 < n
+            && ie_byte(env, i + 1) == b'~'
+            && i + 2 < n
+            && !(ie_is_space(ie_byte(env, i + 2)) || ie_byte(env, i + 2) == b'\n')
+            && find_strike_close(env, "~~", i + 2).is_some()
+        {
+            match find_strike_close(env, "~~", i + 2) {
+                Some(j) => {
+                    let inner = ie_sub(env, i + 2, j - i - 2);
+                    let raw = ie_sub(env, i, j + 2 - i);
+                    acc.push(InlineNode::INAtom(
+                        raw.clone(),
+                        AtomRender::ARStrike { inner, raw, delim: "~~".to_string() },
+                    ));
+                    i = j + 2;
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if c == b'~'
+            && i + 1 < n
+            && ie_byte(env, i + 1) != b'~'
+            && !(ie_is_space(ie_byte(env, i + 1)) || ie_byte(env, i + 1) == b'\n')
+            && find_strike_close(env, "~", i + 1).is_some()
+        {
+            match find_strike_close(env, "~", i + 1) {
+                Some(j) => {
+                    let inner = ie_sub(env, i + 1, j - i - 1);
+                    let raw = ie_sub(env, i, j + 1 - i);
+                    acc.push(InlineNode::INAtom(
+                        raw.clone(),
+                        AtomRender::ARStrike { inner, raw, delim: "~".to_string() },
+                    ));
+                    i = j + 1;
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if c == b'*' || c == b'_' {
+            let mut after = i;
+            while after < n && ie_byte(env, after) == c {
+                after += 1;
+            }
+            let len = after - i;
+            acc.push(InlineNode::INDelim(
+                c,
+                len,
+                can_open(env, c, i, len),
+                can_close(env, c, i, len),
+            ));
+            i = after;
+        } else if
+            /* session-link.ts inline hook: a complete ses_ mention
+               in prose/heading text (link spans and table cells
+               never reach here: labels render with [in_link], table
+               cells get no resolver). An unlabelled mention stays
+               one plain atom, byte-identical to the plain run it
+               replaces. */
+            env.ie_session_label.is_some()
+                && !env.ie_in_link
+                && (c == b's' || c == b'@')
+                && crate::session_mention::mention_at(env.ie_text, i).is_some()
+        {
+            match crate::session_mention::mention_at(env.ie_text, i) {
+                Some(mention) => {
+                    let end_ = mention.end_;
+                    acc.push(InlineNode::INAtom(
+                        mention.text.clone(),
+                        AtomRender::ARMention { text: mention.text, id: mention.id },
+                    ));
+                    i = end_;
+                }
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else if
+            /* bare file path in prose: paints only when the file
+               exists (resolver), so path-shaped prose stays plain */
+            env.ie_file_link.is_some()
+                && !env.ie_in_link
+                && crate::file_preview::boundary_before(env.ie_text, i)
+                && (match crate::file_preview::candidate_at(env.ie_text, i) {
+                    Some((_, cand)) => file_resolve(env, &cand).is_some(),
+                    None => false,
+                })
+        {
+            match crate::file_preview::candidate_at(env.ie_text, i) {
+                Some((stop, cand)) => match file_resolve(env, &cand) {
+                    Some(target) => {
+                        acc.push(InlineNode::INAtom(
+                            cand.clone(),
+                            AtomRender::ARFile { cand, target },
+                        ));
+                        i = stop;
+                    }
+                    None => i = plain_run(env, i, &mut acc),
+                },
+                None => i = plain_run(env, i, &mut acc),
+            }
+        } else {
+            i = plain_run(env, i, &mut acc);
+        }
+    }
+    let _ = md;
+    acc
 }
 
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}
+/* --- CommonMark emphasis: delimiter-stack matching --- */
+pub fn inline_raw_of(node: &InlineNode) -> String {
+    match node {
+        InlineNode::INAtom(raw, _) => raw.clone(),
+        InlineNode::INEm(raw, _) => raw.clone(),
+        InlineNode::INStrong(raw, _) => raw.clone(),
+        InlineNode::INDelim(c, remaining, _, _) => string_make(*remaining, *c),
+    }
 }
+
+pub fn inline_render_atom(env: &InlineEnv, ctx: InlineCtx, render: &AtomRender) -> String {
+    let md = &env.ie_theme.markdown;
+    let (_, bold, italic, underline, strike) = ctx;
+    match render {
+        AtomRender::ARPlain { shown } => span_ctx(env, ctx, shown),
+        AtomRender::AREntity { shown } => span_ctx(
+            env,
+            (env.ie_theme.syntax.string_.clone(), bold, italic, underline, strike),
+            shown,
+        ),
+        AtomRender::ARBare { raw } => {
+            span_ctx(env, (md.link.clone(), bold, italic, true, strike), raw)
+        }
+        AtomRender::ARAngle { shown } => {
+            span_ctx(env, (md.link.clone(), bold, italic, true, strike), shown)
+        }
+        AtomRender::ARCode { shown, inner, raw, mention, file } => match (mention, file) {
+            (None, Some(target)) => match env.ie_mode {
+                MarkdownMode::Rendered => file_link_ctx(env, ctx, target, inner),
+                MarkdownMode::Source => format!(
+                    "{}{}{}",
+                    span_ctx(env, (md.code.clone(), bold, italic, underline, strike), "`"),
+                    file_link_ctx(env, ctx, target, inner),
+                    span_ctx(env, (md.code.clone(), bold, italic, underline, strike), "`")
+                ),
+            },
+            (None, None) => {
+                span_ctx(env, (md.code.clone(), bold, italic, underline, strike), shown)
+            }
+            (Some((_id, label)), _) => {
+                let label_clone = label.clone();
+                let label_of = move |_s: &str| Some(label_clone.clone());
+                crate::session_mention::link_segments(
+                    env.ie_mode == MarkdownMode::Rendered,
+                    false,
+                    false,
+                    true,
+                    &label_of,
+                    raw,
+                )
+                .iter()
+                .map(|segment| match segment {
+                    crate::session_mention::Segment::Plain(s) => {
+                        span_ctx(env, (md.code.clone(), bold, italic, underline, strike), s)
+                    }
+                    crate::session_mention::Segment::Link { text, target } => span_ctx(
+                        env,
+                        (md.link.clone(), bold, italic, true, strike),
+                        &session_link_shown(env, target, text),
+                    ),
+                })
+                .collect::<Vec<String>>()
+                .join("")
+            }
+        },
+        AtomRender::ARRef { label, lab2, img, raw, file_target } => {
+            let link_ctx = (md.link_text.clone(), bold, italic, true, strike);
+            let shown = match env.ie_mode {
+                MarkdownMode::Rendered => {
+                    if lab2 == "\u{0}def" {
+                        span_ctx(env, link_ctx, &format!("[{}]", label))
+                    } else if *img {
+                        /* a full-reference image conceals its
+                           label like the link form and the
+                           collapsed/shortcut image forms:
+                           "![alt][foo]" shows just the alt,
+                           not "alt[foo]" (the whitespace-label
+                           fallback above ends the token before
+                           the second bracket, so "![a][ ]"
+                           still shows "a[ ]") */
+                        span_ctx(env, link_ctx, &alt_render(env, label, ctx))
+                    } else {
+                        span_ctx(env, link_ctx, &label_render(env, label, ctx))
+                    }
+                }
+                MarkdownMode::Source => span_ctx(env, link_ctx, raw),
+            };
+            match file_target {
+                Some(target) => file_link_shown(env, target, &shown),
+                None => shown,
+            }
+        }
+        AtomRender::ARImage { label, url: _, raw_inside, file_target } => {
+            let shown = match env.ie_mode {
+                MarkdownMode::Rendered => span_ctx(
+                    env,
+                    (md.link_text.clone(), bold, italic, true, strike),
+                    &alt_render(env, label, ctx),
+                ),
+                MarkdownMode::Source => format!(
+                    "{}{}",
+                    span_ctx(
+                        env,
+                        (md.link_text.clone(), bold, italic, true, strike),
+                        &format!("![{}]", label),
+                    ),
+                    span_ctx(
+                        env,
+                        (md.link.clone(), bold, italic, true, strike),
+                        &format!("({})", raw_inside),
+                    )
+                ),
+            };
+            match file_target {
+                Some(target) => file_link_shown(env, target, &shown),
+                None => shown,
+            }
+        }
+        AtomRender::ARLink { label, url, raw_inside, file_target } => {
+            let shown = match env.ie_mode {
+                MarkdownMode::Rendered => format!(
+                    "{}{}{}{}",
+                    span_ctx(
+                        env,
+                        (md.link_text.clone(), bold, italic, true, strike),
+                        &label_render(env, label, ctx.clone()),
+                    ),
+                    span_ctx(env, ctx.clone(), " ("),
+                    span_ctx(env, (md.link.clone(), bold, italic, true, strike), url),
+                    span_ctx(env, ctx, ")")
+                ),
+                MarkdownMode::Source => format!(
+                    "{}{}",
+                    span_ctx(
+                        env,
+                        (md.link_text.clone(), bold, italic, true, strike),
+                        &format!("[{}]", label),
+                    ),
+                    span_ctx(
+                        env,
+                        (md.link.clone(), bold, italic, true, strike),
+                        &format!("({})", raw_inside),
+                    )
+                ),
+            };
+            match file_target {
+                Some(target) => file_link_shown(env, target, &shown),
+                None => shown,
+            }
+        }
+        AtomRender::ARStrike { inner, raw, delim } => {
+            let strike_ctx = (env.ie_theme.text_muted.clone(), bold, italic, underline, true);
+            let rendered_inner = |env: &InlineEnv| -> String {
+                inline_markdown(
+                    bold,
+                    underline,
+                    italic,
+                    true,
+                    env.ie_refs,
+                    env.ie_in_link,
+                    env.ie_alt_link,
+                    env.ie_session_label,
+                    env.ie_session_link_targets,
+                    env.ie_file_link,
+                    env.ie_file_link_targets,
+                    env.ie_color,
+                    env.ie_theme,
+                    env.ie_mode,
+                    env.ie_theme.text_muted.clone(),
+                    inner,
+                )
+            };
+            match env.ie_mode {
+                MarkdownMode::Rendered => rendered_inner(env),
+                MarkdownMode::Source if has_labelled_mention(env, inner) => {
+                    /* source mode keeps the markers but the mention
+                       inside still paints as a link */
+                    format!(
+                        "{}{}{}",
+                        span_ctx(env, strike_ctx.clone(), delim),
+                        rendered_inner(env),
+                        span_ctx(env, strike_ctx, delim)
+                    )
+                }
+                MarkdownMode::Source => span_ctx(env, strike_ctx, raw),
+            }
+        }
+        AtomRender::ARMention { text, id } => match session_label_of(env, id) {
+            None => span_ctx(env, ctx, text),
+            Some(label) => session_link_ctx(
+                env,
+                ctx,
+                id,
+                &if env.ie_mode == MarkdownMode::Rendered {
+                    format!("@{}", label)
+                } else {
+                    text.clone()
+                },
+            ),
+        },
+        AtomRender::ARFile { cand, target } => file_link_ctx(env, ctx, target, cand),
+    }
 }
+
+pub fn inline_render_node(env: &InlineEnv, ctx: InlineCtx, node: &InlineNode) -> String {
+    let md = &env.ie_theme.markdown;
+    let (_, bold, italic, underline, strike) = ctx;
+    match node {
+        InlineNode::INAtom(_, render) => inline_render_atom(env, ctx, render),
+        InlineNode::INDelim(c, remaining, _, _) => {
+            span_ctx(env, ctx, &string_make(*remaining, *c))
+        }
+        InlineNode::INEm(raw, children) => {
+            let em_ctx = (md.emphasis.clone(), bold, true, underline, strike);
+            match env.ie_mode {
+                MarkdownMode::Rendered => inline_render_nodes(env, em_ctx, children),
+                MarkdownMode::Source if has_labelled_mention(env, raw) => {
+                    /* markers stay, the mention inside paints as a link */
+                    let marker = string_make(1, raw.as_bytes()[0]);
+                    format!(
+                        "{}{}{}",
+                        span_ctx(env, em_ctx.clone(), &marker),
+                        inline_render_nodes(env, em_ctx.clone(), children),
+                        span_ctx(env, em_ctx, &marker)
+                    )
+                }
+                MarkdownMode::Source => span_ctx(env, em_ctx, raw),
+            }
+        }
+        InlineNode::INStrong(raw, children) => {
+            let strong_ctx = (md.strong.clone(), true, italic, underline, strike);
+            match env.ie_mode {
+                MarkdownMode::Rendered => inline_render_nodes(env, strong_ctx, children),
+                MarkdownMode::Source if has_labelled_mention(env, raw) => {
+                    let marker = string_make(2, raw.as_bytes()[0]);
+                    format!(
+                        "{}{}{}",
+                        span_ctx(env, strong_ctx.clone(), &marker),
+                        inline_render_nodes(env, strong_ctx.clone(), children),
+                        span_ctx(env, strong_ctx, &marker)
+                    )
+                }
+                MarkdownMode::Source => span_ctx(env, strong_ctx, raw),
+            }
+        }
+    }
 }
+
+pub fn inline_render_nodes(env: &InlineEnv, ctx: InlineCtx, nodes: &Vec<InlineNode>) -> String {
+    nodes
+        .iter()
+        .map(|node| inline_render_node(env, ctx.clone(), node))
+        .collect::<Vec<String>>()
+        .join("")
 }
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
+
+pub fn inline_markdown(bold_base: bool, underline_base: bool, italic_base: bool, strike_base: bool, refs: &[(String, String)], in_link: bool, alt_link: bool, session_label: Option<&dyn Fn(&str) -> Option<String>>, session_link_targets: bool, file_link: Option<&dyn Fn(&str) -> Option<String>>, file_link_targets: bool, color: bool, theme: &crate::tui_theme::Tui_theme, mode: MarkdownMode, base_fg: crate::tui_theme::Color, text: &str) -> String {
+    let env = InlineEnv {
+        ie_color: color,
+        ie_theme: theme,
+        ie_mode: mode,
+        ie_refs: refs,
+        ie_in_link: in_link,
+        ie_alt_link: alt_link,
+        ie_session_label: session_label,
+        ie_session_link_targets: session_link_targets,
+        ie_file_link: file_link,
+        ie_file_link_targets: file_link_targets,
+        ie_text: text,
+    };
+    inline_render_nodes(
+        &env,
+        (base_fg, bold_base, italic_base, underline_base, strike_base),
+        &process_emphasis(tokenize(&env)),
+    )
 }

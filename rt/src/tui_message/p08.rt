@@ -1,159 +1,440 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-/* RT-TODO: continuation of markdown_lines, reconnect in compile loop */
-pub fn markdown_lines_cont1() {
-                   scan
-                     (if fence_close f line { None } else { fence }
-                     html false rest
-               None => (
-                   match html { /* RT-TODO: match arms/close */
-                   Some (terminator, html_in_container) =>                        let line =
-                         if html_in_container { stripped } else { raw;
-                       if
-                         (terminator = "" && trim line = "")
-                         || html_block_ends terminator line
-                       { scan None None (trim line = "") rest }
-                       else { scan None html false rest
-                   None =>                        if trim stripped = "" {
-                         scan None None true rest
-                       } else { if fence_open stripped != None {
-                         scan
-                           (option_map
-                              (|f| (f, in_container))
-                              (fence_open stripped))
-                           None false rest
-                       } else { if
-                         html_block_start stripped != None
-                         || html_block_type7 stripped
-                       {
-                         let html =
-                           match html_block_start stripped { /* RT-TODO: match arms/close */
-                           Some(terminator) =>                                if html_block_ends terminator stripped { None
-                               } else { Some (terminator, in_container }
-                           None => Some ("", in_container);
-                         scan None html false rest
-                       } else { if prev_blank && leading_spaces stripped >= 4 {
-                         /* indented code block; [prev_blank]
-                            stays set so consecutive indented
-                            lines stay code */
-                         scan None None true rest
-                       } else { if ref_def_state stripped = `Footnote {
-                         /* footnote body: indented lines (and
-                            blank lines an indented line follows)
-                            are verbatim, not definitions */
-                         let indented (_, s) =
-                           trim s != "" && leading_spaces s >= 4;
-                         let /* RT-TODO: local rec fn */ consume = match _arg { /* RT-TODO: function arms/close */
-                           pair  /* RT-TODO: cons */ +  tl if indented pair =>                                consume tl
-                           ((_, s)  /* RT-TODO: cons */ +  tl) as remaining
-                             if trim s = "" =>                                let /* RT-TODO: local rec fn */ peek = match _arg { /* RT-TODO: function arms/close */,
-                                 Vec::new() => false,
-                                 pair  /* RT-TODO: cons */ +  _ if indented pair => true,
-                                 (_, s)  /* RT-TODO: cons */ +  rest if trim s = "" =>                                      peek rest,
-                                 _ => false;
-                               if peek tl { consume tl
-                               } else { remaining
-                           remaining => remaining;
-                         scan None None false (consume rest)
-                       } else {
-                         let stripped_rest =
-                           lazy_val(/* RT-TODO: lazy */map_tail snd rest);
-                         if
-                           contains stripped "|"
-                           && is_table_start stripped
-                                (lazy_force stripped_rest)
-                         {
-                           /* table rows are cells, never
-                              definitions */
-                           let /* RT-TODO: local rec fn */ consume_rows = match _arg { /* RT-TODO: function arms/close */
-                             (row_raw, row)  /* RT-TODO: cons */ +  tl
-                               when trim row != ""
-                                    && fence_open row = None
-                                    && heading_level row = None
-                                    && !(is_hr row)
-                                    && list_item row = None
-                                    && html_block_start row = None
-                                    && (!in_container
-                                       || row_raw != row) =>                                  consume_rows tl,
-                             remaining => remaining;
-                           scan None None false
-                             (consume_rows (drop 1 rest))
-                         } else {
-                           match
-                             if
-                               let indent = leading_spaces stripped;
-                               indent <= 3
-                               && indent < string_length stripped
-                               && stripped[indent] = '['
-                             {
-                               parse_def stripped
-                                 (lazy_force stripped_rest)
-                             } else { None
-                           with
-                           Some (label, dest, consumed) =>                                add label dest,
-                               scan None None false
-                                 (drop (consumed - 1) rest)
-                           None => scan None None false rest)),
-        scan None None true pairs,
-        list_rev collected,
-  /* cache fingerprint for the definition set: a definition
-     arriving/changing, or its file appearing/disappearing,
-     re-renders exactly the units holding a '[' */
-  let refs_key =
-    match file_link { /* RT-TODO: match arms/close */
-    None => "",
-    Some(resolve) =>         if refs = Vec::new() { ""
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+
+/* Link reference definitions for this document: normalized
+   label -> destination, first definition wins (CommonMark).
+   Collected once over the whole text -- a usage may precede
+   its definition, and a usage inside a quote, list, heading
+   or table cell resolves against a definition anywhere in
+   the document -- skipping fenced code, HTML blocks,
+   indented code, table rows and footnote bodies, where a
+   definition-looking line is not a definition.  Container
+   markers are stripped first, so a definition inside a quote
+   or list item counts.  Recursive container renders receive
+   the collected set unchanged instead of rescanning their
+   chunk. */
+pub fn quote_strip_local(line: &str) -> Option<String> {
+    let indent = leading_spaces(line);
+    if indent > 3 || indent >= line.len() as i64 || line.as_bytes()[indent as usize] != b'>' {
+        None
+    } else {
+        let rest = string_sub(line, indent + 1, line.len() as i64 - indent - 1);
+        Some(
+            if !rest.is_empty() && (rest.as_bytes()[0] == b' ' || rest.as_bytes()[0] == b'\t') {
+                string_sub(&rest, 1, rest.len() as i64 - 1)
+            } else {
+                rest
+            },
+        )
+    }
+}
+
+pub fn strip_containers(line: &str) -> String {
+    let mut l = line.to_string();
+    loop {
+        match quote_strip_local(&l) {
+            Some(inner) => l = inner,
+            None => match list_item_full(&l) {
+                Some((_, _, _, _, inner)) => l = inner,
+                None => return l,
+            },
+        }
+    }
+}
+
+/* label of a definition line, index just past ':' */
+pub fn def_label(line: &str) -> Option<(String, i64)> {
+    let indent = leading_spaces(line);
+    let len = line.len() as i64;
+    if indent > 3 || indent >= len || line.as_bytes()[indent as usize] != b'[' {
+        return None;
+    }
+    match ref_label_end(line, indent + 1) {
+        Some(close) if close + 1 < len && line.as_bytes()[(close + 1) as usize] == b':' => {
+            Some((string_sub(line, indent + 1, close - indent - 1), close + 2))
+        }
+        _ => None,
+    }
+}
+
+/* destination at [pos] in [s], angle brackets stripped
+   and escapes/entities decoded like an inline target */
+pub fn dest_at(s: &str, pos: i64) -> Option<String> {
+    match ref_dest_end(s, pos) {
+        None => None,
+        Some(after) => {
+            let raw = string_sub(s, pos, after - pos);
+            let raw = if raw.len() >= 2 && raw.as_bytes()[0] == b'<' {
+                string_sub(&raw, 1, raw.len() as i64 - 2)
+            } else {
+                raw
+            };
+            Some(decode_link_dest(&raw))
+        }
+    }
+}
+
+/* a definition whose label or title spans lines: parse
+   label and destination out of the joined chunk
+   [ref_def_span] already validated */
+pub fn parse_span(lines: &Vec<String>, count: i64) -> Option<(String, String)> {
+    let s = lines[..count as usize].join("\n");
+    let len = s.len() as i64;
+    let indent = leading_spaces(&s);
+    match ref_label_end(&s, indent + 1) {
+        Some(close) if close + 1 < len && s.as_bytes()[(close + 1) as usize] == b':' => {
+            let label = string_sub(&s, indent + 1, close - indent - 1);
+            let pos = ref_skip_ws(&s, close + 2);
+            let pos = if pos < len && s.as_bytes()[pos as usize] == b'\n' {
+                ref_skip_ws(&s, pos + 1)
+            } else {
+                pos
+            };
+            /* bare destination may end at the line ending,
+               which [ref_dest_end] rejects */
+            let dest_end = if pos >= len {
+                None
+            } else if s.as_bytes()[pos as usize] == b'<' {
+                ref_dest_end(&s, pos)
+            } else {
+                let mut q = pos;
+                let mut depth: i64 = 0;
+                loop {
+                    if q >= len
+                        || s.as_bytes()[q as usize] == b' '
+                        || s.as_bytes()[q as usize] == b'\t'
+                        || s.as_bytes()[q as usize] == b'\n'
+                    {
+                        break if q > pos && depth == 0 { Some(q) } else { None };
+                    } else if s.as_bytes()[q as usize] == b'\\' && q + 1 < len {
+                        q += 2;
+                    } else if s.as_bytes()[q as usize] == b'(' {
+                        q += 1;
+                        depth += 1;
+                    } else if s.as_bytes()[q as usize] == b')' {
+                        if depth == 0 {
+                            break None;
+                        }
+                        q += 1;
+                        depth -= 1;
+                    } else if s.as_bytes()[q as usize] < 0x20
+                        || s.as_bytes()[q as usize] == b'<'
+                        || s.as_bytes()[q as usize] == b'>'
+                    {
+                        break None;
+                    } else {
+                        q += 1;
+                    }
+                }
+            };
+            dest_end.map(|after| {
+                let raw = string_sub(&s, pos, after - pos);
+                let raw = if raw.len() >= 2 && raw.as_bytes()[0] == b'<' {
+                    string_sub(&raw, 1, raw.len() as i64 - 2)
+                } else {
+                    raw
+                };
+                (label, decode_link_dest(&raw))
+            })
+        }
+        _ => None,
+    }
+}
+
+/* (label, destination, lines consumed) for a
+   well-formed definition at [line]; [rest] is the
+   following container-stripped lines */
+pub fn parse_def(line: &str, rest: &Vec<String>) -> Option<(String, String, i64)> {
+    let mut all = vec![line.to_string()];
+    all.extend(rest.clone());
+    match ref_def_span(&all) {
+        Some(count) => parse_span(&all, count).map(|(label, dest)| (label, dest, count)),
+        None => match (ref_def_state(line), def_label(line)) {
+            (1, Some((label, after_colon))) | (2, Some((label, after_colon))) => {
+                let state = ref_def_state(line);
+                let pos = ref_skip_ws(line, after_colon);
+                dest_at(line, pos).map(|dest| {
+                    let consumed = match rest.first() {
+                        Some(next) if state == 2 && ref_def_continuation(2, next) => 2,
+                        _ => 1,
+                    };
+                    (label, dest, consumed)
+                })
+            }
+            (3, Some((label, _))) => match rest.first() {
+                Some(next) if ref_def_continuation(3, next) => {
+                    let pos = ref_skip_ws(next, 0);
+                    dest_at(next, pos).map(|dest| {
+                        let consumed = match rest.get(1) {
+                            Some(title)
+                                if ref_dest_title(next, pos) == 2
+                                    && ref_def_continuation(2, title) =>
+                            {
+                                3
+                            }
+                            _ => 2,
+                        };
+                        (label, dest, consumed)
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        },
+    }
+}
+
+pub fn collect_refs(lines: &Vec<String>) -> Vec<(String, String)> {
+    let mut collected: Vec<(String, String)> = Vec::new();
+    /* (raw, container-stripped) per line, computed once;
+       fence/HTML state opened at the top level reads raw
+       lines, state opened inside a container reads
+       stripped lines, mirroring the recursive render */
+    let pairs: Vec<(String, String)> = lines
+        .iter()
+        .map(|line| (line.clone(), strip_containers(line)))
+        .collect();
+    let mut fence: Option<((u8, i64, Option<String>, i64), bool)> = None;
+    let mut html: Option<(String, bool)> = None;
+    let mut prev_blank = true;
+    let mut idx: usize = 0;
+    while idx < pairs.len() {
+        let (raw, stripped) = pairs[idx].clone();
+        let rest = &pairs[idx + 1..];
+        let in_container = stripped != raw;
+        if let Some((f, fence_in_container)) = &fence {
+            let line = if *fence_in_container { &stripped } else { &raw };
+            if fence_close(f, line) {
+                fence = None;
+            }
+            prev_blank = false;
+            idx += 1;
+            continue;
+        }
+        if let Some((terminator, html_in_container)) = &html {
+            let line = if *html_in_container { &stripped } else { &raw };
+            if (terminator.is_empty() && trim(line) == "")
+                || html_block_ends(terminator, line)
+            {
+                prev_blank = trim(line) == "";
+                html = None;
+            } else {
+                prev_blank = false;
+            }
+            idx += 1;
+            continue;
+        }
+        if trim(&stripped) == "" {
+            prev_blank = true;
+            idx += 1;
+        } else if fence_open(&stripped).is_some() {
+            fence = fence_open(&stripped).map(|f| (f, in_container));
+            prev_blank = false;
+            idx += 1;
+        } else if html_block_start(&stripped).is_some() || html_block_type7(&stripped) {
+            html = match html_block_start(&stripped) {
+                Some(terminator) => {
+                    if html_block_ends(&terminator, &stripped) {
+                        None
+                    } else {
+                        Some((terminator, in_container))
+                    }
+                }
+                None => Some((String::new(), in_container)),
+            };
+            prev_blank = false;
+            idx += 1;
+        } else if prev_blank && leading_spaces(&stripped) >= 4 {
+            /* indented code block; [prev_blank]
+               stays set so consecutive indented
+               lines stay code */
+            prev_blank = true;
+            idx += 1;
+        } else if ref_def_state(&stripped) == 4 {
+            /* footnote body: indented lines (and
+               blank lines an indented line follows)
+               are verbatim, not definitions */
+            let indented = |s: &str| trim(s) != "" && leading_spaces(s) >= 4;
+            let mut j = idx + 1;
+            loop {
+                if j < pairs.len() && indented(&pairs[j].1) {
+                    j += 1;
+                } else if j < pairs.len() && trim(&pairs[j].1) == "" {
+                    let mut peek = j + 1;
+                    let mut found = false;
+                    while peek < pairs.len() {
+                        if indented(&pairs[peek].1) {
+                            found = true;
+                            break;
+                        } else if trim(&pairs[peek].1) == "" {
+                            peek += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if found {
+                        j += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+            prev_blank = false;
+            idx = j;
         } else {
-          "|refs:"
-          + string_concat "\000"
-              (map_tail
-                 (|(label, dest)|                    label + "=" + dest + "="
-                   + option_value (resolve dest) "-")
-                 refs),
-  let refs_key_for = |s| if contains s "[" { refs_key } else { "",
-  /* a trailing backslash run is a hard break only when odd:
-     the last backslash is unescaped, the pairs before it stay
-     literal; an even run is escaped backslashes and soft-wraps */
-  let trailing_backslash_odd = |line|
-    let len = string_length line,
-    let /* RT-TODO: local rec fn */ count i acc =
-      if i >= 0 && line[i] == '\\' { count (i - 1) (acc + 1) } else { acc,
-    count (len - 1) 0 % 2 = 1,
-  let hard_break = |line|
-    let len = string_length line,
-    (len >= 2 && line[len - 1] = ' ' && line[len - 2] = ' ')
-    || trailing_backslash_odd line,
-  /* Is [pos] in [text] inside a code span?  A backslash at
-     the end of a line inside a code span is code content,
-     not a hard-break marker ("`foo\\\nbar`" shows
-     "foo\ bar"), so paragraph/list joining must not strip
-     it.  An unmatched backtick run opens nothing, and an
-     escaped backtick outside a span is literal. */
-  let in_code_span_at = |text, pos|
-    let n = string_length text,
-    let is_punct = |c|
-      string_contains "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~" c,
-    let tick_run = |i|
-      let /* RT-TODO: local rec fn */ go j =
-        if j < n && text[j] == '`' { go (j + 1) } else { j,
-      go i - i,
-    let /* RT-TODO: local rec fn */ go i =
-      if i >= n || i > pos { false
-      } else { if text[i] = '\\' && i + 1 < n && is_punct text[i + 1] { go (i + 2)
-      } else { if text[i] = '`' {
-        let count = tick_run i,
-        let /* RT-TODO: local rec fn */ find_close j =
-          if j >= n { None
-          } else { if text[j] = '`' {
-            let run = tick_run j,
-            if run == count { Some (j + run) } else { find_close (j + run }
-          else { find_close (j + 1),
-        (match find_close (i + count) { /* RT-TODO: match arms/close */
-         Some(after) =>              if pos > i && pos < after { true } else { go after,
-         None => go (i + count))
-      } else { go (i + 1),
-    go 0,
-  let render_paragraph = |para_at_eof, lines|
+            let stripped_rest: Vec<String> =
+                rest.iter().map(|(_, s)| s.clone()).collect();
+            if contains(&stripped, "|") && is_table_start(&stripped, &stripped_rest) {
+                /* table rows are cells, never
+                   definitions */
+                let mut j = idx + 2;
+                while j < pairs.len() {
+                    let (row_raw, row) = &pairs[j];
+                    if trim(row) != ""
+                        && fence_open(row).is_none()
+                        && heading_level(row).is_none()
+                        && !is_hr(row)
+                        && list_item(row).is_none()
+                        && html_block_start(row).is_none()
+                        && (!in_container || row_raw != row)
+                    {
+                        j += 1;
+                    } else {
+                        break;
+                    }
+                }
+                prev_blank = false;
+                idx = j;
+            } else {
+                let parsed = {
+                    let indent = leading_spaces(&stripped);
+                    if indent <= 3
+                        && indent < stripped.len() as i64
+                        && stripped.as_bytes()[indent as usize] == b'['
+                    {
+                        parse_def(&stripped, &stripped_rest)
+                    } else {
+                        None
+                    }
+                };
+                match parsed {
+                    Some((label, dest, consumed)) => {
+                        let key = normalize_ref_label(&label);
+                        if key != ""
+                            && !collected.iter().any(|(k, _)| *k == key)
+                        {
+                            collected.push((key, dest));
+                        }
+                        prev_blank = false;
+                        idx += consumed as usize;
+                    }
+                    None => {
+                        prev_blank = false;
+                        idx += 1;
+                    }
+                }
+            }
+        }
+    }
+    collected
+}
+
+/* a trailing backslash run is a hard break only when odd:
+   the last backslash is unescaped, the pairs before it stay
+   literal; an even run is escaped backslashes and soft-wraps */
+pub fn trailing_backslash_odd(line: &str) -> bool {
+    let mut count: i64 = 0;
+    let mut i = line.len() as i64 - 1;
+    while i >= 0 && line.as_bytes()[i as usize] == b'\\' {
+        count += 1;
+        i -= 1;
+    }
+    count % 2 == 1
+}
+
+pub fn hard_break(line: &str) -> bool {
+    let len = line.len();
+    (len >= 2
+        && line.as_bytes()[len - 1] == b' '
+        && line.as_bytes()[len - 2] == b' ')
+        || trailing_backslash_odd(line)
+}
+
+/* Is [pos] in [text] inside a code span?  A backslash at
+   the end of a line inside a code span is code content,
+   not a hard-break marker ("`foo\\\nbar`" shows
+   "foo\ bar"), so paragraph/list joining must not strip
+   it.  An unmatched backtick run opens nothing, and an
+   escaped backtick outside a span is literal. */
+pub fn in_code_span_at(text: &str, pos: i64) -> bool {
+    let n = text.len() as i64;
+    let tick_run = |i: i64| -> i64 {
+        let mut j = i;
+        while j < n && text.as_bytes()[j as usize] == b'`' {
+            j += 1;
+        }
+        j - i
+    };
+    let mut i: i64 = 0;
+    loop {
+        if i >= n || i > pos {
+            return false;
+        } else if text.as_bytes()[i as usize] == b'\\'
+            && i + 1 < n
+            && ie_is_punct(text.as_bytes()[(i + 1) as usize])
+        {
+            i += 2;
+        } else if text.as_bytes()[i as usize] == b'`' {
+            let count = tick_run(i);
+            let mut j = i + count;
+            let close = loop {
+                if j >= n {
+                    break None;
+                } else if text.as_bytes()[j as usize] == b'`' {
+                    let run = tick_run(j);
+                    if run == count {
+                        break Some(j + run);
+                    }
+                    j += run;
+                } else {
+                    j += 1;
+                }
+            };
+            match close {
+                Some(after) => {
+                    if pos > i && pos < after {
+                        return true;
+                    }
+                    i = after;
+                }
+                None => i += count,
+            }
+        } else {
+            i += 1;
+        }
+    }
+}
+
+pub fn render_paragraph(
+    env: &MdEnv,
+    para_at_eof: bool,
+    lines: &Vec<String>,
+) -> (Vec<String>, String) {
     /* Join the paragraph into one inline text: soft breaks
        become spaces, hard breaks the '\n' sentinel.  The
        whole paragraph goes through inline_markdown once, so
@@ -170,303 +451,273 @@ pub fn markdown_lines_cont1() {
        long transcripts (tens of MB per frame, GC pressure
        spikes on send/stream).  Returns lines plus the joined
        text (setext source) so callers do not recompute it. */
-    let last_index = list_length lines - 1,
-    let raw_joined =
-      string_concat "\n" (map_tail trim lines),
-    let text =
-      let buf = buffer_create 128,
-      let mut = |offset| 0,
-      list_iteri
-        (|i line|           let t = trim line,
-          let len = string_length t,
-          /* only a backslash immediately before a newline is
-             the hard-break marker: one before trailing spaces
-             (the two-space break) stays literal, and so does
-             one at the very end of the text, where no newline
-             follows it, and one inside a code span */
-          let t =
-            if
-              trailing_backslash_odd line
-              && !(para_at_eof && i = last_index)
-              && not
-                   (in_code_span_at raw_joined (offset + len - 1))
-            { trim (string_sub t 0 (len - 1)) }
-            else { t,
-          offset = offset + len + 1,
-          if i > 0 {
-            buffer_add_char buf
-              (if hard_break (list_nth lines (i - 1)) { '\n'
-               } else { '\001'),
-          buffer_add_string buf t)
-        lines,
-      buffer_contents buf,
-    let source =
-      replace_all "\001" " "
-        (replace_all "\n" " " text),
-    if trim text == "" { (Vec::new(), source)
-    } else {
-      let cache_key =
-        key_prefix + "para|" + session_label_key text + file_link_key text
-        + refs_key_for text + "|" + text,
-      match cache_find markdown_line_cache cache_key { /* RT-TODO: match arms/close */
-      Some(entry) if entry.ml_theme == theme =>           (entry.ml_lines, source),
-      _ =>           let rendered =
-            inline_markdown italic refs session_label
-              session_link_targets file_link file_link_targets color
-              theme mode base_fg text
-            string_split_on_char '\n'
-            concat_map_tail (|piece|                    let piece =
-                     replace_all "\001" " " piece,
-                   if trim piece == "" { [ "" ]
-                   } else { wrap_styled width piece),
-          /* a hard break at the very start/end of the
-             paragraph makes no empty line */
-          let /* RT-TODO: local rec fn */ drop_blank = match _arg { /* RT-TODO: function arms/close */
-            l  /* RT-TODO: cons */ +  tl if trim l = "" => drop_blank tl,
-            l => l,
-          let rendered =
-            drop_blank rendered  /* RT-TODO: pipe */  list_rev  /* RT-TODO: pipe */  drop_blank  /* RT-TODO: pipe */  list_rev,
-          if string_length text <= 262144 {
-            cache_put markdown_line_cache cache_key
-              { ml_theme: theme, ml_lines: rendered, ml_fence: false },
-          (rendered, source),
-  /* blockquote marker: <=3 indent, '>', one optional space;
-     returns the inner line */
-  let quote_strip = |line|
-    let indent = leading_spaces line,
-    if indent > 3 || indent >= string_length line || line[indent] != '>' { None
-    } else {
-      let rest =
-        string_sub line (indent + 1) (string_length line - indent - 1),
-      Some
-        (if string_length rest > 0 && (rest[0] = ' ' || rest[0] = '\t') { string_sub rest 1 (string_length rest - 1)
-         } else { rest),
-  /* Whether collected container lines end inside an open
-     paragraph -- the only block a lazy (unmarked) continuation
-     line may join (CommonMark).  After a heading, fence, rule,
-     indented code, HTML block, table, reference/footnote
-     definition or setext heading inside a quote or list item,
-     an unmarked line is outside the container, not a new
-     paragraph inside it; inside a nested quote/list it joins
-     only that container's open paragraph. */
-  let inner_open_para = |lines|
-    let strip_containers = |line|
-      let /* RT-TODO: local rec fn */ go l =
-        match quote_strip l { /* RT-TODO: match arms/close */
-        Some(inner) => go inner,
-        None => (
-            match list_item_full l { /* RT-TODO: match arms/close */
-            Some (_, _, _, _, inner) => go inner,
-            None => l),
-      go line,
-    /* scan state: fence, html terminator, table open, previous
-       block kind, reference-definition state awaiting its
-       continuation, footnote verbatim continuation */
-    let /* RT-TODO: local rec fn */ scan fence html table prev_kind prev_stripped ref_state footnote =
-      match _arg { /* RT-TODO: function arms/close */
-      Vec::new() =>           /* an unclosed multiline definition is still the
-             paragraph it will be extracted from, so its next
-             line may join lazily; a completed one may not */
-          (prev_kind = `Para
-          || (match ref_state { /* RT-TODO: match arms/close */ Some (`Span _) => true | _ => false))
-          && fence = None && html = None && !table
-      line  /* RT-TODO: cons */ +  rest =>           let stripped = strip_containers line,
-          if fence != None {
-            let fence =
-              match fence { /* RT-TODO: match arms/close */
-              Some(f) if fence_close f stripped => None,
-              other => other,
-            scan fence html table `Other(stripped) None false rest
-          } else { if html != None {
-            let html =
-              match html { /* RT-TODO: match arms/close */
-              Some(terminator)
-                when (terminator = "" && trim line = "")
-                     || html_block_ends terminator stripped =>                   None,
-              other => other,
-            scan fence html table
-              (if trim line = "" { `Blank } else { `Other }
-              stripped None false rest
-          } else { if trim line = "" {
-            scan fence html false `Blank stripped ref_state footnote rest
-          } else { if
-            (match ref_state { /* RT-TODO: match arms/close */
-             Some (`Span _) => true,
-             Some(state) => ref_def_continuation state stripped,
-             None => false)
-            || (footnote && leading_spaces line >= 4)
-          {
-            scan fence html false `Other(stripped)
-              (match ref_state { /* RT-TODO: match arms/close */
-               Some (`Span remaining) if remaining > 1 =>                    Some (`Span (remaining - 1)),
-               _ => None)
-              footnote rest
-          } else {
-            let is_delimiter =
-              prev_kind = `Para && contains prev_stripped "|"
-              &&
-              match table_delimiter stripped { /* RT-TODO: match arms/close */
-              Some(aligns) =>                   list_length (split_table_row prev_stripped)
-                  = list_length aligns
-              None => false,
-            let table_row =
-              table && fence_open stripped = None
-              && heading_level stripped = None && !(is_hr stripped)
-              && list_item stripped = None
-              && quote_strip stripped = None
-              && html_block_start stripped = None,
-            let span =
-              ref_def_span (stripped  /* RT-TODO: cons */ +  map_tail strip_containers rest),
-            let kind =
-              if is_delimiter || table_row { `Table
-              } else { if span != None { `Other
-              } else { if fence_open stripped != None { `Other
-              } else { if
-                html_block_start stripped != None
-                || html_block_type7 stripped
-              { `Other }
-              else { if heading_level stripped != None || is_hr stripped { `Other
-              } else { if setext_level stripped != None && prev_kind = `Para { `Other
-              } else { if
-                is_ref_def stripped
-                && not
-                     (dest_next_incomplete stripped
-                        (map_tail strip_containers rest))
-              { `Other }
-              else { if trim stripped = "" { `Other
-              } else { if
-                leading_spaces stripped >= 4
-                && (prev_kind = `Blank || prev_kind = `Code
-                   || prev_kind = `Start)
-              { `Code }
-              else { if
-                is_para_line_ctx stripped (map_tail strip_containers rest)
-                || is_para_continuation stripped
-                || is_para_continuation line
-              { `Para }
-              else { `Other,
-            let fence =
-              match kind { /* RT-TODO: match arms/close */
-              `Other => fence_open stripped,
-              _ => None,
-            let html =
-              match html_block_start stripped { /* RT-TODO: match arms/close */
-              Some(terminator)
-                if !(html_block_ends terminator stripped) =>                   Some(terminator),
-              Some(_) => None,
-              None =>                   if html_block_type7 stripped { Some("") } else { None,
-            scan fence html (kind = `Table) kind stripped
-              (match span { /* RT-TODO: match arms/close */
-               Some(count) if count > 1 => Some (`Span (count - 1)),
-               _ => (
-                   match ref_def_state stripped { /* RT-TODO: match arms/close */
-                   `Invalid => None
-                   `Dest_next
-                     when dest_next_incomplete stripped
-                            (map_tail strip_containers rest) =>                        None,
-                   state => Some(state)))
-              (ref_def_state stripped = `Footnote
-              || (footnote && leading_spaces line >= 4))
-              rest,
-    scan None None false `Start "" None false lines,
-  let render_list_item = |indent, kind, item|
-    let marker =
-      match kind { /* RT-TODO: match arms/close */
-      `Bullet c => string_make 1 c + " ",
-      `Number label => label + " ",
+    let last_index = lines.len() as i64 - 1;
+    let raw_joined = lines
+        .iter()
+        .map(|line| trim(line))
+        .collect::<Vec<String>>()
+        .join("\n");
+    let text = {
+        let mut buf = buffer_create(128);
+        let mut offset: i64 = 0;
+        for (i, line) in lines.iter().enumerate() {
+            let i = i as i64;
+            let t = trim(line);
+            let len = t.len() as i64;
+            /* only a backslash immediately before a newline is
+               the hard-break marker: one before trailing spaces
+               (the two-space break) stays literal, and so does
+               one at the very end of the text, where no newline
+               follows it, and one inside a code span */
+            let t = if trailing_backslash_odd(line)
+                && !(para_at_eof && i == last_index)
+                && !in_code_span_at(&raw_joined, offset + len - 1)
+            {
+                trim(&string_sub(&t, 0, len - 1))
+            } else {
+                t
+            };
+            offset += len + 1;
+            if i > 0 {
+                buffer_add_char(
+                    &mut buf,
+                    if hard_break(&lines[(i - 1) as usize]) {
+                        b'\n'
+                    } else {
+                        1
+                    },
+                );
+            }
+            buffer_add_string(&mut buf, &t);
+        }
+        buffer_contents(&buf)
+    };
+    let source = replace_all(
+        "\n",
+        " ",
+        &replace_all("\u{1}", " ", &text),
+    );
+    if trim(&text) == "" {
+        return (Vec::new(), source);
+    }
+    let cache_key = format!(
+        "{}para|{}{}{}|{}",
+        env.md_key_prefix,
+        session_label_key(env, &text),
+        file_link_key(env, &text),
+        refs_key_for(env, &text),
+        text
+    );
+    {
+        let guard = markdown_line_cache();
+        if let Some(entry) = cache_find(guard.as_ref().unwrap(), &cache_key) {
+            if entry.ml_theme == *env.md_theme {
+                return (entry.ml_lines, source);
+            }
+        }
+    }
+    let mut rendered: Vec<String> = Vec::new();
+    for piece in string_split_on_char(
+        b'\n',
+        &md_inline(env, false, false, env.md_italic, env.md_base_fg.clone(), &text),
+    ) {
+        let piece = replace_all("\u{1}", " ", &piece);
+        if trim(&piece) == "" {
+            rendered.push(String::new());
+        } else {
+            rendered.extend(wrap_styled(env.md_width, &piece));
+        }
+    }
+    /* a hard break at the very start/end of the
+       paragraph makes no empty line */
+    while rendered.first().map(|l| trim(l) == "").unwrap_or(false) {
+        rendered.remove(0);
+    }
+    while rendered.last().map(|l| trim(l) == "").unwrap_or(false) {
+        rendered.pop();
+    }
+    if text.len() <= 262144 {
+        let mut guard = markdown_line_cache();
+        cache_put(
+            guard.as_mut().unwrap(),
+            cache_key,
+            MarkdownLineEntry {
+                ml_theme: env.md_theme.clone(),
+                ml_lines: rendered.clone(),
+                ml_fence: false,
+            },
+        );
+    }
+    (rendered, source)
+}
+
+/* blockquote marker: <=3 indent, '>', one optional space;
+   returns the inner line */
+pub fn quote_strip(line: &str) -> Option<String> {
+    quote_strip_local(line)
+}
+
+pub fn render_list_item(
+    env: &MdEnv,
+    indent: i64,
+    kind: &(&'static str, String),
+    item: &str,
+) -> Vec<String> {
+    let md = &env.md_theme.markdown;
+    let marker = format!("{} ", kind.1);
     /* task list: - [ ] / - [x]; unchecked in text.muted,
        checked in feedback.success (markup.list.unchecked/checked) */
-    let task, item =
-      /* GFM task list item, bullet or ordered; the checkbox may
-         end the item ("- [ ]" alone is still a task) */
-      if
-        string_length item >= 3 && item[0] = '[' && item[2] = ']'
-        && (item[1] = ' ' || item[1] = 'x' || item[1] = 'X')
-        && (string_length item = 3 || item[3] = ' ' || item[3] = '\t'
-            || item[3] = '\001')
-      {
-        ( Some(item)[1],
-          if string_length item == 3 { ""
-          } else { string_sub item 4 (string_length item - 4)  }
-      else { (None, item),
-    let prefix = string_make indent ' ',
-    let task_text, task_w =
-      match task { /* RT-TODO: match arms/close */
-      Some ' ' => (styled color theme.crate::tui_theme::text_muted "[ ] ", 4),
-      Some(_) =>           ( styled color theme.crate::tui_theme::text_feedback_success.base
-              "[x] ",
-            4 )
-      None => ("", 0),
-    let avail =
-      max 1 (width - indent - crate::tui::text_width marker - task_w),
-    let wrapped =
-      if trim item == "" { [ "" ]
-      } else {
+    let (task, item) = {
+        /* GFM task list item, bullet or ordered; the checkbox may
+           end the item ("- [ ]" alone is still a task) */
+        if item.len() >= 3
+            && item.as_bytes()[0] == b'['
+            && item.as_bytes()[2] == b']'
+            && (item.as_bytes()[1] == b' '
+                || item.as_bytes()[1] == b'x'
+                || item.as_bytes()[1] == b'X')
+            && (item.len() == 3
+                || item.as_bytes()[3] == b' '
+                || item.as_bytes()[3] == b'\t'
+                || item.as_bytes()[3] == 1)
+        {
+            (
+                Some(item.as_bytes()[1]),
+                if item.len() == 3 {
+                    String::new()
+                } else {
+                    string_sub(item, 4, item.len() as i64 - 4)
+                },
+            )
+        } else {
+            (None, item.to_string())
+        }
+    };
+    let prefix = string_make(indent, b' ');
+    let (task_text, task_w) = match task {
+        Some(b' ') => (
+            styled(env.md_color, env.md_theme.text_muted.clone(), "[ ] "),
+            4,
+        ),
+        Some(_) => (
+            styled(
+                env.md_color,
+                env.md_theme.text_feedback_success.base.clone(),
+                "[x] ",
+            ),
+            4,
+        ),
+        None => (String::new(), 0),
+    };
+    let avail = max(
+        1,
+        env.md_width - indent - crate::tui::text_width(&marker) - task_w,
+    );
+    let wrapped = if trim(&item) == "" {
+        vec![String::new()]
+    } else {
         /* a '\n' in the item is a hard break joining
            continuation lines: inline spans may cross it, the
            rendered lines may not */
-        inline_markdown italic refs session_label
-          session_link_targets file_link file_link_targets color theme
-          mode base_fg item
-        string_split_on_char '\n'
-        concat_map_tail (|piece|                let piece =
-                 replace_all "\001" " " piece,
-               if trim piece == "" { [ "" ]
-               } else { wrap_styled avail piece),
-    mapi_tail
-      (|i l|         if i = 0 {
-          prefix + styled color md.list_item marker + task_text + l
-        } else {
-          prefix
-          + string_make (crate::tui::text_width marker + task_w) ' '
-          + l)
-      wrapped,
-  /* Container dedent: a line explicitly marked for this
-     container (a '>' line inside a quote, an indented line
-     inside a list item) that follows a nested container block
-     (a nested quote, or in a list item a nested list/quote) is
-     a new block at this level, not a lazy continuation of the
-     nested paragraph -- "> > nested" then "> outer" puts
-     "outer" in the outer quote, and "- > quoted" then an
-     indented "para" puts it in the item after the quote.
-     Stripping the container marker loses that distinction, so
-     collected inner lines carry an explicit flag and rendering
-     splits into chunks at such a dedent (a truly lazy line,
-     with no marker at this level, still joins).  Lines inside
-     a fence or HTML block never split.  A plain list inside a
-     quote keeps its lazy item continuation ("> - a" then
-     "> para" joins the item); only a list whose item itself
-     opens a container dedents. */
-  let dedent_chunks = |in_list, lines|
-    let nested_threshold = |prev_line, prev|
-      match quote_strip prev { /* RT-TODO: match arms/close */
-      Some(inner) =>           if trim inner = "" { None
-          } else { Some (if in_list { 2 } else { max_int }
-      None => (
-          match list_item prev { /* RT-TODO: match arms/close */
-          Some (indent, kind, item)
-            when (in_list || quote_strip item != None
-                 || list_item item != None)
-                 /* an ordered item not starting at 1 (or an empty
-                    item) after a paragraph line never opened a
-                    nested list: it is paragraph text, and the
-                    following base-level line continues that
-                    paragraph instead of dedenting out of a list
-                    that does not exist ("- a" / "  3. b" /
-                    "  4. c" is one item paragraph) */
-                 && not
-                      (is_para_continuation prev
-                      && list_item prev != None
-                      &&
-                      match prev_line { /* RT-TODO: match arms/close */
-                      Some(before) =>                           is_para_line before
-                          || is_para_continuation before
-                      None => false) =>               let marker_w =
-                match kind { /* RT-TODO: match arms/close */
-                `Bullet _ => 2,
-                `Number label => string_length label + 1,
-              Some (indent + marker_w)
-          _ => None),
+        let mut out: Vec<String> = Vec::new();
+        for piece in string_split_on_char(
+            b'\n',
+            &md_inline(env, false, false, env.md_italic, env.md_base_fg.clone(), &item),
+        ) {
+            let piece = replace_all("\u{1}", " ", &piece);
+            if trim(&piece) == "" {
+                out.push(String::new());
+            } else {
+                out.extend(wrap_styled(avail, &piece));
+            }
+        }
+        out
+    };
+    wrapped
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            if i == 0 {
+                format!(
+                    "{}{}{}{}",
+                    prefix,
+                    styled(env.md_color, md.list_item.clone(), &marker),
+                    task_text,
+                    l
+                )
+            } else {
+                format!(
+                    "{}{}",
+                    format!(
+                        "{}{}",
+                        prefix,
+                        string_make(crate::tui::text_width(&marker) + task_w, b' ')
+                    ),
+                    l
+                )
+            }
+        })
+        .collect()
+}
+
+/* Container dedent: a line explicitly marked for this
+   container (a '>' line inside a quote, an indented line
+   inside a list item) that follows a nested container block
+   (a nested quote, or in a list item a nested list/quote) is
+   a new block at this level, not a lazy continuation of the
+   nested paragraph -- "> > nested" then "> outer" puts
+   "outer" in the outer quote, and "- > quoted" then an
+   indented "para" puts it in the item after the quote.
+   Stripping the container marker loses that distinction, so
+   collected inner lines carry an explicit flag and rendering
+   splits into chunks at such a dedent (a truly lazy line,
+   with no marker at this level, still joins).  Lines inside
+   a fence or HTML block never split.  A plain list inside a
+   quote keeps its lazy item continuation ("> - a" then
+   "> para" joins the item); only a list whose item itself
+   opens a container dedents. */
+pub fn dedent_chunks(in_list: bool, lines: &Vec<(String, bool)>) -> Vec<Vec<String>> {
+    let nested_threshold = |prev_line: &Option<String>, prev: &str| -> Option<i64> {
+        match quote_strip(prev) {
+            Some(inner) => {
+                if trim(&inner) == "" {
+                    None
+                } else {
+                    Some(if in_list { 2 } else { i64::MAX })
+                }
+            }
+            None => match list_item(prev) {
+                Some((indent, kind, item))
+                    if (in_list
+                        || quote_strip(&item).is_some()
+                        || list_item(&item).is_some())
+                        /* an ordered item not starting at 1 (or an empty
+                           item) after a paragraph line never opened a
+                           nested list: it is paragraph text, and the
+                           following base-level line continues that
+                           paragraph instead of dedenting out of a list
+                           that does not exist ("- a" / "  3. b" /
+                           "  4. c" is one item paragraph) */
+                        && !(is_para_continuation(prev)
+                            && list_item(prev).is_some()
+                            && match prev_line {
+                                Some(before) => {
+                                    is_para_line(before) || is_para_continuation(before)
+                                }
+                                None => false,
+                            }) =>
+                {
+                    let marker_w = if kind.0 == "Bullet" {
+                        2
+                    } else {
+                        kind.1.len() as i64 + 1
+                    };
+                    Some(indent + marker_w)
+                }
+                _ => None,
+            },
+        }
+    };
     /* [active] is the dedent threshold of the nested container
        block the previous lines are inside: it stays active over
        its indented continuation lines ("- inner" then an
@@ -474,336 +725,263 @@ pub fn markdown_lines_cont1() {
        dedents; a blank line suspends it (the blank already
        separates, and splitting there would drop it) until an
        indented continuation resumes the nested block. */
-    let /* RT-TODO: local rec fn */ go chunks cur active saw_blank fence html prev_line = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => list_rev (list_rev cur  /* RT-TODO: cons */ +  chunks),
-      (line, explicit)  /* RT-TODO: cons */ +  tl =>           let split =
-            fence = None && html = None && explicit && !saw_blank
-            && trim line != "" && is_para_continuation line
-            &&
-            match active { /* RT-TODO: match arms/close */
-            Some(threshold) => leading_spaces line < threshold,
-            None => false,
-          let active, saw_blank =
-            if trim line == "" { (active, true)
-            } else {
-              match nested_threshold prev_line line { /* RT-TODO: match arms/close */
-              Some _ as threshold => (threshold, false),
-              None => (
-                  match active { /* RT-TODO: match arms/close */
-                  Some(threshold)
-                    if leading_spaces line >= threshold =>                       (active, false),
-                  _ => (None, false)),
-          let fence, html =
-            match fence { /* RT-TODO: match arms/close */
-            Some(f) =>                 ((if fence_close f line { None } else { fence), html),
-            None => (
-                match html { /* RT-TODO: match arms/close */
-                Some(terminator) =>                     if
-                      (terminator = "" && trim line = "")
-                      || html_block_ends terminator line
-                    { (None, None) }
-                    else { (None, html }
-                None => (
-                    match fence_open line { /* RT-TODO: match arms/close */
-                    Some _ as f => (f, None),
-                    None => (
-                        match html_block_start line { /* RT-TODO: match arms/close */
-                        Some(terminator) =>                             if html_block_ends terminator line {
-                              (None, None)
-                            } else { (None, Some(terminator) }
-                        None =>                             if html_block_type7 line {
-                              (None, Some(""))
-                            } else { (None, None)))),
-          let prev_line =
-            if trim line == "" { None } else { Some(line),
-          if split {
-            go (list_rev cur  /* RT-TODO: cons */ +  chunks) [ line ] active saw_blank fence
-              html prev_line tl
-          } else {
-            go chunks (line  /* RT-TODO: cons */ +  cur) active saw_blank fence html
-              prev_line tl,
-    go Vec::new() Vec::new() None false None None None lines
-    list_filter (|chunk| chunk != Vec::new()),
-  /* A list item holding block content: a loose item's second
-     paragraph, an indented quote/fence/table/heading/code block
-     under the item, or an item whose own text opens a block
-     ("- # head", "- > quote").  Collect the item's lines
-     (indented lines stripped of the content indent, blank lines
-     only when an indented line follows, lazy paragraph lines,
-     fence contents whatever their indent) so the caller can
-     render them as markdown in the column right of the marker,
-     instead of dropping the item indent and rendering the block
-     at the transcript margin.  Task items keep the flat
-     rendering (their checkbox is not markdown).  Returns
-     (indent, kind, content_indent, inner lines, remaining). */
-  let list_block_content = |line, rest|
-    /* a thematic break wins over a list reading of the same
-       line ("- - -" is a rule, not a nested item) */
-    if is_hr line { None
-    } else {
-    match list_item_full line { /* RT-TODO: match arms/close */
-    None => None,
-    Some (indent, kind, item, content_indent, inner) =>         let marker_w =
-          match kind { /* RT-TODO: match arms/close */
-          `Bullet _ => 2,
-          `Number label => string_length label + 1,
-        /* membership/stripping use the true content indent
-           ("-  foo" continues at 3, "-\tfoo" at 4); rendering
-           normalizes to the marker column, as before */
-        let display_indent = indent + marker_w,
-        let code_first = inner != item,
-        let is_task =
-          (!code_first)
-          && string_length item >= 3 && item[0] = '[' && item[2] = ']'
-          && (item[1] = ' ' || item[1] = 'x' || item[1] = 'X')
-          && (string_length item = 3 || item[3] = ' ' || item[3] = '\t'),
-        if is_task { None
+    let mut chunks: Vec<Vec<String>> = Vec::new();
+    let mut cur: Vec<String> = Vec::new();
+    let mut active: Option<i64> = None;
+    let mut saw_blank = false;
+    let mut fence: Option<(u8, i64, Option<String>, i64)> = None;
+    let mut html: Option<String> = None;
+    let mut prev_line: Option<String> = None;
+    for (line, explicit) in lines {
+        let split = fence.is_none()
+            && html.is_none()
+            && *explicit
+            && !saw_blank
+            && trim(line) != ""
+            && is_para_continuation(line)
+            && match active {
+                Some(threshold) => leading_spaces(line) < threshold,
+                None => false,
+            };
+        if trim(line) == "" {
+            saw_blank = true;
         } else {
-          let item_opener =
-            code_first || heading_level item != None
-            || quote_strip item != None || fence_open item != None
-            || list_item item != None
-            /* a thematic break opening the item ("- ***",
-               "- ___") is block content like a heading/quote,
-               not literal marker text; "- ---" never reaches
-               here, the whole line is already a rule */
-            || is_hr item,
-          let strip_indent = |l|
-            let n = min content_indent (leading_spaces l),
-            string_sub l n (string_length l - n),
-          /* an HTML block with a terminator (script/pre/comment
-             and kin) owns its blank lines like a fence does;
-             type 6/7 blocks end at the first blank, so they
-             never shield the two-blank rule below */
-          let html_open = |line|
-            match html_block_start line { /* RT-TODO: match arms/close */
-            Some(terminator)
-              when terminator != ""
-                   && !(html_block_ends terminator line) =>                 Some(terminator),
-            _ => None,
-          let /* RT-TODO: local rec fn */ collect fence html acc saw_indented = match _arg { /* RT-TODO: function arms/close */
-            Vec::new() => (list_rev acc, saw_indented, Vec::new()),
-            next  /* RT-TODO: cons */ +  tl => (
-                match fence { /* RT-TODO: match arms/close */
-                Some(f) =>                     let stripped = strip_indent next,
-                    if
-                      trim next != ""
-                      && leading_spaces next < content_indent
-                      && !(fence_close f stripped)
-                    {
-                      /* an unindented line is not fence content of
-                         the item: the container (and its fence)
-                         ends before it */
-                      (list_rev acc, saw_indented, next  /* RT-TODO: cons */ +  tl)
-                    } else {
-                      let fence =
-                        if fence_close f stripped { None } else { Some(f),
-                      collect fence None ((stripped, true)  /* RT-TODO: cons */ +  acc) true
-                        tl
-                None =>                     if trim next = "" {
-                      let /* RT-TODO: local rec fn */ peek = match _arg { /* RT-TODO: function arms/close */
-                        Vec::new() => false,
-                        l  /* RT-TODO: cons */ +  _ if trim l != "" =>                             leading_spaces l >= content_indent,
-                        _  /* RT-TODO: cons */ +  rest => peek rest,
-                      /* two blank lines end all containing lists:
-                         an indented line after them is outside the
-                         item (a top-level paragraph or indented
-                         code), not a loose item continuation --
-                         unless a fence/HTML block inside the item
-                         owns the blanks */
-                      if
-                        html = None
-                        && (match tl { /* RT-TODO: match arms/close */
-                            following  /* RT-TODO: cons */ +  _ => trim following = "",
-                            Vec::new() => false)
-                      { (list_rev acc, saw_indented, next  /* RT-TODO: cons */ +  tl) }
-                      else { if peek tl {
-                        collect None html (("", true)  /* RT-TODO: cons */ +  acc)
-                          saw_indented tl
-                      } else { (list_rev acc, saw_indented, next  /* RT-TODO: cons */ +  tl }
-                    else { if leading_spaces next >= content_indent {
-                      let stripped = strip_indent next,
-                      let fence = fence_open stripped,
-                      let html =
-                        match html { /* RT-TODO: match arms/close */
-                        Some(terminator) =>                             if html_block_ends terminator stripped {
-                              None
-                            } else { html
-                        None =>                             if fence = None { html_open stripped
-                            } else { None,
-                      collect fence html ((stripped, true)  /* RT-TODO: cons */ +  acc) true
-                        tl
-                    } else { if list_item next != None {
-                      (list_rev acc, saw_indented, next  /* RT-TODO: cons */ +  tl)
-                    } else { if
-                      is_para_continuation_ctx next tl
-                      && inner_open_para
-                           (inner
-                            /* RT-TODO: cons */ +  map_tail fst (list_rev acc))
-                    {
-                      collect None None ((next, false)  /* RT-TODO: cons */ +  acc)
-                        saw_indented tl
-                    } else { (list_rev acc, saw_indented, next  /* RT-TODO: cons */ +  tl)),
-          let collected, saw_indented, remaining =
-            collect (fence_open inner)
-              (if fence_open inner = None { html_open inner } else { None }
-              Vec::new() false rest,
-          if item_opener || saw_indented {
-            Some
-              ( indent,
-                kind,
-                display_indent,
-                (inner, true)  /* RT-TODO: cons */ +  collected,
-                remaining )
-          } else { None,
-  /* Replace a paragraph's rendered lines in [acc] (reversed)
-     with its setext heading.  Link reference definitions may
-     sit between the paragraph and its underline ("Foo" /
-     "[bar]: /url" / "===" is a heading plus the definition,
-     not a paragraph, a definition and a literal "==="; with
-     "---" the underline is not a thematic break either):
-     [refs_after] rendered definition lines on top of [acc]
-     are kept, after the heading. */
-  let setext_replace = |level, para_source, para_count, refs_after, acc|
-    let /* RT-TODO: local rec fn */ take k acc = match _arg { /* RT-TODO: function arms/close */
-      l  /* RT-TODO: cons */ +  tl if k > 0 => take (k - 1) (l  /* RT-TODO: cons */ +  acc) tl,
-      rest => (acc, rest),
-    /* taking from the reversed accumulator and consing
-       restores the definitions' original order */
-    let def_lines, rest = take refs_after Vec::new() acc,
-    let /* RT-TODO: local rec fn */ drop k = match _arg { /* RT-TODO: function arms/close */
-      _  /* RT-TODO: cons */ +  tl if k > 0 => drop (k - 1) tl,
-      l => l,
-    let acc = drop para_count rest,
-    list_rev_append
-      (heading_lines refs level para_source + def_lines)
-      acc,
-  let /* RT-TODO: local rec fn */ go_html terminator acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc,
-    line  /* RT-TODO: cons */ +  rest =>         if terminator = "" && trim line = "" {
-          go None true None (""  /* RT-TODO: cons */ +  acc) rest
+            match nested_threshold(&prev_line, line) {
+                Some(threshold) => {
+                    active = Some(threshold);
+                    saw_blank = false;
+                }
+                None => match active {
+                    Some(threshold) if leading_spaces(line) >= threshold => {
+                        saw_blank = false;
+                    }
+                    _ => {
+                        active = None;
+                        saw_blank = false;
+                    }
+                },
+            }
+        }
+        if let Some(f) = &fence {
+            if fence_close(f, line) {
+                fence = None;
+            }
+        } else if let Some(terminator) = &html {
+            if (terminator.is_empty() && trim(line) == "")
+                || html_block_ends(terminator, line)
+            {
+                html = None;
+            }
+        } else if let Some(f) = fence_open(line) {
+            fence = Some(f);
+        } else if let Some(terminator) = html_block_start(line) {
+            if !html_block_ends(&terminator, line) {
+                html = Some(terminator);
+            }
+        } else if html_block_type7(line) {
+            html = Some(String::new());
+        }
+        prev_line = if trim(line) == "" {
+            None
         } else {
-          let rendered = verbatim_wrap_lines line,
-          if html_block_ends terminator line { go None false None (list_rev_append rendered acc) rest
-          } else { go_html terminator (list_rev_append rendered acc) rest
-  and go fence prev_blank last_para acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc,
-    line  /* RT-TODO: cons */ +  rest => (
-        match fence { /* RT-TODO: match arms/close */
-        Some(f) =>             if fence_close f line {
-              go None false None
-                (list_rev_append
-                   (match mode { /* RT-TODO: match arms/close */
-                    Rendered => Vec::new(),
-                    Source => verbatim_wrap_lines md.code line)
-                   acc)
-                rest
-            } else {
-              let _, _, lang, findent = f,
-              /* content strips up to the opening fence's indent */
-              let strip = min findent (leading_spaces line),
-              let line =
-                string_sub line strip (string_length line - strip),
-              go fence false None
-                (list_rev_append (code_wrap_lines lang line) acc)
-                rest
-        None
-          if html_block_start line != None || html_block_type7 line => (
-            let rendered = verbatim_wrap_lines line,
-            match html_block_start line { /* RT-TODO: match arms/close */
-            Some(terminator) =>                 if html_block_ends terminator line { go None false None (list_rev_append rendered acc) rest
-                } else { go_html terminator (list_rev_append rendered acc) rest
-            None =>                 /* type 7: verbatim until the next blank line */
-                go_html "" (list_rev_append rendered acc) rest)
-        None
-          when (prev_blank || last_para = None)
-               && leading_spaces line >= 4 && trim line != "" =>             /* indented code block: consecutive >=4-indent lines,
-               verbatim (a 4-indent fence or list marker is code,
-               not a fence/list; a nested list under an item is
-               collected by list_block_content before this).  It
-               cannot interrupt a paragraph (last_para set, so an
-               indented line there is paragraph continuation),
-               but a closed block before it -- heading, thematic
-               break, fence, table, quote, definition -- needs no
-               blank line: "# head" then an indented line is code,
-               not a paragraph joining the next indented line */
-            let /* RT-TODO: local rec fn */ collect acc = match _arg { /* RT-TODO: function arms/close */
-              next  /* RT-TODO: cons */ +  tl
-                if leading_spaces next >= 4 && trim next != "" =>                   collect (next  /* RT-TODO: cons */ +  acc) tl,
-              remaining => (list_rev acc, remaining),
-            let block, remaining = collect [ line ] rest,
-            let rendered =
-              concat_map_tail
-                (|l|                   code_wrap_lines
-                    (string_sub l 4 (string_length l - 4)))
-                block,
-            go None false None (list_rev_append rendered acc) remaining
-        None
-          when (ref_def_state line != `Invalid
-                && !(dest_next_incomplete line rest))
-               || ref_def_span (line  /* RT-TODO: cons */ +  rest) != None =>             /* reference/footnote definition: verbatim, with a
-               destination/title continuation line consumed
-               verbatim too, and every line of a definition
-               whose label or title spans lines.  A footnote
-               definition also owns
-               its indented continuation: lines indented >= 4,
-               and blank lines that an indented line follows
-               (further paragraphs of the footnote), all
-               verbatim; an unindented line ends it. */
-            let state = ref_def_state line,
-            let rendered = verbatim_wrap_lines line,
-            if state == `Footnote {
-              let indented = |l|
-                trim l != "" && leading_spaces l >= 4,
-              let /* RT-TODO: local rec fn */ collect acc = match _arg { /* RT-TODO: function arms/close */
-                next  /* RT-TODO: cons */ +  tl if indented next =>                     collect (next  /* RT-TODO: cons */ +  acc) tl,
-                (next  /* RT-TODO: cons */ +  tl) as lines if trim next = "" =>                     let /* RT-TODO: local rec fn */ peek = match _arg { /* RT-TODO: function arms/close */,
-                      Vec::new() => false,
-                      l  /* RT-TODO: cons */ +  _ if trim l != "" => indented l,
-                      _  /* RT-TODO: cons */ +  rest => peek rest,
-                    if peek tl { collect (next  /* RT-TODO: cons */ +  acc) tl
-                    } else { (list_rev acc, lines }
-                lines => (list_rev acc, lines),
-              let continuation, remaining = collect Vec::new() rest,
-              let rendered_continuation =
-                concat_map_tail
-                  (|l|                     if trim l = "" { [ "" ]
-                    } else { verbatim_wrap_lines l }
-                  continuation,
-              go None false None
-                (list_rev_append rendered_continuation
-                   (list_rev_append rendered acc))
-                remaining
-            } else {
-              /* a definition inside a paragraph chunk does not
-                 close the paragraph for setext purposes: keep
-                 it, counting the definition lines rendered
-                 after it */
-              let keep_para = |added|
-                match last_para { /* RT-TODO: match arms/close */
-                Some (source, count, refs_after) =>                     Some (source, count, refs_after + added),
-                None => None,
-              (match ref_def_span (line  /* RT-TODO: cons */ +  rest) { /* RT-TODO: match arms/close */
-               Some(count) =>                    let /* RT-TODO: local rec fn */ take k acc = match _arg { /* RT-TODO: function arms/close */,
-                     l  /* RT-TODO: cons */ +  tl if k > 0 => take (k - 1) (l  /* RT-TODO: cons */ +  acc) tl,
-                     remaining => (list_rev acc, remaining),
-                   let span_lines, remaining = take count Vec::new() (line  /* RT-TODO: cons */ +  rest),
-                   let rendered_span =
-                     concat_map_tail verbatim_wrap_lines span_lines,
-                   go None false
-                     (keep_para (list_length rendered_span))
-                     (list_rev_append rendered_span acc)
-                     remaining
-               None => (
-                   match rest { /* RT-TODO: match arms/close */
-                   next  /* RT-TODO: cons */ +  tl if ref_def_continuation state next =>                        let continuation = verbatim_wrap_lines next,
-                       go None false
-                         (keep_para
-                            (list_length rendered
-                            + list_length continuation))
-                         (list_rev_append continuation
-
+            Some(line.clone())
+        };
+        if split {
+            chunks.push(cur);
+            cur = vec![line.clone()];
+        } else {
+            cur.push(line.clone());
+        }
+    }
+    chunks.push(cur);
+    chunks.into_iter().filter(|chunk| !chunk.is_empty()).collect()
 }
 
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}}}}
+/* A list item holding block content: a loose item's second
+   paragraph, an indented quote/fence/table/heading/code block
+   under the item, or an item whose own text opens a block
+   ("- # head", "- > quote").  Collect the item's lines
+   (indented lines stripped of the content indent, blank lines
+   only when an indented line follows, lazy paragraph lines,
+   fence contents whatever their indent) so the caller can
+   render them as markdown in the column right of the marker,
+   instead of dropping the item indent and rendering the block
+   at the transcript margin.  Task items keep the flat
+   rendering (their checkbox is not markdown).  Returns
+   (indent, kind, content_indent, inner lines, remaining). */
+pub fn list_block_content(
+    line: &str,
+    rest: &Vec<String>,
+) -> Option<(
+    i64,
+    (&'static str, String),
+    i64,
+    Vec<(String, bool)>,
+    Vec<String>,
+)> {
+    /* a thematic break wins over a list reading of the same
+       line ("- - -" is a rule, not a nested item) */
+    if is_hr(line) {
+        return None;
+    }
+    let (indent, kind, item, content_indent, inner) = list_item_full(line)?;
+    let marker_w = if kind.0 == "Bullet" {
+        2
+    } else {
+        kind.1.len() as i64 + 1
+    };
+    /* membership/stripping use the true content indent
+       ("-  foo" continues at 3, "-\tfoo" at 4); rendering
+       normalizes to the marker column, as before */
+    let display_indent = indent + marker_w;
+    let code_first = inner != item;
+    let is_task = !code_first
+        && item.len() >= 3
+        && item.as_bytes()[0] == b'['
+        && item.as_bytes()[2] == b']'
+        && (item.as_bytes()[1] == b' '
+            || item.as_bytes()[1] == b'x'
+            || item.as_bytes()[1] == b'X')
+        && (item.len() == 3
+            || item.as_bytes()[3] == b' '
+            || item.as_bytes()[3] == b'\t');
+    if is_task {
+        return None;
+    }
+    let item_opener = code_first
+        || heading_level(&item).is_some()
+        || quote_strip(&item).is_some()
+        || fence_open(&item).is_some()
+        || list_item(&item).is_some()
+        /* a thematic break opening the item ("- ***",
+           "- ___") is block content like a heading/quote,
+           not literal marker text; "- ---" never reaches
+           here, the whole line is already a rule */
+        || is_hr(&item);
+    let strip_indent = |l: &str| -> String {
+        let n = min(content_indent, leading_spaces(l));
+        string_sub(l, n, l.len() as i64 - n)
+    };
+    /* an HTML block with a terminator (script/pre/comment
+       and kin) owns its blank lines like a fence does;
+       type 6/7 blocks end at the first blank, so they
+       never shield the two-blank rule below */
+    let html_open = |line: &str| -> Option<String> {
+        match html_block_start(line) {
+            Some(terminator)
+                if !terminator.is_empty() && !html_block_ends(&terminator, line) =>
+            {
+                Some(terminator)
+            }
+            _ => None,
+        }
+    };
+    let mut fence = fence_open(&inner);
+    let mut html = if fence.is_none() { html_open(&inner) } else { None };
+    let mut acc: Vec<(String, bool)> = Vec::new();
+    let mut saw_indented = false;
+    let mut idx: usize = 0;
+    while idx < rest.len() {
+        let next = &rest[idx];
+        if let Some(f) = &fence {
+            let stripped = strip_indent(next);
+            if trim(next) != ""
+                && leading_spaces(next) < content_indent
+                && !fence_close(f, &stripped)
+            {
+                /* an unindented line is not fence content of
+                   the item: the container (and its fence)
+                   ends before it */
+                break;
+            }
+            if fence_close(f, &stripped) {
+                fence = None;
+            }
+            html = None;
+            acc.push((stripped, true));
+            saw_indented = true;
+            idx += 1;
+        } else if trim(next) == "" {
+            let mut peek = idx + 1;
+            let mut found = false;
+            while peek < rest.len() {
+                if trim(&rest[peek]) != "" {
+                    found = leading_spaces(&rest[peek]) >= content_indent;
+                    break;
+                }
+                peek += 1;
+            }
+            /* two blank lines end all containing lists:
+               an indented line after them is outside the
+               item (a top-level paragraph or indented
+               code), not a loose item continuation --
+               unless a fence/HTML block inside the item
+               owns the blanks */
+            if html.is_none()
+                && match rest.get(idx + 1) {
+                    Some(following) => trim(following) == "",
+                    None => false,
+                }
+            {
+                break;
+            } else if found {
+                acc.push((String::new(), true));
+                idx += 1;
+            } else {
+                break;
+            }
+        } else if leading_spaces(next) >= content_indent {
+            let stripped = strip_indent(next);
+            fence = fence_open(&stripped);
+            html = match &html {
+                Some(terminator) => {
+                    if html_block_ends(terminator, &stripped) {
+                        None
+                    } else {
+                        html.clone()
+                    }
+                }
+                None => {
+                    if fence.is_none() {
+                        html_open(&stripped)
+                    } else {
+                        None
+                    }
+                }
+            };
+            acc.push((stripped, true));
+            saw_indented = true;
+            idx += 1;
+        } else if list_item(next).is_some() {
+            break;
+        } else if is_para_continuation_ctx(next, &rest[idx + 1..].to_vec())
+            && inner_open_para(
+                &{
+                    let mut v = vec![inner.clone()];
+                    v.extend(acc.iter().map(|(l, _)| l.clone()));
+                    v
+                },
+            )
+        {
+            fence = None;
+            html = None;
+            acc.push((next.clone(), false));
+            idx += 1;
+        } else {
+            break;
+        }
+    }
+    if item_opener || saw_indented {
+        let mut inner_lines = vec![(inner, true)];
+        inner_lines.extend(acc);
+        Some((
+            indent,
+            kind,
+            display_indent,
+            inner_lines,
+            rest[idx..].to_vec(),
+        ))
+    } else {
+        None
+    }
+}

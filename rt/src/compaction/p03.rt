@@ -1,773 +1,596 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-use super::p02::Split;
-pub fn retained_window_json(entries: RtAny, keep: RtAny) { panic!("RT-TODO: compaction::retained_window_json body not yet ported"); }
-//  recent_user_messages entries keep /*RT-TODO: pipe |>*/ list::filter_map retained_message_json
-// /* ---------- summary prompt ---------- */
-pub fn summary_template() { panic!("RT-TODO: compaction::summary_template body not yet ported"); }
-//  {|You MUST use this format for your response (you may omit sections that aren't applicable). Do *include the <Template> tags in your response.
-// <Template>
-// ## Objective
-// - [one or two brief sentences describing what the user is trying to accomplish]
-// ## Requirements
-// - [constraints, Preferences, Requirements, and scope boundaries stated by the user, or "(none)"]
-// ## Decisions
-// - [decisions already made and why, or "(none)"]
-// ## Work State
-// Break the objective into smaller goals and report which are completed, which are being worked on, and which are blocked.
-// ### Completed
-// - [goals that have been completed; otherwise "(none)"]
-// ### Active
-// - [goals currently being worked on; otherwise "(none)"]
-// ### Blocked
-// - [anything blocking progress, and why; otherwise "(none)"]
-// ## Next Move
-// 1. [Vec<Ordered> of next actions, or "(none)"]
-// ## Relevant Files
-// List the files and directories, other than the current working directory, that another agent would need to open to continue this work. Include at most 15, most important first. Do *list every file that was read or changed. Include paths outside the current working directory when relevant. If none, write "(none)".
-// - `[file or directory path]`: [brief reason it matters]
-// ## Important Context
-// - [facts the next agent cannot continue without and cannot easily find on its own; or "(none)"]
-// </template>|}
-pub fn summary_rules() { panic!("RT-TODO: compaction::summary_rules body not yet ported"); }
-//  {|Rules:
-// - Keep each section concise. Use terse, single-line bullets, *prose paragraphs or nested lists.
-// - Prefer short references over detailed restatement. It is fine to leave out information the next agent can recover from the code or the files listed above.
-// - Preserve exact file paths, Symbols, Commands, error strings, URLs, and identifiers.
-// - Carry forward only user questions or requests that remain unanswered or require further action. Do *repeat ones that newer history has answered or resolved. Preserve exact wording when carrying one forward.
-// - Preserve consequential workflow state, including whether changes are uncommitted, Committed, Pushed, under review, or merged.
-// - Do *mention the summary process or that context was compacted.|}
-// /* buildPrompt: [update] when a previous checkpoint exists, [legacy]
-//   when it carries the old template's catch-all heading, [jobs] under
-//   the compaction_jobs flag. */
-pub fn build_prompt(legacy: Option<RtAny>) { panic!("RT-TODO: compaction::build_prompt body not yet ported"); }
-//    false) jobs: RtAny update () =
-//  let mut shared =
-//    [
-//      "Summarize only what the user and the assistant said and did. Leave \
-//       out instructions and setup the assistant was given rather than told \
-//       by the user: repository conventions, instruction files such as \
-//       AGENTS.md, and environment details like "
-//      + (if jobs { "this session's ID" } else { "the session ID")
-//      + ". The next agent receives current versions of all of these \
-//         separately.";
-//      summary_template;
-//      summary_rules;
-//      "Do not continue the task or call tools.";
-//      "Return only the structured summary in the requested format. Do not \
-//       include a preamble, explanation, or other commentary.";
-//    ]
-//  if *update {
-//    String::concat "\n\n"
-//      ("You MUST summarize the conversation above into a structured summary \
-//        that will be given to another agent to resume the work."
-//       /*RT-TODO: cons ::*/ , Shared)
-//  } else {
-//    String::concat "\n\n"
-//      ([
-//         "Update the existing checkpoint in the conversation above into one \
-//          consolidated summary.";
-//       ]
-//      /*RT-TODO: list append @*/ + (if legacy {
-//           [
-//             "The existing checkpoint was written { // RT-TODO: with an earlier format \
-//              that recorded far more detail than this one asks for. Rewrite \
-//              it at the level of detail described below rather than carrying \
-//              its detail forward. Keep its requirements, decisions, and \
-//              open questions; they came from earlier conversation with the \
-//              user.";
-//           ]
-//         } else { [])
-//      /*RT-TODO: list append @*/ + [
-//          "Newer history always takes precedence over the existing \
-//           checkpoint. Preserve previous information unless newer history \
-//           clearly contradicts, supersedes, resolves, or makes it stale. \
-//           If something is no longer relevant to continuing the work, you \
-//           may remove it.";
-//          "Incorporate newer requirements, decisions, progress, and \
-//           context. Reconcile Work State and Next Move: move completed \
-//           work out of Active, remove resolved blockers and answered \
-//           questions, and preserve unresolved or pending work.";
-//          "Return only the updated Markdown sections. Do not reproduce the "
-//          + (if jobs {
-//               "`<conversation-checkpoint>`, `<summary>`, \
-//                `<recent-context>`, `<subagents>`, or `<background-work>`"
-//             } else { "`<conversation-checkpoint>`, `<summary>`, or `<recent-context>`")
-//          + " wrapper tags from the previous checkpoint.";
-//        ]
-//      /*RT-TODO: list append @*/ + shared)
-pub fn nudge() { panic!("RT-TODO: compaction::nudge body not yet ported"); }
-//  "The previous response did not fill in the required summary template. Do \
-//   not call tools. Return the summary as text using the exact section \
-//   headings from the template."
+// Ported from lib/compaction.ml (ococ 0.1.249)
+use super::p01::*;
+use super::p02::*;
+use crate::message::Json as MessageJson;
+
+// The retained window preceding a native trigger checkpoint.
+pub fn retained_window_json(entries: &[Entry], keep: i64) -> Vec<MessageJson> {
+    recent_user_messages(entries, keep)
+        .iter()
+        .filter_map(retained_message_json)
+        .collect()
+}
+
+// ---------- summary prompt ----------
+
+pub fn summary_template() -> &'static str {
+    "You MUST use this format for your response (you may omit sections that aren't applicable). Do not include the <template> tags in your response.\n<template>\n## Objective\n- [one or two brief sentences describing what the user is trying to accomplish]\n\n## Requirements\n- [constraints, preferences, requirements, and scope boundaries stated by the user, or \"(none)\"]\n\n## Decisions\n- [decisions already made and why, or \"(none)\"]\n\n## Work State\nBreak the objective into smaller goals and report which are completed, which are being worked on, and which are blocked.\n### Completed\n- [goals that have been completed; otherwise \"(none)\"]\n\n### Active\n- [goals currently being worked on; otherwise \"(none)\"]\n\n### Blocked\n- [anything blocking progress, and why; otherwise \"(none)\"]\n\n## Next Move\n1. [ordered list of next actions, or \"(none)\"]\n\n## Relevant Files\nList the files and directories, other than the current working directory, that another agent would need to open to continue this work. Include at most 15, most important first. Do not list every file that was read or changed. Include paths outside the current working directory when relevant. If none, write \"(none)\".\n- `[file or directory path]`: [brief reason it matters]\n\n## Important Context\n- [facts the next agent cannot continue without and cannot easily find on its own; or \"(none)\"]\n</template>"
+}
+
+pub fn summary_rules() -> &'static str {
+    "Rules:\n- Keep each section concise. Use terse, single-line bullets, not prose paragraphs or nested lists.\n- Prefer short references over detailed restatement. It is fine to leave out information the next agent can recover from the code or the files listed above.\n- Preserve exact file paths, symbols, commands, error strings, URLs, and identifiers.\n- Carry forward only user questions or requests that remain unanswered or require further action. Do not repeat ones that newer history has answered or resolved. Preserve exact wording when carrying one forward.\n- Preserve consequential workflow state, including whether changes are uncommitted, committed, pushed, under review, or merged.\n- Do not mention the summary process or that context was compacted."
+}
+
+// buildPrompt: [update] when a previous checkpoint exists, [legacy]
+// when it carries the old template's catch-all heading, [jobs] under
+// the compaction_jobs flag.
+// OCaml: build_prompt ?(legacy = false) ?(jobs = false) ~update ()
+pub fn build_prompt(legacy: bool, jobs: bool, update: bool) -> String {
+    let shared = vec![
+        format!(
+            "Summarize only what the user and the assistant said and did. Leave out instructions and setup the assistant was given rather than told by the user: repository conventions, instruction files such as AGENTS.md, and environment details like {}. The next agent receives current versions of all of these separately.",
+            if jobs { "this session's ID" } else { "the session ID" }
+        ),
+        summary_template().to_string(),
+        summary_rules().to_string(),
+        "Do not continue the task or call tools.".to_string(),
+        "Return only the structured summary in the requested format. Do not include a preamble, explanation, or other commentary.".to_string(),
+    ];
+    if !update {
+        let mut parts = vec![
+            "You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work.".to_string(),
+        ];
+        parts.extend(shared);
+        parts.join("\n\n")
+    } else {
+        let mut parts = vec![
+            "Update the existing checkpoint in the conversation above into one consolidated summary.".to_string(),
+        ];
+        if legacy {
+            parts.push("The existing checkpoint was written with an earlier format that recorded far more detail than this one asks for. Rewrite it at the level of detail described below rather than carrying its detail forward. Keep its requirements, decisions, and open questions; they came from earlier conversation with the user.".to_string());
+        }
+        parts.push("Newer history always takes precedence over the existing checkpoint. Preserve previous information unless newer history clearly contradicts, supersedes, resolves, or makes it stale. If something is no longer relevant to continuing the work, you may remove it.".to_string());
+        parts.push("Incorporate newer requirements, decisions, progress, and context. Reconcile Work State and Next Move: move completed work out of Active, remove resolved blockers and answered questions, and preserve unresolved or pending work.".to_string());
+        parts.push(format!(
+            "Return only the updated Markdown sections. Do not reproduce the {} wrapper tags from the previous checkpoint.",
+            if jobs {
+                "`<conversation-checkpoint>`, `<summary>`, `<recent-context>`, `<subagents>`, or `<background-work>`"
+            } else {
+                "`<conversation-checkpoint>`, `<summary>`, or `<recent-context>`"
+            }
+        ));
+        parts.extend(shared);
+        parts.join("\n\n")
+    }
+}
+
+pub fn nudge() -> &'static str {
+    "The previous response did not fill in the required summary template. Do not call tools. Return the summary as text using the exact section headings from the template."
+}
+
 pub fn legacy_heading() -> String { "## Additional Context".to_string() }
-pub fn is_legacy_summary(summary: RtAny) { panic!("RT-TODO: compaction::is_legacy_summary body not yet ported"); }
-//  let contains = |i| {  };
-//    i + String::length legacy_heading <= String::length summary
-//    && (String::sub summary i (String::length legacy_heading) = legacy_heading
-//       || contains (i + 1))
-//  contains 0
-// /* A reply fills the template when any line is one of its headings. */
-pub fn summary_filled(text: RtAny) { panic!("RT-TODO: compaction::summary_filled body not yet ported"); }
-//  let mut headings =
-//    summary_template /*RT-TODO: pipe |>*/ String::split_on_char b'\n'
-//    /*RT-TODO: pipe |>*/ list::filter (|line|
-//           String::length line >= 2 && String::sub line 0 2 = "##")
-//  text /*RT-TODO: pipe |>*/ String::split_on_char b'\n'
-//  /*RT-TODO: pipe |>*/ list::exists (|line| list::mem (String::trim line) headings)
-// /* Failure wording from summarize/stream */
-pub fn nothing_to_compact(__arg0: RtAny, __arg1: RtAny) { panic!("RT-TODO: compaction::nothing_to_compact body not yet ported"); }
-// pub fn nothing_to_compact(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
-//  { type_ = "compaction.unavailable"; message = "Nothing to compact yet";
-//    status = None; retryAfterMs = None; response_body = None }
-pub fn summary_rejected(text: RtAny, __arg1: RtAny, __arg2: RtAny) { panic!("RT-TODO: compaction::summary_rejected body not yet ported"); }
-// pub fn summary_rejected(text: RtAny, __arg1: RtAny /*RT-TODO: pattern :*/, __arg2: RtAny /*RT-TODO: pattern Message.error*/) {
-//  {
-//    type_ = "compaction.failed";
-//    message =
-//      (if String::trim text != "" {
-//         "Compaction summary did not match the required template"
-//       } else { "Compaction produced no summary");
-//    status = None;
-//    retryAfterMs = None; response_body = None;
-pub fn summary_output_limit(__arg0: RtAny, __arg1: RtAny) { panic!("RT-TODO: compaction::summary_output_limit body not yet ported"); }
-// pub fn summary_output_limit(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
-//  {
-//    type_ = "compaction.failed";
-//    message = "Compaction summary reached the output token limit";
-//    status = None;
-//    retryAfterMs = None; response_body = None;
-pub fn interrupted(__arg0: RtAny, __arg1: RtAny) { panic!("RT-TODO: compaction::interrupted body not yet ported"); }
-// pub fn interrupted(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
-//  {
-//    type_ = "compaction.interrupted";
-//    message = "Compaction was interrupted";
-//    status = None;
-//    retryAfterMs = None; response_body = None;
-pub fn cannot_reduce(__arg0: RtAny, __arg1: RtAny) { panic!("RT-TODO: compaction::cannot_reduce body not yet ported"); }
-// pub fn cannot_reduce(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern Message.error*/) {
-//  {
-//    type_ = "compaction.failed";
-//    message =
-//      "The compaction request cannot be reduced further without losing the \
-//       latest exchange or checkpoint";
-//    status = None;
-//    retryAfterMs = None; response_body = None;
-// /* ---------- transcript flattening / prune ---------- */
-// /* [value] cut to TRANSCRIPT_CLIP code points from its start and end. */
-pub fn clip(value: RtAny) { panic!("RT-TODO: compaction::clip body not yet ported"); }
-//  let mut count = codepoint_count value;
-//  if count <= transcript_clip { value
-//  } else {
-//    let mut half = transcript_clip / 2;
-//    let mut head_bytes = utf8_prefix_bytes value half;
-//    let mut tail_start = utf8_prefix_bytes value (count - half);
-//    String::sub value 0 head_bytes
-//    + format! "\n[… %d characters omitted …]\n" (count - transcript_clip)
-//    + String::sub value tail_start (String::length value - tail_start)
-// /* One entry as transcript lines at a shortening level; empty for what
-//   that level leaves out. Reasoning, media and instruction updates
-//   never enter the transcript. */
-pub fn flatten_entry(level: RtAny, entry: RtAny) { panic!("RT-TODO: compaction::flatten_entry body not yet ported"); }
-//  if level >= omitted_level { ""
-//  } else {
-//    match entry {
-//    Compaction _ => ""
-//    Message (crate::message::System(_)) => ""
-//    Message (crate::message::User(user)) =>
-//        "[User]: " + (if level >= user_only { clip user.text } else { user.text)
-//    Message (crate::message::Synthetic(synthetic)) =>
-//        if level >= user_only { ""
-//        } else { "[Synthetic context]: " + synthetic.text
-//    Message (crate::message::Assistant(assistant)) =>
-//        if level >= user_only { ""
-//        } else {
-//          assistant.content
-//          /*RT-TODO: pipe |>*/ list::concat_map (match __arg { // RT-TODO: function
-//               crate::message::Text { text; _ } =>
-//                   if text = "" { [] } else { [ "[Assistant]: " + text ]
-//               crate::message::Reasoning _ | crate::message::Compaction_part(_) => []
-//               crate::message::Tool(tool) =>
-//                   let mut input =
-//                     match tool.state {
-//                     crate::message::Streaming { input } => input
-//                     crate::message::Running { input; _ }
-//                     crate::message::Completed { input; _ }
-//                     crate::message::Error { input; _ } =>
-//                         crate::provider_openai::json_to_string (crate::message::Object(input))
-//                   let mut call =
-//                     "[Assistant tool call]: " + tool.name + "("
-//                     + (if level >= outputs_removed { clip input } else { input)
-//                     + ")"
-//                   (match tool.state {
-//                    crate::message::Completed { content; _ } =>
-//                        if level >= outputs_removed {
-//                          [ call; "[Tool result omitted]" ]
-//                        } else {
-//                          let mut output = serialize_tool_content content;
-//                          [
-//                            call;
-//                            "[Tool result]: "
-//                            + (if level >= outputs_clipped { clip output
-//                               } else { output);
-//                          ]
-//                    crate::message::Error { error; _ } =>
-//                        if level >= outputs_removed {
-//                          [ call; "[Tool error omitted]" ]
-//                        } else {
-//                          [
-//                            call;
-//                            "[Tool error]: "
-//                            + (if level >= outputs_clipped { clip error.message
-//                               } else { error.message);
-//                          ]
-//                    crate::message::Streaming _ | crate::message::Running(_) => [ call ]))
-//          /*RT-TODO: pipe |>*/ String::concat "\n"
-//    Message (crate::message::LocationSwitched(switched)) =>
-//        let mut text =
-//          "[User]: The working directory has been changed to "
-//          + switched.location.directory + "."
-//        if level >= user_only { clip text } else { text
-//    Message (crate::message::Skill(skill)) =>
-//        if level >= user_only { ""
-//        } else { "[Skill activated: " + skill.name + "]\n" + skill.text
-//    Message (crate::message::Shell(shell)) =>
-//        if level >= user_only { ""
-//        } else {
-//          let mut background =
-//            match shell.base.metadata {
-//            Some(fields) =>
-//                list::assoc_opt "background" fields
-//                = Some (crate::message::Bool(true))
-//            None => false
-//          if background { ""
-//          } else {
-//            let mut output =
-//              match shell.output { Some(o) -> o.output | None -> ""
-//            "[Shell]: " + shell.command + "\n"
-//            + (if level >= outputs_removed { "[Tool result omitted]"
-//               } else { if level >= outputs_clipped { clip output
-//               } else { truncate_tool_output output)
-//    Message (crate::message::AgentSelected _ | crate::message::ModelSelected _ | crate::message::Idle _ | crate::message::Compaction(_))
-//      ->
-//        ""
-// /* History that has to change is sent as text: exchanges (a user
-//   message and the replies to it) shortened oldest first, one level
-//   at a time, until the transcript fits [target] beside [lead] (the
-//   previous checkpoint text). The newest exchange is shortened but
-//   never omitted; [None] when it cannot fit even so. [recent] is a
-//   previous summary's kept text, whole until omitted. */
-pub fn flatten_and_drop_oldest(lead: Option<RtAny>) { panic!("RT-TODO: compaction::flatten_and_drop_oldest body not yet ported"); }
-//    "") recent: RtAny target entries =
-//  let mut groups =
-//    list::fold_left
-//      (fun groups entry ->
-//        match (entry, Groups) {
-//        Message (crate::message::User(_)), _ => [ entry ] /*RT-TODO: cons ::*/ , groups
-//        _, [] => [ [ entry ] ]
-//        | _, group /*RT-TODO: cons ::*/ , rest => (group /*RT-TODO: list append @*/ + [ entry ]) /*RT-TODO: cons ::*/ , Rest)
-//      [] entries
-//    /*RT-TODO: pipe |>*/ list::rev
-//  let mut exchanges =
-//    (if recent = "" { []
-//     } else {
-//       [
-//         list::map
-//           (|level| if level = omitted_level { "" } else { recent)
-//           transcript_levels;
-//       ])
-//    /*RT-TODO: list append @*/ + (groups
-//       /*RT-TODO: pipe |>*/ list::map (|group|
-//              list::map
-//                (|level|
-//                  group
-//                  /*RT-TODO: pipe |>*/ list::map (flatten_entry level)
-//                  /*RT-TODO: pipe |>*/ list::filter (|text| text != "")
-//                  /*RT-TODO: pipe |>*/ String::concat "\n")
-//                transcript_levels)
-//       /*RT-TODO: pipe |>*/ list::filter (|renders| list::hd renders != ""))
-//  match exchanges {
-//  [] => None
-//  _ =>
-//      let note = |omitted| {  };
-//        if omitted = 0 { ""
-//        } else {
-//          format! "[%d older %s omitted]\n\n" omitted
-//            (if omitted = 1 { "exchange" } else { "exchanges")
-//      let size = |text| { if text = "" { 0 } else { estimate_text text + 1 }
-//      let mut room =
-//        target - estimate_text lead
-//        - estimate_text (note (list_::length exchanges))
-//      let mut levels = array::make (list_::length exchanges) 0;
-//      let mut renders = array::of_list exchanges;
-//      let mut total =
-//        ref
-//          (array::fold_left
-//             (fun sum renders -> sum + size (list_::nth renders 0))
-//             0 renders)
-//      let mut newest = array::length renders - 1;
-//      list::iter
-//        (|level|
-//          let mut index = ref 0;
-//          while *index < array::length renders && *total > room {
-//            /* The newest exchange is shortened but never left out. */
-//            if !/*index = newest && list::nth renders./*index) level = "")
-//            { {
-//              total =
-//                *total
-//                + size (list::nth renders./*index) level)
-//                - size (list::nth renders./*index) levels./*index));
-//              levels./*index) <- level
-//            };
-//            index += 1
-//          })
-//        (list::tl transcript_levels);
-//      if *total > room { None
-//      } else {
-//        let mut omitted =
-//          array::fold_left
-//            (fun count index ->
-//              Vec<if>::nth renders.(index) levels.(index) = "" { count + 1
-//              } else { count)
-//            0
-//            (array::init (array::length renders) fun_mod::id)
-//        let mut text =
-//          renders
-//          /*RT-TODO: pipe |>*/ array::mapi (fun index renders -> list::nth renders levels.(index))
-//          /*RT-TODO: pipe |>*/ array::to_list
-//          /*RT-TODO: pipe |>*/ list::filter (|text| text != "")
-//          /*RT-TODO: pipe |>*/ String::concat "\n\n"
-//        Some (note omitted + text, omitted)
-// /* ---------- overflow and trigger planning ---------- */
-pub enum TriggerReason { Auto_trigger, Overflow_trigger, Manual_trigger } // RT-TODO: orig type alias Auto_trigger | Overflow_trigger | Manual_trigger
-// /* First overflow attempt aims below the rejected size. */
-pub fn overflow_budget(cap: RtAny, estimate_total: RtAny) { panic!("RT-TODO: compaction::overflow_budget body not yet ported"); }
-//  min cap (int_of_float (f64::floor (float_of_int estimate_total * list::hd shrink_steps)))
-// /* Next shrink target after [rejections] "too long" rejections of a
-//   request first estimated at [rejected]; [None] gives up. */
-pub fn next_shrink_target(rejections: RtAny, rejected: RtAny) { panic!("RT-TODO: compaction::next_shrink_target body not yet ported"); }
-//  Vec<match>::nth_opt shrink_steps rejections {
-//  None => None
-//  Some(step) => Some (int_of_float (f64::floor (float_of_int rejected * step)))
+
+pub fn is_legacy_summary(summary: &str) -> bool {
+    summary.contains(&legacy_heading())
+}
+
+// A reply fills the template when any line is one of its headings.
+pub fn summary_filled(text: &str) -> bool {
+    let headings: Vec<&str> = summary_template()
+        .split('\n')
+        .filter(|line| line.len() >= 2 && &line[..2] == "##")
+        .collect();
+    text.split('\n').any(|line| headings.contains(&line.trim()))
+}
+
+// Failure wording from summarize/stream
+pub fn nothing_to_compact() -> crate::message::Error {
+    crate::message::Error {
+        type_: "compaction.unavailable".to_string(),
+        message: "Nothing to compact yet".to_string(),
+        status: None,
+        retryAfterMs: None,
+        response_body: None,
+    }
+}
+
+pub fn summary_rejected(text: &str) -> crate::message::Error {
+    crate::message::Error {
+        type_: "compaction.failed".to_string(),
+        message: if !text.trim().is_empty() {
+            "Compaction summary did not match the required template".to_string()
+        } else {
+            "Compaction produced no summary".to_string()
+        },
+        status: None,
+        retryAfterMs: None,
+        response_body: None,
+    }
+}
+
+pub fn summary_output_limit() -> crate::message::Error {
+    crate::message::Error {
+        type_: "compaction.failed".to_string(),
+        message: "Compaction summary reached the output token limit".to_string(),
+        status: None,
+        retryAfterMs: None,
+        response_body: None,
+    }
+}
+
+pub fn interrupted() -> crate::message::Error {
+    crate::message::Error {
+        type_: "compaction.interrupted".to_string(),
+        message: "Compaction was interrupted".to_string(),
+        status: None,
+        retryAfterMs: None,
+        response_body: None,
+    }
+}
+
+pub fn cannot_reduce() -> crate::message::Error {
+    crate::message::Error {
+        type_: "compaction.failed".to_string(),
+        message: "The compaction request cannot be reduced further without losing the latest exchange or checkpoint".to_string(),
+        status: None,
+        retryAfterMs: None,
+        response_body: None,
+    }
+}
+
+// ---------- transcript flattening / prune ----------
+
+// [value] cut to TRANSCRIPT_CLIP code points from its start and end.
+pub fn clip(value: &str) -> String {
+    let count = codepoint_count(value);
+    if count <= transcript_clip() {
+        value.to_string()
+    } else {
+        let half = transcript_clip() / 2;
+        let head_bytes = utf8_prefix_bytes(value, half);
+        let tail_start = utf8_prefix_bytes(value, count - half);
+        format!(
+            "{}\n[… {} characters omitted …]\n{}",
+            &value[..head_bytes as usize],
+            count - transcript_clip(),
+            &value[tail_start as usize..]
+        )
+    }
+}
+
+// One entry as transcript lines at a shortening level; empty for what
+// that level leaves out. Reasoning, media and instruction updates
+// never enter the transcript.
+pub fn flatten_entry(level: i64, entry: &Entry) -> String {
+    use crate::message::{AssistantContent, T as Message, ToolState};
+    if level >= omitted_level() {
+        return String::new();
+    }
+    match entry {
+        Entry::Compaction(_) => String::new(),
+        Entry::Message(Message::System { .. }) => String::new(),
+        Entry::Message(Message::User { text, .. }) => {
+            format!("[User]: {}", if level >= user_only() { clip(text) } else { text.clone() })
+        }
+        Entry::Message(Message::Synthetic { text, .. }) => {
+            if level >= user_only() {
+                String::new()
+            } else {
+                format!("[Synthetic context]: {}", text)
+            }
+        }
+        Entry::Message(Message::Assistant { content, .. }) => {
+            if level >= user_only() {
+                return String::new();
+            }
+            let mut lines: Vec<String> = Vec::new();
+            for part in content {
+                match part {
+                    AssistantContent::Text { text, .. } => {
+                        if !text.is_empty() {
+                            lines.push(format!("[Assistant]: {}", text));
+                        }
+                    }
+                    AssistantContent::Reasoning { .. }
+                    | AssistantContent::Compaction_part { .. } => {}
+                    AssistantContent::Tool { name, state, .. } => {
+                        let input = match state {
+                            ToolState::Streaming { input } => input.clone(),
+                            ToolState::Running { input, .. }
+                            | ToolState::Completed { input, .. }
+                            | ToolState::Error { input, .. } => {
+                                crate::provider_openai::json_to_string(&MessageJson::Object(input.clone()))
+                            }
+                        };
+                        let call = format!(
+                            "[Assistant tool call]: {}({})",
+                            name,
+                            if level >= outputs_removed() { clip(&input) } else { input }
+                        );
+                        match state {
+                            ToolState::Completed { content, .. } => {
+                                if level >= outputs_removed() {
+                                    lines.push(call);
+                                    lines.push("[Tool result omitted]".to_string());
+                                } else {
+                                    let output = serialize_tool_content(content);
+                                    lines.push(call);
+                                    lines.push(format!(
+                                        "[Tool result]: {}",
+                                        if level >= outputs_clipped() { clip(&output) } else { output }
+                                    ));
+                                }
+                            }
+                            ToolState::Error { error, .. } => {
+                                if level >= outputs_removed() {
+                                    lines.push(call);
+                                    lines.push("[Tool error omitted]".to_string());
+                                } else {
+                                    lines.push(call);
+                                    lines.push(format!(
+                                        "[Tool error]: {}",
+                                        if level >= outputs_clipped() {
+                                            clip(&error.message)
+                                        } else {
+                                            error.message.clone()
+                                        }
+                                    ));
+                                }
+                            }
+                            ToolState::Streaming { .. } | ToolState::Running { .. } => {
+                                lines.push(call);
+                            }
+                        }
+                    }
+                }
+            }
+            lines.join("\n")
+        }
+        Entry::Message(Message::LocationSwitched { location, .. }) => {
+            let text = format!(
+                "[User]: The working directory has been changed to {}.",
+                location.directory
+            );
+            if level >= user_only() { clip(&text) } else { text }
+        }
+        Entry::Message(Message::Skill { name, text, .. }) => {
+            if level >= user_only() {
+                String::new()
+            } else {
+                format!("[Skill activated: {}]\n{}", name, text)
+            }
+        }
+        Entry::Message(Message::Shell { base, command, output, .. }) => {
+            if level >= user_only() {
+                return String::new();
+            }
+            let background = match &base.metadata {
+                Some(fields) => fields
+                    .iter()
+                    .any(|(k, v)| k == "background" && matches!(v, MessageJson::Bool(true))),
+                None => false,
+            };
+            if background {
+                String::new()
+            } else {
+                let output = output.as_ref().map(|o| o.output.as_str()).unwrap_or("");
+                format!(
+                    "[Shell]: {}\n{}",
+                    command,
+                    if level >= outputs_removed() {
+                        "[Tool result omitted]".to_string()
+                    } else if level >= outputs_clipped() {
+                        clip(output)
+                    } else {
+                        truncate_tool_output(output)
+                    }
+                )
+            }
+        }
+        Entry::Message(
+            Message::AgentSelected { .. }
+            | Message::ModelSelected { .. }
+            | Message::Idle { .. }
+            | Message::Compaction { .. },
+        ) => String::new(),
+    }
+}
+
+// History that has to change is sent as text: exchanges (a user
+// message and the replies to it) shortened oldest first, one level
+// at a time, until the transcript fits [target] beside [lead] (the
+// previous checkpoint text). The newest exchange is shortened but
+// never omitted; [None] when it cannot fit even so. [recent] is a
+// previous summary's kept text, whole until omitted.
+// OCaml: flatten_and_drop_oldest ?(lead = "") ?(recent = "") ~target entries
+pub fn flatten_and_drop_oldest(
+    lead: &str,
+    recent: &str,
+    target: i64,
+    entries: &[Entry],
+) -> Option<(String, i64)> {
+    // groups: newest-first list of groups, each group in order.
+    let mut groups: Vec<Vec<&Entry>> = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Message(crate::message::T::User { .. }) => groups.push(vec![entry]),
+            _ => match groups.last_mut() {
+                None => groups.push(vec![entry]),
+                Some(group) => group.push(entry),
+            },
+        }
+    }
+    // OCaml fold builds groups reversed then List.rev; the fold above
+    // appends in order, which is the same final order.
+    let mut exchanges: Vec<Vec<String>> = Vec::new();
+    if !recent.is_empty() {
+        exchanges.push(
+            transcript_levels()
+                .iter()
+                .map(|level| {
+                    if *level == omitted_level() {
+                        String::new()
+                    } else {
+                        recent.to_string()
+                    }
+                })
+                .collect(),
+        );
+    }
+    for group in &groups {
+        let renders: Vec<String> = transcript_levels()
+            .iter()
+            .map(|level| {
+                group
+                    .iter()
+                    .map(|entry| flatten_entry(*level, entry))
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .collect();
+        if !renders[0].is_empty() {
+            exchanges.push(renders);
+        }
+    }
+    if exchanges.is_empty() {
+        return None;
+    }
+    let note = |omitted: i64| -> String {
+        if omitted == 0 {
+            String::new()
+        } else {
+            format!(
+                "[{} older {} omitted]\n\n",
+                omitted,
+                if omitted == 1 { "exchange" } else { "exchanges" }
+            )
+        }
+    };
+    let size = |text: &str| if text.is_empty() { 0 } else { estimate_text(text) + 1 };
+    let room = target - estimate_text(lead) - estimate_text(&note(exchanges.len() as i64));
+    let mut levels = vec![0usize; exchanges.len()];
+    let mut total: i64 = exchanges.iter().map(|renders| size(&renders[0])).sum();
+    let newest = exchanges.len() - 1;
+    for level in transcript_levels().into_iter().skip(1) {
+        let mut index = 0;
+        while index < exchanges.len() && total > room {
+            // The newest exchange is shortened but never left out.
+            if !(index == newest && exchanges[index][level as usize].is_empty()) {
+                total += size(&exchanges[index][level as usize])
+                    - size(&exchanges[index][levels[index]]);
+                levels[index] = level as usize;
+            }
+            index += 1;
+        }
+    }
+    if total > room {
+        return None;
+    }
+    let omitted = (0..exchanges.len())
+        .filter(|index| exchanges[*index][levels[*index]].is_empty())
+        .count() as i64;
+    let text = exchanges
+        .iter()
+        .enumerate()
+        .map(|(index, renders)| renders[levels[index]].clone())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some((format!("{}{}", note(omitted), text), omitted))
+}
+
+// ---------- overflow and trigger planning ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerReason {
+    Auto_trigger,
+    Overflow_trigger,
+    Manual_trigger,
+}
+
+// First overflow attempt aims below the rejected size.
+pub fn overflow_budget(cap: i64, estimate_total: i64) -> i64 {
+    std::cmp::min(
+        cap,
+        (estimate_total as f64 * shrink_steps()[0]).floor() as i64,
+    )
+}
+
+// Next shrink target after [rejections] "too long" rejections of a
+// request first estimated at [rejected]; [None] gives up.
+pub fn next_shrink_target(rejections: i64, rejected: i64) -> Option<i64> {
+    if rejections < 0 {
+        return None;
+    }
+    shrink_steps()
+        .get(rejections as usize)
+        .map(|step| (rejected as f64 * step).floor() as i64)
+}
+
+#[derive(Clone)]
 pub enum Plan {
     Skipped, // only auto/overflow skip: fits, or automatic is off
     Proceed {
         budget: i64,
-        split: Option<Split>, //None: nothing to compact yet // RT-TODO: orig type Option<split>,
+        split: Option<Split>, // None: nothing to compact yet
         prompt: String,
         update: bool,
     },
-// /* compact() up to the model call: automatic off skips everything but
-//   manual; auto skips when not due; overflow budgets below the
-//   rejected estimate; the summary prompt updates a previous
-//   checkpoint when one leads the history. */
 }
-pub fn plan(jobs: Option<RtAny>) { panic!("RT-TODO: compaction::plan body not yet ported"); }
-// pub fn plan(jobs: Option<RtAny> {
-//    false) settings limit model reason estimate entries =
-//  if reason != Manual_trigger && *settings.auto { Skipped
-//  } else {
-//    let mut ceiling = calculate_ceiling limit settings.buffer;
-//    if
-//      reason = Auto_trigger
-//      && !(due model ceiling estimate entries)
-//    { Skipped
-//    } else {
-//      let mut cap = cap limit settings.buffer;
-//      let mut budget =
-//        match reason {
-//        Overflow_trigger => overflow_budget cap /*~*/estimate_total: (total estimate)
-//        Auto_trigger | Manual_trigger => cap
-//      let mut previous = previous_summary entries;
-//      Proceed
-//        {
-//          budget;
-//          split = split_conversation entries settings.keep;
-//          prompt =
-//            build_prompt /*~*/update: (previous != None)
-//              /*~*/legacy: (option::fold /*~*/none: false /*~*/some: is_legacy_summary previous)
-//              jobs ();
-//          update = previous != None;
-// /* ---------- history window (history.ts + to-llm-message.ts) ---------- */
-pub fn entry_of_message() { panic!("RT-TODO: compaction::entry_of_message body not yet ported"); }
-//    function
-//  crate::message::Compaction { base; reason; status } =>
-//      Compaction
-//        {
-//          base;
-//          reason = (if reason = "manual" { Manual } else { Auto);
-//          status =
-//            (match status {
-//             crate::message::Compaction_running { summary } => Running { summary }
-//             crate::message::Compaction_completed(c) =>
-//                 Completed
-//                   {
-//                     model = c.model;
-//                     credentialID = c.credentialID;
-//                     native_messages = c.native_messages;
-//                     summary = c.summary;
-//                     cost = c.cost;
-//                     tokens = c.tokens;
-//             crate::message::Compaction_failed(f) =>
-//                 Failed { error = f.error; cost = f.cost; tokens = f.tokens });
-//  message => Message message
-pub fn entries_of_history(history: RtAny) { panic!("RT-TODO: compaction::entries_of_history body not yet ported"); }
-//    list::map entry_of_message history
-// /* History loads from the latest completed compaction
-//   (history.ts): entries before it are covered by the checkpoint
-//   and no longer count toward the estimate or the split. */
-pub fn window_entries(history: RtAny) { panic!("RT-TODO: compaction::window_entries body not yet ported"); }
-//  let mut entries = entries_of_history history;
-//  let mut latest = last_index_where is_completed_compaction entries;
-//  if latest < 0 { entries
-//  } else {
-//    /* History rebuilds the kept recent text from metadata.keepID
-//       into metadata.recent (history.ts), so the checkpoint text
-//       and its estimate carry it. */
-//    let mut checkpoint =
-//      Vec<match>::nth entries latest {
-//      Compaction message if kept_text message = "" => (
-//          match keep_id message {
-//          Some(keep) =>
-//              let mut from_keep = match __arg { // RT-TODO: function
-//                [] => []
-//                | entry /*RT-TODO: cons ::*/ , rest ->
-//                    if entry_id entry = keep { entry /*RT-TODO: cons ::*/ , rest
-//                    } else { from_keep rest
-//              let mut kept =
-//                from_keep (list::filteri (fun i _ -> i < latest) entries)
-//                /*RT-TODO: pipe |>*/ list::map message_to_text
-//                /*RT-TODO: pipe |>*/ list::filter (|text| text != "")
-//                /*RT-TODO: pipe |>*/ String::concat "\n\n"
-//              if kept = "" { Compaction message
-//              } else {
-//                Compaction
-//                  {
-//                    message { // RT-TODO: with
-//                    base =
-//                      {
-//                        message.base { // RT-TODO: with
-//                        metadata =
-//                          Some
-//                            (option::value message.base.metadata /*~*/default: []
-//                            /*RT-TODO: list append @*/ + [ ("recent", crate::message::String(kept)) ]);
-//                      };
-//          None => Compaction message)
-//      entry => entry
-//    checkpoint /*RT-TODO: cons ::*/ , list::filteri (fun index _ -> index > latest) entries
-// /* History loads from the latest completed compaction: earlier
-//   messages drop, the checkpoint opens the window as a synthetic
-//   user text, and the kept tail (metadata.keepID onward, or the
-//   stored recent text) follows it. Running/failed compactions
-//   carry no window and drop out of the model history. */
-pub fn window_history_raw(history: RtAny) { panic!("RT-TODO: compaction::window_history_raw body not yet ported"); }
-//  let mut entries = entries_of_history history;
-//  let mut latest =
-//    last_index_where is_completed_compaction entries
-//  if latest < 0 {
-//    list::filter
-//      (function crate::message::Compaction _ -> false | _ -> true)
-//      history
-//  } else {
-//    let mut checkpoint = list::nth entries latest;
-//    let mut summary = option::value (previous_summary [ checkpoint ]) /*~*/default: "";
-//    let mut kept =
-//      match checkpoint {
-//      Compaction message => (
-//          match keep_id message {
-//          Some(keep) =>
-//              let mut from_keep = match __arg { // RT-TODO: function
-//                [] => []
-//                | entry /*RT-TODO: cons ::*/ , rest ->
-//                    if entry_id entry = keep { entry /*RT-TODO: cons ::*/ , rest
-//                    } else { from_keep rest
-//              from_keep (list::filteri (fun i _ -> i < latest) entries)
-//              /*RT-TODO: pipe |>*/ list::map message_to_text
-//              /*RT-TODO: pipe |>*/ list::filter (|text| text != "")
-//              /*RT-TODO: pipe |>*/ String::concat "\n\n"
-//          None => kept_text message)
-//      Message _ => ""
-//    let mut after =
-//      history
-//      /*RT-TODO: pipe |>*/ list::filteri (fun i _ -> i > latest)
-//      /*RT-TODO: pipe |>*/ list::filter (function crate::message::Compaction _ -> false | _ -> true)
-//    let mut lists =
-//      match checkpoint {
-//      Compaction message => checkpoint_lists message
-//      Message _ => []
-//    /* A native window replays in place of the history it covers
-//       (to-llm-message.ts decodeNativeWindow): canonical messages
-//       decode back, the encrypted compaction part included, so
-//       provider lowering can replay it to its originating
-//       provider/API; the jobs lists follow as one user message. */
-//    let mut native_messages =
-//      match checkpoint {
-//      Compaction
-//          { status = Completed { native_messages = Some(messages); _ }; _ } ->
-//          Some(messages)
-//      _ => None
-//    match native_messages {
-//    None =>
-//        crate::message::synthetic (checkpoint_text lists summary kept ()) /*RT-TODO: cons ::*/ , after
-//    Some(messages) =>
-//        let mut model =
-//          match checkpoint {
-//          Compaction { status = Completed { model = Some(model); _ }; _ } =>
-//              model
-//          _ => { crate::message::id = ""; providerID = ""; variant = None }
-//        let string_field = |name, fields| {  };
-//          Vec<match>::assoc_opt name fields {
-//          Some (crate::message::String(value)) => Some(value)
-//          _ => None
-//        let parts_of = |fields| {  };
-//          Vec<match>::assoc_opt "content" fields {
-//          Some (crate::message::Array(parts)) => parts
-//          Some (crate::message::String(text)) =>
-//              [ crate::message::Object
-//                  [ ("type", crate::message::String "text");
-//                    ("text", crate::message::String(text)) ] ]
-//          _ => []
-//        let tool_result_content = |fields| {  };
-//          Vec<match>::assoc_opt "result" fields {
-//          Some (crate::message::Object(result)) => (
-//              match (string_field "type" result, list::assoc_opt "value" result) {
-//              Some("content"), Some (crate::message::Array(items)) =>
-//                  list::filter_map
-//                    (match __arg { // RT-TODO: function
-//                      crate::message::Object(item) => (
-//                          match string_field "type" item {
-//                          Some("text") =>
-//                              option::map
-//                                (|text| crate::message::ToolText { text })
-//                                (string_field "text" item)
-//                          _ =>
-//                              let mut mime =
-//                                option::value (string_field "mime" item)
-//                                  /*~*/default: "application/octet-stream"
-//                              option::map
-//                                (|uri|
-//                                  crate::message::ToolFile
-//                                    { uri; mime; name = string_field "name" item })
-//                                (string_field "uri" item))
-//                      _ => None)
-//                    items
-//              _, Some (crate::message::String(value)) =>
-//                  [ crate::message::ToolText { text = value } ]
-//              _, Some(value) =>
-//                  [ crate::message::ToolText { text = crate::provider_openai::json_to_string value } ]
-//              _ => [])
-//          _ => []
-//        let mut file_of_media_part = match __arg { // RT-TODO: function
-//          crate::message::Object part if string_field "type" part = Some("media") => (
-//              Vec<match>::assoc_opt "media" part {
-//              Some (crate::message::Object(media)) =>
-//                  let mut mime =
-//                    option::value (string_field "mediaType" media)
-//                      /*~*/default: "application/octet-stream"
-//                  let attachment = |data, source| {  };
-//                    crate::message::Object
-//                      ([
-//                         ("data", crate::message::String(data));
-//                         ("mime", crate::message::String(mime));
-//                         ("source", source);
-//                       ]
-//                      /*RT-TODO: list append @*/ +
-//                      match string_field "filename" part {
-//                      Some(name) => [ ("name", crate::message::String(name)) ]
-//                      None => [])
-//                  (match string_field "type" media {
-//                   Some ("base64" | "bytes") =>
-//                       option::map
-//                         (|data|
-//                           attachment data
-//                             (crate::message::Object [ ("type", crate::message::String "inline") ]))
-//                         (string_field "data" media)
-//                   Some("url") =>
-//                       option::map
-//                         (|url|
-//                           attachment ""
-//                             (crate::message::Object
-//                                [
-//                                  ("type", crate::message::String "uri");
-//                                  ("uri", crate::message::String(url));
-//                                ]))
-//                         (string_field "url" media)
-//                   _ => None)
-//              _ => None)
-//          _ => None
-//        let mut assistant_part = match __arg { // RT-TODO: function
-//          crate::message::Object(fields) => (
-//              match string_field "type" fields {
-//              Some("text") =>
-//                  option::map
-//                    (|text| crate::message::Text { text; native = None })
-//                    (string_field "text" fields)
-//              Some("reasoning") =>
-//                  Some
-//                    (crate::message::Reasoning
-//                       { text =
-//                           option::value (string_field "text" fields)
-//                             /*~*/default: "";
-//                         native =
-//                           (match string_field "encrypted" fields {
-//                            Some(encrypted) =>
-//                                Some
-//                                  [ ("encrypted", crate::message::String(encrypted)) ]
-//                            None => None);
-//                         time_created = None;
-//                         time_completed = None })
-//              Some("compaction") =>
-//                  option::map
-//                    (|provider|
-//                      crate::message::Compaction_part
-//                        { provider;
-//                          id = string_field "id" fields;
-//                          encrypted = string_field "encrypted" fields;
-//                          text = string_field "text" fields })
-//                    (string_field "provider" fields)
-//              Some("tool-call") =>
-//                  option::map
-//                    (|name|
-//                      let mut input =
-//                        Vec<match>::assoc_opt "input" fields {
-//                        Some (crate::message::Object(input)) => input
-//                        Some(other) => [ ("value", other) ]
-//                        None => []
-//                      crate::message::Tool
-//                        {
-//                          id = option::value (string_field "id" fields) /*~*/default: "";
-//                          name;
-//                          executed =
-//                            (Vec<match>::assoc_opt "providerExecuted" fields {
-//                             Some (crate::message::Bool(value)) => Some(value)
-//                             _ => None);
-//                          native = None;
-//                          state =
-//                            crate::message::Completed { input; content = []; metadata = None };
-//                          time_created = crate::message::now_ms ();
-//                          time_ran = None;
-//                          time_completed = None;
-//                        })
-//                    (string_field "name" fields)
-//              Some("tool-result") =>
-//                  option::map
-//                    (|name|
-//                      crate::message::Tool
-//                        {
-//                          id = option::value (string_field "id" fields) /*~*/default: "";
-//                          name;
-//                          executed =
-//                            (Vec<match>::assoc_opt "providerExecuted" fields {
-//                             Some (crate::message::Bool(value)) => Some(value)
-//                             _ => None);
-//                          native = None;
-//                          state =
-//                            crate::message::Completed
-//                              {
-//                                input = [];
-//                                content = tool_result_content fields;
-//                                metadata = None;
-//                              };
-//                          time_created = crate::message::now_ms ();
-//                          time_ran = None;
-//                          time_completed = None;
-//                        })
-//                    (string_field "name" fields)
-//              _ => None)
-//          _ => None
-//        let merge_tool_results = |content| {  };
-//          let loop = |acc| { match __arg { // RT-TODO: function };
-//            [] => list::rev acc
-//            crate::message::Result<Tool, String> /*RT-TODO: cons ::*/ , rest
-//              when (match result.state {
-//                    | crate::message::Completed { input = []; content = _ /*RT-TODO: cons ::*/ , _; _ } => true
-//                    _ => false)
-//                   && list::exists
-//                        (match __arg { // RT-TODO: function
-//                          crate::message::Tool(call) => call.id = result.id
-//                          _ => false)
-//                        acc ->
-//                let mut acc =
-//                  list::map
-//                    (match __arg { // RT-TODO: function
-//                      crate::message::Tool call if call.id = result.id => (
-//                          match (call.state, result.state) {
-//                          ( crate::message::Completed(completed),
-//                              crate::message::Completed { content; _ } ) ->
-//                              crate::message::Tool
-//                                {
-//                                  call { // RT-TODO: with
-//                                  state =
-//                                    crate::message::Completed { completed { // RT-TODO: with content };
-//                          _ => crate::message::Tool(call))
-//                      other => other)
-//                    acc
-//                loop acc rest
-//            | item /*RT-TODO: cons ::*/ , rest => loop (item /*RT-TODO: cons ::*/ , acc) rest
-//          loop [] content
-//        let mut decoded =
-//          messages
-//          /*RT-TODO: pipe |>*/ list::filter_map (match __arg { // RT-TODO: function
-//               crate::message::Object(fields) => (
-//                   match string_field "role" fields {
-//                   Some("user") =>
-//                       let mut parts = parts_of fields;
-//                       let mut text =
-//                         parts
-//                         /*RT-TODO: pipe |>*/ list::filter_map (match __arg { // RT-TODO: function
-//                              crate::message::Object part
-//                                when string_field "type" part = Some("text") ->
-//                                  string_field "text" part
-//                              _ => None)
-//                         /*RT-TODO: pipe |>*/ String::concat ""
-//                       let mut files = list::filter_map file_of_media_part parts;
-//                       if text = "" && files = [] { None
-//                       } else {
-//                         Some
-//                           (crate::message::user
-//                              /*?*/files: (if files = [] { None } else { Some(files))
-//                              text)
-//                   Some ("assistant" | "tool") => (
-//                       match
-//                         merge_tool_results
-//                           (list::filter_map assistant_part (parts_of fields))
-//                       { // RT-TODO: with
-//                       [] => None
-//                       content =>
-//                           Some
-//                             (crate::message::assistant /*~*/agent: "build" model content))
-//                   Some("system") =>
-//                       let mut text =
-//                         parts_of fields
-//                         /*RT-TODO: pipe |>*/ list::filter_map (match __arg { // RT-TODO: function
-//                              crate::message::Object part
-//                                when string_field "type" part = Some("text") ->
-//                                  string_field "text" part
-//                              _ => None)
-//                         /*RT-TODO: pipe |>*/ String::concat ""
-//                       if text = "" { None
-//                       } else {
-//                         Some (crate::message::system text)
-//                   _ => None)
-//               _ => None)
-//        let mut listed =
-//          lists /*RT-TODO: pipe |>*/ list::filter (fun (block, _) -> block != "")
-//        let mut lists_message =
-//          match listed {
-//          [] => []
-//          _ =>
-//              [
-//                crate::message::user
-//                  (String::concat " " (list::map snd listed)
-//                  + "\n\n"
-//                  + String::concat "\n\n" (list::map fst listed));
-//              ]
-//        decoded /*RT-TODO: list append @*/ + lists_message /*RT-TODO: list append @*/ + after
-// /* Self-heal polluted history: duplicate tool call IDs (model
-//   switch replay, native window tool-call+tool-result pairs,
-//   re-admitted steer, gateways reusing call_0 every turn) make
-//   providers reject the whole request ("duplicate tool call ID")
-//   and block /compact too. Keep the first occurrence position
-//   with the most settled state (completed content wins); later
-//   occurrences are renamed, not dropped -- dropping a legitimate
-//   cross-turn call erases its result from history and the model
-//   re-issues it forever. */
+
+// compact() up to the model call: automatic off skips everything but
+// manual; auto skips when not due; overflow budgets below the
+// rejected estimate; the summary prompt updates a previous
+// checkpoint when one leads the history.
+// OCaml: plan ?(jobs = false) ~settings ~limit ~model ~reason ~estimate entries
+pub fn plan_with_jobs(
+    jobs: bool,
+    settings: &Settings,
+    limit: &Limit,
+    model: &crate::message::ModelRef,
+    reason: TriggerReason,
+    estimate: &Estimate,
+    entries: &[Entry],
+) -> Plan {
+    if reason != TriggerReason::Manual_trigger && !settings.auto {
+        return Plan::Skipped;
+    }
+    let ceiling = calculate_ceiling(limit, settings.buffer);
+    if reason == TriggerReason::Auto_trigger && !due(model, ceiling, estimate, entries) {
+        return Plan::Skipped;
+    }
+    let cap = cap(limit, settings.buffer);
+    let budget = match reason {
+        TriggerReason::Overflow_trigger => overflow_budget(cap, total(estimate)),
+        TriggerReason::Auto_trigger | TriggerReason::Manual_trigger => cap,
+    };
+    let previous = previous_summary(entries);
+    Plan::Proceed {
+        budget,
+        split: split_conversation(entries, settings.keep),
+        prompt: build_prompt(
+            previous.as_deref().map(is_legacy_summary).unwrap_or(false),
+            jobs,
+            previous.is_some(),
+        ),
+        update: previous.is_some(),
+    }
+}
+
+pub fn plan(
+    settings: &Settings,
+    limit: &Limit,
+    model: &crate::message::ModelRef,
+    reason: TriggerReason,
+    estimate: &Estimate,
+    entries: &[Entry],
+) -> Plan {
+    plan_with_jobs(false, settings, limit, model, reason, estimate, entries)
+}
+
+// ---------- history window (history.ts + to-llm-message.ts) ----------
+
+pub fn entry_of_message(message: &crate::message::T) -> Entry {
+    use crate::message::CompactionStatus;
+    match message {
+        crate::message::T::Compaction { base, reason, status } => {
+            Entry::Compaction(CompactionMessage {
+                base: base.clone(),
+                reason: if reason == "manual" { Reason::Manual } else { Reason::Auto },
+                status: match status {
+                    CompactionStatus::Compaction_running { summary } => {
+                        Status::Running { summary: summary.clone() }
+                    }
+                    CompactionStatus::Compaction_completed {
+                        model,
+                        credentialID,
+                        native_messages,
+                        summary,
+                        cost,
+                        tokens,
+                        ..
+                    } => Status::Completed {
+                        model: model.clone(),
+                        credentialID: credentialID.clone(),
+                        native_messages: native_messages.clone(),
+                        summary: summary.clone(),
+                        cost: *cost,
+                        tokens: tokens.clone(),
+                    },
+                    CompactionStatus::Compaction_failed { error, cost, tokens } => {
+                        Status::Failed {
+                            error: error.clone(),
+                            cost: *cost,
+                            tokens: tokens.clone(),
+                        }
+                    }
+                },
+            })
+        }
+        message => Entry::Message(message.clone()),
+    }
+}
+
+pub fn entries_of_history(history: &[crate::message::T]) -> Vec<Entry> {
+    history.iter().map(entry_of_message).collect()
+}
+
+// History loads from the latest completed compaction
+// (history.ts): entries before it are covered by the checkpoint
+// and no longer count toward the estimate or the split.
+pub fn window_entries(history: &[crate::message::T]) -> Vec<Entry> {
+    let entries = entries_of_history(history);
+    let latest = last_index_where(is_completed_compaction, &entries);
+    if latest < 0 {
+        return entries;
+    }
+    // History rebuilds the kept recent text from metadata.keepID
+    // into metadata.recent (history.ts), so the checkpoint text
+    // and its estimate carry it.
+    let checkpoint = match &entries[latest as usize] {
+        Entry::Compaction(message) if kept_text(message).is_empty() => {
+            match keep_id(message) {
+                Some(keep) => {
+                    let before: Vec<&Entry> = entries
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| *i as i64 < latest)
+                        .map(|(_, e)| e)
+                        .collect();
+                    let start = before.iter().position(|e| entry_id(e) == keep);
+                    let kept = match start {
+                        Some(start) => before[start..]
+                            .iter()
+                            .map(|e| message_to_text(e))
+                            .filter(|text| !text.is_empty())
+                            .collect::<Vec<_>>()
+                            .join("\n\n"),
+                        None => String::new(),
+                    };
+                    if kept.is_empty() {
+                        Entry::Compaction(message.clone())
+                    } else {
+                        let mut message = message.clone();
+                        let mut metadata =
+                            message.base.metadata.clone().unwrap_or_default();
+                        metadata.push(("recent".to_string(), MessageJson::String(kept)));
+                        message.base.metadata = Some(metadata);
+                        Entry::Compaction(message)
+                    }
+                }
+                None => Entry::Compaction(message.clone()),
+            }
+        }
+        entry => entry.clone(),
+    };
+    let mut out = vec![checkpoint];
+    out.extend(
+        entries
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| *index as i64 > latest)
+            .map(|(_, entry)| entry),
+    );
+    out
+}

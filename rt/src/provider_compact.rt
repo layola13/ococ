@@ -17,7 +17,7 @@
    compaction_trigger input item appended; exactly one
    checkpoint is collected and no generation output escapes
    (CompactionCheckpointResponse).  */
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Api {
     OpenaiResponses,
     XaiResponses,
@@ -72,7 +72,7 @@ pub fn unsupported_error(api: &Api, mechanism: Option<&str>) -> Error {
 }
 
 // ---------- replacement window ----------
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum ReplacementMessage {
     AssistantCompaction(crate::ai_core::compaction::Part),
     AssistantReasoning { text: String, item_id: Option<String>, encrypted_content: Option<String> },
@@ -80,27 +80,27 @@ pub enum ReplacementMessage {
     AssistantText(String),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct EndpointResponse {
     pub replacement: Vec<ReplacementMessage>,
     pub usage: Option<crate::turn::Usage>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct TriggerResponse {
     pub checkpoint: crate::ai_core::compaction::Part,
     pub response_id: String,
     pub usage: Option<crate::turn::Usage>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub enum Outcome {
     Endpoint(EndpointResponse),
     Trigger(TriggerResponse),
 }
 
 // ---------- transport injection (tests script hops) ----------
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Config {
     pub base_url: String,
     pub headers: Vec<(String, String)>,
@@ -121,7 +121,7 @@ pub fn transport_error(e: crate::provider_transport::Error) -> Error {
 }
 
 pub fn make_transport(config: &Config, url: &str, body: crate::message::Json) -> crate::provider_transport::Request {
-    crate::provider_transport::make_request(url, &crate::provider_openai::json_to_string(body), config.headers.clone(), config.auth.clone(), config.timeouts, &config.curl_path, "POST", "application/json", config.encoding.clone(), true)
+    crate::provider_transport::make_request(url, &crate::provider_openai::json_to_string(body), config.headers.clone(), config.auth.clone(), config.timeouts.clone(), &config.curl_path, "POST", "application/json", config.encoding.clone(), true)
 }
 
 pub fn trim_trailing_slashes(value: &str) -> String {
@@ -202,12 +202,12 @@ pub fn apply_persistent_compact(request: &crate::provider_responses::Request, fi
                 }
             }).collect::<Vec<_>>()
         }
-        match request.persistent_deadline {
+        match &request.persistent_deadline {
             None => map_input(&|__xs: Vec<crate::message::Json>| __xs.iter().cloned().filter(|x| !crate::provider_responses::is_persistent_timing_item(x.clone())).collect::<Vec<_>>(), fields),
             Some(deadline) => {
                 let deadline = deadline.clone();
                 let reasoning = match fields.iter().find(|(k, _)| *k == "reasoning").map(|(_, v)| v.clone()) {
-                    Some(crate::message::Json::Object(entries)) => entries.iter().cloned().filter(|x| (|__p0| {
+                    Some(crate::message::Json::Object(entries)) => entries.iter().cloned().filter(|x| (|__p0: (String, crate::message::Json)| {
                         let (key, _) = __p0;
                         ((key.as_str() != "effort") && (key.as_str() != "experimental"))
                     })(x.clone())).collect::<Vec<_>>(),
@@ -248,7 +248,7 @@ pub fn endpoint_body(overlay: Option<&crate::message::Json>, request: &crate::pr
             _ => Vec::new(),
         };
         {
-            let kept = fields.iter().cloned().filter(|x| (|__p0| {
+            let kept = fields.iter().cloned().filter(|x| (|__p0: (String, crate::message::Json)| {
                 let (key, _) = __p0;
                 endpoint_fields().contains(&key.as_str())
             })(x.clone())).collect::<Vec<_>>();
@@ -256,7 +256,7 @@ pub fn endpoint_body(overlay: Option<&crate::message::Json>, request: &crate::pr
                 let merged = compact_overlay(overlay).iter().cloned().fold(kept, |acc, x| (|acc: Vec<(String, crate::message::Json)>, __p1: (String, crate::message::Json)| {
                     let (key, value) = __p1;
                     if endpoint_fields().contains(&key.as_str()) {
-                        { let mut v = vec![(key, value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != key).collect::<Vec<_>>()); v }
+                        { let mut v = vec![(key.clone(), value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != key).collect::<Vec<_>>()); v }
                     } else {
                         acc
                     }
@@ -463,7 +463,7 @@ pub fn trigger_body(overlay: Option<&crate::message::Json>, request: &crate::pro
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct TriggerState {
     pub response_id: Option<String>,
     pub checkpoints: Vec<(String, String)>,
@@ -482,7 +482,7 @@ pub fn on_output_item(provider: &str, state: TriggerState, output_index: Option<
         {
             let output_items = match output_index {
                 Some(index) if (state.output_items.iter().find(|(k, _)| *k == index).map(|(_, v)| v.clone()) != Some(item_id.clone())) => { let mut v = vec![(index, item_id.clone())]; v.extend(state.output_items.iter().cloned().filter(|(k, _)| *k != index).collect::<Vec<_>>()); v },
-                _ => state.output_items,
+                _ => state.output_items.clone(),
             };
             {
                 let state = TriggerState { output_items, ..state.clone() };

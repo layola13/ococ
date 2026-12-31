@@ -5,90 +5,84 @@ pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
 pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
-      let spawn params =
+      let spawn = |params|
         let directory =
-          rt_option_value (json_string_field "directory" params) default: ""
+          rt_option_value((json_string_field("directory", params)), "")
         ;
         let prompt =
-          rt_option_value (json_string_field "prompt" params) default: ""
+          rt_option_value((json_string_field("prompt", params)), "")
         ;
-        if directory = "" || prompt = "" then
-          Error "session.spawn needs directory and prompt"
-        else if not (rt_sys_file_exists directory && rt_sys_is_directory directory)
-        then Error ("session.spawn directory does not exist: " + directory)
-        else
+        if directory == "" || prompt == "" {
+          Err("session.spawn needs directory and prompt")
+        } else { if not (rt_sys_file_exists(directory) && rt_sys_is_directory(directory))
+        { Err(rt_cat("session.spawn directory does not exist: ", directory))
+        } else {
           let parent =
-            match json_string_field "parentSessionID" params with
-            | Some id -> crate::session_store::get ctx.store id
-            | None -> None
-          ;
+            match json_string_field("parentSessionID", params) {
+             }  }  Some(id) => ( crate::session_store::get(ctx.store, id)
+            ),  None => ( None
+          ) } ;
           /* Directory boundary: inside the parent sessionRtAny
              directory tree, a sibling swarm worktree of it, or
              the process cwd tree. Anything else is refused, not
              silently widened. */
           let roots =
-            (match parent with
-             | Some session -> [ session_directory session ]
-             | None -> [])
-            @ [ rt_sys_getcwd () ]
+            rt_append((match parent {
+              Some(session) => ( [ session_directory(session) ]
+             ),  None => ( vec![]) } ), [ rt_sys_getcwd() ])
           ;
           let sibling_worktree =
-            rt_list_exists
-              (fun root ->
-                path_within root: (rt_filename_dirname root) directory
-                && rt_string_starts_with
-                     prefix: (rt_filename_basename root + "-swarm")
-                     (rt_filename_basename (rt_filename_dirname directory)))
-              roots
+            rt_list_exists((|root|
+                path_within((rt_filename_dirname(root)), directory)
+                && rt_string_starts_with((rt_cat(rt_filename_basename(root), "-swarm")), (rt_filename_basename((rt_filename_dirname(directory)))))), roots)
           ;
           if
             not
-              (rt_list_exists (fun root -> path_within ~root directory) roots
+              (rt_list_exists((|root| path_within(root, directory)), roots)
               || sibling_worktree)
-          then
-            Error
-              ("session.spawn directory is outside the workspace/worktree \
+          {
+            Err(("session.spawn directory is outside the workspace/worktree \
                 roots: " ^ directory)
           else
             let agent_id =
-              Option.value (json_string_field "agent" params)
+              rt_option_value (json_string_field "agent" params)
                 ~default:
                   (match parent with
                    | Some session ->
-                       Option.value session.Session.agent
+                       rt_option_value session.Session.agent
                          ~default:(default_agent_id ctx)
                    | None -> default_agent_id ctx)
             in
             let model =
               match json_string_field "model" params with
               | Some raw -> (
-                  match String.index_opt raw '/' with
+                  match rt_string_index_opt raw '/' with
                   | Some slash when slash > 0 ->
                       {
-                        Message.providerID = String.sub raw 0 slash;
+                        Message.providerID = rt_string_sub raw 0 slash;
                         id =
-                          String.sub raw (slash + 1)
-                            (String.length raw - slash - 1);
+                          rt_string_sub raw (slash + 1)
+                            (rt_string_length raw - slash - 1);
                         variant = None;
                       }
                   | _ ->
-                      Option.value (default_model_ref ctx)
+                      rt_option_value (default_model_ref ctx)
                         ~default:empty_model_ref)
               | None -> (
                   match parent with
                   | Some session ->
-                      Option.value session.Session.model
+                      rt_option_value session.Session.model
                         ~default:
-                          (Option.value (default_model_ref ctx)
+                          (rt_option_value (default_model_ref ctx)
                              ~default:empty_model_ref)
                   | None ->
-                      Option.value (default_model_ref ctx)
+                      rt_option_value (default_model_ref ctx)
                         ~default:empty_model_ref)
             in
             let child =
               Session.create_new
                 ?parentID:
-                  (Option.map (fun (s : Session) -> s.id) parent)
+                  (rt_option_map (fun (s : Session) -> s.id) parent)
                 ~agent:agent_id ~model
                 ?title:(json_string_field "title" params)
                 location: 
@@ -98,31 +92,31 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                    closure below. Never broader. */
                 permissions: 
                   (match parent with
-                   | Some session -> session.crate::session::permissions
+                   | Some session -> session.permissions
                    | None -> None)
                 ()
             in
-            ignore ( crate_::session::add_message child ( crate_::message::user prompt));
-            ignore ( crate_::session_store::put ctx.store child);
+            ignore ( crate::session::add_message child ( crate::message::user prompt));
+            ignore ( crate::session_store::put ctx.store child);
             persist_session ctx child;
             with_swarm_jobs (fun () ->
-                rt_hashtbl_replace swarm_child_jobs child.crate::session::id "running");
-            let ask request =
+                rt_hashtbl_replace swarm_child_jobs child.id "running");
+            let ask = |request|
               crate::permission::noninteractive_reply
                 auto: *plugin_permission_auto request
             in
-            let run () =
+            let run() =
               let outcome =
                 try
                   stream_turn ~ask settle_final: true ctx session: child
                     ~agent_id ~model emit: (fun _ -> ())
-                with exn -> Error ( crate_::printexc::to_string exn)
+                with exn -> Err( crate::printexc::to_string exn)
               in
               let state =
-                match outcome with Ok () -> "done" | Error _ -> "error"
+                match outcome with Ok() -> "done" | Error _ -> "error"
               in
               with_swarm_jobs (fun () ->
-                  rt_hashtbl_replace swarm_child_jobs child.crate::session::id state);
+                  rt_hashtbl_replace swarm_child_jobs child.id state);
               persist_session ctx child;
               /* Wake the coordinator: parent inbox notice (steer)
                  + board signal for subscribers. */
@@ -130,7 +124,7 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                | Some session ->
                    let body =
                      match outcome with
-                     | Ok () ->
+                     | Ok() ->
                          rt_option_value (last_assistant_text child)
                            default: "Worker completed without a text response."
                      | Error message -> message
@@ -139,396 +133,315 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
                      format!
                        "<background-result kind=\"swarm-worker\" \
                         sessionID=\"%s\" state=\"%s\">\n%s\n</background-result>"
-                       child.crate::session::id state body
+                       child.id state body
                    ;
                    ignore
-                     ( crate_::session_deep::admit ctx.deep
-                        session_id: session.crate::session::id
-                        id: ("msg_" + crate::message::identifier::ascending ())
-                        kind: "synthetic"
-                        payload: 
-                          (crate::json::Object
-                             [
-                               ("text", crate::json::String text);
+                     ( crate::session_deep::admit(ctx.deep, session.id, (rt_cat("msg_", crate::message::identifier::ascending())), "synthetic", (crate::json::Object(vec![
+                               ("text", crate::json::String(text)),
                                ( "metadata",
-                                 crate::json::Object
-                                   [
-                                     ("source", crate::json::String "swarm");
-                                     ("childID", crate::json::String child.crate::session::id);
-                                     ("state", crate::json::String state);
-                                   ] );
-                             ])
-                        delivery: "steer" admitted_after: 0);
-                   wake_for_notice ctx session.crate::session::id
-               | None -> ());
+                                 crate::json::Object(vec![
+                                     ("source", crate::json::String("swarm")),
+                                     ("childID", crate::json::String(child.id)),
+                                     ("state", crate::json::String(state))
+                                   ]) )
+                             ])), "steer", 0));
+                   wake_for_notice(ctx, session.id)
+               | None -> ()));
               ignore
-                ( crate_::plugin_wiring::host_board_post channel: "swarm"
+                ( crate::plugin_wiring::host_board_post channel: "swarm"
                    kind: "worker-done"
                    text: 
-                     (format! "worker %s %s" child.crate::session::id state)
+                     (format!("worker {} {}", child.id, state))
                    meta: 
-                     (crate::json::Object
-                        [
-                          ("to", crate::json::String "coordinator");
-                          ("sessionID", crate::json::String child.crate::session::id);
-                          ("state", crate::json::String state);
-                        ])
+                     (crate::json::Object(vec![
+                          ("to", crate::json::String("coordinator")),
+                          ("sessionID", crate::json::String(child.id)),
+                          ("state", crate::json::String(state))
+                        ]))
                    ());
               outcome
             ;
-            if json_bool_field "background" params then {
-              ignore (rt_thread_create (fun () -> ignore (run ())) ());
-              Ok
-                (crate::json::Object
-                   [
-                     ("sessionID", crate::json::String child.crate::session::id);
-                     ("state", crate::json::String "running");
-                   ])
+            if json_bool_field("background", params) { {
+              ignore (rt_thread_create((|| ignore (run())), ()));
+              Ok((crate::json::Object(vec![
+                     ("sessionID", crate::json::String(child.id)),
+                     ("state", crate::json::String("running"))
+                   ])))
             }
-            else
-              match run () with
-              | Ok () ->
-                  Ok
-                    (crate::json::Object
-                       [
-                         ("sessionID", crate::json::String child.crate::session::id);
-                         ("state", crate::json::String "done");
+            } else {
+              match run() {
+               }  }  Ok() => (
+                  Ok((crate::json::Object(vec![
+                         ("sessionID", crate::json::String(child.id)),
+                         ("state", crate::json::String("done")),
                          ( "output",
-                           crate::json::String
-                             (rt_option_value (last_assistant_text child)
-                                default: "") );
-                       ])
-              | Error message -> Error message
-      ;
-      let status params =
-        match json_string_field "sessionID" params with
-        | None -> Error "session.status needs sessionID"
-        | Some id -> (
-            match crate::session_store::get ctx.store id with
-            | None -> Error ("session.status: unknown session " + id)
-            | Some session ->
+                           crate::json::String((rt_option_value((last_assistant_text(child)), ""))) )
+                       ])))
+              ),  Err(message) => ( Err(message)
+      ) } ;
+      let status = |params|
+        match json_string_field("sessionID", params) {
+         None => ( Err("session.status needs sessionID")
+        ),  Some(id) => ( (
+            match crate::session_store::get(ctx.store, id) {
+             None => ( Err(rt_cat("session.status: unknown session ", id))
+            ),  Some(session) => (
                 let state =
                   match
-                    with_swarm_jobs (fun () ->
-                        rt_hashtbl_find_opt swarm_child_jobs id)
-                  with
-                  | Some state -> state
-                  | None ->
-                      if session.crate::session::time_busy != None
-                         && session.crate::session::time_idle = None
-                      then "running"
-                      else "idle"
-                ;
-                Ok
-                  (crate::json::Object
-                     [
-                       ("sessionID", crate::json::String id);
-                       ("state", crate::json::String state);
+                    with_swarm_jobs((||
+                        rt_hashtbl_find_opt(swarm_child_jobs, id)))
+                  {
+                  ),  Some(state) => ( state
+                  ) ),  None => (
+                      if session.time_busy != None
+                         && session.time_idle == None
+                      { "running"
+                      } else { "idle"
+                ) }  } ;
+                Ok((crate::json::Object(vec![
+                       ("sessionID", crate::json::String(id)),
+                       ("state", crate::json::String(state)),
                        ( "title",
-                         match session.crate::session::title with
-                         | Some title -> crate::json::String title
-                         | None -> crate::json::Null );
+                         match session.title {
+                          Some(title) => ( crate::json::String(title)
+                         ),  None => ( crate::json::Null ) } ),
                        ( "output",
-                         crate::json::String
-                           (rt_option_value (last_assistant_text session)
-                              default: "") );
+                         crate::json::String((rt_option_value((last_assistant_text(session)), ""))) ),
                        ( "updated",
-                         crate::json::Number
-                           ( crate_::i64::to_string session.crate::session::time_updated) );
-                     ]))
-      ;
-      let abort params =
-        match json_string_field "sessionID" params with
-        | None -> Error "session.abort needs sessionID"
-        | Some id -> (
-            match crate::session_store::get ctx.store id with
-            | None -> Error ("session.abort: unknown session " + id)
-            | Some _ ->
-                ignore ( crate_::session_execution::interrupt id);
-                with_swarm_jobs (fun () ->
-                    rt_hashtbl_replace swarm_child_jobs id "error");
-                Ok
-                  (crate::json::Object
-                     [
-                       ("sessionID", crate::json::String id);
-                       ("state", crate::json::String "error");
-                     ]))
-      ;
+                         crate::json::Number(( crate::i64::to_string(session.time_updated))) )
+                     ])))) } )
+      ) } ;
+      let abort = |params|
+        match json_string_field("sessionID", params) {
+         None => ( Err("session.abort needs sessionID")
+        ),  Some(id) => ( (
+            match crate::session_store::get(ctx.store, id) {
+             None => ( Err(rt_cat("session.abort: unknown session ", id))
+            ),  Some(_) => (
+                ignore ( crate::session_execution::interrupt(id));
+                with_swarm_jobs((||
+                    rt_hashtbl_replace(swarm_child_jobs, id, "error")));
+                Ok((crate::json::Object(vec![
+                       ("sessionID", crate::json::String(id)),
+                       ("state", crate::json::String("error"))
+                     ])))) } )
+      ) } ;
       Vec<let> params =
-        let directory = json_string_field "directory" params ;
+        let directory = json_string_field("directory", params) ;
         let sessions =
-          crate::session_store::list ctx.store ?directory limit: 200 ()
+          crate::session_store::list(ctx.store, Some(directory), 200, ())
         ;
-        Ok
-          (crate::json::Array
-             (rt_list_map
-                (fun (session : crate::session::t) ->
-                  crate::json::Object
-                    [
-                      ("sessionID", crate::json::String session.id);
+        Ok((crate::json::Array((rt_list_map((|session: crate::session::t|
+                  crate::json::Object(vec![
+                      ("sessionID", crate::json::String(session.id)),
                       ( "title",
-                        match session.title with
-                        | Some title -> crate::json::String title
-                        | None -> crate::json::Null );
+                        match session.title {
+                         Some(title) => ( crate::json::String(title)
+                        ),  None => ( crate::json::Null ) } ),
                       ( "state",
-                        crate::json::String
-                          (match
-                             with_swarm_jobs (fun () ->
-                                 rt_hashtbl_find_opt swarm_child_jobs session.id)
-                           with
-                           | Some state -> state
-                           | None -> "idle") );
-                      ("directory", crate::json::String session.location.directory);
+                        crate::json::String((match
+                             with_swarm_jobs((||
+                                 rt_hashtbl_find_opt(swarm_child_jobs, session.id)))
+                           {
+                            Some(state) => ( state
+                           ),  None => ( "idle") } )) ),
+                      ("directory", crate::json::String(session.location.directory)),
                       ( "parentID",
-                        match session.parentID with
-                        | Some parent -> crate::json::String parent
-                        | None -> crate::json::Null );
-                    ])
-                sessions))
+                        match session.parentID {
+                         Some(parent) => ( crate::json::String(parent)
+                        ),  None => ( crate::json::Null ) } )
+                    ])), sessions)))))
       ;
-      crate::plugin_wiring::set_session_handler { spawn; status; abort; list };
+      crate::plugin_wiring::set_session_handler({ spawn; status; abort; list });
       /* quota.query: real aggregates only. */
-      let quota provider_id =
-        let config_dir = ( crate_::platform::paths::current ()).config ;
-        let read_json path =
+      let quota = |provider_id|
+        let config_dir = ( crate::platform::paths::current()).config ;
+        let read_json = |path|
           try
             let ic = open_in_bin path ;
             let text = really_input_string ic (in_channel_length ic) ;
             close_in ic;
-            match crate::json::parse text with Ok json -> Some json | Error _ -> None
+            match crate::json::parse(text) { Ok(json) -> Some(json),  Err(_) => ( None
           with _ -> None
-        ;
-        let float_field name json =
-          match crate::json::find name json with
-          | Some (crate::json::Number raw) -> float_of_string_opt raw
-          | _ -> None
-        ;
+        ) } ;
+        let float_field = |name, json|
+          match crate::json::find(name, json) {
+           Some(crate::json::Number(raw)) => ( rt_float_of_string_opt(raw)
+          ),  _ => ( None
+        ) } ;
         /* cxu providers: quotaUsd limit + usedQuotaUsd used */
         let cxu_entries =
-          match read_json (rt_filename_concat config_dir "cxu.json") with
-          | None -> []
-          | Some json -> (
-              match crate::json::find "providers" json with
-              | Some (crate::json::Array providers) ->
-                  rt_list_filter_map
-                    (fun provider ->
-                      match json_string_field "id" provider with
-                      | None -> None
-                      | Some id ->
-                          Some
-                            ( id,
+          match read_json (rt_filename_concat(config_dir, "cxu.json")) {
+           None => ( vec![]
+          ),  Some(json) => ( (
+              match crate::json::find("providers", json) {
+               Some(crate::json::Array(providers)) => (
+                  rt_list_filter_map((|provider|
+                      match json_string_field("id", provider) {
+                       None => ( None
+                      ),  Some(id) => (
+                          Some(( id,
                               float_field "usedQuotaUsd" provider,
-                              float_field "quotaUsd" provider ))
-                    providers
-              | _ -> [])
-        ;
+                              float_field "quotaUsd" provider ))) } ), providers)
+              ),  _ => ( vec![]) } )
+        ) } ;
         /* cxu gateway request log: tokens/requests/cost sums */
         let stats_path =
-          match rt_sys_getenv_opt "CXU_STATS" with
-          | Some path when path != "" -> path
-          | _ -> rt_filename_concat config_dir "cxu-requests.jsonl"
-        ;
-        let stats = rt_hashtbl_create 8 ;
+          match rt_sys_getenv_opt("CXU_STATS") {
+           Some(path) if path != "" => ( path
+          ),  _ => ( rt_filename_concat(config_dir, "cxu-requests.jsonl")
+        ) } ;
+        let stats = rt_hashtbl_create(8) ;
         (try
            let ic = open_in_bin stats_path ;
            (try
               while true do
                 let line = input_line ic ;
-                match crate::json::parse line with
-                | Ok json ->
+                match crate::json::parse(line) {
+                 Ok(json) => (
                     let provider =
-                      rt_option_value (json_string_field "provider" json)
-                        default: "?"
+                      rt_option_value((json_string_field("provider", json)), "?")
                     ;
-                    let requests, tokens, cost =
-                      rt_option_value (rt_hashtbl_find_opt stats provider)
-                        default: (0, 0.0, 0.0)
+                    let (requests, tokens, cost ) =
+                      rt_option_value((rt_hashtbl_find_opt(stats, provider)), (0, 0.0, 0.0))
                     ;
-                    let tok name =
-                      rt_option_value (float_field name json) default: 0.0
+                    let tok = |name|
+                      rt_option_value((float_field name json), 0.0)
                     ;
-                    rt_hashtbl_replace stats provider
-                      ( requests + 1,
-                        tokens + tok "inputTokens" + tok "outputTokens",
-                        cost + rt_option_value (float_field "costUsd" json)
-                                  default: 0.0 )
-                | Error _ -> ()
+                    rt_hashtbl_replace(stats, provider, ( requests + 1,
+                        tokens + tok rt_cat("inputTokens", tok) "outputTokens",
+                        cost + rt_option_value((float_field "costUsd" json), 0.0) ))
+                ),  Err(_) => ( ()
               done
-            with End_of_file -> ());
+            with End_of_file -> ()) } );
            close_in ic
          with _ -> ());
         /* session store usage by provider */
-        let session_usage = rt_hashtbl_create 8 ;
-        rt_list_iter
-          (fun (session : crate::session::t) ->
-            match session.model with
-            | None -> ()
-            | Some model ->
-                let tokens, cost =
-                  rt_option_value
-                    (rt_hashtbl_find_opt session_usage model.providerID)
-                    default: (0.0, 0.0)
+        let session_usage = rt_hashtbl_create(8) ;
+        rt_list_iter((|session: crate::session::t|
+            match session.model {
+             None => ( ()
+            ),  Some(model) => (
+                let (tokens, cost ) =
+                  rt_option_value((rt_hashtbl_find_opt(session_usage, model.providerID)), (0.0, 0.0))
                 ;
                 let t = session.tokens ;
-                rt_hashtbl_replace session_usage model.providerID
-                  ( tokens
-                    + float_of_int
-                         (t.input + t.output + t.reasoning + t.cache_read
-                        + t.cache_write),
-                    cost + session.cost ))
-          ( crate_::session_store::list ctx.store limit: 1000 ());
+                rt_hashtbl_replace(session_usage, model.providerID, ( tokens
+                    + rt_float_of_int((t.input + t.output + t.reasoning + t.cache_read
+                        + t.cache_write)),
+                    cost + session.cost ))) } ), ( crate::session_store::list(ctx.store, 1000, ())));
         let ids =
           let all =
-            rt_list_map (fun (id, _, _) -> id) cxu_entries
-            @ rt_hashtbl_fold (fun id _ acc -> id :: acc) stats []
-            @ rt_hashtbl_fold (fun id _ acc -> id :: acc) session_usage []
+            rt_append(rt_append(rt_list_map((|(id, _, _)| id), cxu_entries), rt_hashtbl_fold((|id, _, acc| rt_cons(id, acc)), stats, vec![])), rt_hashtbl_fold((|id, _, acc| rt_cons(id, acc)), session_usage, vec![]))
           ;
-          rt_list_sort_uniq rt_string_compare all
-          |> rt_list_filter (fun id ->
-                 match provider_id with
-                 | None -> true
-                 | Some wanted -> id = wanted || ("cxu-" + id) = wanted)
+          rt_list_filter((|id|
+                 match provider_id {
+                  None => ( true
+                 ),  Some(wanted) => ( id = wanted || (rt_cat("cxu-", id)) = wanted) } ), rt_list_sort_uniq(rt_string_compare, all))
         ;
-        if ids = [] then
+        if ids == vec![] {
           /* No real source: explicit unknown, never invented. */
-          Ok
-            (crate::json::Array
-               [
-                 crate::json::Object
-                   [
+          Ok((crate::json::Array(vec![
+                 crate::json::Object(vec![
                      ( "providerID",
-                       match provider_id with
-                       | Some id -> crate::json::String id
-                       | None -> crate::json::Null );
-                     ("used", crate::json::Null);
-                     ("limit", crate::json::Null);
-                     ("resetsAt", crate::json::Null);
-                     ("source", crate::json::String "unknown");
-                   ];
-               ])
-        else
-          Ok
-            (crate::json::Array
-               (rt_list_map
-                  (fun id ->
+                       match provider_id {
+                        Some(id) => ( crate::json::String(id)
+                       ),  None => ( crate::json::Null ) } ),
+                     ("used", crate::json::Null),
+                     ("limit", crate::json::Null),
+                     ("resetsAt", crate::json::Null),
+                     ("source", crate::json::String("unknown"))
+                   ])
+               ])))
+        } else {
+          Ok((crate::json::Array((rt_list_map((|id|
                     let cxu =
-                      rt_list_find_opt (fun (entry_id, _, _) -> entry_id = id)
-                        cxu_entries
+                      rt_list_find_opt((|(entry_id, _, _)| entry_id = id), cxu_entries)
                     ;
-                    let used, limit, source =
-                      match cxu with
-                      | Some (_, used, limit) -> (used, limit, "cxu")
-                      | None -> (None, None, "usage")
+                    let (used, limit, source ) =
+                      match cxu {
+                       Some((_, used, limit)) => ( (used, limit, "cxu")
+                      ),  None => ( (None, None, "usage")
+                    ) } ;
+                    let (requests, stat_tokens, stat_cost ) =
+                      rt_option_value((rt_hashtbl_find_opt(stats, id)), (0, 0.0, 0.0))
                     ;
-                    let requests, stat_tokens, stat_cost =
-                      rt_option_value (rt_hashtbl_find_opt stats id)
-                        default: (0, 0.0, 0.0)
+                    let (sess_tokens, sess_cost ) =
+                      rt_option_value((rt_hashtbl_find_opt(session_usage, id)), (0.0, 0.0))
                     ;
-                    let sess_tokens, sess_cost =
-                      rt_option_value (rt_hashtbl_find_opt session_usage id)
-                        default: (0.0, 0.0)
+                    let num = |value|
+                      crate::json::Number((format!("%.6g", value)))
                     ;
-                    let num value =
-                      crate::json::Number (format! "%.6g" value)
-                    ;
-                    crate::json::Object
-                      [
-                        ("providerID", crate::json::String id);
+                    crate::json::Object(vec![
+                        ("providerID", crate::json::String(id)),
                         ( "used",
-                          match used with
-                          | Some value -> num value
-                          | None -> crate::json::Null );
+                          match used {
+                           Some(value) => ( num value
+                          ),  None => ( crate::json::Null ) } ),
                         ( "limit",
-                          match limit with
-                          | Some value -> num value
-                          | None -> crate::json::Null );
-                        ("resetsAt", crate::json::Null);
-                        ("source", crate::json::String source);
-                        ("requests", crate::json::Number (string_of_int requests));
-                        ("tokens", num (stat_tokens + sess_tokens));
-                        ("costUsd", num (stat_cost + sess_cost));
-                      ])
-                  ids))
-      ;
-      crate::plugin_wiring::set_quota_handler quota;
+                          match limit {
+                           Some(value) => ( num value
+                          ),  None => ( crate::json::Null ) } ),
+                        ("resetsAt", crate::json::Null),
+                        ("source", crate::json::String(source)),
+                        ("requests", crate::json::Number((rt_string_of_int(requests)))),
+                        ("tokens", num (stat_tokens + sess_tokens)),
+                        ("costUsd", num (stat_cost + sess_cost))
+                      ])), ids)))))
+       } ;
+      crate::plugin_wiring::set_quota_handler(quota);
       /* provider.exists: catalog snapshot/model provider ids and
          config provider entries -- the routes a user-typed
          provider/model can resolve through. */
-      crate::plugin_wiring::set_provider_exists_handler (fun provider_id ->
+      crate::plugin_wiring::set_provider_exists_handler((|provider_id|
           let in_catalog =
-            rt_list_exists
-              (fun (snapshot : crate::models_catalog::snapshot) ->
+            rt_list_exists((|snapshot: crate::models_catalog::snapshot|
                 snapshot.provider.id = provider_id
-                || rt_list_exists
-                     (fun (model : crate::models_catalog::model_info) ->
-                       model.provider_id = provider_id)
-                     snapshot.models)
-              ctx.catalog
+                || rt_list_exists((|model: crate::models_catalog::model_info|
+                       model.provider_id = provider_id), snapshot.models)), ctx.catalog)
           ;
           let in_config =
-            match ctx.config.crate::config::providers with
-            | Some providers -> rt_list_mem_assoc provider_id providers
-            | None -> false
-          ;
-          Ok
-            (crate::json::Object
-               [
-                 ("exists", crate::json::Bool (in_catalog || in_config));
+            match ctx.config.providers {
+             Some(providers) => ( rt_list_mem_assoc(provider_id, providers)
+            ),  None => ( false
+          ) } ;
+          Ok((crate::json::Object(vec![
+                 ("exists", crate::json::Bool((in_catalog || in_config))),
                  ( "source",
-                   crate::json::String
-                     (if in_catalog then "catalog"
-                      else if in_config then "config"
-                      else "none") );
-               ]))
+                   crate::json::String((if in_catalog { "catalog"
+                      } else { if in_config { "config"
+                      } else { "none" }  } )) )
+               ])))))
       ;
       /* model.list: available enabled models, same caliber as
          /model (available catalog, enabled, speed-offered, chat
          models), grouped by provider for plugin pickers. */
-      crate::plugin_wiring::set_model_list_handler (fun () ->
+      crate::plugin_wiring::set_model_list_handler((||
           let available =
-            crate::models_catalog::available_catalog getenv: rt_sys_getenv_opt
-              connected_ids: ctx.connected_ids ctx.catalog
+            crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
           ;
           let paired =
-            rt_list_concat_map
-              (fun (snapshot : crate::models_catalog::snapshot) ->
-                rt_list_map
-                  (fun model -> (snapshot.provider, model))
-                  snapshot.models)
-              available
-            |> rt_list_filter (fun (_, (model : crate::models_catalog::model_info)) ->
+            rt_list_sort((|((pa : crate::models_catalog::provider_info), (a : crate::models_catalog::model_info)), ((pb : crate::models_catalog::provider_info), (b : crate::models_catalog::model_info))|
+                   match compare pa.name pb.name {
+                    0 => ( compare b.released a.released
+                   ),  order => ( order) } ), rt_list_filter((|(_, (model : crate::models_catalog::model_info))|
                    model.enabled
-                   && crate::models_catalog::is_chat_model model
-                   && crate::models_catalog::speed_offered available model)
-            |> rt_list_sort
-                 (fun
-                   ((pa : crate::models_catalog::provider_info), (a : crate::models_catalog::model_info))
-                   ((pb : crate::models_catalog::provider_info), (b : crate::models_catalog::model_info))
-                 ->
-                   match compare pa.name pb.name with
-                   | 0 -> compare b.released a.released
-                   | order -> order)
+                   && crate::models_catalog::is_chat_model(model)
+                   && crate::models_catalog::speed_offered(available, model)), rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
+                rt_list_map((|model| (snapshot.provider, model)), snapshot.models)), available)))
           ;
-          Ok
-            (crate::json::Object
-               [
+          Ok((crate::json::Object(vec![
                  ( "models",
-                   crate::json::Array
-                     (rt_list_map
-                        (fun
-                          ( (provider : crate::models_catalog::provider_info),
-                            (model : crate::models_catalog::model_info) )
-                        ->
-                          crate::json::Object
-                            [
-                              ("providerID", crate::json::String provider.id);
-                              ("providerName", crate::json::String provider.name);
-                              ("modelID", crate::json::String model.id);
-                              ("name", crate::json::String model.name);
-                              ("source", crate::json::String "catalog");
-                            ])
-                        paired) );
-               ]))
+                   crate::json::Array((rt_list_map((|( (provider : crate::models_catalog::provider_info),
+                            (model : crate::models_catalog::model_info) )|
+                          crate::json::Object(vec![
+                              ("providerID", crate::json::String(provider.id)),
+                              ("providerName", crate::json::String(provider.name)),
+                              ("modelID", crate::json::String(model.id)),
+                              ("name", crate::json::String(model.name)),
+                              ("source", crate::json::String("catalog"))
+                            ])), paired))) )
+               ])))))
       ;
       /* model.probe: minimal real call through the same routing
          a compaction summary takes (kind compaction, agent-shape
@@ -538,196 +451,154 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
          own system prefix keeps the exact shape compaction
          sends; the error returns verbatim).
          Tiny prompt, output capped at 64 tokens, 30s bound. */
-      crate::plugin_wiring::set_model_probe_handler
-        (fun provider_id model_id session_id ->
-          let started = rt_unix_gettimeofday () ;
-          let latency_ms () =
-            int_of_float ((rt_unix_gettimeofday () - started) * 1000.)
+      crate::plugin_wiring::set_model_probe_handler((|provider_id, model_id, session_id|
+          let started = rt_unix_gettimeofday() ;
+          let latency_ms() =
+            rt_int_of_float(((rt_unix_gettimeofday() - started) * 1000.))
           ;
           let session =
-            rt_option_bind session_id ( crate_::session_store::get ctx.store)
+            rt_option_bind(session_id, ( crate::session_store::get(ctx.store)))
           ;
           let agent_id =
-            rt_option_value
-              (rt_option_bind session (fun session -> session.crate::session::agent))
-              default: (default_agent_id ctx)
+            rt_option_value((rt_option_bind(session, (|session| session.agent))), (default_agent_id(ctx)))
           ;
           let request : crate::session_runner::request =
             {
-              session_id = rt_option_value session_id default: "";
-              agent = agent_info ctx agent_id;
+              session_id = rt_option_value(session_id, "");
+              agent = agent_info(ctx, agent_id);
               model =
                 { crate::message::id = model_id; providerID = provider_id; variant = None };
               step = 1;
               attempt = 1;
               last_step = false;
               system =
-                system_parts_for
-                  directory: (rt_option_map session_directory session)
-                  ?session ctx (agent_info ctx agent_id);
-              history = [ crate::message::user "hi" ];
+                system_parts_for((rt_option_map(session_directory, session)), Some(session), ctx, (agent_info(ctx, agent_id)));
+              history = [ crate::message::user("hi") ];
             }
           ;
-          let outcome = ref None ;
+          let outcome = rt_ref(None) ;
           ignore
-            (rt_thread_create
-               (fun () ->
+            (rt_thread_create((||
                  let result_ =
-                   try
-                     crate::runner_routing::stream on_event: (fun _ -> ())
-                       (runner_config ?session
-                          tools: ( crate_::runner_provider::agent_shape_tools ())
-                          prompt_tool_names: [] kind: "compaction"
-                          output_cap: 64 ctx)
-                       request
-                   with exn ->
-                     Error
-                       ( crate_::session_runner::provider_error
-                          {
+                   match rt_try(|| (crate::runner_routing::stream((|_| ()), (runner_config(Some(session), ( crate::runner_provider::agent_shape_tools()), vec![], "compaction", 64, ctx)), request))) { Ok(__rt_v) => (__rt_v), Err(_) => (Err(( crate::session_runner::provider_error({
                             crate::message::type_ = "probe.failed";
-                            message = crate::printexc::to_string exn;
+                            message = crate::printexc::to_string(exn);
                             status = None;
                             retryAfterMs = None;
                             response_body = None;
-                          })
-                 ;
-                 outcome = Some result)
-               ());
+                          })))) } /* RT-TODO: try handler pattern */;
+                 outcome = Some(result)), ()));
           let deadline = started + 30. ;
-          while *outcome = None && rt_unix_gettimeofday () < deadline do
-            rt_thread_delay 0.02
-          done;
-          Ok
-            (crate::json::Object
-               (match *outcome with
-                | Some (Ok _) ->
-                    [
-                      ("ok", crate::json::Bool true);
-                      ("latencyMs", crate::json::Number (string_of_int (latency_ms ())));
+          while *outcome = None && rt_unix_gettimeofday() < deadline do
+            rt_thread_delay(0.02, done);
+          Ok((crate::json::Object((match *outcome {
+                 Some(Ok(_)) => (
+                    vec![
+                      ("ok", crate::json::Bool true),
+                      ("latencyMs", crate::json::Number((rt_string_of_int((latency_ms())))))
                     ]
-                | Some (Error error) ->
+                ),  Some(Err(error)) => (
                     let message =
-                      match error.crate::session_runner::body with
-                      | Some body when body != "" ->
-                          error.crate::session_runner::error.crate::message::message
-                          + "\n" + body
-                      | _ -> error.crate::session_runner::error.crate::message::message
-                    ;
-                    [
-                      ("ok", crate::json::Bool false);
-                      ("latencyMs", crate::json::Number (string_of_int (latency_ms ())));
-                      ("error", crate::json::String message);
+                      match error.body {
+                      )  Some(body) if body != "" => (
+                          rt_cat(error.error.message, "\n"), + body
+                      ) ),  _ => ( error.error.message
+                    ) } ) } ;
+                    rt_append(vec![
+                      ("ok", crate::json::Bool false),
+                      ("latencyMs", crate::json::Number((rt_string_of_int((latency_ms()))))),
+                      ("error", crate::json::String(message)),
                       ( "errorType",
-                        crate::json::String
-                          error.crate::session_runner::error.crate::message::type_ );
-                    ]
-                    @
-                    (match error.crate::session_runner::error.crate::message::status with
-                     | Some status ->
-                         [ ("status", crate::json::Number (string_of_int status)) ]
-                     | None -> [])
+                        crate::json::String(error.error.type_) )
+                    ], (match error.error.status {
+                      Some(status) => (
+                         [ ("status", crate::json::Number((rt_string_of_int(status)))) ]
+                     ),  None => ( vec![]) } ))
                 | None ->
-                    [
-                      ("ok", crate::json::Bool false);
-                      ("latencyMs", crate::json::Number (string_of_int (latency_ms ())));
+                    vec![
+                      ("ok", crate::json::Bool false),
+                      ("latencyMs", crate::json::Number((rt_string_of_int((latency_ms()))))),
                       ( "error",
-                        crate::json::String
-                          "probe timed out after 30s (the request may                        still finish in the background)" );
-                      ("errorType", crate::json::String "probe.timeout");
-                    ])));
+                        crate::json::String("probe timed out after 30s (the request may                        still finish in the background)") ),
+                      ("errorType", crate::json::String("probe.timeout"))
+                    ]))))));
       /* save.status: host truth for the cxu save call limit of
          one session -- current model count/limit, rotate switch,
          cheap summary model. The plugin mirrors it for the
          indicator and panel. */
-      crate::plugin_wiring::set_save_status_handler (fun session_id ->
-          let session = crate::session_store::get ctx.store session_id ;
+      crate::plugin_wiring::set_save_status_handler((|session_id|
+          let session = crate::session_store::get(ctx.store, session_id) ;
           let model =
-            rt_option_bind session (fun session -> session.crate::session::model)
+            rt_option_bind(session, (|session| session.model))
           ;
-          let state = save_limit_peek ctx session_id ;
-          let count, limit, rotate =
-            match state with
-            | None -> (0, None, false)
-            | Some state ->
-                rt_mutex_lock ctx.save_limits_mutex;
-                crate::fun::protect
-                  finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
-                  (fun () ->
-                    ( (match model with
-                       | Some model ->
-                           crate::save_limit::count_of state
-                             ( crate_::save_limit::model_key model.providerID
-                                model.id)
-                       | None -> 0),
-                      state.crate::save_limit::limit,
-                      state.crate::save_limit::rotate ))
-          ;
+          let state = save_limit_peek(ctx, session_id) ;
+          let (count, limit, rotate ) =
+            match state {
+             None => ( (0, None, false)
+            ),  Some(state) => (
+                rt_mutex_lock(ctx.save_limits_mutex);
+                crate::fun::protect((|| rt_mutex_unlock(ctx.save_limits_mutex)), (||
+                    ( (match model {
+                        Some(model) => (
+                           crate::save_limit::count_of(state, ( crate::save_limit::model_key(model.providerID, model.id)))
+                       ),  None => ( 0) } ),
+                      state.limit,
+                      state.rotate )))
+          ) } ;
           let save_model =
-            rt_mutex_lock ctx.compaction_model_override_mutex;
-            crate::fun::protect
-              finally: (fun () ->
-                rt_mutex_unlock ctx.compaction_model_override_mutex)
-              (fun () ->
-                rt_hashtbl_find_opt ctx.compaction_model_override session_id)
+            rt_mutex_lock(ctx.compaction_model_override_mutex);
+            crate::fun::protect((||
+                rt_mutex_unlock(ctx.compaction_model_override_mutex)), (||
+                rt_hashtbl_find_opt(ctx.compaction_model_override, session_id)))
           ;
-          Ok
-            (crate::json::Object
-               [
-                 ("count", crate::json::Number (string_of_int count));
+          Ok((crate::json::Object(vec![
+                 ("count", crate::json::Number((rt_string_of_int(count)))),
                  ( "limit",
-                   match limit with
-                   | Some n -> crate::json::Number (string_of_int n)
-                   | None -> crate::json::Null );
-                 ("rotate", crate::json::Bool rotate);
+                   match limit {
+                    Some(n) => ( crate::json::Number((rt_string_of_int(n)))
+                   ),  None => ( crate::json::Null ) } ),
+                 ("rotate", crate::json::Bool(rotate)),
                  ( "saveModel",
-                   match save_model with
-                   | Some model ->
-                       crate::json::String (model.providerID + "/" + model.id)
-                   | None -> crate::json::Null );
+                   match save_model {
+                    Some(model) => (
+                       crate::json::String((rt_cat(model.providerID, "/") + model.id))
+                   ),  None => ( crate::json::Null ) } ),
                  ( "model",
-                   match model with
-                   | Some model ->
-                       crate::json::String (model.providerID + "/" + model.id)
-                   | None -> crate::json::Null );
-               ]));
+                   match model {
+                    Some(model) => (
+                       crate::json::String((rt_cat(model.providerID, "/") + model.id))
+                   ),  None => ( crate::json::Null ) } )
+               ])))));
       /* priten.status: host truth for priten auto-follow-up of
          one session -- enabled/model/interval/count/consecutive
          cap + last guardrail note. The plugin mirrors it for
          the blue P indicator and panel. */
-      crate::plugin_wiring::set_priten_status_handler (fun session_id ->
-          Ok (priten_auto_status_json ctx session_id));
+      crate::plugin_wiring::set_priten_status_handler((|session_id|
+          Ok(priten_auto_status_json(ctx, session_id))));
       /* session.upstream_id: generic upstream session id
          override hook (SDK set/clear/rotate). Same registry the
          save-limit trigger rotates through. */
-      crate::plugin_wiring::set_upstream_session_handler
-        (fun session_id action upstream_id ->
-          let result upstream =
-            Ok
-              (crate::json::Object
-                 [
+      crate::plugin_wiring::set_upstream_session_handler((|session_id, action, upstream_id|
+          let result = |upstream|
+            Ok((crate::json::Object(vec![
                    ( "upstreamID",
-                     match upstream with
-                     | Some id -> crate::json::String id
-                     | None -> crate::json::Null );
-                 ])
+                     match upstream {
+                      Some(id) => ( crate::json::String(id)
+                     ),  None => ( crate::json::Null ) } )
+                 ])))
           ;
-          match action with
-          | "set" ->
-              rt_option_iter
-                (fun upstream_id ->
-                  crate::upstream_session::set ctx.upstream_session_ids
-                    ~session_id ~upstream_id)
-                upstream_id;
+          match action {
+           "set" => (
+              rt_option_iter((|upstream_id|
+                  crate::upstream_session::set(ctx.upstream_session_ids, session_id, upstream_id)), upstream_id);
               result upstream_id
-          | "clear" ->
-              crate::upstream_session::clear ctx.upstream_session_ids session_id;
+          ),  "clear" => (
+              crate::upstream_session::clear(ctx.upstream_session_ids, session_id);
               result None
-          | "rotate" ->
+          ),  "rotate" => (
               result
-                (Some
-                   ( crate_::upstream_session::rotate ctx.upstream_session_ids
-                      session_id))
-          | _ -> Error ("unknown action: " + action))
+                (Some(( crate::upstream_session::rotate(ctx.upstream_session_ids, session_id))))
+          ),  _ => ( Err(rt_cat("unknown action: ", action))) } ))
 }
 
 // RT-TODO: pattern binding
@@ -735,5 +606,5 @@ pub fn register_plugin_host_hooks(ctx: RtAny) -> RtAny {
 
 
 pub fn goal_event_producer(erver_events: RtAny, t: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }

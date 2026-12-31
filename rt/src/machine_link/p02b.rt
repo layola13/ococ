@@ -1,0 +1,200 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p02b: hello (wire.ts), split from p02 for the 1000-line cap.
+use super::*;
+
+// --- hello (wire.ts) ---
+
+#[derive(Clone, Drop)]
+pub struct Hello {
+    pub protocol: i64,
+    pub os: String,
+    pub arch: String,
+    pub home: String,
+    pub shell: Option<String>,
+    pub instance: String,
+    pub version: Option<String>,
+    pub capabilities: Vec<String>,
+    pub raw: crate::json::Json,
+}
+
+#[derive(Clone, Drop)]
+pub enum Refusal {
+    Protocol_mismatch { worker: i64, server: i64 },
+    Protocol_error,
+}
+
+pub fn refusal_json(refusal: Refusal) -> crate::json::Json {
+    match refusal {
+        Refusal::Protocol_mismatch { worker, server } => {
+            crate::json::Json::Object(vec![
+                (
+                    "type".to_string(),
+                    crate::json::Json::String("protocol-mismatch".to_string()),
+                ),
+                (
+                    "worker".to_string(),
+                    crate::json::Json::Number(worker.to_string()),
+                ),
+                (
+                    "server".to_string(),
+                    crate::json::Json::Number(server.to_string()),
+                ),
+            ])
+        }
+        Refusal::Protocol_error => crate::json::Json::Object(vec![(
+            "type".to_string(),
+            crate::json::Json::String("protocol-error".to_string()),
+        )]),
+    }
+}
+
+pub fn describe_refusal(refusal: Refusal) -> String {
+    match refusal {
+        Refusal::Protocol_error => "worker sent a first message this server can't read; update opencode-worker on that machine".to_string(),
+        Refusal::Protocol_mismatch { worker, server } => {
+            let update = if worker < server {
+                "update opencode-worker on that machine"
+            } else {
+                "update OpenCode on this server"
+            };
+            format!(
+                "worker speaks protocol {}, this server needs {}; {}",
+                worker, server, update
+            )
+        }
+    }
+}
+
+pub fn string_field(json: crate::json::Json, name: String) -> Option<String> {
+    match crate::json::find(name, json) {
+        Some(crate::json::Json::String(s)) => Some(s),
+        _ => None,
+    }
+}
+
+pub fn valid_hello_home(home: String) -> bool {
+    let bytes = home.as_bytes();
+    let len = bytes.len();
+    (len > 0 && bytes[0] == b'/')
+        || (len >= 3
+            && ((bytes[0] >= b'a' && bytes[0] <= b'z')
+                || (bytes[0] >= b'A' && bytes[0] <= b'Z'))
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/'))
+        || (len >= 2 && bytes[0] == b'\\' && bytes[1] == b'\\')
+}
+
+pub fn parse_hello(bytes: String) -> Result<Hello, Refusal> {
+    let json = match crate::json::parse(bytes) {
+        Err(_) => return Err(Refusal::Protocol_error),
+        Ok(json) => json,
+    };
+    let type_ok = string_field(json.clone(), "type".to_string())
+        .map(|t| t == "hello")
+        .unwrap_or(false);
+    let protocol_json = crate::json::find("protocol".to_string(), json.clone());
+    if !type_ok {
+        return Err(Refusal::Protocol_error);
+    }
+    let protocol = match protocol_json.and_then(crate::json::as_int) {
+        None => return Err(Refusal::Protocol_error),
+        Some(protocol) => protocol,
+    };
+    if protocol < protocol_min || protocol > protocol_max {
+        return Err(Refusal::Protocol_mismatch {
+            worker: protocol,
+            server: protocol_max,
+        });
+    }
+    let os = string_field(json.clone(), "os".to_string());
+    let arch = string_field(json.clone(), "arch".to_string());
+    let home = string_field(json.clone(), "home".to_string());
+    let instance = string_field(json.clone(), "instance".to_string());
+    let processes_ok = matches!(
+        crate::json::find("processes".to_string(), json.clone()),
+        Some(crate::json::Json::Array(_))
+    );
+    match (os, arch, home, instance) {
+        (Some(os), Some(arch), Some(home), Some(instance))
+            if processes_ok && valid_hello_home(home.clone()) =>
+        {
+            let capabilities =
+                match crate::json::find("capabilities".to_string(), json.clone()) {
+                    Some(crate::json::Json::Array(items)) => items
+                        .into_iter()
+                        .filter_map(|item| match item {
+                            crate::json::Json::String(s) => Some(s),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => vec![],
+                };
+            Ok(Hello {
+                protocol,
+                os,
+                arch,
+                home,
+                shell: string_field(json.clone(), "shell".to_string()),
+                instance,
+                version: string_field(json.clone(), "version".to_string()),
+                capabilities,
+                raw: json,
+            })
+        }
+        _ => Err(Refusal::Protocol_error),
+    }
+}
+
+pub fn hello_json(
+    protocol: i64,
+    os: String,
+    arch: String,
+    home: String,
+    shell: Option<String>,
+    instance: String,
+    version: Option<String>,
+    capabilities: Vec<String>,
+) -> crate::json::Json {
+    let mut fields = vec![
+        (
+            "type".to_string(),
+            crate::json::Json::String("hello".to_string()),
+        ),
+        (
+            "protocol".to_string(),
+            crate::json::Json::Number(protocol.to_string()),
+        ),
+        ("os".to_string(), crate::json::Json::String(os)),
+        ("arch".to_string(), crate::json::Json::String(arch)),
+        ("home".to_string(), crate::json::Json::String(home)),
+    ];
+    if let Some(shell) = shell {
+        fields.push(("shell".to_string(), crate::json::Json::String(shell)));
+    }
+    fields.push((
+        "instance".to_string(),
+        crate::json::Json::String(instance),
+    ));
+    fields.push((
+        "processes".to_string(),
+        crate::json::Json::Array(vec![]),
+    ));
+    if let Some(version) = version {
+        fields.push((
+            "version".to_string(),
+            crate::json::Json::String(version),
+        ));
+    }
+    if !capabilities.is_empty() {
+        fields.push((
+            "capabilities".to_string(),
+            crate::json::Json::Array(
+                capabilities
+                    .into_iter()
+                    .map(crate::json::Json::String)
+                    .collect(),
+            ),
+        ));
+    }
+    crate::json::Json::Object(fields)
+}

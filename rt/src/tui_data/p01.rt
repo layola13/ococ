@@ -49,21 +49,23 @@ pub fn assoc<'a, T>(name: &str, list: &'a [(String, T)]) -> Option<&'a T> {
 // blocked first paint for hundreds of ms. One second coalesces
 // the startup refresh with the first dialog opens; explicit
 // diff-source switches bypass the cache.
-// RT-TODO: Obj.t type-erased cache -> Arc<dyn Any + Send + Sync>;
+// RT-TODO: Obj.t type-erased cache -> Arc<dyn Any + Send + Sync + Drop>;
 // callers downcast (fix phase may genericize per value type).
+#[derive(Drop)]
 pub struct Git_cache {
-    pub cache: HashMap<String, (f64, Arc<dyn Any + Send + Sync>)>,
+    pub cache: HashMap<String, (f64, Arc<dyn Any + Send + Sync + Drop>)>,
     pub inflight: HashMap<String, ()>,
 }
 pub static GIT_CACHE: Mutex<Option<Git_cache>> = Mutex::new(None);
 pub static GIT_CACHE_COND: Condvar = Condvar::new();
 
-pub fn git_cached<T: Clone + Send + Sync + 'static, F: FnOnce() -> T>(
+pub fn git_cached<T: Clone + Drop + Send + Sync + std::any::Any + 'static, F: FnOnce() -> T + Drop>(
         key: &str, compute: F) -> T {
-    enum Acquire<T> { Hit(T), Compute }
-    fn acquire<T: Clone + Send + Sync + 'static>(key: &str)
+    #[derive(Drop)]
+    enum Acquire<T: Drop> { Hit(T), Compute }
+    fn acquire<T: Clone + Drop + Send + Sync + std::any::Any + 'static>(key: &str)
             -> Acquire<T> {
-        let mut guard = GIT_CACHE.lock().unwrap();
+        let mut guard = GIT_CACHE.lock();
         let state = guard.get_or_insert_with(|| Git_cache {
             cache: HashMap::new(), inflight: HashMap::new() });
         let now = gettimeofday();
@@ -75,7 +77,7 @@ pub fn git_cached<T: Clone + Send + Sync + 'static, F: FnOnce() -> T>(
             }
         }
         if state.inflight.contains_key(key) {
-            let guard = GIT_CACHE_COND.wait(guard).unwrap();
+            let guard = GIT_CACHE_COND.wait(guard);
             drop(guard);
             return acquire(key);
         }
@@ -89,7 +91,7 @@ pub fn git_cached<T: Clone + Send + Sync + 'static, F: FnOnce() -> T>(
                     std::panic::AssertUnwindSafe(compute)) {
                 Ok(value) => value,
                 Err(payload) => {
-                    let mut guard = GIT_CACHE.lock().unwrap();
+                    let mut guard = GIT_CACHE.lock();
                     if let Some(state) = guard.as_mut() {
                         state.inflight.remove(key);
                     }
@@ -98,7 +100,7 @@ pub fn git_cached<T: Clone + Send + Sync + 'static, F: FnOnce() -> T>(
                     std::panic::resume_unwind(payload);
                 }
             };
-            let mut guard = GIT_CACHE.lock().unwrap();
+            let mut guard = GIT_CACHE.lock();
             let state = guard.get_or_insert_with(|| Git_cache {
                 cache: HashMap::new(), inflight: HashMap::new() });
             if state.cache.len() >= 64 { state.cache.clear(); }
@@ -116,7 +118,7 @@ pub fn git_cached<T: Clone + Send + Sync + 'static, F: FnOnce() -> T>(
 // util/project.ts projectName over the stored project row:
 // name, else canonical (worktree) basename.
 pub type Project_info =
-    Box<dyn Fn(&str) -> Option<(Option<String>, String)>>;
+    Box<dyn Fn(&str) -> Option<(Option<String>, String)> + Drop>;
 
 pub fn project_name_of(project_info: Option<&Project_info>,
         project_id: &str, directory: &str)
@@ -141,20 +143,20 @@ pub fn project_name_of(project_info: Option<&Project_info>,
 pub fn open_sessions_of_store(directory: &str, current_id: Option<&str>,
         tabs: &[String], attention: &[String],
         project_info: Option<&Project_info>,
-        store: &crate::session_store::Store)
-        -> Vec<crate::tui_screens::Open_session> {
+        store: &crate::session_store::SessionStore)
+        -> Vec<crate::tui_screens::OpenSession> {
     // OCaml defaults directory=Sys.getcwd(), tabs=[], attention=[].
     // dialog-open.tsx session.list {limit:50, order:desc,
     // parentID:null, archived:false}
     crate::session_store::list(store,
-            crate::session_store::Parent::Root, false, 50)
+            crate::session_store::ParentFilter::Root, false, 50)
         .iter().map(|session| {
             let directory = if session.location.directory.is_empty() {
                 directory.to_string()
             } else { session.location.directory.clone() };
             let (project_name, project_canonical) = project_name_of(
                 project_info, &session.project_id, &directory);
-            crate::tui_screens::Open_session {
+            crate::tui_screens::OpenSession {
                 session_id: session.id.clone(),
                 // withTimestampedFallback(session), not a generic
                 // untitled label
@@ -177,8 +179,8 @@ pub fn open_sessions_of_store(directory: &str, current_id: Option<&str>,
 // "/" exclusion happen in Tui_screens.
 pub fn open_projects_of(project_info: Option<&Project_info>,
         directory: &str,
-        sessions: &[crate::tui_screens::Open_session])
-        -> Vec<crate::tui_screens::Open_project> {
+        sessions: &[crate::tui_screens::OpenSession])
+        -> Vec<crate::tui_screens::OpenProject> {
     let mut dirs = vec![directory.to_string()];
     dirs.extend(sessions.iter().map(|s| s.directory.clone()));
     let mut seen: Vec<String> = Vec::new();
@@ -186,7 +188,7 @@ pub fn open_projects_of(project_info: Option<&Project_info>,
         if seen.contains(dir) { false }
         else { seen.push(dir.clone()); true }
     }).map(|dir| {
-        let project_id = crate::project_id::resolve(&dir);
+        let project_id = crate::project_id::resolve(dir.clone());
         let (name, canonical) =
             match project_info.and_then(|lookup| lookup(&project_id)) {
                 Some((name, canonical)) => (
@@ -199,11 +201,11 @@ pub fn open_projects_of(project_info: Option<&Project_info>,
                     // no project row yet: canonical is still the main
                     // checkout, not the (possibly linked-worktree or
                     // subdirectory) session directory itself
-                    let canonical = crate::project_id::canonical(&dir);
+                    let canonical = crate::project_id::canonical(dir.clone());
                     (Some(basename(&canonical)), canonical)
                 }
             };
-        crate::tui_screens::Open_project {
+        crate::tui_screens::OpenProject {
             project_id: Some(project_id),
             vcs_git: std::path::Path::new(&concat(&canonical, ".git"))
                 .exists(),
@@ -213,7 +215,7 @@ pub fn open_projects_of(project_info: Option<&Project_info>,
     }).collect()
 }
 
-pub fn open_matched_id_of_filter(store: &crate::session_store::Store,
+pub fn open_matched_id_of_filter(store: &crate::session_store::SessionStore,
         filter: &str) -> Option<String> {
     // parseSessionID + session.get; only an exact id match counts
     match crate::tui_screens::open_parse_session_id(filter) {
@@ -230,29 +232,29 @@ pub fn open_matched_id_of_filter(store: &crate::session_store::Store,
 // server.info urls + server.pair code/expires_in through the same
 // handlers the HTTP server exposes; errors surface verbatim.
 pub fn pair_load_of(urls: &[String],
-        issue: &dyn Fn() -> crate::http_server::Response)
-        -> crate::tui_screens::Pair_state {
+        issue: &mut dyn FnMut() -> crate::http_server::Response)
+        -> crate::tui_screens::PairLoad {
     // OCaml default issue = Server_gap.pair_issue Server_gap.default_state
     let response = issue();
-    let body = crate::json::parse(&response.body).unwrap_or(Json::Null);
-    let field = |name: &str| crate::json::find(name, &body).cloned();
+    let body = crate::json::parse(response.body.clone()).unwrap_or(Json::Null);
+    let field = |name: &str| crate::json::find(name.to_string(), body.clone());
     match (response.status, field("code"), field("expires_in")) {
         (200, Some(Json::String(code)), Some(Json::Number(raw))) =>
-            crate::tui_screens::Pair_state::Pair_loaded(
-                crate::tui_screens::pair_info_of(urls, &code,
-                    raw.parse::<f64>().unwrap_or(0.0) as i64)),
+            crate::tui_screens::PairLoad::Pair_loaded(
+                crate::tui_screens::pair_info_of(urls.to_vec(), &code,
+                    Some(raw.parse::<f64>().unwrap_or(0.0)))),
         _ => {
             let message = match field("message") {
                 Some(Json::String(message)) => message,
-                _ => match crate::json::find("error", &body) {
-                    Some(error) => match crate::json::find("message", error) {
+                _ => match crate::json::find("error".to_string(), body.clone()) {
+                    Some(error) => match crate::json::find("message".to_string(), error.clone()) {
                         Some(Json::String(message)) => message.clone(),
                         _ => "Pairing is unavailable".to_string(),
                     },
                     None => "Pairing is unavailable".to_string(),
                 },
             };
-            crate::tui_screens::Pair_state::Pair_failed(message)
+            crate::tui_screens::PairLoad::Pair_failed(message)
         }
     }
 }
@@ -265,8 +267,9 @@ pub fn server_urls(hostname: Option<&str>, port: i64) -> Vec<String> {
 
 // ---------- DialogUpdate ----------
 
+#[derive(Drop)]
 pub struct Update_check {
-    pub fetch: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    pub fetch: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync + Drop>,
     pub current: String,
     pub channel: String,
 }
@@ -275,15 +278,16 @@ pub struct Update_check {
 // -fsSL semantics = follow redirects, non-2xx is failure. The
 // engine streams curl -i shape, so split the head off here.
 pub fn curl_fetch(url: &str) -> Result<String, String> {
-    let curl_argv = |_config: &crate::http_engine::Config| vec![
+    let curl_argv = |_config: &str| vec![
         "curl".to_string(), "-fsSL".into(), "--max-time".into(),
         "10".into(), url.to_string()];
-    match crate::http_engine::request("GET", url, &[], None, 20,
-            &curl_argv, gettimeofday() + 10.0) {
+    match crate::http_engine::request(None, None,
+            Some(gettimeofday() + 10.0), None, None, "GET", url, &[],
+            None, 20, &curl_argv) {
         Err(_) => Err("curl unavailable".into()),
         Ok(collected) => match collected.engine {
             crate::sqrequest::Engine::Curl => {
-                if collected.status == crate::http_engine::Status::Exited(0) {
+                if matches!(collected.status, crate::http_engine::ProcessStatus::WEXITED(0)) {
                     Ok(collected.raw)
                 } else { Err("update check failed".into()) }
             }
@@ -302,7 +306,7 @@ pub fn curl_fetch(url: &str) -> Result<String, String> {
 // returns {version, package?}; same version = current, newer =
 // available, fetch/parse failure = check-failed wording.
 pub fn update_state_of_check(check: &Update_check)
-        -> crate::tui_screens::Update_state {
+        -> crate::tui_screens::UpdateState {
     // services/updater.ts inspect: OPENCODE_DISABLE_AUTOUPDATE
     // 1/true skips the check entirely (no notification).
     if match std::env::var("OPENCODE_DISABLE_AUTOUPDATE") {
@@ -310,30 +314,30 @@ pub fn update_state_of_check(check: &Update_check)
             &value.to_ascii_lowercase().as_str()),
         Err(_) => false,
     } {
-        return crate::tui_screens::Update_state::Update_current;
+        return crate::tui_screens::UpdateState::Update_current;
     }
     let url = crate::stats_debug::release_url(&check.channel, "cli",
         None, &check.current, false);
     match (check.fetch)(&url) {
         Err(message) =>
-            crate::tui_screens::Update_state::Update_check_failed(message),
-        Ok(body) => match crate::json::parse(&body) {
-            Ok(json) => match crate::json::find("version", &json) {
+            crate::tui_screens::UpdateState::Update_check_failed(message),
+        Ok(body) => match crate::json::parse(body.clone()) {
+            Ok(json) => match crate::json::find("version".to_string(), json.clone()) {
                 Some(Json::String(latest)) => {
-                    if crate::stats_debug::update_action(&check.current,
-                            latest,
-                            crate::stats_debug::Policy::Policy_notify)
-                        == crate::stats_debug::Action::Action_notify {
-                        crate::tui_screens::Update_state::
+                    if matches!(crate::stats_debug::update_action(
+                            &check.current, latest.clone(),
+                            crate::stats_debug::Policy::Policy_notify),
+                            crate::stats_debug::UpdateAction::Action_notify) {
+                        crate::tui_screens::UpdateState::
                             Update_available_version(latest.clone())
                     } else {
-                        crate::tui_screens::Update_state::Update_current
+                        crate::tui_screens::UpdateState::Update_current
                     }
                 }
-                _ => crate::tui_screens::Update_state::Update_check_failed(
+                _ => crate::tui_screens::UpdateState::Update_check_failed(
                     "Invalid update response".into()),
             },
-            Err(_) => crate::tui_screens::Update_state::Update_check_failed(
+            Err(_) => crate::tui_screens::UpdateState::Update_check_failed(
                 "Invalid update response".into()),
         },
     }
@@ -343,17 +347,18 @@ pub fn update_state_of_check(check: &Update_check)
 // inspect is async; the home slot appears when it lands). The
 // first screens build spawns the fetch and reports current; a
 // later refresh reads the landed state.
+#[derive(Drop)]
 pub struct Update_cache_state {
-    pub cache: HashMap<String, crate::tui_screens::Update_state>,
+    pub cache: HashMap<String, crate::tui_screens::UpdateState>,
     pub inflight: HashMap<String, ()>,
 }
 pub static UPDATE_CACHE: Mutex<Option<Update_cache_state>> = Mutex::new(None);
 
 pub fn update_state_async(check: Arc<Update_check>)
-        -> crate::tui_screens::Update_state {
+        -> crate::tui_screens::UpdateState {
     let key = format!("{}\0{}", check.channel, check.current);
     let (cached, spawn) = {
-        let mut guard = UPDATE_CACHE.lock().unwrap();
+        let mut guard = UPDATE_CACHE.lock();
         let state = guard.get_or_insert_with(|| Update_cache_state {
             cache: HashMap::new(), inflight: HashMap::new() });
         let cached = state.cache.get(&key).cloned();
@@ -366,19 +371,19 @@ pub fn update_state_async(check: Arc<Update_check>)
             let state = std::panic::catch_unwind(
                     std::panic::AssertUnwindSafe(
                         || update_state_of_check(&check)))
-                .unwrap_or(crate::tui_screens::Update_state::Update_current);
-            let mut guard = UPDATE_CACHE.lock().unwrap();
+                .unwrap_or(crate::tui_screens::UpdateState::Update_current);
+            let mut guard = UPDATE_CACHE.lock();
             if let Some(cache) = guard.as_mut() {
                 cache.cache.insert(key.clone(), state);
                 cache.inflight.remove(&key);
             }
         });
     }
-    cached.unwrap_or(crate::tui_screens::Update_state::Update_current)
+    cached.unwrap_or(crate::tui_screens::UpdateState::Update_current)
 }
 
 pub fn update_pending() -> bool {
-    let guard = UPDATE_CACHE.lock().unwrap();
+    let guard = UPDATE_CACHE.lock();
     guard.as_ref().map(|s| !s.inflight.is_empty()).unwrap_or(false)
 }
 
@@ -426,7 +431,7 @@ pub fn flag_env_map(getenv: &dyn Fn(&str) -> Option<String>)
         None => vec![],
         Some(raw) => {
             let mut map: Vec<(String, bool)> = Vec::new();
-            for item in raw.split(',').map(crate::fuzzy::trim_js)
+            for item in raw.split(',').map(|item| crate::fuzzy::trim_js(item.to_string()))
                     .filter(|item| !item.is_empty()) {
                 let entry = if item.starts_with('-') {
                     (item[1..].to_string(), false)
@@ -498,7 +503,7 @@ pub fn flag_enabled_of(getenv: &dyn Fn(&str) -> Option<String>,
 // disk file refuses, excess fields stay in the file).
 pub fn save_experiment(path: &str, config: &Json, id: &str, next: bool)
         -> Result<(), String> {
-    crate::tui_effects::update_config(path, config, |current| {
+    crate::tui_effects::update_config(path, config.clone(), |current| {
         crate::tui_effects::set_path(current, &["experimental", id],
             Json::Bool(next))
     })

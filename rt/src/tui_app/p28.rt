@@ -4,7 +4,7 @@
 // RT-TODO summary for this part (in-site markers also present):
 // RT-TODO: list-pattern-slice x6 at source lines 22130,22321,22546,22551,22633,22777
 
-pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Option<i64>, terminal_height: Option<i64>, width: i64, height: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn content_lines_inner(color: Option<bool>, terminal_width: Option<i64>, terminal_height: Option<i64>, width: i64, height: i64, state: super::State) -> Vec<String> {
     let terminal_width = terminal_width.clone().unwrap_or(width);
     let terminal_height = terminal_height.clone().unwrap_or(height);
     // only the permission footer needs the live shell rendering;
@@ -261,13 +261,13 @@ pub fn content_lines_inner(color: Option<super::RtUnknown>, terminal_width: Opti
             // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match prompt_footer.clone().as_slice() {
                 [first, rest @ ..] => {
-                    let room = (0).max(prompt_width - crate::tui::text_width(inline) - 2);
+                    let room = (0).max(prompt_width - crate::tui::text_width(&inline) - 2);
                     super::rt_cons(crate::tui::truncate(
                         prompt_width,
-                        format!("{}{}{}", crate::tui::truncate(room, first), "  ", inline),
+                        &format!("{}{}{}", crate::tui::truncate(room, first), "  ", inline),
                     ), rest)
                 }
-                [] => vec![crate::tui::truncate(prompt_width, inline)],
+                [] => vec![crate::tui::truncate(prompt_width, &inline)],
             }
         };
         center_prompt(
@@ -313,7 +313,7 @@ match prompt_footer.clone().as_slice() {
                         }
                     };
                     let rendered = format!("{}{}{}{}{}", std::iter::repeat(b' ' as char).take(left as usize).collect::<String>(), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take(inner_left as usize).collect::<String>()), super::styled(color, state, bg, theme.text_action_primary.selected, lead), super::styled(color, state, bg, theme.text_muted, rest), super::styled(color, state, None::<String>, bg, std::iter::repeat(b' ' as char).take((0).max(box_width - inner_left - text_w) as usize).collect::<String>()));
-                    vec![crate::tui::pad(width, rendered)]
+                    vec![crate::tui::pad(width, &rendered)]
                 }
             };
             // No home preview (user 2026-12-30): the swarm 4-line
@@ -323,7 +323,7 @@ match prompt_footer.clone().as_slice() {
             //         onto home / a new conversation, so the host does not
             //         mount or render home.preview at all.
             let block =
-                super::rt_append(logo, super::rt_append(vec![crate::tui::pad(width, "".to_string())], super::rt_append(update_line, super::rt_append(vec![crate::tui::pad(width, "".to_string())], super::rt_append(composer, super::rt_append(prompt, prompt_footer))))));
+                super::rt_append(logo, super::rt_append(vec![crate::tui::pad(width, &"".to_string())], super::rt_append(update_line, super::rt_append(vec![crate::tui::pad(width, &"".to_string())], super::rt_append(composer, super::rt_append(prompt, prompt_footer))))));
             // feature-plugins/home/footer: paddingTop/Bottom 1 around
             //         the version row at the bottom right
             // home footer version (user 2026-12-30): upstream
@@ -397,13 +397,13 @@ match prompt_footer.clone().as_slice() {
                 });
                 let version_visible = if terminal_width >= 64 { version } else { "".to_string() };
                 let gap =
-                    (0).max(width - 2 - crate::tui::text_width(left_visible) - crate::tui::text_width(version_visible));
+                    (0).max(width - 2 - crate::tui::text_width(&left_visible) - crate::tui::text_width(&version_visible));
                 crate::tui::pad(
                     width,
-                    format!("{}{}{}{}{}", mcp_left, plugins_left, if status_visible == "" { "".to_string() } else { format!("{}{}", "  ", status_visible) }, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), super::styled(color, state, None::<String>, theme.text_muted, version_visible)),
+                    &format!("{}{}{}{}{}", mcp_left, plugins_left, if status_visible == "" { "".to_string() } else { format!("{}{}", "  ", status_visible) }, std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), super::styled(color, state, None::<String>, theme.text_muted, version_visible)),
                 )
             } else {
-                crate::tui::pad(width, "".to_string())
+                crate::tui::pad(width, &"".to_string())
             };
             // opencode.home.footer deactivated: its surface (MCP /
             //         plugin-failed / version row) is gone; other plugins'
@@ -459,7 +459,7 @@ match home_footer_lines.clone().into_iter().rev().collect::<Vec<_>>().as_slice()
                 Some(view) => {
                     let inner = (1).max(width - 4);
                     let form =
-                        super::form_lines(color, height, inner, state, view).into_iter().map(|line| format!("{}{}{}", "  ", line, "  ")).collect::<Vec<_>>();
+                        super::form_lines(color, Some(height), inner, state, view).into_iter().map(|line| format!("{}{}{}", "  ", line, "  ")).collect::<Vec<_>>();
                     let form_len = (form.len() as i64);
                     let start = height - 1 - form_len;
                     lines.clone().into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i >= start && i < height - 1 { form[i - start as usize].clone() } else { line } }).collect::<Vec<_>>()
@@ -515,7 +515,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
                 };
                 super::rt_append(dock, super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(super::slot_compose(state, "session.preview".to_string(), vec![]).into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), vec![crate::tui::pad(width, "".to_string())]))))
             } else if super::visible_form(state) != None {
-                super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(super::form_lines(color, height, width, state, super::visible_form(state).unwrap()), vec![crate::tui::pad(width, "".to_string())])))
+                super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(super::form_lines(color, Some(height), width, state, super::visible_form(state).unwrap()), vec![crate::tui::pad(width, "".to_string())])))
             } else if super::location_unavailable(state) != None {
                 super::rt_append(dock, super::rt_append(composer_top.clone().into_iter().map(|__rt_a0| crate::tui::pad(width, __rt_a0)).collect::<Vec<_>>(), super::rt_append(composer, super::rt_append(super::location_missing_lines(
                     color,
@@ -633,7 +633,7 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, "session.background".
 
 // routes/session/index.tsx: session column paddingLeft/Right
 //   2 (1 under width 44); home keeps its centered layout
-pub fn content_lines(color: Option<super::RtUnknown>, terminal_width: Option<i64>, terminal_height: Option<i64>, width: i64, height: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn content_lines(color: Option<bool>, terminal_width: Option<i64>, terminal_height: Option<i64>, width: i64, height: i64, state: super::State) -> Vec<String> {
     if super::is_home(state) {
         super::content_lines_inner(color, terminal_width, terminal_height, width, height, state)
     } else {

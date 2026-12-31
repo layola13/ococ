@@ -1,705 +1,994 @@
-// Ported from lib/mcp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Ported from lib/mcp.ml (ococ 0.1.249) — part 3: x-mcp-header
+// mirroring, schema matcher, events/skills decoding, server
+// message dispatch.
 
-// Anonymous-record variant payloads from lib/mcp.ml event_message.
-pub struct EventActive { pub cursor: Option<String>, pub truncated: bool }
-pub struct EventEvent { pub event_id: String, pub name: String, pub timestamp: String, pub data: crate::json::Json, pub cursor: Option<String> }
-pub struct EventHeartbeat { pub cursor: Option<String> }
+use std::collections::HashSet;
+use std::sync::Arc;
 
-pub fn header_token<T0, R>(text: T0) -> R /* RT-TODO: signature types */ {
-  ((text != "") &&string_for_all((|c|{
-    ((((((c >= 'a') &&(c <= 'z'))) ||(((c >= 'A') &&(c <= 'Z')))) ||(((c >= '0') &&(c <= '9')))) ||string_contains("!#$%&'*+-.^_`|~",
-    c))
-  }), text))
+use super::p01::*;
+use super::p02::*;
+use crate::json::Json;
+
+pub fn header_token(text: &str) -> bool {
+    !text.is_empty()
+        && text.bytes().all(|c| {
+            c.is_ascii_alphanumeric()
+                || "!#$%&'*+-.^_`|~".bytes().any(|token| token == c)
+        })
 }
+pub const unreachable_keys: &[&str] = &[
+    "items", "prefixItems", "contains", "additionalProperties",
+    "unevaluatedProperties", "unevaluatedItems", "propertyNames",
+    "patternProperties", "dependentSchemas", "oneOf", "anyOf", "allOf",
+    "not", "if", "then", "else", "$defs", "definitions",
+];
 
-pub fn unreachable_keys<R>() -> R /* RT-TODO: signature types */ {
-  vec!["items", "prefixItems", "contains", "additionalProperties", "unevaluatedProperties", "unevaluatedItems",
-  "propertyNames", "patternProperties", "dependentSchemas", "oneOf", "anyOf", "allOf", "not", "if", "then",
-  "else", "$defs", "definitions"]
-  /* The annotated arguments of an input schema, or why its
-     annotations are invalid (client.ts headerParams). */
-}
-
-pub fn header_params<T0, R>(schema: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let params = rt_ref(vec![]) /* RT-TODO: ref */;
-    {
-      let seen = std::collections::HashMap::with_capacity(8);
-      {
-        fn visit(node, path, reachable) -> crate::mcp::RtTodo {
-          match node {
-            crate::json::Array(items) => list_find_map((|child|{
-              visit(child, path, false)
-            }), items), crate::json::Object(fields) => ({
-              let fault = match list_assoc_opt("x-mcp-header", fields) {
-                None => None, Some(header) => {
-                  let at = match path {
-                    [] => "<root>", _ => string_concat(".", path)
-                  };
-                  if (((!reachable)) ||(path == vec![])) {
-                    Some(((at + ": x-mcp-header is only allowed on a property reached \
-                    through properties")))
-                  } else {
-                    match header {
-                      crate::json::String(header) if header_token(header) => (match list_assoc_opt("type",
-                      fields) {
-                        Some((crate::json::String(("string"|"integer"|"boolean")))) => if hashtbl_mem(seen,
-                        (string_lowercase_ascii(header))) {
-                          Some((format!("{}: x-mcp-header {} is declared twice", at, header)))
-                        } else {
-                          {
-                            {
-                              hashtbl_replace(seen, (string_lowercase_ascii(header)), ());
-                              *params = rt_cons(HeaderParam {
-                                path, header
-                              }, (*params)) /* RT-TODO: cons */ /* RT-TODO: ref assign */;
-                              None
-                            }
-                          }
-                        }, _ => Some(((at + ": x-mcp-header needs a string, integer or boolean \
-                            type")))
-                      }), _ => Some(((at + ": x-mcp-header is not a valid header name")))
-                    }
-                  }
-                }
-              };
-              match fault {
-                fault @ Some(_) => fault, None => ({
-                  let from_properties = match list_assoc_opt("properties", fields) {
-                    Some((crate::json::Object(properties))) => list_find_map((|(key, child)|{
-                      visit(child, ((path + vec![key])), reachable)
-                    }), properties), _ => None
-                  };
-                  match from_properties {
-                    fault @ Some(_) => fault, None => list_find_map((|(key, child)|{
-                      if (!(list_mem(key, unreachable_keys))) {
-                        None
-                      } else {
-                        {
-                          let child = match child {
-                            crate::json::Object(entries) if list_mem(key, vec!["patternProperties", "dependentSchemas",
-                            "$defs", "definitions"]) => crate::json::Array((list_map(snd, entries))), other => other
-                          };
-                          visit(child, path, false)
-                        }
-                      }
-                    }), fields)
-                  }
-                })
-              }
-            }), _ => None
-          }
-        }
-        match visit(schema, vec![], true) {
-          Some(fault) => Error(fault), None => Ok((list_rev((*params))))
-        }
-      }
-    }
-  }
-  /* Mcp-Param-* headers for the annotated arguments that hold a
-     primitive value (client.ts paramHeaders). */
-}
-
-pub fn param_headers<T0, T1, R>(params: T0, arguments: T1) -> R /* RT-TODO: signature types */ {
-  list_filter_map((|param|{
-    {
-      let value = list_fold_left((|node, key|{
+// The annotated arguments of an input schema, or why its
+// annotations are invalid (client.ts headerParams).
+pub fn header_params(schema: &Json) -> Result<Vec<HeaderParam>, String> {
+    fn visit(
+        node: &Json,
+        path: &[String],
+        reachable: bool,
+        params: &mut Vec<HeaderParam>,
+        seen: &mut HashSet<String>,
+    ) -> Option<String> {
         match node {
-          Some((crate::json::Object(fields))) => list_assoc_opt(key, fields), _ => None
-        }
-      }), (Some(arguments)), param.path);
-      {
-        let text = match value {
-          Some((crate::json::String(text))) => Some(text), Some((crate::json::Bool(flag))) => Some((string_of_bool(flag))),
-          Some((crate::json::Number(raw))) => (match float_of_string_opt(raw) {
-            Some(number) if (float_is_finite(number) &&(((!(float_is_integer(number))) ||(float_abs(number) <= 9007199254740991.0)))) =>
-            Some((if float_is_integer(number) {
-              format!("{:.0}", number)
-            } else {
-              raw
-            })), _ => None
-          }), _ => None
-        };
-        match text {
-          None => None, Some(text) => {
-            let plain = ((((text != "") &&(text == string_trim(text))) &&string_for_all((|c|{
-              ((c == '\t') ||(((c >= ' ') &&(c <= '~'))))
-            }), text)) &&(!((((string_length(text) >= 11) &&(string_sub(text, 0, 9) == "=?base64?")) &&(string_sub(text,
-            ((string_length(text) - 2)), 2) == "?=")))));
-            Some((("Mcp-Param-" + param.header), if plain {
-              text
-            } else {
-              (("=?base64?" + base64_encode(text)) + "?=")
-            }))
-          }
-        }
-      }
-    }
-  }), params)
-  /* Fails closed: a schema that can't be checked gives None.
-     Never coerces or strips fields; excess properties are an
-     error (client.ts matcher over codecFor). */
-}
-
-pub fn matcher<T0, R>(schema: T0) -> R /* RT-TODO: signature types */ {
-  /* Excess properties are an error when the
-                                  schema names its properties. */
-  {
-    let uncheckable = {
-      let scan = |_arg|match _arg {
-        crate::json::Object(fields) => (list_mem_assoc("$ref", fields) ||list_exists((|(_, value)|{
-          scan(value)
-        }), fields)), crate::json::Array(items) => list_exists(scan, items), _ => false
-      };
-      scan(schema)
-    };
-    if uncheckable {
-      None
-    } else {
-      {
-        fn check(schema, value) -> crate::mcp::RtTodo {
-          match schema {
-            crate::json::Bool(flag) => flag, crate::json::Object(fields) => ({
-              let type_ok = match list_assoc_opt("type", fields) {
-                None => true, Some((crate::json::String("object"))) => (match value {
-                  crate::json::Object(_) => true, _ => false
-                }), Some((crate::json::String("array"))) => (match value {
-                  crate::json::Array(_) => true, _ => false
-                }), Some((crate::json::String("string"))) => (match value {
-                  crate::json::String(_) => true, _ => false
-                }), Some((crate::json::String("boolean"))) => (match value {
-                  crate::json::Bool(_) => true, _ => false
-                }), Some((crate::json::String("null"))) => (value == crate::json::Null), Some((crate::json::String("integer"))) =>
-                (match value {
-                  crate::json::Number(raw) => (match float_of_string_opt(raw) {
-                    Some(number) => float_is_integer(number), None => false
-                  }), _ => false
-                }), Some((crate::json::String("number"))) => (match value {
-                  crate::json::Number(_) => true, _ => false
-                }), Some((crate::json::Array(types))) => list_exists((|ty|{
-                  check((crate::json::Object(vec![("type", ty)])), value)
-                }), types), Some(_) => false
-              };
-              if (!type_ok) {
-                false
-              } else {
-                {
-                  let enum_ok = match list_assoc_opt("enum", fields) {
-                    Some((crate::json::Array(options))) => list_mem(value, options), _ => true
-                  };
-                  {
-                    let const_ok = match list_assoc_opt("const", fields) {
-                      Some(expected) => (value == expected), None => true
-                    };
-                    {
-                      let combinators_ok = ((((match list_assoc_opt("allOf", fields) {
-                        Some((crate::json::Array(schemas))) => list_for_all((|schema|{
-                          check(schema, value)
-                        }), schemas), _ => true
-                      }) &&(match list_assoc_opt("anyOf", fields) {
-                        Some((crate::json::Array(schemas))) => list_exists((|schema|{
-                          check(schema, value)
-                        }), schemas), _ => true
-                      })) &&(match list_assoc_opt("oneOf", fields) {
-                        Some((crate::json::Array(schemas))) => (list_length((list_filter((|schema|{
-                          check(schema, value)
-                        }), schemas))) == 1), _ => true
-                      })) &&(match list_assoc_opt("not", fields) {
-                        Some(schema) => (!(check(schema, value))), None => true
-                      }));
-                      {
-                        let object_ok = match value {
-                          crate::json::Object(entries) => {
-                            let properties = match list_assoc_opt("properties", fields) {
-                              Some((crate::json::Object(properties))) => properties, _ => vec![]
-                            };
-                            {
-                              let required = match list_assoc_opt("required", fields) {
-                                Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
-                                  crate::json::String(key) => Some(key), _ => None
-                                }), items), _ => vec![]
-                              };
-                              (list_for_all((|key|{
-                                list_mem_assoc(key, entries)
-                              }), required) &&list_for_all((|(key, entry)|{
-                                match list_assoc_opt(key, properties) {
-                                  Some(property_schema) => check(property_schema, entry), None => ((properties == vec![]) ||
-                                  match list_assoc_opt("additionalProperties", fields) {
-                                    Some((crate::json::Bool(true))) => true, Some((extra @ crate::json::Object(_))) => check(extra,
-                                    entry), _ => false
-                                  })
-                                }
-                              }), entries))
-                            }
-                          }, _ => true
+            Json::Array(items) => items
+                .iter()
+                .find_map(|child| visit(child, path, false, params, seen)),
+            Json::Object(fields) => {
+                let fault = match assoc(fields, "x-mcp-header") {
+                    None => None,
+                    Some(header) => {
+                        let at = if path.is_empty() {
+                            "<root>".to_string()
+                        } else {
+                            path.join(".")
                         };
-                        {
-                          let array_ok = match (value, list_assoc_opt("items", fields)) {
-                            (crate::json::Array(items), Some(item_schema)) => list_for_all((check(item_schema)),
-                            items), _ => true
-                          };
-                          ((((enum_ok &&const_ok) &&combinators_ok) &&object_ok) &&array_ok)
+                        if !reachable || path.is_empty() {
+                            Some(format!(
+                                "{}: x-mcp-header is only allowed on a property reached through properties",
+                                at
+                            ))
+                        } else {
+                            match header {
+                                Json::String(header)
+                                    if header_token(header) =>
+                                {
+                                    match assoc(fields, "type") {
+                                        Some(Json::String(kind))
+                                            if kind == "string"
+                                                || kind == "integer"
+                                                || kind == "boolean" =>
+                                        {
+                                            if seen.contains(
+                                                &header.to_ascii_lowercase(),
+                                            ) {
+                                                Some(format!(
+                                                    "{}: x-mcp-header {} is declared twice",
+                                                    at, header
+                                                ))
+                                            } else {
+                                                seen.insert(
+                                                    header
+                                                        .to_ascii_lowercase(),
+                                                );
+                                                params.push(HeaderParam {
+                                                    path: path.to_vec(),
+                                                    header: header.clone(),
+                                                });
+                                                None
+                                            }
+                                        }
+                                        _ => Some(format!(
+                                            "{}: x-mcp-header needs a string, integer or boolean type",
+                                            at
+                                        )),
+                                    }
+                                }
+                                _ => Some(format!(
+                                    "{}: x-mcp-header is not a valid header name",
+                                    at
+                                )),
+                            }
                         }
-                      }
                     }
-                  }
+                };
+                if fault.is_some() {
+                    return fault;
                 }
-              }
-            }), _ => true
-          }
-        }
-        Some((check(schema)))
-      }
-    }
-  }
-  /* ---------- MCP Events decoding (client.ts) ---------- */
-}
-
-pub fn decode_event_type<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => (match (string_field(fields, "name"), list_assoc_opt("delivery", fields),
-    list_assoc_opt("inputSchema", fields), list_assoc_opt("payloadSchema", fields)) {
-      (Some(name), Some((crate::json::Array(delivery))), Some((input @ crate::json::Object(_))), Some((payload @ crate::json::Object(_))))
-      if ((delivery != vec![]) &&list_for_all((|_arg|match _arg {
-        crate::json::String(_) => true, _ => false
-      }), delivery)) => Some(EventType {
-        name, description: string_field(fields, "description"), delivery: list_filter_map((|_arg|match _arg {
-          crate::json::String(text) => Some(text), _ => None
-        }), delivery), input_schema: input, payload_schema: payload
-      }), _ => None
-    }), _ => None
-  }
-}
-
-pub fn known_event_of<T0, R>(event_type: T0) -> R /* RT-TODO: signature types */ {
-  match header_params(event_type.input_schema) {
-    Error(_) => None, Ok(headers) => (match (matcher(event_type.input_schema), matcher(event_type.payload_schema)) {
-      (Some(arguments_match), Some(data_match)) => Some(KnownEvent {
-        event_type, headers, arguments_match, data_match
-      }), _ => None
-    })
-  }
-}
-
-pub fn cursor_of<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt("cursor", fields) {
-    Some((crate::json::String(cursor))) => Some((Some(cursor))), Some(crate::json::Null)|None => Some(None),
-    Some(_) => None
-  }
-}
-
-pub fn subscription_of<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt("_meta", fields) {
-    Some((crate::json::Object(meta))) => (match list_assoc_opt(subscription_id_key, meta) {
-      Some((crate::json::String(id))) => Some(id), Some((crate::json::Number(raw))) => (match crate::json::as_int((crate::json::Number(raw))) {
-        Some(id) => Some((string_of_int(id))), None => None
-      }), _ => None
-    }), _ => None
-  }
-}
-
-pub fn iso8601<T0, R>(text: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let length = string_length(text);
-    ((((((length >= 20) &&(text[4] == '-')) &&(text[7] == '-')) &&(text[10] == 'T')) &&(text[13] == ':')) &&{
-      let digits = |from, count|{
-        {
-          fn loop_(i) -> crate::mcp::RtTodo {
-            ((i >= (from + count)) ||((((text[i] >= '0') &&(text[i] <= '9')) &&loop_(((i + 1))))))
-          }
-          (((from + count) <= length) &&loop_(from))
-        }
-      };
-      (((((digits(0, 4) &&digits(5, 2)) &&digits(8, 2)) &&digits(11, 2)) &&digits(14, 2)) &&{
-        let month = int_of_string((string_sub(text, 5, 2)));
-        {
-          let day = int_of_string((string_sub(text, 8, 2)));
-          {
-            let hour = int_of_string((string_sub(text, 11, 2)));
-            (((((month >= 1) &&(month <= 12)) &&(day >= 1)) &&(day <= 31)) &&(hour <= 23))
-          }
-        }
-      })
-    })
-  }
-  /* One notifications/events/ * message: its subscription id and the
-     decoded message, or a termination. Malformed notifications
-     decode to None and are dropped, as the SDK schema check does. */
-}
-
-pub fn decode_event_notification<T0, T1, R>(method_name: T0, params: T1) -> R /* RT-TODO: signature types */ {
-  match params {
-    crate::json::Object(fields) => (match subscription_of(fields) {
-      None => None, Some(subscription) => ({
-        let error_of = |_unit|{
-          match list_assoc_opt("error", fields) {
-            Some((crate::json::Object(error))) => (match (option_bind((list_assoc_opt("code", error)), crate::json::as_int),
-            string_field(error, "message")) {
-              (Some(code), Some(message)) => Some(EventError {
-                code, message, data: list_assoc_opt("data", error)
-              }), _ => None
-            }), _ => None
-          }
-        };
-        match method_name {
-          "notifications/events/active" => (match (cursor_of(fields), option_bind((list_assoc_opt("heartbeatMs",
-          fields)), crate::json::as_int)) {
-            (Some(cursor), Some(heartbeat)) if (heartbeat> 0) => Some((subscription, Message((Event_active(EventActive {
-              cursor, truncated: rt_pipe(bool_field(fields, "truncated"), option_value(/*~default*/ false)) /* RT-TODO: pipe */
-            }), Some(heartbeat))))), _ => None
-          }), "notifications/events/event" => (match (string_field(fields, "eventId"), string_field(fields,
-          "name"), string_field(fields, "timestamp"), list_assoc_opt("data", fields), cursor_of(fields)) {
-            (Some(event_id), Some(name), Some(timestamp), Some((data @ crate::json::Object(_))), Some(cursor)) if iso8601(timestamp) =>
-            Some((subscription, Message((Event_event(EventEvent {
-              event_id, name, timestamp, data, cursor
-            }), None)))), _ => None
-          }), "notifications/events/heartbeat" => (match cursor_of(fields) {
-            Some(cursor) => Some((subscription, Message((Event_heartbeat(EventHeartbeat {
-              cursor
-            }), None)))), None => None
-          }), "notifications/events/error" => (match error_of(()) {
-            Some(error) => Some((subscription, Message((Event_error_message(error), None)))), None => None
-          }), "notifications/events/terminated" => (match error_of(()) {
-            Some(error) => Some((subscription, Terminated(error))), None => None
-          }), _ => None
-        }
-      })
-    }), _ => None
-  }
-  /* ---------- MCP Apps view (tool/mcp.ts appView) ---------- */
-}
-
-pub struct AppView {
-  pub resource_uri: Option<String>,
-  pub visibility: Vec<String>,
-}
-
-pub fn app_view<T0, R>(tool /* RT-TODO: param pattern tool : tool */: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let meta = match tool.meta {
-      Some((crate::json::Object(fields))) => fields, _ => vec![]
-    };
-    {
-      let ui = match list_assoc_opt("ui", meta) {
-        Some((crate::json::Object(fields))) => fields, _ => vec![]
-      };
-      {
-        let uri = match string_field(ui, "resourceUri") {
-          uri @ Some(_) => uri, None => string_field(meta, "ui/resourceUri")
-        };
-        AppView {
-          resource_uri:(match uri {
-            Some(uri) if ((string_length(uri) >= 5) &&(string_sub(uri, 0, 5) == "ui://")) => Some(uri), _ => None
-          }), visibility:(match list_assoc_opt("visibility", ui) {
-            Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
-              crate::json::String(text) => Some(text), _ => None
-            }), items), _ => vec!["model", "app"]
-          })
-        }
-      }
-    }
-  }
-  /* ---------- MCP Skills (SEP-2640, client.ts Skills) ---------- */
-}
-
-pub struct SkillFileEntry {
-  pub uri: String,
-  pub digest: String,
-  pub size: i64,
-}
-
-pub struct Skill {
-  pub uri: String,
-  pub frontmatter: crate::json::Json,
-  pub resources: crate::mcp::RtTodo /* [ `Dynamic | `Files of skill_file_entry list ] */,
-  pub raw: crate::json::Json,
-}
-
-pub struct SkillFile {
-  pub uri: String,
-  pub text: Option<String>,
-  pub blob: Option<String>,
-}
-
-pub struct SkillMismatch {
-  pub uri: String,
-  pub check: crate::mcp::RtTodo /* [ `Unlisted | `Size | `Digest | `Frontmatter ] */,
-  pub message: String,
-}
-
-pub fn decode_skill<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => (match (string_field(fields, "uri"), list_assoc_opt("frontmatter", fields),
-    list_assoc_opt("resources", fields)) {
-      (Some(uri), Some((frontmatter_json @ crate::json::Object(frontmatter))), resources) if ((string_field(frontmatter,
-      "name") != None) &&(string_field(frontmatter, "description") != None)) => (match resources {
-        Some((crate::json::String("dynamic"))) => Some(Skill {
-          uri, frontmatter: frontmatter_json, resources: Dynamic, raw: value
-        }), Some((crate::json::Array(items))) => {
-          let files = list_filter_map((|_arg|match _arg {
-            crate::json::Object(file) => (match (string_field(file, "uri"), string_field(file, "digest"), option_bind((list_assoc_opt("size",
-            file)), crate::json::as_int)) {
-              (Some(uri), Some(digest), Some(size)) => Some(SkillFileEntry {
-                uri, digest, size
-              }), _ => None
-            }), _ => None
-          }), items);
-          if (list_length(files) == list_length(items)) {
-            Some(Skill {
-              uri, frontmatter: frontmatter_json, resources: Files(files), raw: value
-            })
-          } else {
-            None
-          }
-        }, _ => None
-      }), _ => None
-    }), _ => None
-  }
-  /* Saved entries that still match the skill entry schema. */
-}
-
-pub fn decode_skills<T0, R>(entries: T0) -> R /* RT-TODO: signature types */ {
-  list_filter_map(decode_skill, entries)
-}
-
-pub fn skill_name<T0, R>(skill /* RT-TODO: param pattern skill : skill */: T0) -> R /* RT-TODO: signature types */ {
-  match skill.frontmatter {
-    crate::json::Object(fields) => string_field(fields, "name"), _ => None
-  }
-  /* The file a read asks for: SKILL.md by default, else the listed
-     file whose path below the skill folder is [ref]. */
-}
-
-pub fn skill_file_uri<T0, T1, R>(skill /* RT-TODO: param pattern skill : skill */: T0, ref_: T1) -> R /* RT-TODO: signature types */ {
-  match ref_ {
-    None => skill.uri, Some(ref) => {
-      let folder = match string_rindex_opt(skill.uri, '/') {
-        Some(index) => string_sub(skill.uri, 0, ((index + 1))), None => (skill.uri + "/")
-      };
-      (folder + ref_)
-    }
-  }
-  /* Verify a read file against its entry: listed, size, digest,
-     and for SKILL.md the frontmatter name/description. */
-}
-
-pub fn verify_skill_file<T0, T1, T2, R>(skill /* RT-TODO: param pattern skill : skill */: T0, uri: T1, content: T2) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  /* Frontmatter of SKILL.md must match the entry. */ {
-    let bytes = match content {
-      SkillFile {
-        text: Some(text), ..
-      }
-      => text, SkillFile {
-        blob: Some(blob), ..
-      }
-      => (match base64_decode(blob) {
-        Some(bytes) => bytes, None => blob
-      }), _ => ""
-    };
-    match skill.resources {
-      Dynamic => Ok(content), Files(files) => (match list_find_opt((|file|{
-        (file.uri == uri)
-      }), files) {
-        None => Error(SkillMismatch {
-          uri, check: Unlisted, message: format!("MCP skill file {} is not listed in {}", uri, skill.uri)
-        }), Some(entry) => if (string_length(bytes) != entry.size) {
-          Error(SkillMismatch {
-            uri, check: Size, message: format!("MCP skill file {} is {} bytes, listed as {}", uri, (string_length(bytes)),
-            entry.size)
-          })
-        } else {
-          {
-            let digest = ("sha256:" + crate::provider_bedrock::sha256_hex(bytes));
-            if (digest != entry.digest) {
-              Error(SkillMismatch {
-                uri, check: Digest, message: format!("MCP skill file {} digest {} does not match listed {}",
-                uri, digest, entry.digest)
-              })
-            } else {
-              if (uri == skill.uri) {
-                {
-                  let field = |key|{
-                    {
-                      let prefix = (key + ":");
-                      rt_pipe(rt_pipe(bytes, string_split_on_char('\n')) /* RT-TODO: pipe */, list_find_map((|line|{
-                        {
-                          let line = string_trim(line);
-                          if ((string_length(line)> string_length(prefix)) &&(string_sub(line, 0, (string_length(prefix))) == prefix)) {
-                            Some((string_trim((string_sub(line, (string_length(prefix)), ((string_length(line) - string_length(prefix))))))))
-                          } else {
-                            None
-                          }
-                        }
-                      }))) /* RT-TODO: pipe */
+                let from_properties = match assoc(fields, "properties") {
+                    Some(Json::Object(properties)) => {
+                        properties.iter().find_map(|(key, child)| {
+                            let mut child_path = path.to_vec();
+                            child_path.push(key.clone());
+                            visit(child, &child_path, reachable, params, seen)
+                        })
                     }
-                  };
-                  {
-                    let listed = |key|{
-                      match skill.frontmatter {
-                        crate::json::Object(fields) => string_field(fields, key), _ => None
-                      }
+                    _ => None,
+                };
+                if from_properties.is_some() {
+                    return from_properties;
+                }
+                fields.iter().find_map(|(key, child)| {
+                    if !unreachable_keys.contains(&key.as_str()) {
+                        return None;
+                    }
+                    let wrapped;
+                    let child = match child {
+                        Json::Object(entries)
+                            if [
+                                "patternProperties",
+                                "dependentSchemas",
+                                "$defs",
+                                "definitions",
+                            ]
+                            .contains(&key.as_str()) =>
+                        {
+                            wrapped = Json::Array(
+                                entries
+                                    .iter()
+                                    .map(|(_, value)| value.clone())
+                                    .collect(),
+                            );
+                            &wrapped
+                        }
+                        other => other,
                     };
-                    if ((field("name") == listed("name")) &&(field("description") == listed("description"))) {
-                      Ok(content)
-                    } else {
-                      Error(SkillMismatch {
-                        uri, check: Frontmatter, message: format!("MCP skill file {} frontmatter does not match its \
-                         entry",
-                        uri)
-                      })
-                    }
-                  }
-                }
-              } else {
-                Ok(content)
-              }
+                    visit(child, path, false, params, seen)
+                })
             }
-          }
+            _ => None,
         }
-      })
     }
-  }
+    let mut params: Vec<HeaderParam> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    match visit(schema, &[], true, &mut params, &mut seen) {
+        Some(fault) => Err(fault),
+        None => Ok(params),
+    }
 }
-
-pub fn events_relist_hook<R>() -> R /* RT-TODO: signature types */ {
-  rt_ref((|_|{
-    ()
-  })) /* RT-TODO: ref */
-  /* Answer server-initiated requests the way client.ts does:
-     roots/list returns the workspace directory (a shared
-     connection declares no roots and leaves it unanswered),
-     elicitation/create goes to the elicitation handler on its own
-     thread so the reader keeps dispatching (a legacy URL
-     completion can settle the form), ping answers empty; anything
-     else is method-not-found. List-changed, subscriptions
-     acknowledged and elicitation-complete notifications reach
-     their callbacks; the rest are dropped. */
+// Mcp-Param-* headers for the annotated arguments that hold a
+// primitive value (client.ts paramHeaders).
+pub fn param_headers(params: &[HeaderParam], arguments: &Json) -> Vec<(String, String)> {
+    params
+        .iter()
+        .filter_map(|param| {
+            let mut node: Option<&Json> = Some(arguments);
+            for key in &param.path {
+                node = match node {
+                    Some(Json::Object(fields)) => assoc(fields, key),
+                    _ => None,
+                };
+            }
+            let text = match node {
+                Some(Json::String(text)) => Some(text.clone()),
+                Some(Json::Bool(flag)) => Some(flag.to_string()),
+                Some(Json::Number(raw)) => match raw.parse::<f64>() {
+                    Ok(number)
+                        if number.is_finite()
+                            && (number.fract() != 0.0
+                                || number.abs() <= 9007199254740991.0) =>
+                    {
+                        Some(if number.fract() == 0.0 {
+                            format!("{:.0}", number)
+                        } else {
+                            raw.clone()
+                        })
+                    }
+                    _ => None,
+                },
+                _ => None,
+            }?;
+            let plain = !text.is_empty()
+                && text == text.trim()
+                && text
+                    .bytes()
+                    .all(|c| c == b'\t' || (b' '..=b'~').contains(&c))
+                && !(text.len() >= 11
+                    && &text[..9] == "=?base64?"
+                    && &text[text.len() - 2..] == "?=");
+            Some((
+                format!("Mcp-Param-{}", param.header),
+                if plain {
+                    text
+                } else {
+                    format!("=?base64?{}?=", base64_encode(&text))
+                },
+            ))
+        })
+        .collect()
 }
-
-pub fn handle_server_message<T0, T1, R>(client: T0, message: T1) -> R /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */
-  /* Off the reader thread: the callback relists, which
-               needs the reader to dispatch the list response. */
-  /* MCP Skills announces a changed list as a resource
-               list change; the wiring refreshes skills there. */
-  match message {
-    crate::json::Object(fields) => (match (list_assoc_opt("id", fields), list_assoc_opt("method", fields)) {
-      (Some(id), Some((crate::json::String("roots/list")))) => if client.roots {
-        reply_json(client, id, (roots_result(client)))
-      } else {
-        reply_error(client, id, ((- 32601)), "Method not found: roots/list")
-      }, (Some(id), Some((crate::json::String("ping")))) => reply_json(client, id, (crate::json::Object(vec![]))),
-      (Some(id), Some((crate::json::String("elicitation/create")))) => (match client.elicitation {
-        Some(handler) => {
-          let params = option_value(/*~default*/(crate::json::Object(vec![])), (list_assoc_opt("params", fields)));
-          ignore((thread_create((|_unit|{
-            (match rt_try({
-              reply_json(client, id, (handle_elicitation(/*~server*/ client.name, handler, params)))
-            }) {
-              exn => reply_error(client, id, ((- 32603)), (printexc_to_string(exn)))
-            } /* RT-TODO: try */)(())
-          }))))
-        }, None => reply_error(client, id, ((- 32601)), "Method not found: elicitation/create")
-      }), (Some(id), Some((crate::json::String(method_name)))) => reply_error(client, id, ((- 32601)), (("Method not found: " + method_name))),
-      (None, Some((crate::json::String("notifications/elicitation/complete")))) => (match (client.elicitation,
-      list_assoc_opt("params", fields)) {
-        (Some(handler), Some((crate::json::Object(params)))) => (match string_field(params, "elicitationId") {
-          Some(elicitation_id) => (handler.complete)(/*~server*/ client.name, /*~elicitation_id*/ elicitation_id),
-          None => ()
-        }), _ => ()
-      }), (None, Some((crate::json::String("notifications/subscriptions/acknowledged")))) => client.listen_backoff_ms = 1_000,
-      (None, Some((crate::json::String("notifications/tools/list_changed")))) => option_iter((|callback|{
-        ignore((thread_create(callback, ())))
-      }), client.on_tools_changed), (None, Some((crate::json::String("notifications/prompts/list_changed")))) => option_iter((|callback|{
-        ignore((thread_create(callback, ())))
-      }), client.on_prompts_changed), (None, Some((crate::json::String("notifications/resources/list_changed")))) => {
-        option_iter((|callback|{
-          ignore((thread_create(callback, ())))
-        }), client.on_resources_changed);
-        ()
-      }, (None, Some((crate::json::String("notifications/events/list_changed")))) => ignore((thread_create((|_unit|{
-        if (client.declare_events &&client.modern) {
-          (*events_relist_hook(client))
+// Fails closed: a schema that can't be checked gives None.
+// Never coerces or strips fields; excess properties are an
+// error (client.ts matcher over codecFor).
+pub fn matcher(schema: &Json) -> Option<Arc<dyn Fn(&Json) -> bool + Send + Sync + Drop>> {
+    fn scan(node: &Json) -> bool {
+        match node {
+            Json::Object(fields) => {
+                assoc(fields, "$ref").is_some()
+                    || fields.iter().any(|(_, value)| scan(value))
+            }
+            Json::Array(items) => items.iter().any(scan),
+            _ => false,
         }
-      }), ()))), (None, Some((crate::json::String(method_name)))) if ((string_length(method_name)> 21) &&(string_sub(method_name,
-      0, 21) == "notifications/events/")) => (match decode_event_notification(method_name, (option_value(/*~default*/(crate::json::Object(vec![])),
-      (list_assoc_opt("params", fields))))) {
-        Some((subscription, Message((message, heartbeat)))) => (match int_of_string_opt(subscription) {
-          Some(id) => (match hashtbl_find_opt(client.event_streams, id) {
-            Some(stream) => {
-              (match heartbeat {
-                Some(heartbeat) => stream.silence_ms = (heartbeat *3), None => ()
-              });
-              deliver_event(stream, message)
-            }, None => ()
-          }), None => ()
-        }), Some((subscription, Terminated(error))) => (match int_of_string_opt(subscription) {
-          Some(id) => (match hashtbl_find_opt(client.event_streams, id) {
-            Some(stream) => {
-              stream.terminated = Some(error);
-              stream.last_heard = unix_gettimeofday(());
-              poke_event_stream(stream)
-            }, None => ()
-          }), None => ()
-        }), None => ()
-      }), _ => ()
-    }), _ => ()
-  }
+    }
+    if scan(schema) {
+        return None;
+    }
+    fn check(schema: &Json, value: &Json) -> bool {
+        match schema {
+            Json::Bool(flag) => *flag,
+            Json::Object(fields) => {
+                let type_ok = match assoc(fields, "type") {
+                    None => true,
+                    Some(Json::String(kind)) => match kind.as_str() {
+                        "object" => matches!(value, Json::Object(_)),
+                        "array" => matches!(value, Json::Array(_)),
+                        "string" => matches!(value, Json::String(_)),
+                        "boolean" => matches!(value, Json::Bool(_)),
+                        "null" => *value == Json::Null,
+                        "integer" => match value {
+                            Json::Number(raw) => raw
+                                .parse::<f64>()
+                                .map(|number| number.fract() == 0.0)
+                                .unwrap_or(false),
+                            _ => false,
+                        },
+                        "number" => matches!(value, Json::Number(_)),
+                        _ => false,
+                    },
+                    Some(Json::Array(types)) => types.iter().any(|ty| {
+                        check(
+                            &Json::Object(vec![(
+                                "type".to_string(),
+                                ty.clone(),
+                            )]),
+                            value,
+                        )
+                    }),
+                    Some(_) => false,
+                };
+                if !type_ok {
+                    return false;
+                }
+                let enum_ok = match assoc(fields, "enum") {
+                    Some(Json::Array(options)) => options.contains(value),
+                    _ => true,
+                };
+                let const_ok = match assoc(fields, "const") {
+                    Some(expected) => value == expected,
+                    None => true,
+                };
+                let combinators_ok = (match assoc(fields, "allOf") {
+                    Some(Json::Array(schemas)) => {
+                        schemas.iter().all(|schema| check(schema, value))
+                    }
+                    _ => true,
+                }) && (match assoc(fields, "anyOf") {
+                    Some(Json::Array(schemas)) => {
+                        schemas.iter().any(|schema| check(schema, value))
+                    }
+                    _ => true,
+                }) && (match assoc(fields, "oneOf") {
+                    Some(Json::Array(schemas)) => {
+                        schemas
+                            .iter()
+                            .filter(|schema| check(schema, value))
+                            .count()
+                            == 1
+                    }
+                    _ => true,
+                }) && (match assoc(fields, "not") {
+                    Some(schema) => !check(schema, value),
+                    None => true,
+                });
+                let object_ok = match value {
+                    Json::Object(entries) => {
+                        let properties: &[(String, Json)] =
+                            match assoc(fields, "properties") {
+                                Some(Json::Object(properties)) => properties,
+                                _ => &[],
+                            };
+                        let required: Vec<String> =
+                            match assoc(fields, "required") {
+                                Some(Json::Array(items)) => items
+                                    .iter()
+                                    .filter_map(|item| match item {
+                                        Json::String(key) => {
+                                            Some(key.clone())
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            };
+                        required
+                            .iter()
+                            .all(|key| assoc(entries, key).is_some())
+                            && entries.iter().all(|(key, entry)| {
+                                match assoc(properties, key) {
+                                    Some(property_schema) => {
+                                        check(property_schema, entry)
+                                    }
+                                    None => {
+                                        // Excess properties are an
+                                        // error when the schema
+                                        // names its properties.
+                                        properties.is_empty()
+                                            || match assoc(
+                                                fields,
+                                                "additionalProperties",
+                                            ) {
+                                                Some(Json::Bool(true)) => {
+                                                    true
+                                                }
+                                                Some(extra @ Json::Object(_)) => {
+                                                    check(extra, entry)
+                                                }
+                                                _ => false,
+                                            }
+                                    }
+                                }
+                            })
+                    }
+                    _ => true,
+                };
+                let array_ok = match (value, assoc(fields, "items")) {
+                    (Json::Array(items), Some(item_schema)) => items
+                        .iter()
+                        .all(|item| check(item_schema, item)),
+                    _ => true,
+                };
+                enum_ok && const_ok && combinators_ok && object_ok && array_ok
+            }
+            _ => true,
+        }
+    }
+    let schema = schema.clone();
+    Some(Arc::new(move |value: &Json| check(&schema, value)))
+}
+// ---------- MCP Events decoding (client.ts) ----------
+
+pub fn decode_event_type(value: &Json) -> Option<EventType> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match (
+        string_field(fields, "name"),
+        assoc(fields, "delivery"),
+        assoc(fields, "inputSchema"),
+        assoc(fields, "payloadSchema"),
+    ) {
+        (
+            Some(name),
+            Some(Json::Array(delivery)),
+            Some(input @ Json::Object(_)),
+            Some(payload @ Json::Object(_)),
+        ) if !delivery.is_empty()
+            && delivery
+                .iter()
+                .all(|item| matches!(item, Json::String(_))) =>
+        {
+            Some(EventType {
+                name,
+                description: string_field(fields, "description"),
+                delivery: delivery
+                    .iter()
+                    .filter_map(|item| match item {
+                        Json::String(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                input_schema: input.clone(),
+                payload_schema: payload.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+pub fn known_event_of(event_type: &EventType) -> Option<KnownEvent> {
+    let headers = header_params(&event_type.input_schema).ok()?;
+    match (
+        matcher(&event_type.input_schema),
+        matcher(&event_type.payload_schema),
+    ) {
+        (Some(arguments_match), Some(data_match)) => Some(KnownEvent {
+            event_type: event_type.clone(),
+            headers,
+            arguments_match,
+            data_match,
+        }),
+        _ => None,
+    }
+}
+pub fn cursor_of(fields: &[(String, Json)]) -> Option<Option<String>> {
+    match assoc(fields, "cursor") {
+        Some(Json::String(cursor)) => Some(Some(cursor.clone())),
+        Some(Json::Null) | None => Some(None),
+        Some(_) => None,
+    }
+}
+pub fn subscription_of(fields: &[(String, Json)]) -> Option<String> {
+    match assoc(fields, "_meta") {
+        Some(Json::Object(meta)) => match assoc(meta, subscription_id_key) {
+            Some(Json::String(id)) => Some(id.clone()),
+            Some(Json::Number(raw)) => {
+                crate::json::as_int(&Json::Number(raw.clone()))
+                    .map(|id| id.to_string())
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+pub fn iso8601(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let length = bytes.len();
+    if length < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+    {
+        return false;
+    }
+    let digits = |from: usize, count: usize| {
+        from + count <= length
+            && bytes[from..from + count]
+                .iter()
+                .all(|c| c.is_ascii_digit())
+    };
+    if !(digits(0, 4)
+        && digits(5, 2)
+        && digits(8, 2)
+        && digits(11, 2)
+        && digits(14, 2))
+    {
+        return false;
+    }
+    let month: i64 = text[5..7].parse().unwrap_or(0);
+    let day: i64 = text[8..10].parse().unwrap_or(0);
+    let hour: i64 = text[11..13].parse().unwrap_or(0);
+    (1..=12).contains(&month) && (1..=31).contains(&day) && hour <= 23
+}
+// One notifications/events/* message: its subscription id and the
+// decoded message, or a termination. Malformed notifications
+// decode to None and are dropped, as the SDK schema check does.
+pub fn decode_event_notification(method_name: &str, params: &Json) -> Option<(String, EventNotification)> {
+    let fields = match params {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let subscription = subscription_of(fields)?;
+    let error_of = || match assoc(fields, "error") {
+        Some(Json::Object(error)) => match (
+            assoc(error, "code").and_then(|code| crate::json::as_int(code)),
+            string_field(error, "message"),
+        ) {
+            (Some(code), Some(message)) => Some(EventError {
+                code,
+                message,
+                data: assoc(error, "data").cloned(),
+            }),
+            _ => None,
+        },
+        _ => None,
+    };
+    match method_name {
+        "notifications/events/active" => match (
+            cursor_of(fields),
+            assoc(fields, "heartbeatMs")
+                .and_then(|value| crate::json::as_int(value)),
+        ) {
+            (Some(cursor), Some(heartbeat)) if heartbeat > 0 => Some((
+                subscription,
+                EventNotification::Message {
+                    message: EventMessage::Event_active {
+                        cursor,
+                        truncated: bool_field(fields, "truncated")
+                            .unwrap_or(false),
+                    },
+                    heartbeat: Some(heartbeat),
+                },
+            )),
+            _ => None,
+        },
+        "notifications/events/event" => match (
+            string_field(fields, "eventId"),
+            string_field(fields, "name"),
+            string_field(fields, "timestamp"),
+            assoc(fields, "data"),
+            cursor_of(fields),
+        ) {
+            (
+                Some(event_id),
+                Some(name),
+                Some(timestamp),
+                Some(data @ Json::Object(_)),
+                Some(cursor),
+            ) if iso8601(&timestamp) => Some((
+                subscription,
+                EventNotification::Message {
+                    message: EventMessage::Event_event {
+                        event_id,
+                        name,
+                        timestamp,
+                        data: data.clone(),
+                        cursor,
+                    },
+                    heartbeat: None,
+                },
+            )),
+            _ => None,
+        },
+        "notifications/events/heartbeat" => match cursor_of(fields) {
+            Some(cursor) => Some((
+                subscription,
+                EventNotification::Message {
+                    message: EventMessage::Event_heartbeat { cursor },
+                    heartbeat: None,
+                },
+            )),
+            None => None,
+        },
+        "notifications/events/error" => error_of().map(|error| {
+            (
+                subscription,
+                EventNotification::Message {
+                    message: EventMessage::Event_error_message(error),
+                    heartbeat: None,
+                },
+            )
+        }),
+        "notifications/events/terminated" => error_of().map(|error| {
+            (subscription, EventNotification::Terminated(error))
+        }),
+        _ => None,
+    }
+}
+// ---------- MCP Apps view (tool/mcp.ts appView) ----------
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+pub struct AppView { pub resource_uri: Option<String>, pub visibility: Vec<String>, }
+
+pub fn app_view(tool: &Tool) -> AppView {
+    let meta: &[(String, Json)] = match &tool.meta {
+        Some(Json::Object(fields)) => fields,
+        _ => &[],
+    };
+    let ui: &[(String, Json)] = match assoc(meta, "ui") {
+        Some(Json::Object(fields)) => fields,
+        _ => &[],
+    };
+    let uri = match string_field(ui, "resourceUri") {
+        Some(uri) => Some(uri),
+        None => string_field(meta, "ui/resourceUri"),
+    };
+    AppView {
+        resource_uri: match uri {
+            Some(uri) if uri.len() >= 5 && &uri[..5] == "ui://" => Some(uri),
+            _ => None,
+        },
+        visibility: match assoc(ui, "visibility") {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::String(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => vec!["model".to_string(), "app".to_string()],
+        },
+    }
+}
+// ---------- MCP Skills (SEP-2640, client.ts Skills) ----------
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+pub struct SkillFileEntry { pub uri: String, pub digest: String, pub size: i64, }
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+pub enum SkillResources {
+    Dynamic,
+    Files(Vec<SkillFileEntry>),
+}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Skill {
+    pub uri: String,
+    pub frontmatter: Json,
+    pub resources: SkillResources,
+    pub raw: Json,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+pub struct SkillFile { pub uri: String, pub text: Option<String>, pub blob: Option<String>, }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
+pub enum SkillMismatchCheck {
+    Unlisted,
+    Size,
+    Digest,
+    Frontmatter,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+pub struct SkillMismatch { pub uri: String, pub check: SkillMismatchCheck, pub message: String, }
+
+pub fn decode_skill(value: &Json) -> Option<Skill> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let (uri, frontmatter_json, frontmatter, resources) = match (
+        string_field(fields, "uri"),
+        assoc(fields, "frontmatter"),
+        assoc(fields, "resources"),
+    ) {
+        (
+            Some(uri),
+            Some(frontmatter_json @ Json::Object(frontmatter)),
+            resources,
+        ) if string_field(frontmatter, "name").is_some()
+            && string_field(frontmatter, "description").is_some() =>
+        {
+            (uri, frontmatter_json, frontmatter, resources)
+        }
+        _ => return None,
+    };
+    let _ = frontmatter;
+    match resources {
+        Some(Json::String(kind)) if kind == "dynamic" => Some(Skill {
+            uri,
+            frontmatter: frontmatter_json.clone(),
+            resources: SkillResources::Dynamic,
+            raw: value.clone(),
+        }),
+        Some(Json::Array(items)) => {
+            let files: Vec<SkillFileEntry> = items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::Object(file) => match (
+                        string_field(file, "uri"),
+                        string_field(file, "digest"),
+                        assoc(file, "size")
+                            .and_then(|size| crate::json::as_int(size)),
+                    ) {
+                        (Some(uri), Some(digest), Some(size)) => {
+                            Some(SkillFileEntry { uri, digest, size })
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect();
+            if files.len() == items.len() {
+                Some(Skill {
+                    uri,
+                    frontmatter: frontmatter_json.clone(),
+                    resources: SkillResources::Files(files),
+                    raw: value.clone(),
+                })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+// Saved entries that still match the skill entry schema.
+pub fn decode_skills(entries: &[Json]) -> Vec<Skill> {
+    entries.iter().filter_map(decode_skill).collect()
 }
 
-pub fn settle_pending<T0, T1, T2, R>(client: T0, id: T1, outcome: T2) -> R /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */ {
-    mutex_lock(client.mutex);
-    {
-      let entry = hashtbl_find_opt(client.pending, id);
-      {
-        (match entry {
-          Some(entry) => {
-            hashtbl_remove(client.pending, id);
-            entry.outcome = Some(outcome)
-          }, None => ()
+pub fn skill_name(skill: &Skill) -> Option<String> {
+    match &skill.frontmatter {
+        Json::Object(fields) => string_field(fields, "name"),
+        _ => None,
+    }
+}
+
+// The file a read asks for: SKILL.md by default, else the listed
+// file whose path below the skill folder is [ref].
+pub fn skill_file_uri(skill: &Skill, ref_: Option<&str>) -> String {
+    match ref_ {
+        None => skill.uri.clone(),
+        Some(ref_) => {
+            let folder = match skill.uri.rfind('/') {
+                Some(index) => skill.uri[..index + 1].to_string(),
+                None => format!("{}/", skill.uri),
+            };
+            format!("{}{}", folder, ref_)
+        }
+    }
+}
+
+// Verify a read file against its entry: listed, size, digest,
+// and for SKILL.md the frontmatter name/description.
+pub fn verify_skill_file(skill: &Skill, uri: &str, content: &SkillFile) -> Result<SkillFile, SkillMismatch> {
+    let bytes = match (&content.text, &content.blob) {
+        (Some(text), _) => text.clone(),
+        (None, Some(blob)) => {
+            base64_decode(blob).unwrap_or_else(|| blob.clone())
+        }
+        _ => String::new(),
+    };
+    match &skill.resources {
+        SkillResources::Dynamic => Ok(content.clone()),
+        SkillResources::Files(files) => {
+            let entry = match files.iter().find(|file| file.uri == uri) {
+                Some(entry) => entry,
+                None => {
+                    return Err(SkillMismatch {
+                        uri: uri.to_string(),
+                        check: SkillMismatchCheck::Unlisted,
+                        message: format!(
+                            "MCP skill file {} is not listed in {}",
+                            uri, skill.uri
+                        ),
+                    })
+                }
+            };
+            if bytes.len() as i64 != entry.size {
+                return Err(SkillMismatch {
+                    uri: uri.to_string(),
+                    check: SkillMismatchCheck::Size,
+                    message: format!(
+                        "MCP skill file {} is {} bytes, listed as {}",
+                        uri,
+                        bytes.len(),
+                        entry.size
+                    ),
+                });
+            }
+            let digest = format!(
+                "sha256:{}",
+                crate::provider_bedrock::sha256_hex(&bytes)
+            );
+            if digest != entry.digest {
+                return Err(SkillMismatch {
+                    uri: uri.to_string(),
+                    check: SkillMismatchCheck::Digest,
+                    message: format!(
+                        "MCP skill file {} digest {} does not match listed {}",
+                        uri, digest, entry.digest
+                    ),
+                });
+            }
+            if uri == skill.uri {
+                // Frontmatter of SKILL.md must match the entry.
+                let field = |key: &str| {
+                    let prefix = format!("{}:", key);
+                    bytes.split('\n').find_map(|line| {
+                        let line = line.trim();
+                        if line.len() > prefix.len()
+                            && &line[..prefix.len()] == prefix
+                        {
+                            Some(line[prefix.len()..].trim().to_string())
+                        } else {
+                            None
+                        }
+                    })
+                };
+                let listed = |key: &str| match &skill.frontmatter {
+                    Json::Object(fields) => string_field(fields, key),
+                    _ => None,
+                };
+                if field("name") == listed("name")
+                    && field("description") == listed("description")
+                {
+                    Ok(content.clone())
+                } else {
+                    Err(SkillMismatch {
+                        uri: uri.to_string(),
+                        check: SkillMismatchCheck::Frontmatter,
+                        message: format!(
+                            "MCP skill file {} frontmatter does not match its entry",
+                            uri
+                        ),
+                    })
+                }
+            } else {
+                Ok(content.clone())
+            }
+        }
+    }
+}
+
+// OCaml: let events_relist_hook : (client -> unit) ref =
+// ref (fun _ -> ()); installed by the wiring at module load.
+pub type EventsRelistHook = Arc<dyn Fn(&Arc<Client>) + Send + Sync + Drop>;
+
+pub static EVENTS_RELIST_HOOK: std::sync::Mutex<Option<EventsRelistHook>> =
+    std::sync::Mutex::new(None);
+
+pub fn events_relist_hook() -> EventsRelistHook {
+    let mut hook = EVENTS_RELIST_HOOK.lock();
+    if hook.is_none() {
+        *hook = Some(Arc::new(|_| {}));
+    }
+    hook.clone().unwrap()
+}
+
+pub fn set_events_relist_hook(hook: EventsRelistHook) {
+    *EVENTS_RELIST_HOOK.lock() = Some(hook);
+}
+
+// Answer server-initiated requests the way client.ts does:
+// roots/list returns the workspace directory (a shared
+// connection declares no roots and leaves it unanswered),
+// elicitation/create goes to the elicitation handler on its own
+// thread so the reader keeps dispatching (a legacy URL
+// completion can settle the form), ping answers empty; anything
+// else is method-not-found. List-changed, subscriptions
+// acknowledged and elicitation-complete notifications reach
+// their callbacks; the rest are dropped.
+pub fn handle_server_message(client: &Arc<Client>, message: &Json) {
+    let fields = match message {
+        Json::Object(fields) => fields,
+        _ => return,
+    };
+    let id = assoc(fields, "id").cloned();
+    let method = string_field(fields, "method");
+    match (id, method.as_deref()) {
+        (Some(id), Some("roots/list")) => {
+            if client.roots {
+                reply_json(client, id, roots_result(client));
+            } else {
+                reply_error(client, id, -32601, "Method not found: roots/list");
+            }
+        }
+        (Some(id), Some("ping")) => {
+            reply_json(client, id, Json::Object(Vec::new()));
+        }
+        (Some(id), Some("elicitation/create")) => {
+            match client.elicitation.get() {
+                Some(handler) => {
+                    let params = assoc(fields, "params")
+                        .cloned()
+                        .unwrap_or_else(|| Json::Object(Vec::new()));
+                    let client = Arc::clone(client);
+                    std::thread::spawn(move || {
+                        // OCaml try ... with exn -> error reply with
+                        // Printexc.to_string exn.
+                        let server = client.name.clone();
+                        let result = std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                handle_elicitation(&server, &handler, &params)
+                            }),
+                        );
+                        match result {
+                            Ok(result) => reply_json(&client, id, result),
+                            Err(_) => reply_error(
+                                &client,
+                                id,
+                                -32603,
+                                "elicitation handler panicked",
+                            ),
+                        }
+                    });
+                }
+                None => reply_error(
+                    client,
+                    id,
+                    -32601,
+                    "Method not found: elicitation/create",
+                ),
+            }
+        }
+        (Some(id), Some(method_name)) => {
+            reply_error(
+                client,
+                id,
+                -32601,
+                &format!("Method not found: {}", method_name),
+            );
+        }
+        (None, Some("notifications/elicitation/complete")) => {
+            if let (Some(handler), Some(Json::Object(params))) =
+                (client.elicitation.get(), assoc(fields, "params"))
+            {
+                if let Some(elicitation_id) =
+                    string_field(params, "elicitationId")
+                {
+                    (handler.complete)(&client.name, &elicitation_id);
+                }
+            }
+        }
+        (None, Some("notifications/subscriptions/acknowledged")) => {
+            client.listen_backoff_ms.set(1_000);
+        }
+        (None, Some("notifications/tools/list_changed")) => {
+            // Off the reader thread: the callback relists, which
+            // needs the reader to dispatch the list response.
+            if let Some(callback) = client.on_tools_changed.get() {
+                std::thread::spawn(move || callback());
+            }
+        }
+        (None, Some("notifications/prompts/list_changed")) => {
+            if let Some(callback) = client.on_prompts_changed.get() {
+                std::thread::spawn(move || callback());
+            }
+        }
+        (None, Some("notifications/resources/list_changed")) => {
+            if let Some(callback) = client.on_resources_changed.get() {
+                std::thread::spawn(move || callback());
+            }
+            // MCP Skills announces a changed list as a resource
+            // list change; the wiring refreshes skills there.
+        }
+        (None, Some("notifications/events/list_changed")) => {
+            let client = Arc::clone(client);
+            std::thread::spawn(move || {
+                if client.declare_events.get() && client.modern.get() {
+                    events_relist_hook()(&client);
+                }
+            });
+        }
+        (None, Some(method_name))
+            if method_name.len() > 21
+                && &method_name[..21] == "notifications/events/" =>
+        {
+            let params = assoc(fields, "params")
+                .cloned()
+                .unwrap_or_else(|| Json::Object(Vec::new()));
+            match decode_event_notification(method_name, &params) {
+                Some((
+                    subscription,
+                    EventNotification::Message { message, heartbeat },
+                )) => {
+                    if let Ok(id) = subscription.parse::<i64>() {
+                        if let Some(stream) =
+                            client.event_streams.lock().get(&id).cloned()
+                        {
+                            if let Some(heartbeat) = heartbeat {
+                                stream.silence_ms.set(heartbeat * 3);
+                            }
+                            deliver_event(&stream, message);
+                        }
+                    }
+                }
+                Some((subscription, EventNotification::Terminated(error))) => {
+                    if let Ok(id) = subscription.parse::<i64>() {
+                        if let Some(stream) =
+                            client.event_streams.lock().get(&id).cloned()
+                        {
+                            stream.terminated.set(Some(error));
+                            stream.last_heard.set(now_secs());
+                            poke_event_stream(&stream);
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn settle_pending(client: &Client, id: i64, outcome: Result<Json, RpcError>) {
+    let entry = client.pending.lock().remove(&id);
+    if let Some(entry) = entry {
+        entry.outcome.set(Some(outcome));
+        let _ = std::panic::catch_unwind(|| {
+            let _ = unix_write(entry.wake, b"x");
         });
-        mutex_unlock(client.mutex);
-        match entry {
-          Some(entry) => (match rt_try({
-            ignore((unix_write(entry.wake, (bytes_of_string("x")), 0, 1)))
-          }) {
-            _ => ()
-          } /* RT-TODO: try */), None => ()
-        }
-      }
     }
-  }
 }
 
-pub fn fail_all_pending<T0, T1, R>(client: T0, message: T1) -> R /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */ {
-    mutex_lock(client.mutex);
-    {
-      let entries = hashtbl_fold((|id, entry, acc|{
-        rt_cons((id, entry), acc) /* RT-TODO: cons */
-      }), client.pending, vec![]);
-      {
-        hashtbl_clear(client.pending);
-        mutex_unlock(client.mutex);
-        list_iter((|(_, entry)|{
-          {
-            entry.outcome = Some((Error(RpcError {
-              code: None, message
-            })));
-            (match rt_try({
-              ignore((unix_write(entry.wake, (bytes_of_string("x")), 0, 1)))
-            }) {
-              _ => ()
-            } /* RT-TODO: try */)(entries)
-          }
-        }))
-      }
+pub fn fail_all_pending(client: &Client, message: &str) {
+    let entries: Vec<Arc<Pending>> = {
+        let mut pending = client.pending.lock();
+        let entries = pending.values().cloned().collect();
+        pending.clear();
+        entries
+    };
+    for entry in entries {
+        entry.outcome.set(Some(Err(RpcError {
+            code: None,
+            message: message.to_string(),
+        })));
+        let _ = std::panic::catch_unwind(|| {
+            let _ = unix_write(entry.wake, b"x");
+        });
     }
-  }
-  /* One reader thread owns stdout: responses settle their pending
-     request, server requests and notifications dispatch as they
-     arrive, so elicitation and list-changed work while a tool call
-     is in flight. EOF fails everything pending. */
 }

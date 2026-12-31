@@ -1,5 +1,27 @@
 // Ported from lib/tool_cd_classify.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+fn list_fold_left<A: Drop, T: Drop, F: FnMut(A, T) -> A + Drop>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |a, x| f(a, x)) }
+fn list_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().all(|x| f(&x)) }
+fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+fn option_map<T: Drop, U: Drop, F: FnOnce(T) -> U + Drop>(f: F, x: Option<T>) -> Option<U> { x.map(f) }
+fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
+fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.into_iter().any(|(key, _)| key == k) }
+fn list_sort<T: Ord + Drop>(mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering, xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.sort_by(|a, b| cmp(a, b)); v }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
+fn string_index_opt<S: AsRef<str> + Drop>(s: S, c: char) -> Option<i64> { s.as_ref().find(c).map(|i| i as i64) }
+fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+fn string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+
+fn float_of_int(n: i64) -> f64 { n as f64 }
+fn string_of_bool(b: bool) -> String { b.to_string() }
+fn string_of_int(n: i64) -> String { n.to_string() }
+
 /* cd / classify built-in tools (tool/plugin/{cd,classify}.ts).
    cd registers only under the machines flag; classify only while
    a decision model is available. Both are codemode:true, so they
@@ -15,7 +37,7 @@ pub mod cd {
     "Change this session's working directory. Plain paths resolve in the \
      current working directory's environment; use `local:/path` (or `null` \
      to reset to the session default) to return to the server host, \
-     `gpu:/work/app` for a paired computer, or `wrk_\xe2\x80\xa6:/workspace` \
+     `gpu:/work/app` for a paired computer, or `wrk_\u{2026}:/workspace` \
      for a sandbox. Takes effect from the next step (other tool calls in \
      the same step keep the current working directory). Loads the new \
      directory's AGENTS.md automatically; project .opencode/ plugins stay \
@@ -31,26 +53,26 @@ pub mod cd {
   pub const reset_content: &str =
     "Reset working directory to the session default from the next step.";
 
-  pub fn set_content(formatted) { 
-    printf_sprintf
-      "Working directory set to %s from the next step. Other tool calls in \
-       this step still use the previous working directory."
+  pub fn set_content<T0: Drop>(formatted: T0) { 
+    format!("Working directory set to {} from the next step. Other tool calls in \
+       this step still use the previous working directory.")
       formatted
 
   }
   /* The host authorizer cd asks through: external_directory
      with metadata {cd: true} (cd.ts authorizeExternal). */
-  pub type Authorize = Box<dyn Fn(String, Vec<String>, Option<Vec<String>>, Vec<(String, crate::message::Json)>) -> Result<(), String>>;
+  pub type Authorize = Box<dyn Fn(String, Vec<String>, Option<Vec<String>>, Vec<(String, crate::message::Json)>) -> Result<(), String> + Drop>;
 
   /* environment/path.ts typed: split prefix:rest only when the
      prefix has 2+ chars and rest is not //...; a plain relative
      directory whose name contains a colon (foo:bar, a:b, ./x:y)
      stays local, a machine-like rooted prefix (gpu:/x, GPU:/x)
      is a machine path, local:/x and local:~/x are this host. */
+  #[derive(Drop)]
   pub enum Target { Local(String), Machine(String, String), Refused(String) }
 
-  pub fn is_machine_name(name) { 
-    let len = string_length name;
+  pub fn is_machine_name<T0: Drop>(name: T0) { 
+    let len = string_length(name);
     len >= 2 && len <= 63 && name != "local"
     && name[0] >= 'a' && name[0] <= 'z'
     &&
@@ -63,31 +85,30 @@ pub mod cd {
     go 1
 
   }
-  pub fn is_workspace_id(name) { 
-    string_length name > 4 && string_sub name 0 4 = "wrk_"
+  pub fn is_workspace_id<T0: Drop>(name: T0) { 
+    string_length(name) > 4 && string_sub(name, 0, 4) = "wrk_"
 
   }
-  pub fn classify(text) { 
-    match string_index_opt text ':' { /* RT-TODO: match arms/close */
+  pub fn classify<T0: Drop>(text: T0) { 
+    match string_index_opt(text, ':') { /* RT-TODO: match arms/close */
     None => Local text,
     Some(colon) if colon <= 1 => Local text,
-    Some(colon) =>         let prefix = string_sub text 0 colon;
+    Some(colon) =>         let prefix = string_sub(text, 0, colon);
         let rest =
-          string_sub text (colon + 1) (string_length text - colon - 1);
-        if string_length rest >= 2 && string_sub rest 0 2 == "//" {
+          string_sub(text, (colon + 1), (string_length(text) - colon - 1));
+        if string_length(rest) >= 2 && string_sub(rest, 0, 2) == "//" {
           Local text
-        } else { if prefix = "local" || is_workspace_id prefix
-                || is_machine_name prefix
+        } else { if prefix = "local" || is_workspace_id(prefix)
+                || is_machine_name(prefix)
         {
           if rest != "" && (rest[0] == '/' || rest[0] = '~') {
             if prefix == "local" { Local rest
             } else { Machine (prefix, rest }
-          else { if prefix = "local" || is_workspace_id prefix {
+          else { if prefix = "local" || is_workspace_id(prefix) {
             /* Reserved prefixes are known environments: a
                non-rooted rest is NotAbsolute, never local. */
             Refused
-              (printf_sprintf
-                 "Machine paths are absolute or start with ~/: write %s:/\xe2\x80\xa6 or %s:~/\xe2\x80\xa6 (for a local folder with that name, start with ./)"
+              (format!("Machine paths are absolute or start with ~/: write {}:/\u{{2026}} or {}:~/\u{{2026}} (for a local folder with that name, start with ./)")
                  prefix prefix)
           } else {
             /* An unknown machine name with a relative rest is a
@@ -97,7 +118,7 @@ pub mod cd {
           /* Machine-like typo prefix with a rooted rest is
              refused so it never resolves locally. */
           let machine_like =
-            let len = string_length prefix;
+            let len = string_length(prefix);
             len >= 2 && len <= 63
             && ((prefix[0] >= 'A' && prefix[0] <= 'Z')
                 || (prefix[0] >= 'a' && prefix[0] <= 'z'))
@@ -115,49 +136,48 @@ pub mod cd {
             rest != ""
             && (rest[0] = '~'
                 || (rest[0] = '/'
-                    && not
-                         (string_length rest >= 2
+                    && !(string_length(rest) >= 2
                           && rest[1] = '/')));
           if machine_like && rooted_rest {
-            Refused (printf_sprintf "No machine named \"%s\"." prefix)
+            Refused (format!("No machine named \"{}\".", prefix))
           } else { Local text
 
   }}}}}}}}
   /* Input decode: { path: string | null } required. Issues are
      (path, message) pairs for the shared invalid-arguments
      wording; an empty path is the leaf's own failure. */
-  pub fn decode_issues(input: _) {
+  pub fn decode_issues<T0: Drop>(input: T0) {
     match input { /* RT-TODO: match arms/close */
     crate::message::Object fields => (
-        match list_assoc_opt "path" fields { /* RT-TODO: match arms/close */
+        match list_assoc_opt("path", fields) { /* RT-TODO: match arms/close */
         Some(crate::message::Null) => Ok(None),
-        Some (crate::message::String path) => Ok (Some(path)),
+        Some((crate::message::String path)) => Ok (Some(path)),
         Some(_) => Err([ ("path", "Expected string | null") ]),
         None => Err([ ("path", "Missing key") ])),
     _ => Err([ ("root", "Expected an object") ])
 
-  pub fn decode(input: _) { 
-    match decode_issues input { /* RT-TODO: match arms/close */
-    Err ((_, message)  /* RT-TODO: cons */ +  _) => Err(message),
+  pub fn decode<T0: Drop>(input: T0) { 
+    match decode_issues(input) { /* RT-TODO: match arms/close */
+    Err ({ let mut __v = vec![(_, message)]; __v.extend(_); __v }) => Err(message),
     Err(Vec)::new() => Err("Expected an object"),
-    Ok (Some(path)) =>         let trimmed = string_trim path;
+    Ok (Some(path)) =>         let trimmed = string_trim(path);
         if trimmed == "" {
           Err("Working directory path must not be empty.")
         } else { Ok (Some(trimmed) }
     Ok(None) => Ok(None)
 
   }}
-  pub fn not_exist(trimmed) { 
-    printf_sprintf "Working directory does not exist: %s" trimmed
+  pub fn not_exist<T0: Drop>(trimmed: T0) { 
+    format!("Working directory does not exist: {}", trimmed)
 
   }
-  pub fn not_directory(trimmed) { 
-    printf_sprintf "Working directory is not a directory: %s" trimmed
+  pub fn not_directory<T0: Drop>(trimmed: T0) { 
+    format!("Working directory is not a directory: {}", trimmed)
 
   }
-  pub fn unable(path) { 
-    printf_sprintf "Unable to change working directory to %s"
-      (option_value path "default")
+  pub fn unable<T0: Drop>(path: T0) { 
+    format!("Unable to change working directory to {}")
+      (option_value(path, "default"))
 }}}}
 
 pub mod classify {
@@ -201,90 +221,89 @@ pub mod classify {
      score question; numeric choice values become strings. Returns
      the normalized {input: parts, questions, model?} payload for
      the decisions host. */
-  pub fn is_part(_arg: _) { match _arg { /* RT-TODO: function arms/close */
+  pub fn is_part<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
     crate::message::Object fields => (
-        match list_assoc_opt "type" fields { /* RT-TODO: match arms/close */
-        Some (crate::message::String "text") =>             (match list_assoc_opt "text" fields { /* RT-TODO: match arms/close */,
-            Some (crate::message::String _) => true,
+        match list_assoc_opt("type", fields) { /* RT-TODO: match arms/close */
+        Some((crate::message::String "text")) =>             (match list_assoc_opt("text", fields) { /* RT-TODO: match arms/close */,
+            Some((crate::message::String _)) => true,
             _ => false),
-        Some (crate::message::String "json") => list_mem_assoc "value" fields,
+        Some((crate::message::String "json")) => list_mem_assoc("value", fields),
         _ => false),
     _ => false
 
   }}}}
-  pub fn normalize_choice(_arg: _) { match _arg { /* RT-TODO: function arms/close */
+  pub fn normalize_choice<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
     crate::message::Object fields as choice => (
-        match list_assoc_opt "value" fields { /* RT-TODO: match arms/close */
-        Some (crate::message::Int n) =>             crate::message::Object
+        match list_assoc_opt("value", fields) { /* RT-TODO: match arms/close */
+        Some((crate::message::Int n)) =>             crate::message::Object
               (list_map
-                 (|(k, v)|                    if k = "value" { (k, crate::message::String (string_of_int n))
+                 (|(k, v)|                    if k = "value" { (k, crate::message::String (string_of_int(n)))
                    } else { (k, v) }
                  fields)
-        Some (crate::message::Float f) =>             crate::message::Object
+        Some((crate::message::Float f)) =>             crate::message::Object
               (list_map
                  (|(k, v)|                    if k = "value" {
                      (k,
                       crate::message::String
                         (if float_is_integer f && float_abs f < 1e21 {
-                           printf_sprintf "%.0f" f
+                           format!("{:.0}", f)
                          } else { if float_abs f >= 0.000001 && float_abs f < 1e21 {
-                           let text = printf_sprintf "%.15g" f;
+                           let text = format!("{:.15}", f);
                            text
-                         } else { printf_sprintf "%g" f) }
+                         } else { format!("{}", f)) }
                    else { (k, v) }
                  fields)
         _ => choice),
     other => other
 
   }}}}}
-  pub fn valid_question(_arg: _) { match _arg { /* RT-TODO: function arms/close */
+  pub fn valid_question<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
     crate::message::Object fields => (
         let str = |key|
-          match list_assoc_opt key fields { /* RT-TODO: match arms/close */
-          Some (crate::message::String _) => true,
+          match list_assoc_opt(key, fields) { /* RT-TODO: match arms/close */
+          Some((crate::message::String _)) => true,
           _ => false;
-        match list_assoc_opt "type" fields { /* RT-TODO: match arms/close */
-        Some (crate::message::String "predicate") =>             str "name" && str "instructions"
+        match list_assoc_opt("type", fields) { /* RT-TODO: match arms/close */
+        Some((crate::message::String "predicate")) =>             str "name" && str "instructions"
             &&
-            (match list_assoc_opt "criteria" fields { /* RT-TODO: match arms/close */
+            (match list_assoc_opt("criteria", fields) { /* RT-TODO: match arms/close */
              None => true,
-             Some (crate::message::Object criteria) =>                  list_for_all
-                   (|key|                      match list_assoc_opt key criteria { /* RT-TODO: match arms/close */
-                     None | Some (crate::message::String _) => true,
+             Some((crate::message::Object criteria)) =>                  list_for_all
+                   (|key|                      match list_assoc_opt(key, criteria) { /* RT-TODO: match arms/close */
+                     None | Some((crate::message::String _)) => true,
                      Some(_) => false)
                    [ "true", "false" ]
              Some(_) => false),
-        Some (crate::message::String "choice") =>             str "name" && str "instructions"
+        Some((crate::message::String "choice")) =>             str "name" && str "instructions"
             &&
-            (match list_assoc_opt "choices" fields { /* RT-TODO: match arms/close */
-            Some (crate::message::Array (_  /* RT-TODO: cons */ +  _ as choices)) =>                 list_for_all
-                  (match _arg { /* RT-TODO: function arms/close */
+            (match list_assoc_opt("choices", fields) { /* RT-TODO: match arms/close */
+            Some (crate::message::Array ({ let mut __v = vec![_]; __v.extend(_); __v } as choices)) =>                 list_for_all
+                  (|_arg| match _arg { /* RT-TODO: function arms/close */
                     crate::message::Object choice => (
-                        (match list_assoc_opt "description" choice { /* RT-TODO: match arms/close */
-                         None | Some (crate::message::String _) => true,
+                        (match list_assoc_opt("description", choice) { /* RT-TODO: match arms/close */
+                         None | Some((crate::message::String _)) => true,
                          Some(_) => false)
                         &&
-                        match list_assoc_opt "value" choice { /* RT-TODO: match arms/close */
-                        Some
-                            (crate::message::String _ | crate::message::bool _ | crate::message::Int _)
+                        match list_assoc_opt("value", choice) { /* RT-TODO: match arms/close */
+                        Some((crate::message::String _ | crate::message::bool(_) | crate::message::Int _))
                           =>                             true,
-                        Some (crate::message::Float f) => float_is_finite f,
+                        Some((crate::message::Float f)) => float_is_finite f,
                         _ => false),
                     _ => false)
                   choices
             _ => false),
-        Some (crate::message::String "score") =>             str "name" && str "instructions"
+        Some((crate::message::String "score")) =>             str "name" && str "instructions"
             &&
-            (match list_assoc_opt "levels" fields { /* RT-TODO: match arms/close */
-            Some (crate::message::Array (_  /* RT-TODO: cons */ +  _ as levels)) =>                 list_for_all
-                  (match _arg { /* RT-TODO: function arms/close */
+            (match list_assoc_opt("levels", fields) { /* RT-TODO: match arms/close */
+            Some (crate::message::Array ({ let mut __v = vec![_]; __v.extend(_); __v } as levels)) =>                 list_for_all
+                  (|_arg| match _arg { /* RT-TODO: function arms/close */
                     crate::message::Object level => (
-                        (match list_assoc_opt "description" level { /* RT-TODO: match arms/close */
-                         None | Some (crate::message::String _) => true,
+                        (match list_assoc_opt("description", level) { /* RT-TODO: match arms/close */
+                         None | Some((crate::message::String _)) => true,
                          Some(_) => false)
                         &&
-                        match list_assoc_opt "label" level { /* RT-TODO: match arms/close */
-                        Some (crate::message::String _) => true,
+                        match list_assoc_opt("label", level) { /* RT-TODO: match arms/close */
+                        Some((crate::message::String _)) => true,
                         _ => false),
                     _ => false)
                   levels
@@ -295,22 +314,22 @@ pub mod classify {
   }}}}}}}}}}}}}}
   /* Decoded questions keep only their schema fields (Effect
      Struct strips the rest); numeric choice values stringify. */
-  pub fn normalize_question(_arg: _) { match _arg { /* RT-TODO: function arms/close */
+  pub fn normalize_question<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
     crate::message::Object fields as q => (
         let keep = |names|
           list_filter_map
             (|name|               option_map (|value| (name, value))
-                (list_assoc_opt name fields))
+                (list_assoc_opt(name, fields)))
             names;
-        match list_assoc_opt "type" fields { /* RT-TODO: match arms/close */
-        Some (crate::message::String "predicate") =>             crate::message::Object (keep [ "type", "name", "instructions", "criteria" ]),
-        Some (crate::message::String "choice") =>             crate::message::Object
+        match list_assoc_opt("type", fields) { /* RT-TODO: match arms/close */
+        Some((crate::message::String "predicate")) =>             crate::message::Object (keep [ "type", "name", "instructions", "criteria" ]),
+        Some((crate::message::String "choice")) =>             crate::message::Object
               (list_map
                  (|(k, v)|                    match (k, v) { /* RT-TODO: match arms/close */
                    "choices", crate::message::Array choices =>                        ( k,
                          crate::message::Array
                            (list_map
-                              (|choice|                                 match normalize_choice choice { /* RT-TODO: match arms/close */
+                              (|choice|                                 match normalize_choice(choice) { /* RT-TODO: match arms/close */
                                 crate::message::Object choice_fields =>                                     crate::message::Object
                                       (list_filter
                                          (|(name, _)|                                            name = "value"
@@ -320,13 +339,13 @@ pub mod classify {
                               choices) )
                    _ => (k, v))
                  (keep [ "type", "name", "instructions", "choices" ]))
-        Some (crate::message::String "score") =>             crate::message::Object
+        Some((crate::message::String "score")) =>             crate::message::Object
               (list_map
                  (|(k, v)|                    match (k, v) { /* RT-TODO: match arms/close */
                    "levels", crate::message::Array levels =>                        ( k,
                          crate::message::Array
                            (list_map
-                              (match _arg { /* RT-TODO: function arms/close */
+                              (|_arg| match _arg { /* RT-TODO: function arms/close */
                                 crate::message::Object level_fields =>                                     crate::message::Object
                                       (list_filter
                                          (|(name, _)|                                            name = "label"
@@ -340,33 +359,33 @@ pub mod classify {
     other => other
 
   }}}}}}}
-  pub fn normalize_part(_arg: _) { match _arg { /* RT-TODO: function arms/close */
+  pub fn normalize_part<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
     crate::message::Object fields => (
-        match list_assoc_opt "type" fields { /* RT-TODO: match arms/close */
-        Some (crate::message::String "text") =>             crate::message::Object
+        match list_assoc_opt("type", fields) { /* RT-TODO: match arms/close */
+        Some((crate::message::String "text")) =>             crate::message::Object
               [
                 ("type", crate::message::String "text"),
                 ( "text",
-                  option_value (list_assoc_opt "text" fields)
+                  option_value (list_assoc_opt("text", fields))
                     (crate::message::String "") ),
               ]
-        Some (crate::message::String "json") =>             crate::message::Object
+        Some((crate::message::String "json")) =>             crate::message::Object
               [
                 ("type", crate::message::String "json"),
                 ( "value",
-                  option_value (list_assoc_opt "value" fields)
+                  option_value (list_assoc_opt("value", fields))
                     crate::message::Null ),
               ]
         _ => crate::message::Object fields),
     other => other
 
   }}}
-  pub fn decode_issues(input: _) {
+  pub fn decode_issues<T0: Drop>(input: T0) {
     match input { /* RT-TODO: match arms/close */
     crate::message::Object fields => (
         let parts =
-          match list_assoc_opt "input" fields { /* RT-TODO: match arms/close */
-          Some (crate::message::String text) =>               Ok
+          match list_assoc_opt("input", fields) { /* RT-TODO: match arms/close */
+          Some((crate::message::String text)) =>               Ok
                 [
                   crate::message::Object
                     [
@@ -375,12 +394,12 @@ pub mod classify {
                     ],
                 ]
           Some (crate::message::Array Vec::new()) => Err([ ("input", part_message) ]),
-          Some (crate::message::Array items) =>               if list_for_all is_part items {
-                Ok (list_map normalize_part items)
+          Some((crate::message::Array items)) =>               if list_for_all(is_part, items) {
+                Ok((list_map(normalize_part, items)))
               } else { Err([ ("input", part_message) ] }
-          Some (crate::message::Object _ as obj) =>               Ok
+          Some((crate::message::Object _ as obj)) =>               Ok
                 [
-                  (if is_part obj { normalize_part obj
+                  (if is_part(obj) { normalize_part(obj)
                    } else {
                      crate::message::Object
                        [ ("type", crate::message::String "json"), ("value", obj) ]),
@@ -388,152 +407,147 @@ pub mod classify {
           Some(_) => Err([ ("input", part_message) ]),
           None => Err([ ("input", "Missing key") ]);
         match parts { /* RT-TODO: match arms/close */
-        Err _ as e => e,
+        Err(_) as e => e,
         Ok(parts) => (
             let model_issue =
-              match list_assoc_opt "model" fields { /* RT-TODO: match arms/close */
-              Some (crate::message::String _) | None => Vec::new(),
+              match list_assoc_opt("model", fields) { /* RT-TODO: match arms/close */
+              Some((crate::message::String _)), None => Vec::new(),
               Some(_) => [ ("model", "Expected string") ];
-            match list_assoc_opt "questions" fields { /* RT-TODO: match arms/close */
-            Some (crate::message::Array (_  /* RT-TODO: cons */ +  _ as questions)) =>                 let question_issues =
-                  if list_for_all valid_question questions { Vec::new()
+            match list_assoc_opt("questions", fields) { /* RT-TODO: match arms/close */
+            Some (crate::message::Array ({ let mut __v = vec![_]; __v.extend(_); __v } as questions)) =>                 let question_issues =
+                  if list_for_all(valid_question, questions) { Vec::new()
                   } else { [ ("questions", question_message) ];
                 (match question_issues + model_issue { /* RT-TODO: match arms/close */
-                 _  /* RT-TODO: cons */ +  _ as issues => Err(issues),
+                 { let mut __v = vec![_]; __v.extend(_); __v } as issues => Err(issues),
                  Vec::new() =>                      Ok
                        (crate::message::Object
                           ([
                              ("input", crate::message::Array parts),
                              ( "questions",
                                crate::message::Array
-                                 (list_map normalize_question questions) ),
+                                 (list_map(normalize_question, questions)) ),
                            ]
-                          +                           match list_assoc_opt "model" fields { /* RT-TODO: match arms/close */
-                          Some (crate::message::String _ as model) =>                               [ ("model", model) ],
+                          +                           match list_assoc_opt("model", fields) { /* RT-TODO: match arms/close */
+                          Some((crate::message::String _ as model)) =>                               [ ("model", model) ],
                           _ => Vec::new()))),
             Some(_) => Err ([ ("questions", question_message) ] + model_issue),
             None => Err ([ ("questions", "Missing key") ] + model_issue))),
     _ => Err([ ("root", "Expected an object") ])
 
-  pub fn decode(input) { 
-    match decode_issues input { /* RT-TODO: match arms/close */
-    Ok _ as ok => ok,
-    Err ((path, "Missing key")  /* RT-TODO: cons */ +  _) =>         Err ("Missing required field: " + path),
-    Err ((_, message)  /* RT-TODO: cons */ +  _) => Err(message),
+  pub fn decode<T0: Drop>(input: T0) { 
+    match decode_issues(input) { /* RT-TODO: match arms/close */
+    Ok(_) as ok => ok,
+    Err ({ let mut __v = vec![(path, "Missing key")]; __v.extend(_); __v }) =>         Err(("Missing required field: " + path)),
+    Err ({ let mut __v = vec![(_, message)]; __v.extend(_); __v }) => Err(message),
     Err(Vec)::new() => Err(question_message)
 
   }}
   /* Model resolution wording (classify.ts resolveModel). */
   pub const no_model: &str = "No decision model is available.";
-  pub fn invalid_model(input) { 
-    printf_sprintf "Invalid model \"%s\". Use \"providerID/modelID\"." input
+  pub fn invalid_model<T0: Drop>(input: T0) { 
+    format!("Invalid model \"{}\". Use \"providerID/modelID\".", input)
 
   }
-  pub fn unavailable_model(provider, id) { 
-    printf_sprintf
-      "Model \"%s/%s\" is not an available decision model. Use the models \
-       tool with type: \"decision\" to see what is available."
+  pub fn unavailable_model<T0: Drop, T1: Drop>(provider: T0, id: T1) { 
+    format!("Model \"{}/{}\" is not an available decision model. Use the models \
+       tool with type: \"decision\" to see what is available.")
       provider id
 
   }
   pub const unable: &str = "Unable to classify";
   /* One line per answer (classify.ts line): close options only. */
-  pub fn p(value) { 
+  pub fn p<T0: Drop>(value: T0) { 
     let rounded = float_round (value * 100.) / 100.;
     if rounded == float_round rounded {
-      string_of_int (int_of_float rounded)
+      string_of_int((int_of_float(rounded)))
     } else {
-      let s = printf_sprintf "%.2f" rounded;
-      if string_ends_with "0" s {
-        string_sub s 0 (string_length s - 1)
+      let s = format!("{:.2}", rounded);
+      if string_ends_with("0", s) {
+        string_sub(s, 0, (string_length(s) - 1))
       } else { s
 
   }}}
-  pub fn num(_arg: _) { match _arg { /* RT-TODO: function arms/close */
-    crate::message::Int n => float_of_int n,
+  pub fn num<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
+    crate::message::Int n => float_of_int(n),
     crate::message::Float f => f,
     _ => 0.
 
   }}
-  pub fn label_of(_arg: _) { match _arg { /* RT-TODO: function arms/close */
+  pub fn label_of<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
     crate::message::String s => s,
-    crate::message::bool b => string_of_bool b,
-    crate::message::Int n => string_of_int n,
-    crate::message::Float f => printf_sprintf "%g" f,
+    crate::message::bool(b) => string_of_bool(b),
+    crate::message::Int n => string_of_int(n),
+    crate::message::Float f => format!("{}", f),
     _ => ""
 
   }}
-  pub fn line(answer: _) { 
+  pub fn line<T0: Drop>(answer: T0) { 
     match answer { /* RT-TODO: match arms/close */
     crate::message::Object fields =>         let str = |key|
-          match list_assoc_opt key fields { /* RT-TODO: match arms/close */
-          Some (crate::message::String s) => s,
+          match list_assoc_opt(key, fields) { /* RT-TODO: match arms/close */
+          Some((crate::message::String s)) => s,
           _ => "";
         let name = str "name";
         (match str "type" { /* RT-TODO: match arms/close */
-        "error" =>             printf_sprintf "%s: error %s%s" name (str "reason")
-              (match list_assoc_opt "message" fields { /* RT-TODO: match arms/close */
-              Some (crate::message::String message) => ": " + message,
+        "error" =>             format!("{}: error {}{}", name, (str "reason"))
+              (match list_assoc_opt("message", fields) { /* RT-TODO: match arms/close */
+              Some((crate::message::String message)) => ": " + message,
               _ => ""),
-        "predicate" =>             let probability = num (option_value (list_assoc_opt "probability" fields) (crate::message::Float 0.));
-            printf_sprintf "%s: %s %s" name
-              (string_of_bool (probability >= 0.5))
-              (p (float_max probability (1. - probability)))
+        "predicate" =>             let probability = num((option_value((list_assoc_opt "probability" fields), (crate::message::Float 0.))));
+            format!("{}: {} {}", name)
+              (string_of_bool((probability >= 0.5)))
+              (p((float_max probability (1. - probability))))
         kind =>             let options =
-              match list_assoc_opt "probabilities" fields { /* RT-TODO: match arms/close */
-              Some (crate::message::Array items) =>                   list_map
+              match list_assoc_opt("probabilities", fields) { /* RT-TODO: match arms/close */
+              Some((crate::message::Array items)) =>                   list_map
                     (|item|                       match item { /* RT-TODO: match arms/close */
                       crate::message::Object f =>                           let label =
-                            match list_assoc_opt "label" f { /* RT-TODO: match arms/close */
-                            Some(label) => label_of label,
-                            None =>                                 label_of
-                                  (option_value (list_assoc_opt "value" f)
-                                     crate::message::Null);
+                            match list_assoc_opt("label", f) { /* RT-TODO: match arms/close */
+                            Some(label) => label_of(label),
+                            None =>                                 label_of((option_value (list_assoc_opt("value", f))
+                                     crate::message::Null));
                           ( label,
-                            num
-                              (option_value
-                                 (list_assoc_opt "probability" f)
-                                 (crate::message::Float 0.)) )
+                            num((option_value
+                                 (list_assoc_opt("probability", f))
+                                 (crate::message::Float 0.))) )
                       _ => ("", 0.))
                     items
               _ => Vec::new();
             let top_label, top_probability =
               match options { /* RT-TODO: match arms/close */
-              Vec::new() =>                   ( label_of
-                      (option_value
+              Vec::new() =>                   ( label_of((option_value
                          (list_assoc_opt
                             (if kind = "choice" { "choice" } else { "score" }
                             fields)
                          crate::message::Null),
-                    num
-                      (option_value (list_assoc_opt "confidence" fields)
-                         (crate::message::Float 0.)) )
-              first  /* RT-TODO: cons */ +  rest =>                   list_fold_left
-                    (|best option|                       if snd option > snd best { option } else { best }
+                    num((option_value (list_assoc_opt "confidence" fields)
+                         (crate::message::Float 0.))) ))
+              [first, rest @ ..] =>                   list_fold_left
+                    (|best option|                       if snd(option) > snd(best) { option } else { best }
                     first rest;
             let close =
               options
               list_filter (|option|                      option != (top_label, top_probability)
-                     && snd option >= 0.1)
-              list_sort (|a b| float_compare (snd b) (snd a))
-              list_map (|(label, probability)|                      printf_sprintf "%s %s" label (p probability));
-            printf_sprintf "%s: %s %s%s" name top_label (p top_probability)
+                     && snd(option) >= 0.1)
+              list_sort (|a b| float_compare (snd(b)) (snd(a)))
+              list_map (|(label, probability)|                      format!("{} {}", label, (p(probability))));
+            format!("{}: {} {}{}", name, top_label, (p(top_probability)))
               (if close = Vec::new() { ""
-               } else { " (" + string_concat ", " close + ")") }
+               } else { " (" + string_concat(", ", close) + ")") }
     _ => ""
 
   }}}}}}}}}
   /* Structured output: answers keyed by name, name dropped. */
-  pub fn output_of_answers(answers) { 
+  pub fn output_of_answers<T0: Drop>(answers: T0) { 
     crate::message::Object
       (list_filter_map
-         (match _arg { /* RT-TODO: function arms/close */
+         (|_arg| match _arg { /* RT-TODO: function arms/close */
            crate::message::Object fields => (
-               match list_assoc_opt "name" fields { /* RT-TODO: match arms/close */
-               Some (crate::message::String name) =>                    Some
+               match list_assoc_opt("name", fields) { /* RT-TODO: match arms/close */
+               Some((crate::message::String name)) =>                    Some
                      ( name,
                        crate::message::Object
-                         (list_filter (|(k, _)| k != "name") fields) )
+                         (list_filter((|(k, _)| k != "name"), fields)) )
                _ => None),
            _ => None)
          answers)

@@ -300,7 +300,7 @@ match state.input.history.clone()
                                         .collect::<Vec<_>>().as_slice() {
                         [entry, ..] => entry,
                         [] =>
-                            super::RtUnknown /* RT-TODO: record type */ {
+                            crate::tui_input::HistoryEntry {
                                 text: text,
                                 mode: mode,
                                 pasted: vec![],
@@ -374,17 +374,17 @@ match history_before.clone()
                     } else if super::is_home(state) && state.move_destination != None {
                         let selection = state.move_destination.clone().unwrap();
                         (
-                            super::RtUnknown /* RT-TODO: record type */ {
+                            super::State {
                                 move_progress: Some(crate::worktree::move_progress_creating_worktree),
                                 move_progress_since: Some(super::rt_now_secs()),
                                 ..drop_appended(state)
                             },
-                            super::Action::Workspace_staged_submit {
+                            super::Action::Workspace_staged_submit(super::StagedSubmit {
                                 staged_selection: selection,
                                 staged_entry: entry,
                                 staged_history_before: history_before,
                                 staged_delivery: super::Delivery::Steer,
-                            },
+                            }),
                         )
                     } else {
                         record_history();
@@ -410,7 +410,7 @@ match history_before.clone()
 //   the key moved the cursor or changed the text, reveal the new
 //   cursor from that window. Keys that leave both alone
 //   (autocomplete navigation, escape) never scroll the draft.
-pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::State, super::RtUnknown) {
+pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::State, super::Action) {
     let scroll = super::effective_prompt_scroll(state);
     let state = super::State { prompt_scroll: scroll, ..state };
     let text_before = state.input.text;
@@ -436,7 +436,7 @@ pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::St
 //   the submitInner refusals that return without sending (an
 //   open autocomplete, a form or permission disabling the
 //   prompt), after which the original never retries.
-pub fn startup_auto_submit(state: super::State, text: String) -> Option<super::RtUnknown> {
+pub fn startup_auto_submit(state: super::State, text: String) -> Option<(super::State, super::Action)> {
     let tui = super::tui(state);
     if tui.agent == "" || tui.model == "" || state.input.text != text {
         None
@@ -511,7 +511,7 @@ pub fn staged_submit_start(state: super::State, staged: super::StagedSubmit) -> 
     }
 }
 
-pub fn complete_staged_submit(state: super::State, staged: super::StagedSubmit) -> (super::State, super::RtUnknown) {
+pub fn complete_staged_submit(state: super::State, staged: super::StagedSubmit) -> (super::State, super::Action) {
     let state = super::staged_submit_restore(state, staged);
     match staged.staged_delivery {
         super::Delivery::Steer => super::step_input(state, crate::tui_input::Enter),
@@ -527,7 +527,7 @@ pub fn fail_staged_submit(state: super::State, staged: super::StagedSubmit, mess
 }
 
 // --- connect subview key handling ---
-pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_input::Key) -> Option<super::ConnectPrompt> {
+pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_dialog::Key) -> Option<super::ConnectPrompt> {
     let text = prompt.cp_text;
     let cursor = prompt.cp_cursor;
     let cursor = (0).max((cursor).min((text.len() as i64)));
@@ -570,7 +570,7 @@ pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_input::
     }
 }
 
-pub fn connect_form_current(form: super::ConnectForm) -> super::RtUnknown {
+pub fn connect_form_current(form: super::ConnectForm) -> Option<crate::auth_login::FormField> {
     super::connect_form_current_of(form)
 }
 
@@ -579,7 +579,7 @@ pub fn connect_form_finish(state: super::State, form: super::ConnectForm) -> (su
     //     advancing once more only settles a form built by hand.
     let form = super::connect_form_advance(form);
     let answers = super::connect_form_answers(form);
-    match super::connect_integration(state, form.cf_integration) {
+    match super::connect_integration(&state, form.cf_integration) {
         None => (super::close_connect(state), super::Action::Continue),
         Some(integration) => {
             let members = crate::connect::members(integration, state.integrations);
@@ -591,7 +591,7 @@ pub fn connect_form_finish(state: super::State, form: super::ConnectForm) -> (su
                     //             answers with the method and starts the attempt (key
                     //             methods stash them for the key submit).
                     let (state, _action) = super::open_connect_method_direct(state, choice);
-                    (state, super::Action::Connect_form_answer((form.cf_integration, form.cf_method, answers)))
+                    (state, super::Action::Connect_form_answer(form.cf_integration, form.cf_method, answers))
                 }
             }
         }
@@ -667,7 +667,7 @@ pub fn form_dialog_title(form: super::ConnectForm, field: crate::auth_login::For
 
 // DialogSelect filter for form select fields: fuzzy over row
 //   titles, returns original indices in result order
-pub fn form_filter_indices(titles: Vec<super::RtUnknown>, filter: String) -> Vec<super::RtUnknown> {
+pub fn form_filter_indices(titles: Vec<String>, filter: String) -> Vec<i64> {
     if filter == "" {
         titles.clone().into_iter()
         .enumerate().map(|(i, x)| { let i = i as i64; i })
@@ -686,7 +686,7 @@ pub fn form_filter_indices(titles: Vec<super::RtUnknown>, filter: String) -> Vec
 // dialog-integration.tsx selectAnswer: current is the string
 //   field's default (marker + focus + filter-clear reselect);
 //   boolean/multiselect/external have no current.
-pub fn form_default_index(field: crate::auth_login::FormField) -> Option<super::RtUnknown> {
+pub fn form_default_index(field: crate::auth_login::FormField) -> Option<i64> {
     if field.field_type != "string" || field.custom {
         None
     } else {

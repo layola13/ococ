@@ -5,6 +5,9 @@
 // "openai-chat", DEFAULT_BASE_URL, PATH, request lowering, stream
 // parser state machine, finish/usage mapping) and
 // packages/ai/src/provider-error.ts classification.
+pub type Json = crate::message::Json;
+pub type CustomTools = Vec<(String, crate::ai_freeform::Custom)>;
+
 pub const adapter: &str = "openai-chat";
 
 pub const default_base_url: &str = "https://api.openai.com/v1";
@@ -16,6 +19,7 @@ pub const path: &str = "/chat/completions";
 // later message; honored only on async-capable Responses routes);
 // native present makes it a provider-hosted tool whose wire
 // declaration is native.<provider key>.
+#[derive(Clone, Debug, Drop)]
 pub struct Tool {
   pub name: String,
   pub description: String,
@@ -25,10 +29,11 @@ pub struct Tool {
   pub freeform: Option<crate::ai_freeform::Format>,
 }
 
-pub fn make_tool<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5>(name: Arg0, description: Arg1, input_schema: Arg2, async_ /*RT-TODO optional param type*/: Arg3, native /*RT-TODO optional param type*/: Arg4, freeform /*RT-TODO optional param type*/: Arg5){
+pub fn make_tool(name: String, description: String, input_schema: Json, async_: Option<bool>, native: Option<Json>, freeform: Option<crate::ai_freeform::Format>) -> Tool {
   Tool { name: name, description: description, input_schema: input_schema, async_: async_, native: native, freeform: freeform }
 }
 
+#[derive(Clone, Debug, Drop)]
 pub struct ToolCall {
   pub id: String,
   pub name: String,
@@ -38,6 +43,7 @@ pub struct ToolCall {
 
 pub type Part = crate::ai_core::content_part::ContentPart;
 
+#[derive(Clone, Debug, Drop)]
 pub enum Message {
   System(String),
   System_update(String),
@@ -68,6 +74,7 @@ pub enum Message {
   Assistant_hosted(Vec<crate::message::Json>),
 }
 
+#[derive(Clone, Debug, Drop)]
 pub enum ToolChoice {
   Auto,
   None_choice,
@@ -75,6 +82,7 @@ pub enum ToolChoice {
   Function(String),
 }
 
+#[derive(Clone, Debug, Drop)]
 pub struct Request {
   pub provider: String,
   pub base_url: String,
@@ -115,10 +123,10 @@ pub struct Request {
   pub reasoning_replay: bool,
 }
 
-pub fn default_request<Arg0, Arg1, Arg2>(provider: Arg0, model: Arg1, messages: Arg2){
+pub fn default_request(provider: String, model: String, messages: Vec<Message>) -> Request {
   Request {
-  provider: provider,
-  base_url: "",
+  provider: provider.clone(),
+  base_url: "".to_string(),
   model: model,
   messages: messages,
   tools: vec![],
@@ -141,7 +149,7 @@ pub fn default_request<Arg0, Arg1, Arg2>(provider: Arg0, model: Arg1, messages: 
   verbosity: None,
   cache: None,
   cache_explicit: None,
-  cache_manual: crate::ai_core::cache_policy::empty_manual,
+  cache_manual: crate::ai_core::cache_policy::empty_manual(),
   cache_marker_writer: None,
   freeform_formats: vec![],
   groq: false,
@@ -158,469 +166,640 @@ pub fn default_request<Arg0, Arg1, Arg2>(provider: Arg0, model: Arg1, messages: 
 }
 
 // --- JSON helpers over Message.json ---
-pub fn obj<Arg0>(fields: Arg0){
-  crate::message::Object(fields)
+pub fn obj(fields: Vec<(String, Json)>) -> Json {
+    Json::Object(fields)
 }
 
-pub fn str<Arg0>(s: Arg0){
-  crate::message::String(s)
+pub fn str<S: Into<String> + Drop>(s: S) -> Json {
+    Json::String(s.into())
 }
 
-pub fn opt_field<Arg0, Arg1, Arg2>(name: Arg0, value: Arg1, fields: Arg2){
-  match value { None => { fields } Some(v) => { fields + vec![(name, v)] } }
+pub fn opt_field(
+    name: &str,
+    value: Option<Json>,
+    fields: Vec<(String, Json)>,
+) -> Vec<(String, Json)> {
+    match value {
+        None => fields,
+        Some(v) => {
+            let mut fields = fields;
+            fields.push((name.to_string(), v));
+            fields
+        }
+    }
 }
 
-pub fn json_to_string<Arg0>(__arg: Arg0){
-  match __arg {
-  crate::message::Null => { "null"
-  } crate::message::Bool(b) => { if b { "true" } else { "false"
-  } } crate::message::Int(i) => { string_of_int(i)
-  } crate::message::Float(f) => {
-    if float::is_integer(f) { printf::sprintf("%.1f", f)
-    } else { printf::sprintf("%g", f)
-  } } crate::message::String(s) => { crate::json::to_string((crate::json::String(s)))
-  } crate::message::Array(items) => {
-    "[" + string::concat(",", (list::map(json_to_string, items))) + "]"
-  } crate::message::Object(fields) => {
-    "{"
-    + string::concat(",",
-        (list::map(
-           (|(k, v)| crate::json::to_string((crate::json::String(k))) + ":" + json_to_string(v)),
-           fields)))
-    + "}" } }
+// Printf "%g": 6 significant digits, trailing zeros stripped,
+// exponent form outside [1e-4, 1e6). Same shape as provider_media.
+pub fn fmt_g(f: f64) -> String {
+    if f == 0.0 {
+        return if f.is_sign_negative() { "-0" } else { "0" }.to_string();
+    }
+    if !f.is_finite() {
+        return if f.is_nan() {
+            "nan".to_string()
+        } else if f > 0.0 {
+            "inf".to_string()
+        } else {
+            "-inf".to_string()
+        };
+    }
+    let exponent = f.abs().log10().floor() as i32;
+    if (-4..6).contains(&exponent) {
+        let decimals = (5 - exponent).max(0) as usize;
+        let text = format!("{:.*}", decimals, f);
+        let text = text.trim_end_matches('0').trim_end_matches('.');
+        text.to_string()
+    } else {
+        let text = format!("{:.5e}", f);
+        let (mantissa, exp) = text.split_once('e').unwrap();
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        format!("{}e{:+03}", mantissa, exp.parse::<i32>().unwrap_or(0))
+    }
 }
 
-pub fn field<Arg0, Arg1>(name: Arg0, __arg: Arg1){
-  match __arg {
-  crate::message::Object(fields) => { list::assoc_opt(name, fields)
-  } _ => { None } }
+pub fn json_to_string(value: &Json) -> String {
+    match value {
+        Json::Null => "null".to_string(),
+        Json::Bool(b) => {
+            if *b {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
+        Json::Int(i) => i.to_string(),
+        Json::Float(f) => {
+            if f.fract() == 0.0 && f.is_finite() {
+                format!("{:.1}", f)
+            } else {
+                fmt_g(*f)
+            }
+        }
+        Json::String(s) => {
+            crate::json::to_string(crate::json::Json::String(s.clone()))
+        }
+        Json::Array(items) => {
+            let parts: Vec<String> =
+                items.iter().map(|item| json_to_string(item)).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Json::Object(fields) => {
+            let parts: Vec<String> = fields
+                .iter()
+                .map(|(k, v)| {
+                    format!(
+                        "{}:{}",
+                        crate::json::to_string(crate::json::Json::String(
+                            k.clone()
+                        )),
+                        json_to_string(v)
+                    )
+                })
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+    }
 }
 
-pub fn string_field<Arg0, Arg1>(name: Arg0, json: Arg1){
-  match field(name, json) { Some((crate::message::String(s))) => { Some(s) } _ => { None } }
+pub fn field(name: &str, json: &Json) -> Option<Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone()),
+        _ => None,
+    }
 }
 
-pub fn float_field<Arg0, Arg1>(name: Arg0, json: Arg1){
-  match field(name, json) {
-  Some((crate::message::Int(i))) => { Some((float_of_int(i)))
-  } Some((crate::message::Float(f))) => { Some(f)
-  } _ => { None } }
+pub fn string_field(name: &str, json: &Json) -> Option<String> {
+    match field(name, json) {
+        Some(Json::String(s)) => Some(s),
+        _ => None,
+    }
 }
 
-pub fn int_field<Arg0, Arg1>(name: Arg0, json: Arg1){
-  match field(name, json) {
-  Some((crate::message::Int(i))) => { Some(i)
-  } Some((crate::message::Float(f))) => { Some((int_of_float(f)))
-  } _ => { None } }
+pub fn float_field(name: &str, json: &Json) -> Option<f64> {
+    match field(name, json) {
+        Some(Json::Int(i)) => Some(i as f64),
+        Some(Json::Float(f)) => Some(f),
+        _ => None,
+    }
+}
+
+pub fn int_field(name: &str, json: &Json) -> Option<i64> {
+    match field(name, json) {
+        Some(Json::Int(i)) => Some(i),
+        Some(Json::Float(f)) => Some(f as i64),
+        _ => None,
+    }
 }
 
 // Message.json <-> Json.t for Ai_freeform (same shape).
-pub fn json_of_message<Arg0>(__arg: Arg0){
-  match __arg {
-  crate::message::Null => { crate::json::Null
-  } crate::message::Bool(b) => { crate::json::Bool(b)
-  } crate::message::Int(i) => { crate::json::Number((string_of_int(i)))
-  } crate::message::Float(f) => { crate::json::Number((printf::sprintf("%g", f)))
-  } crate::message::String(s) => { crate::json::String(s)
-  } crate::message::Array(items) => { crate::json::Array((list::map(json_of_message, items)))
-  } crate::message::Object(fields) => {
-    crate::json::Object((list::map((|(k, v)| (k, json_of_message(v))), fields))) } }
+pub fn json_of_message(value: &Json) -> crate::json::Json {
+    match value {
+        Json::Null => crate::json::Json::Null,
+        Json::Bool(b) => crate::json::Json::Bool(*b),
+        Json::Int(i) => crate::json::Json::Number(i.to_string()),
+        Json::Float(f) => crate::json::Json::Number(fmt_g(*f)),
+        Json::String(s) => crate::json::Json::String(s.clone()),
+        Json::Array(items) => crate::json::Json::Array(
+            items.iter().map(|item| json_of_message(item)).collect(),
+        ),
+        Json::Object(fields) => crate::json::Json::Object(
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), json_of_message(v)))
+                .collect(),
+        ),
+    }
 }
 
-pub fn message_of_json<Arg0>(__arg: Arg0){
-  match __arg {
-  crate::json::Null => { crate::message::Null
-  } crate::json::Bool(b) => { crate::message::Bool(b)
-  } crate::json::Number(n) => { (
-    match int_of_string_opt(n) {
-      Some(i) => { crate::message::Int(i)
-    } None => { crate::message::Float((option::value((float_of_string_opt(n)), 0.))) } })
-  } crate::json::String(s) => { crate::message::String(s)
-  } crate::json::Array(items) => { crate::message::Array((list::map(message_of_json, items)))
-  } crate::json::Object(fields) => {
-    crate::message::Object((list::map((|(k, v)| (k, message_of_json(v))), fields))) } }
+pub fn message_of_json(value: &crate::json::Json) -> Json {
+    match value {
+        crate::json::Json::Null => Json::Null,
+        crate::json::Json::Bool(b) => Json::Bool(*b),
+        crate::json::Json::Number(n) => match n.parse::<i64>() {
+            Ok(i) => Json::Int(i),
+            Err(_) => Json::Float(n.parse::<f64>().unwrap_or(0.0)),
+        },
+        crate::json::Json::String(s) => Json::String(s.clone()),
+        crate::json::Json::Array(items) => {
+            Json::Array(items.iter().map(|item| message_of_json(item)).collect())
+        }
+        crate::json::Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), message_of_json(v)))
+                .collect(),
+        ),
+    }
 }
 
-pub fn native_header<Arg0>(native: Arg0){
-  match native {
-  None => { None
-  } Some(entries) => {
-    list::find_map(
-      (|(_, value)|
-        match field("header", value) {
-          Some((crate::message::String(_) @ header)) => { Some((json_of_message(header)))
-        } _ => { None } }),
-      entries) } }
+pub fn native_header(
+    native: &Option<Vec<(String, Json)>>,
+) -> Option<crate::json::Json> {
+    match native {
+        None => None,
+        Some(entries) => entries.iter().find_map(|(_, value)| {
+            match field("header", value) {
+                Some(header @ Json::String(_)) => {
+                    Some(json_of_message(&header))
+                }
+                _ => None,
+            }
+        }),
+    }
 }
 
 // OpenAIFreeform.tools(request): custom tools in this request by
 // name (openai-chat.ts fromRequest / parser initial).
-pub fn custom_tools<Arg0, Arg1>(tools: Arg0, formats: Arg1){
-  list::filter_map(
-  (|tool: Tool|
-    option::map(
-      (|custom| (tool.name, custom)),
-      (crate::ai_freeform::resolve(
-         crate::ai_freeform::Tool {
-           name: tool.name,
-           description: tool.description,
-           input_schema: json_of_message(tool.input_schema),
-           freeform: tool.freeform,
-           native: tool.native != None
-         },
-         formats)))),
-  tools)
+pub fn custom_tools(tools: &[Tool], formats: &[String]) -> CustomTools {
+    tools
+        .iter()
+        .filter_map(|tool| {
+            crate::ai_freeform::resolve(
+                &crate::ai_freeform::Tool {
+                    name: tool.name.clone(),
+                    description: tool.description.clone(),
+                    input_schema: json_of_message(&tool.input_schema),
+                    freeform: tool.freeform.clone(),
+                    native: tool.native.is_some(),
+                },
+                formats,
+            )
+            .map(|custom| (tool.name.clone(), custom))
+        })
+        .collect()
 }
 
 // --- request body (fromRequest) ---
 // lowerMedia (openai-chat.ts). Invalid media raises Failure with
 // the original invalidRequest wording; the runner maps it to
 // provider.invalid-request.
-pub fn audio_format<Arg0>(media_type: Arg0){
-  let subtype =
-    match string::split_on_char('/', media_type) {
-      [_, format] => { format
-    } _ => { media_type
-  } };
-  let subtype =
-    if string::length(subtype) >= 2 && string::sub(subtype, 0, 2) == "x-" {
-      string::sub(subtype, 2, (string::length(subtype, - 2)))
-    } else { subtype
-  };
-  match subtype {
-    "mpeg" => { "mp3"
-  } "wave" | "vnd.wave" => { "wav"
-  } other => { other } }
+pub fn audio_format(media_type: &str) -> String {
+    let parts: Vec<&str> = media_type.split('/').collect();
+    let subtype = if parts.len() == 2 { parts[1] } else { media_type };
+    let subtype = subtype.strip_prefix("x-").unwrap_or(subtype);
+    match subtype {
+        "mpeg" => "mp3".to_string(),
+        "wave" | "vnd.wave" => "wav".to_string(),
+        other => other.to_string(),
+    }
 }
 
-pub fn lower_media_part<Arg0>(asset: crate::ai_core::media::Asset, filename: Arg0){
-  let media_type = crate::mime::essence(asset.media_type);
-  fn starts<Arg0>(prefix: Arg0){
-    string::length(media_type) >= string::length(prefix)
-    && string::sub(media_type, 0, (string::length(prefix))) == prefix
-  }
-  if starts("audio/") {
-    match crate::ai_core::media::inline(asset) {
-      Some((_, data, _)) => {
-        obj(
-          vec![
-            ("type", str("input_audio")),
-            ("input_audio",
-              obj(
-                vec![
-                  ("data", str(data)),
-                  ("format", str((audio_format(media_type))))
-                ]))
-          ])
-    } None => {
-        panic!("{}",
-          "OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first")
-  } } } else if media_type == "application/pdf" {
-    match crate::ai_core::media::inline(asset) {
-      Some((_, _, data_url)) => {
-        obj(
-          vec![
-            ("type", str("file")),
-            ("file",
-              obj(
-                vec![
-                  ("filename",
-                    str((option::value(filename, "document.pdf")))),
-                  ("file_data", str(data_url))
-                ]))
-          ])
-    } None => {
-        panic!("{}",
-          "OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first")
-  } } } else if starts("video/") {
-    let url =
-      match asset.source {
-        crate::ai_core::media::Url crate::ai_core::Prepared { url, .. } => { url
-      } _ => { (
-          match crate::ai_core::media::inline(asset) {
-            Some((_, _, data_url)) => { data_url
-          } None => {
-              panic!("{}",
-                "OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first") } })
-    } };
-    obj(
-      vec![
-        ("type", str("video_url")),
-        ("video_url", obj(vec![("url", str(url))]))
-      ])
-  } else if starts("image/") {
-    let url =
-      match asset.source {
-        crate::ai_core::media::Url crate::ai_core::Prepared { url, .. } => { url
-      } _ => { (
-          match crate::ai_core::media::inline(asset) {
-            Some((_, _, data_url)) => { data_url
-          } None => {
-              panic!("{}",
-                "OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first") } })
-    } };
-    obj(
-      vec![
-        ("type", str("image_url")),
-        ("image_url", obj(vec![("url", str(url))]))
-      ])
-  } else {
-    panic!("{}", ("OpenAI Chat does not support media type " + media_type)) }
+pub fn lower_media_part(
+    asset: &crate::ai_core::media::Asset,
+    filename: Option<String>,
+) -> Json {
+    let media_type = crate::mime::essence(&asset.media_type);
+    if media_type.starts_with("audio/") {
+        match crate::ai_core::media::inline(asset) {
+            Some((_, data, _)) => obj(vec![
+                ("type".to_string(), str("input_audio")),
+                (
+                    "input_audio".to_string(),
+                    obj(vec![
+                        ("data".to_string(), str(data)),
+                        ("format".to_string(), str(audio_format(&media_type))),
+                    ]),
+                ),
+            ]),
+            None => panic!(
+                "OpenAI Chat requires inline media (bytes or base64); url sources must be materialized first"
+            ),
+        }
+    } else if media_type == "application/pdf" {
+        match crate::ai_core::media::inline(asset) {
+            Some((_, _, data_url)) => obj(vec![
+                ("type".to_string(), str("file")),
+                (
+                    "file".to_string(),
+                    obj(vec![
+                        (
+                            "filename".to_string(),
+                            str(filename.unwrap_or_else(|| "document.pdf".to_string())),
+                        ),
+                        ("file_data".to_string(), str(data_url)),
+                    ]),
+                ),
+            ]),
+            None => panic!(
+                "OpenAI Chat requires inline media (bytes or base64); url sources must be materialized first"
+            ),
+        }
+    } else if media_type.starts_with("video/") || media_type.starts_with("image/") {
+        let url = match &asset.source {
+            crate::ai_core::media::Source::Url { url, .. } => url.clone(),
+            _ => match crate::ai_core::media::inline(asset) {
+                Some((_, _, data_url)) => data_url,
+                None => panic!(
+                    "OpenAI Chat requires inline media (bytes or base64); ref sources must be materialized first"
+                ),
+            },
+        };
+        if media_type.starts_with("video/") {
+            obj(vec![
+                ("type".to_string(), str("video_url")),
+                (
+                    "video_url".to_string(),
+                    obj(vec![("url".to_string(), str(url))]),
+                ),
+            ])
+        } else {
+            obj(vec![
+                ("type".to_string(), str("image_url")),
+                (
+                    "image_url".to_string(),
+                    obj(vec![("url".to_string(), str(url))]),
+                ),
+            ])
+        }
+    } else {
+        panic!("OpenAI Chat does not support media type {}", media_type)
+    }
 }
 
 // lowerUser: all-text content collapses to one string unless a
 // cache marker forces text parts.
-pub fn lower_user_content<Arg0, Arg1>(marker: Arg0, parts: Arg1){
-  let text_only =
-    list::for_all((|__arg| match __arg { crate::ai_core::content_part::Text(_) => { true } _ => { false } }), parts)
-  ;
-  if text_only && marker == None {
-    str(
-      (string::concat("",
-         (list::map(
-            (|__arg| match __arg { crate::ai_core::content_part::Text(text) => { text } _ => { "" } }),
-            parts)))))
-  } else {
-    let marked = Box::new(false);
-    crate::message::Array(
-      (list::map(
-         (|__arg| match __arg {
-             crate::ai_core::content_part::Text(text) => {
-               let fields =
-                 vec![("type", str("text")), ("text", str(text))]
-               ;
-               let fields =
-                 match marker {
-                   Some(cache_control) if !(*marked) => {
-                     *marked = true;
-                     fields + vec![("cache_control", cache_control)]
-                 _ => { fields } };
-               
-               obj(fields)
-           crate::ai_core::content_part::Media(crate::ai_core::Media { asset, filename, .. }) => {
-               lower_media_part(asset, filename) } }),
-         parts))) } }; } } 
-
+pub fn lower_user_content(marker: Option<Json>, parts: &[Part]) -> Json {
+    let text_only = parts.iter().all(|part| {
+        matches!(
+            part,
+            crate::ai_core::content_part::ContentPart::Text(_)
+        )
+    });
+    if text_only && marker.is_none() {
+        let text: String = parts
+            .iter()
+            .map(|part| match part {
+                crate::ai_core::content_part::ContentPart::Text(text) => {
+                    text.as_str()
+                }
+                _ => "",
+            })
+            .collect();
+        str(text)
+    } else {
+        let mut marked = false;
+        Json::Array(
+            parts
+                .iter()
+                .map(|part| match part {
+                    crate::ai_core::content_part::ContentPart::Text(text) => {
+                        let mut fields = vec![
+                            ("type".to_string(), str("text")),
+                            ("text".to_string(), str(text.clone())),
+                        ];
+                        if let Some(cache_control) = &marker {
+                            if !marked {
+                                marked = true;
+                                fields.push((
+                                    "cache_control".to_string(),
+                                    cache_control.clone(),
+                                ));
+                            }
+                        }
+                        obj(fields)
+                    }
+                    crate::ai_core::content_part::ContentPart::Media {
+                        asset,
+                        filename,
+                        ..
+                    } => lower_media_part(asset, filename.clone()),
+                })
+                .collect(),
+        )
+    }
+}
 
 // --- reasoning_details (openai-chat.ts) ---
 // Two dialects: OpenRouter reasoning.* entries replay unmodified
 // (index included, every field kept); Kimi bare summary/encrypted
 // entries merge by stream index and replay without it. Anything
 // else is dropped at the boundary (knownReasoningDetails).
-pub fn known_reasoning_detail<Arg0>(detail: Arg0){
-  fn opt_string<Arg0>(name: Arg0){
-    match field(name, detail) {
-      None => { true
-    } Some((crate::message::String(_))) => { true
-    } Some(_) => { false
-  } } }
-  fn opt_null_string<Arg0>(name: Arg0){
-    match field(name, detail) {
-      None | Some(crate::message::Null) | Some((crate::message::String(_))) => { true
-    } Some(_) => { false
-  } } }
-  fn opt_number<Arg0>(name: Arg0){
-    match field(name, detail) {
-      None | Some((crate::message::Int(_))) | Some((crate::message::Float(_))) => { true
-    } Some(_) => { false
-  } } }
-  let openrouter_fields =
-    opt_null_string("id") && opt_string("format") && opt_number("index")
-    && opt_null_string("signature")
-  ;
-  match string_field("type", detail) {
-    Some("reasoning.text") => {
-      if openrouter_fields && opt_string("text") { Some(detail) } else { None
-  } } Some("reasoning.summary") => {
-      if openrouter_fields && opt_string("summary") { Some(detail) } else { None
-  } } Some("reasoning.encrypted") => {
-      if openrouter_fields && string_field("data", detail) != None {
-        Some(detail)
-      } else { None
-  } } Some("summary") => { (
-      match string_field("summary", detail) {
-        Some(summary) if opt_number("index") => {
-          Some(
-            (obj(
-               (vec![("type", str("summary")), ("summary", str(summary))]
-               +
-               match field("index", detail) {
-                 Some(index) => { vec![("index", index)]
-               } None => { vec![] } }))))
-      } _ => { None } })
-  } Some("encrypted") => { (
-      match string_field("encrypted", detail) {
-        Some(encrypted) if opt_number("index") => {
-          Some(
-            (obj(
-               (vec![("type", str("encrypted")), ("encrypted", str(encrypted))]
-               +
-               match field("index", detail) {
-                 Some(index) => { vec![("index", index)]
-               } None => { vec![] } }))))
-      } _ => { None } })
-  } _ => { None } }
+pub fn known_reasoning_detail(detail: Json) -> Option<Json> {
+    let opt_string = |name: &str| match field(name, &detail) {
+        None => true,
+        Some(Json::String(_)) => true,
+        Some(_) => false,
+    };
+    let opt_null_string = |name: &str| match field(name, &detail) {
+        None | Some(Json::Null) | Some(Json::String(_)) => true,
+        Some(_) => false,
+    };
+    let opt_number = |name: &str| match field(name, &detail) {
+        None | Some(Json::Int(_)) | Some(Json::Float(_)) => true,
+        Some(_) => false,
+    };
+    let openrouter_fields = opt_null_string("id")
+        && opt_string("format")
+        && opt_number("index")
+        && opt_null_string("signature");
+    match string_field("type", &detail).as_deref() {
+        Some("reasoning.text") => {
+            if openrouter_fields && opt_string("text") {
+                Some(detail)
+            } else {
+                None
+            }
+        }
+        Some("reasoning.summary") => {
+            if openrouter_fields && opt_string("summary") {
+                Some(detail)
+            } else {
+                None
+            }
+        }
+        Some("reasoning.encrypted") => {
+            if openrouter_fields && string_field("data", &detail).is_some() {
+                Some(detail)
+            } else {
+                None
+            }
+        }
+        Some("summary") => match string_field("summary", &detail) {
+            Some(summary) if opt_number("index") => {
+                let mut fields = vec![
+                    ("type".to_string(), str("summary")),
+                    ("summary".to_string(), str(summary)),
+                ];
+                if let Some(index) = field("index", &detail) {
+                    fields.push(("index".to_string(), index));
+                }
+                Some(obj(fields))
+            }
+            _ => None,
+        },
+        Some("encrypted") => match string_field("encrypted", &detail) {
+            Some(encrypted) if opt_number("index") => {
+                let mut fields = vec![
+                    ("type".to_string(), str("encrypted")),
+                    ("encrypted".to_string(), str(encrypted)),
+                ];
+                if let Some(index) = field("index", &detail) {
+                    fields.push(("index".to_string(), index));
+                }
+                Some(obj(fields))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
-pub fn known_reasoning_details<Arg0>(details: Arg0){
-  list::filter_map(known_reasoning_detail, details)
+pub fn known_reasoning_details(details: Vec<Json>) -> Vec<Json> {
+    details
+        .into_iter()
+        .filter_map(known_reasoning_detail)
+        .collect()
 }
 
 // Kimi rejects its stream-only index on requests.
-pub fn lower_reasoning_detail<Arg0>(detail: Arg0){
-  match string_field("type", detail) {
-  Some("summary") => {
-    obj(
-      vec![
-        ("type", str("summary")),
-        ("summary", str((option::value((string_field("summary", detail)), ""))))
-      ])
-  } Some("encrypted") => {
-    obj(
-      vec![
-        ("type", str("encrypted")),
-        ("encrypted",
-          str((option::value((string_field("encrypted", detail)), ""))))
-      ])
-  } _ => { detail } }
+pub fn lower_reasoning_detail(detail: Json) -> Json {
+    match string_field("type", &detail).as_deref() {
+        Some("summary") => obj(vec![
+            ("type".to_string(), str("summary")),
+            (
+                "summary".to_string(),
+                str(string_field("summary", &detail).unwrap_or_default()),
+            ),
+        ]),
+        Some("encrypted") => obj(vec![
+            ("type".to_string(), str("encrypted")),
+            (
+                "encrypted".to_string(),
+                str(string_field("encrypted", &detail).unwrap_or_default()),
+            ),
+        ]),
+        _ => detail,
+    }
 }
 
-pub fn detail_identity<Arg0, Arg1>(detail: Arg0, name: Arg1){
-  field(name, detail)
+pub fn detail_identity(detail: &Json, name: &str) -> Option<Json> {
+    field(name, detail)
 }
 
-pub fn conflicting_detail_value<Arg0, Arg1>(previous: Arg0, current: Arg1){
-  match (previous, current) {
-  (Some(crate::message::Null), _) | (_, Some(crate::message::Null)) | (None, _) | (_, None) => { false
-  } (Some(a), Some(b)) => { a != b } }
+pub fn conflicting_detail_value(
+    previous: Option<Json>,
+    current: Option<Json>,
+) -> bool {
+    match (previous, current) {
+        (Some(Json::Null), _)
+        | (_, Some(Json::Null))
+        | (None, _)
+        | (_, None) => false,
+        (Some(a), Some(b)) => a != b,
+    }
 }
 
-pub fn conflicting_reasoning_details<Arg0, Arg1>(previous: Arg0, detail: Arg1){
-  conflicting_detail_value(
-    (detail_identity(previous, "id")),
-    (detail_identity(detail, "id")))
-  || conflicting_detail_value(
-       (detail_identity(previous, "index")),
-       (detail_identity(detail, "index")))
-  || conflicting_detail_value(
-       (detail_identity(previous, "format")),
-       (detail_identity(detail, "format")))
-  ||
-  match
-    (string_field("signature", previous),
-      string_field("signature", detail))
-  {
-    (Some(a), Some(b)) => { a != "" && b != "" && a != b
-  } _ => { false } }
+pub fn conflicting_reasoning_details(previous: &Json, detail: &Json) -> bool {
+    conflicting_detail_value(
+        detail_identity(previous, "id"),
+        detail_identity(detail, "id"),
+    ) || conflicting_detail_value(
+        detail_identity(previous, "index"),
+        detail_identity(detail, "index"),
+    ) || conflicting_detail_value(
+        detail_identity(previous, "format"),
+        detail_identity(detail, "format"),
+    ) || match (
+        string_field("signature", previous),
+        string_field("signature", detail),
+    ) {
+        (Some(a), Some(b)) => !a.is_empty() && !b.is_empty() && a != b,
+        _ => false,
+    }
 }
 
-pub fn merge_detail_value<Arg0, Arg1>(previous: Arg0, current: Arg1){
-  match (previous, current) {
-  (Some(crate::message::String("")), value @ Some(_)) => { value
-  } (value @ Some(_), _) => { value
-  } (None, value) => { value } }
+pub fn merge_detail_value(
+    previous: Option<Json>,
+    current: Option<Json>,
+) -> Option<Json> {
+    match (previous, current) {
+        (Some(Json::String(s)), value @ Some(_)) if s.is_empty() => value,
+        (value @ Some(_), _) => value,
+        (None, value) => value,
+    }
 }
 
-pub fn set_detail_field<Arg0, Arg1, Arg2>(name: Arg0, value: Arg1, detail: Arg2){
-  match detail {
-  crate::message::Object(fields) => {
-    if list::mem_assoc(name, fields) {
-      obj(
-        (list::map(
-           (|(key, old)| if key == name { (key, value) } else { (key, old) }),
-           fields)))
-    } else { obj((fields + vec![(name, value)]))
-  } } other => { other } }
+pub fn set_detail_field(name: &str, value: Json, detail: Json) -> Json {
+    match detail {
+        Json::Object(fields) => {
+            if fields.iter().any(|(key, _)| key == name) {
+                let mut value = Some(value);
+                obj(fields
+                    .into_iter()
+                    .map(|(key, old)| {
+                        if key == name {
+                            (key, value.take().unwrap_or(old))
+                        } else {
+                            (key, old)
+                        }
+                    })
+                    .collect())
+            } else {
+                let mut fields = fields;
+                fields.push((name.to_string(), value));
+                obj(fields)
+            }
+        }
+        other => other,
+    }
 }
 
-pub fn merge_detail_identity<Arg0, Arg1, Arg2>(previous: Arg0, detail: Arg1, merged: Arg2){
-  let merged =
-    match
-      merge_detail_value(
-        (detail_identity(previous, "signature")),
-        (detail_identity(detail, "signature")))
-    {
-      Some(signature) => { set_detail_field("signature", signature, merged)
-    } None => { merged
-  } };
-  match
-    merge_detail_value(
-      (detail_identity(previous, "format")),
-      (detail_identity(detail, "format")))
-  {
-    Some(format) => { set_detail_field("format", format, merged)
-  } None => { merged } }
+pub fn merge_detail_identity(
+    previous: &Json,
+    detail: &Json,
+    merged: Json,
+) -> Json {
+    let merged = match merge_detail_value(
+        detail_identity(previous, "signature"),
+        detail_identity(detail, "signature"),
+    ) {
+        Some(signature) => set_detail_field("signature", signature, merged),
+        None => merged,
+    };
+    match merge_detail_value(
+        detail_identity(previous, "format"),
+        detail_identity(detail, "format"),
+    ) {
+        Some(format) => set_detail_field("format", format, merged),
+        None => merged,
+    }
 }
 
 // Consecutive text/summary deltas of the same kind accumulate
 // into one entry; encrypted entries never merge. The merged
 // entry spreads previous then detail (detail fields win), with
 // the first non-empty signature/format kept.
-pub fn merge_reasoning_details<Arg0, Arg1>(previous: Arg0, detail: Arg1){
-  if conflicting_reasoning_details(previous, detail) { None
-  } else {
-  match (string_field("type", previous), string_field("type", detail)) {
-    (Some("reasoning.text"), Some("reasoning.text")) => {
-      let text =
-        option::value((string_field("text", previous)), "")
-        + option::value((string_field("text", detail)), "")
-      ;
-      let merged =
+pub fn merge_reasoning_details(previous: Json, detail: Json) -> Option<Json> {
+    if conflicting_reasoning_details(&previous, &detail) {
+        return None;
+    }
+    let spread = |previous: &Json, detail: &Json| -> Json {
         match (previous, detail) {
-          (crate::message::Object(a), crate::message::Object(b)) => {
-            obj(
-              (list::filter((|(key, _)| !( (list::mem_assoc(key, b)))), a)
-              + b)) }
-        _ => { detail } };
-      
-      Some(
-        (merge_detail_identity(previous, detail,
-           (set_detail_field("text", (str(text)), merged))) }
-  (Some("reasoning.summary"), Some("reasoning.summary")) => {
-      let summary =
-        option::value((string_field("summary", previous)), "")
-        + option::value((string_field("summary", detail)), "")
-      ;
-      let merged =
-        match (previous, detail) {
-          (crate::message::Object(a), crate::message::Object(b)) => {
-            obj(
-              (list::filter((|(key, _)| !( (list::mem_assoc(key, b)))), a)
-              + b)) }
-        _ => { detail } };
-      
-      Some(
-        (merge_detail_identity(previous, detail,
-           (set_detail_field("summary", (str(summary)), merged))) }
-  (Some("summary"), Some("summary")) => {
-      let summary =
-        option::value((string_field("summary", previous)), "")
-        + option::value((string_field("summary", detail)), "")
-      ;
-      let merged =
-        match (previous, detail) {
-          (crate::message::Object(a), crate::message::Object(b)) => {
-            obj(
-              (list::filter((|(key, _)| !( (list::mem_assoc(key, b)))), a)
-              + b)) }
-        _ => { detail } };
-      
-      Some(set_detail_field("summary", (str(summary)), merged)) }
-  _ => { None } } } }
-
-
-pub fn append_reasoning_details<Arg0, Arg1>(result: Arg0, details: Arg1){
-  list::fold_left(
-  (|result, detail|
-    match list::rev(result) {
-      [] => { vec![detail]
-    } [previous, rest @ ..] => { (
-        match merge_reasoning_details(previous, detail) {
-          Some(merged) => { list::rev(vec![merged] + rest)
-        } None => { result + vec![detail] } }) } }),
-  result, details)
+            (Json::Object(a), Json::Object(b)) => {
+                let mut fields: Vec<(String, Json)> = a
+                    .iter()
+                    .filter(|(key, _)| {
+                        !b.iter().any(|(k, _)| k == key)
+                    })
+                    .cloned()
+                    .collect();
+                fields.extend(b.iter().cloned());
+                obj(fields)
+            }
+            _ => detail.clone(),
+        }
+    };
+    match (
+        string_field("type", &previous).as_deref(),
+        string_field("type", &detail).as_deref(),
+    ) {
+        (Some("reasoning.text"), Some("reasoning.text")) => {
+            let text = format!(
+                "{}{}",
+                string_field("text", &previous).unwrap_or_default(),
+                string_field("text", &detail).unwrap_or_default()
+            );
+            let merged = spread(&previous, &detail);
+            Some(merge_detail_identity(
+                &previous,
+                &detail,
+                set_detail_field("text", str(text), merged),
+            ))
+        }
+        (Some("reasoning.summary"), Some("reasoning.summary")) => {
+            let summary = format!(
+                "{}{}",
+                string_field("summary", &previous).unwrap_or_default(),
+                string_field("summary", &detail).unwrap_or_default()
+            );
+            let merged = spread(&previous, &detail);
+            Some(merge_detail_identity(
+                &previous,
+                &detail,
+                set_detail_field("summary", str(summary), merged),
+            ))
+        }
+        (Some("summary"), Some("summary")) => {
+            let summary = format!(
+                "{}{}",
+                string_field("summary", &previous).unwrap_or_default(),
+                string_field("summary", &detail).unwrap_or_default()
+            );
+            let merged = spread(&previous, &detail);
+            Some(set_detail_field("summary", str(summary), merged))
+        }
+        _ => None,
+    }
 }
 
+pub fn append_reasoning_details(
+    result: Vec<Json>,
+    details: Vec<Json>,
+) -> Vec<Json> {
+    let mut result = result;
+    for detail in details {
+        match result.pop() {
+            None => result.push(detail),
+            Some(previous) => {
+                match merge_reasoning_details(previous.clone(), detail.clone())
+                {
+                    Some(merged) => result.push(merged),
+                    None => {
+                        result.push(previous);
+                        result.push(detail);
+                    }
+                }
+            }
+        }
+    }
+    result
+}
+
+#[derive(Clone, Debug, Drop)]
 pub struct ReasoningReplay {
   pub metadata_key: String,
   pub configured_field: Option<String>,
@@ -628,302 +807,12 @@ pub struct ReasoningReplay {
   pub openrouter: bool,
 }
 
-pub fn default_reasoning_replay() {
+pub fn default_reasoning_replay() -> ReasoningReplay {
   ReasoningReplay {
-  metadata_key: "openai",
+  metadata_key: "openai".to_string(),
   configured_field: None,
   require_reasoning: false,
   openrouter: false
   }
 }
 
-// lowerAssistantMessage reasoning fields, in wire order:
-// reasoning_details, reasoning_opaque, then the scalar field.
-// The OpenRouter transform (providers/openrouter.ts) then drops
-// reasoning_content/reasoning_text and carries the scalar as
-// [reasoning] only beside non-empty details.
-pub fn reasoning_fields<Arg0, Arg1, Arg2>(replay: Arg0, reasoning: Arg1, reasoning_parts: Arg2){
-  let parts =
-    match reasoning_parts {
-      [] => { (
-        match reasoning {
-          Some(text) => { vec![(text, None)]
-        } None => { vec![] } })
-    } parts => { parts
-  } };
-  let native_field name(_text, native) =
-    match native {
-      Some(entries) => { (
-        match list::assoc_opt(replay.metadata_key, entries) {
-          Some(metadata) => { field(name, metadata)
-        } None => { None } })
-    } None => { None
-  } };
-  let details =
-    if
-      list::exists(
-        (|part|
-          match native_field("reasoningDetails", part) {
-            Some((crate::message::Array(_))) => { true
-          } _ => { false } }),
-        parts)
-    {
-      Some(
-        (list::concat_map(
-           (|part|
-             match native_field("reasoningDetails", part) {
-               Some((crate::message::Array(items))) => {
-                 list::map(lower_reasoning_detail,
-                   (known_reasoning_details(items)))
-             } _ => { vec![] } }),
-           parts)))
-    } else { None
-  };
-  let observed_field =
-    list::find_map(
-      (|part|
-        match native_field("reasoningField", part) {
-          Some((crate::message::String(value))) => { Some(value)
-        } _ => { None } }),
-      parts)
-  ;
-  let fully_structured =
-    list::for_all(
-      (|part|
-        match native_field("reasoningDetails", part) {
-          Some((crate::message::Array(_))) => { true
-        } _ => { false } }),
-      parts)
-  ;
-  fn is_kimi<Arg0>(detail: Arg0){
-    match string_field("type", detail) {
-      Some(("summary" | "encrypted")) => { true
-    } _ => { false
-  } } }
-  let scalar_field =
-    match replay.configured_field {
-      Some(configured) => {
-      if replay.require_reasoning || parts != vec![]
-        Some(configured)
-    } _ => {
-        if parts == vec![] {
-          if replay.require_reasoning { Some("reasoning_content")
-          } else { None
-        } else if observed_field != None { observed_field
-        } else if !(fully_structured) || replay.require_reasoning {
-          Some("reasoning_content")
-        } else if
-          match details {
-            Some(details) => { list::exists(is_kimi, details)
-          } None => { false
-        } } { Some("reasoning_content")
-        } else { None
-  };
-  let opaque =
-    list::fold_left(
-      (|acc, part|
-        match native_field("reasoningOpaque", part) {
-          Some((crate::message::String(value))) => { Some(value)
-        } _ => { acc } }),
-      None, parts)
-  ;
-  let text = string::concat("", (list::map(fst, parts)));
-  let reasoning_text =
-    if parts == vec![] || (opaque != None && text == "") {
-      if replay.require_reasoning { Some("") } else { None
-    } else { Some(text)
-  } };
-// A model switch can keep the same metadata key. Only replay
-// details alongside a configured scalar field when the
-// provider explicitly accepts them (OpenRouter does, even
-// when the upstream reads reasoning_content).
-  let replays_structured =
-    replay.configured_field == None
-    || replay.configured_field == Some("reasoning_details")
-  ;
-  let replay_details =
-    match details {
-      Some(details) => {
-      if replays_structured
-           || (replay.openrouter
-               && replay.configured_field == Some("reasoning_content"))
-        Some(details)
-    } _ => { None
-  } };
-  let fields =
-    (match replay_details {
-       Some(details) => { vec![("reasoning_details", crate::message::Array(details))]
-     } None => { vec![] } })
-    + (match opaque {
-         Some(opaque) if replays_structured => {
-           vec![("reasoning_opaque", str(opaque))]
-       } _ => { vec![] } })
-    +
-    match (scalar_field, reasoning_text) {
-      (Some(field_name), Some(value)) if field_name != "reasoning_details" => {
-        vec![(field_name, str(value))]
-    } _ => { vec![]
-  } };
-  if !(replay.openrouter) { fields } else {
-    let details =
-      match list::assoc_opt("reasoning_details", fields) {
-        Some((crate::message::Array(items))) => { Some(items)
-      } _ => { None
-    } };
-    let fields =
-      list::filter(
-        (|(name, _)|
-          name != "reasoning_content" && name != "reasoning_text"
-          && name != "reasoning"),
-        fields)
-    ;
-    (match details {
-       Some([_, ..]) if text != "" => {
-         fields + vec![("reasoning", str(text))]
-     } _ => { fields } })
-}
-
-// shared.ts wrapSystemUpdate: XML-escaped wrapper.
-}}}}
-pub fn wrap_system_update<Arg0>(text: Arg0){
-  let escape =
-    string::concat("",
-      (list::map(
-         (|__arg| match __arg {
-             '&' => { "&amp;"
-           } '<' => { "&lt;"
-           } '>' => { "&gt;"
-           } c => { string::make(1, c) } }),
-         (list::of_seq((string::to_seq(text)))))))
-  ;
-  "<system-update>\n" + escape + "\n</system-update>"
-}
-
-pub fn lower_tool_call<Arg0, Arg1>(custom: Arg0, call: Arg1){
-  match list::assoc_opt(call.name, custom) {
-  Some(custom) => {
-    obj(
-      vec![
-        ("id", str(call.id)),
-        ("type", str("custom")),
-        ("custom",
-          obj(
-            vec![
-              ("name", str(call.name)),
-              ("input",
-                str(
-                  (crate::ai_freeform::to_raw(custom,
-                     (json_of_message(call.input)),
-                     (native_header(call.native))))))
-            ]))
-      ])
-  } None => {
-    obj(
-      vec![
-        ("id", str(call.id)),
-        ("type", str("function")),
-        ("function",
-          obj(
-            vec![
-              ("name", str(call.name)),
-              ("arguments", str((json_to_string(call.input))))
-            ]))
-      ]) } }
-}
-
-pub fn lower_assistant<Arg0, Arg1, Arg2, Arg3>(custom: Arg0, replay: Arg1, content: Arg2, text: Arg3){
-  obj(
-  (vec![("role", str("assistant")), ("content", content)]
-  + (if tool_calls == vec![] { vec![]
-     } else {
-       vec![
-         ("tool_calls",
-           crate::message::Array((list::map((lower_tool_call(custom)), tool_calls))))
-       ] })
-  + reasoning_fields(replay, reasoning, reasoning_parts)))
-}
-
-pub fn replay_of_groq<Arg0>(groq: Arg0){
-  if groq {
-  ReasoningReplay {
-
-  configured_field: Some("reasoning"), .. default_reasoning_replay.clone()
-  }
-  } else { default_reasoning_replay }
-}
-
-pub fn lower_message<Arg0, Arg1, Arg2, Arg3>(custom /*RT-TODO optional param type*/: Arg0, groq /*RT-TODO optional param type*/: Arg1, replay /*RT-TODO optional param type*/: Arg2, __arg: Arg3){
-  let custom = custom.unwrap_or(vec![]);
-  let groq = groq.unwrap_or(false);
-  let replay = replay.unwrap_or(replay_of_groq(groq));
-  match __arg {
-  System(text) => { obj(vec![("role", str("system")), ("content", str(text))])
-  } System_update(text) => {
-    obj(vec![("role", str("user")), ("content", str((wrap_system_update(text))))])
-  } User(text) => { obj(vec![("role", str("user")), ("content", str(text))])
-  } Assistant Assistant { text, reasoning, reasoning_parts, tool_calls } => {
-    lower_assistant(custom, replay,
-
-        (if text == "" && tool_calls != vec![] { crate::message::Null } else { str(text) }),
-      text, reasoning, reasoning_parts, tool_calls)
-  } User_content(parts) => {
-    obj(vec![("role", str("user")), ("content", lower_user_content(None, parts))])
-  } Assistant_content(parts) => {
-    if
-      list::exists(
-        (|__arg| match __arg { crate::ai_core::content_part::Media(_) => { true } _ => { false } }),
-        parts)
-    {
-      panic!("{}",
-        "OpenAI Chat assistant messages only support text, reasoning, \
-           and tool-call content for now")
-
-    } else {
-      } obj(
-        vec![
-          ("role", str("assistant")),
-          ("content",
-            str(
-              (string::concat("",
-                 (list::filter_map(
-                    (|__arg| match __arg {
-                        crate::ai_core::content_part::Text(text) => { Some(text)
-                      } _ => { None } }),
-                    parts))))))
-        ])
-  } Assistant_compaction(_) => {
-    panic!("{}",
-      "OpenAI Chat assistant messages only support text, reasoning, \
-         and tool-call content for now")
-
-  } Effort_update(_) => {
-    panic!("{}", "OpenAI Chat does not support effort updates")
-  } Assistant_hosted(_) => {
-    panic!("{}",
-      "OpenAI Chat assistant messages only support text, reasoning, \
-         and tool-call content for now")
-
-  } Tool_result Tool_result_content { id, content } => {
-    obj(
-      vec![
-        ("role", str("tool")),
-        ("tool_call_id", str(id)),
-        ("content", str(content))
-      ])
-  } Tool_result_content Tool_result_content { id, content } => {
-// lowerToolMessages: text joined with newlines in the tool
-// message; media hoists into a following user message
-// (lower_messages_cached), so the singular lowering is the
-// tool message alone.
-    let texts =
-      list::filter_map(
-        (|__arg| match __arg { crate::ai_core::content_part::Text(text) => { Some(text) } _ => { None } }),
-        content)
-    ;
-    obj(
-      vec![
-        ("role", str("tool")),
-        ("tool_call_id", str(id)),
-        ("content", str((string::concat("\n", texts))))
-      ]) } }
-}

@@ -1,702 +1,579 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn reset_composer(state: RtAny) {
-  {
-    state { // RT-TODO: with
-    text = "";
-    cursor = 0;
-    anchor = None;
-    pasted = [];
-    mentions = [];
-    files = [];
-    history_index = 0;
-    draft = None;
-    autocomplete = None;
-    goal_col = None;
-    /* resetComposer is input.clear(): undo must not resurrect a
-       submitted/cleared prompt, and forgetRestoredSessionPrompt
-       drops the redo record with it */
-    undo = [];
-    redo = [];
-    restored = [];
-  }
+use super::*;
+use super::helpers::*;
 
-
-
-}}
-pub fn submit(state: RtAny) {
-  if state.autocomplete != None { (state, Continue)
-  } else {
-    let mut trimmed = trim_unicode state.text;
-    if trimmed = "" { (state, Continue)
-    } else { if trimmed = "exit" || trimmed = "quit" || trimmed = ":q" {
-      (state, Exit)
-    } else {
-      let mut entry = 
-        {
-          text = state.text;
-          mode = state.mode;
-          pasted = state.pasted;
-          mentions = state.mentions;
-          files = state.files;
-          raw = None;
+// insertPart: replace trigger..cursor with @value, plus a trailing space
+// unless one already follows; record the mention chip.
+pub fn select_reference(state: &State, ac: &Autocomplete,
+        opt: &CompletionOption) -> (State, Action) {
+    // insertPart: file dedup is by URI (name+server path here), so
+    // a same-named file under a reference root is its own part.
+    // A skill already attached returns before inserting,
+    // so the typed "@query" stays and only the popup closes. Agents
+    // are pushed again (no dedup); a second chip for an attached
+    // file (references are file parts too) moves the first part's
+    // mention instead of adding one.
+    if opt.kind == OptionKind::OSkill
+            && state.mentions.iter().any(|m| {
+                m.kind == MentionKind::Skill && m.name == opt.value
+            }) {
+        // select() hides the popup before onSelect, and insertPart
+        // returns without a text change, so no onInput reopens it;
+        // dismissed keeps the stateless refresh from resurrecting it
+        // until the text changes
+        let mut next = state.clone();
+        next.autocomplete = None;
+        next.dismissed = Some(state.text.clone());
+        return (next, Action::Continue);
+    }
+    let needs_space = state.cursor >= string::length(&state.text)
+        || state.text.as_bytes()[state.cursor as usize] != b' ';
+    let shown = format!("@{}", opt.value);
+    let mut next = replace(state, ac.index, state.cursor,
+        &format!("{}{}", shown, if needs_space { " " } else { "" }));
+    let mention = Mention {
+        kind: mention_kind_of_option(&opt.kind),
+        name: opt.value.clone(),
+        start: ac.index,
+        stop: ac.index + string::length(&shown),
+        text: shown.clone(),
+        path: opt.server_path.clone(),
+    };
+    // insertPart dedups file parts by URI across the whole
+    // files list: a mentionless attachment for the same file
+    // (a restored prompt's file part) stays the only part and
+    // stays mentionless, and a mentioned chip's range moves.
+    // Here the chip list is separate from mentions, so match it
+    // by name (and the reference root, when there is one)
+    // before adding a second part for the same file. The URI
+    // itself is the identity, whatever name or mention text the
+    // part was restored with (a history part whose name differs
+    // from its mention stays a chip, codec.ts/par602): a chip
+    // whose file: uri names this option's path -- the reference
+    // server path, or the local value resolved like
+    // mention_uri -- with the same line-range query dedups too,
+    // and its mention text becomes the newly inserted one. A
+    // different range query is a different URI and does not.
+    let parsed_value = crate::tui_util::parse_file_line_range(&opt.value);
+    let expected_paths: Vec<String> = match &opt.server_path {
+        Some(root) => {
+            let trimmed = if string::length(root) > 1
+                    && root.as_bytes()[(string::length(root) - 1) as usize]
+                        == b'/' {
+                string::sub(root, 0, string::length(root) - 1)
+            } else { root.clone() };
+            vec![root.clone(), trimmed]
         }
-      let mut text = expanded_text state;
-      let mut state = append_history state entry;
-      /* a submitted shell command returns to normal mode
-         (submitInner setStore("mode", "normal")); resetComposer
-         alone keeps the mode, as clearPrompt does */
-      ( { (reset_composer state) { // RT-TODO: with mode = Normal },
-        Submit { text; mode = entry.mode; files = entry.files } )
-
-/* prompt.clear (ctrl+c): long drafts are kept in history first. */
-
-
-}}}}}}
-pub fn clear_prompt(state: RtAny) {
-  /* clearPrompt: trimmed length (JS .length, UTF-16 units),
-     pasted, files or agents retain the draft; a skill-only
-     mention does not */
-  let mut keep =
-    utf16_length (trim_unicode state.text) >= draft_retention_min_chars
-    || state.pasted != [] || state.files != []
-    || list::exists
-         (|m : mention| m.kind = File || m.kind = Agent || m.kind = Reference)
-         state.mentions
-  let mut state = 
-    if keep {
-      append_history state
-        {
-          text = state.text;
-          mode = state.mode;
-          pasted = state.pasted;
-          mentions = state.mentions;
-          files = state.files;
-          raw = None;
+        None => vec![normalize_posix_path(
+            &if filename::is_relative(&parsed_value.base) {
+                filename::concat(&sys::getcwd(), &parsed_value.base)
+            } else { parsed_value.base.clone() })],
+    };
+    let percent_decode = |text: &str| {
+        let bytes = text.as_bytes();
+        let mut buf = String::new();
+        let mut i = 0i64;
+        while i < string::length(text) {
+            let decoded = if bytes[i as usize] == b'%'
+                    && i + 2 < string::length(text) {
+                i64::from_str_radix(
+                    &string::sub(text, i + 1, 2), 16).ok()
+                    .filter(|code| *code < 256)
+            } else { None };
+            match decoded {
+                Some(code) => {
+                    buf.push(code as u8 as char);
+                    i += 3;
+                }
+                None => {
+                    buf.push(bytes[i as usize] as char);
+                    i += 1;
+                }
+            }
         }
-    } else { state
-  reset_composer state
-
-/* --- key step (config/keybind.ts input and prompt bindings) --- */
-
-
-
-
-}}
-pub enum Key {
-    Char(String),
-    Enter /* input.submit return */,
-    Newline /* input.newline shift+return/ctrl+return/alt+return/ctrl+j */,
-    Left /* left, ctrl+b */,
-    Right /* right, ctrl+f */,
-    Up /* prompt.history.previous */,
-    Down /* prompt.history.next */,
-    Move_up /* input.move.up without history recall */,
-    Move_down /* input.move.down without history recall */,
-    Select_left,
-    Select_right,
-    Select_up,
-    Select_down,
-    Line_home /* ctrl+a */,
-    Line_end /* ctrl+e */,
-    Select_line_home,
-    Select_line_end,
-    Visual_line_home /* alt+a */,
-    Visual_line_end /* alt+e */,
-    Select_visual_line_home /* alt+shift+a */,
-    Select_visual_line_end /* alt+shift+e */,
-    Buffer_home,
-    Buffer_end,
-    Select_buffer_home /* shift+home */,
-    Select_buffer_end /* shift+end */,
-    Select_all /* super+a */,
-    Word_forward /* alt+f, alt+right, ctrl+right */,
-    Word_backward /* alt+b, alt+left, ctrl+left */,
-    Select_word_forward,
-    Select_word_backward,
-    Backspace /* backspace, shift+backspace */,
-    Delete /* delete, shift+delete; ctrl+d only when text non-empty */,
-    Delete_line /* ctrl+shift+d */,
-    Delete_to_line_end /* ctrl+k */,
-    Delete_to_line_start /* ctrl+u */,
-    Delete_word_forward /* alt+d, alt+delete, ctrl+delete */,
-    Delete_word_backward /* ctrl+w, ctrl+backspace, alt+backspace */,
-    Undo /* ctrl+-, super+z */,
-    Redo /* ctrl+., super+shift+z */,
-    Tab /* prompt.autocomplete.complete */,
-    Ctrl_p /* prompt.autocomplete.prev */,
-    Ctrl_n /* prompt.autocomplete.next */,
-    Escape /* prompt.autocomplete.hide / exit shell mode */,
-    Ctrl_c /* prompt.clear; empty shell exits shell mode */,
-    Ctrl_d,
-    /* prompt.autocomplete.destructive; only routed while a
-         destructive (recent directory) row is selected */
-    Paste(String),
-    Editor /* prompt.editor <leader>e, slash /editor */,
-    Other,
-    
-
-}
-pub fn move_to(state: RtAny, cursor: RtAny, select: RtAny) {
-  let mut anchor = 
-    if select {
-      Some (option_::value state.anchor /*~*/default: state.cursor)
-    } else { None
-  { state { // RT-TODO: with cursor; anchor; goal_col = None }
-
-/* The textarea steps over a virtual extmark as one unit: Left
-   from its end lands on its start, Right from its start on its
-   end, Backspace at its end and Delete at its start remove the
-   whole label (cli-rs parity extmark-chips: joined labels step
-   and delete one at a time; extmark-step: Left crosses the
-   paste label). Word movement/deletion is not atomic (ctrl+w
-   leaves a label fragment, prompt-paste.test), so only the
-   single-step and vertical keys consult the marks. */
-
-
-}}}}
-pub fn step_left_target(state: RtAny) {
-  Vec<Match>::filter
-      (|start, stop| start < state.cursor && state.cursor <= stop)
-      (chip_ranges state)
-  { // RT-TODO: with
-  [] => 
-      if state.cursor > 0 { prev_grapheme state.text state.cursor } else { 0
-  ranges => 
-      list::fold_left (fun acc (start, _) -> min acc start) state.cursor ranges
-
-
-
-}}}
-pub fn step_right_target(state: RtAny) {
-  Vec<Match>::filter
-      (|start, stop| start <= state.cursor && state.cursor < Stop)
-      (chip_ranges state)
-  { // RT-TODO: with
-  [] => 
-      if state.cursor < String::length state.text {
-        next_grapheme state.text state.cursor
-      } else { state.cursor
-  ranges => 
-      list::fold_left (fun acc (_, Stop) -> max acc stop) state.cursor ranges
-
-/* The chip a Backspace at its end / Delete at its start removes
-   whole; the outermost when marks share the edge. */
-
-
-}}}
-pub fn chip_ending_at(state: RtAny) {
-  Vec<Match>::filter (|_, stop| stop = state.cursor) (chip_ranges state)
-  { // RT-TODO: with
-  [] => None
-  ranges => 
-      Some
-        (list_::fold_left
-           (fun acc (start, _) -> min acc start)
-           state.cursor ranges)
-
-
-
-}}
-pub fn chip_starting_at(state: RtAny) {
-  Vec<Match>::filter (|start, _| start = state.cursor) (chip_ranges state)
-  { // RT-TODO: with
-  [] => None
-  ranges => 
-      Some
-        (list_::fold_left
-           (fun acc (_, Stop) -> max acc stop)
-           state.cursor ranges)
-
-/* /cxu-tips ghost suggestion: most recent history prompt { // RT-TODO: with
-   the current text as prefix, else a common phrase. Only at
-   end of input, normal mode, no autocomplete popup, at least
-   2 chars typed, single line. Returns the suffix to show. */
-
-
-}}
-pub fn tips_common() {
-  [
-    "Fix the failing tests";
-    "Explain this codebase";
-    "Review the changes and fix any issues";
-    "Run the tests and fix failures";
-    "Commit and push the changes";
-    "修复失败的测试";
-    "检查并修复这个问题";
-    "继续刚才的任务";
-    "打包发小版本";
-    "核实并修复";
-  ]
-
-
-}
-pub fn tips_suggestion(state: RtAny) {
-  if
-    (!state.tips) || state.mode != Normal
-    || state.autocomplete != None
-    || state.cursor != String::length state.text
-    || String::length state.text < 2
-    || String::contains state.text b'\n'
-    || String::starts_with /*~*/prefix: "/" state.text
-  { None
-  } else {
-    let mut prefix = state.text;
-    let matches = |s| {  };
-      String::length s > String::length prefix
-      && String::sub s 0 (String::length prefix) = prefix
-    let mut from_history = 
-      list::rev state.history
-      /*RT-TODO: pipe |>*/ list::find_map (fun (e : history_entry) ->
-             if matches e.text { Some(e).text } else { None)
-    let mut full = 
-      match from_history {
-      Some(_) as hit => hit
-      None => list::find_opt matches Option<tips_common>::map
-      (|s|
-        String::sub s (String::length prefix)
-          (String::length s - String::length prefix))
-      full
-
-/* Slash argument ghost text (user 2026-12-30): typing a
-   command that takes arguments shows its options in grey
-   after the cursor, IME-style; Tab/Right accepts the first
-   (state-relevant) option. Always on, unlike /cxu-tips.
-   Returns (display, accept). */
-}
-}}}
-pub fn slash_arg_options(state: RtAny, name: RtAny, args: RtAny) {
-  let has = |flag| { list::mem flag state.hint_state in };
-  let on_off_status = |on_flag| {  };
-    if has on_flag { [ "off"; "status"; "on" ]
-    } else { [ "on"; "status"; "off" ]
-  match (name, args) {
-  "goal", [] => 
-      if has "goal:paused" { [ "resume"; "pause"; "clear"; "<objective>" ]
-      } else { if has "goal:active" { [ "pause"; "clear"; "resume" ]
-      } else { [ "<objective>"; "pause"; "resume"; "clear" ]
-  "memory", [] => on_off_status "memory:on"
-  "fps", [] => on_off_status "fps:on"
-  "cd", [] => [ "<path>" ]
-  "rename", [] => [ "<title>" ]
-  "btw", [] => [ "<question>" ]
-  "review", [] => [ "commit"; "branch"; "pr" ]
-  "automation", [] => [ "list"; "pause"; "resume"; "delete" ]
-  "cxu-web", [] => [ "on"; "off"; "status"; "url" ]
-  ("priten-rule" | "priten-auto"), [] => [ "on"; "off"; "status" ]
-  "cxu-save", [] => [ "on"; "off"; "status"; "limit"; "rotate" ]
-  "cxu-save", [ "limit" ] => [ "<n>"; "off" ]
-  "cxu-save", [ "rotate" ] => [ "on"; "off" ]
-  "savm-safe", [] => [ "on"; "off"; "status" ]
-  "cxu-savmtool", [] => [ "on"; "off"; "status" ]
-  "cxu-logo", [] => [ "on"; "off"; "status"; "set" ]
-  "cxu-logo", [ "set" ] => [ "<text>" ]
-  "cxu-tips", [] => [ "on"; "off"; "status" ]
-  "cxu-replay", [] => [ "status"; "start"; "stop"; "on"; "off" ]
-  "cxu-access", [] => 
-      [ "readonlyAsk"; "workspaceAsk"; "fullAsk"; "dangerBypass"; "status" ]
-  "cxu-lang", [] => [ "<language>" ]
-  "cxu-theme", [] => [ "<theme>" ]
-  "cxu-share", [] => [ "export"; "import" ]
-  "swarm-threads", [] => [ "<n>" ]
-  | _ when String::starts_with /*~*/prefix: "cxu-relay-" name && args = [] ->
-      [ "on"; "off"; "status" ]
-  _ => []
-
-}
-}}}}
-pub fn slash_ghost(state: RtAny) {
-  if
-    state.mode != Normal
-    || (state.autocomplete != None
-        && String::contains state.text b' ')
-    || state.cursor != String::length state.text
-    || String::contains state.text b'\n'
-    || !(String::starts_with /*~*/prefix: "/" state.text)
-  { None
-  } else {
-    let mut body = String::sub state.text 1 (String::length state.text - 1);
-    let mut parts = String::split_on_char b' ' body;
-    match parts {
-    [] => None
-    | name /*RT-TODO: cons ::*/ , rest ->
-        /* rest: completed args + current partial (last) */
-        let mut trailing_space = 
-          String::length body > 0 && body[String::length body - 1] = b' '
-        let args = |__arg0, partial| {  };
-          if rest = [] { ([], None)
-          } else { if trailing_space {
-            (list::filter (|s| s != "") rest, Some(""))
-          } else {
-            let split = |acc| { match __arg { // RT-TODO: function };
-              [ last ] => (list::rev acc, Some(last))
-              | x /*RT-TODO: cons ::*/ , xs => split (x /*RT-TODO: cons ::*/ , acc) xs
-              [] => (list::rev acc, None)
-            split [] rest
-        let mut options = slash_arg_options state name args;
-        if options = [] { None
+        buf
+    };
+    let uri_matches = |uri: &str| {
+        if !starts_with("file://", uri) { return false; }
+        let rest = string::sub(uri, 7, string::length(uri) - 7);
+        let (path, query) = match string::index_opt(&rest, b'?') {
+            Some(at) => (
+                string::sub(&rest, 0, at),
+                Some(string::sub(&rest, at + 1,
+                    string::length(&rest) - at - 1)),
+            ),
+            None => (rest.clone(), None),
+        };
+        let path = if starts_with("/", &path) {
+            path
         } else {
-          let mut partial = option::value partial /*~*/default: "";
-          let mut matches = 
-            list::filter
-              (|o|
-                String::starts_with /*~*/prefix: partial o
-                && o != partial)
-              options
-          (match matches {
-           [] => None
-           | first /*RT-TODO: cons ::*/ , others ->
-               let mut suffix = 
-                 String::sub first (String::length partial)
-                   (String::length first - String::length partial)
-               let mut accept = 
-                 if String::starts_with /*~*/prefix: "<" first { ""
-                 } else { if rest = [] { " " + first
-                 } else { suffix
-               let mut lead = if rest = [] { " " } else { "";
-               let mut display = 
-                 lead + suffix
-                 + (match others {
-                    [] => ""
-                    _ => "|" + String::concat "|" others)
-               Some (display, accept))
-
-}
-}}}}}}}}}}}}
-pub fn ghost_suggestion(state: RtAny) {
-  match slash_ghost state {
-  Some(_) as hit => hit
-  None => 
-      option::map (|suffix| (suffix, suffix)) (tips_suggestion state)
-
-
-}
-}
-pub fn step(state: RtAny, key: RtAny) {
-  /* Autocomplete layer claims its keys first. */
-  match (state.autocomplete, key) {
-  Some(_), (Up | Ctrl_p) => (autocomplete_move state (-1), Continue)
-  Some(_), (Down | Ctrl_n) => (autocomplete_move state 1, Continue)
-  Some(_), Escape => (autocomplete_hide state false, Continue)
-  Some(_), Enter => autocomplete_select state
-  Some(_), Tab => autocomplete_complete state
-  Some(_), Ctrl_c => (autocomplete_hide state true, Continue)
-  Some(_), Ctrl_d => autocomplete_destructive state
-  _ => (
-      match key {
-      Char "!" if state.text = "" && state.cursor = 0 && state.mode = Normal => 
-          ({ state { // RT-TODO: with mode = Shell }, Continue)
-      Char text => (insert_text state text, Continue)
-      Paste text => (paste state text, Continue)
-      Enter => submit state
-      Newline => (insert_text state "\n", Continue)
-      Editor => (state, Open_editor (expanded_text state))
-      Escape => 
-          if state.mode = Shell { ({ state { // RT-TODO: with mode = Normal }, Continue)
-          } else { (state, Continue)
-      Ctrl_c => 
-          if state.mode = Shell && state.text = "" {
-            ({ state { // RT-TODO: with mode = Normal }, Continue)
-          } else { if state.text != "" { (clear_prompt state, Continue)
-          } else { (state, Continue)
-      Left => (
-          match selection_range state {
-          Some (a, _) => (move_to state a false, Continue)
-          None => (move_to state (step_left_target state) false, Continue))
-      Right => (
-          match selection_range state {
-          Some (_, b) => (move_to state b false, Continue)
-          None => (
-              /* Right at end accepts slash ghost (user 2026-12-30) */
-              match ghost_suggestion state {
-              Some (_, accept)
-                when accept != ""
-                     && state.cursor = String::length state.text ->
-                  (insert_text state accept, Continue)
-              _ => (move_to state (step_right_target state) false, Continue)))
-      Select_left => 
-          (move_to state (step_left_target state) true, Continue)
-      Select_right => 
-          (move_to state (step_right_target state) true, Continue)
-      Up => (history_previous state, Continue)
-      Down => (history_next state, Continue)
-      Move_up => (move_up_cursor state, Continue)
-      Move_down => (move_down_cursor state, Continue)
-      Select_up => 
-          /* input.select.up is a textarea move only; history
-             recall is prompt.history.previous (plain up) */
-          let mut index = visual_row_index state state.cursor;
-          if index = 0 { (move_to state 0 true, Continue)
-          } else {
-            let mut col = 
-              option::value state.goal_col
-                /*~*/default: (visual_col state state.cursor)
-            let rs = |__arg0, re| { list::nth (visual_rows state) (index - 1) in };
-            let mut moved = 
-              move_to state
-                (snap_vertical state (-1)
-                   (offset_at_visual_col state rs re col))
-                true
-            ({ moved { // RT-TODO: with goal_col = Some col }, Continue)
-      Select_down => 
-          let mut rows = visual_rows state;
-          let mut index = visual_row_index state state.cursor;
-          if index >= list::length rows - 1 {
-            (move_to state (String::length state.text) true, Continue)
-          } else {
-            let mut col = 
-              option::value state.goal_col
-                /*~*/default: (visual_col state state.cursor)
-            let rs = |__arg0, re| { list::nth rows (index + 1) in };
-            let mut moved = 
-              move_to state
-                (snap_vertical state 1
-                   (offset_at_visual_col state rs re col))
-                true
-            ({ moved { // RT-TODO: with goal_col = Some col }, Continue)
-      Line_home => (move_to state (line_start state.text state.cursor) false, Continue)
-      Line_end => (move_to state (line_end state.text state.cursor) false, Continue)
-      Select_line_home => 
-          (move_to state (line_start state.text state.cursor) true, Continue)
-      Select_line_end => 
-          (move_to state (line_end state.text state.cursor) true, Continue)
-      Visual_line_home => 
-          let start = |__arg0, _| { visual_row state state.cursor in };
-          (move_to state start false, Continue)
-      Visual_line_end => 
-          let _ = |__arg0, stop| { visual_row state state.cursor in };
-          (move_to state stop false, Continue)
-      Select_visual_line_home => 
-          let start = |__arg0, _| { visual_row state state.cursor in };
-          (move_to state start true, Continue)
-      Select_visual_line_end => 
-          let _ = |__arg0, stop| { visual_row state state.cursor in };
-          (move_to state stop true, Continue)
-      Buffer_home => (move_to state 0 false, Continue)
-      Buffer_end => (move_to state (String::length state.text) false, Continue)
-      Select_buffer_home => (move_to state 0 true, Continue)
-      Select_buffer_end => 
-          (move_to state (String::length state.text) true, Continue)
-      Select_all => 
-          ({ state { // RT-TODO: with anchor = Some 0; cursor = String::length state.text }, Continue)
-      Word_forward => 
-          (move_to state (word_forward state.text state.cursor) false, Continue)
-      Word_backward => 
-          (move_to state (word_backward state.text state.cursor) false, Continue)
-      Select_word_forward => 
-          (move_to state (word_forward state.text state.cursor) true, Continue)
-      Select_word_backward => 
-          (move_to state (word_backward state.text state.cursor) true, Continue)
-      Backspace => 
-          if state.mode = Shell && state.cursor = 0
-          { ({ state { // RT-TODO: with mode = Normal }, Continue)
-          } else {
-            let mut state = 
-              match selection_range state {
-              Some (a, b) => delete_range state a b
-              None => (
-                  match chip_ending_at state {
-                  Some(start) => delete_range state start state.cursor
-                  None => 
-                      if state.cursor > 0 {
-                        delete_range state
-                          (prev_grapheme state.text state.cursor)
-                          state.cursor
-                      } else { state)
-            (state, Continue)
-      Delete => 
-          let mut state = 
-            match selection_range state {
-            Some (a, b) => delete_range state a b
-            None => (
-                match chip_starting_at state {
-                Some(stop) => delete_range state state.cursor stop
-                None => 
-                    if state.cursor < String::length state.text {
-                      delete_range state state.cursor
-                        (next_grapheme state.text state.cursor)
-                    } else { state)
-          (state, Continue)
-      Delete_line => (
-          match selection_range state {
-          Some (a, b) => (delete_range state a b, Continue)
-          None => 
-              let mut a = line_start state.text state.cursor;
-              let mut b = line_end state.text state.cursor;
-              let mut b = if b < String::length state.text { b + 1 } else { b;
-              let mut a = if b = String::length state.text && a > 0 { a - 1 } else { a;
-              (delete_range state a b, Continue))
-      Delete_to_line_end => (
-          match selection_range state {
-          Some (a, b) => (delete_range state a b, Continue)
-          None => 
-              (delete_range state state.cursor (line_end state.text state.cursor), Continue))
-      Delete_to_line_start => (
-          match selection_range state {
-          Some (a, b) => (delete_range state a b, Continue)
-          None => 
-              (delete_range state (line_start state.text state.cursor) state.cursor, Continue))
-      Delete_word_forward => (
-          match selection_range state {
-          Some (a, b) => (delete_range state a b, Continue)
-          None => 
-              (delete_range state state.cursor (word_forward state.text state.cursor), Continue))
-      Delete_word_backward => (
-          match selection_range state {
-          Some (a, b) => (delete_range state a b, Continue)
-          None => 
-              (delete_range state (word_backward state.text state.cursor) state.cursor, Continue))
-      Undo => (
-          match state.undo {
-          [] => (state, Continue)
-          | snap /*RT-TODO: cons ::*/ , undo ->
-              ( {
-                  state { // RT-TODO: with
-                  text = snap.snap_text;
-                  cursor = snap.snap_cursor;
-                  /* undo/redo fire onContentChange too: the sync
-                     rebuilds from extmarks, so a mentionless
-                     agent/skill or empty-label pasted part the
-                     edit dropped does not come back with the
-                     text; mentionless files ride along */
-                  pasted =
-                    list::filter
-                      (fun (p : pasted) -> p.label != "")
-                      snap.snap_pasted;
-                  mentions =
-                    pub list: :filter sync_keeps_mention snap.snap_mentions,
-                  files = snap.snap_files;
-                  anchor = None;
-                  undo;
-                  redo = snapshot_of state /*RT-TODO: cons ::*/ , state.redo;
-                  autocomplete = None;
-                  goal_col = None;
-                },
-                Continue ))
-      Redo => (
-          match state.redo {
-          [] => (state, Continue)
-          | snap /*RT-TODO: cons ::*/ , redo ->
-              ( {
-                  state { // RT-TODO: with
-                  text = snap.snap_text;
-                  cursor = snap.snap_cursor;
-                  /* undo/redo fire onContentChange too: the sync
-                     rebuilds from extmarks, so a mentionless
-                     agent/skill or empty-label pasted part the
-                     edit dropped does not come back with the
-                     text; mentionless files ride along */
-                  pasted =
-                    list::filter
-                      (fun (p : pasted) -> p.label != "")
-                      snap.snap_pasted;
-                  mentions =
-                    pub list: :filter sync_keeps_mention snap.snap_mentions,
-                  files = snap.snap_files;
-                  anchor = None;
-                  redo;
-                  undo = snapshot_of state /*RT-TODO: cons ::*/ , state.undo;
-                  autocomplete = None;
-                  goal_col = None;
-                },
-                Continue ))
-      Ctrl_d => 
-          /* input.delete ctrl+d when no destructive row claimed it */
-          let mut state = 
-            match selection_range state {
-            Some (a, b) => delete_range state a b
-            None => (
-                match chip_starting_at state {
-                Some(stop) => delete_range state state.cursor stop
-                None => 
-                    if state.cursor < String::length state.text {
-                      delete_range state state.cursor
-                        (next_grapheme state.text state.cursor)
-                    } else { state)
-          (state, Continue)
-      Tab => (
-          match ghost_suggestion state {
-          Some (_, accept) if accept != "" => 
-              (insert_text state accept, Continue)
-          _ => (state, Continue))
-      Ctrl_p | Ctrl_n | Other => (state, Continue))
-
-/* After a text-changing key the caller refreshes autocomplete { // RT-TODO: with fresh
-   candidates (Autocomplete.onInput); this is the combined convenience. */
-}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn step_with_candidates(state: RtAny, candidates: RtAny, key: RtAny) {
-  let mut before_ac = state.autocomplete;
-  let mut before_text = state.text;
-  let state = |__arg0, action| { step state key in };
-  /* select()/complete() recheck completion on the new text
-     (on_input after the edit): "/cd " opens directory
-     completion, a mention picked before a following space
-     reopens its list. select() hides first, so a reopened list
-     is a fresh show and expandDirectory resets the selection
-     explicitly: Enter/Tab never restore the pre-select
-     selection. Undo/redo edits fire on_change while the popup
-     stays visible, so a same-search undo keeps its selection. */
-  let recheck = |state| {  };
-    let mut state = refresh_autocomplete state candidates;
-    match (before_ac, state.autocomplete) {
-    Some(old), Some(ac)
-      when old.mode = ac.mode && old.index = ac.index
-           && old.query = ac.query ->
-        {
-          state { // RT-TODO: with
-          autocomplete =
-            Some
-              {
-                ac { // RT-TODO: with
-                selected =
-                  min old.selected (max 0 (list::length ac.options - 1));
-              };
+            match string::index_opt(&path, b'/') {
+                Some(at) => {
+                    let host = string::sub(&path, 0, at);
+                    if host == "" || host == "localhost" {
+                        string::sub(&path, at, string::length(&path) - at)
+                    } else { format!("//{}", path) }
+                }
+                None => format!("//{}", path),
+            }
+        };
+        let range_matches = match (&parsed_value.line_range, &query) {
+            (None, None) => true,
+            (None, Some(query)) => query == "",
+            (Some((start_line, end_line)), Some(query)) => {
+                let params: Vec<(String, String)> =
+                    string::split_on_char(b'&', query).into_iter()
+                        .map(|pair| match string::index_opt(&pair, b'=') {
+                            Some(at) => (
+                                string::sub(&pair, 0, at),
+                                percent_decode(&string::sub(&pair, at + 1,
+                                    string::length(&pair) - at - 1)),
+                            ),
+                            None => (pair, String::new()),
+                        }).collect();
+                let mut expected = vec![("start".to_string(),
+                    crate::json::js_number_text(*start_line))];
+                if let Some(end_line) = end_line {
+                    expected.push(("end".to_string(),
+                        crate::json::js_number_text(*end_line)));
+                }
+                params == expected
+            }
+            _ => false,
+        };
+        range_matches && expected_paths.contains(&percent_decode(&path))
+    };
+    let same_file_chip = |f: &FileChip| {
+        (opt.kind == OptionKind::OFile
+            || opt.kind == OptionKind::OReference)
+            && (uri_matches(&f.uri)
+                || ((f.label == "" || f.label == shown)
+                    && (f.name.as_deref() == Some(opt.value.as_str())
+                        || (f.name.is_none() && f.label == shown))
+                    && match &opt.server_path {
+                        None => true,
+                        Some(root) =>
+                            f.path.as_deref() == Some(root.as_str())
+                                || f.uri == format!("file://{}", root)
+                                || f.uri == format!("file://{}/", root)
+                                || starts_with(
+                                    &format!("file://{}/", root), &f.uri),
+                    }))
+    };
+    let chip_matched = next.files.iter().any(&same_file_chip);
+    if chip_matched {
+        let mut moved = false;
+        next.files = next.files.iter().map(|f| {
+            if !moved && same_file_chip(f) && f.label != "" {
+                moved = true;
+                // insertPart rewrites the kept part's mention text
+                // to the newly inserted one
+                let mut shifted = f.clone();
+                shifted.label = shown.clone();
+                shifted.start = mention.start;
+                shifted.stop = mention.stop;
+                shifted
+            } else { f.clone() }
+        }).collect();
+    }
+    if !chip_matched {
+        if opt.kind == OptionKind::OFile
+                || opt.kind == OptionKind::OReference {
+            let mut moved = false;
+            let mut mentions: Vec<Mention> = next.mentions.iter()
+                .map(|m| {
+                    let same_uri = {
+                        let parsed_name =
+                            crate::tui_util::parse_file_line_range(&m.name);
+                        parsed_name.line_range == parsed_value.line_range
+                            && match &m.path {
+                                Some(path) => expected_paths.contains(path),
+                                None => expected_paths.contains(
+                                    &normalize_posix_path(
+                                        &if filename::is_relative(
+                                                &parsed_name.base) {
+                                            filename::concat(&sys::getcwd(),
+                                                &parsed_name.base)
+                                        } else {
+                                            parsed_name.base.clone()
+                                        })),
+                            }
+                    };
+                    if !moved
+                            && (m.kind == MentionKind::File
+                                || m.kind == MentionKind::Reference)
+                            && ((m.name == opt.value
+                                    && m.path == opt.server_path)
+                                // the same URI under another display name:
+                                // the kept part's mention is rewritten, not
+                                // duplicated (insertPart)
+                                || same_uri) {
+                        moved = true;
+                        mention.clone()
+                    } else { m.clone() }
+                }).collect();
+            if !moved { mentions.push(mention); }
+            next.mentions = mentions;
+        } else {
+            next.mentions.push(mention);
         }
-    _ => state
-  let mut state = 
-    match key {
-    Char _ | Backspace | Delete | Delete_word_backward | Delete_word_forward
-    Delete_line | Delete_to_line_end | Delete_to_line_start | Newline
-    Paste _ => 
-        refresh_autocomplete state candidates
-    Ctrl_d if before_ac != None => (
-        match action {
-        Remove_directory_recent directory => 
-            /* triggerDestructive removes the recent and the options
-               memo recomputes (cli-rs destructive refreshes): a
-               searched directory the recent had deduped away comes
-               back as its own row in searched order, and duplicate
-               recent rows all go. The selection clamp against the
-               old length already happened in
-               autocomplete_destructive; the same-search refresh
-               keeps it, clamped to the new list. */
-            refresh_autocomplete state
-              {
-                candidates { // RT-TODO: with
-                directory_recents =
-                  list::filter
-                    (|recent| recent != directory)
-                    candidates.directory_recents;
-              }
-        _ => state)
-    (Enter | Tab) if before_ac != None && action = Continue => 
-        refresh_autocomplete state candidates
-    (Undo | Redo) if state.text != before_text => 
-        /* hide() sets no dismissedValue in the original (only a
-           directory select does, and any different value on the
-           way here already cleared that), so an undo/redo landing
-           back on the escape-hidden text reopens the popup */
-        recheck { state { // RT-TODO: with dismissed = None }
-    _ => state
-  (state, action)
-
+    }
+    next.autocomplete = None;
+    (next, Action::Continue)
 }
 
+// insertSlash: delete from line start to cursor, insert "/name ".
+pub fn insert_slash(state: &State, name: &str) -> State {
+    // insertSlash deletes (0,0)..cursor, not just the line start
+    let mut next = replace(state, 0, state.cursor, &format!("/{} ", name));
+    next.autocomplete = None;
+    next
 }
+
+pub fn autocomplete_select(state: &State) -> (State, Action) {
+    let ac = match &state.autocomplete {
+        None => return (state.clone(), Action::Continue),
+        Some(ac) => ac.clone(),
+    };
+    let opt = if ac.selected < 0 { None } else {
+        ac.options.get(ac.selected as usize).cloned()
+    };
+    let opt = match opt {
+        None => return (state.clone(), Action::Continue),
+        Some(opt) => opt,
+    };
+    match ac.mode {
+        AutocompleteMode::Directory => {
+            // select() directory branch: insertDirectory, then
+            // dismissedValue = the new text, so the popup stays
+            // closed until the text changes again
+            let mut next = replace(state, ac.index, state.cursor, &opt.value);
+            next.autocomplete = None;
+            next.dismissed = Some(next.text.clone());
+            (next, Action::Continue)
+        }
+        AutocompleteMode::Reference => select_reference(state, &ac, &opt),
+        AutocompleteMode::Command => {
+            if opt.queueable || opt.takes_arguments {
+                (insert_slash(state, &opt.value), Action::Continue)
+            } else {
+                // keymap slash command without arguments runs at once;
+                // the typed /token is removed first (hide(true))
+                let mut next = delete_range(state, ac.index, state.cursor);
+                next.autocomplete = None;
+                (next, Action::Run_command(
+                    opt.command_id.clone().unwrap_or(opt.value.clone())))
+            }
+        }
+    }
 }
+
+// prompt.autocomplete.complete (tab): directories expand in place.
+pub fn strip_at(value: &str) -> String {
+    if starts_with("@", value) {
+        string::sub(value, 1, string::length(value) - 1)
+    } else { value.to_string() }
 }
+
+pub fn autocomplete_complete(state: &State) -> (State, Action) {
+    let ac = match &state.autocomplete {
+        None => return (state.clone(), Action::Continue),
+        Some(ac) => ac.clone(),
+    };
+    let opt = if ac.selected < 0 { None } else {
+        ac.options.get(ac.selected as usize).cloned()
+    };
+    match opt {
+        Some(opt) if opt.is_directory
+                && ac.mode == AutocompleteMode::Directory => {
+            // expandDirectory: displayText is (value ?? display)
+            // .trimEnd() first -- a recent directory whose name
+            // ends in whitespace expands without it -- and one
+            // leading "@" is stripped from it (selectedPath), so
+            // a directory whose name starts with "@" expands
+            // without it in both modes; then the directory branch
+            // adds a trailing path.sep (a backslash on Windows,
+            // unlike the reference branch's fixed "/"), selection
+            // reset; the caller's refresh recomputes the listing
+            // for the new query
+            let value = strip_at(&trim_end_unicode(&opt.value));
+            let sep = path_sep_char().to_string();
+            let path = if string::ends_with(&sep, &value) {
+                value
+            } else { format!("{}{}", value, sep) };
+            let mut next = replace(state, ac.index, state.cursor, &path);
+            next.autocomplete = Some(Autocomplete {
+                selected: 0, confirming: None, ..ac
+            });
+            (next, Action::Continue)
+        }
+        Some(opt) if opt.is_directory
+                && ac.mode == AutocompleteMode::Reference => {
+            let value = strip_at(&trim_end_unicode(&opt.value));
+            let path = if string::ends_with("/", &value) {
+                value
+            } else if string::ends_with("\\", &value) {
+                format!("{}/",
+                    string::sub(&value, 0, string::length(&value) - 1))
+            } else { format!("{}/", value) };
+            let mut next = replace(state, ac.index, state.cursor,
+                &format!("@{}", path));
+            next.autocomplete = Some(Autocomplete {
+                selected: 0, confirming: None, ..ac
+            });
+            (next, Action::Continue)
+        }
+        _ => autocomplete_select(state),
+    }
 }
+
+// prompt.autocomplete.destructive (ctrl+d, hardcoded in the
+// autocomplete layer): first press arms the confirm row, second
+// runs the remove and clamps the selection to the shrunk list.
+// Only directory recents carry a destructive action.
+pub fn autocomplete_destructive(state: &State) -> (State, Action) {
+    let ac = match &state.autocomplete {
+        None => return (state.clone(), Action::Continue),
+        Some(ac) => ac.clone(),
+    };
+    let opt = ac.options.get(ac.selected as usize).cloned();
+    match opt {
+        Some(opt) if is_directory_recent(&opt) => {
+            let id = opt.server_path.clone().unwrap_or_default();
+            if ac.confirming.as_deref() != Some(id.as_str()) {
+                let mut next = state.clone();
+                next.autocomplete = Some(Autocomplete {
+                    confirming: Some(id), ..ac
+                });
+                (next, Action::Continue)
+            } else {
+                let options: Vec<CompletionOption> = ac.options.iter()
+                    .filter(|o| o.server_path.as_deref()
+                        != Some(id.as_str()))
+                    .cloned().collect();
+                let selected = max(0,
+                    min(ac.selected, ac.options.len() as i64 - 2));
+                let mut next = state.clone();
+                next.autocomplete = Some(Autocomplete {
+                    options, selected, confirming: None, ..ac
+                });
+                (next, Action::Remove_directory_recent(id))
+            }
+        }
+        _ => (state.clone(), Action::Continue),
+    }
 }
+
+pub fn autocomplete_destructive_selected(state: &State) -> bool {
+    match &state.autocomplete {
+        Some(ac) => match ac.options.get(ac.selected as usize) {
+            Some(opt) => is_directory_recent(opt),
+            None => false,
+        },
+        None => false,
+    }
 }
+
+pub fn autocomplete_hide(state: &State, remove_token: bool) -> State {
+    match &state.autocomplete {
+        None => state.clone(),
+        Some(ac) => {
+            let mut next = if remove_token
+                    && ac.mode == AutocompleteMode::Command {
+                delete_range(state, ac.index, state.cursor)
+            } else { state.clone() };
+            next.autocomplete = None;
+            next.dismissed = Some(next.text.clone());
+            next
+        }
+    }
 }
+
+// --- external editor (editor.ts + prompt/index.tsx prompt.editor) ---
+
+pub fn editor_command() -> Option<String> {
+    match sys::getenv_opt("VISUAL") {
+        Some(v) if v != "" => Some(v),
+        _ => match sys::getenv_opt("EDITOR") {
+            Some(v) if v != "" => Some(v),
+            _ => None,
+        },
+    }
+}
+
+// normalizePromptContent: a single trailing newline on single-line
+// content is the editor's, not the prompt's.
+pub fn normalize_editor_content(content: &str) -> String {
+    let strip = |suffix: &str| {
+        if string::ends_with(suffix, content) {
+            let body = string::sub(content, 0,
+                string::length(content) - string::length(suffix));
+            if body.contains('\n') || body.contains('\r') {
+                content.to_string()
+            } else { body }
+        } else { content.to_string() }
+    };
+    if string::ends_with("\r\n", content) {
+        strip("\r\n")
+    } else if string::ends_with("\n", content) {
+        strip("\n")
+    } else { content.to_string() }
+}
+
+// After the editor: empty result keeps the prompt; otherwise text is the
+// normalized content, pasted chips are gone (expanded before editing),
+// mentions realign to their text, cursor at end.
+pub fn apply_editor_result(state: &State, result: Option<String>) -> State {
+    let content = match result {
+        None => return state.clone(),
+        Some(content) => content,
+    };
+    if content == "" { return state.clone(); }
+    let text = normalize_editor_content(&content);
+    // realign_mentions: files/agents/skills together, longer
+    // texts claim occurrences first (UTF-16 length, locale
+    // tie-break), each group paired to the nearest available
+    // occurrences; a part whose text is gone drops, an
+    // empty-text part stays. Attachment chips realign by
+    // their label like file mentions. The old ranges first
+    // shift by the pasted expansion the editor text carries
+    // (prompt/mention.ts expandPromptInputPastedText: a chip
+    // ending at or before the mention moves it by the
+    // expanded length minus the label span), so the nearest
+    // pairing measures from where the mention sat in the
+    // text the user edited, not the folded composer text.
+    let shift = |start: i64| {
+        start + state.pasted.iter().fold(0, |acc, p| {
+            if p.stop <= start {
+                acc + string::length(&p.text) - (p.stop - p.start)
+            } else { acc }
+        })
+    };
+    let mut items: Vec<(i64, i64, i64, String)> = state.mentions.iter()
+        .enumerate().map(|(i, m)| {
+            (i as i64, shift(m.start),
+                shift(m.start) + (m.stop - m.start), m.text.clone())
+        }).collect();
+    items.extend(state.files.iter().enumerate().map(|(i, f)| {
+        ((state.mentions.len() + i) as i64, shift(f.start),
+            shift(f.start) + (f.stop - f.start), f.label.clone())
+    }));
+    let mut aligned: Vec<Option<(i64, i64)>> =
+        vec![None; items.len()];
+    let mut groups: Vec<(String, Vec<(i64, i64, i64, String)>)> = vec![];
+    for item in items {
+        if item.3 == "" {
+            aligned[item.0 as usize] = Some((item.1, item.2));
+        } else if let Some((_, list)) = groups.iter_mut()
+                .find(|(key, _)| key == &item.3) {
+            list.push(item);
+        } else {
+            groups.push((item.3.clone(), vec![item]));
+        }
+    }
+    groups.sort_by(|(a, _), (b, _)| {
+        let by_len = utf16_length(b).cmp(&utf16_length(a));
+        if by_len != std::cmp::Ordering::Equal {
+            by_len
+        } else {
+            crate::fuzzy::locale_compare(a.clone(), b.clone()).cmp(&0)
+        }
+    });
+    let mut protected: Vec<(i64, i64)> = vec![];
+    for (label, group) in groups {
+        let mut occurrences: Vec<i64> = vec![];
+        let mut from = 0i64;
+        while from + string::length(&label) <= string::length(&text) {
+            if string::sub(&text, from, string::length(&label)) == label {
+                occurrences.push(from);
+                from += string::length(&label);
+            } else { from += 1; }
+        }
+        let available: Vec<i64> = occurrences.iter().copied()
+            .filter(|start| {
+                !protected.iter().any(|(a, b)| {
+                    *start < *b && *start + string::length(&label) > *a
+                })
+            }).collect();
+        // assign: most pairs, then least total distance from
+        // the old starts; matched, skip item, skip candidate
+        // in that order on ties
+        let mut group = group;
+        group.sort_by(|a, b| {
+            let by_start = a.1.cmp(&b.1);
+            if by_start != std::cmp::Ordering::Equal {
+                by_start
+            } else { a.0.cmp(&b.0) }
+        });
+        let ni = group.len();
+        let nc = available.len();
+        let mut best = vec![(0i64, 0i64); (ni + 1) * (nc + 1)];
+        let at = |best: &Vec<(i64, i64)>, i: usize, j: usize| {
+            best[i * (nc + 1) + j]
+        };
+        for i in (0..ni).rev() {
+            for j in (0..nc).rev() {
+                let (pairs, dist) = at(&best, i + 1, j + 1);
+                let matched = (pairs + 1,
+                    dist + (available[j] - group[i].1).abs());
+                let mut value = matched;
+                for next in [at(&best, i + 1, j), at(&best, i, j + 1)] {
+                    if next.0 > value.0
+                            || (next.0 == value.0 && next.1 < value.1) {
+                        value = next;
+                    }
+                }
+                best[i * (nc + 1) + j] = value;
+            }
+        }
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < ni && j < nc {
+            let (pairs, dist) = at(&best, i + 1, j + 1);
+            let matched = (pairs + 1,
+                dist + (available[j] - group[i].1).abs());
+            if at(&best, i, j) == matched {
+                aligned[group[i].0 as usize] =
+                    Some((available[j],
+                        available[j] + string::length(&label)));
+                i += 1;
+                j += 1;
+            } else if at(&best, i, j) == at(&best, i + 1, j) {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        protected.extend(occurrences.iter()
+            .map(|start| (*start, *start + string::length(&label))));
+    }
+    let mentions: Vec<Mention> = state.mentions.iter().enumerate()
+        .filter_map(|(i, m)| {
+            aligned[i].map(|(start, stop)| {
+                let mut next = m.clone();
+                next.start = start;
+                next.stop = stop;
+                next
+            })
+        }).collect();
+    let files: Vec<FileChip> = state.files.iter().enumerate()
+        .filter_map(|(i, f)| {
+            aligned[state.mentions.len() + i].map(|(start, stop)| {
+                let mut next = f.clone();
+                next.start = start;
+                next.stop = stop;
+                next
+            })
+        }).collect();
+    let mut next = state.clone();
+    next.cursor = string::length(&text);
+    next.text = text;
+    next.anchor = None;
+    next.pasted = vec![];
+    next.mentions = mentions;
+    next.files = files;
+    next.autocomplete = None;
+    // prompt.editor applies the result with input.setText:
+    // undo/redo do not survive it
+    next.undo = vec![];
+    next.redo = vec![];
+    next
 }

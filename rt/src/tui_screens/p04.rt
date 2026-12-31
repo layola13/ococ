@@ -1,62 +1,61 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 04 of tui_screens
+use super::*;
 use super::{p01::*, p02::*, p03::*, p05::*, p06::*, p07::*};
 
-pub fn media_percent_decode_opt<T0>(text: T0) {
-  let hex c =
-    if c >= '0' && c <= '9' { Some(crate::char::code(c) - crate::char::code('0'))
-    } else { if c >= 'a' && c <= 'f' { Some(crate::char::code(c) - crate::char::code('a') + 10)
-    } else { if c >= 'A' && c <= 'F' { Some(crate::char::code(c) - crate::char::code('A') + 10)
+pub fn media_percent_decode_opt(text: String) -> Option<RtTodo> {
+  let hex = |c| 
+    if c >= b'0' && c <= b'9' { Some(rt_char_code(c) - rt_char_code(b'0'))
+    } else { if c >= b'a' && c <= b'f' { Some(rt_char_code(c) - rt_char_code(b'a') + 10)
+    } else { if c >= b'A' && c <= b'F' { Some(rt_char_code(c) - rt_char_code(b'A') + 10)
     } else { None
   ;
-  let buffer = crate::buffer::create((crate::string::length(text))) ;
-  let /*RT-TODO rec*/ go i =
-    if i >= crate::string::length(text) { Some(crate::buffer::contents(buffer))
-    } else { if text.[i] = '%' {
-      if i + 2 < crate::string::length(text) {
-        match (hex text.[i + 1], hex text.[i + 2]) {
+  let mut buffer = rt_buffer_create((rt_string_length(text))) ;
+  let go = |i| 
+    if i >= rt_string_length(text) { Some(rt_buffer_contents(&buffer))
+    } else { if text(vec![i]) == b'%' {
+      if i + 2 < rt_string_length(text) {
+        match (hex(text(vec![i + 1])), hex(text(vec![i + 2]))) {
         (Some(hi), Some(lo)) =>
-            crate::buffer::add_char(buffer, (crate::char::chr(((hi * 16) + lo))));
-            go (i + 3),
+            rt_buffer_add_char(&mut buffer), (rt_char_chr(((hi * 16) + lo)));
+            go((i + 3)),
         _ => None,
         }
       } else { None
     } else { {
-      crate::buffer::add_char(buffer, text).[i];
-      go (i + 1)
+      rt_buffer_add_char(&mut buffer), text[i];
+      go((i + 1))
     }
   ;
-  match go 0 {
+  match go(0) {
   None => None,
-  Some(bytes) =>
-      // decodeURIComponent also rejects invalid UTF-8
-      let n = crate::string::length(bytes) ;
-      let /*RT-TODO rec*/ valid i =
-        if i >= n { true
-        } else {
-          let c = crate::char::code(bytes).[i] ;
-          let len, min =
+  Some(bytes) => { let n = rt_string_length(bytes) ;
+      let valid = |i| 
+        if i >= n( { true
+        }) else {
+          let c = rt_char_code(bytes)[i] ;
+          let (len, min) =
             if c < 0x80 { (1, 0)
             } else { if c >= 0xC2 && c <= 0xDF { (2, 0x80)
             } else { if c >= 0xE0 && c <= 0xEF { (3, 0x800)
             } else { if c >= 0xF0 && c <= 0xF4 { (4, 0x10000)
             } else { (0, 0)
           ;
-          if len == 0 || i + len > n { false
-          } else {
-            let /*RT-TODO rec*/ cont j acc =
-              if j == len { acc
-              } else {
-                let cc = crate::char::code(bytes).[i + j] ;
+          if len == 0 || i + len > n( { false
+          }) else {
+            let cont = |j, acc| 
+              if j == len( { acc
+              }) else {
+                let cc = rt_char_code(bytes)[i + j] ;
                 if cc < 0x80 || cc > 0xBF { -1
-                } else { cont (j + 1) ((acc << 6) | (cc & 0x3F))
+                } else { cont((j + 1), ((acc << 6) | (cc & 0, x3F)))
             ;
-            let cp = cont 1 (c & (0x7F >> len)) ;
+            let cp = cont(1, (c & (, 0, x7F) >> len)) ;
             cp >= min && cp <= 0x10FFFF
             && !(cp >= 0xD800 && cp <= 0xDFFF)
-            && valid (i + len)
+            && valid((i + len))
       ;
-      if valid 0 { Some bytes } else { None
+      if valid(0) { Some(bytes) } else { None
 
 // WHATWG URL path normalization for an absolute pathname, as
 // URL.parse and the pathname setter both run it: "." segments
@@ -69,53 +68,52 @@ pub fn media_percent_decode_opt<T0>(text: T0) {
 }}
 
 
-}}}}}}}}}}}}}}}
-pub fn media_url_normalize_path<T0>(pathname: T0) {
-  let is_dot segment =
-    let lower = crate::string::lowercase_ascii(segment) ;
-    lower:  "." || lower = "{}"
+}}}}}}} }}}}}}}}}
+pub fn media_url_normalize_path(pathname: String) -> String {
+  let is_dot = |segment| 
+    let lower = rt_string_lowercase_ascii(segment) ;
+    lower:  "." || lower == "{}"
   ;
-  let is_dotdot segment =
-    let lower = crate::string::lowercase_ascii(segment) ;
-    lower:  ".." || lower = ".{}" || lower = "{}."
-    || lower = "{}{}"
+  let is_dotdot = |segment| 
+    let lower = rt_string_lowercase_ascii(segment) ;
+    lower:  ".." || lower == ".{}" || lower == "{}."
+    || lower == "{}{}"
   ;
-  let is_drive segment =
-    crate::string::length(segment) = 2
-    && ((segment.[0] >= 'a' && segment.[0] <= 'z')
-       || (segment.[0] >= 'A' && segment.[0] <= 'Z'))
-    && (segment.[1] = ':' || segment.[1] = '|')
+  let is_drive = |segment| 
+    rt_string_length(segment) == 2
+    && ((segment[0] >= b'a' && segment[0] <= b'z')
+       || (segment[0] >= b'A' && segment[0] <= b'Z'))
+    && (segment[1] == b':' || segment[1] == b'|')
   ;
   let segments =
-    match crate::string::split_on_char('/', pathname) {
-    "" /*RT-TODO cons*/ :: rest => rest,
+    match rt_string_split_on_char(b'/', pathname) {
+    [_ , rest @ ..] => rest,
     }
-    segments: > segments
+    segments => segments
   ;
-  let count = crate::list::length(segments) ;
+  let count = rt_list_length(&segments) ;
   let stack =
-    crate::list::fold_left
-      (|(index, stack, segment)|
-        let last = index = count - 1 ;
+    rt_list_fold_left
+      (|(index_, stack, segment)|
+        let last = index_ == count - 1 ;
         let stack =
-          if is_dotdot segment {
+          if is_dotdot(segment) {
             let stack =
               match stack {
-              [ drive ] if is_drive drive => stack,
+              [ drive ] if is_drive(drive) => stack,
               [_, rest @ ..] => rest,
-              Vec::new() => Vec::new(),
+              [] => Vec::new(),
               }
             ;
-            if last { "" /*RT-TODO cons*/ :: stack } else { stack
-          } else { if is_dot segment {
-            if last { "" /*RT-TODO cons*/ :: stack } else { stack
-          } else { segment /*RT-TODO cons*/ :: stack
+            if last { rt_cons("".to_string(), stack) } else { stack
+          } else { if is_dot(segment) {
+            if snd(last( { rt_cons("".to_string(), stack) }) else { stack
+          } else { rt_cons(segment, stack)
         ;
-        (index + 1, stack))
-      (0, Vec::new()) segments
-    |> snd
+        (index_ + 1, stack))
+      (0, Vec::new()) segments)
   ;
-  "/"  /*RT-TODO concat*/ +  crate::string::concat("/", (crate::list::rev(stack)))
+  "/".to_string() +  rt_string_concat("/".to_string(), (rt_list_rev(stack)))
 
 // A leading Windows drive segment, spelled "C:" or "C|", is
 // normalized to "C:" and a bare one gains its slash
@@ -125,18 +123,17 @@ pub fn media_url_normalize_path<T0>(pathname: T0) {
 
 
 }}}}
-pub fn media_url_drive_path<T0>(pathname: T0) {
-  let len = crate::string::length(pathname) ;
+pub fn media_url_drive_path(pathname: String) -> String {
+  let len = rt_string_length(pathname) ;
   if
-    len >= 3 && pathname.[0] = '/'
-    && ((pathname.[1] >= 'a' && pathname.[1] <= 'z')
-       || (pathname.[1] >= 'A' && pathname.[1] <= 'Z'))
-    && (pathname.[2] = ':' || pathname.[2] = '|')
-    && (len = 3 || pathname.[3] = '/')
+    len >= 3 && pathname(vec![0]) == b'/'
+    && ((pathname(vec![1]) >= b'a' && pathname(vec![1]) <= b'z')
+       || (pathname(vec![1]) >= b'A' && pathname(vec![1]) <= b'Z'))
+    && (pathname(vec![2]) == b':' || pathname(vec![2]) == b'|')
+    && (len == 3 || pathname(vec![3]) == b'/')
   {
-    crate::string::sub(pathname, 0, 2)  /*RT-TODO concat*/ +  ":"
-     /*RT-TODO concat*/ +  crate::string::sub(pathname, 3, (len - 3))
-     /*RT-TODO concat*/ +  if len = 3 { "/" } else { ""
+    rt_string_sub(pathname, 0, 2)  +  ":".to_string() +  rt_string_sub(pathname, 3, (len - 3))
+     +  if len == 3 { "/".to_string() } else { "".to_string()
   } else { pathname
 
 // A file: URL as URL.parse reads it: (host, pathname), the
@@ -147,49 +144,46 @@ pub fn media_url_drive_path<T0>(pathname: T0) {
 
 
 }}
-pub fn media_file_url_parts<T0>(url: T0) {
-  let lower = crate::string::lowercase_ascii(url) ;
-  if !(crate::string::length(lower) >= 5 && crate::string::sub(lower, 0, 5) = "file:") {
+pub fn media_file_url_parts(url: String) -> String {
+  let lower = rt_string_lowercase_ascii(url) ;
+  if !(rt_string_length(lower) >= 5 && rt_string_sub(lower, 0, 5) == "file:") {
     None
   } else {
-    let rest = crate::string::sub(url, 5, (crate::string::length(url) - 5)) ;
+    let rest = rt_string_sub(url, 5, (rt_string_length(url) - 5)) ;
     let rest =
-      let cut =
-        [ crate::string::index_opt(rest, '#'), crate::string::index_opt(rest, '?') ]
-        |> crate::list::filter_map(crate)::fun::id
-        |> crate::list::fold_left(min, (crate::string::length(rest)))
+      let cut =rt_list_fold_left(min, (rt_string_length(rest)), rt_list_filter_map(rt_fun_id, vec![ rt_string_index_opt(rest, b'#'), rt_string_index_opt(rest, b'?') ]))
       ;
-      crate::string::sub(rest, 0, cut)
+      rt_string_sub(rest, 0, cut)
     ;
-    let rest = crate::string::map((|c| if c = '\\' { '/' } else { c), rest) ;
-    let host, pathname =
-      if crate::string::length(rest) >= 2 && crate::string::sub(rest, 0, 2) = "//" {
-        let after = crate::string::sub(rest, 2, (crate::string::length(rest) - 2)) ;
-        let authority, path =
-          match crate::string::index_opt(after, '/') {
+    let rest = rt_string_map((|c| if c == b'\\' { b'/' } else { c), rest) ;
+    let (host, pathname) =
+      if rt_string_length(rest) >= 2 && rt_string_sub(rest, 0, 2) == "//" {
+        let after = rt_string_sub(rest, 2, (rt_string_length(rest) - 2)) ;
+        let (authority, path) =
+          match rt_string_index_opt(after, b'/') {
           Some(i) =>
-              ( crate::string::sub(after, 0, i),
-                crate::string::sub(after, i, (crate::string::length(after) - i)) ),
+              ( rt_string_sub(after, 0, i),
+                rt_string_sub(after, i, (rt_string_length(after) - i)) ),
           None => (after, "/"),
           }
         ;
-        let host = crate::string::lowercase_ascii(authority) ;
-        ((if host = "localhost" { "" } else { host), path)
-      } else { ("", if rest = "" { "/" } else { rest)
+        let host = rt_string_lowercase_ascii(authority) ;
+        ((if host == "localhost" { "".to_string() } else { host), path)
+      } else { ("".to_string(), if rest == "" { "/".to_string() } else { rest)
     ;
     if
-      crate::string::contains(host, '@')
-      || (crate::string::contains(host, ':')
-         && !(crate::string::length(host) >= 2 && host.[0] = '['
-              && host.[crate::string::length(host) - 1] = ']'))
+      rt_string_contains(host, b'@')
+      || (rt_string_contains(host, b':')
+         && !(rt_string_length(host) >= 2 && host(vec![0]) == b'['
+              && host(vec![rt_string_length(host) - 1]) == b']'))
     { None
     } else {
       let pathname =
-        if pathname != "" && pathname.[0] = '/' { pathname
-        } else { "/"  /*RT-TODO concat*/ +  pathname
+        if pathname != "" && pathname(vec![0]) == b'/' { pathname
+        } else { "/".to_string() +  pathname
       ;
       let pathname =
-        media_url_drive_path (media_url_normalize_path pathname)
+        media_url_drive_path((media_url_normalize_path( pathname)))
       ;
       Some((host, pathname))
 
@@ -210,61 +204,61 @@ pub fn media_file_url_parts<T0>(url: T0) {
 
 
 }}}}}}}
-pub fn media_file_url<T0>(file: T0) {
-  let windows = media_path_flavor file = crate::codemode_path::win32 ;
-  let buffer = crate::buffer::create((crate::string::length(file) + 8)) ;
-  crate::string::iter
+pub fn media_file_url(file: String) -> String {
+  let windows = media_path_flavor(file) == crate::codemode_path::win32 ;
+  let mut buffer = rt_buffer_create((rt_string_length(file) + 8)) ;
+  rt_string_iter
     (|c|
-      let code = crate::char::code(c) ;
-      if c = '%' { crate::buffer::add_string(buffer, "%25")
-      } else { if c = '\\' {
-        crate::buffer::add_string(buffer, (if windows { "/" } else { "%5C"))
+      let code = rt_char_code(c) ;
+      if c == b'%' { rt_buffer_add_string(&mut buffer), "%25"
+      } else { if c == b'\\' {
+        rt_buffer_add_string(&mut buffer), (if windows { "/".to_string() } else { "%5C")
       } else { if
         code <= 0x20 || code >= 0x7F
-        || crate::list::mem(c, [ '"', '#', '<', '>', '?', '^', '`', '{', '}' ])
-      { crate::buffer::add_string(buffer, (crate::printf::sprintf("%{}", code)))
-      } else { crate::buffer::add_char(buffer, c))
+        || rt_list_mem(c, vec![ b'"', b'#', b'<', b'>', b'?', b'^', b'`', b'{', b'}' ])
+      { rt_buffer_add_string(&mut buffer), (format!("%{{}}".to_string(), code))
+      } else { rt_buffer_add_char(&mut buffer), c)
     file;
-  let assigned = crate::buffer::contents(buffer) ;
-  let starts_with prefix =
-    crate::string::length(assigned) >= crate::string::length(prefix)
-    && crate::string::sub(assigned, 0, (crate::string::length(prefix))) = prefix
+  let assigned = rt_buffer_contents(&buffer) ;
+  let starts_with = |prefix| 
+    rt_string_length(assigned) >= rt_string_length(prefix)
+    && rt_string_sub(assigned, 0, (rt_string_length(prefix))) == prefix
   ;
-  if starts_with "//" {
+  if starts_with("//") {
     let after =
-      crate::string::sub(assigned, 2, (crate::string::length(assigned) - 2))
+      rt_string_sub(assigned, 2, (rt_string_length(assigned) - 2))
     ;
-    let authority, path =
-      match crate::string::index_opt(after, '/') {
+    let (authority, path) =
+      match rt_string_index_opt(after, b'/') {
       Some(i) =>
-          ( crate::string::sub(after, 0, i),
-            crate::string::sub(after, i, (crate::string::length(after) - i)) ),
+          ( rt_string_sub(after, 0, i),
+            rt_string_sub(after, i, (rt_string_length(after) - i)) ),
       None => (after, "/"),
       }
     ;
     let bracketed =
-      crate::string::length(authority) >= 2
-      && authority.[0] = '['
-      && authority.[crate::string::length(authority) - 1] = ']'
+      rt_string_length(authority) >= 2
+      && authority[0] == b'['
+      && authority[rt_string_length(authority) - 1] == b']'
     ;
     if
-      crate::string::contains(authority, '%')
-      || crate::string::contains(authority, '@')
-      || crate::string::contains(authority, '|')
-      || (crate::string::contains(authority, ':') && !bracketed)
-      || ((crate::string::contains(authority, '[')
-          || crate::string::contains(authority, ']'))
+      rt_string_contains(authority, b'%')
+      || rt_string_contains(authority, b'@')
+      || rt_string_contains(authority, b'|')
+      || (rt_string_contains(authority, b':') && !bracketed)
+      || ((rt_string_contains(authority, b'[')
+          || rt_string_contains(authority, b']'))
          && !bracketed)
-    { "file:///"
+    { "file:///".to_string()
     } else {
-      let host = crate::string::lowercase_ascii(authority) ;
-      let host = if host = "localhost" { "" } else { host ;
-      "file://"  /*RT-TODO concat*/ +  host  /*RT-TODO concat*/ +  media_url_drive_path (media_url_normalize_path path)
+      let host = rt_string_lowercase_ascii(authority) ;
+      let host = if host == "localhost" { "".to_string() } else { host ;
+      "file://".to_string() +  host  +  media_url_drive_path((media_url_normalize_path( path)))
   } else {
     let path =
-      if starts_with "/" { assigned } else { "/"  /*RT-TODO concat*/ +  assigned
+      if starts_with("/") { assigned } else { "/".to_string() +  assigned
     ;
-    "file://"  /*RT-TODO concat*/ +  media_url_drive_path (media_url_normalize_path path)
+    "file://".to_string() +  media_url_drive_path((media_url_normalize_path( path)))
 
 // model.ts mediaPath: local path, else the file: URL's path
 // (uri first, then source); a Windows drive or UNC host keeps
@@ -274,38 +268,34 @@ pub fn media_file_url<T0>(file: T0) {
 
 }}}
 }}}}} // RT-TODO: brace balance, missing close(s) before next item
-pub fn media_path<T0>(item: T0) {
+pub fn media_path(item: MediaItem) -> String {
   match item.path {
-  Some _ as path => path,
-  None =>
-      let lower = crate::string::lowercase_ascii(item.uri) ;
+  path @ Some(_) => path,
+  None => { let lower = rt_string_lowercase_ascii(item.uri) ;
       let url =
-        if crate::string::length(lower) >= 5 && crate::string::sub(lower, 0, 5) = "file:" {
+        if rt_string_length(lower) >= 5 && rt_string_sub(lower, 0, 5) == "file:" {
           Some(item.uri)
         } else { item.source
       ;
-      (match crate::option::bind(url, media_file_url_parts) {
+      (match rt_option_bind(url, media_file_url_parts) {
        None => None,
-       Some((host, pathname)) =>
-           let pathname =
-             crate::option::value((media_percent_decode_opt pathname))
-               , pathname
-           ;
+       Some((host, pathname)) => { let pathname =
+             rt_option_value((media_percent_decode_opt(pathname)), pathname);
            let backslashed =
-             crate::string::map((|c| if c = '/' { '\\' } else { c), pathname)
+             rt_string_map((|c| if c == b'/' { b'\\' } else { c), pathname)
            ;
-           if host != "" { Some("\\\\"  /*RT-TODO concat*/ +  host  /*RT-TODO concat*/ +  backslashed)
+           if host != "" { Some("\\\\".to_string() +  host  +  backslashed)
            } else { if
-             crate::string::length(pathname) >= 4
-             && pathname.[0] = '/'
-             && ((pathname.[1] >= 'a' && pathname.[1] <= 'z')
-                || (pathname.[1] >= 'A' && pathname.[1] <= 'Z'))
-             && pathname.[2] = ':' && pathname.[3] = '/'
+             rt_string_length(pathname) >= 4
+             && pathname(vec![0]) == b'/'
+             && ((pathname(vec![1]) >= b'a' && pathname(vec![1]) <= b'z')
+                || (pathname(vec![1]) >= b'A' && pathname(vec![1]) <= b'Z'))
+             && pathname(vec![2]) == b':' && pathname(vec![3]) == b'/'
            {
              Some
-               (crate::string::map
-                  (|c| if c = '/' { '\\' } else { c)
-                  (crate::string::sub(pathname, 1, (crate::string::length(pathname) - 1))))
+               (rt_string_map
+                  (|c| if c == b'/' { b'\\' } else { c)
+                  (rt_string_sub(pathname, 1, (rt_string_length(pathname) - 1))))
            } else { Some(pathname))
 
 // model.ts mediaFileKey: mediaPath spelled one way for every
@@ -314,19 +304,19 @@ pub fn media_path<T0>(item: T0) {
 }}
 
 
-}}}}}
-pub fn media_file_key<T0>(item: T0) {
-  crate::option::map
+ }}}} }}}
+pub fn media_file_key<T0: Clone + Drop>(item: T0) -> Vec<String> {
+  rt_option_map
     (|path|
       if
-        crate::string::length(path) >= 2
-        && path.[1] = ':'
-        && path.[0] >= 'a' && path.[0] <= 'z'
+        rt_string_length(path) >= 2
+        && path(vec![1]) == b':'
+        && path(vec![0]) >= b'a' && path(vec![0]) <= b'z'
       {
-        crate::string::make(1, (crate::char::uppercase_ascii(path).[0]))
-         /*RT-TODO concat*/ +  crate::string::sub(path, 1, (crate::string::length(path) - 1))
+        rt_string_make(1, (rt_char_uppercase_ascii(path)[0]))
+         +  rt_string_sub(path, 1, (rt_string_length(path) - 1))
       } else { path)
-    (media_path item)
+    (media_path(item))
 
 // model.ts mediaSource: a file: URL, or the source a copy was
 // read from, names the file whatever local path the item also
@@ -335,8 +325,8 @@ pub fn media_file_key<T0>(item: T0) {
 
 
 }
-pub fn media_source_key<T0>(item: T0) {
-  match media_file_key { path: None, ..item } {
+pub fn media_source_key<T0: Clone + Drop>(item: T0) -> Option<RtTodo> {
+  match media_file_key( MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem MediaItem { path: None, ..item }), {
   Some(key) => key,
   None => item.uri
 
@@ -346,22 +336,21 @@ pub fn media_source_key<T0>(item: T0) {
 }}
 
 
-pub fn media_location_path<T0, T1>(file: T0, directory: T1) {
-  let flavor = media_path_flavor directory ;
+pub fn media_location_path<T0: Clone + Drop>(file: T0, directory: String) -> String {
+  let flavor = media_path_flavor(directory) ;
   let relative =
-    crate::codemode_path::relative(flavor) , directory directory file
-  ;
+    crate::codemode_path::relative(flavor, directory(directory, file));
   let sep = crate::codemode_path::sep(flavor) ;
   if
-    relative:  "" || relative = ".."
-    || (crate::string::length(relative) > 3
-       && crate::string::sub(relative, 0, 3) = ".."  /*RT-TODO concat*/ +  sep)
+    relative:  "" || relative == ".."
+    || (rt_string_length(relative) > 3
+       && rt_string_sub(relative(0, 3)) == "..".to_string() +  sep)
     || crate::codemode_path::is_absolute(flavor, relative)
   { None
   } else {
     Some
-      (if sep = "/" { relative
-       } else { crate::string::map((|c| if c = '\\' { '/' } else { c), relative))
+      (if sep == "/" { relative
+       } else { rt_string_map((|c| if c == b'\\' { b'/' } else { c), relative))
 
 // model.ts mentionedVideos: the playable videos a reply's text
 // names, deduplicated first-mention-first, as server paths in
@@ -373,16 +362,16 @@ pub fn media_location_path<T0, T1>(file: T0, directory: T1) {
 
 
 }}}
-pub fn media_mentioned_videos<T0, T1, T2>(directory: T0, home: T1, text: T2) {
-  let flavor = media_path_flavor directory ;
+pub fn media_mentioned_videos(directory: String, home: String, text: String) -> Option<RtTodo> {
+  let flavor = media_path_flavor(directory) ;
   // UTF-8 codepoints with byte offsets; invalid bytes stand
 // alone, as a lone surrogate would
-  let decode_utf8 text =
-    let n = crate::string::length(text) ;
-    let /*RT-TODO rec*/ go i acc =
-      if i >= n { crate::array::of_list((crate::list::rev(acc)))
-      } else {
-        let c = crate::char::code(text).[i] ;
+  let decode_utf8 = |text| 
+    let n = rt_string_length(text) ;
+    let go = |i, acc| 
+      if i >= n( { rt_array_of_list((rt_list_rev(acc)))
+      }) else {
+        let c = rt_char_code(text)[i] ;
         let len =
           if c < 0x80 { 1
           } else { if c >= 0xC2 && c <= 0xDF { 2
@@ -390,28 +379,27 @@ pub fn media_mentioned_videos<T0, T1, T2>(directory: T0, home: T1, text: T2) {
           } else { if c >= 0xF0 && c <= 0xF4 { 4
           } else { 1
         ;
-        if len == 1 || i + len > n { go (i + 1) ((c, i, 1) /*RT-TODO cons*/ :: acc)
-        } else {
-          let /*RT-TODO rec*/ cont j acc_cp =
-            if j == len { acc_cp
-            } else {
-              let cc = crate::char::code(text).[i + j] ;
+        if len == 1 || i + len > n( { go((i + 1), ((c, i, 1) /*RT-TODO cons*/ :: acc))
+        }) else {
+          let cont = |j, acc_cp| 
+            if j == len( { acc_cp
+            }) else {
+              let cc = rt_char_code(text)[i + j] ;
               if cc < 0x80 || cc > 0xBF { -1
-              } else { cont (j + 1) ((acc_cp << 6) | (cc & 0x3F))
+              } else { cont((j + 1), ((acc_cp << 6) | (cc & 0, x3F)))
           ;
-          let cp = cont 1 (c & (0x7F >> len)) ;
-          if cp < 0 { go (i + 1) ((c, i, 1) /*RT-TODO cons*/ :: acc)
-          } else { go (i + len) ((cp, i, len) /*RT-TODO cons*/ :: acc)
+          let cp = cont(1, (c & (, 0, x7F) >> len)) ;
+          if cp < 0 { go((i + 1), ((c, i, 1) /*RT-TODO cons*/ :: acc))
+          } else { go((i + len), ((cp, i, len) /*RT-TODO cons*/ :: acc))
     ;
-    go 0 Vec::new()
+    go(0, Vec::new())
   ;
-  let is_space cp =
-    crate::list::mem(cp)
-      [
+  let is_space = |cp| 
+    rt_list_mem(cp, vec![
         0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, 0x2000, 0x2001,
         0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009,
         0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF,
-      ]
+      ])
   ;
   // \p{L} / \p{N}: the span guards are
 // (?<![\p{L}\p{N}_]) / (?![\p{L}\p{N}_]), so a symbol, emoji,
@@ -420,72 +408,71 @@ pub fn media_mentioned_videos<T0, T1, T2>(directory: T0, home: T1, text: T2) {
 // U+00AA up" approximation counted those as letters and a
 // spaced quoted file after one was never collected
   let is_letter_digit = crate::unicode_norm::is_letter_or_number ;
-  let trim text =
-    let points = decode_utf8 text ;
-    let count = crate::array::length(points) ;
-    let first = 0 and last = (count - 1) ;
-    while first < count && is_space (let cp, _, _ = points.(first) in cp) { /*RT-TODO do*/
+  let trim = |text| 
+    let points = decode_utf8(text) ;
+    let count = rt_array_length(&points) ;
+    let first = 0; let last = (count - 1) ;
+    while first < count && is_space((let (cp, _, _) = points(vec![(first) as usize]) in cp)) { /*RT-TODO do*/
       first += 1
     };
-    while last >= first && is_space (let cp, _, _ = points.(last) in cp) { /*RT-TODO do*/
-      last -= 1
+    while last >= first && is_space((let (cp, _, _) = points(vec![(last) as usize]) in cp)) { /*RT-TODO do*/
+      last -=, 1
     };
-    if first > last { ""
-    } else {
-      let _, start, _ = points.(first) ;
-      let _, stop, len = points.(last) ;
-      crate::string::sub(text, start, (stop + len - start))
+    if first > last( { "".to_string()
+    }) else {
+      let (_, start, _) = points(vec![(first) as usize]) ;
+      let (_, stop, len) = points(vec![(last) as usize]) ;
+      rt_string_sub(text, start, (stop + len - start))
   ;
   // word(): sentence punctuation and emphasis stars drop, and a
 // key=value flag names its value; a lone * stays a glob
-  let word text =
-    let points = decode_utf8 text ;
-    let count = crate::array::length(points) ;
-    let cp_at = |i| let cp, _, _ = points.(i); cp ;
-    let byte_start = |i| let _, start, _ = points.(i); start ;
-    let byte_end = |i| let _, start, len = points.(i); start + len ;
-    let slice first last =
-      if first > last { ""
-      } else { crate::string::sub(text, (byte_start first), (byte_end last - byte_start first))
+  let word = |text| 
+    let points = decode_utf8(text) ;
+    let count = rt_array_length(&points) ;
+    let cp_at = |i| let (cp, _, _) = points(vec![(i) as usize]); cp ;
+    let byte_start = |i| let (_, start, _) = points(vec![(i) as usize]); start ;
+    let byte_end = |i| let (_, start, len) = points(vec![(i) as usize]); start + len ;
+    let slice = |first, last| 
+      if first > last( { "".to_string()
+      }) else { rt_string_sub(text, (byte_start(first)), (byte_end(last) - byte_start(first)))
     ;
-    let punct cp =
-      crate::list::mem(cp)
-        [
+    let punct = |cp| 
+      rt_list_mem(cp, vec![
           0x2E, 0x2C, 0x3B, 0x3A, 0x21, 0x3F, 0x3002, 0x3001, 0xFF0C,
           0xFF0E, 0xFF1B, 0xFF1A, 0xFF01, 0xFF1F, 0x2026,
-        ]
+        ])
     ;
     let last = (count - 1) ;
-    while last >= 0 && punct (cp_at last) { /*RT-TODO do*/
-      last -= 1
+    while last >= 0 && punct((cp_at( last))) { /*RT-TODO do*/
+      last -=, 1
     };
-    while last >= 0 && cp_at last = 0x2A { /*RT-TODO do*/
-      last -= 1
+    while last >= 0 && cp_at(last) == 0x2A { /*RT-TODO do*/
+      last -=, 1
     };
     let first = 0 ;
-    if last >= 0 && cp_at 0 == 0x2A { {
+    if last >= 0 && cp_at(0) == 0x2A { {
       let stars = 0 ;
-      while stars <= last && cp_at stars = 0x2A { /*RT-TODO do*/
+      while stars <= last && cp_at(stars) == 0x2A { /*RT-TODO do*/
         stars += 1
       };
       if
         stars <= last
-        && !(crate::list::mem((cp_at stars), [ 0x2A, 0x2F, 0x2E, 0x5C ]))
+        && !(rt_list_mem((cp_at(stars)), vec![ 0x2A, 0x2F, 0x2E, 0x5C ]))
       { first = stars
     };
-    let bare = slice first last ;
+    let bare = slice(first, last) ;
     // ^[\w-]+=
-    match crate::string::index_opt(bare, '=') {
+    match rt_string_index_opt(bare, b'=') {
     | Some(i)
-      if /*RT-TODO guard*/ i > 0
-           && crate::string::for_all
+      if i > 0
+           && rt_string_for_all
                 (|c|
-                  (c >= 'a' && c <= 'z')
-                  || (c >= 'A' && c <= 'Z')
-                  || (c >= '0' && c <= '9')
-                  || c = '_' || c = '-')
-                (crate::string::sub(bare, 0, i)) ->
-        crate::string::sub(bare, (i + 1), (crate::string::length(bare) - i - 1))
+                  (c >= b'a' && c <= b'z')
+                  || (c >= b'A' && c <= b'Z')
+                  || (c >= b'0' && c <= b'9')
+                  || c == b'_' || c == b'-')
+                (rt_string_sub(bare, 0, i)) =>
+        rt_string_sub(bare, (i + 1), (rt_string_length(bare) - i - 1))
     _ => bare,
     }
   ;
@@ -493,148 +480,143 @@ pub fn media_mentioned_videos<T0, T1, T2>(directory: T0, home: T1, text: T2) {
 // and groups 1-6 (spans, link targets, word). With
 // [word_only], only the WORD alternative, as a span's words
 // are read.
-  let match_at word_only line points i =
-    let count = crate::array::length(points) ;
-    let cp_at = |j| if j < count { let cp, _, _ = points.(j); cp } else { -1 ;
-    let slice first last =
-      if first > last { ""
-      } else {
-        let _, start, _ = points.(first) ;
-        let _, stop, len = points.(last) ;
-        crate::string::sub(line, start, (stop + len - start))
+  let match_at = |word_only, line, points, i| 
+    let count = rt_array_length(&points) ;
+    let cp_at = |j| if j < count( { let (cp, _, _) = points[(j) as usize]; cp }) else { -1 ;
+    let slice = |first, last| 
+      if first > last( { "".to_string()
+      }) else {
+        let (_, start, _) = points(vec![(first) as usize]) ;
+        let (_, stop, len) = points(vec![(last) as usize]) ;
+        rt_string_sub(line, start, (stop + len - start))
     ;
-    let groups = crate::array::make(7, None) ;
-    let word_match () =
-      let word_char cp =
-        !(is_space cp
-          || crate::list::mem(cp, [ 0x60, 0x22, 0x27, 0x28, 0x29, 0x5B, 0x5D, 0x3C, 0x3E ]))
+    let groups = rt_array_make(7, None) ;
+    let mut word_match = ||
+      let word_char = |cp| 
+        !(is_space(cp)
+          || rt_list_mem(cp, vec![ 0x60, 0x22, 0x27, 0x28, 0x29, 0x5B, 0x5D, 0x3C, 0x3E ]))
       ;
-      let units_from start =
-        let /*RT-TODO rec*/ go j units =
-          if j < count && word_char (cp_at j) { go (j + 1) (units + 1)
-          } else { if j < count && cp_at j = 0x28 {
-            let /*RT-TODO rec*/ inner k =
-              if k < count && word_char (cp_at k) { inner (k + 1) } else { k
+      let units_from = |start| 
+        let go = |j, units| 
+          if j < count && word_char((cp_at( j))) { go((j + 1), (units + 1))
+          } else { if j < count && cp_at(j) == 0x28 {
+            let inner = |k| 
+              if k < count && word_char((cp_at( k))) { inner((k + 1)) } else { k
             ;
-            let k = inner (j + 1) ;
-            if k < count && cp_at k == 0x29 { go (k + 1) (units + 1)
+            let k = inner((j + 1)) ;
+            if k < count && cp_at(k) == 0x29 { go((k + 1), (units + 1))
             } else { (j, units)
           } else { (j, units)
         ;
-        go start 0
+        go(start, 0)
       ;
       // \(? units \)?, the opening paren tried first
-      let attempt start =
-        let stop, units = units_from start ;
+      let attempt = |start| 
+        let (stop, units) = units_from(start) ;
         if units == 0 { None
         } else {
           Some
-            (if stop < count && cp_at stop = 0x29 { stop + 1 } else { stop)
+            (if stop < count && cp_at(stop) == 0x29 { stop + 1 } else { stop)
       ;
       let result =
-        if i < count && cp_at i == 0x28 {
-          match attempt (i + 1) {
-          Some _ as found => found,
-          None => attempt i,
+        if i < count && cp_at(i) == 0x28 {
+          match attempt((i + 1)) {
+          found @ Some(_) => found,
+          None => attempt(i),
           }
-        } else { attempt i
+        } else { attempt(i)
       ;
       match result {
       None => None,
-      Some(stop) =>
-          // group 6 is the units alone, without outer parens
-          let start =
-            if i < count && cp_at i = 0x28 && snd (units_from (i + 1)) > 0
+      Some(stop) => { let start =
+            if i < count && cp_at(i) == 0x28 && snd((units_from (i + 1))) > 0
             { i + 1
             } else { i
           ;
-          let units_end, _ = units_from start ;
-          groups.(6) = Some(slice start (units_end - 1));
+          let (units_end, _) = units_from(start) ;
+          groups[(6) as usize] == Some(slice(start, (units_end - 1)));
           Some((stop, groups)),
       }
     ;
-    if word_only { word_match ()
-    } else { if i < count && cp_at i = 0x60 {
+    if word_only { word_match(())
+    } else { if i < count && cp_at(i) == 0x60 {
       // `span`
-      let /*RT-TODO rec*/ find j =
+      let find = |j| 
         if j >= count { None
-        } else { if cp_at j = 0x60 {
+        } else { if cp_at(j) == 0x60 {
           if j > i + 1 { {
-            groups.(1) = Some(slice (i + 1) (j - 1));
+            groups[(1) as usize] == Some(slice((i + 1), (j - 1)));
             Some(j + 1, groups)
           }
           } else { None
-        } else { find (j + 1)
+        } else { find((j + 1))
       ;
-      match find (i + 1) { Some _ as found => found, None => word_match ( })
-    } else { if i < count && (cp_at i = 0x22 || cp_at i = 0x27) {
-      let quote = cp_at i ;
+      match find((i + 1)) { found @ Some(_) => found, None => word_match(( }))
+    } else { if i < count && (cp_at(i) == 0x22 || cp_at(i) == 0x27) {
+      let quote = cp_at(i) ;
       let before_ok =
-        i:  0 || !(is_letter_digit (cp_at (i - 1)) || cp_at (i - 1) = 0x5F)
+        i:  0 || !(is_letter_digit((cp_at (i - 1))) || cp_at((i - 1)) == 0x5F)
       ;
-      let /*RT-TODO rec*/ find j =
+      let find = |j| 
         if j >= count { None
-        } else { if cp_at j = quote {
+        } else { if cp_at(j) == quote {
           if
             j > i + 1 && before_ok
             && (j + 1 >= count
-               || !(is_letter_digit (cp_at (j + 1)) || cp_at (j + 1) = 0x5F))
+               || !(is_letter_digit((cp_at (j + 1))) || cp_at((j + 1)) == 0x5F))
           { {
-            groups.(if quote = 0x22 { 2 } else { 3) = Some(slice (i + 1) (j - 1));
+            groups[(if quote == 0x22 { 2 } else { 3) as usize] == Some(slice((i + 1), (j - 1)));
             Some(j + 1, groups)
           }
           } else { None
-        } else { find (j + 1)
+        } else { find((j + 1))
       ;
-      match find (i + 1) { Some _ as found => found, None => word_match ( })
-    } else { if i < count && cp_at i = 0x5B {
+      match find((i + 1)) { found @ Some(_) => found, None => word_match(( }))
+    } else { if i < count && cp_at(i) == 0x5B {
       // [label](target)
-      let /*RT-TODO rec*/ label j =
+      let label = |j| 
         if j >= count { None
-        } else { if cp_at j = 0x5D { Some(j)
-        } else { if cp_at j = 0x5B { None
-        } else { label (j + 1)
+        } else { if cp_at(j) == 0x5D { Some(j)
+        } else { if cp_at(j) == 0x5B { None
+        } else { label((j + 1))
       ;
       let link =
-        match label (i + 1) {
-        Some(close) if close + 1 < count && cp_at (close + 1) = 0x28 =>
-            let start = close + 2 ;
+        match label((i + 1)) {
+        Some(close) if close + 1 < count && cp_at((close + 1)) == 0x28 => { let start = close + 2 ;
             let angle =
-              if start < count && cp_at start == 0x3C {
-                let /*RT-TODO rec*/ find j =
+              if start < count && cp_at(start) == 0x3C {
+                let find = |j| 
                   if j >= count { None
-                  } else { if cp_at j = 0x3E {
-                    if j > start + 1 && j + 1 < count && cp_at (j + 1) = 0x29
-                    { Some(j + 2, slice (start + 1) (j - 1))
+                  } else { if cp_at(j) == 0x3E {
+                    if j > start + 1 && j + 1 < count && cp_at((j + 1)) == 0x29
+                    { Some(j + 2, slice((start + 1), (j - 1)))
                     } else { None
-                  } else { if cp_at j = 0x3C { None
-                  } else { find (j + 1)
+                  } else { if cp_at(j) == 0x3C { None
+                  } else { find((j + 1))
                 ;
-                find (start + 1)
+                find((start + 1))
               } else { None
             ;
             (match angle {
              Some((stop, target)) =>
-                 groups.(4) = Some(target);
+                 groups[(4) as usize] == Some(target);
                  Some((stop, groups)),
-             None =>
-                 // [^()]* ( \( [^()]* \) [^()]* )* then \)
-                 let /*RT-TODO rec*/ plain j =
-                   if j < count && cp_at j != 0x28 && cp_at j != 0x29 {
-                     plain (j + 1)
+             None => { let plain = |j| 
+                   if j < count && cp_at(j) != 0x28 && cp_at(j) != 0x29 {
+                     plain((j + 1))
                    } else { j
                  ;
-                 let /*RT-TODO rec*/ iterations j =
-                   if j < count && cp_at j == 0x28 {
-                     let inner = plain (j + 1) ;
-                     if inner < count && cp_at inner == 0x29 {
-                       iterations (plain (inner + 1))
+                 let iterations = |j| 
+                   if j < count && cp_at(j) == 0x28 {
+                     let inner = plain((j + 1)) ;
+                     if inner < count && cp_at(inner) == 0x29 {
+                       iterations((plain (inner + 1)))
                      } else { j
                    } else { j
                  ;
-                 let stop = iterations (plain start) ;
-                 if stop < count && cp_at stop == 0x29 { {
-                   groups.(5) = Some(slice start (stop - 1));
+                 let stop = iterations((plain( start))) ;
+                 if stop < count && cp_at(stop) == 0x29 { {
+                   groups[(5) as usize] == Some(slice(start, (stop - 1)));
                    Some(stop + 1, groups)
                  }
                  } else { None),
@@ -642,30 +624,29 @@ pub fn media_mentioned_videos<T0, T1, T2>(directory: T0, home: T1, text: T2) {
         _ => None,
         }
       ;
-      match link { Some _ as found => found, None => word_match ( })
-    } else { word_match ()
+      match link { found @ Some(_) => found, None => word_match(( }))
+    } else { word_match(())
   ;
-  let matches word_only line =
-    let points = decode_utf8 line ;
-    let count = crate::array::length(points) ;
-    let /*RT-TODO rec*/ go i acc =
-      if i >= count { crate::list::rev(acc)
+  let matches = |word_only, line| 
+    let points = decode_utf8(line) ;
+    let count = rt_array_length(&points) ;
+    let go = |i, acc| 
+      if i >= count { rt_list_rev(acc)
       } else {
-        match match_at word_only line points i {
-        Some((stop, groups)) => go (max stop (i + 1)) (groups /*RT-TODO cons*/ :: acc),
-        None => go (i + 1) acc,
+        match match_at(word_only, line, points, i) {
+        Some((stop, groups)) => go((max(stop, i + 1)), (rt_cons(groups, acc))),
+        None => go((i + 1), acc),
         }
     ;
-    go 0 Vec::new()
+    go(0, Vec::new())
   ;
-  let mentions line =
-    matches , false line
-    |> crate::list::concat_map((|groups|)
+  let mentions = |line| 
+    matches ,rt_list_concat_map|groups| {
            let target =
-             match groups.(4) {
-             Some _ as target => target,
+             match groups[(4) as usize] {
+             target @ Some(_) => target,
              None =>
-                 crate::option::map
+                 rt_option_map
                    (|target|
                      // a quoted title may follow the target:
 // the title strip's separator is the full JS
@@ -673,239 +654,223 @@ pub fn media_mentioned_videos<T0, T1, T2>(directory: T0, home: T1, text: T2) {
 // space before the title also separates it,
 // and the cut is before that codepoint,
 // not its last byte
-                     let n = crate::string::length(target) ;
-                     if n >= 2 && target.[n - 1] = '"' {
-                       match crate::string::rindex_from_opt(target, (n - 2), '"') {
+                     let n = rt_string_length(target) ;
+                     if n >= 2 && target[n - 1] == b'"' {
+                       match rt_string_rindex_from_opt(target, (n - 2), b'"') {
                        Some(open_quote) if open_quote > 0 => (
-                           let points = decode_utf8 target ;
+                           let points = decode_utf8(target) ;
                            let before =
-                             crate::array::fold_left
+                             rt_array_fold_left
                                (|(acc, cp, start, len)|
                                  if start + len == open_quote {
                                    Some((cp, start))
                                  } else { acc)
-                               None points
+                               None(points)
                            ;
                            match before {
-                           Some((cp, start)) if is_space cp =>
-                               crate::string::sub(target, 0, start),
+                           Some((cp, start)) if is_space(cp) =>
+                               rt_string_sub(target, 0, start),
                            _ => target),
                            },
                        _ => target,
                        }
                      } else { target)
-                   groups.(5),
+                   groups[(5) as usize],
              }
            ;
            match target {
-           Some(target) =>
-               let target = trim target ;
-               let lower = crate::string::lowercase_ascii(target) ;
-               [
+           Some(target) => { let target = trim(target) ;
+               let lower = rt_string_lowercase_ascii(target) ;
+               vec![
                  (if
-                    crate::string::length(lower) >= 5
-                    && crate::string::sub(lower, 0, 5) = "file:"
+                    rt_string_length(lower) >= 5
+                    && rt_string_sub(lower, 0, 5) == "file:"
                   { target
-                  } else { crate::option::value((media_percent_decode_opt target)) , target),
+                  } else { rt_option_value((media_percent_decode_opt(target)), target)),
                ],
-           None =>
-               let span =
+           None => { let span =
                  trim
-                   (crate::option::value
-                      (match groups.(1) {
-                       Some _ as span => span,
+                   (rt_option_value
+                      (match groups[(1) as usize] {
+                       span @ Some(_) => span,
                        None => (
-                           match groups.(2) {
-                           Some _ as span => span,
+                           match groups[(2) as usize] {
+                           span @ Some(_) => span,
                            None => (
-                               match groups.(3) {
-                               Some _ as span => span,
-                               None => groups.(6)))),
+                               match groups[(3) as usize] {
+                               span @ Some(_) => span,
+                               None => groups[(6) as usize]))),
                                },
 }}
                       , "")
                ;
-               let points = decode_utf8 span ;
+               let points = decode_utf8(span) ;
                if
-                 !(crate::array::exists
-                      (|(cp, _, _)| is_space cp)
+                 !(rt_array_exists
+                      (|(cp, _, _)| is_space(cp))
                       points)
-               { [ word span ]
+               { vec![ word(span) ]
                } else {
                  span
-                 /*RT-TODO cons*/ :: (matches , true span
-                     |> crate::list::filter_map((|groups|)
-                            crate::option::map(word, groups).(6)))),
+                 /*RT-TODO(cons)*/ :: (matches ,rt_list_filter_map|groups| {
+                            rt_option_map(word, groups).(6)}, true span), false line,
            }
   ;
-  let mention_path mention =
-    let lower = crate::string::lowercase_ascii(mention) ;
+  let mention_path = |mention| 
+    let lower = rt_string_lowercase_ascii(mention) ;
     let file =
-      if crate::string::contains(mention, '*') || crate::string::contains(mention, '?') { None
+      if rt_string_contains(mention, b'*') || rt_string_contains(mention, b'?') { None
       } else { if
-        crate::string::length(lower) >= 5 && crate::string::sub(lower, 0, 5) = "file:"
+        rt_string_length(lower) >= 5 && rt_string_sub(lower, 0, 5) == "file:"
       {
         // a fragment names no file; another host neither.  Only
 // a non-empty fragment rejects (url.hash): a trailing
 // bare "#" still names the file
         if
-          let n = crate::string::length(mention) ;
-          let /*RT-TODO rec*/ fragment i =
-            i < n - 1 && (mention.[i] = '#' || fragment (i + 1))
+          let n = rt_string_length(mention) ;
+          let fragment = |i| 
+            i < n - 1 && (mention[i] == b'#' || fragment((i + 1)))
           ;
-          fragment 0
+          fragment(0)
         { None
         } else {
-          match media_file_url_parts mention {
-          Some("", pathname) =>
-              crate::option::map
+          match media_file_url_parts(mention) {
+          Some("".to_string(), pathname) =>
+              rt_option_map
                 (|pathname|
                   // decode(pathname).replace(/^\/(?=[a-z]:\/)/i,
 // ""): only a drive path loses its leading
 // slash; "/C/..." stays rooted
                   if
-                    crate::string::length(pathname) >= 4
-                    && pathname.[0] = '/'
-                    && ((pathname.[1] >= 'a' && pathname.[1] <= 'z')
-                       || (pathname.[1] >= 'A' && pathname.[1] <= 'Z'))
-                    && pathname.[2] = ':' && pathname.[3] = '/'
+                    rt_string_length(pathname) >= 4
+                    && pathname[0] == b'/'
+                    && ((pathname[1] >= b'a' && pathname[1] <= b'z')
+                       || (pathname[1] >= b'A' && pathname[1] <= b'Z'))
+                    && pathname[2] == b':' && pathname[3] == b'/'
                   {
-                    crate::string::sub(pathname, 1, (crate::string::length(pathname) - 1))
+                    rt_string_sub(pathname, 1, (rt_string_length(pathname) - 1))
                   } else { pathname)
-                (media_percent_decode_opt pathname),
+                (media_percent_decode_opt(pathname)),
           _ => None,
           }
       } else { Some(mention)
     ;
     match file {
-    None | Some "" => None,
-    Some(file) =>
-        let n = crate::string::length(file) ;
+    None | Some("") => None,
+    Some(file) => { let n = rt_string_length(file) ;
         if
           n >= 2
-          && (file.[0] = '\\' || file.[0] = '/')
-          && (file.[1] = '\\' || file.[1] = '/')
+          && (file[0] == b'\\' || file[0] == b'/')
+          && (file[1] == b'\\' || file[1] == b'/')
         { None
         } else { if
           n >= 3
-          && ((file.[0] >= 'a' && file.[0] <= 'z')
-             || (file.[0] >= 'A' && file.[0] <= 'Z'))
-          && file.[1] = ':' && (file.[2] = '\\' || file.[2] = '/')
+          && ((file[0] >= b'a' && file[0] <= b'z')
+             || (file[0] >= b'A' && file[0] <= b'Z'))
+          && file[1] == b':' && (file[2] == b'\\' || file[2] == b'/')
         {
-          if flavor == crate::codemode_path::win32 { Some file } else { None
+          if flavor == crate::codemode_path::win32( { Some(file) }) else { None
         } else { if
           // another scheme names no server file
           n >= 2
-          && ((file.[0] >= 'a' && file.[0] <= 'z')
-             || (file.[0] >= 'A' && file.[0] <= 'Z'))
+          && ((file[0] >= b'a' && file[0] <= b'z')
+             || (file[0] >= b'A' && file[0] <= b'Z'))
           &&
-          let /*RT-TODO rec*/ scheme i =
+          let scheme = |i| 
             if i >= n { false
-            } else { if file.[i] = ':' { true
+            } else { if file[i] == b':' { true
             } else { if
-              (file.[i] >= 'a' && file.[i] <= 'z')
-              || (file.[i] >= 'A' && file.[i] <= 'Z')
-              || (file.[i] >= '0' && file.[i] <= '9')
-              || file.[i] = '+' || file.[i] = '-' || file.[i] = '.'
-            { scheme (i + 1)
+              (file[i] >= b'a' && file[i] <= b'z')
+              || (file[i] >= b'A' && file[i] <= b'Z')
+              || (file[i] >= b'0' && file[i] <= b'9')
+              || file[i] == b'+' || file[i] == b'-' || file[i] == b'.'
+            { scheme((i + 1))
             } else { false
           ;
-          scheme 1
+          scheme(1)
         { None
-        } else { if n >= 2 && file.[0] = '~' && (file.[1] = '\\' || file.[1] = '/')
+        } else { if n >= 2 && file[0] == b'~' && (file[1] == b'\\' || file[1] == b'/')
         {
-          crate::option::map
+          rt_option_map
             (|home|
-              crate::codemode_path::join(flavor)
-                [ home, crate::string::sub(file, 2, (n - 2)) ])
+              crate::codemode_path::join(flavor), vec![ home, rt_string_sub(file, 2, (n - 2)) ])
             home
         } else { Some(file),
     }
   ;
-  let playable_extension line =
-    let lower = crate::string::lowercase_ascii(line) ;
-    crate::list::exists
+  let playable_extension = |line| 
+    let lower = rt_string_lowercase_ascii(line) ;
+    rt_list_exists
       (|ext|
-        let /*RT-TODO rec*/ find i =
-          i + crate::string::length(ext) <= crate::string::length(lower)
-          && (crate::string::sub(lower, i, (crate::string::length(ext))) = ext || find (i + 1))
+        let find = |i| 
+          i + rt_string_length(ext) <= rt_string_length(lower)
+          && (rt_string_sub(lower, i, (rt_string_length(ext))) == ext || find((i + 1)))
         ;
-        find 0)
-      [ ".mp4", ".mov", ".m4v" ]
+        find(0)), vec![ ".mp4", ".mov", ".m4v" ]
   ;
-  let files =
-    text |> crate::string::split_on_char('\n')
-    |> crate::list::filter(playable_extension)
-    |> crate::list::concat_map(mentions)
-    |> crate::list::filter_map((|mention|)
-           crate::option::map
-             (|file| crate::codemode_path::resolve(flavor) , directory [ file ])
-             (mention_path mention))
+  let files =rt_list_filter_map|mention| {
+           rt_option_map
+             (|file| crate::codemode_path::resolve(flavor) , directory(vec![ file ]))
+             (mention_path(mention))}, rt_list_concat_map(mentions, rt_list_filter(playable_extension, rt_string_split_on_char(b'\n', text)))
   ;
-  let seen = Vec::new() ;
-  files
-  |> crate::list::filter((|file|)
-         if crate::list::mem(file, seen) { false
-         } else { {
-           seen:  file /*RT-TODO cons*/ :: seen,
-           true
-         })
-  |> crate::list::filter_map((|file|)
-         match media_mime_of_name flavor file {
+  let seen = Vec::new() ;rt_list_filter(rt_list_filter_map|file| {
+         match media_mime_of_name(flavor, file) {
          | Some(mime)
-           if /*RT-TODO guard*/ crate::list::mem(mime, media_playable_mimes)
-                && !(crate::string::length(file) >= 2
-                     && file.[0] = '\\' && file.[1] = '\\') ->
+           if rt_list_mem(mime, media_playable_mimes)
+                && !(rt_string_length(file) >= 2
+                     && file[0] == b'\\' && file[1] == b'\\') =>
              Some((file, mime))
-         _ => None)
+         _ => None, |file| {
+         if rt_list_mem(file, seen) { false
+         } else { {
+           seen:  rt_cons(file, seen),
+           true
+         }, files})
 
 // model.ts viewerMedia: each file once at first appearance; the
 // index is [item]'s file, or the last item without one
-}}
+}}}
 
 
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}} }}}}}} }} }}}}}}} }}}}}}}} }}}}}}}}}}}}}}}} }}}}}}}}}}}}}}}}}}}}}}}}
 } // RT-TODO: brace balance, missing close(s) before next item
-pub fn media_viewer_items<T0, T1>(item: T0, items: T1) {
+pub fn media_viewer_items(item: Option<RtTodo>, items: i64) -> Vec<String> {
   let seen = Vec::new() ;
   let unique =
-    crate::list::filter
+    rt_list_filter
       (|entry|
-        let key = media_source_key entry ;
-        if crate::list::mem_assoc(key, seen) { false
+        let key = media_source_key(entry) ;
+        if rt_list_mem_assoc(key, seen) { false
         } else { {
-          seen:  (key, crate::list::length(seen)) /*RT-TODO cons*/ :: seen,
+          seen:  (key, rt_list_length(&seen)) /*RT-TODO(cons)*/ :: seen,
           true
         })
       items
   ;
-  let index =
+  let index_ =
     match item {
-    Some(item) => crate::option::value((crate::list::assoc_opt((media_source_key item), seen))) , 0,
-    None => crate::list::length(unique) - 1,
-    }
+    Some(item) => rt_option_value((rt_list_assoc_opt((media_source_key(item)), seen)), 0, None => rt_list_length(&unique) - 1, )}
   ;
-  (unique, max 0 index)
+  (unique, max(0, index_))
 
 // viewer.tsx unsupported()
 }
 
 
 }
-pub fn media_playable_hint() {
-  "The viewer plays MP4, MOV and M4V files with H.264 video and AAC audio."
+pub fn media_playable_hint() -> String {
+  "The viewer plays MP4, MOV and M4V files with H.264 video and AAC audio.".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn media_unsupported<T0>(item: T0) {
+pub fn media_unsupported(item: MediaItem) -> Option<RtTodo> {
   match item.kind {
-  Media_other => Some [ "No preview for this file", item.mime ],
-  Media_video if !(media_is_playable item) =>
-      Some
-        [
-          "Can't play "  /*RT-TODO concat*/ +  (if item.mime = "" { "this video" } else { item.mime),
-          media_playable_hint,
-        ],
+  MediaKind::Media_other => Some(vec![ "No preview for this file", item.mime ]),
+  MediaKind::Media_video( if, !(, media_is_playable((item)))) =>
+      Some(
+        vec![
+          "Can't play ".to_string() +  (if item.mime == "" { "this video".to_string() } else { item.mime),
+          media_playable_hint()]),
   _ => None
 
 // tile.tsx formatDuration / seek-bar.tsx formatTimecode
@@ -913,20 +878,20 @@ pub fn media_unsupported<T0>(item: T0) {
 
 
 }
-pub fn media_format_duration<T0>(seconds: T0) {
-  let total = max 0 (int_of_float (crate::float::round(seconds))) ;
+pub fn media_format_duration(seconds: i64) -> String {
+  let total = max(0, (int_of_float (rt_float_round(seconds)))) ;
   let minutes = total / 60 ;
-  let clock = crate::printf::sprintf("{}:{}", (minutes % 60), (total % 60)) ;
+  let clock = format!("{{}}:{{}}".to_string(), (minutes % 60), (total % 60)) ;
   if total >= 3600 {
-    crate::printf::sprintf("{}:{}", (total / 3600))
-      (if crate::string::length(clock) < 5 { "0"  /*RT-TODO concat*/ +  clock } else { clock)
+    format!("{{}}:{{}}".to_string(), (total / 3600))
+      (if rt_string_length(clock) < 5 { "0".to_string() +  clock } else { clock)
   } else { clock
 }
 
 
 }}
-pub fn media_format_timecode<T0>(seconds: T0) {
-  media_format_duration (crate::float::floor((max 0.0 seconds)))
+pub fn media_format_timecode(seconds: i64) -> bool {
+  media_format_duration((rt_float_floor((max( 0.0, seconds)))))
 
 // viewer.tsx geometry: roomy at height >= 22 (header/stage/
 // controls gain a margin row), filmstrip over 1 item at
@@ -934,12 +899,12 @@ pub fn media_format_timecode<T0>(seconds: T0) {
 }
 
 
-pub fn media_roomy<T0>(height: T0) {
+pub fn media_roomy(height: i64) -> bool {
  height >= 22
 }
 
 
-pub fn media_filmstrip<T0, T1>(height: T0, count: T1) {
+pub fn media_filmstrip(height: i64, count: i64) -> String {
  count > 1 && height >= 24
 
 // viewer.tsx strip(): cards share the width evenly within
@@ -947,13 +912,13 @@ pub fn media_filmstrip<T0, T1>(height: T0, count: T1) {
 }
 
 
-pub fn media_strip<T0, T1, T2>(width: T0, count: T1, index: T2) {
+pub fn media_strip(width: i64, count: i64, index_: i64) -> String {
   if count <= 0 { (12, 0, 0)
   } else {
     let room = width - 4 + 2 ;
-    let card = max 12 (min 18 (room / count - 2)) ;
-    let shown = max 1 (min count (room / (card + 2))) ;
-    let first = max 0 (min (count - shown) (index - (shown / 2))) ;
+    let card = max(12, (min( 18, (room / count - 2)))) ;
+    let shown = max(1, (min( count, (room / (card + 2))))) ;
+    let first = max(0, (min (count - shown) (index_ - (, shown) / 2))) ;
     (card, first, shown)
 
 // pip.tsx geometry: width clamp(round(w/3), min(24,w), 48);
@@ -964,14 +929,14 @@ pub fn media_strip<T0, T1, T2>(width: T0, count: T1, index: T2) {
 
 
 }
-pub fn media_pip_width<T0>(width: T0) {
- max (min 24 width) (min 48 ((width + 1) / 3))
+pub fn media_pip_width(width: i64) -> i64 {
+ max((min( 24, width)), (min( 48, ((width + 1) / 3))))
 }
 
 
-pub fn media_pip_video_height<T0, T1, T2>(width: T0, height: T1, aspect: T2) {
-  let aspect = crate::option::value(aspect) , (16.0 / 9.0) ;
+pub fn media_pip_video_height(width: i64, height: i64, aspect: Option<RtTodo>) -> i64 {
+  let aspect = rt_option_value(aspect, (16.0 / 9.0));
   // cellAspect defaults to 2 without a pixel resolution
-  max 2 (min (int_of_float (crate::float::round((float_of_int width / (aspect * 2.0))))) (height / 2))
+  max(2, (min (int_of_float (rt_float_round((float_of_int( width) / (aspect * 2.0))))) (height / 2)))
 }
 

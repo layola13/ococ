@@ -5,854 +5,764 @@ pub type RtAny = String;
 
 // RT-TODO: continuation of stream_turn (scope fixed in compile loop)
 pub fn stream_turn_cont1() -> RtAny {
-               | false -> Error ("Permission denied: " + request.action)
-               | exception crate::tool_loop::Blocked_call blocked ->
-                   Error ( crate_::permission::blocked_message blocked)
-               | exception crate::tool_loop::Corrected_call feedback -> Error feedback
-               | exception crate::tool_loop::Declined_call ->
-                   Error crate::permission::permission_rejected_feedback)
-             cwd: (session_cwd_directory session) session_id: session.id
-             codemode_timeout: (flag_of ctx "codemode_shell_timeout")
-             subagent_join: (flag_of ctx "subagent_join")
-             shell: 
-               ( crate_::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
-                  crate::platform::Shell.Compat)
-             max_lines: 
-               ctx.config_wire.crate::config_wire::tool_output.crate::tool_output::limits
-                 .max_lines
-             max_bytes: 
-               (min
-                  ctx.config_wire.crate::config_wire::tool_output.crate::tool_output::limits
-                    .max_bytes (64 * 1024 * 1024))
-             extra_env: 
-               (if flag_of ctx "env_secrets" then
-                  env_secret_resolved ~session ctx
-                else [])
-             ());
-        crate::codemode_exec::set_fetch_permission host
-          authorize: (fun ~url ~save ->
-            match
-              crate::tool_loop::authorize context
-                ( crate_::tool_loop::call id: "execute" name: "webfetch" crate::message::Null)
-                action: "webfetch" resources: [ url ] save: (Some save)
-            with
-            | true -> Ok ()
-            | false -> Error ("Permission denied: webfetch")
-            | exception crate::tool_loop::Blocked_call blocked ->
-                Error ( crate_::permission::blocked_message blocked)
-            | exception crate::tool_loop::Corrected_call feedback ->
-                Error ("The user rejected fetching " + url + ": " + feedback)
-            | exception crate::tool_loop::Declined_call ->
-                Error crate::permission::permission_rejected_feedback)
-          assert_not_denied: (fun ~url redirected_from: _ ->
-            let request =
-              crate::permission::make_request session_id: session.id action: "webfetch"
-                resources: [ url ] scope: context.crate::tool_loop::permission_scope ()
-            ;
-            match
-              crate::permission::decide unattended: context.crate::tool_loop::unattended
-                managed: (context.crate::tool_loop::managed ())
-                policy: context.crate::tool_loop::policy
-                saved: !(context.crate::tool_loop::saved) request
-            with
-            | crate::permission::Denied blocked ->
-                Error ( crate_::permission::blocked_message blocked)
-            | crate::permission::Allowed | crate::permission::Asking _ -> Ok ())
-          api_authorize: (fun ~url ~method_ ~path ->
-            /* fetch.ts fetchOpencode: shell rules for the equivalent
-               `opencode api` command, saving what shell saves. */
-            match
-              crate::tool_loop::authorize context
-                ( crate_::tool_loop::call id: "execute" name: "shell" crate::message::Null)
-                action: "shell"
-                resources: 
-                  [
-                    "opencode api " + rt_string_lowercase_ascii method_ + " " + path;
-                  ]
-                save: (Some [ "opencode *" ])
-            with
-            | true -> Ok ()
-            | false -> Error "Permission denied: shell"
-            | exception crate::tool_loop::Blocked_call blocked ->
-                Error ( crate_::permission::blocked_message blocked)
-            | exception crate::tool_loop::Corrected_call feedback ->
-                Error ("The user rejected fetching " + url + ": " + feedback)
-            | exception crate::tool_loop::Declined_call ->
-                Error crate::permission::permission_rejected_feedback)
-          ();
-        /* bun.ts: crate::bun::File/Bun.write/Glob through FileAccess +
-           permission, as the file tools ask. */
-        crate::codemode_exec::set_file_authorize host (fun ~action ~path ->
-            let cwd = session_directory session ;
-            let access : crate::file_access::context =
-              {
-                directory = cwd;
-                /* Same internal boundary as the file tools: the cwd
-                   or the project worktree, not the cwd alone. */
-                project_directory = crate::system_prompt::project_directory cwd;
-                home = ( crate_::platform::paths::current ()).home;
-                environment_id = "local";
-                type_following =
-                  (fun absolute ->
-                    try
-                      match (rt_unix_stat absolute).rt_unix_st_kind with
-                      | crate::unix::S_DIR -> Some crate::file_access::Directory
-                      | _ -> Some crate::file_access::File
-                    with _ -> None);
-                exists = rt_sys_file_exists;
-                ready = true;
-              }
-            ;
-            let target = crate::file_access::resolve access path ;
-            let ask ~action ~resources ~save =
-              match
-                crate::tool_loop::authorize context
-                  ( crate_::tool_loop::call id: "execute"
-                     name: (if action = "edit" then "write" else "read")
-                     crate::message::Null)
-                  ~action ~resources ~save
-              with
-              | true -> Ok ()
-              | false -> Error ("Permission denied: " + action)
-              | exception crate::tool_loop::Blocked_call blocked ->
-                  Error ( crate_::permission::blocked_message blocked)
-              | exception crate::tool_loop::Corrected_call feedback -> Error feedback
-              | exception crate::tool_loop::Declined_call ->
-                  Error crate::permission::permission_rejected_feedback
-            ;
-            match crate::file_access::external_directory_request [ target ] with
-            | Some (ext_action, resources, save) -> (
-                match ask action: ext_action ~resources ~save with
-                | Error _ as error -> error
-                | Ok () ->
-                    ask ~action resources: [ target.resource ]
-                      save: (Some [ crate::file_access::always target ]))
-            | None ->
-                ask ~action resources: [ target.resource ]
-                  save: (Some [ crate::file_access::always target ]));
-        (match ctx.plugin_wiring with
-         | Some wiring ->
-             crate::codemode_exec::set_hooks host
-               ( crate_::plugin_wiring::codemode_hooks wiring session_id: session.id)
-         | None -> ());
-        rt_hashtbl_replace codemode_hosts session.id host;
-        rt_hashtbl_replace codemode_contexts session.id context;
-        crate::codemode_exec::register session_id: session.id ~mode host);
-      (mode, wait)
+      panic!("RT-STUB: stream_turn_cont1 body stitch - original below")
+// RT-STUB-BODY:                | false -> Err(rt_cat("Permission denied: ", request.action))
+// RT-STUB-BODY:                | exception crate::tool_loop::Blocked_call(blocked) ->
+// RT-STUB-BODY:                    Err( crate::permission::blocked_message(blocked))
+// RT-STUB-BODY:                | exception crate::tool_loop::Corrected_call(feedback) -> Err(feedback)
+// RT-STUB-BODY:                | exception crate::tool_loop::Declined_call ->
+// RT-STUB-BODY:                    Err(crate::permission::permission_rejected_feedback))
+// RT-STUB-BODY:              cwd: (session_cwd_directory(session)) session_id: session.id
+// RT-STUB-BODY:              codemode_timeout: (flag_of(ctx, "codemode_shell_timeout"))
+// RT-STUB-BODY:              subagent_join: (flag_of(ctx, "subagent_join"))
+// RT-STUB-BODY:              shell: 
+// RT-STUB-BODY:                ( crate::platform::shell::resolve_service(ctx.config_wire.shell, crate::platform::Shell.Compat))
+// RT-STUB-BODY:              max_lines: 
+// RT-STUB-BODY:                ctx.config_wire.tool_output.limits
+// RT-STUB-BODY:                  .max_lines
+// RT-STUB-BODY:              max_bytes: 
+// RT-STUB-BODY:                (min
+// RT-STUB-BODY:                   ctx.config_wire.tool_output.limits
+// RT-STUB-BODY:                     .max_bytes (64 * 1024 * 1024))
+// RT-STUB-BODY:              extra_env: 
+// RT-STUB-BODY:                (if flag_of(ctx, "env_secrets") {
+// RT-STUB-BODY:                   env_secret_resolved(session, ctx)
+// RT-STUB-BODY:                 } else { vec![] } )
+// RT-STUB-BODY:              ());
+// RT-STUB-BODY:         crate::codemode_exec::set_fetch_permission(host, (|url, save|
+// RT-STUB-BODY:             match
+// RT-STUB-BODY:               crate::tool_loop::authorize(context, ( crate::tool_loop::call id: "execute" name: "webfetch" crate::message::Null), "webfetch", [ url ], (Some(save)))
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:              true => ( Ok()
+// RT-STUB-BODY:             ),  false => ( Err("Permission denied: webfetch")
+// RT-STUB-BODY:             ),  exception crate::tool_loop::Blocked_call(blocked) => (
+// RT-STUB-BODY:                 Err( crate::permission::blocked_message(blocked))
+// RT-STUB-BODY:             ),  exception crate::tool_loop::Corrected_call(feedback) => (
+// RT-STUB-BODY:                 Err(rt_cat("The user rejected fetching ", url) + rt_cat(": ", feedback))
+// RT-STUB-BODY:             ),  exception [crate, tool_loop, Declined_call @ ..] => (
+// RT-STUB-BODY:                 Err(crate::permission::permission_rejected_feedback)) } ), (|url, redirected_from:, _|
+// RT-STUB-BODY:             let request =
+// RT-STUB-BODY:               crate::permission::make_request(session.id, "webfetch", [ url ], context.permission_scope, ())
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             match
+// RT-STUB-BODY:               crate::permission::decide(context.unattended, (context.managed()), context.policy)
+// RT-STUB-BODY:                 saved: !(context.saved) request
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:              crate::permission::Denied(blocked) => (
+// RT-STUB-BODY:                 Err( crate::permission::blocked_message(blocked))
+// RT-STUB-BODY:             ),  crate::permission::Allowed | crate::permission::Asking(_) => ( Ok()) } ), (|url, method_, path|
+// RT-STUB-BODY:             /* fetch.ts fetchOpencode: shell rules for the equivalent
+// RT-STUB-BODY:                `opencode api` command, saving what shell saves. */
+// RT-STUB-BODY:             match
+// RT-STUB-BODY:               crate::tool_loop::authorize(context, ( crate::tool_loop::call id: "execute" name: "shell" crate::message::Null), "shell", vec![
+// RT-STUB-BODY:                     rt_cat("opencode api ", rt_string_lowercase_ascii(method_)) + rt_cat(" ", path)
+// RT-STUB-BODY:                   ], (Some([ "opencode *" ])))
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:              true => ( Ok()
+// RT-STUB-BODY:             ),  false => ( Err("Permission denied: shell")
+// RT-STUB-BODY:             ),  exception crate::tool_loop::Blocked_call(blocked) => (
+// RT-STUB-BODY:                 Err( crate::permission::blocked_message(blocked))
+// RT-STUB-BODY:             ),  exception crate::tool_loop::Corrected_call(feedback) => (
+// RT-STUB-BODY:                 Err(rt_cat("The user rejected fetching ", url) + rt_cat(": ", feedback))
+// RT-STUB-BODY:             ),  exception [crate, tool_loop, Declined_call @ ..] => (
+// RT-STUB-BODY:                 Err(crate::permission::permission_rejected_feedback)) } ), ());
+// RT-STUB-BODY:         /* bun.ts: crate::bun::File/Bun.write/Glob through FileAccess +
+// RT-STUB-BODY:            permission, as the file tools ask. */
+// RT-STUB-BODY:         crate::codemode_exec::set_file_authorize(host, (|action, path|
+// RT-STUB-BODY:             let cwd = session_directory(session) ;
+// RT-STUB-BODY:             let access : crate::file_access::context =
+// RT-STUB-BODY:               {
+// RT-STUB-BODY:                 directory = cwd;
+// RT-STUB-BODY:                 /* Same internal boundary as the file tools: the cwd
+// RT-STUB-BODY:                    or the project worktree, not the cwd alone. */
+// RT-STUB-BODY:                 project_directory = crate::system_prompt::project_directory(cwd);
+// RT-STUB-BODY:                 home = ( crate::platform::paths::current()).home;
+// RT-STUB-BODY:                 environment_id = "local";
+// RT-STUB-BODY:                 type_following =
+// RT-STUB-BODY:                   (|absolute|
+// RT-STUB-BODY:                     try
+// RT-STUB-BODY:                       match (rt_unix_stat(absolute)).st_kind {
+// RT-STUB-BODY:                        [crate, unix, S_DIR @ ..] => ( Some(crate::file_access::Directory)
+// RT-STUB-BODY:                       ),  _ => ( Some(crate::file_access::File)
+// RT-STUB-BODY:                     with _ -> None) } );
+// RT-STUB-BODY:                 exists = rt_sys_file_exists;
+// RT-STUB-BODY:                 ready = true;
+// RT-STUB-BODY:               }
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             let target = crate::file_access::resolve(access, path) ;
+// RT-STUB-BODY:             let ask = |action, resources, save|
+// RT-STUB-BODY:               match
+// RT-STUB-BODY:                 crate::tool_loop::authorize(context, ( crate::tool_loop::call id: "execute"
+// RT-STUB-BODY:                      name: (if action == "edit" { "write" } else { "read" } )
+// RT-STUB-BODY:                      crate::message::Null), action, resources, save)
+// RT-STUB-BODY:               {
+// RT-STUB-BODY:                true => ( Ok()
+// RT-STUB-BODY:               ),  false => ( Err(rt_cat("Permission denied: ", action))
+// RT-STUB-BODY:               ),  exception crate::tool_loop::Blocked_call(blocked) => (
+// RT-STUB-BODY:                   Err( crate::permission::blocked_message(blocked))
+// RT-STUB-BODY:               ),  exception crate::tool_loop::Corrected_call(feedback) => ( Err(feedback)
+// RT-STUB-BODY:               ),  exception [crate, tool_loop, Declined_call @ ..] => (
+// RT-STUB-BODY:                   Err(crate::permission::permission_rejected_feedback)
+// RT-STUB-BODY:             ) } ;
+// RT-STUB-BODY:             match crate::file_access::external_directory_request([ target ]) {
+// RT-STUB-BODY:              Some((ext_action, resources, save)) => ( (
+// RT-STUB-BODY:                 match ask action: ext_action ~resources ~save {
+// RT-STUB-BODY:                  Err(_), as error => ( error
+// RT-STUB-BODY:                 ),  Ok() => (
+// RT-STUB-BODY:                     ask ~action resources: [ target.resource ]
+// RT-STUB-BODY:                       save: (Some([ crate::file_access::always(target) ]))) } )
+// RT-STUB-BODY:             ),  None => (
+// RT-STUB-BODY:                 ask ~action resources: [ target.resource ]
+// RT-STUB-BODY:                   save: (Some([ crate::file_access::always(target) ]))) } ));
+// RT-STUB-BODY:         (match ctx.plugin_wiring {
+// RT-STUB-BODY:           Some(wiring) => (
+// RT-STUB-BODY:              crate::codemode_exec::set_hooks(host, ( crate::plugin_wiring::codemode_hooks(wiring, session.id)))
+// RT-STUB-BODY:          ),  None => ( ()) } );
+// RT-STUB-BODY:         rt_hashtbl_replace(codemode_hosts, session.id, host);
+// RT-STUB-BODY:         rt_hashtbl_replace(codemode_contexts, session.id, context);
+// RT-STUB-BODY:         crate::codemode_exec::register(session.id, mode, host));
+// RT-STUB-BODY:       (mode, wait)
 
-    and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
-        ~agent_id ~model ~emit =
-      /* priten auto-follow-up: snapshot the driving prompt kind
-         and, only while enabled for this session, tee the final
-         stepRtAny events. The tee lets the completion hook settle
-         this turnRtAny final assistant into history before an auto
-         question is added (the caller settles only the last
-         step of the whole transport, so recursing without
-         settling would lose this answer -- content loss). */
-      let priten_entry_id, priten_entry_kind =
-        priten_turn_kind_at_entry session
-      ;
-      let priten_tee_active =
-        match priten_auto_peek ctx session.crate::session::id with
-        | Some state ->
-            rt_mutex_lock ctx.priten_auto_mutex;
-            let enabled = state.crate::priten_auto::enabled ;
-            rt_mutex_unlock ctx.priten_auto_mutex;
-            enabled && session.crate::session::parentID = None
-        | None -> false
-      ;
-      let priten_events = ref [] ;
-      let emit =
-        if not priten_tee_active then emit
-        else
-          fun event ->
-            (match event with
-             | crate::turn::Step_start _ | crate::turn::Text_start _ | crate::turn::Text_delta _
-             | crate::turn::Text_end _ | crate::turn::Reasoning_start _
-             | crate::turn::Reasoning_delta _ | crate::turn::Reasoning_end _
-             | crate::turn::Step_finish _ | crate::turn::Finish _ ->
-                 priten_events = event :: *priten_events
-             | _ -> ());
-            emit event
-      ;
-      /* advanceToStep boundary: a compaction control admitted since
-         the last step owns this boundary before the model runs. */
-      rt_option_iter
-        (fun boundary -> boundary ctx session.crate::session::id)
-        *compaction_boundary_hook;
-      /* resume(): a ready idle summary is taken before promoting
-         the next prompt; the history load below picks it up. */
-      ignore
-        (rt_option_fold *compaction_resume_hook none: false
-           some: (fun resume -> resume ctx session.crate::session::id));
-      /* runStep auto check: compact when due before the step; a
-         failed auto compaction fails the step, a completed one is
-         picked up by the history load below. */
-      match
-        rt_option_fold *compaction_auto_hook none: (Ok ())
-          some: (fun auto -> auto ctx session.crate::session::id)
-      with
-      | Error error ->
-          stash_turn_error session.crate::session::id error;
-          Error error.crate::message::message
-      | Ok () ->
-      /* precompute: near the ceiling a background summary starts
-         before the step runs. */
-      rt_option_iter
-        (fun precompute -> precompute ctx session.crate::session::id None)
-        *compaction_precompute_hook;
-      let ask_fn =
-        rt_option_value ask
-          default: (fun request ->
-            crate::permission::noninteractive_reply auto: false request)
-      ;
-      let saved = ref (permission_saved_load ctx session) ;
-      let mode, wait =
-        ensure_codemode ask: ask_fn ~saved ctx session ~agent_id ~model
-          ~emit
-      ;
-      let agent = agent_info ctx agent_id ;
-      /* Tool.snapshot definitions for this session: execute appended
-         unless policy denies it; structured_output only for a schema
-         agent() child (codemode_agents plugin context hook). */
-      let flags =
-        crate::server_seed::resolve_flags channel: app_channel ctx.config_entries
-      ;
-      let flag key =
-        match rt_list_assoc_opt key flags with
-        | Some state -> state.crate::server_seed::enabled
-        | None -> false
-      ;
-      let policy = policy_of agent session ;
-      let simulated_snapshot, simulated_tools = simulated_tools_snapshot () ;
-      let tools =
-        crate::runner_provider::model_tools ~mode ~wait simulated: simulated_tools
-          model: 
-            (if model.crate::message::id = "" then None
-             else
-               /* model-policy.ts usesPatch reads the catalog modelRtAny id
-                  and modelID; fall back to the RtRef<selected>RtAny id. */
-               match
-                 crate::models_catalog::find_model ctx.catalog model.providerID
-                   model.id
-               with
-               | Some info -> Some (info.id, info.model_id)
-               | None -> Some (model.id, model.id))
-          todo_enabled: (rt_list_mem "todowrite" (gated_tools_of ctx).crate::flag_service::registered)
-          websearch: (websearch_available ctx)
-          env_secrets: (flag "env_secrets")
-          subagent_join: (flag "subagent_join")
-          subagent_description: 
-            ( crate_::tool_task::subagent::available_description registry: ctx.agents
-               selected: agent
-               ( crate_::tool_task::subagent::description ~wait
-                  join: (flag "subagent_join") ()))
-          delegate: 
-            (not ( crate_::permission::is_action_denied policy "subagent")
-            && crate::tool_task::subagent::depth_reached store: ctx.store
-                 limit: (subagent_depth_limit ctx) session
-               = None)
-          denied_actions: 
-            (rt_list_filter
-               ( crate_::permission::is_action_denied policy)
-               (rt_list_map
-                  (fun (d : crate::tool_loop::definition) -> d.permission_action)
-                  ( crate_::tool_loop::registry
-                  @ rt_list_map fst (plugin_surface_tools ctx))))
-          plugin_tools: (plugin_surface_tools ctx)
-          structured_schema: 
-            (if mode.agents then
-               rt_option_map
-                 (fun (output : crate::codemode_exec::output_schema) -> output.json)
-                 ( crate_::codemode_agents_wire::expected_output session)
-             else None)
-          gates: (namespace_gates session_id: session.crate::session::id ctx)
-          artifact_description: 
-            (artifact_description_of ctx)
-          execute_denied: 
-            ( crate_::permission::is_action_denied
-               (policy_of agent session)
-               "execute")
-          image: (media_available ctx "image")
-          video: (media_available ctx "video")
-          machines: (flag "machines")
-          decision: (media_models ctx "decision" != [])
-          codemode_shell_timeout: (flag "codemode_shell_timeout")
-          shell_name: 
-            ( crate_::platform::shell::name
-               ( crate_::platform::shell::resolve_service ctx.config_wire.crate::config_wire::shell
-                  crate::platform::Shell.Compat))
-          /* environment.local / local id: a workspace sandbox session
-             (workspaceID set) registers neither move/worktree/
-             cross-session nor machine/automation. */
-          local: (session.crate::session::location.workspaceID = None)
-          local_id: (session.crate::session::location.workspaceID = None)
-          ()
-      ;
-      /* Plugin frontend only: dialogue tools the live frontend
-         renderer injects for its session. [None] on every occ
-         surface and for subagent children. */
-      let frontend_context = frontend_context_of session.crate::session::id ;
-      let tools =
-        match frontend_context with
-        | Some context -> tools @ context.definitions
-        | None -> tools
-      ;
-      /* tool.ts DirectOffers: the unlisted-tool resolver may reach a
-         registry tool outside the execute inventory only while this
-         request offers it direct. */
-      (match rt_hashtbl_find_opt codemode_hosts session.crate::session::id with
-       | Some host ->
-           crate::codemode_exec::set_offered host
-             (rt_list_map
-                (fun (tool : crate::provider_openai::tool) -> tool.name)
-                tools)
-       | None -> ());
-      /* History is loaded fresh at every step (advanceToStep), not
-         snapshotted at turn start: messages admitted mid-turn (steer
-         prompt, background-child notice, goal synthetic, a landed
-         compaction checkpoint) must reach the next step, and the
-         intermediate assistant settled below is already in the
-         session, so it appears exactly once. A snapshot made the
-         model answer without the newest instruction. */
-      let load_history_count () =
-        let promoted = crate::session_deep::promote_inbox ctx.deep session ;
-        /* runner/llm.ts loadContext: mode.repl + needsEmptyNotice +
-           repl.isEmpty publishes the repl-reset synthetic once and
-           reloads history with it. */
-        (if mode.crate::codemode::repl then
-           let history = crate::session::history session ;
-           if crate::codemode_exec::needs_empty_notice history then
-             let empty =
-               match
-                 ( rt_hashtbl_find_opt codemode_hosts session.crate::session::id,
-                   ctx.wired )
-               with
-               | Some host, Some wired ->
-                   crate::codemode_exec::repl_is_empty host ( crate_::store_wiring::db wired)
-                     session_id: session.crate::session::id
-               | Some host, None ->
-                   /* No database: warm bindings are the whole state. */
-                   crate::codemode_exec::bindings host session_id: session.crate::session::id
-                   = []
-               | None, _ -> true
-             ;
-             if empty then {
-               ignore
-                 ( crate_::session::add_message session
-                    ( crate_::message::synthetic
-                       metadata: [ ("notice", crate::message::String "repl-reset") ]
-                       description: "Code Mode REPL reset"
-                       crate::codemode_exec::empty_notice));
-               persist_session ctx session
-             });
-        /* Window first, then the goal reminder: inserting the
-           reminder into the full history put it before the
-           compaction checkpoint, where the downstream window
-           cut it -- after compaction the model forgot the goal. */
-        let windowed = crate::compaction::window_history ( crate_::session::history session) ;
-        ( (match goal_of ctx with
-           | Some goal ->
-               crate::goal_wire::context goal session_id: session.crate::session::id windowed
-           | None -> windowed),
-          promoted )
-      ;
-      let load_history () = fst (load_history_count ()) ;
-      /* Multi-step tool loop (runner/llm.ts): each provider stepRtAny
-         tool calls settle through Tool_loop (permission asks go to
-         the surface [ask]: TUI footer, run noninteractive, serve
-         pending reply), settled results emit as tool-result events
-         and feed the next stepRtAny history until no continuation.
-         Without this the turn ended at the first tool call and the
-         UI sat on the running tool row forever. */
-      let hooks =
-        tool_hooks_of ctx ~session ~agent ~emit
-          run_child: (fun child ->
-            stream_turn ask: ask_fn settle_final: true ctx session: child
-              agent_id: 
-                (rt_option_value child.crate::session::agent default: "general")
-              model: 
-                (rt_option_value child.crate::session::model default: empty_model_ref)
-              emit: (fun _ -> ()))
-          ask: ask_fn ~saved
-          on_save: (permission_saved_persist ctx session) ()
-      ;
-      let system =
-        system_parts_for directory: (session_directory session) ~session ctx agent
-      ;
-      /* Frontend instruction injection is prompt rewriting too:
-         forbidden for the same free-gateway reason (Prompt_guard).
-         Dialogue tools may still be injected; instructions may not. */
-      let system =
-        match frontend_context with
-        | Some { instruction = Some _; _ } ->
-            failwith crate::prompt_guard::error_message
-        | _ -> system
-      ;
-      /* Whether the attempt that just failed had produced output;
-         overflow recovery is barred once it has (step.ts). */
-      let last_attempt_output = ref false ;
-      let step_loop ?(boundary = false) step =
-        /* A continuation entry means the previous step just settled
-           into history (tool continuation, length/empty-stop rerun).
-           Emit Step_start at the boundary, not lazily with the next
-           provider event: the surface fold still holds the settled
-           step, and until it resets the transcript paints history
-           plus the same step again as the live tail -- the duplicate
-           block that lingered for the whole next-step TTFT and then
-           vanished (ghost duplicate, user screenshot 2026-12-24).
-           The original creates the next stepRtAny assistant message at
-           step start, so the boundary is its step-start point; the
-           first step stays lazy so a model-resolution failure prints
-           no header. */
-        if boundary then emit (crate::turn::Step_start { index = step });
-        /* Step boundary after the first: a compaction control
-           admitted during the previous step, and the auto check,
-           own this boundary before the model runs again. */
-        let boundary_error =
-          if crate::session_execution::is_interrupted session.crate::session::id then
-            Some
-              {
-                crate::message::type_ = "aborted";
-                message = "Step interrupted";
-                status = None;
-                retryAfterMs = None; response_body = None;
-              }
-          else if step = 1 then None
-          else {
-            rt_option_iter
-              (fun boundary -> boundary ctx session.crate::session::id)
-              *compaction_boundary_hook;
-            match
-              rt_option_fold *compaction_auto_hook none: (Ok ())
-                some: (fun auto -> auto ctx session.crate::session::id)
-            with
-            | Ok () -> None
-            | Error error -> Some error
-          }
-        ;
-        match boundary_error with
-        | Some error ->
-            stash_turn_error session.crate::session::id error;
-            Error ( crate_::session_runner::provider_error error)
-        | None ->
-        /* runner/llm.ts recordStep: the session.experimental.step hook
-           runs before each model step, ahead of the input that step
-           delivers (load_history_count promotes it below), and its
-           messages are recorded straight into history as synthetic
-           messages -- they skip the inbox, so they never wake the
-           session or count as a prompt, and are hidden from transcripts
-           unless described. [first] is the first step since new input
-           started work after idle (step 1 of this turn; a steer batch
-           resets the allowance below without making its step first, as
-           in the original). The boundary auto-compaction above already
-           ran, so this also covers the originalRtAny repeat after an
-           in-step compaction. The goal reminder keeps riding
-           session/context (Goal_wire.context in load_history_count);
-           this hook is for external plugins. A hook failure keeps the
-           step running with no messages (only tool execute.before may
-           fail a call). */
-        (match ctx.plugin_wiring with
-         | Some wiring
-           when crate::plugin_wiring::has_hook_point wiring domain: "session"
-                  name: "experimental.step" -> (
-             let event =
-               crate::json::Object
-                 ([
-                    ("sessionID", crate::json::String session.crate::session::id);
-                    ("first", crate::json::Bool (step = 1));
-                    ("messages", crate::json::Array []);
-                  ]
-                 /* generic: child sessions (subagent/swarm worker)
-                    name their parent so per-conversation plugins
-                    can tell a worker step from a main-session step */
-                 @
-                 match session.crate::session::parentID with
-                 | Some parent -> [ ("parentID", crate::json::String parent) ]
-                 | None -> [])
-             ;
-             match
-               crate::plugin_wiring::trigger wiring domain: "session"
-                 name: "experimental.step" event
-             with
-             | Error _ -> ()
-             | Ok edited ->
-                 let recorded = crate::plugin_wiring::step_messages edited ;
-                 if recorded != [] then {
-                   rt_list_iter
-                     (fun message ->
-                       ignore ( crate_::session::add_message session message))
-                     recorded;
-                   persist_session ctx session
-                 })
-         | _ -> ());
-        let history, promoted = load_history_count () ;
-        /* runner/llm.ts: promoting new input resets the step
-           allowance (a steer batch resets it once). */
-        let step = if promoted > 0 && step > 1 then 1 else step ;
-        let last_step =
-          match agent.crate::agent::steps with
-          | Some max -> step >= max
-          | None -> false
-        ;
-        /* A frontend switch_model action lands on the session
-           during a step; the next step of the same turn already
-           uses the new model. */
-        let model =
-          match frontend_context with
-          | Some _ -> rt_option_value session.crate::session::model default: model
-          | None -> model
-        ;
-        let request : crate::session_runner::request =
-          {
-            session_id = session.crate::session::id;
-            agent;
-            model;
-            step;
-            attempt = 1;
-            last_step;
-            system;
-            history =
-              (if last_step then
-                 history
-                 @ [
-                     crate::message::assistant_text agent: agent_id ~model
-                       (match crate::codemode_agents_wire::expected_output session with
-                        | Some _ ->
-                            "This is your last step: only structured_output \
-                             will run. Call structured_output now with your \
-                             result."
-                        | None -> crate::tool_loop::max_steps_prompt);
-                   ]
-               else history);
-          }
-        in
-        let events = ref [] in
-        /* Step_start is emitted lazily with the first provider event
-           on the first step: a model that fails resolution (unknown
-           provider/model) errors before any step starts, so run
-           prints no "> agent · model" header for it, matching the
-           original.  Continuation entries already emitted it at the
-           boundary above. */
-        let step_started = ref boundary in
-        let output_started = ref false in
-        let emit_step event =
-          (match event with
-           | crate::turn::Text_start _ | crate::turn::Reasoning_start _
-           | crate::turn::Tool_input_start _ | crate::turn::Tool_input_error _
-           | crate::turn::Tool_call _ ->
-               output_started = true
-           | _ -> ());
-          if not *step_started then {
-            step_started = true;
-            emit (crate::turn::Step_start { index = step })
-          };
-          events = event :: *events;
-          emit event
-        in
-        /* runner/{step,retry}.ts: a retryable provider failure
-           retries the step, RetryScheduled published before the
-           wait. Before any output the same assistant message carries
-           the retry; after output the partial assistant settles as
-           failed and a fresh assistant takes the next attempt over
-           history including the failed message. The session.retry
-           plugin hook may refuse or override the delay
-           (retry.ts decide). */
-        let retry_state : crate::session_runner::retry_state =
-          crate::session_runner::fresh_retry_state ()
-        in
-        let retry_hook_decision ~attempt ~error ?body ~retry ~delay_ms () =
-          retry_hook_decision ctx session_id: session.crate::session::id ~agent_id
-            ~model ~attempt ~error ?body ~retry ~delay_ms ()
-        in
-        let rec attempt_loop attempt history =
-          events = [];
-          output_started = false;
-          match
-            (match
-               (try
-                  crate::runner_routing::stream on_event: emit_step
-                    (runner_config ~session ~tools ctx)
-                    { request with attempt; history }
-                with crate::provider_transport::Interrupted_stream ->
-                  Error
-                    ( crate_::session_runner::provider_error
-                       {
-                         crate::message::type_ = "aborted";
-                         message = "Step interrupted";
-                         status = None;
-                         retryAfterMs = None; response_body = None;
-                       }))
-             with
-             | Error _ as error -> error
-             | Ok _ as ok -> (
-                 /* step.ts: a stream that ends without a terminal
-                    finish (or with an unknown finish) is an
-                    incomplete-stream provider failure inside the
-                    retry loop, not a success the caller settles
-                    unretried. Content-filter keeps its settle path
-                    below. */
-                 match crate::turn::complete ( crate_::turn::fold (rt_list_rev, events)) with
-                 | Error message ->
-                     Error
-                       ( crate_::session_runner::provider_error retryable: true
-                          {
-                            crate::message::type_ = "incomplete-stream";
-                            message;
-                            status = None;
-                            retryAfterMs = None; response_body = None;
-                          })
-                 | Ok turn when turn.finish.reason = crate::turn::Unknown ->
-                     Error
-                       ( crate_::session_runner::provider_error retryable: true
-                          {
-                            crate::message::type_ = "incomplete-stream";
-                            message =
-                              "The provider response ended with an unknown \
-                               finish reason.";
-                            status = None;
-                            retryAfterMs = None; response_body = None;
-                          })
-                 | Ok _ -> ok))
-          with
-          | Error error -> (
-              last_attempt_output = *output_started;
-              /* step.ts: retry proposed when retryable, or after
-                 output on an interrupted stream; context-overflow /
-                 payload / media failures never reach the hook. Every
-                 other failure advances the policy schedule and reaches
-                 the hook, which may flip an unproposed decision. */
-              let proposed =
-                error.crate::session_runner::retryable
-                || (*output_started
-                   && error.crate::session_runner::error.type_ = "incomplete-stream")
-              in
-              let excluded =
-                rt_list_mem error.crate::session_runner::error.type_
-                  [
-                    "context-overflow";
-                    "payload-too-large";
-                    "media-limit";
-                    "aborted";
-                  ]
-              in
-              if excluded then Error error
-              else
-                match
-                  crate::session_runner::retry_policy_decision retry_state
-                    { error with crate::session_runner::retryable = proposed }
-                with
-                | None -> Error error
-                | Some decision -> (
-                    match
-                      retry_hook_decision attempt: (attempt + 1)
-                        error: error.crate::session_runner::error body: error.body
-                        retry: decision.crate::session_runner::retry
-                        delay_ms: decision.crate::session_runner::delay_ms ()
-                    with
-                    | exception Retry_refresh_failed message ->
-                        Error
-                          ( crate_::session_runner::provider_error
-                             {
-                               crate::message::type_ = "provider.auth";
-                               message;
-                               status = error.crate::session_runner::error.status;
-                               retryAfterMs = None; response_body = None;
-                             })
-                    | None -> Error error
-                    | Some delay_ms ->
-                        let fresh_assistant = *output_started in
-                        let history =
-                          if fresh_assistant then {
-                            /* Settle the partial assistant as failed;
-                               the surface fold splits on the
-                               Step_finish/Step_start pair below. */
-                            let partial =
-                              crate::message::assistant agent: agent_id ~model
-                                time_completed: ( crate_::message::now_ms ())
-                                finish: "error"
-                                error: (session_error error.error)
-                                ( crate_::message::fail_unsettled_tools
-                                   ( crate_::turn::content
-                                      ( crate_::turn::fold (rt_list_rev, events))))
-                            in
-                            ignore ( crate_::session::add_message session partial);
-                            persist_session ctx session;
-                            emit
-                              (crate::turn::Step_finish
-                                 {
-                                   index = step;
-                                   finish =
-                                     {
-                                       crate::turn::reason = crate::turn::Error;
-                                       detail =
-                                         Some error.crate::session_runner::error.message;
-                                       raw = None;
-                                     };
-                                   usage = None;
-                                   native = None;
-                                 });
-                            load_history ()
-                          }
-                          else history
-                        in
-                        rt_option_iter
-                          (fun on_retry ->
-                            on_retry attempt: (attempt + 1) ~delay_ms
-                              error: (session_error error.error)
-                              ~fresh_assistant)
-                          on_retry;
-                        /* Fresh-assistant retry: the partial step just
-                           settled into history; start the fresh step
-                           now (after on_retry rotated the publisher
-                           assistant) so the surface fold resets before
-                           the retry wait, instead of painting the
-                           partial twice for the whole delay. */
-                        if fresh_assistant then {
-                          emit (crate::turn::Step_start { index = step });
-                          step_started = true
-                        };
-                        /* runner/llm.ts Retry wait: an interrupt during
-                           the wait settles the step instead of running
-                           the next attempt (a retry-after can be
-                           minutes). */
-                        let rec wait remaining_ms =
-                          if crate::session_execution::is_interrupted session.crate::session::id
-                          then false
-                          else if remaining_ms <= 0 then true
-                          else {
-                            rt_thread_delay
-                              (float_of_int (min 50 remaining_ms) / 1000.);
-                            wait (remaining_ms - 50)
-                          }
-                        in
-                        if wait delay_ms then
-                          attempt_loop (attempt + 1) history
-                        else
-                          Error
-                            ( crate_::session_runner::provider_error
-                               {
-                                 crate::message::type_ = "aborted";
-                                 message = "Step interrupted";
-                                 status = None;
-                                 retryAfterMs = None; response_body = None;
-                               })))
-          | result -> result
-        in
-        /* cxu save call limit counting: one count per chat
-           step (one provider call; step retries not recounted),
-           per session per model. */
-        save_limit_count_call ctx session_id: session.crate::session::id ~model;
-        match attempt_loop 1 history with
-        | Error _ as error -> error
-        | Ok _ -> (
-            match crate::turn::complete ( crate_::turn::fold (rt_list_rev, events)) with
-            | Error message ->
-                /* step.ts: no terminal finish is an incomplete-stream
-                   provider failure, never a silent success. */
-                Error
-                  ( crate_::session_runner::provider_error retryable: true
-                     {
-                       crate::message::type_ = "incomplete-stream";
-                       message;
-                       status = None;
-                       retryAfterMs = None; response_body = None;
-                     })
-            | Ok turn
-              when turn.finish.reason = crate::turn::Content_filter
-                   || turn.finish.reason = crate::turn::Unknown ->
-                /* step.ts: content-filter / unknown finish never run
-                   tools; unsettled calls settle interrupted and the
-                   step fails (unknown is incomplete-stream). */
-                let error : crate::message::error =
-                  if turn.finish.reason = crate::turn::Content_filter then
-                    {
-                      type_ = "provider.content-filter";
-                      message =
-                        rt_option_value turn.finish.detail
-                          default: "The provider response was filtered.";
-                      status = None;
-                      retryAfterMs = None; response_body = None;
-                    }
-                  else
-                    {
-                      type_ = "incomplete-stream";
-                      message =
-                        "The provider response ended with an unknown finish \
-                         reason.";
-                      status = None;
-                      retryAfterMs = None; response_body = None;
-                    }
-                in
-                ignore
-                  (Session.add_message session
-                     (Message.assistant ~agent:agent_id ~model
-                        ~time_completed:(Message.now_ms ()) ~finish:"error"
-                        error: (session_error error)
-                        ( crate_::message::fail_unsettled_tools turn.content)));
-                persist_session ctx session;
-                Error
-                  ( crate_::session_runner::provider_error
-                     retryable: (turn.finish.reason = crate::turn::Unknown)
-                     error)
-            | Ok turn ->
-                let structured =
-                  crate::codemode_agents_wire::expected_output session
-                in
-                /* session.tool.progress: publish to the surface and
-                   keep the last metadata per call, so a failure
-                   settles with the progress snapshot merged under its
-                   own metadata (publish-stream-event failureSnapshot). */
-                let progress_by_id = rt_hashtbl_create 8 in
-                let progress_mutex = rt_mutex_create () in
-                /* Pre-allocated step message id: tool authorization
-                   context and the video recovery target name the
-                   assistant message the calls land in. */
-                let message_id = crate::message::create_id () in
-                let context =
-                  crate::tool_loop::make_context ~message_id
-                    cwd: (session_cwd_directory session)
-                    location: (session_directory session)
-                    project_directory: 
-                      ( crate_::system_prompt::project_directory
-                         (session_directory session))
-                    subagent_join: (flag "subagent_join")
-                    codemode_shell_timeout: (flag "codemode_shell_timeout")
-                    wait_offered: wait
-                    session_id: session.crate::session::id
-                    permission_scope: (project_id_of (session_directory session))
-                    policy: 
-                      (policy_of agent session)
-                    managed_fn: (fun () ->
-                      crate::managed_policy::statements_of_entries ctx.config_entries)
-                    ~saved ask: ask_fn ~last_step formatter: ctx.formatter
-                    on_save: (permission_saved_persist ctx session)
-                    progress: (fun ~id metadata ->
-                      rt_mutex_lock progress_mutex;
-                      rt_hashtbl_replace progress_by_id id metadata;
-                      rt_mutex_unlock progress_mutex;
-                      emit (crate::turn::Tool_progress { id; metadata }))
-                    question_ask: hooks.question_ask
-                    subagent_handler: hooks.subagent_handler
-                    websearch_handler: hooks.websearch_handler
-                    skill_resolve: hooks.skill_resolve
-                    instruction_discover: hooks.instruction_discover
-                    wait_handler: hooks.wait_handler
-                    cancel_handler: hooks.cancel_handler
-                    env_secret_handler: hooks.env_secret_handler
-                    shell_env: hooks.shell_env redactor: hooks.redactor
-                    namespace_handler: hooks.namespace_handler
-                    media_handler: hooks.media_handler
-                    cd_handler: hooks.cd_handler
-                    classify_handler: hooks.classify_handler
-                    todo_enabled: (flag_of ctx "todo")
-                    full_codemode: (flag_of ctx "full_codemode")
-                    tool_output: ctx.config_wire.crate::config_wire::tool_output
-                    shell_select: ctx.config_wire.crate::config_wire::shell
-                    agent_id: agent.crate::agent::id
-                    home: ( crate_::platform::paths::current ()).home
-                    simulated_tools: 
-                      (simulated_permission_list simulated_tools)
-                    simulated_handler: 
-                      (simulated_handler_of simulated_snapshot
+// RT-STUB-BODY:     and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
+// RT-STUB-BODY:         ~agent_id ~model ~emit =
+// RT-STUB-BODY:       /* priten auto-follow-up: snapshot the driving prompt kind
+// RT-STUB-BODY:          and, only while enabled for this session, tee the final
+// RT-STUB-BODY:          stepRtAny events. The tee lets the completion hook settle
+// RT-STUB-BODY:          this turnRtAny final assistant into history before an auto
+// RT-STUB-BODY:          question is added (the caller settles only the last
+// RT-STUB-BODY:          step of the whole transport, so recursing without
+// RT-STUB-BODY:          settling would lose this answer -- content loss). */
+// RT-STUB-BODY:       let (priten_entry_id, priten_entry_kind ) =
+// RT-STUB-BODY:         priten_turn_kind_at_entry(session)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let priten_tee_active =
+// RT-STUB-BODY:         match priten_auto_peek(ctx, session.id) {
+// RT-STUB-BODY:          Some(state) => (
+// RT-STUB-BODY:             rt_mutex_lock(ctx.priten_auto_mutex);
+// RT-STUB-BODY:             let enabled = state.enabled ;
+// RT-STUB-BODY:             rt_mutex_unlock(ctx.priten_auto_mutex);
+// RT-STUB-BODY:             enabled && session.parentID = None
+// RT-STUB-BODY:         ),  None => ( false
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let priten_events = rt_ref(vec![]) ;
+// RT-STUB-BODY:       let emit =
+// RT-STUB-BODY:         if not priten_tee_active { emit
+// RT-STUB-BODY:         } else {
+// RT-STUB-BODY:           |event|
+// RT-STUB-BODY:             (match event {
+// RT-STUB-BODY:               crate::turn::Step_start(_) | crate::turn::Text_start(_) | crate::turn::Text_delta(_)
+// RT-STUB-BODY:              | crate::turn::Text_end(_) | crate::turn::Reasoning_start(_)
+// RT-STUB-BODY:              | crate::turn::Reasoning_delta(_) | crate::turn::Reasoning_end(_)
+// RT-STUB-BODY:              | crate::turn::Step_finish(_), | crate::turn::Finish(_) => (
+// RT-STUB-BODY:                  priten_events = rt_cons(event, *priten_events)
+// RT-STUB-BODY:              ),  _ => ( ()) } );
+// RT-STUB-BODY:             emit event
+// RT-STUB-BODY:        } ;
+// RT-STUB-BODY:       /* advanceToStep boundary: a compaction control admitted since
+// RT-STUB-BODY:          the last step owns this boundary before the model runs. */
+// RT-STUB-BODY:       rt_option_iter((|boundary| boundary ctx session.id), *compaction_boundary_hook);
+// RT-STUB-BODY:       /* resume(): a ready idle summary is taken before promoting
+// RT-STUB-BODY:          the next prompt; the history load below picks it up. */
+// RT-STUB-BODY:       ignore
+// RT-STUB-BODY:         (rt_option_fold(*compaction_resume_hook) none: false
+// RT-STUB-BODY:            some: (|resume| resume ctx session.id));
+// RT-STUB-BODY:       /* runStep auto check: compact when due before the step; a
+// RT-STUB-BODY:          failed auto compaction fails the step, a completed one is
+// RT-STUB-BODY:          picked up by the history load below. */
+// RT-STUB-BODY:       match
+// RT-STUB-BODY:         rt_option_fold(*compaction_auto_hook, (Ok()), (|auto| auto ctx session.id))
+// RT-STUB-BODY:       {
+// RT-STUB-BODY:        Err(error) => (
+// RT-STUB-BODY:           stash_turn_error(session.id, error);
+// RT-STUB-BODY:           Err(error.message)
+// RT-STUB-BODY:       ),  Ok() => (
+// RT-STUB-BODY:       /* precompute: near the ceiling a background summary starts
+// RT-STUB-BODY:          before the step runs. */
+// RT-STUB-BODY:       rt_option_iter((|precompute| precompute ctx session.id None), *compaction_precompute_hook)) } ;
+// RT-STUB-BODY:       let ask_fn =
+// RT-STUB-BODY:         rt_option_value(ask, (|request|
+// RT-STUB-BODY:             crate::permission::noninteractive_reply auto: false request))
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let saved = ref (permission_saved_load(ctx, session)) ;
+// RT-STUB-BODY:       let (mode, wait ) =
+// RT-STUB-BODY:         ensure_codemode ask: ask_fn ~saved ctx session ~agent_id ~model
+// RT-STUB-BODY:           ~emit
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let agent = agent_info(ctx, agent_id) ;
+// RT-STUB-BODY:       /* Tool.snapshot definitions for this session: execute appended
+// RT-STUB-BODY:          unless policy denies it; structured_output only for a schema
+// RT-STUB-BODY:          agent() child (codemode_agents plugin context hook). */
+// RT-STUB-BODY:       let flags =
+// RT-STUB-BODY:         crate::server_seed::resolve_flags(app_channel(), ctx.config_entries)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let flag = |key|
+// RT-STUB-BODY:         match rt_list_assoc_opt(key, flags) {
+// RT-STUB-BODY:          Some(state) => ( state.enabled
+// RT-STUB-BODY:         ),  None => ( false
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       let policy = policy_of(agent, session) ;
+// RT-STUB-BODY:       let (simulated_snapshot, simulated_tools ) = simulated_tools_snapshot() ;
+// RT-STUB-BODY:       let tools =
+// RT-STUB-BODY:         crate::runner_provider::model_tools(mode, wait, simulated_tools, (if model.id == "" { None
+// RT-STUB-BODY:              } else {
+// RT-STUB-BODY:                /* model-policy.ts usesPatch reads the catalog modelRtAny id
+// RT-STUB-BODY:                   and modelID; fall back to the RtRef<selected>RtAny id. */
+// RT-STUB-BODY:                match
+// RT-STUB-BODY:                  crate::models_catalog::find_model(ctx.catalog, model.providerID, model.id)
+// RT-STUB-BODY:                {
+// RT-STUB-BODY:                 Some(info) => ( Some((info.id, info.model_id))
+// RT-STUB-BODY:                ),  None => ( Some((model.id, model.id))) } ), (rt_list_mem("todowrite", (gated_tools_of(ctx))).registered), (websearch_available(ctx)), (flag "env_secrets"), (flag "subagent_join"), ( crate::tool_task::subagent::available_description registry: ctx.agents
+// RT-STUB-BODY:                selected: agent
+// RT-STUB-BODY:                ( crate::tool_task::subagent::description(wait, (flag "subagent_join"), ()))), (not ( crate::permission::is_action_denied(policy, "subagent"))
+// RT-STUB-BODY:             && crate::tool_task::subagent::depth_reached(ctx.store, (subagent_depth_limit(ctx)), session)
+// RT-STUB-BODY:                = None), (rt_list_filter(( crate::permission::is_action_denied(policy)), (rt_list_map((|d: crate::tool_loop::definition| d.permission_action), ( crate::tool_loop::registry
+// RT-STUB-BODY:                   @ rt_list_map(fst, (plugin_surface_tools(ctx)))))))), (plugin_surface_tools(ctx)), (if mode.agents {
+// RT-STUB-BODY:                rt_option_map((|output: crate::codemode_exec::output_schema| output.json), ( crate::codemode_agents_wire::expected_output(session)))
+// RT-STUB-BODY:              } else { None } ), (namespace_gates session_id: session.id ctx), (artifact_description_of(ctx)), ( crate::permission::is_action_denied((policy_of(agent, session)), "execute")), (media_available(ctx, "image")), (media_available(ctx, "video")), (flag "machines"), (media_models(ctx, "decision") != vec![]), (flag "codemode_shell_timeout"), ( crate::platform::shell::name(( crate::platform::shell::resolve_service(ctx.config_wire.shell, crate::platform::Shell.Compat)))), (session.location.workspaceID = None), (session.location.workspaceID = None), ())
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       /* Plugin frontend only: dialogue tools the live frontend
+// RT-STUB-BODY:          renderer injects for its session. [None] on every occ
+// RT-STUB-BODY:          surface and for subagent children. */
+// RT-STUB-BODY:       let frontend_context = frontend_context_of(session.id) ;
+// RT-STUB-BODY:       let tools =
+// RT-STUB-BODY:         match frontend_context {
+// RT-STUB-BODY:          Some(context) => ( tools @ context.definitions
+// RT-STUB-BODY:         ),  None => ( tools
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       /* tool.ts DirectOffers: the unlisted-tool resolver may reach a
+// RT-STUB-BODY:          registry tool outside the execute inventory only while this
+// RT-STUB-BODY:          request offers it direct. */
+// RT-STUB-BODY:       (match rt_hashtbl_find_opt(codemode_hosts, session.id) {
+// RT-STUB-BODY:         Some(host) => (
+// RT-STUB-BODY:            crate::codemode_exec::set_offered(host, (rt_list_map((|tool: crate::provider_openai::tool| tool.name), tools)))
+// RT-STUB-BODY:        ),  None => ( ()) } );
+// RT-STUB-BODY:       /* History is loaded fresh at every step (advanceToStep), not
+// RT-STUB-BODY:          snapshotted at turn start: messages admitted mid-turn (steer
+// RT-STUB-BODY:          prompt, background-child notice, goal synthetic, a landed
+// RT-STUB-BODY:          compaction checkpoint) must reach the next step, and the
+// RT-STUB-BODY:          intermediate assistant settled below is already in the
+// RT-STUB-BODY:          session, so it appears exactly once. A snapshot made the
+// RT-STUB-BODY:          model answer without the newest instruction. */
+// RT-STUB-BODY:       let load_history_count() =
+// RT-STUB-BODY:         let promoted = crate::session_deep::promote_inbox(ctx.deep, session) ;
+// RT-STUB-BODY:         /* runner/llm.ts loadContext: mode.repl + needsEmptyNotice +
+// RT-STUB-BODY:            repl.isEmpty publishes the repl-reset synthetic once and
+// RT-STUB-BODY:            reloads history with it. */
+// RT-STUB-BODY:         (if mode.repl {
+// RT-STUB-BODY:            let history = crate::session::history(session) ;
+// RT-STUB-BODY:            if crate::codemode_exec::needs_empty_notice(history) {
+// RT-STUB-BODY:              let empty =
+// RT-STUB-BODY:                match
+// RT-STUB-BODY:                  ( rt_hashtbl_find_opt(codemode_hosts, session.id),
+// RT-STUB-BODY:                    ctx.wired )
+// RT-STUB-BODY:                {
+// RT-STUB-BODY:                 }  }  Some(host), Some(wired) => (
+// RT-STUB-BODY:                    crate::codemode_exec::repl_is_empty(host, ( crate::store_wiring::db(wired)), session.id)
+// RT-STUB-BODY:                ),  Some(host), None => (
+// RT-STUB-BODY:                    /* No database: warm bindings are the whole state. */
+// RT-STUB-BODY:                    crate::codemode_exec::bindings(host, session.id)
+// RT-STUB-BODY:                    = vec![]
+// RT-STUB-BODY:                ),  None, _ => ( true
+// RT-STUB-BODY:              ) } ;
+// RT-STUB-BODY:              if empty { {
+// RT-STUB-BODY:                ignore
+// RT-STUB-BODY:                  ( crate::session::add_message(session, ( crate::message::synthetic
+// RT-STUB-BODY:                        metadata: [ ("notice", crate::message::String("repl-reset")) ]
+// RT-STUB-BODY:                        description: "Code Mode REPL reset"
+// RT-STUB-BODY:                        crate::codemode_exec::empty_notice)));
+// RT-STUB-BODY:                persist_session(ctx, session)
+// RT-STUB-BODY:              } } );
+// RT-STUB-BODY:         /* Window first, then the goal reminder: inserting the
+// RT-STUB-BODY:            reminder into the full history put it before the
+// RT-STUB-BODY:            compaction checkpoint, where the downstream window
+// RT-STUB-BODY:            cut it -- after compaction the model forgot the goal. */
+// RT-STUB-BODY:         let windowed = crate::compaction::window_history(( crate::session::history(session))) ;
+// RT-STUB-BODY:         ( (match goal_of(ctx) {
+// RT-STUB-BODY:             Some(goal) => (
+// RT-STUB-BODY:                crate::goal_wire::context(goal, session.id, windowed)
+// RT-STUB-BODY:            ),  None => ( windowed) } ),
+// RT-STUB-BODY:           promoted )
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let load_history() = fst((load_history_count())) ;
+// RT-STUB-BODY:       /* Multi-step tool loop (runner/llm.ts): each provider stepRtAny
+// RT-STUB-BODY:          tool calls settle through Tool_loop (permission asks go to
+// RT-STUB-BODY:          the surface [ask]: TUI footer, run noninteractive, serve
+// RT-STUB-BODY:          pending reply), settled results emit as tool-result events
+// RT-STUB-BODY:          and feed the next stepRtAny history until no continuation.
+// RT-STUB-BODY:          Without this the turn ended at the first tool call and the
+// RT-STUB-BODY:          UI sat on the running tool row forever. */
+// RT-STUB-BODY:       let hooks =
+// RT-STUB-BODY:         tool_hooks_of(ctx, session, agent, emit, (|child|
+// RT-STUB-BODY:             stream_turn(ask_fn) settle_final: true ctx session: child
+// RT-STUB-BODY:               agent_id: 
+// RT-STUB-BODY:                 (rt_option_value(child.agent, "general"))
+// RT-STUB-BODY:               model: 
+// RT-STUB-BODY:                 (rt_option_value(child.model, empty_model_ref))
+// RT-STUB-BODY:               emit: (|_| ())), ask_fn, saved, (permission_saved_persist(ctx, session)), ())
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let system =
+// RT-STUB-BODY:         system_parts_for((session_directory(session)), session, ctx, agent)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       /* Frontend instruction injection is prompt rewriting too:
+// RT-STUB-BODY:          forbidden for the same free-gateway reason (Prompt_guard).
+// RT-STUB-BODY:          Dialogue tools may still be injected; instructions may not. */
+// RT-STUB-BODY:       let system =
+// RT-STUB-BODY:         match frontend_context {
+// RT-STUB-BODY:          Some { instruction = Some(_); _ } => (
+// RT-STUB-BODY:             failwith(crate::prompt_guard::error_message)
+// RT-STUB-BODY:         ),  _ => ( system
+// RT-STUB-BODY:       ) } ;
+// RT-STUB-BODY:       /* Whether the attempt that just failed had produced output;
+// RT-STUB-BODY:          overflow recovery is barred once it has (step.ts). */
+// RT-STUB-BODY:       let last_attempt_output = rt_ref(false) ;
+// RT-STUB-BODY:       let step_loop ?(boundary = false) step =
+// RT-STUB-BODY:         /* A continuation entry means the previous step just settled
+// RT-STUB-BODY:            into history (tool continuation, length/empty-stop rerun).
+// RT-STUB-BODY:            Emit Step_start at the boundary, not lazily with the next
+// RT-STUB-BODY:            provider event: the surface fold still holds the settled
+// RT-STUB-BODY:            step, and until it resets the transcript paints history
+// RT-STUB-BODY:            plus the same step again as the live tail -- the duplicate
+// RT-STUB-BODY:            block that lingered for the whole next-step TTFT and then
+// RT-STUB-BODY:            vanished (ghost duplicate, user screenshot 2026-12-24).
+// RT-STUB-BODY:            The original creates the next stepRtAny assistant message at
+// RT-STUB-BODY:            step start, so the boundary is its step-start point; the
+// RT-STUB-BODY:            first step stays lazy so a model-resolution failure prints
+// RT-STUB-BODY:            no header. */
+// RT-STUB-BODY:         if boundary { emit (crate::turn::Step_start { index = step }) } ;
+// RT-STUB-BODY:         /* Step boundary after the first: a compaction control
+// RT-STUB-BODY:            admitted during the previous step, and the auto check,
+// RT-STUB-BODY:            own this boundary before the model runs again. */
+// RT-STUB-BODY:         let boundary_error =
+// RT-STUB-BODY:           if crate::session_execution::is_interrupted(session.id) {
+// RT-STUB-BODY:             Some
+// RT-STUB-BODY:               {
+// RT-STUB-BODY:                 crate::message::type_ = "aborted";
+// RT-STUB-BODY:                 message = "Step interrupted";
+// RT-STUB-BODY:                 status = None;
+// RT-STUB-BODY:                 retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:               }
+// RT-STUB-BODY:           } else { if step == 1 { None
+// RT-STUB-BODY:           } else { {
+// RT-STUB-BODY:             rt_option_iter((|boundary| boundary ctx session.id), *compaction_boundary_hook);
+// RT-STUB-BODY:             match
+// RT-STUB-BODY:               rt_option_fold(*compaction_auto_hook, (Ok()), (|auto| auto ctx session.id))
+// RT-STUB-BODY:             {
+// RT-STUB-BODY:              Ok() => ( None
+// RT-STUB-BODY:             ),  Err(error) => ( Some(error)
+// RT-STUB-BODY:           ) } }
+// RT-STUB-BODY:          }  } ;
+// RT-STUB-BODY:         match boundary_error {
+// RT-STUB-BODY:          Some(error) => (
+// RT-STUB-BODY:             stash_turn_error(session.id, error);
+// RT-STUB-BODY:             Err( crate::session_runner::provider_error(error))
+// RT-STUB-BODY:         ),  None => (
+// RT-STUB-BODY:         /* runner/llm.ts recordStep: the session.experimental.step hook
+// RT-STUB-BODY:            runs before each model step, ahead of the input that step
+// RT-STUB-BODY:            delivers (load_history_count promotes it below), and its
+// RT-STUB-BODY:            messages are recorded straight into history as synthetic
+// RT-STUB-BODY:            messages -- they skip the inbox, so they never wake the
+// RT-STUB-BODY:            session or count as a prompt, and are hidden from transcripts
+// RT-STUB-BODY:            unless described. [first] is the first step since new input
+// RT-STUB-BODY:            started work after idle (step 1 of this turn; a steer batch
+// RT-STUB-BODY:            resets the allowance below without making its step first, as
+// RT-STUB-BODY:            in the original). The boundary auto-compaction above already
+// RT-STUB-BODY:            ran, so this also covers the originalRtAny repeat after an
+// RT-STUB-BODY:            in-step compaction. The goal reminder keeps riding
+// RT-STUB-BODY:            session/context (Goal_wire.context in load_history_count);
+// RT-STUB-BODY:            this hook is for external plugins. A hook failure keeps the
+// RT-STUB-BODY:            step running with no messages (only tool execute.before may
+// RT-STUB-BODY:            fail a call). */
+// RT-STUB-BODY:         (match ctx.plugin_wiring {
+// RT-STUB-BODY:           Some(wiring)
+// RT-STUB-BODY:            if crate::plugin_wiring::has_hook_point(wiring, "session", "experimental.step") => ( (
+// RT-STUB-BODY:              let event =
+// RT-STUB-BODY:                crate::json::Object((vec![
+// RT-STUB-BODY:                     ("sessionID", crate::json::String(session.id)),
+// RT-STUB-BODY:                     ("first", crate::json::Bool((step = 1))),
+// RT-STUB-BODY:                     ("messages", crate::json::Array(vec![]))
+// RT-STUB-BODY:                   ]
+// RT-STUB-BODY:                  /* generic: child sessions (subagent/swarm worker)
+// RT-STUB-BODY:                     name their parent so per-conversation plugins
+// RT-STUB-BODY:                     can tell a worker step from a main-session step */
+// RT-STUB-BODY:                  @
+// RT-STUB-BODY:                  match session.parentID {
+// RT-STUB-BODY:                   Some(parent) => ( [ ("parentID", crate::json::String(parent)) ]
+// RT-STUB-BODY:                  ),  None => ( vec![]) } ))
+// RT-STUB-BODY:              ;
+// RT-STUB-BODY:              match
+// RT-STUB-BODY:                crate::plugin_wiring::trigger(wiring, "session", "experimental.step", event)
+// RT-STUB-BODY:              {
+// RT-STUB-BODY:               Err(_) => ( ()
+// RT-STUB-BODY:              ),  Ok(edited) => (
+// RT-STUB-BODY:                  let recorded = crate::plugin_wiring::step_messages(edited) ;
+// RT-STUB-BODY:                  if recorded != vec![] { {
+// RT-STUB-BODY:                    rt_list_iter((|message|
+// RT-STUB-BODY:                        ignore ( crate::session::add_message(session, message))), recorded);
+// RT-STUB-BODY:                    persist_session(ctx, session)
+// RT-STUB-BODY:                  }) }  } )
+// RT-STUB-BODY:          ),  _ => ( ()) } )) } ;
+// RT-STUB-BODY:         let (history, promoted ) = load_history_count() ;
+// RT-STUB-BODY:         /* runner/llm.ts: promoting new input resets the step
+// RT-STUB-BODY:            allowance (a steer batch resets it once). */
+// RT-STUB-BODY:         let step = if promoted > 0 && step > 1 { 1 } else { step  } ;
+// RT-STUB-BODY:         let last_step =
+// RT-STUB-BODY:           match agent.steps {
+// RT-STUB-BODY:            Some(max) => ( step >= max
+// RT-STUB-BODY:           ),  None => ( false
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         /* A frontend switch_model action lands on the session
+// RT-STUB-BODY:            during a step; the next step of the same turn already
+// RT-STUB-BODY:            uses the new model. */
+// RT-STUB-BODY:         let model =
+// RT-STUB-BODY:           match frontend_context {
+// RT-STUB-BODY:            Some(_) => ( rt_option_value(session.model, model)
+// RT-STUB-BODY:           ),  None => ( model
+// RT-STUB-BODY:         ) } ;
+// RT-STUB-BODY:         let request : crate::session_runner::request =
+// RT-STUB-BODY:           {
+// RT-STUB-BODY:             session_id = session.id;
+// RT-STUB-BODY:             agent;
+// RT-STUB-BODY:             model;
+// RT-STUB-BODY:             step;
+// RT-STUB-BODY:             attempt = 1;
+// RT-STUB-BODY:             last_step;
+// RT-STUB-BODY:             system;
+// RT-STUB-BODY:             history =
+// RT-STUB-BODY:               (if last_step {
+// RT-STUB-BODY:                  history
+// RT-STUB-BODY:                  @ [
+// RT-STUB-BODY:                      crate::message::assistant_text(agent_id, model, (match crate::codemode_agents_wire::expected_output(session) {
+// RT-STUB-BODY:                          Some(_) => (
+// RT-STUB-BODY:                             "This is your last step: only structured_output \
+// RT-STUB-BODY:                              will run. Call structured_output now with your \
+// RT-STUB-BODY:                              result."
+// RT-STUB-BODY:                         | None -> crate::tool_loop::max_steps_prompt);
+// RT-STUB-BODY:                    ]
+// RT-STUB-BODY:                else history);
+// RT-STUB-BODY:           }
+// RT-STUB-BODY:         in
+// RT-STUB-BODY:         let events = ref [] in
+// RT-STUB-BODY:         /* Step_start is emitted lazily with the first provider event
+// RT-STUB-BODY:            on the first step: a model that fails resolution (unknown
+// RT-STUB-BODY:            provider/model) errors before any step starts, so run
+// RT-STUB-BODY:            prints no "> agent · model" header for it, matching the
+// RT-STUB-BODY:            original.  Continuation entries already emitted it at the
+// RT-STUB-BODY:            boundary above. */
+// RT-STUB-BODY:         let step_started = ref boundary in
+// RT-STUB-BODY:         let output_started = rt_ref(false) in
+// RT-STUB-BODY:         let emit_step = |event|
+// RT-STUB-BODY:           (match event with
+// RT-STUB-BODY:            | crate::turn::Text_start _ | crate::turn::Reasoning_start _
+// RT-STUB-BODY:            | crate::turn::Tool_input_start _ | crate::turn::Tool_input_error _
+// RT-STUB-BODY:            | crate::turn::Tool_call _ ->
+// RT-STUB-BODY:                output_started = true
+// RT-STUB-BODY:            | _ -> ());
+// RT-STUB-BODY:           if not *step_started then {
+// RT-STUB-BODY:             step_started = true;
+// RT-STUB-BODY:             emit (crate::turn::Step_start { index = step })
+// RT-STUB-BODY:           };
+// RT-STUB-BODY:           events = event :: *events;
+// RT-STUB-BODY:           emit event
+// RT-STUB-BODY:         in
+// RT-STUB-BODY:         /* runner/{step,retry}.ts: a retryable provider failure
+// RT-STUB-BODY:            retries the step, RetryScheduled published before the
+// RT-STUB-BODY:            wait. Before any output the same assistant message carries
+// RT-STUB-BODY:            the retry; after output the partial assistant settles as
+// RT-STUB-BODY:            failed and a fresh assistant takes the next attempt over
+// RT-STUB-BODY:            history including the failed message. The session.retry
+// RT-STUB-BODY:            plugin hook may refuse or override the delay
+// RT-STUB-BODY:            (retry.ts decide). */
+// RT-STUB-BODY:         let retry_state : crate::session_runner::retry_state =
+// RT-STUB-BODY:           crate::session_runner::fresh_retry_state()
+// RT-STUB-BODY:         in
+// RT-STUB-BODY:         let retry_hook_decision ~attempt ~error ?body ~retry ~delay_ms() =
+// RT-STUB-BODY:           retry_hook_decision ctx session_id: session.id ~agent_id
+// RT-STUB-BODY:             ~model ~attempt ~error ?body ~retry ~delay_ms()
+// RT-STUB-BODY:         in
+// RT-STUB-BODY:         let rec = |attempt_loop, attempt, history|
+// RT-STUB-BODY:           events = [];
+// RT-STUB-BODY:           output_started = false;
+// RT-STUB-BODY:           match
+// RT-STUB-BODY:             (match
+// RT-STUB-BODY:                (try
+// RT-STUB-BODY:                   crate::runner_routing::stream on_event: emit_step
+// RT-STUB-BODY:                     (runner_config ~session ~tools ctx)
+// RT-STUB-BODY:                     { request with attempt; history }
+// RT-STUB-BODY:                 with crate::provider_transport::Interrupted_stream ->
+// RT-STUB-BODY:                   Error
+// RT-STUB-BODY:                     ( crate::session_runner::provider_error
+// RT-STUB-BODY:                        {
+// RT-STUB-BODY:                          crate::message::type_ = "aborted";
+// RT-STUB-BODY:                          message = "Step interrupted";
+// RT-STUB-BODY:                          status = None;
+// RT-STUB-BODY:                          retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                        }))
+// RT-STUB-BODY:              with
+// RT-STUB-BODY:              | Error _ as error -> error
+// RT-STUB-BODY:              | Ok _ as ok -> (
+// RT-STUB-BODY:                  /* step.ts: a stream that ends without a terminal
+// RT-STUB-BODY:                     finish (or with an unknown finish) is an
+// RT-STUB-BODY:                     incomplete-stream provider failure inside the
+// RT-STUB-BODY:                     retry loop, not a success the caller settles
+// RT-STUB-BODY:                     unretried. Content-filter keeps its settle path
+// RT-STUB-BODY:                     below. */
+// RT-STUB-BODY:                  match crate::turn::complete ( crate::turn::fold (rt_list_rev, events)) with
+// RT-STUB-BODY:                  | Error message ->
+// RT-STUB-BODY:                      Error
+// RT-STUB-BODY:                        ( crate::session_runner::provider_error retryable: true
+// RT-STUB-BODY:                           {
+// RT-STUB-BODY:                             crate::message::type_ = "incomplete-stream";
+// RT-STUB-BODY:                             message;
+// RT-STUB-BODY:                             status = None;
+// RT-STUB-BODY:                             retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                           })
+// RT-STUB-BODY:                  | Ok turn when turn.finish.reason = crate::turn::Unknown ->
+// RT-STUB-BODY:                      Error
+// RT-STUB-BODY:                        ( crate::session_runner::provider_error retryable: true
+// RT-STUB-BODY:                           {
+// RT-STUB-BODY:                             crate::message::type_ = "incomplete-stream";
+// RT-STUB-BODY:                             message =
+// RT-STUB-BODY:                               "The provider response ended with an unknown \
+// RT-STUB-BODY:                                finish reason.";
+// RT-STUB-BODY:                             status = None;
+// RT-STUB-BODY:                             retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                           })
+// RT-STUB-BODY:                  | Ok _ -> ok))
+// RT-STUB-BODY:           with
+// RT-STUB-BODY:           | Error error -> (
+// RT-STUB-BODY:               last_attempt_output = *output_started;
+// RT-STUB-BODY:               /* step.ts: retry proposed when retryable, or after
+// RT-STUB-BODY:                  output on an interrupted stream; context-overflow /
+// RT-STUB-BODY:                  payload / media failures never reach the hook. Every
+// RT-STUB-BODY:                  other failure advances the policy schedule and reaches
+// RT-STUB-BODY:                  the hook, which may flip an unproposed decision. */
+// RT-STUB-BODY:               let proposed =
+// RT-STUB-BODY:                 error.retryable
+// RT-STUB-BODY:                 || (*output_started
+// RT-STUB-BODY:                    && error.error.type_ = "incomplete-stream")
+// RT-STUB-BODY:               in
+// RT-STUB-BODY:               let excluded =
+// RT-STUB-BODY:                 rt_list_mem error.error.type_
+// RT-STUB-BODY:                   [
+// RT-STUB-BODY:                     "context-overflow";
+// RT-STUB-BODY:                     "payload-too-large";
+// RT-STUB-BODY:                     "media-limit";
+// RT-STUB-BODY:                     "aborted";
+// RT-STUB-BODY:                   ]
+// RT-STUB-BODY:               in
+// RT-STUB-BODY:               if excluded then Error error
+// RT-STUB-BODY:               else
+// RT-STUB-BODY:                 match
+// RT-STUB-BODY:                   crate::session_runner::retry_policy_decision retry_state
+// RT-STUB-BODY:                     { error with crate::session_runner::retryable = proposed }
+// RT-STUB-BODY:                 with
+// RT-STUB-BODY:                 | None -> Error error
+// RT-STUB-BODY:                 | Some decision -> (
+// RT-STUB-BODY:                     match
+// RT-STUB-BODY:                       retry_hook_decision attempt: (attempt + 1)
+// RT-STUB-BODY:                         error: error.error body: error.body
+// RT-STUB-BODY:                         retry: decision.retry
+// RT-STUB-BODY:                         delay_ms: decision.delay_ms()
+// RT-STUB-BODY:                     with
+// RT-STUB-BODY:                     | exception Retry_refresh_failed message ->
+// RT-STUB-BODY:                         Error
+// RT-STUB-BODY:                           ( crate::session_runner::provider_error
+// RT-STUB-BODY:                              {
+// RT-STUB-BODY:                                crate::message::type_ = "provider.auth";
+// RT-STUB-BODY:                                message;
+// RT-STUB-BODY:                                status = error.error.status;
+// RT-STUB-BODY:                                retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                              })
+// RT-STUB-BODY:                     | None -> Error error
+// RT-STUB-BODY:                     | Some delay_ms ->
+// RT-STUB-BODY:                         let fresh_assistant = *output_started in
+// RT-STUB-BODY:                         let history =
+// RT-STUB-BODY:                           if fresh_assistant then {
+// RT-STUB-BODY:                             /* Settle the partial assistant as failed;
+// RT-STUB-BODY:                                the surface fold splits on the
+// RT-STUB-BODY:                                Step_finish/Step_start pair below. */
+// RT-STUB-BODY:                             let partial =
+// RT-STUB-BODY:                               crate::message::assistant agent: agent_id ~model
+// RT-STUB-BODY:                                 time_completed: ( crate::message::now_ms())
+// RT-STUB-BODY:                                 finish: "error"
+// RT-STUB-BODY:                                 error: (session_error error.error)
+// RT-STUB-BODY:                                 ( crate::message::fail_unsettled_tools
+// RT-STUB-BODY:                                    ( crate::turn::content
+// RT-STUB-BODY:                                       ( crate::turn::fold (rt_list_rev, events))))
+// RT-STUB-BODY:                             in
+// RT-STUB-BODY:                             ignore ( crate::session::add_message session partial);
+// RT-STUB-BODY:                             persist_session ctx session;
+// RT-STUB-BODY:                             emit
+// RT-STUB-BODY:                               (crate::turn::Step_finish
+// RT-STUB-BODY:                                  {
+// RT-STUB-BODY:                                    index = step;
+// RT-STUB-BODY:                                    finish =
+// RT-STUB-BODY:                                      {
+// RT-STUB-BODY:                                        crate::turn::reason = crate::turn::Error;
+// RT-STUB-BODY:                                        detail =
+// RT-STUB-BODY:                                          Some error.error.message;
+// RT-STUB-BODY:                                        raw = None;
+// RT-STUB-BODY:                                      };
+// RT-STUB-BODY:                                    usage = None;
+// RT-STUB-BODY:                                    native = None;
+// RT-STUB-BODY:                                  });
+// RT-STUB-BODY:                             load_history()
+// RT-STUB-BODY:                           }
+// RT-STUB-BODY:                           else history
+// RT-STUB-BODY:                         in
+// RT-STUB-BODY:                         rt_option_iter
+// RT-STUB-BODY:                           (fun on_retry ->
+// RT-STUB-BODY:                             on_retry attempt: (attempt + 1) ~delay_ms
+// RT-STUB-BODY:                               error: (session_error error.error)
+// RT-STUB-BODY:                               ~fresh_assistant)
+// RT-STUB-BODY:                           on_retry;
+// RT-STUB-BODY:                         /* Fresh-assistant retry: the partial step just
+// RT-STUB-BODY:                            settled into history; start the fresh step
+// RT-STUB-BODY:                            now (after on_retry rotated the publisher
+// RT-STUB-BODY:                            assistant) so the surface fold resets before
+// RT-STUB-BODY:                            the retry wait, instead of painting the
+// RT-STUB-BODY:                            partial twice for the whole delay. */
+// RT-STUB-BODY:                         if fresh_assistant then {
+// RT-STUB-BODY:                           emit (crate::turn::Step_start { index = step });
+// RT-STUB-BODY:                           step_started = true
+// RT-STUB-BODY:                         };
+// RT-STUB-BODY:                         /* runner/llm.ts Retry wait: an interrupt during
+// RT-STUB-BODY:                            the wait settles the step instead of running
+// RT-STUB-BODY:                            the next attempt (a retry-after can be
+// RT-STUB-BODY:                            minutes). */
+// RT-STUB-BODY:                         let rec = |wait, remaining_ms|
+// RT-STUB-BODY:                           if crate::session_execution::is_interrupted session.id
+// RT-STUB-BODY:                           then false
+// RT-STUB-BODY:                           else if remaining_ms <= 0 then true
+// RT-STUB-BODY:                           else {
+// RT-STUB-BODY:                             rt_thread_delay
+// RT-STUB-BODY:                               (rt_float_of_int (min 50 remaining_ms) / 1000.);
+// RT-STUB-BODY:                             wait (remaining_ms - 50)
+// RT-STUB-BODY:                           }
+// RT-STUB-BODY:                         in
+// RT-STUB-BODY:                         if wait delay_ms then
+// RT-STUB-BODY:                           attempt_loop (attempt + 1) history
+// RT-STUB-BODY:                         else
+// RT-STUB-BODY:                           Error
+// RT-STUB-BODY:                             ( crate::session_runner::provider_error
+// RT-STUB-BODY:                                {
+// RT-STUB-BODY:                                  crate::message::type_ = "aborted";
+// RT-STUB-BODY:                                  message = "Step interrupted";
+// RT-STUB-BODY:                                  status = None;
+// RT-STUB-BODY:                                  retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                                })))
+// RT-STUB-BODY:           | result -> result
+// RT-STUB-BODY:         in
+// RT-STUB-BODY:         /* cxu save call limit counting: one count per chat
+// RT-STUB-BODY:            step (one provider call; step retries not recounted),
+// RT-STUB-BODY:            per session per model. */
+// RT-STUB-BODY:         save_limit_count_call ctx session_id: session.id ~model;
+// RT-STUB-BODY:         match attempt_loop 1 history with
+// RT-STUB-BODY:         | Error _ as error -> error
+// RT-STUB-BODY:         | Ok _ -> (
+// RT-STUB-BODY:             match crate::turn::complete ( crate::turn::fold (rt_list_rev, events)) with
+// RT-STUB-BODY:             | Error message ->
+// RT-STUB-BODY:                 /* step.ts: no terminal finish is an incomplete-stream
+// RT-STUB-BODY:                    provider failure, never a silent success. */
+// RT-STUB-BODY:                 Error
+// RT-STUB-BODY:                   ( crate::session_runner::provider_error retryable: true
+// RT-STUB-BODY:                      {
+// RT-STUB-BODY:                        crate::message::type_ = "incomplete-stream";
+// RT-STUB-BODY:                        message;
+// RT-STUB-BODY:                        status = None;
+// RT-STUB-BODY:                        retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                      })
+// RT-STUB-BODY:             | Ok turn
+// RT-STUB-BODY:               when turn.finish.reason = crate::turn::Content_filter
+// RT-STUB-BODY:                    || turn.finish.reason = crate::turn::Unknown ->
+// RT-STUB-BODY:                 /* step.ts: content-filter / unknown finish never run
+// RT-STUB-BODY:                    tools; unsettled calls settle interrupted and the
+// RT-STUB-BODY:                    step fails (unknown is incomplete-stream). */
+// RT-STUB-BODY:                 let error : crate::message::error =
+// RT-STUB-BODY:                   if turn.finish.reason = crate::turn::Content_filter then
+// RT-STUB-BODY:                     {
+// RT-STUB-BODY:                       type_ = "provider.content-filter";
+// RT-STUB-BODY:                       message =
+// RT-STUB-BODY:                         rt_option_value turn.finish.detail
+// RT-STUB-BODY:                           default: "The provider response was filtered.";
+// RT-STUB-BODY:                       status = None;
+// RT-STUB-BODY:                       retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                     }
+// RT-STUB-BODY:                   else
+// RT-STUB-BODY:                     {
+// RT-STUB-BODY:                       type_ = "incomplete-stream";
+// RT-STUB-BODY:                       message =
+// RT-STUB-BODY:                         "The provider response ended with an unknown finish \
+// RT-STUB-BODY:                          reason.";
+// RT-STUB-BODY:                       status = None;
+// RT-STUB-BODY:                       retryAfterMs = None; response_body = None;
+// RT-STUB-BODY:                     }
+// RT-STUB-BODY:                 in
+// RT-STUB-BODY:                 ignore
+// RT-STUB-BODY:                   (Session.add_message session
+// RT-STUB-BODY:                      (Message.assistant ~agent:agent_id ~model
+// RT-STUB-BODY:                         ~time_completed:(Message.now_ms()) ~finish:"error"
+// RT-STUB-BODY:                         error: (session_error error)
+// RT-STUB-BODY:                         ( crate::message::fail_unsettled_tools turn.content)));
+// RT-STUB-BODY:                 persist_session ctx session;
+// RT-STUB-BODY:                 Error
+// RT-STUB-BODY:                   ( crate::session_runner::provider_error
+// RT-STUB-BODY:                      retryable: (turn.finish.reason = crate::turn::Unknown)
+// RT-STUB-BODY:                      error)
+// RT-STUB-BODY:             | Ok turn ->
+// RT-STUB-BODY:                 let structured =
+// RT-STUB-BODY:                   crate::codemode_agents_wire::expected_output session
+// RT-STUB-BODY:                 in
+// RT-STUB-BODY:                 /* session.tool.progress: publish to the surface and
+// RT-STUB-BODY:                    keep the last metadata per call, so a failure
+// RT-STUB-BODY:                    settles with the progress snapshot merged under its
+// RT-STUB-BODY:                    own metadata (publish-stream-event failureSnapshot). */
+// RT-STUB-BODY:                 let progress_by_id = rt_hashtbl_create 8 in
+// RT-STUB-BODY:                 let progress_mutex = rt_mutex_create() in
+// RT-STUB-BODY:                 /* Pre-allocated step message id: tool authorization
+// RT-STUB-BODY:                    context and the video recovery target name the
+// RT-STUB-BODY:                    assistant message the calls land in. */
+// RT-STUB-BODY:                 let message_id = crate::message::create_id() in
+// RT-STUB-BODY:                 let context =
+// RT-STUB-BODY:                   crate::tool_loop::make_context ~message_id
+// RT-STUB-BODY:                     cwd: (session_cwd_directory session)
+// RT-STUB-BODY:                     location: (session_directory session)
+// RT-STUB-BODY:                     project_directory: 
+// RT-STUB-BODY:                       ( crate::system_prompt::project_directory
+// RT-STUB-BODY:                          (session_directory session))
+// RT-STUB-BODY:                     subagent_join: (flag "subagent_join")
+// RT-STUB-BODY:                     codemode_shell_timeout: (flag "codemode_shell_timeout")
+// RT-STUB-BODY:                     wait_offered: wait
+// RT-STUB-BODY:                     session_id: session.id
+// RT-STUB-BODY:                     permission_scope: (project_id_of (session_directory session))
+// RT-STUB-BODY:                     policy: 
+// RT-STUB-BODY:                       (policy_of agent session)
+// RT-STUB-BODY:                     managed_fn: (fun () ->
+// RT-STUB-BODY:                       crate::managed_policy::statements_of_entries ctx.config_entries)
+// RT-STUB-BODY:                     ~saved ask: ask_fn ~last_step formatter: ctx.formatter
+// RT-STUB-BODY:                     on_save: (permission_saved_persist ctx session)
+// RT-STUB-BODY:                     progress: (fun ~id metadata ->
+// RT-STUB-BODY:                       rt_mutex_lock progress_mutex;
+// RT-STUB-BODY:                       rt_hashtbl_replace progress_by_id id metadata;
+// RT-STUB-BODY:                       rt_mutex_unlock progress_mutex;
+// RT-STUB-BODY:                       emit (crate::turn::Tool_progress { id; metadata }))
+// RT-STUB-BODY:                     question_ask: hooks.question_ask
+// RT-STUB-BODY:                     subagent_handler: hooks.subagent_handler
+// RT-STUB-BODY:                     websearch_handler: hooks.websearch_handler
+// RT-STUB-BODY:                     skill_resolve: hooks.skill_resolve
+// RT-STUB-BODY:                     instruction_discover: hooks.instruction_discover
+// RT-STUB-BODY:                     wait_handler: hooks.wait_handler
+// RT-STUB-BODY:                     cancel_handler: hooks.cancel_handler
+// RT-STUB-BODY:                     env_secret_handler: hooks.env_secret_handler
+// RT-STUB-BODY:                     shell_env: hooks.shell_env redactor: hooks.redactor
+// RT-STUB-BODY:                     namespace_handler: hooks.namespace_handler
+// RT-STUB-BODY:                     media_handler: hooks.media_handler
+// RT-STUB-BODY:                     cd_handler: hooks.cd_handler
+// RT-STUB-BODY:                     classify_handler: hooks.classify_handler
+// RT-STUB-BODY:                     todo_enabled: (flag_of ctx "todo")
+// RT-STUB-BODY:                     full_codemode: (flag_of ctx "full_codemode") } ), ctx.config_wire.tool_output, ctx.config_wire.shell, agent.id, ( crate::platform::paths::current())).home
+// RT-STUB-BODY:                     simulated_tools: 
+// RT-STUB-BODY:                       (simulated_permission_list(simulated_tools))
+// RT-STUB-BODY:                     simulated_handler: 
+// RT-STUB-BODY:                       (simulated_handler_of(simulated_snapshot)
 }

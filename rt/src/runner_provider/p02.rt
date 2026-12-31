@@ -2,850 +2,940 @@
 // part 02 of runner_provider
 use super::{p01::*, p03::*, p04::*, p05::*, p06::*, p07::*, p08::*, p09::*};
 
-pub fn tool_schemas() {
-  [
-    ( "read",
-      schema
-        [
-          ("path", string_schema "File or directory to read"),
-          ("offset",
-            integer_schema
-              "The line or directory entry to start reading from (1-based)"),
-          ( "limit",
+pub fn tool_schemas() -> Vec<(String, crate::message::Json)> {
+  rt_append(vec![
+    ("read".to_string(),
+      schema(vec![
+          ("path".to_string(), string_schema("File or directory to read")),
+          ("offset".to_string(),
+            integer_schema("The line or directory entry to start reading from (1-based)")),
+          ("limit".to_string(),
             // NonNegativeInt
-            crate::message::object
-              [
-                ("type_", crate::message::string("integer")),
-                ("minimum", crate::message::int(0)),
-                ( "description",
-                  crate::message::string
-                    "The maximum number of lines or directory entries to \
-                     read (defaults to and capped at 2000)" ),
-              ] ),
-        ]
-        [ "path" ] ),
-    ( "glob",
-      schema
-        [
-          ("pattern", string_schema "Glob pattern to match files against"),
-          ("path",
-            string_schema
-              "Directory to search. Defaults to the current working directory."),
-          ("hidden",
-            boolean_schema
-              "Include hidden files and directories (default: false)."),
-          ( "limit",
-            integer_schema
-              "Maximum number of matching files to return (default: 100)" ),
-        ]
-        [ "pattern" ] ),
-    ( "grep",
-      schema
-        [
-          ("pattern",
-            string_schema
-              "Regular expression or literal text to match in file contents."),
-          ("path",
-            string_schema
-              "File or directory to search. Defaults to the current working \
-               directory."),
-          ("include",
-            string_schema
-              "Glob pattern to filter files (for example, \"*.js\" or \
-               \"*.{ts,tsx}\")"),
-          ( "literal",
-            boolean_schema
-              "Treat `pattern` as exact text instead of a regular expression \
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("integer")),
+                ("minimum".to_string(), rt_msg_int(0)),
+                ("description".to_string(),
+                  rt_msg_string("The maximum number of lines or directory entries to \
+                     read (defaults to and capped at 2000)") ),
+              ]) ),
+        ], vec!["path".to_string()]) ),
+    ("glob".to_string(),
+      schema(vec![
+          ("pattern".to_string(), string_schema("Glob pattern to match files against")),
+          ("path".to_string(),
+            string_schema("Directory to search. Defaults to the current working directory.")),
+          ("hidden".to_string(),
+            boolean_schema("Include hidden files and directories (default: false).")),
+          ("limit".to_string(),
+            integer_schema("Maximum number of matching files to return (default: 100)") ),
+        ], vec!["pattern".to_string()]) ),
+    ("grep".to_string(),
+      schema(vec![
+          ("pattern".to_string(),
+            string_schema("Regular expression or literal text to match in file contents.")),
+          ("path".to_string(),
+            string_schema("File or directory to search. Defaults to the current working \
+               directory.")),
+          ("include".to_string(),
+            string_schema("Glob pattern to filter files (for example, \"*.js\" or \
+               \"*.{ts,tsx}\")")),
+          ("literal".to_string(),
+            boolean_schema("Treat `pattern` as exact text instead of a regular expression \
                (default: false). When true, alternation (`|`) and other regex \
                operators are matched literally, omit `literal` for regex \
-               searches." ),
-          ("caseSensitive",
-            boolean_schema "Use case-sensitive matching (default: true)."),
-          ("limit",
-            integer_schema
-              "Maximum number of matching lines to return (default: 100)"),
-        ]
-        [ "pattern" ] ),
-    ( "edit",
-      schema
-        [
-          ("path", string_schema "File to edit"),
-          ("oldString", string_schema "Exact text to find and replace"),
-          ("newString",
-            string_schema
-              "Text to replace oldString with (must differ from oldString)"),
-          ("replaceAll",
-            boolean_schema
-              "Whether to replace every occurrence of oldString. When false, \
-               oldString must match exactly once. Defaults to false."),
-        ]
-        [ "path", "oldString", "newString" ] ),
-    ( "write",
-      schema
-        [
-          ("path", string_schema "Path to the file to write to"),
-          ("content", string_schema "Content to write to the file"),
-        ]
-        [ "path", "content" ] ),
-    ( "patch",
-      schema
-        [
-          ( "patchText",
-            string_schema
-              "The full patch text describing add, update, and delete operations" ),
-        ]
-        [ "patchText" ] ),
-    ("shell", shell_input_schema ()),
-    ( "question",
-      schema
-        [
-          ( "questions",
-            crate::message::object
-              [
-                ("type_", crate::message::string("array")),
-                ("description", crate::message::string("Questions to ask")),
-                ("minItems", crate::message::int(1)),
-                ( "items",
-                  schema
-                    [
-                      ("question", string_schema "Complete question"),
-                      ( "header",
-                        string_schema "Very short label (max 30 chars)" ),
-                      ( "options",
-                        crate::message::object
-                          [
-                            ("type_", crate::message::string("array")),
-                            ( "description",
-                              crate::message::string("Available choices") ),
-                            ( "items",
-                              schema
-                                [
-                                  ( "label",
-                                    string_schema
-                                      "Display text (1-5 words, concise)" ),
-                                  ( "description",
-                                    string_schema "Explanation" ),
-                                ]
-                                [ "label", "description" ] ),
-                          ] ),
-                      ( "multiple",
-                        boolean_schema "Allow selecting multiple choices" ),
-                    ]
-                    [ "question", "header", "options" ] ),
-              ] ),
-        ]
-        [ "questions" ] ),
-    ( "subagent",
-      schema
-        (crate::list::map
-           (|(name, description)|
-             ( name,
-               if name = "sessionID" {
-                 crate::message::object
-                   [
-                     ("type_", crate::message::string("string_")),
-                     ("pattern", crate::message::string("^ses")),
-                     ("description", crate::message::string(description)),
-                   ]
-               } else { string_schema description ))
-           crate::tool_task::subagent::field_descriptions)
-        [ "agent", "description", "prompt" ] ),
-    ( "todowrite",
-      schema
-        [
-          ( "todos",
-            crate::message::object
-              [
-                ("type_", crate::message::string("array")),
-                ("description", crate::message::string("The updated todo list_")),
-                ( "items",
-                  schema
-                    [
-                      ( "content",
-                        string_schema "Brief description of the task" ),
-                      ( "status",
-                        crate::message::object
-                          [
-                            ("type_", crate::message::string("string_")),
-                            ( "description",
-                              crate::message::string
-                                "Current status of the task: pending, \
-                                 in_progress, completed, cancelled" ),
-                            ( "enum",
-                              crate::message::array
-                                (crate::list::map
-                                   (|v| crate::message::string(v))
-                                   [
-                                     "pending",
-                                     "in_progress",
-                                     "completed",
-                                     "cancelled",
-                                   ]) ),
-                          ] ),
-                    ]
-                    [ "content", "status" ] ),
-              ] ),
-        ]
-        [ "todos" ] ),
-    ( "webfetch",
-      schema
-        [
-          ("url", string_schema crate::tool_web::webfetch::url_parameter),
-          ( "format",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "description",
-                  crate::message::string(crate)::tool_web::webfetch::format_parameter ),
-                ( "enum",
-                  crate::message::array
-                    (crate::list::map
-                       (|v| crate::message::string(v))
-                       [ "text", "markdown", "html" ]) ),
-              ] ),
-          ( "timeout",
-            crate::message::object
-              [
-                ("type_", crate::message::string("number")),
-                ( "description",
-                  crate::message::string(crate)::tool_web::webfetch::timeout_parameter ),
-              ] ),
-        ]
-        [ "url" ] ),
-    ( "websearch",
-      schema
-        [ ("query", string_schema crate::tool_web::websearch::query_parameter) ]
-        [ "query" ] ),
+               searches.") ),
+          ("caseSensitive".to_string(),
+            boolean_schema("Use case-sensitive matching (default: true).")),
+          ("limit".to_string(),
+            integer_schema("Maximum number of matching lines to return (default: 100)")),
+        ], vec!["pattern".to_string()]) ),
+    ("edit".to_string(),
+      schema(vec![
+          ("path".to_string(), string_schema("File to edit")),
+          ("oldString".to_string(), string_schema("Exact text to find and replace")),
+          ("newString".to_string(),
+            string_schema("Text to replace oldString with (must differ from oldString)")),
+          ("replaceAll".to_string(),
+            boolean_schema("Whether to replace every occurrence of oldString. When false, \
+               oldString must match exactly once. Defaults to false.")),
+        ], vec!["path".to_string(), "oldString".to_string(), "newString".to_string()]) ),
+    ("write".to_string(),
+      schema(vec![
+          ("path".to_string(), string_schema("Path to the file to write to")),
+          ("content".to_string(), string_schema("Content to write to the file")),
+        ], vec!["path".to_string(), "content".to_string()]) ),
+    ("patch".to_string(),
+      schema(vec![
+          ("patchText".to_string(),
+            string_schema("The full patch text describing add, update, and delete operations") ),
+        ], vec!["patchText".to_string()]) ),
+    ("shell".to_string(), shell_input_schema(false, false, false, false)),
+    ("question".to_string(),
+      schema(vec![
+          ("questions".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("array")),
+                ("description".to_string(), rt_msg_string("Questions to ask")),
+                ("minItems".to_string(), rt_msg_int(1)),
+                ("items".to_string(),
+                  schema(vec![
+                      ("question".to_string(), string_schema("Complete question")),
+                      ("header".to_string(),
+                        string_schema("Very short label (max 30 chars)") ),
+                      ("options".to_string(),
+                        rt_msg_object(vec![
+                            ("type".to_string(), rt_msg_string("array")),
+                            ("description".to_string(),
+                              rt_msg_string("Available choices") ),
+                            ("items".to_string(),
+                              schema(vec![
+                                  ("label".to_string(),
+                                    string_schema("Display text (1-5 words, concise)") ),
+                                  ("description".to_string(),
+                                    string_schema("Explanation") ),
+                                ], vec!["label".to_string(), "description".to_string()]) ),
+                          ]) ),
+                      ("multiple".to_string(),
+                        boolean_schema("Allow selecting multiple choices") ),
+                    ], vec!["question".to_string(), "header".to_string(), "options".to_string()]) ),
+              ]) ),
+        ], vec!["questions".to_string()]) ),
+    ("subagent".to_string(),
+      schema(
+        rt_list_map(
+          |(name, description)| {
+            let field = if name == "sessionID" {
+              rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("pattern".to_string(), rt_msg_string("^ses")),
+                ("description".to_string(), rt_msg_string(description)),
+              ])
+            } else {
+              string_schema(description)
+            };
+            (name.to_string(), field)
+          },
+          crate::tool_task::subagent::field_descriptions(),
+        ),
+        vec![
+          "agent".to_string(),
+          "description".to_string(),
+          "prompt".to_string(),
+        ],
+      ) ),
+    ("todowrite".to_string(),
+      schema(vec![
+          ("todos".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("array")),
+                ("description".to_string(), rt_msg_string("The updated todo list")),
+                ("items".to_string(),
+                  schema(vec![
+                      ("content".to_string(),
+                        string_schema("Brief description of the task") ),
+                      ("status".to_string(),
+                        rt_msg_object(vec![
+                            ("type".to_string(), rt_msg_string("string")),
+                            ("description".to_string(),
+                              rt_msg_string("Current status of the task: pending, \
+                                 in_progress, completed, cancelled") ),
+                            ("enum".to_string(),
+                              rt_msg_array
+                                (rt_list_map(|v| rt_msg_string(v), vec!["pending".to_string(), "in_progress".to_string(), "completed".to_string(), "cancelled".to_string()])) ),
+                          ]) ),
+                    ], vec!["content".to_string(), "status".to_string()]) ),
+              ]) ),
+        ], vec!["todos".to_string()]) ),
+    ("webfetch".to_string(),
+      schema(vec![
+          ("url".to_string(), string_schema(&crate::tool_web::webfetch::url_parameter())),
+          ("format".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_web::webfetch::format_parameter()) ),
+                ("enum".to_string(),
+                  rt_msg_array
+                    (rt_list_map(|v| rt_msg_string(v), vec!["text".to_string(), "markdown".to_string(), "html".to_string()])) ),
+              ]) ),
+          ("timeout".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("number")),
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_web::webfetch::timeout_parameter()) ),
+              ]) ),
+        ], vec!["url".to_string()]) ),
+    ("websearch".to_string(),
+      schema(vec![ ("query".to_string(), string_schema(&crate::tool_web::websearch::query_parameter())) ], vec!["query".to_string()]) ),
     // Namespace tools (tool/plugin/{opencode,cross-session,
 // session-search,session-interrupt,artifact,mcp-resource,
 // mcp-events,machine,automation}.ts), keyed by effective name.
-    ( "opencode_session_rename",
-      schema
-        [
-          ( "sessionID",
-            patterned_string "Omit to rename the current session." "^ses" ),
-          ("title", non_empty_string "New session title."),
-        ]
-        [ "title" ] ),
-    ( "opencode_session_move",
-      schema
-        [
-          ( "sessionID",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "description",
-                  crate::message::string("Omit to move the current session.") ),
-                ("pattern", crate::message::string("^ses")),
-              ] ),
-          ( "directory",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "description",
-                  crate::message::string
-                    "Destination directory, relative to the target \
-                     session's directory or absolute. Supports ~." ),
-                ("minLength", crate::message::int(1)),
-              ] ),
-        ]
-        [ "directory" ] ),
-    ( "opencode_worktree_create",
-      schema [ ("name", non_empty_string "Worktree name.") ] [ "name" ] ),
-    ("opencode_worktree_list", schema Vec::new() Vec::new()),
-    ( "opencode_worktree_remove",
-      schema
-        [
-          ( "directory",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "description",
-                  crate::message::string("Absolute path of the worktree to remove.") ),
-                ("minLength", crate::message::int(1)),
-              ] ),
-          ( "force",
-            boolean_schema
-              "Discard modified and untracked files. Only set this when the \
-               user has confirmed forced removal." ),
-        ]
-        [ "directory" ] ),
-    ( "opencode_models",
-      schema
-        [
-          ( "query",
-            string_schema "Text to search for in model names and IDs." ),
-          ( "provider",
-            string_schema
-              "Provider ID or name to filter by. Try your own provider first." ),
-          ( "type_",
-            enum_schema
-              "Which kind of model to list_. Defaults to \"chat\".\n\"chat\": a \
+    ("opencode_session_rename".to_string(),
+      schema(vec![
+          ("sessionID".to_string(),
+            patterned_string("Omit to rename the current session.", "^ses") ),
+          ("title".to_string(), non_empty_string("New session title.")),
+        ], vec!["title".to_string()]) ),
+    ("opencode_session_move".to_string(),
+      schema(vec![
+          ("sessionID".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("description".to_string(),
+                  rt_msg_string("Omit to move the current session.") ),
+                ("pattern".to_string(), rt_msg_string("^ses")),
+              ]) ),
+          ("directory".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("description".to_string(),
+                  rt_msg_string("Destination directory, relative to the target \
+                     session's directory or absolute. Supports ~.") ),
+                ("minLength".to_string(), rt_msg_int(1)),
+              ]) ),
+        ], vec!["directory".to_string()]) ),
+    ("opencode_worktree_create".to_string(),
+      schema(vec![ ("name".to_string(), non_empty_string("Worktree name.")) ], vec!["name".to_string()]) ),
+    ("opencode_worktree_list".to_string(), schema(Vec::new(), Vec::new())),
+    ("opencode_worktree_remove".to_string(),
+      schema(vec![
+          ("directory".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("description".to_string(),
+                  rt_msg_string("Absolute path of the worktree to remove.") ),
+                ("minLength".to_string(), rt_msg_int(1)),
+              ]) ),
+          ("force".to_string(),
+            boolean_schema("Discard modified and untracked files. Only set this when the \
+               user has confirmed forced removal.") ),
+        ], vec!["directory".to_string()]) ),
+    ("opencode_models".to_string(),
+      schema(vec![
+          ("query".to_string(),
+            string_schema("Text to search for in model names and IDs.") ),
+          ("provider".to_string(),
+            string_schema("Provider ID or name to filter by. Try your own provider first.") ),
+          ("type".to_string(),
+            enum_schema("Which kind of model to list. Defaults to \"chat\".\n\"chat\": a \
                language model (LLM). Powers sessions, agents and subagents, \
                and can call tools.\n\"image\": generates or edits images from \
                a prompt. It can't chat or call tools.\n\"video\": generates \
                videos from a prompt. It can't chat or call tools.\n\"decision\": \
                a classifier that answers questions with probabilities, for \
-               the classify tool. It can't chat or call tools."
-              [ "chat", "image", "video", "decision" ] ),
-          ( "all",
-            boolean_schema
-              "Include older versions of each model family. By default only \
-               the newest version is listed." ),
-          ( "limit",
-            bounded_integer "Maximum number of models to return. Defaults to 20."
-              (Some 1) (Some 100) ),
-          ( "offset",
-            bounded_integer "Number to skip, for paging through results."
-              (Some 0) None ),
-        ]
-        Vec::new() ),
-    ( "opencode_session_create",
-      schema
-        [
-          ("title", non_empty_string ""),
-          ( "directory",
-            non_empty_string
-              "Existing directory for the new session, relative to this \
-               session's directory or absolute. Supports ~." ),
-          ("agent", non_empty_string ""),
-          ( "model",
-            non_empty_string
-              "Model reference: \"providerID/modelID\" or \
-               \"providerID/modelID#variant\". Defaults to this session's." ),
-          ("prompt", non_empty_string ""),
-        ]
-        Vec::new() ),
-    ( "opencode_session_prompt",
-      schema
-        [
-          ("sessionID", patterned_string "" "^ses"),
-          ("text", non_empty_string ""),
-          ( "queue",
-            boolean_schema "Wait until the session's current work is done." ),
-        ]
-        [ "sessionID", "text" ] ),
-    ( "opencode_session_search",
-      schema
-        [
-          ( "query",
-            string_schema
-              "Distinctive keywords, names, numbers or phrases. Omit to list_ \
-               sessions." ),
-          ( "scope",
-            enum_schema
-              "Which sessions to cover: \"project\" (default) for this \
-               project, \"all\" for every project."
-              [ "project", "all" ] ),
-          ( "sessionID",
-            patterned_string "Search only inside this session, in any project."
-              "^ses" ),
-          ( "directory",
-            string_schema "Only sessions in this directory or below it." ),
-          ( "subagents",
-            boolean_schema
-              "When listing, include subagent sessions (default false). \
-               Searches include them by default." ),
-          ( "limit",
-            integer_schema
-              "Max sessions. Default 5 when searching (max 20), 20 when \
-               listing (max 100)." ),
-          ( "offset",
-            bounded_integer "When listing, skip this many sessions." (Some 0)
-              None ),
-        ]
-        Vec::new() ),
-    ( "opencode_session_read",
-      schema
-        [
-          ("sessionID", patterned_string "Session to read." "^ses"),
-          ( "messageID",
-            patterned_string
-              "Anchor message, from session.search or a cursor. Omit to start \
-               from the newest or oldest message."
-              "^msg_" ),
-          ( "direction",
-            enum_schema
-              "Which messages to read relative to the anchor (default \
+               the classify tool. It can't chat or call tools.", vec!["chat".to_string(), "image".to_string(), "video".to_string(), "decision".to_string()]) ),
+          ("all".to_string(),
+            boolean_schema("Include older versions of each model family. By default only \
+               the newest version is listed.") ),
+          ("limit".to_string(),
+            bounded_integer("Maximum number of models to return. Defaults to 20.", Some(1), (Some(100))) ),
+          ("offset".to_string(),
+            bounded_integer("Number to skip, for paging through results.", (Some(0)), None) ),
+        ], Vec::new()) ),
+    ("opencode_session_create".to_string(),
+      schema(vec![
+          ("title".to_string(), non_empty_string("")),
+          ("directory".to_string(),
+            non_empty_string("Existing directory for the new session, relative to this \
+               session's directory or absolute. Supports ~.") ),
+          ("agent".to_string(), non_empty_string("")),
+          ("model".to_string(),
+            non_empty_string("Model reference: \"providerID/modelID\" or \
+               \"providerID/modelID#variant\". Defaults to this session's.") ),
+          ("prompt".to_string(), non_empty_string("")),
+        ], Vec::new()) ),
+    ("opencode_session_prompt".to_string(),
+      schema(vec![
+          ("sessionID".to_string(), patterned_string("", "^ses")),
+          ("text".to_string(), non_empty_string("")),
+          ("queue".to_string(),
+            boolean_schema("Wait until the session's current work is done.") ),
+        ], vec!["sessionID".to_string(), "text".to_string()]) ),
+    ("opencode_session_search".to_string(),
+      schema(vec![
+          ("query".to_string(),
+            string_schema("Distinctive keywords, names, numbers or phrases. Omit to list \
+               sessions.") ),
+          ("scope".to_string(),
+            enum_schema("Which sessions to cover: \"project\" (default) for this \
+               project, \"all\" for every project.", vec!["project".to_string(), "all".to_string()]) ),
+          ("sessionID".to_string(),
+            patterned_string("Search only inside this session, in any project.", "^ses") ),
+          ("directory".to_string(),
+            string_schema("Only sessions in this directory or below it.") ),
+          ("subagents".to_string(),
+            boolean_schema("When listing, include subagent sessions (default false). \
+               Searches include them by default.") ),
+          ("limit".to_string(),
+            integer_schema("Max sessions. Default 5 when searching (max 20), 20 when \
+               listing (max 100).") ),
+          ("offset".to_string(),
+            bounded_integer("When listing, skip this many sessions.", (Some(0)), None) ),
+        ], Vec::new()) ),
+    ("opencode_session_read".to_string(),
+      schema(vec![
+          ("sessionID".to_string(), patterned_string("Session to read.", "^ses")),
+          ("messageID".to_string(),
+            patterned_string("Anchor message, from session.search or a cursor. Omit to start \
+               from the newest or oldest message.", "^msg_") ),
+          ("direction".to_string(),
+            enum_schema("Which messages to read relative to the anchor (default \
                \"around\"). Without messageID, \"around\" and \"before\" read \
-               the newest messages and \"after\" the oldest."
-              [ "around", "before", "after" ] ),
-          ( "limit",
-            integer_schema "Number. Default 7, at most 50." ),
-          ( "full",
-            boolean_schema
-              "Show each tool call's full input, output and error, and include \
-               system messages. Default false." ),
-        ]
-        [ "sessionID" ] ),
-    ( "opencode_session_interrupt",
-      schema
-        [ ("sessionID", patterned_string "The session to interrupt." "^ses") ]
-        [ "sessionID" ] ),
-    ( "opencode_artifact_create",
-      schema
-        [
-          ("title", string_schema "Human-readable artifact title."),
-          ( "files",
-            record_string_schema
-              "UTF-8 file map keyed by relative path (for example index.html \
-               and assets/app.js). Pass this or directory, not both." ),
-          ( "directory",
-            string_schema
-              "Folder to publish, such as a build's output. Dotfiles and \
-               node_modules are skipped. Pass this or files, not both." ),
-          ( "entry",
-            string_schema
-              "Entry file path relative to the artifact root, or to the assets \
+               the newest messages and \"after\" the oldest.", vec!["around".to_string(), "before".to_string(), "after".to_string()]) ),
+          ("limit".to_string(),
+            integer_schema("Number. Default 7, at most 50.") ),
+          ("full".to_string(),
+            boolean_schema("Show each tool call's full input, output and error, and include \
+               system messages. Default false.") ),
+        ], vec!["sessionID".to_string()]) ),
+    ("opencode_session_interrupt".to_string(),
+      schema(vec![ ("sessionID".to_string(), patterned_string("The session to interrupt.", "^ses")) ], vec!["sessionID".to_string()]) ),
+    ("opencode_artifact_create".to_string(),
+      schema(vec![
+          ("title".to_string(), string_schema("Human-readable artifact title.")),
+          ("files".to_string(),
+            record_string_schema("UTF-8 file map keyed by relative path (for example index.html \
+               and assets/app.js). Pass this or directory, not both.") ),
+          ("directory".to_string(),
+            string_schema("Folder to publish, such as a build's output. Dotfiles and \
+               node_modules are skipped. Pass this or files, not both.") ),
+          ("entry".to_string(),
+            string_schema("Entry file path relative to the artifact root, or to the assets \
                folder with artifact.json. Defaults to index.html, index.md, or \
-               the sole file." ),
-          ( "provider",
-            non_empty_string
-              "Artifact provider ID to override the default provider for this \
-               request." ),
-          ( "visibility",
-            enum_schema
-              "Who can open it: one of the provider's audiences. Defaults to \
-               the provider's default audience."
-              [ "local", "private", "public" ] ),
-        ]
-        [ "title" ] ),
-    ( "opencode_artifact_read",
-      schema [ ("id", patterned_string "Artifact ID (art_...) to read." "^art_") ] [ "id" ] ),
-    ( "opencode_artifact_update",
-      schema
-        [
-          ("id", patterned_string "Artifact ID (art_...) to update." "^art_"),
-          ( "title",
-            string_schema "Updated title, or omit to keep the current title." ),
-          ( "files",
-            record_string_schema
-              "Replacement UTF-8 file map keyed by relative path. Pass this or \
-               directory, not both." ),
-          ( "directory",
-            string_schema
-              "Folder to publish, such as a build's output. Dotfiles and \
-               node_modules are skipped. Pass this or files, not both." ),
-          ("entry", string_schema "Updated entry file path."),
-        ]
-        [ "id" ] ),
-    ( "opencode_artifact_delete",
-      schema [ ("id", patterned_string "Artifact ID (art_...) to delete." "^art_") ] [ "id" ] ),
-    ( "opencode_list_mcp_resources",
-      schema
-        [
-          ( "server",
-            string_schema "MCP server name as configured. Omit to list_ every server." ),
-        ]
-        Vec::new() ),
-    ( "opencode_read_mcp_resource",
-      schema
-        [
-          ("server", string_schema "The server field of the discovered resource."),
-          ( "uri",
-            string_schema
-              "Exact resource URI from discovery, an expanded uriTemplate, or \
-               the user." ),
-        ]
-        [ "server", "uri" ] ),
-    ( "opencode_list_mcp_events",
-      schema [ ("server", string_schema "MCP server name as configured") ]
-        [ "server" ] ),
-    ("machine_list", schema Vec::new() Vec::new()),
-    ( "machine_copy",
-      schema
-        [
-          ( "from",
-            string_schema
-              "The file to read: a machine path such as `gpu:~/data.bin`, or \
-               on this server such as `/tmp/data.bin`." ),
-          ( "to",
-            string_schema
-              "Where it goes: on a machine such as `pro:/srv/data.bin`, or on \
+               the sole file.") ),
+          ("provider".to_string(),
+            non_empty_string("Artifact provider ID to override the default provider for this \
+               request.") ),
+          ("visibility".to_string(),
+            enum_schema("Who can open it: one of the provider's audiences. Defaults to \
+               the provider's default audience.", vec!["local".to_string(), "private".to_string(), "public".to_string()]) ),
+        ], vec!["title".to_string()]) ),
+    ("opencode_artifact_read".to_string(),
+      schema(vec![ ("id".to_string(), patterned_string("Artifact ID (art_...) to read.", "^art_")) ], vec!["id".to_string()]) ),
+    ("opencode_artifact_update".to_string(),
+      schema(vec![
+          ("id".to_string(), patterned_string("Artifact ID (art_...) to update.", "^art_")),
+          ("title".to_string(),
+            string_schema("Updated title, or omit to keep the current title.") ),
+          ("files".to_string(),
+            record_string_schema("Replacement UTF-8 file map keyed by relative path. Pass this or \
+               directory, not both.") ),
+          ("directory".to_string(),
+            string_schema("Folder to publish, such as a build's output. Dotfiles and \
+               node_modules are skipped. Pass this or files, not both.") ),
+          ("entry".to_string(), string_schema("Updated entry file path.")),
+        ], vec!["id".to_string()]) ),
+    ("opencode_artifact_delete".to_string(),
+      schema(vec![ ("id".to_string(), patterned_string("Artifact ID (art_...) to delete.", "^art_")) ], vec!["id".to_string()]) ),
+    ("opencode_list_mcp_resources".to_string(),
+      schema(vec![
+          ("server".to_string(),
+            string_schema("MCP server name as configured. Omit to list every server.") ),
+        ], Vec::new()) ),
+    ("opencode_read_mcp_resource".to_string(),
+      schema(vec![
+          ("server".to_string(), string_schema("The server field of the discovered resource.")),
+          ("uri".to_string(),
+            string_schema("Exact resource URI from discovery, an expanded uriTemplate, or \
+               the user.") ),
+        ], vec!["server".to_string(), "uri".to_string()]) ),
+    ("opencode_list_mcp_events".to_string(),
+      schema(vec![ ("server".to_string(), string_schema("MCP server name as configured")) ], vec!["server".to_string()]) ),
+    ("machine_list".to_string(), schema(Vec::new(), Vec::new())),
+    ("machine_copy".to_string(),
+      schema(vec![
+          ("from".to_string(),
+            string_schema("The file to read: a machine path such as `gpu:~/data.bin`, or \
+               on this server such as `/tmp/data.bin`.") ),
+          ("to".to_string(),
+            string_schema("Where it goes: on a machine such as `pro:/srv/data.bin`, or on \
                this server such as `/tmp/data.bin` (or `local:~/data.bin`). Its \
-               directory must exist, a file there is replaced." ),
-        ]
-        [ "from", "to" ] ),
-    ( "machine_move",
-      schema
-        [
-          ( "from",
-            string_schema
-              "The file to read: a machine path such as `gpu:~/data.bin`, or \
-               on this server such as `/tmp/data.bin`." ),
-          ( "to",
-            string_schema
-              "Where it goes: on a machine such as `pro:/srv/data.bin`, or on \
+               directory must exist, a file there is replaced.") ),
+        ], vec!["from".to_string(), "to".to_string()]) ),
+    ("machine_move".to_string(),
+      schema(vec![
+          ("from".to_string(),
+            string_schema("The file to read: a machine path such as `gpu:~/data.bin`, or \
+               on this server such as `/tmp/data.bin`.") ),
+          ("to".to_string(),
+            string_schema("Where it goes: on a machine such as `pro:/srv/data.bin`, or on \
                this server such as `/tmp/data.bin` (or `local:~/data.bin`). Its \
-               directory must exist, a file there is replaced." ),
-        ]
-        [ "from", "to" ] ),
-    ( "machine_forward",
-      schema
-        [
-          ( "from",
-            object_schema "The machine and loopback port to listen on"
-              [
-                ( "machine",
-                  patterned_string "" "^[a-z][a-z0-9-]{1,62}$" ),
-                ("port", bounded_integer "" (Some 1) (Some 65535)),
-              ]
-              [ "machine", "port" ] ),
-          ( "to",
-            object_schema "The machine and loopback port each connection reaches"
-              [
-                ( "machine",
-                  patterned_string "" "^[a-z][a-z0-9-]{1,62}$" ),
-                ("port", bounded_integer "" (Some 1) (Some 65535)),
-              ]
-              [ "machine", "port" ] ),
-        ]
-        [ "from", "to" ] ),
-    ( "machine_unforward",
-      schema [ ("id", string_schema "The id `machine.forward` returned") ]
-        [ "id" ] ),
-    ( "automation_create",
-      schema
-        [
-          ("name", non_empty_string "A short label shown in lists."),
-          ( "trigger",
-            automation_trigger_schema
-              "When it runs: { type: \"at\", at: \"in 20 minutes\" | \
+               directory must exist, a file there is replaced.") ),
+        ], vec!["from".to_string(), "to".to_string()]) ),
+    ("machine_forward".to_string(),
+      schema(vec![
+          ("from".to_string(),
+            object_schema("The machine and loopback port to listen on", vec![
+                ("machine".to_string(),
+                  patterned_string("", "^[a-z][a-z0-9-]{1,62}$") ),
+                ("port".to_string(), bounded_integer("", Some(1), (Some(65535)))),
+              ], vec!["machine".to_string(), "port".to_string()]) ),
+          ("to".to_string(),
+            object_schema("The machine and loopback port each connection reaches", vec![
+                ("machine".to_string(),
+                  patterned_string("", "^[a-z][a-z0-9-]{1,62}$") ),
+                ("port".to_string(), bounded_integer("", Some(1), (Some(65535)))),
+              ], vec!["machine".to_string(), "port".to_string()]) ),
+        ], vec!["from".to_string(), "to".to_string()]) ),
+    ("machine_unforward".to_string(),
+      schema(vec![ ("id".to_string(), string_schema("The id `machine.forward` returned")) ], vec!["id".to_string()]) ),
+    ("automation_create".to_string(),
+      schema(vec![
+          ("name".to_string(), non_empty_string("A short label shown in lists.")),
+          ("trigger".to_string(),
+            automation_trigger_schema("When it runs: { type: \"at\", at: \"in 20 minutes\" | \
                \"2026-10-27T09:00\" }, { type: \"every\", every: \"1 hour\" } or \
                { type: \"cron\", cron: \"0 9 * * 1-5\" }, each with an optional \
                tz. Or { type: \"event\", server, event, args? } for a \
-               connected MCP server advertising push delivery." ),
-          ( "action",
-            automation_action_schema
-              "What it does: { type: \"prompt\", prompt, to? } sends a prompt, \
+               connected MCP server advertising push delivery.") ),
+          ("action".to_string(),
+            automation_action_schema("What it does: { type: \"prompt\", prompt, to? } sends a prompt, \
                { type: \"code\", code, args? } runs Code Mode, { type: \
-               \"shell\", command } runs a fixed shell command." ),
-          ( "expires",
-            string_schema
-              "When it stops for good: an instant, a wall-clock time in tz, or \
-               \"in 8 hours\"." ),
-          ( "timeout",
-            string_schema
-              "Max run duration for code and shell only, like \"10 minutes\" \
-               (no limit if unset)." ),
-          ( "state",
-            any_schema
-              "Initial JSON state (`input.state` for code actions). Defaults \
-               to `null`." ),
-        ]
-        [ "name", "trigger", "action" ] ),
-    ( "automation_update",
-      schema
-        [
-          ("id", patterned_string "Automation id from automation.list." "^aut_"),
-          ("name", non_empty_string "A short label shown in lists."),
-          ( "trigger",
-            automation_trigger_schema
-              "When it runs: { type: \"at\", at: \"in 20 minutes\" | \
+               \"shell\", command } runs a fixed shell command.") ),
+          ("expires".to_string(),
+            string_schema("When it stops for good: an instant, a wall-clock time in tz, or \
+               \"in 8 hours\".") ),
+          ("timeout".to_string(),
+            string_schema("Max run duration for code and shell only, like \"10 minutes\" \
+               (no limit if unset).") ),
+          ("state".to_string(),
+            any_schema("Initial JSON state (`input.state` for code actions). Defaults \
+               to `null`.") ),
+        ], vec!["name".to_string(), "trigger".to_string(), "action".to_string()]) ),
+    ("automation_update".to_string(),
+      schema(vec![
+          ("id".to_string(), patterned_string("Automation id from automation.list.", "^aut_")),
+          ("name".to_string(), non_empty_string("A short label shown in lists.")),
+          ("trigger".to_string(),
+            automation_trigger_schema("When it runs: { type: \"at\", at: \"in 20 minutes\" | \
                \"2026-10-27T09:00\" }, { type: \"every\", every: \"1 hour\" } or \
                { type: \"cron\", cron: \"0 9 * * 1-5\" }, each with an optional \
                tz. Or { type: \"event\", server, event, args? } for a \
-               connected MCP server advertising push delivery." ),
-          ( "action",
-            automation_action_schema
-              "What it does: { type: \"prompt\", prompt, to? } sends a prompt, \
+               connected MCP server advertising push delivery.") ),
+          ("action".to_string(),
+            automation_action_schema("What it does: { type: \"prompt\", prompt, to? } sends a prompt, \
                { type: \"code\", code, args? } runs Code Mode, { type: \
-               \"shell\", command } runs a fixed shell command." ),
-          ( "expires",
-            string_or_false_schema
-              "When it stops for good: an instant, a wall-clock time in tz, \
-               \"in 8 hours\", or false to remove." ),
-          ( "timeout",
-            string_or_false_schema
-              "Max run duration for code and shell only, like \"10 minutes\", \
-               or false to remove." ),
-          ( "state",
-            any_schema
-              "Replace saved JSON state (`input.state` for code actions). Pass \
-               `null` to reset." ),
-        ]
-        [ "id" ] ),
-    ("automation_list", schema Vec::new() Vec::new()),
-    ( "automation_pause",
-      schema [ ("id", string_schema "Automation id from automation.list.") ]
-        [ "id" ] ),
-    ( "automation_resume",
-      schema [ ("id", string_schema "Automation id from automation.list.") ]
-        [ "id" ] ),
-    ( "automation_delete",
-      schema [ ("id", string_schema "Automation id from automation.list.") ]
-        [ "id" ] ),
-    ( "skill",
-      schema
-        [ ("id", string_schema crate::tool_hooks::skill::input_description) ]
-        [ "id" ] ),
-    ("wait", schema Vec::new() Vec::new()),
-    ( "cancel",
-      schema
-        [
-          ( "ids",
-            crate::message::object
-              [
-                ("type_", crate::message::string("array")),
-                ( "description",
-                  crate::message::string(crate)::tool_hooks::cancel::input_description ),
-                ("minItems", crate::message::int(1)),
-                ( "items",
-                  crate::message::object [ ("type_", crate::message::string("string_")) ] ),
-              ] ),
-        ]
-        [ "ids" ] ),
-    ( "request_secret",
-      schema
-        [
-          ( "name",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "description",
-                  crate::message::string(crate)::tool_hooks::env_secret::name_description ),
-                ("pattern", crate::message::string("^[A-Z_][A-Z0-9_]*$")),
-                ("minLength", crate::message::int(1)),
-                ("maxLength", crate::message::int(128)),
-              ] ),
-          ("reason", string_schema crate::tool_hooks::env_secret::reason_description),
-          ( "scope",
-            crate::message::object
-              [
-                ("type_", crate::message::string("string_")),
-                ( "description",
-                  crate::message::string(crate)::tool_hooks::env_secret::scope_description ),
-                ( "enum",
-                  crate::message::array
-                    [ crate::message::string("global"), crate::message::string("project") ] ),
-              ] ),
-        ]
-        [ "name" ] ),
-    ("generate_image", media_schema crate::tool_media::image::field_descriptions),
-    ("generate_video", media_schema crate::tool_media::video::field_descriptions),
-    ( "cd",
-      schema
-        [
-          ( "path",
-            crate::message::object
-              [
-                ( "type_",
-                  crate::message::array
-                    [ crate::message::string("string_"), crate::message::string("null") ] ),
-                ( "description",
-                  crate::message::string(crate)::tool_cd_classify::cd::path_description ),
-              ] ),
-        ]
-        [ "path" ] ),
-    ( "classify",
-      schema
-        [
-          ( "input",
-            crate::message::object
-              [
-                ( "description",
-                  crate::message::string(crate)::tool_cd_classify::classify::input_description ),
-                ( "anyOf",
-                  crate::message::array
-                    [
-                      crate::message::object [ ("type_", crate::message::string("string_")) ],
-                      crate::message::object
-                        [
-                          ("type_", crate::message::string("array")),
-                          ("minItems", crate::message::int(1)),
-                          ( "items",
-                            crate::message::object
-                              [
-                                ( "anyOf",
-                                  crate::message::array
-                                    [
-                                      schema
-                                        [
-                                          ( "type_",
-                                            crate::message::object
-                                              [
-                                                ( "const",
-                                                  crate::message::string("text") ),
-                                              ] ),
-                                          ("text", string_schema ""),
-                                        ]
-                                        [ "type_", "text" ],
-                                      schema
-                                        [
-                                          ( "type_",
-                                            crate::message::object
-                                              [
-                                                ( "const",
-                                                  crate::message::string("json") ),
-                                              ] ),
-                                          ("value", any_schema ""),
-                                        ]
-                                        [ "type_", "value" ],
-                                    ] ),
-                              ] ),
-                        ],
-                      crate::message::object [ ("type_", crate::message::string("object")) ],
-                    ] ),
-              ] ),
-          ( "questions",
-            crate::message::object
-              [
-                ("type_", crate::message::string("array")),
-                ("minItems", crate::message::int(1)),
-                ( "description",
-                  crate::message::string
-                    crate::tool_cd_classify::classify::questions_description ),
-                ( "items",
-                  crate::message::object
-                    [
-                      ( "anyOf",
-                        crate::message::array
-                          [
-                            schema
-                              [
-                                ( "type_",
-                                  crate::message::object
-                                    [ ("const", crate::message::string("predicate")) ]
+               \"shell\", command } runs a fixed shell command.") ),
+          ("expires".to_string(),
+            string_or_false_schema("When it stops for good: an instant, a wall-clock time in tz, \
+               \"in 8 hours\", or false to remove.") ),
+          ("timeout".to_string(),
+            string_or_false_schema("Max run duration for code and shell only, like \"10 minutes\", \
+               or false to remove.") ),
+          ("state".to_string(),
+            any_schema("Replace saved JSON state (`input.state` for code actions). Pass \
+               `null` to reset.") ),
+        ], vec!["id".to_string()]) ),
+    ("automation_list".to_string(), schema(Vec::new(), Vec::new())),
+    ("automation_pause".to_string(),
+      schema(vec![ ("id".to_string(), string_schema("Automation id from automation.list.")) ], vec!["id".to_string()]) ),
+    ("automation_resume".to_string(),
+      schema(vec![ ("id".to_string(), string_schema("Automation id from automation.list.")) ], vec!["id".to_string()]) ),
+    ("automation_delete".to_string(),
+      schema(vec![ ("id".to_string(), string_schema("Automation id from automation.list.")) ], vec!["id".to_string()]) ),
+    ("skill".to_string(),
+      schema(vec![ ("id".to_string(), string_schema(&crate::tool_hooks::skill::input_description())) ], vec!["id".to_string()]) ),
+    ("wait".to_string(), schema(Vec::new(), Vec::new())),
+    ("cancel".to_string(),
+      schema(vec![
+          ("ids".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("array")),
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_hooks::cancel::input_description()) ),
+                ("minItems".to_string(), rt_msg_int(1)),
+                ("items".to_string(),
+                  rt_msg_object(vec![ ("type".to_string(), rt_msg_string("string")) ]) ),
+              ]) ),
+        ], vec!["ids".to_string()]) ),
+    ("request_secret".to_string(),
+      schema(vec![
+          ("name".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_hooks::env_secret::name_description()) ),
+                ("pattern".to_string(), rt_msg_string("^[A-Z_][A-Z0-9_]*$")),
+                ("minLength".to_string(), rt_msg_int(1)),
+                ("maxLength".to_string(), rt_msg_int(128)),
+              ]) ),
+          ("reason".to_string(), string_schema(&crate::tool_hooks::env_secret::reason_description())),
+          ("scope".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("string")),
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_hooks::env_secret::scope_description()) ),
+                ("enum".to_string(),
+                  rt_msg_array(vec![ rt_msg_string("global"), rt_msg_string("project") ]) ),
+              ]) ),
+        ], vec!["name".to_string()]) ),
+    ("generate_image".to_string(), media_schema(crate::tool_media::image::field_descriptions())),
+    ("generate_video".to_string(), media_schema(crate::tool_media::video::field_descriptions())),
+    ("cd".to_string(),
+      schema(vec![
+          ("path".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(),
+                  rt_msg_array(vec![ rt_msg_string("string"), rt_msg_string("null") ]) ),
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_cd_classify::cd::path_description()) ),
+              ]) ),
+        ], vec!["path".to_string()]) ),
+    ("classify".to_string(),
+      schema(vec![
+          ("input".to_string(),
+            rt_msg_object(vec![
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_cd_classify::classify::input_description()) ),
+                ("anyOf".to_string(),
+                  rt_msg_array(vec![
+                      rt_msg_object(vec![ ("type".to_string(), rt_msg_string("string")) ]),
+                      rt_msg_object(vec![
+                          ("type".to_string(), rt_msg_string("array")),
+                          ("minItems".to_string(), rt_msg_int(1)),
+                          ("items".to_string(),
+                            rt_msg_object(vec![
+                                ("anyOf".to_string(),
+                                  rt_msg_array(vec![
+                                      schema(vec![
+                                          ("type".to_string(),
+                                            rt_msg_object(vec![
+                                                ("const".to_string(),
+                                                  rt_msg_string("text") ),
+                                              ]) ),
+                                          ("text".to_string(), string_schema("")),
+                                        ], vec!["type".to_string(), "text".to_string()]),
+                                      schema(vec![
+                                          ("type".to_string(),
+                                            rt_msg_object(vec![
+                                                ("const".to_string(),
+                                                  rt_msg_string("json") ),
+                                              ]) ),
+                                          ("value".to_string(), any_schema("")),
+                                        ], vec!["type".to_string(), "value".to_string()]),
+                                    ]) ),
+                              ]) ),
+                        ]),
+                      rt_msg_object(vec![ ("type".to_string(), rt_msg_string("object")) ]),
+                    ]) ),
+              ]) ),
+          ("questions".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("array")),
+                ("minItems".to_string(), rt_msg_int(1)),
+                ("description".to_string(),
+                  rt_msg_string(&crate::tool_cd_classify::classify::questions_description()) ),
+                ("items".to_string(),
+                  rt_msg_object(vec![
+                      ("anyOf".to_string(),
+                        rt_msg_array(vec![
+                            schema(vec![
+                                ("type".to_string(),
+                                  rt_msg_object(vec![ ("const".to_string(), rt_msg_string("predicate")) ])
                                 ),
-                                ("name", string_schema ""),
-                                ("instructions", string_schema ""),
-                                ( "criteria",
-                                  object_schema ""
-                                    [
-                                      ("true", string_schema ""),
-                                      ("false", string_schema ""),
-                                    ]
-                                    Vec::new() ),
-                              ]
-                              [ "type_", "name", "instructions" ],
-                            schema
-                              [
-                                ( "type_",
-                                  crate::message::object
-                                    [ ("const", crate::message::string("choice")) ] ),
-                                ("name", string_schema ""),
-                                ("instructions", string_schema ""),
-                                ( "choices",
-                                  crate::message::object
-                                    [
-                                      ("type_", crate::message::string("array")),
-                                      ("minItems", crate::message::int(1)),
-                                      ( "items",
-                                        schema
-                                          [
-                                            ( "value",
-                                              crate::message::object
-                                                [
-                                                  ( "anyOf",
-                                                    crate::message::array
-                                                      [
-                                                        crate::message::object
-                                                          [
-                                                            ( "type_",
-                                                              crate::message::string
-                                                                "string_" ),
-                                                          ],
-                                                        crate::message::object
-                                                          [
-                                                            ( "type_",
-                                                              crate::message::string
-                                                                "boolean" ),
-                                                          ],
-                                                        crate::message::object
-                                                          [
-                                                            ( "type_",
-                                                              crate::message::string
-                                                                "number" ),
-                                                          ],
-                                                      ] ),
-                                                ] ),
-                                            ("description", string_schema ""),
-                                          ]
-                                          [ "value" ] ),
-                                    ] ),
-                              ]
-                              [ "type_", "name", "instructions", "choices" ],
-                            schema
-                              [
-                                ( "type_",
-                                  crate::message::object
-                                    [ ("const", crate::message::string("score")) ] ),
-                                ("name", string_schema ""),
-                                ("instructions", string_schema ""),
-                                ( "levels",
-                                  crate::message::object
-                                    [
-                                      ("type_", crate::message::string("array")),
-                                      ("minItems", crate::message::int(1)),
-                                      ( "items",
-                                        schema
-                                          [
-                                            ("label", string_schema ""),
-                                            ("description", string_schema ""),
-                                          ]
-                                          [ "label" ] ),
-                                    ] ),
-                              ]
-                              [ "type_", "name", "instructions", "levels" ],
-                          ] ),
-                    ] ),
-              ] ),
-          ( "model",
-            string_schema crate::tool_cd_classify::classify::model_description ),
-        ]
-        [ "input", "questions" ] ),
+                                ("name".to_string(), string_schema("")),
+                                ("instructions".to_string(), string_schema("")),
+                                ("criteria".to_string(),
+                                  object_schema("", vec![
+                                      ("true".to_string(), string_schema("")),
+                                      ("false".to_string(), string_schema("")),
+                                    ], Vec::new()) ),
+                              ], vec!["type".to_string(), "name".to_string(), "instructions".to_string()]),
+                            schema(vec![
+                                ("type".to_string(),
+                                  rt_msg_object(vec![ ("const".to_string(), rt_msg_string("choice")) ]) ),
+                                ("name".to_string(), string_schema("")),
+                                ("instructions".to_string(), string_schema("")),
+                                ("choices".to_string(),
+                                  rt_msg_object(vec![
+                                      ("type".to_string(), rt_msg_string("array")),
+                                      ("minItems".to_string(), rt_msg_int(1)),
+                                      ("items".to_string(),
+                                        schema(vec![
+                                            ("value".to_string(),
+                                              rt_msg_object(vec![
+                                                  ("anyOf".to_string(),
+                                                    rt_msg_array(vec![
+                                                        rt_msg_object(vec![
+                                                            ("type".to_string(),
+                                                              rt_msg_string("string") ),
+                                                          ]),
+                                                        rt_msg_object(vec![
+                                                            ("type".to_string(),
+                                                              rt_msg_string("boolean") ),
+                                                          ]),
+                                                        rt_msg_object(vec![
+                                                            ("type".to_string(),
+                                                              rt_msg_string("number") ),
+                                                          ]),
+                                                      ]) ),
+                                                ]) ),
+                                            ("description".to_string(), string_schema("")),
+                                          ], vec!["value".to_string()]) ),
+                                    ]) ),
+                              ], vec!["type".to_string(), "name".to_string(), "instructions".to_string(), "choices".to_string()]),
+                            schema(vec![
+                                ("type".to_string(),
+                                  rt_msg_object(vec![ ("const".to_string(), rt_msg_string("score")) ]) ),
+                                ("name".to_string(), string_schema("")),
+                                ("instructions".to_string(), string_schema("")),
+                                ("levels".to_string(),
+                                  rt_msg_object(vec![
+                                      ("type".to_string(), rt_msg_string("array")),
+                                      ("minItems".to_string(), rt_msg_int(1)),
+                                      ("items".to_string(),
+                                        schema(vec![
+                                            ("label".to_string(), string_schema("")),
+                                            ("description".to_string(), string_schema("")),
+                                          ], vec!["label".to_string()]) ),
+                                    ]) ),
+                              ], vec!["type".to_string(), "name".to_string(), "instructions".to_string(), "levels".to_string()]),
+                          ]) ),
+                    ]) ),
+              ]) ),
+          ("model".to_string(),
+            string_schema(&crate::tool_cd_classify::classify::model_description()) ),
+        ], vec!["input".to_string(), "questions".to_string()]) ),
     // plugin/provider/opencode-watches.ts inputs
-    ( "console_watch_watch",
-      schema
-        [
-          ( "target",
-            string_schema
-              "A Slack message or thread link, a GitHub pull \
+    ("console_watch_watch".to_string(),
+      schema(vec![
+          ("target".to_string(),
+            string_schema("A Slack message or thread link, a GitHub pull \
                request, issue, commit or Actions run link, \
-               owner/repo#123, or owner/repo@<full commit SHA>" ),
-          ( "server",
-            string_schema
-              "Instead: the server of an event type_ \
-               `events` lists" ),
-          ("event", string_schema "The event type_'s name, with server"),
-          ( "arguments",
-            crate::message::object
-              [
-                ("type_", crate::message::string("object")),
-                ( "description",
-                  crate::message::string
-                    "The event type_'s arguments, as its input \
-                     schema describes" ),
-                ("additionalProperties", crate::message::object Vec::new()),
-              ] ),
-          ( "minutes",
-            bounded_integer
-              "How long to watch from now, in minutes, the event \
-               type_'s own default otherwise"
-              (Some 1) (Some crate::console_watch::max_minutes) ),
-          ( "unattended",
-            boolean_schema
-              "For a session whose job is to keep handling a \
+               owner/repo#123, or owner/repo@<full commit SHA>") ),
+          ("server".to_string(),
+            string_schema("Instead: the server of an event type_ \
+               `events` lists") ),
+          ("event".to_string(), string_schema("The event type's name, with server")),
+          ("arguments".to_string(),
+            rt_msg_object(vec![
+                ("type".to_string(), rt_msg_string("object")),
+                ("description".to_string(),
+                  rt_msg_string("The event type's arguments, as its input \
+                     schema describes") ),
+                ("additionalProperties".to_string(), rt_msg_object(Vec::new())),
+              ]) ),
+          ("minutes".to_string(),
+            bounded_integer("How long to watch from now, in minutes, the event \
+               type's own default otherwise", Some(1), Some(crate::console_watch::max_minutes())) ),
+          ("unattended".to_string(),
+            boolean_schema("For a session whose job is to keep handling a \
                stream unattended, such as a router: its updates \
                keep waking the session past 20 since the user's \
                last prompt, though never more than 5 in 10 \
-               minutes" ),
-        ]
-        Vec::new() ),
-    ("console_watch_unwatch", schema [ ("id", string_schema "") ] [ "id" ]),
-    ("console_watch_watches", schema Vec::new() Vec::new()),
-    ("console_watch_events", schema Vec::new() Vec::new()),
-  ]
-  /*RT-TODO append*/ + crate::list::map
-      (|operation, :, crate::browser_rpc::operation|
-        ( "browser_"
-           /*RT-TODO concat*/ +  crate::string::map((|c| if c = '.' { '_' } else { c), operation.name),
-          operation.tool_input_schema ))
-      crate::browser_rpc::operations
+               minutes") ),
+        ], Vec::new()) ),
+    ("console_watch_unwatch".to_string(), schema(vec![ ("id".to_string(), string_schema("")) ], vec!["id".to_string()])),
+    ("console_watch_watches".to_string(), schema(Vec::new(), Vec::new())),
+    ("console_watch_events".to_string(), schema(Vec::new(), Vec::new())),
+      ],
+    rt_list_map(
+      |operation: crate::browser_rpc::Operation| {
+        (
+          format!(
+            "{}{}",
+            "browser_",
+            rt_string_map(
+              |c| if c == b'.' { b'_' } else { c },
+              operation.name.as_str(),
+            )
+          ),
+          operation.tool_input_schema,
+        )
+      },
+      crate::browser_rpc::operations(),
+    ),
+  )
 
 // Structured output schemas (tool/plugin/*.ts Output), feeding
 // the Code Mode catalog signatures. Descriptions stripped in the
 // original (withoutDescriptions) stay absent here.
-} // RT-TODO: value binding, call-site shape
+}
 
-}} // RT-TODO: brace balance, extra close removed
+// ---------- catalog selection ----------
+
+pub fn integration_id(
+  snapshot: &crate::models_catalog::Snapshot,
+) -> String {
+  rt_option_value(
+    snapshot.provider.integration_id.clone(),
+    snapshot.provider.id.clone(),
+  )
+}
+
+pub fn connected_provider_ids(config: &Config) -> Vec<String> {
+  rt_list_filter_map(
+    |snapshot: crate::models_catalog::Snapshot| {
+      let identity_connected =
+        match (&snapshot.provider.identity, &config.identity_service) {
+          (Some(identity), Some(service)) => {
+            service.get(identity).is_some()
+          }
+          _ => false,
+        };
+      if !identity_connected
+        && crate::credential::list(
+          &config.credentials,
+          &integration_id(&snapshot),
+        )
+        .is_empty()
+      {
+        None
+      } else {
+        Some(snapshot.provider.id.clone())
+      }
+    },
+    config.catalog.clone(),
+  )
+}
+
+pub fn available_catalog(
+  config: &Config,
+) -> crate::models_catalog::Catalog {
+  crate::models_catalog::available_catalog(
+    &config.getenv,
+    connected_provider_ids(config),
+    config.catalog.clone(),
+  )
+}
+
+pub fn find_snapshot(
+  catalog: &crate::models_catalog::Catalog,
+  provider_id: &str,
+) -> Option<crate::models_catalog::Snapshot> {
+  rt_list_find_opt(
+    |snapshot: &crate::models_catalog::Snapshot| {
+      snapshot.provider.id == provider_id
+    },
+    catalog.clone(),
+  )
+}
+
+pub fn find_available(
+  catalog: &crate::models_catalog::Catalog,
+  provider_id: &str,
+  model_id: &str,
+) -> Option<(
+  crate::models_catalog::Snapshot,
+  crate::models_catalog::ModelInfo,
+)> {
+  let snapshot = find_snapshot(catalog, provider_id)?;
+  rt_option_map(
+    |model| (snapshot.clone(), model),
+    rt_list_find_opt(
+      |model: &crate::models_catalog::ModelInfo| {
+        model.id == model_id
+          && model.enabled
+          && crate::models_catalog::is_chat_model(model)
+      },
+      snapshot.models.clone(),
+    ),
+  )
+}
+
+pub fn model_unavailable(
+  provider_id: &str,
+  model_id: &str,
+) -> crate::session_runner::ProviderError {
+  let message = if provider_id == "azure-cognitive-services" {
+    format!(
+      "Model unavailable: {}/{}. This provider has been deprecated; use azure/{} instead.",
+      provider_id, model_id, model_id
+    )
+  } else if provider_id == "google-vertex-anthropic" {
+    format!(
+      "Model unavailable: {}/{}. This provider has been deprecated; use google-vertex/{} instead.",
+      provider_id, model_id, model_id
+    )
+  } else {
+    format!("Model unavailable: {}/{}", provider_id, model_id)
+  };
+  no_route(message)
+}
+
+pub fn last_history_model(
+  history: Vec<crate::message::Message>,
+) -> Option<crate::model_ref::ModelRef> {
+  rt_list_find_map(
+    |message: crate::message::Message| match message {
+      crate::message::Message::Assistant { model, .. }
+        if !model.providerID.is_empty() && !model.id.is_empty() =>
+      {
+        Some(crate::model_ref::ModelRef {
+          provider_id: model.providerID.clone(),
+          model_id: model.id.clone(),
+          variant: model.variant.clone(),
+        })
+      }
+      _ => None,
+    },
+    rt_list_rev(history),
+  )
+}
+pub fn openai_messages(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  exclude_result_ids: Vec<String>,
+  keep_effort_markers: bool,
+  async_enabled: bool,
+  include_hosted: bool,
+  request: &crate::session_runner::Request,
+) -> Vec<crate::provider_openai::Message> {
+  let history = if async_enabled {
+    request.history.clone()
+  } else {
+    fold_async_history(request.history.clone())
+  };
+  let system = {
+    let parts = rt_list_filter(
+      |text: &String| !text.is_empty(),
+      request.system.clone(),
+    );
+    if parts.is_empty() {
+      Vec::new()
+    } else {
+      vec![crate::provider_openai::Message::System(
+        parts.join("\n"),
+      )]
+    }
+  };
+  let history = rt_list_concat_map(
+    |message: crate::message::Message| match &message {
+      crate::message::Message::User { .. } => {
+        match user_parts(paths.clone(), &message) {
+          Some(parts) => {
+            vec![crate::provider_openai::Message::User_content(parts)]
+          }
+          None => {
+            let text = user_text(&message);
+            if text.is_empty() {
+              Vec::new()
+            } else {
+              vec![crate::provider_openai::Message::User(text)]
+            }
+          }
+        }
+      }
+      crate::message::Message::Synthetic { text, .. } => {
+        vec![crate::provider_openai::Message::User(text.clone())]
+      }
+      crate::message::Message::LocationSwitched { .. }
+      | crate::message::Message::Skill { .. }
+      | crate::message::Message::Shell { .. } => {
+        match crate::message::llm_user_text(&message) {
+          Some(text) => {
+            vec![crate::provider_openai::Message::User(text)]
+          }
+          None => Vec::new(),
+        }
+      }
+      crate::message::Message::System { text, .. } => {
+        vec![crate::provider_openai::Message::System_update(
+          text.clone(),
+        )]
+      }
+      crate::message::Message::Assistant { content, .. } => {
+        let content = content.clone();
+        let (text, reasoning, _signature, calls, results) =
+          assistant_parts(async_enabled, content.clone());
+        let reasoning_parts = rt_list_filter_map(
+          |part: crate::message::AssistantContent| match part {
+            crate::message::AssistantContent::Reasoning {
+              text,
+              native,
+              ..
+            } => Some((text, native)),
+            _ => None,
+          },
+          content.clone(),
+        );
+        let results = rt_list_filter(
+          |(id, _, _, _): &(
+            String,
+            String,
+            bool,
+            Option<Vec<crate::ai_core::content_part::ContentPart>>,
+          )| !exclude_result_ids.contains(id),
+          results,
+        );
+        let assistant = if text.is_empty()
+          && reasoning.is_none()
+          && calls.is_empty()
+          && reasoning_parts.is_empty()
+        {
+          Vec::new()
+        } else {
+          vec![crate::provider_openai::Message::Assistant {
+            text,
+            reasoning,
+            reasoning_parts,
+            tool_calls: calls,
+          }]
+        };
+        let compaction = rt_list_map(
+          |(provider, id, encrypted, text)| {
+            crate::provider_openai::Message::Assistant_compaction {
+              provider,
+              id,
+              encrypted,
+              text,
+            }
+          },
+          compaction_parts(content.clone()),
+        );
+        let hosted = if include_hosted {
+          let items = hosted_items_of_content(content);
+          if items.is_empty() {
+            Vec::new()
+          } else {
+            vec![crate::provider_openai::Message::Assistant_hosted(
+              items,
+            )]
+          }
+        } else {
+          Vec::new()
+        };
+        let tool_results = rt_list_map(
+          |(id, content, _is_error, parts)| match parts {
+            Some(parts) => {
+              crate::provider_openai::Message::Tool_result_content {
+                id,
+                content: parts,
+              }
+            }
+            None => crate::provider_openai::Message::Tool_result {
+              id,
+              content,
+            },
+          },
+          results,
+        );
+        rt_append(
+          rt_append(compaction, assistant),
+          rt_append(hosted, tool_results),
+        )
+      }
+      crate::message::Message::ModelSelected { .. } => {
+        if keep_effort_markers {
+          match crate::provider3_wire::effort_marker(
+            &message,
+            &request.model,
+          ) {
+            Some((effort, _)) => {
+              vec![crate::provider_openai::Message::Effort_update(
+                Some(effort),
+              )]
+            }
+            None => Vec::new(),
+          }
+        } else {
+          Vec::new()
+        }
+      }
+      crate::message::Message::AgentSelected { .. }
+      | crate::message::Message::Idle { .. }
+      | crate::message::Message::Compaction { .. } => Vec::new(),
+    },
+    crate::compaction::window_history(&history),
+  );
+  rt_append(system, history)
+}

@@ -1,503 +1,888 @@
 // Ported from lib/compaction_exec.ml (ococ 0.1.249)
 // part 03 of compaction_exec
+use super::{*, p01::*, p02::*};
 
-pub fn anchor_of<T0, T1>(entries: T0, model: T1) {
-  let /*RT-TODO rec*/ find index found = match arg0 {
-    Vec::new() => found,
-    [entry, rest @ ..] =>
-        find (index + 1)
-          (if crate::compaction::has_measured_prompt(model, entry) {
-             Some((index, entry))
-           } else { found)
-          rest,
-  }
-  ;
-  find 0 None entries
-}
-
-
-}
-pub fn anchor_tokens<T0>(arg0: T0) { match arg0 {
-  crate::compaction::message((crate::message::assistant { tokens:  Some(tokens), _ })) =>
-      Some(tokens),
-  _ => None,
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn anchor_model<T0>(arg0: T0) { match arg0 {
-  crate::compaction::message((crate::message::assistant { model, _ })) => Some(model),
-  _ => None
-
-// idleAnchor: a measured, large, same-model latest response in a
-// root session with nothing outstanding, under idle_compaction.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn idle_anchor<T0, T1, T2>(t: T0, session: T1, entries: T2) {
-  let settings = t.ops.settings ;
-  if
-    (!settings.auto) || (!settings.background)
-    || session.crate::session::parentID != None || !t.ops.idle_compaction
-  { None
-  } else {
-    match session.crate::session::model {
-    None => None,
-    Some(model) =>
-        if
-          t.ops.override_of session.crate::session::id = None
-          && t.ops.native_of model
-        { None
-        } else {
-          let last_assistant =
-            crate::list::fold_left
-              (|found, entry|
-                match entry {
-                crate::compaction::message((crate::message::assistant(_))) => Some(entry),
-                _ => found),
-                }
-              None entries
-          ;
-          match last_assistant {
-          Some(entry) => (
-              match (anchor_tokens entry, anchor_model entry) {
-              | Some(tokens), Some(anchor_model)
-                if /*RT-TODO guard*/ crate::compaction::has_measured_prompt(model, entry)
-                     && anchor_model.id = model.id
-                     && anchor_model.variant = model.variant
-                     && crate::compaction::prompt_tokens(tokens) >= 200_000
-                     && outstanding_items t
-                        |> crate::list::for_all((|fields|)
-                               // SessionBackground.outstanding for
-// this session: own jobs and
-// descendant subagents.
-                               let owner =
-                                 json_string_field fields "sessionID"
-                               ;
-                               owner != Some session.crate::session::id
-                               && crate::option::bind(owner, (|owner|)
-                                      direct_child t , owner
-                                        , session.crate::session::id)
-                                  = None) ->
-                  Some(crate::compaction::entry_id(entry))
-              _ => None),
-              },
-          None => None
-
-// startSummary: summarize everything before the latest measured
-// response in the background and hold it. One per session; a
-// held summary that still fits is kept, a failed/behind one is
-// replaced (at most PRECOMPUTE_MAX_FAILURES failures).
-          },
-}}
-
-
-}}
-pub fn start_summary<T0, T1, T2, T3, T4>(t: T0, session: T1, entries: T2, window: T3, arg4: T4 /*RT-TODO pattern ?(idle = false)*/) {
-  let session_id = session.crate::session::id ;
-  if t.ops.override_error_of session_id != None { ()
-  } else {
-  match session.crate::session::model {
-  None => (),
-  Some(model) => (
-      match anchor_of entries model {
-      Some((anchor_index, anchor)) if anchor_index > 0 => (
-          // selectModel for the summary (override first): a held
-// summary from another selection is discarded, never
-// reused as this model's output.
-          let selected_model =
-            match t.ops.override_of session_id {
-            Some _ as selected => selected,
-            None => (
-                match t.ops.model_of session_id {
-                Some _ as selected => selected,
-                None => Some(model)),
-                },
-            }
-          ;
-          let existing = crate::hashtbl::find_opt(t.precomputed, session_id) ;
-          let failed =
-            match existing {
-            Some(held) => (
-                match held.result { Some(Err(_)) => true, _ => false }),
-            None => false,
-            }
-          ;
-          let failures =
-            (match existing { Some(held) => held.failures, None => 0 })
-            + if failed { 1 } else { 0
-          ;
-          let keep_existing =
-            match existing {
-            None => false,
-            Some(held) =>
-                let index = held_index held entries ;
-                if held.model != selected_model { {
-                  held.cancelled = true;
-                  crate::hashtbl::remove(t.precomputed, session_id);
-                  false
-                }
-                } else { if
-                  index >= 0 && !failed
-                  && crate::compaction::tail_tokens(entries, index) <= held.tail_limit
-                { {
-                  (match window {
-                   Some(window) => held.idle = Some(window),
-                   None => ());
-                  }
-                  true
-                }
-                } else { if
-                  index >= 0
-                  && (held.keep_id = crate::compaction::entry_id(anchor)
-                     || failures >= crate::compaction::precompute_max_failures)
-                { true
-                } else { {
-                  held.cancelled = true;
-                  crate::hashtbl::remove(t.precomputed, session_id);
-                  false
-                },
-            }
-          ;
-          if keep_existing { ()
-          } else {
-            match anchor_model anchor {
-            | Some(anchor_model)
-              if /*RT-TODO guard*/ anchor_model.id = model.id
-                   && anchor_model.variant = model.variant ->
-                let expires =
-                  match window {
-                  Some(window) => window.expires,
-                  None =>
-                      crate::int64::add
-                        (match anchor {
-                         crate::compaction::message(message) =>
-                             crate::message::time_created(message),
-                         crate::compaction::compaction(message) =>
-                             message.base.time_created),
-                        }
-                        (crate::int64::of_int
-                           (crate::compaction::cache_lifetime
-                              (t.ops.cache_ttl_of model))),
-                  }
-                ;
-                if
-                  t.ops.now_ms ()
-                  > crate::int64::sub(expires)
-                      (crate::int64::of_int(crate)::compaction::cache_margin_ms)
-                { ()
-                } else {
-                  let summary_model = selected_model ;
-                  let limit =
-                    t.ops.limit_of
-                      (crate::option::value(summary_model) , model)
-                  ;
-                  let cap =
-                    crate::compaction::cap(limit, t.ops.settings.buffer)
-                  ;
-                  let background_entries =
-                    crate::list::filteri((|index, _| index < anchor_index), entries)
-                  ;
-                  let usage = Vec::new() ;
-                  let result = None ;
-                  let cancelled = false ;
-                  let held =
-                    {
-                      idle:  window,
-                      first_id: 
-                        (match entries {
-                         Vec::new() => None,
-                         [entry, _ @ ..] => Some(crate::compaction::entry_id(entry)));
-                        }
-                      keep_id:  crate::compaction::entry_id(anchor);
-                      fingerprint:  entries_fingerprint background_entries;
-                      tail_limit:  crate::compaction::tail_limit(cap);
-                      failures;
-                      usage;
-                      result;
-                      cancelled;
-                      thread:  None;
-                      model:  summary_model;
+impl CompactionExec {
+    // execution.wake: an idle session starts a drain now; an
+    // active one rings the doorbell (pendingWake, widest scope
+    // wins) and the running drain re-checks before settling.
+    // Synchronous here, so a re-entrant wake from inside
+    // summarize coalesces into one extra boundary pass.
+    // OCaml ?(promotable = Promotable_input) is explicit here.
+    pub fn wake(&self, session_id: &str, promotable: crate::session_runner::PromotableKind) {
+        let pending = self.active.lock().get(session_id).cloned();
+        match pending {
+            Some(pending) => {
+                let mut slot = pending.lock();
+                *slot = Some(match *slot {
+                    Some(crate::session_runner::PromotableKind::PromotableInput) => {
+                        crate::session_runner::PromotableKind::PromotableInput
                     }
-                  ;
-                  let run () =
-                    let outcome =
-                      /*RT-TODO try*/
-                        let split =
-                          crate::compaction::split_conversation(background_entries)
-                            t.ops.settings.keep
-                        ;
-                        match split {
-                        None => Err crate::compaction::nothing_to_compact,
-                        Some(split) =>
-                            let prompt =
-                              crate::compaction::build_prompt
-                                , 
-                                  (crate::compaction::previous_summary
-                                     background_entries
-                                  != None)
-                                , t.ops.jobs ()
-                            ;
-                            let window_messages =
-                              background_entries
-                              |> crate::list::filter_map((match arg0 {)
-                                   crate::compaction::message(message) =>
-                                       Some(message),
-                                   crate::compaction::compaction(_) => None),
-                              }
-                            ;
-                            let keep_id =
-                              if idle { split.keep_id } else { None
-                            ;
-                            run_summary t.ops session_id
-                              , 
-                                (crate::option::value(session.crate)::session::agent
-                                   , crate::session::default_agent)
-                              , background_entries
-                              , window_messages keep_id prompt
-                              , cap limit
-                              , 
-                                (crate::option::value(summary_model)
-                                   , model)
-                              , 
-                                (crate::compaction::estimate_prompt
-                                   , (t.ops.system_of session_id)
-                                   , (t.ops.tools_of session_id)
-                                   , 
-                                     (crate::option::value(summary_model)
-                                        , model)
-                                   background_entries)
-                              , crate::compaction::auto_trigger
-                              , (|recorded|
-                                crate::option::iter
-                                  (|recorded|
-                                    usage:  recorded /*RT-TODO cons*/ :: usage)
-                                  recorded)
-                              , None
-                            |> crate::result::map((|summary|)
-                                   {
-                                     summary;
-                                     metadata: 
-                                       (match keep_id {
-                                        Some(keep_id) =>
-                                            [
-                                              ( "keepID",
-                                                crate::message::string(keep_id) ),
-                                            ],
-                                        None => Vec::new());
-                                       }
-                                   }),
+                    _ => promotable,
+                });
+            }
+            None => {
+                // Foreign owner: leave the pending compaction in
+                // the inbox for the owner's boundary; consuming
+                // it here would append a second running divider
+                // and run a second summary over a stale copy.
+                let already_owned = crate::session_claim::owned_by_self(session_id);
+                if crate::session_claim::acquire(session_id) {
+                    if !already_owned {
+                        crate::session_store::reload(&mut self.store.lock(), session_id);
+                    }
+                    let pending = std::sync::Arc::new(std::sync::Mutex::new(None));
+                    self.active
+                        .lock()
+                        .insert(session_id.to_string(), pending.clone());
+                    // RT-TODO: OCaml re-raises exn after removing
+                    // active; Rust panics propagate and may leave
+                    // the active entry behind.
+                    let mut current = promotable;
+                    loop {
+                        self.drain(session_id, current);
+                        let next = pending.lock().take();
+                        match next {
+                            Some(next) => current = next,
+                            None => break,
                         }
-                      /*RT-TODO with*/ exn ->
-                        Err
-                          {
-                            crate::message::type_ = "compaction.failed";
-                            message:  crate::printexc::to_string(exn);
-                            status:  None;
-                            retryAfterMs:  None; response_body:  None;
-                          }
-                    ;
-                    if !cancelled { result = Some(outcome)
-                  ;
-                  held.thread = Some(crate::thread::create(run, ()));
-                  crate::hashtbl::replace(t.precomputed, session_id, held)
-            _ => ()),
-            },
-      _ => ()),
-      },
-}}
-
-
-}}}}}}}}}
-pub fn idle_window_of<T0, T1, T2, T3, T4>(t: T0, session: T1, entries: T2, started: T3, ttl: T4) {
-  let lifetime =
-    match ttl {
-    Some _ as ttl => ttl,
-    None =>
-        crate::option::bind(session.crate)::session::model t.ops.cache_ttl_of,
+                    }
+                    self.active.lock().remove(session_id);
+                    crate::session_claim::release(session_id);
+                }
+            }
+        }
     }
-  ;
-  let ttl_ms =
-    crate::compaction::cache_lifetime((crate::option::value(lifetime) , "1h" |> crate::option::some))
-  ;
-  if ttl_ms < 30 * 60_000 { None
-  } else {
-    match idle_anchor t session entries {
-    None => None,
-    Some(id) =>
-        let start =
-          if lifetime != None { started } else { t.ops.now_ms ()
-        ;
-        Some
-          {
-            id;
-            start: 
-              crate::int64::add(start)
-                (crate::int64::of_float((float_of_int ttl_ms * 0.9)));
-            expires:  crate::int64::add(start, (crate::int64::of_int(ttl_ms)));
-          }
 
-// precompute: near the ceiling, start now; with an idle window,
-// arm a timer that reloads and re-checks the anchor when it
-// fires. Never waits.
-}}
+    // Session.compact: admit (staged revert commits first, one
+    // pending per session) then wake. Returns the admitted item.
+    pub fn compact(
+        &self,
+        session_id: &str,
+        id: Option<String>,
+        delivery: Option<String>,
+    ) -> crate::session_deep::CompactionAdmission {
+        let admitted = crate::session_deep::admit_compaction(
+            &mut self.deep.lock(),
+            &mut self.store.lock(),
+            session_id.to_string(),
+            id,
+            delivery,
+        );
+        if matches!(
+            admitted,
+            crate::session_deep::CompactionAdmission::Compaction_admitted(_)
+        ) {
+            self.wake(
+                session_id,
+                crate::session_runner::PromotableKind::PromotableInput,
+            );
+        }
+        admitted
+    }
 
+    // runner/llm.ts runStep: the auto check runs before every
+    // step (plan skips when not due / automatic off); a completed
+    // auto compaction makes the runner rebuild the request, a
+    // failed one fails the step. Overflow recovery compacts once
+    // after a context-overflow rejection and retries the step.
+    // Both register as active so a wake during the summary
+    // coalesces.
+    pub fn run_trigger(
+        &self,
+        session_id: &str,
+        reason: &str,
+        summary_model: Option<(crate::message::ModelRef, bool)>,
+    ) -> Outcome {
+        if self.is_active(session_id) {
+            return Outcome::Skipped;
+        }
+        let already_owned = crate::session_claim::owned_by_self(session_id);
+        if !crate::session_claim::acquire(session_id) {
+            return Outcome::Skipped;
+        }
+        if !already_owned {
+            crate::session_store::reload(&mut self.store.lock(), session_id);
+        }
+        let pending = std::sync::Arc::new(std::sync::Mutex::new(None));
+        self.active
+            .lock()
+            .insert(session_id.to_string(), pending.clone());
+        self.cancel_timer(session_id);
+        let held = self.take_held(session_id);
+        let lists_self = self.clone_shallow();
+        let lists_session = session_id.to_string();
+        // RT-TODO: OCaml removes active and re-raises on exn;
+        // Rust panics propagate.
+        let outcome = execute(
+            &self.ops,
+            &self.store,
+            session_id,
+            reason,
+            None,
+            held.clone(),
+            Some(Box::new(move || lists_self.collect_lists(&lists_session))),
+            summary_model,
+            false,
+        );
+        if matches!(outcome, Outcome::Skipped) {
+            if let Some(held) = held {
+                self.precomputed.lock().insert(session_id.to_string(), held);
+            }
+        }
+        self.active.lock().remove(session_id);
+        let next = pending.lock().take();
+        crate::session_claim::release(session_id);
+        if let Some(promotable) = next {
+            self.wake(session_id, promotable);
+        }
+        outcome
+    }
 
-}}
-pub fn precompute<T0, T1, T2, T3>(t: T0, session_id: T1, estimate_total: T2, idle: T3) {
-  let settings = t.ops.settings ;
-  if (!settings.background) || !settings.auto { ()
-  } else {
-    match crate::session_store::get(t.store, session_id) {
-    None => (),
-    Some(session) => (
-        match session.crate::session::model {
-        None => (),
-        Some(model) =>
-            if
-              t.ops.override_error_of session_id != None
-              || (t.ops.override_of session_id = None
-                  && t.ops.native_of model)
-            { ()
-            } else {
-              let entries = entries_of session ;
-              let limit = t.ops.limit_of model ;
-              let ceiling =
-                crate::compaction::calculate_ceiling(limit, settings.buffer)
-              ;
-              let estimate_total =
-                crate::option::value(estimate_total)
-                  , 
-                    (crate::compaction::total
-                       (crate::compaction::estimate_prompt
-                          , (t.ops.system_of session_id)
-                          , (t.ops.tools_of session_id) model entries))
-              ;
-              let cycle_start =
-                match
-                  crate::list::find_opt
-                    (crate::compaction::has_measured_prompt(model))
-                    entries
-                /*RT-TODO with*/
-                Some(entry) => (
-                    match anchor_tokens entry {
-                    Some(tokens) => crate::compaction::prompt_tokens(tokens),
-                    None => 0),
+    pub fn auto(&self, session_id: &str) -> Outcome {
+        self.run_trigger(session_id, "auto", None)
+    }
+
+    pub fn overflow(&self, session_id: &str) -> Outcome {
+        self.run_trigger(session_id, "overflow", None)
+    }
+
+    // cxu save call limit: synchronous in-place compaction at a
+    // turn boundary with a forced summary model (save override
+    // or the current chat model). Same checkpoint/divider/
+    // failure-settle machinery as a manual /compact.
+    pub fn compact_for_limit(
+        &self,
+        session_id: &str,
+        model: crate::message::ModelRef,
+        save_label: bool,
+    ) -> Outcome {
+        self.run_trigger(session_id, "manual", Some((model, save_label)))
+    }
+
+    // ---------- compaction_jobs lists (publish) ----------
+
+    pub fn outstanding_items(&self) -> Vec<Vec<(String, crate::message::Json)>> {
+        (self.ops.running_background)()
+            .into_iter()
+            .filter_map(|item| match item {
+                crate::message::Json::Object(fields) => Some(fields),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // compaction-background.ts collect: the session's own running
+    // jobs, subagents excluded, shell commands cut, at most 20.
+    pub fn collect_background(&self, session_id: &str) -> Vec<crate::message::Json> {
+        self.outstanding_items()
+            .into_iter()
+            .filter_map(|fields| {
+                match json_string_field(&fields, "kind").as_deref() {
+                    Some("subagent") => None,
+                    _ if json_string_field(&fields, "sessionID").as_deref()
+                        != Some(session_id) =>
+                    {
+                        None
                     }
-                None => 0
-              ;
-              let window =
-                crate::option::bind(idle, (|(started, ttl)|)
-                    idle_window_of t session entries started ttl)
-              ;
-              if
-                crate::compaction::precompute_due(ceiling, cycle_start)
-                  estimate_total
-              { start_summary t session entries ?window ()
-              } else {
-                match window {
-                None => (),
-                Some(window) =>
-                    cancel_timer t session_id;
-                    let cancelled = false ;
-                    crate::hashtbl::replace(t.timers, session_id, cancelled);
-                    let _ = (crate::thread::create
-                         (||
-                           let delay_ms =
-                             crate::int64::to_float
-                               (crate::int64::sub(window.start, (t.ops.now_ms ())))
-                           ;
-                           if delay_ms > 0.0 {
-                             crate::thread::delay((delay_ms / 1000.0));
-                           if !cancelled {
-                             match crate::session_store::get(t.store, session_id) {
-                             | Some(current)
-                               if /*RT-TODO guard*/ current.crate::session::time_archived = None
-                                    && current.crate::session::model
-                                       = session.crate::session::model
-                                    && current.crate::session::location
-                                       = session.crate::session::location ->
-                                 let entries = entries_of current ;
-                                 if
-                                   idle_anchor t current entries
-                                   = Some(window.id)
-                                 {
-                                   start_summary t current entries
-                                     window , true ()
-                             _ => ()),
-                             }
-                         ()))
+                    Some("shell") => Some(crate::message::Json::Object(
+                        fields
+                            .into_iter()
+                            .map(|(key, value)| {
+                                if key == "command" {
+                                    match value {
+                                        crate::message::Json::String(command) => (
+                                            key,
+                                            crate::message::Json::String(
+                                                crate::compaction::truncate_text(
+                                                    &crate::compaction::clean_text(&command),
+                                                    200,
+                                                ),
+                                            ),
+                                        ),
+                                        value => (key, value),
+                                    }
+                                } else {
+                                    (key, value)
+                                }
+                            })
+                            .collect(),
+                    )),
+                    Some("video") => Some(crate::message::Json::Object(vec![
+                        (
+                            "kind".to_string(),
+                            crate::message::Json::String("video".to_string()),
+                        ),
+                        (
+                            "sessionID".to_string(),
+                            crate::message::Json::String(session_id.to_string()),
+                        ),
+                        (
+                            "path".to_string(),
+                            crate::message::Json::String(
+                                json_string_field(&fields, "path").unwrap_or_default(),
+                            ),
+                        ),
+                    ])),
+                    Some(_) => Some(crate::message::Json::Object(fields)),
+                    None => None,
+                }
+            })
+            .take(20)
+            .collect()
+    }
 
-// resume: take a ready idle summary before promoting the next
-// prompt. Opportunistic: never waits, never pays for a fallback.
+    pub fn direct_child(&self, from: &str, root: &str) -> Option<String> {
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut current = from.to_string();
+        loop {
+            if current == root || seen.contains(&current) {
+                return None;
+            }
+            seen.insert(current.clone());
+            match crate::session_store::get(&mut self.store.lock(), &current) {
+                None => return None,
+                Some(session) => match session.parentID {
+                    Some(parent) if parent == root => return Some(current),
+                    Some(parent) => current = parent,
+                    None => return None,
                 },
-        },
-}}
+            }
+        }
+    }
 
+    // compaction-subagents.ts collect: running direct children,
+    // then up to 10 most recently updated idle ones, 20 in all.
+    // Automation and Code Mode children list only while delegated
+    // as subagents.
+    pub fn collect_subagents(&self, session_id: &str) -> Vec<crate::message::Json> {
+        let children: Vec<crate::session::Session> =
+            crate::session_store::children(&mut self.store.lock(), session_id)
+                .into_iter()
+                .filter(|child| child.time_archived.is_none())
+                .collect();
+        if children.is_empty() {
+            return Vec::new();
+        }
+        let outstanding = self.outstanding_items();
+        let working: Vec<String> = outstanding
+            .iter()
+            .filter_map(|fields| {
+                let from = if json_string_field(fields, "kind").as_deref() == Some("subagent") {
+                    json_string_field(fields, "childSessionID")
+                } else {
+                    json_string_field(fields, "sessionID")
+                };
+                from.and_then(|from| self.direct_child(&from, session_id))
+            })
+            .collect();
+        let delegated: Vec<String> = outstanding
+            .iter()
+            .filter_map(|fields| {
+                if json_string_field(fields, "kind").as_deref() == Some("subagent") {
+                    json_string_field(fields, "childSessionID")
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let entries: Vec<crate::message::Json> = children
+            .into_iter()
+            .filter(|child| {
+                (!(child.id.len() >= 8 && &child.id[..8] == "ses_aut_")
+                    && crate::codemode_agents_wire::marker_of(child).is_none())
+                    || delegated.contains(&child.id)
+            })
+            .map(|child| {
+                let title = match &child.title {
+                    Some(title) => crate::compaction::truncate_text(
+                        &crate::compaction::clean_text(title),
+                        120,
+                    ),
+                    None => String::new(),
+                };
+                let is_busy = match child.time_busy {
+                    Some(busy) => {
+                        child.time_idle.is_none() || busy > child.time_idle.unwrap_or(0)
+                    }
+                    None => false,
+                };
+                let mut fields = vec![(
+                    "id".to_string(),
+                    crate::message::Json::String(child.id.clone()),
+                )];
+                if let Some(agent) = &child.agent {
+                    fields.push((
+                        "agent".to_string(),
+                        crate::message::Json::String(agent.clone()),
+                    ));
+                }
+                if !title.is_empty() {
+                    fields.push(("title".to_string(), crate::message::Json::String(title)));
+                }
+                fields.push((
+                    "status".to_string(),
+                    crate::message::Json::String(
+                        if working.contains(&child.id) || is_busy {
+                            "running".to_string()
+                        } else {
+                            "idle".to_string()
+                        },
+                    ),
+                ));
+                crate::message::Json::Object(fields)
+            })
+            .collect();
+        let status_of = |entry: &crate::message::Json| match entry {
+            crate::message::Json::Object(fields) => json_string_field(fields, "status"),
+            _ => None,
+        };
+        let running: Vec<crate::message::Json> = entries
+            .iter()
+            .filter(|entry| status_of(entry).as_deref() == Some("running"))
+            .cloned()
+            .collect();
+        let idle: Vec<crate::message::Json> = entries
+            .iter()
+            .filter(|entry| status_of(entry).as_deref() == Some("idle"))
+            .take(10)
+            .cloned()
+            .collect();
+        running.into_iter().chain(idle).take(20).collect()
+    }
 
-}}}}}}
-pub fn resume<T0, T1>(t: T0, session_id: T1) {
-  if crate::session_claim::foreign_active(session_id) { false
-  } else { {
-  cancel_timer t session_id;
-  match crate::hashtbl::find_opt(t.precomputed, session_id) {
-  Some(held) => (
-      match held.idle {
-      Some(window) if t.ops.now_ms () >= window.expires => (
-          match held.result {
-          Some(Ok(_)) => (
-              match crate::session_store::get(t.store, session_id) {
-              None => false,
-              Some(session) =>
-                  let entries = entries_of session ;
-                  if idle_anchor t session entries != Some window.id {
+    pub fn collect_lists(&self, session_id: &str) -> Vec<(String, crate::message::Json)> {
+        vec![
+            ("subagents".to_string(), self.collect_subagents(session_id)),
+            ("background".to_string(), self.collect_background(session_id)),
+        ]
+        .into_iter()
+        .filter_map(|(key, items)| {
+            if items.is_empty() {
+                None
+            } else {
+                Some((key, crate::message::Json::Array(items)))
+            }
+        })
+        .collect()
+    }
+}
+
+pub fn json_field(
+    fields: &[(String, crate::message::Json)],
+    key: &str,
+) -> Option<crate::message::Json> {
+    fields
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.clone())
+}
+
+pub fn json_string_field(
+    fields: &[(String, crate::message::Json)],
+    key: &str,
+) -> Option<String> {
+    match json_field(fields, key) {
+        Some(crate::message::Json::String(value)) => Some(value),
+        _ => None,
+    }
+}
+
+// ---------- precompute / idle resume (compaction.ts) ----------
+
+pub fn anchor_of(
+    entries: &[crate::compaction::Entry],
+    model: &crate::message::ModelRef,
+) -> Option<(i64, crate::compaction::Entry)> {
+    let mut found = None;
+    for (index, entry) in entries.iter().enumerate() {
+        if crate::compaction::has_measured_prompt(model, entry) {
+            found = Some((index as i64, entry.clone()));
+        }
+    }
+    found
+}
+
+pub fn anchor_tokens(entry: &crate::compaction::Entry) -> Option<crate::message::Tokens> {
+    match entry {
+        crate::compaction::Entry::Message(crate::message::T::Assistant {
+            tokens: Some(tokens),
+            ..
+        }) => Some(tokens.clone()),
+        _ => None,
+    }
+}
+
+pub fn anchor_model(entry: &crate::compaction::Entry) -> Option<crate::message::ModelRef> {
+    match entry {
+        crate::compaction::Entry::Message(crate::message::T::Assistant { model, .. }) => {
+            Some(model.clone())
+        }
+        _ => None,
+    }
+}
+
+impl CompactionExec {
+    // idleAnchor: a measured, large, same-model latest response
+    // in a root session with nothing outstanding, under
+    // idle_compaction.
+    pub fn idle_anchor(
+        &self,
+        session: &crate::session::Session,
+        entries: &[crate::compaction::Entry],
+    ) -> Option<String> {
+        let settings = self.ops.settings;
+        if !settings.auto
+            || !settings.background
+            || session.parentID.is_some()
+            || !self.ops.idle_compaction
+        {
+            return None;
+        }
+        let model = session.model.clone()?;
+        if (self.ops.override_of)(session.id.clone()).is_none()
+            && (self.ops.native_of)(model.clone())
+        {
+            return None;
+        }
+        let last_assistant = entries.iter().rev().find(|entry| {
+            matches!(
+                entry,
+                crate::compaction::Entry::Message(crate::message::T::Assistant { .. })
+            )
+        })?;
+        match (anchor_tokens(last_assistant), anchor_model(last_assistant)) {
+            (Some(tokens), Some(anchor_model))
+                if crate::compaction::has_measured_prompt(&model, last_assistant)
+                    && anchor_model.id == model.id
+                    && anchor_model.variant == model.variant
+                    && crate::compaction::prompt_tokens(&tokens) >= 200_000
+                    && self.outstanding_items().iter().all(|fields| {
+                        // SessionBackground.outstanding for this
+                        // session: own jobs and descendant
+                        // subagents.
+                        let owner = json_string_field(fields, "sessionID");
+                        owner.as_deref() != Some(session.id.as_str())
+                            && owner
+                                .as_ref()
+                                .and_then(|owner| self.direct_child(owner, &session.id))
+                                .is_none()
+                    }) =>
+            {
+                Some(crate::compaction::entry_id(last_assistant))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl CompactionExec {
+    // startSummary: summarize everything before the latest
+    // measured response in the background and hold it. One per
+    // session; a held summary that still fits is kept, a
+    // failed/behind one is replaced (at most
+    // PRECOMPUTE_MAX_FAILURES failures).
+    // OCaml ?window ?(idle = false) are explicit positional.
+    pub fn start_summary(
+        &self,
+        session: &crate::session::Session,
+        entries: &[crate::compaction::Entry],
+        window: Option<IdleWindow>,
+        idle: bool,
+    ) {
+        let session_id = session.id.clone();
+        if (self.ops.override_error_of)(session_id.clone()).is_some() {
+            return;
+        }
+        let model = match &session.model {
+            None => return,
+            Some(model) => model.clone(),
+        };
+        let (anchor_index, anchor) = match anchor_of(entries, &model) {
+            Some((index, anchor)) if index > 0 => (index, anchor),
+            _ => return,
+        };
+        // selectModel for the summary (override first): a held
+        // summary from another selection is discarded, never
+        // reused as this model's output.
+        let selected_model = match (self.ops.override_of)(session_id.clone()) {
+            Some(selected) => Some(selected),
+            None => match (self.ops.model_of)(session_id.clone()) {
+                Some(selected) => Some(selected),
+                None => Some(model.clone()),
+            },
+        };
+        let existing = self.precomputed.lock().get(&session_id).cloned();
+        let failed = match &existing {
+            Some(held) => matches!(&*held.result.lock(), Some(Err(_))),
+            None => false,
+        };
+        let failures = (match &existing {
+            Some(held) => held.failures,
+            None => 0,
+        }) + if failed { 1 } else { 0 };
+        let keep_existing = match &existing {
+            None => false,
+            Some(held) => {
+                let index = held_index(held, entries);
+                if held.model != selected_model {
+                    *held.cancelled.lock() = true;
+                    self.precomputed.lock().remove(&session_id);
                     false
-                  } else {
-                    let selected_model =
-                      match t.ops.override_of session_id {
-                      Some _ as selected => selected,
-                      None => (
-                          match t.ops.model_of session_id {
-                          Some _ as selected => selected,
-                          None => session.crate::session::model),
-                          },
-                      }
-                    ;
-                    let cap =
-                      match selected_model {
-                      Some(model) =>
-                          crate::compaction::cap
-                            (t.ops.limit_of model)
-                            t.ops.settings.buffer,
-                      None => 0,
-                      }
-                    ;
-                    let index = held_index held entries ;
-                    let _ = (take_held t session_id);
-                    if
-                      held.model != selected_model || index < 0
-                      || crate::compaction::tail_tokens(entries, index)
-                         > crate::compaction::tail_limit(cap)
-                    { false
-                    } else {
-                      match
-                        execute t.ops t.store session_id , "auto"
-                          , None held , true
-                          , (collect_lists t session_id) ()
-                      /*RT-TODO with*/
-                      Completed _ => true
-                      _ => false),
-              },
-          _ => false),
-          },
-      _ => false),
-      },
-  None => false,
-}}}
+                } else if index >= 0
+                    && !failed
+                    && crate::compaction::tail_tokens(entries, index) <= held.tail_limit
+                {
+                    if let Some(window) = &window {
+                        *held.idle.lock() = Some(window.clone());
+                    }
+                    true
+                } else if index >= 0
+                    && (held.keep_id == crate::compaction::entry_id(&anchor)
+                        || failures >= crate::compaction::precompute_max_failures())
+                {
+                    true
+                } else {
+                    *held.cancelled.lock() = true;
+                    self.precomputed.lock().remove(&session_id);
+                    false
+                }
+            }
+        };
+        if keep_existing {
+            return;
+        }
+        let anchor_model_value = match anchor_model(&anchor) {
+            Some(anchor_model)
+                if anchor_model.id == model.id && anchor_model.variant == model.variant =>
+            {
+                anchor_model
+            }
+            _ => return,
+        };
+        let _ = anchor_model_value;
+        let expires = match &window {
+            Some(window) => window.expires,
+            None => {
+                let created = match &anchor {
+                    crate::compaction::Entry::Message(message) => {
+                        crate::message::time_created(message)
+                    }
+                    crate::compaction::Entry::Compaction(message) => message.base.time_created,
+                };
+                created
+                    + crate::compaction::cache_lifetime(
+                        (self.ops.cache_ttl_of)(model.clone()).as_deref(),
+                    )
+            }
+        };
+        if (self.ops.now_ms)() > expires - crate::compaction::cache_margin_ms() {
+            return;
+        }
+        let summary_model = selected_model.clone();
+        let limit = (self.ops.limit_of)(summary_model.clone().unwrap_or_else(|| model.clone()));
+        let cap = crate::compaction::cap(&limit, self.ops.settings.buffer);
+        let background_entries: Vec<crate::compaction::Entry> =
+            entries[..anchor_index as usize].to_vec();
+        let usage = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let cancelled = std::sync::Arc::new(std::sync::Mutex::new(false));
+        let held = Precomputed {
+            idle: std::sync::Arc::new(std::sync::Mutex::new(window.clone())),
+            first_id: entries.first().map(|entry| crate::compaction::entry_id(entry)),
+            keep_id: crate::compaction::entry_id(&anchor),
+            fingerprint: entries_fingerprint(&background_entries),
+            tail_limit: crate::compaction::tail_limit(cap),
+            failures,
+            usage: usage.clone(),
+            result: result.clone(),
+            cancelled: cancelled.clone(),
+            thread: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            model: summary_model.clone(),
+        };
+        let thread_self = self.clone_shallow();
+        let thread_session_id = session_id.clone();
+        let thread_session = session.clone();
+        let thread_entries = background_entries;
+        let handle = std::thread::spawn(move || {
+            // RT-TODO: OCaml catches exn into
+            // Error(compaction.failed); Rust panics kill the
+            // thread and leave result unset.
+            let outcome: Result<HeldResult, crate::message::Error> =
+                match crate::compaction::split_conversation(
+                    &thread_entries,
+                    thread_self.ops.settings.keep,
+                ) {
+                    None => Err(crate::compaction::nothing_to_compact()),
+                    Some(split) => {
+                        let prompt = crate::compaction::build_prompt(
+                            false,
+                            thread_self.ops.jobs,
+                            crate::compaction::previous_summary(&thread_entries).is_some(),
+                        );
+                        let window_messages: Vec<crate::message::T> = thread_entries
+                            .iter()
+                            .filter_map(|entry| match entry {
+                                crate::compaction::Entry::Message(message) => {
+                                    Some(message.clone())
+                                }
+                                crate::compaction::Entry::Compaction(_) => None,
+                            })
+                            .collect();
+                        let keep_id = if idle { split.keep_id.clone() } else { None };
+                        let summary_model_value =
+                            summary_model.clone().unwrap_or_else(|| model.clone());
+                        let system = (thread_self.ops.system_of)(thread_session_id.clone());
+                        let tools = (thread_self.ops.tools_of)(thread_session_id.clone());
+                        let estimate = crate::compaction::estimate_prompt_with(
+                            &system,
+                            &tools,
+                            &summary_model_value,
+                            &thread_entries,
+                        );
+                        let spend_usage = usage.clone();
+                        let spend = move |recorded: Option<crate::session_usage::Recorded>| {
+                            if let Some(recorded) = recorded {
+                                spend_usage.lock().insert(0, recorded);
+                            }
+                        };
+                        let agent = thread_session
+                            .agent
+                            .clone()
+                            .unwrap_or_else(|| crate::session::default_agent().to_string());
+                        run_summary(
+                            &thread_self.ops,
+                            &thread_session_id,
+                            &agent,
+                            &thread_entries,
+                            &window_messages,
+                            keep_id.clone(),
+                            &prompt,
+                            cap,
+                            &limit,
+                            &summary_model_value,
+                            &estimate,
+                            crate::compaction::TriggerReason::Auto_trigger,
+                            &spend,
+                            None,
+                        )
+                        .map(|summary| HeldResult {
+                            summary,
+                            metadata: match keep_id {
+                                Some(keep_id) => vec![(
+                                    "keepID".to_string(),
+                                    crate::message::Json::String(keep_id),
+                                )],
+                                None => Vec::new(),
+                            },
+                        })
+                    }
+                };
+            if !*cancelled.lock() {
+                *result.lock() = Some(outcome);
+            }
+        });
+        *held.thread.lock() = Some(handle);
+        self.precomputed.lock().insert(session_id, held);
+    }
 
+    pub fn idle_window_of(
+        &self,
+        session: &crate::session::Session,
+        entries: &[crate::compaction::Entry],
+        started: i64,
+        ttl: Option<String>,
+    ) -> Option<IdleWindow> {
+        let lifetime = match ttl {
+            Some(ttl) => Some(ttl),
+            None => session
+                .model
+                .clone()
+                .and_then(|model| (self.ops.cache_ttl_of)(model)),
+        };
+        let ttl_ms = crate::compaction::cache_lifetime(Some(
+            lifetime.as_deref().unwrap_or("1h"),
+        ));
+        if ttl_ms < 30 * 60_000 {
+            return None;
+        }
+        let id = self.idle_anchor(session, entries)?;
+        let start = if lifetime.is_some() {
+            started
+        } else {
+            (self.ops.now_ms)()
+        };
+        Some(IdleWindow {
+            id,
+            start: start + (ttl_ms as f64 * 0.9) as i64,
+            expires: start + ttl_ms,
+        })
+    }
 
-}}}
-pub fn held<T0, T1>(t: T0, session_id: T1) {
- crate::hashtbl::find_opt(t.precomputed, session_id)
+    // precompute: near the ceiling, start now; with an idle
+    // window, arm a timer that reloads and re-checks the anchor
+    // when it fires. Never waits.
+    // OCaml ?estimate_total ?idle are explicit positional; idle
+    // is (started, ttl).
+    pub fn precompute(
+        &self,
+        session_id: &str,
+        estimate_total: Option<i64>,
+        idle: Option<(i64, Option<String>)>,
+    ) {
+        let settings = self.ops.settings;
+        if !settings.background || !settings.auto {
+            return;
+        }
+        let session = match crate::session_store::get(&mut self.store.lock(), session_id) {
+            None => return,
+            Some(session) => session,
+        };
+        let model = match &session.model {
+            None => return,
+            Some(model) => model.clone(),
+        };
+        if (self.ops.override_error_of)(session_id.to_string()).is_some()
+            || ((self.ops.override_of)(session_id.to_string()).is_none()
+                && (self.ops.native_of)(model.clone()))
+        {
+            return;
+        }
+        let entries = entries_of(&session);
+        let limit = (self.ops.limit_of)(model.clone());
+        let ceiling = crate::compaction::calculate_ceiling(&limit, settings.buffer);
+        let estimate_total = estimate_total.unwrap_or_else(|| {
+            let system = (self.ops.system_of)(session_id.to_string());
+            let tools = (self.ops.tools_of)(session_id.to_string());
+            crate::compaction::total(&crate::compaction::estimate_prompt_with(
+                &system, &tools, &model, &entries,
+            ))
+        });
+        let cycle_start = match entries
+            .iter()
+            .find(|entry| crate::compaction::has_measured_prompt(&model, entry))
+        {
+            Some(entry) => match anchor_tokens(entry) {
+                Some(tokens) => crate::compaction::prompt_tokens(&tokens),
+                None => 0,
+            },
+            None => 0,
+        };
+        let window = idle.and_then(|(started, ttl)| {
+            self.idle_window_of(&session, &entries, started, ttl)
+        });
+        if crate::compaction::precompute_due(ceiling, cycle_start, estimate_total) {
+            self.start_summary(&session, &entries, window, false);
+        } else if let Some(window) = window {
+            self.cancel_timer(session_id);
+            let cancelled = std::sync::Arc::new(std::sync::Mutex::new(false));
+            self.timers
+                .lock()
+                .insert(session_id.to_string(), cancelled.clone());
+            let timer_self = self.clone_shallow();
+            let timer_session = session.clone();
+            let timer_session_id = session_id.to_string();
+            std::thread::spawn(move || {
+                let delay_ms = (window.start - (timer_self.ops.now_ms)()) as f64;
+                if delay_ms > 0.0 {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(delay_ms / 1000.0));
+                }
+                if !*cancelled.lock() {
+                    if let Some(current) = crate::session_store::get(
+                        &mut timer_self.store.lock(),
+                        &timer_session_id,
+                    ) {
+                        if current.time_archived.is_none()
+                            && current.model == timer_session.model
+                            && current.location == timer_session.location
+                        {
+                            let entries = entries_of(&current);
+                            if timer_self.idle_anchor(&current, &entries)
+                                == Some(window.id.clone())
+                            {
+                                timer_self.start_summary(
+                                    &current,
+                                    &entries,
+                                    Some(window),
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    // resume: take a ready idle summary before promoting the
+    // next prompt. Opportunistic: never waits, never pays for a
+    // fallback.
+    pub fn resume(&self, session_id: &str) -> bool {
+        if crate::session_claim::foreign_active(session_id) {
+            return false;
+        }
+        self.cancel_timer(session_id);
+        let held = match self.precomputed.lock().get(session_id).cloned() {
+            Some(held) => held,
+            None => return false,
+        };
+        let window = match held.idle.lock().clone() {
+            Some(window) if (self.ops.now_ms)() >= window.expires => window,
+            _ => return false,
+        };
+        if !matches!(&*held.result.lock(), Some(Ok(_))) {
+            return false;
+        }
+        let session = match crate::session_store::get(&mut self.store.lock(), session_id) {
+            None => return false,
+            Some(session) => session,
+        };
+        let entries = entries_of(&session);
+        if self.idle_anchor(&session, &entries) != Some(window.id.clone()) {
+            return false;
+        }
+        let selected_model = match (self.ops.override_of)(session_id.to_string()) {
+            Some(selected) => Some(selected),
+            None => match (self.ops.model_of)(session_id.to_string()) {
+                Some(selected) => Some(selected),
+                None => session.model.clone(),
+            },
+        };
+        let cap = match &selected_model {
+            Some(model) => crate::compaction::cap(
+                &(self.ops.limit_of)(model.clone()),
+                self.ops.settings.buffer,
+            ),
+            None => 0,
+        };
+        let index = held_index(&held, &entries);
+        self.take_held(session_id);
+        if held.model != selected_model
+            || index < 0
+            || crate::compaction::tail_tokens(&entries, index)
+                > crate::compaction::tail_limit(cap)
+        {
+            return false;
+        }
+        let lists_self = self.clone_shallow();
+        let lists_session = session_id.to_string();
+        matches!(
+            execute(
+                &self.ops,
+                &self.store,
+                session_id,
+                "auto",
+                None,
+                Some(held),
+                Some(Box::new(move || lists_self.collect_lists(&lists_session))),
+                None,
+                true,
+            ),
+            Outcome::Completed { .. }
+        )
+    }
+
+    pub fn held(&self, session_id: &str) -> Option<Precomputed> {
+        self.precomputed.lock().get(session_id).cloned()
+    }
 }

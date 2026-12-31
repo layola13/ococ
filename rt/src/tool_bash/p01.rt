@@ -1,5 +1,43 @@
 // Ported from lib/tool_bash.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+fn list_find_opt<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x)) }
+fn list_fold_left<A: Drop, T: Drop, F: FnMut(A, T) -> A + Drop>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |a, x| f(a, x)) }
+fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+fn array_of_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs }
+fn filename_dirname<S: AsRef<str> + Drop>(s: S) -> String { std::path::Path::new(s.as_ref()).parent().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default() }
+fn list_assoc_opt<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(key, _)| *key == k).map(|(_, v)| v) }
+fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.into_iter().any(|(key, _)| key == k) }
+fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
+fn max<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::max(a, b) }
+fn min<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::min(a, b) }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
+fn string_index_opt<S: AsRef<str> + Drop>(s: S, c: char) -> Option<i64> { s.as_ref().find(c).map(|i| i as i64) }
+fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+fn string_split_on_char<S: AsRef<str> + Drop>(c: char, s: S) -> Vec<String> { s.as_ref().split(c).map(|p| p.to_string()).collect() }
+fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+fn string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+fn string_uppercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_uppercase() }
+fn sys_file_exists<S: AsRef<str> + Drop>(s: S) -> bool { std::path::Path::new(s.as_ref()).exists() }
+fn sys_getenv_opt<S: AsRef<str> + Drop>(s: S) -> Option<String> { std::env::var(s.as_ref()).ok() }
+fn unix_close<T0: Drop, R: Drop>(_a0: T0) -> R { panic!("RT-STUB: unix_close, C shim not landed (rt/C-SHIM.md)") }
+fn unix_environment<T: Drop, R: Drop>() -> R { panic!("RT-STUB: unix_environment, C shim not landed (rt/C-SHIM.md)") }
+fn unix_fstat<T0: Drop, R: Drop>(_a0: T0) -> R { panic!("RT-STUB: unix_fstat, C shim not landed (rt/C-SHIM.md)") }
+fn unix_read<T0: Drop, T1: Drop, T2: Drop, T3: Drop, R: Drop>(_a0: T0, _a1: T1, _a2: T2, _a3: T3) -> R { panic!("RT-STUB: unix_read, C shim not landed (rt/C-SHIM.md)") }
+
+fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+fn buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+fn buffer_contents(b: &str) -> String { b.to_string() }
+fn buffer_create(_n: i64) -> String { String::new() }
+fn bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
+fn bytes_get(b: &[u8], i: i64) -> u8 { b[i as usize] }
+fn char_code(c: u8) -> i64 { c as i64 }
+fn float_of_int(n: i64) -> f64 { n as f64 }
+fn int_of_float(x: f64) -> i64 { x as i64 }
+
 /* The [shell] tool (the model-facing name; "bash" is the legacy
    permission alias renamed to "shell"), mirroring opencode's built-in
    shell tool. Source evidence: packages/core/src/tool/plugin/shell.ts,
@@ -44,18 +82,18 @@ pub fn max_bytes() {
 50 * 1024
 }
 pub fn os_name() {
-match crate::platform::os { /* RT-TODO: match arms/close */
+match crate::platform::os({ /* RT-TODO: match arms/close */
   crate::platform::Windows | crate::platform::Cygwin => "Windows",
   crate::platform::Darwin => "macOS",
   crate::platform::Linux | crate::platform::Other_unix => "Linux"
-}}
-pub fn description<T0, T1, T2>(shell: T0, persistent: T1, false_arg2: T2) /* RT-TODO: labelled/optional params */ {
+})}
+pub fn description<T0: Drop, T1: Drop, T2: Drop>(shell: T0, persistent: T1, false_arg2: T2) /* RT-TODO: labelled/optional params */ {
 string_concat " "
     ([
        "Execute a shell command and return its output.",
      ]
     + (match shell { /* RT-TODO: match arms/close */
-       Some(shell) =>            [ printf_sprintf "Commands run on %s using %s." os_name shell ],
+       Some(shell) =>            [ format!("Commands run on {} using {}.", os_name(), shell) ],
        None => Vec::new())
     + [
         "Quote file paths containing spaces or special characters.",
@@ -65,7 +103,7 @@ string_concat " "
         "Commands still running after their timeout move to the background.",
         "Background commands return immediately, and you will be notified when they complete.",
       ]
-    + (if persistent { [ persistent_cleanup ] } else { Vec::new() }
+    + (if persistent { [ persistent_cleanup() ] } else { Vec::new() }
     + [
         "The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
       ])
@@ -74,13 +112,13 @@ string_concat " "
    wording; commands run until they exit (codemode_shell_timeout
    variant says a timed-out command is stopped and throws). */
 }}
-pub fn codemode_description<T0, T1, T2, T3>(shell: T0, timeout: T1, false_arg2: T2, persistent: T3) /* RT-TODO: labelled/optional params */ {
+pub fn codemode_description<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(shell: T0, timeout: T1, false_arg2: T2, persistent: T3) /* RT-TODO: labelled/optional params */ {
 string_concat " "
     ([
        "Execute a shell command and return its output.",
      ]
     + (match shell { /* RT-TODO: match arms/close */
-       Some(shell) =>            [ printf_sprintf "Commands run on %s using %s." os_name shell ],
+       Some(shell) =>            [ format!("Commands run on {} using {}.", os_name(), shell) ],
        None => Vec::new())
     + [
         "Quote file paths containing spaces or special characters.",
@@ -91,12 +129,12 @@ string_concat " "
            "A command still running after its timeout is stopped and the call throws."
          } else { "Commands run until they exit."),
       ]
-    + (if persistent { [ persistent_cleanup ] } else { Vec::new() }
+    + (if persistent { [ persistent_cleanup() ] } else { Vec::new() }
     + [
         "The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
       ])
 }}}
-pub fn background_parameter<T0, T1>(wait: T0, false_arg1: T1) /* RT-TODO: labelled/optional params */ {
+pub fn background_parameter<T0: Drop, T1: Drop>(wait: T0, false_arg1: T1) /* RT-TODO: labelled/optional params */ {
 if wait {
     "Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes; call `wait` if you need the result before continuing. Don't poll for completion."
   } else {
@@ -105,21 +143,24 @@ if wait {
 pub fn background_instruction_text() {
 "You will be notified automatically when the command finishes. The notification will include the command's output. Unless the user explicitly asks otherwise, DO NOT poll for completion, even if you need the final result to continue. Repeatedly sleeping and reading or searching the output file is polling, not useful work. You may read the current output if it lets you do useful work now, but do not repeatedly check it while waiting for the command to finish. Keep working on anything that does not depend on the result. If you have nothing else to do, end your response; you will be resumed automatically when the command finishes."
 }
-pub fn background_instruction<T0, T1>(wait: T0, false_arg1: T1) /* RT-TODO: labelled/optional params */ {
+pub fn background_instruction<T0: Drop, T1: Drop>(wait: T0, false_arg1: T1) /* RT-TODO: labelled/optional params */ {
 if wait {
     "You will be notified when the command finishes, with its output. Keep working on anything that doesn't depend on it, and call `wait` when you have nothing else to do. Don't poll, sleep, or re-read its output while waiting."
   } else { background_instruction_text
 }}
+#[derive(Drop)]
 pub struct Input {
     pub command: String,
     pub workdir: Option<String>,
     pub timeout: Option<i64>,
     pub background: Option<bool>,
 }
+#[derive(Drop)]
 pub enum Status {
     Completed,
     Running,
 }
+#[derive(Drop)]
 pub struct Output {
     pub status: Status,
     pub exit_code: Option<i64>,
@@ -132,49 +173,50 @@ pub struct Output {
     pub output: String,
     pub timeout: bool,
 }
+#[derive(Drop)]
 pub struct PermissionRequest {
     pub action: String,
     pub resources: Vec<String>,
     pub save: Option<Vec<String>>,
     pub metadata: Vec<(String , String)>,
 }/* ---------- paths ---------- */
-pub fn is_absolute<T0>(path: T0) {
-string_length path > 0 && path[0] = '/'
+pub fn is_absolute<T0: Drop>(path: T0) {
+string_length(path) > 0 && path[0] = '/'
 }
-pub fn normalize<T0>(path: T0) {
-let absolute = is_absolute path;
+pub fn normalize<T0: Drop>(path: T0) {
+let absolute = is_absolute(path);
   let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc,
-    ("" | ".")  /* RT-TODO: cons */ +  rest => go acc rest,
-    ".."  /* RT-TODO: cons */ +  rest => (
-        match acc { /* RT-TODO: match arms/close */ _  /* RT-TODO: cons */ +  tail => go tail rest | Vec::new() => go Vec::new() rest),
-    part  /* RT-TODO: cons */ +  rest => go (part  /* RT-TODO: cons */ +  acc) rest;
-  let joined = string_concat "/" (go Vec::new() (string_split_on_char '/' path));
+    Vec::new() => list_rev(acc),
+    [("" | "."), rest @ ..] => go acc rest,
+    ["..", rest @ ..] => (
+        match acc { /* RT-TODO: match arms/close */ [_, tail @ ..] => go tail rest | Vec::new() => go Vec::new() rest),
+    [part, rest @ ..] => go ({ let mut __v = vec![part]; __v.extend(acc); __v }) rest;
+  let joined = string_concat("/", (go Vec::new() (string_split_on_char('/', path))));
   if absolute { "/" + joined } else { if joined == "" { "." } else { joined
 }}}}}
-pub fn resolve<T0, T1>(cwd: T0, path: T1) /* RT-TODO: labelled/optional params */ {
+pub fn resolve<T0: Drop, T1: Drop>(cwd: T0, path: T1) /* RT-TODO: labelled/optional params */ {
 let path =
     if path == "~" || path = "~/" {
-      option_value (sys_getenv_opt "HOME") path
-    } else { if string_length path > 2 && string_sub path 0 2 = "~/" {
-      match sys_getenv_opt "HOME" { /* RT-TODO: match arms/close */
-      Some(home) => home + string_sub path 1 (string_length path - 1),
+      option_value((sys_getenv_opt("HOME")), path)
+    } else { if string_length(path) > 2 && string_sub(path, 0, 2) = "~/" {
+      match sys_getenv_opt("HOME") { /* RT-TODO: match arms/close */
+      Some(home) => home + string_sub(path, 1, (string_length(path) - 1)),
       None => path
-    } else { if string_length path > 6 && string_sub path 0 6 = "local:" {
-      string_sub path 6 (string_length path - 6)
+    } else { if string_length(path) > 6 && string_sub(path, 0, 6) = "local:" {
+      string_sub(path, 6, (string_length(path) - 6))
     } else { path;
-  if is_absolute path { normalize path } else { normalize (cwd + "/" + path }
+  if is_absolute(path) { normalize(path) } else { normalize((cwd + "/" + path })
 }}}}}
-pub fn contains<T0, T1>(root: T0, path: T1) /* RT-TODO: labelled/optional params */ {
+pub fn contains<T0: Drop, T1: Drop>(root: T0, path: T1) /* RT-TODO: labelled/optional params */ {
 root = path
-  || (string_length path > string_length root
-      && string_sub path 0 (string_length root) = root
-      && path[string_length root] = '/')
+  || (string_length(path) > string_length(root)
+      && string_sub(path, 0, (string_length(root))) = root
+      && path[string_length(root)] = '/')
 }
-pub fn dirname<T0>(path: T0) {
-match string_rindex_opt path '/' { /* RT-TODO: match arms/close */
+pub fn dirname<T0: Drop>(path: T0) {
+match string_rindex_opt(path, '/') { /* RT-TODO: match arms/close */
   Some(0) => "/",
-  Some(i) => string_sub path 0 i,
+  Some(i) => string_sub(path, 0, i),
   None => "."
 
 /* ---------- permission requests ---------- */
@@ -184,15 +226,15 @@ match string_rindex_opt path '/' { /* RT-TODO: match arms/close */
    shell scanner (shell/scan.ts); this covers the common shapes and the
    resource/save derivation of shell/parse.ts for simple commands. */
 }}
-pub fn split_commands<T0>(command: T0) {
-let n = string_length command;
-  let mut = |parts| Vec::new();
-  let mut = |start| 0;
-  let mut = |quote| None;
-  let mut = |i| 0;
+pub fn split_commands<T0: Drop>(command: T0) {
+let n = string_length(command);
+  let mut parts = Vec::new();
+  let mut start = 0;
+  let mut quote = None;
+  let mut i = 0;
   let push = |upto|
-    let part = string_trim (string_sub command start (upto - start));
-    if part != "" { parts: part  /* RT-TODO: cons */ +  parts;
+    let part = string_trim((string_sub(command, start, (upto - start))));
+    if part != "" { parts: { let mut __v = vec![part]; __v.extend(parts); __v };
   while i < n {
     let c = command[i];
     match quote { /* RT-TODO: match arms/close */
@@ -200,9 +242,9 @@ let n = string_length command;
         i += 1
     None => (
         match c { /* RT-TODO: match arms/close */
-        '\'' | '"' =>             quote = Some c;
+        '\'', '"' =>             quote = Some(c);
             i += 1
-        ';' | '\n' =>             push i;
+        ';', '\n' =>             push i;
             i += 1;
             start = i
         '&' when i + 1 < n && command.[i + 1] = '&' =>             push i;
@@ -214,17 +256,17 @@ let n = string_length command;
         _ => i += 1)
   };
   push n;
-  list_rev parts
+  list_rev(parts)
 }}}}}}
-pub fn save_pattern(resource: _) {
+pub fn save_pattern<T0: Drop>(resource: T0) {
 let first =
-    match string_index_opt resource ' ' { /* RT-TODO: match arms/close */
-    Some i => string_sub resource 0 i
+    match string_index_opt(resource, ' ') { /* RT-TODO: match arms/close */
+    Some(i) => string_sub(resource, 0, i)
     None => resource;
   first + " *"
 }}
-pub fn permission_requests_result(has_shell_deny: _, false: _, cwd: _, input: _) /* RT-TODO: labelled/optional params */ {
-let workdir = resolve ~cwd (option_value input.workdir ~default:cwd);
+pub fn permission_requests_result<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(has_shell_deny: T0, false: T1, cwd: T2, input: T3) /* RT-TODO: labelled/optional params */ {
+let workdir = resolve(cwd, (option_value(input.workdir, cwd)));
   /* The workdir target resolves through FileAccess like the file
      tools (shell.ts resolve + ShellPermissions): internal is the
      session cwd or the project worktree, and a workdir symlink
@@ -232,26 +274,20 @@ let workdir = resolve ~cwd (option_value input.workdir ~default:cwd);
      keep the original's lexical directory analysis below. */
   let external_req =
     let target =
-      crate::tool_read::resolve_target ~cwd ~kind:crate::file_access::Directory workdir;
+      crate::tool_read::resolve_target(cwd, crate::file_access::Directory, workdir);
     match target.external_directory { /* RT-TODO: match arms/close */
     None => Vec::new()
-    Some external_ =>         [
-          {
-            action = "external_directory";
-            resources = [ external_.resource ];
-            save =
-              Some
-                [ option_value external_.save ~default:external_.resource ];
-            metadata = Vec::new();
-          };
+    Some(external_) =>         vec![
+          PermissionRequest { action: "external_directory", resources: [ external_.resource ], save: Some
+                [ option_value(external_.save, external_.resource) ], metadata: Vec::new() },
         ];
   /* Static analysis (shell/scan+parse+permissions): nested
      substitutions and redirect targets are resources, declarations
      and fully-resolved cd need none, unanalyzable commands ask for
      the exact command and any directory without saving. */
-  let home = sys_getenv_opt "HOME";
-  match crate::shell_analysis::requests ?home ~cwd:workdir ~has_shell_deny input.command { /* RT-TODO: match arms/close */
-  crate::shell_analysis::Unverifiable message => Err message
+  let home = sys_getenv_opt("HOME");
+  match crate::shell_analysis::requests(home, workdir, has_shell_deny, input.command, { /* RT-TODO: match arms/close */
+  crate::shell_analysis::Unverifiable message => Err(message)
   crate::shell_analysis::Requests requests =>       Ok
         (external_req
         + list_map
@@ -261,23 +297,23 @@ let workdir = resolve ~cwd (option_value input.workdir ~default:cwd);
                 save = request.save;
                 metadata =
                   (match request.reason { /* RT-TODO: match arms/close */
-                   Some reason => [ ("reason", reason) ]
+                   Some(reason) => [ ("reason", reason) ]
                    None => Vec::new());
               })
             requests)
-}}}}
-pub fn permission_requests(has_shell_deny: _, cwd: _, input: _) /* RT-TODO: labelled/optional params */ {
-match permission_requests_result ?has_shell_deny ~cwd input { /* RT-TODO: match arms/close */
-  Ok requests => requests
-  Err _ =>       /* Callers without an error channel keep the ask-exact shape. */
-      [
-        { action: "external_directory"; resources: [ "*" ]; save: None; metadata: Vec::new() };
-        { action: "shell"; resources: [ input.command ]; save: None; metadata: Vec::new() };
+}})}}
+pub fn permission_requests<T0: Drop, T1: Drop, T2: Drop>(has_shell_deny: T0, cwd: T1, input: T2) /* RT-TODO: labelled/optional params */ {
+match permission_requests_result(has_shell_deny, cwd, input, { /* RT-TODO: match arms/close */
+  Ok(requests) => requests
+  Err(_) =>       /* Callers without an error channel keep the ask-exact shape. */
+      vec![
+        PermissionRequest { action: "external_directory", resources: [ "*" ], save: None, metadata: Vec::new() },
+        PermissionRequest { action: "shell", resources: [ input.command ], save: None, metadata: Vec::new() },
       ]
 
 /* ---------- shell selection (shell/select.ts) ---------- */
-}}
-pub fn shell_name(path: _) {
+})}
+pub fn shell_name<T0: Drop>(path: T0) {
 crate::platform::crate::shell::Name Path
 
 /* The shell tool resolves with priority "compat": fish/nu (deny in
@@ -288,8 +324,8 @@ pub fn select_shell() {
 /* select.ts: shell path as resolved, no realpath. */
   crate::platform::crate::shell::Environment ~CompatibleOnly:true ()
 }
-pub fn shell_args(shell: _, command: _) {
-array_of_list (shell  /* RT-TODO: cons */ +  crate::platform::Shell.args shell command)
+pub fn shell_args<T0: Drop, T1: Drop>(shell: T0, command: T1) {
+array_of_list(({ let mut __v = vec![shell]; __v.extend(crate::platform::Shell.args); __v } shell command))
 
 /* ---------- environment (shell.ts create + tool before hook) ---------- */
 
@@ -298,11 +334,11 @@ array_of_list (shell  /* RT-TODO: cons */ +  crate::platform::Shell.args shell c
 }
 pub fn installed_rg() {
 let bin = (crate::platform::Paths.current ()).bin;
-  match crate::platform::Which.which ~bin "rg" { /* RT-TODO: match arms/close */
-  Some _ as found => found
+  match crate::platform::Which.which bin "rg" { /* RT-TODO: match arms/close */
+  Some(_) as found => found
   None => (
-      match sys_getenv_opt "OPENCODE_RIPGREP_PATH" { /* RT-TODO: match arms/close */
-      Some path when path != "" && sys_file_exists path => Some path
+      match sys_getenv_opt("OPENCODE_RIPGREP_PATH") { /* RT-TODO: match arms/close */
+      Some(path) when path != "" && sys_file_exists(path) => Some(path)
       _ => crate::platform::Deps.downloaded_rg bin)
 
 /* shell.ts NON_INTERACTIVE_ENV (2.6.6): pipe-backed commands get
@@ -311,22 +347,22 @@ let bin = (crate::platform::Paths.current ()).bin;
    xterm-256color in pty.ml. */
 }}}
 pub fn non_interactive_env() {
-[
-    ("TERM", "dumb");
-    ("NO_COLOR", "1");
-    ("COLORTERM", "");
-    ("PAGER", "cat");
-    ("GIT_PAGER", "cat");
-    ("GH_PAGER", "cat");
-    ("GIT_TERMINAL_PROMPT", "0");
-    ("GCM_INTERACTIVE", "never");
-    ("GIT_EDITOR", "false");
-    ("GIT_SEQUENCE_EDITOR", "false");
-    ("DEBIAN_FRONTEND", "noninteractive");
-    ("CARGO_TERM_PROGRESS_WHEN", "never");
-    ("PIP_NO_INPUT", "1");
-    ("PIP_PROGRESS_BAR", "off");
-    ("OPENCODE_TERMINAL", "1");
+vec![
+    ("TERM", "dumb"),
+    ("NO_COLOR", "1"),
+    ("COLORTERM", ""),
+    ("PAGER", "cat"),
+    ("GIT_PAGER", "cat"),
+    ("GH_PAGER", "cat"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GCM_INTERACTIVE", "never"),
+    ("GIT_EDITOR", "false"),
+    ("GIT_SEQUENCE_EDITOR", "false"),
+    ("DEBIAN_FRONTEND", "noninteractive"),
+    ("CARGO_TERM_PROGRESS_WHEN", "never"),
+    ("PIP_NO_INPUT", "1"),
+    ("PIP_PROGRESS_BAR", "off"),
+    ("OPENCODE_TERMINAL", "1"),
   ]
 
 /* One environment for direct and Code Mode commands alike:
@@ -335,55 +371,55 @@ pub fn non_interactive_env() {
    shell tool's before hook. [extra_env] (env-secret injection)
    applies last, as plugin hooks run before the tool's own. */
 }
-pub fn shell_environment(session_id: _, extra_env: _) /* RT-TODO: labelled/optional params */ {
+pub fn shell_environment<T0: Drop, T1: Drop>(session_id: T0, extra_env: T1) /* RT-TODO: labelled/optional params */ {
 let base =
     unix_environment ()  /* RT-TODO: pipe */  array_to_list
-    > list_filter_map (|entry|            match string_index_opt entry '=' { /* RT-TODO: match arms/close */
-           Some i =>                Some
-                 ( string_sub entry 0 i,
-                   string_sub entry (i + 1) (string_length entry - i - 1) )
+    > list_filter_map (|entry|            match string_index_opt(entry, '=') { /* RT-TODO: match arms/close */
+           Some(i) =>                Some
+                 ( string_sub(entry, 0, i),
+                   string_sub(entry, (i + 1), (string_length(entry) - i - 1)) )
            None => None);
   let set = |key, value, env|
-    (key, value)  /* RT-TODO: cons */ +  list_filter (|(k, _)| k != key) env;
+    { let mut __v = vec![(key, value)]; __v.extend(list_filter); __v }((|(k, _)| k != key), env);
   let env =
     base
     > list_fold_left (|env (k, v)| set k v env) Vec::new()
     > (|env|          list_fold_left (|env (k, v)| set k v env) env
            non_interactive_env)
     > set "AGENT" "1"  /* RT-TODO: pipe */  set "OPENCODE" "1"
-    > (|env|          if list_mem_assoc "AI_AGENT" env { env
+    > (|env|          if list_mem_assoc("AI_AGENT", env) { env
          } else { set "AI_AGENT" "opencode" env }
     > (|env|          match session_id { /* RT-TODO: match arms/close */
-         Some id => set "OPENCODE_SESSION_ID" id env
+         Some(id()) => set "OPENCODE_SESSION_ID" id env
          None => env)
     > (|env|          match installed_rg () { /* RT-TODO: match arms/close */
          None => env
-         Some rg =>              /* Appended, so an rg already on PATH still wins. */
+         Some(rg) =>              /* Appended, so an rg already on PATH still wins. */
              let key =
                match
                  list_find_opt
-                   (|(k, _)| string_uppercase_ascii k = "PATH")
+                   (|(k, _)| string_uppercase_ascii(k) = "PATH")
                    env
                with
-               Some (k, _) => k
+               Some((k, _)) => k
                None => "PATH";
              let current =
-               option_value (list_assoc_opt key env) ~default:"";
-             let dir = filename_dirname rg;
+               option_value((list_assoc_opt(key, env)), "");
+             let dir = filename_dirname(rg);
              set key
                (if current = "" { dir
                 } else {
                   current
-                  + (if crate::platform::is_windows { ";" } else { ":" }
+                  + (if crate::platform::is_windows({ ";" }) else { ":" }
                   + dir)
                env)
-    > (|env|          list_fold_left (|env (k, v)| set k v env) env extra_env)
+    > (|env|          list_fold_left((|env (k, v)| set k v env), env, extra_env))
     /* extra_env (secret injection) must not re-enable a
        credential prompt into the TUI */
     > |env|     list_fold_left
       (|env (k, v)| set k v env)
       env crate::platform::Process.credential_prompt_env;
-  array_of_list (list_map (|(k, v)| k + "=" + v) env)
+  array_of_list((list_map((|(k, v)| k + "=" + v), env)))
 
 /* ---------- UTF-8 replacement (Buffer.toString "utf8") ---------- */
 
@@ -391,16 +427,16 @@ let base =
    truncated valid prefix at the end is one replacement, stray
    continuation bytes one each. */
 }}}}}
-pub fn utf8_lossy(text: _) {
-let n = string_length text;
-  let byte = |i| char_code text.[i];
-  let buf = buffer_create n;
-  let replacement = "\xef\xbf\xbd";
+pub fn utf8_lossy<T0: Drop>(text: T0) {
+let n = string_length(text);
+  let byte = |i| char_code(text).[i];
+  let buf = buffer_create(n);
+  let replacement = "\u{fffd}";
   let /* RT-TODO: local rec fn */ go i =
     if i < n { {
       let c = byte i;
       if c < 0x80 { {
-        buffer_add_char buf text.[i];
+        buffer_add_char(buf, text).[i];
         go (i + 1)
       }
       } else {
@@ -415,7 +451,7 @@ let n = string_length text;
           } else { if c = 0xF4 { (4, 0x80, 0x8F)
           } else { (0, 0, 0);
         if need = 0 { {
-          buffer_add_string buf replacement;
+          buffer_add_string(buf, replacement);
           go (i + 1)
         }
         } else {
@@ -431,44 +467,44 @@ let n = string_length text;
               if ok { prefix (j + 1) } else { j;
           let valid = prefix 1;
           if valid = need { {
-            buffer_add_substring buf text i need;
+            buffer_add_substring(buf, text, i, need);
             go (i + need)
           }
           } else { {
-            buffer_add_string buf replacement;
-            go (i + max 1 valid)
+            buffer_add_string(buf, replacement);
+            go (i + max(1, valid))
           }
     };
   go 0;
-  buffer_contents buf
+  buffer_contents(buf)
 
 /* ---------- output truncation (tool-output limits, keepEnds) ---------- */
 }}}}}}}}}
-pub fn count_newlines(s: _) {
-let mut = |count| 0;
+pub fn count_newlines<T0: Drop>(s: T0) {
+let mut count = 0;
   string_iter (|c| if c = '\n' { count += 1) s;
   count
 }}
-pub fn line_count(s: _) {
+pub fn line_count<T0: Drop>(s: T0) {
 if s = "" { 0
-  } else { count_newlines s + if s.[string_length s - 1] = '\n' { 0 } else { 1
+  } else { count_newlines(s) + if s.[string_length(s) - 1] = '\n' { 0 } else { 1
 }}}
-pub fn format_size(bytes: _) {
-let kb = float_of_int bytes / 1024.;
-  if kb < 1. { if bytes = 1 { "1 byte" } else { printf_sprintf "%d bytes" bytes
-  } else { if kb > 1024. { printf_sprintf "%.1f MB" (kb / 1024.)
-  } else { printf_sprintf "%d KB" (int_of_float (float_round kb) }
+pub fn format_size<T0: Drop>(bytes: T0) {
+let kb = float_of_int(bytes) / 1024.;
+  if kb < 1. { if bytes = 1 { "1 byte" } else { format!("{} bytes", bytes)
+  } else { if kb > 1024. { format!("{:.1} MB", (kb / 1024.))
+  } else { format!("{} KB", (int_of_float((float_round kb)) })
 
 /* shell.ts splitCharacter: a whole character crossing [cut] in
    [bytes], as (start, end option); a valid prefix at a live EOF
    has no end yet. */
 }}
-pub fn split_character(bytes: _, cut: _, running: _) {
-let len = string_length bytes;
+pub fn split_character<T0: Drop, T1: Drop, T2: Drop>(bytes: T0, cut: T1, running: T2) {
+let len = string_length(bytes);
   let /* RT-TODO: local rec fn */ go start =
-    if start < max 0 (cut - 3) { None
+    if start < max(0, (cut - 3)) { None
     } else {
-      let lead = char_code bytes.[start];
+      let lead = char_code(bytes).[start];
       if lead & 0xC0 = 0x80 { go (start - 1)
       } else { if lead < 0xC2 || lead > 0xF4 { None
       } else {
@@ -476,17 +512,17 @@ let len = string_length bytes;
           start + if lead < 0xE0 { 2 } else { if lead < 0xF0 { 3 } else { 4;
         if finish <= cut { None
         } else { if finish <= len {
-          let slice = string_sub bytes start (finish - start);
-          if utf8_lossy slice = slice { Some (start, Some finish)
+          let slice = string_sub(bytes, start, (finish - start));
+          if utf8_lossy(slice) = slice { Some((start, Some(finish)))
           } else { None
         } else { if
           running
-          && utf8_lossy (string_sub bytes start (len - start))
-             = "\xef\xbf\xbd"
+          && utf8_lossy((string_sub(bytes, start, (len - start))))
+             = "\u{fffd}"
           /* a lone truncated prefix decodes to one replacement;
              anything else here is already invalid */
           && len - start < finish - start
-        then Some (start, None)
+        then Some((start, None))
         } else { None;
   if cut <= 0 { None } else { go (cut - 1 }
 
@@ -495,43 +531,43 @@ let len = string_length bytes;
    a line break, or a whole character when that would drop more
    than half of it. [tail_start] is where the kept end can start. */
 }}}}}
-pub fn start_end(bytes: _, limit: _, count: _, whole: _, tail_start: _) /* RT-TODO: labelled/optional params */ {
-let bound = min limit (string_length bytes);
+pub fn start_end<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(bytes: T0, limit: T1, count: T2, whole: T3, tail_start: T4) /* RT-TODO: labelled/optional params */ {
+let bound = min(limit, (string_length(bytes)));
   if bound <= 0 { 0
   } else {
     let /* RT-TODO: local rec fn */ lines end_ line =
       if line >= count { end_
       } else {
         match string_index_from_opt bytes end_ '\n' { /* RT-TODO: match arms/close */
-        Some next when next < bound => lines (next + 1) (line + 1)
+        Some(next) when next < bound => lines (next + 1) (line + 1)
         _ =>             if whole { bound
             } else { if
-              bound < string_length bytes
+              bound < string_length(bytes)
               && bytes.[bound] = '\n' && bound + 1 < tail_start
             then bound + 1
             } else {
               let line_end =
                 (match string_rindex_from_opt bytes (bound - 1) '\n' { /* RT-TODO: match arms/close */
-                 Some i => i
+                 Some(i) => i
                  None => -1)
                 + 1;
               if line_end > bound / 2 { line_end
               } else { if
-                bound < string_length bytes
+                bound < string_length(bytes)
                 && bytes.[bound - 1] = '\r' && bytes.[bound] = '\n'
               then bound - 1
               } else {
                 match split_character bytes bound false { /* RT-TODO: match arms/close */
-                Some (start, _) => start
+                Some((start, _)) => start
                 None => bound;
     lines 0 0
 
 /* shell.ts endStart: where the kept end starts, at [from] or
    later in [bytes]: before its last [count] lines. */
 }}}}}}
-pub fn end_start(bytes: _, from: _, count: _) /* RT-TODO: labelled/optional params */ {
-let len = string_length bytes;
-  let min_from = min (max 0 from) len;
+pub fn end_start<T0: Drop, T1: Drop, T2: Drop>(bytes: T0, from: T1, count: T2) /* RT-TODO: labelled/optional params */ {
+let len = string_length(bytes);
+  let min_from = min((max(0, from)), len);
   if count = 0 || min_from >= len { len
   } else {
     let start0 = len - if bytes.[len - 1] = '\n' { 1 } else { 0;
@@ -541,14 +577,14 @@ let len = string_length bytes;
         let previous =
           if start > 0 {
             option_value (string_rindex_from_opt bytes (start - 1) '\n')
-              ~default:(-1)
+              (-1)
           } else { -1;
         if previous < min_from - 1 {
           if min_from = 0 || bytes.[min_from - 1] = '\n' { min_from
           } else {
             let line_start =
               (match string_index_from_opt bytes min_from '\n' { /* RT-TODO: match arms/close */
-               Some i => i
+               Some(i) => i
                None => -1)
               + 1;
             if
@@ -557,7 +593,7 @@ let len = string_length bytes;
             then line_start
             } else {
               match split_character bytes min_from false { /* RT-TODO: match arms/close */
-              Some (_, Some finish) => finish
+              Some((_, Some(finish))) => finish
               _ => min_from
         } else { lines previous (line + 1);
     lines start0 0
@@ -567,118 +603,118 @@ let len = string_length bytes;
    holds the first bytes (budget + up to 3), [tail] the last ones
    from [tail_from]; [total] is the whole line count. */
 }}}}}}}}}
-pub fn keep_ends(full_output_path: _, size: _, total: _, head: _, tail: _, tail_from: _, max_bytes: _, max_lines: _) /* RT-TODO: labelled/optional params */ {
-let head_size = min size ((max_bytes + 1) / 2);
-  let tail_start = max 0 (size - (max_bytes / 2));
+pub fn keep_ends<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop, T7: Drop>(full_output_path: T0, size: T1, total: T2, head: T3, tail: T4, tail_from: T5, max_bytes: T6, max_lines: T7) /* RT-TODO: labelled/optional params */ {
+let head_size = min(size, ((max_bytes() + 1) / 2));
+  let tail_start = max(0, (size - (max_bytes() / 2)));
   let start_len =
-    start_end head ~limit:head_size ~count:((max_lines + 1) / 2)
-      ~whole:(head_size = size) ~tail_start;
+    start_end head head_size ((max_lines() + 1) / 2)
+      (head_size = size) tail_start;
   let from =
-    end_start tail ~from:(tail_start - tail_from) ~count:(max_lines / 2);
-  let start_text = string_sub head 0 start_len;
-  let end_text = string_sub tail from (string_length tail - from);
+    end_start(tail, (tail_start - tail_from), (max_lines() / 2));
+  let start_text = string_sub(head, 0, start_len);
+  let end_text = string_sub(tail, from, (string_length(tail) - from));
   let end_cuts_line =
     end_text != "" && tail_from + from > 0 && tail.[from - 1] != '\n';
-  let cut = max 0 (size - start_len - string_length end_text);
+  let cut = max(0, (size - start_len - string_length(end_text)));
   let note =
-    let first = count_newlines start_text + 1;
-    let end_lines = line_count end_text;
+    let first = count_newlines(start_text) + 1;
+    let end_lines = line_count(end_text);
     let last = total - end_lines + if end_cuts_line { 1 } else { 0;
     let partly =
-      (start_text != "" && start_text.[string_length start_text - 1] != '\n')
+      (start_text != "" && start_text.[string_length(start_text) - 1] != '\n')
       || end_cuts_line;
     let range =
-      if first = last { printf_sprintf "line %d" first
-      } else { printf_sprintf "lines %d-%d" first last;
-    printf_sprintf "[%s%s of %d cut (%s), full output saved to %s]"
+      if first = last { format!("line {}", first)
+      } else { format!("lines {}-{}", first, last);
+    format!("[{}{} of {} cut ({}), full output saved to {}]")
       (if partly { "part of " } else { "" }
-      range total (format_size cut) full_output_path;
+      range total (format_size(cut)) full_output_path;
   let strip = |part|
-    let len = string_length part;
-    if len >= 2 && string_sub part (len - 2) 2 = "\r\n" {
-      string_sub part 0 (len - 2)
-    } else { if len >= 1 && part.[len - 1] = '\n' { string_sub part 0 (len - 1)
+    let len = string_length(part);
+    if len >= 2 && string_sub(part, (len - 2), 2) = "\r\n" {
+      string_sub(part, 0, (len - 2))
+    } else { if len >= 1 && part.[len - 1] = '\n' { string_sub(part, 0, (len - 1))
     } else { part;
-  [ utf8_lossy start_text; note; utf8_lossy end_text ]
+  vec![ utf8_lossy(start_text), note, utf8_lossy(end_text) ]
   > list_filter (|part| part != "")
-  > list_map strip  /* RT-TODO: pipe */  string_concat "\n\n"
+  > list_map(strip, /* RT-TODO: pipe */)  string_concat "\n\n"
 }}}}
-pub fn truncate_output(max_lines: _, max_bytes: _, full_output_path: _, text: _) /* RT-TODO: labelled/optional params */ {
-let size = string_length text;
-  let total = line_count text;
-  if size <= max_bytes && total <= max_lines { (utf8_lossy text, false)
+pub fn truncate_output<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(max_lines: T0, max_bytes: T1, full_output_path: T2, text: T3) /* RT-TODO: labelled/optional params */ {
+let size = string_length(text);
+  let total = line_count(text);
+  if size <= max_bytes() && total <= max_lines { (utf8_lossy(text), false)
   } else {
-    let tail_from = max 0 (size - (max_bytes / 2) - 3);
-    let head = string_sub text 0 (min size (((max_bytes + 1) / 2) + 3));
-    let tail = string_sub text tail_from (size - tail_from);
-    ( keep_ends ~full_output_path ~size ~total ~head ~tail ~tail_from
-        ~max_bytes ~max_lines,
+    let tail_from = max(0, (size - (max_bytes() / 2) - 3));
+    let head = string_sub(text, 0, (min(size, (((max_bytes + 1) / 2) + 3))));
+    let tail = string_sub(text, tail_from, (size - tail_from));
+    ( keep_ends full_output_path size total head tail tail_from
+        max_bytes max_lines,
       true )
 
 /* Bounded-memory truncation of the on-disk output file: count lines
    in chunks, then read only the head/tail slices.  The full output
    stays in the file (the ring-buffer head/tail the model sees). */
 }}
-pub fn read_range(fd: _, offset: _, length: _) {
+pub fn read_range<T0: Drop, T1: Drop, T2: Drop>(fd: T0, offset: T1, length: T2) {
 let _ = (unix_lseek fd offset unix_SEEK_SET);
-  let buf = buffer_create (min length 8192);
-  let chunk = bytes_create 8192;
+  let buf = buffer_create((min(length, 8192)));
+  let chunk = bytes_create(8192);
   let /* RT-TODO: local rec fn */ loop remaining =
     if remaining > 0 { {
-      let read = unix_read fd chunk 0 (min remaining (bytes_length chunk));
+      let read = unix_read(fd, chunk, 0, (min(remaining, (bytes_length chunk))));
       if read > 0 { {
         buffer_add_subbytes buf chunk 0 read;
         loop (remaining - read)
       }
     };
   loop length;
-  buffer_contents buf
+  buffer_contents(buf)
 }}}
-pub fn truncate_file(max_lines: _, max_bytes: _, full_output_path: _, path: _) /* RT-TODO: labelled/optional params */ {
+pub fn truncate_file<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(max_lines: T0, max_bytes: T1, full_output_path: T2, path: T3) /* RT-TODO: labelled/optional params */ {
 /* RT-TODO: try/exception => Result match */ {
     let fd = unix_openfile path [ unix_O_RDONLY ] 0;
     let protect = |f|
       match f () { /* RT-TODO: match arms/close */
-      result =>           unix_close fd;
+      result =>           unix_close(fd);
           result
-      exception exn =>           unix_close fd;
+      exception exn =>           unix_close(fd);
           return Err(/* RT-TODO: raise */ exn;
-    protect (|()|         let size = (unix_fstat fd).unix_st_size;
+    protect (|()|         let size = (unix_fstat(fd)).unix_st_size;
         /* Count lines in fixed-size chunks, bounded to the size
            snapshot: A Daemon The Command Left Behind May Keep
            appending to the output file after the shell exited,
            and chasing its writes here would never reach EOF --
            the tool call (and turn) hangs in Thinking. */
-        let chunk = bytes_create 65536;
+        let chunk = bytes_create(65536);
         let /* RT-TODO: local rec fn */ count_loop count last remaining =
           if remaining <= 0 {
             if last = -1 { 0
-            } else { count + if last = char_code '\n' { 0 } else { 1
+            } else { count + if last = char_code('\n') { 0 } else { 1
           } else {
             let read =
-              unix_read fd chunk 0 (min remaining (bytes_length chunk));
+              unix_read(fd, chunk, 0, (min(remaining, (bytes_length chunk))));
             if read = 0 {
               if last = -1 { 0
-              } else { count + if last = char_code '\n' { 0 } else { 1
+              } else { count + if last = char_code('\n') { 0 } else { 1
             } else { {
-              let mut = |count| count;
+              let mut count = count;
               for i in 0..=read - 1 {
-                if bytes_get chunk i = '\n' { count += 1
+                if bytes_get(chunk, i) = '\n' { count += 1
               };
               count_loop count
-                (char_code (bytes_get chunk (read - 1)))
+                (char_code((bytes_get(chunk, (read - 1)))))
                 (remaining - read)
             };
         let total = count_loop 0 (-1) size;
-        if size <= max_bytes && total <= max_lines {
-          (utf8_lossy (read_range fd 0 size), false)
+        if size <= max_bytes() && total <= max_lines {
+          (utf8_lossy((read_range(fd, 0, size))), false)
         } else {
-          let tail_from = max 0 (size - (max_bytes / 2) - 3);
+          let tail_from = max(0, (size - (max_bytes() / 2) - 3));
           let head =
-            read_range fd 0 (min size (((max_bytes + 1) / 2) + 3));
-          let tail = read_range fd tail_from (size - tail_from);
-          ( keep_ends ~full_output_path ~size ~total ~head ~tail ~tail_from
-              ~max_bytes ~max_lines,
+            read_range(fd, 0, (min(size, (((max_bytes + 1) / 2) + 3))));
+          let tail = read_range(fd, tail_from, (size - tail_from));
+          ( keep_ends full_output_path size total head tail tail_from
+              max_bytes max_lines,
             true ))
   with unix_Unix_error _ | Sys_error _ => ("", false)
 
@@ -688,51 +724,51 @@ pub fn truncate_file(max_lines: _, max_bytes: _, full_output_path: _, path: _) /
 /* Unix.WSIGNALED carries OCaml Sys signal codes (negative for
    known signals on Unix), not OS numbers. */
 }}}}}}}}}}}
-pub fn signal_name(signal: _) {
+pub fn signal_name<T0: Drop>(signal: T0) {
 let table =
-    [
-      (sys_sighup, "SIGHUP"); (sys_sigint, "SIGINT");
-      (sys_sigquit, "SIGQUIT"); (sys_sigill, "SIGILL");
-      (sys_sigtrap, "SIGTRAP"); (sys_sigabrt, "SIGABRT");
-      (sys_sigbus, "SIGBUS"); (sys_sigfpe, "SIGFPE");
-      (sys_sigkill, "SIGKILL"); (sys_sigusr1, "SIGUSR1");
-      (sys_sigsegv, "SIGSEGV"); (sys_sigusr2, "SIGUSR2");
-      (sys_sigpipe, "SIGPIPE"); (sys_sigalrm, "SIGALRM");
-      (sys_sigterm, "SIGTERM"); (sys_sigchld, "SIGCHLD");
-      (sys_sigcont, "SIGCONT"); (sys_sigstop, "SIGSTOP");
-      (sys_sigtstp, "SIGTSTP"); (sys_sigttin, "SIGTTIN");
-      (sys_sigttou, "SIGTTOU"); (sys_sigurg, "SIGURG");
-      (sys_sigxcpu, "SIGXCPU"); (sys_sigxfsz, "SIGXFSZ");
-      (sys_sigvtalrm, "SIGVTALRM"); (sys_sigprof, "SIGPROF");
-      (sys_sigpoll, "SIGPOLL"); (sys_sigsys, "SIGSYS");
+    vec![
+      (sys_sighup, "SIGHUP"), (sys_sigint, "SIGINT"),
+      (sys_sigquit, "SIGQUIT"), (sys_sigill, "SIGILL"),
+      (sys_sigtrap, "SIGTRAP"), (sys_sigabrt, "SIGABRT"),
+      (sys_sigbus, "SIGBUS"), (sys_sigfpe, "SIGFPE"),
+      (sys_sigkill, "SIGKILL"), (sys_sigusr1, "SIGUSR1"),
+      (sys_sigsegv, "SIGSEGV"), (sys_sigusr2, "SIGUSR2"),
+      (sys_sigpipe, "SIGPIPE"), (sys_sigalrm, "SIGALRM"),
+      (sys_sigterm, "SIGTERM"), (sys_sigchld, "SIGCHLD"),
+      (sys_sigcont, "SIGCONT"), (sys_sigstop, "SIGSTOP"),
+      (sys_sigtstp, "SIGTSTP"), (sys_sigttin, "SIGTTIN"),
+      (sys_sigttou, "SIGTTOU"), (sys_sigurg, "SIGURG"),
+      (sys_sigxcpu, "SIGXCPU"), (sys_sigxfsz, "SIGXFSZ"),
+      (sys_sigvtalrm, "SIGVTALRM"), (sys_sigprof, "SIGPROF"),
+      (sys_sigpoll, "SIGPOLL"), (sys_sigsys, "SIGSYS"),
       
     ];
-  match list_assoc_opt signal table { /* RT-TODO: match arms/close */
-  Some name => name
+  match list_assoc_opt(signal, table) { /* RT-TODO: match arms/close */
+  Some(name()) => name
   None when signal > 0 =>       /* An OS signal OCaml has no Sys code for arrives as its
          positive number; name it from the Linux table. */
       let names =
-        [
-          "SIGHUP"; "SIGINT"; "SIGQUIT"; "SIGILL"; "SIGTRAP"; "SIGABRT";
-          "SIGBUS"; "SIGFPE"; "SIGKILL"; "SIGUSR1"; "SIGSEGV"; "SIGUSR2";
-          "SIGPIPE"; "SIGALRM"; "SIGTERM"; "SIGSTKFLT"; "SIGCHLD";
-          "SIGCONT"; "SIGSTOP"; "SIGTSTP"; "SIGTTIN"; "SIGTTOU"; "SIGURG";
-          "SIGXCPU"; "SIGXFSZ"; "SIGVTALRM"; "SIGPROF"; "SIGWINCH";
-          "SIGIO"; "SIGPWR"; "SIGSYS";
+        vec![
+          "SIGHUP", "SIGINT", "SIGQUIT", "SIGILL", "SIGTRAP", "SIGABRT",
+          "SIGBUS", "SIGFPE", "SIGKILL", "SIGUSR1", "SIGSEGV", "SIGUSR2",
+          "SIGPIPE", "SIGALRM", "SIGTERM", "SIGSTKFLT", "SIGCHLD",
+          "SIGCONT", "SIGSTOP", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGURG",
+          "SIGXCPU", "SIGXFSZ", "SIGVTALRM", "SIGPROF", "SIGWINCH",
+          "SIGIO", "SIGPWR", "SIGSYS",
         ];
       (match list_nth_opt names (signal - 1) { /* RT-TODO: match arms/close */
-       Some name => name
-       None => printf_sprintf "SIG%d" signal)
-  None => printf_sprintf "SIG%d" (-signal)
+       Some(name()) => name
+       None => format!("SIG{}", signal))
+  None => format!("SIG{}", (-signal))
 }}}
-pub fn no_output(exit_code: _) {
+pub fn no_output<T0: Drop>(exit_code: T0) {
 if exit_code = Some 0 { "(no output, exit code 0)" } else { "(no output)"
 
 /* ShellResult.notice: killed wins, a timeout names its seconds
    (when known) and the 128+signal exit code, an unknown signal
    reads "unknown". */
 }}
-pub fn notice(killed: _, output: _) /* RT-TODO: labelled/optional params */ {
+pub fn notice<T0: Drop, T1: Drop>(killed: T0, output: T1) /* RT-TODO: labelled/optional params */ {
 crate::shell_result::notice ~TimeoutMs
     {
       crate::shell_result::output = output.output;
@@ -742,58 +778,56 @@ crate::shell_result::notice ~TimeoutMs
       timeout = output.timeout;
       killed;
 }}
-pub fn to_model_content(wait: _, false: _, killed: _, output: _) /* RT-TODO: labelled/optional params */ {
+pub fn to_model_content<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(wait: T0, false: T1, killed: T2, output: T3) /* RT-TODO: labelled/optional params */ {
 match output.status { /* RT-TODO: match arms/close */
-  Running => [ output.output; background_instruction ~wait () ]
-  Completed =>       let text =
-        if output.output = "" { no_output output.exit_code } else { output.output;
+  Status::Running => vec![ output.output, background_instruction(wait, ()) ]
+  Status::Completed =>       let text =
+        if output.output = "" { no_output(output.exit_code) } else { output.output;
       text
-       /* RT-TODO: cons */ +  (match notice ?killed output timeout_ms { /* RT-TODO: match arms/close */
-          Some n => [ n ]
+       /* cons */ +  (match notice(killed, output) timeout_ms { /* RT-TODO: match arms/close */
+          Some(n) => [ n ]
           None => Vec::new())
 }}}}
 pub fn shell_id_counter() {
 atomic_make 0
 }
-pub fn shell_id_of_pid(pid: _) {
+pub fn shell_id_of_pid<T0: Drop>(pid: T0) {
 let counter = atomic_fetch_and_add shell_id_counter 1;
-  printf_sprintf "sh_%012x"
+  format!("sh_{:x}")
     ((pid & 0xffffff) lsl 24 | (counter & 0xffffff))
 
 /* shell.ts timedOut: the error a Code Mode or automation call
    throws once its timeout stopped the command. */
 }
-pub fn timed_out_message(command: _, timeout: _, output: _, full_output_path: _, capped: _) /* RT-TODO: labelled/optional params */ {
+pub fn timed_out_message<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(command: T0, timeout: T1, output: T2, full_output_path: T3, capped: T4) /* RT-TODO: labelled/optional params */ {
 let line =
-    match string_split_on_char '\n' (string_trim command) { /* RT-TODO: match arms/close */
-    first  /* RT-TODO: cons */ +  _ => first
+    match string_split_on_char('\n', (string_trim(command))) { /* RT-TODO: match arms/close */
+    [first, ..] => first
     Vec::new() => "";
   let shown =
-    if crate::shell_result::utf16_length line > 80 {
-      crate::tui_util::utf8_prefix Line 80 + "\Xe2\X80\Xa6"
+    if crate::shell_result::utf16_length(line) > 80 {
+      crate::tui_util::utf8_prefix(Line, 80) + "\Xe2\X80\Xa6"
     } else { line;
   string_concat "\n\n"
     ([
-       (if not capped {
-          printf_sprintf
-            "`%s` was stopped at its %d-second timeout. If it needs longer, pass a larger timeout."
+       (if !capped {
+          format!("`{}` was stopped at its {}-second timeout. If it needs longer, pass a larger timeout.")
             shown (timeout / 1000)
         } else { if timeout >= codemode_max_timeout_ms {
-          printf_sprintf "`%s` was stopped at its %d-second timeout, the maximum."
+          format!("`{}` was stopped at its {}-second timeout, the maximum.")
             shown (timeout / 1000)
         } else {
-          printf_sprintf
-            "`%s` was stopped at its %d-second timeout. If it needs longer, pass a larger timeout (max %d)."
+          format!("`{}` was stopped at its {}-second timeout. If it needs longer, pass a larger timeout (max {}).")
             shown (timeout / 1000) codemode_max_timeout_ms);
        (if output != "" {
           "Output so far:\n"
-          + (if output.[string_length output - 1] = '\n' {
-               string_sub output 0 (string_length output - 1)
+          + (if output.[string_length(output) - 1] = '\n' {
+               string_sub(output, 0, (string_length(output) - 1))
              } else { output }
         } else { "It printed nothing.");
      ]
     +     match full_output_path { /* RT-TODO: match arms/close */
-    Some path => [ "Full(output): " + path ]
+    Some(path) => [ "Full(output): " + path ]
     None => Vec::new())
 }
 

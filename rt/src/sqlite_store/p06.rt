@@ -1,554 +1,340 @@
-// Ported from lib/sqlite_store.ml (ococ 0.1.249).
-// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
-// transliteration. RT-TODO marks signature types (RtTodo), record-literal
-// struct names, labelled/optional args, multiline application and brace
-// placement for the compile/fix loop. Strings/SQL preserved verbatim.
 use super::*;
 
-// Session row without history, like a [list_sessions] entry: the
-//   lazy store's existence / parent-inheritance probe. 
-pub fn get_session_metadata(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for get_session_metadata
-      let /*let* Result bind*/ row =
-        query_one(store, session_columns,
-          ("FROM session_v2 WHERE id = ".to_string() + &sql_text(session_id)));
-      match row {
-      None => { Ok(None) }
-      Some(row) => {
-          let /*let* Result bind*/ session = session_of_row(row);
-          Ok(Some(session))
-      }
-      }
+/* --- credential ----------------------------------------------------------- */
+/* credential.ts service semantics over the credential table. Rows with
+   a NULL integration_id are legacy rows the original skips on read. */
+
+pub fn credential_columns() -> Vec<String> {
+    vec!["id", "integration_id", "label", "value", "active", "time_created"].into_iter().map(|s| s.to_string()).collect::<Vec<_>>()
 }
 
-// store.ts titlePattern: % -> *, _ -> ?, cased letters become a
-//   case class of their single-character case forms, GLOB
-//   metacharacters stay literal. 
-pub fn title_pattern(search: RtTodo) { // RT-TODO: signature types for title_pattern
-      let buf = rt_buffer_create((rt_string_length(search) + 2));
-      rt_buffer_add_char(buf, b'*');
-      rt_list_iter((|cp| {
-          match cp {
-          0x25 => { rt_buffer_add_char(buf, b'*') } /* % */
-          0x5F => { rt_buffer_add_char(buf, b'?') } /* _ */
-          0x2A | 0x3F | 0x5B => { /* * ? [ */
-              rt_buffer_add_char(buf, b'[');
-              crate::fuzzy::encode_cp(buf, cp);
-              rt_buffer_add_char(buf, b']')
-          }
-          cp => {
-              match crate::session_store::title_case_variants(cp) {
-              [ _ ] => { crate::fuzzy::encode_cp(buf, cp) }
-              variants => {
-                  rt_buffer_add_char(buf, b'[');
-                  rt_list_iter((|cp| crate::fuzzy::encode_cp(buf, cp)), variants);
-                  rt_buffer_add_char(buf, b']')
-              }
-              }
-          }
-          }
-        }), crate::fuzzy::codepoints(search));
-      rt_buffer_add_char(buf, b'*');
-      rt_buffer_contents(buf)
-}
-
-// Listed sessions carry no loaded history, like the original Info.
-pub fn list_sessions(store: &mut SqliteStore, order: Option<RtTodo> /* RT-TODO: default Session_store.Desc */, parent: Option<RtTodo> /* RT-TODO: default Session_store.All */, search: RtTodo, directory: RtTodo, project_id: RtTodo, archived: RtTodo, limit: Option<RtTodo> /* RT-TODO: default 50 */) { // RT-TODO: signature types for list_sessions
-      let conditions = Box::new(Vec::new());
-      let add = |condition| { *conditions = { let mut __v = vec![condition]; __v.extend((*conditions).clone()); __v } };
-      match parent {
-       Some(crate::session_store::Session_store::Root) => { add("parent_id IS NULL") }
-       Some(crate::session_store::Session_store::Parent(parent_id)) => {
-           add("parent_id = ".to_string() + &sql_text(parent_id));
-       }
-       _ => { () }
-      }
-      match search {
-       Some(pattern) if pattern != "" => {
-           add("title GLOB ".to_string() + &sql_text(title_pattern(pattern)))
-       }
-       _ => { () }
-      }
-      match directory {
-       Some(directory) => { add("directory = ".to_string() + &sql_text(directory)) }
-       None => { () }
-      }
-      match project_id {
-       Some(project_id) => { add("project_id = ".to_string() + &sql_text(project_id)) }
-       None => { () }
-      }
-      match archived {
-       Some(true) => { add("time_archived IS NOT NULL") }
-       Some(false) => { add("time_archived IS NULL") }
-       None => { () }
-      }
-      let where_ =
-        match (*conditions) {
-        [] => { "".to_string() }
-        conditions => { " WHERE ".to_string() + &rt_string_concat(" AND ", rt_list_rev(conditions)) }
-        };
-      let direction = match order { Some(crate::session_store::Session_store::Asc) => { "ASC" }, _ => { "DESC" } };
-      let /*let* Result bind*/ rows =
-        query(store, session_columns,
-          ("FROM session_v2".to_string() + &where_ + " ORDER BY time_updated " + direction
-         + ", id " + direction + " LIMIT " + &sql_int(rt_option_value(limit, 50))));
-      rt_list_fold_right((|row, acc| {
-          let /*let* Result bind*/ rest = acc;
-          let /*let* Result bind*/ session = session_of_row(row);
-          Ok({ let mut __v = vec![session]; __v.extend(rest); __v })
-        }), rows, Ok(Vec::new()))
-}
-
-pub fn children(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for children
-      list_sessions(store, None, Some(crate::session_store::Session_store::Parent(session_id)), None, None, None, None, Some(max_int))
-}
-
-// Session_store.create semantics over SQLite.
-pub fn create_session(store: &mut SqliteStore, id: RtTodo, parentID: RtTodo, agent: RtTodo, model: RtTodo, title: RtTodo, location: RtTodo) { // RT-TODO: signature types for create_session
-      let session_id =
-        match id { Some(id) => { id }, None => { crate::message::create_session_id(()) } };
-      let /*let* Result bind*/ existing = get_session(store, session_id);
-      match existing {
-      Some(recorded) => { Ok(recorded) }
-      None => {
-          let /*let* Result bind*/ parent_ok =
-            match parentID {
-            None => { Ok(true) }
-            Some(parent_id) => { exists(store, "session_v2", parent_id) }
-            };
-          if !parent_ok {
-            Err(Not_found(rt_option_value(parentID, "")))
-          } else {
-            let session =
-              crate::session::create(parentID, agent, model, title, session_id);
-            put_session(store, location, session)
-          }
-      }
-      }
-}
-
-// Recursive delete like Session_store.remove: parent row first, then
-//   descendants; message/part rows cascade by foreign key. 
-pub fn remove_session(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for remove_session
-      let /*let* Result bind*/ present = exists(store, "session_v2", session_id);
-      if !present { Err(Not_found(session_id))
-      } else {
-        let /*let* Result bind*/ rows =
-          query(store, vec![ "id" ],
-            ("FROM (WITH RECURSIVE descendants(id) AS (SELECT id FROM \
-          session_v2 WHERE parent_id = ".to_string()
-            + &sql_text(session_id)
-            + " UNION ALL SELECT s.id FROM session_v2 s JOIN descendants d \
-           ON s.parent_id = d.id) SELECT id FROM descendants)"));
-        let descendant_ids =
-          rt_list_filter_map((|__arg| match __arg { [ Some(id) ] => { Some(id) }, _ => { None } }), rows);
-        let hashes =
-          rt_list_concat_map((|id| referenced_hashes(store, ("r.session_id = ".to_string() + &sql_text(id)))),
-            { let mut __v = vec![session_id]; __v.extend(descendant_ids); __v });
-        let script =
-          "BEGIN IMMEDIATE;
-".to_string()
-          + &rt_string_concat("
-",
-              rt_list_concat_map((|id| {
-                   vec![
-                     "DELETE FROM session_asset WHERE session_id = ".to_string()
-                     + &sql_text(id) + ";",
-                     release_refs_sql("session_id = ".to_string() + &sql_text(id)),
-                     "DELETE FROM codemode_repl_session WHERE session_id = ".to_string()
-                     + &sql_text(id) + ";",
-                     "DELETE FROM codemode_repl_blob_ref WHERE session_id = ".to_string()
-                     + &sql_text(id) + ";",
-                     "DELETE FROM session_v2 WHERE id = ".to_string() + &sql_text(id) + ";",
-                   ]
-                 }), { let mut __v = vec![session_id]; __v.extend(descendant_ids); __v }))
-          + "
-COMMIT;";
-        let /*let* Result bind*/ _ = exec(store, script);
-        rt_ignore(exec(store,
-             "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);"));
-        rt_list_iter((|id| rt_hashtbl_remove(store.saved_messages, id)),
-          { let mut __v = vec![session_id]; __v.extend(descendant_ids); __v });
-        rt_list_iter((*repl_release_hook), { let mut __v = vec![session_id]; __v.extend(descendant_ids); __v });
-        release_blob_files(store, hashes);
-        Ok(())
-      }
-}
-
-pub use remove_session as delete_session;
-
-// --- credential -----------------------------------------------------------
-// credential.ts service semantics over the credential table. Rows with
-//   a NULL integration_id are legacy rows the original skips on read. 
-
-pub static credential_columns: &[&str] = &[ "id", "integration_id", "label", "value", "active", "time_created" ]; // RT-TODO: lazy static init
-
-pub fn credential_of_row(__arg: RtTodo) { // RT-TODO: signature types for credential_of_row
-    match __arg {
-      [ Some(id), Some(integration_id), Some(label), Some(value), active, _ ] => {
-          match crate::credential::value_of_string(value) {
-          Ok(value) => {
-              Ok(Some(crate::credential::Entry {
-                     id: id,
-                     integration_id: integration_id,
-                     label: label, active: (active == Some("1")),
-                     value: value,
-                   }))
-          }
-          Err(message) => { Err(Decode_error(message)) }
-          }
-      }
-      [ _, None, _, _, _, _ ] => { Ok(None) }
-      _ => { Err(Decode_error("bad credential row")) }
+pub fn credential_of_row(mut row: Vec<Option<String>>) -> Result<Option<crate::credential::Entry>, Error> {
+    if row.len() != 6 {
+        return Err(Error::Decode_error("bad credential row".to_string()));
+    }
+    if row[1].is_none() {
+        return Ok(None);
+    }
+    match (row[0].clone(), row[1].clone(), row[2].clone(), row[3].clone()) {
+        (Some(id), Some(integration_id), Some(label), Some(value)) => {
+            let value: Result<crate::credential::Value, String> = crate::credential::value_of_string(value);
+            match value {
+                Ok(value) => Ok(Some(crate::credential::Entry {
+                    id,
+                    integration_id,
+                    label,
+                    active: row[4] == Some("1".to_string()),
+                    value,
+                })),
+                Err(message) => Err(Error::Decode_error(message)),
+            }
+        }
+        _ => Err(Error::Decode_error("bad credential row".to_string())),
     }
 }
 
-pub fn credential_rows(store: &mut SqliteStore, where_: RtTodo) { // RT-TODO: signature types for credential_rows
-      let /*let* Result bind*/ rows =
-        query(store, credential_columns,
-          ("FROM credential".to_string() + where_
-         + " ORDER BY active ASC, time_created ASC, id ASC"));
-      rt_list_fold_right((|row, acc| {
-          let /*let* Result bind*/ rest = acc;
-          let /*let* Result bind*/ entry = credential_of_row(row);
-          Ok(match entry { Some(entry) => { { let mut __v = vec![entry]; __v.extend(rest); __v } }, None => { rest } })
-        }), rows, Ok(Vec::new()))
+pub fn credential_rows(mut store: SqliteStore, mut where_clause: String) -> Result<Vec<crate::credential::Entry>, Error> {
+    let rows = query(store, credential_columns(),
+        format!("FROM credential{} ORDER BY active ASC, time_created ASC, id ASC", where_clause))?;
+    let mut result: Vec<crate::credential::Entry> = vec![];
+    for row in rows {
+        if let Some(entry) = credential_of_row(row)? {
+            result.push(entry);
+        }
+    }
+    Ok(result)
 }
 
-pub fn credential_all(store: &mut SqliteStore) { // RT-TODO: signature types for credential_all
-     credential_rows(store, "")
+pub fn credential_all(mut store: SqliteStore) -> Result<Vec<crate::credential::Entry>, Error> {
+    credential_rows(store, "".to_string())
 }
 
-pub fn credential_list(store: &mut SqliteStore, integration_id: RtTodo) { // RT-TODO: signature types for credential_list
-      credential_rows(store, (" WHERE integration_id = ".to_string() + &sql_text(integration_id)))
+pub fn credential_list(mut store: SqliteStore, mut integration_id: String) -> Result<Vec<crate::credential::Entry>, Error> {
+    credential_rows(store, format!(" WHERE integration_id = {}", sql_text(integration_id)))
 }
 
-pub fn credential_get(store: &mut SqliteStore, id: &str) { // RT-TODO: signature types for credential_get
-      let /*let* Result bind*/ row =
-        query_one(store, credential_columns,
-          ("FROM credential WHERE id = ".to_string() + &sql_text(id)));
-      match row { None => { Ok(None) }, Some(row) => { credential_of_row(row) } }
+pub fn credential_get(mut store: SqliteStore, mut id: String) -> Result<Option<crate::credential::Entry>, Error> {
+    let row = query_one(store, credential_columns(),
+        format!("FROM credential WHERE id = {}", sql_text(id)))?;
+    match row {
+        None => Ok(None),
+        Some(row) => credential_of_row(row),
+    }
 }
 
-// currentActive: active desc, time_created desc, id desc. A legacy
-//   row with NULL active can still be the selection. 
-pub fn credential_active(store: &mut SqliteStore, integration_id: RtTodo) { // RT-TODO: signature types for credential_active
-      let /*let* Result bind*/ row =
-        query_one(store, credential_columns,
-          ("FROM credential WHERE integration_id = ".to_string() + &sql_text(integration_id)
-         + " ORDER BY active DESC, time_created DESC, id DESC LIMIT 1"));
-      match row { None => { Ok(None) }, Some(row) => { credential_of_row(row) } }
+/* currentActive: active desc, time_created desc, id desc. A legacy
+   row with NULL active can still be the selection. */
+pub fn credential_active(mut store: SqliteStore, mut integration_id: String) -> Result<Option<crate::credential::Entry>, Error> {
+    let row = query_one(store, credential_columns(),
+        format!("FROM credential WHERE integration_id = {} ORDER BY active DESC, time_created DESC, id DESC LIMIT 1", sql_text(integration_id)))?;
+    match row {
+        None => Ok(None),
+        Some(row) => credential_of_row(row),
+    }
 }
 
-pub fn credential_create(store: &mut SqliteStore, id: RtTodo, label: RtTodo, activate: RtTodo, integration_id: RtTodo, value: RtTodo) { // RT-TODO: signature types for credential_create
-      let id = rt_option_value(id, crate::credential::create_id(()));
-      let /*let* Result bind*/ present = exists(store, "credential", id);
-      if present { Err(Invalid("credential already exists: ".to_string() + &id))
-      } else {
-        let /*let* Result bind*/ current = credential_active(store, integration_id);
-        let activate =
-          match activate {
-          Some(false) => { rt_option_is_none(current) }
-          _ => { true }
-          };
-        let now = now_ms();
-        let entry =
-          crate::credential::Entry {
-            id: id,
-            integration_id: integration_id, label: rt_option_value(label, "default"), active: activate,
-            value: value,
-          };
-        let deactivate =
-          if activate {
-            "UPDATE credential SET active = 0 WHERE integration_id = ".to_string()
-            + &sql_text(integration_id) + ";
-"
-          } else {
-            match current {
+pub fn credential_create(mut store: SqliteStore, mut id: Option<String>, mut label: Option<String>, mut activate: Option<bool>, mut integration_id: String, mut value: crate::credential::Value) -> Result<crate::credential::Entry, Error> {
+    let id = match id {
+        Some(id) => id,
+        None => {
+            let created: String = crate::credential::create_id();
+            created
+        }
+    };
+    let present = exists(store.clone(), "credential".to_string(), id.clone())?;
+    if present {
+        return Err(Error::Invalid(format!("credential already exists: {}", id)));
+    }
+    let current = credential_active(store.clone(), integration_id.clone())?;
+    let activate = match activate {
+        Some(false) => current.is_none(),
+        _ => true,
+    };
+    let now = now_ms();
+    let entry = crate::credential::Entry {
+        id: id.clone(),
+        integration_id: integration_id.clone(),
+        label: label.unwrap_or("default".to_string()),
+        active: activate,
+        value: value.clone(),
+    };
+    let deactivate = if activate {
+        format!("UPDATE credential SET active = 0 WHERE integration_id = {};\n", sql_text(integration_id.clone()))
+    } else {
+        match current {
             Some(current) if !current.active => {
-                // Pin the legacy selection before inserting a newer row.
-                "UPDATE credential SET active = 1 WHERE id = ".to_string()
-                + &sql_text(current.id) + ";
-"
+                /* Pin the legacy selection before inserting a newer row. */
+                format!("UPDATE credential SET active = 1 WHERE id = {};\n", sql_text(current.id))
             }
-            _ => { "".to_string() }
-            }
-          };
-        let script =
-          "BEGIN IMMEDIATE;
-".to_string() + &deactivate
-          + "INSERT INTO credential (id, integration_id, label, value, \
-         active, time_created, time_updated) VALUES ("
-          + &rt_string_concat(", ", vec![
-                sql_text(id),
-                sql_text(integration_id),
-                sql_text(entry.label),
-                sql_text(crate::credential::value_to_string(value)),
-                sql_bool(activate),
-                sql_int64(now),
-                sql_int64(now),
-              ])
-          + ");
-COMMIT;";
-        let /*let* Result bind*/ _ = exec(store, script);
-        Ok(entry)
-      }
+            _ => "".to_string(),
+        }
+    };
+    let value_text: String = crate::credential::value_to_string(value);
+    let script = format!("BEGIN IMMEDIATE;\n{}INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) VALUES ({});\nCOMMIT;",
+        deactivate,
+        vec![sql_text(id), sql_text(integration_id), sql_text(entry.label.clone()), sql_text(value_text), sql_bool(activate), sql_int64(now), sql_int64(now)].join(", "));
+    exec(store, script)?;
+    Ok(entry)
 }
 
-pub fn credential_activate(store: &mut SqliteStore, id: &str) { // RT-TODO: signature types for credential_activate
-      let /*let* Result bind*/ entry = credential_get(store, id);
-      match entry {
-      None => { Ok(false) }
-      Some(entry) => {
-          let /*let* Result bind*/ current = credential_active(store, entry.integration_id);
-          match current {
-           Some(current) if current.id == id => { Ok(true) }
-           _ => {
-               let script =
-                 "BEGIN IMMEDIATE;
-UPDATE credential SET active = 0 WHERE \
-              integration_id = ".to_string()
-                 + &sql_text(entry.integration_id)
-                 + ";
-UPDATE credential SET active = 1 WHERE id = "
-                 + &sql_text(id) + ";
-COMMIT;";
-               let /*let* Result bind*/ _ = exec(store, script);
-               Ok(true)
-          }
-          }
-      }
-      }
-}
-
-pub fn credential_update(store: &mut SqliteStore, id: &str, label: RtTodo, value: RtTodo) { // RT-TODO: signature types for credential_update
-      let /*let* Result bind*/ entry = credential_get(store, id);
-      match entry {
-      None => { Ok(false) }
-      Some(entry) => {
-          if label == None && value == None { Ok(true)
-          } else if label == Some(entry.label) && value == None {
-            Ok(true)
-          } else {
-            let sets =
-              { let mut __v = (match label {
-               Some(label) => { vec![ "label = ".to_string() + &sql_text(label) ] }
-               None => { Vec::new() }
-              }); __v.extend(match value {
-                 Some(value) => {
-                     vec![ "value = ".to_string() + &sql_text(crate::credential::value_to_string(value)) ]
-                 }
-                 None => { Vec::new() }
-              }); __v.extend(vec![ "time_updated = ".to_string() + &sql_int64(now_ms()) ]); __v };
-            let /*let* Result bind*/ _ =
-              exec(store,
-                ("UPDATE credential SET ".to_string() + &rt_string_concat(", ", sets)
-               + " WHERE id = " + &sql_text(id) + ";"));
-            Ok(true)
-          }
-      }
-      }
-}
-
-pub fn credential_remove(store: &mut SqliteStore, id: &str) { // RT-TODO: signature types for credential_remove
-      let /*let* Result bind*/ entry = credential_get(store, id);
-      match entry {
-      None => {
-          // Original remove still deletes a legacy NULL-integration row.
-          let /*let* Result bind*/ present = exists(store, "credential", id);
-          if !present { Ok(false)
-          } else {
-            let /*let* Result bind*/ _ =
-              exec(store,
-                ("DELETE FROM credential WHERE id = ".to_string() + &sql_text(id) + ";"));
-            Ok(true)
-          }
-      }
-      Some(entry) => {
-          let /*let* Result bind*/ current = credential_active(store, entry.integration_id);
-          let was_active =
+pub fn credential_activate(mut store: SqliteStore, mut id: String) -> Result<bool, Error> {
+    let entry = credential_get(store.clone(), id.clone())?;
+    match entry {
+        None => Ok(false),
+        Some(entry) => {
+            let current = credential_active(store.clone(), entry.integration_id.clone())?;
             match current {
-            Some(current) => { current.id == id }
-            None => { false }
-            };
-          let /*let* Result bind*/ _ =
-            exec(store,
-              ("DELETE FROM credential WHERE id = ".to_string() + &sql_text(id) + ";"));
-          if !was_active { Ok(true)
-          } else {
-            let /*let* Result bind*/ replacement =
-              query_one(store, vec![ "id" ],
-                ("FROM credential WHERE integration_id = ".to_string()
-                + &sql_text(entry.integration_id)
-                + " ORDER BY time_created DESC, id DESC LIMIT 1"));
-            match replacement {
-             Some([ Some(replacement_id) ]) => {
-                 let script =
-                   "BEGIN IMMEDIATE;
-UPDATE credential SET active = 0 \
-                WHERE integration_id = ".to_string()
-                   + &sql_text(entry.integration_id)
-                   + ";
-UPDATE credential SET active = 1 WHERE id = "
-                   + &sql_text(replacement_id) + ";
-COMMIT;";
-                 let /*let* Result bind*/ _ = exec(store, script);
-                 Ok(true)
-             }
-             _ => { Ok(true) }
+                Some(current) if current.id == id => Ok(true),
+                _ => {
+                    let script = format!(
+                        "BEGIN IMMEDIATE;\nUPDATE credential SET active = 0 WHERE integration_id = {};\nUPDATE credential SET active = 1 WHERE id = {};\nCOMMIT;",
+                        sql_text(entry.integration_id), sql_text(id));
+                    exec(store, script)?;
+                    Ok(true)
+                }
             }
-          }
-      }
-      }
+        }
+    }
 }
 
-// --- transaction ----------------------------------------------------------
-
-// db.transaction: BEGIN IMMEDIATE ... COMMIT over the one child
-//   connection, ROLLBACK when [f] raises. A nested call joins the open
-//   transaction instead of issuing a second BEGIN (which sqlite would
-//   reject); scripts that embed their own BEGIN/COMMIT (append_message
-//   and friends) must not run inside [f]. A SQL error under [.bail on]
-//   kills the connection, which rolls the transaction back by itself;
-//   the ROLLBACK attempt then simply fails and is ignored. 
-pub fn transaction(store: &mut SqliteStore, f: RtTodo) { // RT-TODO: signature types for transaction
-      if store.in_transaction { Ok(f())
-      } else {
-        let /*let* Result bind*/ _ = exec(store, "BEGIN IMMEDIATE;");
-        store.in_transaction = true;
-        match rt_try(|| { f() }) {
-        Ok(result) => {
-            let committed = exec(store, "COMMIT;");
-            store.in_transaction = false;
-            let /*let* Result bind*/ _ = committed;
-            Ok(result)
+pub fn credential_update(mut store: SqliteStore, mut id: String, mut label: Option<String>, mut value: Option<crate::credential::Value>) -> Result<bool, Error> {
+    let entry = credential_get(store.clone(), id.clone())?;
+    match entry {
+        None => Ok(false),
+        Some(entry) => {
+            if label.is_none() && value.is_none() {
+                return Ok(true);
+            }
+            if label == Some(entry.label.clone()) && value.is_none() {
+                return Ok(true);
+            }
+            let mut sets: Vec<String> = vec![];
+            if let Some(label) = label {
+                sets.push(format!("label = {}", sql_text(label)));
+            }
+            if let Some(value) = value {
+                let value_text: String = crate::credential::value_to_string(value);
+                sets.push(format!("value = {}", sql_text(value_text)));
+            }
+            sets.push(format!("time_updated = {}", sql_int64(now_ms())));
+            exec(store, format!("UPDATE credential SET {} WHERE id = {};", sets.join(", "), sql_text(id)))?;
+            Ok(true)
         }
-        Err(exn) => {
-            rt_ignore(exec(store, "ROLLBACK;"));
-            store.in_transaction = false;
-            panic!("{}", exn)
-        }
-        }
-      }
+    }
 }
 
-// --- worktree -------------------------------------------------------------
+pub fn credential_remove(mut store: SqliteStore, mut id: String) -> Result<bool, Error> {
+    let entry = credential_get(store.clone(), id.clone())?;
+    match entry {
+        None => {
+            /* Original remove still deletes a legacy NULL-integration row. */
+            let present = exists(store.clone(), "credential".to_string(), id.clone())?;
+            if !present {
+                Ok(false)
+            } else {
+                exec(store, format!("DELETE FROM credential WHERE id = {};", sql_text(id)))?;
+                Ok(true)
+            }
+        }
+        Some(entry) => {
+            let current = credential_active(store.clone(), entry.integration_id.clone())?;
+            let was_active = match current {
+                Some(current) => current.id == id,
+                None => false,
+            };
+            exec(store.clone(), format!("DELETE FROM credential WHERE id = {};", sql_text(id)))?;
+            if !was_active {
+                return Ok(true);
+            }
+            let replacement = query_one(store.clone(), vec!["id".to_string()],
+                format!("FROM credential WHERE integration_id = {} ORDER BY time_created DESC, id DESC LIMIT 1", sql_text(entry.integration_id.clone())))?;
+            match replacement {
+                Some(row) => match row.as_slice() {
+                    [Some(replacement_id)] => {
+                        let script = format!(
+                            "BEGIN IMMEDIATE;\nUPDATE credential SET active = 0 WHERE integration_id = {};\nUPDATE credential SET active = 1 WHERE id = {};\nCOMMIT;",
+                            sql_text(entry.integration_id), sql_text(replacement_id.clone()));
+                        exec(store, script)?;
+                        Ok(true)
+                    }
+                    _ => Ok(true),
+                },
+                None => Ok(true),
+            }
+        }
+    }
+}
 
-// packages/core/src/worktree/sql.ts + the ops in worktree.ts:
-//   worktree(project_id, directory, strategy, time_created), primary
-//   key (project_id, directory), project_id cascading from project.
-//   [directory] is an absoluteColumn (database/path.ts): on
-//   non-Windows the stored value is the input unchanged, but a
-//   non-absolute path is rejected on the way in and out. 
+/* --- transaction ---------------------------------------------------------- */
+
+/* db.transaction: BEGIN IMMEDIATE ... COMMIT over the one child
+   connection, ROLLBACK when [f] raises. A nested call joins the open
+   transaction instead of issuing a second BEGIN (which sqlite would
+   reject); scripts that embed their own BEGIN/COMMIT (append_message
+   and friends) must not run inside [f]. A SQL error under [.bail on]
+   kills the connection, which rolls the transaction back by itself;
+   the ROLLBACK attempt then simply fails and is ignored. */
+pub fn transaction<A: Drop>(mut store: SqliteStore, mut f: std::sync::Arc<dyn Fn() -> A + Send + Sync + Drop>) -> Result<A, Error> {
+    if store.inner.lock().in_transaction {
+        return Ok(f());
+    }
+    exec(store.clone(), "BEGIN IMMEDIATE;".to_string())?;
+    store.inner.lock().in_transaction = true;
+    let result = f();
+    let committed = exec(store.clone(), "COMMIT;".to_string());
+    store.inner.lock().in_transaction = false;
+    committed?;
+    Ok(result)
+}
+
+/* --- worktree ------------------------------------------------------------- */
+
+/* packages/core/src/worktree/sql.ts + the ops in worktree.ts:
+   worktree(project_id, directory, strategy, time_created), primary
+   key (project_id, directory), project_id cascading from project.
+   [directory] is an absoluteColumn (database/path.ts): on
+   non-Windows the stored value is the input unchanged, but a
+   non-absolute path is rejected on the way in and out. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct WorktreeEntry {
     pub directory: String,
     pub strategy: Option<String>,
 }
 
-pub fn worktree_absolute(directory: &str) { // RT-TODO: signature types for worktree_absolute
-      let windows_drive =
-        rt_string_length(directory) >= 3
-        && ((directory.as_bytes()[(0) as usize] >= b'a' && directory.as_bytes()[(0) as usize] <= b'z')
-            || (directory.as_bytes()[(0) as usize] >= b'A' && directory.as_bytes()[(0) as usize] <= b'Z'))
-        && directory.as_bytes()[(1) as usize] == b':'
-        && directory.as_bytes()[(2) as usize] == b'/';
-      if (rt_string_length(directory) > 0 && directory.as_bytes()[(0) as usize] == b'/') || windows_drive
-      { Ok(directory)
-      } else { Err(Invalid("Path is not absolute: ".to_string() + directory)) }
-}
-
-pub fn worktree_entry_of_row(__arg: RtTodo) { // RT-TODO: signature types for worktree_entry_of_row
-    match __arg {
-      [ Some(directory), strategy ] => {
-          let /*let* Result bind*/ directory = worktree_absolute(directory);
-          Ok(WorktreeEntry { directory: directory, strategy: strategy })
-      }
-      _ => { Err(Decode_error("bad worktree row")) }
+pub fn worktree_absolute(mut directory: String) -> Result<String, Error> {
+    let bytes = directory.as_bytes();
+    let windows_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'/';
+    if (bytes.len() > 0 && bytes[0] == b'/') || windows_drive {
+        Ok(directory)
+    } else {
+        Err(Error::Invalid(format!("Path is not absolute: {}", directory)))
     }
 }
 
-// ops.list: orderBy desc(time_created), asc(directory)
-pub fn worktree_list(store: &mut SqliteStore, project_id: RtTodo) { // RT-TODO: signature types for worktree_list
-      let /*let* Result bind*/ rows =
-        query(store, vec![ "directory", "strategy" ],
-          ("FROM worktree WHERE project_id = ".to_string() + &sql_text(project_id)
-         + " ORDER BY time_created DESC, directory ASC"));
-      rt_list_fold_right((|row, acc| {
-          let /*let* Result bind*/ rest = acc;
-          let /*let* Result bind*/ entry = worktree_entry_of_row(row);
-          Ok({ let mut __v = vec![entry]; __v.extend(rest); __v })
-        }), rows, Ok(Vec::new()))
+pub fn worktree_entry_of_row(mut row: Vec<Option<String>>) -> Result<WorktreeEntry, Error> {
+    match row.as_slice() {
+        [Some(directory), strategy] => {
+            let directory = worktree_absolute(directory.clone())?;
+            Ok(WorktreeEntry { directory, strategy: strategy.clone() })
+        }
+        _ => Err(Error::Decode_error("bad worktree row".to_string())),
+    }
 }
 
-// ops.find
-pub fn worktree_find(store: &mut SqliteStore, project_id: RtTodo, directory: &str) { // RT-TODO: signature types for worktree_find
-      let /*let* Result bind*/ directory = worktree_absolute(directory);
-      let /*let* Result bind*/ row =
-        query_one(store, vec![ "directory", "strategy" ],
-          ("FROM worktree WHERE project_id = ".to_string() + &sql_text(project_id)
-         + " AND directory = " + &sql_text(directory)));
-      match row {
-      None => { Ok(None) }
-      Some(row) => {
-          let /*let* Result bind*/ entry = worktree_entry_of_row(row);
-          Ok(Some(entry))
-      }
-      }
+/* ops.list: orderBy desc(time_created), asc(directory) */
+pub fn worktree_list(mut store: SqliteStore, mut project_id: String) -> Result<Vec<WorktreeEntry>, Error> {
+    let rows = query(store, vec!["directory".to_string(), "strategy".to_string()],
+        format!("FROM worktree WHERE project_id = {} ORDER BY time_created DESC, directory ASC", sql_text(project_id)))?;
+    let mut result: Vec<WorktreeEntry> = vec![];
+    for row in rows {
+        result.push(worktree_entry_of_row(row)?);
+    }
+    Ok(result)
 }
 
-// INSERT/DELETE ... RETURNING directory, hex-encoded like every
-//   other result column; a returned row means the write landed. 
-pub fn worktree_returned(store: &mut SqliteStore, script: &str) { // RT-TODO: signature types for worktree_returned
-      let /*let* Result bind*/ lines = exec(store, script);
-      Ok(rt_list_exists((|line| {
-             is_encoded_row(line)
-             && match decode_row(line) { [ Some(_) ] => { true }, _ => { false } }
-           }), lines))
+/* ops.find */
+pub fn worktree_find(mut store: SqliteStore, mut project_id: String, mut directory: String) -> Result<Option<WorktreeEntry>, Error> {
+    let directory = worktree_absolute(directory)?;
+    let row = query_one(store, vec!["directory".to_string(), "strategy".to_string()],
+        format!("FROM worktree WHERE project_id = {} AND directory = {}", sql_text(project_id), sql_text(directory)))?;
+    match row {
+        None => Ok(None),
+        Some(row) => Ok(Some(worktree_entry_of_row(row)?)),
+    }
 }
 
-// ops.create: insert, on conflict update strategy only (the row's
-//   time_created, from the $default Date.now() at insert, is kept).
-//   Discovery may claim an unowned row, but never replace another
-//   strategy's ownership: without [replace], the update only lands
-//   when a strategy is supplied and the stored strategy IS NULL; a
-//   strategy-less rediscovery never updates (setWhere false).
-//   Returns whether a row was returned (inserted or updated). 
-pub fn worktree_create(store: &mut SqliteStore, project_id: RtTodo, directory: &str, strategy: RtTodo, replace: Option<RtTodo> /* RT-TODO: default false */) { // RT-TODO: signature types for worktree_create
-      let /*let* Result bind*/ directory = worktree_absolute(directory);
-      let set_where =
-        if rt_option_value(replace, false) { ""
-        } else {
-          match strategy {
-          Some(_) => { " WHERE strategy IS NULL" }
-          None => { " WHERE false" }
-          }
-        };
-      worktree_returned(store,
-        ("INSERT INTO worktree (project_id, directory, strategy, \
-      time_created) VALUES (".to_string()
-        + &rt_string_concat(", ", vec![
-              sql_text(project_id),
-              sql_text(directory),
-              sql_text_opt(strategy),
-              sql_int64(now_ms()),
-            ])
-        + ") ON CONFLICT(project_id, directory) DO UPDATE SET strategy = \
-       excluded.strategy"
-        + set_where
-        + " RETURNING " + &encoded_column("directory") + ";"))
+/* INSERT/DELETE ... RETURNING directory, hex-encoded like every
+   other result column; a returned row means the write landed. */
+pub fn worktree_returned(mut store: SqliteStore, mut script: String) -> Result<bool, Error> {
+    let lines = exec(store, script)?;
+    Ok(lines.into_iter().any(|line| {
+        is_encoded_row(line.clone()) && match decode_row(line).as_slice() {
+            [Some(_)] => true,
+            _ => false,
+        }
+    }))
 }
 
-// ops.remove: returns whether a row was deleted.
-pub fn worktree_remove(store: &mut SqliteStore, project_id: RtTodo, directory: &str) { // RT-TODO: signature types for worktree_remove
-      let /*let* Result bind*/ directory = worktree_absolute(directory);
-      worktree_returned(store,
-        ("DELETE FROM worktree WHERE project_id = ".to_string() + &sql_text(project_id)
-       + " AND directory = " + &sql_text(directory) + " RETURNING "
-       + &encoded_column("directory") + ";"))
+/* ops.create: insert, on conflict update strategy only (the row's
+   time_created, from the $default Date.now() at insert, is kept).
+   Discovery may claim an unowned row, but never replace another
+   strategy's ownership: without [replace], the update only lands
+   when a strategy is supplied and the stored strategy IS NULL; a
+   strategy-less rediscovery never updates (setWhere false).
+   Returns whether a row was returned (inserted or updated). */
+pub fn worktree_create(mut store: SqliteStore, mut project_id: String, mut directory: String, mut strategy: Option<String>, mut replace: Option<bool>) -> Result<bool, Error> {
+    let replace = replace.unwrap_or(false);
+    let directory = worktree_absolute(directory)?;
+    let set_where = if replace {
+        "".to_string()
+    } else {
+        match strategy.clone() {
+            Some(_) => " WHERE strategy IS NULL".to_string(),
+            None => " WHERE false".to_string(),
+        }
+    };
+    worktree_returned(store, format!(
+        "INSERT INTO worktree (project_id, directory, strategy, time_created) VALUES ({}) ON CONFLICT(project_id, directory) DO UPDATE SET strategy = excluded.strategy{} RETURNING {};",
+        vec![sql_text(project_id), sql_text(directory), sql_text_opt(strategy), sql_int64(now_ms())].join(", "),
+        set_where,
+        encoded_column("directory".to_string())))
 }
 
-// Durable bus log (core/src/bus.ts): per-aggregate ordered rows in
-//   event_sequence/event. Seq starts at 0; appends advance the
-//   sequence row in the same script. 
+/* ops.remove: returns whether a row was deleted. */
+pub fn worktree_remove(mut store: SqliteStore, mut project_id: String, mut directory: String) -> Result<bool, Error> {
+    let directory = worktree_absolute(directory)?;
+    worktree_returned(store, format!(
+        "DELETE FROM worktree WHERE project_id = {} AND directory = {} RETURNING {};",
+        sql_text(project_id), sql_text(directory), encoded_column("directory".to_string())))
+}
+
+/* Durable bus log (core/src/bus.ts): per-aggregate ordered rows in
+   event_sequence/event. Seq starts at 0; appends advance the
+   sequence row in the same script. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct DurableEvent {
     pub event_id: String,
     pub aggregate_id: String,
@@ -558,80 +344,141 @@ pub struct DurableEvent {
     pub data: crate::json::Json,
 }
 
-pub fn event_latest_seq(store: &mut SqliteStore, aggregate_id: RtTodo) { // RT-TODO: signature types for event_latest_seq
-      match query_one(store, vec![ "seq" ],
-          ("FROM event_sequence WHERE aggregate_id = ".to_string() + &sql_text(aggregate_id))) {
-      Ok(Some([ Some(seq) ])) => { rt_int_of_string_opt(seq) }
-      _ => { None }
-      }
+pub fn event_latest_seq(mut store: SqliteStore, mut aggregate_id: String) -> Option<i64> {
+    match query_one(store, vec!["seq".to_string()],
+        format!("FROM event_sequence WHERE aggregate_id = {}", sql_text(aggregate_id))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(seq)] => seq.parse::<i64>().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
-pub fn event_append(store: &mut SqliteStore, aggregate_id: RtTodo, type_: RtTodo, data: RtTodo) { // RT-TODO: signature types for event_append
-      let seq =
-        match event_latest_seq(store, aggregate_id) {
-        Some(latest) => { latest + 1 }
-        None => { 0 }
-        };
-      let id = "evt_".to_string() + &crate::message::identifier::ascending(());
-      let created = now_ms();
-      let script =
-        "INSERT INTO event_sequence (aggregate_id, seq) VALUES (".to_string()
-        + &sql_text(aggregate_id) + ", " + &sql_int(seq)
-        + ") ON CONFLICT(aggregate_id) DO UPDATE SET seq = excluded.seq;
-"
-        + "INSERT INTO event (id, aggregate_id, seq, created, type, data) \
-       VALUES ("
-        + &rt_string_concat(", ", vec![
-              sql_text(id),
-              sql_text(aggregate_id),
-              sql_int(seq),
-              sql_int64(created),
-              sql_text(type_),
-              sql_text(crate::json::to_string(data)),
-            ])
-        + ");";
-      match exec(store, script) {
-      Ok(_) => {
-          Ok(DurableEvent {
-     event_id: id,
-              aggregate_id: aggregate_id,
-              seq: seq,
-              created: created,
-              type_: type_,
-              data: data,
-          })
-      }
-      Err(error) => { Err(error) }
-      }
+pub fn event_append(mut store: SqliteStore, mut aggregate_id: String, mut type_: String, mut data: crate::json::Json) -> Result<DurableEvent, Error> {
+    let seq = match event_latest_seq(store.clone(), aggregate_id.clone()) {
+        Some(latest) => latest + 1,
+        None => 0,
+    };
+    let id = format!("evt_{}", crate::message::identifier::ascending());
+    let created = now_ms();
+    let script = format!(
+        "INSERT INTO event_sequence (aggregate_id, seq) VALUES ({}, {}) ON CONFLICT(aggregate_id) DO UPDATE SET seq = excluded.seq;\nINSERT INTO event (id, aggregate_id, seq, created, type, data) VALUES ({});",
+        sql_text(aggregate_id.clone()), sql_int(seq),
+        vec![sql_text(id.clone()), sql_text(aggregate_id.clone()), sql_int(seq), sql_int64(created), sql_text(type_.clone()), sql_text(crate::json::to_string(data.clone()))].join(", "));
+    exec(store, script)?;
+    Ok(DurableEvent { event_id: id, aggregate_id, seq, created, type_, data })
 }
 
-pub fn event_log_read(store: &mut SqliteStore, aggregate_id: RtTodo, after: RtTodo, limit: Option<RtTodo> /* RT-TODO: default 512 */) { // RT-TODO: signature types for event_log_read
-      match query(store, vec![ "id", "seq", "created", "type", "data" ],
-          ("FROM event WHERE aggregate_id = ".to_string() + &sql_text(aggregate_id)
-          + " AND seq > " + &sql_int(after) + " ORDER BY seq ASC LIMIT "
-          + &sql_int(rt_option_value(limit, 512)))) {
-      Err(_) => { Vec::new() }
-      Ok(rows) => {
-          rt_list_filter_map((|__arg| {
-            match __arg {
-              [ Some(id), Some(seq), Some(created), Some(type_), Some(raw) ] => {
-                  match (rt_int_of_string_opt(seq), crate::json::parse(raw)) {
-                  (Some(seq), Ok(data)) => {
-                      Some(DurableEvent {
-     event_id: id,
-                          aggregate_id: aggregate_id,
-                          seq: seq, created:
-                            rt_option_value(rt_int64_of_string_opt(created), 0),
-                          type_: type_,
-                          data: data,
-                      })
-                  }
-                  _ => { None }
-                  }
-              }
-              _ => { None }
+pub fn event_log_read(mut store: SqliteStore, mut aggregate_id: String, mut after: i64, mut limit: Option<i64>) -> Vec<DurableEvent> {
+    let limit = limit.unwrap_or(512);
+    match query(store, vec!["id".to_string(), "seq".to_string(), "created".to_string(), "type".to_string(), "data".to_string()],
+        format!("FROM event WHERE aggregate_id = {} AND seq > {} ORDER BY seq ASC LIMIT {}",
+            sql_text(aggregate_id.clone()), sql_int(after), sql_int(limit))) {
+        Err(_) => vec![],
+        Ok(rows) => rows.into_iter().filter_map(|row| {
+            if row.len() != 5 {
+                return None;
             }
-            }), rows)
-      }
-      }
+            let (id, seq, created, type_, raw) = (row[0].clone()?, row[1].clone()?, row[2].clone()?, row[3].clone()?, row[4].clone()?);
+            let seq = seq.parse::<i64>().ok()?;
+            let data = crate::json::parse(raw).ok()?;
+            Some(DurableEvent {
+                event_id: id,
+                aggregate_id: aggregate_id.clone(),
+                seq,
+                created: created.parse::<i64>().unwrap_or(0),
+                type_,
+                data,
+            })
+        }).collect::<Vec<_>>(),
+    }
+}
+
+pub fn event_scan_type(mut store: SqliteStore, mut type_: String) -> Vec<DurableEvent> {
+    match query(store, vec!["id".to_string(), "aggregate_id".to_string(), "seq".to_string(), "created".to_string(), "data".to_string()],
+        format!("FROM event WHERE type = {} ORDER BY aggregate_id ASC, seq ASC", sql_text(type_.clone()))) {
+        Err(_) => vec![],
+        Ok(rows) => rows.into_iter().filter_map(|row| {
+            if row.len() != 5 {
+                return None;
+            }
+            let (id, aggregate_id, seq, created, raw) = (row[0].clone()?, row[1].clone()?, row[2].clone()?, row[3].clone()?, row[4].clone()?);
+            let seq = seq.parse::<i64>().ok()?;
+            let data = crate::json::parse(raw).ok()?;
+            Some(DurableEvent {
+                event_id: id,
+                aggregate_id,
+                seq,
+                created: created.parse::<i64>().unwrap_or(0),
+                type_: type_.clone(),
+                data,
+            })
+        }).collect::<Vec<_>>(),
+    }
+}
+
+/* InstructionState (core/session/instruction-state.ts): per-session
+   instruction values persisted as key -> hash in instruction_state
+   plus hash -> JSON value blobs in instruction_blob. Load returns
+   the dereferenced key -> value map; save replaces current_values
+   (initial_values/epoch kept from first insert) and upserts blobs. */
+pub fn instruction_values_load(mut store: SqliteStore, mut session_id: String) -> Vec<(String, crate::json::Json)> {
+    let raw = match query_one(store.clone(), vec!["current_values".to_string()],
+        format!("FROM instruction_state WHERE session_id = {}", sql_text(session_id))) {
+        Ok(Some(row)) => match row.as_slice() {
+            [Some(raw)] => raw.clone(),
+            _ => return vec![],
+        },
+        _ => return vec![],
+    };
+    let fields = match crate::json::parse(raw) {
+        Ok(crate::json::Json::Object(fields)) => fields,
+        _ => return vec![],
+    };
+    fields.into_iter().filter_map(|(key, hash)| {
+        let hash = match hash {
+            crate::json::Json::String(hash) => hash,
+            _ => return None,
+        };
+        match query_one(store.clone(), vec!["value".to_string()],
+            format!("FROM instruction_blob WHERE hash = {}", sql_text(hash))) {
+            Ok(Some(row)) => match row.as_slice() {
+                [Some(value)] => match crate::json::parse(value.clone()) {
+                    Ok(json) => Some((key, json)),
+                    Err(_) => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }).collect::<Vec<_>>()
+}
+
+pub fn instruction_values_save(mut store: SqliteStore, mut session_id: String, mut values: Vec<(String, crate::json::Json)>) {
+    let hashes: Vec<(String, String)> = values.iter().map(|(key, value)| {
+        let hash: String = crate::instructions::instruction_hash(&value);
+        (key.clone(), hash)
+    }).collect::<Vec<_>>();
+    let current = crate::json::to_string(crate::json::Json::Object(
+        hashes.iter().map(|(key, hash)| (key.clone(), crate::json::Json::String(hash.clone()))).collect::<Vec<_>>()));
+    let mut statements: Vec<String> = values.iter().zip(hashes.iter()).map(|((_, value), (_, hash))| {
+        format!("INSERT OR REPLACE INTO instruction_blob (hash, value) VALUES ({}, {});",
+            sql_text(hash.clone()), sql_text(crate::json::to_string(value.clone())))
+    }).collect::<Vec<_>>();
+    statements.push(format!(
+        "INSERT INTO instruction_state (session_id, epoch_start, through_seq, initial_values, current_values) VALUES ({}, 0, 0, {}, {}) ON CONFLICT(session_id) DO UPDATE SET current_values = excluded.current_values;",
+        sql_text(session_id), sql_text(current.clone()), sql_text(current)));
+    let _ = exec(store, statements.join("\n"));
+}
+
+/* InstructionState.advanceEpoch (instruction-state.ts): on
+   compaction end the current values become the new epoch baseline
+   at the compaction event seq, so pre-epoch update notices drop
+   out of history/context-usage. No row: nothing to advance. */
+pub fn instruction_advance_epoch(mut store: SqliteStore, mut session_id: String, mut epoch_start: i64) {
+    let script = format!(
+        "UPDATE instruction_state SET epoch_start = {}, through_seq = {}, initial_values = current_values WHERE session_id = {};",
+        epoch_start, epoch_start, sql_text(session_id));
+    let _ = exec(store, script);
 }

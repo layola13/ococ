@@ -6,147 +6,126 @@ pub type RtAny = String;
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn namespace_handler_of(ctx: RtAny, session: RtAny, run_child: RtAny) -> RtAny {
       crate::tool_namespace_wire::search_db =
-        rt_option_map crate::store_wiring::db ctx.wired;
+        rt_option_map(crate::store_wiring::db, ctx.wired);
       crate::tool_namespace_wire::artifact_record_db =
-        rt_option_map crate::store_wiring::db ctx.wired;
-      crate::tool_namespace_wire::depth_limit = subagent_depth_limit ctx;
-      crate::tool_namespace_wire::on_title_changed = Some notify_title_changed;
+        rt_option_map(crate::store_wiring::db, ctx.wired);
+      crate::tool_namespace_wire::depth_limit = subagent_depth_limit(ctx);
+      crate::tool_namespace_wire::on_title_changed = Some(notify_title_changed);
       let env : crate::tool_namespace_wire::env =
         {
-          session_id = session.crate::session::id;
+          session_id = session.id;
           store = ctx.store;
           deep = ctx.deep;
           agents = ctx.agents;
           catalog = ctx.catalog;
-          project_id = session.crate::session::projectID;
-          directory = session_directory session;
-          home = ( crate_::platform::paths::current ()).home;
-          gates = namespace_gates session_id: session.crate::session::id ctx;
-          persist = persist_session ctx;
+          project_id = session.projectID;
+          directory = session_directory(session);
+          home = ( crate::platform::paths::current()).home;
+          gates = namespace_gates(session.id, ctx);
+          persist = persist_session(ctx);
           deliver_prompt =
-            (fun ~session_id ~text ~delivery ~origin ->
+            (|session_id, text, delivery, origin|
               /* Admit only: promote_inbox lands it in history at the
                  targetRtAny next step. Appending here too duplicated
                  the prompt. */
               ignore
-                ( crate_::session_deep::admit ctx.deep ~session_id
-                   id: ("msg_" + crate::message::identifier::ascending ()) kind: "user"
-                   payload: 
-                     (crate::json::Object
-                        [
-                          ("text", crate::json::String text);
+                ( crate::session_deep::admit(ctx.deep, session_id, (rt_cat("msg_", crate::message::identifier::ascending())), "user", (crate::json::Object(vec![
+                          ("text", crate::json::String(text)),
                           ( "metadata",
-                            crate::json::Object
-                              [
+                            crate::json::Object(vec![
                                 ( "sessionOrigin",
-                                  crate::json::Object
-                                    [ ("sessionID", crate::json::String origin) ] );
-                              ] );
-                        ])
-                   ~delivery admitted_after: 0);
+                                  crate::json::Object([ ("sessionID", crate::json::String(origin)) ]) )
+                              ]) )
+                        ])), delivery, 0));
               if
-                delivery = "steer"
-                && not ( crate_::session_deep::is_active ctx.deep session_id)
-              then
-                match crate::session_store::get ctx.store session_id with
-                | Some target ->
+                delivery == "steer"
+                && not ( crate::session_deep::is_active(ctx.deep, session_id))
+              {
+                match crate::session_store::get(ctx.store, session_id) {
+                 Some(target) => (
                     ignore
-                      (rt_thread_create
-                         (fun () -> ignore (run_child target))
-                         ())
-                | None -> ());
+                      (rt_thread_create((|| ignore (run_child target)), ()))
+                ),  None => ( ()) } );
           interrupt_session =
-            (fun session_id ->
-              rt_list_iter
-                (fun (job : crate::codemode_exec::job_snapshot) ->
-                  if job.status = "running" then
-                    ignore ( crate_::codemode_exec::cancel_job quiet: true job.id))
-                ( crate_::codemode_exec::job_snapshots session_id);
+            (|session_id|
+              rt_list_iter((|job: crate::codemode_exec::job_snapshot|
+                  if job.status == "running" {
+                    ignore ( crate::codemode_exec::cancel_job quiet: true job.id) } ), ( crate::codemode_exec::job_snapshots(session_id)));
               let cancelled_job =
-                with_subagent_jobs (fun () ->
-                    match rt_hashtbl_find_opt subagent_jobs session_id with
-                    | Some job when job.status = "running" ->
+                with_subagent_jobs((||
+                    match rt_hashtbl_find_opt(subagent_jobs, session_id) {
+                     Some(job) if job.status == "running" => (
                         job.status <- "cancelled";
                         job.completed_ms <-
-                          Some (int_of_float (rt_unix_gettimeofday () * 1000.));
-                        Some job
-                    | _ -> None)
+                          Some(rt_int_of_float((rt_unix_gettimeofday() * 1000.)));
+                        Some(job)
+                    ),  _ => ( None) } ))
               ;
-              rt_option_iter (notify_subagent_updated session_id) cancelled_job;
-              crate::background_jobs::cancel_session session_id;
-              ignore ( crate_::session_execution::interrupt session_id);
-              crate::background_jobs::cancel_session session_id;
-              crate::session_deep::mark_active ctx.deep session_id false);
+              rt_option_iter((notify_subagent_updated(session_id)), cancelled_job);
+              crate::background_jobs::cancel_session(session_id);
+              ignore ( crate::session_execution::interrupt(session_id));
+              crate::background_jobs::cancel_session(session_id);
+              crate::session_deep::mark_active(ctx.deep, session_id) false);
           worktree =
-            (fun () ->
-              match *worktree_wiring_hook with
-              | Some wiring ->
-                  let wiring, project =
-                    wiring ctx directory: (session_directory session)
+            (||
+              match *worktree_wiring_hook({
+               Some(wiring) => (
+                  let (wiring, project ) =
+                    wiring ctx directory: (session_directory(session))
                   ;
-                  (wiring.crate::worktree_wire::service, project)
-              | None ->
+                  (wiring.service, project)
+              ),  None => (
                   let service =
                     {
-                      crate::worktree::store = crate::worktree::store_create ();
+                      crate::worktree::store = crate::worktree::store_create();
                       local = true;
                       load_settings =
-                        (fun _ ->
-                          Error
-                            (crate::worktree::Operation
+                        (|_|
+                          Err((crate::worktree::Operation
                                {
                                  message = "Worktrees require a local environment";
                                  force_required = None;
-                               }));
-                      on_updated = (fun _ -> ());
+                               })));
+                      on_updated = (|_| ());
                     }
                   ;
                   ( service,
                     {
-                      crate::worktree::id = session.crate::session::projectID;
-                      worktree = session_directory session;
+                      crate::worktree::id = session.projectID;
+                      worktree = session_directory(session);
                       start_command = None;
-                    } ));
+                    } )) }) );
           server_state = crate::server_gap::default_state;
           mcp =
-            (fun () ->
-              match *namespace_mcp_registry with
-              | Some registry -> registry
-              | None ->
+            (||
+              match *namespace_mcp_registry({
+               Some(registry) => ( registry
+              ),  None => (
                   let registry =
-                    crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
-                      directory: (session_directory session) ~version
-                      managed: 
-                        ( crate_::managed_policy::statements_of_entries ctx.config_entries)
-                      apps: (flag_enabled ctx "mcp_apps")
-                      form_state: ctx.deep
-                      kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
+                    crate::mcp_wiring::of_config(mcp_refresh_send, (session_directory(session)), version(), ( crate::managed_policy::statements_of_entries(ctx.config_entries)), (flag_enabled(ctx, "mcp_apps")), ctx.deep, (rt_option_map(crate::store_wiring::db, ctx.wired)))
                       workspace_id: None /* local location: workspaceID undefined */
                       credentials: ctx.credentials
-                      identity_service: (identity_service_of ctx)
+                      identity_service: (identity_service_of(ctx))
                       identities: 
-                        ( crate_::identity_wire::configured
-                           ( crate_::cli_wire::entries_configs ctx.config_entries))
+                        ( crate::identity_wire::configured(( crate::cli_wire::entries_configs(ctx.config_entries))))
                       ctx.config
                   ;
-                  ignore ( crate_::mcp_wiring::connect_all registry);
-                  namespace_mcp_registry = Some registry;
-                  registry);
+                  ignore ( crate::mcp_wiring::connect_all(registry));
+                  namespace_mcp_registry = Some(registry);
+                  registry) }) );
         }
       ;
-      fun path input ->
-        let local = session.crate::session::location.workspaceID = None ;
+      |path, input|
+        let local = session.location.workspaceID = None ;
         crate::tool_namespace_wire::local_environment = (local, local);
         crate::tool_namespace_wire::skill_virtual =
-          (fun id ->
+          (|id|
             match
-              rt_list_find_opt
-                (fun (skill : crate::instructions::skill) -> skill.id = id)
-                (skills_of directory: (session_directory session) ctx)
-            with
-            | Some skill -> rt_string_starts_with prefix: "skill://" skill.path
-            | None -> false);
-        crate::tool_namespace_wire::handler env path input
+              rt_list_find_opt((|skill: crate::instructions::skill| skill.id = id), (skills_of directory: (session_directory(session)) ctx))
+            {
+             Some(skill) => ( rt_string_starts_with("skill://", skill.path)
+            ),  None => ( false) } );
+        crate::tool_namespace_wire::handler(env, path, input)
 }
 
 /* ---------- generate_image / generate_video ---------- */
@@ -154,53 +133,52 @@ pub fn namespace_handler_of(ctx: RtAny, session: RtAny, run_child: RtAny) -> RtA
 /* experimental.image_generate / video_generate from the last config
    document that sets the field (image-generate.ts setting()). */
 // RT-TODO: compile-loop fix: closure, match arms/application
+}
 pub fn media_setting(ctx: RtAny, kind: RtAny) -> RtAny {
-      let key = kind + "_generate" ;
+      let key = rt_cat(kind, "_generate") ;
       let value =
-        rt_list_fold_left
-          (fun acc entry ->
-            match entry with
-            | crate::config_load::Document { info; _ } -> (
-                match rt_list_assoc_opt "experimental" info.crate::config::extra with
-                | Some (crate::json::Object experimental) -> (
-                    match rt_list_assoc_opt key experimental with
-                    | Some _ as value -> value
-                    | None -> acc)
-                | _ -> acc)
-            | crate::config_load::Integration { info; _ } -> (
-                match rt_list_assoc_opt "experimental" info.crate::config::extra with
-                | Some (crate::json::Object experimental) -> (
-                    match rt_list_assoc_opt key experimental with
-                    | Some _ as value -> value
-                    | None -> acc)
-                | _ -> acc)
-            | crate::config_load::Wellknown { info; _ } -> (
-                match rt_list_assoc_opt "experimental" info.crate::config::extra with
-                | Some (crate::json::Object experimental) -> (
-                    match rt_list_assoc_opt key experimental with
-                    | Some _ as value -> value
-                    | None -> acc)
-                | _ -> acc)
-            | crate::config_load::Directory _ -> acc)
+        rt_list_fold_left((|acc, entry|
+            match entry {
+             crate::config_load::Document { info; _ } => ( (
+                match rt_list_assoc_opt("experimental", info.extra) {
+                 Some(crate::json::Object(experimental)) => ( (
+                    match rt_list_assoc_opt(key, experimental) {
+                     Some(_), as value => ( value
+                    ),  None => ( acc) } )
+                ),  _ => ( acc) } )
+            )  crate::config_load::Integration { info; _ } => ( (
+                match rt_list_assoc_opt("experimental", info.extra) {
+                 Some(crate::json::Object(experimental)) => ( (
+                    match rt_list_assoc_opt(key, experimental) {
+                     Some(_), as value => ( value
+                    ),  None => ( acc) } )
+                ),  _ => ( acc) } )
+            )  crate::config_load::Wellknown { info; _ } => ( (
+                match rt_list_assoc_opt("experimental", info.extra) {
+                 Some(crate::json::Object(experimental)) => ( (
+                    match rt_list_assoc_opt(key, experimental) {
+                     Some(_), as value => ( value
+                    ),  None => ( acc) } )
+                ),  _ => ( acc) } )
+            ),  crate::config_load::Directory(_) => ( acc) } ))
           None ctx.config_entries
       ;
-      crate::tool_media::setting_of_json value
+      crate::tool_media::setting_of_json(value)
 }
 
 /* Models.available([kind]) over connected providers, newest first. */
 // RT-TODO: compile-loop fix: closure, labelled arguments
 pub fn media_models(ctx: RtAny, kind: RtAny) -> RtAny {
-      crate::models_catalog::available_catalog getenv: rt_sys_getenv_opt
-        connected_ids: ctx.connected_ids ctx.catalog
-      |> fun catalog -> crate::models_catalog::available_of_types catalog [ kind ]
+      crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
+      |> |catalog| crate::models_catalog::available_of_types(catalog, [ kind ])
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn media_available(ctx: RtAny, kind: RtAny) -> RtAny {
-      match media_setting ctx kind with
-      | crate::tool_media::Disabled -> false
-      | crate::tool_media::Enabled _ -> media_models ctx kind != []
-}
+      match media_setting(ctx, kind) {
+       [crate, tool_media, Disabled @ ..] => ( false
+      ),  crate::tool_media::Enabled(_) => ( media_models(ctx, kind) != vec![]
+) } }
 
 // RT-TODO: compile-loop fix: closure, match arms/application
 // RT-TODO: pattern binding
@@ -215,14 +193,14 @@ pub fn media_available(ctx: RtAny, kind: RtAny) -> RtAny {
 // RT-TODO init:             repl = flag_of ctx "codemode_repl";
 // RT-TODO init:             subagent =
 // RT-TODO init:               (match session with
-// RT-TODO init:                | Some session -> session.crate::session::parentID != None
+// RT-TODO init:                | Some session -> session.parentID != None
 // RT-TODO init:                | None -> false);
 // RT-TODO init:           }
 // RT-TODO init:         in
 // RT-TODO init:         let gates =
 // RT-TODO init:           namespace_gates
 // RT-TODO init:             session_id: 
-// RT-TODO init:               (rt_option_map (fun session -> session.crate::session::id) session)
+// RT-TODO init:               (rt_option_map (fun session -> session.id) session)
 // RT-TODO init:             ctx
 // RT-TODO init:         in
 // RT-TODO init:         ( gates,
@@ -232,19 +210,18 @@ pub fn media_available(ctx: RtAny, kind: RtAny) -> RtAny {
 // RT-TODO init:           /* artifact description only feeds the catalog when the
 // RT-TODO init:              artifacts gate registers those tools; refreshing the
 // RT-TODO init:              provider registry otherwise is wasted churn. */
-// RT-TODO init:           if gates.crate::tool_namespace::artifacts then
+// RT-TODO init:           if gates.artifacts then
 // RT-TODO init:             Some (artifact_description_of ctx)
 // RT-TODO init:           else None ))
 
 
 // RT-TODO: compile-loop fix: closure
-pub fn media_model_of(model: Models_catalogModel_info) -> Tool_mediaModel {
+pub fn media_model_of(model: crate::models_catalog::ModelInfo) -> crate::tool_media::Model {
       {
         provider_id = model.provider_id;
         id = model.id;
         variants =
-          rt_list_map (fun (variant : crate::models_catalog::variant) -> variant.id)
-            model.variants;
+          rt_list_map((|variant: crate::models_catalog::variant| variant.id), model.variants);
         input = model.capabilities.input;
       }
 }
@@ -254,12 +231,12 @@ pub fn media_model_of(model: Models_catalogModel_info) -> Tool_mediaModel {
    refusal keeps its reason, status and retryAfterMs
    (ContentFilter included). */
 // RT-TODO: compile-loop fix: match arms/application
-pub fn gen_error_of_session_error(model_ref: MessageModel_ref, error: Session_runnerProvider_error) -> RtAny {
-      let session_error = error.crate::session_runner::error ;
+pub fn gen_error_of_session_error(model_ref: crate::message::ModelRef, error: crate::session_runner::ProviderError) -> RtAny {
+      let session_error = error.error ;
       let message = session_error.message ;
       let status = session_error.status ;
       let retry_after_ms = session_error.retryAfterMs ;
-      let provider_request reason =
+      let provider_request = |reason|
         crate::server_media::Provider_request
           {
             provider = model_ref.providerID;
@@ -269,33 +246,33 @@ pub fn gen_error_of_session_error(model_ref: MessageModel_ref, error: Session_ru
             retry_after_ms;
           }
       ;
-      match session_error.type_ with
-      | "provider.auth" | "auth" when status = None ->
+      match session_error.type_ {
+       "provider.auth" | "auth" if status == None => (
           crate::server_media::Unavailable
             {
               message = "Generation credentials are unavailable";
               service = None;
             }
-      | "provider.auth" | "auth" -> provider_request "authentication"
-      | "rate-limit" | "provider.rate-limit" | "quota" | "provider.quota"
+      ),  "provider.auth" | "auth" => ( provider_request "authentication"
+      ),  "rate-limit" | "provider.rate-limit" | "quota" | "provider.quota"
       | "provider.free-limit" | "provider.go-limit" | "provider.budget-limit"
-      | "provider.model-budget-limit" ->
+      | "provider.model-budget-limit" => (
           provider_request "rate_limit"
-      | "content-policy" | "content-filter" | "provider.content-filter" ->
+      ),  "content-policy" | "content-filter" | "provider.content-filter" => (
           provider_request "content_filter"
-      | "invalid-request" | "context-overflow" | "payload-too-large"
-      | "media-limit" | "invalid-reasoning" | "provider.invalid-request" ->
-          if status = None then
+      ),  "invalid-request" | "context-overflow" | "payload-too-large"
+      | "media-limit" | "invalid-reasoning" | "provider.invalid-request" => (
+          if status == None {
             crate::server_media::Invalid_request { message; field = None }
-          else provider_request "invalid_request"
-      | "unsupported" | "provider.unsupported-operation" | "provider.no-route"
-      | "configuration" ->
+          } else { provider_request "invalid_request"
+      )  }  "unsupported" | "provider.unsupported-operation" | "provider.no-route"
+      | "configuration" => (
           crate::server_media::Invalid_request { message; field = None }
-      | "internal" | "provider.internal" | "unknown" | "provider.unknown" ->
+      ),  "internal" | "provider.internal" | "unknown" | "provider.unknown" => (
           provider_request
-            (match status with Some (503 | 529) -> "overloaded" | _ -> "provider")
-      | _ -> provider_request "provider"
-}
+            (match status { Some(503 | 529), -> "overloaded"  _ => ( "provider") } )
+      ),  _ => ( provider_request "provider"
+) } }
 
 /* Language-model transcription turn: stateless fresh ses_
    session (x-opencode-session attribution, nothing stored),
@@ -311,131 +288,113 @@ pub fn language_generate_of(ctx: RtAny, model: RtAny, system: RtAny, parts: RtAn
          media_lowering lowers verbatim in sequence (text markers
          decode back to text, media markers to MediaPart); the
          marker never reaches the wire. */
-      let marker kind =
+      let marker = |kind|
         ( "native",
-          crate::message::Object
-            [
+          crate::message::Object(vec![
               ( "opencode",
-                crate::message::Object
-                  [ ("transcriptionPart", crate::message::String kind) ] );
-            ] )
+                crate::message::Object([ ("transcriptionPart", crate::message::String(kind)) ]) )
+            ]) )
       ;
       let parts_json =
-        rt_list_map
-          (function
-            | crate::generate_ops::Language_text text ->
-                crate::message::Object
-                  [
-                    ("data", crate::message::String ( crate_::ai_core::media::base64_encode text));
-                    ("mime", crate::message::String "text/plain");
-                    marker "text";
-                  ]
-            | crate::generate_ops::Language_media { data; mime } ->
-                crate::message::Object
-                  [
-                    ("data", crate::message::String data);
-                    ("mime", crate::message::String mime);
-                    marker "media";
+        rt_list_map((|__rt_match| match __rt_match {  crate::generate_ops::Language_text(text) => (
+                crate::message::Object(vec![
+                    ("data", crate::message::String(( crate::ai_core::media::base64_encode(text)))),
+                    ("mime", crate::message::String("text/plain")),
+                    marker "text"
                   ])
-          parts
+            )  crate::generate_ops::Language_media { data; mime } => (
+                crate::message::Object(vec![
+                    ("data", crate::message::String(data)),
+                    ("mime", crate::message::String(mime)),
+                    marker "media"
+                  ])) } ), parts)
       ;
       let request : crate::session_runner::request =
         {
-          session_id = crate::message::create_session_id ();
-          agent = agent_info ctx (default_agent_id ctx);
+          session_id = crate::message::create_session_id();
+          agent = agent_info(ctx, (default_agent_id(ctx)));
           model = model_ref;
           step = 1;
           attempt = 1;
           last_step = false;
           system = [ system ];
-          history = [ crate::message::user files: parts_json "" ];
+          history = [ crate::message::user(parts_json, "") ];
         }
       ;
-      let text = rt_buffer_create 256 ;
-      let usage = ref None ;
-      let finish = ref None ;
-      let saw_delta = ref false ;
+      let text = rt_buffer_create(256) ;
+      let usage = rt_ref(None) ;
+      let finish = rt_ref(None) ;
+      let saw_delta = rt_ref(false) ;
       match
-        crate::session_runner::retry_one_shot (fun () ->
-            rt_buffer_clear text;
+        crate::session_runner::retry_one_shot((||
+            rt_buffer_clear(text);
             usage = None;
             finish = None;
             saw_delta = false;
-            crate::runner_routing::stream
-              on_event: (function
+            crate::runner_routing::stream((function
                 | crate::turn::Text_delta { text = delta; _ } ->
                     saw_delta = true;
-                    rt_buffer_add_string text delta
-                | crate::turn::Text_end { text = Some whole; _ } when not *saw_delta ->
-                    rt_buffer_add_string text whole
+                    rt_buffer_add_string(text, delta)
+                | crate::turn::Text_end { text = Some(whole); _ } when not *saw_delta ->
+                    rt_buffer_add_string(text, whole)
                 | crate::turn::Step_finish { finish = details; usage = reported; _ }
                 | crate::turn::Finish { finish = details; usage = reported; _ } ->
-                    finish = Some details;
-                    (match reported with
-                     | Some _ as reported -> usage = reported
-                     | None -> ())
-                | _ -> ())
-              (runner_config tools: [] kind: "generate" verbatim_system: true
-                 ?native_safety ctx)
-              request)
-      with
-      | Ok _ ->
+                    finish = Some(details);
+                    (match reported {
+                      Some(_) as reported => ( usage = reported
+                     )  None => ( ()) } )
+                | _ -> ()), (runner_config tools: vec![] kind: "generate" verbatim_system: true
+                 ?native_safety ctx), request)))
+      {
+       Ok(_) => (
           Ok
             {
-              crate::generate_ops::text = rt_buffer_contents text;
+              crate::generate_ops::text = rt_buffer_contents(text);
               usage = *usage;
               finish = *finish;
             }
-      | Error error -> Error (gen_error_of_session_error model_ref error)
-}
+      ),  Err(error) => ( Err(gen_error_of_session_error(model_ref, error))
+) } }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
 pub fn media_env(ctx: RtAny) -> RtAny {
-      crate::generate_ops::make_env catalog: ctx.catalog credentials: ctx.credentials
-        connected_ids: ctx.connected_ids
-        db: (rt_option_map crate::store_wiring::db ctx.wired)
-        directory: (rt_sys_getcwd ())
-        text_generate: (fun prompt: _ model: _ ->
-          Error
-            (crate::server_media::Unavailable
+      crate::generate_ops::make_env(ctx.catalog, ctx.credentials, ctx.connected_ids, (rt_option_map(crate::store_wiring::db, ctx.wired)), (rt_sys_getcwd()), (|prompt:, _, model:, _|
+          Err((crate::server_media::Unavailable
                {
                  message = "Generation credentials are unavailable";
                  service = None;
-               }))
-        language_generate: (language_generate_of ctx)
-        user_agent: (user_agent ()) ()
+               }))), (language_generate_of(ctx)), (user_agent()), ())
 }
 
 // RT-TODO: compile-loop fix: function pattern match
 pub fn media_gen_error_message() -> RtAny {
-     function
-      | crate::server_media::Unavailable { message; _ } -> message
-      | crate::server_media::Provider_request { message; _ } -> message
-      | crate::server_media::Video_not_found { message; _ } -> message
-      | crate::server_media::Invalid_request { message; _ } -> message
-      | crate::server_media::Model_not_found { message; _ } -> message
-      | crate::server_media::Unsupported_model { message; _ } -> message
-}
+     |__rt_match| match __rt_match {  crate::server_media::Unavailable { message; _ } => ( message
+      )  crate::server_media::Provider_request { message; _ } => ( message
+      )  crate::server_media::Video_not_found { message; _ } => ( message
+      )  crate::server_media::Invalid_request { message; _ } => ( message
+      )  crate::server_media::Model_not_found { message; _ } => ( message
+      )  crate::server_media::Unsupported_model { message; _ } => ( message
+) } }
 
 pub fn media_mkdir_p(dir: RtAny) -> RtAny {
-      let go path =
-        if path != "/" && path != "." && path != "" && not (rt_sys_file_exists path)
-        then {
-          go (rt_filename_dirname path);
-          rt_unix_mkdir path 0o700
+      let go = |path|
+        if path != "/" && path != "." && path != "" && not (rt_sys_file_exists(path))
+        { {
+          go (rt_filename_dirname(path));
+          rt_unix_mkdir(path) 0o700
         }
-      ;
+       } ;
       go dir
 }
 
-pub fn media_write_file(path: RtAny, bytes: RtAny) -> RtAny {
-      media_mkdir_p (rt_filename_dirname path);
+pub fn media_write_file(path: &str, bytes: RtAny) -> RtAny {
+      media_mkdir_p((rt_filename_dirname(path)));
       let channel = open_out_bin path ;
       output_string channel bytes;
       close_out channel
 }
 
-pub fn media_read_file(path: RtAny) -> RtAny {
+pub fn media_read_file(path: &str) -> RtAny {
       let channel = open_in_bin path ;
       let length = in_channel_length channel ;
       let bytes = really_input_string channel length ;
@@ -445,23 +404,23 @@ pub fn media_read_file(path: RtAny) -> RtAny {
 
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn media_is_url(value: RtAny) -> RtAny {
-      rt_string_starts_with prefix: "http://" value
-      || rt_string_starts_with prefix: "https://" value
+      rt_string_starts_with("http://", value)
+      || rt_string_starts_with("https://", value)
 }
 
 // RT-TODO: compile-loop fix: labelled arguments
 pub fn media_resolve_path(cwd: RtAny, value: RtAny) -> RtAny {
-      if rt_filename_is_relative value then rt_filename_concat cwd value else value
-}
+      if rt_filename_is_relative(value) { rt_filename_concat(cwd, value) } else { value
+ } }
 
 // RT-TODO: compile-loop fix: match arms/application
-pub fn media_strip_extension(path: RtAny) -> RtAny {
-      let base = rt_filename_basename path ;
-      match rt_string_rindex_opt base '.' with
-      | Some dot when dot > 0 ->
-          rt_filename_concat (rt_filename_dirname path) (rt_string_sub base 0 dot)
-      | _ -> path
-}
+pub fn media_strip_extension(path: &str) -> RtAny {
+      let base = rt_filename_basename(path) ;
+      match rt_string_rindex_opt(base, b'.') {
+       Some(dot) if dot > 0 => (
+          rt_filename_concat((rt_filename_dirname(path)), (rt_string_sub(base, 0, dot)))
+      ),  _ => ( path
+) } }
 
 /* background-result notice into the session inbox (synthetic,
    steer), unless wait already claimed the job inline. With a
@@ -473,64 +432,55 @@ pub fn media_strip_extension(path: RtAny) -> RtAny {
    [resume:false] admits without waking an idle owner (restart
    recovery notices). */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn deliver_media_notice(ctx: RtAny, session_id: RtAny, kind: RtAny, id: RtAny, state: RtAny, notification_id: RtAny, arg6: RtAny /* pattern: resume = true */, path: RtAny, body: RtAny) -> RtAny {
-      match crate::background_jobs::find session_id id with
-      | Some job when job.claimed || job.quiet_cancelled -> true
-      | _ -> (
+pub fn deliver_media_notice(ctx: RtAny, session_id: &str, kind: RtAny, id: &str, state: RtAny, notification_id: RtAny, arg6: RtAny /* pattern: resume = true */, path: &str, body: RtAny) -> RtAny {
+      match crate::background_jobs::find(session_id, id) {
+       Some(job) if job.claimed || job.quiet_cancelled => ( true
+      ),  _ => ( (
           let notice_id =
-            match notification_id with
-            | Some notification_id -> notification_id
-            | None -> "msg_" + crate::message::identifier::ascending ()
-          ;
-          match crate::session_deep::find_inbox ctx.deep notice_id with
-          | Some item when item.crate::session_deep::session_id != session_id -> false
-          | Some _ -> true
-          | None ->
+            match notification_id {
+             Some(notification_id) => ( notification_id
+            ),  None => ( rt_cat("msg_", crate::message::identifier::ascending())
+          ) } ;
+          match crate::session_deep::find_inbox(ctx.deep, notice_id) {
+           Some(item) if item.session_id != session_id => ( false
+          ),  Some(_) => ( true
+          ),  None => (
               let already_promoted =
                 notification_id != None
                 &&
-                match crate::session_store::get ctx.store session_id with
-                | Some session ->
-                    crate::session::history session
-                    |> rt_list_exists (fun message -> crate::message::id message = notice_id)
-                | None -> false
-              ;
-              if already_promoted then true
-              else {
-                let text = crate::tool_media::background_notice ~kind ~id ~state body ;
+                match crate::session_store::get(ctx.store, session_id) {
+                ),  Some(session) => (
+                    rt_list_exists((|message| crate::message::id(message) = notice_id), crate::session::history(session))
+                ) ),  None => ( false
+              ) } ;
+              if already_promoted { true
+              } else { {
+                let text = crate::tool_media::background_notice(kind, id, state, body) ;
                 ignore
-                  ( crate_::session_deep::admit ctx.deep ~session_id id: notice_id
-                     kind: "synthetic"
-                     payload: 
-                       (crate::json::Object
-                          [
-                            ("text", crate::json::String text);
+                  ( crate::session_deep::admit(ctx.deep, session_id, notice_id, "synthetic", (crate::json::Object(vec![
+                            ("text", crate::json::String(text)),
                             ( "description",
-                              crate::json::String
-                                (if kind = "video" then "Video generation"
-                                 else "Image generation") );
+                              crate::json::String((if kind == "video" { "Video generation"
+                                 } else { "Image generation" } )) ),
                             ( "metadata",
-                              crate::json::Object
-                                ([
+                              crate::json::Object((vec![
                                    ( "source",
-                                     crate::json::String
-                                       (match kind with
-                                        | "video" -> "generate_video"
-                                        | "image" -> "generate_image"
-                                        | other -> other) );
-                                   ("jobID", crate::json::String id);
-                                   ("state", crate::json::String state);
+                                     crate::json::String((match kind {
+                                         "video" => ( "generate_video"
+                                        ),  "image" => ( "generate_image"
+                                        ),  other => ( other) } )) ),
+                                   ("jobID", crate::json::String(id)),
+                                   ("state", crate::json::String(state))
                                  ]
                                 @
-                                match path with
-                                | Some path -> [ ("path", crate::json::String path) ]
-                                | None -> []) );
-                          ])
-                     delivery: "steer" admitted_after: 0);
-                if resume then wake_for_notice ctx session_id;
+                                match path {
+                                 Some(path) => ( [ ("path", crate::json::String(path)) ]
+                                ),  None => ( vec![]) } )) )
+                          ])), "steer", 0));
+                if resume { wake_for_notice(ctx, session_id) } ;
                 true
-              })
-}
+              }) }  } )
+) } }
 
 /* VideoGenerateTool.track: wait for the video, copy each blob to
    videoPath(path, index), admit the notice under the notification
@@ -538,124 +488,104 @@ pub fn deliver_media_notice(ctx: RtAny, session_id: RtAny, kind: RtAny, id: RtAn
    tool and restart recovery (Job_recovery.track persists the
    running row before forking). */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, match arms/application
-pub fn track_video(ctx: RtAny, session_id: RtAny, notification_id: RtAny, video_id: RtAny, path: RtAny, model: RtAny, target: RtAny, agent: RtAny, resume: RtAny) -> RtAny {
-      let env = media_env ctx ;
-      let db = rt_option_map crate::store_wiring::db ctx.wired ;
+pub fn track_video(ctx: RtAny, session_id: &str, notification_id: RtAny, video_id: RtAny, path: &str, model: RtAny, target: RtAny, agent: RtAny, resume: RtAny) -> RtAny {
+      let env = media_env(ctx) ;
+      let db = rt_option_map(crate::store_wiring::db, ctx.wired) ;
       let recovery =
         { crate::job_recovery::session_id; path; video_id; target }
       ;
-      let record = crate::job_recovery::make_record ~notification_id ~recovery () ;
+      let record = crate::job_recovery::make_record(notification_id, recovery, ()) ;
       /* videos.wait over the KV polling layer: poll video_get until
          the job settles, keeping each result video for copy_blob. */
-      let videos_by_index = rt_hashtbl_create 4 ;
-      let wait () =
-        let deadline = rt_unix_gettimeofday () + 7200. ;
-        let poll () =
-          match crate::background_jobs::find session_id video_id with
-          | Some job when job.crate::background_jobs::status = crate::background_jobs::Cancelled
-            ->
-              Error "cancelled"
-          | _ -> (
-              match crate::generate_ops::video_get env video_id with
-              | Error error -> Error (media_gen_error_message error)
-              | Ok result -> (
+      let videos_by_index = rt_hashtbl_create(4) ;
+      let wait() =
+        let deadline = rt_unix_gettimeofday() + 7200. ;
+        let poll() =
+          match crate::background_jobs::find(session_id, video_id) {
+           Some(job) if job.status == [crate, background_jobs, Cancelled @ ..] => (
+              Err("cancelled")
+          ),  _ => ( (
+              match crate::generate_ops::video_get(env, video_id) {
+               Err(error) => ( Err(media_gen_error_message(error))
+              ),  Ok(result) => ( (
                   let status =
-                    rt_option_bind ( crate_::json::find "status" result) crate::json::as_string
+                    rt_option_bind(( crate::json::find("status", result)), crate::json::as_string)
                   ;
-                  match status with
-                  | Some "completed" ->
+                  match status {
+                   Some("completed") => (
                       let videos =
-                        match crate::json::find "videos" result with
-                        | Some (crate::json::Array items) -> items
-                        | _ -> (
-                            match crate::json::find "blobs" result with
-                            | Some (crate::json::Array items) ->
-                                rt_list_map
-                                  (fun blob ->
-                                    crate::json::Object
-                                      [
+                        match crate::json::find("videos", result) {
+                        ),  Some(crate::json::Array(items)) => ( items
+                        ) ),  _ => ( (
+                            match crate::json::find("blobs", result) {
+                             Some(crate::json::Array(items)) => (
+                                rt_list_map((|blob|
+                                    crate::json::Object(vec![
                                         ( "data",
-                                          crate::json::String
-                                            (match
-                                               rt_option_bind
-                                                 ( crate_::json::find "id" blob)
-                                                 crate::json::as_string
-                                             with
-                                             | Some blob_id -> (
+                                          crate::json::String((match
+                                               rt_option_bind(( crate::json::find("id", blob)), crate::json::as_string)
+                                             {
+                                              Some(blob_id) => ( (
                                                  match
-                                                   crate::generate_ops::video_blob_bytes
-                                                     env blob_id
-                                                 with
-                                                 | Some bytes ->
-                                                     crate::generate_ops::base64_encode
-                                                       bytes
-                                                 | None -> "")
-                                             | None -> "") );
-                                      ])
-                                  items
-                            | _ -> [])
-                      ;
-                      if videos = [] then
-                        Error
-                          (match model with
-                           | Some model -> model + " returned no video."
-                           | None -> "The video model returned no video.")
-                      else {
-                        rt_list_iteri
-                          (fun index video ->
-                            rt_hashtbl_replace videos_by_index index video)
-                          videos;
-                        Ok
-                          (rt_list_mapi
-                             (fun index _ -> string_of_int index)
-                             videos)
+                                                   crate::generate_ops::video_blob_bytes(env, blob_id)
+                                                 {
+                                                  Some(bytes) => (
+                                                     crate::generate_ops::base64_encode(bytes)
+                                                 ),  None => ( "") } )
+                                             ),  None => ( "") } )) )
+                                      ])), items)
+                            ),  _ => ( vec![]) } )
+                      ) } ;
+                      if videos == vec![] {
+                        Err((match model {
+                            Some(model) => ( rt_cat(model, " returned no video.")
+                           ),  None => ( "The video model returned no video.") } ))
+                      } else { {
+                        rt_list_iteri((|index, video|
+                            rt_hashtbl_replace(videos_by_index, index, video)), videos);
+                        Ok((rt_list_mapi((|index, _| rt_string_of_int(index)), videos)))
                       }
-                  | Some "error" ->
-                      Error
-                        (rt_option_value
-                           (rt_option_bind ( crate_::json::find "error" result) crate::json::as_string)
-                           default: "generation failed")
-                  | _ ->
-                      if rt_unix_gettimeofday () >= deadline then
-                        Error "Video generation timed out after 30 minutes."
-                      else {
-                        rt_thread_delay 5.;
-                        poll ()
-                      }))
-        ;
-        poll ()
+                  )  }  Some("error") => (
+                      Err((rt_option_value((rt_option_bind(( crate::json::find("error", result)), crate::json::as_string)), "generation failed")))
+                  ),  _ => (
+                      if rt_unix_gettimeofday() >= deadline {
+                        Err("Video generation timed out after 30 minutes.")
+                      } else { {
+                        rt_thread_delay(5).;
+                        poll()
+                      }) }  } )) } )
+        ) } ;
+        poll()
       ;
       let copy_blob ~index ~target blob: _ =
-        match rt_hashtbl_find_opt videos_by_index index with
-        | None -> Error "no video data"
-        | Some video -> (
-            let url = rt_option_bind ( crate_::json::find "url" video) crate::json::as_string ;
-            let data = rt_option_bind ( crate_::json::find "data" video) crate::json::as_string ;
-            let write bytes =
+        match rt_hashtbl_find_opt(videos_by_index, index) {
+         None => ( Err("no video data")
+        ),  Some(video) => ( (
+            let url = rt_option_bind(( crate::json::find("url", video)), crate::json::as_string) ;
+            let data = rt_option_bind(( crate::json::find("data", video)), crate::json::as_string) ;
+            let write = |bytes|
               try
-                media_write_file target bytes;
-                Ok ()
-              with error -> Error ( crate_::printexc::to_string error)
+                media_write_file(target, bytes);
+                Ok()
+              with error -> Err( crate::printexc::to_string(error))
             ;
-            match (data, url) with
-            | Some data, _ -> write ( crate_::provider_media::base64_decode data)
-            | None, Some url
-              when rt_string_length url >= 5 && rt_string_sub url 0 5 = "data:" -> (
-                match rt_string_index_opt url ',' with
-                | Some comma ->
+            match (data, url) {
+             Some(data), _ => ( write ( crate::provider_media::base64_decode(data))
+            )  None, Some(url)
+              if rt_string_length(url) >= 5 && rt_string_sub(url, 0, 5) == "data:" => ( (
+                match rt_string_index_opt(url, b',') {
+                 Some(comma) => (
                     write
-                      ( crate_::provider_media::base64_decode
-                         (rt_string_sub url (comma + 1)
-                            (rt_string_length url - comma - 1)))
-                | None -> Error "no video data")
-            | None, Some url -> (
+                      ( crate::provider_media::base64_decode((rt_string_sub(url, (comma + 1), (rt_string_length(url, - comma) - 1)))))
+                ),  None => ( Err("no video data")) } )
+            ),  None, Some(url) => ( (
                 /* Provider-origin URLs download with the API key;
                    cross-origin hops strip it (media-io.ts). */
-                match crate::generate_ops::video_download_url env video_id url with
-                | Ok (_info, bytes) -> write bytes
-                | Error error -> Error (media_gen_error_message error))
-            | None, None -> Error "no video data")
-      ;
+                match crate::generate_ops::video_download_url(env, video_id, url) {
+                 Ok((_info, bytes)) => ( write bytes
+                ),  Err(error) => ( Err(media_gen_error_message(error))) } )
+            ),  None, None => ( Err("no video data")) } )
+      ) } ;
       /* Per-file authorization re-walk when the recovery carries a
          target, decided from the target context alone
          (video-generate.ts track authorization + restart.ts
@@ -668,98 +598,79 @@ pub fn track_video(ctx: RtAny, session_id: RtAny, notification_id: RtAny, video_
          replacing sibling asks. Never the ambient leaf authorizer:
          by copy time some other call may own it, or none. */
       let authorize ~index target: file =
-        match target with
-        | None -> Ok ()
-        | Some target -> (
-            match crate::session_store::get ctx.store session_id with
-            | None -> Error "Session not found"
-            | Some session ->
+        match target {
+         None => ( Ok()
+        ),  Some(target) => ( (
+            match crate::session_store::get(ctx.store, session_id) {
+             None => ( Err("Session not found")
+            ),  Some(session) => (
                 let agent_id =
-                  match target.crate::job_recovery::agent with
-                  | Some agent_id -> agent_id
-                  | None -> (
-                      match agent with
-                      | Some agent_id -> agent_id
-                      | None ->
-                          rt_option_value session.crate::session::agent
-                            default: (default_agent_id ctx))
-                ;
+                  match target.agent {
+                  ),  Some(agent_id) => ( agent_id
+                  ) ),  None => ( (
+                      match agent {
+                       Some(agent_id) => ( agent_id
+                      ),  None => (
+                          rt_option_value(session.agent, (default_agent_id(ctx)))) } )
+                ) } ;
                 let context =
-                  crate::job_recovery::authorize_context ~session_id agent: agent_id
-                    target
+                  crate::job_recovery::authorize_context(session_id, agent_id, target)
                 ;
-                let policy = policy_of (agent_info ctx context.agent) session ;
-                let saved = permission_saved_load ctx session ;
-                let exists = rt_sys_file_exists file ;
-                let run (request : crate::job_recovery::authorize_request) =
+                let policy = policy_of((agent_info(ctx, context.agent)), session) ;
+                let saved = permission_saved_load(ctx, session) ;
+                let exists = rt_sys_file_exists(file) ;
+                let run((request : crate::job_recovery::authorize_request)) =
                   let permission_request =
-                    crate::permission::make_request session_id: context.session_id
-                      action: request.action resources: request.resources
-                      save: request.save
-                      source: 
-                        {
+                    crate::permission::make_request(context.session_id, request.action, request.resources, request.save, {
                           crate::permission::message_id = context.message_id;
                           id = context.call_id;
-                        }
-                      scope: (project_id_of (session_directory session))
-                      tool_name: "generate_video" ()
+                        }, (project_id_of((session_directory(session)))), "generate_video", ())
                   ;
                   match
-                    crate::permission::decide
-                      managed: 
-                        ( crate_::managed_policy::statements_of_entries
-                           ctx.config_entries)
-                      ~policy ~saved permission_request
-                  with
-                  | crate::permission::Allowed -> Ok ()
-                  | crate::permission::Denied blocked ->
-                      Error ( crate_::permission::blocked_message blocked)
-                  | crate::permission::Asking asking -> (
-                      match request.mode with
-                      | crate::job_recovery::Assert_not_denied -> Ok ()
-                      | crate::job_recovery::Assert -> (
-                          match crate::permission::wait_reply asking with
-                          | crate::permission::Once, _ -> Ok ()
-                          | crate::permission::Always, _ ->
-                              (match asking.crate::permission::save with
-                               | Some resources ->
-                                   rt_list_iter
-                                     (permission_saved_persist ctx session
-                                        asking.crate::permission::action)
-                                     resources
-                               | None -> ());
-                              Ok ()
-                          | crate::permission::Reject, Some feedback -> Error feedback
-                          | crate::permission::Reject, None ->
-                              Error crate::permission::permission_rejected_feedback))
-                ;
-                let run_all = function
-                  | [] -> Ok ()
-                  | request :: rest -> (
-                      match run request with
-                      | Ok () -> run_all rest
-                      | Error _ as error -> error)
-                ;
+                    crate::permission::decide(( crate::managed_policy::statements_of_entries(ctx.config_entries)), policy, saved, permission_request)
+                  {
+                  ),  [crate, permission, Allowed @ ..] => ( Ok()
+                  ) ),  crate::permission::Denied(blocked) => (
+                      Err( crate::permission::blocked_message(blocked))
+                  ) ),  crate::permission::Asking(asking) => ( (
+                      match request.mode {
+                       [crate, job_recovery, Assert_not_denied @ ..] => ( Ok()
+                      ),  [crate, job_recovery, Assert @ ..] => ( (
+                          match crate::permission::wait_reply(asking) {
+                           crate::permission::Once, _ => ( Ok()
+                          ),  crate::permission::Always, _ => (
+                              (match asking.save {
+                                Some(resources) => (
+                                   rt_list_iter((permission_saved_persist(ctx, session, asking.action)), resources)
+                               ),  None => ( ()) } );
+                              Ok()
+                          ),  crate::permission::Reject, Some(feedback) => ( Err(feedback)
+                          ),  crate::permission::Reject, None => (
+                              Err(crate::permission::permission_rejected_feedback)) } )) } )
+                ) } ;
+                let run_all = |__rt_match| match __rt_match { ),  vec![] => ( Ok()
+                  ) ),  [request, rest @ ..] => ( (
+                      match run(request) {
+                       Ok() => ( run_all rest
+                      ),  Err(_), as error => ( error) } )
+                ) } ;
                 run_all
-                  ( crate_::job_recovery::authorize_plan target ~index ~file ~exists))
-      ;
+                  ( crate::job_recovery::authorize_plan(target, index, file, exists))) } )
+      ) } ;
       let deliver (record : crate::job_recovery::record) ~state ~body ~resume =
         if
-          deliver_media_notice ctx ~session_id kind: "video" id: video_id ~state
-            notification_id: record.crate::job_recovery::notification_id ~resume ~path
-            body
-        then Poly::Delivered
-        else Poly::Conflict
-      ;
-      crate::job_recovery::track ~db ~record ~model ~resume
-        {
+          deliver_media_notice(ctx, session_id, "video", video_id, state, record.notification_id, resume, path, body)
+        { Poly::Delivered
+        } else { Poly::Conflict
+       } ;
+      crate::job_recovery::track(db, record, model, resume, {
           crate::job_recovery::wait;
           authorize;
           copy_blob;
           cancel =
-            (fun () -> ignore ( crate_::generate_ops::video_cancel env video_id));
+            (|| ignore ( crate::generate_ops::video_cancel(env, video_id)));
           deliver;
-        }
+        })
 }
 
 /* Restart sweep (restart.ts recoverVideoJob): run after the
@@ -769,55 +680,43 @@ pub fn track_video(ctx: RtAny, session_id: RtAny, notification_id: RtAny, video_
    to a cancelled notice. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
 pub fn sweep_video_recovery(ctx: RtAny) -> RtAny {
-      let db = rt_option_map crate::store_wiring::db ctx.wired ;
+      let db = rt_option_map(crate::store_wiring::db, ctx.wired) ;
       /* Shell recovery rows ride the same store (job.ts durable
          background rows); attach before any shell can background. */
-      crate::job_recovery::attach db;
-      crate::job_recovery::sweep ~db
-        {
+      crate::job_recovery::attach(db);
+      crate::job_recovery::sweep(db, {
           crate::job_recovery::session =
-            (fun session_id ->
-              rt_option_map
-                (fun session ->
-                  (session.crate::session::agent, session.crate::session::location.directory))
-                ( crate_::session_store::get ctx.store session_id));
+            (|session_id|
+              rt_option_map((|session|
+                  (session.agent, session.location.directory)), ( crate::session_store::get(ctx.store, session_id))));
           directory_exists =
-            (fun directory ->
+            (|directory|
               directory != ""
-              && (try rt_sys_is_directory directory with _ -> false));
+              && (match rt_try(|| (rt_sys_is_directory(directory))) { Ok(__rt_v) => (__rt_v), Err(_) => (false) } /* RT-TODO: try handler pattern */));
           track =
-            (fun record ~agent ->
-              ensure_catalog ctx;
+            (|record, agent|
+              ensure_catalog(ctx);
               /* The recovered agent (target.agent ?? session.agent ??
                  default) feeds the track authorization context. */
               ignore
-                (track_video ctx agent: (Some agent)
-                   session_id: record.crate::job_recovery::recovery.session_id
-                   notification_id: record.crate::job_recovery::notification_id
-                   video_id: record.crate::job_recovery::recovery.video_id
-                   path: record.crate::job_recovery::recovery.path model: None
-                   target: record.crate::job_recovery::recovery.target
+                (track_video(ctx, (Some(agent)), record.recovery.session_id, record.notification_id, record.recovery.video_id, record.recovery.path) model: None
+                   target: record.recovery.target
                    /* re-track completion wakes the owner, like the
                       original synthetic default; only terminal-row
                       replay is resume:false. */
                    resume: true));
           deliver =
-            (fun record ~state ~body ~resume ->
+            (|record, state, body, resume|
               match
-                crate::session_store::get ctx.store
-                  record.crate::job_recovery::recovery.session_id
-              with
-              | None -> Poly::Session_gone
-              | Some _ ->
+                crate::session_store::get(ctx.store, record.recovery.session_id)
+              {
+               None => ( Poly::Session_gone
+              ),  Some(_) => (
                   if
-                    deliver_media_notice ctx
-                      session_id: record.crate::job_recovery::recovery.session_id
-                      kind: "video" id: record.crate::job_recovery::id ~state
-                      notification_id: record.crate::job_recovery::notification_id
-                      ~resume path: record.crate::job_recovery::recovery.path body
-                  then Poly::Delivered
-                  else Poly::Conflict);
-        }
+                    deliver_media_notice(ctx, record.recovery.session_id, "video", record.id, state, record.notification_id, resume, record.recovery.path, body)
+                  { Poly::Delivered
+                  } else { Poly::Conflict) }  } );
+        })
 }
 
 /* Restart sweep for shell rows (restart.ts recoverShellJob):
@@ -827,78 +726,67 @@ pub fn sweep_video_recovery(ctx: RtAny) -> RtAny {
    both without waking the owner. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn sweep_shell_recovery(ctx: RtAny) -> RtAny {
-      let db = rt_option_map crate::store_wiring::db ctx.wired ;
-      crate::job_recovery::attach db;
-      crate::job_recovery::sweep_shell ~db
-        {
+      let db = rt_option_map(crate::store_wiring::db, ctx.wired) ;
+      crate::job_recovery::attach(db);
+      crate::job_recovery::sweep_shell(db, {
           crate::job_recovery::shell_session_exists =
-            (fun session_id -> crate::session_store::get ctx.store session_id != None);
+            (|session_id| crate::session_store::get(ctx.store, session_id) != None);
           reattach =
-            (fun record ->
-              let recovery = record.crate::job_recovery::shell_recovery ;
+            (|record|
+              let recovery = record.shell_recovery ;
               match
-                crate::background_jobs::find recovery.crate::job_recovery::shell_session_id
-                  recovery.crate::job_recovery::shell_id
-              with
-              | Some job when job.crate::background_jobs::backgrounded ->
+                crate::background_jobs::find(recovery.shell_session_id, recovery.shell_id)
+              {
+               Some(job) if job.backgrounded => (
                   /* Already watched in this process. */
                   true
-              | _ -> false);
+              ),  _ => ( false) } );
           deliver_shell =
-            (fun record ~state ~body ->
-              let recovery = record.crate::job_recovery::shell_recovery ;
-              let session_id = recovery.crate::job_recovery::shell_session_id ;
-              match crate::session_store::get ctx.store session_id with
-              | None -> Poly::Session_gone
-              | Some session ->
-                  let notice_id = record.crate::job_recovery::shell_notification_id ;
+            (|record, state, body|
+              let recovery = record.shell_recovery ;
+              let session_id = recovery.shell_session_id ;
+              match crate::session_store::get(ctx.store, session_id) {
+               None => ( Poly::Session_gone
+              ),  Some(session) => (
+                  let notice_id = record.shell_notification_id ;
                   let already =
-                    match crate::session_deep::find_inbox ctx.deep notice_id with
-                    | Some item ->
-                        if item.crate::session_deep::session_id = session_id then
+                    match crate::session_deep::find_inbox(ctx.deep, notice_id) {
+                    ),  Some(item) => (
+                        if item.session_id == session_id {
                           Poly::Delivered
-                        else Poly::Conflict
-                    | None ->
+                        } else { Poly::Conflict
+                    ) )  }  None => (
                         if
-                          crate::session::history session
-                          |> rt_list_exists (fun message ->
-                                 crate::message::id message = notice_id)
-                        then Poly::Delivered
-                        else Poly::Fresh
-                  ;
-                  (match already with
-                   | (Poly::Delivered | Poly::Conflict) as outcome -> outcome
-                   | Poly::Fresh ->
-                       let command = recovery.crate::job_recovery::command ;
+                          rt_list_exists((|message|
+                                 crate::message::id(message) = notice_id), crate::session::history(session))
+                        { Poly::Delivered
+                        } else { Poly::Fresh
+                  ) }  } ;
+                  (match already {
+                    (Poly::Delivered | Poly::Conflict), as outcome => ( outcome
+                   ),  [Poly, Fresh @ ..] => (
+                       let command = recovery.command ;
                        let text =
                          format!
                            "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
-                           recovery.crate::job_recovery::shell_id state command body
+                           recovery.shell_id state command body
                        ;
                        ignore
-                         ( crate_::session_deep::admit ctx.deep ~session_id
-                            id: notice_id kind: "synthetic"
-                            payload: 
-                              (crate::json::Object
-                                 [
-                                   ("text", crate::json::String text);
-                                   ("description", crate::json::String command);
+                         ( crate::session_deep::admit(ctx.deep, session_id, notice_id, "synthetic", (crate::json::Object(vec![
+                                   ("text", crate::json::String(text)),
+                                   ("description", crate::json::String(command)),
                                    ( "metadata",
-                                     crate::json::Object
-                                       [
-                                         ("source", crate::json::String "shell");
+                                     crate::json::Object(vec![
+                                         ("source", crate::json::String("shell")),
                                          ( "shellID",
-                                           crate::json::String
-                                             recovery.crate::job_recovery::shell_id );
+                                           crate::json::String(recovery.shell_id) ),
                                          ( "jobID",
-                                           crate::json::String
-                                             recovery.crate::job_recovery::shell_id );
-                                         ("state", crate::json::String state);
-                                       ] );
-                                 ])
-                            delivery: "steer" admitted_after: 0);
-                       Poly::Delivered));
-        }
+                                           crate::json::String(recovery.shell_id) ),
+                                         ("state", crate::json::String(state))
+                                       ]) )
+                                 ])), "steer", 0));
+                       Poly::Delivered) } )) } );
+        })
 }
 
 /* The step message currently settling tools, for codemode-inner
@@ -906,5 +794,5 @@ pub fn sweep_shell_recovery(ctx: RtAny) -> RtAny {
    inner registry context is built before the step). Set around
    settle_turn in stream_turn; direct calls pass their own. */
 pub fn active_tool_message_id( string_: RtAny, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+     rt_ref(None)
 }

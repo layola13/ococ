@@ -22,30 +22,29 @@ pub fn after_tab_close(state: super::State, closed_id: String) -> (super::State,
     }
 }
 
-// dispatch_command arms part 1 of 2; None = no arm matched,
+// dispatch_command arms part 1 of 2; (state, None) = no arm matched,
 // the wrapper in p18 falls through to dispatch_command_b.
-pub fn dispatch_command_a(state: &super::State, command: String) -> Option<(super::State, super::Action)> {
-    let state = state.clone();
+pub fn dispatch_command_a(state: super::State, command: String) -> (super::State, Option<super::Action>) {
     match command.as_str() {
-        "session.quick_switch.1" => Some(super::quick_switch(state, 1)),
-        "session.quick_switch.2" => Some(super::quick_switch(state, 2)),
-        "session.quick_switch.3" => Some(super::quick_switch(state, 3)),
-        "session.quick_switch.4" => Some(super::quick_switch(state, 4)),
-        "session.quick_switch.5" => Some(super::quick_switch(state, 5)),
-        "session.quick_switch.6" => Some(super::quick_switch(state, 6)),
-        "session.quick_switch.7" => Some(super::quick_switch(state, 7)),
-        "session.quick_switch.8" => Some(super::quick_switch(state, 8)),
-        "session.quick_switch.9" => Some(super::quick_switch(state, 9)),
-        "app.exit" => Some((state, super::Action::Exit)),
+        "session.quick_switch.1" => (match (super::quick_switch(state, 1)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.2" => (match (super::quick_switch(state, 2)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.3" => (match (super::quick_switch(state, 3)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.4" => (match (super::quick_switch(state, 4)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.5" => (match (super::quick_switch(state, 5)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.6" => (match (super::quick_switch(state, 6)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.7" => (match (super::quick_switch(state, 7)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.8" => (match (super::quick_switch(state, 8)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.quick_switch.9" => (match (super::quick_switch(state, 9)) { (__s, __a) => (__s, Some(__a)) }),
+        "app.exit" => (match ((state, super::Action::Exit)) { (__s, __a) => (__s, Some(__a)) }),
         "app.debug" =>
-            Some(
+            (match (
                 {
             super::toggle_debug_fps();
             (state, super::Action::Continue)
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.new" | "session.clear" =>
-            Some(
+            (match (
                 {
             let mut current = super::tui(state).session;
             let home_new = command == "session.new" && super::is_home(state);
@@ -85,12 +84,12 @@ pub fn dispatch_command_a(state: &super::State, command: String) -> Option<(supe
                 };
                 (super::switch_session(state, fresh), super::Action::Continue)
             }
-        },
-            ),
-        "session.timeline" => Some((super::open_dialog(None, None, state, super::DialogKind::Timeline), super::Action::Continue)),
-        "session.fork" => Some((super::open_dialog(None, None, state, super::DialogKind::Fork), super::Action::Continue)),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "session.timeline" => (match ((super::open_dialog(None, None, state, super::DialogKind::Timeline), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.fork" => (match ((super::open_dialog(None, None, state, super::DialogKind::Fork), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "session.undo" =>
-            Some(
+            (match (
                 {
             let mut session = super::tui(state).session;
             if crate::session_claim::foreign_active(crate::session::id(session)) {
@@ -198,10 +197,10 @@ match __rt_arg.clone().as_slice() {
                     }
                 }
             }
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.redo" =>
-            Some(
+            (match (
                 {
             let mut session = super::tui(state).session;
             match session.revert {
@@ -219,10 +218,10 @@ match __rt_arg.clone().as_slice() {
                     (super::State { input: input, ..state }, super::Action::Continue)
                 }
             }
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.compact" =>
-            Some(
+            (match (
                 if super::compaction_queued_visible(state) {
                 (state, super::Action::Continue)
             } else {
@@ -243,43 +242,43 @@ match session.messages_rev.clone().as_slice() {
                     },
                     super::Action::Command("session.compact".to_string()),
                 )
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "diff.open" =>
-            Some(
+            (match (
                 if super::diff_plugin_disabled(state) {
                 (state, super::Action::Continue)
             } else if super::diff_panel_open(state) && !super::is_home(state) {
                 (super::close_dialog(state), super::Action::Continue)
             } else {
                 (super::open_panel(state, super::PanelKind::Diff), super::Action::Continue)
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "plugins.list" =>
-            Some(
+            (match (
                 if state.plugin_disabled.contains(&"opencode.plugins".to_string()) {
                 (state, super::Action::Continue)
             } else {
                 (super::open_plugins_dialog(None, state), super::Action::Continue)
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "stats.open" =>
-            Some(
+            (match (
                 if state.plugin_disabled.contains(&"opencode.stats".to_string()) {
                 (state, super::Action::Continue)
             } else {
                 (super::open_panel(state, super::PanelKind::Stats), super::Action::Continue)
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.terminal" =>
-            Some(
+            (match (
                 (
                 super::State { panel: None, dialog: None, ..state },
                 super::Action::Command("session.terminal".to_string()),
             ),
-            ),
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "terminal.toggle" =>
-            Some(
+            (match (
                 if state.terminal_active {
                 (super::close_terminal_pane(state), super::Action::Continue)
             } else {
@@ -287,23 +286,23 @@ match session.messages_rev.clone().as_slice() {
                     super::State { panel: None, dialog: None, ..state },
                     super::Action::Command("terminal.toggle".to_string()),
                 )
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "terminal.close" =>
-            Some(
+            (match (
                 if state.terminal_active {
                 (super::close_terminal_pane(state), super::Action::Continue)
             } else {
                 (state, super::Action::Continue)
-            },
-            ),
-        "terminal.select" => Some((super::open_terminals_composer(state), super::Action::Continue)),
-        "terminal.suspend" => Some((state, super::Action::Command("terminal.suspend".to_string()))),
-        "session.media.view" => Some(super::open_session_media(state)),
-        "prompt.images.view" => Some(super::open_prompt_images(state)),
-        "media.pip.expand" => Some(super::pip_expand(state)),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "terminal.select" => (match ((super::open_terminals_composer(state), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "terminal.suspend" => (match ((state, super::Action::Command("terminal.suspend".to_string()))) { (__s, __a) => (__s, Some(__a)) }),
+        "session.media.view" => (match (super::open_session_media(state)) { (__s, __a) => (__s, Some(__a)) }),
+        "prompt.images.view" => (match (super::open_prompt_images(state)) { (__s, __a) => (__s, Some(__a)) }),
+        "media.pip.expand" => (match (super::pip_expand(state)) { (__s, __a) => (__s, Some(__a)) }),
         "media.pip.toggle" =>
-            Some(
+            (match (
                 if state.pip_item == None {
                 (state, super::Action::Continue)
             } else {
@@ -319,23 +318,23 @@ match session.messages_rev.clone().as_slice() {
                     },
                     super::Action::Continue,
                 )
-            },
-            ),
-        "media.pip.close" => Some((super::State { pip_item: None, ..state }, super::Action::Continue)),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "media.pip.close" => (match ((super::State { pip_item: None, ..state }, super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "session.queued_prompts" =>
-            Some(
+            (match (
                 if super::queued_for_current(state) == vec![] {
                 (state, super::Action::Continue)
             } else {
                 (super::open_dialog(None, None, state, super::DialogKind::Queued_prompts), super::Action::Continue)
-            },
-            ),
-        "model.cycle_recent" => Some(super::cycle_model(state, false, 1)),
-        "model.cycle_recent_reverse" => Some(super::cycle_model(state, false, -1)),
-        "model.cycle_favorite" => Some(super::cycle_model(state, true, 1)),
-        "model.cycle_favorite_reverse" => Some(super::cycle_model(state, true, -1)),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "model.cycle_recent" => (match (super::cycle_model(state, false, 1)) { (__s, __a) => (__s, Some(__a)) }),
+        "model.cycle_recent_reverse" => (match (super::cycle_model(state, false, -1)) { (__s, __a) => (__s, Some(__a)) }),
+        "model.cycle_favorite" => (match (super::cycle_model(state, true, 1)) { (__s, __a) => (__s, Some(__a)) }),
+        "model.cycle_favorite_reverse" => (match (super::cycle_model(state, true, -1)) { (__s, __a) => (__s, Some(__a)) }),
         "session.message.next" | "session.message.previous" | "session.message.user.next" | "session.message.user.previous" =>
-            Some(
+            (match (
                 {
             let user_only = command == "session.message.user.next" || command == "session.message.user.previous";
             let forward = command == "session.message.next" || command == "session.message.user.next";
@@ -397,10 +396,10 @@ match __rt_arg.clone().as_slice() {
                 Some((message_id, _, top)) => (super::close_dialog(super::align_message(state, message_id, top)), super::Action::Continue),
                 None => (state, super::Action::Continue),
             }
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.messages_last_user" =>
-            Some(
+            (match (
                 {
             let target =
                 crate::session::history(super::tui(state).session).into_iter().rev().collect::<Vec<_>>().into_iter().find(|__rt_x| { let m = __rt_x.clone(); crate::message::type_name(m) == "user" && crate::fuzzy::trim_js(crate::message::text_of(m)) != "" });
@@ -412,21 +411,21 @@ match __rt_arg.clone().as_slice() {
                     ),
                 None => (state, super::Action::Continue),
             }
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.find" =>
-            Some(
+            (match (
                 if super::session_find(state) && !super::is_home(state) && !super::awaiting_visible_permission(state)
                 && super::visible_form(state) == None
                 && super::location_unavailable(state) == None {
                 (super::open_find(super::close_dialog(state)), super::Action::Continue)
             } else {
                 (super::close_dialog(state), super::Action::Continue)
-            },
-            ),
-        "command.palette.show" => Some((super::open_dialog(None, None, state, super::DialogKind::Palette), super::Action::Continue)),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "command.palette.show" => (match ((super::open_dialog(None, None, state, super::DialogKind::Palette), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "model.list" =>
-            Some(
+            (match (
                 (
                 super::open_dialog(None, None,
                     super::State { model_integration: None, model_discover_until: None, ..state },
@@ -434,26 +433,26 @@ match __rt_arg.clone().as_slice() {
                 ),
                 super::Action::Continue,
             ),
-            ),
-        "agent.list" => Some((super::open_dialog(None, None, state, super::DialogKind::Agents), super::Action::Continue)),
-        "session.list" => Some((super::open_dialog(None, None, state, super::DialogKind::Sessions), super::Action::Continue)),
-        "theme.switch" => Some((super::open_dialog(None, None, state, super::DialogKind::Themes), super::Action::Continue)),
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "agent.list" => (match ((super::open_dialog(None, None, state, super::DialogKind::Agents), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.list" => (match ((super::open_dialog(None, None, state, super::DialogKind::Sessions), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "theme.switch" => (match ((super::open_dialog(None, None, state, super::DialogKind::Themes), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "provider.connect" =>
-            Some(
+            (match (
                 (super::open_dialog(None, None, state, super::DialogKind::Connect), super::Action::Connect_selected("".to_string())),
-            ),
-        "docs.open" => Some((state, super::Action::Open_url("https://opencode.ai/docs".to_string()))),
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "docs.open" => (match ((state, super::Action::Open_url("https://opencode.ai/docs".to_string()))) { (__s, __a) => (__s, Some(__a)) }),
         "app.console" =>
-            Some(
+            (match (
                 {
             super::toggle_console();
             (super::close_dialog(state), super::Action::Continue)
-        },
-            ),
-        "service.restart" => Some((state, super::Action::Command("service.restart".to_string()))),
-        "location.reload" => Some((state, super::Action::Command("location.reload".to_string()))),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "service.restart" => (match ((state, super::Action::Command("service.restart".to_string()))) { (__s, __a) => (__s, Some(__a)) }),
+        "location.reload" => (match ((state, super::Action::Command("location.reload".to_string()))) { (__s, __a) => (__s, Some(__a)) }),
         "session.aside" =>
-            Some(
+            (match (
                 if state.plugin_disabled.contains(&"opencode.btw".to_string()) {
                 (state, super::Action::Continue)
             } else if super::is_home(state) {
@@ -468,10 +467,10 @@ match __rt_arg.clone().as_slice() {
                 )
             } else {
                 (super::open_btw_prompt(state), super::Action::Continue)
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "prompt.queue" =>
-            Some(
+            (match (
                 {
             let (state, blocked) = match state.input.autocomplete {
                 None => (state, false),
@@ -529,12 +528,12 @@ match __rt_arg.clone().as_slice() {
                             move_progress_since: Some(super::rt_now_secs()),
                             ..super::sync_input(super::State { input: input, ..state })
                         },
-                        super::Action::Workspace_staged_submit {
+                        super::Action::Workspace_staged_submit(super::StagedSubmit {
                             staged_selection: selection,
                             staged_entry: entry,
                             staged_history_before: history_before,
                             staged_delivery: super::Delivery::Queue,
-                        },
+                        }),
                     )
                 } else {
                     let expanded = match crate::tui_input::slash_head_js(raw) {
@@ -599,10 +598,10 @@ match __rt_arg.clone().as_slice() {
                     }
                 }
             }
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.tab.close" | "session.tab.reopen" | "session.tab.next" | "session.tab.previous" | "session.tab.next_unread" | "session.tab.previous_unread" | "session.tab.history.back" | "session.tab.history.forward" | "session.tab.select.1" | "session.tab.select.2" | "session.tab.select.3" | "session.tab.select.4" | "session.tab.select.5" | "session.tab.select.6" | "session.tab.select.7" | "session.tab.select.8" | "session.tab.select.9" | "session.tab.select.10" =>
-            Some(
+            (match (
                 if !state.session_tabs_enabled {
                 (state, super::Action::Continue)
             } else {
@@ -636,11 +635,11 @@ match __rt_arg.clone().as_slice() {
                     crate::tui_sidebar::TabAction::Closed(session_id) => super::after_tab_close(state, session_id),
                     crate::tui_sidebar::TabAction::No_tab_action => (state, super::Action::Continue),
                 }
-            },
-            ),
-        "variant.cycle" => Some(super::cycle_variant(state)),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "variant.cycle" => (match (super::cycle_variant(state)) { (__s, __a) => (__s, Some(__a)) }),
         "variant.list" =>
-            Some(
+            (match (
                 if state.variants == vec![] {
                 (
                     super::show_toast(None, state,
@@ -654,39 +653,39 @@ match __rt_arg.clone().as_slice() {
                 )
             } else {
                 (super::open_dialog(None, None, state, super::DialogKind::Variants), super::Action::Continue)
-            },
-            ),
-        "mcp.list" => Some((super::open_dialog(None, None, state, super::DialogKind::Mcps), super::Action::Continue)),
-        "prompt.skills" => Some((super::open_dialog(None, None, state, super::DialogKind::Skills), super::Action::Continue)),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "mcp.list" => (match ((super::open_dialog(None, None, state, super::DialogKind::Mcps), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "prompt.skills" => (match ((super::open_dialog(None, None, state, super::DialogKind::Skills), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "prompt.stash" =>
-            Some(
+            (match (
                 if state.input.text == "" {
                 (state, super::Action::Continue)
             } else {
                 (super::close_dialog(state), super::Action::Stash_push(super::composer_history_entry(state)))
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "prompt.stash.pop" =>
-            Some(
+            (match (
                 if state.screens.stash_entries == vec![] {
                 (state, super::Action::Continue)
             } else {
                 (super::close_dialog(state), super::Action::Stash_pop)
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "prompt.stash.list" =>
-            Some(
+            (match (
                 if state.screens.stash_entries == vec![] {
                 (state, super::Action::Continue)
             } else {
                 (super::open_dialog(None, None, state, super::DialogKind::Stash), super::Action::Continue)
-            },
-            ),
-        "opencode.settings" => Some((super::open_dialog(None, None, state, super::DialogKind::Settings), super::Action::Continue)),
-        "open.menu" => Some((super::open_dialog(None, None, state, super::DialogKind::Open), super::Action::Continue)),
-        "session.move" => Some((super::open_dialog(None, None, state, super::DialogKind::Workspaces), super::Action::Continue)),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "opencode.settings" => (match ((super::open_dialog(None, None, state, super::DialogKind::Settings), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "open.menu" => (match ((super::open_dialog(None, None, state, super::DialogKind::Open), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "session.move" => (match ((super::open_dialog(None, None, state, super::DialogKind::Workspaces), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "automations.list" =>
-            Some(
+            (match (
                 {
             let directory = super::tui(state).directory;
             let view = super::AutomationsView {
@@ -699,10 +698,10 @@ match __rt_arg.clone().as_slice() {
                 super::open_dialog(None, None, super::State { automations: Some(view), ..state }, super::DialogKind::Automations),
                 super::Action::Automations_fetch(directory),
             )
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "workspace.directory" =>
-            Some(
+            (match (
                 if state.text_selection != None {
                 (state, super::Action::Continue)
             } else {
@@ -714,41 +713,41 @@ match __rt_arg.clone().as_slice() {
                     ),
                     super::Action::Continue,
                 )
-            },
-            ),
+            }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "opencode.highlights" =>
-            Some(
+            (match (
                 (
                 super::open_panel(super::State { screen_scroll: 0, ..state }, super::PanelKind::Highlights),
                 super::Action::Continue,
             ),
-            ),
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "opencode.update" =>
-            Some(
+            (match (
                 {
             let active = crate::tui_screens::update_active_initial(state.screens.update_state);
             (
                 super::open_panel(super::State { update_active: active, ..state }, super::PanelKind::Update),
                 super::Action::Continue,
             )
-        },
-            ),
-        "server.pair" => Some((super::open_panel(state, super::PanelKind::Pair), super::Action::Continue)),
-        "help.show" => Some((super::open_panel(state, super::PanelKind::Help), super::Action::Continue)),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "server.pair" => (match ((super::open_panel(state, super::PanelKind::Pair), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "help.show" => (match ((super::open_panel(state, super::PanelKind::Help), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "icon.mean" =>
-            Some(
+            (match (
                 (
                 super::open_panel(super::State { screen_scroll: 0, ..state }, super::PanelKind::Icon_mean),
                 super::Action::Continue,
             ),
-            ),
-        "session.kill-current" => Some((state, super::Action::Command("kill-currentsession:".to_string()))),
-        "file.preview" => Some(super::open_file_list(state)),
-        "opencode.status" => Some((super::open_panel(state, super::PanelKind::Status), super::Action::Continue)),
-        "opencode.debug" => Some((super::open_panel(state, super::PanelKind::Debug), super::Action::Continue)),
-        "usage.show" => Some((super::open_usage(state), super::Action::Continue)),
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "session.kill-current" => (match ((state, super::Action::Command("kill-currentsession:".to_string()))) { (__s, __a) => (__s, Some(__a)) }),
+        "file.preview" => (match (super::open_file_list(state)) { (__s, __a) => (__s, Some(__a)) }),
+        "opencode.status" => (match ((super::open_panel(state, super::PanelKind::Status), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "opencode.debug" => (match ((super::open_panel(state, super::PanelKind::Debug), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
+        "usage.show" => (match ((super::open_usage(state), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "messages.copy" =>
-            Some(
+            (match (
                 {
             let mut session = super::tui(state).session;
             let history = crate::session::history(session);
@@ -820,10 +819,10 @@ match __rt_arg.clone().as_slice() {
                         super::Action::Copy_with_toast((text, "Message copied to clipboard!".to_string(), "Failed to copy to clipboard".to_string())),
                     ),
             }
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "messages.reply" =>
-            Some(
+            (match (
                 {
             let history = crate::session::history(super::tui(state).session);
             let last = history.clone().into_iter().fold(None, |acc, message| match message {
@@ -843,11 +842,11 @@ match __rt_arg.clone().as_slice() {
                     ),
                 Some(message) => (super::reply_to_message(state, message), super::Action::Continue),
             }
-        },
-            ),
-        "messages.reply.clear" => Some((super::State { reply_target: None, ..state }, super::Action::Continue)),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "messages.reply.clear" => (match ((super::State { reply_target: None, ..state }, super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "session.copy.id" =>
-            Some(
+            (match (
                 (
                 state,
                 super::Action::Copy_with_toast((
@@ -856,9 +855,9 @@ match __rt_arg.clone().as_slice() {
                     "Failed to copy session ID".to_string(),
                 )),
             ),
-            ),
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.copy" =>
-            Some(
+            (match (
                 {
             let mut session = super::tui(state).session;
             let text =
@@ -871,20 +870,20 @@ match __rt_arg.clone().as_slice() {
                     "Failed to copy session transcript".to_string(),
                 )),
             )
-        },
-            ),
-        "session.export" => Some((super::open_export(false, state), super::Action::Continue)),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        "session.export" => (match ((super::open_export(false, state), super::Action::Continue)) { (__s, __a) => (__s, Some(__a)) }),
         "session.rename" if super::is_home(state) =>
-            Some(
+            (match (
                 (
                 super::show_toast(None, state,
                     crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_warning, "Open a session first".to_string()),
                 ),
                 super::Action::Continue,
             ),
-            ),
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "session.rename" =>
-            Some(
+            (match (
                 {
             let state = super::State {
                 rename_target: None,
@@ -893,10 +892,10 @@ match __rt_arg.clone().as_slice() {
                 ..state
             };
             (super::open_panel(state, super::PanelKind::Rename), super::Action::Continue)
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "theme.mode" | "theme.switch_mode" =>
-            Some(
+            (match (
                 {
             let next = match state.theme_mode {
                 crate::tui_theme::Mode::Dark => crate::tui_theme::Mode::Light,
@@ -917,12 +916,12 @@ match __rt_arg.clone().as_slice() {
             } else {
                 (super::close_dialog(state), super::Action::Continue)
             }
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "theme.mode.lock" =>
-            Some(
+            (match (
                 {
-            let locked = match super::stored_setting(state, vec!["theme".to_string(), "mode".to_string()]) {
+            let locked = match super::stored_setting(&state, vec!["theme".to_string(), "mode".to_string()]) {
                 Some(crate::tui_dialogs::SettingValue::SString("dark" | "light")) => true,
                 _ => false,
             };
@@ -936,32 +935,32 @@ match __rt_arg.clone().as_slice() {
             };
             let state = if locked { super::apply_system_theme_mode(state) } else { state };
             super::toggle_setting(state, "theme.mode".to_string(), crate::tui_dialogs::SettingValue::SString(next))
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "app.toggle.animations" =>
-            Some(
+            (match (
                 {
-            let mut current = match super::stored_setting(state, vec!["animations".to_string()]) {
+            let mut current = match super::stored_setting(&state, vec!["animations".to_string()]) {
                 Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
             };
             super::toggle_setting(state, "animations".to_string(), crate::tui_dialogs::SettingValue::SBool(!current))
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "app.toggle.file_context" =>
-            Some(
+            (match (
                 {
-            let mut current = match super::stored_setting(state, vec!["prompt".to_string(), "editor".to_string()]) {
+            let mut current = match super::stored_setting(&state, vec!["prompt".to_string(), "editor".to_string()]) {
                 Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
             };
             super::toggle_setting(state, "prompt.editor".to_string(), crate::tui_dialogs::SettingValue::SBool(!current))
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "app.toggle.paste_summary" =>
-            Some(
+            (match (
                 {
-            let enabled = match super::stored_setting(state, vec!["prompt".to_string(), "paste".to_string()]) {
+            let enabled = match super::stored_setting(&state, vec!["prompt".to_string(), "paste".to_string()]) {
                 Some(crate::tui_dialogs::SettingValue::SString("full")) => false,
                 _ => true,
             };
@@ -970,18 +969,18 @@ match __rt_arg.clone().as_slice() {
                 "prompt.paste".to_string(),
                 crate::tui_dialogs::SettingValue::SString(if enabled { "full".to_string() } else { "compact".to_string() }),
             )
-        },
-            ),
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
         "terminal.title.toggle" =>
-            Some(
+            (match (
                 {
-            let mut current = match super::stored_setting(state, vec!["terminal".to_string(), "title".to_string()]) {
+            let mut current = match super::stored_setting(&state, vec!["terminal".to_string(), "title".to_string()]) {
                 Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
             };
             super::toggle_setting(state, "terminal.title".to_string(), crate::tui_dialogs::SettingValue::SBool(!current))
-        },
-            ),
-        _ => None,
+        }
+            ) { (__s, __a) => (__s, Some(__a)) }),
+        _ => (state, None),
     }
 }

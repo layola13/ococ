@@ -13,13 +13,8 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p41_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
-match () {
-{
-{
-{
-{
-{
+pub fn p41_fragment(now: f64, hover: bool, state: super::State, event: crate::tui_app::notty::Event, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_dialog::Key, shown: i64, scroll_by: Box<dyn Fn(i64) -> super::State>, reopen: Box<dyn Fn(super::State) -> super::State>, max_help_scroll: i64, panel_kind: super::PanelKind, clear_selection: Box<dyn Fn(super::State) -> super::State>, clamp_scroll: Box<dyn Fn(i64) -> i64>, current_file: Option<i64>, select_single: Box<dyn Fn(i64) -> super::State>, scroll_to_file: Box<dyn Fn(i64) -> super::State>, view: i64, max_scroll: i64, files: Vec<crate::tui_feature::DiffFile>, tree: crate::tui_feature::FileTree) -> (super::State, super::Action) {
+return match panel_kind { Diff => { match key { _ if false => { match key { // stitch: diff key arms continued from p40
                  _ if bound(state, "diff.page.up".to_string(), event) => {
                  (scroll_by(-(shown)), Continue)
                  }
@@ -55,8 +50,8 @@ match () {
                  _ if leader_pending(state) => {
                  let app = state.live.app;
                  let state = State {
-                 live: Live {
-                 app: App { leader: crate::tui_dialog::Idle, ..app.clone() },
+                 live: crate::tui_live::State {
+                 app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
                  ..state.live.clone()
                  },
                  ..state
@@ -81,7 +76,7 @@ match () {
                  _ if bound(state, "diff.close".to_string(), event) && !(state.diff_g_pending) => {
                  (close_dialog(state), Continue)
                  }
-                 crate::tui_dialog::Ctrl_c => (close_dialog(state), Continue),
+                 crate::tui_dialog::Key::Ctrl_c => (close_dialog(state), Continue),
                  _ if bound(state, "diff.help".to_string(), event) => {
                  (
                  reopen(
@@ -97,7 +92,7 @@ match () {
                  _ if 
                  bound(state, "diff.next_file".to_string(), event)
                  || bound(state, "diff.previous_file".to_string(), event)
-                 && (match event { super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(_), _)) => true, _ => false })
+                 && (match event { crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(_), _)) => true, _ => false })
                   => {
                  let offset = if bound(state, "diff.next_file".to_string(), event) {
                  1
@@ -124,10 +119,10 @@ match () {
                  _ if bound(state, "diff.down".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: clamp_scroll((state.diff_scroll + 1)),
                  diff_g_pending: false,
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -136,10 +131,10 @@ match () {
                  _ if bound(state, "diff.up".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: clamp_scroll((state.diff_scroll - 1)),
                  diff_g_pending: false,
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -148,9 +143,9 @@ match () {
                  _ if bound(state, "diff.page.down".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: clamp_scroll((state.diff_scroll + view)),
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -159,9 +154,9 @@ match () {
                  _ if bound(state, "diff.page.up".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: clamp_scroll((state.diff_scroll - view)),
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -170,11 +165,11 @@ match () {
                  _ if bound(state, "diff.half_page.down".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: clamp_scroll(
                  (state.diff_scroll + std::cmp::max(1, (view / 2))),
                  ),
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -183,11 +178,11 @@ match () {
                  _ if bound(state, "diff.half_page.up".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: clamp_scroll(
                  (state.diff_scroll - std::cmp::max(1, (view / 2))),
                  ),
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -196,9 +191,9 @@ match () {
                  _ if bound(state, "diff.first".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: 0,
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -207,24 +202,24 @@ match () {
                  _ if bound(state, "diff.last".to_string(), event) => {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: max_scroll,
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
                  )
                  }
-                 crate::tui_dialog::Char("g") if 
+                 crate::tui_dialog::Key::Char("g") if 
                  (crate::tui_keybind::keys_for(state.screens.keybinds, "diff.first".to_string())).contains(&("gg".to_string()))
                   => {
                  if state.diff_g_pending {
                  (
                  reopen(
-                 ClearSelection {
+                 State {
                  diff_scroll: 0,
                  diff_g_pending: false,
-                 ..clear_selection(state).clone()
+                 ..clear_selection(state)
                  },
                  ),
                  Continue,
@@ -264,7 +259,7 @@ match () {
                  diff_exhausted: None,
                  diff_scroll: scroll,
                  diff_hunk: Some((file_index, hunk_index, scroll)),
-                 diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, file_index)].concat())).clone(); __v.sort_by(|__a, __b| match (compare)(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v.dedup(); __v },
+                 diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, file_index)].concat())).clone(); __v.sort(); __v.dedup(); __v },
                  ..state
                  },
                  ),
@@ -348,13 +343,13 @@ match () {
                  (
                  reopen(
                  reveal_diff_tree(
-                 AllState {
+                 State {
                  diff_selected: file_index,
                  diff_exhausted: None,
                  diff_scroll: scroll,
                  diff_expanded: match file_index {
                  Some(index) => {
-                 { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort_by(|__a, __b| match (compare)(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v.dedup(); __v }
+                 { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort(); __v.dedup(); __v }
                  }
                  None => state.diff_expanded,
                  },
@@ -369,7 +364,7 @@ match () {
                  reopen(
                  match current_file {
                  Some(index) => {
-                 SelectSingle {
+                 State {
                  diff_single: true,
                  ..select_single(index).clone()
                  }
@@ -424,7 +419,7 @@ match () {
                  (state, Continue)
                  } else if 
                  width(state) - rail_width_at(/*width=*/ width(state), state)
-                 < crate::tui_sidebar::panel_split_min_width
+                 < crate::tui_sidebar::panel_split_min_width()
                   {
                  (state, Continue)
                  } else {
@@ -439,9 +434,9 @@ match () {
                  ..state
                  },
                  ),
-                 Setting_changed(
+                 crate::mini_live::Action::Setting_changed(
                  "diffs.fullscreen".to_string(),
-                 crate::tui_dialogs::SBool(!(docked)),
+                 crate::tui_dialogs::SettingValue::SBool(!(docked)),
                  ),
                  )
                  }
@@ -467,7 +462,7 @@ match () {
                  match state.plugin_detail {
                  Some(_) => {
                  match key {
-                 crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                 crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
 /* DialogErrorDetails onBack: back to the
             large Plugins dialog */
                  (
@@ -483,7 +478,7 @@ match () {
                  }
                  None => {
                  match key {
-                 crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                 crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                  (close_dialog(state), Continue)
                  }
                  _ if bound(state, "dialog.select.next".to_string(), event) => {
@@ -633,10 +628,10 @@ match () {
                  }
                  }
              }
-             Stats => {
+             crate::tui_data::Timed::Stats => {
                  match key {
-                 crate::tui_dialog::Escape => (close_dialog(state), Continue),
-                 crate::tui_dialog::Ctrl_c => (state, Exit),
+                 crate::tui_dialog::Key::Escape => (close_dialog(state), Continue),
+                 crate::tui_dialog::Key::Ctrl_c => (state, Exit),
                  _ => {
                  let total = (stats_panel_lines(/*width=*/ width(state), /*height=*/ 100000, state)).len() as i64;
                  match
@@ -653,7 +648,7 @@ match () {
                  (
                  open_panel(
                  State { screen_scroll: offset, ..state },
-                 Stats,
+                 crate::tui_data::Timed::Stats,
                  ),
                  Continue,
                  )
@@ -665,10 +660,10 @@ match () {
              }
              Error_details => {
                  match key {
-                 crate::tui_dialog::Escape if state.mcp_detail.is_some() => {
+                 crate::tui_dialog::Key::Escape if state.mcp_detail.is_some() => {
                  (mcp_detail_back(state), Continue)
                  }
-                 crate::tui_dialog::Escape if state.plugin_detail.is_some() => {
+                 crate::tui_dialog::Key::Escape if state.plugin_detail.is_some() => {
                  (
                  open_plugins_dialog(
                  /*selected=*/ state.plugin_selected,
@@ -677,9 +672,9 @@ match () {
                  Continue,
                  )
                  }
-                 crate::tui_dialog::Escape => (close_dialog(state), Error_back),
-                 crate::tui_dialog::Ctrl_c => (close_dialog(state), Continue),
-                 crate::tui_dialog::Char("c") => {
+                 crate::tui_dialog::Key::Escape => (close_dialog(state), Error_back),
+                 crate::tui_dialog::Key::Ctrl_c => (close_dialog(state), Continue),
+                 crate::tui_dialog::Key::Char("c") => {
                  match state.screens.error_details {
                  None => (state, Continue),
                  Some(details) => {
@@ -695,7 +690,7 @@ match () {
                  }
                  }
                  }
-                 crate::tui_dialog::Char("i") => {
+                 crate::tui_dialog::Key::Char("i") => {
                  match state.screens.error_details {
                  None => (state, Continue),
                  Some(details) => {
@@ -721,7 +716,7 @@ match () {
                  /*vim_keys=*/ false,
                  state.screen_scroll,
                  total,
-                 crate::tui_screens::error_max_height,
+                 crate::tui_screens::error_max_height(),
                  key,
                  )
                  {
@@ -739,26 +734,24 @@ match () {
                  }
                  }
              }
-         }
-     }
-     _ => {
+             _ => { // stitch: default panel arm
          match state.dialog {
-             Some((Settings, dialog)) if crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Left => {
+             Some((Settings, dialog)) if crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Left => {
                  change_setting(state, dialog, -(1))
              }
-             Some((Settings, dialog)) if crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Right => {
+             Some((Settings, dialog)) if crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Right => {
                  change_setting(state, dialog, 1)
              }
              Some((Open, dialog)) if 
                  state.open_view_project.is_none()
-                 && crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Right
+                 && crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Right
               => {
 /* dialog-open.tsx right: show project worktrees
 (git projects only), snapshot for back */
                  match crate::tui_dialog::selected_option(dialog) {
                  Some(item) => {
                  match crate::tui_screens::open_decode_target(item.value) {
-                 Some(crate::tui_screens::Open_project { directory, project_id: Some(project_id), .. }) => {
+                 Some(crate::tui_screens::OpenTarget::Open_project { directory, project_id: Some(project_id), .. }) => {
                  let state = State {
                  open_view_project: Some(project_id),
                  open_snapshot: Some((dialog.filter, Some(item.value))),
@@ -769,7 +762,7 @@ match () {
                  let state = match state.dialog {
                  Some((Open, rebuilt)) => {
                  let target = crate::tui_screens::open_encode_target(
-                 crate::tui_screens::Open_project(
+                 crate::tui_screens::OpenTarget::Open_project(
                  Record { directory, project_id: None },
                  ),
                  );
@@ -813,9 +806,9 @@ match () {
              }
              Some((Open, _dialog)) if 
                  state.open_view_project.is_some()
-                 && crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Left
+                 && crate::tui_notty::dialog_key_of_event(event) == crate::tui_dialog::Key::Left
                  || crate::tui_notty::dialog_key_of_event(event)
-                 == crate::tui_dialog::Escape
+                 == crate::tui_dialog::Key::Escape
               => {
 /* left / onCancel: back to projects, restore snapshot;
 the restored filter rebuilds the options so a typed
@@ -888,7 +881,7 @@ the worktrees view for cancelCreation */
                  ),
                  ..state
                  },
-                 Open_new_worktree,
+                 super::PanelKind::Open_new_worktree,
                  ),
                  Continue,
                  )
@@ -908,11 +901,11 @@ types into the search filter instead */
                  name,
                  )
                  {
-                 crate::tui_effects::Mcp_sign_in(integration) => {
+                 crate::tui_effects::McpToggle::Mcp_sign_in(integration) => {
                  (state, Mcp_sign_in(integration, name))
                  }
-                 Mcp_busy | Mcp_unknown => (state, Continue),
-                 Mcp_connect(_) | Mcp_disconnect(_) => {
+                 crate::tui_effects::McpToggle::Mcp_busy | crate::tui_effects::McpToggle::Mcp_unknown => (state, Continue),
+                 crate::tui_effects::McpToggle::Mcp_connect(_) | crate::tui_effects::McpToggle::Mcp_disconnect(_) => {
                  let state = State {
                  mcp_loading: { let mut __v = vec![
                  name];
@@ -944,14 +937,14 @@ clears when the last queued prompt goes */
                  let undo = bound(state, "queued_prompt.undo".to_string(), event);
                  if 
                  undo
-                 && state.input.mode == crate::tui_input::Shell
+                 && state.input.mode == crate::tui_input::Mode::Shell
                  && state.input.text != "".to_string()
                   {
                  (
                  show_toast(
                  state,
                  crate::tui_screens::toast_make(
-                 /*variant=*/ crate::tui_screens::Toast_error,
+                 /*variant=*/ crate::tui_screens::ToastVariant::Toast_error,
                  "Leave shell mode before undoing a queued prompt".to_string(),
                  ),
                  ),
@@ -961,7 +954,7 @@ clears when the last queued prompt goes */
                  (*pending_update_hook.borrow())(
                  entry.pending_session_id,
                  entry.pending_id,
-                 Cancel,
+                 crate::mini_service::PermissionOption::Cancel,
                  );
                  let queued = (((state.queued).iter().enumerate().map(|(__i, __x)| ((|i, e| (i, e)))(__i as i64, __x.clone())).collect::<Vec<_>>()).iter().filter(|__x| ((|(i, _)| i != index))((*__x).clone())).cloned().collect::<Vec<_>>()).iter().map(|__x| (snd)(__x.clone())).collect::<Vec<_>>();
                  let state = State { queued, ..state };
@@ -973,6 +966,7 @@ clears when the last queued prompt goes */
                   restored file chips shift by the
                   separator, existing chips stay */
                  let draft = state.input.text;
+                 let _ = draft; state } else { state }; (state, Continue)
 }
 }
 }

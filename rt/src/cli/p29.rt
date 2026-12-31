@@ -11,7 +11,7 @@ pub fn root_tui_cont1() -> RtAny {
          first frame, and held the build lock for the whole
          dialog session. Separate mutex: dispatch locks only
          this, slot poll try-locks it. */
-      let plugin_pipe_mutex = rt_mutex_create () ;
+      let plugin_pipe_mutex = rt_mutex_create() ;
       /* Picker seed cache: the last landed available-model rows,
          persisted small in the cache dir. Opening /model right at
          startup (before the lazy catalog + discovery + plugin
@@ -21,435 +21,321 @@ pub fn root_tui_cont1() -> RtAny {
          rows at all and the fill waited out catalog decode +
          discovery + plugin respawn (seconds on a real HOME). */
       let picker_cache_path =
-        rt_filename_concat paths.cache "model-picker-cache.json"
+        rt_filename_concat(paths.cache, "model-picker-cache.json")
       ;
       let picker_entry_json (e : crate::tui_dialog::model_entry) =
-        crate::json::Object
-          [
-            ("provider_id", crate::json::String e.provider_id);
-            ("provider_name", crate::json::String e.provider_name);
-            ("model_id", crate::json::String e.model_id);
-            ("name", crate::json::String e.name);
-            ("favorite", crate::json::Bool e.favorite);
+        crate::json::Object(vec![
+            ("provider_id", crate::json::String(e.provider_id)),
+            ("provider_name", crate::json::String(e.provider_name)),
+            ("model_id", crate::json::String(e.model_id)),
+            ("name", crate::json::String(e.name)),
+            ("favorite", crate::json::Bool(e.favorite)),
             ( "favorite_rank",
-              match e.favorite_rank with
-              | Some rank -> crate::json::Number (string_of_int rank)
-              | None -> crate::json::Null );
+              match e.favorite_rank {
+               Some(rank) => ( crate::json::Number((rt_string_of_int(rank)))
+              ),  None => ( crate::json::Null ) } ),
             ( "detail_text",
-              match e.detail_text with
-              | Some text -> crate::json::String text
-              | None -> crate::json::Null );
+              match e.detail_text {
+               Some(text) => ( crate::json::String(text)
+              ),  None => ( crate::json::Null ) } ),
             ( "recent_rank",
-              match e.recent_rank with
-              | Some rank -> crate::json::Number (string_of_int rank)
-              | None -> crate::json::Null );
-            ("free", crate::json::Bool e.free);
+              match e.recent_rank {
+               Some(rank) => ( crate::json::Number((rt_string_of_int(rank)))
+              ),  None => ( crate::json::Null ) } ),
+            ("free", crate::json::Bool(e.free)),
             ( "family",
-              match e.family with
-              | Some family -> crate::json::String family
-              | None -> crate::json::Null );
+              match e.family {
+               Some(family) => ( crate::json::String(family)
+              ),  None => ( crate::json::Null ) } ),
             ( "variants",
-              crate::json::Array (rt_list_map (fun v -> crate::json::String v) e.variants) );
-            ("facts_text", crate::json::String e.facts_text);
-            ("deprecated", crate::json::Bool e.deprecated);
-          ]
+              crate::json::Array((rt_list_map((|v| crate::json::String(v)), e.variants))) ),
+            ("facts_text", crate::json::String(e.facts_text)),
+            ("deprecated", crate::json::Bool(e.deprecated))
+          ])
       ;
       let picker_entry_of_json value : Option<crate::tui_dialog::model_entry> =
-        let str key = rt_option_bind ( crate_::json::find key value) crate::json::as_string ;
-        let int_opt key =
-          match crate::json::find key value with
-          | Some (crate::json::Number text) -> int_of_string_opt text
-          | _ -> None
-        ;
-        match (str "provider_id", str "model_id", str "name") with
-        | Some provider_id, Some model_id, Some name ->
+        let str = |key| rt_option_bind(( crate::json::find(key, value)), crate::json::as_string) ;
+        let int_opt = |key|
+          match crate::json::find(key, value) {
+           Some(crate::json::Number(text)) => ( rt_int_of_string_opt(text)
+          ),  _ => ( None
+        ) } ;
+        match (str "provider_id", str "model_id", str "name") {
+         Some(provider_id), Some(model_id), Some(name) => (
             Some
               {
                 crate::tui_dialog::provider_id;
                 provider_name =
-                  rt_option_value (str "provider_name") default: provider_id;
+                  rt_option_value((str "provider_name"), provider_id);
                 model_id;
                 name;
                 favorite =
-                  rt_option_value
-                    (rt_option_bind ( crate_::json::find "favorite" value) crate::json::as_bool)
+                  rt_option_value((rt_option_bind(( crate::json::find("favorite", value)), crate::json::as_bool)))
                     default: false;
                 favorite_rank = int_opt "favorite_rank";
                 detail_text = str "detail_text";
                 recent_rank = int_opt "recent_rank";
                 free =
-                  rt_option_value
-                    (rt_option_bind ( crate_::json::find "free" value) crate::json::as_bool)
+                  rt_option_value((rt_option_bind(( crate::json::find("free", value)), crate::json::as_bool)))
                     default: false;
                 family = str "family";
                 variants =
                   (match
-                     rt_option_bind ( crate_::json::find "variants" value) crate::json::as_array
-                   with
-                   | Some items -> rt_list_filter_map crate::json::as_string items
-                   | None -> []);
-                facts_text = rt_option_value (str "facts_text") default: "";
+                     rt_option_bind(( crate::json::find("variants", value)), crate::json::as_array)
+                   {
+                    Some(items) => ( rt_list_filter_map(crate::json::as_string, items)
+                   ),  None => ( vec![]) } );
+                facts_text = rt_option_value((str "facts_text"), "");
                 deprecated =
-                  rt_option_value
-                    (rt_option_bind ( crate_::json::find "deprecated" value) crate::json::as_bool)
+                  rt_option_value((rt_option_bind(( crate::json::find("deprecated", value)), crate::json::as_bool)))
                     default: false;
               }
-        | _ -> None
-      ;
-      let picker_seed : crate::tui_dialog::model_entry RtRef<Vec<RtAny>> = ref None ;
-      let load_picker_seed () =
-        match *picker_seed with
-        | Some seed -> seed
-        | None ->
+        ),  _ => ( None
+      ) } ;
+      let picker_seed : crate::tui_dialog::model_entry(RtRef)<Vec<RtAny>> = rt_ref(None) ;
+      let load_picker_seed() =
+        match *picker_seed {
+         Some(seed) => ( seed
+        ),  None => (
             let seed =
               try
                 let channel = open_in_bin picker_cache_path ;
-                crate::fun::protect
-                  finally: (fun () -> close_in_noerr channel)
-                  (fun () ->
+                crate::fun::protect((|| close_in_noerr channel), (||
                     let text =
                       really_input_string channel
                         (in_channel_length channel)
                     ;
-                    match crate::json::parse text with
-                    | Ok (crate::json::Array items) ->
-                        rt_list_filter_map picker_entry_of_json items
-                    | _ -> [])
-              with _ -> []
+                    match crate::json::parse(text) {
+                     Ok(crate::json::Array(items)) => (
+                        rt_list_filter_map(picker_entry_of_json, items)
+                    ),  _ => ( vec![]) } ))
+              with _ -> vec![]
             ;
-            picker_seed = Some seed;
+            picker_seed = Some(seed);
             seed
-      ;
+      ) } ;
       /* Cached rows merge under whatever already landed (plugin
          startup rows can be present yet hold no selectable picker
          row, which flashed No items for a frame) */
-      let merge_picker_seed models =
+      let merge_picker_seed = |models|
         let present =
-          rt_list_map
-            (fun (e : crate::tui_dialog::model_entry) -> (e.provider_id, e.model_id))
-            models
+          rt_list_map((|e: crate::tui_dialog::model_entry| (e.provider_id, e.model_id)), models)
         ;
-        models
-        @ rt_list_filter
-            (fun (e : crate::tui_dialog::model_entry) ->
-              not (rt_list_mem (e.provider_id, e.model_id) present))
-            (load_picker_seed ())
+        rt_append(models, rt_list_filter((|e: crate::tui_dialog::model_entry|
+              not (rt_list_mem((e.provider_id, e.model_id), present))), (load_picker_seed())))
       ;
-      let picker_cache_digest = ref "" ;
-      let persist_picker_cache models =
-        if models != [] then {
+      let picker_cache_digest = rt_ref("") ;
+      let persist_picker_cache = |models|
+        if models != vec![] { {
           let text =
-            crate::json::to_string
-              (crate::json::Array (rt_list_map picker_entry_json models))
+            crate::json::to_string((crate::json::Array((rt_list_map(picker_entry_json, models)))))
           ;
-          let digest = crate::digest::to_hex ( crate_::digest::string text) ;
-          if digest != *picker_cache_digest then {
+          let digest = crate::digest::to_hex(( crate::digest::string(text))) ;
+          if digest != *picker_cache_digest { {
             picker_cache_digest = digest;
-            picker_seed = Some models;
+            picker_seed = Some(models);
             ignore
-              (rt_thread_create
-                 (fun () ->
+              (rt_thread_create((||
                    try
-                     let tmp = picker_cache_path + ".tmp" ;
+                     let tmp = rt_cat(picker_cache_path, ".tmp") ;
                      let channel = open_out_bin tmp ;
                      output_string channel text;
                      close_out channel;
-                     rt_sys_rename tmp picker_cache_path
-                   with _ -> ())
-                 ())
+                     rt_sys_rename(tmp, picker_cache_path)
+                   with _ -> ()), ()))
           }
-        }
-      ;
-      let last_plugin_slot_texts = ref [] ;
-      let last_plugin_slot_at = ref 0. ;
+         } }
+       } ;
+      let last_plugin_slot_texts = rt_ref(vec![]) ;
+      let last_plugin_slot_at = rt_ref(0). ;
       let build_data_inner ?(light = false) () =
-        ctx.refresh_connected ();
-        let started = rt_unix_gettimeofday () ;
+        ctx.refresh_connected();
+        let started = rt_unix_gettimeofday() ;
         let result_ =
-        let tokens, cost, _, _, _ =
-          crate::tui_wiring::usage_of_session *current_session
+        let (tokens, cost, _, _, _ ) =
+          crate::tui_wiring::usage_of_session(*current_session)
         ;
         let env =
           { env with
             crate::tui_data::tokens;
             cost;
-            signed_in = console_signed_in ();
-            current_session_id = Some *current_session.crate::session::id;
+            signed_in = console_signed_in();
+            current_session_id = Some(*current_session.id);
           }
         ;
         let directory =
-          let current = *current_session.crate::session::location.directory ;
-          if current != "" then current else directory
-        ;
+          let current = *current_session.location.directory ;
+          if current != "" { current } else { directory
+         } ;
         let available_catalog =
-          crate::models_catalog::available_catalog getenv: rt_sys_getenv_opt
-            connected_ids: ctx.connected_ids ctx.catalog
+          crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
         ;
-        crate::tui_wiring::data_of ~light built_at: started ~directory
-          project_id: *current_session.crate::session::projectID
-          project_info: env.project_info
-          goal_enabled: 
-            ( crate_::plugin::builtin_enabled_of_config ctx.config crate::goal::plugin_id)
-          automation_enabled: (ctx.config.crate::config::automations != Some false)
-          mcp_servers: (mcp_servers ())
-          skills: 
-            (if light then crate::tui_dialogs::Loaded []
-             else
-               let paths = crate::platform::paths::current () ;
+        crate::tui_wiring::data_of(light, started, directory, *current_session.projectID, env.project_info, ( crate::plugin::builtin_enabled_of_config(ctx.config, crate::goal::plugin_id)), (ctx.config.automations != Some(false)), (mcp_servers()), (if light { crate::tui_dialogs::Loaded(vec![])
+             } else {
+               let paths = crate::platform::paths::current()  } ;
                let sources =
-                 crate::instructions::resolve_sources
-                   config_directories: 
-                     [ paths.config; rt_filename_concat directory ".opencode" ]
-                   configured: 
-                     (rt_option_value ctx.config.crate::config::skills default: [])
-                   home: paths.home location: directory
+                 crate::instructions::resolve_sources(vec![ paths.config, rt_filename_concat(directory, ".opencode") ], (rt_option_value(ctx.config.skills, vec![])), paths.home, directory)
                ;
-               crate::tui_dialogs::Loaded
-                 (rt_list_map
-                    (fun (skill : crate::instructions::skill) ->
+               crate::tui_dialogs::Loaded((rt_list_map((|skill: crate::instructions::skill|
                       {
                         crate::tui_dialogs::id = skill.id;
                         skill_name = skill.name;
                         description = skill.description;
-                      })
-                    ( crate_::instructions::load_skills pull: crate::skill_discovery::pull_memoized sources)))
-          references: 
-            (if light then []
-             else
-               let paths = crate::platform::paths::current () ;
-               crate::server_seed::references ~directory home: paths.home
-                 repos: paths.repos ctx.config_entries
-               |> rt_list_filter_map (fun item ->
+                      }), ( crate::instructions::load_skills pull: crate::skill_discovery::pull_memoized(sources)))))), (if light { vec![]
+             } else {
+               let paths = crate::platform::paths::current()  } ;
+               rt_list_filter_map((|item|
                       match
-                        ( rt_option_bind ( crate_::json::find "name" item) crate::json::as_string,
-                          rt_option_bind ( crate_::json::find "path" item) crate::json::as_string )
-                      with
-                      | Some name, Some path ->
-                          let source = crate::json::find "source" item ;
-                          let field key =
-                            rt_option_bind source (fun source ->
-                                rt_option_bind ( crate_::json::find key source)
-                                  crate::json::as_string)
+                        ( rt_option_bind(( crate::json::find("name", item)), crate::json::as_string),
+                          rt_option_bind(( crate::json::find("path", item)), crate::json::as_string) )
+                      {
+                       Some(name), Some(path) => (
+                          let source = crate::json::find("source", item) ;
+                          let field = |key|
+                            rt_option_bind(source, (|source|
+                                rt_option_bind(( crate::json::find(key, source)), crate::json::as_string)))
                           ;
                           Some
                             {
                               crate::tui_wiring::ref_name = name;
                               ref_path = path;
                               ref_description =
-                                Some
-                                  (" "
-                                  + rt_option_value
-                                      (match field "type" with
-                                       | Some "git" -> field "repository"
-                                       | _ -> field "path")
-                                      default: path);
+                                Some((rt_cat(" ", rt_option_value((match field "type" {
+                                        Some("git") => ( field "repository"
+                                       ),  _ => ( field "path") } ), path))));
                               ref_hidden =
-                                (match crate::json::find "hidden" item with
-                                 | Some (crate::json::Bool flag) -> flag
-                                 | _ -> false);
+                                (match crate::json::find("hidden", item) {
+                                  Some(crate::json::Bool(flag)) => ( flag
+                                 ),  _ => ( false) } );
                             }
-                      | _ -> None))
-          default_model: 
-            (rt_option_map
-               (fun ( ref_: crate::message::model_ref) -> (ref.providerID, ref.id))
-               (default_model_ref ctx))
-          config_model: ctx.config.crate::config::model
-          goal: 
-            /* goal.tsx createGoal: the goal loads async after the
-               session shows (initial signal undefined, rpc get fills
-               it, changed events keep it current) -- the first frame
-               never waits on it. The light build is that first frame,
-               so it must not trigger goal_of construction either:
-               building runs the startup sweep (kv scan + per-goal
-               session checks), which on a large HOME held the light
-               build (and build_data_mutex) for seconds before TUI
-               entry. Light reuses an already-built instance only;
-               the startup threadRtAny full build constructs it and the
-               goal lands with that snapshot. */
-            (match
-               if light then
-                 if crate::plugin::builtin_enabled_of_config ctx.config crate::goal::plugin_id
-                 then !(ctx.goal)
-                 else None
-               else goal_of ctx
-             with
-             | Some goal -> (
+                      ),  _ => ( None) } ), crate::server_seed::references(directory, paths.home, paths.repos, ctx.config_entries))), (rt_option_map((|ref_: crate::message::model_ref| (ref.providerID, ref.id)), (default_model_ref(ctx)))), ctx.config.model, (match
+               if light {
+                 if crate::plugin::builtin_enabled_of_config(ctx.config, crate::goal::plugin_id)
+                 { !(ctx.goal)
+                 } else { None
+               } else { goal_of(ctx)
+             {
+              }  }  Some(goal) => ( (
                  match
-                   crate::goal_wire::rpc_get goal *current_session.crate::session::id
-                 with
-                 | Some state ->
+                   crate::goal_wire::rpc_get(goal, *current_session.id)
+                 {
+                  Some(state) => (
                      Some
                        {
-                         crate::tui_screens::goal_objective = state.crate::goal::objective;
+                         crate::tui_screens::goal_objective = state.objective;
                          goal_status =
-                           (match state.crate::goal::status with
-                            | crate::goal::Active -> crate::tui_screens::Goal_active
-                            | crate::goal::Paused -> crate::tui_screens::Goal_paused
-                            | crate::goal::Complete -> crate::tui_screens::Goal_complete);
-                         goal_reason = state.crate::goal::reason;
+                           (match state.status {
+                             [crate, goal, Active @ ..] => ( crate::tui_screens::Goal_active
+                            ),  [crate, goal, Paused @ ..] => ( crate::tui_screens::Goal_paused
+                            ),  [crate, goal, Complete @ ..] => ( crate::tui_screens::Goal_complete) } );
+                         goal_reason = state.reason;
                        }
-                 | None -> None)
-             | None -> None)
-          plugin_commands: 
-            (match *tui_plugin_commands_hook with
-             | Some commands -> commands ()
-             | None -> [])
-          server_commands: 
-            ( crate_::server_seed::commands_with plugin_commands: ctx.plugin_commands
+                 ),  None => ( None) } )
+             ),  None => ( None) } ), (match *tui_plugin_commands_hook({
+              Some(commands) => ( commands()
+             ),  None => ( vec![]) }) ), ( crate::server_seed::commands_with plugin_commands: ctx.plugin_commands
                entries: ctx.config_entries
                mcp_prompts: 
-                 (match *mcp_registry_cache with
-                  | Some registry -> crate::mcp_wiring::prompts registry
-                  | None -> [])
-               ctx.config
-             |> rt_list_filter_map (fun command ->
-                    match crate::json::find "name" command with
-                    | Some (crate::json::String name) ->
-                        Some
-                          ( name,
-                            match crate::json::find "description" command with
-                            | Some (crate::json::String description) ->
-                                Some description
-                            | _ -> None )
-                    | _ -> None))
-          plugin_slot_texts: 
-            /* Never slot_render into a plugin pipe a dispatch is
-               using: the plugin is blocked awaiting dialog_result
-               and discards the slot_render line, so this build
-               would wait out the 120s pipe deadline holding
-               build_data_mutex while the panelRtAny Esc answer
-               queues behind it (config panel toggle -> Esc ->
-               composer dead, toast frozen). Serve last texts
-               while a dispatch holds the pipe, like the idle
-               slot poll. */
-            (match *tui_plugin_slots_hook with
-             | Some slots ->
+                 (match *mcp_registry_cache {
+                   Some(registry) => ( crate::mcp_wiring::prompts(registry)
+                  ),  None => ( vec![]) } )
+               rt_list_filter_map((|command|
+                    match crate::json::find("name", command) {
+                     Some(crate::json::String(name)) => (
+                        Some(( name,
+                            match crate::json::find("description", command) {
+                             Some(crate::json::String(description)) => (
+                                Some(description)
+                            ),  _ => ( None ) } ))
+                    ),  _ => ( None) } ), ctx.config)), (match *tui_plugin_slots_hook({
+              Some(slots) => (
                  /* slot_render is an RPC round-trip per loaded plugin;
                     startup builds several snapshots back to back, so
                     reuse texts younger than 1s (idle slot poll keeps
                     indicators fresh between builds) */
-                 if rt_unix_gettimeofday () - *last_plugin_slot_at < 1. then
+                 if rt_unix_gettimeofday() - *last_plugin_slot_at < 1. {
                    *last_plugin_slot_texts
-                 else if rt_mutex_try_lock plugin_pipe_mutex then
-                   crate::fun::protect
-                     finally: (fun () -> rt_mutex_unlock plugin_pipe_mutex)
-                     (fun () ->
+                 } else { if rt_mutex_try_lock(plugin_pipe_mutex) {
+                   crate::fun::protect((|| rt_mutex_unlock(plugin_pipe_mutex)), (||
                        let texts =
-                         fst
-                           (slots
+                         fst((slots
                               {
                                 crate::tui_plugin_js::default_slot_input with
-                                session_id = *current_session.crate::session::id;
-                              })
+                                session_id = *current_session.id;
+                              }))
                        ;
                        last_plugin_slot_texts = texts;
-                       last_plugin_slot_at = rt_unix_gettimeofday ();
-                       texts)
-                 else *last_plugin_slot_texts
-             | None -> [])
-          plugin_panel: 
-            (match *tui_plugin_panel_hook with
-             | Some panel -> panel ()
-             | None -> None)
-          workspace_name: (workspace_name ())
-          models_loading: (catalog_models_pending ctx)
-          catalog: available_catalog
-          agents: ctx.agents store: ctx.store
-          screens: 
-            (let screens =
-               crate::tui_data::screens_of_env ~light
-                 plugin_lines: (plugin_panel_lines ctx)
-                 plugin_infos: (plugins_of_ctx ctx)
-                 terminal_lines: (terminal_panel_lines ()) env
+                       last_plugin_slot_at = rt_unix_gettimeofday();
+                       texts))
+                 } else { *last_plugin_slot_texts
+             )  }  }  None => ( vec![]) }) ), (match *tui_plugin_panel_hook({
+              Some(panel) => ( panel()
+             ),  None => ( None) }) ), (workspace_name()), (catalog_models_pending(ctx)), available_catalog, ctx.agents, ctx.store, (let screens =
+               crate::tui_data::screens_of_env(light, (plugin_panel_lines(ctx)), (plugins_of_ctx(ctx)), (terminal_panel_lines()), env)
              ;
-             if light then screens
-             else
+             if light { screens
+             } else {
                /* DialogWorkspaces data: stored inventory for the
                   current session project (checkout resolved from the
                   project row, so a gone session directory still
                   lists its worktrees) + session bindings */
-               let wiring, project =
-                 workspace_wiring_for_session ctx *current_session
+               let (wiring, project ) =
+                 workspace_wiring_for_session(ctx, *current_session)
                ;
                {
                  screens with
                  crate::tui_screens::workspace_roots =
-                   crate::worktree::list wiring.crate::worktree_wire::service project;
+                   crate::worktree::list(wiring.service, project);
                  workspace_sessions =
-                   crate::session_store::list ctx.store
-                     project_id: *current_session.crate::session::projectID
-                     limit: 200 ()
-                   |> rt_list_map (fun (sess : crate::session::t) ->
+                   rt_list_map((|sess: crate::session::t|
                           {
-                            crate::worktree::session_id = sess.crate::session::id;
-                            parent_id = sess.crate::session::parentID;
-                            project_id = sess.crate::session::projectID;
-                            directory = sess.crate::session::location.directory;
+                            crate::worktree::session_id = sess.id;
+                            parent_id = sess.parentID;
+                            project_id = sess.projectID;
+                            directory = sess.location.directory;
                             workspace_id =
-                              sess.crate::session::location.workspaceID;
-                            subpath = sess.crate::session::subpath;
-                          });
+                              sess.location.workspaceID;
+                            subpath = sess.subpath;
+                          }), crate::session_store::list(ctx.store, *current_session.projectID, 200, ()));
                  workspace_project_id =
-                   *current_session.crate::session::projectID;
+                   *current_session.projectID;
                  workspace_current_directory =
-                   Some *current_session.crate::session::location.directory;
-               })
-          usage_lines: 
-            ( crate_::tui_data::usage_lines_of_env catalog: available_catalog env)
-          usage_view: 
-            ( crate_::tui_data::usage_view_of_env catalog: available_catalog env)
-          settings_stored: ( crate_::tui_data::settings_stored_of_env env)
-          integrations: 
-            (match connect_executor with
-             | Some executor -> crate::connect_exec::integrations executor
-             | None -> [])
-          debug_entries: 
-            /* dialog-debug.tsx entries(): the snapshot rows; date,
-               session and model refresh at open in Tui_app. Without
-               this feed the Debug dialog rendered (and copied)
-               empty. */
-            ( crate_::tui_dialogs::debug_entries version: env.version
-               channel: env.channel date: ( crate_::tui_data::flock_iso_now ())
+                   Some(*current_session.location.directory);
+               } } ), ( crate::tui_data::usage_lines_of_env catalog: available_catalog env), ( crate::tui_data::usage_view_of_env catalog: available_catalog env), ( crate::tui_data::settings_stored_of_env(env)), (match connect_executor {
+              Some(executor) => ( crate::connect_exec::integrations(executor)
+             ),  None => ( vec![]) } ), ( crate::tui_dialogs::debug_entries(version(), ()): env.version
+               channel: env.channel date: ( crate::tui_data::flock_iso_now())
                os: 
-                 ( crate_::tui_screens::describe_os platform: crate::platform::node_platform
-                    release: ( crate_::platform::uname_field 2) arch: crate::platform::arch
-                    processor_identifier: 
-                      (rt_sys_getenv_opt "PROCESSOR_IDENTIFIER"))
-               terminal: ( crate_::tui_screens::describe_terminal env: rt_sys_getenv_opt)
-               session_id: (Some *current_session.crate::session::id)
+                 ( crate::tui_screens::describe_os platform: crate::platform::node_platform(( crate::platform::uname_field(2)), crate::platform::arch, (rt_sys_getenv_opt("PROCESSOR_IDENTIFIER"))))
+               terminal: ( crate::tui_screens::describe_terminal env: rt_sys_getenv_opt)
+               session_id: (Some(*current_session.id))
                model: 
-                 (rt_option_map
-                    (fun ( ref_: crate::message::model_ref) ->
-                      ref.providerID + "/" + ref.id)
-                    (default_model_ref ctx)))
-          ()
+                 (rt_option_map((|ref_: crate::message::model_ref|
+                      rt_cat(ref.providerID, "/") + ref.id), (default_model_ref(ctx))))), ())
         ;
-        crate::tui_wiring::timing_log
-          (if light then "build_data.light" else "build_data.full") started;
-        if catalog_models_pending ctx then
+        crate::tui_wiring::timing_log((if light { "build_data.light" } else { "build_data.full" } ), started);
+        if catalog_models_pending(ctx) {
           {
             result with
-            crate::tui_wiring::models = merge_picker_seed result.crate::tui_wiring::models;
+            crate::tui_wiring::models = merge_picker_seed result.models;
             models_loading = true;
           }
-        else {
-          if not result.crate::tui_wiring::models_loading then
-            persist_picker_cache result.crate::tui_wiring::models;
+        } else { {
+          if not result.models_loading {
+            persist_picker_cache result.models } ;
           result
         }
-      ;
-      let last_data : RtRef<Option<crate::tui_wiring::data>> = ref None ;
-      let build_data ?light () =
-        rt_mutex_lock build_data_mutex;
-        crate::fun::protect
-          finally: (fun () -> rt_mutex_unlock build_data_mutex)
-          (fun () ->
-            let data = build_data_inner ?light () ;
-            (match *last_data with
-             | Some previous when previous.crate::tui_wiring::built_at > data.built_at ->
+       } ;
+      let last_data : RtRef<Option<crate::tui_wiring::data>> = rt_ref(None) ;
+      let build_data ?light() =
+        rt_mutex_lock(build_data_mutex);
+        crate::fun::protect((|| rt_mutex_unlock(build_data_mutex)), (||
+            let data = build_data_inner ?light() ;
+            (match *last_data {
+              Some(previous) if previous.built_at > data.built_at => (
                  ()
-             | _ -> last_data = Some data);
-            data)
+             ),  _ => ( last_data = Some(data)) } );
+            data))
       ;
       /* Targeted /models + /connect snapshot: ensure the lazy
          catalog, then overlay only model/integration fields on the
@@ -458,157 +344,130 @@ pub fn root_tui_cont1() -> RtAny {
          minutes and the dialog sat empty), no git/stats/skills
          scans. The original reads reactive provider/model stores
          the same way (dialog-model.tsx useData memos). */
-      let models_data () =
-        ctx.refresh_connected ();
+      let models_data() =
+        ctx.refresh_connected();
         let available_catalog =
-          crate::models_catalog::available_catalog getenv: rt_sys_getenv_opt
-            connected_ids: ctx.connected_ids ctx.catalog
+          crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
         ;
         let base =
-          match *last_data with
-          | Some data -> data
-          | None -> build_data light: true ()
-        ;
+          match *last_data {
+           Some(data) => ( data
+          ),  None => ( build_data light: true()
+        ) } ;
         let catalog = ctx.catalog ;
         let data =
           {
             base with
             crate::tui_wiring::models =
-              crate::tui_wiring::models_of_catalog
-                workspace_name: (workspace_name ()) available_catalog;
-            models_loading = catalog_models_pending ctx;
-            model_pref_lists = crate::tui_wiring::model_pref_lists ();
+              crate::tui_wiring::models_of_catalog((workspace_name()), available_catalog);
+            models_loading = catalog_models_pending(ctx);
+            model_pref_lists = crate::tui_wiring::model_pref_lists();
             provider_integrations =
-              crate::tui_wiring::provider_integrations_of available_catalog;
-            agents = crate::tui_wiring::agents_of_registry ctx.agents;
-            primary_agents = crate::tui_wiring::primary_agents_of_registry ctx.agents;
-            agent_colors = crate::tui_wiring::agent_colors_of_registry ctx.agents;
-            agent_models = crate::tui_wiring::agent_models_of_registry ctx.agents;
-            config_model = ctx.config.crate::config::model;
+              crate::tui_wiring::provider_integrations_of(available_catalog);
+            agents = crate::tui_wiring::agents_of_registry(ctx.agents);
+            primary_agents = crate::tui_wiring::primary_agents_of_registry(ctx.agents);
+            agent_colors = crate::tui_wiring::agent_colors_of_registry(ctx.agents);
+            agent_models = crate::tui_wiring::agent_models_of_registry(ctx.agents);
+            config_model = ctx.config.model;
             integrations =
-              (match connect_executor with
-               | Some executor -> crate::connect_exec::integrations executor
-               | None -> base.integrations);
+              (match connect_executor {
+                Some(executor) => ( crate::connect_exec::integrations(executor)
+               ),  None => ( base.integrations) } );
             model_variants =
-              rt_list_concat_map
-                (fun (snapshot : crate::models_catalog::snapshot) ->
-                  rt_list_filter_map
-                    (fun (model : crate::models_catalog::model_info) ->
-                      if model.variants = [] then None
-                      else
-                        Some
-                          ( model.provider_id + "/" + model.model_id,
-                            rt_list_map
-                              (fun (v : crate::models_catalog::variant) -> v.id)
-                              model.variants ))
-                    snapshot.models)
-                catalog;
+              rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
+                  rt_list_filter_map((|model: crate::models_catalog::model_info|
+                      if model.variants == vec![] { None
+                      } else {
+                        Some(( rt_cat(model.provider_id, "/") + model.model_id,
+                            rt_list_map((|v: crate::models_catalog::variant| v.id), model.variants) )) } ), snapshot.models)), catalog);
             context_limits =
-              rt_list_concat_map
-                (fun (snapshot : crate::models_catalog::snapshot) ->
-                  rt_list_map
-                    (fun (model : crate::models_catalog::model_info) ->
-                      ( model.provider_id + "/" + model.model_id,
-                        model.limit_context ))
-                    snapshot.models)
-                catalog;
+              rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
+                  rt_list_map((|model: crate::models_catalog::model_info|
+                      ( rt_cat(model.provider_id, "/") + model.model_id,
+                        model.limit_context )), snapshot.models)), catalog);
             cache_support =
-              rt_list_concat_map
-                (fun (snapshot : crate::models_catalog::snapshot) ->
-                  rt_list_map
-                    (fun (model : crate::models_catalog::model_info) ->
-                      ( model.provider_id + "/" + model.model_id, crate_::context_usage::cost_tiers_price_cache model.cost ))
-                    snapshot.models)
-                catalog;
-            workspace_name = workspace_name ();
+              rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
+                  rt_list_map((|model: crate::models_catalog::model_info|
+                      ( rt_cat(model.provider_id, "/") + model.model_id, crate::context_usage::cost_tiers_price_cache(model.cost) )), snapshot.models)), catalog);
+            workspace_name = workspace_name();
             default_model =
-              rt_option_map
-                (fun ( ref_: crate::message::model_ref) -> (ref.providerID, ref.id))
-                (default_model_ref ctx);
-            built_at = rt_unix_gettimeofday ();
+              rt_option_map((|ref_: crate::message::model_ref| (ref.providerID, ref.id)), (default_model_ref(ctx)));
+            built_at = rt_unix_gettimeofday();
           }
         ;
         let data =
-          if catalog_models_pending ctx then
+          if catalog_models_pending(ctx) {
             {
               data with
               crate::tui_wiring::models =
                 merge_picker_seed
-                  (match data.crate::tui_wiring::models with
-                   | [] -> base.crate::tui_wiring::models
-                   | rows -> rows);
+                  (match data.models {
+                    vec![] => ( base.models
+                   ),  rows => ( rows) } );
               models_loading = true;
             }
-          else data
-        ;
-        if not data.crate::tui_wiring::models_loading then
-          persist_picker_cache data.crate::tui_wiring::models;
-        last_data = Some data;
+          } else { data
+         } ;
+        if not data.models_loading {
+          persist_picker_cache data.models } ;
+        last_data = Some(data);
         data
       ;
       /* Targeted /diff snapshot: screens only (bounded untracked
          walk in Tui_data), no build_data_mutex, no stats/skills/
          catalog/plugin scans. Opening /diff queued behind the full
          startup build and sat empty for 60s+ in a large repo. */
-      let diff_data () =
+      let diff_data() =
         let base =
-          match *last_data with
-          | Some data -> data
-          | None -> build_data light: true ()
-        ;
-        let source = base.crate::tui_wiring::screens.crate::tui_screens::diff_source ;
-        let diff_files, diff_source_detail =
-          if source = "turn" then
-            match env.current_session_id with
-            | Some id -> (
-                match crate::session_store::get env.store id with
-                | Some session ->
-                    crate::tui_data::turn_diff_files
-                      history: ( crate_::session::history session)
-                      active: 
-                        (match env.deep with
-                         | Some deep -> crate::session_deep::is_active deep id
-                         | None -> false)
-                      snapshot: 
-                        (rt_option_bind env.deep crate::session_deep::snapshot_of)
-                      ()
-                | None -> ([], Some "Diff unavailable"))
-            | None -> ([], Some "Diff unavailable")
+          match *last_data {
+           Some(data) => ( data
+          ),  None => ( build_data light: true()
+        ) } ;
+        let source = base.screens.diff_source ;
+        let (diff_files, diff_source_detail ) =
+          if source == "turn" {
+            match env.current_session_id {
+             Some(id) => ( (
+                match crate::session_store::get(env.store, id) {
+                 Some(session) => (
+                    crate::tui_data::turn_diff_files(( crate::session::history(session)), (match env.deep {
+                          Some(deep) => ( crate::session_deep::is_active(deep, id)
+                         ),  None => ( false) } ), (rt_option_bind(env.deep, crate::session_deep::snapshot_of)), ())
+                ),  None => ( (vec![], Some("Diff unavailable"))) } )
+            ),  None => ( (vec![], Some("Diff unavailable"))
           else
-            crate::tui_data::diff_files_of_source directory: env.directory
-              mode: source
-              base: base.crate::tui_wiring::screens.crate::tui_screens::diff_base ()
-        ;
+            crate::tui_data::diff_files_of_source(env.directory, source, base.screens.diff_base, ())
+        ) } ;
         let diff_branches =
-          if base.crate::tui_wiring::screens.crate::tui_screens::diff_branches = [] then
-            crate::tui_data::diff_branches_of env.directory
-          else base.crate::tui_wiring::screens.crate::tui_screens::diff_branches
-        ;
+          if base.screens.diff_branches == vec![] {
+            crate::tui_data::diff_branches_of(env.directory)
+          } else { base.screens.diff_branches
+         } ;
         let data =
           {
             base with
             crate::tui_wiring::screens =
               {
-                base.crate::tui_wiring::screens with
+                base.screens with
                 crate::tui_screens::diff_files;
                 diff_source_detail;
                 diff_loading = false;
                 diff_branches;
               };
-            built_at = rt_unix_gettimeofday ();
+            built_at = rt_unix_gettimeofday();
           }
         ;
-        last_data = Some data;
+        last_data = Some(data);
         data
       ;
       /* Targeted /stats snapshot: session-store scan only, never
          waits on the workspace git walk / full build. */
-      let stats_data () =
+      let stats_data() =
         let base =
-          match *last_data with
-          | Some data -> data
-          | None -> build_data light: true ()
-        ;
+          match *last_data {
+           Some(data) => ( data
+          ),  None => ( build_data light: true()
+        ) } ;
         let data =
           {
             base with
@@ -616,25 +475,25 @@ pub fn root_tui_cont1() -> RtAny {
               {
                 base.screens with
                 crate::tui_screens::stats_input =
-                  Some ( crate_::tui_data::stats_input_of_store ctx.store);
-                stats_lines = crate::tui_data::stats_lines_of ctx.store;
+                  Some( crate::tui_data::stats_input_of_store(ctx.store));
+                stats_lines = crate::tui_data::stats_lines_of(ctx.store);
               };
-            built_at = rt_unix_gettimeofday ();
+            built_at = rt_unix_gettimeofday();
           }
         ;
-        last_data = Some data;
+        last_data = Some(data);
         data
       ;
       /* startup snapshots built on the startup thread, delivered on
          idle ticks: one after catalog+plugins land (model labels /
          dialog data), one after MCP/update settle */
-      let startup_data : RtRef<Vec<crate::tui_wiring::data>> = ref [] ;
-      let startup_data_mutex = rt_mutex_create () ;
-      let push_startup_data ?light () =
-        let data = build_data ?light () ;
-        rt_mutex_lock startup_data_mutex;
-        startup_data = *startup_data @ [ data ];
-        rt_mutex_unlock startup_data_mutex
+      let startup_data : RtRef<Vec<crate::tui_wiring::data>> = rt_ref(vec![]) ;
+      let startup_data_mutex = rt_mutex_create() ;
+      let push_startup_data ?light() =
+        let data = build_data ?light() ;
+        rt_mutex_lock(startup_data_mutex);
+        startup_data = *rt_append(startup_data, [ data ]);
+        rt_mutex_unlock(startup_data_mutex)
       ;
       /* Config hot reload while the TUI runs (cxu sync writes a
          provider entry): the watcher rebuilt ctx.catalog; re-feed
@@ -642,11 +501,11 @@ pub fn root_tui_cont1() -> RtAny {
          shows the new relay models without a restart, like the
          originalRtAny model.updated reactivity. build_data is
          mutex-serialized; this runs on the watcher thread. */
-      config_reloaded_hook = Some (fun () -> push_startup_data ());
+      config_reloaded_hook = Some(|| push_startup_data());
       /* plugin models / a deadline-outlived catalog landing in the
          background re-feed the TUI; an open /models picker rebuilds
          in place (refresh_data), a closed one just gains the rows */
-      catalog_refreshed_hook = Some (fun () -> push_startup_data ());
+      catalog_refreshed_hook = Some(|| push_startup_data());
       /* Lazy plugin load (user 2026-12-26: cxu+savmtool+swarm made
          entry visibly slow): no plugin process spawns before the
          first frame. The light first-frame build runs with zero
@@ -660,199 +519,161 @@ pub fn root_tui_cont1() -> RtAny {
          refresh re-feeds commands/models/slots when it lands.
          OPENCODE_PLUGIN_LAZY_DELAY_MS overrides the settle delay
          (0 = load as soon as the background thread runs). */
-      let catalog_wanted = ref false ;
-      let start_lazy_startup () =
+      let catalog_wanted = rt_ref(false) ;
+      let start_lazy_startup() =
         ignore
-          (rt_thread_create
-             (fun () ->
+          (rt_thread_create((||
                /* Settle delay first (a startup prompt still gets its
                   catalog immediately): catalog decode is CPU-heavy
                   and contended the first frame/composer when it ran
                   ahead of the delay, which exists exactly to keep
                   first frames and early keystrokes uncontended. */
                let delay_ms =
-                 match rt_sys_getenv_opt "OPENCODE_PLUGIN_LAZY_DELAY_MS" with
-                 | Some text -> (
-                     match int_of_string_opt (rt_string_trim text) with
-                     | Some ms when ms >= 0 -> ms
-                     | _ -> 250)
-                 | None -> 250
-               ;
-               if prompt = None && delay_ms > 0 then
-                 rt_thread_delay (float_of_int delay_ms / 1000.);
-               if prompt != None || not ( crate_::gc_policy::tight ()) then
-                 ensure_catalog ctx;
-               if prompt != None && delay_ms > 0 then
-                 rt_thread_delay (float_of_int delay_ms / 1000.);
-               let started = rt_unix_gettimeofday () ;
-               (match *tui_plugin_startup_hook with
-                | Some start -> (try start ctx with _ -> ())
-                | None -> ());
-               crate::tui_wiring::timing_log "plugins.tui_lazy_load" started;
-               run_deferred_plugins ctx;
+                 match rt_sys_getenv_opt("OPENCODE_PLUGIN_LAZY_DELAY_MS") {
+                  Some(text) => ( (
+                     match rt_int_of_string_opt((rt_string_trim(text)), {
+                      Some(ms) if ms >= 0 => ( ms
+                     ),  _ => ( 250) }) )
+                 ),  None => ( 250
+               ) } ;
+               if prompt == None && delay_ms > 0 {
+                 rt_thread_delay((rt_float_of_int(delay_ms) / 1000.)) } ;
+               if prompt != None || not ( crate::gc_policy::tight()) {
+                 ensure_catalog(ctx) } ;
+               if prompt != None && delay_ms > 0 {
+                 rt_thread_delay((rt_float_of_int(delay_ms) / 1000.)) } ;
+               let started = rt_unix_gettimeofday() ;
+               (match *tui_plugin_startup_hook({
+                 Some(start) => ( (match rt_try(|| (start ctx)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+                ),  None => ( ()) }) );
+               crate::tui_wiring::timing_log("plugins.tui_lazy_load", started);
+               run_deferred_plugins(ctx);
                /* package TUI plugins whose entrypoints only exist
                   after deferred install; idempotent per id */
-               (match *tui_plugin_startup_hook with
-                | Some start -> (try start ctx with _ -> ())
-                | None -> ());
-               push_startup_data ();
-               let deadline = rt_unix_gettimeofday () + 10. ;
+               (match *tui_plugin_startup_hook({
+                 Some(start) => ( (match rt_try(|| (start ctx)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+                ),  None => ( ()) }) );
+               push_startup_data();
+               let deadline = rt_unix_gettimeofday() + 10. ;
                let was_pending =
-                 (not, mcp_connected) || crate::tui_data::update_pending ()
+                 (not, mcp_connected) || crate::tui_data::update_pending()
                ;
                while
-                 (not *mcp_connected || crate::tui_data::update_pending ())
-                 && rt_unix_gettimeofday () < deadline
+                 (not *mcp_connected || crate::tui_data::update_pending())
+                 && rt_unix_gettimeofday() < deadline
                do
-                 rt_thread_delay 0.05
-               done;
-               if was_pending then push_startup_data ();
-               crate::gc_policy::request_compact ())
-             ())
+                 rt_thread_delay(0.05, done);
+               if was_pending { push_startup_data() } ;
+               crate::gc_policy::request_compact()), ()))
       ;
-      crate::debug_log::log "root_tui: building light data";
-      let light_data = build_data light: true () ;
-      start_lazy_startup ();
-      crate::tui_app::set_memory_indicator (home_memory_enabled ctx);
-      crate::debug_log::log "root_tui: entering Tui_wiring.run";
+      crate::debug_log::log("root_tui: building light data");
+      let light_data = build_data light: true() ;
+      start_lazy_startup();
+      crate::tui_app::set_memory_indicator((home_memory_enabled(ctx)));
+      crate::debug_log::log("root_tui: entering Tui_wiring.run");
       let code =
-        crate::tui_wiring::run ?model ?provider ?variant auto: *auto ~directory
-          ?initial_prompt
-          data: light_data
-          hooks: 
-            {
-              ( crate_::tui_wiring::hooks_of_env env) with
+        crate::tui_wiring::run(Some(model), Some(provider), Some(variant), *auto, directory, Some(initial_prompt), light_data, {
+              ( crate::tui_wiring::hooks_of_env(env)) with
               on_pending_admit =
-                (fun (entry : crate::tui_app::pending_prompt) ->
+                (|entry: crate::tui_app::pending_prompt|
                   /* session.inbox admission: steer promotes before
                      the next model call, queue stays parked */
-                  let json_of_message = function
-                    | crate::message::Null -> crate::json::Null
-                    | crate::message::Bool value -> crate::json::Bool value
-                    | crate::message::Int value -> crate::json::Number (string_of_int value)
-                    | crate::message::Float value ->
-                        crate::json::Number (format! "%g" value)
-                    | crate::message::String value -> crate::json::String value
-                    | crate::message::Array items ->
-                        crate::json::Array (rt_list_map json_of_message items)
-                    | crate::message::Object fields ->
-                        crate::json::Object
-                          (rt_list_map
-                             (fun (key, value) ->
-                               (key, json_of_message value))
-                             fields)
-                  ;
+                  let json_of_message = |__rt_match| match __rt_match {  [crate, message, Null @ ..] => ( crate::json::Null
+                    ),  crate::message::Bool(value) => ( crate::json::Bool(value)
+                    ),  crate::message::Int(value) => ( crate::json::Number((rt_string_of_int(value)))
+                    ),  crate::message::Float(value) => (
+                        crate::json::Number((format!("%g", value)))
+                    ),  crate::message::String(value) => ( crate::json::String(value)
+                    ),  crate::message::Array(items) => (
+                        crate::json::Array((rt_list_map(json_of_message, items)))
+                    ),  crate::message::Object(fields) => (
+                        crate::json::Object((rt_list_map((|(key, value)|
+                               (key, json_of_message value)), fields)))
+                  ) } ;
                   let payload =
-                    crate::json::Object
-                      ([ ("text", crate::json::String entry.pending_text) ]
+                    crate::json::Object(([ ("text", crate::json::String(entry.pending_text)) ]
                       @
-                      match crate::prompt_attach::files_json entry.pending_files with
-                      | Some files ->
-                          [ ("files", crate::json::Array (rt_list_map json_of_message files)) ]
-                      | None -> [])
+                      match crate::prompt_attach::files_json(entry.pending_files) {
+                       Some(files) => (
+                          [ ("files", crate::json::Array((rt_list_map(json_of_message, files)))) ]
+                      ),  None => ( vec![]) } ))
                   ;
                   ignore
-                    ( crate_::session_deep::admit_at ctx.deep
-                       time_created: entry.pending_admitted_at
-                       session_id: entry.pending_session_id
-                       id: entry.pending_id kind: "user" ~payload
-                       delivery: 
-                         (match entry.pending_delivery with
-                          | crate::tui_app::Steer -> "steer"
-                          | crate::tui_app::Queue -> "queue")
-                       admitted_after: 0));
+                    ( crate::session_deep::admit_at(ctx.deep, entry.pending_admitted_at, entry.pending_session_id, entry.pending_id, "user", payload, (match entry.pending_delivery {
+                           [crate, tui_app, Steer @ ..] => ( "steer"
+                          ),  [crate, tui_app, Queue @ ..] => ( "queue") } ), 0)));
               on_pending_update =
-                (fun session_id inbox_id action ->
-                  match action with
-                  | Poly::Cancel ->
-                      crate::session_deep::cancel_inbox ctx.deep ~session_id
-                        ~inbox_id
-                  | Poly::Steer ->
+                (|session_id, inbox_id, action|
+                  match action {
+                   [Poly, Cancel @ ..] => (
+                      crate::session_deep::cancel_inbox(ctx.deep, session_id, inbox_id)
+                  ),  [Poly, Steer @ ..] => (
                       ignore
-                        ( crate_::session_deep::change_delivery ctx.deep ~session_id
-                           ~inbox_id delivery: "steer")
-                  | Poly::Queue ->
+                        ( crate::session_deep::change_delivery(ctx.deep, session_id, inbox_id, "steer"))
+                  ),  [Poly, Queue @ ..] => (
                       ignore
-                        ( crate_::session_deep::change_delivery ctx.deep ~session_id
-                           ~inbox_id delivery: "queue"));
+                        ( crate::session_deep::change_delivery(ctx.deep, session_id, inbox_id, "queue"))) } );
               on_shell =
-                (fun command ->
+                (|command|
                   /* prompt shell mode -> session.shell: the original
                      sends async; the Shell message lands in history
                      at submit (running) in transcript order, then
                      settles in place, so a busy turn and the next
                      queued prompt both see it in context. */
                   let session = *current_session ;
-                  let directory = session_directory session ;
-                  let id = crate::message::create_id () ;
-                  let shell_id = crate::message::create_id () ;
-                  let created = crate::message::now_ms () ;
+                  let directory = session_directory(session) ;
+                  let id = crate::message::create_id() ;
+                  let shell_id = crate::message::create_id() ;
+                  let created = crate::message::now_ms() ;
                   ignore
-                    ( crate_::session::add_message session
-                       ( crate_::message::shell ~id time_created: created
-                          shellID: shell_id ~command status: "running" ()));
-                  (match crate::session_store::get ctx.store session.crate::session::id with
-                   | Some recorded when recorded == session -> ()
-                   | _ -> ignore ( crate_::session_store::put ctx.store session));
-                  persist_session ctx session;
+                    ( crate::session::add_message(session, ( crate::message::shell(id, created, shell_id, command, "running", ()))));
+                  (match crate::session_store::get(ctx.store, session.id) {
+                    Some(recorded) if recorded == session => ( ()
+                   ),  _ => ( ignore ( crate::session_store::put(ctx.store, session))) } );
+                  persist_session(ctx, session);
                   /* Register in the shell store under the messageRtAny
                      shell ID (original session.shell): the footer
                      pill counts it, the dock Shell tab lists it,
                      and ShellDisplay polls its output file live.
                      Foreground job: read inline at settle, no
                      background-result notice. */
-                  let output_path = rt_filename_temp_file "sh_" ".out" ;
-                  let kill = ref (fun () -> ()) ;
+                  let output_path = rt_filename_temp_file("sh_", ".out") ;
+                  let kill = ref (|| ()) ;
                   let job =
-                    crate::background_jobs::register
-                      session_id: session.crate::session::id
-                      kind: crate::background_jobs::Shell id: shell_id
+                    crate::background_jobs::register(session.id, crate::background_jobs::Shell, shell_id)
                       backgrounded: false ~command path: output_path
-                      cancel: (fun () -> *kill ())
+                      cancel: (|| *kill())
                       ()
                   ;
                   ignore
-                    (rt_thread_create
-                       (fun () ->
+                    (rt_thread_create((||
                          let result_ =
-                           crate::mini_live::run_shell_command ~directory
-                             register_kill: (fun f -> kill = f)
-                             ~output_path command
+                           crate::mini_live::run_shell_command(directory, (|f| kill = f), output_path, command)
                          ;
-                         let output = result.crate::mini_live::output ;
+                         let output = result.output ;
                          let killed =
-                           job.crate::background_jobs::status
+                           job.status
                            = crate::background_jobs::Cancelled
                          ;
-                         crate::background_jobs::settle job
-                           crate::background_jobs::Completed "";
-                         crate::background_jobs::consume job;
+                         crate::background_jobs::settle(job, crate::background_jobs::Completed, "");
+                         crate::background_jobs::consume(job);
                          ignore
-                           ( crate_::session::replace_message session
-                              ( crate_::message::shell ~id time_created: created
-                                 shellID: shell_id ~command
-                                 status: (if killed then "killed" else "exited")
-                                 exit: 
-                                   (float_of_int result.crate::mini_live::exit_code)
-                                 time_completed: ( crate_::message::now_ms ())
-                                 output: 
-                                   {
+                           ( crate::session::replace_message(session, ( crate::message::shell(id, created, shell_id, command, (if killed { "killed" } else { "exited" } ), (rt_float_of_int(result.exit_code)), ( crate::message::now_ms()), {
                                      crate::message::output;
-                                     cursor = rt_string_length output;
-                                     size = rt_string_length output;
+                                     cursor = rt_string_length(output);
+                                     size = rt_string_length(output);
                                      truncated = false;
-                                   }
-                                 ()));
-                         persist_session ctx session)
-                       ());
-                  Ok ());
+                                   }, ()))));
+                         persist_session(ctx, session)), ()));
+                  Ok());
               on_turn_started =
-                (fun session ->
+                (|session|
                   /* write-ahead: session + admitted user message
                      persisted and the durable claim recorded before
                      the turn runs, so another terminal sees the
                      active turn and a dead owner leaves a resumable
                      claim (original store.claim) */
                   /* another terminal may have driven this session */
-}
+})
 } // RT-TODO stitch: giant decl continuation in next part
+}

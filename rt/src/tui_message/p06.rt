@@ -1,66 +1,86 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn list_item_full<T0>(line: T0) {
-let indent = leading_spaces line;
-  let rest = string_sub line indent (string_length line - indent);
-  let after_marker = |marker_len|
-    /* marker at [0..marker_len): EOL (empty item) or
-       spaces/tabs then content */
-    let n = string_length rest;
-    if marker_len >= n { Some ("", indent + marker_len + 1, "")
-    } else { if rest[marker_len] = ' ' || rest[marker_len] = '\t' {
-      let /* RT-TODO: local rec fn */ skip j col =
-        if j < n && rest[j] == ' ' { skip (j + 1) (col + 1)
-        } else { if j < n && rest[j] = '\t' {
-          skip (j + 1) (col + (4 - (col % 4)))
-        } else { (j, col);
-      let j, content_col = skip marker_len (indent + marker_len);
-      let item = string_sub rest j (n - j);
-      if item == "" { Some (item, indent + marker_len + 1, item)
-      } else { if content_col - (indent + marker_len) >= 5 {
-        let content_indent = indent + marker_len + 1;
-        Some
-          ( item,
-            content_indent,
-            string_make (content_col - content_indent) ' ' + item )
-      } else { Some (item, content_col, item }
-    else { None;
-  if
-    string_length rest >= 1
-    && (rest[0] = '-' || rest[0] = '*' || rest[0] = '+')
-  {
-    match after_marker 1 { /* RT-TODO: match arms/close */
-    Some (item, content_indent, inner) =>         Some (indent, `Bullet rest[0], item, content_indent, inner),
-    None => None
-  } else {
-    let /* RT-TODO: local rec fn */ digits i =
-      if i < string_length rest && rest[i] >= '0' && rest[i] <= '9' {
-        digits (i + 1)
-      } else { i;
-    let d = digits 0;
-    if
-      d > 0 && d <= 9 && d < string_length rest
-      && (rest[d] = '.' || rest[d] = ')')
-    {
-      match after_marker (d + 1) { /* RT-TODO: match arms/close */
-      Some (item, content_indent, inner) =>           Some
-            ( indent,
-              `Number (string_sub rest 0 (d + 1)),
-              item,
-              content_indent,
-              inner )
-      None => None
-    } else { None
-}}}}}}}}}}}
-}
-pub fn list_item<T0>(line: T0) {
-match list_item_full line { /* RT-TODO: match arms/close */
-  Some (indent, kind, item, _, _) => Some (indent, kind, item),
-  None => None
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+use super::AnchorTarget::*;
 
-/* --- GFM table (tableOptions style:"grid", cellPaddingX:1,
-   borderColor: Theme.border.base) --- */
-}}
+pub fn list_item_full(line: &str) -> Option<(i64, (&'static str, String), String, i64, String)> {
+    let indent = leading_spaces(line);
+    let rest = string_sub(line, indent, string_length(line) - indent);
+    let bytes = rest.as_bytes();
+    let n = bytes.len() as i64;
+    let after_marker = |marker_len: i64| -> Option<(String, i64, String)> {
+        // marker at [0..marker_len): EOL (empty item) or
+        // spaces/tabs then content
+        if marker_len >= n {
+            Some((String::new(), indent + marker_len + 1, String::new()))
+        } else if bytes[marker_len as usize] == b' ' || bytes[marker_len as usize] == b'\t' {
+            let mut j = marker_len;
+            let mut col = indent + marker_len;
+            while j < n && (bytes[j as usize] == b' ' || bytes[j as usize] == b'\t') {
+                if bytes[j as usize] == b' ' {
+                    j += 1;
+                    col += 1;
+                } else {
+                    j += 1;
+                    col += 4 - (col % 4);
+                }
+            }
+            let item = string_sub(&rest, j, n - j);
+            if item == "" {
+                Some((item.clone(), indent + marker_len + 1, item))
+            } else if col - (indent + marker_len) >= 5 {
+                let content_indent = indent + marker_len + 1;
+                let inner = string_make(col - content_indent, b' ') + &item;
+                Some((item, content_indent, inner))
+            } else {
+                Some((item.clone(), col, item))
+            }
+        } else {
+            None
+        }
+    };
+    if n >= 1 && (bytes[0] == b'-' || bytes[0] == b'*' || bytes[0] == b'+') {
+        match after_marker(1) {
+            Some((item, content_indent, inner)) =>
+                Some((indent, ("Bullet", string_make(1, bytes[0])), item, content_indent, inner)),
+            None => None,
+        }
+    } else {
+        let mut d = 0i64;
+        while d < n && bytes[d as usize] >= b'0' && bytes[d as usize] <= b'9' {
+            d += 1;
+        }
+        if d > 0 && d <= 9 && d < n && (bytes[d as usize] == b'.' || bytes[d as usize] == b')') {
+            match after_marker(d + 1) {
+                Some((item, content_indent, inner)) =>
+                    Some((indent, ("Number", string_sub(&rest, 0, d + 1)), item, content_indent, inner)),
+                None => None,
+            }
+        } else {
+            None
+        }
+    }
+}
+
+pub fn list_item(line: &str) -> Option<(i64, (&'static str, String), String)> {
+    match list_item_full(line) {
+        Some((indent, kind, item, _, _)) => Some((indent, kind, item)),
+        None => None,
+    }
+}
+#[derive(Clone, Copy, PartialEq, Drop)]
 pub enum TableAlign {
     Align_left,
     Align_center,
@@ -71,260 +91,274 @@ pub enum TableAlign {
    its pipes only when a closing run of the opening run's length
    exists later in the row (a double-backtick span holding a pipe
    is one cell, an unmatched backtick protects nothing), and
-   "\\|" is an escaped backslash followed by a separator, not an
+   "\\|" is an escaped backslash followed by a separator, !an
    escaped pipe. */
-pub fn split_table_row<T0>(line: T0) {
-let t = trim line;
-  let n = string_length t;
-  let mut = |cells| Vec::new();
-  let buf = buffer_create 32;
-  let mut = |ended_sep| false;
-  let tick_run = |i|
-    let /* RT-TODO: local rec fn */ go j = if j < n && t[j] = '`' { go (j + 1) } else { j;
-    go i - i;
-  let has_close = |i, count|
-    let /* RT-TODO: local rec fn */ go j =
-      if j >= n { false
-      } else { if t[j] = '`' {
-        let run = tick_run j;
-        run = count || go (j + run)
-      } else { go (j + 1);
-    go i;
-  let /* RT-TODO: local rec fn */ go i code =
-    if i >= n { cells: buffer_contents buf  /* RT-TODO: cons */ +  cells
-    } else { if code = 0 && t[i] = '\\' && i + 1 < n
-            && (t[i + 1] = '|' || t[i + 1] = '\\' || t[i + 1] = '`')
-    { { }
-      buffer_add_substring buf t i 2;
-      go (i + 2) code
-}
-    else { if t[i] = '`' { {
-      let run = tick_run i;
-      buffer_add_substring buf t i run;
-      if code == 0 {
-        go (i + run) (if has_close (i + run) run { run } else { 0 }
-      else { go (i + run) (if run = code { 0 } else { code }
-}
-    else { if t[i] = '|' && code = 0 { {
-      cells = buffer_contents buf  /* RT-TODO: cons */ +  cells;
-      buffer_clear buf;
-      ended_sep = i = n - 1;
-      go (i + 1) code
-}
-    else { {
-      buffer_add_char buf t[i];
-      go (i + 1) code
-    };
-  go 0 0;
-  let cells = list_rev cells;
-  let cells =
-    match cells { /* RT-TODO: match arms/close */
-    first  /* RT-TODO: cons */ +  rest if trim first = "" && starts_with "|" t => rest,
-    _ => cells;
-  let cells =
-    match list_rev cells { /* RT-TODO: match arms/close */
-    _last  /* RT-TODO: cons */ +  rest if ended_sep => list_rev rest,
-    _ => cells;
-  map_tail trim cells
 
-/* delimiter row | --- | :---: | ---: | -> alignments */
-}}}}}}}}}}
-}}}}
-pub fn table_delimiter<T0>(line: T0) {
-if !(contains line "-") { None
-  } else {
-    let cells = split_table_row line;
-    let parse = |cell|
-      let c = trim cell;
-      let len = string_length c;
-      if len == 0 { None
-      } else {
-        let left = c[0] = ':';
-        let right = len > 1 && c[len - 1] = ':';
-        let core =
-          string_sub c (if left { 1 } else { 0 }
-            (len - (if left { 1 } else { 0) - if right { 1 } else { 0);
-        if core != "" && string_for_all (|ch| ch == '-') core {
-          Some
-            (if left && right { Align_center
-             } else { if right { Align_right
-             } else { Align_left }
-        else { None;
-    let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => Some (list_rev acc),
-      cell  /* RT-TODO: cons */ +  rest => (
-          match parse cell { /* RT-TODO: match arms/close */
-          Some(a) => go (a  /* RT-TODO: cons */ +  acc) rest,
-          None => None);
-    match cells { /* RT-TODO: match arms/close */ Vec::new() => None | _ => go Vec::new() cells
-
-/* A link marker opened in one wrapped cell line and closed in
-   a later one would otherwise stay open across the other
-   cells sharing the visual row, so clicks there would resolve
-   to this cell's file: close it at each line end and reopen
-   it on the next line of the same cell. */
-}}}}}}}}}}
-}
-pub fn balance_link_markers<T0>(lines: T0) {
-let mut = |open_marker| None;
-  map_tail
-    (|line|       let prefix =
-        match open_marker { /* RT-TODO: match arms/close */ Some(marker) => marker | None => "";
-      let n = string_length line;
-      let /* RT-TODO: local rec fn */ scan i =
-        if i < n {
-          if line[i] == '\002' || line[i] = '\005' {
-            match
-              string_index_from_opt line (i + 1)
-                (if line[i] = '\002' { '\003' } else { '\006' }
-            with
-            Some(stop) =>                 open_marker = Some (string_sub line i (stop + 1 - i));
-                scan (stop + 1)
-            None => scan (i + 1)
-          } else { if line[i] = '\004' { {
-            open_marker = None;
-            scan (i + 1)
-}
-          else { scan (i + 1);
-      scan 0;
-      prefix + line
-      + (match open_marker { /* RT-TODO: match arms/close */ Some(_) => "\004" | None => ""))
-    lines
-}}}}}}
-}
-pub fn render_table<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(file_link: T0, file_link_targets: T1, false_arg2: T2, refs: T3, color: T4, theme: T5, mode: T6, base_fg: T7, width: T8, header: T9, aligns: T10, rows: T11) /* RT-TODO: labelled/optional params */ {
-let md = theme.crate::tui_theme::markdown;
-  let cols = list_length aligns;
-  let normalize = |cells|
-    let /* RT-TODO: local rec fn */ go i acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => if i >= cols { list_rev acc } else { go (i + 1) (""  /* RT-TODO: cons */ +  acc) Vec::new(),
-      cell  /* RT-TODO: cons */ +  rest =>           if i >= cols { list_rev acc } else { go (i + 1) (cell  /* RT-TODO: cons */ +  acc) rest;
-    go 0 Vec::new() cells;
-  let header = normalize header;
-  let rows = map_tail normalize rows;
-  let plain = |cell|
-    inline_markdown false theme mode base_fg cell;
-  let natural =
-    array_init cols (|i|         list_fold_left
-          (|acc row| max acc (crate::tui::text_width (plain (list_nth row i))))
-          (crate::tui::text_width (plain (list_nth header i)))
-          rows);
-  /* inner column width includes cellPaddingX 1 on both sides;
-     the grid fills the available width: extra space is shared
-     equally (first columns take the remainder), a too-wide table
-     shrinks columns proportionally to their natural width */
-  let borders = cols + 1;
-  let available = max (cols * 3 + borders) width;
-  let inner_total = available - borders;
-  let natural_inner =
-    array_map (|w| w + 2) natural;
-  let natural_total = array_fold_left ( + ) 0 natural_inner;
-  let inner =
-    if natural_total <= inner_total { {
-      let extra = inner_total - natural_total;
-      let share = extra / cols; let rem = extra % cols;
-      array_mapi
-        (|i w| w + share + if i < rem { 1 } else { 0 }
-        natural_inner
-}
-    else { {
-      let scaled =
-        array_map
-          (|w| max 3 (w * inner_total / natural_total))
-          natural_inner;
-      /* fix rounding drift on the widest columns */
-      let mut = |total| (array_fold_left ( + ) 0 scaled);
-      let mut = |guard| 0;
-      while total > inner_total && guard < 10000 {
-        guard += 1;
-        let mut = |widest| 0;
-        array_iteri
-          (|i w| if w > scaled[widest] { widest: i)
-          scaled;
-        if scaled[widest] > 3 { {
-          scaled[widest] = scaled[widest] - 1;
-          total -= 1
-}
-        else { total: inner_total
-      };
-      let mut = |guard| 0;
-      while total < inner_total && guard < 10000 {
-        guard += 1;
-        let mut = |widest| 0;
-        array_iteri
-          (|i w| if w > scaled[widest] { widest: i)
-          scaled;
-        scaled[widest] = scaled[widest] + 1;
-        total += 1
-      };
-      scaled
+pub fn split_table_row(line: &str) -> Vec<String> {
+    let t = trim(line);
+    let bytes = t.as_bytes();
+    let n = bytes.len() as i64;
+    let mut cells: Vec<String> = Vec::new();
+    let mut buf = buffer_create(32);
+    let mut ended_sep = false;
+    let tick_run = |i: i64| -> i64 {
+        let mut j = i;
+        while j < n && bytes[j as usize] == b'`' {
+            j += 1;
+        }
+        j - i
     };
-  let border_fg = theme.crate::tui_theme::border_base;
-  let border_line = |left, mid, right|
-    styled color border_fg
-      (left
-      + string_concat mid
-          (array_to_list
-             (array_map
-                (|w| string_concat "" (list_init w (|_| "─")))
-                inner))
-      + right);
-  let render_row = |header_row, cells|
-    let wrapped_cells =
-      mapi_tail
-        (|i cell|           let content_w = max 1 (inner[i] - 2);
-          let rendered =
-            if header_row {
-              inline_markdown true refs file_link
-                file_link_targets color theme mode
-                md.heading cell
+    let has_close = |i: i64, count: i64| -> bool {
+        let mut j = i;
+        loop {
+            if j >= n {
+                return false;
+            } else if bytes[j as usize] == b'`' {
+                let run = tick_run(j);
+                if run == count {
+                    return true;
+                }
+                j += run;
             } else {
-              inline_markdown refs file_link file_link_targets
-                color theme mode base_fg cell;
-          balance_link_markers (wrap_styled content_w rendered))
-        cells;
-    let height =
-      list_fold_left (|acc l| max acc (list_length l)) 1 wrapped_cells;
-    list_init height (|r|         let parts =
-          mapi_tail
-            (|i lines|               let content_w = max 1 (inner[i] - 2);
-              let text =
-                if r < list_length lines { list_nth lines r } else { "";
-              let visible = visible_width text;
-              let pad = max 0 (content_w - visible);
-              let left_pad, right_pad =
-                match list_nth aligns i { /* RT-TODO: match arms/close */
-                Align_left => (0, pad),
-                Align_right => (pad, 0),
-                Align_center => (pad / 2, pad - pad / 2);
-              " " + string_make left_pad ' ' + text
-              + string_make right_pad ' ' + " ")
-            wrapped_cells;
-        styled color border_fg "│"
-        + string_concat (styled color border_fg "│") parts
-        + styled color border_fg "│");
-  let separator = border_line "├" "┼" "┤";
-  [ border_line "┌" "┬" "┐" ]
-  + render_row true header
-  /* the grid separator under the header shows even with no body
-     rows; with rows it is the separator before the first row */
-  + (match rows { /* RT-TODO: match arms/close */ Vec::new() => [ separator ] | _ => Vec::new())
-  + concat_map_tail
-      (|row| separator  /* RT-TODO: cons */ +  render_row false row)
-      rows
-  + [ border_line "└" "┴" "┘" ]
+                j += 1;
+            }
+        }
+    };
+    let mut i = 0i64;
+    let mut code = 0i64;
+    loop {
+        if i >= n {
+            cells.push(buffer_contents(&buf));
+            break;
+        } else if code == 0 && bytes[i as usize] == b'\\' && i + 1 < n
+            && (bytes[(i + 1) as usize] == b'|' || bytes[(i + 1) as usize] == b'\\'
+                || bytes[(i + 1) as usize] == b'`')
+        {
+            buffer_add_substring(&mut buf, &t, i, 2);
+            i += 2;
+        } else if bytes[i as usize] == b'`' {
+            let run = tick_run(i);
+            buffer_add_substring(&mut buf, &t, i, run);
+            if code == 0 {
+                code = if has_close(i + run, run) { run } else { 0 };
+            } else if run == code {
+                code = 0;
+            }
+            i += run;
+        } else if bytes[i as usize] == b'|' && code == 0 {
+            cells.push(buffer_contents(&buf));
+            buffer_clear(&mut buf);
+            ended_sep = i == n - 1;
+            i += 1;
+        } else {
+            buffer_add_char(&mut buf, bytes[i as usize]);
+            i += 1;
+        }
+    }
+    if !cells.is_empty() && trim(&cells[0]) == "" && starts_with("|", &t) {
+        cells.remove(0);
+    }
+    if ended_sep && !cells.is_empty() {
+        cells.pop();
+    }
+    map_tail(|c: String| trim(&c), cells)
+}
 
-/* Block markdown: headings, blockquote, hr, lists, fenced code,
-   paragraphs. [fg] overrides the base text color (reasoning body
-   renders in text.muted). */
-/* Per-source-line render cache: block rendering is line-local
-   apart from fence state, so a streaming reply reuses every
-   completed line and only re-renders the growing tail line.
-   Bounded: LRU eviction past 16384 entries / 8MB. */
-}}}}}}}}}}}}
-}}
+pub fn table_delimiter(line: &str) -> Option<Vec<TableAlign>> {
+    if !contains(line, "-") {
+        return None;
+    }
+    let cells = split_table_row(line);
+    if cells.is_empty() {
+        return None;
+    }
+    let mut acc = Vec::new();
+    for cell in &cells {
+        let c = trim(cell);
+        let len = string_length(&c);
+        if len == 0 {
+            return None;
+        }
+        let bytes = c.as_bytes();
+        let left = bytes[0] == b':';
+        let right = len > 1 && bytes[(len - 1) as usize] == b':';
+        let core = string_sub(&c, if left { 1 } else { 0 },
+            len - (if left { 1 } else { 0 }) - (if right { 1 } else { 0 }));
+        if core != "" && string_for_all(|ch| ch == b'-', &core) {
+            acc.push(if left && right { Align_center }
+                else if right { Align_right }
+                else { Align_left });
+        } else {
+            return None;
+        }
+    }
+    Some(acc)
+}
+
+pub fn balance_link_markers(lines: Vec<String>) -> Vec<String> {
+    let mut open_marker: Option<String> = None;
+    let mut out = Vec::new();
+    for line in lines {
+        let prefix = match &open_marker {
+            Some(marker) => marker.clone(),
+            None => String::new(),
+        };
+        let bytes = line.as_bytes();
+        let n = bytes.len() as i64;
+        let mut i = 0i64;
+        while i < n {
+            if bytes[i as usize] == 2 || bytes[i as usize] == 5 {
+                let close = if bytes[i as usize] == 2 { 3u8 } else { 6u8 };
+                match string_index_from_opt(&line, i + 1, close) {
+                    Some(stop) => {
+                        open_marker = Some(string_sub(&line, i, stop + 1 - i));
+                        i = stop + 1;
+                    }
+                    None => i += 1,
+                }
+            } else if bytes[i as usize] == 4 {
+                open_marker = None;
+                i += 1;
+            } else {
+                i += 1;
+            }
+        }
+        let suffix = if open_marker.is_some() { "\u{4}" } else { "" };
+        out.push(prefix + &line + suffix);
+    }
+    out
+}
+
+pub fn render_table(file_link: Option<&dyn Fn(&str) -> Option<String>>, file_link_targets: bool, refs: &[(String, String)], color: bool, theme: &crate::tui_theme::Tui_theme, mode: MarkdownMode, base_fg: crate::tui_theme::Color, width: i64, header: Vec<String>, aligns: Vec<TableAlign>, rows: Vec<Vec<String>>) -> Vec<String> {
+    let md = &theme.markdown;
+    let cols = aligns.len() as i64;
+    let normalize = |cells: Vec<String>| -> Vec<String> {
+        let mut out: Vec<String> = cells.into_iter().take(cols as usize).collect();
+        while (out.len() as i64) < cols {
+            out.push(String::new());
+        }
+        out
+    };
+    let header = normalize(header);
+    let rows: Vec<Vec<String>> = map_tail(normalize, rows);
+    let plain = |cell: &str| -> String {
+        inline_markdown(false, false, false, false, &[], false, false, None, false, None, false,
+            false, theme, mode, base_fg.clone(), cell)
+    };
+    let mut natural: Vec<i64> = Vec::new();
+    for i in 0..cols {
+        let mut w = crate::tui::text_width(&plain(&header[i as usize]));
+        for row in &rows {
+            w = max(w, crate::tui::text_width(&plain(&row[i as usize])));
+        }
+        natural.push(w);
+    }
+    // inner column width includes cellPaddingX 1 on both sides;
+    // the grid fills the available width: extra space is shared
+    // equally (first columns take the remainder), a too-wide table
+    // shrinks columns proportionally to their natural width
+    let borders = cols + 1;
+    let available = max(cols * 3 + borders, width);
+    let inner_total = available - borders;
+    let natural_inner: Vec<i64> = natural.iter().map(|w| w + 2).collect();
+    let natural_total: i64 = natural_inner.iter().sum();
+    let inner: Vec<i64> = if natural_total <= inner_total {
+        let extra = inner_total - natural_total;
+        let share = extra / cols;
+        let rem = extra % cols;
+        natural_inner.iter().enumerate()
+            .map(|(i, w)| w + share + if (i as i64) < rem { 1 } else { 0 })
+            .collect()
+    } else {
+        let mut scaled: Vec<i64> = natural_inner.iter()
+            .map(|w| max(3, w * inner_total / natural_total)).collect();
+        // fix rounding drift on the widest columns
+        let mut total: i64 = scaled.iter().sum();
+        let mut guard = 0i64;
+        while total > inner_total && guard < 10000 {
+            guard += 1;
+            let mut widest = 0usize;
+            for (i, w) in scaled.iter().enumerate() {
+                if *w > scaled[widest] { widest = i; }
+            }
+            if scaled[widest] > 3 {
+                scaled[widest] -= 1;
+                total -= 1;
+            } else {
+                total = inner_total;
+            }
+        }
+        let mut guard = 0i64;
+        while total < inner_total && guard < 10000 {
+            guard += 1;
+            let mut widest = 0usize;
+            for (i, w) in scaled.iter().enumerate() {
+                if *w > scaled[widest] { widest = i; }
+            }
+            scaled[widest] += 1;
+            total += 1;
+        }
+        scaled
+    };
+    let border_fg = theme.border_base.clone();
+    let border_line = |left: &str, mid: &str, right: &str| -> String {
+        let parts: Vec<String> = inner.iter()
+            .map(|w| "─".repeat(*w as usize)).collect();
+        styled(color, border_fg.clone(),
+            &(left.to_string() + &parts.join(mid) + right))
+    };
+    let render_row = |header_row: bool, cells: &Vec<String>| -> Vec<String> {
+        let wrapped_cells: Vec<Vec<String>> = cells.iter().enumerate().map(|(i, cell)| {
+            let content_w = max(1, inner[i] - 2);
+            let rendered = if header_row {
+                inline_markdown(true, false, false, false, refs, false, false, None, false,
+                    file_link, file_link_targets, color, theme, mode, md.heading.clone(), cell)
+            } else {
+                inline_markdown(false, false, false, false, refs, false, false, None, false,
+                    file_link, file_link_targets, color, theme, mode, base_fg.clone(), cell)
+            };
+            balance_link_markers(wrap_styled(content_w, &rendered))
+        }).collect();
+        let height = wrapped_cells.iter().map(|l| l.len() as i64).fold(1, max);
+        let mut out = Vec::new();
+        for r in 0..height {
+            let parts: Vec<String> = wrapped_cells.iter().enumerate().map(|(i, lines)| {
+                let content_w = max(1, inner[i] - 2);
+                let text = if r < lines.len() as i64 { lines[r as usize].clone() } else { String::new() };
+                let visible = visible_width(&text);
+                let pad = max(0, content_w - visible);
+                let (left_pad, right_pad) = match aligns[i] {
+                    Align_left => (0, pad),
+                    Align_right => (pad, 0),
+                    Align_center => (pad / 2, pad - pad / 2),
+                };
+                " ".to_string() + &string_make(left_pad, b' ') + &text
+                    + &string_make(right_pad, b' ') + " "
+            }).collect();
+            out.push(styled(color, border_fg.clone(), "│")
+                + &parts.join(&styled(color, border_fg.clone(), "│"))
+                + &styled(color, border_fg.clone(), "│"));
+        }
+        out
+    };
+    let separator = border_line("├", "┼", "┤");
+    let mut out = vec![border_line("┌", "┬", "┐")];
+    out.extend(render_row(true, &header));
+    // the grid separator under the header shows even with no body
+    // rows; with rows it is the separator before the first row
+    if rows.is_empty() {
+        out.push(separator.clone());
+    }
+    for row in &rows {
+        out.push(separator.clone());
+        out.extend(render_row(false, row));
+    }
+    out.push(border_line("└", "┴", "┘"));
+    out
+}
+#[derive(Clone, Drop)]
 pub struct MarkdownLineEntry {
-    pub ml_theme: crate::tui_theme::TuiTheme,
+    pub ml_theme: crate::tui_theme::Tui_theme,
     pub ml_lines: Vec<String>,
     pub ml_fence: bool,
 }/* Bounded caches evict least-recently-used first.
@@ -335,124 +369,543 @@ pub struct MarkdownLineEntry {
    alone let a few huge tool results pin hundreds of MB of
    rendered lines (memory red line: RSS must stay far under
    1G on low-spec machines). */
+// OCaml mutable doubly-linked list shared between the table and
+// the head/tail chain: Arc<Mutex<..>> preserves the sharing.
+#[derive(Drop)]
 pub struct CacheNode<A> {
     pub cn_key: String,
-    pub cn_value: String,
+    pub cn_value: A,
     pub cn_size: i64,
-    pub cn_prev: Option<CacheNode>,
-    pub cn_next: Option<CacheNode>,
+    pub cn_prev: Option<std::sync::Arc<std::sync::Mutex<CacheNode<A>>>>,
+    pub cn_next: Option<std::sync::Arc<std::sync::Mutex<CacheNode<A>>>>,
     pub cn_ref: bool,
 }
+
+#[derive(Drop)]
 pub struct BoundedCache<A> {
-    pub bc_table: std::collections::HashMap<String, CacheNode>,
-    pub bc_head: Option<CacheNode>,
-    /* RT-TODO: field / * most recent */
-  pub bc_tail: Option<CacheNode>,
-    /* RT-TODO: field / * eviction end */
-  pub bc_entry_cap: i64,
+    pub bc_table: std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<CacheNode<A>>>>,
+    pub bc_head: Option<std::sync::Arc<std::sync::Mutex<CacheNode<A>>>>, // most recent
+    pub bc_tail: Option<std::sync::Arc<std::sync::Mutex<CacheNode<A>>>>, // eviction end
+    pub bc_entry_cap: i64,
     pub bc_byte_cap: i64,
-    pub bc_size_of: Box<dyn Fn(_) -> i64>,
+    pub bc_size_of: Box<dyn Fn(&A) -> i64 + Drop + Send + Sync>,
     pub bc_bytes: i64,
 }
-pub fn lines_bytes<T0>(lines: T0) {
-list_fold_left (|acc line| acc + string_length line + 32) 64 lines
-}
-pub fn bounded_cache<T0, T1, T2>(entry_cap: T0, byte_cap: T1, size_of: T2) /* RT-TODO: labelled/optional params */ {
-{
-    bc_table = hashtbl_create 256;
-    bc_head = None;
-    bc_tail = None;
-    bc_entry_cap = entry_cap;
-    bc_byte_cap = byte_cap;
-    bc_size_of = size_of;
-    bc_bytes = 0;
-}}
-pub fn cache_unlink<T0, T1>(cache: T0, node: T1) {
-(match node.cn_prev { /* RT-TODO: match arms/close */
-   Some(prev) => prev.cn_next = node.cn_next,
-   None => cache.bc_head = node.cn_next);
-  (match node.cn_next { /* RT-TODO: match arms/close */
-   Some(next) => next.cn_prev = node.cn_prev,
-   None => cache.bc_tail = node.cn_prev);
-  node.cn_prev = None;
-  node.cn_next = None
-}}}
-pub fn cache_push_head<T0, T1>(cache: T0, node: T1) {
-node.cn_prev = None;
-  node.cn_next = cache.bc_head;
-  (match cache.bc_head { /* RT-TODO: match arms/close */
-   Some(head) => head.cn_prev = Some(node),
-   None => cache.bc_tail = Some(node));
-  cache.bc_head = Some(node)
 
-/* Clock/second-chance LRU: a hit only sets the referenced
-   flag (no relink, no allocation -- promoting on every hit
-   relinked the whole history list every frame and allocated
-   option blocks per message). Eviction gives referenced nodes
-   a second chance by moving them to the head and clearing the
-   flag, so the visible/recent transcript window survives and
-   only cold history re-renders. */
-}}
-pub fn cache_find<T0, T1>(cache: T0, key: T1) {
-match hashtbl_find_opt cache.bc_table key { /* RT-TODO: match arms/close */
-  None => None,
-  Some(node) =>       node.cn_ref = true;
-      Some(node).cn_value
-}}
-pub fn cache_put<T0, T1, T2>(cache: T0, key: T1, value: T2) {
-let size = cache.bc_size_of value + string_length key + 64;
-  /* A single huge entry (2MB assistant text renders to many MB
-     of ANSI lines) must not flush the whole cache and then pin
-     itself: Skip Caching Past A Quarter Of The Byte Cap. It
-     re-renders on demand; everything else stays cached. */
-  if size > cache.bc_byte_cap / 4 { {
-    match hashtbl_find_opt cache.bc_table key { /* RT-TODO: match arms/close */
-    Some(node) =>         cache_unlink cache node;
-        hashtbl_remove cache.bc_table key;
-        cache.bc_bytes = cache.bc_bytes - node.cn_size
-    None => ()
+pub fn lines_bytes(lines: &Vec<String>) -> i64 {
+    lines.iter().fold(64, |acc, line| acc + string_length(line) + 32)
 }
-  else { {
-    (match hashtbl_find_opt cache.bc_table key { /* RT-TODO: match arms/close */
-     Some(node) =>          cache.bc_bytes = cache.bc_bytes - node.cn_size + size;
-         node.cn_value = value;
-         node.cn_size = size;
-         node.cn_ref = true
-     None =>          let node =
-           {
-             cn_key = key;
-             cn_value = value;
-             cn_size = size;
-             cn_prev = None;
-             cn_next = None;
-             cn_ref = true;
-           };
-         hashtbl_replace cache.bc_table key node;
-         cache_push_head cache node;
-         cache.bc_bytes = cache.bc_bytes + size);
-    while
-      (hashtbl_length cache.bc_table > cache.bc_entry_cap
-      || cache.bc_bytes > cache.bc_byte_cap)
-      && cache.bc_tail != None
+
+pub fn bounded_cache<A: Drop>(entry_cap: i64, byte_cap: i64, size_of: Box<dyn Fn(&A) -> i64 + Drop + Send + Sync>) -> BoundedCache<A> {
+    BoundedCache {
+        bc_table: std::collections::HashMap::new(),
+        bc_head: None,
+        bc_tail: None,
+        bc_entry_cap: entry_cap,
+        bc_byte_cap: byte_cap,
+        bc_size_of: size_of,
+        bc_bytes: 0,
+    }
+}
+
+pub fn cache_unlink<A: Drop>(cache: &mut BoundedCache<A>, node: &std::sync::Arc<std::sync::Mutex<CacheNode<A>>>) {
+    let prev = node.lock().cn_prev.clone();
+    let next = node.lock().cn_next.clone();
+    match &prev {
+        Some(p) => p.lock().cn_next = next.clone(),
+        None => cache.bc_head = next.clone(),
+    }
+    match &next {
+        Some(nx) => nx.lock().cn_prev = prev.clone(),
+        None => cache.bc_tail = prev.clone(),
+    }
+    node.lock().cn_prev = None;
+    node.lock().cn_next = None;
+}
+
+pub fn cache_push_head<A: Drop>(cache: &mut BoundedCache<A>, node: &std::sync::Arc<std::sync::Mutex<CacheNode<A>>>) {
+    node.lock().cn_prev = None;
+    node.lock().cn_next = cache.bc_head.clone();
+    match &cache.bc_head {
+        Some(head) => head.lock().cn_prev = Some(node.clone()),
+        None => cache.bc_tail = Some(node.clone()),
+    }
+    cache.bc_head = Some(node.clone());
+}
+
+// Clock/second-chance LRU: a hit only sets the referenced
+// flag (no relink, no allocation -- promoting on every hit
+// relinked the whole history list every frame and allocated
+// option blocks per message). Eviction gives referenced nodes
+// a second chance by moving them to the head and clearing the
+// flag, so the visible/recent transcript window survives and
+// only cold history re-renders.
+pub fn cache_find<A: Clone + Drop>(cache: &BoundedCache<A>, key: &str) -> Option<A> {
+    match cache.bc_table.get(key) {
+        None => None,
+        Some(node) => {
+            node.lock().cn_ref = true;
+            Some(node.lock().cn_value.clone())
+        }
+    }
+}
+
+pub fn cache_put<A: Drop>(cache: &mut BoundedCache<A>, key: String, value: A) {
+    let size = (cache.bc_size_of)(&value) + string_length(&key) + 64;
+    // A single huge entry (2MB assistant text renders to many MB
+    // of ANSI lines) must not flush the whole cache and then pin
+    // itself: skip caching past a quarter of the byte cap. It
+    // re-renders on demand; everything else stays cached.
+    if size > cache.bc_byte_cap / 4 {
+        if let Some(node) = cache.bc_table.remove(&key) {
+            let node_size = node.lock().cn_size;
+            cache_unlink(cache, &node);
+            cache.bc_bytes -= node_size;
+        }
+        return;
+    }
+    match cache.bc_table.get(&key).cloned() {
+        Some(node) => {
+            let old_size = node.lock().cn_size;
+            cache.bc_bytes = cache.bc_bytes - old_size + size;
+            let mut n = node.lock();
+            n.cn_value = value;
+            n.cn_size = size;
+            n.cn_ref = true;
+        }
+        None => {
+            let node = std::sync::Arc::new(std::sync::Mutex::new(CacheNode {
+                cn_key: key.clone(),
+                cn_value: value,
+                cn_size: size,
+                cn_prev: None,
+                cn_next: None,
+                cn_ref: true,
+            }));
+            cache.bc_table.insert(key, node.clone());
+            cache_push_head(cache, &node);
+            cache.bc_bytes += size;
+        }
+    }
+    while (cache.bc_table.len() as i64 > cache.bc_entry_cap
+        || cache.bc_bytes > cache.bc_byte_cap)
+        && cache.bc_tail.is_some()
     {
-      match cache.bc_tail { /* RT-TODO: match arms/close */
-      Some(node) if node.cn_ref && cache.bc_head != Some(node) =>           /* second chance: referenced since last sweep */
-          node.cn_ref = false;
-          cache_unlink cache node;
-          cache_push_head cache node
-      Some(node) =>           cache_unlink cache node;
-          hashtbl_remove cache.bc_table node.cn_key;
-          cache.bc_bytes = cache.bc_bytes - node.cn_size
-      None => ()
-}}}}}}
-}}
-pub fn cache_stats<T0>(cache: T0) {
-(hashtbl_length cache.bc_table, cache.bc_bytes, cache.bc_byte_cap)
+        let node = cache.bc_tail.clone().unwrap();
+        let referenced = node.lock().cn_ref;
+        let is_head = match &cache.bc_head {
+            Some(head) => std::sync::Arc::ptr_eq(head, &node),
+            None => false,
+        };
+        if referenced && !is_head {
+            // second chance: referenced since last sweep
+            node.lock().cn_ref = false;
+            cache_unlink(cache, &node);
+            cache_push_head(cache, &node);
+        } else {
+            let node_key = node.lock().cn_key.clone();
+            let node_size = node.lock().cn_size;
+            cache_unlink(cache, &node);
+            cache.bc_table.remove(&node_key);
+            cache.bc_bytes -= node_size;
+        }
+    }
 }
-pub fn markdown_line_cache() {
-bounded_cache 16384
-    
-      (crate::gc_policy::by_tier 8192 3072 1024 384 ()
-      * 1024)
-    (|entry| lines_bytes entry.ml_lines)
+
+pub fn cache_stats<A: Drop>(cache: &BoundedCache<A>) -> (i64, i64, i64) {
+    (cache.bc_table.len() as i64, cache.bc_bytes, cache.bc_byte_cap)
 }
+
+pub static MARKDOWN_LINE_CACHE: std::sync::Mutex<Option<BoundedCache<MarkdownLineEntry>>> =
+    std::sync::Mutex::new(None);
+
+pub fn markdown_line_cache() -> std::sync::MutexGuard<'static, Option<BoundedCache<MarkdownLineEntry>>> {
+    let mut guard = MARKDOWN_LINE_CACHE.lock();
+    if guard.is_none() {
+        *guard = Some(bounded_cache(16384,
+            crate::gc_policy::by_tier(8192, 3072, 1024, 384, ()) * 1024,
+            Box::new(|entry: &MarkdownLineEntry| lines_bytes(&entry.ml_lines))));
+    }
+    guard
+}
+
+pub fn entity_at(env: &InlineEnv, i: i64) -> Option<(String, i64)> {
+    /* CommonMark entity references: numeric (decimal/hex, with
+       the spec's replacement rules) and named. &nbsp; is U+00A0,
+       not empty; an unknown name stays literal. */
+    let n = ie_n(env);
+    let utf8 = |cp: i64| -> String {
+        let mut buf = buffer_create(4);
+        buffer_add_utf_8_uchar(&mut buf, cp);
+        buffer_contents(&buf)
+    };
+    /* Named references are the full HTML5 table (Html_entities),
+       not a hand-picked subset: &AElig; &eacute; &Omega; &Tab;
+       &colon; all decode, an unknown name stays literal, and the
+       trailing semicolon is required. */
+    let named = {
+        let mut j = i + 1;
+        while j < n && ie_byte(env, j).is_ascii_alphanumeric() {
+            j += 1;
+        }
+        if j > i + 1 && j < n && ie_byte(env, j) == b';' {
+            crate::html_entities::lookup(&ie_sub(env, i + 1, j - i - 1))
+                .map(|rep| (rep, j + 1))
+        } else {
+            None
+        }
+    };
+    let whitespace_to_space = |rep: &str| -> String {
+        /* &NewLine; / &#10; decode to a newline: a literal
+           newline inside a rendered line would break the line
+           geometry (each string is one row), so it shows as a
+           space.  &Tab; stays a literal tab (par290). */
+        rep.replace('\n', " ").replace('\r', " ")
+    };
+    if let Some((rep, after)) = named {
+        return Some((whitespace_to_space(&rep), after));
+    }
+    if i + 2 < n && ie_byte(env, i + 1) == b'#' {
+        let hex = i + 3 < n && (ie_byte(env, i + 2) == b'x' || ie_byte(env, i + 2) == b'X');
+        let start = if hex { i + 3 } else { i + 2 };
+        let digit = |c: u8| -> Option<i64> {
+            if c.is_ascii_digit() {
+                Some(c as i64 - 48)
+            } else if hex && (b'a'..=b'f').contains(&c) {
+                Some(c as i64 - 87)
+            } else if hex && (b'A'..=b'F').contains(&c) {
+                Some(c as i64 - 55)
+            } else {
+                None
+            }
+        };
+        let mut j = start;
+        let mut acc: i64 = 0;
+        let mut count: i64 = 0;
+        while j < n {
+            match digit(ie_byte(env, j)) {
+                Some(d) if count < if hex { 6 } else { 7 } => {
+                    acc = acc * if hex { 16 } else { 10 } + d;
+                    count += 1;
+                    j += 1;
+                }
+                _ => break,
+            }
+        }
+        if count > 0 && j < n && ie_byte(env, j) == b';' {
+            /* 0, surrogates and out-of-range become U+FFFD */
+            let cp = if acc == 0 || acc > 0x10FFFF || (acc >= 0xD800 && acc <= 0xDFFF) {
+                0xFFFD
+            } else {
+                acc
+            };
+            return Some((
+                if cp == 10 || cp == 13 { " ".to_string() } else { utf8(cp) },
+                j + 1,
+            ));
+        }
+    }
+    None
+}
+
+
+#[derive(Clone, Drop)]
+pub struct InlineSlot {
+    pub is_node: InlineNode,
+    pub is_prev: Option<usize>,
+    pub is_next: Option<usize>,
+}
+
+pub fn process_emphasis(nodes: Vec<InlineNode>) -> Vec<InlineNode> {
+    let mut slots: Vec<InlineSlot> = nodes
+        .into_iter()
+        .map(|node| InlineSlot { is_node: node, is_prev: None, is_next: None })
+        .collect();
+    for k in 0..slots.len() {
+        if k + 1 < slots.len() {
+            slots[k].is_next = Some(k + 1);
+            slots[k + 1].is_prev = Some(k);
+        }
+    }
+    let mut head: Option<usize> = if slots.is_empty() { None } else { Some(0) };
+    /* openers before the current position, nearest first */
+    let mut openers: Vec<usize> = Vec::new();
+    let mut slot = head;
+    while let Some(s) = slot {
+        match slots[s].is_node.clone() {
+            InlineNode::INDelim(c, mut remaining, can_open_d, can_close_d) => {
+                if can_close_d {
+                    while remaining > 0 {
+                        /* nearest preceding opener of the same character
+                           that the rule of three allows */
+                        let mut found: Option<usize> = None;
+                        for opener in openers.iter() {
+                            if let InlineNode::INDelim(oc, oremaining, _, ocan_close) =
+                                &slots[*opener].is_node
+                            {
+                                if *oc == c && *oremaining > 0 {
+                                    if (can_open_d || *ocan_close)
+                                        && (*oremaining + remaining) % 3 == 0
+                                        && !(*oremaining % 3 == 0 && remaining % 3 == 0)
+                                    {
+                                        continue;
+                                    }
+                                    found = Some(*opener);
+                                    break;
+                                }
+                            }
+                        }
+                        let opener = match found {
+                            None => break,
+                            Some(opener) => opener,
+                        };
+                        let oremaining = match &slots[opener].is_node {
+                            InlineNode::INDelim(_, oremaining, _, _) => *oremaining,
+                            _ => break,
+                        };
+                        let use_ = if oremaining >= 2 && remaining >= 2 { 2 } else { 1 };
+                        let mut children: Vec<InlineNode> = Vec::new();
+                        let mut between = slots[opener].is_next;
+                        while let Some(b) = between {
+                            if b == s {
+                                break;
+                            }
+                            children.push(slots[b].is_node.clone());
+                            between = slots[b].is_next;
+                        }
+                        let raw = format!(
+                            "{}{}{}",
+                            string_make(use_, c),
+                            children
+                                .iter()
+                                .map(|child| inline_raw_of(child))
+                                .collect::<Vec<String>>()
+                                .join(""),
+                            string_make(use_, c)
+                        );
+                        let wrapped = if use_ == 2 {
+                            InlineNode::INStrong(raw, children)
+                        } else {
+                            InlineNode::INEm(raw, children)
+                        };
+                        let new_slot = slots.len();
+                        slots.push(InlineSlot {
+                            is_node: wrapped,
+                            is_prev: Some(opener),
+                            is_next: Some(s),
+                        });
+                        slots[opener].is_next = Some(new_slot);
+                        slots[s].is_prev = Some(new_slot);
+                        /* delimiters between the pair can no longer match
+                           anything outside it: they are exactly the openers
+                           above [opener] in the stack */
+                        while let Some(top) = openers.first() {
+                            if *top == opener {
+                                break;
+                            }
+                            openers.remove(0);
+                        }
+                        if let InlineNode::INDelim(_, orem, _, _) = &mut slots[opener].is_node {
+                            *orem -= use_;
+                        }
+                        remaining -= use_;
+                        let opener_remaining = match &slots[opener].is_node {
+                            InlineNode::INDelim(_, oremaining, _, _) => *oremaining,
+                            _ => 0,
+                        };
+                        if opener_remaining == 0 {
+                            /* unlink opener */
+                            let prev = slots[opener].is_prev;
+                            let next = slots[opener].is_next;
+                            match prev {
+                                Some(prev) => slots[prev].is_next = next,
+                                None => head = next,
+                            }
+                            if let Some(next) = next {
+                                slots[next].is_prev = prev;
+                            }
+                            openers.retain(|o| *o != opener);
+                        }
+                    }
+                    if let InlineNode::INDelim(_, rem, _, _) = &mut slots[s].is_node {
+                        *rem = remaining;
+                    }
+                }
+                let next = slots[s].is_next;
+                if remaining == 0 {
+                    let prev = slots[s].is_prev;
+                    match prev {
+                        Some(prev) => slots[prev].is_next = next,
+                        None => head = next,
+                    }
+                    if let Some(next) = next {
+                        slots[next].is_prev = prev;
+                    }
+                } else if can_open_d {
+                    openers.insert(0, s);
+                }
+                slot = next;
+            }
+            _ => slot = slots[s].is_next,
+        }
+    }
+    let mut out: Vec<InlineNode> = Vec::new();
+    let mut slot = head;
+    while let Some(s) = slot {
+        out.push(slots[s].is_node.clone());
+        slot = slots[s].is_next;
+    }
+    out
+}
+
+
+/* Whether collected container lines end inside an open
+   paragraph -- the only block a lazy (unmarked) continuation
+   line may join (CommonMark).  After a heading, fence, rule,
+   indented code, HTML block, table, reference/footnote
+   definition or setext heading inside a quote or list item,
+   an unmarked line is outside the container, not a new
+   paragraph inside it; inside a nested quote/list it joins
+   only that container's open paragraph. */
+pub fn inner_open_para(lines: &Vec<String>) -> bool {
+    /* scan state: fence, html terminator, table open, previous
+       block kind, reference-definition state awaiting its
+       continuation, footnote verbatim continuation.
+       Kind codes: 0 Start, 1 Blank, 2 Para, 3 Code, 4 Table,
+       5 Other. Ref state: (code, span remaining), code 5 = Span. */
+    let mut fence: Option<(u8, i64, Option<String>, i64)> = None;
+    let mut html: Option<String> = None;
+    let mut table = false;
+    let mut prev_kind: i64 = 0;
+    let mut prev_stripped = String::new();
+    let mut ref_state: Option<(i64, i64)> = None;
+    let mut footnote = false;
+    for (idx, line) in lines.iter().enumerate() {
+        let rest: Vec<String> = lines[idx + 1..]
+            .iter()
+            .map(|l| strip_containers(l))
+            .collect();
+        let stripped = strip_containers(line);
+        if fence.is_some() {
+            if fence_close(fence.as_ref().unwrap(), &stripped) {
+                fence = None;
+            }
+            prev_kind = 5;
+            prev_stripped = stripped;
+            ref_state = None;
+            footnote = false;
+            continue;
+        }
+        if html.is_some() {
+            let terminator = html.clone().unwrap();
+            if (terminator.is_empty() && trim(line) == "")
+                || html_block_ends(&terminator, &stripped)
+            {
+                html = None;
+            }
+            prev_kind = if trim(line) == "" { 1 } else { 5 };
+            prev_stripped = stripped;
+            ref_state = None;
+            footnote = false;
+            continue;
+        }
+        if trim(line) == "" {
+            table = false;
+            prev_kind = 1;
+            prev_stripped = stripped;
+            continue;
+        }
+        let ref_cont = match ref_state {
+            Some((5, _)) => true,
+            Some((state, _)) => ref_def_continuation(state, &stripped),
+            None => false,
+        };
+        if ref_cont || (footnote && leading_spaces(line) >= 4) {
+            table = false;
+            prev_kind = 5;
+            prev_stripped = stripped;
+            ref_state = match ref_state {
+                Some((5, remaining)) if remaining > 1 => Some((5, remaining - 1)),
+                _ => None,
+            };
+            continue;
+        }
+        let is_delimiter = prev_kind == 2
+            && contains(&prev_stripped, "|")
+            && match table_delimiter(&stripped) {
+                Some(aligns) => split_table_row(&prev_stripped).len() == aligns.len(),
+                None => false,
+            };
+        let table_row = table
+            && fence_open(&stripped).is_none()
+            && heading_level(&stripped).is_none()
+            && !is_hr(&stripped)
+            && list_item(&stripped).is_none()
+            && quote_strip(&stripped).is_none()
+            && html_block_start(&stripped).is_none();
+        let mut span_input = vec![stripped.clone()];
+        span_input.extend(rest.clone());
+        let span = ref_def_span(&span_input);
+        let kind = if is_delimiter || table_row {
+            4
+        } else if span.is_some() {
+            5
+        } else if fence_open(&stripped).is_some() {
+            5
+        } else if html_block_start(&stripped).is_some() || html_block_type7(&stripped) {
+            5
+        } else if heading_level(&stripped).is_some() || is_hr(&stripped) {
+            5
+        } else if setext_level(&stripped).is_some() && prev_kind == 2 {
+            5
+        } else if is_ref_def(&stripped) && !dest_next_incomplete(&stripped, &rest) {
+            5
+        } else if trim(&stripped) == "" {
+            5
+        } else if leading_spaces(&stripped) >= 4
+            && (prev_kind == 1 || prev_kind == 3 || prev_kind == 0)
+        {
+            3
+        } else if is_para_line_ctx(&stripped, &rest)
+            || is_para_continuation(&stripped)
+            || is_para_continuation(line)
+        {
+            2
+        } else {
+            5
+        };
+        fence = if kind == 5 { fence_open(&stripped) } else { None };
+        html = match html_block_start(&stripped) {
+            Some(terminator) if !html_block_ends(&terminator, &stripped) => Some(terminator),
+            Some(_) => None,
+            None => {
+                if html_block_type7(&stripped) {
+                    Some(String::new())
+                } else {
+                    None
+                }
+            }
+        };
+        table = kind == 4;
+        prev_kind = kind;
+        prev_stripped = stripped.clone();
+        ref_state = match span {
+            Some(count) if count > 1 => Some((5, count - 1)),
+            _ => match ref_def_state(&stripped) {
+                0 => None,
+                3 if dest_next_incomplete(&stripped, &rest) => None,
+                state => Some((state, 0)),
+            },
+        };
+        footnote = ref_def_state(&stripped) == 4
+            || (footnote && leading_spaces(line) >= 4);
+    }
+    /* an unclosed multiline definition is still the
+       paragraph it will be extracted from, so its next
+       line may join lazily; a completed one may not */
+    (prev_kind == 2 || matches!(ref_state, Some((5, _))))
+        && fence.is_none()
+        && html.is_none()
+        && !table
+}
+

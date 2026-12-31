@@ -46,39 +46,39 @@ pub fn run_part07_stitch() {
                                             }; { let mut action = crate::tui_screens::crash_key((selected(ctrl,
                                             name)).clone() /* deref */); {
                                             let mut action = match action {
-                                            crate::tui_screens::TuiScreens::Crash_activate => {
+                                            crate::tui_screens::CrashKeyAction::Crash_activate => {
                                             crate::tui_screens::crash_activate((selected).clone() /* deref */)
                                             }, action => { action
                                             }
                                             }; (match action {
-                                            crate::tui_screens::TuiScreens::Crash_quit => {
+                                            crate::tui_screens::CrashKeyAction::Crash_quit => {
                                             Quit
-                                            }, crate::tui_screens::TuiScreens::Crash_restart => {
+                                            }, crate::tui_screens::CrashKeyAction::Crash_restart => {
                                             Restart
-                                            }, crate::tui_screens::TuiScreens::Crash_copy => {
+                                            }, crate::tui_screens::CrashKeyAction::Crash_copy => {
                                             { copy_state = (if crate::tui_effects::copy_to_clipboard(issue_url) {
-                                            crate::tui_screens::TuiScreens::Crash_copied
-                                            }  else { crate::tui_screens::TuiScreens::Crash_copy_failed
+                                            crate::tui_screens::CrashCopyState::Crash_copied
+                                            }  else { crate::tui_screens::CrashCopyState::Crash_copy_failed
                                             }); wait(())
                                             }
-                                            }, crate::tui_screens::TuiScreens::Crash_move(next) => {
+                                            }, crate::tui_screens::CrashKeyAction::Crash_move(next) => {
                                             { selected = next; wait(())
                                             }
-                                            }, crate::tui_screens::TuiScreens::Crash_scroll(delta) => {
+                                            }, crate::tui_screens::CrashKeyAction::Crash_scroll(delta) => {
                                             { scroll = max_generic(0, (((scroll).clone() /* deref */ + delta))); wait(())
                                             }
-                                            }, crate::tui_screens::TuiScreens::Crash_scroll_page(delta) =>
+                                            }, crate::tui_screens::CrashKeyAction::Crash_scroll_page(delta) =>
                                             { { let mut (_, height) = crate::notty_unix::term::size((term).clone() /* deref */); {
                                             scroll = max_generic(0, (((scroll).clone() /* deref */ + ((delta *height))))); wait(())
                                             }
                                             }
-                                            }, crate::tui_screens::TuiScreens::Crash_scroll_home => {
+                                            }, crate::tui_screens::CrashKeyAction::Crash_scroll_home => {
                                             { scroll = 0; wait(())
                                             }
-                                            }, crate::tui_screens::TuiScreens::Crash_scroll_end => {
+                                            }, crate::tui_screens::CrashKeyAction::Crash_scroll_end => {
                                             { scroll = max_int; wait(())
                                             }
-                                            }, crate::tui_screens::TuiScreens::Crash_activate | crate::tui_screens::TuiScreens::Crash_none =>
+                                            }, crate::tui_screens::CrashKeyAction::Crash_activate | crate::tui_screens::CrashKeyAction::Crash_none =>
                                             { wait(())
                                             }
                                             })
@@ -135,7 +135,7 @@ pub fn run_part07_stitch() {
                                             Ok(_) => { ()
                                             }, Error(message) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make("Failed to update the goal", crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make("Failed to update the goal", crate::tui_screens::ToastVariant::Toast_error,
                                             message)))
                                             }
                                             })
@@ -301,7 +301,7 @@ pub fn run_part07_stitch() {
                                         { { tui_event_actions = rest;
                                         (next, action)
                                         }
-                                        }, [] => { (next, crate::tui_app::TuiApp::Continue)
+                                        }, [] => { (next, crate::tui_app::Action::Continue)
                                         }
                                         }
                                         }
@@ -325,7 +325,7 @@ pub fn run_part07_stitch() {
                                            Continue; the poller re-checks in 50ms. */
                                         crate::tui_notty::reader_event(0.01, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
-                                        None => { (drive_state, crate::tui_app::TuiApp::Continue)
+                                        None => { (drive_state, crate::tui_app::Action::Continue)
                                         }, Some(first) => {
                                         { let mut current =
                                         /* Batch like the idle loop (user 2026-12-30: idle paste fast,
@@ -342,7 +342,7 @@ pub fn run_part07_stitch() {
                                            paste end, ...) stops the batch and is the one returned, so no
                                            action is swallowed; events behind it stay queued in order. */
                                         ref_new(drive_state);
-                                        { let mut result = crate::tui_app::TuiApp::Continue;
+                                        { let mut result = crate::tui_app::Action::Continue;
                                         { let mut paste_chunk = buffer_create(4096);
                                         { let mut flush_paste_chunk = | (): () | {
                                         if (buffer_length(paste_chunk)> 0) {
@@ -382,7 +382,7 @@ pub fn run_part07_stitch() {
                                         }
                                         }; match paste_text {
                                         Some(text) => { { buffer_add_string(paste_chunk, text);
-                                        crate::tui_app::TuiApp::Continue
+                                        crate::tui_app::Action::Continue
                                         }
                                         }, None => { { flush_paste_chunk(());
                                         { let mut (next, action) = crate::tui_app::step_term_event((current).clone() /* deref */,
@@ -400,7 +400,7 @@ pub fn run_part07_stitch() {
                                         { let mut action = step(event);
                                         { result = action; {
                                         let mut pasting = (current.live.app.pasting).clone() /* deref */;
-                                        match action { crate::tui_app::TuiApp::Continue if (pasting || (match event {
+                                        match action { crate::tui_app::Action::Continue if (pasting || (match event {
                                             Key(_) => { (plain_left> 0)
                                             }, _ => { false
                                             }
@@ -458,7 +458,7 @@ pub fn run_part07_stitch() {
                                             }; current = crate::tui_app::append_paste_chunk((current).clone() /* deref */,
                                             text); result = step((Paste(End))); (match other {
                                             Some(other) => {
-                                            { let mut action = step(other); if (action != crate::tui_app::TuiApp::Continue) {
+                                            { let mut action = step(other); if (action != crate::tui_app::Action::Continue) {
                                             result = action;
                                             }
                                             }
@@ -497,7 +497,7 @@ pub fn run_part07_stitch() {
                                         }
                                         }
                                         }
-                                        }  else { (drive_state, crate::tui_app::TuiApp::Continue)
+                                        }  else { (drive_state, crate::tui_app::Action::Continue)
                                         }
                                         }
                                         }
@@ -555,11 +555,11 @@ pub fn run_part07_stitch() {
                                             }
                                             }
                                             }))); match action {
-                                            crate::tui_app::TuiApp::Permission_reply(reply) => {
+                                            crate::tui_app::Action::Permission_reply(reply) => {
                                             { state = crate::tui_app::set_permission_owner((state).clone() /* deref */,
                                             None); (reply.decision, reply.message)
                                             }
-                                            }, crate::tui_app::TuiApp::Submit(text) => {
+                                            }, crate::tui_app::Action::Submit(text) => {
                                             { state = crate::tui_app::queue_submitted((state).clone() /* deref */,
                                             text); wait(())
                                             }
@@ -759,7 +759,7 @@ pub fn run_part07_stitch() {
                                             }, Ok(()) => { false
                                             }
                                             }), (state).clone() /* deref */) {
-                                            (next, crate::tui_app::TuiApp::Submit(text)) => {
+                                            (next, crate::tui_app::Action::Submit(text)) => {
                                             { state = next; drive_loop(text)
                                             }
                                             }, (next, _) => {

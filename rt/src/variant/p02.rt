@@ -1,427 +1,522 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn zai_messages(model: RtAny, support: RtAny, _supports: RtAny) {
-  let id = String::lowercase_ascii (model_id model);
-  let mut forced =
-    list::exists (contains id) [ "glm-5.3"; "glm-5-3"; "glm-5p3" ]
-  match support {
-  Effort values => 
-      efforts
-        (option_::value values
-           /*~*/default: (if forced { [ "low"; "high"; "max" ] } else { [ "high"; "max" ]))
-        (|effort|
-          merge_overlay
-            (thinking
-               (if effort = "none" || effort = "minimal" { "disabled"
-                } else { "enabled")
-               [])
-            (settings_overlay [ ("effort", str effort) ]))
-  Toggle => 
-      if forced { [] } else { toggle (thinking "disabled" []) (thinking "enabled" [])
-  Budget_tokens _ => []
+use super::*;
+use super::helpers::*;
 
-
-
-
-}}}}}
-pub fn gemini(model: RtAny, support: RtAny, _supports: RtAny) {
-  let config = |fields| {  };
-    settings_overlay [ ("thinkingConfig", crate::Json::Object(fields)) ]
-  match support {
-  Effort values => 
-      efforts (option_::value values /*~*/default: EffortsDefault) (|effort|
-          config [ ("includeThoughts", bool true); ("thinkingLevel", str effort) ])
-  Toggle => 
-      toggle
-        (config [ ("includeThoughts", bool false); ("thinkingBudget", i64 0) ])
-        (config [ ("includeThoughts", bool true); ("thinkingBudget", i64 (-1)) ])
-  Budget_tokens { min; max } => 
-      budgets model min max
-        (|tokens|
-          config [ ("includeThoughts", bool true); ("thinkingBudget", i64 tokens) ])
-        None
-
-
-
-}}
-pub fn openrouter(model: RtAny, support: RtAny, _supports: RtAny) {
-  match support {
-  Effort values => 
-      efforts (option_::value values /*~*/default: EffortsDefault) (|effort|
-          settings_overlay [ ("reasoning", crate::Json::Object [ ("effort", str effort) ]) ])
-  Toggle => toggle (reasoning_enabled false) (reasoning_enabled true)
-  Budget_tokens { min; max } => 
-      budgets model min max
-        (|tokens|
-          settings_overlay
-            [ ("reasoning", crate::Json::Object [ ("max_tokens", i64 tokens) ]) ])
-        None
-
-
-
-}}
-pub fn bedrock_converse(model: RtAny, support: RtAny, _supports: RtAny) {
-  let mut id = model_id model;
-  let mut claude = contains id "anthropic";
-  let fields = |fields| {  };
-    body_overlay [ ("additionalModelRequestFields", crate::Json::Object(fields)) ]
-  match support {
-  Effort values => 
-      efforts (option_::value values /*~*/default: EffortsDefault) (|effort|
-          if claude {
-            fields
-              ((if (claude_info model).manual { []
-                } else { [ ("thinking", AdaptiveThinking) ])
-              /*RT-TODO: list append @*/ + [ ("output_config", crate::Json::Object [ ("effort", str effort) ]) ])
-          } else { if contains id "openai.gpt-oss" {
-            fields [ ("reasoning_effort", str effort) ]
-          } else { if contains id "openai." || contains id "xai." {
-            fields [ ("reasoning", crate::Json::Object [ ("effort", str effort) ]) ]
-          } else {
-            fields
-              [
-                ( "reasoningConfig",
-                  crate::Json::Object
-                    [ ("type", str "enabled"); ("maxReasoningEffort", str effort) ] );
-              ])
-  Toggle => 
-      if claude {
-        toggle
-          (fields [ ("thinking", crate::Json::Object [ ("type", str "disabled") ]) ])
-          (fields [ ("thinking", AdaptiveThinking) ])
-      } else {
-        toggle
-          (fields [ ("reasoningConfig", crate::Json::Object [ ("type", str "disabled") ]) ])
-          (fields [ ("reasoningConfig", crate::Json::Object [ ("type", str "enabled") ]) ])
-  Budget_tokens { min; max } => 
-      budgets model min max
-        (if claude { thinking_budget
-         } else {
-           |tokens|
-             fields
-               [
-                 ( "reasoningConfig",
-                   crate::Json::Object
-                     [ ("type", str "enabled"); ("budgetTokens", i64 tokens) ] );
-               ])
-        (Some (if claude { anthropic_output_token_max } else { model.limit_output))
-
-
-
-}}}}}}}}}
-pub fn cohere(model: RtAny, support: RtAny, _supports: RtAny) {
-  match support {
-  Effort _ => []
-  Toggle => toggle (thinking "disabled" []) (thinking "enabled" [])
-  Budget_tokens { min; max } => 
-      budgets model min max
-        (|tokens| thinking "enabled" [ ("tokenBudget", i64 tokens) ])
-        None
-
-
-
-}}
-pub fn vercel_chat(model: RtAny, support: RtAny, supports: RtAny) {
-  match support {
-  Effort _ => openai_chat model support supports
-  Toggle => toggle (thinking "disabled" []) (thinking "adaptive" [])
-  Budget_tokens { min; max } => 
-      budgets model min max thinking_budget
-        (Some
-           (if starts_with (model_id model) "alibaba/" {
-              alibaba_thinking_budget_max
-            } else { model.limit_output))
-
-and vercel_messages model support supports =
-  if starts_with (model_id model) "anthropic/" {
-    anthropic_messages model support supports
-  } else { vercel_chat model support supports
-
-
-
-}}}}
-pub fn vercel_gateway(model: RtAny, support: RtAny, supports: RtAny) {
-  let mut id = model_id model;
-  if starts_with id "openai/gpt-" { openai_responses model support supports
-  } else { if starts_with id "spacexai/grok-" { open_responses model support supports
-  } else { vercel_messages model support supports
-
-
-
-}}}
-pub fn vercel_responses(model: RtAny, support: RtAny, supports: RtAny) {
-  if starts_with (model_id model) "openai/gpt-" {
-    openai_responses model support supports
-  } else { open_responses model support supports
-
-
-
-}}
-pub fn sap_ai_core(model: RtAny, support: RtAny, _supports: RtAny) {
-  let mut id = model_id model;
-  let sap = |fields| { settings_overlay [ ("modelParams", crate::Json::Object(fields)) ] }
-  match support {
-  Effort values => 
-      efforts (option_::value values /*~*/default: EffortsDefault) (|effort|
-          if contains id "anthropic" {
-            sap
-              [
-                ( "additionalModelRequestFields",
-                  crate::Json::Object
-                    ((if (claude_info model).manual { []
-                      } else { [ ("thinking", AdaptiveThinking) ])
-                    /*RT-TODO: list append @*/ + [ ("output_config", crate::Json::Object [ ("effort", str effort) ]) ]) );
-              ]
-          } else { if contains id "gemini" {
-            sap
-              [
-                ( "thinkingConfig",
-                  crate::Json::Object
-                    [ ("includeThoughts", bool true); ("thinkingLevel", str effort) ] );
-              ]
-          } else { if contains id "amazon--nova" {
-            sap
-              [
-                ( "additionalModelRequestFields",
-                  crate::Json::Object
-                    [ ("output_config", crate::Json::Object [ ("effort", str effort) ]) ] );
-              ]
-          } else { sap [ ("reasoning_effort", str effort) ])
-  Toggle => 
-      if contains id "gemini" {
-        toggle
-          (sap
-             [
-               ( "thinkingConfig",
-                 crate::Json::Object
-                   [ ("includeThoughts", bool false); ("thinkingBudget", i64 0) ] );
-             ])
-          (sap
-             [
-               ( "thinkingConfig",
-                 crate::Json::Object
-                   [ ("includeThoughts", bool true); ("thinkingBudget", i64 (-1)) ] );
-             ])
-      } else { if contains id "cohere" {
-        toggle
-          (sap [ ("thinking", crate::Json::Object [ ("type", str "disabled") ]) ])
-          (sap [ ("thinking", crate::Json::Object [ ("type", str "enabled") ]) ])
-      } else { if contains id "amazon--nova" {
-        toggle
-          (sap
-             [
-               ( "additionalModelRequestFields",
-                 crate::Json::Object
-                   [ ("thinking", crate::Json::Object [ ("type", str "disabled") ]) ] );
-             ])
-          (sap
-             [
-               ( "additionalModelRequestFields",
-                 crate::Json::Object
-                   [ ("thinking", crate::Json::Object [ ("type", str "enabled") ]) ] );
-             ])
-      } else { if contains id "anthropic" {
-        toggle
-          (sap
-             [
-               ( "additionalModelRequestFields",
-                 crate::Json::Object
-                   [ ("thinking", crate::Json::Object [ ("type", str "disabled") ]) ] );
-             ])
-          (sap
-             [
-               ( "additionalModelRequestFields",
-                 crate::Json::Object [ ("thinking", AdaptiveThinking) ] ),
-             ])
-      } else { []
-  Budget_tokens { min; max } => 
-      if contains id "anthropic" {
-        budgets model min max
-          (|tokens|
-            sap
-              [
-                ( "additionalModelRequestFields",
-                  crate::Json::Object
-                    [
-                      ( "thinking",
-                        crate::Json::Object
-                          [ ("type", str "enabled"); ("budget_tokens", i64 tokens) ] );
-                    ] );
-              ])
-          (Some(anthropic_output_token_max))
-      } else { if contains id "gemini" {
-        budgets model min max
-          (|tokens|
-            sap
-              [
-                ( "thinkingConfig",
-                  crate::Json::Object
-                    [ ("includeThoughts", bool true); ("thinkingBudget", i64 tokens) ] );
-              ])
-          None
-      } else { if contains id "cohere" {
-        budgets model min max
-          (|tokens|
-            sap
-              [
-                ( "thinking",
-                  crate::Json::Object
-                    [ ("type", str "enabled"); ("token_budget", i64 tokens) ] );
-              ])
-          None
-      } else { []
-
-/* gitlab-ai-provider adaptive thinking carries the effort inline. */
-
-
-}}}}}}}}}}}}}
-pub fn gitlab_anthropic(model: RtAny, support: RtAny, supports: RtAny) {
-  let mut info = claude_info model;
-  let adaptive = |effort| { thinking "adaptive" [ ("effort", str effort) ] }
-  match support {
-  Effort values => 
-      if info.manual {
-        gitlab_anthropic model (Budget_tokens { min = Some(1024); max = None }) supports
-      } else {
-        let mut defaults = 
-          if info.major = 4 && info.minor = 6 { efforts_default /*RT-TODO: list append @*/ + [ "max" ]
-          } else { efforts_default /*RT-TODO: list append @*/ + [ "xhigh"; "max" ]
-        efforts (option_::value values /*~*/default: Defaults) (|effort|
-            if effort = "none" { thinking "disabled" [] } else { adaptive effort)
-  Toggle => 
-      if info.always { []
-      } else {
-        let mut enabled = 
-          if info.manual { manual_thinking model } else { Some (adaptive "high")
-        (match enabled {
-         None => []
-         Some(enabled) => toggle (thinking "disabled" []) enabled)
-  Budget_tokens { min; max } => 
-      budgets model min max thinking_budget (Some(anthropic_output_token_max))
-
-
-
-}}}}}}}}
-pub fn gitlab(model: RtAny, support: RtAny, supports: RtAny) {
-  let mut id = String::lowercase_ascii (model_id model);
-  if starts_with id "duo-workflow" { []
-  } else { if (claude_info model).family != None {
-    gitlab_anthropic model support supports
-  } else { if contains id "gpt" || contains id "codex" {
-    openai_chat model support supports
-  } else { []
-
-/* Default variant protocol by @opencode/ai API name. */
-
-
-}}}}
-pub fn api_protocols() {
-  [
-    ("chat-completions", OpenaiChat);
-    ("responses", OpenaiResponses);
-    ("messages", AnthropicMessages);
-    ("generate-content", Gemini);
-    ("google-images", Gemini);
-    ("interactions", GoogleInteractions);
-    ("interactions-images", GoogleInteractionsImages);
-    ("mistral-chat", OpenaiChat);
-    ("converse", BedrockConverse);
-    ("cohere-chat", Cohere);
-  ]
-
-/* Provider-specific reasoning dialects. */
-
+pub fn minimax_messages(model: &Model, support: &Support,
+        _supports: &[Support]) -> Vec<Variant> {
+    let id = string::lowercase_ascii(&model_id(model));
+    // /minimax[-.]?m2(?:[.-]|$)/i
+    let m2 = ["minimax-m2", "minimaxm2", "minimax.m2"].iter().any(|prefix| {
+        let mut i = 0i64;
+        loop {
+            if i + string::length(prefix) > string::length(&id) {
+                return false;
+            }
+            if string::sub(&id, i, string::length(prefix)) == *prefix {
+                let after = i + string::length(prefix);
+                return after >= string::length(&id)
+                    || id.as_bytes()[after as usize] == b'.'
+                    || id.as_bytes()[after as usize] == b'-';
+            }
+            i += 1;
+        }
+    });
+    if m2 {
+        vec![]
+    } else {
+        let configurable = *support == Support::Toggle
+            || matches!(support, Support::Effort(None));
+        if !configurable {
+            vec![]
+        } else {
+            toggle(thinking("disabled", vec![]), thinking("adaptive", vec![]))
+        }
+    }
 }
-pub fn provider_api_protocols() {
-  [
-    ("alibaba:chat-completions", AlibabaChat);
-    ("alibaba:messages", AlibabaMessages);
-    ("baseten:chat-completions", BasetenChat);
-    ("cloudflare-ai-gateway:chat-completions", CloudflareAiGateway);
-    ("cloudflare-workers-ai:chat-completions", WorkersAiChat);
-    ("deepinfra:chat-completions", DeepinfraChat);
-    ("deepseek:chat-completions", DeepseekChat);
-    ("digitalocean:responses", OpenResponses);
-    ("google-vertex:chat-completions", VertexChat);
-    ("google-vertex:responses", OpenResponses);
-    ("minimax:messages", MinimaxMessages);
-    ("moonshotai:chat-completions", MoonshotChat);
-    ("moonshotai:messages", MoonshotMessages);
-    ("openai-compatible:chat-completions", OpenaiCompatible);
-    ("openai-compatible:responses", OpenResponses);
-    ("openrouter:chat-completions", Openrouter);
-    ("openrouter:responses", OpenResponses);
-    ("venice:chat-completions", VeniceChat);
-    ("venice:responses", OpenResponses);
-    ("vercel-ai-gateway:chat-completions", VercelChat);
-    ("vercel-ai-gateway:messages", VercelMessages);
-    ("vercel-ai-gateway:responses", VercelResponses);
-    ("xai:responses", OpenResponses);
-    ("zai:chat-completions", ZaiChat);
-    ("zai-coding-plan:chat-completions", ZaiChat);
-    ("zai-coding-plan:messages", ZaiMessages);
-  ]
 
-
+pub fn moonshot_messages(model: &Model, support: &Support,
+        _supports: &[Support]) -> Vec<Variant> {
+    let id = string::lowercase_ascii(&model_id(model));
+    // /kimi[-.]?k2/i
+    let k2 = ["kimi-k2", "kimik2", "kimi.k2"].iter()
+        .any(|needle| contains(&id, needle));
+    match support {
+        Support::Effort(values) if !k2 => efforts(
+            values.clone().unwrap_or_else(|| vec!["low".into(), "high".into(),
+                "max".into()]),
+            |effort| settings_overlay(vec![("effort".into(), str(effort))])),
+        _ => vec![],
+    }
 }
-pub fn aisdk(name: RtAny) {
-  if starts_with name "aisdk:" { name } else { "aisdk:" + name
 
-
-
-}}
-pub fn aisdk_protocols() {
-  [
-    (aisdk "venice-ai-sdk-provider", VeniceChat);
-    (aisdk "@ai-sdk/gateway", VercelGateway);
-    (aisdk "@jerome-benoit/sap-ai-provider-v2", SapAiCore);
-    (aisdk "@jerome-benoit/sap-ai-provider", SapAiCore);
-    (aisdk "gitlab-ai-provider", Gitlab);
-  ]
-
-
+pub fn alibaba_messages(model: &Model, support: &Support,
+        _supports: &[Support]) -> Vec<Variant> {
+    let id = string::lowercase_ascii(&model_id(model));
+    match support {
+        Support::Effort(values) => {
+            let hosted = contains(&id, "glm") || contains(&id, "deepseek");
+            let values = values.clone().unwrap_or_else(|| {
+                if hosted { vec!["high".into(), "max".into()] }
+                else { vec!["low".into(), "medium".into(), "xhigh".into()] }
+            });
+            efforts(values, |effort| {
+                if effort == "none" { thinking("disabled", vec![]) }
+                else {
+                    merge_overlay(thinking("enabled", vec![]),
+                        settings_overlay(vec![("effort".into(), str(effort))]))
+                }
+            })
+        }
+        Support::Toggle => toggle(thinking("disabled", vec![]),
+            thinking("enabled", vec![])),
+        Support::Budget_tokens { min, max } => budgets(model, *min, *max,
+            thinking_budget, Some(alibaba_thinking_budget_max)),
+    }
 }
-pub fn protocol_for(specifier: RtAny) {
-  /* Multi-API root entrypoints whose dispatch differs. */
-  if specifier = "@opencode/ai/providers/vercel-ai-gateway" {
-    Some(vercel_gateway)
-  } else { if specifier = "@opencode/ai/providers/opencode" { None
-  } else {
-    match crate::provider_packages::get specifier {
-    Some(spec) => 
-        let mut key = spec.provider + ":" + spec.api;
-        (Vec<Match>::assoc_opt key provider_api_protocols {
-         Some(_) as found => found
-         None => list::assoc_opt spec.api api_protocols)
-    None => list::assoc_opt specifier aisdk_protocols
 
+pub fn zai_messages(model: &Model, support: &Support,
+        _supports: &[Support]) -> Vec<Variant> {
+    let id = string::lowercase_ascii(&model_id(model));
+    let forced = ["glm-5.3", "glm-5-3", "glm-5p3"].iter()
+        .any(|needle| contains(&id, needle));
+    match support {
+        Support::Effort(values) => efforts(
+            values.clone().unwrap_or_else(|| {
+                if forced { vec!["low".into(), "high".into(), "max".into()] }
+                else { vec!["high".into(), "max".into()] }
+            }),
+            |effort| merge_overlay(
+                thinking(
+                    if effort == "none" || effort == "minimal" {
+                        "disabled"
+                    } else { "enabled" }, vec![]),
+                settings_overlay(vec![("effort".into(), str(effort))]))),
+        Support::Toggle => {
+            if forced { vec![] }
+            else {
+                toggle(thinking("disabled", vec![]),
+                    thinking("enabled", vec![]))
+            }
+        }
+        Support::Budget_tokens { .. } => vec![],
+    }
+}
 
+pub fn gemini(model: &Model, support: &Support, _supports: &[Support])
+        -> Vec<Variant> {
+    let config = |fields: Vec<(String, Json)>| settings_overlay(vec![
+        ("thinkingConfig".into(), Json::Object(fields))]);
+    match support {
+        Support::Effort(values) => efforts(
+            values.clone().unwrap_or_else(efforts_default),
+            |effort| config(vec![("includeThoughts".into(), bool(true)),
+                ("thinkingLevel".into(), str(effort))])),
+        Support::Toggle => toggle(
+            config(vec![("includeThoughts".into(), bool(false)),
+                ("thinkingBudget".into(), int(0))]),
+            config(vec![("includeThoughts".into(), bool(true)),
+                ("thinkingBudget".into(), int(-1))])),
+        Support::Budget_tokens { min, max } => budgets(model, *min, *max,
+            |tokens| config(vec![("includeThoughts".into(), bool(true)),
+                ("thinkingBudget".into(), int(tokens))]), None),
+    }
+}
 
-}}}}}
-pub fn resolve(supports: Option<RtAny>) {
-    [ Effort None ]) model =
-  Option<Match>::bind model.package protocol_for {
-  None => []
-  Some(protocol) => 
-      let mut toggle_variants = 
-        Vec<If>::mem Toggle supports { protocol model Toggle supports } else { []
-      let mut effort = 
-        list::find_opt (function Effort _ -> true | _ -> false) supports
-      let mut budget = 
-        list::find_opt (function Budget_tokens _ -> true | _ -> false) supports
-      let mut main = 
-        match (effort, Budget) {
-        Some(support), _ => protocol model support supports
-        None, Some(support) => protocol model support supports
-        None, None => toggle_variants
-      let mut variants = 
-        list::filter (|v| v.id = "none") toggle_variants /*RT-TODO: list append @*/ + main
-      let dedupe = |seen| { match __arg { // RT-TODO: function };
-        [] => []
-        v /*RT-TODO: cons ::*/ , rest =>
-            Vec<If>::mem v.id seen { dedupe seen rest
-            } else { v /*RT-TODO: cons ::*/ , dedupe (v.id /*RT-TODO: cons ::*/ , Seen) rest
-      dedupe [] variants
+pub fn openrouter(model: &Model, support: &Support, _supports: &[Support])
+        -> Vec<Variant> {
+    match support {
+        Support::Effort(values) => efforts(
+            values.clone().unwrap_or_else(efforts_default),
+            |effort| settings_overlay(vec![("reasoning".into(),
+                Json::Object(vec![("effort".into(), str(effort))]))])),
+        Support::Toggle => toggle(reasoning_enabled(false),
+            reasoning_enabled(true)),
+        Support::Budget_tokens { min, max } => budgets(model, *min, *max,
+            |tokens| settings_overlay(vec![("reasoning".into(),
+                Json::Object(vec![("max_tokens".into(), int(tokens))]))]),
+            None),
+    }
+}
 
+pub fn bedrock_converse(model: &Model, support: &Support,
+        _supports: &[Support]) -> Vec<Variant> {
+    let id = model_id(model);
+    let claude = contains(&id, "anthropic");
+    let fields = |fields: Vec<(String, Json)>| body_overlay(vec![
+        ("additionalModelRequestFields".into(), Json::Object(fields))]);
+    match support {
+        Support::Effort(values) => {
+            let manual = claude_info(model).manual;
+            let gpt_oss = contains(&id, "openai.gpt-oss");
+            let openai_xai = contains(&id, "openai.") || contains(&id, "xai.");
+            efforts(values.clone().unwrap_or_else(efforts_default),
+                |effort| {
+                    if claude {
+                        let mut inner = if manual { vec![] } else {
+                            vec![("thinking".into(), adaptive_thinking())]
+                        };
+                        inner.push(("output_config".into(), Json::Object(vec![
+                            ("effort".into(), str(effort))])));
+                        fields(inner)
+                    } else if gpt_oss {
+                        fields(vec![("reasoning_effort".into(), str(effort))])
+                    } else if openai_xai {
+                        fields(vec![("reasoning".into(), Json::Object(vec![
+                            ("effort".into(), str(effort))]))])
+                    } else {
+                        fields(vec![("reasoningConfig".into(),
+                            Json::Object(vec![
+                                ("type".into(), str("enabled")),
+                                ("maxReasoningEffort".into(), str(effort))]))])
+                    }
+                })
+        }
+        Support::Toggle => {
+            if claude {
+                toggle(
+                    fields(vec![("thinking".into(), Json::Object(vec![
+                        ("type".into(), str("disabled"))]))]),
+                    fields(vec![("thinking".into(), adaptive_thinking())]))
+            } else {
+                toggle(
+                    fields(vec![("reasoningConfig".into(), Json::Object(vec![
+                        ("type".into(), str("disabled"))]))]),
+                    fields(vec![("reasoningConfig".into(), Json::Object(vec![
+                        ("type".into(), str("enabled"))]))]))
+            }
+        }
+        Support::Budget_tokens { min, max } => budgets(model, *min, *max,
+            |tokens| {
+                if claude { thinking_budget(tokens) }
+                else {
+                    fields(vec![("reasoningConfig".into(), Json::Object(vec![
+                        ("type".into(), str("enabled")),
+                        ("budgetTokens".into(), int(tokens))]))])
+                }
+            },
+            Some(if claude { anthropic_output_token_max }
+                else { model.limit_output })),
+    }
+}
 
+pub fn cohere(model: &Model, support: &Support, _supports: &[Support])
+        -> Vec<Variant> {
+    match support {
+        Support::Effort(_) => vec![],
+        Support::Toggle => toggle(thinking("disabled", vec![]),
+            thinking("enabled", vec![])),
+        Support::Budget_tokens { min, max } => budgets(model, *min, *max,
+            |tokens| thinking("enabled",
+                vec![("tokenBudget".into(), int(tokens))]), None),
+    }
+}
 
-}}}}}}}
+pub fn vercel_chat(model: &Model, support: &Support, supports: &[Support])
+        -> Vec<Variant> {
+    match support {
+        Support::Effort(_) => openai_chat(model, support, supports),
+        Support::Toggle => toggle(thinking("disabled", vec![]),
+            thinking("adaptive", vec![])),
+        Support::Budget_tokens { min, max } => budgets(model, *min, *max,
+            thinking_budget,
+            Some(if starts_with(&model_id(model), "alibaba/") {
+                alibaba_thinking_budget_max
+            } else { model.limit_output })),
+    }
+}
+
+pub fn vercel_messages(model: &Model, support: &Support,
+        supports: &[Support]) -> Vec<Variant> {
+    if starts_with(&model_id(model), "anthropic/") {
+        anthropic_messages(model, support, supports)
+    } else {
+        vercel_chat(model, support, supports)
+    }
+}
+
+pub fn vercel_gateway(model: &Model, support: &Support, supports: &[Support])
+        -> Vec<Variant> {
+    let id = model_id(model);
+    if starts_with(&id, "openai/gpt-") {
+        openai_responses(model, support, supports)
+    } else if starts_with(&id, "spacexai/grok-") {
+        open_responses(model, support, supports)
+    } else {
+        vercel_messages(model, support, supports)
+    }
+}
+
+pub fn vercel_responses(model: &Model, support: &Support,
+        supports: &[Support]) -> Vec<Variant> {
+    if starts_with(&model_id(model), "openai/gpt-") {
+        openai_responses(model, support, supports)
+    } else {
+        open_responses(model, support, supports)
+    }
+}
+
+pub fn sap_ai_core(model: &Model, support: &Support, _supports: &[Support])
+        -> Vec<Variant> {
+    let id = model_id(model);
+    let sap = |fields: Vec<(String, Json)>| settings_overlay(vec![
+        ("modelParams".into(), Json::Object(fields))]);
+    match support {
+        Support::Effort(values) => {
+            let manual = claude_info(model).manual;
+            let anthropic = contains(&id, "anthropic");
+            let gemini_id = contains(&id, "gemini");
+            let nova = contains(&id, "amazon--nova");
+            efforts(values.clone().unwrap_or_else(efforts_default),
+                |effort| {
+                    if anthropic {
+                        let mut inner = if manual { vec![] } else {
+                            vec![("thinking".into(), adaptive_thinking())]
+                        };
+                        inner.push(("output_config".into(), Json::Object(vec![
+                            ("effort".into(), str(effort))])));
+                        sap(vec![("additionalModelRequestFields".into(),
+                            Json::Object(inner))])
+                    } else if gemini_id {
+                        sap(vec![("thinkingConfig".into(), Json::Object(vec![
+                            ("includeThoughts".into(), bool(true)),
+                            ("thinkingLevel".into(), str(effort))]))])
+                    } else if nova {
+                        sap(vec![("additionalModelRequestFields".into(),
+                            Json::Object(vec![("output_config".into(),
+                                Json::Object(vec![
+                                    ("effort".into(), str(effort))]))]))])
+                    } else {
+                        sap(vec![("reasoning_effort".into(), str(effort))])
+                    }
+                })
+        }
+        Support::Toggle => {
+            if contains(&id, "gemini") {
+                toggle(
+                    sap(vec![("thinkingConfig".into(), Json::Object(vec![
+                        ("includeThoughts".into(), bool(false)),
+                        ("thinkingBudget".into(), int(0))]))]),
+                    sap(vec![("thinkingConfig".into(), Json::Object(vec![
+                        ("includeThoughts".into(), bool(true)),
+                        ("thinkingBudget".into(), int(-1))]))]))
+            } else if contains(&id, "cohere") {
+                toggle(
+                    sap(vec![("thinking".into(), Json::Object(vec![
+                        ("type".into(), str("disabled"))]))]),
+                    sap(vec![("thinking".into(), Json::Object(vec![
+                        ("type".into(), str("enabled"))]))]))
+            } else if contains(&id, "amazon--nova") {
+                toggle(
+                    sap(vec![("additionalModelRequestFields".into(),
+                        Json::Object(vec![("thinking".into(),
+                            Json::Object(vec![
+                                ("type".into(), str("disabled"))]))]))]),
+                    sap(vec![("additionalModelRequestFields".into(),
+                        Json::Object(vec![("thinking".into(),
+                            Json::Object(vec![
+                                ("type".into(), str("enabled"))]))]))]))
+            } else if contains(&id, "anthropic") {
+                toggle(
+                    sap(vec![("additionalModelRequestFields".into(),
+                        Json::Object(vec![("thinking".into(),
+                            Json::Object(vec![
+                                ("type".into(), str("disabled"))]))]))]),
+                    sap(vec![("additionalModelRequestFields".into(),
+                        Json::Object(vec![
+                            ("thinking".into(), adaptive_thinking())]))]))
+            } else { vec![] }
+        }
+        Support::Budget_tokens { min, max } => {
+            if contains(&id, "anthropic") {
+                budgets(model, *min, *max,
+                    |tokens| sap(vec![
+                        ("additionalModelRequestFields".into(),
+                            Json::Object(vec![("thinking".into(),
+                                Json::Object(vec![
+                                    ("type".into(), str("enabled")),
+                                    ("budget_tokens".into(),
+                                        int(tokens))]))]))]),
+                    Some(anthropic_output_token_max))
+            } else if contains(&id, "gemini") {
+                budgets(model, *min, *max,
+                    |tokens| sap(vec![("thinkingConfig".into(),
+                        Json::Object(vec![
+                            ("includeThoughts".into(), bool(true)),
+                            ("thinkingBudget".into(), int(tokens))]))]),
+                    None)
+            } else if contains(&id, "cohere") {
+                budgets(model, *min, *max,
+                    |tokens| sap(vec![("thinking".into(), Json::Object(vec![
+                        ("type".into(), str("enabled")),
+                        ("token_budget".into(), int(tokens))]))]),
+                    None)
+            } else { vec![] }
+        }
+    }
+}
+
+// gitlab-ai-provider adaptive thinking carries the effort inline.
+pub fn gitlab_anthropic(model: &Model, support: &Support,
+        supports: &[Support]) -> Vec<Variant> {
+    let info = claude_info(model);
+    let adaptive = |effort: &str| thinking("adaptive",
+        vec![("effort".into(), str(effort))]);
+    match support {
+        Support::Effort(values) => {
+            if info.manual {
+                return gitlab_anthropic(model,
+                    &Support::Budget_tokens { min: Some(1024), max: None },
+                    supports);
+            }
+            let defaults = if info.major == 4 && info.minor == 6 {
+                let mut values = efforts_default();
+                values.push("max".into());
+                values
+            } else {
+                let mut values = efforts_default();
+                values.push("xhigh".into());
+                values.push("max".into());
+                values
+            };
+            efforts(values.clone().unwrap_or(defaults), |effort| {
+                if effort == "none" { thinking("disabled", vec![]) }
+                else { adaptive(effort) }
+            })
+        }
+        Support::Toggle => {
+            if info.always { return vec![]; }
+            let enabled = if info.manual {
+                manual_thinking(model)
+            } else { Some(adaptive("high")) };
+            match enabled {
+                None => vec![],
+                Some(enabled) => toggle(thinking("disabled", vec![]), enabled),
+            }
+        }
+        Support::Budget_tokens { min, max } => budgets(model, *min, *max,
+            thinking_budget, Some(anthropic_output_token_max)),
+    }
+}
+
+pub fn gitlab(model: &Model, support: &Support, supports: &[Support])
+        -> Vec<Variant> {
+    let id = string::lowercase_ascii(&model_id(model));
+    if starts_with(&id, "duo-workflow") {
+        vec![]
+    } else if claude_info(model).family.is_some() {
+        gitlab_anthropic(model, support, supports)
+    } else if contains(&id, "gpt") || contains(&id, "codex") {
+        openai_chat(model, support, supports)
+    } else { vec![] }
+}
+
+// Default variant protocol by @opencode/ai API name.
+pub fn api_protocols() -> Vec<(String, Protocol)> {
+    vec![
+        ("chat-completions".into(), openai_chat as Protocol),
+        ("responses".into(), openai_responses),
+        ("messages".into(), anthropic_messages),
+        ("generate-content".into(), gemini),
+        ("google-images".into(), gemini),
+        ("interactions".into(), google_interactions),
+        ("interactions-images".into(), google_interactions_images),
+        ("mistral-chat".into(), openai_chat),
+        ("converse".into(), bedrock_converse),
+        ("cohere-chat".into(), cohere),
+    ]
+}
+
+// Provider-specific reasoning dialects.
+pub fn provider_api_protocols() -> Vec<(String, Protocol)> {
+    vec![
+        ("alibaba:chat-completions".into(), alibaba_chat as Protocol),
+        ("alibaba:messages".into(), alibaba_messages),
+        ("baseten:chat-completions".into(), baseten_chat),
+        ("cloudflare-ai-gateway:chat-completions".into(),
+            cloudflare_ai_gateway),
+        ("cloudflare-workers-ai:chat-completions".into(), workers_ai_chat),
+        ("deepinfra:chat-completions".into(), deepinfra_chat),
+        ("deepseek:chat-completions".into(), deepseek_chat),
+        ("digitalocean:responses".into(), open_responses),
+        ("google-vertex:chat-completions".into(), vertex_chat),
+        ("google-vertex:responses".into(), open_responses),
+        ("minimax:messages".into(), minimax_messages),
+        ("moonshotai:chat-completions".into(), moonshot_chat),
+        ("moonshotai:messages".into(), moonshot_messages),
+        ("openai-compatible:chat-completions".into(), openai_compatible),
+        ("openai-compatible:responses".into(), open_responses),
+        ("openrouter:chat-completions".into(), openrouter),
+        ("openrouter:responses".into(), open_responses),
+        ("venice:chat-completions".into(), venice_chat),
+        ("venice:responses".into(), open_responses),
+        ("vercel-ai-gateway:chat-completions".into(), vercel_chat),
+        ("vercel-ai-gateway:messages".into(), vercel_messages),
+        ("vercel-ai-gateway:responses".into(), vercel_responses),
+        ("xai:responses".into(), open_responses),
+        ("zai:chat-completions".into(), zai_chat),
+        ("zai-coding-plan:chat-completions".into(), zai_chat),
+        ("zai-coding-plan:messages".into(), zai_messages),
+    ]
+}
+
+pub fn aisdk(name: &str) -> String {
+    if starts_with(name, "aisdk:") { name.to_string() }
+    else { format!("aisdk:{}", name) }
+}
+
+pub fn aisdk_protocols() -> Vec<(String, Protocol)> {
+    vec![
+        (aisdk("venice-ai-sdk-provider"), venice_chat as Protocol),
+        (aisdk("@ai-sdk/gateway"), vercel_gateway),
+        (aisdk("@jerome-benoit/sap-ai-provider-v2"), sap_ai_core),
+        (aisdk("@jerome-benoit/sap-ai-provider"), sap_ai_core),
+        (aisdk("gitlab-ai-provider"), gitlab),
+    ]
+}
+
+pub fn protocol_for(specifier: &str) -> Option<Protocol> {
+    // Multi-API root entrypoints whose dispatch differs.
+    if specifier == "@opencode/ai/providers/vercel-ai-gateway" {
+        return Some(vercel_gateway);
+    }
+    if specifier == "@opencode/ai/providers/opencode" {
+        return None;
+    }
+    match crate::provider_packages::get(specifier) {
+        Some(spec) => {
+            let key = format!("{}:{}", spec.provider, spec.api);
+            list::assoc_opt(&key, &provider_api_protocols())
+                .or_else(|| list::assoc_opt(&spec.api, &api_protocols()))
+        }
+        None => list::assoc_opt(&specifier.to_string(), &aisdk_protocols()),
+    }
+}
+
+pub fn resolve(supports: Option<Vec<Support>>, model: &Model)
+        -> Vec<Variant> {
+    let supports = supports.unwrap_or_else(|| vec![Support::Effort(None)]);
+    let protocol = match model.package.as_ref()
+            .and_then(|package| protocol_for(package)) {
+        None => return vec![],
+        Some(protocol) => protocol,
+    };
+    let toggle_variants = if list::mem(&Support::Toggle, &supports) {
+        protocol(model, &Support::Toggle, &supports)
+    } else { vec![] };
+    let effort = supports.iter()
+        .find(|support| matches!(support, Support::Effort(_)));
+    let budget = supports.iter()
+        .find(|support| matches!(support, Support::Budget_tokens { .. }));
+    let main = match (effort, budget) {
+        (Some(support), _) => protocol(model, support, &supports),
+        (None, Some(support)) => protocol(model, support, &supports),
+        (None, None) => toggle_variants.clone(),
+    };
+    let mut variants: Vec<Variant> = toggle_variants.into_iter()
+        .filter(|v| v.id == "none").collect();
+    variants.extend(main);
+    let mut seen: Vec<String> = vec![];
+    variants.into_iter().filter(|v| {
+        if list::mem(&v.id, &seen) { false }
+        else { seen.push(v.id.clone()); true }
+    }).collect()
+}

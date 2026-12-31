@@ -1,29 +1,38 @@
 // Ported from lib/tool_bash.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn execute<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19>(authorize: T0, cwd: T1, session_id: T2, extra_env: T3, shell: T4, has_shell_deny: T5, false_arg6: T6, persistent: T7, subagent_join: T8, automation: T9, codemode: T10, codemode_timeout: T11, wait: T12, max_lines: T13, max_bytes: T14, on_interrupted: T15, _arg16: T16, on_started: T17, cancelled: T18, input: T19) /* RT-TODO: labelled/optional params */ {
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn min<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::min(a, b) }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+fn sys_file_exists<S: AsRef<str> + Drop>(s: S) -> bool { std::path::Path::new(s.as_ref()).exists() }
+fn sys_is_directory<S: AsRef<str> + Drop>(s: S) -> bool { std::path::Path::new(s.as_ref()).is_dir() }
+
+fn string_of_int(n: i64) -> String { n.to_string() }
+fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+
+pub fn execute<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop, T7: Drop, T8: Drop, T9: Drop, T10: Drop, T11: Drop, T12: Drop, T13: Drop, T14: Drop, T15: Drop, T16: Drop, T17: Drop, T18: Drop, T19: Drop>(authorize: T0, cwd: T1, session_id: T2, extra_env: T3, shell: T4, has_shell_deny: T5, false_arg6: T6, persistent: T7, subagent_join: T8, automation: T9, codemode: T10, codemode_timeout: T11, wait: T12, max_lines: T13, max_bytes: T14, on_interrupted: T15, _arg16: T16, on_started: T17, cancelled: T18, input: T19) /* RT-TODO: labelled/optional params */ {
 if subagent_join && automation && persistent {
     Err(persistent_automation_error)
   } else { {
   let _ = wait;
   let persistent = subagent_join && persistent;
-  let workdir = resolve cwd (option_value input.workdir cwd);
+  let workdir = resolve cwd (option_value(input.workdir, cwd));
   let /* RT-TODO: local rec fn */ authorize_all = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Ok (),
-    request  /* RT-TODO: cons */ +  rest => (
+    Vec::new() => Ok(()),
+    [request, rest @ ..] => (
         match authorize request { /* RT-TODO: match arms/close */
-        Ok () => authorize_all rest,
-        Err _ as error => error);
+        Ok(()) => authorize_all rest,
+        Err(_) as error => error);
   match match permission_requests_result has_shell_deny cwd input { /* RT-TODO: match arms/close */
-    Err _ as error => error,
+    Err(_) as error => error,
     Ok(requests) => authorize_all requests
   with
-  Err _ as error => error,
-  Ok () =>       if cancelled () {
+  Err(_) as error => error,
+  Ok(()) =>       if cancelled () {
         Err("Command interrupted by the user before it started.")
-      } else { if !(sys_file_exists workdir) {
-        Err (printf_sprintf "Working directory does not exist: %s" workdir)
-      } else { if !(sys_is_directory workdir) {
-        Err (printf_sprintf "Working directory is not a directory: %s" workdir)
+      } else { if !(sys_file_exists(workdir)) {
+        Err((format!("Working directory does not exist: {}", workdir)))
+      } else { if !(sys_is_directory(workdir)) {
+        Err((format!("Working directory is not a directory: {}", workdir)))
       } else {
         /* Code Mode input has no background parameter; persistent
            implies background on both surfaces. */
@@ -43,14 +52,14 @@ if subagent_join && automation && persistent {
                Some(t) if t > 0 => t,
                _ => codemode_timeout_ms)
               codemode_max_timeout_ms
-          } else { if stops { option_value input.timeout 0
+          } else { if stops { option_value(input.timeout, 0)
           } else {
             min
               (match input.timeout { /* RT-TODO: match arms/close */
                Some(t) if t > 0 => t,
                _ => default_timeout_ms)
               max_timeout_ms;
-        let shell = option_value shell (select_shell ());
+        let shell = option_value(shell, (select_shell ()));
         let output_path =
           filename_temp_file "sh_" ".out";
         let started = unix_gettimeofday ();
@@ -79,33 +88,33 @@ if subagent_join && automation && persistent {
            synchronous and cannot wedge that way. */
         let argv = shell_args shell input.command;
         let pid =
-          (if !crate::platform::is_windows {
-             match unix_access shell [ unix_X_OK ] { /* RT-TODO: match arms/close */
-             () =>                  if (/* RT-TODO: try/exception => Result match */ { sys_is_directory shell { /* RT-TODO: match arms/close */ Sys_error _ => false) { {
-                   unix_close fd;
-                   unix_close devnull;
+          (if !crate::platform::is_windows({
+             match unix_access(shell) [ unix_X_OK ] { /* RT-TODO: match arms/close */
+             () =>                  if (/* RT-TODO: try/exception => Result match */ { sys_is_directory(shell) { /* RT-TODO: match arms/close */ Sys_error _ => false) { {
+                   unix_close(fd);
+                   unix_close(devnull);
                    return Err(/* RT-TODO: raise */ (unix_Unix_error (unix_EACCES, "execve", ""))
 }
-             exception unix_Unix_error (error, _, _) =>                  unix_close fd;
-                 unix_close devnull;
+             exception unix_Unix_error (error, _, _) =>                  unix_close(fd);
+                 unix_close(devnull);
                  return Err(/* RT-TODO: raise */ (unix_Unix_error (error, "execve", "")));
           match
-            crate::platform::crate::process::Spawn Env True Workdir
+            crate::platform::crate::process::Spawn Env true Workdir
               false shell argv devnull
               fd fd ()
           with
           pid => pid,
-          exception unix_Unix_error (error, _, _) =>               unix_close fd;
-              unix_close devnull;
+          exception unix_Unix_error (error, _, _) =>               unix_close(fd);
+              unix_close(devnull);
               return Err(/* RT-TODO: raise */ (unix_Unix_error (error, "execve", ""));
-        unix_close fd;
-        unix_close devnull;
+        unix_close(fd);
+        unix_close(devnull);
         let shell_id = shell_id_of_pid pid;
         let bg_deadline =
           if background && timeout_ms > 0 {
-            Some (started + (float_of_int timeout_ms / 1000.))
+            Some (started + (float_of_int(timeout_ms) / 1000.))
           } else { None;
-        let mut = |bg_timed_out| false;
+        let mut bg_timed_out = false;
         /* setsid group kill on Unix, taskkill /T tree kill on
            Windows (Platform.Process.kill_tree); the negative group pid
            never reaches Win32. */
@@ -118,15 +127,15 @@ if subagent_join && automation && persistent {
            foreground job until timeout/ctrl+b backgrounds it.
            The poll reaps the child only once backgrounded, so it
            never steals the foreground wait's exit status. */
-        let shell_job : crate::background_jobs::job option ref = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let shell_job : crate::background_jobs::job(option) ref = std::sync::Arc::new(std::sync::Mutex::new(None));
         let register_shell_job = |backgrounded|
           match session_id { /* RT-TODO: match arms/close */
           Some(session_id) => (
-              match crate::background_jobs::find session_id shell_id { /* RT-TODO: match arms/close */
+              match crate::background_jobs::find(session_id, shell_id, { /* RT-TODO: match arms/close */
               Some(job) =>                   shell_job = Some(job);
                   if backgrounded {
                     let _ = (crate::background_jobs::background job)
-              None =>                   let mut = |notice_metadata| Vec::new();
+              None =>                   let mut notice_metadata = Vec::new();
                   let job =
                     crate::background_jobs::register SessionId NoticeMetadata
                       crate::background_jobs::Shell ShellId Persistent
@@ -211,14 +220,14 @@ if subagent_join && automation && persistent {
                       match unix_waitpid [ unix_WNOHANG ] pid { /* RT-TODO: match arms/close */
                       0, _ => None,
                       _, unix_WEXITED code => finish (Some(code)) None,
-                      _, unix_WSIGNALED signal =>                           finish None (Some (signal_name signal)),
+                      _, unix_WSIGNALED signal =>                           finish None (Some((signal_name signal))),
                       _, unix_WSTOPPED _ => None,
                       exception unix_Unix_error (unix_ECHILD, _, _) =>                           let text, truncated =
                             truncate_file max_lines max_bytes
                               output_path output_path;
                           notice_metadata =
                             [ ("truncated", crate::json::bool truncated) ];
-                          Some (crate::background_jobs::Completed, text)
+                          Some((crate::background_jobs::Completed, text))
                       })
                     ();
                   shell_job = Some(job);
@@ -273,9 +282,8 @@ if subagent_join && automation && persistent {
         } else {
           let bg_flag =
             match session_id { /* RT-TODO: match arms/close */
-            Some(session_id) =>                 Some
-                  (crate::background_jobs::register_blocking session_id
-                     shell_id "shell" input.command)
+            Some(session_id) =>                 Some((crate::background_jobs::register_blocking session_id
+                     shell_id "shell" input.command))
             None => None;
           let deadline = started + (float_of_int timeout_ms / 1000.);
           let /* RT-TODO: local rec fn */ wait () =
@@ -298,14 +306,14 @@ if subagent_join && automation && persistent {
                   reap ();
                   `Interrupted
 }
-                else { if match bg_flag { /* RT-TODO: match arms/close */ Some(flag) => flag | None => false { `Backgrounded
+                else { if match bg_flag { /* RT-TODO: match arms/close */ Some(flag) => flag, None => false { `Backgrounded
                 } else { if timeout_ms > 0 && unix_gettimeofday () >= deadline { `Timeout
                 } else { {
                   unix_sleepf 0.02;
                   wait ()
 }
             _, unix_WEXITED code => `Exited (Some(code), None),
-            _, unix_WSIGNALED signal =>                 `Exited (None, Some (signal_name signal)),
+            _, unix_WSIGNALED signal =>                 `Exited (None, Some((signal_name signal))),
             _, unix_WSTOPPED _ =>                 unix_sleepf 0.02;
                 wait ()
             exception unix_Unix_error (unix_ECHILD, _, _) =>                 /* Already reaped elsewhere (concurrent poll /
@@ -373,7 +381,7 @@ if subagent_join && automation && persistent {
                         kill_group sys_sigkill;
                         match unix_waitpid Vec::new() pid { /* RT-TODO: match arms/close */
                         _, unix_WEXITED code => (Some(code), None),
-                        _, unix_WSIGNALED signal =>                             (None, Some (signal_name signal)),
+                        _, unix_WSIGNALED signal =>                             (None, Some((signal_name signal))),
                         _ => (None, Some("SIGKILL"))
 }
                       else { {
@@ -381,7 +389,7 @@ if subagent_join && automation && persistent {
                         reap ()
 }
                   _, unix_WEXITED code => (Some(code), None),
-                  _, unix_WSIGNALED signal =>                       (None, Some (signal_name signal)),
+                  _, unix_WSIGNALED signal =>                       (None, Some((signal_name signal))),
                   _, unix_WSTOPPED _ => reap (),
                   exception unix_Unix_error (unix_ECHILD, _, _) =>                       (None, Some("SIGTERM"));
                 let exit_code, signal = reap ();
@@ -430,5 +438,5 @@ if subagent_join && automation && persistent {
                   timeout = false;
 }}}
 
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}})}}}}}}}}}})}}}}}}}
 }}}

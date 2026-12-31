@@ -1,28 +1,34 @@
 // Ported from lib/session_environment.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 /* session/environment.ts (SessionEnvironment): per-session environment
    variable snapshots. [set] replaces the whole snapshot for a session
    (a copy, so later mutation of the caller's record cannot leak in);
    [clear] drops it. */
-pub type Variables = Vec<(String , String)>;
+pub type Variables = Vec<(String, String)>;
+#[derive(Drop)]
 pub struct SessionEnvironment {
     pub environments: std::collections::HashMap<String, Variables>,
 }
-pub fn create() {
-{ environments: hashtbl_create 16 }
+pub fn create() -> SessionEnvironment {
+    SessionEnvironment { environments: std::collections::HashMap::new() }
 }
-pub fn get<T0, T1>(t: T0, session_id: T1) {
-hashtbl_find_opt t.environments session_id
+pub fn get(t: &SessionEnvironment, session_id: &str) -> Option<Variables> {
+    t.environments.get(session_id).cloned()
 }
-pub fn set<T0, T1, T2>(t: T0, session_id: T1, variables: T2) {
-hashtbl_replace t.environments session_id (list_map (|pair| pair) variables)
+pub fn set(t: &mut SessionEnvironment, session_id: &str, variables: Variables) {
+    t.environments.insert(session_id.to_string(), variables);
 }
-pub fn clear<T0, T1>(t: T0, session_id: T1) {
-hashtbl_remove t.environments session_id
+pub fn clear(t: &mut SessionEnvironment, session_id: &str) {
+    t.environments.remove(session_id);
+}
 
 /* Process-global instance the server routes and session removal
    share (the original service is a global node). */
-}
-pub fn global() {
-create ()
+pub static GLOBAL: std::sync::Mutex<Option<SessionEnvironment>> =
+    std::sync::Mutex::new(None);
+pub fn global() -> std::sync::MutexGuard<'static, Option<SessionEnvironment>> {
+    let mut guard = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        *guard = Some(create());
+    }
+    guard
 }

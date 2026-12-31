@@ -155,11 +155,12 @@ pub const BUN_SIGALGS: [i64; 11] = [
 
 // ---------- key shares ----------
 
+#[derive(Drop)]
 pub struct Share {
     pub group: i64,
     pub public: Bytes,
     // server share payload -> shared secret
-    pub agree: Box<dyn Fn(&[u8]) -> TlsResult<Bytes>>,
+    pub agree: Box<dyn Fn(&[u8]) -> TlsResult<Bytes> + Drop>,
 }
 
 pub fn x25519_base() -> Bytes {
@@ -196,7 +197,7 @@ pub fn make_mlkem_share() -> Share {
         &random_bytes(32),
     );
     let x = make_x25519_share();
-    let public = cat(&[&ek, &x.public]);
+    let public = cat(&[ek.as_slice(), x.public.as_slice()]);
     Share {
         group: 4588,
         public,
@@ -216,7 +217,8 @@ pub fn make_mlkem_share() -> Share {
                 .map_err(|msg| {
                     format!("sqrequest: ML-KEM decaps failed: {}", msg)
                 })?;
-            Ok(cat(&[&mlkem_ss, &(x.agree)(&xpeer)?]))
+            let x_ss = (x.agree)(&xpeer)?;
+            Ok(cat(&[mlkem_ss.as_slice(), x_ss.as_slice()]))
         }),
     }
 }
@@ -333,7 +335,7 @@ pub fn derive_secret(
     )
 }
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Ticket {
     pub t_identity: Bytes,
     pub t_psk: Bytes,
@@ -367,7 +369,7 @@ pub fn ticket_key(host: &str, port: i64) -> String {
 
 pub fn store_ticket(host: &str, port: i64, t: Ticket) {
     if psk_enabled() && blen(&t.t_identity) <= 8192 {
-        let mut guard = TICKET_STORE.lock().unwrap();
+        let mut guard = TICKET_STORE.lock();
         let store = guard.get_or_insert_with(|| HashMap::with_capacity(16));
         let key = ticket_key(host, port);
         match store.get(&key).cloned() {
@@ -397,7 +399,7 @@ pub fn take_ticket(host: &str, port: i64) -> Option<Ticket> {
     if !psk_enabled() {
         return None;
     }
-    let mut guard = TICKET_STORE.lock().unwrap();
+    let mut guard = TICKET_STORE.lock();
     let store = guard.get_or_insert_with(|| HashMap::with_capacity(16));
     let key = ticket_key(host, port);
     let now = gettimeofday();

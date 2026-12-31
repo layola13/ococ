@@ -1,82 +1,156 @@
 // Ported from lib/responses_ws.ml (ococ 0.1.249), part 2 of 2.
+use super::*;
 
-// RT-STUB helpers: Unix/process/signal surface with no direct std
-// equivalent in this shape; bodies panic loudly (never fake success).
-pub fn rt_stub_unix_write<Arg0, Arg1, Arg2, Arg3>(fd: Arg0, bytes: Arg1, offset: Arg2, len: Arg3)-> i64 { panic!("RT-STUB: Unix.write"); }
-pub fn rt_stub_unix_read<Arg0, Arg1, Arg2, Arg3>(fd: Arg0, bytes: Arg1, offset: Arg2, len: Arg3)-> i64 { panic!("RT-STUB: Unix.read"); }
-pub fn rt_stub_unix_close<Arg0>(fd: Arg0){ panic!("RT-STUB: Unix.close"); }
-pub fn rt_stub_unix_pipe<Arg0, Arg1>(cloexec: Arg0, unit_arg: Arg1){ panic!("RT-STUB: Unix.pipe"); }
-pub fn rt_stub_unix_set_close_on_exec<Arg0>(fd: Arg0){ panic!("RT-STUB: Unix.set_close_on_exec"); }
-pub fn rt_stub_unix_waitpid<Arg0, Arg1>(flags: Arg0, pid: Arg1){ panic!("RT-STUB: Unix.waitpid"); }
-pub fn rt_stub_unix_stderr() { panic!("RT-STUB: Unix.stderr"); }
-pub const rt_stub_unix_wnohang: i64 = 1; // Unix.WNOHANG value
-pub const rt_stub_unix_eintr: i64 = 4; // Unix.EINTR value
-pub fn rt_stub_sys_set_signal<Arg0, Arg1>(signum: Arg0, behavior: Arg1){ panic!("RT-STUB: Sys.set_signal"); }
-pub const rt_stub_sys_sigpipe: i64 = 13; // Sys.sigpipe
-pub fn rt_stub_sys_signal_ignore() { panic!("RT-STUB: Sys.Signal_ignore"); }
-pub fn rt_stub_at_exit<Arg0>(f: Arg0){ panic!("RT-STUB: at_exit"); }
-pub fn rt_stub_platform_process_select<Arg0, Arg1, Arg2, Arg3>(read_fds: Arg0, write_fds: Arg1, except_fds: Arg2, timeout: Arg3){ panic!("RT-STUB: Platform.Process.select"); }
-pub fn rt_stub_platform_process_create_process<Arg0, Arg1, Arg2, Arg3, Arg4>(program: Arg0, args: Arg1, stdin_fd: Arg2, stdout_fd: Arg3, stderr_fd: Arg4)-> i64 { panic!("RT-STUB: Platform.Process.create_process"); }
-pub fn rt_stub_unix_gettimeofday<Arg0>(unit_arg: Arg0)-> f64 {
-  // std equivalent: SystemTime since UNIX_EPOCH as f64 seconds.
-  match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-    Ok(d) => { d.as_secs_f64() }
-    Err(_) => { 0.0 }
-  }
+// ---- sqrequest ws host pool ----
+
+#[derive(Clone, Drop)]
+pub struct Host {
+    pub pid: i64,
+    pub to_host: i64,   // Unix.file_descr
+    pub from_host: i64, // Unix.file_descr
+    pub buffer: String,
+    pub pending: Vec<String>,
+    pub checkpoint: Option<Checkpoint>,
+    // Staged on the completed terminal; promoted by [complete] once
+    // the caller consumed the frames (websocket-pool.ts pending).
+    pub pending_checkpoint: Option<Checkpoint>,
+    pub affinity: String,
+    pub opened_at: f64,
 }
 
-pub fn close_host<Arg0>(host: Arg0){
-  (match (|| -> Result<_, String> { Ok({ write_line(host.to_host, "{\"close\":true}") }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
-  (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close(host.to_host) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
-  (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close(host.from_host) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
-  (match (|| -> Result<_, String> { Ok({ drop(rt_stub_unix_waitpid(vec![rt_stub_unix_wnohang], host.pid)) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } })
+#[derive(Clone, Drop)]
+pub enum Entry {
+    Host(std::sync::Arc<std::sync::Mutex<Host>>),
+    StickyFallback,
 }
 
-pub fn spawn_host<Arg0, Arg1, Arg2>(url: Arg0, headers: Arg1, affinity: Arg2){
-  match crate::sqrequest::find(()) {
-  None => { None
-  } Some(sqrequest) => {
-    let (to_r, to_w) = rt_stub_unix_pipe(true, ());
-    let (from_r, from_w) = rt_stub_unix_pipe(true, ());
-    rt_stub_unix_set_close_on_exec(to_w);
-    rt_stub_unix_set_close_on_exec(from_r);
-    let pid =
-      rt_stub_platform_process_create_process(sqrequest, vec![sqrequest, "--ws"], to_r, from_w,
-        rt_stub_unix_stderr)
-    ;
-    rt_stub_unix_close(to_r);
-    rt_stub_unix_close(from_w);
-    let host =
-      Host {
-        pid: pid,
-        to_host: to_w,
-        from_host: from_r,
-        buffer: "",
-        pending: vec![],
-        checkpoint: None,
-        pending_checkpoint: None,
-        affinity: affinity,
-        opened_at: rt_stub_unix_gettimeofday(())
-      }
-    ;
-    let init =
-      crate::json::Object(
-        vec![
-          ("init", crate::json::Bool(true)),
-          ("url", crate::json::String(url)),
-          ("headers",
-            crate::json::Object(
-              (list::map((|(k, v)| (k, crate::json::String(v))), headers))))
-        ])
-    ;
-    (match (|| -> Result<_, String> { Ok({ write_line(host.to_host, crate::json::to_string(init)) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { () } } });
-    Some(host) } }
+// websocket-pool.ts Fallback: sticky keeps a failed session on
+// HTTP until closed, request falls back once, never fails.
+#[derive(Clone, Copy, PartialEq, Drop)]
+pub enum FallbackMode { Sticky, Request, Never }
+
+pub fn pool() -> &'static std::sync::Mutex<std::collections::HashMap<String, Entry>> {
+    static POOL: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Entry>>> =
+        std::sync::OnceLock::new();
+    POOL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+pub fn stream_failures() -> &'static std::sync::Mutex<std::collections::HashMap<String, i64>> {
+    static FAILURES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, i64>>> =
+        std::sync::OnceLock::new();
+    FAILURES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+// websocket-pool.ts Event/onEvent + counters: connect,
+// connect-failure, reuse, rotation, reconnect, send, terminal,
+// rejection, cancellation, ambiguous-delivery, protocol-failure,
+// fallback, close.
+#[derive(Clone, Drop)]
+pub struct Event {
+    pub type_: String,
+    pub session: String,
+    pub attributes: Vec<(String, String)>,
+}
+
+pub type OnEvent = std::sync::Arc<dyn Fn(Event) + Send + Sync + Drop>;
+
+pub fn on_event() -> &'static std::sync::Mutex<Option<OnEvent>> {
+    static ON_EVENT: std::sync::OnceLock<std::sync::Mutex<Option<OnEvent>>> =
+        std::sync::OnceLock::new();
+    ON_EVENT.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub fn counters() -> &'static std::sync::Mutex<std::collections::HashMap<String, i64>> {
+    static COUNTERS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, i64>>> =
+        std::sync::OnceLock::new();
+    COUNTERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn set_on_event(handler: Option<OnEvent>) {
+    *on_event().lock() = handler;
+}
+
+pub fn emit(session: &str, type_: &str, attributes: Vec<(String, String)>) {
+    {
+        let mut guard = counters().lock();
+        let count = guard.get(type_).copied().unwrap_or(0) + 1;
+        guard.insert(type_.to_string(), count);
+    }
+    let handler = on_event().lock().clone();
+    if let Some(handler) = handler {
+        handler(Event {
+            type_: type_.to_string(),
+            session: session.to_string(),
+            attributes,
+        });
+    }
+}
+
+pub fn metrics() -> Vec<(String, i64)> {
+    let mut items: Vec<(String, i64)> = counters().lock().iter()
+        .map(|(k, v)| (k.clone(), *v)).collect();
+    items.sort_by(|(a, _), (b, _)| a.cmp(b));
+    items
+}
+
+pub fn reset_metrics() {
+    counters().lock().clear();
+}
+
+pub const default_rotate_after_ms: i64 = 55 * 60 * 1000;
+pub const default_connect_timeout_ms: i64 = 15 * 1000;
+pub const max_stream_failures: i64 = 5;
+
+pub fn session_locks() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>> {
+    static LOCKS: std::sync::OnceLock<std::sync::Mutex<
+        std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>> =
+        std::sync::OnceLock::new();
+    LOCKS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn session_lock(session: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
+    let mut locks = session_locks().lock();
+    locks.entry(session.to_string())
+        .or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(())))
+        .clone()
+}
+
+pub fn write_line(_fd: i64, _text: &str) {
+    // RT-STUB: Unix.write on the sqrequest host pipe needs the C
+    // shim (rt/C-SHIM.md); never fake a successful send.
+    panic!("RT-STUB: responses_ws write_line (subprocess pipe IO, C shim pending)")
+}
+
+pub fn read_line(_host: &mut Host, _timeout_ms: i64) -> Option<String> {
+    // RT-STUB: select/read on the sqrequest host pipe needs the C
+    // shim (rt/C-SHIM.md).
+    panic!("RT-STUB: responses_ws read_line (subprocess pipe IO, C shim pending)")
+}
+
+pub fn close_host(_host: &Host) {
+    // RT-STUB: close line + fd close + waitpid need the C shim
+    // (rt/C-SHIM.md).
+    panic!("RT-STUB: responses_ws close_host (subprocess teardown, C shim pending)")
+}
+
+pub fn spawn_host(_url: &str, _headers: &[(String, String)], _affinity: &str)
+    -> Option<std::sync::Arc<std::sync::Mutex<Host>>> {
+    // RT-STUB: spawning sqrequest --ws (pipe + create_process) needs
+    // the C shim (rt/C-SHIM.md); loud, never a fake host. The OCaml
+    // original returns None only when no sqrequest is found, which
+    // the caller treats as HTTP fallback.
+    panic!("RT-STUB: responses_ws spawn_host (subprocess spawn, C shim pending)")
+}
+
+#[derive(Clone, Drop)]
 pub enum Outcome {
-  Done,
-  Fallback,
-  Failed(crate::provider_transport::Error),
+    Done,
+    Fallback, // sticky HTTP
+    Failed(crate::provider_transport::Error),
 }
 
 pub const max_frame_bytes: i64 = 16 * 1024 * 1024;
@@ -84,118 +158,116 @@ pub const max_frame_bytes: i64 = 16 * 1024 * 1024;
 // Connector connect resolves on open (15s default): wait for the
 // host ready line before sending; error/close/timeout is a connect
 // failure. Non-ready lines queue for the exchange reader.
-pub fn wait_ready<Arg0, Arg1>(host: Arg0, timeout_ms: Arg1){
-  fn go() {
-    match read_line(host, timeout_ms) {
-      None => { false
-    } Some(line) => { (
-        match crate::json::parse(line) {
-          Ok(json) if field("ready", json) != None => { true
-        } Ok(json) if field("error", json) != None => { false
-        } Ok(json) if field("closed", json) != None => { false
-        } _ => {
-            host.pending = host.pending + vec![line];
-            go(()) } })
-  } } }
-  go(())
+pub fn wait_ready(host: &mut Host, timeout_ms: i64) -> bool {
+    loop {
+        match read_line(host, timeout_ms) {
+            None => return false,
+            Some(line) => match crate::json::parse(line.clone()) {
+                Ok(json) if field("ready", &json).is_some() => return true,
+                Ok(json) if field("error", &json).is_some() => return false,
+                Ok(json) if field("closed", &json).is_some() => return false,
+                _ => host.pending.push(line),
+            },
+        }
+    }
 }
 
-pub fn set_entry<Arg0, Arg1>(session: Arg0, entry: Arg1){
-  mutex::lock(pool_mutex);
-  (match entry {
-     Some(entry) => { hashtbl::replace(pool, session, entry)
-   } None => { hashtbl::remove(pool, session) } });
-  mutex::unlock(pool_mutex)
+pub fn set_entry(session: &str, entry: Option<Entry>) {
+    let mut guard = pool().lock();
+    match entry {
+        Some(entry) => { guard.insert(session.to_string(), entry); }
+        None => { guard.remove(session); }
+    }
 }
 
 // Consecutive socket losses: after 5 a sticky session stays on
 // HTTP (websocket-pool.ts streamFailure). Terminal resets.
-pub fn note_stream_failure<Arg0, Arg1>(fallback_mode /*RT-TODO optional param type*/: Arg0, session: Arg1){
-  let fallback_mode = fallback_mode.unwrap_or(Sticky);
-  mutex::lock(pool_mutex);
-  let count =
-    option::value((hashtbl::find_opt(stream_failures, session)), 0) + 1
-  ;
-  hashtbl::replace(stream_failures, session, count);
-  mutex::unlock(pool_mutex);
-  if count >= max_stream_failures && fallback_mode == Sticky { {
-    set_entry(session, (Some(Sticky_fallback)));
-    emit(session, "fallback", vec![("reason", "stream-failures")])
-  } }
+pub fn note_stream_failure(fallback_mode: FallbackMode, session: &str) {
+    let count = {
+        let mut failures = stream_failures().lock();
+        let count = failures.get(session).copied().unwrap_or(0) + 1;
+        failures.insert(session.to_string(), count);
+        count
+    };
+    if count >= max_stream_failures && fallback_mode == FallbackMode::Sticky {
+        set_entry(session, Some(Entry::StickyFallback));
+        emit(session, "fallback", vec![("reason".to_string(), "stream-failures".to_string())]);
+    }
 }
 
-pub fn reset_stream_failures<Arg0>(session: Arg0){
-  mutex::lock(pool_mutex);
-  hashtbl::remove(stream_failures, session);
-  mutex::unlock(pool_mutex)
+pub fn reset_stream_failures(session: &str) {
+    stream_failures().lock().remove(session);
 }
 
 // Pool.close/closeAll: forget the session, HTTP fallback included.
-pub fn close<Arg0>(session: Arg0){
-  mutex::lock(pool_mutex);
-  let entry = hashtbl::find_opt(pool, session);
-  hashtbl::remove(pool, session);
-  hashtbl::remove(stream_failures, session);
-  mutex::unlock(pool_mutex);
-  match entry {
-    Some((Host(host))) => {
-      close_host(host);
-      emit(session, "close", vec![])
-  } _ => { () } }
+pub fn close(session: &str) {
+    let entry = {
+        let mut guard = pool().lock();
+        let entry = guard.remove(session);
+        stream_failures().lock().remove(session);
+        entry
+    };
+    if let Some(Entry::Host(host)) = entry {
+        close_host(&host.lock());
+        emit(session, "close", Vec::new());
+    }
 }
 
 pub fn close_all() {
-  mutex::lock(pool_mutex);
-  let sessions = hashtbl::fold((|k, _arg1, acc| { let mut __v = vec![k]; __v.extend(acc); __v }), pool, vec![]);
-  mutex::unlock(pool_mutex);
-  list::iter(close, sessions)
-}
-
-// Pool scope close: process exit forgets every socket. Writing
-// the close line to an already-dead host must not SIGPIPE the
-// process on the way out.
-pub fn init_responses_ws() { // RT-TODO: top-level initializer
-  (match (|| -> Result<_, String> { Ok({ rt_stub_sys_set_signal(rt_stub_sys_sigpipe, rt_stub_sys_signal_ignore) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { Invalid_argument(_) => { () } } });
-  rt_stub_at_exit(close_all)
+    let sessions: Vec<String> = pool().lock().keys().cloned().collect();
+    for session in sessions { close(&session); }
 }
 
 // Promote the staged checkpoint after the caller consumed a
 // completed exchange; a pending checkpoint that is never completed
 // is dropped (with the old checkpoint) at the next exchange.
-pub fn complete<Arg0>(session: Arg0){
-  mutex::lock(pool_mutex);
-  (match hashtbl::find_opt(pool, session) {
-     Some((Host(host))) => { (
-       match host.pending_checkpoint {
-         Some(checkpoint) => {
-           host.checkpoint = Some(checkpoint);
-           host.pending_checkpoint = None
-       } None => { () } })
-   } _ => { () } });
-  mutex::unlock(pool_mutex)
+pub fn complete(session: &str) {
+    let entry = pool().lock().get(session).cloned();
+    if let Some(Entry::Host(host)) = entry {
+        let mut host = host.lock();
+        if let Some(checkpoint) = host.pending_checkpoint.take() {
+            host.checkpoint = Some(checkpoint);
+        }
+    }
 }
 
-pub fn discard_checkpoint<Arg0>(session: Arg0){
-  mutex::lock(pool_mutex);
-  (match hashtbl::find_opt(pool, session) {
-     Some((Host(host))) => {
-       host.checkpoint = None;
-       host.pending_checkpoint = None
-   } _ => { () } });
-  mutex::unlock(pool_mutex)
+pub fn discard_checkpoint(session: &str) {
+    let entry = pool().lock().get(session).cloned();
+    if let Some(Entry::Host(host)) = entry {
+        let mut host = host.lock();
+        host.checkpoint = None;
+        host.pending_checkpoint = None;
+    }
 }
 
 // Test/observability seam: the promoted checkpoint's response id.
-pub fn checkpoint_response_id<Arg0>(session: Arg0){
-  mutex::lock(pool_mutex);
-  let id =
-    match hashtbl::find_opt(pool, session) {
-      Some((Host(host))) => {
-        option::map((|c: Checkpoint| c.response_id), host.checkpoint)
-    } _ => { None
-  } };
-  mutex::unlock(pool_mutex);
-  id
+pub fn checkpoint_response_id(session: &str) -> Option<String> {
+    let entry = pool().lock().get(session).cloned();
+    match entry {
+        Some(Entry::Host(host)) => host.lock().checkpoint.as_ref()
+            .map(|checkpoint| checkpoint.response_id.clone()),
+        _ => None,
+    }
+}
+
+pub type HandshakeHook = std::sync::Arc<
+    dyn Fn((String, Vec<(String, String)>)) -> (String, Vec<(String, String)>)
+        + Send + Sync + Drop>;
+pub type FrameHook = std::sync::Arc<dyn Fn(String) -> String + Send + Sync + Drop>;
+pub type UrlTransform = std::sync::Arc<dyn Fn(String) -> String + Send + Sync + Drop>;
+
+fn now_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+fn make_error(message: &str, problem: &str, retryable: bool)
+    -> crate::provider_transport::Error {
+    crate::provider_transport::Error {
+        retryable,
+        ..crate::provider_transport::make_error(message, problem)
+    }
 }
 
 // One exchange on the session socket. [on_payload] receives each
@@ -204,389 +276,350 @@ pub fn checkpoint_response_id<Arg0>(session: Arg0){
 // rotate on affinity change or age (rotateAfterMs: openai/azure
 // 55m, xai 24m). on_handshake/on_send/on_receive are the pool
 // interceptor hooks.
-pub fn execute_locked<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9, Arg10, Arg11, Arg12>(session: Arg0, name: Arg1, idle_timeout_ms: Arg2, rotate_after_ms /*RT-TODO optional param type*/: Arg3, connect_timeout_ms /*RT-TODO optional param type*/: Arg4, on_handshake /*RT-TODO optional param type*/: Arg5, on_send /*RT-TODO optional param type*/: Arg6, on_receive /*RT-TODO optional param type*/: Arg7, shape /*RT-TODO optional param type*/: Arg8, fallback_mode /*RT-TODO optional param type*/: Arg9, openai_beta /*RT-TODO optional param type*/: Arg10, url_transform /*RT-TODO optional param type*/: Arg11, request: crate::provider_transport::Request, on_payload: Arg12){
-  let rotate_after_ms = rotate_after_ms.unwrap_or(default_rotate_after_ms);
-  let connect_timeout_ms = connect_timeout_ms.unwrap_or(default_connect_timeout_ms);
-  let fallback_mode = fallback_mode.unwrap_or(Sticky);
-  let openai_beta = openai_beta.unwrap_or(false);
-  match channel_message(request.body) {
-  Error(message) => {
-    Failed(
-      (crate::provider_transport::make_error(message, "invalid-request", ())))
-  } Ok(channel) => { (
-    let request_url =
-      match url_transform {
-        Some(transform) => { transform(request.url)
-      } None => { request.url
-    } };
-    match to_websocket_url(request_url) {
-      None => { Fallback
-    } Some(url) => { (
-        match crate::provider_transport::auth_headers(request) {
-          Error(error) => { Failed(error)
-        } Ok(headers) => {
-            let headers =
-              list::filter(
-                (|(name, _)|
-                  string::lowercase_ascii(name) != "content-length"),
-                headers)
-            ;
-            let headers =
-              if openai_beta { with_openai_beta(headers) } else { headers
+#[allow(clippy::too_many_arguments)]
+pub fn execute_locked(
+    session: String,
+    name: String,
+    idle_timeout_ms: i64,
+    rotate_after_ms: Option<i64>,
+    connect_timeout_ms: Option<i64>,
+    on_handshake: Option<HandshakeHook>,
+    on_send: Option<FrameHook>,
+    on_receive: Option<FrameHook>,
+    shape: Option<ContinuationShape>,
+    fallback_mode: Option<FallbackMode>,
+    openai_beta: Option<bool>,
+    url_transform: Option<UrlTransform>,
+    request: crate::provider_transport::Request,
+    on_payload: &dyn Fn(String),
+) -> Outcome {
+    let rotate_after_ms = rotate_after_ms.unwrap_or(default_rotate_after_ms);
+    let connect_timeout_ms = connect_timeout_ms.unwrap_or(default_connect_timeout_ms);
+    let fallback_mode = fallback_mode.unwrap_or(FallbackMode::Sticky);
+    let openai_beta = openai_beta.unwrap_or(false);
+    let channel = match channel_message(request.body.clone()) {
+        Err(message) => return Outcome::Failed(
+            crate::provider_transport::make_error(&message, "invalid-request")),
+        Ok(channel) => channel,
+    };
+    let request_url = match &url_transform {
+        Some(transform) => transform(request.url.clone()),
+        None => request.url.clone(),
+    };
+    let url = match to_websocket_url(request_url) {
+        None => return Outcome::Fallback,
+        Some(url) => url,
+    };
+    let headers: Vec<(String, String)> =
+        match crate::provider_transport::auth_headers(&request) {
+            Err(error) => return Outcome::Failed(error),
+            Ok(headers) => headers,
+        };
+    let headers: Vec<(String, String)> = headers.into_iter()
+        .filter(|(name, _)| name.to_ascii_lowercase() != "content-length").collect();
+    let headers = if openai_beta { with_openai_beta(headers) } else { headers };
+    let (url, headers) = match &on_handshake {
+        Some(hook) => hook((url, headers)),
+        None => (url, headers),
+    };
+    // Affinity keys on sorted handshake headers, so header
+    // order alone never rotates the socket.
+    let mut sorted = headers.clone();
+    sorted.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let affinity = format!("{}\n{}", url,
+        sorted.iter().map(|(k, v)| format!("{}: {}", k, v)).collect::<Vec<_>>().join("\n"));
+    let entry = pool().lock().get(&session).cloned();
+    if let Some(Entry::StickyFallback) = entry { return Outcome::Fallback; }
+    // Connect failure: sticky stays on HTTP, request
+    // falls back once, never fails (not-sent). No
+    // sqrequest at all always falls back.
+    let mut connect_failure = false;
+    let mut spawn = |connect_failure: &mut bool|
+        -> Option<std::sync::Arc<std::sync::Mutex<Host>>> {
+        match spawn_host(&url, &headers, &affinity) {
+            None => None,
+            Some(host) => {
+                let ready = wait_ready(&mut host.lock(), connect_timeout_ms);
+                if ready {
+                    emit(&session, "connect", Vec::new());
+                    Some(host)
+                } else {
+                    close_host(&host.lock());
+                    *connect_failure = true;
+                    emit(&session, "connect-failure", Vec::new());
+                    match fallback_mode {
+                        FallbackMode::Sticky => {
+                            emit(&session, "fallback", Vec::new());
+                            set_entry(&session, Some(Entry::StickyFallback));
+                        }
+                        FallbackMode::Request => emit(&session, "fallback", Vec::new()),
+                        FallbackMode::Never => {}
+                    }
+                    None
+                }
+            }
+        }
+    };
+    let host = match entry {
+        Some(Entry::Host(host)) => {
+            let rotation = {
+                let host = host.lock();
+                if host.affinity != affinity { Some("affinity") }
+                else if (now_seconds() - host.opened_at) * 1000.0 >= rotate_after_ms as f64 {
+                    Some("age")
+                } else { None }
             };
-            let (url, headers) =
-              match on_handshake {
-                Some(hook) => { hook((url, headers))
-              } None => { (url, headers)
-            } };
-// Affinity keys on sorted handshake headers, so header
-// order alone never rotates the socket.
-            let affinity =
-              url + "\n"
-              + string::concat("\n",
-                  list::map((|(k, v)| k + ": " + v),
-                    list::sort((|(a, _), (b, _)| string::compare(a, b)), headers)))
-            ;
-            mutex::lock(pool_mutex);
-            let entry = hashtbl::find_opt(pool, session);
-            mutex::unlock(pool_mutex);
-            match entry {
-              Some(Sticky_fallback) => { Fallback
-            } _ => {
-// Connect failure: sticky stays on HTTP, request
-// falls back once, never fails (not-sent). No
-// sqrequest at all always falls back.
-                let connect_failure = Box::new(false);
-                fn spawn() {
-                  match spawn_host(url, headers, affinity) {
-                    None => { None
-                  } Some(host) => {
-                      let ready =
-                        match (|| -> Result<_, String> { Ok({ wait_ready(host, connect_timeout_ms) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { crate::provider_transport::Interrupted_stream => {
-                          close_host(host);
-                          emit(session, "cancellation", vec![]);
-                          panic!("{}", crate::provider_transport::Interrupted_stream)
-                      } } };
-                      if ready { {
-                        emit(session, "connect", vec![]);
-                        Some(host)
-                      }
-                      } else { {
-                        close_host(host);
-                        *connect_failure = true;
-                        emit(session, "connect-failure", vec![]);
-                        (match fallback_mode {
-                           Sticky => {
-                             emit(session, "fallback", vec![]);
-                             set_entry(session, (Some(Sticky_fallback)))
-                         } Request => { emit(session, "fallback", vec![])
-                         } Never => { () } });
-                        None
-                      }
-                } } } }
-                fn spawn_failed_outcome() {
-                  if *connect_failure && fallback_mode == Never {
-                    Failed(
-                      (crate::provider_transport::make_error(
-                                  "WebSocket connect failed",
-                                  "network", true, ())))
-                  } else { Fallback
-                } }
-                let host =
-                  match entry {
-                    Some((Host(host))) => {
-                      let rotation =
-                        if host.affinity != affinity { Some("affinity")
-                        } else if
-                          (rt_stub_unix_gettimeofday(()) - host.opened_at) *1000.
-                          >= float_of_int(rotate_after_ms)
-                        { Some("age")
-                        } else { None
-                      };
-                      (match rotation {
-                         Some(reason) => {
-                           emit(session, "rotation", vec![("reason", reason)]);
-                           emit(session, "reconnect", vec![]);
-                           close_host(host);
-                           emit(session, "close", vec![]);
-                           spawn(())
-                       } None => {
-                           emit(session, "reuse", vec![]);
-                           Some(host) } })
-                  } _ => { spawn(())
-                } };
-                (match host {
-                   None => { spawn_failed_outcome(())
-                 } Some(host) => {
-// A staged checkpoint nobody completed is
-// dropped with the old one.
-                     if host.pending_checkpoint != None {
-                       host.pending_checkpoint = None;
-                       host.checkpoint = None;
-                     }
-                     let current_host = Box::new(host);
-                     fn attempt<Arg0, Arg1>(host: Arg0, retried: Arg1){
-                       *current_host = host;
-                       let (message, mode) =
-                         create(shape, Some(host.checkpoint), channel)
-                       ;
-                       if mode == Full { host.checkpoint = None; }
-                       let observer =
-                         make_observer(name, channel, mode)
-                       ;
-                       let frame = crate::json::to_string(message);
-                       let frame =
-                         match on_send {
-                           Some(hook) => { hook(frame)
-                         } None => { frame
-                       } };
-                       let sent =
-                         match (|| -> Result<_, String> { Ok({
-                           write_line(host.to_host,
-                             (crate::json::to_string(
-                                (crate::json::Object(
-                                   vec![("message", crate::json::String(frame))])))));
-                           true }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { _ => { false
-                       } } };
-                       if !sent {
-// Send not-sent: retire and fall back once
-// for this request; never sticky, never
-// mode fails instead.
-                         close_host(host);
-                         set_entry(session, None);
-                         emit(session, "close", vec![]);
-                         match fallback_mode {
-                           Never => {
-                             Failed(
-                               (crate::provider_transport::make_error(
-                                           "WebSocket send failed",
-                                           "network", true, ())))
-                         } Sticky | Request => {
-                             emit(session, "fallback", vec![]);
-                             Fallback
-                       } } }
-                       else {
-                         emit(session, "send", vec![]);
-                         fn read_loop() {
-                           match read_line(host, idle_timeout_ms) {
-                             None => {
-                               close_host(host);
-                               set_entry(session, None);
-                               emit(session, "protocol-failure", vec![]);
-                               note_stream_failure(fallback_mode, session);
-                               Failed(
-                                 (crate::provider_transport::make_error(
-                                             "WebSocket idle timeout",
-                                             "network", true, ())))
-                           } Some(line) => { (
-                               match crate::json::parse(line) {
-                                 Ok(json) if field("ready", json) != None => {
-                                   read_loop(())
-                               } Ok(json) if field("frame", json) != None => {
-                                   let frame =
-                                     option::value(
-                                       (string_field("frame", json)),
-                                                "")
-                                   ;
-                                   let frame =
-                                     match on_receive {
-                                       Some(hook) => { hook(frame)
-                                     } None => { frame
-                                   } };
-                                   if string::length(frame) > max_frame_bytes
-                                   { {
-                                     close_host(host);
-                                     match fallback_mode {
-                                       Never => {
-                                         set_entry(session, None);
-                                         Failed(
-                                           (crate::provider_transport::make_error(
-
-                                                "WebSocket message too large",
-                                                       "network",
-                                                    "1009", ())))
-                                     } Sticky | Request => {
-                                         emit(session, "fallback",
-                                           vec![("reason", "message-too-large")]);
-                                         set_entry(session,
-                                           (if fallback_mode == Sticky {
-                                              Some(Sticky_fallback)
-                                            } else { None }));
-                                         Fallback
-                                   } } }
-                                   } else {
-                                     let observation =
-                                       observe(observer, frame)
-                                     ;
-                                     (match observation {
-                                        Provider_failure(_) | Rejected(_) => {
-                                          ()
-                                      } _ => { on_payload(frame) } });
-                                     (match observation {
-                                        Frame => { read_loop(())
-                                      } Completed(checkpoint) => {
-                                          host.pending_checkpoint =
-                                            checkpoint;
-                                          set_entry(session, (Some((Host(host)))));
-                                          reset_stream_failures(session);
-                                          emit(session, "terminal",
-                                            vec![("type", "completed")]);
-                                          Done
-                                      } Incomplete => {
-                                          host.checkpoint = None;
-                                          host.pending_checkpoint = None;
-                                          set_entry(session, (Some((Host(host)))));
-                                          reset_stream_failures(session);
-                                          emit(session, "terminal",
-                                            vec![("type", "incomplete")]);
-                                          Done
-                                      } Provider_failure(error) => {
-                                          reset_stream_failures(session);
-                                          emit(session, "terminal",
-                                            vec![("type", "provider-failure")]);
-                                          close_host(host);
-                                          set_entry(session, None);
-                                          emit(session, "close", vec![]);
-                                          Failed(error)
-                                      } Rejected((recovery, error)) => {
-                                          reset_stream_failures(session);
-                                          emit(session, "terminal",
-                                            vec![("type", "rejected")]);
-                                          emit(session, "rejection",
-                                            vec![("recovery", recovery)]);
-                                          if retried { Failed(error)
-                                          } else if
-                                            recovery
-                                            == "rotate-and-retry-full"
-                                          { {
-                                            emit(session, "rotation",
-                                              vec![("reason", "rejected")]);
-                                            emit(session, "reconnect", vec![]);
-                                            close_host(host);
-                                            emit(session, "close", vec![]);
-                                            match spawn(()) {
-                                              Some(fresh) => {
-                                                attempt(fresh, true)
-                                            } None => { spawn_failed_outcome(())
-                                          } } }
-                                          } else { {
-                                            host.checkpoint = None;
-                                            attempt(host, true)
-                                          } } } }) }
-                               } Ok(json) if field("closed", json) != None => {
-                                   close_host(host);
-                                   let close_code =
-                                     match field("closed", json) {
-                                       Some((crate::json::Number(n))) => {
-                                         int_of_string_opt(n)
-                                     } _ => { None
-                                   } };
-                                   if
-                                     close_code == Some(1009)
-                                     && fallback_mode != Never
-                                   { {
-// Message too large: rejected
-// delivery, HTTP fallback.
-                                     emit(session, "fallback",
-                                       vec![("reason", "message-too-large")]);
-                                     set_entry(session,
-                                       (if fallback_mode == Sticky {
-                                          Some(Sticky_fallback)
-                                        } else { None }));
-                                     Fallback
-                                   }
-                                   } else if observer.response_id == None { {
-                                     emit(session, "connect-failure", vec![]);
-                                     match fallback_mode {
-                                       Never => {
-                                         set_entry(session, None);
-                                         Failed(
-                                           (crate::provider_transport::make_error(
-
-                                                "WebSocket closed before a \
-                                                   terminal event",
-
-                                                       "network",
-                                                         true, ())))
-                                     } Sticky | Request => {
-                                         emit(session, "fallback", vec![]);
-                                         set_entry(session,
-                                           (if fallback_mode == Sticky {
-                                              Some(Sticky_fallback)
-                                            } else { None }));
-                                         Fallback
-                                   } } }
-                                   } else { {
-                                     set_entry(session, None);
-                                     emit(session, "protocol-failure", vec![]);
-                                     note_stream_failure(fallback_mode, session);
-                                     Failed(
-                                       (crate::provider_transport::make_error(
-
-                                            "WebSocket closed before a \
-                                               terminal event",
-
-                                                   "network", true,
-                                          ())))
-                                   }
-                               } } Ok(json) if field("error", json) != None => {
-                                   let message =
-                                     option::value(
-                                       (string_field("error", json)),
-                                                "WebSocket error")
-                                   ;
-                                   close_host(host);
-                                   if observer.response_id == None { {
-                                     emit(session, "connect-failure", vec![]);
-                                     match fallback_mode {
-                                       Never => {
-                                         set_entry(session, None);
-                                         Failed(
-                                           (crate::provider_transport::make_error(
-                                              message, "network",
-                                                         true, ())))
-                                     } Sticky | Request => {
-                                         emit(session, "fallback", vec![]);
-                                         set_entry(session,
-                                           (if fallback_mode == Sticky {
-                                              Some(Sticky_fallback)
-                                            } else { None }));
-                                         Fallback
-                                   } } }
-                                   } else { {
-                                     set_entry(session, None);
-                                     emit(session, "protocol-failure", vec![]);
-                                     note_stream_failure(fallback_mode, session);
-                                     Failed(
-                                       (crate::provider_transport::make_error(
-                                          message, "network",
-                                                     true, ())))
-                                   }
-                               } } _ => { read_loop(()) } })
-                         } } }
-                         read_loop(())
-                       }
-                       }
-// Cancellation (interrupt or a raising
-// consumer) retires the socket: it is never
-// left half-used for the next exchange.
-                     (match (|| -> Result<_, String> { Ok({ attempt(host, false) }) })() { Ok(__v) => __v, Err(__rt_exn) => match __rt_exn { exn => {
-                        close_host(*current_host);
-                        set_entry(session, None);
-                        emit(session, "cancellation", vec![]);
-                        emit(session, "close", vec![]);
-                        panic!("{}", exn) } } }) } }) } } } }) } }) } }
+            match rotation {
+                Some(reason) => {
+                    emit(&session, "rotation",
+                        vec![("reason".to_string(), reason.to_string())]);
+                    emit(&session, "reconnect", Vec::new());
+                    close_host(&host.lock());
+                    emit(&session, "close", Vec::new());
+                    spawn(&mut connect_failure)
+                }
+                None => {
+                    emit(&session, "reuse", Vec::new());
+                    Some(host)
+                }
+            }
+        }
+        _ => spawn(&mut connect_failure),
+    };
+    let host = match host {
+        None => {
+            if connect_failure && fallback_mode == FallbackMode::Never {
+                return Outcome::Failed(make_error(
+                    "WebSocket connect failed", "network", true));
+            }
+            return Outcome::Fallback;
+        }
+        Some(host) => host,
+    };
+    // A staged checkpoint nobody completed is
+    // dropped with the old one.
+    {
+        let mut host = host.lock();
+        if host.pending_checkpoint.is_some() {
+            host.pending_checkpoint = None;
+            host.checkpoint = None;
+        }
+    }
+    let mut current_host = host;
+    let mut retried = false;
+    'attempt: loop {
+        let host = current_host.clone();
+        let (message, mode) = {
+            let checkpoint = host.lock().checkpoint.clone();
+            create(shape.clone(), checkpoint, channel.clone())
+        };
+        if mode == Mode::Full { host.lock().checkpoint = None; }
+        let mut observer = make_observer(name.clone(), channel.clone(), mode);
+        let frame = crate::json::to_string(message);
+        let frame = match &on_send { Some(hook) => hook(frame), None => frame };
+        // write_line is a loud RT-STUB until the C shim lands; the
+        // OCaml original treats a write failure as not-sent.
+        write_line(host.lock().to_host, &crate::json::to_string(
+            crate::json::Json::Object(vec![
+                ("message".to_string(), crate::json::Json::String(frame))])));
+        emit(&session, "send", Vec::new());
+        'read: loop {
+            let line = match read_line(&mut host.lock(), idle_timeout_ms) {
+                None => {
+                    close_host(&host.lock());
+                    set_entry(&session, None);
+                    emit(&session, "protocol-failure", Vec::new());
+                    note_stream_failure(fallback_mode, &session);
+                    return Outcome::Failed(make_error(
+                        "WebSocket idle timeout", "network", true));
+                }
+                Some(line) => line,
+            };
+            let json = match crate::json::parse(line) {
+                Ok(json) => json,
+                Err(_) => continue 'read,
+            };
+            if field("ready", &json).is_some() { continue 'read; }
+            if field("frame", &json).is_some() {
+                let frame = string_field("frame", &json).unwrap_or_default();
+                let frame = match &on_receive {
+                    Some(hook) => hook(frame), None => frame };
+                if frame.len() as i64 > max_frame_bytes {
+                    close_host(&host.lock());
+                    return match fallback_mode {
+                        FallbackMode::Never => {
+                            set_entry(&session, None);
+                            Outcome::Failed(crate::provider_transport::Error {
+                                code: Some("1009".to_string()),
+                                ..make_error("WebSocket message too large", "network", false)
+                            })
+                        }
+                        FallbackMode::Sticky | FallbackMode::Request => {
+                            emit(&session, "fallback", vec![
+                                ("reason".to_string(), "message-too-large".to_string())]);
+                            set_entry(&session, if fallback_mode == FallbackMode::Sticky {
+                                Some(Entry::StickyFallback) } else { None });
+                            Outcome::Fallback
+                        }
+                    };
+                }
+                let observation = observe(&mut observer, frame.clone());
+                match &observation {
+                    Observation::ProviderFailure(_) | Observation::Rejected(_, _) => {}
+                    _ => on_payload(frame),
+                }
+                match observation {
+                    Observation::Frame => continue 'read,
+                    Observation::Completed(checkpoint) => {
+                        host.lock().pending_checkpoint = checkpoint;
+                        set_entry(&session, Some(Entry::Host(host.clone())));
+                        reset_stream_failures(&session);
+                        emit(&session, "terminal",
+                            vec![("type".to_string(), "completed".to_string())]);
+                        return Outcome::Done;
+                    }
+                    Observation::Incomplete => {
+                        {
+                            let mut host = host.lock();
+                            host.checkpoint = None;
+                            host.pending_checkpoint = None;
+                        }
+                        set_entry(&session, Some(Entry::Host(host.clone())));
+                        reset_stream_failures(&session);
+                        emit(&session, "terminal",
+                            vec![("type".to_string(), "incomplete".to_string())]);
+                        return Outcome::Done;
+                    }
+                    Observation::ProviderFailure(error) => {
+                        reset_stream_failures(&session);
+                        emit(&session, "terminal",
+                            vec![("type".to_string(), "provider-failure".to_string())]);
+                        close_host(&host.lock());
+                        set_entry(&session, None);
+                        emit(&session, "close", Vec::new());
+                        return Outcome::Failed(error);
+                    }
+                    Observation::Rejected(recovery, error) => {
+                        reset_stream_failures(&session);
+                        emit(&session, "terminal",
+                            vec![("type".to_string(), "rejected".to_string())]);
+                        emit(&session, "rejection",
+                            vec![("recovery".to_string(), recovery.clone())]);
+                        if retried { return Outcome::Failed(error); }
+                        retried = true;
+                        if recovery == "rotate-and-retry-full" {
+                            emit(&session, "rotation",
+                                vec![("reason".to_string(), "rejected".to_string())]);
+                            emit(&session, "reconnect", Vec::new());
+                            close_host(&host.lock());
+                            emit(&session, "close", Vec::new());
+                            match spawn(&mut connect_failure) {
+                                Some(fresh) => { current_host = fresh; continue 'attempt; }
+                                None => {
+                                    if connect_failure
+                                        && fallback_mode == FallbackMode::Never {
+                                        return Outcome::Failed(make_error(
+                                            "WebSocket connect failed", "network", true));
+                                    }
+                                    return Outcome::Fallback;
+                                }
+                            }
+                        } else {
+                            host.lock().checkpoint = None;
+                            continue 'attempt;
+                        }
+                    }
+                }
+            }
+            if field("closed", &json).is_some() {
+                close_host(&host.lock());
+                let close_code = match field("closed", &json) {
+                    Some(crate::json::Json::Number(n)) => n.parse::<i64>().ok(),
+                    _ => None,
+                };
+                if close_code == Some(1009) && fallback_mode != FallbackMode::Never {
+                    // Message too large: rejected
+                    // delivery, HTTP fallback.
+                    emit(&session, "fallback", vec![
+                        ("reason".to_string(), "message-too-large".to_string())]);
+                    set_entry(&session, if fallback_mode == FallbackMode::Sticky {
+                        Some(Entry::StickyFallback) } else { None });
+                    return Outcome::Fallback;
+                }
+                if observer.response_id.is_none() {
+                    emit(&session, "connect-failure", Vec::new());
+                    return match fallback_mode {
+                        FallbackMode::Never => {
+                            set_entry(&session, None);
+                            Outcome::Failed(make_error(
+                                "WebSocket closed before a terminal event",
+                                "network", true))
+                        }
+                        FallbackMode::Sticky | FallbackMode::Request => {
+                            emit(&session, "fallback", Vec::new());
+                            set_entry(&session, if fallback_mode == FallbackMode::Sticky {
+                                Some(Entry::StickyFallback) } else { None });
+                            Outcome::Fallback
+                        }
+                    };
+                }
+                set_entry(&session, None);
+                emit(&session, "protocol-failure", Vec::new());
+                note_stream_failure(fallback_mode, &session);
+                return Outcome::Failed(make_error(
+                    "WebSocket closed before a terminal event", "network", true));
+            }
+            if field("error", &json).is_some() {
+                let message = string_field("error", &json)
+                    .unwrap_or_else(|| "WebSocket error".to_string());
+                close_host(&host.lock());
+                if observer.response_id.is_none() {
+                    emit(&session, "connect-failure", Vec::new());
+                    return match fallback_mode {
+                        FallbackMode::Never => {
+                            set_entry(&session, None);
+                            Outcome::Failed(make_error(&message, "network", true))
+                        }
+                        FallbackMode::Sticky | FallbackMode::Request => {
+                            emit(&session, "fallback", Vec::new());
+                            set_entry(&session, if fallback_mode == FallbackMode::Sticky {
+                                Some(Entry::StickyFallback) } else { None });
+                            Outcome::Fallback
+                        }
+                    };
+                }
+                set_entry(&session, None);
+                emit(&session, "protocol-failure", Vec::new());
+                note_stream_failure(fallback_mode, &session);
+                return Outcome::Failed(make_error(&message, "network", true));
+            }
+            // Unrecognized line: keep reading (OCaml read_loop).
+        }
+    }
 }
 
 // Concurrent calls on one session serialize; frames never
 // interleave (websocket-pool.ts owner queue).
-pub fn execute<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8, Arg9, Arg10, Arg11, Arg12, Arg13>(session: Arg0, name: Arg1, idle_timeout_ms: Arg2, rotate_after_ms /*RT-TODO optional param type*/: Arg3, connect_timeout_ms /*RT-TODO optional param type*/: Arg4, on_handshake /*RT-TODO optional param type*/: Arg5, on_send /*RT-TODO optional param type*/: Arg6, on_receive /*RT-TODO optional param type*/: Arg7, shape /*RT-TODO optional param type*/: Arg8, fallback_mode /*RT-TODO optional param type*/: Arg9, openai_beta /*RT-TODO optional param type*/: Arg10, url_transform /*RT-TODO optional param type*/: Arg11, request: Arg12, on_payload: Arg13){
-  let lock = session_lock(session);
-  mutex::lock(lock);
-  fun::protect(
-             (|| mutex::unlock(lock)),
-    (||
-      execute_locked(session, name, idle_timeout_ms, rotate_after_ms,
+#[allow(clippy::too_many_arguments)]
+pub fn execute(
+    session: String,
+    name: String,
+    idle_timeout_ms: i64,
+    rotate_after_ms: Option<i64>,
+    connect_timeout_ms: Option<i64>,
+    on_handshake: Option<HandshakeHook>,
+    on_send: Option<FrameHook>,
+    on_receive: Option<FrameHook>,
+    shape: Option<ContinuationShape>,
+    fallback_mode: Option<FallbackMode>,
+    openai_beta: Option<bool>,
+    url_transform: Option<UrlTransform>,
+    request: crate::provider_transport::Request,
+    on_payload: &dyn Fn(String),
+) -> Outcome {
+    let lock = session_lock(&session);
+    let _guard = lock.lock();
+    execute_locked(session, name, idle_timeout_ms, rotate_after_ms,
         connect_timeout_ms, on_handshake, on_send, on_receive, shape,
-        fallback_mode, openai_beta, url_transform, request, on_payload)))
+        fallback_mode, openai_beta, url_transform, request, on_payload)
 }

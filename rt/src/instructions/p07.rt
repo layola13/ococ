@@ -31,7 +31,7 @@ pub fn boolean_value(value: &YamlValue) -> Option<bool> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum ParseResult {
     Parsed(Skill),
     Skipped_markdown,
@@ -275,7 +275,7 @@ pub fn prepare(skill: &Skill) -> (String, String) {
     (directory, content)
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ToolOutput {
     pub directory: String,
     pub content: String,
@@ -318,31 +318,32 @@ pub fn execute_tool(
 // skip (undecodable or unrenderable historical values); a renderer
 // returning empty text is an error, while a silent update is [None].
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Observed {
     Observed_value(Json),
     Observed_unavailable,
     Observed_removed,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum ObservedInput<T> {
     Input_value(T),
     Input_unavailable,
     Input_removed,
 }
 
+#[derive(Drop)]
 pub struct InstructionSource {
     pub source_key: String,
-    pub read: Box<dyn Fn() -> Observed>,
-    pub initial: Box<dyn Fn(&Json) -> Result<Option<String>, InstructionError>>,
+    pub read: Box<dyn Fn() -> Observed + Drop>,
+    pub initial: Box<dyn Fn(&Json) -> Result<Option<String>, InstructionError> + Drop>,
     pub changed:
-        Box<dyn Fn(&Json, &Json) -> Result<Option<String>, InstructionError>>,
-    pub removed: Box<dyn Fn(&Json) -> Result<Option<String>, InstructionError>>,
+        Box<dyn Fn(&Json, &Json) -> Result<Option<String>, InstructionError> + Drop>,
+    pub removed: Box<dyn Fn(&Json) -> Result<Option<String>, InstructionError> + Drop>,
 }
 
 // OCaml exceptions, as Result errors (contract).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum InstructionError {
     Duplicate_instruction_key(String),
     Instruction_initialization_blocked(Vec<String>),
@@ -367,14 +368,14 @@ pub fn require_instruction_text(
 // [make_source] closes a typed definition into one source: [encode]
 // turns the read value into canonical JSON, [decode] recovers it for
 // rendering ([None] skips).
-pub fn make_source<T: 'static>(
+pub fn make_source<T: 'static + Drop>(
     key: &str,
-    encode: Box<dyn Fn(&T) -> Json>,
-    decode: Box<dyn Fn(&Json) -> Option<T>>,
-    read: Box<dyn Fn() -> ObservedInput<T>>,
-    initial: Box<dyn Fn(&T) -> String>,
-    changed: Box<dyn Fn(&T, &T) -> Option<String>>,
-    removed: Option<Box<dyn Fn(&T) -> Option<String>>>,
+    encode: Box<dyn Fn(&T) -> Json + Drop>,
+    decode: Box<dyn Fn(&Json) -> Option<T> + Drop>,
+    read: Box<dyn Fn() -> ObservedInput<T> + Drop>,
+    initial: Box<dyn Fn(&T) -> String + Drop>,
+    changed: Box<dyn Fn(&T, &T) -> Option<String> + Drop>,
+    removed: Option<Box<dyn Fn(&T) -> Option<String> + Drop>>,
 ) -> InstructionSource {
     let key = key.to_string();
     let decode = std::rc::Rc::new(decode);
@@ -493,13 +494,13 @@ pub fn instruction_hash(value: &Json) -> String {
     crate::provider_bedrock::sha256_hex(&canonical_json(value))
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum HashDelta {
     Hash(String),
     Removed,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Admission {
     pub delta: Vec<(String, HashDelta)>,
     pub blobs: Vec<(String, Json)>,
@@ -632,19 +633,23 @@ pub fn render_update_sources(
     Ok(parts.join("\n\n"))
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct KeyedDiff<T> {
     pub added: Vec<T>,
     pub removed_entries: Vec<T>,
     pub changed_entries: Vec<(T, T)>,
 }
 
-pub fn diff_by_key<T: Clone>(
+pub fn diff_by_key<T: Clone + Drop, K, C>(
     previous: &[T],
     current: &[T],
-    key: &dyn Fn(&T) -> String,
-    changed: &dyn Fn(&T, &T) -> bool,
-) -> KeyedDiff<T> {
+    key: &K,
+    changed: &C,
+) -> KeyedDiff<T>
+where
+    K: Fn(&T) -> String,
+    C: Fn(&T, &T) -> bool,
+{
     let current_keys: Vec<String> = current.iter().map(key).collect();
     KeyedDiff {
         added: current

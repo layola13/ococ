@@ -1,13 +1,16 @@
 // Ported from lib/tui_screens.ml (ococ 0.1.249)
 // part 07 of tui_screens
+use super::*;
 use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p06::*};
 
+#[derive(Clone, PartialEq, Drop)]
 pub enum ExportLocation {
     Export_project,
     Export_temp,
 }
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct ExportOptions {
     pub export_format: ExportFormat,
     pub export_location: ExportLocation,
@@ -18,14 +21,13 @@ pub struct ExportOptions {
 }
 
 
-pub fn export_title() {
- "Export session"
+pub fn export_title() -> String {
+ "Export session".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn export_result_title() {
- "Session exported"
-
+pub fn export_result_title() -> String {
+ "Session exported".to_string()
 // ui/dialog-export-options.tsx DialogExportOptionsList: a
 // DialogSelect (renderFilter off) whose rows are Format /
 // Location, then Thinking+Tools (markdown) or Sanitize (json)
@@ -37,23 +39,21 @@ pub fn export_result_title() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn export_rows<T0>(options: T0) {
-  [ "format", "location" ]
-  /*RT-TODO append*/ +   match options.export_format {
-  Export_markdown => [ "thinking", "tools" ],
-  Export_json => [ "sanitize" ],
-}}
+pub fn export_rows(options: ExportOptions) -> Vec<String> {rt_append(vec![ "format", "location" ], match options.export_format {
+  ExportFormat::Export_markdown => vec![ "thinking", "tools" ],
+  ExportFormat::Export_json => Vec::new(),
+})}
 
 
-pub fn export_change<T0, T1>(options: T0, row: T1) {
-  match row {
+pub fn export_change(options: ExportOptions, row: i64) -> ExportFormat {
+  match row( {
   "format" =>
       {
         options /*RT-TODO with*/
         export_format: 
           (match options.export_format {
-           Export_markdown => Export_json,
-           Export_json => Export_markdown);
+           ExportFormat::Export_markdown => ExportFormat::Export_json,
+           ExportFormat::Export_json => ExportFormat::Export_markdown);
           }
       },
   "location" =>
@@ -61,92 +61,88 @@ pub fn export_change<T0, T1>(options: T0, row: T1) {
         options /*RT-TODO with*/
         export_location: 
           (match options.export_location {
-           Export_project => Export_temp,
-           Export_temp => Export_project);
+           ExportLocation::Export_project => ExportLocation::Export_temp,
+           ExportLocation::Export_temp => ExportLocation::Export_project);
           }
       },
   "thinking" =>
-      { export_thinking: not options.export_thinking, ..options },
-  "tools" => { export_tools: not options.export_tools, ..options },
+      ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions ExportOptions { export_thinking: !options.export_thinking, ..options },
+  "tools" => { export_tools: !options.export_tools, ..options },
   "sanitize" =>
-      { export_sanitize: not options.export_sanitize, ..options },
+      { export_sanitize: !options.export_sanitize, ..options },
   _ => options,
-}}
+})}
 
 
-pub fn export_dialog<T0, T1, T2, T3>(theme: T0, color_enabled: T1, selected_row: T2, options: T3) {
-  let include_label = |value| if value { "include" } else { "exclude" ;
-  let rows =
-    [
-      ( "format",
+pub fn export_dialog(theme: crate::tui_theme::T, color_enabled: bool, selected_row: String, options: ExportOptions) -> String {
+  let include_label = |value| if value { "include".to_string() } else { "exclude" ;
+  let rows =rt_append(vec![
+      ( "format".to_string(),
         "Format",
         None,
         match options.export_format {
-        Export_markdown => "markdown",
-        Export_json => "json" ),
+        ExportFormat::Export_markdown => "markdown".to_string(),
+        ExportFormat::Export_json => "json" ),
         }
-      ( "location",
+      ( "location".to_string(),
         "Location",
         None,
         match options.export_location {
-        Export_project => "project",
-        Export_temp => "temp" ),
+        ExportLocation::Export_project => "project".to_string(),
+        ExportLocation::Export_temp => "temp" ),
         }
-    ]
-    /*RT-TODO append*/ + (match options.export_format {
-       Export_markdown =>
-           [
-             ( "thinking",
-               crate::i18n::tr("Thinking"),
-               Some "Options",
-               include_label options.export_thinking ),
-             ( "tools",
-               crate::i18n::tr("Tools"),
-               Some "Options",
-               include_label options.export_tools ),
+    ], (match options.export_format {
+       ExportFormat::Export_markdown =>
+           vec![
+             ( "thinking".to_string(),
+               crate::i18n::tr(Some("Options".to_string()),
+               include_label(options.export_thinking))),
+             ( "tools".to_string(),
+               crate::i18n::tr(Some("Options".to_string()),
+               include_label(options.export_tools))),
            ],
-       Export_json =>
-           [
-             ( "sanitize",
+       ExportFormat::Export_json =>
+           vec![
+             ( "sanitize".to_string(),
                "Sanitize",
-               Some "Options",
-               if options.export_sanitize { "on" } else { "off" ),
+               Some("Options".to_string()),
+               if options.export_sanitize { "on".to_string() } else { "off" ),
            ]),
     }
   ;
   let items =
-    crate::list::map
+    rt_list_map
       (|(value, title, category, choice)|
-        crate::tui_dialog::make_item(value, title) ?category
+        crate::tui_dialog::make_item(value, title) category
           , 
-            (if value = selected_row { "‹ "  /*RT-TODO concat*/ +  choice  /*RT-TODO concat*/ +  " ›"
-             } else { "  "  /*RT-TODO concat*/ +  choice  /*RT-TODO concat*/ +  "  ")
+            (if value == selected_row { "‹ ".to_string() +  choice  +  " ›"
+             } else { "  ".to_string() +  choice  +  "  ")
           , true , 2 ())
       rows
   ;
   let selected =
-    let /*RT-TODO rec*/ find index = match arg0 {
-      Vec::new() => 0,
-      (value, _, _, _) /*RT-TODO cons*/ :: _ if value = selected_row => index,
-      [_, rest @ ..] => find (index + 1) rest,
+    let find = |index_, arg0|  match arg0 {
+      [] => 0,
+      rt_cons((value, _, _, _), _) if value == selected_row => index_,
+      [_, rest @ ..] => find((index_ + 1), rest),
     }
     ;
-    find 0 rows
+    find(0, rows)
   ;
   let dialog =
-    crate::tui_dialog::create ?theme ?color_enabled , crate::tui_dialog::commands
-      , export_title , "Search"
+    crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::commands
+      , export_title("Search"
       , false
-      , [ ("copy", "c"), ("save to file", "enter") ]
-      items
-  ;
-  { dialog /*RT-TODO with*/ crate::tui_dialog::selected; navigated:  true }
+      , vec![ ("copy".to_string(), "c"), ("save to file".to_string(), "enter") ]
+      items));
+  { dialog( /*RT-TODO with*/ crate::tui_dialog::selected); navigated:  true }
 
 // ---------- Toast (ui/toast.tsx) ----------
 }
 
 
-}}}
+})}}
+#[derive(Clone, PartialEq, Drop)]
 pub enum ToastVariant {
     Toast_info,
     Toast_success,
@@ -155,6 +151,7 @@ pub enum ToastVariant {
 }
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct Toast {
     pub toast_title: Option<String>,
     pub message: String,
@@ -167,17 +164,8 @@ pub struct Toast {
 }
 
 
-pub fn toast_make<T0, T1, T2, T3, T4, T5, T6, T7>(title: T0, arg1: T1 /*RT-TODO pattern ?(duration_ms = 5000)*/, action_label: T2, action_command: T3, action_session: T4, arg5: T5 /*RT-TODO pattern ?(keep = false)*/, variant: T6, message: T7) {
-  {
-    toast_title:  title,
-    message;
-    variant;
-    duration_ms;
-    action_label;
-    action_command;
-    action_session;
-    keep;
-  }
+pub fn toast_make<T5: Clone + Drop>(title: String, duration_ms: f64, action_label: String, action_command: String, action_session: String, keep: T5, variant: String, message: String) -> String {
+  Toast { toast_title:  title, message, variant, duration_ms, action_label, action_command, action_session, keep }
 
 // component/usage.tsx useUsageAlerts: each warning shows once per
 // model while OpenCode runs, however many sessions use the model.
@@ -190,46 +178,43 @@ pub fn toast_make<T0, T1, T2, T3, T4, T5, T6, T7>(title: T0, arg1: T1 /*RT-TODO 
 }
 
 
-pub fn usage_alert<T0, T1, T2, T3, T4, T5, T6>(warned: T0, provider_id: T1, model_id: T2, model_name: T3, level: T4, left: T5, resets: T6) {
+pub fn usage_alert<T0: Clone + Drop>(warned: T0, provider_id: String, model_id: String, model_name: String, level: UsageLevel, left: bool, resets: Vec<RtTodo>) -> String {
   match level {
-  Usage_plenty => (warned, None),
-  Usage_reached =>
-      let key = provider_id  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  model_id  /*RT-TODO concat*/ +  ":reached" ;
-      if crate::list::mem(key, warned) { (warned, None)
+  UsageLevel::Usage_plenty => (warned, None),
+  UsageLevel::Usage_reached => { let key = provider_id  +  "/".to_string() +  model_id  +  ":reached" ;
+      if rt_list_mem(key, warned) { (warned, None)
       } else {
-        ( key /*RT-TODO cons*/ :: warned,
+        ( rt_cons(key, warned),
           Some
-            (toast_make , Toast_error
-               , (model_name  /*RT-TODO concat*/ +  " limit reached")
+            (toast_make(ToastVariant::Toast_error
+               , (model_name  +  " limit reached")
                , "Switch model" , "model.list"
-               ("Resets "  /*RT-TODO concat*/ +  resets)) ),
-  Usage_low | Usage_out =>
-      let key = provider_id  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  model_id  /*RT-TODO concat*/ +  ":low" ;
-      if crate::list::mem(key, warned) { (warned, None)
+               ("Resets ".to_string() +  resets))) ),
+  UsageLevel::Usage_low | UsageLevel::Usage_out => { let key = provider_id  +  "/".to_string() +  model_id  +  ":low" ;
+      if rt_list_mem(key, warned) { (warned, None)
       } else {
-        ( key /*RT-TODO cons*/ :: warned,
+        ( rt_cons(key, warned),
           Some
-            (toast_make , Toast_warning
-               , ("Running low on "  /*RT-TODO concat*/ +  model_name)
+            (toast_make(ToastVariant::Toast_warning
+               , ("Running low on ".to_string() +  model_name)
                , "View usage" , "usage.show"
-               (left  /*RT-TODO concat*/ +  " left \u{00b7} resets "  /*RT-TODO concat*/ +  resets)) )
+               (left  +  " left \u{00b7} resets ".to_string() +  resets))) )
 
 // ---------- component/theme-error-toast.tsx ----------
-}}
+} }}
 
 
-}}
-pub fn theme_error_toast<T0, T1>(name: T0, message: T1) {
-  toast_make , Toast_error , ("Failed to load theme: "  /*RT-TODO concat*/ +  name)
-    message
-}
+ }}}
+pub fn theme_error_toast(name: String, message: String) -> String {
+  toast_make(ToastVariant::Toast_error , ("Failed to load theme: ".to_string() +  name)
+    message)}
 
 
-pub fn toast_error<T0>(message: T0) {
- toast_make , Toast_error message
-}
+pub fn toast_error(message: String) -> String {
+ toast_make(ToastVariant::Toast_error(message))}
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub struct ToastQueue {
     pub current: Option<Toast>,
     pub queue: Vec<Toast>,
@@ -243,22 +228,15 @@ pub struct ToastQueue {
 pub const PLUGIN_WAITING: i64 = 4; // RT-TODO: value plugin_waiting
 
 
-pub fn toast_empty() {
-  {
-    current:  None,
-    queue:  Vec::new(),
-    waiting:  Vec::new(),
-    paused:  false,
-    remaining_ms:  0,
-    started_at_ms:  0.0,
-  }
+pub fn toast_empty() -> String {
+  ToastQueue { current:  None, queue:  Vec::new(), waiting:  Vec::new(), paused:  false, remaining_ms:  0, started_at_ms:  0.0 }
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn toast_present<T0, T1, T2>(now_ms: T0, state: T1, toast: T2) {
+pub fn toast_present(now_ms: f64, state: String, toast: Toast) -> Option<RtTodo> {
   {
-    state /*RT-TODO with*/
-    current:  Some(toast);
+    state( /*RT-TODO with*/
+    current):  Some(toast);
     remaining_ms:  toast.duration_ms;
     started_at_ms:  now_ms;
   }
@@ -268,11 +246,11 @@ pub fn toast_present<T0, T1, T2>(now_ms: T0, state: T1, toast: T2) {
 }
 
 
-pub fn toast_show<T0, T1, T2>(now_ms: T0, state: T1, toast: T2) {
+pub fn toast_show<T2: Clone + Drop>(now_ms: f64, state: ToastQueue, toast: T2) -> Vec<String> {
   match state.current {
-  Some(_) if state.paused || state.queue != Vec::new() =>
-      { queue: state.queue /*RT-TODO append*/ + [ toast ], ..state },
-  _ => toast_present now_ms state toast
+  Some(_) if state.paused || state.queue != [] =>
+      { queue: rt_append(state.queue, vec![ toast ]), ..state },
+  _ => toast_present(now_ms, state, toast)
 
 // ui/toast.rs show_behind_kept(): a plugin toast waits while
 // the toast on screen is kept, or while others wait (paused,
@@ -280,78 +258,70 @@ pub fn toast_show<T0, T1, T2>(now_ms: T0, state: T1, toast: T2) {
 }}
 
 
-pub fn toast_show_plugin<T0, T1, T2>(now_ms: T0, state: T1, toast: T2) {
+pub fn toast_show_plugin<T2: Clone + Drop>(now_ms: f64, state: ToastQueue, toast: T2) -> (i64, Vec<String>) {
   let held =
     state.paused || state.queue != Vec::new() || state.waiting != Vec::new()
   ;
   match state.current {
-  Some(current) if current.keep || held =>
-      let waiting =
-        if crate::list::length(state.waiting) == plugin_waiting {
-          match state.waiting { [_, rest @ ..] => rest, Vec::new() => Vec::new( })
+  Some(current) if current.keep || held => { let waiting =
+        if rt_list_length(&state.waiting) == PLUGIN_WAITING {
+          match state.waiting { [_, rest @ ..] => rest, [] => Vec::new( })
         } else { state.waiting
       ;
-      { waiting: waiting /*RT-TODO append*/ + [ toast ], ..state },
-  _ => toast_present now_ms state toast
+      { waiting: rt_append(waiting, vec![ toast ]), ..state },
+  _ => toast_present(now_ms, state, toast)
 
 // dismiss(): the host's next first, then the plugins'
-}}
+} }}
 
 
 }
-pub fn toast_dismiss<T0, T1>(now_ms: T0, state: T1) {
-  let next, queue, waiting =
+pub fn toast_dismiss(now_ms: f64, state: ToastQueue) -> Option<RtTodo> {
+  let (next, queue, waiting) =
     match state.queue {
     [next, rest @ ..] => (Some(next), rest, state.waiting),
-    Vec::new() => (
+    [] => (
         match state.waiting {
         [next, rest @ ..] => (Some(next), Vec::new(), rest),
-        Vec::new() => (None, Vec::new(), Vec::new())),
+        [] => (None, Vec::new(), Vec::new())),
         },
     }
   ;
   match next {
   None => { paused: false, ..toast_empty },
   Some(next) =>
-      {
-        current:  Some(next),
-        queue;
-        waiting;
-        paused:  state.paused;
-        remaining_ms:  next.duration_ms;
-        started_at_ms:  now_ms;
-      }
+      ToastQueue { current:  Some(next), queue, waiting, paused:  state.paused, remaining_ms:  next.duration_ms, started_at_ms:  now_ms }
 
 // activate(): dismiss first, then run the action
 }}
 
 
-pub fn toast_activate<T0, T1>(now_ms: T0, state: T1) {
+pub fn toast_activate(now_ms: f64, state: ToastQueue) -> String {
   let action =
-    crate::option::bind(state.current, (|toast| toast.action_label))
+    rt_option_bind(state.current, (|toast| toast.action_label))
   ;
   let session =
-    crate::option::bind(state.current, (|toast| toast.action_session))
+    rt_option_bind(state.current, (|toast| toast.action_session))
   ;
-  (toast_dismiss now_ms state, action, session)
+  (toast_dismiss(now_ms, state, action, session))
 }
 
 
-pub fn toast_pause<T0, T1>(now_ms: T0, state: T1) {
+pub fn toast_pause(now_ms: f64, state: ToastQueue) -> Option<RtTodo> {
   match state.current {
   None => state,
   Some(_) if state.paused => state,
   Some(_) =>
       {
-        state /*RT-TODO with*/
-        paused:  true;
+        state( /*RT-TODO with*/
+        paused):  true;
         remaining_ms: 
-          max 0 (state.remaining_ms - int_of_float (now_ms - state.started_at_ms));
+          max(0, (state.remaining_ms - int_of_float (now_ms - state.started_at_ms)));
       },
 }}
 
 
-pub fn toast_resume<T0, T1>(now_ms: T0, state: T1) {
+pub fn toast_resume(now_ms: f64, state: ToastQueue) -> Option<RtTodo> {
   match state.current {
   None => state,
   Some(_) if !state.paused => state,
@@ -361,26 +331,26 @@ pub fn toast_resume<T0, T1>(now_ms: T0, state: T1) {
 }}
 
 
-pub fn toast_expired<T0, T1>(now_ms: T0, state: T1) {
+pub fn toast_expired(now_ms: f64, state: ToastQueue) -> bool {
   match state.current {
   None => false,
   Some(_) =>
       (!state.paused)
-      && now_ms - state.started_at_ms >= float_of_int state.remaining_ms,
+      && now_ms - state.started_at_ms >= float_of_int(state.remaining_ms),
 }}
 
 
-pub fn toast_pending<T0>(state: T0) {
-  crate::list::length(state.queue) + crate::list::length(state.waiting)
+pub fn toast_pending(state: ToastQueue) -> String {
+  rt_list_length(&state.queue) + rt_list_length(&state.waiting)
 }
 
 
-pub fn toast_variant_color<T0>(theme: T0) {
+pub fn toast_variant_color(theme: crate::tui_theme::T, arg0: ToastVariant) -> String {
  match arg0 {
-  Toast_info => theme.crate::tui_theme::text_feedback_info::base,
-  Toast_success => theme.crate::tui_theme::text_feedback_success::base,
-  Toast_warning => theme.crate::tui_theme::text_feedback_warning::base,
-  Toast_error => theme.crate::tui_theme::text_feedback_error::base
+  ToastVariant::Toast_info => theme.text_feedback_info.base,
+  ToastVariant::Toast_success => theme.text_feedback_success.base,
+  ToastVariant::Toast_warning => theme.text_feedback_warning.base,
+  ToastVariant::Toast_error => theme.text_feedback_error.base
 
 // ToastSurface: absolute top=1 right=2, maxWidth min(60, width-6)
 // but shrink-to-content, SplitBorder ┃ both sides in the variant
@@ -393,31 +363,28 @@ pub fn toast_variant_color<T0>(theme: T0) {
 }}
 
 
-pub fn toast_overlay<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(theme = Tui_theme.default)*/, arg1: T1 /*RT-TODO pattern ?(color_enabled = true)*/, arg2: T2 /*RT-TODO pattern ?(hovered = false)*/, width: T3, state: T4) {
+pub fn toast_overlay(theme: crate::tui_theme::T, color_enabled: bool, hovered: bool, width: i64, state: ToastQueue) -> (i64, Vec<String>) {
   match state.current {
   None => None,
-  Some(toast) =>
-      let max_width = min 60 (width - 6) ;
+  Some(toast) => { let max_width = min(60, (width - 6)) ;
       if max_width < 8 { None
       } else {
         let title =
-          match toast.toast_title /*RT-TODO with*/ Some "" -> None | title -> title
+          match toast.toast_title { Some("") => None, title => title }
         ;
         let affordance =
           match toast.action_label {
-          Some(label) => "› "  /*RT-TODO concat*/ +  label,
-          None => "x",
+          Some(label) => "› ".to_string() +  label,
+          None => "x".to_string(),
           }
         ;
         let affordance_w = crate::tui::text_width(affordance) ;
-        let max_inner = max_width - 6 // borders + padding ;
-        let message_lines =
+        let max_inner = max_width - 6, let, message_lines ==
           wrap_words
             (match title {
              Some(_) => max_inner,
-             None => max 1 (max_inner - affordance_w - 2)),
-            }
-            toast.message
+             None => max(1, (max_inner - affordance_w - 2)),
+            }, toast.message)
         ;
         let title_w =
           match title {
@@ -425,23 +392,21 @@ pub fn toast_overlay<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(theme = Tu
           None => 0,
           }
         ;
-        let message_w =
-          message_lines |> crate::list::map(crate)::tui::text_width |> crate::list::fold_left(max, 0)
+        let message_w =rt_list_fold_left(max, 0, rt_list_map(|x| crate::tui::text_width(&x), message_lines))
         ;
         let inner =
-          min max_inner
-            (max title_w
+          min(max_inner)
+            (max(title_w)
                (match title {
                 Some(_) => message_w,
-                None => message_w + 2 + affordance_w)),
-               }
+                None => message_w + 2 + affordance_w),
+               })
         ;
-        let inner = max inner (min max_inner (affordance_w + 2)) ;
-        let styled = crate::tui_theme::style , color_enabled ;
+        let inner = max(inner, (min( max_inner, (affordance_w + 2)))) ;
+        let styled = crate::tui_theme::style(color_enabled);
         let bg = theme.background_raised_high ;
         let border =
-          styled , (toast_variant_color theme toast.variant) bg "┃"
-        ;
+          styled((toast_variant_color(theme, toast.variant)) bg("┃"));
         let affordance_styled =
           styled
             , 
@@ -449,96 +414,93 @@ pub fn toast_overlay<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(theme = Tu
                } else { theme.text_muted)
             bg , (hovered && toast.action_label != None) affordance
         ;
-        let row segments =
+        let row = |segments| 
           let visible =
-            crate::list::fold_left((|(acc, w, _)| acc + w), 0, segments)
+            rt_list_fold_left((|(acc, w, _)| acc + w), 0, segments)
           ;
-          border  /*RT-TODO concat*/ +  styled bg "  "
-           /*RT-TODO concat*/ +  crate::string::concat("", (crate::list::map(snd, segments)))
-           /*RT-TODO concat*/ +  styled bg (crate::string::make((max 0 (inner - visible)), ' '))
-           /*RT-TODO concat*/ +  styled bg "  "  /*RT-TODO concat*/ +  border
+          border  +  styled(bg, "  ")
+           +  rt_string_concat("".to_string(), (rt_list_map(snd, segments)))
+           +  styled(bg, (rt_string_make((max( 0, (inner - visible))), b' ')))
+           +  styled(bg, "  ")  +  border
         ;
-        let text_row text fg bold =
+        let text_row = |text, fg, bold| 
           let visible = crate::tui::truncate(inner, text) ;
-          row [ (crate::tui::text_width(visible), styled fg bg bold visible) ]
+          row(vec![ (crate::tui::text_width(visible, styled( fg, bg, bold, visible))) ])
         ;
-        let blank = row Vec::new() ;
-        let content_row left left_w fg bold =
-          let gap = max 2 (inner - left_w - affordance_w) ;
-          row
-            [
-              (left_w, styled fg bg bold left),
-              (gap, styled bg (crate::string::make(gap, ' '))),
+        let blank = row(Vec::new()) ;
+        let content_row = |left, left_w, fg, bold| 
+          let gap = max(2, (inner - left_w, - affordance_w)) ;
+          row(
+            vec![
+              (left_w, styled(fg, bg, bold, left)),
+              (gap, styled(bg, (rt_string_make(gap, b' ')))),
               (affordance_w, affordance_styled),
-            ]
+            ])
         ;
         let body =
           match title {
-          Some(title) =>
-              let shown =
-                crate::tui::truncate((max 0 (inner - affordance_w - 2)), title)
+          Some(title) => { let shown =
+                crate::tui::truncate((max(0, (inner - affordance_w - 2))), title)
               ;
-              content_row shown (crate::tui::text_width(shown)) theme.text_base true
-              /*RT-TODO cons*/ :: blank
-              /*RT-TODO cons*/ :: crate::list::map
-                   (|line| text_row line theme.text_base false)
-                   message_lines,
+              content_row(shown, (crate::tui::text_width(shown)), theme.text_base) rt_cons(true, blank)
+              /*RT-TODO(cons)*/ :: rt_list_map
+                   (|line| text_row(line, theme.text_base) false)
+                   message_lines },
           None => (
               match message_lines {
-              Vec::new() => [ content_row "" 0 theme.text_base false ],
+              [] => vec![ content_row("".to_string(), 0, theme.text_base) false ],
               [first, rest @ ..] =>
-                  content_row first (crate::tui::text_width(first)) theme.text_base
-                    false
-                  /*RT-TODO cons*/ :: crate::list::map
-                       (|line| text_row line theme.text_base false)
+                  content_row(first, (crate::tui::text_width(first)), theme.text_base)
+                    rt_cons(false, rt_list_map)
+                       (|line| text_row(line, theme.text_base) false)
                        rest),
               },
           }
         ;
         let pending =
-          let count = toast_pending state ;
+          let count = toast_pending(state) ;
           if count > 0 {
-            [
+            vec![
               blank,
               text_row
-                ("+"  /*RT-TODO concat*/ +  string_of_int count  /*RT-TODO concat*/ +  " more")
+                ("+".to_string() +  string_of_int(count)  +  " more")
                 theme.text_muted false,
             ]
           } else { Vec::new()
         ;
-        let lines = blank /*RT-TODO cons*/ :: body /*RT-TODO append*/ + pending /*RT-TODO append*/ + [ blank ] ;
+        let lines =rt_append(rt_cons(blank, body), rt_append(pending, vec![ blank ]));
         let box_width = inner + 6 ;
-        Some(1, max 0 (width - 2 - box_width), lines)
+        Some(1, max(0, (width - 2, - box_width)), lines)
 
 // overlay toast lines onto rendered screen lines (z 2600: above
 // content, below dialogs — caller skips it while a dialog is open)
 }}
 
 
-}}}
-pub fn overlay_toast<T0, T1, T2, T3, T4, T5>(theme: T0, color_enabled: T1, hovered: T2, width: T3, state: T4, lines: T5) {
-  match toast_overlay ?theme ?color_enabled ?hovered width state {
+} }}}
+pub fn overlay_toast(theme: crate::tui_theme::T, color_enabled: bool, hovered: bool, width: i64, state: String, lines: i64) -> String {
+  match toast_overlay(theme, color_enabled, hovered, width, state) {
   None => lines,
-  Some((row, col, toast_lines)) =>
-      lines
-      |> crate::list::mapi((|i, line|)
-             let index = i - row ;
-             if index < 0 || index >= crate::list::length(toast_lines) { line
+  Some((row, col, toast_lines)) ==rt_list_mapi|i, line| {
+             let index_ = i - row ;
+             if index_ < 0 || index_ >= rt_list_length(&toast_lines) { line
              } else {
-               let toast_line = crate::list::nth(toast_lines, index) ;
+               let toast_line = rt_list_nth(toast_lines, index_) ;
                // plain-text splice; ANSI in the base line is dropped
 // only inside the toast box_ span
                let plain = crate::tui::truncate(col, line) ;
                let plain =
-                 plain  /*RT-TODO concat*/ +  crate::string::make((max 0 (col - crate::tui::text_width(plain))), ' ')
+                 plain  +  rt_string_make((max(0, (col - crate::tui::text_width(plain)))), b' ')
                ;
-               plain  /*RT-TODO concat*/ +  toast_line)
+               plain  +  toast_line, >
+      lines
 
 // ---------- caller-fed screen data (one snapshot record) ----------
-}}
+}}}
 
 
 }
+#[derive(Clone, PartialEq, Drop)]
 pub struct ShellView {
     pub shell_command: String,
     pub shell_status: ShellStatus,
@@ -548,6 +510,7 @@ pub struct ShellView {
 }
 
 
+#[derive(Clone, Drop)]
 pub struct Data {
     pub home: String,
     pub open_sessions: Vec<OpenSession>,
@@ -604,59 +567,6 @@ pub struct Data {
 }
 
 
-pub fn default_data() {
-  {
-    home:  "",
-    open_sessions:  Vec::new(),
-    open_projects:  Vec::new(),
-    open_worktrees:  Vec::new(),
-    open_matched_id:  None,
-    workspace_roots:  Vec::new(),
-    workspace_sessions:  Vec::new(),
-    workspace_project_id:  "",
-    workspace_current_directory:  None,
-    workspace_load:  Workspaces_loaded,
-    highlights_version:  "",
-    highlights_items:  Vec::new(),
-    pair_load:  Pair_loading,
-    update_state:  Update_checking,
-    experiments_config:  Vec::new(),
-    session_scrollbar:  false,
-    mouse_enabled:  true,
-    session_thinking_show:  false,
-    session_grouping_auto:  true,
-    session_verbosity:  "low",
-    session_markdown_source:  false,
-    session_tps:  true,
-    debug_turn_tokens:  "off",
-    session_new_location:  "launch",
-    launch_directory:  "",
-    experiments_flag_enabled:  (|_| false),
-    experiments_flag_source_env:  (|_| false),
-    stash_entries:  Vec::new(),
-    images:  Vec::new(),
-    shell_view:  None,
-    error_details:  None,
-    diff_lines:  Vec::new(),
-    plugin_lines:  Vec::new(),
-    stats_lines:  Vec::new(),
-    terminal_lines:  Vec::new(),
-    diff_files:  Vec::new(),
-    diff_source:  "branch",
-    diff_source_detail:  None,
-    diff_loading:  false,
-    plugin_entries:  Vec::new(),
-    stats_input:  None,
-    update_remote:  false,
-    attention:  crate::tui_attention::default_config,
-    keybinds:  crate::tui_keybind::resolve((crate::json::object Vec::new())),
-    leader_timeout_ms:  2000,
-    cursor_style:  "block",
-    cursor_blinking:  true,
-    diff_branches:  Vec::new(),
-    diff_branch_search:  (|_| Ok Vec::new()),
-    plugin_slot_texts:  Vec::new(),
-    plugin_panel:  None,
-    diff_base:  None,
-  }
+pub fn default_data() -> Data {
+  Data { home:  "".to_string(), open_sessions:  Vec::new(), open_projects:  Vec::new(), open_worktrees:  Vec::new(), open_matched_id:  None, workspace_roots:  Vec::new(), workspace_sessions:  Vec::new(), workspace_project_id:  "".to_string(), workspace_current_directory:  None, workspace_load:  WorkspaceLoad::Workspaces_loaded, highlights_version:  "".to_string(), highlights_items:  Vec::new(), pair_load:  PairLoad::Pair_loading, update_state:  UpdateState::Update_checking, experiments_config:  Vec::new(), session_scrollbar:  false, mouse_enabled:  true, session_thinking_show:  false, session_grouping_auto:  true, session_verbosity:  "low".to_string(), session_markdown_source:  false, session_tps:  true, debug_turn_tokens:  "off".to_string(), session_new_location:  "launch".to_string(), launch_directory:  "".to_string(), experiments_flag_enabled:  (|_| false), experiments_flag_source_env:  (|_| false), stash_entries:  Vec::new(), images:  Vec::new(), shell_view:  None, error_details:  None, diff_lines:  Vec::new(), plugin_lines:  Vec::new(), stats_lines:  Vec::new(), terminal_lines:  Vec::new(), diff_files:  Vec::new(), diff_source:  "branch".to_string(), diff_source_detail:  None, diff_loading:  false, plugin_entries:  Vec::new(), stats_input:  None, update_remote:  false, attention:  crate::tui_attention::default_config, keybinds:  crate::tui_keybind::resolve((crate::json::Json::Object(Vec::new()))), leader_timeout_ms:  2000, cursor_style:  "block".to_string(), cursor_blinking:  true, diff_branches:  Vec::new(), diff_branch_search:  (|_| Ok(Vec::new())), plugin_slot_texts:  Vec::new(), plugin_panel:  None, diff_base:  None }
 } // RT-TODO: value binding, call-site shape

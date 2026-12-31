@@ -3,6 +3,7 @@
 // v1 provider/model option overlays into package settings, headers and
 // request body without changing the package settings. Options are
 // JSON objects; entry order is preserved as written.
+#[derive(Clone, Drop)]
 pub struct ProviderResult {
     pub settings: Vec<(String, crate::json::Json)>,
     pub headers: Option<Vec<(String, String)>>,
@@ -27,7 +28,7 @@ pub fn provider(options: crate::json::Json) -> ProviderResult {
             {
                 let body = entries.iter().find(|__p| __p.0 == "body").map(|__p| __p.1.clone());
                 {
-                    let settings = entries.iter().cloned().filter(|__x| (|(key, _)| ((key != "headers") && (key != "body")))(__x.clone())).collect::<Vec<_>>();
+                    let settings = entries.iter().cloned().filter(|__x| (|(key, _): (String, crate::json::Json)| ((key != "headers") && (key != "body")))(__x.clone())).collect::<Vec<_>>();
                     {
                         let header_overlay = match headers {
                             Some(crate::json::Json::Object(entries)) =>
@@ -77,6 +78,7 @@ pub const compatible_keys: &'static [&'static str] =
     "user",
     "strictJsonSchema"];
 
+#[derive(Clone, Drop)]
 pub struct CompatibleResult {
     pub compatible_settings: Vec<(String, crate::json::Json)>,
     pub compatible_body: Option<Vec<(String, crate::json::Json)>>,
@@ -89,11 +91,11 @@ pub fn compatible_model(options: crate::json::Json) -> CompatibleResult {
             _ => Vec::new()
         };
         {
-            let body = entries.iter().cloned().filter(|__x| (|(key, _)|
-        !(compatible_keys.contains(&key)))(__x.clone())).collect::<Vec<_>>();
+            let body = entries.iter().cloned().filter(|__x| (|(key, _): (String, crate::json::Json)|
+        !(compatible_keys.contains(&key.as_str())))(__x.clone())).collect::<Vec<_>>();
             CompatibleResult {
-                compatible_settings: entries.iter().cloned().filter(|__x| (|(key, _)|
-        compatible_keys.contains(&key))(__x.clone())).collect::<Vec<_>>(),
+                compatible_settings: entries.iter().cloned().filter(|__x| (|(key, _): (String, crate::json::Json)|
+        compatible_keys.contains(&key.as_str()))(__x.clone())).collect::<Vec<_>>(),
                 compatible_body: if (body == Vec::new()) {
                     None
                 } else {

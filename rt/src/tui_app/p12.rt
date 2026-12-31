@@ -1,9 +1,10 @@
 // Ported from lib/tui_app.ml (ococ 0.1.249)
 // Source lines 9003-9841.
+use super::*;
 
-pub fn rebuild_palette_dialog(state: super::State) -> super::State {
-    match state.dialog {
-        Some((super::DialogKind::Palette, dialog)) => {
+pub fn rebuild_palette_dialog(state: State) -> State {
+    match state.dialog.clone() {
+        Some((DialogKind::Palette, dialog)) => {
             // command-palette.tsx matched resource: a parsed id the
             //         local snapshot misses starts the remote session.get;
             //         the step layer turns palette_lookup_pending into the
@@ -11,37 +12,37 @@ pub fn rebuild_palette_dialog(state: super::State) -> super::State {
             let state = match crate::tui_dialog::palette_session_id(state.sessions, dialog.filter) {
                 Some(id) if !state.sessions.clone()
         .into_iter().any(|session: crate::tui_dialog::SessionEntry| session.id == id) =>
-                    match state.palette_lookup {
+                    match state.palette_lookup.clone() {
                         Some((known, _)) if known == id => state,
                         _ =>
-                            super::State {
-                                palette_lookup: Some((id, super::LoadState::Loading)),
+                            State {
+                                palette_lookup: Some((id, LoadState::Loading)),
                                 palette_lookup_pending: true,
                                 ..state
                             },
                     },
                 _ => state,
             };
-            let (remote_session, searching) = match state.palette_lookup {
-                Some((_, super::LoadState::Found(entry))) => (Some(entry), false),
-                Some((_, super::LoadState::Loading)) => (None, true),
+            let (remote_session, searching) = match state.palette_lookup.clone() {
+                Some((_, LoadState::Found(entry))) => (Some(entry), false),
+                Some((_, LoadState::Loading)) => (None, true),
                 _ => (None, false),
             };
-            let state = super::open_dialog(state, super::DialogKind::Palette);
-            match state.dialog {
-                Some((super::DialogKind::Palette, rebuilt)) => {
+            let state = open_dialog(None, None, state.clone(), DialogKind::Palette);
+            match state.dialog.clone() {
+                Some((DialogKind::Palette, rebuilt)) => {
                     let rebuilt = if dialog.filter == "" {
                         rebuilt
                     } else {
                         // re-run with the typed filter for the session row
-                        super::palette_dialog_of(state, dialog.filter, remote_session, searching, ())
+                        palette_dialog_of(state.clone(), Some(dialog.filter.clone()), remote_session, Some(searching))
                     };
                     let count = (crate::tui_dialog::visible_options(rebuilt).len() as i64);
-                    super::State {
+                    State {
                         dialog: Some(
                             (
-                            super::DialogKind::Palette,
-                            crate::tui_dialog::TuiDialog {
+                            DialogKind::Palette,
+                            crate::tui_dialog::State {
                                 selected: if count == 0 { dialog.selected } else { (0).max((dialog.selected).min(count - 1)) },
                                 selection_memory: dialog.selection_memory,
                                 filter_cursor: dialog.filter_cursor,
@@ -70,22 +71,22 @@ pub fn rebuild_palette_dialog(state: super::State) -> super::State {
 // remote session.get landed (command-palette.tsx matched):
 //   a hit prepends the session row, a miss drops the Searching
 //   view; stale results for a changed filter are ignored
-pub fn apply_palette_lookup(state: super::State, id: String, entry: Option<crate::tui_dialog::SessionEntry>) -> super::State {
-    match state.palette_lookup {
-        Some((known, super::LoadState::Loading)) if known == id => {
-            let state = super::State {
+pub fn apply_palette_lookup(state: State, id: String, entry: Option<crate::tui_dialog::SessionEntry>) -> State {
+    match state.palette_lookup.clone() {
+        Some((known, LoadState::Loading)) if known == id => {
+            let state = State {
                 palette_lookup: Some(
                     (
                     id,
                     match entry {
-                        Some(entry) if entry.id == id => super::LoadState::Found(entry),
-                        _ => super::LoadState::Missing,
+                        Some(entry) if entry.id == id => LoadState::Found(entry),
+                        _ => LoadState::Missing,
                     },
                 ),
                 ),
                 ..state
             };
-            super::rebuild_palette_dialog(state)
+            rebuild_palette_dialog(state)
         }
         _ => state,
     }
@@ -104,7 +105,7 @@ pub fn apply_palette_lookup(state: super::State, id: String, entry: Option<crate
 //   model dialog fresh instead (footer title changes): the
 //   filter is re-applied, selecting its first match, or the
 //   current row when there is no filter.
-pub fn refresh_model_connect_dialog(state: super::State) -> super::State {
+pub fn refresh_model_connect_dialog(state: State) -> State {
     // dialogs/integration build_manage subscribes to the catalog:
     //     an external rename/add/remove refreshes the accounts in
     //     place (preserveSelection, the delete confirm stands), and
@@ -114,25 +115,26 @@ pub fn refresh_model_connect_dialog(state: super::State) -> super::State {
     //     (replace keeps nothing). A member the catalog no longer
     //     lists falls back to its captured row, so a vanished
     //     integration leaves the dialog standing.
-    let state = match state.connect_view {
-        Some(super::ConnectView::Connect_accounts { integration_id, dialog, deleting }) =>
+    let state = match state.connect_view.clone() {
+        Some(ConnectView::Connect_accounts { integration_id, dialog, deleting }) =>
             match state.integrations.clone()
         .into_iter().find(|item: crate::connect::Integration| item.id == integration_id) {
                 None => state,
                 Some(integration) => {
-                    let members = crate::connect::members(integration, state.integrations);
-                    let choices = crate::connect::choices(members);
-                    let shortcut = |name| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
-match crate::tui_keybind::keys_for(state.screens.keybinds, name).as_slice() {
-                            [key, _ @ ..] => key,
+                    let members = crate::connect::members(integration.clone(), state.integrations.clone());
+                    let choices = crate::connect::choices(members.clone());
+                    let shortcut = |name: String| {
+                        match crate::tui_keybind::keys_for(state.screens.keybinds.clone(), name).as_slice() {
+                            [key, _ @ ..] => key.clone(),
                             [] => "".to_string(),
-                        };
+                        }
+                    };
                     let build = |deleting, selected, scroll_offset, _| {
-                        let tui = super::tui(state);
+                        let tui = tui(state.clone());
                         crate::connect::accounts_dialog(
                             tui.theme,
                             tui.color_enabled,
-                            super::new_designs(state),
+                            new_designs(state.clone()),
                             deleting,
                             selected,
                             dialog.selected,
@@ -149,9 +151,9 @@ match crate::tui_keybind::keys_for(state.screens.keybinds, name).as_slice() {
                         None => "add".to_string(),
                     };
                     let active_old = dialog.connect_active_accounts;
-                    let active_new = crate::connect::active_accounts(members);
+                    let active_new = crate::connect::active_accounts(members.clone());
                     let dialog = if active_old == active_new {
-                        crate::tui_dialog::TuiDialog {
+                        crate::tui_dialog::State {
                             scroll_reveal: dialog.scroll_reveal,
                             scroll_center: dialog.scroll_center,
                             ..build(deleting, selected, dialog.scroll_offset, ())
@@ -167,12 +169,12 @@ match crate::tui_dialog::visible_options(probe).as_slice() {
                                 [] => selected,
                             }
                         };
-                        crate::tui_dialog::TuiDialog { scroll_center: true, ..build(selected, 0, ()) }
+                        crate::tui_dialog::State { scroll_center: true, ..build(selected, 0, ()) }
                     };
                     let deleting = if active_old == active_new { deleting } else { None };
-                    super::State {
+                    State {
                         connect_view: Some(
-                            super::ConnectView::Connect_accounts {
+                            ConnectView::Connect_accounts {
                             integration_id: integration_id,
                             dialog: dialog,
                             deleting: deleting,
@@ -184,28 +186,28 @@ match crate::tui_dialog::visible_options(probe).as_slice() {
             },
         _ => state,
     };
-    match state.dialog {
-        Some((kind @ super::DialogKind::Models | super::DialogKind::Connect, old)) => {
+    match state.dialog.clone() {
+        Some((kind @ DialogKind::Models | DialogKind::Connect, old)) => {
             // dialogs/model.rs build: a refresh rebuild of the open
             //         dialog keeps favorites_at_open (cx.keep); only a
             //         connected-state flip reopens and recaptures it
             let state =
-                super::open_dialog(Some(old.model_favorites_at_open), Some(old.model_recent_at_open), state, kind);
-            match state.dialog {
+                open_dialog(Some(old.model_favorites_at_open), Some(old.model_recent_at_open), state, kind);
+            match state.dialog.clone() {
                 Some((kind, rebuilt)) => {
                     let rebuilt =
-                        crate::tui_dialog::TuiDialog { filter: old.filter, model_expanded: old.model_expanded, ..rebuilt };
+                        crate::tui_dialog::State { filter: old.filter, model_expanded: old.model_expanded, ..rebuilt };
                     let provider_title = |dialog| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match dialog.footer_actions.clone().as_slice() {
                             [(title, _), _ @ ..] => Some(title),
                             [] => None,
                         };
-                    let reopened = kind == super::DialogKind::Models
+                    let reopened = kind == DialogKind::Models
                         && (old.free_models != rebuilt.free_models || provider_title(old) != provider_title(rebuilt));
                     let (state, rebuilt) = if reopened {
-                        let state = super::open_dialog(state, kind);
-                        match state.dialog {
-                            Some((_, fresh)) => (state, crate::tui_dialog::TuiDialog { filter: old.filter, ..fresh }),
+                        let state = open_dialog(None, None, state.clone(), kind.clone());
+                        match state.dialog.clone() {
+                            Some((_, fresh)) => (state, crate::tui_dialog::State { filter: old.filter, ..fresh }),
                             // dialogs/model.rs build: the connected flip
                             //                     reopens through open(), a fresh dialog --
                             //                     only the filter is re-applied; the expanded
@@ -223,7 +225,7 @@ match dialog.footer_actions.clone().as_slice() {
                     //             no-match filter), so clearing the filter
                     //             reconciles back to it instead of the top
                     let clamped = if count == 0 { old.selected } else { (0).max((old.selected).min(count - 1)) };
-                    let preserve = kind == super::DialogKind::Models && (old.preserve_selection || old.current != None);
+                    let preserve = kind == DialogKind::Models && (old.preserve_selection || old.current != None);
                     let selected = if reopened {
                         if old.filter != "" { if count > 0 { 0 } else { old.selected } } else { rebuilt.selected }
                     } else if preserve {
@@ -257,7 +259,7 @@ match copies.clone().as_slice() {
                     } else {
                         clamped
                     };
-                    let dialog = crate::tui_dialog::TuiDialog {
+                    let dialog = crate::tui_dialog::State {
                         selected: selected,
                         navigated: if reopened { old.filter != "" } else { old.navigated },
                         move_fired: false,
@@ -274,7 +276,7 @@ match copies.clone().as_slice() {
                         },
                         ..rebuilt
                     };
-                    super::State { dialog: Some((kind, dialog)), ..state }
+                    State { dialog: Some((kind, dialog)), ..state }
                 }
                 _ => state,
             }
@@ -283,8 +285,8 @@ match copies.clone().as_slice() {
     }
 }
 
-pub fn close_dialog(state: super::State) -> super::State {
-    super::State {
+pub fn close_dialog(state: State) -> State {
+    State {
         dialog: None,
         panel: None,
         diff_docked: false,
@@ -305,28 +307,34 @@ pub fn close_dialog(state: super::State) -> super::State {
 //   enough for the decoded size, the enlarge dialog re-reads
 //   the path. A read error is Failed, undecodable bytes are
 //   Undecodable (no size / enlarge row).
-pub fn load_diff_preview(state: super::State, file: crate::tui_feature::DiffFile) -> super::State {
-    let path = if std::path::Path::new(file.file).is_relative() {
-        std::path::Path::new(super::tui(state).directory).join(file.file).to_string_lossy().into_owned()
+
+pub fn load_diff_preview(
+    state: State,
+    file: crate::tui_feature::DiffFile,
+) -> crate::tui_feature::DiffPreview {
+    let path = if std::path::Path::new(&file.file).is_relative() {
+        std::path::Path::new(&tui(state.clone()).directory)
+            .join(&file.file)
+            .to_string_lossy()
+            .into_owned()
     } else {
-        file.file
+        file.file.clone()
     };
-    match super::rt_try(|| {
-        let ic = open_in_bin(path);
-        let buf = vec![0u8; 1048576 as usize];
-        let n = input(ic, buf, 0, (buf.len() as i64));
-        close_in(ic);
-        match crate::image_resize::dimensions(String::from_utf8_lossy(&buf[0 as usize..(0 + n) as usize]).into_owned()) {
-            Some((w, h)) if w > 0 && h > 0 => crate::tui_feature::Diff_preview_ready((w, h)),
-            _ => crate::tui_feature::Diff_preview_undecodable,
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            let head = &bytes[..std::cmp::min(bytes.len(), 1048576)];
+            match crate::image_resize::dimensions(head) {
+                Some((w, h)) if w > 0 && h > 0 => {
+                    crate::tui_feature::DiffPreview::Diff_preview_ready((w, h))
+                }
+                _ => crate::tui_feature::DiffPreview::Diff_preview_undecodable,
+            }
         }
-    }) {
-        Ok(__rt_v) => __rt_v,
-        Err(_) => crate::tui_feature::Diff_preview_failed,
+        Err(_) => crate::tui_feature::DiffPreview::Diff_preview_failed,
     }
 }
 
-pub fn refresh_diff_previews(state: super::State) -> super::State {
+pub fn refresh_diff_previews(state: State) -> State {
     let mode = state.screens.diff_source;
     let previews = state.screens.diff_files.clone()
         .into_iter().filter_map(|file: crate::tui_feature::DiffFile| if !crate::tui_feature::diff_previewed(mode, file) {
@@ -338,34 +346,43 @@ pub fn refresh_diff_previews(state: super::State) -> super::State {
                 match state.diff_previews.iter()
             .find(|(__k, _)| *__k == file.file).map(|(_, __v)| __v.clone()) {
                     Some(preview) => preview,
-                    None => super::load_diff_preview(state, file),
+                    None => load_diff_preview(state.clone(), file.clone()),
                 },
             ),
             )
         })
                 .collect::<Vec<_>>();
-    if previews == state.diff_previews { state } else { super::State { diff_previews: previews, ..state } }
+    if previews == state.diff_previews { state } else { State { diff_previews: previews, ..state } }
 }
 
 // The execute part [part_id] in the current history, if present
-pub fn execute_part_of(state: super::State, part_id: String) -> Option<super::RtUnknown> {
-    crate::session::history(super::tui(state).session)
-        .into_iter().find_map(|__rt_arg| match __rt_arg {
-        crate::message::Assistant { content, .. } => content.clone()
-            .into_iter().find(|__rt_arg| match __rt_arg { crate::message::Tool { id, .. } => id == part_id, _ => false }),
-        _ => None,
-    })
+
+pub fn execute_part_of(
+    state: State,
+    part_id: String,
+) -> Option<crate::message::AssistantContent> {
+    let mut tui_state = tui(state);
+    crate::session::history(&mut tui_state.session)
+        .into_iter()
+        .find_map(|message| match message {
+            crate::message::T::Assistant { content, .. } => {
+                content.into_iter().find(|part| match part {
+                    crate::message::AssistantContent::Tool { id, .. } => {
+                        *id == part_id
+                    }
+                    _ => false,
+                })
+            }
+            _ => None,
+        })
 }
 
-// DialogExecute view: rebuilt from the live part each frame
-//   while a transcript execute dialog is open, else the given
-//   snapshot (automations show_given)
-pub fn execute_view_of(state: super::State) -> Option<crate::tui_screens::ExecuteView> {
-    match state.execute_part {
+pub fn execute_view_of(state: State) -> Option<crate::tui_screens::ExecuteView> {
+    match state.execute_part.clone() {
         Some(part_id) =>
-            match super::execute_part_of(state, part_id) {
+            match execute_part_of(state.clone(), part_id.clone()) {
                 Some(part) =>
-                    match crate::tui_message::execute_view_of_part(part) {
+                    match crate::tui_message::execute_view_of_part(&part) {
                         view @ Some(_) => view,
                         None => state.execute_view,
                     },
@@ -381,10 +398,10 @@ pub fn execute_view_of(state: super::State) -> Option<crate::tui_screens::Execut
 //   file menu and image previews, and forgets the scroll.
 //   open_panel's already-open arm only refreshes previews, so
 //   the wiring must run this after replacing the files.
-pub fn diff_reset_loaded(state: super::State) -> super::State {
-    let tree = crate::tui_feature::build_file_tree(state.screens.diff_files);
-    super::State {
-        diff_expanded: crate::tui_feature::all_expanded_directories(tree),
+pub fn diff_reset_loaded(state: State) -> State {
+    let tree = crate::tui_feature::build_file_tree(state.screens.diff_files.clone());
+    State {
+        diff_expanded: crate::tui_feature::all_expanded_directories(tree.clone()),
         diff_tree_scroll: 0,
         diff_g_pending: false,
         diff_scroll: 0,
@@ -398,18 +415,18 @@ pub fn diff_reset_loaded(state: super::State) -> super::State {
     }
 }
 
-pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
+pub fn open_panel(state: State, kind: PanelKind) -> State {
     let state = match kind {
-        super::PanelKind::Diff if !(match state.panel { Some((super::PanelKind::Diff, _)) => true, _ => false }) => {
-            let tree = crate::tui_feature::build_file_tree(state.screens.diff_files);
+        PanelKind::Diff if !(match state.panel.clone() { Some((PanelKind::Diff, _)) => true, _ => false }) => {
+            let tree = crate::tui_feature::build_file_tree(state.screens.diff_files.clone());
             // diffs open(): in a session a right-pane panel
             //           (fullscreen only by the diffs.fullscreen setting),
             //           taking the pane from the terminal/plugin panel and
             //           focusing it; on home the full-screen route
-            let docked = !super::is_home(state) && !state.diff_fullscreen_pref;
-            super::refresh_diff_previews(
-                super::State {
-                diff_expanded: crate::tui_feature::all_expanded_directories(tree),
+            let docked = !is_home(state.clone()) && !state.diff_fullscreen_pref;
+            refresh_diff_previews(
+                State {
+                diff_expanded: crate::tui_feature::all_expanded_directories(tree.clone()),
                 diff_help: false,
                 diff_tree_scroll: 0,
                 diff_help_scroll: 0,
@@ -436,19 +453,19 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
             },
             )
         }
-        super::PanelKind::Diff => super::refresh_diff_previews(state),
-        super::PanelKind::Stats if !(match state.panel { Some((super::PanelKind::Stats, _)) => true, _ => false }) => super::State { screen_scroll: 0, ..state },
-        super::PanelKind::Debug if !(match state.panel { Some((super::PanelKind::Debug, _)) => true, _ => false }) => {
+        PanelKind::Diff => refresh_diff_previews(state.clone()),
+        PanelKind::Stats if !(match state.panel.clone() { Some((PanelKind::Stats, _)) => true, _ => false }) => State { screen_scroll: 0, ..state },
+        PanelKind::Debug if !(match state.panel.clone() { Some((PanelKind::Debug, _)) => true, _ => false }) => {
             // dialog-debug.tsx entries() reads at open: date now,
             //           session id only on the session route, current model.
             //           Reopening for the copy mark keeps the shown rows.
-            let tui = super::tui(state);
-            super::State {
+            let tui = tui(state.clone());
+            State {
                 debug_copied: false,
                 debug_entries: crate::tui_dialogs::debug_entries_live(
                     state.debug_entries,
-                    crate::tui_dialogs::debug_iso_of_ms(super::rt_now_secs() * 1000.0),
-                    if super::is_home(state) { None } else { Some(tui.session.id) },
+                    crate::tui_dialogs::debug_iso_of_ms(rt_now_secs() * 1000.0),
+                    if is_home(state.clone()) { None } else { Some(tui.session.id) },
                     if tui.model == "" { None } else { Some(format!("{}{}{}", tui.provider, "/", tui.model)) },
                 ),
                 ..state
@@ -457,36 +474,36 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
         // a fresh mount starts uncopied (createSignal(false))
         _ => state,
     };
-    let tui = super::tui(state);
+    let tui = tui(state.clone());
     let theme = tui.theme;
     let color_enabled = tui.color_enabled;
     let panel = match kind {
-        super::PanelKind::Help => crate::tui_dialogs::help_panel(theme, color_enabled, super::palette_shortcut(state)),
-        super::PanelKind::Icon_mean =>
+        PanelKind::Help => crate::tui_dialogs::help_panel(theme, color_enabled, palette_shortcut(state.clone())),
+        PanelKind::Icon_mean =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
                 "Icon meanings".to_string(),
-                crate::tui_dialog::Large,
+                crate::tui_dialog::Size::Large,
                 vec![("close".to_string(), "esc".to_string())],
                 crate::tui_indicator::lines(
                 crate::tui_indicator::all_entries(
-                (super::memory_indicator_enabled.lock().clone())(state.screens.plugin_slot_texts),
+                ((*memory_indicator_enabled.lock()).clone())(state.screens.plugin_slot_texts),
             ),
             ),
             ),
-        super::PanelKind::Status => crate::tui_dialogs::status_panel(theme, color_enabled, super::new_designs(state), state.mcp_servers),
-        super::PanelKind::Debug =>
+        PanelKind::Status => crate::tui_dialogs::status_panel(theme, color_enabled, new_designs(state.clone()), state.mcp_servers),
+        PanelKind::Debug =>
             crate::tui_dialogs::debug_panel(
                 theme,
                 color_enabled,
-                super::new_designs(state),
+                new_designs(state.clone()),
                 state.debug_copied,
                 state.debug_entries,
             ),
-        super::PanelKind::Usage => crate::tui_dialogs::usage_panel(theme, color_enabled, state.usage_lines),
-        super::PanelKind::Usage_model => crate::tui_dialogs::make_panel(theme, color_enabled, crate::i18n::tr("Usage".to_string()), vec![]),
-        super::PanelKind::Rename =>
+        PanelKind::Usage => crate::tui_dialogs::usage_panel(theme, color_enabled, state.usage_lines),
+        PanelKind::Usage_model => crate::tui_dialogs::make_panel(theme, color_enabled, crate::i18n::tr("Usage".to_string()), vec![]),
+        PanelKind::Rename =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
@@ -494,7 +511,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 vec![("rename".to_string(), "enter".to_string())],
                 vec![state.rename_text],
             ),
-        super::PanelKind::Secret =>
+        PanelKind::Secret =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
@@ -502,20 +519,20 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 vec![("save".to_string(), "enter".to_string())],
                 vec![std::iter::repeat(b'*' as char).take((state.rename_text.len() as i64) as usize).collect::<String>()],
             ),
-        super::PanelKind::Mcp_detail => crate::tui_dialogs::make_panel(theme, color_enabled, "MCP server".to_string(), vec![]),
-        super::PanelKind::Highlights =>
+        PanelKind::Mcp_detail => crate::tui_dialogs::make_panel(theme, color_enabled, "MCP server".to_string(), vec![]),
+        PanelKind::Highlights =>
             crate::tui_screens::highlights_panel(
                 theme,
                 color_enabled,
                 state.screens.highlights_version,
-                super::width(state),
-                crate::tui_screens::highlights_max_height(super::height(state)),
+                width(state.clone()),
+                crate::tui_screens::highlights_max_height(height(state.clone())),
                 state.screen_scroll,
                 state.screens.highlights_items,
             ),
-        super::PanelKind::Pair => crate::tui_screens::pair_panel(theme, color_enabled, super::width(state), state.screens.pair_load),
-        super::PanelKind::Update => crate::tui_screens::update_panel(theme, color_enabled, state.update_active, state.screens.update_state),
-        super::PanelKind::Image_preview => {
+        PanelKind::Pair => crate::tui_screens::pair_panel(theme, color_enabled, width(state.clone()), state.screens.pair_load),
+        PanelKind::Update => crate::tui_screens::update_panel(theme, color_enabled, state.update_active, state.screens.update_state),
+        PanelKind::Image_preview => {
             let panel = crate::tui_screens::image_panel(
                 theme,
                 color_enabled,
@@ -523,12 +540,12 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 state.image_index,
                 state.screens.images,
             );
-            match state.image_preview_url {
-                Some(url) => crate::tui_dialogs::TuiDialogs { lines: super::rt_append(panel.lines, vec![url]), ..panel },
+            match state.image_preview_url.clone() {
+                Some(url) => crate::tui_dialogs::Panel { lines: rt_append(panel.lines, vec![url]), ..panel },
                 None => panel,
             }
         }
-        super::PanelKind::Shell_output =>
+        PanelKind::Shell_output =>
             match state.screens.shell_view {
                 Some(view) =>
                     crate::tui_screens::shell_panel(
@@ -540,8 +557,8 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                         view.shell_omitted,
                         view.shell_error,
                         state.shell_copied,
-                        super::width(state),
-                        crate::tui_screens::shell_height(super::height(state)),
+                        width(state.clone()),
+                        crate::tui_screens::shell_height(height(state.clone())),
                         state.screen_scroll,
                         (),
                     ),
@@ -553,49 +570,49 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                         vec![crate::tui_screens::shell_loading],
                     ),
             },
-        super::PanelKind::Error_details =>
+        PanelKind::Error_details =>
             match state.screens.error_details {
                 Some(details) =>
                     crate::tui_screens::error_panel(
                         theme,
                         color_enabled,
-                        super::new_designs(state),
-                        if state.mcp_detail != None { crate::tui_dialog::Medium } else { crate::tui_dialog::Large },
+                        new_designs(state.clone()),
+                        if state.mcp_detail != None { crate::tui_dialog::Size::Medium } else { crate::tui_dialog::Size::Large },
                         state.error_copied,
-                        super::width(state),
+                        width(state.clone()),
                         state.screen_scroll,
                         details,
                     ),
                 None => crate::tui_dialogs::make_panel(theme, color_enabled, "Error".to_string(), vec![]),
             },
-        super::PanelKind::Go_upsell =>
+        PanelKind::Go_upsell =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
                 crate::tui_screens::go_upsell_title,
                 crate::tui_screens::go_upsell_body,
             ),
-        super::PanelKind::Go_upsell_connect =>
+        PanelKind::Go_upsell_connect =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
                 state.go_connect_title,
                 vec![
-                match state.go_attempt {
+                match state.go_attempt.clone() {
                     Some(_) => "Waiting for authorization…".to_string(),
                     None => "Starting authorization…".to_string(),
                 },
             ],
             ),
-        super::PanelKind::Btw =>
+        PanelKind::Btw =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
                 crate::tui_screens::btw_title,
-                super::rt_cons(state.btw_question, state.btw_answer.split(b'\n' as char)
+                rt_cons(state.btw_question, state.btw_answer.split(b'\n' as char)
         .map(|__p| __p.to_string()).collect::<Vec<_>>()),
             ),
-        super::PanelKind::Btw_prompt =>
+        PanelKind::Btw_prompt =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
@@ -603,19 +620,19 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 vec![("submit".to_string(), "enter".to_string())],
                 vec![if state.rename_text == "" { crate::i18n::tr("Ask anything".to_string()) } else { state.rename_text }],
             ),
-        super::PanelKind::Worktree_name =>
+        PanelKind::Worktree_name =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
                 crate::worktree::name_dialog_title,
                 vec![
-                (crate::worktree::name_dialog_generate_title(super::new_designs(state)), "tab".to_string()),
+                (crate::worktree::name_dialog_generate_title(new_designs(state.clone())), "tab".to_string()),
                 ("submit".to_string(), "enter".to_string()),
             ],
                 vec![if state.rename_text == "" { crate::worktree::name_dialog_placeholder } else { state.rename_text }],
             ),
-        super::PanelKind::Goal_panel =>
-            match state.goal_view {
+        PanelKind::Goal_panel =>
+            match state.goal_view.clone() {
                 Some(goal) =>
                     crate::tui_dialogs::make_panel(
                         theme,
@@ -626,8 +643,8 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                     ),
                 None => crate::tui_dialogs::make_panel(theme, color_enabled, crate::tui_screens::goal_title, vec![]),
             },
-        super::PanelKind::Execute_panel =>
-            match super::execute_view_of(state) {
+        PanelKind::Execute_panel =>
+            match execute_view_of(state.clone()) {
                 Some(view) =>
                     crate::tui_dialogs::make_panel(
                         theme,
@@ -637,17 +654,17 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                     ),
                 None => crate::tui_dialogs::make_panel(theme, color_enabled, crate::tui_screens::execute_title, vec![]),
             },
-        super::PanelKind::Automation_detail => {
-            let view = super::automations_view_of(state);
+        PanelKind::Automation_detail => {
+            let view = automations_view_of(state.clone());
             match view.av_open.clone().and_then(|__rt_a0| crate::tui_automations::row_by_id(view.av_list, __rt_a0)) {
                 Some(row) => {
-                    let detail = super::automation_detail_of(state, view, row);
+                    let detail = automation_detail_of(state.clone(), view.clone(), row.clone());
                     crate::tui_dialogs::make_panel(
                         theme,
                         color_enabled,
                         detail.title,
                         detail.title_prefix,
-                        crate::tui_automations::dialog_size(super::width(state)),
+                        crate::tui_automations::dialog_size(width(state.clone())),
                         detail.footer_actions,
                         detail.footer_secondary,
                         if view.av_list.armed == Some(row.id) {
@@ -664,23 +681,23 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 None => crate::tui_dialogs::make_panel(theme, color_enabled, "Automations".to_string(), vec![]),
             }
         }
-        super::PanelKind::Alert => crate::tui_dialogs::make_panel(theme, color_enabled, state.alert_title, vec![state.alert_message]),
-        super::PanelKind::Export_options => crate::tui_dialogs::make_panel(theme, color_enabled, crate::tui_screens::export_title, vec![]),
-        super::PanelKind::Export_result =>
+        PanelKind::Alert => crate::tui_dialogs::make_panel(theme, color_enabled, state.alert_title, vec![state.alert_message]),
+        PanelKind::Export_options => crate::tui_dialogs::make_panel(theme, color_enabled, crate::tui_screens::export_title, vec![]),
+        PanelKind::Export_result =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
                 crate::tui_screens::export_result_title,
                 vec![state.export_path],
             ),
-        super::PanelKind::Workspace_changes =>
+        PanelKind::Workspace_changes =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
                 state.workspace_changes_title.clone().unwrap_or(crate::tui_screens::workspace_file_changes_title),
                 vec![state.workspace_changes_message.clone().unwrap_or(crate::tui_screens::workspace_file_changes_message)],
             ),
-        super::PanelKind::Compact => {
+        PanelKind::Compact => {
             let count = (crate::session::history(tui.session).len() as i64);
             crate::tui_dialogs::make_panel(
                 theme,
@@ -693,7 +710,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
             ],
             )
         }
-        super::PanelKind::Diff =>
+        PanelKind::Diff =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
@@ -704,7 +721,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 state.screens.diff_lines
             },
             ),
-        super::PanelKind::Plugins =>
+        PanelKind::Plugins =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
@@ -719,7 +736,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 state.screens.plugin_lines
             },
             ),
-        super::PanelKind::Stats =>
+        PanelKind::Stats =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
@@ -728,8 +745,8 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 state.screens.stats_lines
             } else if state.usage_lines != vec![] { state.usage_lines } else { vec!["No usage yet".to_string()] },
             ),
-        super::PanelKind::Open_new_worktree => {
-            let project_name = match state.open_view_project {
+        PanelKind::Open_new_worktree => {
+            let project_name = match state.open_view_project.clone() {
                 Some(project_id) => match state.screens.open_projects.clone()
                     .into_iter().find(|p: crate::tui_screens::OpenProject| p.project_id == Some(project_id)) { Some(__rt_v) => (|p: crate::tui_screens::OpenProject| p.name)(__rt_v), None => None },
                 None => None,
@@ -738,7 +755,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 theme,
                 color_enabled,
                 crate::tui_screens::open_new_worktree_title(project_name),
-                crate::tui_dialog::Large,
+                crate::tui_dialog::Size::Large,
                 vec![("submit".to_string(), "enter".to_string())],
                 vec![
                 if state.rename_text == "" {
@@ -750,10 +767,10 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
             ],
             )
         }
-        super::PanelKind::File_preview =>
-            match state.file_preview {
+        PanelKind::File_preview =>
+            match state.file_preview.clone() {
                 Some((path, lines, note)) => {
-                    let viewport = (5).max(super::height(state) - 12);
+                    let viewport = (5).max(height(state.clone()) - 12);
                     let offset = (0).max((state.screen_scroll).min((0).max((lines.len() as i64) - viewport)));
                     let visible =
                         lines.clone()
@@ -765,13 +782,13 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                         color_enabled,
                         std::path::Path::new(path).file_name()
                                     .map(|__n| __n.to_string_lossy().into_owned()).unwrap_or_default(),
-                        crate::tui_dialog::Xlarge,
+                        crate::tui_dialog::Size::Xlarge,
                         vec![
                         ("scroll".to_string(), "j/k".to_string()),
                         ("open externally".to_string(), "o".to_string()),
                         ("close".to_string(), "esc".to_string()),
                     ],
-                        super::rt_cons(format!("{}{}", path, match note { Some(note) => format!("{}{}", "  ·  ", note), None => "".to_string() }), visible),
+                        rt_cons(format!("{}{}", path, match note { Some(note) => format!("{}{}", "  ·  ", note), None => "".to_string() }), visible),
                     )
                 }
                 None =>
@@ -782,8 +799,8 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                         vec!["No file selected".to_string()],
                     ),
             },
-        super::PanelKind::File_list => {
-            let viewport = (5).max(super::height(state) - 12);
+        PanelKind::File_list => {
+            let viewport = (5).max(height(state.clone()) - 12);
             let selected = (0).max((state.screen_scroll).min((0).max((state.file_list.len() as i64) - 1)));
             let start = (0).max((selected).min((0).max((state.file_list.len() as i64) - viewport)));
             let rows =
@@ -796,7 +813,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 theme,
                 color_enabled,
                 "Recent files in this conversation".to_string(),
-                crate::tui_dialog::Xlarge,
+                crate::tui_dialog::Size::Xlarge,
                 vec![
                 ("open".to_string(), "enter".to_string()),
                 ("select".to_string(), "j/k".to_string()),
@@ -805,7 +822,7 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
                 if rows == vec![] { vec!["No existing files mentioned yet.".to_string()] } else { rows },
             )
         }
-        super::PanelKind::Terminal =>
+        PanelKind::Terminal =>
             crate::tui_dialogs::make_panel(
                 theme,
                 color_enabled,
@@ -818,8 +835,8 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
             },
             ),
     };
-    let panel = crate::tui_dialogs::TuiDialogs { new_designs: super::new_designs(state), ..panel };
-    super::State { panel: Some((kind, panel)), dialog: None, ..state }
+    let panel = crate::tui_dialogs::Panel { new_designs: new_designs(state.clone()), ..panel };
+    State { panel: Some((kind, panel)), dialog: None, ..state }
 }
 
 // Return to the diff viewer from a dialog over it (source /
@@ -827,9 +844,9 @@ pub fn open_panel(state: super::State, kind: super::PanelKind) -> super::State {
 //   its dialogs upstream, so reviewed/scroll/selection and the
 //   docked presentation survive; open_panel's fresh-open reset
 //   must not run.
-pub fn reopen_diff_panel(state: super::State) -> super::State {
-    let opened = super::open_panel(state, super::PanelKind::Diff);
-    super::State {
+pub fn reopen_diff_panel(state: State) -> State {
+    let opened = open_panel(state.clone(), PanelKind::Diff);
+    State {
         diff_selected: state.diff_selected,
         diff_scroll: state.diff_scroll,
         diff_reviewed: state.diff_reviewed,

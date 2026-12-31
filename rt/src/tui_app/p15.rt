@@ -1,12 +1,13 @@
 // Ported from lib/tui_app.ml (ococ 0.1.249)
 // Source lines 11429-12202.
+use super::*;
 
-pub fn open_plugin_detail(state: super::State, entry: crate::tui_feature::PluginEntry, index: i64) -> super::State {
+pub fn open_plugin_detail(state: State, entry: crate::tui_feature::PluginEntry, index: i64) -> State {
     let runtime = match entry.runtime {
         crate::tui_feature::Runtime::Tui => "tui".to_string(),
         crate::tui_feature::Runtime::Server => "server".to_string(),
     };
-    let source = super::plugin_display_target(entry);
+    let source = plugin_display_target(entry);
     let details: crate::tui_screens::ErrorDetails = crate::tui_screens::ErrorDetails {
         error_title: format!("{}{}", match entry.runtime {
             crate::tui_feature::Runtime::Tui => "TUI".to_string(),
@@ -17,17 +18,17 @@ pub fn open_plugin_detail(state: super::State, entry: crate::tui_feature::Plugin
             // stale local installs (stopped plugin batches) fail
             //           here forever with no exit named; say how to clear
             //           one: delete the directory, or disable by id
-            format!("\n\nOld or broken local plugin? Remove {}, or add \"-{}\" to the plugins list in your config to disable it.", source, super::plugin_display_label(entry))
+            format!("\n\nOld or broken local plugin? Remove {}, or add \"-{}\" to the plugins list in your config to disable it.", source, plugin_display_label(entry))
         } else {
             "".to_string()
         }),
         context: Some(
-            format!("Plugin: {}\nStatus: failed\nRuntime: {}\nSource: {}", super::plugin_display_label(entry), runtime, source),
+            format!("Plugin: {}\nStatus: failed\nRuntime: {}\nSource: {}", plugin_display_label(entry), runtime, source),
         ),
         diagnostic_ref: entry.error_ref,
     };
-    super::open_panel(
-        super::State {
+    open_panel(
+        State {
         plugin_detail: Some(entry),
         plugin_selected: index,
         error_copied: false,
@@ -35,15 +36,15 @@ pub fn open_plugin_detail(state: super::State, entry: crate::tui_feature::Plugin
         screens: crate::tui_screens::Data { error_details: Some(details), ..state.screens },
         ..state
     },
-        super::PanelKind::Error_details,
+        PanelKind::Error_details,
     )
 }
 
 // Rebuild after move/filter/toggle so footerHints follow the
 //   focused entry (plugins.tsx focusedEntry memo); selection is
 //   preserved by entry key like DialogSelect preserveSelection.
-pub fn rebuild_plugins_dialog(state: super::State, dialog: crate::tui_dialog::State) -> super::State {
-    let entries = super::visible_plugin_entries(state);
+pub fn rebuild_plugins_dialog(state: State, dialog: crate::tui_dialog::State) -> State {
+    let entries = visible_plugin_entries(state);
     let selected_key =
         match crate::tui_dialog::selected_option(dialog) { Some(item) => Some(item.value), None => None };
     let selected = match selected_key {
@@ -59,14 +60,14 @@ match __rt_arg.clone().as_slice() {
         }
         None => 0,
     };
-    super::State {
+    State {
         plugin_selected: selected,
         dialog: Some(
             (
-            super::DialogKind::Plugins_list,
-            crate::tui_dialog::TuiDialog {
+            DialogKind::Plugins_list,
+            crate::tui_dialog::State {
                 filter_cursor: dialog.filter_cursor,
-                ..super::plugins_dialog(state, dialog.filter, selected, ())
+                ..plugins_dialog(state, dialog.filter, selected, ())
             },
         ),
         ),
@@ -75,20 +76,20 @@ match __rt_arg.clone().as_slice() {
     }
 }
 
-pub fn focused_plugin_entry(state: super::State, dialog: crate::tui_dialog::State) -> Option<crate::tui_feature::PluginEntry> {
+pub fn focused_plugin_entry(state: State, dialog: crate::tui_dialog::State) -> Option<crate::tui_feature::PluginEntry> {
     match crate::tui_dialog::selected_option(dialog) {
         None => None,
-        Some(item) => super::plugin_entries(state)
+        Some(item) => plugin_entries(state)
         .into_iter().find(|entry: crate::tui_feature::PluginEntry| entry.key == item.value),
     }
 }
 
-pub fn set_plugin_checking(state: super::State, checking: bool) -> super::State {
-    super::State { plugin_checking: checking, ..state }
+pub fn set_plugin_checking(state: State, checking: bool) -> State {
+    State { plugin_checking: checking, ..state }
 }
 
-pub fn set_plugin_updating(state: super::State, keys: Vec<String>) -> super::State {
-    super::State { plugin_updating: keys, ..state }
+pub fn set_plugin_updating(state: State, keys: Vec<String>) -> State {
+    State { plugin_updating: keys, ..state }
 }
 
 // Optimistic toggle state is explicit in exactly one list.
@@ -96,20 +97,20 @@ pub fn set_plugin_updating(state: super::State, keys: Vec<String>) -> super::Sta
 //   membership: the lists are seeded at create and can be stale
 //   against a later-loaded/refreshed entry, and deciding from
 //   membership then inverts UI vs backend on every repeat.
-pub fn set_plugin_enabled(state: super::State, id: String, enabled: bool) -> super::State {
+pub fn set_plugin_enabled(state: State, id: String, enabled: bool) -> State {
     if enabled {
-        super::State {
+        State {
             plugin_disabled: state.plugin_disabled.clone()
         .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
             .collect::<Vec<_>>(),
-            plugin_enabled: super::rt_cons(id, state.plugin_enabled.clone()
+            plugin_enabled: rt_cons(id, state.plugin_enabled.clone()
                 .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
                     .collect::<Vec<_>>()),
             ..state
         }
     } else {
-        super::State {
-            plugin_disabled: super::rt_cons(id, state.plugin_disabled.clone()
+        State {
+            plugin_disabled: rt_cons(id, state.plugin_disabled.clone()
                         .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
                             .collect::<Vec<_>>()),
             plugin_enabled: state.plugin_enabled.clone()
@@ -120,8 +121,8 @@ pub fn set_plugin_enabled(state: super::State, id: String, enabled: bool) -> sup
     }
 }
 
-pub fn toggle_plugin_state(state: super::State, id: String, active: bool) -> super::State {
-    super::set_plugin_enabled(state, id, !active)
+pub fn toggle_plugin_state(state: State, id: String, active: bool) -> State {
+    set_plugin_enabled(state, id, !active)
 }
 
 // plugins.tsx toggle failure: registration state is unchanged,
@@ -130,14 +131,14 @@ pub fn toggle_plugin_state(state: super::State, id: String, active: bool) -> sup
 //   except a failed entry, which sat in neither list before the
 //   flip: flipping it into the disabled list rendered it
 //   "inactive" and hid the failure until the next check reseed.
-pub fn plugin_toggle_revert(state: super::State, id: String) -> super::State {
+pub fn plugin_toggle_revert(state: State, id: String) -> State {
     let failed =
         state.screens.plugin_entries.clone().into_iter()
             .any(|entry: crate::tui_feature::PluginEntry| entry.runtime == crate::tui_feature::Runtime::Tui && entry.id == Some(id) && entry.status == "failed");
     // TUI row only: a failed Server row of the same
     //           plugin must not mask the TUI toggle revert
     if failed {
-        super::State {
+        State {
             plugin_disabled: state.plugin_disabled.clone()
         .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
             .collect::<Vec<_>>(),
@@ -147,7 +148,7 @@ pub fn plugin_toggle_revert(state: super::State, id: String) -> super::State {
             ..state
         }
     } else {
-        super::set_plugin_enabled(state, id, state.plugin_disabled.contains(&id))
+        set_plugin_enabled(state, id, state.plugin_disabled.contains(&id))
     }
 }
 
@@ -159,8 +160,8 @@ pub fn plugin_toggle_revert(state: super::State, id: String) -> super::State {
 //   overriding every later check/update forever; keeping
 //   the seeded disabled list is what stops an inactive
 //   internal entry rendering active.
-pub fn set_plugin_entries(state: super::State, entries: Vec<crate::tui_feature::PluginEntry>) -> super::State {
-    super::State {
+pub fn set_plugin_entries(state: State, entries: Vec<crate::tui_feature::PluginEntry>) -> State {
+    State {
         screens: crate::tui_screens::Data { plugin_entries: entries, ..state.screens },
         plugin_disabled: entries.clone()
         .into_iter().filter_map(|entry: crate::tui_feature::PluginEntry| if entry.runtime == crate::tui_feature::Runtime::Tui && entry.status == "inactive" {
@@ -220,9 +221,9 @@ pub fn is_goal_command_text(text: String) -> bool {
         || trimmed.as_bytes()[5 as usize] == b'\r')
 }
 
-pub fn admit_user(id: Option<String>, files: Option<Vec<crate::tui_input::FileChip>>, time_created: Option<i64>, state: super::State, text: String) {
-    let session = super::tui(state).session;
-    super::commit_staged_revert(session);
+pub fn admit_user(id: Option<String>, files: Option<Vec<crate::tui_input::FileChip>>, time_created: Option<i64>, state: State, text: String) {
+    let session = tui(state.clone()).session;
+    commit_staged_revert(session);
     let already = match id {
         Some(id) => crate::session::history(session)
         .into_iter().any(|__rt_x| { let message = __rt_x.clone(); crate::message::id(message) == id }),
@@ -248,20 +249,20 @@ pub fn admit_user(id: Option<String>, files: Option<Vec<crate::tui_input::FileCh
 //   sent; a home submit also preserves the selection across the
 //   session route's reconnect. Shell and server-command submits
 //   never reach here, and queue delivery is rejected earlier.
-pub fn admit_editor_context(state: super::State) -> super::State {
-    match super::editor_pending_selection(state) {
+pub fn admit_editor_context(state: State) -> State {
+    match editor_pending_selection(state) {
         None => state,
         Some(selection) => {
-            let home = super::is_home(state);
-            let session = super::tui(state).session;
-            super::commit_staged_revert(session);
+            let home = is_home(state.clone());
+            let session = tui(state.clone()).session;
+            commit_staged_revert(session);
             { let _ = crate::session::add_message(
                 session,
                 crate::message::synthetic(crate::editor_context::format_context(selection)),
             ); }
             if home {
-                (super::editor_preserve_hook.lock().clone())(());
-                super::State {
+                ((*editor_preserve_hook.lock()).clone())(());
+                State {
                     editor_context: crate::editor_context::mark_selection_sent(state.editor_context),
                     ..state
                 }
@@ -276,8 +277,8 @@ pub fn admit_editor_context(state: super::State) -> super::State {
 // prompt/index.tsx commitModel: selection commits before the
 //   prompt admission, so a variant/model change lands its
 //   model-switched line ahead of the user message.
-pub fn commit_model_selection(state: super::State) {
-    let tui = super::tui(state);
+pub fn commit_model_selection(state: State) {
+    let tui = tui(state.clone());
     if tui.provider != "" && tui.model != "" {
         { let _ = crate::session::switch_model(
             tui.session,
@@ -288,10 +289,10 @@ pub fn commit_model_selection(state: super::State) {
 
 // RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
 //   ?mentions = vec![]
-pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: super::State, delivery: super::Delivery, text: String, files: Vec<crate::tui_input::FileChip>) -> super::State {
-    super::commit_model_selection(state);
-    let entry = super::PendingPrompt {
-        pending_session_id: crate::session::id(super::tui(state).session),
+pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: State, delivery: Delivery, text: String, files: Vec<crate::tui_input::FileChip>) -> State {
+    commit_model_selection(state);
+    let entry = PendingPrompt {
+        pending_session_id: crate::session::id(tui(state.clone()).session),
         pending_id: crate::message::create_id(()),
         pending_text: text,
         pending_files: files,
@@ -299,14 +300,14 @@ pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: super::Sta
         pending_delivery: delivery,
         pending_admitted_at: crate::message::now_ms(()),
     };
-    (super::pending_admit_hook.lock().clone())(entry);
-    if super::submit_scroll_keep(state) {
-        super::State { queued: super::rt_append(state.queued, vec![entry]), ..state }
+    ((*pending_admit_hook.lock()).clone())(entry);
+    if submit_scroll_keep(state) {
+        State { queued: rt_append(state.queued, vec![entry]), ..state }
     } else {
-        super::State {
-            queued: super::rt_append(state.queued, vec![entry]),
+        State {
+            queued: rt_append(state.queued, vec![entry]),
             transcript_offset: None,
-            ..super::clear_message_navigation(state)
+            ..clear_message_navigation(state.clone())
         }
     }
 }
@@ -317,24 +318,24 @@ pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: super::Sta
 //   revert is staged, so redo has nothing to take back). The
 //   restored file/mention chips shift by the separator, existing
 //   chips stay, and the composer returns to normal mode.
-pub fn append_pending_prompt(state: super::State, entry: super::PendingPrompt) -> super::State {
+pub fn append_pending_prompt(state: State, entry: PendingPrompt) -> State {
     let draft = state.input.text;
     let offset = if draft == "" { 0 } else { (draft.len() as i64) + 2 };
     let text = crate::tui_feature::append_prompt(draft, entry.pending_text);
     let files =
-        super::rt_append(state.input.files, entry.pending_files.clone()
+        rt_append(state.input.files, entry.pending_files.clone()
             .into_iter().map(|f: crate::tui_input::FileChip| crate::tui_input::TuiInput { start: f.start + offset, stop: f.stop + offset, ..f })
                 .collect::<Vec<_>>());
     let mentions =
-        super::rt_append(state.input.mentions, entry.pending_mentions.clone()
+        rt_append(state.input.mentions, entry.pending_mentions.clone()
             .into_iter().map(|m: crate::tui_input::Mention| crate::tui_input::TuiInput { start: m.start + offset, stop: m.stop + offset, ..m })
                 .collect::<Vec<_>>());
-    super::sync_input(
-        super::State {
+    sync_input(
+        State {
         input: crate::tui_input::State {
             text: text,
             cursor: (text.len() as i64),
-            mode: crate::tui_input::Normal,
+            mode: crate::tui_input::Mode::Normal,
             files: files,
             mentions: mentions,
             anchor: None,
@@ -348,19 +349,19 @@ pub fn append_pending_prompt(state: super::State, entry: super::PendingPrompt) -
     )
 }
 
-pub fn undo_pending_entry(state: super::State, entry: super::PendingPrompt) -> super::State {
-    (super::pending_update_hook.lock().clone())(
+pub fn undo_pending_entry(state: State, entry: PendingPrompt) -> State {
+    ((*pending_update_hook.lock()).clone())(
         entry.pending_session_id,
         entry.pending_id,
-        super::PendingUpdate::Cancel,
+        PendingUpdate::Cancel,
     );
-    let state = super::State {
+    let state = State {
         queued: state.queued.clone()
         .into_iter().filter(|__rt_x| { let e = __rt_x.clone(); e.pending_id != entry.pending_id })
             .collect::<Vec<_>>(),
         ..state
     };
-    super::append_pending_prompt(state, entry)
+    append_pending_prompt(state, entry)
 }
 
 // prompt/index.tsx interrupt take-back eligibility, judged at
@@ -369,11 +370,11 @@ pub fn undo_pending_entry(state: super::State, entry: super::PendingPrompt) -> s
 //   Whether the model already answered is judged again at settle
 //   ([apply_interrupt_revert]), as the original judges it after
 //   the wait.
-pub fn interrupt_takeback_target(state: super::State) -> Option<super::PendingPrompt> {
-    if crate::fuzzy::trim_js(state.input.text) != "" || super::pending_for_current(state) != vec![] {
+pub fn interrupt_takeback_target(state: State) -> Option<PendingPrompt> {
+    if crate::fuzzy::trim_js(state.input.text) != "" || pending_for_current(state) != vec![] {
         None
     } else {
-        crate::session::history(super::tui(state).session)
+        crate::session::history(tui(state.clone()).session)
         .into_iter().rev().collect::<Vec<_>>().into_iter()
             .find(|__rt_x| { let message = __rt_x.clone(); crate::message::type_name(message) == "user" })
                 .map(|__rt_a0| crate::message::id(__rt_a0))
@@ -388,10 +389,10 @@ pub fn interrupt_takeback_target(state: super::State) -> Option<super::PendingPr
 //   (appendToSessionPrompt). A take-back whose turn answered with
 //   text or a tool call (or was a shell/compaction/synthetic run)
 //   stages nothing: the plain interrupt stands.
-pub fn apply_interrupt_revert(state: super::State, mut session: crate::session::T) -> super::State {
-    match state.interrupt_revert {
+pub fn apply_interrupt_revert(state: State, mut session: crate::session::T) -> State {
+    match state.interrupt_revert.clone() {
         Some((session_id, message_id, commit)) if session_id == crate::session::id(session) => {
-            let state = super::State { interrupt_revert: None, ..state };
+            let state = State { interrupt_revert: None, ..state };
             if message_id == "" {
                 state
             } else {
@@ -412,12 +413,12 @@ match __rt_arg.clone().as_slice() {
                         let answered = commit
                             && after.clone()
         .into_iter().any(|__rt_x| { let item = __rt_x.clone(); match item {
-                                crate::message::Shell(_) | crate::message::Compaction(_) | crate::message::Synthetic(_) => true,
-                                crate::message::Assistant(assistant) =>
+                                crate::message::T::Shell(_) | crate::message::T::Compaction(_) | crate::message::T::Synthetic(_) => true,
+                                crate::message::T::Assistant(assistant) =>
                                     assistant.content.clone()
             .into_iter().any(|__rt_arg| match __rt_arg {
-                                        crate::message::Tool(_) => true,
-                                        crate::message::Text(part) => crate::fuzzy::trim_js(part.text) != "",
+                                        crate::message::AssistantContent::Tool(_) => true,
+                                        crate::message::AssistantContent::Text(part) => crate::fuzzy::trim_js(part.text) != "",
                                         _ => false,
                                     }),
                                 _ => false,
@@ -430,17 +431,17 @@ match __rt_arg.clone().as_slice() {
                             );
                             crate::session::touch(session);
                             if commit {
-                                super::commit_staged_revert(session);
+                                commit_staged_revert(session);
                                 let entry = crate::prompt_attach::restored_prompt_entry(message);
-                                let state = super::warn_missing_restored_media(state, message);
+                                let state = warn_missing_restored_media(state, message);
                                 let text = crate::tui_feature::restored_prompt_text(message);
                                 // interrupt() appends the take-back with
                                 //                  redoable:false (its revert is committed, so a
                                 //                  later redo has nothing of it to take back);
                                 //                  session.undo's staged revert keeps the record
                                 let redoable = !commit;
-                                if crate::session::id(super::tui(state).session) == session_id {
-                                    super::revert_settled(state, Some(entry), redoable, text)
+                                if crate::session::id(tui(state.clone()).session) == session_id {
+                                    revert_settled(state, Some(entry), redoable, text)
                                 } else {
                                     // appendToSessionPrompt on an unmounted composer
                                     //                    writes the session's stashed draft
@@ -457,7 +458,7 @@ match __rt_arg.clone().as_slice() {
                                             let draft = crate::tui_input::TuiInput {
                                                 text: merged,
                                                 cursor: (merged.len() as i64),
-                                                mode: crate::tui_input::Normal,
+                                                mode: crate::tui_input::Mode::Normal,
                                                 ..draft
                                             };
                                             (
@@ -482,8 +483,8 @@ match __rt_arg.clone().as_slice() {
                                     if !appended {
                                         state
                                     } else {
-                                        super::State {
-                                            tab_drafts: super::rt_cons((session_id, draft), state.tab_drafts.clone()
+                                        State {
+                                            tab_drafts: rt_cons((session_id, draft), state.tab_drafts.clone()
                         .into_iter().filter(|(id, _)| id != session_id)
                             .collect::<Vec<_>>()),
                                             ..state
@@ -509,17 +510,17 @@ match __rt_arg.clone().as_slice() {
 //   armed revert exactly as a local settle does. Returns the
 //   session to persist when a revert landed. A local drive still
 //   running keeps its own settle; the arm stays for it.
-pub fn settle_foreign_interrupt_revert(state: super::State) -> super::State {
-    match state.interrupt_revert {
-        Some((session_id, message_id, _)) if !super::drive_running(session_id) && !crate::session_claim::foreign_active(session_id)
-            && !(session_id == crate::session::id(super::tui(state).session) && super::is_running(state)) => {
-            let current = super::tui(state).session;
-            let reloaded = match super::rt_try(|| (super::reload_session_hook.lock().clone())(session_id)) {
+pub fn settle_foreign_interrupt_revert(state: State) -> State {
+    match state.interrupt_revert.clone() {
+        Some((session_id, message_id, _)) if !drive_running(session_id) && !crate::session_claim::foreign_active(session_id)
+            && !(session_id == crate::session::id(tui(state.clone()).session) && is_running(state)) => {
+            let current = tui(state.clone()).session;
+            let reloaded = match rt_try(|| ((*reload_session_hook.lock()).clone())(session_id)) {
                 Ok(__rt_v) => __rt_v,
                 Err(_) => None,
             };
             match (reloaded, session_id == crate::session::id(current)) {
-                (None, false) => (super::State { interrupt_revert: None, ..state }, None),
+                (None, false) => (State { interrupt_revert: None, ..state }, None),
                 // the armed session is gone from the store: disarm
                 //             rather than retry forever
                 (reloaded, _) => {
@@ -533,12 +534,12 @@ pub fn settle_foreign_interrupt_revert(state: super::State) -> super::State {
                         //                 composer belongs to this same session
                         let app = state.live.app;
                         let tui = crate::tui::Tui { session: session, ..app.tui };
-                        super::State {
+                        State {
                             live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
                             ..state
                         }
                     };
-                    let state = super::apply_interrupt_revert(state, session);
+                    let state = apply_interrupt_revert(state, session);
                     (state, if message_id == "" { None } else { Some(session) })
                 }
             }
@@ -555,12 +556,12 @@ pub fn settle_foreign_interrupt_revert(state: super::State) -> super::State {
 //   preselects the visible terminal (or nothing when the right
 //   pane shows something else). A fullscreen panel closes first;
 //   a docked panel stays, unfocused.
-pub fn open_terminals_composer(state: super::State) -> super::State {
-    let docked_diff = super::diff_docked_at(super::width(state), state);
-    let state = if super::diff_panel_open(state) && !docked_diff {
-        super::close_dialog(state)
+pub fn open_terminals_composer(state: State) -> State {
+    let docked_diff = diff_docked_at(width(state.clone()), state);
+    let state = if diff_panel_open(state) && !docked_diff {
+        close_dialog(state.clone())
     } else {
-        super::State { dialog: None, ..state }
+        State { dialog: None, ..state }
     };
     let visible =
         if state.terminal_active && !docked_diff && state.screens.plugin_panel == None { state.terminal_id } else { None };
@@ -579,21 +580,21 @@ match __rt_arg.clone().as_slice() {
     };
     let composer = crate::tui_sidebar::Composer {
         open_: true,
-        active_tab: crate::tui_sidebar::Terminals,
-        default_tab: Some(crate::tui_sidebar::Terminals),
+        active_tab: crate::tui_sidebar::ComposerTabId::Terminals,
+        default_tab: Some(crate::tui_sidebar::ComposerTabId::Terminals),
         chosen: false,
         selected: selected,
         scroll: if selected >= 5 { selected - 4 } else { 0 },
         ..state.composer
     };
-    let state = super::State {
+    let state = State {
         composer: composer,
         terminal_focused: false,
         diff_focused: false,
         plugin_panel_focused: false,
         ..state
     };
-    super::State { composer: super::composer_with_live_jobs(state), ..state }
+    State { composer: composer_with_live_jobs(state.clone()), ..state }
 }
 
 // session.child.first (routes/session/index.tsx): with a tab
@@ -602,21 +603,21 @@ match __rt_arg.clone().as_slice() {
 //   (the child's picker stays: it replaces the prompt), else it
 //   opens on openingTab. Opening unmounts the prompt, so Find
 //   closes with it.
-pub fn open_subagents_composer(tab: Option<i64>, state: super::State) -> (super::State, super::Action) {
-    let session = super::tui(state).session;
-    if tab == None && (state.composer.open_ || super::session_is_child(state)) {
+pub fn open_subagents_composer(tab: Option<i64>, state: State) -> (State, Action) {
+    let session = tui(state.clone()).session;
+    if tab == None && (state.composer.open_ || session_is_child(state.clone())) {
         (
-            super::State {
-                composer: super::RtUnknown /* RT-TODO: record type */ {
+            State {
+                composer: crate::tui_sidebar::Composer {
                     open_: false,
-                    ..super::composer_save_selection(state.composer)
+                    ..composer_save_selection(state.composer.clone())
                 },
                 ..state
             },
-            super::Action::Continue,
+            Action::Continue,
         )
     } else {
-        let all = super::subagent_all_entries(state);
+        let all = subagent_all_entries(state.clone());
         // routes/session/index.tsx openingTab: busyTab(busyCounts) --
         //       a running clone shell opens on Shell, a listed job on Jobs,
         //       subagents first while one runs (child sessions always
@@ -626,20 +627,20 @@ pub fn open_subagents_composer(tab: Option<i64>, state: super::State) -> (super:
             Some(tab) => tab,
             None =>
                 if match session.parentID { Some(p) => p != "", None => false } {
-                    crate::tui_sidebar::Subagents
+                    crate::tui_sidebar::ComposerTabId::Subagents
                 } else {
                     crate::tui_sidebar::busy_tab(
-                        (super::running_script_jobs(state).len() as i64),
-                        (super::running_media_jobs(state)
-        .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Image)
+                        (running_script_jobs(state.clone()).len() as i64),
+                        (running_media_jobs(state.clone())
+        .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Kind::Image)
             .collect::<Vec<_>>().len() as i64),
-                        (super::running_media_jobs(state)
-                .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Video)
+                        (running_media_jobs(state.clone())
+                .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Kind::Video)
                     .collect::<Vec<_>>().len() as i64),
                         (all.clone()
                         .into_iter().filter(|(id, _, _, active)| active && id != crate::session::id(session))
                             .collect::<Vec<_>>().len() as i64),
-                        (super::running_shell_jobs(state).len() as i64),
+                        (running_shell_jobs(state).len() as i64),
                     )
                 },
         };
@@ -663,11 +664,11 @@ pub fn open_subagents_composer(tab: Option<i64>, state: super::State) -> (super:
         );
         // tabs.ts: opening (or a new defaultTab) resets
         //             chosen and re-picks the requested tab
-        let state = super::State { composer: composer, ..state };
-        let composer = super::composer_with_live_jobs(state);
+        let state = State { composer: composer, ..state };
+        let composer = composer_with_live_jobs(state.clone());
         let composer = match active_tab {
-            crate::tui_sidebar::Subagents => crate::tui_sidebar::composer_move(composer, super::composer_current_subagent_index(state, composer)),
-            crate::tui_sidebar::Shell | crate::tui_sidebar::Jobs => {
+            crate::tui_sidebar::ComposerTabId::Subagents => crate::tui_sidebar::composer_move(composer, composer_current_subagent_index(state, composer)),
+            crate::tui_sidebar::ComposerTabId::Shell | crate::tui_sidebar::ComposerTabId::Jobs => {
                 let (selected, scroll) = match composer.saved_selected.iter()
                                 .find(|(__k, _)| *__k == active_tab)
                                     .map(|(_, __v)| __v.clone()) {
@@ -678,10 +679,10 @@ pub fn open_subagents_composer(tab: Option<i64>, state: super::State) -> (super:
                     crate::tui_sidebar::Composer { selected: selected, scroll: scroll, ..composer },
                 )
             }
-            crate::tui_sidebar::Terminals => composer,
+            crate::tui_sidebar::ComposerTabId::Terminals => composer,
         };
         (
-            super::State {
+            State {
                 composer: composer,
                 find_open: false,
                 find_query: "".to_string(),
@@ -690,7 +691,7 @@ pub fn open_subagents_composer(tab: Option<i64>, state: super::State) -> (super:
                 find_found: None,
                 ..state
             },
-            super::Action::Continue,
+            Action::Continue,
         )
     }
 }
@@ -719,14 +720,14 @@ pub fn dedup_draft_files(files: Vec<crate::tui_input::FileChip>) -> Vec<crate::t
     if (files.len() as i64) < 2 {
         files
     } else {
-        let seen = super::rt_ref(Vec::new());
+        let seen = rt_ref(Vec::new());
         files.clone()
-        .into_iter().filter(|f: crate::tui_input::FileChip| if super::starts_with("data:image/".to_string(), f.uri) && f.label != "" {
+        .into_iter().filter(|f: crate::tui_input::FileChip| if starts_with("data:image/".to_string(), f.uri) && f.label != "" {
                 let key = (f.name, f.description, f.label, f.uri);
-                if seen.lock().clone().contains(&key) {
+                if (*seen.lock()).clone().contains(&key) {
                     false
                 } else {
-                    *seen.lock() = super::rt_cons(key, seen.lock().clone());
+                    *seen.lock() = rt_cons(key, (*seen.lock()).clone());
                     true
                 }
             } else {
@@ -737,9 +738,9 @@ pub fn dedup_draft_files(files: Vec<crate::tui_input::FileChip>) -> Vec<crate::t
 }
 
 // prompt/index.tsx imageAttachments (legacy): draft data:image
-pub fn draft_images(state: super::State) -> Vec<crate::tui_screens::ImageItem> {
-    super::dedup_draft_files(state.input.files).into_iter()
-        .filter(|f: crate::tui_input::FileChip| super::starts_with("data:image/".to_string(), f.uri))
+pub fn draft_images(state: State) -> Vec<crate::tui_screens::ImageItem> {
+    dedup_draft_files(state.input.files).into_iter()
+        .filter(|f: crate::tui_input::FileChip| starts_with("data:image/".to_string(), f.uri))
             .collect::<Vec<_>>().into_iter().map(|f: crate::tui_input::FileChip| crate::tui_screens::ImageItem { uri: f.uri, mention: Some(f.label) })
                 .collect::<Vec<_>>()
 }
@@ -748,13 +749,13 @@ pub fn draft_images(state: super::State) -> Vec<crate::tui_screens::ImageItem> {
 //   with a data: uri, a local path, or a file: uri; the tile id
 //   is `draft:${file.mention?.text ?? index}` -- the mention text
 //   alone when present, the index alone when not
-pub fn draft_media(state: super::State) -> Vec<crate::tui_screens::MediaItem> {
-    super::dedup_draft_files(state.input.files).into_iter()
+pub fn draft_media(state: State) -> Vec<crate::tui_screens::MediaItem> {
+    dedup_draft_files(state.input.files).into_iter()
         .enumerate().map(|(index, x)| { let index = index as i64; (index, f) })
-            .collect::<Vec<_>>().into_iter().filter_map(|(index, f)| if !super::draft_media_eligible(f) {
+            .collect::<Vec<_>>().into_iter().filter_map(|(index, f)| if !draft_media_eligible(f) {
             None
         } else {
-            let mime = super::draft_media_mime(f);
+            let mime = draft_media_mime(f);
             let kind = crate::tui_screens::media_kind_of(mime, Some(f.name), ());
             Some(
                 crate::tui_screens::media_make(
@@ -774,7 +775,7 @@ pub fn draft_media(state: super::State) -> Vec<crate::tui_screens::MediaItem> {
 pub fn json_string(fields: Vec<crate::auth_login::FormField>, key: crate::tui_input::Key) -> Option<String> {
     match fields.iter().find(|(__k, _)| *__k == key)
         .map(|(_, __v)| __v.clone()) {
-        Some(crate::message::String(value)) => Some(value),
+        Some(crate::message::Json::String(value)) => Some(value),
         _ => None,
     }
 }
@@ -782,8 +783,8 @@ pub fn json_string(fields: Vec<crate::auth_login::FormField>, key: crate::tui_in
 pub fn json_mention(fields: Vec<crate::auth_login::FormField>) -> Option<String> {
     match fields.iter().find(|(__k, _)| *__k == "mention")
         .map(|(_, __v)| __v.clone()) {
-        Some(crate::message::Object(mention)) => super::json_string(mention, "text".to_string()),
-        Some(crate::message::String(text)) => Some(text),
+        Some(crate::message::Json::Object(mention)) => json_string(mention, "text".to_string()),
+        Some(crate::message::Json::String(text)) => Some(text),
         _ => None,
     }
 }

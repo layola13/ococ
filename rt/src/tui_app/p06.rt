@@ -3,8 +3,8 @@
 use super::*;
 
 // --- data setters (caller-fed snapshots) ---
-pub fn set_candidates<T1>(state: State, candidates: T1) -> State {
-    { let mut __r = state; __r.candidates = candidates; __r }
+pub fn set_candidates(mut state: State, candidates: crate::tui_input::Candidates) -> State {
+    { state.candidates = candidates; state }
 }
 
 // autocomplete candidates for the current route: session-route
@@ -19,57 +19,56 @@ pub fn set_candidates<T1>(state: State, candidates: T1) -> State {
 // A built-in TUI plugin is deactivated while its id is in
 // plugin_disabled; the spellings ococ shipped before the table
 // was aligned (opencode.diff / opencode.home) still count.
+
 pub fn builtin_disabled(state: State, id: String) -> bool {
-    (list_mem(id, state.plugin_disabled) || list_exists((|disabled| (crate::plugin::legacy_tui_plugin_id(disabled) == Some(id))), state.plugin_disabled))
+    list_mem(id.clone(), state.plugin_disabled.clone())
+        || list_exists(|disabled: String| crate::plugin::legacy_tui_plugin_id(&disabled) == Some(id.as_str()), state.plugin_disabled.clone())
 }
 
 pub fn diff_plugin_disabled(state: State) -> bool {
     builtin_disabled(state, "opencode.diffs".to_string())
 }
 
-pub fn candidates_for<R>(state: State) -> R {
-    let mut home = is_home(state);
-    let gated = |name| {
-        match (name).as_str() {
-            "find" => session_find(state),
-            "redo" => ((tui(state)).session.revert != None),
-            "highlights" => (state.screens.highlights_items != Vec::new()),
-            "diff" => !((diff_plugin_disabled(state))),
-            "stats" => !((list_mem("opencode.stats".to_string(), state.plugin_disabled))),
-            "btw" => !((list_mem("opencode.btw".to_string(), state.plugin_disabled))),
-            "plugins" => !((list_mem("opencode.plugins".to_string(), state.plugin_disabled))),
-            _ => true,
-        }
+
+pub fn candidates_for(state: State) -> crate::tui_input::Candidates {
+    let home = is_home(state.clone());
+    let gated = |name: &str| match name {
+        "find" => session_find(state.clone()),
+        "redo" => (tui(state.clone())).session.revert != None,
+        "highlights" => !state.screens.highlights_items.is_empty(),
+        "diff" => !diff_plugin_disabled(state.clone()),
+        "stats" => !list_mem("opencode.stats".to_string(), state.plugin_disabled.clone()),
+        "btw" => !list_mem("opencode.btw".to_string(), state.plugin_disabled.clone()),
+        "plugins" => !list_mem("opencode.plugins".to_string(), state.plugin_disabled.clone()),
+        _ => true,
     };
-    { let mut __r = state.candidates; __r.commands = list_filter((|o: crate::tui_input::CompletionOption| {
-            ((match o.plugin_owner {
-    // external plugin commands follow the toggle
-    // state, not the candidates snapshot: a snapshot
-    // built before /plugins toggled the plugin off
-    // (or landing after it) must not keep offering
-    // its slash commands. Re-enable is the mirror:
-    // the post-toggle refresh rebuilds the snapshot
-    // from the live hosts, restoring commands a
-    // snapshot built while off never carried
-                Some(owner) => !(((list_mem(owner, state.plugin_disabled) && !((list_mem(owner, state.plugin_enabled)))))),
-                None => true,
-            }) && (((o.queueable || (o.command_id != None)) || ((gated(o.value) && !((((home && (o.value != "rename".to_string())) && crate::tui_slash::is_session_command_name(o.value)))))))))
-        }), state.candidates.commands); __r }
+    let mut candidates = state.candidates.clone();
+    candidates.commands = list_filter(|o: crate::tui_input::CompletionOption| {
+        let owner_ok = match o.plugin_owner.clone() {
+            Some(owner) => !(list_mem(owner.clone(), state.plugin_disabled.clone())
+                && !list_mem(owner, state.plugin_enabled.clone())),
+            None => true,
+        };
+        owner_ok && (o.queueable || o.command_id != None
+            || (gated(&o.value) && !(home && o.value != "rename".to_string()
+                && crate::tui_slash::is_session_command_name(&o.value))))
+    }, state.candidates.commands.clone());
+    candidates
 }
 
-pub fn set_commands<T1>(state: State, commands: T1) -> State {
-    { let mut __r = state; __r.commands = commands; __r }
+pub fn set_commands(mut state: State, commands: Vec<crate::tui_dialog::Command>) -> State {
+    { state.commands = commands; state }
 }
 
-pub fn set_models<T1>(state: State, models: T1) -> State {
-    { let mut __r = state; __r.models = models; __r }
+pub fn set_models(mut state: State, models: Vec<crate::tui_dialog::ModelEntry>) -> State {
+    { state.models = models; state }
 }
 
-pub fn set_models_loading(state: State, models_loading: bool) -> State {
-    { let mut __r = state; __r.models_loading = models_loading; __r }
+pub fn set_models_loading(mut state: State, models_loading: bool) -> State {
+    { state.models_loading = models_loading; state }
 }
 
-pub fn set_model_pref_lists<T1, T2>(state: State, favorites: T1, recents: T2) -> State {
+pub fn set_model_pref_lists(mut state: State, favorites: Vec<(String, String)>, recents: Vec<(String, String)>) -> State {
     { let mut __r = state; __r.model_pref_lists = Some((favorites, recents)); __r }
 }
 
@@ -78,71 +77,68 @@ pub fn set_model_pref_lists<T1, T2>(state: State, favorites: T1, recents: T2) ->
 // assoc table only as a fallback for models the catalog list
 // does not carry. Palette visibility, cycling and the sign-in
 // preset read the same list the picker selects from.
-pub fn model_variants_of<R>(state: State, provider_id: String, model_id: String) -> R {
-    match list_find_opt((|model: crate::tui_dialog::ModelEntry| ((model.provider_id == provider_id) && (model.model_id == model_id))), state.models) {
-        Some(model) if (model.variants != Vec::new()) => model.variants,
-        _ => ((list_assoc_opt((format!("{}{}", format!("{}{}", provider_id, "/".to_string()), model_id)), state.model_variants))).unwrap_or(Vec::new()),
+
+pub fn model_variants_of(state: State, provider_id: String, model_id: String) -> Vec<String> {
+    match list_find_opt(|model: crate::tui_dialog::ModelEntry| model.provider_id == provider_id && model.model_id == model_id, state.models.clone()) {
+        Some(model) if !model.variants.is_empty() => model.variants,
+        _ => list_assoc_opt(format!("{}/{}", provider_id, model_id), state.model_variants.clone()).unwrap_or(Vec::new()),
     }
 }
 
-pub fn set_provider_integrations<T1>(state: State, provider_integrations: T1) -> State {
-    { let mut __r = state; __r.provider_integrations = provider_integrations; __r }
+pub fn set_provider_integrations(mut state: State, provider_integrations: Vec<(String, String)>) -> State {
+    { state.provider_integrations = provider_integrations; state }
 }
 
 // dialogs/model.rs serves(): a provider serves an integration
 // when its integration_id names it or its id equals it (the
 // opencode-go provider under the opencode integration is the
 // standing example)
-pub fn model_serves_integration<R>(state: State, integration: String, model: crate::tui_dialog::ModelEntry) -> R {
-    (((model.provider_id == integration) || (list_assoc_opt(model.provider_id, state.provider_integrations) == Some(integration))) || (((integration == "opencode".to_string()) && (model.provider_id == "opencode-go".to_string()))))
+
+pub fn model_serves_integration(state: State, integration: String, model: crate::tui_dialog::ModelEntry) -> bool {
+    model.provider_id == integration
+        || list_assoc_opt(model.provider_id.clone(), state.provider_integrations.clone()) == Some(integration.clone())
+        || (integration == "opencode".to_string() && model.provider_id == "opencode-go".to_string())
 }
 
-// dialogs/model.rs serves(): whether a provider exists for the
-// integration at all, even one listing no models yet -- the
-// discovery window's expiry and the build-time integration
-// filter read provider existence, not the model list. A listed
-// model implies its provider, for states built by hand.
-pub fn integration_served<R>(state: State, integration: String) -> R {
-    (list_exists({ |__arg0| {
-        let (provider_id, integration_id) = __arg0;;
-        (((provider_id == integration) || (integration_id == integration)) || (((integration == "opencode".to_string()) && (provider_id == "opencode-go".to_string()))))
-    } }, state.provider_integrations) || list_exists((|__a0| model_serves_integration(state, integration, __a0)), state.models))
+
+pub fn integration_served(state: State, integration: String) -> bool {
+    list_exists(|pair: (String, String)| {
+        pair.0 == integration || pair.1 == integration
+            || (integration == "opencode".to_string() && pair.0 == "opencode-go".to_string())
+    }, state.provider_integrations.clone())
+        || list_exists(|model: crate::tui_dialog::ModelEntry| model_serves_integration(state.clone(), integration.clone(), model), state.models.clone())
 }
 
-// Catalog lands after the first frame (async startup): fill the
-// model/provider ids when none was chosen yet and sync the
-// display labels + context limit from the catalog entry.
-pub fn set_model_labels(state: State, provider: String, model: String, model_label: String, provider_label: String, context_limit: i64) -> State {
-    let mut app = state.live.app;
-    let mut tui = app.tui;
-    let mut tui = {
-        let mut __r = tui;
-        __r.model = (if (tui.model == "".to_string()) { model } else { tui.model });
-        __r.provider = (if (tui.provider == "".to_string()) { provider } else { tui.provider });
-        __r.model_label = (if (((tui.model_label != "".to_string()) && (((model_label == "".to_string()) || (model_label == tui.model)))) && (tui.model_label != model_label)) { tui.model_label } else { model_label });
-        __r.provider_label = (if (((tui.provider_label != "".to_string()) && (((provider_label == "".to_string()) || (provider_label == tui.provider)))) && (tui.provider_label != provider_label)) { tui.provider_label } else { provider_label });
-        __r.context_limit = (match context_limit {
-   // a stale/light catalog snapshot whose entry name fell
-   // back to the model id must not clobber the display label
-   // already resolved (busy composer showed the lowercase id
-   // while idle showed the configured name)
-            Some(_) => context_limit,
-            None => tui.context_limit,
-        });
-        __r
-    };
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r }; __r }
+
+pub fn set_model_labels(mut state: State, provider: String, model: String, model_label: String, provider_label: String, context_limit: Option<i64>) -> State {
+    let tui = &mut state.live.app.tui;
+    if tui.model == "".to_string() { tui.model = model.clone(); }
+    if tui.provider == "".to_string() { tui.provider = provider.clone(); }
+    if !(tui.model_label != "".to_string()
+        && (model_label == "".to_string() || model_label == tui.model)
+        && tui.model_label != model_label) {
+        tui.model_label = model_label;
+    }
+    if !(tui.provider_label != "".to_string()
+        && (provider_label == "".to_string() || provider_label == tui.provider)
+        && tui.provider_label != provider_label) {
+        tui.provider_label = provider_label;
+    }
+    if let Some(limit) = context_limit {
+        tui.context_limit = Some(limit);
+    }
+    state
 }
 
-pub fn set_agents<T1>(state: State, agents: T1) -> State {
-    { let mut __r = state; __r.agents = agents; __r }
+pub fn set_agents(mut state: State, agents: Vec<(String, Option<String>)>) -> State {
+    { state.agents = agents; state }
 }
 
-pub fn set_primary_agents<T1>(state: State, primary_agents: T1) -> State {
-    { let mut __r = state; __r.primary_agents = primary_agents; __r }
+pub fn set_primary_agents(mut state: State, primary_agents: Vec<String>) -> State {
+    { state.primary_agents = primary_agents; state }
 }
 
-pub fn set_preferred_models<T1>(state: State, agent_models: T1, config_model: String) -> State {
+pub fn set_preferred_models(mut state: State, agent_models: Vec<(String, Option<crate::model_ref::ModelRef>)>, config_model: Option<crate::model_ref::ModelRef>) -> State {
     {
         let mut __r = state;
         __r.agent_models = agent_models;
@@ -153,78 +149,68 @@ pub fn set_preferred_models<T1>(state: State, agent_models: T1, config_model: St
 
 // local.rs agent(): the selected agent while it is primary
 // (hidden included), else the first listed agent
-pub fn current_agent_id<R>(state: State) -> R {
-    let mut selected = (tui(state)).agent;
-    if list_mem(selected, state.primary_agents) {
+
+pub fn current_agent_id(state: State) -> Option<String> {
+    let selected = (tui(state.clone())).agent;
+    if list_mem(selected.clone(), state.primary_agents.clone()) {
         Some(selected)
     } else {
-        match state.agents {
-            [(id, _), ..] => Some(id),
-            [] => None,
+        match state.agents.first() {
+            Some((id, _)) => Some(id.clone()),
+            None => None,
         }
     }
 }
 
-// context/local.tsx preferredSelection: saved per-model variant,
-// else the current agent's configured variant for this model,
-// else the config model's, normalized and kept only when the
-// model really has that variant
-pub fn preferred_variant<T1, R>(state: State, provider_id: String, model_id: String, variants: T1) -> R {
-    let mut agent_model = match current_agent_id(state) {
-        Some(id) => ((list_assoc_opt(id, state.agent_models))).unwrap_or(None),
+
+pub fn preferred_variant(state: State, provider_id: String, model_id: String, variants: Vec<String>) -> Option<String> {
+    let agent_model = match current_agent_id(state.clone()) {
+        Some(id) => list_assoc_opt(id, state.agent_models.clone()).unwrap_or(None),
         None => None,
     };
-    match crate::model_preference::preferred_variant((crate::model_preference::load()), agent_model, state.config_model, crate::model_preference::ModelPreference { provider_id: provider_id, model_id: model_id }) {
-        Some(variant) if list_mem(variant, variants) => Some(variant),
+    match crate::model_preference::preferred_variant(
+        crate::model_preference::load(),
+        agent_model,
+        state.config_model.clone(),
+        crate::model_preference::ModelPreference { provider_id: provider_id, model_id: model_id }) {
+        Some(variant) if list_mem(variant.clone(), variants) => Some(variant),
         _ => None,
     }
 }
 
-// Catalog projections for contextUsage: per-model limit.context
-// and cost-tier cache support, synced on data refresh so the
-// footer/sidebar tier check lands with the catalog.
-pub fn set_context_catalog<T1, T2>(state: State, context_limits: T1, cache_support_models: T2) -> State {
-    let mut app = state.live.app;
-    let mut tui = {
-        let mut __r = app.tui;
-        __r.context_limits = context_limits;
-        __r.cache_support_models = cache_support_models;
-        __r
-    };
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r }; __r }
+
+pub fn set_context_catalog(mut state: State, context_limits: Vec<(String, i64)>, cache_support_models: Vec<String>) -> State {
+    state.live.app.tui.context_limits = context_limits;
+    state.live.app.tui.cache_support_models = cache_support_models;
+    state
 }
 
-// context/local.tsx agent color: override + visible index synced
-// into the prompt state whenever the agent changes
-pub fn sync_agent_color(state: State) -> State {
-    let mut agent = (tui(state)).agent;
-    fn index<T1>(i: i64, __arg: T1) -> i64 {
-        match __arg {
-        [] => 0,
-        [(id, _), ..] if (id == agent) => i,
-        [_, rest @ ..] => index(((i + 1)), rest),
+
+pub fn sync_agent_color(mut state: State) -> State {
+    let agent = state.live.app.tui.agent.clone();
+    let mut index = 0i64;
+    for (i, pair) in state.agent_colors.iter().enumerate() {
+        if pair.0 == agent {
+            index = i as i64;
+            break;
+        }
     }
-    }
-    let mut app = state.live.app;
-    let mut tui = {
-        let mut __r = app.tui;
-        __r.agent_color_override = ((list_assoc_opt(agent, state.agent_colors))).unwrap_or(None);
-        __r.agent_index = index(0, state.agent_colors);
-        __r.agent_colors = state.agent_colors;
-        __r
-    };
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r }; __r }
+    state.live.app.tui.agent_color_override =
+        list_assoc_opt(agent, state.agent_colors.clone()).unwrap_or(None);
+    state.live.app.tui.agent_index = index;
+    state.live.app.tui.agent_colors = state.agent_colors.clone();
+    state
 }
 
-pub fn set_agent_colors<T1>(state: State, agent_colors: T1) -> State {
-    sync_agent_color({ let mut __r = state; __r.agent_colors = agent_colors; __r })
+pub fn set_agent_colors(mut state: State, agent_colors: Vec<(String, Option<String>)>) -> State {
+    sync_agent_color({ state.agent_colors = agent_colors; state })
 }
 
-pub fn set_sessions<T1>(state: State, sessions: T1) -> State {
-    { let mut __r = state; __r.sessions = sessions; __r }
+pub fn set_sessions(mut state: State, sessions: Vec<crate::tui_dialog::SessionEntry>) -> State {
+    { state.sessions = sessions; state }
 }
 
-pub fn set_session_prefs(state: State, pinned: bool, tabs_enabled: bool) -> State {
+pub fn set_session_prefs(mut state: State, pinned: Vec<String>, tabs_enabled: bool) -> State {
     {
         let mut __r = state;
         __r.session_pinned = pinned;
@@ -233,11 +219,11 @@ pub fn set_session_prefs(state: State, pinned: bool, tabs_enabled: bool) -> Stat
     }
 }
 
-pub fn set_integrations<T1>(state: State, integrations: T1) -> State {
-    { let mut __r = state; __r.integrations = integrations; __r }
+pub fn set_integrations(mut state: State, integrations: Vec<crate::connect::Integration>) -> State {
+    { state.integrations = integrations; state }
 }
 
-pub fn set_variants<T1, T2>(state: State, variants: T1, variant_current: T2) -> State {
+pub fn set_variants(mut state: State, variants: Vec<String>, variant_current: Option<String>) -> State {
     {
         let mut __r = state;
         __r.variants = variants;
@@ -251,50 +237,45 @@ pub fn set_variants<T1, T2>(state: State, variants: T1, variant_current: T2) -> 
 // fall off past 10, matching the persisted list. The model is
 // the provider/model pair (dialogs/model.rs Model), so a twin
 // sharing the joined value does not take rank 0 too.
-pub fn split_model_value<R>(value: String) -> R {
+
+pub fn split_model_value(value: String) -> (String, String) {
     match str_index_opt(&value, b'/') {
-        Some(index) => (str_sub(&value, 0, index), str_sub(&value, ((index + 1)), ((((value).len() as i64 - index) - 1)))),
+        Some(index) => (str_sub(&value, 0, index), str_sub(&value, index + 1, value.len() as i64 - index - 1)),
         None => ("".to_string(), value),
     }
 }
 
-pub fn with_recent_model_identity<T1>(state: State, __arg1: T1) -> State {
+
+pub fn with_recent_model_identity(mut state: State, __arg1: (String, String)) -> State {
     let (provider_id, model_id) = __arg1;
-    let mut models = list_map((|model: crate::tui_dialog::ModelEntry| {
-        if ((model.provider_id == provider_id) && (model.model_id == model_id)) {
-            { let mut __r = model; __r.recent_rank = Some(0); __r }
+    let models = list_map(|mut model: crate::tui_dialog::ModelEntry| {
+        if model.provider_id == provider_id && model.model_id == model_id {
+            model.recent_rank = Some(0);
         } else {
-            { let mut __r = model; __r.recent_rank = (match model.recent_rank {
-                    Some(rank) if (rank < 9) => Some(((rank + 1))),
-                    _ => None,
-                }); __r }
+            model.recent_rank = match model.recent_rank {
+                Some(rank) if rank < 9 => Some(rank + 1),
+                _ => None,
+            };
         }
-    }), state.models);
- // recentModels on the decoded list: the model first, repeats
- // dropped by joined key, at most 10
-    let mut model_pref_lists = (state.model_pref_lists).map({ |__arg0| {
-        let (favorites, recents) = __arg0;;
-        let key = |__arg0| {
-            let (provider, model) = __arg0;
-            format!("{}{}", format!("{}{}", provider, "/".to_string()), model)
-        };
-        let mut seen = Vec::new();
-        let mut recents = (|__a0| list_filteri((|index, _| (index < 10)), __a0))((|__a0| list_filter({ |item| {
-            if list_mem((key(item)), seen.clone()) {
-                false
-            } else {
-                { seen = list_cons(key(item), seen.clone());
-                true }
+        model
+    }, state.models.clone());
+    let model_pref_lists = state.model_pref_lists.clone().map(|pair| {
+        let (favorites, recents) = pair;
+        let mut seen: Vec<String> = Vec::new();
+        let mut kept: Vec<(String, String)> = Vec::new();
+        for item in list_cons((provider_id.clone(), model_id.clone()), recents) {
+            let key = format!("{}/{}", item.0, item.1);
+            if !list_mem(key.clone(), seen.clone()) {
+                seen = list_cons(key, seen);
+                kept = list_append(kept, vec![item]);
             }
-        } }, __a0))((list_cons((provider_id, model_id), recents))));
+        }
+        let recents = list_filteri(|index: i64, _item: (String, String)| index < 10, kept);
         (favorites, recents)
-    } });
-    {
-        let mut __r = state;
-        __r.models = models;
-        __r.model_pref_lists = model_pref_lists;
-        __r
-    }
+    });
+    state.models = models;
+    state.model_pref_lists = model_pref_lists;
+    state
 }
 
 pub fn with_recent_model(state: State, value: String) -> State {
@@ -308,143 +289,103 @@ pub fn with_recent_model(state: State, value: String) -> State {
 // recent list updated. Unknown provider/model still switches
 // ids (labels fall back to the ids) so a just-synced provider
 // whose catalog entry has not landed yet is usable.
-pub fn switch_model(state: State, provider: String, model: String) -> State {
-    let mut entry = list_find_opt((|e: crate::tui_dialog::ModelEntry| ((e.provider_id == provider) && (e.model_id == model))), state.models);
-    let mut variants = model_variants_of(state, provider, model);
-    let mut current = tui(state);
-    let mut variant = if ((current.provider == provider) && (current.model == model)) {
-        match crate::model_preference::normalize_variant(state.variant_current) {
-            Some(v) if list_mem(v, variants) => Some(v),
+
+pub fn switch_model(mut state: State, provider: String, model: String) -> State {
+    let entry = list_find_opt(|e: crate::tui_dialog::ModelEntry| e.provider_id == provider && e.model_id == model, state.models.clone());
+    let variants = model_variants_of(state.clone(), provider.clone(), model.clone());
+    let current = tui(state.clone());
+    let variant = if current.provider == provider && current.model == model {
+        match crate::model_preference::normalize_variant(state.variant_current.clone()) {
+            Some(v) if list_mem(v.clone(), variants.clone()) => Some(v),
             _ => None,
         }
     } else {
-        preferred_variant(state, provider, model, variants)
+        preferred_variant(state.clone(), provider.clone(), model.clone(), variants.clone())
     };
-    let mut app = state.live.app;
-    let mut tui = {
-        let mut __r = app.tui;
-        __r.provider = provider;
-        __r.model = model;
-        __r.variant = variant;
-        __r.model_label = (match entry {
-            Some(e) => e.name,
-            None => model,
-        });
-        __r.provider_label = (match entry {
-            Some(e) => e.provider_name,
-            None => provider,
-        });
-        __r
+    state.live.app.tui.provider = provider.clone();
+    state.live.app.tui.model = model.clone();
+    state.live.app.tui.variant = variant.clone();
+    state.live.app.tui.model_label = match entry.clone() {
+        Some(e) => e.name,
+        None => model.clone(),
     };
-    with_recent_model_identity({
-        let mut __r = state;
-        __r.variants = variants;
-        __r.variant_current = variant;
-        __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r };
-        __r
-    }, (provider, model))
+    state.live.app.tui.provider_label = match entry {
+        Some(e) => e.provider_name,
+        None => provider.clone(),
+    };
+    state.variants = variants;
+    state.variant_current = variant;
+    with_recent_model_identity(state, (provider, model))
 }
 
-// dialog-model.tsx ctrl+f under new designs: the favorite marker
-// and footer title update in place; favoriting does not reorder
-// the list (sections/search priority are the favorites-at-open
-// snapshot) until the dialog is reopened.
-pub fn model_favorite_toggled_identity<T1>(state: State, __arg1: T1, enabled: bool) -> State {
+
+pub fn model_favorite_toggled_identity(mut state: State, __arg1: (String, String), enabled: bool) -> State {
     let (provider_id, model_id) = __arg1;
-    let key_twin = |provider, model| {
-        ((enabled && (format!("{}{}", format!("{}{}", provider, "/".to_string()), model) == format!("{}{}", format!("{}{}", provider_id, "/".to_string()), model_id))) && (((provider != provider_id) || (model != model_id))))
+    let key_twin = |provider: &str, model: &str| {
+        enabled
+            && format!("{}/{}", provider, model) == format!("{}/{}", provider_id, model_id)
+            && (provider != provider_id || model != model_id)
     };
- // favoriteModels removes by joined key: enabling a model
- // unfavorites its key twin ("a/b"+"c" vs "a"+"b/c"), whose
- // marker and rank go with it
-    let mut models = list_map({ |model: crate::tui_dialog::ModelEntry| {
-        if ((model.provider_id == provider_id) && (model.model_id == model_id)) {
-            {
-                let mut __r = model;
-                __r.favorite = enabled;
-                __r.favorite_rank = (if enabled { Some(0) } else { None });
-                __r
-            }
-        } else {
-            if key_twin(model.provider_id, model.model_id) {
-                {
-                    let mut __r = model;
-                    __r.favorite = false;
-                    __r.favorite_rank = None;
-                    __r
-                }
-            } else {
-                if enabled {
-                    { let mut __r = model; __r.favorite_rank = (model.favorite_rank).map((|rank| (rank + 1))); __r }
-                } else {
-                    model
-                }
-            }
+    let models = list_map(|mut model: crate::tui_dialog::ModelEntry| {
+        if model.provider_id == provider_id && model.model_id == model_id {
+            model.favorite = enabled;
+            model.favorite_rank = if enabled { Some(0) } else { None };
+        } else if key_twin(&model.provider_id.clone(), &model.model_id.clone()) {
+            model.favorite = false;
+            model.favorite_rank = None;
+        } else if enabled {
+            model.favorite_rank = model.favorite_rank.map(|rank| rank + 1);
         }
-    } }, state.models);
- // favoriteModels: newly favorited goes first
- // favoriteModels on the decoded list: removal by joined key
- // (duplicates of the toggled model go too), newly favorited
- // first
-    let mut model_pref_lists = (state.model_pref_lists).map({ |__arg0| {
-        let (favorites, recents) = __arg0;;
-        let mut favorites = list_filter({ |__arg0| {
-            let (provider, model) = __arg0;;
-            (format!("{}{}", format!("{}{}", provider, "/".to_string()), model) != format!("{}{}", format!("{}{}", provider_id, "/".to_string()), model_id))
-        } }, favorites);
-        let mut favorites = if enabled { list_cons((provider_id, model_id), favorites) } else { favorites };
+        model
+    }, state.models.clone());
+    let model_pref_lists = state.model_pref_lists.clone().map(|pair| {
+        let (favorites, recents) = pair;
+        let favorites = list_filter(|pair: (String, String)| {
+            format!("{}/{}", pair.0, pair.1) != format!("{}/{}", provider_id, model_id)
+        }, favorites);
+        let favorites = if enabled {
+            list_cons((provider_id.clone(), model_id.clone()), favorites)
+        } else {
+            favorites
+        };
         (favorites, recents)
-    } });
-    let mut state = {
-        let mut __r = state;
-        __r.models = models;
-        __r.model_pref_lists = model_pref_lists;
-        __r
-    };
-    match state.dialog {
-        Some((DialogKind::Models, dialog)) => {
-            let mut options = list_map({ |item: crate::tui_dialog::Item| {
-                let mut twin = match item.model_identity {
-                    Some((provider, model)) => key_twin(provider, model),
-                    None => false,
-                };
-                if ((item.model_identity == Some((provider_id, model_id))) || twin) {
-                    let mut shown = (enabled && !(twin));
-                    {
-                        let mut __r = item;
-                        __r.footer = (if shown { Some("*".to_string()) } else { None });
-                        __r.footer_fg = (if shown { Some(dialog.theme.text_formfield.selected) } else { None });
-                        __r.search_footer = (match item.search_footer {
-       // a Favorites/Recent copy keeps no search
-       // footer (dialogs/model.rs section)
-                            None => None,
-                            Some(_) => Some((if shown { "*".to_string() } else { "".to_string() })),
-                        });
-                        __r
-                    }
-                } else {
-                    item
-                }
-            } }, dialog.options);
-   // the footer action title reads the focused row's favorite
-   // state live: it flips with the marker, not on next move
-            let mut title = match crate::tui_dialog::selected_option({ let mut __r = dialog; __r.options = options; __r }) {
-                Some(item) if (item.footer == Some("*".to_string())) => "unfavorite".to_string(),
-                _ => "favorite".to_string(),
+    });
+    state.models = models;
+    state.model_pref_lists = model_pref_lists;
+    if let Some((DialogKind::Models, mut dialog)) = state.dialog.clone() {
+        let options = list_map(|mut item: crate::tui_dialog::Item| {
+            let twin = match item.model_identity.clone() {
+                Some((provider, model)) => key_twin(&provider, &model),
+                None => false,
             };
-            let mut footer_actions = list_map({ |__arg0| {
-                let (name, key) = __arg0;;
-                if ((name == "favorite".to_string()) || (name == "unfavorite".to_string())) { (title, key) } else { (name, key) }
-            } }, dialog.footer_actions);
-            { let mut __r = state; __r.dialog = Some((DialogKind::Models, {
-                    let mut __r = dialog;
-                    __r.options = options;
-                    __r.footer_actions = footer_actions;
-                    __r
-                })); __r }
-        },
-        _ => state,
+            if item.model_identity == Some((provider_id.clone(), model_id.clone())) || twin {
+                let shown = enabled && !twin;
+                item.footer = if shown { Some("*".to_string()) } else { None };
+                item.footer_fg = if shown { Some(dialog.theme.text_formfield.selected.clone()) } else { None };
+                item.search_footer = match item.search_footer.clone() {
+                    None => None,
+                    Some(_) => Some(if shown { "*".to_string() } else { "".to_string() }),
+                };
+            }
+            item
+        }, dialog.options.clone());
+        let mut probe = dialog.clone();
+        probe.options = options.clone();
+        let title = match crate::tui_dialog::selected_option(probe) {
+            Some(item) if item.footer == Some("*".to_string()) => "unfavorite".to_string(),
+            _ => "favorite".to_string(),
+        };
+        dialog.footer_actions = list_map(|pair: (String, String)| {
+            if pair.0 == "favorite".to_string() || pair.0 == "unfavorite".to_string() {
+                (title.clone(), pair.1)
+            } else {
+                pair
+            }
+        }, dialog.footer_actions.clone());
+        dialog.options = options;
+        state.dialog = Some((DialogKind::Models, dialog));
     }
+    state
 }
 
 pub fn model_favorite_toggled(state: State, value: String, enabled: bool) -> State {
@@ -455,12 +396,12 @@ pub fn model_favorite_toggled(state: State, value: String, enabled: bool) -> Sta
 // the joined "provider/model" spelling cannot tell "a/b"+"c"
 // from "a"+"b/c" (dialogs/model.rs toggle_favorite reads the
 // row's Model). The legacy joined spelling still parses.
-pub fn model_favorite_command<T1>(__arg0: T1) -> String {
+pub fn model_favorite_command(__arg0: (String, String)) -> String {
     let (provider_id, model_id) = __arg0;
     format!("model.favorite:{}:{}{}", ((provider_id).len() as i64), provider_id, model_id)
 }
 
-pub fn parse_model_favorite_command<R>(command: String) -> R {
+pub fn parse_model_favorite_command(command: String) -> Option<(String, String)> {
     let mut prefix = "model.favorite:".to_string();
     if (((command).len() as i64 <= (prefix).len() as i64) || (str_sub(&command, 0, ((prefix).len() as i64)) != prefix)) {
         None
@@ -469,7 +410,7 @@ pub fn parse_model_favorite_command<R>(command: String) -> R {
         match str_index_opt(&arg, b':') {
             Some(colon) => {
                 { let mut digits = str_sub(&arg, 0, colon);
-                match int_of_string_opt(digits) {
+                match int_of_string_opt(digits.clone()) {
                     Some(length) if (((digits != "".to_string()) && str_for_all((|c| ((c >= b'0') && (c <= b'9'))), &digits)) && (((colon + 1) + length) <= (arg).len() as i64)) => Some((str_sub(&arg, ((colon + 1)), length), str_sub(&arg, (((colon + 1) + length)), (((((arg).len() as i64 - colon) - 1) - length))))),
                     _ => Some((split_model_value(arg))),
                 } }
@@ -482,186 +423,168 @@ pub fn parse_model_favorite_command<R>(command: String) -> R {
 // dialog-mcp.tsx toggle action label: shortcuts.all of
 // dialog.mcp.toggle (config/keybind.ts, default space);
 // unbound hides the action (dialog-select visibleActions)
-pub fn mcp_toggle_key(state: State) -> String {
-    crate::tui_dialog::shortcut_labels_all(state.screens.keybinds, "dialog.mcp.toggle".to_string())
+
+pub fn mcp_toggle_key(state: State) -> Option<String> {
+    crate::tui_dialog::shortcut_labels_all(state.screens.keybinds.clone(), "dialog.mcp.toggle".to_string())
 }
 
-// dialog-mcp.tsx servers memo is reactive (mcp.status.changed):
-// an open list rebuilds in place, preserveSelection by value
-pub fn set_mcp_servers<T1>(state: State, mcp_servers: T1) -> State {
-    let mut state = { let mut __r = state; __r.mcp_servers = mcp_servers; __r };
- // dialog-status.tsx reads the live MCP list: an open Status
- // panel re-renders as servers connect/fail, not a snapshot
-    let mut state = match state.panel {
-        Some((PanelKind::Status, panel)) => {
-            let mut tui = tui(state);
-            { let mut __r = state; __r.panel = Some((PanelKind::Status, crate::tui_dialogs::status_panel(tui.theme, tui.color_enabled, panel.new_designs, mcp_servers))); __r }
-        },
-        _ => state,
-    };
-    match state.dialog {
-        Some((DialogKind::Mcps, dialog)) if (state.panel == None) => {
-            let mut selected = ((crate::tui_dialog::selected_option(dialog))).map((|item: crate::tui_dialog::Item| item.value));
-            let mut tui = tui(state);
-            let mut fresh = crate::tui_dialogs::mcp_dialog(tui.theme, tui.color_enabled, selected, state.mcp_loading, (new_designs(state)), (mcp_toggle_key(state)), mcp_servers);
-            let mut fresh = { let mut __r = fresh; __r.filter = dialog.filter; __r };
-            let mut options = crate::tui_dialog::visible_options(fresh);
-            fn find<T1, R>(index: i64, __arg: T1) -> R {
-                match __arg {
-                [] => fresh.selected,
-                [item, rest @ ..] => if (Some(item.value) == selected) { index } else { find(((index + 1)), rest) },
-            }
-            }
-            { let mut __r = state; __r.dialog = Some((DialogKind::Mcps, {
-                    let mut __r = fresh;
-                    __r.selected = find(0, options);
-                    __r.navigated = dialog.navigated;
-                    __r.scroll_offset = dialog.scroll_offset;
-                    __r.scroll_reveal = dialog.scroll_reveal;
-                    __r.scroll_center = dialog.scroll_center;
-                    __r.footer_actions = crate::tui_dialogs::mcp_footer_actions((mcp_toggle_key(state)), mcp_servers, selected);
-                    __r
-                })); __r }
-        },
-        _ => state,
+
+pub fn set_mcp_servers(mut state: State, mcp_servers: Vec<crate::tui_dialogs::McpServer>) -> State {
+    state.mcp_servers = mcp_servers.clone();
+    if let Some((PanelKind::Status, panel)) = state.panel.clone() {
+        let tui = tui(state.clone());
+        state.panel = Some((PanelKind::Status,
+            crate::tui_dialogs::status_panel(Some(tui.theme), Some(tui.color_enabled), panel.new_designs, &mcp_servers)));
     }
-}
-
-pub fn set_plugin_failed(state: State, plugin_failed: bool) -> State {
-    { let mut __r = state; __r.plugin_failed = plugin_failed; __r }
-}
-
-pub fn set_skills<T1>(state: State, skills: T1) -> State {
-    { let mut __r = state; __r.skills = skills; __r }
-}
-
-pub fn set_settings_stored<T1>(state: State, settings_stored: T1) -> State {
-    let mut state = {
-        let mut __r = state;
-        __r.settings_stored = settings_stored;
-        __r.input = { let mut __r = state.input; __r.paste_full = paste_full_stored(settings_stored); __r };
-        __r
-    };
-    apply_animations(state, (((animations_stored(settings_stored))).unwrap_or(true)))
-}
-
-pub fn set_form_prompt(state: State, form_prompt: String) -> State {
-    {
-        let mut __r = state;
-        __r.form_prompt = form_prompt;
-        __r.form_owner = (match form_prompt {
-            Some(_) => {
-                (match state.form_owner {
-                    Some(owner) => Some(owner),
-                    None => Some((crate::session::id((tui(state)).session))),
-                })
-            },
-            None => None,
-        });
-        __r
+    if state.panel.is_none() {
+        if let Some((DialogKind::Mcps, dialog)) = state.dialog.clone() {
+            let selected = crate::tui_dialog::selected_option(dialog.clone())
+                .map(|item: crate::tui_dialog::Item| item.value);
+            let tui = tui(state.clone());
+            let toggle = mcp_toggle_key(state.clone());
+            let mut fresh = crate::tui_dialogs::mcp_dialog(
+                Some(tui.theme), Some(tui.color_enabled), selected.as_deref(),
+                &state.mcp_loading.clone(), new_designs(state.clone()), toggle.as_deref(), &mcp_servers);
+            fresh.filter = dialog.filter.clone();
+            let options = crate::tui_dialog::visible_options(fresh.clone());
+            let mut selected_index = fresh.selected;
+            for (index, item) in options.iter().enumerate() {
+                if Some(item.value.clone()) == selected {
+                    selected_index = index as i64;
+                    break;
+                }
+            }
+            fresh.selected = selected_index;
+            fresh.navigated = dialog.navigated;
+            fresh.scroll_offset = dialog.scroll_offset;
+            fresh.scroll_reveal = dialog.scroll_reveal;
+            fresh.scroll_center = dialog.scroll_center;
+            fresh.footer_actions = crate::tui_dialogs::mcp_footer_actions(toggle.as_deref(), &mcp_servers, selected.as_deref());
+            state.dialog = Some((DialogKind::Mcps, fresh));
+        }
     }
+    state
 }
 
-pub fn form_prompt_of<R>(state: State) -> R {
+pub fn set_plugin_failed(mut state: State, plugin_failed: i64) -> State {
+    { state.plugin_failed = plugin_failed; state }
+}
+
+pub fn set_skills(mut state: State, skills: crate::tui_dialogs::SkillLoad) -> State {
+    { state.skills = skills; state }
+}
+
+
+pub fn set_settings_stored(mut state: State, settings_stored: SettingsStored) -> State {
+    state.settings_stored = settings_stored.clone();
+    state.input.paste_full = paste_full_stored(settings_stored.clone());
+    apply_animations(state, animations_stored(settings_stored).unwrap_or(true))
+}
+
+
+pub fn set_form_prompt(mut state: State, form_prompt: Option<crate::form_present::View>) -> State {
+    state.form_owner = match form_prompt.clone() {
+        Some(_) => match state.form_owner.clone() {
+            Some(owner) => Some(owner),
+            None => Some(crate::session::id(&(tui(state.clone())).session)),
+        },
+        None => None,
+    };
+    state.form_prompt = form_prompt;
+    state
+}
+
+
+pub fn form_prompt_of(state: State) -> Option<crate::form_present::View> {
     state.form_prompt
 }
 
-pub fn form_owner_of<R>(state: State) -> R {
+
+pub fn form_owner_of(state: State) -> Option<String> {
     state.form_owner
 }
 
-pub fn set_form_owner(state: State, form_owner: String) -> State {
-    { let mut __r = state; __r.form_owner = form_owner; __r }
+pub fn set_form_owner(mut state: State, form_owner: Option<String>) -> State {
+    { state.form_owner = form_owner; state }
 }
 
-pub fn session_entry_of<R>(state: State, id: String) -> R {
-    list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == id)), state.sessions)
+
+pub fn session_entry_of(state: State, id: String) -> Option<crate::tui_dialog::SessionEntry> {
+    list_find_opt(|entry: crate::tui_dialog::SessionEntry| entry.id == id, state.sessions.clone())
 }
 
-// session-link.ts labelOf: the current session and archived
-// sessions stay plain IDs; a session the local list (or a
-// finished sync) knows paints @displayLabel; an unknown id
-// queues one deduped sync (data.session.sync: in-flight and
-// finished loads, missing included, never re-queue) and stays
-// plain until it lands.
+
 pub fn session_link_label_of(state: State) -> crate::tui_message::SessionLabel {
-    let mut current = crate::session::id((tui(state)).session);
-    |id| {
-        if (id == current) {
+    let current = crate::session::id(&(tui(state.clone())).session);
+    Box::new(move |id: String| {
+        if id == current {
             None
         } else {
-            let mut entry = match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == id)), state.sessions) {
+            let entry = match list_find_opt(|entry: crate::tui_dialog::SessionEntry| entry.id == id, state.sessions.clone()) {
                 found @ Some(_) => found,
-                None => {
-                    { match list_assoc_opt(id, state.session_link_known) {
-                        Some(entry) => entry,
-                        None => {
-                            if ((!((list_mem(id, state.session_link_inflight)))) && !((list_mem(id, *((state.session_link_queue)))))) { state.session_link_queue = list_cons(id, *((state.session_link_queue))) };
-                            None
-                        },
-                    } }
+                None => match list_assoc_opt(id.clone(), state.session_link_known.clone()) {
+                    Some(entry) => entry,
+                    None => {
+                        let mut queue = state.session_link_queue.lock();
+                        if !list_mem(id.clone(), state.session_link_inflight.clone())
+                            && !list_mem(id.clone(), queue.clone()) {
+                            *queue = list_cons(id.clone(), queue.clone());
+                        }
+                        drop(queue);
+                        None
+                    },
                 },
             };
             match entry {
-                Some(entry) if !(entry.archived) => {
-                    Some((crate::session_mention::display_label((if (entry.title == "".to_string()) { None } else { Some(entry.title) }), (match entry.parent_id {
-                        Some(parent) => (parent != "".to_string()),
-                        None => false,
-                    }))))
+                Some(entry) if !entry.archived => {
+                    Some(crate::session_mention::display_label(
+                        if entry.title == "".to_string() { None } else { Some(entry.title.clone()) },
+                        match entry.parent_id.clone() {
+                            Some(parent) => parent != "".to_string(),
+                            None => false,
+                        }))
                 },
                 _ => None,
             }
         }
-    }
+    })
 }
 
-// A session-link sync landed: record hit/missing (a miss stays
-// plain and never re-syncs), clear the in-flight mark. The
-// label fingerprint in the render caches re-renders exactly
-// the chunks mentioning the id.
-pub fn apply_session_link_sync<T1>(state: State, results: T1) -> State {
-    let mut known = list_fold_left({ |acc, __arg1| {
-        let (id, entry) = __arg1;;
-        list_cons((id, match entry {
-            Some(entry) if (entry.id == id) => Some(entry),
+
+pub fn apply_session_link_sync(mut state: State, results: Vec<(String, Option<crate::tui_dialog::SessionEntry>)>) -> State {
+    let known = list_fold_left(|acc: Vec<(String, Option<crate::tui_dialog::SessionEntry>)>, pair: (String, Option<crate::tui_dialog::SessionEntry>)| {
+        let (id, entry) = pair;
+        list_cons((id.clone(), match entry {
+            Some(entry) if entry.id == id => Some(entry),
             _ => None,
         }), list_remove_assoc(id, acc))
-    } }, state.session_link_known, results);
-    let mut inflight = list_filter((|id| !((list_mem_assoc(id, results)))), state.session_link_inflight);
-    {
-        let mut __r = state;
-        __r.session_link_known = known;
-        __r.session_link_inflight = inflight;
-        __r
-    }
+    }, state.session_link_known.clone(), results.clone());
+    let inflight = list_filter(|id: String| !list_mem_assoc(id, results.clone()), state.session_link_inflight.clone());
+    state.session_link_known = known;
+    state.session_link_inflight = inflight;
+    state
 }
 
-// session-link.ts onMouseUp decision: a plain click on a link
-// target clears any dialog stack, then navigates. [dialog_open]
-// covers the dialog/panel stack the original's dialog.clear()
-// empties; the transcript itself is only clickable with none
-// open, the btw panel is the reachable dialog case.
-pub fn session_link_click<T1>(plain_click: T1, dialog_open: bool, target: String) -> Option<String> {
+
+pub fn session_link_click(plain_click: bool, dialog_open: bool, target: Option<String>) -> Option<(bool, String)> {
     match (plain_click, target) {
         (true, Some(session_id)) => Some((dialog_open, session_id)),
         _ => None,
     }
 }
 
-// Is [id] the viewed session or below it (subagents::subtree:
-// the viewed session and everything under it, any depth)?
-pub fn in_viewed_subtree<R>(state: State, id: String) -> R {
-    let mut current = crate::session::id((tui(state)).session);
-    fn go<T1, R>(seen: T1, id: String) -> R {
-        ((id == current) || ((!((list_mem(id, seen))) && match session_entry_of(state, id) {
-            Some(entry) => {
-                (match entry.parent_id {
-                    Some(parent) if (parent != "".to_string()) => go((list_cons(id, seen)), parent),
-                    _ => false,
-                })
+
+pub fn in_viewed_subtree(state: State, id: String) -> bool {
+    let current = crate::session::id(&(tui(state.clone())).session);
+    fn go(state: &State, current: &str, seen: Vec<String>, id: String) -> bool {
+        id == current || (!list_mem(id.clone(), seen.clone()) && match session_entry_of(state.clone(), id.clone()) {
+            Some(entry) => match entry.parent_id {
+                Some(parent) if parent != "".to_string() => go(state, current, list_cons(id, seen), parent),
+                _ => false,
             },
             None => false,
-        })))
+        })
     }
-    go(Vec::new(), id)
+    go(&state, &current, Vec::new(), id)
 }
+

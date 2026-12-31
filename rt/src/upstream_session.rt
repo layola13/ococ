@@ -38,7 +38,7 @@ pub fn with_lock<T, F: FnOnce(&mut HashMap<String, String>) -> T>(
     t: &UpstreamSession,
     run: F,
 ) -> T {
-    let mut overrides = t.overrides.lock().unwrap();
+    let mut overrides = t.overrides.lock();
     run(&mut overrides)
 }
 

@@ -11,7 +11,7 @@ pub const RETRY_AFTER_MS: i64 = 30_000;
 // asset.ts Follow: per-session pending queue + draining flag;
 // events are handled in order by one worker per session, so a
 // slow check holds up only its own session.
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct FollowEvent {
     pub ev_type: String,
     pub ev_data: crate::json::Json,
@@ -51,7 +51,7 @@ pub fn make_follow() -> Follow {
 // Enqueue; returns true when the caller must start the drain
 // worker (original: push, fork drain unless already draining).
 pub fn follow_enqueue(follow: &Follow, event: FollowEvent) -> bool {
-    let mut inner = follow.inner.lock().unwrap();
+    let mut inner = follow.inner.lock();
     inner.pending.push_back(event);
     let start = !inner.draining;
     if start {
@@ -62,7 +62,7 @@ pub fn follow_enqueue(follow: &Follow, event: FollowEvent) -> bool {
 
 // Worker step: next event, or None with draining cleared.
 pub fn follow_dequeue(follow: &Follow) -> Option<FollowEvent> {
-    let mut inner = follow.inner.lock().unwrap();
+    let mut inner = follow.inner.lock();
     if inner.pending.is_empty() {
         inner.draining = false;
         follow.queue_cond.notify_all();
@@ -73,12 +73,12 @@ pub fn follow_dequeue(follow: &Follow) -> Option<FollowEvent> {
 }
 
 pub fn follow_pending_length(follow: &Follow) -> i64 {
-    let inner = follow.inner.lock().unwrap();
+    let inner = follow.inner.lock();
     inner.pending.len() as i64
 }
 
 pub fn follow_peek(follow: &Follow) -> Option<FollowEvent> {
-    let inner = follow.inner.lock().unwrap();
+    let inner = follow.inner.lock();
     inner.pending.front().cloned()
 }
 
@@ -87,7 +87,7 @@ pub fn follow_peek(follow: &Follow) -> Option<FollowEvent> {
 // event arrives by value/reference here, so identity is
 // approximated by (ev_seq, ev_type) equality of the head.
 pub fn follow_drop_head(follow: &Follow, event: &FollowEvent) {
-    let mut inner = follow.inner.lock().unwrap();
+    let mut inner = follow.inner.lock();
     if let Some(head) = inner.pending.front() {
         if head.ev_seq == event.ev_seq && head.ev_type == event.ev_type {
             inner.pending.pop_front();
@@ -97,16 +97,16 @@ pub fn follow_drop_head(follow: &Follow, event: &FollowEvent) {
 }
 
 pub fn follow_clear(follow: &Follow) {
-    let mut inner = follow.inner.lock().unwrap();
+    let mut inner = follow.inner.lock();
     inner.pending.clear();
     follow.queue_cond.notify_all();
 }
 
 // Wait until the queue is empty and no worker is draining.
 pub fn follow_wait_idle(follow: &Follow) {
-    let mut inner = follow.inner.lock().unwrap();
+    let mut inner = follow.inner.lock();
     while inner.draining || !inner.pending.is_empty() {
-        inner = follow.queue_cond.wait(inner).unwrap();
+        inner = follow.queue_cond.wait(inner);
     }
 }
 
@@ -119,12 +119,12 @@ pub fn back_off(
     now_ms: i64,
 ) {
     if environment_ready && unchecked_count > 0 {
-        follow.inner.lock().unwrap().retry_at = now_ms + RETRY_AFTER_MS;
+        follow.inner.lock().retry_at = now_ms + RETRY_AFTER_MS;
     }
 }
 
 pub fn retry_due(follow: &Follow, now_ms: i64) -> bool {
-    let inner = follow.inner.lock().unwrap();
+    let inner = follow.inner.lock();
     !inner.unchecked.is_empty() && now_ms >= inner.retry_at
 }
 
@@ -133,7 +133,7 @@ pub fn reindex_result(
     message_ids: &[String],
     unchecked: &[String],
 ) {
-    let mut inner = follow.inner.lock().unwrap();
+    let mut inner = follow.inner.lock();
     for id in message_ids {
         if unchecked.contains(id) {
             if !inner.unchecked.contains(id) {
@@ -147,7 +147,7 @@ pub fn reindex_result(
 
 // catchUp current check
 pub fn catch_up_needed(follow: &Follow, latest: i64) -> bool {
-    let inner = follow.inner.lock().unwrap();
+    let inner = follow.inner.lock();
     match inner.seq {
         Some(seq) if seq >= latest => !inner.unchecked.is_empty(),
         _ => true,
@@ -155,15 +155,15 @@ pub fn catch_up_needed(follow: &Follow, latest: i64) -> bool {
 }
 
 pub fn follow_seq(follow: &Follow) -> Option<i64> {
-    follow.inner.lock().unwrap().seq
+    follow.inner.lock().seq
 }
 
 pub fn set_follow_seq(follow: &Follow, seq: i64) {
-    follow.inner.lock().unwrap().seq = Some(seq);
+    follow.inner.lock().seq = Some(seq);
 }
 
 pub fn unchecked_ids(follow: &Follow) -> Vec<String> {
-    follow.inner.lock().unwrap().unchecked.clone()
+    follow.inner.lock().unchecked.clone()
 }
 
 // automation race: demote during in-flight run must not start
@@ -189,7 +189,7 @@ pub fn demote(g: &mut RaceGuard) {
 }
 
 pub fn may_run(g: &RaceGuard, gen_: i64) -> bool {
-    g.leading && gen == g.generation
+    g.leading && gen_ == g.generation
 }
 
 pub fn guard_generation(g: &RaceGuard) -> i64 {
@@ -206,8 +206,8 @@ pub fn guard_leading(g: &RaceGuard) -> bool {
 pub fn stats_main_sql(from_ms: i64, to_ms: i64) -> String {
     format!(
         "SELECT COUNT(DISTINCT s.id), \
-         SUM(CASE WHEN m.type=RtAny' THEN 1 ELSE 0 END), \
-         SUM(CASE WHEN m.type=RtAny' THEN 1 ELSE 0 END) \
+         SUM(CASE WHEN m.type='user' THEN 1 ELSE 0 END), \
+         SUM(CASE WHEN m.type='assistant' THEN 1 ELSE 0 END) \
          FROM session_v2 s LEFT JOIN message_v2 m ON m.session_id=s.id \
          WHERE s.time_created >= {} AND s.time_created < {}",
         from_ms, to_ms
@@ -240,13 +240,13 @@ pub fn is_split_chunk_wasm(key: &str) -> bool {
     let bytes = key.as_bytes();
     let n = bytes.len() as i64;
     let is_name_char = |c: u8| {
-        (bRtAny' <= c && c <= bRtAny')
+        (b'a' <= c && c <= b'z')
             || (b'0' <= c && c <= b'9')
-            || c == bRtAny'
+            || c == b'_'
             || c == b'-'
     };
     let is_hex = |c: u8| {
-        (b'0' <= c && c <= b'9') || (bRtAny' <= c && c <= bRtAny')
+        (b'0' <= c && c <= b'9') || (b'a' <= c && c <= b'f')
     };
     // <hash12>.wasm suffix: dot + 12 hex + ".wasm" = 18 chars.
     if !(n > 18
@@ -267,7 +267,7 @@ pub fn is_split_chunk_wasm(key: &str) -> bool {
     let valid_segment = |segment: &str| {
         let sb = segment.as_bytes();
         !sb.is_empty()
-            && ((bRtAny' <= sb[0] && sb[0] <= bRtAny')
+            && ((b'a' <= sb[0] && sb[0] <= b'z')
                 || (b'0' <= sb[0] && sb[0] <= b'9'))
             && sb[1..].iter().all(|&c| is_name_char(c))
     };
@@ -374,13 +374,13 @@ pub fn asset_content_type(path: &str) -> &'static str {
 // oc-theme-preload-script inline script, when present.
 // OCaml ?(hash = "") optional argument.
 pub fn web_csp(hash: &str) -> String {
-    "default-src RtAny'; script-src RtAny' RtAny-unsafe-eval'".to_string()
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'".to_string()
         + &(if hash.is_empty() {
             String::new()
         } else {
-            format!(" RtAny-{}'", hash)
+            format!(" 'sha256-{}'", hash)
         })
-        + "; style-src RtAny' RtAny-inline'; img-src RtAny' data: https: blob:; font-src RtAny' data:; media-src RtAny' data: blob:; connect-src * data: blob:; worker-src RtAny' blob:; frame-src RtAny' blob:; object-src RtAny' blob:"
+        + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src * data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:"
 }
 
 pub fn theme_preload_script(html: &str) -> Option<String> {
@@ -450,7 +450,7 @@ pub fn if_none_match_matches(header: Option<&str>, etag: &str) -> bool {
     if trimmed == "*" {
         return true;
     }
-    fn strip_weak<RtAny>(tag: &'static str) -> &'static str {
+    fn strip_weak<'a>(tag: &'a str) -> &'a str {
         if tag.len() >= 2 && &tag[..2] == "W/" {
             &tag[2..]
         } else {

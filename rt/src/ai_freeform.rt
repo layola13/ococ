@@ -1,6 +1,4 @@
 // Ported from lib/ai_freeform.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* OpenAI freeform tools (opencode packages/ai
    src/protocols/openai-freeform.ts + schema/tools.ts freeformField,
@@ -10,632 +8,787 @@ pub type RtAny = String;
    text. Other parameters ride a first line as a JSON object,
    // @options: {"timeout": 5000}, then the field's text. */
 
+use crate::json::Json;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Format {
-    Text(Option<String> /* field */),
+    Text(Option<String>), // field
     Lark { grammar: String, field: Option<String> },
     Regex { pattern: String, field: Option<String> },
 }
+pub type format = Format; // OCaml type name alias
+pub use Format::{Lark, Regex, Text};
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn format_type() -> RtAny {
-     function Text _ -> "text" | Lark _ -> "lark" | Regex _ -> "regex"
+pub fn format_type(format: &Format) -> &'static str {
+    match format {
+        Format::Text(_) => "text",
+        Format::Lark { .. } => "lark",
+        Format::Regex { .. } => "regex",
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn format_field() -> RtAny {
-     function
-      | Text field -> field
-      | Lark { field; _ } -> field
-      | Regex { field; _ } -> field
+pub fn format_field(format: &Format) -> Option<String> {
+    match format {
+        Format::Text(field) => field.clone(),
+        Format::Lark { field, .. } => field.clone(),
+        Format::Regex { field, .. } => field.clone(),
+    }
+}
+
+// Json.find from lib/json.ml, inlined because the crate::json
+// signature has no types yet.
+fn json_find<'a>(key: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(field_name, _)| field_name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
+
+fn json_string<'a>(key: &str, json: &'a Json) -> Option<&'a str> {
+    match json_find(key, json) {
+        Some(Json::String(text)) => Some(text),
+        _ => None,
+    }
 }
 
 /* Freeform declaration as written by a plugin/MCP tool
    (schema/tools.ts Freeform): {type:"text"|"lark"|"regex",
    grammar?, pattern?, field?}. Unknown shapes declare nothing. */
-// RT-TODO: compile-loop fix: function pattern match, match arms/application
-pub fn format_of_json() -> RtAny {
-     function
-      | crate::json::Object _ as json -> (
-          let field =
-            match crate::json::find "field" json with
-            | Some (crate::json::String field) -> Some field
-            | _ -> None
-          ;
-          match crate::json::find "type" json with
-          | Some (crate::json::String "text") -> Some (Text field)
-          | Some (crate::json::String "lark") -> (
-              match crate::json::find "grammar" json with
-              | Some (crate::json::String grammar) -> Some (Lark { grammar; field })
-              | _ -> None)
-          | Some (crate::json::String "regex") -> (
-              match crate::json::find "pattern" json with
-              | Some (crate::json::String pattern) -> Some (Regex { pattern; field })
-              | _ -> None)
-          | _ -> None)
-      | _ -> None
+pub fn format_of_json(json: &Json) -> Option<Format> {
+    if !matches!(json, Json::Object(_)) {
+        return None;
+    }
+    let field = json_string("field", json).map(|text| text.to_string());
+    match json_string("type", json) {
+        Some("text") => Some(Format::Text(field)),
+        Some("lark") => json_string("grammar", json).map(|grammar| Format::Lark {
+            grammar: grammar.to_string(),
+            field,
+        }),
+        Some("regex") => json_string("pattern", json).map(|pattern| Format::Regex {
+            pattern: pattern.to_string(),
+            field,
+        }),
+        _ => None,
+    }
 }
 
+#[derive(Clone, Drop)]
 pub struct Tool {
     pub name: String,
     pub description: String,
     pub input_schema: Json,
-    pub freeform: Option<format>,
+    pub freeform: Option<Format>,
     pub native: bool,
 }
+pub type tool = Tool; // OCaml type name alias
 
+#[derive(Clone, Drop)]
 pub struct OptionField {
     pub name: String,
     pub schema: Json,
     pub required: bool,
 }
+pub type option_field = OptionField; // OCaml type name alias
 
+#[derive(Clone, Drop)]
 pub struct Options {
-    pub fields: Vec<option_field>,
+    pub fields: Vec<OptionField>,
     pub description: String,
     pub grammar: Option<String>,
 }
+pub type options = Options; // OCaml type name alias
 
+#[derive(Clone, Drop)]
 pub struct Custom {
     pub field: String,
-    pub format: format,
-    pub options: Option<options>,
+    pub format: Format,
+    pub options: Option<Options>,
+}
+pub type custom = Custom; // OCaml type name alias
+
+pub const prefix: &str = "// @options:";
+
+pub fn encode(json: &Json) -> String {
+    crate::json::to_string(json.clone())
 }
 
-pub fn prefix() -> RtAny {
-     "// @options:"
+pub fn properties(schema: &Json) -> Vec<(String, Json)> {
+    match json_find("properties", schema) {
+        Some(Json::Object(fields)) => fields.clone(),
+        _ => Vec::new(),
+    }
 }
 
-pub fn encode() -> RtAny {
-     crate::json::to_string
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn properties(schema: RtAny) -> RtAny {
-      match crate::json::find "properties" schema with
-      | Some (crate::json::Object fields) -> fields
-      | _ -> []
-}
-
-// RT-TODO: compile-loop fix: function pattern match, match arms/application
-pub fn required_names(schema: RtAny) -> RtAny {
-      match crate::json::find "required" schema with
-      | Some (crate::json::Array items) ->
-          rt_list_filter_map (function crate::json::String s -> Some s | _ -> None) items
-      | _ -> []
+pub fn required_names(schema: &Json) -> Vec<String> {
+    match json_find("required", schema) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                Json::String(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /* ToolDefinition.freeformField: the parameter a freeform call
-   fills, when it is a required string: the one the formatRtAny field
-   names, otherwise the input schemaRtAny only property. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn freeform_field(schema: RtAny, freeform: RtAny) -> RtAny {
-      let props = properties schema ;
-      let named = rt_option_bind freeform format_field ;
-      if named = None && rt_list_length props != 1 then None
-      else
-        match
-          rt_list_find_opt
-            (fun (name, _) -> rt_option_value named default: name = name)
-            props
-        with
-        | Some (name, (crate::json::Object _ as property))
-          when crate::json::find "type" property = Some (crate::json::String "string")
-               && rt_list_mem name (required_names schema) ->
-            Some name
-        | _ -> None
+   fills, when it is a required string: the one the format's field
+   names, otherwise the input schema's only property. */
+pub fn freeform_field(schema: &Json, freeform: &Option<Format>) -> Option<String> {
+    let props = properties(schema);
+    let named = freeform.as_ref().and_then(format_field);
+    if named.is_none() && props.len() != 1 {
+        return None;
+    }
+    let (field_name, property) = props.iter().find(|(field_name, _)| {
+        named.as_deref().unwrap_or(field_name) == field_name
+    })?;
+    if matches!(property, Json::Object(_))
+        && json_string("type", property) == Some("string")
+        && required_names(schema).contains(field_name)
+    {
+        Some(field_name.clone())
+    } else {
+        None
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn schema_number(schema: RtAny, key: RtAny) -> RtAny {
-      match crate::json::find key schema with
-      | Some (crate::json::Number raw) -> float_of_string_opt raw
-      | _ -> None
+pub fn schema_number(schema: &Json, key: &str) -> Option<f64> {
+    match json_find(key, schema) {
+        Some(Json::Number(raw)) => raw.parse::<f64>().ok(),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn minimum(schema: RtAny) -> RtAny {
-      let plain = rt_option_value (schema_number schema "minimum") default: neg_infinity ;
-      let exclusive =
-        match schema_number schema "exclusiveMinimum" with
-        | Some value -> value + 1.
-        | None -> neg_infinity
-      ;
-      max plain exclusive
+pub fn minimum(schema: &Json) -> f64 {
+    let plain = schema_number(schema, "minimum").unwrap_or(f64::NEG_INFINITY);
+    let exclusive = match schema_number(schema, "exclusiveMinimum") {
+        Some(value) => value + 1.0,
+        None => f64::NEG_INFINITY,
+    };
+    plain.max(exclusive)
 }
 
-pub fn lark_string(text: RtAny) -> RtAny {
-     encode (crate::json::String text)
+pub fn lark_string(text: &str) -> String {
+    encode(&Json::String(text.to_string()))
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn value_rule(schema: RtAny) -> RtAny {
-      match crate::json::find "enum" schema with
-      | Some (crate::json::Array []) -> None
-      | Some (crate::json::Array items) ->
-          Some
-            ("("
-            + rt_string_concat " | " (rt_list_map (fun item -> lark_string (encode item)) items)
-            + ")")
-      | _ -> (
-          match crate::json::find "type" schema with
-          | Some (crate::json::String "boolean") -> Some "(\"true\" | \"false\")"
-          | Some (crate::json::String "number") ->
-              Some "/-?(?:0|[1-9][0-9]*/(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/"
-          | Some (crate::json::String "string") ->
-              Some "/\"(?:[^\"\\\\\\x00-\\x1f]|\\\\[\"\\\\\\/bfnrt]|\\\\u[0-9a-fA-F]{4})*\"/"
-          | Some (crate::json::String "integer") ->
-              let lowest = minimum schema ;
-              if lowest >= 1. then Some "/[1-9][0-9]*/"
-              else if lowest >= 0. then Some "/0|[1-9][0-9]*/"
-              else Some "/-?(?:0|[1-9][0-9]*//"
-          | _ -> None)
+pub fn value_rule(schema: &Json) -> Option<String> {
+    match json_find("enum", schema) {
+        Some(Json::Array(items)) if items.is_empty() => None,
+        Some(Json::Array(items)) => Some(format!(
+            "({})",
+            items
+                .iter()
+                .map(|item| lark_string(&encode(item)))
+                .collect::<Vec<String>>()
+                .join(" | ")
+        )),
+        _ => match json_string("type", schema) {
+            Some("boolean") => Some("(\"true\" | \"false\")".to_string()),
+            Some("number") => {
+                Some("/-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/".to_string())
+            }
+            Some("string") => Some(
+                "/\"(?:[^\"\\\\\\x00-\\x1f]|\\\\[\"\\\\/bfnrt]|\\\\u[0-9a-fA-F]{4})*\"/"
+                    .to_string(),
+            ),
+            Some("integer") => {
+                let lowest = minimum(schema);
+                if lowest >= 1.0 {
+                    Some("/[1-9][0-9]*/".to_string())
+                } else if lowest >= 0.0 {
+                    Some("/0|[1-9][0-9]*/".to_string())
+                } else {
+                    Some("/-?(?:0|[1-9][0-9]*)/".to_string())
+                }
+            }
+            _ => None,
+        },
+    }
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
-pub fn sample(schema: RtAny) -> RtAny {
-      match crate::json::find "enum" schema with
-      | Some (crate::json::Array (first :: _)) -> first
-      | _ -> (
-          match crate::json::find "type" schema with
-          | Some (crate::json::String "boolean") -> crate::json::Bool true
-          | Some (crate::json::String "string") -> crate::json::String "..."
-          | _ ->
-              let value = max 1. (minimum schema) ;
-              if rt_float_is_integer value then crate::json::Number (string_of_int (int_of_float value))
-              else crate::json::Number (format! "%g" value))
+pub fn sample(schema: &Json) -> Json {
+    if let Some(Json::Array(items)) = json_find("enum", schema) {
+        if let Some(first) = items.first() {
+            return first.clone();
+        }
+    }
+    match json_string("type", schema) {
+        Some("boolean") => Json::Bool(true),
+        Some("string") => Json::String("...".to_string()),
+        _ => {
+            let value = 1.0f64.max(minimum(schema));
+            if value.fract() == 0.0 {
+                Json::Number((value as i64).to_string())
+            } else {
+                Json::Number(format!("{}", value))
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, list append, match arms/application, object
-pub fn describe(field: RtAny, fields: RtAny) -> RtAny {
-      let required = rt_list_filter (fun item -> item.required) fields ;
-      let example =
-        if required != [] then required
-        else
-          [
-            (match
-               rt_list_find_opt
-                 (fun item -> crate::json::find "type" item.schema = Some (crate::json::String "boolean"))
-                 fields
-             with
-            | Some item -> item
-            | None -> rt_list_hd fields);
-          ]
-      ;
-      rt_string_concat "\n"
-        ([
-           (if required = [] then
-              format!
-                "To set the parameters below, start with a `%s` line holding a JSON object of them, then write `%s` from the next line. Leave the line out to use the defaults."
-                prefix field
-            else
-              format!
-                "Start with a `%s` line holding a JSON object of the parameters below, then write `%s` from the next line."
-                prefix field);
-         ]
-        @ rt_list_map
-            (fun item ->
-              let kind =
-                match crate::json::find "enum" item.schema with
-                | Some (crate::json::Array values) ->
-                    "one of " + rt_string_concat ", " (rt_list_map encode values)
-                | _ -> (
-                    match crate::json::find "type" item.schema with
-                    | Some (crate::json::String t) -> t
-                    | Some other -> encode other
-                    | None -> "undefined")
-              ;
-              format! "- `%s` (%s%s)%s" item.name kind
-                (if item.required then ", required" else "")
-                (match crate::json::find "description" item.schema with
-                | Some (crate::json::String text) -> ": " + text
-                | _ -> ""))
-            fields
-        @ [
-            "For example:";
-            format! "%s {%s}" prefix
-              (rt_string_concat ", "
-                 (rt_list_map
-                    (fun item ->
-                      encode (crate::json::String item.name) + ": " + encode (sample item.schema))
-                    example));
-            format! "<%s>" field;
-          ])
+pub fn describe(field: &str, fields: &[OptionField]) -> String {
+    let required: Vec<&OptionField> = fields.iter().filter(|item| item.required).collect();
+    let example: Vec<&OptionField> = if !required.is_empty() {
+        required.clone()
+    } else {
+        vec![fields
+            .iter()
+            .find(|item| json_string("type", &item.schema) == Some("boolean"))
+            .unwrap_or(&fields[0])]
+    };
+    let mut lines = vec![if required.is_empty() {
+        format!(
+            "To set the parameters below, start with a `{}` line holding a JSON object of them, then write `{}` from the next line. Leave the line out to use the defaults.",
+            prefix, field
+        )
+    } else {
+        format!(
+            "Start with a `{}` line holding a JSON object of the parameters below, then write `{}` from the next line.",
+            prefix, field
+        )
+    }];
+    for item in fields {
+        let kind = match json_find("enum", &item.schema) {
+            Some(Json::Array(values)) => format!(
+                "one of {}",
+                values
+                    .iter()
+                    .map(encode)
+                    .collect::<Vec<String>>()
+                    .join(", ")
+            ),
+            _ => match json_find("type", &item.schema) {
+                Some(Json::String(text)) => text.clone(),
+                Some(other) => encode(other),
+                None => "undefined".to_string(),
+            },
+        };
+        lines.push(format!(
+            "- `{}` ({}{}){}",
+            item.name,
+            kind,
+            if item.required { ", required" } else { "" },
+            match json_string("description", &item.schema) {
+                Some(text) => format!(": {}", text),
+                None => String::new(),
+            }
+        ));
+    }
+    lines.push("For example:".to_string());
+    lines.push(format!(
+        "{} {{{}}}",
+        prefix,
+        example
+            .iter()
+            .map(|item| format!(
+                "{}: {}",
+                encode(&Json::String(item.name.clone())),
+                encode(&sample(&item.schema))
+            ))
+            .collect::<Vec<String>>()
+            .join(", ")
+    ));
+    lines.push(format!("<{}>", field));
+    lines.join("\n")
 }
 
-pub fn escape_regex( char_: RtAny) -> RtAny {
-      if rt_string_contains "\\^$.*+?()[]{}|/" char then "\\" + rt_string_make 1 char
-      else rt_string_make 1 char
+pub fn escape_regex(char_: u8) -> String {
+    if "\\^$.*+?()[]{}|/".bytes().any(|byte| byte == char_) {
+        format!("\\{}", char_ as char)
+    } else {
+        (char_ as char).to_string()
+    }
 }
 
-pub fn escape_class( char_: RtAny) -> RtAny {
-      if rt_string_contains "\\]^-/" char then "\\" + rt_string_make 1 char
-      else rt_string_make 1 char
+pub fn escape_class(char_: u8) -> String {
+    if "\\]^-/".bytes().any(|byte| byte == char_) {
+        format!("\\{}", char_ as char)
+    } else {
+        (char_ as char).to_string()
+    }
 }
 
 /* A regex for text that does not start with [prefix]: it differs
    from the prefix at some character, or is a shorter prefix of it. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern
-pub fn not_starting_with(text: RtAny) -> RtAny {
-      let chars = rt_list_init (rt_string_length text) (rt_string_get text) ;
-      let head count =
-        rt_string_concat "" (rt_list_map escape_regex (rt_list_filteri (fun i _ -> i < count) chars))
-      ;
-      let differs =
-        rt_list_mapi (fun index char -> head index + "[^" + escape_class char + "]") chars
-      ;
-      let shorter = rt_list_mapi (fun index _ -> head (index + 1)) (rt_list_tl chars) ;
-      rt_string_concat "|" (("(?:"
-                          + rt_string_concat "|" differs
-                          + ")[\\s\\S]*")
-                         :: shorter)
+pub fn not_starting_with(text: &str) -> String {
+    let chars: Vec<u8> = text.bytes().collect();
+    let head = |count: usize| -> String {
+        chars[..count]
+            .iter()
+            .map(|char_| escape_regex(*char_))
+            .collect()
+    };
+    let differs: Vec<String> = chars
+        .iter()
+        .enumerate()
+        .map(|(index, char_)| format!("{}[^{}]", head(index), escape_class(*char_)))
+        .collect();
+    let shorter: Vec<String> = (1..chars.len()).map(|index| head(index + 1)).collect();
+    let mut parts = vec![format!("(?:{})[\\s\\S]*", differs.join("|"))];
+    parts.extend(shorter);
+    parts.join("|")
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn line_grammar(fields: RtAny, rules: RtAny, format: RtAny) -> RtAny {
-      let body = match format with Text _ -> "ff_body" | _ -> "fb_start" ;
-      let plain = match format with Text _ -> "ff_plain" | _ -> body ;
-      let any_required = rt_list_exists (fun item -> item.required) fields ;
-      rt_string_concat "\n"
-        ([
-           format! "start: ff_line %s%s" body
-             (if any_required then "" else " | " + plain);
-           format! "ff_line: %s \" \"* \"{\" \" \"* ff_pair (\" \"* \",\" \" \"* ff_pair)* \" \"* \"}\" \"\\n\""
-             (lark_string prefix);
-           "ff_pair: "
-           + rt_string_concat " | "
-               (rt_list_map2
-                  (fun item rule ->
-                    lark_string (encode (crate::json::String item.name))
-                    + " \" \"* \":\" \" \"* " + rule)
-                  fields rules);
-         ]
-        @
-        match format with
-        | Text _ ->
-            [ "ff_body: /[\\s\\S]+/"; "ff_plain: /" + not_starting_with prefix + "/" ]
-        | Regex { pattern; _ } ->
-            /* pattern.replace(/\\?\//g, "\\/") */
-            let buf = rt_buffer_create (rt_string_length pattern + 8) ;
-            let i = ref 0 ;
-            while *i < rt_string_length pattern do
-              if pattern[*i] = '\\' && *i + 1 < rt_string_length pattern && pattern[*i + 1] = '/'
-              then (
-                rt_buffer_add_string buf "\\/";
-                i = *i + 2)
-              else if pattern[*i] = '/' then (
-                rt_buffer_add_string buf "\\/";
-                incr i)
-              else (
-                rt_buffer_add_char buf pattern[*i];
-                incr i)
-            done;
-            [ "fb_start: /" + rt_buffer_contents buf + "/" ]
-        | Lark { grammar; _ } ->
-            /* rename the grammarRtAny start rule to fb_start, first match */
-            let lines = rt_string_split_on_char '\n' grammar ;
-            let renamed = ref false ;
-            let lines =
-              rt_list_map
-                (fun line ->
-                  if *renamed then line
-                  else
-                    let n = rt_string_length line ;
-                    let i = ref 0 ;
-                    while *i < n && (line[*i] = ' ' || line[*i] = '\t') do
-                      incr i
-                    done;
-                    if
-                      *i + 5 <= n
-                      && rt_string_sub line *i 5 = "start"
-                      &&
-                      let j = ref (*i + 5) ;
-                      while *j < n && (line[*j] = ' ' || line[*j] = '\t') do
-                        incr j
-                      done;
-                      *j < n && line[*j] = ':'
-                    then (
-                      renamed = true;
-                      rt_string_sub line 0 *i + "fb_start"
-                      + rt_string_sub line (*i + 5) (n - *i - 5))
-                    else line)
-                lines
-            ;
-            [ rt_string_concat "\n" lines ])
+pub fn line_grammar(fields: &[OptionField], rules: &[String], format: &Format) -> String {
+    let body = match format {
+        Format::Text(_) => "ff_body",
+        _ => "fb_start",
+    };
+    let plain = match format {
+        Format::Text(_) => "ff_plain",
+        _ => body,
+    };
+    let any_required = fields.iter().any(|item| item.required);
+    let mut lines = vec![
+        format!(
+            "start: ff_line {}{}",
+            body,
+            if any_required {
+                String::new()
+            } else {
+                format!(" | {}", plain)
+            }
+        ),
+        format!(
+            "ff_line: {} \" \"* \"{{\" \" \"* ff_pair (\" \"* \",\" \" \"* ff_pair)* \" \"* \"}}\" \"\\n\"",
+            lark_string(prefix)
+        ),
+        format!(
+            "ff_pair: {}",
+            fields
+                .iter()
+                .zip(rules.iter())
+                .map(|(item, rule)| format!(
+                    "{} \" \"* \":\" \" \"* {}",
+                    lark_string(&encode(&Json::String(item.name.clone()))),
+                    rule
+                ))
+                .collect::<Vec<String>>()
+                .join(" | ")
+        ),
+    ];
+    match format {
+        Format::Text(_) => {
+            lines.push("ff_body: /[\\s\\S]+/".to_string());
+            lines.push(format!("ff_plain: /{}/", not_starting_with(prefix)));
+        }
+        Format::Regex { pattern, .. } => {
+            // pattern.replace(/\\?\//g, "\\/")
+            let bytes = pattern.as_bytes();
+            let mut escaped = String::new();
+            let mut i = 0usize;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                    escaped.push_str("\\/");
+                    i += 2;
+                } else if bytes[i] == b'/' {
+                    escaped.push_str("\\/");
+                    i += 1;
+                } else {
+                    escaped.push(bytes[i] as char);
+                    i += 1;
+                }
+            }
+            lines.push(format!("fb_start: /{}/", escaped));
+        }
+        Format::Lark { grammar, .. } => {
+            // rename the grammar's start rule to fb_start, first match
+            let mut renamed = false;
+            let lines_renamed: Vec<String> = grammar
+                .split('\n')
+                .map(|line| {
+                    if renamed {
+                        return line.to_string();
+                    }
+                    let bytes = line.as_bytes();
+                    let mut i = 0usize;
+                    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+                        i += 1;
+                    }
+                    let is_start = i + 5 <= bytes.len()
+                        && &line[i..i + 5] == "start"
+                        && {
+                            let mut j = i + 5;
+                            while j < bytes.len()
+                                && (bytes[j] == b' ' || bytes[j] == b'\t')
+                            {
+                                j += 1;
+                            }
+                            j < bytes.len() && bytes[j] == b':'
+                        };
+                    if is_start {
+                        renamed = true;
+                        format!("{}fb_start{}", &line[..i], &line[i + 5..])
+                    } else {
+                        line.to_string()
+                    }
+                })
+                .collect();
+            lines.push(lines_renamed.join("\n"));
+        }
+    }
+    lines.join("\n")
 }
 
 /* How a tool goes out: a custom tool when it declares freeform in
    a format the model accepts (none when unset), with its required
    string parameter. Other parameters need a grammar for their
-   values, and a raw text body when the model canRtAny take Lark;
+   values, and a raw text body when the model can't take Lark;
    otherwise the tool stays a JSON tool. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn resolve(tool: tool, formats: RtAny) -> RtAny {
-      match tool.freeform with
-      | None -> None
-      | Some format ->
-          if tool.native then None
-          else
-            match freeform_field tool.input_schema tool.freeform with
-            | None -> None
-            | Some field ->
-                if not (rt_list_mem (format_type format) formats) then None
-                else
-                  let lark = rt_list_mem "lark" formats ;
-                  let required = required_names tool.input_schema ;
-                  let fields =
-                    properties tool.input_schema
-                    |> rt_list_filter (fun (name, _) -> name != field)
-                    |> rt_list_map (fun (name, schema) ->
-                           {
-                             name;
-                             schema =
-                               (match schema with crate::json::Object _ -> schema | _ -> crate::json::Object []);
-                             required = rt_list_mem name required;
-                           })
-                  ;
-                  if fields = [] then Some { field; format; options = None }
-                  else
-                    let rules = rt_list_filter_map (fun item -> value_rule item.schema) fields ;
-                    if
-                      rt_list_length rules != rt_list_length fields
-                      || ((not lark) && format_type format != "text")
-                    then None
-                    else
-                      Some
-                        {
-                          field;
-                          format;
-                          options =
-                            Some
-                              {
-                                fields;
-                                description = describe field fields;
-                                grammar =
-                                  (if lark then Some (line_grammar fields rules format)
-                                   else None);
-                              };
-                        }
+pub fn resolve(tool: &Tool, formats: &[String]) -> Option<Custom> {
+    let format = tool.freeform.clone()?;
+    if tool.native {
+        return None;
+    }
+    let field = freeform_field(&tool.input_schema, &tool.freeform)?;
+    if !formats.iter().any(|name| name == format_type(&format)) {
+        return None;
+    }
+    let lark = formats.iter().any(|name| name == "lark");
+    let required = required_names(&tool.input_schema);
+    let fields: Vec<OptionField> = properties(&tool.input_schema)
+        .into_iter()
+        .filter(|(field_name, _)| field_name != &field)
+        .map(|(field_name, schema)| OptionField {
+            required: required.contains(&field_name),
+            name: field_name,
+            schema: match schema {
+                Json::Object(_) => schema,
+                _ => Json::Object(Vec::new()),
+            },
+        })
+        .collect();
+    if fields.is_empty() {
+        return Some(Custom {
+            field,
+            format,
+            options: None,
+        });
+    }
+    let rules: Vec<String> = fields
+        .iter()
+        .filter_map(|item| value_rule(&item.schema))
+        .collect();
+    if rules.len() != fields.len() || (!lark && format_type(&format) != "text") {
+        return None;
+    }
+    Some(Custom {
+        options: Some(Options {
+            description: describe(&field, &fields),
+            grammar: if lark {
+                Some(line_grammar(&fields, &rules, &format))
+            } else {
+                None
+            },
+            fields,
+        }),
+        field,
+        format,
+    })
 }
 
-/* The grammar to send, or None for unconstrained text. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn grammar(custom: RtAny) -> RtAny {
-      match custom.options with
-      | Some options ->
-          rt_option_map (fun definition -> ("lark", definition)) options.grammar
-      | None -> (
-          match custom.format with
-          | Text _ -> None
-          | Regex { pattern; _ } -> Some ("regex", pattern)
-          | Lark { grammar; _ } -> Some ("lark", grammar))
+// The grammar to send, or None for unconstrained text.
+pub fn grammar(custom: &Custom) -> Option<(&'static str, String)> {
+    match &custom.options {
+        Some(options) => options
+            .grammar
+            .clone()
+            .map(|definition| ("lark", definition)),
+        None => match &custom.format {
+            Format::Text(_) => None,
+            Format::Regex { pattern, .. } => Some(("regex", pattern.clone())),
+            Format::Lark { grammar, .. } => Some(("lark", grammar.clone())),
+        },
+    }
 }
 
-/* The custom toolRtAny description, with how to write the line when
+/* The custom tool's description, with how to write the line when
    the tool has other parameters. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn description(tool: tool, custom: RtAny) -> RtAny {
-      match custom.options with
-      | Some options -> tool.description + "\n\n" + options.description
-      | None -> tool.description
+pub fn description(tool: &Tool, custom: &Custom) -> String {
+    match &custom.options {
+        Some(options) => format!("{}\n\n{}", tool.description, options.description),
+        None => tool.description.clone(),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn pick(fields: RtAny, input: RtAny) -> RtAny {
-      crate::json::Object
-        (rt_list_filter_map
-           (fun item ->
-             match crate::json::find item.name input with
-             | Some value -> Some (item.name, value)
-             | None -> None)
-           fields)
+pub fn pick(fields: &[OptionField], input: &Json) -> Json {
+    Json::Object(
+        fields
+            .iter()
+            .filter_map(|item| {
+                json_find(&item.name, input).map(|value| (item.name.clone(), value.clone()))
+            })
+            .collect(),
+    )
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn decode_line(header: RtAny) -> RtAny {
-      let text =
-        rt_string_sub header (rt_string_length prefix)
-          (rt_string_length header - rt_string_length prefix)
-      ;
-      match crate::json::parse text with
-      | Ok (crate::json::Object _ as value) -> Some value
-      | _ -> None
+pub fn decode_line(header: &str) -> Option<Json> {
+    let text = &header[prefix.len()..];
+    match crate::json::parse(text.to_string()) {
+        Ok(value @ Json::Object(_)) => Some(value),
+        _ => None,
+    }
 }
 
 /* Raw text replayed for a past call: its field after a line for
    the other parameters, or the whole input as JSON when the field
    is not a string. The saved header replays as is while it still
    says the same; otherwise a fresh line is written. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn to_raw(custom: RtAny, input: RtAny, header: RtAny) -> RtAny {
-      let value =
-        match input with crate::json::Object _ -> crate::json::find custom.field input | _ -> None
-      ;
-      match (value, input) with
-      | Some (crate::json::String text), crate::json::Object _ ->
-          let fields =
-            match custom.options with Some options -> options.fields | None -> []
-          ;
-          let options = encode (pick fields input) ;
-          if options = "{}" then text
-          else
-            let saved =
-              match header with
-              | Some (crate::json::String line) -> decode_line line
-              | _ -> None
-            ;
-            let same =
-              match saved with
-              | Some saved -> encode (pick fields saved) = options
-              | None -> false
-            ;
-            (match (same, header) with
-            | true, Some (crate::json::String line) -> line
-            | _ -> prefix + " " + options)
-            + "\n" + text
-      | _ -> encode (match input with crate::json::Null -> crate::json::Object [] | other -> other)
+pub fn to_raw(custom: &Custom, input: &Json, header: Option<&Json>) -> String {
+    let value = match input {
+        Json::Object(_) => json_find(&custom.field, input),
+        _ => None,
+    };
+    match (value, input) {
+        (Some(Json::String(text)), Json::Object(_)) => {
+            let fields: &[OptionField] = match &custom.options {
+                Some(options) => &options.fields,
+                None => &[],
+            };
+            let options = encode(&pick(fields, input));
+            if options == "{}" {
+                text.clone()
+            } else {
+                let saved = match header {
+                    Some(Json::String(line)) => decode_line(line),
+                    _ => None,
+                };
+                let same = match &saved {
+                    Some(saved) => encode(&pick(fields, saved)) == options,
+                    None => false,
+                };
+                let line = match (same, header) {
+                    (true, Some(Json::String(line))) => line.clone(),
+                    _ => format!("{} {}", prefix, options),
+                };
+                format!("{}\n{}", line, text)
+            }
+        }
+        _ => encode(&match input {
+            Json::Null => Json::Object(Vec::new()),
+            other => other.clone(),
+        }),
+    }
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Parsed {
     pub input: String,
     pub header: Option<String>,
 }
+pub type parsed = Parsed; // OCaml type name alias
 
 /* JSON arguments for a raw call, with its line as header. A call
-   to an undeclared custom tool fills [input]. A line that isnRtAny a
+   to an undeclared custom tool fills [input]. A line that isn't a
    JSON object stays raw text, which fails as malformed JSON. */
-// RT-TODO: compile-loop fix: closure, list append, match arms/application
-pub fn parse(custom: RtAny, raw: RtAny) -> RtAny {
-      let field = match custom with Some custom -> custom.field | None -> "input" ;
-      let has_options =
-        match custom with Some { options = Some _; _ } -> true | _ -> false
-      ;
-      let starts =
-        rt_string_length raw >= rt_string_length prefix
-        && rt_string_sub raw 0 (rt_string_length prefix) = prefix
-      ;
-      match rt_string_index_opt raw '\n' with
-      | Some stop when has_options && starts ->
-          let header = rt_string_sub raw 0 stop ;
-          (match decode_line header with
-          | None -> { input = raw; header = None }
-          | Some (crate::json::Object entries) ->
-              let body =
-                rt_string_sub raw (stop + 1) (rt_string_length raw - stop - 1)
-              ;
-              let entries =
-                rt_list_filter (fun (name, _) -> name != field) entries
-                @ [ (field, crate::json::String body) ]
-              ;
-              { input = encode (crate::json::Object entries); header = Some header }
-          | Some _ -> { input = raw; header = None })
-      | _ ->
-          { input = encode (crate::json::Object [ (field, crate::json::String raw) ]); header = None }
+pub fn parse(custom: Option<&Custom>, raw: &str) -> Parsed {
+    let field = match custom {
+        Some(custom) => custom.field.clone(),
+        None => "input".to_string(),
+    };
+    let has_options = matches!(custom, Some(Custom { options: Some(_), .. }));
+    let starts = raw.starts_with(prefix);
+    match raw.find('\n') {
+        Some(stop) if has_options && starts => {
+            let header = &raw[..stop];
+            match decode_line(header) {
+                Some(Json::Object(entries)) => {
+                    let body = &raw[stop + 1..];
+                    let mut entries: Vec<(String, Json)> = entries
+                        .into_iter()
+                        .filter(|(field_name, _)| field_name != &field)
+                        .collect();
+                    entries.push((field, Json::String(body.to_string())));
+                    Parsed {
+                        input: encode(&Json::Object(entries)),
+                        header: Some(header.to_string()),
+                    }
+                }
+                _ => Parsed {
+                    input: raw.to_string(),
+                    header: None,
+                },
+            }
+        }
+        _ => Parsed {
+            input: encode(&Json::Object(vec![(field, Json::String(raw.to_string()))])),
+            header: None,
+        },
+    }
 }
 
 /* Streamed raw text is re-encoded as JSON-argument fragments, so
-   the tool-input events match a JSON toolRtAny. */
-pub fn stream_delta(raw: RtAny) -> RtAny {
-      let encoded = encode (crate::json::String raw) ;
-      rt_string_sub encoded 1 (rt_string_length encoded - 2)
+   the tool-input events match a JSON tool's. */
+pub fn stream_delta(raw: &str) -> String {
+    let encoded = encode(&Json::String(raw.to_string()));
+    encoded[1..encoded.len() - 1].to_string()
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn stream_start(custom: RtAny, raw: RtAny) -> RtAny {
-      let field = match custom with Some custom -> custom.field | None -> "input" ;
-      "{" + encode (crate::json::String field) + ":\"" + stream_delta raw
+pub fn stream_start(custom: Option<&Custom>, raw: &str) -> String {
+    let field = match custom {
+        Some(custom) => custom.field.clone(),
+        None => "input".to_string(),
+    };
+    format!(
+        "{{{}:\"{}",
+        encode(&Json::String(field)),
+        stream_delta(raw)
+    )
 }
 
-pub fn stream_end() -> RtAny {
-     "\"}"
-}
+pub const stream_end: &str = "\"}";
 
-/* Pending custom call, mirroring crate::toolstream::PendingTool. */
+/* Pending custom call, mirroring ToolStream.PendingTool. */
+#[derive(Clone, Drop)]
 pub struct Pending {
     pub id: String,
     pub name: String,
     pub input: String,
-    pub native: Option<t>,
+    pub native: Option<Json>,
 }
+pub type pending = Pending; // OCaml type name alias
 
-// RT-TODO: compile-loop fix: closure, list append, match arms/application
-pub fn settle(pending: RtAny, custom: RtAny, metadata_key: RtAny, raw: RtAny) -> RtAny {
-      let parsed = parse custom raw ;
-      match parsed.header with
-      | None -> { pending with input = parsed.input }
-      | Some header ->
-          let native =
-            match pending.native with
-            | Some (crate::json::Object entries) -> entries
-            | _ -> []
-          ;
-          let existing =
-            match rt_list_assoc_opt metadata_key native with
-            | Some (crate::json::Object entries) -> entries
-            | _ -> []
-          ;
-          let merged =
-            rt_list_filter (fun (name, _) -> name != "header") existing
-            @ [ ("header", crate::json::String header) ]
-          ;
-          {
-            pending with
-            input = parsed.input;
-            native =
-              Some
-                (crate::json::Object
-                   (rt_list_filter (fun (name, _) -> name != metadata_key) native
-                   @ [ (metadata_key, crate::json::Object merged) ]));
-          }
+pub fn settle(
+    pending: &Pending,
+    custom: Option<&Custom>,
+    metadata_key: &str,
+    raw: &str,
+) -> Pending {
+    let parsed = parse(custom, raw);
+    match parsed.header {
+        None => {
+            let mut settled = pending.clone();
+            settled.input = parsed.input;
+            settled
+        }
+        Some(header) => {
+            let native: Vec<(String, Json)> = match &pending.native {
+                Some(Json::Object(entries)) => entries.clone(),
+                _ => Vec::new(),
+            };
+            let existing: Vec<(String, Json)> = match native
+                .iter()
+                .find(|(field_name, _)| field_name == metadata_key)
+            {
+                Some((_, Json::Object(entries))) => entries.clone(),
+                _ => Vec::new(),
+            };
+            let mut merged: Vec<(String, Json)> = existing
+                .into_iter()
+                .filter(|(field_name, _)| field_name != "header")
+                .collect();
+            merged.push(("header".to_string(), Json::String(header)));
+            let mut native: Vec<(String, Json)> = native
+                .into_iter()
+                .filter(|(field_name, _)| field_name != metadata_key)
+                .collect();
+            native.push((metadata_key.to_string(), Json::Object(merged)));
+            Pending {
+                id: pending.id.clone(),
+                name: pending.name.clone(),
+                input: parsed.input,
+                native: Some(Json::Object(native)),
+            }
+        }
+    }
 }
 
 /* Close the JSON fragment of each open custom call, and set its
    input from the raw text. With a final raw input that the
-   streamed fragments donRtAny decode to, the final one sets the
+   streamed fragments don't decode to, the final one sets the
    input and the streamed one stays unclosed. */
-// RT-TODO: compile-loop fix: closure, list append, match arms/application
-pub fn close(state: RtAny, keys: RtAny, customs: RtAny, metadata_key: RtAny, final_: RtAny) -> RtAny {
-      rt_list_fold_left
-        (fun (state, events) key ->
-          match rt_list_assoc_opt key state with
-          | None -> (state, events)
-          | Some pending ->
-              let definition = rt_list_assoc_opt pending.name customs ;
-              let field =
-                match definition with Some custom -> custom.field | None -> "input"
-              ;
-              let streamed =
-                match crate::json::parse (pending.input + stream_end) with
-                | Ok value -> (
-                    match crate::json::find field value with
-                    | Some (crate::json::String text) -> Some text
-                    | _ -> None)
-                | Error _ -> None
-              ;
-              let replace entry =
-                rt_list_map (fun (k, e) -> if k = key then (k, entry) else (k, e)) state
-              ;
-              (match final with
-              | Some final when streamed != Some final ->
-                  (replace (settle pending definition metadata_key final), events)
-              | _ ->
-                  let appended = { pending with input = pending.input + stream_end } ;
-                  let entry =
-                    match streamed with
-                    | Some text -> settle appended definition metadata_key text
-                    | None -> appended
-                  ;
-                  ( replace entry,
-                    events
-                    @ [
-                        crate::ai_tool_stream::Input_delta
-                          {
-                            id = pending.id;
-                            name = pending.name;
-                            text = stream_end;
-                            input = crate::ai_tool_stream::partial_input entry.input;
-                          };
-                      ] )))
-        (state, []) keys
+pub fn close(
+    state: &[(String, Pending)],
+    keys: &[String],
+    customs: &[(String, Custom)],
+    metadata_key: &str,
+    final_raw: Option<&str>,
+) -> (Vec<(String, Pending)>, Vec<crate::ai_tool_stream::Event>) {
+    let mut state: Vec<(String, Pending)> = state.to_vec();
+    let mut events = Vec::new();
+    for key in keys {
+        let pending = match state.iter().find(|(state_key, _)| state_key == key) {
+            None => continue,
+            Some((_, pending)) => pending.clone(),
+        };
+        let definition = customs
+            .iter()
+            .find(|(field_name, _)| field_name == &pending.name)
+            .map(|(_, custom)| custom);
+        let field = match definition {
+            Some(custom) => custom.field.clone(),
+            None => "input".to_string(),
+        };
+        let streamed = match crate::json::parse(format!("{}{}", pending.input, stream_end)) {
+            Ok(value) => match json_find(&field, &value) {
+                Some(Json::String(text)) => Some(text.clone()),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        let replace = |state: &mut Vec<(String, Pending)>, entry: Pending| {
+            for (state_key, existing) in state.iter_mut() {
+                if state_key == key {
+                    *existing = entry.clone();
+                }
+            }
+        };
+        match final_raw {
+            Some(final_text) if streamed.as_deref() != Some(final_text) => {
+                let entry = settle(&pending, definition, metadata_key, final_text);
+                replace(&mut state, entry);
+            }
+            _ => {
+                let mut appended = pending.clone();
+                appended.input = format!("{}{}", pending.input, stream_end);
+                let entry = match &streamed {
+                    Some(text) => settle(&appended, definition, metadata_key, text),
+                    None => appended,
+                };
+                events.push(crate::ai_tool_stream::Event::Input_delta {
+                    id: pending.id.clone(),
+                    name: pending.name.clone(),
+                    text: stream_end.to_string(),
+                    input: crate::ai_tool_stream::partial_input(&entry.input),
+                });
+                replace(&mut state, entry);
+            }
+        }
+    }
+    (state, events)
 }
 
 /* Provider metadata marking a call that arrived as a custom tool call. */
-pub fn metadata(item_id: RtAny, custom: RtAny) -> RtAny {
-      if custom then
-        crate::json::Object [ ("itemId", crate::json::String item_id); ("custom", crate::json::Bool true) ]
-      else crate::json::Object [ ("itemId", crate::json::String item_id) ]
+pub fn metadata(item_id: &str, custom: bool) -> Json {
+    if custom {
+        Json::Object(vec![
+            ("itemId".to_string(), Json::String(item_id.to_string())),
+            ("custom".to_string(), Json::Bool(true)),
+        ])
+    } else {
+        Json::Object(vec![(
+            "itemId".to_string(),
+            Json::String(item_id.to_string()),
+        )])
+    }
 }
 
 /* Whether a replayed call keeps its item id: only when it goes
    out as the type it arrived as. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn keeps_item_id(native: RtAny, key: RtAny, custom: RtAny) -> RtAny {
-      let arrived =
-        match native with
-        | Some value -> (
-            match crate::json::find key value with
-            | Some entry -> crate::json::find "custom" entry = Some (crate::json::Bool true)
-            | None -> false)
-        | None -> false
-      ;
-      arrived = custom
+pub fn keeps_item_id(native: Option<&Json>, key: &str, custom: bool) -> bool {
+    let arrived = match native {
+        Some(value) => match json_find(key, value) {
+            Some(entry) => matches!(json_find("custom", entry), Some(Json::Bool(true))),
+            None => false,
+        },
+        None => false,
+    };
+    arrived == custom
 }

@@ -1,28 +1,29 @@
 // Ported from lib/sqrequest.ml (ococ 0.1.249)
 // part 02 of sqrequest
 
-pub fn request_frame_gen<T0, T1, T2, T3, T4, T5>(redirects: T0, id: T1, url: T2, method_: T3, headers: T4, body: T5) {
+use super::*;
+pub fn request_frame_gen(redirects: i64, id: Box<dyn Fn(RtTodo) -> RtTodo + Drop>, url: String, method_: String, headers: Vec<RtTodo>, body: String) -> bool {
   crate::printf::sprintf
-    "{\"id\":{},\"url\":\"{}\",\"method\":\"{}\",\"headers\":{{}}{},\
-     \"body_len\":{}}\n{}"
-    id (json_escape url) (json_escape method_) (headers_json headers)
-    (if redirects = 20 { ""
-     } else { crate::printf::sprintf(",\"redirects\":{}", redirects))
-    (crate::string::length(body)) body
+    "{\"id\":{},\"url\":\"{}\",\"method\":\"{}\",\"headers\":{{}}{},\"body_len\":{}}\n{}"
+    id (json_escape( url)) (json_escape( method_)) (headers_json( headers))
+    (if redirects == 20 { ""
+     } else { format!(",\"redirects\":{{}}", redirects))
+    (rt_string_length(body)) body
 }
 
 
 }
-pub fn request_frame<T0, T1, T2, T3, T4>(id: T0, url: T1, method_: T2, headers: T3, body: T4) {
-  request_frame_gen , 20 id url method_ headers body
+pub fn request_frame(id: String, url: String, method_: String, headers: Vec<RtTodo>, body: String) -> RtTodo {
+  request_frame_gen(20 id url method_ headers body
 }
 
 
-pub fn cancel_frame<T0>(id: T0) {
- crate::printf::sprintf("{\"id\":{},\"cancel\":true}\n", id)
+pub fn cancel_frame(id: String) -> RtTodo {
+ format!("{{\"id\":{{}},\"cancel\":true}}\n", id)
 }
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum ResponseFrame {
     Head { id: i64, status: i64, headers: Vec<(String, String)> },
     Chunk { id: i64, len: i64 },
@@ -31,60 +32,60 @@ pub enum ResponseFrame {
 }
 
 
-pub fn parse_response_frame<T0>(line: T0) {
+pub fn parse_response_frame(line: String) -> Option<RtTodo> {
   match crate::json::parse(line) {
-  Ok(crate::json::object(fields)) => (
-      let int_field name =
-        match crate::list::assoc_opt(name, fields) {
-        Some(crate::json::number(n)) => (
-            match int_of_string_opt n { Some(i) => i, None => 0 }),
+  Ok(crate::json::Json::Object(fields)) => {
+      let mut int_field = |name|
+        match rt_list_assoc_opt(name, fields) {
+        Some(crate::json::Json::Number(n)) => (
+            match int_of_string_opt( n) { Some(i) => i, None => 0 }),
         _ => 0,
         }
       ;
-      let string_field name =
-        match crate::list::assoc_opt(name, fields) {
-        Some(crate::json::string(s)) => Some(s),
+      let mut string_field = |name|
+        match rt_list_assoc_opt(name, fields) {
+        Some(crate::json::Json::String(s)) => Some(s),
         _ => None,
         }
       ;
-      let id = int_field "id" ;
-      match string_field "type_" {
-      Some("head") =>
+      let id = int_field( "id") ;
+      match string_field( "type_") {
+      Some("head".to_string()) =>
           let headers =
             // sqrequest emits [[k,v],..] pairs (a header may
 // repeat); accept the object form too.
-            match crate::list::assoc_opt("headers", fields) {
-            Some(crate::json::array(pairs)) =>
-                crate::list::filter_map
+            match rt_list_assoc_opt("headers".to_string(), fields) {
+            Some(crate::json::Json::Array(pairs)) =>
+                rt_list_filter_map
                   (match arg0 {
-                    crate::json::array [ crate::json::string(name), crate::json::string(value) ] =>
+                    crate::json::Json::Array(vec![ crate::json::Json::String(name), crate::json::Json::String(value) ]) =>
                         Some((name, value)),
-                    _ => None),
+                    _ => None,
                   }
                   pairs,
-            Some(crate::json::object(pairs)) =>
-                crate::list::filter_map
+            Some(crate::json::Json::Object(pairs)) =>
+                rt_list_filter_map
                   (match arg0 {
-                    name, crate::json::string(value) => Some((name, value)),
-                    _ => None),
+                    name, crate::json::Json::String(value) => Some((name, value)),
+                    _ => None,
                   }
                   pairs,
             _ => Vec::new(),
             }
           ;
-          Some(Head { id; status:  int_field "status"; headers }),
-      Some("chunk") => Some(Chunk { id; len:  int_field "len" }),
-      Some("end") => Some(End { id }),
-      Some("error") =>
+          Some(Head { id; status:  int_field( "status"); headers }),
+      Some("chunk".to_string()) => Some(Chunk { id; len:  int_field( "len") }),
+      Some("end".to_string()) => Some(End { id }),
+      Some("error".to_string()) =>
           Some
             (Error_frame
                {
                  id;
                  message: 
-                   crate::option::value((string_field "message")) , "";
-                 code:  string_field "code";
+                   rt_option_value(string_field( "message"), "".to_string());
+                 code = string_field( "code");
                }),
-      _ => None),
+      _ => None},
       },
   _ => None,
 }}

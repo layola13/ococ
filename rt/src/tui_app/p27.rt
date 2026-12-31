@@ -7,7 +7,7 @@
 // RT-TODO: recursive-closure x3 at source lines 21606,21628,21692
 // RT-TODO: unknown-record-type x2 at source lines 21715,21762
 
-pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i64, state: super::State, view: crate::form_present::View) -> super::RtUnknown {
+pub fn form_lines(color: Option<bool>, height: Option<i64>, width: i64, state: super::State, view: crate::form_present::View) -> Vec<String> {
     let theme = super::tui(state).theme;
     let color = color.clone().unwrap_or(super::tui(state).color_enabled);
     let raised = theme.background_raised_base;
@@ -46,11 +46,11 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
             None =>
                 vec![
                     seg("  ".to_string(), muted),
-                    seg(crate::tui::truncate((1).max(width - 4), view.view_title), muted),
+                    seg(crate::tui::truncate((1).max(width - 4), &view.view_title), muted),
                 ],
             Some(label) => {
-                let title = crate::tui::truncate((1).max(width - 5 - crate::tui::text_width(label)), view.view_title);
-                let gap = (1).max(width - 4 - crate::tui::text_width(title) - crate::tui::text_width(label));
+                let title = crate::tui::truncate((1).max(width - 5 - crate::tui::text_width(&label)), &view.view_title);
+                let gap = (1).max(width - 4 - crate::tui::text_width(&title) - crate::tui::text_width(&label));
                 vec![
                     seg("  ".to_string(), muted),
                     seg(title, muted),
@@ -70,7 +70,7 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
         // form.rs view(): metadata.message under the title, in
         //       text.base; a present-but-empty message still takes its
         //       row (the Rust Option, not the TS falsy check)
-        Some(message) => vec![row(vec![seg("  ".to_string(), base), seg(crate::tui::truncate((1).max(width - 4), message), base)])],
+        Some(message) => vec![row(vec![seg("  ".to_string(), base), seg(crate::tui::truncate((1).max(width - 4), &message), base)])],
         _ => vec![],
     }));
     let tabs_row = if crate::form_present::single(view) {
@@ -204,8 +204,8 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
                             crate::tui::truncate(
                             (1).max(width - 4),
                             match field.description {
-                            Some(description) => description,
-                            None => crate::form_present::field_label(field),
+                            Some(description) => &description,
+                            None => &crate::form_present::field_label(field),
                         },
                         ),
                             base,
@@ -220,7 +220,7 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
                                 row(
                                     vec![
                                     seg("  ".to_string(), base),
-                                    seg(crate::tui::truncate((1).max(width - 4), title), base),
+                                    seg(crate::tui::truncate((1).max(width - 4), &title), base),
                                 ],
                                 ),
                             ],
@@ -231,7 +231,7 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
                                 row(
                                     vec![
                                     seg("  ".to_string(), muted),
-                                    seg(crate::tui::truncate((1).max(width - 4), description), muted),
+                                    seg(crate::tui::truncate((1).max(width - 4), &description), muted),
                                 ],
                                 ),
                             ],
@@ -241,7 +241,7 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
                             vec![
                             seg("  ".to_string(), base),
                             seg(
-                                crate::tui::truncate((1).max(width - 4), field.url.clone().unwrap_or("".to_string())),
+                                crate::tui::truncate((1).max(width - 4), &field.url.clone().unwrap_or("".to_string())),
                                 theme.text_action_primary.base,
                             ),
                         ],
@@ -330,7 +330,7 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
                         option_row(
                             true,
                             (rows.len() as i64),
-                            if input == "" { crate::i18n::tr("Type your own answer".to_string()) } else { input },
+                            if input == "" { &crate::i18n::tr(&"Type your own answer".to_string()) } else { &input },
                             None,
                             if view.editing && !multi {
                             false
@@ -366,7 +366,7 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
     let left_width = hints.clone()
         .into_iter().fold(2, |acc, (t, _, _)| acc + crate::tui::text_width(t));
     let error = view.error;
-    let gap = (1).max(width - 1 - left_width - crate::tui::text_width(error) - 3);
+    let gap = (1).max(width - 1 - left_width - crate::tui::text_width(&error) - 3);
     row(
         super::rt_cons(seg("  ".to_string(), muted), super::rt_append(hints, vec![
         seg(std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), muted),
@@ -384,7 +384,7 @@ pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i
 //   end at the form's painted geometry (home overlay inner is
 //   width - 4; the session column is content_width less both
 //   pads), so keyboard/wheel overshoot is not remembered.
-pub fn clamp_form_review_scroll(state: super::State, view: super::RtUnknown) -> super::RtUnknown {
+pub fn clamp_form_review_scroll(state: super::State, view: crate::form_present::View) -> crate::form_present::View {
     let w = super::width(state);
     let h = super::height(state);
     let inner = if super::is_home(state) {
@@ -401,7 +401,7 @@ pub fn clamp_form_review_scroll(state: super::State, view: super::RtUnknown) -> 
 //   replaces the prompt at the bottom of the session column
 //   (content_lines_inner bottom + trailing pad row), inside the
 //   session padding and right of any vertical tab strip.
-pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, Option<super::RtUnknown>, Option<super::RtUnknown>) {
+pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, Option<crate::form_present::Outcome>, Option<super::Action>) {
     match super::visible_form(state) {
         None => (state, None, None),
         Some(view) => {
@@ -412,7 +412,7 @@ pub fn form_mouse_step_action(state: super::State, kind: super::Poly, x: i64, y:
             // home overlay padding is a fixed 2 (routes/home.tsx)
             let pad = if super::is_home(state) { 2 } else { super::narrow_pad(super::width(state)) };
             let inner = (1).max(layout.content_width - 2 * pad);
-            let form_len = (super::form_lines(false, h, inner, state, view).len() as i64);
+            let form_len = (super::form_lines(Some(false), Some(h), inner, state, view).len() as i64);
             let form_top = strip + h - strip - 1 - form_len;
             let row = y - form_top;
             let col = x - layout.tabs_width - pad;
@@ -562,7 +562,7 @@ match __rt_arg.clone().as_slice() {
                             apply(
                                 super::clamp_form_review_scroll(
                                 state,
-                                super::RtUnknown /* RT-TODO: record type */ {
+                                crate::form_present::View {
                                 review_scroll: (0).max(view.review_scroll + delta),
                                 ..view
                             },
@@ -601,7 +601,7 @@ match __rt_arg.clone().as_slice() {
                                 } {
                                     Some(field) =>
                                         apply(
-                                            super::RtUnknown /* RT-TODO: record type */ {
+                                            crate::form_present::View {
                                             error: "".to_string(),
                                             effect: Some(
                                                 super::Poly::Open_external(field.url.clone().unwrap_or("".to_string())),
@@ -632,7 +632,7 @@ match __rt_arg.clone().as_slice() {
     }
 }
 
-pub fn form_mouse_step(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, super::RtUnknown) {
+pub fn form_mouse_step(state: super::State, kind: super::Poly, x: i64, y: i64) -> (super::State, Option<crate::form_present::Outcome>) {
     let (state, outcome, _action) = super::form_mouse_step_action(state, kind, x, y);
     (state, outcome)
 }
@@ -642,7 +642,7 @@ pub fn form_mouse_step(state: super::State, kind: super::Poly, x: i64, y: i64) -
 //   next" truncated to one row, marginBottom 1. Steer pending
 //   rows render in the transcript instead (UserMessage with
 //   border.base while delivery is pending).
-pub fn queued_dock_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn queued_dock_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
     // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match super::queued_for_current(state).as_slice() {
         [] => vec![],
@@ -663,7 +663,7 @@ match super::queued_for_current(state).as_slice() {
                 inner,
             );
             let label_shown =
-                if crate::tui::text_width(visible) <= crate::tui::text_width(label) { visible } else { label };
+                if crate::tui::text_width(visible) <= crate::tui::text_width(&label) { visible } else { label };
             let rendered = format!("{}{}", super::styled(color, state, None::<String>, theme.text_base, label_shown), super::styled(color, state, None::<String>, theme.text_muted, visible[(label_shown.len() as i64) as usize..((label_shown.len() as i64) + (visible.len() as i64) - (label_shown.len() as i64)) as usize].to_string()));
             // QueuedPromptDock: hover deepens the raised background
             //         (theme.decrease), onMouseUp opens the queued dialog
@@ -692,7 +692,7 @@ match super::queued_for_current(state).as_slice() {
 //   option padded 1/1 on the focused action background, hints
 //   right -- under terminal width 80 the footer stacks (column,
 //   gap 1) instead.
-pub fn location_missing_lines(color: Option<super::RtUnknown>, terminal_width: Option<i64>, width: i64, state: super::State, directory: String) -> super::RtUnknown {
+pub fn location_missing_lines(color: Option<bool>, terminal_width: Option<i64>, width: i64, state: super::State, directory: String) -> Vec<String> {
     let theme = super::tui(state).theme;
     let raised = theme.background_raised_base;
     let actions_bg = crate::tui_theme::decrease(theme, raised, 1);
@@ -764,7 +764,7 @@ pub fn location_missing_lines(color: Option<super::RtUnknown>, terminal_width: O
     ], super::rt_append(vec![row(vec![])], super::rt_append(wrapped(muted, shown), super::rt_append(vec![row(vec![])], super::rt_append(wrapped(base, "Choose another directory to continue this session.".to_string()), super::rt_append(vec![row(vec![])], footer)))))))
 }
 
-pub fn compaction_queued_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn compaction_queued_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
     if !super::compaction_queued_visible(state) {
         vec![]
     } else {
@@ -784,7 +784,7 @@ pub fn compaction_queued_lines(color: Option<super::RtUnknown>, width: i64, stat
     }
 }
 
-pub fn steer_pending_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+pub fn steer_pending_lines(color: Option<bool>, width: i64, state: super::State) -> Vec<String> {
     let entries =
         super::pending_for_current(state).into_iter()
             .filter(|(_, entry)| entry.pending_delivery == super::Delivery::Steer).collect::<Vec<_>>();

@@ -7,90 +7,127 @@
 // encoder runs once per durable event. Ephemeral events carry no
 // durable envelope.
 
+use crate::json::Json;
+// RT-TODO: fn pointers (Drop+Clone in Rattle); capturing closures
+// need an Arc<dyn Fn> shape that is not Drop.
+pub type EncodeFn = fn(Json) -> Json;
+
+#[derive(Clone, Drop)]
 pub struct Definition {
     pub type_: String,
     pub durable_spec: Option<(i64, String)>,
-    pub encode: Box<dyn Fn(crate::json::Json) -> crate::json::Json>,
+    pub encode: Option<EncodeFn>,
 }
 
-pub fn durable<T0, T1, T2, T3>(type_: T0, version: T1, aggregate: T2, arg3: T3 /*RT-TODO pattern ?(encode = Fun.id)*/) {
-  { type_, durable_spec:  Some((version, aggregate)), encode }
+pub fn durable(type_: &str, version: i64, aggregate: &str, encode: Option<EncodeFn>) -> Definition {
+  Definition {
+    type_: type_.to_string(),
+    durable_spec: Some((version, aggregate.to_string())),
+    encode,
+  }
 }
 
-pub fn ephemeral<T0, T1>(type_: T0, arg1: T1 /*RT-TODO pattern ?(encode = Fun.id)*/) {
-  { type_, durable_spec:  None, encode }
+pub fn ephemeral(type_: &str, encode: Option<EncodeFn>) -> Definition {
+  Definition { type_: type_.to_string(), durable_spec: None, encode }
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Envelope {
     pub aggregate_id: String,
     pub seq: i64,
     pub version: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Payload {
     pub type_: String,
-    pub data: crate::json::Json,
+    pub data: Json,
     pub durable: Option<Envelope>,
 }
 
+pub type Listener = fn(&Payload);
+
+#[derive(Drop)]
 pub struct Bus {
     pub persist: bool,
     pub sequences: std::collections::HashMap<String, i64>,
-    pub stored: Vec<(String, crate::json::Json)>,
-    pub listeners: Vec<Box<dyn Fn(Payload) -> ()>>,
+    pub stored: Vec<(String, Json)>,
+    pub listeners: Vec<(i64, Listener)>,
+    pub next_listener: i64,
 }
 
-pub fn create<T0>(arg0: T0 /*RT-TODO pattern ?(persist = false)*/) {
-  {
-    persist;
-    sequences:  crate::hashtbl::create(16);
-    stored:  Vec::new();
-    listeners:  Vec::new();
-}}
-
-pub fn listen<T0, T1>(t: T0, listener: T1) {
-  t.listeners = t.listeners /*RT-TODO append*/ + [ listener ];
-  || t.listeners = crate::list::filter((|l| l != listener), t.listeners)
+pub fn create(persist: bool) -> Bus {
+  Bus {
+    persist,
+    sequences: std::collections::HashMap::new(),
+    stored: Vec::new(),
+    listeners: Vec::new(),
+    next_listener: 0,
+  }
 }
 
-pub fn publish<T0, T1, T2>(t: T0, definition: T1, data: T2) {
-  let envelope =
-    match definition.durable_spec {
+// Returns an unsubscribe id (the original returns a closure that
+// filters the listener out by identity).
+pub fn listen(t: &mut Bus, listener: Listener) -> i64 {
+  t.next_listener += 1;
+  let id = t.next_listener;
+  t.listeners.push((id, listener));
+  id
+}
+
+pub fn unsubscribe(t: &mut Bus, id: i64) {
+  t.listeners.retain(|(listener_id, _)| *listener_id != id);
+}
+
+fn json_find<'a>(key: &str, data: &'a Json) -> Option<&'a Json> {
+  match data {
+    Json::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+    _ => None,
+  }
+}
+
+fn json_as_string(value: &Json) -> Option<String> {
+  match value {
+    Json::String(s) => Some(s.clone()),
+    _ => None,
+  }
+}
+
+pub fn publish(t: &mut Bus, definition: &Definition, data: Json) -> Payload {
+  let envelope = match &definition.durable_spec {
     None => None,
-    Some((version, aggregate_field)) =>
-        let aggregate_id =
-          match crate::option::bind((crate::json::find(aggregate_field, data)), crate)::json::as_string {
+    Some((version, aggregate_field)) => {
+        let aggregate_id = match json_find(aggregate_field, &data).and_then(json_as_string) {
           Some(id) => id,
-          None =>
-              panic!
-                (crate::printf::sprintf("Missing aggregate {} for {}", aggregate_field)
-                   definition.type_),
-          }
-        ;
-        let seq =
-          match crate::hashtbl::find_opt(t.sequences, aggregate_id) {
+          None => panic!("Missing aggregate {} for {}", aggregate_field, definition.type_),
+        };
+        let seq = match t.sequences.get(&aggregate_id) {
           Some(last) => last + 1,
           None => 0,
-          }
-        ;
-        crate::hashtbl::replace(t.sequences, aggregate_id, seq);
+        };
+        t.sequences.insert(aggregate_id.clone(), seq);
         if t.persist {
-          t.stored = (definition.type_, definition.encode data) /*RT-TODO cons*/ :: t.stored;
-        Some { aggregate_id, seq, version },
+          let encoded = match &definition.encode {
+            Some(encode) => encode(data.clone()),
+            None => data.clone(),
+          };
+          t.stored.insert(0, (definition.type_.clone(), encoded));
+        }
+        Some(Envelope { aggregate_id, seq, version: *version })
     }
-  ;
-  let payload = { type_:  definition.type_, data, durable:  envelope } ;
-  crate::list::iter((|listener| listener payload), t.listeners);
+  };
+  let payload = Payload { type_: definition.type_.clone(), data, durable: envelope };
+  for (_, listener) in &t.listeners { listener(&payload); }
   payload
 }
 
-}
-pub fn publish_all<T0, T1>(t: T0, inputs: T1) {
-  crate::list::map((|(definition, data)| publish t definition data), inputs)
+pub fn publish_all(t: &mut Bus, inputs: Vec<(Definition, Json)>) -> Vec<Payload> {
+  inputs.iter().map(|(definition, data)| publish(t, definition, data.clone())).collect()
 }
 
-pub fn stored<T0>(t: T0) {
- crate::list::rev(t.stored)
+pub fn stored(t: &Bus) -> Vec<(String, Json)> {
+  t.stored.iter().rev().cloned().collect()
+}
 
 // ---------- session routing (bus.ts subscribe/publish) ----------
 // A location-scoped subscription receives session events only for
@@ -102,232 +139,238 @@ pub fn stored<T0>(t: T0) {
 // overrides ownership; global (unscoped) subscribers and listen
 // callbacks receive everything. Public payloads carry no
 // location except an explicit one.
-}
 
 pub mod routing {
+    use crate::json::Json;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Debug, PartialEq, Eq, Drop)]
     pub struct Location {
         pub directory: String,
         pub workspace_id: Option<String>,
     }
 
+    #[derive(Clone, Debug, PartialEq, Drop)]
     pub struct Event {
         pub id: String,
         pub type_: String,
-        pub data: crate::json::Json,
+        pub data: Json,
         pub location: Option<Location>,
     }
 
+    #[derive(Clone, Drop)]
     pub struct Subscriber {
         pub scope: Option<Location>,
         pub types: Option<Vec<String>>,
-        pub queue: std::sync::Arc<std::sync::Mutex<Vec<Event>>>, // RT-TODO ref_
+        pub queue: Arc<Mutex<Vec<Event>>>,
     }
 
+    pub type Listener = fn(&Event);
+
+    #[derive(Drop)]
     pub struct Bus {
-        pub owners: std::collections::HashMap<String, location>,
+        pub owners: std::collections::HashMap<String, Location>,
         pub subscribers: Vec<Subscriber>,
-        pub listeners: Vec<Box<dyn Fn(Event) -> ()>>,
+        pub listeners: Vec<Listener>,
         pub next_id: i64,
     }
 
-    pub fn create() {
-      {
-        owners:  crate::hashtbl::create(16),
-        subscribers:  Vec::new(),
-        listeners:  Vec::new(),
-        next_id:  0,
-}}
-
-    pub fn seed<T0, T1, T2>(t: T0, session_id: T1, location: T2) {
-      crate::hashtbl::replace(t.owners, session_id, location)
+    pub fn create() -> Bus {
+      Bus {
+        owners: std::collections::HashMap::new(),
+        subscribers: Vec::new(),
+        listeners: Vec::new(),
+        next_id: 0,
+      }
     }
 
-    pub fn subscribe<T0, T1, T2>(scope: T0, types: T1, t: T2) {
-      let subscriber = { scope, types, queue:  Vec::new() } ;
-      t.subscribers = t.subscribers /*RT-TODO append*/ + [ subscriber ];
+    pub fn seed(t: &mut Bus, session_id: &str, location: Location) {
+      t.owners.insert(session_id.to_string(), location);
+    }
+
+    pub fn subscribe(scope: Option<Location>, types: Option<Vec<String>>, t: &mut Bus) -> Subscriber {
+      let subscriber = Subscriber { scope, types, queue: Arc::new(Mutex::new(Vec::new())) };
+      t.subscribers.push(subscriber.clone());
       subscriber
     }
 
-    pub fn listen<T0, T1>(t: T0, listener: T1) {
-     t.listeners = t.listeners /*RT-TODO append*/ + [ listener ]
+    pub fn listen(t: &mut Bus, listener: Listener) {
+      t.listeners.push(listener);
     }
 
-    pub fn received<T0>(subscriber: T0) {
-     crate::list::rev(subscriber.queue)
+    pub fn received(subscriber: &Subscriber) -> Vec<Event> {
+      subscriber.queue.lock().iter().rev().cloned().collect()
     }
 
-    pub fn string_field<T0, T1>(name: T0, data: T1) {
-      crate::option::bind((crate::json::find(name, data)), crate)::json::as_string
+    pub fn string_field(name: &str, data: &Json) -> Option<String> {
+      super::json_find(name, data).and_then(super::json_as_string)
     }
 
-    pub fn location_of_json<T0>(json: T0) {
-      match crate::option::bind((crate::json::find("directory", json)), crate)::json::as_string {
-      None => None,
-      Some(directory) =>
-          Some
-            {
-              directory;
-              workspace_id: 
-                crate::option::bind((crate::json::find("workspaceID", json)), crate)::json::as_string;
-            },
-}}
-
-    pub fn is_session_event<T0>(type_: T0) {
-      crate::string::length(type_) >= 8 && crate::string::sub(type_, 0, 8) = "session."
-
-    // Delivery scopes for one publish: [None] in the list_ means
-// broadcast to every scoped subscriber. Snapshot taken before
-// the ownership transition, so a slow subscriber still drains
-// events queued before a move or deletion (bus.ts routes).
+    pub fn location_of_json(json: &Json) -> Option<Location> {
+      match string_field("directory", json) {
+        None => None,
+        Some(directory) => Some(Location {
+          directory,
+          workspace_id: string_field("workspaceID", json),
+        }),
+      }
     }
 
-    pub fn scopes_of<T0, T1, T2, T3, T4, T5, T6, T7>(location: T0, t: T1, type_: T2, data: T3, arg4: T4 /*RT-TODO pattern :*/, location: T5, option_: T6, list_: T7) {
-      let session_id = string_field "sessionID" data ;
-      let owner =
-        crate::option::bind(session_id, (crate::hashtbl::find_opt(t.owners)))
-      ;
-        match location {
-        Some(explicit) =>
+    pub fn is_session_event(type_: &str) -> bool {
+      type_.len() >= 8 && &type_[..8] == "session."
+    }
+
+    fn data_location(data: &Json) -> Option<Location> {
+      super::json_find("location", data).and_then(location_of_json)
+    }
+
+    // Delivery scopes for one publish: [None] in the list means
+    // broadcast to every scoped subscriber. Snapshot taken before
+    // the ownership transition, so a slow subscriber still drains
+    // events queued before a move or deletion (bus.ts routes).
+    pub fn scopes_of(location: Option<Location>, t: &Bus, type_: &str, data: &Json)
+        -> Vec<Option<Location>> {
+      let session_id = string_field("sessionID", data);
+      let owner = session_id.as_ref().and_then(|id| t.owners.get(id).cloned());
+      match location {
+        Some(explicit) => {
             // A moved event also reaches the destination owner.
-            if type_ = "session.moved" {
-              match crate::option::bind((crate::json::find("location", data)), location_of_json) {
-              Some(destination) if destination != explicit =>
-                  [ Some(explicit), Some(destination) ],
-              _ => [ Some(explicit) ],
+            if type_ == "session.moved" {
+              match data_location(data) {
+                Some(destination) if destination != explicit =>
+                  vec![Some(explicit), Some(destination)],
+                _ => vec![Some(explicit)],
               }
-            } else { [ Some(explicit) ],
-        None =>
-            if !(is_session_event type_) { [ None ]
-            } else { if type_ = "session.created" {
-              match crate::option::bind((crate::json::find("location", data)), location_of_json) {
-              Some(created) => [ Some(created) ],
-              None => [ None ],
+            } else { vec![Some(explicit)] }
+        }
+        None => {
+            if !is_session_event(type_) { vec![None] }
+            else if type_ == "session.created" {
+              match data_location(data) {
+                Some(created) => vec![Some(created)],
+                None => vec![None],
               }
-            } else { if type_ = "session.moved" {
-              match
-                ( owner,
-                  crate::option::bind((crate::json::find("location", data)), location_of_json) )
-              /*RT-TODO with*/
-              Some(old), Some destination if /*RT-TODO guard*/ old != destination =>
-                  [ Some(old), Some(destination) ]
-              _, Some(destination) => [ Some(destination) ]
-              Some(old), None => [ Some(old) ]
-              None, None => [ None ]
-            } else { if type_ = "session.forked" {
-              match
-                crate::option::bind((string_field "parentID" data))
-                  (crate::hashtbl::find_opt(t.owners))
-              /*RT-TODO with*/
-              Some(parent) => [ Some(parent) ]
-              None => [ None ]
+            } else if type_ == "session.moved" {
+              match (owner, data_location(data)) {
+                (Some(old), Some(destination)) if old != destination =>
+                  vec![Some(old), Some(destination)],
+                (_, Some(destination)) => vec![Some(destination)],
+                (Some(old), None) => vec![Some(old)],
+                (None, None) => vec![None],
+              }
+            } else if type_ == "session.forked" {
+              match string_field("parentID", data)
+                  .and_then(|id| t.owners.get(&id).cloned()) {
+                Some(parent) => vec![Some(parent)],
+                None => vec![None],
+              }
             } else {
               match owner {
-              Some(owner) => [ Some(owner) ],
-              None => [ None ],
-              },
-}}
+                Some(owner) => vec![Some(owner)],
+                None => vec![None],
+              }
+            }
+        }
+      }
+    }
 
-    pub fn apply_transition<T0, T1, T2>(t: T0, type_: T1, data: T2) {
-      let session_id = string_field "sessionID" data ;
+    pub fn apply_transition(t: &mut Bus, type_: &str, data: &Json) {
+      let session_id = string_field("sessionID", data);
       match (type_, session_id) {
-      "session.created", Some(session_id) => (
-          match crate::option::bind((crate::json::find("location", data)), location_of_json) {
-          Some(created) => crate::hashtbl::replace(t.owners, session_id, created),
-          None => ()),
-          },
-      "session.moved", Some(session_id) => (
-          match crate::option::bind((crate::json::find("location", data)), location_of_json) {
-          Some(destination) => crate::hashtbl::replace(t.owners, session_id, destination),
-          None => ()),
-          },
-      "session.forked", Some(session_id) => (
-          match
-            crate::option::bind((string_field "parentID" data))
-              (crate::hashtbl::find_opt(t.owners))
-          /*RT-TODO with*/
-          Some(parent) => crate::hashtbl::replace(t.owners, session_id, parent)
-          None => ()),
-      "session.deleted", Some(session_id) =>
-          crate::hashtbl::remove(t.owners, session_id),
-      _ => ()
+        ("session.created", Some(session_id)) => {
+          if let Some(created) = data_location(data) {
+            t.owners.insert(session_id, created);
+          }
+        }
+        ("session.moved", Some(session_id)) => {
+          if let Some(destination) = data_location(data) {
+            t.owners.insert(session_id, destination);
+          }
+        }
+        ("session.forked", Some(session_id)) => {
+          if let Some(parent) = string_field("parentID", data)
+              .and_then(|id| t.owners.get(&id).cloned()) {
+            t.owners.insert(session_id, parent);
+          }
+        }
+        ("session.deleted", Some(session_id)) => {
+          t.owners.remove(&session_id);
+        }
+        _ => {}
+      }
+    }
 
     // Route one event for an external feed (server SSE): snapshot
-// scopes, apply the ownership transition, return the scopes
-// for per-subscriber filtering.
-}}
-
-    pub fn route<T0, T1, T2, T3>(location: T0, t: T1, type_: T2, data: T3) {
-      let scopes = scopes_of ?location t type_ data ;
-      apply_transition t type_ data;
+    // scopes, apply the ownership transition, return the scopes
+    // for per-subscriber filtering.
+    pub fn route(location: Option<Location>, t: &mut Bus, type_: &str, data: &Json)
+        -> Vec<Option<Location>> {
+      let scopes = scopes_of(location, t, type_, data);
+      apply_transition(t, type_, data);
       scopes
     }
 
-    pub fn scope_matches<T0>(scopes: T0) {
-     match arg0 {
-      None => true,
-      Some(scope) =>
-          crate::list::exists
-            (match /*RT-TODO function*/ None -> true | Some target -> target = scope)
-            scopes,
-}}
+    pub fn scope_matches(scopes: &[Option<Location>], scope: Option<&Location>) -> bool {
+      match scope {
+        None => true,
+        Some(scope) => scopes.iter().any(|target| match target {
+          None => true,
+          Some(target) => target == scope,
+        }),
+      }
+    }
 
-    pub fn publish<T0, T1, T2, T3, T4>(id: T0, location: T1, t: T2, type_: T3, data: T4) {
-      t.next_id = t.next_id + 1;
-      let event =
-        {
-          id:  crate::option::value(id) , (crate::printf::sprintf("evt_{}", t.next_id)),
-          type_;
-          data;
-          location;
-        }
-      ;
-      let scopes = scopes_of ?location t type_ data ;
-      crate::list::iter
-        (|subscriber|
-          let type_ok =
-            match subscriber.types {
+    pub fn publish(id: Option<String>, location: Option<Location>, t: &mut Bus,
+                   type_: &str, data: Json) -> Event {
+      t.next_id += 1;
+      let event = Event {
+        id: id.unwrap_or_else(|| format!("evt_{}", t.next_id)),
+        type_: type_.to_string(),
+        data,
+        location: location.clone(),
+      };
+      let scopes = scopes_of(location, t, type_, &event.data);
+      for subscriber in &t.subscribers {
+          let type_ok = match &subscriber.types {
             None => true,
-            Some(types) => crate::list::mem(type_, types),
-            }
-          ;
-          let scope_ok =
-            match subscriber.scope {
-            None => true,
-            Some(scope) =>
-                crate::list::exists
-                  (match /*RT-TODO function*/ None -> true | Some target -> target = scope)
-                  scopes,
-            }
-          ;
+            Some(types) => types.iter().any(|x| x == type_),
+          };
+          let scope_ok = scope_matches(&scopes, subscriber.scope.as_ref());
           if type_ok && scope_ok {
-            subscriber.queue = event /*RT-TODO cons*/ :: subscriber.queue)
-        t.subscribers;
-      crate::list::iter((|listener| listener event), t.listeners);
+            subscriber.queue.lock().insert(0, event.clone());
+          }
+      }
+      for listener in &t.listeners { listener(&event); }
       // Ownership transitions apply after delivery snapshot.
-      apply_transition t type_ data;
+      apply_transition(t, type_, &event.data);
       event
     }
 
-    pub fn publish_all<T0, T1>(t: T0, inputs: T1) {
-      crate::list::map((|(type_, data)| publish t type_ data), inputs)
-
-    // Replay updates cached ownership; published replay is routed
-// like a publish, silent replay delivers nothing.
+    pub fn publish_all(t: &mut Bus, inputs: Vec<(String, Json)>) -> Vec<Event> {
+      inputs.into_iter()
+        .map(|(type_, data)| publish(None, None, t, &type_, data))
+        .collect()
     }
 
-    pub fn replay<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(publish_event = false)*/, t: T1, id: T2, type_: T3, data: T4) {
-      if publish_event { publish id t type_ data
-      } else { {
-        let session_id = string_field "sessionID" data ;
-        (match (type_, session_id) {
-         ("session.created" | "session.moved"), Some(session_id) => (
-             match crate::option::bind((crate::json::find("location", data)), location_of_json) {
-             Some(location) => crate::hashtbl::replace(t.owners, session_id, location),
-             None => ()),
-             }
-         "session.deleted", Some(session_id) =>
-             crate::hashtbl::remove(t.owners, session_id),
-         _ => ());
+    // Replay updates cached ownership; published replay is routed
+    // like a publish, silent replay delivers nothing.
+    pub fn replay(publish_event: bool, t: &mut Bus, id: &str, type_: &str, data: Json) -> Event {
+      if publish_event {
+        publish(Some(id.to_string()), None, t, type_, data)
+      } else {
+        let session_id = string_field("sessionID", &data);
+        match (type_, session_id) {
+          ("session.created" | "session.moved", Some(session_id)) => {
+            if let Some(location) = data_location(&data) {
+              t.owners.insert(session_id, location);
+            }
+          }
+          ("session.deleted", Some(session_id)) => {
+            t.owners.remove(&session_id);
+          }
+          _ => {}
         }
-        { id, type_, data, location:  None }
-}}}}}}}}}}
+        Event { id: id.to_string(), type_: type_.to_string(), data, location: None }
+      }
+    }
+}

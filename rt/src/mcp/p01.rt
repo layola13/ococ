@@ -1,775 +1,997 @@
-// Ported from lib/mcp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-// RT-TODO: top-level let () side effect; call from crate root init
+// Ported from lib/mcp.ml (ococ 0.1.249) — part 1: config, status, add.
+// MCP client mirroring opencode core/src/mcp/client.ts +
+// schema/src/mcp.ts; legacy direct entries migrate per
+// config/normalize.ts. Reader thread owns stdout; pooling
+// lives in mcp_wiring.ml. Part 1: config/status/add/naming.
 
-pub fn rt_init<R>() -> R /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */(match rt_try({
-    sys_set_signal(sys_sigpipe, sys_Signal_ignore)
-  }) {
-    Invalid_argument(_) => ()
-  } /* RT-TODO: try */)
-  /* MCP (Model Context Protocol) client, mirroring opencode:
-     - config schema: packages/schema/src/mcp.ts (LocalConfig /
-       RemoteConfig / TimeoutConfig / Protocol / Status) and
-       packages/schema/src/config/mcp.ts (mcp.timeout + mcp.servers);
-       legacy direct entries under "mcp" migrate per
-       core/src/config/normalize.ts + core/src/v1/config/migrate.ts
-       (enabled -> disabled, bare-number timeout bounds every phase,
-       camelCase oauth keys).
-     - client: core/src/mcp/client.ts legacy initialize handshake
-       (clientInfo name "opencode", roots capability), tools/list
-       validation, tools/call arguments/_meta session id, result
-       content mapping; stdio transport core/src/mcp/stdio.ts
-       (newline-delimited JSON-RPC, host environment extended with
-       the configured environment, stderr drained to a 1000-char
-       tail, 16 MiB frame cap).
-     - tool naming/permission: core/src/tool/mcp.ts with
-       core/src/tool/runtime.ts normalizedName/effectiveName;
-       permission action is the effective tool name, resources and
-       save are ["*"], metadata carries the input.
-     - CLI text: cli/src/commands/handlers/mcp/list.ts and add.ts.
-  
-     Prompts/resources (prompts/list, prompts/get, resources/list,
-     resources/templates/list, resources/read) and elicitation
-     (elicitation/create form + url, notifications/elicitation/complete)
-     mirror core/src/mcp/client.ts + index.ts: unadvertised catalogs
-     list empty without a request, readResource resolves to None when
-     resources are unadvertised, prompt arguments default to {}.
-     The 2026-07-28 revision (client.ts versionNegotiation): auto
-     probes server/discover (5s, capped by startup) and falls back
-     to the legacy initialize handshake when the probe is refused,
-     unanswered, or the process exits on it; a pinned 2026-07-28
-     server that does not offer it fails naming what it supports.
-     Modern requests carry the protocol envelope in params._meta,
-     input arrives as an input_required result the client answers
-     and retries (elicitation form/url, roots/list), and list
-     changes arrive on a subscriptions/listen stream that reopens
-     with backoff and relists after a drop. A reader thread owns
-     stdout so elicitation asks and list-changed notifications are
-     handled while requests are in flight. Pooling lives in
-     mcp_wiring.ml (pool.ts). */
-  /* ---------- config ---------- */
+use crate::json::Json;
+
+// OCaml module-load side effect:
+//   let () = (try Sys.set_signal Sys.sigpipe Sys.Signal_ignore
+//             with Invalid_argument _ -> ())
+// RT-TODO: run rt_init() at module/crate init in the compile
+// phase; there is no load-time hook in this copy.
+pub fn rt_init() {
+    // RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore
+    let _ = std::panic::catch_unwind(|| {
+        panic!("RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore")
+    });
 }
 
+// Shared JSON field access (List.assoc_opt over object fields).
+pub fn assoc<'a>(fields: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
+    fields.iter().find(|(name, _)| name == key).map(|(_, value)| value)
+}
+
+pub fn jobj(fields: Vec<(&str, Json)>) -> Json {
+    Json::Object(
+        fields
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect(),
+    )
+}
+
+pub fn jstr(text: &str) -> Json {
+    Json::String(text.to_string())
+}
+
+// ---------- config ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub struct Timeout {
-  pub startup: Option<i64>,
-  pub catalog: Option<i64>,
-  pub execution: Option<i64>,
+    pub startup: Option<i64>,
+    pub catalog: Option<i64>,
+    pub execution: Option<i64>,
 }
 
-pub fn no_timeout<R>() -> R /* RT-TODO: signature types */ {
-  Timeout {
-    startup: None, catalog: None, execution: None
-  }
-  /* client.ts DEFAULT_*_TIMEOUT */
+pub fn no_timeout() -> Timeout {
+    Timeout { startup: None, catalog: None, execution: None }
 }
 
-pub fn default_startup_timeout() -> i64 { 
-  30_000
- }
+// client.ts DEFAULT_*_TIMEOUT
+pub const default_startup_timeout: i64 = 30_000;
+pub const default_catalog_timeout: i64 = 30_000;
+pub const default_execution_timeout: i64 = 12 * 60 * 60 * 1_000;
 
-pub fn default_catalog_timeout() -> i64 { 
-  30_000
- }
-
-pub fn default_execution_timeout<R>() -> R /* RT-TODO: signature types */ {
-  (((12 *60) *60) *1_000)
-}
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Protocol {
-  Legacy, Auto, V2026_07_28,
+    Legacy,
+    Auto,
+    V2026_07_28,
 }
 
-pub fn protocol_to_string<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    Legacy => "legacy", Auto => "auto", V2026_07_28 => "2026-07-28"
-  }
+pub fn protocol_to_string(protocol: Protocol) -> &'static str {
+    match protocol {
+        Protocol::Legacy => "legacy",
+        Protocol::Auto => "auto",
+        Protocol::V2026_07_28 => "2026-07-28",
+    }
 }
 
-pub fn protocol_of_string<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    "legacy" => Some(Legacy), "auto" => Some(Auto), "2026-07-28" => Some(V2026_07_28), _ => None
-  }
+pub fn protocol_of_string(text: &str) -> Option<Protocol> {
+    match text {
+        "legacy" => Some(Protocol::Legacy),
+        "auto" => Some(Protocol::Auto),
+        "2026-07-28" => Some(Protocol::V2026_07_28),
+        _ => None,
+    }
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Oauth {
-  pub client_id: Option<String>,
-  pub client_secret: Option<String>,
-  pub scope: Option<String>,
-  pub callback_port: Option<i64>,
-  pub redirect_uri: Option<String>,
-  pub auth_server_metadata_url: Option<String>,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub scope: Option<String>,
+    pub callback_port: Option<i64>,
+    pub redirect_uri: Option<String>,
+    pub auth_server_metadata_url: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum OauthSetting {
-  Oauth_default, Oauth_disabled, Oauth_config(Oauth),
+    Oauth_default,
+    Oauth_disabled,
+    Oauth_config(Oauth),
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Local {
-  pub command: Vec<String>,
-  pub cwd: Option<String>,
-  pub environment: Option<Vec<(String,
-  String) >>, pub disabled: Option<bool>, pub codemode: Option<bool>, pub timeout: Option<crate::mcp::Timeout>,
-  pub protocol: Option<crate::mcp::Protocol>,
-  pub pool: Option<bool>,
+    pub command: Vec<String>,
+    pub cwd: Option<String>,
+    pub environment: Option<Vec<(String, String)>>,
+    pub disabled: Option<bool>,
+    pub codemode: Option<bool>,
+    pub timeout: Option<Timeout>,
+    pub protocol: Option<Protocol>,
+    pub pool: Option<bool>,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Remote {
-  pub url: String,
-  pub headers: Option<Vec<(String,
-  String) >>, pub oauth: crate::mcp::OauthSetting, pub identity: Option<String>, pub disabled: Option<bool>,
-  pub codemode: Option<bool>,
-  pub timeout: Option<crate::mcp::Timeout>,
-  pub protocol: Option<crate::mcp::Protocol>,
-  pub pool: Option<bool>,
+    pub url: String,
+    pub headers: Option<Vec<(String, String)>>,
+    pub oauth: OauthSetting,
+    pub identity: Option<String>,
+    pub disabled: Option<bool>,
+    pub codemode: Option<bool>,
+    pub timeout: Option<Timeout>,
+    pub protocol: Option<Protocol>,
+    pub pool: Option<bool>,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ServerConfig {
-  Local(Local), Remote(Remote),
+    Local(Local),
+    Remote(Remote),
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Config {
-  pub timeout: Option<crate::mcp::Timeout>,
-  pub servers: Vec<(String,
-  crate::mcp::ServerConfig)>,
+    pub timeout: Option<Timeout>,
+    pub servers: Vec<(String, ServerConfig)>,
 }
 
-pub fn empty_config<R>() -> R /* RT-TODO: signature types */ {
-  Config {
-    timeout: None, servers: vec![]
-  }
+pub fn empty_config() -> Config {
+    Config { timeout: None, servers: Vec::new() }
 }
 
-pub fn server_disabled<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    Local(local) => (local.disabled == Some(true)), Remote(remote) => (remote.disabled == Some(true))
-  }
-  /* codemode defaults to true for both shapes */
+pub fn server_disabled(server: &ServerConfig) -> bool {
+    match server {
+        ServerConfig::Local(local) => local.disabled == Some(true),
+        ServerConfig::Remote(remote) => remote.disabled == Some(true),
+    }
 }
 
-pub fn server_codemode<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    Local(local) => (local.codemode != Some(false)), Remote(remote) => (remote.codemode != Some(false))
-  }
-  /* plugin/mcp-codemode-defaults.ts: known Code Mode servers get
-     codemode=false; PostHog gets the tools-mode header. A server with
-     codemode configured is left exactly as configured. */
+// codemode defaults to true for both shapes
+pub fn server_codemode(server: &ServerConfig) -> bool {
+    match server {
+        ServerConfig::Local(local) => local.codemode != Some(false),
+        ServerConfig::Remote(remote) => remote.codemode != Some(false),
+    }
 }
 
-pub fn apply_codemode_defaults<T0, R>(servers: T0) -> R /* RT-TODO: signature types */ {
-  /* scheme://host[:port]/path?query ; None when unparseable */ {
-    let strip_trailing_slashes = |s|{
-      {
-        let len = rt_ref((string_length(s))) /* RT-TODO: ref */;
-        {
-          while (((*len)> 0) &&(s[((*len) - 1)] == '/')) {
-            *len - = 1
-          };
-          string_sub(s, 0, (*len))
+// plugin/mcp-codemode-defaults.ts: known Code Mode servers get
+// codemode=false; PostHog gets the tools-mode header. A server with
+// codemode configured is left exactly as configured.
+pub fn apply_codemode_defaults(servers: Vec<(String, ServerConfig)>) -> Vec<(String, ServerConfig)> {
+    fn strip_trailing_slashes(s: &str) -> &str {
+        let mut len = s.len();
+        while len > 0 && s.as_bytes()[len - 1] == b'/' {
+            len -= 1;
         }
-      }
-    };
-    {
-      let parse_url = |url|{
-        match string_index_opt(url, ':') {
-          Some(i) if (((i> 0) &&(string_length(url)>(i + 2))) &&(string_sub(url, ((i + 1)), 2) == "//")) => {
-            let rest = string_sub(url, ((i + 3)), (((string_length(url) - i) - 3)));
-            if (rest == "") {
-              None
-            } else {
-              {
-                let host_end = {
-                  fn go(j) -> crate::mcp::RtTodo {
-                    if (j >= string_length(rest)) {
-                      j
-                    } else {
-                      match rest[j] {
-                        '/'|'?'|'#' => j, _ => go(((j + 1)))
-                      }
-                    }
-                  }
-                  go(0)
-                };
-                {
-                  let authority = string_sub(rest, 0, host_end);
-                  {
-                    let host = match string_rindex_opt(authority, ':') {
-                      Some(c) => string_sub(authority, 0, c), None => authority
-                    };
-                    {
-                      let tail = string_sub(rest, host_end, ((string_length(rest) - host_end)));
-                      {
-                        let (path, query) = match string_index_opt(tail, '?') {
-                          Some(q) => (string_sub(tail, 0, q), Some((string_sub(tail, ((q + 1)), (((string_length(tail) - q) - 1)))))),
-                          None => (match string_index_opt(tail, '#') {
-                            Some(h) => (string_sub(tail, 0, h), None), None => (tail, None)
-                          })
-                        };
-                        {
-                          let path = match string_index_opt(path, '#') {
-                            Some(h) => string_sub(path, 0, h), None => path
-                          };
-                          Some((string_sub(url, 0, i), authority, host, path, query))
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }, _ => None
+        &s[..len]
+    }
+    // scheme://host[:port]/path?query ; None when unparseable
+    fn parse_url(url: &str) -> Option<(String, String, String, String, Option<String>)> {
+        let i = url.find(':')?;
+        if i == 0 || url.len() <= i + 2 || &url[i + 1..i + 3] != "//" {
+            return None;
         }
-      };
-      {
-        let is_executor_endpoint = |scheme, authority, path|{
-          scheme = (("https" &&(authority == "executor.sh")) &&match string_split_on_char('/', path) {
-            ["", segment, "mcp"] => (segment != ""), _ => false
-          })
+        let rest = &url[i + 3..];
+        if rest.is_empty() {
+            return None;
+        }
+        let host_end = rest
+            .find(|c| c == '/' || c == '?' || c == '#')
+            .unwrap_or(rest.len());
+        let authority = &rest[..host_end];
+        let host = match authority.rfind(':') {
+            Some(c) => &authority[..c],
+            None => authority,
         };
-        {
-          let is_posthog_host = |host|{
-            list_mem(host, vec!["mcp.posthog.com", "mcp-eu.posthog.com", "mcp.us.posthog.com", "mcp.eu.posthog.com"])
-          };
-          {
-            let has_mode_param = |_arg|match _arg {
-              None => false, Some(query) => list_exists((|pair|{
-                ((pair == "mode") ||(((string_length(pair)> 5) &&(string_sub(pair, 0, 5) == "mode="))))
-              }), (string_split_on_char('&', query)))
-            };
-            list_map((|(name, server)|{
-              match server {
-                Local(local) if (local.codemode == None) => (name, if match local.command {
-                  RtCons("executor", RtCons("mcp", _)) => true, _ => false
-                }
+        let tail = &rest[host_end..];
+        let (path, query) = match tail.find('?') {
+            Some(q) => (&tail[..q], Some(tail[q + 1..].to_string())),
+            None => match tail.find('#') {
+                Some(h) => (&tail[..h], None),
+                None => (tail, None),
+            },
+        };
+        let path = match path.find('#') {
+            Some(h) => &path[..h],
+            None => path,
+        };
+        Some((
+            url[..i].to_string(),
+            authority.to_string(),
+            host.to_string(),
+            path.to_string(),
+            query,
+        ))
+    }
+    fn is_executor_endpoint(scheme: &str, authority: &str, path: &str) -> bool {
+        if scheme != "https" || authority != "executor.sh" {
+            return false;
+        }
+        let segments: Vec<&str> = path.split('/').collect();
+        segments.len() == 3
+            && segments[0].is_empty()
+            && !segments[1].is_empty()
+            && segments[2] == "mcp"
+    }
+    fn is_posthog_host(host: &str) -> bool {
+        [
+            "mcp.posthog.com",
+            "mcp-eu.posthog.com",
+            "mcp.us.posthog.com",
+            "mcp.eu.posthog.com",
+        ]
+        .contains(&host)
+    }
+    fn has_mode_param(query: &Option<String>) -> bool {
+        match query {
+            None => false,
+            Some(query) => query.split('&').any(|pair| {
+                pair == "mode"
+                    || (pair.len() > 5 && &pair[..5] == "mode=")
+            }),
+        }
+    }
+    servers
+        .into_iter()
+        .map(|(name, server)| match server {
+            ServerConfig::Local(mut local) if local.codemode.is_none() => {
+                if local.command.len() >= 2
+                    && local.command[0] == "executor"
+                    && local.command[1] == "mcp"
                 {
-                  Local(Local {
-                    codemode: Some(false), ..local
-                  })
+                    local.codemode = Some(false);
+                    (name, ServerConfig::Local(local))
                 } else {
-                  server
-                }), Remote(remote) if (remote.codemode == None) => (match parse_url(remote.url) {
-                  None => (name, server), Some((scheme, authority, host, path, query)) => {
-                    let endpoint_path = strip_trailing_slashes(path);
-                    {
-                      let codemode = if is_executor_endpoint(scheme, authority, endpoint_path) {
-                        Some(false)
-                      } else {
-                        None
-                      };
-                      {
-                        let headers = if ((is_posthog_host(host) &&(!(has_mode_param(query)))) &&(!(list_exists((|(key,
-                        _)|{
-                          (string_lowercase_ascii(key) == "x-posthog-mcp-mode")
-                        }), (option_value(remote.headers, /*~default*/ vec![])))))) {
-                          Some(((option_value(remote.headers, /*~default*/ vec![]) + vec![("x-posthog-mcp-mode",
-                          "tools")])))
-                        } else {
-                          remote.headers
-                        };
-                        (name, Remote(Remote {
-                          codemode, headers, ..remote
-                        }))
-                      }
+                    (name, ServerConfig::Local(local))
+                }
+            }
+            ServerConfig::Remote(mut remote) if remote.codemode.is_none() => {
+                match parse_url(&remote.url) {
+                    None => (name, ServerConfig::Remote(remote)),
+                    Some((scheme, authority, host, path, query)) => {
+                        let endpoint_path = strip_trailing_slashes(&path);
+                        if is_executor_endpoint(
+                            &scheme,
+                            &authority,
+                            endpoint_path,
+                        ) {
+                            remote.codemode = Some(false);
+                        }
+                        if is_posthog_host(&host)
+                            && !has_mode_param(&query)
+                            && !remote
+                                .headers
+                                .as_ref()
+                                .map(|headers| {
+                                    headers.iter().any(|(key, _)| {
+                                        key.to_ascii_lowercase()
+                                            == "x-posthog-mcp-mode"
+                                    })
+                                })
+                                .unwrap_or(false)
+                        {
+                            let mut headers =
+                                remote.headers.clone().unwrap_or_default();
+                            headers.push((
+                                "x-posthog-mcp-mode".to_string(),
+                                "tools".to_string(),
+                            ));
+                            remote.headers = Some(headers);
+                        }
+                        (name, ServerConfig::Remote(remote))
                     }
-                  }
-                }), _ => (name, server)
-              }
-            }), servers)
-          }
-        }
-      }
-    }
-  }
-}
-
-pub fn resolve_timeout<T0, T1, R>(global: T0, server: T1) -> R /* RT-TODO: signature types */ {
-  {
-    let pick = |field, default|{
-      match server {
-        Some(value) => (match field(value) {
-          Some(ms) => ms, None => (match global {
-            Some(value) => (match field(value) {
-              Some(ms) => ms, None => default
-            }), None => default
-          })
-        }), None => (match global {
-          Some(value) => (match field(value) {
-            Some(ms) => ms, None => default
-          }), None => default
+                }
+            }
+            other => (name, other),
         })
-      }
-    };
-    Timeout {
-      startup: Some((pick((|t|{
-        t.startup
-      }), default_startup_timeout))), catalog: Some((pick((|t|{
-        t.catalog
-      }), default_catalog_timeout))), execution: Some((pick((|t|{
-        t.execution
-      }), default_execution_timeout)))
+        .collect()
+}
+
+pub fn resolve_timeout(global: Option<Timeout>, server: Option<Timeout>) -> Timeout {
+    fn pick(
+        global: &Option<Timeout>,
+        server: &Option<Timeout>,
+        field: fn(&Timeout) -> Option<i64>,
+        default: i64,
+    ) -> i64 {
+        if let Some(value) = server {
+            if let Some(ms) = field(value) {
+                return ms;
+            }
+        }
+        if let Some(value) = global {
+            if let Some(ms) = field(value) {
+                return ms;
+            }
+        }
+        default
     }
-  }
-  /* ---------- config decoding ---------- */
+    Timeout {
+        startup: Some(pick(
+            &global,
+            &server,
+            |t| t.startup,
+            default_startup_timeout,
+        )),
+        catalog: Some(pick(
+            &global,
+            &server,
+            |t| t.catalog,
+            default_catalog_timeout,
+        )),
+        execution: Some(pick(
+            &global,
+            &server,
+            |t| t.execution,
+            default_execution_timeout,
+        )),
+    }
 }
 
-pub fn string_field<T0, T1, R>(fields: T0, key: T1) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt(key, fields) {
-    Some((crate::json::String(value))) => Some(value), _ => None
-  }
+// ---------- config decoding ----------
+
+pub fn string_field(fields: &[(String, Json)], key: &str) -> Option<String> {
+    match assoc(fields, key) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
 }
 
-pub fn bool_field<T0, T1, R>(fields: T0, key: T1) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt(key, fields) {
-    Some((crate::json::Bool(value))) => Some(value), _ => None
-  }
+pub fn bool_field(fields: &[(String, Json)], key: &str) -> Option<bool> {
+    match assoc(fields, key) {
+        Some(Json::Bool(value)) => Some(*value),
+        _ => None,
+    }
 }
 
-pub fn string_map_field<T0, T1, R>(fields: T0, key: T1) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt(key, fields) {
-    Some((crate::json::Object(entries))) => {
-      let pairs = list_filter_map((|(name, value)|{
-        match value {
-          crate::json::String(text) => Some((name, text)), _ => None
+pub fn string_map_field(fields: &[(String, Json)], key: &str) -> Option<Vec<(String, String)>> {
+    match assoc(fields, key) {
+        Some(Json::Object(entries)) => {
+            let pairs: Vec<(String, String)> = entries
+                .iter()
+                .filter_map(|(name, value)| match value {
+                    Json::String(text) => Some((name.clone(), text.clone())),
+                    _ => None,
+                })
+                .collect();
+            if pairs.len() == entries.len() {
+                Some(pairs)
+            } else {
+                None
+            }
         }
-      }), entries);
-      if (list_length(pairs) == list_length(entries)) {
-        Some(pairs)
-      } else {
-        None
-      }
-    }, _ => None
-  }
+        _ => None,
+    }
 }
 
-pub fn positive_int<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    value @ crate::json::Number(_) => (match crate::json::as_int(value) {
-      Some(n) if (n> 0) => Some(n), _ => None
-    }), _ => None
-  }
-  /* A bare number is the V1 timeout: it bounds every phase. */
+pub fn positive_int(value: &Json) -> Option<i64> {
+    match value {
+        Json::Number(_) => match crate::json::as_int(value) {
+            Some(n) if n > 0 => Some(n),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
-pub fn decode_timeout<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    value @ crate::json::Number(_) => option_map((|ms|{
-      Timeout {
-        startup: Some(ms), catalog: Some(ms), execution: Some(ms)
-      }
-    }), (positive_int(value))), crate::json::Object(fields) => {
-      let field = |key|{
-        match list_assoc_opt(key, fields) {
-          Some(value) => positive_int(value), None => None
+// A bare number is the V1 timeout: it bounds every phase.
+pub fn decode_timeout(value: &Json) -> Option<Timeout> {
+    match value {
+        Json::Number(_) => positive_int(value).map(|ms| Timeout {
+            startup: Some(ms),
+            catalog: Some(ms),
+            execution: Some(ms),
+        }),
+        Json::Object(fields) => {
+            let field = |key: &str| match assoc(fields, key) {
+                Some(value) => positive_int(value),
+                None => None,
+            };
+            Some(Timeout {
+                startup: field("startup"),
+                catalog: field("catalog"),
+                execution: field("execution"),
+            })
         }
-      };
-      Some(Timeout {
-        startup: field("startup"), catalog: field("catalog"), execution: field("execution")
-      })
-    }, _ => None
-  }
+        _ => None,
+    }
 }
 
-pub fn timeout_field<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt("timeout", fields) {
-    Some(value) => decode_timeout(value), None => None
-  }
+pub fn timeout_field(fields: &[(String, Json)]) -> Option<Timeout> {
+    match assoc(fields, "timeout") {
+        Some(value) => decode_timeout(value),
+        None => None,
+    }
 }
 
-pub fn protocol_field<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match string_field(fields, "protocol") {
-    Some(text) => protocol_of_string(text), None => None
-  }
-  /* enabled (V1) migrates to disabled; an explicit disabled wins. */
+pub fn protocol_field(fields: &[(String, Json)]) -> Option<Protocol> {
+    match string_field(fields, "protocol") {
+        Some(text) => protocol_of_string(&text),
+        None => None,
+    }
 }
 
-pub fn disabled_field<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match bool_field(fields, "disabled") {
-    value @ Some(_) => value, None => option_map(rt_not /* RT-TODO: not fn */, (bool_field(fields, "enabled")))
-  }
+// enabled (V1) migrates to disabled; an explicit disabled wins.
+pub fn disabled_field(fields: &[(String, Json)]) -> Option<bool> {
+    match bool_field(fields, "disabled") {
+        Some(value) => Some(value),
+        None => bool_field(fields, "enabled").map(|enabled| !enabled),
+    }
 }
 
-pub fn decode_oauth<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  /* snake_case is current; camelCase is the V1 spelling and wins
-       when both are given (normalize.ts camelCaseLegacyOAuth). */
-  {
-    let pick = |snake, camel|{
-      match string_field(fields, camel) {
-        value @ Some(_) => value, None => string_field(fields, snake)
-      }
+pub fn decode_oauth(fields: &[(String, Json)]) -> Oauth {
+    // snake_case is current; camelCase is the V1 spelling and wins
+    // when both are given (normalize.ts camelCaseLegacyOAuth).
+    let pick = |snake: &str, camel: &str| match string_field(fields, camel) {
+        Some(value) => Some(value),
+        None => string_field(fields, snake),
     };
     Oauth {
-      client_id: pick("client_id", "clientId"), client_secret: pick("client_secret", "clientSecret"), scope: string_field(fields,
-      "scope"), callback_port:(match (list_assoc_opt("callbackPort", fields), list_assoc_opt("callback_port",
-      fields)) {
-        (Some(value), _|None, Some(value)) => (match crate::json::as_int(value) {
-          Some(port) if ((port >= 1) &&(port <= 65535)) => Some(port), _ => None
-        }), (None, None) => None
-      }), redirect_uri: pick("redirect_uri", "redirectUri"), auth_server_metadata_url: string_field(fields,
-      "auth_server_metadata_url")
+        client_id: pick("client_id", "clientId"),
+        client_secret: pick("client_secret", "clientSecret"),
+        scope: string_field(fields, "scope"),
+        callback_port: match (
+            assoc(fields, "callbackPort"),
+            assoc(fields, "callback_port"),
+        ) {
+            (Some(value), _) | (None, Some(value)) => {
+                match crate::json::as_int(value) {
+                    Some(port) if (1..=65535).contains(&port) => Some(port),
+                    _ => None,
+                }
+            }
+            (None, None) => None,
+        },
+        redirect_uri: pick("redirect_uri", "redirectUri"),
+        auth_server_metadata_url: string_field(fields, "auth_server_metadata_url"),
     }
-  }
 }
 
-pub fn oauth_field<T0, R>(fields: T0) -> R /* RT-TODO: signature types */ {
-  match list_assoc_opt("oauth", fields) {
-    Some((crate::json::Bool(false))) => Oauth_disabled, Some((crate::json::Object(oauth))) => Oauth_config((decode_oauth(oauth))),
-    _ => Oauth_default
-  }
-}
-
-pub fn decode_server<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => (match string_field(fields, "type") {
-      Some("local") => (match list_assoc_opt("command", fields) {
-        Some((crate::json::Array(items))) => {
-          let command = list_filter_map((|_arg|match _arg {
-            crate::json::String(text) => Some(text), _ => None
-          }), items);
-          if (list_length(command) != list_length(items)) {
-            None
-          } else {
-            Some((Local(Local {
-              command, cwd: string_field(fields, "cwd"), environment: string_map_field(fields, "environment"),
-              disabled: disabled_field(fields), codemode: bool_field(fields, "codemode"), timeout: timeout_field(fields),
-              protocol: protocol_field(fields), pool: bool_field(fields, "pool")
-            })))
-          }
-        }, _ => None
-      }), Some("remote") => (match string_field(fields, "url") {
-        Some(url) => Some((Remote(Remote {
-          url, headers: string_map_field(fields, "headers"), oauth: oauth_field(fields), identity: string_field(fields,
-          "identity"), disabled: disabled_field(fields), codemode: bool_field(fields, "codemode"), timeout: timeout_field(fields),
-          protocol: protocol_field(fields), pool: bool_field(fields, "pool")
-        }))), None => None
-      }), _ => None
-    }), _ => None
-  }
-}
-
-pub fn is_direct_legacy<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => ((string_field(fields, "type") == Some("local")) ||(string_field(fields,
-    "type") == Some("remote"))), _ => false
-  }
-  /* Decode the value of the top-level "mcp" config key. Native
-     {timeout, servers} and legacy direct server entries coexist;
-     native entries win on a name clash (mergeMaps legacy, native).
-     Enabled-only legacy entries are omitted. */
-}
-
-pub fn decode_config<T0, R>(value: T0) -> R /* RT-TODO: signature types */ {
-  match value {
-    crate::json::Object(fields) => {
-      let timeout = match list_assoc_opt("timeout", fields) {
-        Some(value) if (!(is_direct_legacy(value))) => decode_timeout(value), _ => None
-      };
-      {
-        let native = match list_assoc_opt("servers", fields) {
-          Some((crate::json::Object(entries))) if (!(is_direct_legacy((crate::json::Object(entries))))) => list_filter_map((|(name,
-          server)|{
-            option_map((|server|{
-              (name, server)
-            }), (decode_server(server)))
-          }), entries), _ => vec![]
-        };
-        {
-          let legacy = list_filter_map((|(name, server)|{
-            if ((name == "servers") ||(name == "timeout")) {
-              None
-            } else {
-              match server {
-                crate::json::Object(entry) if ((string_field(entry, "type") == None) &&(bool_field(entry, "enabled") != None)) =>
-                None, _ => option_map((|server|{
-                  (name, server)
-                }), (decode_server(server)))
-              }
-            }
-          }), fields);
-          {
-            let servers = rt_pipe(rt_pipe(legacy, list_filter((|(name, _)|{
-              (!(list_mem_assoc(name, native)))
-            }))) /* RT-TODO: pipe */, |kept|{
-              (kept + native)
-            }) /* RT-TODO: pipe */;
-            Config {
-              timeout, servers
-            }
-          }
+pub fn oauth_field(fields: &[(String, Json)]) -> OauthSetting {
+    match assoc(fields, "oauth") {
+        Some(Json::Bool(false)) => OauthSetting::Oauth_disabled,
+        Some(Json::Object(oauth)) => {
+            OauthSetting::Oauth_config(decode_oauth(oauth))
         }
-      }
-    }, _ => empty_config
-  }
+        _ => OauthSetting::Oauth_default,
+    }
 }
 
-pub fn of_config<T0, R>(config: T0) -> R /* RT-TODO: signature types */ {
-  match rt_cons(list_assoc_opt("mcp", config.crate), rt_cons(config, extra) /* RT-TODO: cons */) /* RT-TODO: cons */ {
-    Some(value) => decode_config(value), None => empty_config
-  }
-  /* ---------- config encoding (mcp add) ---------- */
+pub fn decode_server(value: &Json) -> Option<ServerConfig> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match string_field(fields, "type").as_deref() {
+        Some("local") => match assoc(fields, "command") {
+            Some(Json::Array(items)) => {
+                let command: Vec<String> = items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Json::String(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if command.len() != items.len() {
+                    None
+                } else {
+                    Some(ServerConfig::Local(Local {
+                        command,
+                        cwd: string_field(fields, "cwd"),
+                        environment: string_map_field(fields, "environment"),
+                        disabled: disabled_field(fields),
+                        codemode: bool_field(fields, "codemode"),
+                        timeout: timeout_field(fields),
+                        protocol: protocol_field(fields),
+                        pool: bool_field(fields, "pool"),
+                    }))
+                }
+            }
+            _ => None,
+        },
+        Some("remote") => match string_field(fields, "url") {
+            Some(url) => Some(ServerConfig::Remote(Remote {
+                url,
+                headers: string_map_field(fields, "headers"),
+                oauth: oauth_field(fields),
+                identity: string_field(fields, "identity"),
+                disabled: disabled_field(fields),
+                codemode: bool_field(fields, "codemode"),
+                timeout: timeout_field(fields),
+                protocol: protocol_field(fields),
+                pool: bool_field(fields, "pool"),
+            })),
+            None => None,
+        },
+        _ => None,
+    }
 }
 
-pub fn timeout_to_json<T0, R>(timeout: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let fields = list_filter_map((|(key, value)|{
-      option_map((|ms|{
-        (key, crate::json::Number((string_of_int(ms))))
-      }), value)
-    }), vec![("startup", timeout.startup), ("catalog", timeout.catalog), ("execution", timeout.execution)]);
-    crate::json::Object(fields)
-  }
+pub fn is_direct_legacy(value: &Json) -> bool {
+    match value {
+        Json::Object(fields) => {
+            string_field(fields, "type").as_deref() == Some("local")
+                || string_field(fields, "type").as_deref() == Some("remote")
+        }
+        _ => false,
+    }
 }
 
-pub fn string_map_to_json<T0, R>(pairs: T0) -> R /* RT-TODO: signature types */ {
-  crate::json::Object((list_map((|(key, value)|{
-    (key, crate::json::String(value))
-  }), pairs)))
+// Decode the value of the top-level "mcp" config key. Native
+// {timeout, servers} and legacy direct server entries coexist;
+// native entries win on a name clash (mergeMaps legacy, native).
+// Enabled-only legacy entries are omitted.
+pub fn decode_config(value: &Json) -> Config {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return empty_config(),
+    };
+    let timeout = match assoc(fields, "timeout") {
+        Some(value) if !is_direct_legacy(value) => decode_timeout(value),
+        _ => None,
+    };
+    let native: Vec<(String, ServerConfig)> = match assoc(fields, "servers") {
+        Some(Json::Object(entries))
+            if !is_direct_legacy(&Json::Object(entries.clone())) =>
+        {
+            entries
+                .iter()
+                .filter_map(|(name, server)| {
+                    decode_server(server)
+                        .map(|server| (name.clone(), server))
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let legacy: Vec<(String, ServerConfig)> = fields
+        .iter()
+        .filter_map(|(name, server)| {
+            if name == "servers" || name == "timeout" {
+                return None;
+            }
+            match server {
+                Json::Object(entry)
+                    if string_field(entry, "type").is_none()
+                        && bool_field(entry, "enabled").is_some() =>
+                {
+                    None
+                }
+                _ => decode_server(server)
+                    .map(|server| (name.clone(), server)),
+            }
+        })
+        .collect();
+    let mut servers: Vec<(String, ServerConfig)> = legacy
+        .into_iter()
+        .filter(|(name, _)| !native.iter().any(|(kept, _)| kept == name))
+        .collect();
+    servers.extend(native);
+    Config { timeout, servers }
 }
 
-pub fn oauth_to_json<T0, R>(oauth: T0) -> R /* RT-TODO: signature types */ {
-  crate::json::Object(((list_filter_map((|(key, value)|{
-    option_map((|text|{
-      (key, crate::json::String(text))
-    }), value)
-  }), vec![("client_id", oauth.client_id), ("client_secret", oauth.client_secret), ("scope", oauth.scope),
-  ("redirect_uri", oauth.redirect_uri), ("auth_server_metadata_url", oauth.auth_server_metadata_url)]) + match oauth.callback_port {
-    Some(port) => vec![("callback_port", crate::json::Number((string_of_int(port))))], None => vec![]
-  })))
+// OCaml: of_config reads config.Config.extra, the (string * Json.t)
+// list of unmodelled top-level config keys.
+pub fn of_config(extra: &[(String, Json)]) -> Config {
+    match assoc(extra, "mcp") {
+        Some(value) => decode_config(value),
+        None => empty_config(),
+    }
 }
 
-pub fn server_to_json<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    Local(local) => crate::json::Object(((((((vec![("type", crate::json::String("local")), ("command", crate::json::Array((list_map((|arg|{
-      crate::json::String(arg)
-    }), local.command))))] + list_filter_map((|(key, value)|{
-      option_map((|text|{
-        (key, crate::json::String(text))
-      }), value)
-    }), vec![("cwd", local.cwd)])) +(match local.environment {
-      Some(pairs) => vec![("environment", string_map_to_json(pairs))], None => vec![]
-    })) + list_filter_map((|(key, value)|{
-      option_map((|flag|{
-        (key, crate::json::Bool(flag))
-      }), value)
-    }), vec![("disabled", local.disabled), ("codemode", local.codemode), ("pool", local.pool)])) +(match local.timeout {
-      Some(timeout) => vec![("timeout", timeout_to_json(timeout))], None => vec![]
-    })) + match local.protocol {
-      Some(protocol) => vec![("protocol", crate::json::String((protocol_to_string(protocol))))], None => vec![]
-    }))), Remote(remote) => crate::json::Object((((((((vec![("type", crate::json::String("remote")), ("url",
-    crate::json::String(remote.url))] +(match remote.headers {
-      Some(pairs) => vec![("headers", string_map_to_json(pairs))], None => vec![]
-    })) +(match remote.oauth {
-      Oauth_default => vec![], Oauth_disabled => vec![("oauth", crate::json::Bool(false))], Oauth_config(oauth) => vec![("oauth",
-      oauth_to_json(oauth))]
-    })) + list_filter_map((|(key, value)|{
-      option_map((|text|{
-        (key, crate::json::String(text))
-      }), value)
-    }), vec![("identity", remote.identity)])) + list_filter_map((|(key, value)|{
-      option_map((|flag|{
-        (key, crate::json::Bool(flag))
-      }), value)
-    }), vec![("disabled", remote.disabled), ("codemode", remote.codemode), ("pool", remote.pool)])) +(match remote.timeout {
-      Some(timeout) => vec![("timeout", timeout_to_json(timeout))], None => vec![]
-    })) + match remote.protocol {
-      Some(protocol) => vec![("protocol", crate::json::String((protocol_to_string(protocol))))], None => vec![]
-    })))
-  }
-  /* ---------- status and mcp list ---------- */
+// ---------- config encoding (mcp add) ----------
+
+pub fn timeout_to_json(timeout: &Timeout) -> Json {
+    let fields: Vec<(String, Json)> = [
+        ("startup", timeout.startup),
+        ("catalog", timeout.catalog),
+        ("execution", timeout.execution),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| {
+        value.map(|ms| (key.to_string(), Json::Number(ms.to_string())))
+    })
+    .collect();
+    Json::Object(fields)
 }
 
+pub fn string_map_to_json(pairs: &[(String, String)]) -> Json {
+    Json::Object(
+        pairs
+            .iter()
+            .map(|(key, value)| (key.clone(), Json::String(value.clone())))
+            .collect(),
+    )
+}
+
+pub fn oauth_to_json(oauth: &Oauth) -> Json {
+    let mut fields: Vec<(String, Json)> = [
+        ("client_id", &oauth.client_id),
+        ("client_secret", &oauth.client_secret),
+        ("scope", &oauth.scope),
+        ("redirect_uri", &oauth.redirect_uri),
+        (
+            "auth_server_metadata_url",
+            &oauth.auth_server_metadata_url,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| {
+        value
+            .as_ref()
+            .map(|text| (key.to_string(), Json::String(text.clone())))
+    })
+    .collect();
+    if let Some(port) = oauth.callback_port {
+        fields.push((
+            "callback_port".to_string(),
+            Json::Number(port.to_string()),
+        ));
+    }
+    Json::Object(fields)
+}
+
+pub fn server_to_json(server: &ServerConfig) -> Json {
+    fn opt_string(fields: &mut Vec<(String, Json)>, key: &str, value: &Option<String>) {
+        if let Some(text) = value {
+            fields.push((key.to_string(), Json::String(text.clone())));
+        }
+    }
+    fn opt_bool(fields: &mut Vec<(String, Json)>, key: &str, value: Option<bool>) {
+        if let Some(flag) = value {
+            fields.push((key.to_string(), Json::Bool(flag)));
+        }
+    }
+    match server {
+        ServerConfig::Local(local) => {
+            let mut fields: Vec<(String, Json)> = vec![
+                ("type".to_string(), jstr("local")),
+                (
+                    "command".to_string(),
+                    Json::Array(
+                        local.command.iter().map(|arg| jstr(arg)).collect(),
+                    ),
+                ),
+            ];
+            opt_string(&mut fields, "cwd", &local.cwd);
+            if let Some(pairs) = &local.environment {
+                fields.push((
+                    "environment".to_string(),
+                    string_map_to_json(pairs),
+                ));
+            }
+            opt_bool(&mut fields, "disabled", local.disabled);
+            opt_bool(&mut fields, "codemode", local.codemode);
+            opt_bool(&mut fields, "pool", local.pool);
+            if let Some(timeout) = &local.timeout {
+                fields.push((
+                    "timeout".to_string(),
+                    timeout_to_json(timeout),
+                ));
+            }
+            if let Some(protocol) = local.protocol {
+                fields.push((
+                    "protocol".to_string(),
+                    jstr(protocol_to_string(protocol)),
+                ));
+            }
+            Json::Object(fields)
+        }
+        ServerConfig::Remote(remote) => {
+            let mut fields: Vec<(String, Json)> = vec![
+                ("type".to_string(), jstr("remote")),
+                ("url".to_string(), Json::String(remote.url.clone())),
+            ];
+            if let Some(pairs) = &remote.headers {
+                fields
+                    .push(("headers".to_string(), string_map_to_json(pairs)));
+            }
+            match &remote.oauth {
+                OauthSetting::Oauth_default => {}
+                OauthSetting::Oauth_disabled => {
+                    fields.push(("oauth".to_string(), Json::Bool(false)));
+                }
+                OauthSetting::Oauth_config(oauth) => {
+                    fields.push(("oauth".to_string(), oauth_to_json(oauth)));
+                }
+            }
+            opt_string(&mut fields, "identity", &remote.identity);
+            opt_bool(&mut fields, "disabled", remote.disabled);
+            opt_bool(&mut fields, "codemode", remote.codemode);
+            opt_bool(&mut fields, "pool", remote.pool);
+            if let Some(timeout) = &remote.timeout {
+                fields.push((
+                    "timeout".to_string(),
+                    timeout_to_json(timeout),
+                ));
+            }
+            if let Some(protocol) = remote.protocol {
+                fields.push((
+                    "protocol".to_string(),
+                    jstr(protocol_to_string(protocol)),
+                ));
+            }
+            Json::Object(fields)
+        }
+    }
+}
+
+// ---------- status and mcp list ----------
+
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum Status {
-  Connected, Pending, Disabled, Failed(String), Needs_auth(String),
+    Connected,
+    Pending,
+    Disabled,
+    Failed(String),
+    Needs_auth(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub struct ServerStatus {
-  pub name: String,
-  pub status: crate::mcp::Status,
-  pub title: Option<String>,
+    pub name: String,
+    pub status: Status,
+    pub title: Option<String>,
 }
 
-pub fn status_to_string<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    Connected => "connected", Pending => "pending", Disabled => "disabled", Failed(_) => "failed", Needs_auth(_) => "needs_auth"
-  }
-  /* list.ts: sorted by name, icon + padded name + two spaces +
-     description; empty is "No MCP servers configured". */
-}
-
-pub fn render_list<T0, R>(servers: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let servers = list_sort((|a, b|{
-      string_compare(a.name, b.name)
-    }), servers);
-    match servers {
-      [] => "No MCP servers configured\n", _ => {
-        let width = list_fold_left((|acc, server|{
-          max(acc, (string_length(server.name)))
-        }), 0, servers);
-        {
-          let icon = |_arg|match _arg {
-            Connected => "✓", Needs_auth(_) => "⚠", Failed(_) => "✗", Pending|Disabled => "○"
-          };
-          {
-            let describe = |_arg|match _arg {
-              Needs_auth(_) => "needs authentication", Failed(error) => ("failed: " + error), status => status_to_string(status)
-            };
-            rt_pipe(rt_pipe(rt_pipe(servers, list_map((|server|{
-              format!("{} {:<width$}  {}", (icon(server.status)), width, server.name, (describe(server.status)))
-            }))) /* RT-TODO: pipe */, string_concat("\n")) /* RT-TODO: pipe */, |text|{
-              (text + "\n")
-            }) /* RT-TODO: pipe */
-          }
-        }
-      }
+pub fn status_to_string(status: &Status) -> &'static str {
+    match status {
+        Status::Connected => "connected",
+        Status::Pending => "pending",
+        Status::Disabled => "disabled",
+        Status::Failed(_) => "failed",
+        Status::Needs_auth(_) => "needs_auth",
     }
-  }
-  /* ---------- mcp add ---------- */
 }
 
+// list.ts: sorted by name, icon + padded name + two spaces +
+// description; empty is "No MCP servers configured".
+pub fn render_list(servers: &[ServerStatus]) -> String {
+    let mut servers: Vec<&ServerStatus> = servers.iter().collect();
+    servers.sort_by(|a, b| a.name.cmp(&b.name));
+    if servers.is_empty() {
+        return "No MCP servers configured\n".to_string();
+    }
+    let width = servers
+        .iter()
+        .map(|server| server.name.len())
+        .max()
+        .unwrap_or(0);
+    fn icon(status: &Status) -> &'static str {
+        match status {
+            Status::Connected => "✓",
+            Status::Needs_auth(_) => "⚠",
+            Status::Failed(_) => "✗",
+            Status::Pending | Status::Disabled => "○",
+        }
+    }
+    fn describe(status: &Status) -> String {
+        match status {
+            Status::Needs_auth(_) => "needs authentication".to_string(),
+            Status::Failed(error) => format!("failed: {}", error),
+            status => status_to_string(status).to_string(),
+        }
+    }
+    let text = servers
+        .iter()
+        .map(|server| {
+            format!(
+                "{} {:<width$}  {}",
+                icon(&server.status),
+                server.name,
+                describe(&server.status),
+                width = width
+            )
+        })
+        .collect::<Vec<String>>()
+        .join("\n");
+    format!("{}\n", text)
+}
+
+// ---------- mcp add ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AddInput {
-  pub name: String,
-  pub command: Vec<String>,
-  pub url: Option<String>,
-  pub headers: Option<Vec<(String,
-  String) >>, pub environment: Option<Vec<(String, String) >>, pub global: bool,
+    pub name: String,
+    pub command: Vec<String>,
+    pub url: Option<String>,
+    pub headers: Option<Vec<(String, String)>>,
+    pub environment: Option<Vec<(String, String)>>,
+    pub global: bool,
 }
 
-pub fn url_can_parse<T0, R>(url: T0) -> R /* RT-TODO: signature types */ {
-  match string_index_opt(url, ':') {
-    Some(index) if (index> 0) => {
-      let scheme = string_sub(url, 0, index);
-      ((((string_length(scheme)> 0) &&({
-        let first = scheme[0];
-        ((((first >= 'a') &&(first <= 'z'))) ||(((first >= 'A') &&(first <= 'Z'))))
-      })) &&string_for_all((|c|{
-        ((((((((c >= 'a') &&(c <= 'z'))) ||(((c >= 'A') &&(c <= 'Z')))) ||(((c >= '0') &&(c <= '9')))) ||(c == '+')) ||(c == '-')) ||
-        (c == '.'))
-      }), scheme)) &&(string_length(url)>(index + 1)))
-    }, _ => false
-  }
-  /* add.ts validation order and wording. */
-}
-
-pub fn add_server<T0, R>(input: T0) -> R /* RT-TODO: signature types */ {
-  /* add.ts: empty --url is falsy, treated as not provided. */ {
-    let has_command = (input.command != vec![]);
-    {
-      let url = match input.url {
-        Some("") => None, url => url
-      };
-      match url {
-        Some(_) if has_command => Error("Provide either --url <url> or a command after --, not both"), None if (!has_command) =>
-        Error("Provide either --url <url> or a command after --"), Some(url) if (!(url_can_parse(url))) => Error((("Invalid URL: " + url))),
-        Some(_) if (input.environment != None) => Error("--env is only valid for local MCP servers"), None if (input.headers != None) =>
-        Error("--header is only valid for remote MCP servers"), Some(url) => Ok((Remote(Remote {
-          url, headers: input.headers, oauth: Oauth_default, identity: None, disabled: None, codemode: None,
-          timeout: None, protocol: None, pool: None
-        }))), None => Ok((Local(Local {
-          command: input.command, cwd: None, environment: input.environment, disabled: None, codemode: None,
-          timeout: None, protocol: None, pool: None
-        })))
-      }
-    }
-  }
-  /* add.ts resolveConfigPath candidates, in order. */
-}
-
-pub fn config_candidates<T0, R>(directory: T0) -> R /* RT-TODO: signature types */ {
-  vec![filename_concat(directory, "opencode.json"), filename_concat(directory, "opencode.jsonc"), filename_concat((filename_concat(directory,
-  ".opencode")), "opencode.json"), filename_concat((filename_concat(directory, ".opencode")), "opencode.jsonc")]
-}
-
-pub fn resolve_config_path<T0, R>(directory: T0) -> R /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */ {
-    let candidates = config_candidates(directory);
-    match list_find_opt((|path|{
-      (match rt_try({
-        ((unix_stat(path)).unix_st_kind == unix_S_REG)
-      }) {
-        _ => false
-      } /* RT-TODO: try */)(candidates)
-    })) {
-      Some(path) => path, None => list_hd(candidates)
-    }
-  }
-}
-
-pub fn set_field<T0, T1, T2, R>(fields: T0, key: T1, value: T2) -> R /* RT-TODO: signature types */ {
-  if list_mem_assoc(key, fields) {
-    list_map((|(name, old)|{
-      if (name == key) {
-        (name, value)
-      } else {
-        (name, old)
-      }
-    }), fields)
-  } else {
-    (fields + vec![(key, value)])
-  }
-  /* add.ts write(): set mcp.servers.<name> in the config document,
-     editing the JSONC in place so comments/formatting survive. */
-}
-
-pub fn add_to_config_text<T0, T1, T2, R>(text: T0, name: T1, server: T2) -> R /* RT-TODO: signature types */ {
-  match crate::jsonc_edit::modify(text, vec!["mcp", "servers", name], (server_to_json(server))) {
-    Some(updated) => if string_ends_with(/*~suffix*/ "\n", updated) {
-      updated
-    } else {
-      (updated + "\n")
-    }, None => {
-      let document = match crate::json::parse(text) {
-        Ok((crate::json::Object(fields))) => fields, Ok(_) => vec![], Error(_) => vec![]
-      };
-      {
-        let mcp_fields = match list_assoc_opt("mcp", document) {
-          Some((crate::json::Object(fields))) => fields, _ => vec![]
-        };
-        {
-          let server_fields = match list_assoc_opt("servers", mcp_fields) {
-            Some((crate::json::Object(fields))) => fields, _ => vec![]
-          };
-          {
-            let mcp_fields = set_field(mcp_fields, "servers", (crate::json::Object((set_field(server_fields,
-            name, (server_to_json(server)))))));
-            (crate::json::to_string_pretty((crate::json::Object((set_field(document, "mcp", (crate::json::Object(mcp_fields))))))) + "\n")
-          }
+pub fn url_can_parse(url: &str) -> bool {
+    match url.find(':') {
+        Some(index) if index > 0 => {
+            let scheme = &url[..index];
+            !scheme.is_empty()
+                && scheme.as_bytes()[0].is_ascii_alphabetic()
+                && scheme.bytes().all(|c| {
+                    c.is_ascii_alphanumeric() || c == b'+' || c == b'-' || c == b'.'
+                })
+                && url.len() > index + 1
         }
-      }
+        _ => false,
     }
-  }
 }
 
-pub fn added_message<T0, T1, R>(name: T0, config_path: T1) -> R /* RT-TODO: signature types */ {
-  format!("MCP server \"{}\" added to {}\n", name, config_path) /* ---------- tool naming and permission ---------- */ /* runtime.ts normalizedName */
+// add.ts validation order and wording.
+pub fn add_server(input: &AddInput) -> Result<ServerConfig, String> {
+    let has_command = !input.command.is_empty();
+    // add.ts: empty --url is falsy, treated as not provided.
+    let url = match &input.url {
+        Some(url) if url.is_empty() => None,
+        url => url.clone(),
+    };
+    match &url {
+        Some(_) if has_command => Err(
+            "Provide either --url <url> or a command after --, not both"
+                .to_string(),
+        ),
+        None if !has_command => Err(
+            "Provide either --url <url> or a command after --".to_string(),
+        ),
+        Some(url) if !url_can_parse(url) => {
+            Err(format!("Invalid URL: {}", url))
+        }
+        Some(_) if input.environment.is_some() => {
+            Err("--env is only valid for local MCP servers".to_string())
+        }
+        None if input.headers.is_some() => {
+            Err("--header is only valid for remote MCP servers".to_string())
+        }
+        Some(url) => Ok(ServerConfig::Remote(Remote {
+            url: url.clone(),
+            headers: input.headers.clone(),
+            oauth: OauthSetting::Oauth_default,
+            identity: None,
+            disabled: None,
+            codemode: None,
+            timeout: None,
+            protocol: None,
+            pool: None,
+        })),
+        None => Ok(ServerConfig::Local(Local {
+            command: input.command.clone(),
+            cwd: None,
+            environment: input.environment.clone(),
+            disabled: None,
+            codemode: None,
+            timeout: None,
+            protocol: None,
+            pool: None,
+        })),
+    }
 }
 
-pub fn normalized_name<T0, R>(name: T0) -> R /* RT-TODO: signature types */ {
-  string_map((|c|{
-    if (((((((c >= 'a') &&(c <= 'z'))) ||(((c >= 'A') &&(c <= 'Z')))) ||(((c >= '0') &&(c <= '9')))) ||(c == '_')) ||(c == '-')) {
-      c
+// add.ts resolveConfigPath candidates, in order.
+pub fn config_candidates(directory: &str) -> Vec<String> {
+    let join = |a: &str, b: &str| {
+        std::path::Path::new(a)
+            .join(b)
+            .to_string_lossy()
+            .into_owned()
+    };
+    vec![
+        join(directory, "opencode.json"),
+        join(directory, "opencode.jsonc"),
+        join(&join(directory, ".opencode"), "opencode.json"),
+        join(&join(directory, ".opencode"), "opencode.jsonc"),
+    ]
+}
+
+pub fn resolve_config_path(directory: &str) -> String {
+    let candidates = config_candidates(directory);
+    for path in &candidates {
+        // try (Unix.stat path).st_kind = S_REG with _ -> false
+        if std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false) {
+            return path.clone();
+        }
+    }
+    candidates[0].clone()
+}
+
+pub fn set_field(fields: Vec<(String, Json)>, key: &str, value: Json) -> Vec<(String, Json)> {
+    if fields.iter().any(|(name, _)| name == key) {
+        fields
+            .into_iter()
+            .map(|(name, old)| {
+                if name == key {
+                    (name, value.clone())
+                } else {
+                    (name, old)
+                }
+            })
+            .collect()
     } else {
-      '_'
+        let mut fields = fields;
+        fields.push((key.to_string(), value));
+        fields
     }
-  }), name) /* tool/mcp.ts namespace + name */
 }
 
-pub fn namespace<T0, R>(server: T0) -> R /* RT-TODO: signature types */ {
-  normalized_name(server)
-}
-
-pub fn tool_name<T0, T1, R>(server: T0, tool: T1) -> R /* RT-TODO: signature types */ {
-  ((string_map((|c|{
-    if (c == '.') {
-      '_'
-    } else {
-      c
+// add.ts write(): set mcp.servers.<name> in the config document,
+// editing the JSONC in place so comments/formatting survive.
+pub fn add_to_config_text(text: &str, name: &str, server: &ServerConfig) -> String {
+    match crate::jsonc_edit::modify(
+        text,
+        vec!["mcp", "servers", name],
+        server_to_json(server),
+    ) {
+        Some(updated) => {
+            if updated.ends_with('\n') {
+                updated
+            } else {
+                format!("{}\n", updated)
+            }
+        }
+        None => {
+            let document = match crate::json::parse(text) {
+                Ok(Json::Object(fields)) => fields,
+                _ => Vec::new(),
+            };
+            let mcp_fields = match assoc(&document, "mcp") {
+                Some(Json::Object(fields)) => fields.clone(),
+                _ => Vec::new(),
+            };
+            let server_fields = match assoc(&mcp_fields, "servers") {
+                Some(Json::Object(fields)) => fields.clone(),
+                _ => Vec::new(),
+            };
+            let mcp_fields = set_field(
+                mcp_fields,
+                "servers",
+                Json::Object(set_field(
+                    server_fields,
+                    name,
+                    server_to_json(server),
+                )),
+            );
+            format!(
+                "{}\n",
+                crate::json::to_string_pretty(&Json::Object(set_field(
+                    document,
+                    "mcp",
+                    Json::Object(mcp_fields),
+                )))
+            )
+        }
     }
-  }), (namespace(server))) + "_") + normalized_name(tool))
 }
 
+pub fn added_message(name: &str, config_path: &str) -> String {
+    format!("MCP server \"{}\" added to {}\n", name, config_path)
+}
+
+// ---------- tool naming and permission ----------
+
+// runtime.ts normalizedName
+pub fn normalized_name(name: &str) -> String {
+    name.bytes()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == b'_' || c == b'-' {
+                c as char
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+// tool/mcp.ts namespace + name
+pub fn namespace(server: &str) -> String {
+    normalized_name(server)
+}
+
+pub fn tool_name(server: &str, tool: &str) -> String {
+    format!(
+        "{}_{}",
+        namespace(server).replace('.', "_"),
+        normalized_name(tool)
+    )
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PermissionRequest {
-  pub action: String,
-  pub resources: Vec<String>,
-  pub save: Vec<String>,
-  pub metadata_input: crate::json::Json,
+    pub action: String,
+    pub resources: Vec<String>,
+    pub save: Vec<String>,
+    pub metadata_input: Json,
 }

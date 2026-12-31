@@ -24,7 +24,7 @@
 
 use crate::json::Json;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct PermissionRequest {
     pub action: String,
     pub resources: Vec<String>,
@@ -62,18 +62,18 @@ pub mod skill {
         "The ID of an available skill or a skill explicitly referenced by the user"
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Input {
         pub id: String,
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Output {
         pub directory: String,
         pub content: String,
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct SkillResult {
         pub output: Output,
         pub content: String,
@@ -242,8 +242,8 @@ pub mod skill {
         input: &Input,
     ) -> Result<SkillResult, crate::tool_task::Failure>
     where
-        A: Fn(&PermissionRequest) -> bool,
-        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String>,
+        A: Fn(&PermissionRequest) -> bool + Drop,
+        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop,
     {
         match resolve(&input.id) {
             Err(_) => Err(crate::tool_task::Failure {
@@ -252,7 +252,7 @@ pub mod skill {
             }),
             Ok(None) => Err(crate::tool_task::failure(
                 None,
-                &unable_to_load(&input.id),
+                unable_to_load(&input.id),
             )),
             Ok(Some(skill)) => {
                 if !authorize(&permission_request(&skill)) {
@@ -302,8 +302,8 @@ pub mod skill {
         input: &Input,
     ) -> Result<SkillResult, String>
     where
-        A: Fn(&PermissionRequest) -> bool,
-        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String>,
+        A: Fn(&PermissionRequest) -> bool + Drop,
+        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Drop,
     {
         execute_typed(authorize, resolve, input)
             .map_err(|failure| failure.message)
@@ -356,7 +356,7 @@ pub mod wait {
 
     // JobList.Item, the fields wait/cancel read. [kind] is one of
     // codemode/shell/subagent/image/video.
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Job {
         pub id: String,
         pub session_id: String,
@@ -441,13 +441,13 @@ pub mod wait {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     pub enum Steer {
         UserMessage,
         Automation,
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, PartialEq)]
     pub enum WakeReason {
         JobWake,
         Steer(Steer),
@@ -455,7 +455,7 @@ pub mod wait {
     }
 
     // SessionInbox.Item, the fields interrupt/claim read.
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct InboxItem {
         pub id: String,
         // user | synthetic | ...
@@ -478,7 +478,8 @@ pub mod wait {
                     .iter()
                     .find(|(k, _)| k == "source")
                     .map(|(_, v)| v.clone())
-                    == Some(Json::String("automation".to_string()))
+                    .is_some_and(|v| matches!(v,
+                        Json::String(ref s) if s == "automation"))
             {
                 Some(Steer::Automation)
             } else {
@@ -533,7 +534,7 @@ pub mod wait {
         output_length: Option<i64>,
     ) -> String
     where
-        F: Fn(&str) -> Option<String>,
+        F: Fn(&str) -> Option<String> + Drop,
     {
         let lines = split_lines(text);
         if lines.len() as i64 <= inline_max_lines()
@@ -632,7 +633,7 @@ pub mod wait {
         }
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Drop)]
     pub struct Finished {
         pub id: String,
         pub status: String,
@@ -653,7 +654,7 @@ pub mod wait {
         now_ms: i64,
     ) -> String
     where
-        F: Fn(&str) -> Option<String>,
+        F: Fn(&str) -> Option<String> + Drop,
     {
         let mut sections: Vec<String> = Vec::new();
         match woke_by {
@@ -740,18 +741,18 @@ pub mod wait {
         save: Save,
     ) -> String
     where
-        Now: Fn() -> i64,
-        Jobs: Fn() -> Vec<Job>,
-        Inbox: Fn() -> Vec<InboxItem>,
-        CancelInbox: Fn(&str) -> bool,
+        Now: Fn() -> i64 + Drop,
+        Jobs: Fn() -> Vec<Job> + Drop,
+        Inbox: Fn() -> Vec<InboxItem> + Drop,
+        CancelInbox: Fn(&str) -> bool + Drop,
         Collect: Fn(
             Vec<String>,
             Vec<String>,
             i64,
-            &dyn Fn() -> WakeReason,
-        ) -> (WakeReason, Vec<Finished>),
-        Get: Fn(&str) -> Option<Job>,
-        Save: Fn(&str) -> Option<String>,
+            &dyn Fn() -> WakeReason + Drop,
+        ) -> (WakeReason, Vec<Finished>) + Drop,
+        Get: Fn(&str) -> Option<Job> + Drop,
+        Save: Fn(&str) -> Option<String> + Drop,
     {
         let respond = |woke_by: WakeReason,
                        finished: &[Finished],

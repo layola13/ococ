@@ -11,7 +11,7 @@
 // - --continue without --session resolves asynchronously: no route
 // (and no tabs) mounts while resolving. It lists limit 1, order
 // desc, parentID null, archived false, in the default location's
-// directory. A match opens that session; no match (or a list_/fork
+// directory. A match opens that session; no match (or a list/fork
 // failure, after a toast) lands on home.
 // - The startup prompt fills exactly one composer. Plain --prompt,
 // --session (existing or new) and a matched --continue auto-submit
@@ -19,12 +19,14 @@
 // prompt. A --continue that resolves to home carries the prompt as
 // the home route prompt: prefilled but NOT auto-submitted.
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum PromptMode {
     Auto_submit,
     Unsent,
     No_prompt,
 }
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum Target {
     Existing_session(String),
     New_session_id(String),
@@ -32,42 +34,70 @@ pub enum Target {
     Home,
 }
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Resolution {
     pub target: Target,
     pub prompt_mode: PromptMode,
 }
 
-pub fn should_continue<T0, T1>(continue_: T0, session_id: T1) {
-  continue_ && session_id = None
+pub fn should_continue(continue_: bool, session_id: Option<String>) -> bool {
+    continue_ && session_id.is_none()
+}
 
 // app.tsx: resolving starts true only for --continue without an
 // explicit --session (root has no --fork; --fork --session is the
 // run/mini surface).
+pub fn initially_resolving(continue_: bool, session_id: Option<String>) -> bool {
+    should_continue(continue_, session_id)
 }
 
-pub fn initially_resolving<T0, T1>(continue_: T0, session_id: T1) {
-  should_continue continue_ session_id
-}
-
-pub fn resolve<T0, T1, T2, T3, T4>(session_id: T0, session_exists: T1, continue_: T2, continued_id: T3, prompt: T4) {
-  let has_prompt = match prompt { Some(text) => text != }"" | None -> false ;
-  let auto = if has_prompt { Auto_submit } else { No_prompt ;
-  match session_id {
-  Some(id) =>
-      {
-        target: 
-          (if session_exists { Existing_session id } else { New_session_id id);
-        prompt_mode:  auto;
-      },
-  None =>
-      if !continue_ { { target:  Home, prompt_mode:  auto }
-      } else {
-        match continued_id {
-        Some(id) => { target:  Continued_session id, prompt_mode:  auto },
-        None =>
-            {
-              target:  Home,
-              prompt_mode:  (if has_prompt { Unsent } else { No_prompt),
+pub fn resolve(
+    session_id: Option<String>,
+    session_exists: bool,
+    continue_: bool,
+    continued_id: Option<String>,
+    prompt: Option<String>,
+) -> Resolution {
+    let has_prompt = match prompt {
+        Some(text) => text != "",
+        None => false,
+    };
+    let auto = if has_prompt {
+        PromptMode::Auto_submit
+    } else {
+        PromptMode::No_prompt
+    };
+    match session_id {
+        Some(id) => Resolution {
+            target: if session_exists {
+                Target::Existing_session(id)
+            } else {
+                Target::New_session_id(id)
             },
+            prompt_mode: auto,
         },
-}}}}}}
+        None => {
+            if !continue_ {
+                Resolution {
+                    target: Target::Home,
+                    prompt_mode: auto,
+                }
+            } else {
+                match continued_id {
+                    Some(id) => Resolution {
+                        target: Target::Continued_session(id),
+                        prompt_mode: auto,
+                    },
+                    None => Resolution {
+                        target: Target::Home,
+                        prompt_mode: if has_prompt {
+                            PromptMode::Unsent
+                        } else {
+                            PromptMode::No_prompt
+                        },
+                    },
+                }
+            }
+        }
+    }
+}

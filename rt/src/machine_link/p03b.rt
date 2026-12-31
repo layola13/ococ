@@ -1,0 +1,566 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p03b: driver connect/start/attach/kill (driver.ts),
+// split from p03 for the 1000-line cap.
+use super::*;
+
+fn send_json(connection: &Connection, fields: Vec<(&str, crate::json::Json)>) {
+    send_message(
+        connection.clone(),
+        crate::json::Json::Object(
+            fields
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        ),
+    );
+}
+
+fn js(text: &str) -> crate::json::Json {
+    crate::json::Json::String(text.to_string())
+}
+
+pub fn driver_connect(driver: Driver, connection: Connection) {
+    let (hello, machine) = {
+        let conn = connection.inner.lock();
+        (
+            conn.hello.clone(),
+            driver.inner.lock().machine.clone(),
+        )
+    };
+    let mut lost: Vec<(String, DriverProcess, String)> = vec![];
+    {
+        let mut inner = driver.inner.lock();
+        let restarted = match &inner.instance {
+            Some(instance) => *instance != hello.instance,
+            None => false,
+        };
+        inner.instance = Some(hello.instance.clone());
+        inner.connection = Some(connection.clone());
+        let listed = match crate::json::find("processes".to_string(), hello.raw.clone())
+        {
+            Some(crate::json::Json::Array(items)) => items,
+            _ => vec![],
+        };
+        let listed_ids: Vec<String> = listed
+            .iter()
+            .filter_map(|item| string_field(item.clone(), "id".to_string()))
+            .collect();
+        // Unknown processes are stopped and forgotten.
+        for item in listed.iter() {
+            if let Some(id) = string_field(item.clone(), "id".to_string()) {
+                if !inner.processes.contains_key(&id) {
+                    if string_field(item.clone(), "state".to_string()).as_deref()
+                        == Some("running")
+                    {
+                        send_json(
+                            &connection,
+                            vec![
+                                ("type", js("kill")),
+                                ("id", js(&id)),
+                                ("signal", js("SIGKILL")),
+                            ],
+                        );
+                    }
+                    send_json(
+                        &connection,
+                        vec![("type", js("release")), ("id", js(&id))],
+                    );
+                }
+            }
+        }
+        let processes: Vec<(String, DriverProcess)> = inner
+            .processes
+            .iter()
+            .map(|(id, process)| (id.clone(), process.clone()))
+            .collect();
+        for (id, process) in processes {
+            if listed_ids.contains(&id) && !restarted {
+                if let Some(item) = listed
+                    .iter()
+                    .find(|item| {
+                        string_field((*item).clone(), "id".to_string())
+                            .as_deref()
+                            == Some(id.as_str())
+                    })
+                    .cloned()
+                {
+                    if let Some(pid) = int_field(item, "pid".to_string()) {
+                        process.inner.lock().pid = Some(pid);
+                    }
+                }
+                let from = process.inner.lock().delivered;
+                send_json(
+                    &connection,
+                    vec![
+                        ("type", js("attach")),
+                        ("id", js(&id)),
+                        (
+                            "from",
+                            crate::json::Json::Number(from.to_string()),
+                        ),
+                    ],
+                );
+            } else {
+                let reason = if process.inner.lock().pid.is_none() && !restarted {
+                    "not-sent"
+                } else if restarted {
+                    "restarted"
+                } else {
+                    "missing"
+                };
+                lost.push((id, process, reason.to_string()));
+            }
+        }
+        for (id, process, reason) in lost.iter() {
+            inner.processes.remove(id);
+            let message = match reason.as_str() {
+                "restarted" => format!(
+                    "{}'s worker restarted, the process was lost",
+                    machine
+                ),
+                "missing" => format!(
+                    "{}'s worker no longer has the process",
+                    machine
+                ),
+                _ => format!("{} is offline, command not sent", machine),
+            };
+            {
+                let mut process_inner = process.inner.lock();
+                if process_inner.started_error.is_none() {
+                    process_inner.started_error = Some(message.clone());
+                }
+                if process_inner.exit.is_none() {
+                    process_inner.exit = Some(crate::json::Json::Object(vec![
+                        ("type".to_string(), js("exit")),
+                        ("id".to_string(), js(id)),
+                        ("code".to_string(), crate::json::Json::Null),
+                        ("signal".to_string(), js("SIGKILL")),
+                        (
+                            "bytes".to_string(),
+                            crate::json::Json::Number(
+                                process_inner.delivered.to_string(),
+                            ),
+                        ),
+                    ]));
+                }
+            }
+            if let Some(on_lost) = inner.on_lost.clone() {
+                on_lost(id.clone(), message);
+            }
+        }
+    }
+    let handler_driver = driver.clone();
+    let handler_connection = connection.clone();
+    connection.inner.lock().handler = Some(std::sync::Arc::new(
+        move |json: crate::json::Json| {
+            driver_handle(
+                handler_driver.clone(),
+                handler_connection.clone(),
+                json,
+            );
+        },
+    ));
+}
+
+fn driver_handle(driver: Driver, connection: Connection, json: crate::json::Json) {
+    let kind = string_field(json.clone(), "type".to_string());
+    let id = string_field(json.clone(), "id".to_string());
+    let (kind, id) = match (kind, id) {
+        (Some(kind), Some(id)) => (kind, id),
+        _ => return,
+    };
+    let machine = driver.inner.lock().machine.clone();
+    match kind.as_str() {
+        "started" => {
+            let inner = driver.inner.lock();
+            if let Some(process) = inner.processes.get(&id).cloned() {
+                process.inner.lock().pid = int_field(json, "pid".to_string());
+            }
+        }
+        "failed" => {
+            match string_field(json.clone(), "request".to_string()).as_deref() {
+                Some("start") => {
+                    let mut inner = driver.inner.lock();
+                    if let Some(process) = inner.processes.get(&id).cloned() {
+                        process.inner.lock().started_error = Some(
+                            string_field(json, "message".to_string())
+                                .unwrap_or_else(|| "start failed".to_string()),
+                        );
+                        inner.processes.remove(&id);
+                    }
+                }
+                Some("kill") => {
+                    let from = {
+                        let inner = driver.inner.lock();
+                        match inner.processes.get(&id).cloned() {
+                            Some(process) => process.inner.lock().delivered,
+                            None => 0,
+                        }
+                    };
+                    send_json(
+                        &connection,
+                        vec![
+                            ("type", js("attach")),
+                            ("id", js(&id)),
+                            (
+                                "from",
+                                crate::json::Json::Number(from.to_string()),
+                            ),
+                        ],
+                    );
+                }
+                Some("attach") => {
+                    send_json(
+                        &connection,
+                        vec![
+                            ("type", js("kill")),
+                            ("id", js(&id)),
+                            ("signal", js("SIGKILL")),
+                        ],
+                    );
+                    send_json(
+                        &connection,
+                        vec![("type", js("release")), ("id", js(&id))],
+                    );
+                    let mut inner = driver.inner.lock();
+                    if let Some(process) = inner.processes.get(&id).cloned() {
+                        let message = format!(
+                            "{}'s worker refused to resume the process: {}",
+                            machine,
+                            string_field(json, "message".to_string())
+                                .unwrap_or_default()
+                        );
+                        process.inner.lock().started_error =
+                            Some(message.clone());
+                        inner.processes.remove(&id);
+                        if let Some(on_lost) = inner.on_lost.clone() {
+                            on_lost(id.clone(), message);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        "output" => {
+            let inner = driver.inner.lock();
+            if let Some(process) = inner.processes.get(&id).cloned() {
+                let offset =
+                    int_field(json.clone(), "offset".to_string()).unwrap_or(0);
+                let data = match crate::json::find("data".to_string(), json.clone())
+                {
+                    Some(crate::json::Json::String(encoded)) => {
+                        base64_decode(encoded).unwrap_or_default()
+                    }
+                    _ => "".to_string(),
+                };
+                let mut process_inner = process.inner.lock();
+                if offset <= process_inner.delivered {
+                    let skip = (process_inner.delivered - offset) as usize;
+                    if skip < data.len() {
+                        let fresh = data[skip..].to_string();
+                        process_inner.delivered += fresh.len() as i64;
+                        process_inner.output.push_str(&fresh);
+                        if let Some(on_output) = inner.on_output.clone() {
+                            on_output(
+                                id.clone(),
+                                string_field(json, "stream".to_string())
+                                    .unwrap_or_else(|| "stdout".to_string()),
+                                fresh,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        "exit" => {
+            let (need_attach, from) = {
+                let inner = driver.inner.lock();
+                let process = inner.processes.get(&id).cloned();
+                let bytes =
+                    int_field(json.clone(), "bytes".to_string()).unwrap_or(0);
+                let need_attach = match &process {
+                    Some(process) => bytes > process.inner.lock().delivered,
+                    None => false,
+                };
+                let from = match &process {
+                    Some(process) => process.inner.lock().delivered,
+                    None => 0,
+                };
+                if !need_attach {
+                    if let Some(process) = process {
+                        process.inner.lock().exit = Some(json);
+                    }
+                }
+                (need_attach, from)
+            };
+            if need_attach {
+                send_json(
+                    &connection,
+                    vec![
+                        ("type", js("attach")),
+                        ("id", js(&id)),
+                        (
+                            "from",
+                            crate::json::Json::Number(from.to_string()),
+                        ),
+                    ],
+                );
+            } else {
+                send_json(
+                    &connection,
+                    vec![("type", js("release")), ("id", js(&id))],
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn driver_start(
+    driver: Driver,
+    argv: Vec<String>,
+    cwd: String,
+    env: Vec<(String, String)>,
+    stdin: bool,
+    output_file: Option<String>,
+) -> Result<(String, i64), String> {
+    let (connection, machine) = {
+        let inner = driver.inner.lock();
+        (inner.connection.clone(), inner.machine.clone())
+    };
+    let connection = match connection {
+        Some(connection) if connection.inner.lock().alive => connection,
+        _ => {
+            return Err(format!(
+                "{} is offline, command not sent",
+                machine
+            ))
+        }
+    };
+    if output_file.is_some()
+        && !connection
+            .inner
+            .lock()
+            .hello
+            .capabilities
+            .contains(&"output-file".to_string())
+    {
+        return Err(format!(
+            "{}'s worker does not support output-file; update opencode-worker on that machine",
+            machine
+        ));
+    }
+    let id = uuid();
+    let process = DriverProcess {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(DriverProcessInner {
+            process_id: id.clone(),
+            pid: None,
+            started_error: None,
+            exit: None,
+            delivered: 0,
+            output: String::new(),
+        })),
+    };
+    driver
+        .inner
+        .lock()
+        .processes
+        .insert(id.clone(), process.clone());
+    let mut fields = vec![
+        ("type".to_string(), js("start")),
+        ("id".to_string(), js(&id)),
+        (
+            "argv".to_string(),
+            crate::json::Json::Array(
+                argv.into_iter().map(crate::json::Json::String).collect(),
+            ),
+        ),
+        ("cwd".to_string(), crate::json::Json::String(cwd)),
+        (
+            "env".to_string(),
+            crate::json::Json::Object(
+                env.into_iter()
+                    .map(|(k, v)| (k, crate::json::Json::String(v)))
+                    .collect(),
+            ),
+        ),
+        ("stdin".to_string(), crate::json::Json::Bool(stdin)),
+    ];
+    if let Some(path) = output_file {
+        fields.push((
+            "outputFile".to_string(),
+            crate::json::Json::String(path),
+        ));
+    }
+    send_message(connection, crate::json::Json::Object(fields));
+    // Wait for started/failed; connection loss keeps waiting for a
+    // reconnect hello to settle it (START_GRACE in driver.ts is
+    // bounded by the caller's timeout here).
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs(15);
+    loop {
+        let state = {
+            let process_inner = process.inner.lock();
+            (
+                process_inner.pid,
+                process_inner.started_error.clone(),
+            )
+        };
+        match state {
+            (Some(pid), _) => return Ok((id, pid)),
+            (None, Some(message)) => return Err(message),
+            (None, None) => {
+                if std::time::Instant::now() > deadline {
+                    return Err(format!(
+                        "Lost connection to {}. The command may or may not have started.",
+                        machine
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+pub fn driver_attach(driver: Driver, id: String) -> bool {
+    let connection = driver.inner.lock().connection.clone();
+    match connection {
+        Some(connection) if connection.inner.lock().alive => {
+            let from = {
+                let inner = driver.inner.lock();
+                match inner.processes.get(&id).cloned() {
+                    Some(process) => process.inner.lock().delivered,
+                    None => 0,
+                }
+            };
+            send_json(
+                &connection,
+                vec![
+                    ("type", js("attach")),
+                    ("id", js(&id)),
+                    (
+                        "from",
+                        crate::json::Json::Number(from.to_string()),
+                    ),
+                ],
+            );
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn driver_kill(driver: Driver, id: String, signal: String) -> bool {
+    if !["SIGTERM", "SIGKILL", "SIGINT"].contains(&signal.as_str()) {
+        return false;
+    }
+    let connection = driver.inner.lock().connection.clone();
+    match connection {
+        Some(connection) if connection.inner.lock().alive => {
+            send_json(
+                &connection,
+                vec![
+                    ("type", js("kill")),
+                    ("id", js(&id)),
+                    ("signal", js(&signal)),
+                ],
+            );
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn driver_release(driver: Driver, id: String) {
+    driver.inner.lock().processes.remove(&id);
+    let connection = driver.inner.lock().connection.clone();
+    if let Some(connection) = connection {
+        if connection.inner.lock().alive {
+            send_json(
+                &connection,
+                vec![("type", js("release")), ("id", js(&id))],
+            );
+        }
+    }
+}
+
+pub fn driver_stdin(
+    driver: Driver,
+    id: String,
+    data: Option<String>,
+) -> Result<(), String> {
+    let (connection, machine) = {
+        let inner = driver.inner.lock();
+        (inner.connection.clone(), inner.machine.clone())
+    };
+    let connection = match connection {
+        Some(connection) if connection.inner.lock().alive => connection,
+        _ => {
+            return Err(format!(
+                "{} is offline, command not sent",
+                machine
+            ))
+        }
+    };
+    let reply = rpc(
+        connection,
+        std::sync::Arc::new(move |req: i64| {
+            crate::json::Json::Object(vec![
+                ("type".to_string(), js("stdin")),
+                ("id".to_string(), js(&id)),
+                (
+                    "req".to_string(),
+                    crate::json::Json::Number(req.to_string()),
+                ),
+                (
+                    "data".to_string(),
+                    match &data {
+                        Some(bytes) => crate::json::Json::String(
+                            base64_encode(bytes.clone()),
+                        ),
+                        None => crate::json::Json::Null,
+                    },
+                ),
+            ])
+        }),
+    );
+    match reply {
+        Some(reply) => {
+            match crate::json::find("ok".to_string(), reply.clone()) {
+                Some(crate::json::Json::Bool(true)) => Ok(()),
+                _ => Err(string_field(reply, "message".to_string())
+                    .unwrap_or_else(|| "stdin failed".to_string())),
+            }
+        }
+        None => Err(format!(
+            "Lost connection to {}. The stdin operation's outcome is unknown.",
+            machine
+        )),
+    }
+}
+
+pub fn driver_wait_exit(
+    driver: Driver,
+    id: String,
+) -> Option<crate::json::Json> {
+    loop {
+        let process = driver.inner.lock().processes.get(&id).cloned();
+        match process {
+            None => return None,
+            Some(process) => {
+                if let Some(exit) = process.inner.lock().exit.clone() {
+                    return Some(exit);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+pub fn driver_output(driver: Driver, id: String) -> String {
+    let inner = driver.inner.lock();
+    match inner.processes.get(&id).cloned() {
+        Some(process) => process.inner.lock().output.clone(),
+        None => "".to_string(),
+    }
+}

@@ -1,392 +1,541 @@
 // Ported from lib/config_observers.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* config/plugin/observers.ts + entry-observer.ts: built-in
-   single-key config observers. Each reads the domainRtAny entries
+   single-key config observers. Each reads the domain's entries
    once, applies the selected key to its editor, and reapplies on
    config.updated (the domain reload replays transform editors).
    Effect fibers/subscriptions are expressed as registered
-   callbacks; the decisions are the originalRtAny. */
+   callbacks; the decisions are the original's. */
 
+use crate::json::Json;
+
+#[derive(Clone, Drop)]
 pub enum Entry {
-    Document(Config),
-    Integration_document(Config),
+    Document(crate::config::Config),
+    Integration_document(crate::config::Config),
     Directory(String),
 }
+pub type entry = Entry; // OCaml type name alias
 
-pub fn document(config: RtAny) -> RtAny {
-     Document config
+pub fn document(config: crate::config::Config) -> Entry {
+    Entry::Document(config)
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn info_of() -> RtAny {
-     function
-      | Document config | Integration_document config -> Some config
-      | Directory _ -> None
+pub fn info_of(entry: &Entry) -> Option<&crate::config::Config> {
+    match entry {
+        Entry::Document(config) | Entry::Integration_document(config) => Some(config),
+        Entry::Directory(_) => None,
+    }
 }
 
-/* Config.latest: the last document defining the key wins. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn latest(pick: RtAny, entries: RtAny) -> RtAny {
-      rt_list_fold_left
-        (fun acc entry ->
-          match rt_option_bind (info_of entry) pick with
-          | Some _ as value -> value
-          | None -> acc)
-        None entries
+// Config.latest: the last document defining the key wins.
+pub fn latest<T: Drop, F: Fn(&crate::config::Config) -> Option<T> + Drop>(
+    pick: F,
+    entries: &[Entry],
+) -> Option<T> {
+    entries.iter().fold(None, |acc, entry| {
+        match info_of(entry).and_then(|config| pick(config)) {
+            Some(value) => Some(value),
+            None => acc,
+        }
+    })
 }
 
-pub fn extra(key: RtAny, config: RtAny) -> RtAny {
-     rt_list_assoc_opt key config.crate::config::extra
+pub fn extra<'a>(key: &str, config: &'a crate::config::Config) -> Option<&'a Json> {
+    config
+        .extra
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value)
 }
 
 /* Integration defaults apply only when no higher layer sets the
    key; ordinary files still merge field by field. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn layers(entries: RtAny, key: RtAny) -> RtAny {
-      let last =
-        rt_list_fold_left
-          (fun acc (index, entry) ->
-            match info_of entry with
-            | Some config when extra key config != None -> index
-            | _ -> acc)
-          (-1)
-          (rt_list_mapi (fun i e -> (i, e)) entries)
-      ;
-      entries
-      |> rt_list_mapi (fun i e -> (i, e))
-      |> rt_list_filter (fun (index, entry) ->
-             match entry with
-             | Integration_document _ -> index = last
-             | _ -> true)
-      |> rt_list_map snd
+pub fn layers(entries: &[Entry], key: &str) -> Vec<Entry> {
+    let last = entries.iter().enumerate().fold(-1i64, |acc, (index, entry)| {
+        match info_of(entry) {
+            Some(config) if extra(key, config).is_some() => index as i64,
+            _ => acc,
+        }
+    });
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(index, entry)| match entry {
+            Entry::Integration_document(_) => *index as i64 == last,
+            _ => true,
+        })
+        .map(|(_, entry)| entry.clone())
+        .collect()
 }
 
 /* entry-observer observe: initial read, subscribe, re-read to
    close the race; refresh reloads only when the selected slice
    changed (deep strict equal), or always without a select. */
+#[derive(Clone, Drop)]
 pub struct Loaded {
-    pub entries: Vec<entry>,
+    pub entries: Vec<Entry>,
+}
+pub type loaded = Loaded; // OCaml type name alias
+
+// Json.equal from lib/json.ml (deep strict equal).
+fn json_equal(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Null, Json::Null) => true,
+        (Json::Bool(x), Json::Bool(y)) => x == y,
+        (Json::Number(x), Json::Number(y)) => match (x.parse::<f64>(), y.parse::<f64>()) {
+            (Ok(fx), Ok(fy)) => fx == fy,
+            _ => x == y,
+        },
+        (Json::String(x), Json::String(y)) => x == y,
+        (Json::Array(xs), Json::Array(ys)) => {
+            xs.len() == ys.len()
+                && xs.iter().zip(ys.iter()).all(|(x, y)| json_equal(x, y))
+        }
+        (Json::Object(xs), Json::Object(ys)) => {
+            xs.len() == ys.len()
+                && xs.iter().all(|(key, value)| {
+                    match ys.iter().find(|(name, _)| name == key) {
+                        Some((_, other)) => json_equal(value, other),
+                        None => false,
+                    }
+                })
+        }
+        _ => false,
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn observe(entries: RtAny, subscribe: RtAny, reload: RtAny, select: RtAny, _unit: ()) -> RtAny {
-      let loaded = { entries = entries () } ;
-      let refresh () =
-        let next = entries () ;
-        let changed =
-          match select with
-          | None -> true
-          | Some select -> select loaded.entries != select next
-        ;
-        loaded.entries <- next;
-        if changed then reload ()
-      ;
-      subscribe refresh;
-      loaded.entries <- entries ();
-      loaded
+pub fn observe<E, S, R, Sel>(
+    entries: E,
+    subscribe: S,
+    reload: R,
+    select: Option<Sel>,
+) -> std::sync::Arc<std::sync::Mutex<Loaded>>
+where
+    E: Fn() -> Vec<Entry> + Drop + 'static,
+    S: Fn(Box<dyn Fn() + Drop>) + Drop,
+    R: Fn() + Drop + 'static,
+    Sel: Fn(&[Entry]) -> Json + Drop + 'static,
+{
+    let loaded = std::sync::Arc::new(std::sync::Mutex::new(Loaded {
+        entries: entries(),
+    }));
+    let entries = std::sync::Arc::new(entries);
+    let entries2 = entries.clone();
+    let reload = std::sync::Arc::new(reload);
+    let select = std::sync::Arc::new(select);
+    let refresh_loaded = loaded.clone();
+    let refresh = move || {
+        let next = entries();
+        let changed = match &*select {
+            None => true,
+            Some(select) => {
+                let current = refresh_loaded.lock().entries.clone();
+                !json_equal(&select(&current), &select(&next))
+            }
+        };
+        refresh_loaded.lock().entries = next;
+        if changed {
+            reload();
+        }
+    };
+    subscribe(Box::new(refresh));
+    loaded.lock().entries = entries2();
+    loaded
 }
 
 /* isDirectorySource: anything at or under <root>/<name> for a
    config directory entry; no file-suffix check. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn is_directory_source(entries: RtAny, file: RtAny, names: RtAny) -> RtAny {
-      rt_list_exists
-        (fun entry ->
-          match entry with
-          | Directory path ->
-              rt_list_exists
-                (fun name ->
-                  let root = rt_filename_concat path name ;
-                  root = file
-                  || (rt_string_length file > rt_string_length root
-                     && rt_string_sub file 0 (rt_string_length root) = root
-                     && file[rt_string_length root] = '/'))
-                names
-          | _ -> false)
-        entries
+pub fn is_directory_source(entries: &[Entry], file: &str, names: &[String]) -> bool {
+    entries.iter().any(|entry| match entry {
+        Entry::Directory(path) => names.iter().any(|name| {
+            let root = format!("{}/{}", path.trim_end_matches('/'), name);
+            root == file
+                || (file.len() > root.len()
+                    && &file[..root.len()] == root.as_str()
+                    && file.as_bytes()[root.len()] == b'/')
+        }),
+        _ => false,
+    })
 }
 
 /* observeSources with the 100ms debounce expressed as a manual
    flush: notify marks pending, flush reloads once. */
+#[derive(Drop)]
 pub struct Sources {
-    pub loaded_documents: RtRef<Vec<String>>,
+    pub loaded_documents: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     pub pending: bool,
-    pub reload_sources: fn(()) -> (),
+    pub reload_sources: Box<dyn Fn() + Drop>,
+}
+pub type sources = Sources; // OCaml type name alias
+
+pub fn observe_sources<E, L, R, SU, SC>(
+    entries: E,
+    directories: Vec<String>,
+    load: L,
+    reload: R,
+    subscribe_updated: SU,
+    subscribe_changes: SC,
+) -> std::sync::Arc<std::sync::Mutex<Sources>>
+where
+    E: Fn() -> Vec<Entry> + Drop + 'static,
+    L: Fn() -> Vec<String> + Drop + 'static,
+    R: Fn() + Drop + 'static,
+    SU: Fn(Box<dyn Fn() + Drop>) + Drop,
+    SC: Fn(Box<dyn Fn(String) + Drop>) + Drop,
+{
+    let loaded_documents = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let load = std::sync::Arc::new(load);
+    let load2 = load.clone();
+    let reload = std::sync::Arc::new(reload);
+    let state = std::sync::Arc::new(std::sync::Mutex::new(Sources {
+        loaded_documents: loaded_documents.clone(),
+        pending: false,
+        reload_sources: {
+            let loaded_documents = loaded_documents.clone();
+            let load = load.clone();
+            let reload = reload.clone();
+            Box::new(move || {
+                *loaded_documents.lock() = load();
+                reload();
+            })
+        },
+    }));
+    let notify_state = state.clone();
+    let notify: std::sync::Arc<dyn Fn() + Drop> = std::sync::Arc::new(move || {
+        notify_state.lock().pending = true;
+    });
+    {
+        let notify = notify.clone();
+        subscribe_changes(Box::new(move |path: String| {
+            if is_directory_source(&entries(), &path, &directories) {
+                notify();
+            }
+        }));
+    }
+    {
+        let notify = notify.clone();
+        subscribe_updated(Box::new(move || notify()));
+    }
+    *loaded_documents.lock() = load2();
+    state
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn observe_sources(entries: RtAny, directories: RtAny, load: RtAny, reload: RtAny, subscribe_updated: RtAny, subscribe_changes: RtAny) -> RtAny {
-      let loaded_documents = ref [] ;
-      let state =
-        {
-          loaded_documents;
-          pending = false;
-          reload_sources =
-            (fun () ->
-              loaded_documents = load ();
-              reload ());
+pub fn flush_sources(state: &mut Sources) {
+    if state.pending {
+        state.pending = false;
+        (state.reload_sources)();
+    }
+}
+
+// --- domain observers ---
+
+pub const shell_id: &str = "opencode.config.shell";
+pub const websearch_id: &str = "opencode.config.websearch";
+pub const tool_output_id: &str = "opencode.config.tool-output";
+pub const snapshot_id: &str = "opencode.config.snapshot";
+pub const image_id: &str = "opencode.config.image";
+pub const compaction_id: &str = "opencode.config.compaction";
+pub const location_watcher_id: &str = "opencode.config.location-watcher";
+pub const worktree_id: &str = "opencode.config.worktree";
+
+// Json.find/as_* from lib/json.ml, inlined because the crate::json
+// signatures have no types yet.
+fn json_find<'a>(key: &str, value: &'a Json) -> Option<&'a Json> {
+    match value {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
+
+fn json_as_string(value: &Json) -> Option<String> {
+    match value {
+        Json::String(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn json_as_bool(value: &Json) -> Option<bool> {
+    match value {
+        Json::Bool(flag) => Some(*flag),
+        _ => None,
+    }
+}
+
+fn json_as_int(value: &Json) -> Option<i64> {
+    match value {
+        Json::Number(raw) => match raw.parse::<f64>() {
+            Ok(f) if f.fract() == 0.0 && f.abs() < 9.007199254740992e15 => Some(f as i64),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn apply_shell(shell: &mut crate::platform::shell::Shell, loaded: &Loaded) {
+    let entries = loaded.entries.clone();
+    crate::platform::shell::transform(shell, move |configure: &dyn Fn(Option<String>)| {
+        if let Some(configured) = latest(|c| c.shell.clone(), &entries) {
+            configure(Some(configured));
         }
-      ;
-      let notify () = state.pending <- true ;
-      subscribe_changes (fun path ->
-          if is_directory_source (entries ()) path directories then notify ());
-      subscribe_updated notify;
-      loaded_documents = load ();
-      state
+    });
 }
 
-pub fn flush_sources(state: RtAny) -> RtAny {
-      if state.pending then {
-        state.pending <- false;
-        state.reload_sources ()
-      }
+pub fn apply_tool_output(output: &mut crate::tool_output::ToolOutput, loaded: &Loaded) {
+    let entries = loaded.entries.clone();
+    crate::tool_output::transform(
+        output,
+        Box::new(move |limits: &mut crate::tool_output::Limits| {
+            if let Some(configured) = latest(|c| extra("tool_output", c).cloned(), &entries) {
+                crate::tool_output::configure(
+                    json_find("max_lines", &configured).and_then(json_as_int),
+                    json_find("max_bytes", &configured).and_then(json_as_int),
+                    limits,
+                );
+            }
+        }),
+    );
 }
 
-/* --- domain observers --- */
-
-pub fn shell_id() -> RtAny {
-     "opencode.config.shell"
-}
-
-pub fn websearch_id() -> RtAny {
-     "opencode.config.websearch"
-}
-
-pub fn tool_output_id() -> RtAny {
-     "opencode.config.tool-output"
-}
-
-pub fn snapshot_id() -> RtAny {
-     "opencode.config.snapshot"
-}
-
-pub fn image_id() -> RtAny {
-     "opencode.config.image"
-}
-
-pub fn compaction_id() -> RtAny {
-     "opencode.config.compaction"
-}
-
-pub fn location_watcher_id() -> RtAny {
-     "opencode.config.location-watcher"
-}
-
-pub fn worktree_id() -> RtAny {
-     "opencode.config.worktree"
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn apply_shell(shell: RtAny, loaded: RtAny) -> RtAny {
-      crate::platform::shell::transform shell (fun configure ->
-          match latest (fun c -> c.crate::config::shell) loaded.entries with
-          | Some configured -> configure configured
-          | None -> ())
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn apply_tool_output(output: RtAny, loaded: RtAny) -> RtAny {
-      crate::tool_output::transform output (fun limits ->
-          match latest (extra "tool_output") loaded.entries with
-          | None -> ()
-          | Some configured ->
-              crate::tool_output::configure
-                max_lines: 
-                  (rt_option_bind ( crate_::json::find "max_lines" configured) crate::json::as_int)
-                max_bytes: 
-                  (rt_option_bind ( crate_::json::find "max_bytes" configured) crate::json::as_int)
-                limits)
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn apply_snapshot(snapshot: RtAny, loaded: RtAny) -> RtAny {
-      crate::snapshot::transform snapshot (fun configure ->
-          match latest (fun c -> c.crate::config::snapshots) loaded.entries with
-          | Some configured -> configure configured
-          | None -> ())
+pub fn apply_snapshot(snapshot: &mut crate::snapshot::Snapshot, loaded: &Loaded) {
+    let entries = loaded.entries.clone();
+    crate::snapshot::transform(
+        snapshot,
+        std::sync::Arc::new(move |configure: &dyn Fn(bool)| {
+            if let Some(configured) = latest(|c| c.snapshots, &entries) {
+                configure(configured);
+            }
+        }),
+    );
 }
 
 /* WebSearch selection state (websearch.ts default/selection):
    false disables, "random" picks from providers, an id selects
    that provider; unset falls back to the stored KV selection. */
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum WebsearchSelection {
     Disabled,
     Random,
     Provider(String),
 }
+pub type websearch_selection = WebsearchSelection; // OCaml type name alias
 
+#[derive(Drop)]
 pub struct Websearch {
     pub providers: Vec<(String, String)>,
-    pub selection: Option<websearch_selection>,
-    pub transforms: Vec<fn(websearch) -> ()>,
-    pub stored: fn(()) -> Option<websearch_selection>,
+    pub selection: Option<WebsearchSelection>,
+    pub transforms: Vec<Box<dyn Fn(&mut Websearch) + Drop>>,
+    pub stored: Box<dyn Fn() -> Option<WebsearchSelection> + Drop>,
+}
+pub type websearch = Websearch; // OCaml type name alias
+
+pub fn websearch_create(
+    stored: Option<Box<dyn Fn() -> Option<WebsearchSelection> + Drop>>,
+) -> Websearch {
+    Websearch {
+        providers: Vec::new(),
+        selection: None,
+        transforms: Vec::new(),
+        stored: stored.unwrap_or_else(|| Box::new(|| None)),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn websearch_create(arg0: RtAny /* pattern: stored = fun () -> None */, _unit: ()) -> RtAny {
-      { providers = []; selection = None; transforms = []; stored }
+pub fn websearch_reload(ws: &mut Websearch) {
+    let providers = ws.providers.clone();
+    ws.selection = None;
+    let transforms = std::mem::take(&mut ws.transforms);
+    for transform in &transforms {
+        transform(ws);
+    }
+    ws.transforms = transforms;
+    ws.providers = providers;
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn websearch_reload(ws: RtAny) -> RtAny {
-      let providers = ws.providers ;
-      ws.selection <- None;
-      rt_list_iter (fun transform -> transform ws) ws.transforms;
-      ws.providers <- providers
+pub fn websearch_transform(ws: &mut Websearch, editor: Box<dyn Fn(&mut Websearch) + Drop>) {
+    ws.transforms.push(editor);
+    websearch_reload(ws);
 }
 
-// RT-TODO: compile-loop fix: list append
-pub fn websearch_transform(ws: RtAny, editor: RtAny) -> RtAny {
-      ws.transforms <- ws.transforms @ [ editor ];
-      websearch_reload ws
+pub fn websearch_add(ws: &mut Websearch, id: String, name: String) {
+    if !ws.providers.iter().any(|(provider, _)| *provider == id) {
+        ws.providers.push((id, name));
+    }
 }
 
-// RT-TODO: compile-loop fix: list append
-pub fn websearch_add(ws: RtAny, id: RtAny, name: RtAny) -> RtAny {
-      if not (rt_list_mem_assoc id ws.providers) then
-        ws.providers <- ws.providers @ [ (id, name) ]
+pub fn websearch_providers(ws: &Websearch) -> Vec<(String, String)> {
+    let mut providers = ws.providers.clone();
+    providers.sort_by(|(_, a), (_, b)| a.cmp(b));
+    providers
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn websearch_providers(ws: RtAny) -> RtAny {
-      rt_list_sort (fun (_, a) (_, b) -> rt_string_compare a b) ws.providers
+pub fn websearch_selection(ws: &Websearch) -> Option<WebsearchSelection> {
+    match &ws.selection {
+        Some(WebsearchSelection::Disabled) | Some(WebsearchSelection::Random) => {
+            ws.selection.clone()
+        }
+        Some(WebsearchSelection::Provider(id))
+            if ws.providers.iter().any(|(provider, _)| provider == id) =>
+        {
+            ws.selection.clone()
+        }
+        _ => (ws.stored)(),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn websearch_selection(ws: RtAny) -> RtAny {
-      match ws.selection with
-      | Some (Disabled | Random) as selection -> selection
-      | Some (Provider id) when rt_list_mem_assoc id ws.providers -> ws.selection
-      | _ -> ws.stored ()
+pub fn websearch_default(
+    ws: &Websearch,
+) -> Result<Option<(String, String)>, String> {
+    match websearch_selection(ws) {
+        Some(WebsearchSelection::Disabled) => Err("WebSearch.Disabled".to_string()),
+        Some(WebsearchSelection::Random) => Ok(ws.providers.first().cloned()),
+        Some(WebsearchSelection::Provider(id)) => Ok(ws
+            .providers
+            .iter()
+            .find(|(provider, _)| *provider == id)
+            .cloned()),
+        None => Ok(None),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn websearch_default(ws: RtAny) -> RtAny {
-      match websearch_selection ws with
-      | Some Disabled -> Error "crate::websearch::Disabled"
-      | Some Random -> Ok (rt_list_nth_opt ws.providers 0)
-      | Some (Provider id) ->
-          Ok (rt_list_find_opt (fun (provider, _) -> provider = id) ws.providers)
-      | None -> Ok None
+pub fn websearch_available(ws: &Websearch) -> bool {
+    !ws.providers.is_empty()
+        && websearch_selection(ws) != Some(WebsearchSelection::Disabled)
 }
 
-pub fn websearch_available(ws: RtAny) -> RtAny {
-      ws.providers != [] && websearch_selection ws != Some Disabled
+pub fn apply_websearch(ws: &mut Websearch, loaded: &Loaded) {
+    let entries = loaded.entries.clone();
+    websearch_transform(
+        ws,
+        Box::new(move |editor: &mut Websearch| {
+            match latest(|c| extra("websearch", c).cloned(), &entries) {
+                Some(Json::Bool(false)) => {
+                    editor.selection = Some(WebsearchSelection::Disabled)
+                }
+                Some(configured) => {
+                    match json_find("provider", &configured).and_then(json_as_string) {
+                        Some(provider) if provider == "random" => {
+                            editor.selection = Some(WebsearchSelection::Random)
+                        }
+                        Some(provider) => {
+                            editor.selection =
+                                Some(WebsearchSelection::Provider(provider))
+                        }
+                        None => {}
+                    }
+                }
+                None => {}
+            }
+        }),
+    );
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn apply_websearch(ws: RtAny, loaded: RtAny) -> RtAny {
-      websearch_transform ws (fun editor ->
-          match latest (extra "websearch") loaded.entries with
-          | Some (crate::json::Bool false) -> editor.selection <- Some Disabled
-          | Some configured -> (
-              match
-                rt_option_bind ( crate_::json::find "provider" configured) crate::json::as_string
-              with
-              | Some "random" -> editor.selection <- Some Random
-              | Some provider -> editor.selection <- Some (Provider provider)
-              | None -> ())
-          | None -> ())
-}
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ImageLimits {
     pub auto_resize: Option<bool>,
     pub max_width: Option<i64>,
     pub max_height: Option<i64>,
     pub max_base64_bytes: Option<i64>,
 }
+pub type image_limits = ImageLimits; // OCaml type name alias
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn apply_image(limits: RtAny, loaded: RtAny) -> RtAny {
-      rt_list_iter
-        (fun entry ->
-          match rt_option_bind (info_of entry) (extra "media") with
-          | None -> ()
-          | Some media -> (
-              match crate::json::find "image" media with
-              | None -> ()
-              | Some configured ->
-                  let set field assign =
-                    rt_option_iter assign ( crate_::json::find field configured)
-                  ;
-                  set "auto_resize" (fun v ->
-                      limits.auto_resize <- crate::json::as_bool v);
-                  set "max_width" (fun v -> limits.max_width <- crate::json::as_int v);
-                  set "max_height" (fun v -> limits.max_height <- crate::json::as_int v);
-                  set "max_base64_bytes" (fun v ->
-                      limits.max_base64_bytes <- crate::json::as_int v)))
-        (layers loaded.entries "media")
+pub fn apply_image(limits: &mut ImageLimits, loaded: &Loaded) {
+    for entry in layers(&loaded.entries, "media") {
+        let media = match info_of(&entry).and_then(|c| extra("media", c)) {
+            None => continue,
+            Some(media) => media.clone(),
+        };
+        let configured = match json_find("image", &media) {
+            None => continue,
+            Some(configured) => configured.clone(),
+        };
+        if let Some(value) = json_find("auto_resize", &configured) {
+            limits.auto_resize = json_as_bool(value);
+        }
+        if let Some(value) = json_find("max_width", &configured) {
+            limits.max_width = json_as_int(value);
+        }
+        if let Some(value) = json_find("max_height", &configured) {
+            limits.max_height = json_as_int(value);
+        }
+        if let Some(value) = json_find("max_base64_bytes", &configured) {
+            limits.max_base64_bytes = json_as_int(value);
+        }
+    }
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CompactionSettings {
     pub auto: Option<bool>,
     pub background: Option<bool>,
     pub buffer: Option<i64>,
     pub keep: Option<i64>,
 }
+pub type compaction_settings = CompactionSettings; // OCaml type name alias
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn apply_compaction(settings: RtAny, loaded: RtAny) -> RtAny {
-      rt_list_iter
-        (fun entry ->
-          match rt_option_bind (info_of entry) (extra "compaction") with
-          | None -> ()
-          | Some configured ->
-              let set field assign =
-                rt_option_iter assign ( crate_::json::find field configured)
-              ;
-              set "auto" (fun v -> settings.auto <- crate::json::as_bool v);
-              set "background" (fun v -> settings.background <- crate::json::as_bool v);
-              set "buffer" (fun v -> settings.buffer <- crate::json::as_int v);
-              (match crate::json::find "keep" configured with
-              | Some keep ->
-                  rt_option_iter
-                    (fun v -> settings.keep <- crate::json::as_int v)
-                    ( crate_::json::find "tokens" keep)
-              | None -> ()))
-        (layers loaded.entries "compaction")
+pub fn apply_compaction(settings: &mut CompactionSettings, loaded: &Loaded) {
+    for entry in layers(&loaded.entries, "compaction") {
+        let configured = match info_of(&entry).and_then(|c| extra("compaction", c)) {
+            None => continue,
+            Some(configured) => configured.clone(),
+        };
+        if let Some(value) = json_find("auto", &configured) {
+            settings.auto = json_as_bool(value);
+        }
+        if let Some(value) = json_find("background", &configured) {
+            settings.background = json_as_bool(value);
+        }
+        if let Some(value) = json_find("buffer", &configured) {
+            settings.buffer = json_as_int(value);
+        }
+        if let Some(keep) = json_find("keep", &configured) {
+            if let Some(value) = json_find("tokens", keep) {
+                settings.keep = json_as_int(value);
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn apply_location_watcher(ignore: RtAny, loaded: RtAny) -> RtAny {
-      rt_list_iter
-        (fun entry ->
-          match rt_option_bind (info_of entry) (extra "watcher") with
-          | None -> ()
-          | Some watcher -> (
-              match crate::json::find "ignore" watcher with
-              | Some (crate::json::Array items) ->
-                  ignore
-                    (rt_list_filter_map crate::json::as_string items)
-              | _ -> ()))
-        loaded.entries
+pub fn apply_location_watcher<F: FnMut(Vec<String>) + Drop>(mut ignore: F, loaded: &Loaded) {
+    for entry in &loaded.entries {
+        let watcher = match info_of(entry).and_then(|c| extra("watcher", c)) {
+            None => continue,
+            Some(watcher) => watcher,
+        };
+        if let Some(Json::Array(items)) = json_find("ignore", watcher) {
+            ignore(items.iter().filter_map(json_as_string).collect());
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn apply_worktree(home: RtAny, project_canonical: RtAny, configure: RtAny, loaded: RtAny) -> RtAny {
-      rt_list_iter
-        (fun entry ->
-          match rt_option_bind (info_of entry) (extra "worktree") with
-          | None -> ()
-          | Some worktree -> (
-              match
-                rt_option_bind ( crate_::json::find "directory" worktree) crate::json::as_string
-              with
-              | None -> ()
-              | Some directory ->
-                  let resolved =
-                    if
-                      rt_string_length directory >= 2
-                      && rt_string_sub directory 0 2 = "~/"
-                    then
-                      rt_filename_concat home
-                        (rt_string_sub directory 2 (rt_string_length directory - 2))
-                    else if rt_filename_is_relative directory then
-                      rt_filename_concat project_canonical directory
-                    else directory
-                  ;
-                  configure resolved))
-        loaded.entries
+pub fn apply_worktree<F: FnMut(String) + Drop>(
+    home: &str,
+    project_canonical: &str,
+    mut configure: F,
+    loaded: &Loaded,
+) {
+    for entry in &loaded.entries {
+        let worktree = match info_of(entry).and_then(|c| extra("worktree", c)) {
+            None => continue,
+            Some(worktree) => worktree,
+        };
+        let directory = match json_find("directory", worktree).and_then(json_as_string) {
+            None => continue,
+            Some(directory) => directory,
+        };
+        let resolved = if directory.len() >= 2 && &directory[..2] == "~/" {
+            format!("{}/{}", home.trim_end_matches('/'), &directory[2..])
+        } else if !directory.starts_with('/') {
+            format!(
+                "{}/{}",
+                project_canonical.trim_end_matches('/'),
+                directory
+            )
+        } else {
+            directory
+        };
+        configure(resolved);
+    }
 }

@@ -1,577 +1,620 @@
 // Ported from lib/provider_responses.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
 pub fn on_output_item_done<T0, T1, T2, T3>(parser: T0, events: T1, item: T2, output_index: T3) {
-let id = resolve_item_id parser item output_index;
-  match string_field "type" item { /* RT-TODO: match arms/close */
-  Some("message") =>       let active = parser.message_id = Some(id);
-      let phase =
-        match message_phase item { /* RT-TODO: match arms/close */
-        Some _ as phase => phase,
-        None => if active { parser.message_phase } else { None;
-      let parts =
-        match field "content" item { /* RT-TODO: match arms/close */
-        Some (crate::message::Array parts) => parts,
-        _ => Vec::new();
-      let texts =
-        list_filter_map
-          (|part|             match string_field "type" part { /* RT-TODO: match arms/close */
-            Some("output_text") => string_field "text" part,
-            Some("refusal") => string_field "refusal" part,
-            _ => None)
-          parts;
-      let refused =
-        list_exists
-          (|part|             string_field "type" part = Some("refusal")
-            && string_field "refusal" part != Some("")
-            && string_field "refusal" part != None)
-          parts;
-      if refused { parser.refused == true;
-      let text =
-        match texts { /* RT-TODO: match arms/close */ Vec::new() => None | _ => Some (string_concat "" texts);
-      let native = message_native parser id phase;
-      (match text { /* RT-TODO: match arms/close */
-       Some(text) if text != "" => text_start parser events id native,
-       _ => ());
-      text_end parser events id native text;
-      if active { {
-        parser.message_id = None;
-        parser.message_phase = None
-      };
-      Ok ()
-  Some ("function_call" | "custom_tool_call" as kind) => (
-      match (string_field "call_id" item, string_field "name" item) { /* RT-TODO: match arms/close */
-      Some(call_id), Some(tool_name) =>           let custom = kind = "custom_tool_call";
-          let registered = hashtbl_mem parser.tools id;
-          let tool =
-            match hashtbl_find_opt parser.tools id { /* RT-TODO: match arms/close */
-            Some(tool) => tool,
-            None =>                 let tool =
-                  {
-                    call_id;
-                    name = tool_name;
-                    namespace = string_field "namespace" item;
-                    custom;
-                    input = buffer_create 64;
-                    native =
-                      native parser
-                        (("itemId", str id)
-                         /* RT-TODO: cons */ +  (if custom {
-                              [ ("custom", crate::message::bool true) ]
-                            } else { Vec::new()));
-                  };
-                hashtbl_replace parser.tools id tool;
-                parser.tool_order = parser.tool_order + [ id ];
-                tool;
-          /* A done-only call never streamed a start event, so open
-             its lifecycle here. */
-          if !registered {
-            events =
-              crate::turn::Tool_input_start
-                {
-                  id = call_id;
-                  name = tool_name;
-                  namespace = tool.namespace;
-                  providerExecuted = None;
-                  native = tool.native;
-}
-               /* RT-TODO: cons */ +  events;
-          finish_tool parser events id tool
-            (if custom { string_field "input" item
-             } else { string_field "arguments" item);
-          Ok ()
-      _ => Ok ()),
-  Some("reasoning") =>       let native = reasoning_native parser item;
-      let summary =
-        match field "summary" item { /* RT-TODO: match arms/close */
-        Some (crate::message::Array parts) =>             list_map
-              (|part|                 if string_field "type" part = Some("summary_text") {
-                  string_field "text" part
-                } else { None }
-              parts
-        _ => Vec::new();
-      let content =
-        match field "content" item { /* RT-TODO: match arms/close */
-        Some (crate::message::Array parts) =>             list_filter_map
-              (|part|                 if string_field "type" part = Some("reasoning_text") {
-                  string_field "text" part
-                } else { None }
-              parts
-        _ => Vec::new();
-      let text =
-        match join_parts summary { /* RT-TODO: match arms/close */
-        Some _ as text => text,
-        None => join_parts (list_map option_some content);
-      if hashtbl_mem parser.reasoning_items id { {
-        hashtbl_remove parser.reasoning_items id;
-        reasoning_end parser events (id + ":0") native text
-}
-      else { {
-        events =
-          crate::turn::Reasoning_end { id; text; native }
-           /* RT-TODO: cons */ +  crate::turn::Reasoning_start { id; native }
-           /* RT-TODO: cons */ +  events
-      };
-      Ok ()
-  Some(kind) if list_mem kind parser.hosted => (
-      /* ResponsesHostedTools.onDone: provider-executed call + result,
-         native itemId; default result is the raw item as JSON, or
-         the item error. */
-      let name, input =
-        match kind { /* RT-TODO: match arms/close */
-        "web_search_call" | "web_search_preview_call" =>             ( (if kind = "web_search_call" { "web_search"
-               } else { "web_search_preview"),
-              option_value (field "action" item) (obj Vec::new()) )
-        "file_search_call" =>             ( "file_search",
-              obj
-                [
-                  ( "queries",
-                    option_value (field "queries" item)
-                      (crate::message::Array Vec::new()) ),
-                ] )
-        "code_interpreter_call" =>             ( "code_interpreter",
-              obj
-                (opt_field "container_id" (field "container_id" item)
-                   (opt_field "code" (field "code" item) Vec::new())) )
-        "mcp_call" =>             ( "mcp",
-              obj
-                (opt_field "arguments" (field "arguments" item)
-                   (opt_field "name" (field "name" item)
-                      (opt_field "server_label"
-                         (field "server_label" item) Vec::new()))) )
-        "computer_call" =>             ("computer_use", option_value (field "action" item) (obj Vec::new())),
-        "image_generation_call" => ("image_generation", obj Vec::new()),
-        "video_metadata_call" | "video_read_call" =>             let fields =
-              match item { /* RT-TODO: match arms/close */
-              crate::message::Object fields =>                   list_filter
-                    (|(name, _)| name != "id" && name != "type")
-                    fields
-              _ => Vec::new();
-            ("video_read", obj fields)
-        "video_metadata_call_output" | "video_read_call_output" =>             ( "video_read",
-              obj (opt_field "call_id" (field "call_id" item) Vec::new()) )
-        "reasoning_deadline" =>             ( "reasoning_deadline",
-              obj
-                (match field "reason" item { /* RT-TODO: match arms/close */
-                 Some(crate::message::Null) | None =>                      opt_field "deadline" (field "deadline" item) Vec::new(),
-                 Some(reason) =>                      ("reason", reason)
-                      /* RT-TODO: cons */ +  opt_field "deadline" (field "deadline" item) Vec::new()) )
-        "current_time_reminder" =>             ( "current_time_reminder",
-              obj (opt_field "current_time" (field "current_time" item) Vec::new()) )
-        "clock_call" | "clock_call_output" =>             ("clock", obj (opt_field "call_id" (field "call_id" item) Vec::new())),
-        "x_search_call" =>             ("x_search", option_value (field "action" item) (obj Vec::new())),
-        "web_extractor_call" =>             ( "web_extractor",
-              obj
-                (opt_field "goal" (field "goal" item)
-                   (opt_field "urls" (field "urls" item) Vec::new())) )
-        _ => (kind, obj Vec::new());
-      let native = native parser [ ("itemId", str id) ];
-      let result =
-        if kind == "image_generation_call" {
-          match field "result" item { /* RT-TODO: match arms/close */
-          Some (crate::message::String result) =>               let format =
-                option_value (string_field "output_format" item)
-                  "png";
-              if !(crate::ai_core::Media.is_base64 result) {
-                Err
-                  (event_error
-                     "OpenAI Responses returned invalid image base64")
-              } else {
-                Ok
-                  (obj
-                     [
-                       ("type", str "content"),
-                       ( "value",
-                         crate::message::Array
-                           [
-                             obj
-                               [
-                                 ("type", str "file"),
-                                 ( "uri",
-                                   str
-                                     ("data:image/" + format + ";base64,"
-                                    + result) ),
-                                 ("mime", str ("image/" + format)),
-                               ],
-                           ] ),
-                     ])
-          Some(_) =>               Err
-                (event_error
-                   "OpenAI Responses returned a malformed \
-                    image_generation_call item")
-          None => (
-              match field "error" item { /* RT-TODO: match arms/close */
-              Some(crate::message::Null) | None =>                   Ok (obj [ ("type", str "json"), ("value", item) ]),
-              Some(error) =>                   Ok (obj [ ("type", str "error"), ("value", error) ]))
-        } else {
-          Ok
-            (match field "error" item { /* RT-TODO: match arms/close */
-             Some(crate::message::Null) | None =>                  obj [ ("type", str "json"), ("value", item) ],
-             Some(error) =>                  obj [ ("type", str "error"), ("value", error) ]);
-      match result { /* RT-TODO: match arms/close */
-      Err _ as error => error,
-      Ok(result) =>           events =
-            crate::turn::Tool_result
-              {
-                id;
-                name;
-                namespace = None;
-                result;
-                providerExecuted = Some(true);
-                native;
-                metadata = None;
-}
-             /* RT-TODO: cons */ +  crate::turn::Tool_call
-                 {
-                   id;
-                   name;
-                   namespace = None;
-                   input;
-                   providerExecuted = Some(true);
-                   native;
-}
-             /* RT-TODO: cons */ +  events;
-          Ok ())
-  Some("compaction") => (
-      match string_field "encrypted_content" item { /* RT-TODO: match arms/close */
-      Some(encrypted) =>           if hashtbl_mem parser.completed_compactions id { Ok ()
-          } else { {
-            hashtbl_replace parser.completed_compactions id ();
-            events =
-              crate::turn::Compaction
-                {
-                  provider = parser.metadata_key;
-                  id = Some(id);
-                  representation = crate::turn::Encrypted encrypted;
-}
-               /* RT-TODO: cons */ +  events;
-            Ok ()
-}
-      None =>           Err
-            (event_error
-               "Compaction output is missing its encrypted content"))
-  _ => Ok ()
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+    // RT-STUB: provider_responses::on_output_item_done body not yet ported; original copy-phase body preserved below.
+//let id = resolve_item_id parser item output_index;
+//  match string_field "type" item { /* RT-TODO: match arms/close */
+//  Some("message") =>       let active = parser.message_id = Some(id);
+//      let phase =
+//        match message_phase item { /* RT-TODO: match arms/close */
+//        Some _ as phase => phase,
+//        None => if active { parser.message_phase } else { None;
+//      let parts =
+//        match field "content" item { /* RT-TODO: match arms/close */
+//        Some (crate::message::Array parts) => parts,
+//        _ => Vec::new();
+//      let texts =
+//        list_filter_map
+//          (|part|             match string_field "type" part { /* RT-TODO: match arms/close */
+//            Some("output_text") => string_field "text" part,
+//            Some("refusal") => string_field "refusal" part,
+//            _ => None)
+//          parts;
+//      let refused =
+//        list_exists
+//          (|part|             string_field "type" part = Some("refusal")
+//            && string_field "refusal" part != Some("")
+//            && string_field "refusal" part != None)
+//          parts;
+//      if refused { parser.refused == true;
+//      let text =
+//        match texts { /* RT-TODO: match arms/close */ Vec::new() => None | _ => Some (string_concat "" texts);
+//      let native = message_native parser id phase;
+//      (match text { /* RT-TODO: match arms/close */
+//       Some(text) if text != "" => text_start parser events id native,
+//       _ => ());
+//      text_end parser events id native text;
+//      if active { {
+//        parser.message_id = None;
+//        parser.message_phase = None
+//      };
+//      Ok ()
+//  Some ("function_call" | "custom_tool_call" as kind) => (
+//      match (string_field "call_id" item, string_field "name" item) { /* RT-TODO: match arms/close */
+//      Some(call_id), Some(tool_name) =>           let custom = kind = "custom_tool_call";
+//          let registered = hashtbl_mem parser.tools id;
+//          let tool =
+//            match hashtbl_find_opt parser.tools id { /* RT-TODO: match arms/close */
+//            Some(tool) => tool,
+//            None =>                 let tool =
+//                  {
+//                    call_id;
+//                    name = tool_name;
+//                    namespace = string_field "namespace" item;
+//                    custom;
+//                    input = buffer_create 64;
+//                    native =
+//                      native parser
+//                        (("itemId", str id)
+//                         /* RT-TODO: cons */ +  (if custom {
+//                              [ ("custom", crate::message::bool true) ]
+//                            } else { Vec::new()));
+//                  };
+//                hashtbl_replace parser.tools id tool;
+//                parser.tool_order = parser.tool_order + [ id ];
+//                tool;
+//          /* A done-only call never streamed a start event, so open
+//             its lifecycle here. */
+//          if !registered {
+//            events =
+//              crate::turn::Tool_input_start
+//                {
+//                  id = call_id;
+//                  name = tool_name;
+//                  namespace = tool.namespace;
+//                  providerExecuted = None;
+//                  native = tool.native;
+//}
+//               /* RT-TODO: cons */ +  events;
+//          finish_tool parser events id tool
+//            (if custom { string_field "input" item
+//             } else { string_field "arguments" item);
+//          Ok ()
+//      _ => Ok ()),
+//  Some("reasoning") =>       let native = reasoning_native parser item;
+//      let summary =
+//        match field "summary" item { /* RT-TODO: match arms/close */
+//        Some (crate::message::Array parts) =>             list_map
+//              (|part|                 if string_field "type" part = Some("summary_text") {
+//                  string_field "text" part
+//                } else { None }
+//              parts
+//        _ => Vec::new();
+//      let content =
+//        match field "content" item { /* RT-TODO: match arms/close */
+//        Some (crate::message::Array parts) =>             list_filter_map
+//              (|part|                 if string_field "type" part = Some("reasoning_text") {
+//                  string_field "text" part
+//                } else { None }
+//              parts
+//        _ => Vec::new();
+//      let text =
+//        match join_parts summary { /* RT-TODO: match arms/close */
+//        Some _ as text => text,
+//        None => join_parts (list_map option_some content);
+//      if hashtbl_mem parser.reasoning_items id { {
+//        hashtbl_remove parser.reasoning_items id;
+//        reasoning_end parser events (id + ":0") native text
+//}
+//      else { {
+//        events =
+//          crate::turn::Reasoning_end { id; text; native }
+//           /* RT-TODO: cons */ +  crate::turn::Reasoning_start { id; native }
+//           /* RT-TODO: cons */ +  events
+//      };
+//      Ok ()
+//  Some(kind) if list_mem kind parser.hosted => (
+//      /* ResponsesHostedTools.onDone: provider-executed call + result,
+//         native itemId; default result is the raw item as JSON, or
+//         the item error. */
+//      let name, input =
+//        match kind { /* RT-TODO: match arms/close */
+//        "web_search_call" | "web_search_preview_call" =>             ( (if kind = "web_search_call" { "web_search"
+//               } else { "web_search_preview"),
+//              option_value (field "action" item) (obj Vec::new()) )
+//        "file_search_call" =>             ( "file_search",
+//              obj
+//                [
+//                  ( "queries",
+//                    option_value (field "queries" item)
+//                      (crate::message::Array Vec::new()) ),
+//                ] )
+//        "code_interpreter_call" =>             ( "code_interpreter",
+//              obj
+//                (opt_field "container_id" (field "container_id" item)
+//                   (opt_field "code" (field "code" item) Vec::new())) )
+//        "mcp_call" =>             ( "mcp",
+//              obj
+//                (opt_field "arguments" (field "arguments" item)
+//                   (opt_field "name" (field "name" item)
+//                      (opt_field "server_label"
+//                         (field "server_label" item) Vec::new()))) )
+//        "computer_call" =>             ("computer_use", option_value (field "action" item) (obj Vec::new())),
+//        "image_generation_call" => ("image_generation", obj Vec::new()),
+//        "video_metadata_call" | "video_read_call" =>             let fields =
+//              match item { /* RT-TODO: match arms/close */
+//              crate::message::Object fields =>                   list_filter
+//                    (|(name, _)| name != "id" && name != "type")
+//                    fields
+//              _ => Vec::new();
+//            ("video_read", obj fields)
+//        "video_metadata_call_output" | "video_read_call_output" =>             ( "video_read",
+//              obj (opt_field "call_id" (field "call_id" item) Vec::new()) )
+//        "reasoning_deadline" =>             ( "reasoning_deadline",
+//              obj
+//                (match field "reason" item { /* RT-TODO: match arms/close */
+//                 Some(crate::message::Null) | None =>                      opt_field "deadline" (field "deadline" item) Vec::new(),
+//                 Some(reason) =>                      ("reason", reason)
+//                      /* RT-TODO: cons */ +  opt_field "deadline" (field "deadline" item) Vec::new()) )
+//        "current_time_reminder" =>             ( "current_time_reminder",
+//              obj (opt_field "current_time" (field "current_time" item) Vec::new()) )
+//        "clock_call" | "clock_call_output" =>             ("clock", obj (opt_field "call_id" (field "call_id" item) Vec::new())),
+//        "x_search_call" =>             ("x_search", option_value (field "action" item) (obj Vec::new())),
+//        "web_extractor_call" =>             ( "web_extractor",
+//              obj
+//                (opt_field "goal" (field "goal" item)
+//                   (opt_field "urls" (field "urls" item) Vec::new())) )
+//        _ => (kind, obj Vec::new());
+//      let native = native parser [ ("itemId", str id) ];
+//      let result =
+//        if kind == "image_generation_call" {
+//          match field "result" item { /* RT-TODO: match arms/close */
+//          Some (crate::message::String result) =>               let format =
+//                option_value (string_field "output_format" item)
+//                  "png";
+//              if !(crate::ai_core::Media.is_base64 result) {
+//                Err
+//                  (event_error
+//                     "OpenAI Responses returned invalid image base64")
+//              } else {
+//                Ok
+//                  (obj
+//                     [
+//                       ("type", str "content"),
+//                       ( "value",
+//                         crate::message::Array
+//                           [
+//                             obj
+//                               [
+//                                 ("type", str "file"),
+//                                 ( "uri",
+//                                   str
+//                                     ("data:image/" + format + ";base64,"
+//                                    + result) ),
+//                                 ("mime", str ("image/" + format)),
+//                               ],
+//                           ] ),
+//                     ])
+//          Some(_) =>               Err
+//                (event_error
+//                   "OpenAI Responses returned a malformed \
+//                    image_generation_call item")
+//          None => (
+//              match field "error" item { /* RT-TODO: match arms/close */
+//              Some(crate::message::Null) | None =>                   Ok (obj [ ("type", str "json"), ("value", item) ]),
+//              Some(error) =>                   Ok (obj [ ("type", str "error"), ("value", error) ]))
+//        } else {
+//          Ok
+//            (match field "error" item { /* RT-TODO: match arms/close */
+//             Some(crate::message::Null) | None =>                  obj [ ("type", str "json"), ("value", item) ],
+//             Some(error) =>                  obj [ ("type", str "error"), ("value", error) ]);
+//      match result { /* RT-TODO: match arms/close */
+//      Err _ as error => error,
+//      Ok(result) =>           events =
+//            crate::turn::Tool_result
+//              {
+//                id;
+//                name;
+//                namespace = None;
+//                result;
+//                providerExecuted = Some(true);
+//                native;
+//                metadata = None;
+//}
+//             /* RT-TODO: cons */ +  crate::turn::Tool_call
+//                 {
+//                   id;
+//                   name;
+//                   namespace = None;
+//                   input;
+//                   providerExecuted = Some(true);
+//                   native;
+//}
+//             /* RT-TODO: cons */ +  events;
+//          Ok ())
+//  Some("compaction") => (
+//      match string_field "encrypted_content" item { /* RT-TODO: match arms/close */
+//      Some(encrypted) =>           if hashtbl_mem parser.completed_compactions id { Ok ()
+//          } else { {
+//            hashtbl_replace parser.completed_compactions id ();
+//            events =
+//              crate::turn::Compaction
+//                {
+//                  provider = parser.metadata_key;
+//                  id = Some(id);
+//                  representation = crate::turn::Encrypted encrypted;
+//}
+//               /* RT-TODO: cons */ +  events;
+//            Ok ()
+//}
+//      None =>           Err
+//            (event_error
+//               "Compaction output is missing its encrypted content"))
+//  _ => Ok ()
+//}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//}
+    panic!("RT-STUB: provider_responses::on_output_item_done not yet ported");
 }
 pub fn on_text_delta<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, delta: T3) {
-if delta != "" && parser.message_id == Some(id) { {
-    let native = message_native parser id parser.message_phase;
-    text_start parser events id native;
-    events =
-      crate::turn::Text_delta { id, text: delta, native: None }  /* RT-TODO: cons */ +  events
-}}}
-pub fn on_text_done<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, text: T3) {
-if parser.message_id == Some(id) { {
-    if (!(hashtbl_mem parser.text_open id)) && text != None {
-      on_text_delta parser events id (option_value text "")
+    // RT-STUB: provider_responses::on_text_delta body not yet ported; original copy-phase body preserved below.
+//if delta != "" && parser.message_id == Some(id) { {
+//    let native = message_native parser id parser.message_phase;
+//    text_start parser events id native;
+//    events =
+//      crate::turn::Text_delta { id, text: delta, native: None }  /* RT-TODO: cons */ +  events
+//}}}
+    panic!("RT-STUB: provider_responses::on_text_delta not yet ported");
 }
-  else { text_end parser events id None None
-}}}
+pub fn on_text_done<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, text: T3) {
+    // RT-STUB: provider_responses::on_text_done body not yet ported; original copy-phase body preserved below.
+//if parser.message_id == Some(id) { {
+//    if (!(hashtbl_mem parser.text_open id)) && text != None {
+//      on_text_delta parser events id (option_value text "")
+//}
+//  else { text_end parser events id None None
+//}}}
+//}
+    panic!("RT-STUB: provider_responses::on_text_done not yet ported");
 }
 pub fn on_reasoning_delta<T0, T1, T2, T3>(parser: T0, events: T1, id: T2, delta: T3) {
-if delta != "" && hashtbl_mem parser.reasoning_items id { {
-    reasoning_start parser events (id + ":0")
-      (native parser [ ("itemId", str id) ]);
-    events =
-      crate::turn::Reasoning_delta
-        { id: id + ":0", text: delta, native: None }
-       /* RT-TODO: cons */ +  events
-}}}
-pub fn on_arguments<T0, T1, T2, T3, T4>(parser: T0, events: T1, item_id: T2, delta: T3, final_arg4: T4) {
-match hashtbl_find_opt parser.tools item_id { /* RT-TODO: match arms/close */
-  None => Ok (),
-  Some(tool) =>       let delta =
-        match final { /* RT-TODO: match arms/close */
-        None => delta,
-        Some(final) =>             let current = buffer_contents tool.input;
-            if
-              string_length final >= string_length current
-              && string_sub final 0 (string_length current) = current
-            {
-              string_sub final (string_length current)
-                (string_length final - string_length current)
-            } else { {
-              buffer_clear tool.input;
-              buffer_add_string tool.input final;
-              ""
-            };
-      if delta != "" { {
-        /* custom_tool_call_input.delta: streamDelta re-encodes raw
-           text as a JSON fragment. */
-        let text =
-          if tool.custom { crate::ai_freeform::stream_delta delta } else { delta;
-        buffer_add_string tool.input text;
-        events =
-          crate::turn::Tool_input_delta
-            {
-              id = tool.call_id;
-              name = tool.name;
-              namespace = tool.namespace;
-              text;
+    // RT-STUB: provider_responses::on_reasoning_delta body not yet ported; original copy-phase body preserved below.
+//if delta != "" && hashtbl_mem parser.reasoning_items id { {
+//    reasoning_start parser events (id + ":0")
+//      (native parser [ ("itemId", str id) ]);
+//    events =
+//      crate::turn::Reasoning_delta
+//        { id: id + ":0", text: delta, native: None }
+//       /* RT-TODO: cons */ +  events
+//}}}
+    panic!("RT-STUB: provider_responses::on_reasoning_delta not yet ported");
 }
-           /* RT-TODO: cons */ +  events
-      };
-      Ok ()
-
-/* mapFinishReason */
-}}}}}}
+pub fn on_arguments<T0, T1, T2, T3, T4>(parser: T0, events: T1, item_id: T2, delta: T3, final_arg4: T4) {
+    // RT-STUB: provider_responses::on_arguments body not yet ported; original copy-phase body preserved below.
+//match hashtbl_find_opt parser.tools item_id { /* RT-TODO: match arms/close */
+//  None => Ok (),
+//  Some(tool) =>       let delta =
+//        match final { /* RT-TODO: match arms/close */
+//        None => delta,
+//        Some(final) =>             let current = buffer_contents tool.input;
+//            if
+//              string_length final >= string_length current
+//              && string_sub final 0 (string_length current) = current
+//            {
+//              string_sub final (string_length current)
+//                (string_length final - string_length current)
+//            } else { {
+//              buffer_clear tool.input;
+//              buffer_add_string tool.input final;
+//              ""
+//            };
+//      if delta != "" { {
+//        /* custom_tool_call_input.delta: streamDelta re-encodes raw
+//           text as a JSON fragment. */
+//        let text =
+//          if tool.custom { crate::ai_freeform::stream_delta delta } else { delta;
+//        buffer_add_string tool.input text;
+//        events =
+//          crate::turn::Tool_input_delta
+//            {
+//              id = tool.call_id;
+//              name = tool.name;
+//              namespace = tool.namespace;
+//              text;
+//}
+//           /* RT-TODO: cons */ +  events
+//      };
+//      Ok ()
+//
+///* mapFinishReason */
+//}}}}}}
+    panic!("RT-STUB: provider_responses::on_arguments not yet ported");
+}
 pub fn map_finish_reason<T0, T1, T2>(parser: T0, event_type: T1, response: T2) {
-let reason =
-    option_bind response (|response|         option_bind (field "incomplete_details" response)
-          (string_field "reason"));
-  match reason { /* RT-TODO: match arms/close */
-  None =>       if parser.has_function_call { (crate::turn::Tool_calls, None)
-      } else { if event_type = "response.incomplete" { (crate::turn::Unknown, None)
-      } else { (crate::turn::Stop, None }
-  Some("max_output_tokens") => (crate::turn::Length, reason),
-  Some("content_filter") => (crate::turn::Content_filter, reason),
-  Some("reasoning_deadline_exceeded") =>       ( (if parser.has_function_call { crate::turn::Tool_calls } else { crate::turn::Stop),
-        reason )
-  Some(_) =>       ( (if parser.has_function_call { crate::turn::Tool_calls } else { crate::turn::Unknown),
-        reason )
-}}}}}
+    // RT-STUB: provider_responses::map_finish_reason body not yet ported; original copy-phase body preserved below.
+//let reason =
+//    option_bind response (|response|         option_bind (field "incomplete_details" response)
+//          (string_field "reason"));
+//  match reason { /* RT-TODO: match arms/close */
+//  None =>       if parser.has_function_call { (crate::turn::Tool_calls, None)
+//      } else { if event_type = "response.incomplete" { (crate::turn::Unknown, None)
+//      } else { (crate::turn::Stop, None }
+//  Some("max_output_tokens") => (crate::turn::Length, reason),
+//  Some("content_filter") => (crate::turn::Content_filter, reason),
+//  Some("reasoning_deadline_exceeded") =>       ( (if parser.has_function_call { crate::turn::Tool_calls } else { crate::turn::Stop),
+//        reason )
+//  Some(_) =>       ( (if parser.has_function_call { crate::turn::Tool_calls } else { crate::turn::Unknown),
+//        reason )
+//}}}}}
+    panic!("RT-STUB: provider_responses::map_finish_reason not yet ported");
+}
 pub fn on_response_finish<T0, T1, T2, T3>(parser: T0, events: T1, event_type: T2, json: T3) {
-let response = field "response" json;
-  if event_type == "response.completed" { {
-    /* Recover tool calls whose output_item.done was omitted, then
-       finish any still-pending tools. */
-    let output =
-      match option_bind response (field "output") { /* RT-TODO: match arms/close */
-      Some (crate::message::Array items) => items,
-      _ => Vec::new();
-    list_iteri
-      (|index item|         let kind = string_field "type" item;
-        if kind == Some("function_call") || kind = Some("custom_tool_call") {
-          let id = resolve_item_id parser item (Some(index));
-          if hashtbl_mem parser.tools id {
-            let _ = (on_output_item_done parser events item (Some(index))))
-      output;
-    list_iter
-      (|item_id|         match hashtbl_find_opt parser.tools item_id { /* RT-TODO: match arms/close */
-        Some(tool) => finish_tool parser events item_id tool None,
-        None => ())
-      parser.tool_order
-  };
-  let reason, raw = map_finish_reason parser event_type response;
-  /* Lifecycle.finish closes open blocks before the finish event and
-     turns a refused stop into content-filter/refusal. */
-  let reasoning_ids =
-    hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.reasoning_open Vec::new();
-  list_iter
-    (|id| reasoning_end parser events id None None)
-    (list_sort compare reasoning_ids);
-  let text_ids =
-    hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.text_open Vec::new();
-  list_iter
-    (|id| text_end parser events id None None)
-    (list_sort compare text_ids);
-  let finish =
-    if parser.refused && reason == crate::turn::Stop {
-      { crate::turn::reason = crate::turn::Content_filter, detail: None, raw: Some("refusal") }
-    else { { crate::turn::reason, detail: None, raw };
-  let usage =
-    map_usage (option_bind response (field "usage"));
-  let native =
-    match response { /* RT-TODO: match arms/close */
-    Some(response)
-      when string_field "id" response != None
-           || string_field "service_tier" response != None =>         native parser
-          (opt_string_field "serviceTier"
-             (string_field "service_tier" response)
-             (opt_string_field "responseId"
-                (string_field "id" response) Vec::new()))
-    _ => None;
-  events = crate::turn::Finish { finish; usage; native }  /* RT-TODO: cons */ +  events;
-  parser.finished = true;
-  Ok ()
-
-/* errorDetail / providerFailure: top-level fields win over nested
-   ones; prefix the code when both are present. */
-}}}}}}}}
+    // RT-STUB: provider_responses::on_response_finish body not yet ported; original copy-phase body preserved below.
+//let response = field "response" json;
+//  if event_type == "response.completed" { {
+//    /* Recover tool calls whose output_item.done was omitted, then
+//       finish any still-pending tools. */
+//    let output =
+//      match option_bind response (field "output") { /* RT-TODO: match arms/close */
+//      Some (crate::message::Array items) => items,
+//      _ => Vec::new();
+//    list_iteri
+//      (|index item|         let kind = string_field "type" item;
+//        if kind == Some("function_call") || kind = Some("custom_tool_call") {
+//          let id = resolve_item_id parser item (Some(index));
+//          if hashtbl_mem parser.tools id {
+//            let _ = (on_output_item_done parser events item (Some(index))))
+//      output;
+//    list_iter
+//      (|item_id|         match hashtbl_find_opt parser.tools item_id { /* RT-TODO: match arms/close */
+//        Some(tool) => finish_tool parser events item_id tool None,
+//        None => ())
+//      parser.tool_order
+//  };
+//  let reason, raw = map_finish_reason parser event_type response;
+//  /* Lifecycle.finish closes open blocks before the finish event and
+//     turns a refused stop into content-filter/refusal. */
+//  let reasoning_ids =
+//    hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.reasoning_open Vec::new();
+//  list_iter
+//    (|id| reasoning_end parser events id None None)
+//    (list_sort compare reasoning_ids);
+//  let text_ids =
+//    hashtbl_fold (|id () acc| id  /* RT-TODO: cons */ +  acc) parser.text_open Vec::new();
+//  list_iter
+//    (|id| text_end parser events id None None)
+//    (list_sort compare text_ids);
+//  let finish =
+//    if parser.refused && reason == crate::turn::Stop {
+//      { crate::turn::reason = crate::turn::Content_filter, detail: None, raw: Some("refusal") }
+//    else { { crate::turn::reason, detail: None, raw };
+//  let usage =
+//    map_usage (option_bind response (field "usage"));
+//  let native =
+//    match response { /* RT-TODO: match arms/close */
+//    Some(response)
+//      when string_field "id" response != None
+//           || string_field "service_tier" response != None =>         native parser
+//          (opt_string_field "serviceTier"
+//             (string_field "service_tier" response)
+//             (opt_string_field "responseId"
+//                (string_field "id" response) Vec::new()))
+//    _ => None;
+//  events = crate::turn::Finish { finish; usage; native }  /* RT-TODO: cons */ +  events;
+//  parser.finished = true;
+//  Ok ()
+//
+///* errorDetail / providerFailure: top-level fields win over nested
+//   ones; prefix the code when both are present. */
+//}}}}}}}}
+//}
+    panic!("RT-STUB: provider_responses::on_response_finish not yet ported");
 }
 pub fn as_text() {
-match _arg { /* RT-TODO: function arms/close */
-  Some (crate::message::String text) if text != "" => Some(text),
-  Some (crate::message::Int i) => Some (string_of_int i),
-  Some (crate::message::Float f) => Some (printf_sprintf "%g" f),
-  _ => None
-}}
-pub fn provider_failure<T0, T1, T2>(raw_payload: T0, json: T1, fallback: T2) /* RT-TODO: labelled/optional params */ {
-let raw =
-    match field "error" json { /* RT-TODO: match arms/close */
-    Some _ as raw => raw,
-    None =>         option_bind (field "response" json) (field "error");
-  let nested_message, nested_code =
-    match raw { /* RT-TODO: match arms/close */
-    Some (crate::message::String message) => (Some(message), None),
-    Some(nested) => (as_text (field "message" nested), as_text (field "code" nested)),
-    None => (None, None);
-  let message =
-    match as_text (field "message" json) { /* RT-TODO: match arms/close */
-    Some _ as message => message,
-    None => nested_message;
-  let code =
-    match as_text (field "code" json) { /* RT-TODO: match arms/close */
-    Some _ as code => code,
-    None => nested_code;
-  let summary =
-    match (message, code) { /* RT-TODO: match arms/close */
-    Some(message), Some(code) => Some (code + ": " + message),
-    Some(message), None => Some(message),
-    None, Some(code) => Some(code),
-    None, None => None;
-  let body = option_value raw_payload (json_to_string json);
-  let message =
-    match summary { /* RT-TODO: match arms/close */
-    Some(summary) => summary,
-    None => if body = "{}" { fallback } else { body;
-  let status =
-    match int_field "status" json { /* RT-TODO: match arms/close */
-    Some _ as status => status,
-    None => int_field "status_code" json;
-  /* open-responses.ts providerFailure: a bare error frame with no
-     error/response/summary/status is Provider/internal, not an
-     unrecognized (unknown) failure. */
-  if
-    string_field "type" json = Some("error")
-    && field "error" json = None
-    && field "response" json = None && summary = None && status = None
-  {
-    Err
-      {
-        crate::provider_openai::message;
-        problem = "internal";
-        status = None;
-        code = crate::provider_error::reported_code (Some(body)) None;
-        retry_after_ms = None;
-        body = Some(body);
-        http = None;
-        cause = None;
+    // RT-STUB: provider_responses::as_text body not yet ported; original copy-phase body preserved below.
+//match _arg { /* RT-TODO: function arms/close */
+//  Some (crate::message::String text) if text != "" => Some(text),
+//  Some (crate::message::Int i) => Some (string_of_int i),
+//  Some (crate::message::Float f) => Some (printf_sprintf "%g" f),
+//  _ => None
+//}}
+    panic!("RT-STUB: provider_responses::as_text not yet ported");
 }
-  else { Err (classify message status code body () }
-}}}}}}}}}
+pub fn provider_failure<T0, T1, T2>(raw_payload: T0, json: T1, fallback: T2) /* RT-TODO: labelled/optional params */ {
+    // RT-STUB: provider_responses::provider_failure body not yet ported; original copy-phase body preserved below.
+//let raw =
+//    match field "error" json { /* RT-TODO: match arms/close */
+//    Some _ as raw => raw,
+//    None =>         option_bind (field "response" json) (field "error");
+//  let nested_message, nested_code =
+//    match raw { /* RT-TODO: match arms/close */
+//    Some (crate::message::String message) => (Some(message), None),
+//    Some(nested) => (as_text (field "message" nested), as_text (field "code" nested)),
+//    None => (None, None);
+//  let message =
+//    match as_text (field "message" json) { /* RT-TODO: match arms/close */
+//    Some _ as message => message,
+//    None => nested_message;
+//  let code =
+//    match as_text (field "code" json) { /* RT-TODO: match arms/close */
+//    Some _ as code => code,
+//    None => nested_code;
+//  let summary =
+//    match (message, code) { /* RT-TODO: match arms/close */
+//    Some(message), Some(code) => Some (code + ": " + message),
+//    Some(message), None => Some(message),
+//    None, Some(code) => Some(code),
+//    None, None => None;
+//  let body = option_value raw_payload (json_to_string json);
+//  let message =
+//    match summary { /* RT-TODO: match arms/close */
+//    Some(summary) => summary,
+//    None => if body = "{}" { fallback } else { body;
+//  let status =
+//    match int_field "status" json { /* RT-TODO: match arms/close */
+//    Some _ as status => status,
+//    None => int_field "status_code" json;
+//  /* open-responses.ts providerFailure: a bare error frame with no
+//     error/response/summary/status is Provider/internal, not an
+//     unrecognized (unknown) failure. */
+//  if
+//    string_field "type" json = Some("error")
+//    && field "error" json = None
+//    && field "response" json = None && summary = None && status = None
+//  {
+//    Err
+//      {
+//        crate::provider_openai::message;
+//        problem = "internal";
+//        status = None;
+//        code = crate::provider_error::reported_code (Some(body)) None;
+//        retry_after_ms = None;
+//        body = Some(body);
+//        http = None;
+//        cause = None;
+//}
+//  else { Err (classify message status code body () }
+//}}}}}}}}}
+//}
+    panic!("RT-STUB: provider_responses::provider_failure not yet ported");
 }
 pub fn missing_item_id<T0>(event_type: T0) {
-Err (event_error (event_type + " is missing item_id"))
+    // RT-STUB: provider_responses::missing_item_id body not yet ported; original copy-phase body preserved below.
+//Err (event_error (event_type + " is missing item_id"))
+//}
+    panic!("RT-STUB: provider_responses::missing_item_id not yet ported");
 }
 pub fn step_inner<T0, T1>(parser: T0, payload: T1) {
-match crate::stream::Json.parse_opt payload { /* RT-TODO: match arms/close */
-  None => Err (event_error "Invalid openai-responses stream event"),
-  Some(json) => (
-      let mut = |events| Vec::new();
-      let result =
-        match string_field "type" json { /* RT-TODO: match arms/close */
-        Some("response.output_text.delta") => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None => missing_item_id "response.output_text.delta",
-            Some(id) =>                 on_text_delta parser events id
-                  (option_value (string_field "delta" json) "");
-                Ok ())
-        Some("response.output_text.done") => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None => missing_item_id "response.output_text.done",
-            Some(id) =>                 on_text_done parser events id (string_field "text" json);
-                Ok ())
-        Some ("response.refusal.delta" | "response.refusal.done" as kind) =>             let value =
-              if kind == "response.refusal.delta" {
-                string_field "delta" json
-              } else { string_field "refusal" json;
-            (match (string_field "item_id" json, value) { /* RT-TODO: match arms/close */
-             Some(id), Some(value) =>                  if parser.message_id = Some(id) && value != "" {
-                   parser.refused = true;
-                 if kind == "response.refusal.delta" {
-                   on_text_delta parser events id value
-                 } else { on_text_done parser events id (Some(value));
-                 Ok ()
-             _ => Err (event_error (kind + " is malformed")))
-        Some
-            ( "response.reasoning.delta"
-            "response.reasoning_summary_text.delta"
-            "response.reasoning_text.delta" as kind ) => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None => missing_item_id kind,
-            Some(id) =>                 on_reasoning_delta parser events id
-                  (option_value (string_field "delta" json) "");
-                Ok ())
-        Some
-            ( "response.reasoning.done"
-            "response.reasoning_summary_text.done"
-            "response.reasoning_text.done" as kind ) => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None => missing_item_id kind,
-            Some(_) => Ok ()),
-        Some("response.reasoning_summary_part.added") => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None => missing_item_id "response.reasoning_summary_part.added",
-            Some(_) => Ok ()),
-        Some("response.reasoning_summary_part.done") => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None => missing_item_id "response.reasoning_summary_part.done",
-            Some(_) => Ok ()),
-        Some("response.output_item.added") => (
-            match field "item" json { /* RT-TODO: match arms/close */
-            Some(item) =>                 on_output_item_added parser events item
-                  (int_field "output_index" json)
-            None => Ok ()),
-        Some("response.output_item.done") => (
-            match field "item" json { /* RT-TODO: match arms/close */
-            Some(item) =>                 on_output_item_done parser events item
-                  (int_field "output_index" json)
-            None => Ok ()),
-        Some("response.function_call_arguments.delta") => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None =>                 missing_item_id "response.function_call_arguments.delta",
-            Some(id) =>                 on_arguments parser events id
-                  (option_value (string_field "delta" json) "")
-                  None)
-        Some("response.function_call_arguments.done") => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None =>                 missing_item_id "response.function_call_arguments.done",
-            Some(id) => (
-                match string_field "arguments" json { /* RT-TODO: match arms/close */
-                None => Ok (),
-                Some(arguments) =>                     on_arguments parser events id "" (Some(arguments)))),
-        Some("response.custom_tool_call_input.delta") => (
-            match string_field "item_id" json { /* RT-TODO: match arms/close */
-            None =>                 missing_item_id "response.custom_tool_call_input.delta",
-            Some(id) =>                 on_arguments parser events id
-                  (option_value (string_field "delta" json) "")
-                  None)
-        Some ("response.completed" | "response.incomplete" as kind) =>             on_response_finish parser events kind json,
-        Some("response.failed") =>             provider_failure payload json (name + " response failed"),
-        Some("error") =>             provider_failure payload json (name + " stream error"),
-        None => (
-            /* Untyped error envelopes decode as error events; other
-               untyped frames are ignored (open-responses-errors). */
-            match field "error" json { /* RT-TODO: match arms/close */
-            Some(crate::message::Null) | None => Ok (),
-            Some(_) =>                 provider_failure payload json
-                  (name + " stream error"))
-        _ => Ok ();
-      match result { /* RT-TODO: match arms/close */
-      Ok () => Ok (list_rev events),
-      Err(e) => Err(e))
-}}}}}}}}}}}}}}}}}}}}}
+    // RT-STUB: provider_responses::step_inner body not yet ported; original copy-phase body preserved below.
+//match crate::stream::Json.parse_opt payload { /* RT-TODO: match arms/close */
+//  None => Err (event_error "Invalid openai-responses stream event"),
+//  Some(json) => (
+//      let mut = |events| Vec::new();
+//      let result =
+//        match string_field "type" json { /* RT-TODO: match arms/close */
+//        Some("response.output_text.delta") => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None => missing_item_id "response.output_text.delta",
+//            Some(id) =>                 on_text_delta parser events id
+//                  (option_value (string_field "delta" json) "");
+//                Ok ())
+//        Some("response.output_text.done") => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None => missing_item_id "response.output_text.done",
+//            Some(id) =>                 on_text_done parser events id (string_field "text" json);
+//                Ok ())
+//        Some ("response.refusal.delta" | "response.refusal.done" as kind) =>             let value =
+//              if kind == "response.refusal.delta" {
+//                string_field "delta" json
+//              } else { string_field "refusal" json;
+//            (match (string_field "item_id" json, value) { /* RT-TODO: match arms/close */
+//             Some(id), Some(value) =>                  if parser.message_id = Some(id) && value != "" {
+//                   parser.refused = true;
+//                 if kind == "response.refusal.delta" {
+//                   on_text_delta parser events id value
+//                 } else { on_text_done parser events id (Some(value));
+//                 Ok ()
+//             _ => Err (event_error (kind + " is malformed")))
+//        Some
+//            ( "response.reasoning.delta"
+//            "response.reasoning_summary_text.delta"
+//            "response.reasoning_text.delta" as kind ) => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None => missing_item_id kind,
+//            Some(id) =>                 on_reasoning_delta parser events id
+//                  (option_value (string_field "delta" json) "");
+//                Ok ())
+//        Some
+//            ( "response.reasoning.done"
+//            "response.reasoning_summary_text.done"
+//            "response.reasoning_text.done" as kind ) => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None => missing_item_id kind,
+//            Some(_) => Ok ()),
+//        Some("response.reasoning_summary_part.added") => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None => missing_item_id "response.reasoning_summary_part.added",
+//            Some(_) => Ok ()),
+//        Some("response.reasoning_summary_part.done") => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None => missing_item_id "response.reasoning_summary_part.done",
+//            Some(_) => Ok ()),
+//        Some("response.output_item.added") => (
+//            match field "item" json { /* RT-TODO: match arms/close */
+//            Some(item) =>                 on_output_item_added parser events item
+//                  (int_field "output_index" json)
+//            None => Ok ()),
+//        Some("response.output_item.done") => (
+//            match field "item" json { /* RT-TODO: match arms/close */
+//            Some(item) =>                 on_output_item_done parser events item
+//                  (int_field "output_index" json)
+//            None => Ok ()),
+//        Some("response.function_call_arguments.delta") => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None =>                 missing_item_id "response.function_call_arguments.delta",
+//            Some(id) =>                 on_arguments parser events id
+//                  (option_value (string_field "delta" json) "")
+//                  None)
+//        Some("response.function_call_arguments.done") => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None =>                 missing_item_id "response.function_call_arguments.done",
+//            Some(id) => (
+//                match string_field "arguments" json { /* RT-TODO: match arms/close */
+//                None => Ok (),
+//                Some(arguments) =>                     on_arguments parser events id "" (Some(arguments)))),
+//        Some("response.custom_tool_call_input.delta") => (
+//            match string_field "item_id" json { /* RT-TODO: match arms/close */
+//            None =>                 missing_item_id "response.custom_tool_call_input.delta",
+//            Some(id) =>                 on_arguments parser events id
+//                  (option_value (string_field "delta" json) "")
+//                  None)
+//        Some ("response.completed" | "response.incomplete" as kind) =>             on_response_finish parser events kind json,
+//        Some("response.failed") =>             provider_failure payload json (name + " response failed"),
+//        Some("error") =>             provider_failure payload json (name + " stream error"),
+//        None => (
+//            /* Untyped error envelopes decode as error events; other
+//               untyped frames are ignored (open-responses-errors). */
+//            match field "error" json { /* RT-TODO: match arms/close */
+//            Some(crate::message::Null) | None => Ok (),
+//            Some(_) =>                 provider_failure payload json
+//                  (name + " stream error"))
+//        _ => Ok ();
+//      match result { /* RT-TODO: match arms/close */
+//      Ok () => Ok (list_rev events),
+//      Err(e) => Err(e))
+//}}}}}}}}}}}}}}}}}}}}}
+    panic!("RT-STUB: provider_responses::step_inner not yet ported");
+}
 pub fn terminal_types() {
-[ "error", "response.completed", "response.incomplete", "response.failed" ]
-
-/* Parse a whole SSE body into neutral events. Unknown event types
-   are tolerated and ignored (forward compatibility). */
+    // RT-STUB: provider_responses::terminal_types body not yet ported; original copy-phase body preserved below.
+//[ "error", "response.completed", "response.incomplete", "response.failed" ]
+//
+///* Parse a whole SSE body into neutral events. Unknown event types
+//   are tolerated and ignored (forward compatibility). */
+//}
+    panic!("RT-STUB: provider_responses::terminal_types not yet ported");
 }
 pub fn step<T0, T1>(parser: T0, payload: T1) {
-crate::turn::with_raw Parser.include_raw Payload (StepInner Parser Payload)
+    // RT-STUB: provider_responses::step body not yet ported; original copy-phase body preserved below.
+//crate::turn::with_raw Parser.include_raw Payload (StepInner Parser Payload)
+//}
+    panic!("RT-STUB: provider_responses::step not yet ported");
 }
 pub fn parse_sse<T0, T1, T2>(metadata_key: T0, include_raw: T1, body: T2) /* RT-TODO: labelled/optional params */ {
-/* RT-TODO: try/exception => Result match */ { (
-  let parser = create_parser metadata_key include_raw ();
-  let payloads = crate::stream::parse_all body;
-  let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => Ok (list_rev acc),
-    payload  /* RT-TODO: cons */ +  rest => (
-        match step parser payload { /* RT-TODO: match arms/close */
-        Ok(events) => go (list_rev_append events acc) rest,
-        Err(e) => Err(e));
-  go Vec::new() payloads
-  ) with crate::stream::Framing_error message => Err (crate::provider_openai::framing_error message)
+    // RT-STUB: provider_responses::parse_sse body not yet ported; original copy-phase body preserved below.
+///* RT-TODO: try/exception => Result match */ { (
+//  let parser = create_parser metadata_key include_raw ();
+//  let payloads = crate::stream::parse_all body;
+//  let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
+//    Vec::new() => Ok (list_rev acc),
+//    payload  /* RT-TODO: cons */ +  rest => (
+//        match step parser payload { /* RT-TODO: match arms/close */
+//        Ok(events) => go (list_rev_append events acc) rest,
+//        Err(e) => Err(e));
+//  go Vec::new() payloads
+//  ) with crate::stream::Framing_error message => Err (crate::provider_openai::framing_error message)
+//}
+//
+//}}}
+    panic!("RT-STUB: provider_responses::parse_sse not yet ported");
 }
-
-}}}

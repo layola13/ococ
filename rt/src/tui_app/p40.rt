@@ -13,13 +13,9 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p40_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
-match () {
-{
-{
-{
-             None => 0,
-             };
+pub fn p40_fragment(now: f64, hover: bool, state: super::State, event: crate::tui_app::notty::Event, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_dialog::Key, panel_kind: super::PanelKind, total: i64, shown: i64, scroll_by: Box<dyn Fn(i64) -> super::State>, reopen: Box<dyn Fn(super::State) -> super::State>) -> (super::State, super::Action) {
+match panel_kind { // stitch: panel key arms continued from p39
+Execute_panel => {
              panel_scroll(
              state,
              Execute_panel,
@@ -30,13 +26,11 @@ match () {
              /*vim_keys=*/ false,
              key,
              )
-             }
-             }
          }
          Alert => {
              match key {
-             crate::tui_dialog::Enter => (close_dialog(state), Alert_confirm),
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Enter => (close_dialog(state), Alert_confirm),
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
              _ => (state, Continue),
@@ -46,13 +40,13 @@ match () {
              let options = state.export_options;
              if new_designs(state) {
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
-             crate::tui_dialog::Char("c") => {
+             crate::tui_dialog::Key::Char("c") => {
              (close_dialog(state), Export_confirm(options, "copy".to_string()))
              }
-             crate::tui_dialog::Enter => {
+             crate::tui_dialog::Key::Enter => {
              (
              close_dialog(state),
              Export_confirm(options, "export".to_string()),
@@ -91,7 +85,7 @@ match () {
              Continue,
              )
              }
-             crate::tui_dialog::Left | crate::tui_dialog::Right | crate::tui_dialog::Char(" ") => {
+             crate::tui_dialog::Key::Left | crate::tui_dialog::Key::Right | crate::tui_dialog::Key::Char(" ") => {
              let options = export_change(options, state.export_row);
 /* format switch swaps thinking/tools for
       sanitize: keep the row if it still exists */
@@ -116,10 +110,10 @@ match () {
              }
              } else {
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
-             crate::tui_dialog::Tab => {
+             crate::tui_dialog::Key::Tab => {
              let by = if crate::tui_notty::is_shift_tab(event) { -(1) } else { 1 };
              (
              open_panel(
@@ -139,7 +133,7 @@ match () {
              Continue,
              )
              }
-             crate::tui_dialog::Enter => {
+             crate::tui_dialog::Key::Enter => {
              match options.export_active {
              "markdown" | "json" => {
              (
@@ -150,9 +144,9 @@ match () {
              options.export_active
              == "markdown".to_string()
               {
-             crate::tui_screens::Export_markdown
+             crate::tui_screens::ExportFormat::Export_markdown
              } else {
-             crate::tui_screens::Export_json
+             crate::tui_screens::ExportFormat::Export_json
              },
              ..options.clone()
              },
@@ -187,11 +181,11 @@ match () {
          }
          Export_result => {
              match key {
-             crate::tui_dialog::Enter => (close_dialog(state), Export_result_close),
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Enter => (close_dialog(state), Export_result_close),
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Export_result_close)
              }
-             crate::tui_dialog::Char("c") if new_designs(state) => {
+             crate::tui_dialog::Key::Char("c") if new_designs(state) => {
              (
              open_panel(
              State { export_copied: true, ..state },
@@ -208,24 +202,24 @@ match () {
              if new_designs(state) {
              let confirm_key = (state.workspace_changes_confirm).1;
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Workspace_changes_cancel)
              }
-             crate::tui_dialog::Enter if confirm_key == "enter".to_string() => {
+             crate::tui_dialog::Key::Enter if confirm_key == "enter".to_string() => {
              choose("yes".to_string())
              }
-             crate::tui_dialog::Char(c) if c == confirm_key => {
+             crate::tui_dialog::Key::Char(c) if c == confirm_key => {
              choose("yes".to_string())
              }
              _ => (state, Continue),
              }
              } else {
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Workspace_changes_cancel)
              }
-             crate::tui_dialog::Enter => choose(state.workspace_changes_active),
-             crate::tui_dialog::Left => {
+             crate::tui_dialog::Key::Enter => choose(state.workspace_changes_active),
+             crate::tui_dialog::Key::Left => {
              (
              open_panel(
              State {
@@ -237,7 +231,7 @@ match () {
              Continue,
              )
              }
-             crate::tui_dialog::Right => {
+             crate::tui_dialog::Key::Right => {
              (
              open_panel(
              State {
@@ -253,28 +247,28 @@ match () {
              }
              }
          }
-         Status | Usage | Usage_model | Pair => {
+         Status | crate::home_memory::Command::Usage | Usage_model | Pair => {
 /* dialog-status/pair/usage: esc/ctrl+c only */
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
              _ => (state, Continue),
              }
          }
-         Mcp_detail => {
+         crate::tui_dialogs::McpSelect::Mcp_detail => {
 /* legacy kind, detail now rides Error_details */
              match key {
-             crate::tui_dialog::Escape => {
+             crate::tui_dialog::Key::Escape => {
              (State { panel: None, mcp_detail: None, ..state }, Continue)
              }
-             crate::tui_dialog::Ctrl_c => (close_dialog(state), Continue),
+             crate::tui_dialog::Key::Ctrl_c => (close_dialog(state), Continue),
              _ => (state, Continue),
              }
          }
          Highlights => {
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c | crate::tui_dialog::Enter => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c | crate::tui_dialog::Key::Enter => {
              (close_dialog(state), Continue)
              }
              _ => {
@@ -306,27 +300,27 @@ match () {
              }
              }
          }
-         Update => {
+         crate::tool_patch::Hunk::Update => {
              let update_state = state.screens.update_state;
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
-             crate::tui_dialog::Enter => {
+             crate::tui_dialog::Key::Enter => {
              match
              crate::tui_screens::update_confirm(
              update_state,
              state.update_active,
              )
              {
-             crate::tui_screens::Update_none => (state, Continue),
-             action @ crate::tui_screens::Update_skip => {
+             crate::tui_screens::UpdateAction::Update_none => (state, Continue),
+             action @ crate::tui_screens::UpdateAction::Update_skip => {
              (close_dialog(state), Update_action(action))
              }
              action => (state, Update_action(action)),
              }
              }
-             crate::tui_dialog::Left => {
+             crate::tui_dialog::Key::Left => {
              (
              open_panel(
              State {
@@ -337,12 +331,12 @@ match () {
              ),
              ..state
              },
-             Update,
+             crate::tool_patch::Hunk::Update,
              ),
              Continue,
              )
              }
-             crate::tui_dialog::Right => {
+             crate::tui_dialog::Key::Right => {
              (
              open_panel(
              State {
@@ -353,12 +347,12 @@ match () {
              ),
              ..state
              },
-             Update,
+             crate::tool_patch::Hunk::Update,
              ),
              Continue,
              )
              }
-             crate::tui_dialog::Tab => {
+             crate::tui_dialog::Key::Tab => {
 /* dialog-update.tsx: tab/shift+tab cycle buttons */
              (
              open_panel(
@@ -374,7 +368,7 @@ match () {
              ),
              ..state
              },
-             Update,
+             crate::tool_patch::Hunk::Update,
              ),
              Continue,
              )
@@ -387,10 +381,10 @@ match () {
 /* DialogImagePreview: left/right only; the
   dialog shell closes on esc/ctrl+c */
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_image_preview(state), Continue)
              }
-             crate::tui_dialog::Left => {
+             crate::tui_dialog::Key::Left => {
              (
              open_panel(
              State {
@@ -406,7 +400,7 @@ match () {
              Continue,
              )
              }
-             crate::tui_dialog::Right => {
+             crate::tui_dialog::Key::Right => {
              (
              open_panel(
              State {
@@ -432,7 +426,7 @@ match () {
              None => false,
              };
              let shift = match event {
-             super::TermEvent::Key((crate::tui_app::notty::Key::Arrow(_), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift),
+             crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Arrow(_), mods)) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Shift),
              _ => false,
              };
              let flash = |state, message| {
@@ -483,7 +477,7 @@ match () {
              } else if 
              match item {
              Some(item) => {
-             item.kind == crate::tui_screens::Media_image
+             item.kind == crate::tui_screens::MediaKind::Media_image
              && state.media_zoom <= 1.0
              }
              None => true,
@@ -492,7 +486,7 @@ match () {
              (state, Continue)
              } else if 
              match item {
-             Some(item) => item.kind == crate::tui_screens::Media_image,
+             Some(item) => item.kind == crate::tui_screens::MediaKind::Media_image,
              None => false,
              }
               {
@@ -517,7 +511,7 @@ match () {
              }
              };
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c | crate::tui_dialog::Char("q") => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c | crate::tui_dialog::Key::Char("q") => {
              if state.media_keys || state.media_info {
              keep(
              State {
@@ -536,19 +530,19 @@ match () {
              )
              }
              }
-             crate::tui_dialog::Left if shift => arrow(-(1), 0),
-             crate::tui_dialog::Right if shift => arrow(1, 0),
-             crate::tui_dialog::Up if shift => arrow(0, -(1)),
-             crate::tui_dialog::Down if shift => arrow(0, 1),
-             crate::tui_dialog::Left | crate::tui_dialog::Page_up | crate::tui_dialog::Char("[") => {
+             crate::tui_dialog::Key::Left if shift => arrow(-(1), 0),
+             crate::tui_dialog::Key::Right if shift => arrow(1, 0),
+             crate::tui_dialog::Key::Up if shift => arrow(0, -(1)),
+             crate::tui_dialog::Key::Down if shift => arrow(0, 1),
+             crate::tui_dialog::Key::Left | crate::tui_dialog::Key::Page_up | crate::tui_dialog::Key::Char("[") => {
              go(-(1))
              }
-             crate::tui_dialog::Right | crate::tui_dialog::Page_down | crate::tui_dialog::Char("]") => {
+             crate::tui_dialog::Key::Right | crate::tui_dialog::Key::Page_down | crate::tui_dialog::Key::Char("]") => {
              go(1)
              }
-             crate::tui_dialog::Up => arrow(0, -(1)),
-             crate::tui_dialog::Down => arrow(0, 1),
-             crate::tui_dialog::Char(" ") => {
+             crate::tui_dialog::Key::Up => arrow(0, -(1)),
+             crate::tui_dialog::Key::Down => arrow(0, 1),
+             crate::tui_dialog::Key::Char(" ") => {
              if !(playable) {
              (state, Continue)
              } else {
@@ -569,7 +563,7 @@ match () {
              )
              }
              }
-             crate::tui_dialog::Char(".") => {
+             crate::tui_dialog::Key::Char(".") => {
              if !(playable) {
              (state, Continue)
              } else {
@@ -581,7 +575,7 @@ match () {
              )
              }
              }
-             crate::tui_dialog::Char(",") => {
+             crate::tui_dialog::Key::Char(",") => {
              if !(playable) {
              (state, Continue)
              } else {
@@ -593,7 +587,7 @@ match () {
              )
              }
              }
-             crate::tui_dialog::Char(digit) if 
+             crate::tui_dialog::Key::Char(digit) if 
              (digit).len() as i64 == 1
              && digit.as_bytes()[(0) as usize] >= b'0'
              && digit.as_bytes()[(0) as usize] <= b'9'
@@ -610,7 +604,7 @@ match () {
              )
              }
              }
-             crate::tui_dialog::Char("m") => {
+             crate::tui_dialog::Key::Char("m") => {
              let muted = !(state.media_muted);
              keep(
              flash(
@@ -623,7 +617,7 @@ match () {
              ),
              )
              }
-             crate::tui_dialog::Char("l") => {
+             crate::tui_dialog::Key::Char("l") => {
              let loop_ = !(state.media_loop);
              keep(
              flash(
@@ -636,7 +630,7 @@ match () {
              ),
              )
              }
-             crate::tui_dialog::Char("+" | "=") => {
+             crate::tui_dialog::Key::Char("+" | "=") => {
              let zoom = std::cmp::min(32.0, (state.media_zoom * 1.5));
              keep(
              flash(
@@ -645,7 +639,7 @@ match () {
              ),
              )
              }
-             crate::tui_dialog::Char("-") => {
+             crate::tui_dialog::Key::Char("-") => {
              let zoom = std::cmp::max(1.0, (state.media_zoom / 1.5));
              keep(
              flash(
@@ -658,7 +652,7 @@ match () {
              ),
              )
              }
-             crate::tui_dialog::Char("r") => {
+             crate::tui_dialog::Key::Char("r") => {
              keep(
              flash(
              State { media_zoom: 1.0, ..state },
@@ -666,7 +660,7 @@ match () {
              ),
              )
              }
-             crate::tui_dialog::Char("f") => {
+             crate::tui_dialog::Key::Char("f") => {
 /* fit -> fill -> actual cycle, approximated
       by the zoom ladder the cell stage shows */
              let (zoom, label) = if state.media_zoom <= 1.0 {
@@ -678,10 +672,10 @@ match () {
              };
              keep(flash(State { media_zoom: zoom, ..state }, label))
              }
-             crate::tui_dialog::Char("i") => {
+             crate::tui_dialog::Key::Char("i") => {
              keep(State { media_info: !(state.media_info), ..state })
              }
-             crate::tui_dialog::Char("c") => {
+             crate::tui_dialog::Key::Char("c") => {
              match
              (item).and_then(|__x| (crate::tui_screens::media_path)(__x))
              {
@@ -689,7 +683,7 @@ match () {
              None => keep(flash(state, "No file to copy".to_string())),
              }
              }
-             crate::tui_dialog::Char("?") => {
+             crate::tui_dialog::Key::Char("?") => {
              keep(
              State {
              media_keys: !(state.media_keys),
@@ -698,28 +692,28 @@ match () {
              },
              )
              }
-             crate::tui_dialog::Char("p") => media_to_pip(state),
+             crate::tui_dialog::Key::Char("p") => media_to_pip(state),
              _ => (state, Continue),
              }
              }
          }
          Shell_output => {
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
-             crate::tui_dialog::Char("c") | crate::tui_dialog::Char("o") if new_designs(state) => {
+             crate::tui_dialog::Key::Char("c") | crate::tui_dialog::Key::Char("o") if new_designs(state) => {
              match state.screens.shell_view {
              None => (state, Continue),
              Some(view) => {
-             let (kind, value) = if key == crate::tui_dialog::Char("c".to_string()) {
+             let (kind, value) = if key == crate::tui_dialog::Key::Char("c".to_string()) {
              (
-             crate::tui_screens::Shell_copy_command,
+             crate::tui_screens::ShellCopy::Shell_copy_command,
              view.shell_command,
              )
              } else {
              (
-             crate::tui_screens::Shell_copy_output,
+             crate::tui_screens::ShellCopy::Shell_copy_output,
              crate::tui_screens::shell_text(
              (view.shell_output).unwrap_or("".to_string()),
              ),
@@ -776,10 +770,10 @@ match () {
          }
          Compact => {
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
-             crate::tui_dialog::Enter => {
+             crate::tui_dialog::Key::Enter => {
              (close_dialog(state), Command("session.compact".to_string()))
              }
              _ => (state, Continue),
@@ -787,12 +781,12 @@ match () {
          }
          Terminal => {
 /* terminals-tab.tsx: composer.terminal.up/down
-wrap through the entries plus the + New
+wrap through the entries plus the + crate::worktree::Selection::New
 terminal row; select with nothing selected
 (-1) is a no-op */
              let len = (state.terminal_entries).len() as i64;
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (close_dialog(state), Continue)
              }
              _ if bound(state, "composer.terminal.up".to_string(), event) => {
@@ -861,18 +855,13 @@ diff.* bindings */
              let files = state.screens.diff_files;
              let tree = crate::tui_feature::build_file_tree(files);
              let ordered = crate::tui_feature::patch_file_indexes(files);
+             let found = (((file_anchors).iter().filter(|__x| ((|(_, line)| line <= state.diff_scroll + 1))((*__x).clone())).cloned().collect::<Vec<_>>()).iter().rev().cloned().collect::<Vec<_>>()).iter().find_map(|__x| ((|(index, _)| Some(index)))(__x.clone()));
              let current_file = match state.diff_selected {
              Some(index) => Some(index),
-             None => {
-             match found {
+             None => match found {
              Some(_) => found,
              None => (ordered).get((0) as usize).cloned(),
-             }
-             }
-             (|found| {)(
-             (((file_anchors).iter().filter(|__x| ((|(_, line)| line <= state.diff_scroll + 1))((*__x).clone())).cloned().collect::<Vec<_>>()).iter().rev().cloned().collect::<Vec<_>>()).iter().find_map(|__x| ((|(index, _)| Some(index)))(__x.clone())),
-             )
-             }
+             },
              };
              let scroll_to_file = |index| {
              match
@@ -885,7 +874,7 @@ diff.* bindings */
              diff_exhausted: None,
              diff_scroll: clamp_scroll((if line > 0 { line - 1 } else { 0 })),
              diff_hunk: None,
-             diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort_by(|__a, __b| match (compare)(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v.dedup(); __v },
+             diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort(); __v.dedup(); __v },
              ..state
              },
              )
@@ -906,7 +895,7 @@ in the tree, scroll the one patch to its top */
              diff_exhausted: None,
              diff_scroll: 0,
              diff_hunk: None,
-             diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort_by(|__a, __b| match (compare)(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v.dedup(); __v },
+             diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort(); __v.dedup(); __v },
              ..state
              },
              )
@@ -925,7 +914,7 @@ in the tree, scroll the one patch to its top */
     runs toggleFileReviewed, escape/ctrl+c close
     the menu only (one level) */
              match key {
-             crate::tui_dialog::Enter => {
+             crate::tui_dialog::Key::Enter => {
              match state.diff_menu {
              Some((index, _, _)) => {
              (reopen(toggle_diff_reviewed(state, index)), Continue)
@@ -933,7 +922,7 @@ in the tree, scroll the one patch to its top */
              None => (state, Continue),
              }
              }
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (State { diff_menu: None, ..state }, Continue)
              }
              _ => (state, Continue),
@@ -965,7 +954,7 @@ in the tree, scroll the one patch to its top */
              )
              };
              match key {
-             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
              (
              reopen(State { diff_help: false, ..state }),
              Continue,
@@ -980,6 +969,7 @@ in the tree, scroll the one patch to its top */
              _ if bound(state, "diff.page.down".to_string(), event) => {
              (scroll_by(shown), Continue)
              }
+}
 }
 }
 }

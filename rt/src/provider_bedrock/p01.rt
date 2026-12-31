@@ -44,9 +44,9 @@ pub type Error = crate::provider_openai::Error;
 pub fn obj(fields: Vec<(String, Json)>) -> Json {
     crate::provider_openai::obj(fields)
 }
-pub fn str_(s: &str) -> Json { crate::provider_openai::str_(s) }
+pub fn str_(s: &str) -> Json { crate::provider_openai::str(s.to_string()) }
 // OCaml name `str`; RT-TODO: rename at call sites if `str` is usable.
-pub fn field<'a>(name: &str, json: &'a Json) -> Option<&'a Json> {
+pub fn field(name: &str, json: &Json) -> Option<Json> {
     crate::provider_openai::field(name, json)
 }
 pub fn string_field(name: &str, json: &Json) -> Option<String> {
@@ -172,7 +172,7 @@ pub fn hmac_sha256(key: &str, message: &str) -> String {
 
 // --- credentials and auth resolution (bedrock-auth.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct Credentials {
     pub region: String,
     pub access_key_id: String,
@@ -180,7 +180,7 @@ pub struct Credentials {
     pub session_token: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Auth_mode { Bearer, Sigv4 }
 
 // settings region, else credentials.region, AWS_REGION,
@@ -210,7 +210,7 @@ pub fn bearer_token(api_key: Option<&str>, mode: Option<Auth_mode>,
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum Auth_plan {
     Bearer_auth(String),
     Sigv4_auth(Credentials),
@@ -224,16 +224,16 @@ pub fn resolve_auth(name: &str, api_key: Option<&str>,
     // OCaml default name = "Amazon Bedrock".
     if mode == Some(Auth_mode::Sigv4) && api_key.is_some() {
         return Err(crate::provider_openai::classify(
-            &format!("{} SigV4 auth does not accept apiKey", name),
-            None, None, None));
+            format!("{} SigV4 auth does not accept apiKey", name),
+            None, None, None, None, None, None, None));
     }
     match bearer_token(api_key, mode, env) {
         Some(token) => Ok(Auth_plan::Bearer_auth(token)),
         None => {
             if mode == Some(Auth_mode::Bearer) {
                 Err(crate::provider_openai::classify(
-                    &format!("{} bearer auth requires apiKey", name),
-                    None, None, None))
+                    format!("{} bearer auth requires apiKey", name),
+                    None, None, None, None, None, None, None))
             } else {
                 let resolved = resolve_region(region, credentials, env);
                 match credentials {
@@ -379,9 +379,9 @@ pub fn sigv4_headers(service: &str, name: &str, url: &str, body: &str,
 // --- request body lowering (bedrock-converse.ts fromRequest) ---
 
 pub type Tool = crate::provider_openai::Tool;
-pub type Part = crate::ai_core::content_part::Content_part;
+pub type Part = crate::ai_core::content_part::ContentPart;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum Message {
     System(String),
     User(String),
@@ -391,7 +391,7 @@ pub enum Message {
         reasoning: Option<String>,
         signature: Option<String>,
         redacted: Option<String>,
-        tool_calls: Vec<crate::provider_openai::Tool_call>,
+        tool_calls: Vec<crate::provider_openai::ToolCall>,
     },
     Tool_result {
         id: String,
@@ -407,17 +407,17 @@ pub enum Message {
     Assistant_content(Vec<Part>),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum Tool_choice { Auto, None_choice, Required, Tool(String) }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum Thinking {
     Thinking_enabled(i64), // budgetTokens
     Thinking_adaptive(Option<String>), // display
     Thinking_disabled,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct Options {
     pub thinking: Option<Thinking>,
     // capabilities.reasoning.blockBinding override
@@ -445,7 +445,7 @@ pub fn default_options() -> Options {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct Request {
     pub model: String,
     pub system: Vec<String>,

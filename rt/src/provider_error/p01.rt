@@ -1,0 +1,568 @@
+// Ported from lib/provider_error.ml (ococ 0.1.249).
+// provider-error.ts + utils/provider-codes.ts + the AIError reason
+// retryability of schema/errors.ts, ported 1:1 (read as text only).
+// The pattern tables are the original's, verbatim; a small
+// backtracking regex engine below evaluates them case-insensitively
+// over bytes (the one non-ASCII alternative, Prompt 超长, matches as
+// UTF-8 bytes, as in JS without the u flag matching code units of
+// the same text).
+
+use crate::json::Json;
+
+// --- mini regex: literals, ., classes, \d \s \w \b \W, groups,
+// (?: ), (?= ) (?! ) (?<= ) (?<! ), alternation, * + ? {n} {n,}
+// {n,m}, anchors ^ $. Greedy with backtracking, JS search semantics.
+// The matcher enumerates end positions in backtracking priority
+// order; the first complete hit wins, as in the OCaml CPS matcher.
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ClassPred {
+    Digit,
+    Space,
+    Word,
+    NotDigit,
+    NotSpace,
+    NotWord,
+    Char(u8),
+    Range(u8, u8),
+    CharOrDash(u8),
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Re {
+    Empty,
+    Char(u8),
+    Any,
+    Class(bool, Vec<ClassPred>),
+    Seq(Vec<Re>),
+    Alt(Vec<Re>),
+    Rep(Box<Re>, i64, Option<i64>),
+    Group(Box<Re>),
+    Capture(Box<Re>),
+    Start,
+    End,
+    WordBoundary,
+    Lookahead(bool, Box<Re>),
+    Lookbehind(bool, Box<Re>),
+}
+
+pub fn is_digit(c: u8) -> bool {
+    c >= b'0' && c <= b'9'
+}
+pub fn is_word(c: u8) -> bool {
+    is_digit(c) || (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_'
+}
+pub fn is_space(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' || c == 0x0c || c == 0x0b
+}
+pub fn lower(c: u8) -> u8 {
+    c.to_ascii_lowercase()
+}
+
+fn pred_matches(pred: &ClassPred, ch: u8) -> bool {
+    match pred {
+        ClassPred::Digit => is_digit(ch),
+        ClassPred::Space => is_space(ch),
+        ClassPred::Word => is_word(ch),
+        ClassPred::NotDigit => !is_digit(ch),
+        ClassPred::NotSpace => !is_space(ch),
+        ClassPred::NotWord => !is_word(ch),
+        ClassPred::Char(c) => lower(ch) == *c,
+        ClassPred::Range(lo, hi) => {
+            let c = lower(ch);
+            c >= *lo && c <= *hi
+        }
+        ClassPred::CharOrDash(c) => lower(ch) == *c || ch == b'-',
+    }
+}
+
+#[derive(Drop)]
+struct Parser<'a> {
+    src: &'a [u8],
+    i: usize,
+    whole: &'a str,
+}
+
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<u8> {
+        if self.i < self.src.len() {
+            Some(self.src[self.i])
+        } else {
+            None
+        }
+    }
+    fn bump(&mut self) {
+        self.i += 1;
+    }
+    fn expect(&mut self, c: u8) {
+        if self.peek() == Some(c) {
+            self.bump();
+        } else {
+            panic!("bad pattern: {}", self.whole);
+        }
+    }
+    fn alt(&mut self) -> Re {
+        let first = self.seq();
+        if self.peek() == Some(b'|') {
+            self.bump();
+            let mut items = vec![first];
+            items.extend(self.alt_list());
+            Re::Alt(items)
+        } else {
+            first
+        }
+    }
+    fn alt_list(&mut self) -> Vec<Re> {
+        let item = self.seq();
+        if self.peek() == Some(b'|') {
+            self.bump();
+            let mut items = vec![item];
+            items.extend(self.alt_list());
+            items
+        } else {
+            vec![item]
+        }
+    }
+    fn seq(&mut self) -> Re {
+        let mut acc = Vec::new();
+        loop {
+            match self.peek() {
+                None | Some(b'|') | Some(b')') => break,
+                _ => acc.push(self.quantified()),
+            }
+        }
+        Re::Seq(acc)
+    }
+    fn maybe_lazy(&mut self) {
+        if self.peek() == Some(b'?') {
+            self.bump();
+        }
+    }
+    fn quantified(&mut self) -> Re {
+        let atom = self.atom();
+        match self.peek() {
+            Some(b'*') => {
+                self.bump();
+                self.maybe_lazy();
+                Re::Rep(Box::new(atom), 0, None)
+            }
+            Some(b'+') => {
+                self.bump();
+                self.maybe_lazy();
+                Re::Rep(Box::new(atom), 1, None)
+            }
+            Some(b'?') => {
+                self.bump();
+                self.maybe_lazy();
+                Re::Rep(Box::new(atom), 0, Some(1))
+            }
+            Some(b'{') => {
+                let save = self.i;
+                self.bump();
+                match self.num() {
+                    None => {
+                        self.i = save;
+                        atom
+                    }
+                    Some(lo) => match self.peek() {
+                        Some(b'}') => {
+                            self.bump();
+                            self.maybe_lazy();
+                            Re::Rep(Box::new(atom), lo, Some(lo))
+                        }
+                        Some(b',') => {
+                            self.bump();
+                            if self.peek() == Some(b'}') {
+                                self.bump();
+                                self.maybe_lazy();
+                                Re::Rep(Box::new(atom), lo, None)
+                            } else {
+                                match self.num() {
+                                    Some(hi) if self.peek() == Some(b'}') => {
+                                        self.bump();
+                                        self.maybe_lazy();
+                                        Re::Rep(Box::new(atom), lo, Some(hi))
+                                    }
+                                    _ => {
+                                        self.i = save;
+                                        atom
+                                    }
+                                }
+                            }
+                        }
+                        _ => {
+                            self.i = save;
+                            atom
+                        }
+                    },
+                }
+            }
+            _ => atom,
+        }
+    }
+    fn num(&mut self) -> Option<i64> {
+        let mut value: Option<i64> = None;
+        while let Some(c) = self.peek() {
+            if !is_digit(c) {
+                break;
+            }
+            value = Some(value.unwrap_or(0) * 10 + (c - b'0') as i64);
+            self.bump();
+        }
+        value
+    }
+    fn atom(&mut self) -> Re {
+        match self.peek() {
+            None => Re::Empty,
+            Some(b'(') => {
+                self.bump();
+                if self.i + 1 < self.src.len() && self.src[self.i] == b'?' {
+                    self.bump();
+                    match self.src[self.i] {
+                        b':' => {
+                            self.bump();
+                            let inner = self.alt();
+                            self.expect(b')');
+                            Re::Group(Box::new(inner))
+                        }
+                        b'=' => {
+                            self.bump();
+                            let inner = self.alt();
+                            self.expect(b')');
+                            Re::Lookahead(true, Box::new(inner))
+                        }
+                        b'!' => {
+                            self.bump();
+                            let inner = self.alt();
+                            self.expect(b')');
+                            Re::Lookahead(false, Box::new(inner))
+                        }
+                        b'<' => {
+                            self.bump();
+                            let positive = self.src[self.i] == b'=';
+                            self.bump();
+                            let inner = self.alt();
+                            self.expect(b')');
+                            Re::Lookbehind(positive, Box::new(inner))
+                        }
+                        _ => panic!("unsupported group in pattern: {}", self.whole),
+                    }
+                } else {
+                    let inner = self.alt();
+                    self.expect(b')');
+                    Re::Capture(Box::new(inner))
+                }
+            }
+            Some(b'[') => self.class_(),
+            Some(b'.') => {
+                self.bump();
+                Re::Any
+            }
+            Some(b'^') => {
+                self.bump();
+                Re::Start
+            }
+            Some(b'$') => {
+                self.bump();
+                Re::End
+            }
+            Some(b'\\') => {
+                self.bump();
+                self.escape()
+            }
+            Some(c) => {
+                self.bump();
+                Re::Char(lower(c))
+            }
+        }
+    }
+    fn escape(&mut self) -> Re {
+        match self.peek() {
+            None => Re::Char(b'\\'),
+            Some(c) => {
+                self.bump();
+                match c {
+                    b'd' => Re::Class(false, vec![ClassPred::Digit]),
+                    b'D' => Re::Class(true, vec![ClassPred::Digit]),
+                    b's' => Re::Class(false, vec![ClassPred::Space]),
+                    b'S' => Re::Class(true, vec![ClassPred::Space]),
+                    b'w' => Re::Class(false, vec![ClassPred::Word]),
+                    b'W' => Re::Class(true, vec![ClassPred::Word]),
+                    b'b' => Re::WordBoundary,
+                    b'n' => Re::Char(b'\n'),
+                    b'r' => Re::Char(b'\r'),
+                    b't' => Re::Char(b'\t'),
+                    _ => Re::Char(lower(c)),
+                }
+            }
+        }
+    }
+    fn read_char(&mut self, preds: &mut Vec<ClassPred>) -> Option<u8> {
+        match self.peek() {
+            Some(b'\\') => {
+                self.bump();
+                match self.peek() {
+                    Some(c)
+                        if c == b'd'
+                            || c == b's'
+                            || c == b'w'
+                            || c == b'D'
+                            || c == b'S'
+                            || c == b'W' =>
+                    {
+                        self.bump();
+                        preds.push(match c {
+                            b'd' => ClassPred::Digit,
+                            b'D' => ClassPred::NotDigit,
+                            b's' => ClassPred::Space,
+                            b'S' => ClassPred::NotSpace,
+                            b'w' => ClassPred::Word,
+                            _ => ClassPred::NotWord,
+                        });
+                        None
+                    }
+                    Some(c) => {
+                        self.bump();
+                        Some(match c {
+                            b'n' => b'\n',
+                            b'r' => b'\r',
+                            b't' => b'\t',
+                            b'b' => 0x08,
+                            b'f' => 0x0c,
+                            b'v' => 0x0b,
+                            b'0' => 0x00,
+                            _ => lower(c),
+                        })
+                    }
+                    None => None,
+                }
+            }
+            Some(c) => {
+                self.bump();
+                Some(lower(c))
+            }
+            None => None,
+        }
+    }
+    fn class_(&mut self) -> Re {
+        self.bump();
+        let negated = if self.peek() == Some(b'^') {
+            self.bump();
+            true
+        } else {
+            false
+        };
+        let mut preds: Vec<ClassPred> = Vec::new();
+        let mut first = true;
+        loop {
+            let go = match self.peek() {
+                Some(b']') => first,
+                None => false,
+                _ => true,
+            };
+            if !go {
+                break;
+            }
+            first = false;
+            if let Some(lo) = self.read_char(&mut preds) {
+                if self.peek() == Some(b'-')
+                    && self.i + 1 < self.src.len()
+                    && self.src[self.i + 1] != b']'
+                {
+                    self.bump();
+                    match self.read_char(&mut preds) {
+                        Some(hi) => preds.push(ClassPred::Range(lo, hi)),
+                        None => preds.push(ClassPred::CharOrDash(lo)),
+                    }
+                } else {
+                    preds.push(ClassPred::Char(lo));
+                }
+            }
+        }
+        self.expect(b']');
+        Re::Class(negated, preds)
+    }
+}
+
+pub fn parse_re(src: &str) -> Re {
+    let mut parser = Parser {
+        src: src.as_bytes(),
+        i: 0,
+        whole: src,
+    };
+    parser.alt()
+}
+
+type Caps = Vec<(usize, usize)>;
+
+// All (end, caps) results of matching [re] at exactly [pos], in
+// backtracking priority order.
+fn match_all(re: &Re, s: &[u8], pos: usize, caps: &Caps) -> Vec<(usize, Caps)> {
+    let n = s.len();
+    match re {
+        Re::Empty => vec![(pos, caps.clone())],
+        Re::Char(c) => {
+            if pos < n && lower(s[pos]) == *c {
+                vec![(pos + 1, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+        Re::Any => {
+            if pos < n && s[pos] != b'\n' && s[pos] != b'\r' {
+                vec![(pos + 1, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+        Re::Class(negated, preds) => {
+            if pos < n
+                && (preds.iter().any(|p| pred_matches(p, s[pos])) != *negated)
+            {
+                vec![(pos + 1, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+        Re::Seq(items) => match_seq(items, s, pos, caps),
+        Re::Alt(options) => {
+            let mut out = Vec::new();
+            for option in options {
+                out.extend(match_all(option, s, pos, caps));
+            }
+            out
+        }
+        Re::Rep(inner, lo, hi) => {
+            fn rep(
+                inner: &Re,
+                lo: i64,
+                hi: Option<i64>,
+                s: &[u8],
+                count: i64,
+                pos: usize,
+                caps: &Caps,
+            ) -> Vec<(usize, Caps)> {
+                let mut out = Vec::new();
+                let capped = match hi {
+                    Some(h) => count >= h,
+                    None => false,
+                };
+                if !capped {
+                    for (pos2, caps2) in match_all(inner, s, pos, caps) {
+                        if pos2 != pos {
+                            out.extend(rep(inner, lo, hi, s, count + 1, pos2, &caps2));
+                        }
+                    }
+                }
+                if count >= lo {
+                    out.push((pos, caps.clone()));
+                }
+                out
+            }
+            rep(inner, *lo, *hi, s, 0, pos, caps)
+        }
+        Re::Group(inner) => match_all(inner, s, pos, caps),
+        Re::Capture(inner) => match_all(inner, s, pos, caps)
+            .into_iter()
+            .map(|(pos2, mut caps2)| {
+                caps2.push((pos, pos2));
+                (pos2, caps2)
+            })
+            .collect(),
+        Re::Start => {
+            if pos == 0 {
+                vec![(pos, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+        Re::End => {
+            if pos == n || (pos + 1 == n && s[pos] == b'\n') {
+                vec![(pos, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+        Re::WordBoundary => {
+            let before = pos > 0 && is_word(s[pos - 1]);
+            let after = pos < n && is_word(s[pos]);
+            if before != after {
+                vec![(pos, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+        Re::Lookahead(positive, inner) => {
+            let hit = !match_all(inner, s, pos, caps).is_empty();
+            if hit == *positive {
+                vec![(pos, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+        Re::Lookbehind(positive, inner) => {
+            let mut found = false;
+            let mut start = 0usize;
+            while start <= pos && !found {
+                found = match_all(inner, s, start, caps)
+                    .iter()
+                    .any(|(pos2, _)| *pos2 == pos);
+                start += 1;
+            }
+            if found == *positive {
+                vec![(pos, caps.clone())]
+            } else {
+                Vec::new()
+            }
+        }
+    }
+}
+
+fn match_seq(items: &[Re], s: &[u8], pos: usize, caps: &Caps) -> Vec<(usize, Caps)> {
+    if items.is_empty() {
+        return vec![(pos, caps.clone())];
+    }
+    let mut out = Vec::new();
+    for (pos2, caps2) in match_all(&items[0], s, pos, caps) {
+        out.extend(match_seq(&items[1..], s, pos2, &caps2));
+    }
+    out
+}
+
+pub fn re_test(pattern: &str, s: &str) -> bool {
+    let re = parse_re(pattern);
+    let bytes = s.as_bytes();
+    let mut pos = 0usize;
+    loop {
+        if pos > bytes.len() {
+            return false;
+        }
+        if !match_all(&re, bytes, pos, &Vec::new()).is_empty() {
+            return true;
+        }
+        pos += 1;
+    }
+}
+
+// First match's capture groups (JS RegExp.exec slice(1) equivalent).
+pub fn re_exec_captures(pattern: &str, s: &str) -> Option<Vec<String>> {
+    let re = parse_re(pattern);
+    let bytes = s.as_bytes();
+    let mut pos = 0usize;
+    loop {
+        if pos > bytes.len() {
+            return None;
+        }
+        let hits = match_all(&re, bytes, pos, &Vec::new());
+        if let Some((_, caps)) = hits.into_iter().next() {
+            return Some(
+                caps.iter()
+                    .map(|(a, b)| {
+                        String::from_utf8_lossy(&bytes[*a..*b]).into_owned()
+                    })
+                    .collect(),
+            );
+        }
+        pos += 1;
+    }
+}

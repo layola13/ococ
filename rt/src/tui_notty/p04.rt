@@ -133,8 +133,8 @@ pub fn is_release_sentinel(__arg: super::RtTodo) {
 pub struct InputDecoder {
     pub filter: crate::notty::unescape::Unescape,
     pub pending: String,
-    pub queue_front: Vec<TermEvent>,
-    pub queue_back: Vec<TermEvent>,
+    pub queue_front: Vec<super::TermEvent>,
+    pub queue_back: Vec<super::TermEvent>,
     pub pasting: bool,
 }
 
@@ -712,7 +712,7 @@ pub fn current_size(term: super::RtTodo) {
 
 /* Consume a pending resize: [Some (`Resize size)] when the
    size actually changed since the last one reported.  */
-pub fn take_resize(reader: super::RtTodo, term: super::RtTodo) -> Option<TermEvent> {
+pub fn take_resize(reader: super::RtTodo, term: super::RtTodo) -> Option<super::TermEvent> {
     {
         let size = match reader.pending_size {
             Some(size) => size,

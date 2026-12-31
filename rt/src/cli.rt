@@ -89,3 +89,344 @@ pub use p42::*;
 pub use p43::*;
 pub use p44::*;
 pub use p45::*;
+
+// rt_* stdlib shims (OCaml semantics), same shapes as other
+// modules' p01 blocks; cli parts reach them via use super::*.
+pub type RtAny = String;
+pub fn rt_ignore<T: Drop>(_x: T) {}
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
+pub fn rt_string_of_int(v: i64) -> String { v.to_string() }
+pub fn rt_int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn rt_int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_float_of_string(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn rt_float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
+pub fn rt_int_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_float_of_int(v: i64) -> f64 { v as f64 }
+pub fn rt_string_of_float(v: f64) -> String { v.to_string() }
+pub fn rt_string_of_bool(v: bool) -> String { v.to_string() }
+pub fn rt_bool_of_string_opt(s: &str) -> Option<bool> { s.parse().ok() }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents<S: AsRef<str> + Drop>(b: S) -> String { b.as_ref().to_string() }
+pub fn rt_buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring(b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+pub fn rt_buffer_length(b: &str) -> i64 { b.len() as i64 }
+pub fn rt_buffer_clear(b: &mut String) { b.clear(); }
+pub fn rt_buffer_from(s: &str) -> String { s.to_string() }
+pub fn rt_string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+pub fn rt_string_sub<S: AsRef<str> + Drop>(s: S, off: i64, len: i64) -> String { s.as_ref()[off as usize..(off + len) as usize].to_string() }
+pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+pub fn rt_string_iter<F: Fn(u8) + Drop>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+pub fn rt_string_iteri<F: Fn(i64, u8) + Drop>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn rt_string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn rt_string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
+pub fn rt_string_contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
+pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
+pub fn rt_string_uppercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_uppercase() }
+pub fn rt_string_map<F: Fn(u8) -> u8 + Drop>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn rt_string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_exists<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+pub fn rt_string_get<S: AsRef<str> + Drop>(s: S, i: i64) -> u8 { s.as_ref().as_bytes()[i as usize] }
+pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn rt_list_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn rt_list_filter_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn rt_list_filter<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_list_iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A: Drop, F: Fn(i64, A) + Drop>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn rt_list_fold_left<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn rt_list_fold_right<A: Drop, B: Drop, F: Fn(A, B) -> B + Drop>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn rt_list_rev_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
+pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn rt_list_assoc<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_exists<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_for_all2<A: Drop, B: Drop, F: Fn(&A, &B) -> bool + Drop>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
+pub fn rt_list_find_opt<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_list_find_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn rt_list_find<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_nth_opt<A: Clone + Drop>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_nth<A: Clone + Drop>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_mapi<A: Drop, B: Drop, F: Fn(i64, A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_list_concat_map<A: Drop, B: Drop, F: Fn(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn rt_list_concat<A: Drop>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_list_partition<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+pub fn rt_list_hd<A: Drop>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A: Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_combine<A: Drop, B: Drop>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A: Drop, B: Drop>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_array_init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_array_make<A: Clone + Drop>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+pub fn rt_array_copy<A: Clone + Drop>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+pub fn rt_array_blit<A: Clone + Drop>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
+pub fn rt_array_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
+pub fn rt_array_iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
+pub fn rt_array_to_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_of_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_get<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_array_set<A: Drop>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
+pub fn rt_array_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
+pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
+pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
+pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
+pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
+pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String { String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).to_string() }
+pub fn rt_bytes_blit_string(s: &str, so: i64, b: &mut Vec<u8>, doff: i64, len: i64) { b[doff as usize..(doff + len) as usize].copy_from_slice(&s.as_bytes()[so as usize..(so + len) as usize]); }
+pub fn rt_bytes_unsafe_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to_string() }
+pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
+pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
+pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
+pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn rt_option_bind<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn rt_option_get<A: Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A: Drop>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A: Drop>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_fold<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+pub fn rt_option_to_list<A: Drop>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn rt_result_map<A: Drop, B: Drop, E: Drop, F: Fn(A) -> B + Drop>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
+pub fn rt_result_bind<A: Drop, B: Drop, E: Drop, F: Fn(A) -> Result<B, E> + Drop>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
+pub fn rt_result_map_error<A: Drop, E: Drop, F2: Drop, F: Fn(E) -> F2 + Drop>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
+pub fn rt_hashtbl_create<K: core::hash::Hash + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
+pub fn rt_hashtbl_fold<K: core::hash::Hash + Drop, V: Drop, A: Drop, F: Fn(&K, &V, A) -> A + Drop>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_hashtbl_iter<K: core::hash::Hash + Drop, V: Drop, F: Fn(&K, &V) + Drop>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
+pub fn rt_hashtbl_length<K: core::hash::Hash + Drop, V: Drop>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K: core::hash::Hash + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_copy<K: core::hash::Hash + Clone + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
+pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int64_of_string(s: &str) -> i64 { rt_int_of_string(s) }
+pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_int64_of_int(v: i64) -> i64 { v }
+pub fn rt_int64_to_int(v: i64) -> i64 { v }
+pub fn rt_int64_compare(a: i64, b: i64) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn rt_filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().to_string() }
+pub fn rt_filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()) }
+pub fn rt_filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() }
+pub fn rt_sys_file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
+pub fn rt_sys_getenv_opt(k: &str) -> Option<String> { std::env::var(k).ok() }
+pub fn rt_sys_getenv(k: &str) -> String { std::env::var(k).unwrap_or_else(|_| panic!("Not_found")) }
+pub fn rt_sys_getcwd() -> String { std::env::current_dir().unwrap_or_default().to_string_lossy().to_string() }
+pub fn rt_sys_remove(p: &str) { let _ = std::fs::remove_file(p); }
+pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
+pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
+pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn rt_lazy_force<A: Drop>(x: A) -> A { x } // RT-TODO: Lazy.t representation
+pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
+pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
+pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
+pub fn rt_mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
+pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime") }
+pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime") }
+pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
+pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
+pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
+pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static + Drop>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
+pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_thread_yield() { std::thread::yield_now(); }
+pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
+pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } // RT-TODO: OCaml int thread id
+pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
+pub fn rt_ksprintf<A: Drop, F: Fn(String) -> A + Drop>(f: F, s: String) -> A { f(s) }
+// cli-only rt_* helpers (OCaml Unix/Sys/Filename/List/Option semantics).
+// RT-STUB: subprocess/pty/termios/signal sites panic loudly until the
+// C shim (rt/C-SHIM.md) lands; no fake success.
+pub type RtRef<T> = std::sync::Arc<std::sync::Mutex<T>>;
+pub type rt_hashtbl_t<K: std::hash::Hash + Eq + Drop, V: Drop> = std::collections::HashMap<K, V>;
+pub fn rt_buffer_add_channel(_b: &mut String, _ch: RtAny, _n: i64) { panic!("RT-STUB: Buffer.add_channel") }
+pub fn rt_buffer_add_subbytes(b: &mut String, s: &[u8], off: i64, len: i64) { b.push_str(&String::from_utf8_lossy(&s[off as usize..(off + len) as usize])); }
+pub fn rt_filename_extension(p: &str) -> String { std::path::Path::new(p).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default() }
+pub fn rt_filename_is_relative(p: &str) -> bool { std::path::Path::new(p).is_relative() }
+pub fn rt_filename_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
+pub fn rt_filename_temp_file(_prefix: &str, _suffix: &str) -> String { panic!("RT-STUB: Filename.temp_file") }
+pub fn rt_list_filteri<A: Drop, F: Fn(i64, &A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect() }
+pub fn rt_list_map2<A: Drop, B: Drop, C: Drop, F: Fn(A, B) -> C + Drop>(f: F, xs: Vec<A>, ys: Vec<B>) -> Vec<C> { xs.into_iter().zip(ys.into_iter()).map(|(a, b)| f(a, b)).collect() }
+pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
+pub fn rt_list_sort_uniq<A: Ord + Drop>(mut xs: Vec<A>) -> Vec<A> { xs.sort(); xs.dedup(); xs }
+pub fn rt_list_stable_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_mutex_try_lock(_m: &std::sync::Mutex<()>) -> bool { panic!("RT-STUB: Mutex.try_lock guard lifetime") }
+pub fn rt_option_iter<A: Drop, F: Fn(A) + Drop>(f: F, x: Option<A>) { if let Some(v) = x { f(v); } }
+pub fn rt_option_join<A: Drop>(x: Option<Option<A>>) -> Option<A> { x.flatten() }
+pub fn rt_option_some<A: Drop>(x: A) -> Option<A> { Some(x) }
+pub fn rt_string_capitalize_ascii(s: &str) -> String { let mut c = s.chars(); match c.next() { Some(f) => f.to_ascii_uppercase().to_string() + c.as_str(), None => String::new() } }
+pub fn rt_string_ends_with<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(s: S, suffix: T) -> bool { s.as_ref().ends_with(suffix.as_ref()) }
+pub fn rt_string_starts_with<S: AsRef<str> + Drop, T: AsRef<str> + Drop>(s: S, prefix: T) -> bool { s.as_ref().starts_with(prefix.as_ref()) }
+pub fn rt_sys_argv() -> Vec<String> { std::env::args().collect() }
+pub fn rt_sys_chdir(p: &str) { std::env::set_current_dir(p).unwrap_or_else(|_| panic!("Sys_error: chdir")); }
+pub fn rt_sys_command(_cmd: &str) -> i64 { panic!("RT-STUB: Sys.command subprocess (C shim)") }
+pub fn rt_sys_executable_name() -> String { std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default() }
+pub fn rt_sys_rename(a: &str, b: &str) { std::fs::rename(a, b).unwrap_or_else(|_| panic!("Sys_error: rename")); }
+pub fn rt_sys_set_signal(_signum: i64, _handler: RtAny) -> RtAny { panic!("RT-STUB: Sys.set_signal (C shim)") }
+pub fn rt_sys_sigint() -> i64 { 2 }
+pub fn rt_sys_sigpipe() -> i64 { 13 }
+pub struct RtUnixStat { pub st_kind: String, pub st_mtime: f64, pub st_size: i64 }
+pub struct RtUnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64 }
+pub fn rt_unix_accept(_fd: i64) -> (i64, String) { panic!("RT-STUB: Unix.accept") }
+pub fn rt_unix_bind(_fd: i64, _addr: RtAny) { panic!("RT-STUB: Unix.bind") }
+pub fn rt_unix_chdir(p: &str) { rt_sys_chdir(p); }
+pub fn rt_unix_close(_fd: i64) { panic!("RT-STUB: Unix.close fd ownership") }
+pub fn rt_unix_close_process_in(_ch: RtAny) -> i64 { panic!("RT-STUB: Unix.close_process_in subprocess (C shim)") }
+pub fn rt_unix_environment() -> Vec<String> { std::env::vars().map(|(k, v)| format!("{}={}", k, v)).collect() }
+pub fn rt_unix_error_message(e: &str) -> String { e.to_string() }
+pub fn rt_unix_geteuid() -> i64 { panic!("RT-STUB: Unix.geteuid") }
+pub fn rt_unix_gethostbyname(_h: &str) -> RtAny { panic!("RT-STUB: Unix.gethostbyname") }
+pub fn rt_unix_gethostname() -> String { std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default() }
+pub fn rt_unix_getpid() -> i64 { std::process::id() as i64 }
+pub fn rt_unix_getppid() -> i64 { panic!("RT-STUB: Unix.getppid") }
+pub fn rt_unix_gettimeofday() -> f64 { rt_sys_time() }
+pub fn rt_unix_gmtime(_t: f64) -> RtUnixTm { panic!("RT-STUB: Unix.gmtime") }
+pub fn rt_unix_h_addr_list(_e: RtAny) -> Vec<String> { panic!("RT-STUB: Unix.h_addr_list") }
+pub fn rt_unix_inet_addr_loopback() -> String { "127.0.0.1".to_string() }
+pub fn rt_unix_isatty(_fd: i64) -> bool { panic!("RT-STUB: Unix.isatty termios (C shim)") }
+pub fn rt_unix_kill(_pid: i64, _sig: i64) { panic!("RT-STUB: Unix.kill signal (C shim)") }
+pub fn rt_unix_listen(_fd: i64, _backlog: i64) { panic!("RT-STUB: Unix.listen") }
+pub fn rt_unix_localtime(_t: f64) -> RtUnixTm { panic!("RT-STUB: Unix.localtime") }
+pub fn rt_unix_lstat(p: &str) -> RtUnixStat { rt_unix_stat(p) }
+pub fn rt_unix_mkdir(p: &str, _perm: i64) { std::fs::create_dir(p).unwrap_or_else(|_| panic!("Unix_error: mkdir")); }
+pub fn rt_unix_open_process_in(_cmd: &str) -> RtAny { panic!("RT-STUB: Unix.open_process_in subprocess (C shim)") }
+pub fn rt_unix_openfile(_p: &str, _flags: RtAny, _perm: i64) -> i64 { panic!("RT-STUB: Unix.openfile fd ownership") }
+pub fn rt_unix_out_channel_of_descr(_fd: i64) -> RtAny { panic!("RT-STUB: Unix.out_channel_of_descr") }
+pub fn rt_unix_pipe() -> (i64, i64) { panic!("RT-STUB: Unix.pipe subprocess (C shim)") }
+pub fn rt_unix_putenv(_k: &str, _v: &str) { panic!("RT-STUB: Unix.putenv (no std::env::set_var)") }
+pub fn rt_unix_read(_fd: i64, _buf: &mut Vec<u8>, _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.read fd ownership") }
+pub fn rt_unix_realpath(p: &str) -> String { std::fs::canonicalize(p).map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|_| panic!("Unix_error: realpath")) }
+pub fn rt_unix_rename(a: &str, b: &str) { rt_sys_rename(a, b); }
+pub fn rt_unix_rmdir(p: &str) { std::fs::remove_dir(p).unwrap_or_else(|_| panic!("Unix_error: rmdir")); }
+pub fn rt_unix_set_close_on_exec(_fd: i64) { panic!("RT-STUB: Unix.set_close_on_exec") }
+pub fn rt_unix_setsockopt(_fd: i64, _opt: RtAny, _v: RtAny) { panic!("RT-STUB: Unix.setsockopt") }
+pub fn rt_unix_sleepf(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_unix_socket(_domain: RtAny, _kind: RtAny, _proto: i64) -> i64 { panic!("RT-STUB: Unix.socket") }
+pub fn rt_unix_stat(p: &str) -> RtUnixStat { let m = std::fs::metadata(p).unwrap_or_else(|_| panic!("Unix_error: stat")); RtUnixStat { st_kind: if m.is_dir() { "S_DIR".to_string() } else { "S_REG".to_string() }, st_mtime: m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0), st_size: m.len() as i64 } }
+pub fn rt_unix_stderr() -> i64 { 2 }
+pub fn rt_unix_stdin() -> i64 { 0 }
+pub fn rt_unix_stdout() -> i64 { 1 }
+pub fn rt_unix_string_of_inet_addr(a: &str) -> String { a.to_string() }
+pub fn rt_unix_tm_hour(t: &RtUnixTm) -> i64 { t.tm_hour }
+pub fn rt_unix_tm_mday(t: &RtUnixTm) -> i64 { t.tm_mday }
+pub fn rt_unix_tm_min(t: &RtUnixTm) -> i64 { t.tm_min }
+pub fn rt_unix_tm_mon(t: &RtUnixTm) -> i64 { t.tm_mon }
+pub fn rt_unix_tm_sec(t: &RtUnixTm) -> i64 { t.tm_sec }
+pub fn rt_unix_tm_year(t: &RtUnixTm) -> i64 { t.tm_year }
+pub fn rt_unix_unlink(p: &str) { std::fs::remove_file(p).unwrap_or_else(|_| panic!("Unix_error: unlink")); }
+pub fn rt_unix_waitpid(_flags: RtAny, _pid: i64) -> (i64, RtAny) { panic!("RT-STUB: Unix.waitpid subprocess (C shim)") }
+pub fn rt_unix_write(_fd: i64, _buf: &[u8], _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.write fd ownership") }
+pub fn rt_unix_write_substring(_fd: i64, _s: &str, _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.write_substring fd ownership") }
+
+// OCaml stdlib surface used unqualified in cli bodies.
+pub fn print_endline(s: &str) { println!("{}", s); }
+pub fn prerr_endline(s: &str) { eprintln!("{}", s); }
+pub fn print_string(s: &str) { print!("{}", s); }
+pub fn prerr_string(s: &str) { eprint!("{}", s); }
+pub fn failwith<T: Drop>(s: &str) -> T { panic!("{}", s) }
+pub fn invalid_arg<T: Drop>(s: &str) -> T { panic!("Invalid_argument: {}", s) }
+
+pub fn raise<T: Drop>(e: RtAny) -> T { panic!("RT-STUB: raise {}", e) }
+pub fn rt_ref<T: Drop>(x: T) -> RtRef<T> { std::sync::Arc::new(std::sync::Mutex::new(x)) }
+pub fn fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+
+// OCaml polymorphic variants used in cli (Poly::X).
+#[derive(Clone, PartialEq)]
+pub enum Poly {
+    Allow,
+    Assistant(RtAny),
+    Bool,
+    Cancel,
+    Cancelled,
+    Cimd,
+    Command,
+    Conflict,
+    Delete,
+    Delivered,
+    Diff,
+    Digest,
+    Done,
+    Dynamic,
+    Empty,
+    Error(RtAny),
+    Execution_failed(RtAny),
+    Execution_interrupted(RtAny),
+    Execution_started,
+    Execution_succeeded,
+    Failed(RtAny),
+    Form,
+    Fresh,
+    Frontmatter,
+    Full,
+    Git,
+    Help,
+    Ignore(RtAny),
+    Input,
+    Invalid(RtAny),
+    Jobs(RtAny),
+    Key(RtAny),
+    Local,
+    Logout,
+    Mismatch(RtAny),
+    Missing,
+    Models,
+    Move,
+    NO_PROXY,
+    No,
+    None,
+    Oauth(RtAny),
+    Pause,
+    Permission,
+    Present(RtAny),
+    Prompt,
+    Queue,
+    Registry(RtAny),
+    Remote(RtAny),
+    Resume,
+    Retry,
+    Run,
+    Selected(RtAny),
+    Session_gone,
+    Size,
+    Start,
+    Static,
+    Stats,
+    Steer,
+    Step_ended,
+    Step_started,
+    Switch,
+    Tui,
+    Unknown,
+    Unlisted,
+    User,
+    Valid,
+    Value,
+    Version,
+    Wake,
+}
+pub fn rt_cat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }

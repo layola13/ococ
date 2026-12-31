@@ -445,12 +445,12 @@ pub fn document_cache() -> &'static std::sync::Mutex<Option<String>> {
 // gzip is unavailable; callers fall back to the generated
 // paths-only document.
 pub fn document_text() {
-    match document_cache().lock().unwrap().clone() {
+    match document_cache().lock().clone() {
         Some(text) => { Some(text) },
         None => {
             (match option_bind((base64_decode(crate::openapi_snapshot::gzip_base64)), gunzip_text) {
                 Some(text) if (string_length(text) == crate::openapi_snapshot::raw_length) => {
-                    *document_cache().lock().unwrap() = Some(text);
+                    *document_cache().lock() = Some(text);
                     Some(text)
                 },
                 _ => { None }
@@ -469,12 +469,12 @@ pub fn web_shell_cache() -> &'static std::sync::Mutex<Option<String>> {
 // once. None only when gzip is unavailable; callers fall back
 // to the minimal shell.
 pub fn web_shell_text() {
-    match web_shell_cache().lock().unwrap().clone() {
+    match web_shell_cache().lock().clone() {
         Some(text) => { Some(text) },
         None => {
             (match option_bind((base64_decode(crate::web_shell_snapshot::gzip_base64)), gunzip_text) {
                 Some(text) if (string_length(text) == crate::web_shell_snapshot::raw_length) => {
-                    *web_shell_cache().lock().unwrap() = Some(text);
+                    *web_shell_cache().lock() = Some(text);
                     Some(text)
                 },
                 _ => { None }

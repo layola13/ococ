@@ -1,5 +1,33 @@
 // Ported from lib/stats_debug.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_concat_map<T: Drop, U: Drop, F: FnMut(T) -> Vec<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
+fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+fn list_init<T: Drop, F: FnMut(i64) -> T + Drop>(n: i64, mut f: F) -> Vec<T> { (0..n).map(|i| f(i)).collect() }
+fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+fn list_mapi<T: Drop, U: Drop, F: FnMut(i64, T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+fn float_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<f64> { s.as_ref().parse().ok() }
+fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.into_iter().count() as i64 }
+fn list_nth<T: Drop>(xs: Vec<T>, n: i64) -> T { xs.into_iter().nth(n as usize).unwrap_or_else(|| panic!("List.nth")) }
+fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
+fn max<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::max(a, b) }
+fn min<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::min(a, b) }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
+fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+fn string_split_on_char<S: AsRef<str> + Drop>(c: char, s: S) -> Vec<String> { s.as_ref().split(c).map(|p| p.to_string()).collect() }
+fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+
+fn buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+fn buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+fn buffer_contents(b: &str) -> String { b.to_string() }
+fn buffer_create(_n: i64) -> String { String::new() }
+fn char_code(c: u8) -> i64 { c as i64 }
+fn float_of_int(n: i64) -> f64 { n as f64 }
+fn int_of_float(x: f64) -> i64 { x as i64 }
+fn string_of_int(n: i64) -> String { n.to_string() }
+
 /* stats / debug / upgrade / uninstall command logic, aligned with
    opencode packages/cli/src/commands/handlers/{stats,upgrade,uninstall}.ts,
    handlers/debug/ *.ts, services/updater.ts (+ updater-action.ts),
@@ -9,102 +37,103 @@
    clack spinner/intro rendering stay with the caller (cli wiring). */
 
 /* ---------- small string helpers (JS string semantics approximated) ------ */
-pub fn trim(s: _) {
-let n = string_length s;
-  let mut = |i| 0 and j = ref (n - 1);
+pub fn trim<T0: Drop>(s: T0) {
+let n = string_length(s);
+  let mut i = 0 and j = ref((n - 1));
   while i < n && (s.[i] = ' ' || s.[i] = '\t' || s.[i] = '\n' || s.[i] = '\r') {
     i += 1
   };
   while j >= i && (s.[j] = ' ' || s.[j] = '\t' || s.[j] = '\n' || s.[j] = '\r') {
     j -= 1
   };
-  if j < i { "" } else { string_sub s i (j - i + 1 }
+  if j < i { "" } else { string_sub(s, i, (j - i + 1 })
 }
-pub fn trim_end(s: _) {
-let mut = |j| (string_length s - 1);
+pub fn trim_end<T0: Drop>(s: T0) {
+let mut j = (string_length(s) - 1);
   while j >= 0 && (s.[j] = ' ' || s.[j] = '\t' || s.[j] = '\r') {
     j -= 1
   };
-  string_sub s 0 (j + 1)
+  string_sub(s, 0, (j + 1))
 }
-pub fn starts_with(s: _, prefix: _) {
-let n = string_length prefix;
-  string_length s >= n && string_sub s 0 n = prefix
+pub fn starts_with<T0: Drop, T1: Drop>(s: T0, prefix: T1) {
+let n = string_length(prefix);
+  string_length(s) >= n && string_sub(s, 0, n) = prefix
 }
-pub fn ends_with(s: _, suffix: _) {
-let n = string_length suffix and m = string_length s;
-  m >= n && string_sub s (m - n) n = suffix
+pub fn ends_with<T0: Drop, T1: Drop>(s: T0, suffix: T1) {
+let n = string_length(suffix) and m = string_length(s);
+  m >= n && string_sub(s, (m - n), n) = suffix
 }
-pub fn contains_sub(s: _, sub: _) {
-let n = string_length s and m = string_length sub;
+pub fn contains_sub<T0: Drop, T1: Drop>(s: T0, sub: T1) {
+let n = string_length(s) and m = string_length(sub);
   if m = 0 { true
   } else {
     let /* RT-TODO: local rec fn */ go i =
       if i + m > n { false
-      } else { if string_sub s i m = sub { true
+      } else { if string_sub(s, i, m) = sub { true
       } else { go (i + 1);
     go 0
 }}}
 pub fn lowercase() {
 string_lowercase_ascii
 }
-pub fn contains_ci(s: _, sub: _) {
-contains_sub (lowercase s) (lowercase sub)
+pub fn contains_ci<T0: Drop, T1: Drop>(s: T0, sub: T1) {
+contains_sub((lowercase s), (lowercase sub))
 
 /* UTF-8 codepoint length/slice: JS counts UTF-16 units, equal for BMP text
    outside surrogate pairs. */
 }
-pub fn utf8_len(s: _) {
-let n = string_length s;
+pub fn utf8_len<T0: Drop>(s: T0) {
+let n = string_length(s);
   let /* RT-TODO: local rec fn */ go i acc =
     if i >= n { acc
     } else {
-      let c = char_code s.[i];
+      let c = char_code(s).[i];
       let step =
         if c < 0x80 { 1 } else { if c < 0xE0 { 2 } else { if c < 0xF0 { 3 } else { 4;
       go (i + step) (acc + 1);
   go 0 0
 }}}
-pub fn utf8_slice(s: _, count: _) {
-let n = string_length s;
+pub fn utf8_slice<T0: Drop, T1: Drop>(s: T0, count: T1) {
+let n = string_length(s);
   let /* RT-TODO: local rec fn */ go i k =
     if i >= n || k = 0 { i
     } else {
-      let c = char_code s.[i];
+      let c = char_code(s).[i];
       let step =
         if c < 0x80 { 1 } else { if c < 0xE0 { 2 } else { if c < 0xF0 { 3 } else { 4;
-      go (min n (i + step)) (k - 1);
-  string_sub s 0 (go 0 count)
+      go (min(n, (i + step))) (k - 1);
+  string_sub(s, 0, (go 0 count))
 }}}
-pub fn pad_end(s: _, width: _) {
-let len = utf8_len s;
+pub fn pad_end<T0: Drop, T1: Drop>(s: T0, width: T1) {
+let len = utf8_len(s);
   if len >= width { s } else { s + string_make (width - len) ' '
 }}
-pub fn pad_start(s: _, width: _) {
-let len = utf8_len s;
+pub fn pad_start<T0: Drop, T1: Drop>(s: T0, width: T1) {
+let len = utf8_len(s);
   if len >= width { s } else { string_make (width - len) ' ' + s
 }}
-pub fn split_lines(s: _) {
-string_split_on_char '\n' s
+pub fn split_lines<T0: Drop>(s: T0) {
+string_split_on_char('\n', s)
 }
-pub fn replace_all(from: _, repl: _, s: _) {
+pub fn replace_all<T0: Drop, T1: Drop, T2: Drop>(from: T0, repl: T1, s: T2) {
 if from = "" { s
   } else {
-    let buf = buffer_create (string_length s);
-    let n = string_length s and m = string_length from;
+    let buf = buffer_create((string_length(s)));
+    let n = string_length(s) and m = string_length(from);
     let /* RT-TODO: local rec fn */ go i =
       if i >= n { ()
-      } else { if i + m <= n && string_sub s i m = from { (
-        buffer_add_string buf repl;
+      } else { if i + m <= n && string_sub(s, i, m) = from { (
+        buffer_add_string(buf, repl);
         go (i + m))
       } else { (
-        buffer_add_char buf s.[i];
+        buffer_add_char(buf, s).[i];
         go (i + 1));
     go 0;
-    buffer_contents buf
+    buffer_contents(buf)
 
 /* ---------- stats: types (schema/session-stats.ts) ---------- */
 }}}
+#[derive(Drop)]
 pub struct Tokens {
     pub input: f64,
     pub output: f64,
@@ -113,13 +142,14 @@ pub struct Tokens {
     pub cache_write: f64,
 }
 pub fn zero_tokens() {
-{ input: 0.; output: 0.; reasoning: 0.; cache_read: 0.; cache_write: 0. }
+Tokens { input: 0., output: 0., reasoning: 0., cache_read: 0., cache_write: 0. }
 
 /* TokenUsage.total */
 }
-pub fn total_tokens(t: _) {
+pub fn total_tokens<T0: Drop>(t: T0) {
 t.input + t.output + t.reasoning + t.cache_read + t.cache_write
 }
+#[derive(Drop)]
 pub struct ModelUsage {
     pub provider_id: String,
     pub model_id: String,
@@ -128,6 +158,7 @@ pub struct ModelUsage {
     pub tokens: Tokens,
     pub cost: f64,
 }
+#[derive(Drop)]
 pub struct ToolUsage {
     pub name: String,
     pub calls: i64,
@@ -136,24 +167,29 @@ pub struct ToolUsage {
     pub unfinished: i64,
     pub duration_p50: Option<f64>,
 }
+#[derive(Drop)]
 pub struct ToolTotals {
     pub t_calls: i64,
     pub t_succeeded: i64,
     pub t_failed: i64,
     pub t_unfinished: i64,
 }
+#[derive(Drop)]
 pub enum Tools {
     Tools_none,
     Tools_summary(tool_totals),
     Tools_detail(tool_totals , Vec<tool_usage>),
 }
+#[derive(Drop)]
 pub struct Activity {
     pub date: String,
     pub steps: i64,
 }
+#[derive(Drop)]
 pub struct Stats { pub range_from_ms: f64, pub range_to_ms: f64, pub sessions: i64, pub subagents: i64, pub prompts: i64, pub steps: i64, pub tokens: tokens, pub cost: f64, pub tools: tools, pub active_days: i64, pub streak: i64, pub activity: Vec<activity>, pub models: Vec<model_usage> }
 
 /* ---------- stats: options / range ---------- */;
+#[derive(Drop)]
 pub struct StatsOptions {
     pub days: Option<i64>,
     pub year: Option<i64>,
@@ -167,79 +203,62 @@ pub struct StatsOptions {
     pub json: bool,
 }
 pub fn default_stats_options() {
-{
-    days = None;
-    year = None;
-    all = false;
-    project = None;
-    models = false;
-    tools = false;
-    cost = false;
-    full = false;
-    limit = 5;
-    json = false;
-  }
+StatsOptions { days: None, year: None, all: false, project: None, models: false, tools: false, cost: false, full: false, limit: 5, json: false }
 
 /* Command spec validation (commands.ts stats params) plus the handler's
    combination check. Empty --project is treated as absent (handler
    [input.project || undefined]). */
 }
-pub fn validate_stats_options(o: _) {
-let project = match o.project { /* RT-TODO: match arms/close */ Some "" => None | p => p;
-  let o = { o with project };
+pub fn validate_stats_options<T0: Drop>(o: T0) {
+let project = match o.project { /* RT-TODO: match arms/close */ Some("") => None | p => p;
+  let o = { let mut __r = o; __r.project = project; __r };
   match o.days { /* RT-TODO: match arms/close */
-  Some d when d < 0 =>       Err
-        (printf_sprintf
-           "Invalid value for flag --days: \"%d\". Expected: Schema \
-            validation failed: Expected a value greater than or equal to 0"
-           d)
+  Some(d) when d < 0 =>       Err((format!("Invalid value for flag --days: \"{}\". Expected: Schema \
+            validation failed: Expected a value greater than or equal to 0")
+           d))
   _ => (
       match o.year { /* RT-TODO: match arms/close */
-      Some y when y < 1970 || y > 9999 =>           Err
-            (printf_sprintf
-               "Invalid value for flag --year: \"%d\". Expected: Schema \
-                validation failed: Expected a value between 1970 and 9999"
-               y)
+      Some(y) when y < 1970 || y > 9999 =>           Err((format!("Invalid value for flag --year: \"{}\". Expected: Schema \
+                validation failed: Expected a value between 1970 and 9999")
+               y))
       _ =>           if o.limit < 1 {
-            Err
-              (printf_sprintf
-                 "Invalid value for flag --limit: \"%d\". Expected: Schema \
+            Err((format!("Invalid value for flag --limit: \"{}\". Expected: Schema \
                   validation failed: Expected a value greater than or equal \
-                  to 1"
-                 o.limit)
+                  to 1")
+                 o.limit))
           } else {
             let chosen =
               (if o.days != None { 1 } else { 0 }
               + (if o.year != None { 1 } else { 0 }
               + if o.all { 1 } else { 0;
-            if chosen > 1 { Err "--days, --year, and --all cannot be combined"
-            } else { Ok o }
+            if chosen > 1 { Err("--days, --year, and --all cannot be combined")
+            } else { Ok(o) }
 }}}}}}
+#[derive(Drop)]
 pub enum ToolMode { Mode_none, Mode_summary, Mode_detail }
-pub fn tool_mode_name() {
-match _arg { /* RT-TODO: function arms/close */
-  Mode_none => "none"
+pub fn tool_mode_name<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
+  ToolMode::Mode_none => "none"
   Mode_summary => "summary"
   Mode_detail => "detail"
 
 /* Handler: tools = json||tools||full ? "detail" : details ? "none" : "summary"
    where details = models||tools||cost||full. */
 }}
-pub fn requested_tool_mode(o: _) {
+pub fn requested_tool_mode<T0: Drop>(o: T0) {
 if o.json || o.tools || o.full { Mode_detail
-  } else { if o.models || o.cost { Mode_none
+  } else { if o.models || o.cost { ToolMode::Mode_none
   } else { Mode_summary
 }}
-pub fn stats_scope(project: _) {
+pub fn stats_scope<T0: Drop>(project: T0) {
 match project { /* RT-TODO: match arms/close */
   None => "all projects"
-  Some "." => "current project"
-  Some _ => "selected project"
+  Some(".") => "current project"
+  Some(_) => "selected project"
 
 /* Civil date <-> ordinal (Howard Hinnant's algorithms), ordinal 0 = 1970-01-01
    to match activity-calendar's Date.UTC(...)/86_400_000. */
 }}
-pub fn days_from_civil(y: _, m: _, d: _) {
+pub fn days_from_civil<T0: Drop, T1: Drop, T2: Drop>(y: T0, m: T1, d: T2) {
 let y = if m <= 2 { y - 1 } else { y;
   let era = if y >= 0 { y } else { y - 399;
   let era = era / 400;
@@ -249,7 +268,7 @@ let y = if m <= 2 { y - 1 } else { y;
   let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
   era * 146097 + doe - 719468
 }}}
-pub fn civil_from_days(z: _) {
+pub fn civil_from_days<T0: Drop>(z: T0) {
 let z = z + 719468;
   let era = if z >= 0 { z } else { z - 146096;
   let era = era / 146097;
@@ -262,7 +281,7 @@ let z = z + 719468;
   let m = if mp < 10 { mp + 3 } else { mp - 9;
   ((if m <= 2 { y + 1 } else { y), m, d }
 }}}
-pub fn local_midnight_ms(y: _, m: _, d: _) {
+pub fn local_midnight_ms<T0: Drop, T1: Drop, T2: Drop>(y: T0, m: T1, d: T2) {
 /* JS new Date(y, m-1, d) in local time. mktime + wall-clock correction
      handles DST offsets. */
   let tm =
@@ -280,47 +299,46 @@ pub fn local_midnight_ms(y: _, m: _, d: _) {
   let t, _ = unix_mktime tm;
   let /* RT-TODO: local rec fn */ fix t tries =
     let lt = unix_localtime t;
-    let want = days_from_civil y m d;
+    let want = days_from_civil(y, m, d);
     let have =
-      days_from_civil (lt.unix_tm_year + 1900) (lt.unix_tm_mon + 1) lt.unix_tm_mday;
+      days_from_civil((lt.unix_tm_year + 1900), (lt.unix_tm_mon + 1), lt.unix_tm_mday);
     let delta =
-      float_of_int (want - have) * 86400.
-      - float_of_int (lt.unix_tm_hour * 3600 + lt.unix_tm_min * 60 + lt.unix_tm_sec);
+      float_of_int((want - have)) * 86400.
+      - float_of_int((lt.unix_tm_hour * 3600 + lt.unix_tm_min * 60 + lt.unix_tm_sec));
     if delta = 0. || tries = 0 { t } else { fix (t + delta) (tries - 1);
   fix t 3 * 1000.
 }}
+#[derive(Drop)]
 pub struct StatsRange { pub from_ms: Option<f64>, pub to_ms: f64, pub label: String }
 
 /* Handler statsRange; [now_ms] is Date.now(). */;
-pub fn stats_range(now_ms: _, o: _) /* RT-TODO: labelled/optional params */ {
+pub fn stats_range<T0: Drop, T1: Drop>(now_ms: T0, o: T1) /* RT-TODO: labelled/optional params */ {
 let to_ms = now_ms + 1.;
-  if o.all { { from_ms: None; to_ms; label: "all time" }
+  if o.all { StatsRange { from_ms: None, to_ms: to_ms, label: "all time" }
   } else {
     match o.days { /* RT-TODO: match arms/close */
-    Some days =>         let lt = unix_localtime (now_ms / 1000.);
+    Some(days) =>         let lt = unix_localtime (now_ms / 1000.);
         let ordinal =
-          days_from_civil (lt.unix_tm_year + 1900) (lt.unix_tm_mon + 1) lt.unix_tm_mday
-          - max 0 (days - 1);
-        let y, m, d = civil_from_days ordinal;
+          days_from_civil((lt.unix_tm_year + 1900), (lt.unix_tm_mon + 1), lt.unix_tm_mday)
+          - max(0, (days - 1));
+        let y, m, d = civil_from_days(ordinal);
         {
-          from_ms = Some (local_midnight_ms y m d);
+          from_ms = Some((local_midnight_ms(y, m, d)));
           to_ms;
-          label = (if days = 0 || days = 1 { "today" } else { printf_sprintf "last %d days" days);
+          label = (if days = 0 || days = 1 { "today" } else { format!("last {} days", days));
         }
     None =>         let lt = unix_localtime (now_ms / 1000.);
         let current_year = lt.unix_tm_year + 1900;
-        let year = match o.year { /* RT-TODO: match arms/close */ Some y => y | None => current_year;
-        {
-          from_ms = Some (local_midnight_ms year 1 1);
-          to_ms =
-            (if year = current_year { to_ms } else { local_midnight_ms (year + 1) 1 1);
+        let year = match o.year { /* RT-TODO: match arms/close */ Some(y) => y, None => current_year;
+        StatsRange { from_ms: Some((local_midnight_ms(year, 1, 1))), to_ms: (if year = current_year { to_ms } else { local_midnight_ms((year + 1), 1, 1));
           label =
-            (if year = current_year { printf_sprintf "%d so far" year
-             } else { string_of_int year);
+            (if year = current_year { format!("{} so far", year)
+             } else { string_of_int(year));
         }
 
 /* ---------- stats: activity calendar (util/activity-calendar.ts) ---------- */
-}}}}}}}
+} }}}}}}
+#[derive(Drop)]
 pub struct Calendar {
     pub weeks: Vec<Vec<i64>>,
     /* RT-TODO: field / * per week, 7 levels Mon..Sun; -1 outside range */
@@ -329,37 +347,36 @@ pub struct Calendar {
   pub clipped: bool,
 }
 pub fn month_names() {
-vec!["Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep"; "Oct"; "Nov"; "Dec"]
+vec!vec!["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 }
-pub fn activity_calendar(activity: _, from_ms: _, to_ms: _, max_weeks: _) /* RT-TODO: labelled/optional params */ {
+pub fn activity_calendar<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(activity: T0, from_ms: T1, to_ms: T2, max_weeks: T3) /* RT-TODO: labelled/optional params */ {
 let ordinal_of_ms = |ms|
     let lt = unix_localtime (ms / 1000.);
-    days_from_civil (lt.unix_tm_year + 1900) (lt.unix_tm_mon + 1) lt.unix_tm_mday;
+    days_from_civil((lt.unix_tm_year + 1900), (lt.unix_tm_mon + 1), lt.unix_tm_mday);
   let from = ordinal_of_ms from_ms;
   let to_ = ordinal_of_ms (to_ms - 1.);
   /* getUTCDay of ordinal: 1970-01-01 was Thursday (4). */
   let utc_day = |ordinal| ((ordinal + 4) % 7 + 7) % 7;
   let monday = from - ((utc_day from + 6) % 7);
   let total = if to_ms <= from_ms { 0 } else { (to_ - monday) / 7 + 1;
-  let count = min total (min 53 (max 1 max_weeks));
-  let start = monday + max 0 (total - count) * 7;
-  let values = list_map (|a| (a.date, a.steps)) activity;
+  let count = min(total, (min(53, (max 1 max_weeks))));
+  let start = monday + max(0, (total - count)) * 7;
+  let values = list_map((|a| (a.date, a.steps)), activity);
   let levels =
-    values  /* RT-TODO: pipe */  list_map snd  /* RT-TODO: pipe */  list_filter (|s| s > 0)
+    values  /* RT-TODO: pipe */  list_map(snd, /* RT-TODO: pipe */)  list_filter (|s| s > 0)
     > list_sort_uniq compare;
   let level_of = |steps|
     if steps = 0 { 0
     } else {
       let /* RT-TODO: local rec fn */ index i = match _arg { /* RT-TODO: function arms/close */
         Vec::new() => i
-        x  /* RT-TODO: cons */ +  _ when x = steps => i
-        _  /* RT-TODO: cons */ +  rest => index (i + 1) rest;
+        { let mut __v = vec![x]; __v.extend(_); __v } when x = steps => i
+        [_, rest @ ..] => index (i + 1) rest;
       let idx = index 0 levels;
       max 1
-        (int_of_float
-           (ceil (float_of_int (idx + 1) / float_of_int (list_length levels) * 4.)));
+        (int_of_float((ceil (float_of_int((idx + 1)) / float_of_int((list_length levels)) * 4.))));
   let weeks =
-    list_init count (|week|         list_init 7 (|day|             let date = start + week * 7 + day;
+    list_init(count, (|week|         list_init(7, (|day|             let date = start + week * 7 + day;
             if date < from || date > to_ { -1
             } else {
               let y, m, d = civil_from_days date;
@@ -374,79 +391,73 @@ let ordinal_of_ms = |ms|
     if week >= count { list_rev acc
     } else {
       let label = month_label week;
-      if week = 0 || label != prev { collect (week + 1) label ((week, label)  /* RT-TODO: cons */ +  acc)
+      if week = 0 || label != prev { collect (week + 1) label ({ let mut __v = vec![(week, label)]; __v.extend(acc); __v })
       } else { collect (week + 1) prev acc;
   let starts = collect 0 "" Vec::new();
   let months =
     list_mapi
       (|i (week, label)|         let next =
-          match list_nth_opt starts (i + 1) { /* RT-TODO: match arms/close */ Some (w, _) => w | None => count;
+          match list_nth_opt starts (i + 1) { /* RT-TODO: match arms/close */ Some((w, _)) => w, None => count;
         (label, next - week))
       starts;
-  { weeks; months; clipped: count < total }
+  Calendar { weeks: weeks, months: months, clipped: count < total }
 
 /* ---------- stats: rendering (handlers/stats.ts renderStats) ---------- */
-}}}}}}}}}}
+}}}}})})}}}}
+#[derive(Drop)]
 pub struct Palette { pub primary: String, pub activity: Vec<String> }
 
 /* terminalPalette: COLORFGBG last component. */;
-pub fn terminal_palette(colorfgbg: _) {
+pub fn terminal_palette<T0: Drop>(colorfgbg: T0) {
 let background =
     match colorfgbg { /* RT-TODO: match arms/close */
     None => None
-    Some value => (
-        let parts = string_split_on_char ';' value;
-        let last = list_nth parts (list_length parts - 1);
-        match float_of_string_opt (trim last) { /* RT-TODO: match arms/close */
-        Some f when f = f && abs_float f != infinity => Some f
+    Some(value) => (
+        let parts = string_split_on_char(';', value);
+        let last = list_nth(parts, (list_length(parts) - 1));
+        match float_of_string_opt((trim(last))) { /* RT-TODO: match arms/close */
+        Some(f) when f = f && abs_float f != infinity => Some(f)
         _ => None);
   match background { /* RT-TODO: match arms/close */
-  Some bg when bg >= 7. =>       {
-        primary = "38;2;59;125;216";
-        activity =
-          [ "38;2;153;169;192"; "38;2;122;155;200"; "38;2;90;140;208"; "38;2;59;125;216" ];
-      }
-  Some _ =>       {
-        primary = "38;2;250;178;131";
-        activity =
-          [ "38;2;117;99;87"; "38;2;161;125;102"; "38;2;206;152;116"; "38;2;250;178;131" ];
-      }
-  None => { primary: "36"; activity: [ "2;36"; "36"; "1;36"; "1;96" ] }
+  Some(bg) when bg >= 7. =>       Palette { primary: "38;2;59;125;216", activity: vec![ "38;2;153;169;192", "38;2;122;155;200", "38;2;90;140;208", "38;2;59;125;216" ] }
+  Some(_) =>       Palette { primary: "38;2;250;178;131", activity: vec![ "38;2;117;99;87", "38;2;161;125;102", "38;2;206;152;116", "38;2;250;178;131" ] }
+  None => Palette { primary: "36", activity: vec![ "2;36", "36", "1;36", "1;96" ] }
 }}}}
-pub fn style(color: _, code: _, value: _) {
-if color { printf_sprintf "\x1b[%sm%s\x1b[0m" code value } else { value
+pub fn style<T0: Drop, T1: Drop, T2: Drop>(color: T0, code: T1, value: T2) {
+if color { format!("\x1b[{}m{}\x1b[0m", code, value) } else { value
 }}
-pub fn trim_decimal(value: _) {
-let s = printf_sprintf "%.1f" value;
-  if ends_with s ".0" { string_sub s 0 (string_length s - 2) } else { s
+pub fn trim_decimal<T0: Drop>(value: T0) {
+let s = format!("{:.1}", value);
+  if ends_with(s, ".0") { string_sub(s, 0, (string_length(s) - 2)) } else { s
 }}
-pub fn format_number(value: _) {
-if value >= 1_000_000_000. { trim_decimal (value / 1_000_000_000.) + "b"
-  } else { if value >= 1_000_000. { trim_decimal (value / 1_000_000.) + "m"
-  } else { if value >= 1_000. { trim_decimal (value / 1_000.) + "k"
+pub fn format_number<T0: Drop>(value: T0) {
+if value >= 1_000_000_000. { trim_decimal((value / 1_000_000_000.)) + "b"
+  } else { if value >= 1_000_000. { trim_decimal((value / 1_000_000.)) + "m"
+  } else { if value >= 1_000. { trim_decimal((value / 1_000.)) + "k"
   } else {
     /* Math.round then en-US grouping */
-    let rounded = int_of_float (floor (value + 0.5));
-    let digits = string_of_int (abs rounded);
-    let n = string_length digits;
-    let buf = buffer_create (n + 4);
-    if rounded < 0 { buffer_add_char buf '-';
+    let rounded = int_of_float((floor (value + 0.5)));
+    let digits = string_of_int((abs(rounded)));
+    let n = string_length(digits);
+    let buf = buffer_create((n + 4));
+    if rounded < 0 { buffer_add_char(buf, '-');
     string_iteri
-      (|i c|         if i > 0 && (n - i) % 3 = 0 { buffer_add_char buf ',';
-        buffer_add_char buf c)
+      (|i c|         if i > 0 && (n - i) % 3 = 0 { buffer_add_char(buf, ',');
+        buffer_add_char(buf, c))
       digits;
-    buffer_contents buf
+    buffer_contents(buf)
 }}}}
-pub fn format_percent(value: _) {
-printf_sprintf "%.*f%%" (if value >= 10. { 1 } else { 2) value
+pub fn format_percent<T0: Drop>(value: T0) {
+format!("%.*f%", (if value >= 10. { 1 } else { 2) value
+})}
+pub fn format_duration<T0: Drop>(value: T0) {
+if value < 1000. { format!("{}ms", (int_of_float((floor (value + 0.5)))))
+  } else { trim_decimal((value / 1000.)) + "s"
 }}
-pub fn format_duration(value: _) {
-if value < 1000. { printf_sprintf "%dms" (int_of_float (floor (value + 0.5)))
-  } else { trim_decimal (value / 1000.) + "s"
+pub fn truncate<T0: Drop, T1: Drop>(value: T0, width: T1) {
+if utf8_len(value) <= width { value } else { utf8_slice(value, (width - 1)) + "…"
 }}
-pub fn truncate(value: _, width: _) {
-if utf8_len value <= width { value } else { utf8_slice value (width - 1) + "…"
-}}
+#[derive(Drop)]
 pub struct RenderOptions {
     pub label: String,
     pub scope: String,
@@ -458,400 +469,394 @@ pub struct RenderOptions {
     pub width: i64,
     pub colorfgbg: Option<String>,
 }
-pub fn render_stats(stats: _) {
-let colors = terminal_palette o.colorfgbg;
+pub fn render_stats<T0: Drop>(stats: T0) {
+let colors = terminal_palette(o.colorfgbg);
   let primary = "1;" + colors.primary;
   let metric_count = |value, noun|
-    printf_sprintf "%s %s%s"
-      (style o.color primary (format_number (float_of_int value)))
+    format!("{} {}{}")
+      (style(o.color, primary, (format_number((float_of_int value)))))
       noun
       (if value = 1 { "" } else { "s");
   let paint_activity = |level|
-    let glyph = vec!["·"; "░"; "▒"; "▓"; "█"].(level);
-    if not o.color { glyph
-    } else { if level = 0 { printf_sprintf "\x1b[2m%s\x1b[22m" glyph
-    } else { printf_sprintf "\x1b[%sm%s\x1b[39m" (list_nth colors.activity (level - 1)) glyph;
+    let glyph = vec!vec!["·", "░", "▒", "▓", "█"].(level);
+    if !o.color { glyph
+    } else { if level = 0 { format!("\x1b[2m{}\x1b[22m", glyph)
+    } else { format!("\x1b[{}m{}\x1b[39m", (list_nth(colors.activity, (level - 1))), glyph);
   let render_activity () =
     let calendar =
-      activity_calendar ~activity:stats.activity ~from_ms:stats.range_from_ms
-        ~to_ms:stats.range_to_ms ~max_weeks:(o.width - 4);
+      activity_calendar stats.activity stats.range_from_ms
+        stats.range_to_ms (o.width - 4);
     let months =
       calendar.months
       > list_mapi (|index (label, span)|              let text =
-               if index = list_length calendar.months - 1 || string_length label <= span { label
+               if index = list_length(calendar.months) - 1 || string_length(label) <= span { label
                } else { "";
-             pad_end text span)
-      > string_concat ""  /* RT-TODO: pipe */  trim_end;
-    let weekdays = [ "Mo"; "Tu"; "We"; "Th"; "Fr"; "Sa"; "Su" ];
+             pad_end(text, span))
+      > string_concat("", /* RT-TODO: pipe */)  trim_end;
+    let weekdays = vec![ "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" ];
     [ style o.color primary
         (if calendar.clipped {
-           printf_sprintf "activity · last %d weeks" (list_length calendar.weeks)
+           format!("activity · last {} weeks", (list_length(calendar.weeks)))
          } else { "activity");
-      "   " + style o.color "2" months ]
+      "   " + style(o.color, "2", months) ]
     + (weekdays
       > list_mapi (|day label|              let cells =
                calendar.weeks
-               > list_map (|week|                       let level = list_nth week day;
+               > list_map (|week|                       let level = list_nth(week, day);
                       if level < 0 { " " } else { paint_activity level }
                > string_concat "";
-             [ printf_sprintf "%s %s" (style o.color "2" label) cells ]
+             [ format!("{} {}", (style(o.color, "2", label)), cells) ]
              + if day = 6 { Vec::new() } else { [ "" ] }
       > list_concat)
-    + [ "";
-        printf_sprintf "   %s %s %s" (style o.color "2" "less")
-          ([ 0; 1; 2; 3; 4 ]  /* RT-TODO: pipe */  list_map paint_activity  /* RT-TODO: pipe */  string_concat "")
-          (style o.color "2" "more") ];
-  let row = |label, value| printf_sprintf "  %s%s" (pad_end label 20) value;
+    + vec![ "",
+        format!("   {} {} {}", (style(o.color, "2", "less")))
+          (vec![ 0, 1, 2, 3, 4 ]  /* RT-TODO: pipe */  list_map(paint_activity, /* RT-TODO: pipe */)  string_concat "")
+          (style(o.color, "2", "more")) ];
+  let row = |label, value| format!("  {}{}", (pad_end(label, 20)), value);
   let table_row = |label, second, third, fourth|
-    printf_sprintf "%s%s%s%s"
-      (pad_end (truncate label 34) 34)
-      (pad_start second 10) (pad_start third 12) (pad_start fourth 12);
+    format!("{}{}{}{}")
+      (pad_end((truncate(label, 34)), 34))
+      (pad_start(second, 10)) (pad_start(third, 12)) (pad_start(fourth, 12));
   let render_cost () =
     let input = stats.tokens.input + stats.tokens.cache_read + stats.tokens.cache_write;
     let cached =
       if input = 0. { 0. } else { stats.tokens.cache_read / input * 100.;
-    [ "COST & TOKENS";
-      row "cost" (printf_sprintf "$%.2f" stats.cost);
-      row "input" (format_number stats.tokens.input);
-      row "output" (format_number stats.tokens.output);
-      row "reasoning" (format_number stats.tokens.reasoning);
-      row "cache read" (format_number stats.tokens.cache_read);
-      row "cache write" (format_number stats.tokens.cache_write);
-      row "cached input" (format_percent cached) ];
+    vec![ "COST & TOKENS",
+      row "cost" (format!("${:.2}", stats.cost)),
+      row "input" (format_number(stats.tokens.input)),
+      row "output" (format_number(stats.tokens.output)),
+      row "reasoning" (format_number(stats.tokens.reasoning)),
+      row "cache read" (format_number(stats.tokens.cache_read)),
+      row "cache write" (format_number(stats.tokens.cache_write)),
+      row "cached input" (format_percent(cached)) ];
   let take = |limit, items|
     let /* RT-TODO: local rec fn */ go n acc = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => list_rev acc
-      _ when n = 0 => list_rev acc
-      x  /* RT-TODO: cons */ +  rest => go (n - 1) (x  /* RT-TODO: cons */ +  acc) rest;
+      Vec::new() => list_rev(acc)
+      _ when n = 0 => list_rev(acc)
+      [x, rest @ ..] => go (n - 1) ({ let mut __v = vec![x]; __v.extend(acc); __v }) rest;
     go limit Vec::new() items;
   let render_models () =
-    if stats.models = Vec::new() { [ "MODELS"; "  no model usage" ]
+    if stats.models = Vec::new() { vec![ "MODELS", "  no model usage" ]
     } else {
       let models = take o.limit stats.models;
-      let more = list_length stats.models - list_length models;
+      let more = list_length(stats.models) - list_length(models);
       let name = |item|
-        printf_sprintf "%s/%s%s" item.provider_id item.model_id
-          (match item.variant { /* RT-TODO: match arms/close */ Some v => "#" + v | None => "");
+        format!("{}/{}{}", item.provider_id, item.model_id)
+          (match item.variant { /* RT-TODO: match arms/close */ Some(v) => "#" + v, None => "");
       let more_lines =
         if more > 0 {
-          [ ""; printf_sprintf "+%s more model%s" (format_number (float_of_int more))
+          vec![ "", format!("+{} more model{}", (format_number((float_of_int more))))
               (if more = 1 { "" } else { "s") ]
         } else { Vec::new();
       if o.width < 68 {
         [ "MODELS" ]
         + (models
-          > list_concat_map (|item|                  [ truncate (name item) o.width;
-                   printf_sprintf "  %s tokens · %s steps · $%.2f"
-                     (format_number (total_tokens item.tokens))
-                     (format_number (float_of_int item.steps))
+          > list_concat_map (|item|                  vec![ truncate((name item), o.width),
+                   format!("  {} tokens · {} steps · ${:.2}")
+                     (format_number((total_tokens(item.tokens))))
+                     (format_number((float_of_int(item.steps))))
                      item.cost ]))
         + more_lines
       } else {
-        [ "MODELS"; table_row "model" "tokens" "steps" "cost" ]
+        vec![ "MODELS", table_row "model" "tokens" "steps" "cost" ]
         + (models
           > list_map (|item|                  table_row (name item)
-                   (format_number (total_tokens item.tokens))
-                   (format_number (float_of_int item.steps))
-                   (printf_sprintf "$%.2f" item.cost)))
+                   (format_number((total_tokens(item.tokens))))
+                   (format_number((float_of_int(item.steps))))
+                   (format!("${:.2}", item.cost))))
         + more_lines;
   let render_tools () =
     match stats.tools { /* RT-TODO: match arms/close */
-    Tools_detail (totals, usage) =>         if usage = Vec::new() { [ "TOOL RELIABILITY"; "  no tool calls" ]
+    Tools::Tools_detail (totals, usage) =>         if usage = Vec::new() { vec![ "TOOL RELIABILITY", "  no tool calls" ]
         } else {
           let tools = take o.limit usage;
-          let more = list_length usage - list_length tools;
+          let more = list_length(usage) - list_length(tools);
           let error = |tool|
             let terminal = tool.succeeded + tool.failed;
             if terminal = 0 { "-"
-            } else { format_percent (float_of_int tool.failed / float_of_int terminal * 100.);
+            } else { format_percent((float_of_int(tool.failed) / float_of_int(terminal) * 100.));
           let p50 = |tool|
-            match tool.duration_p50 { /* RT-TODO: match arms/close */ None => "-" | Some v => format_duration v;
+            match tool.duration_p50 { /* RT-TODO: match arms/close */ None => "-", Some(v) => format_duration(v);
           let footer =
-            [ "";
-              printf_sprintf "%s finished calls · %s unfinished"
-                (format_number (float_of_int (totals.t_succeeded + totals.t_failed)))
-                (format_number (float_of_int totals.t_unfinished)) ]
+            vec![ "",
+              format!("{} finished calls · {} unfinished")
+                (format_number((float_of_int((totals.t_succeeded + totals.t_failed)))))
+                (format_number((float_of_int(totals.t_unfinished)))) ]
             + if more > 0 {
-                [ printf_sprintf "+%s more tool%s" (format_number (float_of_int more))
+                [ format!("+{} more tool{}", (format_number((float_of_int more))))
                     (if more = 1 { "" } else { "s") ]
               } else { Vec::new();
           if o.width < 68 {
             [ "TOOL RELIABILITY" ]
             + (tools
-              > list_concat_map (|tool|                      [ truncate tool.name o.width;
-                       printf_sprintf "  %s calls · %s error · %s p50"
-                         (format_number (float_of_int tool.calls))
+              > list_concat_map (|tool|                      vec![ truncate(tool.name, o.width),
+                       format!("  {} calls · {} error · {} p50")
+                         (format_number((float_of_int(tool.calls))))
                          (error tool) (p50 tool) ]))
             + footer
           } else {
-            [ "TOOL RELIABILITY"; table_row "tool" "calls" "error" "p50" ]
+            vec![ "TOOL RELIABILITY", table_row "tool" "calls" "error" "p50" ]
             + (tools
               > list_map (|tool|                      table_row tool.name
-                       (format_number (float_of_int tool.calls))
+                       (format_number((float_of_int(tool.calls))))
                        (error tool) (p50 tool)))
             + footer
-    _ => [ "TOOL RELIABILITY"; "  tool details unavailable" ];
+    _ => vec![ "TOOL RELIABILITY", "  tool details unavailable" ];
   let tool_totals =
     match stats.tools { /* RT-TODO: match arms/close */
-    Tools_none => None
-    Tools_summary totals => Some totals
-    Tools_detail (totals, _) => Some totals;
+    Tools::Tools_none => None
+    Tools_summary totals => Some(totals)
+    Tools::Tools_detail (totals, _) => Some(totals);
   let tool_summary =
     match tool_totals { /* RT-TODO: match arms/close */
     None => "tool stats unavailable"
-    Some totals =>         let terminal = totals.t_succeeded + totals.t_failed;
+    Some(totals) =>         let terminal = totals.t_succeeded + totals.t_failed;
         if terminal = 0 { "no tool calls"
         } else {
-          printf_sprintf "%s tool success"
+          format!("{} tool success")
             (style o.color primary
-               (format_percent
-                  (float_of_int totals.t_succeeded / float_of_int terminal * 100.)));
+               (format_percent((float_of_int(totals.t_succeeded) / float_of_int(terminal) * 100.))));
   let details = o.show_models || o.show_tools || o.show_cost;
   let empty = stats.sessions = 0 && stats.prompts = 0 && stats.steps = 0;
   let heading =
-    printf_sprintf "%s %s"
-      (style o.color primary "opencode stats")
-      (style o.color "2" (printf_sprintf "· %s · %s" o.label o.scope));
+    format!("{} {}")
+      (style(o.color, primary, "opencode stats"))
+      (style(o.color, "2", (format!("· {} · {}", o.label, o.scope))));
   let lines =
-    if details { [ style o.color "2" (printf_sprintf "%s · %s" o.label o.scope) ]
+    if details { [ style(o.color, "2", (format!("{} · {}", o.label, o.scope))) ]
     } else { if empty {
-      [ heading; ""; style o.color "2" "no activity in this range"; "";
-        style o.color "2" "opencode.ai" ]
+      vec![ heading, "", style(o.color, "2", "no activity in this range"), "",
+        style(o.color, "2", "opencode.ai") ]
     } else {
       let session_line =
         [ metric_count stats.sessions "session" ]
         + (if stats.subagents > 0 { [ metric_count stats.subagents "subagent" ] } else { Vec::new() }
         > string_concat " · ";
-      [ heading; "" ]
+      vec![ heading, "" ]
       + render_activity ()
-      + [ "";
-          session_line;
-          printf_sprintf "%s · %s · %s"
+      + vec![ "",
+          session_line,
+          format!("{} · {} · {}")
             (metric_count stats.prompts "prompt")
             (metric_count stats.steps "step")
-            (style o.color primary (format_number (total_tokens stats.tokens))
-             + if total_tokens stats.tokens = 1. { " token" } else { " tokens");
-          printf_sprintf "%s · %s · best streak %s day%s" tool_summary
+            (style(o.color, primary, (format_number((total_tokens stats.tokens))))
+             + if total_tokens(stats.tokens) = 1. { " token" } else { " tokens");
+          format!("{} · {} · best streak {} day{}", tool_summary)
             (metric_count stats.active_days "active day")
-            (style o.color primary (string_of_int stats.streak))
+            (style(o.color, primary, (string_of_int(stats.streak))))
             (if stats.streak = 1 { "" } else { "s");
           "";
-          style o.color "2" "opencode.ai" ];
+          style(o.color, "2", "opencode.ai") ];
   let append = |lines, section|
     lines + (if lines != Vec::new() { [ "" ] } else { Vec::new()) + section;
   let lines = if o.show_cost { append lines (render_cost ()) } else { lines;
   let lines = if o.show_models { append lines (render_models ()) } else { lines;
   let lines = if o.show_tools { append lines (render_tools ()) } else { lines;
-  string_concat "\n" lines
+  string_concat("\n", lines)
 
 /* stats --json: JSON.stringify(stats, null, 2); range bounds are epoch ms. */
 }}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn tokens_json(t: _) {
+pub fn tokens_json<T0: Drop>(t: T0) {
 crate::json::Object
-    [ ("input", crate::json::Number (printf_sprintf "%g" t.input));
-      ("output", crate::json::Number (printf_sprintf "%g" t.output));
-      ("reasoning", crate::json::Number (printf_sprintf "%g" t.reasoning));
+    [ ("input", crate::json::Json::Number((format!("{}", t.input))));
+      ("output", crate::json::Json::Number((format!("{}", t.output))));
+      ("reasoning", crate::json::Json::Number((format!("{}", t.reasoning))));
       ( "cache",
         crate::json::Object
-          [ ("read", crate::json::Number (printf_sprintf "%g" t.cache_read));
-            ("write", crate::json::Number (printf_sprintf "%g" t.cache_write)) ] ) ]
+          [ ("read", crate::json::Json::Number((format!("{}", t.cache_read))));
+            ("write", crate::json::Json::Number((format!("{}", t.cache_write)))) ] ) ]
 }
-pub fn stats_json(stats: _) {
+pub fn stats_json<T0: Drop>(stats: T0) {
 let totals_json (t : tool_totals) =
     crate::json::Object
-      [ ("calls", crate::json::Number (string_of_int t.t_calls));
-        ("succeeded", crate::json::Number (string_of_int t.t_succeeded));
-        ("failed", crate::json::Number (string_of_int t.t_failed));
-        ("unfinished", crate::json::Number (string_of_int t.t_unfinished)) ];
+      [ ("calls", crate::json::Json::Number((string_of_int(t.t_calls))));
+        ("succeeded", crate::json::Json::Number((string_of_int(t.t_succeeded))));
+        ("failed", crate::json::Json::Number((string_of_int(t.t_failed))));
+        ("unfinished", crate::json::Json::Number((string_of_int(t.t_unfinished)))) ];
   let tools_json =
     match stats.tools { /* RT-TODO: match arms/close */
-    Tools_none => crate::json::Object [ ("mode", crate::json::String "none") ]
-    Tools_summary totals =>         crate::json::Object [ ("mode", crate::json::String "summary"); ("totals", totals_json totals) ]
-    Tools_detail (totals, usage) =>         crate::json::Object
-          [ ("mode", crate::json::String "detail");
+    Tools::Tools_none => crate::json::Object [ ("mode", crate::json::Json::String("none")) ]
+    Tools_summary totals =>         crate::json::Object [ ("mode", crate::json::Json::String("summary")); ("totals", totals_json totals) ]
+    Tools::Tools_detail (totals, usage) =>         crate::json::Object
+          [ ("mode", crate::json::Json::String("detail"));
             ("totals", totals_json totals);
             ( "usage",
               crate::json::Array
                 (usage
                 > list_map (|tool|                        crate::json::Object
-                         ([ ("name", crate::json::String tool.name);
-                            ("calls", crate::json::Number (string_of_int tool.calls));
-                            ("succeeded", crate::json::Number (string_of_int tool.succeeded));
-                            ("failed", crate::json::Number (string_of_int tool.failed));
-                            ("unfinished", crate::json::Number (string_of_int tool.unfinished)) ]
+                         (vec![ ("name", crate::json::Json::String(tool.name)),
+                            ("calls", crate::json::Json::Number((string_of_int(tool.calls)))),
+                            ("succeeded", crate::json::Json::Number((string_of_int(tool.succeeded)))),
+                            ("failed", crate::json::Json::Number((string_of_int(tool.failed)))),
+                            ("unfinished", crate::json::Json::Number((string_of_int(tool.unfinished)))) ]
                          + match tool.duration_p50 { /* RT-TODO: match arms/close */
                            None => Vec::new()
-                           Some v => [ ("durationP50", crate::json::Number (printf_sprintf "%g" v)) ]))) ) ];
+                           Some(v) => [ ("durationP50", crate::json::Json::Number((format!("{}", v)))) ]))) ) ];
   crate::json::Object
     [ ( "range",
         crate::json::Object
-          [ ("from", crate::json::Number (printf_sprintf "%.0f" stats.range_from_ms));
-            ("to", crate::json::Number (printf_sprintf "%.0f" stats.range_to_ms)) ] );
-      ("sessions", crate::json::Number (string_of_int stats.sessions));
-      ("subagents", crate::json::Number (string_of_int stats.subagents));
-      ("prompts", crate::json::Number (string_of_int stats.prompts));
-      ("steps", crate::json::Number (string_of_int stats.steps));
-      ("tokens", tokens_json stats.tokens);
-      ("cost", crate::json::Number (printf_sprintf "%g" stats.cost));
+          [ ("from", crate::json::Json::Number((format!("{:.0}", stats.range_from_ms))));
+            ("to", crate::json::Json::Number((format!("{:.0}", stats.range_to_ms)))) ] );
+      ("sessions", crate::json::Json::Number((string_of_int(stats.sessions))));
+      ("subagents", crate::json::Json::Number((string_of_int(stats.subagents))));
+      ("prompts", crate::json::Json::Number((string_of_int(stats.prompts))));
+      ("steps", crate::json::Json::Number((string_of_int(stats.steps))));
+      ("tokens", tokens_json(stats.tokens));
+      ("cost", crate::json::Json::Number((format!("{}", stats.cost))));
       ("tools", tools_json);
-      ("activeDays", crate::json::Number (string_of_int stats.active_days));
-      ("streak", crate::json::Number (string_of_int stats.streak));
+      ("activeDays", crate::json::Json::Number((string_of_int(stats.active_days))));
+      ("streak", crate::json::Json::Number((string_of_int(stats.streak))));
       ( "activity",
         crate::json::Array
           (stats.activity
           > list_map (|a|                  crate::json::Object
-                   [ ("date", crate::json::String a.date);
-                     ("steps", crate::json::Number (string_of_int a.steps)) ])) );
+                   [ ("date", crate::json::Json::String(a.date));
+                     ("steps", crate::json::Json::Number((string_of_int(a.steps)))) ])) );
       ( "models",
         crate::json::Array
           (stats.models
           > list_map (|item|                  crate::json::Object
                    [ ( "model",
                        crate::json::Object
-                         ([ ("id", crate::json::String item.model_id);
-                            ("providerID", crate::json::String item.provider_id) ]
+                         (vec![ ("id", crate::json::Json::String(item.model_id)),
+                            ("providerID", crate::json::Json::String(item.provider_id)) ]
                          + match item.variant { /* RT-TODO: match arms/close */
                            None => Vec::new()
-                           Some v => [ ("variant", crate::json::String v) ]) );
-                     ("steps", crate::json::Number (string_of_int item.steps));
-                     ("tokens", tokens_json item.tokens);
-                     ("cost", crate::json::Number (printf_sprintf "%g" item.cost)) ])) ) ]
+                           Some(v) => [ ("variant", crate::json::Json::String(v)) ]) );
+                     ("steps", crate::json::Json::Number((string_of_int(item.steps))));
+                     ("tokens", tokens_json(item.tokens));
+                     ("cost", crate::json::Json::Number((format!("{}", item.cost)))) ])) ) ]
 
 /* Parse the session.stats API payload (same shape stats_json
    emits) for stats --server. */
 }}}}
-pub fn stats_of_json(json: _) {
+pub fn stats_of_json<T0: Drop>(json: T0) {
 let num = |name, value|
-    match crate::json::find name value { /* RT-TODO: match arms/close */
-    Some (crate::json::Number raw) => float_of_string_opt raw
+    match crate::json::find(name, value, { /* RT-TODO: match arms/close */
+    Some (crate::json::Json::Number(raw)) => float_of_string_opt(raw)
     _ => None;
   let int = |name, value|
-    option_map int_of_float (num name value);
+    option_map(int_of_float, (num name value));
   let tokens_of = |value|
     match value { /* RT-TODO: match arms/close */
-    Some tokens =>         let cache = crate::json::find "cache" tokens;
+    Some(tokens) =>         let cache = crate::json::find("cache", tokens);
         {
-          input = option_value (num "input" tokens) ~default:0.;
-          output = option_value (num "output" tokens) ~default:0.;
-          reasoning = option_value (num "reasoning" tokens) ~default:0.;
+          input = option_value((num "input" tokens), 0.);
+          output = option_value((num "output" tokens), 0.);
+          reasoning = option_value((num "reasoning" tokens), 0.);
           cache_read =
             (match cache { /* RT-TODO: match arms/close */
-             Some cache => option_value (num "read" cache) ~default:0.
+             Some(cache) => option_value((num "read" cache), 0.)
              None => 0.);
           cache_write =
             (match cache { /* RT-TODO: match arms/close */
-             Some cache => option_value (num "write" cache) ~default:0.
+             Some(cache) => option_value((num "write" cache), 0.)
              None => 0.);
         }
     None => zero_tokens;
   let totals_of = |value|
-    {
-      t_calls = option_value (int "calls" value) ~default:0;
-      t_succeeded = option_value (int "succeeded" value) ~default:0;
-      t_failed = option_value (int "failed" value) ~default:0;
-      t_unfinished = option_value (int "unfinished" value) ~default:0;
-    };
+    ToolTotals { t_calls: option_value((int "calls" value), 0), t_succeeded: option_value((int "succeeded" value), 0), t_failed: option_value((int "failed" value), 0), t_unfinished: option_value((int "unfinished" value), 0) };
   let tools =
-    match crate::json::find "tools" json { /* RT-TODO: match arms/close */
-    Some tools => (
+    match crate::json::find("tools", json, { /* RT-TODO: match arms/close */
+    Some(tools) => (
         match crate::json::find "mode" tools { /* RT-TODO: match arms/close */
-        Some (crate::json::String "detail") =>             let usage =
+        Some (crate::json::Json::String("detail")) =>             let usage =
               match crate::json::find "usage" tools { /* RT-TODO: match arms/close */
-              Some (crate::json::Array rows) =>                   list_filter_map
+              Some (crate::json::Json::Array(rows)) =>                   list_filter_map
                     (|row|                       match crate::json::find "name" row { /* RT-TODO: match arms/close */
-                      Some (crate::json::String name) =>                           Some
+                      Some (crate::json::Json::String(name)) =>                           Some
                             {
                               name;
                               calls =
-                                option_value (int "calls" row) ~default:0;
+                                option_value (int "calls" row) 0;
                               succeeded =
                                 option_value (int "succeeded" row)
-                                  ~default:0;
+                                  0;
                               failed =
-                                option_value (int "failed" row) ~default:0;
+                                option_value (int "failed" row) 0;
                               unfinished =
                                 option_value (int "unfinished" row)
-                                  ~default:0;
+                                  0;
                               duration_p50 = num "durationP50" row;
                             }
                       _ => None)
                     rows
               _ => Vec::new();
-            Tools_detail
+            Tools::Tools_detail
               ( totals_of
                   (option_value (crate::json::find "totals" tools)
-                     ~default:crate::json::Null),
+                     crate::json::Null),
                 usage )
-        Some (crate::json::String "summary") =>             Tools_summary
+        Some (crate::json::Json::String("summary")) =>             Tools::Tools_summary
               (totals_of
-                 (option_value (crate::json::find "totals" tools) ~default:crate::json::Null))
-        _ => Tools_none)
-    None => Tools_none;
+                 (option_value (crate::json::find "totals" tools) crate::json::Null))
+        _ => Tools::Tools_none)
+    None => Tools::Tools_none;
   let range = crate::json::find "range" json;
   {
     range_from_ms =
       (match range { /* RT-TODO: match arms/close */
-       Some range => option_value (num "from" range) ~default:0.
+       Some(range) => option_value (num "from" range) 0.
        None => 0.);
     range_to_ms =
       (match range { /* RT-TODO: match arms/close */
-       Some range => option_value (num "to" range) ~default:0.
+       Some(range) => option_value (num "to" range) 0.
        None => 0.);
-    sessions = option_value (int "sessions" json) ~default:0;
-    subagents = option_value (int "subagents" json) ~default:0;
-    prompts = option_value (int "prompts" json) ~default:0;
-    steps = option_value (int "steps" json) ~default:0;
+    sessions = option_value (int "sessions" json) 0;
+    subagents = option_value (int "subagents" json) 0;
+    prompts = option_value (int "prompts" json) 0;
+    steps = option_value (int "steps" json) 0;
     tokens = tokens_of (crate::json::find "tokens" json);
-    cost = option_value (num "cost" json) ~default:0.;
+    cost = option_value (num "cost" json) 0.;
     tools;
-    active_days = option_value (int "activeDays" json) ~default:0;
-    streak = option_value (int "streak" json) ~default:0;
+    active_days = option_value (int "activeDays" json) 0;
+    streak = option_value (int "streak" json) 0;
     activity =
       (match crate::json::find "activity" json { /* RT-TODO: match arms/close */
-       Some (crate::json::Array rows) =>            list_filter_map
+       Some (crate::json::Json::Array(rows)) =>            list_filter_map
              (|row|                match crate::json::find "date" row { /* RT-TODO: match arms/close */
-               Some (crate::json::String date) =>                    Some
+               Some (crate::json::Json::String(date)) =>                    Some
                      {
                        date;
-                       steps = option_value (int "steps" row) ~default:0;
+                       steps = option_value (int "steps" row) 0;
                      }
                _ => None)
              rows
        _ => Vec::new());
     models =
       (match crate::json::find "models" json { /* RT-TODO: match arms/close */
-       Some (crate::json::Array rows) =>            list_filter_map
+       Some (crate::json::Json::Array(rows)) =>            list_filter_map
              (|row|                match crate::json::find "model" row { /* RT-TODO: match arms/close */
-               Some model => (
+               Some(model) => (
                    match (crate::json::find "id" model, crate::json::find "providerID" model) { /* RT-TODO: match arms/close */
-                   Some (crate::json::String model_id), Some (crate::json::String provider_id)
+                   Some (crate::json::Json::String(model_id)), Some (crate::json::Json::String(provider_id))
                      =>                        Some
                          {
                            provider_id;
                            model_id;
                            variant =
                              (match crate::json::find "variant" model { /* RT-TODO: match arms/close */
-                              Some (crate::json::String v) => Some v
+                              Some (crate::json::Json::String(v)) => Some(v)
                               _ => None);
                            steps =
-                             option_value (int "steps" row) ~default:0;
+                             option_value (int "steps" row) 0;
                            tokens = tokens_of (crate::json::find "tokens" row);
                            cost =
-                             option_value (num "cost" row) ~default:0.;
+                             option_value (num "cost" row) 0.;
                          }
                    _ => None)
                None => None)
              rows
        _ => Vec::new());
 }}
-}}}}}}}}}}}}}}}}
-pub fn stats_output(stats: _, o: _, label: _, color: _, width: _, colorfgbg: _) /* RT-TODO: labelled/optional params */ {
-if o.json { crate::json::to_string_pretty (stats_json stats)
+}}}}}}}}}}})}}}})}
+pub fn stats_output<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(stats: T0, o: T1, label: T2, color: T3, width: T4, colorfgbg: T5) /* RT-TODO: labelled/optional params */ {
+if o.json { crate::json::to_string_pretty((stats_json(stats)))
   } else {
-    render_stats stats
+    render_stats(stats)
       {
         label;
-        scope = stats_scope o.project;
+        scope = stats_scope(o.project);
         show_models = o.models || o.full;
         show_tools = o.tools || o.full;
         show_cost = o.cost || o.full;

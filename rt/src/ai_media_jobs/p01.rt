@@ -1,471 +1,595 @@
-// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 01.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 1 of 4.
 
-/* Ported from opencode packages/ai/test/{transcription,video,
-   promise,media}.test.ts behaviours (read as text only): route
-   capability pre-flight for transcription, OpenAI transcription
-   stream decoding, xAI video request mapping / status / result
-   parsing, and the Promise clientRtAny dispose/abort lifecycle.
-   Pure layer; Generate_ops wires the video body + duration and
-   transcription pre-flight into its request paths. */
+use crate::json::Json;
 
+pub fn json_find<'a>(key: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(field_name, _)| field_name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
+
+pub fn json_string(json: &Json, key: &str) -> Option<String> {
+    match json_find(key, json) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn json_float(json: &Json, key: &str) -> Option<f64> {
+    match json_find(key, json) {
+        Some(Json::Number(raw)) => raw.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+pub fn format_g(value: f64) -> String {
+    // OCaml Printf "%g" approximation.
+    if value == value.trunc() && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{:.6}", value);
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AiError {
     pub tag: String,
     pub operation: Option<String>,
     pub message: String,
 }
+pub type ai_error = AiError; // OCaml type name alias
 
-pub fn unsupported(operation: RtAny, message: RtAny) -> RtAny {
-      Error { tag = "Unsupported"; operation = Some operation; message }
+pub fn unsupported<T: Drop>(operation: &str, message: &str) -> Result<T, AiError> {
+    Err(AiError {
+        tag: "Unsupported".to_string(),
+        operation: Some(operation.to_string()),
+        message: message.to_string(),
+    })
 }
 
-pub fn invalid(message: RtAny) -> RtAny {
-      Error { tag = "InvalidRequest"; operation = None; message }
+pub fn invalid<T: Drop>(message: &str) -> Result<T, AiError> {
+    Err(AiError {
+        tag: "InvalidRequest".to_string(),
+        operation: None,
+        message: message.to_string(),
+    })
 }
 
-pub fn contains(haystack: RtAny, needle: RtAny) -> RtAny {
-      let h = rt_string_length haystack and n = rt_string_length needle ;
-      let go i = i + n <= h && (rt_string_sub haystack i n = needle || go (i + 1)) ;
-      n = 0 || go 0
+pub fn contains(haystack: &str, needle: &str) -> bool {
+    needle.is_empty() || haystack.contains(needle)
 }
 
 /* ---- transcription pre-flight (transcription.test.ts first case
    + speaker-count / ElevenLabs rejections) ---- */
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct TranscriptionOptions {
-    pub route: String,
-    // RT-TODO field: /* openai-transcription | deepgram-... | ... */
+    pub route: String, // openai-transcription | deepgram-... | ...
     pub model: String,
     pub diarize: bool,
-    pub timestamps: Option<String>,
-    // RT-TODO field: /* "word" | "segment" */
+    pub timestamps: Option<String>, // "word" | "segment"
     pub prompt: Option<String>,
     pub speakers: Option<i64>,
     pub start_job: bool,
-    pub audio_kind: String,
-    // RT-TODO field: /* "bytes" | "url" | "ref" */
+    pub audio_kind: String, // "bytes" | "url" | "ref"
     pub audio_media_type: Option<String>,
     pub http_body: bool,
 }
+pub type transcription_options = TranscriptionOptions; // OCaml type name alias
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn transcription_options(arg0: RtAny /* pattern: diarize = false */, timestamps: RtAny, prompt: RtAny, speakers: RtAny, arg4: RtAny /* pattern: start_job = false */, arg5: RtAny /* pattern: audio_kind = "bytes" */, audio_media_type: RtAny, arg7: RtAny /* pattern: http_body = false */, route: RtAny, model: RtAny, _unit: ()) -> RtAny {
-      {
-        route;
-        model;
-        diarize;
-        timestamps;
-        prompt;
-        speakers;
-        start_job;
-        audio_kind;
-        audio_media_type;
-        http_body;
-      }
+pub fn transcription_options(route: &str, model: &str) -> TranscriptionOptions {
+    TranscriptionOptions {
+        route: route.to_string(),
+        model: model.to_string(),
+        diarize: false,
+        timestamps: None,
+        prompt: None,
+        speakers: None,
+        start_job: false,
+        audio_kind: "bytes".to_string(),
+        audio_media_type: None,
+        http_body: false,
+    }
 }
 
-pub fn known_audio_types() -> RtAny {
-      [
-        "audio/mpeg"; "audio/mp3"; "audio/wav"; "audio/x-wav"; "audio/ogg";
-        "audio/flac"; "audio/mp4"; "audio/m4a"; "audio/webm"; "audio/aac";
-        "audio/aiff";
-      ]
+pub fn known_audio_types() -> Vec<&'static str> {
+    vec![
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/ogg",
+        "audio/flac",
+        "audio/mp4",
+        "audio/m4a",
+        "audio/webm",
+        "audio/aac",
+        "audio/aiff",
+    ]
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn validate_transcription(o: transcription_options) -> Result<(), ai_error> {
-      match o.speakers with
-      | Some n when n <= 0 ->
-          invalid "speakers must be a positive count"
-      | _ -> (
-          match o.route with
-          | "openai-transcription" ->
-              let diarize_model = contains o.model "diarize" ;
-              /* Timestamp capabilities (46051850): whisper* and
-                 jeff-asr return segment+word times, diarize models
-                 segment only; anything else returns neither. */
-              let timestamp_granularities =
-                if
-                  (rt_string_length o.model >= 7
-                  && rt_string_sub o.model 0 7 = "whisper")
-                  || o.model = "jeff-asr"
-                then [ "segment"; "word" ]
-                else if diarize_model then [ "segment" ]
-                else []
-              ;
-              if o.diarize && not diarize_model then
-                unsupported "media.diarize"
-                  "this model does not support diarization"
-              else if
-                match o.timestamps with
-                | Some granularity ->
-                    not (rt_list_mem granularity timestamp_granularities)
-                | None -> false
-              then
-                unsupported "media.timestamps"
-                  (format! "%s does not return %s timestamps" o.model
-                     (rt_option_value o.timestamps default: ""))
-              else if o.prompt != None && diarize_model then
-                unsupported "media.prompt"
-                  "the diarization model takes no prompt"
-              else if o.audio_kind = "url" then
-                invalid "OpenAI transcription needs inline audio; download the URL first"
-              else if
-                match o.audio_media_type with
-                | Some t -> not (rt_list_mem (rt_string_lowercase_ascii t) known_audio_types)
-                | None -> false
-              then invalid "unsupported audio media type"
-              else Ok ()
-          | "deepgram-transcription" ->
-              if o.start_job then
-                unsupported "transcription.start"
-                  "Deepgram transcription has no job start"
-              else if o.prompt != None then
-                unsupported "media.prompt" "Deepgram takes no prompt"
-              else if o.http_body then
-                invalid "Deepgram transcription takes no http body"
-              else Ok ()
-          | "google-transcription" ->
-              if not (contains o.model "transcribe") then
-                unsupported "transcription.model"
-                  "this Google model is not a transcription model"
-              else if o.speakers != None then
-                unsupported "media.speakers" "Google takes no speaker count"
-              else Ok ()
-          | "assemblyai-transcription" ->
-              if o.audio_kind = "ref" then
-                invalid "AssemblyAI cannot read another providerRtAny file reference"
-              else Ok ()
-          | "elevenlabs-transcription" ->
-              if o.prompt != None then
-                unsupported "media.prompt" "ElevenLabs takes no prompt"
-              else Ok ()
-          | _ -> Ok ())
+pub fn validate_transcription(
+    options: &TranscriptionOptions,
+) -> Result<(), AiError> {
+    if let Some(speakers) = options.speakers {
+        if speakers <= 0 {
+            return invalid("speakers must be a positive count");
+        }
+    }
+    match options.route.as_str() {
+        "openai-transcription" => {
+            let diarize_model = contains(&options.model, "diarize");
+            /* Timestamp capabilities (46051850): whisper* and
+               jeff-asr return segment+word times, diarize models
+               segment only; anything else returns neither. */
+            let timestamp_granularities: Vec<&str> =
+                if options.model.starts_with("whisper")
+                    || options.model == "jeff-asr"
+                {
+                    vec!["segment", "word"]
+                } else if diarize_model {
+                    vec!["segment"]
+                } else {
+                    Vec::new()
+                };
+            if options.diarize && !diarize_model {
+                unsupported(
+                    "media.diarize",
+                    "this model does not support diarization",
+                )
+            } else if match &options.timestamps {
+                Some(granularity) => {
+                    !timestamp_granularities.contains(&granularity.as_str())
+                }
+                None => false,
+            } {
+                unsupported(
+                    "media.timestamps",
+                    &format!(
+                        "{} does not return {} timestamps",
+                        options.model,
+                        options.timestamps.as_deref().unwrap_or_default()
+                    ),
+                )
+            } else if options.prompt.is_some() && diarize_model {
+                unsupported(
+                    "media.prompt",
+                    "the diarization model takes no prompt",
+                )
+            } else if options.audio_kind == "url" {
+                invalid(
+                    "OpenAI transcription needs inline audio; download the URL first",
+                )
+            } else if match &options.audio_media_type {
+                Some(media_type) => !known_audio_types()
+                    .contains(&media_type.to_ascii_lowercase().as_str()),
+                None => false,
+            } {
+                invalid("unsupported audio media type")
+            } else {
+                Ok(())
+            }
+        }
+        "deepgram-transcription" => {
+            if options.start_job {
+                unsupported(
+                    "transcription.start",
+                    "Deepgram transcription has no job start",
+                )
+            } else if options.prompt.is_some() {
+                unsupported("media.prompt", "Deepgram takes no prompt")
+            } else if options.http_body {
+                invalid("Deepgram transcription takes no http body")
+            } else {
+                Ok(())
+            }
+        }
+        "google-transcription" => {
+            if !contains(&options.model, "transcribe") {
+                unsupported(
+                    "transcription.model",
+                    "this Google model is not a transcription model",
+                )
+            } else if options.speakers.is_some() {
+                unsupported("media.speakers", "Google takes no speaker count")
+            } else {
+                Ok(())
+            }
+        }
+        "assemblyai-transcription" => {
+            if options.audio_kind == "ref" {
+                invalid(
+                    "AssemblyAI cannot read another provider's file reference",
+                )
+            } else {
+                Ok(())
+            }
+        }
+        "elevenlabs-transcription" => {
+            if options.prompt.is_some() {
+                unsupported("media.prompt", "ElevenLabs takes no prompt")
+            } else {
+                Ok(())
+            }
+        }
+        _ => Ok(()),
+    }
 }
 
-/* AssemblyAI has no cancel endpoint. */
-pub fn transcription_cancel(route: RtAny) -> RtAny {
-      if route = "assemblyai-transcription" then
-        unsupported "transcription.cancel"
-          "AssemblyAI has no cancel endpoint"
-      else Ok ()
+// AssemblyAI has no cancel endpoint.
+pub fn transcription_cancel(route: &str) -> Result<(), AiError> {
+    if route == "assemblyai-transcription" {
+        unsupported(
+            "transcription.cancel",
+            "AssemblyAI has no cancel endpoint",
+        )
+    } else {
+        Ok(())
+    }
 }
 
-/* Speaker labels turn on when only an expected count is given. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn assemblyai_speaker_labels(diarize: RtAny, speakers: RtAny) -> RtAny {
-      diarize || speakers != None
+// Speaker labels turn on when only an expected count is given.
+pub fn assemblyai_speaker_labels(diarize: bool, speakers: Option<i64>) -> bool {
+    diarize || speakers.is_some()
 }
 
-/* ---- OpenAI transcription stream events ---- */
+// ---- OpenAI transcription stream events ----
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Segment {
     pub text: String,
     pub start_seconds: f64,
     pub end_seconds: f64,
     pub speaker: Option<String>,
 }
+pub type segment = Segment; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum TranscriptionEvent {
-    Text_delta(String),
-    Segment(segment),
-    Finish { text: String,
-      segments: Vec<segment>,
-      duration_seconds: Option<f64>, },
+    TextDelta(String),
+    Segment(Segment),
+    Finish {
+        text: String,
+        segments: Vec<Segment>,
+        duration_seconds: Option<f64>,
+    },
     Ignored,
 }
+pub type transcription_event = TranscriptionEvent; // OCaml type name alias
+pub use TranscriptionEvent::{Finish, Ignored, Segment as SegmentEvent, TextDelta as Text_delta};
 
-pub fn trim() -> RtAny {
-     rt_string_trim
+pub fn trim(text: &str) -> String {
+    text.trim().to_string()
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn segment_of_json(json: RtAny) -> RtAny {
-      let str k =
-        match crate::json::find k json with Some (crate::json::String s) -> Some s | _ -> None
-      ;
-      let num k = rt_option_bind ( crate_::json::find k json) crate::json::as_float ;
-      match (str "text", num "start", num "end") with
-      | Some text, Some start, Some stop ->
-          Some
-            {
-              text = trim text;
-              start_seconds = start;
-              end_seconds = stop;
-              speaker = str "speaker";
-            }
-      | _ -> None
+pub fn segment_of_json(json: &Json) -> Option<Segment> {
+    match (
+        json_string(json, "text"),
+        json_float(json, "start"),
+        json_float(json, "end"),
+    ) {
+        (Some(text), Some(start), Some(stop)) => Some(Segment {
+            text: trim(&text),
+            start_seconds: start,
+            end_seconds: stop,
+            speaker: json_string(json, "speaker"),
+        }),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn decode_transcription_event(frame: String) -> Result<transcription_event, ai_error> {
-      if trim frame = "[DONE]" then Ok Ignored
-      else
-        match crate::json::parse frame with
-        | Error _ -> Ok Ignored
-        | Ok json -> (
-            match crate::json::find "type" json with
-            | Some (crate::json::String "transcript.text.delta") -> (
-                match crate::json::find "delta" json with
-                | Some (crate::json::String delta) -> Ok (Text_delta delta)
-                | _ -> Ok Ignored)
-            | Some (crate::json::String "transcript.text.segment") -> (
-                match segment_of_json json with
-                | Some segment -> Ok (Segment segment)
-                | None -> Ok Ignored)
-            | Some (crate::json::String "transcript.text.done") ->
-                let text =
-                  match crate::json::find "text" json with
-                  | Some (crate::json::String t) -> t
-                  | _ -> ""
-                ;
-                let duration =
-                  match crate::json::find "usage" json with
-                  | Some usage -> rt_option_bind ( crate_::json::find "seconds" usage) crate::json::as_float
-                  | None -> None
-                ;
-                Ok (Finish { text; segments = []; duration_seconds = duration })
-            | Some (crate::json::String "error") ->
-                let message =
-                  match crate::json::find "error" json with
-                  | Some error -> (
-                      match crate::json::find "message" error with
-                      | Some (crate::json::String m) -> m
-                      | _ -> "transcription stream error")
-                  | None -> "transcription stream error"
-                ;
-                Error { tag = "Provider"; operation = None; message }
-            | _ -> Ok Ignored)
+pub fn decode_transcription_event(
+    frame: &str,
+) -> Result<TranscriptionEvent, AiError> {
+    if trim(frame) == "[DONE]" {
+        return Ok(TranscriptionEvent::Ignored);
+    }
+    let json = match crate::json::parse(frame.to_string()) {
+        Err(_) => return Ok(TranscriptionEvent::Ignored),
+        Ok(json) => json,
+    };
+    match json_string(&json, "type").as_deref() {
+        Some("transcript.text.delta") => match json_string(&json, "delta") {
+            Some(delta) => Ok(TranscriptionEvent::TextDelta(delta)),
+            None => Ok(TranscriptionEvent::Ignored),
+        },
+        Some("transcript.text.segment") => match segment_of_json(&json) {
+            Some(segment) => Ok(TranscriptionEvent::Segment(segment)),
+            None => Ok(TranscriptionEvent::Ignored),
+        },
+        Some("transcript.text.done") => {
+            let text = json_string(&json, "text").unwrap_or_default();
+            let duration = json_find("usage", &json)
+                .and_then(|usage| json_float(usage, "seconds"));
+            Ok(TranscriptionEvent::Finish {
+                text,
+                segments: Vec::new(),
+                duration_seconds: duration,
+            })
+        }
+        Some("error") => {
+            let message = json_find("error", &json)
+                .and_then(|error| json_string(error, "message"))
+                .unwrap_or_else(|| "transcription stream error".to_string());
+            Err(AiError {
+                tag: "Provider".to_string(),
+                operation: None,
+                message,
+            })
+        }
+        _ => Ok(TranscriptionEvent::Ignored),
+    }
 }
 
 /* Fold a stream: finish carries accumulated segments; ending
    without transcript.text.done is incomplete. */
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, list append, match arms/application
-pub fn collect_transcription(frames: Vec<String>) -> Result<Vec<transcription_event>, ai_error> {
-      let go segments events = function
-        | [] ->
-            Error
-              {
-                tag = "Provider";
-                operation = None;
-                message = "transcription stream ended without transcript.text.done";
-              }
-        | frame :: rest -> (
-            match decode_transcription_event frame with
-            | Error _ as e -> e
-            | Ok Ignored -> go segments events rest
-            | Ok (Segment segment as event) ->
-                go (segments @ [ segment ]) (events @ [ event ]) rest
-            | Ok (Finish finish) ->
-                Ok
-                  (events
-                  @ [
-                      Finish
-                        { finish with segments = finish.segments @ segments };
-                    ])
-            | Ok event -> go segments (events @ [ event ]) rest)
-      ;
-      go [] [] frames
+pub fn collect_transcription(
+    frames: &[String],
+) -> Result<Vec<TranscriptionEvent>, AiError> {
+    let mut segments: Vec<Segment> = Vec::new();
+    let mut events: Vec<TranscriptionEvent> = Vec::new();
+    for frame in frames {
+        match decode_transcription_event(frame)? {
+            TranscriptionEvent::Ignored => {}
+            TranscriptionEvent::Segment(segment) => {
+                segments.push(segment.clone());
+                events.push(TranscriptionEvent::Segment(segment));
+            }
+            TranscriptionEvent::Finish {
+                text,
+                segments: finish_segments,
+                duration_seconds,
+            } => {
+                let mut all = finish_segments;
+                all.extend(segments);
+                events.push(TranscriptionEvent::Finish {
+                    text,
+                    segments: all,
+                    duration_seconds,
+                });
+                return Ok(events);
+            }
+            event => events.push(event),
+        }
+    }
+    Err(AiError {
+        tag: "Provider".to_string(),
+        operation: None,
+        message: "transcription stream ended without transcript.text.done"
+            .to_string(),
+    })
 }
 
-/* verbose_json Vec<segment> + language/duration (whisper-1). */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn decode_verbose_transcription(json: RtAny) -> RtAny {
-      let segments =
-        match crate::json::find "segments" json with
-        | Some (crate::json::Array items) -> rt_list_filter_map segment_of_json items
-        | _ -> []
-      ;
-      let language =
-        match crate::json::find "language" json with
-        | Some (crate::json::String l) -> Some (rt_string_lowercase_ascii l)
-        | _ -> None
-      ;
-      (segments, language)
+// verbose_json segment list + language/duration (whisper-1).
+pub fn decode_verbose_transcription(
+    json: &Json,
+) -> (Vec<Segment>, Option<String>) {
+    let segments = match json_find("segments", json) {
+        Some(Json::Array(items)) => {
+            items.iter().filter_map(segment_of_json).collect()
+        }
+        _ => Vec::new(),
+    };
+    let language =
+        json_string(json, "language").map(|language| language.to_ascii_lowercase());
+    (segments, language)
 }
 
-/* ---- xAI video (video.test.ts) ---- */
+// ---- xAI video (video.test.ts) ----
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct FrameRef {
     pub url: Option<String>,
     pub file_id: Option<String>,
     pub media_type: Option<String>,
     pub provider: Option<String>,
 }
+pub type frame_ref = FrameRef; // OCaml type name alias
 
-pub fn frame_url(media_type: RtAny, provider: RtAny, url: RtAny) -> RtAny {
-      { url = Some url; file_id = None; media_type; provider }
+pub fn frame_url(url: &str) -> FrameRef {
+    FrameRef {
+        url: Some(url.to_string()),
+        file_id: None,
+        media_type: None,
+        provider: None,
+    }
 }
 
-pub fn frame_ref(media_type: RtAny, provider: RtAny, file_id: RtAny) -> RtAny {
-      { url = None; file_id = Some file_id; media_type; provider }
+pub fn frame_ref(file_id: &str) -> FrameRef {
+    FrameRef {
+        url: None,
+        file_id: Some(file_id.to_string()),
+        media_type: None,
+        provider: None,
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn frame_json(frame: RtAny) -> RtAny {
-      match (frame.file_id, frame.url) with
-      | Some id, _ -> crate::json::Object [ ("file_id", crate::json::String id) ]
-      | None, Some url -> crate::json::Object [ ("url", crate::json::String url) ]
-      | None, None -> crate::json::Object []
+pub fn frame_json(frame: &FrameRef) -> Json {
+    match (&frame.file_id, &frame.url) {
+        (Some(id), _) => Json::Object(vec![(
+            "file_id".to_string(),
+            Json::String(id.clone()),
+        )]),
+        (None, Some(url)) => Json::Object(vec![(
+            "url".to_string(),
+            Json::String(url.clone()),
+        )]),
+        (None, None) => Json::Object(Vec::new()),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn validate_frame(frame: RtAny) -> RtAny {
-      match frame.media_type with
-      | Some t
-        when not
-               (rt_string_length t >= 6 && rt_string_sub (rt_string_lowercase_ascii t) 0 6 = "image/") ->
-          invalid (format! "expected an image, got %s" t)
-      | _ -> Ok ()
+pub fn validate_frame(frame: &FrameRef) -> Result<(), AiError> {
+    match &frame.media_type {
+        Some(media_type)
+            if !media_type.to_ascii_lowercase().starts_with("image/") =>
+        {
+            invalid(&format!("expected an image, got {}", media_type))
+        }
+        _ => Ok(()),
+    }
 }
 
+#[derive(Clone, Drop)]
 pub struct VideoOptions {
     pub provider: String,
     pub model: String,
     pub prompt: String,
-    pub start_frame: Option<frame_ref>,
-    pub end_frame: Option<frame_ref>,
-    pub references: Vec<frame_ref>,
+    pub start_frame: Option<FrameRef>,
+    pub end_frame: Option<FrameRef>,
+    pub references: Vec<FrameRef>,
     pub duration: Option<f64>,
     pub aspect: Option<String>,
     pub resolution: Option<String>,
     pub sound: Option<bool>,
-    pub native: Option<t>,
+    pub native: Option<Json>,
+}
+pub type video_options = VideoOptions; // OCaml type name alias
+
+pub fn video_options(model: &str, prompt: &str) -> VideoOptions {
+    VideoOptions {
+        provider: String::new(),
+        model: model.to_string(),
+        prompt: prompt.to_string(),
+        start_frame: None,
+        end_frame: None,
+        references: Vec::new(),
+        duration: None,
+        aspect: None,
+        resolution: None,
+        sound: None,
+        native: None,
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn video_options(arg0: RtAny /* pattern: provider = "" */, start_frame: RtAny, end_frame: RtAny, arg3: RtAny /* pattern: references = [] */, duration: RtAny, aspect: RtAny, resolution: RtAny, sound: RtAny, native: RtAny, model: RtAny, prompt: RtAny, _unit: ()) -> RtAny {
-      {
-        provider;
-        model;
-        prompt;
-        start_frame;
-        end_frame;
-        references;
-        duration;
-        aspect;
-        resolution;
-        sound;
-        native;
-      }
+// native.mode edit/extend reroutes and drops the other fields.
+pub fn xai_video_path(native: Option<&Json>) -> &'static str {
+    match native.and_then(|native| json_string(native, "mode")).as_deref() {
+        Some("edit") => "/videos/edits",
+        Some("extend") => "/videos/extensions",
+        _ => "/videos/generations",
+    }
 }
 
-/* native.mode edit/extend reroutes and drops the other fields. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn xai_video_path(native: RtAny) -> RtAny {
-      match rt_option_bind native ( crate_::json::find "mode") with
-      | Some (crate::json::String "edit") -> "/videos/edits"
-      | Some (crate::json::String "extend") -> "/videos/extensions"
-      | _ -> "/videos/generations"
+pub fn xai_video_body(options: &VideoOptions) -> Result<Json, AiError> {
+    if let Some(duration) = options.duration {
+        if !(duration > 0.0 && duration.is_finite()) {
+            return invalid("duration must be positive seconds");
+        }
+    }
+    if let Some(frame) = &options.start_frame {
+        validate_frame(frame)?;
+    }
+    if let Some(frame) = &options.end_frame {
+        validate_frame(frame)?;
+    }
+    if options.references.iter().any(|frame| match &frame.media_type {
+        Some(media_type) => {
+            media_type.to_ascii_lowercase().starts_with("video/")
+        }
+        None => false,
+    }) {
+        return unsupported(
+            "video.references",
+            "xAI Video has no reference video input",
+        );
+    }
+    /* native.mode only reroutes (xai-video.ts startPath); the body
+       keeps every common field and native minus mode, video included. */
+    let (reference_images, reference_audios): (Vec<&FrameRef>, Vec<&FrameRef>) =
+        options.references.iter().partition(|frame| match &frame.media_type {
+            Some(media_type) => {
+                !media_type.to_ascii_lowercase().starts_with("audio/")
+            }
+            None => true,
+        });
+    let aspect = match (&options.aspect, &options.start_frame) {
+        (Some(aspect), Some(_)) if aspect == "auto" => None,
+        (other, _) => other.clone(),
+    };
+    let mut fields = vec![
+        ("model".to_string(), Json::String(options.model.clone())),
+        ("prompt".to_string(), Json::String(options.prompt.clone())),
+    ];
+    if let Some(frame) = &options.start_frame {
+        fields.push(("image".to_string(), frame_json(frame)));
+    }
+    if let Some(frame) = &options.end_frame {
+        fields.push(("last_frame".to_string(), frame_json(frame)));
+    }
+    if !reference_images.is_empty() {
+        fields.push((
+            "reference_images".to_string(),
+            Json::Array(
+                reference_images
+                    .iter()
+                    .map(|frame| frame_json(frame))
+                    .collect(),
+            ),
+        ));
+    }
+    if !reference_audios.is_empty() {
+        fields.push((
+            "reference_audios".to_string(),
+            Json::Array(
+                reference_audios
+                    .iter()
+                    .map(|frame| {
+                        Json::Object(vec![(
+                            "url".to_string(),
+                            Json::String(
+                                frame
+                                    .url
+                                    .clone()
+                                    .unwrap_or_else(|| {
+                                        frame.file_id.clone().unwrap_or_default()
+                                    }),
+                            ),
+                        )])
+                    })
+                    .collect(),
+            ),
+        ));
+    }
+    if let Some(duration) = options.duration {
+        fields.push((
+            "duration".to_string(),
+            Json::Number(format_g(duration)),
+        ));
+    }
+    if let Some(aspect) = aspect {
+        fields.push(("aspect_ratio".to_string(), Json::String(aspect)));
+    }
+    if let Some(resolution) = &options.resolution {
+        fields.push((
+            "resolution".to_string(),
+            Json::String(resolution.clone()),
+        ));
+    }
+    if let Some(sound) = options.sound {
+        fields.push(("generate_audio".to_string(), Json::Bool(sound)));
+    }
+    let native_fields = match &options.native {
+        Some(Json::Object(fields)) => fields
+            .iter()
+            .filter(|(key, _)| key != "mode")
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    };
+    Ok(crate::provider_media::merge(
+        Json::Object(fields),
+        Json::Object(native_fields),
+    ))
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn xai_video_body(o: video_options) -> Result<Json, ai_error> {
-// RT-TODO bind: let (let, ) = crate::result::bind ;
-      let* () =
-        match o.duration with
-        | Some d when not (d > 0. && rt_float_is_finite d) ->
-            invalid "duration must be positive seconds"
-        | _ -> Ok ()
-      ;
-      let* () =
-        match o.start_frame with Some f -> validate_frame f | None -> Ok ()
-      ;
-      let* () =
-        match o.end_frame with Some f -> validate_frame f | None -> Ok ()
-      ;
-      let* () =
-        if
-          rt_list_exists
-            (fun (f : frame_ref) ->
-              match f.media_type with
-              | Some t ->
-                  rt_string_length t >= 6
-                  && rt_string_sub (rt_string_lowercase_ascii t) 0 6 = "video/"
-              | None -> false)
-            o.references
-        then
-          unsupported "video.references" "xAI Video has no reference video input"
-        else Ok ()
-      ;
-      /* native.mode only reroutes (xai-video.ts startPath); the body
-         keeps every common field and native minus mode, video included. */
-      let reference_images, reference_audios =
-        rt_list_partition
-          (fun (f : frame_ref) ->
-            match f.media_type with
-            | Some t ->
-                not
-                  (rt_string_length t >= 6
-                  && rt_string_sub (rt_string_lowercase_ascii t) 0 6 = "audio/")
-            | None -> true)
-          o.references
-      ;
-      let aspect =
-        match (o.aspect, o.start_frame) with
-        | Some "auto", Some _ -> None
-        | other, _ -> other
-      ;
-      let fields =
-        [
-          ("model", crate::json::String o.model);
-          ("prompt", crate::json::String o.prompt);
-        ]
-        @ (match o.start_frame with
-           | Some f -> [ ("image", frame_json f) ]
-           | None -> [])
-        @ (match o.end_frame with
-           | Some f -> [ ("last_frame", frame_json f) ]
-           | None -> [])
-        @ (if reference_images = [] then []
-           else
-             [
-               ( "reference_images",
-                 crate::json::Array (rt_list_map frame_json reference_images) );
-             ])
-        @ (if reference_audios = [] then []
-           else
-             [
-               ( "reference_audios",
-                 crate::json::Array
-                   (rt_list_map
-                      (fun (f : frame_ref) ->
-                        crate::json::Object
-                          [
-                            ( "url",
-                              crate::json::String
-                                (rt_option_value f.url
-                                   default: (rt_option_value f.file_id default: "")) );
-                          ])
-                      reference_audios) );
-             ])
-        @ (match o.duration with
-           | Some d -> [ ("duration", crate::json::Number (format! "%g" d)) ]
-           | None -> [])
-        @ (match aspect with
-           | Some a -> [ ("aspect_ratio", crate::json::String a) ]
-           | None -> [])
-        @ (match o.resolution with
-           | Some r -> [ ("resolution", crate::json::String r) ]
-           | None -> [])
-        @ (match o.sound with
-           | Some s -> [ ("generate_audio", crate::json::Bool s) ]
-           | None -> [])
-      ;
-      let native_fields =
-        match o.native with
-        | Some (crate::json::Object fields) ->
-            rt_list_filter (fun (k, _) -> k != "mode") fields
-        | _ -> []
-      ;
-      Ok ( crate_::provider_media::merge (crate::json::Object fields) (crate::json::Object native_fields))
-}
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct VideoStatus {
-    pub status: String,
-    // RT-TODO field: /* running | completed | failed | cancelled */
+    pub status: String, // running | completed | failed | cancelled
     pub progress: Option<f64>,
     pub window: Option<i64>,
     pub total_windows: Option<i64>,
@@ -476,445 +600,167 @@ pub struct VideoStatus {
     pub refine_total: Option<i64>,
     pub preview_urls: Vec<String>,
 }
+pub type video_status = VideoStatus; // OCaml type name alias
 
-// RT-TODO: compile-loop fix: function pattern match, labelled arguments, match arms/application
-pub fn parse_video_status(json: RtAny) -> RtAny {
-      let str k =
-        match crate::json::find k json with Some (crate::json::String s) -> Some s | _ -> None
-      ;
-      let num k = rt_option_bind ( crate_::json::find k json) crate::json::as_float ;
-      let int k = rt_option_map int_of_float (num k) ;
-      let raw = rt_option_value (str "status") default: "" ;
-      let status =
-        match raw with
-        | "done" | "completed" -> "completed"
-        | "failed" | "error" -> "failed"
-        | "cancelled" | "canceled" -> "cancelled"
-        | "expired"
-          when (match str "phase" with
-                | Some phase ->
-                    let phase = rt_string_lowercase_ascii phase ;
-                    phase = "cancelled" || phase = "canceled"
-                | None -> false) ->
+pub fn parse_video_status(json: &Json) -> VideoStatus {
+    let int = |key: &str| json_float(json, key).map(|value| value as i64);
+    let raw = json_string(json, "status").unwrap_or_default();
+    let status = match raw.as_str() {
+        "done" | "completed" => "completed",
+        "failed" | "error" => "failed",
+        "cancelled" | "canceled" => "cancelled",
+        "expired"
+            if match json_string(json, "phase") {
+                Some(phase) => {
+                    let phase = phase.to_ascii_lowercase();
+                    phase == "cancelled" || phase == "canceled"
+                }
+                None => false,
+            } =>
+        {
             "cancelled"
-        | _ -> "running"
-      ;
-      {
-        status;
-        progress =
-          (match num "progress" with
-           | Some p when p >= 0. && p <= 100. -> Some (p / 100.)
-           | _ -> None);
-        window = int "window";
-        total_windows = int "total_windows";
-        rendered_seconds = num "rendered_s";
-        eta_seconds = num "eta_s";
-        phase = str "phase";
-        refine_step = int "refine_step";
-        refine_total = int "refine_total";
-        preview_urls =
-          (match crate::json::find "preview_urls" json with
-           | Some (crate::json::Array items) ->
-               rt_list_filter_map (function crate::json::String s -> Some s | _ -> None) items
-           | _ -> []);
-      }
+        }
+        _ => "running",
+    };
+    VideoStatus {
+        status: status.to_string(),
+        progress: match json_float(json, "progress") {
+            Some(progress) if progress >= 0.0 && progress <= 100.0 => {
+                Some(progress / 100.0)
+            }
+            _ => None,
+        },
+        window: int("window"),
+        total_windows: int("total_windows"),
+        rendered_seconds: json_float(json, "rendered_s"),
+        eta_seconds: json_float(json, "eta_s"),
+        phase: json_string(json, "phase"),
+        refine_step: int("refine_step"),
+        refine_total: int("refine_total"),
+        preview_urls: match json_find("preview_urls", json) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::String(url) => Some(url.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+    }
 }
 
 /* Finished video as expiring URL + xAI metadata; a read before
    the job finishes is JobIncomplete, a withheld video is a
    content-policy failure. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn parse_video_result(id: RtAny, model: RtAny, json: RtAny, arg3: RtAny /* pattern: Json, ai_error */, result_: RtAny) -> RtAny {
-      let status = parse_video_status json ;
-      if status.status != "completed" then
-        Error
-          {
-            tag = "JobIncomplete";
-            operation = None;
-            message =
-              format!
-                "xAI Video generation %s has not finished; await it before \
-                 reading the result"
-                id;
-          }
-      else
-        match Json.find "video" json with
-        | Some video -> (
-            match Json.find "url" video with
-            | Some (crate::json::String url) ->
-                let duration =
-                  Option.bind (Json.find "duration" video) Json.as_float
-                in
-                let moderation =
-                  match Json.find "respect_moderation" video with
-                  | Some (crate::json::Bool b) -> Some b
-                  | _ -> None
-                in
-                Ok
-                  (crate::json::Object
-                     [
-                       ( "videos",
-                         crate::json::Array
-                           [
-                             crate::json::Object
-                               ([
-                                  ( "source",
-                                    crate::json::Object
-                                      [
-                                        ("type", crate::json::String "url");
-                                        ("url", crate::json::String url);
-                                        ("mediaType", crate::json::String "video/mp4");
-                                      ] );
-                                ]
-                               @
-                               match duration with
-                               | Some d ->
-                                   [
-                                     ( "info",
-                                       crate::json::Object
-                                         [
-                                           ( "durationSeconds",
-                                             crate::json::Number (Printf.sprintf "%g" d) );
-                                         ] );
-                                   ]
-                               | None -> []);
-                           ] );
-                       ( "native",
-                         crate::json::Object
-                           [
-                             ( "xai",
-                               crate::json::Object
-                                 ([
-                                    ("requestId", crate::json::String id);
-                                    ("model", crate::json::String model);
-                                  ]
-                                 @
-                                 match moderation with
-                                 | Some b -> [ ("respectModeration", crate::json::Bool b) ]
-                                 | None -> []) );
-                           ] );
-                     ])
-            | _ ->
-                Error
-                  {
-                    tag = "ContentFilter";
-                    operation = None;
-                    message = "xAI withheld the generated video";
-                  })
-        | None ->
-            Error
-              {
-                tag = "ContentFilter";
-                operation = None;
-                message = "xAI withheld the generated video";
-              }
+pub fn parse_video_result(
+    id: &str,
+    model: &str,
+    json: &Json,
+) -> Result<Json, AiError> {
+    let status = parse_video_status(json);
+    if status.status != "completed" {
+        return Err(AiError {
+            tag: "JobIncomplete".to_string(),
+            operation: None,
+            message: format!(
+                "xAI Video generation {} has not finished; await it before reading the result",
+                id
+            ),
+        });
+    }
+    let withheld = || AiError {
+        tag: "ContentFilter".to_string(),
+        operation: None,
+        message: "xAI withheld the generated video".to_string(),
+    };
+    match json_find("video", json) {
+        Some(video) => match json_string(video, "url") {
+            Some(url) => {
+                let duration = json_float(video, "duration");
+                let moderation = match json_find("respect_moderation", video) {
+                    Some(Json::Bool(value)) => Some(*value),
+                    _ => None,
+                };
+                let mut video_fields = vec![(
+                    "source".to_string(),
+                    Json::Object(vec![
+                        ("type".to_string(), Json::String("url".to_string())),
+                        ("url".to_string(), Json::String(url)),
+                        (
+                            "mediaType".to_string(),
+                            Json::String("video/mp4".to_string()),
+                        ),
+                    ]),
+                )];
+                if let Some(duration) = duration {
+                    video_fields.push((
+                        "info".to_string(),
+                        Json::Object(vec![(
+                            "durationSeconds".to_string(),
+                            Json::Number(format_g(duration)),
+                        )]),
+                    ));
+                }
+                let mut xai_fields = vec![
+                    ("requestId".to_string(), Json::String(id.to_string())),
+                    ("model".to_string(), Json::String(model.to_string())),
+                ];
+                if let Some(moderation) = moderation {
+                    xai_fields.push((
+                        "respectModeration".to_string(),
+                        Json::Bool(moderation),
+                    ));
+                }
+                Ok(Json::Object(vec![
+                    (
+                        "videos".to_string(),
+                        Json::Array(vec![Json::Object(video_fields)]),
+                    ),
+                    (
+                        "native".to_string(),
+                        Json::Object(vec![(
+                            "xai".to_string(),
+                            Json::Object(xai_fields),
+                        )]),
+                    ),
+                ]))
+            }
+            None => Err(withheld()),
+        },
+        None => Err(withheld()),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn encode_job_id(id: RtAny) -> RtAny {
-      let buf = rt_buffer_create (rt_string_length id) ;
-      rt_string_iter
-        (fun c ->
-          if
-            (c >= 'A' && c <= 'Z')
-            || (c >= RtAny' && c <= RtAny')
-            || (c >= '0' && c <= '9')
-            || c = '-' || c = RtAny' || c = '.' || c = '~'
-          then rt_buffer_add_char buf c
-          else rt_buffer_add_string buf (format! "%%%02X" (rt_char_code c)))
-        id;
-      rt_buffer_contents buf
+pub fn encode_job_id(id: &str) -> String {
+    let mut buffer = String::new();
+    for byte in id.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || byte == b'-'
+            || byte == b'_'
+            || byte == b'.'
+            || byte == b'~'
+        {
+            buffer.push(byte as char);
+        } else {
+            buffer.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    buffer
 }
 
 /* JS encodeURIComponent: A-Za-z0-9 - _ . ! ~ * ' ( ) stay literal.
    Meta addresses its job/content paths with it (meta-video.ts). */
-// RT-TODO: compile-loop fix: closure
-pub fn encode_uri_component(value: RtAny) -> RtAny {
-      let buf = rt_buffer_create (rt_string_length value) ;
-      rt_string_iter
-        (fun c ->
-          if
-            (c >= 'A' && c <= 'Z')
-            || (c >= RtAny' && c <= RtAny')
-            || (c >= '0' && c <= '9')
-            || c = '-' || c = RtAny' || c = '.' || c = '!' || c = '~' || c = '*'
-            || c = '\'' || c = '(' || c = ')'
-          then rt_buffer_add_char buf c
-          else rt_buffer_add_string buf (format! "%%%02X" (rt_char_code c)))
-        value;
-      rt_buffer_contents buf
-}
-
-/* ---- Video protocols: google-interactions-video / seedance-video /
-   minimax-video / openrouter-video (their .test.ts files) ---- */
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn vstr(json: RtAny, key: RtAny) -> RtAny {
-      match crate::json::find key json with Some (crate::json::String s) -> Some s | _ -> None
-}
-
-pub fn vnum(json: RtAny, key: RtAny) -> RtAny {
-     rt_option_bind ( crate_::json::find key json) crate::json::as_float
-}
-
-// RT-TODO: compile-loop fix: function pattern match
-pub fn vfields() -> RtAny {
-     function crate::json::Object fields -> fields | _ -> []
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn native_fields(native: RtAny) -> RtAny {
-     vfields (rt_option_value native default: crate::json::Null)
-}
-
-/* mergeJsonRecords: nested records merge recursively. */
-// RT-TODO: compile-loop fix: closure, list append, match arms/application
-pub fn merge_json(base: RtAny, overlay: RtAny) -> RtAny {
-      match (base, overlay) with
-      | crate::json::Object xs, crate::json::Object ys ->
-          crate::json::Object
-            (rt_list_fold_left
-               (fun acc (k, v) ->
-                 match rt_list_assoc_opt k acc with
-                 | Some (crate::json::Object _ as existing) -> (
-                     match v with
-                     | crate::json::Object _ ->
-                         rt_list_map
-                           (fun (k', v') ->
-                             if k' = k then (k, merge_json existing v)
-                             else (k', v'))
-                           acc
-                     | _ ->
-                         rt_list_map
-                           (fun (k', v') -> if k' = k then (k, v) else (k', v'))
-                           acc)
-                 | Some _ ->
-                     rt_list_map
-                       (fun (k', v') -> if k' = k then (k, v) else (k', v'))
-                       acc
-                 | None -> acc @ [ (k, v) ])
-               xs ys)
-      | _, crate::json::Object _ -> overlay
-      | _ -> base
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn merge_native_fields(fields: RtAny, native: RtAny) -> RtAny {
-      match merge_json (crate::json::Object fields) (rt_option_value native default: (crate::json::Object [])) with
-      | crate::json::Object merged -> merged
-      | _ -> fields
-}
-
-pub fn num_json(value: RtAny) -> RtAny {
-     crate::json::Number (format! "%g" value)
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn frame_kind(frame: frame_ref) -> RtAny {
-      let of_type t =
-        let t = rt_string_lowercase_ascii t ;
-        if rt_string_length t >= 6 && rt_string_sub t 0 6 = "video/" then "video"
-        else if rt_string_length t >= 6 && rt_string_sub t 0 6 = "audio/" then "audio"
-        else "image"
-      ;
-      match frame.media_type with
-      | Some t -> of_type t
-      | None -> (
-          match frame.url with
-          | Some url
-            when rt_string_length url > 5 && rt_string_sub url 0 5 = "data:" -> (
-              match rt_string_index_opt url ';' with
-              | Some i -> of_type (rt_string_sub url 5 (i - 5))
-              | None -> "image")
-          | Some url ->
-              let lower = rt_string_lowercase_ascii url ;
-              let has suffix =
-                let n = rt_string_length lower and m = rt_string_length suffix ;
-                n >= m && rt_string_sub lower (n - m) m = suffix
-              ;
-              if has ".mp4" || has ".mov" || has ".webm" then "video"
-              else if has ".mp3" || has ".wav" || has ".m4a" then "audio"
-              else "image"
-          | None -> "image")
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn frame_media_type(frame: frame_ref) -> RtAny {
-      match frame.media_type with
-      | Some _ as t -> t
-      | None -> (
-          match frame.url with
-          | Some url
-            when rt_string_length url > 5 && rt_string_sub url 0 5 = "data:" -> (
-              match rt_string_index_opt url ';' with
-              | Some i -> Some (rt_string_sub url 5 (i - 5))
-              | None -> None)
-          | _ -> None)
-}
-
-pub fn is_data_url(url: RtAny) -> RtAny {
-      rt_string_length url > 5 && rt_string_sub url 0 5 = "data:"
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn data_url_parts(url: RtAny) -> RtAny {
-      match rt_string_index_opt url ',' with
-      | Some i ->
-          let meta = rt_string_sub url 5 (i - 5) ;
-          let mime =
-            match rt_string_index_opt meta ';' with
-            | Some j -> rt_string_sub meta 0 j
-            | None -> meta
-          ;
-          Some (mime, rt_string_sub url (i + 1) (rt_string_length url - i - 1))
-      | None -> None
-}
-
-pub fn is_http_url(url: RtAny) -> RtAny {
-      (rt_string_length url > 7 && rt_string_sub url 0 7 = "http://")
-      || (rt_string_length url > 8 && rt_string_sub url 0 8 = "https://")
-}
-
-/* Google Interactions: background interaction, frames/references as
-   input parts before the text, response_format video sizing. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn google_video_body(o: video_options) -> Result<Json, ai_error> {
-      if o.start_frame = None && o.end_frame != None then
-        unsupported "video.end"
-          "Google Interactions Video has no way to send an end frame without a start frame"
-      else
-        /* GoogleInteractions.mediaContent: only a video http(s) URL or a
-           RtRef<google> rides as uri; everything else must be inline. */
-        let part (frame : frame_ref) : Result<crate_::json::t, ai_error> =
-          let kind = frame_kind frame ;
-          let mime =
-            rt_option_value (frame_media_type frame)
-              default: (if kind = "video" then "video/mp4" else "image/png")
-          ;
-          let uri_part uri =
-            Ok
-              (crate::json::Object
-                 [
-                   ("type", crate::json::String kind);
-                   ("uri", crate::json::String uri);
-                   ("mime_type", crate::json::String mime);
-                 ])
-          ;
-          match (frame.url, frame.file_id, frame.provider) with
-          | Some url, _, _ when is_data_url url -> (
-              match data_url_parts url with
-              | Some (data_mime, data) ->
-                  Ok
-                    (crate::json::Object
-                       [
-                         ("type", crate::json::String kind);
-                         ("data", crate::json::String data);
-                         ( "mime_type",
-                           crate::json::String
-                             (match frame.media_type with
-                              | Some _ as mime -> rt_option_value mime default: data_mime
-                              | None -> data_mime) );
-                       ])
-              | None ->
-                  invalid
-                    "Google Interactions requires inline media (bytes or                  base64); url sources must be materialized first")
-          | Some url, _, _ when kind = "video" && is_http_url url -> uri_part url
-          | _, Some id, (None | Some "google") -> uri_part id
-          | Some _, _, _ ->
-              invalid
-                "Google Interactions requires inline media (bytes or base64);              url sources must be materialized first"
-          | None, Some id, Some provider ->
-              invalid
-                (format!
-                   "Google Interactions requires inline media (bytes or                 base64); ref sources must be materialized first (%s:%s)"
-                   provider id)
-          | None, None, _ ->
-              invalid
-                "Google Interactions requires inline media (bytes or base64);              ref sources must be materialized first"
-        ;
-        let frames =
-          rt_list_filter_map (fun f -> f) [ o.start_frame; o.end_frame ]
-        ;
-        let parts_result =
-          rt_list_fold_left
-            (fun acc frame ->
-              match (acc, part frame) with
-              | Ok parts, Ok part -> Ok (parts @ [ part ])
-              | Error _ as error, _ -> error
-              | _, (Error _ as error) -> error)
-            (Ok []) (frames @ o.references)
-        ;
-        match parts_result with
-        | Error _ as error -> error
-        | Ok parts ->
-        let input =
-          parts
-          @ [ crate::json::Object [ ("type", crate::json::String "text"); ("text", crate::json::String o.prompt) ] ]
-        ;
-        let native = native_fields o.native ;
-        let native_format = rt_list_assoc_opt "response_format" native ;
-        let format_fields =
-          (match o.aspect with
-           | Some "auto" | None -> []
-           | Some aspect -> [ ("aspect_ratio", crate::json::String aspect) ])
-          @ (match o.resolution with
-             | Some resolution ->
-                 [ ("resolution", crate::json::String (rt_string_lowercase_ascii resolution)) ]
-             | None -> [])
-          @ (match o.duration with
-             | Some duration ->
-                 [ ("duration", crate::json::String (format! "%gs" duration)) ]
-             | None -> [])
-        ;
-        let response_format =
-          match (format_fields, native_format) with
-          | [], None -> []
-          | _, Some overlay ->
-              [
-                ( "response_format",
-                  crate::json::Object
-                    (merge_native_fields
-                       (("type", crate::json::String "video") :: format_fields)
-                       (Some overlay)) );
-              ]
-          | _, None ->
-              [
-                ( "response_format",
-                  crate::json::Object (("type", crate::json::String "video") :: format_fields) );
-              ]
-        ;
-        let task =
-          if frames != [] && o.references = [] then Some "image_to_video"
-          else if frames = [] && o.references != [] then
-            Some "reference_to_video"
-          else None
-        ;
-        let generation_config =
-          match task with
-          | Some task ->
-              [
-                ( "generation_config",
-                  crate::json::Object
-                    [
-                      ( "video_config",
-                        crate::json::Object [ ("task", crate::json::String task) ] );
-                    ] );
-              ]
-          | None -> []
-        ;
-        let rest =
-          rt_list_filter
-            (fun (k, _) -> k != "response_format")
-            native
-        ;
-        Ok
-          (crate::json::Object
-             (merge_native_fields
-                ([
-                   ("model", crate::json::String o.model);
-                   ("input", crate::json::Array input);
-                   ("background", crate::json::Bool true);
-                 ]
-                @ response_format @ generation_config)
-                (Some (crate::json::Object rest))))
+pub fn encode_uri_component(value: &str) -> String {
+    let mut buffer = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')')
+        {
+            buffer.push(byte as char);
+        } else {
+            buffer.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    buffer
 }

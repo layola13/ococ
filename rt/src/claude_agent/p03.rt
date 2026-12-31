@@ -408,7 +408,7 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
     if starting {
         let init = {
             let live = entry.process.as_ref().expect("process opened");
-            proc::control(&live.proc, &on_reverse, Some(60_000),
+            proc::control(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(60_000),
                 proc::initialize_request(true, request.system.clone(), request.tools.clone())) };
         let init = match init {
             Ok(init) => init,
@@ -427,7 +427,7 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
     if switching {
         let result = {
             let live = entry.process.as_ref().expect("process opened");
-            proc::set_model(&live.proc, &on_reverse, None, request.model.clone()) };
+            proc::set_model(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, None, request.model.clone()) };
         if let Err(message) = result { return super::fail(message); }
         entry.process.as_mut().expect("process opened").model = request.model.clone(); }
     if starting || switching {
@@ -445,7 +445,7 @@ pub fn open_process_ready(entry: &mut Entry, request: &Request, tool_names: Vec<
     if effort_differs {
         let result = {
             let live = entry.process.as_ref().expect("process opened");
-            proc::set_effort(&live.proc, &on_reverse,
+            proc::set_effort(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply,
                 request.effort.clone().unwrap_or_default()) };
         if let Err(message) = result { return super::fail(message); }
         entry.process.as_mut().expect("process opened").effort = request.effort.clone(); }
@@ -457,9 +457,9 @@ pub fn interrupt_and_drain(live: &mut Live, tools: Vec<String>) {
     use crate::claude_agent_proc as proc;
     if live.turn_running && !proc::ended(&live.proc) {
         let on_reverse = reverse_handler(live.pending.clone(), tools);
-        let _ = proc::interrupt(&live.proc, &on_reverse);
+        let _ = proc::interrupt(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply);
         loop {
-            match proc::next_frame(&live.proc, &on_reverse, Some(30_000)) {
+            match proc::next_frame(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, Some(30_000)) {
                 Ok(frame) => {
                     if proc::frame_type(frame).as_deref() == Some("result") {
                         live.turn_running = false;
@@ -487,7 +487,7 @@ pub fn read_step(live: &mut Live, request: &Request, convert: &mut super::Conver
     let mut seen: Vec<String> = Vec::new();
     loop {
         let frame = if live.inbox.is_empty() {
-            match proc::next_frame(&live.proc, &on_reverse, None) {
+            match proc::next_frame(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, None) {
                 Ok(frame) => frame,
                 Err(message) => {
                     return Err(super::failure_of(
@@ -614,7 +614,7 @@ pub fn pump_until_deferred(live: &mut Live, tools: Vec<String>, id: String)
             return Ok(()); }
         let frame = proc::read_frame(&live.proc, Some(60_000))?;
         if proc::frame_type(frame.clone()).as_deref() == Some("control_request") {
-            proc::handle_reverse(&live.proc, &on_reverse, frame); } else {
+            proc::handle_reverse(&live.proc, &on_reverse as &dyn Fn(crate::json::Json) -> super::Reply, frame); } else {
             let is_result = proc::frame_type(frame.clone()).as_deref() == Some("result");
             live.inbox.push(frame);
             if is_result {

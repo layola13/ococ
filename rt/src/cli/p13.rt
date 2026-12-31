@@ -4,804 +4,759 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application
-pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
-      /* auth.context {messageID, id} of the in-flight call, filled
-         at handler entry for the video recovery target. */
-      let call_ids = ref ("", "") ;
-      let cwd = session_directory session ;
-      let wait =
-        flag_of ctx "full_codemode" && flag_of ctx "codemode_wait"
-        && not (flag_of ctx "subagent_join")
-      ;
-      let session_provider =
-        rt_option_map (fun (model : crate::message::model_ref) -> model.providerID)
-          session.crate::session::model
-      ;
-      let field input name =
-        match input with
-        | crate::message::Object fields -> rt_list_assoc_opt name fields
-        | _ -> None
-      ;
-      let string_field input name =
-        match field input name with
-        | Some (crate::message::String value) -> Some value
-        | _ -> None
-      ;
-      let resource_of absolute =
-        if crate::tool_read::contains root: cwd absolute then
-          if absolute = cwd then "."
-          else
-            rt_string_sub absolute (rt_string_length cwd + 1)
-              (rt_string_length absolute - rt_string_length cwd - 1)
-        else absolute
-      ;
-      let assert_leaf action resources save metadata =
-        crate::permission::assert_leaf
-          { crate::permission::action; resources; save; metadata }
-      ;
-      /* FileAccess.authorizeExternal + edit/read asserts, in leaf
-         order: external boundary first, then the action itself. */
-      let authorize_external paths =
-        let outside =
-          rt_list_filter
-            (fun path -> not ( crate_::tool_read::contains root: cwd path))
-            paths
-        ;
-        match outside with
-        | [] -> Ok ()
-        | _ ->
-            assert_leaf "external_directory"
-              (rt_list_map
-                 (fun path -> rt_filename_dirname path + "/*")
-                 outside)
-              (Some [ "*" ]) []
-      ;
-      let authorize_target paths =
-        match authorize_external paths with
-        | Error message -> Error message
-        | Ok () ->
-            assert_leaf "edit"
-              (List.map resource_of paths)
-              (Some [ "*" ]) []
-      ;
-      let authorize_read path =
-        match authorize_external [ path ] with
-        | Error message -> Error message
-        | Ok () ->
-            assert_leaf "read" [ resource_of path ] (Some [ "*" ]) []
-      ;
-      let assert_generate action input model_ref =
-        let metadata =
-          match input with
-          | crate::message::Object fields ->
-              List.filter
-                (fun (name, _) ->
-                  List.mem name
-                    [
-                      "prompt";
-                      "images";
-                      "start";
-                      "end";
-                      "references";
-                      "aspect";
-                      "resolution";
-                      "duration";
-                      "sound";
-                      "path";
-                    ])
-                fields
-              @ [ ("model", crate::message::String model_ref) ]
-          | _ -> [ ("model", crate::message::String model_ref) ]
-        ;
-        assert_leaf action [ model_ref ] (Some [ "*" ]) metadata
-      ;
-      let download ~source ~max_bytes =
-        match
-          assert_leaf "webfetch" [ source ]
-            (Some (Permission.site source))
-            [ ("url", crate::message::String source) ]
-        with
-        | Error message -> Error message
-        | Ok () ->
-            let request =
-              Provider_transport.make_request ~url:source ~body:""
-                ~headers:[ ("User-Agent", user_agent ()) ] ~method_:"GET"
-                ~timeouts:(Provider_transport.timeouts_of_total 30_000)
-                ()
-            ;
-            (match Provider_transport.send_collect request with
-             | Error error ->
-                 if error.Provider_transport.scope <> None then
-                   Error (Printf.sprintf "Timed out downloading %s." source)
-                 else Error (Printf.sprintf "Unable to download %s" source)
-             | Ok (_info, bytes) ->
-                 if String.length bytes > max_bytes then
-                   Error
-                     (Printf.sprintf "%s is larger than %d MiB." source
-                        (max_bytes / 1024 / 1024))
-                 else Ok bytes)
-      ;
-      let load_local ~source ~max_bytes =
-        let path = media_resolve_path ~cwd source ;
-        match authorize_read path with
-        | Error message -> Error message
-        | Ok () ->
-            if not (Sys.file_exists path) then
-              Error ("File not found: " ^ source)
-            else
-              let bytes = media_read_file path ;
-              if String.length bytes > max_bytes then
-                Error
-                  (Printf.sprintf "%s is larger than %d MiB." source
-                     (max_bytes / 1024 / 1024))
-              else Ok bytes
-      ;
-      let generate_image input =
-        let prompt = Option.value (string_field input "prompt") ~default:"" ;
-        let images =
-          match field input "images" with
-          | Some (crate::message::Array items) ->
-              List.filter_map
-                (function crate::message::String value -> Some value | _ -> None)
-                items
-          | _ -> []
-        ;
-        let aspect = string_field input "aspect" ;
-        let configured =
-          match media_setting ctx "image" with
-          | crate::tool_media::Enabled configured -> configured
-          | crate::tool_media::Disabled -> None
-        ;
-        let available = List.map media_model_of (media_models ctx "image") ;
-        match
-          Tool_media.resolve ~kind:"image" ~available ~configured
-            ~session_provider ~images:(images <> [])
-            (string_field input "model")
-        with
-        | Error message -> Error message
-        | Ok resolved -> (
-            match aspect with
-            | Some aspect when not (Tool_media.valid_aspect aspect) ->
-                Error
-                  (Printf.sprintf
-                     "Invalid aspect \"%s\". Use \"width:height\", such as \
-                      \"16:9\" or \"1:1\"."
-                     aspect)
-            | _ ->
-                let model_ref =
-                  Tool_media.ref_string resolved.model resolved.variant
-                ;
-                let stem =
-                  match string_field input "path" with
-                  | Some path ->
-                      media_strip_extension (media_resolve_path ~cwd path)
-                  | None ->
-                      let paths = crate::platform::Paths.current () ;
-                      Filename.concat
-                        (Filename.concat
-                           (Filename.concat paths.tmp "images")
-                           session.Session.id)
-                        ("image_" ^ crate::message::Identifier.ascending ())
-                ;
-                match assert_generate "generate_image" input model_ref with
-                | Error message -> Error message
-                | Ok () -> (
-                    match
-                      if string_field input "path" = None then Ok ()
-                      else authorize_target [ stem; stem ^ ".png" ]
-                    with
-                    | Error error -> Error error
-                    | Ok () ->
-                    /* Load input images in the foreground so a bad
-                       source fails the call, as in the original. */
-                    let load acc = function
-                      | [] -> Ok (rt_list_rev acc)
-                      | source :: rest -> (
-                          let loaded =
-                            if media_is_url source then
-                              download ~source
-                                max_bytes: crate::tool_media::image::max_input_bytes
-                            else
-                              load_local ~source
-                                max_bytes: crate::tool_media::image::max_input_bytes
-                          ;
-                          match loaded with
-                          | Error message -> Error message
-                          | Ok bytes -> (
-                              match crate::mime::detect_media_type bytes with
-                              | Some mime
-                                when rt_list_mem mime
-                                       crate::tool_media::image::input_types ->
-                                  load ((bytes, mime) :: acc) rest
-                              | _ ->
-                                  Error
-                                    (source
-                                   + " is not a PNG, JPEG, WebP or GIF image.")))
-                    ;
-                    (match load [] images with
-                     | Error message -> Error message
-                     | Ok loaded -> (
-                              let id =
-                                "image_" + crate::message::identifier::ascending ()
-                              ;
-                              let job =
-                                crate::background_jobs::register
-                                  session_id: session.crate::session::id
-                                  kind: crate::background_jobs::Image ~id path: stem
-                                  model: model_ref ()
-                              ;
-                              let payload =
-                                crate::json::Object
-                                  ([
-                                     ( "model",
-                                       crate::json::Object
-                                         ([
-                                            ( "providerID",
-                                              crate::json::String
-                                                resolved.model.provider_id );
-                                            ("id", crate::json::String resolved.model.id);
-                                          ]
-                                         @
-                                         match resolved.variant with
-                                         | Some variant ->
-                                             [ ("variant", crate::json::String variant) ]
-                                         | None -> []) );
-                                     ("prompt", crate::json::String prompt);
-                                     ( "images",
-                                       crate::json::Array
-                                         (rt_list_map
-                                            (fun (bytes, mime) ->
-                                              crate::json::Object
-                                                [
-                                                  ( "data",
-                                                    crate::json::String
-                                                      (Generate_ops
-                                                       .base64_encode bytes) );
-                                                  ("mime", crate::json::String mime);
-                                                ])
-                                            loaded) );
-                                   ]
-                                  @ (match aspect with
-                                     | Some aspect ->
-                                         [ ("aspect", crate::json::String aspect) ]
-                                     | None -> [])
-                                  @
-                                  match string_field input "resolution" with
-                                  | Some resolution ->
-                                      [ ("resolution", crate::json::String resolution) ]
-                                  | None -> [])
-                              ;
-                              let env = media_env ctx ;
-                              ignore
-                                (rt_thread_create
-                                   (fun () ->
-                                     let settle state body =
-                                       crate::background_jobs::settle job
-                                         (if state = "error" then
-                                            crate::background_jobs::Error_status
-                                          else crate::background_jobs::Completed)
-                                         body;
-                                       ignore
-                                         (deliver_media_notice ctx
-                                            session_id: session.crate::session::id
-                                            kind: "image" ~id ~state path: stem
-                                            body)
-                                     ;
-                                     match
-                                       crate::generate_ops::generate_image env payload
-                                     with
-                                     | Error error ->
-                                         settle "error"
-                                           (format!
-                                              "Image request failed for %s: %s"
-                                              (rt_filename_basename stem)
-                                              (media_gen_error_message error))
-                                     | Ok result -> (
-                                         let outputs =
-                                           match crate::json::find "images" result with
-                                           | Some (crate::json::Array items) -> items
-                                           | _ -> []
-                                         ;
-                                         if outputs = [] then
-                                           settle "error"
-                                             (format!
-                                                "Image request failed for %s: \
-                                                 %s returned no image."
-                                                (Filename.basename stem) model_ref)
-                                         else
-                                           let warnings =
-                                             match Json.find "warnings" result with
-                                             | Some (crate::json::Array items) ->
-                                                 List.filter_map
-                                                   (function
-                                                     | crate::json::String w -> Some w
-                                                     | _ -> None)
-                                                   items
-                                             | _ -> []
-                                           in
-                                           let written = ref [] in
-                                           let failed = ref None in
-                                           List.iteri
-                                             (fun index output ->
-                                               if !failed = None then
-                                                 let data =
-                                                   Option.bind
-                                                     (Json.find "data" output)
-                                                     Json.as_string
-                                                 in
-                                                 let mime =
-                                                   Option.bind
-                                                     (Json.find "mime" output)
-                                                     Json.as_string
-                                                 in
-                                                 let bytes =
-                                                   Option.map
-                                                     Provider_media.base64_decode
-                                                     data
-                                                 in
-                                                 let extension =
-                                                   let detected =
-                                                     Option.bind bytes
-                                                       Mime.detect_media_type
-                                                   in
-                                                   let mime =
-                                                     match detected with
-                                                     | Some _ -> detected
-                                                     | None -> mime
-                                                   in
-                                                   Option.value
-                                                     (Option.bind mime (fun mime ->
-                                                          List.assoc_opt mime
-                                                            crate::tool_media::Image
-                                                            .extensions))
-                                                     ~default:".png"
-                                                 in
-                                                 let file =
-                                                   if index = 0 then
-                                                     stem ^ extension
-                                                   else
-                                                     Printf.sprintf "%s-%d%s" stem
-                                                       index extension
-                                                 in
-                                                 match bytes with
-                                                 | None ->
-                                                     failed :=
-                                                       Some
-                                                         ( file,
-                                                           "no image data" )
-                                                 | Some bytes -> (
-                                                     try
-                                                       media_write_file file bytes;
-                                                       written :=
-                                                         !written @ [ file ]
-                                                     with error ->
-                                                       failed :=
-                                                         Some
-                                                           ( file,
-                                                             Printexc.to_string
-                                                               error )))
-                                             outputs;
-                                           if !written = [] then
-                                             settle "error"
-                                               (Printf.sprintf
-                                                  "Image request failed for %s: \
-                                                   %s"
-                                                  (Filename.basename stem)
-                                                  (match !failed with
-                                                   | Some (_, reason) -> reason
-                                                   | None -> "no image"))
-                                           else
-                                             settle "completed"
-                                               (crate::tool_media::Image.finished_output
-                                                  ~written:!written
-                                                  ~total:(List.length outputs)
-                                                  ~ref:model_ref ~warnings
-                                                  ~failed:!failed)))
-                                   ());
-                              let started =
-                                crate::tool_media::Image.started_output ~id
-                                  ~ref:model_ref ~stem ~note:resolved.note ~wait
-                              in
-                              Ok
-                                ( started,
-                                  Some (crate::message::String started),
-                                  Some
-                                    [
-                                      ("path", crate::message::String stem);
-                                      ("model", crate::message::String model_ref);
-                                      ("jobID", crate::message::String id);
-                                    ] )))))
-      in
-      let generate_video input =
-        let prompt = Option.value (string_field input "prompt") ~default:"" in
-        let aspect = string_field input "aspect" in
-        let configured =
-          match media_setting ctx "video" with
-          | crate::tool_media::Enabled configured -> configured
-          | crate::tool_media::Disabled -> None
-        in
-        let available = List.map media_model_of (media_models ctx "video") in
-        match
-          Tool_media.resolve ~kind:"video" ~available ~configured
-            ~session_provider ~images:false (string_field input "model")
-        with
-        | Error message -> Error message
-        | Ok resolved -> (
-            match aspect with
-            | Some aspect when not (Tool_media.valid_video_aspect aspect) ->
-                Error
-                  (Printf.sprintf
-                     "Invalid aspect \"%s\". Use \"width:height\", such as \
-                      \"16:9\", or \"auto\"."
-                     aspect)
-            | _ ->
-                let model_ref =
-                  crate::tool_media::ref_string resolved.model resolved.variant
-                ;
-                let file =
-                  match string_field input "path" with
-                  | Some path -> media_resolve_path ~cwd path
-                  | None ->
-                      let paths = crate::platform::paths::current () ;
-                      rt_filename_concat
-                        (rt_filename_concat
-                           (rt_filename_concat paths.tmp "videos")
-                           session.crate::session::id)
-                        ("video_" + crate::message::identifier::ascending () + ".mp4")
-                ;
-                match assert_generate "generate_video" input model_ref with
-                | Error message -> Error message
-                | Ok () -> (
-                    match
-                      if string_field input "path" = None then Ok ()
-                      else
-                        authorize_target
-                          [
-                            file;
-                            media_strip_extension file + "-1"
-                            + rt_filename_extension file;
-                          ]
-                    with
-                    | Error message -> Error message
-                    | Ok () ->
-                    /* Media inputs: URLs pass through after webfetch
-                       permission; local files are read inline. */
-                    let load_media ~expect value =
-                      if media_is_url value then
-                        match
-                          assert_leaf "webfetch" [ value ]
-                            (Some ( crate_::permission::site value))
-                            [ ("url", crate::message::String value) ]
-                        with
-                        | Error message -> Error message
-                        | Ok () ->
-                          Ok
-                            (crate::json::Object
-                               ([
-                                  ("type", crate::json::String "url");
-                                  ("url", crate::json::String value);
-                                ]
-                               @
-                               match crate::tool_media::video::url_type value with
-                               | Some mime -> [ ("mime", crate::json::String mime) ]
-                               | None -> []))
-                      else
-                        match
-                          load_local source: value
-                            max_bytes: crate::tool_media::video::max_input_bytes
-                        with
-                        | Error message -> Error message
-                        | Ok bytes -> (
-                            match crate::mime::detect_media bytes with
-                            | None ->
-                                Error
-                                  (value
-                                 + " is not a supported image, video or audio \
-                                    file.")
-                            | Some mime ->
-                                let kind =
-                                  match String.split_on_char '/' mime with
-                                  | kind :: _ -> kind
-                                  | [] -> "other"
-                                in
-                                if expect <> [] && not (List.mem kind expect)
-                                then
-                                  Error
-                                    (Printf.sprintf "%s must be %s." value
-                                       (String.concat ", " expect))
-                                else
-                                  Ok
-                                    (crate::json::Object
-                                       [
-                                         ("type", crate::json::String kind);
-                                         ( "data",
-                                           crate::json::String
-                                             (Generate_ops.base64_encode bytes) );
-                                         ("mime", crate::json::String mime);
-                                       ]))
-                    in
-                    let start = string_field input "start" in
-                    let finish = string_field input "}" in
-                    let references =
-                      match field input "references" with
-                      | Some (crate::message::Array items) ->
-                          List.filter_map
-                            (function crate::message::String v -> Some v | _ -> None)
-                            items
-                      | _ -> []
-                    in
-                    let rec load_all acc = function
-                      | [] -> Ok (List.rev acc)
-                      | (expect, value) :: rest -> (
-                          match load_media ~expect value with
-                          | Error message -> Error message
-                          | Ok media -> load_all (media :: acc) rest)
-                    in
-                    let inputs =
-                      (match start with
-                       | Some value -> [ ([ "image" ], value) ]
-                       | None -> [])
-                      @ (match finish with
-                         | Some value -> [ ([ "image" ], value) ]
-                         | None -> [])
-                      @ List.map
-                          (fun value -> ([ "image"; "video"; "audio" ], value))
-                          references
-                    in
-                    (match load_all [] inputs with
-                     | Error message -> Error message
-                     | Ok loaded ->
-                         let duration =
-                           match field input "duration" with
-                           | Some (crate::message::Int value) -> Some value
-                           | Some (crate::message::Float value) ->
-                               Some (int_of_float value)
-                           | _ ->
-                               Tool_media.configured_duration configured
-                                 resolved.model
-                         in
-                         (
-                              let payload =
-                                crate::json::Object
-                                  ([
-                                     ( "model",
-                                       crate::json::Object
-                                         ([
-                                            ( "providerID",
-                                              crate::json::String
-                                                resolved.model.provider_id );
-                                            ("id", crate::json::String resolved.model.id);
-                                          ]
-                                         @
-                                         match resolved.variant with
-                                         | Some variant ->
-                                             [ ("variant", crate::json::String variant) ]
-                                         | None -> []) );
-                                     ("prompt", crate::json::String prompt);
-                                   ]
-                                  @ (let start_media, rest =
-                                       match (start, loaded) with
-                                       | Some _, first :: rest ->
-                                           ([ ("start", first) ], rest)
-                                       | _ -> ([], loaded)
-                                     in
-                                     let end_media, references_media =
-                                       match (finish, rest) with
-                                       | Some _, first :: rest ->
-                                           ([ ("}", first) ], rest)
-                                       | _ -> ([], rest)
-                                     in
-                                     start_media @ end_media
-                                     @
-                                     if references_media = [] then []
-                                     else
-                                       [
-                                         ( "references",
-                                           crate::json::Array references_media );
-                                       ])
-                                  @ (match duration with
-                                     | Some duration ->
-                                         [
-                                           ( "duration",
-                                             crate::json::Number
-                                               (string_of_int duration) );
-                                         ]
-                                     | None -> [])
-                                  @ (match aspect with
-                                     | Some aspect ->
-                                         [ ("aspect", crate::json::String aspect) ]
-                                     | None -> [])
-                                  @ (match string_field input "resolution" with
-                                     | Some resolution ->
-                                         [ ("resolution", crate::json::String resolution) ]
-                                     | None -> [])
-                                  @ (match field input "sound" with
-                                     | Some (crate::message::Bool sound) ->
-                                         [ ("sound", crate::json::Bool sound) ]
-                                     | _ -> [])
-                                  @ [
-                                      ("sessionID", crate::json::String session.Session.id);
-                                      ("name", crate::json::String file);
-                                      ("path", crate::json::String file);
-                                      ( "directory",
-                                        crate::json::String (session_directory session) );
-                                    ])
-                              in
-                              let env = media_env ctx in
-                              /* Submit in the foreground so a rejection
-                                 fails the call. */
-                              (match crate::generate_ops::video_create env payload with
-                               | Error error ->
-                                   Error (media_gen_error_message error)
-                               | Ok created ->
-                                   let provider_id =
-                                     rt_option_value
-                                       (rt_option_bind ( crate_::json::find "id" created)
-                                          crate::json::as_string)
-                                       default: ""
-                                   in
-                                   /* One id贯穿 server/tool/job
-                                      (VideoID video_<descending>). */
-                                   let id = provider_id in
-                                   let target =
-                                     {
-                                       crate::job_recovery::base_directory = cwd;
-                                       cwd =
-                                         Some (session_cwd_directory session);
-                                       agent = Some agent.crate::agent::id;
-                                       message_id = fst *call_ids;
-                                       call_id = snd *call_ids;
-                                       authorized_external =
-                                         (if
-                                            crate::tool_read::contains root: cwd file
-                                          then []
-                                          else
-                                            [ rt_filename_dirname file + "/*" ]);
-                                     }
-                                   in
-                                   ignore
-                                     (track_video ctx
-                                        session_id: session.crate::session::id
-                                        notification_id: 
-                                          ("msg_"
-                                          + crate::message::identifier::ascending ())
-                                        video_id: id path: file
-                                        model: (Some model_ref)
-                                        target: (Some target) agent: None resume: true);
-                                   Ok
-                                     (let started =
-                                        crate::tool_media::video::started_output ~RtRef<id>: model_ref
-                                          model_given: 
-                                            (match string_field input "model" with
-                                             | Some model -> model != ""
-                                             | None -> false)
-                                          ~file ~wait
-                                      in
-                                      ( started,
-                                        Some (crate::message::String started),
-                                       Some
-                                         [
-                                           ("path", crate::message::String file);
-                                           ("model", crate::message::String model_ref);
-                                           ("jobID", crate::message::String id);
-                                         ] )))))))
-      in
-      fun ~message_id ~call_id name input ->
-        call_ids =
-          ( rt_option_value
-              (match message_id with
-               | Some _ as id -> id
-               | None -> *active_tool_message_id)
-              default: "",
-            call_id );
-        if name = "generate_image" then generate_image input
-        else generate_video input
-}
+pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: crate::agent::Info) -> RtAny {
+      panic!("RT-STUB: media_handler_of body stitch (match/if nesting) - original below")
+// RT-STUB-BODY:       /* auth.context {messageID, id} of the in-flight call, filled
+// RT-STUB-BODY:          at handler entry for the video recovery target. */
+// RT-STUB-BODY:       let call_ids = ref ("", "") ;
+// RT-STUB-BODY:       let cwd = session_directory session ;
+// RT-STUB-BODY:       let wait =
+// RT-STUB-BODY:         flag_of ctx "full_codemode" && flag_of ctx "codemode_wait"
+// RT-STUB-BODY:         && not (flag_of ctx "subagent_join")
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let session_provider =
+// RT-STUB-BODY:         rt_option_map((|model: crate::message::model_ref| model.providerID), session.model)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let field input name =
+// RT-STUB-BODY:         match input with
+// RT-STUB-BODY:         | crate::message::Object(fields) -> rt_list_assoc_opt(name, fields)
+// RT-STUB-BODY:         | _ -> None
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let string_field input name =
+// RT-STUB-BODY:         match field input name with
+// RT-STUB-BODY:         | Some(crate::message::String(value)) -> Some(value)
+// RT-STUB-BODY:         | _ -> None
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let resource_of absolute =
+// RT-STUB-BODY:         if crate::tool_read::contains(cwd, absolute) then
+// RT-STUB-BODY:           if absolute = cwd then "."
+// RT-STUB-BODY:           else
+// RT-STUB-BODY:             rt_string_sub(absolute, (rt_string_length(cwd) + 1), (rt_string_length(absolute, - rt_string_length, cwd) - 1))
+// RT-STUB-BODY:         else absolute
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let assert_leaf action resources save metadata =
+// RT-STUB-BODY:         crate::permission::assert_leaf({ crate::permission::action; resources; save; metadata })
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       /* FileAccess.authorizeExternal + edit/read asserts, in leaf
+// RT-STUB-BODY:          order: external boundary first, then the action itself. */
+// RT-STUB-BODY:       let authorize_external paths =
+// RT-STUB-BODY:         let outside =
+// RT-STUB-BODY:           rt_list_filter((|path| not ( crate::tool_read::contains root: cwd path)), paths)
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         match outside with
+// RT-STUB-BODY:         | vec![] -> Ok()
+// RT-STUB-BODY:         | _ ->
+// RT-STUB-BODY:             assert_leaf "external_directory"
+// RT-STUB-BODY:               (rt_list_map((|path| rt_filename_dirname(path) + "/*"), outside))
+// RT-STUB-BODY:               (Some([ "*" ])) vec![]
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let authorize_target paths =
+// RT-STUB-BODY:         match authorize_external paths with
+// RT-STUB-BODY:         | Err(message) -> Err(message)
+// RT-STUB-BODY:         | Ok() ->
+// RT-STUB-BODY:             assert_leaf "edit"
+// RT-STUB-BODY:               (rt_list_map resource_of paths)
+// RT-STUB-BODY:               (Some([ "*" ])) vec![]
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let authorize_read path =
+// RT-STUB-BODY:         match authorize_external [ path ] with
+// RT-STUB-BODY:         | Err(message) -> Err(message)
+// RT-STUB-BODY:         | Ok() ->
+// RT-STUB-BODY:             assert_leaf "read" [ resource_of path ] (Some([ "*" ])) vec![]
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let assert_generate action input model_ref =
+// RT-STUB-BODY:         let metadata =
+// RT-STUB-BODY:           match input with
+// RT-STUB-BODY:           | crate::message::Object(fields) ->
+// RT-STUB-BODY:               rt_list_filter
+// RT-STUB-BODY:                 (|(name, _)|
+// RT-STUB-BODY:                   rt_list_mem name
+// RT-STUB-BODY:                     vec![
+// RT-STUB-BODY:                       "prompt",
+// RT-STUB-BODY:                       "images",
+// RT-STUB-BODY:                       "start",
+// RT-STUB-BODY:                       "end",
+// RT-STUB-BODY:                       "references",
+// RT-STUB-BODY:                       "aspect",
+// RT-STUB-BODY:                       "resolution",
+// RT-STUB-BODY:                       "duration",
+// RT-STUB-BODY:                       "sound",
+// RT-STUB-BODY:                       "path"
+// RT-STUB-BODY:                     ])
+// RT-STUB-BODY:                 fields
+// RT-STUB-BODY:               @ [ ("model", crate::message::String(model_ref)) ]
+// RT-STUB-BODY:           | _ -> [ ("model", crate::message::String(model_ref)) ]
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         assert_leaf action [ model_ref ] (Some([ "*" ])) metadata
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let download ~source ~max_bytes =
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           assert_leaf "webfetch" [ source ]
+// RT-STUB-BODY:             (Some(Permission.site source))
+// RT-STUB-BODY:             [ ("url", crate::message::String(source)) ]
+// RT-STUB-BODY:         with
+// RT-STUB-BODY:         | Err(message) -> Err(message)
+// RT-STUB-BODY:         | Ok() ->
+// RT-STUB-BODY:             let request =
+// RT-STUB-BODY:               Provider_transport.make_request ~url:source ~body:""
+// RT-STUB-BODY:                 ~headers:[ ("User-Agent", user_agent()) ] ~method_:"GET"
+// RT-STUB-BODY:                 ~timeouts:(Provider_transport.timeouts_of_total 30_000)
+// RT-STUB-BODY:                 ()
+// RT-STUB-BODY:             ;
+// RT-STUB-BODY:             (match Provider_transport.send_collect request with
+// RT-STUB-BODY:              | Err(error) ->
+// RT-STUB-BODY:                  if error.Provider_transport.scope != None {
+// RT-STUB-BODY:                    Err(format!("Timed out downloading {}.", source))
+// RT-STUB-BODY:                  } else { Err(format!("Unable to download {}", source))
+// RT-STUB-BODY:               } | Ok((_info, bytes)) ->
+// RT-STUB-BODY:                  if rt_string_length bytes > max_bytes {
+// RT-STUB-BODY:                    Err((format!("{} is larger than {} MiB.", source)
+// RT-STUB-BODY:                         (max_bytes / 1024 / 1024)))
+// RT-STUB-BODY:                  } else { Ok(bytes) } )
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let load_local ~source ~max_bytes =
+// RT-STUB-BODY:         let path = media_resolve_path ~cwd source ;
+// RT-STUB-BODY:         match authorize_read path with
+// RT-STUB-BODY:         | Err(message) -> Err(message)
+// RT-STUB-BODY:         | Ok() ->
+// RT-STUB-BODY:             if not (rt_sys_file_exists path) then
+// RT-STUB-BODY:               Err("File not found: " ^ source)
+// RT-STUB-BODY:             else
+// RT-STUB-BODY:               let bytes = media_read_file path ;
+// RT-STUB-BODY:               if rt_string_length bytes > max_bytes then
+// RT-STUB-BODY:                 Err((format!("{} is larger than {} MiB.", source)
+// RT-STUB-BODY:                      (max_bytes / 1024 / 1024)))
+// RT-STUB-BODY:               else Ok(bytes)
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       let generate_image input =
+// RT-STUB-BODY:         let prompt = rt_option_value (string_field input "prompt") ~default:"" ;
+// RT-STUB-BODY:         let images =
+// RT-STUB-BODY:           match field input "images" with
+// RT-STUB-BODY:           | Some(crate::message::Array(items)) ->
+// RT-STUB-BODY:               rt_list_filter_map
+// RT-STUB-BODY:                 (function crate::message::String(value) -> Some(value) | _ -> None)
+// RT-STUB-BODY:                 items
+// RT-STUB-BODY:           | _ -> vec![]
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         let aspect = string_field input "aspect" ;
+// RT-STUB-BODY:         let configured =
+// RT-STUB-BODY:           match media_setting ctx "image" with
+// RT-STUB-BODY:           | crate::tool_media::Enabled(configured) -> configured
+// RT-STUB-BODY:           | crate::tool_media::Disabled -> None
+// RT-STUB-BODY:         ;
+// RT-STUB-BODY:         let available = rt_list_map media_model_of (media_models ctx "image") ;
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           Tool_media.resolve ~kind:"image" ~available ~configured
+// RT-STUB-BODY:             ~session_provider ~images:(images != vec![])
+// RT-STUB-BODY:             (string_field input "model")
+// RT-STUB-BODY:         with
+// RT-STUB-BODY:         | Err(message) -> Err(message)
+// RT-STUB-BODY:         | Ok(resolved) -> (
+// RT-STUB-BODY:             match aspect with
+// RT-STUB-BODY:             | Some(aspect) when not (Tool_media.valid_aspect aspect) ->
+// RT-STUB-BODY:                 Err((format!
+// RT-STUB-BODY:                      "Invalid aspect \"%s\". Use \"width:height\", such as \
+// RT-STUB-BODY:                       \"16:9\" or \"1:1\"."
+// RT-STUB-BODY:                      aspect))
+// RT-STUB-BODY:             | _ ->
+// RT-STUB-BODY:                 let model_ref =
+// RT-STUB-BODY:                   Tool_media.ref_string resolved.model resolved.variant
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 let stem =
+// RT-STUB-BODY:                   match string_field input "path" with
+// RT-STUB-BODY:                   | Some(path) ->
+// RT-STUB-BODY:                       media_strip_extension (media_resolve_path ~cwd path)
+// RT-STUB-BODY:                   | None ->
+// RT-STUB-BODY:                       let paths = crate::platform::Paths.current() ;
+// RT-STUB-BODY:                       rt_filename_concat
+// RT-STUB-BODY:                         (rt_filename_concat
+// RT-STUB-BODY:                            (rt_filename_concat paths.tmp "images")
+// RT-STUB-BODY:                            session.Session.id)
+// RT-STUB-BODY:                         ("image_" ^ crate::message::Identifier.ascending())
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 match assert_generate "generate_image" input model_ref with
+// RT-STUB-BODY:                 | Err(message) -> Err(message)
+// RT-STUB-BODY:                 | Ok() -> (
+// RT-STUB-BODY:                     match
+// RT-STUB-BODY:                       if string_field input "path" = None { Ok()
+// RT-STUB-BODY:                       } else { authorize_target vec![ stem, stem ^ ".png" ]
+// RT-STUB-BODY:                     with
+// RT-STUB-BODY:                      } | Err(error) -> Err(error)
+// RT-STUB-BODY:                     | Ok() ->
+// RT-STUB-BODY:                     /* Load input images in the foreground so a bad
+// RT-STUB-BODY:                        source fails the call, as in the original. */
+// RT-STUB-BODY:                     let load acc = function
+// RT-STUB-BODY:                       | vec![] -> Ok(rt_list_rev(acc))
+// RT-STUB-BODY:                       | source :: rest -> (
+// RT-STUB-BODY:                           let loaded =
+// RT-STUB-BODY:                             if media_is_url source then
+// RT-STUB-BODY:                               download ~source
+// RT-STUB-BODY:                                 max_bytes: crate::tool_media::image::max_input_bytes
+// RT-STUB-BODY:                             else
+// RT-STUB-BODY:                               load_local ~source
+// RT-STUB-BODY:                                 max_bytes: crate::tool_media::image::max_input_bytes
+// RT-STUB-BODY:                           ;
+// RT-STUB-BODY:                           match loaded with
+// RT-STUB-BODY:                           | Err(message) -> Err(message)
+// RT-STUB-BODY:                           | Ok(bytes) -> (
+// RT-STUB-BODY:                               match crate::mime::detect_media_type(bytes) {
+// RT-STUB-BODY:                                Some(mime)
+// RT-STUB-BODY:                                 if rt_list_mem(mime, crate::tool_media::image::input_types) => (
+// RT-STUB-BODY:                                   load ((bytes, mime) :: acc) rest
+// RT-STUB-BODY:                               )  _ => (
+// RT-STUB-BODY:                                   Err((source
+// RT-STUB-BODY:                                    + " is not a PNG, JPEG, WebP or GIF image."))) } ))
+// RT-STUB-BODY:                     ;
+// RT-STUB-BODY:                     (match load vec![] images with
+// RT-STUB-BODY:                      | Err(message) -> Err(message)
+// RT-STUB-BODY:                      | Ok(loaded) -> (
+// RT-STUB-BODY:                               let id =
+// RT-STUB-BODY:                                 "image_" + crate::message::identifier::ascending()
+// RT-STUB-BODY:                               ;
+// RT-STUB-BODY:                               let job =
+// RT-STUB-BODY:                                 crate::background_jobs::register(session.id, crate::background_jobs::Image, id, stem, model_ref, ())
+// RT-STUB-BODY:                               ;
+// RT-STUB-BODY:                               let payload =
+// RT-STUB-BODY:                                 crate::json::Object((vec![
+// RT-STUB-BODY:                                      ( "model",
+// RT-STUB-BODY:                                        crate::json::Object((vec![
+// RT-STUB-BODY:                                             ( "providerID",
+// RT-STUB-BODY:                                               crate::json::String(resolved.model.provider_id) ),
+// RT-STUB-BODY:                                             ("id", crate::json::String(resolved.model.id))
+// RT-STUB-BODY:                                           ]
+// RT-STUB-BODY:                                          @
+// RT-STUB-BODY:                                          match resolved.variant {
+// RT-STUB-BODY:                                           Some(variant) => (
+// RT-STUB-BODY:                                              [ ("variant", crate::json::String(variant)) ]
+// RT-STUB-BODY:                                          )  None => ( vec![]) } )) ),
+// RT-STUB-BODY:                                      ("prompt", crate::json::String(prompt)),
+// RT-STUB-BODY:                                      ( "images",
+// RT-STUB-BODY:                                        crate::json::Array((rt_list_map((|(bytes, mime)|
+// RT-STUB-BODY:                                               crate::json::Object(vec![
+// RT-STUB-BODY:                                                   ( "data",
+// RT-STUB-BODY:                                                     crate::json::String((Generate_ops
+// RT-STUB-BODY:                                                        .base64_encode bytes)) ),
+// RT-STUB-BODY:                                                   ("mime", crate::json::String(mime))
+// RT-STUB-BODY:                                                 ])), loaded))) )
+// RT-STUB-BODY:                                    ]
+// RT-STUB-BODY:                                   @ (match aspect {
+// RT-STUB-BODY:                                       Some(aspect) => (
+// RT-STUB-BODY:                                          [ ("aspect", crate::json::String(aspect)) ]
+// RT-STUB-BODY:                                      )  None => ( vec![]) } )
+// RT-STUB-BODY:                                   @
+// RT-STUB-BODY:                                   match string_field input "resolution" {
+// RT-STUB-BODY:                                    Some(resolution) => (
+// RT-STUB-BODY:                                       [ ("resolution", crate::json::String(resolution)) ]
+// RT-STUB-BODY:                                   )  None => ( vec![]) } ))
+// RT-STUB-BODY:                               ;
+// RT-STUB-BODY:                               let env = media_env ctx ;
+// RT-STUB-BODY:                               ignore
+// RT-STUB-BODY:                                 (rt_thread_create
+// RT-STUB-BODY:                                    (||
+// RT-STUB-BODY:                                      let settle state body =
+// RT-STUB-BODY:                                        crate::background_jobs::settle(job, (if state = "error" {
+// RT-STUB-BODY:                                             crate::background_jobs::Error_status
+// RT-STUB-BODY:                                           } else { crate::background_jobs::Completed } ), body);
+// RT-STUB-BODY:                                        ignore
+// RT-STUB-BODY:                                          (deliver_media_notice ctx
+// RT-STUB-BODY:                                             session_id: session.id
+// RT-STUB-BODY:                                             kind: "image" ~id ~state path: stem
+// RT-STUB-BODY:                                             body)
+// RT-STUB-BODY:                                      ;
+// RT-STUB-BODY:                                      match
+// RT-STUB-BODY:                                        crate::generate_ops::generate_image(env, payload)
+// RT-STUB-BODY:                                      with
+// RT-STUB-BODY:                                      | Err(error) ->
+// RT-STUB-BODY:                                          settle "error"
+// RT-STUB-BODY:                                            (format!
+// RT-STUB-BODY:                                               "Image request failed for %s: %s"
+// RT-STUB-BODY:                                               (rt_filename_basename(stem))
+// RT-STUB-BODY:                                               (media_gen_error_message error))
+// RT-STUB-BODY:                                      | Ok(result) -> (
+// RT-STUB-BODY:                                          let outputs =
+// RT-STUB-BODY:                                            match crate::json::find("images", result) with
+// RT-STUB-BODY:                                            | Some(crate::json::Array(items)) -> items
+// RT-STUB-BODY:                                            | _ -> vec![]
+// RT-STUB-BODY:                                          ;
+// RT-STUB-BODY:                                          if outputs = vec![] {
+// RT-STUB-BODY:                                            settle "error"
+// RT-STUB-BODY:                                              (format!
+// RT-STUB-BODY:                                                 "Image request failed for %s: \
+// RT-STUB-BODY:                                                  %s returned no image."
+// RT-STUB-BODY:                                                 (rt_filename_basename stem) model_ref)
+// RT-STUB-BODY:                                          else
+// RT-STUB-BODY:                                            let warnings =
+// RT-STUB-BODY:                                              match Json.find "warnings" result with
+// RT-STUB-BODY:                                              | Some(crate::json::Array items) ->
+// RT-STUB-BODY:                                                  rt_list_filter_map
+// RT-STUB-BODY:                                                    (function
+// RT-STUB-BODY:                                                      | crate::json::String w -> Some w
+// RT-STUB-BODY:                                                      | _ -> None)
+// RT-STUB-BODY:                                                    items
+// RT-STUB-BODY:                                              | _ -> []
+// RT-STUB-BODY:                                            in
+// RT-STUB-BODY:                                            let written = ref [] in
+// RT-STUB-BODY:                                            let failed = rt_ref(None) in
+// RT-STUB-BODY:                                            rt_list_iteri
+// RT-STUB-BODY:                                              (fun index output ->
+// RT-STUB-BODY:                                                if !failed = None then
+// RT-STUB-BODY:                                                  let data =
+// RT-STUB-BODY:                                                    rt_option_bind
+// RT-STUB-BODY:                                                      (Json.find "data" output)
+// RT-STUB-BODY:                                                      Json.as_string
+// RT-STUB-BODY:                                                  in
+// RT-STUB-BODY:                                                  let mime =
+// RT-STUB-BODY:                                                    rt_option_bind
+// RT-STUB-BODY:                                                      (Json.find "mime" output)
+// RT-STUB-BODY:                                                      Json.as_string
+// RT-STUB-BODY:                                                  in
+// RT-STUB-BODY:                                                  let bytes =
+// RT-STUB-BODY:                                                    rt_option_map
+// RT-STUB-BODY:                                                      Provider_media.base64_decode
+// RT-STUB-BODY:                                                      data
+// RT-STUB-BODY:                                                  in
+// RT-STUB-BODY:                                                  let extension =
+// RT-STUB-BODY:                                                    let detected =
+// RT-STUB-BODY:                                                      rt_option_bind bytes
+// RT-STUB-BODY:                                                        Mime.detect_media_type
+// RT-STUB-BODY:                                                    in
+// RT-STUB-BODY:                                                    let mime =
+// RT-STUB-BODY:                                                      match detected with
+// RT-STUB-BODY:                                                      | Some _ -> detected
+// RT-STUB-BODY:                                                      | None -> mime
+// RT-STUB-BODY:                                                    in
+// RT-STUB-BODY:                                                    rt_option_value
+// RT-STUB-BODY:                                                      (rt_option_bind mime (fun mime ->
+// RT-STUB-BODY:                                                           rt_list_assoc_opt mime
+// RT-STUB-BODY:                                                             crate::tool_media::Image
+// RT-STUB-BODY:                                                             .extensions))
+// RT-STUB-BODY:                                                      ~default:".png"
+// RT-STUB-BODY:                                                  in
+// RT-STUB-BODY:                                                  let file =
+// RT-STUB-BODY:                                                    if index = 0 then
+// RT-STUB-BODY:                                                      stem ^ extension
+// RT-STUB-BODY:                                                    else
+// RT-STUB-BODY:                                                      format!("{}-{}{}", stem)
+// RT-STUB-BODY:                                                        index extension
+// RT-STUB-BODY:                                                  in
+// RT-STUB-BODY:                                                  match bytes with
+// RT-STUB-BODY:                                                  | None ->
+// RT-STUB-BODY:                                                      failed :=
+// RT-STUB-BODY:                                                        Some
+// RT-STUB-BODY:                                                          ( file,
+// RT-STUB-BODY:                                                            "no image data" )
+// RT-STUB-BODY:                                                  | Some bytes -> (
+// RT-STUB-BODY:                                                      try
+// RT-STUB-BODY:                                                        media_write_file file bytes;
+// RT-STUB-BODY:                                                        written :=
+// RT-STUB-BODY:                                                          !written @ [ file ]
+// RT-STUB-BODY:                                                      with error ->
+// RT-STUB-BODY:                                                        failed :=
+// RT-STUB-BODY:                                                          Some
+// RT-STUB-BODY:                                                            ( file,
+// RT-STUB-BODY:                                                              Printexc.to_string
+// RT-STUB-BODY:                                                                error )))
+// RT-STUB-BODY:                                              outputs;
+// RT-STUB-BODY:                                            if !written = [] then
+// RT-STUB-BODY:                                              settle "error"
+// RT-STUB-BODY:                                                (format!
+// RT-STUB-BODY:                                                   "Image request failed for %s: \
+// RT-STUB-BODY:                                                    %s"
+// RT-STUB-BODY:                                                   (rt_filename_basename stem)
+// RT-STUB-BODY:                                                   (match !failed with
+// RT-STUB-BODY:                                                    | Some (_, reason) -> reason
+// RT-STUB-BODY:                                                    | None -> "no image"))
+// RT-STUB-BODY:                                            else
+// RT-STUB-BODY:                                              settle "completed"
+// RT-STUB-BODY:                                                (crate::tool_media::Image.finished_output
+// RT-STUB-BODY:                                                   ~written:!written
+// RT-STUB-BODY:                                                   ~total:(rt_list_length outputs)
+// RT-STUB-BODY:                                                   ~ref:model_ref ~warnings
+// RT-STUB-BODY:                                                   ~failed:!failed)))
+// RT-STUB-BODY:                                    ());
+// RT-STUB-BODY:                               let started =
+// RT-STUB-BODY:                                 crate::tool_media::Image.started_output ~id
+// RT-STUB-BODY:                                   ~ref:model_ref ~stem ~note:resolved.note ~wait
+// RT-STUB-BODY:                               in
+// RT-STUB-BODY:                               Ok
+// RT-STUB-BODY:                                 ( started,
+// RT-STUB-BODY:                                   Some(crate::message::String started),
+// RT-STUB-BODY:                                   Some
+// RT-STUB-BODY:                                     [
+// RT-STUB-BODY:                                       ("path", crate::message::String stem);
+// RT-STUB-BODY:                                       ("model", crate::message::String model_ref);
+// RT-STUB-BODY:                                       ("jobID", crate::message::String id);
+// RT-STUB-BODY:                                     ] )))))
+// RT-STUB-BODY:       in
+// RT-STUB-BODY:       let generate_video input =
+// RT-STUB-BODY:         let prompt = rt_option_value (string_field input "prompt") ~default:"" in
+// RT-STUB-BODY:         let aspect = string_field input "aspect" in
+// RT-STUB-BODY:         let configured =
+// RT-STUB-BODY:           match media_setting ctx "video" with
+// RT-STUB-BODY:           | crate::tool_media::Enabled configured -> configured
+// RT-STUB-BODY:           | crate::tool_media::Disabled -> None
+// RT-STUB-BODY:         in
+// RT-STUB-BODY:         let available = rt_list_map media_model_of (media_models ctx "video") in
+// RT-STUB-BODY:         match
+// RT-STUB-BODY:           Tool_media.resolve ~kind:"video" ~available ~configured
+// RT-STUB-BODY:             ~session_provider ~images:false (string_field input "model")
+// RT-STUB-BODY:         with
+// RT-STUB-BODY:         | Error message -> Error message
+// RT-STUB-BODY:         | Ok resolved -> (
+// RT-STUB-BODY:             match aspect with
+// RT-STUB-BODY:             | Some aspect when not (Tool_media.valid_video_aspect aspect) ->
+// RT-STUB-BODY:                 Error
+// RT-STUB-BODY:                   (format!
+// RT-STUB-BODY:                      "Invalid aspect \"%s\". Use \"width:height\", such as \
+// RT-STUB-BODY:                       \"16:9\", or \"auto\"."
+// RT-STUB-BODY:                      aspect)
+// RT-STUB-BODY:              } | _ ->
+// RT-STUB-BODY:                 let model_ref =
+// RT-STUB-BODY:                   crate::tool_media::ref_string(resolved.model, resolved.variant)
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 let file =
+// RT-STUB-BODY:                   match string_field input "path" with
+// RT-STUB-BODY:                   | Some(path) -> media_resolve_path ~cwd path
+// RT-STUB-BODY:                   | None ->
+// RT-STUB-BODY:                       let paths = crate::platform::paths::current() ;
+// RT-STUB-BODY:                       rt_filename_concat((rt_filename_concat((rt_filename_concat(paths.tmp, "videos")), session.id)), ("video_" + crate::message::identifier::ascending() + ".mp4"))
+// RT-STUB-BODY:                 ;
+// RT-STUB-BODY:                 match assert_generate "generate_video" input model_ref with
+// RT-STUB-BODY:                 | Err(message) -> Err(message)
+// RT-STUB-BODY:                 | Ok() -> (
+// RT-STUB-BODY:                     match
+// RT-STUB-BODY:                       if string_field input "path" = None { Ok()
+// RT-STUB-BODY:                       } else {
+// RT-STUB-BODY:                         authorize_target
+// RT-STUB-BODY:                           vec![
+// RT-STUB-BODY:                             file,
+// RT-STUB-BODY:                             media_strip_extension file + "-1"
+// RT-STUB-BODY:                             + rt_filename_extension(file)
+// RT-STUB-BODY:                           ]
+// RT-STUB-BODY:                     with
+// RT-STUB-BODY:                      } | Err(message) -> Err(message)
+// RT-STUB-BODY:                     | Ok() ->
+// RT-STUB-BODY:                     /* Media inputs: URLs pass through after webfetch
+// RT-STUB-BODY:                        permission; local files are read inline. */
+// RT-STUB-BODY:                     let load_media ~expect value =
+// RT-STUB-BODY:                       if media_is_url value then
+// RT-STUB-BODY:                         match
+// RT-STUB-BODY:                           assert_leaf "webfetch" [ value ]
+// RT-STUB-BODY:                             (Some( crate::permission::site(value)))
+// RT-STUB-BODY:                             [ ("url", crate::message::String(value)) ]
+// RT-STUB-BODY:                         with
+// RT-STUB-BODY:                         | Err(message) -> Err(message)
+// RT-STUB-BODY:                         | Ok() ->
+// RT-STUB-BODY:                           Ok((crate::json::Object((vec![
+// RT-STUB-BODY:                                   ("type", crate::json::String("url")),
+// RT-STUB-BODY:                                   ("url", crate::json::String(value))
+// RT-STUB-BODY:                                 ]
+// RT-STUB-BODY:                                @
+// RT-STUB-BODY:                                match crate::tool_media::video::url_type(value) {
+// RT-STUB-BODY:                                 Some(mime) => ( [ ("mime", crate::json::String(mime)) ]
+// RT-STUB-BODY:                                )  None => ( vec![]) } ))))
+// RT-STUB-BODY:                       else
+// RT-STUB-BODY:                         match
+// RT-STUB-BODY:                           load_local source: value
+// RT-STUB-BODY:                             max_bytes: crate::tool_media::video::max_input_bytes
+// RT-STUB-BODY:                         with
+// RT-STUB-BODY:                         | Err(message) -> Err(message)
+// RT-STUB-BODY:                         | Ok(bytes) -> (
+// RT-STUB-BODY:                             match crate::mime::detect_media(bytes) {
+// RT-STUB-BODY:                              None => (
+// RT-STUB-BODY:                                 Error
+// RT-STUB-BODY:                                   (value
+// RT-STUB-BODY:                                  + " is not a supported image, video or audio \
+// RT-STUB-BODY:                                     file.")
+// RT-STUB-BODY:                             | Some mime ->
+// RT-STUB-BODY:                                 let kind =
+// RT-STUB-BODY:                                   match rt_string_split_on_char '/' mime with
+// RT-STUB-BODY:                                   | kind :: _ -> kind
+// RT-STUB-BODY:                                   | [] -> "other"
+// RT-STUB-BODY:                                 in
+// RT-STUB-BODY:                                 if expect != [] && not (rt_list_mem kind expect)
+// RT-STUB-BODY:                                 then
+// RT-STUB-BODY:                                   Error
+// RT-STUB-BODY:                                     (format!("{} must be {}.", value)
+// RT-STUB-BODY:                                        (rt_string_concat ", " expect))
+// RT-STUB-BODY:                                 else
+// RT-STUB-BODY:                                   Ok
+// RT-STUB-BODY:                                     (crate::json::Object
+// RT-STUB-BODY:                                        [
+// RT-STUB-BODY:                                          ("type", crate::json::String kind);
+// RT-STUB-BODY:                                          ( "data",
+// RT-STUB-BODY:                                            crate::json::String
+// RT-STUB-BODY:                                              (Generate_ops.base64_encode bytes) );
+// RT-STUB-BODY:                                          ("mime", crate::json::String mime);
+// RT-STUB-BODY:                                        ]))
+// RT-STUB-BODY:                     in
+// RT-STUB-BODY:                     let start = string_field input "start" in
+// RT-STUB-BODY:                     let finish = string_field input "}" in
+// RT-STUB-BODY:                     let references =
+// RT-STUB-BODY:                       match field input "references" with
+// RT-STUB-BODY:                       | Some(crate::message::Array items) ->
+// RT-STUB-BODY:                           rt_list_filter_map
+// RT-STUB-BODY:                             (function crate::message::String v -> Some v | _ -> None)
+// RT-STUB-BODY:                             items
+// RT-STUB-BODY:                       | _ -> []
+// RT-STUB-BODY:                     in
+// RT-STUB-BODY:                     let rec load_all acc = function
+// RT-STUB-BODY:                       | [] -> Ok(rt_list_rev acc)
+// RT-STUB-BODY:                       | (expect, value) :: rest -> (
+// RT-STUB-BODY:                           match load_media ~expect value with
+// RT-STUB-BODY:                           | Error message -> Error message
+// RT-STUB-BODY:                           | Ok media -> load_all (media :: acc) rest)
+// RT-STUB-BODY:                     in
+// RT-STUB-BODY:                     let inputs =
+// RT-STUB-BODY:                       (match start with
+// RT-STUB-BODY:                        | Some value -> [ ([ "image" ], value) ]
+// RT-STUB-BODY:                        | None -> [])
+// RT-STUB-BODY:                       @ (match finish with
+// RT-STUB-BODY:                          | Some value -> [ ([ "image" ], value) ]
+// RT-STUB-BODY:                          | None -> [])
+// RT-STUB-BODY:                       @ rt_list_map
+// RT-STUB-BODY:                           (fun value -> ([ "image"; "video"; "audio" ], value))
+// RT-STUB-BODY:                           references
+// RT-STUB-BODY:                     in
+// RT-STUB-BODY:                     (match load_all [] inputs with
+// RT-STUB-BODY:                      | Error message -> Error message
+// RT-STUB-BODY:                      | Ok loaded ->
+// RT-STUB-BODY:                          let duration =
+// RT-STUB-BODY:                            match field input "duration" with
+// RT-STUB-BODY:                            | Some(crate::message::Int value) -> Some value
+// RT-STUB-BODY:                            | Some(crate::message::Float value) ->
+// RT-STUB-BODY:                                Some(rt_int_of_float value)
+// RT-STUB-BODY:                            | _ ->
+// RT-STUB-BODY:                                Tool_media.configured_duration configured
+// RT-STUB-BODY:                                  resolved.model
+// RT-STUB-BODY:                          in
+// RT-STUB-BODY:                          (
+// RT-STUB-BODY:                               let payload =
+// RT-STUB-BODY:                                 crate::json::Object
+// RT-STUB-BODY:                                   ([
+// RT-STUB-BODY:                                      ( "model",
+// RT-STUB-BODY:                                        crate::json::Object
+// RT-STUB-BODY:                                          ([
+// RT-STUB-BODY:                                             ( "providerID",
+// RT-STUB-BODY:                                               crate::json::String
+// RT-STUB-BODY:                                                 resolved.model.provider_id );
+// RT-STUB-BODY:                                             ("id", crate::json::String resolved.model.id);
+// RT-STUB-BODY:                                           ]
+// RT-STUB-BODY:                                          @
+// RT-STUB-BODY:                                          match resolved.variant with
+// RT-STUB-BODY:                                          | Some variant ->
+// RT-STUB-BODY:                                              [ ("variant", crate::json::String variant) ]
+// RT-STUB-BODY:                                          | None -> []) );
+// RT-STUB-BODY:                                      ("prompt", crate::json::String prompt);
+// RT-STUB-BODY:                                    ]
+// RT-STUB-BODY:                                   @ (let start_media, rest =
+// RT-STUB-BODY:                                        match (start, loaded) with
+// RT-STUB-BODY:                                        | Some _, first :: rest ->
+// RT-STUB-BODY:                                            ([ ("start", first) ], rest)
+// RT-STUB-BODY:                                        | _ -> ([], loaded)
+// RT-STUB-BODY:                                      in
+// RT-STUB-BODY:                                      let end_media, references_media =
+// RT-STUB-BODY:                                        match (finish, rest) with
+// RT-STUB-BODY:                                        | Some _, first :: rest ->
+// RT-STUB-BODY:                                            ([ (") } }", first) ], rest)
+// RT-STUB-BODY:                                        | _ -> ([], rest)
+// RT-STUB-BODY:                                      in
+// RT-STUB-BODY:                                      start_media @ end_media
+// RT-STUB-BODY:                                      @
+// RT-STUB-BODY:                                      if references_media = [] then []
+// RT-STUB-BODY:                                      else
+// RT-STUB-BODY:                                        [
+// RT-STUB-BODY:                                          ( "references",
+// RT-STUB-BODY:                                            crate::json::Array references_media );
+// RT-STUB-BODY:                                        ])
+// RT-STUB-BODY:                                   @ (match duration with
+// RT-STUB-BODY:                                      | Some duration ->
+// RT-STUB-BODY:                                          [
+// RT-STUB-BODY:                                            ( "duration",
+// RT-STUB-BODY:                                              crate::json::Number
+// RT-STUB-BODY:                                                (rt_string_of_int duration) );
+// RT-STUB-BODY:                                          ]
+// RT-STUB-BODY:                                      | None -> [])
+// RT-STUB-BODY:                                   @ (match aspect with
+// RT-STUB-BODY:                                      | Some aspect ->
+// RT-STUB-BODY:                                          [ ("aspect", crate::json::String aspect) ]
+// RT-STUB-BODY:                                      | None -> [])
+// RT-STUB-BODY:                                   @ (match string_field input "resolution" with
+// RT-STUB-BODY:                                      | Some resolution ->
+// RT-STUB-BODY:                                          [ ("resolution", crate::json::String resolution) ]
+// RT-STUB-BODY:                                      | None -> [])
+// RT-STUB-BODY:                                   @ (match field input "sound" with
+// RT-STUB-BODY:                                      | Some(crate::message::Bool sound) ->
+// RT-STUB-BODY:                                          [ ("sound", crate::json::Bool sound) ]
+// RT-STUB-BODY:                                      | _ -> [])
+// RT-STUB-BODY:                                   @ [
+// RT-STUB-BODY:                                       ("sessionID", crate::json::String session.Session.id);
+// RT-STUB-BODY:                                       ("name", crate::json::String file);
+// RT-STUB-BODY:                                       ("path", crate::json::String file);
+// RT-STUB-BODY:                                       ( "directory",
+// RT-STUB-BODY:                                         crate::json::String (session_directory session) );
+// RT-STUB-BODY:                                     ])
+// RT-STUB-BODY:                               in
+// RT-STUB-BODY:                               let env = media_env ctx in
+// RT-STUB-BODY:                               /* Submit in the foreground so a rejection
+// RT-STUB-BODY:                                  fails the call. */
+// RT-STUB-BODY:                               (match crate::generate_ops::video_create env payload with
+// RT-STUB-BODY:                                | Error error ->
+// RT-STUB-BODY:                                    Err(media_gen_error_message error)
+// RT-STUB-BODY:                                | Ok created ->
+// RT-STUB-BODY:                                    let provider_id =
+// RT-STUB-BODY:                                      rt_option_value
+// RT-STUB-BODY:                                        (rt_option_bind ( crate::json::find "id" created)
+// RT-STUB-BODY:                                           crate::json::as_string)
+// RT-STUB-BODY:                                        default: ""
+// RT-STUB-BODY:                                    in
+// RT-STUB-BODY:                                    /* One id贯穿 server/tool/job
+// RT-STUB-BODY:                                       (VideoID video_<descending>). */
+// RT-STUB-BODY:                                    let id = provider_id in
+// RT-STUB-BODY:                                    let target =
+// RT-STUB-BODY:                                      {
+// RT-STUB-BODY:                                        crate::job_recovery::base_directory = cwd;
+// RT-STUB-BODY:                                        cwd =
+// RT-STUB-BODY:                                          Some(session_cwd_directory session);
+// RT-STUB-BODY:                                        agent = Some agent.id;
+// RT-STUB-BODY:                                        message_id = fst *call_ids;
+// RT-STUB-BODY:                                        call_id = snd *call_ids;
+// RT-STUB-BODY:                                        authorized_external =
+// RT-STUB-BODY:                                          (if
+// RT-STUB-BODY:                                             crate::tool_read::contains root: cwd file
+// RT-STUB-BODY:                                           then []
+// RT-STUB-BODY:                                           else
+// RT-STUB-BODY:                                             [ rt_filename_dirname file + "/*" ]);
+// RT-STUB-BODY:                                      }
+// RT-STUB-BODY:                                    in
+// RT-STUB-BODY:                                    ignore
+// RT-STUB-BODY:                                      (track_video ctx
+// RT-STUB-BODY:                                         session_id: session.id
+// RT-STUB-BODY:                                         notification_id: 
+// RT-STUB-BODY:                                           ("msg_"
+// RT-STUB-BODY:                                           + crate::message::identifier::ascending())
+// RT-STUB-BODY:                                         video_id: id path: file
+// RT-STUB-BODY:                                         model: (Some model_ref)
+// RT-STUB-BODY:                                         target: (Some target) agent: None resume: true);
+// RT-STUB-BODY:                                    Ok
+// RT-STUB-BODY:                                      (let started =
+// RT-STUB-BODY:                                         crate::tool_media::video::started_output ~RtRef<id>: model_ref
+// RT-STUB-BODY:                                           model_given: 
+// RT-STUB-BODY:                                             (match string_field input "model" with
+// RT-STUB-BODY:                                              | Some model -> model != ""
+// RT-STUB-BODY:                                              | None -> false)
+// RT-STUB-BODY:                                           ~file ~wait
+// RT-STUB-BODY:                                       in
+// RT-STUB-BODY:                                       ( started,
+// RT-STUB-BODY:                                         Some(crate::message::String started),
+// RT-STUB-BODY:                                        Some
+// RT-STUB-BODY:                                          [
+// RT-STUB-BODY:                                            ("path", crate::message::String file);
+// RT-STUB-BODY:                                            ("model", crate::message::String model_ref);
+// RT-STUB-BODY:                                            ("jobID", crate::message::String id);
+// RT-STUB-BODY:                                          ] )))))))
+// RT-STUB-BODY:       in
+// RT-STUB-BODY:       fun ~message_id ~call_id name input ->
+// RT-STUB-BODY:         call_ids =
+// RT-STUB-BODY:           ( rt_option_value
+// RT-STUB-BODY:               (match message_id with
+// RT-STUB-BODY:                | Some _ as id -> id
+// RT-STUB-BODY:                | None -> *active_tool_message_id)
+// RT-STUB-BODY:               default: "",
+// RT-STUB-BODY:             call_id );
+// RT-STUB-BODY:         if name = "generate_image" then generate_image input
+// RT-STUB-BODY:         else generate_video input
+// RT-STUB-BODY: }
 
-/* cd tool host (tool/plugin/cd.ts): local paths here; a machine
-   path settles with the unable wording (no paired-machine tool
-   environment in this replica yet). External targets authorize
-   before probing, project worktrees exempt; takes effect from
-   the next step via the stored session cwd, location untouched. */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application, nested module/functor
-pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: RtAny) -> RtAny {
+// RT-STUB-BODY: /* cd tool host (tool/plugin/cd.ts): local paths here; a machine
+// RT-STUB-BODY:    path settles with the unable wording (no paired-machine tool
+// RT-STUB-BODY:    environment in this replica yet). External targets authorize
+// RT-STUB-BODY:    before probing, project worktrees exempt; takes effect from
+// RT-STUB-BODY:    the next step via the stored session cwd, location untouched. */
+// RT-STUB-BODY: // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application, nested module/functor
+}
+pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: &str) -> RtAny {
       let module Cd = crate::tool_cd_classify::Cd ;
       match path with
       | None ->
-          crate::session::set_cwd session None;
-          persist_session ctx session;
-          Ok
-            ( crate_::cd::reset_content,
-              Some
-                (crate::message::Object
-                   [ ("cwd", crate::message::Null); ("environment", crate::message::Null) ]),
-              None )
-      | Some trimmed -> (
-          match crate::cd::classify trimmed with
-          | crate::cd::Machine _ -> Error ( crate_::cd::unable (Some trimmed))
-          | crate::cd::Refused message ->
-              Error ( crate_::cd::unable (Some trimmed) + ": " + message)
-          | crate::cd::Local raw ->
-              let cwd = session_cwd_directory session ;
-              let location = session_directory session ;
+          crate::session::set_cwd(session) None;
+          persist_session(ctx, session);
+          Ok(( crate::cd::reset_content,
+              Some((crate::message::Object(vec![ ("cwd", crate::message::Null), ("environment", crate::message::Null) ]))),
+              None ))
+      | Some(trimmed) -> (
+          match crate::cd::classify(trimmed) with
+          | crate::cd::Machine(_) -> Err( crate::cd::unable((Some(trimmed))))
+          | crate::cd::Refused(message) ->
+              Err( crate::cd::unable(rt_cat, ((Some(trimmed)), ": ")) + message)
+          | crate::cd::Local(raw) ->
+              let cwd = session_cwd_directory(session) ;
+              let location = session_directory(session) ;
               let expanded =
-                crate::file_access::resolve_path
-                  home: (rt_option_value (rt_sys_getenv_opt "HOME") default: "")
-                  cwd raw
+                crate::file_access::resolve_path((rt_option_value((rt_sys_getenv_opt("HOME")), "")), cwd, raw)
               ;
               let access : crate::file_access::context =
                 {
                   directory = cwd;
                   project_directory =
-                    crate::system_prompt::project_directory location;
-                  home = rt_option_value (rt_sys_getenv_opt "HOME") default: "";
+                    crate::system_prompt::project_directory(location);
+                  home = rt_option_value((rt_sys_getenv_opt("HOME")), "");
                   environment_id = "local";
                   type_following =
-                    (fun path ->
-                      try
-                        match (rt_unix_stat path).rt_unix_st_kind with
-                        | crate::unix::S_DIR -> Some crate::file_access::Directory
-                        | _ -> Some crate::file_access::File
-                      with _ -> None);
+                    (|path|
+                      match rt_try(|| (match (rt_unix_stat(path)).st_kind)) { Ok(__rt_v) => (__rt_v), Err(_) => (Some(crate::file_access::Directory)
+                        | _ -> Some(crate::file_access::File)
+                      with _ -> None) } /* RT-TODO: try handler pattern */);
                   exists = rt_sys_file_exists;
                   ready = true;
                 }
               ;
               let target =
-                crate::file_access::resolve access kind: crate::file_access::Directory expanded
+                crate::file_access::resolve(access, crate::file_access::Directory, expanded)
               ;
               let worktrees =
                 match ctx.wired with
-                | Some wired -> (
+                | Some(wired) -> (
                     match
-                      crate::sqlite_store::worktree_list ( crate_::store_wiring::db wired)
-                        project_id: session.crate::session::projectID
-                    with
-                    | Ok entries ->
-                        rt_list_map
-                          (fun (entry : crate::sqlite_store::worktree_entry) ->
-                            entry.directory)
-                          entries
-                    | Error _ -> [])
-                | None -> []
+                      crate::sqlite_store::worktree_list(( crate::store_wiring::db(wired)), session.projectID)
+                    {
+                     Ok(entries) => (
+                        rt_list_map((|entry: crate::sqlite_store::worktree_entry|
+                            entry.directory), entries)
+                    )  Err(_) => ( vec![]) } )
+                | None -> vec![]
               ;
               let authorized =
-                match target.crate::file_access::external_directory with
-                | None -> Ok ()
-                | Some _
-                  when rt_list_exists
-                         (fun worktree ->
-                           crate::file_access::contains worktree expanded)
-                         worktrees ->
-                    Ok ()
-                | Some external_ ->
+                match target.external_directory with
+                | None -> Ok()
+                | Some(_)
+                  when rt_list_exists((|worktree|
+                           crate::file_access::contains(worktree, expanded)), worktrees) ->
+                    Ok()
+                | Some(external_) ->
                     authorize action: "external_directory"
-                      resources: [ external_.crate::file_access::resource ]
+                      resources: [ external_.resource ]
                       save: 
-                        (rt_option_map (fun save -> [ save ])
-                           external_.crate::file_access::save)
+                        (rt_option_map((|save| [ save ]), external_.save))
                       metadata: [ ("cd", crate::message::Bool true) ]
               ;
               (match authorized with
-               | Error _ as error -> error
-               | Ok () ->
-                   if not (rt_sys_file_exists expanded) then
-                     Error ( crate_::cd::not_exist trimmed)
-                   else if not (rt_sys_is_directory expanded) then
-                     Error ( crate_::cd::not_directory trimmed)
-                   else {
-                     crate::session::set_cwd session (Some (expanded, "local"));
-                     persist_session ctx session;
-                     Ok
-                       ( crate_::cd::set_content expanded,
-                         Some
-                           (crate::message::Object
-                              [
-                                ("cwd", crate::message::String expanded);
-                                ("environment", crate::message::String "local");
-                              ]),
-                         None )
-                   }))
+               | Err(_) as error -> error
+               | Ok() ->
+                   if not (rt_sys_file_exists(expanded)) {
+                     Err( crate::cd::not_exist(trimmed))
+                   } else { if not (rt_sys_is_directory(expanded)) {
+                     Err( crate::cd::not_directory(trimmed))
+                   } else { {
+                     crate::session::set_cwd(session, (Some((expanded, "local"))));
+                     persist_session(ctx, session);
+                     Ok(( crate::cd::set_content(expanded),
+                         Some((crate::message::Object(vec![
+                                ("cwd", crate::message::String(expanded)),
+                                ("environment", crate::message::String("local"))
+                              ]))),
+                         None ))
+                   } }  } ))
 }
 
 /* classify tool host (tool/plugin/classify.ts): resolve the
@@ -810,119 +765,107 @@ pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: RtAny) 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application, nested module/functor
 pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny {
       let module Classify = crate::tool_cd_classify::Classify ;
-      let models = media_models ctx "decision" ;
-      let field name =
+      let models = media_models(ctx, "decision") ;
+      let field = |name|
         match payload with
-        | crate::message::Object fields -> rt_list_assoc_opt name fields
+        | crate::message::Object(fields) -> rt_list_assoc_opt(name, fields)
         | _ -> None
       ;
       let resolve =
         match field "model" with
-        | Some (crate::message::String input) when input != "" -> (
+        | Some(crate::message::String(input)) when input != "" -> (
             /* crate::model::Ref: provider/id with an optional #variant suffix
                that lookup ignores; the id may contain slashes. */
             let input =
-              match rt_string_index_opt input '#' with
-              | Some hash -> rt_string_sub input 0 hash
+              match rt_string_index_opt(input, b, '#') with
+              | Some(hash) -> rt_string_sub(input, 0, hash)
               | None -> input
             ;
-            match rt_string_index_opt input '/' with
-            | None -> Error ( crate_::classify::invalid_model input)
-            | Some i ->
-                let provider = rt_string_sub input 0 i ;
+            match rt_string_index_opt(input, b, '/') with
+            | None -> Err( crate::classify::invalid_model(input))
+            | Some(i) ->
+                let provider = rt_string_sub(input, 0, i) ;
                 let id =
-                  rt_string_sub input (i + 1) (rt_string_length input - i - 1)
+                  rt_string_sub(input, (i + 1), (rt_string_length(input, - i) - 1))
                 ;
-                if provider = "" || id = "" then
-                  Error ( crate_::classify::invalid_model input)
+                if provider == "" || id == "" then
+                  Err( crate::classify::invalid_model(input))
                 else
                   match
-                    rt_list_find_opt
-                      (fun (m : crate::models_catalog::model_info) ->
-                        m.provider_id = provider && m.model_id = id)
-                      models
-                  with
-                  | Some model -> Ok model
-                  | None -> Error ( crate_::classify::unavailable_model provider id))
+                    rt_list_find_opt((|m: crate::models_catalog::model_info|
+                        m.provider_id = provider && m.model_id = id), models)
+                  {
+                   Some(model) => ( Ok(model)
+                  )  None => ( Err( crate::classify::unavailable_model(provider, id))) } )
         | _ -> (
             let provider =
-              rt_option_map
-                (fun (model : crate::message::model_ref) -> model.providerID)
-                session.crate::session::model
+              rt_option_map((|model: crate::message::model_ref| model.providerID), session.model)
             ;
             match
-              rt_list_find_opt
-                (fun (m : crate::models_catalog::model_info) ->
-                  Some m.provider_id = provider)
-                models
+              rt_list_find_opt((|m: crate::models_catalog::model_info|
+                  Some(m.provider_id) = provider), models)
             with
-            | Some model -> Ok model
+            | Some(model) -> Ok(model)
             | None -> (
-                match models with
-                | model :: _ -> Ok model
-                | [] -> Error crate::classify::no_model))
+                match models {
+                 rt_cons(model, _) => ( Ok(model)
+                )  vec![] => ( Err(crate::classify::no_model)) } ))
       ;
       match resolve with
-      | Error _ as e -> e
-      | Ok model ->
-          let ref_ = model.provider_id + "/" + model.model_id ;
+      | Err(_) as e -> e
+      | Ok(model) ->
+          let ref_ = rt_cat(model.provider_id, "/") + model.model_id ;
           let to_json = function
             | crate::message::Null -> crate::json::Null
-            | crate::message::Bool b -> crate::json::Bool b
-            | crate::message::Int n -> crate::json::Number (string_of_int n)
-            | crate::message::Float f -> crate::json::Number (format! "%g" f)
-            | crate::message::String s -> crate::json::String s
-            | crate::message::Array items -> crate::json::Array (rt_list_map to_json items)
-            | crate::message::Object fields ->
-                crate::json::Object (rt_list_map (fun (k, v) -> (k, to_json v)) fields)
+            | crate::message::Bool(b) -> crate::json::Bool(b)
+            | crate::message::Int(n) -> crate::json::Number((rt_string_of_int(n)))
+            | crate::message::Float(f) -> crate::json::Number((format!("%g", f)))
+            | crate::message::String(s) -> crate::json::String(s)
+            | crate::message::Array(items) -> crate::json::Array((rt_list_map(to_json, items)))
+            | crate::message::Object(fields) ->
+                crate::json::Object((rt_list_map((|(k, v)| (k, to_json v)), fields)))
           ;
           let of_json = function
             | crate::json::Null -> crate::message::Null
-            | crate::json::Bool b -> crate::message::Bool b
-            | crate::json::Number n -> (
-                match int_of_string_opt n with
-                | Some i -> crate::message::Int i
-                | None ->
-                    crate::message::Float (rt_option_value (float_of_string_opt n) default: 0.))
-            | crate::json::String s -> crate::message::String s
-            | crate::json::Array items -> crate::message::Array (rt_list_map of_json items)
-            | crate::json::Object fields ->
-                crate::message::Object (rt_list_map (fun (k, v) -> (k, of_json v)) fields)
+            | crate::json::Bool(b) -> crate::message::Bool(b)
+            | crate::json::Number(n) -> (
+                match rt_int_of_string_opt(n) {
+                 Some(i) => ( crate::message::Int(i)
+                )  None => (
+                    crate::message::Float((rt_option_value((rt_float_of_string_opt(n)), 0).))) } )
+            | crate::json::String(s) -> crate::message::String(s)
+            | crate::json::Array(items) -> crate::message::Array((rt_list_map(of_json, items)))
+            | crate::json::Object(fields) ->
+                crate::message::Object((rt_list_map((|(k, v)| (k, of_json v)), fields)))
           ;
           let body =
-            crate::json::Object
-              [
+            crate::json::Object(vec![
                 ( "model",
-                  crate::json::Object
-                    [
-                      ("providerID", crate::json::String model.provider_id);
-                      ("modelID", crate::json::String model.model_id);
-                    ] );
-                ("input", to_json (rt_option_value (field "input") default: crate::message::Null));
+                  crate::json::Object(vec![
+                      ("providerID", crate::json::String(model.provider_id)),
+                      ("modelID", crate::json::String(model.model_id))
+                    ]) ),
+                ("input", to_json (rt_option_value((field "input"), crate::message::Null))),
                 ( "questions",
-                  to_json (rt_option_value (field "questions") default: crate::message::Null) );
-              ]
+                  to_json (rt_option_value((field "questions"), crate::message::Null)) )
+              ])
           ;
-          (match crate::generate_ops::generate_decisions (media_env ctx) body with
-          | Error _ -> Error crate::classify::unable
-          | Ok result ->
+          (match crate::generate_ops::generate_decisions((media_env(ctx)), body) with
+          | Err(_) -> Err(crate::classify::unable)
+          | Ok(result) ->
               let answers =
-                match crate::json::find "answers" result with
-                | Some (crate::json::Array items) -> rt_list_map of_json items
-                | _ -> []
+                match crate::json::find("answers", result) with
+                | Some(crate::json::Array(items)) -> rt_list_map(of_json, items)
+                | _ -> vec![]
               ;
               let metadata =
-                [ ("model", crate::message::RtRef<String>) ]
-                @ (match crate::json::find "cost" result with
-                  | Some cost -> [ ("cost", of_json cost) ]
-                  | None -> [])
-                @ (match crate::json::find "tokens" result with
-                  | Some tokens -> [ ("tokens", of_json tokens) ]
-                  | None -> [])
-                @ []
+                rt_append(rt_append([ ("model", crate::message::RtRef<String>) ], (match crate::json::find("cost", result) {
+                   Some(cost) => ( [ ("cost", of_json cost) ]
+                  )  None => ( vec![]) } )), rt_append((match crate::json::find("tokens", result) {
+                   Some(tokens) => ( [ ("tokens", of_json tokens) ]
+                  )  None => ( vec![]) } ), vec![]))
               ;
-              Ok
-                ( rt_string_concat "\n" (rt_list_map crate::classify::line answers),
-                  Some ( crate_::classify::output_of_answers answers),
-                  Some metadata ))
+              Ok(( rt_string_concat("\n", (rt_list_map(crate::classify::line, answers))),
+                  Some( crate::classify::output_of_answers(answers)),
+                  Some(metadata) )))
 }

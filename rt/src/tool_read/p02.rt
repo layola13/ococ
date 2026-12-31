@@ -186,7 +186,7 @@ pub fn text_output(
    longer lines only need their byte count and excerpt.  All loops
    are tail-recursive, so line count cannot overflow the stack. */
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct StreamedLine {
     pub no: i64,
     pub start: i64,      // byte offset of the line in the file
@@ -203,6 +203,7 @@ pub fn line_consumed(line: &StreamedLine) -> i64 {
     line.start + line.raw_length + if line.has_newline { 1 } else { 0 }
 }
 
+#[derive(Drop)]
 pub struct LineReader {
     pub fd: std::fs::File,
     pub chunk: Vec<u8>,
@@ -390,7 +391,7 @@ pub fn read_bounded_fd(fd: &mut std::fs::File, limit: i64) -> Option<Vec<u8>> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct PageResult {
     pub page: Vec<StreamedLine>,
     pub page_next: Option<i64>,

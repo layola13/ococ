@@ -83,18 +83,18 @@ error("UnknownError",
               (match 
                  rt_list_find_opt(
                    (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(project_id)) })), 
-                    (*projects.lock().unwrap()).clone()) { 
+                    (*projects.lock()).clone()) { 
 
                  None => { not_found(()) } 
                  Some(item) => { 
                        let updated = merge(payload, item); 
-                            *projects.lock().unwrap() = 
+                            *projects.lock() = 
                      rt_list_map(
                        (std::sync::Arc::new(move |candidate| { 
                          if (string_field(candidate, "id") == Some(project_id)) { 
                               updated } else { 
                               candidate } })), 
-                        (*projects.lock().unwrap()).clone()); 
+                        (*projects.lock()).clone()); 
                    record_event(state, "project.updated", updated); 
                    json(None, updated) }  }) }  }) }  }) }) }  }
 }
@@ -162,7 +162,7 @@ let from_db =
               !(
                 (rt_list_exists(
                    (std::sync::Arc::new(move |row| { (string_field(row, "id") == string_field(item, "id")) })), 
-                   from_db)))) })), (*((collection(state, "permission_saved"))).lock().unwrap()).clone()); 
+                   from_db)))) })), (*((collection(state, "permission_saved"))).lock()).clone()); 
 
         match project_id { 
     None => { rt_list_append(from_db, cached) } 
@@ -252,9 +252,9 @@ let id = rt_option_value((rt_list_assoc_opt("id", params)), "");
       let mut saved = collection(state, "permission_saved"); 
   // Rows written by always-replies live in the table; pull them
 // into the cache so update/remove see them.
-if !((rt_list_exists((std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), (*saved.lock().unwrap()).clone()))) { 
+if !((rt_list_exists((std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), (*saved.lock()).clone()))) { 
 
-          *saved.lock().unwrap() = 
+          *saved.lock() = 
 
       rt_list_append(permission_saved_rows(state, (Some(state.project_id))), rt_list_filter(
           (std::sync::Arc::new(move |item| { 
@@ -262,8 +262,8 @@ if !((rt_list_exists((std::sync::Arc::new(move |item| { (string_field(item, "id"
               (rt_list_exists(
                  (std::sync::Arc::new(move |row| { (string_field(row, "id") == string_field(item, "id")) })), 
                  (permission_saved_rows(state, (Some(state.project_id))))))) })), 
-           (*saved.lock().unwrap()).clone())) }; match 
-        rt_list_find_opt((std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), (*saved.lock().unwrap()).clone()) { 
+           (*saved.lock()).clone())) }; match 
+        rt_list_find_opt((std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), (*saved.lock()).clone()) { 
     None => { 
       error("PermissionSavedNotFoundError", 
         vec![("id", crate::json::Json::String(id))], 
@@ -317,7 +317,7 @@ let now = (((rt_gettimeofday(()) * 1000.0)) as i64);
 
                 (((string_field(candidate, "id") != Some(id)) && (string_field(candidate, "projectID") == string_field(updated, "projectID"))) && (string_field(candidate, "action") == Some(action))) && 
                                 (string_field(candidate, "resource") == Some(resource))) })), 
-               (*saved.lock().unwrap()).clone()); 
+               (*saved.lock()).clone()); 
 
           if duplicate { 
             error("ConflictError", 
@@ -326,12 +326,12 @@ let now = (((rt_gettimeofday(()) * 1000.0)) as i64);
                                 action, 
                  resource))) } else { 
                { 
-                  *saved.lock().unwrap() = 
+                  *saved.lock() = 
               rt_list_map(
                 (std::sync::Arc::new(move |candidate| { 
                   if (string_field(candidate, "id") == Some(id)) { updated } else { 
                        candidate } })), 
-                 (*saved.lock().unwrap()).clone()); 
+                 (*saved.lock()).clone()); 
             (match state.db { 
                Some(db) => { 
                  { let _ = 

@@ -6,13 +6,15 @@ pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
    plain text). Stacks are omitted; each entry keeps the
    classification and message of one error in the cause chain.  */
 #[derive(Clone, Debug, PartialEq)]
+pub enum ErrorCode { String(String), Number(f64) }
+#[derive(Clone, Debug, PartialEq)]
 pub struct Error {
     pub name: Option<String>,
     pub tag: Option<String>,
     pub message: Option<String>,
-    pub code: Option</* RT-TODO: polymorphic variant [String(String), Number(f64)] */ _>,
+    pub code: Option<ErrorCode>,
     pub errno: Option<f64>,
-    pub cause: Option<Error>,
+    pub cause: Option<Box<Error>>,
     pub is_error: bool,
 }
 
@@ -20,7 +22,7 @@ pub struct Error {
 pub struct Entry {
     pub type_: String,
     pub message: Option<String>,
-    pub code: Option</* RT-TODO: polymorphic variant [String(String), Number(f64)] */ _>,
+    pub code: Option<ErrorCode>,
     pub errno: Option<f64>,
 }
 

@@ -1,82 +1,861 @@
-// Ported from lib/worktree.ml (ococ 0.1.249), part 03.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/worktree.ml (ococ 0.1.249), part 3 of 3.
 
-pub fn dialog_delete_failed_title() -> RtAny {
-     "Failed to delete worktree"
+use super::p01::*;
+
+// ---------- session binding: adopt (schema worktree.ts) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct SessionBinding {
+    pub session_id: String,
+    pub parent_id: Option<String>,
+    pub project_id: String,
+    pub directory: String,
+    pub workspace_id: Option<String>,
+    pub subpath: Option<String>,
+}
+pub type session_binding = SessionBinding; // OCaml type name alias
+
+pub const global_project_id: &str = "global";
+
+pub fn normalize_path(value: &str) -> String {
+    let value = value.replace('\\', "/");
+    let mut result = String::new();
+    for segment in value.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." {
+            match result.rfind('/') {
+                Some(index) => result.truncate(index),
+                None => result.clear(),
+            }
+        } else {
+            result.push('/');
+            result.push_str(segment);
+        }
+    }
+    result
 }
 
-/* removedCurrent fallback: last unowned directory */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match
-pub fn dialog_fallback_current(roots: Vec<directory_entry>) -> RtAny {
-      roots
-      |> rt_list_filter (fun (root : directory_entry) -> root.strategy = None)
-      |> rt_list_rev
-      |> (function [] -> None | root :: _ -> Some root.directory)
+pub fn is_windows_root(root: &str) -> bool {
+    let bytes = root.as_bytes();
+    bytes.len() >= 3
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
 }
 
-/* dialog-worktree-name.tsx */
-pub fn name_dialog_title() -> RtAny {
-     "Name worktree"
+/* adopt(session, event): None = keep binding;
+   Some (projectID, subpath) */
+pub fn adopt(
+    session_project_id: &str,
+    session_directory: &str,
+    session_workspace_id: Option<&str>,
+    event_project_id: &str,
+    event_directory: &str,
+    event_previous: &str,
+    event_adopted: Option<&[String]>,
+) -> Option<(String, Option<String>)> {
+    if session_workspace_id.is_some() {
+        return None;
+    }
+    if session_project_id != event_previous
+        && session_project_id != global_project_id
+        && !match event_adopted {
+            Some(ids) => ids.iter().any(|id| id == session_project_id),
+            None => false,
+        }
+    {
+        return None;
+    }
+    if session_project_id == event_project_id {
+        return None;
+    }
+    let directory = normalize_path(session_directory);
+    let root = normalize_path(event_directory);
+    let windows = is_windows_root(&root);
+    let key = if windows {
+        directory.to_ascii_lowercase()
+    } else {
+        directory.clone()
+    };
+    let parent = if windows {
+        root.to_ascii_lowercase()
+    } else {
+        root.clone()
+    };
+    let inside = key == parent
+        || (key.len() > parent.len()
+            && key.starts_with(&format!("{}/", parent)));
+    if !inside {
+        None
+    } else {
+        Some((
+            event_project_id.to_string(),
+            if key == parent {
+                None
+            } else {
+                Some(directory[root.len() + 1..].to_string())
+            },
+        ))
+    }
 }
 
-pub fn name_dialog_placeholder() -> RtAny {
-     "Worktree name"
+// ---------- session move (core/src/session/move.ts) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct MoveDestination {
+    pub directory: String,
+    pub workspace_id: Option<String>,
+    pub project_id: String,
+    pub move_subpath: String,
+}
+pub type move_destination = MoveDestination; // OCaml type name alias
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum MoveError {
+    DestinationNotFound(String),
+    DestinationNotDirectory(String),
+    DestinationUnavailable(String),
+}
+pub type move_error = MoveError; // OCaml type name alias
+pub use MoveError::{
+    DestinationNotDirectory as Destination_not_directory,
+    DestinationNotFound as Destination_not_found,
+    DestinationUnavailable as Destination_unavailable,
+};
+
+/* FileAccess.resolvePath: ~, ~/ (and ~\ on Windows) expand to home;
+   relative resolves against the session directory */
+pub fn resolve_move_directory(
+    session_directory: &str,
+    home: &str,
+    input: &str,
+) -> String {
+    let input = trim(input);
+    if input == "~" {
+        home.to_string()
+    } else if let Some(rest) = input.strip_prefix("~/") {
+        filename_concat(home, rest)
+    } else if is_absolute(&input) {
+        input
+    } else {
+        filename_concat(session_directory, &input)
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn name_dialog_generate_title(new_designs: RtAny) -> RtAny {
-      if new_designs then "generate name" else "generate one"
+pub fn relative_subpath(project_directory: &str, directory: &str) -> String {
+    let project = normalize_path(project_directory);
+    let directory = normalize_path(directory);
+    if directory == project {
+        String::new()
+    } else if directory.len() > project.len()
+        && directory.starts_with(&format!("{}/", project))
+    {
+        directory[project.len() + 1..].to_string()
+    } else {
+        directory
+    }
 }
 
-pub fn name_dialog_generate_command() -> RtAny {
-     "dialog.worktree.generate"
+pub fn resolve_destination<F: Fn(&str) -> (String, String) + Drop>(
+    session_directory: &str,
+    home: &str,
+    input_directory: &str,
+    workspace_id: Option<&str>,
+    resolve_project: &F,
+) -> Result<MoveDestination, MoveError> {
+    let directory =
+        resolve_move_directory(session_directory, home, input_directory);
+    if !exists(&directory) {
+        Err(MoveError::DestinationNotFound(directory))
+    } else if !is_dir(&directory) {
+        Err(MoveError::DestinationNotDirectory(directory))
+    } else {
+        let (project_id, project_directory) = resolve_project(&directory);
+        Ok(MoveDestination {
+            move_subpath: relative_subpath(&project_directory, &directory),
+            directory,
+            workspace_id: workspace_id.map(|id| id.to_string()),
+            project_id,
+        })
+    }
 }
 
-pub fn name_dialog_generate_command_title() -> RtAny {
-     "Generate worktree name"
+/* idle or source-unavailable sessions apply directly; active executions
+   take the inbox handoff (delivery default "steer") */
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum MovePlan {
+    ApplyDirectly,
+    AdmitToInbox(String),
+}
+pub type move_plan = MovePlan; // OCaml type name alias
+pub use MovePlan::{AdmitToInbox as Admit_to_inbox, ApplyDirectly as Apply_directly};
+
+pub fn move_plan(
+    active: bool,
+    source_unavailable: bool,
+    delivery: Option<&str>,
+) -> MovePlan {
+    if source_unavailable || !active {
+        MovePlan::ApplyDirectly
+    } else {
+        MovePlan::AdmitToInbox(delivery.unwrap_or("steer").to_string())
+    }
 }
 
-/* prompt/move.tsx progress + errors */
-pub fn move_progress_creating_worktree() -> RtAny {
-     "Creating worktree"
+// children in the same directory + workspace follow the move
+pub fn move_children<'a>(
+    parent: &SessionBinding,
+    children: &'a [SessionBinding],
+) -> Vec<&'a SessionBinding> {
+    children
+        .iter()
+        .filter(|child| {
+            child.parent_id.as_deref() == Some(parent.session_id.as_str())
+                && child.directory == parent.directory
+                && child.workspace_id == parent.workspace_id
+        })
+        .collect()
 }
 
-pub fn move_progress_creating_session() -> RtAny {
-     "Creating session"
+// ---------- /worktrees dialog (dialog-workspaces.tsx) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Selection {
+    Directory {
+        directory: String,
+        subdirectory: bool,
+    },
+    New(String),
+}
+pub type selection = Selection; // OCaml type name alias
+pub use Selection::{Directory, New};
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct DialogOption {
+    pub title: String,
+    pub title_view: Option<String>,
+    /* dialogs/worktrees.rs subdirectory rows: the muted title
+       span is the separator plus the path relative to the root */
+    pub title_suffix: Option<String>,
+    pub deleting: bool,
+    pub removing: bool,
+    pub value: Selection,
+    pub category: String, // "Current" | "Other"
+}
+pub type dialog_option = DialogOption; // OCaml type name alias
+
+pub const dialog_title: &str = "Worktrees";
+pub const dialog_empty_loading: &str = "Loading worktrees…";
+pub const dialog_empty_none: &str = "No worktrees available";
+pub const dialog_no_match: &str = "No worktrees found";
+pub const dialog_error_title: &str = "Could not load worktrees";
+pub const dialog_error_hint: &str =
+    "Close and reopen Worktrees to try again.";
+
+// keybind.ts dialog.move_session.*
+pub fn dialog_actions(
+    in_session: bool,
+) -> Vec<(&'static str, &'static str, &'static str)> {
+    let mut actions = Vec::new();
+    if in_session {
+        actions.push(("dialog.move_session.move", "move", "ctrl+m"));
+    }
+    actions.extend([
+        ("dialog.move_session.new", "new", "ctrl+a"),
+        ("dialog.move_session.delete", "delete", "ctrl+d"),
+        ("dialog.move_session.refresh", "refresh", "ctrl+r"),
+    ]);
+    actions
 }
 
-pub fn move_progress_submitting() -> RtAny {
-     "Submitting prompt"
+pub fn dialog_height(terminal_height: i64) -> i64 {
+    8.max(16.min(terminal_height - terminal_height / 4 - 2))
 }
 
-pub fn move_error_session_location() -> RtAny {
-     "Unable to determine current session location"
+pub fn is_windows() -> bool {
+    crate::platform::is_windows()
 }
 
-pub fn move_error_project() -> RtAny {
-     "Unable to determine current project"
+/* util/path.rs Flavor::relative, as read by the worktrees
+   dialog's contains (dialogs/worktrees.rs, Flavor::NATIVE) and
+   ui/path.rs abbreviate_home (Flavor::of the home: Windows for
+   a drive C:\, C:/ or UNC \\server root, on any host). Windows
+   relative compares segments without case and splits on both
+   separators, so C:\a\b holds c:\A\b/c; Posix splits on / only
+   and stays case-sensitive. The crude prefix reads here
+   compared raw strings bytewise (abbreviate_home) or through
+   normalize_path (contains), so a case-variant Windows path
+   fell outside its own root/home, a trailing separator on
+   home hid every child, an empty home abbreviated everything,
+   and a Posix backslash in a name read as a separator. */
+pub fn windows_flavor(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/'))
+        || (bytes.len() >= 2 && bytes[0] == b'\\' && bytes[1] == b'\\')
 }
 
-pub fn move_error_no_directory() -> RtAny {
-     "No worktree directory returned"
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum PathDevice {
+    NoDevice,
+    Drive(String),
+    Unc(String, String),
+}
+pub type path_device = PathDevice; // OCaml type name alias
+pub use PathDevice::{Drive, NoDevice as No_device, Unc};
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct ParsedPath {
+    pub device: PathDevice,
+    pub absolute: bool,
+    pub segments: Vec<String>,
+}
+pub type parsed_path = ParsedPath; // OCaml type name alias
+
+pub fn is_path_sep(windows: bool, byte: u8) -> bool {
+    byte == b'/' || (windows && byte == b'\\')
 }
 
-pub fn move_error_create_title() -> RtAny {
-     "Creating workspace failed"
+pub fn split_segments(windows: bool, rest: &str) -> Vec<String> {
+    rest.split('/')
+        .flat_map(|part| {
+            if windows {
+                part.split('\\').collect::<Vec<&str>>()
+            } else {
+                vec![part]
+            }
+        })
+        .filter(|part| !part.is_empty())
+        .map(|part| part.to_string())
+        .collect()
 }
 
-/* creating dots cycle 3 -> 1 -> 2 -> 3 every second */
-// RT-TODO: compile-loop fix: nested module/functor
-pub fn creating_dots_next(dots: RtAny) -> RtAny {
-     dots % 3 + 1
-
-    /* Gaps: plugin-registered strategies load through the location/plugin
-       activation path (load_settings is the seam); git repo discovery is
-       rev-parse based, not the original fingerprint/discover walk; the start
-       command failure message is the process layerRtAny, approximated here;
-       dialog rendering (DialogSelect layout, spinner, toasts) stays with
-       the TUI layer — this module carries its semantics/texts, and
-       Worktree_wire.filtered carries the DialogSelect fuzzy scoring. */
+/* util/path.rs windows_root: a drive, or a UNC device only
+   when a server and a share follow the double separator */
+pub fn windows_device(path: &str) -> (PathDevice, String, bool) {
+    let bytes = path.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        (
+            PathDevice::Drive(path[..2].to_string()),
+            path[2..].to_string(),
+            bytes.len() > 2 && is_path_sep(true, bytes[2]),
+        )
+    } else if bytes.is_empty() || !is_path_sep(true, bytes[0]) {
+        (PathDevice::NoDevice, path.to_string(), false)
+    } else {
+        let unc = if bytes.len() >= 2 && is_path_sep(true, bytes[1]) {
+            let rest = &path[2..];
+            let rest_bytes = rest.as_bytes();
+            let find_sep = |from: usize| {
+                (from..rest_bytes.len())
+                    .find(|index| is_path_sep(true, rest_bytes[*index]))
+            };
+            match find_sep(0) {
+                None => None,
+                Some(server_end) => {
+                    let mut share_start = server_end + 1;
+                    while share_start < rest_bytes.len()
+                        && is_path_sep(true, rest_bytes[share_start])
+                    {
+                        share_start += 1;
+                    }
+                    let share_end =
+                        find_sep(share_start).unwrap_or(rest_bytes.len());
+                    let server = &rest[..server_end];
+                    let share = &rest[share_start..share_end];
+                    if !server.is_empty() && !share.is_empty() {
+                        Some((
+                            PathDevice::Unc(
+                                server.to_string(),
+                                share.to_string(),
+                            ),
+                            rest[share_end..].to_string(),
+                        ))
+                    } else {
+                        None
+                    }
+                }
+            }
+        } else {
+            None
+        };
+        match unc {
+            Some((device, rest)) => (device, rest, true),
+            None => (PathDevice::NoDevice, path.to_string(), true),
+        }
+    }
 }
+
+pub fn parse_path(windows: bool, path: &str) -> ParsedPath {
+    if windows {
+        let (device, rest, absolute) = windows_device(path);
+        ParsedPath {
+            device,
+            absolute,
+            segments: split_segments(windows, &rest),
+        }
+    } else {
+        ParsedPath {
+            device: PathDevice::NoDevice,
+            absolute: path.starts_with('/'),
+            segments: split_segments(windows, path),
+        }
+    }
+}
+
+/* util/path.rs fold: "." drops, ".." takes back the segment
+   before it, and stays only when keep_up */
+pub fn fold_segments(keep_up: bool, segments: &[String]) -> Vec<String> {
+    let mut acc: Vec<String> = Vec::new();
+    for segment in segments {
+        match segment.as_str() {
+            "." => {}
+            ".." => match acc.last() {
+                Some(head) if head != ".." => {
+                    acc.pop();
+                }
+                _ if !keep_up => {}
+                _ => acc.push("..".to_string()),
+            },
+            segment => acc.push(segment.to_string()),
+        }
+    }
+    acc
+}
+
+/* util/path.rs resolve_one: a settled path without "." or
+   ".." segments stands as written; anything else resolves
+   alone (an empty relative result is ".", a drive-relative
+   path roots on its drive, a rooted Windows path without a
+   device takes the working directory's on a Windows host) */
+pub fn resolve_one(windows: bool, path: &str) -> ParsedPath {
+    let parsed = parse_path(windows, path);
+    let settled = match &parsed.device {
+        PathDevice::NoDevice => {
+            !path.is_empty() && (!windows || !parsed.absolute)
+        }
+        PathDevice::Drive(_) | PathDevice::Unc(_, _) => parsed.absolute,
+    };
+    if settled
+        && !parsed
+            .segments
+            .iter()
+            .any(|segment| segment == "." || segment == "..")
+    {
+        parsed
+    } else if !windows {
+        let segments = fold_segments(false, &parsed.segments);
+        if segments.is_empty() && !parsed.absolute {
+            ParsedPath {
+                segments: vec![".".to_string()],
+                ..parsed
+            }
+        } else {
+            ParsedPath { segments, ..parsed }
+        }
+    } else {
+        let (device, absolute) = match &parsed.device {
+            PathDevice::NoDevice if parsed.absolute => {
+                let cwd_device = if is_windows() {
+                    let cwd = std::env::current_dir()
+                        .map(|cwd| cwd.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    windows_device(&cwd).0
+                } else {
+                    PathDevice::NoDevice
+                };
+                (cwd_device, true)
+            }
+            PathDevice::NoDevice => (PathDevice::NoDevice, false),
+            device => (device.clone(), true),
+        };
+        let segments = fold_segments(!absolute, &parsed.segments);
+        if segments.is_empty()
+            && device == PathDevice::NoDevice
+            && !absolute
+        {
+            ParsedPath {
+                device,
+                absolute,
+                segments: vec![".".to_string()],
+            }
+        } else {
+            ParsedPath {
+                device,
+                absolute,
+                segments,
+            }
+        }
+    }
+}
+
+/* Flavor::relative as segments plus its outside() read: roots
+   that differ give the target itself (absolute, or starting
+   "..", reads outside; a bare relative target does not), same
+   roots give ".." up to the common ancestor then down, with
+   the surviving tail keeping the target's own casing */
+pub fn relative_segments(
+    windows: bool,
+    from_path: &str,
+    to_path: &str,
+) -> (Vec<String>, bool) {
+    let from_resolved = resolve_one(windows, from_path);
+    let to_resolved = resolve_one(windows, to_path);
+    let device_same = match (&from_resolved.device, &to_resolved.device) {
+        (PathDevice::NoDevice, PathDevice::NoDevice) => true,
+        (PathDevice::Drive(a), PathDevice::Drive(b)) => {
+            a.to_ascii_lowercase() == b.to_ascii_lowercase()
+        }
+        (PathDevice::Unc(server_a, share_a), PathDevice::Unc(server_b, share_b)) => {
+            server_a.to_ascii_lowercase() == server_b.to_ascii_lowercase()
+                && share_a.to_ascii_lowercase() == share_b.to_ascii_lowercase()
+        }
+        _ => false,
+    };
+    if from_resolved.absolute != to_resolved.absolute || !device_same {
+        let outside = to_resolved.absolute
+            || to_resolved
+                .segments
+                .first()
+                .map(|segment| segment == "..")
+                .unwrap_or(false);
+        (to_resolved.segments, outside)
+    } else {
+        let equal = |a: &str, b: &str| {
+            if windows {
+                a.to_ascii_lowercase() == b.to_ascii_lowercase()
+            } else {
+                a == b
+            }
+        };
+        let mut shared = 0;
+        while shared < from_resolved.segments.len()
+            && shared < to_resolved.segments.len()
+            && equal(
+                &from_resolved.segments[shared],
+                &to_resolved.segments[shared],
+            )
+        {
+            shared += 1;
+        }
+        let ups = from_resolved.segments.len() - shared;
+        let mut segments: Vec<String> =
+            (0..ups).map(|_| "..".to_string()).collect();
+        segments.extend(to_resolved.segments[shared..].iter().cloned());
+        let outside = ups > 0
+            || segments
+                .first()
+                .map(|segment| segment == "..")
+                .unwrap_or(false);
+        (segments, outside)
+    }
+}
+
+// dialogs/worktrees.rs contains_in; contains is Flavor::NATIVE
+pub fn contains_in(windows: bool, root: &str, directory: &str) -> bool {
+    if root == directory {
+        true
+    } else {
+        let (relative, outside) = relative_segments(windows, root, directory);
+        !relative.is_empty() && !outside
+    }
+}
+
+pub fn contains(root: &str, directory: &str) -> bool {
+    contains_in(is_windows(), root, directory)
+}
+
+/* ui/path.rs abbreviate_home: "~" or "~/..." inside home,
+   else the path whole; the tail joins with / */
+pub fn abbreviate_home(home: &str, path: &str) -> String {
+    if home.is_empty() {
+        path.to_string()
+    } else {
+        let (relative, outside) =
+            relative_segments(windows_flavor(home), home, path);
+        if relative.is_empty() {
+            "~".to_string()
+        } else if outside {
+            path.to_string()
+        } else {
+            format!("~/{}", relative.join("/"))
+        }
+    }
+}
+
+/* options(): roots sorted current-first, unowned before managed, shorter
+   unowned first; session subdirectories grouped under their root */
+pub fn dialog_options(
+    roots: &[DirectoryEntry],
+    current_directory: Option<&str>,
+    sessions: &[SessionBinding],
+    project_id: &str,
+    home: &str,
+    to_delete: Option<&str>,
+    removing: Option<&str>,
+    delete_shortcut: &str,
+) -> Vec<DialogOption> {
+    let current_root: Option<String> = current_directory.and_then(|directory| {
+        let mut containing: Vec<&DirectoryEntry> = roots
+            .iter()
+            .filter(|root| contains(&root.directory, directory))
+            .collect();
+        containing
+            .sort_by(|a, b| b.directory.len().cmp(&a.directory.len()));
+        containing.first().map(|root| root.directory.clone())
+    });
+    let mut sorted_roots: Vec<DirectoryEntry> = roots.to_vec();
+    sorted_roots.sort_by(|a, b| {
+        if Some(&a.directory) == current_root.as_ref() {
+            std::cmp::Ordering::Less
+        } else if Some(&b.directory) == current_root.as_ref() {
+            std::cmp::Ordering::Greater
+        } else if a.strategy.is_some() != b.strategy.is_some() {
+            if a.strategy.is_some() {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Less
+            }
+        } else if a.strategy.is_none() && b.strategy.is_none() {
+            a.directory.len().cmp(&b.directory.len())
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    });
+    if sorted_roots.is_empty() {
+        return Vec::new();
+    }
+    let mut subdirectories: Vec<String> = sessions
+        .iter()
+        .filter(|session| {
+            session.project_id == project_id
+                && match &session.subpath {
+                    /* dialogs/worktrees.rs options: a session at its
+                       root (subpath None, "", "." or "/") adds no
+                       subdirectory row */
+                    Some(subpath) => {
+                        !subpath.is_empty() && subpath != "." && subpath != "/"
+                    }
+                    None => false,
+                }
+        })
+        .map(|session| session.directory.clone())
+        .filter(|directory| {
+            current_root.is_some()
+                || Some(directory.as_str()) != current_directory
+        })
+        .filter(|directory| {
+            !sorted_roots
+                .iter()
+                .any(|root| &root.directory == directory)
+        })
+        .collect();
+    subdirectories.sort();
+    subdirectories.dedup();
+    let subdirectories: Vec<(String, DirectoryEntry)> = subdirectories
+        .into_iter()
+        .filter_map(|location| {
+            let mut containing: Vec<&DirectoryEntry> = sorted_roots
+                .iter()
+                .filter(|root| contains(&root.directory, &location))
+                .collect();
+            containing
+                .sort_by(|a, b| b.directory.len().cmp(&a.directory.len()));
+            containing
+                .first()
+                .map(|root| (location, (*root).clone()))
+        })
+        .collect();
+    let mut items: Vec<(String, DirectoryEntry)> = sorted_roots
+        .iter()
+        .map(|root| (root.directory.clone(), root.clone()))
+        .collect();
+    items.extend(subdirectories);
+    let root_index = |root: &DirectoryEntry| {
+        sorted_roots
+            .iter()
+            .position(|candidate| candidate.directory == root.directory)
+            .unwrap_or(sorted_roots.len())
+    };
+    items.sort_by(|(a_location, a_root), (b_location, b_root)| {
+        root_index(a_root)
+            .cmp(&root_index(b_root))
+            .then_with(|| {
+                if a_location == &a_root.directory {
+                    std::cmp::Ordering::Less
+                } else if b_location == &b_root.directory {
+                    std::cmp::Ordering::Greater
+                } else {
+                    a_location.cmp(b_location)
+                }
+            })
+    });
+    items
+        .into_iter()
+        .map(|(location, root)| {
+            let deleting = to_delete == Some(location.as_str());
+            let is_removing = removing == Some(location.as_str());
+            DialogOption {
+                title: abbreviate_home(home, &location),
+                title_view: if is_removing {
+                    Some(format!("Deleting {}", location))
+                } else if deleting {
+                    Some(format!(
+                        "Press {} again to confirm",
+                        delete_shortcut
+                    ))
+                } else {
+                    None
+                },
+                title_suffix: if location == root.directory {
+                    None
+                } else {
+                    let separator = if is_windows() { "\\" } else { "/" };
+                    let (relative, _outside) = relative_segments(
+                        is_windows(),
+                        &root.directory,
+                        &location,
+                    );
+                    Some(format!(
+                        "{}{}",
+                        separator,
+                        relative.join(separator)
+                    ))
+                },
+                deleting,
+                removing: is_removing,
+                value: Selection::Directory {
+                    subdirectory: location != root.directory,
+                    directory: location.clone(),
+                },
+                category: if Some(&root.directory) == current_root.as_ref() {
+                    "Current".to_string()
+                } else {
+                    "Other".to_string()
+                },
+            }
+        })
+        .collect()
+}
+
+// delete action disabled unless a managed root row is selected
+pub fn dialog_delete_disabled(
+    roots: &[DirectoryEntry],
+    selection: &Selection,
+) -> bool {
+    match selection {
+        Selection::Directory {
+            directory,
+            subdirectory: false,
+        } => match roots
+            .iter()
+            .find(|root| &root.directory == directory)
+        {
+            Some(DirectoryEntry {
+                strategy: Some(_),
+                ..
+            }) => false,
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
+/* remove(): first press arms confirmation, second removes force=false;
+   forceRequired opens the file-changes confirm, then force=true */
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum RemoveStep {
+    ArmConfirmation(String),
+    RemoveNow { directory: String, force: bool },
+    Ignore,
+}
+pub type remove_step = RemoveStep; // OCaml type name alias
+pub use RemoveStep::{
+    ArmConfirmation as Arm_confirmation, Ignore, RemoveNow as Remove_now,
+};
+
+pub fn dialog_remove_step(
+    roots: &[DirectoryEntry],
+    to_delete: Option<&str>,
+    removing: Option<&str>,
+    selection: &Selection,
+) -> RemoveStep {
+    match selection {
+        Selection::Directory {
+            directory,
+            subdirectory: false,
+        } => {
+            if removing.is_some() {
+                RemoveStep::Ignore
+            } else if dialog_delete_disabled(roots, selection) {
+                RemoveStep::Ignore
+            } else if to_delete != Some(directory.as_str()) {
+                RemoveStep::ArmConfirmation(directory.clone())
+            } else {
+                RemoveStep::RemoveNow {
+                    directory: directory.clone(),
+                    force: false,
+                }
+            }
+        }
+        _ => RemoveStep::Ignore,
+    }
+}
+
+pub const dialog_force_confirm_title: &str = "Delete worktree?";
+pub const dialog_force_confirm_message: &str =
+    "This worktree has file changes. Do you want to delete it anyway?";
+pub fn dialog_force_confirm_action() -> (&'static str, &'static str) {
+    ("delete", "d")
+}
+pub const dialog_delete_failed_title: &str = "Failed to delete worktree";
+
+// removedCurrent fallback: last unowned directory
+pub fn dialog_fallback_current(roots: &[DirectoryEntry]) -> Option<String> {
+    roots
+        .iter()
+        .rev()
+        .find(|root| root.strategy.is_none())
+        .map(|root| root.directory.clone())
+}
+
+// dialog-worktree-name.tsx
+pub const name_dialog_title: &str = "Name worktree";
+pub const name_dialog_placeholder: &str = "Worktree name";
+pub fn name_dialog_generate_title(new_designs: bool) -> &'static str {
+    if new_designs {
+        "generate name"
+    } else {
+        "generate one"
+    }
+}
+pub const name_dialog_generate_command: &str = "dialog.worktree.generate";
+pub const name_dialog_generate_command_title: &str =
+    "Generate worktree name";
+
+// prompt/move.tsx progress + errors
+pub const move_progress_creating_worktree: &str = "Creating worktree";
+pub const move_progress_creating_session: &str = "Creating session";
+pub const move_progress_submitting: &str = "Submitting prompt";
+pub const move_error_session_location: &str =
+    "Unable to determine current session location";
+pub const move_error_project: &str = "Unable to determine current project";
+pub const move_error_no_directory: &str = "No worktree directory returned";
+pub const move_error_create_title: &str = "Creating workspace failed";
+
+// creating dots cycle 3 -> 1 -> 2 -> 3 every second
+pub fn creating_dots_next(dots: i64) -> i64 {
+    dots % 3 + 1
+}
+
+/* Gaps: plugin-registered strategies load through the location/plugin
+   activation path (load_settings is the seam); git repo discovery is
+   rev-parse based, not the original fingerprint/discover walk; the start
+   command failure message is the process layer's, approximated here;
+   dialog rendering (DialogSelect layout, spinner, toasts) stays with
+   the TUI layer — this module carries its semantics/texts, and
+   Worktree_wire.filtered carries the DialogSelect fuzzy scoring. */

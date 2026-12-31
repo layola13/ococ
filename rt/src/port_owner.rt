@@ -23,6 +23,7 @@ impl RtStubStatus {
     pub fn success(&self) -> bool { false }
     pub fn code(&self) -> Option<i32> { None }
 }
+#[derive(Drop)]
 pub struct RtStubOutput {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,

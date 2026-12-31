@@ -1,469 +1,516 @@
 // Ported from lib/connect.ml (ococ 0.1.249).
+// Part p05: verification URL, device poll, console requests,
+// third-party registration forms, AWS profile discovery.
 use super::*;
-//  Verification URL: new URL(verification_uri_complete,
+
+// Verification URL: new URL(verification_uri_complete,
 // server + "/") and must be http(s), returned as href. The base
 // has a trailing slash, so a relative reference resolves under
 // the server path, an absolute-path reference replaces it, and
 // a query/fragment-only reference keeps it.
-//  split fragment, then query; normalize origin + path
-//  WHATWG percent-encode sets: the special-query set
-//            takes the single quote and leaves the backtick, the
-//            fragment set the other way round; both take C0
-//            controls, space, DEL and non-ASCII
-//  href keeps a trailing slash the pathname had, and
-//            an empty pathname is "/"
-pub fn console_verification_url(server: &str, verification_uri_complete: &str) -> Result<String,
-    String> {
-    {
-        fn fail(message: &str) {
-            Error(format!("Invalid device verification URL: {:}", message))
-        } {
-            let reference =
-        String::from_utf8_lossy(&verification_uri_complete.bytes().collect::<Vec<_>>().into_iter().filter(|__x| (|c| (((c != b'\t') && (c != b'\n')) && (c != b'\r')))(*__x)).collect::<Vec<_>>()).into_owned();
-            {
-                let reference = {
-                    let len = (reference.len() as i64);
-                    {
-                        let first = std::sync::Mutex::new(0);
-                        let last = std::sync::Mutex::new(len);
-                        {
-                            while (((*first.lock().unwrap()) < len) &&
-        ((reference.as_bytes()[((*first.lock().unwrap())) as usize] as i64) <= 0x20)) {
-                                {
-                                    let mut __g = first.lock().unwrap();
-                                    *__g += 1;
-                                };
-                            };
-                            while (((*last.lock().unwrap()) > (*first.lock().unwrap())) &&
-        ((reference.as_bytes()[(((*last.lock().unwrap()) - 1)) as usize] as i64) <= 0x20)) {
-                                {
-                                    let mut __g = last.lock().unwrap();
-                                    *__g -= 1;
-                                };
-                            };
-                            reference[((*first.lock().unwrap())) as
-        usize..(((*first.lock().unwrap())) + (((*last.lock().unwrap()) -
-        (*first.lock().unwrap())))) as usize].to_string()
-                        }
-                    }
-                };
-                {
-                    let origin = match server.find((b'/') as char).map(|__i| __i as i64) {
-                        None => server,
-                        Some(first) => {
-                            let rest = server[((first + 1)) as usize..(((first + 1)) +
-        ((((server.len() as i64) - first) - 1))) as usize].to_string();
-                            if (((rest.len() as i64) > 0) && (rest.as_bytes()[(0) as usize] ==
-        b'/')) {
-                                {
-                                    let authority = rest[(1) as usize..((1) + (((rest.len() as i64)
-        - 1))) as usize].to_string();
-                                    match authority.find((b'/') as char).map(|__i| __i as i64) {
-                                        Some(slash) => server[(0) as usize..((0) + (((first + 2) +
-        slash))) as usize].to_string(),
-                                        None => server
-                                    }
-                                }
-                            } else {
-                                server
-                            }
-                        }
-                    };
-                    {
-                        fn scheme_of(text: &str) {
-                            {
-                                let len = (text.len() as i64);
-                                if ((len == 0) || !((((text.as_bytes()[(0) as usize] >= b'a') &&
-        (text.as_bytes()[(0) as usize] <= b'z')) || ((text.as_bytes()[(0) as usize] >= b'A') &&
-        (text.as_bytes()[(0) as usize] <= b'Z'))))) {
-                                    None
-                                } else {
-                                    {
-                                        fn scan(i: i64) {
-                                            if (i >= len) {
-                                                None
-                                            } else {
-                                                if (text.as_bytes()[(i) as usize] == b':') {
-                                                    Some(text[(0) as usize..((0) + (i)) as
-        usize].to_string().to_ascii_lowercase())
-                                                } else {
-                                                    if (((((text.as_bytes()[(i) as usize] >= b'a')
-        && (text.as_bytes()[(i) as usize] <= b'z')) || ((text.as_bytes()[(i) as usize] >= b'A') &&
-        (text.as_bytes()[(i) as usize] <= b'Z'))) || ((text.as_bytes()[(i) as usize] >= b'0') &&
-        (text.as_bytes()[(i) as usize] <= b'9'))) || vec![b'+',
-                                                            b'-',
-                                                            b'.'].contains(&text.as_bytes()[(i) as
-        usize])) {
-                                                        scan((i + 1))
-                                                    } else {
-                                                        None
-                                                    }
-                                                }
-                                            }
-                                        } scan(1)
-                                    }
-                                }
-                            }
-                        } {
-                            fn is_slash(c: String /* RT-TODO: param type */) {
-                                ((c == b'/') || (c == b'\\'))
-                            } {
-                                let candidate = match scheme_of(reference) {
-                                    Some("http" | "https") => Ok(reference),
-                                    Some(_) => Error("expected HTTP(S)"),
-                                    None => if ((((reference.len() as i64) >= 2) &&
-        is_slash(reference.as_bytes()[(0) as usize])) && is_slash(reference.as_bytes()[(1) as
-        usize])) {
-                                        {
-                                            let scheme = match scheme_of(server) {
-                                                Some(scheme) => scheme,
-                                                None => "https"
-                                            };
-                                            Ok(format!("{}{}", format!("{}{}", scheme, ":"),
-        reference))
-                                        }
-                                    } else {
-                                        if (((reference.len() as i64) > 0) &&
-        is_slash(reference.as_bytes()[(0) as usize])) {
-                                            Ok(format!("{}{}", origin, reference))
-                                        } else {
-                                            Ok(format!("{}{}", format!("{}{}", server, "/"),
-        reference))
-                                        }
-                                    }
-                                };
-                                match candidate {
-                                    Err(message) => fail(message),
-                                    Ok(candidate) => {
-                                        let (base, fragment) = match candidate.find((b'#') as
-        char).map(|__i| __i as i64) {
-                                            Some(index) => (candidate[(0) as usize..((0) + (index))
-        as usize].to_string(), Some(candidate[((index + 1)) as usize..(((index + 1)) +
-        ((((candidate.len() as i64) - index) - 1))) as usize].to_string())),
-                                            None => (candidate, None)
-                                        };
-                                        {
-                                            let (base, query) = match base.find((b'?') as
-        char).map(|__i| __i as i64) {
-                                                Some(index) => (base[(0) as usize..((0) + (index))
-        as usize].to_string(), Some(base[((index + 1)) as usize..(((index + 1)) + ((((base.len() as
-        i64) - index) - 1))) as usize].to_string())),
-                                                None => (base, None)
-                                            };
-                                            match normalize_server(base) {
-                                                Err(message) => {
-                                                    let prefix = "Invalid OpenCode server URL: ";
-                                                    {
-                                                        let detail = if (((message.len() as i64) >
-        (prefix.len() as i64)) && (message[(0) as usize..((0) + ((prefix.len() as i64))) as
-        usize].to_string() == prefix)) {
-                                                            message[((prefix.len() as i64)) as
-        usize..(((prefix.len() as i64)) + (((message.len() as i64) - (prefix.len() as i64)))) as
-        usize].to_string()
-                                                        } else {
-                                                            message
-                                                        };
-                                                        fail(detail)
-                                                    }
-                                                },
-                                                Ok(normalized) => {
-                                                    fn encode(extra: String /* RT-TODO: param type */, text: &str) {
-                                                        {
-                                                            let buffer = String::new();
-                                                            {
-                                                                for __c in text.bytes() {
-                                                                    (|c| {
-                                                                            let code = (c as i64);
-                                                                            if (((code <= 0x20) ||
-        (code >= 0x7f)) || {
-                                                                                    let mut __v =
-        vec![b'"'];
-                                                                                    __v.extend({
-                                                                                            let mut
-        __v = vec![b'<'];
-                                                                                           
-        __v.extend({
-                                                                                                   
-        let mut __v = vec![b'>'];
-                                                                                                   
-        __v.extend(extra);
-                                                                                                   
-        __v
-                                                                                                });
-                                                                                            __v
-                                                                                        });
-                                                                                    __v
-                                                                                }.contains(&c)) {
-                                                                                {
-                                                                                    buffer.push_str(&format!("%%{:02X}", code));
-                                                                                }
-                                                                            } else {
-                                                                                {
-                                                                                    buffer.push((c)
-        as char);
-                                                                                }
-                                                                            }
-                                                                        })(__c);
-                                                                };
-                                                                buffer.clone()
-                                                            }
-                                                        }
-                                                    } {
-                                                        let has_path = match normalized.find((b'/')
-        as char).map(|__i| __i as i64) {
-                                                            Some(first) => {
-                                                                let rest = normalized[((first + 2))
-        as usize..(((first + 2)) + ((((normalized.len() as i64) - first) - 2))) as
-        usize].to_string();
-                                                                rest.contains((b'/') as char)
-                                                            },
-                                                            None => false
-                                                        };
-                                                        {
-                                                            let lower_base =
-        base.to_ascii_lowercase();
-                                                            {
-                                                                let trailing = ((((((((!(has_path) || base.ends_with("/")) || base.ends_with("\\/")) || lower_base.ends_with("/.")) || lower_base.ends_with("/..")) || lower_base.ends_with("/%2e")) || lower_base.ends_with("/.%2e")) || lower_base.ends_with("/%2e.")) || lower_base.ends_with("/%2e%2e"));
-                                                                Ok(format!("{}{}", format!("{}{}", format!("{}{}", normalized, if trailing {
-                                                                                    "/"
-                                                                                } else {
-                                                                                    ""
-                                                                                }), match query {
-                                                                                Some(query) => format!("{}{}", "?", encode(vec![b'\''], query)),
-                                                                                None => ""
-                                                                            }), match fragment {
-                                                                            Some(fragment) => format!("{}{}", "#", encode(vec![b'`'], fragment)),
-                                                                            None => ""
-                                                                        }))
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+pub fn console_verification_url(
+    server: String,
+    verification_uri_complete: String,
+) -> Result<String, String> {
+    let fail = |message: String| -> String {
+        format!("Invalid device verification URL: {}", message)
+    };
+    let reference: String = verification_uri_complete
+        .chars()
+        .filter(|c| *c != '\t' && *c != '\n' && *c != '\r')
+        .collect();
+    let reference = reference
+        .trim_matches(|c: char| (c as u32) <= 0x20)
+        .to_string();
+    let origin = match server.find('/') {
+        None => server.clone(),
+        Some(first) => {
+            let rest = &server[first + 1..];
+            if rest.starts_with('/') {
+                let authority = &rest[1..];
+                match authority.find('/') {
+                    Some(slash) => server[..first + 2 + slash].to_string(),
+                    None => server.clone(),
                 }
+            } else {
+                server.clone()
             }
         }
-    }
-}
-
-//  authorization_pending: same interval
-//  slow_down: interval + 5s
-pub enum DevicePoll {
-    Device_pending,
-    Device_slow_down,
-    Device_failed(String),
-    Device_token,
-}
-
-pub fn device_poll_step(__arg: String /* RT-TODO: arg type */) -> DevicePoll {
-    match __arg {
-        Token => Device_token,
-        Error => Device_pending,
-        Error => Device_slow_down,
-        Error => Device_failed(format!("Device authorization failed: {:}", error))
-    }
-}
-
-pub fn device_next_interval_ms(interval_ms: i64, __arg: DevicePoll) -> i64 {
-    match __arg {
-        Device_slow_down => (interval_ms + 5000),
-        _ => interval_ms
-    }
-}
-
-pub fn console_device_token_request(server: &str, device_code: &str) -> (String, crate::json::Json)
-    {
-    (format!("{}{}", server, "/auth/device/token"), crate::json::Json::Object(vec![("grant_type",
-        crate::json::Json::String("urn:ietf:params:oauth:grant-type:device_code")),
-                ("device_code", crate::json::Json::String(device_code)),
-                ("client_id", crate::json::Json::String(console_client_id))]))
-}
-
-pub fn console_refresh_request(server: &str, refresh: &str) -> (String, crate::json::Json) {
-    (format!("{}{}", server, "/auth/device/token"), crate::json::Json::Object(vec![("grant_type",
-        crate::json::Json::String("refresh_token")),
-                ("refresh_token", crate::json::Json::String(refresh)),
-                ("client_id", crate::json::Json::String(console_client_id))]))
-}
-
-pub fn console_revoke_request(server: &str, refresh: &str) -> (String, Vec<(String, String)>) {
-    (format!("{}{}", server, "/auth/oauth/revoke"), vec![("token", refresh),
-            ("token_type_hint", "refresh_token"),
-            ("client_id", console_client_id)])
-}
-
-//  Org choice after device login: the token's org when scoped, else
-// the first org by name then id; a scoped org that is missing is an
-// error. No orgs at all means a personal sign-in.
-pub fn console_choose_org(org_id: Option<String>, orgs: Vec<(String, String)>) ->
-    Result<Option<(String, String)>, String> {
-    match org_id {
-        Some(id) => match orgs.iter().cloned().find(|__x| (|(org_id, _)| (org_id ==
-        id))(__x.clone())) {
-            Some(org) => Ok(Some(org)),
-            None => Error(format!("OpenCode organization not found: {:}", id))
-        },
+    };
+    let scheme_of = |text: &String| -> Option<String> {
+        let bytes = text.as_bytes();
+        if bytes.is_empty() || !bytes[0].is_ascii_alphabetic() {
+            return None;
+        }
+        let mut i = 1usize;
+        while i < bytes.len() {
+            if bytes[i] == b':' {
+                return Some(text[..i].to_ascii_lowercase());
+            } else if bytes[i].is_ascii_alphanumeric()
+                || bytes[i] == b'+'
+                || bytes[i] == b'-'
+                || bytes[i] == b'.'
+            {
+                i += 1;
+            } else {
+                return None;
+            }
+        }
+        None
+    };
+    let is_slash = |c: u8| c == b'/' || c == b'\\';
+    let candidate: Result<String, String> = match scheme_of(&reference).as_deref() {
+        Some("http") | Some("https") => Ok(reference.clone()),
+        Some(_) => Err("expected HTTP(S)".to_string()),
         None => {
-            let sorted = {
-                let mut __v = orgs;
-                __v.sort_by(|__a, __b| (|(a_id, a_name), (b_id, b_name)| match
-        crate::fuzzy::locale_compare(a_name, b_name) {
-                            0 => crate::fuzzy::locale_compare(a_id, b_id),
-                            other => other
-                        })(__a.clone(), __b.clone()).cmp(&0));
-                __v
+            let bytes = reference.as_bytes();
+            if bytes.len() >= 2 && is_slash(bytes[0]) && is_slash(bytes[1]) {
+                let scheme = scheme_of(&server).unwrap_or_else(|| "https".to_string());
+                Ok(format!("{}:{}", scheme, reference))
+            } else if !bytes.is_empty() && is_slash(bytes[0]) {
+                Ok(format!("{}{}", origin, reference))
+            } else {
+                Ok(format!("{}/{}", server, reference))
+            }
+        }
+    };
+    let candidate = match candidate {
+        Err(message) => return Err(fail(message)),
+        Ok(candidate) => candidate,
+    };
+    // split fragment, then query; normalize origin + path
+    let (base, fragment) = match candidate.find('#') {
+        Some(index) => (
+            candidate[..index].to_string(),
+            Some(candidate[index + 1..].to_string()),
+        ),
+        None => (candidate, None),
+    };
+    let (base, query) = match base.find('?') {
+        Some(index) => (
+            base[..index].to_string(),
+            Some(base[index + 1..].to_string()),
+        ),
+        None => (base, None),
+    };
+    match normalize_server(base.clone()) {
+        Err(message) => {
+            let prefix = "Invalid OpenCode server URL: ";
+            let detail = if message.len() > prefix.len() && message.starts_with(prefix) {
+                message[prefix.len()..].to_string()
+            } else {
+                message
             };
-            Ok(match (sorted).as_slice() {
-                    [] => None,
-                    [org,
-                        ..] => Some(org)
-                })
+            Err(fail(detail))
+        }
+        Ok(normalized) => {
+            // WHATWG percent-encode sets: the special-query set
+            // takes the single quote and leaves the backtick, the
+            // fragment set the other way round; both take C0
+            // controls, space, DEL and non-ASCII
+            let encode = |extra: u8, text: &String| -> String {
+                let mut out = String::new();
+                for c in text.bytes() {
+                    if c <= 0x20 || c >= 0x7f || [b'"', b'<', b'>', extra].contains(&c) {
+                        out.push_str(&format!("%{:02X}", c));
+                    } else {
+                        out.push(c as char);
+                    }
+                }
+                out
+            };
+            // href keeps a trailing slash the pathname had, and
+            // an empty pathname is "/"
+            let has_path = match normalized.find('/') {
+                Some(first) => normalized[first + 2..].contains('/'),
+                None => false,
+            };
+            let lower_base = base.to_ascii_lowercase();
+            let trailing = !has_path
+                || base.ends_with('/')
+                || base.ends_with("\\/")
+                || lower_base.ends_with("/.")
+                || lower_base.ends_with("/..")
+                || lower_base.ends_with("/%2e")
+                || lower_base.ends_with("/.%2e")
+                || lower_base.ends_with("/%2e.")
+                || lower_base.ends_with("/%2e%2e");
+            Ok(format!(
+                "{}{}{}{}",
+                normalized,
+                if trailing { "/" } else { "" },
+                match query {
+                    Some(query) => format!("?{}", encode(b'\'', &query)),
+                    None => "".to_string(),
+                },
+                match fragment {
+                    Some(fragment) => format!("#{}", encode(b'`', &fragment)),
+                    None => "".to_string(),
+                }
+            ))
         }
     }
 }
 
-pub fn console_credential_metadata(server: &str, account_id: &str, email: &str, org:
-    Option<(String, String)>) -> Vec<(String, crate::json::Json)> {
-    {
-        let mut __v = vec![("server", crate::json::Json::String(server)),
-            ("accountID", crate::json::Json::String(account_id)),
-            ("email", crate::json::Json::String(email))];
-        __v.extend(match org {
-                None => Vec::new(),
-                Some((org_id, org_name)) => vec![("orgID", crate::json::Json::String(org_id)),
-                    ("orgName", crate::json::Json::String(org_name))]
+#[derive(Clone, Drop)]
+pub enum DevicePoll {
+    DevicePending,  // authorization_pending: same interval
+    DeviceSlowDown, // slow_down: interval + 5s
+    DeviceFailed(String),
+    DeviceToken,
+}
+
+#[derive(Clone, Drop)]
+pub enum DevicePollInput {
+    Token,
+    Error(String),
+}
+
+pub fn device_poll_step(input: DevicePollInput) -> DevicePoll {
+    match input {
+        DevicePollInput::Token => DevicePoll::DeviceToken,
+        DevicePollInput::Error(error) if error == "authorization_pending" => {
+            DevicePoll::DevicePending
+        }
+        DevicePollInput::Error(error) if error == "slow_down" => DevicePoll::DeviceSlowDown,
+        DevicePollInput::Error(error) => {
+            DevicePoll::DeviceFailed(format!("Device authorization failed: {}", error))
+        }
+    }
+}
+
+pub fn device_next_interval_ms(interval_ms: i64, poll: DevicePoll) -> i64 {
+    match poll {
+        DevicePoll::DeviceSlowDown => interval_ms + 5000,
+        _ => interval_ms,
+    }
+}
+
+pub fn console_device_token_request(
+    server: String,
+    device_code: String,
+) -> (String, crate::json::Json) {
+    (
+        format!("{}/auth/device/token", server),
+        crate::json::Json::Object(vec![
+            (
+                "grant_type".to_string(),
+                crate::json::Json::String(
+                    "urn:ietf:params:oauth:grant-type:device_code".to_string(),
+                ),
+            ),
+            (
+                "device_code".to_string(),
+                crate::json::Json::String(device_code),
+            ),
+            (
+                "client_id".to_string(),
+                crate::json::Json::String(console_client_id.to_string()),
+            ),
+        ]),
+    )
+}
+
+pub fn console_refresh_request(
+    server: String,
+    refresh: String,
+) -> (String, crate::json::Json) {
+    (
+        format!("{}/auth/device/token", server),
+        crate::json::Json::Object(vec![
+            (
+                "grant_type".to_string(),
+                crate::json::Json::String("refresh_token".to_string()),
+            ),
+            (
+                "refresh_token".to_string(),
+                crate::json::Json::String(refresh),
+            ),
+            (
+                "client_id".to_string(),
+                crate::json::Json::String(console_client_id.to_string()),
+            ),
+        ]),
+    )
+}
+
+pub fn console_revoke_request(
+    server: String,
+    refresh: String,
+) -> (String, Vec<(String, String)>) {
+    (
+        format!("{}/auth/oauth/revoke", server),
+        vec![
+            ("token".to_string(), refresh),
+            ("token_type_hint".to_string(), "refresh_token".to_string()),
+            ("client_id".to_string(), console_client_id.to_string()),
+        ],
+    )
+}
+
+// Org choice after device login: the token's org when scoped, else
+// the first org by name then id; a scoped org that is missing is an
+// error. No orgs at all means a personal sign-in.
+pub fn console_choose_org(
+    org_id: Option<String>,
+    orgs: Vec<(String, String)>,
+) -> Result<Option<(String, String)>, String> {
+    match org_id {
+        Some(id) => match orgs.into_iter().find(|(org_id, _)| *org_id == id) {
+            Some(org) => Ok(Some(org)),
+            None => Err(format!("OpenCode organization not found: {}", id)),
+        },
+        None => {
+            let mut sorted = orgs;
+            sorted.sort_by(|a, b| {
+                match crate::fuzzy::locale_compare(a.1.clone(), b.1.clone()) {
+                    0 => crate::fuzzy::locale_compare(a.0.clone(), b.0.clone()).cmp(&0),
+                    other => other.cmp(&0),
+                }
             });
-        __v
+            Ok(sorted.into_iter().next())
+        }
     }
 }
 
-//  Account label is the org name when present.
+pub fn console_credential_metadata(
+    server: String,
+    account_id: String,
+    email: String,
+    org: Option<(String, String)>,
+) -> Vec<(String, crate::json::Json)> {
+    let mut metadata = vec![
+        ("server".to_string(), crate::json::Json::String(server)),
+        (
+            "accountID".to_string(),
+            crate::json::Json::String(account_id),
+        ),
+        ("email".to_string(), crate::json::Json::String(email)),
+    ];
+    if let Some((org_id, org_name)) = org {
+        metadata.push(("orgID".to_string(), crate::json::Json::String(org_id)));
+        metadata.push(("orgName".to_string(), crate::json::Json::String(org_name)));
+    }
+    metadata
+}
+
+// Account label is the org name when present.
 pub fn console_label(metadata: Vec<(String, crate::json::Json)>) -> Option<String> {
-    match metadata.iter().find(|__p| __p.0 == "orgName").map(|__p| __p.1.clone()) {
-        Some(crate::json::Json::String(name)) => Some(name),
-        _ => None
+    match metadata.iter().find(|(name, _)| name == "orgName") {
+        Some((_, crate::json::Json::String(name))) => Some(name.clone()),
+        _ => None,
     }
 }
 
-//  Refresh keeps metadata, updating org only when the token carries
+// Refresh keeps metadata, updating org only when the token carries
 // one; the org name survives when the org is unchanged.
-pub fn console_refresh_metadata(metadata: Vec<(String, crate::json::Json)>, org_id: Option<String>)
-    -> Vec<(String, crate::json::Json)> {
+pub fn console_refresh_metadata(
+    metadata: Vec<(String, crate::json::Json)>,
+    org_id: Option<String>,
+) -> Vec<(String, crate::json::Json)> {
     match org_id {
         None => metadata,
         Some(org_id) => {
-            let org_name = match (metadata.iter().find(|__p| __p.0 == "orgID").map(|__p| __p.1.clone()), metadata.iter().find(|__p| __p.0 == "orgName").map(|__p| __p.1.clone())) {
-                (Some(crate::json::Json::String(current)), Some(crate::json::Json::String(name)))
-        if (current == org_id) => name,
-                _ => org_id
+            let current = metadata.iter().find(|(name, _)| name == "orgID");
+            let name = metadata.iter().find(|(name, _)| name == "orgName");
+            let org_name = match (current, name) {
+                (
+                    Some((_, crate::json::Json::String(current))),
+                    Some((_, crate::json::Json::String(name))),
+                ) if *current == org_id => name.clone(),
+                _ => org_id.clone(),
             };
-            {
-                let mut __v = metadata.iter().cloned().filter(|__x| (|(key, _)| ((key != "orgID") && (key != "orgName")))(__x.clone())).collect::<Vec<_>>();
-                __v.extend(vec![("orgID", crate::json::Json::String(org_id)),
-                        ("orgName", crate::json::Json::String(org_name))]);
-                __v
-            }
+            let mut out: Vec<(String, crate::json::Json)> = metadata
+                .into_iter()
+                .filter(|(key, _)| key != "orgID" && key != "orgName")
+                .collect();
+            out.push(("orgID".to_string(), crate::json::Json::String(org_id)));
+            out.push((
+                "orgName".to_string(),
+                crate::json::Json::String(org_name),
+            ));
+            out
         }
     }
 }
 
-pub fn console_config_url(server: &str) -> String {
+pub fn console_config_url(server: String) -> String {
     format!("{}{}", server, console_config_path)
 }
 
-pub fn console_user_url(server: &str) -> String {
-    format!("{}{}", server, "/api/user")
+pub fn console_user_url(server: String) -> String {
+    format!("{}/api/user", server)
 }
 
-pub fn console_orgs_url(server: &str) -> String {
-    format!("{}{}", server, "/api/orgs")
+pub fn console_orgs_url(server: String) -> String {
+    format!("{}/api/orgs", server)
 }
 
-pub const console_lists_header: &'static str = "x-opencode-instructions-skills";
+pub const console_lists_header: &str = "x-opencode-instructions-skills";
 
-//  --- third-party registrations ---
-//  google-ai-plan.ts / chatgpt.ts / claude-agent/integration.ts
-pub const google_ai_plan_id: &'static str = "google-ai-plan";
+// --- third-party registrations ---
 
-pub const google_ai_plan_name: &'static str = "Google AI Ultra plan";
+// google-ai-plan.ts / chatgpt.ts / claude-agent/integration.ts
+pub const google_ai_plan_id: &str = "google-ai-plan";
+pub const google_ai_plan_name: &str = "Google AI Ultra plan";
+pub const google_ai_plan_method_id: &str = "google";
+pub const google_ai_plan_label: &str = "Sign in with Google (AI Ultra)";
+pub const google_integration_name: &str = "Gemini API key";
+pub const google_key_label: &str = "Gemini API key";
+pub const chatgpt_method_id: &str = "chatgpt-token-sharing";
+pub const chatgpt_label: &str = "Sign in with ChatGPT";
+pub const claude_agent_name: &str = "Claude Agent";
+pub const claude_agent_method_id: &str = "claude-login";
+pub const claude_agent_label: &str = "Claude Agent";
 
-pub const google_ai_plan_method_id: &'static str = "google";
-
-pub const google_ai_plan_label: &'static str = "Sign in with Google (AI Ultra)";
-
-pub const google_integration_name: &'static str = "Gemini API key";
-
-pub const google_key_label: &'static str = "Gemini API key";
-
-pub const chatgpt_method_id: &'static str = "chatgpt-token-sharing";
-
-pub const chatgpt_label: &'static str = "Sign in with ChatGPT";
-
-pub const claude_agent_name: &'static str = "Claude Agent";
-
-pub const claude_agent_method_id: &'static str = "claude-login";
-
-pub const claude_agent_label: &'static str = "Claude Agent";
-
-//  The built-in integration list the dialog starts from before
+// The built-in integration list the dialog starts from before
 // catalog/config/MCP integrations join: OpenCode Console first,
 // then the provider plugins, with the plan/ChatGPT/Claude Agent
 // registrations that Provider_plugins does not carry. Names for
 // catalog providers come from the catalog at runtime; here the id
 // is the fallback name.
-//  OAuth method forms (github-copilot.ts / gitlab.ts /
-// snowflake-cortex.ts / litellm.ts registration form fields).
-//  gitlab.ts resolveDefaultInstanceUrl: the env value
-//              verbatim (?? only falls back when unset, so an
-//              empty or padded value stands as placeholder and
-//              default)
-//  litellm.ts: the key method asks the same baseURLField as
-//       browser sign-in; the answer lands in credential metadata,
-//       where discovery reads it back
-//  portkey.ts baseURLField is not required: blank keeps the
-//       cloud gateway the placeholder names
-pub fn oauth_form(integration_id: &str, method_id: &str) ->
-    Option<Vec<crate::auth_login::FormField>> {
-    match (integration_id, method_id) {
-        ("github-copilot", "device") => Some(vec![crate::auth_login::form_field(true, "Select
-        GitHub deployment type", vec![("github.com", "GitHub.com"),
-                        ("enterprise", "GitHub Enterprise")], vec![("github.com", "Public"),
-                        ("enterprise", "Data residency or self-hosted")], "deploymentType",
-        "string"),
-                crate::auth_login::form_field(true, "Enter your GitHub Enterprise URL or domain",
-        "company.ghe.com or https://company.ghe.com", vec![("deploymentType", "eq",
-        crate::json::Json::String("enterprise"))], "enterpriseUrl", "string")]),
-        ("gitlab", "pkce") => Some(vec![{
-                    let default_url =
-        std::env::var("GITLAB_INSTANCE_URL").ok().unwrap_or("https://gitlab.com");
-                    crate::auth_login::form_field("GitLab instance URL", "Leave the default to use gitlab.com, or enter your self-managed GitLab URL.", default_url, "^https?://\\S+$", crate::json::Json::String(default_url), "instanceUrl", "string")
-                }]),
-        ("snowflake-cortex", "key") => Some(vec![crate::auth_login::form_field(true, "Snowflake
-        account", "myorg-myaccount", "account", "string")]),
-        ("snowflake-cortex", "browser") => Some(vec![crate::auth_login::form_field(true, "Snowflake
-        account", "myorg-myaccount", "account", "string"),
-                crate::auth_login::form_field("Snowflake role (optional)", "role", "string")]),
-        ("litellm", "browser" | "key") => Some(vec![crate::auth_login::form_field(true, "LiteLLM
-        proxy URL", "e.g. http://localhost:4000", "^https?://\\S+$", "baseURL", "string")]),
-        ("bifrost", "key") => Some(vec![crate::auth_login::form_field(true, "Bifrost gateway URL",
-        "e.g. http://localhost:8080", "^https?://\\S+$", "baseURL", "string")]),
-        ("portkey", "key") => Some(vec![crate::auth_login::form_field("Gateway URL, for a
-        self-hosted Portkey gateway", "https://api.portkey.ai/v1", "^https?://\\S+$", "baseURL",
-        "string")]),
-        ("kong", "key") => Some(vec![crate::auth_login::form_field(true, "Kong route URL", "The
-        route's URL without /chat/completions", "e.g. https://kong.example.com/openai", "uri",
-        "baseURL", "string")]),
-        _ => None
+
+pub fn ff(key: &str) -> crate::auth_login::FormField {
+    crate::auth_login::FormField {
+        key: key.to_string(),
+        field_type: "string".to_string(),
+        title: None,
+        description: None,
+        required: false,
+        hidden: false,
+        when_: vec![],
+        format: None,
+        min_length: None,
+        max_length: None,
+        pattern: None,
+        minimum: None,
+        maximum: None,
+        min_items: None,
+        max_items: None,
+        options: vec![],
+        has_options: false,
+        option_descriptions: vec![],
+        placeholder: None,
+        custom: false,
+        default: None,
+        url: None,
     }
 }
 
-//  The gateway plugins (litellm/bifrost/portkey/kong.ts) drop the
+// OAuth method forms (github-copilot.ts / gitlab.ts /
+// snowflake-cortex.ts / litellm.ts registration form fields).
+pub fn oauth_form(
+    integration_id: String,
+    method_id: String,
+) -> Option<Vec<crate::auth_login::FormField>> {
+    match (integration_id.as_str(), method_id.as_str()) {
+        ("github-copilot", "device") => {
+            let mut deployment = ff("deploymentType");
+            deployment.required = true;
+            deployment.title = Some("Select GitHub deployment type".to_string());
+            deployment.options = vec![
+                ("github.com".to_string(), "GitHub.com".to_string()),
+                ("enterprise".to_string(), "GitHub Enterprise".to_string()),
+            ];
+            deployment.has_options = true;
+            deployment.option_descriptions = vec![
+                ("github.com".to_string(), "Public".to_string()),
+                (
+                    "enterprise".to_string(),
+                    "Data residency or self-hosted".to_string(),
+                ),
+            ];
+            let mut enterprise = ff("enterpriseUrl");
+            enterprise.required = true;
+            enterprise.title = Some("Enter your GitHub Enterprise URL or domain".to_string());
+            enterprise.placeholder =
+                Some("company.ghe.com or https://company.ghe.com".to_string());
+            enterprise.when_ = vec![(
+                "deploymentType".to_string(),
+                "eq".to_string(),
+                crate::json::Json::String("enterprise".to_string()),
+            )];
+            Some(vec![deployment, enterprise])
+        }
+        ("gitlab", "pkce") => {
+            // gitlab.ts resolveDefaultInstanceUrl: the env value
+            // verbatim (?? only falls back when unset, so an
+            // empty or padded value stands as placeholder and
+            // default)
+            let default_url = std::env::var("GITLAB_INSTANCE_URL")
+                .unwrap_or_else(|_| "https://gitlab.com".to_string());
+            let mut field = ff("instanceUrl");
+            field.title = Some("GitLab instance URL".to_string());
+            field.description = Some(
+                "Leave the default to use gitlab.com, or enter your self-managed GitLab URL."
+                    .to_string(),
+            );
+            field.placeholder = Some(default_url.clone());
+            field.pattern = Some("^https?://\\S+$".to_string());
+            field.default = Some(crate::json::Json::String(default_url));
+            Some(vec![field])
+        }
+        ("snowflake-cortex", "key") => {
+            let mut account = ff("account");
+            account.required = true;
+            account.title = Some("Snowflake account".to_string());
+            account.placeholder = Some("myorg-myaccount".to_string());
+            Some(vec![account])
+        }
+        ("snowflake-cortex", "browser") => {
+            let mut account = ff("account");
+            account.required = true;
+            account.title = Some("Snowflake account".to_string());
+            account.placeholder = Some("myorg-myaccount".to_string());
+            let mut role = ff("role");
+            role.title = Some("Snowflake role (optional)".to_string());
+            Some(vec![account, role])
+        }
+        ("litellm", "browser") | ("litellm", "key") => {
+            // litellm.ts: the key method asks the same baseURLField as
+            // browser sign-in; the answer lands in credential metadata,
+            // where discovery reads it back
+            let mut field = ff("baseURL");
+            field.required = true;
+            field.title = Some("LiteLLM proxy URL".to_string());
+            field.placeholder = Some("e.g. http://localhost:4000".to_string());
+            field.pattern = Some("^https?://\\S+$".to_string());
+            Some(vec![field])
+        }
+        ("bifrost", "key") => {
+            let mut field = ff("baseURL");
+            field.required = true;
+            field.title = Some("Bifrost gateway URL".to_string());
+            field.placeholder = Some("e.g. http://localhost:8080".to_string());
+            field.pattern = Some("^https?://\\S+$".to_string());
+            Some(vec![field])
+        }
+        ("portkey", "key") => {
+            // portkey.ts baseURLField is not required: blank keeps the
+            // cloud gateway the placeholder names
+            let mut field = ff("baseURL");
+            field.title = Some("Gateway URL, for a self-hosted Portkey gateway".to_string());
+            field.placeholder = Some("https://api.portkey.ai/v1".to_string());
+            field.pattern = Some("^https?://\\S+$".to_string());
+            Some(vec![field])
+        }
+        ("kong", "key") => {
+            let mut field = ff("baseURL");
+            field.required = true;
+            field.title = Some("Kong route URL".to_string());
+            field.description =
+                Some("The route's URL without /chat/completions".to_string());
+            field.placeholder = Some("e.g. https://kong.example.com/openai".to_string());
+            field.format = Some("uri".to_string());
+            Some(vec![field])
+        }
+        _ => None,
+    }
+}
+
+pub type Getenv = std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>;
+
+// The gateway plugins (litellm/bifrost/portkey/kong.ts) drop the
 // baseURL form when config or the environment already names the
 // gateway: the field would only collect an ignored value.
 // [config_base_url] is the configured provider's settings.baseURL
@@ -472,69 +519,75 @@ pub fn oauth_form(integration_id: &str, method_id: &str) ->
 // unusable config value still falls through to the environment;
 // the others read gatewayURL(config ?? env), so a present but
 // unusable config value (even an empty string) blocks the env.
-pub fn gateway_base_url_preset(integration_id: &str, config_base_url: Option<crate::json::Json>,
-    getenv: fn(&str) -> Option<String>) -> Option<String> {
-    {
-        fn gateway(suffix: &str, __arg: String /* RT-TODO: arg type */) {
-            match __arg {
-                Some(url) => (crate::provider_plugins::gateway_url(url, suffix) != None),
-                None => false
+pub fn gateway_base_url_preset(
+    integration_id: String,
+    config_base_url: Option<crate::json::Json>,
+    getenv: Getenv,
+) -> bool {
+    let gateway = |suffix: &str, url: Option<String>| -> bool {
+        match url {
+            Some(url) => {
+                crate::provider_plugins::gateway_url(url, suffix.to_string()).is_some()
             }
-        } {
-            let config_string = match config_base_url {
-                Some(crate::json::Json::String(url)) => Some(url),
-                _ => None
-            };
-            {
-                fn config_or_env(env_name: &str, suffix: &str) {
-                    match config_base_url {
-                        Some(_) => gateway(suffix, config_string),
-                        None => gateway(suffix, getenv(env_name))
-                    }
-                } match integration_id {
-                    "litellm" => (gateway("/v1", config_string) || gateway("/v1",
-        vec!["LITELLM_BASE_URL",
-                                "LITELLM_PROXY_URL"].iter().cloned().find_map(|name| match
-        getenv(name) {
-                                    Some(value) if (value != "") => Some(value),
-                                    _ => None
-                                }))),
-                    "bifrost" => config_or_env("BIFROST_BASE_URL", "/v1"),
-                    "portkey" => config_or_env("PORTKEY_BASE_URL", "/v1"),
-                    "kong" => config_or_env("KONG_BASE_URL", "/chat/completions"),
-                    _ => false
-                }
-            }
+            None => false,
         }
+    };
+    let config_string = match &config_base_url {
+        Some(crate::json::Json::String(url)) => Some(url.clone()),
+        _ => None,
+    };
+    let config_or_env = |env_name: &str, suffix: &str| -> bool {
+        match &config_base_url {
+            Some(_) => gateway(suffix, config_string.clone()),
+            None => gateway(suffix, getenv(env_name.to_string())),
+        }
+    };
+    match integration_id.as_str() {
+        "litellm" => {
+            gateway("/v1", config_string)
+                || gateway(
+                    "/v1",
+                    ["LITELLM_BASE_URL", "LITELLM_PROXY_URL"]
+                        .into_iter()
+                        .find_map(|name| match getenv(name.to_string()) {
+                            Some(value) if value != "" => Some(value),
+                            _ => None,
+                        }),
+                )
+        }
+        "bifrost" => config_or_env("BIFROST_BASE_URL", "/v1"),
+        "portkey" => config_or_env("PORTKEY_BASE_URL", "/v1"),
+        "kong" => config_or_env("KONG_BASE_URL", "/chat/completions"),
+        _ => false,
     }
 }
 
-//  azure.ts configuredResource: the resourceName form drops when
+// azure.ts configuredResource: the resourceName form drops when
 // settings.resourceName is a non-blank string, either resource
 // env name is set non-empty (the first name wins outright, an
 // empty value masking the second), or settings.baseURL is any
 // string at all.
-pub fn azure_resource_preset(config_resource_name: Option<crate::json::Json>, config_base_url:
-    Option<crate::json::Json>, getenv: fn(&str) -> Option<String>) -> Option<String> {
-    {
-        let resolved = match config_resource_name {
-            Some(crate::json::Json::String(name)) if (crate::fuzzy::trim_js(name) != "") => Some(name),
-            _ => match getenv("AZURE_RESOURCE_NAME") {
-                value @ Some(_) => value,
-                None => getenv("AZURE_COGNITIVE_SERVICES_RESOURCE_NAME")
-            }
-        };
-        (match resolved {
-                Some(name) => (name != ""),
-                None => false
-            } || match config_base_url {
-                Some(crate::json::Json::String(_)) => true,
-                _ => false
-            })
-    }
+pub fn azure_resource_preset(
+    config_resource_name: Option<crate::json::Json>,
+    config_base_url: Option<crate::json::Json>,
+    getenv: Getenv,
+) -> bool {
+    let resolved = match config_resource_name {
+        Some(crate::json::Json::String(name)) if crate::fuzzy::trim_js(name.clone()) != "" => {
+            Some(name)
+        }
+        _ => match getenv("AZURE_RESOURCE_NAME".to_string()) {
+            Some(value) => Some(value),
+            None => getenv("AZURE_COGNITIVE_SERVICES_RESOURCE_NAME".to_string()),
+        },
+    };
+    (match resolved {
+        Some(name) => name != "",
+        None => false,
+    }) || matches!(config_base_url, Some(crate::json::Json::String(_)))
 }
 
-//  azure.ts: the Microsoft Entra ID external method registers
+// azure.ts: the Microsoft Entra ID external method registers
 // only when the Azure CLI is on PATH (available =
 // Boolean(which("az"))); without it the row offers just the
 // key and env methods. Its resourceName form drops under the
@@ -542,22 +595,30 @@ pub fn azure_resource_preset(config_resource_name: Option<crate::json::Json>, co
 // the field its own way: title "Azure resource", the resource
 // pattern, and a description the key form does not carry.
 pub fn azure_cli_method(available: bool, preset: bool) -> Option<crate::auth_login::Method> {
-    if !(available) {
+    if !available {
         None
     } else {
-        Some(crate::auth_login::External_method {
-                id: "azure-cli",
-                label: "Microsoft Entra ID (Azure CLI)",
-                form: if preset {
-                    None
-                } else {
-                    Some(vec![crate::auth_login::form_field(true, "Azure resource", "Enter the name of your Azure OpenAI or AI Services resource.", "e.g. my-models", "^[a-zA-Z0-9][a-zA-Z0-9-]*$", "resourceName", "string")])
-                }
-            })
+        Some(crate::auth_login::Method::External_method {
+            id: "azure-cli".to_string(),
+            label: "Microsoft Entra ID (Azure CLI)".to_string(),
+            form: if preset {
+                None
+            } else {
+                let mut field = ff("resourceName");
+                field.required = true;
+                field.title = Some("Azure resource".to_string());
+                field.description = Some(
+                    "Enter the name of your Azure OpenAI or AI Services resource.".to_string(),
+                );
+                field.placeholder = Some("e.g. my-models".to_string());
+                field.pattern = Some("^[a-zA-Z0-9][a-zA-Z0-9-]*$".to_string());
+                Some(vec![field])
+            },
+        })
     }
 }
 
-//  cloudflare-{ai-gateway,workers-ai}.ts: the key method asks
+// cloudflare-{ai-gateway,workers-ai}.ts: the key method asks
 // only for the ids config/env do not already name, and for
 // nothing when a baseURL is configured (any string, even
 // empty, counts: typeof === "string"). The two plugins differ
@@ -567,70 +628,62 @@ pub fn azure_cli_method(available: bool, preset: bool) -> Option<crate::auth_log
 // shadows a set environment and the field stays. An empty env
 // value is falsy in both. [config_*] are the configured
 // provider's settings values as JSON (None when absent).
-pub fn cloudflare_key_form(integration_id: &str, config_base_url: Option<crate::json::Json>,
-    config_account_id: Option<crate::json::Json>, config_gateway_id: Option<crate::json::Json>,
-    getenv: fn(&str) -> Option<String>) -> Vec<crate::auth_login::FormField> {
-    {
-        fn is_string(__arg: String /* RT-TODO: arg type */) {
-            match __arg {
-                Some(crate::json::Json::String(_)) => true,
-                _ => false
+pub fn cloudflare_key_form(
+    integration_id: String,
+    config_base_url: Option<crate::json::Json>,
+    config_account_id: Option<crate::json::Json>,
+    config_gateway_id: Option<crate::json::Json>,
+    getenv: Getenv,
+) -> Option<Vec<crate::auth_login::FormField>> {
+    let is_string = |value: &Option<crate::json::Json>| {
+        matches!(value, Some(crate::json::Json::String(_)))
+    };
+    let env_truthy = |name: &str| match getenv(name.to_string()) {
+        Some(value) => value != "",
+        None => false,
+    };
+    let mut account_field = ff("accountId");
+    account_field.required = true;
+    account_field.title = Some("Enter your Cloudflare Account ID".to_string());
+    account_field.placeholder = Some("e.g. 1234567890abcdef1234567890abcdef".to_string());
+    let mut gateway_field = ff("gatewayId");
+    gateway_field.required = true;
+    gateway_field.title = Some("Enter your Cloudflare AI Gateway ID".to_string());
+    gateway_field.placeholder = Some("e.g. my-gateway".to_string());
+    if is_string(&config_base_url) {
+        return None;
+    }
+    match integration_id.as_str() {
+        "cloudflare-ai-gateway" => {
+            let mut fields: Vec<crate::auth_login::FormField> = vec![];
+            if !(env_truthy("CLOUDFLARE_ACCOUNT_ID") || is_string(&config_account_id)) {
+                fields.push(account_field);
             }
-        } {
-            fn env_truthy(name: &str) {
-                match getenv(name) {
-                    Some(value) => (value != ""),
-                    None => false
-                }
-            } {
-                let account_field = crate::auth_login::form_field(true, "Enter your Cloudflare Account ID", "e.g. 1234567890abcdef1234567890abcdef", "accountId", "string");
-                {
-                    let gateway_field = crate::auth_login::form_field(true, "Enter your Cloudflare AI Gateway ID", "e.g. my-gateway", "gatewayId", "string");
-                    if is_string(config_base_url) {
-                        None
-                    } else {
-                        match integration_id {
-                            "cloudflare-ai-gateway" => {
-                                let fields = {
-                                    let mut __v = if (env_truthy("CLOUDFLARE_ACCOUNT_ID") || is_string(config_account_id)) {
-                                        Vec::new()
-                                    } else {
-                                        vec![account_field]
-                                    };
-                                    __v.extend(if (env_truthy("CLOUDFLARE_GATEWAY_ID") || is_string(config_gateway_id)) {
-                                            Vec::new()
-                                        } else {
-                                            vec![gateway_field]
-                                        });
-                                    __v
-                                };
-                                if (fields == Vec::new()) {
-                                    None
-                                } else {
-                                    Some(fields)
-                                }
-                            },
-                            "cloudflare-workers-ai" => {
-                                let resolved = match config_account_id {
-                                    Some(crate::json::Json::String(value)) => (value != ""),
-                                    _ => env_truthy("CLOUDFLARE_ACCOUNT_ID")
-                                };
-                                if resolved {
-                                    None
-                                } else {
-                                    Some(vec![account_field])
-                                }
-                            },
-                            _ => None
-                        }
-                    }
-                }
+            if !(env_truthy("CLOUDFLARE_GATEWAY_ID") || is_string(&config_gateway_id)) {
+                fields.push(gateway_field);
+            }
+            if fields.is_empty() {
+                None
+            } else {
+                Some(fields)
             }
         }
+        "cloudflare-workers-ai" => {
+            let resolved = match &config_account_id {
+                Some(crate::json::Json::String(value)) => value != "",
+                _ => env_truthy("CLOUDFLARE_ACCOUNT_ID"),
+            };
+            if resolved {
+                None
+            } else {
+                Some(vec![account_field])
+            }
+        }
+        _ => None,
     }
 }
 
-//  amazon-bedrock.ts / google-vertex.ts: the external methods'
+// amazon-bedrock.ts / google-vertex.ts: the external methods'
 // forms offer what the local AWS / gcloud configuration already
 // names -- discovered profile / project / location options with
 // a count description, custom entry always allowed -- instead of
@@ -639,192 +692,147 @@ pub fn cloudflare_key_form(integration_id: &str, config_base_url: Option<crate::
 // integration-list normalize in cli.ml reads the real files
 // (AWS_CONFIG_FILE / AWS_SHARED_CREDENTIALS_FILE, the gcloud
 // configuration directory), as the plugins read them at load.
+
 pub fn dedup_preserving(values: Vec<String>) -> Vec<String> {
-    {
-        fn go(seen: String /* RT-TODO: param type */, __arg: String /* RT-TODO: arg type */) {
-            match (__arg).as_slice() {
-                [] => Vec::new(),
-                [value,
-                    rest @ ..] => if seen.contains(&value) {
-                    go(seen, rest)
-                } else {
-                    {
-                        let mut __v = vec![value];
-                        __v.extend(go({
-                                    let mut __v = vec![value];
-                                    __v.extend(seen);
-                                    __v
-                                }, rest));
-                        __v
-                    }
-                }
-            }
-        } go(Vec::new(), values)
+    let mut seen: Vec<String> = vec![];
+    let mut out: Vec<String> = vec![];
+    for value in values {
+        if !seen.contains(&value) {
+            seen.push(value.clone());
+            out.push(value);
+        }
     }
+    out
 }
 
-//  JS ^ under the m flag: start of input or after a line
+// JS ^ under the m flag: start of input or after a line
 // terminator.
 pub fn js_line_start(cps: Vec<i64>, index: i64) -> bool {
-    ((index == 0) || vec![10,
-            13,
-            0x2028,
-            0x2029].contains(&cps[((index - 1)) as usize]))
+    index == 0 || [10, 13, 0x2028, 0x2029].contains(&cps[(index - 1) as usize])
 }
 
 pub fn string_of_cps(cps: Vec<i64>, start: i64, length: i64) -> String {
-    {
-        let buffer = String::new();
-        {
-            for index in (start)..=(((start + length) - 1)) {
-                crate::fuzzy::encode_cp(buffer, cps[(index) as usize]);
-            };
-            buffer.clone()
-        }
+    let mut buffer = String::new();
+    let mut index = start;
+    while index < start + length {
+        buffer = crate::fuzzy::encode_cp(buffer, cps[index as usize]);
+        index += 1;
     }
+    buffer
 }
 
-//  amazon-bedrock.ts section scan: /^\s*\[([^\]\r\n]+)\]/gm
+// amazon-bedrock.ts section scan: /^\s*\[([^\]\r\n]+)\]/gm
 // captures, in order. The \s* may cross blank lines, so one
 // section can be captured from several line starts; the Set
 // dedup in aws_profiles absorbs that, as it absorbs repeats.
-pub fn aws_sections(content: &str) -> Vec<(String, Vec<(String, String)>)> {
-    {
-        let cps = crate::fuzzy::codepoints(content);
-        {
-            let count = (cps.len() as i64);
-            {
-                let captures = std::sync::Mutex::new(Vec::new());
+pub fn aws_sections(content: String) -> Vec<String> {
+    let cps = crate::fuzzy::codepoints(content);
+    let count = cps.len() as i64;
+    let mut captures: Vec<String> = vec![];
+    for index in 0..count {
+        if js_line_start(cps.clone(), index) {
+            let mut cursor = index;
+            while cursor < count && crate::fuzzy::is_js_whitespace(cps[cursor as usize]) {
+                cursor += 1;
+            }
+            if cursor < count && cps[cursor as usize] == '[' as i64 {
+                let start = cursor + 1;
+                let mut stop = start;
+                while stop < count
+                    && cps[stop as usize] != ']' as i64
+                    && cps[stop as usize] != 10
+                    && cps[stop as usize] != 13
                 {
-                    for index in (0)..=((count - 1)) {
-                        if js_line_start(cps, index) {
-                            {
-                                let cursor = std::sync::Mutex::new(index);
-                                {
-                                    while (((*cursor.lock().unwrap()) < count) &&
-        crate::fuzzy::is_js_whitespace(cps[((*cursor.lock().unwrap())) as usize])) {
-                                        {
-                                            let mut __g = cursor.lock().unwrap();
-                                            *__g += 1;
-                                        };
-                                    };
-                                    if (((*cursor.lock().unwrap()) < count) &&
-        (cps[((*cursor.lock().unwrap())) as usize] == (b'[' as i64))) {
-                                        {
-                                            let start = ((*cursor.lock().unwrap()) + 1);
-                                            {
-                                                let stop = std::sync::Mutex::new(start);
-                                                {
-                                                    while (((((*stop.lock().unwrap()) < count) &&
-        (cps[((*stop.lock().unwrap())) as usize] != (b']' as i64))) &&
-        (cps[((*stop.lock().unwrap())) as usize] != 10)) && (cps[((*stop.lock().unwrap())) as
-        usize] != 13)) {
-                                                        {
-                                                            let mut __g = stop.lock().unwrap();
-                                                            *__g += 1;
-                                                        };
-                                                    };
-                                                    if ((((*stop.lock().unwrap()) < count) &&
-        (cps[((*stop.lock().unwrap())) as usize] == (b']' as i64))) && ((*stop.lock().unwrap()) >
-        start)) {
-                                                        {
-                                                            *captures.lock().unwrap() = {
-                                                                let mut __v =
-        vec![string_of_cps(cps, start, ((*stop.lock().unwrap()) - start))];
-                                                               
-        __v.extend((*captures.lock().unwrap()));
-                                                                __v
-                                                            };
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        };
-                    };
-                    {
-                        let mut __v = (*captures.lock().unwrap());
-                        __v.reverse();
-                        __v
-                    }
+                    stop += 1;
+                }
+                if stop < count && cps[stop as usize] == ']' as i64 && stop > start {
+                    captures.push(string_of_cps(cps.clone(), start, stop - start));
                 }
             }
         }
     }
+    captures
 }
 
-//  JS Array.prototype.toSorted() default order: UTF-16 code
+// JS Array.prototype.toSorted() default order: UTF-16 code
 // units, so a supplementary character sorts by its high
 // surrogate, before BMP characters from U+E000 up.
-pub fn utf16_compare(a: &str, b: &str) -> i64 {
-    {
-        fn units(text: &str) {
-            crate::fuzzy::codepoints(text).iter().cloned().flat_map(|cp| if (cp > 0xffff) {
-                    {
-                        let value = (cp - 0x10000);
-                        vec![(0xd800 + (value >> 10)),
-                            (0xdc00 + (value & 0x3ff))]
-                    }
+pub fn utf16_compare(a: String, b: String) -> i64 {
+    let units = |text: String| -> Vec<i64> {
+        crate::fuzzy::codepoints(text)
+            .into_iter()
+            .flat_map(|cp| {
+                if cp > 0xffff {
+                    let value = cp - 0x10000;
+                    vec![0xd800 + (value >> 10), 0xdc00 + (value & 0x3ff)]
                 } else {
                     vec![cp]
-                }).collect::<Vec<_>>()
-        } compare(units(a), units(b))
-    }
+                }
+            })
+            .collect()
+    };
+    compare(units(a), units(b))
 }
 
-//  amazon-bedrock.ts profiles: the config file prefixes all but
+// amazon-bedrock.ts profiles: the config file prefixes all but
 // "default" with "profile " (bare config sections are not
 // profiles), the credentials file uses bare names (a literal
 // "profile dev" section there stays that name); names are
 // trimmed, deduped across both files, empties dropped, sorted.
 // [config] / [credentials] are the file contents, None when
 // unreadable.
-pub fn aws_profiles(config: &str, credentials: &str) -> Vec<String> {
-    {
-        let from_config = match config {
-            None => Vec::new(),
-            Some(content) => aws_sections(content).iter().cloned().filter_map(|raw| {
-                    let section = crate::fuzzy::trim_js(raw);
-                    if (section == "default") {
-                        Some(section)
-                    } else {
-                        if section.starts_with("profile ") {
-                            Some(crate::fuzzy::trim_js(section[(8) as usize..((8) +
-        (((section.len() as i64) - 8))) as usize].to_string()))
-                        } else {
-                            None
-                        }
-                    }
-                }).collect::<Vec<_>>()
-        };
-        {
-            let from_credentials = match credentials {
-                None => Vec::new(),
-                Some(content) =>
-        aws_sections(content).iter().cloned().map(crate::fuzzy::trim_js).collect::<Vec<_>>()
-            };
-            {
-                let mut __v = dedup_preserving({
-                        let mut __v = from_config;
-                        __v.extend(from_credentials);
-                        __v
-                    }).iter().cloned().filter(|__x| (|profile| (profile != ""))(__x.clone())).collect::<Vec<_>>();
-                __v.sort_by(|__a, __b| (utf16_compare)(__a.clone(), __b.clone()).cmp(&0));
-                __v
-            }
-        }
-    }
+pub fn aws_profiles(config: Option<String>, credentials: Option<String>) -> Vec<String> {
+    let from_config: Vec<String> = match config {
+        None => vec![],
+        Some(content) => aws_sections(content)
+            .into_iter()
+            .filter_map(|raw| {
+                let section = crate::fuzzy::trim_js(raw);
+                if section == "default" {
+                    Some(section)
+                } else if section.starts_with("profile ") {
+                    Some(crate::fuzzy::trim_js(section[8..].to_string()))
+                } else {
+                    None
+                }
+            })
+            .collect(),
+    };
+    let from_credentials: Vec<String> = match credentials {
+        None => vec![],
+        Some(content) => aws_sections(content)
+            .into_iter()
+            .map(crate::fuzzy::trim_js)
+            .collect(),
+    };
+    let mut profiles: Vec<String> = dedup_preserving(
+        [from_config, from_credentials]
+            .concat()
+            .into_iter()
+            .filter(|profile| profile != "")
+            .collect(),
+    );
+    profiles.sort_by(|a, b| utf16_compare(a.clone(), b.clone()).cmp(&0));
+    profiles
 }
 
 pub fn bedrock_profile_form(profiles: Vec<String>) -> Vec<crate::auth_login::FormField> {
-    vec![crate::auth_login::form_field(true, "AWS profile", match (profiles).as_slice() {
-                [] => "No profiles found in your AWS configuration.",
-                [_] => "Found 1 profile in your AWS configuration.",
-                _ => format!("Found {:} profiles in your AWS configuration.", (profiles.len() as
-        i64))
-            }, 1, "\\S", "Profile name", true, profiles.iter().cloned().map(|profile| (profile, profile)).collect::<Vec<_>>(), true, "profile", "string")]
+    let mut field = ff("profile");
+    field.required = true;
+    field.title = Some("AWS profile".to_string());
+    field.description = Some(match profiles.len() {
+        0 => "No profiles found in your AWS configuration.".to_string(),
+        1 => "Found 1 profile in your AWS configuration.".to_string(),
+        count => format!("Found {} profiles in your AWS configuration.", count),
+    });
+    field.min_length = Some(1);
+    field.pattern = Some("\\S".to_string());
+    field.placeholder = Some("Profile name".to_string());
+    field.custom = true;
+    field.options = profiles
+        .into_iter()
+        .map(|profile| (profile.clone(), profile))
+        .collect();
+    field.has_options = true;
+    vec![field]
 }
-

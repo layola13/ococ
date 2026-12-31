@@ -385,7 +385,7 @@ pub fn next_hs_msg(
 // HelloRequest renegotiation) are ignored.
 pub fn conn_of_state(
     resumed: bool,
-    on_ticket: Box<dyn FnMut(&[u8])>,
+    on_ticket: Box<dyn FnMut(&[u8]) + Drop>,
     st: State,
 ) -> Conn {
     let st = Rc::new(RefCell::new(st));

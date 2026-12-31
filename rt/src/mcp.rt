@@ -1,5 +1,7 @@
 // Ported from lib/mcp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// Hand port in six parts; each part <1000 lines. Loud RT-STUB
+// panics remain only where rattle std has no route yet (raw fd
+// pipe/read/write/close/waitpid, socketpair/shutdown, sigpipe).
 pub mod p01;
 pub use p01::*;
 pub mod p02;
@@ -12,7 +14,15 @@ pub mod p05;
 pub use p05::*;
 pub mod p06;
 pub use p06::*;
-// RT-TODO: placeholder for unresolved signature/record/poly-variant shapes in
-// p01..p06 (generic R returns, RtRecord literals, rt_pipe/rt_cons/rt_ref/rt_try
-// helpers); replace with real types and helpers in the type/semantics round.
-pub type RtTodo = i64;
+// OCaml constructors live flat in the module namespace; mirror
+// that for cross-shard consumers. Status::Pending is excluded:
+// it would collide with the Pending request struct.
+pub use p01::Protocol::{Auto, Legacy, V2026_07_28};
+pub use p01::OauthSetting::{Oauth_config, Oauth_default, Oauth_disabled};
+pub use p01::Status::{Connected, Disabled, Failed, Needs_auth};
+pub use p02::Content::{Media, Text};
+pub use p02::FormState::{Answered, Not_answered};
+pub use p02::ResourceContentPart::{Resource_blob, Resource_text};
+pub use p02::ConnectRefusal::{Refusal_answered, Refusal_missing, Refusal_repeats};
+pub use p02::EventMessage::{Event_active, Event_error_message, Event_event, Event_heartbeat};
+pub use p02::EventStreamError::{Event_failed, Event_rejected, Event_terminated};

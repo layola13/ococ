@@ -128,11 +128,11 @@ pub fn run_part10_stitch() {
                                             /* RT-TODO: record update */); {
                                             (match (result).clone() /* deref */ {
                                             None => { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             "OpenRouter fetch cancelled")))
                                             }, Some(Error(message)) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             (string_cat("OpenRouter fetch failed: ", string_cat(message, (match (or_entries).clone() /* deref */ {
                                             Some((fetched_at, _)) => {
                                             string_cat("; using cached list from ", crate::token_price::format_fetched_at(fetched_at))
@@ -151,13 +151,13 @@ pub fn run_part10_stitch() {
                                             }
                                             })), drafts); state = refresh_sidebar_usage((state).clone() /* deref */,
                                             data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_success,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
                                             (format!("OpenRouter prices fetched: {} of {} models set ({} manual kept)",
                                             added, total, skipped)))))
                                             }
                                             })) { Ok(__v) => __v, Err(_) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             (string_cat("Failed to save OpenRouter prices: ", printexc_to_string(exn))))))
                                             }
                                             }
@@ -178,7 +178,7 @@ pub fn run_part10_stitch() {
                                             }
                                             }, 12 => { { (/* apply one fetched model's prices to this draft; Save then makes it hand-set */ match (or_entries).clone() /* deref */ {
                                             None => { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             "Fetch OpenRouter prices first")))
                                             }, Some((_, entries)) => {
                                             (match select((crate::i18n::tr("Apply OpenRouter price")), "Type to search. Copies USD prices (incl. tier) into the draft; edit freely, then Save.",
@@ -209,20 +209,20 @@ pub fn run_part10_stitch() {
                                             }, 13 => { { hashtbl_iter((/* save every edited model, then recompute */ (| mut name: String /* RT-TODO: param type */,
                                             (): () | { store = crate::token_price::set((store).clone() /* deref */,
                                             name, crate::token_price::Source {
-                                            source: crate::token_price::TokenPrice::Manual, fetched_at: None,
+                                            source: crate::token_price::Source::Manual, fetched_at: None,
                                             .. (/* saving an edited/fetched price makes it hand-set: later fetches keep it */ (draft_of(name))).clone()
                                             }
                                             /* RT-TODO: record update */)
                                             })), edited); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                             { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
                                             data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_success,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
                                             (string_cat("Token prices saved for ", string_cat(model, string_cat(" · session cost ",
                                             preview(model, (draft_of(model))))))))))
                                             }
                                             })) { Ok(__v) => __v, Err(_) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             (string_cat("Failed to save token prices: ", printexc_to_string(exn))))))
                                             }
                                             }
@@ -237,12 +237,12 @@ pub fn run_part10_stitch() {
                                             model); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                             { crate::token_price::save((store).clone() /* deref */); crate::token_price::invalidate_cache(()); state = refresh_sidebar_usage((state).clone() /* deref */,
                                             data); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_success,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
                                             (string_cat("Hand-set price cleared for ", string_cat(model, "; catalog cost restored"))))))
                                             }
                                             })) { Ok(__v) => __v, Err(_) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             (string_cat("Failed to clear token price: ", printexc_to_string(exn))))))
                                             }
                                             }
@@ -340,7 +340,7 @@ pub fn run_part10_stitch() {
                                             /* every dialog/panel action executes through the shared
                                                executor while the asking tool blocks; submits park as
                                                steer for their session's drive */
-                                            action { crate::tui_app::TuiApp::Submit(text) => {
+                                            action { crate::tui_app::Action::Submit(text) => {
                                             state = crate::tui_app::queue_submitted((state).clone() /* deref */,
                                             text)
                                             }, action => { {
@@ -405,7 +405,7 @@ pub fn run_part10_stitch() {
                                             }; if crate::tui_effects::copy_to_clipboard(url) {
                                             { { view = crate::form_present::external_copied((view).clone() /* deref */,
                                             key); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             "Copied URL to clipboard")))
                                             }
                                             }
@@ -413,7 +413,7 @@ pub fn run_part10_stitch() {
                                             effect: None, .. ((view).clone() /* deref */).clone()
                                             }
                                             /* RT-TODO: record update */; state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             "Could not copy URL to clipboard")))
                                             }
                                             }
@@ -430,12 +430,12 @@ pub fn run_part10_stitch() {
                                             }, None => { false
                                             }
                                             }
-                                            { finish(crate::form_present::FormPresent::Cancelled)
+                                            { finish(crate::form_present::Outcome::Cancelled)
                                             }  else { match crate::tui_notty::reader_event(0.1, (reader).clone() /* deref */,
                                             (term).clone() /* deref */) {
                                             None => { wait(())
                                             }, Some(End) => {
-                                            finish(crate::form_present::FormPresent::Cancelled)
+                                            finish(crate::form_present::Outcome::Cancelled)
                                             }, Some(event @ Resize(_)) => {
                                             { let mut (next, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
                                             event); { state = next; wait(())
@@ -542,12 +542,12 @@ pub fn run_part10_stitch() {
                                             }, None => { false
                                             }
                                             })))
-                                            }) => { { state = crate::tui_app::clear_leader((state).clone() /* deref */); /* form.rs plain layer app.exit dismisses the form; <leader>q must not exit the app under it */ finish(crate::form_present::FormPresent::Cancelled)
+                                            }) => { { state = crate::tui_app::clear_leader((state).clone() /* deref */); /* form.rs plain layer app.exit dismisses the form; <leader>q must not exit the app under it */ finish(crate::form_present::Outcome::Cancelled)
                                             }
                                             }, Some(event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */) if (((in_owner(()) && (!(overlay_open(())))) && crate::tui_app::bound((state).clone() /* deref */,
                                             "prompt.paste", event)) && (!(crate::form_present::confirm((view).clone() /* deref */)))) =>
                                             { (/* form.rs prompt.paste: clipboard text into the textarea/custom row, never a pick */ match crate::prompt_attach::read_clipboard_result(()) {
-                                            crate::prompt_attach::PromptAttach::Clipboard_content(crate::prompt_attach::PromptAttach::Text(text)) =>
+                                            crate::prompt_attach::PromptAttach::Clipboard_content(crate::prompt_attach::ClipboardContent::Text(text)) =>
                                             { { let mut text = {
                                             let mut text = /* strip_ansi + \r\n/\r -> \n (form.rs) */ crate::tui_util::strip_ansi(text); {
                                             let mut buf = buffer_create((string_length(text))); {
@@ -599,46 +599,46 @@ pub fn run_part10_stitch() {
                                             }
                                             }; { let mut key = if ((((view.editing).clone() /* deref */ || textual)) && crate::tui_app::bound((state).clone() /* deref */,
                                             "prompt.clear", event)) {
-                                            crate::form_present::FormPresent::Ctrl_c_key
+                                            crate::form_present::ViewKey::Ctrl_c_key
                                             }  else { if ((((!(view.editing).clone() /* deref */)) && (!textual)) && crate::tui_app::bound((state).clone() /* deref */,
                                             "app.exit", event)) {
-                                            crate::form_present::FormPresent::Ctrl_d_key
+                                            crate::form_present::ViewKey::Ctrl_d_key
                                             }  else { if (crate::tui_notty::is_ctrl('c', event) || crate::tui_notty::is_ctrl('d',
-                                            event)) { crate::form_present::FormPresent::Char_key("")
+                                            event)) { crate::form_present::ViewKey::Char_key("")
                                             }  else { if (crate::tui_app::event_key_string(event) == Some("shift+tab")) {
-                                            crate::form_present::FormPresent::Shift_tab_key
+                                            crate::form_present::ViewKey::Shift_tab_key
                                             }  else { match crate::tui_notty::dialog_key_of_event(event) {
-                                            crate::tui_dialog::TuiDialog::Tab => {
-                                            crate::form_present::FormPresent::Tab_key
-                                            }, crate::tui_dialog::TuiDialog::Up => {
-                                            crate::form_present::FormPresent::Up_key
-                                            }, crate::tui_dialog::TuiDialog::Down => {
-                                            crate::form_present::FormPresent::Down_key
-                                            }, crate::tui_dialog::TuiDialog::Enter => {
-                                            crate::form_present::FormPresent::Enter_key
-                                            }, crate::tui_dialog::TuiDialog::Escape => {
-                                            crate::form_present::FormPresent::Escape_key
-                                            }, crate::tui_dialog::TuiDialog::Backspace => {
-                                            crate::form_present::FormPresent::Backspace_key
-                                            }, crate::tui_dialog::TuiDialog::Left => {
-                                            crate::form_present::FormPresent::Left_key
-                                            }, crate::tui_dialog::TuiDialog::Right => {
-                                            crate::form_present::FormPresent::Right_key
-                                            }, crate::tui_dialog::TuiDialog::Ctrl_c => {
-                                            crate::form_present::FormPresent::Ctrl_c_key
-                                            }, crate::tui_dialog::TuiDialog::Ctrl_d => {
-                                            crate::form_present::FormPresent::Ctrl_d_key
-                                            }, crate::tui_dialog::TuiDialog::Char(" ") => {
-                                            crate::form_present::FormPresent::Space_key
-                                            }, crate::tui_dialog::TuiDialog::Char(text) => {
-                                            crate::form_present::FormPresent::Char_key(text)
-                                            }, _ => { crate::form_present::FormPresent::Char_key("")
+                                            crate::tui_dialog::Key::Tab => {
+                                            crate::form_present::ViewKey::Tab_key
+                                            }, crate::tui_dialog::Key::Up => {
+                                            crate::form_present::ViewKey::Up_key
+                                            }, crate::tui_dialog::Key::Down => {
+                                            crate::form_present::ViewKey::Down_key
+                                            }, crate::tui_dialog::Key::Enter => {
+                                            crate::form_present::ViewKey::Enter_key
+                                            }, crate::tui_dialog::Key::Escape => {
+                                            crate::form_present::ViewKey::Escape_key
+                                            }, crate::tui_dialog::Key::Backspace => {
+                                            crate::form_present::ViewKey::Backspace_key
+                                            }, crate::tui_dialog::Key::Left => {
+                                            crate::form_present::ViewKey::Left_key
+                                            }, crate::tui_dialog::Key::Right => {
+                                            crate::form_present::ViewKey::Right_key
+                                            }, crate::tui_dialog::Key::Ctrl_c => {
+                                            crate::form_present::ViewKey::Ctrl_c_key
+                                            }, crate::tui_dialog::Key::Ctrl_d => {
+                                            crate::form_present::ViewKey::Ctrl_d_key
+                                            }, crate::tui_dialog::Key::Char(" ") => {
+                                            crate::form_present::ViewKey::Space_key
+                                            }, crate::tui_dialog::Key::Char(text) => {
+                                            crate::form_present::ViewKey::Char_key(text)
+                                            }, _ => { crate::form_present::ViewKey::Char_key("")
                                             }
                                             }
                                             }
                                             }
                                             }
-                                            }; if (key == crate::form_present::FormPresent::Char_key("")) {
+                                            }; if (key == crate::form_present::ViewKey::Char_key("")) {
                                             wait(())
                                             }  else { { let mut (next, outcome) = crate::form_present::step_view((view).clone() /* deref */,
                                             key); { view = crate::tui_app::clamp_form_review_scroll((state).clone() /* deref */,

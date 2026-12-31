@@ -10,7 +10,7 @@ use crate::json::Json;
 pub const CLIENT_METADATA_URL: &str = "https://opencode.ai/oauth/opencode/client.json";
 pub const REFRESH_AHEAD_MS: i64 = 30_000;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ServerMetadata {
     pub issuer: Option<String>,
     pub authorization_endpoint: Option<String>,
@@ -241,7 +241,7 @@ pub fn validate_metadata_issuer(
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ResourceMetadata {
     pub resource: Option<String>,
     pub authorization_servers: Vec<String>,
@@ -257,7 +257,7 @@ pub fn decode_resource_metadata(value: &Json) -> Option<ResourceMetadata> {
     })
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Discovery {
     pub authorization_server: String,
     pub metadata: Option<ServerMetadata>,
@@ -265,7 +265,7 @@ pub struct Discovery {
 }
 
 // OCaml registration_kind polymorphic variants `Static/`Cimd/`Dynamic.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum RegistrationKind {
     Static,
     Cimd,
@@ -279,9 +279,9 @@ pub fn registration_kind(
     metadata: Option<&ServerMetadata>,
 ) -> RegistrationKind {
     let configured = match oauth {
-        crate::mcp::OauthSetting::OauthConfig(config) => config.clone(),
-        crate::mcp::OauthSetting::OauthDefault
-        | crate::mcp::OauthSetting::OauthDisabled => crate::mcp::Oauth {
+        crate::mcp::OauthSetting::Oauth_config(config) => config.clone(),
+        crate::mcp::OauthSetting::Oauth_default
+        | crate::mcp::OauthSetting::Oauth_disabled => crate::mcp::Oauth {
             client_id: None,
             client_secret: None,
             scope: None,
@@ -366,7 +366,7 @@ pub fn client_metadata(
     Json::Object(fields)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ClientInformation {
     pub client_id: String,
     pub client_secret: Option<String>,
@@ -470,7 +470,7 @@ pub fn prepare_authorization_url(server_url: &str, url: &str) -> Result<String, 
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Callback {
     CallbackCode {
         code: String,
@@ -520,7 +520,7 @@ pub fn parse_callback(state: &str, host: Option<&str>, url: &str) -> Callback {
 
 // ---------- token exchange / refresh ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Tokens {
     pub access_token: String,
     pub refresh_token: Option<String>,
@@ -581,7 +581,7 @@ pub fn decode_tokens(value: &Json) -> Result<Tokens, String> {
 //   default, matching the method oauth.ts registers and this
 //   replica's previous behavior; RFC 8414's own default of basic
 //   is not assumed).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum TokenAuthMethod {
     ClientSecretBasic,
     ClientSecretPost,
@@ -759,7 +759,7 @@ pub fn token_request_body(
 // yields code server_error, and a description, when present, is
 // the message (the invalid_client row's page shows it); without
 // one the message is the code itself.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct OauthError {
     pub code: String,
     pub message: String,

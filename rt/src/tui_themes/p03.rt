@@ -1,7 +1,7 @@
 // Ported from lib/tui_themes.ml (ococ 0.1.249)
 // RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
 
-pub fn resolve_v2(name: super::RtTodo, document: crate::json::Json, mode: Mode) -> Result<crate::tui_theme::TuiTheme, String> {
+pub fn resolve_v2(name: super::RtTodo, document: crate::json::Json, mode: super::Mode) -> Result<crate::tui_theme::TuiTheme, String> {
     /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
         let document_fields = (fields_of)(document);
         {

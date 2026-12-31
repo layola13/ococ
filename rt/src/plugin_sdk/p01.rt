@@ -3,7 +3,7 @@
 
 // OCaml plugin SDK: write a plugin as a compiled OCaml
 // executable speaking the NDJSON plugin protocol on
-// stdin/stdout -- the original plugin API surface (hooks,
+// stdin/stdout() -- the original plugin API surface (hooks,
 // tools, commands, transforms, rpc, artifact/vcs/worktree
 // providers). See docs/PLUGIN-OCAML.md.
 //
@@ -13,31 +13,36 @@
 // plugin directory. No Bun/Node, no JS.
 
 
+use super::*;
+#[derive(Drop)]
 pub struct Hook {
     pub domain: String,
     pub name: String,
     pub provider_id: Option<String>,
-    pub run: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, String>>,
+    pub run: Box<dyn Fn(crate::json::Json) -> Result<crate::json::Json, String> + Drop>,
 }
 
 
+#[derive(Drop)]
 pub struct Tool {
     pub name: String,
     pub description: String,
     pub input: Option<crate::json::Json>,
     pub codemode: Option<bool>,
     pub permission: Option<String>,
-    pub run: Box<dyn Fn(crate::json::Json, crate::json::Json) -> Result<crate::json::Json, String>>,
+    pub run: Box<dyn Fn(crate::json::Json, crate::json::Json) -> Result<crate::json::Json, String> + Drop>,
 }
 
 
+#[derive(Drop)]
 pub struct Command {
     pub name: String,
     pub description: Option<String>,
-    pub run: Box<dyn Fn(crate::json::Json) -> Result<(), String>>,
+    pub run: Box<dyn Fn(crate::json::Json) -> Result<(), String> + Drop>,
 }
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct RpcError {
     pub type_: String,
     pub message: String,
@@ -45,17 +50,19 @@ pub struct RpcError {
 }
 
 
-pub fn rpc_error<T0, T1, T2>(data: T0, type_: T1, message: T2) {
- { type_, message, data }
+pub fn rpc_error(data: Option<crate::json::Json>, type_: String, message: String) -> RpcError {
+ RpcError { type_, message, data }
 }
 
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Rpc {
     pub id: String,
     pub methods: Vec<String>,
 }
 
 
+#[derive(Drop)]
 pub struct ArtifactProvider {
     pub id: String,
     pub name: String,
@@ -64,66 +71,50 @@ pub struct ArtifactProvider {
     pub default_audience: String,
     pub prompt: String,
     pub has_read: bool,
-    pub run: Box<dyn Fn(String, crate::json::Json) -> Result<crate::json::Json, String>>,
+    pub run: Box<dyn Fn(String, crate::json::Json) -> Result<crate::json::Json, String> + Drop>,
 }
 
 
+#[derive(Drop)]
 pub struct CallbackProvider {
     pub id: String,
     pub name: Option<String>,
     pub has_init: bool,
     pub has_base: bool,
-    pub run: Box<dyn Fn(String, crate::json::Json, Option<i64>) -> Result<crate::json::Json, String>>,
+    pub run: Box<dyn Fn(String, crate::json::Json, Option<i64>) -> Result<crate::json::Json, String> + Drop>,
 }
 
 
+#[derive(Drop)]
 pub struct ServerPlugin {
     pub id: String,
     pub hooks: Vec<Hook>,
     pub tools: Vec<Tool>,
     pub commands: Vec<Command>,
     pub rpcs: Vec<Rpc>,
-    pub transforms: Box<dyn Fn(()) -> crate::json::Json>,
+    pub transforms: Box<dyn Fn(()) -> crate::json::Json + Drop>,
     pub artifact_providers: Vec<ArtifactProvider>,
     pub artifact_default: Option<String>,
     pub vcs_providers: Vec<CallbackProvider>,
     pub vcs_default: Option<String>,
     pub worktree_providers: Vec<CallbackProvider>,
     pub worktree_default: Option<String>,
-    pub on_load: Box<dyn Fn(crate::json::Json) -> Result<(), String>>,
-    pub on_rpc: Box<dyn Fn(String, String, crate::json::Json) -> Result<crate::json::Json, RpcError>>,
-    pub on_event: Box<dyn Fn(crate::json::Json) -> ()>,
-    pub on_dispose: Box<dyn Fn(()) -> ()>,
+    pub on_load: Box<dyn Fn(crate::json::Json) -> Result<(), String> + Drop>,
+    pub on_rpc: Box<dyn Fn(String, String, crate::json::Json) -> Result<crate::json::Json, RpcError> + Drop>,
+    pub on_event: Box<dyn Fn(crate::json::Json) -> () + Drop>,
+    pub on_dispose: Box<dyn Fn(()) -> () + Drop>,
     pub needs_state: bool,
 }
 
 
-pub fn default_server<T0>(id: T0) {
-  {
-    id;
-    hooks:  Vec::new();
-    tools:  Vec::new();
-    commands:  Vec::new();
-    rpcs:  Vec::new();
-    transforms:  (|| crate::json::object Vec::new());
-    artifact_providers:  Vec::new();
-    artifact_default:  None;
-    vcs_providers:  Vec::new();
-    vcs_default:  None;
-    worktree_providers:  Vec::new();
-    worktree_default:  None;
-    on_load:  (|_| Ok());
-    on_rpc: 
-      (|/*RT-TODO, label*/, rpc_id:, _, /*RT-TODO, label*/, method_name:, _, _|
-        Err(rpc_error "rpc.internal" "RPC call failed"));
-    on_event:  (|_| ());
-    on_dispose:  (|| ());
-    needs_state:  true;
-}}
+pub fn default_server(id: String) -> ServerPlugin {
+  ServerPlugin { id, hooks:  Vec::new(), tools:  Vec::new(), commands:  Vec::new(), rpcs:  Vec::new(), transforms:  Box::new((|| crate::json::Json::Object(Vec::new()))), artifact_providers:  Vec::new(), artifact_default:  None, vcs_providers:  Vec::new(), vcs_default:  None, worktree_providers:  Vec::new(), worktree_default:  None, on_load:  Box::new((|_| Ok())), on_rpc: 
+      Box::new((|rpc_id, _, method_name, _, _|
+        Err(rpc_error(None, "rpc.internal".to_string(), "RPC call failed".to_string())))), on_event:  Box::new((|_| ())), on_dispose:  Box::new((|| ())), needs_state:  true }}
 
 
-pub fn string_field<T0, T1>(name: T0, json: T1) {
-  match crate::json::find(name, json) { Some(crate::json::string(s)) => Some(s), _ => None }
+pub fn string_field(name: String, json: crate::json::Json) -> Option<String> {
+  match rt_json_find(name, &json) { Some(crate::json::Json::String(s)) => Some(s), _ => None }
 
 // Dialog round-trips, toasts and the dispatch heartbeat
 // emit from other threads; one lock keeps NDJSON lines
@@ -131,122 +122,117 @@ pub fn string_field<T0, T1>(name: T0, json: T1) {
 }
 
 
-pub fn emit_mutex() {
- crate::mutex::create(())
+pub fn emit_mutex() -> std::sync::Arc<std::sync::Mutex<()>> {
+ rt_mutex_create()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn emit<T0>(json: T0) {
-  crate::mutex::lock(emit_mutex);
-  (/*RT-TODO try*/
-     output_string stdout (crate::json::to_string(json)  /*RT-TODO concat*/ +  "\n");
-     flush stdout
-   /*RT-TODO with*/ exn ->
-     crate::mutex::unlock(emit_mutex);
-     panic! /*RT-TODO raise*/ exn);
-  crate::mutex::unlock(emit_mutex)
+pub fn emit(json: crate::json::Json) -> () {
+  rt_mutex_lock(emit_mutex());
+  match rt_try(|| { output_string( stdout(), (rt_str_concat(crate::json::to_string(json), "\n".to_string())));
+     flush( stdout()) }) { Ok(__v) => __v, Err(_) => { rt_mutex_unlock(emit_mutex());
+     panic!("raise: {:?}", exn) } };
+  rt_mutex_unlock(emit_mutex())
 }
 
 
-pub fn reply<T0, T1>(id: T0, result: T1) {
-  emit (crate::json::object [ ("id", id), ("result", result) ])
+pub fn reply(id: String, result: crate::json::Json) -> () {
+  emit (crate::json::Json::Object(vec![ ("id".to_string(), id), ("result".to_string(), result) ]))
 }
 
 
-pub fn reply_error<T0, T1>(id: T0, message: T1) {
-  emit (crate::json::object [ ("id", id), ("error", crate::json::string(message)) ])
+pub fn reply_error(id: String, message: String) -> () {
+  emit (crate::json::Json::Object(vec![ ("id".to_string(), id), ("error".to_string(), crate::json::Json::String(message)) ]))
 
 // Unsolicited rpc event for subscribers (core/src/rpc.ts).
 }
 
 
-pub fn emit_rpc_event<T0, T1, T2>(rpc_id: T0, name: T1, data: T2) {
+pub fn emit_rpc_event(rpc_id: String, name: String, data: crate::json::Json) -> () {
   emit
-    (crate::json::object
-       [
-         ("event", crate::json::string("rpc.event")),
-         ("rpcID", crate::json::string(rpc_id)),
-         ("name", crate::json::string(name)),
-         ("type_", crate::json::string(("rpc."  /*RT-TODO concat*/ +  rpc_id  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  name))),
-         ("data", data),
-       ])
+    (crate::json::Json::Object(vec![
+         ("event".to_string(), crate::json::Json::String("rpc.event".to_string())),
+         ("rpcID".to_string(), crate::json::Json::String(rpc_id)),
+         ("name".to_string(), crate::json::Json::String(name)),
+         ("type_".to_string(), crate::json::Json::String((rt_str_concat(rt_str_concat(rt_str_concat("rpc.".to_string(), rpc_id), ".".to_string()), name)))),
+         ("data".to_string(), data),
+       ]))
 
 // ---- base64 (artifact file bytes on the wire) ----
 }
 
 
-pub fn base64_alphabet() {
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+pub fn base64_alphabet() -> String {
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".to_string()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn base64_encode<T0>(text: T0) {
-  let buffer = crate::buffer::create(((crate::string::length(text) + 2) / 3 * 4)) ;
-  let /*RT-TODO rec*/ go index =
-    if index < crate::string::length(text) { {
-      let byte offset =
-        if index + offset < crate::string::length(text) {
-          crate::char::code(text).[index + offset]
+pub fn base64_encode(text: String) -> String {
+  let mut buffer = rt_buffer_create(((rt_string_length(text) + 2) / 3 * 4)) ;
+  let mut go = |index|
+    if index < rt_string_length(text) { {
+      let mut byte = |offset|
+        if index + offset < rt_string_length(text) {
+          rt_char_code(text.as_bytes()[(index + offset) as usize])
         } else { 0
       ;
-      let triple = (byte 0 << 16) | (byte 1 << 8) | byte 2 ;
-      let remaining = crate::string::length(text) - index ;
-      crate::buffer::add_char(buffer, base64_alphabet).[triple >> 18 & 63];
-      crate::buffer::add_char(buffer, base64_alphabet).[triple >> 12 & 63];
-      crate::buffer::add_char(buffer)
-        (if remaining > 1 { base64_alphabet.[triple >> 6 & 63]
-         } else { '=');
-      crate::buffer::add_char(buffer)
-        (if remaining > 2 { base64_alphabet.[triple & 63] } else { '=');
+      let triple = (byte( 0) << 16) | (byte( 1) << 8) | byte 2 ;
+      let remaining = rt_string_length(text) - index ;
+      rt_buffer_add_char(&mut buffer, base64_alphabet().as_bytes()[(triple >> 18 & 63) as usize]);
+      rt_buffer_add_char(&mut buffer, base64_alphabet().as_bytes()[(triple >> 12 & 63) as usize]);
+      rt_buffer_add_char(buffer)
+        (if remaining > 1 { base64_alphabet().as_bytes()[(triple >> 6 & 63) as usize]
+         } else { b'=');
+      rt_buffer_add_char(buffer)
+        (if remaining > 2 { base64_alphabet().as_bytes()[(triple( & 63)) as usize] } else { b'=');
       go (index + 3)
     }
   ;
-  go 0;
-  crate::buffer::contents(buffer)
+  go( 0);
+  rt_buffer_contents(&buffer)
 }
 
 
 }}}}
-pub fn base64_decode<T0>(text: T0) {
-  let value char =
-    match crate::string::index_opt(base64_alphabet, char) {
+pub fn base64_decode(text: String) -> String {
+  let mut value = |char|
+    match rt_string_index_opt(base64_alphabet(), char) {
     Some(index) => index,
     None => 0,
     }
   ;
-  let buffer = crate::buffer::create((crate::string::length(text) / 4 * 3)) ;
-  let /*RT-TODO rec*/ go index =
-    if index + 3 < crate::string::length(text) { {
+  let mut buffer = rt_buffer_create((rt_string_length(text) / 4 * 3)) ;
+  let mut go = |index|
+    if index + 3 < rt_string_length(text) { {
       let triple =
-        (value text.[index] << 18)
-        | (value text.[index + 1] << 12)
-        | (value text.[index + 2] << 6)
-        | value text.[index + 3]
+        (value( text.as_bytes()[(index) as usize]) << 18)
+        | (value( text.as_bytes()[(index + 1) as usize]) << 12)
+        | (value( text.as_bytes()[(index + 2) as usize]) << 6)
+        | value text.as_bytes()[(index + 3) as usize]
       ;
-      crate::buffer::add_char(buffer, (crate::char::chr((triple >> 16 & 255))));
-      if text.[index + 2] != '=' {
-        crate::buffer::add_char(buffer, (crate::char::chr((triple >> 8 & 255))));
-      if text.[index + 3] != '=' {
-        crate::buffer::add_char(buffer, (crate::char::chr((triple & 255))));
+      rt_buffer_add_char(&mut buffer, (rt_char_chr((triple >> 16 & 255))));
+      if text.as_bytes()[(index + 2) as usize] != b'=' {
+        rt_buffer_add_char(&mut buffer, (rt_char_chr((triple >> 8 & 255))));
+      if text.as_bytes()[(index + 3) as usize] != b'=' {
+        rt_buffer_add_char(&mut buffer, (rt_char_chr((triple( & 255)))));
       go (index + 4)
     }
   ;
-  go 0;
-  crate::buffer::contents(buffer)
+  go( 0);
+  rt_buffer_contents(&buffer)
 
 // Reverse RPC into the host (storage.*, *.list, reloads...).
-// Requests arriving while awaiting the reply are stashed and
+// Requests arriving while awaiting the reply are stashed() and
 // served after the current request completes.
 }
 
 
 }}}
-pub fn stashed<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Json.t*/, arg2: T2 /*RT-TODO pattern Queue.t*/) {
- crate::queue::create(())
-}
+pub static STASHED: std::sync::Mutex<RtTodo> = std::sync::Mutex::new(rt_queue_create());
+pub fn stashed() -> RtTodo { STASHED.lock().unwrap().clone() }
 
 
-pub fn next_reverse_id() {
+pub fn next_reverse_id() -> i64 {
  1
 
 // ---- host cancel propagation (external audit item 2) ----
@@ -258,7 +244,7 @@ pub fn next_reverse_id() {
 // reader thread that owns stdin: cancel frames are recorded
 // immediately (poll [cancelled] from long-running tool /
 // hook code and stop cooperatively), everything else lands
-// in [pending] for [take_matching] consumers (the serve
+// in [pending()] for [take_matching] consumers (the serve
 // loop and [call_host] awaits). [serve_tui] starts it too:
 // a panel command runs [dialog_loading] work on a thread
 // while the main thread awaits [dialog_result], and that
@@ -271,44 +257,41 @@ pub fn next_reverse_id() {
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn inbox_mutex() {
- crate::mutex::create(())
+pub fn inbox_mutex() -> std::sync::Arc<std::sync::Mutex<()>> {
+ rt_mutex_create()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn inbox_cond() {
- crate::condition::create(())
+pub fn inbox_cond() -> std::sync::Arc<std::sync::Condvar> {
+ rt_condition_create()
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn pending<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Json.t*/, list_: T2, ref_: T3) {
- Vec::new()
-}
+pub static PENDING: std::sync::Mutex<Vec<RtTodo>> = std::sync::Mutex::new(Vec::new());
+pub fn pending() -> Vec<RtTodo> { PENDING.lock().unwrap().clone() }
 
 
-pub fn stdin_closed() {
+pub fn stdin_closed() -> bool {
  false
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn reader_started() {
+pub fn reader_started() -> bool {
  false
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn cancelled_ids<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, int_: T1, list_: T2, ref_: T3) {
- Vec::new()
-}
+pub static CANCELLED_IDS: std::sync::Mutex<Vec<i64>> = std::sync::Mutex::new(Vec::new());
+pub fn cancelled_ids() -> Vec<i64> { CANCELLED_IDS.lock().unwrap().clone() }
 
 
-pub fn current_request_id<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, int_: T1, option_: T2, ref_: T3) {
- None
-}
+pub static CURRENT_REQUEST_ID: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
+pub fn current_request_id() -> Option<i64> { CURRENT_REQUEST_ID.lock().unwrap().clone() }
 
 
-pub fn with_inbox_lock<T0>(run: T0) {
-  crate::mutex::lock(inbox_mutex);
-  crate::fun::protect , (|| crate::mutex::unlock(inbox_mutex)) run
+pub fn with_inbox_lock(run: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> bool {
+  rt_mutex_lock(inbox_mutex());
+  rt_fun_protect((|| rt_mutex_unlock(inbox_mutex())) run
 
 // True when the host has cancelled (timed out) the request
 // currently being handled. Long-running handlers should
@@ -318,64 +301,58 @@ pub fn with_inbox_lock<T0>(run: T0) {
 }
 
 
-pub fn cancelled() {
-  with_inbox_lock (||
-      match current_request_id {
-      Some(id) => crate::list::mem(id, cancelled_ids),
-      None => false),
+pub fn cancelled() -> Option<RtTodo> {
+  with_inbox_lock (|| match current_request_id() {
+      Some(id) => rt_list_mem(id, cancelled_ids()),
+      None => false,
 }}
 
 
-pub fn start_reader() {
+pub fn start_reader() -> Result<RtTodo, RtTodo> {
   let start =
-    with_inbox_lock (||
-        if reader_started { false
-        } else { {
+    with_inbox_lock (|| if reader_started( { false
+        }) else { {
           reader_started:  true,
-          // Requests stashed by a pre-serve [call_host] join
-// the pending queue instead of being stranded.
-          while !(crate::queue::is_empty(stashed)) { /*RT-TODO do*/
-            pending:  pending /*RT-TODO append*/ + [ crate::queue::pop(stashed) ]
+          // Requests stashed() by a pre-serve [call_host] join
+// the pending() queue instead of being stranded.
+          while !(rt_queue_is_empty(stashed())) { 
+            *PENDING.lock().unwrap() = rt_append(pending(vec![ rt_queue_take(stashed()) ])
           };
           true
         })
   ;
   if start {
-    let _ = (crate::thread::create
-         (||
-           let /*RT-TODO rec*/ loop_ () =
-             match input_line stdin {
+    let mut _ = (rt_thread_create
+         (|| let mut loop_ = ||
+             match input_line( stdin) {
              exception End_of_file =>
-                 with_inbox_lock (||
-                     stdin_closed:  true;
-                     crate::condition::broadcast(inbox_cond)),
+                 with_inbox_lock (|| stdin_closed:  true;
+                     rt_condition_broadcast(inbox_cond())),
              }
              line: >
                  (match crate::json::parse(line) {
                   | Ok(json)
-                    if /*RT-TODO guard*/ string_field "method" json = Some "cancel" ->
+                    if /*RT-TODO guard*/ string_field("method".to_string(), json) == Some("cancel".to_string()) =>
                       let request_id =
-                        match crate::json::find("params", json) {
+                        match rt_json_find("params".to_string(), &json) {
                         Some(params) => (
-                            match crate::json::find("requestID", params) {
-                            Some(crate::json::number(text)) =>
-                                int_of_string_opt text,
-                            _ => None),
+                            match rt_json_find("requestID".to_string(), &params) {
+                            Some(crate::json::Json::Number(text)) =>
+                                int_of_string_opt( text),
+                            _ => None,
                             },
                         None => None,
                         }
                       ;
                       (match request_id {
                        Some(id) =>
-                           with_inbox_lock (||
-                               if !(crate::list::mem(id, cancelled_ids)) {
-                                 cancelled_ids:  id /*RT-TODO cons*/ :: cancelled_ids),
+                           with_inbox_lock (|| if !(rt_list_mem(id, cancelled_ids())) {
+                                 *CANCELLED_IDS.lock().unwrap() = rt_cons(id, cancelled_ids())),
                        None => ()),
                       }
                   Ok(json) =>
-                      with_inbox_lock (||
-                          pending:  pending /*RT-TODO append*/ + [ json ];
-                          crate::condition::broadcast(inbox_cond)),
+                      with_inbox_lock (|| *PENDING.lock().unwrap() = rt_append(pending(vec![ json ]);
+                          rt_condition_broadcast(inbox_cond())),
                   Err(_) => ());
                  }
                  loop_ ()
@@ -383,32 +360,31 @@ pub fn start_reader() {
            loop_ ())
          ())
 
-// Blocking take of the first pending message matching
+// Blocking take of the first pending() message matching
 // [pred]; non-matching messages stay queued for their own
 // consumer. [None] when stdin closed and nothing matches.
 }
 
 
 }}}
-pub fn take_matching<T0>(pred: T0) {
-  with_inbox_lock (||
-      let /*RT-TODO rec*/ loop_ () =
-        let /*RT-TODO rec*/ scan before = match arg0 {
+pub fn take_matching(pred: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> Option<RtTodo> {
+  with_inbox_lock (|| let mut loop_ = ||
+        let mut scan = |before| match arg0 {
           Vec::new() => None,
           [json, rest @ ..] =>
               if pred json { {
-                pending:  crate::list::rev_append(before, rest),
+                *PENDING.lock().unwrap() = rt_list_rev_append(before, rest),
                 Some(json)
               }
-              } else { scan (json /*RT-TODO cons*/ :: before) rest,
+              } else { scan (rt_cons(json, before)) rest,
         }
         ;
-        match scan Vec::new() pending {
-        Some _ as found => found,
+        match scan( Vec::new(), pending()) {
+        found @ Some( _) => found,
         None =>
-            if stdin_closed { None
-            } else { {
-              crate::condition::wait(inbox_cond, inbox_mutex);
+            if stdin_closed( { None
+            }) else { {
+              rt_condition_wait(inbox_cond(), inbox_mutex());
               loop_ ()
             },
         }
@@ -418,57 +394,53 @@ pub fn take_matching<T0>(pred: T0) {
 
 
 }}
-pub fn call_host<T0, T1>(method_name: T0, params: T1) {
+pub fn call_host(method_name: RtTodo, params: crate::json::Json) -> Result<RtTodo, RtTodo> {
   let id =
-    with_inbox_lock (||
-        let id = next_reverse_id ;
-        next_reverse_id += 1;
+    with_inbox_lock (|| let id = next_reverse_id() ;
+        next_reverse_id() += 1;
         id)
   ;
   emit
-    (crate::json::object
-       [
-         ("reverse_id", crate::json::number((string_of_int id))),
-         ("method", crate::json::string(method_name)),
-         ("params", params),
-       ]);
-  let result_of json =
-    match crate::json::find("error", json) {
-    Some(crate::json::string(message)) => Err(message),
+    (crate::json::Json::Object(vec![
+         ("reverse_id".to_string(), crate::json::Json::Number((string_of_int( id)))),
+         ("method".to_string(), crate::json::Json::String(method_name)),
+         ("params".to_string(), params),
+       ]));
+  let mut result_of = |json|
+    match rt_json_find("error".to_string(), &json) {
+    Some(crate::json::Json::String(message)) => Err(message),
     _ =>
         Ok
-          (match crate::json::find("result", json) {
-           Some(value) => value,
-           None => crate::json::null),
+          (match rt_json_find("result".to_string(), &json) {
+           Some(value) => value(None => crate::json::Json::Null),
           },
     }
   ;
-  if reader_started {
+  if reader_started( {
     // Reader thread owns stdin; host requests arriving while
-// we wait stay in [pending] for the serve loop_, and a
+// we wait stay in [pending()] for the serve loop_, and a
 // cancel for the current request is recorded by the
 // reader without disturbing this await -- cleanup code
 // (e.g. session.abort) can still call the host.
     match
       take_matching (|json|
-          crate::json::find("reverse_id", json)
-          = Some(crate::json::number((string_of_int id))))
+          rt_json_find("reverse_id".to_string(), &json)
+          == Some(crate::json::Json::Number((string_of_int id))))
     /*RT-TODO with*/
     Some(json) => result_of json
     None => Err "host closed"
-  } else {
-    let /*RT-TODO rec*/ await () =
-      match input_line stdin {
-      exception End_of_file => Err "host closed",
+  }) else {
+    let mut await = ||
+      match input_line( stdin) {
+      exception End_of_file => Err("host closed".to_string()),
       }
       line: > (
           match crate::json::parse(line) {
           | Ok(json)
-            if /*RT-TODO guard*/ crate::json::find("reverse_id", json)
-                 = Some(crate::json::number((string_of_int id))) ->
-              result_of json
-          Ok(json) =>
-              crate::queue::push(json, stashed);
+            if /*RT-TODO guard*/ rt_json_find("reverse_id".to_string(), &json)
+                 == Some(crate::json::Json::Number((string_of_int( id)))) =>
+              result_of( json, Ok(json)) =>
+              rt_queue_add(json, stashed());
               await (),
           Err(_) => await ()),
           }
@@ -485,25 +457,24 @@ pub fn call_host<T0, T1>(method_name: T0, params: T1) {
 
 
 }
-pub fn publish_tui_event<T0, T1, T2>(directory: T0, type_: T1, data: T2) {
+pub fn publish_tui_event(directory: crate::json::Json, type_: String, data: crate::json::Json) -> Option<RtTodo> {
   let fields =
-    [ ("type_", crate::json::string(type_)), ("data", data) ]
-    /*RT-TODO append*/ +     match directory {
+    vec!rt_append([ ("type_".to_string(), crate::json::Json::String(type_)), ("data".to_string(), data) ], match) directory {
     Some(directory) =>
-        [
-          ( "location",
-            crate::json::object [ ("directory", crate::json::string(directory)) ] ),
+        vec![
+          ("location".to_string(),
+            crate::json::Json::Object(vec![ ("directory".to_string(), crate::json::Json::String(directory)) ]) ),
         ],
     None => Vec::new(),
     }
   ;
-  call_host "event.publish" (crate::json::object(fields))
+  call_host( "event.publish" (crate::json::Json::Object(fields)))
 
 // Generic host hooks (docs/SWARM-HOOKS.md): thin wrappers over
 // the reverse RPCs the host wiring dispatches. Board/wakeup
-// events arrive through [on_event] as {type:"board.message",
+// events arrive through [on_event] as {type:"board.message".to_string(),
 // channel, kind, text, seq, atEpochMs, meta?} and
-// {type:"wakeup", id, event, atEpochMs}; seq is monotonic per
+// {type:"wakeup".to_string(), id, event, atEpochMs}; seq is monotonic per
 // channel; dedupe by seq and treat gaps as re-read hints.
 // [quota_query] without a host data source answers one
 // source:"unknown" entry with null numbers. [session_*]
@@ -512,46 +483,44 @@ pub fn publish_tui_event<T0, T1, T2>(directory: T0, type_: T1, data: T2) {
 }
 
 
-pub fn board_post<T0, T1, T2, T3>(channel: T0, kind: T1, text: T2, meta: T3) {
-  call_host "board.post"
-    (crate::json::object
-       ([
-          ("channel", crate::json::string(channel)),
-          ("kind", crate::json::string(kind)),
-          ("text", crate::json::string(text)),
-        ]
-       /*RT-TODO append*/ + match meta { Some(meta) => [ ( }"meta", meta) ] | None -> Vec::new()))
+pub fn board_post(channel: String, kind: String, text: String, meta: crate::json::Json) -> Option<RtTodo> {
+  call_host( "board.post"
+    (crate::json::Json::Object
+       (vec!rt_append([
+          ("channel".to_string(), crate::json::Json::String(channel)),
+          ("kind".to_string(), crate::json::Json::String(kind)),
+          ("text".to_string(), crate::json::Json::String(text)),
+        ], match) meta { Some(meta) => vec![ ( }"meta".to_string(), meta) ] | None -> Vec::new())))
 }
 
 
-pub fn board_subscribe<T0>(channel: T0) {
-  call_host "board.subscribe"
-    (crate::json::object [ ("channel", crate::json::string(channel)) ])
+pub fn board_subscribe(channel: String) -> RtTodo {
+  call_host( "board.subscribe"
+    (crate::json::Json::Object(vec![ ("channel".to_string(), crate::json::Json::String(channel)) ])))
 }
 
 
-pub fn wakeup_schedule<T0, T1, T2>(id: T0, at_epoch_ms: T1, event: T2) {
-  call_host "wakeup.schedule"
-    (crate::json::object
-       [
-         ("id", crate::json::string(id)),
-         ("atEpochMs", crate::json::number((crate::printf::sprintf("{}", at_epoch_ms)))),
-         ("event", event),
-       ])
+pub fn wakeup_schedule(id: String, at_epoch_ms: RtTodo, event: crate::json::Json) -> RtTodo {
+  call_host( "wakeup.schedule"
+    (crate::json::Json::Object(vec![
+         ("id".to_string(), crate::json::Json::String(id)),
+         ("atEpochMs".to_string(), crate::json::Json::Number((format!("{{}}", at_epoch_ms)))),
+         ("event".to_string(), event),
+       ])))
 }
 
 
-pub fn wakeup_cancel<T0>(id: T0) {
-  call_host "wakeup.cancel" (crate::json::object [ ("id", crate::json::string(id)) ])
+pub fn wakeup_cancel(id: String) -> RtTodo {
+  call_host( "wakeup.cancel" (crate::json::Json::Object(vec![ ("id".to_string(), crate::json::Json::String(id)) ])))
 }
 
 
-pub fn quota_query<T0>(provider_id: T0) {
-  call_host "quota.query"
-    (crate::json::object
+pub fn quota_query(provider_id: crate::json::Json) -> Option<RtTodo> {
+  call_host( "quota.query"
+    (crate::json::Json::Object
        (match provider_id {
-        Some(provider_id) => [ ("providerID", crate::json::string(provider_id)) ],
-        None => Vec::new()))
+        Some(provider_id) => vec![ ("providerID".to_string(), crate::json::Json::String(provider_id)) ],
+        None => Vec::new())))
 
 // provider.exists {providerID} -> {exists, source}: whether
 // the host can route that provider (catalog/config). For
@@ -560,9 +529,9 @@ pub fn quota_query<T0>(provider_id: T0) {
 }}
 
 
-pub fn provider_exists<T0>(provider_id: T0) {
-  call_host "provider.exists"
-    (crate::json::object [ ("providerID", crate::json::string(provider_id)) ])
+pub fn provider_exists(provider_id: String) -> RtTodo {
+  call_host( "provider.exists"
+    (crate::json::Json::Object(vec![ ("providerID".to_string(), crate::json::Json::String(provider_id)) ])))
 
 // model.list {} -> {models:[{providerID, providerName,
 // modelID, name, source}]}: the host's available enabled
@@ -573,8 +542,8 @@ pub fn provider_exists<T0>(provider_id: T0) {
 }
 
 
-pub fn model_list() {
- call_host "model.list" (crate::json::object Vec::new())
+pub fn model_list() -> RtTodo {
+ call_host( "model.list" (crate::json::Json::Object(Vec::new())))
 
 // model.probe {providerID, modelID, sessionID?} ->
 // {ok, latencyMs, error?, errorType?, status?}: one minimal
@@ -583,16 +552,15 @@ pub fn model_list() {
 }
 
 
-pub fn model_probe<T0, T1, T2>(provider_id: T0, model_id: T1, session_id: T2) {
-  call_host "model.probe"
-    (crate::json::object
-       ([
-          ("providerID", crate::json::string(provider_id)),
-          ("modelID", crate::json::string(model_id)),
-        ]
-       /*RT-TODO append*/ +        match session_id {
-       Some(id) if id != "" => [ ("sessionID", crate::json::string(id)) ],
-       _ => Vec::new()))
+pub fn model_probe(provider_id: String, model_id: RtTodo, session_id: crate::json::Json) -> bool {
+  call_host( "model.probe"
+    (crate::json::Json::Object
+       (vec!rt_append([
+          ("providerID".to_string(), crate::json::Json::String(provider_id)),
+          ("modelID".to_string(), crate::json::Json::String(model_id)),
+        ], match) session_id {
+       Some(id) if id != "" => vec![ ("sessionID".to_string(), crate::json::Json::String(id)) ],
+       _ => Vec::new())))
 
 // save.status {sessionID} -> {count, limit, rotate,
 // saveModel, model}: host truth for the cxu save call limit
@@ -602,9 +570,9 @@ pub fn model_probe<T0, T1, T2>(provider_id: T0, model_id: T1, session_id: T2) {
 }}
 
 
-pub fn save_status<T0>(session_id: T0) {
-  call_host "save.status"
-    (crate::json::object [ ("sessionID", crate::json::string(session_id)) ])
+pub fn save_status(session_id: String) -> RtTodo {
+  call_host( "save.status"
+    (crate::json::Json::Object(vec![ ("sessionID".to_string(), crate::json::Json::String(session_id)) ])))
 
 // priten.status {sessionID} -> {enabled, model, interval,
 // count, maxConsecutive, consecutive, note}: host truth for
@@ -614,9 +582,9 @@ pub fn save_status<T0>(session_id: T0) {
 }
 
 
-pub fn priten_status<T0>(session_id: T0) {
-  call_host "priten.status"
-    (crate::json::object [ ("sessionID", crate::json::string(session_id)) ])
+pub fn priten_status(session_id: String) -> RtTodo {
+  call_host( "priten.status"
+    (crate::json::Json::Object(vec![ ("sessionID".to_string(), crate::json::Json::String(session_id)) ])))
 
 // Upstream session id override hook: replace the session
 // id sent upstream (identity headers, affinity,
@@ -630,75 +598,69 @@ pub fn priten_status<T0>(session_id: T0) {
 }
 
 
-pub fn set_upstream_session_id<T0, T1>(session_id: T0, upstream_id: T1) {
-  call_host "session.upstream_id"
-    (crate::json::object
-       [
-         ("sessionID", crate::json::string(session_id)),
-         ("action", crate::json::string("set")),
-         ("upstreamID", crate::json::string(upstream_id)),
-       ])
+pub fn set_upstream_session_id(session_id: String, upstream_id: RtTodo) -> RtTodo {
+  call_host( "session.upstream_id"
+    (crate::json::Json::Object(vec![
+         ("sessionID".to_string(), crate::json::Json::String(session_id)),
+         ("action".to_string(), crate::json::Json::String("set".to_string())),
+         ("upstreamID".to_string(), crate::json::Json::String(upstream_id)),
+       ])))
 }
 
 
-pub fn clear_upstream_session_id<T0>(session_id: T0) {
-  call_host "session.upstream_id"
-    (crate::json::object
-       [
-         ("sessionID", crate::json::string(session_id)),
-         ("action", crate::json::string("clear")),
-       ])
+pub fn clear_upstream_session_id(session_id: String) -> RtTodo {
+  call_host( "session.upstream_id"
+    (crate::json::Json::Object(vec![
+         ("sessionID".to_string(), crate::json::Json::String(session_id)),
+         ("action".to_string(), crate::json::Json::String("clear".to_string())),
+       ])))
 }
 
 
-pub fn rotate_upstream_session_id<T0>(session_id: T0) {
-  call_host "session.upstream_id"
-    (crate::json::object
-       [
-         ("sessionID", crate::json::string(session_id)),
-         ("action", crate::json::string("rotate")),
-       ])
+pub fn rotate_upstream_session_id(session_id: String) -> RtTodo {
+  call_host( "session.upstream_id"
+    (crate::json::Json::Object(vec![
+         ("sessionID".to_string(), crate::json::Json::String(session_id)),
+         ("action".to_string(), crate::json::Json::String("rotate".to_string())),
+       ])))
 }
 
 
-pub fn session_spawn<T0, T1, T2, T3, T4, T5>(directory: T0, prompt: T1, agent: T2, model: T3, title: T4, background: T5) {
+pub fn session_spawn(directory: String, prompt: String, agent: String, model: String, title: String, background: crate::json::Json) -> Option<RtTodo> {
   let optional = |name| match arg0 {
-    Some(value) => [ (name, crate::json::string(value)) ],
+    Some(value) => vec![ (name, crate::json::Json::String(value)) ],
     None => Vec::new(),
   }
   ;
-  call_host "session.spawn"
-    (crate::json::object
-       ([
-          ("directory", crate::json::string(directory)),
-          ("prompt", crate::json::string(prompt)),
-        ]
-       /*RT-TODO append*/ + optional "agent" agent /*RT-TODO append*/ + optional "model" model
-       /*RT-TODO append*/ + optional "title" title
-       /*RT-TODO append*/ +        match background {
-       Some(background) => [ ("background", crate::json::bool(background)) ],
-       None => Vec::new())),
+  call_host( "session.spawn"
+    (crate::json::Json::Object
+       (vec!rt_append([
+          ("directory".to_string(), crate::json::Json::String(directory)),
+          ("prompt".to_string(), crate::json::Json::String(prompt)),
+        ], optional) "agent" rt_append(agent, optional) "model" rt_append(model, optional) "title" rt_append(title, match) background {
+       Some(background) => vec![ ("background".to_string(), crate::json::Json::Bool(background)) ],
+       None => Vec::new()))),
 }}
 
 
-pub fn session_status<T0>(session_id: T0) {
-  call_host "session.status"
-    (crate::json::object [ ("sessionID", crate::json::string(session_id)) ])
+pub fn session_status(session_id: String) -> RtTodo {
+  call_host( "session.status"
+    (crate::json::Json::Object(vec![ ("sessionID".to_string(), crate::json::Json::String(session_id)) ])))
 }
 
 
-pub fn session_abort<T0>(session_id: T0) {
-  call_host "session.abort"
-    (crate::json::object [ ("sessionID", crate::json::string(session_id)) ])
+pub fn session_abort(session_id: String) -> RtTodo {
+  call_host( "session.abort"
+    (crate::json::Json::Object(vec![ ("sessionID".to_string(), crate::json::Json::String(session_id)) ])))
 }
 
 
-pub fn session_list<T0>(directory: T0) {
-  call_host "session.list"
-    (crate::json::object
+pub fn session_list(directory: crate::json::Json) -> Option<RtTodo> {
+  call_host( "session.list"
+    (crate::json::Json::Object
        (match directory {
-        Some(directory) => [ ("directory", crate::json::string(directory)) ],
-        None => Vec::new()))
+        Some(directory) => vec![ ("directory".to_string(), crate::json::Json::String(directory)) ],
+        None => Vec::new())))
 
 // Canonical transform snapshot for a seeded registry state
 // (the [state] load param): agent {agents:[...], default},
@@ -711,183 +673,171 @@ pub fn session_list<T0>(directory: T0) {
 }}
 
 
-pub fn snapshot_of_seed<T0>(state: T0) {
+pub fn snapshot_of_seed(state: RtTodo) -> crate::json::Json {
   let values = match arg0 {
-    crate::json::object(fields) => crate::list::map(snd, fields),
-    crate::json::array(items) => items,
+    crate::json::Json::Object(fields) => rt_list_map(snd, fields),
+    crate::json::Json::Array(items) => items,
     _ => Vec::new(),
   }
   ;
-  let field name json =
-    match crate::json::find(name, json) { Some(value) => value, None => crate::json::object Vec::new( })
+  let mut field = |name, json|
+    match rt_json_find(name, &json) { Some(value) => value(None => crate::json::Json::Object Vec::new( })
   ;
-  let agent = field "agent" state ;
-  let model = field "model" state ;
-  crate::json::object
-    [
-      ( "agent",
-        crate::json::object
-          (("agents", crate::json::array((values (field "agents" agent))))
-          /*RT-TODO cons*/ ::           (match crate::json::find("default", agent) {
-           Some(default) => [ ("default", default) ],
-           None => Vec::new())) ),
+  let agent = field("agent".to_string(), state) ;
+  let model = field("model".to_string(), state) ;
+  crate::json::Json::Object(vec![
+      ("agent".to_string(),
+        crate::json::Json::Object
+          (rt_cons(("agents".to_string(), crate::json::Json::Array((values (field("agents".to_string(), agent))))), (match rt_json_find("default".to_string(), &agent) {
+           Some(default) => vec![ ("default".to_string(), default) ],
+           None => Vec::new()))) ),
           }
-      ( "command",
-        crate::json::array
-          (crate::list::map
+      ("command".to_string(),
+        crate::json::Json::Array
+          (rt_list_map
              (|command|
-               crate::json::object
-                 (("name", field "name" command)
-                 /*RT-TODO cons*/ ::                  (match crate::json::find("description", command) {
-                  Some(description) => [ ("description", description) ],
-                  None => Vec::new()))),
+               crate::json::Json::Object
+                 (rt_cons(("name".to_string(), field("name".to_string(), command)), (match rt_json_find("description".to_string(), &command) {
+                  Some(description) => vec![ ("description".to_string(), description) ],
+                  None => Vec::new())))),
                  }
-             (values (field "command" state))) ),
-      ( "provider",
-        crate::json::array
-          (crate::list::map
+             (values (field("command".to_string(), state)))) ),
+      ("provider".to_string(),
+        crate::json::Json::Array
+          (rt_list_map
              (|record|
-               crate::json::object
-                 ([
-                    ("provider", field "provider" record),
-                    ("models", crate::json::array((values (field "models" record)))),
-                  ]
-                 /*RT-TODO append*/ +                  match crate::json::find("sourceConnection", record) {
-                 Some(connection) => [ ("sourceConnection", connection) ],
+               crate::json::Json::Object
+                 (vec!rt_append([
+                    ("provider".to_string(), field("provider".to_string(), record)),
+                    ("models".to_string(), crate::json::Json::Array((values (field("models".to_string(), record))))),
+                  ], match) rt_json_find("sourceConnection".to_string(), &record) {
+                 Some(connection) => vec![ ("sourceConnection".to_string(), connection) ],
                  None => Vec::new())),
                  }
-             (values (field "provider" state))) ),
-      ( "model",
-        crate::json::object
-          (("models",
-            crate::json::object
-              (match field "models" model {
-               crate::json::object(fields) =>
-                   crate::list::map
+             (values (field("provider".to_string(), state)))) ),
+      ("model".to_string(),
+        crate::json::Json::Object
+          (("models".to_string(),
+            crate::json::Json::Object
+              (match field("models".to_string(), model) rt_cons({
+               crate::json::Json::Object(fields) =>
+                   rt_list_map
                      (|(provider_id, models)|
-                       (provider_id, crate::json::array((values models))))
+                       (provider_id, crate::json::Json::Array((values models))))
                      fields,
                _ => Vec::new())),
-              }
-          /*RT-TODO cons*/ ::           (match crate::json::find("defaultModel", model) {
-           Some(default) => [ ("defaultModel", default) ],
-           None => Vec::new())) ),
+              }, (match rt_json_find("defaultModel".to_string(), &model) {
+           Some(default) => vec![ ("defaultModel".to_string(), default) ],
+           None => Vec::new()))) ),
           }
-    ]
+    ])
 }
 
 
-pub fn strings_json<T0>(values: T0) {
-  crate::json::array((crate::list::map((|value| crate::json::string(value)), values)))
+pub fn strings_json(values: RtTodo) -> crate::json::Json {
+  crate::json::Json::Array((rt_list_map((|value| crate::json::Json::String(value)), values)))
 }
 
 
-pub fn load_result(plugin: ServerPlugin) {
-  let callback_providers providers =
-    crate::json::array
-      (crate::list::map
+pub fn load_result(plugin: ServerPlugin) -> crate::json::Json {
+  let mut callback_providers = |providers|
+    crate::json::Json::Array
+      (rt_list_map
          (|provider, :, callback_provider|
-           crate::json::object
-             ([
-                ("id", crate::json::string(provider.id)),
-                ("hasInit", crate::json::bool(provider.has_init)),
-                ("hasBase", crate::json::bool(provider.has_base)),
-              ]
-             /*RT-TODO append*/ +              match provider.name {
-             Some(name) => [ ("name", crate::json::string(name)) ],
+           crate::json::Json::Object
+             (vec!rt_append([
+                ("id".to_string(), crate::json::Json::String(provider.id)),
+                ("hasInit".to_string(), crate::json::Json::Bool(provider.has_init)),
+                ("hasBase".to_string(), crate::json::Json::Bool(provider.has_base)),
+              ], match) provider.name {
+             Some(name) => vec![ ("name".to_string(), crate::json::Json::String(name)) ],
              None => Vec::new())),
              }
          providers)
   ;
   let default_field = |name| match arg0 {
-    Some(value) => [ (name, crate::json::string(value)) ],
+    Some(value) => vec![ (name, crate::json::Json::String(value)) ],
     None => Vec::new(),
   }
   ;
-  crate::json::object
-    ([
-       ("id", crate::json::string(plugin.id)),
-       ( "hooks",
-         crate::json::array
-           (crate::list::map
+  crate::json::Json::Object
+    (vec![
+       ("id".to_string(), crate::json::Json::String(plugin.id)),
+       ("hooks".to_string(),
+         crate::json::Json::Array
+           (rt_list_map
               (|hook, :, hook|
-                crate::json::object
-                  ([
-                     ("domain", crate::json::string(hook.domain)),
-                     ("name", crate::json::string(hook.name)),
-                   ]
-                  /*RT-TODO append*/ +                   match hook.provider_id {
+                crate::json::Json::Object
+                  (rt_append([
+                     ("domain".to_string(), crate::json::Json::String(hook.domain)),
+                     ("name".to_string(), crate::json::Json::String(hook.name)),
+                   ], match) hook.provider_id {
                   Some(provider_id) =>
-                      [ ("providerID", crate::json::string(provider_id)) ],
+                      [ ("providerID".to_string(), crate::json::Json::String(provider_id)) ],
                   None => Vec::new())),
                   }
               plugin.hooks) ),
-       ( "tools",
-         crate::json::array
-           (crate::list::map
+       ("tools".to_string(),
+         crate::json::Json::Array
+           (rt_list_map
               (|tool, :, tool|
-                crate::json::object
-                  ([
-                     ("name", crate::json::string(tool.name)),
-                     ("description", crate::json::string(tool.description)),
-                   ]
-                  /*RT-TODO append*/ + (match tool.input {
-                     Some(input) => [ ("input", input) ],
-                     None => Vec::new()),
-                  }
-                  /*RT-TODO append*/ +                   let options =
-                    (match tool.codemode {
-                     Some(value) => [ ("codemode", crate::json::bool(value)) ],
-                     None => Vec::new()),
-                    }
-                    /*RT-TODO append*/ +                     match tool.permission {
-                    Some(value) => [ ("permission", crate::json::string(value)) ],
+                crate::json::Json::Object
+                  (rt_append(rt_append([
+                     ("name".to_string(), crate::json::Json::String(tool.name)),
+                     ("description".to_string(), crate::json::Json::String(tool.description)),
+                   ], (match tool.input {
+                     Some(input) => [ ("input".to_string(), input) ],
+                     None => Vec::new())),
+                  }, let) options =
+                    rt_append((match tool.codemode {
+                     Some(value) => [ ("codemode".to_string(), crate::json::Json::Bool(value)) ],
+                     None => Vec::new(),
+                    }, match) tool.permission {
+                    Some(value) => [ ("permission".to_string(), crate::json::Json::String(value)) ],
                     None => Vec::new(),
                     }
                   ,
                   match options {
                   Vec::new() => Vec::new(),
-                  _ => [ ("options", crate::json::object(options)) ])),
+                  _ => [ ("options".to_string(), crate::json::Json::Object(options)) ])),
                   }
               plugin.tools) ),
-       ( "commands",
-         crate::json::array
-           (crate::list::map
+       ("commands".to_string(),
+         crate::json::Json::Array
+           (rt_list_map
               (|command, :, command|
-                crate::json::object
-                  (("name", crate::json::string(command.name))
-                  /*RT-TODO cons*/ ::                   (match command.description {
+                crate::json::Json::Object
+                  (rt_cons(("name".to_string(), crate::json::Json::String(command.name)), (match command.description {
                    Some(description) =>
-                       [ ("description", crate::json::string(description)) ],
-                   None => Vec::new()))),
+                       [ ("description".to_string(), crate::json::Json::String(description)) ],
+                   None => Vec::new())))),
                   }
               plugin.commands) ),
-       ( "rpcs",
-         crate::json::array
-           (crate::list::map((|rpc, :, rpc| crate::json::string(rpc.id)), plugin.rpcs)) ),
-       ("transforms", plugin.transforms ()),
-       ( "artifactProviders",
-         crate::json::array
-           (crate::list::map
+       ("rpcs".to_string(),
+         crate::json::Json::Array
+           (rt_list_map((|rpc, :, rpc| crate::json::Json::String(rpc.id)), plugin.rpcs)) ),
+       ("transforms".to_string(), plugin.transforms ()),
+       ("artifactProviders".to_string(),
+         crate::json::Json::Array
+           (rt_list_map
               (|provider, :, artifact_provider|
-                crate::json::object
-                  [
-                    ("id", crate::json::string(provider.id)),
-                    ("name", crate::json::string(provider.name)),
-                    ("capabilities", strings_json provider.capabilities),
-                    ("audiences", strings_json provider.audiences),
-                    ( "defaultAudience",
-                      crate::json::string(provider.default_audience) ),
-                    ("prompt", crate::json::string(provider.prompt)),
-                    ("hasRead", crate::json::bool(provider.has_read)),
-                  ])
+                crate::json::Json::Object(vec![
+                    ("id".to_string(), crate::json::Json::String(provider.id)),
+                    ("name".to_string(), crate::json::Json::String(provider.name)),
+                    ("capabilities".to_string(), strings_json( provider.capabilities)),
+                    ("audiences".to_string(), strings_json( provider.audiences)),
+                    ("defaultAudience".to_string(),
+                      crate::json::Json::String(provider.default_audience) ),
+                    ("prompt".to_string(), crate::json::Json::String(provider.prompt)),
+                    ("hasRead".to_string(), crate::json::Json::Bool(provider.has_read)),
+                  ]))
               plugin.artifact_providers) ),
-       ("vcsProviders", callback_providers plugin.vcs_providers),
-       ( "worktreeProviders",
-         callback_providers plugin.worktree_providers ),
+       ("vcsProviders".to_string(), callback_providers( plugin.vcs_providers)),
+       ("worktreeProviders".to_string(),
+         callback_providers( plugin.worktree_providers) ),
      ]
-    /*RT-TODO append*/ + default_field "artifactDefault" plugin.artifact_default
-    /*RT-TODO append*/ + default_field "vcsDefault" plugin.vcs_default
-    /*RT-TODO append*/ + default_field "worktreeDefault" plugin.worktree_default)
+    + /*append*/ default_field("artifactDefault".to_string(), plugin.artifact_default)
+    + /*append*/ default_field("vcsDefault".to_string(), plugin.vcs_default)
+    + /*append*/ default_field("worktreeDefault".to_string(), plugin.worktree_default))
 }
 

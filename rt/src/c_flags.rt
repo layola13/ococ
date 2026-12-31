@@ -17,30 +17,38 @@
 // that also fooled CET audit counts.  Enabling IBT instead
 // would fault on indirect calls into OCaml code.
 
-pub fn enabled<T0>(name: T0) {
-  match crate::sys::getenv_opt(name) {
-  Some("1" | "true" | "yes") => true,
-  _ => false,
-}}
+pub fn enabled(name: &str) -> bool {
+    match std::env::var(name) {
+        Ok(value) => value == "1" || value == "true" || value == "yes",
+        Err(_) => false,
+    }
+}
 
 pub fn rt_main_entry() {
-  let os_type = if crate::array::length(crate)::sys::argv > 1 { crate::sys::argv.(1) } else { crate::sys::os_type ;
-  let arch = if crate::array::length(crate)::sys::argv > 2 { crate::sys::argv.(2) } else { "" ;
-  let win32 = os_type = "Win32" ;
-  let glibc_linux =
-    (!win32) && (!(enabled "OCC_STATIC")) && !(enabled "OCC_TERMUX")
-  ;
-  let flags = [ "-D_GNU_SOURCE", "-O2" ] ;
-  let flags = if win32 { flags } else { flags /*RT-TODO append*/ + [ "-fPIC" ] ;
-  let flags =
+    let argv: Vec<String> = std::env::args().collect();
+    let os_type = if argv.len() > 1 {
+        argv[1].clone()
+    } else {
+        // Sys.os_type on the Unix builds this port targets.
+        "Unix".to_string()
+    };
+    let arch = if argv.len() > 2 {
+        argv[2].clone()
+    } else {
+        String::new()
+    };
+    let win32 = os_type == "Win32";
+    let glibc_linux = !win32 && !enabled("OCC_STATIC") && !enabled("OCC_TERMUX");
+    let mut flags = vec!["-D_GNU_SOURCE".to_string(), "-O2".to_string()];
+    if !win32 {
+        flags.push("-fPIC".to_string());
+    }
     if glibc_linux {
-      flags /*RT-TODO append*/ + [ "-fstack-protector-strong", "-D_FORTIFY_SOURCE=3" ]
-    } else { flags
-  ;
-  let flags =
-    if (!win32) && (arch = "amd64" || arch = "x86_64") {
-      flags /*RT-TODO append*/ + [ "-fcf-protection=none" ]
-    } else { flags
-  ;
-  crate::printf::printf("({})", (crate::string::concat(" ", flags)))
-}}}}}}
+        flags.push("-fstack-protector-strong".to_string());
+        flags.push("-D_FORTIFY_SOURCE=3".to_string());
+    }
+    if !win32 && (arch == "amd64" || arch == "x86_64") {
+        flags.push("-fcf-protection=none".to_string());
+    }
+    print!("({})", flags.join(" "));
+}

@@ -1,118 +1,484 @@
-// Ported from lib/provider_plugins.ml (ococ 0.1.249), part 03.
-// RT-TODO: split from p01 to keep every .rt <1000 lines.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/provider_plugins.ml (ococ 0.1.249), part 3 of 3.
 
-/* ---------- gateways: litellm/portkey/kong/bifrost/modal ---------- */
+use super::p01::*;
+use super::p02::*;
 
-// RT-TODO: nested module/functor
-pub mod gateway_plugin { // RT-TODO module
-  pub struct Spec {
-    pub provider_id: String,
-    pub key_env: Vec<String>,
-    pub base_url_env: Vec<String>,
-    pub key_header: Option<String>,
-    pub default_root: Option<String>,
-    pub non_chat_markers: Vec<String>,
-    pub max_pages: Option<i64>,
-  }
+// ---------- attribution.ts ----------
 
-  pub fn litellm() -> RtAny {
-    {
-      provider_id = "litellm";
-      key_env = [ "LITELLM_API_KEY"; "LITELLM_PROXY_API_KEY" ];
-      base_url_env = [ "LITELLM_BASE_URL"; "LITELLM_PROXY_URL" ];
-      key_header = None;
-      default_root = None;
-      non_chat_markers = [];
-      max_pages = None;
+pub mod attribution {
+    use super::*;
+
+    #[derive(Clone, Debug, PartialEq, Drop)]
+    pub enum UserWins {
+        All,
+        Keys(Vec<String>),
+    }
+    pub type user_wins = UserWins; // OCaml type name alias
+    pub use UserWins::{All, Keys};
+
+    #[derive(Clone, Debug, PartialEq, Drop)]
+    pub struct Rule {
+        pub id: String,
+        pub package: String,
+        pub base_url: Option<String>,
+        pub headers: Vec<(String, String)>,
+        pub user_wins: UserWins,
+        pub configured_only: bool,
+        pub active_only: bool,
+        pub provider_id: Option<String>,
+    }
+    pub type rule = Rule; // OCaml type name alias
+
+    pub fn referer() -> Vec<(String, String)> {
+        vec![
+            ("HTTP-Referer".to_string(), "https://opencode.ai/".to_string()),
+            ("X-Title".to_string(), "opencode".to_string()),
+        ]
     }
 
-  }
-  pub fn portkey() -> RtAny {
-    {
-      provider_id = "portkey";
-      key_env = [ "PORTKEY_API_KEY" ];
-      base_url_env = [ "PORTKEY_BASE_URL" ];
-      key_header = Some "x-portkey-api-key";
-      default_root = Some "https://api.portkey.ai";
-      non_chat_markers =
-        [ "embed"; "rerank"; "moderation"; "whisper"; "transcribe"; "tts";
-          "dall-e"; "image-gen" ];
-      max_pages = Some 50;
+    pub const openai_compatible: &str = "@opencode/ai/providers/openai-compatible";
+
+    fn rule(
+        id: &str,
+        package: &str,
+        base_url: Option<&str>,
+        headers: Vec<(String, String)>,
+        user_wins: UserWins,
+        configured_only: bool,
+        active_only: bool,
+        provider_id: Option<&str>,
+    ) -> Rule {
+        Rule {
+            id: id.to_string(),
+            package: package.to_string(),
+            base_url: base_url.map(|url| url.to_string()),
+            headers,
+            user_wins,
+            configured_only,
+            active_only,
+            provider_id: provider_id.map(|id| id.to_string()),
+        }
     }
 
-  }
-  pub fn kong() -> RtAny {
-    {
-      provider_id = "kong";
-      key_env = [ "KONG_API_KEY" ];
-      base_url_env = [ "KONG_BASE_URL" ];
-      key_header = Some "apikey";
-      default_root = None;
-      non_chat_markers = [];
-      max_pages = None;
+    pub fn kilo() -> Rule {
+        rule(
+            "opencode.provider.kilo",
+            openai_compatible,
+            Some("https://api.kilo.ai/api/gateway"),
+            referer(),
+            UserWins::Keys(Vec::new()),
+            false,
+            false,
+            None,
+        )
     }
 
-  }
-  pub fn bifrost() -> RtAny {
-    {
-      provider_id = "bifrost";
-      key_env = [ "BIFROST_API_KEY" ];
-      base_url_env = [ "BIFROST_BASE_URL" ];
-      key_header = Some "x-bf-vk";
-      default_root = None;
-      non_chat_markers =
-        [ "embed"; "rerank"; "moderation"; "whisper"; "transcri"; "tts";
-          "dall-e"; "image"; "audio"; "realtime"; "speech"; "container" ];
-      max_pages = Some 20;
+    pub fn zenmux() -> Rule {
+        rule(
+            "opencode.provider.zenmux",
+            openai_compatible,
+            Some("https://zenmux.ai/api/v1"),
+            referer(),
+            UserWins::All,
+            false,
+            false,
+            None,
+        )
     }
 
-  }
-  pub fn is_chat_model(spec: RtAny, id: RtAny) -> RtAny {
-    not (rt_list_exists (fun marker -> contains_ci marker id) spec.non_chat_markers)
+    pub fn nvidia() -> Rule {
+        let mut headers = referer();
+        headers.push((
+            "X-BILLING-INVOKE-ORIGIN".to_string(),
+            "OpenCode".to_string(),
+        ));
+        rule(
+            "opencode.provider.nvidia",
+            openai_compatible,
+            Some("https://integrate.api.nvidia.com/v1"),
+            headers,
+            UserWins::Keys(vec!["X-BILLING-INVOKE-ORIGIN".to_string()]),
+            false,
+            false,
+            None,
+        )
+    }
 
-  /* LiteLLM chat modes kept from deployment discovery. */
-  }
-  pub fn litellm_chat_mode(mode: RtAny) -> RtAny {
-    mode = "chat" || mode = "responses"
+    pub fn cerebras() -> Rule {
+        rule(
+            "opencode.provider.cerebras",
+            "@opencode/ai/providers/cerebras",
+            None,
+            vec![(
+                "X-Cerebras-3rd-Party-Integration".to_string(),
+                "opencode".to_string(),
+            )],
+            UserWins::Keys(Vec::new()),
+            false,
+            false,
+            // Only the catalog cerebras provider, not a custom
+            // provider that merely uses the cerebras package.
+            Some("cerebras"),
+        )
+    }
 
-  /* discovery.ts Vec<gateway> cache key: one SharedCache entry
-     per provider connection, so a credential, key, header,
-     format, Vec<or>-URL change refetches at once while an
-     unchanged gateway refreshes on the cache interval. Secrets
-     enter only as fingerprints. */
-  let discovery_cache_key ~provider_id ~credential_id ~api_key ~headers
-      ~format ~list_url =
-    let headers_text =
-      headers
-      |> rt_list_map (fun (name, value) -> name + "=" + value)
-      |> rt_string_concat "\n"
-    in
-    rt_string_concat ":"
-      [
-        "gateway-discovery";
-        provider_id;
-        credential_id;
-        crate::shared_cache::fingerprint (rt_option_value api_key default: "");
-        crate::shared_cache::fingerprint headers_text;
-        format;
-        list_url;
-      ]
-  }
+    pub fn llmgateway() -> Rule {
+        let mut headers = referer();
+        headers.push(("X-Source".to_string(), "opencode".to_string()));
+        rule(
+            "opencode.provider.llmgateway",
+            openai_compatible,
+            Some("https://api.llmgateway.io/v1"),
+            headers,
+            UserWins::Keys(Vec::new()),
+            true,
+            true,
+            None,
+        )
+    }
+
+    pub fn rules() -> Vec<Rule> {
+        vec![kilo(), zenmux(), nvidia(), cerebras(), llmgateway()]
+    }
+
+    pub fn base_url_of(
+        provider: &crate::models_catalog::ProviderInfo,
+    ) -> Option<String> {
+        provider
+            .settings
+            .as_ref()
+            .and_then(|settings| json_string(settings, "baseURL"))
+    }
+
+    pub fn matches(
+        configured: Option<&[String]>,
+        rule: &Rule,
+        provider: &crate::models_catalog::ProviderInfo,
+    ) -> bool {
+        !(rule.active_only
+            && provider.activation == crate::models_catalog::Activation::Disabled)
+            && provider.package == rule.package
+            && match &rule.provider_id {
+                None => true,
+                Some(id) => &provider.id == id,
+            }
+            && match &rule.base_url {
+                None => true,
+                Some(url) => base_url_of(provider).as_deref() == Some(url.as_str()),
+            }
+            && match configured {
+                None => true,
+                Some(ids) => ids.contains(&provider.id),
+            }
+    }
+
+    /* stamp: user-configured values stay for userWins headers (all of
+       them when userWins is true); the rest are overwritten. */
+    pub fn stamp(
+        rule: &Rule,
+        current: Option<&[(String, String)]>,
+    ) -> Vec<(String, String)> {
+        let kept: Vec<String> = match &rule.user_wins {
+            UserWins::All => rule
+                .headers
+                .iter()
+                .map(|(key, _)| key.clone())
+                .collect(),
+            UserWins::Keys(keys) => keys.clone(),
+        };
+        let current: Vec<(String, String)> =
+            current.map(|current| current.to_vec()).unwrap_or_default();
+        let mut headers = current.clone();
+        for (key, value) in &rule.headers {
+            if kept.contains(key)
+                && current.iter().any(|(current_key, _)| current_key == key)
+            {
+                continue;
+            }
+            if let Some(entry) = headers.iter_mut().find(|(k, _)| k == key) {
+                entry.1 = value.clone();
+            } else {
+                headers.push((key.clone(), value.clone()));
+            }
+        }
+        headers
+    }
+
+    pub fn apply(
+        configured: Option<&[String]>,
+        rule: &Rule,
+        providers: &[crate::models_catalog::ProviderInfo],
+    ) -> Vec<crate::models_catalog::ProviderInfo> {
+        providers
+            .iter()
+            .map(|provider| {
+                if matches(configured, rule, provider) {
+                    let mut provider = provider.clone();
+                    provider.headers =
+                        Some(stamp(rule, provider.headers.as_deref()));
+                    provider
+                } else {
+                    provider.clone()
+                }
+            })
+            .collect()
+    }
 }
 
+// ---------- registry ----------
 
-// RT-TODO: nested module/functor
-pub mod modal { // RT-TODO module
-  pub fn env_name() -> RtAny {
-    "MODAL_PROXY_TOKEN"
-
-  }
-  pub fn models_cache_key(connection_key: RtAny, fingerprint: RtAny, base_url: RtAny) -> RtAny {
-    "modal:"
-    + rt_option_value connection_key default: "env:MODAL_PROXY_TOKEN"
-    + ":" + fingerprint + ":" + strip_trailing_slashes base_url
-  }
+fn with_discovery(
+    mut plugin: Plugin,
+    discovery_path: &str,
+    default_base_url: Option<&str>,
+) -> Plugin {
+    plugin.discovery_path = Some(discovery_path.to_string());
+    plugin.default_base_url =
+        default_base_url.map(|url| url.to_string());
+    plugin
 }
 
+fn with_key_header(mut plugin: Plugin, key_header: &str) -> Plugin {
+    plugin.key_header = Some(key_header.to_string());
+    plugin
+}
+
+fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| value.to_string()).collect()
+}
+
+pub fn all() -> Vec<Plugin> {
+    vec![
+        plugin(
+            "opencode.provider.github.copilot",
+            "github-copilot",
+            vec![
+                oauth_method("device", "Login with GitHub Copilot"),
+                env_method(strings(&["COPILOT_GITHUB_TOKEN"])),
+            ],
+        ),
+        plugin(
+            "opencode.provider.azure",
+            "azure",
+            vec![
+                env_method(strings(&[
+                    "AZURE_API_KEY",
+                    "AZURE_COGNITIVE_SERVICES_API_KEY",
+                ])),
+                key_method(None, "API key"),
+                external_method("azure-cli", "Microsoft Entra ID (Azure CLI)"),
+            ],
+        ),
+        plugin(
+            "opencode.provider.cloudflare.ai.gateway",
+            "cloudflare-ai-gateway",
+            vec![key_method(
+                Some(vec![
+                    cloudflare::account_field(),
+                    cloudflare::gateway_field(),
+                ]),
+                "Gateway API token",
+            )],
+        ),
+        plugin(
+            "opencode.provider.cloudflare.workers.ai",
+            "cloudflare-workers-ai",
+            vec![
+                env_method(strings(&[
+                    "CLOUDFLARE_API_KEY",
+                    "CLOUDFLARE_WORKERS_AI_TOKEN",
+                    "CLOUDFLARE_API_TOKEN",
+                ])),
+                key_method(
+                    Some(vec![cloudflare::account_field()]),
+                    "API key",
+                ),
+            ],
+        ),
+        with_discovery(
+            plugin(
+                "opencode.provider.openrouter",
+                "openrouter",
+                vec![
+                    env_method(strings(&["OPENROUTER_API_KEY"])),
+                    key_method(None, "API key"),
+                ],
+            ),
+            "/models/user?output_modalities=all",
+            Some(openrouter::default_base_url),
+        ),
+        plugin(
+            "opencode.provider.xai",
+            "xai",
+            vec![
+                oauth_method("device", "SuperGrok Subscription"),
+                key_method(None, "Manually enter API Key"),
+            ],
+        ),
+        plugin(
+            "opencode.provider.chatgpt",
+            "openai",
+            vec![
+                oauth_method("chatgpt-token-sharing", "Sign in with ChatGPT"),
+                oauth_method("chatgpt-browser", "Codex browser (legacy)"),
+                oauth_method("chatgpt-headless", "Codex device code (legacy)"),
+            ],
+        ),
+        plugin(
+            "opencode.provider.digitalocean",
+            "digitalocean",
+            vec![oauth_method("browser", "Login with DigitalOcean")],
+        ),
+        plugin(
+            "opencode.provider.claude-agent",
+            claude_agent::provider_id,
+            vec![external_method("claude-login", "Claude Agent")],
+        ),
+        plugin(
+            "opencode.provider.gitlab",
+            "gitlab",
+            vec![
+                oauth_method("pkce", "Login with GitLab (OAuth)"),
+                env_method(strings(&["GITLAB_TOKEN"])),
+            ],
+        ),
+        with_discovery(
+            plugin(
+                "opencode.provider.ollama",
+                "ollama",
+                vec![key_method(None, "API key")],
+            ),
+            "/api/tags",
+            Some(ollama::origin),
+        ),
+        with_discovery(
+            plugin(
+                "opencode.provider.lmstudio",
+                "lmstudio",
+                vec![key_method(None, "API key")],
+            ),
+            "/api/v1/models",
+            Some(lmstudio::origin),
+        ),
+        with_discovery(
+            plugin(
+                "opencode.provider.vllm",
+                "vllm",
+                vec![key_method(None, "API key")],
+            ),
+            "/v1/models",
+            Some(vllm::origin),
+        ),
+        with_discovery(
+            plugin(
+                "opencode.provider.litellm",
+                "litellm",
+                vec![
+                    oauth_method("browser", "Sign in with LiteLLM"),
+                    key_method(None, "LiteLLM API key"),
+                    env_method(gateway_plugin::litellm().key_env),
+                ],
+            ),
+            "/v1/models",
+            None,
+        ),
+        {
+            let mut plugin = with_key_header(
+                plugin(
+                    "opencode.provider.portkey",
+                    "portkey",
+                    vec![
+                        key_method(None, "Portkey API key"),
+                        env_method(strings(&["PORTKEY_API_KEY"])),
+                    ],
+                ),
+                "x-portkey-api-key",
+            );
+            plugin.default_base_url = Some("https://api.portkey.ai".to_string());
+            plugin
+        },
+        with_key_header(
+            plugin(
+                "opencode.provider.kong",
+                "kong",
+                vec![
+                    key_method(None, "Kong API key"),
+                    env_method(strings(&["KONG_API_KEY"])),
+                ],
+            ),
+            "apikey",
+        ),
+        with_key_header(
+            plugin(
+                "opencode.provider.bifrost",
+                "bifrost",
+                vec![
+                    key_method(None, "Bifrost virtual key"),
+                    env_method(strings(&["BIFROST_API_KEY"])),
+                ],
+            ),
+            "x-bf-vk",
+        ),
+        plugin(
+            "opencode.provider.databricks",
+            "databricks",
+            vec![env_method(strings(&["DATABRICKS_TOKEN"]))],
+        ),
+        plugin(
+            "opencode.provider.neon",
+            "neon",
+            vec![env_method(strings(&["NEON_AI_GATEWAY_TOKEN"]))],
+        ),
+        plugin(
+            "opencode.provider.modal",
+            "modal",
+            vec![
+                env_method(strings(&[modal::env_name])),
+                key_method(None, "API key"),
+            ],
+        ),
+        plugin(
+            "opencode.provider.poe",
+            "poe",
+            vec![oauth_method("browser", "Login with Poe (browser)")],
+        ),
+        plugin(
+            "opencode.provider.sap.ai.core",
+            "sap-ai-core",
+            vec![env_method(strings(&["AICORE_SERVICE_KEY"]))],
+        ),
+        plugin(
+            "opencode.provider.snowflake.cortex",
+            "snowflake-cortex",
+            vec![
+                key_method(None, "Paste PAT or bearer <redacted>"),
+                env_method(strings(&[
+                    "SNOWFLAKE_CORTEX_TOKEN",
+                    "SNOWFLAKE_CORTEX_PAT",
+                ])),
+                oauth_method(
+                    "browser",
+                    "Login with Snowflake (External Browser)",
+                ),
+            ],
+        ),
+    ]
+}
+
+pub fn find(provider_id: &str) -> Option<Plugin> {
+    all()
+        .into_iter()
+        .find(|plugin| plugin.provider_id == provider_id)
+}
+
+pub fn env_names(provider_id: &str) -> Vec<String> {
+    match find(provider_id) {
+        None => Vec::new(),
+        Some(plugin) => plugin
+            .methods
+            .iter()
+            .filter(|method| method.kind == MethodKind::Env)
+            .flat_map(|method| method.env_names.clone())
+            .collect(),
+    }
+}

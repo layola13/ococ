@@ -7,427 +7,354 @@
 // reconstructed to positional with None/Some), String/Vec ownership.
 // Part p03 of tui_pixel (split at top-level declaration boundaries).
 use super::*;
+use super::{notty_attr, notty_image};
 
-pub fn media_viewer_image<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7, Arg8>(mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut index: i64, mut playing: bool,
-mut position: i64, mut duration: i64, mut muted: Arg0, mut volume: Arg1, mut loop_: Arg2, mut info: Arg3, mut keys: Arg4, mut keys_scroll: Arg5, mut osd: Arg6, mut zoom: Arg7, mut items: Vec<Arg8>){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.background_base;
-        {
-            let mut count = (items.len() as i64);
-            {
-                let mut index = crate::tui_screens::image_clamp_index(count, index);
-                {
-                    let mut item = items.get((index) as usize).cloned();
-                    {
-                        let mut roomy = crate::tui_screens::media_roomy(height);
-                        {
-                            let mut margin = if roomy {
-                                1
-                            }
-                            else {
-                                0
-                            };
-                            {
-                                let mut name = match item {
-                                    Some(item) => { crate::tui_screens::media_name(item) },
-                                    None => {
-                                        "".to_string()
-                                    },};
-                                {
-                                    let mut right = format!("{} of {}  esc", ((index + 1)), count);
-                                    {
-                                        let mut name_w = std::cmp::max(0, ((((width - 4) - crate::tui::text_width(right)) - 2)));
-                                        {
-                                            let mut header = row(bg, width, (notty_image::hcat(vec![fill(2, 1, bg), text(Some(theme.text_base), bg, Some(((!new_designs))), (std::cmp::min(name_w, (crate::tui::text_width(name)))), (crate::tui::truncate(name_w, name))), fill((std::cmp::max(0, ((((width - 4) - std::cmp::min(name_w, (crate::tui::text_width(name)))) - crate::tui::text_width(right))))), 1, bg), text(Some(theme.text_muted), bg, None, (crate::tui::text_width(right)), right), fill(2, 1, bg)])));
-                                            {
-                                                let mut playable = match item {
-                                                    Some(item) => {
-                                                        (crate::tui_screens::media_is_playable(item) && (crate::tui_screens::media_unsupported(item) == None))
-                                                    },
-                                                    None => {
-                                                        false
-                                                    },};
-                                                {
-                                                    let mut filmstrip = crate::tui_screens::media_filmstrip(height, count);
-                                                    {
-                                                        let mut controls_h = if playable {
-                                                            (margin + 1)
-                                                        }
-                                                        else {
-                                                            0
-                                                        };
-                                                        {
-                                                            let mut strip_h = if filmstrip {
-                                                                (1 + 5)
-                                                            }
-                                                            else {
-                                                                0
-                                                            };
-                                                            {
-                                                                let mut stage_h = std::cmp::max(1, (((((((height - margin) - 1) - margin) - controls_h) - strip_h) - margin)));
-                                                                {
-                                                                    let mut failure = match item {
-                                                                        None => {
-                                                                            Some(vec!["No preview for this file".to_string(), "".to_string()])
-                                                                        },
-                                                                        Some(item) => {
-                                                                            (match crate::tui_screens::media_unsupported(item) {
-                                                                                failure @ Some(_) => {
-                                                                                    failure
-                                                                                },
-                                                                                None => {
-                                                                                    if (item.kind == crate::tui_screens::Media_image) {
-                                                                                        match image_of_item(theme, width, stage_h, item) {
-                                                                                            Some(_) => {
-                                                                                                None
-                                                                                            },
-                                                                                            None => {
-                                                                                                Some(vec!["Couldn't load this image".to_string()])
-                                                                                            },}}
-                                                                                    else {
-                                                                                        None
-                                                                                    }},})},};
-                                                                    {
-                                                                        let mut stage = match (item, failure) {
-                                                                            (_, Some(lines)) => {
-                                                                                media_failure_box(theme, bg, width, stage_h, lines)
-                                                                            },
-                                                                            (Some(item), None) if (item.kind == crate::tui_screens::Media_image) => {
-                                                                                (match image_of_item(theme, width, stage_h, item) {
-                                                                                    Some(img) => {
-                                                                                        exact(bg, width, stage_h, img)
-                                                                                    },
-                                                                                    None => {
-                                                                                        fill(width, stage_h, bg)
-                                                                                    },})},
-                                                                            (Some(_), None) => {
-                                                                                /* playable video stage: play/pause mark, no decoder */ exact(bg, width, stage_h, (notty_image::vsnap(Middle, stage_h, (notty_image::hsnap(Middle, width, (text(Some(theme.text_base), bg, None, 1, (if playing {
-                                                                                    "⏸".to_string()
-                                                                                }
-                                                                                else {
-                                                                                    "▶".to_string()
-                                                                                }))))))))},
-                                                                            (None, None) => {
-                                                                                fill(width, stage_h, bg)
-                                                                            },};
-                                                                        {
-                                                                            let mut stage = match osd {
-                                                                                None => {
-                                                                                    stage
-                                                                                },
-                                                                                Some(message) => {
-                                                                                    {
-                                                                                        let mut w = (crate::tui::text_width(message) + 4);
-                                                                                        overlay((std::cmp::max(0, ((((width - w)) / 2)))), 1, (row(Some(theme.background_raised_high), w, (notty_image::hcat(vec![fill(2, 1, theme.background_raised_high), text(Some(theme.text_base), Some(theme.background_raised_high), None, (crate::tui::text_width(message)), message), fill(2, 1, theme.background_raised_high)])))),
-                                                                                        stage)
-                                                                                    }},};
-                                                                            {
-                                                                                let mut stage = if (!info) {
-                                                                                    stage
-                                                                                }
-                                                                                else {
-                                                                                    match item {
-                                                                                        None => {
-                                                                                            stage
-                                                                                        },
-                                                                                        Some(item) => {
-                                                                                            {
-                                                                                                let mut dims = match (media_image_source(item)).and_then(image_bytes_of_uri) {
-                                                                                                    Some(bytes) => {
-                                                                                                        crate::image_resize::dimensions(bytes)
-                                                                                                    },
-                                                                                                    None => {
-                                                                                                        None
-                                                                                                    },};
-                                                                                                {
-                                                                                                    let mut rows = concat_vec(vec![("Name".to_string(), crate::tui_util::truncate_middle(name, 40)), ("Type".to_string(), if (item.mime == "".to_string()) {
-                                                                                                        match item.kind {
-                                                                                                            crate::tui_screens::Media_image => {
-                                                                                                                "image".to_string()
-                                                                                                            },
-                                                                                                            crate::tui_screens::Media_video => {
-                                                                                                                "video".to_string()
-                                                                                                            },
-                                                                                                            crate::tui_screens::Media_other => {
-                                                                                                                "other".to_string()
-                                                                                                            },}}
-                                                                                                    else {
-                                                                                                        item.mime
-                                                                                                    }),
-                                                                                                    ("Resolution".to_string(), match dims {
-                                                                                                        Some((w, h)) => {
-                                                                                                            format!("{}×{}", w, h)
-                                                                                                        },
-                                                                                                        None => {
-                                                                                                            "…".to_string()
-                                                                                                        },})],
-                                                                                                    concat_vec((if (item.kind == crate::tui_screens::Media_video) {
-                                                                                                        vec![("Duration".to_string(), if (duration > 0.) {
-                                                                                                            crate::tui_screens::media_format_duration(duration)
-                                                                                                        }
-                                                                                                        else {
-                                                                                                            "…".to_string()
-                                                                                                        }),
-                                                                                                        ("Frame rate".to_string(), "…".to_string()), ("Sound".to_string(), if muted {
-                                                                                                            "muted".to_string()
-                                                                                                        }
-                                                                                                        else {
-                                                                                                            format!("{}%", (int_of_float(((((volume * 100.))).round()))))
-                                                                                                        }),
-                                                                                                        ("Quality".to_string(), "full size".to_string())]
-                                                                                                    }
-                                                                                                    else {
-                                                                                                        vec![]
-                                                                                                    }),
-                                                                                                    concat_vec((match item.path {
-                                                                                                        Some(path) => {
-                                                                                                            (match match (|| -> Result<_, String> {
-                                                                                                                Ok( {
-                                                                                                                    Some((std::fs::metadata(&path)).st_size)
-                                                                                                                })})
-                                                                                                            () {
-                                                                                                                Ok(__v) => __v, _ => {
-                                                                                                                    None
-                                                                                                                },}
-                                                                                                            /* RT-TODO: try/with exception mapping */ {
-                                                                                                                Some(bytes) if (bytes > 0) => {
-                                                                                                                    vec![("Size".to_string(), if (bytes >= 1000000) {
-                                                                                                                        format!("{.1} MB", ((float_of_int(bytes) / 1e6)))
-                                                                                                                    }
-                                                                                                                    else {
-                                                                                                                        format!("{} KB", ((((bytes + 999)) / 1000)))
-                                                                                                                    })]},
-                                                                                                                _ => {
-                                                                                                                    vec![]
-                                                                                                                },})},
-                                                                                                        None => {
-                                                                                                            vec![]
-                                                                                                        },}),
-                                                                                                    concat_vec(vec![("Protocol".to_string(), "blocks".to_string()), ("Zoom".to_string(), if (zoom > 1.) {
-                                                                                                        format!("{}%", (int_of_float(((zoom * 100.)))))
-                                                                                                    }
-                                                                                                    else {
-                                                                                                        "fit".to_string()
-                                                                                                    })],
-                                                                                                    (match crate::tui_screens::media_path(item) {
-                                                                                                        Some(path) => {
-                                                                                                            vec![("Path".to_string(), crate::tui_util::truncate_middle(path, 40))]
-                                                                                                        },
-                                                                                                        None => {
-                                                                                                            vec![]
-                                                                                                        },})))));
-                                                                                                    {
-                                                                                                        let mut inner = rows.into_iter().fold(0, (|acc, (_k, v)| std::cmp::max(acc, ((12 + crate::tui::text_width(v))))));
-                                                                                                        {
-                                                                                                            let mut inner = std::cmp::min(inner, (std::cmp::max(4, ((width - 8)))));
-                                                                                                            {
-                                                                                                                let mut box_w = (inner + 4);
-                                                                                                                {
-                                                                                                                    let line = |(k, v)| notty_image::hcat(vec![text(Some(theme.border_base), Some(theme.background_raised_base), None, 1, "│".to_string()), fill(1, 1, theme.background_raised_base),
-                                                                                                                    exact(Some(theme.background_raised_base), 12, 1, (text(Some(theme.text_muted), Some(theme.background_raised_base), None, 12, k))), exact(Some(theme.background_raised_base),
-                                                                                                                    (std::cmp::max(0, ((inner - 12)))), 1, (text(Some(theme.text_base), Some(theme.background_raised_base), None, (std::cmp::max(0, ((inner - 12)))), (crate::tui::truncate((std::cmp::max(0, ((inner - 12)))), v))))),
-                                                                                                                    fill(1, 1, theme.background_raised_base), text(Some(theme.border_base), Some(theme.background_raised_base), None, 1, "│".to_string())]);
-                                                                                                                    {
-                                                                                                                        let mut title = " Details ".to_string();
-                                                                                                                        {
-                                                                                                                            let mut top = format!("{}{}", "╭─".to_string(), format!("{}{}", title, format!("{}{}", repeat_str("─".to_string(), (std::cmp::max(0, (((box_w - 3) - crate::tui::text_width(title)))))), "╮".to_string())));
-                                                                                                                            {
-                                                                                                                                let mut box_ = notty_image::vcat((cons(text(Some(theme.border_base), Some(theme.background_raised_base), None, box_w, top), concat_vec(rows.into_iter().map(line).collect::<Vec<_>>(), vec![text(Some(theme.border_base), Some(theme.background_raised_base), None, box_w, (format!("{}{}", "╰".to_string(), format!("{}{}", repeat_str("─".to_string(), ((box_w - 2))), "╯".to_string()))))]))));
-                                                                                                                                overlay((std::cmp::max(0, (((width - 2) - box_w)))), 0, box_, stage)
-                                                                                                                            }}}}}}}}}},}};
-                                                                                {
-                                                                                    let mut controls = if (!playable) {
-                                                                                        vec![]
-                                                                                    }
-                                                                                    else {
-                                                                                        concat_vec((if roomy {
-                                                                                            vec![fill(width, 1, bg)]
-                                                                                        }
-                                                                                        else {
-                                                                                            vec![]
-                                                                                        }),
-                                                                                        vec![row(bg, width, (notty_image::hcat(vec![fill(2, 1, bg), media_transport_row(theme, bg, (std::cmp::max(0, ((width - 4)))), 2, playing, position, duration, muted, loop_, true), fill(2, 1, bg)])))])
-                                                                                    };
-                                                                                    {
-                                                                                        let mut strip = if (!filmstrip) {
-                                                                                            vec![]
-                                                                                        }
-                                                                                        else {
-                                                                                            {
-                                                                                                let mut (card_w, first, shown) = crate::tui_screens::media_strip(width, count, index);
-                                                                                                {
-                                                                                                    let mut cards = (0..(shown)).map((|offset| {
-                                                                                                        let mut i = (first + offset);
-                                                                                                        {
-                                                                                                            let mut entry = items[(i) as usize].clone();
-                                                                                                            {
-                                                                                                                let mut current = (i == index);
-                                                                                                                {
-                                                                                                                    let mut border = if current {
-                                                                                                                        theme.selected
-                                                                                                                    }
-                                                                                                                    else {
-                                                                                                                        theme.border_base
-                                                                                                                    };
-                                                                                                                    {
-                                                                                                                        let mut style = if current {
-                                                                                                                            ("┏".to_string(), "┓".to_string(), "┗".to_string(), "┛".to_string(), "━".to_string(), "┃".to_string())
-                                                                                                                        }
-                                                                                                                        else {
-                                                                                                                            ("╭".to_string(), "╮".to_string(), "╰".to_string(), "╯".to_string(), "─".to_string(), "│".to_string())
-                                                                                                                        };
-                                                                                                                        {
-                                                                                                                            let mut (tl, tr, bl, br, hz, vt) = style;
-                                                                                                                            {
-                                                                                                                                let mut inner_w = std::cmp::max(0, ((card_w - 2)));
-                                                                                                                                {
-                                                                                                                                    let mut thumb = match entry.kind {
-                                                                                                                                        crate::tui_screens::Media_image => {
-                                                                                                                                            (match image_of_item(theme, inner_w, 2, entry) {
-                                                                                                                                                Some(img) => {
-                                                                                                                                                    exact(bg, inner_w, 2, img)
-                                                                                                                                                },
-                                                                                                                                                None => {
-                                                                                                                                                    fill(inner_w, 2, bg)
-                                                                                                                                                },})},
-                                                                                                                                        _ => {
-                                                                                                                                            exact(bg, inner_w, 2, (notty_image::vsnap(Middle, 2, (notty_image::hsnap(Middle, inner_w, (text(Some((if crate::tui_screens::media_is_playable(entry) {
-                                                                                                                                                theme.text_base
-                                                                                                                                            }
-                                                                                                                                            else {
-                                                                                                                                                theme.text_muted
-                                                                                                                                            })),
-                                                                                                                                            bg, None, 1, "▶".to_string())))))))
-                                                                                                                                        },};
-                                                                                                                                    {
-                                                                                                                                        let side = |img| notty_image::hcat(vec![text(Some(border), bg, None, 1, vt), exact(bg, inner_w, 1, img), text(Some(border), bg, None, 1, vt)]);
-                                                                                                                                        notty_image::vcat(vec![text(Some(border), bg, None, card_w, (format!("{}{}", tl, format!("{}{}", repeat_str(hz, inner_w), tr)))), side((exact(bg, inner_w, 1, (notty_image::vsnap(Top, 1, thumb))))), side((exact(bg, inner_w, 1, (notty_image::vcrop(1, 0, thumb))))), text(Some(border), bg, None, card_w, (format!("{}{}", bl, format!("{}{}", repeat_str(hz, inner_w), br)))), exact(bg, card_w, 1, (notty_image::hsnap(Middle, card_w, (text(Some((if current {
-                                                                                                                                            theme.text_base
-                                                                                                                                        }
-                                                                                                                                        else {
-                                                                                                                                            theme.text_muted
-                                                                                                                                        })),
-                                                                                                                                        bg, None, (std::cmp::min(card_w, (crate::tui::text_width((crate::tui_util::truncate_middle((crate::tui_screens::media_name(entry)), card_w)))))), (crate::tui_util::truncate_middle((crate::tui_screens::media_name(entry)), card_w)))))))])
-                                                                                                                                    }}}}}}}}}))
-                                                                                                    .collect::<Vec<_>>();
-                                                                                                    {
-                                                                                                        let mut total_w = (((shown * card_w)) + ((((shown - 1)) * 2)));
-                                                                                                        {
-                                                                                                            let mut left = std::cmp::max(0, ((((width - total_w)) / 2)));
-                                                                                                            vec![fill(width, 1, bg), exact(bg, width, 5, (notty_image::pad(left, 0, 0, 0, (notty_image::hcat((cards.into_iter().flat_map((|card| vec![card, fill(2, 5, bg)])).collect::<Vec<_>>()))))))]
-                                                                                                        }}}}};
-                                                                                        {
-                                                                                            let mut body = notty_image::vcat((concat_vec((if roomy {
-                                                                                                vec![fill(width, 1, bg)]
-                                                                                            }
-                                                                                            else {
-                                                                                                vec![]
-                                                                                            }),
-                                                                                            concat_vec(vec![header], concat_vec((if roomy {
-                                                                                                vec![fill(width, 1, bg)]
-                                                                                            }
-                                                                                            else {
-                                                                                                vec![]
-                                                                                            }),
-                                                                                            concat_vec(vec![stage], concat_vec(controls, concat_vec(strip, if roomy {
-                                                                                                vec![fill(width, 1, bg)]
-                                                                                            }
-                                                                                            else {
-                                                                                                vec![]
-                                                                                            }))))))));
-                                                                                            {
-                                                                                                let mut body = exact(bg, width, height, body);
-                                                                                                if (!keys) {
-                                                                                                    body
-                                                                                                }
-                                                                                                else {
-                                                                                                    {
-                                                                                                        let mut groups = (|__x| __x.into_iter().map((|(title, entries)| {
-                                                                                                            let mut w = entries.into_iter().fold((crate::tui::text_width(title)), (|acc, (_k, v)| std::cmp::max(acc, ((7 + crate::tui::text_width(v))))));
-                                                                                                            (w, notty_image::vcat((cons(text(Some(theme.text_base), Some(theme.background_raised_base), Some(true), w, title), concat_vec(entries.into_iter().map((|(k, v)| notty_image::hcat(vec![exact(Some(theme.background_raised_base), 7, 1, (text(Some(theme.text_base), Some(theme.background_raised_base), None, 7, k))), text(Some(theme.text_muted), Some(theme.background_raised_base), None, (crate::tui::text_width(v)), v)]))).collect::<Vec<_>>(), vec![fill(w, 1, theme.background_raised_base)])))))
-                                                                                                        }))
-                                                                                                        .collect::<Vec<_>>(), crate::tui_screens::media_keys_groups);
-                                                                                                        {
-                                                                                                            let mut inner = (groups.into_iter().fold(0, (|acc, (w, _)| (acc + w))) + ((4 * (((groups.len() as i64) - 1)))));
-                                                                                                            {
-                                                                                                                let mut inner = std::cmp::min(inner, (std::cmp::max(1, ((width - 6)))));
-                                                                                                                {
-                                                                                                                    let mut list_h = groups.into_iter().fold(0, (|acc, (_, img)| std::cmp::max(acc, (notty_image::height(img)))));
-                                                                                                                    {
-                                                                                                                        let mut content = exact(Some(theme.background_raised_base), inner, list_h, (notty_image::hcat((groups.into_iter().flat_map((|(_, img)| vec![img, fill(4, list_h, theme.background_raised_base)])).collect::<Vec<_>>()))));
-                                                                                                                        {
-                                                                                                                            let mut pad_top = if roomy {
-                                                                                                                                1
-                                                                                                                            }
-                                                                                                                            else {
-                                                                                                                                0
-                                                                                                                            };
-                                                                                                                            {
-                                                                                                                                let mut box_w = (inner + 6);
-                                                                                                                                {
-                                                                                                                                    let mut avail_h = std::cmp::max(1, ((height - 2)));
-                                                                                                                                    {
-                                                                                                                                        let mut shown_h = std::cmp::min(list_h, (std::cmp::max(1, (((avail_h - 2) - pad_top)))));
-                                                                                                                                        {
-                                                                                                                                            let mut scroll = std::cmp::max(0, (std::cmp::min(keys_scroll, (std::cmp::max(0, ((list_h - shown_h)))))));
-                                                                                                                                            {
-                                                                                                                                                let mut title = " Keys ".to_string();
-                                                                                                                                                {
-                                                                                                                                                    let side = |img| notty_image::hcat(vec![text(Some(theme.border_base), Some(theme.background_raised_base), None, 1, "│".to_string()), fill(2, 1, theme.background_raised_base),
-                                                                                                                                                    exact(Some(theme.background_raised_base), inner, 1, img), fill(2, 1, theme.background_raised_base), text(Some(theme.border_base), Some(theme.background_raised_base),
-                                                                                                                                                    None, 1, "│".to_string())]);
-                                                                                                                                                    {
-                                                                                                                                                        let mut rows = (0..(shown_h)).map((|r| side((notty_image::vcrop(((scroll + r)), (std::cmp::max(0, ((((list_h - scroll) - r) - 1)))), content))))).collect::<Vec<_>>();
-                                                                                                                                                        {
-                                                                                                                                                            let mut box_ = notty_image::vcat((cons(text(Some(theme.border_base), Some(theme.background_raised_base), None, box_w, (format!("{}{}", "╭─".to_string(), format!("{}{}", title, format!("{}{}", repeat_str("─".to_string(), (std::cmp::max(0, (((box_w - 3) - crate::tui::text_width(title)))))), "╮".to_string()))))), concat_vec((if (pad_top == 1) {
-                                                                                                                                                                vec![side((fill(inner, 1, theme.background_raised_base)))]
-                                                                                                                                                            }
-                                                                                                                                                            else {
-                                                                                                                                                                vec![]
-                                                                                                                                                            }),
-                                                                                                                                                            concat_vec(rows, vec![text(Some(theme.border_base), Some(theme.background_raised_base), None, box_w, (format!("{}{}", "╰".to_string(), format!("{}{}", repeat_str("─".to_string(), ((box_w - 2))), "╯".to_string()))))])))));
-                                                                                                                                                            overlay((std::cmp::max(0, ((((width - box_w)) / 2)))), (std::cmp::max(0, ((((height - notty_image::height(box_))) / 2)))), box_, body)
-                                                                                                                                                        }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn media_viewer_image(mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut index: i64, mut playing: bool,
+    mut position: f64, mut duration: f64, mut muted: bool, mut volume: f64, mut loop_: bool, mut info: bool, mut keys: bool, mut keys_scroll: i64, mut osd: Option<String>, mut zoom: f64, mut items: Vec<crate::tui_screens::MediaItem>) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.background_base.clone();
+    let count = items.len() as i64;
+    let index: i64 = crate::tui_screens::image_clamp_index(count, index);
+    let item = if index >= 0 && (index as usize) < items.len() { Some(items[index as usize].clone()) } else { None };
+    let roomy: bool = crate::tui_screens::media_roomy(height);
+    let margin = if roomy { 1 } else { 0 };
+    let name: String = match item.clone() {
+        Some(item) => crate::tui_screens::media_name(item),
+        None => "".to_string(),
+    };
+    let right = format!("{} of {}  esc", index + 1, count);
+    let name_w = std::cmp::max(0, width - 4 - crate::tui::text_width(right.clone()) - 2);
+    let shown_name_w = std::cmp::min(name_w, crate::tui::text_width(name.clone()));
+    let header = row(Some(bg.clone()), width, notty_image::hcat(vec![
+        fill(2, 1, bg.clone()),
+        text(Some(theme.text_base.clone()), Some(bg.clone()), Some(!new_designs), shown_name_w, crate::tui::truncate(name_w, name.clone())),
+        fill(std::cmp::max(0, width - 4 - shown_name_w - crate::tui::text_width(right.clone())), 1, bg.clone()),
+        text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(right.clone()), right),
+        fill(2, 1, bg.clone()),
+    ]));
+    let playable: bool = match item.clone() {
+        Some(item) => {
+            let unsupported: Option<Vec<String>> = crate::tui_screens::media_unsupported(item.clone());
+            crate::tui_screens::media_is_playable(item) && unsupported.is_none()
+        }
+        None => false,
+    };
+    let filmstrip: bool = crate::tui_screens::media_filmstrip(height, count);
+    let controls_h = if playable { margin + 1 } else { 0 };
+    let strip_h = if filmstrip { 1 + 5 } else { 0 };
+    let stage_h = std::cmp::max(1, height - margin - 1 - margin - controls_h - strip_h - margin);
+    let failure: Option<Vec<String>> = match item.clone() {
+        None => Some(vec!["No preview for this file".to_string(), "".to_string()]),
+        Some(item) => {
+            let unsupported: Option<Vec<String>> = crate::tui_screens::media_unsupported(item.clone());
+            match unsupported {
+                Some(lines) => Some(lines),
+                None => {
+                    if item.kind == crate::tui_screens::MediaKind::Media_image {
+                        match image_of_item(theme.clone(), width, stage_h, item) {
+                            Some(_) => None,
+                            None => Some(vec!["Couldn't load this image".to_string()]),
+                        }
+                    } else {
+                        None
+                    }
+                }
+            }
+        }
+    };
+    let stage = match (item.clone(), failure) {
+        (_, Some(lines)) => media_failure_box(theme.clone(), bg.clone(), width, stage_h, lines),
+        (Some(item), None) if item.kind == crate::tui_screens::MediaKind::Media_image => {
+            match image_of_item(theme.clone(), width, stage_h, item) {
+                Some(img) => exact(Some(bg.clone()), width, stage_h, img),
+                None => fill(width, stage_h, bg.clone()),
+            }
+        }
+        (Some(_), None) => {
+            /* playable video stage: play/pause mark, no decoder */
+            exact(Some(bg.clone()), width, stage_h, notty_image::vsnap(Middle, stage_h, notty_image::hsnap(Middle, width,
+                text(Some(theme.text_base.clone()), Some(bg.clone()), None, 1, if playing { "\u{23f8}".to_string() } else { "\u{25b6}".to_string() }))))
+        }
+        (None, None) => fill(width, stage_h, bg.clone()),
+    };
+    let stage = match osd {
+        None => stage,
+        Some(message) => {
+            let w = crate::tui::text_width(message.clone()) + 4;
+            let raised = theme.background_raised_high.clone();
+            overlay(std::cmp::max(0, (width - w) / 2), 1,
+                row(Some(raised.clone()), w, notty_image::hcat(vec![
+                    fill(2, 1, raised.clone()),
+                    text(Some(theme.text_base.clone()), Some(raised.clone()), None, crate::tui::text_width(message.clone()), message),
+                    fill(2, 1, raised.clone()),
+                ])),
+                stage)
+        }
+    };
+    let stage = if !info {
+        stage
+    } else {
+        match item.clone() {
+            None => stage,
+            Some(item) => {
+                let dims: Option<(i64, i64)> = match media_image_source(item.clone()) {
+                    Some(source) => match image_bytes_of_uri(source) {
+                        Some(bytes) => crate::image_resize::dimensions(bytes),
+                        None => None,
+                    },
+                    None => None,
+                };
+                let name_trunc: String = crate::tui_util::truncate_middle(name.clone(), 40);
+                let mut rows: Vec<(String, String)> = vec![
+                    ("Name".to_string(), name_trunc),
+                    ("Type".to_string(), if item.mime == "".to_string() {
+                        match item.kind {
+                            crate::tui_screens::MediaKind::Media_image => "image".to_string(),
+                            crate::tui_screens::MediaKind::Media_video => "video".to_string(),
+                            crate::tui_screens::MediaKind::Media_other => "other".to_string(),
+                        }
+                    } else {
+                        item.mime.clone()
+                    }),
+                    ("Resolution".to_string(), match dims {
+                        Some((w, h)) => format!("{}\u{d7}{}", w, h),
+                        None => "\u{2026}".to_string(),
+                    }),
+                ];
+                if item.kind == crate::tui_screens::MediaKind::Media_video {
+                    let dur: String = if duration > 0.0 { crate::tui_screens::media_format_duration(duration) } else { "\u{2026}".to_string() };
+                    rows.push(("Duration".to_string(), dur));
+                    rows.push(("Frame rate".to_string(), "\u{2026}".to_string()));
+                    rows.push(("Sound".to_string(), if muted { "muted".to_string() } else { format!("{}%", (volume * 100.0).round() as i64) }));
+                    rows.push(("Quality".to_string(), "full size".to_string()));
+                }
+                if let Some(path) = item.path.clone() {
+                    if let Ok(meta) = std::fs::metadata(&path) {
+                        let bytes = meta.len() as i64;
+                        if bytes > 0 {
+                            rows.push(("Size".to_string(), if bytes >= 1_000_000 {
+                                format!("{:.1} MB", bytes as f64 / 1e6)
+                            } else {
+                                format!("{} KB", (bytes + 999) / 1000)
+                            }));
+                        }
+                    }
+                }
+                rows.push(("Protocol".to_string(), "blocks".to_string()));
+                rows.push(("Zoom".to_string(), if zoom > 1.0 { format!("{}%", (zoom * 100.0) as i64) } else { "fit".to_string() }));
+                let media_path: Option<String> = crate::tui_screens::media_path(item.clone());
+                if let Some(path) = media_path {
+                    let trunc: String = crate::tui_util::truncate_middle(path, 40);
+                    rows.push(("Path".to_string(), trunc));
+                }
+                let inner0 = rows.iter().fold(0, |acc, (_, v)| std::cmp::max(acc, 12 + crate::tui::text_width(v.clone())));
+                let inner = std::cmp::min(inner0, std::cmp::max(4, width - 8));
+                let box_w = inner + 4;
+                let raised = theme.background_raised_base.clone();
+                let line = |(k, v): (String, String)| {
+                    notty_image::hcat(vec![
+                        text(Some(theme.border_base.clone()), Some(raised.clone()), None, 1, "\u{2502}".to_string()),
+                        fill(1, 1, raised.clone()),
+                        exact(Some(raised.clone()), 12, 1, text(Some(theme.text_muted.clone()), Some(raised.clone()), None, 12, k)),
+                        exact(Some(raised.clone()), std::cmp::max(0, inner - 12), 1,
+                            text(Some(theme.text_base.clone()), Some(raised.clone()), None, std::cmp::max(0, inner - 12), crate::tui::truncate(std::cmp::max(0, inner - 12), v))),
+                        fill(1, 1, raised.clone()),
+                        text(Some(theme.border_base.clone()), Some(raised.clone()), None, 1, "\u{2502}".to_string()),
+                    ])
+                };
+                let title = " Details ";
+                let top = format!("\u{256d}\u{2500}{}{}\u{256e}", title, repeat_str("\u{2500}".to_string(), std::cmp::max(0, box_w - 3 - crate::tui::text_width(title.to_string()))));
+                let mut box_rows = vec![text(Some(theme.border_base.clone()), Some(raised.clone()), None, box_w, top)];
+                box_rows.extend(rows.into_iter().map(|kv| line(kv)));
+                box_rows.push(text(Some(theme.border_base.clone()), Some(raised.clone()), None, box_w, format!("\u{2570}{}\u{256f}", repeat_str("\u{2500}".to_string(), box_w - 2))));
+                let box_ = notty_image::vcat(box_rows);
+                overlay(std::cmp::max(0, width - 2 - box_w), 0, box_, stage)
+            }
+        }
+    };
+    let controls: Vec<notty_image::Image> = if !playable {
+        vec![]
+    } else {
+        let mut v = vec![];
+        if roomy {
+            v.push(fill(width, 1, bg.clone()));
+        }
+        v.push(row(Some(bg.clone()), width, notty_image::hcat(vec![
+            fill(2, 1, bg.clone()),
+            media_transport_row(theme.clone(), bg.clone(), std::cmp::max(0, width - 4), 2, playing, position, duration, muted, loop_, true),
+            fill(2, 1, bg.clone()),
+        ])));
+        v
+    };
+    let strip: Vec<notty_image::Image> = if !filmstrip {
+        vec![]
+    } else {
+        let (card_w, first, shown): (i64, i64, i64) = crate::tui_screens::media_strip(width, count, index);
+        let cards: Vec<notty_image::Image> = (0..shown).map(|offset| {
+            let i = first + offset;
+            let entry = items[i as usize].clone();
+            let current = i == index;
+            let border = if current { theme.text_formfield.selected.clone() } else { theme.border_base.clone() };
+            let (tl, tr, bl, br, hz, vt) = if current {
+                ("\u{250f}", "\u{2513}", "\u{2517}", "\u{251b}", "\u{2501}", "\u{2503}")
+            } else {
+                ("\u{256d}", "\u{256e}", "\u{2570}", "\u{256f}", "\u{2500}", "\u{2502}")
+            };
+            let inner_w = std::cmp::max(0, card_w - 2);
+            let thumb = match entry.kind {
+                crate::tui_screens::MediaKind::Media_image => {
+                    match image_of_item(theme.clone(), inner_w, 2, entry.clone()) {
+                        Some(img) => exact(Some(bg.clone()), inner_w, 2, img),
+                        None => fill(inner_w, 2, bg.clone()),
+                    }
+                }
+                _ => {
+                    let fg = if crate::tui_screens::media_is_playable(entry.clone()) { theme.text_base.clone() } else { theme.text_muted.clone() };
+                    exact(Some(bg.clone()), inner_w, 2, notty_image::vsnap(Middle, 2, notty_image::hsnap(Middle, inner_w,
+                        text(Some(fg), Some(bg.clone()), None, 1, "\u{25b6}".to_string()))))
+                }
+            };
+            let side = |img: notty_image::Image| {
+                notty_image::hcat(vec![
+                    text(Some(border.clone()), Some(bg.clone()), None, 1, vt.to_string()),
+                    exact(Some(bg.clone()), inner_w, 1, img),
+                    text(Some(border.clone()), Some(bg.clone()), None, 1, vt.to_string()),
+                ])
+            };
+            let entry_name: String = crate::tui_screens::media_name(entry);
+            let trunc_name: String = crate::tui_util::truncate_middle(entry_name, card_w);
+            notty_image::vcat(vec![
+                text(Some(border.clone()), Some(bg.clone()), None, card_w, format!("{}{}{}", tl, repeat_str(hz.to_string(), inner_w), tr)),
+                side(exact(Some(bg.clone()), inner_w, 1, notty_image::vsnap(Top, 1, thumb.clone()))),
+                side(exact(Some(bg.clone()), inner_w, 1, notty_image::vcrop(1, 0, thumb))),
+                text(Some(border.clone()), Some(bg.clone()), None, card_w, format!("{}{}{}", bl, repeat_str(hz.to_string(), inner_w), br)),
+                exact(Some(bg.clone()), card_w, 1, notty_image::hsnap(Middle, card_w,
+                    text(Some(if current { theme.text_base.clone() } else { theme.text_muted.clone() }), Some(bg.clone()), None,
+                        std::cmp::min(card_w, crate::tui::text_width(trunc_name.clone())), trunc_name))),
+            ])
+        }).collect::<Vec<_>>();
+        let total_w = shown * card_w + (shown - 1) * 2;
+        let left = std::cmp::max(0, (width - total_w) / 2);
+        let mut interleaved: Vec<notty_image::Image> = vec![];
+        for card in cards {
+            interleaved.push(card);
+            interleaved.push(fill(2, 5, bg.clone()));
+        }
+        vec![
+            fill(width, 1, bg.clone()),
+            exact(Some(bg.clone()), width, 5, notty_image::pad(left, 0, 0, 0, notty_image::hcat(interleaved))),
+        ]
+    };
+    let mut body_rows: Vec<notty_image::Image> = vec![];
+    if roomy {
+        body_rows.push(fill(width, 1, bg.clone()));
+    }
+    body_rows.push(header);
+    if roomy {
+        body_rows.push(fill(width, 1, bg.clone()));
+    }
+    body_rows.push(stage);
+    body_rows.extend(controls);
+    body_rows.extend(strip);
+    if roomy {
+        body_rows.push(fill(width, 1, bg.clone()));
+    }
+    let body = exact(Some(bg.clone()), width, height, notty_image::vcat(body_rows));
+    if !keys {
+        return body;
+    }
+    let raised = theme.background_raised_base.clone();
+    let groups_raw: Vec<(String, Vec<(String, String)>)> = crate::tui_screens::media_keys_groups();
+    let groups: Vec<(i64, notty_image::Image)> = groups_raw.into_iter().map(|(title, entries)| {
+        let w = entries.iter().fold(crate::tui::text_width(title.clone()), |acc, (_, v)| std::cmp::max(acc, 7 + crate::tui::text_width(v.clone())));
+        let mut rows = vec![text(Some(theme.text_base.clone()), Some(raised.clone()), Some(true), w, title)];
+        rows.extend(entries.into_iter().map(|(k, v)| {
+            notty_image::hcat(vec![
+                exact(Some(raised.clone()), 7, 1, text(Some(theme.text_base.clone()), Some(raised.clone()), None, 7, k)),
+                text(Some(theme.text_muted.clone()), Some(raised.clone()), None, crate::tui::text_width(v.clone()), v),
+            ])
+        }));
+        rows.push(fill(w, 1, raised.clone()));
+        (w, notty_image::vcat(rows))
+    }).collect::<Vec<_>>();
+    let inner0 = groups.iter().fold(0, |acc, (w, _)| acc + w) + 4 * (groups.len() as i64 - 1);
+    let inner = std::cmp::min(inner0, std::cmp::max(1, width - 6));
+    let list_h = groups.iter().fold(0, |acc, (_, img)| std::cmp::max(acc, notty_image::height(img)));
+    let mut interleaved: Vec<notty_image::Image> = vec![];
+    for (_, img) in groups {
+        interleaved.push(img);
+        interleaved.push(fill(4, list_h, raised.clone()));
+    }
+    let content = exact(Some(raised.clone()), inner, list_h, notty_image::hcat(interleaved));
+    let pad_top = if roomy { 1 } else { 0 };
+    let box_w = inner + 6;
+    let avail_h = std::cmp::max(1, height - 2);
+    let shown_h = std::cmp::min(list_h, std::cmp::max(1, avail_h - 2 - pad_top));
+    let scroll = std::cmp::max(0, std::cmp::min(keys_scroll, std::cmp::max(0, list_h - shown_h)));
+    let title = " Keys ";
+    let side = |img: notty_image::Image| {
+        notty_image::hcat(vec![
+            text(Some(theme.border_base.clone()), Some(raised.clone()), None, 1, "\u{2502}".to_string()),
+            fill(2, 1, raised.clone()),
+            exact(Some(raised.clone()), inner, 1, img),
+            fill(2, 1, raised.clone()),
+            text(Some(theme.border_base.clone()), Some(raised.clone()), None, 1, "\u{2502}".to_string()),
+        ])
+    };
+    let mut box_rows = vec![text(Some(theme.border_base.clone()), Some(raised.clone()), None, box_w,
+        format!("\u{256d}\u{2500}{}{}\u{256e}", title, repeat_str("\u{2500}".to_string(), std::cmp::max(0, box_w - 3 - crate::tui::text_width(title.to_string())))))];
+    if pad_top == 1 {
+        box_rows.push(side(fill(inner, 1, raised.clone())));
+    }
+    for r in 0..shown_h {
+        box_rows.push(side(notty_image::vcrop(scroll + r, std::cmp::max(0, list_h - scroll - r - 1), content.clone())));
+    }
+    box_rows.push(text(Some(theme.border_base.clone()), Some(raised.clone()), None, box_w,
+        format!("\u{2570}{}\u{256f}", repeat_str("\u{2500}".to_string(), box_w - 2))));
+    let box_ = notty_image::vcat(box_rows);
+    let box_h = notty_image::height(&box_);
+    overlay(std::cmp::max(0, (width - box_w) / 2), std::cmp::max(0, (height - box_h) / 2), box_, body)
+}
 
-// pip.tsx: floating mini player, title row (⠿ name ⤢ ✕) on
-// raised.high, video area, transport row; raised.base body
-
-pub fn media_pip_image<Arg0, Arg1, Arg2, Arg3>(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut item: Arg0, mut playing: bool, mut position: i64, mut duration: i64,
-mut muted: Arg1, mut loop_: Arg2, mut moved: Option<Arg3>){
-    {
-        let mut pip_w = crate::tui_screens::media_pip_width(width);
-        {
-            let mut video_h = crate::tui_screens::media_pip_video_height(pip_w, height, ());
-            {
-                let mut (left, top) = crate::tui_screens::media_pip_place(width, height, pip_w, video_h, moved, ());
-                {
-                    let mut bg = theme.background_raised_base;
-                    {
-                        let mut title_bg = theme.background_raised_high;
-                        {
-                            let mut name = crate::tui_screens::media_name(item);
-                            {
-                                let mut name_w = std::cmp::max(0, (((((((pip_w - 2) - 1) - 1) - 1) - 1) - 2)));
-                                {
-                                    let mut title = row(Some(title_bg), pip_w, (notty_image::hcat(vec![fill(1, 1, title_bg), text(Some(theme.text_muted), Some(title_bg), None, 1, "⠿".to_string()), fill(1, 1, title_bg), text(Some(theme.text_base), Some(title_bg), None, (std::cmp::min(name_w, (crate::tui::text_width(name)))), (crate::tui::truncate(name_w, name))), fill((std::cmp::max(0, ((name_w - std::cmp::min(name_w, (crate::tui::text_width(name))))))), 1, title_bg), fill(1, 1, title_bg), text(Some(theme.base), Some(title_bg), None, 1, "⤢".to_string()), fill(1, 1, title_bg), text(Some(theme.base), Some(title_bg), None, 1, "✕".to_string()), fill(1, 1, title_bg)])));
-                                    {
-                                        let mut failed = ((item.kind != crate::tui_screens::Media_video) || (!(crate::tui_screens::media_is_playable(item))));
-                                        {
-                                            let mut stage = if failed {
-                                                exact(bg, pip_w, video_h, (notty_image::vsnap(Middle, video_h, (notty_image::hsnap(Middle, pip_w, (text(Some(theme.base), bg, None, (std::cmp::min(pip_w, 20)), "Can't play this video".to_string())))))))
-                                            }
-                                            else {
-                                                exact(bg, pip_w, video_h, (notty_image::vsnap(Middle, video_h, (notty_image::hsnap(Middle, pip_w, (text(Some(theme.text_base), bg, None, 1, (if playing {
-                                                    "⏸".to_string()
-                                                }
-                                                else {
-                                                    "▶".to_string()
-                                                }))))))))};
-                                            {
-                                                let mut transport = row(bg, pip_w, (notty_image::hcat(vec![fill(1, 1, bg), media_transport_row(theme, bg, (std::cmp::max(0, ((pip_w - 2)))), 1, playing, position, duration, muted, loop_, true), fill(1, 1, bg)])));
-                                                (left, top, notty_image::vcat(vec![title, stage, transport]))
-                                            }}}}}}}}}}}}
+/* pip.tsx: floating mini player, title row (⠿ name ⤢ ✕) on
+   raised.high, video area, transport row; raised.base body */
+pub fn media_pip_image(mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut item: crate::tui_screens::MediaItem, mut playing: bool, mut position: f64, mut duration: f64,
+    mut muted: bool, mut loop_: bool, mut moved: Option<(i64, i64)>) -> (i64, i64, notty_image::Image) {
+    let pip_w: i64 = crate::tui_screens::media_pip_width(width);
+    let video_h: i64 = crate::tui_screens::media_pip_video_height(pip_w, height, None::<f64>);
+    let (left, top): (i64, i64) = crate::tui_screens::media_pip_place(width, height, pip_w, video_h, moved);
+    let bg = theme.background_raised_base.clone();
+    let title_bg = theme.background_raised_high.clone();
+    let name: String = crate::tui_screens::media_name(item.clone());
+    let name_w = std::cmp::max(0, pip_w - 2 - 1 - 1 - 1 - 1 - 2);
+    let shown_name_w = std::cmp::min(name_w, crate::tui::text_width(name.clone()));
+    let title = row(Some(title_bg.clone()), pip_w, notty_image::hcat(vec![
+        fill(1, 1, title_bg.clone()),
+        text(Some(theme.text_muted.clone()), Some(title_bg.clone()), None, 1, "\u{283f}".to_string()),
+        fill(1, 1, title_bg.clone()),
+        text(Some(theme.text_base.clone()), Some(title_bg.clone()), None, shown_name_w, crate::tui::truncate(name_w, name)),
+        fill(std::cmp::max(0, name_w - shown_name_w), 1, title_bg.clone()),
+        fill(1, 1, title_bg.clone()),
+        text(Some(theme.text_action_secondary.base.clone()), Some(title_bg.clone()), None, 1, "\u{2922}".to_string()),
+        fill(1, 1, title_bg.clone()),
+        text(Some(theme.text_action_secondary.base.clone()), Some(title_bg.clone()), None, 1, "\u{2715}".to_string()),
+        fill(1, 1, title_bg.clone()),
+    ]));
+    let failed = item.kind != crate::tui_screens::MediaKind::Media_video || !crate::tui_screens::media_is_playable(item);
+    let stage = if failed {
+        exact(Some(bg.clone()), pip_w, video_h, notty_image::vsnap(Middle, video_h, notty_image::hsnap(Middle, pip_w,
+            text(Some(theme.text_feedback_error.base.clone()), Some(bg.clone()), None, std::cmp::min(pip_w, 20), "Can't play this video".to_string()))))
+    } else {
+        exact(Some(bg.clone()), pip_w, video_h, notty_image::vsnap(Middle, video_h, notty_image::hsnap(Middle, pip_w,
+            text(Some(theme.text_base.clone()), Some(bg.clone()), None, 1, if playing { "\u{23f8}".to_string() } else { "\u{25b6}".to_string() }))))
+    };
+    let transport = row(Some(bg.clone()), pip_w, notty_image::hcat(vec![
+        fill(1, 1, bg.clone()),
+        media_transport_row(theme.clone(), bg.clone(), std::cmp::max(0, pip_w - 2), 1, playing, position, duration, muted, loop_, true),
+        fill(1, 1, bg.clone()),
+    ]));
+    (left, top, notty_image::vcat(vec![title, stage, transport]))
+}
 
 // ---------- remaining info panels ----------
 // ui/dialog-help.tsx, component/dialog-status.tsx,
@@ -443,260 +370,195 @@ mut muted: Arg1, mut loop_: Arg2, mut moved: Option<Arg3>){
 // style of the span they came from; a space at a wrap point is
 // dropped, as in wrapMode="word".
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct Span {
     pub span_text: String,
     pub span_fg: crate::tui_theme::Color,
     pub span_bold: bool,
 }
 
-pub fn span(mut bold: Option<bool>, mut fg: crate::tui_theme::Color, mut text: String) {
-    let bold = bold.unwrap_or_else(|| false);
-    Span {
-        span_text: text, span_fg: fg, span_bold: bold
-    }}
-
-pub fn span_tokens<Arg0>(mut spans: Vec<Arg0>){
-    {
-        let split = |text| {
-            let mut n = (text.len() as i64);
-            {
-                fn go<Arg0>(mut i: i64, mut acc: Vec<Arg0>){
-                    if (i >= n) {
-                        {
-                            let mut __v = acc;
-                            __v.reverse();
-                            __v
-                        }}
-                    else {
-                        {
-                            let mut space = (text.as_bytes()[(i) as usize] == b' ');
-                            {
-                                fn scan(mut j: i64) {
-                                    if ((j < n) && (((text.as_bytes()[(j) as usize] == b' ')) == space)) {
-                                        scan(((j + 1)))
-                                    }
-                                    else {
-                                        j
-                                    }}
-                                /* RT-TODO: recursive local fn captures */;
-                                {
-                                    let mut j = scan(i);
-                                    go(j, (cons((text[(i) as usize..((i) + (((j - i)))) as usize].to_string(), space), acc)))
-                                }}}}}
-                /* RT-TODO: recursive local fn captures */;
-                go(0, vec![])
-            }};
-        (|__x| __x.into_iter().flat_map((|sp| (|__x| __x.into_iter().map((|(text, space)| (text, space, sp))).collect::<Vec<_>>(), split(sp.span_text)))).collect::<Vec<_>>(),
-        spans)
-    }}
-
-pub fn span_image<Arg0>(mut bg: crate::tui_theme::Color, mut sp: Arg0, mut s: String){
-    text(Some(sp.span_fg), bg, Some(sp.span_bold), (crate::tui::text_width(s)), s)
+pub fn span(mut bold: Option<bool>, mut fg: crate::tui_theme::Color, mut text: String) -> Span {
+    Span { span_text: text, span_fg: fg, span_bold: bold.unwrap_or(false) }
 }
 
-pub fn styled_paragraph<Arg0>(mut bg: crate::tui_theme::Color, mut width: i64, mut spans: Vec<Arg0>){
-    if (width <= 0) {
-        blank(0, 1)
+pub fn span_tokens(mut spans: Vec<Span>) -> Vec<(String, bool, Span)> {
+    let mut out: Vec<(String, bool, Span)> = vec![];
+    for sp in spans {
+        let text = sp.span_text.clone();
+        let bytes = text.as_bytes();
+        let n = bytes.len();
+        let mut i = 0usize;
+        while i < n {
+            let space = bytes[i] == b' ';
+            let mut j = i;
+            while j < n && (bytes[j] == b' ') == space {
+                j += 1;
+            }
+            out.push((text[i..j].to_string(), space, sp.clone()));
+            i = j;
+        }
     }
-    else {
-        {
-            let mut tokens = span_tokens(spans);
-            {
-                let chunks = |text| {
-                    fn go<Arg0>(mut text: String, mut acc: Vec<Arg0>){
-                        if (/* hard-split a word wider than the line into cell chunks */ crate::tui::text_width(text) <= width) {
-                            {
-                                let mut __v = (cons(text, acc));
-                                __v.reverse();
-                                __v
-                            }}
-                        else {
-                            {
-                                let mut head = crate::tui::truncate(width, text);
-                                {
-                                    let mut head = if (head == "".to_string()) {
-                                        text[(0) as usize..((0) + ((std::cmp::min(1, ((text.len() as i64)))))) as usize].to_string()
-                                    }
-                                    else {
-                                        head
-                                    };
-                                    go((text[(((head.len() as i64))) as usize..((((head.len() as i64))) + ((((text.len() as i64) - (head.len() as i64))))) as usize].to_string()), (cons(head, acc)))
-                                }}}}
-                    /* RT-TODO: recursive local fn captures */;
-                    go(text, vec![])
-                };
-                {
-                    let mut lines = std::cell::RefCell::new(vec![]);
-                    {
-                        let mut current = std::cell::RefCell::new(vec![]);
-                        {
-                            let mut current_w = std::cell::RefCell::new(0);
-                            {
-                                let flush = || {
-                                    {
-                                        *lines.borrow_mut() = cons( {
-                                            let mut __v = (*current.borrow());
-                                            __v.reverse();
-                                            __v
-                                        },
-                                        (*lines.borrow()));
-                                    };
-                                    {
-                                        *current.borrow_mut() = vec![];
-                                    };
-                                    {
-                                        *current_w.borrow_mut() = 0;
-                                    }};
-                                {
-                                    let push = |text, sp| {
-                                        {
-                                            *current.borrow_mut() = cons((text, sp), (*current.borrow()));
-                                        };
-                                        {
-                                            *current_w.borrow_mut() = ((*current_w.borrow()) + crate::tui::text_width(text));
-                                        }};
-                                    {
-                                        tokens.into_iter().for_each((|(text, space, sp)| if space {
-                                            {
-                                                if (((*current.borrow()) != vec![]) && (((*current_w.borrow()) + crate::tui::text_width(text)) <= width)) {
-                                                    push(text, sp);
-                                                }}}
-                                        else {
-                                            (chunks(text)).into_iter().for_each((|chunk| {
-                                                let mut w = crate::tui::text_width(chunk);
-                                                if (((*current.borrow()) != vec![]) && (((*current_w.borrow()) + w) > width)) {
-                                                    {
-                                                        {
-                                                            {
-                                                                let mut drop = |__arg| match __arg {
-                                                                    [(t, _), rest @ ..] if (t.trim().to_string() == "".to_string()) => {
-                                                                        drop(rest)
-                                                                    },
-                                                                    rest => {
-                                                                        rest
-                                                                    },};
-                                                                {
-                                                                    {
-                                                                        *current.borrow_mut() = drop((*current.borrow()));
-                                                                    };
-                                                                    flush(())
-                                                                }}};
-                                                        push(chunk, sp);
-                                                        if (w >= width) {
-                                                            flush(());
-                                                        }};}}))}));
-                                        if (((*current.borrow()) != vec![]) || ((*lines.borrow()) == vec![])) {
-                                            {
-                                                flush(());
-                                                notty_image::vcat((|__x| __x.into_iter().map((|line| row(bg, width, (notty_image::hcat((line.into_iter().map((|(text, sp)| span_image(bg, sp, text))).collect::<Vec<_>>())))))).collect::<Vec<_>>(),
-                                                {
-                                                    let mut __v = (*lines.borrow());
-                                                    __v.reverse();
-                                                    __v
-                                                }))};}}}}}}}}}}}
+    out
+}
+
+pub fn span_image(mut bg: crate::tui_theme::Color, mut sp: Span, mut s: String) -> notty_image::Image {
+    text(Some(sp.span_fg.clone()), Some(bg.clone()), Some(sp.span_bold), crate::tui::text_width(s.clone()), s)
+}
+
+pub fn styled_paragraph(mut bg: crate::tui_theme::Color, mut width: i64, mut spans: Vec<Span>) -> notty_image::Image {
+    if width <= 0 {
+        return blank(0, 1);
+    }
+    let tokens = span_tokens(spans);
+    /* hard-split a word wider than the line into cell chunks */
+    let chunks = |text: String| {
+        let mut acc: Vec<String> = vec![];
+        let mut rest = text;
+        loop {
+            if crate::tui::text_width(rest.clone()) <= width {
+                acc.push(rest);
+                break;
+            }
+            let mut head = crate::tui::truncate(width, rest.clone());
+            if head == "".to_string() {
+                head = rest[..std::cmp::min(1, rest.len())].to_string();
+            }
+            let tail = rest[head.len()..].to_string();
+            acc.push(head);
+            rest = tail;
+        }
+        acc
+    };
+    let mut lines: Vec<Vec<(String, Span)>> = vec![];
+    let mut current: Vec<(String, Span)> = vec![];
+    let mut current_w = 0i64;
+    for (text, space, sp) in tokens {
+        if space {
+            if !current.is_empty() && current_w + crate::tui::text_width(text.clone()) <= width {
+                current_w += crate::tui::text_width(text.clone());
+                current.push((text, sp));
+            }
+        } else {
+            for chunk in chunks(text) {
+                let w = crate::tui::text_width(chunk.clone());
+                if !current.is_empty() && current_w + w > width {
+                    /* drop trailing spaces at the wrap point */
+                    while matches!(current.last(), Some((t, _)) if t.trim() == "") {
+                        current.pop();
+                    }
+                    lines.push(std::mem::take(&mut current));
+                    current_w = 0;
+                }
+                current_w += w;
+                current.push((chunk, sp.clone()));
+                if w >= width {
+                    lines.push(std::mem::take(&mut current));
+                    current_w = 0;
+                }
+            }
+        }
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    notty_image::vcat(lines.into_iter().map(|line| {
+        row(Some(bg.clone()), width, notty_image::hcat(line.into_iter().map(|(text, sp)| span_image(bg.clone(), sp, text)).collect::<Vec<_>>()))
+    }).collect::<Vec<_>>())
+}
 
 // Scrollbox window over a body image: exact view height, offset
 // clamped, no scrollbar (scrollbarOptions visible:false).
 
-pub fn scroll_image<Arg0, Arg1>(mut bg: crate::tui_theme::Color, mut width: i64, mut view_height: Arg0, mut offset: i64, mut body: Arg1){
-    {
-        let mut total = notty_image::height(body);
-        {
-            let mut view = std::cmp::max(0, view_height);
-            {
-                let mut offset = std::cmp::max(0, (std::cmp::min(offset, (std::cmp::max(0, ((total - view)))))));
-                exact(bg, width, view, (notty_image::vcrop(offset, (std::cmp::max(0, (((total - offset) - view)))), body)))
-            }}}}
+pub fn scroll_image(mut bg: crate::tui_theme::Color, mut width: i64, mut view_height: i64, mut offset: i64, mut body: notty_image::Image) -> notty_image::Image {
+    let total = notty_image::height(&body);
+    let view = std::cmp::max(0, view_height);
+    let offset = std::cmp::max(0, std::cmp::min(offset, std::cmp::max(0, total - view)));
+    exact(Some(bg.clone()), width, view, notty_image::vcrop(offset, std::cmp::max(0, total - offset - view), body))
+}
 
-pub fn gap_rows<Arg0>(mut bg: crate::tui_theme::Color, mut width: i64, mut images: Vec<Arg0>){
-    notty_image::vcat((|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, img| if (i == 0) {
-        img
-    }
-    else {
-        notty_image::vcat(vec![fill(width, 1, bg), img])
-    }))
-    (__i as i64, __x)).collect::<Vec<_>>(), images))
+pub fn gap_rows(mut bg: crate::tui_theme::Color, mut width: i64, mut images: Vec<notty_image::Image>) -> notty_image::Image {
+    notty_image::vcat(images.into_iter().enumerate().map(|(i, img)| {
+        if i == 0 { img } else { notty_image::vcat(vec![fill(width, 1, bg.clone()), img]) }
+    }).collect::<Vec<_>>())
 }
 
 // Legacy ok button (dialog-help/dialog-highlights legacyFooter):
 // paddingLeft/Right 3, background action.primary.focused.
 
-pub fn legacy_ok_button(mut theme: crate::tui_theme::T) {
-    {
-        let mut bg = theme.focused;
-        row(bg, 8, (notty_image::hcat(vec![fill(3, 1, bg), text(Some(theme.focused), bg, None, 2, "ok".to_string()), fill(3, 1, bg)])))
-    }}
+pub fn legacy_ok_button(mut theme: crate::tui_theme::T) -> notty_image::Image {
+    let bg = theme.background_action_primary.focused.clone();
+    row(Some(bg.clone()), 8, notty_image::hcat(vec![
+        fill(3, 1, bg.clone()),
+        text(Some(theme.text_action_primary.focused.clone()), Some(bg.clone()), None, 2, "ok".to_string()),
+        fill(3, 1, bg.clone()),
+    ]))
+}
 
 // DialogHelp: medium, esc/enter close label, muted body,
 // primary ok/enter; legacy footer is the right-aligned ok
 // button alone.
 
-pub fn help_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut palette_shortcut: Arg0){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let mut body = paragraph(Some(theme.text_muted), bg, None, inner, (crate::tui_dialogs::help_text(palette_shortcut)));
-                    {
-                        let mut footer = footer_band_image(theme, bw, None, None, Some(vec![("ok".to_string(), "enter".to_string())]), None, None);
-                        {
-                            let mut legacy_footer_image = row(bg, inner, (notty_image::hcat(vec![fill((std::cmp::max(0, ((inner - 8)))), 1, bg), legacy_ok_button(theme)])));
-                            dialog_image(base, new_designs, Some(crate::tui_dialogs::help_close_label), None, None, None, None, None, None, None, None, None, Some(legacy_footer_image),
-                            None, theme, width, height, crate::tui_dialog::Medium, false, crate::tui_dialogs::help_title, body, footer, None)
-                        }}}}}}}
+pub fn help_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+    mut palette_shortcut: String) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let help: String = crate::tui_dialogs::help_text(palette_shortcut);
+    let body = paragraph(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, help);
+    let footer = footer_band_image(theme.clone(), bw, None, None, Some(vec![("ok".to_string(), "enter".to_string())]), None, None);
+    let legacy_footer_image = row(Some(bg.clone()), inner, notty_image::hcat(vec![
+        fill(std::cmp::max(0, inner - 8), 1, bg.clone()),
+        legacy_ok_button(theme.clone()),
+    ]));
+    let title: String = crate::tui_dialogs::help_title.to_string();
+    let close_label: String = crate::tui_dialogs::help_close_label.to_string();
+    dialog_image(base, Some(new_designs), Some(close_label), None, None, None, None, None, None, None, None, None, Some(legacy_footer_image), None,
+        theme, width, height, crate::tui_dialog::Size::Medium, false, title, body, Some(footer), None)
+}
 
 // DialogStatus: medium; bullet colored by status, bold name,
 // muted detail word-wrapped in the column after bullet+gap.
 
-pub fn status_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut servers: Vec<Arg0>){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let bullet_color = |server| match server.status {
-                        "connected" => { theme.base },
-                        "failed" => { theme.base },
-                        "needs_auth" => { theme.base },
-                        _ => {
-                            theme.text_muted
-                        },};
-                    {
-                        let mut detail = /* dialog-status.tsx detail Switch, shared with the panel rendering: a failed server shows its error text (empty when absent), never an invented "failed" */ crate::tui_dialogs::status_detail;
-                        {
-                            let mut body = match servers {
-                                [] => { row(bg, inner, (text(Some(theme.text_base), bg, None, inner, "No MCP servers".to_string()))) },
-                                _ => {
-                                    {
-                                        let mut header = row(bg, inner, (text(Some(theme.text_base), bg, None, inner, (format!("{} MCP server{}", ((servers.len() as i64)), (if ((servers.len() as i64) == 1) {
-                                            "".to_string()
-                                        }
-                                        else {
-                                            "s".to_string()
-                                        }))))));
-                                        {
-                                            let mut rows = servers.into_iter().map((|server| {
-                                                let mut text_col = std::cmp::max(1, ((inner - 2)));
-                                                {
-                                                    let mut wrapped = styled_paragraph(bg, text_col, vec![span(Some(true), theme.text_base, server.name), span(None, theme.text_muted, (format!("{}{}", " ".to_string(), detail(server))))]);
-                                                    notty_image::hcat(vec![text(Some((bullet_color(server))), bg, None, 1, "•".to_string()), fill(1, (notty_image::height(wrapped)), bg), exact(bg, text_col, (notty_image::height(wrapped)), wrapped)])
-                                                }}))
-                                            .collect::<Vec<_>>();
-                                            notty_image::vcat((cons(header, rows)))
-                                        }}},};
-                            dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, None, None, None, theme, width, height, crate::tui_dialog::Medium,
-                            false, crate::tui_dialogs::status_title, body, None, None)
-                        }}}}}}}
+pub fn status_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+    mut servers: Vec<crate::tui_dialogs::McpServer>) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = if servers.is_empty() {
+        row(Some(bg.clone()), inner, text(Some(theme.text_base.clone()), Some(bg.clone()), None, inner, "No MCP servers".to_string()))
+    } else {
+        let header = row(Some(bg.clone()), inner, text(Some(theme.text_base.clone()), Some(bg.clone()), None, inner,
+            format!("{} MCP server{}", servers.len(), if servers.len() == 1 { "" } else { "s" })));
+        let mut rows = vec![header];
+        for server in servers {
+            let bullet = match server.status.as_str() {
+                "connected" => theme.text_feedback_success.base.clone(),
+                "failed" => theme.text_feedback_error.base.clone(),
+                "needs_auth" => theme.text_feedback_warning.base.clone(),
+                _ => theme.text_muted.clone(),
+            };
+            /* dialog-status.tsx detail Switch, shared with the panel rendering: a failed server shows its error text (empty when absent), never an invented "failed" */
+            let detail: String = crate::tui_dialogs::status_detail(server.clone());
+            let text_col = std::cmp::max(1, inner - 2);
+            let wrapped = styled_paragraph(bg.clone(), text_col, vec![
+                span(Some(true), theme.text_base.clone(), server.name.clone()),
+                span(None, theme.text_muted.clone(), format!(" {}", detail)),
+            ]);
+            let wh = notty_image::height(&wrapped);
+            rows.push(notty_image::hcat(vec![
+                text(Some(bullet), Some(bg.clone()), None, 1, "\u{2022}".to_string()),
+                fill(1, wh, bg.clone()),
+                exact(Some(bg.clone()), text_col, wh, wrapped),
+            ]));
+        }
+        notty_image::vcat(rows)
+    };
+    let title: String = crate::tui_dialogs::status_title.to_string();
+    dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, None, None, None, None, None,
+        theme, width, height, crate::tui_dialog::Size::Medium, false, title, body, None, None)
+}
 
 // DialogDebug: large, description under the title (new-designs
 // only; legacy puts "Share this when reporting an issue." in the
@@ -704,62 +566,53 @@ mut servers: Vec<Arg0>){
 // word-wrapped, primary copy (success-colored once copied, key
 // kept): c in new designs, enter in legacy.
 
-pub fn debug_image<Arg0>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut copied: bool, mut entries: Arg0){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Large);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let mut body = notty_image::vcat((|__x| __x.into_iter().map((|entry| {
-                        let mut label = format!("{}{}", entry.label, std::iter::repeat(b' ' as char).take(((std::cmp::max(0, ((10 - (entry.label.len() as i64)))))) as usize).collect::<String>());
-                        {
-                            let mut value_col = std::cmp::max(1, ((inner - 11)));
-                            {
-                                let mut wrapped = paragraph(Some(theme.text_base), bg, None, value_col, entry.value);
-                                notty_image::hcat(vec![text(Some(theme.text_muted), bg, None, 10, label), fill(1, (notty_image::height(wrapped)), bg), exact(bg, value_col, (notty_image::height(wrapped)), wrapped)])
-                            }}}))
-                    .collect::<Vec<_>>(), entries));
-                    {
-                        let mut copy_action = footer_action(Some((if copied {
-                            Some(theme.base)
-                        }
-                        else {
-                            None
-                        })),
-                        (if copied {
-                            "✓ copied".to_string()
-                        }
-                        else {
-                            "copy".to_string()
-                        }),
-                        (if new_designs {
-                            "c".to_string()
-                        }
-                        else {
-                            "enter".to_string()
-                        }));
-                        {
-                            let mut footer = footer_band_actions_image(theme, bw, None, None, Some(vec![copy_action]), None, None);
-                            {
-                                let mut legacy_footer = {
-                                    let mut note = format!("{}{}", /* footer children text left, primary copy/enter right, no band */ crate::tui_dialogs::debug_description, ".".to_string());
-                                    {
-                                        let mut right = legacy_footer_actions_image(theme, inner, None, None, Some(vec![copy_action]));
-                                        {
-                                            let mut right_w = ((crate::tui::text_width(copy_action.action_title) + 1) + crate::tui::text_width(copy_action.action_key));
-                                            if (width < 60) {
-                                                notty_image::vcat(vec![row(bg, inner, (text(Some(theme.text_muted), bg, None, inner, note))), right])
-                                            }
-                                            else {
-                                                row(bg, inner, (notty_image::hcat(vec![text(Some(theme.text_muted), bg, None, (crate::tui::text_width(note)), note), fill((std::cmp::max(2, (((inner - crate::tui::text_width(note)) - right_w)))), 1, bg), exact(bg, right_w, 1, (notty_image::hsnap(Right, right_w, right)))])))
-                                            }}}};
-                                dialog_image(base, new_designs, None, Some(crate::tui_dialogs::debug_description), None, None, None, None, None, None, None, None, Some(legacy_footer),
-                                None, theme, width, height, crate::tui_dialog::Large, false, crate::tui_dialogs::debug_title, body, footer, None)
-                            }}}}}}}}
+pub fn debug_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+    mut copied: bool, mut entries: Vec<crate::tui_dialogs::DebugEntry>) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Large);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let body = notty_image::vcat(entries.into_iter().map(|entry| {
+        let label = format!("{}{}", entry.label, " ".repeat(std::cmp::max(0, 10 - entry.label.len() as i64) as usize));
+        let value_col = std::cmp::max(1, inner - 11);
+        let wrapped = paragraph(Some(theme.text_base.clone()), Some(bg.clone()), None, value_col, entry.value);
+        let wh = notty_image::height(&wrapped);
+        notty_image::hcat(vec![
+            text(Some(theme.text_muted.clone()), Some(bg.clone()), None, 10, label),
+            fill(1, wh, bg.clone()),
+            exact(Some(bg.clone()), value_col, wh, wrapped),
+        ])
+    }).collect::<Vec<_>>());
+    let copy_action = footer_action(
+        if copied { Some(theme.text_feedback_success.base.clone()) } else { None },
+        if copied { "\u{2713} copied".to_string() } else { "copy".to_string() },
+        if new_designs { "c".to_string() } else { "enter".to_string() },
+    );
+    let footer = footer_band_actions_image(theme.clone(), bw, None, None, Some(vec![copy_action.clone()]), None, None);
+    let legacy_footer = {
+        /* footer children text left, primary copy/enter right, no band */
+        let description: String = crate::tui_dialogs::debug_description.to_string();
+        let note = format!("{}.", description);
+        let right = legacy_footer_actions_image(theme.clone(), inner, None, None, Some(vec![copy_action.clone()]));
+        let right_w = crate::tui::text_width(copy_action.action_title.clone()) + 1 + crate::tui::text_width(copy_action.action_key.clone());
+        if width < 60 {
+            notty_image::vcat(vec![
+                row(Some(bg.clone()), inner, text(Some(theme.text_muted.clone()), Some(bg.clone()), None, inner, note)),
+                right,
+            ])
+        } else {
+            row(Some(bg.clone()), inner, notty_image::hcat(vec![
+                text(Some(theme.text_muted.clone()), Some(bg.clone()), None, crate::tui::text_width(note.clone()), note.clone()),
+                fill(std::cmp::max(2, inner - crate::tui::text_width(note) - right_w), 1, bg.clone()),
+                exact(Some(bg.clone()), right_w, 1, notty_image::hsnap(Right, right_w, right)),
+            ]))
+        }
+    };
+    let title: String = crate::tui_dialogs::debug_title.to_string();
+    let description: String = crate::tui_dialogs::debug_description.to_string();
+    dialog_image(base, Some(new_designs), None, Some(description), None, None, None, None, None, None, None, None, Some(legacy_footer), None,
+        theme, width, height, crate::tui_dialog::Size::Large, false, title, body, Some(footer), None)
+}
 
 // DialogUsage over the flattened lines the caller feeds:
 // loading / signed-out / empty are muted word-wrapped text;
@@ -767,30 +620,33 @@ mut copied: bool, mut entries: Arg0){
 // model rows base. (The original limits view is a DialogSelect;
 // the replica state carries lines, not structured rows.)
 
-pub fn usage_image<Arg0>(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut lines: Vec<Arg0>){
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut bw = box_width(width, crate::tui_dialog::Medium);
-            {
-                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                {
-                    let muted_line = |line| ((((((((line == crate::tui_dialogs::usage_loading) || (line == "OpenCode Go".to_string())) || (line == "Console limits".to_string())) || ((((line.len() as i64) >= 11) && (line[(0) as usize..((0) + (11)) as usize].to_string() == "Workspace: ".to_string())))) || ((((line.len() as i64) >= 7) && (line[(0) as usize..((0) + (7)) as usize].to_string() == "Resets ".to_string())))) || ((((line.len() as i64) >= 20) && (line[(0) as usize..((0) + (20)) as usize].to_string() == "Console limits reset".to_string())))) || ((((line.len() as i64) >= 8) && (line[(0) as usize..((0) + (8)) as usize].to_string() == "Sign in ".to_string())))) || ((((line.len() as i64) >= 17) && (line[(0) as usize..((0) + (17)) as usize].to_string() == "No limits apply t".to_string()))));
-                    {
-                        let mut body = match lines {
-                            [] => { blank(inner, 0) },
-                            _ => {
-                                notty_image::vcat((|__x| __x.into_iter().map((|line| paragraph(Some((if muted_line(line) {
-                                    theme.text_muted
-                                }
-                                else {
-                                    theme.text_base
-                                })),
-                                bg, None, inner, line))).collect::<Vec<_>>(), lines))
-                            },};
-                        dialog_image(base, None, None, None, None, None, None, None, None, None, None, None, None, None, theme, width, height, crate::tui_dialog::Medium, false,
-                        crate::tui_dialogs::usage_title, body, None, None)
-                    }}}}}}
+pub fn usage_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64, mut lines: Vec<String>) -> notty_image::Image {
+    let bg = theme.dialog_background_base.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let usage_loading: String = crate::tui_dialogs::usage_loading.to_string();
+    let muted_line = |line: &String| {
+        *line == usage_loading
+            || *line == "OpenCode Go".to_string()
+            || *line == "Console limits".to_string()
+            || line.starts_with("Workspace: ")
+            || line.starts_with("Resets ")
+            || line.starts_with("Console limits reset")
+            || line.starts_with("Sign in ")
+            || line.starts_with("No limits apply t")
+    };
+    let body = if lines.is_empty() {
+        blank(inner, 0)
+    } else {
+        notty_image::vcat(lines.into_iter().map(|line| {
+            let fg = if muted_line(&line) { theme.text_muted.clone() } else { theme.text_base.clone() };
+            paragraph(Some(fg), Some(bg.clone()), None, inner, line)
+        }).collect::<Vec<_>>())
+    };
+    let title: String = crate::tui_dialogs::usage_title.to_string();
+    dialog_image(base, None, None, None, None, None, None, None, None, None, None, None, None, None,
+        theme, width, height, crate::tui_dialog::Size::Medium, false, title, body, None, None)
+}
 
 // DialogHighlights: centered medium, raised.high DialogBleed
 // band (paddingTop/Bottom 1) holding a scrollbox of
@@ -798,59 +654,56 @@ pub fn usage_image<Arg0>(mut base: Option<notty_image::Image>, mut theme: crate:
 // padding, bold title, muted body with backtick code spans in
 // text.base. Primary ok/enter.
 
-pub fn highlights_body_image<Arg0>(mut theme: crate::tui_theme::T, mut width: i64, mut items: Vec<Arg0>){
-    {
-        let mut band = theme.background_raised_high;
-        {
-            let mut inner = std::cmp::max(0, ((width - ((2 * inset)))));
-            {
-                let item_image = |item| {
-                    let mut spans = (|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|i, part| span(None, (if ((i % 2) == 1) {
-                        theme.text_base
-                    }
-                    else {
-                        theme.text_muted
-                    }),
-                    part)))(__i as i64, __x)).collect::<Vec<_>>(), (|__x| __x.split(b'`' as char).map(|__s| __s.to_string()).collect::<Vec<_>>(), item.body));
-                    notty_image::vcat(vec![row(Some(band), inner, (text(Some(theme.text_base), Some(band), Some(true), inner, item.highlight_title))), styled_paragraph(band,
-                    inner, spans)])
-                };
-                {
-                    let mut content = match items {
-                        [] => { blank(inner, 0) },
-                        _ => {
-                            gap_rows(band, inner, (items.into_iter().map(item_image).collect::<Vec<_>>()))
-                        },};
-                    notty_image::hcat(vec![fill(inset, (notty_image::height(content)), band), exact(Some(band), inner, (notty_image::height(content)), content), fill(inset,
-                    (notty_image::height(content)), band)])
-                }}}}}
+pub fn highlights_body_image(mut theme: crate::tui_theme::T, mut width: i64, mut items: Vec<crate::tui_screens::Highlight>) -> notty_image::Image {
+    let band = theme.background_raised_high.clone();
+    let inner = std::cmp::max(0, width - 2 * inset);
+    let item_image = |item: crate::tui_screens::Highlight| {
+        let spans: Vec<Span> = item.body.split('`').enumerate().map(|(i, part)| {
+            span(None, if i % 2 == 1 { theme.text_base.clone() } else { theme.text_muted.clone() }, part.to_string())
+        }).collect::<Vec<_>>();
+        notty_image::vcat(vec![
+            row(Some(band.clone()), inner, text(Some(theme.text_base.clone()), Some(band.clone()), Some(true), inner, item.highlight_title)),
+            styled_paragraph(band.clone(), inner, spans),
+        ])
+    };
+    let content = if items.is_empty() {
+        blank(inner, 0)
+    } else {
+        gap_rows(band.clone(), inner, items.into_iter().map(|item| item_image(item)).collect::<Vec<_>>())
+    };
+    let ch = notty_image::height(&content);
+    notty_image::hcat(vec![
+        fill(inset, ch, band.clone()),
+        exact(Some(band.clone()), inner, ch, content),
+        fill(inset, ch, band.clone()),
+    ])
+}
 
-pub fn highlights_image<Arg0, Arg1>(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
-mut offset: Option<i64>, mut version: Arg0, mut items: Vec<Arg1>){
-    let new_designs = new_designs.unwrap_or_else(|| true);
-    let offset = offset.unwrap_or_else(|| 0);
-    {
-        let mut bg = theme.dialog_background_base;
-        {
-            let mut band = theme.background_raised_high;
-            {
-                let mut bw = box_width(width, crate::tui_dialog::Medium);
-                {
-                    let mut max_height = crate::tui_screens::highlights_max_height(height);
-                    {
-                        let mut scrolled = scroll_image(band, bw, max_height, offset, (highlights_body_image(theme, bw, items)));
-                        {
-                            let mut body = notty_image::vcat(vec![fill(bw, 1, band), scrolled, fill(bw, 1, band)]);
-                            {
-                                let mut footer = footer_band_image(theme, bw, None, None, Some(vec![("ok".to_string(), "enter".to_string())]), None, None);
-                                {
-                                    let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
-                                    {
-                                        let mut legacy_footer_image = {
-                                            let mut left = /* space-between: DialogFooter secondary scroll, ok button */ legacy_footer_image(theme, inner, vec![("scroll".to_string(), "↑/↓".to_string())],
-                                            ());
-                                            row(bg, inner, (notty_image::hcat(vec![exact(bg, (std::cmp::max(0, ((inner - 8)))), 1, left), legacy_ok_button(theme)])))
-                                        };
-                                        dialog_image(base, new_designs, None, None, None, None, None, None, None, Some(true), None, None, Some(legacy_footer_image), None, theme, width, height,
-                                        crate::tui_dialog::Medium, true, (crate::tui_screens::highlights_title(version)), body, footer, None)
-                                    }}}}}}}}}}
+pub fn highlights_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::T, mut width: i64, mut height: i64,
+    mut offset: Option<i64>, mut version: String, mut items: Vec<crate::tui_screens::Highlight>) -> notty_image::Image {
+    let new_designs = new_designs.unwrap_or(true);
+    let offset = offset.unwrap_or(0);
+    let bg = theme.dialog_background_base.clone();
+    let band = theme.background_raised_high.clone();
+    let bw = box_width(width, crate::tui_dialog::Size::Medium);
+    let max_height: i64 = crate::tui_screens::highlights_max_height(height);
+    let scrolled = scroll_image(band.clone(), bw, max_height, offset, highlights_body_image(theme.clone(), bw, items));
+    let body = notty_image::vcat(vec![
+        fill(bw, 1, band.clone()),
+        scrolled,
+        fill(bw, 1, band.clone()),
+    ]);
+    let footer = footer_band_image(theme.clone(), bw, None, None, Some(vec![("ok".to_string(), "enter".to_string())]), None, None);
+    let inner = std::cmp::max(0, bw - 2 * inset);
+    let legacy_footer_image = {
+        /* space-between: DialogFooter secondary scroll, ok button */
+        let left = legacy_footer_image(theme.clone(), inner, None, Some(vec![("scroll".to_string(), "\u{2191}/\u{2193}".to_string())]), None);
+        row(Some(bg.clone()), inner, notty_image::hcat(vec![
+            exact(Some(bg.clone()), std::cmp::max(0, inner - 8), 1, left),
+            legacy_ok_button(theme.clone()),
+        ]))
+    };
+    let title: String = crate::tui_screens::highlights_title(version);
+    dialog_image(base, Some(new_designs), None, None, None, None, None, None, None, Some(true), None, None, Some(legacy_footer_image), None,
+        theme, width, height, crate::tui_dialog::Size::Medium, true, title, body, Some(footer), None)
+}

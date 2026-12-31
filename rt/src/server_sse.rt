@@ -15,7 +15,7 @@
      are sent. Valid types are the protocol event types plus the open
      rpc. prefix.
    - Only public events reach the feed (isOpenCodeEvent): types in
-     Protocol.event_types or rpc.*; anything else published on the
+     crate::protocol::event_types or rpc.*; anything else published on the
      bus is dropped, exactly like EventFeed.publish.
    - Each subscriber queue is bounded (SubscriberCapacity 4096,
      Queue.dropping in the original): a slow consumer that lets the
@@ -31,118 +31,310 @@
      X-Content-Type-Options nosniff.
 pub type RtAny = String; // RT-TODO: placeholder type
 
-   Http_server.handler returns a whole response, so it cannot carry
+   crate::http_server::handler returns a whole response, so it cannot carry
    the long-lived stream; [serve]/[serve_fd] here own the accept
    loop, intercept event.subscribe, and mount Server_handlers for
    every other operation (auth, routing, 404/405 and the error
-   envelope stay Http_server.handle's). */
-
-pub fn subscriber_capacity() {
+   envelope stay crate::http_server::handle's). */
+pub type RtAny = String; // RT-TODO: placeholder type
+pub fn rt_ignore<T: Drop>(_x: T) {}
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
+pub fn rt_string_of_int(v: i64) -> String { v.to_string() }
+pub fn rt_int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn rt_int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_float_of_string(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn rt_float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
+pub fn rt_int_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_float_of_int(v: i64) -> f64 { v as f64 }
+pub fn rt_string_of_float(v: f64) -> String { v.to_string() }
+pub fn rt_string_of_bool(v: bool) -> String { v.to_string() }
+pub fn rt_bool_of_string_opt(s: &str) -> Option<bool> { s.parse().ok() }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &str) -> String { b.to_string() }
+pub fn rt_buffer_add_string(&mut b: &mut String, s: &str) { b.push_str(s); }
+pub fn rt_buffer_add_char(&mut b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring(&mut b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+pub fn rt_buffer_length(b: &str) -> i64 { b.len() as i64 }
+pub fn rt_buffer_clear(&mut b: &mut String) { b.clear(); }
+pub fn rt_buffer_from(s: &str) -> String { s.to_string() }
+pub fn rt_string_length(s: &str) -> i64 { s.len() as i64 }
+pub fn rt_string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
+pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+pub fn rt_string_iter<F: Fn(u8) + Drop>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+pub fn rt_string_iteri<F: Fn(i64, u8) + Drop>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn rt_string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn rt_string_trim(s: &str) -> String { s.trim().to_string() }
+pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
+pub fn rt_string_contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
+pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
+pub fn rt_string_uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
+pub fn rt_string_map<F: Fn(u8) -> u8 + Drop>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn rt_string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_exists<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+pub fn rt_string_get(s: &str, i: i64) -> u8 { s.as_bytes()[i as usize] }
+pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn rt_list_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn rt_list_filter_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn rt_list_filter<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_list_iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A: Drop, F: Fn(i64, A) + Drop>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn rt_list_fold_left<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn rt_list_fold_right<A: Drop, B: Drop, F: Fn(A, B) -> B + Drop>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn rt_list_rev_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
+pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn rt_list_assoc<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_exists<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_for_all2<A: Drop, B: Drop, F: Fn(&A, &B) -> bool + Drop>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
+pub fn rt_list_find_opt<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_list_find_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn rt_list_find<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_nth_opt<A: Clone + Drop>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_nth<A: Clone + Drop>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_mapi<A: Drop, B: Drop, F: Fn(i64, A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_list_concat_map<A: Drop, B: Drop, F: Fn(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn rt_list_concat<A: Drop>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_list_partition<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+pub fn rt_list_hd<A: Drop>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A: Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_combine<A: Drop, B: Drop>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A: Drop, B: Drop>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_array_init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_array_make<A: Clone + Drop>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+pub fn rt_array_copy<A: Clone + Drop>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+pub fn rt_array_blit<A: Clone + Drop>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
+pub fn rt_array_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
+pub fn rt_array_iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
+pub fn rt_array_to_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_of_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_get<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_array_set<A: Drop>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
+pub fn rt_array_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
+pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
+pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
+pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
+pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
+pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String { String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).to_string() }
+pub fn rt_bytes_blit_string(s: &str, so: i64, b: &mut Vec<u8>, doff: i64, len: i64) { b[doff as usize..(doff + len) as usize].copy_from_slice(&s.as_bytes()[so as usize..(so + len) as usize]); }
+pub fn rt_bytes_unsafe_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to_string() }
+pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
+pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
+pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
+pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn rt_option_bind<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn rt_option_get<A: Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A: Drop>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A: Drop>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_fold<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+pub fn rt_option_to_list<A: Drop>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn rt_result_map<A: Drop, B: Drop, E: Drop, F: Fn(A) -> B + Drop>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
+pub fn rt_result_bind<A: Drop, B: Drop, E: Drop, F: Fn(A) -> Result<B, E> + Drop>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
+pub fn rt_result_map_error<A: Drop, E: Drop, F2: Drop, F: Fn(E) -> F2 + Drop>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
+pub fn rt_hashtbl_create<K: core::hash::Hash + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
+pub fn rt_hashtbl_fold<K: core::hash::Hash + Drop, V: Drop, A: Drop, F: Fn(&K, &V, A) -> A + Drop>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_hashtbl_iter<K: core::hash::Hash + Drop, V: Drop, F: Fn(&K, &V) + Drop>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
+pub fn rt_hashtbl_length<K: core::hash::Hash + Drop, V: Drop>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K: core::hash::Hash + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_copy<K: core::hash::Hash + Clone + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
+pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int64_of_string(s: &str) -> i64 { rt_int_of_string(&s) }
+pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_int64_of_int(v: i64) -> i64 { v }
+pub fn rt_int64_to_int(v: i64) -> i64 { v }
+pub fn rt_int64_compare(a: i64, b: i64) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn rt_filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().to_string() }
+pub fn rt_filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()) }
+pub fn rt_filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() }
+pub fn rt_sys_file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
+pub fn rt_sys_getenv_opt(k: &str) -> Option<String> { std::env::var(k).ok() }
+pub fn rt_sys_getenv(k: &str) -> String { std::env::var(k).unwrap_or_else(|_| panic!("Not_found")) }
+pub fn rt_sys_getcwd() -> String { std::env::current_dir().unwrap_or_default().to_string_lossy().to_string() }
+pub fn rt_sys_remove(p: &str) { let _ = std::fs::remove_file(p); }
+pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
+pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
+pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn rt_lazy_force<A: Drop>(x: A) -> A { x } // RT-TODO: Lazy.t representation
+pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
+pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
+pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A + Drop, G: FnOnce() + Drop>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
+pub fn rt_thread_create<F: FnOnce() + Send + 'static + Drop>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
+pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_thread_yield() { std::thread::yield_now(); }
+pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
+pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } // RT-TODO: OCaml int thread id
+pub fn rt_exit(code: i64) -> ! { std::process::exit(code as i32) }
+pub fn rt_fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn rt_snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+pub fn rt_abs(v: i64) -> i64 { v.abs() }
+pub fn rt_min<A: PartialOrd + Drop>(a: A, b: A) -> A { if a <= b { a } else { b } }
+pub fn rt_max<A: PartialOrd + Drop>(a: A, b: A) -> A { if a >= b { a } else { b } }
+pub fn rt_compare<A: PartialOrd + Drop>(a: A, b: A) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn rt_succ(v: i64) -> i64 { v + 1 }
+pub fn rt_pred(v: i64) -> i64 { v - 1 }
+pub fn rt_ref<T: Drop>(v: T) -> std::sync::Arc<std::sync::Mutex<T>> { std::sync::Arc::new(std::sync::Mutex::new(v)) }
+pub fn rt_list_filteri<A: Drop, F: Fn(i64, &A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect() }
+pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
+pub fn rt_list_stable_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_sort_uniq<A: PartialEq + Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, xs: Vec<A>) -> Vec<A> { let mut ys = rt_list_sort(f, xs); ys.dedup(); ys }
+pub fn rt_option_iter<A: Drop, F: Fn(A) + Drop>(f: F, x: Option<A>) { if let Some(v) = x { f(v); } }
+pub fn rt_queue_create<T: Drop>() -> std::collections::VecDeque<T> { std::collections::VecDeque::new() }
+pub fn rt_queue_add<T: Drop>(x: T, q: &mut std::collections::VecDeque<T>) { q.push_back(x); }
+pub fn rt_queue_pop<T: Drop>(q: &mut std::collections::VecDeque<T>) -> T { q.pop_front().unwrap_or_else(|| panic!("Queue.Empty")) }
+pub fn rt_queue_length<T: Drop>(q: &std::collections::VecDeque<T>) -> i64 { q.len() as i64 }
+pub fn rt_queue_is_empty<T: Drop>(q: &std::collections::VecDeque<T>) -> bool { q.is_empty() }
+pub fn rt_queue_clear<T: Drop>(q: &mut std::collections::VecDeque<T>) { q.clear(); }
+pub fn rt_int64_to_float(v: i64) -> f64 { v as f64 }
+pub fn rt_int64_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_float_floor(v: f64) -> f64 { v.floor() }
+pub fn rt_float_ceil(v: f64) -> f64 { v.ceil() }
+pub fn rt_float_sqrt(v: f64) -> f64 { v.sqrt() }
+pub fn rt_float_abs(v: f64) -> f64 { v.abs() }
+pub fn rt_buffer_add_channel(_b: &mut String, _ch: i64, _n: i64) { panic!("RT-STUB: Buffer.add_channel") }
+pub fn rt_printexc_to_string(e: &str) -> String { e.to_string() } // RT-TODO: exception value representation
+pub fn rt_random_i64(_bound: i64) -> i64 { panic!("RT-STUB: Random.int") }
+#[derive(Drop)]
+pub struct RtMutex { pub held: std::sync::Mutex<bool>, pub cond: std::sync::Condvar }
+pub fn rt_mutex_create() -> RtMutex { RtMutex { held: std::sync::Mutex::new(false), cond: std::sync::Condvar::new() } }
+pub fn rt_mutex_lock(m: &RtMutex) { let mut h = m.held.lock(); while *h { h = m.cond.wait(h); } *h = true; }
+pub fn rt_mutex_unlock(m: &RtMutex) { let mut h = m.held.lock(); *h = false; m.cond.notify_all(); }
+pub fn rt_mutex_try_lock(m: &RtMutex) -> bool { let mut h = m.held.lock(); if *h { false } else { *h = true; true } }
+#[derive(Drop)]
+pub struct RtCondvar { pub cond: std::sync::Condvar }
+pub fn rt_condition_create() -> RtCondvar { RtCondvar { cond: std::sync::Condvar::new() } }
+pub fn rt_condition_wait(_c: &RtCondvar, _m: &RtMutex) { panic!("RT-STUB: Condition.wait (guard pairing)") }
+pub fn rt_condition_broadcast(c: &RtCondvar) { c.cond.notify_all(); }
+pub fn rt_condition_signal(c: &RtCondvar) { c.cond.notify_one(); }
+pub fn rt_unix_gettimeofday() -> f64 { rt_sys_time() }
+pub fn rt_unix_getpid() -> i64 { std::process::id() as i64 }
+pub fn rt_unix_close(_fd: i64) { panic!("RT-STUB: Unix.close (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_write(_fd: i64, _buf: Vec<u8>, _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.write (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_recv(_fd: i64, _buf: Vec<u8>, _off: i64, _len: i64, _flags: Vec<String>) -> i64 { panic!("RT-STUB: Unix.recv (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_accept(_fd: i64) -> (i64, String) { panic!("RT-STUB: Unix.accept (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_set_nonblock(_fd: i64) { panic!("RT-STUB: Unix.set_nonblock (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_clear_nonblock(_fd: i64) { panic!("RT-STUB: Unix.clear_nonblock (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_stat(_p: &str) -> String { panic!("RT-STUB: Unix.stat (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_lstat(_p: &str) -> String { panic!("RT-STUB: Unix.lstat (C shim, rt/C-SHIM.md)") }
+pub fn rt_unix_mkdir(_p: &str, _perm: i64) { panic!("RT-STUB: Unix.mkdir") }
+pub fn rt_unix_unlink(_p: &str) { panic!("RT-STUB: Unix.unlink") }
+pub fn rt_unix_rename(_a: &str, _b: &str) { panic!("RT-STUB: Unix.rename") }
+pub fn rt_unix_chmod(_p: &str, _perm: i64) { panic!("RT-STUB: Unix.chmod") }
+pub fn rt_unix_putenv(_k: &str, _v: &str) { panic!("RT-STUB: Unix.putenv") }
+pub fn rt_unix_error_message(e: &str) -> String { e.to_string() } // RT-TODO: Unix.error representation
+pub fn subscriber_capacity() -> i64 /*RT-TODO: return type*/ {
     4096
 
 }
-pub fn heartbeat_interval() {
+pub fn heartbeat_interval() -> f64 /*RT-TODO: return type*/ {
     15.0
 
 }
-pub fn heartbeat_frame() {
-    crate::http_server::heartbeat_frame
-
-
+pub fn heartbeat_frame() -> String {
+    crate::http_server::heartbeat_frame()
 }
+#[derive(Drop, Clone)]
 pub enum Error {
-    Subscriber_overflow { capacity: i64 },
+    Subscriber_overflow{ capacity: i64 },
     Encoding_error { event_id: String, event_type: String },
     
 
 }
-pub fn error_to_string() {
-    function
-  Subscriber_overflow { capacity } => 
-      format! "EventFeed.SubscriberOverflow (capacity %d)" capacity
-  Encoding_error { event_id; event_type } => 
-      format! "EventFeed.EncodingError (eventID %s, eventType %s)"
-        event_id event_type
-
-/* --- event construction --- */
-
-
+pub fn error_to_string(error: &Error) -> String {
+    match error {
+        Error::Subscriber_overflow { capacity } =>
+            format!("EventFeed.SubscriberOverflow (capacity {})", capacity),
+        Error::Encoding_error { event_id, event_type } =>
+            format!("EventFeed.EncodingError (eventID {}, eventType {})", event_id, event_type),
+    }
 }
-pub fn create_event_id() {
-    "evt_" + crate::message::identifier::ascending ()
-
-
+pub fn create_event_id() -> String {
+    format!("{}{}", "evt_", crate::message::identifier::ascending())
 }
-pub fn make_event(id: Option<RtAny>, metadata: Option<RtAny>, location: Option<RtAny>, durable: Option<RtAny>, type_: RtAny, data: RtAny) {
-  /* Envelope key order (dual-serve v2.5.1, par108):
-     id, created, metadata?, type, location?, data, durable?.
-     PayloadBase: created (ms) is required on every event except
-     the server.connected handshake frame (id, type, data). */
-  pub fn opt(name: RtAny) { function Some(value) -> [ (name, Value) ] | None -> [] }
-  crate::json::Object
-    ([ ("id", crate::json::String (option_::value id /*~*/default: (create_event_id ()))) ]
-    /*RT-TODO: list append @*/ + (if type_ = "server.connected" { []
-       } else {
-         [
-           ( "created",
-             crate::json::Number (i64::to_string (crate::message::now_ms ())) ),
-         ])
-    /*RT-TODO: list append @*/ + opt "metadata" metadata
-    /*RT-TODO: list append @*/ + [ ("type", crate::json::String(type_)) ]
-    /*RT-TODO: list append @*/ + opt "location" location
-    /*RT-TODO: list append @*/ + [ ("data", Data) ]
-    /*RT-TODO: list append @*/ + opt "durable" durable)
-
-
-
-}}
-pub fn event_type(event: RtAny) {
-  match crate::json::find "type" event {
-  Some (crate::json::String(type_)) => Some(type_)
-  _ => None
-
-
-
-}}
-pub fn event_id(event: RtAny) {
-  match crate::json::find "id" event {
-  Some (crate::json::String(id)) => id
-  _ => ""
-
-
-
-}}
-pub fn is_public_event(event: RtAny) {
-  match event_type event {
-  Some(type_) => crate::protocol::is_event_type type_
-  None => false
-
-
-
-}}
-pub fn frame(event: RtAny) {
-    crate::http_server::event_frame event
-
-
+pub fn make_event(id: Option<String>, metadata: Option<crate::json::Json>, location: Option<crate::json::Json>, durable: Option<crate::json::Json>, type_: String, data: crate::json::Json) -> crate::json::Json {
+  // Envelope key order: id, created, metadata?, type, location?, data, durable?.
+  fn opt(name: &str, value: Option<crate::json::Json>) -> Vec<(String, crate::json::Json)> {
+      match value { Some(value) => vec![(name.to_string(), value)], None => Vec::new() }
+  }
+  let mut fields: Vec<(String, crate::json::Json)> = Vec::new();
+  fields.push(("id".to_string(), crate::json::Json::String(id.unwrap_or_else(create_event_id))));
+  if type_ != "server.connected" {
+      fields.push(("created".to_string(), crate::json::Json::Number(crate::message::now_ms().to_string())));
+  }
+  fields.extend(opt("metadata", metadata));
+  fields.push(("type".to_string(), crate::json::Json::String(type_)));
+  fields.extend(opt("location", location));
+  fields.push(("data".to_string(), data));
+  fields.extend(opt("durable", durable));
+  crate::json::Json::Object(fields)
 }
-pub fn random_uuid() {
+pub fn event_type(event: &crate::json::Json) -> Option<String> {
+  match crate::json::find("type", event) {
+      Some(crate::json::Json::String(type_)) => Some(type_),
+      _ => None,
+  }
+}
+pub fn event_id(event: &crate::json::Json) -> String {
+  match crate::json::find("id", event) {
+      Some(crate::json::Json::String(id)) => id,
+      _ => String::new(),
+  }
+}
+pub fn is_public_event(event: &crate::json::Json) -> bool {
+  match event_type(event) {
+      Some(type_) => crate::protocol::is_event_type(&type_),
+      None => false,
+  }
+}
+pub fn frame(event: &crate::json::Json) -> String {
+    crate::http_server::event_frame(event)
+}
+pub fn random_uuid() -> String /*RT-TODO: return type*/ {
   let hex = "0123456789abcdef";
-  let buf = buffer::create 36;
-  for i = 0 to 35 {
+  let mut buf = crate::server_sse::rt_buffer_create(36);
+  for i in 0..= 35 {
     match i {
-    8 | 13 | 18 | 23 => buffer::add_char buf b'-'
-    14 => buffer::add_char buf b'4'
+    8 | 13 | 18 | 23 => crate::server_sse::rt_buffer_add_char(&mut buf,b'-'),
+    14 => crate::server_sse::rt_buffer_add_char(&mut buf,b'4'),
     19 => 
-        buffer::add_char buf hex[8 + random::i64 4]
-    _ => buffer::add_char buf hex[random::i64 16]
+        crate::server_sse::rt_buffer_add_char(&mut buf,hex.as_bytes()[(8 + crate::server_sse::rt_random_i64(4)) as usize]),
+    _ => crate::server_sse::rt_buffer_add_char(&mut buf,hex.as_bytes()[(crate::server_sse::rt_random_i64(16)) as usize])
   };
-  buffer::contents buf
+  crate::server_sse::rt_buffer_contents(&buf)
 
 /* --- event bus / feed --- */
 
 
 
 }}
+#[derive(Drop, Clone)]
 pub struct Subscription {
     pub id: String,
     pub types: Option<Vec<String>>,
@@ -155,324 +347,233 @@ pub struct Subscription {
     pub closed: bool,
 
 }
+#[derive(Drop)]
 pub struct Extension {
     pub open_: RtAny,
 
 }
+#[derive(Drop)]
 pub struct Bus {
     pub capacity: i64,
-    pub encode: RtAny,
+    pub encode: fn(&crate::json::Json) -> String,
     pub extensions: Vec<Extension>,
-    pub routing: crate::bus::routing::t,
+    pub routing: crate::bus::routing::Bus,
     pub subscribers: Vec<Subscription>,
 
 }
-pub fn create_bus(capacity: Option<RtAny>) {
-    subscriber_capacity) encode: RtAny
-    extensions: RtAny () =
-  {
-    capacity;
-    encode;
-    extensions;
-    routing = crate::bus::routing::create ();
-    subscribers = [];
+pub fn create_bus(capacity: Option<i64>, encode: Option<fn(&crate::json::Json) -> String>, extensions: Option<Vec<Extension>>) -> Bus {
+  Bus {
+      capacity: capacity.unwrap_or_else(subscriber_capacity),
+      encode: encode.unwrap_or(frame),
+      extensions: extensions.unwrap_or_default(),
+      routing: crate::bus::routing::create(),
+      subscribers: Vec::new(),
   }
-
-
 }
-pub fn seed_session(bus: RtAny, session_id: RtAny, location: RtAny) {
-  crate::bus::routing::seed bus.routing session_id location
-
-
+pub fn seed_session(bus: &mut Bus, session_id: &str, location: crate::bus::routing::Location) {
+  crate::bus::routing::seed(&mut bus.routing, session_id, location)
 }
-pub fn subscriber_count(bus: RtAny) {
-    list::length bus.subscribers
-
-
+pub fn subscriber_count(bus: &Bus) -> i64 {
+    bus.subscribers.len() as i64
 }
-pub fn remove_subscriber(bus: RtAny, sub: RtAny) {
-  bus.subscribers <-
-    list::filter (|other| other != sub) bus.subscribers
-
-
+pub fn remove_subscriber(bus: &mut Bus, sub: &Subscription) {
+  bus.subscribers.retain(|other| other.id != sub.id)
 }
-pub fn fail_all(bus: RtAny, error: RtAny) {
-  let current = bus.subscribers;
-  bus.subscribers <- [];
-  list::iter (|sub| if sub.failure = None { sub.failure <- Some(error))
-    current
-
-/* Queue.offerUnsafe on a dropping queue: false when full, which
-   removes the subscriber and fails its stream. */
-
-
-}}
-pub fn offer(bus: RtAny, sub: RtAny, encoded: RtAny) {
-  if sub.closed || sub.failure != None { ()
-  } else { if queue::length sub.queue >= bus.capacity { {
-    remove_subscriber bus sub;
-    sub.failure <- Some (Subscriber_overflow { capacity = bus.capacity })
-
-  } else { queue::add encoded sub.queue
-
-
-}}}}
-pub fn publish(bus: RtAny, event: RtAny) {
-  /* Routing snapshot + ownership transition run for every bus
-     event, public or not (bus.ts prepareRoutes); scoped
-     subscribers filter on the snapshot, global ones see all. */
-  let mut scopes =
-    match event_type event {
-    Some(type_) => 
-        let mut data = 
-          option::value (crate::json::find "data" event) /*~*/default: crate::json::Null
-        let mut location = 
-          option::bind (crate::json::find "location" event)
-            crate::bus::routing::location_of_json
-        crate::bus::routing::route ?location bus.routing type_ data
-    None => [ None ]
-  if is_public_event event { {
-    let mut encoded = ref None;
-    let mut failed = ref false;
-    list::iter
-      (|sub|
-        if
-          (!*failed)
-          && crate::bus::routing::scope_matches scopes sub.scope
-        {
-          match sub.types {
-          Some(types)
-            when !(list_::mem (option_::get (event_type event)) types) ->
-              ()
-          _ => (
-              match *encoded {
-              Some(text) => offer bus sub text
-              None => (
-                  match bus.encode event {
-                  text => 
-                      encoded = Some(text);
-                      offer bus sub text
-                  exception _ => 
-                      failed = true;
-                      fail_all bus
-                        (Encoding_error
-                           {
-                             event_id = event_id event;
-                             event_type =
-                               option::value (event_type event) /*~*/default: "",
-                           }))))
-      bus.subscribers
-
-
-
-}}}}}}}}
-pub fn subscribe(bus: RtAny, types: Option<RtAny>, scope: Option<RtAny>) {
-  let mut types = 
-    match types {
-    None | Some [] => None
-    Some(types) => Some(types)
-  let mut sub = 
-    {
-      id = random_uuid ();
-      types;
-      scope;
-      queue = queue::create ();
-      failure = None;
-      closed = false;
-    }
-  bus.subscribers <- bus.subscribers /*RT-TODO: list append @*/ + [ sub ];
-  /* Extensions open once per stream; a failed open only loses that
-     extension's events for this stream, and send reaches the stream
-     whatever its types until it closes. */
-  let send = |event| {  };
-    Vec<If>::exists (|other| other == sub) bus.subscribers {
-      match bus.encode event {
-      text => offer bus sub text
-      exception _ => Vec<()>::iter
-    (|extension| /*RT-TODO: try*/ extension.open_ sub.id send { // RT-TODO: with _ -> ())
-    bus.extensions;
-  sub
-
-
-
-}}}}}
-pub fn subscription_id(sub: RtAny) {
-    sub.id
-
-
+pub fn fail_all(bus: &mut Bus, error: Error) {
+  let mut current = std::mem::take(&mut bus.subscribers);
+  for sub in current.iter_mut() {
+      if sub.failure.is_none() { sub.failure = Some(error.clone()); }
+  }
+  bus.subscribers = current;
 }
-pub fn close(bus: RtAny, sub: RtAny) {
-  sub.closed <- true;
-  remove_subscriber bus sub
-
-/* Next queued frame, [None] when nothing is pending yet. A failed
-   stream reports its error once its queued frames are drained, like
-   Stream.fromQueue failing after the buffered items. */
-
-}
-pub fn poll(sub: RtAny) {
-  if !(queue::is_empty sub.queue) { Some (Ok (queue::pop sub.queue))
+pub fn offer(bus: &mut Bus, sub: &mut Subscription, encoded: String) {
+  if sub.closed || sub.failure.is_some() {
+  } else if sub.queue.len() as i64 >= bus.capacity {
+      let capacity = bus.capacity;
+      remove_subscriber(bus, sub);
+      sub.failure = Some(Error::Subscriber_overflow { capacity });
   } else {
-    match sub.failure {
-    Some(error) => Some (Error error)
-    None => None
-
-
-
-}}}
-pub fn pending(sub: RtAny) {
-    queue::length sub.queue
-
+      sub.queue.push_back(encoded);
+  }
 }
-pub fn failure(sub: RtAny) {
-    sub.failure
-
-/* --- types query --- */
-
-
+pub fn publish(bus: &mut Bus, event: &crate::json::Json) {
+  // Routing snapshot + ownership transition run for every bus event.
+  let scopes = match event_type(event) {
+      Some(type_) => {
+          let data = crate::json::find("data", event).unwrap_or(crate::json::Json::Null);
+          let location = crate::json::find("location", event)
+              .and_then(|loc| crate::bus::routing::location_of_json(&loc));
+          crate::bus::routing::route(location, &mut bus.routing, &type_, &data)
+      },
+      None => vec![None],
+  };
+  if is_public_event(event) {
+      let mut encoded: Option<String> = None;
+      let mut failed = false;
+      let mut subscribers = std::mem::take(&mut bus.subscribers);
+      for sub in subscribers.iter_mut() {
+          if !failed && crate::bus::routing::scope_matches(&scopes, sub.scope.as_ref()) {
+              let filtered = match &sub.types {
+                  Some(types) => !types.contains(&event_type(event).unwrap_or_default()),
+                  None => false,
+              };
+              if !filtered({
+                  match &encoded {
+                      Some(text) => offer(bus, sub, text.clone()),
+                      None => {
+                          // RT-TODO: encode exception -> Encoding_error + fail_all
+                          let text = (bus.encode)(event);
+                          encoded = Some(text.clone());
+                          offer(bus, sub, text);
+                      }
+                  }
+              })
+          }
+      }
+      bus.subscribers = subscribers;
+  }
 }
-pub fn types_of_request(request: crate::http_server::Request) {
-  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query }
-  match types { [] -> None | _ -> Some(types)
-
-
-
-}}
-pub fn invalid_types(types: RtAny) {
-  list::filter
-    (|type_| !(crate::protocol::is_subscribe_event_type type_))
-    types
-
-/* Query decode failure for the whole types field: an invalid
-   element value, or the object bracket form (types[foo]=v)
-   even when its value names a real type. */
-
+pub fn subscribe(bus: &mut Bus, types: Option<Vec<String>>, scope: Option<crate::bus::routing::Location>) -> Subscription {
+  let types = match types {
+      None => None,
+      Some(types) if types.is_empty() => None,
+      Some(types) => Some(types),
+  };
+  let sub = Subscription {
+      id: random_uuid(), types, scope,
+      queue: std::collections::VecDeque::new(), failure: None, closed: false,
+  };
+  bus.subscribers.push(sub.clone());
+  // RT-TODO: extension open_ hooks (send closure over bus/sub) not yet wired;
+  // extension events are dropped until the closure representation lands.
+  sub
 }
-pub fn types_query_invalid(request: crate::http_server::Request) {
-  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query }
-  objects > 0 || invalid_types types != []
-
-/* Effect Schema query decode error for the types enum: the
-   message is the truncated expected-union rendering. */
-
+pub fn subscription_id(sub: &Subscription) -> String {
+    sub.id.clone()
 }
-pub fn invalid_types_response(request: crate::http_server::Request) {
+pub fn close(bus: &mut Bus, sub: &mut Subscription) {
+  sub.closed = true;
+  remove_subscriber(bus, sub)
+}
+pub fn poll(sub: &mut Subscription) -> Option<Result<String, Error>> {
+  if let Some(frame) = sub.queue.pop_front() {
+      Some(Ok(frame))
+  } else {
+      match &sub.failure {
+          Some(error) => Some(Err(error.clone())),
+          None => None,
+      }
+  }
+}
+pub fn pending(sub: &Subscription) -> i64 {
+    sub.queue.len() as i64
+}
+pub fn failure(sub: &Subscription) -> Option<Error> {
+    sub.failure.clone()
+}
+pub fn types_of_request(request: &crate::http_server::Request) -> Option<Vec<String>> {
+  let (types, _, _) = crate::http_server::event_types_query(&request.query);
+  if types.is_empty() { None } else { Some(types) }
+}
+pub fn invalid_types(types: Vec<String>) -> Vec<String> {
+  types.into_iter().filter(|type_| !crate::protocol::is_subscribe_event_type(type_)).collect()
+}
+pub fn types_query_invalid(request: &crate::http_server::Request) -> bool {
+  let (types, objects, _) = crate::http_server::event_types_query(&request.query);
+  objects > 0 || !invalid_types(types).is_empty()
+}
+pub fn invalid_types_response(request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
   let mut count = 
-    crate::http_server::event_types_message_count
-      (crate::http_server::event_types_query request.query)
+    crate::http_server::event_types_message_count(crate::http_server::event_types_query(request.query))
   let mut response = 
-    crate::http_server::json_response /*~*/status: 400
-      (crate::json::Object
+    crate::http_server::json_response( 400
+      (crate::json::Json::Object
          [
-           ("_tag", crate::json::String "InvalidRequestError");
+           ("_tag", crate::json::Json::String "InvalidRequestError"),
            ( "message",
-             crate::json::String
-               (crate::protocol::event_types_expected_message_for count) );
-           ("kind", crate::json::String "Query");
+             crate::json::Json::String
+               (crate::protocol::event_types_expected_message_for(count)) ),
+           ("kind", crate::json::Json::String "Query"),
          ])
   /* The compression middleware covers this error too; the direct
-     stream paths bypass Http_server.handle, so apply it here
+     stream paths bypass crate::http_server::handle, so apply it here
      (dual-serve v2.5.1, par149). */
   let mut response = 
-    crate::http_server::compress_response request
+    crate::http_server::compress_response(request)
       {
-        response { // RT-TODO: with
-        headers =
-          response.headers
-          /*RT-TODO: list append @*/ + [ ("vary", "Origin, Accept-Encoding") ]
-          /*RT-TODO: list append @*/ + crate::http_server::cors_headers request;
-      }
-  if crate::http_server::header request "x-expect-unread" != None {
+        response({ headers:
+          response.headers + [ ("vary", "Origin, Accept-Encoding") ] + crate::http_server::cors_headers(request) })
+  if crate::http_server::header(request,"x-expect-unread") != None {
     {
-      response { // RT-TODO: with
-      headers = response.headers /*RT-TODO: list append @*/ + [ ("x-connection-close-first", "") ];
-    }
-  } else { response
-
-/* --- stream serving --- */
-
-
-
-}}}}
-pub fn connected_frame(sub: RtAny) {
-  frame
-    (make_event /*~*/type_: "server.connected"
-       /*~*/data: (crate::json::Object [ ("stream", crate::json::String sub.id) ])
-       ())
+      response({ headers: response.headers + [ ("x-connection-close-first", "") ] })
+  } else { response }}}}
+pub fn connected_frame(sub: Subscription) -> RtAny /*RT-TODO: return type*/ {
+  frame(make_event("server.connected",crate::json::Json::Object [ ("stream", crate::json::Json::String sub.id) ],))
 
 /* Node cannot chunk an HTTP/1.0 response: the stream is
    close-delimited with raw frames and Connection: close, even
    when the client asked for keep-alive (par168). */
 
 }
-pub fn chunked_of_request(request: RtAny) {
-  crate::http_server::header request "x-http-version" != Some("HTTP/1.0")
+pub fn chunked_of_request(request: crate::http_server::Request) -> bool /*RT-TODO: return type*/ {
+  crate::http_server::header(request,"x-http-version") != Some("HTTP/1.0")
 
 /* compressEventStream (2.6.6 process.ts): explicit gzip only,
    content-encoding gzip, Vary gains Accept-Encoding either way;
    cache-control no-transform is preserved. */
 
 }
-pub fn event_gzip(request: RtAny) {
-    crate::http_server::accepts_explicit_gzip request
+pub fn event_gzip(request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
+    crate::http_server::accepts_explicit_gzip(request)
 
 
 }
-pub fn response_head_for(request: RtAny) {
-  let mut chunked = chunked_of_request request;
-  let mut keep_alive = crate::http_server::keep_alive_of_request request;
-  let mut unread = crate::http_server::header request "x-expect-unread" != None;
-  "HTTP/1.1 200 OK\r\n"
-  + String::concat ""
-      (list_::map
-         (|name, value| name + ": " + value + "\r\n")
-         (crate::http_server::sse_headers
+pub fn response_head_for(request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
+  let mut chunked = chunked_of_request(request);
+  let mut keep_alive = crate::http_server::keep_alive_of_request(request);
+  let mut unread = crate::http_server::header(request,"x-expect-unread") != None;
+  format!("{}{}", "HTTP/1.1 200 OK\r\n", crate::server_sse::rt_string_concat("",crate::server_sse::rt_list_map(|name, value| name + format!("{}{}", ": ", value) + "\r\n",crate::http_server::sse_headers
          /*RT-TODO: list append @*/ + crate::http_server::cors_headers request
          /*RT-TODO: list append @*/ + [ ("vary", "Origin, Accept-Encoding") ]
          /*RT-TODO: list append @*/ + (if event_gzip request { [ ("content-encoding", "gzip") ]
-            } else { [])))
+            } else { []))))
   /* Node's own headers are canonical-case, after the framework
      headers (dual-serve v2.5.1, par201): Date, Connection,
      Keep-Alive: timeout=60 when kept alive, Transfer-Encoding.
      An unread Expect body instead puts a lowercase
      connection: close before Date (par179/par201). */
   + (if unread { "connection: close\r\n" } else { "")
-  + "Date: " + crate::http_server::http_date_now () + "\r\n"
-  + (if unread { ""
-     } else { if chunked && keep_alive {
+  + format!("{}{}", "Date: ", crate::http_server::http_date_now()) + format!("{}{}", "\r\n", (if unread { ""
+     } else { if chunked && keep_alive({
        "Connection: keep-alive\r\nKeep-Alive: timeout=60\r\n"
-     } else { "Connection: close\r\n")
+     }) else { "Connection: close\r\n"))
   + (if chunked { "Transfer-Encoding: chunked\r\n\r\n" } else { "\r\n")
 
 /* Node streams chunked: each SSE frame is one chunk. */
 
 
 }}}}}}
-pub fn chunk_frame(text: RtAny) {
-  format! "%x\r\n%s\r\n" (String::length text) text
+pub fn chunk_frame(text: String) -> RtAny /*RT-TODO: return type*/ {
+  format!( "{}\r\n{}\r\n",crate::server_sse::rt_string_length(&text),text)
 
 
 }
-pub fn frame_for(chunked: RtAny, text: RtAny) {
-    if chunked { chunk_frame text } else { text
-
-
-
-}}
-pub fn response_head() {
-  response_head_for
-    {
-      crate::http_server::method_ = "GET",
-      path = "/api/event";
+pub fn frame_for(chunked: RtAny, text: String) -> RtAny /*RT-TODO: return type*/ {
+    if chunked { chunk_frame(text) } else{ text }}
+pub fn response_head() -> RtAny /*RT-TODO: return type*/ {
+  response_head_for({
+      crate::http_server::method_ == "GET",
+      path == "/api/event";
       query = [];
       headers = [];
       body = "";
-    }
+    })
 
 
 }
+#[derive(Drop)]
 pub struct Connection {
-    pub fd: unix::FileDescr,
+    pub fd: i64, // Unix.file_descr
     pub chunked: bool,
     pub gzip: Option<crate::http_server::GzipStream>,
     pub sub: Subscription,
@@ -482,68 +583,65 @@ pub struct Connection {
     pub done_: bool,
 
 }
-pub fn queue_out(conn: RtAny, text: RtAny) {
+pub fn queue_out(conn: Connection, text: String) -> RtAny /*RT-TODO: return type*/ {
   if conn.out_offset > 0 { {
-    conn.out <-
-      String::sub conn.out conn.out_offset
-        (String::length conn.out - conn.out_offset)
+    conn.out =
+      crate::server_sse::rt_string_sub(&conn.out,conn.out_offset,crate::server_sse::rt_string_length(&conn.out,- conn.out_offset))
       + text;
-    conn.out_offset <- 0
+    conn.out_offset = 0
 
-  } else { conn.out <- conn.out + text
+  } else { conn.out = conn.out + text
 
 
 }}}
-pub fn flush(conn: RtAny) {
-  let mut remaining = String::length conn.out - conn.out_offset;
+pub fn flush(conn: Connection) -> RtAny /*RT-TODO: return type*/ {
+  let mut remaining = crate::server_sse::rt_string_length(&conn.out,- conn.out_offset);
   if remaining > 0 {
     match
-      unix::write conn.fd (Vec<u8>::of_string conn.out) conn.out_offset remaining
+      crate::server_sse::rt_unix_write(conn.fd,crate::server_sse::rt_bytes_of_string(conn.out),conn.out_offset,remaining)
     { // RT-TODO: with
-    n => conn.out_offset <- conn.out_offset + n
-    exception unix::Unix_error (unix::EAGAIN, _, _) => ()
-    exception unix::Unix_error (unix::EWOULDBLOCK, _, _) => ()
-    exception _ => conn.done_ <- true
+    n => conn.out_offset = conn.out_offset + n(exception,crate::server_sse::rt_unix_Unix_error) (crate::server_sse::rt_unix_EAGAIN, _, _) => ()
+    exception crate::server_sse::rt_unix_Unix_error(crate::server_sse::rt_unix_EWOULDBLOCK, _, _) => ()
+    exception _ => conn.done_ = true
 
 
 
 }}}
-pub fn out_drained(conn: RtAny) {
-    conn.out_offset >= String::length conn.out
+pub fn out_drained(conn: Connection) -> bool /*RT-TODO: return type*/ {
+    conn.out_offset >= crate::server_sse::rt_string_length(&conn.out)
 
 /* Move queued frames into the socket buffer. A failed subscription
    ends the stream once what was already queued has been written. */
 
 }
-pub fn encode_frame(conn: RtAny, text: RtAny) {
+pub fn encode_frame(conn: Connection, text: String) -> bool /*RT-TODO: return type*/ {
   match conn.gzip {
   Some(stream) => 
-      frame_for conn.chunked (crate::http_server::gzip_stream_frame stream text)
-  None => frame_for conn.chunked text
+      frame_for(conn.chunked,crate::http_server::gzip_stream_frame(stream,text)),
+  None => frame_for(conn.chunked,text)
 
 
 
 }}
-pub fn pump(conn: RtAny) {
+pub fn pump(conn: Connection) -> RtAny /*RT-TODO: return type*/ {
   let go = || {  };
-    match poll conn.sub {
-    Some (Ok(text)) => 
-        queue_out conn (encode_frame conn text);
-        go ()
-    Some (Error _) => conn.done_ <- true
+    match poll(conn.sub) {
+    Some(Ok(text)) => 
+        queue_out(conn,encode_frame(conn,text));
+        go(,Some) (Error _) => conn.done_ = true,
     None => ()
   go ()
 
 
 
 }}
-pub fn client_gone(conn: RtAny) {
-  let mut chunk = Vec<u8>::create 1;
-  match unix::recv conn.fd chunk 0 1 [ unix::MSG_PEEK ] {
-  0 => true
+pub fn client_gone(conn: Connection) -> RtAny /*RT-TODO: return type*/ {
+  let mut chunk = Vec<u8>::create(1);
+  match crate::server_sse::rt_unix_recv(conn.fd,chunk,0,1,[ crate::server_sse::rt_unix_MSG_PEEK ]) {
+  0 => true,
   _ => false
-  exception unix::Unix_error (unix::EAGAIN, _, _) => false
-  exception unix::Unix_error (unix::EWOULDBLOCK, _, _) => false
+  exception crate::server_sse::rt_unix_Unix_error(crate::server_sse::rt_unix_EAGAIN, _, _) => false
+  exception crate::server_sse::rt_unix_Unix_error(crate::server_sse::rt_unix_EWOULDBLOCK, _, _) => false
   exception _ => true
 
 /* Serve one event.subscribe request on an accepted socket until the
@@ -552,88 +650,81 @@ pub fn client_gone(conn: RtAny) {
 
 
 }}
-pub fn serve_connection(heartbeat: Option<RtAny>) {
-    heartbeat_interval) ?should_stop bus fd
-    request =
-  let mut types = types_of_request request;
+pub fn serve_connection(heartbeat: Option<f64>) -> RtAny /*RT-TODO: return type*/ {
+    heartbeat_interval,should_stop,bus,fd,request) =
+  let mut types = types_of_request(request);
   match types {
-  _ if types_query_invalid request => 
-      let mut response = invalid_types_response request;
-      crate::http_server::write_all fd
-        (crate::http_server::render_response
-           /*~*/keep_alive: (crate::http_server::keep_alive_of_request request)
-           response)
+  _ if types_query_invalid(request) => 
+      let mut response = invalid_types_response(request);
+      crate::http_server::write_all(fd,crate::http_server::render_response( (crate::http_server::keep_alive_of_request(request))
+           response),
   _ => 
-      let mut sub = subscribe bus ?types ();
-      unix::set_nonblock fd,
+      let mut sub = subscribe(bus,types,);
+      crate::server_sse::rt_unix_set_nonblock(fd),
       let mut conn = 
         {
           fd;
-          chunked = chunked_of_request request;
+          chunked = chunked_of_request(request);
           gzip =
-            (if event_gzip request {
-               Some (crate::http_server::gzip_stream_create ())
+            (if event_gzip(request) {
+               Some((crate::http_server::gzip_stream_create()))
              } else { None);
           sub;
           out = "";
           out_offset = 0;
-          next_heartbeat = unix::gettimeofday () + heartbeat;
+          next_heartbeat = crate::server_sse::rt_unix_gettimeofday() + heartbeat;
           done_ = false;
         }
-      queue_out conn (response_head_for request);
-      queue_out conn (encode_frame conn (connected_frame sub));
-      queue_out conn (encode_frame conn heartbeat_frame);
+      queue_out conn (response_head_for(request));
+      queue_out(conn,encode_frame(conn,connected_frame(sub)));
+      queue_out(conn,encode_frame(conn,heartbeat_frame));
       let stopped = || {  };
-        match should_stop { Some(f) -> f () | None -> false
+        match should_stop { Some((f)) => f(), None => false
       let loop = || {  };
-        pump conn;
-        flush conn;
-        if conn.done_ && out_drained conn { ()
-        } else { if stopped () { ()
+        pump(conn);
+        flush(conn);
+        if conn.done_ && out_drained(conn) { ()
+        } else { if stopped() { ()
         } else { {
-          let mut now = unix::gettimeofday ();
+          let mut now = crate::server_sse::rt_unix_gettimeofday();
           if now >= conn.next_heartbeat { {
-            queue_out conn (encode_frame conn heartbeat_frame);
-            conn.next_heartbeat <- now + heartbeat;
-            flush conn
+            queue_out(conn,encode_frame(conn,heartbeat_frame));
+            conn.next_heartbeat = now + heartbeat;
+            flush(conn)
           };
           let mut timeout = 
-            max 0.0 (min 0.05 (conn.next_heartbeat - unix::gettimeofday ()))
-          let readable = |__arg0, __arg1, _| { crate::platform::process::select [ fd ] [] [] timeout }
-          if readable != [] && client_gone conn { ()
+            crate::server_sse::rt_max(0.0,crate::server_sse::rt_min(0.05,conn.next_heartbeat - crate::server_sse::rt_unix_gettimeofday()))
+          let readable = |__arg0, __arg1, _| { crate::platform::process::select([ fd ],[],[],timeout) }
+          if readable != [] && client_gone(conn) { ()
           } else { loop ()
 
       (/*RT-TODO: try*/ loop () { // RT-TODO: with _ -> ());
       close bus sub;
-      unix::clear_nonblock fd
+      crate::server_sse::rt_unix_clear_nonblock(fd)
 
 /* --- handlers mounting --- */
 
 /* Dispatch one parsed request: event.subscribe streams, everything
-   else goes through Server_handlers with Http_server.handle's auth,
+   else goes through Server_handlers with crate::http_server::handle's auth,
    routing and error semantics. Returns [true] when the request was
    the event stream (already served on [fd]). */
 
 
 }}}}}}}}}}
-pub fn dispatch(password: Option<RtAny>, heartbeat: Option<RtAny>, should_stop: Option<RtAny>, bus: RtAny, ctx: RtAny, fd: RtAny, request: RtAny) {
+pub fn dispatch(password: Option<String>, heartbeat: Option<f64>, should_stop: Option<RtAny>, bus: Bus, ctx: RtAny, fd: i64, request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
   match
-    crate::protocol::match_route /*~*/method_: request.crate::http_server::method_
-      /*~*/path: request.path
+    crate::protocol::match_route( request.method_ request.path
   { // RT-TODO: with
   Some (route, _)
-    when route.operation = "event.subscribe"
-         && crate::http_server::authorized ?password request ->
-      serve_connection ?heartbeat ?should_stop bus fd request;
-      true
+    if route.operation == "event.subscribe"
+         && crate::http_server::authorized(password,request) =>
+      serve_connection(heartbeat,should_stop,bus,fd,request);
+      true,
   _ => 
       let mut response = 
-        crate::http_server::handle ?password
-          /*~*/handler: (crate::server_handlers::handler ctx)
+        crate::http_server::handle(password, (crate::server_handlers::handler(ctx))
           request
-      crate::http_server::write_all fd
-        (crate::http_server::render_response
-           /*~*/keep_alive: (crate::http_server::keep_alive_of_request request)
+      crate::http_server::write_all(fd,crate::http_server::render_response( (crate::http_server::keep_alive_of_request(request))
            response);
       false
 
@@ -648,105 +739,92 @@ pub fn dispatch(password: Option<RtAny>, heartbeat: Option<RtAny>, should_stop: 
 
 
 }}
-pub fn serve_fd(password: Option<RtAny>, heartbeat: Option<RtAny>) {
-    heartbeat_interval) ?should_stop bus
-    ctx fd =
-  let stopped = || { match should_stop { Some(f) -> f () | None -> false }
-  let mut connections = ref [];
+pub fn serve_fd(password: Option<String>, heartbeat: Option<f64>) -> RtAny /*RT-TODO: return type*/ {
+    heartbeat_interval) should_stop, (bus,ctx,fd) =
+  let stopped = || { match should_stop { Some((f)) => f(), None => false }
+  let mut connections = crate::server_sse::rt_ref([]);
   let drop = |conn| {  };
-    close bus conn.sub;
-    (/*RT-TODO: try*/ unix::close conn.fd { // RT-TODO: with _ -> ());
-    connections = list::filter (|other| other != conn) *connections
-  while !(stopped ()) {
-    let mut fds = fd /*RT-TODO: cons ::*/ , list_::map (|conn| conn.fd) *connections;
-    let readable = |__arg0, __arg1, _| { crate::platform::process::select fds [] [] 0.02 }
-    Vec<If>::mem fd readable { {
-      let client = |__arg0, _| { unix::accept /*~*/cloexec: true fd }
-      /*RT-TODO: try*/
-        let mut raw = 
-          /*RT-TODO: try*/ crate::http_server::read_request ?password client
-          { // RT-TODO: with crate::http_server::Expectation_failed (keep_alive, head) ->
-            crate::http_server::write_all client
-              (crate::http_server::expectation_failed_response keep_alive head);
-            raise End_of_file
-        match crate::http_server::parse_request raw {
-        Ok(request) if request.method_ = "CONNECT" => 
-            unix::close client
+    close(bus,conn.sub);
+    (/*RT-TODO: try*/ crate::server_sse::rt_unix_close(conn.fd) { connections: crate::server_sse::rt_list_filter((|other| other != conn)) *connections
+  while !(stopped()) {
+    let mut fds = fd , crate::server_sse::rt_list_map((|conn| conn.fd)) *connections;
+    let readable = |__arg0, __arg1, _| { crate::platform::process::select(fds,[],[],0.02) }
+    crate::server_sse::rt_list_mem(fd,readable) { {
+      let client = |__arg0, _| { crate::server_sse::rt_unix_accept( true fd }
+        let mut raw = crate::http_server::read_request(password,client)
+          {
+            crate::http_server::write_all(client,crate::http_server::expectation_failed_response(keep_alive,head));
+            panic!(("RT-TODO raise: {{{{:?}}}}", End_of_file))
+        match crate::http_server::parse_request(raw) {
+        Ok((request)) if request.method_ == "CONNECT" => 
+            crate::server_sse::rt_unix_close(client),
         Ok(request) => (
             let mut is_event = 
               match
-                crate::protocol::match_route /*~*/method_: request.method_
-                  /*~*/path: request.path
-              { // RT-TODO: with
-              Some (route, _) => route.operation = "event.subscribe"
+                crate::protocol::match_route( request.method_path: request.path
+              match {
+              Some((route, _)) => route.operation = "event.subscribe",
               None => false
-            if is_event && crate::http_server::authorized ?password request {
-              match types_of_request request {
-              _ if types_query_invalid request => 
-                  crate::http_server::write_all client
-                    (crate::http_server::render_response
-                       /*~*/keep_alive: 
-                         (crate::http_server::keep_alive_of_request request)
-                       (invalid_types_response request));
-                  unix::close client
+            if is_event && crate::http_server::authorized(password,request) {
+              match types_of_request(request) {
+              _ if types_query_invalid(request) => 
+                  crate::http_server::write_all(client,crate::http_server::render_responsekeep_alive: 
+                         (crate::http_server::keep_alive_of_request(request))
+                       (invalid_types_response(request)));
+                  crate::server_sse::rt_unix_close(client)
               types => 
-                  let mut sub = subscribe bus ?types ();
-                  unix::set_nonblock client,
+                  let mut sub = subscribe(bus,types,);
+                  crate::server_sse::rt_unix_set_nonblock(client),
                   let mut conn = 
                     {
                       fd = client;
-                      chunked = chunked_of_request request;
+                      chunked = chunked_of_request(request);
                       gzip =
-                        (if event_gzip request {
-                           Some (crate::http_server::gzip_stream_create ())
+                        (if event_gzip(request) {
+                           Some((crate::http_server::gzip_stream_create()))
                          } else { None);
                       sub;
                       out = "";
                       out_offset = 0;
-                      next_heartbeat = unix::gettimeofday () + heartbeat;
+                      next_heartbeat = crate::server_sse::rt_unix_gettimeofday() + heartbeat;
                       done_ = false;
                     }
-                  queue_out conn (response_head_for request);
-                  queue_out conn (encode_frame conn (connected_frame sub));
-                  queue_out conn (encode_frame conn heartbeat_frame);
-                  connections = conn /*RT-TODO: cons ::*/ , *connections
+                  queue_out conn (response_head_for(request));
+                  queue_out(conn,encode_frame(conn,connected_frame(sub)));
+                  queue_out(conn,encode_frame(conn,heartbeat_frame));
+                  connections = conn , *connections
             } else { {
-              ignore
-                (dispatch ?password heartbeat ?should_stop bus ctx client
-                   request);
-              unix::close client
+              crate::server_sse::rt_ignore((dispatch(password,heartbeat,should_stop,bus,ctx,client,request)));
+              crate::server_sse::rt_unix_close(client)
             })
         Error message => 
-            crate::http_server::write_all client
-              (crate::http_server::render_response
-                 (crate::http_server::error_response "InvalidRequestError" message));
-            unix::close client
-      { // RT-TODO: with _ -> (/*RT-TODO: try*/ unix::close client { // RT-TODO: with _ -> ())
+            crate::http_server::write_all(client,crate::http_server::render_response(crate::http_server::error_response("InvalidRequestError",message)));
+            crate::server_sse::rt_unix_close(client)
+      {
     };
-    let mut now = unix::gettimeofday ();
-    list::iter
-      (|conn|
+    let mut now = crate::server_sse::rt_unix_gettimeofday();
+    crate::server_sse::rt_list_iter((|conn|
         if now >= conn.next_heartbeat && *conn.done_ { {
-          queue_out conn (encode_frame conn heartbeat_frame);
-          conn.next_heartbeat <- now + heartbeat
+          queue_out(conn,encode_frame(conn,heartbeat_frame));
+          conn.next_heartbeat = now + heartbeat
         };
-        pump conn;
-        flush conn;
+        pump(conn);
+        flush(conn);
         if
-          (conn.done_ && out_drained conn)
-          || (list_::mem conn.fd readable && client_gone conn)
-        { drop conn)
+          (conn.done_ && out_drained(conn))
+          || (crate::server_sse::rt_list_mem(conn.fd,readable) && client_gone(conn))
+        { drop(conn)))
       *connections
   };
-  list::iter drop *connections
+  crate::server_sse::rt_list_iter(drop) *connections
 
 
 
 
-}}}}}}}}}}}}}
-pub fn serve(password: Option<RtAny>, heartbeat: Option<RtAny>, should_stop: Option<RtAny>, bus: RtAny, ctx: RtAny, host: Option<RtAny>, port: RtAny) {
-  let mut fd = crate::http_server::listen ?host port ();
-  serve_fd ?password ?heartbeat ?should_stop bus ctx fd
+}}}}}}}}}} }}}
+pub fn serve(password: Option<String>, heartbeat: Option<f64>, should_stop: Option<RtAny>, bus: Bus, ctx: RtAny, host: Option<RtAny>, port: i64) -> RtAny /*RT-TODO: return type*/ {
+  let mut fd = crate::http_server::listen(host,port,);
+  serve_fd(password,heartbeat,should_stop,bus,ctx,fd)
 
 
 }

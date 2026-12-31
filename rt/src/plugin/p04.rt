@@ -1,0 +1,142 @@
+// Ported from lib/plugin.ml (ococ 0.1.249), part 4 of 4.
+
+use super::p01::*;
+
+// --- hooks (core/plugin/hooks.ts) ---
+
+// Domain.name pairs exactly as registered in the original.
+pub fn hook_points() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("aisdk", "sdk"),
+        ("aisdk", "language"),
+        ("session", "fork"),
+        ("session", "prompt"),
+        ("session", "context"),
+        ("session", "compaction"),
+        ("session", "generate"),
+        ("session", "title"),
+        ("session", "experimental.model.resolve"),
+        ("session", "model.request"),
+        ("session", "http.request"),
+        ("session", "http.response"),
+        ("session", "experimental.ws.handshake"),
+        ("session", "experimental.ws.send"),
+        ("session", "experimental.ws.receive"),
+        ("session", "retry"),
+        ("session", "experimental.step"),
+        ("session", "experimental.idle"),
+        ("permission", "evaluate"),
+        ("push", "send"),
+        ("shell", "create.before"),
+        ("tool", "execute.before"),
+        ("tool", "execute.after"),
+    ]
+}
+
+pub fn is_hook_point(domain: &str, name: &str) -> bool {
+    hook_points().contains(&(domain, name))
+}
+
+/* Only tool execute.before may fail; its failure rejects the call
+   before the tool runs. Every other hook failure channel is never. */
+pub fn hook_may_fail(domain: &str, name: &str) -> bool {
+    domain == "tool" && name == "execute.before"
+}
+
+/* Registration-order callbacks over a shared mutable event; a
+   provider-scoped callback only runs for events of that provider.
+   Disposal removes exactly that registration. */
+pub type HookCallback<Event> =
+    std::sync::Arc<dyn Fn(&mut Event) -> Result<(), String> + Drop + Send + Sync>;
+
+#[derive(Clone, Drop)]
+pub struct Registry<Event: Drop> {
+    pub callbacks: std::sync::Arc<
+        std::sync::Mutex<
+            Vec<(
+                i64,
+                String,
+                String,
+                Option<String>,
+                HookCallback<Event>,
+            )>,
+        >,
+    >,
+    pub next_id: std::sync::Arc<std::sync::Mutex<i64>>,
+}
+pub type registry<Event> = Registry<Event>; // OCaml type name alias
+
+pub fn create_registry<Event: Drop>() -> Registry<Event> {
+    Registry {
+        callbacks: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        next_id: std::sync::Arc::new(std::sync::Mutex::new(0)),
+    }
+}
+
+pub fn register<Event: Drop + 'static>(
+    registry: &Registry<Event>,
+    domain: &str,
+    name: &str,
+    provider_id: Option<&str>,
+    callback: HookCallback<Event>,
+) -> Box<dyn Fn() + Drop + 'static> {
+    let id = {
+        let mut next = registry.next_id.lock();
+        *next += 1;
+        *next
+    };
+    registry.callbacks.lock().push((
+        id,
+        domain.to_string(),
+        name.to_string(),
+        provider_id.map(|provider| provider.to_string()),
+        callback,
+    ));
+    let callbacks = registry.callbacks.clone();
+    let active = std::sync::Arc::new(std::sync::Mutex::new(true));
+    Box::new(move || {
+        let mut active = active.lock();
+        if *active {
+            *active = false;
+            callbacks
+                .lock()
+                .retain(|(candidate, ..)| *candidate != id);
+        }
+    })
+}
+
+pub fn has<Event: Drop>(
+    registry: &Registry<Event>,
+    domain: &str,
+    name: &str,
+    provider_id: Option<&str>,
+) -> bool {
+    registry.callbacks.lock().iter().any(
+        |(_, callback_domain, callback_name, scoped, _)| {
+            callback_domain == domain
+                && callback_name == name
+                && (scoped.is_none()
+                    || scoped.as_deref() == provider_id)
+        },
+    )
+}
+
+pub fn trigger<Event: Drop>(
+    registry: &Registry<Event>,
+    domain: &str,
+    name: &str,
+    provider_id: Option<&str>,
+    event: &mut Event,
+) -> Result<(), String> {
+    let callbacks = registry.callbacks.lock().clone();
+    for (_, callback_domain, callback_name, scoped, callback) in callbacks {
+        if callback_domain != domain || callback_name != name {
+            continue;
+        }
+        if scoped.is_some() && scoped.as_deref() != provider_id {
+            continue;
+        }
+        callback(event)?;
+    }
+    Ok(())
+}

@@ -28,7 +28,7 @@ pub fn filename_concat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { let a
 pub fn filename_is_relative(p: impl AsRef<str>) -> bool { !p.as_ref().starts_with('/') }
 pub fn float_is_integer(x: f64) -> bool { x.fract() == 0.0 }
 pub fn float_of_int(n: i64) -> f64 { n as f64 }
-pub fn hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn hashtbl_create<K: Eq + std::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
 pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(tbl: std::collections::HashMap<K, V>, k: K) -> Option<V> { tbl.get(&k).cloned() }
 pub fn hashtbl_mem<K: Eq + std::hash::Hash, V>(tbl: std::collections::HashMap<K, V>, k: K) -> bool { tbl.contains_key(&k) }
 pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K, v: V) { tbl.insert(k, v); }
@@ -122,7 +122,7 @@ pub struct Options {
 
 pub const default_options: Options = Options {
         message: Vec::new(), continue_: false, session: None, fork: false, worktree: None, model: None,
-        agent: None, format: Default, files: Vec::new(), title: None, archived: false, thinking: false, auto: false,
+        agent: None, format: Format::Default, files: Vec::new(), title: None, archived: false, thinking: false, auto: false,
         standalone: false, server: None
 };
 
@@ -444,7 +444,7 @@ pub fn parse(mut args: Vec<String>) {
                 (match value {
                     "default" => {
                         set(|mut o: String /* RT-TODO: param type */| {
-                            Request { format: Default, ..(o).clone() }
+                            Request { format: Format::Default, ..(o).clone() }
                             /* RT-TODO: record update */
                         })
                     },

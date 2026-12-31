@@ -1,11 +1,15 @@
 // Ported from lib/machine_link.ml (ococ 0.1.249).
-// Part p02 of machine_link; split at declaration boundaries.
+// Part p02: Noise XX, frames, link handshake, hello.
+// RT-TODO: OCaml exceptions Refused/Closed become panics with the
+// exception name; catch sites in later parts need a Result pass.
 use super::*;
-use crate::{rt_stub_condition_wait, rt_stub_filename_open_temp_file, rt_stub_sys_chdir, rt_stub_sys_readdir, rt_stub_unix_chmod, rt_stub_unix_close, rt_stub_unix_connect, rt_stub_unix_environment, rt_stub_unix_error_message, rt_stub_unix_inet_addr_of_string, rt_stub_unix_mkdir, rt_stub_unix_pipe, rt_stub_unix_read, rt_stub_unix_rename, rt_stub_unix_rmdir, rt_stub_unix_set_close_on_exec, rt_stub_unix_shutdown, rt_stub_unix_socket, rt_stub_unix_unlink, rt_stub_unix_waitpid, rt_stub_unix_write};
+
+// --- Noise_XX_25519_AESGCM_SHA256 (noise.ts) ---
+
 pub mod noise {
-    use super::super::*;
-    use crate::{rt_stub_condition_wait, rt_stub_filename_open_temp_file, rt_stub_sys_chdir, rt_stub_sys_readdir, rt_stub_unix_chmod, rt_stub_unix_close, rt_stub_unix_connect, rt_stub_unix_environment, rt_stub_unix_error_message, rt_stub_unix_inet_addr_of_string, rt_stub_unix_mkdir, rt_stub_unix_pipe, rt_stub_unix_read, rt_stub_unix_rename, rt_stub_unix_rmdir, rt_stub_unix_set_close_on_exec, rt_stub_unix_shutdown, rt_stub_unix_socket, rt_stub_unix_unlink, rt_stub_unix_waitpid, rt_stub_unix_write};
-    #[derive(Clone)]
+    use super::*;
+
+    #[derive(Clone, Drop)]
     pub enum Failure {
         Wrong_step,
         Bad_message,
@@ -13,721 +17,898 @@ pub mod noise {
         Bad_key,
         Bad_nonce,
     }
+
     pub const max_message: i64 = 65_535;
-
     pub const tag_length: i64 = 16;
-
     pub const protocol_name: &str = "Noise_XX_25519_AESGCM_SHA256";
 
-    #[derive(Clone)]
+    #[derive(Clone, Drop)]
     pub struct CipherState {
-        pub key: Option<String>, // mutable in OCaml
-        pub nonce: i64, // mutable in OCaml
-        pub failed: bool, // mutable in OCaml
-    }
-    // RT-TODO: return type of cipher_state to pin in compile phase.
-    pub fn cipher_state(key: String) {
-        CipherState { key: key.clone(), nonce: 0i64, failed: false }
+        pub key: Option<String>,
+        pub nonce: i64,
+        pub failed: bool,
     }
 
-    // RT-TODO: return type of nonce_bytes to pin in compile phase.
-    pub fn nonce_bytes(n: i64) {
-        let mut bytes = vec![0u8; 12 as usize];
-        {
-        for i in 0..=7 { bytes[((11 - i)) as usize] = (((((((((n as u64) >> ((i * 8))) as i64) & 0xffi64)) as i64)) as u8)); };
+    pub fn cipher_state(key: Option<String>) -> CipherState {
+        CipherState {
+            key,
+            nonce: 0,
+            failed: false,
+        }
+    }
+
+    pub fn nonce_bytes(n: i64) -> String {
+        let mut bytes = vec![0u8; 12];
+        for i in 0..8usize {
+            bytes[11 - i] = ((n >> (i * 8)) & 0xff) as u8;
+        }
         String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    pub fn cipher_encrypt(
+        state: &mut CipherState,
+        ad: String,
+        plaintext: String,
+    ) -> Result<String, Failure> {
+        match state.key.clone() {
+            None => Ok(plaintext),
+            Some(key) => {
+                if state.failed || state.nonce == i64::MIN {
+                    Err(Failure::Wrong_step)
+                } else if plaintext.len() as i64 + tag_length > max_message {
+                    state.failed = true;
+                    state.nonce += 1;
+                    Err(Failure::Too_long)
+                } else {
+                    let out = aes_gcm_encrypt(
+                        key,
+                        nonce_bytes(state.nonce),
+                        ad,
+                        plaintext,
+                    );
+                    state.nonce += 1;
+                    Ok(out)
+                }
+            }
         }
     }
 
-    // RT-TODO: return type of cipher_encrypt to pin in compile phase.
-    pub fn cipher_encrypt(mut state: crate::session_execution::State, ad: String, plaintext: String) {
-        match state.key {
-        None => { Ok(plaintext) },
-        Some(key) => { if (state.failed || (state.nonce == i64::MIN)) { Err(Wrong_step) } else { if (((plaintext.len() as i64) + tag_length) > max_message) { { {
-        state.failed = true;
-        state.nonce = (state.nonce + 1);
-        Err(Too_long)
-        } } } else { { let out = aes_gcm_encrypt(key, (nonce_bytes(state.nonce)), ad, plaintext);
-        {
-        state.nonce = (state.nonce + 1);
-        Ok(out)
-        } } } } }
+    pub fn cipher_decrypt(
+        state: &mut CipherState,
+        ad: String,
+        ciphertext: String,
+    ) -> Result<String, Failure> {
+        match state.key.clone() {
+            None => Ok(ciphertext),
+            Some(key) => {
+                if state.failed || state.nonce == i64::MIN {
+                    Err(Failure::Wrong_step)
+                } else if ciphertext.len() as i64 > max_message {
+                    state.failed = true;
+                    state.nonce += 1;
+                    Err(Failure::Too_long)
+                } else {
+                    let result = aes_gcm_decrypt(
+                        key,
+                        nonce_bytes(state.nonce),
+                        ad,
+                        ciphertext,
+                    );
+                    state.nonce += 1;
+                    match result {
+                        Some(plaintext) => Ok(plaintext),
+                        None => {
+                            state.failed = true;
+                            Err(Failure::Bad_message)
+                        }
+                    }
+                }
+            }
         }
     }
 
-    // RT-TODO: return type of cipher_decrypt to pin in compile phase.
-    pub fn cipher_decrypt(mut state: crate::session_execution::State, ad: String, ciphertext: String) {
-        match state.key {
-        None => { Ok(ciphertext) },
-        Some(key) => { if (state.failed || (state.nonce == i64::MIN)) { Err(Wrong_step) } else { if ((ciphertext.len() as i64) > max_message) { { {
-        state.failed = true;
-        state.nonce = (state.nonce + 1);
-        Err(Too_long)
-        } } } else { { let result = aes_gcm_decrypt(key, (nonce_bytes(state.nonce)), ad, ciphertext);
-        {
-        state.nonce = (state.nonce + 1);
-        match result {
-        Some(plaintext) => { Ok(plaintext) },
-        None => { state.failed = true;
-        Err(Bad_message) }
-        }
-        } } } } }
+    pub fn cipher_rekey(state: &mut CipherState) {
+        if let Some(key) = state.key.clone() {
+            let out = aes_gcm_encrypt(
+                key,
+                nonce_bytes(-1),
+                "".to_string(),
+                String::from_utf8_lossy(&[0u8; 32]).into_owned(),
+            );
+            state.key = Some(out[..32].to_string());
         }
     }
 
-    // RT-TODO: return type of cipher_rekey to pin in compile phase.
-    pub fn cipher_rekey(mut state: crate::session_execution::State) {
-        match state.key {
-        None => { () },
-        Some(key) => { let out = aes_gcm_encrypt(key, (nonce_bytes(((-1i64)))), "".to_string(), (std::iter::repeat(0u8 as char).take(32 as usize).collect::<String>()));
-        state.key = Some((out[0 as usize..(0 + 32) as usize].to_string())) }
-        }
-    }
-
-    #[derive(Clone)]
+    #[derive(Clone, Drop)]
     pub struct Transport {
-        pub send_state: CipherState,
-        pub receive_state: CipherState,
-    }
-    // RT-TODO: return type of transport_encrypt to pin in compile phase.
-    pub fn transport_encrypt(transport: String, plaintext: String) {
-        cipher_encrypt(transport.send_state, "".to_string(), plaintext)
+        pub send_state: std::sync::Arc<std::sync::Mutex<CipherState>>,
+        pub receive_state: std::sync::Arc<std::sync::Mutex<CipherState>>,
     }
 
-    // RT-TODO: return type of transport_decrypt to pin in compile phase.
-    pub fn transport_decrypt(transport: String, ciphertext: String) {
-        cipher_decrypt(transport.receive_state, "".to_string(), ciphertext)
+    pub fn transport_encrypt(
+        transport: Transport,
+        plaintext: String,
+    ) -> Result<String, Failure> {
+        let mut state = transport.send_state.lock();
+        cipher_encrypt(&mut state, "".to_string(), plaintext)
     }
 
-    // RT-TODO: return type of transport_rekey_send to pin in compile phase.
-    pub fn transport_rekey_send(transport: String) {
-        cipher_rekey(transport.send_state)
+    pub fn transport_decrypt(
+        transport: Transport,
+        ciphertext: String,
+    ) -> Result<String, Failure> {
+        let mut state = transport.receive_state.lock();
+        cipher_decrypt(&mut state, "".to_string(), ciphertext)
     }
 
-    // RT-TODO: return type of transport_rekey_receive to pin in compile phase.
-    pub fn transport_rekey_receive(transport: String) {
-        cipher_rekey(transport.receive_state)
+    pub fn transport_rekey_send(transport: Transport) {
+        let mut state = transport.send_state.lock();
+        cipher_rekey(&mut state);
     }
 
-    #[derive(Clone)]
+    pub fn transport_rekey_receive(transport: Transport) {
+        let mut state = transport.receive_state.lock();
+        cipher_rekey(&mut state);
+    }
+
+    #[derive(Clone, Drop)]
     pub struct Snapshot {
         pub send_key: String,
         pub send_nonce: i64,
         pub receive_key: String,
         pub receive_nonce: i64,
     }
-    // RT-TODO: return type of transport_snapshot to pin in compile phase.
-    pub fn transport_snapshot(transport: String) {
-        match (transport.send_state.key, transport.receive_state.key) {
-        (Some(send_key), Some(receive_key)) if (((((!transport.send_state.failed)) && ((!transport.receive_state.failed))) && (transport.send_state.nonce >= 0i64)) && (transport.receive_state.nonce >= 0i64)) => { Ok(Snapshot { send_key: send_key.clone(), send_nonce: transport.send_state.nonce, receive_key: receive_key.clone(), receive_nonce: transport.receive_state.nonce }) },
-        _ => { Err(Wrong_step) }
+
+    pub fn transport_snapshot(transport: Transport) -> Result<Snapshot, Failure> {
+        let send = transport.send_state.lock();
+        let receive = transport.receive_state.lock();
+        match (send.key.clone(), receive.key.clone()) {
+            (Some(send_key), Some(receive_key))
+                if !send.failed
+                    && !receive.failed
+                    && send.nonce >= 0
+                    && receive.nonce >= 0 =>
+            {
+                Ok(Snapshot {
+                    send_key,
+                    send_nonce: send.nonce,
+                    receive_key,
+                    receive_nonce: receive.nonce,
+                })
+            }
+            _ => Err(Failure::Wrong_step),
         }
     }
 
-    // RT-TODO: return type of restore_transport to pin in compile phase.
-    pub fn restore_transport(snapshot: String) {
-        if (((snapshot.send_key.len() as i64) != 32) || ((snapshot.receive_key.len() as i64) != 32)) { Err(Bad_key) } else { if ((snapshot.send_nonce < 0i64) || (snapshot.receive_nonce < 0i64)) { Err(Bad_nonce) } else { Ok(Transport { send_state: CipherState { key: Some(snapshot.send_key), nonce: snapshot.send_nonce, failed: false }, receive_state: CipherState { key: Some(snapshot.receive_key), nonce: snapshot.receive_nonce, failed: false } }) } }
+    pub fn restore_transport(snapshot: Snapshot) -> Result<Transport, Failure> {
+        if snapshot.send_key.len() != 32 || snapshot.receive_key.len() != 32 {
+            Err(Failure::Bad_key)
+        } else if snapshot.send_nonce < 0 || snapshot.receive_nonce < 0 {
+            Err(Failure::Bad_nonce)
+        } else {
+            Ok(Transport {
+                send_state: std::sync::Arc::new(std::sync::Mutex::new(CipherState {
+                    key: Some(snapshot.send_key),
+                    nonce: snapshot.send_nonce,
+                    failed: false,
+                })),
+                receive_state: std::sync::Arc::new(std::sync::Mutex::new(CipherState {
+                    key: Some(snapshot.receive_key),
+                    nonce: snapshot.receive_nonce,
+                    failed: false,
+                })),
+            })
+        }
     }
 
-    // RT-TODO: return type of hkdf to pin in compile phase.
-    pub fn hkdf(chaining_key: String, input: String) {
+    pub fn hkdf(chaining_key: String, input: String) -> (String, String) {
         let temp = hmac_sha256(chaining_key, input);
-        let output1 = hmac_sha256(temp, "\u{1}".to_string());
-        let output2 = hmac_sha256(temp, ((output1 + "\u{2}".to_string())));
+        let output1 = hmac_sha256(
+            temp.clone(),
+            String::from_utf8_lossy(&[1u8]).into_owned(),
+        );
+        let output2 = hmac_sha256(
+            temp,
+            format!(
+                "{}{}",
+                output1,
+                String::from_utf8_lossy(&[2u8]).into_owned()
+            ),
+        );
         (output1, output2)
     }
 
-    #[derive(Clone)]
+    #[derive(Clone, Drop)]
     pub struct Handshake {
         pub initiator: bool,
         pub static_: KeyPair,
         pub ephemeral: KeyPair,
-        pub h: String, // mutable in OCaml
-        pub ck: String, // mutable in OCaml
-        pub cipher: CipherState, // mutable in OCaml
-        pub remote_ephemeral: Option<String>, // mutable in OCaml
-        pub remote_static: Option<String>, // mutable in OCaml
-        pub step: i64, // mutable in OCaml
-        pub taken: bool, // mutable in OCaml
-        pub failed: bool, // mutable in OCaml
+        pub h: String,
+        pub ck: String,
+        pub cipher: CipherState,
+        pub remote_ephemeral: Option<String>,
+        pub remote_static: Option<String>,
+        pub step: i64,
+        pub taken: bool,
+        pub failed: bool,
     }
-    // RT-TODO: module-level value pattern needs lazy static in compile phase.
-    pub static pattern: String = vec![vec!["e".to_string()], vec!["e".to_string(), "ee".to_string(), "s".to_string(), "es".to_string()], vec!["s".to_string(), "se".to_string()]];
 
-    // RT-TODO: return type of handshake_create to pin in compile phase.
-    pub fn handshake_create(initiator: String /* ~initiator */, prologue: String /* ~prologue */, static_: KeyPair /* ~(static_) */, ephemeral: String /* ?(ephemeral = ) */, _unit: ()) {
-        if ((((static_.public_key.len() as i64) != 32) || ((static_.private_key.len() as i64) != 32)) || (match ephemeral {
-        Some(pair) => { (((pair.public_key.len() as i64) != 32) || ((pair.private_key.len() as i64) != 32)) },
-        None => { false }
-        })) { Err(Bad_key) } else { match (match ephemeral {
-        Some(pair) => { Some(pair) },
-        None => { x25519_generate(()) }
-        }) {
-        None => { Err(Bad_key) },
-        Some(ephemeral) => { let mut h = (protocol_name + std::iter::repeat(0u8 as char).take(((32 - (protocol_name.len() as i64))) as usize).collect::<String>());
-        let mut hs = Handshake { initiator: initiator.clone(), static_: static_.clone(), ephemeral: ephemeral.clone(), h: h.clone(), ck: h, cipher: cipher_state(None), remote_ephemeral: None, remote_static: None, step: 0, taken: false, failed: false };
+    pub fn pattern() -> Vec<Vec<&'static str>> {
+        vec![
+            vec!["e"],
+            vec!["e", "ee", "s", "es"],
+            vec!["s", "se"],
+        ]
+    }
+
+    pub fn handshake_create(
+        initiator: bool,
+        prologue_text: String,
+        static_: KeyPair,
+        ephemeral: Option<KeyPair>,
+    ) -> Result<Handshake, Failure> {
+        if static_.public_key.len() != 32
+            || static_.private_key.len() != 32
+            || match &ephemeral {
+                Some(pair) => {
+                    pair.public_key.len() != 32 || pair.private_key.len() != 32
+                }
+                None => false,
+            }
         {
-        hs.h = sha256(((hs.h + prologue)));
-        Ok(hs)
-        } }
-        } }
+            return Err(Failure::Bad_key);
+        }
+        let ephemeral = match ephemeral {
+            Some(pair) => Some(pair),
+            None => x25519_generate(),
+        };
+        match ephemeral {
+            None => Err(Failure::Bad_key),
+            Some(ephemeral) => {
+                let h = format!(
+                    "{}{}",
+                    protocol_name,
+                    String::from_utf8_lossy(
+                        &vec![0u8; 32 - protocol_name.len()],
+                    )
+                    .into_owned()
+                );
+                let mut hs = Handshake {
+                    initiator,
+                    static_,
+                    ephemeral,
+                    h: h.clone(),
+                    ck: h,
+                    cipher: cipher_state(None),
+                    remote_ephemeral: None,
+                    remote_static: None,
+                    step: 0,
+                    taken: false,
+                    failed: false,
+                };
+                hs.h = sha256(format!("{}{}", hs.h, prologue_text));
+                Ok(hs)
+            }
+        }
     }
 
-    // RT-TODO: return type of mix_hash to pin in compile phase.
-    pub fn mix_hash(mut hs: String, data: String) {
-        hs.h = sha256(((hs.h + data)))
+    pub fn mix_hash(hs: &mut Handshake, data: String) {
+        hs.h = sha256(format!("{}{}", hs.h, data));
     }
 
-    // RT-TODO: return type of mix_key to pin in compile phase.
-    pub fn mix_key(mut hs: String, input: String) {
-        let (chaining, temp) = hkdf(hs.ck, input);
-        {
+    pub fn mix_key(hs: &mut Handshake, input: String) {
+        let (chaining, temp) = hkdf(hs.ck.clone(), input);
         hs.ck = chaining;
-        hs.cipher = cipher_state((Some(temp)))
+        hs.cipher = cipher_state(Some(temp));
+    }
+
+    pub fn encrypt_and_hash(
+        hs: &mut Handshake,
+        plaintext: String,
+    ) -> Result<String, Failure> {
+        match cipher_encrypt(&mut hs.cipher, hs.h.clone(), plaintext) {
+            Ok(ciphertext) => {
+                mix_hash(hs, ciphertext.clone());
+                Ok(ciphertext)
+            }
+            Err(e) => Err(e),
         }
     }
 
-    // RT-TODO: return type of encrypt_and_hash to pin in compile phase.
-    pub fn encrypt_and_hash(hs: String, plaintext: String) {
-        match cipher_encrypt(hs.cipher, hs.h, plaintext) {
-        Ok(ciphertext) => { mix_hash(hs, ciphertext);
-        Ok(ciphertext) },
-        error @ Err(_) => { error }
+    pub fn decrypt_and_hash(
+        hs: &mut Handshake,
+        ciphertext: String,
+    ) -> Result<String, Failure> {
+        match cipher_decrypt(&mut hs.cipher, hs.h.clone(), ciphertext.clone()) {
+            Ok(plaintext) => {
+                mix_hash(hs, ciphertext);
+                Ok(plaintext)
+            }
+            Err(e) => Err(e),
         }
     }
 
-    // RT-TODO: return type of decrypt_and_hash to pin in compile phase.
-    pub fn decrypt_and_hash(hs: String, ciphertext: String) {
-        match cipher_decrypt(hs.cipher, hs.h, ciphertext) {
-        Ok(plaintext) => { mix_hash(hs, ciphertext);
-        Ok(plaintext) },
-        error @ Err(_) => { error }
-        }
-    }
-
-    // RT-TODO: return type of mix_dh to pin in compile phase.
-    pub fn mix_dh(hs: String, token: String) {
-        let local_kind = if hs.initiator { token.as_bytes()[0 as usize] } else { token.as_bytes()[1 as usize] };
-        let remote_kind = if hs.initiator { token.as_bytes()[1 as usize] } else { token.as_bytes()[0 as usize] };
-        let remote = if (remote_kind == b'e') { hs.remote_ephemeral } else { hs.remote_static };
+    pub fn mix_dh(hs: &mut Handshake, token: &str) -> Result<(), Failure> {
+        let bytes = token.as_bytes();
+        let local_kind = if hs.initiator { bytes[0] } else { bytes[1] };
+        let remote_kind = if hs.initiator { bytes[1] } else { bytes[0] };
+        let remote = if remote_kind == b'e' {
+            hs.remote_ephemeral.clone()
+        } else {
+            hs.remote_static.clone()
+        };
         match remote {
-        None => { Err(Bad_message) },
-        Some(remote_key) => { (let local = if (local_kind == b'e') { hs.ephemeral } else { hs.static_ };
-        match x25519_shared(local.private_key, remote_key) {
-        None => { Err(Bad_message) },
-        Some(shared) => { mix_key(hs, shared);
-        Ok(()) }
-        }) }
+            None => Err(Failure::Bad_message),
+            Some(remote_key) => {
+                let local = if local_kind == b'e' {
+                    hs.ephemeral.clone()
+                } else {
+                    hs.static_.clone()
+                };
+                match x25519_shared(local.private_key, remote_key) {
+                    None => Err(Failure::Bad_message),
+                    Some(shared) => {
+                        mix_key(hs, shared);
+                        Ok(())
+                    }
+                }
+            }
         }
     }
 
-    // RT-TODO: return type of turn to pin in compile phase.
-    pub fn turn(hs: String, writing: String) {
-        ((((!hs.failed)) && (hs.step < 3)) && (((hs.step(mod_, 2) == 0)) == ((hs.initiator == writing))))
+    pub fn turn(hs: &Handshake, writing: bool) -> bool {
+        !hs.failed && hs.step < 3 && ((hs.step % 2 == 0) == (hs.initiator == writing))
     }
 
-    // RT-TODO: return type of guard to pin in compile phase.
-    pub fn guard(mut hs: String, result: String) {
-        {
-        (match result {
-        Err(_) => { hs.failed = true },
-        Ok(_) => { () }
-        });
+    pub fn guard<T: Drop>(hs: &mut Handshake, result: Result<T, Failure>) -> Result<T, Failure> {
+        if result.is_err() {
+            hs.failed = true;
+        }
         result
+    }
+
+    pub fn write(hs: &mut Handshake, payload: String) -> Result<String, Failure> {
+        let result = write_inner(hs, payload);
+        guard(hs, result)
+    }
+
+    fn write_inner(hs: &mut Handshake, payload: String) -> Result<String, Failure> {
+        if !turn(hs, true) {
+            return Err(Failure::Wrong_step);
+        }
+        let mut parts: Vec<String> = vec![];
+        let tokens = pattern()[hs.step as usize].clone();
+        for token in tokens {
+            match token {
+                "e" => {
+                    parts.push(hs.ephemeral.public_key.clone());
+                    mix_hash(hs, hs.ephemeral.public_key.clone());
+                }
+                "s" => {
+                    let encrypted = encrypt_and_hash(hs, hs.static_.public_key.clone())?;
+                    parts.push(encrypted);
+                }
+                token => {
+                    mix_dh(hs, token)?;
+                }
+            }
+        }
+        let encrypted_payload = encrypt_and_hash(hs, payload)?;
+        parts.push(encrypted_payload);
+        let message = parts.concat();
+        if message.len() as i64 > max_message {
+            Err(Failure::Too_long)
+        } else {
+            hs.step += 1;
+            Ok(message)
         }
     }
 
-    // RT-TODO: return type of write to pin in compile phase.
-    pub fn write(mut hs: String, payload: String) {
-        guard(hs, (if (!(turn(hs, true))) { Err(Wrong_step) } else { { let mut parts = Box::new(Vec::new());
-        let tokens = |_arg| match _arg {
-        [] => { encrypt_and_hash(hs, payload) },
-        ["e", rest @ ..] => { *parts = cons(hs.ephemeral.public_key, (*parts)) /* RT-TODO cons helper */;
-        mix_hash(hs, hs.ephemeral.public_key);
-        tokens(rest) },
-        ["s", rest @ ..] => { (match encrypt_and_hash(hs, hs.static_.public_key) {
-        Ok(encrypted) => { *parts = cons(encrypted, (*parts)) /* RT-TODO cons helper */;
-        tokens(rest) },
-        error @ Err(_) => { error }
-        }) },
-        [token, rest @ ..] => { (match mix_dh(hs, token) {
-        Ok(()) => { tokens(rest) },
-        error @ Err(_) => { error }
-        }) }
-        };
-        match tokens(pattern[hs.step as usize]) {
-        error @ Err(_) => { error },
-        Ok(encrypted_payload) => { let message = ({ let mut _v = (cons(encrypted_payload, (*parts)) /* RT-TODO cons helper */).clone(); _v.reverse(); _v }).join(&"".to_string());
-        if ((message.len() as i64) > max_message) { Err(Too_long) } else { { {
-        hs.step = (hs.step + 1);
-        Ok(message)
-        } } } }
-        } } }))
+    pub fn read(hs: &mut Handshake, message: String) -> Result<String, Failure> {
+        let result = read_inner(hs, message);
+        guard(hs, result)
     }
 
-    // RT-TODO: return type of read to pin in compile phase.
-    pub fn read(mut hs: String, message: String) {
-        guard(hs, (if (!(turn(hs, false))) { Err(Wrong_step) } else { if ((message.len() as i64) > max_message) { Err(Too_long) } else { { let mut offset = Box::new(0);
-        let tokens = |_arg| match _arg {
-        [] => { decrypt_and_hash(hs, (message[(*offset) as usize..((*offset) + (((message.len() as i64) - (*offset)))) as usize].to_string())) },
-        ["e", rest @ ..] => { if (((message.len() as i64) - (*offset)) < 32) { Err(Bad_message) } else { { let remote = message[(*offset) as usize..((*offset) + 32) as usize].to_string();
-        {
-        hs.remote_ephemeral = Some(remote);
-        *offset = ((*offset) + 32);
-        mix_hash(hs, remote);
-        tokens(rest)
-        } } } },
-        ["s", rest @ ..] => { let length = (32 + (if (hs.cipher.key != None) { tag_length } else { 0 }));
-        if (((message.len() as i64) - (*offset)) < length) { Err(Bad_message) } else { { let encrypted = message[(*offset) as usize..((*offset) + length) as usize].to_string();
-        {
-        *offset = ((*offset) + length);
-        match decrypt_and_hash(hs, encrypted) {
-        Ok(remote) => { hs.remote_static = Some(remote);
-        tokens(rest) },
-        error @ Err(_) => { error }
+    fn read_inner(hs: &mut Handshake, message: String) -> Result<String, Failure> {
+        if !turn(hs, false) {
+            return Err(Failure::Wrong_step);
         }
-        } } } },
-        [token, rest @ ..] => { (match mix_dh(hs, token) {
-        Ok(()) => { tokens(rest) },
-        error @ Err(_) => { error }
-        }) }
-        };
-        match tokens(pattern[hs.step as usize]) {
-        Ok(payload) => { hs.step = (hs.step + 1);
-        Ok(payload) },
-        error @ Err(_) => { error }
-        } } } }))
+        if message.len() as i64 > max_message {
+            return Err(Failure::Too_long);
+        }
+        let mut offset = 0usize;
+        let tokens = pattern()[hs.step as usize].clone();
+        for token in tokens {
+            match token {
+                "e" => {
+                    if message.len() - offset < 32 {
+                        return Err(Failure::Bad_message);
+                    }
+                    let remote = message[offset..offset + 32].to_string();
+                    hs.remote_ephemeral = Some(remote.clone());
+                    offset += 32;
+                    mix_hash(hs, remote);
+                }
+                "s" => {
+                    let length = 32
+                        + if hs.cipher.key.is_some() {
+                            tag_length as usize
+                        } else {
+                            0
+                        };
+                    if message.len() - offset < length {
+                        return Err(Failure::Bad_message);
+                    }
+                    let encrypted = message[offset..offset + length].to_string();
+                    offset += length;
+                    let remote = decrypt_and_hash(hs, encrypted)?;
+                    hs.remote_static = Some(remote);
+                }
+                token => {
+                    mix_dh(hs, token)?;
+                }
+            }
+        }
+        let payload = decrypt_and_hash(hs, message[offset..].to_string())?;
+        hs.step += 1;
+        Ok(payload)
     }
 
-    // RT-TODO: return type of remote_static to pin in compile phase.
-    pub fn remote_static(hs: String) {
-        if hs.failed { None } else { hs.remote_static }
+    pub fn remote_static(hs: &Handshake) -> Option<String> {
+        if hs.failed {
+            None
+        } else {
+            hs.remote_static.clone()
+        }
     }
 
-    // RT-TODO: return type of hash to pin in compile phase.
-    pub fn hash(hs: String) {
-        if hs.failed { None } else { Some(hs.h) }
+    pub fn hash(hs: &Handshake) -> Option<String> {
+        if hs.failed {
+            None
+        } else {
+            Some(hs.h.clone())
+        }
     }
 
-    // RT-TODO: return type of split to pin in compile phase.
-    pub fn split(mut hs: String) {
-        guard(hs, (if ((hs.failed || hs.taken) || (hs.step < 3)) { Err(Wrong_step) } else { { {
-        hs.taken = true;
-        let (initiator_to_responder, responder_to_initiator) = hkdf(hs.ck, "".to_string());
-        Ok(Transport { send_state: cipher_state((Some((if hs.initiator { initiator_to_responder } else { responder_to_initiator })))), receive_state: cipher_state((Some((if hs.initiator { responder_to_initiator } else { initiator_to_responder })))) })
-        } } }))
+    pub fn split(hs: &mut Handshake) -> Result<Transport, Failure> {
+        let result = split_inner(hs);
+        guard(hs, result)
     }
 
+    fn split_inner(hs: &mut Handshake) -> Result<Transport, Failure> {
+        if hs.failed || hs.taken || hs.step < 3 {
+            Err(Failure::Wrong_step)
+        } else {
+            hs.taken = true;
+            let (initiator_to_responder, responder_to_initiator) =
+                hkdf(hs.ck.clone(), "".to_string());
+            Ok(Transport {
+                send_state: std::sync::Arc::new(std::sync::Mutex::new(cipher_state(
+                    Some(if hs.initiator {
+                        initiator_to_responder.clone()
+                    } else {
+                        responder_to_initiator.clone()
+                    }),
+                ))),
+                receive_state: std::sync::Arc::new(std::sync::Mutex::new(cipher_state(
+                    Some(if hs.initiator {
+                        responder_to_initiator
+                    } else {
+                        initiator_to_responder
+                    }),
+                ))),
+            })
+        }
+    }
 }
 
 // --- frames (frames.ts) ---
-#[derive(Clone)]
 
+#[derive(Clone, Drop)]
 pub struct Carrier {
-    pub send: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-    pub receive: std::sync::Arc<dyn Fn(()) -> Option<String> + Send + Sync>,
-    pub describe: Option<std::sync::Arc<dyn Fn(()) -> crate::json::Json + Send + Sync>>,
+    pub send: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub receive: std::sync::Arc<dyn Fn(()) -> Option<String> + Send + Sync + Drop>,
+    pub describe:
+        Option<std::sync::Arc<dyn Fn(()) -> crate::json::Json + Send + Sync + Drop>>,
 }
 
 pub const min_frame: i64 = 16;
-
 pub const max_frame: i64 = 65_535;
+pub const piece_length: i64 = max_frame - min_frame - 1;
+pub const max_message: i64 = 160 * 1024 * 1024;
+pub const rekey_interval: i64 = 1 << 20;
 
-// RT-TODO: module-level value piece_length needs lazy static in compile phase.
+pub type Hook = std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>;
 
-pub static piece_length: String = ((max_frame - min_frame) - 1);
-
-pub const max_message: i64 = ((160 * 1024) * 1024);
-
-// RT-TODO: module-level value rekey_interval needs lazy static in compile phase.
-
-pub static rekey_interval: String = (1 << 20);
-
-#[derive(Clone)]
-
-pub struct Ciphers {
+#[derive(Clone, Drop)]
+pub struct CiphersInner {
     pub transport: noise::Transport,
     pub interval: i64,
-    pub sent: i64, // mutable in OCaml
-    pub received: i64, // mutable in OCaml
+    pub sent: i64,
+    pub received: i64,
+    // Hibernation persist hooks (link.ts open): called in the same
+    // synchronous step as the cipher change, with the plaintext, so a
+    // saved state never holds a nonce already used.
+    pub on_encrypt: Option<Hook>,
+    pub on_decrypt: Option<Hook>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Ciphers {
+    pub inner: std::sync::Arc<std::sync::Mutex<CiphersInner>>,
     pub send_mutex: std::sync::Arc<std::sync::Mutex<()>>,
     pub receive_mutex: std::sync::Arc<std::sync::Mutex<()>>,
-    pub on_encrypt: Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>, // mutable in OCaml
-    pub on_decrypt: Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>, // mutable in OCaml
 }
 
-// Hibernation persist hooks (link.ts open): called in the same
-// synchronous step as the cipher change, with the plaintext, so a
-// saved state never holds a nonce already used.
-// RT-TODO: return type of make_ciphers to pin in compile phase.
-
-pub fn make_ciphers(interval: i64 /* ?(interval = rekey_interval) */, sent: String /* ?(sent = 0) */, received: String /* ?(received = 0) */, transport: String) {
-    Ciphers { transport: transport.clone(), interval: interval.clone(), sent: sent.clone(), received: received.clone(), send_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), receive_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), on_encrypt: None, on_decrypt: None }
-}
-
-// RT-TODO: return type of cipher_encrypt to pin in compile phase.
-
-pub fn cipher_encrypt(mut ciphers: Ciphers, plaintext: String) {
-    match noise::transport_encrypt(ciphers.transport, plaintext) {
-    Ok(ciphertext) => { ciphers.sent = (ciphers.sent + 1);
-    if (ciphers.sent(mod_, ciphers.interval) == 0) { noise::transport_rekey_send(ciphers.transport) };
-    (match ciphers.on_encrypt {
-    Some(hook) => { (match (|| -> Result<_, String> { Ok({ hook(plaintext) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { () }
-    }
-    }) },
-    None => { () }
-    });
-    Ok(ciphertext) },
-    error @ Err(_) => { error }
+pub fn make_ciphers(
+    interval: Option<i64>,
+    sent: Option<i64>,
+    received: Option<i64>,
+    transport: noise::Transport,
+) -> Ciphers {
+    Ciphers {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(CiphersInner {
+            transport,
+            interval: interval.unwrap_or(rekey_interval),
+            sent: sent.unwrap_or(0),
+            received: received.unwrap_or(0),
+            on_encrypt: None,
+            on_decrypt: None,
+        })),
+        send_mutex: std::sync::Arc::new(std::sync::Mutex::new(())),
+        receive_mutex: std::sync::Arc::new(std::sync::Mutex::new(())),
     }
 }
 
-// RT-TODO: return type of cipher_decrypt to pin in compile phase.
-
-pub fn cipher_decrypt(mut ciphers: Ciphers, ciphertext: String) {
-    match noise::transport_decrypt(ciphers.transport, ciphertext) {
-    Ok(plaintext) => { ciphers.received = (ciphers.received + 1);
-    if (ciphers.received(mod_, ciphers.interval) == 0) { noise::transport_rekey_receive(ciphers.transport) };
-    (match ciphers.on_decrypt {
-    Some(hook) => { (match (|| -> Result<_, String> { Ok({ hook(plaintext) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { () }
-    }
-    }) },
-    None => { () }
-    });
-    Ok(plaintext) },
-    error @ Err(_) => { error }
+pub fn cipher_encrypt(
+    ciphers: Ciphers,
+    plaintext: String,
+) -> Result<String, noise::Failure> {
+    let mut inner = ciphers.inner.lock();
+    match noise::transport_encrypt(inner.transport.clone(), plaintext.clone()) {
+        Ok(ciphertext) => {
+            inner.sent += 1;
+            if inner.sent % inner.interval == 0 {
+                noise::transport_rekey_send(inner.transport.clone());
+            }
+            if let Some(hook) = inner.on_encrypt.clone() {
+                hook(plaintext);
+            }
+            Ok(ciphertext)
+        }
+        Err(e) => Err(e),
     }
 }
 
-// RT-TODO: return type of frame_continues to pin in compile phase.
-
-pub fn frame_continues(frame: String) {
-    (((frame.len() as i64) > 0) && (frame.as_bytes()[0 as usize] == 1u8))
+pub fn cipher_decrypt(
+    ciphers: Ciphers,
+    ciphertext: String,
+) -> Result<String, noise::Failure> {
+    let mut inner = ciphers.inner.lock();
+    match noise::transport_decrypt(inner.transport.clone(), ciphertext) {
+        Ok(plaintext) => {
+            inner.received += 1;
+            if inner.received % inner.interval == 0 {
+                noise::transport_rekey_receive(inner.transport.clone());
+            }
+            if let Some(hook) = inner.on_decrypt.clone() {
+                hook(plaintext.clone());
+            }
+            Ok(plaintext)
+        }
+        Err(e) => Err(e),
+    }
 }
 
-// RT-TODO: return type of write_frames to pin in compile phase.
+pub fn frame_continues(frame: String) -> bool {
+    !frame.is_empty() && frame.as_bytes()[0] == 1
+}
 
 pub fn write_frames(carrier: Carrier, ciphers: Ciphers, message: String) {
-    {
-    if ((message.len() as i64) > max_message) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let _guard = ciphers.send_mutex.lock().unwrap();
-    (match (|| -> Result<_, String> { Ok({ let go = |offset| { let take = std::cmp::min(piece_length, (((message.len() as i64) - offset)));
-    let final = ((offset + piece_length) >= (message.len() as i64));
-    let frame = (std::iter::repeat((if final { 0u8 } else { 1u8 }) as char).take(1 as usize).collect::<String>() + message[offset as usize..(offset + take) as usize].to_string());
-    {
-    (match cipher_encrypt(ciphers, frame) {
-    Ok(ciphertext) => { carrier.send(ciphertext) },
-    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
-    });
-    if (!final) { go(((offset + piece_length))) }
-    } }; /* RT-TODO inner recursive fn -> closure */
-    go(0) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    exn => { drop(_guard);
-    panic!("{:?}", exn) /* RT-TODO raise */ }
+    if message.len() as i64 > max_message {
+        panic!("Refused");
     }
-    });
-    drop(_guard)
+    let _guard = ciphers.send_mutex.lock();
+    let mut offset = 0usize;
+    loop {
+        let take = std::cmp::min(piece_length as usize, message.len() - offset);
+        let final_ = offset + piece_length as usize >= message.len();
+        let mut frame_bytes = vec![if final_ { 0u8 } else { 1u8 }];
+        frame_bytes.extend_from_slice(&message.as_bytes()[offset..offset + take]);
+        let frame = String::from_utf8_lossy(&frame_bytes).into_owned();
+        match cipher_encrypt(ciphers.clone(), frame) {
+            Ok(ciphertext) => (carrier.send)(ciphertext),
+            Err(_) => panic!("Refused"),
+        }
+        if final_ {
+            break;
+        }
+        offset += piece_length as usize;
     }
 }
 
-// RT-TODO: return type of read_frames to pin in compile phase.
-
-pub fn read_frames(carrier: Carrier, ciphers: Ciphers) {
-    {
-    let _guard = ciphers.receive_mutex.lock().unwrap();
-    let result = match (|| -> Result<_, String> { Ok({ let mut pieces = Box::new(Vec::new());
-    let mut size = Box::new(0);
-    let go = |_unit| { match carrier.receive(()) {
-    None => { panic!("{:?}", Closed) /* RT-TODO raise */ },
-    Some(ciphertext) => { (match cipher_decrypt(ciphers, ciphertext) {
-    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ },
-    Ok(frame) => { if ((frame.len() as i64) == 0) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let tag = (frame.as_bytes()[0 as usize] as i64);
-    {
-    if ((tag != 0) && (((tag != 1) || ((frame.len() as i64) != (piece_length + 1))))) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    *size = (((*size) + (frame.len() as i64)) - 1);
-    if ((*size) > max_message) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    *pieces = cons(frame[1 as usize..(1 + (((frame.len() as i64) - 1))) as usize].to_string(), (*pieces)) /* RT-TODO cons helper */;
-    if (tag == 0) { ({ let mut _v = (*pieces).clone(); _v.reverse(); _v }).join(&"".to_string()) } else { go(()) }
-    } }
-    }) }
-    } }; /* RT-TODO inner recursive fn -> closure */
-    Ok((go(()))) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    exn => { Err(exn) }
-    }
-    };
-    {
-    drop(_guard);
-    match result {
-    Ok(message) => { message },
-    Err(exn) => { panic!("{:?}", exn) /* RT-TODO raise */ }
-    }
-    }
+pub fn read_frames(carrier: Carrier, ciphers: Ciphers) -> String {
+    let _guard = ciphers.receive_mutex.lock();
+    let mut pieces: Vec<String> = vec![];
+    let mut size = 0i64;
+    loop {
+        let ciphertext = match (carrier.receive)(()) {
+            None => panic!("Closed"),
+            Some(ciphertext) => ciphertext,
+        };
+        let frame = match cipher_decrypt(ciphers.clone(), ciphertext) {
+            Err(_) => panic!("Refused"),
+            Ok(frame) => frame,
+        };
+        if frame.is_empty() {
+            panic!("Refused");
+        }
+        let tag = frame.as_bytes()[0] as i64;
+        if tag != 0 && (tag != 1 || frame.len() as i64 != piece_length + 1) {
+            panic!("Refused");
+        }
+        size += frame.len() as i64 - 1;
+        if size > max_message {
+            panic!("Refused");
+        }
+        pieces.push(frame[1..].to_string());
+        if tag == 0 {
+            return pieces.concat();
+        }
     }
 }
 
 // --- link handshake (link.ts) ---
 
 pub const prologue: &str = "opencode-link-v1";
-
 pub const home_label: &str = "opencode-link-v1/home:";
-
 pub const machine_label: &str = "opencode-link-v1/machine:";
 
 pub fn valid_machine_name(name: String) -> bool {
-    let len = (name.len() as i64);
-    ((((((len >= 2) && (len <= 63)) && (name != "local".to_string())) && (name.as_bytes()[0 as usize] >= b'a')) && (name.as_bytes()[0 as usize] <= b'z')) && name.bytes().all(|_c| (|c| { (((((c >= b'a') && (c <= b'z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'-')) })(_c)))
+    let len = name.len();
+    len >= 2
+        && len <= 63
+        && name != "local"
+        && name.as_bytes()[0] >= b'a'
+        && name.as_bytes()[0] <= b'z'
+        && name.bytes().all(|c| {
+            (c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c == b'-'
+        })
 }
 
-// RT-TODO: return type of welcome_name to pin in compile phase.
-
-pub fn welcome_name(machine: crate::machine_link::Machine) {
-    if valid_machine_name(machine) { machine } else { { let mut slug = machine.bytes().map(|_c| (|c| { let c = (c as char).to_ascii_lowercase() as u8;
-    if (((((c >= b'a') && (c <= b'z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'-')) { c } else { b'-' } })(_c) as char).collect::<String>();
-    let candidate = let slug = if (((slug != "".to_string()) && (slug.as_bytes()[0 as usize] >= b'a')) && (slug.as_bytes()[0 as usize] <= b'z')) { slug } else { ("w-".to_string() + slug) };
-    if ((slug.len() as i64) > 63) { slug[0 as usize..(0 + 63) as usize].to_string() } else { slug };
-    if valid_machine_name(candidate) { candidate } else { "workspace".to_string() } } }
-}
-
-// RT-TODO: return type of receive_exact to pin in compile phase.
-
-pub fn receive_exact(carrier: Carrier, length: i64) {
-    match carrier.receive(()) {
-    Some(message) if ((message.len() as i64) == length) => { message },
-    _ => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+pub fn welcome_name(machine: String) -> String {
+    if valid_machine_name(machine.clone()) {
+        machine
+    } else {
+        let slug: String = machine
+            .bytes()
+            .map(|c| {
+                let c = c.to_ascii_lowercase();
+                if (c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c == b'-' {
+                    c as char
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let slug = if !slug.is_empty()
+            && slug.as_bytes()[0] >= b'a'
+            && slug.as_bytes()[0] <= b'z'
+        {
+            slug
+        } else {
+            format!("w-{}", slug)
+        };
+        let candidate = if slug.len() > 63 {
+            slug[..63].to_string()
+        } else {
+            slug
+        };
+        if valid_machine_name(candidate.clone()) {
+            candidate
+        } else {
+            "workspace".to_string()
+        }
     }
 }
 
-// RT-TODO: return type of noise_result to pin in compile phase.
-
-pub fn noise_result(_arg: String) {
-    match _arg {
-    Ok(value) => { value },
-    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+pub fn receive_exact(carrier: Carrier, length: i64) -> String {
+    match (carrier.receive)(()) {
+        Some(message) if message.len() as i64 == length => message,
+        _ => panic!("Refused"),
     }
 }
+
+pub fn noise_result<T: Drop>(result: Result<T, noise::Failure>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(_) => panic!("Refused"),
+    }
+}
+
+pub type Authenticate = std::sync::Arc<
+    dyn Fn(String, bool, String) -> Option<String> + Send + Sync + Drop,
+>;
 
 // Home side: proves home identity, verifies worker identity, calls
 // [authenticate] with the proven key and optional join secret, sends
 // the welcome name. Returns machine, worker key, ciphers.
-// RT-TODO: return type of accept_handshake to pin in compile phase.
-
-pub fn accept_handshake(carrier: Carrier, identity: Identity /* ~(identity) */, authenticate: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~authenticate */, static_: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
+pub fn accept_handshake(
+    carrier: Carrier,
+    identity: Identity,
+    authenticate: Authenticate,
+    static_: Option<KeyPair>,
+    ephemeral: Option<KeyPair>,
+    rekey_interval_opt: Option<i64>,
+) -> (String, String, Ciphers) {
     let static_ = match static_ {
-    Some(pair) => { pair },
-    None => { (match x25519_generate(()) {
-    Some(pair) => { pair },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
-    }) }
+        Some(pair) => pair,
+        None => match x25519_generate() {
+            Some(pair) => pair,
+            None => panic!("Refused"),
+        },
     };
-    let noise = noise_result((noise::handshake_create(false, prologue, static_, ephemeral, ())));
-    {
-    let _ = (noise_result((noise::read(noise, (receive_exact(carrier, 32))))));
-    let hash = match noise::hash(noise) {
-    Some(h) => { h },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    let mut noise = noise_result(noise::handshake_create(
+        false,
+        prologue.to_string(),
+        static_.clone(),
+        ephemeral,
+    ));
+    let first = receive_exact(carrier.clone(), 32);
+    noise_result(noise::read(&mut noise, first));
+    let hash = match noise::hash(&noise) {
+        Some(h) => h,
+        None => panic!("Refused"),
     };
-    let signature = match identity_sign(identity, (((home_label + static_.public_key) + hash))) {
-    Some(signature) if ((signature.len() as i64) == 64) => { signature },
-    _ => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    let signature = match identity_sign(
+        identity.clone(),
+        format!("{}{}{}", home_label, static_.public_key, hash),
+    ) {
+        Some(signature) if signature.len() == 64 => signature,
+        _ => panic!("Refused"),
     };
-    {
-    carrier.send((noise_result((noise::write(noise, ((identity.public_key + signature)))))));
-    let h2 = match noise::hash(noise) {
-    Some(h) => { h },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    let second = noise_result(noise::write(
+        &mut noise,
+        format!("{}{}", identity.public_key, signature),
+    ));
+    (carrier.send)(second);
+    let h2 = match noise::hash(&noise) {
+        Some(h) => h,
+        None => panic!("Refused"),
     };
-    let payload = noise_result((noise::read(noise, (receive_exact(carrier, 193)))));
-    {
-    if ((payload.len() as i64) != (((32 + 64) + 1) + 32)) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let key = payload[0 as usize..(0 + 32) as usize].to_string();
-    let remote_static = match noise::remote_static(noise) {
-    Some(s) => { s },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    let payload = {
+        let third = receive_exact(carrier.clone(), 193);
+        noise_result(noise::read(&mut noise, third))
     };
-    {
-    if (!(identity_verify(key, (((machine_label + remote_static) + h2)), (payload[32 as usize..(32 + 64) as usize].to_string())))) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let flag = (payload.as_bytes()[96 as usize] as i64);
-    let secret = payload[97 as usize..(97 + 32) as usize].to_string();
-    {
-    if ((flag > 1) || (((flag == 0) && (secret != std::iter::repeat(0u8 as char).take(32 as usize).collect::<String>())))) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let machine = match authenticate(key, ((flag == 1)), secret) {
-    Some(machine) => { machine },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    if payload.len() != 32 + 64 + 1 + 32 {
+        panic!("Refused");
+    }
+    let key = payload[..32].to_string();
+    let remote_static = match noise::remote_static(&noise) {
+        Some(s) => s,
+        None => panic!("Refused"),
     };
-    let transport = noise_result((noise::split(noise)));
-    let ciphers = make_ciphers(rekey_interval, transport);
+    if !identity_verify(
+        key.clone(),
+        format!("{}{}{}", machine_label, remote_static, h2),
+        payload[32..96].to_string(),
+    ) {
+        panic!("Refused");
+    }
+    let flag = payload.as_bytes()[96] as i64;
+    let secret = payload[97..129].to_string();
+    if flag > 1
+        || (flag == 0
+            && secret != String::from_utf8_lossy(&[0u8; 32]).into_owned())
     {
-    (match cipher_encrypt(ciphers, (welcome_name(machine))) {
-    Ok(welcome) => { carrier.send(welcome) },
-    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
-    });
+        panic!("Refused");
+    }
+    let machine = match authenticate(key.clone(), flag == 1, secret) {
+        Some(machine) => machine,
+        None => panic!("Refused"),
+    };
+    let transport = noise_result(noise::split(&mut noise));
+    let ciphers = make_ciphers(rekey_interval_opt, None, None, transport);
+    match cipher_encrypt(ciphers.clone(), welcome_name(machine.clone())) {
+        Ok(welcome) => (carrier.send)(welcome),
+        Err(_) => panic!("Refused"),
+    }
     (machine, key, ciphers)
-    }
-    }
-    }
-    }
-    }
-    }
 }
 
 // Worker side: verifies the home key before proving its own and
 // sending the join secret (link.ts dial).
-// RT-TODO: return type of dial_handshake to pin in compile phase.
-
-pub fn dial_handshake(carrier: Carrier, home: crate::machine_link::Home /* ~home */, identity: Identity /* ~(identity) */, secret: Option<String> /* ?secret */, static_: Option<String> /* ?static */, ephemeral: Option<String> /* ?ephemeral */, rekey_interval: i64 /* ?(rekey_interval = ) */) {
-    let secret_bytes = match secret {
-    Some(s) => { s },
-    None => { std::iter::repeat(0u8 as char).take(32 as usize).collect::<String>() }
+pub fn dial_handshake(
+    carrier: Carrier,
+    home: String,
+    identity: Identity,
+    secret: Option<String>,
+    static_: Option<KeyPair>,
+    ephemeral: Option<KeyPair>,
+    rekey_interval_opt: Option<i64>,
+) -> (String, Ciphers) {
+    let secret_bytes = match &secret {
+        Some(s) => s.clone(),
+        None => String::from_utf8_lossy(&[0u8; 32]).into_owned(),
     };
-    {
-    if (((home.len() as i64) != 32) || ((secret_bytes.len() as i64) != 32)) { panic!("{:?}", Refused) /* RT-TODO raise */ };
+    if home.len() != 32 || secret_bytes.len() != 32 {
+        panic!("Refused");
+    }
     let static_ = match static_ {
-    Some(pair) => { pair },
-    None => { (match x25519_generate(()) {
-    Some(pair) => { pair },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
-    }) }
+        Some(pair) => pair,
+        None => match x25519_generate() {
+            Some(pair) => pair,
+            None => panic!("Refused"),
+        },
     };
-    let noise = noise_result((noise::handshake_create(true, prologue, static_, ephemeral, ())));
+    let mut noise = noise_result(noise::handshake_create(
+        true,
+        prologue.to_string(),
+        static_.clone(),
+        ephemeral,
+    ));
+    let first = noise_result(noise::write(&mut noise, "".to_string()));
+    (carrier.send)(first);
+    let h1 = match noise::hash(&noise) {
+        Some(h) => h,
+        None => panic!("Refused"),
+    };
+    let payload = {
+        let second = receive_exact(carrier.clone(), 192);
+        noise_result(noise::read(&mut noise, second))
+    };
+    if payload.len() != 32 + 64 {
+        panic!("Refused");
+    }
+    let remote_static = match noise::remote_static(&noise) {
+        Some(s) => s,
+        None => panic!("Refused"),
+    };
+    if !constant_time_equal(payload[..32].to_string(), home.clone())
+        || !identity_verify(
+            home,
+            format!("{}{}{}", home_label, remote_static, h1),
+            payload[32..96].to_string(),
+        )
     {
-    carrier.send((noise_result((noise::write(noise, "".to_string())))));
-    let h1 = match noise::hash(noise) {
-    Some(h) => { h },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+        panic!("Refused");
+    }
+    let hash = match noise::hash(&noise) {
+        Some(h) => h,
+        None => panic!("Refused"),
     };
-    let payload = noise_result((noise::read(noise, (receive_exact(carrier, 192)))));
-    {
-    if ((payload.len() as i64) != (32 + 64)) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let remote_static = match noise::remote_static(noise) {
-    Some(s) => { s },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    let signature = match identity_sign(
+        identity.clone(),
+        format!("{}{}{}", machine_label, static_.public_key, hash),
+    ) {
+        Some(signature) if signature.len() == 64 => signature,
+        _ => panic!("Refused"),
     };
-    {
-    if (((!(constant_time_equal((payload[0 as usize..(0 + 32) as usize].to_string()), home)))) || (!(identity_verify(home, (((home_label + remote_static) + h1)), (payload[32 as usize..(32 + 64) as usize].to_string()))))) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let hash = match noise::hash(noise) {
-    Some(h) => { h },
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    let flag = if secret.is_none() {
+        String::from_utf8_lossy(&[0u8]).into_owned()
+    } else {
+        String::from_utf8_lossy(&[1u8]).into_owned()
     };
-    let signature = match identity_sign(identity, (((machine_label + static_.public_key) + hash))) {
-    Some(signature) if ((signature.len() as i64) == 64) => { signature },
-    _ => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    let third = noise_result(noise::write(
+        &mut noise,
+        format!(
+            "{}{}{}{}",
+            identity.public_key, signature, flag, secret_bytes
+        ),
+    ));
+    (carrier.send)(third);
+    let transport = noise_result(noise::split(&mut noise));
+    let ciphers = make_ciphers(rekey_interval_opt, None, None, transport);
+    let welcome = match (carrier.receive)(()) {
+        None => panic!("Refused"),
+        Some(ciphertext) => match cipher_decrypt(ciphers.clone(), ciphertext) {
+            Ok(welcome) => welcome,
+            Err(_) => panic!("Refused"),
+        },
     };
-    let flag = if (secret == None) { "\u{0}".to_string() } else { "\u{1}".to_string() };
-    {
-    carrier.send((noise_result((noise::write(noise, ((((identity.public_key + signature) + flag) + secret_bytes)))))));
-    let transport = noise_result((noise::split(noise)));
-    let ciphers = make_ciphers(rekey_interval, transport);
-    let welcome = match carrier.receive(()) {
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ },
-    Some(ciphertext) => { (match cipher_decrypt(ciphers, ciphertext) {
-    Ok(welcome) => { welcome },
-    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
-    }) }
-    };
-    {
-    if (!(valid_machine_name(welcome))) { panic!("{:?}", Refused) /* RT-TODO raise */ };
+    if !valid_machine_name(welcome.clone()) {
+        panic!("Refused");
+    }
     (welcome, ciphers)
-    }
-    }
-    }
-    }
-    }
-    }
 }
 
-// --- hello (wire.ts) ---
-#[derive(Clone)]
-
-pub struct Hello {
-    pub protocol: i64,
-    pub os: String,
-    pub arch: String,
-    pub home: String,
-    pub shell: Option<String>,
-    pub instance: String,
-    pub version: Option<String>,
-    pub capabilities: Vec<String>,
-    pub raw: crate::json::Json,
-}
-#[derive(Clone)]
-
-pub enum Refusal {
-    Protocol_mismatch { worker: i64, server: i64 },
-    Protocol_error,
-}
-
-pub fn refusal_json(_arg: String) -> crate::json::Json {
-    match _arg {
-    Protocol_mismatch(Record /* RT-TODO record pattern type */ { worker, server, .. }) => { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("protocol-mismatch".to_string())), ("worker".to_string(), crate::json::Json::Number((worker.to_string()))), ("server".to_string(), crate::json::Json::Number((server.to_string())))]) },
-    Protocol_error => { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("protocol-error".to_string()))]) }
-    }
-}
-
-// RT-TODO: return type of describe_refusal to pin in compile phase.
-
-pub fn describe_refusal(_arg: String) {
-    match _arg {
-    Protocol_error => { "worker sent a first message this server can't read; update opencode-worker on that machine".to_string() },
-    Protocol_mismatch(Record /* RT-TODO record pattern type */ { worker, server, .. }) => { let update = if (worker < server) { "update opencode-worker on that machine".to_string() } else { "update OpenCode on this server".to_string() };
-    format!("worker speaks protocol {}, this server needs {}; {}", worker, server, update) }
-    }
-}
-
-// RT-TODO: return type of string_field to pin in compile phase.
-
-pub fn string_field(json: crate::json::Json, name: String) {
-    match crate::json::find(name, json) {
-    Some(crate::json::Json::String(s)) => { Some(s) },
-    _ => { None }
-    }
-}
-
-pub fn valid_hello_home(home: crate::machine_link::Home) -> bool {
-    let len = (home.len() as i64);
-    (((((len > 0) && (home.as_bytes()[0 as usize] == b'/'))) || (((((len >= 3) && (((((home.as_bytes()[0 as usize] >= b'a') && (home.as_bytes()[0 as usize] <= b'z'))) || (((home.as_bytes()[0 as usize] >= b'A') && (home.as_bytes()[0 as usize] <= b'Z')))))) && (home.as_bytes()[1 as usize] == b':')) && (((home.as_bytes()[2 as usize] == b'\\') || (home.as_bytes()[2 as usize] == b'/')))))) || ((((len >= 2) && (home.as_bytes()[0 as usize] == b'\\')) && (home.as_bytes()[1 as usize] == b'\\'))))
-}
-
-// RT-TODO: return type of parse_hello to pin in compile phase.
-
-pub fn parse_hello(bytes: String) {
-    match crate::json::parse(bytes) {
-    Err(_) => { Err(Protocol_error) },
-    Ok(json) => { (match (string_field(json, "type".to_string()), crate::json::find("protocol".to_string(), json)) {
-    (Some("hello"), Some(protocol_json)) => { (match crate::json::as_int(protocol_json) {
-    None => { Err(Protocol_error) },
-    Some(protocol) => { if ((protocol < protocol_min) || (protocol > protocol_max)) { Err((Protocol_mismatch(Record /* RT-TODO record type */ { worker: protocol, server: protocol_max }))) } else { match (string_field(json, "os".to_string()), string_field(json, "arch".to_string()), string_field(json, "home".to_string()), string_field(json, "instance".to_string()), crate::json::find("processes".to_string(), json)) {
-    (Some(os), Some(arch), Some(home), Some(instance), Some(crate::json::Json::Array(_))) if valid_hello_home(home) => { Ok(Hello { protocol: protocol.clone(), os: os.clone(), arch: arch.clone(), home: home.clone(), shell: string_field(json, "shell".to_string()), instance: instance.clone(), version: string_field(json, "version".to_string()), capabilities: (match crate::json::find("capabilities".to_string(), json) {
-    Some(crate::json::Json::Array(items)) => { items.iter().cloned().filter_map((|_arg| match _arg {
-    crate::json::Json::String(s) => { Some(s) },
-    _ => { None }
-    })).collect::<Vec<_>>() },
-    _ => { Vec::new() }
-    }), raw: json }) },
-    _ => { Err(Protocol_error) }
-    } } }
-    }) },
-    _ => { Err(Protocol_error) }
-    }) }
-    }
-}
-
-pub fn hello_json(protocol: String /* ~protocol */, os: String /* ~os */, arch: String /* ~arch */, home: crate::machine_link::Home /* ~home */, shell: Option<String> /* ?shell */, instance: String /* ~instance */, version: Option<String> /* ?version */, capabilities: String /* ?(capabilities = [ ]) */, _unit: ()) -> crate::json::Json {
-    crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("hello".to_string())), ("protocol".to_string(), crate::json::Json::Number((protocol.to_string()))), ("os".to_string(), crate::json::Json::String(os)), ("arch".to_string(), crate::json::Json::String(arch)), ("home".to_string(), crate::json::Json::String(home))], list_append((match shell {
-    Some(shell) => { vec![("shell".to_string(), crate::json::Json::String(shell))] },
-    None => { Vec::new() }
-    }), list_append(vec![("instance".to_string(), crate::json::Json::String(instance)), ("processes".to_string(), crate::json::Json::Array(Vec::new()))], list_append((match version {
-    Some(version) => { vec![("version".to_string(), crate::json::Json::String(version))] },
-    None => { Vec::new() }
-    }), if (capabilities == Vec::new()) { Vec::new() } else { vec![("capabilities".to_string(), crate::json::Json::Array((capabilities.iter().cloned().map((|c| { crate::json::Json::String(c) })).collect::<Vec<_>>())))] }) /* RT-TODO append helper */) /* RT-TODO append helper */) /* RT-TODO append helper */) /* RT-TODO append helper */))
-}

@@ -9,7 +9,7 @@ pub type RtAny = String;
    replace earlier ones (State editor map set). */
 /* tool/plugin/automation.ts PROMPT_AUTOMATION
    (plugin/command/automation.txt) */
-pub fn command_automation_template() -> RtAny {
+pub fn command_automation_template() -> String {
       "Manage this project's automations.\n\nRequest: $ARGUMENTS\n\nUse \
        the `automation` tools: `tools.automation.create` to add one, and \
        `list`, `update`, `pause`, `resume` or `delete` to manage them \
@@ -20,9 +20,9 @@ pub fn command_automation_template() -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
-pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny) -> RtAny {
+pub fn server_command_registry(ctx: RtAny, directory: &str, mcp_registry: RtAny) -> RtAny {
       let registry = ref [] ;
-      let add name command =
+      let add = |name, command|
         registry =
           (name, command)
           :: rt_list_remove_assoc name *registry
@@ -48,7 +48,7 @@ pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny
              description =
                Some "review changes [commit|branch|pr], defaults to uncommitted";
            });
-      if ctx.config.crate::config::automations != Some false then
+      if ctx.config.automations != Some false then
         add "automation"
           (Command_template
              {
@@ -61,14 +61,14 @@ pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny
                    "create an automation, Vec<or>, update, pause, resume \
                     and delete this project's automations";
              });
-      List.iter
+      rt_list_iter
         (fun prompt ->
           add (Mcp_wiring.prompt_command_name prompt) (Command_mcp_prompt prompt))
         (Mcp_wiring.prompts mcp_registry);
-      List.iter
+      rt_list_iter
         (function
           | crate::config_load::Document { info; _ } ->
-              List.iter
+              rt_list_iter
                 (fun (name, command) ->
                   match json_string_field command "template" with
                   | None -> ()
@@ -82,16 +82,16 @@ pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny
                                command_model_of_json (Json.find "model" command);
                              subagent =
                                (match Json.find "subagent" command with
-                               | Some (crate::json::Bool flag) -> Some flag
+                               | Some(crate::json::Bool flag) -> Some flag
                                | _ -> (
                                    match Json.find "subtask" command with
-                                   | Some (crate::json::Bool flag) -> Some flag
+                                   | Some(crate::json::Bool flag) -> Some flag
                                    | _ -> None));
                              description = json_string_field command "description";
                            }))
-                (Option.value info.Config.commands ~default:[])
+                (rt_option_value info.Config.commands ~default:[])
           | crate::config_load::Integration { info; _ } ->
-              List.iter
+              rt_list_iter
                 (fun (name, command) ->
                   match json_string_field command "template" with
                   | None -> ()
@@ -105,16 +105,16 @@ pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny
                                command_model_of_json (Json.find "model" command);
                              subagent =
                                (match Json.find "subagent" command with
-                               | Some (crate::json::Bool flag) -> Some flag
+                               | Some(crate::json::Bool flag) -> Some flag
                                | _ -> (
                                    match Json.find "subtask" command with
-                                   | Some (crate::json::Bool flag) -> Some flag
+                                   | Some(crate::json::Bool flag) -> Some flag
                                    | _ -> None));
                              description = json_string_field command "description";
                            }))
-                (Option.value info.Config.commands ~default:[])
+                (rt_option_value info.Config.commands ~default:[])
           | crate::config_load::Wellknown { info; _ } ->
-              List.iter
+              rt_list_iter
                 (fun (name, command) ->
                   match json_string_field command "template" with
                   | None -> ()
@@ -128,14 +128,14 @@ pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny
                                command_model_of_json (Json.find "model" command);
                              subagent =
                                (match Json.find "subagent" command with
-                               | Some (crate::json::Bool flag) -> Some flag
+                               | Some(crate::json::Bool flag) -> Some flag
                                | _ -> (
                                    match Json.find "subtask" command with
-                                   | Some (crate::json::Bool flag) -> Some flag
+                                   | Some(crate::json::Bool flag) -> Some flag
                                    | _ -> None));
                              description = json_string_field command "description";
                            }))
-                (rt_option_value info.crate::config::commands default: [])
+                (rt_option_value info.commands default: [])
           | crate::config_load::Directory path ->
               rt_list_iter
                 (fun (command : crate::server_seed::markdown_command) ->
@@ -148,7 +148,7 @@ pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny
                          subagent = command.subagent;
                          description = command.description;
                        }))
-                ( crate_::server_seed::scan_markdown_commands path))
+                ( crate::server_seed::scan_markdown_commands path))
         ctx.config_entries;
       /* ctx.plugin_commands is the plugin transform snapshot seeded
          with the builtin/config Vec<command> (seed_commands), so it
@@ -170,7 +170,7 @@ pub fn server_command_registry(ctx: RtAny, directory: RtAny, mcp_registry: RtAny
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn admit_command_prompt(ctx: RtAny, session_id: RtAny, text: RtAny, payload: RtAny) -> RtAny {
+pub fn admit_command_prompt(ctx: RtAny, session_id: &str, text: &str, payload: RtAny) -> RtAny {
       match crate::session_store::get ctx.store session_id with
       | None -> Error ("execution", "Session not found: " + session_id)
       | Some session -> (
@@ -187,9 +187,9 @@ pub fn admit_command_prompt(ctx: RtAny, session_id: RtAny, text: RtAny, payload:
                   {
                     crate::message::id =
                       rt_option_value (json_string_field payload "id")
-                        default: ( crate_::message::create_id ());
+                        default: ( crate::message::create_id());
                     metadata = None;
-                    time_created = crate::message::now_ms ();
+                    time_created = crate::message::now_ms();
                     extra =
                       (match payload with
                        | crate::json::Object fields ->
@@ -208,42 +208,42 @@ pub fn admit_command_prompt(ctx: RtAny, session_id: RtAny, text: RtAny, payload:
                                          "metadata";
                                        ]))
                            |> rt_list_map (fun (name, value) ->
-                                  ( name, crate_::session_cmd::message_json_of_json value ))
+                                  ( name, crate::session_cmd::message_json_of_json value ))
                        | _ -> []);
                   };
                 text;
                 files =
                   (match materialized_files with
-                  | Some (crate::json::Array items) ->
-                      Some (rt_list_map crate::session_cmd::message_json_of_json items)
+                  | Some(crate::json::Array items) ->
+                      Some(rt_list_map crate::session_cmd::message_json_of_json items)
                   | _ -> None);
                 agents =
                   (match crate::json::find "agents" payload with
-                  | Some (crate::json::Array items) ->
-                      Some (rt_list_map crate::session_cmd::message_json_of_json items)
+                  | Some(crate::json::Array items) ->
+                      Some(rt_list_map crate::session_cmd::message_json_of_json items)
                   | _ -> None);
                 skills =
                   (match crate::json::find "skills" payload with
-                  | Some (crate::json::Array items) ->
-                      Some (rt_list_map crate::session_cmd::message_json_of_json items)
+                  | Some(crate::json::Array items) ->
+                      Some(rt_list_map crate::session_cmd::message_json_of_json items)
                   | _ -> None);
               }
           ;
           ignore
-            ( crate_::session_deep::commit_revert ctx.deep ctx.store ~session_id);
+            ( crate::session_deep::commit_revert ctx.deep ctx.store ~session_id);
           /* TUI expand mode: the composer admits the returned text
              itself (idle turn / steer row / queued dock), so
              execution must not admit a second copy. */
-          if crate::json::find "tui_expand" payload = Some (crate::json::Bool true) then
-            Ok (Some text)
+          if crate::json::find "tui_expand" payload = Some(crate::json::Bool true) then
+            Ok(Some text)
           else {
             /* session.ts command: like prompt, admission is into the
                inbox with the requested delivery; execution boundaries
                promote it (steer before the next model call, queue
                after current work). */
             ignore
-              ( crate_::session_deep::admit ctx.deep ~session_id
-                 id: ( crate_::message::id message) kind: "user"
+              ( crate::session_deep::admit ctx.deep ~session_id
+                 id: ( crate::message::id message) kind: "user"
                  payload: 
                   (crate::json::Object
                      ([ ("text", crate::json::String text) ]
@@ -257,13 +257,13 @@ pub fn admit_command_prompt(ctx: RtAny, session_id: RtAny, text: RtAny, payload:
                      match crate::json::find "skills" payload with
                      | Some value -> [ ("skills", value) ]
                      | None -> []))
-                 ~delivery admitted_after: ( crate_::session::count session));
-            Ok (Some text)
+                 ~delivery admitted_after: ( crate::session::count session));
+            Ok(Some text)
           })
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny, session_id: RtAny, name: RtAny, text: RtAny, payload: RtAny) -> RtAny {
+pub fn execute_server_command(ctx: RtAny, directory: &str, mcp_registry: RtAny, session_id: &str, name: &str, text: &str, payload: RtAny) -> RtAny {
       let registry = server_command_registry ctx ~directory ~mcp_registry ;
       match rt_list_assoc_opt name registry with
       | None -> Error ("not_found", "Command not found: " + name)
@@ -271,7 +271,7 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
           /* Plugin transform commands carry no execute definition in the
              host registry snapshot; admission is the observable part. */
           admit_command_prompt ctx ~session_id ~text ~payload
-      | Some (Command_mcp_prompt prompt) -> (
+      | Some(Command_mcp_prompt prompt) -> (
           let args = crate::mcp_wiring::parse_arguments text ;
           let missing =
             rt_list_filteri
@@ -283,7 +283,7 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
           if missing != [] then
             Error
               ( "execution",
-                format! "/%s needs %s. Usage: /%s %s" name
+                format!("/{} needs {}. Usage: /{} {}", name)
                   (rt_string_concat ", "
                      (rt_list_map
                         (fun (argument : crate::mcp::prompt_argument) -> argument.name)
@@ -313,23 +313,23 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
             | Error error ->
                 Error
                   ( "execution",
-                    format! "MCP prompt %s:%s failed: %s" prompt.server
+                    format!("MCP prompt {}:{} failed: {}", prompt.server)
                       prompt.name error )
             | Ok None ->
                 Error
                   ( "execution",
-                    format! "MCP prompt not found: %s:%s" prompt.server
+                    format!("MCP prompt not found: {}:{}", prompt.server)
                       prompt.name )
-            | Ok (Some result) ->
+            | Ok(Some result) ->
                 let text =
                   result.messages
                   |> rt_list_map (fun (message : crate::mcp::prompt_message) ->
                          match crate::json::find "type" message.content with
-                         | Some (crate::json::String "text") ->
+                         | Some(crate::json::String "text") ->
                              rt_option_value
                                (json_string_field message.content "text")
                                default: ""
-                         | Some (crate::json::String "resource") -> (
+                         | Some(crate::json::String "resource") -> (
                              match crate::json::find "resource" message.content with
                              | Some resource ->
                                  rt_option_value
@@ -340,7 +340,7 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
                   |> rt_string_concat "\n" |> rt_string_trim
                 ;
                 admit_command_prompt ctx ~session_id ~text ~payload)
-      | Some (Command_template { template; agent; model; subagent; description })
+      | Some(Command_template { template; agent; model; subagent; description })
         -> (
           match crate::session_store::get ctx.store session_id with
           | None -> Error ("execution", "Session not found: " + session_id)
@@ -349,10 +349,10 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
                  par178): the selected shell runs the command with
                  stdout and stderr merged, output verbatim (no trim),
                  and a non-zero exit still substitutes its output. */
-              let run_shell command =
+              let run_shell = |command|
                 try
                   let shell =
-                    let selected = crate::platform::shell::environment () ;
+                    let selected = crate::platform::shell::environment() ;
                     try rt_unix_realpath selected with _ -> selected
                   ;
                   let argv =
@@ -364,17 +364,17 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
                       (format!
                          "export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; \
                           cd %s && exec %s </dev/null 2>&1"
-                         (Filename.quote directory) argv)
+                         (rt_filename_quote directory) argv)
                   in
-                  let buffer = Buffer.create 256 in
+                  let mut buffer = rt_buffer_create 256;
                   (try
                      while true do
-                       Buffer.add_channel buffer channel 4096
+                       rt_buffer_add_channel buffer channel 4096
                      done
                    with End_of_file -> ());
-                  ignore (Unix.close_process_in channel);
-                  Ok (Buffer.contents buffer)
-                with error -> Error (Printexc.to_string error)
+                  ignore (rt_unix_close_process_in channel);
+                  Ok(rt_buffer_contents buffer)
+                with error -> Err(Printexc.to_string error)
               in
               match
                 Server_seed.evaluate_template ~run_shell template text
@@ -394,11 +394,11 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
                         | None -> false)
                     | None -> false
                   in
-                  if Option.value subagent ~default:agent_mode_subagent then begin
+                  if rt_option_value subagent ~default:agent_mode_subagent then begin
                     let child_agent =
-                      Option.value agent
+                      rt_option_value agent
                         ~default:
-                          (Option.value session.agent
+                          (rt_option_value session.agent
                              ~default:(default_agent_id ctx))
                     in
                     let child =
@@ -408,10 +408,10 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
                           (match model with
                           | Some _ as model -> model
                           | None -> session.model)
-                        ?title:description ()
+                        ?title:description()
                     in
                     match child with
-                    | Error (crate::session_store::Not_found id) ->
+                    | Err(crate::session_store::Not_found id) ->
                         Error ("execution", "Session not found: " ^ id)
                     | Ok child -> (
                         match
@@ -453,7 +453,7 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
 // RT-TODO init:                    crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
 // RT-TODO init:                      ~directory ~version
 // RT-TODO init:                      managed: 
-// RT-TODO init:                        ( crate_::managed_policy::statements_of_entries
+// RT-TODO init:                        ( crate::managed_policy::statements_of_entries
 // RT-TODO init:                           ctx.config_entries)
 // RT-TODO init:                      apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
 // RT-TODO init:                      kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
@@ -461,8 +461,8 @@ pub fn execute_server_command(ctx: RtAny, directory: RtAny, mcp_registry: RtAny,
 // RT-TODO init:                      credentials: ctx.credentials
 // RT-TODO init:                      identity_service: (identity_service_of ctx)
 // RT-TODO init:                      identities: 
-// RT-TODO init:                        ( crate_::identity_wire::configured
-// RT-TODO init:                           ( crate_::cli_wire::entries_configs ctx.config_entries))
+// RT-TODO init:                        ( crate::identity_wire::configured
+// RT-TODO init:                           ( crate::cli_wire::entries_configs ctx.config_entries))
 // RT-TODO init:                      ctx.config)
 // RT-TODO init:             ~session_id ~name ~text
 // RT-TODO init:             payload: (crate::json::Object [ ("delivery", crate::json::String "steer") ])
@@ -511,31 +511,31 @@ pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
          (config/watch), so per-directory enablement tracks edits
          without a restart. */
       let directory_config_cache = rt_hashtbl_create 8 ;
-      let config_mtimes sources =
+      let config_mtimes = |sources|
         let files =
           rt_list_filter_map
             (fun item -> item)
             [
-              rt_option_map fst sources.crate::config_discovery::system;
-              sources.crate::config_discovery::global;
-              sources.crate::config_discovery::explicit;
+              rt_option_map fst sources.system;
+              sources.global;
+              sources.explicit;
             ]
-          @ sources.crate::config_discovery::direct
-          @ rt_list_map fst sources.crate::config_discovery::project
-          @ sources.crate::config_discovery::claude @ sources.crate::config_discovery::agents
+          @ sources.direct
+          @ rt_list_map fst sources.project
+          @ sources.claude @ sources.agents
         ;
         rt_list_map
           (fun file ->
             ( file,
-              try (rt_unix_stat file).rt_unix_st_mtime with _ -> -1. ))
+              try (rt_unix_stat file).st_mtime with _ -> -1. ))
           files
       ;
       crate::server_gap::set_automation_directory_config crate::server_gap::default_state
         (fun directory ->
-          if directory = "" then ctx.config.crate::config::automations
+          if directory = "" then ctx.config.automations
           else
             try
-              let paths = crate::platform::paths::current () ;
+              let paths = crate::platform::paths::current() ;
               let sources = discover_sources paths directory ;
               let mtimes = config_mtimes sources ;
               match rt_hashtbl_find_opt directory_config_cache directory with
@@ -546,9 +546,9 @@ pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
                       let loaded =
                         crate::config_load::load
                           content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT")
-                          ~paths ~sources start: directory ()
+                          ~paths ~sources start: directory()
                       ;
-                      loaded.crate::config_load::config.crate::config::automations
+                      loaded.config.automations
                     with _ -> None
                   ;
                   rt_hashtbl_replace directory_config_cache directory
@@ -560,24 +560,24 @@ pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
           match crate::session_store::get ctx.store session_id with
           | None -> None
           | Some session ->
-              Some (rt_option_value session.crate::session::agent default: "build"));
+              Some(rt_option_value session.agent default: "build"));
       crate::server_gap::set_automation_watch_check crate::server_gap::default_state
         (fun item server ->
           let owner =
             rt_option_bind (json_string_field item "sessionID")
-              ( crate_::session_store::get ctx.store)
+              ( crate::session_store::get ctx.store)
           ;
           match owner with
           | None ->
               Error "The session that authorized this watch moved or was deleted"
           | Some owner ->
               if
-                owner.crate::session::projectID
+                owner.projectID
                 != rt_option_value (json_string_field item "projectID") default: ""
-                || owner.crate::session::location.directory
+                || owner.location.directory
                    != rt_option_value (json_string_field item "directory")
                         default: ""
-                || owner.crate::session::location.workspaceID != None
+                || owner.location.workspaceID != None
               then
                 Error
                   "The session that authorized this watch moved or was deleted"
@@ -587,16 +587,16 @@ pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
                   | Some position -> json_string_field position "agent"
                   | None -> None
                 ;
-                let selection = crate::agent::select ctx.agents owner.crate::session::agent ;
-                if selection.crate::agent::info = None || Some selection.crate::agent::id != authorized
+                let selection = crate::agent::select ctx.agents owner.agent ;
+                if selection.info = None || Some selection.id != authorized
                 then
                   Error "The session agent that authorized this watch changed"
                 else
-                  let agent = rt_option_get selection.crate::agent::info ;
+                  let agent = rt_option_get selection.info ;
                   let request : crate::permission::request =
                     {
                       id = "";
-                      session_id = owner.crate::session::id;
+                      session_id = owner.id;
                       action = "opencode_watch_mcp_event";
                       resources = [ server ];
                       save = None;
@@ -614,7 +614,7 @@ pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
                   (match
                      crate::permission::decide
                        managed: 
-                         ( crate_::managed_policy::statements_of_entries ctx.config_entries)
+                         ( crate::managed_policy::statements_of_entries ctx.config_entries)
                        policy: (policy_of agent owner)
                        saved: []
                        unattended: 
@@ -627,10 +627,10 @@ pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
                          ]
                        request
                    with
-                   | crate::permission::Allowed -> Ok ()
+                   | crate::permission::Allowed -> Ok()
                    | crate::permission::Denied blocked ->
                        Error
-                         (rt_option_value blocked.crate::permission::reason
+                         (rt_option_value blocked.reason
                             default: 
                               ("Permission opencode_watch_mcp_event denied for "
                               + server))
@@ -671,10 +671,10 @@ pub fn configure_automation_hooks(ctx: RtAny, mcp_registry: RtAny) -> RtAny {
                                cursor;
                                truncated = false;
                              })
-                       | crate::mcp::Event_error_message _ -> false))
+                       | crate::mcp::Event_error_message(_) -> false))
                   ()
               with
-              | Ok () -> Ok ()
-              | Error error ->
-                  Error ( crate_::mcp::event_stream_error_to_string error)))
+              | Ok() -> Ok()
+              | Err(error) ->
+                  Err( crate::mcp::event_stream_error_to_string(error))))
 }

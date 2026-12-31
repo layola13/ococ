@@ -1,728 +1,868 @@
-pub type RtAny = String; // RT-TODO: placeholder type
+use super::*;
+use super::helpers::*;
+
+// Autocomplete.onInput: slash at offset 0 opens command completion, an @
+// trigger opens reference completion; whitespace or moving before the
+// trigger hides it. Options: reference = skills, references, agents
+// (fuzzy) then files (pre-ranked), capped at 10; command = commands
+// sorted by display, prefix matches uncapped (filter_options).
+pub fn refresh_autocomplete(state: &State, candidates: &Candidates) -> State {
+    if state.dismissed.as_deref() == Some(state.text.as_str()) {
+        let mut next = state.clone();
+        next.autocomplete = None;
+        return next;
+    }
+    let mut state = state.clone();
+    state.dismissed = None;
+    // Autocomplete.onInput: while visible, only whitespace in the
+    // trigger..cursor span (or cursor at/before the trigger) hides
+    // it; the mode/index stay, so "@a@b" and "/a/b" keep completing
+    // instead of re-running trigger detection. Options recompute
+    // and selection resets (the options effect). Empty search is
+    // not capped at 10 (only the fuzzysort branch slices).
+    let options_for = |mode: &AutocompleteMode, query: &str|
+            -> Vec<CompletionOption> {
+        match mode {
+            AutocompleteMode::Directory => {
+                // autocomplete.tsx fileSearchKey computes
+                // mentionSearchBase(search()) before the mode branch,
+                // so the directory search (and the recents callback,
+                // which reads the resolved query) also sheds a
+                // #line-range suffix or a bare trailing #: "/cd
+                // foo#12" completes directories matching "foo", and
+                // selecting one replaces the whole argument
+                let query = mention_search_base(query);
+                let (options, failed) = directory_options(candidates, &query);
+                // autocomplete.tsx supplementalDirectoryOptions: only
+                // a resolved search with an empty query prepends the
+                // recents, and a searched directory already listed
+                // as a recent is not repeated (dedup by absolute)
+                if query != "" || failed {
+                    options
+                } else {
+                    let recents = directory_recent_options(candidates);
+                    let recent_absolutes: Vec<String> = recents.iter()
+                        .filter_map(|o| o.server_path.clone()).collect();
+                    let mut out = recents;
+                    out.extend(options.into_iter().filter(|o| {
+                        match &o.server_path {
+                            Some(absolute) =>
+                                !recent_absolutes.contains(absolute),
+                            None => true,
+                        }
+                    }));
+                    out
+                }
+            }
+            AutocompleteMode::Command => {
+                // command_items sorts by localeCompare, not bytes:
+                // "/a" before "/A", punctuation before digits; the JS
+                // sort is stable, so duplicate displays keep their
+                // registration order
+                let mut commands = candidates.commands.clone();
+                commands.sort_by(|a, b| {
+                    crate::fuzzy::locale_compare(
+                        a.display.clone(), b.display.clone()).cmp(&0)
+                });
+                if query == "" { commands }
+                else { filter_options(mode, query, commands) }
+            }
+            AutocompleteMode::Reference => {
+                // reference-completion.ts matchReferenceQuery: exact
+                // @alias lists only that reference -- every row the
+                // alias names, when references repeat a name (the
+                // options memo filters referenceAliases by display);
+                // @alias/... lists direct entries inside it (leaf
+                // substring, limit 20).
+                let base = mention_search_base(query);
+                let exact: Vec<CompletionOption> = candidates.references
+                    .iter().filter(|o| o.value == base).cloned().collect();
+                if !exact.is_empty() { return exact; }
+                let mut nested: Vec<CompletionOption> = candidates
+                    .references.iter()
+                    .filter(|o| starts_with(&format!("{}/", o.value), &base))
+                    .cloned().collect();
+                // toSorted is stable: among same-named references the
+                // first registered root is the one listed inside
+                nested.sort_by(|a, b| {
+                    string::length(&b.value).cmp(&string::length(&a.value))
+                });
+                let reference = match nested.into_iter().next() {
+                    None => {
+                        let mut non_file = candidates.skills.clone();
+                        non_file.extend(candidates.references.clone());
+                        non_file.extend(candidates.agents.clone());
+                        let files = with_line_range(query,
+                            rank_files(query, &candidates.files));
+                        if query == "" {
+                            non_file.extend(files);
+                            return non_file;
+                        }
+                        let mut out = filter_options(mode, query, non_file);
+                        out.extend(files);
+                        return take(10, out);
+                    }
+                    Some(reference) => reference,
+                };
+                let subquery = string::sub(&base,
+                    string::length(&reference.value) + 1,
+                    string::length(&base)
+                        - string::length(&reference.value) - 1);
+                let (dir, leaf) = match string::rindex_opt(&subquery, b'/') {
+                    None => (String::new(), subquery.clone()),
+                    Some(slash) => (
+                        string::sub(&subquery, 0, slash),
+                        string::sub(&subquery, slash + 1,
+                            string::length(&subquery) - slash - 1),
+                    ),
+                };
+                let leaf = lowercase_unicode(&leaf);
+                // listReferenceEntries: ".." segments list nothing,
+                // empty and "." segments are skipped while walking,
+                // so "@alias/./src/" and "@alias/src//" list src.
+                // The walk splits on the server path flavor's
+                // separators (serverPathFlavor of the reference
+                // root): a Windows root splits the typed subdir on
+                // backslashes too, so "@alias/src\sub/leaf" walks
+                // src/sub there, while a POSIX root keeps the
+                // backslash as a filename character. An absolute
+                // typed subdir (win32.isAbsolute: rooted or a
+                // drive path) lists nothing either way.
+                let win_flavor = match &reference.server_path {
+                    None => false,
+                    Some(root) => {
+                        let n = string::length(root);
+                        (n >= 3 && root.as_bytes()[0].is_ascii_alphabetic()
+                            && root.as_bytes()[1] == b':'
+                            && (root.as_bytes()[2] == b'\\'
+                                || root.as_bytes()[2] == b'/'))
+                            || starts_with("\\\\", root)
+                            || (n >= 3 && root.as_bytes()[0] == b'/'
+                                && root.as_bytes()[1] == b'/'
+                                && root.as_bytes()[2] != b'/')
+                    }
+                };
+                let dir_segments: Vec<String> = if dir == "" {
+                    vec![]
+                } else if win_flavor {
+                    string::split_on_char(b'/',
+                        &dir.replace('\\', "/"))
+                } else {
+                    string::split_on_char(b'/', &dir)
+                };
+                let absolute_dir = starts_with("/", &dir)
+                    || (win_flavor && (starts_with("\\", &dir)
+                        || (string::length(&dir) >= 3
+                            && dir.as_bytes()[0].is_ascii_alphabetic()
+                            && dir.as_bytes()[1] == b':'
+                            && (dir.as_bytes()[2] == b'\\'
+                                || dir.as_bytes()[2] == b'/'))));
+                if dir_segments.iter().any(|segment| segment == "..")
+                        || absolute_dir {
+                    return vec![];
+                }
+                let dir = dir_segments.into_iter()
+                    .filter(|segment| segment != "" && segment != ".")
+                    .collect::<Vec<_>>().join("/");
+                // listReferenceEntries walks only the matched
+                // reference's root: when references repeat a name
+                // (or a longer alias shadows a shorter one's
+                // subtree), entries walked from another root share
+                // the alias prefix but are not listed.  An entry
+                // without a server path carries no root to judge
+                // by and stays.
+                let under_reference_root = |o: &CompletionOption| {
+                    match (&reference.server_path, &o.server_path) {
+                        (Some(root), Some(path)) => {
+                            let root = {
+                                let n = string::length(root);
+                                if n > 1 && (root.as_bytes()[(n - 1) as usize]
+                                            == b'/'
+                                        || root.as_bytes()[(n - 1) as usize]
+                                            == b'\\') {
+                                    string::sub(root, 0, n - 1)
+                                } else { root.clone() }
+                            };
+                            starts_with(&format!("{}/", root), path)
+                                || starts_with(&format!("{}\\", root), path)
+                                || (root == "/" && starts_with("/", path))
+                        }
+                        _ => true,
+                    }
+                };
+                let listed: Vec<CompletionOption> = candidates.files.iter()
+                    .filter(|o| o.kind == OptionKind::OReference
+                        && starts_with(&format!("{}/", reference.value),
+                            &o.value)
+                        && under_reference_root(o))
+                    .filter(|o| {
+                        let rest = string::sub(&o.value,
+                            string::length(&reference.value) + 1,
+                            string::length(&o.value)
+                                - string::length(&reference.value) - 1);
+                        let rest = if string::ends_with("/", &rest) {
+                            string::sub(&rest, 0, string::length(&rest) - 1)
+                        } else { rest };
+                        let (parent, name) =
+                            match string::rindex_opt(&rest, b'/') {
+                                None => (String::new(), rest.clone()),
+                                Some(slash) => (
+                                    string::sub(&rest, 0, slash),
+                                    string::sub(&rest, slash + 1,
+                                        string::length(&rest) - slash - 1),
+                                ),
+                            };
+                        parent == dir
+                            && (leaf == ""
+                                || lowercase_unicode(&name).contains(&leaf))
+                    })
+                    .map(|o| {
+                        // visibleFileOptions rows carry no kind label;
+                        // only the alias row is labelled "reference"
+                        let mut next = o.clone();
+                        next.kind = OptionKind::OFile;
+                        next
+                    }).collect();
+                with_line_range(query, take(20, listed))
+            }
+        }
+    };
+    // only the directory search can fail (file.list error)
+    let failed_for = |mode: &AutocompleteMode, query: &str| {
+        match mode {
+            AutocompleteMode::Directory =>
+                directory_options(candidates, &mention_search_base(query)).1,
+            _ => false,
+        }
+    };
+    let span_has_ws = |index: i64| {
+        has_whitespace(&string::sub(&state.text, index,
+            state.cursor - index))
+    };
+    // refresh(): selection resets only when the search text
+    // changes; a same-search refresh (delete after the cursor,
+    // catalog sync) keeps it, clamped to the new options.
+    let selected_for = |mode: &AutocompleteMode, index: i64, query: &str,
+            options: &[CompletionOption]| {
+        match &state.autocomplete {
+            Some(old) if &old.mode == mode && old.index == index
+                    && old.query == query =>
+                min(old.selected, max(0, options.len() as i64 - 1)),
+            _ => 0,
+        }
+    };
+    // the filter effect clears confirming whenever the search
+    // text changes; a same-search refresh keeps the armed row
+    let confirming_for = |mode: &AutocompleteMode, index: i64, query: &str| {
+        match &state.autocomplete {
+            Some(old) if &old.mode == mode && old.index == index
+                    && old.query == query => old.confirming.clone(),
+            _ => None,
+        }
+    };
+    if let Some(index) = directory_argument_index(&state.text, state.cursor) {
+        // onInput checks the slash argument first, ahead of the
+        // visible-popup whitespace rule: "/cd foo bar" keeps
+        // completing directories with the whole argument as
+        // query.
+        let query = string::sub(&state.text, index, state.cursor - index);
+        let options = options_for(&AutocompleteMode::Directory, &query);
+        let failed = failed_for(&AutocompleteMode::Directory, &query);
+        let selected = selected_for(&AutocompleteMode::Directory, index,
+            &query, &options);
+        let confirming = confirming_for(&AutocompleteMode::Directory, index,
+            &query);
+        state.autocomplete = Some(Autocomplete {
+            mode: AutocompleteMode::Directory,
+            index, query, options, selected, failed, confirming,
+        });
+        return state;
+    }
+    match state.autocomplete.clone() {
+        Some(ac) if state.cursor <= ac.index || span_has_ws(ac.index) => {
+            state.autocomplete = None;
+            state
+        }
+        Some(ac) => {
+            // Directory index is the argument start itself; the
+            // other modes index the trigger char.
+            let start = if ac.mode == AutocompleteMode::Directory {
+                ac.index
+            } else { ac.index + 1 };
+            let query = string::sub(&state.text, start, state.cursor - start);
+            let options = options_for(&ac.mode, &query);
+            let failed = failed_for(&ac.mode, &query);
+            let selected = selected_for(&ac.mode, ac.index, &query, &options);
+            let confirming = confirming_for(&ac.mode, ac.index, &query);
+            state.autocomplete = Some(Autocomplete {
+                query, options, selected, failed, confirming, ..ac
+            });
+            state
+        }
+        None => {
+            if state.cursor == 0 {
+                state.autocomplete = None;
+                return state;
+            }
+            if slash_trigger(&state.text, state.cursor) == Some(0) {
+                let query = string::sub(&state.text, 1, state.cursor - 1);
+                let options = options_for(&AutocompleteMode::Command, &query);
+                state.autocomplete = Some(Autocomplete {
+                    mode: AutocompleteMode::Command,
+                    index: 0,
+                    query,
+                    options,
+                    selected: 0,
+                    failed: false,
+                    confirming: None,
+                });
+                state
+            } else {
+                match mention_trigger(&state.text, state.cursor) {
+                    None => {
+                        state.autocomplete = None;
+                        state
+                    }
+                    Some(index) => {
+                        let query = string::sub(&state.text, index + 1,
+                            state.cursor - index - 1);
+                        let options = options_for(
+                            &AutocompleteMode::Reference, &query);
+                        state.autocomplete = Some(Autocomplete {
+                            mode: AutocompleteMode::Reference,
+                            index,
+                            query,
+                            options,
+                            selected: 0,
+                            failed: false,
+                            confirming: None,
+                        });
+                        state
+                    }
+                }
+            }
+        }
+    }
+}
+
+// autocomplete.tsx emptyMessage: a failed search reads as an
+// error with a retry hint, not as no matches.
+// Official plugin slash names (cxu/swarm/savm-safe/priten-rule
+// packages). When the plugin is not installed (or this is a
+// lite build with no plugin host) the command is absent from
+// candidates; the user must see an install hint, not a bare
+// "No matching commands" with Enter doing nothing (user report
+// 2026-12-26: /swarm panel did not come up on 0.1.201).
+pub fn known_plugin_slash(name: &str) -> bool {
+    [
+        "swarm",
+        "swarm-threads",
+        "cxu-replay",
+        "cxu-share",
+        "cxu-git",
+        "cxu-explorer",
+        "cxu-theme",
+        "cxu-lang",
+        "cxu-splitview",
+        "cxu-access",
+        "cxu-save",
+        "cxu-logo",
+        "cxu-tips",
+        "cxu-savmtool",
+        "cxu-savmtool-config",
+        "savm-safe",
+        "savm-safe-config",
+        "priten-rule",
+        "priten-auto",
+        "cxu-web",
+    ].contains(&name) || starts_with("cxu-relay-", name)
+}
+
+pub fn plugin_slash_package(name: &str) -> String {
+    if name == "swarm" || name == "swarm-threads" {
+        "swarm".to_string()
+    } else if name == "savm-safe" || name == "savm-safe-config" {
+        "savm-safe".to_string()
+    } else if name == "priten-rule" || name == "priten-auto" {
+        "priten-rule".to_string()
+    } else if name == "cxu-web" {
+        "cxu-web".to_string()
+    } else if name == "cxu-savmtool" || name == "cxu-savmtool-config" {
+        "cxu-savmtool".to_string()
+    } else { "cxu".to_string() }
+}
+
+pub fn plugin_slash_install_hint(name: &str) -> String {
+    let pkg = plugin_slash_package(name);
+    format!(
+        "/{} needs the {} plugin: install {}-plugin-*.tgz into \
+         ~/.config/opencode/plugins/{} (full build only, lite has \
+         no plugin host), then restart",
+        name, pkg, pkg, pkg)
+}
+
+pub fn autocomplete_empty_message(failed: Option<bool>,
+        query: Option<String>, mode: &AutocompleteMode) -> String {
+    let failed = failed.unwrap_or(false);
+    match mode {
+        AutocompleteMode::Command => match &query {
+            Some(q) if known_plugin_slash(q) =>
+                plugin_slash_install_hint(q),
+            _ => "No matching commands".to_string(),
+        },
+        AutocompleteMode::Reference => if failed {
+            "Could not search files. Keep typing to try again.".to_string()
+        } else {
+            "No matching files, agents, or references".to_string()
+        },
+        AutocompleteMode::Directory => if failed {
+            "Could not search directories. Keep typing to try again."
+                .to_string()
+        } else { "No matching directories".to_string() },
+    }
+}
+
+pub fn autocomplete_move(state: &State, direction: i64) -> State {
+    match &state.autocomplete {
+        None => state.clone(),
+        Some(ac) => {
+            let count = ac.options.len() as i64;
+            if count == 0 { return state.clone(); }
+            // ui/select-controller.ts moveSelection wrap (autocomplete
+            // move): past either end jumps to the opposite end, not
+            // modulo -- a stale selection past a shrunk list (async
+            // results landing under the same search) goes to row 0
+            // either way, as dialog-select's move already does
+            let raw = ac.selected + direction;
+            let selected = if raw < 0 { count - 1 }
+                else if raw >= count { 0 } else { raw };
+            // moveTo: a different row disarms the destructive confirm
+            let confirming = if selected != ac.selected {
+                None
+            } else { ac.confirming.clone() };
+            let mut next = state.clone();
+            next.autocomplete = Some(Autocomplete {
+                selected, confirming, ..ac.clone()
+            });
+            next
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Action {
     Continue,
+    // autocomplete destructive run: drop this recent directory
     Remove_directory_recent(String),
-    /* autocomplete destructive run: drop this recent directory */
     Submit { text: String, mode: Mode, files: Vec<FileChip> },
-    Run_command(String /* slash command without arguments */),
-    Open_editor(String /* expanded prompt text for the editor */),
+    Run_command(String), // slash command without arguments
+    Open_editor(String), // expanded prompt text for the editor
     Exit,
-    
-
 }
-pub fn mention_kind_of_option() {
-    function
-  OFile => File
-  OAgent => Agent
-  OSkill => Skill
-  OReference => Reference
-  OCommand => File
 
-/* insertPart: replace trigger..cursor { // RT-TODO: with @value, plus a trailing space
-   unless one already follows; record the mention chip. */
-
+pub fn mention_kind_of_option(kind: &OptionKind) -> MentionKind {
+    match kind {
+        OptionKind::OFile => MentionKind::File,
+        OptionKind::OAgent => MentionKind::Agent,
+        OptionKind::OSkill => MentionKind::Skill,
+        OptionKind::OReference => MentionKind::Reference,
+        OptionKind::OCommand => MentionKind::File,
+    }
 }
-pub fn select_reference(state: RtAny, ac: RtAny, opt: RtAny) {
-  /* insertPart: file dedup is by URI (name+server path here), so
-     a same-named file under a reference root is its own part.
-     A skill already attached returns before inserting,
-     so the typed "@query" stays and only the popup closes. Agents
-     are pushed again (no dedup); a second chip for an attached
-     file (references are file parts too) moves the first part's
-     mention instead of adding one. */
-  if
-    opt.kind = OSkill
-    && list::exists
-         (|m : mention| m.kind = Skill && m.name = opt.value)
-         state.mentions
-  {
-    /* select() hides the popup before onSelect, and insertPart
-       returns without a text change, so no onInput reopens it;
-       dismissed keeps the stateless refresh from resurrecting it
-       until the text changes */
-    ({ state { // RT-TODO: with autocomplete = None; dismissed = Some state.text }, Continue)
-  } else {
-    let mut needs_space = 
-      state.cursor >= String::length state.text
-      || state.text[state.cursor] != b' '
-    let mut shown = "@" + opt.value;
-    let mut state = 
-      replace state ac.index state.cursor
-        (shown + if needs_space { " " } else { "")
-    let mut mention = 
-      {
-        kind = mention_kind_of_option opt.kind;
-        name = opt.value;
-        start = ac.index;
-        stop = ac.index + String::length shown;
-        text = shown;
-        path = opt.server_path;
-      }
-    /* insertPart dedups file parts by URI across the whole
-       files list: a mentionless attachment for the same file
-       (a restored prompt's file part) stays the only part and
-       stays mentionless, and a mentioned chip's range moves.
-       Here the chip list is separate from mentions, so match it
-       by name (and the reference root, when there is one)
-       before adding a second part for the same file. The URI
-       itself is the identity, whatever name or mention text the
-       part was restored with (a history part whose name differs
-       from its mention stays a chip, codec.ts/par602): a chip
-       whose file: uri names this option's path -- the reference
-       server path, or the local value resolved like
-       mention_uri -- with the same line-range query dedups too,
-       and its mention text becomes the newly inserted one. A
-       different range query is a different URI and does not. */
-    let mut parsed_value = crate::tui_util::parse_file_line_range opt.value;
-    let mut expected_paths = 
-      match opt.server_path {
-      Some(root) => 
-          let mut trimmed = 
-            if
-              String::length root > 1
-              && root[String::length root - 1] = b'/'
-            { String::sub root 0 (String::length root - 1)
-            } else { root
-          [ root; trimmed ]
-      None => 
-          [
-            normalize_posix_path
-              (if filename::is_relative parsed_value.base {
-                 filename::concat (sys::getcwd ()) parsed_value.base
-               } else { parsed_value.base);
-          ]
-    let percent_decode = |text| {  };
-      let mut buf = buffer::create (String::length text);
-      let go = |i| {  };
-        if i < String::length text { {
-          if
-            text[i] = b'%' && i + 2 < String::length text
-            && (match
-                  int_of_string_opt ("0x" + String::sub text (i + 1) 2)
-                { // RT-TODO: with
-                Some(code) => 
-                    buffer::add_char buf (u8::chr code),
-                    true
-                None => false)
-          { go (i + 3)
-          } else { {
-            buffer::add_char buf text[i],
-            go (i + 1)
 
-        }
-      go 0;
-      buffer::contents buf
-    let uri_matches = |uri| {  };
-      if !(starts_with "file://" uri) { false
-      } else {
-        let mut rest = String::sub uri 7 (String::length uri - 7);
-        let path = |__arg0, query| {  };
-          match String::index_opt rest b'?' {
-          Some(at) => 
-              ( String::sub rest 0 at,
-                Some
-                  (String::sub rest (at + 1)
-                     (String::length rest - at - 1)) )
-          None => (rest, None)
-        let mut path = 
-          if starts_with "/" path { path
-          } else {
-            match String::index_opt path b'/' {
-            Some(at) => 
-                let mut host = String::sub path 0 at;
-                if host = "" || host = "localhost" {
-                  String::sub path at (String::length path - at)
-                } else { "//" + path
-            None => "//" + path
-        let mut range_matches = 
-          match (parsed_value.line_range, Query) {
-          None, (None | Some("")) => true
-          Some (start_line, EndLine), Some(query) => 
-              let mut params = 
-                String::split_on_char b'&' query
-                /*RT-TODO: pipe |>*/ list::map (|pair|
-                       match String::index_opt pair b'=' {
-                       Some(at) => 
-                           ( String::sub pair 0 at,
-                             percent_decode
-                               (String::sub pair (at + 1)
-                                  (String::length pair - at - 1)) )
-                       None => (pair, ""))
-              params
-              = ([ ("start", crate::Json::js_number_text start_line) ]
-                /*RT-TODO: list append @*/ +
-                match end_line {
-                Some(end_line) => 
-                    [ ("end", crate::Json::js_number_text end_line) ]
-                None => [])
-          _ => false
-        range_matches
-        && list::mem (percent_decode path) expected_paths
-    let same_file_chip = |f| {  };
-      (opt.kind = OFile || opt.kind = OReference)
-      && (uri_matches f.uri
-          || ((f.label = "" || f.label = shown)
-              && (f.name = Some(opt).value
-                  || (f.name = None && f.label = shown))
-              &&
-              match opt.server_path {
-              None => true
-              Some(root) => 
-                  f.path = Some(root) || f.uri = "file://" + root
-                  || f.uri = "file://" + root + "/"
-                  || starts_with ("file://" + root + "/") f.uri))
-    let mut chip_matched = list::exists same_file_chip state.files;
-    let mut files = 
-      if *chip_matched { state.files
-      } else {
-        let mut moved = ref false;
-        list::map
-          (|f : file_chip|
-            if (!*moved) && same_file_chip f && f.label != "" { {
-              moved = true;
-              /* insertPart rewrites the kept part's mention text
-                 to the newly inserted one */
-              {
-                f { // RT-TODO: with
-                label = shown;
-                start = mention.start;
-                stop = mention.stop;
-              }
-            }
-            } else { f)
-          state.files
-    let mut mentions = 
-      if chip_matched { state.mentions
-      } else { if opt.kind = OFile || opt.kind = OReference {
-        let mut moved = ref false;
-        let mut mentions = 
-          list::map
-            (|m : mention|
-              if
-                (!*moved)
-                && (m.kind = File || m.kind = Reference)
-                && ((m.name = opt.value && m.path = opt.server_path)
-                    /* the same URI under another display name:
-                       the kept part's mention is rewritten, not
-                       duplicated (insertPart) */
-                    || (let parsed_name =
-                          crate::tui_util::parse_file_line_range m.name
-                        parsed_name.line_range
-                        = parsed_value.line_range
-                        &&
-                        match m.path {
-                        Some(path) => list::mem path expected_paths
-                        None => 
-                            list::mem
-                              (normalize_posix_path
-                                 (if
-                                    filename::is_relative
-                                      parsed_name.base
-                                  {
-                                    filename::concat (sys::getcwd ())
-                                      parsed_name.base
-                                  } else { parsed_name.base))
-                              expected_paths))
-              { {
-                moved = true;
-                mention
-              }
-              } else { m)
-            state.mentions
-        if *moved { mentions } else { mentions /*RT-TODO: list append @*/ + [ mention ]
-      } else { state.mentions /*RT-TODO: list append @*/ + [ mention ]
-    ({ state { // RT-TODO: with mentions; files; autocomplete = None }, Continue)
-
-/* insertSlash: delete from line start to cursor, insert "/name ". */
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn insert_slash(state: RtAny, name: RtAny) {
-  /* insertSlash deletes (0,0)..cursor, not just the line start */
-  let state = replace state 0 state.cursor ("/" + name + " ");
-  { state { // RT-TODO: with autocomplete = None }
-
-
-
-}}}
-pub fn autocomplete_select(state: RtAny) {
-  match state.autocomplete {
-  None => (state, Continue)
-  Some(ac) => (
-      match
-        (if ac.selected < 0 { None
-         } else { list::nth_opt ac.options ac.selected)
-      { // RT-TODO: with
-      None => (state, Continue)
-      Some(opt) => (
-          match ac.mode {
-          Directory => 
-              /* select() directory branch: insertDirectory, then
-                 dismissedValue = the new text, so the popup stays
-                 closed until the text changes again */
-              let mut state = replace state ac.index state.cursor opt.value;
-              ( {
-                  state { // RT-TODO: with
-                  autocomplete = None;
-                  dismissed = Some(state).text;
-                },
-                Continue )
-          Reference => select_reference state ac opt
-          Command => 
-              if opt.queueable || opt.takes_arguments {
-                (insert_slash state opt.value, Continue)
-              } else {
-                /* keymap slash command without arguments runs at once;
-                   the typed /token is removed first (hide(true)) */
-                let mut state = delete_range state ac.index state.cursor;
-                ({ state { // RT-TODO: with autocomplete = None },
-                 Run_command
-                   (option_::value opt.command_id /*~*/default: opt.value))))
-
-/* prompt.autocomplete.complete (tab): directories expand in place. */
-
-
-}}}}}}}}}
-pub fn strip_at(value: RtAny) {
-  if starts_with "@" value {
-    String::sub value 1 (String::length value - 1)
-  } else { value
-
-
-
-}}
-pub fn autocomplete_complete(state: RtAny) {
-  match state.autocomplete {
-  Some(ac) => (
-      match
-        (if ac.selected < 0 { None
-         } else { list::nth_opt ac.options ac.selected)
-      { // RT-TODO: with
-      Some(opt) if opt.is_directory && ac.mode = Directory => 
-          /* expandDirectory: displayText is (value ?? display)
-             .trimEnd() first -- a recent directory whose name
-             ends in whitespace expands without it -- and one
-             leading "@" is stripped from it (selectedPath), so
-             a directory whose name starts with "@" expands
-             without it in both modes; then the directory branch
-             adds a trailing path.sep (a backslash on Windows,
-             unlike the reference branch's fixed "/"), selection
-             reset; the caller's refresh recomputes the listing
-             for the new query */
-          let mut value = strip_at (trim_end_unicode opt.value);
-          let mut sep = String::make 1 crate::platform::path_sep;
-          let mut path = 
-            if String::ends_with /*~*/suffix: sep value { value
-            } else { value + sep
-          let mut state = replace state ac.index state.cursor path;
-          ({ state { // RT-TODO: with autocomplete = Some { ac { // RT-TODO: with selected = 0; confirming = None } }, Continue)
-      Some(opt) if opt.is_directory && ac.mode = Reference => 
-          let mut value = strip_at (trim_end_unicode opt.value);
-          let mut path = 
-            if String::ends_with /*~*/suffix: "/" value { value
-            } else { if String::ends_with /*~*/suffix: "\\" value {
-              String::sub value 0 (String::length value - 1) + "/"
-            } else { value + "/"
-          let mut state = replace state ac.index state.cursor ("@" + path);
-          ({ state { // RT-TODO: with autocomplete = Some { ac { // RT-TODO: with selected = 0; confirming = None } }, Continue)
-      _ => autocomplete_select state)
-  None => (state, Continue)
-
-/* prompt.autocomplete.destructive (ctrl+d, hardcoded in the
-   autocomplete layer): first press arms the confirm row, second
-   runs the remove and clamps the selection to the shrunk list.
-   Only directory recents carry a destructive action. */
-
-
-}}}}}}}}}}}
-pub fn autocomplete_destructive(state: RtAny) {
-  match state.autocomplete {
-  Some(ac) => (
-      Vec<Match>::nth_opt ac.options ac.selected {
-      Some(opt) if is_directory_recent opt => (
-          let mut id = option::get opt.server_path;
-          if ac.confirming != Some(id) {
-            ( { state { // RT-TODO: with autocomplete = Some { ac { // RT-TODO: with confirming = Some id } },
-              Continue )
-          } else {
-            let mut options = 
-              list::filter
-                (|o : completion_option| o.server_path != Some(id))
-                ac.options
-            let mut selected = 
-              max 0 (min ac.selected (list_::length ac.options - 2))
-            ( {
-                state { // RT-TODO: with
-                autocomplete =
-                  Some { ac { // RT-TODO: with options; selected; confirming = None };
-              },
-              Remove_directory_recent id ))
-      _ => (state, Continue))
-  None => (state, Continue)
-
-
-
-}}}}}}}}}
-pub fn autocomplete_destructive_selected(state: RtAny) {
-  match state.autocomplete {
-  Some(ac) => (
-      Vec<Match>::nth_opt ac.options ac.selected {
-      Some(opt) => is_directory_recent opt
-      None => false)
-  None => false
-
-
-
-}}}
-pub fn autocomplete_hide(state: RtAny, remove_token: RtAny) {
-  match state.autocomplete {
-  None => state
-  Some(ac) => 
-      let mut state = 
-        if remove_token && ac.mode = Command {
-          delete_range state ac.index state.cursor
-        } else { state
-      { state { // RT-TODO: with autocomplete = None; dismissed = Some state.text }
-
-/* --- external editor (editor.ts + prompt/index.tsx prompt.editor) --- */
-
-
-
-}}}}}
-pub fn editor_command() {
-  match sys::getenv_opt "VISUAL" {
-  Some(v) if v != "" => Some(v)
-  _ => (
-      match sys::getenv_opt "EDITOR" {
-      Some(v) if v != "" => Some(v)
-      _ => None)
-
-/* normalizePromptContent: a single trailing newline on single-line
-   content is the editor's, not the prompt's. */
-
-
-}}}
-pub fn normalize_editor_content(content: RtAny) {
-  pub fn strip(suffix: RtAny) {  };
-    if String::ends_with suffix content {
-      let mut body = 
-        String::sub content 0 (String::length content - String::length suffix)
-      if String::contains body b'\n' || String::contains body b'\r' { content
-      } else { body
-    } else { content
-  if String::ends_with /*~*/suffix: "\r\n" content { strip "\r\n"
-  } else { if String::ends_with /*~*/suffix: "\n" content { strip "\n"
-  } else { content
-
-/* After the editor: empty result keeps the prompt; otherwise text is the
-   normalized content, pasted chips are gone (expanded before editing),
-   mentions realign to their text, cursor at end. */
-
-
-}}}}}
-pub fn apply_editor_result(state: RtAny) {
-    function
-  None => state
-  Some(content) => 
-      if content = "" { state
-      } else {
-        let mut text = normalize_editor_content content;
-        /* realign_mentions: files/agents/skills together, longer
-           texts claim occurrences first (UTF-16 length, locale
-           tie-break), each group paired to the nearest available
-           occurrences; a part whose text is gone drops, an
-           empty-text part stays. Attachment chips realign by
-           their label like file mentions. The old ranges first
-           shift by the pasted expansion the editor text carries
-           (prompt/mention.ts expandPromptInputPastedText: a chip
-           ending at or before the mention moves it by the
-           expanded length minus the label span), so the nearest
-           pairing measures from where the mention sat in the
-           text the user edited, not the folded composer text. */
-        let shift = |start| {  };
-          start
-          + list::fold_left
-              (fun acc (p : Pasted) ->
-                if p.stop <= start {
-                  acc + String::length p.text - (p.stop - p.start)
-                } else { acc)
-              0 state.pasted
-        let mut items = 
-          list::mapi
-            (fun i (pub m: Mention) ->
-              (i, shift m.start, shift m.start + (m.stop - m.start), m.text))
-            state.mentions
-          /*RT-TODO: list append @*/ + list::mapi
-              (fun i (f : FileChip) ->
-                ( list_::length state.mentions + i,
-                  shift f.start,
-                  shift f.start + (f.stop - f.start),
-                  f.label ))
-              state.files
-        let mut aligned = array::make (list_::length items) None,
-        let mut groups = 
-          list::fold_left
-            (fun groups ((_, _, _, Label) as item) ->
-              if label = "" { {
-                let index = |__arg0, __arg1, __arg2, _| { item }
-                aligned[index] <- Some (start, Stop);
-                groups
-
-              } else {
-                Vec<Match>::assoc_opt label groups {
-                Some(_) => 
-                    list::map
-                      (|key, list|
-                        if key = label { (key, item /*RT-TODO: cons ::*/ , list)
-                        } else { (key, list))
-                      groups
-                None => (label, [ item ]) /*RT-TODO: cons ::*/ , Groups)
-            [] items
-        let mut groups = 
-          list::sort
-            (fun (a, _) (b, _) ->
-              let mut by_len = compare (utf16_length b) (utf16_length a);
-              if by_len != 0 { by_len } else { crate::fuzzy::locale_compare a b)
-            groups
-        let mut protected = ref [];
-        list::iter
-          (|label, group|
-            let mut occurrences = 
-              let go = |from, acc| {  };
-                if from + String::length label > String::length text {
-                  list::rev acc
-                } else { if
-                  String::sub text from (String::length label) = label
-                { go (from + String::length label) (from /*RT-TODO: cons ::*/ , Acc)
-                } else { go (from + 1) acc
-              go 0 []
-            let mut available = 
-              list::filter
-                (|start|
-                  not
-                    (list_::exists
-                       (|a, b|
-                         start < b && start + String::length label > a)
-                       *protected))
-                occurrences
-            /* assign: most pairs, then least total distance from
-               the old starts; matched, skip item, skip candidate
-               in that order on ties */
-            let mut group = 
-              list::sort
-                (fun (i, a, _, _) (j, b, _, _) ->
-                  let mut by_start = compare a b;
-                  if by_start != 0 { by_start } else { compare i j)
-                group
-            let mut items_arr = array::of_list group;
-            let mut cands = array::of_list available;
-            let mut ni = array::length items_arr and nc = array::length cands;
-            let mut best = array::make ((ni + 1) * (nc + 1)) (0, 0);
-            let at = |i, j| { best.(i * (nc + 1) + j) }
-            let matched = |i, j| {  };
-              let pairs = |__arg0, dist| { at (i + 1) (j + 1) }
-              let _ = |__arg0, __arg1, __arg2, _| { items_arr[i] }
-              (pairs + 1, dist + abs (cands[j] - old))
-            let better = |__arg0, __arg1| {  };
-              if p1 != p2 { p1 > p2 } else { d1 < d2
-            for i = ni - 1 downto 0 {
-              for j = nc - 1 downto 0 {
-                let mut value = 
-                  list::fold_left
-                    (fun acc next -> if better next acc { next } else { acc)
-                    (matched i j)
-                    [ at (i + 1) j; at i (j + 1) ]
-                best.(i * (nc + 1) + j) <- value
-              }
-            };
-            let walk = |i, j| {  };
-              if i < ni && j < nc {
-                if at i j = matched i j { {
-                  let index = |__arg0, __arg1, __arg2, _| { items_arr[i] }
-                  aligned[index] <-
-                    Some (cands[j], cands[j] + String::length label);
-                  walk (i + 1) (j + 1)
+// openEditor: temp <millis>.md, editor split on spaces, inherit stdio,
+// suspend/resume around it, exact error wording.
+pub fn open_editor<S: Fn() + Drop, R: Fn() + Drop>(cwd: Option<String>,
+        suspend: Option<S>, resume: Option<R>, value: &str)
+        -> Result<Option<String>, String> {
+    let editor = match editor_command() {
+        None => return Err(
+            "Set $VISUAL or $EDITOR to open an external editor".to_string()),
+        Some(editor) => editor,
+    };
+    // owner-only, newly created temp file: the draft may hold
+    // a pasted secret; a taken stamp bumps by one
+    let mut stamp = (unix::gettimeofday() * 1000.0) as i64;
+    let file = loop {
+        let file = filename::concat(&filename::get_temp_dir_name(),
+            &format!("{}.md", stamp));
+        match std::fs::OpenOptions::new().write(true).create_new(true)
+                .open(&file) {
+            Ok(mut handle) => {
+                use std::io::Write;
+                match handle.write_all(value.as_bytes()) {
+                    Ok(()) => break file,
+                    Err(error) => {
+                        let _ = std::fs::remove_file(&file);
+                        return Err(error.to_string());
+                    }
                 }
-                } else { if at i j = at (i + 1) j { walk (i + 1) j
-                } else { walk i (j + 1)
-            walk 0 0;
-            protected =
-              list::map
-                (|start| (start, start + String::length label))
-                occurrences
-              /*RT-TODO: list append @*/ + *protected)
-          groups;
-        let mut mentions = 
-          list::filter_map
-            (fun (i, (m : Mention)) ->
-              match aligned[i] {
-              None => None
-              Some (start, Stop) => Some { m { // RT-TODO: with start; stop })
-            (list_::mapi (fun i m -> (i, m)) state.mentions)
-        let mut files = 
-          list::filter_map
-            (fun (i, (f : FileChip)) ->
-              match aligned[list_::length state.mentions + i] {
-              None => None
-              Some (start, Stop) => Some { f { // RT-TODO: with start; stop })
-            (list_::mapi (fun i f -> (i, f)) state.files)
-        {
-          state { // RT-TODO: with
-          text;
-          cursor = String::length text;
-          anchor = None;
-          pasted = [];
-          mentions;
-          files;
-          autocomplete = None;
-          /* prompt.editor applies the result { // RT-TODO: with input.setText:
-             undo/redo do not survive it */
-          undo = [];
-          redo = [];
+            }
+            Err(error) if error.kind()
+                    == std::io::ErrorKind::AlreadyExists => {
+                stamp += 1;
+            }
+            Err(error) => return Err(error.to_string()),
         }
+    };
+    if let Some(suspend) = &suspend { suspend(); }
+    // RT-STUB: spawning the editor (create_process_env + waitpid)
+    // needs the C shim (rt/C-SHIM.md); never fake an edited result.
+    // The temp file and resume still run before the loud panic.
+    let _ = &cwd;
+    let _ = &editor;
+    let _ = std::fs::remove_file(&file);
+    if let Some(resume) = &resume { resume(); }
+    panic!("RT-STUB: open_editor spawn editor, C shim not landed (rt/C-SHIM.md)")
+}
 
-/* openEditor: temp <millis>.md, editor split on spaces, inherit stdio,
-   suspend/resume around it, exact error wording. */
+// --- submit / clear ---
 
-}}}}}}}}}}}}}}}}}}}}}}}
-pub fn open_editor(cwd: Option<RtAny>, suspend: Option<RtAny>) {
-    || ()) resume: RtAny ) value =
-  match editor_command () {
-  None => Error "Set $VISUAL or $EDITOR to open an external editor"
-  Some(editor) => (
-      /* owner-only, newly created temp file: the draft may hold
-         a pasted secret; a taken stamp bumps by one */
-      let create = || {  };
-        let mut stamp = 
-          ref (int_of_float (unix::gettimeofday () * 1000.))
-        let go = || {  };
-          let mut file = 
-            filename::concat (filename::get_temp_dir_name ())
-              (format! "%d.md" *stamp)
-          match
-            unix::openfile file
-              [ unix::O_WRONLY; unix::O_CREAT; unix::O_EXCL ]
-              0o600
-          { // RT-TODO: with
-          fd => 
-              let mut oc = unix::out_channel_of_descr fd;
-              (/*RT-TODO: try*/
-                 output_string oc value;
-                 close_out oc;
-                 Ok(file)
-               { // RT-TODO: with Sys_error message ->
-                 (/*RT-TODO: try*/ close_out oc { // RT-TODO: with Sys_error _ -> ());
-                 (/*RT-TODO: try*/ sys::remove file { // RT-TODO: with Sys_error _ -> ());
-                 Error message)
-          exception unix::Unix_error (unix::EEXIST, _, _) => 
-              stamp += 1;
-              go ()
-          exception unix::Unix_error (error, _, _) => 
-              Error (unix::error_message error)
-        go ()
-      match create () {
-      Error _ as error => error
-      Ok(file) => 
-          suspend ();
-          /* waitpid reports OCaml's abstract signal numbers; the
-             original's exit signal is Node's name string, so an
-             editor killed by SIGSEGV/SIGUSR1 reads as that name,
-             not a number */
-          let signal_name = |signal| {  };
-            let mut table = 
-              [
-                (sys::Sighup, "SIGHUP"); (sys::Sigint, "SIGINT");
-                (sys::Sigquit, "SIGQUIT"); (sys::Sigill, "SIGILL");
-                (sys::Sigtrap, "SIGTRAP"); (sys::Sigabrt, "SIGABRT");
-                (sys::Sigbus, "SIGBUS"); (sys::Sigfpe, "SIGFPE");
-                (sys::Sigkill, "SIGKILL"); (sys::sigusr1, "SIGUSR1");
-                (sys::Sigsegv, "SIGSEGV"); (sys::sigusr2, "SIGUSR2");
-                (sys::Sigpipe, "SIGPIPE"); (sys::Sigalrm, "SIGALRM");
-                (sys::Sigterm, "SIGTERM"); (sys::Sigchld, "SIGCHLD");
-                (sys::Sigcont, "SIGCONT"); (sys::Sigstop, "SIGSTOP");
-                (sys::Sigtstp, "SIGTSTP"); (sys::Sigttin, "SIGTTIN");
-                (sys::Sigttou, "SIGTTOU"); (sys::Sigurg, "SIGURG");
-                (sys::Sigxcpu, "SIGXCPU"); (sys::Sigxfsz, "SIGXFSZ");
-                (sys::Sigvtalrm, "SIGVTALRM"); (sys::Sigprof, "SIGPROF");
-                (sys::Sigpoll, "SIGIO"); (sys::Sigsys, "SIGSYS");
-              ]
-            Vec<Match>::assoc_opt signal table {
-            Some(name) => name
-            None if signal > 0 => 
-                /* an OS signal { // RT-TODO: with no Sys code arrives as its
-                   positive number; name it from the Linux table */
-                let mut names = 
-                  [
-                    "SIGHUP"; "SIGINT"; "SIGQUIT"; "SIGILL"; "SIGTRAP";
-                    "SIGABRT"; "SIGBUS"; "SIGFPE"; "SIGKILL"; "SIGUSR1";
-                    "SIGSEGV"; "SIGUSR2"; "SIGPIPE"; "SIGALRM"; "SIGTERM";
-                    "SIGSTKFLT"; "SIGCHLD"; "SIGCONT"; "SIGSTOP";
-                    "SIGTSTP"; "SIGTTIN"; "SIGTTOU"; "SIGURG"; "SIGXCPU";
-                    "SIGXFSZ"; "SIGVTALRM"; "SIGPROF"; "SIGWINCH"; "SIGIO";
-                    "SIGPWR"; "SIGSYS";
-                  ]
-                (Vec<Match>::nth_opt names (signal - 1) {
-                 Some(name) => name
-                 None => string_of_int signal)
-            None => string_of_int signal
-          let mut result = 
-            /*RT-TODO: try*/
-              /* editor.split(" "): empty parts stay arguments */
-              let mut parts = String::split_on_char b' ' editor;
-              let mut argv = array::of_list (parts /*RT-TODO: list append @*/ + [ file ]);
-              /* editor.ts: cwd is used when it existsSync, not
-                 only when it is a directory -- an existing file
-                 (or an unsearchable directory) is handed to
-                 spawn and fails there, rather than silently
-                 falling back to the process cwd and opening the
-                 editor anyway. A missing path (broken symlink
-                 included) does fall back. */
-              let mut restore_cwd = 
-                match cwd {
-                Some(dir) if dir != "" && sys::file_exists dir => 
-                    let mut here = sys::getcwd ();
-                    sys::chdir dir,
-                    Some(here)
-                _ => None
-              let mut pid = 
-                /*RT-TODO: try*/
-                  crate::platform::process::create_process_env argv[0] argv
-                    (unix::environment ()) unix::stdin unix::stdout
-                    unix::stderr
-                { // RT-TODO: with exn ->
-                  (match restore_cwd {
-                   Some(here) => sys::chdir here
-                   None => ());
-                  raise exn
-              (match restore_cwd {
-               Some(here) => sys::chdir here
-               None => ());
-              match unix::waitpid [] pid {
-              _, unix::WEXITED 0 => 
-                  let mut ic = open_in_bin file;
-                  let mut content = 
-                    really_input_string ic (in_channel_length ic)
-                  close_in ic;
-                  if content = "" { Ok(None) } else { Ok (Some(content))
-              _, unix::WEXITED code => 
-                  Error (format! "Editor exited { // RT-TODO: with code %d" code)
-              _, unix::WSIGNALED signal => 
-                  Error
-                    (format! "Editor exited { // RT-TODO: with signal %s"
-                       (signal_name signal))
-              _, unix::WSTOPPED signal => 
-                  Error
-                    (format! "Editor exited { // RT-TODO: with signal %s"
-                       (signal_name signal))
-            { // RT-TODO: with
-            unix::Unix_error (error, _, _) => 
-                Error (unix::error_message error)
-            Sys_error message => Error message
-          (/*RT-TODO: try*/ sys::remove file { // RT-TODO: with Sys_error _ -> ());
-          resume ();
-          result)
+pub fn reset_composer(state: &State) -> State {
+    let mut next = state.clone();
+    next.text = String::new();
+    next.cursor = 0;
+    next.anchor = None;
+    next.pasted = vec![];
+    next.mentions = vec![];
+    next.files = vec![];
+    next.history_index = 0;
+    next.draft = None;
+    next.autocomplete = None;
+    next.goal_col = None;
+    // resetComposer is input.clear(): undo must not resurrect a
+    // submitted/cleared prompt, and forgetRestoredSessionPrompt
+    // drops the redo record with it
+    next.undo = vec![];
+    next.redo = vec![];
+    next.restored = vec![];
+    next
+}
 
-/* --- submit / clear --- */
+pub fn submit(state: &State) -> (State, Action) {
+    if state.autocomplete.is_some() {
+        return (state.clone(), Action::Continue);
+    }
+    let trimmed = trim_unicode(&state.text);
+    if trimmed == "" {
+        (state.clone(), Action::Continue)
+    } else if trimmed == "exit" || trimmed == "quit" || trimmed == ":q" {
+        (state.clone(), Action::Exit)
+    } else {
+        let entry = HistoryEntry {
+            text: state.text.clone(),
+            mode: state.mode.clone(),
+            pasted: state.pasted.clone(),
+            mentions: state.mentions.clone(),
+            files: state.files.clone(),
+            raw: None,
+        };
+        let text = expanded_text(state);
+        let state = append_history(state, entry.clone());
+        // a submitted shell command returns to normal mode
+        // (submitInner setStore("mode", "normal")); resetComposer
+        // alone keeps the mode, as clearPrompt does
+        let mut next = reset_composer(&state);
+        next.mode = Mode::Normal;
+        (next, Action::Submit {
+            text, mode: entry.mode, files: entry.files,
+        })
+    }
+}
 
+// prompt.clear (ctrl+c): long drafts are kept in history first.
+pub fn clear_prompt(state: &State) -> State {
+    // clearPrompt: trimmed length (JS .length, UTF-16 units),
+    // pasted, files or agents retain the draft; a skill-only
+    // mention does not
+    let keep = utf16_length(&trim_unicode(&state.text))
+            >= draft_retention_min_chars
+        || !state.pasted.is_empty() || !state.files.is_empty()
+        || state.mentions.iter().any(|m| {
+            m.kind == MentionKind::File || m.kind == MentionKind::Agent
+                || m.kind == MentionKind::Reference
+        });
+    let state = if keep {
+        append_history(state, HistoryEntry {
+            text: state.text.clone(),
+            mode: state.mode.clone(),
+            pasted: state.pasted.clone(),
+            mentions: state.mentions.clone(),
+            files: state.files.clone(),
+            raw: None,
+        })
+    } else { state.clone() };
+    reset_composer(&state)
+}
 
+// --- key step (config/keybind.ts input and prompt bindings) ---
 
-}}}}}}}}}}}}}}}}}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Key {
+    Char(String),
+    Enter, // input.submit return
+    Newline, // input.newline shift+return/ctrl+return/alt+return/ctrl+j
+    Left, // left, ctrl+b
+    Right, // right, ctrl+f
+    Up, // prompt.history.previous
+    Down, // prompt.history.next
+    Move_up, // input.move.up without history recall
+    Move_down, // input.move.down without history recall
+    Select_left,
+    Select_right,
+    Select_up,
+    Select_down,
+    Line_home, // ctrl+a
+    Line_end, // ctrl+e
+    Select_line_home,
+    Select_line_end,
+    Visual_line_home, // alt+a
+    Visual_line_end, // alt+e
+    Select_visual_line_home, // alt+shift+a
+    Select_visual_line_end, // alt+shift+e
+    Buffer_home,
+    Buffer_end,
+    Select_buffer_home, // shift+home
+    Select_buffer_end, // shift+end
+    Select_all, // super+a
+    Word_forward, // alt+f, alt+right, ctrl+right
+    Word_backward, // alt+b, alt+left, ctrl+left
+    Select_word_forward,
+    Select_word_backward,
+    Backspace, // backspace, shift+backspace
+    Delete, // delete, shift+delete; ctrl+d only when text non-empty
+    Delete_line, // ctrl+shift+d
+    Delete_to_line_end, // ctrl+k
+    Delete_to_line_start, // ctrl+u
+    Delete_word_forward, // alt+d, alt+delete, ctrl+delete
+    Delete_word_backward, // ctrl+w, ctrl+backspace, alt+backspace
+    Undo, // ctrl+-, super+z
+    Redo, // ctrl+., super+shift+z
+    Tab, // prompt.autocomplete.complete
+    Ctrl_p, // prompt.autocomplete.prev
+    Ctrl_n, // prompt.autocomplete.next
+    Escape, // prompt.autocomplete.hide / exit shell mode
+    Ctrl_c, // prompt.clear; empty shell exits shell mode
+    Ctrl_d,
+    // prompt.autocomplete.destructive; only routed while a
+    // destructive (recent directory) row is selected
+    Paste(String),
+    Editor, // prompt.editor <leader>e, slash /editor
+    Other,
+}
+
+pub fn move_to(state: &State, cursor: i64, select: bool) -> State {
+    let mut next = state.clone();
+    next.anchor = if select {
+        Some(state.anchor.unwrap_or(state.cursor))
+    } else { None };
+    next.cursor = cursor;
+    next.goal_col = None;
+    next
+}
+
+// The textarea steps over a virtual extmark as one unit: Left
+// from its end lands on its start, Right from its start on its
+// end, Backspace at its end and Delete at its start remove the
+// whole label (cli-rs parity extmark-chips: joined labels step
+// and delete one at a time; extmark-step: Left crosses the
+// paste label). Word movement/deletion is not atomic (ctrl+w
+// leaves a label fragment, prompt-paste.test), so only the
+// single-step and vertical keys consult the marks.
+pub fn step_left_target(state: &State) -> i64 {
+    let ranges: Vec<(i64, i64)> = chip_ranges(state).into_iter()
+        .filter(|(start, stop)| *start < state.cursor
+            && state.cursor <= *stop)
+        .collect();
+    if ranges.is_empty() {
+        if state.cursor > 0 {
+            prev_grapheme(&state.text, state.cursor)
+        } else { 0 }
+    } else {
+        ranges.iter().fold(state.cursor,
+            |acc, (start, _)| min(acc, *start))
+    }
+}
+
+pub fn step_right_target(state: &State) -> i64 {
+    let ranges: Vec<(i64, i64)> = chip_ranges(state).into_iter()
+        .filter(|(start, stop)| *start <= state.cursor
+            && state.cursor < *stop)
+        .collect();
+    if ranges.is_empty() {
+        if state.cursor < string::length(&state.text) {
+            next_grapheme(&state.text, state.cursor)
+        } else { state.cursor }
+    } else {
+        ranges.iter().fold(state.cursor,
+            |acc, (_, stop)| max(acc, *stop))
+    }
+}
+
+// The chip a Backspace at its end / Delete at its start removes
+// whole; the outermost when marks share the edge.
+pub fn chip_ending_at(state: &State) -> Option<i64> {
+    let ranges: Vec<(i64, i64)> = chip_ranges(state).into_iter()
+        .filter(|(_, stop)| *stop == state.cursor).collect();
+    if ranges.is_empty() {
+        None
+    } else {
+        Some(ranges.iter().fold(state.cursor,
+            |acc, (start, _)| min(acc, *start)))
+    }
+}
+
+pub fn chip_starting_at(state: &State) -> Option<i64> {
+    let ranges: Vec<(i64, i64)> = chip_ranges(state).into_iter()
+        .filter(|(start, _)| *start == state.cursor).collect();
+    if ranges.is_empty() {
+        None
+    } else {
+        Some(ranges.iter().fold(state.cursor,
+            |acc, (_, stop)| max(acc, *stop)))
+    }
+}
+
+// /cxu-tips ghost suggestion: most recent history prompt with
+// the current text as prefix, else a common phrase. Only at
+// end of input, normal mode, no autocomplete popup, at least
+// 2 chars typed, single line. Returns the suffix to show.
+pub fn tips_common() -> Vec<String> {
+    [
+        "Fix the failing tests",
+        "Explain this codebase",
+        "Review the changes and fix any issues",
+        "Run the tests and fix failures",
+        "Commit and push the changes",
+        "修复失败的测试",
+        "检查并修复这个问题",
+        "继续刚才的任务",
+        "打包发小版本",
+        "核实并修复",
+    ].into_iter().map(|s| s.to_string()).collect()
+}
+
+pub fn tips_suggestion(state: &State) -> Option<String> {
+    if !state.tips || state.mode != Mode::Normal
+            || state.autocomplete.is_some()
+            || state.cursor != string::length(&state.text)
+            || string::length(&state.text) < 2
+            || state.text.contains('\n')
+            || string::starts_with("/", &state.text) {
+        return None;
+    }
+    let prefix = &state.text;
+    let matches = |s: &str| {
+        string::length(s) > string::length(prefix)
+            && string::sub(s, 0, string::length(prefix)) == *prefix
+    };
+    let full = state.history.iter().rev()
+        .find(|entry| matches(&entry.text))
+        .map(|entry| entry.text.clone())
+        .or_else(|| tips_common().into_iter().find(|s| matches(s)));
+    full.map(|s| string::sub(&s, string::length(prefix),
+        string::length(&s) - string::length(prefix)))
+}
+
+// Slash argument ghost text (user 2026-12-30): typing a
+// command that takes arguments shows its options in grey
+// after the cursor, IME-style; Tab/Right accepts the first
+// (state-relevant) option. Always on, unlike /cxu-tips.
+// Returns (display, accept).
+pub fn slash_arg_options(state: &State, name: &str, args: &[String])
+        -> Vec<String> {
+    let has = |flag: &str| state.hint_state.iter().any(|s| s == flag);
+    let on_off_status = |on_flag: &str| {
+        if has(on_flag) { vec!["off", "status", "on"] }
+        else { vec!["on", "status", "off"] }
+    };
+    let arg = |index: usize| args.get(index).map(|s| s.as_str());
+    let options: Vec<&str> = match (name, args.len()) {
+        ("goal", 0) => if has("goal:paused") {
+            vec!["resume", "pause", "clear", "<objective>"]
+        } else if has("goal:active") {
+            vec!["pause", "clear", "resume"]
+        } else {
+            vec!["<objective>", "pause", "resume", "clear"]
+        },
+        ("memory", 0) => on_off_status("memory:on"),
+        ("fps", 0) => on_off_status("fps:on"),
+        ("cd", 0) => vec!["<path>"],
+        ("rename", 0) => vec!["<title>"],
+        ("btw", 0) => vec!["<question>"],
+        ("review", 0) => vec!["commit", "branch", "pr"],
+        ("automation", 0) => vec!["list", "pause", "resume", "delete"],
+        ("cxu-web", 0) => vec!["on", "off", "status", "url"],
+        ("priten-rule", 0) | ("priten-auto", 0) =>
+            vec!["on", "off", "status"],
+        ("cxu-save", 0) => vec!["on", "off", "status", "limit", "rotate"],
+        ("cxu-save", 1) if arg(0) == Some("limit") => vec!["<n>", "off"],
+        ("cxu-save", 1) if arg(0) == Some("rotate") => vec!["on", "off"],
+        ("savm-safe", 0) => vec!["on", "off", "status"],
+        ("cxu-savmtool", 0) => vec!["on", "off", "status"],
+        ("cxu-logo", 0) => vec!["on", "off", "status", "set"],
+        ("cxu-logo", 1) if arg(0) == Some("set") => vec!["<text>"],
+        ("cxu-tips", 0) => vec!["on", "off", "status"],
+        ("cxu-replay", 0) => vec!["status", "start", "stop", "on", "off"],
+        ("cxu-access", 0) => vec![
+            "readonlyAsk", "workspaceAsk", "fullAsk", "dangerBypass",
+            "status"],
+        ("cxu-lang", 0) => vec!["<language>"],
+        ("cxu-theme", 0) => vec!["<theme>"],
+        ("cxu-share", 0) => vec!["export", "import"],
+        ("swarm-threads", 0) => vec!["<n>"],
+        _ if string::starts_with("cxu-relay-", name) && args.is_empty() =>
+            vec!["on", "off", "status"],
+        _ => vec![],
+    };
+    options.into_iter().map(|s| s.to_string()).collect()
+}
+
+pub fn slash_ghost(state: &State) -> Option<(String, String)> {
+    if state.mode != Mode::Normal
+            || (state.autocomplete.is_some() && state.text.contains(' '))
+            || state.cursor != string::length(&state.text)
+            || state.text.contains('\n')
+            || !string::starts_with("/", &state.text) {
+        return None;
+    }
+    let body = string::sub(&state.text, 1, string::length(&state.text) - 1);
+    let parts = string::split_on_char(b' ', &body);
+    let (name, rest) = parts.split_first()?;
+    let trailing_space = string::length(&body) > 0
+        && body.as_bytes()[(string::length(&body) - 1) as usize] == b' ';
+    // rest: completed args + current partial (last)
+    let (args, partial): (Vec<String>, Option<String>) = if rest.is_empty() {
+        (vec![], None)
+    } else if trailing_space {
+        (rest.iter().filter(|s| *s != "").cloned().collect(),
+            Some(String::new()))
+    } else {
+        (rest[..rest.len() - 1].to_vec(),
+            Some(rest[rest.len() - 1].clone()))
+    };
+    let options = slash_arg_options(state, name, &args);
+    if options.is_empty() { return None; }
+    let partial = partial.unwrap_or_default();
+    let matches: Vec<String> = options.into_iter().filter(|o| {
+        string::starts_with(&partial, o) && o != &partial
+    }).collect();
+    let (first, others) = matches.split_first()?;
+    let suffix = string::sub(first, string::length(&partial),
+        string::length(first) - string::length(&partial));
+    let accept = if string::starts_with("<", first) {
+        String::new()
+    } else if rest.is_empty() {
+        format!(" {}", first)
+    } else { suffix.clone() };
+    let lead = if rest.is_empty() { " " } else { "" };
+    let display = format!("{}{}{}", lead, suffix,
+        if others.is_empty() { String::new() }
+        else { format!("|{}", others.join("|")) });
+    Some((display, accept))
+}
+
+pub fn ghost_suggestion(state: &State) -> Option<(String, String)> {
+    slash_ghost(state).or_else(||
+        tips_suggestion(state).map(|suffix| (suffix.clone(), suffix)))
+}

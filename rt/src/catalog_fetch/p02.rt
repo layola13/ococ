@@ -492,7 +492,7 @@ pub enum RefreshOutcome {
     Unchanged,
     Refreshed_catalog(crate::models_catalog::Catalog),
     Ignored_empty,
-    Failed(FetchError),
+    Failed(super::FetchError),
 }
 
 /* refresh(): TTL skip, ETag revalidation only when a digest backs

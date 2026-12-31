@@ -1,5 +1,26 @@
 // Ported from lib/store_wiring.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_filter<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+fn list_filter_map<T: Drop, U: Drop, F: FnMut(T) -> Option<U> + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+fn list_fold_left<A: Drop, T: Drop, F: FnMut(A, T) -> A + Drop>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |a, x| f(a, x)) }
+fn list_for_all<T: Drop, F: FnMut(&T) -> bool + Drop>(mut f: F, xs: Vec<T>) -> bool { xs.into_iter().all(|x| f(&x)) }
+fn list_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
+fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+fn option_bind<T: Drop, U: Drop, F: FnOnce(T) -> Option<U> + Drop>(x: Option<T>, f: F) -> Option<U> { x.and_then(f) }
+fn filename_basename<S: AsRef<str> + Drop>(s: S) -> String { std::path::Path::new(s.as_ref()).file_name().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default() }
+fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.into_iter().count() as i64 }
+fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.into_iter().any(|y| y == x) }
+fn list_rev<T: Drop>(xs: Vec<T>) -> Vec<T> { let mut v: Vec<T> = xs.into_iter().collect(); v.reverse(); v }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+fn string_concat<S: AsRef<str> + Drop>(sep: &str, parts: Vec<S>) -> String { parts.iter().map(|p| p.as_ref()).collect::<Vec<_>>().join(sep) }
+fn sys_file_exists<S: AsRef<str> + Drop>(s: S) -> bool { std::path::Path::new(s.as_ref()).exists() }
+fn unix_close<T0: Drop, R: Drop>(_a0: T0) -> R { panic!("RT-STUB: unix_close, C shim not landed (rt/C-SHIM.md)") }
+fn unix_stat<T0: Drop, R: Drop>(_a0: T0) -> R { panic!("RT-STUB: unix_stat, C shim not landed (rt/C-SHIM.md)") }
+
+fn sys_getcwd() -> String { std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() }
+
 /* SQLite store wiring layer: the persistent counterpart of the
    in-memory [Session_store] / [Credential] stores, mirroring how
    opencode's Database layer (packages/core/src/database/database.ts
@@ -41,22 +62,22 @@
    [:memory:] never resurrects it. File databases persist across
    close/reopen. Operations after [close] fail rather than silently
    respawning the connection. */
+#[derive(Drop)]
 pub enum Error {
-    Store(crate::sqlite_store::error),
+    Store(crate::sqlite_store::Error),
     Migration_pending(Vec<String>),
     Database_not_empty,
 }
-pub fn error_to_string() {
-match _arg { /* RT-TODO: function arms/close */
-  Store(error) => crate::sqlite_store::error_to_string error,
-  Migration_pending(pending) =>       "database migrations pending: " + string_concat ", " pending,
-  Database_not_empty => "Database is not empty and has no session table"
+pub fn error_to_string<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
+  Error::Store(error) => crate::sqlite_store::error_to_string(error),
+  Error::Migration_pending(pending) =>       "database migrations pending: " + string_concat(", ", pending),
+  Error::Database_not_empty => "Database is not empty and has no session table"
 }
 /* RT-TODO: let pattern ( let* ) */
 }
 pub fn init_binding() { let _ = result_bind; }
-pub fn lift<T0>(result: T0) {
-result_map_error (|e| Store(e)) result
+pub fn lift<T0: Drop>(result: T0) {
+result_map_error (|e| Error::Store(e)) result
 
 /* Migration ids from packages/core/src/database/migration.gen.ts, in
    apply order (lib/migrations.ml). */
@@ -64,6 +85,7 @@ result_map_error (|e| Store(e)) result
 pub fn known_migrations() {
 crate::migrations::ids
 }
+#[derive(Drop)]
 pub struct MigrationStatus {
     pub known: i64,
     pub completed: Vec<String>,
@@ -73,8 +95,9 @@ pub struct MigrationStatus {
 }/* Tables the full schema.gen.ts bootstrap owns (lib/sqlite_store.ml),
    plus the migration journal. */
 pub fn subset_tables() {
-"migration"  /* RT-TODO: cons */ +  crate::sqlite_store::full_tables
+{ let mut __v = vec!["migration"]; __v.extend(crate::sqlite_store::full_tables); __v }
 }
+#[derive(Drop)]
 pub struct StoreWiring {
     pub db: crate::sqlite_store::SqliteStore,
     pub path: String,
@@ -84,28 +107,28 @@ pub struct StoreWiring {
     pub status: MigrationStatus,
     pub closed: bool,
 }
-pub fn path<T0>(store: T0) {
+pub fn path<T0: Drop>(store: T0) {
 store.path
 }
-pub fn db<T0>(store: T0) {
+pub fn db<T0: Drop>(store: T0) {
 store.db
 }
-pub fn set_media_blob<T0, T1, T2>(store: T0, enabled: T1, blob_dir: T2) /* RT-TODO: labelled/optional params */ {
-crate::sqlite_store::set_media_blob Store.db Enabled BlobDir
+pub fn set_media_blob<T0: Drop, T1: Drop, T2: Drop>(store: T0, enabled: T1, blob_dir: T2) /* RT-TODO: labelled/optional params */ {
+crate::sqlite_store::set_media_blob(Store.db, Enabled, BlobDir)
 }
-pub fn is_memory<T0>(store: T0) {
+pub fn is_memory<T0: Drop>(store: T0) {
 store.path = ":memory:"
 }
-pub fn migration_status<T0>(store: T0) {
+pub fn migration_status<T0: Drop>(store: T0) {
 store.status
 }
-pub fn sessions<T0>(store: T0) {
+pub fn sessions<T0: Drop>(store: T0) {
 store.sessions
 }
-pub fn credentials<T0>(store: T0) {
+pub fn credentials<T0: Drop>(store: T0) {
 store.credentials
 }
-pub fn location<T0>(store: T0) {
+pub fn location<T0: Drop>(store: T0) {
 store.location
 
 /* Default location for new session rows: the resolved project id
@@ -115,18 +138,18 @@ store.location
    saved permissions scoped to the real project no longer
    applied), slug is the directory basename. */
 }
-pub fn default_location<T0, T1>(version: T0, directory: T1) /* RT-TODO: labelled/optional params */ {
+pub fn default_location<T0: Drop, T1: Drop>(version: T0, directory: T1) /* RT-TODO: labelled/optional params */ {
 {
-    project_id = crate::project_id::resolve directory;
+    project_id = crate::project_id::resolve(directory);
     directory;
-    slug = filename_basename directory;
+    slug = filename_basename(directory);
     version;
     workspace_id = None;
     path = None;
 }}
-pub fn ensure_open<T0>(store: T0) {
+pub fn ensure_open<T0: Drop>(store: T0) {
 if store.closed {
-    Err (Store (crate::sqlite_store::Sqlite_error "store is closed"))
+    Err (Error::Store (crate::sqlite_store::Sqlite_error "store is closed"))
   } else { Ok ( }
 
 /* --- pre-open probe -------------------------------------------------------
@@ -134,10 +157,10 @@ if store.closed {
    the original "not empty and has no session table" check, so an
    existing file is inspected read-only first. */
 }
-pub fn probe<T0, T1>(sqlite3: T0, path: T1) /* RT-TODO: labelled/optional params */ {
-if path == ":memory:" || !(sys_file_exists path) { Ok (Vec::new(), None)
+pub fn probe<T0: Drop, T1: Drop>(sqlite3: T0, path: T1) /* RT-TODO: labelled/optional params */ {
+if path == ":memory:" || !(sys_file_exists(path)) { Ok (Vec::new(), None)
   } else {
-    let size = (unix_stat path).unix_st_size;
+    let size = (unix_stat(path)).unix_st_size;
     if size == 0 { Ok (Vec::new(), None)
     } else {
       let run = |sql|
@@ -147,7 +170,7 @@ if path == ":memory:" || !(sys_file_exists path) { Ok (Vec::new(), None)
             "-batch",
             "-noheader",
             "-list",
-            crate::sqlite_store::cli_path Path,
+            crate::sqlite_store::cli_path(Path),
             sql,
           ];
         /* RT-TODO: try/exception => Result match */ {
@@ -166,61 +189,51 @@ if path == ":memory:" || !(sys_file_exists path) { Ok (Vec::new(), None)
             crate::platform::crate::process::Spawn Sqlite3 Argv
               devnull out_write out_write
               ();
-          unix_close devnull;
-          unix_close out_write;
+          unix_close(devnull);
+          unix_close(out_write);
           let ic = unix_in_channel_of_descr out_read;
-          let mut = |lines| Vec::new();
+          let mut lines = Vec::new();
           (/* RT-TODO: try/exception => Result match */ {
              while true {
-               lines = input_line ic  /* RT-TODO: cons */ +  lines
+               lines = input_line { let mut __v = vec![ic]; __v.extend(lines); __v }
 }
            with End_of_file => ());
           close_in ic;
-          match snd (unix_waitpid Vec::new() pid) { /* RT-TODO: match arms/close */
-          unix_WEXITED 0 => Ok (list_rev lines),
+          match snd((unix_waitpid(Vec::new(), pid))) { /* RT-TODO: match arms/close */
+          unix_WEXITED 0 => Ok((list_rev(lines))),
           unix_WEXITED code =>               Err
-                (Store
+                (Error::Store
                    (crate::sqlite_store::Sqlite_error
-                      (printf_sprintf
-                         "cannot read database: %s (sqlite3 exited with \
-                          code %d)"
-                         path code)))
+                      (format!("cannot read database: {} (sqlite3 exited with \
+                          code {})")
+                         path(code))))
           unix_WSIGNALED signal | unix_WSTOPPED signal =>               Err
-                (Store
+                (Error::Store
                    (crate::sqlite_store::Sqlite_error
-                      (printf_sprintf
-                         "cannot read database: %s (sqlite3 killed by \
-                          signal %d)"
-                         path signal)))
+                      (format!("cannot read database: {} (sqlite3 killed by \
+                          signal {})")
+                         path(signal))))
         with unix_Unix_error (error, _, _) =>           Err
-            (Store
+            (Error::Store
                (crate::sqlite_store::Sqlite_error
-                  (printf_sprintf "cannot execute %s: %s" sqlite3
+                  (format!("cannot execute {}: {}", sqlite3)
                      (unix_error_message error))));
       let /* RT-TODO: let* bind */ tables =
         run
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name \
            NOT LIKE 'sqlite_%' AND substr(name, 1, 1) <> '_';";
-      if list_mem "migration" tables {
+      if list_mem("migration", tables) {
         let /* RT-TODO: let* bind */ completed = run "SELECT id FROM migration;";
         Ok (tables, Some(completed))
       } else { Ok (tables, None }
 }}}}}}
-pub fn subset_only<T0>(tables: T0) {
-list_for_all (|table| list_mem table subset_tables) tables
+pub fn subset_only<T0: Drop>(tables: T0) {
+list_for_all((|table| list_mem(table, subset_tables)), tables)
 }
-pub fn status_of<T0, T1>(completed: T0, bootstrapped: T1) {
-{
-    known = list_length known_migrations;
-    completed;
-    pending =
-      list_filter
-        (|id| !(list_mem id completed))
-        known_migrations;
-    unknown =
-      list_filter (|id| !(list_mem id known_migrations)) completed;
-    bootstrapped;
-}
+pub fn status_of<T0: Drop, T1: Drop>(completed: T0, bootstrapped: T1) {
+MigrationStatus { known: list_length(known_migrations()), completed: completed, pending: list_filter
+        (|id| !(list_mem(id, completed)))
+        known_migrations, unknown: list_filter((|id| !(list_mem(id, known_migrations))), completed), bootstrapped: bootstrapped }
 
 /* Fresh database (or this replica's schema bootstrap without a
    journal): bootstrap as migration.ts apply does for an empty
@@ -228,41 +241,38 @@ pub fn status_of<T0, T1>(completed: T0, bootstrapped: T1) {
    journal created, every known migration marked completed,
    legacy auth.json credentials imported. */
 }
-pub fn bootstrap<T0, T1>(db: T0, data_dir: T1) /* RT-TODO: labelled/optional params */ {
+pub fn bootstrap<T0: Drop, T1: Drop>(db: T0, data_dir: T1) /* RT-TODO: labelled/optional params */ {
 let /* RT-TODO: let* bind */ _ =
-    lift
-      (crate::sqlite_store::exec db
-         "CREATE TABLE IF NOT EXISTS \"migration\" (id TEXT PRIMARY           KEY, time_completed INTEGER NOT NULL);");
-  let now = crate::message::now_ms ();
+    lift((crate::sqlite_store::exec(db)
+         "CREATE TABLE IF NOT EXISTS \"migration\" (id TEXT PRIMARY           KEY, time_completed INTEGER NOT NULL);"));
+  let now = crate::message::now_ms(());
   pub const script: &str =
     "BEGIN IMMEDIATE;\n"
     + string_concat "\n"
         (list_map
            (|id|              "INSERT OR IGNORE INTO \"migration\" (id, \
               time_completed) VALUES ("
-             + crate::sqlite_store::sql_text id + ", " + int64_to_string now
+             + crate::sqlite_store::sql_text(id) + ", " + int64_to_string now
              + ");")
            known_migrations)
     + "\nCOMMIT;";
-  let /* RT-TODO: let* bind */ _ = lift (crate::sqlite_store::exec db script);
+  let /* RT-TODO: let* bind */ _ = lift((crate::sqlite_store::exec(db, script)));
   let /* RT-TODO: let* bind */ () =
-    lift
-      (crate::migrations::import_legacy_credentials
-         { crate::migrations::db, data_dir }
-         (filename_concat data_dir "auth.json"));
-  Ok (status_of known_migrations true)
+    lift((crate::migrations::import_legacy_credentials({ crate::migrations::db, data_dir })
+         (filename_concat(data_dir, "auth.json"))));
+  Ok((status_of known_migrations true))
 
 /* Existing database: run pending migration bodies in place
    (migration.ts applyOnly), on a connection without the full
    schema pre-created. */
 }
-pub fn upgrade<T0, T1>(db: T0, data_dir: T1) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: let* bind */ _applied = lift (crate::migrations::apply data_dir db);
+pub fn upgrade<T0: Drop, T1: Drop>(db: T0, data_dir: T1) /* RT-TODO: labelled/optional params */ {
+let /* RT-TODO: let* bind */ _applied = lift((crate::migrations::apply(data_dir, db)));
   let /* RT-TODO: let* bind */ rows =
-    lift (crate::sqlite_store::query db [ "id" ] "FROM migration ORDER BY id ASC");
+    lift((crate::sqlite_store::query(db, [ "id" ], "FROM migration ORDER BY id ASC")));
   let completed =
-    list_filter_map (match _arg { /* RT-TODO: function arms/close */ [ Some(id) ] => Some(id) | _ => None) rows;
-  Ok (status_of completed false)
+    list_filter_map (|_arg| match _arg { /* RT-TODO: function arms/close */ [ Some(id) ] => Some(id), _ => None) rows;
+  Ok((status_of completed false))
 
 /* --- lazy session backend -------------------------------------------------
    The Session_store cache starts empty and fills on demand; see
@@ -271,23 +281,23 @@ let /* RT-TODO: let* bind */ _applied = lift (crate::migrations::apply data_dir 
    check [closed] themselves, since the SQLite layer alone would
    lazily respawn a file database after close. */
 }}
-pub fn install_backend<T0>(store: T0) {
+pub fn install_backend<T0: Drop>(store: T0) {
 let db = store.db;
   let live () = !store.closed;
-  crate::session_store::set_backend Store.sessions
+  crate::session_store::set_backend(Store.sessions)
     {
       crate::session_store::load =
         (|session_id|           if !(live ()) { None
           } else {
-            match crate::sqlite_store::get_session db session_id { /* RT-TODO: match arms/close */
+            match crate::sqlite_store::get_session(db, session_id, { /* RT-TODO: match arms/close */
             Ok(session) => session,
-            Err(_) => None);
+            Err(_) => None));
       load_metadata =
         (|session_id|           if !(live ()) { None
           } else {
-            match crate::sqlite_store::get_session_metadata db session_id { /* RT-TODO: match arms/close */
+            match crate::sqlite_store::get_session_metadata(db, session_id, { /* RT-TODO: match arms/close */
             Ok(session) => session,
-            Err(_) => None);
+            Err(_) => None));
       list =
         (|order parent search directory project_id subpath
              archived limit|           if !(live ()) { Vec::new()
@@ -299,7 +309,7 @@ let db = store.db;
                untitled rows stay. */
             let fetch_limit = if subpath != None { max_int } else { limit;
             match
-              crate::sqlite_store::list_sessions Db Order Parent Search
+              crate::sqlite_store::list_sessions(Db, Order, Parent, Search)
                 directory project_id archived fetch_limit ()
             with
             Err(_) => Vec::new(),
@@ -307,13 +317,13 @@ let db = store.db;
                 list_filter (|(session : crate::session::Session)|                        match subpath { /* RT-TODO: match arms/close */
                        None => true,
                        Some(sp) => session.crate::session::subpath = Some(sp))
-                crate::session_store::take limit);
+                crate::session_store::take(limit));
       save =
         (|session|           live ()
           &&
-          match crate::sqlite_store::save_session db store.location session { /* RT-TODO: match arms/close */
+          match crate::sqlite_store::save_session(db, store.location, session, { /* RT-TODO: match arms/close */
           Ok(_) => true,
-          Err(_) => false);
+          Err(_) => false));
       remove =
         (|session_id|           if live () {
             /* Unknown id is a no-op (already deleted recursively,
@@ -321,20 +331,20 @@ let db = store.db;
                place; the cache entry is already gone, so the
                session would reappear on next access rather than
                silently diverge. */
-            let _ = (crate::sqlite_store::remove_session db session_id));
+            let _ = (crate::sqlite_store::remove_session(db, session_id)));
       message_owner =
         (|message_id|           if !(live ()) { None
           } else {
-            match crate::sqlite_store::get_message db message_id { /* RT-TODO: match arms/close */
+            match crate::sqlite_store::get_message(db, message_id, { /* RT-TODO: match arms/close */
             Ok(owner) => owner,
-            Err(_) => None);
+            Err(_) => None));
 }}}}}}}}}}}}}
-pub fn load_credentials<T0>(db: T0) {
-let /* RT-TODO: let* bind */ entries = lift (crate::sqlite_store::credential_all db);
-  let cache = crate::credential::create_store ();
+pub fn load_credentials<T0: Drop>(db: T0) {
+let /* RT-TODO: let* bind */ entries = lift((crate::sqlite_store::credential_all(db)));
+  let cache = crate::credential::create_store(());
   list_iter
     (|(entry : crate::credential::entry)|       let _ =
-        (crate::credential::create cache entry.crate::credential::id
+        (crate::credential::create(cache, entry.crate::credential::id)
            entry.crate::credential::label false
            entry.crate::credential::integration_id
            entry.crate::credential::value))
@@ -343,19 +353,19 @@ let /* RT-TODO: let* bind */ entries = lift (crate::sqlite_store::credential_all
      a legacy NULL-active selection. */
   let integrations =
     list_fold_left
-      (|acc (entry : crate::credential::entry)|         if list_mem entry.crate::credential::integration_id acc { acc
-        } else { entry.crate::credential::integration_id  /* RT-TODO: cons */ +  acc }
+      (|acc (entry : crate::credential::entry)|         if list_mem(entry.crate::credential::integration_id, acc) { acc
+        } else { entry.crate::credential::{ let mut __v = vec![integration_id]; __v.extend(acc); __v } }
       Vec::new() entries;
   let /* RT-TODO: let* bind */ () =
     list_fold_left
       (|acc integration_id|         let /* RT-TODO: let* bind */ () = acc;
         let /* RT-TODO: let* bind */ active =
-          lift (crate::sqlite_store::credential_active db integration_id);
+          lift((crate::sqlite_store::credential_active(db, integration_id)));
         (match active { /* RT-TODO: match arms/close */
-         Some(entry) => let _ = (crate::credential::activate cache entry.crate::credential::id),
+         Some(entry) => let _ = (crate::credential::activate(cache, entry.crate::credential::id)),
          None => ());
-        Ok ())
-      (Ok ()) integrations;
+        Ok(()))
+      (Ok(())) integrations;
   Ok(cache)
 
 /* Refresh from the database without loading any history:
@@ -368,232 +378,219 @@ let /* RT-TODO: let* bind */ entries = lift (crate::sqlite_store::credential_all
    the old reload-and-overwrite sync did; callers should sync at
    quiescent points. */
 }}
-pub fn sync<T0>(store: T0) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  let cached_ids = crate::session_store::cached_ids store.sessions;
+pub fn sync<T0: Drop>(store: T0) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  let cached_ids = crate::session_store::cached_ids(store.sessions);
   let /* RT-TODO: let* bind */ () =
-    if cached_ids == Vec::new() { Ok ()
+    if cached_ids == Vec::new() { Ok(())
     } else {
       let /* RT-TODO: let* bind */ listed =
-        lift (crate::sqlite_store::list_sessions store.db max_int ());
+        lift((crate::sqlite_store::list_sessions(store.db, max_int, ())));
       let persisted =
-        list_map (|(session : crate::session::Session)| session.crate::session::id) listed;
+        list_map((|(session : crate::session::Session)| session.crate::session::id), listed);
       list_iter
-        (|id|           if list_mem id persisted { crate::session_store::forget store.sessions id)
+        (|id|           if list_mem(id, persisted) { crate::session_store::forget(store.sessions, id))
         cached_ids;
-      Ok ();
-  let /* RT-TODO: let* bind */ credentials = load_credentials store.db;
+      Ok(());
+  let /* RT-TODO: let* bind */ credentials = load_credentials(store.db);
   store.credentials = credentials;
-  Ok ()
+  Ok(())
 
 /* --- open / close --------------------------------------------------------- */
 }}}
-pub fn open_store<T0, T1, T2, T3>(sqlite3: T0, location: T1, data_dir: T2, path: T3) /* RT-TODO: labelled/optional params */ {
+pub fn open_store<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(sqlite3: T0, location: T1, data_dir: T2, path: T3) /* RT-TODO: labelled/optional params */ {
 /* Resolve through the same discovery as the deps gate so the
      bundled sqlite3.exe next to the executable is used on
      Windows, not only a PATH install. */
   let sqlite3 =
     match sqlite3 { /* RT-TODO: match arms/close */
     Some(sqlite3) => sqlite3,
-    None => option_value (crate::platform::Deps.find_tool "sqlite3") "sqlite3";
+    None => option_value((crate::platform::Deps.find_tool "sqlite3"), "sqlite3");
   let data_dir =
     option_value data_dir
       (crate::platform::Paths.current ()).crate::platform::Paths.data;
-  let /* RT-TODO: let* bind */ pre_tables, pre_completed = probe sqlite3 path;
+  let /* RT-TODO: let* bind */ pre_tables, pre_completed = probe(sqlite3, path);
   if
     pre_tables != Vec::new()
-    && !(list_mem "session" pre_tables)
-    && !(list_mem "session_v2" pre_tables)
-  { Err(Database_not_empty) }
+    && !(list_mem("session", pre_tables))
+    && !(list_mem("session_v2", pre_tables))
+  { Err(Error::Database_not_empty) }
   else {
-    let fresh = pre_completed = None && subset_only pre_tables;
+    let fresh = pre_completed = None && subset_only(pre_tables);
     let /* RT-TODO: let* bind */ db, status =
       if fresh {
-        let /* RT-TODO: let* bind */ db = lift (crate::sqlite_store::open_store sqlite3 path);
-        match bootstrap db data_dir { /* RT-TODO: match arms/close */
-        Ok(status) => Ok (db, status),
-        Err(error) =>             crate::sqlite_store::close db;
+        let /* RT-TODO: let* bind */ db = lift((crate::sqlite_store::open_store(sqlite3, path)));
+        match bootstrap(db, data_dir) { /* RT-TODO: match arms/close */
+        Ok(status) => Ok((db, status)),
+        Err(error) =>             crate::sqlite_store::close(db);
             Err(error)
       } else {
         /* Upgrade first, without schema tables pre-created, then
            reopen with the full schema. */
         let /* RT-TODO: let* bind */ raw =
-          lift (crate::sqlite_store::open_store sqlite3 false path);
-        let upgraded = upgrade raw data_dir;
-        crate::sqlite_store::close raw;
+          lift((crate::sqlite_store::open_store(sqlite3) false path));
+        let upgraded = upgrade(raw, data_dir);
+        crate::sqlite_store::close(raw);
         let /* RT-TODO: let* bind */ status = upgraded;
-        let /* RT-TODO: let* bind */ db = lift (crate::sqlite_store::open_store sqlite3 path);
-        Ok (db, status);
+        let /* RT-TODO: let* bind */ db = lift((crate::sqlite_store::open_store(sqlite3, path)));
+        Ok((db, status));
     let location =
-      option_value location (default_location (sys_getcwd ()));
+      option_value(location, (default_location (sys_getcwd ())));
     let store =
-      {
-        db;
-        path;
-        location;
-        sessions = crate::session_store::create_store ();
-        credentials = crate::credential::create_store ();
-        status;
-        closed = false;
-      };
-    install_backend store;
-    match sync store { /* RT-TODO: match arms/close */
-    Ok () => Ok(store),
-    Err(error) =>         crate::sqlite_store::close db;
+      StoreWiring { db: db, path: path, location: location, sessions: crate::session_store::create_store(()), credentials: crate::credential::create_store(()), status: status, closed: false };
+    install_backend(store);
+    match sync(store) { /* RT-TODO: match arms/close */
+    Ok(()) => Ok(store),
+    Err(error) =>         crate::sqlite_store::close(db);
         Err(error)
 
 /* Platform.Paths.db already applies OPENCODE_DB / XDG rules, including
    the [:memory:] value passing through unchanged. */
 }}}}}
 }
-pub fn open_default<T0, T1, T2>(sqlite3: T0, location: T1, data_dir: T2) /* RT-TODO: labelled/optional params */ {
-open_store sqlite3 location data_dir
+pub fn open_default<T0: Drop, T1: Drop, T2: Drop>(sqlite3: T0, location: T1, data_dir: T2) /* RT-TODO: labelled/optional params */ {
+open_store sqlite3 location(data_dir)
     (crate::platform::Paths.current ()).crate::platform::Paths.db
 }
-pub fn close<T0>(store: T0) {
+pub fn close<T0: Drop>(store: T0) {
 if !store.closed { {
     store.closed = true;
-    crate::sqlite_store::close Store.db
+    crate::sqlite_store::close(Store.db)
 }
 
 /* --- session adapter (Session_store interface, write-through) ------------- */
 }}
-pub fn ensure_project<T0>(store: T0) {
-lift
-    (crate::sqlite_store::upsert_project store.db
+pub fn ensure_project<T0: Drop>(store: T0) {
+lift((crate::sqlite_store::upsert_project(store.db)
        store.location.crate::sqlite_store::project_id
-       store.location.crate::sqlite_store::directory ())
+       store.location.crate::sqlite_store::directory ()))
 }
-pub fn create_session<T0, T1, T2, T3, T4, T5>(store: T0, id: T1, parent: T2, agent: T3, model: T4, title: T5) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: let* bind */ () = ensure_open store;
+pub fn create_session<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(store: T0, id: T1, parent: T2, agent: T3, model: T4, title: T5) /* RT-TODO: labelled/optional params */ {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
   /* Create with an existing id returns the recorded session; the
      cached copy wins so identity (and unsaved mutations) survive. */
-  match option_bind id (crate::session_store::cached store.sessions) { /* RT-TODO: match arms/close */
+  match option_bind(id, (crate::session_store::cached(store.sessions))) { /* RT-TODO: match arms/close */
   Some(recorded) => Ok(recorded),
-  None =>       let /* RT-TODO: let* bind */ () = ensure_project store;
+  None =>       let /* RT-TODO: let* bind */ () = ensure_project(store);
       let /* RT-TODO: let* bind */ session =
-        lift
-          (crate::sqlite_store::create_session store.db id parentID agent model
-             title store.location ());
+        lift((crate::sqlite_store::create_session(store.db, id, parentID, agent, model)
+             title store.location ()));
       /* The recorded session may already exist in the database with
          history; materialize it through the lazy cache. */
       let session =
         option_value
-          (crate::session_store::get store.sessions session.crate::session::id)
+          (crate::session_store::get(store.sessions, session.crate::session::id))
           session;
-      let _ = (crate::session_store::put store.sessions session);
-      crate::session_store::mark_persisted store.sessions session.crate::session::id;
+      let _ = (crate::session_store::put(store.sessions, session));
+      crate::session_store::mark_persisted(store.sessions, session.crate::session::id);
       Ok(session)
 
 /* Through the lazy cache: a hit returns the live object, a miss
    loads and caches exactly this session. */
 }}
-pub fn get_session<T0, T1>(store: T0, session_id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  Ok (crate::session_store::get store.sessions session_id)
+pub fn get_session<T0: Drop, T1: Drop>(store: T0, session_id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  Ok((crate::session_store::get(store.sessions, session_id)))
 }
-pub fn put_session<T0, T1>(store: T0, session: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  let /* RT-TODO: let* bind */ () = ensure_project store;
+pub fn put_session<T0: Drop, T1: Drop>(store: T0, session: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  let /* RT-TODO: let* bind */ () = ensure_project(store);
   let /* RT-TODO: let* bind */ session =
-    lift
-      (crate::sqlite_store::save_session store.db store.location session);
-  let _ = (crate::session_store::put store.sessions session);
-  crate::session_store::mark_persisted store.sessions session.crate::session::id;
+    lift((crate::sqlite_store::save_session(store.db, store.location, session)));
+  let _ = (crate::session_store::put(store.sessions, session));
+  crate::session_store::mark_persisted(store.sessions, session.crate::session::id);
   Ok(session)
 }
-pub fn list_sessions<T0, T1, T2, T3, T4, T5, T6, T7>(store: T0, order: T1, parent: T2, search: T3, directory: T4, project_id: T5, archived: T6, limit: T7) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift
-    (crate::sqlite_store::list_sessions store.db order parent search directory
-       project_id archived limit ())
+pub fn list_sessions<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop, T7: Drop>(store: T0, order: T1, parent: T2, search: T3, directory: T4, project_id: T5, archived: T6, limit: T7) /* RT-TODO: labelled/optional params */ {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::list_sessions(store.db, order, parent, search, directory)
+       project_id archived limit ()))
 }
-pub fn children<T0, T1>(store: T0, session_id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::children store.db session_id)
+pub fn children<T0: Drop, T1: Drop>(store: T0, session_id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::children(store.db, session_id)))
 
 /* Session_store.remove settles asks/forms, drops cache entries for
    the whole tree, and deletes through the backend, including for
    sessions that were never loaded. */
 }
-pub fn remove_session<T0, T1>(store: T0, session_id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  match crate::session_store::remove store.sessions session_id { /* RT-TODO: match arms/close */
-  Ok () => Ok (),
-  Err (crate::session_store::Not_found id) =>       Err (Store (crate::sqlite_store::Not_found id))
-}}
-pub fn append_message<T0, T1, T2>(store: T0, session_id: T1, message: T2) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
+pub fn remove_session<T0: Drop, T1: Drop>(store: T0, session_id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  match crate::session_store::remove(store.sessions, session_id, { /* RT-TODO: match arms/close */
+  Ok(()) => Ok(()),
+  Err((crate::session_store::Not_found id)) =>       Err (Error::Store (crate::sqlite_store::Not_found id))
+})}
+pub fn append_message<T0: Drop, T1: Drop, T2: Drop>(store: T0, session_id: T1, message: T2) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
   let /* RT-TODO: let* bind */ seq =
-    lift (crate::sqlite_store::append_message store.db session_id message);
+    lift((crate::sqlite_store::append_message(store.db, session_id, message)));
   /* Keep a cached copy in step; an unloaded session stays unloaded
      (the database already holds the message, and [get] would load
      it exactly once). */
-  (match crate::session_store::cached store.sessions session_id { /* RT-TODO: match arms/close */
-   Some(session) => let _ = (crate::session::add_message session message),
-   None => ());
+  (match crate::session_store::cached(store.sessions, session_id, { /* RT-TODO: match arms/close */
+   Some(session) => let _ = (crate::session::add_message(session, message)),
+   None => ()));
   Ok(seq)
 }}
-pub fn instruction_entries<T0, T1>(store: T0, session_id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::instruction_entries store.db session_id)
+pub fn instruction_entries<T0: Drop, T1: Drop>(store: T0, session_id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::instruction_entries(store.db, session_id)))
 }
-pub fn instruction_entry_put<T0, T1, T2, T3>(store: T0, session_id: T1, key: T2, value: T3) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::instruction_entry_put store.db session_id key value)
+pub fn instruction_entry_put<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(store: T0, session_id: T1, key: T2, value: T3) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::instruction_entry_put(store.db, session_id, key, value)))
 }
-pub fn messages<T0, T1, T2, T3, T4>(store: T0, session_id: T1, order: T2, limit: T3, type_: T4) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::messages store.db session_id order limit type_ ())
+pub fn messages<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(store: T0, session_id: T1, order: T2, limit: T3, type_: T4) /* RT-TODO: labelled/optional params */ {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::messages(store.db, session_id, order, limit, type_, ())))
 
 /* --- credential adapter (Credential interface, write-through) ------------- */
 }
-pub fn refresh_credentials<T0>(store: T0) {
-let /* RT-TODO: let* bind */ credentials = load_credentials store.db;
+pub fn refresh_credentials<T0: Drop>(store: T0) {
+let /* RT-TODO: let* bind */ credentials = load_credentials(store.db);
   store.credentials = credentials;
-  Ok ()
+  Ok(())
 }
-pub fn credential_create<T0, T1, T2, T3, T4, T5>(store: T0, id: T1, label: T2, activate: T3, integration_id: T4, value: T5) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: let* bind */ () = ensure_open store;
+pub fn credential_create<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop>(store: T0, id: T1, label: T2, activate: T3, integration_id: T4, value: T5) /* RT-TODO: labelled/optional params */ {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
   let /* RT-TODO: let* bind */ entry =
-    lift
-      (crate::sqlite_store::credential_create store.db id label activate
-         integration_id value);
-  let /* RT-TODO: let* bind */ () = refresh_credentials store;
+    lift((crate::sqlite_store::credential_create(store.db, id, label, activate)
+         integration_id value));
+  let /* RT-TODO: let* bind */ () = refresh_credentials(store);
   Ok(entry)
 }
-pub fn credential_all<T0>(store: T0) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::credential_all store.db)
+pub fn credential_all<T0: Drop>(store: T0) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::credential_all(store.db)))
 }
-pub fn credential_list<T0, T1>(store: T0, integration_id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::credential_list store.db integration_id)
+pub fn credential_list<T0: Drop, T1: Drop>(store: T0, integration_id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::credential_list(store.db, integration_id)))
 }
-pub fn credential_get<T0, T1>(store: T0, id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::credential_get store.db id)
+pub fn credential_get<T0: Drop, T1: Drop>(store: T0, id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::credential_get(store.db, id)))
 }
-pub fn credential_active<T0, T1>(store: T0, integration_id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  lift (crate::sqlite_store::credential_active store.db integration_id)
+pub fn credential_active<T0: Drop, T1: Drop>(store: T0, integration_id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  lift((crate::sqlite_store::credential_active(store.db, integration_id)))
 }
-pub fn credential_activate<T0, T1>(store: T0, id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  let /* RT-TODO: let* bind */ activated = lift (crate::sqlite_store::credential_activate store.db id);
-  let /* RT-TODO: let* bind */ () = refresh_credentials store;
+pub fn credential_activate<T0: Drop, T1: Drop>(store: T0, id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  let /* RT-TODO: let* bind */ activated = lift((crate::sqlite_store::credential_activate(store.db, id)));
+  let /* RT-TODO: let* bind */ () = refresh_credentials(store);
   Ok(activated)
 }
-pub fn credential_update<T0, T1, T2, T3>(store: T0, id: T1, label: T2, value: T3) /* RT-TODO: labelled/optional params */ {
-let /* RT-TODO: let* bind */ () = ensure_open store;
+pub fn credential_update<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(store: T0, id: T1, label: T2, value: T3) /* RT-TODO: labelled/optional params */ {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
   let /* RT-TODO: let* bind */ updated =
-    lift (crate::sqlite_store::credential_update store.db id label value ());
-  let /* RT-TODO: let* bind */ () = refresh_credentials store;
+    lift((crate::sqlite_store::credential_update(store.db, id, label, value, ())));
+  let /* RT-TODO: let* bind */ () = refresh_credentials(store);
   Ok(updated)
 }
-pub fn credential_remove<T0, T1>(store: T0, id: T1) {
-let /* RT-TODO: let* bind */ () = ensure_open store;
-  let /* RT-TODO: let* bind */ removed = lift (crate::sqlite_store::credential_remove store.db id);
-  let /* RT-TODO: let* bind */ () = refresh_credentials store;
+pub fn credential_remove<T0: Drop, T1: Drop>(store: T0, id: T1) {
+let /* RT-TODO: let* bind */ () = ensure_open(store);
+  let /* RT-TODO: let* bind */ removed = lift((crate::sqlite_store::credential_remove(store.db, id)));
+  let /* RT-TODO: let* bind */ () = refresh_credentials(store);
   Ok(removed)
 }

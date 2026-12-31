@@ -4,7 +4,7 @@
 /* stdin readable: without this the mid-turn poller never
        consumes terminal input at all (esc/mouse sat in the tty
        buffer until the turn ended)  */
-pub fn reader_event(reader: super::RtTodo, term: super::RtTodo, timeout: super::RtTodo) -> Option<TermEvent> {
+pub fn reader_event(reader: super::RtTodo, term: super::RtTodo, timeout: super::RtTodo) -> Option<super::TermEvent> {
     {
         fn loop_(deadline: super::RtTodo, zero_reads: super::RtTodo) {
             match (decoder_next)(reader.decoder) {

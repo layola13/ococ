@@ -1,61 +1,35 @@
-// Ported from sqrequest/sqrequest.ml (ococ 0.1.249).
-// Part p05 (split at top-level declaration boundaries; every .rt < 1000 lines).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: Gc runtime control (stub) (x6)
-// RT-TODO: Printf format specifiers converted to {} (x19)
-// RT-TODO: as-pattern (x2)
-// RT-TODO: closures (fun) (x149)
-// RT-TODO: downto loop (x1)
-// RT-TODO: exception raise -> panic!/Err (x53)
-// RT-TODO: exception type Cancelled (x1)
-// RT-TODO: incr (x22)
-// RT-TODO: labelled/optional arguments (x55)
-// RT-TODO: let-and / mutual recursion (x2)
-// RT-TODO: list cons :: (x12)
-// RT-TODO: local let rec (x30)
-// RT-TODO: module-level mutable state (x6)
-// RT-TODO: pipe |> (x18)
-// RT-TODO: ref deref ! (x117)
-// RT-TODO: string/list concat ^ @ -> + (x61)
-// RT-TODO: try/catch exception handling (x26)
+// Ported from sqrequest/sqrequest.ml (ococ 0.1.249), part 5 of 5.
+use super::p04::*;
 
-use super::*;
-
-// OCaml top-level let () = ... (module init / entry point)
 pub fn main() {
-    // OCaml: Sys.set_signal Sys.sigpipe Signal_ignore,
-    // Invalid_argument ignored. No std equivalent; RT-STUB
-    // would panic on every start, so this is a loud marker
-    // only (RT-TODO: SIGPIPE ignore).
-    // Windows CRT text mode translates \n -> \r\n on pipes,
-    // corrupting HTTP heads (\r\r\n) and binary bodies.
-    // OCaml set_binary_mode_in/out stdin/stdout/stderr true,
-    // errors ignored; no std equivalent (RT-TODO).
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let argv: Vec<String> = std::env::args().collect();
-        match argv.len() {
-            1 => run_host(),
-            2 if argv[1] == "--curl-compat" => run_one_shot(),
-            2 if argv[1] == "--ws" => run_ws(),
-            2 if argv[1] == "--help" || argv[1] == "-h" => {
-                print!(
-                    "sqrequest \u{2014} standalone Bun-fetch replacement\nusage: sqrequest             resident host mode (frames on stdin/stdout)\n       sqrequest --curl-compat  one-shot meta+body on stdin, curl -i shape on stdout\n"
-                );
+    // OCaml: Sys.set_signal Sys.sigpipe Signal_ignore and
+    // set_binary_mode_in/out on stdin/stdout/stderr, errors
+    // ignored. No std equivalent here (RT-TODO: SIGPIPE ignore,
+    // Windows binary mode).
+    let result = std::panic::catch_unwind(
+        std::panic::AssertUnwindSafe(|| {
+            let argv: Vec<String> = std::env::args().collect();
+            match argv.len() {
+                1 => run_host(),
+                2 if argv[1] == "--curl-compat" => run_one_shot(),
+                2 if argv[1] == "--ws" => run_ws(),
+                2 if argv[1] == "--help" || argv[1] == "-h" => {
+                    print!(
+                        "sqrequest \u{2014} standalone Bun-fetch replacement\nusage: sqrequest             resident host mode (frames on stdin/stdout)\n       sqrequest --curl-compat  one-shot meta+body on stdin, curl -i shape on stdout\n"
+                    );
+                }
+                _ => {
+                    eprint!("sqrequest: unknown arguments\n");
+                    std::process::exit(2);
+                }
             }
-            _ => {
-                eprint!("sqrequest: unknown arguments\n");
-                std::process::exit(2);
-            }
-        }
-    }));
+        }),
+    );
     if let Err(payload) = result {
         let message = match payload.downcast_ref::<String>() {
-            Some(message) => message.clone(),
+            Some(m) => m.clone(),
             None => match payload.downcast_ref::<&str>() {
-                Some(message) => message.to_string(),
+                Some(m) => m.to_string(),
                 None => "sqrequest: panicked".to_string(),
             },
         };

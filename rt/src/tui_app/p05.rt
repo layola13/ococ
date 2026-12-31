@@ -11,54 +11,29 @@ use super::*;
 // does not animate: counting it kept the loop redrawing the
 // whole frame every 80ms after every tab click (the pointer
 // rests on the strip), freezing/flashing web terminals.
+
 pub fn animation_active(state: State) -> bool {
-    ((((((((((((state.sel_autoscroll != None) || tab_marquee_active(state)) || (state.screens.plugin_panel != None)) || crate::tui_live::is_running(state.live)) || (state.compaction_queued != None)) || (state.running_compactions != Vec::new())) || background_work_active(state)) || list_exists({ |__arg0| {
-        let (_, path, text) = __arg0;;
-        ((path == "prompt.footer.indicator".to_string()) && let mut needle = "swarm ".to_string();
-  // plugin slot texts alone are not animation: counting them
-  // kept the loop at the 80ms tick forever once any plugin
-  // with a sidebar slot (cxu) was installed, RPC-ing every
-  // plugin and repainting 12.5x/s -- panels and typing felt
-  // frozen on low-spec/web terminals. Slot texts still
-  // refresh on the 1s idle tick.
-  // A manual /compact on an idle session is work in progress:
-  // without this the loop fell back to the 1s idle poll, the
-  // running divider's spinner stepped at 1fps (looked frozen),
-  // queued->running could take a second to paint, and the
-  // idle Gc.compact could fire mid-summary.
-  // swarm footer spinner slot: animate while it shows
-        fn contains<R>(i: i64) -> R {
-            (((i + (needle).len() as i64) <= (text).len() as i64) && (((str_sub(&text, i, ((needle).len() as i64)) == needle) || contains(((i + 1))))))
+    state.sel_autoscroll != None
+        || tab_marquee_active(state.clone())
+        || state.screens.plugin_panel != None
+        || is_running(state.clone())
+        || state.compaction_queued != None
+        || !state.running_compactions.is_empty()
+        || background_work_active(state.clone())
+        || list_exists(|slot: (String, String, String)| {
+            slot.1 == "prompt.footer.indicator".to_string() && slot.2.contains("swarm ")
+        }, state.screens.plugin_slot_texts.clone())
+        || state.btw_pending > 0
+        || (state.media_viewer && state.media_playing)
+        || (state.pip_item != None && state.pip_playing)
+        || match state.split.clone() {
+            Some(pane) => pane.other_running
+                || drive_running(pane.other_id.clone())
+                || crate::session_claim::foreign_active(pane.other_id.clone()),
+            None => false,
         }
-        contains(0))
-    } }, state.screens.plugin_slot_texts)) || (state.btw_pending > 0)) || ((state.media_viewer && state.media_playing))) || (((state.pip_item != None) && state.pip_playing))) || match state.split {
-  // split pane: the other session working (here or in another
-  // terminal) animates its Working spinner and tail even
-  // while the live pane sits idle -- without this the loop
-  // slept at the 1s idle poll and the pane looked frozen
-        Some(pane) => {
-            ((pane.other_running || drive_running(pane.other_id)) || (/* RT-TODO: try/with -> Result<_, String> propagation */
-match (|| -> Result<_, String> { Ok({ crate::session_claim::foreign_active(pane.other_id) }) })() {
-                Ok(__v) => __v,
-                Err(_ /* _ */) => false,
-            }))
-        },
-        None => false,
-    })
 }
 
-// --- split pane live refresh ---
-// The other pane is not a snapshot: [split_refresh] rebuilds
-// its transcript tail + running status from the other
-// session's stashed live fold ([live_by_session], updated by
-// [merge_live] on every stream event of a background drive),
-// from the store when another terminal drives it
-// ([reload_session_hook], throttled), and from the queued
-// prompts parked for it. Called on the tick (periodic:
-// 80ms while the other session works, 500ms idle) and forced
-// from [merge_live] (event: each stream render of the other
-// session). Tail-bounded so refresh cost never grows with
-// history length.
 pub fn split_tail_line_cap() -> i64 {
     160
 }
@@ -67,283 +42,275 @@ pub fn split_text_tail_cap() -> i64 {
     4096
 }
 
-pub fn split_take_last<T1, R>(n: i64, lines: T1) -> R {
-    let mut excess = (list_length(lines) - n);
-    if (excess <= 0) {
+
+pub fn split_take_last<T: Clone + Drop>(n: i64, lines: Vec<T>) -> Vec<T> {
+    let excess = list_length(lines.clone()) - n;
+    if excess <= 0 {
         lines
     } else {
-        fn drop<T1: Clone>(k: i64, __arg: Vec<T1>) -> Vec<T1> {
-            match __arg {
-            [] => Vec::new(),
-            [_, rest @ ..] if (k > 0) => drop(((k - 1)), rest),
-            kept => kept,
-        }
-        }
-        drop(excess, lines)
+        lines.into_iter().skip(excess as usize).collect()
     }
 }
 
-// Keep only the tail of a long text (the pane shows the tail
-// anyway), never splitting a UTF-8 sequence.
-pub fn split_text_tail<R>(text: String) -> R {
-    let mut len = (text).len() as i64;
-    if (len <= split_text_tail_cap()) {
+
+pub fn split_text_tail(text: String) -> String {
+    let len = text.len() as i64;
+    if len <= split_text_tail_cap() {
         text
     } else {
-        let mut start = ((len - split_text_tail_cap()));
-        ((while(start.clone()) < len) && (((text)[(start.clone()) as usize]) as i64 == (0x80)(do, incr, start, done)));
-        format!("{}{}", "\u{2026}".to_string(), str_sub(&text, start.clone(), ((len - start.clone()))))
+        let bytes = text.as_bytes();
+        let mut start = len - split_text_tail_cap();
+        while start < len && bytes[start as usize] & 0xC0 == 0x80 { start += 1; }
+        format!("\u{2026}{}", str_sub(&text, start, len - start))
     }
 }
 
-pub fn split_prefixed_lines<R>(prefix: String, text: String) -> R {
-    if (text == "".to_string()) {
+
+pub fn split_prefixed_lines(prefix: String, text: String) -> Vec<String> {
+    if text == "".to_string() {
         Vec::new()
     } else {
-        (|__a0| list_mapi((|i, line| {
-            if (i == 0) { format!("{}{}", prefix, line) } else { format!("{}{}", "  ".to_string(), line) }
-        }), __a0))(str_split_on_char(b'\n', &(split_text_tail(text))))
+        list_mapi(|i: i64, line: String| {
+            if i == 0 { format!("{}{}", prefix, line) } else { format!("  {}", line) }
+        }, str_split_on_char(b'\n', &split_text_tail(text)))
     }
 }
 
-pub fn split_tool_line<R>(name: String, tool_state: crate::message::ToolState) -> R {
-    let mut detail = match tool_state {
-        crate::message::Completed { content, .. } | crate::message::Error { content: Some(content), .. } => {
-            list_find_map((|__arg| match __arg {
-                crate::message::ToolText { text } => Some(text),
+
+pub fn split_tool_line(name: String, tool_state: crate::message::ToolState) -> String {
+    let detail = match tool_state.clone() {
+        crate::message::ToolState::Completed { content, .. } => {
+            list_find_map(|part: crate::message::ToolContent| match part {
+                crate::message::ToolContent::ToolText { text } => Some(text),
                 _ => None,
-            }), content)
+            }, content)
         },
-        crate::message::Error { error, .. } => Some(error.message),
-        crate::message::Streaming(_) | crate::message::Running(_) => None,
+        crate::message::ToolState::Error { content: Some(content), .. } => {
+            list_find_map(|part: crate::message::ToolContent| match part {
+                crate::message::ToolContent::ToolText { text } => Some(text),
+                _ => None,
+            }, content)
+        },
+        crate::message::ToolState::Error { error, .. } => Some(error.message),
+        crate::message::ToolState::Streaming { .. } | crate::message::ToolState::Running { .. } => None,
     };
-    format!("{}{}", format!("{}{}", format!("{}{}", format!("{}{}", "tool: ".to_string(), name), " \u{00b7} ".to_string()), crate::message::tool_state_status(tool_state)), match detail {
+    let suffix = match detail {
         None => "".to_string(),
         Some(text) => {
-            let mut first = match str_split_on_char(b'\n', &text) {
-                [line, ..] => line,
-                [] => "".to_string(),
-            };
-            if (first == "".to_string()) { "".to_string() } else { format!("{}{}", " \u{2014} ".to_string(), crate::tui::truncate(120, first)) }
+            let first = str_split_on_char(b'\n', &text).into_iter().next().unwrap_or("".to_string());
+            if first == "".to_string() { "".to_string() } else { format!(" \u{2014} {}", crate::tui::truncate(120, &first)) }
         },
-    })
+    };
+    format!("tool: {} \u{00b7} {}{}", name, crate::message::tool_state_status(&tool_state), suffix)
 }
 
+
 pub fn split_message_lines(message: crate::message::Message) -> Vec<String> {
-    match message {
-        crate::message::Assistant { content, error, .. } => {
-            let mut lines = list_concat_map((|__arg| match __arg {
-                crate::message::Text { text, .. } => split_prefixed_lines("".to_string(), text),
-                crate::message::Tool { name, state, .. } => vec![split_tool_line(name, state)],
-                crate::message::Reasoning(_) | crate::message::Compaction_part(_) => Vec::new(),
-            }), content);
-            (match error {
-                Some(e) => list_append(lines, vec![format!("{}{}", "error: ".to_string(), e.message)]),
+    match message.clone() {
+        crate::message::T::Assistant { content, error, .. } => {
+            let lines = list_concat_map(|part: crate::message::AssistantContent| match part {
+                crate::message::AssistantContent::Text { text, .. } => split_prefixed_lines("".to_string(), text),
+                crate::message::AssistantContent::Tool { name, state, .. } => vec![split_tool_line(name, state)],
+                crate::message::AssistantContent::Reasoning { .. } | crate::message::AssistantContent::Compaction_part { .. } => Vec::new(),
+            }, content);
+            match error {
+                Some(e) => list_append(lines, vec![format!("error: {}", e.message)]),
                 None => lines,
-            })
+            }
         },
-        crate::message::Shell { command, status, output, .. } => {
-            list_cons((format!("{}{}", format!("{}{}", format!("{}{}", "$ ".to_string(), command), " \u{00b7} ".to_string()), status)), (match output {
+        crate::message::T::Shell { command, status, output, .. } => {
+            list_cons(format!("$ {} \u{00b7} {}", command, status), match output {
                 Some(shell_output) => split_prefixed_lines("".to_string(), shell_output.output),
                 None => Vec::new(),
-            }))
+            })
         },
-        _ => split_prefixed_lines((if (crate::message::type_name(message) == "user".to_string()) { "> ".to_string() } else { "".to_string() }), (crate::message::text_of(message))),
+        _ => split_prefixed_lines(
+            if crate::message::type_name(&message) == "user".to_string() { "> ".to_string() } else { "".to_string() },
+            crate::message::text_of(&message)),
     }
 }
 
-pub fn split_queued_texts<R>(state: State, other_id: String) -> R {
-    list_filter_map((|entry| if (entry.pending_session_id == other_id) { Some(entry.pending_text) } else { None }), state.queued)
+
+pub fn split_queued_texts(state: State, other_id: String) -> Vec<String> {
+    list_filter_map(|entry: PendingPrompt| {
+        if entry.pending_session_id == other_id { Some(entry.pending_text) } else { None }
+    }, state.queued.clone())
 }
 
-// Transcript tail: newest history that fits the budget, then
-// the in-flight assistant message (streaming text + tool
-// activity), then prompts queued for the session.
-pub fn split_lines_of<T1, R>(session: crate::session::T, live: crate::tui_live::State, queued_texts: T1) -> R {
-    let mut history = crate::session::history(session);
-    let mut live_lines = match live {
-        Some(live) if crate::tui_live::is_running(live) => {
-            (match crate::tui_live::live_message_unsettled(live, history) {
-    // unsettled only: a step that just settled into history
-    // must not paint again as the live tail (ghost duplicate)
+
+pub fn split_lines_of(mut session: crate::session::T, live: Option<crate::tui_live::State>, queued_texts: Vec<String>) -> Vec<String> {
+    let history = crate::session::history(&mut session);
+    let live_lines = match live {
+        Some(live) if live.phase == crate::tui_live::Phase::Running => {
+            match crate::tui_live::live_message_unsettled(live, history.clone()) {
                 Some(message) => split_message_lines(message),
                 None => Vec::new(),
-            })
+            }
         },
         _ => Vec::new(),
     };
-    let mut queued_lines = list_concat_map((|__a0| split_prefixed_lines("queued> ".to_string(), __a0)), queued_texts);
-    let mut budget = std::cmp::max(0, (((split_tail_line_cap() - list_length(live_lines)) - list_length(queued_lines))));
- // walk history newest-first until the budget fills
-    fn collect<T1, T2, R>(acc: T1, count: i64, __arg: T2) -> R {
-        match __arg {
-        [] => acc,
-        [message, rest @ ..] => if (count >= budget) {
-                acc
-            } else {
-                let mut lines = split_message_lines(message);
-                collect((list_cons(lines, acc)), ((count + list_length(lines))), rest)
-            },
+    let queued_lines = list_concat_map(|text: String| split_prefixed_lines("queued> ".to_string(), text), queued_texts);
+    let budget = std::cmp::max(0, split_tail_line_cap() - list_length(live_lines.clone()) - list_length(queued_lines.clone()));
+    let mut collected: Vec<Vec<String>> = Vec::new();
+    let mut count = 0i64;
+    for message in list_rev(history) {
+        if count >= budget { break; }
+        let lines = split_message_lines(message);
+        count += list_length(lines.clone());
+        collected = list_cons(lines, collected);
     }
-    }
-    let mut history_lines = (|__a0| split_take_last(budget, __a0))((|__a0| list_concat(__a0))(collect(Vec::new(), 0, (list_rev(history)))));
-    split_take_last(split_tail_line_cap(), (list_append(list_append(history_lines, live_lines), queued_lines)))
+    let history_lines = split_take_last(budget, list_concat(collected));
+    split_take_last(split_tail_line_cap(), list_append(list_append(history_lines, live_lines), queued_lines))
 }
 
-pub fn split_elapsed(started_at: f64, now: f64) -> String {
+
+pub fn split_elapsed(started_at: Option<f64>, now: f64) -> String {
     match started_at {
         None => "".to_string(),
         Some(started) => {
-            let mut secs = std::cmp::max(0, ((((now - started))) as i64));
-            if (secs < 60) { format!(" {}s", secs) } else { format!(" {}m{:02}s", ((secs / 60)), ((secs % 60))) }
+            let secs = std::cmp::max(0, (now - started) as i64);
+            if secs < 60 { format!(" {}s", secs) } else { format!(" {}m{:02}s", secs / 60, secs % 60) }
         },
     }
 }
 
-pub fn split_status<R>(state: State, other_id: String, live: crate::tui_live::State, running: bool, queued_count: i64, now: f64) -> R {
-    let mut waiting_permission = ((((state.permission_owner == Some(other_id)) && (state.live.permission != None))) || match live {
-        Some(live) => (live.permission != None),
-        None => false,
-    });
+
+pub fn split_status(state: State, other_id: String, live: Option<crate::tui_live::State>, running: bool, queued_count: i64, now: f64) -> Option<String> {
+    let waiting_permission = (state.permission_owner == Some(other_id.clone()) && state.live.permission != None)
+        || match live.clone() {
+            Some(live) => live.permission != None,
+            None => false,
+        };
     if waiting_permission {
-        Some((crate::i18n::tr("Waiting for permission".to_string())))
+        Some(crate::i18n::tr("Waiting for permission"))
+    } else if state.form_owner == Some(other_id) && state.form_prompt != None {
+        Some("Waiting for answer".to_string())
+    } else if running {
+        Some(format!("Working\u{2026}{}", split_elapsed(live.and_then(|live| live.started_at), now)))
+    } else if queued_count > 0 {
+        Some(crate::i18n::tr("Queued"))
     } else {
-        if ((state.form_owner == Some(other_id)) && (state.form_prompt != None)) {
-            Some("Waiting for answer".to_string())
-        } else {
-            if running {
-                Some((format!("{}{}", "Working\u{2026}".to_string(), split_elapsed(((live).and_then((|live| live.started_at))), now))))
-            } else {
-                if (queued_count > 0) { Some((crate::i18n::tr("Queued".to_string()))) } else { None }
-            }
-        }
+        None
     }
 }
+
 
 pub fn split_foreign_running(other_id: String) -> bool {
-    /* RT-TODO: try/with -> Result<_, String> propagation */
-match (|| -> Result<_, String> { Ok({ crate::session_claim::foreign_active(other_id) }) })() {
-        Ok(__v) => __v,
-        Err(_ /* _ */) => false,
-    }
+    crate::session_claim::foreign_active(other_id)
 }
 
-// Pane for a session that is becoming the other pane (split
-// open, focus swap, tab switch onto the other session): its
-// in-flight output and running status carry over, nothing
-// freezes at the swap.
-pub fn split_pane_of(state: State, split_dir: String, session: crate::session::T, live: crate::tui_live::State, now: f64) -> SplitPane {
-    let mut other_id = crate::session::id(session);
-    let mut queued_texts = split_queued_texts(state, other_id);
-    let mut running = ((drive_running(other_id) || (match live {
-        Some(live) => crate::tui_live::is_running(live),
-        None => false,
-    })) || split_foreign_running(other_id));
+
+pub fn split_pane_of(state: State, split_dir: SplitDirection, session: crate::session::T, live: Option<crate::tui_live::State>, now: f64) -> SplitPane {
+    let other_id = crate::session::id(&session);
+    let queued_texts = split_queued_texts(state.clone(), other_id.clone());
+    let running = drive_running(other_id.clone())
+        || match live.clone() {
+            Some(live) => live.phase == crate::tui_live::Phase::Running,
+            None => false,
+        }
+        || split_foreign_running(other_id.clone());
+    let other_status = split_status(state.clone(), other_id.clone(), live.clone(), running, list_length(queued_texts.clone()), now);
     SplitPane {
         split_dir: split_dir,
         other_id: other_id,
-        other_title: (session.title).unwrap_or((crate::i18n::tr("Untitled session".to_string()))),
-        other_lines: split_lines_of(session, live, queued_texts),
+        other_title: session.title.clone().unwrap_or_else(|| crate::i18n::tr("Untitled session")),
+        other_lines: split_lines_of(session.clone(), live, queued_texts),
         other_session: Some(session),
         other_running: running,
-        other_status: split_status(state, other_id, live, running, (list_length(queued_texts)), now),
-        other_frame: (((now / 0.08))) as i64,
+        other_status: other_status,
+        other_frame: (now / 0.08) as i64,
         other_refreshed_at: now,
         other_reloaded_at: 0.0,
-        ratio: (match state.split {
+        ratio: match state.split.clone() {
             Some(pane) => pane.ratio,
             None => 50,
-        }),
+        },
         scroll: 0,
-        renderer_path: (match state.split {
+        renderer_path: match state.split.clone() {
             Some(pane) => pane.renderer_path,
             None => None,
-        }),
-        maximized: (match state.split {
+        },
+        maximized: match state.split {
             Some(pane) => pane.maximized,
             None => false,
-        }),
-    }
-}
-
-pub fn split_refresh(now: Option<f64>, force: Option<bool>, state: State) -> State {
-    let force = force.unwrap_or_else(|| false);
-    match state.split {
-        None => state,
-        Some(pane) => {
-            let mut now = (now).unwrap_or((unix_gettimeofday()));
-            let mut other_id = pane.other_id;
-            let mut current = (tui(state)).session;
-            let mut live = if (crate::session::id(current) == other_id) { Some(state.live) } else { list_assoc_opt(other_id, state.live_by_session) };
-            let mut local_running = (drive_running(other_id) || match live {
-                Some(live) => crate::tui_live::is_running(live),
-                None => false,
-            });
-            let mut foreign = split_foreign_running(other_id);
-            let mut running = (local_running || foreign);
-            let mut cadence = if (running || pane.other_running) { 0.08 } else { 0.5 };
-            if ((!(force)) && ((now - pane.other_refreshed_at) < cadence)) {
-                state
-            } else {
-                let mut want_reload = (((foreign || ((pane.other_running && !(running)))) || (live == None)) || ((now - pane.other_reloaded_at) >= 10.0));
-    // Store reload only when the local objects cannot be
-    // current: another terminal drives the session, it
-    // just settled (the final message may exist only in
-    // the store), we hold no live fold for it, or as a
-    // slow safety net. Throttled to 1s: a reload decodes
-    // the stored history.
-                let (reloaded, other_reloaded_at) = if (want_reload && ((now - pane.other_reloaded_at) >= 1.0)) {
-                    ((/* RT-TODO: try/with -> Result<_, String> propagation */
-match (|| -> Result<_, String> { Ok({ (reload_session_hook().lock().clone())(other_id) }) })() {
-                        Ok(__v) => __v,
-                        Err(_ /* _ */) => None,
-                    }), now)
-                } else {
-                    (None, pane.other_reloaded_at)
-                };
-    // The same session can exist as several objects (the
-    // activated reload, the drive's turn session, the
-    // store cache); the longest history is the freshest.
-                let mut candidates = (|__a0| list_filter((|session| (crate::session::id(session) == other_id)), __a0))(list_filter_map((|session| session), vec![reloaded, (live).map((|live| live.app.tui.session)), (live).and_then((|live| live.turn_session)), (if (crate::session::id(current) == other_id) { Some(current) } else { None })]));
-                let mut session = list_fold_left((|best, session| {
-                    match best {
-                        None => Some(session),
-                        Some(best) => if (crate::session::count(session) > crate::session::count(best)) { Some(session) } else { Some(best) },
-                    }
-                }), None, candidates);
-                let mut queued_texts = split_queued_texts(state, other_id);
-                let mut other_title = match list_find_map((|session| session.title), candidates) {
-                    Some(title) => title,
-                    None => pane.other_title,
-                };
-                let mut other_lines = match session {
-                    Some(session) => split_lines_of(session, live, queued_texts),
-                    None => pane.other_lines,
-                };
-                let mut other_session = match session {
-                    found @ Some(_) => found,
-                    None => pane.other_session,
-                };
-                { let mut __r = state; __r.split = Some({
-                        let mut __r = pane;
-                        __r.other_title = other_title;
-                        __r.other_lines = other_lines;
-                        __r.other_session = other_session;
-                        __r.other_running = running;
-                        __r.other_status = split_status(state, other_id, live, running, (list_length(queued_texts)), now);
-                        __r.other_frame = (((now / 0.08))) as i64;
-                        __r.other_refreshed_at = now;
-                        __r.other_reloaded_at = other_reloaded_at;
-                        __r
-                    }); __r }
-            }
         },
     }
 }
 
-// Prompt textarea inner width: prompt box minus the left
-// border and paddingLeft+paddingRight (component/prompt
-// padding 2, narrow terminal <44 padding 1).
+
+pub fn split_refresh(now: Option<f64>, force: Option<bool>, state: State) -> State {
+    let force = force.unwrap_or(false);
+    let pane = match state.split.clone() {
+        None => return state,
+        Some(pane) => pane,
+    };
+    let now = now.unwrap_or_else(|| unix_gettimeofday());
+    let other_id = pane.other_id.clone();
+    let current = (tui(state.clone())).session;
+    let live = if crate::session::id(&current) == other_id {
+        Some(state.live.clone())
+    } else {
+        list_assoc_opt(other_id.clone(), state.live_by_session.clone())
+    };
+    let local_running = drive_running(other_id.clone()) || match live.clone() {
+        Some(live) => live.phase == crate::tui_live::Phase::Running,
+        None => false,
+    };
+    let foreign = split_foreign_running(other_id.clone());
+    let running = local_running || foreign;
+    let cadence = if running || pane.other_running { 0.08 } else { 0.5 };
+    if !force && now - pane.other_refreshed_at < cadence {
+        return state;
+    }
+    let want_reload = foreign || (pane.other_running && !running) || live.is_none()
+        || now - pane.other_reloaded_at >= 10.0;
+    let (reloaded, other_reloaded_at) = if want_reload && now - pane.other_reloaded_at >= 1.0 {
+        let loaded = (*reload_session_hook().lock())(other_id.clone());
+        (loaded, now)
+    } else {
+        (None, pane.other_reloaded_at)
+    };
+    let candidates = list_filter(|session: crate::session::T| crate::session::id(&session) == other_id,
+        list_filter_map(|session: Option<crate::session::T>| session, vec![
+            reloaded,
+            live.clone().map(|live| live.app.tui.session),
+            live.clone().and_then(|live| live.turn_session),
+            if crate::session::id(&current) == other_id { Some(current) } else { None },
+        ]));
+    let session = list_fold_left(|best: Option<crate::session::T>, session: crate::session::T| {
+        match best {
+            None => Some(session),
+            Some(best) => if crate::session::count(&session) > crate::session::count(&best) { Some(session) } else { Some(best) },
+        }
+    }, None, candidates.clone());
+    let queued_texts = split_queued_texts(state.clone(), other_id.clone());
+    let other_title = match list_find_map(|session: crate::session::T| session.title, candidates) {
+        Some(title) => title,
+        None => pane.other_title.clone(),
+    };
+    let other_lines = match session.clone() {
+        Some(session) => split_lines_of(session, live.clone(), queued_texts.clone()),
+        None => pane.other_lines.clone(),
+    };
+    let other_session = match session {
+        found @ Some(_) => found,
+        None => pane.other_session.clone(),
+    };
+    let other_status = split_status(state.clone(), other_id, live, running, list_length(queued_texts), now);
+    let mut next = state;
+    let mut pane = pane;
+    pane.other_title = other_title;
+    pane.other_lines = other_lines;
+    pane.other_session = other_session;
+    pane.other_running = running;
+    pane.other_status = other_status;
+    pane.other_frame = (now / 0.08) as i64;
+    pane.other_refreshed_at = now;
+    pane.other_reloaded_at = other_reloaded_at;
+    next.split = Some(pane);
+    next
+}
+
 pub fn input_width_of(terminal_width: i64, prompt_width: i64) -> i64 {
     let mut padding = narrow_pad(terminal_width);
     std::cmp::max(1, (((prompt_width - 1) - ((2 * padding)))))
@@ -353,8 +320,8 @@ pub fn input_width_of(terminal_width: i64, prompt_width: i64) -> i64 {
 // the page padding, session spans the column inside the session
 // padding (both paddings terminal-narrow).
 pub fn prompt_box_width(state: State) -> i64 {
-    let mut content = (layout(state)).content_width;
-    let mut pad = narrow_pad((width(state)));
+    let mut content = (layout(state.clone())).content_width;
+    let mut pad = narrow_pad((width(state.clone())));
     if is_home(state) {
         std::cmp::min(75, (std::cmp::max(1, ((content - ((2 * pad)))))))
     } else {
@@ -367,6 +334,7 @@ pub fn prompt_box_width(state: State) -> i64 {
 // truncating, the box grows to maxHeight max(6, height/3) rows
 // and scrolls so the cursor row stays visible. Render, height
 // accounting and cursor position all share this mapping.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PromptVisual {
  // only the shown window's rows are materialized: a
  // paste_full draft of thousands of lines must not copy
@@ -381,13 +349,13 @@ pub struct PromptVisual {
 
 pub fn prompt_visual(terminal_width: i64, prompt_width: i64, height: i64, state: State) -> PromptVisual {
     let mut inner = input_width_of(terminal_width, prompt_width);
-    let mut text = state.input.text;
-    let mut ranges = crate::tui_util::wrap_rows(inner, text);
-    let (cursor_row, cursor_col) = crate::tui_util::wrap_cursor(inner, text, state.input.cursor);
+    let mut text = state.input.text.clone();
+    let mut ranges = crate::tui_util::wrap_rows(inner, text.clone());
+    let (cursor_row, cursor_col) = crate::tui_util::wrap_cursor(inner, text.clone(), state.input.cursor);
  // cursor wrapped past an exactly-full final row: one extra
  // blank visual row
-    let mut ranges = if (cursor_row >= list_length(ranges)) { list_append(ranges, vec![((text).len() as i64, (text).len() as i64)]) } else { ranges };
-    let mut total = list_length(ranges);
+    let mut ranges = if (cursor_row >= list_length(ranges.clone())) { list_append(ranges, vec![((text).len() as i64, (text).len() as i64)]) } else { ranges };
+    let mut total = list_length(ranges.clone());
     let mut max_lines = std::cmp::max(6, ((height / 3)));
     let mut shown = std::cmp::min(total, max_lines);
  // the textarea keeps its scrollY and moves it only enough to
@@ -395,11 +363,13 @@ pub fn prompt_visual(terminal_width: i64, prompt_width: i64, height: i64, state:
  // window alone (the old formula pinned the cursor to the
  // bottom row, so every Up through a long draft shifted the
  // whole view)
-    let mut start = let mut scroll = std::cmp::max(0, (std::cmp::min(state.prompt_scroll, (std::cmp::max(0, ((total - shown)))))));
-    if (cursor_row < scroll) {
+    let scroll = std::cmp::max(0, std::cmp::min(state.prompt_scroll, std::cmp::max(0, total - shown)));
+    let start = if cursor_row < scroll {
         cursor_row
+    } else if cursor_row >= scroll + shown {
+        cursor_row - shown + 1
     } else {
-        if (cursor_row >= (scroll + shown)) { ((cursor_row - shown) + 1) } else { scroll }
+        scroll
     };
     PromptVisual {
         pv_rows: (|__a0| list_map({ |__arg0| {
@@ -419,169 +389,137 @@ pub fn prompt_visual(terminal_width: i64, prompt_width: i64, height: i64, state:
 // leave the stored scroll stale, and the next key or click must
 // continue from the window on screen, not the stale value.
 pub fn effective_prompt_scroll(state: State) -> i64 {
-    (prompt_visual((width(state)), (prompt_box_width(state)), (height(state)), state)).pv_start
+    (prompt_visual((width(state.clone())), (prompt_box_width(state.clone())), (height(state.clone())), state)).pv_start
 }
 
 // --- theme fan-out ---
 // Re-apply the embedded-terminal palette after a plugin
 // terminalMode change (the store carries the new mode).
+
 pub fn refresh_terminal_palette(state: State) -> State {
-    (match state.terminal_screen {
-        Some(screen) => crate::tui_feature::vt_apply_theme_palette(screen, (tui(state)).theme),
-        None => (),
-    });
+    if let Some(screen) = state.terminal_screen.clone() {
+        crate::tui_feature::vt_apply_theme_palette(screen, (tui(state.clone())).theme);
+    }
     state
 }
 
-pub fn apply_theme_to_state(state: State, theme: String) -> State {
-    (match state.terminal_screen {
-  // terminal-pane createEffect: theme change rewrites the
-  // embedded terminal palette
-        Some(screen) => crate::tui_feature::vt_apply_theme_palette(screen, theme),
-        None => (),
-    });
-    let mut app = state.live.app;
-    let mut tui = {
-        let mut __r = app.tui;
-        __r.theme = theme;
-        __r.new_designs = new_designs(state);
-        __r
-    };
-    let mut color_enabled = tui.color_enabled;
-    {
-        let mut __r = state;
-        __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r };
-        __r.sidebar = {
-            let mut __r = state.sidebar;
-            __r.theme = theme;
-            __r.color_enabled = color_enabled;
-            __r
-        };
-        __r.tabs = {
-            let mut __r = state.tabs;
-            __r.theme = theme;
-            __r.color_enabled = color_enabled;
-            __r
-        };
-        __r.composer = {
-            let mut __r = state.composer;
-            __r.theme = theme;
-            __r.color_enabled = color_enabled;
-            __r
-        };
-        __r.dialog = (state.dialog).map({ |__arg0| {
-            let (kind, dialog) = __arg0;;
-            (kind, {
-                let mut __r = dialog;
-                __r.theme = theme;
-                __r.color_enabled = color_enabled;
-                __r
-            })
-        } });
-        __r.panel = (state.panel).map({ |__arg0| {
-            let (kind, panel) = __arg0;;
-            (kind, {
-                let mut __r = panel;
-                __r.theme = theme;
-                __r.color_enabled = color_enabled;
-                __r
-            })
-        } });
-        __r
+
+pub fn apply_theme_to_state(mut state: State, theme: crate::tui_theme::TuiTheme) -> State {
+    if let Some(screen) = state.terminal_screen.clone() {
+        crate::tui_feature::vt_apply_theme_palette(screen, theme.clone());
     }
+    let designs = new_designs(state.clone());
+    state.live.app.tui.theme = theme.clone();
+    state.live.app.tui.new_designs = designs;
+    let color_enabled = state.live.app.tui.color_enabled;
+    state.sidebar.theme = theme.clone();
+    state.sidebar.color_enabled = color_enabled;
+    state.tabs.theme = theme.clone();
+    state.tabs.color_enabled = color_enabled;
+    state.composer.theme = theme.clone();
+    state.composer.color_enabled = color_enabled;
+    if let Some((kind, mut dialog)) = state.dialog.clone() {
+        dialog.theme = theme.clone();
+        dialog.color_enabled = color_enabled;
+        state.dialog = Some((kind, dialog));
+    }
+    if let Some((kind, mut panel)) = state.panel.clone() {
+        panel.theme = theme;
+        panel.color_enabled = color_enabled;
+        state.panel = Some((kind, panel));
+    }
+    state
 }
 
-// context/theme.tsx selected + theme-error-toast.tsx: a known but
-// broken theme emits an error toast and falls back to opencode;
-// set() still persists the requested name. An unknown name is
-// rejected by has() and keeps the current theme.
-pub fn theme_fallback<R>(state: State, name: String, message: String) -> R {
-    let mut theme = crate::tui_theme::opencode(state.theme_mode);
-    let mut toast = crate::tui_screens::theme_error_toast(name, message);
-    {
-        let mut __r = (apply_theme_to_state(state, theme));
-        __r.theme_name = "opencode".to_string();
-        __r.theme_error = Some(message);
-        __r.toast_queue = crate::tui_screens::toast_show(((unix_gettimeofday() * 1000.0)), state.toast_queue, toast);
-        __r.toast = Some(message);
-        __r
-    }
+
+pub fn theme_fallback(state: State, name: String, message: String) -> State {
+    let theme = crate::tui_theme::opencode(state.theme_mode.clone());
+    let toast = crate::tui_screens::theme_error_toast(name, message.clone());
+    let toast_queue = crate::tui_screens::toast_show(unix_gettimeofday() * 1000.0, state.toast_queue.clone(), toast);
+    let mut next = apply_theme_to_state(state, theme);
+    next.theme_name = "opencode".to_string();
+    next.theme_error = Some(message.clone());
+    next.toast_queue = toast_queue;
+    next.toast = Some(message);
+    next
 }
 
-pub fn set_theme(state: State, name: String) -> State {
-    let mut name = crate::tui_themes::alias_name(state.themes, name);
-    if !((crate::tui_themes::has_theme(state.themes, name))) {
-        ({ let mut __r = state; __r.theme_error = Some((format!("{}{}", "Theme not found: ".to_string(), name))); __r }, Action::Continue)
+
+pub fn set_theme(state: State, name: String) -> (State, Action) {
+    let name = crate::tui_themes::alias_name(state.themes.clone(), name);
+    if !crate::tui_themes::has_theme(state.themes.clone(), name.clone()) {
+        let mut next = state;
+        next.theme_error = Some(format!("Theme not found: {}", name));
+        (next, Action::Continue)
     } else {
-        match crate::tui_themes::resolve((new_designs(state)), state.themes, name, state.theme_mode) {
+        match crate::tui_themes::resolve(new_designs(state.clone()), state.themes.clone(), name.clone(), state.theme_mode.clone()) {
             Ok(theme) => {
-                ({
-                    let mut __r = (apply_theme_to_state(state, theme));
-                    __r.theme_name = name;
-                    __r.theme_error = None;
-                    __r
-                }, Action::Theme_selected(name))
+                let mut next = apply_theme_to_state(state, theme);
+                next.theme_name = name.clone();
+                next.theme_error = None;
+                (next, Action::Theme_selected(name))
             },
-            Error(message) => (theme_fallback(state, name, message), Action::Theme_selected(name)),
+            Err(message) => (theme_fallback(state, name.clone(), message), Action::Theme_selected(name)),
         }
     }
 }
 
-pub fn set_theme_mode(state: State, mode: String) -> State {
-    let mut state = { let mut __r = state; __r.theme_mode = mode; __r };
-    match crate::tui_themes::resolve((new_designs(state)), state.themes, state.theme_name, mode) {
-        Ok(theme) => ({ let mut __r = (apply_theme_to_state(state, theme)); __r.theme_error = None; __r }, Action::Continue),
-        Error(message) => {
-            if crate::tui_themes::has_theme(state.themes, state.theme_name) {
-                (theme_fallback(state, state.theme_name, message), Action::Continue)
+
+pub fn set_theme_mode(mut state: State, mode: crate::tui_theme::Mode) -> (State, Action) {
+    state.theme_mode = mode.clone();
+    match crate::tui_themes::resolve(new_designs(state.clone()), state.themes.clone(), state.theme_name.clone(), mode) {
+        Ok(theme) => {
+            let mut next = apply_theme_to_state(state, theme);
+            next.theme_error = None;
+            (next, Action::Continue)
+        },
+        Err(message) => {
+            if crate::tui_themes::has_theme(state.themes.clone(), state.theme_name.clone()) {
+                let name = state.theme_name.clone();
+                (theme_fallback(state, name, message), Action::Continue)
             } else {
-                ({ let mut __r = state; __r.theme_error = Some(message); __r }, Action::Continue)
+                state.theme_error = Some(message);
+                (state, Action::Continue)
             }
         },
     }
 }
 
-pub fn toggle_theme_mode(state: State) -> State {
-    set_theme_mode(state, (match state.theme_mode {
-        crate::tui_theme::Dark => crate::tui_theme::Light,
-        crate::tui_theme::Light => crate::tui_theme::Dark,
-    }))
-}
 
-// --- construction ---
-pub fn sync_input(state: State) -> State {
-    let mut app = state.live.app;
-    let mut mode = match state.input.mode {
-        crate::tui_input::Normal => crate::tui::Normal,
-        crate::tui_input::Shell => crate::tui::Shell,
+pub fn toggle_theme_mode(state: State) -> (State, Action) {
+    let mode = match state.theme_mode {
+        crate::tui_theme::Mode::Dark => crate::tui_theme::Mode::Light,
+        crate::tui_theme::Mode::Light => crate::tui_theme::Mode::Dark,
     };
-    let mut tui = {
-        let mut __r = app.tui;
-        __r.input = state.input.text;
-        __r.mode = mode;
-        __r
+    set_theme_mode(state, mode)
+}
+
+
+pub fn sync_input(mut state: State) -> State {
+    state.live.app.tui.input = state.input.text.clone();
+    state.live.app.tui.mode = match state.input.mode {
+        crate::tui_input::Mode::Normal => crate::tui::Mode::Normal,
+        crate::tui_input::Mode::Shell => crate::tui::Mode::Shell,
     };
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r }; __r }
+    state
 }
 
-// autocomplete.tsx onMention -> insertFileMention -> insertPart:
-// "@" + filename#lineStart[-lineEnd] at the cursor, plus a space
-// unless one already follows. The file part/extmark bookkeeping
-// rides the same mention text the submit path resolves.
-pub fn insert_editor_mention(state: State, directory: bool, mention: crate::editor_transport::Mention) -> State {
-    let mut filename = crate::editor_transport::mention_filename(directory, mention);
-    let mut text = state.input.text;
-    let mut cursor = state.input.cursor;
-    let mut needs_space = ((cursor >= (text).len() as i64) || ((text)[(cursor) as usize] != b' '));
-    let mut append = format!("{}{}", format!("{}{}", "@".to_string(), filename), (if needs_space { " ".to_string() } else { "".to_string() }));
-    sync_input({ let mut __r = state; __r.input = crate::tui_input::insert_text(state.input, append); __r })
+
+pub fn insert_editor_mention(mut state: State, directory: String, mention: crate::editor_transport::Mention) -> State {
+    let filename = crate::editor_transport::mention_filename(directory, mention);
+    let text = state.input.text.clone();
+    let cursor = state.input.cursor;
+    let needs_space = cursor >= text.len() as i64 || text.as_bytes()[cursor as usize] != b' ';
+    let append = format!("@{}{}", filename, if needs_space { " " } else { "" });
+    state.input = crate::tui_input::insert_text(state.input.clone(), append);
+    sync_input(state)
 }
 
-pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tui_sidebar::Sidebar>, tabs: Option<crate::tui_sidebar::TabsState>, composer: Option<crate::tui_sidebar::Composer>, candidates: Option<crate::tui_input::Candidates>, commands: Option<Vec<crate::tui_dialog::Command>>, models: Option<Vec<crate::tui_dialog::ModelEntry>>, agents: Option<Vec<(String, Option<String>)>>, primary_agents: Option<Vec<String>>, agent_colors: Option<Vec<(String, Option<String>)>>, agent_models: Option<Vec<(String, Option<crate::model_ref::ModelRef>)>>, config_model: Option<crate::model_ref::ModelRef>, sessions: Option<Vec<crate::tui_dialog::SessionEntry>>, session_all_projects: Option<bool>, session_pinned: Option<Vec<String>>, session_tabs_enabled: Option<bool>, integrations: Option<Vec<crate::connect::Integration>>, variants: Option<Vec<String>>, variant_current: Option<String>, model_variants: Option<Vec<(String, Vec<String>)>>, mcp_servers: Option<Vec<crate::tui_dialogs::McpServer>>, plugin_failed: Option<i64>, skills: Option<crate::tui_dialogs::SkillLoad>, settings_stored: Option<Box<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send>>, usage_lines: Option<Vec<String>>, usage_view: Option<crate::tui_dialogs::UsageView>, debug_entries: Option<Vec<crate::tui_dialogs::DebugEntry>>, screens: Option<crate::tui_screens::Data>, themes: Option<crate::tui_themes::Registry>, theme_name: Option<String>, theme_mode: Option<crate::tui_theme::Mode>, layout: Option<String>, tui: T1) -> State {
+pub fn create(width: Option<i64>, height: Option<i64>, sidebar: Option<crate::tui_sidebar::Sidebar>, tabs: Option<crate::tui_sidebar::TabsState>, composer: Option<crate::tui_sidebar::Composer>, candidates: Option<crate::tui_input::Candidates>, commands: Option<Vec<crate::tui_dialog::Command>>, models: Option<Vec<crate::tui_dialog::ModelEntry>>, agents: Option<Vec<(String, Option<String>)>>, primary_agents: Option<Vec<String>>, agent_colors: Option<Vec<(String, Option<String>)>>, agent_models: Option<Vec<(String, Option<crate::model_ref::ModelRef>)>>, config_model: Option<crate::model_ref::ModelRef>, sessions: Option<Vec<crate::tui_dialog::SessionEntry>>, session_all_projects: Option<bool>, session_pinned: Option<Vec<String>>, session_tabs_enabled: Option<bool>, integrations: Option<Vec<crate::connect::Integration>>, variants: Option<Vec<String>>, variant_current: Option<String>, model_variants: Option<Vec<(String, Vec<String>)>>, mcp_servers: Option<Vec<crate::tui_dialogs::McpServer>>, plugin_failed: Option<i64>, skills: Option<crate::tui_dialogs::SkillLoad>, settings_stored: Option<SettingsStored>, usage_lines: Option<Vec<String>>, usage_view: Option<crate::tui_dialogs::UsageView>, debug_entries: Option<Vec<crate::tui_dialogs::DebugEntry>>, screens: Option<crate::tui_screens::Data>, themes: Option<crate::tui_themes::Registry>, theme_name: Option<String>, theme_mode: Option<crate::tui_theme::Mode>, layout: Option<crate::tui_sidebar::StoredLayout>, tui: crate::tui::State) -> State {
     let width = width.unwrap_or_else(|| 80);
     let height = height.unwrap_or_else(|| 24);
-    let candidates = candidates.unwrap_or_else(|| crate::tui_input::no_candidates);
-    let commands = commands.unwrap_or_else(|| crate::tui_dialog::default_commands);
+    let candidates = candidates.unwrap_or_else(|| crate::tui_input::no_candidates());
+    let commands = commands.unwrap_or_else(|| crate::tui_dialog::default_commands());
     let models = models.unwrap_or_else(|| Vec::new());
     let agents = agents.unwrap_or_else(|| Vec::new());
     let agent_colors = agent_colors.unwrap_or_else(|| Vec::new());
@@ -595,40 +533,40 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
     let model_variants = model_variants.unwrap_or_else(|| Vec::new());
     let mcp_servers = mcp_servers.unwrap_or_else(|| Vec::new());
     let plugin_failed = plugin_failed.unwrap_or_else(|| 0);
-    let skills = skills.unwrap_or_else(|| crate::tui_dialogs::Loaded(Vec::new()));
-    let settings_stored = settings_stored.unwrap_or_else(|| |_| None);
+    let skills = skills.unwrap_or_else(|| crate::tui_dialogs::SkillLoad::Loaded(Vec::new()));
+    let settings_stored = settings_stored.unwrap_or_else(|| std::sync::Arc::new(|_| None));
     let usage_lines = usage_lines.unwrap_or_else(|| Vec::new());
     let debug_entries = debug_entries.unwrap_or_else(|| Vec::new());
-    let screens = screens.unwrap_or_else(|| crate::tui_screens::default_data);
-    let themes = themes.unwrap_or_else(|| crate::tui_themes::empty_registry);
+    let screens = screens.unwrap_or_else(|| crate::tui_screens::default_data());
+    let themes = themes.unwrap_or_else(|| crate::tui_themes::empty_registry());
     let theme_name = theme_name.unwrap_or_else(|| "opencode".to_string());
-    let theme_mode = theme_mode.unwrap_or_else(|| crate::tui_theme::Dark);
-    let layout = layout.unwrap_or_else(|| crate::tui_sidebar::empty_layout);
+    let theme_mode = theme_mode.unwrap_or_else(|| crate::tui_theme::Mode::Dark);
+    let layout = layout.unwrap_or_else(|| crate::tui_sidebar::empty_layout());
     let (width, height) = crate::tui_util::clamp_terminal_size(width, height);
-    let mut session_id = crate::session::id(tui.session);
+    let session_id = crate::session::id(&tui.session);
     let mut sidebar = match sidebar {
         Some(sidebar) => {
             { let mut sidebar = if layout.sidebar_locked { { let mut __r = sidebar; __r.locked = true; __r } } else { sidebar };
    // an explicitly configured animations value wins over
    // the wiring default (config.animations ?? true)
-            match animations_stored(settings_stored) {
+            match animations_stored(settings_stored.clone()) {
                 Some(animations) => { let mut __r = sidebar; __r.animations = animations; __r },
                 None => sidebar,
             } }
         },
-        None => crate::tui_sidebar::create_sidebar((crate::session::with_timestamped_fallback(tui.session)), ((tui.session.title == None)), (((animations_stored(settings_stored))).unwrap_or(true)), (if (tui.directory == "".to_string()) { None } else { Some(tui.directory) }), layout.sidebar_locked, tui.theme, tui.color_enabled),
+        None => crate::tui_sidebar::create_sidebar(crate::session::with_timestamped_fallback(tui.session.clone()), tui.session.title == None, animations_stored(settings_stored.clone()).unwrap_or(true), if tui.directory == "".to_string() { None } else { Some(tui.directory.clone()) }, layout.sidebar_locked, tui.theme.clone(), tui.color_enabled),
     };
     let mut tabs = match tabs {
         Some(tabs) => tabs,
-        None => crate::tui_sidebar::create_tabs(tui.theme, tui.color_enabled, vec![crate::tui_sidebar::make_tab(tui.session.title, session_id)], session_id),
+        None => crate::tui_sidebar::create_tabs(tui.theme.clone(), tui.color_enabled, vec![crate::tui_sidebar::make_tab(tui.session.title.clone(), session_id.clone())], session_id),
     };
     let mut composer = match composer {
         Some(composer) => composer,
-        None => crate::tui_sidebar::create_composer(tui.theme, tui.color_enabled),
+        None => crate::tui_sidebar::create_composer(tui.theme.clone(), tui.color_enabled),
     };
     let mut state = State {
-        live: crate::tui_live::create(width, height, tui),
-        input: crate::tui_input::create((std::cmp::max(1, ((width - 3)))), (paste_full_stored(settings_stored)), (crate::prompt_attach::load_history((crate::platform::paths::current()).state))),
+        live: crate::tui_live::create(width, height, tui.clone()),
+        input: crate::tui_input::create((std::cmp::max(1, ((width - 3)))), (paste_full_stored(settings_stored.clone())), (crate::prompt_attach::load_history((crate::platform::paths::current()).state))),
         sidebar: sidebar,
         tabs: tabs,
         composer: composer,
@@ -647,7 +585,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         form_owner: None,
         permission_owner: None,
         usage_lines: usage_lines,
-        usage_view: (usage_view).unwrap_or((crate::tui_dialogs::Usage_lines_view(usage_lines))),
+        usage_view: usage_view.unwrap_or_else(|| crate::tui_dialogs::UsageView::Usage_lines_view(usage_lines.clone())),
         usage_model: None,
         debug_entries: debug_entries,
         candidates: candidates,
@@ -655,7 +593,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         models: models,
         model_pref_lists: None,
         agents: agents,
-        primary_agents: (primary_agents).unwrap_or((list_map(fst, agents))),
+        primary_agents: primary_agents.unwrap_or_else(|| list_map(fst, agents.clone())),
         agent_colors: agent_colors,
         agent_models: agent_models,
         config_model: config_model,
@@ -681,7 +619,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         toast_hovered: false,
         toast: None,
         screens: screens,
-        toast_queue: crate::tui_screens::toast_empty,
+        toast_queue: crate::tui_screens::toast_empty(),
         screen_scroll: 0,
         transcript_offset: None,
         latest_hovered: false,
@@ -750,15 +688,15 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         btw_answer: "".to_string(),
         btw_copied: false,
         btw_pending: 0,
-        editor_context: crate::editor_context::empty_store,
+        editor_context: crate::editor_context::empty_store(),
         goal_view: None,
         execute_view: None,
         execute_copied: None,
         alert_title: "".to_string(),
         alert_message: "".to_string(),
         export_options: crate::tui_screens::ExportOptions {
-            export_format: crate::tui_screens::Export_markdown,
-            export_location: crate::tui_screens::Export_project,
+            export_format: crate::tui_screens::ExportFormat::Export_markdown,
+            export_location: crate::tui_screens::ExportLocation::Export_project,
             export_thinking: true,
             export_tools: true,
             export_sanitize: false,
@@ -779,9 +717,9 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         diff_single: false,
         diff_expanded: Vec::new(),
         diff_hunk: None,
-        diff_view: (match settings_stored((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "view".to_string()])), crate::tui_dialogs::settings))) {
+        diff_view: (match settings_stored.clone()((list_find((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["diffs".to_string(), "view".to_string()])), crate::tui_dialogs::settings()))) {
    // diff-viewer view(): stored preference, else split
-            Some(crate::tui_dialogs::SString("unified")) => "unified".to_string(),
+            Some(crate::tui_dialogs::SettingValue::SString(__s)) if __s == "unified" => "unified".to_string(),
             _ => "split".to_string(),
         }),
         diff_help: false,
@@ -807,7 +745,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         plugin_updating: Vec::new(),
         plugin_disabled: list_filter_map((|entry: crate::tui_feature::PluginEntry| {
             if ((entry.runtime == "Tui") && (entry.status == "inactive".to_string())) { entry.id } else { None }
-        }), screens.plugin_entries),
+        }), screens.plugin_entries.clone()),
         plugin_enabled: Vec::new(),
         terminal_active: false,
         terminal_focused: false,
@@ -819,7 +757,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         update_dismissed: false,
         update_hovered: false,
         migration_progress: None,
-        startup_loading: crate::tui_screens::startup_loading_empty,
+        startup_loading: crate::tui_screens::startup_loading_empty(),
         startup_ready: false,
         startup_label: "Loading plugins…".to_string(),
         reconnecting: None,
@@ -858,7 +796,7 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         tab_did_drag: false,
         tab_close_hold: None,
         tab_window_start: 0,
-        tab_rail_width: (layout.vertical_tabs_width).unwrap_or(crate::tui_sidebar::sidebar_width),
+        tab_rail_width: layout.vertical_tabs_width.unwrap_or(crate::tui_sidebar::SIDEBAR_WIDTH),
         pane_width: layout.pane_stored_width,
         sidebar_custom_width: layout.sidebar_stored_width,
         sidebar_resize_drag: None,
@@ -909,5 +847,5 @@ pub fn create<T1>(width: Option<i64>, height: Option<i64>, sidebar: Option<crate
         execute_part: None,
     };
     let (state, _) = set_theme(state, theme_name);
-    { let mut __r = state; __r.input = { let mut __r = state.input; __r.width = input_width_of(state.live.app.width, (prompt_box_width(state))); __r }; __r }
+    { let w = input_width_of(state.live.app.width, prompt_box_width(state.clone())); let mut __r = state; __r.input.width = w; __r }
 }

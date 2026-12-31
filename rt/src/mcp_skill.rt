@@ -1,287 +1,534 @@
 // Ported from lib/mcp_skill.ml (ococ 0.1.249).
-// RT-TODO: parameter/return types not annotated in OCaml are inferred
-//   approximately in this copy phase; pin exact types in compile phase.
-// RT-TODO: list helpers to move to a shared runtime module in compile phase.
-pub fn cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
-pub fn list_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-// MCP-origin skills, mirroring opencode's
-// packages/core/src/plugin/mcp-skill.ts: skills connected MCP
-// servers list register as [<server>:<name>], and
-// [<server>:<SKILL.md uri>] resolves through skills/get without
-// listing. Nothing is read until a skill or one of its files is
-// used; verified files are kept in memory by server, skill and
-// digest, so a skill whose SKILL.md was loaded once lists its
-// content.
-#[derive(Clone)]
+/* MCP-origin skills, mirroring opencode's
+   packages/core/src/plugin/mcp-skill.ts: skills connected MCP
+   servers list register as [<server>:<name>], and
+   [<server>:<SKILL.md uri>] resolves through skills/get without
+   listing. Nothing is read until a skill or one of its files is
+   used; verified files are kept in memory by server, skill and
+   digest, so a skill whose SKILL.md was loaded once lists its
+   content. */
+
+#[derive(Clone, Drop)]
 pub struct Served {
     pub server: String,
     pub entry: crate::mcp::Skill,
     pub name: String,
     pub description: String,
+    // Digest of its SKILL.md.
     pub manifest: String,
+    // Its other files, with their digests.
     pub files: Vec<(String, String)>,
+    // sha256 over server, URI and every listed file's URI and digest.
     pub version: String,
 }
-// Digest of its SKILL.md.
-// Its other files, with their digests.
-// sha256 over server, URI and every listed file's URI and digest.
-#[derive(Clone)]
+
+#[derive(Clone, Drop)]
 pub enum Rejection {
     Dynamic,
     No_manifest,
 }
-#[derive(Clone)]
+
+#[derive(Clone, Drop)]
 pub enum Parsed {
     Served(Served),
     Rejected { server: String, uri: String, reason: Rejection },
 }
+
 pub const manifest_name: &str = "SKILL.md";
 
-// Skill.parseFilePath: a safe relative path, no dot segments.
-// RT-TODO: return type of parse_file_path to pin in compile phase.
-pub fn parse_file_path(value: crate::json::Json) {
-    if crate::instructions::is_safe_relative_path(value) { Some(value) } else { None }
-}
-
-// Parses one entry a server lists into a skill whose files are
-// known by path and digest. Files outside the skill's folder, or
-// with paths that aren't safe, aren't part of it.
-// RT-TODO: return type of parse_entry to pin in compile phase.
-pub fn parse_entry(server: String /* ~server */, entry: crate::mcp::Skill) {
-    let rejected = |reason| { Rejected(Record /* RT-TODO record type */ { server: server.clone(), uri: entry.uri, reason: reason.clone() }) }; /* RT-TODO inner recursive fn -> closure */
-    match entry.resources {
-    Dynamic => { rejected(Dynamic) },
-    Files(resources) => { let root = match entry.uri.rfind(b'/' as char).map(|_i| _i as i64) {
-    Some(index) => { entry.uri[0 as usize..(0 + ((index + 1))) as usize].to_string() },
-    None => { "".to_string() }
-    };
-    let listed = resources.iter().cloned().filter_map((|resource| { if (((resource.uri.len() as i64) >= (root.len() as i64)) && (resource.uri[0 as usize..(0 + ((root.len() as i64))) as usize].to_string() == root)) { (parse_file_path((resource.uri[((root.len() as i64)) as usize..(((root.len() as i64)) + (((resource.uri.len() as i64) - (root.len() as i64)))) as usize].to_string()))).clone().map((|file| { (file, resource.digest) })) } else { None } })).collect::<Vec<_>>();
-    (match listed.iter().find(|(_k, _)| *_k == manifest_name).map(|(_, _v)| _v.clone()) {
-    None => { rejected(No_manifest) },
-    Some(manifest) => { let name = match entry.frontmatter {
-    crate::json::Json::Object(fields) => { (match fields.iter().find(|(_k, _)| *_k == "name".to_string()).map(|(_, _v)| _v.clone()) {
-    Some(crate::json::Json::String(name)) => { name },
-    _ => { "".to_string() }
-    }) },
-    _ => { "".to_string() }
-    };
-    let description = match entry.frontmatter {
-    crate::json::Json::Object(fields) => { (match fields.iter().find(|(_k, _)| *_k == "description".to_string()).map(|(_, _v)| _v.clone()) {
-    Some(crate::json::Json::String(description)) => { description },
-    _ => { "".to_string() }
-    }) },
-    _ => { "".to_string() }
-    };
-    let version_input = (cons(server, cons(entry.uri, ({ let mut _v = resources.iter().cloned().map((|resource| { ((resource.uri + " ".to_string()) + resource.digest) })).collect::<Vec<_>>().clone(); _v.sort_by(|_a, _b| (|_a: String, _b: String| _a.cmp(&_b) as i64)(_a.clone(), _b.clone()).cmp(&0)); _v })) /* RT-TODO cons helper */) /* RT-TODO cons helper */).iter().cloned().map((|part| { ((((part.len() as i64)).to_string() + ":".to_string()) + part) })).collect::<Vec<_>>().join(&"".to_string());
-    Served(Served { server: server.clone(), entry: entry.clone(), name: name.clone(), description: description.clone(), manifest: manifest.clone(), files: listed.iter().cloned().filter(|_x| (|(file, _)| { (file != manifest_name) })(_x.clone())).collect::<Vec<_>>(), version: ("sha256:".to_string() + crate::provider_bedrock::sha256_hex(version_input)) }) }
-    }) }
+/* Skill.parseFilePath: a safe relative path, no dot segments. */
+pub fn parse_file_path(value: &str) -> Option<String> {
+    if crate::instructions::is_safe_relative_path(value) {
+        Some(value.to_string())
+    } else {
+        None
     }
 }
 
-// The entries that parse; the rest are reported with why.
-// RT-TODO: return type of accept to pin in compile phase.
-pub fn accept(entries: String) {
-    let parsed = entries.iter().cloned().map((|(server, entry)| { parse_entry(server, entry) })).collect::<Vec<_>>();
-    (parsed.iter().cloned().filter_map((|_arg| match _arg {
-    Served(skill) => { Some(skill) },
-    Rejected(_) => { None }
-    })).collect::<Vec<_>>(), parsed.iter().cloned().filter_map((|_arg| match _arg {
-    Rejected(Record /* RT-TODO record pattern type */ { server, uri, reason, .. }) => { Some((server, uri, reason)) },
-    Served(_) => { None }
-    })).collect::<Vec<_>>())
-}
-
-// A server name as an ID's first part, which can't hold a path
-// separator: uber/gateway becomes uber%2Fgateway.
-// RT-TODO: return type of label to pin in compile phase.
-pub fn label(server: String) {
-    server.split(b'/' as char).map(|_s| _s.to_string()).collect::<Vec<_>>().join(&"%2F".to_string()).split(b'\\' as char).map(|_s| _s.to_string()).collect::<Vec<_>>().join(&"%5C".to_string())
-}
-
-// RT-TODO: return type of path_segments to pin in compile phase.
-pub fn path_segments(uri: String) {
-    let without_scheme = let find = |i| { if ((i + 2) >= (uri.len() as i64)) { None } else { if (uri[i as usize..(i + 3) as usize].to_string() == "://".to_string()) { Some(((i + 3))) } else { find(((i + 1))) } } }; /* RT-TODO inner recursive fn -> closure */
-    match find(0) {
-    Some(start) => { uri[start as usize..(start + (((uri.len() as i64) - start))) as usize].to_string() },
-    None => { uri }
+/* Parses one entry a server lists into a skill whose files are
+   known by path and digest. Files outside the skill's folder, or
+   with paths that aren't safe, aren't part of it. */
+pub fn parse_entry(server: &str, entry: &crate::mcp::Skill) -> Parsed {
+    let rejected = |reason: Rejection| Parsed::Rejected {
+        server: server.to_string(),
+        uri: entry.uri.clone(),
+        reason,
     };
-    let without_manifest = let suffix = "/SKILL.md".to_string();
-    if (((without_scheme.len() as i64) >= (suffix.len() as i64)) && (without_scheme[(((without_scheme.len() as i64) - (suffix.len() as i64))) as usize..((((without_scheme.len() as i64) - (suffix.len() as i64))) + ((suffix.len() as i64))) as usize].to_string() == suffix)) { without_scheme[0 as usize..(0 + (((without_scheme.len() as i64) - (suffix.len() as i64)))) as usize].to_string() } else { without_scheme };
-    without_manifest.split(b'/' as char).map(|_s| _s.to_string()).collect::<Vec<_>>()
-}
-
-// [<server>:<name>] for each skill. Same-named skills of one server
-// are told apart by the trailing path segments that differ, joined
-// with [.]; paths that never differ also get a hash of the URI.
-// RT-TODO: return type of ids to pin in compile phase.
-pub fn ids(listed: String) {
-    let mut groups = Box::new(Vec::new());
+    let resources = match &entry.resources {
+        crate::mcp::SkillResources::Dynamic => return rejected(Rejection::Dynamic),
+        crate::mcp::SkillResources::Files(resources) => resources,
+    };
+    let root = match entry.uri.rfind('/') {
+        Some(index) => entry.uri[..index + 1].to_string(),
+        None => String::new(),
+    };
+    let listed: Vec<(String, String)> = resources
+        .iter()
+        .filter_map(|resource| {
+            if resource.uri.len() >= root.len() && &resource.uri[..root.len()] == root.as_str() {
+                parse_file_path(&resource.uri[root.len()..])
+                    .map(|file| (file, resource.digest.clone()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let manifest = match listed
+        .iter()
+        .find(|(file, _)| file == manifest_name)
+        .map(|(_, digest)| digest.clone())
     {
-    for _x in listed.iter().cloned() { (|skill| { let id = ((label(skill.server) + ":".to_string()) + skill.name);
-    match (*groups).iter().find(|(_k, _)| *_k == id).map(|(_, _v)| _v.clone()) {
-    Some(group) => { *group = list_append((*group), vec![skill]) /* RT-TODO append helper */ },
-    None => { *groups = list_append((*groups), vec![(id, Box::new(vec![skill]))]) /* RT-TODO append helper */ }
-    } })(_x); };
-    (*groups).iter().cloned().flat_map((|(id, group)| { match (*group) {
-    [skill] => { vec![(skill, id)] },
-    group => { let segments = group.iter().cloned().map((|skill| { path_segments(skill.entry.uri) })).collect::<Vec<_>>();
-    let longest = segments.iter().cloned().fold(0, |_acc, _x| (|acc, parts| { std::cmp::max(acc, ((parts.len() as i64))) })(_acc, _x));
-    let trailing = |parts, count| { let drop = std::cmp::max(0, (((parts.len() as i64) - count)));
-    parts.iter().cloned().enumerate().filter(|(_i, _x)| (|i, _| { (i >= drop) })(*_i as i64, _x.clone())).map(|(_, _x)| _x).collect::<Vec<_>>().join(&".".to_string()) }; /* RT-TODO inner recursive fn -> closure */
-    let candidate = |index| { if (index >= longest) { None } else { let labels = segments.iter().cloned().map((|parts| { trailing(parts, ((index + 2))) })).collect::<Vec<_>>();
-    let unique = ((({ let mut _v = labels.clone(); _v.sort_by(|_a, _b| (|_a: String, _b: String| _a.cmp(&_b) as i64)(_a.clone(), _b.clone()).cmp(&0)); _v.dedup(); _v }).len() as i64) == (labels.len() as i64));
-    if unique { Some(labels) } else { candidate(((index + 1))) } } }; /* RT-TODO inner recursive fn -> closure */
-    let labels = match candidate(0) {
-    Some(labels) => { labels },
-    None => { group.iter().cloned().zip(segments.iter().cloned()).map(|(_a, _b)| (|skill, parts| { ((parts.join(&".".to_string()) + ".".to_string()) + (crate::provider_bedrock::sha256_hex(skill.entry.uri))[0 as usize..(0 + 8) as usize].to_string()) })(_a, _b)).collect::<Vec<_>>() }
+        None => return rejected(Rejection::No_manifest),
+        Some(manifest) => manifest,
     };
-    group.iter().cloned().zip(labels.iter().cloned()).map(|(_a, _b)| (|skill, label_text| { (skill, ((label(skill.server) + ":".to_string()) + label_text)) })(_a, _b)).collect::<Vec<_>>() }
-    } })).collect::<Vec<_>>()
+    let frontmatter_field = |name: &str| match &entry.frontmatter {
+        crate::json::Json::Object(fields) => fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .and_then(|(_, value)| match value {
+                crate::json::Json::String(value) => Some(value.clone()),
+                _ => None,
+            })
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
+    let mut parts: Vec<String> = vec![server.to_string(), entry.uri.clone()];
+    let mut resource_parts: Vec<String> = resources
+        .iter()
+        .map(|resource| format!("{} {}", resource.uri, resource.digest))
+        .collect();
+    resource_parts.sort();
+    parts.extend(resource_parts);
+    let version_input: String = parts
+        .iter()
+        .map(|part| format!("{}:{}", part.len(), part))
+        .collect();
+    Parsed::Served(Served {
+        server: server.to_string(),
+        entry: entry.clone(),
+        name: frontmatter_field("name"),
+        description: frontmatter_field("description"),
+        manifest,
+        files: listed
+            .into_iter()
+            .filter(|(file, _)| file != manifest_name)
+            .collect(),
+        version: {
+            let hex: String = crate::provider_bedrock::sha256_hex(version_input);
+            format!("sha256:{}", hex)
+        },
+    })
+}
+
+/* The entries that parse; the rest are reported with why. */
+pub fn accept(
+    entries: Vec<(String, crate::mcp::Skill)>,
+) -> (Vec<Served>, Vec<(String, String, Rejection)>) {
+    let parsed: Vec<Parsed> = entries
+        .iter()
+        .map(|(server, entry)| parse_entry(server, entry))
+        .collect();
+    (
+        parsed
+            .iter()
+            .filter_map(|parsed| match parsed {
+                Parsed::Served(skill) => Some(skill.clone()),
+                Parsed::Rejected { .. } => None,
+            })
+            .collect(),
+        parsed
+            .into_iter()
+            .filter_map(|parsed| match parsed {
+                Parsed::Rejected { server, uri, reason } => Some((server, uri, reason)),
+                Parsed::Served(_) => None,
+            })
+            .collect(),
+    )
+}
+
+/* A server name as an ID's first part, which can't hold a path
+   separator: uber/gateway becomes uber%2Fgateway. */
+pub fn label(server: &str) -> String {
+    server
+        .split('/')
+        .collect::<Vec<_>>()
+        .join("%2F")
+        .split('\\')
+        .collect::<Vec<_>>()
+        .join("%5C")
+}
+
+pub fn path_segments(uri: &str) -> Vec<String> {
+    let without_scheme = match uri.find("://") {
+        Some(index) => &uri[index + 3..],
+        None => uri,
+    };
+    let suffix = "/SKILL.md";
+    let without_manifest = if without_scheme.len() >= suffix.len()
+        && &without_scheme[without_scheme.len() - suffix.len()..] == suffix
+    {
+        &without_scheme[..without_scheme.len() - suffix.len()]
+    } else {
+        without_scheme
+    };
+    without_manifest
+        .split('/')
+        .map(|part| part.to_string())
+        .collect()
+}
+
+/* [<server>:<name>] for each skill. Same-named skills of one server
+   are told apart by the trailing path segments that differ, joined
+   with [.]; paths that never differ also get a hash of the URI. */
+pub fn ids(listed: &[Served]) -> Vec<(Served, String)> {
+    let mut groups: Vec<(String, Vec<Served>)> = Vec::new();
+    for skill in listed {
+        let id = format!("{}:{}", label(&skill.server), skill.name);
+        match groups.iter_mut().find(|(key, _)| *key == id) {
+            Some((_, group)) => group.push(skill.clone()),
+            None => groups.push((id, vec![skill.clone()])),
+        }
+    }
+    let mut result = Vec::new();
+    for (id, group) in groups {
+        if group.len() == 1 {
+            result.push((group[0].clone(), id));
+            continue;
+        }
+        let segments: Vec<Vec<String>> = group
+            .iter()
+            .map(|skill| path_segments(&skill.entry.uri))
+            .collect();
+        let longest = segments.iter().map(|parts| parts.len()).max().unwrap_or(0);
+        let trailing = |parts: &[String], count: usize| {
+            let drop = parts.len().saturating_sub(count);
+            parts[drop..].join(".")
+        };
+        let mut labels: Option<Vec<String>> = None;
+        let mut index = 0;
+        while index < longest {
+            let candidate: Vec<String> = segments
+                .iter()
+                .map(|parts| trailing(parts, index + 2))
+                .collect();
+            let mut unique = candidate.clone();
+            unique.sort();
+            unique.dedup();
+            if unique.len() == candidate.len() {
+                labels = Some(candidate);
+                break;
+            }
+            index += 1;
+        }
+        let labels = match labels {
+            Some(labels) => labels,
+            None => group
+                .iter()
+                .zip(segments.iter())
+                .map(|(skill, parts)| {
+                    let hex: String =
+                        crate::provider_bedrock::sha256_hex(skill.entry.uri.clone());
+                    format!("{}.{}", parts.join("."), &hex[..8])
+                })
+                .collect(),
+        };
+        for (skill, label_text) in group.into_iter().zip(labels.into_iter()) {
+            let id = format!("{}:{}", label(&skill.server), label_text);
+            result.push((skill, id));
+        }
+    }
+    result
+}
+
+/* A skill addressed as [<server>:<SKILL.md uri>]. */
+pub fn address(value: &str) -> Option<(String, String)> {
+    let colon = value.find(':')?;
+    if colon == 0 {
+        return None;
+    }
+    let uri = &value[colon + 1..];
+    let scheme_ok = match uri.find(':') {
+        Some(index) if index > 0 => {
+            let scheme = &uri[..index];
+            let first = scheme.as_bytes()[0];
+            uri.len() > index + 1
+                && first >= b'A'
+                && (first <= b'Z' || first >= b'a')
+                && first <= b'z'
+                && scheme.bytes().all(|c| {
+                    (c >= b'A' && c <= b'Z')
+                        || (c >= b'a' && c <= b'z')
+                        || (c >= b'0' && c <= b'9')
+                        || c == b'+'
+                        || c == b'.'
+                        || c == b'-'
+                })
+        }
+        _ => false,
+    };
+    if uri.len() >= 9 && &uri[uri.len() - 9..] == "/SKILL.md" && scheme_ok {
+        Some((value[..colon].to_string(), uri.to_string()))
+    } else {
+        None
     }
 }
 
-// A skill addressed as [<server>:<SKILL.md uri>].
-// RT-TODO: return type of address to pin in compile phase.
-pub fn address(value: crate::json::Json) {
-    match value.find(b':' as char).map(|_i| _i as i64) {
-    None | Some(0) => { None },
-    Some(colon) => { let uri = value[((colon + 1)) as usize..(((colon + 1)) + ((((value.len() as i64) - colon) - 1))) as usize].to_string();
-    let scheme_ok = match uri.find(b':' as char).map(|_i| _i as i64) {
-    Some(index) if (index > 0) => { let scheme = uri[0 as usize..(0 + index) as usize].to_string();
-    ((((((uri.len() as i64) > (index + 1)) && (scheme.as_bytes()[0 as usize] >= b'A')) && (((scheme.as_bytes()[0 as usize] <= b'Z') || (scheme.as_bytes()[0 as usize] >= b'a')))) && (scheme.as_bytes()[0 as usize] <= b'z')) && scheme.bytes().all(|_c| (|c| { ((((((((c >= b'A') && (c <= b'Z'))) || (((c >= b'a') && (c <= b'z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'+')) || (c == b'.')) || (c == b'-')) })(_c))) },
-    _ => { false }
-    };
-    if ((((uri.len() as i64) >= 9) && (uri[(((uri.len() as i64) - 9)) as usize..((((uri.len() as i64) - 9)) + 9) as usize].to_string() == "/SKILL.md".to_string())) && scheme_ok) { Some((value[0 as usize..(0 + colon) as usize].to_string(), uri)) } else { None } }
-    }
-}
+/* --- registry state (the plugin's transform + resolver) --- */
 
-// --- registry state (the plugin's transform + resolver) ---
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct ReadResult {
     pub body: Option<String>,
     pub bytes: String,
 }
-#[derive(Clone)]
+
+#[derive(Clone, Drop)]
+pub enum ReadError {
+    Mismatch(String, String),
+    Failed(String),
+}
+
+#[derive(Clone, Drop)]
 pub struct Registry {
-    pub listed: Vec<Served>, // mutable in OCaml
-    pub confirmed: Vec<Served>, // mutable in OCaml
-    pub registered: std::collections::HashMap<String, String>,
-    pub cache: std::collections::HashMap<String, ReadResult>,
-    pub read_skill: std::sync::Arc<dyn Fn(String, crate::mcp::Skill, Option<String>) -> Result<ReadResult, String /* RT-TODO polymorphic variant: Mismatch(String,String)|Failed(String) */> + Send + Sync>,
-    pub get_skill: std::sync::Arc<dyn Fn(String, String) -> Result<crate::mcp::Skill, String> + Send + Sync>,
-}
-// The ID each skill registered under, by server and URI.
-// mcp.readSkill / mcp.getSkill, injected by the host wiring.
-// RT-TODO: return type of key to pin in compile phase.
-pub fn key(server: String, uri: String) {
-    ((server + " ".to_string()) + uri)
+    pub listed: std::sync::Arc<std::sync::Mutex<Vec<Served>>>,
+    pub confirmed: std::sync::Arc<std::sync::Mutex<Vec<Served>>>,
+    // The ID each skill registered under, by server and URI.
+    pub registered: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+    pub cache:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, ReadResult>>>,
+    // mcp.readSkill / mcp.getSkill, injected by the host wiring.
+    pub read_skill: std::sync::Arc<
+        dyn Fn(String, crate::mcp::Skill, Option<String>) -> Result<ReadResult, ReadError>
+            + Send
+            + Sync
+            + Drop,
+    >,
+    pub get_skill: std::sync::Arc<
+        dyn Fn(String, String) -> Result<crate::mcp::Skill, String> + Send + Sync + Drop,
+    >,
 }
 
-// RT-TODO: return type of cache_key to pin in compile phase.
-pub fn cache_key(skill: crate::mcp::Skill, digest: String, file: String) {
-    ((((((skill.server + " ".to_string()) + skill.entry.uri) + " ".to_string()) + file.clone().unwrap_or_else(|| manifest_name)) + " ".to_string()) + digest)
+pub fn key(server: &str, uri: &str) -> String {
+    format!("{} {}", server, uri)
 }
 
-// RT-TODO: return type of create to pin in compile phase.
-pub fn create(read_skill: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~read_skill */, get_skill: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~get_skill */, entries: String) {
+pub fn cache_key(skill: &Served, digest: &str, file: Option<&str>) -> String {
+    format!(
+        "{} {} {} {}",
+        skill.server,
+        skill.entry.uri,
+        file.unwrap_or(manifest_name),
+        digest
+    )
+}
+
+pub fn create(
+    read_skill: std::sync::Arc<
+        dyn Fn(String, crate::mcp::Skill, Option<String>) -> Result<ReadResult, ReadError>
+            + Send
+            + Sync
+            + Drop,
+    >,
+    get_skill: std::sync::Arc<
+        dyn Fn(String, String) -> Result<crate::mcp::Skill, String> + Send + Sync + Drop,
+    >,
+    entries: Vec<(String, crate::mcp::Skill)>,
+) -> Registry {
     let (listed, _rejected) = accept(entries);
-    Registry { listed: listed.clone(), confirmed: Vec::new(), registered: std::collections::HashMap::new(), cache: std::collections::HashMap::new(), read_skill: read_skill.clone(), get_skill: get_skill.clone() }
-}
-
-// Registered skills with their IDs: listed first, then confirmed
-// (named by whole path, so they never take a listed skill's ID).
-// Unsafe or already-taken IDs are skipped.
-// RT-TODO: return type of registrations to pin in compile phase.
-pub fn registrations(registry: Registry) {
-    {
-    registry.registered.clear();
-    let confirmed = registry.confirmed.iter().cloned().map((|skill| { (skill, ((label(skill.server) + ":".to_string()) + (path_segments(skill.entry.uri)).join(&".".to_string()))) })).collect::<Vec<_>>();
-    let mut taken = Box::new(Vec::new());
-    (list_append(ids(registry.listed), confirmed) /* RT-TODO append helper */).iter().cloned().filter_map((|(skill, id)| { if (((!(crate::instructions::is_safe_segment(id)))) || (*taken).contains(&id)) { None } else { ({
-    *taken = cons(id, (*taken)) /* RT-TODO cons helper */;
-    registry.registered.insert((key(skill.server, skill.entry.uri)), id);
-    Some((skill, id))
-    }) } })).collect::<Vec<_>>()
+    Registry {
+        listed: std::sync::Arc::new(std::sync::Mutex::new(listed)),
+        confirmed: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        registered: std::sync::Arc::new(std::sync::Mutex::new(
+            std::collections::HashMap::new(),
+        )),
+        cache: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        read_skill,
+        get_skill,
     }
 }
 
-// SkillsChanged for one server: equal versions mean the same list;
-// otherwise confirmed skills of that server clear and the listed
-// set is replaced. Returns whether a reload is needed.
-// RT-TODO: return type of skills_changed to pin in compile phase.
-pub fn skills_changed(mut registry: Registry, server: String /* ~server */, entries: String) {
+/* Registered skills with their IDs: listed first, then confirmed
+   (named by whole path, so they never take a listed skill's ID).
+   Unsafe or already-taken IDs are skipped. */
+pub fn registrations(registry: &Registry) -> Vec<(Served, String)> {
+    registry.registered.lock().clear();
+    let confirmed: Vec<(Served, String)> = registry
+        .confirmed
+        .lock()
+        .iter()
+        .map(|skill| {
+            (
+                skill.clone(),
+                format!(
+                    "{}:{}",
+                    label(&skill.server),
+                    path_segments(&skill.entry.uri).join(".")
+                ),
+            )
+        })
+        .collect();
+    let mut candidates = ids(&registry.listed.lock());
+    candidates.extend(confirmed);
+    let mut taken: Vec<String> = Vec::new();
+    let mut result = Vec::new();
+    for (skill, id) in candidates {
+        if !crate::instructions::is_safe_segment(&id) || taken.contains(&id) {
+            continue;
+        }
+        taken.push(id.clone());
+        registry
+            .registered
+            .lock()
+            .insert(key(&skill.server, &skill.entry.uri), id.clone());
+        result.push((skill, id));
+    }
+    result
+}
+
+/* SkillsChanged for one server: equal versions mean the same list;
+   otherwise confirmed skills of that server clear and the listed
+   set is replaced. Returns whether a reload is needed. */
+pub fn skills_changed(
+    registry: &Registry,
+    server: &str,
+    entries: Vec<(String, crate::mcp::Skill)>,
+) -> bool {
     let (listed, _) = accept(entries);
-    let next = listed.iter().cloned().filter(|_x| (|skill| { (skill.server == server) })(_x.clone())).collect::<Vec<_>>();
-    let before = registry.listed.iter().cloned().filter(|_x| (|skill| { (skill.server == server) })(_x.clone())).collect::<Vec<_>>().iter().cloned().map((|skill| { skill.version })).collect::<Vec<_>>();
-    if ((next != Vec::new()) && (next.iter().cloned().map((|skill| { skill.version })).collect::<Vec<_>>() == before)) { false } else { ({
-    registry.confirmed = registry.confirmed.iter().cloned().filter(|_x| (|skill| { (skill.server != server) })(_x.clone())).collect::<Vec<_>>();
-    registry.listed = list_append(registry.listed.iter().cloned().filter(|_x| (|skill| { (skill.server != server) })(_x.clone())).collect::<Vec<_>>(), next) /* RT-TODO append helper */;
-    true
-    }) }
-}
-
-// Read one verified file, cached by server/skill/digest. Errors
-// carry the LoadError reason shape.
-// RT-TODO: return type of read to pin in compile phase.
-pub fn read(registry: Registry, skill: crate::mcp::Skill, id: String, digest: String, file: String) {
-    let cache_key = cache_key(skill, digest, file);
-    match registry.cache.get(&cache_key).cloned() {
-    Some(cached) => { Ok(cached) },
-    None => { (match registry.read_skill(skill.server, skill.entry, file) {
-    Ok(result) => { registry.cache.insert(cache_key, result);
-    Ok(result) },
-    Err(Mismatch((check, detail))) => { let _ = check;
-    Err((format!("Failed to load {} of skill {}: {}", (file.clone().unwrap_or_else(|| manifest_name)), id, detail))) },
-    Err(Failed(detail)) => { Err((format!("Failed to load {} of skill {}: {}", (file.clone().unwrap_or_else(|| manifest_name)), id, detail))) }
-    }) }
-    }
-}
-
-// Materialize one registered skill: content is the cached SKILL.md
-// body when loaded once, else read now (and cached).
-// RT-TODO: return type of materialize to pin in compile phase.
-pub fn materialize(registry: Registry, (skill, id): String /* RT-TODO pattern param type */) {
-    let content = match registry.cache.get(&(cache_key(skill, skill.manifest, None))).cloned() {
-    Some(cached) => { Ok((cached.body.clone().unwrap_or_else(|| "".to_string()))) },
-    None => { (read(registry, skill, id, skill.manifest, None)).clone().map((|result| { result.body.clone().unwrap_or_else(|| "".to_string()) })) }
-    };
-    content.clone().map((|content| { {
-    crate::instructions::register_origin_version(id, skill.version);
-    Record /* RT-TODO record type */ { id: id.clone(), name: id, description: (if (skill.description == "".to_string()) { None } else { Some(skill.description) }), autoinvoke: None, path: crate::instructions::uri(manifest_name, id), content: content.clone(), files: skill.files.iter().cloned().map((|(file, _digest)| { (file, "".to_string()) })).collect::<Vec<_>>(), origin_server: Some(skill.server) }
-    } }))
-}
-
-// Virtual files besides SKILL.md, by path; bodies load on
-// use through the registry, not through the record.
-// RT-TODO: return type of skills to pin in compile phase.
-pub fn skills(registry: Registry) {
-    registrations(registry).iter().cloned().filter_map((|registration| { match materialize(registry, registration) {
-    Ok(skill) => { Some(skill) },
-    Err(_) => { None }
-    } })).collect::<Vec<_>>()
-}
-
-// The resolver: [<server>:<SKILL.md uri>] confirms through
-// skills/get, registers, and answers the ID.
-// RT-TODO: return type of resolve to pin in compile phase.
-pub fn resolve(mut registry: Registry, id: String) {
-    match address(id) {
-    None => { Ok(None) },
-    Some((server, uri)) => { ({
-    let _ = (registrations(registry));
-    match registry.registered.get(&(key(server, uri))).cloned() {
-    Some(known) => { Ok((Some(known))) },
-    None => { (match registry.get_skill(server, uri) {
-    Err(detail) => { Err((format!("MCP server \"{}\" did not confirm {}: {}", server, uri, detail))) },
-    Ok(entry) => { let (accepted, _) = accept(vec![(server, entry)]);
+    let next: Vec<Served> = listed
+        .into_iter()
+        .filter(|skill| skill.server == server)
+        .collect();
+    let before: Vec<String> = registry
+        .listed
+        .lock()
+        .iter()
+        .filter(|skill| skill.server == server)
+        .map(|skill| skill.version.clone())
+        .collect();
+    if !next.is_empty()
+        && next
+            .iter()
+            .map(|skill| skill.version.clone())
+            .collect::<Vec<_>>()
+            == before
     {
-    registry.confirmed = list_append(registry.confirmed, accepted) /* RT-TODO append helper */;
-    let _ = (registrations(registry));
-    Ok((registry.registered.get(&(key(server, entry.uri))).cloned()))
-    } }
-    }) }
-    }
-    }) }
+        false
+    } else {
+        registry
+            .confirmed
+            .lock()
+            .retain(|skill| skill.server != server);
+        let mut listed = registry.listed.lock();
+        listed.retain(|skill| skill.server != server);
+        listed.extend(next);
+        true
     }
 }
 
+/* Read one verified file, cached by server/skill/digest. Errors
+   carry the LoadError reason shape. */
+pub fn read(
+    registry: &Registry,
+    skill: &Served,
+    id: &str,
+    digest: &str,
+    file: Option<String>,
+) -> Result<ReadResult, String> {
+    let cache_key = cache_key(skill, digest, file.as_deref());
+    if let Some(cached) = registry.cache.lock().get(&cache_key) {
+        return Ok(cached.clone());
+    }
+    match (registry.read_skill)(skill.server.clone(), skill.entry.clone(), file.clone()) {
+        Ok(result) => {
+            registry.cache.lock().insert(cache_key, result.clone());
+            Ok(result)
+        }
+        Err(error) => {
+            let detail = match error {
+                ReadError::Mismatch(_check, detail) => detail,
+                ReadError::Failed(detail) => detail,
+            };
+            Err(format!(
+                "Failed to load {} of skill {}: {}",
+                file.as_deref().unwrap_or(manifest_name),
+                id,
+                detail
+            ))
+        }
+    }
+}
+
+/* Materialize one registered skill: content is the cached SKILL.md
+   body when loaded once, else read now (and cached). */
+pub fn materialize(
+    registry: &Registry,
+    skill: &Served,
+    id: &str,
+) -> Result<crate::instructions::Skill, String> {
+    let content = match registry
+        .cache
+        .lock()
+        .get(&cache_key(skill, &skill.manifest, None))
+    {
+        Some(cached) => Ok(cached.body.clone().unwrap_or_default()),
+        None => read(registry, skill, id, &skill.manifest, None)
+            .map(|result| result.body.unwrap_or_default()),
+    }?;
+    let _: () = crate::instructions::register_origin_version(id, &skill.version);
+    Ok(crate::instructions::Skill {
+        id: id.to_string(),
+        name: id.to_string(),
+        description: if skill.description.is_empty() {
+            None
+        } else {
+            Some(skill.description.clone())
+        },
+        autoinvoke: None,
+        path: crate::instructions::uri(Some(manifest_name), id),
+        content,
+        // Virtual files besides SKILL.md, by path; bodies load on
+        // use through the registry, not through the record.
+        files: skill
+            .files
+            .iter()
+            .map(|(file, _digest)| (file.clone(), String::new()))
+            .collect(),
+        origin_server: Some(skill.server.clone()),
+    })
+}
+
+pub fn skills(registry: &Registry) -> Vec<crate::instructions::Skill> {
+    registrations(registry)
+        .iter()
+        .filter_map(|(skill, id)| materialize(registry, skill, id).ok())
+        .collect()
+}
+
+/* The resolver: [<server>:<SKILL.md uri>] confirms through
+   skills/get, registers, and answers the ID. */
+pub fn resolve(registry: &Registry, id: &str) -> Result<Option<String>, String> {
+    let (server, uri) = match address(id) {
+        None => return Ok(None),
+        Some(address) => address,
+    };
+    registrations(registry);
+    if let Some(known) = registry.registered.lock().get(&key(&server, &uri)) {
+        return Ok(Some(known.clone()));
+    }
+    match (registry.get_skill)(server.clone(), uri.clone()) {
+        Err(detail) => Err(format!(
+            "MCP server \"{}\" did not confirm {}: {}",
+            server, uri, detail
+        )),
+        Ok(entry) => {
+            let entry_uri = entry.uri.clone();
+            let (accepted, _) = accept(vec![(server.clone(), entry)]);
+            registry.confirmed.lock().extend(accepted);
+            registrations(registry);
+            Ok(registry
+                .registered
+                .lock()
+                .get(&key(&server, &entry_uri))
+                .cloned())
+        }
+    }
+}

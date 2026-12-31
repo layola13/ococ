@@ -10,10 +10,14 @@ use super::*;
 
 // wait/cancel coverage: image/video generation registers a
 // session background job when the payload names a session.
-pub fn register_media_job(payload: _, kind: _, id: _) {
-    match string_field(payload, "sessionID") {
+pub fn register_media_job(payload: &Json, kind: crate::background_jobs::Kind, id: &str) {
+    match string_field(payload.clone(), "sessionID") {
         Some(session_id) => {
-            { let _ = crate::background_jobs::register(/*~session_id*/ session_id, /*~kind*/ kind, /*~id*/ id, /*?path*/ string_field(payload, "path"), /*?model*/ string_field(payload, "model"), ()); }
+            let mut options = crate::background_jobs::RegisterOptions::new();
+            options.id = Some(id.to_string());
+            options.path = string_field(payload.clone(), "path");
+            options.model = string_field(payload.clone(), "model");
+            let _ = crate::background_jobs::register(&session_id, kind, options);
         }
         None => {
             ()
@@ -21,77 +25,81 @@ pub fn register_media_job(payload: _, kind: _, id: _) {
     }
 }
 
-pub fn multipart_body(fields: _, file: _) {
-    let mut boundary = format!("{}{}", "----opencode", (rt_stub_random_int(1000000000)).to_string());
-    let mut buf = String::with_capacity(1024 as usize);
-    for __x in fields { (|(name, value)| { buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{}\r\n", boundary, name, value)); })(__x); }
+pub fn multipart_body(fields: Vec<(String, String)>, file: Option<(String, String, String, String)>) -> (String, String) {
+    let boundary = format!("----opencode{}", rt_stub_random_int(1000000000));
+    let mut buf = String::with_capacity(1024);
+    for (name, value) in fields {
+        buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{}\r\n", boundary, name, value));
+    }
     match file {
         Some((name, filename, mime, bytes)) => {
-            { buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"; \
-             filename=\"{}\"\r\nContent-Type: {}\r\n\r\n", boundary, name, filename, mime)); }
-            { buf.push_str(&bytes); }
-            { buf.push_str(&"\r\n"); }
+            buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n", boundary, name, filename, mime));
+            buf.push_str(&bytes);
+            buf.push_str("\r\n");
         }
         None => {
             ()
         }
     }
-    { buf.push_str(&format!("--{}--\r\n", boundary)); }
-    (boundary, buf.clone())
+    buf.push_str(&format!("--{}--\r\n", boundary));
+    (boundary, buf)
 }
 
-pub fn multipart_files(fields: _, files: _) {
-    let mut boundary = format!("{}{}", "----opencode", (rt_stub_random_int(1000000000)).to_string());
-    let mut buf = String::with_capacity(1024 as usize);
-    for __x in fields { (|(name, value)| { buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{}\r\n", boundary, name, value)); })(__x); }
-    for __x in files { (|(name, filename, mime, bytes)| {
-        { buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"; \
-            filename=\"{}\"\r\nContent-Type: {}\r\n\r\n", boundary, name, filename, mime)); }
-        { buf.push_str(&bytes); }
-        { buf.push_str(&"\r\n"); }
-    })(__x); }
-    { buf.push_str(&format!("--{}--\r\n", boundary)); }
-    (boundary, buf.clone())
+pub fn multipart_files(fields: Vec<(String, String)>, files: Vec<(String, String, String, String)>) -> (String, String) {
+    let boundary = format!("----opencode{}", rt_stub_random_int(1000000000));
+    let mut buf = String::with_capacity(1024);
+    for (name, value) in fields {
+        buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{}\r\n", boundary, name, value));
+    }
+    for (name, filename, mime, bytes) in files {
+        buf.push_str(&format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n", boundary, name, filename, mime));
+        buf.push_str(&bytes);
+        buf.push_str("\r\n");
+    }
+    buf.push_str(&format!("--{}--\r\n", boundary));
+    (boundary, buf)
 }
 
-pub fn data_uri_parts(image: _) {
+pub fn data_uri_parts(image: &str) -> (String, String) {
     if (((image.len() as i64) > 5) && (image[0 as usize..(0 + 5) as usize].to_string() == "data:")) {
         match image.as_bytes().iter().position(|__c| *__c == b',').map(|__i| __i as i64) {
             Some(comma) => {
-                let mut header = image[5 as usize..(5 + (comma - 5)) as usize].to_string();
-                let mut mime = match (header.split(b';' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).as_slice() {
-                    [mime, ..] if (mime != "") => {
-                        mime
+                let header = image[5 as usize..(5 + (comma - 5)) as usize].to_string();
+                let mime = match header.split(';').next() {
+                    Some(mime) if (mime != "") => {
+                        mime.to_string()
                     }
                     _ => {
-                        "image/png"
+                        "image/png".to_string()
                     }
                 };
-                (mime, crate::provider_media::base64_decode(image[(comma + 1) as usize..((comma + 1) + (((image.len() as i64) - comma) - 1)) as usize].to_string()))
+                // RT-TODO: decoded bytes ride in a String (OCaml string);
+                // lossy conversion pending a byte-string representation.
+                (mime, String::from_utf8_lossy(&crate::provider_media::base64_decode(&image[(comma + 1) as usize..])).into_owned())
             }
             None => {
-                ("image/png", image)
+                ("image/png".to_string(), image.to_string())
             }
         }
     } else {
-        ("image/png", image)
+        ("image/png".to_string(), image.to_string())
     }
 }
 
-pub fn generate_image_inner(env: _, payload: _, attempt: _) {
-    let mut ref_ = crate::server_media::model_ref(payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
-    match resolve(env, ref_, "image") {
+pub fn generate_image_inner(env: &Env, payload: &Json, attempt: &mut AttemptState) -> Result<Json, crate::server_media::GenError> {
+    let ref_ = crate::server_media::model_ref(payload.clone()).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    match resolve(env, &ref_, "image") {
         Ok(resolved) => {
-            match require_secret(resolved) {
+            match require_secret(&resolved) {
                 Ok(secret) => {
-                    match route_for(resolved, crate::provider_media::Image) {
+                    match route_for(&resolved, crate::provider_media::Kind::Image) {
                         None => {
-                            Err(unsupported_route(resolved, crate::provider_media::Image))
+                            Err(unsupported_route(&resolved, crate::provider_media::Kind::Image))
                         }
                         Some(route) => {
-                            let mut images = match crate::json::find("images", payload) {
+                            let mut images = match crate::json::find("images".to_string(), payload.clone()) {
                                 Some(Json::Array(items)) => {
-                                    items.into_iter().filter_map(|item| match (string_field(item, "data"), string_field(item, "mime"), string_field(item, "url")) {
+                                    items.into_iter().filter_map(|item| match (string_field(item.clone(), "data"), string_field(item.clone(), "mime"), string_field(item.clone(), "url")) {
                                         (Some(data), Some(mime), _) => {
                                             Some(format!("data:{};base64,{}", mime, data))
                                         }
@@ -107,12 +115,12 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                     Vec::new()
                                 }
                             };
-                            let mut mask = match crate::json::find("mask", payload) {
+                            let mut mask = match crate::json::find("mask".to_string(), payload.clone()) {
                                 Some(Json::String(mask)) => {
                                     Some(mask)
                                 }
                                 Some(asset @ Json::Object(_)) => {
-                                    match (string_field(asset, "data"), string_field(asset, "mime"), string_field(asset, "url")) {
+                                    match (string_field(asset.clone(), "data"), string_field(asset.clone(), "mime"), string_field(asset.clone(), "url")) {
                                         (Some(data), Some(mime), _) => {
                                             Some(format!("data:{};base64,{}", mime, data))
                                         }
@@ -132,14 +140,14 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                     None
                                 }
                             };
-                            let mut request = crate::provider_media::image_request(/*~model*/ resolved.model.model_id, /*~prompt*/ string_field(payload, "prompt").unwrap_or(""), /*?n*/ int_field(payload, "n"), /*?aspect*/ string_field(payload, "aspect"), /*?resolution*/ string_field(payload, "resolution"), /*~images*/ images, /*?mask*/ mask, /*?native*/ crate::json::find("native", payload), ());
+                            let mut request = crate::provider_media::image_request(/*~model*/ resolved.model.model_id, /*~prompt*/ string_field(payload, "prompt").unwrap_or(""), /*?n*/ int_field(payload, "n"), /*?aspect*/ string_field(payload, "aspect"), /*?resolution*/ string_field(payload, "resolution"), /*~images*/ images, /*?mask*/ mask, /*?native*/ crate::json::find("native".to_string(), payload.clone()), ());
                             let mut provider = {
                                 // openai-compatible/images entrypoint: compatible hosts
                                 // default to hosted URLs, so response_format defaults to
                                 // b64_json except on GPT Image models, which reject it;
                                 // settings override, native response_format: null drops it.
-                                let mut package = resolved.model.package.unwrap_or("");
-                                let mut contains = |needle| crate::provider_media::contains_sub(package, needle);
+                                let package = resolved.model.package.clone().unwrap_or_default();
+                                let contains = |needle: &str| crate::provider_media::contains_sub(&package, needle);
                                 if contains("/openrouter/") {
                                     "openrouter"
                                 } else {
@@ -152,30 +160,30 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                             if contains("/openai-compatible/") {
                                                 "openai-compatible"
                                             } else {
-                                                ref_.provider
+                                                ref_.provider.clone()
                                             }
                                         }
                                     }
                                 }
                             };
-                            let mut base_url = base_url_of(resolved, route);
-                            let mut default_response_format = if ((provider == "openai-compatible") && (!(crate::provider_media::contains_sub(resolved.model.model_id, "gpt-image") || crate::provider_media::contains_sub(resolved.model.model_id, "chatgpt-image")))) {
+                            let base_url = base_url_of(&resolved, &route);
+                            let mut default_response_format = if ((provider == "openai-compatible") && (!(crate::provider_media::contains_sub(&resolved.model.model_id, "gpt-image") || crate::provider_media::contains_sub(&resolved.model.model_id, "chatgpt-image")))) {
                                 // http.headers/body/query overlay (xai-images.test.ts):
                                 // request-level headers join, body fields win over
                                 // native, query appends to the path.
-                                Some(match settings_native(resolved) {
+                                Some(match settings_native(&resolved) {
                                     Some(native) => {
-                                        match crate::json::find("response_format", native) {
+                                        match crate::json::find("response_format".to_string(), native) {
                                             Some(Json::String(format)) => {
                                                 format
                                             }
                                             _ => {
-                                                "b64_json"
+                                                "b64_json".to_string()
                                             }
                                         }
                                     }
                                     None => {
-                                        "b64_json"
+                                        "b64_json".to_string()
                                     }
                                 })
                             // Alibaba http.body.parameters merges field by
@@ -183,13 +191,13 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                             } else {
                                 None
                             };
-                            match image_body(/*~provider*/ provider, /*~base_url*/ base_url, /*~default_response_format*/ default_response_format, route, request) {
+                            match image_body(Some(&provider), base_url.as_deref(), default_response_format.as_deref(), &route, &request) {
                                 Err(error) => {
-                                    Err(media_error(ref_.provider, error))
+                                    Err(media_error(None, &ref_.provider, &error))
                                 }
                                 Ok(body) => {
-                                    let mut http = crate::json::find("http", payload);
-                                    let mut extra_headers = match http.and_then(|h| crate::json::find("headers", h)) {
+                                    let mut http = crate::json::find("http".to_string(), payload.clone());
+                                    let mut extra_headers = match http.clone().and_then(|h| crate::json::find("headers".to_string(), h)) {
                                         Some(Json::Object(fields)) => {
                                             fields.into_iter().filter_map(|__arg| match __arg {
                                                 (name, Json::String(value)) => {
@@ -204,17 +212,17 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                             Vec::new()
                                         }
                                     };
-                                    let mut body = match http.and_then(|h| crate::json::find("body", h)) {
+                                    let mut body = match http.clone().and_then(|h| crate::json::find("body".to_string(), h)) {
                                         Some(overlay) => {
-                                            match (crate::json::find("parameters", body), crate::json::find("parameters", overlay)) {
+                                            match (crate::json::find("parameters".to_string(), body.clone()), crate::json::find("parameters".to_string(), overlay.clone())) {
                                                 (Some(base @ Json::Object(_)), Some(over @ Json::Object(_))) => {
-                                                    crate::provider_media::merge(crate::provider_media::merge(body, overlay), Json::Object(vec![("parameters", crate::provider_media::merge(base, over))]))
+                                                    crate::provider_media::merge(crate::provider_media::merge(body.clone(), overlay.clone()), Json::Object(vec![("parameters".to_string(), crate::provider_media::merge(base, over))]))
                                                 }
                                                 // Multipart text fields (MediaInput.appendFields):
                                                 // strings as-is, every other value JSON-encoded;
                                                 // reserved route-owned fields cannot be overlaid.
                                                 _ => {
-                                                    crate::provider_media::merge(body, overlay)
+                                                    crate::provider_media::merge(body.clone(), overlay)
                                                 }
                                             }
                                         }
@@ -222,7 +230,7 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                             body
                                         }
                                     };
-                                    let mut query = match http.and_then(|h| crate::json::find("query", h)) {
+                                    let mut query = match http.and_then(|h| crate::json::find("query".to_string(), h)) {
                                         Some(Json::Object(fields)) => {
                                             fields.into_iter().filter_map(|__arg| match __arg {
                                                 (name, Json::String(value)) => {
@@ -239,17 +247,17 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                         // prompt is reserved, scalar fields ride along.
                                         }
                                     };
-                                    let mut input = crate::provider_media::openai_image_input(/*~provider*/ provider, /*~base_url*/ base_url);
-                                    let mut path = format!("{}{}", crate::provider_media::path_of(route, /*~model*/ resolved.model.model_id, /*~voice*/ "", /*~edit*/ ((images != Vec::new()) && (input != crate::provider_media::References))), if (query == Vec::new()) {
-                                        ""
+                                    let input = crate::provider_media::openai_image_input(&provider, base_url.as_deref());
+                                    let mut path = format!("{}{}", crate::provider_media::path_of(&route, &resolved.model.model_id, "", ((!images.is_empty()) && (input != crate::provider_media::OpenaiImageInput::References))), if query.is_empty() {
+                                        String::new()
                                     } else {
-                                        format!("{}{}", "?", query.join(&"&"))
+                                        format!("{}{}", "?", query.join("&"))
                                     });
-                                    let mut is_inline = |image| (((image.len() as i64) > 5) && (image[0 as usize..(0 + 5) as usize].to_string() == "data:"));
-                                    let mut form_fields = |reserved, body| {
+                                    let is_inline = |image: &String| (((image.len() as i64) > 5) && (image[0 as usize..(0 + 5) as usize].to_string() == "data:"));
+                                    let form_fields = |reserved: Vec<&str>, body: Json| {
                                         match body {
                                             Json::Object(fields) => {
-                                                fields.into_iter().filter_map(|(k, v)| if reserved.contains(&k) {
+                                                fields.into_iter().filter_map(|(k, v)| if reserved.contains(&k.as_str()) {
                                                     None
                                                 } else {
                                                     Some((k, match v {
@@ -271,53 +279,49 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                             }
                                         }
                                     };
-                                    let mut effective_mask = crate::provider_media::image_mask(request);
-                                    match if ((ref_.provider == "cloudflare-workers-ai") && crate::provider_media::cloudflare_flux2(resolved.model.model_id)) {
-                                        let mut files = images.into_iter().enumerate().map(|(__i, __x)| (|index, image| {
-                                            let mut (mime, bytes) = data_uri_parts(image);
+                                    let effective_mask = crate::provider_media::image_mask(&request);
+                                    match if ((ref_.provider == "cloudflare-workers-ai") && crate::provider_media::cloudflare_flux2(&resolved.model.model_id)) {
+                                        let files = images.clone().into_iter().enumerate().map(|(__i, __x)| (|index, image| {
+                                            let (mime, bytes) = data_uri_parts(&image);
                                             (format!("input_image_{}", index), format!("image_{}", index), mime, bytes)
                                         })(__i as i64, __x)).collect::<Vec<_>>();
-                                        let mut fields = { let mut __v = vec![("prompt", string_field(payload, "prompt").unwrap_or(""))]; __v.extend(form_fields(vec!["prompt", "image_b64"], body)); __v };
-                                        let mut (boundary, multipart) = multipart_files(fields, files);
-                                        post(env, resolved, route, /*~path*/ path, /*~body*/ multipart, /*~headers*/ extra_headers, /*~content_type*/ format!("{}{}", "multipart/form-data; boundary=", boundary), /*~attempt*/ attempt, secret)
+                                        let mut fields = { let mut __v = vec![("prompt".to_string(), string_field(payload.clone(), "prompt").unwrap_or_default())]; __v.extend(form_fields(vec!["prompt", "image_b64"], body.clone())); __v };
+                                        let (boundary, multipart) = multipart_files(fields, files);
+                                        post(env, &resolved, &route, path.clone(), multipart, Some(format!("multipart/form-data; boundary={}", boundary)), Some(extra_headers.clone()), None, Some(&mut *attempt), &secret)
                                     } else {
-                                        if (((((route.id == "openai-images") && (input == crate::provider_media::Edits)) && (images != Vec::new())) && images.iter().all(|__x| (is_inline)(__x.clone()))) && ((effective_mask == None) || match effective_mask { None => true, Some(__x) => (is_inline)(__x) })) {
-                                            let mut files = { let mut __v = images.into_iter().enumerate().map(|(__i, __x)| (|index, image| {
-                                                let mut (mime, bytes) = data_uri_parts(image);
-                                                (if (provider == "deepinfra") {
-                                                    "image"
-                                                } else {
-                                                    "image[]"
-                                                }, format!("image-{}", index), mime, bytes)
+                                        if (((((route.id == "openai-images") && (input == crate::provider_media::OpenaiImageInput::Edits)) && (!images.is_empty())) && images.iter().all(|__x| is_inline(__x))) && ((effective_mask == None) || match &effective_mask { None => true, Some(__x) => is_inline(__x) })) {
+                                            let files = { let mut __v = images.clone().into_iter().enumerate().map(|(__i, __x)| (|index, image| {
+                                                let (mime, bytes) = data_uri_parts(&image);
+                                                ((if (provider == "deepinfra") { "image" } else { "image[]" }).to_string(), format!("image-{}", index), mime, bytes)
                                             })(__i as i64, __x)).collect::<Vec<_>>().clone(); __v.extend(match effective_mask {
                                                 Some(mask) => {
-                                                    let mut (mime, bytes) = data_uri_parts(mask);
-                                                    vec![("mask", "mask", mime, bytes)]
+                                                    let (mime, bytes) = data_uri_parts(&mask);
+                                                    vec![("mask".to_string(), "mask".to_string(), mime, bytes)]
                                                 }
                                                 None => {
                                                     Vec::new()
                                                 }
                                             }); __v };
-                                            let mut fields = { let mut __v = vec![("model", resolved.model.model_id), ("prompt", string_field(payload, "prompt").unwrap_or(""))].clone(); __v.extend(form_fields(vec!["model", "prompt", "image", "image[]", "images", "mask"], body)); __v };
-                                            let mut (boundary, multipart) = multipart_files(fields, files);
-                                            post(env, resolved, route, /*~path*/ path, /*~body*/ multipart, /*~headers*/ extra_headers, /*~content_type*/ format!("{}{}", "multipart/form-data; boundary=", boundary), /*~attempt*/ attempt, secret)
+                                            let fields = { let mut __v = vec![("model".to_string(), resolved.model.model_id.clone()), ("prompt".to_string(), string_field(payload.clone(), "prompt").unwrap_or_default())]; __v.extend(form_fields(vec!["model", "prompt", "image", "image[]", "images", "mask"], body.clone())); __v };
+                                            let (boundary, multipart) = multipart_files(fields, files);
+                                            post(env, &resolved, &route, path.clone(), multipart, Some(format!("multipart/form-data; boundary={}", boundary)), Some(extra_headers.clone()), None, Some(&mut *attempt), &secret)
                                         } else {
                                             // Streaming image route (native stream): fold the SSE
                                             // events through collectImageResponse; a stream without
                                             // a completed image is incomplete-stream, not empty.
-                                            post(env, resolved, route, /*~path*/ path, /*~body*/ crate::json::to_string(body), /*~headers*/ extra_headers, /*~attempt*/ attempt, secret)
+                                            post(env, &resolved, &route, path.clone(), crate::json::to_string(body.clone()), None, Some(extra_headers.clone()), None, Some(&mut *attempt), &secret)
                                         }
                                     } {
                                         Ok((info, text)) => {
-                                            if crate::ai_media_outcomes::is_sse_body(text) {
-                                                match crate::ai_media_outcomes::collect_image_events(/*~route_name*/ route.name, crate::ai_media_outcomes::sse_events(text)) {
+                                            if crate::ai_media_outcomes::is_sse_body(&text) {
+                                                match crate::ai_media_outcomes::collect_image_events(&route.name, crate::ai_media_outcomes::sse_events(&text)) {
                                                     Err(error) => {
-                                                        Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: error.problem, status: Some(info.status), retry_after_ms: None })
+                                                        Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: "provider".to_string(), message: error.problem.clone(), status: Some(info.status), retry_after_ms: None })
                                                     }
                                                     Ok(collected) => {
-                                                        Ok(Json::Object({ let mut __v = vec![("images", Json::Array(collected.images.into_iter().map(|(b64, format)| Json::Object(vec![("type", Json::String("image")), ("data", Json::String(b64)), ("mime", Json::String(format!("{}{}", "image/", format)))])).collect::<Vec<_>>()))].clone(); __v.extend(usage_fields(Json::Object(match collected.usage {
+                                                        Ok(Json::Object({ let mut __v = vec![("images".to_string(), Json::Array(collected.images.into_iter().map(|(b64, format)| Json::Object(vec![("type".to_string(), Json::String("image".to_string())), ("data".to_string(), Json::String(b64)), ("mime".to_string(), Json::String(format!("image/{}", format)))])).collect::<Vec<_>>()))]; __v.extend(usage_fields(&Json::Object(match collected.usage {
                                                             Some(usage) => {
-                                                                vec![("usage", usage)]
+                                                                vec![("usage".to_string(), usage)]
                                                             }
                                                             None => {
                                                                 Vec::new()
@@ -327,64 +331,70 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                                 }
                                             } else {
                                                 if (route.id == "interactions-images") {
-                                                    match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
+                                                    match parse_json_body(Some(info.status), &ref_.provider, &text) {
                                                         Ok(started) => {
-                                                            let mut job_id = string_field(started, "id");
-                                                            let mut interval_ms = int_field(payload, "pollIntervalMs").unwrap_or(2000);
-                                                            fn poll(json: _, attempts: _) {
-                                                                match crate::provider_media::interactions_status(json) {
-                                                                    "running" if (attempts > 0) => {
-                                                                        match job_id {
+                                                            let job_id = string_field(started.clone(), "id");
+                                                            let interval_ms = int_field(payload.clone(), "pollIntervalMs").unwrap_or(2000);
+                                                            let poll_result = {
+                                                                let mut json = started;
+                                                                let mut attempts: i64 = 120;
+                                                                loop {
+                                                                    if ((crate::provider_media::interactions_status(&json) == "running") && (attempts > 0)) {
+                                                                        match &job_id {
                                                                             None => {
-                                                                                Ok(json)
+                                                                                break Ok(json);
                                                                             }
                                                                             Some(id) => {
                                                                                 if (interval_ms > 0) {
-                                                                                    std::thread::sleep(std::time::Duration::from_secs_f64(((interval_ms as f64) / 1000.)))
+                                                                                    std::thread::sleep(std::time::Duration::from_secs_f64(((interval_ms as f64) / 1000.0)));
                                                                                 }
-                                                                                match get(env, resolved, route, /*~path*/ format!("{}{}", "/interactions/", url_encode(id)), /*~attempt*/ attempt, secret) {
+                                                                                match get(env, &resolved, &route, format!("/interactions/{}", url_encode(id.clone())), Some(&mut *attempt), &secret) {
                                                                                     // Queued Interactions job: start returns an id, poll
                                                                                     // GET /interactions/{id} until terminal, then decode
                                                                                     // model_output images (image-job/google-interactions).
                                                                                     Ok((info, text)) => {
-                                                                                        match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
+                                                                                        match parse_json_body(Some(info.status), &ref_.provider, &text) {
                                                                                             Ok(next) => {
-                                                                                                poll(next, (attempts - 1))
+                                                                                                json = next;
+                                                                                                attempts = (attempts - 1);
                                                                                             }
-                                                                                            Err(__err) => Err(__err),
+                                                                                            Err(__err) => {
+                                                                                                break Err(__err);
+                                                                                            }
                                                                                         }
                                                                                     }
-                                                                                    Err(__err) => Err(__err),
+                                                                                    Err(__err) => {
+                                                                                        break Err(__err);
+                                                                                    }
                                                                                 }
                                                                             }
                                                                         }
-                                                                    }
-                                                                    _ => {
-                                                                        Ok(json)
+                                                                    } else {
+                                                                        break Ok(json);
                                                                     }
                                                                 }
-                                                            }
-                                                            match poll(started, 120) {
+                                                            };
+                                                            match poll_result {
                                                                 Ok(json) => {
-                                                                    let mut status = crate::provider_media::interactions_status(json);
-                                                                    let mut id_text = job_id.unwrap_or("");
+                                                                    let status = crate::provider_media::interactions_status(&json);
+                                                                    let id_text = job_id.clone().unwrap_or_default();
                                                                     if (status == "running") {
-                                                                        Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: format!("{} generation {} has not finished; await it                            before reading the result", route.name, id_text), status: Some(info.status), retry_after_ms: None })
+                                                                        Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: "provider".to_string(), message: format!("{} generation {} has not finished; await it                            before reading the result", route.name, id_text), status: Some(info.status), retry_after_ms: None })
                                                                     } else {
                                                                         if (status == "cancelled") {
-                                                                            Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: format!("{} generation {} was cancelled", route.name, id_text), status: Some(info.status), retry_after_ms: None })
+                                                                            Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: "provider".to_string(), message: format!("{} generation {} was cancelled", route.name, id_text), status: Some(info.status), retry_after_ms: None })
                                                                         } else {
                                                                             if (status == "failed") {
-                                                                                let mut errors = crate::provider_media::interactions_errors(json);
-                                                                                let mut codes = errors.into_iter().map(fst).collect::<Vec<_>>();
-                                                                                let mut messages = errors.into_iter().filter_map(|(_, message)| if (message == "") {
+                                                                                let errors = crate::provider_media::interactions_errors(&json);
+                                                                                let codes = errors.iter().map(|(code, _)| code.clone()).collect::<Vec<_>>();
+                                                                                let messages = errors.into_iter().filter_map(|(_, message)| if (message == "") {
                                                                                     None
                                                                                 } else {
                                                                                     Some(message)
                                                                                 }).collect::<Vec<_>>();
-                                                                                let mut reason = match (codes).as_slice() {
+                                                                                let reason = match codes.as_slice() {
                                                                                     [code, ..] => {
-                                                                                        match code {
+                                                                                        match code.as_str() {
                                                                                             "INVALID_ARGUMENT" | "FAILED_PRECONDITION" | "OUT_OF_RANGE" => {
                                                                                                 "invalid_request"
                                                                                             }
@@ -406,41 +416,41 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                                                                         "provider"
                                                                                     }
                                                                                 };
-                                                                                Err(crate::server_media::Provider_request { provider: ref_.provider, reason, message: format!("{} generation failed{}{}", route.name, if (codes == Vec::new()) {
+                                                                                Err(crate::server_media::GenError::Provider_request { provider: ref_.provider.clone(), reason: reason.to_string(), message: format!("{} generation failed{}{}", route.name, if codes.is_empty() {
                                                                                     ""
                                                                                 } else {
-                                                                                    format!("{}{}", " (", format!("{}{}", codes.join(&", "), ")"))
-                                                                                }, if (messages == Vec::new()) {
+                                                                                    format!("{}{}", " (", format!("{}{}", codes.join(", "), ")"))
+                                                                                }, if messages.is_empty() {
                                                                                     ""
                                                                                 } else {
-                                                                                    format!("{}{}", ": ", messages.join(&"\n"))
+                                                                                    format!("{}{}", ": ", messages.join("\n"))
                                                                                 }), status: Some(info.status), retry_after_ms: None })
                                                                             } else {
-                                                                                let mut metadata_key = if (ref_.provider == "google-vertex") {
+                                                                                let metadata_key = if (ref_.provider == "google-vertex") {
                                                                                     "vertex"
                                                                                 } else {
                                                                                     "google"
                                                                                 };
-                                                                                match crate::provider_media::decode_interactions_images(/*~metadata_key*/ metadata_key, route, json) {
+                                                                                match crate::provider_media::decode_interactions_images(metadata_key, &route, &json) {
                                                                                     Err(error) => {
-                                                                                        Err(media_error(/*~status*/ info.status, ref_.provider, error))
+                                                                                        Err(media_error(Some(info.status), &ref_.provider, &error))
                                                                                     }
                                                                                     Ok(result) => {
-                                                                                        let mut outputs = result.images.into_iter().map(|(kind, value, mime)| {
-                                                                                            let mut mime = mime.unwrap_or("image/png");
+                                                                                        let outputs = result.images.clone().into_iter().map(|(kind, value, mime)| {
+                                                                                            let mime = mime.unwrap_or_else(|| "image/png".to_string());
                                                                                             if (kind == "b64") {
-                                                                                                Ok(Json::Object(vec![("type", Json::String("image")), ("data", Json::String(value)), ("mime", Json::String(mime))]))
+                                                                                                Ok(Json::Object(vec![("type".to_string(), Json::String("image".to_string())), ("data".to_string(), Json::String(value)), ("mime".to_string(), Json::String(mime))]))
                                                                                             } else {
                                                                                                 if (kind == "ref") {
-                                                                                                    Ok(Json::Object(vec![("type", Json::String("image")), ("url", Json::String(value)), ("mime", Json::String(mime))]))
+                                                                                                    Ok(Json::Object(vec![("type".to_string(), Json::String("image".to_string())), ("url".to_string(), Json::String(value)), ("mime".to_string(), Json::String(mime))]))
                                                                                                 } else {
-                                                                                                    let mut request = crate::provider_transport::make_request(/*~url*/ value, /*~body*/ "", /*~method_*/ "GET", /*~headers*/ headers_for(resolved, secret), /*~auth*/ auth_of(resolved, secret), ());
-                                                                                                    match http_call(env, /*~attempt*/ attempt, request) {
+                                                                                                    let request = crate::provider_transport::make_request(&value, "", headers_for(&resolved, &secret), auth_of(&resolved, &secret), crate::provider_transport::default_timeouts(), "curl", "GET", "application/json", None, true);
+                                                                                                    match http_call(env, Some(&mut *attempt), &request) {
                                                                                                         Ok((info, bytes)) => {
-                                                                                                            Ok(Json::Object(vec![("type", Json::String("image")), ("data", Json::String(base64_encode(bytes))), ("mime", Json::String(crate::provider_transport::header_value("content-type", info.headers).unwrap_or(mime)))]))
+                                                                                                            Ok(Json::Object(vec![("type".to_string(), Json::String("image".to_string())), ("data".to_string(), Json::String(base64_encode(bytes))), ("mime".to_string(), Json::String(crate::provider_transport::header_value("content-type", &info.headers).unwrap_or(mime)))]))
                                                                                                         }
                                                                                                         Err(error) => {
-                                                                                                            Err(provider_error(ref_.provider, error))
+                                                                                                            Err(provider_error(&ref_.provider, &error))
                                                                                                         }
                                                                                                     }
                                                                                                 }
@@ -458,7 +468,7 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                                                                                 Err(error)
                                                                                             }
                                                                                             None => {
-                                                                                                Ok(Json::Object({ let mut __v = vec![("images", Json::Array(outputs.into_iter().filter_map(|__arg| match __arg {
+                                                                                                Ok(Json::Object({ let mut __v = vec![("images".to_string(), Json::Array(outputs.clone().into_iter().filter_map(|__arg| match __arg {
                                                                                                     Ok(v) => {
                                                                                                         Some(v)
                                                                                                     }
@@ -467,14 +477,14 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                                                                                     }
                                                                                                 }).collect::<Vec<_>>()))].clone(); __v.extend({ let mut __v = match result.usage {
                                                                                                     Some(usage) => {
-                                                                                                        vec![("usage", usage)]
+                                                                                                        vec![("usage".to_string(), usage)]
                                                                                                     // Files API download carries the provider
                                                                                                     // credential on its own origin.
                                                                                                     }
                                                                                                     None => {
                                                                                                         Vec::new()
                                                                                                     }
-                                                                                                }.clone(); __v.extend(vec![("native", result.native)]); __v }); __v }))
+                                                                                                }.clone(); __v.extend(vec![("native".to_string(), result.native.clone())]); __v }); __v }))
                                                                                             }
                                                                                         }
                                                                                     }
@@ -489,7 +499,7 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                                         Err(__err) => Err(__err),
                                                     }
                                                 } else {
-                                                    if ((route.id == "cloudflare-workers-ai-images") && match crate::json::parse(text) {
+                                                    if ((route.id == "cloudflare-workers-ai-images") && match crate::json::parse(text.clone()) {
                                                         Ok(_) => {
                                                             false
                                                         }
@@ -497,34 +507,34 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                                             true
                                                         }
                                                     }) {
-                                                        Ok(Json::Object(vec![("images", Json::Array(vec![Json::Object(vec![("type", Json::String("image")), ("data", Json::String(base64_encode(text))), ("mime", Json::String(crate::provider_media::sniff_image_mime(base64_encode(text)).unwrap_or("image/png")))])]))]))
+                                                        Ok(Json::Object(vec![("images".to_string(), Json::Array(vec![Json::Object(vec![("type".to_string(), Json::String("image".to_string())), ("data".to_string(), Json::String(base64_encode(text.clone()))), ("mime".to_string(), Json::String(crate::provider_media::sniff_image_mime(&base64_encode(text.clone())).unwrap_or_else(|| "image/png".to_string())))])]))]))
                                                     } else {
-                                                        match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
+                                                        match parse_json_body(Some(info.status), &ref_.provider, &text) {
                                                             Ok(json) => {
-                                                                match crate::provider_media::decode_images(/*?requested_format*/ match crate::json::find("output_format", body) {
+                                                                match crate::provider_media::decode_images(match crate::json::find("output_format".to_string(), body.clone()) {
                                                                     Some(Json::String(format)) => {
                                                                         Some(format)
                                                                     }
                                                                     _ => {
                                                                         None
                                                                     }
-                                                                }, route, json) {
+                                                                }.as_deref(), &route, &json) {
                                                                     Err(error) => {
-                                                                        Err(media_error(/*~status*/ info.status, ref_.provider, error))
+                                                                        Err(media_error(Some(info.status), &ref_.provider, &error))
                                                                     }
                                                                     Ok(result) => {
-                                                                        let mut outputs = result.images.into_iter().map(|(kind, value, mime)| if (kind == "b64") {
-                                                                            Ok(Json::Object(vec![("type", Json::String("image")), ("data", Json::String(value)), ("mime", Json::String(mime.unwrap_or("image/png")))]))
+                                                                        let outputs = result.images.clone().into_iter().map(|(kind, value, mime)| if (kind == "b64") {
+                                                                            Ok(Json::Object(vec![("type".to_string(), Json::String("image".to_string())), ("data".to_string(), Json::String(value)), ("mime".to_string(), Json::String(mime.unwrap_or_else(|| "image/png".to_string())))]))
                                                                         } else {
-                                                                            let mut request = crate::provider_transport::make_request(/*~url*/ value, /*~body*/ "", /*~method_*/ "GET", ());
-                                                                            match http_call(env, /*~attempt*/ attempt, request) {
+                                                                            let request = crate::provider_transport::make_request(&value, "", Vec::new(), crate::provider_transport::Auth::NoAuth, crate::provider_transport::default_timeouts(), "curl", "GET", "application/json", None, true);
+                                                                            match http_call(env, Some(&mut *attempt), &request) {
                                                                                 Ok((info, bytes)) => {
-                                                                                    let mut mime = crate::provider_transport::header_value("content-type", info.headers).unwrap_or(mime.unwrap_or("image/png"));
+                                                                                    let mime = crate::provider_transport::header_value("content-type", &info.headers).unwrap_or_else(|| mime.unwrap_or_else(|| "image/png".to_string()));
                                                                                     // Run API JSON models answer raw image bytes.
-                                                                                    Ok(Json::Object(vec![("type", Json::String("image")), ("data", Json::String(base64_encode(bytes))), ("mime", Json::String(mime))]))
+                                                                                    Ok(Json::Object(vec![("type".to_string(), Json::String("image".to_string())), ("data".to_string(), Json::String(base64_encode(bytes))), ("mime".to_string(), Json::String(mime))]))
                                                                                 }
                                                                                 Err(error) => {
-                                                                                    Err(provider_error(ref_.provider, error))
+                                                                                    Err(provider_error(&ref_.provider, &error))
                                                                                 }
                                                                             }
                                                                         }).collect::<Vec<_>>();
@@ -540,33 +550,33 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
                                                                                 Err(error)
                                                                             }
                                                                             None => {
-                                                                                Ok(Json::Object({ let mut __v = vec![("images", Json::Array(outputs.into_iter().filter_map(|__arg| match __arg {
+                                                                                Ok(Json::Object({ let mut __v = vec![("images".to_string(), Json::Array(outputs.clone().into_iter().filter_map(|__arg| match __arg {
                                                                                     Ok(v) => {
                                                                                         Some(v)
                                                                                     }
                                                                                     Err(_) => {
                                                                                         None
                                                                                     }
-                                                                                }).collect::<Vec<_>>()))].clone(); __v.extend({ let mut __v = usage_fields(json).clone(); __v.extend({ let mut __v = match result.native {
+                                                                                }).collect::<Vec<_>>()))].clone(); __v.extend({ let mut __v = usage_fields(&json); __v.extend({ let mut __v = match result.native {
                                                                                     Some(native) => {
-                                                                                        vec![("native", native)]
+                                                                                        vec![("native".to_string(), native)]
                                                                                     }
                                                                                     None => {
-                                                                                        match crate::json::find("native", json) {
+                                                                                        match crate::json::find("native".to_string(), json.clone()) {
                                                                                             Some(native) => {
                                                                                                 // URL results are downloaded so every image comes
                                                                                                 // back inline.
-                                                                                                vec![("native", native)]
+                                                                                                vec![("native".to_string(), native)]
                                                                                             }
                                                                                             None => {
                                                                                                 Vec::new()
                                                                                             }
                                                                                         }
                                                                                     }
-                                                                                }.clone(); __v.extend(if (result.warnings == Vec::new()) {
+                                                                                }.clone(); __v.extend(if result.warnings.is_empty() {
                                                                                     Vec::new()
                                                                                 } else {
-                                                                                    vec![("warnings", Json::Array(result.warnings.into_iter().map(|w| Json::String(w)).collect::<Vec<_>>()))]
+                                                                                    vec![("warnings".to_string(), Json::Array(result.warnings.clone().into_iter().map(|w| Json::String(w)).collect::<Vec<_>>()))]
                                                                                 }); __v }); __v }); __v }))
                                                                             }
                                                                         }
@@ -593,41 +603,41 @@ pub fn generate_image_inner(env: _, payload: _, attempt: _) {
     }
 }
 
-pub fn generate_image(env: _, payload: _) {
-    let mut id = format!("{}{}", "img_", crate::message.identifier::ascending(()));
+pub fn generate_image(env: &Env, payload: &Json) -> Result<Json, crate::server_media::GenError> {
+    let id = format!("img_{}", crate::message::identifier::ascending());
     // retryBeforeSecondRequest: a queued route's poll (or a result
     // download) is the second request; past it, never resubmit.
-    register_media_job(payload, crate::background_jobs::Image, id);
-    match one_shot(/*~guarded*/ true, generate_image_inner(env, payload)) {
+    register_media_job(payload, crate::background_jobs::Kind::Image, &id);
+    match one_shot(true, &|attempt: &mut AttemptState| generate_image_inner(env, payload, attempt)) {
         result @ Ok(_) => {
-            crate::background_jobs::settle_by_id(id, crate::background_jobs::Completed, string_field(payload, "path").unwrap_or(""));
+            crate::background_jobs::settle_by_id(&id, crate::background_jobs::Status::Completed, &string_field(payload.clone(), "path").unwrap_or_default());
             result
         }
         result @ Err(_) => {
-            crate::background_jobs::settle_by_id(id, crate::background_jobs::Error_status, "Image generation failed");
+            crate::background_jobs::settle_by_id(&id, crate::background_jobs::Status::Error_status, "Image generation failed");
             result
         }
     }
 }
 
 // ---------- generate.decisions ----------
-pub fn questions_of(payload: _) {
-    match crate::json::find("questions", payload) {
+pub fn questions_of(payload: &Json) -> Vec<crate::provider_media::Question> {
+    match crate::json::find("questions".to_string(), payload.clone()) {
         Some(Json::Array(items)) => {
-            items.into_iter().filter_map(|item| match (string_field(item, "type"), string_field(item, "name"), string_field(item, "instructions")) {
+            items.into_iter().filter_map(|item| match (string_field(item.clone(), "type").as_deref(), string_field(item.clone(), "name"), string_field(item.clone(), "instructions")) {
                 (Some("predicate"), Some(name), Some(instructions)) => {
-                    let mut criteria = crate::json::find("criteria", item);
-                    Some(crate::provider_media::Predicate { name, instructions, criteria_true: criteria.and_then(|c| string_field(c, "true")), criteria_false: criteria.and_then(|c| string_field(c, "false")) })
+                    let criteria = crate::json::find("criteria".to_string(), item.clone());
+                    Some(crate::provider_media::Question::Predicate { name, instructions, criteria_true: criteria.clone().and_then(|c| string_field(c, "true")), criteria_false: criteria.and_then(|c| string_field(c, "false")) })
                 }
                 (Some("choice"), Some(name), Some(instructions)) => {
-                    let mut choices = match crate::json::find("choices", item) {
+                    let choices = match crate::json::find("choices".to_string(), item.clone()) {
                         Some(Json::Array(choices)) => {
-                            choices.into_iter().filter_map(|choice| match choice {
+                            choices.into_iter().filter_map(|choice| match choice.clone() {
                                 Json::String(value) => {
                                     Some((value, None))
                                 }
                                 Json::Object(_) => {
-                                    string_field(choice, "value").map(|value| (value, string_field(choice, "description")))
+                                    string_field(choice.clone(), "value").map(|value| (value, string_field(choice, "description")))
                                 }
                                 _ => {
                                     None
@@ -638,10 +648,10 @@ pub fn questions_of(payload: _) {
                             Vec::new()
                         }
                     };
-                    Some(crate::provider_media::Choice { name, instructions, choices })
+                    Some(crate::provider_media::Question::Choice { name, instructions, choices })
                 }
                 (Some("score"), Some(name), Some(instructions)) => {
-                    let mut labels = match crate::json::find("labels", item) {
+                    let labels = match crate::json::find("labels".to_string(), item.clone()) {
                         Some(Json::Array(labels)) => {
                             labels.into_iter().filter_map(|__arg| match __arg {
                                 Json::String(s) => {
@@ -656,7 +666,7 @@ pub fn questions_of(payload: _) {
                             Vec::new()
                         }
                     };
-                    Some(crate::provider_media::Score { name, instructions, labels })
+                    Some(crate::provider_media::Question::Score { name, instructions, labels })
                 }
                 _ => {
                     None
@@ -669,25 +679,25 @@ pub fn questions_of(payload: _) {
     }
 }
 
-pub fn decision_parts(payload: _) {
-    match crate::json::find("input", payload) {
+pub fn decision_parts(payload: &Json) -> Vec<crate::provider_media::DecisionPart> {
+    match crate::json::find("input".to_string(), payload.clone()) {
         Some(Json::Array(items)) => {
-            items.into_iter().map(|item| match string_field(item, "type") {
+            items.into_iter().map(|item| match string_field(item.clone(), "type").as_deref() {
                 Some("file") => {
-                    match (string_field(item, "data"), string_field(item, "mime")) {
+                    match (string_field(item.clone(), "data"), string_field(item.clone(), "mime")) {
                         (Some(data), Some(mime)) => {
-                            crate::provider_media::Image_part(format!("data:{};base64,{}", mime, data))
+                            crate::provider_media::DecisionPart::ImagePart(format!("data:{};base64,{}", mime, data))
                         }
                         _ => {
-                            crate::provider_media::Text_part("")
+                            crate::provider_media::DecisionPart::TextPart(String::new())
                         }
                     }
                 }
                 Some("text") => {
-                    crate::provider_media::Text_part(string_field(item, "text").unwrap_or(""))
+                    crate::provider_media::DecisionPart::TextPart(string_field(item.clone(), "text").unwrap_or_default())
                 }
                 _ => {
-                    crate::provider_media::Json_part(item)
+                    crate::provider_media::DecisionPart::JsonPart(item)
                 }
             }).collect::<Vec<_>>()
         }
@@ -697,26 +707,28 @@ pub fn decision_parts(payload: _) {
     }
 }
 
-pub fn answer_json(__arg: _) {
+pub fn answer_json(__arg: &crate::provider_media::Answer) -> Json {
     match __arg {
-        crate::provider_media::Predicate_answer { name, probability, .. } => {
-            Json::Object(vec![("type", Json::String("predicate")), ("name", Json::String(name)), ("probability", Json::Number(format!("{}", probability)))])
+        crate::provider_media::Answer::PredicateAnswer { name, probability } => {
+            Json::Object(vec![("type".to_string(), Json::String("predicate".to_string())), ("name".to_string(), Json::String(name.clone())), ("probability".to_string(), Json::Number(format!("{}", probability)))])
         }
-        crate::provider_media::Choice_answer { name, choice, probabilities, confidence, .. } => {
-            Json::Object(vec![("type", Json::String("choice")), ("name", Json::String(name)), ("choice", Json::String(choice)), ("probabilities", Json::Object(probabilities.into_iter().map(|(k, v)| (k, Json::Number(format!("{}", v)))).collect::<Vec<_>>())), ("confidence", Json::Number(format!("{}", confidence)))])
+        crate::provider_media::Answer::ChoiceAnswer { name, choice, probabilities, confidence } => {
+            Json::Object(vec![("type".to_string(), Json::String("choice".to_string())), ("name".to_string(), Json::String(name.clone())), ("choice".to_string(), Json::String(choice.clone())), ("probabilities".to_string(), Json::Object(probabilities.iter().map(|(k, v)| (k.clone(), Json::Number(format!("{}", v)))).collect::<Vec<_>>())), ("confidence".to_string(), Json::Number(format!("{}", confidence)))])
         }
-        crate::provider_media::Score_answer { name, score, probabilities, confidence, .. } => {
-            Json::Object(vec![("type", Json::String("score")), ("name", Json::String(name)), ("score", Json::Number(format!("{}", score))), ("probabilities", Json::Array(probabilities.into_iter().map(|(index, label, p)| Json::Object(vec![("index", Json::Number((index).to_string())), ("label", Json::String(label)), ("probability", Json::Number(format!("{}", p)))])).collect::<Vec<_>>())), ("confidence", Json::Number(format!("{}", confidence)))])
+        crate::provider_media::Answer::ScoreAnswer { name, score, probabilities, confidence } => {
+            Json::Object(vec![("type".to_string(), Json::String("score".to_string())), ("name".to_string(), Json::String(name.clone())), ("score".to_string(), Json::Number(format!("{}", score))), ("probabilities".to_string(), Json::Array(probabilities.iter().map(|(index, label, p)| Json::Object(vec![("index".to_string(), Json::Number(index.to_string())), ("label".to_string(), Json::String(label.clone())), ("probability".to_string(), Json::Number(format!("{}", p)))])).collect::<Vec<_>>())), ("confidence".to_string(), Json::Number(format!("{}", confidence)))])
         }
-        crate::provider_media::Refusal_answer { name, message, .. } => {
-            Json::Object({ let mut __v = vec![("type", Json::String("refusal")), ("name", Json::String(name))].clone(); __v.extend(match message {
+        crate::provider_media::Answer::RefusalAnswer { name, message } => {
+            let mut fields = vec![("type".to_string(), Json::String("refusal".to_string())), ("name".to_string(), Json::String(name.clone()))];
+            fields.extend(match message {
                 Some(message) => {
-                    vec![("message", Json::String(message))]
+                    vec![("message".to_string(), Json::String(message.clone()))]
                 }
                 None => {
                     Vec::new()
                 }
-            }); __v })
+            });
+            Json::Object(fields)
         }
     }
 }
@@ -725,8 +737,8 @@ pub fn answer_json(__arg: _) {
 // vercel-ai-gateway,google,openai,cloudflare-workers-ai}.ts): the
 // route picks the protocol; Decision.generate shapes the body and
 // maps answers, transport goes through [post] for auth/baseURL.
-pub fn decision_api_of_route(route: _) {
-    match route.id {
+pub fn decision_api_of_route(route: &crate::provider_media::Route) -> Option<&'static str> {
+    match route.id.as_str() {
         "system-one" | "baseten-system-one" | "openrouter-system-one" => {
             Some("system-one")
         }
@@ -745,29 +757,19 @@ pub fn decision_api_of_route(route: _) {
     }
 }
 
-pub fn decision_model_parts(payload: _) {
-    match crate::json::find("input", payload) {
+pub fn decision_model_parts(payload: &Json) -> Vec<crate::decision::Part> {
+    match crate::json::find("input".to_string(), payload.clone()) {
         Some(Json::Array(items)) => {
-            items.into_iter().map(|item| match string_field(item, "type") {
-                Some("text") => {
-                    crate::decision::Text(string_field(item, "text").unwrap_or(""))
+            items.into_iter().map(|item| match string_field(item.clone(), "type") {
+                Some(kind) if (kind == "text") => {
+                    crate::decision::Part::Text(string_field(item.clone(), "text").unwrap_or_default())
                 }
-                kind @ Some("file" | "image" | "audio" | "video") => {
-                    let mut mime = string_field(item, "mime").unwrap_or("application/octet-stream");
-                    crate::decision::Media_part { media: crate::decision::Media { kind: match kind {
-                        Some("file") => {
-                            "file"
-                        }
-                        Some(k) => {
-                            k
-                        }
-                        None => {
-                            "file"
-                        }
-                    }, media_type: mime, base64: string_field(item, "data"), url: string_field(item, "url"), ref_provider: None, ref_id: None }, filename: string_field(item, "filename") }
+                Some(kind) if ((kind == "file") || (kind == "image") || (kind == "audio") || (kind == "video")) => {
+                    let mime = string_field(item.clone(), "mime").unwrap_or_else(|| "application/octet-stream".to_string());
+                    crate::decision::Part::Media_part { media: crate::decision::Media { kind, media_type: mime, base64: string_field(item.clone(), "data"), url: string_field(item.clone(), "url"), ref_provider: None, ref_id: None }, filename: string_field(item.clone(), "filename") }
                 }
                 _ => {
-                    crate::decision::Json_part(item)
+                    crate::decision::Part::Json_part(item)
                 }
             }).collect::<Vec<_>>()
         }

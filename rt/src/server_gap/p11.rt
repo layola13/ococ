@@ -179,7 +179,7 @@ let device_id =
     "experimental.push.device.remove" => { 
       rt_hashtbl_remove(&(state.push_devices), device_id); 
       persist_push(state); 
-      Some((*no_content.lock().unwrap()).clone()) } 
+      Some((*no_content.lock()).clone()) } 
     "experimental.push.device.update" => { (match 
             rt_hashtbl_find_opt(&(state.push_devices), device_id) { 
         None => { Some((push_device_not_found(device_id))) } 
@@ -222,7 +222,7 @@ let device_id =
           device.sessions = rt_list_remove_assoc(session_id, device.sessions); 
           device.updated = now_ms(()); 
           persist_push(state); 
-          Some((*no_content.lock().unwrap()).clone()) }  }) } 
+          Some((*no_content.lock()).clone()) }  }) } 
     "experimental.push.session.set" => { (match 
             parse_body(request) { 
         Error(response) => { Some(response) } 
@@ -236,7 +236,7 @@ let device_id =
     "experimental.push.session.remove" => { 
       rt_hashtbl_remove(&(state.push_session_bells), session_id); 
       persist_push(state); 
-      Some((*no_content.lock().unwrap()).clone()) } 
+      Some((*no_content.lock()).clone()) } 
     "experimental.push.settings.set" => { (match 
             parse_body(request) { 
         Error(response) => { Some(response) } 
@@ -417,7 +417,7 @@ match rt_arg { Some(crate::json::Json::Object(fields)) => {
                    array("bindings"), crons: 
                 array("crons") } } 
 
-    _ => { (*empty_manifest.lock().unwrap()).clone() }  }
+    _ => { (*empty_manifest.lock()).clone() }  }
 }
 
 // RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:7613)
@@ -667,9 +667,9 @@ match rt_list_assoc_opt(artifact_manifest_file, files) {
            Ok(
              ArtifactBundle { entry: entry, 
 
-                          manifest: (*empty_manifest.lock().unwrap()).clone(), 
+                          manifest: (*empty_manifest.lock()).clone(), 
                            published: files, needs: 
-                       bundle_needs((*empty_manifest.lock().unwrap()).clone(), true), 
+                       bundle_needs((*empty_manifest.lock()).clone(), true), 
                         assets: files, 
                               server_files: vec![] }) }  }) } 
 
@@ -865,7 +865,7 @@ let sorted =
 
                                 rt_list_rev(
 
-                                included), rt_list_rev(omitted)) }))(rt_list_fold_left((std::sync::Arc::new(move |_rt_arg0, _rt_arg1| { let (included, omitted) = _rt_arg0; let (path, content) = _rt_arg1; let size = rt_string_length(content); if (((size > (64 * 1024)) || (((*total.lock().unwrap()).clone() + size) > (256 * 1024))) || !((crate::tool_edit::is_valid_utf8(content)))) { (included, rt_cons((path, crate::json::Json::Number(((size).to_string()))), omitted)) } else { { *total.lock().unwrap() = ((*total.lock().unwrap()).clone() + size); (rt_cons((path, crate::json::Json::String(content)), included), omitted) } } })), (vec![], vec![]), sorted))
+                                included), rt_list_rev(omitted)) }))(rt_list_fold_left((std::sync::Arc::new(move |_rt_arg0, _rt_arg1| { let (included, omitted) = _rt_arg0; let (path, content) = _rt_arg1; let size = rt_string_length(content); if (((size > (64 * 1024)) || (((*total.lock()).clone() + size) > (256 * 1024))) || !((crate::tool_edit::is_valid_utf8(content)))) { (included, rt_cons((path, crate::json::Json::Number(((size).to_string()))), omitted)) } else { { *total.lock() = ((*total.lock()).clone() + size); (rt_cons((path, crate::json::Json::String(content)), included), omitted) } } })), (vec![], vec![]), sorted))
 }
 
 pub fn artifact_files_of_item(item: crate::json::Json) -> RtValue {

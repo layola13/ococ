@@ -15,7 +15,6 @@ pub fn find_inbox(runner: &SessionRunner, id: &str) -> Option<InboxItem> {
     runner
         .inbox
         .lock()
-        .unwrap()
         .iter()
         .find(|item| item.id == id)
         .cloned()
@@ -73,7 +72,7 @@ pub fn admit(
                 Some((_, item)) => Ok(item),
                 None => {
                     let seq = {
-                        let mut next = runner.next_seq.lock().unwrap();
+                        let mut next = runner.next_seq.lock();
                         let seq = *next;
                         *next += 1;
                         seq
@@ -89,7 +88,7 @@ pub fn admit(
                         seq,
                         time_created: crate::message::now_ms(),
                     };
-                    runner.inbox.lock().unwrap().push(item.clone());
+                    runner.inbox.lock().push(item.clone());
                     (runner.on_event)(&Event::PromptAdmitted(item.clone()));
                     Ok(item)
                 }
@@ -102,7 +101,6 @@ pub fn pending(runner: &SessionRunner, session_id: &str) -> Vec<InboxItem> {
     runner
         .inbox
         .lock()
-        .unwrap()
         .iter()
         .filter(|item| item.session_id == session_id)
         .cloned()
@@ -115,7 +113,7 @@ pub fn set_delivery(
     id: &str,
     delivery: Delivery,
 ) -> bool {
-    let mut inbox = runner.inbox.lock().unwrap();
+    let mut inbox = runner.inbox.lock();
     match inbox
         .iter_mut()
         .find(|item| item.id == id && item.session_id == session_id)
@@ -170,7 +168,7 @@ pub fn promotable(
 // Within that boundary, compact before promoting even earlier
 // steers so their text stays verbatim after the checkpoint.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum InboxKind {
     User,
     Synthetic,
@@ -178,14 +176,14 @@ pub enum InboxKind {
     Move,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PlanItem {
     pub plan_id: String,
     pub kind: InboxKind,
     pub delivery: Delivery,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Reach {
     SteerReach,
     ControlReach,
@@ -200,7 +198,7 @@ pub fn reach_to_string(reach: Reach) -> &'static str {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Boundary {
     Empty,
     Parked,
@@ -259,7 +257,7 @@ pub fn plan(pending: &[PlanItem], reach: Reach) -> Boundary {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Position {
     Fresh(bool), // forced
     BetweenTurns,
@@ -269,11 +267,14 @@ pub enum Position {
 // OCaml type promotable (shadows the promotable fn in OCaml too;
 // here the type is PromotableKind to keep both names usable).
 // RT-TODO: rename back if Rattle allows type/fn name sharing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum PromotableKind {
     PromotableInput,
     PromotableSteer,
 }
+
+// Cross-module name for OCaml Session_runner.promotable.
+pub type Promotable = PromotableKind;
 
 pub fn reach_of(position: Position, entering: bool, promotable: PromotableKind) -> Reach {
     match position {
@@ -297,13 +298,13 @@ pub fn reach_of(position: Position, entering: bool, promotable: PromotableKind) 
 // ---------- active ownership / interrupt ----------
 
 pub fn is_active(runner: &SessionRunner, session_id: &str) -> bool {
-    runner.active.lock().unwrap().contains_key(session_id)
+    runner.active.lock().contains_key(session_id)
 }
 
 // Idle interruption is a no-op returning false; interrupting an
 // active run is accepted once and settles at the next boundary.
 pub fn interrupt(runner: &SessionRunner, session_id: &str) -> bool {
-    let active = runner.active.lock().unwrap();
+    let active = runner.active.lock();
     match active.get(session_id) {
         None => false,
         Some(flag) => {
@@ -318,7 +319,7 @@ pub fn interrupt(runner: &SessionRunner, session_id: &str) -> bool {
 }
 
 pub fn interrupted(runner: &SessionRunner, session_id: &str) -> bool {
-    match runner.active.lock().unwrap().get(session_id) {
+    match runner.active.lock().get(session_id) {
         Some(flag) => flag.load(Ordering::SeqCst),
         None => false,
     }
@@ -446,6 +447,7 @@ pub fn retry_delay_ms(
     }
 }
 
+#[derive(Drop)]
 pub struct RetryState {
     pub general: i64,
     pub timeouts: i64,
@@ -456,13 +458,13 @@ pub struct RetryState {
     // hook-rewritten delays included.
     pub unreachable_started_ms: Option<i64>,
     pub unreachable_count: i64,
-    pub jitter: Box<dyn Fn() -> f64 + Send + Sync>,
-    pub now_ms: Box<dyn Fn() -> i64 + Send + Sync>,
+    pub jitter: Box<dyn Fn() -> f64 + Send + Sync + Drop>,
+    pub now_ms: Box<dyn Fn() -> i64 + Send + Sync + Drop>,
 }
 
 pub fn fresh_retry_state(
-    jitter: Option<Box<dyn Fn() -> f64 + Send + Sync>>,
-    now_ms: Option<Box<dyn Fn() -> i64 + Send + Sync>>,
+    jitter: Option<Box<dyn Fn() -> f64 + Send + Sync + Drop>>,
+    now_ms: Option<Box<dyn Fn() -> i64 + Send + Sync + Drop>>,
 ) -> RetryState {
     RetryState {
         general: 0,
@@ -475,7 +477,7 @@ pub fn fresh_retry_state(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct RetryPolicyDecision {
     pub delay_ms: i64,
     pub retry: bool,

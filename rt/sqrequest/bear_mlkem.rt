@@ -7,463 +7,554 @@
 
 // ML-KEM-768 (FIPS 203) pure OCaml.  See mlkem.mli.
 // Parameters: k=3, eta1=eta2=2, du=10, dv=4, q=3329, n=256.
+//
+// OCaml binary strings map to Vec<u8> here (contract: bytes ->
+// Vec<u8>); OCaml int is i64, Int64 lanes are u64. invalid_arg
+// maps to Err with the verbatim message, except keygen whose
+// caller has no error channel (seeds are always 32 bytes
+// there), so it panics with the verbatim message instead of
+// faking a key.
+
+pub type Bytes = Vec<u8>;
 
 // ---- Keccak-f[1600] ----
 
-pub fn keccak_rc() {
-  vec![ 0x0000000000000001u64, 0x0000000000008082u64, 0x800000000000808au64,
-     0x8000000080008000u64, 0x000000000000808bu64, 0x0000000080000001u64,
-     0x8000000080008081u64, 0x8000000000008009u64, 0x000000000000008au64,
-     0x0000000000000088u64, 0x0000000080008009u64, 0x000000008000000au64,
-     0x000000008000808bu64, 0x800000000000008bu64, 0x8000000000008089u64,
-     0x8000000000008003u64, 0x8000000000008002u64, 0x8000000000000080u64,
-     0x000000000000800au64, 0x800000008000000au64, 0x8000000080008081u64,
-     0x8000000000008080u64, 0x0000000080000001u64, 0x8000000080008008u64 ]
+pub const KECCAK_RC: [u64; 24] = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808a,
+    0x8000000080008000, 0x000000000000808b, 0x0000000080000001,
+    0x8000000080008081, 0x8000000000008009, 0x000000000000008a,
+    0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+    0x000000008000808b, 0x800000000000008b, 0x8000000000008089,
+    0x8000000000008003, 0x8000000000008002, 0x8000000000000080,
+    0x000000000000800a, 0x800000008000000a, 0x8000000080008081,
+    0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+];
 
 // rotation offsets r[x][y], lane index x + 5*y
-} // RT-TODO: value binding, call-site shape
-
-pub fn keccak_rot() {
-  vec![ 0, 1, 62, 28, 27,
-     36, 44, 6, 55, 20,
-     3, 10, 43, 25, 39,
-     41, 45, 15, 21, 8,
-     18, 2, 61, 56, 14 ]
+pub const KECCAK_ROT: [i64; 25] = [
+    0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45,
+    15, 21, 8, 18, 2, 61, 56, 14,
+];
 
 // pi: destination lane of lane (x,y) is (y, (2x+3y) mod 5)
-} // RT-TODO: value binding, call-site shape
-
-pub fn keccak_pi() {
-  crate::array::init(25, (|i|)
-      let x = i % 5 and y = i / 5 ;
-      y + (5 * ((2 * x + 3 * y) % 5)))
-} // RT-TODO: value binding, call-site shape
-
-pub fn rotl64<T0, T1>(v: T0, n: T1) {
-  if n == 0 { v
-  } else { Int64.(logor (shift_left v n) (shift_right_logical v (64 - n)))
+pub fn keccak_pi(i: i64) -> i64 {
+    let x = i % 5;
+    let y = i / 5;
+    y + (5 * ((2 * x + 3 * y) % 5))
 }
 
+pub fn rotl64(v: u64, n: i64) -> u64 {
+    if n == 0 {
+        v
+    } else {
+        (v << (n as u32)) | (v >> ((64 - n) as u32))
+    }
 }
-pub fn keccak_f1600(st: Vec<i64>) {
-  let c = crate::array::make(5, 0)L and d = crate::array::make(5, 0)L ;
-  let b = crate::array::make(25, 0)L ;
-  for round = 0 to 23 { /*RT-TODO do*/
-    for x = 0 to 4 { /*RT-TODO do*/
-      c.(x) =
-        Int64.(
-          logxor st.(x)
-            (logxor st.(x + 5)
-               (logxor st.(x + 10) (logxor st.(x + 15) st.(x + 20)))))
-    };
-    for x = 0 to 4 { /*RT-TODO do*/
-      d.(x) = crate::int64::logxor(c).((x + 4) % 5) (rotl64 c.((x + 1) % 5) 1)
-    };
-    for i = 0 to 24 { /*RT-TODO do*/
-      st.(i) = crate::int64::logxor(st).(i) d.(i % 5)
-    };
-    for i = 0 to 24 { /*RT-TODO do*/
-      b.(keccak_pi.(i)) = rotl64 st.(i) keccak_rot.(i)
-    };
-    for y = 0 to 4 { /*RT-TODO do*/
-      for x = 0 to 4 { /*RT-TODO do*/
-        st.(x + (5 * y)) =
-          Int64.(
-            logxor b.(x + (5 * y))
-              (logand
-                 (lognot b.(((x + 1) % 5) + (5 * y)))
-                 b.(((x + 2) % 5) + (5 * y))))
-      }
-    };
-    st.(0) = crate::int64::logxor(st).(0) keccak_rc.(round)
-  }
+
+pub fn keccak_f1600(st: &mut [u64; 25]) {
+    let mut c = [0u64; 5];
+    let mut d = [0u64; 5];
+    let mut b = [0u64; 25];
+    for round in 0..=23usize {
+        for x in 0..=4usize {
+            c[x] = st[x] ^ st[x + 5] ^ st[x + 10] ^ st[x + 15] ^ st[x + 20];
+        }
+        for x in 0..=4usize {
+            d[x] = c[(x + 4) % 5] ^ rotl64(c[(x + 1) % 5], 1);
+        }
+        for i in 0..=24usize {
+            st[i] ^= d[i % 5];
+        }
+        for i in 0..=24usize {
+            b[keccak_pi(i as i64) as usize] =
+                rotl64(st[i], KECCAK_ROT[i]);
+        }
+        for y in 0..=4usize {
+            for x in 0..=4usize {
+                st[x + (5 * y)] = b[x + (5 * y)]
+                    ^ ((!b[((x + 1) % 5) + (5 * y)])
+                        & b[((x + 2) % 5) + (5 * y)]);
+            }
+        }
+        st[0] ^= KECCAK_RC[round];
+    }
+}
 
 // Sponge with byte suffix (SHA3: 0x06, SHAKE: 0x1f), pad10*1.
-}
-
-pub fn sponge<T0, T1, T4, T5>(rate: T0, suffix: T1, input: String, out_len: i64, arg4: T4 /*RT-TODO pattern :*/, string_: T5) {
-  let st = crate::array::make(25, 0)L ;
-  let absorb_block off len =
-    for i = 0 to len - 1 { /*RT-TODO do*/
-      let lane = i / 8 and sh = 8 * (i % 8) ;
-      st.(lane) =
-        Int64.(
-          logxor st.(lane)
-            (shift_left (of_int (crate::char::code(input).[off + i])) sh))
+pub fn sponge(rate: i64, suffix: i64, input: &[u8], out_len: i64) -> Bytes {
+    fn absorb_block(st: &mut [u64; 25], input: &[u8], off: i64, len: i64) {
+        for i in 0..len {
+            let lane = (i / 8) as usize;
+            let sh = (8 * (i % 8)) as u32;
+            st[lane] ^= (input[(off + i) as usize] as u64) << sh;
+        }
     }
-  ;
-  let n = crate::string::length(input) ;
-  let pos = 0 ;
-  while n - pos >= rate { /*RT-TODO do*/
-    absorb_block pos rate;
-    keccak_f1600 st;
-    pos:  pos + rate
-  };
-  // final block: remaining bytes + suffix + top bit
-  let rem = n - pos ;
-  absorb_block pos rem;
-  let lane = rem / 8 and sh = 8 * (rem % 8) ;
-  st.(lane) =
-    Int64.(logxor st.(lane) (shift_left (of_int suffix) sh));
-  let last = rate - 1 ;
-  st.(last / 8) =
-    Int64.(
-      logxor st.(last / 8)
-        (shift_left 0x80u64 (8 * (last % 8))));
-  keccak_f1600 st;
-  let out = crate::bytes::make(out_len) '\000' ;
-  let produced = 0 ;
-  while produced < out_len { /*RT-TODO do*/
-    let take = min rate (out_len - produced) ;
-    for i = 0 to take - 1 { /*RT-TODO do*/
-      let lane = i / 8 and sh = 8 * (i % 8) ;
-      crate::bytes::set(out, (produced + i))
-        (crate::char::chr
-           Int64.(to_int (logand (shift_right_logical st.(lane) sh) 0xffu64)))
-    };
-    produced:  produced + take;
-    if produced < out_len { keccak_f1600 st
-  };
-  crate::bytes::to_string(out)
+    let mut st = [0u64; 25];
+    let n = input.len() as i64;
+    let mut pos: i64 = 0;
+    while n - pos >= rate {
+        absorb_block(&mut st, input, pos, rate);
+        keccak_f1600(&mut st);
+        pos += rate;
+    }
+    // final block: remaining bytes + suffix + top bit
+    let rem = n - pos;
+    absorb_block(&mut st, input, pos, rem);
+    let lane = (rem / 8) as usize;
+    let sh = (8 * (rem % 8)) as u32;
+    st[lane] ^= (suffix as u64) << sh;
+    let last = rate - 1;
+    st[(last / 8) as usize] ^= 0x80u64 << ((8 * (last % 8)) as u32);
+    keccak_f1600(&mut st);
+    let mut out = vec![0u8; out_len as usize];
+    let mut produced: i64 = 0;
+    while produced < out_len {
+        let take = std::cmp::min(rate, out_len - produced);
+        for i in 0..take {
+            let lane = (i / 8) as usize;
+            let sh = (8 * (i % 8)) as u32;
+            out[(produced + i) as usize] =
+                ((st[lane] >> sh) & 0xff) as u8;
+        }
+        produced += take;
+        if produced < out_len {
+            keccak_f1600(&mut st);
+        }
+    }
+    out
 }
 
-}
-pub fn sha3_256<T0>(s: T0) {
- sponge , 136 , 0x06 s 32
-}
-
-pub fn sha3_512<T0>(s: T0) {
- sponge , 72 , 0x06 s 64
+pub fn sha3_256(s: &[u8]) -> Bytes {
+    sponge(136, 0x06, s, 32)
 }
 
-pub fn shake128<T0, T1>(s: T0, len: T1) {
- sponge , 168 , 0x1f s len
+pub fn sha3_512(s: &[u8]) -> Bytes {
+    sponge(72, 0x06, s, 64)
 }
 
-pub fn shake256<T0, T1>(s: T0, len: T1) {
- sponge , 136 , 0x1f s len
+pub fn shake128(s: &[u8], len: i64) -> Bytes {
+    sponge(168, 0x1f, s, len)
+}
+
+pub fn shake256(s: &[u8], len: i64) -> Bytes {
+    sponge(136, 0x1f, s, len)
+}
 
 // ---- ML-KEM-768 core ----
-}
 
-pub const Q: i64 = 3329; // RT-TODO: value q
+pub const Q: i64 = 3329;
+pub const K: i64 = 3;
+pub const EK_LEN: i64 = 1184;
+pub const DK_LEN: i64 = 2400;
+pub const CT_LEN: i64 = 1088;
 
-pub const K: i64 = 3; // RT-TODO: value k
-
-pub const EK_LEN: i64 = 1184; // RT-TODO: value ek_len
-
-pub const DK_LEN: i64 = 2400; // RT-TODO: value dk_len
-
-pub const CT_LEN: i64 = 1088; // RT-TODO: value ct_len
-
+// 256 coeffs mod q
 pub type Poly = Vec<i64>;
 
-pub fn poly_zero<T1, T2>(arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
- crate::array::make(256, 0)
+pub fn poly_zero() -> Poly {
+    vec![0; 256]
 }
 
-pub fn modq<T0>(x: T0) {
-  let r = x % q ;
-  if r < 0 { r + q } else { r
+pub fn modq(x: i64) -> i64 {
+    let r = x % Q;
+    if r < 0 { r + Q } else { r }
 }
 
+pub fn bit_rev7(i: i64) -> i64 {
+    let mut r: i64 = 0;
+    for b in 0..=6i64 {
+        if i & (1 << b) != 0 {
+            r |= 1 << (6 - b);
+        }
+    }
+    r
 }
-pub fn bit_rev7<T0>(i: T0) {
-  let r = 0 ;
-  for b = 0 to 6 { /*RT-TODO do*/
-    if i & (1 << b) != 0 { r = r | (1 << (6 - b))
-  };
-  r
 
 // zeta powers: 17^(bitrev7(i))
+pub fn zeta_pow(i: i64) -> i64 {
+    let e = bit_rev7(i);
+    let mut acc: i64 = 1;
+    for _ in 1..=e {
+        acc = (acc * 17) % Q;
+    }
+    acc
 }
 
-}
-pub fn zeta_pow<T0>(i: T0) {
-  let e = bit_rev7 i ;
-  let acc = 1 ;
-  for _ = 1 to e { /*RT-TODO do*/
-    acc:  (acc * 17) % q
-  };
-  acc
-}
-
-pub fn ntt<T1, T2>(f: Poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
-  let f = crate::array::copy(f) ;
-  let len = 128 and kk = 1 ;
-  while len >= 2 { /*RT-TODO do*/
-    let start = 0 ;
-    while start < 256 { /*RT-TODO do*/
-      let zeta = zeta_pow kk ;
-      kk += 1;
-      for j = start to start + len - 1 { /*RT-TODO do*/
-        let t = (zeta * f.(j + len)) % q ;
-        f.(j + len) = modq (f.(j) - t);
-        f.(j) = modq (f.(j) + t)
-      };
-      start:  start + (2 * len)
-    };
-    len:  len / 2
-  };
-  f
+pub fn ntt(f_in: &Poly) -> Poly {
+    let mut f = f_in.clone();
+    let mut len: i64 = 128;
+    let mut kk: i64 = 1;
+    while len >= 2 {
+        let mut start: i64 = 0;
+        while start < 256 {
+            let zeta = zeta_pow(kk);
+            kk += 1;
+            for j in start..(start + len) {
+                let t = (zeta * f[(j + len) as usize]) % Q;
+                f[(j + len) as usize] = modq(f[j as usize] - t);
+                f[j as usize] = modq(f[j as usize] + t);
+            }
+            start += 2 * len;
+        }
+        len /= 2;
+    }
+    f
 }
 
-pub fn ntt_inv<T1, T2>(f: Poly, arg1: T1 /*RT-TODO pattern :*/, poly: T2) {
-  let f = crate::array::copy(f) ;
-  let len = 2 and kk = 127 ;
-  while len <= 128 { /*RT-TODO do*/
-    let start = 0 ;
-    while start < 256 { /*RT-TODO do*/
-      let zeta = zeta_pow kk ;
-      kk -= 1;
-      for j = start to start + len - 1 { /*RT-TODO do*/
-        let t = f.(j) ;
-        f.(j) = modq (t + f.(j + len));
-        f.(j + len) = (zeta * modq (f.(j + len) - t)) % q
-      };
-      start:  start + (2 * len)
-    };
-    len:  len * 2
-  };
-  crate::array::map((|x| (x * 3303) % q), f)
+pub fn ntt_inv(f_in: &Poly) -> Poly {
+    let mut f = f_in.clone();
+    let mut len: i64 = 2;
+    let mut kk: i64 = 127;
+    while len <= 128 {
+        let mut start: i64 = 0;
+        while start < 256 {
+            let zeta = zeta_pow(kk);
+            kk -= 1;
+            for j in start..(start + len) {
+                let t = f[j as usize];
+                f[j as usize] = modq(t + f[(j + len) as usize]);
+                f[(j + len) as usize] =
+                    (zeta * modq(f[(j + len) as usize] - t)) % Q;
+            }
+            start += 2 * len;
+        }
+        len *= 2;
+    }
+    f.iter().map(|x| (x * 3303) % Q).collect()
 }
 
-pub fn mul_ntt<T2, T3>(a: Poly, b: Poly, arg2: T2 /*RT-TODO pattern :*/, poly: T3) {
-  let c = poly_zero () ;
-  for i = 0 to 127 { /*RT-TODO do*/
-    let gamma =
-      let e = (2 * bit_rev7 i) + 1 ;
-      let acc = 1 ;
-      for _ = 1 to e { /*RT-TODO do*/
-        acc:  (acc * 17) % q
-      };
-      acc
-    ;
-    let a0 = a.(2 * i) and a1 = a.((2 * i) + 1) ;
-    let b0 = b.(2 * i) and b1 = b.((2 * i) + 1) ;
-    c.(2 * i) = (a0 * b0 + (a1 * b1 % q * gamma)) % q;
-    c.((2 * i) + 1) = (a0 * b1 + (a1 * b0)) % q
-  };
-  c
+pub fn mul_ntt(a: &Poly, b: &Poly) -> Poly {
+    let mut c = poly_zero();
+    for i in 0..=127i64 {
+        let gamma = {
+            let e = (2 * bit_rev7(i)) + 1;
+            let mut acc: i64 = 1;
+            for _ in 1..=e {
+                acc = (acc * 17) % Q;
+            }
+            acc
+        };
+        let a0 = a[(2 * i) as usize];
+        let a1 = a[((2 * i) + 1) as usize];
+        let b0 = b[(2 * i) as usize];
+        let b1 = b[((2 * i) + 1) as usize];
+        c[(2 * i) as usize] =
+            (a0 * b0 + (a1 * b1 % Q * gamma)) % Q;
+        c[((2 * i) + 1) as usize] = (a0 * b1 + (a1 * b0)) % Q;
+    }
+    c
 }
 
-pub fn poly_add<T0, T1>(a: T0, b: T1) {
- crate::array::map2((|x, y| modq (x + y)), a, b)
+pub fn poly_add(a: &Poly, b: &Poly) -> Poly {
+    a.iter().zip(b.iter()).map(|(x, y)| modq(x + y)).collect()
 }
 
-pub fn poly_sub<T0, T1>(a: T0, b: T1) {
- crate::array::map2((|x, y| modq (x - y)), a, b)
+pub fn poly_sub(a: &Poly, b: &Poly) -> Poly {
+    a.iter().zip(b.iter()).map(|(x, y)| modq(x - y)).collect()
+}
+
+fn cat2(a: &[u8], b: &[u8]) -> Bytes {
+    let mut out = a.to_vec();
+    out.extend_from_slice(b);
+    out
+}
+
+fn sub(s: &[u8], off: i64, len: i64) -> Bytes {
+    s[off as usize..(off + len) as usize].to_vec()
+}
 
 // SampleNTT: SHAKE128(rho || b1 || b2), rejection sample.
+pub fn sample_ntt(rho: &[u8], b1: i64, b2: i64) -> Poly {
+    let mut seed = rho.to_vec();
+    seed.push(b1 as u8);
+    seed.push(b2 as u8);
+    // 3 bytes per candidate; 840 bytes is far beyond the expected
+    // ~1.03x256 candidates (accept prob 3329/4096 per candidate);
+    // regenerate with a longer squeeze if ever short, keeping the
+    // stream prefix identical (SHAKE prefix property).
+    let mut out_len: i64 = 1024;
+    loop {
+        let stream = shake128(&seed, out_len);
+        let mut f = poly_zero();
+        let mut j: i64 = 0;
+        let mut pos: i64 = 0;
+        while j < 256 && pos + 3 <= out_len {
+            let b0 = stream[pos as usize] as i64;
+            let b1v = stream[(pos + 1) as usize] as i64;
+            let b2v = stream[(pos + 2) as usize] as i64;
+            pos += 3;
+            let d1 = b0 + (256 * (b1v % 16));
+            let d2 = (b1v / 16) + (16 * b2v);
+            if d1 < Q && j < 256 {
+                f[j as usize] = d1;
+                j += 1;
+            }
+            if d2 < Q && j < 256 {
+                f[j as usize] = d2;
+                j += 1;
+            }
+        }
+        if j == 256 {
+            return f;
+        }
+        out_len *= 2;
+    }
 }
-
-pub fn sample_ntt<T0, T1, T2, T3, T4>(rho: T0, b1: T1, b2: T2, arg3: T3 /*RT-TODO pattern :*/, poly: T4) {
-  let seed = rho  /*RT-TODO concat*/ +  crate::string::make(1, (crate::char::chr(b1)))  /*RT-TODO concat*/ +  crate::string::make(1, (crate::char::chr(b2))) ;
-  // 3 bytes per candidate; 840 bytes is far beyond the expected
-// ~1.03x256 candidates (accept prob 3329/4096 per candidate);
-// regenerate with a longer squeeze if ever short, keeping the
-// stream prefix identical (SHAKE prefix property).
-  let /*RT-TODO rec*/ go out_len =
-    let stream = shake128 seed out_len ;
-    let f = poly_zero () ;
-    let j = 0 and pos = 0 ;
-    while j < 256 && pos + 3 <= out_len { /*RT-TODO do*/
-      let b0 = crate::char::code(stream).[pos] ;
-      let b1' = crate::char::code(stream).[pos + 1] ;
-      let b2' = crate::char::code(stream).[pos + 2] ;
-      pos:  pos + 3;
-      let d1 = b0 + (256 * (b1' % 16)) ;
-      let d2 = (b1' / 16) + (16 * b2') ;
-      if d1 < q && j < 256 { {
-        f.(j) = d1;
-        j += 1
-      };
-      if d2 < q && j < 256 { {
-        f.(j) = d2;
-        j += 1
-      }
-    };
-    if j == 256 { f } else { go (out_len * 2)
-  ;
-  go 1024
 
 // SamplePolyCBD eta=2: PRF = SHAKE256(seed || nonce, 128).
+pub fn sample_cbd(seed: &[u8], nonce: i64) -> Poly {
+    let mut input = seed.to_vec();
+    input.push(nonce as u8);
+    let stream = shake256(&input, 128);
+    let bit = |i: i64| -> i64 {
+        ((stream[(i / 8) as usize] as i64) >> (i % 8)) & 1
+    };
+    (0..256i64)
+        .map(|i| {
+            let x = bit(4 * i) + bit((4 * i) + 1);
+            let y = bit((4 * i) + 2) + bit((4 * i) + 3);
+            modq(x - y)
+        })
+        .collect()
 }
 
-}}}
-pub fn sample_cbd<T0, T1, T2, T3>(seed: T0, nonce: T1, arg2: T2 /*RT-TODO pattern :*/, poly: T3) {
-  let stream = shake256 (seed  /*RT-TODO concat*/ +  crate::string::make(1, (crate::char::chr(nonce)))) 128 ;
-  let bit i =
-    (crate::char::code(stream).[i / 8] >> (i % 8)) & 1
-  ;
-  crate::array::init(256, (|i|)
-      let x = bit (4 * i) + bit ((4 * i) + 1) ;
-      let y = bit ((4 * i) + 2) + bit ((4 * i) + 3) ;
-      modq (x - y))
+pub fn compress(d: i64, x: i64) -> i64 {
+    let pow2d = 1 << d;
+    ((x * pow2d * 2 + Q) / (2 * Q)) % pow2d
 }
 
-pub fn compress<T0, T1>(d: T0, x: T1) {
-  let pow2d = 1 << d ;
-  ((x * pow2d * 2 + q) / (2 * q)) % pow2d
+pub fn decompress(d: i64, y: i64) -> i64 {
+    let pow2d = 1 << d;
+    (y * Q + (pow2d / 2)) / pow2d
 }
-
-pub fn decompress<T0, T1>(d: T0, y: T1) {
-  let pow2d = 1 << d ;
-  (y * q + (pow2d / 2)) / pow2d
 
 // ByteEncode_d / ByteDecode_d, d in {1,4,10,12}.
+pub fn byte_encode(d: i64, f: &Poly) -> Bytes {
+    let mut out = vec![0u8; (32 * d) as usize];
+    let mut bitpos: i64 = 0;
+    for i in 0..=255i64 {
+        let v = if d == 12 {
+            f[i as usize] % Q
+        } else {
+            f[i as usize] % (1 << d)
+        };
+        for b in 0..d {
+            if v & (1 << b) != 0 {
+                let p = bitpos + b;
+                out[(p / 8) as usize] |= (1 << (p % 8)) as u8;
+            }
+        }
+        bitpos += d;
+    }
+    out
 }
 
-pub fn byte_encode<T0, T2, T3>(d: T0, f: Poly, arg2: T2 /*RT-TODO pattern :*/, string_: T3) {
-  let out = crate::bytes::make((32 * d)) '\000' ;
-  let bitpos = 0 ;
-  for i = 0 to 255 { /*RT-TODO do*/
-    let v = if d = 12 { f.(i) % q } else { f.(i) % (1 << d) ;
-    for b = 0 to d - 1 { /*RT-TODO do*/
-      if v & (1 << b) != 0 { {
-        let p = bitpos + b ;
-        crate::bytes::set(out, (p / 8))
-          (crate::char::chr((crate::char::code((crate::bytes::get(out, (p / 8)))) | (1 << (p % 8)))))
-      }
-    };
-    bitpos:  bitpos + d
-  };
-  crate::bytes::to_string(out)
+pub fn byte_decode(d: i64, s: &[u8], off: i64) -> Poly {
+    (0..256i64)
+        .map(|i| {
+            let mut v: i64 = 0;
+            for b in 0..d {
+                let p = (i * d) + b;
+                let bit = ((s[(off + (p / 8)) as usize] as i64)
+                    >> (p % 8))
+                    & 1;
+                v |= bit << b;
+            }
+            if d == 12 { v % Q } else { v }
+        })
+        .collect()
 }
 
-}}
-pub fn byte_decode<T0, T3, T4>(d: T0, s: String, off: i64, arg3: T3 /*RT-TODO pattern :*/, poly: T4) {
-  crate::array::init(256, (|i|)
-      let v = 0 ;
-      for b = 0 to d - 1 { /*RT-TODO do*/
-        let p = (i * d) + b ;
-        let bit = (crate::char::code(s).[off + (p / 8)] >> (p % 8)) & 1 ;
-        v:  v | (bit << b)
-      };
-      if d == 12 { v % q } else { v)
+pub fn encode_vec12(v: &[Poly]) -> Bytes {
+    let mut out = Vec::new();
+    for p in v {
+        out.extend_from_slice(&byte_encode(12, p));
+    }
+    out
 }
 
-}
-pub fn encode_vec12(v: Vec<Poly>) {
-  crate::string::concat("", (crate::array::to_list((crate::array::map((byte_encode 12), v)))))
-}
-
-pub fn decode_vec12<T0, T1>(s: T0, off: T1) {
-  crate::array::init(k, (|i| byte_decode 12 s (off + (384 * i))))
+pub fn decode_vec12(s: &[u8], off: i64) -> Vec<Poly> {
+    (0..K).map(|i| byte_decode(12, s, off + (384 * i))).collect()
 }
 
-pub fn matrix_a<T0>(rho: T0) {
-  crate::array::init(k, (|i| crate::array::init(k, (|j| sample_ntt rho j i))))
+pub fn matrix_a(rho: &[u8]) -> Vec<Vec<Poly>> {
+    (0..K)
+        .map(|i| (0..K).map(|j| sample_ntt(rho, j, i)).collect())
+        .collect()
+}
 
 // K-PKE.KeyGen from (rho, sigma)
+pub fn kpke_keygen(rho: &[u8], sigma: &[u8]) -> (Bytes, Bytes) {
+    let a = matrix_a(rho);
+    let s: Vec<Poly> = (0..K).map(|i| sample_cbd(sigma, i)).collect();
+    let e: Vec<Poly> =
+        (0..K).map(|i| sample_cbd(sigma, K + i)).collect();
+    let s_hat: Vec<Poly> = s.iter().map(|p| ntt(p)).collect();
+    let e_hat: Vec<Poly> = e.iter().map(|p| ntt(p)).collect();
+    let t_hat: Vec<Poly> = (0..K)
+        .map(|i| {
+            let mut acc = e_hat[i as usize].clone();
+            for j in 0..K {
+                acc = poly_add(
+                    &acc,
+                    &mul_ntt(
+                        &a[i as usize][j as usize],
+                        &s_hat[j as usize],
+                    ),
+                );
+            }
+            acc
+        })
+        .collect();
+    (
+        cat2(&encode_vec12(&t_hat), rho),
+        encode_vec12(&s_hat),
+    )
 }
 
-pub fn kpke_keygen<T0, T1>(rho: T0, sigma: T1) {
-  let a = matrix_a rho ;
-  let s = crate::array::init(k, (|i| sample_cbd sigma i)) ;
-  let e = crate::array::init(k, (|i| sample_cbd sigma (k + i))) ;
-  let s_hat = crate::array::map(ntt, s) ;
-  let e_hat = crate::array::map(ntt, e) ;
-  let t_hat =
-    crate::array::init(k, (|i|)
-        let acc = e_hat.(i) ;
-        for j = 0 to k - 1 { /*RT-TODO do*/
-          acc:  poly_add acc (mul_ntt a.(i).(j) s_hat.(j))
-        };
-        acc)
-  ;
-  (encode_vec12 t_hat  /*RT-TODO concat*/ +  rho, encode_vec12 s_hat)
-}
-
-pub fn kpke_encrypt<T0, T1, T2>(ek: T0, m: T1, coins: T2) {
-  let t_hat = decode_vec12 ek 0 ;
-  let rho = crate::string::sub(ek, (384 * k), 32) ;
-  let a = matrix_a rho ;
-  let r = crate::array::init(k, (|i| sample_cbd coins i)) ;
-  let e1 = crate::array::init(k, (|i| sample_cbd coins (k + i))) ;
-  let e2 = sample_cbd coins (2 * k) ;
-  let r_hat = crate::array::map(ntt, r) ;
-  let u =
-    crate::array::init(k, (|i|)
-        let acc = (poly_zero ()) ;
-        for j = 0 to k - 1 { /*RT-TODO do*/
-          acc:  poly_add acc (mul_ntt a.(j).(i) r_hat.(j))
-        };
-        poly_add (ntt_inv acc) e1.(i))
-  ;
-  let mu =
-    crate::array::map((decompress 1), (byte_decode 1 m 0))
-  ;
-  let v =
-    let acc = (poly_zero ()) ;
-    for j = 0 to k - 1 { /*RT-TODO do*/
-      acc:  poly_add acc (mul_ntt t_hat.(j) r_hat.(j))
+pub fn kpke_encrypt(ek: &[u8], m: &[u8], coins: &[u8]) -> Bytes {
+    let t_hat = decode_vec12(ek, 0);
+    let rho = sub(ek, 384 * K, 32);
+    let a = matrix_a(&rho);
+    let r: Vec<Poly> = (0..K).map(|i| sample_cbd(coins, i)).collect();
+    let e1: Vec<Poly> =
+        (0..K).map(|i| sample_cbd(coins, K + i)).collect();
+    let e2 = sample_cbd(coins, 2 * K);
+    let r_hat: Vec<Poly> = r.iter().map(|p| ntt(p)).collect();
+    let u: Vec<Poly> = (0..K)
+        .map(|i| {
+            let mut acc = poly_zero();
+            for j in 0..K {
+                acc = poly_add(
+                    &acc,
+                    &mul_ntt(
+                        &a[j as usize][i as usize],
+                        &r_hat[j as usize],
+                    ),
+                );
+            }
+            poly_add(&ntt_inv(&acc), &e1[i as usize])
+        })
+        .collect();
+    let mu: Poly = byte_decode(1, m, 0)
+        .iter()
+        .map(|x| decompress(1, *x))
+        .collect();
+    let v = {
+        let mut acc = poly_zero();
+        for j in 0..K {
+            acc = poly_add(
+                &acc,
+                &mul_ntt(&t_hat[j as usize], &r_hat[j as usize]),
+            );
+        }
+        poly_add(&poly_add(&ntt_inv(&acc), &e2), &mu)
     };
-    poly_add (poly_add (ntt_inv acc) e2) mu
-  ;
-  let c1 =
-    crate::string::concat("")
-      (crate::array::to_list
-         (crate::array::map((|p| byte_encode 10 (crate::array::map((compress 10), p))), u)))
-  ;
-  let c2 = byte_encode 4 (crate::array::map((compress 4), v)) ;
-  c1  /*RT-TODO concat*/ +  c2
+    let mut c1 = Vec::new();
+    for p in &u {
+        let compressed: Poly =
+            p.iter().map(|x| compress(10, *x)).collect();
+        c1.extend_from_slice(&byte_encode(10, &compressed));
+    }
+    let v_compressed: Poly =
+        v.iter().map(|x| compress(4, *x)).collect();
+    let c2 = byte_encode(4, &v_compressed);
+    cat2(&c1, &c2)
 }
 
-pub fn kpke_decrypt<T0, T1>(dk_pke: T0, ct: T1) {
-  let u =
-    crate::array::init(k, (|i|)
-        crate::array::map((decompress 10), (byte_decode 10 ct (320 * i))))
-  ;
-  let v = crate::array::map((decompress 4), (byte_decode 4 ct (320 * k))) ;
-  let s_hat = decode_vec12 dk_pke 0 ;
-  let acc = (poly_zero ()) ;
-  for j = 0 to k - 1 { /*RT-TODO do*/
-    acc:  poly_add acc (mul_ntt s_hat.(j) (ntt u.(j)))
-  };
-  let w = poly_sub v (ntt_inv acc) ;
-  byte_encode 1 (crate::array::map((compress 1), w))
+pub fn kpke_decrypt(dk_pke: &[u8], ct: &[u8]) -> Bytes {
+    let u: Vec<Poly> = (0..K)
+        .map(|i| {
+            byte_decode(10, ct, 320 * i)
+                .iter()
+                .map(|x| decompress(10, *x))
+                .collect()
+        })
+        .collect();
+    let v: Poly = byte_decode(4, ct, 320 * K)
+        .iter()
+        .map(|x| decompress(4, *x))
+        .collect();
+    let s_hat = decode_vec12(dk_pke, 0);
+    let mut acc = poly_zero();
+    for j in 0..K {
+        acc = poly_add(
+            &acc,
+            &mul_ntt(&s_hat[j as usize], &ntt(&u[j as usize])),
+        );
+    }
+    let w = poly_sub(&v, &ntt_inv(&acc));
+    let w_compressed: Poly =
+        w.iter().map(|x| compress(1, *x)).collect();
+    byte_encode(1, &w_compressed)
 }
 
-pub fn keygen<T0, T1>(d: T0, z: T1) {
-  if crate::string::length(d) != 32 || crate::string::length(z) != 32 {
-    panic! "Mlkem.keygen: seeds must be 32 bytes";
-  let g = sha3_512 (d  /*RT-TODO concat*/ +  crate::string::make(1, (crate::char::chr(k)))) ;
-  let rho = crate::string::sub(g, 0, 32) and sigma = crate::string::sub(g, 32, 32) ;
-  let ek, dk_pke = kpke_keygen rho sigma ;
-  let dk = dk_pke  /*RT-TODO concat*/ +  ek  /*RT-TODO concat*/ +  sha3_256 ek  /*RT-TODO concat*/ +  z ;
-  (ek, dk)
+// FIPS 203 ML-KEM.KeyGen_internal with 32-byte seeds d and z;
+// returns (ek, dk). OCaml raises Invalid_argument on wrong seed
+// lengths; the TLS caller always passes 32-byte seeds and has
+// no error channel, so panic with the verbatim message.
+pub fn keygen(d: &[u8], z: &[u8]) -> (Bytes, Bytes) {
+    if d.len() != 32 || z.len() != 32 {
+        panic!("Mlkem.keygen: seeds must be 32 bytes");
+    }
+    let mut input = d.to_vec();
+    input.push(K as u8);
+    let g = sha3_512(&input);
+    let rho = sub(&g, 0, 32);
+    let sigma = sub(&g, 32, 32);
+    let (ek, dk_pke) = kpke_keygen(&rho, &sigma);
+    let mut dk = dk_pke;
+    dk.extend_from_slice(&ek);
+    dk.extend_from_slice(&sha3_256(&ek));
+    dk.extend_from_slice(z);
+    (ek, dk)
 }
 
-}
-pub fn encaps<T0, T1>(ek: T0, m: T1) {
-  if crate::string::length(ek) != ek_len || crate::string::length(m) != 32 {
-    panic! "Mlkem.encaps: bad input length";
-  // FIPS 203 section 7.1 modulus check: the t-hat coefficients in
-// ek[0..1152) must all be < q (byte_decode 12 would otherwise
-// silently fold non-canonical coefficients).
-  if encode_vec12 (decode_vec12 ek 0) != crate::string::sub(ek, 0, (384 * k)) {
-    panic! "Mlkem.encaps: ek modulus check failed";
-  let g = sha3_512 (m  /*RT-TODO concat*/ +  sha3_256 ek) ;
-  let shared = crate::string::sub(g, 0, 32) and coins = crate::string::sub(g, 32, 32) ;
-  (shared, kpke_encrypt ek m coins)
+// ML-KEM.Encaps_internal with 32-byte m; returns
+// (shared_secret, ciphertext).
+pub fn encaps(ek: &[u8], m: &[u8]) -> Result<(Bytes, Bytes), String> {
+    if ek.len() as i64 != EK_LEN || m.len() != 32 {
+        return Err("Mlkem.encaps: bad input length".to_string());
+    }
+    // FIPS 203 section 7.1 modulus check: the t-hat coefficients
+    // in ek[0..1152) must all be < q (byte_decode 12 would
+    // otherwise silently fold non-canonical coefficients).
+    if encode_vec12(&decode_vec12(ek, 0)) != sub(ek, 0, 384 * K) {
+        return Err(
+            "Mlkem.encaps: ek modulus check failed".to_string()
+        );
+    }
+    let g = sha3_512(&cat2(m, &sha3_256(ek)));
+    let shared = sub(&g, 0, 32);
+    let coins = sub(&g, 32, 32);
+    Ok((shared, kpke_encrypt(ek, m, &coins)))
 }
 
-}}
-pub fn decaps<T0, T1>(dk: T0, ct: T1) {
-  if crate::string::length(dk) != dk_len || crate::string::length(ct) != ct_len {
-    panic! "Mlkem.decaps: bad input length";
-  let dk_pke = crate::string::sub(dk, 0, (384 * k)) ;
-  let ek = crate::string::sub(dk, (384 * k), ek_len) ;
-  let h = crate::string::sub(dk, ((384 * k) + ek_len), 32) ;
-  let z = crate::string::sub(dk, ((384 * k) + ek_len + 32), 32) ;
-  // FIPS 203 section 7.2 hash check: stored h must equal H(ek).
-  if sha3_256 ek != h {
-    panic! "Mlkem.decaps: dk hash check failed";
-  let m' = kpke_decrypt dk_pke ct ;
-  let g = sha3_512 (m'  /*RT-TODO concat*/ +  h) ;
-  let shared' = crate::string::sub(g, 0, 32) and coins' = crate::string::sub(g, 32, 32) ;
-  let kbar = shake256 (z  /*RT-TODO concat*/ +  ct) 32 ;
-  let ct' = kpke_encrypt ek m' coins' ;
-  if ct' == ct { shared' } else { kbar
-}}}}
+// ML-KEM.Decaps (FO transform with implicit rejection): a bad
+// ciphertext still returns a 32-byte shared secret.
+pub fn decaps(dk: &[u8], ct: &[u8]) -> Result<Bytes, String> {
+    if dk.len() as i64 != DK_LEN || ct.len() as i64 != CT_LEN {
+        return Err("Mlkem.decaps: bad input length".to_string());
+    }
+    let dk_pke = sub(dk, 0, 384 * K);
+    let ek = sub(dk, 384 * K, EK_LEN);
+    let h = sub(dk, (384 * K) + EK_LEN, 32);
+    let z = sub(dk, (384 * K) + EK_LEN + 32, 32);
+    // FIPS 203 section 7.2 hash check: stored h must equal H(ek).
+    if sha3_256(&ek) != h {
+        return Err(
+            "Mlkem.decaps: dk hash check failed".to_string()
+        );
+    }
+    let m_prime = kpke_decrypt(&dk_pke, ct);
+    let g = sha3_512(&cat2(&m_prime, &h));
+    let shared_prime = sub(&g, 0, 32);
+    let coins_prime = sub(&g, 32, 32);
+    let kbar = shake256(&cat2(&z, ct), 32);
+    let ct_prime = kpke_encrypt(&ek, &m_prime, &coins_prime);
+    if ct_prime == ct {
+        Ok(shared_prime)
+    } else {
+        Ok(kbar)
+    }
+}

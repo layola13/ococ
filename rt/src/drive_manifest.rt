@@ -9,6 +9,7 @@
 // explicit ports, optional viewport PositiveInt cols/rows,
 // optional recording.timeline absolute path.
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct DriveManifest {
     pub ui: String,
     pub backend: String,
@@ -16,188 +17,220 @@ pub struct DriveManifest {
     pub timeline: Option<String>,
 }
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct Error {
     pub reason: String,
     pub path: Option<String>,
     pub message: String,
 }
 
-pub fn defaults() {
-  {
-    ui:  "ws://127.0.0.1:40900",
-    backend:  "ws://127.0.0.1:40950",
-    viewport:  None,
-    timeline:  None,
-  }
-} // RT-TODO: value binding, call-site shape
-
-pub fn valid_name<T0>(name: T0) {
-  let n = crate::string::length(name) ;
-  n >= 1 && n <= 64
-  && (let c = name.[0] ;
-      (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
-  &&
-  let /*RT-TODO rec*/ go i =
-    i >= n
-    ||
-    let c = name.[i] ;
-    ((c >= 'a' && c <= 'z')
-    || (c >= 'A' && c <= 'Z')
-    || (c >= '0' && c <= '9')
-    || c = '.' || c = '_' || c = '-')
-    && go (i + 1)
-  ;
-  go 1
-}
-
-pub fn valid_endpoint<T0>(value: T0) {
-  let prefix = "ws://127.0.0.1:" ;
-  let plen = crate::string::length(prefix) ;
-  crate::string::length(value) > plen
-  && crate::string::sub(value, 0, plen) = prefix
-  &&
-  let rest = crate::string::sub(value, plen, (crate::string::length(value) - plen)) ;
-  // explicit port, optionally followed by a path
-  let port_text =
-    match crate::string::index_opt(rest, '/') {
-    Some(i) => crate::string::sub(rest, 0, i),
-    None => rest,
+pub fn defaults() -> DriveManifest {
+    DriveManifest {
+        ui: "ws://127.0.0.1:40900".to_string(),
+        backend: "ws://127.0.0.1:40950".to_string(),
+        viewport: None,
+        timeline: None,
     }
-  ;
-  port_text != ""
-  && (/*RT-TODO try*/
-        let port = int_of_string port_text ;
-        port >= 0 && string_of_int port = port_text
-      /*RT-TODO with*/ _ -> false)
 }
 
-pub fn decode<T0>(contents: T0) {
-  match crate::json::parse(contents) {
-  Err(e) => Err e.crate::json::message,
-  Ok(json) => (
-      let endpoints = crate::json::find("endpoints", json) ;
-      let string_field obj name =
-        match obj {
-        Some(obj) => (
-            match crate::json::find(name, obj) {
-            Some(crate::json::string(value)) => Some(value),
-            _ => None),
-            },
-        None => None,
+pub fn valid_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let n = bytes.len();
+    if n < 1 || n > 64 {
+        return false;
+    }
+    let first = bytes[0];
+    if !((first >= b'a' && first <= b'z')
+        || (first >= b'A' && first <= b'Z')
+        || (first >= b'0' && first <= b'9'))
+    {
+        return false;
+    }
+    let mut i = 1;
+    while i < n {
+        let c = bytes[i];
+        if !((c >= b'a' && c <= b'z')
+            || (c >= b'A' && c <= b'Z')
+            || (c >= b'0' && c <= b'9')
+            || c == b'.'
+            || c == b'_'
+            || c == b'-')
+        {
+            return false;
         }
-      ;
-      match (string_field endpoints "ui", string_field endpoints "backend") {
-      | Some(ui), Some(backend)
-        if /*RT-TODO guard*/ valid_endpoint ui && valid_endpoint backend -> (
-          let viewport =
-            match crate::json::find("viewport", json) {
-            None => Ok None,
-            Some(obj) => (
-                let pos name =
-                  match crate::json::find(name, obj) {
-                  Some(crate::json::number(text)) => (
-                      match int_of_string_opt text {
-                      Some(value) if value > 0 => Some(value),
-                      _ => None),
-                      },
-                  _ => None,
-                  }
-                ;
-                match (pos "cols", pos "rows") {
-                (Some(cols), Some(rows)) => Ok(Some((cols, rows))),
-                _ => Err "viewport cols/rows must be positive integers"),
-                },
-            }
-          ;
-          let timeline =
-            match crate::json::find("recording", json) {
-            None => Ok None,
-            Some(obj) => (
-                match crate::json::find("timeline", obj) {
-                | Some(crate::json::string(path))
-                  if /*RT-TODO guard*/ crate::string::length(path) > 0 && path.[0] = '/' ->
-                    Ok(Some(path))
-                _ => Err "recording.timeline must be an absolute path"),
-                },
-            }
-          ;
-          match (viewport, timeline) {
-          (Ok(viewport), Ok(timeline)) => Ok { ui, backend, viewport, timeline },
-          Err(message), _ | _, Err(message) => Err(message)),
-          }
-      _ =>
-          Err
-            "endpoints.ui/backend must be loopback WebSocket endpoints with \
-             an explicit port"),
-      },
-}}
+        i += 1;
+    }
+    true
+}
 
-pub fn resolve<T0>(getenv: T0) {
-  let getenv = crate::option::value(getenv) , crate::sys::getenv_opt ;
-  match getenv "OPENCODE_DRIVE" {
-  None =>
-      Err
-        {
-          reason:  "config",
-          path:  None,
-          message:  "Invalid Drive configuration: OPENCODE_DRIVE is not set",
+pub fn valid_endpoint(value: &str) -> bool {
+    let prefix = "ws://127.0.0.1:";
+    if value.len() <= prefix.len() || !value.starts_with(prefix) {
+        return false;
+    }
+    let rest = &value[prefix.len()..];
+    // explicit port, optionally followed by a path
+    let port_text = match rest.find('/') {
+        Some(i) => &rest[..i],
+        None => rest,
+    };
+    if port_text.is_empty() {
+        return false;
+    }
+    match port_text.parse::<i64>() {
+        Ok(port) => port >= 0 && port.to_string() == port_text,
+        Err(_) => false,
+    }
+}
+
+fn json_find(key: &str, value: &crate::json::Json) -> Option<crate::json::Json> {
+    match value {
+        crate::json::Json::Object(fields) => fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.clone()),
+        _ => None,
+    }
+}
+
+pub fn decode(contents: String) -> Result<DriveManifest, String> {
+    let json = match crate::json::parse(contents) {
+        Ok(json) => json,
+        Err(e) => return Err(e.message),
+    };
+    let endpoints = json_find("endpoints", &json);
+    let string_field = |obj: &Option<crate::json::Json>, name: &str| match obj {
+        Some(obj) => match json_find(name, obj) {
+            Some(crate::json::Json::String(value)) => Some(value),
+            _ => None,
         },
-  Some(name) if !(valid_name name) =>
-      Err
+        None => None,
+    };
+    let ui = string_field(&endpoints, "ui");
+    let backend = string_field(&endpoints, "backend");
+    let (ui, backend) = match (ui, backend) {
+        (Some(ui), Some(backend))
+            if valid_endpoint(&ui) && valid_endpoint(&backend) =>
         {
-          reason:  "config",
-          path:  None,
-          message: 
-            "Invalid Drive configuration: OPENCODE_DRIVE must be a valid \
-             Drive instance name";
+            (ui, backend)
+        }
+        _ => {
+            return Err(
+                "endpoints.ui/backend must be loopback WebSocket endpoints with an explicit port"
+                    .to_string(),
+            )
+        }
+    };
+    let viewport = match json_find("viewport", &json) {
+        None => Ok(None),
+        Some(obj) => {
+            let pos = |name: &str| match json_find(name, &obj) {
+                Some(crate::json::Json::Number(text)) => match text.parse::<i64>() {
+                    Ok(value) if value > 0 => Some(value),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match (pos("cols"), pos("rows")) {
+                (Some(cols), Some(rows)) => Ok(Some((cols, rows))),
+                _ => Err("viewport cols/rows must be positive integers".to_string()),
+            }
+        }
+    };
+    let timeline = match json_find("recording", &json) {
+        None => Ok(None),
+        Some(obj) => match json_find("timeline", &obj) {
+            Some(crate::json::Json::String(path))
+                if !path.is_empty() && path.as_bytes()[0] == b'/' =>
+            {
+                Ok(Some(path))
+            }
+            _ => Err("recording.timeline must be an absolute path".to_string()),
         },
-  Some("1") => Ok(defaults),
-  Some(name) =>
-      let state =
-        crate::option::value((getenv "XDG_STATE_HOME"))
-          , 
-            (crate::filename::concat
-               (crate::option::value((getenv "HOME")) , "")
-               ".local/state")
-      ;
-      let directory =
-        crate::option::value((getenv "DRIVE_REGISTRY_DIR"))
-          , (crate::filename::concat(state, "opencode-drive/instances"))
-      ;
-      let file = crate::filename::concat(directory, (name  /*RT-TODO concat*/ +  ".json")) ;
-      let read =
-        /*RT-TODO try*/
-          let ic = open_in_bin file ;
-          let contents = really_input_string ic (in_channel_length ic) ;
-          close_in ic;
-          Ok(contents)
-        /*RT-TODO with*/ Sys_error _ ->
-          if crate::sys::file_exists(file) {
-            Err
-              {
-                reason:  "read",
-                path:  Some(file),
-                message:  "Failed to read Drive manifest: "  /*RT-TODO concat*/ +  file,
-              }
-          } else {
-            Err
-              {
-                reason:  "not-found",
-                path:  Some(file),
-                message:  "Drive manifest not found: "  /*RT-TODO concat*/ +  file,
-              }
-      ;
-      crate::result::bind(read, (|contents|)
-          match decode contents {
-          Ok(manifest) => Ok(manifest),
-          Err(message) =>
-              Err
-                {
-                  reason:  "decode",
-                  path:  Some(file),
-                  message: 
-                    "Invalid Drive manifest: "  /*RT-TODO concat*/ +  file  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message;
-                }),
-          },
-}}
-} // RT-TODO: close unclosed brace(s) at EOF
+    };
+    match (viewport, timeline) {
+        (Ok(viewport), Ok(timeline)) => Ok(DriveManifest {
+            ui,
+            backend,
+            viewport,
+            timeline,
+        }),
+        (Err(message), _) => Err(message),
+        (_, Err(message)) => Err(message),
+    }
+}
+
+fn concat_path(a: &str, b: &str) -> String {
+    std::path::Path::new(a)
+        .join(b)
+        .to_string_lossy()
+        .into_owned()
+}
+
+// OCaml: resolve ?getenv ()
+pub fn resolve(
+    getenv: Option<Box<dyn Fn(&str) -> Option<String> + Drop>>,
+) -> Result<DriveManifest, Error> {
+    let get = |name: &str| match &getenv {
+        Some(getenv) => getenv(name),
+        None => std::env::var(name).ok(),
+    };
+    let name = match get("OPENCODE_DRIVE") {
+        None => {
+            return Err(Error {
+                reason: "config".to_string(),
+                path: None,
+                message: "Invalid Drive configuration: OPENCODE_DRIVE is not set"
+                    .to_string(),
+            })
+        }
+        Some(name) => name,
+    };
+    if !valid_name(&name) {
+        return Err(Error {
+            reason: "config".to_string(),
+            path: None,
+            message:
+                "Invalid Drive configuration: OPENCODE_DRIVE must be a valid Drive instance name"
+                    .to_string(),
+        });
+    }
+    if name == "1" {
+        return Ok(defaults());
+    }
+    let state = match get("XDG_STATE_HOME") {
+        Some(state) => state,
+        None => concat_path(&get("HOME").unwrap_or_default(), ".local/state"),
+    };
+    let directory = match get("DRIVE_REGISTRY_DIR") {
+        Some(directory) => directory,
+        None => concat_path(&state, "opencode-drive/instances"),
+    };
+    let file = concat_path(&directory, &format!("{}.json", name));
+    let contents = match std::fs::read_to_string(&file) {
+        Ok(contents) => contents,
+        Err(_) => {
+            if std::path::Path::new(&file).exists() {
+                return Err(Error {
+                    reason: "read".to_string(),
+                    path: Some(file.clone()),
+                    message: format!("Failed to read Drive manifest: {}", file),
+                });
+            } else {
+                return Err(Error {
+                    reason: "not-found".to_string(),
+                    path: Some(file.clone()),
+                    message: format!("Drive manifest not found: {}", file),
+                });
+            }
+        }
+    };
+    match decode(contents) {
+        Ok(manifest) => Ok(manifest),
+        Err(message) => Err(Error {
+            reason: "decode".to_string(),
+            path: Some(file.clone()),
+            message: format!("Invalid Drive manifest: {}: {}", file, message),
+        }),
+    }
+}

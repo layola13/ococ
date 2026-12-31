@@ -1,770 +1,698 @@
-// Ported from lib/service.ml (ococ 0.1.249), part 03.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/service.ml (ococ 0.1.249), part 3 of 4.
 
-/* HttpMiddleware.cors with maxAge 86400 around the app. */
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, list append, match arms/application
-pub fn cors_handler(arg0: RtAny /* pattern: cors = [] */, handler: Http_serverHandler, request: RtAny, route: RtAny, params: RtAny) -> RtAny {
-      let origin = crate::http_server::header request "origin" ;
-      let allowed = is_allowed_cors_origin ~cors origin ;
-      let decorate response =
-        match origin with
-        | Some origin when allowed ->
+use super::p01::*;
+use crate::json::Json;
+
+// --- service get / set / unset ---
+
+pub fn config_key(key: &str) -> Result<String, String> {
+    if config_keys().contains(&key) {
+        Ok(key.to_string())
+    } else {
+        Err(format!("Unknown service config key: {}", key))
+    }
+}
+
+pub fn service_get(
+    paths: &crate::platform::paths::Paths,
+    channel: &str,
+    key: Option<&str>,
+    name: Option<&str>,
+) -> Result<String, String> {
+    match key {
+        None => {
+            let config = read_config(paths, channel)?;
+            let safe = Config {
+                password: None,
+                ..config
+            };
+            let json = match config_to_json(&safe) {
+                Json::Object(fields) => Json::Object(
+                    fields
+                        .into_iter()
+                        .map(|(field_name, value)| {
+                            if field_name == "remote" {
+                                (field_name, Json::Object(Vec::new()))
+                            } else {
+                                (field_name, value)
+                            }
+                        })
+                        .collect(),
+                ),
+                other => other,
+            };
+            Ok(crate::json::to_string_pretty(json))
+        }
+        Some(key) => {
+            let key = config_key(key)?;
+            if key != "env" && name.is_some() {
+                return Err(format!("Usage: opencode service get {}", key));
+            }
+            let config = read_config(paths, channel)?;
+            match key.as_str() {
+                "disabled" => Ok(config
+                    .disabled
+                    .unwrap_or(false)
+                    .to_string()),
+                "remote" => Ok((config.remote_route.is_some()).to_string()),
+                "hostname" => Ok(config.hostname.unwrap_or_default()),
+                "port" => Ok(match config.port {
+                    Some(port) => port.to_string(),
+                    None => String::new(),
+                }),
+                "password" => config_password(paths, channel, None),
+                "cors" => Ok(crate::json::to_string_pretty(Json::Array(
+                    config
+                        .cors
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(Json::String)
+                        .collect(),
+                ))),
+                "env" => {
+                    let env = config.env.unwrap_or_default();
+                    match name {
+                        None => Ok(crate::json::to_string_pretty(
+                            Json::Object(
+                                env.into_iter()
+                                    .map(|(key, value)| {
+                                        (key, Json::String(value))
+                                    })
+                                    .collect(),
+                            ),
+                        )),
+                        Some(name) => Ok(env
+                            .iter()
+                            .find(|(key, _)| key == name)
+                            .map(|(_, value)| value.clone())
+                            .unwrap_or_default()),
+                    }
+                }
+                _ => Err(format!("Unknown service config key: {}", key)),
+            }
+        }
+    }
+}
+
+/* service-config.ts: URL.parse(origin) with http/https protocol and
+   url.origin === origin (no path, query, fragment, userinfo, or
+   default port). */
+pub fn valid_cors_origin(origin: &str) -> bool {
+    let (scheme, rest) = if let Some(rest) = origin.strip_prefix("http://") {
+        ("http", rest)
+    } else if let Some(rest) = origin.strip_prefix("https://") {
+        ("https", rest)
+    } else {
+        ("", "")
+    };
+    if scheme.is_empty() || rest.is_empty() {
+        return false;
+    }
+    if rest
+        .chars()
+        .any(|c| matches!(c, '/' | '?' | '#' | '@' | ' '))
+    {
+        return false;
+    }
+    let (host, port): (String, Option<i64>) = if rest.starts_with('[') {
+        match rest.find(']') {
+            Some(index) => {
+                let tail = &rest[index + 1..];
+                if tail.is_empty() {
+                    (rest[..index + 1].to_string(), None)
+                } else if let Some(port) = tail.strip_prefix(':') {
+                    (
+                        rest[..index + 1].to_string(),
+                        port.parse::<i64>().ok(),
+                    )
+                } else {
+                    (String::new(), None)
+                }
+            }
+            None => (String::new(), None),
+        }
+    } else {
+        match rest.rfind(':') {
+            Some(index) => (
+                rest[..index].to_string(),
+                rest[index + 1..].parse::<i64>().ok(),
+            ),
+            None => (rest.to_string(), None),
+        }
+    };
+    let host_ok = !host.is_empty()
+        && (host.starts_with('[')
+            || host.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.'
+            }));
+    let port_ok = match port {
+        None => rest == host,
+        Some(port) => {
+            port >= 1
+                && port <= 65535
+                && port != if scheme == "https" { 443 } else { 80 }
+                && rest == format!("{}:{}", host, port)
+        }
+    };
+    host_ok && port_ok
+}
+
+pub fn service_set<F: Fn() + Drop>(
+    paths: &crate::platform::paths::Paths,
+    channel: &str,
+    stop_service: &F,
+    key: &str,
+    value: &str,
+    nested_value: Option<&str>,
+) -> Result<(), String> {
+    let key = config_key(key)?;
+    if key != "env" && nested_value.is_some() {
+        return Err(format!("Usage: opencode service set {} <value>", key));
+    }
+    let config = read_config(paths, channel)?;
+    let write = |updated: Config| {
+        write_config(paths, channel, &updated);
+        Ok(())
+    };
+    match key.as_str() {
+        "disabled" => {
+            if value != "true" && value != "false" {
+                Err("Disabled must be true or false".to_string())
+            } else {
+                if value == "true" {
+                    stop_service();
+                }
+                write(Config {
+                    disabled: Some(value == "true"),
+                    ..config
+                })
+            }
+        }
+        "remote" => {
+            if value != "true" && value != "false" {
+                Err("Remote must be true or false".to_string())
+            } else {
+                stop_service();
+                if value == "true" {
+                    write(Config {
+                        remote_route: Some(
+                            config.remote_route.clone().unwrap_or_else(random_route),
+                        ),
+                        ..config
+                    })
+                } else {
+                    write(Config {
+                        remote_accepted: config.remote_accepted
+                            || config.remote_route.is_some(),
+                        remote_route: None,
+                        ..config
+                    })
+                }
+            }
+        }
+        "hostname" => {
+            stop_service();
+            write(Config {
+                hostname: Some(value.to_string()),
+                ..config
+            })
+        }
+        "port" => match value.parse::<i64>() {
+            Ok(port) if port >= 1 && port <= 65_535 => {
+                stop_service();
+                write(Config {
+                    port: Some(port),
+                    ..config
+                })
+            }
+            _ => Err("Port must be between 1 and 65535".to_string()),
+        },
+        "password" => {
+            stop_service();
+            write(Config {
+                password: Some(value.to_string()),
+                ..config
+            })
+        }
+        "env" => match nested_value {
+            None => Err("Usage: opencode service set env <key> <value>".to_string()),
+            Some(nested) => {
+                stop_service();
+                let mut env = vec![(value.to_string(), nested.to_string())];
+                env.extend(
+                    config
+                        .env
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|(key, _)| key != value),
+                );
+                write(Config {
+                    env: Some(env),
+                    ..config
+                })
+            }
+        },
+        "cors" => {
+            let cors: Vec<String> =
+                value.split(',').map(|origin| trim(origin)).collect();
+            if cors.iter().any(|origin| !valid_cors_origin(origin)) {
+                Err(
+                    "CORS must be a comma-separated list of HTTP(S) origins without paths or trailing slashes"
+                        .to_string(),
+                )
+            } else {
+                stop_service();
+                write(Config {
+                    cors: Some(cors),
+                    ..config
+                })
+            }
+        }
+        _ => Err(format!("Unknown service config key: {}", key)),
+    }
+}
+
+pub fn service_unset<F: Fn() + Drop>(
+    paths: &crate::platform::paths::Paths,
+    channel: &str,
+    stop_service: &F,
+    key: &str,
+    name: Option<&str>,
+) -> Result<(), String> {
+    let key = config_key(key)?;
+    if key != "env" && name.is_some() {
+        return Err(format!("Usage: opencode service unset {}", key));
+    }
+    let config = read_config(paths, channel)?;
+    let write = |updated: Config| {
+        write_config(paths, channel, &updated);
+        Ok(())
+    };
+    match key.as_str() {
+        "disabled" => write(Config {
+            disabled: None,
+            ..config
+        }),
+        "remote" => {
+            stop_service();
+            write(Config {
+                remote_accepted: config.remote_accepted
+                    || config.remote_route.is_some(),
+                remote_route: None,
+                ..config
+            })
+        }
+        "hostname" => {
+            stop_service();
+            write(Config {
+                hostname: None,
+                ..config
+            })
+        }
+        "port" => {
+            stop_service();
+            write(Config {
+                port: None,
+                ..config
+            })
+        }
+        "password" => {
+            stop_service();
+            write(Config {
+                password: None,
+                ..config
+            })
+        }
+        "env" => match name {
+            None => Err("Usage: opencode service unset env <key>".to_string()),
+            Some(name) => {
+                stop_service();
+                let env: Vec<(String, String)> = config
+                    .env
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|(key, _)| key != name)
+                    .collect();
+                write(Config {
+                    env: if env.is_empty() { None } else { Some(env) },
+                    ..config
+                })
+            }
+        },
+        "cors" => {
+            stop_service();
+            write(Config {
+                cors: None,
+                ..config
+            })
+        }
+        _ => Err(format!("Unknown service config key: {}", key)),
+    }
+}
+
+// --- CORS (server/src/cors.ts) ---
+
+pub fn is_opencode_origin(origin: &str) -> bool {
+    origin.starts_with("https://")
+        && (origin == "https://opencode.ai" || origin.ends_with(".opencode.ai"))
+        && {
+            let host = &origin[8..];
+            !host.is_empty()
+                && host.chars().all(|c| {
+                    c.is_ascii_lowercase()
+                        || c.is_ascii_digit()
+                        || c == '-'
+                        || c == '.'
+                })
+        }
+}
+
+pub fn is_allowed_cors_origin(cors: &[String], origin: Option<&str>) -> bool {
+    match origin {
+        None => true,
+        Some(origin) => {
+            origin.starts_with("http://localhost:")
+                || origin.starts_with("http://127.0.0.1:")
+                || origin.starts_with("oc://renderer")
+                || origin == "tauri://localhost"
+                || origin == "http://tauri.localhost"
+                || origin == "https://tauri.localhost"
+                || is_opencode_origin(origin)
+                || cors.iter().any(|allowed| allowed == origin)
+        }
+    }
+}
+
+pub fn is_allowed_request_origin(
+    cors: &[String],
+    origin: Option<&str>,
+    host: Option<&str>,
+) -> bool {
+    match origin {
+        None => true,
+        Some(origin) => {
+            let same_host = match host {
+                Some(host) => {
+                    let authority = match origin.find(':') {
+                        Some(index)
+                            if origin[index..].starts_with("://") =>
+                        {
+                            let rest = &origin[index + 3..];
+                            match rest.find('/') {
+                                Some(end) => &rest[..end],
+                                None => rest,
+                            }
+                        }
+                        _ => "",
+                    };
+                    authority == host
+                }
+                None => false,
+            };
+            same_host || is_allowed_cors_origin(cors, Some(origin))
+        }
+    }
+}
+
+// --- server-info.ts connectionURLs ---
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct InterfaceEntry {
+    pub address: String,
+    pub family: String,
+    pub internal: bool,
+}
+pub type interface_entry = InterfaceEntry; // OCaml type name alias
+
+pub fn connection_urls<F: Fn() -> Vec<(String, Vec<InterfaceEntry>)> + Drop>(
+    value: &str,
+    requested_hostname: Option<&str>,
+    interfaces: &F,
+) -> Vec<String> {
+    // split scheme://authority/rest
+    let scheme_end = match value.find(':') {
+        Some(index) if value[index..].starts_with("://") => index + 3,
+        _ => 0,
+    };
+    let rest = &value[scheme_end..];
+    let (authority, suffix) = match rest.find('/') {
+        Some(index) => (&rest[..index], &rest[index..]),
+        None => (rest, ""),
+    };
+    let (hostname, port) = if authority.starts_with('[') {
+        match authority.find(']') {
+            Some(index) => (&authority[..index + 1], &authority[index + 1..]),
+            None => (authority, ""),
+        }
+    } else {
+        match authority.find(':') {
+            Some(index) => (&authority[..index], &authority[index..]),
+            None => (authority, ""),
+        }
+    };
+    let requested = requested_hostname.unwrap_or(hostname);
+    let family = if requested == "0.0.0.0" {
+        Some("IPv4")
+    } else if requested == "::" || requested == "[::]" {
+        Some("IPv6")
+    } else {
+        None
+    };
+    match family {
+        None => vec![value.to_string()],
+        Some(family) => {
+            let entries: Vec<InterfaceEntry> = interfaces()
+                .into_iter()
+                .flat_map(|(_, entries)| entries)
+                .collect();
+            let build = |host: &str| {
+                let url = format!(
+                    "{}{}{}{}",
+                    &value[..scheme_end],
+                    host,
+                    port,
+                    suffix
+                );
+                url.trim_end_matches('/').to_string()
+            };
+            let loopback = build(if family == "IPv6" {
+                "[::1]"
+            } else {
+                "127.0.0.1"
+            });
+            let mut urls = vec![loopback.clone()];
+            for entry in entries
+                .iter()
+                .filter(|entry| !entry.internal && entry.family == family)
             {
-              response with
-              crate::http_server::headers =
-                ("access-control-allow-origin", origin)
-                :: ("vary", "Origin") :: response.crate::http_server::headers;
+                let url = build(&if family == "IPv6" {
+                    format!("[{}]", entry.address)
+                } else {
+                    entry.address.clone()
+                });
+                if url != loopback && !urls.contains(&url) {
+                    urls.push(url);
+                }
             }
-        | _ -> response
-      ;
-      if request.crate::http_server::method_ = "OPTIONS" && origin != None then
-        Some
-          (decorate
-             {
-               crate::http_server::status = 204;
-               headers =
-                 (if allowed then
-                    [
-                      ("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-                      ("access-control-max-age", "86400");
-                    ]
-                    @ (match crate::http_server::header request "access-control-request-headers" with
-                       | Some headers ->
-                           [ ("access-control-allow-headers", headers) ]
-                       | None -> [])
-                  else []);
-               body = "";
-             })
-      else rt_option_map decorate (handler request route params)
+            urls
+        }
+    }
 }
 
-/* --- serve options (commands.ts serve spec + server-process.ts) --- */
+// --- request-site.ts ---
 
-pub enum ServeMode {
-    Default,
-    Service_mode,
-    Stdio_mode,
+pub fn request_pathname(url: &str) -> String {
+    let without_origin: String = if url.starts_with('/') {
+        url.to_string()
+    } else {
+        // strip scheme://authority
+        let bytes = url.as_bytes();
+        let mut found = None;
+        let mut index = 0;
+        while index + 1 < bytes.len() {
+            if bytes[index] == b'/' && bytes[index + 1] == b'/' {
+                found = url[index + 2..]
+                    .find('/')
+                    .map(|offset| url[index + 2 + offset..].to_string());
+                break;
+            }
+            index += 1;
+        }
+        match found {
+            Some(path) => path,
+            None => {
+                if url.contains("//") {
+                    String::new()
+                } else {
+                    url.to_string()
+                }
+            }
+        }
+    };
+    let cut = ['?', ';', '#']
+        .iter()
+        .filter_map(|separator| without_origin.find(*separator))
+        .min()
+        .unwrap_or(without_origin.len());
+    let raw = &without_origin[..cut];
+    // decodeURI: percent-decode, leaving malformed sequences raw
+    let hex = |byte: u8| -> i64 {
+        match byte {
+            b'0'..=b'9' => (byte - b'0') as i64,
+            b'a'..=b'f' => (byte - b'a') as i64 + 10,
+            b'A'..=b'F' => (byte - b'A') as i64 + 10,
+            _ => -1,
+        }
+    };
+    let bytes = raw.as_bytes();
+    let mut decoded = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && hex(bytes[index + 1]) >= 0
+            && hex(bytes[index + 2]) >= 0
+        {
+            decoded.push((hex(bytes[index + 1]) * 16 + hex(bytes[index + 2])) as u8);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    let decoded = String::from_utf8_lossy(&decoded).into_owned();
+    // collapse duplicate slashes
+    let mut buffer = String::new();
+    let mut prev_slash = false;
+    for c in decoded.chars() {
+        if c == '/' {
+            if !prev_slash {
+                buffer.push(c);
+            }
+            prev_slash = true;
+        } else {
+            buffer.push(c);
+            prev_slash = false;
+        }
+    }
+    buffer
 }
 
-pub struct ServeOptions {
-    pub hostname: Option<String>,
-    pub port: Option<i64>,
-    pub cors: Vec<String>,
-    pub service: bool,
-    pub stdio: bool,
+pub fn request_site_rejected(
+    cors: &[String],
+    url: &str,
+    headers: &[(String, String)],
+) -> bool {
+    let header = |field_name: &str| {
+        headers
+            .iter()
+            .find(|(key, _)| key == field_name)
+            .map(|(_, value)| value.as_str())
+    };
+    match header("sec-fetch-site") {
+        Some("cross-site" | "same-site") => {
+            let pathname = request_pathname(url).to_ascii_lowercase();
+            if pathname != "/api" && !pathname.starts_with("/api/") {
+                false
+            } else if {
+                // ARTIFACT_VIEW ^/api/experimental/artifacts/[^/]+/view(/|$)
+                let prefix = "/api/experimental/artifacts/";
+                pathname.starts_with(prefix) && {
+                    let rest = &pathname[prefix.len()..];
+                    match rest.find('/') {
+                        Some(index) if index > 0 => {
+                            let tail = &rest[index..];
+                            tail == "/view" || tail.starts_with("/view/")
+                        }
+                        _ => false,
+                    }
+                }
+            } {
+                false
+            } else if header("sec-fetch-mode") == Some("navigate") {
+                true
+            } else {
+                match header("origin") {
+                    None => false,
+                    Some(origin) => !is_allowed_request_origin(
+                        cors,
+                        Some(origin),
+                        header("host"),
+                    ),
+                }
+            }
+        }
+        _ => false,
+    }
 }
 
-pub fn default_serve_options() -> RtAny {
-      { hostname = None; port = None; cors = []; service = false; stdio = false }
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn validate_serve_options(options: RtAny) -> RtAny {
-      if options.service && options.stdio then
-        Error "--service and --stdio cannot be combined"
-      else
-        match options.port with
-        | Some port when port < 0 || port > 65_535 ->
-            Error
-              (format!
-                 "Invalid value for flag --port: \"%d\". Expected: Schema \
-                  validation failed: Expected a value between 0 and 65535"
-                 port)
-        | _ ->
-            if List.exists (fun origin -> origin = "") options.cors then
-              Error "cors origin must not be empty"
-            else Ok ()
-}
-
-/* options.ts ServerOptions decode (pure fields; fetch is a host
-   function and cannot arrive as JSON). */
-pub struct ServerOptions {
-    pub port: Option<i64>,
-    pub cors: Option<Vec<String>>,
-    pub app_name: Option<String>,
-    pub app_version: Option<String>,
-    pub app_channel: Option<String>,
-    pub events_persist: Option<bool>,
-}
-
-// RT-TODO: compile-loop fix: function pattern match, match arms/application
-pub fn decode_server_options(json: RtAny) -> RtAny {
-      let port =
-        match crate::json::find "port" json with
-        | None -> Ok None
-        | Some value -> (
-            match crate::json::as_int value with
-            | Some port when port >= 0 && port <= 65_535 -> Ok (Some port)
-            | _ -> Error "port must be between 0 and 65535")
-      ;
-      let cors =
-        match crate::json::find "cors" json with
-        | None -> Ok None
-        | Some (crate::json::Array items) ->
-            if
-              rt_list_for_all
-                (function crate::json::String _ -> true | _ -> false)
-                items
-            then
-              Ok
-                (Some
-                   (rt_list_filter_map
-                      (function crate::json::String s -> Some s | _ -> None)
-                      items))
-            else Error "cors must be Vec<an> of strings"
-        | Some _ -> Error "cors must be Vec<an> of strings"
-      ;
-      let app_field name =
-        match crate::json::find "app" json with
-        | Some app -> (
-            match crate::json::find name app with
-            | Some (crate::json::String value) -> Some value
-            | _ -> None)
-        | None -> None
-      ;
-      match (port, cors) with
-      | Ok port, Ok cors ->
-          Ok
+// HttpMiddleware.cors with maxAge 86400 around the app.
+pub fn cors_handler<F>(
+    cors: &[String],
+    handler: &F,
+    request: &crate::http_server::Request,
+    route: crate::protocol::Route,
+    params: Vec<(String, String)>,
+) -> Option<crate::http_server::Response>
+where
+    F: Fn(
+            crate::http_server::Request,
+            crate::protocol::Route,
+            Vec<(String, String)>,
+        ) -> Option<crate::http_server::Response>
+        + Drop,
+{
+    let origin = request
+        .headers
+        .iter()
+        .find(|(key, _)| key.to_ascii_lowercase() == "origin")
+        .map(|(_, value)| value.clone());
+    let allowed = is_allowed_cors_origin(cors, origin.as_deref());
+    let decorate = |mut response: crate::http_server::Response| {
+        if let Some(origin) = &origin {
+            if allowed {
+                let mut headers = vec![
+                    ("access-control-allow-origin".to_string(), origin.clone()),
+                    ("vary".to_string(), "Origin".to_string()),
+                ];
+                headers.extend(response.headers);
+                response.headers = headers;
+            }
+        }
+        response
+    };
+    if request.method_ == "OPTIONS" && origin.is_some() {
+        let headers = if allowed {
+            let mut headers = vec![
+                (
+                    "access-control-allow-methods".to_string(),
+                    "GET, POST, PUT, PATCH, DELETE, OPTIONS".to_string(),
+                ),
+                ("access-control-max-age".to_string(), "86400".to_string()),
+            ];
+            if let Some(request_headers) = request
+                .headers
+                .iter()
+                .find(|(key, _)| {
+                    key.to_ascii_lowercase() == "access-control-request-headers"
+                })
+                .map(|(_, value)| value.clone())
             {
-              port;
-              cors;
-              app_name = app_field "name";
-              app_version = app_field "version";
-              app_channel = app_field "channel";
-              events_persist =
-                (match crate::json::find "events" json with
-                 | Some events -> (
-                     match crate::json::find "persist" events with
-                     | Some (crate::json::Bool value) -> Some value
-                     | _ -> None)
-                 | None -> None);
+                headers.push((
+                    "access-control-allow-headers".to_string(),
+                    request_headers,
+                ));
             }
-      | Error e, _ | _, Error e -> Error e
-}
-
-pub fn serve_mode(options: RtAny) -> RtAny {
-      if options.service then Service_mode
-      else if options.stdio then Stdio_mode
-      else Default
-}
-
-pub struct ResolvedServe {
-    pub mode: serve_mode,
-    pub hostname: String,
-    pub port: Option<i64>,
-    pub cors: Vec<String>,
-    pub password: String,
-    pub environment_password: bool,
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn env_password(env: RtAny) -> RtAny {
-      match env "OPENCODE_PASSWORD" with
-      | Some value when value != "" -> Some value
-      | _ -> (
-          match env "OPENCODE_SERVER_PASSWORD" with
-          | Some value when value != "" -> Some value
-          | _ -> None)
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn resolve_serve(arg0: RtAny /* pattern: env = Sys.getenv_opt */, channel: RtAny, paths: RtAny, options: RtAny) -> RtAny {
-      match validate_serve_options options with
-      | Error _ as error -> error
-      | Ok () -> (
-          let mode = serve_mode options ;
-          let config_result =
-            if mode = Service_mode then read_config paths ?channel ()
-            else Ok empty_config
-          ;
-          match config_result with
-          | Error _ as error -> error
-          | Ok config ->
-              let hostname =
-                rt_option_value options.hostname
-                  default: (rt_option_value config.hostname default: "127.0.0.1")
-              ;
-              let port =
-                match options.port with
-                | Some _ as port -> port
-                | None -> (
-                    match config.port with
-                    | Some _ as port -> port
-                    | None ->
-                        if mode = Service_mode then
-                          Some (default_port ?channel ())
-                        else None)
-              ;
-              let cors =
-                if options.cors != [] then options.cors
-                else rt_option_value config.cors default: []
-              ;
-              let environment = env_password env ;
-              let password =
-                match mode with
-                | Service_mode ->
-                    rt_option_value config.password default: (random_password ())
-                | Default | Stdio_mode ->
-                    rt_option_value environment default: (random_password ())
-              ;
-              if password = "" then Error "Missing server password"
-              else
-                Ok
-                  {
-                    mode;
-                    hostname;
-                    port;
-                    cors;
-                    password;
-                    environment_password = environment != None;
-                  })
-}
-
-pub fn service_url(hostname: RtAny, port: RtAny) -> RtAny {
-      format! "http://%s:%d"
-        (if rt_string_contains hostname ':' then "[" + hostname + "]" else hostname)
-        port
-}
-
-/* listen(): an explicit port binds once; no port tries 4096 upward. */
-// RT-TODO: compile-loop fix: exception handling, labelled arguments, match arms/application
-pub fn listen_serve(resolved: RtAny) -> RtAny {
-      match resolved.port with
-      | Some port -> crate::http_server::listen host: resolved.hostname ~port ()
-      | None ->
-          let go port =
-            try crate::http_server::listen host: resolved.hostname ~port ()
-            with crate::unix::Unix_error (crate::unix::EADDRINUSE, _, _) when port < 65_535 ->
-              go (port + 1)
-          ;
-          go 4096
-}
-
-/* Run the server process. [handler] is the app; [version] is registered
-   in service mode. Returns when a service-mode registration is replaced
-   or [should_stop] fires; default mode runs until killed. */
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn run_serve(env: RtAny, channel: RtAny, arg2: RtAny /* pattern: version = "unknown" */, arg3: RtAny /* pattern: should_stop = fun () -> false */, paths: RtAny, options: RtAny, handler: Http_serverHandler) -> RtAny {
-      match resolve_serve ?env ?channel paths options with
-      | Error _ as error -> error
-      | Ok resolved -> (
-          let file = registration_file paths ?channel () ;
-          let incumbent_found =
-            if resolved.mode = Service_mode then
-              match resolved.port with
-              | Some port ->
-                  incumbent ~file url: (service_url resolved.hostname port) ()
-                  != None
-              | None -> false
-            else false
-          ;
-          if incumbent_found then Ok ()
-          else
-            try
-              let fd = listen_serve resolved ;
-              let bound_port = crate::http_server::port_of_socket fd ;
-              let url = service_url resolved.hostname bound_port ;
-              let info =
-                {
-                  id = Some (random_uuid ());
-                  version = Some version;
-                  url;
-                  pid = rt_unix_getpid ();
-                  password = Some resolved.password;
-                }
-              ;
-              if resolved.mode = Service_mode then {
-                (match read_config paths ?channel () with
-                 | Ok config when config.password = None ->
-                     ignore
-                       (config_password paths ?channel
-                          value: resolved.password ())
-                 | _ -> ());
-                write_info file info
-              };
-              (match resolved.mode with
-               | Stdio_mode ->
-                   print_endline
-                     ( crate_::json::to_string
-                        (crate::json::Object [ ("url", crate::json::String url) ]));
-                   flush stdout
-               | Default | Service_mode ->
-                   print_endline ("server listening on " + url);
-                   if resolved.mode = Default && not resolved.environment_password
-                   then print_endline ("server password " + resolved.password);
-                   flush stdout);
-              let handler = cors_handler cors: resolved.cors handler ;
-              let last_check = ref (rt_unix_gettimeofday ()) ;
-              let loop () =
-                if should_stop () then ()
-                else if
-                  resolved.mode = Service_mode
-                  && rt_unix_gettimeofday () - *last_check >= 5.0
-                then {
-                  last_check = rt_unix_gettimeofday ();
-                  match read_info file with
-                  | Some registered when owns_info registered info -> loop ()
-                  | _ -> ()
-                }
-                else {
-                  let readable, _, _ = crate::platform::process::select [ fd ] [] [] 0.25 ;
-                  if readable != [] then
-                    ignore
-                      ( crate_::http_server::accept_one_async
-                         password: resolved.password ~handler fd);
-                  loop ()
-                }
-              ;
-              loop ();
-              rt_unix_close fd;
-              if resolved.mode = Service_mode then
-                (match read_info file with
-                 | Some registered when owns_info registered info ->
-                     (try rt_sys_remove file with Sys_error _ -> ())
-                 | _ -> ());
-              Ok ()
-            with crate::unix::Unix_error (error, _, _) ->
-              Error (rt_unix_error_message error))
-}
-
-/* --- server URL flags (service-urls.ts) --- */
-
-// RT-TODO: compile-loop fix: cons/list pattern
-pub fn is_loopback(hostname: RtAny) -> RtAny {
-      let normalized =
-        if ends_with "." hostname then
-          rt_string_sub hostname 0 (rt_string_length hostname - 1)
-        else hostname
-      ;
-      normalized = "localhost"
-      || ends_with ".localhost" normalized
-      || normalized = "::1" || normalized = "[::1]"
-      || starts_with "127." normalized
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn split_url(value: RtAny) -> RtAny {
-      match rt_string_index_opt value ':' with
-      | Some i when starts_with "://" (rt_string_sub value i (min 3 (rt_string_length value - i))) ->
-          let scheme = rt_string_sub value 0 i ;
-          let rest = rt_string_sub value (i + 3) (rt_string_length value - i - 3) ;
-          let authority, tail =
-            let find j =
-              if j >= rt_string_length rest then (rest, "")
-              else if rest[j] = '/' || rest[j] = '?' || rest[j] = '#' then
-                (rt_string_sub rest 0 j, rt_string_sub rest j (rt_string_length rest - j))
-              else find (j + 1)
-            ;
-            find 0
-          ;
-          Some (scheme, authority, tail)
-      | _ -> None
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn parse_server_url(value: RtAny) -> RtAny {
-      match split_url value with
-      | Some (scheme, authority, tail)
-        when (scheme = "http" || scheme = "https")
-             && authority != ""
-             && not (rt_string_contains authority '@')
-             && not (rt_string_contains tail '?')
-             && not (rt_string_contains tail '#') ->
-          let strip s =
-            if ends_with "/" s then strip (rt_string_sub s 0 (rt_string_length s - 1))
-            else s
-          ;
-          Ok (strip value)
-      | _ -> Error "Invalid server URL"
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn infer_server_url(value: RtAny) -> RtAny {
-      if
-        let contains i =
-          i + 3 <= rt_string_length value
-          && (rt_string_sub value i 3 = "://" || contains (i + 1))
-        ;
-        contains 0
-      then
-        match split_url value with
-        | Some (scheme, authority, _) when (scheme = "http" || scheme = "https") && authority != "" ->
-            Ok value
-        | _ -> Error "Invalid server URL"
-      else
-        let host =
-          match rt_string_index_opt value '/' with
-          | Some i -> rt_string_sub value 0 i
-          | None -> value
-        ;
-        let hostname =
-          if starts_with "[" host then
-            match rt_string_index_opt host ']' with
-            | Some i -> rt_string_sub host 0 (i + 1)
-            | None -> host
-          else
-            match rt_string_rindex_opt host ':' with
-            | Some i -> rt_string_sub host 0 i
-            | None -> host
-        ;
-        if host = "" then Error "Invalid server URL"
-        else
-          Ok
-            ((if is_loopback hostname then "http" else "https")
-             + "://" + value)
-}
-
-/* --- standalone private server (standalone.ts) --- */
-
-pub struct Standalone {
-    pub endpoint: endpoint,
-    pub pid: i64,
-    pub stdin: UnixFile_descr,
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
-pub fn start_standalone(arg0: RtAny /* pattern: command = [ "opencode"; "serve" ] */, _unit: ()) -> RtAny {
-      match command with
-      | [] -> Error "Failed to resolve standalone server command"
-      | executable :: args -> (
-          let password = random_password () ;
-          try
-            let stdin_read, stdin_write = rt_unix_pipe cloexec: true () ;
-            let stdout_read, stdout_write = rt_unix_pipe cloexec: true () ;
-            let stderr_fd =
-              if rt_sys_getenv_opt "OPENCODE_PRINT_LOGS" = Some "1" then rt_unix_stderr
-              else rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY ] 0
-            ;
-            let environment =
-              let inherited = rt_unix_environment () |> rt_array_to_list ;
-              let kept =
-                rt_list_filter
-                  (fun entry -> not (starts_with "OPENCODE_PASSWORD=" entry))
-                  inherited
-              ;
-              rt_array_of_list (kept @ [ "OPENCODE_PASSWORD=" + password ])
-            ;
-            let pid =
-              crate::platform::process::create_process_env executable
-                (rt_array_of_list
-                   (executable :: args @ [ "--stdio"; "--port"; "0" ]))
-                environment stdin_read stdout_write stderr_fd
-            ;
-            rt_unix_close stdin_read;
-            rt_unix_close stdout_write;
-            if stderr_fd != rt_unix_stderr then rt_unix_close stderr_fd;
-            /* First stdout line is the readiness JSON {"url": ...}. */
-            let buf = rt_buffer_create 256 ;
-            let chunk = crate::bytes::create 1 ;
-            crate::debug_log::logf "standalone spawned pid=%d stdout_kind=%d"
-              pid ( crate_::platform::process::fd_kind stdout_read);
-            let read_line () =
-              let readable, _, _ = crate::platform::process::select [ stdout_read ] [] [] 30.0 ;
-              crate::debug_log::logf "standalone select readable=%d"
-                (rt_list_length readable);
-              if readable = [] then raise Exit;
-              let n = rt_unix_read stdout_read chunk 0 1 ;
-              crate::debug_log::logf "standalone read n=%d" n;
-              if n = 0 then raise Exit;
-              if crate::bytes::get chunk 0 = '\n' then rt_buffer_contents buf
-              else {
-                rt_buffer_add_bytes buf chunk;
-                read_line ()
-              }
-            ;
-            let line = read_line () ;
-            crate::debug_log::logf "standalone readiness line: %s" line;
-            rt_unix_close stdout_read;
-            match crate::json::parse line with
-            | Ok json -> (
-                match crate::json::find "url" json with
-                | Some (crate::json::String url) ->
-                    Ok
-                      {
-                        endpoint = { url; password = Some password };
-                        pid;
-                        stdin = stdin_write;
-                      }
-                | _ ->
-                    signal pid rt_sys_sigterm;
-                    Error "Standalone server exited before reporting readiness")
-            | Error _ ->
-                signal pid rt_sys_sigterm;
-                Error "Standalone server exited before reporting readiness"
-          with
-          | Exit ->
-              crate::debug_log::log "standalone readiness EOF/timeout";
-              Error "Standalone server exited before reporting readiness"
-          | crate::unix::Unix_error (error, fn, _) ->
-              crate::debug_log::logf "standalone readiness unix_error %s in %s"
-                (rt_unix_error_message error) fn;
-              Error ("Failed to start server: " + rt_unix_error_message error))
-}
-
-// RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn stop_standalone(standalone: RtAny) -> RtAny {
-      (try rt_unix_close standalone.stdin with crate::unix::Unix_error _ -> ());
-      signal standalone.pid rt_sys_sigterm;
-      let deadline = rt_unix_gettimeofday () + 3.0 ;
-      let wait () =
-        match rt_unix_waitpid [ crate::unix::WNOHANG ] standalone.pid with
-        | 0, _ ->
-            if rt_unix_gettimeofday () >= deadline then {
-              signal standalone.pid rt_sys_sigkill;
-              ignore (rt_unix_waitpid [] standalone.pid)
-            }
-            else {
-              sleep_ms 25;
-              wait ()
-            }
-        | _ -> ()
-        | exception crate::unix::Unix_error (crate::unix::ECHILD, _, _) -> ()
-      ;
-      wait ()
-}
-
-/* --- connection resolution (server-connection.ts) --- */
-
-pub enum Connection {
-    Explicit(endpoint),
-    Standalone_conn(standalone),
-    Managed(endpoint),
-}
-
-// RT-TODO: compile-loop fix: function pattern match
-pub fn connection_endpoint() -> RtAny {
-     function
-      | Explicit endpoint -> endpoint
-      | Standalone_conn standalone -> standalone.endpoint
-      | Managed endpoint -> endpoint
-}
-
-// RT-TODO: compile-loop fix: function pattern match, labelled arguments, match arms/application, object
-pub fn resolve_connection(arg0: RtAny /* pattern: env = Sys.getenv_opt */, server: RtAny, arg2: RtAny /* pattern: standalone = false */, arg3: RtAny /* pattern: autostart = true */, arg4: RtAny /* pattern: mismatch = `Ignore */, version: RtAny, file: RtAny, command: RtAny, standalone_command: RtAny, paths: RtAny, _unit: ()) -> RtAny {
-      if server != None && standalone then
-        Error "--server and --standalone cannot be combined"
-      else
-        match server with
-        | Some url -> (
-            let password = env_password env ;
-            let endpoint = { url; password } ;
-            match
-              http_get timeout_ms: 5_000 url (auth_headers endpoint) "/api/info"
-            with
-            | Some (status, headers, body) ->
-                /* server-connection.ts resolve + the generated promise
-                   client (client.ts request/responseError/json,
-                   server.info successStatus 200, declaredStatuses
-                   [400, 401]): only 200 is success; success and
-                   declared-error bodies go through json(), which
-                   rejects a non-JSON content-type as
-                   UnsupportedContentType (detail = the header value)
-                   and an empty/unparseable body as MalformedResponse;
-                   other statuses are UnexpectedStatus. connectError
-                   wraps ClientErrors in the compatible-V2 headline,
-                   except a declared UnauthorizedError, which names the
-                   password problem. Cause encoded after \x00 for the
-                   CLI Cause.pretty shape. */
-                let headline reason =
-                  format!
-                    "Server at %s did not provide a compatible V2 health \
-                     response: %s"
-                    url reason
-                in
-                let json_body () =
-                  let content_type = List.assoc_opt "content-type" headers in
-                  let is_json =
-                    match content_type with
-                    | None -> false
-                    | Some value ->
-                        let essence =
-                          match String.index_opt value ';' with
-                          | Some i -> String.sub value 0 i
-                          | None -> value
-                        in
-                        String.lowercase_ascii (trim essence)
-                        = "application/json"
-                        ||
-                        let needle = "+json" in
-                        let rec contains i =
-                          i + String.length needle <= String.length value
-                          && (String.sub value i (String.length needle)
-                              = needle
-                              || contains (i + 1))
-                        in
-                        contains 0
-                  in
-                  if not is_json then
-                    Error
-                      (match content_type with
-                      | Some detail ->
-                          headline ("UnsupportedContentType: " ^ detail)
-                          ^ "\x00ClientError: UnsupportedContentType: "
-                          ^ detail
-                      | None ->
-                          headline "UnsupportedContentType"
-                          ^ "\x00ClientError: UnsupportedContentType")
-                  else if body = "" then
-                    Error
-                      (headline "MalformedResponse"
-                      ^ "\x00ClientError: MalformedResponse")
-                  else
-                    match Json.parse body with
-                    | Ok json -> Ok json
-                    | Error _ ->
-                        Error
-                          (headline "MalformedResponse"
-                          ^ "\x00ClientError: MalformedResponse")
-                in
-                if status = 200 then
-                  match json_body () with
-                  | Error _ as error -> error
-                  | Ok json ->
-                      /* health.version !== OPENCODE_VERSION warns on
-                         stderr and continues; the generated client
-                         does not validate the shape, so a missing or
-                         non-string version renders like JS template
-                         interpolation (undefined, 123, null, ...). */
-                      let rec js_render = function
-                        | crate::json::String version -> version
-                        | crate::json::Number number -> number
-                        | crate::json::Bool bool -> string_of_bool bool
-                        | crate::json::Null -> "null"
-                        | crate::json::Array items ->
-                            rt_string_concat ","
-                              (rt_list_map
-                                 (function
-                                   | crate::json::Null -> ""
-                                   | item -> js_render item)
-                                 items)
-                        | crate::json::Object _ -> "[object Object]"
-                      in
-                      let server_version =
-                        match crate::json::find "version" json with
-                        | Some value -> js_render value
-                        | None -> "undefined"
-                      in
-                      let client_version =
-                        rt_option_value version default: "2.6.6"
-                      in
-                      if server_version != client_version then
-                        prerr_string
-                          (format!
-                             "Warning: Server at %s has version %s; this \
-                              client is %s. Continuing anyway.\n"
-                             url server_version client_version);
-                      flush stderr;
-                      Ok (Explicit endpoint)
-                else if status = 400 || status = 401 then
-                  match json_body () with
-                  | Error _ as error -> error
-                  | Ok json -> (
-                      match
-                        (Json.find "_tag" json, Json.find "message" json)
-                      with
-                      | Some (crate::json::String "UnauthorizedError"), message ->
-                          let message =
-                            match message with
-                            | Some (crate::json::String message) -> message
-                            | _ -> "Authentication required"
-                          in
-                          Error
-                            ((if password = None then
-                                Printf.sprintf
-                                  "Server at %s requires a password; set \
-                                   OPENCODE_PASSWORD"
-                                  url
-                              else
-                                Printf.sprintf
-                                  "Server at %s rejected the password" url)
-                            ^ "\x00UnauthorizedError: " ^ message)
-                      | Some (crate::json::String tag), Some (crate::json::String message) ->
-                          Error (headline message ^ "\x00" ^ tag ^ ": " ^ message)
-                      | _ -> (
-                          match
-                            ( Json.find "name" json,
-                              Option.bind (Json.find "data" json)
-                                (Json.find "message") )
-                          with
-                          | Some (crate::json::String name), Some (crate::json::String message)
-                            ->
-                              Error
-                                (headline message ^ "\x00" ^ name ^ ": "
-                               + message)
-                          | _ ->
-                              /* declared(): Error(body.message ??
-                                 body.data?.message), name from _tag;
-                                 a shapeless body gives an empty
-                                 message. */
-                              let message =
-                                match crate::json::find "message" json with
-                                | Some (crate::json::String message) -> message
-                                | _ -> (
-                                    match
-                                      rt_option_bind ( crate_::json::find "data" json)
-                                        ( crate_::json::find "message")
-                                    with
-                                    | Some (crate::json::String message) -> message
-                                    | _ -> "")
-                              in
-                              let name =
-                                match crate::json::find "_tag" json with
-                                | Some (crate::json::String tag) -> tag
-                                | _ -> "Error"
-                              in
-                              Error
-                                (headline message + "\x00" + name + ": "
-                               + message)))
-                else
-                  Error
-                    (headline (format! "UnexpectedStatus: %d" status)
-                    + format!
-                        "\x00ClientError: UnexpectedStatus: %d\x01%d" status
-                        status)
-            | None ->
-                Error
-                  (format!
-                     "Could not reach server at %s: ECONNREFUSED: Unable to \
-                      connect. Is the computer able to access the url?"
-                     url))
-        | None -> (
-            let disabled =
-              match read_config paths () with
-              | Ok config -> config.disabled = Some true
-              | Error _ -> false
-            in
-            if standalone || disabled then
-              match start_standalone ?command:standalone_command () with
-              | Ok standalone -> Ok (Standalone_conn standalone)
-              | Error _ as error -> error
-            else if not autostart then
-              match discover ?file () with
-              | Some endpoint -> Ok (Managed endpoint)
-              | None -> (
-                  match start_standalone ?command:standalone_command () with
-                  | Ok standalone -> Ok (Standalone_conn standalone)
-                  | Error _ as error -> error)
-            else
-              let ensure_version =
-                match mismatch with `Ignore -> None | `Replace | `Error -> version
-              in
-              match mismatch with
-              | `Error -> (
-                  match discover ?file ?version () with
-                  | Some endpoint -> Ok (Managed endpoint)
-                  | None -> (
-                      match discover ?file () with
-                      | Some _ ->
-                          Error
-                            "Background server version does not match this client"
-                      | None -> (
-                          match ensure ?file ?version ?command () with
-                          | Ok endpoint -> Ok (Managed endpoint)
-                          | Error _ as error -> error)))
-              | Poly::Ignore | Poly::Replace -> (
-                  match ensure ?file version: ensure_version ?command () with
-                  | Ok endpoint -> Ok (Managed endpoint)
-                  | Error _ as error -> error))
+            headers
+        } else {
+            Vec::new()
+        };
+        Some(decorate(crate::http_server::Response {
+            status: 204,
+            headers,
+            body: String::new(),
+        }))
+    } else {
+        handler(request.clone(), route, params).map(decorate)
+    }
 }

@@ -6,7 +6,7 @@
 // value type Value) is pinned by that module's port.
 
 use crate::json::Json;
-use crate::message::{Message, Value};
+use crate::message::{T as Message, Json as Value};
 use crate::tui_input::{self, HistoryEntry};
 use crate::platform;
 
@@ -375,7 +375,7 @@ pub fn write_history(path: &str, entries: &[HistoryEntry]) {
     // try ... with _ -> ()
     let mut out = String::new();
     for entry in entries {
-        out.push_str(&super::p06::entry_to_json(entry).to_string());
+        out.push_str(&crate::json::to_string(&super::p06::entry_to_json(entry)));
         out.push('\n');
     }
     let _ = std::fs::write(path, out);
@@ -388,7 +388,7 @@ pub fn write_history(path: &str, entries: &[HistoryEntry]) {
 // caps at 1000 and rewrites the retained lines. The ranking
 // factor score*(1+frecency) reads obj.path, which only the
 // reference aliases carry among non-file options.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct FrecencyEntry {
     pub frecency_path: String,
     pub frequency: f64,

@@ -45,28 +45,28 @@ pub fn run_part11_stitch() {
                                                running turn), and the external editor suspends the
                                                terminal, so non-idle it queues for the idle loop instead
                                                of fighting the drive ticker. */
-                                            match action { crate::tui_app::TuiApp::Exit => {
+                                            match action { crate::tui_app::Action::Exit => {
                                             panic!("{:?}", Exit_loop) /* RT-TODO: exception->Result */
-                                            }, crate::tui_app::TuiApp::Continue | crate::tui_app::TuiApp::Permission_reply(_) =>
+                                            }, crate::tui_app::Action::Continue | crate::tui_app::Action::Permission_reply(_) =>
                                             { true
-                                            }, crate::tui_app::TuiApp::Interrupt => {
+                                            }, crate::tui_app::Action::Interrupt => {
                                             { let mut sent = crate::tui_app::drive_interrupt((crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session))); {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             5000, (if sent {
                                             "Interrupt requested."
                                             }  else { "Interrupt could not be delivered — the other terminal may have already finished."
                                             })))); needs_draw = true; true
                                             }
                                             }
-                                            }, crate::tui_app::TuiApp::Background => {
+                                            }, crate::tui_app::Action::Background => {
                                             { let mut current_id = crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session); {
                                             let mut backgrounded = crate::background_jobs::background_all(current_id); if (backgrounded != Vec::new()) {
                                             { state = crate::mini_service::QueueState /* RT-TODO: record type inferred (ambiguous) */ {
                                             queued: list_append((state.queued).clone() /* deref */, vec![crate::tui_app::Delivery {
                                             pending_session_id: current_id, pending_id: string_cat("msg_",
                                             crate::message::identifier::ascending(())), pending_text: crate::background_jobs::background_synthetic_text(backgrounded),
-                                            pending_files: Vec::new(), pending_mentions: Vec::new(), pending_delivery: crate::tui_app::TuiApp::Steer,
+                                            pending_files: Vec::new(), pending_mentions: Vec::new(), pending_delivery: crate::tui_app::Delivery::Steer,
                                             pending_admitted_at: crate::message::now_ms(())
                                             }]), .. ((state).clone() /* deref */).clone()
                                             }
@@ -75,17 +75,17 @@ pub fn run_part11_stitch() {
                                             }
                                             }
                                             }
-                                            }, crate::tui_app::TuiApp::Submit(text) => {
+                                            }, crate::tui_app::Action::Submit(text) => {
                                             { state = crate::tui_app::queue_submitted((state).clone() /* deref */,
                                             text); true
                                             }
-                                            }, crate::tui_app::TuiApp::Goal_command("resume") if (!idle) =>
+                                            }, crate::tui_app::Action::Goal_command("resume") if (!idle) =>
                                             { { execute_goal_command("resume"); true
                                             }
-                                            }, crate::tui_app::TuiApp::Open_editor(_) if (!idle) => {
+                                            }, crate::tui_app::Action::Open_editor(_) if (!idle) => {
                                             { idle_action_queue = list_append((idle_action_queue).clone() /* deref */,
                                             vec![action]); state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             5000, "Editor queued \xe2\x80\x94 opens when this turn finishes"))); true
                                             }
                                             }, Shell_command(command) => {
@@ -158,7 +158,7 @@ pub fn run_part11_stitch() {
                                                panic!("{:?}", exn) / * RT-TODO: exception->Result * / } */
                                             )
                                             }  else { { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             5000, "Plugin panel already open"))); true
                                             }
                                             }
@@ -208,7 +208,7 @@ pub fn run_part11_stitch() {
                                             Some(entry), restored); (match crate::prompt_attach::missing_media_warning(missing) {
                                             Some(warning) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_warning,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_warning,
                                             warning)))
                                             }, None => { ()
                                             }
@@ -216,7 +216,7 @@ pub fn run_part11_stitch() {
                                             }
                                             }, Error(message) => {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             5000, message)))
                                             }
                                             }); true
@@ -227,7 +227,7 @@ pub fn run_part11_stitch() {
                                             { if /* dialogs/message.rs copy(): a failed write toasts the clipboard error and the dialog stays open */ (!(hooks.on_copy_message((state).clone() /* deref */,
                                             (arg("message.copy:"))))) {
                                             { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             crate::tui_dialogs::copy_failed_toast))); true
                                             };
                                             }
@@ -254,7 +254,7 @@ pub fn run_part11_stitch() {
                                                toggle behind (the next press rebuilt from the new entries,
                                                so it read inverted against the TUI row) */
                                             crate::tui_feature::sort_plugin_entries(entries))); (match (state.dialog).clone() /* deref */ {
-                                            Some((crate::tui_app::TuiApp::Plugins_list, dialog)) => {
+                                            Some((crate::tui_app::DialogKind::Plugins_list, dialog)) => {
                                             state = crate::tui_app::rebuild_plugins_dialog((state).clone() /* deref */,
                                             dialog)
                                             }, _ => { ()
@@ -274,7 +274,7 @@ pub fn run_part11_stitch() {
                                             string_cat("Failed to update plugin ", arg("plugins.toggle:"))
                                             }  else { message
                                             }; state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             message)))
                                             }
                                             };
@@ -303,7 +303,7 @@ pub fn run_part11_stitch() {
                                             /* RT-TODO: record update */, .. ((state).clone() /* deref */).clone()
                                             }
                                             /* RT-TODO: record update */; state = crate::tui_app::open_panel((state).clone() /* deref */,
-                                            crate::tui_app::TuiApp::Diff); {
+                                            crate::tui_app::PanelKind::Diff); {
                                             let _ = (thread_create(((| (): () | {
                                             { let mut (files, detail) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                             if is_base { hooks.on_diff_base(snapshot, value)
@@ -461,7 +461,7 @@ pub fn run_part11_stitch() {
                                             }, _ => { { let mut (next, action) = /* pane layout request ({"split": ...}, optionally with its layout renderer path): apply generically */ crate::tui_app::apply_layout_request((state).clone() /* deref */,
                                             (Json::Object(fields))); {
                                             state = next; (match action {
-                                            crate::tui_app::TuiApp::Activate_session(session_id) => {
+                                            crate::tui_app::Action::Activate_session(session_id) => {
                                             (match hooks.on_activate_session((state).clone() /* deref */,
                                             session_id) { Some(session) => {
                                             state = crate::tui_app::switch_session((state).clone() /* deref */,
@@ -599,7 +599,7 @@ pub fn run_part11_stitch() {
                                             state = crate::tui_app::switch_session((state).clone() /* deref */,
                                             session)
                                             }, None => { state = crate::tui_app::show_toast((/* deleted worker etc.: never silent */ crate::tui_app::activation_failed((state).clone() /* deref */,
-                                            session_id)), (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            session_id)), (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             "Session not found")))
                                             }
                                             }

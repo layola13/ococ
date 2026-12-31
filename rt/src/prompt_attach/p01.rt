@@ -173,7 +173,7 @@ pub fn read_bounded(path: &str, max_bytes: i64) -> Option<String> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Attachment {
     SvgText { content: String, filename: String },
     FileData { uri: String, filename: String, path: String },

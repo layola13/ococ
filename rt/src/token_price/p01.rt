@@ -29,6 +29,7 @@ use super::*;
 //              "cacheWrite":2.4}}}}
 // A hand-set price overrides the catalog cost for that
 // model; clearing it restores the catalog cost.
+#[derive(Clone, PartialEq, Drop)]
 pub enum Currency {
     CNY,
     USD,
@@ -36,27 +37,28 @@ pub enum Currency {
 
 pub fn currency_symbol(__arg: Currency) -> String {
     match __arg {
-        CNY => "\u{00a5}",
-        USD => "$"
+        Currency::CNY => "\u{00a5}".to_string(),
+        Currency::USD => "$".to_string()
     }
 }
 
 pub fn currency_code(__arg: Currency) -> String {
     match __arg {
-        CNY => "CNY",
-        USD => "USD"
+        Currency::CNY => "CNY".to_string(),
+        Currency::USD => "USD".to_string()
     }
 }
 
-pub fn currency_of_code(__arg: Currency) -> Option<String> {
-    match __arg {
-        "CNY" | "RMB" => Some(CNY),
-        "USD" => Some(USD),
+pub fn currency_of_code(code: &str) -> Option<Currency> {
+    match code {
+        "CNY" | "RMB" => Some(Currency::CNY),
+        "USD" => Some(Currency::USD),
         _ => None
     }
 }
 
 //  per million tokens
+#[derive(Clone, PartialEq, Drop)]
 pub struct Rates {
     pub input: f64,
     pub output: f64,
@@ -77,6 +79,7 @@ pub fn zero_rates() -> Rates {
 // the panel, or fetched from OpenRouter's public model
 // list. A fetch never overwrites a manual price; editing
 // a fetched price in the panel and saving makes it manual.
+#[derive(Clone, PartialEq, Drop)]
 pub enum Source {
     Manual,
     Openrouter,
@@ -84,6 +87,7 @@ pub enum Source {
 
 //  context threshold, tier rates
 //  unix time, Openrouter only
+#[derive(Clone, PartialEq, Drop)]
 pub struct Price {
     pub currency: Currency,
     pub base: Rates,
@@ -94,10 +98,10 @@ pub struct Price {
 
 pub fn default_price() -> Price {
     Price {
-        currency: CNY,
+        currency: Currency::CNY,
         base: zero_rates(),
         tier: None,
-        source: Manual,
+        source: Source::Manual,
         fetched_at: None
     }
 }
@@ -150,32 +154,18 @@ pub fn parse_amount(text: &str) -> Option<f64> {
 //  Amount text for prefilling panel fields: plain decimal
 // without grouping or trailing zeros (0.048, 272000).
 pub fn amount_text(value: f64) -> String {
-    if ((value == value.round()) && ((value).abs() < 1e15)) {
+    if value == value.round() && value.abs() < 1e15 {
         format!("{:.0}", value)
     } else {
-        {
-            let text = format!("{:.10}", value);
-            {
-                fn trim(i: i64) {
-                    if ((i > 0) && (text.as_bytes()[((i - 1)) as usize] == b'0')) {
-                        trim((i - 1))
-                    } else {
-                        i
-                    }
-                } {
-                    let stop = trim((text.len() as i64));
-                    {
-                        let stop = if ((stop > 0) && (text.as_bytes()[((stop - 1)) as usize] ==
-        b'.')) {
-                            (stop - 1)
-                        } else {
-                            stop
-                        };
-                        text[(0) as usize..((0) + (stop)) as usize].to_string()
-                    }
-                }
-            }
+        let text = format!("{:.10}", value);
+        let mut stop = text.len();
+        while stop > 0 && text.as_bytes()[stop - 1] == b'0' {
+            stop -= 1;
         }
+        if stop > 0 && text.as_bytes()[stop - 1] == b'.' {
+            stop -= 1;
+        }
+        text[..stop].to_string()
     }
 }
 
@@ -201,7 +191,7 @@ pub fn format_money(currency: Currency, amount: f64) -> String {
                         {
                             let rest = ((cents - (whole * 100.0)) as i64);
                             format!("{:}{:}{:}.{:02}", sign, symbol,
-        crate::tui_util::grouped_float(whole), rest)
+        { let grouped: String = crate::tui_util::grouped_float(whole); grouped }, rest)
                         }
                     }
                 }
@@ -214,50 +204,51 @@ pub fn format_money(currency: Currency, amount: f64) -> String {
 // ¥ and $ together): "¥12.34 + $5.00", CNY first, zero
 // currencies dropped unless everything is zero.
 pub fn format_totals(totals: Vec<(Currency, f64)>) -> String {
-    {
-        fn amount(currency: Currency) {
-            totals.iter().find(|__p| __p.0 == currency).map(|__p| __p.1.clone()).unwrap_or(0.0)
-        } {
-            let parts = vec![CNY,
-                USD].iter().cloned().filter_map(|currency| {
-                    let value = amount(currency);
-                    if (value == 0.0) {
-                        None
-                    } else {
-                        Some(format_money(currency, value))
-                    }
-                }).collect::<Vec<_>>();
-            match (parts).as_slice() {
-                [] => format_money(USD, 0.0),
-                _ => parts.join(" + ")
+    let parts: Vec<String> = vec![Currency::CNY, Currency::USD]
+        .into_iter()
+        .filter_map(|currency| {
+            let value = totals
+                .iter()
+                .find(|pair| pair.0 == currency)
+                .map(|pair| pair.1)
+                .unwrap_or(0.0);
+            if value == 0.0 {
+                None
+            } else {
+                Some(format_money(currency, value))
             }
-        }
+        })
+        .collect();
+    if parts.is_empty() {
+        format_money(Currency::USD, 0.0)
+    } else {
+        parts.join(" + ")
     }
 }
 
 //  --- persistence ---
 pub fn file_path() -> String {
-    format!("{}/{}", crate::platform::paths::current().Platform.config, "token-prices.json")
+    format!("{}/{}", { let paths: crate::platform::paths::Platform = crate::platform::paths::current(); paths.config }, "token-prices.json")
 }
 
 pub fn rates_to_json(rates: Rates) -> Vec<(String, crate::json::Json)> {
-    vec![("input", crate::json::Json::Number(amount_text(rates.input))),
-        ("output", crate::json::Json::Number(amount_text(rates.output))),
-        ("cacheRead", crate::json::Json::Number(amount_text(rates.cache_read))),
-        ("cacheWrite", crate::json::Json::Number(amount_text(rates.cache_write)))]
+    vec![("input".to_string(), crate::json::Json::Number(amount_text(rates.input))),
+        ("output".to_string(), crate::json::Json::Number(amount_text(rates.output))),
+        ("cacheRead".to_string(), crate::json::Json::Number(amount_text(rates.cache_read))),
+        ("cacheWrite".to_string(), crate::json::Json::Number(amount_text(rates.cache_write)))]
 }
 
 pub fn price_to_json(price: Price) -> crate::json::Json {
     crate::json::Json::Object({
-            let mut __v = vec![("currency", crate::json::Json::String(currency_code(price.currency)))];
+            let mut __v = vec![("currency".to_string(), crate::json::Json::String(currency_code(price.currency)))];
             __v.extend({
-                    let mut __v = vec![("source", crate::json::Json::String(match price.source {
-                                    Manual => "manual",
-                                    Openrouter => "openrouter"
+                    let mut __v = vec![("source".to_string(), crate::json::Json::String(match price.source {
+                                    Source::Manual => "manual".to_string(),
+                                    Source::Openrouter => "openrouter".to_string()
                                 }))];
                     __v.extend({
                             let mut __v = match price.fetched_at {
-                                Some(at) => vec![("fetchedAt",
+                                Some(at) => vec![("fetchedAt".to_string(),
         crate::json::Json::Number(amount_text(at)))],
                                 None => Vec::new()
                             };
@@ -265,8 +256,8 @@ pub fn price_to_json(price: Price) -> crate::json::Json {
                                     let mut __v = rates_to_json(price.base);
                                     __v.extend(match price.tier {
                                             None => Vec::new(),
-                                            Some((threshold, tier_rates)) => vec![("tier", crate::json::Json::Object({
-                                                            let mut __v = vec![("threshold", crate::json::Json::Number(amount_text(threshold)))];
+                                            Some((threshold, tier_rates)) => vec![("tier".to_string(), crate::json::Json::Object({
+                                                            let mut __v = vec![("threshold".to_string(), crate::json::Json::Number(amount_text(threshold)))];
                                                             __v.extend(rates_to_json(tier_rates));
                                                             __v
                                                         }))]
@@ -282,18 +273,17 @@ pub fn price_to_json(price: Price) -> crate::json::Json {
 }
 
 pub fn rates_of_json(json: crate::json::Json) -> Rates {
+    let field = |name: &str| match crate::json::find(name, json.clone())
+        .and_then(crate::json::as_float)
     {
-        fn field(name: &str) {
-            match crate::json::find(name, json).and_then(crate::json::as_float) {
-                Some(value) => finite_nonneg(value),
-                None => 0.0
-            }
-        } Rates {
-            input: field("input"),
-            output: field("output"),
-            cache_read: field("cacheRead"),
-            cache_write: field("cacheWrite")
-        }
+        Some(value) => finite_nonneg(value),
+        None => 0.0,
+    };
+    Rates {
+        input: field("input"),
+        output: field("output"),
+        cache_read: field("cacheRead"),
+        cache_write: field("cacheWrite"),
     }
 }
 
@@ -301,10 +291,10 @@ pub fn rates_of_json(json: crate::json::Json) -> Rates {
 pub fn price_of_json(json: crate::json::Json) -> Option<Price> {
     match json {
         crate::json::Json::Object(_) => {
-            let currency = crate::json::find("currency", json).and_then(crate::json::as_string).map(currency_of_code).flatten().unwrap_or(USD);
+            let currency = crate::json::find("currency".to_string(), json.clone()).and_then(crate::json::as_string).and_then(|code| currency_of_code(&code)).unwrap_or(Currency::USD);
             {
-                let tier = match crate::json::find("tier", json) {
-                    Some(tier_json @ crate::json::Json::Object(_)) => match crate::json::find("threshold", tier_json).and_then(crate::json::as_float) {
+                let tier = match crate::json::find("tier".to_string(), json.clone()) {
+                    Some(tier_json @ crate::json::Json::Object(_)) => match crate::json::find("threshold".to_string(), tier_json.clone()).and_then(crate::json::as_float) {
                         Some(threshold) if (threshold > 0.0) => Some((threshold,
         rates_of_json(tier_json))),
                         _ => None
@@ -312,14 +302,14 @@ pub fn price_of_json(json: crate::json::Json) -> Option<Price> {
                     _ => None
                 };
                 {
-                    let source = match crate::json::find("source",
-        json).and_then(crate::json::as_string) {
-                        Some("openrouter") => Openrouter,
-                        _ => Manual
+                    let source = match crate::json::find("source".to_string(),
+        json.clone()).and_then(crate::json::as_string) {
+                        Some(__lit) if __lit == "openrouter" => Source::Openrouter,
+                        _ => Source::Manual
                     };
                     {
-                        let fetched_at = crate::json::find("fetchedAt",
-        json).and_then(crate::json::as_float);
+                        let fetched_at = crate::json::find("fetchedAt".to_string(),
+        json.clone()).and_then(crate::json::as_float);
                         Some(Price {
                                 currency: currency,
                                 base: rates_of_json(json),
@@ -339,7 +329,7 @@ pub type Store = Vec<(String, Price)>;
 
 pub fn store_of_json(__arg: crate::json::Json) -> Store {
     match __arg {
-        json @ crate::json::Json::Object(_) => match crate::json::find("models", json) {
+        json @ crate::json::Json::Object(_) => match crate::json::find("models".to_string(), json) {
             Some(crate::json::Json::Object(models)) => models.iter().cloned().filter_map(|(model,
         value)| price_of_json(value).map(|price| (model, price))).collect::<Vec<_>>(),
             _ => Vec::new()
@@ -349,86 +339,40 @@ pub fn store_of_json(__arg: crate::json::Json) -> Store {
 }
 
 pub fn store_to_json(store: Store) -> crate::json::Json {
-    crate::json::Json::Object(vec![("models", crate::json::Json::Object(store.iter().cloned().map(|(model, price)| (model, price_to_json(price))).collect::<Vec<_>>()))])
+    crate::json::Json::Object(vec![("models".to_string(), crate::json::Json::Object(store.iter().cloned().map(|(model, price)| (model, price_to_json(price))).collect::<Vec<_>>()))])
 }
 
 pub fn read_file(path: &str) -> Option<String> {
-    match {
-        let channel = std::fs::File::open(path).unwrap();
-        Some({
-                let __r = (|_| {
-                        let length = (channel.metadata().map(|__m| __m.len() as i64).unwrap_or(0));
-                        {
-                            use std::io::Read;
-                            let mut __s = String::new();
-                            let _ = channel.read_to_string(&mut __s);
-                            __s
-                        }
-                    })(());
-                (|_| {
-                    } /* RT-TODO: channel close (drop) */)(());
-                __r
-            })
-    } {
-        Ok(__v) => __v,
-        Err(_) => None
-    }
+    std::fs::read_to_string(path).ok()
 }
 
 // RT-TODO: optional param path is Option in port
 pub fn load(path: Option<&str>) -> Store {
-    {
-        let path = path.unwrap_or(file_path());
-        match read_file(path) {
-            None => Vec::new(),
-            Some(text) => match crate::json::parse(text) {
-                Ok(json) => store_of_json(json),
-                Err(_) => Vec::new()
-            }
-        }
+    let path = path.map(|path| path.to_string()).unwrap_or_else(file_path);
+    match read_file(&path) {
+        None => Vec::new(),
+        Some(text) => match crate::json::parse(text) {
+            Ok(json) => store_of_json(json),
+            Err(_) => Vec::new(),
+        },
     }
 }
 
 // RT-TODO: optional param path is Option in port
 pub fn save(path: Option<&str>, store: Store) {
+    let path = path.map(|path| path.to_string()).unwrap_or_else(file_path);
+    let directory = dirname(&path);
+    if !std::path::Path::new(&directory).exists() {
+        let _ = std::fs::create_dir(&directory);
+    }
+    let tmp = format!("{}.tmp", path);
+    if std::fs::write(
+        &tmp,
+        format!("{}\n", crate::json::to_string_pretty(store_to_json(store))),
+    )
+    .is_ok()
     {
-        let path = path.unwrap_or(file_path());
-        {
-            let directory = dirname(path);
-            {
-                match if !(std::path::Path::new(&directory).exists()) {
-                    std::fs::create_dir(directory).unwrap()
-                } {
-                    Ok(__v) => __v,
-                    Err(_) => ()
-                };
-                {
-                    let tmp = format!("{}{}", path, ".tmp");
-                    {
-                        let channel = std::fs::File::create(tmp).unwrap();
-                        {
-                            {
-                                let __r = (|_| {
-                                        {
-                                            use std::io::Write;
-                                            let _ =
-        channel.write_all(crate::json::to_string_pretty(store_to_json(store)).as_bytes());
-                                        };
-                                        {
-                                            use std::io::Write;
-                                            let _ = channel.write_all(&[b'\n']);
-                                        }
-                                    })(());
-                                (|_| {
-                                    } /* RT-TODO: channel close (drop) */)(());
-                                __r
-                            };
-                            std::fs::rename(tmp, path).unwrap()
-                        }
-                    }
-                }
-            }
-        }
+        let _ = std::fs::rename(&tmp, &path);
     }
 }
 
@@ -438,7 +382,7 @@ pub fn find(store: Store, model: &str) -> Option<Price> {
 
 pub fn set(store: Store, model: &str, price: Price) -> Store {
     {
-        let mut __v = vec![(model, price)];
+        let mut __v = vec![(model.to_string(), price)];
         __v.extend(store.iter().cloned().filter(|__p| __p.0 != model).collect::<Vec<_>>());
         __v
     }
@@ -457,37 +401,23 @@ pub static cache: std::sync::Mutex<Option<(String, f64, i64, Store)>> = std::syn
 
 // RT-TODO: optional param path is Option in port
 pub fn load_cached(path: Option<&str>) -> Store {
+    let path = path.map(|path| path.to_string()).unwrap_or_else(file_path);
+    let stamp = unix_stat(&path).ok().map(|stat| (stat.st_mtime, stat.st_size));
+    if let (Some((mtime, size)), Some((cached_path, cached_mtime, cached_size, store))) =
+        (stamp, cache.lock().clone())
     {
-        let path = path.unwrap_or(file_path());
-        {
-            let stamp = match {
-                let stat = unix_stat(path) /* RT-TODO: Unix.stat stat record */;
-                Some((stat.st_mtime, stat.st_size))
-            } {
-                Ok(__v) => __v,
-                Err(_) => None
-            };
-            match (stamp, (*cache.lock().unwrap())) {
-                (Some((mtime, size)), Some((cached_path, cached_mtime, cached_size, store))) if
-        (((cached_path == path) && (cached_mtime == mtime)) && (cached_size == size)) => store,
-                _ => {
-                    let store = load(path);
-                    {
-                        {
-                            *cache.lock().unwrap() = stamp.map(|(mtime, size)| (path, mtime, size,
-        store));
-                        };
-                        store
-                    }
-                }
-            }
+        if cached_path == path && cached_mtime == mtime && cached_size == size {
+            return store;
         }
     }
+    let store = load(Some(&path));
+    *cache.lock() = stamp.map(|(mtime, size)| (path, mtime, size, store.clone()));
+    store
 }
 
 pub fn invalidate_cache() {
     {
-        *cache.lock().unwrap() = None;
+        *cache.lock() = None;
     }
 }
 
@@ -510,6 +440,7 @@ pub fn invalidate_cache() {
 // order. Fetched prices are USD with source=openrouter;
 // a fetch never overwrites a manual price, and saving an
 // edited fetched price in the panel makes it manual.
+#[derive(Clone, PartialEq, Drop)]
 pub struct OpenrouterEntry {
     pub or_id: String,
     pub or_name: String,
@@ -574,7 +505,7 @@ pub const openrouter_vendor_floors: &'static [(&'static str, i64)] =
 pub fn vendor_of_id(id: &str) -> String {
     match id.find((b'/') as char).map(|__i| __i as i64) {
         Some(i) => id[(0) as usize..((0) + (i)) as usize].to_string(),
-        None => id
+        None => id.to_string()
     }
 }
 
@@ -597,21 +528,18 @@ pub fn pricing_float(json: crate::json::Json) -> Option<f64> {
 
 // RT-TODO: optional param fallback is Option in port
 pub fn rates_of_pricing(fallback: Option<Rates>, pricing: crate::json::Json) -> Rates {
-    {
-        fn field(name: &str, fallback_value: String /* RT-TODO: param type */) {
-            match crate::json::find(name, pricing).and_then(pricing_float) {
-                Some(value) if (value >= 0.0) => per_million(value),
-                _ => fallback_value
-            }
-        } {
-            let fb = fallback.unwrap_or(zero_rates());
-            Rates {
-                input: field("prompt", fb.input),
-                output: field("completion", fb.output),
-                cache_read: field("input_cache_read", 0.0),
-                cache_write: field("input_cache_write", 0.0)
-            }
+    let fb = fallback.unwrap_or_else(zero_rates);
+    let field = |name: &str, fallback_value: f64| {
+        match crate::json::find(name, pricing.clone()).and_then(pricing_float) {
+            Some(value) if value >= 0.0 => per_million(value),
+            _ => fallback_value,
         }
+    };
+    Rates {
+        input: field("prompt", fb.input),
+        output: field("completion", fb.output),
+        cache_read: field("input_cache_read", 0.0),
+        cache_write: field("input_cache_write", 0.0),
     }
 }
 
@@ -620,156 +548,124 @@ pub fn rates_of_pricing(fallback: Option<Rates>, pricing: crate::json::Json) -> 
 //  long-context tier: lowest min_prompt_tokens
 //             override; time-of-day overrides ignored
 pub fn entry_of_model_json(fetched_at: f64, json: crate::json::Json) -> Option<OpenrouterEntry> {
-    match crate::json::find("id", json).and_then(crate::json::as_string) {
-        None => None,
-        Some(id) => {
-            let pricing = crate::json::find("pricing", json);
+    let id = crate::json::find("id", json.clone()).and_then(crate::json::as_string)?;
+    let pricing = crate::json::find("pricing", json.clone());
+    let amount = |name: &str| {
+        pricing
+            .clone()
+            .and_then(|p| crate::json::find(name, p).and_then(pricing_float))
+    };
+    let text_only = match crate::json::find("architecture", json.clone()) {
+        Some(architecture) => {
+            match crate::json::find("output_modalities", architecture)
+                .and_then(crate::json::as_array)
             {
-                fn amount(name: &str) {
-                    pricing.and_then(|p| crate::json::find(name, p).and_then(pricing_float))
-                } {
-                    let text_only = match crate::json::find("architecture", json) {
-                        Some(architecture) => match crate::json::find("output_modalities", architecture).and_then(crate::json::as_array) {
-                            Some([crate::json::Json::String("text")]) => true,
-                            Some(_) => false,
-                            None => true
-                        },
-                        None => true
-                    };
-                    if ((id.starts_with("~") || id.contains((b':') as char)) || !(text_only)) {
-                        None
-                    } else {
-                        match (amount("prompt"), amount("completion"), pricing) {
-                            (Some(prompt), Some(completion), Some(pricing)) if ((prompt > 0.0) &&
-        (completion > 0.0)) => {
-                                let base = rates_of_pricing(pricing);
-                                {
-                                    let tier = match crate::json::find("overrides", pricing).and_then(crate::json::as_array) {
-                                        None => None,
-                                        Some(overrides) => {
-                                            let tiers = overrides.iter().cloned().filter_map(|override| match crate::json::find("min_prompt_tokens", override).and_then(pricing_float) {
-                                                    Some(threshold) if (threshold > 0.0) =>
-        Some((threshold, rates_of_pricing(base, override))),
-                                                    _ => None
-                                                }).collect::<Vec<_>>();
-                                            match ({
-                                                    let mut __v = tiers;
-                                                    __v.sort_by(|__a, __b| (|(a, _), (b, _)|
-        compare(a, b))(__a.clone(), __b.clone()).cmp(&0));
-                                                    __v
-                                                }).as_slice() {
-                                                [first,
-                                                    ..] => Some(first),
-                                                [] => None
-                                            }
-                                        }
-                                    };
-                                    Some(OpenrouterEntry {
-                                            or_id: id,
-                                            or_name: crate::json::find("name", json).and_then(crate::json::as_string).unwrap_or(id),
-                                            or_price: Price {
-                                                currency: USD,
-                                                base: base,
-                                                tier: tier,
-                                                source: Openrouter,
-                                                fetched_at: Some(fetched_at)
-                                            }
-                                        })
-                                }
-                            },
-                            _ => None
-                        }
-                    }
+                Some(modalities) => {
+                    modalities.len() == 1
+                        && modalities[0] == crate::json::Json::String("text".to_string())
                 }
+                None => true,
             }
         }
+        None => true,
+    };
+    if id.starts_with('~') || id.contains(':') || !text_only {
+        return None;
     }
+    let prompt = amount("prompt")?;
+    let completion = amount("completion")?;
+    let pricing = pricing?;
+    if prompt <= 0.0 || completion <= 0.0 {
+        return None;
+    }
+    let base = rates_of_pricing(None, pricing.clone());
+    let tier = crate::json::find("overrides", pricing)
+        .and_then(crate::json::as_array)
+        .and_then(|overrides| {
+            let mut tiers: Vec<(f64, Rates)> = overrides
+                .into_iter()
+                .filter_map(|override_json| {
+                    let threshold = crate::json::find("min_prompt_tokens", override_json.clone())
+                        .and_then(pricing_float)?;
+                    if threshold > 0.0 {
+                        Some((threshold, rates_of_pricing(Some(base.clone()), override_json)))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            tiers.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            tiers.into_iter().next()
+        });
+    let or_name = crate::json::find("name", json)
+        .and_then(crate::json::as_string)
+        .unwrap_or_else(|| id.clone());
+    Some(OpenrouterEntry {
+        or_id: id,
+        or_name,
+        or_price: Price {
+            currency: Currency::USD,
+            base,
+            tier,
+            source: Source::Openrouter,
+            fetched_at: Some(fetched_at),
+        },
+    })
 }
 
 pub fn popularity_score(position: i64, json: crate::json::Json, entry: OpenrouterEntry) -> f64 {
-    {
-        let vendor = vendor_of_id(entry.or_id);
-        {
-            let weight = openrouter_vendor_weights.iter().find(|__p| __p.0 == vendor).map(|__p|
-        __p.1.clone()).unwrap_or(18.0);
-            {
-                let recency = std::cmp::max(0.0, (40.0 - ((position as f64) / 12.0)));
-                {
-                    let intelligence = match crate::json::find("benchmarks", json) {
-                        Some(benchmarks) => match crate::json::find("artificial_analysis", benchmarks) {
-                            Some(analysis) => match crate::json::find("intelligence_index", analysis).and_then(pricing_float) {
-                                Some(index) => std::cmp::min(25.0, (index / 2.0)),
-                                None => 0.0
-                            },
-                            None => 0.0
-                        },
-                        None => 0.0
-                    };
-                    {
-                        let context_bonus = match crate::json::find("context_length", json).and_then(pricing_float) {
-                            Some(context) if (context > 32768.0) => std::cmp::min(6.0,
-        (log((context / 32768.0)) / log(2.0))),
-                            _ => 0.0
-                        };
-                        {
-                            let name = entry.or_id.to_ascii_lowercase();
-                            {
-                                fn contains(needle: String /* RT-TODO: param type */) {
-                                    {
-                                        fn go(i: i64) {
-                                            (((i + (needle.len() as i64)) <= (name.len() as i64))
-        && ((name[(i) as usize..((i) + ((needle.len() as i64))) as usize].to_string() == needle) ||
-        go((i + 1))))
-                                        } go(0)
-                                    }
-                                } {
-                                    let penalty = vec!["preview",
-                                        "experimental",
-                                        "beta",
-                                        "guard",
-                                        "embed",
-                                        "ocr",
-                                        "tts",
-                                        "rerank",
-                                        "classifier",
-                                        "-image",
-                                        "-audio",
-                                        "-video"].iter().cloned().fold(0.0, |__acc, __x| (|acc, bad| if contains(bad) {
-                                                (acc + 15.0)
-                                            } else {
-                                                acc
-                                            })(__acc, __x));
-                                    {
-                                        let dated_penalty = {
-                                            let length = (name.len() as i64);
-                                            {
-                                                fn digits_from(i: i64) {
-                                                    {
-                                                        fn go(j: i64) {
-                                                            ((j >= length) ||
-        (((name.as_bytes()[(j) as usize] >= b'0') && (name.as_bytes()[(j) as usize] <= b'9')) &&
-        go((j + 1))))
-                                                        } go(i)
-                                                    }
-                                                } if ((((length > 9) && (name.as_bytes()[((length -
-        9)) as usize] == b'-')) && digits_from((length - 8))) || (((length > 5) &&
-        (name.as_bytes()[((length - 5)) as usize] == b'-')) && digits_from((length - 4)))) {
-                                                    5.0
-                                                } else {
-                                                    0.0
-                                                }
-                                            }
-                                        };
-                                        (((((weight + recency) + intelligence) + context_bonus) -
-        penalty) - dated_penalty)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    let vendor = vendor_of_id(&entry.or_id);
+    let weight = openrouter_vendor_weights
+        .iter()
+        .find(|pair| pair.0 == vendor.as_str())
+        .map(|pair| pair.1)
+        .unwrap_or(18.0);
+    let recency = f64::max(0.0, 40.0 - position as f64 / 12.0);
+    let intelligence = crate::json::find("benchmarks", json.clone())
+        .and_then(|benchmarks| crate::json::find("artificial_analysis", benchmarks))
+        .and_then(|analysis| crate::json::find("intelligence_index", analysis))
+        .and_then(pricing_float)
+        .map(|index| f64::min(25.0, index / 2.0))
+        .unwrap_or(0.0);
+    let context_bonus = match crate::json::find("context_length", json).and_then(pricing_float) {
+        Some(context) if context > 32768.0 => {
+            f64::min(6.0, (context / 32768.0).ln() / 2.0f64.ln())
         }
-    }
+        _ => 0.0,
+    };
+    let name = entry.or_id.to_ascii_lowercase();
+    let penalty: f64 = [
+        "preview",
+        "experimental",
+        "beta",
+        "guard",
+        "embed",
+        "ocr",
+        "tts",
+        "rerank",
+        "classifier",
+        "-image",
+        "-audio",
+        "-video",
+    ]
+    .iter()
+    .map(|bad| if name.contains(bad) { 15.0 } else { 0.0 })
+    .sum();
+    let length = name.len();
+    let digits_from = |start: usize| {
+        name.as_bytes()[start..]
+            .iter()
+            .all(|c| *c >= b'0' && *c <= b'9')
+    };
+    let dated_penalty = if (length > 9
+        && name.as_bytes()[length - 9] == b'-'
+        && digits_from(length - 8))
+        || (length > 5 && name.as_bytes()[length - 5] == b'-' && digits_from(length - 4))
+    {
+        5.0
+    } else {
+        0.0
+    };
+    weight + recency + intelligence + context_bonus - penalty - dated_penalty
 }
 

@@ -1,929 +1,993 @@
-// Ported from lib/mcp.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-
-pub fn start_reader<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
-  /* A JSON-RPC error is a refusal: not retried.
-                                A result means the server closed the
-                                stream: reopen with backoff. */
-  if (!client.reader_started) {
-    {
-      {
-        client.reader_started = true;
-        ignore((thread_create((|_unit|{
-          {
-            let buffer = rt_ref("") /* RT-TODO: ref */;
-            {
-              let chunk = bytes_create(65536);
-              {
-                let dispatch = |line|{
-                  {
-                    let line = if ((string_length(line)> 0) &&(line[(string_length(line) - 1)] == '\r')) {
-                      string_sub(line, 0, ((string_length(line) - 1)))
+// Ported from lib/mcp.ml (ococ 0.1.249) — part 4: reader thread,
+// requests, spawn, legacy/modern handshake.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use crate::json::Json;
+// One reader thread owns stdout: responses settle their pending
+// request, server requests and notifications dispatch as they
+// arrive, so elicitation and list-changed work while a tool call
+// is in flight. EOF fails everything pending.
+pub fn start_reader(client: &Arc<Client>) {
+    if client.reader_started.get() {
+        return;
+    }
+    client.reader_started.set(true);
+    let client = Arc::clone(client);
+    std::thread::spawn(move || {
+        let mut buffer = String::new();
+        let mut chunk = vec![0u8; 65536];
+        fn dispatch(client: &Arc<Client>, line: &str) {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            if line.trim().is_empty() {
+                return;
+            }
+            let message = match crate::json::parse(line) {
+                Ok(message @ Json::Object(_)) => message,
+                _ => return,
+            };
+            let fields = match &message {
+                Json::Object(fields) => fields,
+                _ => return,
+            };
+            match (assoc(fields, "id"), assoc(fields, "method")) {
+                (Some(Json::Number(raw)), None) => {
+                    let id = match raw.parse::<i64>() {
+                        Ok(id) => id,
+                        Err(_) => return,
+                    };
+                    if client.listen_id.get() == Some(id) {
+                        client.listen_id.set(None);
+                        // A JSON-RPC error is a refusal: not
+                        // retried. A result means the server
+                        // closed the stream: reopen with backoff.
+                        if assoc(fields, "error").is_some() {
+                            client.listen_kinds.set(Vec::new());
+                        } else if !client.closed.get() {
+                            schedule_listen_reopen(
+                                client, client.listen_generation.get(),
+                            );
+                        }
                     } else {
-                      line
-                    };
-                    if (string_trim(line) != "") {
-                      match crate::json::parse(line) {
-                        Error(_) => (), Ok((message @ crate::json::Object(fields))) => (match (list_assoc_opt("id",
-                        fields), list_assoc_opt("method", fields)) {
-                          (Some((crate::json::Number(raw))), None) => (match int_of_string_opt(raw) {
-                            Some(id) if (client.listen_id == Some(id)) => {
-                              client.listen_id = None;
-                              if list_mem_assoc("error", fields) {
-                                client.listen_kinds = vec![]
-                              } else {
-                                if (!client.closed) {
-                                  schedule_listen_reopen(client, client.listen_generation)
-                                }
-                              }
-                            }, Some(id) => {
-                              let outcome = match list_assoc_opt("error", fields) {
-                                Some((crate::json::Object(error))) => Error(RpcError {
-                                  code:(match list_assoc_opt("code", error) {
-                                    Some(value) => crate::json::as_int(value), None => None
-                                  }), message:(match string_field(error, "message") {
-                                    Some(text) => text, None => crate::json::to_string((crate::json::Object(error)))
-                                  })
-                                }), _ => Ok((option_value(/*~default*/ crate::json::Null, (list_assoc_opt("result",
-                                fields)))))
-                              };
-                              settle_pending(client, id, outcome)
-                            }, None => ()
-                          }), _ => handle_server_message(client, message)
-                        }), Ok(_) => ()
-                      }
+                        let outcome = match assoc(fields, "error") {
+                            Some(Json::Object(error)) => Err(RpcError {
+                                code: assoc(error, "code")
+                                    .and_then(|value| {
+                                        crate::json::as_int(value)
+                                    }), message: string_field(error, "message")
+                                    .unwrap_or_else(|| {
+                                        crate::json::to_string(
+                                            &Json::Object(error.clone()), )
+                                    }), }),
+                            _ => Ok(assoc(fields, "result")
+                                .cloned()
+                                .unwrap_or(Json::Null)), };
+                        settle_pending(client, id, outcome);
                     }
-                  }
-                };
-                {
-                  fn loop_(_unit) -> crate::mcp::RtTodo {
-                    match unix_read(client.stdout, chunk, 0, (bytes_length(chunk))) {
-                      0 => (), count => {
-                        *buffer = ((*buffer) + bytes_sub_string(chunk, 0, count));
-                        {
-                          fn lines(_unit) -> crate::mcp::RtTodo {
-                            match string_index_opt((*buffer), '\n') {
-                              Some(index) => {
-                                let line = string_sub((*buffer), 0, index);
-                                {
-                                  *buffer = string_sub((*buffer), ((index + 1)), (((string_length((*buffer)) - index) - 1)));
-                                  dispatch(line);
-                                  lines(())
-                                }
-                              }, None => if (string_length((*buffer))> max_frame_bytes) {
-                                fail_all_pending(client, (format!("MCP server {} wrote more than 16 MiB to \
-                               stdout without a message boundary",
-                                client.name)))
-                              }
-                            }
-                          }
-                          {
-                            lines(());
-                            if (!client.closed) {
-                              loop_(())
-                            }
-                          }
-                        }
-                      }, Err(_) /* RT-TODO: exception pattern */ => ()
-                    }
-                  }
-                  {
-                    loop_(());
-                    if (!client.closed) {
-                      {
-                        {
-                          client.closed = true;
-                          {
-                            let message = exited_message(client);
-                            {
-                              fail_all_pending(client, message);
-                              option_iter((|callback|{
-                                callback(message)
-                              }), client.on_close)
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
                 }
-              }
+                _ => handle_server_message(client, &message),
             }
-          }
-        }), ())))
-      }
-    }
-  }
-}
-
-pub fn request_ex<T0, T1, T2, T3, R>(client: T0, timeout_ms: T1, method_name: T2, params: T3) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  /* RT-TODO: try -> Result match */ {
-    let id = client.next_id;
-    {
-      client.next_id = (id + 1);
-      {
-        let params = if (client.modern ||(method_name == "server/discover")) {
-          with_envelope(client, params)
-        } else {
-          params
-        };
-        {
-          let (wake_r, wake_w) = unix_pipe(/*~cloexec*/ true, ());
-          {
-            let entry = Pending {
-              outcome: None, wake: wake_w
-            };
-            {
-              mutex_lock(client.mutex);
-              hashtbl_replace(client.pending, id, entry);
-              mutex_unlock(client.mutex);
-              {
-                let message = crate::json::Object(vec![("method", crate::json::String(method_name)), ("params",
-                params), ("jsonrpc", crate::json::String("2.0")), ("id", crate::json::Number((string_of_int(id))))]);
-                match send_json(client, message) {
-                  Error(message) => {
-                    mutex_lock(client.mutex);
-                    hashtbl_remove(client.pending, id);
-                    mutex_unlock(client.mutex);
-                    (match rt_try({
-                      unix_close(wake_r)
-                    }) {
-                      _ => ()
-                    } /* RT-TODO: try */);
-                    (match rt_try({
-                      unix_close(wake_w)
-                    }) {
-                      _ => ()
-                    } /* RT-TODO: try */);
-                    Error(RpcError {
-                      code: None, message
-                    })
-                  }, Ok(()) => {
-                    let deadline = (unix_gettimeofday(()) +((float_of_int(timeout_ms) / 1000.0)));
-                    {
-                      fn await_(_unit) -> crate::mcp::RtTodo {
-                        match entry.outcome {
-                          Some(outcome) => outcome, None => {
-                            let remaining = (deadline - unix_gettimeofday(()));
-                            if (remaining <= 0.0) {
-                              {
-                                {
-                                  mutex_lock(client.mutex);
-                                  hashtbl_remove(client.pending, id);
-                                  mutex_unlock(client.mutex);
-                                  ignore((send_json(client, (crate::json::Object(vec![("jsonrpc", crate::json::String("2.0")),
-                                  ("method", crate::json::String("notifications/cancelled")), ("params", crate::json::Object(vec![("requestId",
-                                  crate::json::Number((string_of_int(id)))), ("reason", crate::json::String("timed out"))]))])))));
-                                  Error(RpcError {
-                                    code: None, message: "Request timed out"
-                                  })
-                                }
-                              }
-                            } else {
-                              {
-                                {
-                                  (match crate::platform::process::select(vec![wake_r], vec![], vec![], remaining) {
-                                    _ => ()
-                                  });
-                                  await_(())
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                      {
-                        let outcome = await_(());
-                        {
-                          (match rt_try({
-                            unix_close(wake_r)
-                          }) {
-                            _ => ()
-                          } /* RT-TODO: try */);
-                          (match rt_try({
-                            unix_close(wake_w)
-                          }) {
-                            _ => ()
-                          } /* RT-TODO: try */);
-                          outcome
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
         }
-      }
-    }
-  }
-}
-
-pub fn request<T0, T1, T2, T3, R>(client: T0, timeout_ms: T1, method_name: T2, params: T3) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  result_map_error((|error|{
-    error.message
-  }), (request_ex(client, /*~timeout_ms*/ timeout_ms, method_name, params)))
-  /* A modern request that can come back asking for input (tool
-     calls, prompts, resource reads): an input_required result
-     carries inputRequests the client answers — elicitation through
-     the per-request handler when one is brought, else the
-     connection's; roots from the workspace directory — and the
-     request retries with inputResponses and the requestState. */
-}
-
-pub fn request_input<T0, T1, T2, T3, T4, R>(elicitation: T0, client: T1, timeout_ms: T2, method_name: T3, params: T4) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
-    fn attempt(params) -> crate::mcp::RtTodo {
-      match request(client, /*~timeout_ms*/ timeout_ms, method_name, params) {
-        error @ Error(_) => error, Ok((result @ crate::json::Object(fields))) => (match string_field(fields,
-        "resultType") {
-          Some("input_required") => {
-            let requests = match list_assoc_opt("inputRequests", fields) {
-              Some((crate::json::Object(requests))) => requests, _ => vec![]
-            };
-            {
-              let answer = |(key, request)|{
-                match request {
-                  crate::json::Object(request_fields) => ({
-                    let request_params = option_value(/*~default*/(crate::json::Object(vec![])), (list_assoc_opt("params",
-                    request_fields)));
-                    match string_field(request_fields, "method") {
-                      Some("elicitation/create") => (match match elicitation {
-                        handler @ Some(_) => handler, None => client.elicitation
-                      }
-                      {
-                        Some(handler) => Ok((key, handle_elicitation(/*~server*/ client.name, handler, request_params))),
-                        None => Error("Method not found: elicitation/create")
-                      }), Some("roots/list") => if client.roots {
-                        Ok((key, roots_result(client)))
-                      } else {
-                        Error("Method not found: roots/list")
-                      }, Some(other) => Error((("Method not found: " + other))), None => Error("Method not found")
+        loop {
+            match unix_read(client.stdout, &mut chunk) {
+                Ok(0) => break,
+                Ok(count) => {
+                    buffer.push_str(&String::from_utf8_lossy(
+                        &chunk[..count as usize], ));
+                    while let Some(index) = buffer.find('\n') {
+                        let line = buffer[..index].to_string();
+                        buffer = buffer[index + 1..].to_string();
+                        dispatch(&client, &line);
                     }
-                  }), _ => Error("Method not found")
-                }
-              };
-              {
-                fn collect(acc) -> crate::mcp::RtTodo {
-                  |_arg|match _arg {
-                    [] => Ok((list_rev(acc))), RtCons(request, rest) => (match answer(request) {
-                      Ok(response) => collect((rt_cons(response, acc) /* RT-TODO: cons */), rest), error @ Error(_) => error
-                    })
-                  }
-                }
-                (match collect(vec![], requests) {
-                  error @ Error(_) => error, Ok(responses) => {
-                    let base = match params {
-                      crate::json::Object(fields) => fields, _ => vec![]
-                    };
-                    {
-                      let retry = crate::json::Object((((list_filter((|(key, _)|{
-                        ((key != "inputResponses") &&(key != "requestState"))
-                      }), base) + vec![("inputResponses", crate::json::Object(responses))]) + match list_assoc_opt("requestState",
-                      fields) {
-                        Some(state) => vec![("requestState", state)], None => vec![]
-                      })));
-                      attempt(retry)
+                    if buffer.len() as i64 > max_frame_bytes {
+                        fail_all_pending(
+                            &client, &format!(
+                                "MCP server {} wrote more than 16 MiB to stdout without a message boundary",
+                                client.name
+                            ), );
                     }
-                  }
-                })
-              }
+                    if client.closed.get() {
+                        break;
+                    }
+                }
+                Err(_) => break,
             }
-          }, _ => Ok(result)
-        }), Ok(result) => Ok(result)
-      }
-    }
-    attempt(params)
-  }
-}
-
-pub fn request_input_ex<T0, T1, T2, T3, T4, R>(elicitation: T0, client: T1, timeout_ms: T2, method_name: T3,
-params: T4) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
-    fn attempt(params) -> crate::mcp::RtTodo {
-      match request_ex(client, /*~timeout_ms*/ timeout_ms, method_name, params) {
-        error @ Error(_) => error, Ok((result @ crate::json::Object(fields))) => (match string_field(fields,
-        "resultType") {
-          Some("input_required") => {
-            let requests = match list_assoc_opt("inputRequests", fields) {
-              Some((crate::json::Object(requests))) => requests, _ => vec![]
-            };
-            {
-              let answer = |(key, request)|{
-                match request {
-                  crate::json::Object(request_fields) => ({
-                    let request_params = option_value(/*~default*/(crate::json::Object(vec![])), (list_assoc_opt("params",
-                    request_fields)));
-                    match string_field(request_fields, "method") {
-                      Some("elicitation/create") => (match match elicitation {
-                        handler @ Some(_) => handler, None => client.elicitation
-                      }
-                      {
-                        Some(handler) => Ok((key, handle_elicitation(/*~server*/ client.name, handler, request_params))),
-                        None => Error(RpcError {
-                          code: Some(((- 32601))), message: "Method not found: elicitation/create"
-                        })
-                      }), Some("roots/list") => if client.roots {
-                        Ok((key, roots_result(client)))
-                      } else {
-                        Error(RpcError {
-                          code: Some(((- 32601))), message: "Method not found: roots/list"
-                        })
-                      }, Some(other) => Error(RpcError {
-                        code: Some(((- 32601))), message:("Method not found: " + other)
-                      }), None => Error(RpcError {
-                        code: Some(((- 32601))), message: "Method not found"
-                      })
-                    }
-                  }), _ => Error(RpcError {
-                    code: Some(((- 32601))), message: "Method not found"
-                  })
-                }
-              };
-              {
-                fn collect(acc) -> crate::mcp::RtTodo {
-                  |_arg|match _arg {
-                    [] => Ok((list_rev(acc))), RtCons(request, rest) => (match answer(request) {
-                      Ok(response) => collect((rt_cons(response, acc) /* RT-TODO: cons */), rest), error @ Error(_) => error
-                    })
-                  }
-                }
-                (match collect(vec![], requests) {
-                  error @ Error(_) => error, Ok(responses) => {
-                    let base = match params {
-                      crate::json::Object(fields) => fields, _ => vec![]
-                    };
-                    {
-                      let retry = crate::json::Object((((list_filter((|(key, _)|{
-                        ((key != "inputResponses") &&(key != "requestState"))
-                      }), base) + vec![("inputResponses", crate::json::Object(responses))]) + match list_assoc_opt("requestState",
-                      fields) {
-                        Some(state) => vec![("requestState", state)], None => vec![]
-                      })));
-                      attempt(retry)
-                    }
-                  }
-                })
-              }
-            }
-          }, _ => Ok(result)
-        }), Ok(result) => Ok(result)
-      }
-    }
-    attempt(params)
-  }
-}
-
-pub fn notify<T0, T1, T2, R>(client: T0, method_name: T1, params: T2) -> R /* RT-TODO: signature types */ {
-  send_json(client, (crate::json::Object(vec![("jsonrpc", crate::json::String("2.0")), ("method", crate::json::String(method_name)),
-  ("params", params)])))
-}
-
-pub fn resolve_cwd<T0, T1, R>(directory: T0, cwd: T1) -> R /* RT-TODO: signature types */ {
-  match cwd {
-    None => directory, Some(path) => {
-      let path = if (path == "~") {
-        rt_pipe(sys_getenv_opt("HOME"), option_value(/*~default*/ path)) /* RT-TODO: pipe */
-      } else {
-        if ((string_length(path)> 2) &&(string_sub(path, 0, 2) == "~/")) {
-          match sys_getenv_opt("HOME") {
-            Some(home) => filename_concat(home, (string_sub(path, 2, ((string_length(path) - 2))))), None => path
-          }
-        } else {
-          path
         }
-      };
-      if filename_is_relative(path) {
-        filename_concat(directory, path)
-      } else {
-        path
-      }
-    }
-  }
-}
-
-pub fn spawn<T0, T1, T2, T3, T4, R>(version /* RT-TODO: param pattern version = "unknown" */: T0, roots /* RT-TODO: param pattern roots = true */: T1,
-directory: T2, name: T3, local /* RT-TODO: param pattern local : local */: T4) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  /* ChildProcess.spawn surfaces a missing program as
-           NotFound with the joined command, not a 127 exit. */
-  /* The original checks cwd access before spawning: a
-           missing cwd is NotFound FileSystem.access on the
-           resolved path, a non-directory cwd fails the spawn
-           itself as BadResource. */
-  /* RT-TODO: try -> Result match */
-  /* Spawn errno classification: ENOENT NotFound, EACCES
-           (existing non-executable or directory) PermissionDenied,
-           ENAMETOOLONG and anything else Unknown. */
-  /* Windows CreateProcess failure raises here instead of the
-           child exiting 127; the exception branch below closes
-           every pipe end and reports it as [Error], the existing
-           fork-failure shape. */
-  /* RT-TODO: try -> Result match */ match local.command {
-    [] => Error("MCP server command is empty"), RtCons("", args) => Error((format!("Unknown: ChildProcess.spawn ({}{})",
-    (string_concat(" ", local.command)), (if (args == vec![]) {
-      " "
-    } else {
-      ""
-    })))), RtCons(program, args) => {
-      let cwd0 = resolve_cwd(directory, local.cwd);
-      {
-        let spawn_error = |kind|{
-          format!("{}: ChildProcess.spawn ({}{})", kind, (string_concat(" ", local.command)), (if (args == vec![]) {
-            " "
-          } else {
-            ""
-          }))
-        };
-        {
-          let cwd_error = match local.cwd {
-            None|Some("") => None, Some(_) => (match unix_stat(cwd0) {
-              Err(unix_Unix_error((unix_ENOENT, _, _))) /* RT-TODO: exception pattern */ => Some((format!("NotFound: FileSystem.access ({})",
-              cwd0))), Err(unix_Unix_error((unix_ENAMETOOLONG, _, _))) /* RT-TODO: exception pattern */ => Some((spawn_error("Unknown"))),
-              Err(unix_Unix_error((unix_EACCES, _, _))) /* RT-TODO: exception pattern */ => Some((format!("PermissionDenied: FileSystem.access ({})",
-              cwd0))), Err(_) /* RT-TODO: exception pattern */ => Some((spawn_error("Unknown"))), stat => if (stat.unix_st_kind == unix_S_DIR) {
-                None
-              } else {
-                Some((spawn_error("BadResource")))
-              }
-            })
-          };
-          {
-            let executable = |path|{
-              match rt_try({
-                {
-                  unix_access(path, vec![unix_X_OK]);
-                  true
-                }
-              }) {
-                _ => false
-              }
-              /* RT-TODO: try */
-            };
-            {
-              let program_error = if string_contains(program, '/') {
-                {
-                  let path = if filename_is_relative(program) {
-                    filename_concat(cwd0, program)
-                  } else {
-                    program
-                  };
-                  match unix_stat(path) {
-                    Err(unix_Unix_error((unix_ENOENT, _, _))) /* RT-TODO: exception pattern */ => Some((spawn_error("NotFound"))),
-                    Err(unix_Unix_error((unix_ENAMETOOLONG, _, _))) /* RT-TODO: exception pattern */ => Some((spawn_error("Unknown"))),
-                    Err(unix_Unix_error((unix_EACCES, _, _))) /* RT-TODO: exception pattern */ => Some((spawn_error("PermissionDenied"))),
-                    Err(_) /* RT-TODO: exception pattern */ => Some((spawn_error("Unknown"))), stat => if ((stat.unix_st_kind == unix_S_DIR) ||
-                    (!(executable(path)))) {
-                      Some((spawn_error("PermissionDenied")))
-                    } else {
-                      None
-                    }
-                  }
-                }
-              } else {
-                None
-              };
-              {
-                let found = if string_contains(program, '/') {
-                  (program_error == None)
-                } else {
-                  {
-                    let path_env = match list_assoc_opt("PATH", (option_value(/*~default*/ vec![], local.environment))) {
-                      value @ Some(_) => value, None => sys_getenv_opt("PATH")
-                    };
-                    match path_env {
-                      None => false, Some(path) => list_exists((|dir|{
-                        executable((filename_concat((if (dir == "") {
-                          cwd0
-                        } else {
-                          dir
-                        }), program)))
-                      }), (string_split_on_char(':', path)))
-                    }
-                  }
-                };
-                if (cwd_error != None) {
-                  Error((option_get(cwd_error)))
-                } else {
-                  if (program_error != None) {
-                    Error((option_get(program_error)))
-                  } else {
-                    if (!found) {
-                      Error((spawn_error("NotFound")))
-                    } else {
-                      {
-                        let (stdin_read, stdin_write) = unix_pipe(/*~cloexec*/ true, ());
-                        {
-                          let (stdout_read, stdout_write) = unix_pipe(/*~cloexec*/ true, ());
-                          {
-                            let (stderr_read, stderr_write) = unix_pipe(/*~cloexec*/ true, ());
-                            {
-                              crate::platform::process::set_nonblock(stderr_read);
-                              {
-                                let cwd = resolve_cwd(directory, local.cwd);
-                                {
-                                  let environment = {
-                                    let host = rt_pipe(unix_environment(()), array_to_list) /* RT-TODO: pipe */;
-                                    {
-                                      let overrides = rt_pipe(option_value(/*~default*/ vec![], local.environment),
-                                      list_map((|(key, value)|{
-                                        ((key + "=") + value)
-                                      }))) /* RT-TODO: pipe */;
-                                      {
-                                        let overridden = list_map((|entry|{
-                                          match string_index_opt(entry, '=') {
-                                            Some(index) => string_sub(entry, 0, index), None => entry
-                                          }
-                                        }), overrides);
-                                        rt_pipe(rt_pipe(host, list_filter((|entry|{
-                                          match string_index_opt(entry, '=') {
-                                            Some(index) => (!(list_mem((string_sub(entry, 0, index)), overridden))),
-                                            None => true
-                                          }
-                                        }))) /* RT-TODO: pipe */, |kept|{
-                                          array_of_list(((kept + overrides)))
-                                        }) /* RT-TODO: pipe */
-                                      }
-                                    }
-                                  };
-                                  (match crate::platform::process::spawn(/*~env*/ environment, /*~cwd*/ cwd,
-                                  /*~prog*/ program, /*~argv*/(array_of_list(local.command)), /*~stdin*/ stdin_read,
-                                  /*~stdout*/ stdout_write, /*~stderr*/ stderr_write, ()) {
-                                    pid => {
-                                      unix_close(stdin_read);
-                                      unix_close(stdout_write);
-                                      unix_close(stderr_write);
-                                      {
-                                        let client = Client {
-                                          name, directory, version, roots, pid, stdin: stdin_write, stdout: stdout_read,
-                                          stderr: stderr_read, stderr_tail: "", next_id: 0, progress_counter: 0,
-                                          protocol_version: None, modern: false, instructions: None, server_info: None,
-                                          capabilities: None, client_capabilities: crate::json::Object(vec![]),
-                                          closed: false, elicitation: None, on_tools_changed: None, on_prompts_changed: None,
-                                          on_resources_changed: None, on_close: None, declare_events: true,
-                                          declare_skills: true, declare_apps: false, event_types: std::collections::HashMap::with_capacity(8),
-                                          event_streams: std::collections::HashMap::with_capacity(8), listed_tools: vec![],
-                                          pending: std::collections::HashMap::with_capacity(16), mutex: std::sync::Mutex::new(()),
-                                          write_mutex: std::sync::Mutex::new(()), reader_started: false, listen_id: None,
-                                          listen_kinds: vec![], listen_backoff_ms: 1_000, listen_generation: 0
-                                        };
-                                        {
-                                          start_reader(client);
-                                          Ok(client)
-                                        }
-                                      }
-                                    }, Err(unix_Unix_error((error, _, _))) /* RT-TODO: exception pattern */ => {
-                                      list_iter((|fd|{
-                                        match rt_try({
-                                          unix_close(fd)
-                                        }) {
-                                          _ => ()
-                                        }
-                                        /* RT-TODO: try */(vec![stdin_read, stdin_write, stdout_read, stdout_write,
-                                        stderr_read, stderr_write])
-                                      }));
-                                      Error((unix_error_message(error)))
-                                    }
-                                  })
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
+        if !client.closed.get() {
+            client.closed.set(true);
+            let message = exited_message(&client);
+            fail_all_pending(&client, &message);
+            if let Some(callback) = client.on_close.get() {
+                callback(&message);
             }
-          }
         }
-      }
-    }
-  }
-  /* Legacy initialize handshake. The SDK negotiates the newest
-     legacy revision the server accepts; we offer 2025-11-25, the
-     newest legacy revision named in client.ts. */
-}
-
-pub fn legacy_protocol_version() -> String { 
-  "2025-11-25"
-  /* client.ts capabilities: elicitation form+url when a handler is
-     present, roots unless this connection belongs to no directory
-     (a shared pooled one), and the declared extensions (Events,
-     Skills, Apps) under extensions. */
- }
-
-pub fn client_capabilities<T0, T1, T2, T3, T4, R>(events /* RT-TODO: param pattern events = true */: T0, skills /* RT-TODO: param pattern skills = true */: T1,
-apps /* RT-TODO: param pattern apps = false */: T2, elicitation: T3, roots: T4) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
-    let extensions = (((if events {
-      vec![(events_extension, crate::json::Object(vec![]))]
-    } else {
-      vec![]
-    }) +(if skills {
-      vec![(skills_extension, crate::json::Object(vec![]))]
-    } else {
-      vec![]
-    })) + if apps {
-      vec![(app_extension, crate::json::Object(vec![("mimeTypes", crate::json::Array(vec![crate::json::String(app_mime)]))]))]
-    } else {
-      vec![]
     });
-    crate::json::Object(((((if elicitation {
-      vec![("elicitation", crate::json::Object(vec![("form", crate::json::Object(vec![])), ("url", crate::json::Object(vec![]))]))]
+}
+pub fn request_ex(
+    client: &Client,
+    timeout_ms: i64,
+    method_name: &str,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    let id = client.next_id.get();
+    client.next_id.set(id + 1);
+    let params = if client.modern.get() || method_name == "server/discover" {
+        with_envelope(client, params)
     } else {
-      vec![]
-    }) +(if roots {
-      vec![("roots", crate::json::Object(vec![]))]
-    } else {
-      vec![]
-    })) + if (extensions == vec![]) {
-      vec![]
-    } else {
-      vec![("extensions", crate::json::Object(extensions))]
-    })))
-  }
-  /* Whether the server offers an extension in its capabilities. */
-}
-
-pub fn extension_offered<T0, T1, R>(capabilities: T0, id: T1) -> R /* RT-TODO: signature types */ {
-  match capabilities {
-    Some((crate::json::Object(fields))) => (match list_assoc_opt("extensions", fields) {
-      Some((crate::json::Object(extensions))) => list_mem_assoc(id, extensions), _ => false
-    }), _ => false
-  }
-}
-
-pub fn extension_settings<T0, T1, R>(capabilities: T0, id: T1) -> R /* RT-TODO: signature types */ {
-  match capabilities {
-    Some((crate::json::Object(fields))) => (match list_assoc_opt("extensions", fields) {
-      Some((crate::json::Object(extensions))) => list_assoc_opt(id, extensions), _ => None
-    }), _ => None
-  }
-}
-
-pub fn trimmed<R>() -> R /* RT-TODO: signature types */ {
-  match _arg {
-    Some(text) => {
-      let text = string_trim(text);
-      if (text == "") {
-        None
-      } else {
-        Some(text)
-      }
-    }, None => None
-  }
-  /* The SDK validates the initialize result against its schema
-     before negotiating: a malformed result fails the connection
-     with "Invalid result for initialize: <zod issues>", and a
-     well-formed but unsupported protocolVersion fails with
-     "Server's protocol version is not supported: <version>"
-     (par192 dual-serve). Supported legacy revisions are the
-     SDK's list. */
-}
-
-pub fn supported_legacy_versions<R>() -> R /* RT-TODO: signature types */ {
-  vec!["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]
-}
-
-pub fn validate_initialize_result<T0, R>(result: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let issues = rt_ref(vec![]) /* RT-TODO: ref */;
-    {
-      let received = |_arg|match _arg {
-        None => "undefined", Some(crate::json::Null) => "null", Some((crate::json::Bool(_))) => "boolean",
-        Some((crate::json::Number(_))) => "number", Some((crate::json::String(_))) => "string", Some((crate::json::Array(_))) =>
-        "array", Some((crate::json::Object(_))) => "object"
-      };
-      {
-        let issue = |expected, path, value|{
-          *issues = rt_cons(crate::json::Object(vec![("expected", crate::json::String(expected)), ("code",
-          crate::json::String("invalid_type")), ("path", crate::json::Array((list_map((|_arg|match _arg {
-            Key(key) => crate::json::String(key), Index(index) => crate::json::Number((string_of_int(index)))
-          }), path)))), ("message", crate::json::String((format!("Invalid input: expected {}, received {}",
-          expected, (received(value))))))]), (*issues)) /* RT-TODO: cons */
-        };
-        {
-          let field = |fields, key|{
-            list_assoc_opt(key, fields)
-          };
-          {
-            let req_string = |fields, path, key|{
-              match field(fields, key) {
-                Some((crate::json::String(_))) => (), value => issue("string", ((path + vec![Key(key)])), value)
-              }
-            };
-            {
-              let opt_string = |fields, path, key|{
-                match field(fields, key) {
-                  None|Some((crate::json::String(_))) => (), value => issue("string", ((path + vec![Key(key)])),
-                  value)
-                }
-              };
-              {
-                let opt_bool = |fields, path, key|{
-                  match field(fields, key) {
-                    None|Some((crate::json::Bool(_))) => (), value => issue("boolean", ((path + vec![Key(key)])),
-                    value)
-                  }
-                };
-                {
-                  let opt_record = |fields, path, key|{
-                    match field(fields, key) {
-                      None|Some((crate::json::Object(_))) => (), value => issue("record", ((path + vec![Key(key)])),
-                      value)
-                    }
-                  };
-                  {
-                    let icons = |fields, path|{
-                      match field(fields, "icons") {
-                        None => (), Some((crate::json::Array(items))) => list_iteri((|index, item|{
-                          {
-                            let ipath = (path + vec![Key("icons"), Index(index)]);
-                            match item {
-                              crate::json::Object(icon) => {
-                                req_string(icon, ipath, "src");
-                                opt_string(icon, ipath, "mimeType");
-                                opt_string(icon, ipath, "theme");
-                                (match field(icon, "sizes") {
-                                  None => (), Some((crate::json::Array(sizes))) => list_iteri((|sindex, size|{
-                                    match size {
-                                      crate::json::String(_) => (), value => issue("string", ((ipath + vec![Key("sizes"),
-                                      Index(sindex)])), (Some(value)))
-                                    }
-                                  }), sizes), Some(value) => issue("array", ((ipath + vec![Key("sizes")])),
-                                  (Some(value)))
-                                })
-                              }, value => issue("object", ipath, (Some(value)))
-                            }
-                          }
-                        }), items), Some(value) => issue("array", ((path + vec![Key("icons")])), (Some(value)))
-                      }
-                    };
-                    {
-                      let version = rt_ref(None) /* RT-TODO: ref */;
-                      {
-                        (match result {
-                          crate::json::Object(fields) => {
-                            (match field(fields, "protocolVersion") {
-                              Some((crate::json::String(text))) =>*version = Some(text), value => issue("string",
-                              vec![Key("protocolVersion")], value)
-                            });
-                            (match field(fields, "capabilities") {
-                              Some((crate::json::Object(capabilities))) => {
-                                let cpath = vec![Key("capabilities")];
-                                {
-                                  opt_record(capabilities, cpath, "experimental");
-                                  opt_record(capabilities, cpath, "logging");
-                                  opt_record(capabilities, cpath, "completions");
-                                  opt_record(capabilities, cpath, "extensions");
-                                  list_iter((|(key, leaves)|{
-                                    match field(capabilities, key) {
-                                      None => (), Some((crate::json::Object(sub))) => list_iter((opt_bool(sub,
-                                      ((cpath + vec![Key(key)])))), leaves), Some(value) => issue("object",
-                                      ((cpath + vec![Key(key)])), (Some(value)))
-                                    }
-                                  }), vec![("prompts", vec!["listChanged"]), ("resources", vec!["subscribe",
-                                  "listChanged"]), ("tools", vec!["listChanged"])])
-                                }
-                              }, value => issue("object", vec![Key("capabilities")], value)
-                            });
-                            (match field(fields, "serverInfo") {
-                              Some((crate::json::Object(info))) => {
-                                let spath = vec![Key("serverInfo")];
-                                {
-                                  req_string(info, spath, "name");
-                                  req_string(info, spath, "version");
-                                  opt_string(info, spath, "title");
-                                  opt_string(info, spath, "description");
-                                  opt_string(info, spath, "websiteUrl");
-                                  icons(info, spath)
-                                }
-                              }, value => issue("object", vec![Key("serverInfo")], value)
-                            });
-                            opt_string(fields, vec![], "instructions");
-                            opt_record(fields, vec![], "_meta")
-                          }, value => issue("object", vec![], (Some(value)))
-                        });
-                        match list_rev((*issues)) {
-                          RtCons(_, all @ _) => Error((format!("Invalid result for initialize: {}", (crate::json::to_string_pretty((crate::json::Array(all))))))),
-                          [] => (match (*version) {
-                            Some(text) if (!(list_mem(text, supported_legacy_versions))) => Error((format!("Server's protocol version is not supported: {}",
-                            text))), _ => Ok(())
-                          })
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-pub fn initialize<T0, T1, R>(timeout_ms: T0, client: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  {
-    let params = crate::json::Object(vec![("protocolVersion", crate::json::String(legacy_protocol_version)),
-    ("capabilities", client.client_capabilities), ("clientInfo", crate::json::Object(vec![("name", crate::json::String("opencode")),
-    ("version", crate::json::String(client.version))]))]);
-    match request_ex(client, /*~timeout_ms*/ timeout_ms, "initialize", params) {
-      Error(error) => Error(error), Ok(result) => (match validate_initialize_result(result) {
-        Error(message) => Error(RpcError {
-          code: None, message
-        }), Ok(()) => {
-          (match result {
-            crate::json::Object(fields) => {
-              client.protocol_version = (match list_assoc_opt("protocolVersion", fields) {
-                Some((crate::json::String(text))) => Some(text), _ => None
-              });
-              client.server_info = list_assoc_opt("serverInfo", fields);
-              client.capabilities = list_assoc_opt("capabilities", fields);
-              client.instructions = trimmed((string_field(fields, "instructions")))
-            }, _ => ()
-          });
-          result_map_error((|message|{
-            RpcError {
-              code: None, message
-            }
-          }), (notify(client, "notifications/initialized", (crate::json::Object(vec![])))))
-        }
-      })
-    }
-  }
-  /* server/discover: the 2026-07-28 handshake. The result names
-     the supported versions, capabilities and instructions, and
-     carries serverInfo in _meta. */
-}
-
-pub fn discover<T0, T1, R>(timeout_ms: T0, client: T1) -> R /* RT-TODO: labelled/optional params */ /* RT-TODO: signature types */ {
-  match request_ex(client, /*~timeout_ms*/ timeout_ms, "server/discover", (crate::json::Object(vec![]))) {
-    error @ Error(_) => error, Ok((crate::json::Object(fields))) => {
-      let supported = match list_assoc_opt("supportedVersions", fields) {
-        Some((crate::json::Array(items))) => list_filter_map((|_arg|match _arg {
-          crate::json::String(text) => Some(text), _ => None
-        }), items), _ => vec![]
-      };
-      if (!(list_mem(modern_protocol_version, supported))) {
-        Error(RpcError {
-          code: None, message: format!("Unsupported protocol version: {}; the server supports {}. \
-                 Set \"protocol\" for this server to one of those or to \
-                 \"legacy\".",
-          modern_protocol_version, (string_concat(", ", supported)))
-        })
-      } else {
-        {
-          {
-            client.modern = true;
-            client.protocol_version = Some(modern_protocol_version);
-            client.capabilities = list_assoc_opt("capabilities", fields);
-            client.instructions = trimmed((string_field(fields, "instructions")));
-            client.server_info = (match list_assoc_opt("_meta", fields) {
-              Some((crate::json::Object(meta))) => list_assoc_opt("io.modelcontextprotocol/serverInfo", meta),
-              _ => None
-            });
-            Ok(())
-          }
-        }
-      }
-    }, Ok(_) => Error(RpcError {
-      code: None, message:("Invalid server/discover result from MCP server " + client.name)
-    })
-  }
-  /* List changes on a modern connection arrive on the
-     subscriptions/listen stream, opened for every kind the server
-     declares listChanged for. */
-}
-
-pub fn start_listen<T0, R>(client: T0) -> R /* RT-TODO: signature types */ {
-  {
-    let kinds = match client.capabilities {
-      Some((crate::json::Object(capabilities))) => list_filter((|kind|{
-        match list_assoc_opt(kind, capabilities) {
-          Some((crate::json::Object(fields))) => (list_assoc_opt("listChanged", fields) == Some((crate::json::Bool(true)))),
-          _ => false
-        }
-      }), vec!["tools", "prompts", "resources"]), _ => vec![]
+        params.clone()
     };
-    {
-      let kinds = if ((client.declare_events &&client.modern) &&(match extension_settings(client.capabilities,
-      events_extension) {
-        Some((crate::json::Object(fields))) => (list_assoc_opt("listChanged", fields) == Some((crate::json::Bool(true)))),
-        _ => false
-      })) {
-        (kinds + vec!["events"])
-      } else {
-        kinds
-      };
-      {
-        client.listen_kinds = kinds;
-        client.listen_generation = (client.listen_generation + 1);
-        open_listen(client)
-      }
+    let (wake_r, wake_w) = unix_pipe();
+    let entry = Arc::new(Pending {
+        outcome: Mut::new(None),
+        wake: wake_w,
+    });
+    client.pending.lock().insert(id, Arc::clone(&entry));
+    let message = jobj(vec![
+        ("method", jstr(method_name)),
+        ("params", params),
+        ("jsonrpc", jstr("2.0")),
+        ("id", Json::Number(id.to_string())),
+    ]);
+    if let Err(message) = send_json(client, &message) {
+        client.pending.lock().remove(&id);
+        try_unix_close(wake_r);
+        try_unix_close(wake_w);
+        return Err(RpcError { code: None, message });
     }
-  }
+    let deadline = now_secs() + timeout_ms as f64 / 1000.0;
+    let outcome = loop {
+        if let Some(outcome) = entry.outcome.get() {
+            break outcome;
+        }
+        let remaining = deadline - now_secs();
+        if remaining <= 0.0 {
+            client.pending.lock().remove(&id);
+            let _ = send_json(
+                client,
+                &jobj(vec![
+                    ("jsonrpc", jstr("2.0")),
+                    ("method", jstr("notifications/cancelled")),
+                    (
+                        "params",
+                        jobj(vec![
+                            ("requestId", Json::Number(id.to_string())),
+                            ("reason", jstr("timed out")),
+                        ]),
+                    ),
+                ]),
+            );
+            break Err(RpcError {
+                code: None,
+                message: "Request timed out".to_string(),
+            });
+        }
+        let _ = crate::platform::process::select(
+            vec![wake_r],
+            vec![],
+            vec![],
+            remaining,
+        );
+    };
+    try_unix_close(wake_r);
+    try_unix_close(wake_w);
+    outcome
+}
+pub fn request(
+    client: &Client,
+    timeout_ms: i64,
+    method_name: &str,
+    params: &Json,
+) -> Result<Json, String> {
+    request_ex(client, timeout_ms, method_name, params)
+        .map_err(|error| error.message)
+}
+// A modern request that can come back asking for input (tool
+// calls, prompts, resource reads): an input_required result
+// carries inputRequests the client answers — elicitation through
+// the per-request handler when one is brought, else the
+// connection's; roots from the workspace directory — and the
+// request retries with inputResponses and the requestState.
+fn answer_input_requests(
+    client: &Client,
+    elicitation: &Option<Arc<ElicitationHandler>>,
+    fields: &[(String, Json)],
+    params: &Json,
+) -> Result<Json, RpcError> {
+    let requests: &[(String, Json)] = match assoc(fields, "inputRequests") {
+        Some(Json::Object(requests)) => requests,
+        _ => &[],
+    };
+    let mut responses: Vec<(String, Json)> = Vec::new();
+    for (key, request) in requests {
+        let request_fields = match request {
+            Json::Object(request_fields) => request_fields,
+            _ => {
+                return Err(RpcError {
+                    code: Some(-32601),
+                    message: "Method not found".to_string(),
+                })
+            }
+        };
+        let request_params = assoc(request_fields, "params")
+            .cloned()
+            .unwrap_or_else(|| Json::Object(Vec::new()));
+        let answer = match string_field(request_fields, "method").as_deref() {
+            Some("elicitation/create") => {
+                let handler = match elicitation {
+                    Some(handler) => Some(Arc::clone(handler)),
+                    None => client.elicitation.get(),
+                };
+                match handler {
+                    Some(handler) => handle_elicitation(
+                        &client.name,
+                        &handler,
+                        &request_params,
+                    ),
+                    None => {
+                        return Err(RpcError {
+                            code: Some(-32601),
+                            message: "Method not found: elicitation/create"
+                                .to_string(),
+                        })
+                    }
+                }
+            }
+            Some("roots/list") => {
+                if client.roots {
+                    roots_result(client)
+                } else {
+                    return Err(RpcError {
+                        code: Some(-32601),
+                        message: "Method not found: roots/list".to_string(),
+                    });
+                }
+            }
+            Some(other) => {
+                return Err(RpcError {
+                    code: Some(-32601),
+                    message: format!("Method not found: {}", other),
+                })
+            }
+            None => {
+                return Err(RpcError {
+                    code: Some(-32601),
+                    message: "Method not found".to_string(),
+                })
+            }
+        };
+        responses.push((key.clone(), answer));
+    }
+    let base: &[(String, Json)] = match params {
+        Json::Object(fields) => fields,
+        _ => &[],
+    };
+    let mut retry: Vec<(String, Json)> = base
+        .iter()
+        .filter(|(key, _)| key != "inputResponses" && key != "requestState")
+        .cloned()
+        .collect();
+    retry.push(("inputResponses".to_string(), Json::Object(responses)));
+    if let Some(state) = assoc(fields, "requestState") {
+        retry.push(("requestState".to_string(), state.clone()));
+    }
+    Ok(Json::Object(retry))
+}
+pub fn request_input(
+    elicitation: Option<Arc<ElicitationHandler>>,
+    client: &Client,
+    timeout_ms: i64,
+    method_name: &str,
+    params: &Json,
+) -> Result<Json, String> {
+    let mut params = params.clone();
+    loop {
+        match request(client, timeout_ms, method_name, &params) {
+            Err(error) => return Err(error),
+            Ok(result @ Json::Object(_)) => {
+                let fields = match &result {
+                    Json::Object(fields) => fields.clone(),
+                    _ => unreachable!(),
+                };
+                if string_field(&fields, "resultType").as_deref()
+                    == Some("input_required")
+                {
+                    params = answer_input_requests(
+                        client,
+                        &elicitation,
+                        &fields,
+                        &params,
+                    )
+                    .map_err(|error| error.message)?;
+                } else {
+                    return Ok(result);
+                }
+            }
+            Ok(result) => return Ok(result),
+        }
+    }
+}
+pub fn request_input_ex(
+    elicitation: Option<Arc<ElicitationHandler>>,
+    client: &Client,
+    timeout_ms: i64,
+    method_name: &str,
+    params: &Json,
+) -> Result<Json, RpcError> {
+    let mut params = params.clone();
+    loop {
+        match request_ex(client, timeout_ms, method_name, &params) {
+            Err(error) => return Err(error),
+            Ok(result @ Json::Object(_)) => {
+                let fields = match &result {
+                    Json::Object(fields) => fields.clone(),
+                    _ => unreachable!(),
+                };
+                if string_field(&fields, "resultType").as_deref()
+                    == Some("input_required")
+                {
+                    params = answer_input_requests(
+                        client,
+                        &elicitation,
+                        &fields,
+                        &params,
+                    )?;
+                } else {
+                    return Ok(result);
+                }
+            }
+            Ok(result) => return Ok(result),
+        }
+    }
+}
+pub fn notify(
+    client: &Client,
+    method_name: &str,
+    params: &Json,
+) -> Result<(), String> {
+    send_json(
+        client,
+        &jobj(vec![
+            ("jsonrpc", jstr("2.0")),
+            ("method", jstr(method_name)),
+            ("params", params.clone()),
+        ]),
+    )
+}
+pub fn resolve_cwd(directory: &str, cwd: &Option<String>) -> String {
+    match cwd {
+        None => directory.to_string(),
+        Some(path) => {
+            let path = if path == "~" {
+                std::env::var("HOME").unwrap_or_else(|_| path.clone())
+            } else if path.len() > 2 && &path[..2] == "~/" {
+                match std::env::var("HOME") {
+                    Ok(home) => std::path::Path::new(&home)
+                        .join(&path[2..])
+                        .to_string_lossy()
+                        .into_owned(),
+                    Err(_) => path.clone(),
+                }
+            } else {
+                path.clone()
+            };
+            if std::path::Path::new(&path).is_relative() {
+                std::path::Path::new(directory)
+                    .join(&path)
+                    .to_string_lossy()
+                    .into_owned()
+            } else {
+                path
+            }
+        }
+    }
+}
+pub fn spawn(
+    version: &str,
+    roots: bool,
+    directory: &str,
+    name: &str,
+    local: &Local,
+) -> Result<Arc<Client>, String> {
+    if local.command.is_empty() {
+        return Err("MCP server command is empty".to_string());
+    }
+    let program = &local.command[0];
+    let args = &local.command[1..];
+    if program.is_empty() {
+        return Err(format!(
+            "Unknown: ChildProcess.spawn ({}{})",
+            local.command.join(" "),
+            if args.is_empty() { " " } else { "" }
+        ));
+    }
+    // ChildProcess.spawn surfaces a missing program as NotFound
+    // with the joined command, not a 127 exit.
+    let cwd0 = resolve_cwd(directory, &local.cwd);
+    let spawn_error = |kind: &str| {
+        format!(
+            "{}: ChildProcess.spawn ({}{})",
+            kind,
+            local.command.join(" "),
+            if args.is_empty() { " " } else { "" }
+        )
+    };
+    // The original checks cwd access before spawning: a missing
+    // cwd is NotFound FileSystem.access on the resolved path, a
+    // non-directory cwd fails the spawn itself as BadResource.
+    let cwd_error = match &local.cwd {
+        None => None,
+        Some(cwd) if cwd.is_empty() => None,
+        Some(_) => match std::fs::metadata(&cwd0) {
+            Err(error) => match error.raw_os_error() {
+                Some(2) => Some(format!(
+                    "NotFound: FileSystem.access ({})",
+                    cwd0
+                )),
+                Some(36) => Some(spawn_error("Unknown")),
+                Some(13) => Some(format!(
+                    "PermissionDenied: FileSystem.access ({})",
+                    cwd0
+                )),
+                _ => Some(spawn_error("Unknown")),
+            },
+            Ok(stat) => {
+                if stat.is_dir() {
+                    None
+                } else {
+                    Some(spawn_error("BadResource"))
+                }
+            }
+        },
+    };
+    fn executable(path: &str) -> bool {
+        // try Unix.access path [X_OK]; true with _ -> false
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .map(|stat| stat.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    // Spawn errno classification: ENOENT NotFound, EACCES
+    // (existing non-executable or directory) PermissionDenied,
+    // ENAMETOOLONG and anything else Unknown.
+    let program_error = if program.contains('/') {
+        let path = if std::path::Path::new(program).is_relative() {
+            std::path::Path::new(&cwd0)
+                .join(program)
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            program.clone()
+        };
+        match std::fs::metadata(&path) {
+            Err(error) => match error.raw_os_error() {
+                Some(2) => Some(spawn_error("NotFound")),
+                Some(36) => Some(spawn_error("Unknown")),
+                Some(13) => Some(spawn_error("PermissionDenied")),
+                _ => Some(spawn_error("Unknown")),
+            },
+            Ok(stat) => {
+                if stat.is_dir() || !executable(&path) {
+                    Some(spawn_error("PermissionDenied"))
+                } else {
+                    None
+                }
+            }
+        }
+    } else {
+        None
+    };
+    let found = if program.contains('/') {
+        program_error.is_none()
+    } else {
+        let path_env = match local
+            .environment
+            .as_ref()
+            .and_then(|environment| {
+                environment
+                    .iter()
+                    .find(|(key, _)| key == "PATH")
+                    .map(|(_, value)| value.clone())
+            }) {
+            Some(value) => Some(value),
+            None => std::env::var("PATH").ok(),
+        };
+        match path_env {
+            None => false,
+            Some(path) => path.split(':').any(|dir| {
+                let dir = if dir.is_empty() { &cwd0 } else { dir };
+                executable(
+                    &std::path::Path::new(dir)
+                        .join(program)
+                        .to_string_lossy(),
+                )
+            }),
+        }
+    };
+    if let Some(error) = cwd_error {
+        return Err(error);
+    }
+    if let Some(error) = program_error {
+        return Err(error);
+    }
+    if !found {
+        return Err(spawn_error("NotFound"));
+    }
+    let (stdin_read, stdin_write) = unix_pipe();
+    let (stdout_read, stdout_write) = unix_pipe();
+    let (stderr_read, stderr_write) = unix_pipe();
+    crate::platform::process::set_nonblock(stderr_read);
+    let cwd = resolve_cwd(directory, &local.cwd);
+    let environment = {
+        let host: Vec<String> = std::env::vars()
+            .map(|(key, value)| format!("{}={}", key, value))
+            .collect();
+        let overrides: Vec<String> = local
+            .environment
+            .clone()
+            .unwrap_or_default()
+            .iter()
+            .map(|(key, value)| format!("{}={}", key, value))
+            .collect();
+        let overridden: Vec<String> = overrides
+            .iter()
+            .map(|entry| match entry.find('=') {
+                Some(index) => entry[..index].to_string(),
+                None => entry.clone(),
+            })
+            .collect();
+        let mut kept: Vec<String> = host
+            .into_iter()
+            .filter(|entry| match entry.find('=') {
+                Some(index) => !overridden.contains(&entry[..index].to_string()),
+                None => true,
+            })
+            .collect();
+        kept.extend(overrides);
+        kept
+    };
+    // Windows CreateProcess failure raises here instead of the
+    // child exiting 127; the exception branch below closes every
+    // pipe end and reports it as Error, the existing
+    // fork-failure shape.
+    match crate::platform::process::spawn(
+        environment,
+        cwd,
+        program.clone(),
+        local.command.clone(),
+        stdin_read,
+        stdout_write,
+        stderr_write,
+        (),
+    ) {
+        Ok(pid) => {
+            try_unix_close(stdin_read);
+            try_unix_close(stdout_write);
+            try_unix_close(stderr_write);
+            let client = Arc::new(Client {
+                name: name.to_string(),
+                directory: directory.to_string(),
+                version: version.to_string(),
+                roots,
+                pid,
+                stdin: stdin_write,
+                stdout: stdout_read,
+                stderr: stderr_read,
+                stderr_tail: Mut::new(String::new()),
+                next_id: Mut::new(0), progress_counter: Mut::new(0),
+                protocol_version: Mut::new(None), modern: Mut::new(false),
+                instructions: Mut::new(None), server_info: Mut::new(None),
+                capabilities: Mut::new(None),
+                client_capabilities: Mut::new(Json::Object(Vec::new())),
+                closed: Mut::new(false), elicitation: Mut::new(None),
+                on_tools_changed: Mut::new(None), on_prompts_changed: Mut::new(None),
+                on_resources_changed: Mut::new(None), on_close: Mut::new(None),
+                declare_events: Mut::new(true), declare_skills: Mut::new(true),
+                declare_apps: Mut::new(false),
+                event_types: Mut::new(HashMap::new()),
+                event_streams: Mutex::new(HashMap::new()),
+                listed_tools: Mut::new(Vec::new()),
+                pending: Mutex::new(HashMap::new()),
+                write_mutex: Mutex::new(()),
+                reader_started: Mut::new(false), listen_id: Mut::new(None),
+                listen_kinds: Mut::new(Vec::new()),
+                listen_backoff_ms: Mut::new(1_000), listen_generation: Mut::new(0),
+            });
+            start_reader(&client);
+            Ok(client)
+        }
+        Err(error) => {
+            for fd in [
+                stdin_read,
+                stdin_write,
+                stdout_read,
+                stdout_write,
+                stderr_read,
+                stderr_write,
+            ] {
+                try_unix_close(fd);
+            }
+            Err(error)
+        }
+    }
+}
+// Legacy initialize handshake. The SDK negotiates the newest
+// legacy revision the server accepts; we offer 2025-11-25, the
+// newest legacy revision named in client.ts.
+pub const legacy_protocol_version: &str = "2025-11-25";
+// client.ts capabilities: elicitation form+url when a handler is
+// present, roots unless this connection belongs to no directory
+// (a shared pooled one), and the declared extensions (Events,
+// Skills, Apps) under extensions.
+pub fn client_capabilities(
+    events: bool,
+    skills: bool,
+    apps: bool,
+    elicitation: bool,
+    roots: bool,
+) -> Json {
+    let mut extensions: Vec<(String, Json)> = Vec::new();
+    if events {
+        extensions.push((
+            events_extension.to_string(),
+            Json::Object(Vec::new()),
+        ));
+    }
+    if skills {
+        extensions.push((
+            skills_extension.to_string(),
+            Json::Object(Vec::new()),
+        ));
+    }
+    if apps {
+        extensions.push((
+            app_extension.to_string(),
+            jobj(vec![(
+                "mimeTypes",
+                Json::Array(vec![jstr(app_mime)]),
+            )]),
+        ));
+    }
+    let mut fields: Vec<(String, Json)> = Vec::new();
+    if elicitation {
+        fields.push((
+            "elicitation".to_string(),
+            jobj(vec![
+                ("form", Json::Object(Vec::new())),
+                ("url", Json::Object(Vec::new())),
+            ]),
+        ));
+    }
+    if roots {
+        fields.push(("roots".to_string(), Json::Object(Vec::new())));
+    }
+    if !extensions.is_empty() {
+        fields.push(("extensions".to_string(), Json::Object(extensions)));
+    }
+    Json::Object(fields)
+}
+// Whether the server offers an extension in its capabilities.
+pub fn extension_offered(capabilities: &Option<Json>, id: &str) -> bool {
+    match capabilities {
+        Some(Json::Object(fields)) => match assoc(fields, "extensions") {
+            Some(Json::Object(extensions)) => {
+                assoc(extensions, id).is_some()
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+pub fn extension_settings(
+    capabilities: &Option<Json>,
+    id: &str,
+) -> Option<Json> {
+    match capabilities {
+        Some(Json::Object(fields)) => match assoc(fields, "extensions") {
+            Some(Json::Object(extensions)) => {
+                assoc(extensions, id).cloned()
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+pub fn trimmed(text: Option<String>) -> Option<String> {
+    match text {
+        Some(text) => {
+            let text = text.trim();
+            if text.is_empty() {
+                None
+            } else {
+                Some(text.to_string())
+            }
+        }
+        None => None,
+    }
+}
+// The SDK validates the initialize result against its schema
+// before negotiating: a malformed result fails the connection
+// with "Invalid result for initialize: <zod issues>", and a
+// well-formed but unsupported protocolVersion fails with
+// "Server's protocol version is not supported: <version>"
+// (par192 dual-serve). Supported legacy revisions are the
+// SDK's list.
+pub const supported_legacy_versions: &[&str] = &[
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+    "2024-10-07",
+];
+#[derive(Clone, Debug, Drop)]
+pub enum IssuePath { Key(String), Index(i64) }
+pub fn validate_initialize_result(result: &Json) -> Result<(), String> {
+    let mut issues: Vec<Json> = Vec::new();
+    fn received(value: Option<&Json>) -> &'static str {
+        match value { None => "undefined", Some(Json::Null) => "null",
+            Some(Json::Bool(_)) => "boolean", Some(Json::Number(_)) => "number",
+            Some(Json::String(_)) => "string", Some(Json::Array(_)) => "array",
+            Some(Json::Object(_)) => "object" }
+    }
+    fn issue(issues: &mut Vec<Json>, expected: &str, path: &[IssuePath], value: Option<&Json>) {
+        issues.push(jobj(vec![
+            ("expected", jstr(expected)), ("code", jstr("invalid_type")),
+            ("path", Json::Array(path.iter().map(|segment| match segment {
+                IssuePath::Key(key) => jstr(key),
+                IssuePath::Index(index) => Json::Number(index.to_string()),
+            }).collect())),
+            ("message", Json::String(format!(
+                "Invalid input: expected {}, received {}", expected, received(value)))),
+        ]));
+    }
+    fn path_with(path: &[IssuePath], key: &str) -> Vec<IssuePath> {
+        let mut path = path.to_vec();
+        path.push(IssuePath::Key(key.to_string())); path
+    }
+    // kind: s=string b=boolean r=record; required fields may not be absent.
+    fn check(issues: &mut Vec<Json>, fields: &[(String, Json)], path: &[IssuePath],
+             key: &str, kind: u8, required: bool) {
+        let value = assoc(fields, key);
+        let ok = match (kind, value) {
+            (_, None) => !required,
+            (b's', Some(Json::String(_))) => true,
+            (b'b', Some(Json::Bool(_))) => true,
+            (b'r', Some(Json::Object(_))) => true,
+            _ => false,
+        };
+        if !ok {
+            let expected = match kind { b's' => "string", b'b' => "boolean", _ => "record" };
+            issue(issues, expected, &path_with(path, key), value);
+        }
+    }
+    fn icons(issues: &mut Vec<Json>, fields: &[(String, Json)], path: &[IssuePath]) {
+        match assoc(fields, "icons") {
+            None => {}
+            Some(Json::Array(items)) => {
+                for (index, item) in items.iter().enumerate() {
+                    let mut ipath = path_with(path, "icons");
+                    ipath.push(IssuePath::Index(index as i64));
+                    match item {
+                        Json::Object(icon) => {
+                            check(issues, icon, &ipath, "src", b's', true);
+                            check(issues, icon, &ipath, "mimeType", b's', false);
+                            check(issues, icon, &ipath, "theme", b's', false);
+                            match assoc(icon, "sizes") {
+                                None => {}
+                                Some(Json::Array(sizes)) => {
+                                    for (sindex, size) in sizes.iter().enumerate() {
+                                        if !matches!(size, Json::String(_)) {
+                                            let mut spath = path_with(&ipath, "sizes");
+                                            spath.push(IssuePath::Index(sindex as i64));
+                                            issue(issues, "string", &spath, Some(size));
+                                        }
+                                    }
+                                }
+                                Some(value) => issue(issues, "array",
+                                    &path_with(&ipath, "sizes"), Some(value)),
+                            }
+                        }
+                        value => issue(issues, "object", &ipath, Some(value)),
+                    }
+                }
+            }
+            Some(value) => issue(issues, "array", &path_with(path, "icons"), Some(value)),
+        }
+    }
+    let mut version: Option<String> = None;
+    match result {
+        Json::Object(fields) => {
+            match assoc(fields, "protocolVersion") {
+                Some(Json::String(text)) => version = Some(text.clone()),
+                value => issue(&mut issues, "string",
+                    &[IssuePath::Key("protocolVersion".to_string())], value),
+            }
+            match assoc(fields, "capabilities") {
+                Some(Json::Object(capabilities)) => {
+                    let cpath = vec![IssuePath::Key("capabilities".to_string())];
+                    for key in ["experimental", "logging", "completions", "extensions"] {
+                        check(&mut issues, capabilities, &cpath, key, b'r', false);
+                    }
+                    for (key, leaves) in [("prompts", vec!["listChanged"]),
+                        ("resources", vec!["subscribe", "listChanged"]),
+                        ("tools", vec!["listChanged"])] {
+                        match assoc(capabilities, key) {
+                            None => {}
+                            Some(Json::Object(sub)) => {
+                                for leaf in leaves {
+                                    check(&mut issues, sub, &path_with(&cpath, key), leaf, b'b', false);
+                                }
+                            }
+                            Some(value) => issue(&mut issues, "object",
+                                &path_with(&cpath, key), Some(value)),
+                        }
+                    }
+                }
+                value => issue(&mut issues, "object",
+                    &[IssuePath::Key("capabilities".to_string())], value),
+            }
+            match assoc(fields, "serverInfo") {
+                Some(Json::Object(info)) => {
+                    let spath = vec![IssuePath::Key("serverInfo".to_string())];
+                    check(&mut issues, info, &spath, "name", b's', true);
+                    check(&mut issues, info, &spath, "version", b's', true);
+                    check(&mut issues, info, &spath, "title", b's', false);
+                    check(&mut issues, info, &spath, "description", b's', false);
+                    check(&mut issues, info, &spath, "websiteUrl", b's', false);
+                    icons(&mut issues, info, &spath);
+                }
+                value => issue(&mut issues, "object",
+                    &[IssuePath::Key("serverInfo".to_string())], value),
+            }
+            check(&mut issues, fields, &[], "instructions", b's', false);
+            check(&mut issues, fields, &[], "_meta", b'r', false);
+        }
+        value => issue(&mut issues, "object", &[], Some(value)),
+    }
+    if !issues.is_empty() {
+        return Err(format!("Invalid result for initialize: {}",
+            crate::json::to_string_pretty(&Json::Array(issues))));
+    }
+    match version {
+        Some(text) if !supported_legacy_versions.contains(&text.as_str()) =>
+            Err(format!("Server's protocol version is not supported: {}", text)),
+        _ => Ok(()),
+    }
+}
+pub fn initialize(
+    timeout_ms: i64,
+    client: &Client,
+) -> Result<(), RpcError> {
+    let params = jobj(vec![
+        ("protocolVersion", jstr(legacy_protocol_version)),
+        ("capabilities", client.client_capabilities.get()),
+        (
+            "clientInfo",
+            jobj(vec![
+                ("name", jstr("opencode")),
+                ("version", jstr(&client.version)),
+            ]),
+        ),
+    ]);
+    let result = request_ex(client, timeout_ms, "initialize", &params)?;
+    validate_initialize_result(&result).map_err(|message| RpcError {
+        code: None,
+        message,
+    })?;
+    if let Json::Object(fields) = &result {
+        client.protocol_version.set(match assoc(fields, "protocolVersion") {
+            Some(Json::String(text)) => Some(text.clone()),
+            _ => None,
+        });
+        client.server_info.set(assoc(fields, "serverInfo").cloned());
+        client.capabilities.set(assoc(fields, "capabilities").cloned());
+        client
+            .instructions
+            .set(trimmed(string_field(fields, "instructions")));
+    }
+    notify(
+        client,
+        "notifications/initialized",
+        &Json::Object(Vec::new()),
+    )
+    .map_err(|message| RpcError { code: None, message })
+}
+// server/discover: the 2026-07-28 handshake. The result names
+// the supported versions, capabilities and instructions, and
+// carries serverInfo in _meta.
+pub fn discover(timeout_ms: i64, client: &Client) -> Result<(), RpcError> {
+    let result = request_ex(
+        client,
+        timeout_ms,
+        "server/discover",
+        &Json::Object(Vec::new()),
+    )?;
+    let fields = match &result {
+        Json::Object(fields) => fields,
+        _ => {
+            return Err(RpcError {
+                code: None,
+                message: format!(
+                    "Invalid server/discover result from MCP server {}",
+                    client.name
+                ),
+            })
+        }
+    };
+    let supported: Vec<String> = match assoc(fields, "supportedVersions") {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                Json::String(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    if !supported
+        .iter()
+        .any(|version| version == modern_protocol_version)
+    {
+        return Err(RpcError {
+            code: None,
+            message: format!(
+                "Unsupported protocol version: {}; the server supports {}. Set \"protocol\" for this server to one of those or to \"legacy\".",
+                modern_protocol_version,
+                supported.join(", ")
+            ),
+        });
+    }
+    client.modern.set(true);
+    client
+        .protocol_version
+        .set(Some(modern_protocol_version.to_string()));
+    client.capabilities.set(assoc(fields, "capabilities").cloned());
+    client
+        .instructions
+        .set(trimmed(string_field(fields, "instructions")));
+    client.server_info.set(match assoc(fields, "_meta") {
+        Some(Json::Object(meta)) => {
+            assoc(meta, "io.modelcontextprotocol/serverInfo").cloned()
+        }
+        _ => None,
+    });
+    Ok(())
+}
+// List changes on a modern connection arrive on the
+// subscriptions/listen stream, opened for every kind the server
+// declares listChanged for.
+pub fn start_listen(client: &Client) {
+    let mut kinds: Vec<String> = match client.capabilities.get() {
+        Some(Json::Object(capabilities)) => ["tools", "prompts", "resources"]
+            .iter()
+            .filter(|kind| match assoc(&capabilities, kind) {
+                Some(Json::Object(fields)) => {
+                    assoc(fields, "listChanged") == Some(&Json::Bool(true))
+                }
+                _ => false,
+            })
+            .map(|kind| kind.to_string())
+            .collect(),
+        _ => Vec::new(),
+    };
+    if client.declare_events.get()
+        && client.modern.get()
+        && match extension_settings(
+            &client.capabilities.get(),
+            events_extension,
+        ) {
+            Some(Json::Object(fields)) => {
+                assoc(&fields, "listChanged") == Some(&Json::Bool(true))
+            }
+            _ => false,
+        }
+    {
+        kinds.push("events".to_string());
+    }
+    client.listen_kinds.set(kinds);
+    client
+        .listen_generation
+        .set(client.listen_generation.get() + 1);
+    open_listen(client);
 }

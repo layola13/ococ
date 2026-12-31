@@ -4,7 +4,7 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application, object
-pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: RtAny, session_id: RtAny, continue_: RtAny) -> RtAny {
+pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: &str, prompt: RtAny, session_id: &str, continue_: RtAny) -> RtAny {
       /* Permission mode (permission.ts): --auto/--yolo wins, else
          cli.json session.permissions ("prompt" | "autoaccept").
          RtRef<A> so a plugin permission-mode request can switch it
@@ -14,82 +14,76 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
           (auto
           ||
           let path =
-            rt_filename_concat ( crate_::platform::paths::current ()).config "cli.json"
+            rt_filename_concat(( crate::platform::paths::current())).config "cli.json"
           ;
           match
             (try
                let ic = open_in_bin path ;
                let text = really_input_string ic (in_channel_length ic) ;
                close_in ic;
-               crate::json::parse text
+               crate::json::parse(text)
              with _ -> Error { crate::json::message = ""; offset = 0; line = 0; column = 0 })
-          with
-          | Ok json -> (
-              match crate::json::find "session" json with
-              | Some session ->
-                  crate::json::find "permissions" session
-                  = Some (crate::json::String "autoaccept")
-              | None -> false)
-          | Error _ -> false)
+          {
+           Ok(json) => ( (
+              match crate::json::find("session", json) {
+               Some(session) => (
+                  crate::json::find("permissions", session)
+                  = Some(crate::json::String("autoaccept"))
+              ),  None => ( false) } )
+          ),  Err(_) => ( false) } )
       ;
       plugin_permission_auto = *auto;
-      crate::debug_log::logf "root_tui: enter stdin_tty=%b stdout_tty=%b"
-        (rt_unix_isatty rt_unix_stdin) (rt_unix_isatty rt_unix_stdout);
-      let ctx = load_context defer_plugins: true defer_catalog: true () ;
-      tui_plugin_ctx = Some ctx;
-      crate::debug_log::log "root_tui: context loaded";
+      crate::debug_log::logf("root_tui: enter stdin_tty=%b stdout_tty=%b", (rt_unix_isatty(rt_unix_stdin)), (rt_unix_isatty(rt_unix_stdout)));
+      let ctx = load_context defer_plugins: true defer_catalog: true() ;
+      tui_plugin_ctx = Some(ctx);
+      crate::debug_log::log("root_tui: context loaded");
       /* Local frontend: run the video recovery sweep the managed
          service boot would have run. A remote --server TUI leaves
          the rows to that server. */
-      (match server_endpoint with
-       | None -> start_video_recovery ctx
-       | Some _ -> ());
+      (match server_endpoint {
+        None => ( start_video_recovery(ctx)
+       ),  Some(_) => ( ()) } );
       /* plugin/context.tsx: external TUI plugins activate
          asynchronously after the first frame (plugin loading never
          blocks startup); the startup refresh below lands their
          commands and any setup failure in the home footer */
-      (match *config_watcher_hook with
-       | Some start ->
-           start ctx paths: ( crate_::platform::paths::current ()) ~directory
-       | None -> ());
+      (match *config_watcher_hook({
+        Some(start) => (
+           start ctx paths: ( crate::platform::paths::current()), ~directory
+       ),  None => ( ()) }) );
       /* root --server: the TUI reads the remote serverRtAny sessions
          (directory-scoped) and drives prompts over its API, like
          the original root handler connected to that server. Seed
          remote session rows into the local store so tabs/session
          list render them; the transport below submits remotely. */
-      (match server_endpoint with
-       | None -> ()
-       | Some endpoint -> (
+      (match server_endpoint {
+        None => ( ()
+       ),  Some(endpoint) => ( (
            match
-             remote_data endpoint method_: "GET"
-               ("/api/session?limit=100&order=desc&" + remote_location_query ())
+             remote_data(endpoint, "GET", (rt_cat("/api/session?limit=100&order=desc&", remote_location_query())))
                None
-           with
-           | Ok (crate::json::Array rows) ->
-               rt_list_iter
-                 (fun row ->
-                   match remote_string row "id" with
-                   | Some id when crate::session_store::get ctx.store id = None ->
-                       let time name =
-                         match crate::json::find "time" row with
-                         | Some t -> (
-                             match crate::json::find name t with
-                             | Some (crate::json::Number raw) -> crate::i64::of_string_opt raw
-                             | _ -> None)
-                         | None -> None
-                       ;
+           {
+            Ok(crate::json::Array(rows)) => (
+               rt_list_iter((|row|
+                   match remote_string(row, "id") {
+                    Some(id) if crate::session_store::get(ctx.store, id) == None => (
+                       let time = |name|
+                         match crate::json::find("time", row) {
+                         ),  Some(t) => ( (
+                             match crate::json::find(name, t) {
+                              Some(crate::json::Number(raw)) => ( crate::i64::of_string_opt(raw)
+                             ),  _ => ( None) } )
+                         ) ),  None => ( None
+                       ) } ;
                        ignore
-                         ( crate_::session_store::put ctx.store
-                            ( crate_::session::create
+                         ( crate::session_store::put(ctx.store, ( crate::session::create
                                projectID: 
-                                 (rt_option_value (remote_string row "projectID")
-                                    default: "global")
-                               title: (remote_string row "title")
+                                 (rt_option_value((remote_string(row, "projectID")), "global"))
+                               title: (remote_string(row, "title"))
                                time_created: (time "created")
-                               time_updated: (time "updated") id))
-                   | _ -> ())
-                 rows
-           | _ -> ()));
+                               time_updated: (time "updated"), id)))
+                   ),  _ => ( ()) } ), rows)
+           ),  _ => ( ()) } )) } );
       /* Startup resolving (handlers/default.ts + app.tsx): an explicit
          --session wins over --continue; a missing --session id is the
          newSessionID the first created session takes (not created up
@@ -99,66 +93,60 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
          synchronous, so no resolving frame paints; the prompt mode
          still follows Startup_target. */
       let existing_session =
-        rt_option_bind session_id ( crate_::session_store::get ctx.store)
+        rt_option_bind(session_id, ( crate::session_store::get(ctx.store)))
       ;
       let continued_session =
-        if crate::startup_target::should_continue ~continue_ ~session_id then
+        if crate::startup_target::should_continue(continue_, session_id) {
           /* newest root session with history in this directory;
              empty rows (one per startup in databases written before
              the draft exit-persist fix) must not shadow it */
-          crate::session_store::continue_candidate ctx.store ~directory
-        else None
-      ;
+          crate::session_store::continue_candidate(ctx.store, directory)
+        } else { None
+       } ;
       let startup =
-        crate::startup_target::resolve ~session_id
-          session_exists: (existing_session != None) ~continue_
-          continued_id: 
-            (rt_option_map (fun session -> session.crate::session::id) continued_session)
-          ~prompt
+        crate::startup_target::resolve(session_id, (existing_session != None), continue_, (rt_option_map((|session| session.id), continued_session)), prompt)
       ;
       let session =
-        match startup.target with
-        | crate::startup_target::Existing_session _ ->
-            rt_option_value existing_session default: ( crate_::session::create_new ())
-        | crate::startup_target::New_session_id id ->
-            crate::session::create
-              location: { crate::session::directory; workspaceID = None }
-              id
-        | crate::startup_target::Continued_session _ ->
-            rt_option_value continued_session default: ( crate_::session::create_new ())
-        | crate::startup_target::Home -> crate::session::create_new ()
-      ;
+        match startup.target {
+         crate::startup_target::Existing_session(_) => (
+            rt_option_value(existing_session, ( crate::session::create_new()))
+        ),  crate::startup_target::New_session_id(id) => (
+            crate::session::create({ crate::session::directory; workspaceID = None }, id)
+        ),  crate::startup_target::Continued_session(_) => (
+            rt_option_value(continued_session, ( crate::session::create_new()))
+        ),  [crate, startup_target, Home @ ..] => ( crate::session::create_new()
+      ) } ;
       let initial_prompt =
-        match (prompt, startup.prompt_mode) with
-        | Some text, crate::startup_target::Auto_submit -> Some (text, true)
-        | Some text, crate::startup_target::Unsent -> Some (text, false)
-        | _ -> None
-      ;
-      let model, provider, variant =
-        match default_model_ref ctx with
-        | RtRef<Some> -> (RtRef<Some>.crate::message::id, RtRef<Some>.providerID, ref.variant)
-        | None -> (
+        match (prompt, startup.prompt_mode) {
+         Some(text), [crate, startup_target, Auto_submit @ ..] => ( Some((text, true))
+        ),  Some(text), [crate, startup_target, Unsent @ ..] => ( Some((text, false))
+        ),  _ => ( None
+      ) } ;
+      let (model, provider, variant ) =
+        match default_model_ref(ctx) {
+         RtRef<Some> => ( (RtRef<Some>.id, RtRef<Some>.providerID, ref.variant)
+        ),  None => ( (
             /* catalog still loading off the first frame: configured /
                recent / preferred-free selection needs no catalog; the
                startup refresh fills labels and corrects the default
                when none of these apply */
-            match ctx.config.crate::config::model with
-            | RtRef<Some> ->
-                (RtRef<Some>.crate::model_ref::model_id, RtRef<Some>.crate::model_ref::provider_id,
-                 ref.crate::model_ref::variant)
-            | None -> (
-                match recent_model ctx with
-                | RtRef<Some> -> (RtRef<Some>.crate::message::id, RtRef<Some>.providerID, ref.variant)
-                | None ->
+            match ctx.config.model {
+             RtRef<Some> => (
+                (RtRef<Some>.model_id, RtRef<Some>.provider_id,
+                 ref.variant)
+            ),  None => ( (
+                match recent_model(ctx) {
+                 RtRef<Some> => ( (RtRef<Some>.id, RtRef<Some>.providerID, ref.variant)
+                ),  None => (
                     if
                       (not ctx.connected)
                       && not
-                           ( crate_::free_models::disable_free getenv: rt_sys_getenv_opt)
-                    then
-                      ( Some (rt_list_hd crate::models_catalog::preferred_free),
-                        Some crate::free_models::provider_id, None )
-                    else (None, None, None)))
-      ;
+                           ( crate::free_models::disable_free getenv: rt_sys_getenv_opt)
+                    {
+                      ( Some(rt_list_hd(crate::models_catalog::preferred_free)),
+                        Some(crate::free_models::provider_id), None )
+                    } else { (None, None, None)) }  } )) } )
+      ) } ;
       /* live session follows session.new/session.clear/tab switches
          via on_session_changed; host state below must not keep reading
          the startup session */
@@ -170,40 +158,37 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
          session */
       let command_override :
           (string, Option<String>, Option<crate::message::model_ref>) RtRef<option> =
-        ref None
+        rt_ref(None)
       ;
       /* session.command prompt attachments (prompt/index.tsx):
          composer files plus file/reference mentions as files, agent
          and skill mentions as agents/skills; goal.ts forwards all
          three to the kickoff prompt when any is present */
-      let goal_attachments files mentions =
+      let goal_attachments = |files, mentions|
         let files =
-          (match crate::prompt_attach::files_json files with
-           | Some items -> items
-           | None -> [])
-          @ crate::prompt_attach::mention_files_json mentions
+          rt_append((match crate::prompt_attach::files_json(files) {
+            Some(items) => ( items
+           ),  None => ( vec![]) } ), crate::prompt_attach::mention_files_json(mentions))
         ;
-        ( rt_list_map crate::acp::json_of_message files,
-          rt_list_map crate::acp::json_of_message ( crate_::prompt_attach::agents_json mentions),
-          rt_list_map crate::acp::json_of_message ( crate_::prompt_attach::skills_json mentions) )
+        ( rt_list_map(crate::acp::json_of_message, files),
+          rt_list_map(crate::acp::json_of_message, ( crate::prompt_attach::agents_json(mentions))),
+          rt_list_map(crate::acp::json_of_message, ( crate::prompt_attach::skills_json(mentions))) )
       ;
-      crate::tui_app::set_goal_command_hook
-        (fun ~session_id ~text ~files ~mentions ~delivery ->
-          match goal_of ctx with
-          | Some goal ->
-              let files, agents, skills = goal_attachments files mentions ;
-              crate::goal_wire::execute_outcome goal ~session_id
-                {
+      crate::tui_app::set_goal_command_hook((|session_id, text, files, mentions, delivery|
+          match goal_of(ctx) {
+           Some(goal) => (
+              let (files, agents, skills ) = goal_attachments files mentions ;
+              crate::goal_wire::execute_outcome(goal, session_id, {
                   crate::goal_wire::text;
                   files;
                   agents;
                   skills;
                   delivery =
-                    (match delivery with
-                     | Poly::Steer -> crate::session_runner::Steer
-                     | Poly::Queue -> crate::session_runner::Queue);
-                }
-          | None -> Error "Command not found: goal");
+                    (match delivery {
+                      [Poly, Steer @ ..] => ( crate::session_runner::Steer
+                     ),  [Poly, Queue @ ..] => ( crate::session_runner::Queue) } );
+                })
+          ),  None => ( Err("Command not found: goal")) } ));
       let transport (request : crate::tui_live::request) emit ask =
         /* The turn runs against the session the prompt was admitted
            to: session.new/session.clear and tab switches replace the
@@ -215,264 +200,233 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
            retained agent/model selection on it like prompt admission. */
         let session = request.session ;
         current_session = session;
-        (match crate::session_store::get ctx.store session.crate::session::id with
-         | Some recorded when recorded == session -> ()
-         | _ -> ignore ( crate_::session_store::put ctx.store session));
-        session.agent <- Some request.agent;
-        if request.model.crate::message::id != "" then
-          session.model <- Some request.model;
-        let agent_id, model =
-          match *command_override with
-          | Some (session_id, agent, model)
-            when session_id = session.crate::session::id ->
+        (match crate::session_store::get(ctx.store, session.id) {
+          Some(recorded) if recorded == session => ( ()
+         ),  _ => ( ignore ( crate::session_store::put(ctx.store, session))) } );
+        session.agent <- Some(request.agent);
+        if request.model.id != "" {
+          session.model <- Some(request.model) } ;
+        let (agent_id, model ) =
+          match *command_override {
+           Some((session_id, agent, model)),
+            if session_id == session.id => (
               command_override = None;
-              (match agent with
-               | Some agent_id -> session.agent <- Some agent_id
-               | None -> ());
-              (match model with
-               | Some model -> session.model <- Some model
-               | None -> ());
-              ( rt_option_value agent default: request.agent,
-                rt_option_value model default: request.model )
-          | _ -> (request.agent, request.model)
-        ;
+              (match agent {
+                Some(agent_id) => ( session.agent <- Some(agent_id)
+               ),  None => ( ()) } );
+              (match model {
+                Some(model) => ( session.model <- Some(model)
+               ),  None => ( ()) } );
+              ( rt_option_value(agent, request.agent),
+                rt_option_value(model, request.model) )
+          ),  _ => ( (request.agent, request.model)
+        ) } ;
         /* /goal server command: execute against the goal plugin, then
            the kickoff/continuation synthetic drives the turn. */
-        let prompt = rt_string_trim request.prompt ;
+        let prompt = rt_string_trim(request.prompt) ;
         let goal_text =
-          if prompt = "/goal" then Some ""
-          else if
-            rt_string_length prompt > 6
-            && rt_string_sub prompt 0 5 = "/goal"
-            && (prompt[5] = ' ' || prompt[5] = '\t' || prompt[5] = '\n'
-               || prompt[5] = '\r')
-          then Some (rt_string_sub prompt 6 (rt_string_length prompt - 6))
-          else None
-        ;
+          if prompt == "/goal" { Some("")
+          } else { if
+            rt_string_length(prompt) > 6
+            && rt_string_sub(prompt, 0, 5) == "/goal"
+            && (prompt[5] = b' ' || prompt[5] = b'\t' || prompt[5] = b'\n'
+               || prompt[5] = b'\r')
+          { Some(rt_string_sub(prompt, 6, (rt_string_length(prompt) - 6)))
+          } else { None
+         }  } ;
         /* /goal command: pause/clear/status/error drive no model
            turn; create/resume synthetic drives it (goal.ts) */
         let goal_outcome =
-          match (goal_text, goal_of ctx) with
-          | Some text, Some goal ->
+          match (goal_text, goal_of(ctx)) {
+           Some(text), Some(goal) => (
               /* typed /goal composer attachments + delivery parked by
                  submit/dequeue (goal.ts attached kickoff prompt) */
-              let files, mentions, delivery =
-                crate::tui_app::take_goal_submit session_id: session.crate::session::id
+              let (files, mentions, delivery ) =
+                crate::tui_app::take_goal_submit(session.id)
               ;
-              let files, agents, skills = goal_attachments files mentions ;
-              Some
-                ( crate_::goal_wire::execute_outcome goal
-                   session_id: session.crate::session::id
-                   {
+              let (files, agents, skills ) = goal_attachments files mentions ;
+              Some(( crate::goal_wire::execute_outcome(goal, session.id, {
                      crate::goal_wire::text;
                      files;
                      agents;
                      skills;
                      delivery =
-                       (match delivery with
-                        | Poly::Steer -> crate::session_runner::Steer
-                        | Poly::Queue -> crate::session_runner::Queue);
-                   })
-          | _ -> None
-        ;
-        match goal_outcome with
-        | Some (Error message) -> Error message
-        | Some (Ok false) -> Ok ()
-        | _ ->
+                       (match delivery {
+                         [Poly, Steer @ ..] => ( crate::session_runner::Steer
+                        ),  [Poly, Queue @ ..] => ( crate::session_runner::Queue) } );
+                   })))
+          ),  _ => ( None
+        ) } ;
+        match goal_outcome {
+         Some(Err(message)) => ( Err(message)
+        ),  Some(Ok(false)) => ( Ok()
+        ),  _ => (
         /* --auto auto-accepts non-required asks once; required asks
            still go through the permission footer. */
-        let ask request =
-          if *auto then
-            match crate::permission::auto_reply mode: crate::permission::Autoaccept request with
-            | Some reply -> (reply, None)
-            | None -> ask request
+        let ask = |request|
+          if *auto {
+            match crate::permission::auto_reply(crate::permission::Autoaccept, request) {
+            )  }  Some(reply) => ( (reply, None)
+            ) ),  None => ( ask request
           else ask request
-        ;
+        ) } ) } ;
         crate::tui_live::set_structured_error None;
-        match server_endpoint with
-        | Some endpoint ->
+        match server_endpoint {
+         Some(endpoint) => (
             /* Remote drive: admit the prompt on the server session
                (creating it with the local id when new), then poll
                its messages and emit assistant text as it lands. */
-            let session_id = session.crate::session::id ;
-            let ensure_remote () =
+            let session_id = session.id ;
+            let ensure_remote() =
               match
-                remote_request endpoint method_: "GET"
-                  ("/api/session/" + session_id) None
-              with
-              | Some (200, _) -> Ok ()
-              | _ ->
+                remote_request(endpoint, "GET", (rt_cat("/api/session/", session_id))) None
+              {
+              ),  Some((200, _)) => ( Ok()
+              ) ),  _ => (
                   let payload =
-                    crate::json::Object
-                      ([ ("id", crate::json::String session_id);
+                    crate::json::Object((vec![ ("id", crate::json::String(session_id)),
                          ( "location",
-                           crate::json::Object
-                             [ ("directory", crate::json::String directory) ] );
-                         ("agent", crate::json::String agent_id) ]
+                           crate::json::Object([ ("directory", crate::json::String(directory)) ]) ),
+                         ("agent", crate::json::String(agent_id)) ]
                        @
-                       if model.crate::message::id != "" then
+                       if model.id != "" {
                          [ ( "model",
-                             crate::json::Object
-                               ([ ("providerID", crate::json::String model.providerID);
-                                  ("id", crate::json::String model.id) ]
+                             crate::json::Object((vec![ ("providerID", crate::json::String(model.providerID)),
+                                  ("id", crate::json::String(model.id)) ]
                                 @
-                                match model.variant with
-                                | Some variant ->
-                                    [ ("variant", crate::json::String variant) ]
-                                | None -> []) ) ]
-                       else [])
+                                match model.variant {
+                                 Some(variant) => (
+                                    [ ("variant", crate::json::String(variant)) ]
+                                ),  None => ( vec![]) } )) ) ]
+                       } else { vec![] } ))
                   ;
                   (match
-                     remote_request endpoint method_: "POST" "/api/session"
-                       (Some ( crate_::json::to_string payload))
-                   with
-                   | Some (code, _) when code >= 200 && code < 300 -> Ok ()
-                   | Some (code, _) ->
-                       Error (format! "HTTP %d" code)
-                   | None -> Error "Could not reach server")
-            ;
-            (match ensure_remote () with
-             | Error message -> Error message
-             | Ok () ->
-                 let message_id = crate::message::create_id () ;
+                     remote_request(endpoint, "POST", "/api/session", (Some( crate::json::to_string(payload))))
+                   {
+                    Some((code, _)) if code >= 200 && code < 300 => ( Ok()
+                   ),  Some((code, _)) => (
+                       Err(format!("HTTP {}", code))
+                   ),  None => ( Err("Could not reach server")) } )
+            ) } ;
+            (match ensure_remote() {
+              Err(message) => ( Err(message)
+             ),  Ok() => (
+                 let message_id = crate::message::create_id() ;
                  let payload =
-                   crate::json::Object
-                     [ ("id", crate::json::String message_id);
-                       ("text", crate::json::String request.prompt);
-                       ("delivery", crate::json::String "steer") ]
+                   crate::json::Object(vec![ ("id", crate::json::String(message_id)),
+                       ("text", crate::json::String(request.prompt)),
+                       ("delivery", crate::json::String("steer")) ])
                  ;
                  (match
-                    remote_request endpoint method_: "POST"
-                      ("/api/session/" + session_id + "/prompt")
-                      (Some ( crate_::json::to_string payload))
-                  with
-                  | Some (code, _) when code >= 200 && code < 300 ->
+                    remote_request(endpoint, "POST", (rt_cat(rt_cat("/api/session/", session_id), "/prompt")), (Some( crate::json::to_string(payload))))
+                  {
+                   Some((code, _)) if code >= 200 && code < 300 => (
                       emit (crate::turn::Step_start { index = 1 });
-                      let emitted = rt_hashtbl_create 8 ;
-                      let deadline = rt_unix_gettimeofday () + 600. ;
-                      let poll () =
-                        if rt_unix_gettimeofday () > deadline then
-                          Error "Timed out waiting for the remote session"
-                        else
+                      let emitted = rt_hashtbl_create(8) ;
+                      let deadline = rt_unix_gettimeofday() + 600. ;
+                      let poll() =
+                        if rt_unix_gettimeofday() > deadline {
+                          Err("Timed out waiting for the remote session")
+                        } else {
                           match
-                            remote_data endpoint method_: "GET"
-                              ("/api/session/" + session_id
-                               + "/message?limit=200&order=asc")
+                            remote_data(endpoint, "GET", (rt_cat(rt_cat("/api/session/", session_id), "/message?limit=200&order=asc")))
                               None
-                          with
-                          | Ok (crate::json::Array messages) ->
+                          {
+                          )  }  Ok(crate::json::Array(messages)) => (
                               let after =
-                                let go seen = function
-                                  | [] -> []
-                                  | m :: rest ->
-                                      if seen then m :: go true rest
-                                      else if
-                                        crate::json::find "id" m
-                                        = Some (crate::json::String message_id)
-                                      then go true rest
-                                      else go false rest
-                                ;
+                                let go = |seen| |__rt_match| match __rt_match { ) ),  vec![] => ( vec![]
+                                  ) ) ),  [m, rest @ ..] => (
+                                      if seen { rt_cons(m, go) true rest
+                                      } else { if
+                                        crate::json::find("id", m)
+                                        == Some(crate::json::String(message_id))
+                                      { go true rest
+                                      } else { go false rest
+                                ) }  }  } ;
                                 go false messages
                               ;
-                              rt_list_iter
-                                (fun m ->
+                              rt_list_iter((|m|
                                   if
-                                    crate::json::find "type" m
-                                    = Some (crate::json::String "assistant")
-                                  then
+                                    crate::json::find("type", m)
+                                    == Some(crate::json::String("assistant"))
+                                  {
                                     match
-                                      (remote_string m "id", crate_::json::find "content" m)
-                                    with
-                                    | Some mid, Some (crate::json::Array parts) ->
+                                      (remote_string(m, "id"), crate::json::find("content", m))
+                                    {
+                                     }  Some(mid), Some(crate::json::Array(parts)) => (
                                         let text =
-                                          rt_string_concat ""
-                                            (rt_list_filter_map
-                                               (fun part ->
+                                          rt_string_concat("", (rt_list_filter_map((|part|
                                                  match
-                                                   ( crate_::json::find "type" part, crate_::json::find "text" part )
-                                                 with
-                                                 | Some (crate::json::String "text"),
-                                                   Some (crate::json::String text) ->
-                                                     Some text
-                                                 | _ -> None)
-                                               parts)
+                                                   ( crate::json::find("type", part), crate::json::find("text", part) )
+                                                 {
+                                                  Some(crate::json::String("text")),
+                                                   Some(crate::json::String(text)) => (
+                                                     Some(text)
+                                                 ),  _ => ( None) } ), parts)))
                                         ;
                                         let already =
-                                          rt_option_value
-                                            (rt_hashtbl_find_opt emitted mid)
-                                            default: 0
+                                          rt_option_value((rt_hashtbl_find_opt(emitted, mid)), 0)
                                         ;
-                                        if rt_string_length text > already then {
-                                          if already = 0 then
+                                        if rt_string_length(text) > already { {
+                                          if already == 0 {
                                             emit
                                               (crate::turn::Text_start
-                                                 { id = mid; native = None });
+                                                 { id = mid; native = None }) } ;
                                           emit
                                             (crate::turn::Text_delta
                                                {
                                                  id = mid;
                                                  text =
-                                                   rt_string_sub text already
-                                                     (rt_string_length text - already);
+                                                   rt_string_sub(text, already, (rt_string_length(text, - already)));
                                                  native = None;
                                                });
-                                          rt_hashtbl_replace emitted mid
-                                            (rt_string_length text)
+                                          rt_hashtbl_replace(emitted, mid, (rt_string_length(text)))
                                         }
-                                    | _ -> ())
-                                after;
+                                    )  }  _ => ( ()) } ), after);
                               (match
-                                 rt_list_find_opt
-                                   (fun m ->
-                                     crate::json::find "type" m
-                                     = Some (crate::json::String "idle"))
-                                   after
-                               with
-                               | None ->
-                                   rt_thread_delay 0.2;
-                                   poll ()
-                               | Some idle ->
-                                   rt_hashtbl_iter
-                                     (fun mid _ ->
+                                 rt_list_find_opt((|m|
+                                     crate::json::find("type", m)
+                                     = Some(crate::json::String("idle"))), after)
+                               {
+                                None => (
+                                   rt_thread_delay(0.2);
+                                   poll()
+                               ),  Some(idle) => (
+                                   rt_hashtbl_iter((|mid, _|
                                        emit
                                          (crate::turn::Text_end
-                                            { id = mid; text = None; native = None }))
-                                     emitted;
+                                            { id = mid; text = None; native = None })), emitted);
                                    let outcome =
-                                     rt_option_value (remote_string idle "outcome")
-                                       default: "succeeded"
+                                     rt_option_value((remote_string(idle, "outcome")), "succeeded")
                                    ;
-                                   if outcome = "succeeded" then Ok ()
-                                   else
+                                   if outcome == "succeeded" { Ok()
+                                   } else {
                                      let message =
-                                       match crate::json::find "error" idle with
-                                       | Some error ->
-                                           rt_option_value
-                                             (remote_string error "message")
-                                             default: ("Session " + outcome)
-                                       | None -> "Session " + outcome
-                                     ;
-                                     Error message)
-                          | _ ->
-                              rt_thread_delay 0.2;
-                              poll ()
-                      ;
-                      poll ()
-                  | Some (code, _) -> Error (format! "HTTP %d" code)
-                  | None -> Error "Could not reach server"))
-        | None ->
-        ensure_catalog_full ctx;
+                                       match crate::json::find("error", idle) {
+                                       )  }  Some(error) => (
+                                           rt_option_value((remote_string(error, "message")), (rt_cat("Session ", outcome)))
+                                       ) ),  None => ( rt_cat("Session ", outcome)
+                                     ) } ;
+                                     Err(message)) } )
+                          ) ),  _ => (
+                              rt_thread_delay(0.2);
+                              poll()
+                      ) } ;
+                      poll()
+                  ),  Some((code, _)) => ( Err(format!("HTTP {}", code))
+                  ),  None => ( Err("Could not reach server")) } )) } )
+        ),  None => (
+        ensure_catalog_full(ctx)) } ;
         match
-          stream_turn ~ask ctx ~session ~agent_id ~model ~emit
-        with
-        | Ok () -> Ok ()
-        | Error message ->
-            crate::tui_live::set_structured_error
-              (take_turn_error session.crate::session::id message);
-            Error message
-      ;
-      let paths = crate::platform::paths::current () ;
-      let tokens, cost, _, _, _ = crate::tui_wiring::usage_of_session session ;
+          stream_turn(ask, ctx, session, agent_id, model, emit)
+        {
+         Ok() => ( Ok()
+        ),  Err(message) => (
+            crate::tui_live::set_structured_error((take_turn_error(session.id, message)));
+            Err(message)
+      ) } ;
+      let paths = crate::platform::paths::current() ;
+      let (tokens, cost, _, _, _ ) = crate::tui_wiring::usage_of_session(session) ;
       /* component/usage.tsx useUsageLimits: limits load once and
          refresh (dialog mount, turn end) keeping the loaded ones
          meanwhile. Snapshots re-feed on those same beats, so the
@@ -480,108 +434,95 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
          reloads in the background at most once a minute; the first
          load reports Loading (None) instead of blocking a frame on
          the Console request. */
-      let usage_cache : RtRef<Option<crate::json::t>> = ref None ;
-      let usage_loading = ref false ;
-      let usage_loaded_at = ref 0. ;
+      let usage_cache : RtRef<Option<crate::json::t>> = rt_ref(None) ;
+      let usage_loading = rt_ref(false) ;
+      let usage_loaded_at = rt_ref(0). ;
       let usage_service =
-        crate::usage_limits::make_service
-          credential: (fun () ->
+        crate::usage_limits::make_service((||
             /* usage-limits.ts get(): integrations.connection.active +
                resolve, so an expiring Console OAuth token refreshes
                (and persists) instead of reading budgets/Go with a
                stale access token. A resolution failure is
                Unavailable, not signed-out. */
-            match crate::credential::active_entry ctx.credentials "opencode" with
-            | None -> Ok None
-            | Some entry -> (
-                match (*oauth_env_hook, entry.value) with
-                | Some build, crate::credential::OAuth _ -> (
-                    let state_dir = ( crate_::platform::paths::current ()).state ;
-                    (try rt_unix_mkdir state_dir 0o700 with _ -> ());
+            match crate::credential::active_entry(ctx.credentials, "opencode") {
+             None => ( Ok(None)
+            ),  Some(entry) => ( (
+                match (*oauth_env_hook, entry.value) {
+                 Some(build), crate::credential::OAuth(_) => ( (
+                    let state_dir = ( crate::platform::paths::current()).state ;
+                    (match rt_try(|| (rt_unix_mkdir(state_dir) 0o700)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
                     match
-                      crate::oauth_exec::resolve_credential (build ctx) ctx.credentials
-                        lock_dir: state_dir id: entry.id ()
-                    with
-                    | Ok (Some value) ->
-                        if value = entry.value then Ok (Some value)
-                        else (
-                          match ctx.wired with
-                          | Some wired -> (
+                      crate::oauth_exec::resolve_credential((build ctx), ctx.credentials, state_dir, entry.id, ())
+                    {
+                     Ok(Some(value)) => (
+                        if value == entry.value { Ok(Some(value))
+                        } else { (
+                          match ctx.wired {
+                           Some(wired) => ( (
                               match
-                                crate::store_wiring::credential_update wired entry.id
-                                  ~value ()
-                              with
-                              | Ok _ -> Ok (Some value)
-                              | Error error ->
-                                  Error ( crate_::store_wiring::error_to_string error))
-                          | None -> Ok (Some value))
-                    | Ok None -> Ok None
-                    | Error error ->
-                        Error ( crate_::oauth_refresh::error_message error))
-                | _ -> Ok (Some entry.value)))
-          http: crate::usage_limits::engine_http
-          refresh: crate::provider_refresh::request
-          now_ms: (fun () -> int_of_float (rt_unix_gettimeofday () * 1000.))
+                                crate::store_wiring::credential_update(wired, entry.id, value, ())
+                              {
+                               Ok(_) => ( Ok(Some(value))
+                              ),  Err(error) => (
+                                  Err( crate::store_wiring::error_to_string(error))) } )
+                          ),  None => ( Ok(Some(value))) } )
+                    )  }  Ok(None) => ( Ok(None)
+                    ),  Err(error) => (
+                        Err( crate::oauth_refresh::error_message(error))) } )
+                ),  _ => ( Ok(Some(entry.value))) } )) } ), crate::usage_limits::engine_http, crate::provider_refresh::request, (|| rt_int_of_float((rt_unix_gettimeofday() * 1000.))))
       ;
-      let fetch_limits () =
-        let now = rt_unix_gettimeofday () ;
+      let fetch_limits() =
+        let now = rt_unix_gettimeofday() ;
         if
           (not *usage_loading)
           && (*usage_cache = None || now - *usage_loaded_at >= 60.)
-        then {
+        { {
           usage_loading = true;
           ignore
-            (rt_thread_create
-               (fun () ->
+            (rt_thread_create((||
                  (try
-                    match crate::usage_limits::get usage_service with
-                    | Ok (Some info) ->
-                        usage_cache = Some ( crate_::usage_limits::info_to_json info);
-                        usage_loaded_at = rt_unix_gettimeofday ()
-                    | Ok None ->
-                        usage_cache = Some crate::json::Null;
-                        usage_loaded_at = rt_unix_gettimeofday ()
-                    | Error _ ->
+                    match crate::usage_limits::get(usage_service) {
+                     Ok(Some(info)) => (
+                        usage_cache = Some( crate::usage_limits::info_to_json(info));
+                        usage_loaded_at = rt_unix_gettimeofday()
+                    ),  Ok(None) => (
+                        usage_cache = Some(crate::json::Null);
+                        usage_loaded_at = rt_unix_gettimeofday()
+                    ),  Err(_) => (
                         /* load() swallows the failure; the next beat
                            retries after the same throttle */
-                        usage_loaded_at = rt_unix_gettimeofday ()
-                  with _ -> usage_loaded_at = rt_unix_gettimeofday ());
-                 usage_loading = false)
-               ())
-        };
+                        usage_loaded_at = rt_unix_gettimeofday()
+                  with _ -> usage_loaded_at = rt_unix_gettimeofday()) } );
+                 usage_loading = false), ()))
+        } } ;
         *usage_cache
       ;
-      let console_signed_in () =
-        crate::usage_limits::signed_in
-          (rt_option_map
-             (fun (entry : crate::credential::entry) -> entry.value)
-             ( crate_::credential::active_entry ctx.credentials "opencode"))
+      let console_signed_in() =
+        crate::usage_limits::signed_in((rt_option_map((|entry: crate::credential::entry| entry.value), ( crate::credential::active_entry(ctx.credentials, "opencode")))))
       ;
       let env : crate::tui_data::env =
         {
           paths;
           directory;
-          version;
-          channel = app_channel;
+          version();
+          channel = app_channel();
           store = ctx.store;
-          deep = Some ctx.deep;
-          current_session_id = Some session.id;
+          deep = Some(ctx.deep);
+          current_session_id = Some(session.id);
           server_urls =
-            (match server_endpoint with
-             | Some endpoint -> [ endpoint.crate::service::url ]
-             | None -> crate::tui_data::server_urls port: 0xc0de ());
-          signed_in = console_signed_in ();
+            (match server_endpoint {
+              Some(endpoint) => ( [ endpoint.url ]
+             ),  None => ( crate::tui_data::server_urls port: 0xc0de ()) } );
+          signed_in = console_signed_in();
           fetch_limits;
           project_info =
-            rt_option_map
-              (fun wired project_id ->
+            rt_option_map((|wired, project_id|
                 match
-                  crate::sqlite_store::get_project ( crate_::store_wiring::db wired) project_id
-                with
-                | Ok (Some project) ->
-                    Some (project.crate::sqlite_store::name, project.worktree)
-                | _ -> None)
-              ctx.wired;
+                  crate::sqlite_store::get_project(( crate::store_wiring::db(wired)), project_id)
+                {
+                 Ok(Some(project)) => (
+                    Some((project.name, project.worktree))
+                ),  _ => ( None) } ), ctx.wired);
           fetch_update = crate::tui_data::curl_fetch;
           model_name = model;
           tokens;
@@ -589,64 +530,54 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
         }
       ;
       let connect_executor =
-        rt_option_map (fun build -> build ctx) *connect_executor_hook
+        rt_option_map((|build| build ctx), *connect_executor_hook)
       ;
       /* Panel/dialog snapshots re-feed after a turn, a shell command
          and on panel/dialog open (the original reads reactive
          stores); usage follows the live session. */
       /* MCP sidebar/dialog feed: location load connects configured
          servers once; statuses then read from the registry */
-      let mcp_registry_cache = ref None ;
-      let mcp_connect_started = ref false ;
-      let mcp_connected = ref false ;
-      let mcp_servers () =
+      let mcp_registry_cache = rt_ref(None) ;
+      let mcp_connect_started = rt_ref(false) ;
+      let mcp_connected = rt_ref(false) ;
+      let mcp_servers() =
         let registry =
-          match *mcp_registry_cache with
-          | Some registry -> registry
-          | None ->
+          match *mcp_registry_cache {
+           Some(registry) => ( registry
+          ),  None => (
               let registry =
-                crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
-                  ~directory ~version
-                  managed: ( crate_::managed_policy::statements_of_entries ctx.config_entries)
-                  apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
-                  kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
+                crate::mcp_wiring::of_config(mcp_refresh_send, directory, version(), ( crate::managed_policy::statements_of_entries(ctx.config_entries)), (flag_enabled(ctx, "mcp_apps")), ctx.deep, (rt_option_map(crate::store_wiring::db, ctx.wired)))
                   workspace_id: None credentials: ctx.credentials
-                  identity_service: (identity_service_of ctx)
+                  identity_service: (identity_service_of(ctx))
                   identities: 
-                    ( crate_::identity_wire::configured
-                       ( crate_::cli_wire::entries_configs ctx.config_entries))
+                    ( crate::identity_wire::configured(( crate::cli_wire::entries_configs(ctx.config_entries))))
                   ctx.config
               ;
-              mcp_registry_cache = Some registry;
+              mcp_registry_cache = Some(registry);
               /* location MCP connects off the first frame; the home
                  footer/sidebar read configured rows now and connected
                  statuses after the startup refresh */
-              if registry.crate::mcp_wiring::servers != [] && not *mcp_connect_started
-              then {
+              if registry.servers != vec![] && not *mcp_connect_started
+              { {
                 mcp_connect_started = true;
                 ignore
-                  (rt_thread_create
-                     (fun () ->
-                       (try ignore ( crate_::mcp_wiring::connect_all registry)
-                        with _ -> ());
-                       mcp_connected = true)
-                     ())
+                  (rt_thread_create((||
+                       (match rt_try(|| (ignore ( crate::mcp_wiring::connect_all(registry)))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+                       mcp_connected = true), ()))
               }
-              else mcp_connected = true;
+              } else { mcp_connected = true } ;
               registry
-        ;
-        rt_list_map
-          (fun (server : crate::mcp_wiring::server_state) ->
+        ) } ;
+        rt_list_map((|server: crate::mcp_wiring::server_state|
             {
               crate::tui_dialogs::name = server.name;
-              status = crate::mcp::status_to_string server.status;
+              status = crate::mcp::status_to_string(server.status);
               error =
-                (match server.status with
-                 | crate::mcp::Failed error | crate::mcp::Needs_auth error -> Some error
-                 | _ -> None);
+                (match server.status {
+                  crate::mcp::Failed(error), | crate::mcp::Needs_auth(error) => ( Some(error)
+                 ),  _ => ( None) } );
               integration_id = server.integration_id;
-            })
-          registry.crate::mcp_wiring::servers
+            }), registry.servers)
       ;
       /* Plugin slash typed before the lazy load lands: wake the
          TUI plugins (waiting out a background load in flight) and
@@ -659,145 +590,131 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
          runs only on an explicit slash submit; the first frame
          still spawns no plugin process. */
       crate::tui_app::plugin_slash_wake_hook =
-        (fun name ->
-          let find () =
-            match *tui_plugin_commands_hook with
-            | None -> None
-            | Some commands ->
-                rt_list_find_map
-                  (fun (c : crate::tui_plugin_js::command) ->
-                    match (c.id, c.slash_name) with
-                    | Some id, Some slash
-                      when slash = name || rt_list_mem name c.slash_aliases ->
-                        Some
-                          ( crate_::tui_input::completion_option
-                             kind: crate::tui_input::OCommand
-                             display: ("/" + slash) aliases: c.slash_aliases
-                             takes_arguments: c.slash_arguments
-                             command_id: id plugin_owner: c.owner
-                             description: 
-                               (match c.description with
-                                | Some _ as description -> description
-                                | None -> c.title)
-                             slash)
-                    | _ -> None)
-                  (commands ())
-          ;
-          let start_tui_plugins () =
-            match *tui_plugin_startup_hook with
-            | Some start -> (try start ctx with _ -> ())
-            | None -> ()
-          ;
-          match find () with
-          | Some _ as found -> found
-          | None
-            when *tui_plugins_started
-                 && not (deferred_plugins_pending ctx) ->
+        (|name|
+          let find() =
+            match *tui_plugin_commands_hook({
+             None => ( None
+            ),  Some(commands) => (
+                rt_list_find_map((|c: crate::tui_plugin_js::command|
+                    match (c.id, c.slash_name) {
+                     Some(id), Some(slash)
+                      if slash == name || rt_list_mem(name, c.slash_aliases) => (
+                        Some(( crate::tui_input::completion_option
+                             kind: crate::tui_input::OCommand((rt_cat("/", slash)), c.slash_aliases, c.slash_arguments, id, c.owner, (match c.description {
+                                 Some(_), as description => ( description
+                                ),  None => ( c.title) } ), slash)))
+                    ),  _ => ( None) } ), (commands()))
+          ) }) ;
+          let start_tui_plugins() =
+            match *tui_plugin_startup_hook({
+             Some(start) => ( (match rt_try(|| (start ctx)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+            ),  None => ( ()
+          ) }) ;
+          match find() {
+           Some(_), as found => ( found
+          )  None
+            if *tui_plugins_started(),
+                 && not (deferred_plugins_pending(ctx)) => (
               None
-          | None -> (
-              start_tui_plugins ();
-              match find () with
-              | Some _ as found -> found
-              | None ->
-                  if deferred_plugins_pending ctx then {
-                    run_deferred_plugins ctx;
-                    start_tui_plugins ();
-                    find ()
+          ),  None => ( (
+              start_tui_plugins();
+              match find() {
+               Some(_), as found => ( found
+              ),  None => (
+                  if deferred_plugins_pending(ctx) { {
+                    run_deferred_plugins(ctx);
+                    start_tui_plugins();
+                    find()
                   }
-                  else None));
+                  } else { None) }  } )) } );
       /* Plugin prompt-prefix intercept (cxu share strings):
          paste/submit of a plugin-declared prefix dispatches the
          command instead of the model. Waking the lazy load is
          limited to single-token long strings (share format), so
          ordinary prompts/pastes never spawn plugins. */
       crate::tui_app::plugin_prompt_prefix_hook =
-        (fun trimmed ->
-          let find () =
-            match *tui_plugin_commands_hook with
-            | None -> None
-            | Some commands ->
-                rt_list_find_map
-                  (fun (c : crate::tui_plugin_js::command) ->
-                    match (c.id, c.prompt_prefix) with
-                    | Some id, Some prefix
-                      when rt_string_length trimmed
-                           >= rt_string_length prefix + 8
-                           && rt_string_sub trimmed 0
-                                (rt_string_length prefix)
-                              = prefix ->
-                        Some id
-                    | _ -> None)
-                  (commands ())
-          ;
-          match find () with
-          | Some _ as found -> found
-          | None ->
+        (|trimmed|
+          let find() =
+            match *tui_plugin_commands_hook({
+             None => ( None
+            ),  Some(commands) => (
+                rt_list_find_map((|c: crate::tui_plugin_js::command|
+                    match (c.id, c.prompt_prefix) {
+                     Some(id), Some(prefix)
+                      if rt_string_length(trimmed)
+                           >= rt_string_length(prefix) + 8
+                           && rt_string_sub(trimmed, 0, (rt_string_length(prefix))),
+                              == prefix => (
+                        Some(id)
+                    ),  _ => ( None) } ), (commands()))
+          ) }) ;
+          match find() {
+           Some(_), as found => ( found
+          ),  None => (
               let single_token =
-                rt_string_length trimmed >= 16
+                rt_string_length(trimmed) >= 16
                 && not
-                     (rt_string_exists
-                        (fun c -> c = ' ' || c = '\t' || c = '\n')
-                        trimmed)
+                     (rt_string_exists((|c| c = b' ' || c = b'\t' || c = b'\n'), trimmed))
               ;
               if
                 (not single_token)
-                || (*tui_plugins_started
-                    && not (deferred_plugins_pending ctx))
-              then None
-              else {
-                (match *tui_plugin_startup_hook with
-                 | Some start -> (try start ctx with _ -> ())
-                 | None -> ());
-                match find () with
-                | Some _ as found -> found
-                | None ->
-                    if deferred_plugins_pending ctx then {
-                      run_deferred_plugins ctx;
-                      (match *tui_plugin_startup_hook with
-                       | Some start -> (try start ctx with _ -> ())
-                       | None -> ());
-                      find ()
+                || (*tui_plugins_started()
+                    && not (deferred_plugins_pending(ctx)))
+              { None
+              } else { {
+                (match *tui_plugin_startup_hook({
+                  Some(start) => ( (match rt_try(|| (start ctx)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+                 ),  None => ( ()) }) );
+                match find() {
+                 Some(_), as found => ( found
+                ),  None => (
+                    if deferred_plugins_pending(ctx) { {
+                      run_deferred_plugins(ctx);
+                      (match *tui_plugin_startup_hook({
+                        Some(start) => ( (match rt_try(|| (start ctx)) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+                       ),  None => ( ()) }) );
+                      find()
                     }
-                    else None
-              });
+                    } else { None
+              ) }  } }) }  } );
       /* typed server commands (/review, /init, /automation, config,
          MCP prompt, plugin transform) execute like session.command */
       crate::tui_app::server_command_hook =
-        (fun ~session_id ~name ~args ->
-          match *tui_server_command_hook with
-          | None -> None
-          | Some execute ->
+        (|session_id, name, args|
+          match *tui_server_command_hook({
+           None => ( None
+          ),  Some(execute) => (
               let session =
-                match crate::session_store::get ctx.store session_id with
-                | Some _ as found -> found
-                | None
-                  when (, current_session).crate::session::id = session_id ->
+                match crate::session_store::get(ctx.store, session_id) {
+                ),  Some(_), as found => ( found
+                ) )  None
+                  if (, current_session).id == session_id => (
                     /* draft session: register the live object so
                        command execution resolves it, like transport */
-                    ignore ( crate_::session_store::put ctx.store *current_session);
-                    Some *current_session
-                | None -> None
-              ;
+                    ignore ( crate::session_store::put(ctx.store, *current_session));
+                    Some(*current_session)
+                ) ),  None => ( None
+              ) } ;
               let before_agent =
-                rt_option_bind session (fun s -> s.crate::session::agent)
+                rt_option_bind(session, (|s| s.agent))
               ;
               let before_model =
-                rt_option_bind session (fun s -> s.crate::session::model)
+                rt_option_bind(session, (|s| s.model))
               ;
-              ignore (mcp_servers ());
-              let registry = rt_option_get *mcp_registry_cache ;
+              ignore (mcp_servers());
+              let registry = rt_option_get(*mcp_registry_cache) ;
               let directory =
-                match session with
-                | Some s -> s.crate::session::location.directory
-                | None -> directory
-              ;
-              let execute () =
+                match session {
+                ),  Some(s) => ( s.location.directory
+                ) ),  None => ( directory
+              ) } ;
+              let execute() =
                 execute ctx ~directory mcp_registry: registry ~session_id
                   ~name ~args
               ;
               let result_ =
-                match execute () with
-                | None when deferred_plugins_pending ctx ->
+                match execute() {
+                ),  None if deferred_plugins_pending(ctx) => (
                     /* A plugin transform command typed before the
                        lazy server-plugin load lands resolves as
                        not-found against the plugin-less registry;
@@ -805,52 +722,51 @@ pub fn root_tui(server_endpoint: RtAny, auto: RtAny, directory: RtAny, prompt: R
                        of submitting the slash to the model. A name
                        still unknown after the load keeps the
                        ordinary-prompt behavior. */
-                    run_deferred_plugins ctx;
-                    execute ()
-                | result -> result
-              ;
-              (match (result, session) with
-               | Some (Ok (Some _)), Some s
-                 when s.crate::session::agent != before_agent
-                      || s.crate::session::model != before_model ->
+                    run_deferred_plugins(ctx);
+                    execute()
+                ) ),  result => ( result
+              ) } ;
+              (match (result, session) {
+                Some(Ok(Some(_))), Some(s)
+                 if s.agent != before_agent
+                      || s.model != before_model => (
                    command_override =
-                     Some
-                       ( session_id,
-                         (if s.crate::session::agent != before_agent then
-                            s.crate::session::agent
-                          else None),
-                         if s.crate::session::model != before_model then
-                           s.crate::session::model
-                         else None )
-               | _ -> ());
-              result);
-      let workspace_name () =
-        match crate::credential::active_entry ctx.credentials "opencode" with
-        | Some entry -> (
+                     Some(( session_id,
+                         (if s.agent != before_agent {
+                            s.agent
+                          } else { None } ),
+                         if s.model != before_model {
+                           s.model
+                         } else { None  } ))
+               ),  _ => ( ()) } );
+              result) }) );
+      let workspace_name() =
+        match crate::credential::active_entry(ctx.credentials, "opencode") {
+         Some(entry) => ( (
             let metadata =
-              match entry.crate::credential::value with
-              | crate::credential::Key { metadata; _ } -> metadata
-              | crate::credential::OAuth { metadata; _ } -> metadata
-              | crate::credential::External { metadata; _ } -> metadata
-            ;
-            match metadata with
-            | Some metadata -> (
+              match entry.value {
+               crate::credential::Key { metadata; _ } => ( metadata
+              )  crate::credential::OAuth { metadata; _ } => ( metadata
+              )  crate::credential::External { metadata; _ } => ( metadata
+            ) } ;
+            match metadata {
+             Some(metadata) => ( (
                 match
-                  ( rt_list_assoc_opt "orgID" metadata,
-                    rt_list_assoc_opt "orgName" metadata )
-                with
-                | Some (crate::json::String org_id), Some (crate::json::String name)
-                  when name != "" && name != org_id ->
-                    Some name
-                | _, Some (crate::json::String name) when name != "" -> Some name
-                | _ -> None)
-            | None -> None)
-        | None -> None
-      ;
+                  ( rt_list_assoc_opt("orgID", metadata),
+                    rt_list_assoc_opt("orgName", metadata) )
+                {
+                 Some(crate::json::String(org_id)), Some(crate::json::String(name))
+                  if name != "" && name != org_id => (
+                    Some(name)
+                )  _, Some(crate::json::String(name)), if name != "" => ( Some(name)
+                ),  _ => ( None) } )
+            ),  None => ( None) } )
+        ),  None => ( None
+      ) } ;
       /* build_data runs on the refresh/startup threads now; serialize
          it (plugin JS hooks, MCP registry cache, session reads are not
          safe for concurrent builds) */
-      let build_data_mutex = rt_mutex_create () ;
+      let build_data_mutex = rt_mutex_create() ;
       /* Plugin pipe exclusivity (slot_render vs dispatch on the */
 } // RT-TODO: giant decl split, see continuation
 // } // RT-TODO stitch: giant decl continuation in next part

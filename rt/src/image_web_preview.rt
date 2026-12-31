@@ -9,10 +9,9 @@
 // URL is https://<port>-<WEB_HOST> per Google's web preview
 // docs; ports must be 2000-65000.
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Container {
     Cloud_shell { web_host: String },
     Codespaces { domain: String },
@@ -77,14 +76,14 @@ pub fn preview_url(port: i64, path: &str) -> Option<String> {
 // per-preview token; registration is dropped when the preview
 // closes. Paths are never taken from the request.
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Entry {
     pub token: String,
     pub files: Vec<String>,
 }
 
-pub static registry: Mutex<HashMap<String, Entry>> = Mutex::new(HashMap::new());
-pub static counter: Mutex<i64> = Mutex::new(0);
+pub static REGISTRY: Mutex<Vec<(String, Entry)>> = Mutex::new(Vec::new());
+pub static COUNTER: Mutex<i64> = Mutex::new(0);
 
 pub fn random_token() -> String {
     // OCaml: Random.State.make_self_init, 24 chars from the alphabet
@@ -120,23 +119,23 @@ pub fn random_token() -> String {
 
 pub fn register(files: Vec<String>) -> (String, String) {
     let id = {
-        let mut counter = counter.lock().unwrap();
+        let mut counter = COUNTER.lock();
         *counter += 1;
         format!("p{}", *counter)
     };
     let token = random_token();
-    registry.lock().unwrap().insert(
+    REGISTRY.lock().push((
         id.clone(),
         Entry {
             token: token.clone(),
             files,
         },
-    );
+    ));
     (id, token)
 }
 
 pub fn unregister(id: &str) {
-    registry.lock().unwrap().remove(id);
+    REGISTRY.lock().retain(|(key, _)| key != id);
 }
 
 pub fn gallery_path(id: &str, token: &str) -> String {
@@ -225,7 +224,7 @@ pub fn handle(path: &str, query: &str) -> Option<(i64, String, String)> {
     });
     match parts.as_slice() {
         [id] => {
-            let entry = registry.lock().unwrap().get(*id).cloned();
+            let entry = REGISTRY.lock().iter().find(|(key, _)| key == id).map(|(_, entry)| entry.clone());
             match (entry, &token) {
                 (Some(entry), Some(t)) if *t == entry.token => Some((
                     200,
@@ -236,7 +235,7 @@ pub fn handle(path: &str, query: &str) -> Option<(i64, String, String)> {
             }
         }
         [id, index] => {
-            let entry = registry.lock().unwrap().get(*id).cloned();
+            let entry = REGISTRY.lock().iter().find(|(key, _)| key == id).map(|(_, entry)| entry.clone());
             let parsed: Option<i64> = index.parse().ok();
             match (entry, &token, parsed) {
                 (Some(entry), Some(t), Some(i))

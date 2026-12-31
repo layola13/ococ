@@ -2,14 +2,16 @@
 // record layer, handshake parsing, CA anchors, TLS 1.2 suites/PRF.
 use super::p01::*;
 
+#[derive(Drop)]
 pub struct Conn {
-    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
-    pub write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
-    pub close: Box<dyn FnMut()>,
+    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64> + Drop>,
+    pub write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()> + Drop>,
+    pub close: Box<dyn FnMut() + Drop>,
     pub resumed: bool, // PSK session resumption was accepted
-    pub set_read_timeout: Box<dyn FnMut(f64)>,
+    pub set_read_timeout: Box<dyn FnMut(f64) + Drop>,
 }
 
+#[derive(Drop)]
 pub struct Aead {
     pub key: Bytes,
     pub iv: Bytes,
@@ -26,13 +28,14 @@ pub fn nonce_of(iv: &[u8], seq: i64) -> Bytes {
     b
 }
 
+#[derive(Drop)]
 pub struct State {
     // Raw transport: a plain socket, a proxy CONNECT tunnel, or
     // a TLS-to-proxy channel (https proxy) carrying this TLS
     // session inside it.
-    pub raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
-    pub raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
-    pub raw_close: Box<dyn FnMut()>,
+    pub raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64> + Drop>,
+    pub raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()> + Drop>,
+    pub raw_close: Box<dyn FnMut() + Drop>,
     pub cipher: i64,
     pub send_aead: Option<Aead>,
     pub recv_aead: Option<Aead>,
@@ -144,14 +147,17 @@ pub fn encrypted_record(
         if is_chacha12(st.cipher) {
             let nonce = nonce_of(&a.iv, seq);
             let (ct, tag) = crate::bear_chacha::aead_encrypt(
-                &a.key, &nonce, &aad, plaintext,
-            );
+                a.key.as_slice(),
+                nonce.as_slice(),
+                aad.as_slice(),
+                plaintext,
+            )?;
             Ok(cat(&[
                 &[typ as u8],
                 &u16_bytes(0x0303),
                 &u16_bytes(blen(&ct) + 16),
-                &ct,
-                &tag,
+                ct.as_slice(),
+                tag.as_slice(),
             ]))
         } else {
             // explicit nonce = sequence number: unique per record
@@ -177,13 +183,18 @@ pub fn encrypted_record(
         let nonce = nonce_of(&a.iv, a.seq);
         a.seq += 1;
         let (ct, tag) = if st.cipher == 0x1303 {
-            crate::bear_chacha::aead_encrypt(&a.key, &nonce, &header, &inner)
+            crate::bear_chacha::aead_encrypt(
+                a.key.as_slice(),
+                nonce.as_slice(),
+                header.as_slice(),
+                inner.as_slice(),
+            )?
         } else {
             crate::bear_tls_server::aes_gcm_encrypt(
                 &a.key, &nonce, &header, &inner,
             )
         };
-        Ok(cat(&[&header, &ct, &tag]))
+        Ok(cat(&[header.as_slice(), ct.as_slice(), tag.as_slice()]))
     }
 }
 
@@ -229,7 +240,12 @@ pub fn decrypt_record12(
     let tag = sub_bytes(payload, explicit_len + plain_len, 16);
     let plain: Option<Bytes> = if is_chacha12(st.cipher) {
         let (pt, expected) =
-            crate::bear_chacha::aead_decrypt(&a.key, &nonce, &aad, &ct);
+            crate::bear_chacha::aead_decrypt(
+                a.key.as_slice(),
+                nonce.as_slice(),
+                aad.as_slice(),
+                ct.as_slice(),
+            )?;
         if ct_equal(&expected, &tag) { Some(pt) } else { None }
     } else {
         crate::bear_tls_server::aes_gcm_decrypt(
@@ -263,7 +279,12 @@ pub fn decrypt_record(
     a.seq += 1;
     let plain: Option<Bytes> = if st.cipher == 0x1303 {
         let (pt, expected) =
-            crate::bear_chacha::aead_decrypt(&a.key, &nonce, header, &ct);
+            crate::bear_chacha::aead_decrypt(
+                a.key.as_slice(),
+                nonce.as_slice(),
+                header,
+                ct.as_slice(),
+            )?;
         if ct_equal(&expected, &tag) { Some(pt) } else { None }
     } else {
         crate::bear_tls_server::aes_gcm_decrypt(
@@ -355,6 +376,7 @@ pub fn split_handshake(buf: &[u8]) -> (Vec<Bytes>, Bytes) {
     }
 }
 
+#[derive(Drop)]
 pub struct ServerHello {
     pub sh_cipher: i64,
     pub sh_group: i64,
@@ -660,6 +682,7 @@ pub fn filename_concat(dir: &str, name: &str) -> String {
 // ServerKeyExchange signature is verified against the leaf.
 // Extended master secret is honoured when the server echoes it.
 
+#[derive(Drop)]
 pub struct Suite12 {
     pub s12_key_len: i64,
     pub s12_iv_len: i64,

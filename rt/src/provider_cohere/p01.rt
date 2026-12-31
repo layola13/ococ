@@ -1,127 +1,91 @@
-// Ported from lib/provider_cohere.ml (ococ 0.1.249)
-/* Cohere native v2 Chat protocol adapter, aligned { // RT-TODO: with opencode
-   packages/ai/src/protocols/cohere-chat.ts (adapter id
-   "cohere-chat", api name "cohere-chat", DEFAULT_BASE_URL, /chat
-   path, request lowering, thinking options, tool plans, stream
-   parser state machine, finish/usage mapping) and
-   packages/ai/src/providers/cohere.ts (provider id, COHERE_API_KEY
-   auth, OpenAI-compatible chat/embeddings endpoints). Error
-   classification reuses the provider-error.ts core cases in
-   Provider_openai.classify plus Cohere's too-many-tokens split. */
+use super::*;
+use super::helpers::*;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn adapter() {
-    "cohere-chat"
+// Cohere native v2 Chat protocol adapter, aligned with opencode
+// packages/ai/src/protocols/cohere-chat.ts and
+// packages/ai/src/providers/cohere.ts. Error classification reuses
+// the provider-error.ts core cases in Provider_openai.classify plus
+// Cohere's too-many-tokens split.
 
-}
-pub fn api_name() {
-    "cohere-chat"
+pub const adapter: &str = "cohere-chat";
+pub const api_name: &str = "cohere-chat";
+pub const provider_id: &str = "cohere";
+pub const default_base_url: &str = "https://api.cohere.com/v2";
+pub const compatibility_base_url: &str = "https://api.cohere.ai/compatibility/v1";
+pub const path: &str = "/chat";
+pub const compatibility_path: &str = "/chat/completions";
+pub const auth_env: &str = "COHERE_API_KEY";
 
-}
-pub fn provider_id() {
-    "cohere"
+// The compatible endpoint speaks OpenAI Chat with max_tokens (not
+// max_completion_tokens) and reasoning_content; embeddings ride the
+// same compatibility base.
+pub const compatibility_max_tokens_field: &str = "max_tokens";
+pub const compatibility_reasoning_field: &str = "reasoning_content";
 
-}
-pub fn default_base_url() {
-    "https://api.cohere.com/v2"
+pub fn native_keys() -> Vec<String> { vec!["thinking".into()] }
 
-}
-pub fn compatibility_base_url() {
-    "https://api.cohere.ai/compatibility/v1"
+pub type Json = crate::message::Json;
 
-}
-pub fn path() {
-    "/chat"
-
-}
-pub fn compatibility_path() {
-    "/chat/completions"
-
-}
-pub fn auth_env() {
-    "COHERE_API_KEY"
-
-/* The compatible endpoint speaks OpenAI Chat { // RT-TODO: with max_tokens (not
-   max_completion_tokens) and reasoning_content; embeddings ride the
-   same compatibility base; the native /v2/embed API below is the
-   embed surface (the original provider binds embeddings through
-   the compatibility endpoint, providers/cohere.ts). */
-
-}
-pub fn compatibility_max_tokens_field() {
-    "max_tokens"
-
-}
-pub fn compatibility_reasoning_field() {
-    "reasoning_content"
-
-
-}
-pub fn native_keys() {
-    [ "thinking" ]
-
-
-}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Tool {
     pub name: String,
     pub description: String,
-    pub input_schema: crate::message::Json,
-    pub native: Option<crate::message::Json>,
-
+    pub input_schema: Json,
+    pub native: Option<Json>,
 }
-pub fn tool(native: Option<RtAny>, name: RtAny, description: RtAny, input_schema: RtAny) {
-  { name; description; input_schema; native }
 
-
+pub fn tool(native: Option<Json>, name: String, description: String,
+        input_schema: Json) -> Tool {
+    Tool { name, description, input_schema, native }
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Media {
     pub media_type: String,
     pub url: Option<String>,
     pub data_url: Option<String>,
-
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Part {
     Text(String),
     Thinking(String),
     Tool_plan(String),
-    Tool_call { id: String, name: String, input: crate::message::Json },
-    Media(media),
-    
-
+    Tool_call { id: String, name: String, input: Json },
+    Media(Media),
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ToolContent {
     Tool_text(String),
     Tool_file { mime: String, uri: String },
-    
-
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ToolResult {
     Text_result(String),
-    Json_result(crate::message::Json),
+    Json_result(Json),
     Content_result(Vec<ToolContent>),
-    
-
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Message {
     System_update(String),
     User(Vec<Part>),
     Assistant(Vec<Part>),
-    Tool_result { id: String, name: String, result: tool_result },
-    
-
+    Tool_result { id: String, name: String, result: ToolResult },
 }
-pub enum ToolChoice {
-    Auto,
-    None_choice,
-    Required,
-    Function(String),
 
-}
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ToolChoice { Auto, None_choice, Required, Function(String) }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Thinking {
-    pub thinking_type: Option<String>, /* enabled|disabled */
+    pub thinking_type: Option<String>, // enabled|disabled
     pub token_budget: Option<i64>,
-
 }
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Request {
     pub provider: String,
     pub model: String,
@@ -138,661 +102,448 @@ pub struct Request {
     pub seed: Option<i64>,
     pub stop: Option<Vec<String>>,
     pub thinking: Option<Thinking>,
-    pub native: Vec<(String , crate::message::Json)>,
-
+    pub native: Vec<(String, Json)>,
 }
-pub fn default_request(provider: RtAny, model: RtAny, messages: RtAny) {
-  {
-    provider;
-    model;
-    system = [];
-    messages;
-    tools = [];
-    tool_choice = None;
-    max_tokens = None;
-    temperature = None;
-    top_p = None;
-    top_k = None;
-    frequency_penalty = None;
-    presence_penalty = None;
-    seed = None;
-    stop = None;
-    thinking = None;
-    native = [];
-  }
 
-
+pub fn default_request(provider: String, model: String,
+        messages: Vec<Message>) -> Request {
+    Request { provider, model, system: vec![], messages, tools: vec![],
+        tool_choice: None, max_tokens: None, temperature: None, top_p: None,
+        top_k: None, frequency_penalty: None, presence_penalty: None,
+        seed: None, stop: None, thinking: None, native: vec![] }
 }
-pub fn obj() {
-    crate::provider_openai::obj
 
+pub fn obj(fields: Vec<(String, Json)>) -> Json {
+    crate::provider_openai::obj(fields)
 }
-pub fn str() {
-    crate::provider_openai::str
-
+pub fn str<S: Into<String> + Drop>(s: S) -> Json {
+    crate::provider_openai::str(s)
 }
-pub fn field() {
-    crate::provider_openai::field
-
+pub fn field(name: &str, json: &Json) -> Option<Json> {
+    crate::provider_openai::field(name, json)
 }
-pub fn string_field() {
-    crate::provider_openai::string_field
-
+pub fn string_field(name: &str, json: &Json) -> Option<String> {
+    crate::provider_openai::string_field(name, json)
 }
-pub fn float_field() {
-    crate::provider_openai::float_field
-
+pub fn float_field(name: &str, json: &Json) -> Option<f64> {
+    crate::provider_openai::float_field(name, json)
 }
-pub fn int_field() {
-    crate::provider_openai::int_field
-
-
+pub fn int_field(name: &str, json: &Json) -> Option<i64> {
+    crate::provider_openai::int_field(name, json)
 }
-pub fn opt_field(name: RtAny, value: RtAny, fields: RtAny) {
-  match value { None -> fields | Some(v) -> fields /*RT-TODO: list append @*/ + [ (name, v) ]
 
+pub fn opt_field(name: &str, value: Option<Json>,
+        mut fields: Vec<(String, Json)>) -> Vec<(String, Json)> {
+    if let Some(v) = value { fields.push((name.to_string(), v)); }
+    fields
+}
 
-
-}}
 pub type Error = crate::provider_openai::Error;
 
-pub fn invalid_request(message: RtAny) {
-  { crate::provider_openai::message; problem = "invalid-request"; status = None; code = None; retry_after_ms = None; body = None; http = None; cause = None }
-
-/* ProviderShared.unsupportedContent wording. */
-
+pub fn invalid_request(message: String) -> Error {
+    Error { message, problem: "invalid-request".into(), status: None,
+        code: None, retry_after_ms: None, body: None, http: None, cause: None }
 }
-pub fn unsupported_content(role: RtAny, allowed: RtAny) {
-  let mut format = match __arg { // RT-TODO: function
-    [] => ""
-    [ only ] => only
-    [ first; second ] => first + " and " + second
-    many => 
-        let mut go = match __arg { // RT-TODO: function
-          [ last ] => "and " + last
-          | item /*RT-TODO: cons ::*/ , rest => item + ", " + go rest
-          [] => ""
-        go many
-  invalid_request
-    (format!
-       "Cohere Chat %s messages only support %s content for now" role
-       (format allowed))
 
-/* ProviderShared.fitThinkingBudget { // RT-TODO: with the default minimum of 1:
-   Cohere rejects budgets above max_tokens, and fitting also leaves
-   room for the answer. */
-
-
-}}}
-pub fn fit_thinking_budget(budget: RtAny, max_tokens: RtAny) {
-  match max_tokens {
-  None => budget
-  Some(max_tokens) => 
-      if float_of_int budget <= float_of_int max_tokens / 2. { budget
-      } else { max 1 (max_tokens / 2)
-
-
-
-}}}
-pub fn escape_system_update_text(text: RtAny) {
-  let mut buf = buffer::create (String::length text);
-  String::iter
-    (match __arg { // RT-TODO: function
-      b'&' => buffer::add_string buf "&amp;"
-      b'<' => buffer::add_string buf "&lt;"
-      b'>' => buffer::add_string buf "&gt;"
-      c => buffer::add_char buf c)
-    text;
-  buffer::contents buf
-
-
-
-}}
-pub fn wrap_system_update(text: RtAny) {
-  "<system-update>\n" + escape_system_update_text text + "\n</system-update>"
-
-
-}
-pub fn starts_with(prefix: RtAny, s: RtAny) {
-  let mut lp = String::length prefix;
-  String::length s >= lp && String::sub s 0 lp = prefix
-
-
-}
-pub fn media_kind(media_type: RtAny) {
-  match String::index_opt media_type b'/' {
-  Some(i) => String::sub media_type 0 i
-  None => media_type
-
-/* lowerImage: only images; a remote URL wins, otherwise inline data
-   is required. */
-
-
-}}
-pub fn lower_media(media: Media) {
-  if media_kind media.media_type != "image" {
-    Error
-      (invalid_request
-         (format! "Cohere Chat does not support media type %s"
-            media.media_type))
-  } else {
-    match (media.url, media.data_url) {
-    Some(url), _ | None, Some(url) => 
-        Ok (obj [ ("type", str "image_url"); ("image_url", obj [ ("url", str url) ]) ])
-    None, None => 
-        Error
-          (invalid_request
-             "Cohere Chat requires inline media (bytes or base64); ref \
-              sources must be materialized first")
-
-/* media.ts parseDataUrl: data:<mime>[;params];base64,<payload>
-   (case-insensitive); returns the payload. */
-
-
-}}}
-pub fn parse_data_url(uri: RtAny) {
-  let mut lower = String::lowercase_ascii uri;
-  if !(starts_with "data:" lower) { None
-  } else {
-    match String::index_opt uri b',' {
-    None => None
-    Some(comma) => 
-        let mut meta = String::sub lower 5 (comma - 5);
-        let mut segments = String::split_on_char b';' meta;
-        (match segments {
-         first /*RT-TODO: cons ::*/ , rest
-           when first != "" && !(String::contains first b',')
-                && list::exists (|seg| seg = "base64") rest
-                && list::hd (list_::rev segments) = "base64" ->
-             Some
-               (String::sub uri (comma + 1)
-                  (String::length uri - comma - 1))
-         _ => None)
-
-/* Media.fromToolFile: a data URL keeps its payload under the
-   declared mime, a URI with a scheme is a remote URL, anything else
-   is raw base64. */
-
-
-}}}}
-pub fn media_of_tool_file(mime: RtAny, uri: RtAny) {
-  /* media.ts DATA_URL: only a base64 data URL parses, and the
-     declared mime wins over the data URL's own type; anything
-     else with no scheme is raw base64 under the declared mime. */
-  match parse_data_url uri {
-  Some(payload) => 
-      {
-        media_type = mime;
-        url = None;
-        data_url = Some ("data:" + mime + ";base64," + payload);
-      }
-  None => 
-  if crate::provider_openai::contains_ci uri "://" {
-    { media_type = mime; url = Some(uri); data_url = None }
-  } else {
-    {
-      media_type = mime;
-      url = None;
-      data_url = Some ("data:" + mime + ";base64," + uri);
-    }
-
-/* Canonical Content_part -> Cohere parts: a remote URL wins,
-   inline assets become data URLs, refs stay unmaterialized and
-   lower_media reports them with the original wording. */
-
-
-}}}
-pub fn media_of_asset(asset: RtAny) {
-  match asset.source {
-  crate::ai_core::media::Url { url; _ } => 
-      { media_type = asset.media_type; url = Some(url); data_url = None }
-  crate::ai_core::media::Ref _ => 
-      { media_type = asset.media_type; url = None; data_url = None }
-  crate::ai_core::media::Bytes _ | crate::ai_core::media::Base64 _ => (
-      match crate::ai_core::media::inline asset {
-      Some (_, _, DataUrl) => 
-          { media_type = asset.media_type; url = None; data_url = Some(data_url) }
-      None => 
-          { media_type = asset.media_type; url = None; data_url = None })
-
-
-
-}}}
-pub fn part_of_canonical() {
-    function
-  crate::ai_core::content_part::Text text => Text text
-  crate::ai_core::content_part::Media { asset; _ } => Media (media_of_asset asset)
-
-
-}
-pub fn user_of_canonical(parts: RtAny) {
-    User (list_::map part_of_canonical parts)
-
-
-}
-pub fn assistant_of_canonical(parts: RtAny) {
-    Assistant (list_::map part_of_canonical parts)
-
-
-}
-pub fn lower_tool_content() {
-    function
-  Tool_text text => Ok (obj [ ("type", str "text"); ("text", str text) ])
-  Tool_file { mime; uri } => lower_media (media_of_tool_file mime uri)
-
-
-}
-pub fn lower_tool_contents(acc: RtAny) {
-    function
-  [] => Ok (list_::rev acc)
-  | item /*RT-TODO: cons ::*/ , rest => (
-      match lower_tool_content item {
-      Ok(content) => lower_tool_contents (content /*RT-TODO: cons ::*/ , Acc) rest
-      Error e => Error e)
-
-/* ProviderShared.toolResultText for the text/json result shapes. */
-
-
-}}
-pub fn tool_result_text() {
-    function
-  Text_result text => text
-  Json_result json => crate::provider_openai::json_to_string json
-  Content_result _ => assert false
-
-
-}
-pub fn lower_message() {
-    function
-  System_update text => 
-      Ok
-        (obj
-           [ ("role", str "user"); ("content", str (wrap_system_update text)) ])
-  Tool_result { id; result; _ } => (
-      match result {
-      Content_result items
-        Vec<When>::exists
-               (function Tool_file _ -> true | Tool_text _ -> false)
-               items -> (
-          /* Command A+ accepts image_url in tool messages, even
-             though the v2 schema only lists text and documents. */
-          match lower_tool_contents [] items {
-          Ok(content) => 
-              Ok
-                (obj
-                   [
-                     ("role", str "tool");
-                     ("content", crate::message::Array(content));
-                     ("tool_call_id", str id);
-                   ])
-          Error e => Error e)
-      Content_result items => 
-          let mut text = 
-            String::concat ""
-              (list_::map
-                 (function Tool_text text -> text | Tool_file _ -> "")
-                 items)
-          Ok
-            (obj
-               [
-                 ("role", str "tool");
-                 ("content", str text);
-                 ("tool_call_id", str id);
-               ])
-      (Text_result _ | Json_result _) as result => 
-          Ok
-            (obj
-               [
-                 ("role", str "tool");
-                 ("content", str (tool_result_text result));
-                 ("tool_call_id", str id);
-               ]))
-  (User parts | Assistant parts) as message => 
-      let mut role = match message { User _ -> "user" | _ -> "assistant";
-      let mut content = ref [];
-      let mut calls = ref [];
-      let mut plans = ref [];
-      let mut failure = ref None;
-      let fail = |e| { if *failure = None { failure = Some(e) }
-      list::iter
-        (|part|
-          if *failure = None {
-            match (role, Part) {
-            _, Text text => 
-                content =
-                  obj [ ("type", str "text"); ("text", str text) ] /*RT-TODO: cons ::*/ , *content
-            "assistant", Thinking text => 
-                content =
-                  obj [ ("type", str "thinking"); ("thinking", str text) ]
-                  /*RT-TODO: cons ::*/ , *content
-            "assistant", Tool_plan text => plans = text /*RT-TODO: cons ::*/ , *plans
-            "assistant", Tool_call { id; name; input } => 
-                calls =
-                  obj
-                    [
-                      ("id", str id);
-                      ("type", str "function");
-                      ( "function",
-                        obj
-                          [
-                            ("name", str name);
-                            ( "arguments",
-                              str (crate::provider_openai::json_to_string input) );
-                          ] );
-                    ]
-                  /*RT-TODO: cons ::*/ , *calls
-            "user", Media media => (
-                match lower_media media {
-                Ok(lowered) => content = lowered /*RT-TODO: cons ::*/ , *content
-                Error e => fail e)
-            _ => 
-                fail
-                  (unsupported_content role
-                     (if role = "user" { [ "text"; "media" ]
-                      } else { [ "text"; "reasoning"; "tool-call" ])))
-        parts;
-      (match *failure {
-       Some(e) => Error e
-       None => 
-           let mut fields = [ ("role", str role) ];
-           let mut fields = 
-             if *content = [] { fields
-             } else { fields /*RT-TODO: list append @*/ + [ ("content", crate::message::Array (list_::rev *content)) ]
-           let mut fields = 
-             if *calls = [] { fields
-             } else { fields /*RT-TODO: list append @*/ + [ ("tool_calls", crate::message::Array (list_::rev *calls)) ]
-           let mut fields = 
-             if *plans = [] { fields
-             } else {
-               fields
-               /*RT-TODO: list append @*/ + [ ("tool_plan", str (String::concat "" (list_::rev *plans))) ]
-           Ok (obj fields))
-
-
-
-
-}}}}}}}}}}}}}
-pub fn lower_messages(acc: RtAny) {
-    function
-  [] => Ok (list_::rev acc)
-  | message /*RT-TODO: cons ::*/ , rest => (
-      match lower_message message {
-      Ok(lowered) => lower_messages (lowered /*RT-TODO: cons ::*/ , Acc) rest
-      Error e => Error e)
-
-
-
-}}
-pub fn lower_thinking(request: RtAny) {
-  match request.thinking {
-  None => Ok(None)
-    },
-  Some(thinking) => (
-      match thinking.thinking_type {
-      Some ("enabled" | "disabled") | None => (
-          match thinking.token_budget {
-          Some(budget) if budget <= 0 => 
-              Error
-                (invalid_request
-                   "Cohere Chat thinking tokenBudget must be a positive \
-                    integer")
-          _ => 
-              let mut fields = 
-                [ ("type", str (option_::value thinking.thinking_type /*~*/default: "enabled")) ]
-              let mut fields = 
-                opt_field "token_budget"
-                  (option_::map
-                     (|budget|
-                       crate::message::Int
-                         (fit_thinking_budget budget request.max_tokens))
-                     thinking.token_budget)
-                  fields
-              Ok (Some (obj fields)))
-      Some(other) => 
-          Error
-            (invalid_request
-               (format!
-                  "Cohere Chat thinking type must be enabled or disabled, \
-                   got %s"
-                  other)))
-
-
-
-}}}
-pub fn body(request: RtAny) {
-  let mut selected = 
-    match request.tool_choice {
-    Some (Function name) => Some(name)
-    _ => None
-  let mut tools = 
-    match selected {
-    None => request.tools
-    Some(name) => list::filter (|t : tool| t.name = name) request.tools
-  if selected != None && tools = [] {
-    Error
-      (invalid_request "Cohere Chat tool choice must name an available tool")
-  } else { Vec<If>::exists (|t : tool| t.native != None) tools {
-    Error (invalid_request "Cohere Chat does not support provider-defined tools")
-  } else {
-    match lower_thinking request {
-    Error e => Error e
-    Ok(thinking) => (
-        match lower_messages [] request.messages {
-        Error e => Error e
-        Ok(lowered) => 
-            let mut system_message = 
-              match request.system {
-              [] => []
-              [ single ] => 
-                  [ obj [ ("role", str "system"); ("content", str single) ] ]
-              parts => 
-                  [
-                    obj
-                      [
-                        ("role", str "system");
-                        ( "content",
-                          crate::message::Array
-                            (list_::map
-                               (|text|
-                                 obj [ ("type", str "text"); ("text", str text) ])
-                               parts) );
-                      ];
-                  ]
-            let mut tool_choice = 
-              match request.tool_choice {
-              None | Some(Auto) => None
-              Some(None_choice) => Some (str "NONE")
-              Some(Required) | Some (Function _) => Some (str "REQUIRED")
-            let mut fields = 
-              [
-                ("model", str request.model);
-                ("messages", crate::message::Array (system_message /*RT-TODO: list append @*/ + lowered));
-                ("stream", crate::message::Bool(true));
-              ]
-            let mut fields = 
-              if tools = [] { fields
-              } else {
-                fields
-                /*RT-TODO: list append @*/ + [
-                    ( "tools",
-                      crate::message::Array
-                        (list_::map
-                           (|pub t: tool|
-                             obj
-                               [
-                                 ("type", str "function"),
-                                 ( "function",
-                                   obj
-                                     [
-                                       ("name", str t.name);
-                                       ("description", str t.description);
-                                       ("parameters", t.input_schema);
-                                     ] );
-                               ])
-                           tools) );
-                  ]
-            let mut fields = opt_field "tool_choice" tool_choice fields;
-            let mut fields = opt_field "thinking" thinking fields;
-            let mut fields = 
-              fields
-              /*RT-TODO: pipe |>*/ opt_field "max_tokens"
-                   (option_::map (|v| crate::message::Int(v)) request.max_tokens)
-              /*RT-TODO: pipe |>*/ opt_field "temperature"
-                   (option_::map (|v| crate::message::Float(v)) request.temperature)
-              /*RT-TODO: pipe |>*/ opt_field "p"
-                   (option_::map (|v| crate::message::Float(v)) request.top_p)
-              /*RT-TODO: pipe |>*/ opt_field "k"
-                   (option_::map (|v| crate::message::Int(v)) request.top_k)
-              /*RT-TODO: pipe |>*/ opt_field "seed"
-                   (option_::map (|v| crate::message::Int(v)) request.seed)
-              /*RT-TODO: pipe |>*/ opt_field "stop_sequences"
-                   (option_::map
-                      (|stops| crate::message::Array (list_::map str stops))
-                      request.stop)
-              /*RT-TODO: pipe |>*/ opt_field "frequency_penalty"
-                   (option_::map
-                      (|v| crate::message::Float(v))
-                      request.frequency_penalty)
-              /*RT-TODO: pipe |>*/ opt_field "presence_penalty"
-                   (option_::map
-                      (|v| crate::message::Float(v))
-                      request.presence_penalty)
-            /* Unknown native keys pass through under the built body;
-               typed keys (thinking) are already consumed above. */
-            let mut passthrough = 
-              list::filter
-                (|name, _|
-                  (!(list_::mem name native_keys))
-                  && list::assoc_opt name fields = None)
-                request.native
-            Ok (obj (fields /*RT-TODO: list append @*/ + passthrough)))
-
-/* Compatibility endpoint: OpenAI Chat body { // RT-TODO: with Cohere's
-   max_tokens field name and none of the unsupported OpenAI fields
-   (store, parallel_tool_calls, prompt_cache_key). */
-
-
-}}}}}}}}}}
-pub fn compatibility_body(request: crate::provider_openai::Request) {
-  match crate::provider_openai::body request {
-  crate::message::Object(fields) => 
-      obj
-        (list_::filter_map
-           (|name, value|
-             match name {
-             "max_completion_tokens" => Some ("max_tokens", Value)
-             "store" | "parallel_tool_calls" | "prompt_cache_key" => None
-             _ => Some (name, Value))
-           fields)
-  other => other
-
-/* --- error classification --- */
-
-/* Cohere's TOO_MANY_TOKENS split from provider-error.ts: a size
-   limit overflow is context-overflow, but an output limit above the
-   model maximum ("max tokens must be less than ...") is a plain
-   invalid request that compaction cannot fix. */
-
-
-}}}
-pub fn classify(message: RtAny, status: Option<RtAny>, code: Option<RtAny>) {
-  let mut contains = crate::provider_openai::contains_ci message;
-  if
-    contains "too many tokens"
-    && !(contains "max tokens must be less than")
-    && !(contains "max_tokens must be less than")
-    && status != Some(429)
-  { { crate::provider_openai::message; problem = "context-overflow"; status; code; retry_after_ms = None; body = None; http = None; cause = None }
-  } else { crate::provider_openai::classify message ?status ?code ()
-
-
-
-}}
-pub fn retryable(problem: RtAny) {
-  list::mem problem [ "rate-limit"; "internal"; "incomplete-stream"; "unknown" ]
-
-/* HTTP error envelope: { id, error_type, message } (also the common
-   { error: { message } } shape). */
-
-}
-pub fn error_of_http(status: RtAny, body: RtAny) {
-  let mut json = crate::stream::crate::json::parse_opt body;
-  let mut message = 
-    match json {
-    Some(json) => (
-        match string_field "message" json {
-        Some(message) if message != "" => Some(message)
-        _ => (
-            match field "error" json {
-            Some(error_json) => string_field "message" error_json
-            None => None))
-    None => None
-  let mut code = 
-    match json {
-    Some(json) => (
-        match string_field "error_type" json {
-        Some(_) as code => code
-        None => (
-            match field "error" json {
-            Some(error_json) => string_field "error_type" error_json
-            None => None))
-    None => None
-  classify
-    /*~*/message: (option_::value message /*~*/default: Body)
-    status ?code ()
-
-/* --- finish / usage mapping --- */
-
-
-
-}}}}}}}
-pub fn map_finish_reason() {
-    function
-  "COMPLETE" | "STOP_SEQUENCE" => crate::turn::Stop
-  "MAX_TOKENS" => crate::turn::Length
-  "TOOL_CALL" => crate::turn::Tool_calls
-  "ERROR" | "TIMEOUT" => crate::turn::Error(_) => crate::turn::Unknown
-
-
-}
-pub fn subtract_tokens(total: RtAny, subtrahend: RtAny) {
-  match (total, Subtrahend) {
-  None, _ => None
-  Some(total), None => Some(total)
-  Some(total), Some(subtrahend) => Some (max 0. (total - subtrahend))
-
-/* Inclusive usage: tokens.input/output already include cached and
-   reasoning; billed_units stay distinct in the native payload. */
-
-
-}}
-pub fn map_usage(usage_json: RtAny) {
-  match usage_json {
-  None | Some(crate::message::Null) => None
-  Some(usage) => 
-      let mut tokens = option::value (field "tokens" usage) /*~*/default: (obj []);
-      let mut input = float_field "input_tokens" tokens;
-      let mut output = float_field "output_tokens" tokens;
-      let mut cached = float_field "cached_tokens" usage;
-      let mut total = 
-        match (input, Output) {
-        None, None => None
-        _ => 
-            Some
-              (option_::value input /*~*/default: 0. + option::value output /*~*/default: 0.)
-      Some
-        {
-          crate::turn::empty_usage { // RT-TODO: with
-          inputTokens = input;
-          outputTokens = output;
-          nonCachedInputTokens = subtract_tokens input cached;
-          cacheReadInputTokens = cached;
-          reasoningTokens = float_field "reasoning_tokens" tokens;
-          totalTokens = total;
+// ProviderShared.unsupportedContent wording.
+pub fn unsupported_content(role: &str, allowed: Vec<String>) -> Error {
+    fn format_list(items: &[String]) -> String {
+        match items {
+            [] => String::new(),
+            [only] => only.clone(),
+            [first, second] => format!("{} and {}", first, second),
+            many => {
+                let (last, rest) = many.split_last().unwrap();
+                format!("{}, and {}", rest.join(", "), last)
+            }
         }
+    }
+    invalid_request(format!(
+        "Cohere Chat {} messages only support {} content for now",
+        role, format_list(&allowed)))
+}
 
-/* --- stream parser --- */
+// ProviderShared.fitThinkingBudget with the default minimum of 1:
+// Cohere rejects budgets above max_tokens, and fitting also leaves
+// room for the answer.
+pub fn fit_thinking_budget(budget: i64, max_tokens: Option<i64>) -> i64 {
+    match max_tokens {
+        None => budget,
+        Some(max_tokens) => {
+            if float_of_int(budget) <= float_of_int(max_tokens) / 2.0 { budget }
+            else { max(1, max_tokens / 2) }
+        }
+    }
+}
 
+pub fn escape_system_update_text(text: &str) -> String {
+    let mut buf = String::new();
+    for c in text.bytes() {
+        match c {
+            b'&' => buf.push_str("&amp;"),
+            b'<' => buf.push_str("&lt;"),
+            b'>' => buf.push_str("&gt;"),
+            c => buf.push(c as char),
+        }
+    }
+    buf
+}
 
+pub fn wrap_system_update(text: &str) -> String {
+    format!("<system-update>\n{}\n</system-update>",
+        escape_system_update_text(text))
+}
 
-}}}}
+pub fn starts_with(prefix: &str, s: &str) -> bool {
+    string::starts_with(prefix, s)
+}
+
+pub fn media_kind(media_type: &str) -> String {
+    match string::index_opt(media_type, b'/') {
+        Some(i) => string::sub(media_type, 0, i),
+        None => media_type.to_string(),
+    }
+}
+
+// lowerImage: only images; a remote URL wins, otherwise inline data
+// is required.
+pub fn lower_media(media: &Media) -> Result<Json, Error> {
+    if media_kind(&media.media_type) != "image" {
+        return Err(invalid_request(format!(
+            "Cohere Chat does not support media type {}", media.media_type)));
+    }
+    match (&media.url, &media.data_url) {
+        (Some(url), _) | (None, Some(url)) => Ok(obj(vec![
+            ("type".into(), str("image_url")),
+            ("image_url".into(), obj(vec![("url".into(), str(url.clone()))])),
+        ])),
+        (None, None) => Err(invalid_request(
+            "Cohere Chat requires inline media (bytes or base64); ref sources must be materialized first".into())),
+    }
+}
+
+// media.ts parseDataUrl: data:<mime>[;params];base64,<payload>
+// (case-insensitive); returns the payload.
+pub fn parse_data_url(uri: &str) -> Option<String> {
+    let lower = string::lowercase_ascii(uri);
+    if !starts_with("data:", &lower) { return None; }
+    let comma = string::index_opt(uri, b',')?;
+    let meta = string::sub(&lower, 5, comma - 5);
+    let segments = string::split_on_char(b';', &meta);
+    match segments.split_first() {
+        Some((first, rest)) if first != "" && !first.contains(',')
+                && rest.iter().any(|seg| seg == "base64")
+                && segments.last().map(|s| s.as_str()) == Some("base64") =>
+            Some(string::sub(uri, comma + 1, string::length(uri) - comma - 1)),
+        _ => None,
+    }
+}
+
+// Media.fromToolFile: a data URL keeps its payload under the
+// declared mime, a URI with a scheme is a remote URL, anything else
+// is raw base64.
+pub fn media_of_tool_file(mime: &str, uri: &str) -> Media {
+    match parse_data_url(uri) {
+        Some(payload) => Media { media_type: mime.to_string(), url: None,
+            data_url: Some(format!("data:{};base64,{}", mime, payload)) },
+        None => {
+            if crate::provider_openai::contains_ci(uri, "://") {
+                Media { media_type: mime.to_string(),
+                    url: Some(uri.to_string()), data_url: None }
+            } else {
+                Media { media_type: mime.to_string(), url: None,
+                    data_url: Some(format!("data:{};base64,{}", mime, uri)) }
+            }
+        }
+    }
+}
+
+// Canonical Content_part -> Cohere parts: a remote URL wins,
+// inline assets become data URLs, refs stay unmaterialized and
+// lower_media reports them with the original wording.
+pub fn media_of_asset(asset: &crate::ai_core::media::Asset) -> Media {
+    use crate::ai_core::media::Source;
+    match &asset.source {
+        Source::Url { url, .. } => Media {
+            media_type: asset.media_type.clone(),
+            url: Some(url.clone()), data_url: None },
+        Source::Ref { .. } => Media {
+            media_type: asset.media_type.clone(), url: None, data_url: None },
+        Source::Bytes { .. } | Source::Base64 { .. } =>
+            match crate::ai_core::media::inline(asset) {
+                Some((_, _, data_url)) => Media {
+                    media_type: asset.media_type.clone(), url: None,
+                    data_url: Some(data_url) },
+                None => Media { media_type: asset.media_type.clone(),
+                    url: None, data_url: None },
+            },
+    }
+}
+
+pub fn part_of_canonical(part: &crate::ai_core::content_part::ContentPart)
+        -> Part {
+    use crate::ai_core::content_part::ContentPart;
+    match part {
+        ContentPart::Text(text) => Part::Text(text.clone()),
+        ContentPart::Media { asset, .. } => Part::Media(media_of_asset(asset)),
+    }
+}
+
+pub fn user_of_canonical(
+        parts: Vec<crate::ai_core::content_part::ContentPart>) -> Message {
+    Message::User(parts.iter().map(part_of_canonical).collect())
+}
+
+pub fn assistant_of_canonical(
+        parts: Vec<crate::ai_core::content_part::ContentPart>) -> Message {
+    Message::Assistant(parts.iter().map(part_of_canonical).collect())
+}
+
+pub fn lower_tool_content(content: &ToolContent) -> Result<Json, Error> {
+    match content {
+        ToolContent::Tool_text(text) => Ok(obj(vec![
+            ("type".into(), str("text")), ("text".into(), str(text.clone()))])),
+        ToolContent::Tool_file { mime, uri } =>
+            lower_media(&media_of_tool_file(mime, uri)),
+    }
+}
+
+pub fn lower_tool_contents(items: &[ToolContent]) -> Result<Vec<Json>, Error> {
+    let mut out = vec![];
+    for item in items {
+        out.push(lower_tool_content(item)?);
+    }
+    Ok(out)
+}
+
+// ProviderShared.toolResultText for the text/json result shapes.
+pub fn tool_result_text(result: &ToolResult) -> String {
+    match result {
+        ToolResult::Text_result(text) => text.clone(),
+        ToolResult::Json_result(json) =>
+            crate::provider_openai::json_to_string(json),
+        ToolResult::Content_result(_) =>
+            panic!("tool_result_text: content result"),
+    }
+}
+
+pub fn lower_message(message: &Message) -> Result<Json, Error> {
+    match message {
+        Message::System_update(text) => Ok(obj(vec![
+            ("role".into(), str("user")),
+            ("content".into(), str(wrap_system_update(text))),
+        ])),
+        Message::Tool_result { id, result, .. } => {
+            match result {
+                ToolResult::Content_result(items)
+                    if items.iter().any(|item|
+                        matches!(item, ToolContent::Tool_file { .. })) => {
+                    // Command A+ accepts image_url in tool messages.
+                    let content = lower_tool_contents(items)?;
+                    Ok(obj(vec![
+                        ("role".into(), str("tool")),
+                        ("content".into(), Json::Array(content)),
+                        ("tool_call_id".into(), str(id.clone())),
+                    ]))
+                }
+                ToolResult::Content_result(items) => {
+                    let text: String = items.iter().map(|item| match item {
+                        ToolContent::Tool_text(text) => text.clone(),
+                        ToolContent::Tool_file { .. } => String::new(),
+                    }).collect();
+                    Ok(obj(vec![
+                        ("role".into(), str("tool")),
+                        ("content".into(), str(text)),
+                        ("tool_call_id".into(), str(id.clone())),
+                    ]))
+                }
+                result => Ok(obj(vec![
+                    ("role".into(), str("tool")),
+                    ("content".into(), str(tool_result_text(result))),
+                    ("tool_call_id".into(), str(id.clone())),
+                ])),
+            }
+        }
+        Message::User(parts) | Message::Assistant(parts) => {
+            let role = match message {
+                Message::User(_) => "user",
+                _ => "assistant",
+            };
+            let mut content: Vec<Json> = vec![];
+            let mut calls: Vec<Json> = vec![];
+            let mut plans: Vec<String> = vec![];
+            for part in parts {
+                match (role, part) {
+                    (_, Part::Text(text)) => content.push(obj(vec![
+                        ("type".into(), str("text")),
+                        ("text".into(), str(text.clone()))])),
+                    ("assistant", Part::Thinking(text)) => content.push(obj(vec![
+                        ("type".into(), str("thinking")),
+                        ("thinking".into(), str(text.clone()))])),
+                    ("assistant", Part::Tool_plan(text)) =>
+                        plans.push(text.clone()),
+                    ("assistant", Part::Tool_call { id, name, input }) =>
+                        calls.push(obj(vec![
+                            ("id".into(), str(id.clone())),
+                            ("type".into(), str("function")),
+                            ("function".into(), obj(vec![
+                                ("name".into(), str(name.clone())),
+                                ("arguments".into(), str(
+                                    crate::provider_openai::json_to_string(input))),
+                            ])),
+                        ])),
+                    ("user", Part::Media(media)) =>
+                        content.push(lower_media(media)?),
+                    _ => return Err(unsupported_content(role,
+                        if role == "user" {
+                            vec!["text".into(), "media".into()]
+                        } else {
+                            vec!["text".into(), "reasoning".into(),
+                                "tool-call".into()]
+                        })),
+                }
+            }
+            let mut fields = vec![("role".into(), str(role))];
+            if !content.is_empty() {
+                fields.push(("content".into(), Json::Array(content)));
+            }
+            if !calls.is_empty() {
+                fields.push(("tool_calls".into(), Json::Array(calls)));
+            }
+            if !plans.is_empty() {
+                fields.push(("tool_plan".into(), str(plans.join(""))));
+            }
+            Ok(obj(fields))
+        }
+    }
+}
+
+pub fn lower_messages(messages: &[Message]) -> Result<Vec<Json>, Error> {
+    let mut out = vec![];
+    for message in messages {
+        out.push(lower_message(message)?);
+    }
+    Ok(out)
+}
+
+pub fn lower_thinking(request: &Request) -> Result<Option<Json>, Error> {
+    let thinking = match &request.thinking {
+        None => return Ok(None),
+        Some(thinking) => thinking,
+    };
+    match thinking.thinking_type.as_deref() {
+        Some("enabled") | Some("disabled") | None => {
+            if let Some(budget) = thinking.token_budget {
+                if budget <= 0 {
+                    return Err(invalid_request(
+                        "Cohere Chat thinking tokenBudget must be a positive integer".into()));
+                }
+            }
+            let fields = vec![("type".into(), str(
+                option::value(thinking.thinking_type.clone(), "enabled".into())))];
+            let fields = opt_field("token_budget",
+                thinking.token_budget.map(|budget| Json::Int(
+                    fit_thinking_budget(budget, request.max_tokens))),
+                fields);
+            Ok(Some(obj(fields)))
+        }
+        Some(other) => Err(invalid_request(format!(
+            "Cohere Chat thinking type must be enabled or disabled, got {}",
+            other))),
+    }
+}
+
+pub fn body(request: &Request) -> Result<Json, Error> {
+    let selected = match &request.tool_choice {
+        Some(ToolChoice::Function(name)) => Some(name.clone()),
+        _ => None,
+    };
+    let tools: Vec<Tool> = match &selected {
+        None => request.tools.clone(),
+        Some(name) => request.tools.iter()
+            .filter(|t| t.name == *name).cloned().collect(),
+    };
+    if selected.is_some() && tools.is_empty() {
+        return Err(invalid_request(
+            "Cohere Chat tool choice must name an available tool".into()));
+    }
+    if tools.iter().any(|t| t.native.is_some()) {
+        return Err(invalid_request(
+            "Cohere Chat does not support provider-defined tools".into()));
+    }
+    let thinking = lower_thinking(request)?;
+    let lowered = lower_messages(&request.messages)?;
+    let system_message = match request.system.as_slice() {
+        [] => vec![],
+        [single] => vec![obj(vec![
+            ("role".into(), str("system")),
+            ("content".into(), str(single.clone()))])],
+        parts => vec![obj(vec![
+            ("role".into(), str("system")),
+            ("content".into(), Json::Array(parts.iter().map(|text| obj(vec![
+                ("type".into(), str("text")),
+                ("text".into(), str(text.clone()))])).collect())),
+        ])],
+    };
+    let tool_choice = match &request.tool_choice {
+        None | Some(ToolChoice::Auto) => None,
+        Some(ToolChoice::None_choice) => Some(str("NONE")),
+        Some(ToolChoice::Required) | Some(ToolChoice::Function(_)) =>
+            Some(str("REQUIRED")),
+    };
+    let mut messages = system_message;
+    messages.extend(lowered);
+    let mut fields = vec![
+        ("model".into(), str(request.model.clone())),
+        ("messages".into(), Json::Array(messages)),
+        ("stream".into(), Json::Bool(true)),
+    ];
+    if !tools.is_empty() {
+        fields.push(("tools".into(), Json::Array(tools.iter().map(|t| obj(vec![
+            ("type".into(), str("function")),
+            ("function".into(), obj(vec![
+                ("name".into(), str(t.name.clone())),
+                ("description".into(), str(t.description.clone())),
+                ("parameters".into(), t.input_schema.clone()),
+            ])),
+        ])).collect())));
+    }
+    fields = opt_field("tool_choice", tool_choice, fields);
+    fields = opt_field("thinking", thinking, fields);
+    fields = opt_field("max_tokens", request.max_tokens.map(Json::Int), fields);
+    fields = opt_field("temperature",
+        request.temperature.map(Json::Float), fields);
+    fields = opt_field("p", request.top_p.map(Json::Float), fields);
+    fields = opt_field("k", request.top_k.map(Json::Int), fields);
+    fields = opt_field("seed", request.seed.map(Json::Int), fields);
+    fields = opt_field("stop_sequences",
+        request.stop.clone().map(|stops| Json::Array(
+            stops.iter().map(|s| str(s.clone())).collect())), fields);
+    fields = opt_field("frequency_penalty",
+        request.frequency_penalty.map(Json::Float), fields);
+    fields = opt_field("presence_penalty",
+        request.presence_penalty.map(Json::Float), fields);
+    // Unknown native keys pass through under the built body;
+    // typed keys (thinking) are already consumed above.
+    let passthrough: Vec<(String, Json)> = request.native.iter()
+        .filter(|(name, _)| !list::mem(name, &native_keys())
+            && list::assoc_opt(name, &fields).is_none())
+        .cloned().collect();
+    fields.extend(passthrough);
+    Ok(obj(fields))
+}
+
+// Compatibility endpoint: OpenAI Chat body with Cohere's
+// max_tokens field name and none of the unsupported OpenAI fields
+// (store, parallel_tool_calls, prompt_cache_key).
+pub fn compatibility_body(request: &crate::provider_openai::Request) -> Json {
+    match crate::provider_openai::body(request) {
+        Json::Object(fields) => obj(fields.into_iter().filter_map(
+            |(name, value)| match name.as_str() {
+                "max_completion_tokens" => Some(("max_tokens".into(), value)),
+                "store" | "parallel_tool_calls" | "prompt_cache_key" => None,
+                _ => Some((name, value)),
+            }).collect()),
+        other => other,
+    }
+}

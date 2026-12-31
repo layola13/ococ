@@ -79,7 +79,7 @@ pub fn rt_stub_sys_set_signal<F: Fn(i64)>(_handler: F) {
     panic!("RT-STUB: Sys.set_signal not implemented");
 }
 
-pub fn drive(shared_state: Option<super::RtRef<super::State>>, on_render: Option<impl Fn(super::State)>, ask: Option<super::RtUnknown>, poll_interrupt: Option<super::RtUnknown>, poll_event: Option<super::RtUnknown>, on_pending_action: Option<super::RtUnknown>, on_settle: Option<super::RtUnknown>, transport: super::RtUnknown, state: super::State, prompt: String) -> (super::State, super::RtUnknown) {
+pub fn drive<Ask, PollInterrupt, PollEvent, OnPending, OnSettle, Transport>(shared_state: Option<super::RtRef<super::State>>, on_render: impl Fn(super::State), ask: Option<Ask>, poll_interrupt: Option<PollInterrupt>, poll_event: Option<PollEvent>, on_pending_action: Option<OnPending>, on_settle: Option<OnSettle>, transport: Transport, state: super::State, prompt: String) -> (super::State, Result<(), String>) where Ask: Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>), PollInterrupt: Fn(crate::tui_live::State) -> bool, PollEvent: Fn(super::State) -> (super::State, super::Action), OnPending: Fn(super::Action, super::State) -> super::State, OnSettle: Fn(crate::session::Session) {
     let shared_state = match shared_state { Some(ref_) => ref_, None => super::rt_ref(state) };
     let (session, live) = super::with_state_lock(
         |_| (super::tui((*shared_state.lock()).clone()).session, ((*shared_state.lock()).clone()).live),
@@ -104,7 +104,7 @@ pub fn drive(shared_state: Option<super::RtRef<super::State>>, on_render: Option
 // Session-tab bindings (config/keybind.ts): ctrl+tab/alt+down
 //   next, ctrl+shift+tab/alt+up previous, alt+shift+down/up unread,
 //   ctrl+shift+t reopen, ctrl+i history forward.
-pub fn tab_key_of_event(event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_sidebar::TabAction> {
+pub fn tab_key_of_event(event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_sidebar::Key> {
     match event {
         crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Tab, mods)) if crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl) =>
             Some(
@@ -429,7 +429,7 @@ pub fn composer_key_of_event(state: super::State, event: crate::tui_app::notty::
 //   component/prompt/index.tsx (escape and empty-prompt ctrl+c exit
 //   shell mode, backspace at offset 0 exits shell mode) are not
 //   keybind-configurable and stay as fallbacks.
-pub fn input_key_of_event_with(bindings: super::RtUnknown, input: crate::tui_input::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_input::Key> {
+pub fn input_key_of_event_with(bindings: Vec<(String, Vec<String>)>, input: crate::tui_input::State, event: crate::tui_app::notty::unescape::Event) -> Option<crate::tui_input::Key> {
     let matches = |name| match super::event_key_string(event) {
             Some(key) => crate::tui_keybind::matches(bindings, name, key),
             None => false,

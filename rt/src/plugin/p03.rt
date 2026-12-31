@@ -1,0 +1,891 @@
+// Ported from lib/plugin.ml (ococ 0.1.249), part 3 of 3.
+
+use super::p01::*;
+use crate::json::Json;
+
+// --- plugin info (schema/plugin.ts) ---
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum Source {
+    Builtin,
+    Package {
+        target: String,
+        version: Option<String>,
+        outdated: bool,
+        updating: bool,
+    },
+    Local(String),
+    Sdk,
+}
+pub type source = Source; // OCaml type name alias
+pub use Source::{Builtin, Local, Package, Sdk};
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub struct Features {
+    pub server: bool,
+    pub tui: bool,
+    pub rpc: bool,
+    pub gui: bool,
+}
+pub type features = Features; // OCaml type name alias
+
+pub fn no_features() -> Features {
+    Features {
+        server: false,
+        tui: false,
+        rpc: false,
+        gui: false,
+    }
+}
+
+/* Plugin.Info features from resolved entrypoints (host.ts):
+   a part exists iff its entrypoint resolved. */
+pub fn features_of_entrypoints(entrypoints: &Entrypoints) -> Features {
+    Features {
+        server: entrypoints.server.is_some(),
+        tui: entrypoints.tui.is_some(),
+        rpc: entrypoints.rpc.is_some(),
+        gui: entrypoints.gui.is_some(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum State {
+    Active,
+    Failed {
+        error: String,
+        ref_: Option<String>,
+    },
+}
+pub type state = State; // OCaml type name alias
+pub use State::{Active, Failed};
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct Info {
+    pub id: Option<String>,
+    pub source: Source,
+    pub features: Features,
+    pub state: State,
+}
+pub type info = Info; // OCaml type name alias
+
+/* One inventory row per plugin (tui plugin/discovery.ts
+   mergePluginTargets + context.tsx desired-by-id): the same
+   package reached through explicit config AND auto-discovery
+   (or installed twice under two paths) is one plugin, not two
+   rows. First occurrence wins at equal version -- callers
+   list configured targets before discovered ones -- but a
+   strictly newer local copy (VERSION file, our plugin
+   tarballs) beats an older one wherever it sits: an old copy
+   under plugin/ or named by stale config must not shadow the
+   freshly installed plugins/ copy (user 2026-12-30: 222
+   install left swarm/priten panels on the old build).
+   Features union across copies so a copy whose entrypoints
+   resolved wider does not lose a part. */
+pub fn local_version(info: &Info) -> Option<String> {
+    match &info.source {
+        Source::Local(path) => crate::plugin_ocaml::read_version(path),
+        _ => None,
+    }
+}
+
+pub fn compare_versions(a: &str, b: &str) -> i64 {
+    let parts = |version: &str| {
+        version
+            .split('.')
+            .map(|part| {
+                let digits: String =
+                    part.chars().filter(|c| c.is_ascii_digit()).collect();
+                digits.parse::<i64>().unwrap_or(0)
+            })
+            .collect::<Vec<i64>>()
+    };
+    let xs = parts(a);
+    let ys = parts(b);
+    let mut index = 0;
+    loop {
+        match (xs.get(index), ys.get(index)) {
+            (None, None) => return 0,
+            (Some(&x), None) => {
+                if x != 0 {
+                    return 1;
+                }
+            }
+            (None, Some(&y)) => {
+                if y != 0 {
+                    return -1;
+                }
+            }
+            (Some(&x), Some(&y)) => {
+                if x != y {
+                    return x.cmp(&y) as i64;
+                }
+            }
+        }
+        index += 1;
+    }
+}
+
+pub fn dedup_infos(infos: &[Info]) -> Vec<Info> {
+    let source_key = |info: &Info| match &info.source {
+        Source::Local(path) => format!("local:{}", normalize_path(path)),
+        Source::Package { target, .. } => format!("package:{}", target),
+        Source::Builtin => {
+            format!("builtin:{}", info.id.as_deref().unwrap_or_default())
+        }
+        Source::Sdk => {
+            format!("sdk:{}", info.id.as_deref().unwrap_or_default())
+        }
+    };
+    let same = |a: &Info, b: &Info| {
+        (match (&a.id, &b.id) {
+            (Some(x), Some(y)) => x == y,
+            _ => false,
+        }) || source_key(a) == source_key(b)
+    };
+    let merge = |kept: &Info, dup: &Info| {
+        let mut winner = match (local_version(kept), local_version(dup)) {
+            (Some(a), Some(b)) if compare_versions(&b, &a) > 0 => dup.clone(),
+            (None, Some(_)) => dup.clone(),
+            _ => kept.clone(),
+        };
+        winner.features = Features {
+            server: kept.features.server || dup.features.server,
+            tui: kept.features.tui || dup.features.tui,
+            rpc: kept.features.rpc || dup.features.rpc,
+            gui: kept.features.gui || dup.features.gui,
+        };
+        winner
+    };
+    let mut kept: Vec<Info> = Vec::new();
+    for info in infos {
+        if kept.iter().any(|candidate| same(info, candidate)) {
+            kept = kept
+                .iter()
+                .map(|candidate| {
+                    if same(info, candidate) {
+                        merge(candidate, info)
+                    } else {
+                        candidate.clone()
+                    }
+                })
+                .collect();
+        } else {
+            kept.push(info.clone());
+        }
+    }
+    kept
+}
+
+pub fn source_to_json(source: &Source) -> Json {
+    match source {
+        Source::Builtin => Json::Object(vec![(
+            "type".to_string(),
+            Json::String("builtin".to_string()),
+        )]),
+        Source::Sdk => Json::Object(vec![(
+            "type".to_string(),
+            Json::String("sdk".to_string()),
+        )]),
+        Source::Local(path) => Json::Object(vec![
+            ("type".to_string(), Json::String("local".to_string())),
+            ("path".to_string(), Json::String(path.clone())),
+        ]),
+        Source::Package {
+            target,
+            version,
+            outdated,
+            updating,
+        } => {
+            let mut fields = vec![
+                ("type".to_string(), Json::String("package".to_string())),
+                ("target".to_string(), Json::String(target.clone())),
+            ];
+            if let Some(version) = version {
+                fields.push((
+                    "version".to_string(),
+                    Json::String(version.clone()),
+                ));
+            }
+            if *outdated {
+                fields.push(("outdated".to_string(), Json::Bool(true)));
+            }
+            if *updating {
+                fields.push(("updating".to_string(), Json::Bool(true)));
+            }
+            Json::Object(fields)
+        }
+    }
+}
+
+pub fn features_to_json(features: &Features) -> Json {
+    Json::Object(
+        [
+            ("server", features.server),
+            ("tui", features.tui),
+            ("rpc", features.rpc),
+            ("gui", features.gui),
+        ]
+        .into_iter()
+        .filter_map(|(field_name, present)| {
+            if present {
+                Some((field_name.to_string(), Json::Bool(true)))
+            } else {
+                None
+            }
+        })
+        .collect(),
+    )
+}
+
+pub fn state_to_json(state: &State) -> Json {
+    match state {
+        State::Active => Json::Object(vec![(
+            "status".to_string(),
+            Json::String("active".to_string()),
+        )]),
+        State::Failed { error, ref_ } => {
+            let mut fields = vec![
+                ("status".to_string(), Json::String("failed".to_string())),
+                ("error".to_string(), Json::String(error.clone())),
+            ];
+            if let Some(ref_) = ref_ {
+                fields.push(("ref".to_string(), Json::String(ref_.clone())));
+            }
+            Json::Object(fields)
+        }
+    }
+}
+
+pub fn info_to_json(info: &Info) -> Json {
+    let mut fields = Vec::new();
+    if let Some(id) = &info.id {
+        fields.push(("id".to_string(), Json::String(id.clone())));
+    }
+    fields.push(("source".to_string(), source_to_json(&info.source)));
+    fields.push((
+        "features".to_string(),
+        features_to_json(&info.features),
+    ));
+    fields.push(("state".to_string(), state_to_json(&info.state)));
+    Json::Object(fields)
+}
+
+// core/plugin/internal.ts pre/post builtin plugins, in activation
+// order; package plugins activate between the two lists.
+pub fn builtin_pre_ids() -> Vec<&'static str> {
+    vec![
+        "opencode.tool.input.repair",
+        "opencode.config.worktree",
+        "opencode.config.mcp",
+        "opencode.mcp.codemode.defaults",
+        "opencode.wellknown",
+        "opencode.vcs.git",
+        "opencode.agent",
+        "opencode.fork-notice",
+        "opencode.home-memory",
+        "opencode.plan",
+        "opencode.command",
+        "opencode.goal",
+        "opencode.skill",
+        "opencode.vcs.hg",
+        "opencode.models.dev",
+        "opencode.provider.amazon.bedrock",
+        "opencode.provider.azure",
+        "opencode.provider.cerebras",
+        "opencode.provider.chatgpt",
+        "opencode.provider.cloudflare.ai.gateway",
+        "opencode.provider.cloudflare.workers.ai",
+        "opencode.provider.databricks",
+        "opencode.provider.digitalocean",
+        "opencode.provider.github.copilot",
+        "opencode.provider.gitlab",
+        "opencode.provider.google-ai-plan",
+        "opencode.provider.google.vertex",
+        "opencode.provider.kilo",
+        "opencode.provider.litellm",
+        "opencode.provider.llmgateway",
+        "opencode.provider.lmstudio",
+        "opencode.provider.modal",
+        "opencode.provider.neon",
+        "opencode.provider.nvidia",
+        "opencode.provider.ollama",
+        "opencode.provider.opencode",
+        "opencode.provider.snowflake.cortex",
+        "opencode.provider.openai",
+        "opencode.provider.openai-context-caps",
+        "opencode.provider.openrouter",
+        "opencode.provider.poe",
+        "opencode.provider.prompt-cache-key",
+        "opencode.provider.sap.ai.core",
+        "opencode.provider.vllm",
+        "opencode.provider.xai",
+        "opencode.provider.zenmux",
+        "opencode.provider.claude-agent",
+        "opencode.websearch.exa",
+        "opencode.websearch.firecrawl",
+        "opencode.websearch.parallel",
+        "opencode.websearch.tavily",
+        "opencode.websearch.tinyfish",
+        "opencode.tool.patch",
+        "opencode.prompt.openai",
+        "opencode.prompt.anthropic",
+        "opencode.prompt.arcee",
+        "opencode.prompt.meta",
+        "opencode.prompt.verbosity",
+        "opencode.prompt.identity",
+        "opencode.tool.edit",
+        "opencode.tool.env-secret",
+        "opencode.tool.glob",
+        "opencode.tool.grep",
+        "opencode.tool.image-generate",
+        "opencode.tool.video-generate",
+        "opencode.tool.classify",
+        "opencode.tools",
+        "opencode.tools.mcp-events",
+        "opencode.tools.mcp-resources",
+        "opencode.tool.question",
+        "opencode.tool.read",
+        "opencode.tool.artifact",
+        "opencode.tool.automation",
+        "opencode.tool.cancel",
+        "opencode.tool.cd",
+        "opencode.tool.machine",
+        "opencode.tool.session-interrupt",
+        "opencode.tool.session-search",
+        "opencode.tool.shell",
+        "opencode.tool.skill",
+        "opencode.tool.subagent",
+        "opencode.tool.codemode-agents",
+        "opencode.tool.todo",
+        "opencode.tool.webfetch",
+        "opencode.tool.websearch",
+        "opencode.tool.write",
+        "opencode.warming",
+    ]
+}
+
+pub fn builtin_post_ids() -> Vec<&'static str> {
+    vec![
+        "opencode.config.instruction",
+        "opencode.config.reference",
+        "opencode.config.agent",
+        "opencode.browser",
+        "opencode.config.command",
+        "opencode.config.compaction",
+        "opencode.config.formatter",
+        "opencode.config.image",
+        "opencode.config.location-watcher",
+        "opencode.config.shell",
+        "opencode.config.session-search",
+        "opencode.config.snapshot",
+        "opencode.config.tool-output",
+        "opencode.config.compatibility",
+        "opencode.config.skill",
+        "opencode.mcp.skill",
+        "opencode.config.identity",
+        "opencode.config.provider",
+        "opencode.provider.dynamic",
+        "opencode.config.websearch",
+        "opencode.config.policy",
+    ]
+}
+
+pub fn builtin_ids() -> Vec<&'static str> {
+    let mut ids = builtin_pre_ids();
+    ids.extend(builtin_post_ids());
+    ids
+}
+
+// Guarded builtins cannot be removed by -target operations.
+pub fn guarded_builtin_ids() -> Vec<&'static str> {
+    vec!["opencode.provider.opencode", "opencode.config.policy"]
+}
+
+pub fn builtin_info(id: &str) -> Info {
+    Info {
+        id: Some(id.to_string()),
+        source: Source::Builtin,
+        features: Features {
+            server: true,
+            ..no_features()
+        },
+        state: State::Active,
+    }
+}
+
+/* supervisor.ts remove matching: exact id, "<prefix>.*" wildcard,
+   or "*" for all (guarded builtins survive). */
+pub fn remove_matches(target: &str, id: &str) -> bool {
+    if guarded_builtin_ids().contains(&id) {
+        false
+    } else if target == "*" {
+        true
+    } else if target.ends_with(".*") {
+        id.starts_with(&target[..target.len() - 1])
+    } else {
+        target == id
+    }
+}
+
+pub fn builtin_infos(removes: &[String]) -> (Vec<Info>, Vec<Info>) {
+    let kept = |ids: Vec<&str>| {
+        ids.into_iter()
+            .filter(|id| {
+                !removes
+                    .iter()
+                    .any(|target| remove_matches(target, id))
+            })
+            .map(builtin_info)
+            .collect::<Vec<Info>>()
+    };
+    (kept(builtin_pre_ids()), kept(builtin_post_ids()))
+}
+
+/* supervisor.ts sequential evaluation: operations apply in
+   order, a later Add of the id (exact, "<prefix>.*" or "*")
+   re-enables a removed builtin; guarded builtins stay enabled. */
+pub fn builtin_enabled(operations: &[Operation], id: &str) -> bool {
+    if guarded_builtin_ids().contains(&id) {
+        return true;
+    }
+    let mut enabled = true;
+    for operation in operations {
+        match operation {
+            Operation::Remove(target) => {
+                if remove_matches(target, id) {
+                    enabled = false;
+                }
+            }
+            Operation::Add { target, .. } => {
+                if remove_matches(target, id) {
+                    enabled = true;
+                }
+            }
+        }
+    }
+    enabled
+}
+
+/* Ids ococ shipped for built-in TUI plugins before the table was
+   aligned with the original; a config entry naming the old
+   spelling still toggles the plugin it meant. */
+pub fn legacy_tui_plugin_id(id: &str) -> Option<&'static str> {
+    match id {
+        "opencode.diff" => Some("opencode.diffs"),
+        "opencode.home" => Some("opencode.home.footer"),
+        _ => None,
+    }
+}
+
+pub fn tui_target_matches(target: &str, id: &str) -> bool {
+    remove_matches(target, id)
+        || legacy_tui_plugin_id(target) == Some(id)
+}
+
+/* tui plugin/context.tsx reconcile: cli config entries fold in
+   order over desired plugins; "-target" disables matching ids
+   (exact/"<prefix>.*"/"*"), a later add of the id re-enables. */
+pub fn tui_enabled_of_targets(targets: &[String], id: &str) -> bool {
+    let mut enabled = true;
+    for target in targets {
+        if let Some(name) = target.strip_prefix('-') {
+            if tui_target_matches(name, id) {
+                enabled = false;
+            }
+        } else if tui_target_matches(target, id) {
+            enabled = true;
+        }
+    }
+    enabled
+}
+
+pub fn builtin_enabled_of_config(
+    config: &crate::config::Config,
+    id: &str,
+) -> bool {
+    let (entries, _) = entries_of_config(config);
+    let operations: Vec<Operation> = entries
+        .iter()
+        .filter_map(|entry| operation_of_entry(entry).ok())
+        .collect();
+    builtin_enabled(&operations, id)
+}
+
+pub fn builtin_infos_of_operations(
+    operations: &[Operation],
+) -> (Vec<Info>, Vec<Info>) {
+    let kept = |ids: Vec<&str>| {
+        ids.into_iter()
+            .filter(|id| builtin_enabled(operations, id))
+            .map(builtin_info)
+            .collect::<Vec<Info>>()
+    };
+    (kept(builtin_pre_ids()), kept(builtin_post_ids()))
+}
+
+pub const updated_event_type: &str = "plugin.updated";
+
+// --- load diagnostics (core/plugin/module.ts) ---
+
+pub fn entrypoint_not_found(target: &str) -> String {
+    format!("Plugin entrypoint not found: {}", target)
+}
+
+pub const invalid_definition: &str =
+    "Plugin must export a default definition with an id and an effect or setup function.";
+
+pub const configured_path_must_be_directory: &str =
+    "configured plugin path must be a directory";
+
+pub const options_must_be_json: &str =
+    "Plugin options must be JSON to reach its ./gui-experimental";
+
+pub fn no_entrypoint_package(package: &str) -> String {
+    format!(
+        "Plugin package has no server, GUI, or TUI entrypoint: {}",
+        package
+    )
+}
+
+pub fn quote_ocaml(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+pub fn legacy_gui_warning(spec: &str) -> String {
+    format!(
+        "Warning: plugin {} exports a legacy CommonJS ./gui-experimental bundle that is no longer supported by OpenCode Desktop; export a Psychoscript plugin.toml manifest from ./gui-experimental instead.",
+        quote_ocaml(spec)
+    )
+}
+
+/* plugin/add.ts legacyGuiWarning: only a legacy-cjs gui
+   entrypoint (.js/.cjs bundle, not a plugin.toml manifest)
+   warns, on stderr, before the config write. */
+pub fn legacy_gui_warning_for(
+    spec: &str,
+    entrypoints: &Entrypoints,
+) -> Option<String> {
+    match &entrypoints.gui {
+        Some(file)
+            if filename_basename(file) != "plugin.toml"
+                && (file.ends_with(".js") || file.ends_with(".cjs")) =>
+        {
+            Some(legacy_gui_warning(spec))
+        }
+        _ => None,
+    }
+}
+
+pub fn failed_state(error: &str) -> State {
+    State::Failed {
+        error: error.to_string(),
+        ref_: None,
+    }
+}
+
+// --- list output (cli plugin list format) ---
+
+pub fn display_version(version: &str) -> String {
+    let is_hex = |c: char| c.is_ascii_hexdigit();
+    if (version.len() == 40 || version.len() == 64)
+        && version.chars().all(is_hex)
+    {
+        version[..7].to_string()
+    } else {
+        version.to_string()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct TuiTarget {
+    pub target: String,
+    pub version: Option<String>,
+}
+pub type tui_target = TuiTarget; // OCaml type name alias
+
+/* Exact transcription of cli plugin list format(): server rows
+   (builtin filtered unless --builtin), TUI-only targets not already
+   listed and deduplicated, sorted by id then target, 40/64-hex
+   versions shortened to 7, ID/VERSION/SOURCE table padded with two
+   spaces. Empty result is "" and the handler prints
+   "No plugins found". */
+pub fn format_list(
+    builtin: bool,
+    plugins: &[Info],
+    tui: &[TuiTarget],
+) -> String {
+    let mut rows: Vec<(String, String, String)> = plugins
+        .iter()
+        .filter(|plugin| builtin || plugin.source != Source::Builtin)
+        .map(|plugin| {
+            let id = plugin.id.clone().unwrap_or_else(|| "-".to_string());
+            let (version, target) = match &plugin.source {
+                Source::Package {
+                    target, version, ..
+                } => (
+                    version.clone().unwrap_or_else(|| "-".to_string()),
+                    target.clone(),
+                ),
+                Source::Local(path) => (
+                    /* OCaml plugin tarballs carry a VERSION file
+                       (Plugin_ocaml.read_version); show the real
+                       package version when present. Older/local
+                       plugins without one keep the original
+                       "local" wording exactly. */
+                    crate::plugin_ocaml::read_version(path)
+                        .unwrap_or_else(|| "local".to_string()),
+                    path.clone(),
+                ),
+                Source::Builtin => ("-".to_string(), "builtin".to_string()),
+                Source::Sdk => ("-".to_string(), "sdk".to_string()),
+            };
+            (id, version, target)
+        })
+        .collect();
+    let already_listed = |target: &str| {
+        plugins.iter().any(|plugin| match &plugin.source {
+            Source::Package { target: listed, .. } => listed == target,
+            Source::Local(path) => path == target,
+            Source::Builtin | Source::Sdk => false,
+        })
+    };
+    let mut seen: Vec<String> = Vec::new();
+    for item in tui {
+        if already_listed(&item.target) || seen.contains(&item.target) {
+            continue;
+        }
+        seen.push(item.target.clone());
+        rows.push((
+            "-".to_string(),
+            item.version.clone().unwrap_or_else(|| "-".to_string()),
+            item.target.clone(),
+        ));
+    }
+    rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut table: Vec<Vec<String>> = vec![vec![
+        "ID".to_string(),
+        "VERSION".to_string(),
+        "SOURCE".to_string(),
+    ]];
+    for (id, version, target) in rows {
+        table.push(vec![id, display_version(&version), target]);
+    }
+    let width = |index: usize| {
+        table
+            .iter()
+            .map(|row| row[index].len())
+            .max()
+            .unwrap_or(0)
+    };
+    let width_id = width(0);
+    let width_version = width(1);
+    let pad = |text: &str, width: usize| {
+        format!("{}{}", text, " ".repeat(width.saturating_sub(text.len())))
+    };
+    table
+        .iter()
+        .map(|row| {
+            format!(
+                "{}  {}  {}",
+                pad(&row[0], width_id),
+                pad(&row[1], width_version),
+                row[2]
+            )
+        })
+        .collect::<Vec<String>>()
+        .join("\n")
+}
+
+pub fn list_output(
+    builtin: bool,
+    plugins: &[Info],
+    tui: &[TuiTarget],
+) -> String {
+    let output = format_list(builtin, plugins, tui);
+    if output.is_empty() {
+        "No plugins found".to_string()
+    } else {
+        output
+    }
+}
+
+// --- check/update inventory (cli plugin inventory) ---
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum Runtime {
+    Server,
+    Tui,
+}
+pub type runtime = Runtime; // OCaml type name alias
+pub use Runtime::{Server, Tui};
+
+pub fn runtime_name(runtime: Runtime) -> &'static str {
+    match runtime {
+        Runtime::Server => "Server",
+        Runtime::Tui => "TUI",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct InventoryItem {
+    pub runtime: Runtime,
+    pub target: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub outdated: bool,
+    pub error: Option<String>,
+}
+pub type inventory_item = InventoryItem; // OCaml type name alias
+
+pub fn format_inventory(items: &[InventoryItem]) -> String {
+    let mut lines = Vec::new();
+    for runtime in [Runtime::Server, Runtime::Tui] {
+        let rows: Vec<&InventoryItem> = items
+            .iter()
+            .filter(|item| item.runtime == runtime)
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        lines.push(runtime_name(runtime).to_string());
+        for item in rows {
+            let status = match &item.error {
+                Some(_) => "check failed",
+                None => {
+                    if item.outdated {
+                        "update available"
+                    } else {
+                        "current"
+                    }
+                }
+            };
+            lines.push(format!(
+                "  {}{} ({})",
+                item.name,
+                match &item.version {
+                    Some(version) => format!(" {}", version),
+                    None => String::new(),
+                },
+                status
+            ));
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn check_output(items: &[InventoryItem]) -> String {
+    let output = format_inventory(items);
+    if output.is_empty() {
+        "No package plugins found".to_string()
+    } else {
+        output
+    }
+}
+
+pub fn not_configured(target: &str) -> String {
+    format!("Plugin is not configured: {}", target)
+}
+
+// --- add/remove/update wording (cli plugin handlers) ---
+
+pub const add_target_error: &str =
+    "Plugin target must be an npm registry package or Git package specifier";
+
+pub fn added_message(package: &str, config_path: &str, changed: bool) -> String {
+    if changed {
+        format!(
+            "Plugin {} installed and added to {}",
+            quote_ocaml(package),
+            config_path
+        )
+    } else {
+        format!(
+            "Plugin {} is already configured in {}",
+            quote_ocaml(package),
+            config_path
+        )
+    }
+}
+
+pub fn tui_added_message(package: &str, config_path: &str) -> String {
+    format!(
+        "TUI plugin {} installed and added to {}",
+        quote_ocaml(package),
+        config_path
+    )
+}
+
+pub fn removed_message(package: &str, paths: &[String]) -> String {
+    if paths.is_empty() {
+        format!("Plugin {} is not configured", quote_ocaml(package))
+    } else {
+        format!(
+            "Plugin {} removed from {}",
+            quote_ocaml(package),
+            paths.join(", ")
+        )
+    }
+}
+
+pub fn invalid_global_configuration(path: &str) -> String {
+    format!("Invalid global configuration: {}", path)
+}
+
+pub fn invalid_plugins_configuration(path: &str) -> String {
+    format!("Invalid plugins configuration: {}", path)
+}
+
+pub const no_updates_available: &str = "No plugin updates available";
+
+pub fn updated_message(item: &InventoryItem) -> String {
+    format!(
+        "Updated {} plugin {}",
+        runtime_name(item.runtime),
+        quote_ocaml(&item.name)
+    )
+}
+
+pub fn check_failed_message(item: &InventoryItem, error: &str) -> String {
+    format!(
+        "Failed to check {} plugin {}: {}",
+        runtime_name(item.runtime),
+        quote_ocaml(&item.name),
+        error
+    )
+}
+
+pub fn update_failed_message(item: &InventoryItem, error: &str) -> String {
+    format!(
+        "Failed to update {} plugin {}: {}",
+        runtime_name(item.runtime),
+        quote_ocaml(&item.name),
+        error
+    )
+}
+
+/* configurationTarget: server or GUI part goes to the global config,
+   a TUI-only package to the TUI config, otherwise add fails. */
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum ConfigurationTarget {
+    ServerConfig,
+    TuiConfig,
+}
+pub type configuration_target = ConfigurationTarget; // OCaml type name alias
+pub use ConfigurationTarget::{ServerConfig as Server_config, TuiConfig as Tui_config};
+
+pub fn configuration_target(
+    entrypoints: &Entrypoints,
+) -> Option<ConfigurationTarget> {
+    if entrypoints.server.is_some() || entrypoints.gui.is_some() {
+        Some(ConfigurationTarget::ServerConfig)
+    } else if entrypoints.tui.is_some() {
+        Some(ConfigurationTarget::TuiConfig)
+    } else {
+        None
+    }
+}
+

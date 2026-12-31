@@ -7,16 +7,16 @@
 use crate::json::Json;
 
 // RT-TODO: OCaml return record is Pty's info record; name follows the
-// contract (type t in module Pty -> crate::pty::Pty) pending that shard.
-pub fn decode(value: &Json) -> Result<crate::pty::Pty, String> {
-    let field = |key: &str| crate::json::find(key, value.clone());
+// contract (Pty.info -> crate::pty::Info).
+pub fn decode(value: &Json) -> Result<crate::pty::Info, String> {
+    let field = |key: &str| crate::json::find(key, value);
     let string_field = |key: &str| -> Option<String> {
         match field(key) {
-            Some(Json::String(s)) => Some(s),
+            Some(Json::String(s)) => Some(s.clone()),
             _ => None,
         }
     };
-    let non_negative_int = |v: Option<Json>| -> Option<i64> {
+    let non_negative_int = |v: Option<&Json>| -> Option<i64> {
         match v {
             Some(json) => match crate::json::as_int(json) {
                 Some(n) if n >= 0 => Some(n),
@@ -62,7 +62,7 @@ pub fn decode(value: &Json) -> Result<crate::pty::Pty, String> {
                 some => non_negative_int(some).map(Some),
             };
             match (args_out, exit_code) {
-                (Some(args), Some(exit_code)) => Ok(crate::pty::Pty {
+                (Some(args), Some(exit_code)) => Ok(crate::pty::Info {
                     id,
                     title,
                     command,

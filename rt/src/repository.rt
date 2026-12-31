@@ -6,7 +6,7 @@
 // slice bytes and decode lossily, so invalid UTF-8 in a reference
 // becomes U+FFFD instead of round-tripping raw bytes.
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Reference {
     pub host: String,
     pub path: String,
@@ -19,7 +19,7 @@ pub struct Reference {
 
 // OCaml exceptions Invalid_reference / Unsupported_local /
 // Invalid_branch of string * string, as a Result error enum.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum RepositoryError {
     InvalidReference(String, String),
     UnsupportedLocal(String, String),

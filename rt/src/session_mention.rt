@@ -1,23 +1,16 @@
 // Ported from lib/session_mention.ml (ococ 0.1.249).
-// RT-TODO (copy phase, compile phase fixes): inferred parameter types
-// (`_` placeholders), missing return types, record struct names marked
-// at site, recursive local fn captures, slice patterns for OCaml list
-// cons, RefCell for OCaml ref, try/with exception mapping at site,
-// labelled/optional args of external modules (own-module calls are
-// reconstructed to positional with None/Some), String/Vec ownership.
+/* util/session-mention.ts + tui/src/ui/session-link.ts (v2.6.6,
+   source read as text only): complete generated session IDs in
+   prose become links titled after their sessions. The current
+   session, archived sessions and sessions that cannot be loaded
+   stay plain IDs; that decision lives in the caller's label_of,
+   this module owns the token scan and the span split.
 
-// util/session-mention.ts + tui/src/ui/session-link.ts (v2.6.6,
-// source read as text only): complete generated session IDs in
-// prose become links titled after their sessions. The current
-// session, archived sessions and sessions that cannot be loaded
-// stay plain IDs; that decision lives in the caller's label_of,
-// this module owns the token scan and the span split.
-//
-// Offsets are byte offsets into the OCaml string (the JS
-// original reports UTF-16 indexes; the renderer consuming this
-// works in bytes/cells, and the token itself is pure ASCII).
+   Offsets are byte offsets into the OCaml string (the JS
+   original reports UTF-16 indexes; the renderer consuming this
+   works in bytes/cells, and the token itself is pure ASCII). */
 
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Mention {
     pub id: String,
     pub text: String,
@@ -25,325 +18,296 @@ pub struct Mention {
     pub end_: i64,
 }
 
-pub fn is_word(mut c: u8) {
-    ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_'))
+pub fn is_word(c: u8) -> bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_'
 }
 
-pub fn is_alnum(mut c: u8) {
-    (((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9'))))
+pub fn is_alnum(c: u8) -> bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
 }
 
-// (?<![\w/:@-])(?:@session:)?(ses_[A-Za-z0-9]{26})(?![\w/-])
-// Match complete generated IDs only, including while an
-// assistant is streaming one.
-
-pub fn mentions(mut text: String) {
-    {
-        let mut n = (text.len() as i64);
-        {
-            let mut prefix = "@session:".to_string();
-            {
-                let mut plen = (prefix.len() as i64);
-                {
-                    let id_at = |i| (((((/* ses_ + 26 alnum at [i], with the trailing lookahead */ i + 30) <= n) && (text[(i) as usize..((i) + (4)) as usize].to_string() == "ses_".to_string())) && (text[(((i + 4))) as usize..((((i + 4))) + (26)) as usize].to_string()).bytes().all(is_alnum)) && ((((i + 30) == n) || (!( {
-                        let mut c = text.as_bytes()[((i + 30)) as usize];
-                        ((is_word(c) || (c == b'/')) || (c == b'-'))
-                    })))));
-                    {
-                        let before_ok = |i| ((i == 0) || (!( {
-                            let mut c = text.as_bytes()[((i - 1)) as usize];
-                            ((((is_word(c) || (c == b'/')) || (c == b':')) || (c == b'@')) || (c == b'-'))
-                        })));
-                        {
-                            fn scan<Arg0>(mut i: i64, mut acc: Vec<Arg0>){
-                                if (i >= n) {
-                                    {
-                                        let mut __v = acc;
-                                        __v.reverse();
-                                        __v
-                                    }}
-                                else {
-                                    if (((before_ok(i) && (((i + plen) + 30) <= n)) && (text[(i) as usize..((i) + (plen)) as usize].to_string() == prefix)) && id_at(((i + plen)))) {
-                                        {
-                                            let mut m = Mention {
-                                                id: text[(((i + plen))) as usize..((((i + plen))) + (30)) as usize].to_string(), text: text[(i) as usize..((i) + (((plen + 30)))) as usize].to_string(),
-                                                start: i, end_: ((i + plen) + 30)
-                                            };
-                                            scan(m.end_, (cons(m, acc)))
-                                        }}
-                                    else {
-                                        if (before_ok(i) && id_at(i)) {
-                                            {
-                                                let mut m = Mention {
-                                                    id: text[(i) as usize..((i) + (30)) as usize].to_string(), text: text[(i) as usize..((i) + (30)) as usize].to_string(), start: i, end_: (i + 30)
-                                                };
-                                                scan(m.end_, (cons(m, acc)))
-                                            }}
-                                        else {
-                                            scan(((i + 1)), acc)
-                                        }}}}
-                            /* RT-TODO: recursive local fn captures */;
-                            scan(0, vec![])
-                        }}}}}}}
-
-// A mention starting exactly at [i] in [text] (the lookbehind
-// reads the preceding byte of the whole text, so a renderer
-// tokenizing left to right can stop a plain run here).
-
-pub fn mention_at(mut text: String, mut i: i64) {
-    {
-        let mut n = (text.len() as i64);
-        {
-            let id_at = |j| (((((j + 30) <= n) && (text[(j) as usize..((j) + (4)) as usize].to_string() == "ses_".to_string())) && (text[(((j + 4))) as usize..((((j + 4))) + (26)) as usize].to_string()).bytes().all(is_alnum)) && ((((j + 30) == n) || (!( {
-                let mut c = text.as_bytes()[((j + 30)) as usize];
-                ((is_word(c) || (c == b'/')) || (c == b'-'))
-            })))));
-            {
-                let mut before_ok = ((i == 0) || (!( {
-                    let mut c = text.as_bytes()[((i - 1)) as usize];
-                    ((((is_word(c) || (c == b'/')) || (c == b':')) || (c == b'@')) || (c == b'-'))
-                })));
-                if (!before_ok) {
-                    None
-                }
-                else {
-                    if ((((i + 39) <= n) && (text[(i) as usize..((i) + (9)) as usize].to_string() == "@session:".to_string())) && id_at(((i + 9)))) {
-                        Some(Mention {
-                            id: text[(((i + 9))) as usize..((((i + 9))) + (30)) as usize].to_string(), text: text[(i) as usize..((i) + (39)) as usize].to_string(), start: i, end_: (i + 39)
-                        })}
-                    else {
-                        if id_at(i) {
-                            Some(Mention {
-                                id: text[(i) as usize..((i) + (30)) as usize].to_string(), text: text[(i) as usize..((i) + (30)) as usize].to_string(), start: i, end_: (i + 30)
-                            })}
-                        else {
-                            None
-                        }}}}}}}
-
-pub fn parse_mention(mut text: String) {
-    match mentions(text) {
-        [m, _ @ ..] if (m.text == text) => { Some(m.id) },
-        _ => {
-            None
-        },}}
-
-// Parses a direct session ID query (raw ses_... or
-// @session:ses_...) for lookup inputs. JS trim / \s / UTF-16
-// length, as in the original.
-
-pub fn parse_session_id(mut text: String) {
-    {
-        let mut trimmed = crate::fuzzy::trim_js(text);
-        if (trimmed == "".to_string()) {
-            None
+/* (?<![\w/:@-])(?:@session:)?(ses_[A-Za-z0-9]{26})(?![\w/-])
+   Match complete generated IDs only, including while an
+   assistant is streaming one. */
+pub fn mentions(text: &str) -> Vec<Mention> {
+    let n = text.len() as i64;
+    let prefix = "@session:";
+    let plen = prefix.len() as i64;
+    let bytes = text.as_bytes();
+    let id_at = |i: i64| {
+        // ses_ + 26 alnum at [i], with the trailing lookahead
+        i + 30 <= n
+            && &text[i as usize..(i + 4) as usize] == "ses_"
+            && text[(i + 4) as usize..(i + 30) as usize]
+                .bytes()
+                .all(is_alnum)
+            && (i + 30 == n || {
+                let c = bytes[(i + 30) as usize];
+                !(is_word(c) || c == b'/' || c == b'-')
+            })
+    };
+    let before_ok = |i: i64| {
+        i == 0 || {
+            let c = bytes[(i - 1) as usize];
+            !(is_word(c) || c == b'/' || c == b':' || c == b'@' || c == b'-')
         }
-        else {
-            match parse_mention(trimmed) {
-                id @ Some(_) => { id },
-                None => {
-                    {
-                        let mut cps = crate::fuzzy::codepoints(trimmed);
-                        {
-                            let mut utf16_length = cps.into_iter().fold(0, (|acc, cp| (acc + if (cp >= 0x10000) {
-                                2
-                            }
-                            else {
-                                1
-                            })));
-                            if ((((utf16_length > 20) && ((trimmed.len() as i64) >= 4)) && (trimmed[(0) as usize..((0) + (4)) as usize].to_string() == "ses_".to_string())) && (!(cps.into_iter().any(crate::fuzzy::is_js_whitespace)))) {
-                                Some(trimmed)
-                            }
-                            else {
-                                None
-                            }}}},}}}}
-
-pub fn serialize(mut id: String) {
-    format!("{}{}", "@session:".to_string(), id)
+    };
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if before_ok(i)
+            && i + plen + 30 <= n
+            && &text[i as usize..(i + plen) as usize] == prefix
+            && id_at(i + plen)
+        {
+            let m = Mention {
+                id: text[(i + plen) as usize..(i + plen + 30) as usize].to_string(),
+                text: text[i as usize..(i + plen + 30) as usize].to_string(),
+                start: i,
+                end_: i + plen + 30,
+            };
+            i = m.end_;
+            found.push(m);
+        } else if before_ok(i) && id_at(i) {
+            let m = Mention {
+                id: text[i as usize..(i + 30) as usize].to_string(),
+                text: text[i as usize..(i + 30) as usize].to_string(),
+                start: i,
+                end_: i + 30,
+            };
+            i = m.end_;
+            found.push(m);
+        } else {
+            i += 1;
+        }
+    }
+    found
 }
 
-// util/session-title-fallback.ts displayLabel: a compact human
-// label, collapsing historical timestamped fallbacks.
+/* A mention starting exactly at [i] in [text] (the lookbehind
+   reads the preceding byte of the whole text, so a renderer
+   tokenizing left to right can stop a plain run here). */
+pub fn mention_at(text: &str, i: i64) -> Option<Mention> {
+    let n = text.len() as i64;
+    let bytes = text.as_bytes();
+    let id_at = |j: i64| {
+        j + 30 <= n
+            && &text[j as usize..(j + 4) as usize] == "ses_"
+            && text[(j + 4) as usize..(j + 30) as usize]
+                .bytes()
+                .all(is_alnum)
+            && (j + 30 == n || {
+                let c = bytes[(j + 30) as usize];
+                !(is_word(c) || c == b'/' || c == b'-')
+            })
+    };
+    let before_ok = i == 0 || {
+        let c = bytes[(i - 1) as usize];
+        !(is_word(c) || c == b'/' || c == b':' || c == b'@' || c == b'-')
+    };
+    if !before_ok {
+        None
+    } else if i + 39 <= n && &text[i as usize..(i + 9) as usize] == "@session:" && id_at(i + 9) {
+        Some(Mention {
+            id: text[(i + 9) as usize..(i + 39) as usize].to_string(),
+            text: text[i as usize..(i + 39) as usize].to_string(),
+            start: i,
+            end_: i + 39,
+        })
+    } else if id_at(i) {
+        Some(Mention {
+            id: text[i as usize..(i + 30) as usize].to_string(),
+            text: text[i as usize..(i + 30) as usize].to_string(),
+            start: i,
+            end_: i + 30,
+        })
+    } else {
+        None
+    }
+}
 
-pub fn display_label(mut title: String, mut parent_id: bool) {
+pub fn parse_mention(text: &str) -> Option<String> {
+    match mentions(text).first() {
+        Some(m) if m.text == text => Some(m.id.clone()),
+        _ => None,
+    }
+}
+
+/* Parses a direct session ID query (raw ses_... or
+   @session:ses_...) for lookup inputs. JS trim / \s / UTF-16
+   length, as in the original. */
+pub fn parse_session_id(text: &str) -> Option<String> {
+    let trimmed: String = crate::fuzzy::trim_js(text.to_string());
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(id) = parse_mention(&trimmed) {
+        return Some(id);
+    }
+    let cps: Vec<i64> = crate::fuzzy::codepoints(trimmed.clone());
+    let utf16_length: i64 = cps
+        .iter()
+        .map(|cp| if *cp >= 0x10000 { 2 } else { 1 })
+        .sum();
+    if utf16_length > 20
+        && trimmed.len() >= 4
+        && &trimmed[..4] == "ses_"
+        && !cps
+            .iter()
+            .any(|cp| crate::fuzzy::is_js_whitespace(*cp))
+    {
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
+pub fn serialize(id: &str) -> String {
+    format!("@session:{}", id)
+}
+
+/* util/session-title-fallback.ts displayLabel: a compact human
+   label, collapsing historical timestamped fallbacks. */
+pub fn display_label(title: Option<String>, parent_id: bool) -> String {
     match title {
         None => {
             if parent_id {
                 "Child session".to_string()
-            }
-            else {
+            } else {
                 "New session".to_string()
-            }},
+            }
+        }
         Some(title) => {
-            {
-                let collapses = |prefix| {
-                    let mut plen = (prefix.len() as i64);
-                    ((((/* "<prefix> - YYYY-MM-DDTHH:MM:SS.mmmZ" exactly */ (title.len() as i64) == (plen + 27)) && (title[(0) as usize..((0) + (plen)) as usize].to_string() == prefix)) && (title[(plen) as usize..((plen) + (3)) as usize].to_string() == " - ".to_string())) && {
-                        let d = |i| title.as_bytes()[(((plen + 3) + i)) as usize];
-                        {
-                            let digit = |c| ((c >= b'0') && (c <= b'9'));
-                            (((((((vec![d(0), d(1), d(2), d(3), d(5), d(6), d(8), d(9), d(11), d(12), d(14), d(15), d(17), d(18), d(20), d(21), d(22)].into_iter().all(digit) && (d(4) == b'-')) && (d(7) == b'-')) && (d(10) == b'T')) && (d(13) == b':')) && (d(16) == b':')) && (d(19) == b'.')) && (d(23) == b'Z'))
-                        }})};
-                if collapses("New session".to_string()) {
-                    "New session".to_string()
-                }
-                else {
-                    if collapses("Child session".to_string()) {
-                        "Child session".to_string()
+            let collapses = |prefix: &str| {
+                let plen = prefix.len() as i64;
+                // "<prefix> - YYYY-MM-DDTHH:MM:SS.mmmZ" exactly
+                title.len() as i64 == plen + 27
+                    && &title[..plen as usize] == prefix
+                    && &title[plen as usize..(plen + 3) as usize] == " - "
+                    && {
+                        let d = |i: i64| title.as_bytes()[(plen + 3 + i) as usize];
+                        let digit = |c: u8| c >= b'0' && c <= b'9';
+                        [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 22]
+                            .iter()
+                            .all(|i| digit(d(*i)))
+                            && d(4) == b'-'
+                            && d(7) == b'-'
+                            && d(10) == b'T'
+                            && d(13) == b':'
+                            && d(16) == b':'
+                            && d(19) == b'.'
+                            && d(23) == b'Z'
                     }
-                    else {
-                        title
-                    }}}},}}
+            };
+            if collapses("New session") {
+                "New session".to_string()
+            } else if collapses("Child session") {
+                "Child session".to_string()
+            } else {
+                title
+            }
+        }
+    }
+}
 
-// session-link.ts linkSpans, as a pure split: the caller paints
-// Link segments with markup.link.url fg + underline and target
-// = session id, and navigates on a plain click (clearing any
-// dialog stack first). label_of returning None (current
-// session, archived, missing/unloadable) keeps the raw ID
-// plain. Raw markdown mode (conceal = false) shows the source
-// text; rendered mode shows @<label>.
-
-#[derive(Clone)]
+/* session-link.ts linkSpans, as a pure split: the caller paints
+   Link segments with markup.link.url fg + underline and target
+   = session id, and navigates on a plain click (clearing any
+   dialog stack first). label_of returning None (current
+   session, archived, missing/unloadable) keeps the raw ID
+   plain. Raw markdown mode (conceal = false) shows the source
+   text; rendered mode shows @<label>. */
+#[derive(Clone, Drop)]
 pub enum Segment {
     Plain(String),
-    Link {
-        text: String, target: String
-    },}
-
-pub fn strip_code_fence(mut text: String) {
-    {
-        let mut n = /* span.text.replace(/^`+\s?|\s?`+$/g, "") */ (text.len() as i64);
-        {
-            fn lead(mut i: i64) {
-                if ((i < n) && (text.as_bytes()[(i) as usize] == b'`')) {
-                    lead(((i + 1)))
-                }
-                else {
-                    i
-                }}
-            /* RT-TODO: recursive local fn captures */;
-            {
-                let mut lo = lead(0);
-                {
-                    let mut lo = if ((lo > 0) && (lo < n)) {
-                        {
-                            let mut cps = crate::fuzzy::codepoints((text[(lo) as usize..((lo) + (((n - lo)))) as usize].to_string()));
-                            match cps {
-                                [cp, _ @ ..] if crate::fuzzy::is_js_whitespace(cp) => {
-                                    ((lo + ((text[(lo) as usize..((lo) + (((n - lo)))) as usize].to_string()).len() as i64)) - (( {
-                                        let mut buf = String::with_capacity((((n - lo))) as usize);
-                                        {
-                                            (cps[1..].to_vec()).into_iter().for_each((crate::fuzzy::encode_cp(buf)));
-                                            buf.clone()
-                                        }})
-                                    .len() as i64))
-                                },
-                                _ => {
-                                    lo
-                                },}}}
-                    else {
-                        lo
-                    };
-                    {
-                        fn trail(mut i: i64) {
-                            if ((i > lo) && (text.as_bytes()[((i - 1)) as usize] == b'`')) {
-                                trail(((i - 1)))
-                            }
-                            else {
-                                i
-                            }}
-                        /* RT-TODO: recursive local fn captures */;
-                        {
-                            let mut hi = trail(n);
-                            {
-                                let mut hi = if ((hi < n) && (hi > lo)) {
-                                    {
-                                        let mut cps = crate::fuzzy::codepoints((text[(lo) as usize..((lo) + (((hi - lo)))) as usize].to_string()));
-                                        match {
-                                            let mut __v = cps;
-                                            __v.reverse();
-                                            __v
-                                        }
-                                        {
-                                            [cp, rest @ ..] if crate::fuzzy::is_js_whitespace(cp) => {
-                                                (lo + (( {
-                                                    let mut buf = String::with_capacity((((hi - lo))) as usize);
-                                                    {
-                                                        ( {
-                                                            let mut __v = rest;
-                                                            __v.reverse();
-                                                            __v
-                                                        })
-                                                        .into_iter().for_each((crate::fuzzy::encode_cp(buf)));
-                                                        buf.clone()
-                                                    }})
-                                                .len() as i64))
-                                            },
-                                            _ => {
-                                                hi
-                                            },}}}
-                                else {
-                                    hi
-                                };
-                                text[(lo) as usize..((lo) + (((hi - lo)))) as usize].to_string()
-                            }}}}}}}}
-
-pub fn link_segments<Arg0>(mut conceal: bool, mut table_cell: bool, mut is_link: bool, mut is_code: bool, mut label_of: Arg0, mut text: String){
-    if (table_cell || is_link) {
-        vec![Plain(text)]
-    }
-    else {
-        if (is_code && (parse_mention((strip_code_fence(text))) == None)) {
-            /* a code span links only when it is exactly a session ID, so a command such as opencode --session ses_... stays copyable */ vec![Plain(text)]
-        }
-        else {
-            match mentions(text) {
-                [] => { vec![Plain(text)] },
-                found => {
-                    {
-                        fn go<Arg0, Arg1>(mut pos: Arg0, mut __arg: Arg1){
-                            match __arg {
-                                [] => {
-                                    if (pos < (text.len() as i64)) {
-                                        vec![Plain((text[(pos) as usize..((pos) + ((((text.len() as i64) - pos)))) as usize].to_string()))]
-                                    }
-                                    else {
-                                        vec![]
-                                    }},
-                                [m, rest @ ..] => {
-                                    {
-                                        let mut before = if (m.start > pos) {
-                                            vec![Plain((text[(pos) as usize..((pos) + (((m.start - pos)))) as usize].to_string()))]
-                                        }
-                                        else {
-                                            vec![]
-                                        };
-                                        {
-                                            let mut segment = match label_of(m.id) {
-                                                None => { Plain(m.text) },
-                                                Some(label) => {
-                                                    Segment::Link {
-                                                        text: (if conceal {
-                                                            format!("{}{}", "@".to_string(), label)
-                                                        }
-                                                        else {
-                                                            m.text
-                                                        }),
-                                                        target: m.id
-                                                    }},};
-                                            concat_vec(before, (cons(segment, go(m.end_, rest))))
-                                        }}},}}
-                        /* RT-TODO: recursive local fn captures */;
-                        go(0, found)
-                    }},}}}}
-
-// ---- copy-phase local helpers (OCaml stdlib shapes used above) ----
-// RT-TODO: replace with crate std helpers / real std equivalents in compile phase.
-pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> {
-    let mut v = vec![head];
-    v.extend(tail);
-    v
+    Link { text: String, target: String },
 }
-pub fn concat_vec<T: Clone>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> {
-    a.extend(b);
-    a
+
+pub fn strip_code_fence(text: &str) -> String {
+    // span.text.replace(/^`+\s?|\s?`+$/g, "")
+    let n = text.len() as i64;
+    let bytes = text.as_bytes();
+    let mut lo = 0;
+    while lo < n && bytes[lo as usize] == b'`' {
+        lo += 1;
+    }
+    if lo > 0 && lo < n {
+        let rest = &text[lo as usize..];
+        let cps: Vec<i64> = crate::fuzzy::codepoints(rest.to_string());
+        if let Some((cp, tail)) = cps.split_first() {
+            if crate::fuzzy::is_js_whitespace(*cp) {
+                let mut buf = String::new();
+                for cp in tail {
+                    let _: () = crate::fuzzy::encode_cp(&mut buf, *cp);
+                }
+                lo = lo + rest.len() as i64 - buf.len() as i64;
+            }
+        }
+    }
+    let mut hi = n;
+    while hi > lo && bytes[(hi - 1) as usize] == b'`' {
+        hi -= 1;
+    }
+    if hi < n && hi > lo {
+        let inner = &text[lo as usize..hi as usize];
+        let cps: Vec<i64> = crate::fuzzy::codepoints(inner.to_string());
+        if let Some((cp, rest)) = cps.split_last() {
+            if crate::fuzzy::is_js_whitespace(*cp) {
+                let mut buf = String::new();
+                for cp in rest {
+                    let _: () = crate::fuzzy::encode_cp(&mut buf, *cp);
+                }
+                hi = lo + buf.len() as i64;
+            }
+        }
+    }
+    text[lo as usize..hi as usize].to_string()
+}
+
+pub fn link_segments(
+    conceal: bool,
+    table_cell: bool,
+    is_link: bool,
+    is_code: bool,
+    label_of: &dyn Fn(&str) -> Option<String>,
+    text: &str,
+) -> Vec<Segment> {
+    if table_cell || is_link {
+        return vec![Segment::Plain(text.to_string())];
+    }
+    if is_code && parse_mention(&strip_code_fence(text)).is_none() {
+        /* a code span links only when it is exactly a session ID, so
+           a command such as opencode --session ses_... stays
+           copyable */
+        return vec![Segment::Plain(text.to_string())];
+    }
+    let found = mentions(text);
+    if found.is_empty() {
+        return vec![Segment::Plain(text.to_string())];
+    }
+    let mut segments = Vec::new();
+    let mut pos = 0;
+    for m in &found {
+        if m.start > pos {
+            segments.push(Segment::Plain(
+                text[pos as usize..m.start as usize].to_string(),
+            ));
+        }
+        segments.push(match label_of(&m.id) {
+            None => Segment::Plain(m.text.clone()),
+            Some(label) => Segment::Link {
+                text: if conceal {
+                    format!("@{}", label)
+                } else {
+                    m.text.clone()
+                },
+                target: m.id.clone(),
+            },
+        });
+        pos = m.end_;
+    }
+    if pos < text.len() as i64 {
+        segments.push(Segment::Plain(text[pos as usize..].to_string()));
+    }
+    segments
 }

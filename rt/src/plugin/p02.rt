@@ -1,716 +1,510 @@
-// Ported from lib/plugin.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/plugin.ml (ococ 0.1.249), part 2 of 2.
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn dedup_infos(infos: Vec<info>) -> Vec<info> {
-      let source_key info =
-        match info.source with
-        | Local path -> "local:" + normalize_path path
-        | Package { target; _ } -> "package:" + target
-        | Builtin -> "builtin:" + rt_option_value info.id default: ""
-        | Sdk -> "sdk:" + rt_option_value info.id default: ""
-      ;
-      let same a b =
-        (match (a.id, b.id) with
-         | Some x, Some y -> x = y
-         | _ -> false)
-        || source_key a = source_key b
-      ;
-      let merge kept dup =
-        let winner =
-          match (local_version kept, local_version dup) with
-          | Some a, Some b when compare_versions b a > 0 -> dup
-          | None, Some _ -> dup
-          | _ -> kept
-        ;
-        {
-          winner with
-          features =
+use super::p01::*;
+use crate::json::Json;
+
+/* --- installed-package module resolution (resolveModule) ---
+
+   Host.resolve hands resolveModule a specifier scoped to the plugin
+   directory: "<name>", "<name>/server" etc. for a named (installed
+   or self-describing) package, an absolute path for a local one.
+   Node/Bun then apply, in order: #imports of the enclosing package,
+   self-referencing exports, node_modules upward lookup, and inside
+   the found package its exports map or, without one, the legacy
+   layout (main / index / module at the root, plain subpath files).
+   Results are filesystem paths, not the file URLs the original
+   returns; None is its missing-module error (MISSING_CODES). */
+
+/* The package scope of a directory: nearest ancestor holding a
+   package.json, never escaping through a node_modules segment
+   (Node's package-scope lookup). */
+pub fn package_scope(directory: &str) -> Option<String> {
+    let mut directory = absolutize(directory);
+    loop {
+        if filename_basename(&directory) == "node_modules" {
+            return None;
+        }
+        if is_file(&filename_concat(&directory, "package.json")) {
+            return Some(directory);
+        }
+        let parent = filename_dirname(&directory);
+        if parent == directory {
+            return None;
+        }
+        directory = parent;
+    }
+}
+
+pub fn manifest_string(manifest: Option<&Json>, key: &str) -> Option<String> {
+    match manifest.and_then(|manifest| json_find(key, manifest)) {
+        Some(Json::String(value)) if !value.is_empty() => Some(value.clone()),
+        _ => None,
+    }
+}
+
+/* Root entry of a package without exports, as Bun.resolveSync
+   (util/src/runtime/import.bun.ts, the resolveModule host.ts
+   calls) reads the legacy fields at runtime: "main" first, then
+   an implicit index file, then "module" -- Bun's runtime resolver
+   does not prefer the module field, it only falls back to it when
+   neither main nor index is present. The "browser" field is a
+   bundler/browser-target remap and is ignored at runtime, in both
+   its string and object forms. A main naming a directory resolves
+   its index; a declared main that names nothing is missing, with
+   no index/module fallback. A module naming a directory likewise
+   resolves its index, and a module naming nothing is missing. */
+pub fn main_entrypoint(directory: &str) -> Option<String> {
+    let manifest = package_manifest(directory);
+    let declared = |field: &str| {
+        manifest_string(manifest.as_ref(), field).map(|entry| {
+            if entry.starts_with('/') {
+                resolve_path(&entry)
+            } else {
+                resolve_path(&filename_concat(directory, &entry))
+            }
+        })
+    };
+    match declared("main") {
+        Some(entry) => entry,
+        None => match resolve_file(&filename_concat(directory, "index")) {
+            Some(entry) => Some(entry),
+            None => declared("module").flatten(),
+        },
+    }
+}
+
+/* Inside one package directory: exports map when declared (a
+   subpath it does not export is blocked, never a legacy file),
+   otherwise main/index/module at the root, plain files below it. */
+pub fn resolve_package_directory(
+    directory: &str,
+    subpath: &str,
+) -> Option<String> {
+    let manifest = package_manifest(directory);
+    match manifest
+        .as_ref()
+        .and_then(|manifest| json_find("exports", manifest))
+    {
+        Some(exports) => resolve_exports(directory, exports, subpath),
+        None => {
+            if subpath.is_empty() {
+                main_entrypoint(directory)
+            } else {
+                resolve_path(&filename_concat(directory, subpath))
+            }
+        }
+    }
+}
+
+/* Bare specifier split: "@scope/name/sub" and "name/sub". */
+pub fn split_bare_specifier(specifier: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = specifier.split('/').collect();
+    if parts.len() >= 2
+        && parts[0].starts_with('@')
+        && parts[0].len() > 1
+        && !parts[1].is_empty()
+    {
+        Some((
+            format!("{}/{}", parts[0], parts[1]),
+            parts[2..].join("/"),
+        ))
+    } else if !parts[0].is_empty() && !parts[0].starts_with('@') {
+        Some((parts[0].to_string(), parts[1..].join("/")))
+    } else {
+        None
+    }
+}
+
+pub fn resolve_import_target(
+    package_directory: &str,
+    capture: Option<&str>,
+    target: &Json,
+) -> Option<String> {
+    match target {
+        Json::String(target) => {
+            let target = substitute_capture(capture, target);
+            if target.starts_with("./") || target.starts_with("../") {
+                resolve_path(&filename_concat(package_directory, &target))
+            } else if target.starts_with('/') {
+                resolve_path(&target)
+            } else if target.starts_with('#') || target.starts_with("node:") {
+                None
+            } else {
+                /* An imports target may itself be a bare specifier,
+                   resolved from the package that declares it. */
+                resolve_module(package_directory, &target)
+            }
+        }
+        Json::Array(targets) => targets.iter().find_map(|target| {
+            resolve_import_target(package_directory, capture, target)
+        }),
+        Json::Object(conditions) => conditions.iter().find_map(
+            |(condition, target)| {
+                if export_conditions().contains(&condition.as_str()) {
+                    resolve_import_target(package_directory, capture, target)
+                } else {
+                    None
+                }
+            },
+        ),
+        _ => None,
+    }
+}
+
+/* "#imports" of the enclosing package.json: exact and pattern keys,
+   condition objects and array fallbacks, like exports; targets may
+   be "./", "../", absolute or bare specifiers. */
+pub fn resolve_imports(
+    from_directory: &str,
+    specifier: &str,
+) -> Option<String> {
+    let package_directory = package_scope(from_directory)?;
+    let manifest = package_manifest(&package_directory);
+    match manifest
+        .as_ref()
+        .and_then(|manifest| json_find("imports", manifest))
+    {
+        Some(Json::Object(fields)) => {
+            let (capture, target) = match_map_key(fields, specifier)?;
+            resolve_import_target(
+                &package_directory,
+                capture.as_deref(),
+                target,
+            )
+        }
+        _ => None,
+    }
+}
+
+pub fn resolve_bare(from_directory: &str, specifier: &str) -> Option<String> {
+    let (package, subpath) = split_bare_specifier(specifier)?;
+    /* Self-reference: the enclosing package naming itself resolves
+       through its exports, and only through them. Without exports
+       it falls through to node_modules, which is how an installed
+       package without exports finds itself from its own directory
+       (the ancestor node_modules holds it). */
+    let self_reference = match package_scope(from_directory) {
+        Some(scope) => {
+            let manifest = package_manifest(&scope);
+            if manifest_string(manifest.as_ref(), "name").as_deref()
+                == Some(package.as_str())
             {
-              server = kept.features.server || dup.features.server;
-              tui = kept.features.tui || dup.features.tui;
-              rpc = kept.features.rpc || dup.features.rpc;
-              gui = kept.features.gui || dup.features.gui;
+                manifest
+                    .as_ref()
+                    .and_then(|manifest| json_find("exports", manifest))
+                    .map(|exports| {
+                        resolve_exports(&scope, exports, &subpath)
+                    })
+            } else {
+                None
+            }
+        }
+        None => None,
+    };
+    if let Some(resolved) = self_reference {
+        return resolved;
+    }
+    /* node_modules upward: each ancestor's node_modules, never
+       node_modules/node_modules. The first package directory
+       found decides, even when the subpath is missing inside
+       it; lookup does not continue past it. */
+    let mut directory = absolutize(from_directory);
+    loop {
+        if filename_basename(&directory) != "node_modules" {
+            let candidate = filename_concat(
+                &filename_concat(&directory, "node_modules"),
+                &package,
+            );
+            if is_directory(&candidate) {
+                return resolve_package_directory(&candidate, &subpath);
+            }
+        }
+        let parent = filename_dirname(&directory);
+        if parent == directory {
+            return None;
+        }
+        directory = parent;
+    }
+}
+
+pub fn resolve_module_once(
+    from_directory: &str,
+    specifier: &str,
+) -> Option<String> {
+    if specifier.is_empty() {
+        None
+    } else if specifier.starts_with('#') {
+        if specifier == "#" || specifier.starts_with("#/") {
+            None
+        } else {
+            resolve_imports(from_directory, specifier)
+        }
+    } else if specifier.starts_with("node:") {
+        None
+    } else if let Some(rest) = specifier.strip_prefix("file://") {
+        resolve_path(rest)
+    } else if specifier == "."
+        || specifier == ".."
+        || specifier.starts_with("./")
+        || specifier.starts_with("../")
+    {
+        resolve_path(&filename_concat(&absolutize(from_directory), specifier))
+    } else if specifier.starts_with('/') {
+        resolve_path(specifier)
+    } else {
+        resolve_bare(from_directory, specifier)
+    }
+}
+
+/* resolveModule(specifier, directory): a missing extensionless
+   specifier is retried with each inferred extension, so an exports
+   map declaring only "./server.js" still answers "<name>/server"
+   and an imports map only "#foo.ts" answers "#foo". */
+pub fn resolve_module(from_directory: &str, specifier: &str) -> Option<String> {
+    match resolve_module_once(from_directory, specifier) {
+        Some(found) => Some(found),
+        None => {
+            if filename_extension(specifier).is_empty() {
+                module_extensions().into_iter().find_map(|extension| {
+                    resolve_module_once(
+                        from_directory,
+                        &format!("{}{}", specifier, extension),
+                    )
+                })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/* classifyGui: plugin.toml is the Psychoscript manifest, .js/.cjs
+   the legacy bundle; anything else (or a non-file) is unsupported. */
+pub fn classify_gui(path: &str) -> Option<String> {
+    if is_file(path)
+        && (filename_basename(path) == "plugin.toml"
+            || path.ends_with(".js")
+            || path.ends_with(".cjs"))
+    {
+        Some(path.to_string())
+    } else {
+        None
+    }
+}
+
+pub fn os_type() -> String {
+    crate::plugin_ocaml::os_type().to_string()
+}
+
+/* host.ts resolve: a named target -- an installed package, or a
+   local directory whose package.json names the package and maps
+   exports -- resolves "<name>", "<name>/server", ... through
+   resolveModule from its directory, so exports, node_modules upward
+   lookup and the legacy main/subpath layout all apply (server
+   subpath then package root, tui, rpc, ./gui-experimental).
+   Without a name it resolves conventional root paths instead and
+   package.json main is not consulted. A declared but invalid
+   gui-experimental export is a guiError, not a silent miss; an
+   undeclared one is simply absent.
+
+   OCaml entry fallback (both branches): our plugin packages ship
+   compiled server/tui executables and no package.json, so
+   host.ts module resolution alone never sees them -- on Windows
+   they are server.exe/tui.exe, which no module extension
+   inference matches, and features.tui stayed false so the TUI
+   plugin never loaded (windows gate panel FAIL, run
+   52073296776). When module resolution misses, fall back to
+   Plugin_ocaml.resolve_entry_for, whose caliber is Win32
+   .exe-only (an extensionless file cannot be launched there)
+   and extensionless elsewhere. On Win32 a present .exe also
+   wins over a module-resolution hit: the conventional branch
+   would otherwise return an extensionless sibling file and
+   shadow the launchable entry. POSIX keeps the host.ts order
+   (module hit first, OCaml executable as fallback), so POSIX
+   resolution is unchanged for every layout it already resolved.
+   os_type is the test seam, as in Plugin_ocaml. */
+pub fn resolve_entrypoints_for(
+    name: Option<&str>,
+    os_type: &str,
+    directory: &str,
+) -> Entrypoints {
+    let ocaml_entry = |js_entry: Option<String>, bases: &[&str]| {
+        let ocaml =
+            crate::plugin_ocaml::resolve_entry_for(os_type, directory, bases);
+        if os_type == "Win32" {
+            ocaml.or(js_entry)
+        } else {
+            js_entry.or(ocaml)
+        }
+    };
+    let manifest = package_manifest(directory);
+    let manifest_name =
+        match manifest.as_ref().and_then(|m| json_find("name", m)) {
+            Some(Json::String(name)) => Some(name.clone()),
+            _ => None,
+        };
+    let exports = manifest
+        .as_ref()
+        .and_then(|manifest| json_find("exports", manifest))
+        .cloned();
+    let package = match name {
+        Some(name) => Some(name.to_string()),
+        None => {
+            if manifest_name.is_some() && exports.is_some() {
+                manifest_name
+            } else {
+                None
+            }
+        }
+    };
+    match package {
+        Some(package) => {
+            let entry = |subpaths: &[&str]| {
+                subpaths.iter().find_map(|subpath| {
+                    resolve_module(
+                        directory,
+                        &if subpath.is_empty() {
+                            package.clone()
+                        } else {
+                            format!("{}/{}", package, subpath)
+                        },
+                    )
+                })
             };
+            let (gui, gui_error) = match entry(&["gui-experimental"]) {
+                Some(file) => match classify_gui(&file) {
+                    Some(gui) => (Some(gui), None),
+                    None => (
+                        None,
+                        Some(format!(
+                            "Unsupported ./gui-experimental target: {}",
+                            file
+                        )),
+                    ),
+                },
+                None => {
+                    if exports
+                        .as_ref()
+                        .map(|exports| {
+                            exports_declares(exports, "gui-experimental")
+                        })
+                        .unwrap_or(false)
+                    {
+                        (
+                            None,
+                            Some(format!(
+                                "Cannot find module '{}/gui-experimental'",
+                                package
+                            )),
+                        )
+                    } else {
+                        (None, None)
+                    }
+                }
+            };
+            Entrypoints {
+                server: ocaml_entry(entry(&["server", ""]), &["server", "index"]),
+                tui: ocaml_entry(entry(&["tui"]), &["tui"]),
+                rpc: entry(&["rpc"]),
+                gui,
+                gui_error,
+            }
         }
-      ;
-      rt_list_fold_left
-        (fun kept info ->
-          if rt_list_exists (same info) kept then
-            rt_list_map (fun k -> if same info k then merge k info else k) kept
-          else kept @ [ info ])
-        [] infos
-}
-
-// RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
-pub fn source_to_json() -> RtAny {
-     function
-      | Builtin -> crate::json::Object [ ("type", crate::json::String "builtin") ]
-      | Sdk -> crate::json::Object [ ("type", crate::json::String "sdk") ]
-      | Local path ->
-          crate::json::Object [ ("type", crate::json::String "local"); ("path", crate::json::String path) ]
-      | Package { target; version; outdated; updating } ->
-          crate::json::Object
-            ([ ("type", crate::json::String "package"); ("target", crate::json::String target) ]
-            @ (match version with
-              | Some version -> [ ("version", crate::json::String version) ]
-              | None -> [])
-            @ (if outdated then [ ("outdated", crate::json::Bool true) ] else [])
-            @ if updating then [ ("updating", crate::json::Bool true) ] else [])
-}
-
-// RT-TODO: compile-loop fix: closure
-pub fn features_to_json(features: RtAny) -> RtAny {
-      crate::json::Object
-        (rt_list_filter_map
-           (fun (name, present) ->
-             if present then Some (name, crate::json::Bool true) else None)
-           [
-             ("server", features.server);
-             ("tui", features.tui);
-             ("rpc", features.rpc);
-             ("gui", features.gui);
-           ])
-}
-
-// RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
-pub fn state_to_json() -> RtAny {
-     function
-      | Active -> crate::json::Object [ ("status", crate::json::String "active") ]
-      | Failed { error; ref_ } ->
-          crate::json::Object
-            ([ ("status", crate::json::String "failed"); ("error", crate::json::String error) ]
-            @ match ref_ with
-              | Some ref_ -> [ ("ref", crate::json::String ref_) ]
-              | None -> [])
-}
-
-// RT-TODO: compile-loop fix: list append, match arms/application
-pub fn info_to_json(info: RtAny) -> RtAny {
-      crate::json::Object
-        ((match info.id with
-         | Some id -> [ ("id", crate::json::String id) ]
-         | None -> [])
-        @ [
-            ("source", source_to_json info.source);
-            ("features", features_to_json info.features);
-            ("state", state_to_json info.state);
-          ])
-}
-
-/* core/plugin/internal.ts pre/post builtin plugins, in activation
-   order; package plugins activate between the two lists. */
-pub fn builtin_pre_ids() -> RtAny {
-      [
-        "opencode.tool.input.repair";
-        "opencode.config.worktree";
-        "opencode.config.mcp";
-        "opencode.mcp.codemode.defaults";
-        "opencode.wellknown";
-        "opencode.vcs.git";
-        "opencode.agent";
-        "opencode.fork-notice";
-        "opencode.home-memory";
-        "opencode.plan";
-        "opencode.command";
-        "opencode.goal";
-        "opencode.skill";
-        "opencode.vcs.hg";
-        "opencode.models.dev";
-        "opencode.provider.amazon.bedrock";
-        "opencode.provider.azure";
-        "opencode.provider.cerebras";
-        "opencode.provider.chatgpt";
-        "opencode.provider.cloudflare.ai.gateway";
-        "opencode.provider.cloudflare.workers.ai";
-        "opencode.provider.databricks";
-        "opencode.provider.digitalocean";
-        "opencode.provider.github.copilot";
-        "opencode.provider.gitlab";
-        "opencode.provider.google-ai-plan";
-        "opencode.provider.google.vertex";
-        "opencode.provider.kilo";
-        "opencode.provider.litellm";
-        "opencode.provider.llmgateway";
-        "opencode.provider.lmstudio";
-        "opencode.provider.modal";
-        "opencode.provider.neon";
-        "opencode.provider.nvidia";
-        "opencode.provider.ollama";
-        "opencode.provider.opencode";
-        "opencode.provider.snowflake.cortex";
-        "opencode.provider.openai";
-        "opencode.provider.openai-context-caps";
-        "opencode.provider.openrouter";
-        "opencode.provider.poe";
-        "opencode.provider.prompt-cache-key";
-        "opencode.provider.sap.ai.core";
-        "opencode.provider.vllm";
-        "opencode.provider.xai";
-        "opencode.provider.zenmux";
-        "opencode.provider.claude-agent";
-        "opencode.websearch.exa";
-        "opencode.websearch.firecrawl";
-        "opencode.websearch.parallel";
-        "opencode.websearch.tavily";
-        "opencode.websearch.tinyfish";
-        "opencode.tool.patch";
-        "opencode.prompt.openai";
-        "opencode.prompt.anthropic";
-        "opencode.prompt.arcee";
-        "opencode.prompt.meta";
-        "opencode.prompt.verbosity";
-        "opencode.prompt.identity";
-        "opencode.tool.edit";
-        "opencode.tool.env-secret";
-        "opencode.tool.glob";
-        "opencode.tool.grep";
-        "opencode.tool.image-generate";
-        "opencode.tool.video-generate";
-        "opencode.tool.classify";
-        "opencode.tools";
-        "opencode.tools.mcp-events";
-        "opencode.tools.mcp-resources";
-        "opencode.tool.question";
-        "opencode.tool.read";
-        "opencode.tool.artifact";
-        "opencode.tool.automation";
-        "opencode.tool.cancel";
-        "opencode.tool.cd";
-        "opencode.tool.machine";
-        "opencode.tool.session-interrupt";
-        "opencode.tool.session-search";
-        "opencode.tool.shell";
-        "opencode.tool.skill";
-        "opencode.tool.subagent";
-        "opencode.tool.codemode-agents";
-        "opencode.tool.todo";
-        "opencode.tool.webfetch";
-        "opencode.tool.websearch";
-        "opencode.tool.write";
-        "opencode.warming";
-      ]
-}
-
-pub fn builtin_post_ids() -> RtAny {
-      [
-        "opencode.config.instruction";
-        "opencode.config.reference";
-        "opencode.config.agent";
-        "opencode.browser";
-        "opencode.config.command";
-        "opencode.config.compaction";
-        "opencode.config.formatter";
-        "opencode.config.image";
-        "opencode.config.location-watcher";
-        "opencode.config.shell";
-        "opencode.config.session-search";
-        "opencode.config.snapshot";
-        "opencode.config.tool-output";
-        "opencode.config.compatibility";
-        "opencode.config.skill";
-        "opencode.mcp.skill";
-        "opencode.config.identity";
-        "opencode.config.provider";
-        "opencode.provider.dynamic";
-        "opencode.config.websearch";
-        "opencode.config.policy";
-      ]
-}
-
-// RT-TODO: compile-loop fix: list append
-pub fn builtin_ids() -> RtAny {
-     builtin_pre_ids @ builtin_post_ids
-}
-
-/* Guarded builtins cannot be removed by -target operations. */
-pub fn guarded_builtin_ids() -> RtAny {
-      [ "opencode.provider.opencode"; "opencode.config.policy" ]
-}
-
-pub fn builtin_info(id: RtAny) -> RtAny {
-      {
-        id = Some id;
-        source = Builtin;
-        features = { no_features with server = true };
-        state = Active;
-      }
-}
-
-/* supervisor.ts remove matching: exact id, "<prefix>.*" wildcard,
-   or "*" for all (guarded builtins survive). */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn remove_matches(target: RtAny, id: RtAny) -> RtAny {
-      if rt_list_mem id guarded_builtin_ids then false
-      else if target = "*" then true
-      else if rt_string_ends_with suffix: ".*" target then
-        let prefix = rt_string_sub target 0 (rt_string_length target - 1) ;
-        rt_string_starts_with ~prefix id
-      else target = id
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn builtin_infos(removes: RtAny) -> RtAny {
-      let kept ids =
-        rt_list_filter
-          (fun id ->
-            not (rt_list_exists (fun target -> remove_matches target id) removes))
-          ids
-      ;
-      (rt_list_map builtin_info (kept builtin_pre_ids),
-       rt_list_map builtin_info (kept builtin_post_ids))
-}
-
-/* supervisor.ts sequential evaluation: operations apply in
-   order, a later Add of the id (exact, "<prefix>.*" or "*")
-   re-enables a removed builtin; guarded builtins stay enabled. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn builtin_enabled(operations: RtAny, id: RtAny) -> RtAny {
-      if rt_list_mem id guarded_builtin_ids then true
-      else
-        rt_list_fold_left
-          (fun enabled operation ->
-            match operation with
-            | Remove target ->
-                if remove_matches target id then false else enabled
-            | Add { target; _ } ->
-                if remove_matches target id then true else enabled)
-          true operations
-}
-
-/* Ids ococ shipped for built-in TUI plugins before the table was
-   aligned with the original; a config entry naming the old
-   spelling still toggles the plugin it meant. */
-// RT-TODO: compile-loop fix: function pattern match
-pub fn legacy_tui_plugin_id() -> RtAny {
-     function
-      | "opencode.diff" -> Some "opencode.diffs"
-      | "opencode.home" -> Some "opencode.home.footer"
-      | _ -> None
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn tui_target_matches(target: RtAny, id: RtAny) -> RtAny {
-      remove_matches target id
-      ||
-      match legacy_tui_plugin_id target with
-      | Some current -> current = id
-      | None -> false
-}
-
-/* tui plugin/context.tsx reconcile: cli config entries fold in
-   order over desired plugins; "-target" disables matching ids
-   (exact/"<prefix>.*"/"*"), a later add of the id re-enables. */
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn tui_enabled_of_targets(targets: RtAny, id: RtAny) -> RtAny {
-      rt_list_fold_left
-        (fun enabled target ->
-          if rt_string_starts_with prefix: "-" target then
-            let name = rt_string_sub target 1 (rt_string_length target - 1) ;
-            if tui_target_matches name id then false else enabled
-          else if tui_target_matches target id then true
-          else enabled)
-        true targets
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn builtin_enabled_of_config(config: Config, id: RtAny) -> RtAny {
-      let entries, _ = entries_of_config config ;
-      let operations =
-        rt_list_filter_map
-          (fun entry ->
-            match operation_of_entry entry with
-            | Ok operation -> Some operation
-            | Error _ -> None)
-          entries
-      ;
-      builtin_enabled operations id
-}
-
-// RT-TODO: compile-loop fix: closure
-pub fn builtin_infos_of_operations(operations: RtAny) -> RtAny {
-      let kept ids =
-        rt_list_filter (fun id -> builtin_enabled operations id) ids
-      ;
-      (rt_list_map builtin_info (kept builtin_pre_ids),
-       rt_list_map builtin_info (kept builtin_post_ids))
-}
-
-pub fn updated_event_type() -> RtAny {
-     "plugin.updated"
-}
-
-/* --- load diagnostics (core/plugin/module.ts) --- */
-
-pub fn entrypoint_not_found(target: RtAny) -> RtAny {
-     "Plugin entrypoint not found: " + target
-}
-
-// RT-TODO: compile-loop fix: function pattern match
-pub fn invalid_definition() -> RtAny {
-      "Plugin must export a default definition with an id and an effect or setup \
-       function."
-}
-
-pub fn configured_path_must_be_directory() -> RtAny {
-     "configured plugin path must be a directory"
-}
-
-pub fn options_must_be_json() -> RtAny {
-      "Plugin options must be JSON to reach its ./gui-experimental"
-}
-
-pub fn no_entrypoint_package(package: RtAny) -> RtAny {
-      "Plugin package has no server, GUI, or TUI entrypoint: " + package
-}
-
-pub fn legacy_gui_warning(spec: RtAny) -> RtAny {
-      format!
-        "Warning: plugin %S exports a legacy CommonJS ./gui-experimental bundle \
-         that is no longer supported by OpenCode Desktop; export a Psychoscript \
-         plugin.toml manifest from ./gui-experimental instead."
-        spec
-}
-
-/* plugin/add.ts legacyGuiWarning: only a legacy-cjs gui
-   entrypoint (.js/.cjs bundle, not a plugin.toml manifest)
-   warns, on stderr, before the config write. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn legacy_gui_warning_for(spec: RtAny, entrypoints: entrypoints) -> RtAny {
-      match entrypoints.gui with
-      | Some file
-        when rt_filename_basename file != "plugin.toml"
-             && (rt_string_ends_with suffix: ".js" file
-                 || rt_string_ends_with suffix: ".cjs" file) ->
-          Some (legacy_gui_warning spec)
-      | _ -> None
-}
-
-pub fn failed_state(error: RtAny) -> RtAny {
-     Failed { error; ref_ = None }
-}
-
-/* --- list output (cli Vec<plugin> format) --- */
-
-pub fn display_version(version: RtAny) -> RtAny {
-      let is_hex c =
-        (c >= '0' && c <= '9') || (c >= RtAny' && c <= RtAny') || (c >= 'A' && c <= 'F')
-      ;
-      let length = rt_string_length version ;
-      if (length = 40 || length = 64) && rt_string_for_all is_hex version then
-        rt_string_sub version 0 7
-      else version
-}
-
-pub struct TuiTarget {
-    pub target: String,
-    pub version: Option<String>,
-}
-
-/* Exact transcription of cli Vec<plugin> format(): server rows
-   (builtin filtered unless --builtin), TUI-only targets not already
-   listed and deduplicated, sorted by id then target, 40/64-hex
-   versions shortened to 7, ID/VERSION/SOURCE table padded with two
-   spaces. Empty result is "" and the handler prints
-   "No plugins found". */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn format_list(arg0: RtAny /* pattern: builtin = false */, plugins: Vec<info>, tui: Vec<tui_target>) -> String {
-      let server_rows =
-        plugins
-        |> rt_list_filter (fun plugin -> builtin || plugin.source != Builtin)
-        |> rt_list_map (fun plugin ->
-               let id = rt_option_value plugin.id default: "-" ;
-               let version, target =
-                 match plugin.source with
-                 | Package { target; version; _ } ->
-                     (rt_option_value version default: "-", target)
-                 | Local path ->
-                     /* OCaml plugin tarballs carry a VERSION file
-                        (Plugin_ocaml.read_version); show the real
-                        package version when present. Older/local
-                        plugins without one keep the original
-                        "local" wording exactly. */
-                     ( rt_option_value ( crate_::plugin_ocaml::read_version path)
-                         default: "local",
-                       path )
-                 | Builtin -> ("-", "builtin")
-                 | Sdk -> ("-", "sdk")
-               ;
-               (id, version, target))
-      ;
-      let already_listed target =
-        rt_list_exists
-          (fun plugin ->
-            match plugin.source with
-            | Package { target = t; _ } -> t = target
-            | Local path -> path = target
-            | Builtin | Sdk -> false)
-          plugins
-      ;
-      let seen = ref [] ;
-      let tui_rows =
-        tui
-        |> rt_list_filter (fun item -> not (already_listed item.target))
-        |> rt_list_filter (fun item ->
-               if rt_list_mem item.target *seen then false
-               else {
-                 seen = item.target :: *seen;
-                 true
-               })
-        |> rt_list_map (fun item ->
-               ("-", rt_option_value item.version default: "-", item.target))
-      ;
-      let rows =
-        rt_list_sort
-          (fun (id_a, _, target_a) (id_b, _, target_b) ->
-            match rt_string_compare id_a id_b with
-            | 0 -> rt_string_compare target_a target_b
-            | order -> order)
-          (server_rows @ tui_rows)
-        |> rt_list_map (fun (id, version, target) ->
-               [ id; display_version version; target ])
-      ;
-      match rows with
-      | [] -> ""
-      | _ ->
-          let table = [ "ID"; "VERSION"; "SOURCE" ] :: rows ;
-          let width index =
-            rt_list_fold_left
-              (fun widest row -> max widest (rt_string_length (rt_list_nth row index)))
-              0 table
-          ;
-          let width_id = width 0 and width_version = width 1 ;
-          let pad text width =
-            text + rt_string_make (max 0 (width - rt_string_length text)) ' '
-          ;
-          table
-          |> rt_list_map (fun row ->
-                 format! "%s  %s  %s" (pad (rt_list_nth row 0) width_id)
-                   (pad (rt_list_nth row 1) width_version) (rt_list_nth row 2))
-          |> rt_string_concat "\n"
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn list_output(builtin: RtAny, plugins: RtAny, tui: RtAny) -> RtAny {
-      match format_list ?builtin plugins tui with
-      | "" -> "No plugins found"
-      | output -> output
-}
-
-/* --- check/update inventory (cli plugin inventory) --- */
-
-pub enum Runtime {
-    Server,
-    Tui,
-}
-
-// RT-TODO: compile-loop fix: function pattern match
-pub fn runtime_name() -> RtAny {
-     function Server -> "Server" | Tui -> "TUI"
-}
-
-pub struct InventoryItem {
-    pub runtime: runtime,
-    pub target: String,
-    pub name: String,
-    pub version: Option<String>,
-    pub outdated: bool,
-    pub error: Option<String>,
-}
-
-// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
-pub fn format_inventory(items: Vec<inventory_item>) -> String {
-      [ Server; Tui ]
-      |> rt_list_concat_map (fun runtime ->
-             let rows = rt_list_filter (fun item -> item.runtime = runtime) items ;
-             match rows with
-             | [] -> []
-             | _ ->
-                 runtime_name runtime
-                 :: rt_list_map
-                      (fun item ->
-                        let status =
-                          match item.error with
-                          | Some _ -> "check failed"
-                          | None ->
-                              if item.outdated then "update available"
-                              else "current"
-                        ;
-                        format! "  %s%s (%s)" item.name
-                          (match item.version with
-                          | Some version -> " " + version
-                          | None -> "")
-                          status)
-                      rows)
-      |> rt_string_concat "\n"
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn check_output(items: RtAny) -> RtAny {
-      match format_inventory items with
-      | "" -> "No package plugins found"
-      | output -> output
-}
-
-pub fn not_configured(target: RtAny) -> RtAny {
-     "Plugin is not configured: " + target
-}
-
-/* --- add/remove/update wording (cli plugin handlers) --- */
-
-pub fn add_target_error() -> RtAny {
-      "Plugin target must be an npm registry package or Git package specifier"
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn added_message(package: RtAny, config_path: RtAny, changed: RtAny) -> RtAny {
-      if changed then
-        format! "Plugin %S installed and added to %s" package config_path
-      else
-        format! "Plugin %S is already configured in %s" package config_path
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn tui_added_message(package: RtAny, config_path: RtAny) -> RtAny {
-      format! "TUI plugin %S installed and added to %s" package config_path
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn removed_message(package: RtAny, paths: RtAny) -> RtAny {
-      match paths with
-      | [] -> format! "Plugin %S is not configured" package
-      | _ ->
-          format! "Plugin %S removed from %s" package
-            (rt_string_concat ", " paths)
-}
-
-pub fn invalid_global_configuration(path: RtAny) -> RtAny {
-     "Invalid global configuration: " + path
-}
-
-pub fn invalid_plugins_configuration(path: RtAny) -> RtAny {
-     "Invalid plugins configuration: " + path
-}
-
-pub fn no_updates_available() -> RtAny {
-     "No plugin updates available"
-}
-
-pub fn updated_message(item: RtAny) -> RtAny {
-      format! "Updated %s plugin %S" (runtime_name item.runtime) item.name
-}
-
-pub fn check_failed_message(item: RtAny, error: RtAny) -> RtAny {
-      format! "Failed to check %s plugin %S: %s" (runtime_name item.runtime)
-        item.name error
-}
-
-pub fn update_failed_message(item: RtAny, error: RtAny) -> RtAny {
-      format! "Failed to update %s plugin %S: %s"
-        (runtime_name item.runtime) item.name error
-}
-
-/* configurationTarget: server or GUI part goes to the global config,
-   a TUI-only package to the TUI config, otherwise add fails. */
-pub enum ConfigurationTarget {
-    Server_config,
-    Tui_config,
-}
-
-pub fn configuration_target(entrypoints: entrypoints) -> RtAny {
-      if entrypoints.server != None || entrypoints.gui != None then
-        Some Server_config
-      else if entrypoints.tui != None then Some Tui_config
-      else None
-}
-
-/* --- hooks (core/plugin/hooks.ts) --- */
-
-/* Domain.name pairs exactly as registered in the original. */
-pub fn hook_points() -> RtAny {
-      [
-        ("aisdk", "sdk");
-        ("aisdk", "language");
-        ("session", "fork");
-        ("session", "prompt");
-        ("session", "context");
-        ("session", "compaction");
-        ("session", "generate");
-        ("session", "title");
-        ("session", "experimental.model.resolve");
-        ("session", "model.request");
-        ("session", "http.request");
-        ("session", "http.response");
-        ("session", "experimental.ws.handshake");
-        ("session", "experimental.ws.send");
-        ("session", "experimental.ws.receive");
-        ("session", "retry");
-        ("session", "experimental.step");
-        ("session", "experimental.idle");
-        ("permission", "evaluate");
-        ("push", "send");
-        ("shell", "create.before");
-        ("tool", "execute.before");
-        ("tool", "execute.after");
-      ]
-}
-
-pub fn is_hook_point(domain: RtAny, name: RtAny) -> RtAny {
-     rt_list_mem (domain, name) hook_points
-}
-
-/* Only tool execute.before may fail; its failure rejects the call
-   before the tool runs. Every other hook failure channel is never. */
-pub fn hook_may_fail(domain: RtAny, name: RtAny) -> RtAny {
-     domain = "tool" && name = "execute.before"
-}
-
-/* Registration-order callbacks over a shared mutable event; a
-   provider-scoped callback only runs for events of that provider.
-   Disposal removes exactly that registration. */
-pub struct Registry {
-    pub callbacks: Vec<(String, String, Option<String>, fn(event) -> Result<(), String>)>,
-}
-
-pub fn create_registry(_unit: ()) -> RtAny {
-     { callbacks = [] }
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append
-pub fn register(registry: RtAny, domain: RtAny, name: RtAny, provider_id: RtAny, callback: RtAny) -> RtAny {
-      let entry = (domain, name, provider_id, callback) ;
-      registry.callbacks <- registry.callbacks @ [ entry ];
-      let active = ref true ;
-      fun () ->
-        if *active then {
-          active = false;
-          registry.callbacks <-
-            rt_list_filter (fun candidate -> candidate != entry) registry.callbacks
+        None => {
+            let entry = |bases: &[&str]| {
+                bases.iter().find_map(|base| {
+                    resolve_module(
+                        directory,
+                        &filename_concat(&absolutize(directory), base),
+                    )
+                })
+            };
+            let gui_file = [
+                "plugin.toml",
+                "gui-experimental.cjs",
+                "gui-experimental.js",
+            ]
+            .iter()
+            .find_map(|base| {
+                let candidate = filename_concat(directory, base);
+                if is_file(&candidate) {
+                    Some(candidate)
+                } else {
+                    None
+                }
+            });
+            let (gui, gui_error) = match gui_file {
+                Some(file) => match classify_gui(&file) {
+                    Some(gui) => (Some(gui), None),
+                    None => (
+                        None,
+                        Some(format!("Invalid GUI entrypoint: {}", file)),
+                    ),
+                },
+                None => {
+                    let manifest_file =
+                        filename_concat(directory, "plugin.toml");
+                    if std::path::Path::new(&manifest_file).exists() {
+                        (
+                            None,
+                            Some(format!(
+                                "plugin.toml is not a file: {}",
+                                manifest_file
+                            )),
+                        )
+                    } else {
+                        (None, None)
+                    }
+                }
+            };
+            Entrypoints {
+                server: ocaml_entry(
+                    entry(&["server", "index"]),
+                    &["server", "index"],
+                ),
+                tui: ocaml_entry(entry(&["tui"]), &["tui"]),
+                rpc: entry(&["rpc"]),
+                gui,
+                gui_error,
+            }
         }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn has(registry: RtAny, domain: RtAny, name: RtAny, provider_id: RtAny, _unit: ()) -> RtAny {
-      rt_list_exists
-        (fun (d, n, scoped, _) ->
-          d = domain && n = name
-          && (scoped = None || scoped = provider_id))
-        registry.callbacks
+pub fn resolve_entrypoints(directory: &str) -> Entrypoints {
+    resolve_entrypoints_for(None, &os_type(), directory)
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, match arms/application
-pub fn trigger(registry: RtAny, domain: RtAny, name: RtAny, provider_id: RtAny, event: RtAny) -> RtAny {
-      let run = function
-        | [] -> Ok event
-        | (d, n, scoped, callback) :: rest ->
-            if d != domain || n != name then run rest
-            else if scoped != None && scoped != provider_id then run rest
-            else (
-              match callback event with
-              | Ok () -> run rest
-              | Error _ as error -> error)
-      ;
-      run registry.callbacks
+pub fn resolve_entrypoints_named(
+    name: &str,
+    directory: &str,
+) -> Entrypoints {
+    resolve_entrypoints_for(Some(name), &os_type(), directory)
+}
+
+pub fn package_name(directory: &str) -> Option<String> {
+    let manifest = filename_concat(directory, "package.json");
+    let text = std::fs::read_to_string(&manifest).ok()?;
+    match crate::json::parse(text) {
+        Ok(value) => match json_find("name", &value) {
+            Some(Json::String(name)) if !name.is_empty() => {
+                Some(name.clone())
+            }
+            _ => None,
+        },
+        Err(_) => None,
+    }
+}
+
+/* Host.packageID: package name, else package.json name, else the
+   directory base name. */
+pub fn package_id(directory: &str) -> String {
+    match package_name(directory) {
+        Some(name) => name,
+        None => filename_basename(directory),
+    }
+}
+
+pub fn package_id_named(name: &str, _directory: &str) -> String {
+    name.to_string()
 }

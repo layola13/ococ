@@ -1,413 +1,171 @@
 // Ported from lib/connect.ml (ococ 0.1.249).
+// Part p04: domain-to-ASCII, normalize_server, console requests.
 use super::*;
-pub fn punycode_decode(text: &str) -> Option<Vec<i64>> {
+
+pub fn domain_map_cp(cp: i64) -> Vec<i64> {
+    if cp == 0x3002 || cp == 0xff0e || cp == 0xff61 {
+        vec![0x2e]
+    } else if (0xff01..=0xff5e).contains(&cp) {
+        vec![cp - 0xfee0]
+    } else if cp == 0xad
+        || cp == 0x1806
+        || cp == 0xfeff
+        || (0xfe00..=0xfe0f).contains(&cp)
+        || (0xe0100..=0xe01ef).contains(&cp)
     {
-        fn digit_value(c: String /* RT-TODO: param type */) {
-            if ((c >= b'a') && (c <= b'z')) {
-                ((c as i64) - (b'a' as i64))
-            } else {
-                if ((c >= b'0') && (c <= b'9')) {
-                    (((c as i64) - (b'0' as i64)) + 26)
-                } else {
-                    -(1)
-                }
-            }
-        } {
-            let (basic, rest) = match text.rfind((b'-') as char).map(|__i| __i as i64) {
-                Some(index) => (text[(0) as usize..((0) + (index)) as usize].to_string(),
-        text[((index + 1)) as usize..(((index + 1)) + ((((text.len() as i64) - index) - 1))) as
-        usize].to_string()),
-                None => ("", text)
-            };
-            if !(basic.bytes().all(|c| ((c as i64) < 0x80))) {
-                None
-            } else {
-                {
-                    let output = std::sync::Mutex::new((0..((basic.len() as i64))).map(|__i| (|i|
-        (basic.as_bytes()[(i) as usize] as i64))(__i)).collect::<Vec<_>>());
-                    {
-                        fn loop(index: i64, n: i64, i: i64, bias: Vec<String> /* RT-TODO: elem */) {
-                            if (index >= (rest.len() as i64)) {
-                                Some((*output.lock().unwrap()))
-                            } else {
-                                {
-                                    let old_i = i;
-                                    {
-                                        fn read(index: i64, w: String /* RT-TODO: param type */, k: i64, i: i64) {
-                                            if (index >= (rest.len() as i64)) {
-                                                None
-                                            } else {
-                                                {
-                                                    let digit = digit_value(rest.as_bytes()[(index)
-        as usize]);
-                                                    if (digit < 0) {
-                                                        None
-                                                    } else {
-                                                        {
-                                                            let i = (i + (digit * w));
-                                                            if ((i < 0) || (i > 0x3fffffff)) {
-                                                                None
-                                                            } else {
-                                                                {
-                                                                    let t = if (k <= bias) {
-                                                                        1
-                                                                    } else {
-                                                                        if (k >= (bias + 26)) {
-                                                                            26
-                                                                        } else {
-                                                                            (k - bias)
-                                                                        }
-                                                                    };
-                                                                    if (digit < t) {
-                                                                        Some(((index + 1), i))
-                                                                    } else {
-                                                                        read((index + 1), (w * (36
-        - t)), (k + 36), i)
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        } match read(index, 1, 36, i) {
-                                            None => None,
-                                            Some((index, i)) => {
-                                                let length = (((*output.lock().unwrap()).len() as
-        i64) + 1);
-                                                {
-                                                    let bias = punycode_adapt((i - old_i), length,
-        (old_i == 0));
-                                                    {
-                                                        let n = (n + (i / length));
-                                                        {
-                                                            let i = (i % length);
-                                                            if ((n > 0x10ffff) || ((n >= 0xd800) &&
-        (n <= 0xdfff))) {
-                                                                None
-                                                            } else {
-                                                                {
-                                                                    fn insert(at: String /*
-        RT-TODO: param type */, acc: String /* RT-TODO: param type */, __arg: String /* RT-TODO:
-        arg type */) {
-                                                                        match (__arg).as_slice() {
-                                                                            [] => {
-                                                                                let mut __v = {
-                                                                                    let mut __v =
-        vec![n];
-                                                                                    __v.extend(acc);
-                                                                                    __v
-                                                                                };
-                                                                                __v.reverse();
-                                                                                __v
-                                                                            },
-                                                                            [cp,
-                                                                                rest @ ..] => if
-        (at == 0) {
-                                                                                {
-                                                                                    let mut __v =
-        acc;
-                                                                                    __v.reverse();
-                                                                                    __v.extend({
-                                                                                            let mut
-        __v = vec![n];
-                                                                                           
-        __v.extend({
-                                                                                                   
-        let mut __v = vec![cp];
-                                                                                                   
-        __v.extend(rest);
-                                                                                                   
-        __v
-                                                                                                });
-                                                                                            __v
-                                                                                        });
-                                                                                    __v
-                                                                                }
-                                                                            } else {
-                                                                                insert((at - 1), {
-                                                                                        let mut __v
-        = vec![cp];
-                                                                                       
-        __v.extend(acc);
-                                                                                        __v
-                                                                                    }, rest)
-                                                                            }
-                                                                        }
-                                                                    } {
-                                                                        {
-                                                                            *output.lock().unwrap()
-        = insert(i, Vec::new(), (*output.lock().unwrap()));
-                                                                        };
-                                                                        loop(index, n, (i + 1),
-        bias)
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } loop(0, 0x80, 0, 72)
-                    }
-                }
-            }
+        vec![]
+    } else {
+        match cp {
+            0xaa => vec![0x61],
+            0xba => vec![0x6f],
+            0xb5 => vec![0x3bc],
+            0x345 => vec![0x3b9],
+            0x1fbe => vec![0x3b9],
+            0x3d0 => vec![0x3b2],
+            0x3d1 => vec![0x3b8],
+            0x3d5 => vec![0x3c6],
+            0x3d6 => vec![0x3c0],
+            0x3f0 => vec![0x3ba],
+            0x3f1 => vec![0x3c1],
+            0x3f5 => vec![0x3b5],
+            0xfb00 => vec![0x66, 0x66],
+            0xfb01 => vec![0x66, 0x69],
+            0xfb02 => vec![0x66, 0x6c],
+            0xfb03 => vec![0x66, 0x66, 0x69],
+            0xfb04 => vec![0x66, 0x66, 0x6c],
+            0xfb05 | 0xfb06 => vec![0x73, 0x74],
+            _ => vec![cp],
         }
     }
 }
 
-//  UTS #46 mapping is context-free: capital sigma maps to
-//   medial sigma even word-finally, unlike JS toLowerCase
-pub fn domain_to_ascii(host: &str) -> Option<String> {
+pub fn domain_forbidden(cp: i64) -> bool {
+    cp <= 0x20
+        || cp == 0x7f
+        || [
+            0x23, 0x25, 0x2f, 0x3a, 0x3c, 0x3e, 0x3f, 0x40, 0x5b, 0x5c, 0x5d, 0x5e, 0x7c,
+        ]
+        .contains(&cp)
+}
+
+pub fn domain_disallowed(cp: i64) -> bool {
+    cp == 0xfffd
+        || (0x80..=0x9f).contains(&cp)
+        || (0xfdd0..=0xfdef).contains(&cp)
+        || cp & 0xfffe == 0xfffe
+        || cp == 0x61c
+        || (0x202a..=0x202e).contains(&cp)
+        || (0x2066..=0x2069).contains(&cp)
+}
+
+pub fn domain_to_ascii(host: String) -> Option<String> {
+    let hex_value = |c: u8| -> i64 {
+        if c.is_ascii_digit() {
+            (c - b'0') as i64
+        } else if (b'a'..=b'f').contains(&c) {
+            (c - b'a' + 10) as i64
+        } else if (b'A'..=b'F').contains(&c) {
+            (c - b'A' + 10) as i64
+        } else {
+            -1
+        }
+    };
+    let bytes_in = host.as_bytes();
+    let mut bytes: Vec<u8> = vec![];
+    let mut i = 0usize;
+    while i < bytes_in.len() {
+        if bytes_in[i] == b'%'
+            && i + 2 < bytes_in.len()
+            && hex_value(bytes_in[i + 1]) >= 0
+            && hex_value(bytes_in[i + 2]) >= 0
+        {
+            bytes.push((hex_value(bytes_in[i + 1]) * 16 + hex_value(bytes_in[i + 2])) as u8);
+            i += 3;
+        } else {
+            bytes.push(bytes_in[i]);
+            i += 1;
+        }
+    }
+    let cps: Vec<i64> = crate::tui_util::codepoints(String::from_utf8_lossy(&bytes).into_owned())
+        .into_iter()
+        .map(|(cp, _)| cp)
+        .collect();
+    // UTS #46 mapping is context-free: capital sigma maps to
+    // medial sigma even word-finally, unlike JS toLowerCase
+    let fold_case = |cps: Vec<i64>| -> Vec<i64> {
+        cps.into_iter()
+            .flat_map(crate::fuzzy::lowercase_cp)
+            .collect()
+    };
+    let mapped = fold_case(
+        cps.into_iter()
+            .flat_map(domain_map_cp)
+            .collect::<Vec<i64>>(),
+    );
+    if mapped.is_empty()
+        || mapped
+            .iter()
+            .any(|cp| domain_forbidden(*cp) || domain_disallowed(*cp))
     {
-        fn hex_value(c: String /* RT-TODO: param type */) {
-            match c {
-                b'0' => ((c as i64) - (b'0' as i64)),
-                b'a' => (((c as i64) - (b'a' as i64)) + 10),
-                b'A' => (((c as i64) - (b'A' as i64)) + 10),
-                _ => -(1)
-            }
-        } {
-            let bytes = String::new();
+        return None;
+    }
+    let mut labels: Vec<Vec<i64>> = vec![];
+    let mut label: Vec<i64> = vec![];
+    for cp in mapped {
+        if cp == 0x2e {
+            labels.push(label);
+            label = vec![];
+        } else {
+            label.push(cp);
+        }
+    }
+    labels.push(label);
+    let ascii_text = |cps: &Vec<i64>| -> String {
+        cps.iter().map(|cp| *cp as u8 as char).collect()
+    };
+    let mut converted: Vec<String> = vec![];
+    for label in labels {
+        if label.len() >= 4 && label[0] == 0x78 && label[1] == 0x6e && label[2] == 0x2d && label[3] == 0x2d {
+            let suffix = &label[4..];
+            if suffix.is_empty()
+                || !suffix.iter().all(|cp| {
+                    (0x61..=0x7a).contains(cp) || (0x30..=0x39).contains(cp) || *cp == 0x2d
+                })
             {
-                fn scan(i: i64) {
-                    if (i < (host.len() as i64)) {
-                        if ((((host.as_bytes()[(i) as usize] == b'%') && ((i + 2) < (host.len() as
-        i64))) && (hex_value(host.as_bytes()[((i + 1)) as usize]) >= 0)) &&
-        (hex_value(host.as_bytes()[((i + 2)) as usize]) >= 0)) {
-                            {
-                                {
-                                    bytes.push(((((hex_value(host.as_bytes()[((i + 1)) as usize]) *
-        16) + hex_value(host.as_bytes()[((i + 2)) as usize])) as u8)) as char);
-                                };
-                                scan((i + 3))
-                            }
-                        } else {
-                            {
-                                {
-                                    bytes.push((host.as_bytes()[(i) as usize]) as char);
-                                };
-                                scan((i + 1))
-                            }
-                        }
-                    }
-                } {
-                    scan(0);
-                    {
-                        let cps =
-        crate::tui_util::codepoints(bytes.clone()).iter().cloned().map(|__p|
-        __p.0).collect::<Vec<_>>();
-                        {
-                            fn map_cp(cp: i64) {
-                                if (((cp == 0x3002) || (cp == 0xff0e)) || (cp == 0xff61)) {
-                                    vec![0x2e]
-                                } else {
-                                    if ((cp >= 0xff01) && (cp <= 0xff5e)) {
-                                        vec![(cp - 0xfee0)]
-                                    } else {
-                                        if (((((cp == 0xad) || (cp == 0x1806)) || (cp == 0xfeff))
-        || ((cp >= 0xfe00) && (cp <= 0xfe0f))) || ((cp >= 0xe0100) && (cp <= 0xe01ef))) {
-                                            Vec::new()
-                                        } else {
-                                            match cp {
-                                                0xaa => vec![0x61],
-                                                0xba => vec![0x6f],
-                                                0xb5 => vec![0x3bc],
-                                                0x345 => vec![0x3b9],
-                                                0x1fbe => vec![0x3b9],
-                                                0x3d0 => vec![0x3b2],
-                                                0x3d1 => vec![0x3b8],
-                                                0x3d5 => vec![0x3c6],
-                                                0x3d6 => vec![0x3c0],
-                                                0x3f0 => vec![0x3ba],
-                                                0x3f1 => vec![0x3c1],
-                                                0x3f5 => vec![0x3b5],
-                                                0xfb00 => vec![0x66,
-                                                    0x66],
-                                                0xfb01 => vec![0x66,
-                                                    0x69],
-                                                0xfb02 => vec![0x66,
-                                                    0x6c],
-                                                0xfb03 => vec![0x66,
-                                                    0x66,
-                                                    0x69],
-                                                0xfb04 => vec![0x66,
-                                                    0x66,
-                                                    0x6c],
-                                                0xfb05 | 0xfb06 => vec![0x73,
-                                                    0x74],
-                                                _ => vec![cp]
-                                            }
-                                        }
-                                    }
-                                }
-                            } {
-                                fn fold_case(cps: Vec<i64>) {
-                                   
-        cps.iter().cloned().flat_map(crate::fuzzy::lowercase_cp).collect::<Vec<_>>()
-                                } {
-                                    let mapped =
-        fold_case(cps.iter().cloned().flat_map(map_cp).collect::<Vec<_>>());
-                                    {
-                                        fn forbidden(cp: i64) {
-                                            (((cp <= 0x20) || (cp == 0x7f)) || vec![0x23,
-                                                    0x25,
-                                                    0x2f,
-                                                    0x3a,
-                                                    0x3c,
-                                                    0x3e,
-                                                    0x3f,
-                                                    0x40,
-                                                    0x5b,
-                                                    0x5c,
-                                                    0x5d,
-                                                    0x5e,
-                                                    0x7c].contains(&cp))
-                                        } {
-                                            fn disallowed(cp: i64) {
-                                                (((((((cp == 0xfffd) || ((cp >= 0x80) && (cp <=
-        0x9f))) || ((cp >= 0xfdd0) && (cp <= 0xfdef))) || ((cp & 0xfffe) == 0xfffe)) || (cp ==
-        0x61c)) || ((cp >= 0x202a) && (cp <= 0x202e))) || ((cp >= 0x2066) && (cp <= 0x2069)))
-                                            } if ((mapped == Vec::new()) ||
-        mapped.iter().cloned().any(|cp| (forbidden(cp) || disallowed(cp)))) {
-                                                None
-                                            } else {
-                                                {
-                                                    let labels = {
-                                                        fn split(acc: String /* RT-TODO: param type
-        */, label: &str, __arg: String /* RT-TODO: arg type */) {
-                                                            match (__arg).as_slice() {
-                                                                [] => {
-                                                                    let mut __v = {
-                                                                        let mut __v = vec![{
-                                                                                let mut __v = label;
-                                                                                __v.reverse();
-                                                                                __v
-                                                                            }];
-                                                                        __v.extend(acc);
-                                                                        __v
-                                                                    };
-                                                                    __v.reverse();
-                                                                    __v
-                                                                },
-                                                                [0x2e,
-                                                                    rest @ ..] => split({
-                                                                        let mut __v = vec![{
-                                                                                let mut __v = label;
-                                                                                __v.reverse();
-                                                                                __v
-                                                                            }];
-                                                                        __v.extend(acc);
-                                                                        __v
-                                                                    }, Vec::new(), rest),
-                                                                [cp,
-                                                                    rest @ ..] => split(acc, {
-                                                                        let mut __v = vec![cp];
-                                                                        __v.extend(label);
-                                                                        __v
-                                                                    }, rest)
-                                                            }
-                                                        } split(Vec::new(), Vec::new(), mapped)
-                                                    };
-                                                    {
-                                                        fn ascii_text(cps: Vec<i64>) {
-                                                           
-        String::from_utf8_lossy(&cps.iter().cloned().map(|__c| __c as
-        u8).collect::<Vec<_>>()).into_owned()
-                                                        } {
-                                                            fn convert(label: &str) {
-                                                                match (label).as_slice() {
-                                                                    [0x78,
-                                                                        0x6e,
-                                                                        0x2d,
-                                                                        0x2d,
-                                                                        suffix @ ..] => if ((suffix
-        == Vec::new()) || !(suffix.iter().cloned().all(|cp| ((((cp >= 0x61) && (cp <= 0x7a)) ||
-        ((cp >= 0x30) && (cp <= 0x39))) || (cp == 0x2d))))) {
-                                                                        None
-                                                                    } else {
-                                                                        {
-                                                                            let suffix =
-        ascii_text(suffix);
-                                                                            match
-        punycode_decode(suffix) {
-                                                                                None => None,
-                                                                                Some(decoded) => if
-        decoded.iter().cloned().all(|cp| (cp < 0x80)) {
-                                                                                    None
-                                                                                } else {
-                                                                                    if
-        ((fold_case(decoded.iter().cloned().flat_map(map_cp).collect::<Vec<_>>()) != decoded) ||
-        decoded.iter().cloned().any(|cp| (((cp == 0x2e) || forbidden(cp)) || disallowed(cp)))) {
-                                                                                        None
-                                                                                    } else {
-                                                                                        match
-        punycode_encode(decoded) {
-                                                                                            Some(encoded) if (encoded == suffix) => Some(format!("{}{}", "xn--", suffix)),
-                                                                                            _ =>
-        None
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    },
-                                                                    _ => if
-        label.iter().cloned().all(|cp| (cp < 0x80)) {
-                                                                        Some(ascii_text(label))
-                                                                    } else {
-                                                                        match
-        punycode_encode(label) {
-                                                                            Some(encoded) => Some(format!("{}{}", "xn--", encoded)),
-                                                                            None => None
-                                                                        }
-                                                                    }
-                                                                }
-                                                            } {
-                                                                fn convert_all(acc: String /*
-        RT-TODO: param type */, __arg: String /* RT-TODO: arg type */) {
-                                                                    match (__arg).as_slice() {
-                                                                        [] => Some({
-                                                                                let mut __v = acc;
-                                                                                __v.reverse();
-                                                                                __v
-                                                                            }.join(".")),
-                                                                        [label,
-                                                                            rest @ ..] => match
-        convert(label) {
-                                                                            None => None,
-                                                                            Some(text) =>
-        convert_all({
-                                                                                    let mut __v =
-        vec![text];
-                                                                                    __v.extend(acc);
-                                                                                    __v
-                                                                                }, rest)
-                                                                        }
-                                                                    }
-                                                                } convert_all(Vec::new(), labels)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                return None;
+            }
+            let suffix = ascii_text(&suffix.to_vec());
+            let decoded = punycode_decode(suffix.clone())?;
+            if decoded.iter().all(|cp| *cp < 0x80) {
+                return None;
+            }
+            if fold_case(decoded.iter().cloned().flat_map(domain_map_cp).collect())
+                != decoded
+                || decoded
+                    .iter()
+                    .any(|cp| *cp == 0x2e || domain_forbidden(*cp) || domain_disallowed(*cp))
+            {
+                return None;
+            }
+            match punycode_encode(decoded) {
+                Some(encoded) if encoded == suffix => {
+                    converted.push(format!("xn--{}", suffix))
                 }
+                _ => return None,
+            }
+        } else if label.iter().all(|cp| *cp < 0x80) {
+            converted.push(ascii_text(&label));
+        } else {
+            match punycode_encode(label) {
+                Some(encoded) => converted.push(format!("xn--{}", encoded)),
+                None => return None,
             }
         }
     }
+    Some(converted.join("."))
 }
 
-//  normalizeServer: `new URL(input)`, http(s) only, origin +
+// normalizeServer: `new URL(input)`, http(s) only, origin +
 // pathname without trailing slashes. WHATWG parsing: scheme and
 // host lowercase, userinfo/query/fragment dropped, default port
 // dropped (a port's leading zeros do not count against it),
@@ -418,320 +176,466 @@ pub fn domain_to_ascii(host: &str) -> Option<String> {
 // serialize dotted-decimal, anything else there fails), and a
 // bracketed host must be an IPv6 address, serialized with its
 // longest zero run compressed. Error wording verbatim.
-//  WHATWG: strip leading/trailing C0-or-space, remove tabs and
-//   newlines anywhere
-//  special-scheme authority: slashes/backslashes before
-//         the authority are skipped
-//  userinfo is not part of the origin
-//  WHATWG port state: digits accumulate, so any
-//                 number of leading zeros is fine and only the
-//                 value is capped at 65535
-//  WHATWG host parser: a bracketed host is IPv6, anything
-//         else goes through domain-to-ASCII (percent-decoding,
-//         UTS #46 mapping, punycode labels, forbidden domain
-//         code points) and is then read as IPv4 when the ASCII
-//         result ends in a number.
-//  an embedded dotted quad is the last two pieces;
-//             its parts are decimal, no leading zeros
-//  IPv6 serializer: the first longest zero run,
-//                 compressed only when longer than one piece
-//  IPv4 number: 0x hex, a leading 0 octal, else
-//               decimal; an empty digit run after the prefix
-//               reads as 0
-//  dot-segment resolution, %2e spellings included
-pub fn normalize_server(input: &str) -> Result<String, String> {
-    {
-        fn fail(message: &str) {
-            Error(format!("Invalid OpenCode server URL: {:}", message))
-        } {
-            let input = { let stripped =
-        String::from_utf8_lossy(&input.bytes().collect::<Vec<_>>().into_iter().filter(|__x| (|c|
-        (((c != b'\t') && (c != b'\n')) && (c != b'\r')))(*__x)).collect::<Vec<_>>()).into_owned();
-                { let len = (stripped.len() as i64);
-                    { let first = std::sync::Mutex::new(0);
-                        let last = std::sync::Mutex::new(len);
-                        { while (((*first.lock().unwrap()) < len) &&
-        ((stripped.as_bytes()[((*first.lock().unwrap())) as usize] as i64) <= 0x20)) { { let mut
-        __g = first.lock().unwrap();
-                                    *__g += 1;
-                                    };
-                                };
-                            while (((*last.lock().unwrap()) > (*first.lock().unwrap())) &&
-        ((stripped.as_bytes()[(((*last.lock().unwrap()) - 1)) as usize] as i64) <= 0x20)) { { let
-        mut __g = last.lock().unwrap();
-                                    *__g -= 1;
-                                    };
-                                };
-                            stripped[((*first.lock().unwrap())) as
-        usize..(((*first.lock().unwrap())) + (((*last.lock().unwrap()) -
-        (*first.lock().unwrap())))) as usize].to_string() } } } };
-            { fn is_scheme_char(c: String /* RT-TODO: param type */) { (((((((c >= b'a') && (c <=
-        b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'+')) ||
-        (c == b'-')) || (c == b'.')) } { let scheme_end = { let len = (input.len() as i64);
-                        if ((len == 0) || !((((input.as_bytes()[(0) as usize] >= b'a') &&
-        (input.as_bytes()[(0) as usize] <= b'z')) || ((input.as_bytes()[(0) as usize] >= b'A') &&
-        (input.as_bytes()[(0) as usize] <= b'Z'))))) { None } else { { fn scan(i: i64) { if (i >=
-        len) { None } else { if (input.as_bytes()[(i) as usize] == b':') { Some(i) } else { if
-        is_scheme_char(input.as_bytes()[(i) as usize]) { scan((i + 1)) } else { None } } } }
-        scan(1) } } };
-                    match scheme_end { None => fail("Invalid URL"), Some(index) => { let scheme = input[(0) as usize..((0) + (index)) as usize].to_string().to_ascii_lowercase();
-                            if ((scheme != "http") && (scheme != "https")) { fail("expected HTTP(S)") } else { { let rest = input[((index + 1)) as usize..(((index + 1)) + ((((input.len() as i64) - index) - 1))) as usize].to_string();
-                                    { let rest = { let i = std::sync::Mutex::new(0);
-                                            { while (((*i.lock().unwrap()) < (rest.len() as i64))
-        && ((rest.as_bytes()[((*i.lock().unwrap())) as usize] == b'/') ||
-        (rest.as_bytes()[((*i.lock().unwrap())) as usize] == b'\\'))) { { let mut __g =
-        i.lock().unwrap();
-                                                        *__g += 1;
-                                                        };
-                                                    };
-                                                rest[((*i.lock().unwrap())) as
-        usize..(((*i.lock().unwrap())) + (((rest.len() as i64) - (*i.lock().unwrap())))) as
-        usize].to_string() } };
-                                        { let authority_end = { fn scan(i: i64) { if (i >=
-        (rest.len() as i64)) { i } else { if vec![b'/', b'\\', b'?',
-        b'#'].contains(&rest.as_bytes()[(i) as usize]) { i } else { scan((i + 1)) } } } scan(0) };
-                                            { let authority = rest[(0) as usize..((0) +
-        (authority_end)) as usize].to_string();
-                                                { let tail = rest[(authority_end) as
-        usize..((authority_end) + (((rest.len() as i64) - authority_end))) as usize].to_string();
-                                                    { let hostport = match authority.rfind((b'@')
-        as char).map(|__i| __i as i64) { Some(at) => authority[((at + 1)) as usize..(((at + 1)) +
-        ((((authority.len() as i64) - at) - 1))) as usize].to_string(), None => authority };
-                                                        { let (host, port_text) = if
-        (((hostport.len() as i64) > 0) && (hostport.as_bytes()[(0) as usize] == b'[')) { match
-        hostport.find((b']') as char).map(|__i| __i as i64) { Some(close) => { let host =
-        hostport[(0) as usize..((0) + ((close + 1))) as usize].to_string();
-                                                                        { let after =
-        hostport[((close + 1)) as usize..(((close + 1)) + ((((hostport.len() as i64) - close) -
-        1))) as usize].to_string();
-                                                                            if (after == "") { (host, None) } else { if (after.as_bytes()[(0) as usize] == b':') { (host, Some(after[(1) as usize..((1) + (((after.len() as i64) - 1))) as usize].to_string())) } else { (hostport, Some("invalid")) } } } }, None => (hostport, Some("invalid")) } } else { match hostport.rfind((b':') as char).map(|__i| __i as i64) { Some(colon) => (hostport[(0) as usize..((0) + (colon)) as usize].to_string(), Some(hostport[((colon + 1)) as usize..(((colon + 1)) + ((((hostport.len() as i64) - colon) - 1))) as usize].to_string())), None => (hostport, None) } };
-                                                            { let port = match port_text { None | Some("") => Ok(None), Some(text) => if text.bytes().all(|c| ((c >= b'0') && (c <= b'9'))) { { let value = text.bytes().fold(0, |__acc, __c| (|acc, c| std::cmp::min(65536, (((acc * 10) + (c as i64)) - (b'0' as i64))))(__acc, __c));
-                                                                            if (value > 65535) { Error(()) } else { if (((scheme == "http") && (value == 80)) || ((scheme == "https") && (value == 443))) { Ok(None) } else { Ok(Some(value)) } } } } else { Error(()) } };
-                                                                { let normalized_host = { fn
-        hex_value(c: String /* RT-TODO: param type */) { match c { b'0' => ((c as i64) - (b'0' as
-        i64)), b'a' => (((c as i64) - (b'a' as i64)) + 10), b'A' => (((c as i64) - (b'A' as i64)) +
-        10), _ => -(1) } } if ((((host.len() as i64) > 1) && (host.as_bytes()[(0) as usize] ==
-        b'[')) && (host.as_bytes()[(((host.len() as i64) - 1)) as usize] == b']')) { { let text =
-        host[(1) as usize..((1) + (((host.len() as i64) - 2))) as usize].to_string();
-                                                                                { fn
-        hex_group(group: String /* RT-TODO: param type */) { { let length = (group.len() as i64);
-                                                                                            if
-        ((length == 0) || (length > 4)) { None } else { if group.bytes().all(|c| (hex_value(c) >=
-        0)) { Some(group.bytes().fold(0, |__acc, __c| (|acc, c| ((acc * 16) + hex_value(c)))(__acc,
-        __c))) } else { None } } } } { let expanded = match text.rfind((b':') as char).map(|__i|
-        __i as i64) { Some(index) if text[((index + 1)) as usize..(((index + 1)) + ((((text.len()
-        as i64) - index) - 1))) as usize].to_string().contains((b'.') as char) => { fn part(text:
-        &str) { { let length = (text.len() as i64);
-                                                                                                   
-            if ((((length == 0) || (length > 3)) || ((length > 1) && (text.as_bytes()[(0) as usize]
-        == b'0'))) || !(text.bytes().all(|c| ((c >= b'0') && (c <= b'9'))))) { None } else { { let
-        value = (text).parse::<i64>().unwrap_or(0);
-                                                                                                                if (value <= 255) { Some(value) } else { None } } } } } match (text[((index + 1)) as usize..(((index + 1)) + ((((text.len() as i64) - index) - 1))) as usize].to_string().split((b'.') as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).as_slice() { [a, b, c, d] => match (part(a), part(b), part(c), part(d)) { (Some(a), Some(b), Some(c), Some(d)) => Some(format!("{:}:{:x}:{:x}", text[(0) as usize..((0) + (index)) as usize].to_string(), ((a << 8) | b), ((c << 8) | d))), _ => None }, _ => None } }, _ => Some(text) };
-                                                                                        { fn groups_of(text: &str) { if (text == "") { Some(Vec::new()) } else { { fn loop(acc: String /* RT-TODO: param type */, __arg: String /* RT-TODO: arg type */) { match (__arg).as_slice() { [] => Some({ let mut __v = acc;
-                                                                                                   
-                            __v.reverse();
-                                                                                                   
-                            __v }), [part, rest @ ..] => match hex_group(part) { Some(value) =>
-        loop({ let mut __v = vec![value];
-                                                                                                   
-                                __v.extend(acc);
-                                                                                                   
-                                __v }, rest), None => None } } } loop(Vec::new(), text.split((b':')
-        as char).map(|__s| __s.to_string()).collect::<Vec<_>>()) } } } { let pieces = match
-        expanded { None => None, Some(text) => { fn find_double(from: &str) { if ((from + 1) >=
-        (text.len() as i64)) { None } else { if ((text.as_bytes()[(from) as usize] == b':') &&
-        (text.as_bytes()[((from + 1)) as usize] == b':')) { Some(from) } else { find_double((from +
-        1)) } } } match find_double(0) { None => match groups_of(text) { Some(groups) if
-        ((groups.len() as i64) == 8) => Some(groups), _ => None }, Some(index) => { let left =
-        text[(0) as usize..((0) + (index)) as usize].to_string();
-                                                                                                   
-                    { let right = text[((index + 2)) as usize..(((index + 2)) + ((((text.len() as
-        i64) - index) - 2))) as usize].to_string();
-                                                                                                   
-                        { fn second_double(from: &str) { (((from + 1) < (right.len() as i64)) &&
-        (((right.as_bytes()[(from) as usize] == b':') && (right.as_bytes()[((from + 1)) as usize]
-        == b':')) || second_double((from + 1)))) } if second_double(0) { None } else { match
-        (groups_of(left), groups_of(right)) { (Some(left), Some(right)) if (((left.len() as i64) +
-        (right.len() as i64)) <= 7) => { let out = vec![0;
-                                                                                                   
-                                            (8) as usize];
-                                                                                                   
-                                        { for (__i, __x) in left.iter().cloned().enumerate() { (|i,
-        v| (out[(i) as usize] < -(v)))(__i as i64, __x);
-                                                                                                   
-                                                };
-                                                                                                   
-                                            { let offset = (8 - (right.len() as i64));
-                                                                                                   
-                                                { for (__i, __x) in
-        right.iter().cloned().enumerate() { (|i, v| (out[((offset + i)) as usize] < -(v)))(__i as
-        i64, __x);
-                                                                                                   
-                                                        };
-                                                                                                   
-                                                    Some(out) } } } }, _ => None } } } } } } } };
-                                                                                               
-        match pieces { None => None, Some(pieces) => { let best_start = std::sync::Mutex::new(-(1));
-                                                                                                   
-            let best_len = std::sync::Mutex::new(0);
-                                                                                                   
-            { let run_start = std::sync::Mutex::new(0);
-                                                                                                   
-                { for i in (0)..=(8) { if ((i < 8) && (pieces[(i) as usize] == 0)) { if ((i == 0)
-        || (pieces[((i - 1)) as usize] != 0)) { { *run_start.lock().unwrap() = i;
-                                                                                                   
-                                    } } } else { if ((i > 0) && (pieces[((i - 1)) as usize] == 0))
-        { { let length = (i - (*run_start.lock().unwrap()));
-                                                                                                   
-                                    if (length > (*best_len.lock().unwrap())) { { {
-        *best_start.lock().unwrap() = (*run_start.lock().unwrap());
-                                                                                                   
-                                                };
-                                                                                                   
-                                            { *best_len.lock().unwrap() = length;
-                                                                                                   
-                                                } } } } } };
-                                                                                                   
-                        };
-                                                                                                                { fn hex(i: i64) { format!("{:x}", pieces[(i) as usize]) } { fn join(first: i64, last: String /* RT-TODO: param type */) { (0..((last - first))).map(|__i| (|i| hex((first + i)))(__i)).collect::<Vec<_>>().join(":") } Some(format!("{}{}", format!("{}{}", "[", if ((*best_len.lock().unwrap()) < 2) { join(0, 8) } else { format!("{}{}", format!("{}{}", join(0, (*best_start.lock().unwrap())), "::"), join(((*best_start.lock().unwrap()) + (*best_len.lock().unwrap())), 8)) }), "]")) } } } } } } } } } } } } else { match domain_to_ascii(host) { None => None, Some(decoded) => { fn ipv4_number(part: String /* RT-TODO: param type */) { if (part == "") { None } else { { let (radix, digits) = if ((((part.len() as i64) >= 2) && (part.as_bytes()[(0) as usize] == b'0')) && ((part.as_bytes()[(1) as usize] == b'x') || (part.as_bytes()[(1) as usize] == b'X'))) { (16, part[(2) as usize..((2) + (((part.len() as i64) - 2))) as usize].to_string()) } else { if (((part.len() as i64) >= 2) && (part.as_bytes()[(0) as usize] == b'0')) { (8, part[(1) as usize..((1) + (((part.len() as i64) - 1))) as usize].to_string()) } else { (10, part) } };
-                                                                                                if (digits == "") { Some(0) } else { { fn loop(i: i64, acc: String /* RT-TODO: param type */) { if (i >= (digits.len() as i64)) { Some(acc) } else { { let value = hex_value(digits.as_bytes()[(i) as usize]);
-                                                                                                   
-                        if ((value < 0) || (value >= radix)) { None } else { { let acc = ((acc *
-        radix) + value);
-                                                                                                   
-                                if (acc > 0xffffffff) { None } else { loop((i + 1), acc) } } } } }
-        } loop(0, 0) } } } } } { let parts = decoded.split((b'.') as char).map(|__s|
-        __s.to_string()).collect::<Vec<_>>();
-                                                                                        { let
-        ends_in_number = { let candidate = match ({ let mut __v = parts;
-                                                                                                   
-            __v.reverse();
-                                                                                                        __v }).as_slice() { ["", second, ..] => second, [last, ..] => last, [] => "" };
-                                                                                                ((candidate != "") && (candidate.bytes().all(|c| ((c >= b'0') && (c <= b'9'))) || (ipv4_number(candidate) != None))) };
-                                                                                            if
-        !(ends_in_number) { Some(decoded) } else { { let parts = match ({ let mut __v = parts;
-                                                                                                   
-                __v.reverse();
-                                                                                                            __v }).as_slice() { ["", rest @ ..] if ((parts.len() as i64) > 1) => { let mut __v = rest;
-                                                                                                   
-                __v.reverse();
-                                                                                                   
-                __v }, _ => parts };
-                                                                                                   
-        { let numbers = if ((parts == Vec::new()) || ((parts.len() as i64) > 4)) { None } else { {
-        fn loop(acc: String /* RT-TODO: param type */, __arg: String /* RT-TODO: arg type */) {
-        match (__arg).as_slice() { [] => Some({ let mut __v = acc;
-                                                                                                   
-                                    __v.reverse();
-                                                                                                   
-                                    __v }), [part, rest @ ..] => match ipv4_number(part) {
-        Some(value) => loop({ let mut __v = vec![value];
-                                                                                                   
-                                        __v.extend(acc);
-                                                                                                   
-                                        __v }, rest), None => None } } } loop(Vec::new(), parts) }
-        };
-                                                                                                   
-            match numbers { None => None, Some(numbers) => { let count = (numbers.len() as i64);
-                                                                                                   
-                    { fn check(__arg: String /* RT-TODO: arg type */) { match (__arg).as_slice() {
-        [] => true, [last] => (last < (1 << (8 * (5 - count)))), [value, rest @ ..] => ((value <=
-        255) && check(rest)) } } if !(check(numbers)) { None } else { { let ipv4 =
-        numbers.iter().cloned().enumerate().map(|(__i, __x)| (|i, v| (i, v))(__i as i64,
-        __x)).collect::<Vec<_>>().iter().cloned().fold(0, |__acc, __x| (|acc, (index, value)| if
-        (index == (count - 1)) { (acc + value) } else { (acc + (value << (8 * (3 - index))))
-        })(__acc, __x));
-                                                                                                                            Some(format!("{:}.{:}.{:}.{:}", ((ipv4 >> 24) & 0xff), ((ipv4 >> 16) & 0xff), ((ipv4 >> 8) & 0xff), (ipv4 & 0xff))) } } } } } } } } } } } } } };
-                                                                    match (normalized_host, port) { (None, _) | (_, Err(_)) => fail("Invalid URL"), (Some(host), Ok(port)) => { let raw_path = { let stop = { fn scan(i: i64) { if (i >= (tail.len() as i64)) { i } else { if ((tail.as_bytes()[(i) as usize] == b'?') || (tail.as_bytes()[(i) as usize] == b'#')) { i } else { scan((i + 1)) } } } scan(0) };
-                                                                                tail[(0) as
-        usize..((0) + (stop)) as usize].to_string().chars().map(|__c| ((|c| if (c == b'\\') { b'/'
-        } else { c })(__c as u8)) as char).collect::<String>() };
-                                                                            { fn is_dot(segment:
-        String /* RT-TODO: param type */) { { let lower = segment.to_ascii_lowercase();
-                                                                                        ((lower == ".") || (lower == "%2e")) } } { fn is_dotdot(segment: String /* RT-TODO: param type */) { { let lower = segment.to_ascii_lowercase();
-                                                                                            ((((lower == "..") || (lower == ".%2e")) || (lower == "%2e.")) || (lower == "%2e%2e")) } } { let segments = { let mut __v = raw_path.split((b'/') as char).map(|__s| __s.to_string()).collect::<Vec<_>>().iter().cloned().fold(Vec::new(), |__acc, __x| (|acc, segment| if is_dot(segment) { acc } else { if is_dotdot(segment) { match (acc).as_slice() { [_, rest @ ..] => rest, [] => Vec::new() } } else { { let mut __v = vec![segment];
-                                                                                                   
-                    __v.extend(acc);
-                                                                                                   
-                    __v } } })(__acc, __x));
-                                                                                           
-        __v.reverse();
-                                                                                            __v };
-                                                                                        { fn
-        encode(segment: String /* RT-TODO: param type */) { { let buffer = String::new();
-                                                                                                   
-        { for __c in segment.bytes() { (|c| { let code = (c as i64);
-                                                                                                                    if (((code <= 0x20) || (code >= 0x7f)) || vec![b'"', b'#', b'<', b'>', b'?', b'^', b'`', b'{', b'}'].contains(&c)) { { buffer.push_str(&format!("%%{:02X}", code));
-                                                                                                   
-                                } } else { { buffer.push((c) as char);
-                                                                                                   
-                                } } })(__c);
-                                                                                                   
-                };
-                                                                                                        buffer.clone() } } } { let path = match (segments).as_slice() { [] | [""] => "", _ => { let joined = segments.iter().cloned().map(encode).collect::<Vec<_>>().join("/");
-                                                                                                        { let joined = if ((joined == "") || (joined.as_bytes()[(0) as usize] == b'/')) { joined } else { format!("{}{}", "/", joined) };
-                                                                                                   
-                { let len = std::sync::Mutex::new((joined.len() as i64));
-                                                                                                   
-                    { while (((*len.lock().unwrap()) > 0) &&
-        (joined.as_bytes()[(((*len.lock().unwrap()) - 1)) as usize] == b'/')) { { let mut __g =
-        len.lock().unwrap();
-                                                                                                   
-                                *__g -= 1;
-                                                                                                   
-                                };
-                                                                                                   
-                            };
-                                                                                                   
-                        joined[(0) as usize..((0) + ((*len.lock().unwrap()))) as usize].to_string()
-        } } } } };
-                                                                                                Ok(format!("{}{}", format!("{}{}", format!("{}{}", format!("{}{}", scheme, "://"), host), match port { Some(value) => format!("{}{}", ":", (value).to_string()), None => "" }), path)) } } } } } } } } } } } } } } } } } } } } }
-        }
-    }
-}
-
-//  ConsoleAccess.server: metadata.server or default; the retired
-// console.opencode.ai host maps onto the default server.
-pub fn console_server(metadata: Vec<(String, crate::json::Json)>) -> String {
-    {
-        let server = match metadata.iter().find(|__p| __p.0 == "server").map(|__p| __p.1.clone()) {
-            Some(crate::json::Json::String(value)) => value,
-            _ => console_default_server
-        };
-        {
-            let legacy = "https://console.opencode.ai";
-            if ((((server.len() as i64) >= (legacy.len() as i64)) && (server[(0) as usize..((0) +
-        ((legacy.len() as i64))) as usize].to_string() == legacy)) && (((server.len() as i64) ==
-        (legacy.len() as i64)) || (server.as_bytes()[((legacy.len() as i64)) as usize] == b'/'))) {
-                format!("{}{}", console_default_server, server[((legacy.len() as i64)) as usize..(((legacy.len() as i64)) + (((server.len() as i64) - (legacy.len() as i64)))) as usize].to_string())
+pub fn normalize_server(input: String) -> Result<String, String> {
+    let fail = |message: &str| -> String {
+        format!("Invalid OpenCode server URL: {}", message)
+    };
+    // WHATWG: strip leading/trailing C0-or-space, remove tabs and
+    // newlines anywhere
+    let stripped: String = input
+        .chars()
+        .filter(|c| *c != '\t' && *c != '\n' && *c != '\r')
+        .collect();
+    let input = stripped
+        .trim_matches(|c: char| (c as u32) <= 0x20)
+        .to_string();
+    let bytes = input.as_bytes();
+    let scheme_end = if bytes.is_empty() || !bytes[0].is_ascii_alphabetic() {
+        None
+    } else {
+        let mut found = None;
+        let mut i = 1usize;
+        while i < bytes.len() {
+            if bytes[i] == b':' {
+                found = Some(i);
+                break;
+            } else if bytes[i].is_ascii_alphanumeric()
+                || bytes[i] == b'+'
+                || bytes[i] == b'-'
+                || bytes[i] == b'.'
+            {
+                i += 1;
             } else {
-                server
+                break;
             }
         }
+        found
+    };
+    let index = match scheme_end {
+        None => return Err(fail("Invalid URL")),
+        Some(index) => index,
+    };
+    let scheme = input[..index].to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err(fail("expected HTTP(S)"));
+    }
+    let rest = input[index + 1..].to_string();
+    // special-scheme authority: slashes/backslashes before
+    // the authority are skipped
+    let rest = rest
+        .trim_start_matches(|c| c == '/' || c == '\\')
+        .to_string();
+    let authority_end = rest
+        .find(|c| c == '/' || c == '\\' || c == '?' || c == '#')
+        .unwrap_or(rest.len());
+    let authority = rest[..authority_end].to_string();
+    let tail = rest[authority_end..].to_string();
+    // userinfo is not part of the origin
+    let hostport = match authority.rfind('@') {
+        Some(at) => authority[at + 1..].to_string(),
+        None => authority,
+    };
+    let (host, port_text): (String, Option<String>) = if hostport.starts_with('[') {
+        match hostport.find(']') {
+            Some(close) => {
+                let host = hostport[..close + 1].to_string();
+                let after = hostport[close + 1..].to_string();
+                if after == "" {
+                    (host, None)
+                } else if after.starts_with(':') {
+                    (host, Some(after[1..].to_string()))
+                } else {
+                    (hostport.clone(), Some("invalid".to_string()))
+                }
+            }
+            None => (hostport.clone(), Some("invalid".to_string())),
+        }
+    } else {
+        match hostport.rfind(':') {
+            Some(colon) => (
+                hostport[..colon].to_string(),
+                Some(hostport[colon + 1..].to_string()),
+            ),
+            None => (hostport.clone(), None),
+        }
+    };
+    let port: Result<Option<i64>, ()> = match &port_text {
+        None => Ok(None),
+        Some(text) if text == "" => Ok(None),
+        Some(text) => {
+            if text.bytes().all(|c| c.is_ascii_digit()) {
+                // WHATWG port state: digits accumulate, so any
+                // number of leading zeros is fine and only the
+                // value is capped at 65535
+                let value = text.bytes().fold(0i64, |acc, c| {
+                    std::cmp::min(65536, acc * 10 + (c - b'0') as i64)
+                });
+                if value > 65535 {
+                    Err(())
+                } else if (scheme == "http" && value == 80)
+                    || (scheme == "https" && value == 443)
+                {
+                    Ok(None)
+                } else {
+                    Ok(Some(value))
+                }
+            } else {
+                Err(())
+            }
+        }
+    };
+    let normalized_host = normalize_host(host);
+    let (host, port) = match (normalized_host, port) {
+        (Some(host), Ok(port)) => (host, port),
+        _ => return Err(fail("Invalid URL")),
+    };
+    let raw_path: String = tail
+        .split(|c| c == '?' || c == '#')
+        .next()
+        .unwrap_or("")
+        .replace('\\', "/");
+    // dot-segment resolution, %2e spellings included
+    let is_dot = |segment: &String| {
+        let lower = segment.to_ascii_lowercase();
+        lower == "." || lower == "%2e"
+    };
+    let is_dotdot = |segment: &String| {
+        let lower = segment.to_ascii_lowercase();
+        lower == ".." || lower == ".%2e" || lower == "%2e." || lower == "%2e%2e"
+    };
+    let mut segments: Vec<String> = vec![];
+    for segment in raw_path.split('/') {
+        let segment = segment.to_string();
+        if is_dot(&segment) {
+            continue;
+        } else if is_dotdot(&segment) {
+            segments.pop();
+        } else {
+            segments.push(segment);
+        }
+    }
+    let encode = |segment: &String| -> String {
+        let mut out = String::new();
+        for c in segment.bytes() {
+            if c <= 0x20
+                || c >= 0x7f
+                || [b'"', b'#', b'<', b'>', b'?', b'^', b'`', b'{', b'}'].contains(&c)
+            {
+                out.push_str(&format!("%{:02X}", c));
+            } else {
+                out.push(c as char);
+            }
+        }
+        out
+    };
+    let path = if segments.is_empty() || segments == vec!["".to_string()] {
+        "".to_string()
+    } else {
+        let joined = segments
+            .iter()
+            .map(|segment| encode(segment))
+            .collect::<Vec<String>>()
+            .join("/");
+        let joined = if joined == "" || joined.starts_with('/') {
+            joined
+        } else {
+            format!("/{}", joined)
+        };
+        joined.trim_end_matches('/').to_string()
+    };
+    Ok(format!(
+        "{}://{}{}{}",
+        scheme,
+        host,
+        match port {
+            Some(value) => format!(":{}", value),
+            None => "".to_string(),
+        },
+        path
+    ))
+}
+
+pub fn normalize_host(host: String) -> Option<String> {
+    let hex_value = |c: u8| -> i64 {
+        if c.is_ascii_digit() {
+            (c - b'0') as i64
+        } else if (b'a'..=b'f').contains(&c) {
+            (c - b'a' + 10) as i64
+        } else if (b'A'..=b'F').contains(&c) {
+            (c - b'A' + 10) as i64
+        } else {
+            -1
+        }
+    };
+    if host.len() > 1 && host.starts_with('[') && host.ends_with(']') {
+        // WHATWG host parser: a bracketed host is IPv6
+        let text = host[1..host.len() - 1].to_string();
+        let hex_group = |group: &String| -> Option<i64> {
+            if group.is_empty() || group.len() > 4 {
+                None
+            } else if group.bytes().all(|c| hex_value(c) >= 0) {
+                Some(
+                    group
+                        .bytes()
+                        .fold(0i64, |acc, c| acc * 16 + hex_value(c)),
+                )
+            } else {
+                None
+            }
+        };
+        // an embedded dotted quad is the last two pieces;
+        // its parts are decimal, no leading zeros
+        let expanded: Option<String> = match text.rfind(':') {
+            Some(index) if text[index + 1..].contains('.') => {
+                let part = |text: &String| -> Option<i64> {
+                    if text.is_empty()
+                        || text.len() > 3
+                        || (text.len() > 1 && text.starts_with('0'))
+                        || !text.bytes().all(|c| c.is_ascii_digit())
+                    {
+                        None
+                    } else {
+                        let value: i64 = text.parse().unwrap_or(999);
+                        if value <= 255 {
+                            Some(value)
+                        } else {
+                            None
+                        }
+                    }
+                };
+                let pieces: Vec<String> = text[index + 1..]
+                    .split('.')
+                    .map(|s| s.to_string())
+                    .collect();
+                if pieces.len() == 4 {
+                    match (
+                        part(&pieces[0]),
+                        part(&pieces[1]),
+                        part(&pieces[2]),
+                        part(&pieces[3]),
+                    ) {
+                        (Some(a), Some(b), Some(c), Some(d)) => Some(format!(
+                            "{}:{:x}:{:x}",
+                            &text[..index],
+                            (a << 8) | b,
+                            (c << 8) | d
+                        )),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            }
+            _ => Some(text.clone()),
+        };
+        let text = expanded?;
+        let groups_of = |text: &String| -> Option<Vec<i64>> {
+            if text == "" {
+                Some(vec![])
+            } else {
+                let mut out: Vec<i64> = vec![];
+                for part in text.split(':') {
+                    out.push(hex_group(&part.to_string())?);
+                }
+                Some(out)
+            }
+        };
+        let pieces: Vec<i64> = match text.find("::") {
+            None => match groups_of(&text) {
+                Some(groups) if groups.len() == 8 => groups,
+                _ => return None,
+            },
+            Some(index) => {
+                let left = text[..index].to_string();
+                let right = text[index + 2..].to_string();
+                if right.contains("::") {
+                    return None;
+                }
+                match (groups_of(&left), groups_of(&right)) {
+                    (Some(left), Some(right)) if left.len() + right.len() <= 7 => {
+                        let mut out = vec![0i64; 8];
+                        for (i, value) in left.iter().enumerate() {
+                            out[i] = *value;
+                        }
+                        let offset = 8 - right.len();
+                        for (i, value) in right.iter().enumerate() {
+                            out[offset + i] = *value;
+                        }
+                        out
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        // IPv6 serializer: the first longest zero run,
+        // compressed only when longer than one piece
+        let mut best_start = -1i64;
+        let mut best_len = 0i64;
+        let mut run_start = 0i64;
+        for i in 0..=8i64 {
+            if i < 8 && pieces[i as usize] == 0 {
+                if i == 0 || pieces[(i - 1) as usize] != 0 {
+                    run_start = i;
+                }
+            } else if i > 0 && pieces[(i - 1) as usize] == 0 {
+                let length = i - run_start;
+                if length > best_len {
+                    best_start = run_start;
+                    best_len = length;
+                }
+            }
+        }
+        let join = |first: i64, last: i64| -> String {
+            (first..last)
+                .map(|i| format!("{:x}", pieces[i as usize]))
+                .collect::<Vec<String>>()
+                .join(":")
+        };
+        Some(format!(
+            "[{}]",
+            if best_len < 2 {
+                join(0, 8)
+            } else {
+                format!("{}::{}", join(0, best_start), join(best_start + best_len, 8))
+            }
+        ))
+    } else {
+        // anything else goes through domain-to-ASCII (percent-decoding,
+        // UTS #46 mapping, punycode labels, forbidden domain
+        // code points) and is then read as IPv4 when the ASCII
+        // result ends in a number.
+        let decoded = domain_to_ascii(host)?;
+        // IPv4 number: 0x hex, a leading 0 octal, else
+        // decimal; an empty digit run after the prefix
+        // reads as 0
+        let ipv4_number = |part: &String| -> Option<i64> {
+            if part == "" {
+                return None;
+            }
+            let (radix, digits) = if part.len() >= 2
+                && part.as_bytes()[0] == b'0'
+                && (part.as_bytes()[1] == b'x' || part.as_bytes()[1] == b'X')
+            {
+                (16i64, part[2..].to_string())
+            } else if part.len() >= 2 && part.as_bytes()[0] == b'0' {
+                (8i64, part[1..].to_string())
+            } else {
+                (10i64, part.clone())
+            };
+            if digits == "" {
+                return Some(0);
+            }
+            let mut acc = 0i64;
+            for c in digits.bytes() {
+                let value = hex_value(c);
+                if value < 0 || value >= radix {
+                    return None;
+                }
+                acc = acc * radix + value;
+                if acc > 0xffffffff {
+                    return None;
+                }
+            }
+            Some(acc)
+        };
+        let mut parts: Vec<String> = decoded.split('.').map(|s| s.to_string()).collect();
+        let candidate = if parts.len() >= 2 && parts[parts.len() - 1] == "" {
+            parts[parts.len() - 2].clone()
+        } else {
+            parts.last().cloned().unwrap_or_default()
+        };
+        let ends_in_number = candidate != ""
+            && (candidate.bytes().all(|c| c.is_ascii_digit())
+                || ipv4_number(&candidate).is_some());
+        if !ends_in_number {
+            return Some(decoded);
+        }
+        if parts.len() > 1 && parts[parts.len() - 1] == "" {
+            parts.pop();
+        }
+        if parts.is_empty() || parts.len() > 4 {
+            return None;
+        }
+        let mut numbers: Vec<i64> = vec![];
+        for part in &parts {
+            numbers.push(ipv4_number(part)?);
+        }
+        let count = numbers.len() as i64;
+        for (index, value) in numbers.iter().enumerate() {
+            if index + 1 == numbers.len() {
+                if *value >= (1i64 << (8 * (5 - count))) {
+                    return None;
+                }
+            } else if *value > 255 {
+                return None;
+            }
+        }
+        let mut ipv4 = 0i64;
+        for (index, value) in numbers.iter().enumerate() {
+            if index as i64 == count - 1 {
+                ipv4 += value;
+            } else {
+                ipv4 += value << (8 * (3 - index as i64));
+            }
+        }
+        Some(format!(
+            "{}.{}.{}.{}",
+            (ipv4 >> 24) & 0xff,
+            (ipv4 >> 16) & 0xff,
+            (ipv4 >> 8) & 0xff,
+            ipv4 & 0xff
+        ))
     }
 }
 
-//  ConsoleAccess.headers: bearer plus x-org-id when the sign-in
-// chose an organization.
-pub fn console_headers(access: &str, metadata: Vec<(String, crate::json::Json)>) -> Vec<(String,
-    String)> {
+// ConsoleAccess.server: metadata.server or default; the retired
+// console.opencode.ai host maps onto the default server.
+pub fn console_server(metadata: Vec<(String, crate::json::Json)>) -> String {
+    let server = match metadata.iter().find(|(name, _)| name == "server") {
+        Some((_, crate::json::Json::String(value))) => value.clone(),
+        _ => console_default_server.to_string(),
+    };
+    let legacy = "https://console.opencode.ai";
+    if server.starts_with(legacy)
+        && (server.len() == legacy.len() || server.as_bytes()[legacy.len()] == b'/')
     {
-        let mut __v = vec![("authorization", format!("{}{}", "Bearer ", access))];
-        __v.extend(match metadata.iter().find(|__p| __p.0 == "orgID").map(|__p| __p.1.clone()) {
-                Some(crate::json::Json::String(org_id)) => vec![("x-org-id", org_id)],
-                _ => Vec::new()
-            });
-        __v
+        format!("{}{}", console_default_server, &server[legacy.len()..])
+    } else {
+        server
     }
 }
 
-pub fn console_device_code_request(server: &str) -> (String, crate::json::Json) {
-    (format!("{}{}", server, "/auth/device/code"), crate::json::Json::Object(vec![("client_id",
-        crate::json::Json::String(console_client_id)),
-                ("supports_org_scope", crate::json::Json::Bool(true))]))
+// ConsoleAccess.headers: bearer token, x-org-id when the sign-in
+// chose an organization.
+pub fn console_headers(
+    access: String,
+    metadata: Vec<(String, crate::json::Json)>,
+) -> Vec<(String, String)> {
+    let mut headers = vec![("authorization".to_string(), format!("Bearer {}", access))];
+    if let Some((_, crate::json::Json::String(org_id))) =
+        metadata.iter().find(|(name, _)| name == "orgID")
+    {
+        headers.push(("x-org-id".to_string(), org_id.clone()));
+    }
+    headers
 }
 
-pub fn console_instructions(user_code: &str) -> String {
-    format!("{}{}", "Enter code: ", user_code)
+pub fn console_device_code_request(server: String) -> (String, crate::json::Json) {
+    (
+        format!("{}/auth/device/code", server),
+        crate::json::Json::Object(vec![
+            (
+                "client_id".to_string(),
+                crate::json::Json::String(console_client_id.to_string()),
+            ),
+            (
+                "supports_org_scope".to_string(),
+                crate::json::Json::Bool(true),
+            ),
+        ]),
+    )
 }
 
+pub fn console_instructions(user_code: String) -> String {
+    format!("Enter code: {}", user_code)
+}

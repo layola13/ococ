@@ -6,7 +6,7 @@ use super::p01::*;
 use super::p02::*;
 use super::p03::*;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use super::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 // Spawn engine: one sqrequest or curl process per request.
@@ -194,7 +194,7 @@ pub fn send_stream_spawn(
             drop(stdin);
         });
     }
-    let (sender, receiver) = std::sync::mpsc::channel::<Option<String>>();
+    let (sender, receiver) = super::rt_mpsc::channel::<Option<String>>();
     if let Some(mut stdout) = stdout {
         std::thread::spawn(move || {
             let mut buf = [0u8; 16384];
@@ -226,13 +226,13 @@ pub fn send_stream_spawn(
         )) {
             Ok(Some(chunk)) => Poll::Data(chunk),
             Ok(None) => Poll::Eof,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Poll::Again,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Poll::Eof,
+            Err(super::rt_mpsc::RecvTimeoutError::Timeout) => Poll::Again,
+            Err(super::rt_mpsc::RecvTimeoutError::Disconnected) => Poll::Eof,
         }
     };
     let abort_child = child.clone();
     let abort = move || {
-        if let Some(child) = abort_child.lock().unwrap().as_mut() {
+        if let Some(child) = abort_child.lock().as_mut() {
             let _ = child.kill();
         }
     };
@@ -240,11 +240,11 @@ pub fn send_stream_spawn(
     let finish_child = child.clone();
     let finish_err_path = err_path.clone();
     let mut finish = move || -> (WaitStatus, String) {
-        if *finished.lock().unwrap() {
+        if *finished.lock() {
             return (WaitStatus::Exited(0), String::new());
         }
-        *finished.lock().unwrap() = true;
-        let status = match finish_child.lock().unwrap().take() {
+        *finished.lock() = true;
+        let status = match finish_child.lock().take() {
             Some(mut child) => match child.wait() {
                 Ok(status) => status_of(status),
                 Err(_) => WaitStatus::Exited(-1),
@@ -261,9 +261,8 @@ pub fn send_stream_spawn(
     run_source(on_info, &request, on_chunk, &mut poll, &abort, &mut finish)
 }
 
-fn status_of(status: std::process::ExitStatus) -> WaitStatus {
+fn status_of(status: super::ExitStatus) -> WaitStatus {
     {
-        use std::os::unix::process::ExitStatusExt;
         if let Some(code) = status.code() {
             return WaitStatus::Exited(code as i64);
         }
@@ -324,9 +323,9 @@ pub fn send_stream_pooled(
         (WaitStatus::Exited(0), String::new())
     };
     let result = run_source(on_info, request, on_chunk, &mut poll, &abort, &mut finish)?;
-    if *entry.host_died.lock().unwrap()
-        && !*entry.head_seen.lock().unwrap()
-        && !*entry.fetch_error.lock().unwrap()
+    if *entry.host_died.lock()
+        && !*entry.head_seen.lock()
+        && !*entry.fetch_error.lock()
     {
         Ok(PooledOutcome::RetrySpawn)
     } else {
@@ -528,7 +527,7 @@ pub fn send_stream(
 pub fn send_sse(
     include_done: Option<bool>,
     events: Option<Vec<String>>,
-    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync>>,
+    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync + Drop>>,
     on_info: Option<&dyn Fn(ResponseInfo)>,
     request: &Request,
     on_payload: &mut dyn FnMut(&str) -> Result<(), StreamException>,
@@ -541,7 +540,7 @@ pub fn send_sse(
     let info: Arc<Mutex<Option<ResponseInfo>>> = Arc::new(Mutex::new(None));
     let info_slot = info.clone();
     let on_info_wrapped = move |received: ResponseInfo| {
-        *info_slot.lock().unwrap() = Some(received.clone());
+        *info_slot.lock() = Some(received.clone());
         if let Some(callback) = on_info {
             callback(received);
         }
@@ -549,14 +548,14 @@ pub fn send_sse(
     let feed_parser = parser.clone();
     let mut on_chunk = |chunk: &str| -> Result<(), StreamException> {
         let payloads = {
-            let mut parser = feed_parser.lock().unwrap();
+            let mut parser = feed_parser.lock();
             crate::stream::feed(&mut parser, chunk)
                 .map_err(StreamException::FramingError)?
         };
         for payload in &payloads {
             on_payload(payload)?;
         }
-        if crate::stream::stopped(&feed_parser.lock().unwrap()) {
+        if crate::stream::stopped(&feed_parser.lock()) {
             return Err(StreamException::StopStream);
         }
         Ok(())
@@ -568,7 +567,7 @@ pub fn send_sse(
             // before the first payload on the real engines; the
             // simulation engine never calls on_info and answers 200
             // text/event-stream, which is the fallback here.
-            Ok(Ok(info.lock().unwrap().clone().unwrap_or(ResponseInfo {
+            Ok(Ok(info.lock().clone().unwrap_or(ResponseInfo {
                 status: 200,
                 headers: vec![(
                     "content-type".to_string(),
@@ -580,7 +579,7 @@ pub fn send_sse(
             // framing.ts decoder failure: InvalidOutput on route "sse".
             Ok(Err(Error {
                 retryable: false,
-                http: info.lock().unwrap().as_ref().map(|info| {
+                http: info.lock().as_ref().map(|info| {
                     crate::provider_error::HttpContext {
                         url: request.url.clone(),
                         status: info.status,
@@ -593,7 +592,7 @@ pub fn send_sse(
         Err(exn) => Err(exn),
         Ok(Err(e)) => Ok(Err(e)),
         Ok(Ok(info)) => {
-            let _ = crate::stream::finish(&mut parser.lock().unwrap());
+            let _ = crate::stream::finish(&mut parser.lock());
             Ok(Ok(info))
         }
     }
@@ -602,19 +601,19 @@ pub fn send_sse(
 pub fn collect_sse(
     include_done: Option<bool>,
     events: Option<Vec<String>>,
-    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync>>,
+    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync + Drop>>,
     request: &Request,
 ) -> Result<Result<(ResponseInfo, Vec<String>), Error>, StreamException> {
     let payloads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = payloads.clone();
     let mut on_payload = move |payload: &str| -> Result<(), StreamException> {
-        sink.lock().unwrap().insert(0, payload.to_string());
+        sink.lock().insert(0, payload.to_string());
         Ok(())
     };
     match send_sse(include_done, events, terminal, None, request, &mut on_payload)? {
         Err(e) => Ok(Err(e)),
         Ok(info) => {
-            let mut payloads = payloads.lock().unwrap().clone();
+            let mut payloads = payloads.lock().clone();
             payloads.reverse();
             Ok(Ok((info, payloads)))
         }
@@ -680,7 +679,7 @@ where
     let step_parser = parser.clone();
     let mut step = |payload: &str| -> Result<(), StreamException> {
         let result = {
-            let mut parser = step_parser.lock().unwrap();
+            let mut parser = step_parser.lock();
             crate::provider_openai::step(&mut parser, payload)
         };
         match result {
@@ -705,7 +704,7 @@ where
     let info: Arc<Mutex<Option<ResponseInfo>>> = Arc::new(Mutex::new(None));
     let info_slot = info.clone();
     let on_info = move |received: ResponseInfo| {
-        *info_slot.lock().unwrap() = Some(received);
+        *info_slot.lock() = Some(received);
     };
     let http = |info: &Arc<Mutex<Option<ResponseInfo>>>| {
         info.lock()
@@ -730,11 +729,11 @@ where
         Err(exn) => Err(exn),
         Ok(Err(e)) => Ok(Err(e)),
         Ok(Ok(info_value)) => {
-            if parser.lock().unwrap().finished {
+            if parser.lock().finished {
                 Ok(Ok(info_value))
             } else {
                 let result = {
-                    let mut parser = parser.lock().unwrap();
+                    let mut parser = parser.lock();
                     crate::provider_openai::finish_events(&mut parser)
                 };
                 match result {
@@ -767,7 +766,7 @@ where
     let step_parser = parser.clone();
     let mut step = |payload: &str| -> Result<(), StreamException> {
         let result = {
-            let mut parser = step_parser.lock().unwrap();
+            let mut parser = step_parser.lock();
             crate::provider_anthropic::step(&mut parser, payload)
         };
         match result {
@@ -792,7 +791,7 @@ where
     let info: Arc<Mutex<Option<ResponseInfo>>> = Arc::new(Mutex::new(None));
     let info_slot = info.clone();
     let on_info = move |received: ResponseInfo| {
-        *info_slot.lock().unwrap() = Some(received);
+        *info_slot.lock() = Some(received);
     };
     // includeRaw sees frames outside the named event set too.
     // anthropic-messages defines no terminal predicate in the
@@ -816,7 +815,7 @@ where
         &mut step,
     ) {
         Err(StreamException::ProviderError(e)) => Ok(Err(of_provider_error(
-            info.lock().unwrap().as_ref().map(|info| {
+            info.lock().as_ref().map(|info| {
                 (request.url.clone(), info.status, info.headers.clone())
             }),
             &e,
@@ -824,7 +823,7 @@ where
         Err(exn) => Err(exn),
         Ok(Err(e)) => Ok(Err(e)),
         Ok(Ok(info_value)) => {
-            if parser.lock().unwrap().finished {
+            if parser.lock().finished {
                 Ok(Ok(info_value))
             } else {
                 Ok(Err(Error {
@@ -852,11 +851,11 @@ pub fn send_collect(
     let buf: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
     let sink = buf.clone();
     let mut on_chunk = move |chunk: &str| -> Result<(), StreamException> {
-        sink.lock().unwrap().push_str(chunk);
+        sink.lock().push_str(chunk);
         Ok(())
     };
     match send_stream(None, request, &mut on_chunk)? {
-        Ok(info) => Ok(Ok((info, buf.lock().unwrap().clone()))),
+        Ok(info) => Ok(Ok((info, buf.lock().clone()))),
         Err(e) => Ok(Err(e)),
     }
 }

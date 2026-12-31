@@ -133,7 +133,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 };
             (
                 super::close_dialog(super::State { settings_stored: settings_stored, ..state }),
-                super::Action::Setting_changed(("diffs.wrap".to_string(), crate::tui_dialogs::SettingValue::SString(next))),
+                super::Action::Setting_changed("diffs.wrap".to_string(), crate::tui_dialogs::SettingValue::SString(next)),
             )
         }
         "session.toggle.scrollbar" => {
@@ -142,7 +142,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                 super::close_dialog(
                     super::State { screens: crate::tui_screens::Data { session_scrollbar: next, ..state.screens }, ..state },
                 ),
-                super::Action::Setting_changed(("session.scrollbar".to_string(), crate::tui_dialogs::SettingValue::SBool(next))),
+                super::Action::Setting_changed("session.scrollbar".to_string(), crate::tui_dialogs::SettingValue::SBool(next)),
             )
         }
         "session.toggle.thinking" => {
@@ -157,10 +157,10 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                     ..state
                 },
                 ),
-                super::Action::Setting_changed((
+                super::Action::Setting_changed(
                     "session.thinking".to_string(),
                     crate::tui_dialogs::SettingValue::SString(if next { "show".to_string() } else { "hide".to_string() }),
-                )),
+                ),
             )
         }
         "session.toggle.exploration_grouping" => {
@@ -175,10 +175,10 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
                     ..state
                 },
                 ),
-                super::Action::Setting_changed((
+                super::Action::Setting_changed(
                     "session.grouping".to_string(),
                     crate::tui_dialogs::SettingValue::SString(if next { "auto".to_string() } else { "none".to_string() }),
-                )),
+                ),
             )
         }
         "session.verbosity.cycle" => {
@@ -202,7 +202,7 @@ pub fn dispatch_command_b(state: super::State, command: String) -> (super::State
             );
             (
                 super::anchor_after_auto_fold(state, after, ()),
-                super::Action::Setting_changed(("session.verbosity".to_string(), crate::tui_dialogs::SettingValue::SString(next))),
+                super::Action::Setting_changed("session.verbosity".to_string(), crate::tui_dialogs::SettingValue::SString(next)),
             )
         }
         "session.compaction.toggle" => {
@@ -285,9 +285,9 @@ pub fn dispatch_command(state: super::State, command: String) -> (super::State, 
             super::Action::Continue,
         )
     } else {
-        match dispatch_command_a(&state, command.clone()) {
-            Some(__rt_r) => __rt_r,
-            None => dispatch_command_b(state, command),
+        match super::dispatch_command_a(state, command.clone()) {
+            (__s, Some(__a)) => (__s, __a),
+            (__s, None) => dispatch_command_b(__s, command),
         }
     }
 }
@@ -484,7 +484,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
                                 };
                                 (
                                     super::State { dialog: Some((super::DialogKind::Settings, dialog)), ..state },
-                                    super::Action::Setting_changed((crate::tui_dialogs::setting_id(setting), next)),
+                                    super::Action::Setting_changed(crate::tui_dialogs::setting_id(setting), next),
                                 )
                             }
                         }
@@ -496,7 +496,7 @@ pub fn change_setting(state: super::State, dialog: crate::tui_dialog::State, dir
 }
 
 // --- connect subviews (dialog-integration.tsx) ---
-pub fn connect_integration(state: super::State, id: String) -> Option<super::RtUnknown> {
+pub fn connect_integration(state: &super::State, id: String) -> Option<crate::connect::Integration> {
     state.integrations.clone().into_iter().find(|__rt_x| { let item = __rt_x.clone(); item.id == id })
 }
 
@@ -521,9 +521,9 @@ pub fn set_connect_attempt(state: super::State, attempt: i64) -> super::State {
                 cp_cursor: 0,
             };
             if attempt.mode == crate::connect::Mode::Code {
-                super::set_connect_view(state, Some(super::ConnectView::Connect_oauth_code((prompt, attempt))))
+                super::set_connect_view(state, Some(super::ConnectView::Connect_oauth_code(prompt, attempt)))
             } else if attempt.paste {
-                super::set_connect_view(state, Some(super::ConnectView::Connect_oauth_paste((prompt, attempt))))
+                super::set_connect_view(state, Some(super::ConnectView::Connect_oauth_paste(prompt, attempt)))
             } else {
                 super::set_connect_view(
                     state,
@@ -586,18 +586,18 @@ pub fn set_connect_error(state: super::State, error: String) -> super::State {
                 state,
                 Some(super::ConnectView::Connect_key(super::ConnectPrompt { cp_error: Some(error), ..prompt })),
             ),
-        Some(super::ConnectView::Connect_oauth_code((prompt, attempt))) =>
+        Some(super::ConnectView::Connect_oauth_code(prompt, attempt)) =>
             super::set_connect_view(
                 state,
                 Some(
-                super::ConnectView::Connect_oauth_code((super::ConnectPrompt { cp_error: Some(error), ..prompt }, attempt)),
+                super::ConnectView::Connect_oauth_code(super::ConnectPrompt { cp_error: Some(error), ..prompt }, attempt),
             ),
             ),
-        Some(super::ConnectView::Connect_oauth_paste((prompt, attempt))) =>
+        Some(super::ConnectView::Connect_oauth_paste(prompt, attempt)) =>
             super::set_connect_view(
                 state,
                 Some(
-                super::ConnectView::Connect_oauth_paste((super::ConnectPrompt { cp_error: Some(error), ..prompt }, attempt)),
+                super::ConnectView::Connect_oauth_paste(super::ConnectPrompt { cp_error: Some(error), ..prompt }, attempt),
             ),
             ),
         _ => state,
@@ -783,7 +783,7 @@ pub fn open_connect_method(state: super::State, choice: crate::connect::Choice) 
                 let (state, _action) = super::open_connect_method_direct(state, choice);
                 (
                     state,
-                    super::Action::Connect_form_answer((integration.id, form.cf_method, super::connect_form_answers(form))),
+                    super::Action::Connect_form_answer(integration.id, form.cf_method, super::connect_form_answers(form)),
                 )
             }
         }
@@ -839,7 +839,7 @@ pub fn open_connect_method_direct(state: super::State, choice: crate::connect::C
     };
     let state = super::set_connect_view(state, Some(view));
     match message {
-        Some(method_value) => (state, super::Action::Connect_method_selected((integration.id, method_value))),
+        Some(method_value) => (state, super::Action::Connect_method_selected(integration.id, method_value)),
         None => (state, super::Action::Continue),
     }
 }

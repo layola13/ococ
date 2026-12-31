@@ -1,309 +1,913 @@
-// Ported from lib/provider_zai_venice.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/provider_zai_venice.ml (ococ 0.1.249), part 2 of 2.
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn decorate_finish(parser: RtAny, events: RtAny) -> RtAny {
-      rt_list_concat_map
-        (fun event ->
-          match event with
-          | crate::turn::Reasoning_end r ->
-              let delta =
-                if parser.pending != "" then
-                  [
-                    crate::turn::Reasoning_delta
-                      { id = r.id; text = parser.pending; native = None };
-                  ]
-                else []
-              ;
-              parser.pending <- "";
-              delta
-              @ [
-                  crate::turn::Reasoning_end
-                    {
-                      r with
-                      native =
-                        venice_native parser reasoning_end: true r.native;
-                    };
-                ]
-          | crate::turn::Text_end t ->
-              [ crate::turn::Text_end { t with native = venice_native parser t.native } ]
-          | crate::turn::Tool_call c ->
-              [
-                crate::turn::Tool_call
-                  {
-                    c with
-                    native = venice_native parser tool_id: c.id c.native;
-                  };
-              ]
-          | crate::turn::Tool_input_end t ->
-              [
-                crate::turn::Tool_input_end
-                  {
-                    t with
-                    native = venice_native parser tool_id: t.id t.native;
-                  };
-              ]
-          | crate::turn::Finish f ->
-              let native =
-                match parser.usage_native with
-                | Some usage ->
-                    let existing = rt_option_value f.native default: [] ;
-                    Some
-                      (("venice", usage)
-                       :: rt_list_filter (fun (k, _) -> k != "venice") existing)
-                | None -> f.native
-              ;
-              [ crate::turn::Finish { f with native } ]
-          | other -> [ other ])
-        events
+use super::p01::*;
+use crate::message::Json;
+use crate::provider_openai;
+use crate::turn::Event;
+
+// ---------- Venice identity ----------
+
+pub const venice_adapter: &str = "venice-chat";
+pub const venice_api_name: &str = "chat-completions";
+pub const venice_provider: &str = "venice";
+pub const venice_metadata_key: &str = "venice";
+pub const venice_env: &str = "VENICE_API_KEY";
+pub const venice_base_url: &str = "https://api.venice.ai/api/v1";
+pub const venice_path: &str = "/chat/completions";
+pub const venice_max_tokens_field: &str = "max_completion_tokens";
+// capabilities: cache.affinity = true
+
+pub fn venice_url(base_url: &str, query: &[(String, String)]) -> String {
+    let qs = if query.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "?{}",
+            query
+                .iter()
+                .map(|(key, value)| format!("{}={}", key, value))
+                .collect::<Vec<String>>()
+                .join("&")
+        )
+    };
+    format!("{}{}{}", base_url, venice_path, qs)
 }
 
-// RT-TODO: compile-loop fix: list append, match arms/application
-pub fn venice_finish_events(parser: RtAny) -> RtAny {
-      /* Opaque-only scalar reasoning still needs a canonical part. */
-      let prefix =
-        if parser.encrypted && not parser.shared.reasoning_open then {
-          parser.shared.reasoning_open <- true;
-          [ crate::turn::Reasoning_start { id = "reasoning-0"; native = None } ]
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct VeniceParameters {
+    pub enable_web_search: Option<String>,
+    pub enable_web_scraping: Option<bool>,
+    pub enable_web_citations: Option<bool>,
+    pub enable_x_search: Option<bool>,
+    pub strip_thinking_response: Option<bool>,
+    pub disable_thinking: Option<bool>,
+    pub include_venice_system_prompt: Option<bool>,
+    pub character_slug: Option<String>,
+    pub include_search_results_in_stream: Option<bool>,
+    pub return_search_results_as_documents: Option<bool>,
+}
+pub type venice_parameters = VeniceParameters; // OCaml type name alias
+
+pub fn empty_venice_parameters() -> VeniceParameters {
+    VeniceParameters {
+        enable_web_search: None,
+        enable_web_scraping: None,
+        enable_web_citations: None,
+        enable_x_search: None,
+        strip_thinking_response: None,
+        disable_thinking: None,
+        include_venice_system_prompt: None,
+        character_slug: None,
+        include_search_results_in_stream: None,
+        return_search_results_as_documents: None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct VeniceReasoning {
+    pub effort: Option<String>,
+    pub enabled: Option<bool>,
+    pub summary: Option<String>,
+}
+pub type venice_reasoning = VeniceReasoning; // OCaml type name alias
+
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct VeniceOptions {
+    pub reasoning_effort: Option<String>,
+    pub reasoning: Option<VeniceReasoning>,
+    pub parameters: VeniceParameters,
+    pub prompt_cache_key: Option<String>,
+    pub prompt_cache_retention: Option<String>,
+    pub parallel_tool_calls: Option<bool>,
+    pub max_completion_tokens: Option<i64>,
+    pub max_tokens: Option<i64>,
+    pub min_p: Option<f64>,
+    pub repetition_penalty: Option<f64>,
+    pub stop_token_ids: Option<Vec<i64>>,
+    pub logprobs: Option<bool>,
+    pub top_logprobs: Option<i64>,
+    pub max_temp: Option<f64>,
+    pub min_temp: Option<f64>,
+    pub response_format: Option<Json>,
+    pub user: Option<String>,
+}
+pub type venice_options = VeniceOptions; // OCaml type name alias
+
+pub fn empty_venice_options() -> VeniceOptions {
+    VeniceOptions {
+        reasoning_effort: None,
+        reasoning: None,
+        parameters: empty_venice_parameters(),
+        prompt_cache_key: None,
+        prompt_cache_retention: None,
+        parallel_tool_calls: None,
+        max_completion_tokens: None,
+        max_tokens: None,
+        min_p: None,
+        repetition_penalty: None,
+        stop_token_ids: None,
+        logprobs: None,
+        top_logprobs: None,
+        max_temp: None,
+        min_temp: None,
+        response_format: None,
+        user: None,
+    }
+}
+
+pub const venice_native_keys: [&str; 17] = [
+    "reasoningEffort",
+    "reasoning",
+    "veniceParameters",
+    "promptCacheKey",
+    "promptCacheRetention",
+    "parallelToolCalls",
+    "maxCompletionTokens",
+    "maxTokens",
+    "minP",
+    "repetitionPenalty",
+    "stopTokenIds",
+    "logprobs",
+    "topLogprobs",
+    "maxTemp",
+    "minTemp",
+    "responseFormat",
+    "user",
+];
+
+#[derive(Clone, Debug, Drop)]
+pub enum VeniceMessage {
+    Chat_message(provider_openai::Message),
+    Assistant {
+        text: String,
+        reasoning: Option<String>,
+        encrypted_reasoning: Option<String>,
+        reasoning_details: Option<Json>,
+        message_signature: Option<String>,
+        tool_calls: Vec<(provider_openai::ToolCall, Option<String>)>,
+    },
+}
+pub type venice_message = VeniceMessage; // OCaml type name alias
+
+pub fn lower_venice_message(message: &VeniceMessage) -> Option<Json> {
+    match message {
+        VeniceMessage::Chat_message(message) => Some(provider_openai::lower_message(
+            &Vec::new(),
+            false,
+            &provider_openai::default_reasoning_replay(),
+            message,
+        )),
+        VeniceMessage::Assistant {
+            text,
+            reasoning,
+            encrypted_reasoning,
+            reasoning_details,
+            message_signature,
+            tool_calls,
+        } => {
+            if text.is_empty()
+                && tool_calls.is_empty()
+                && reasoning.is_none()
+                && encrypted_reasoning.is_none()
+                && reasoning_details.is_none()
+            {
+                // empty intervening assistant messages are dropped
+                return None;
+            }
+            let mut fields = vec![
+                ("role".to_string(), str("assistant")),
+                (
+                    "content".to_string(),
+                    if text.is_empty() && !tool_calls.is_empty() {
+                        Json::Null
+                    } else {
+                        str(text)
+                    },
+                ),
+            ];
+            fields = provider_openai::opt_field(
+                "reasoning_content",
+                encrypted_reasoning
+                    .as_deref()
+                    .or(reasoning.as_deref())
+                    .map(str),
+                fields,
+            );
+            fields = provider_openai::opt_field(
+                "reasoning_details",
+                reasoning_details.clone(),
+                fields,
+            );
+            fields = provider_openai::opt_field(
+                "thought_signature",
+                message_signature.as_deref().map(str),
+                fields,
+            );
+            if !tool_calls.is_empty() {
+                fields.push((
+                    "tool_calls".to_string(),
+                    Json::Array(
+                        tool_calls
+                            .iter()
+                            .map(|(call, signature)| {
+                                let call_fields = vec![
+                                    ("id".to_string(), str(&call.id)),
+                                    ("type".to_string(), str("function")),
+                                    (
+                                        "function".to_string(),
+                                        obj(vec![
+                                            ("name".to_string(), str(&call.name)),
+                                            (
+                                                "arguments".to_string(),
+                                                str(&provider_openai::json_to_string(
+                                                    &call.input,
+                                                )),
+                                            ),
+                                        ]),
+                                    ),
+                                ];
+                                obj(provider_openai::opt_field(
+                                    "thought_signature",
+                                    signature.as_deref().map(str),
+                                    call_fields,
+                                ))
+                            })
+                            .collect(),
+                    ),
+                ));
+            }
+            Some(obj(fields))
         }
-        else []
-      ;
-      match crate::provider_openai::finish_events parser.shared with
-      | Ok events -> Ok (prefix @ decorate_finish parser events)
-      | Error e -> Error e
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn capture_details(parser: RtAny, delta: RtAny) -> RtAny {
-      match field "reasoning_details" delta with
-      | Some (crate::message::Array items) ->
-          rt_list_iter
-            (fun item ->
-              if string_field "type" item = Some "reasoning.text" then {
-                parser.detail_seen <- true;
-                parser.detail_text <-
-                  parser.detail_text
-                  + rt_option_value (string_field "text" item) default: "";
-                (match string_field "signature" item with
-                 | Some _ as v -> parser.detail_signature <- v
-                 | None -> ());
-                (match string_field "format" item with
-                 | Some _ as v -> parser.detail_format <- v
-                 | None -> ());
-                match crate::provider_openai::int_field "index" item with
-                | Some _ as v -> parser.detail_index <- v
-                | None -> ()
-              })
-            items
-      | _ -> ()
+pub fn venice_parameters_json(parameters: &VeniceParameters) -> Json {
+    let mut fields = Vec::new();
+    let mut add = |field_name: &str, value: Option<Json>, fields: Vec<(String, Json)>| {
+        provider_openai::opt_field(field_name, value, fields)
+    };
+    fields = add(
+        "enable_web_search",
+        parameters.enable_web_search.as_deref().map(str),
+        fields,
+    );
+    fields = add(
+        "enable_web_scraping",
+        parameters.enable_web_scraping.map(Json::Bool),
+        fields,
+    );
+    fields = add(
+        "enable_web_citations",
+        parameters.enable_web_citations.map(Json::Bool),
+        fields,
+    );
+    fields = add(
+        "enable_x_search",
+        parameters.enable_x_search.map(Json::Bool),
+        fields,
+    );
+    fields = add(
+        "strip_thinking_response",
+        parameters.strip_thinking_response.map(Json::Bool),
+        fields,
+    );
+    fields = add(
+        "disable_thinking",
+        parameters.disable_thinking.map(Json::Bool),
+        fields,
+    );
+    // Match the previous Venice SDK default, not the gateway's prompt.
+    fields = add(
+        "include_venice_system_prompt",
+        Some(Json::Bool(
+            parameters.include_venice_system_prompt.unwrap_or(false),
+        )),
+        fields,
+    );
+    fields = add(
+        "character_slug",
+        parameters.character_slug.as_deref().map(str),
+        fields,
+    );
+    fields = add(
+        "include_search_results_in_stream",
+        parameters
+            .include_search_results_in_stream
+            .map(Json::Bool),
+        fields,
+    );
+    fields = add(
+        "return_search_results_as_documents",
+        parameters
+            .return_search_results_as_documents
+            .map(Json::Bool),
+        fields,
+    );
+    obj(fields)
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
-pub fn venice_step_inner(parser: RtAny, payload: RtAny) -> RtAny {
-      if payload = "[DONE]" then venice_finish_events parser
-      else
-        match crate::stream::json::parse_opt payload with
-        | None ->
-            Error
-              {
-                crate::provider_openai::message = "Invalid venice-chat stream event";
-                problem = "unknown";
-                status = None;
-                code = None; retry_after_ms = None; body = None; http = None; cause = None;
-              }
-        | Some json -> (
-            match field "error" json with
-            | Some (crate::message::String message) ->
-                let issues =
-                  match field "issues" json with
-                  | Some (crate::message::Array items) ->
-                      rt_list_map
-                        (fun item ->
-                          let path =
-                            match field "path" item with
-                            | Some (crate::message::Array parts) ->
-                                rt_string_concat "."
-                                  (rt_list_map
-                                     (function
-                                       | crate::message::String s -> s
-                                       | crate::message::Int i -> string_of_int i
-                                       | _ -> "")
-                                     parts)
-                            | _ -> ""
-                          ;
-                          let msg =
-                            rt_option_value (string_field "message" item) default: ""
-                          ;
-                          if path = "" then msg else path + ": " + msg)
-                        items
-                  | _ -> []
-                ;
-                Error
-                  ( crate_::provider_openai::classify
-                     message: (rt_string_concat "; " (message :: issues))
-                     raw_body: payload ())
-            | _ ->
-                let choice =
-                  match field "choices" json with
-                  | Some (crate::message::Array (first :: _)) -> Some first
-                  | _ -> None
-                ;
-                let delta =
-                  rt_option_bind choice (fun c -> field "delta" c)
-                  |> rt_option_value default: (crate::message::Object [])
-                ;
-                capture_details parser delta;
-                (match string_field "thought_signature" delta with
-                 | Some _ as v -> parser.signature <- v
-                 | None -> ());
-                (match field "usage" json with
-                 | Some usage -> parser.usage_native <- Some usage
-                 | None -> ());
-                let scalar =
-                  rt_option_value (string_field "reasoning_content" delta)
-                    default: ""
-                ;
-                let text = parser.pending + scalar ;
-                let marker = find_sub text encrypted_marker ;
-                let pending_len =
-                  if marker != None || parser.encrypted then 0
-                  else
-                    let max_len =
-                      min (rt_string_length text)
-                        (rt_string_length encrypted_marker - 1)
-                    ;
-                    let go len =
-                      if len = 0 then 0
-                      else if
-                        ends_with text (rt_string_sub encrypted_marker 0 len)
-                      then len
-                      else go (len - 1)
-                    ;
-                    go max_len
-                ;
-                let visible =
-                  if parser.encrypted then ""
-                  else
-                    match marker with
-                    | Some i -> rt_string_sub text 0 i
-                    | None ->
-                        rt_string_sub text 0 (rt_string_length text - pending_len)
-                ;
-                /* Rewrite delta reasoning_content to the visible part and
-                   map cache_creation_input_tokens to cache_write_tokens. */
-                let delta' =
-                  if visible = "" then remove_field "reasoning_content" delta
-                  else set_field "reasoning_content" (str visible) delta
-                ;
-                let json =
-                  match choice with
-                  | Some c ->
-                      let choices =
-                        match field "choices" json with
-                        | Some (crate::message::Array (_ :: rest)) ->
-                            crate::message::Array (set_field "delta" delta' c :: rest)
-                        | other -> rt_option_value other default: (crate::message::Array [])
-                      ;
-                      set_field "choices" choices json
-                  | None -> json
-                ;
-                let json =
-                  match field "usage" json with
-                  | Some usage -> (
-                      match field "prompt_tokens_details" usage with
-                      | Some details
-                        when field "cache_write_tokens" details = None -> (
-                          match field "cache_creation_input_tokens" details with
-                          | Some v ->
-                              set_field "usage"
-                                (set_field "prompt_tokens_details"
-                                   (set_field "cache_write_tokens" v details)
-                                   usage)
-                                json
-                          | None -> json)
-                      | _ -> json)
-                  | None -> json
-                ;
-                let payload' = crate::provider_openai::json_to_string json ;
-                (match crate::provider_openai::step parser.shared payload' with
-                 | Error e -> Error e
-                 | Ok events ->
-                     /* Capture tool signatures after the shared step so
-                        index-only deltas resolve to known tool ids. */
-                     (match field "tool_calls" delta with
-                      | Some (crate::message::Array calls) ->
-                          rt_list_iter
-                            (fun call ->
-                              match string_field "thought_signature" call with
-                              | Some signature ->
-                                  let id =
-                                    match string_field "id" call with
-                                    | Some _ as v -> v
-                                    | None -> (
-                                        match
-                                          crate::provider_openai::int_field "index" call
-                                        with
-                                        | Some index -> (
-                                            match
-                                              rt_hashtbl_find_opt
-                                                parser.shared.tools index
-                                            with
-                                            | Some tool -> tool.id
-                                            | None -> None)
-                                        | None -> None)
-                                  ;
-                                  (match id with
-                                   | Some id ->
-                                       rt_hashtbl_replace parser.tool_signatures id
-                                         signature
-                                   | None -> ())
-                              | None -> ())
-                            calls
-                      | _ -> ());
-                     parser.pending <-
-                       (if pending_len = 0 then ""
-                        else
-                          rt_string_sub text
-                            (rt_string_length text - pending_len)
-                            pending_len);
-                     parser.reasoning_raw <- parser.reasoning_raw + scalar;
-                     parser.encrypted <- parser.encrypted || marker != None;
-                     Ok events))
+pub fn venice_body(
+    options: &VeniceOptions,
+    affinity: Option<&str>,
+    cache_none: bool,
+    top_k: Option<i64>,
+    disable_parallel_tool_use: Option<bool>,
+    request: &provider_openai::Request,
+    messages: &[VeniceMessage],
+) -> Json {
+    let base = provider_openai::body(request);
+    let base = set_field(
+        "messages",
+        Json::Array(
+            messages
+                .iter()
+                .filter_map(lower_venice_message)
+                .collect(),
+        ),
+        base,
+    );
+    let base = remove_field("store", base);
+    let base = remove_field("reasoning_effort", base);
+    let max_completion = options
+        .max_completion_tokens
+        .or(options.max_tokens)
+        .or(request.max_tokens);
+    let base = opt_set(
+        "max_completion_tokens",
+        max_completion.map(Json::Int),
+        base,
+    );
+    let reasoning = match (&options.reasoning, &options.reasoning_effort) {
+        (reasoning, None) => reasoning.clone(),
+        (None, Some(effort)) => Some(VeniceReasoning {
+            effort: Some(effort.clone()),
+            enabled: None,
+            summary: None,
+        }),
+        (Some(reasoning), Some(effort)) => {
+            let mut reasoning = reasoning.clone();
+            reasoning.effort = Some(effort.clone());
+            Some(reasoning)
+        }
+    };
+    let base = opt_set(
+        "reasoning",
+        reasoning.as_ref().map(|reasoning| {
+            let fields = provider_openai::opt_field(
+                "effort",
+                reasoning.effort.as_deref().map(str),
+                Vec::new(),
+            );
+            let fields = provider_openai::opt_field(
+                "enabled",
+                reasoning.enabled.map(Json::Bool),
+                fields,
+            );
+            obj(provider_openai::opt_field(
+                "summary",
+                reasoning.summary.as_deref().map(str),
+                fields,
+            ))
+        }),
+        base,
+    );
+    let base = set_field(
+        "venice_parameters",
+        venice_parameters_json(&options.parameters),
+        base,
+    );
+    let base = if cache_none {
+        remove_field("prompt_cache_key", base)
+    } else {
+        opt_set(
+            "prompt_cache_key",
+            options
+                .prompt_cache_key
+                .as_deref()
+                .or(affinity)
+                .map(str),
+            base,
+        )
+    };
+    let base = opt_set(
+        "prompt_cache_retention",
+        options.prompt_cache_retention.as_deref().map(str),
+        base,
+    );
+    let parallel = options
+        .parallel_tool_calls
+        .or_else(|| disable_parallel_tool_use.map(|disabled| !disabled));
+    let base = opt_set("parallel_tool_calls", parallel.map(Json::Bool), base);
+    let base = opt_set("min_p", options.min_p.map(Json::Float), base);
+    let base = opt_set("top_k", top_k.map(Json::Int), base);
+    let base = opt_set(
+        "repetition_penalty",
+        options.repetition_penalty.map(Json::Float),
+        base,
+    );
+    let base = opt_set(
+        "stop_token_ids",
+        options.stop_token_ids.as_ref().map(|ids| {
+            Json::Array(ids.iter().map(|id| Json::Int(*id)).collect())
+        }),
+        base,
+    );
+    let base = opt_set("logprobs", options.logprobs.map(Json::Bool), base);
+    let base = opt_set("top_logprobs", options.top_logprobs.map(Json::Int), base);
+    let base = opt_set("max_temp", options.max_temp.map(Json::Float), base);
+    let base = opt_set("min_temp", options.min_temp.map(Json::Float), base);
+    let base = opt_set("response_format", options.response_format.clone(), base);
+    opt_set("user", options.user.as_deref().map(str), base)
 }
 
-pub fn venice_step(parser: RtAny, payload: RtAny) -> RtAny {
-      crate::turn::with_raw parser.include_raw payload
-        (venice_step_inner parser payload)
+// ---------- Venice stream parser ----------
+
+pub const encrypted_marker: &str = "__ENCRYPTED_REASONING__";
+
+#[derive(Clone, Debug, Drop)]
+pub struct VeniceParser {
+    pub shared: provider_openai::Parser,
+    pub include_raw: bool,
+    pub pending: String,
+    pub reasoning_raw: String,
+    pub encrypted: bool,
+    pub signature: Option<String>,
+    pub tool_signatures: std::collections::HashMap<String, String>,
+    pub detail_text: String,
+    pub detail_signature: Option<String>,
+    pub detail_format: Option<String>,
+    pub detail_index: Option<i64>,
+    pub detail_seen: bool,
+    pub usage_native: Option<Json>,
+}
+pub type venice_parser = VeniceParser; // OCaml type name alias
+
+pub fn create_venice_parser(include_raw: bool) -> VeniceParser {
+    VeniceParser {
+        shared: provider_openai::create_parser(
+            Some("venice".to_string()),
+            None,
+            None,
+            None,
+            None,
+        ),
+        include_raw,
+        pending: String::new(),
+        reasoning_raw: String::new(),
+        encrypted: false,
+        signature: None,
+        tool_signatures: std::collections::HashMap::new(),
+        detail_text: String::new(),
+        detail_signature: None,
+        detail_format: None,
+        detail_index: None,
+        detail_seen: false,
+        usage_native: None,
+    }
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn venice_parse_sse(include_raw: RtAny, body: RtAny) -> RtAny {
-      let parser = create_venice_parser ?include_raw () ;
-      let payloads = crate::stream::parse_all include_done: true body ;
-      let go acc = function
-        | [] ->
-            if parser.shared.finished then Ok (rt_list_rev acc)
-            else
-              (match venice_finish_events parser with
-               | Ok events -> Ok (rt_list_rev acc @ events)
-               | Error e -> Error e)
-        | payload :: rest -> (
-            match venice_step parser payload with
-            | Ok events -> go (rt_list_rev_append events acc) rest
-            | Error e -> Error e)
-      ;
-      go [] payloads
+pub fn find_sub(haystack: &str, needle: &str) -> Option<usize> {
+    haystack.find(needle)
 }
 
-/* ZAI streams reuse the base parsers with the zai metadata key. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn zai_chat_parse_sse(include_raw: RtAny, body: RtAny) -> RtAny {
-      crate::provider_openai::parse_sse metadata_key: zai_metadata_key ?include_raw body
+pub fn ends_with(text: &str, suffix: &str) -> bool {
+    text.ends_with(suffix)
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn zai_messages_parse_sse(include_raw: RtAny, body: RtAny) -> RtAny {
-      crate::provider_anthropic::parse_sse metadata_key: zai_metadata_key ?include_raw body
+pub fn venice_native(
+    parser: &VeniceParser,
+    tool_id: Option<&str>,
+    reasoning_end: bool,
+    existing: crate::turn::Native,
+) -> crate::turn::Native {
+    let mut venice_fields = provider_openai::opt_field(
+        "messageThoughtSignature",
+        parser.signature.as_deref().map(str),
+        Vec::new(),
+    );
+    if let Some(id) = tool_id {
+        if let Some(signature) = parser.tool_signatures.get(id) {
+            venice_fields = provider_openai::opt_field(
+                "thoughtSignature",
+                Some(str(signature)),
+                venice_fields,
+            );
+        }
+    }
+    if reasoning_end && parser.encrypted {
+        venice_fields = provider_openai::opt_field(
+            "encryptedReasoningContent",
+            Some(str(&parser.reasoning_raw)),
+            venice_fields,
+        );
+    }
+    if reasoning_end && parser.detail_seen && !parser.encrypted {
+        let detail_fields = vec![
+            ("type".to_string(), str("reasoning.text")),
+            ("text".to_string(), str(&parser.detail_text)),
+        ];
+        let detail_fields = provider_openai::opt_field(
+            "signature",
+            parser.detail_signature.as_deref().map(str),
+            detail_fields,
+        );
+        let detail_fields = provider_openai::opt_field(
+            "format",
+            parser.detail_format.as_deref().map(str),
+            detail_fields,
+        );
+        let detail = obj(provider_openai::opt_field(
+            "index",
+            parser.detail_index.map(Json::Int),
+            detail_fields,
+        ));
+        venice_fields = provider_openai::opt_field(
+            "reasoningDetails",
+            Some(Json::Array(vec![detail])),
+            venice_fields,
+        );
+    }
+    if venice_fields.is_empty() {
+        existing
+    } else {
+        let mut out = vec![("venice".to_string(), obj(venice_fields))];
+        out.extend(
+            existing
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(key, _)| key != "venice"),
+        );
+        Some(out)
+    }
+}
+
+pub fn decorate_finish(parser: &mut VeniceParser, events: Vec<Event>) -> Vec<Event> {
+    let mut out = Vec::new();
+    for event in events {
+        match event {
+            Event::Reasoning_end { id, text, native } => {
+                if !parser.pending.is_empty() {
+                    out.push(Event::Reasoning_delta {
+                        id: id.clone(),
+                        text: parser.pending.clone(),
+                        native: None,
+                    });
+                }
+                parser.pending = String::new();
+                out.push(Event::Reasoning_end {
+                    id,
+                    text,
+                    native: venice_native(parser, None, true, native),
+                });
+            }
+            Event::Text_end { id, text, native } => {
+                out.push(Event::Text_end {
+                    id,
+                    text,
+                    native: venice_native(parser, None, false, native),
+                });
+            }
+            Event::Tool_call {
+                id,
+                name,
+                namespace,
+                input,
+                providerExecuted,
+                native,
+            } => {
+                let native = venice_native(parser, Some(&id), false, native);
+                out.push(Event::Tool_call {
+                    id,
+                    name,
+                    namespace,
+                    input,
+                    providerExecuted,
+                    native,
+                });
+            }
+            Event::Tool_input_end {
+                id,
+                name,
+                namespace,
+                native,
+            } => {
+                let native = venice_native(parser, Some(&id), false, native);
+                out.push(Event::Tool_input_end {
+                    id,
+                    name,
+                    namespace,
+                    native,
+                });
+            }
+            Event::Finish {
+                finish,
+                usage,
+                native,
+            } => {
+                let native = match &parser.usage_native {
+                    Some(usage) => {
+                        let mut out = vec![("venice".to_string(), usage.clone())];
+                        out.extend(
+                            native
+                                .unwrap_or_default()
+                                .into_iter()
+                                .filter(|(key, _)| key != "venice"),
+                        );
+                        Some(out)
+                    }
+                    None => native,
+                };
+                out.push(Event::Finish {
+                    finish,
+                    usage,
+                    native,
+                });
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub fn venice_finish_events(
+    parser: &mut VeniceParser,
+) -> Result<Vec<Event>, provider_openai::Error> {
+    // Opaque-only scalar reasoning still needs a canonical part.
+    let mut prefix = Vec::new();
+    if parser.encrypted && !parser.shared.reasoning_open {
+        parser.shared.reasoning_open = true;
+        prefix.push(Event::Reasoning_start {
+            id: "reasoning-0".to_string(),
+            native: None,
+        });
+    }
+    let events = provider_openai::finish_events(&mut parser.shared)?;
+    prefix.extend(decorate_finish(parser, events));
+    Ok(prefix)
+}
+
+pub fn capture_details(parser: &mut VeniceParser, delta: &Json) {
+    if let Some(Json::Array(items)) = field("reasoning_details", delta) {
+        for item in &items {
+            if string_field("type", item).as_deref() == Some("reasoning.text") {
+                parser.detail_seen = true;
+                parser.detail_text.push_str(
+                    &string_field("text", item).unwrap_or_default(),
+                );
+                if let Some(signature) = string_field("signature", item) {
+                    parser.detail_signature = Some(signature);
+                }
+                if let Some(format) = string_field("format", item) {
+                    parser.detail_format = Some(format);
+                }
+                if let Some(index) = provider_openai::int_field("index", item) {
+                    parser.detail_index = Some(index);
+                }
+            }
+        }
+    }
+}
+
+pub fn venice_step_inner(
+    parser: &mut VeniceParser,
+    payload: &str,
+) -> Result<Vec<Event>, provider_openai::Error> {
+    if payload == "[DONE]" {
+        return venice_finish_events(parser);
+    }
+    let json = match crate::stream::json::parse_opt(payload) {
+        None => {
+            return Err(provider_openai::Error {
+                message: "Invalid venice-chat stream event".to_string(),
+                problem: "unknown".to_string(),
+                status: None,
+                code: None,
+                retry_after_ms: None,
+                body: None,
+                http: None,
+                cause: None,
+            })
+        }
+        Some(json) => json,
+    };
+    if let Some(Json::String(message)) = field("error", &json) {
+        let issues: Vec<String> = match field("issues", &json) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    let path = match field("path", item) {
+                        Some(Json::Array(parts)) => parts
+                            .iter()
+                            .map(|part| match part {
+                                Json::String(text) => text.clone(),
+                                Json::Int(number) => number.to_string(),
+                                _ => String::new(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join("."),
+                        _ => String::new(),
+                    };
+                    let msg = string_field("message", item).unwrap_or_default();
+                    if path.is_empty() {
+                        msg
+                    } else {
+                        format!("{}: {}", path, msg)
+                    }
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let mut all = vec![message];
+        all.extend(issues);
+        return Err(provider_openai::classify(
+            all.join("; "),
+            None,
+            None,
+            Some(payload.to_string()),
+            None,
+            None,
+            None,
+            None,
+        ));
+    }
+    let choice = match field("choices", &json) {
+        Some(Json::Array(items)) => items.into_iter().next(),
+        _ => None,
+    };
+    let delta = choice
+        .as_ref()
+        .and_then(|choice| field("delta", choice))
+        .unwrap_or_else(|| Json::Object(Vec::new()));
+    capture_details(parser, &delta);
+    if let Some(signature) = string_field("thought_signature", &delta) {
+        parser.signature = Some(signature);
+    }
+    if let Some(usage) = field("usage", &json) {
+        parser.usage_native = Some(usage);
+    }
+    let scalar = string_field("reasoning_content", &delta).unwrap_or_default();
+    let text = format!("{}{}", parser.pending, scalar);
+    let marker = find_sub(&text, encrypted_marker);
+    let pending_len = if marker.is_some() || parser.encrypted {
+        0
+    } else {
+        let max_len = text.len().min(encrypted_marker.len() - 1);
+        let mut len = max_len;
+        loop {
+            if len == 0 {
+                break 0;
+            }
+            if ends_with(&text, &encrypted_marker[..len]) {
+                break len;
+            }
+            len -= 1;
+        }
+    };
+    let visible = if parser.encrypted {
+        String::new()
+    } else {
+        match marker {
+            Some(index) => text[..index].to_string(),
+            None => text[..text.len() - pending_len].to_string(),
+        }
+    };
+    /* Rewrite delta reasoning_content to the visible part and
+       map cache_creation_input_tokens to cache_write_tokens. */
+    let delta_rewritten = if visible.is_empty() {
+        remove_field("reasoning_content", delta.clone())
+    } else {
+        set_field("reasoning_content", str(&visible), delta.clone())
+    };
+    let json = match &choice {
+        Some(choice) => {
+            let choices = match field("choices", &json) {
+                Some(Json::Array(items)) => {
+                    let mut out =
+                        vec![set_field("delta", delta_rewritten, choice.clone())];
+                    out.extend(items.into_iter().skip(1));
+                    Json::Array(out)
+                }
+                other => other.unwrap_or_else(|| Json::Array(Vec::new())),
+            };
+            set_field("choices", choices, json)
+        }
+        None => json,
+    };
+    let json = match field("usage", &json) {
+        Some(usage) => match field("prompt_tokens_details", &usage) {
+            Some(details) if field("cache_write_tokens", &details).is_none() => {
+                match field("cache_creation_input_tokens", &details) {
+                    Some(value) => set_field(
+                        "usage",
+                        set_field(
+                            "prompt_tokens_details",
+                            set_field("cache_write_tokens", value, details),
+                            usage,
+                        ),
+                        json,
+                    ),
+                    None => json,
+                }
+            }
+            _ => json,
+        },
+        None => json,
+    };
+    let payload_rewritten = provider_openai::json_to_string(&json);
+    let events = provider_openai::step(&mut parser.shared, &payload_rewritten)?;
+    /* Capture tool signatures after the shared step so
+       index-only deltas resolve to known tool ids. */
+    if let Some(Json::Array(calls)) = field("tool_calls", &delta) {
+        for call in &calls {
+            if let Some(signature) = string_field("thought_signature", call) {
+                let id = match string_field("id", call) {
+                    Some(id) => Some(id),
+                    None => provider_openai::int_field("index", call).and_then(
+                        |index| {
+                            parser
+                                .shared
+                                .tools
+                                .get(&index)
+                                .and_then(|tool| tool.id.clone())
+                        },
+                    ),
+                };
+                if let Some(id) = id {
+                    parser.tool_signatures.insert(id, signature);
+                }
+            }
+        }
+    }
+    parser.pending = if pending_len == 0 {
+        String::new()
+    } else {
+        text[text.len() - pending_len..].to_string()
+    };
+    parser.reasoning_raw.push_str(&scalar);
+    parser.encrypted = parser.encrypted || marker.is_some();
+    Ok(decorate_finish(parser, events))
+}
+
+pub fn venice_step(
+    parser: &mut VeniceParser,
+    payload: &str,
+) -> Result<Vec<Event>, provider_openai::Error> {
+    // Turn.with_raw shape, inlined over the Error channel.
+    let result = venice_step_inner(parser, payload);
+    match result {
+        Ok(events) if parser.include_raw => {
+            let mut out = vec![crate::turn::raw_of_payload(payload.to_string())];
+            out.extend(events);
+            Ok(out)
+        }
+        result => result,
+    }
+}
+
+pub fn venice_parse_sse(
+    include_raw: bool,
+    body: &str,
+) -> Result<Vec<Event>, provider_openai::Error> {
+    let mut parser = create_venice_parser(include_raw);
+    let payloads = match crate::stream::parse_all(true, None, None, body) {
+        Ok(payloads) => payloads,
+        Err(crate::stream::Framing_error(message)) => {
+            return Err(provider_openai::framing_error(message))
+        }
+    };
+    let mut acc = Vec::new();
+    for payload in &payloads {
+        acc.extend(venice_step(&mut parser, payload)?);
+    }
+    if parser.shared.finished {
+        Ok(acc)
+    } else {
+        acc.extend(venice_finish_events(&mut parser)?);
+        Ok(acc)
+    }
+}
+
+// ZAI streams reuse the base parsers with the zai metadata key.
+pub fn zai_chat_parse_sse(
+    include_raw: bool,
+    body: &str,
+) -> Result<Vec<Event>, provider_openai::Error> {
+    provider_openai::parse_sse(
+        Some(zai_metadata_key.to_string()),
+        None,
+        Some(include_raw),
+        None,
+        body,
+    )
+}
+
+pub fn zai_messages_parse_sse(
+    include_raw: bool,
+    body: &str,
+) -> Result<Vec<Event>, provider_openai::Error> {
+    crate::provider_anthropic::parse_sse(
+        Some(zai_metadata_key.to_string()),
+        Some(include_raw),
+        body,
+    )
 }

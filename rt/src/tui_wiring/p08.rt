@@ -51,7 +51,7 @@ pub fn run_part08_stitch() {
                                         mut action: String /* RT-TODO: param type */ | {
                                         let mut managed = managed.unwrap_or(false);
                                         { state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_info,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info,
                                             30000, info)));
                                         draw(true, ()); { let mut slot = None;
                                         { mutex_lock(async_command_mutex);
@@ -134,7 +134,7 @@ pub fn run_part08_stitch() {
                                         if (generation == (diff_load_generation).clone() /* deref */) {
                                         crate::tui_app::with_state_lock(((| (): () | {
                                             { let mut panel_open = match (state.panel).clone() /* deref */ {
-                                            Some((crate::tui_app::TuiApp::Diff, _)) => {
+                                            Some((crate::tui_app::PanelKind::Diff, _)) => {
                                             true
                                             }, _ => { false
                                             }
@@ -150,7 +150,7 @@ pub fn run_part08_stitch() {
                                                open; a load landing after Esc just feeds the next open */
                                             panel_open { { {
                                             state = crate::tui_app::diff_reset_loaded((state).clone() /* deref */); state = crate::tui_app::open_panel((state).clone() /* deref */,
-                                            crate::tui_app::TuiApp::Diff)
+                                            crate::tui_app::PanelKind::Diff)
                                             }
                                             };
                                             }
@@ -278,9 +278,9 @@ pub fn run_part08_stitch() {
                                             ())
                                         }; { let mut refresh = | (): () | {
                                         { (/* an open diff/stats panel stays current across a turn: the full build no longer carries their scans */ match (state.panel).clone() /* deref */ {
-                                            Some((crate::tui_app::TuiApp::Diff, _)) => {
+                                            Some((crate::tui_app::PanelKind::Diff, _)) => {
                                             refresh_diff(())
-                                            }, Some((crate::tui_app::TuiApp::Stats, _)) => {
+                                            }, Some((crate::tui_app::PanelKind::Stats, _)) => {
                                             refresh_stats(())
                                             }, _ => { ()
                                             }
@@ -321,7 +321,7 @@ pub fn run_part08_stitch() {
                                             Some(Ok(())) => {
                                             { crate::tui_app::with_state_lock(((| (): () | {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_success,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_success,
                                             success)))
                                             }))); refresh(())
                                             }
@@ -401,7 +401,7 @@ pub fn run_part08_stitch() {
                                             Some(Some(message)) => {
                                             { crate::tui_app::with_state_lock(((| (): () | {
                                             state = crate::tui_app::show_toast((state).clone() /* deref */,
-                                            (crate::tui_screens::toast_make(crate::tui_screens::TuiScreens::Toast_error,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error,
                                             5000, (crate::tui_dialogs::rename_error(message)))))
                                             }))); refresh(())
                                             }
@@ -477,12 +477,12 @@ pub fn run_part08_stitch() {
                                            the toast offers Open. */
                                         { let mut variant = match toast.variant {
                                         Some("success") => {
-                                        crate::tui_screens::TuiScreens::Toast_success
+                                        crate::tui_screens::ToastVariant::Toast_success
                                         }, Some("warning") => {
-                                        crate::tui_screens::TuiScreens::Toast_warning
+                                        crate::tui_screens::ToastVariant::Toast_warning
                                         }, Some("error") => {
-                                        crate::tui_screens::TuiScreens::Toast_error
-                                        }, _ => { crate::tui_screens::TuiScreens::Toast_info
+                                        crate::tui_screens::ToastVariant::Toast_error
+                                        }, _ => { crate::tui_screens::ToastVariant::Toast_info
                                         }
                                         }; { let mut root_of = | mut session_id: String /* RT-TODO: param type */ | {
                                         { fn go(mut seen: String /* RT-TODO: param type */, mut id: String /* RT-TODO: param type */) {
@@ -557,10 +557,10 @@ pub fn run_part08_stitch() {
                                             { let mut theme = ((state).clone() /* deref */).live.app.tui.theme; {
                                             let mut color_enabled = ((state).clone() /* deref */).live.app.tui.color_enabled; {
                                             let mut size = match request.size {
-                                            "large" => { crate::tui_dialog::TuiDialog::Large
+                                            "large" => { crate::tui_dialog::Size::Large
                                             }, "xlarge" => {
-                                            crate::tui_dialog::TuiDialog::Xlarge
-                                            }, _ => { crate::tui_dialog::TuiDialog::Medium
+                                            crate::tui_dialog::Size::Xlarge
+                                            }, _ => { crate::tui_dialog::Size::Medium
                                             }
                                             }; { let mut titlecase = /* util/locale.ts titlecase: every word-boundary letter */ crate::tui::titlecase; {
                                             let mut new_designs = crate::tui_app::new_designs((state).clone() /* deref */); {
@@ -599,7 +599,7 @@ pub fn run_part08_stitch() {
                                                confirm): Enter never destroys by reflex; only an explicit
                                                danger=false makes Confirm active. */
                                             (crate::tui_dialog::create(theme, color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::TuiDialog::Commands, request.title,
+                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
                                             "", Some(request.message), false, true, vec![titlecase((option_value(request.cancel_label,
                                             "cancel"))), titlecase((option_value(request.confirm_label, "confirm")))],
                                             Vec::new()))).clone()
@@ -609,7 +609,7 @@ pub fn run_part08_stitch() {
                                             crate::tui_dialog::State {
                                             filter: option_value(request.value, ""), filter_cursor: string_length((option_value(request.value,
                                             ""))), .. (/* DialogPrompt: description, textarea placeholder "Enter text", Submit button */ (crate::tui_dialog::create(theme,
-                                            color_enabled, size, new_designs, request.centered, crate::tui_dialog::TuiDialog::Commands,
+                                            color_enabled, size, new_designs, request.centered, crate::tui_dialog::Kind::Commands,
                                             request.title, (option_value(request.placeholder, "Enter text")),
                                             Some(request.description), true, request.secret, request.multiline,
                                             vec![(crate::i18n::tr("Submit"))], Vec::new()))).clone()
@@ -630,7 +630,7 @@ pub fn run_part08_stitch() {
                                             (action.action_title, option_value(action.action_bind, ""))
                                             })), request.actions); {
                                             let mut dialog = crate::tui_dialog::create(theme, color_enabled,
-                                            size, new_designs, request.centered, crate::tui_dialog::TuiDialog::Commands,
+                                            size, new_designs, request.centered, crate::tui_dialog::Kind::Commands,
                                             request.title, (option_value(request.placeholder, (crate::i18n::tr("Search")))),
                                             ((request.search_fn != None)), footer_actions, (option_map(string_of_int,
                                             request.current_index)), (select_items(indices))); (
@@ -676,16 +676,16 @@ pub fn run_part08_stitch() {
                                             }
                                             }, "alert" if new_designs => {
                                             crate::tui_dialog::create(theme, color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::TuiDialog::Commands, request.title,
+                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
                                             "", Some(request.message), false, true, vec![("ok", "enter")],
                                             Vec::new())
                                             }, /* DialogAlert new designs: footer primary ok/enter */ "alert" =>
                                             { crate::tui_dialog::create(theme, color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::TuiDialog::Commands, request.title,
+                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
                                             "", Some(request.message), false, true, vec!["  ok  "], Vec::new())
                                             }, /* DialogAlert legacy: right-aligned ok, padding 3 */ _ =>
                                             { crate::tui_dialog::create(theme, color_enabled, size, new_designs,
-                                            request.centered, crate::tui_dialog::TuiDialog::Commands, request.title,
+                                            request.centered, crate::tui_dialog::Kind::Commands, request.title,
                                             "", Some(request.message), false, true, vec!["ok"], Vec::new())
                                             }
                                             }; { /* dialog.show fallback: message muted, ok button */ crate::tui_app::with_state_lock(((| (): () | {

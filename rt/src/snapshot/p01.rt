@@ -9,7 +9,7 @@
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicI64, Ordering};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Error {
     pub operation: String,
     pub message: String,
@@ -22,6 +22,7 @@ pub fn error(operation: &str, message: &str) -> Error {
     }
 }
 
+#[derive(Clone, Drop)]
 pub struct Snapshot {
     pub directory: String,
     pub project_directory: String,
@@ -30,7 +31,7 @@ pub struct Snapshot {
     pub vcs_git: bool,
     pub local: bool,
     pub enabled: bool,
-    pub transforms: Vec<Box<dyn Fn(&mut bool) + Send + Sync>>,
+    pub transforms: Vec<std::sync::Arc<dyn Fn(&mut bool) + Send + Sync + Drop>>,
     // discovered (worktree, git_dir, common_dir), resolved lazily
     pub discovered: Option<Option<(String, String, String)>>,
 }
@@ -66,9 +67,9 @@ pub fn reload(t: &mut Snapshot) {
 
 pub fn transform(
     t: &mut Snapshot,
-    editor: Box<dyn Fn(&dyn Fn(bool)) + Send + Sync>,
+    editor: std::sync::Arc<dyn Fn(&dyn Fn(bool)) + Send + Sync + Drop>,
 ) {
-    t.transforms.push(Box::new(move |cell: &mut bool| {
+    t.transforms.push(std::sync::Arc::new(move |cell: &mut bool| {
         let value = std::cell::Cell::new(*cell);
         editor(&|v| value.set(v));
         *cell = value.get();
@@ -173,7 +174,7 @@ fn now_seconds() -> f64 {
 pub static counter: AtomicI64 = AtomicI64::new(0);
 
 pub fn git_timeout_seconds() -> Option<f64> {
-    if !crate::platform::is_windows {
+    if !crate::platform::is_windows() {
         None
     } else {
         match std::env::var("OPENCODE_SNAPSHOT_GIT_TIMEOUT") {
@@ -186,206 +187,16 @@ pub fn git_timeout_seconds() -> Option<f64> {
     }
 }
 
+// RT-STUB: subprocess spawn (Platform.Process.spawn / std::process::Command
+// has no rattle std equivalent yet; see rt/C-SHIM.md). Loud panic until the
+// C shim lands; never fake a git result.
 pub fn run_git(
-    env: &[String],
-    stdin: Option<&str>,
-    cwd: Option<&str>,
-    args: &[&str],
+    _env: &[String],
+    _stdin: Option<&str>,
+    _cwd: Option<&str>,
+    _args: &[&str],
 ) -> (i64, String, String) {
-    let started = now_seconds();
-    let mut env: Vec<String> = env.to_vec();
-    env.push("GIT_TERMINAL_PROMPT=0".to_string());
-    env.push("GCM_INTERACTIVE=never".to_string());
-    let count = counter.fetch_add(1, Ordering::SeqCst) + 1;
-    let stamp = format!(
-        "{}-{}-{}",
-        std::process::id(),
-        count,
-        ((now_seconds() * 1000.0) as i64).rem_euclid(100_000_000)
-    );
-    // Filename.temp_file ("opencode-git-" ^ stamp ^ "-") ".in"/".err"
-    // RT-TODO: temp names are not created with O_EXCL uniqueness
-    // retry as Filename.temp_file does; stamp carries pid+counter+ms.
-    let temp_dir = std::env::temp_dir().to_string_lossy().into_owned();
-    let stdin_file = concat(
-        &temp_dir,
-        &format!("opencode-git-{}-.in", stamp),
-    );
-    let stderr_file = concat(
-        &temp_dir,
-        &format!("opencode-git-{}-.err", stamp),
-    );
-    let cleanup = |stdin_file: &str, stderr_file: &str| {
-        let _ = std::fs::remove_file(stdin_file);
-        let _ = std::fs::remove_file(stderr_file);
-    };
-    let run = |stdin_file: &str, stderr_file: &str| -> Option<(i64, String, String)> {
-        if let Some(text) = stdin {
-            std::fs::write(stdin_file, text).ok()?;
-        } else {
-            std::fs::write(stdin_file, "").ok()?;
-        }
-        let stdin_handle = std::fs::File::open(stdin_file).ok()?;
-        let stderr_handle = std::fs::File::create(stderr_file).ok()?;
-        // Merged environment: inherited entries whose key the extra
-        // env overrides are dropped, then the extra env is appended
-        // (git is PATH-searched under it).
-        let mut environment: Vec<(String, String)> = std::env::vars_os()
-            .filter_map(|(key, value)| {
-                let key = key.to_string_lossy().into_owned();
-                let overridden = env.iter().any(|pair| {
-                    let pair_key = match pair.find('=') {
-                        Some(i) => &pair[..i],
-                        None => pair.as_str(),
-                    };
-                    key == pair_key
-                });
-                if overridden {
-                    None
-                } else {
-                    Some((key, value.to_string_lossy().into_owned()))
-                }
-            })
-            .collect();
-        for pair in &env {
-            match pair.find('=') {
-                Some(i) => environment.push((pair[..i].to_string(), pair[i + 1..].to_string())),
-                None => environment.push((pair.clone(), String::new())),
-            }
-        }
-        /* Platform.Process.spawn with the merged [environment] replaces both
-           the create_process_env path and the fork+chdir+/usr/bin/env
-           path (same net env; git is PATH-searched under it). Unix
-           chdir/exec failure exits 127 in the child; Windows
-           CreateProcess failure raises Unix_error, caught below as
-           (1, "", ""). */
-        // RT-TODO: std::process::Command stands in for
-        // Platform.Process.spawn (no setsid/Android/Windows spawn
-        // shaping); spawn failure maps to the (1, "", "") arm.
-        let mut command = std::process::Command::new("git");
-        command
-            .arg("-c")
-            .arg("core.fsmonitor=false")
-            .args(args)
-            .env_clear()
-            .envs(environment)
-            .stdin(std::process::Stdio::from(stdin_handle))
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::from(stderr_handle));
-        if let Some(cwd) = cwd {
-            command.current_dir(cwd);
-        }
-        let mut child = command.spawn().ok()?;
-        let mut stdout_pipe = child.stdout.take()?;
-        let deadline = git_timeout_seconds().map(|seconds| started + seconds);
-        let mut buffer: Vec<u8> = Vec::with_capacity(4096);
-        let mut timed_out = false;
-        match deadline {
-            None => {
-                let mut chunk = [0u8; 8192];
-                loop {
-                    match stdout_pipe.read(&mut chunk) {
-                        Ok(0) => break,
-                        Ok(n) => buffer.extend_from_slice(&chunk[..n]),
-                        Err(_) => break,
-                    }
-                }
-            }
-            Some(deadline) => {
-                // Platform.Process.select on the pipe with the
-                // remaining deadline, per chunk.
-                let (sender, receiver) = std::sync::mpsc::channel::<Vec<u8>>();
-                std::thread::spawn(move || {
-                    let mut chunk = [0u8; 8192];
-                    loop {
-                        match stdout_pipe.read(&mut chunk) {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                if sender.send(chunk[..n].to_vec()).is_err() {
-                                    break;
-                                }
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                });
-                loop {
-                    let remaining = deadline - now_seconds();
-                    if remaining <= 0.0 {
-                        timed_out = true;
-                        break;
-                    }
-                    match receiver
-                        .recv_timeout(std::time::Duration::from_secs_f64(remaining))
-                    {
-                        Ok(bytes) => buffer.extend_from_slice(&bytes),
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                            timed_out = true;
-                            break;
-                        }
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-            }
-        }
-        let code: i64 = if timed_out {
-            // RT-TODO: Platform.Process.kill_tree pid Kill; only the
-            // direct child is killed here, not its tree.
-            let _ = child.kill();
-            let _ = child.wait();
-            124
-        } else {
-            match child.wait() {
-                Ok(status) => match status.code() {
-                    Some(code) => code as i64,
-                    None => {
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::process::ExitStatusExt;
-                            match status.signal() {
-                                Some(signal) => 128 + signal as i64,
-                                None => 1,
-                            }
-                        }
-                        #[cfg(not(unix))]
-                        {
-                            1
-                        }
-                    }
-                },
-                Err(_) => return None,
-            }
-        };
-        if crate::debug_log::enabled() {
-            crate::debug_log::log(&format!(
-                "snapshot git {} code={} ms={}{}",
-                args.join(" "),
-                code,
-                ((now_seconds() - started) * 1000.0) as i64,
-                if timed_out { " timeout" } else { "" }
-            ));
-        }
-        let stderr = std::fs::read(stderr_file)
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .unwrap_or_default();
-        Some((
-            code,
-            String::from_utf8_lossy(&buffer).into_owned(),
-            stderr,
-        ))
-    };
-    // RT-TODO: stdout/stderr bytes decode lossily; OCaml keeps raw
-    // bytes, so non-UTF-8 git output (paths, patches) is mangled.
-    match run(&stdin_file, &stderr_file) {
-        Some(result) => {
-            cleanup(&stdin_file, &stderr_file);
-            result
-        }
-        None => {
-            cleanup(&stdin_file, &stderr_file);
-            (1, String::new(), String::new())
-        }
-    }
+    panic!("RT-STUB: snapshot run_git subprocess spawn (C shim pending)")
 }
 
 pub fn trim(text: &str) -> String {
@@ -419,7 +230,8 @@ pub fn discover(t: &mut Snapshot) -> Option<(String, String, String)> {
     let found = if code != 0 {
         None
     } else {
-        let lines: Vec<&str> = trim(&stdout).split('\n').collect();
+        let trimmed = trim(&stdout);
+        let lines: Vec<&str> = trimmed.split('\n').collect();
         if lines.len() >= 3 {
             let absolutize = |path: &str| {
                 if is_relative(path) {

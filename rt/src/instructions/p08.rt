@@ -7,18 +7,25 @@ use crate::json::Json;
 
 // listUpdate: added/changed/removed deltas, or the full list restated
 // when no entry differs.
-pub fn list_update<T: Clone>(
-    key: &dyn Fn(&T) -> String,
-    changed: &dyn Fn(&T, &T) -> bool,
-    entries: &dyn Fn(&[T]) -> Vec<String>,
-    render: &dyn Fn(&[T]) -> String,
+pub fn list_update<T: Clone + Drop, K, C, E, R, D>(
+    key: &K,
+    changed: &C,
+    entries: &E,
+    render: &R,
     replaced: &str,
     added_text: &str,
     changed_text: &str,
-    removed_text: &dyn Fn(&str) -> String,
+    removed_fn: &D,
     previous: &[T],
     current: &[T],
-) -> String {
+) -> String
+where
+    K: Fn(&T) -> String,
+    C: Fn(&T, &T) -> bool,
+    E: Fn(&[T]) -> Vec<String>,
+    R: Fn(&[T]) -> String,
+    D: Fn(&str) -> String,
+{
     let diff = diff_by_key(previous, current, key, changed);
     if diff.added.is_empty()
         && diff.changed_entries.is_empty()
@@ -47,7 +54,7 @@ pub fn list_update<T: Clone>(
                 .map(key)
                 .collect::<Vec<_>>()
                 .join(", ");
-            lines.push(removed_text(&ids));
+            lines.push(removed_fn(&ids));
         }
         lines.join("\n")
     }
@@ -55,7 +62,7 @@ pub fn list_update<T: Clone>(
 
 // --- skill guidance source (skill/instructions.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct SkillSummary {
     pub summary_id: String,
     pub summary_name: String,
@@ -118,6 +125,12 @@ pub fn render_guidance_update(
     previous: &[SkillSummary],
     current: &[SkillSummary],
 ) -> String {
+    let removed_fn = |ids: &str| -> String {
+            format!(
+                "The following skill IDs are no longer available and must not be used: {}.",
+                ids
+            )
+    };
     list_update(
         &|summary: &SkillSummary| summary.summary_id.clone(),
         &|before: &SkillSummary, after: &SkillSummary| {
@@ -129,12 +142,7 @@ pub fn render_guidance_update(
         "The available skills have changed. This list supersedes the previous available skills list.",
         "New skills are available in addition to those previously listed:",
         "The following skills have changed. Each entry replaces the previously listed skill with the same ID:",
-        &|ids| {
-            format!(
-                "The following skill IDs are no longer available and must not be used: {}.",
-                ids
-            )
-        },
+        &removed_fn,
         previous,
         current,
     )
@@ -206,7 +214,7 @@ pub fn guidance_source(
 
 // --- reference guidance source (reference/instructions.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ReferenceSummary {
     pub reference_name: String,
     pub reference_path: String,
@@ -259,6 +267,12 @@ pub fn render_reference_update(
     previous: &[ReferenceSummary],
     current: &[ReferenceSummary],
 ) -> String {
+    let removed_fn = |names: &str| -> String {
+            format!(
+                "The following project references are no longer available and must not be used: {}.",
+                names
+            )
+    };
     list_update(
         &|summary: &ReferenceSummary| summary.reference_name.clone(),
         &|before: &ReferenceSummary, after: &ReferenceSummary| {
@@ -270,12 +284,7 @@ pub fn render_reference_update(
         "The available project references have changed. This list supersedes the previous reference list.",
         "New project references are available in addition to those previously listed:",
         "The following project references have changed. Each entry replaces the previously listed reference with the same name:",
-        &|names| {
-            format!(
-                "The following project references are no longer available and must not be used: {}.",
-                names
-            )
-        },
+        &removed_fn,
         previous,
         current,
     )
@@ -352,7 +361,7 @@ pub fn reference_guidance_source(
 
 // --- MCP server guidance source (mcp/instructions.ts) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct McpSummary {
     pub mcp_server: String,
     pub mcp_instructions: String,
@@ -404,6 +413,12 @@ pub fn render_mcp_summaries(summaries: &[McpSummary]) -> String {
 }
 
 pub fn render_mcp_update(previous: &[McpSummary], current: &[McpSummary]) -> String {
+    let removed_fn = |names: &str| -> String {
+            format!(
+                "Instructions for the following MCP servers are no longer available: {}.",
+                names
+            )
+    };
     list_update(
         &|summary: &McpSummary| summary.mcp_server.clone(),
         &|before: &McpSummary, after: &McpSummary| {
@@ -415,12 +430,7 @@ pub fn render_mcp_update(previous: &[McpSummary], current: &[McpSummary]) -> Str
         "The available MCP server instructions have changed. This list supersedes the previous one.",
         "New MCP server instructions are available in addition to those previously listed:",
         "The following MCP server instructions have changed. Each entry replaces the previously listed server with the same name:",
-        &|names| {
-            format!(
-                "Instructions for the following MCP servers are no longer available: {}.",
-                names
-            )
-        },
+        &removed_fn,
         previous,
         current,
     )

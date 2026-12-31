@@ -242,6 +242,7 @@ pub fn js_template_expr(expr: &str) -> Option<String> {
         return js_unescape(&expr[1..expr.len() - 1]);
     }
     // Arithmetic over numbers: + - * / % and parentheses.
+    #[derive(Drop)]
     struct Parser<'a> {
         expr: &'a [u8],
         pos: usize,

@@ -241,7 +241,7 @@ match string_field(item, "id") {
     None => { item } 
     Some(integration_id) => { 
       { let _ = (sync_credentials(state)); }; 
-          let credentials = (*((collection(state, "credential"))).lock().unwrap()).clone(); 
+          let credentials = (*((collection(state, "credential"))).lock()).clone(); 
           let seeded = match 
               crate::json::find("connections", item) { 
           Some(crate::json::Json::Array(rows)) => { rows } 
@@ -364,7 +364,7 @@ let label =
 
             rt_list_find_opt(
               (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(integration_id)) })), 
-              (*((collection(state, "integration"))).lock().unwrap()).clone()) { 
+              (*((collection(state, "integration"))).lock()).clone()) { 
 
             Some(item) => { 
               rt_option_value((string_field(item, "name")), integration_id) } 
@@ -374,7 +374,7 @@ let label =
 
              rt_list_filter_map(
 
-                             (std::sync::Arc::new(move |cred| { string_field(cred, "label") })), rt_list_filter((std::sync::Arc::new(move |cred| { (string_field(cred, "integrationID") == Some(integration_id)) })), (*((collection(state, "credential"))).lock().unwrap()).clone())); 
+                             (std::sync::Arc::new(move |cred| { string_field(cred, "label") })), rt_list_filter((std::sync::Arc::new(move |cred| { (string_field(cred, "integrationID") == Some(integration_id)) })), (*((collection(state, "credential"))).lock()).clone())); 
 
                 fn pick(index: i64) -> RtValue { 
               let candidate = 
@@ -408,14 +408,14 @@ let label =
             ("active", crate::json::Json::Bool(true)), 
             ("value", crate::credential::value_to_json(value))]); 
 
-                  *credentials.lock().unwrap() = 
+                  *credentials.lock() = 
 
         rt_list_append(rt_list_map(
           (std::sync::Arc::new(move |item| { 
             if (string_field(item, "integrationID") == Some(integration_id)) { 
               merge((crate::json::Json::Object(vec![("active", crate::json::Json::Bool(false))])), item) } else { 
                  item } })), 
-           (*credentials.lock().unwrap()).clone()), 
+           (*credentials.lock()).clone()), 
           vec![entry]); 
       credential_created_events(state, integration_id, entry_id, true); 
       Ok(()) }  }
@@ -555,7 +555,7 @@ load_artifacts(state, db);
 
 // RT-TODO: top-level let () initializer; call rt_init_2148 from crate root (lib/server_gap.ml:2148)
 pub fn rt_init_2148() {
-*load_persisted_hook.lock().unwrap() = std::sync::Arc::new(move |rt_a0, rt_a1| load_persisted(rt_a0, rt_a1))
+*load_persisted_hook.lock() = std::sync::Arc::new(move |rt_a0, rt_a1| load_persisted(rt_a0, rt_a1))
 }
 
 // Not-found tags/messages per group (errors.ts + handlers).
@@ -701,13 +701,13 @@ let denied = std::sync::Arc::new(move |action, resource| {
                       item_id(item) { 
                   Some(id) => { !((denied("integration.connect", id))) } 
                   None => { true }  }) })), 
-              (*(items).lock().unwrap()).clone()))) } 
+              (*(items).lock()).clone()))) } 
           "mcp.list" => { (
                        match state.mcp_provider { 
               Some(provider) => { 
                         (provider.mcp_list.clone())((requested_directory(state, request))) } 
-              None => { (*(items).lock().unwrap()).clone() }  }) } 
-          _ => { (*(items).lock().unwrap()).clone() }  }; 
+              None => { (*(items).lock()).clone() }  }) } 
+          _ => { (*(items).lock()).clone() }  }; 
 
       Some((wrap((crate::json::Json::Array(items))))) } 
     "create" | "add" => { (match 
@@ -719,7 +719,7 @@ let denied = std::sync::Arc::new(move |action, resource| {
                        (next_id(state, name))); 
 
               let item = with_id(payload, id); 
-                *items.lock().unwrap() = rt_list_append((*items.lock().unwrap()).clone(), vec![item]); 
+                *items.lock() = rt_list_append((*items.lock()).clone(), vec![item]); 
           Some((wrap(item))) }  }) } 
     "get" => { (match 
             id_param(params) { 
@@ -734,12 +734,12 @@ let denied = std::sync::Arc::new(move |action, resource| {
                 find_item(state, name, id) { 
             Some(item) => { 
                   let updated = merge(payload, item); 
-                    *items.lock().unwrap() = 
+                    *items.lock() = 
                 rt_list_map(
                   (std::sync::Arc::new(move |candidate| { 
                     if (item_id(candidate) == Some(id)) { updated } else { 
                          candidate } })), 
-                   (*items.lock().unwrap()).clone()); 
+                   (*items.lock()).clone()); 
               Some((wrap(updated))) } 
             None => { Some((not_found(operation, id))) }  }) } (
         _, Error(response)) => { Some(response) } (
@@ -750,9 +750,9 @@ let denied = std::sync::Arc::new(move |action, resource| {
           if (find_item(state, name, id) == None) { 
             Some((not_found(operation, id))) } else { 
                { 
-                  *items.lock().unwrap() = 
-              rt_list_filter((std::sync::Arc::new(move |item| { (item_id(item) != Some(id)) })), (*items.lock().unwrap()).clone()); 
-            Some((*no_content.lock().unwrap()).clone()) } } } 
+                  *items.lock() = 
+              rt_list_filter((std::sync::Arc::new(move |item| { (item_id(item) != Some(id)) })), (*items.lock()).clone()); 
+            Some((*no_content.lock()).clone()) } } } 
 
         None => { Some((invalid(None, None, "id is required"))) }  }) } 
     _ => { None }  }

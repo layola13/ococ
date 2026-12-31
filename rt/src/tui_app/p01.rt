@@ -6,37 +6,37 @@
 // as &'static str / (&str, payload) tuples in this copy phase; a real
 // enum per site is compile-phase work. Generic T1../R parameters and
 // returns are unknown types pending the compile phase.
-pub fn list_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
-pub fn list_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
-pub fn list_map<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> U { xs.into_iter().map(|x| f(x)).collect() }
-pub fn list_mapi<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(i64, T) -> U { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
-pub fn list_filter<F, T: Clone>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(T) -> bool { xs.into_iter().filter(|x| f(x.clone())).collect() }
-pub fn list_filteri<F, T: Clone>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(i64, T) -> bool { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x.clone())).map(|(_, x)| x).collect() }
-pub fn list_filter_map<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Option<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
-pub fn list_find_opt<F, T: Clone>(mut f: F, xs: Vec<T>) -> Option<T> where F: FnMut(T) -> bool { xs.into_iter().find(|x| f(x.clone())) }
-pub fn list_find<F, T: Clone>(f: F, xs: Vec<T>) -> T where F: FnMut(T) -> bool { list_find_opt(f, xs).expect("List.find: Not_found") }
-pub fn list_find_map<F, T, U>(mut f: F, xs: Vec<T>) -> Option<U> where F: FnMut(T) -> Option<U> { xs.into_iter().find_map(|x| f(x)) }
-pub fn list_exists<F, T>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().any(|x| f(x)) }
-pub fn list_for_all<F, T>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().all(|x| f(x)) }
-pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
-pub fn list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
-pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
-pub fn list_remove_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
-pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
-pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
-pub fn list_concat<T>(xss: Vec<Vec<T>>) -> Vec<T> { xss.into_iter().flatten().collect() }
-pub fn list_concat_map<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
-pub fn list_fold_left<F, A, T>(mut f: F, init: A, xs: Vec<T>) -> A where F: FnMut(A, T) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
-pub fn list_fold_right<F, T, A>(mut f: F, xs: Vec<T>, init: A) -> A where F: FnMut(T, A) -> A { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
-pub fn list_iter<F, T>(mut f: F, xs: Vec<T>) where F: FnMut(T) { for x in xs { f(x); } }
-pub fn list_iteri<F, T>(mut f: F, xs: Vec<T>) where F: FnMut(i64, T) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
-pub fn list_sort<F, T>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> where F: FnMut(&T, &T) -> i64 { xs.sort_by(|a, b| cmp(a, b).cmp(&0)); xs }
-pub fn list_nth<T: Clone>(xs: Vec<T>, n: i64) -> T { xs[n as usize].clone() }
-pub fn list_nth_opt<T: Clone>(xs: Vec<T>, n: i64) -> Option<T> { xs.get(n as usize).cloned() }
-pub fn list_hd<T: Clone>(xs: Vec<T>) -> T { xs[0].clone() }
-pub fn list_tl<T>(xs: Vec<T>) -> Vec<T> { xs.into_iter().skip(1).collect() }
-pub fn list_init<F, T>(n: i64, mut f: F) -> Vec<T> where F: FnMut(i64) -> T { (0..n).map(|i| f(i)).collect() }
-pub fn list_partition<F, T: Clone>(mut f: F, xs: Vec<T>) -> (Vec<T>, Vec<T>) where F: FnMut(T) -> bool { xs.into_iter().partition(|x| f(x.clone())) }
+pub fn list_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn list_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn list_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> U { xs.into_iter().map(|x| f(x)).collect() }
+pub fn list_mapi<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(i64, T) -> U { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn list_filter<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(T) -> bool { xs.into_iter().filter(|x| f(x.clone())).collect() }
+pub fn list_filteri<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(i64, T) -> bool { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x.clone())).map(|(_, x)| x).collect() }
+pub fn list_filter_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Option<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+pub fn list_find_opt<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> Option<T> where F: FnMut(T) -> bool { xs.into_iter().find(|x| f(x.clone())) }
+pub fn list_find<F: Drop, T: Clone + Drop>(f: F, xs: Vec<T>) -> T where F: FnMut(T) -> bool { list_find_opt(f, xs).expect("List.find: Not_found") }
+pub fn list_find_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Option<U> where F: FnMut(T) -> Option<U> { xs.into_iter().find_map(|x| f(x)) }
+pub fn list_exists<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().any(|x| f(x)) }
+pub fn list_for_all<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().all(|x| f(x)) }
+pub fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
+pub fn list_length<T: Drop>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_rev<T: Drop>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn list_concat<T: Drop>(xss: Vec<Vec<T>>) -> Vec<T> { xss.into_iter().flatten().collect() }
+pub fn list_concat_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
+pub fn list_fold_left<F: Drop, A: Drop, T: Drop>(mut f: F, init: A, xs: Vec<T>) -> A where F: FnMut(A, T) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
+pub fn list_fold_right<F: Drop, T: Drop, A: Drop>(mut f: F, xs: Vec<T>, init: A) -> A where F: FnMut(T, A) -> A { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn list_iter<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) where F: FnMut(T) { for x in xs { f(x); } }
+pub fn list_iteri<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) where F: FnMut(i64, T) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn list_sort<F: Drop, T: Drop>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> where F: FnMut(&T, &T) -> i64 { xs.sort_by(|a, b| cmp(a, b).cmp(&0)); xs }
+pub fn list_nth<T: Clone + Drop>(xs: Vec<T>, n: i64) -> T { xs[n as usize].clone() }
+pub fn list_nth_opt<T: Clone + Drop>(xs: Vec<T>, n: i64) -> Option<T> { xs.get(n as usize).cloned() }
+pub fn list_hd<T: Clone + Drop>(xs: Vec<T>) -> T { xs[0].clone() }
+pub fn list_tl<T: Drop>(xs: Vec<T>) -> Vec<T> { xs.into_iter().skip(1).collect() }
+pub fn list_init<F: Drop, T: Drop>(n: i64, mut f: F) -> Vec<T> where F: FnMut(i64) -> T { (0..n).map(|i| f(i)).collect() }
+pub fn list_partition<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> (Vec<T>, Vec<T>) where F: FnMut(T) -> bool { xs.into_iter().partition(|x| f(x.clone())) }
 pub fn str_sub(s: &str, start: i64, len: i64) -> String {
     let bytes = s.as_bytes();
     let a = (start.max(0) as usize).min(bytes.len());
@@ -46,19 +46,31 @@ pub fn str_sub(s: &str, start: i64, len: i64) -> String {
 pub fn str_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|p| p.to_string()).collect() }
 pub fn str_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n.max(0) as usize).collect() }
 pub fn str_index_opt(s: &str, c: u8) -> Option<i64> { s.as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
-pub fn str_map<F>(mut f: F, s: &str) -> String where F: FnMut(u8) -> u8 { s.bytes().map(|b| f(b) as char).collect() }
-pub fn str_for_all<F>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().all(|b| f(b)) }
-pub fn str_exists<F>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().any(|b| f(b)) }
-pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn str_map<F: Drop>(mut f: F, s: &str) -> String where F: FnMut(u8) -> u8 { s.bytes().map(|b| f(b) as char).collect() }
+pub fn str_for_all<F: Drop>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().all(|b| f(b)) }
+pub fn str_exists<F: Drop>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().any(|b| f(b)) }
+pub fn str_join(sep: &str, parts: Vec<String>) -> String { parts.join(sep) }
+pub fn int_of_string_opt(s: String) -> Option<i64> { s.parse::<i64>().ok() }
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum LoadState {
+    Loading,
+    Found(crate::tui_dialog::SessionEntry),
+    Missing,
+}
+
+pub fn float_of_string_opt(s: String) -> Option<f64> { s.parse::<f64>().ok() }
+pub fn fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+pub fn cmp_i64<T: Ord + Drop>(a: &T, b: &T) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
 pub fn cmp_f64(a: f64, b: f64) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
-pub fn option_fold<F, T, A>(opt: Option<T>, init: A, mut f: F) -> A where F: FnMut(A, T) -> A { match opt { Some(v) => f(init, v), None => init } }
-pub fn hashtbl_mem<K: Eq + std::hash::Hash, V>(t: &std::collections::HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
-pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(t: &std::collections::HashMap<K, V>, k: &K) -> Option<V> { t.get(k).cloned() }
-pub fn hashtbl_add<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
-pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
-pub fn hashtbl_remove<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: &K) { t.remove(k); }
-pub fn hashtbl_fold<F, K: Clone + Eq + std::hash::Hash, V: Clone, A>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A where F: FnMut(K, V, A) -> A { t.iter().fold(init, |acc, (k, v)| f(k.clone(), v.clone(), acc)) }
-pub fn hashtbl_iter<F, K: Clone + Eq + std::hash::Hash, V: Clone>(mut f: F, t: &std::collections::HashMap<K, V>) where F: FnMut(K, V) { for (k, v) in t { f(k.clone(), v.clone()); } }
+pub fn option_fold<F: Drop, T: Drop, A: Drop>(opt: Option<T>, init: A, mut f: F) -> A where F: FnMut(A, T) -> A { match opt { Some(v) => f(init, v), None => init } }
+pub fn hashtbl_mem<K: Eq + std::hash::Hash + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
+pub fn hashtbl_find_opt<K: Eq + std::hash::Hash + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> Option<V> { t.get(k).cloned() }
+pub fn hashtbl_add<K: Eq + std::hash::Hash + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn hashtbl_replace<K: Eq + std::hash::Hash + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn hashtbl_remove<K: Eq + std::hash::Hash + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: &K) { t.remove(k); }
+pub fn hashtbl_fold<F: Drop, K: Clone + Eq + std::hash::Hash + Drop, V: Clone + Drop, A: Drop>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A where F: FnMut(K, V, A) -> A { t.iter().fold(init, |acc, (k, v)| f(k.clone(), v.clone(), acc)) }
+pub fn hashtbl_iter<F: Drop, K: Clone + Eq + std::hash::Hash + Drop, V: Clone + Drop>(mut f: F, t: &std::collections::HashMap<K, V>) where F: FnMut(K, V) { for (k, v) in t { f(k.clone(), v.clone()); } }
 pub fn filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string()) }
 pub fn filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|s| if s.as_os_str().is_empty() { ".".to_string() } else { s.to_string_lossy().into_owned() }).unwrap_or_else(|| ".".to_string()) }
 pub fn filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().into_owned() }
@@ -69,7 +81,7 @@ pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(
 pub fn sys_is_directory(p: &str) -> bool { match std::fs::metadata(p) { Ok(m) => m.is_dir(), Err(e) => panic!("Sys_error: {}: {}", p, e) } }
 pub fn sys_rename(a: &str, b: &str) { std::fs::rename(a, b).unwrap_or_else(|e| panic!("Sys_error: rename {} {}: {}", a, b, e)); }
 pub fn sys_remove(p: &str) { std::fs::remove_file(p).unwrap_or_else(|e| panic!("Sys_error: remove {}: {}", p, e)); }
-pub fn sys_command(cmd: &str) -> i64 { std::process::Command::new("sh").arg("-c").arg(cmd).status().map(|s| s.code().unwrap_or(-1) as i64).unwrap_or(-1) }
+pub fn sys_command(cmd: &str) -> i64 { panic!("RT-STUB: sys_command subprocess via rt/C-SHIM.md cshim (cmd={})", cmd) }
 pub fn sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect()).unwrap_or_default() }
 pub fn input_line(f: &mut std::fs::File) -> String {
     use std::io::Read as _;
@@ -112,6 +124,7 @@ pub fn output_string(f: &mut std::fs::File, s: &str) {
 // screen, exactly as Tui_live renders it. Pure state/step/render;
 // the caller owns transport, session switching effects and the
 // terminal loop.
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum DialogKind {
     Palette,
     Models,
@@ -142,6 +155,7 @@ pub enum DialogKind {
     Working_directory,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum PanelKind {
     Help,
     Status,
@@ -185,6 +199,7 @@ pub enum PanelKind {
 // The executor (wiring/cli) performs the effects the actions
 // below request and feeds attempts/output/errors back through
 // the set_connect_* setters.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ConnectPrompt {
     pub cp_integration: String,
     pub cp_title: String,
@@ -193,6 +208,7 @@ pub struct ConnectPrompt {
     pub cp_cursor: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ConnectForm {
     pub cf_integration: String,
     pub cf_method: String,
@@ -220,6 +236,7 @@ pub struct ConnectForm {
 // keyed by the selection/filter/multi/opened it was
 // scrolled under, so keyboard/filter/toggle changes drop
 // it and the layout follows the selection again
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ConnectView {
     Connect_accounts {
         integration_id: String,
@@ -259,11 +276,13 @@ pub enum ConnectView {
 // model call even mid-work, shown as a pending row; leader+return
 // queues -- parked until the current work finishes, then one at
 // a time, shown in the queued dock above the composer.
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum Delivery {
     Steer,
     Queue,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PendingPrompt {
     pub pending_session_id: String,
     pub pending_id: String,
@@ -286,6 +305,7 @@ pub struct PendingPrompt {
 // composition -- belongs to the plugin's layout renderer
 // process (layout.frontendRenderer); the host is a generic
 // frame client and keeps only session state/activation.
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum SplitDirection {
     Split_left,
     Split_right,
@@ -293,6 +313,7 @@ pub enum SplitDirection {
     Split_down,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SplitPane {
     pub split_dir: SplitDirection,
     pub other_id: String,
@@ -335,6 +356,7 @@ pub struct SplitPane {
 // slack rows below the transcript. Restoring by target+screenY
 // survives history growth, folds and width changes that an
 // absolute offset does not.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ScrollAnchor {
     pub anchor_target: crate::tui_message::AnchorTarget,
     pub anchor_screen_y: i64,
@@ -343,6 +365,7 @@ pub struct ScrollAnchor {
 
 // dialogs/automations/mod.rs: the list snapshot plus the open
 // automation (detail replaces the list in the same frame)
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AutomationsView {
     pub av_directory: String,
     pub av_list: crate::tui_automations::ListState,
@@ -350,12 +373,16 @@ pub struct AutomationsView {
     pub av_scroll: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum AutomationAction {
     Automation_toggle,
     Automation_run,
     Automation_delete,
 }
 
+pub type SettingsStored = std::sync::Arc<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send + Sync + Drop>;
+
+#[derive(Clone, Drop)]
 pub struct State {
     pub live: crate::tui_live::State,
     pub input: crate::tui_input::State,
@@ -370,7 +397,7 @@ pub struct State {
     pub mcp_servers: Vec<crate::tui_dialogs::McpServer>,
     pub plugin_failed: i64,
     pub skills: crate::tui_dialogs::SkillLoad,
-    pub settings_stored: Box<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send>,
+    pub settings_stored: SettingsStored,
     pub settings_current: Option<String>,
  // DialogConfig current
     pub themes_return_settings: bool,
@@ -538,7 +565,7 @@ pub struct State {
  // dialog-session-list.tsx 150ms debounce
  // command-palette.tsx matched resource: remote session.get
  // for an id the local snapshot misses
-    pub palette_lookup: Option<(String, &'static str /* RT-TODO: polymorphic variant [`Loading | `Found of crate::tui_dialog::SessionEntry | `Missing] */)>,
+    pub palette_lookup: Option<(String, LoadState)>,
     pub palette_lookup_pending: bool,
  // session-link.ts labelOf sync: entries loaded for mentioned
  // ids the session list misses (None = missing, stays plain),
@@ -896,6 +923,7 @@ pub struct State {
 // path, queue re-enters prompt.queue); [history_before] is the
 // composer history before the entry was appended, since the
 // original records history only after getDirectory succeeds.
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct StagedSubmit {
     pub staged_selection: crate::worktree::Selection,
     pub staged_entry: crate::tui_input::HistoryEntry,

@@ -515,7 +515,7 @@ pub fn to_json_json(json: &crate::message::Json) -> crate::json::Json { match js
     } if issues.is_empty() {
         let path = super::qualified_path(definition); match path.as_str() {
             "opencode.session.rename" => { session_id(&mut issues, input, "sessionID", "sessionID", false);
-                non_empty(&mut issues, "title", &req_string(&mut issues, input, "title", "title")); }
+                let title = req_string(&mut issues, input, "title", "title"); non_empty(&mut issues, "title", &title); }
             "opencode.session.move" => { session_id(&mut issues, input, "sessionID", "sessionID", false);
                 req_non_empty(&mut issues, input, "directory", "directory"); }
             "opencode.worktree_create" => { if let Some(name) = req_string(&mut issues, input, "name", "name") {
@@ -546,9 +546,8 @@ pub fn to_json_json(json: &crate::message::Json) -> crate::json::Json { match js
                 opt_int(&mut issues, input, "limit", "limit", None, None);
                 opt_int(&mut issues, input, "offset", "offset", Some(0), None); }
             "opencode.session.read" => { session_id(&mut issues, input, "sessionID", "sessionID", true);
-                starts_with_check( &mut issues,
-                    "messageID", "msg_",
-                    &opt_string(&mut issues, input, "messageID", "messageID"), );
+                let message_id = opt_string(&mut issues, input, "messageID", "messageID");
+                starts_with_check(&mut issues, "messageID", "msg_", &message_id);
                 opt_enum(&mut issues, input, "direction", "direction", &["around", "before", "after"]);
                 opt_int(&mut issues, input, "limit", "limit", None, None);
                 opt_bool(&mut issues, input, "full", "full"); }
@@ -560,9 +559,9 @@ pub fn to_json_json(json: &crate::message::Json) -> crate::json::Json { match js
                 opt_string(&mut issues, input, "provider", "provider");
                 opt_enum(&mut issues, input, "visibility", "visibility", &["local", "private", "public"]); }
             "opencode.artifact_read" | "opencode.artifact_delete" => {
-                starts_with_check(&mut issues, "id", "art_", &req_string(&mut issues, input, "id", "id")); }
+                let id = req_string(&mut issues, input, "id", "id"); starts_with_check(&mut issues, "id", "art_", &id); }
             "opencode.artifact_update" => {
-                starts_with_check(&mut issues, "id", "art_", &req_string(&mut issues, input, "id", "id"));
+                let id = req_string(&mut issues, input, "id", "id"); starts_with_check(&mut issues, "id", "art_", &id);
                 opt_string(&mut issues, input, "title", "title"); artifact_files(&mut issues, input);
                 opt_string(&mut issues, input, "directory", "directory");
                 opt_string(&mut issues, input, "entry", "entry"); }

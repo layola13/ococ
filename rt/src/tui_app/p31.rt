@@ -9,7 +9,7 @@
 pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state: super::State, lines: Vec<String>) -> Vec<String> {
     let theme = super::tui(state).theme;
     let spinner = if super::animations_enabled(state) {
-        crate::tui_sidebar::tab_spinner_frames[(state.live.frame / 2 % 10 + 10) % 10 as usize].clone()
+        crate::tui_sidebar::tab_spinner_frames()[(((state.live.frame / 2 % 10) + 10) % 10) as usize].to_string()
     } else {
         "⋯".to_string()
     };
@@ -20,14 +20,14 @@ pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state:
         .into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i != row {
                     line
                 } else {
-                    let text = crate::tui::truncate((0).max(width - col), text);
+                    let text = crate::tui::truncate((0i64).max(width - col), text);
                     let plain = crate::tui::truncate(col, line);
                     let plain =
-                        format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(col - crate::tui::text_width(plain)) as usize).collect::<String>());
+                        format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0i64).max(col - crate::tui::text_width(plain)) as usize).collect::<String>());
                     format!("{}{}{}", plain, super::styled(rt_color(color), state, fg, bg, text), super::styled(
                         rt_color(color),
                         state,
-                        std::iter::repeat(b' ' as char).take((0).max(width - col - crate::tui::text_width(text)) as usize).collect::<String>(),
+                        std::iter::repeat(b' ' as char).take((0i64).max(width - col - crate::tui::text_width(text)) as usize).collect::<String>(),
                     ))
                 } })
             .collect::<Vec<_>>()
@@ -36,7 +36,7 @@ pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state:
         None => lines,
         Some(progress) => {
             let text = format!("{}{}{}{}{}", "┃  ", spinner, " ", crate::tui_screens::migration_line(progress), "  ");
-            let col = (0).max(width - 2 - crate::tui::text_width(text));
+            let col = (0i64).max(width - 2 - crate::tui::text_width(text));
             splice(1, col, theme.text_feedback_info.base, theme.background_raised_high, text, lines)
         }
     };
@@ -45,15 +45,15 @@ pub fn overlay_status_chips(color: Option<bool>, width: i64, height: i64, state:
     } else {
         let text =
             format!("{}{}{}{}{}", " ", spinner, " ", crate::tui_screens::startup_loading_text(state.startup_ready, Some(state.startup_label)), " ");
-        let col = (0).max((width - crate::tui::text_width(text)) / 2);
+        let col = (0i64).max((width - crate::tui::text_width(text)) / 2);
         splice(height - 2, col, theme.text_muted, theme.background_raised_base, text, lines)
     };
     match state.reconnecting {
         None => lines,
         Some(managed) => {
             let box_width = crate::tui_screens::reconnecting_box_width(width);
-            let col = (0).max((width - box_width) / 2);
-            let top = (0).max((height - 4) / 2);
+            let col = (0i64).max((width - box_width) / 2);
+            let top = (0i64).max((height - 4) / 2);
             let rows = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match crate::tui_screens::reconnecting_lines(managed).as_slice() {
                 [title, detail] =>
@@ -89,8 +89,8 @@ pub fn diff_menu_hovered(width: i64, height: i64, state: super::State) -> bool {
     match (state.diff_menu, state.live.app.mouse) {
         (Some((_, x, y)), Some((mx, my))) => {
             let menu_width = crate::tui_feature::diff_menu_width(width);
-            let left = (0).max((x).min((0).max(width - menu_width)));
-            let top = (0).max((y).min((0).max(height - 1)));
+            let left = (0i64).max((x).min((0i64).max(width - menu_width)));
+            let top = (0i64).max((y).min((0i64).max(height - 1)));
             my == top && mx >= left && mx < left + menu_width
         }
         _ => false,
@@ -105,8 +105,8 @@ pub fn overlay_diff_menu(color: Option<bool>, width: i64, height: i64, state: su
                 None => lines,
                 Some(file) => {
                     let menu_width = crate::tui_feature::diff_menu_width(width);
-                    let left = (0).max((x).min((0).max(width - menu_width)));
-                    let top = (0).max((y).min((0).max(height - 1)));
+                    let left = (0i64).max((x).min((0i64).max(width - menu_width)));
+                    let top = (0i64).max((y).min((0i64).max(height - 1)));
                     let theme = super::tui(state).theme;
                     let label = crate::tui_feature::diff_menu_label(state.diff_reviewed.contains(&file.file));
                     lines.clone()
@@ -123,8 +123,8 @@ pub fn overlay_diff_menu(color: Option<bool>, width: i64, height: i64, state: su
                             );
                             let plain = crate::tui::truncate(left, line);
                             let plain =
-                                format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
-                            format!("{}{}{}", plain, menu_line, std::iter::repeat(b' ' as char).take((0).max(width - left - menu_width) as usize).collect::<String>())
+                                format!("{}{}", plain, std::iter::repeat(b' ' as char).take((0i64).max(left - crate::tui::text_width(plain)) as usize).collect::<String>());
+                            format!("{}{}{}", plain, menu_line, std::iter::repeat(b' ' as char).take((0i64).max(width - left - menu_width) as usize).collect::<String>())
                         } })
             .collect::<Vec<_>>()
                 }
@@ -188,7 +188,7 @@ match lines.clone().as_slice() {
 //   in the order the pastes sit in the composer.
 pub fn expand_pasted_labels(state: super::State, text: String) -> String {
     let pasted =
-        { let mut __rt_v = state.input.pasted.clone(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_input::Pasted, b| compare(a.start, b.start))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
+        { let mut __rt_v = state.input.pasted.clone(); __rt_v.sort_by(|__a, __b| match (|a: crate::tui_input::Pasted, b| (a.start - b.start))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v };
     // expandPastedTextPlaceholders toSorted by source start is
     //       stable: chips sharing a start expand in composer order
     let find_from = |cursor, label| {
@@ -225,13 +225,13 @@ pub fn expand_pasted_labels(state: super::State, text: String) -> String {
 //   any other copy falls back to the placeholder search.
 pub fn clipboard_text(state: super::State, text: String) -> String {
     if state.dialog.is_some() || state.panel.is_some() || state.connect_view.is_some() || state.find_open
-        || super::visible_form(state) != None
+        || super::visible_form(state).is_some()
         || super::awaiting_visible_permission(state)
-        || super::location_unavailable(state) != None
+        || super::location_unavailable(state).is_some()
         || super::composer_visible(state)
         || super::right_pane_focused(state) {
         text
-    } else if crate::tui_input::selection_range(state.input) != None && text == crate::tui_input::selected_text(state.input) {
+    } else if crate::tui_input::selection_range(state.input).is_some() && text == crate::tui_input::selected_text(state.input) {
         crate::tui_input::selected_text_expanded(state.input)
     } else {
         super::expand_pasted_labels(state, text)
@@ -250,7 +250,7 @@ pub fn selection_copy_text(state: super::State, selection: ((i64, i64), (i64, i6
     } else {
         let (total, view, _, offset) = super::transcript_metrics(state);
         let strip = if layout.tabs_horizontal { 1 } else { 0 };
-        let row_of = |y| (0).max((total - 1).min(offset + y - strip));
+        let row_of = |y| (0i64).max((total - 1).min(offset + y - strip));
         let r1 = row_of(y1);
         let r2 = row_of(y2);
         let mut rows = vec!["".to_string(); (r2 - r1 + 1).max(0) as usize];
@@ -296,10 +296,10 @@ pub fn feature_panel_lines(state: super::State, kind: super::PanelKind) -> Vec<S
                 Some(state.go_reset),
                 (state.live.frame as f64) * 40.0,
                 match state.settings_stored(
-                crate::tui_dialogs::settings
+                crate::tui_dialogs::settings()
         .into_iter().find(|setting: crate::tui_dialogs::Setting| setting.path == vec!["animations".to_string()]).unwrap(),
             ) {
-                Some(crate::tui_dialogs::SBool(value)) => value,
+                Some(crate::tui_dialogs::SettingValue::SBool(value)) => value,
                 _ => true,
             },
                 (),
@@ -399,16 +399,16 @@ pub fn label_at(lines: Vec<String>, label: String, x: i64, y: i64) -> bool {
         Some(line) => {
             let n = (line.len() as i64);
             let m = (label.len() as i64);
-            // RT-TODO: recursive local fn search as closure; recursion needs a fn item or fixpoint in compile phase
-            let search = |i| if i + m > n {
-                    false
-                } else if line[i as usize..(i + m) as usize].to_string() == label {
-                    let col = crate::tui::text_width(line[0 as usize..(0 + i) as usize].to_string());
-                    if x >= col && x < col + crate::tui::text_width(label) { true } else { search(i + 1) }
-                } else {
-                    search(i + 1)
-                };
-            search(0)
+            let mut i = 0i64;
+            let mut found = false;
+            while i + m <= n && !found {
+                if line[i as usize..(i + m) as usize].to_string() == label {
+                    let col = crate::tui::text_width(&line[0 as usize..(0 + i) as usize].to_string());
+                    if x >= col && x < col + crate::tui::text_width(&label) { found = true; }
+                }
+                i += 1;
+            }
+            found
         }
     }
 }
@@ -421,7 +421,7 @@ pub fn indicator_click_command(e: crate::tui_indicator::Entry) -> Option<String>
     let first = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
 match e.command.trim().to_string().split(b' ' as char)
         .map(|__p| __p.to_string()).collect::<Vec<_>>().as_slice() {
-        [x, ..] => x,
+        [x, ..] => x.clone(),
         [] => "".to_string(),
     };
     if e.name == "memory" {
@@ -434,7 +434,7 @@ match e.command.trim().to_string().split(b' ' as char)
         };
         Some(cmd)
     } else {
-        match e.icon {
+        match e.icon.as_str() {
             "🛠" => Some("/cxu-savmtool-config".to_string()),
             "🛡" => Some("/savm-safe".to_string()),
             "🐝" => Some("/swarm".to_string()),
@@ -550,11 +550,8 @@ pub enum TermEvent {
     Hover((i64, i64)),
 }
 
-// RT-TODO: p25/p30 still take color as Option<RtUnknown> (=String);
-// convert at the boundary until those signatures become Option<bool>.
-pub fn rt_color(color: Option<bool>) -> Option<String> {
-    color.map(|b| if b { "true".to_string() } else { "false".to_string() })
-}
+// p25/p30 take color as Option<bool>; identity at the boundary.
+pub fn rt_color(color: Option<bool>) -> Option<bool> { color }
 
 pub fn rt_find_from(hay: &str, needle: &str, from: i64) -> Option<i64> {
     let n = hay.len() as i64;
@@ -589,16 +586,16 @@ pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<(crate::mess
                 let glyph_at = |glyph| {
                     let n = (line.len() as i64);
                     let m = (glyph.len() as i64);
-                    // RT-TODO: recursive local fn search as closure; recursion needs a fn item or fixpoint in compile phase
-                    let search = |i| if i + m > n {
-                            false
-                        } else if line[i as usize..(i + m) as usize].to_string() == glyph {
-                            let col = crate::tui::text_width(line[0 as usize..(0 + i) as usize].to_string());
-                            (x - col).abs() <= 1 || search(i + 1)
-                        } else {
-                            search(i + 1)
-                        };
-                    search(0)
+                    let mut i = 0i64;
+                    let mut found = false;
+                    while i + m <= n && !found {
+                        if line[i as usize..(i + m) as usize].to_string() == glyph {
+                            let col = crate::tui::text_width(&line[0 as usize..(0 + i) as usize].to_string());
+                            if (x - col).abs() <= 1 { found = true; }
+                        }
+                        i += 1;
+                    }
+                    found
                 };
                 let glyph_action = if glyph_at("↩".to_string()) {
                     Some(CopyIconAction::Reply)
@@ -620,19 +617,19 @@ pub fn copy_icon_hit(state: super::State, x: i64, y: i64) -> Option<(crate::mess
                             tui.session.agent.clone().unwrap_or("build".to_string()),
                             tui.new_designs,
                             Some(if tui.model_label != "" { Some(tui.model_label) } else { None }),
-                            if tui.thinking_show { crate::tui_message::Show } else { Hide },
+                            if tui.thinking_show { crate::tui_message::ThinkingMode::Show } else { crate::tui_message::ThinkingMode::Hide },
                             tui.tps_show,
                             crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens),
                             crate::tui_message::verbosity_of_string(tui.session_verbosity),
                             if tui.session_grouping_auto {
-                            crate::tui_message::Grouping_auto
+                            crate::tui_message::GroupingMode::Grouping_auto
                         } else {
-                            crate::tui_message::Grouping_none
+                            crate::tui_message::GroupingMode::Grouping_none
                         },
                             if tui.session_markdown_source {
-                            crate::tui_message::Source
+                            crate::tui_message::MarkdownMode::Source
                         } else {
-                            crate::tui_message::Rendered
+                            crate::tui_message::MarkdownMode::Rendered
                         },
                             state.live.expanded_reasoning_groups,
                             tui.compaction_fold,
@@ -708,7 +705,7 @@ pub fn media_mouse_click(state: super::State, kind: TermMouseKind, x: i64, y: i6
                 } else if crate::tui_screens::media_filmstrip(h, count) && y >= h - margin - 5 && y < h - margin {
                     let (card_w, first, shown) = crate::tui_screens::media_strip(w, count, state.image_index);
                     let total_w = shown * card_w + (shown - 1) * 2;
-                    let left = (0).max((w - total_w) / 2);
+                    let left = (0i64).max((w - total_w) / 2);
                     let offset = (x - left) / (card_w + 2);
                     if x >= left && offset < shown && x - left - offset * (card_w + 2) < card_w
                         && first + offset != state.image_index {

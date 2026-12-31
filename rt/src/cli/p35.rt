@@ -7,21 +7,20 @@ pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
 pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: RtAny, stats: RtAny) -> RtAny {
-      let in_range ms =
-        let ms = crate::i64::to_float ms ;
-        ms < range.crate::stats_debug::to_ms
-        && (match range.from_ms with None -> true | Some from -> ms >= from)
+      let in_range = |ms|
+        let ms = crate::i64::to_float(ms) ;
+        ms < range.to_ms
+        && (match range.from_ms { None -> true  Some(from) => ( ms >= from) } )
       ;
       let sessions =
-        crate::session_store::list store limit: 100000 ()
-        |> rt_list_filter (fun (s : crate::session::t) -> in_range s.time_created)
+        rt_list_filter((|s: crate::session::t| in_range s.time_created), crate::session_store::list(store, 100000, ()))
       ;
-      let prompts = ref 0 and steps = ref 0 ;
+      let prompts = rt_ref(0) and steps = rt_ref(0) ;
       let tokens = ref crate::stats_debug::zero_tokens ;
-      let cost = ref 0. ;
-      let models = rt_hashtbl_create 16 ;
-      let tools = rt_hashtbl_create 16 ;
-      let activity = rt_hashtbl_create 64 ;
+      let cost = rt_ref(0). ;
+      let models = rt_hashtbl_create(16) ;
+      let tools = rt_hashtbl_create(16) ;
+      let activity = rt_hashtbl_create(64) ;
       let add_tokens (t : crate::message::tokens) =
         let cur = *tokens ;
         tokens =
@@ -33,54 +32,46 @@ pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: Rt
             cache_write = cur.cache_write + t.cache_write;
           }
       ;
-      rt_list_iter
-        (fun (listed : crate::session::t) ->
+      rt_list_iter((|listed: crate::session::t|
           /* listed may be metadata; scan history uncached, one
              session at a time, without pinning it in the store */
           let session =
-            rt_option_value
-              ( crate_::session_store::load_uncached store listed.crate::session::id)
-              default: listed
+            rt_option_value(( crate::session_store::load_uncached(store, listed.id)), listed)
           ;
-          rt_list_iter
-            (fun message ->
-              if in_range ( crate_::message::time_created message) then
-                match message with
-                | crate::message::User _ -> incr prompts
-                | crate::message::Assistant m ->
+          rt_list_iter((|message|
+              if in_range ( crate::message::time_created(message)) {
+                match message {
+                 }  crate::message::User(_) => ( incr prompts
+                ),  crate::message::Assistant(m) => (
                     incr steps;
                     let day =
                       let lt =
-                        rt_unix_localtime
-                          ( crate_::i64::to_float m.base.time_created / 1000.)
+                        rt_unix_localtime(( crate::i64::to_float(m.base.time_created) / 1000.))
                       ;
                       format! "%04d-%02d-%02d" (lt.tm_year + 1900)
                         (lt.tm_mon + 1) lt.tm_mday
                     ;
-                    rt_hashtbl_replace activity day
-                      (1 + rt_option_value (rt_hashtbl_find_opt activity day) default: 0);
-                    (match m.tokens with Some t -> add_tokens t | None -> ());
-                    let mcost = rt_option_value m.cost default: 0. ;
+                    rt_hashtbl_replace(activity, day, (1 + rt_option_value((rt_hashtbl_find_opt(activity, day)), 0)));
+                    (match m.tokens { Some(t), -> add_tokens t  None => ( ()) } );
+                    let mcost = rt_option_value(m.cost, 0). ;
                     cost = *cost + mcost;
                     let key =
                       (m.model.providerID, m.model.id, m.model.variant)
                     ;
                     let usage =
-                      rt_option_value (rt_hashtbl_find_opt models key)
-                        default: 
-                          {
+                      rt_option_value((rt_hashtbl_find_opt(models, key)), {
                             crate::stats_debug::provider_id = m.model.providerID;
                             model_id = m.model.id;
                             variant = m.model.variant;
                             steps = 0;
                             tokens = crate::stats_debug::zero_tokens;
                             cost = 0.;
-                          }
+                          })
                     ;
                     let mtokens =
-                      match m.tokens with
-                      | None -> usage.tokens
-                      | Some t ->
+                      match m.tokens {
+                      ),  None => ( usage.tokens
+                      ) ),  Some(t) => (
                           {
                             crate::stats_debug::input = usage.tokens.input + t.input;
                             output = usage.tokens.output + t.output;
@@ -90,272 +81,238 @@ pub fn stats_of_store(store: RtAny, options: RtAny, range: RtAny, tats_debug: Rt
                             cache_write =
                               usage.tokens.cache_write + t.cache_write;
                           }
-                    ;
-                    rt_hashtbl_replace models key
-                      {
+                    ) } ;
+                    rt_hashtbl_replace(models, key, {
                         usage with
                         steps = usage.steps + 1;
                         tokens = mtokens;
                         cost = usage.cost + mcost;
-                      };
-                    rt_list_iter
-                      (function
-                        | crate::message::Tool { name; state; _ } ->
+                      });
+                    rt_list_iter((|__rt_match| match __rt_match {  crate::message::Tool { name; state; _ } => (
                             let usage =
-                              rt_option_value (rt_hashtbl_find_opt tools name)
-                                default: 
-                                  {
+                              rt_option_value((rt_hashtbl_find_opt(tools, name)), {
                                     crate::stats_debug::name;
                                     calls = 0;
                                     succeeded = 0;
                                     failed = 0;
                                     unfinished = 0;
                                     duration_p50 = None;
-                                  }
-                            ;
+                                  })
+                            ) } ;
                             let usage =
-                              match state with
-                              | crate::message::Completed _ ->
+                              match state {
+                               crate::message::Completed(_) => (
                                   {
                                     usage with
                                     calls = usage.calls + 1;
                                     succeeded = usage.succeeded + 1;
                                   }
-                              | crate::message::Error _ ->
+                              ),  crate::message::Error(_) => (
                                   {
                                     usage with
                                     calls = usage.calls + 1;
                                     failed = usage.failed + 1;
                                   }
-                              | crate::message::Streaming _ | crate::message::Running _ ->
+                              )  crate::message::Streaming(_), | crate::message::Running(_) => (
                                   {
                                     usage with
                                     calls = usage.calls + 1;
                                     unfinished = usage.unfinished + 1;
                                   }
-                            ;
-                            rt_hashtbl_replace tools name usage
-                        | crate::message::Text _ | crate::message::Reasoning _ | crate::message::Compaction_part _ -> ())
-                      m.content
-                | _ -> ())
-            ( crate_::session::history session))
-        sessions;
+                            ) } ;
+                            rt_hashtbl_replace(tools, name, usage)
+                        | crate::message::Text(_) | crate::message::Reasoning(_) | crate::message::Compaction_part(_) -> ()), m.content)
+                ),  _ => ( ()) } ), ( crate::session::history(session)))), sessions);
       let tool_list =
-        rt_hashtbl_fold (fun _ usage acc -> usage :: acc) tools []
-        |> rt_list_sort (fun a b -> compare b.crate::stats_debug::calls a.calls)
+        rt_list_sort((|a, b| compare b.calls a.calls), rt_hashtbl_fold((|_, usage, acc| rt_cons(usage, acc)), tools, vec![]))
       ;
       let totals =
-        rt_list_fold_left
-          (fun acc (u : crate::stats_debug::tool_usage) ->
+        rt_list_fold_left((|acc, u: crate::stats_debug::tool_usage|
             {
-              crate::stats_debug::t_calls = acc.crate::stats_debug::t_calls + u.calls;
+              crate::stats_debug::t_calls = acc.t_calls + u.calls;
               t_succeeded = acc.t_succeeded + u.succeeded;
               t_failed = acc.t_failed + u.failed;
               t_unfinished = acc.t_unfinished + u.unfinished;
-            })
-          {
+            }), {
             crate::stats_debug::t_calls = 0;
             t_succeeded = 0;
             t_failed = 0;
             t_unfinished = 0;
-          }
-          tool_list
+          }, tool_list)
       ;
       let activity_list =
-        rt_hashtbl_fold
-          (fun date steps acc -> { crate::stats_debug::date; steps } :: acc)
-          activity []
-        |> rt_list_sort (fun a b -> rt_string_compare a.crate::stats_debug::date b.date)
+        rt_list_sort((|a, b| rt_string_compare(a.date, b.date)), rt_hashtbl_fold((|date, steps, acc| rt_cons({ crate::stats_debug::date; steps }, acc)), activity, vec![]))
       ;
       let streak =
         let today =
-          let lt = rt_unix_localtime (rt_unix_gettimeofday ()) ;
-          crate::stats_debug::days_from_civil (lt.tm_year + 1900) (lt.tm_mon + 1)
-            lt.tm_mday
+          let lt = rt_unix_localtime((rt_unix_gettimeofday())) ;
+          crate::stats_debug::days_from_civil((lt.tm_year + 1900), (lt.tm_mon + 1), lt.tm_mday)
         ;
         let active =
-          rt_list_map
-            (fun (a : crate::stats_debug::activity) ->
-              match rt_string_split_on_char '-' a.date with
-              | [ y; m; d ] ->
-                  crate::stats_debug::days_from_civil (int_of_string y) (int_of_string m)
-                    (int_of_string d)
-              | _ -> -1)
-            activity_list
+          rt_list_map((|a: crate::stats_debug::activity|
+              match rt_string_split_on_char(b'-', a.date) {
+               [ y, m, d ] => (
+                  crate::stats_debug::days_from_civil((rt_int_of_string(y)), (rt_int_of_string(m)), (rt_int_of_string(d)))
+              ),  _ => ( -1) } ), activity_list)
         ;
-        let go day count =
-          if rt_list_mem day active then go (day - 1) (count + 1) else count
-        ;
-        if rt_list_mem today active then go today 0 else go (today - 1) 0
-      ;
+        let go = |day, count|
+          if rt_list_mem(day, active) { go (day - 1) (count + 1) } else { count
+         } ;
+        if rt_list_mem(today, active) { go today 0 } else { go (today - 1) 0
+       } ;
       {
         crate::stats_debug::range_from_ms =
-          rt_option_value range.from_ms default: 0.;
+          rt_option_value(range.from_ms, 0).;
         range_to_ms = range.to_ms;
         sessions =
-          rt_list_length
-            (rt_list_filter
-               (fun (s : crate::session::t) -> s.parentID = None)
-               sessions);
+          rt_list_length((rt_list_filter((|s: crate::session::t| s.parentID = None), sessions)));
         subagents =
-          rt_list_length
-            (rt_list_filter
-               (fun (s : crate::session::t) -> s.parentID != None)
-               sessions);
+          rt_list_length((rt_list_filter((|s: crate::session::t| s.parentID != None), sessions)));
         prompts = *prompts;
         steps = *steps;
         tokens = *tokens;
         cost = *cost;
         tools =
-          (match crate::stats_debug::requested_tool_mode options with
-           | crate::stats_debug::Mode_none -> crate::stats_debug::Tools_none
-           | Mode_summary -> Tools_summary totals
-           | Mode_detail -> Tools_detail (totals, tool_list));
-        active_days = rt_list_length activity_list;
+          (match crate::stats_debug::requested_tool_mode(options) {
+            [crate, stats_debug, Mode_none @ ..] => ( crate::stats_debug::Tools_none
+           ),  Mode_summary => ( Tools_summary totals
+           ),  Mode_detail => ( Tools_detail (totals, tool_list)) } );
+        active_days = rt_list_length(activity_list);
         streak;
         activity = activity_list;
         models =
-          rt_hashtbl_fold (fun _ usage acc -> usage :: acc) models []
-          |> rt_list_sort
-               (fun (a : crate::stats_debug::model_usage) (b : crate::stats_debug::model_usage) ->
-                 compare b.steps a.steps);
+          rt_list_sort((|a: crate::stats_debug::model_usage, b: crate::stats_debug::model_usage|
+                 compare b.steps a.steps), rt_hashtbl_fold((|_, usage, acc| rt_cons(usage, acc)), models, vec![]));
       }
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn stats_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string stats_help;
+pub fn stats_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(stats_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
-          parse_spec command: "opencode stats"
-            value_flags: 
-              [
-                ("--days", "--days"); ("--year", "--year");
-                ("--project", "--project"); ("--limit", "--limit");
-              ]
-            bool_flags: [ "--all"; "--models"; "--tools"; "--cost"; "--full"; "--json" ]
-            args
-        with
-        | Error message -> error_exit stats_help message
-        | Ok parsed -> (
-            let int_flag name =
-              match value_of parsed name with
-              | None -> Ok None
-              | Some text -> crate::result::map rt_option_some (parse_int_flag name text)
-            ;
-            match (int_flag "--days", int_flag "--year", int_flag "--limit") with
-            | Error message, _, _ | _, Error message, _ | _, _, Error message ->
-                error_exit stats_help message
-            | Ok days, Ok year, Ok limit -> (
+          parse_spec("opencode stats", vec![
+                ("--days", "--days"), ("--year", "--year"),
+                ("--project", "--project"), ("--limit", "--limit")
+              ], vec![ "--all", "--models", "--tools", "--cost", "--full", "--json" ], args)
+        {
+         }  }  Err(message) => ( error_exit(stats_help(), message)
+        ),  Ok(parsed) => ( (
+            let int_flag = |name|
+              match value_of(parsed, name) {
+               None => ( Ok(None)
+              ),  Some(text) => ( crate::result::map(rt_option_some, (parse_int_flag(name, text)))
+            ) } ;
+            match (int_flag "--days", int_flag "--year", int_flag "--limit") {
+             Err(message), _, _ | _, Err(message), _ | _, _, Err(message) => (
+                error_exit(stats_help(), message)
+            )  Ok(days), Ok(year), Ok(limit) => ( (
                 let options =
                   {
                     crate::stats_debug::days;
                     year;
-                    all = has_bool parsed "--all";
-                    project = value_of parsed "--project";
-                    models = has_bool parsed "--models";
-                    tools = has_bool parsed "--tools";
-                    cost = has_bool parsed "--cost";
-                    full = has_bool parsed "--full";
-                    limit = rt_option_value limit default: 5;
-                    json = has_bool parsed "--json";
+                    all = has_bool(parsed, "--all");
+                    project = value_of(parsed, "--project");
+                    models = has_bool(parsed, "--models");
+                    tools = has_bool(parsed, "--tools");
+                    cost = has_bool(parsed, "--cost");
+                    full = has_bool(parsed, "--full");
+                    limit = rt_option_value(limit, 5);
+                    json = has_bool(parsed, "--json");
                   }
                 ;
-                match crate::stats_debug::validate_stats_options options with
-                | Error message ->
+                match crate::stats_debug::validate_stats_options(options) {
+                 Err(message) => (
                     /* handlers/stats.ts catches its own failure: bare
                        message on stderr, exitCode 1, no failed log. */
-                    prerr_endline message;
+                    prerr_endline(message);
                     1
-                | Ok options ->
-                    require_positionals help: stats_help max: 0 parsed;
-                    let now_ms = rt_unix_gettimeofday () * 1000. ;
-                    let range = crate::stats_debug::stats_range ~now_ms options ;
+                ),  Ok(options) => (
+                    require_positionals(stats_help(), 0, parsed);
+                    let now_ms = rt_unix_gettimeofday() * 1000. ;
+                    let range = crate::stats_debug::stats_range(now_ms, options) ;
                     let remote_stats =
-                      match explicit_server_endpoint parsed with
-                      | Error message -> Poly::Error message
-                      | Ok None -> Poly::Local
-                      | Ok (Some endpoint) ->
+                      match explicit_server_endpoint(parsed) {
+                      ),  Err(message) => ( Poly::Error(message)
+                      ) ),  Ok(None) => ( Poly::Local
+                      ) ),  Ok(Some(endpoint)) => (
                           let tools_mode =
-                            if options.tools || options.full then "detail"
-                            else "summary"
-                          ;
+                            if options.tools || options.full { "detail"
+                            } else { "summary"
+                           } ;
                           let path =
                             format!
                               "/api/experimental/session/stats?tools=%s&to=%.0f%s"
                               tools_mode range.to_ms
-                              (match range.from_ms with
-                               | Some from_ms -> format! "&from=%.0f" from_ms
-                               | None -> "")
+                              (match range.from_ms {
+                                Some(from_ms) => ( format!("&from={:.0}", from_ms)
+                               ),  None => ( "") } )
                           ;
-                          (match remote_data endpoint method_: "GET" path None with
-                           | Ok data -> Poly::Remote ( crate_::stats_debug::stats_of_json data)
-                           | Error message -> Poly::Error message)
-                    ;
-                    match remote_stats with
-                    | Poly::Error message -> prerr_endline message; 1
-                    | (Poly::Local | Poly::Remote _) as source ->
+                          (match remote_data(endpoint, "GET", path) None {
+                            Ok(data) => ( Poly::Remote(( crate::stats_debug::stats_of_json(data)))
+                           ),  Err(message) => ( Poly::Error(message)) } )
+                    ) } ;
+                    match remote_stats {
+                    ),  Poly::Error(message) => ( prerr_endline(message); 1
+                    ) )  (Poly::Local | Poly::Remote(_)), as source => (
                     let ctx =
-                      match source with Poly::Local -> Some (load_context ()) | _ -> None
-                    ;
+                      match source { Poly::Local -> Some(load_context()) ) ),  _ => ( None
+                    ) } ) } ;
                     let stats =
-                      match (source, ctx) with
-                      | Poly::Remote stats, _ -> stats
-                      | _, Some ctx -> stats_of_store ctx.store options range
-                      | _ -> assert false
-                    ;
+                      match (source, ctx) {
+                      ),  Poly::Remote(stats), _ => ( stats
+                      ) ),  _, Some(ctx) => ( stats_of_store(ctx.store, options, range)
+                      ) ),  _ => ( assert false
+                    ) } ;
                     let width =
-                      match rt_sys_getenv_opt "COLUMNS" with
-                      | Some text ->
-                          rt_option_value (int_of_string_opt text) default: 80
-                      | None -> 80
-                    ;
+                      match rt_sys_getenv_opt("COLUMNS") {
+                      ),  Some(text) => (
+                          rt_option_value((rt_int_of_string_opt(text)), 80)
+                      ) ),  None => ( 80
+                    ) } ;
                     let color =
-                      rt_unix_isatty rt_unix_stdout && rt_sys_getenv_opt "NO_COLOR" = None
+                      rt_unix_isatty(rt_unix_stdout) && rt_sys_getenv_opt("NO_COLOR") = None
                     ;
-                    print_endline
-                      ( crate_::stats_debug::stats_output stats options label: range.label
-                         ~color ~width colorfgbg: (rt_sys_getenv_opt "COLORFGBG"));
-                    rt_option_iter close_context ctx;
-                    0))
-}
+                    print_endline(( crate::stats_debug::stats_output(stats, options, range.label, color, width, (rt_sys_getenv_opt("COLORFGBG")))));
+                    rt_option_iter(close_context, ctx);
+                    0) } )) } )
+) } }
 
 /* --- service / serve --- */
 
 pub fn service_command_line(_unit: ()) -> RtAny {
-      [ self_executable (); "serve"; "--service" ]
+      vec![ self_executable(), "serve", "--service" ]
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn service_simple_command(name: RtAny, description: RtAny, action: RtAny, args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string (service_simple_help description name);
+pub fn service_simple_command(name: &str, description: RtAny, action: RtAny, args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string((service_simple_help(description, name)));
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
           parse_spec server_flags: false
-            command: ("opencode service " + name) value_flags: [] bool_flags: []
+            command: (rt_cat("opencode service ", name)) value_flags: vec![] bool_flags: vec![]
             args
-        with
-        | Error message ->
-            error_exit (service_simple_help description name) message
-        | Ok parsed ->
-            if parsed.positionals != [] then
-              error_exit (service_simple_help description name)
-                (unexpected_positionals parsed.positionals)
-            else action ()
-}
+        {
+         }  }  Err(message) => (
+            error_exit((service_simple_help(description, name)), message)
+        ),  Ok(parsed) => (
+            if parsed.positionals != vec![] {
+              error_exit((service_simple_help(description, name)), (unexpected_positionals(parsed.positionals)))
+            } else { action()
+) }  } }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn service_error_frames(operation: RtAny) -> RtAny {
-      match operation with
-      | "get" ->
+      match operation {
+       "get" => (
           [ "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)";
             "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:781)";
             "at cli.service-config.get (/$bunfs/root/chunk-sedvnsaa.js:2:904)";
@@ -388,7 +345,7 @@ pub fn service_error_frames(operation: RtAny) -> RtAny {
 pub fn service_result() -> RtAny {
      function
       | Ok endpoint ->
-          print_endline endpoint.crate::service::url;
+          print_endline endpoint.url;
           0
       | Error message ->
           prerr_endline message;
@@ -396,12 +353,12 @@ pub fn service_result() -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn service_get_command(args: RtAny) -> RtAny {
+pub fn service_get_command(args: Vec<String>) -> RtAny {
       if has_help args then {
         print_string service_get_help;
         0
       }
-      else if has_version args then print_version ()
+      else if has_version args then print_version()
       else
         match
           parse_spec server_flags: false command: "opencode service get"
@@ -417,7 +374,7 @@ pub fn service_get_command(args: RtAny) -> RtAny {
               | key :: name :: _ -> (Some key, Some name)
             ;
             match
-              crate::service::service_get ( crate_::platform::paths::current ()) ?key ?name ()
+              crate::service::service_get ( crate::platform::paths::current()) ?key ?name()
             with
             | Ok output ->
                 print_endline output;
@@ -427,12 +384,12 @@ pub fn service_get_command(args: RtAny) -> RtAny {
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn service_set_command(args: RtAny) -> RtAny {
+pub fn service_set_command(args: Vec<String>) -> RtAny {
       if has_help args then {
         print_string service_set_help;
         0
       }
-      else if has_version args then print_version ()
+      else if has_version args then print_version()
       else
         match
           parse_spec server_flags: false command: "opencode service set"
@@ -450,22 +407,22 @@ pub fn service_set_command(args: RtAny) -> RtAny {
                   match rest with [] -> None | v :: _ -> Some v
                 ;
                 match
-                  crate::service::service_set ( crate_::platform::paths::current ())
-                    stop_service: (fun () -> crate::service::stop ()) ~key ~value
-                    ?nested_value ()
+                  crate::service::service_set ( crate::platform::paths::current())
+                    stop_service: (fun () -> crate::service::stop()) ~key ~value
+                    ?nested_value()
                 with
-                | Ok () -> 0
+                | Ok() -> 0
                 | Error message ->
                     raise (handler_die message (service_error_frames "set"))))
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn service_unset_command(args: RtAny) -> RtAny {
+pub fn service_unset_command(args: Vec<String>) -> RtAny {
       if has_help args then {
         print_string service_unset_help;
         0
       }
-      else if has_version args then print_version ()
+      else if has_version args then print_version()
       else
         match
           parse_spec server_flags: false command: "opencode service unset"
@@ -479,17 +436,17 @@ pub fn service_unset_command(args: RtAny) -> RtAny {
             | key :: rest -> (
                 let name = match rest with [] -> None | n :: _ -> Some n ;
                 match
-                  crate::service::service_unset ( crate_::platform::paths::current ())
-                    stop_service: (fun () -> crate::service::stop ()) ~key ?name ()
+                  crate::service::service_unset ( crate::platform::paths::current())
+                    stop_service: (fun () -> crate::service::stop()) ~key ?name()
                 with
-                | Ok () -> 0
+                | Ok() -> 0
                 | Error message ->
                     raise
                       (handler_die message (service_error_frames "unset"))))
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn service_command(args: RtAny) -> RtAny {
+pub fn service_command(args: Vec<String>) -> RtAny {
       parent_dispatch help: service_help command: "opencode service"
         subs: 
           [
@@ -498,26 +455,26 @@ pub fn service_command(args: RtAny) -> RtAny {
               service_simple_command "start" "Start the background server"
                 (fun () ->
                   service_result
-                    ( crate_::service::start ~version
-                       command: (service_command_line ()) ())) );
+                    ( crate::service::start ~version
+                       command: (service_command_line()) ())) );
             ( "restart",
               service_simple_help "Restart the background server" "restart",
               service_simple_command "restart" "Restart the background server"
                 (fun () ->
                   service_result
-                    ( crate_::service::restart ~version
-                       command: (service_command_line ()) ())) );
+                    ( crate::service::restart ~version
+                       command: (service_command_line()) ())) );
             ( "status",
               service_simple_help "Show background server status" "status",
               service_simple_command "status" "Show background server status"
                 (fun () ->
-                  print_endline ( crate_::service::status ());
+                  print_endline ( crate::service::status());
                   0) );
             ( "stop",
               service_simple_help "Stop the background server" "stop",
               service_simple_command "stop" "Stop the background server"
                 (fun () ->
-                  crate::service::stop ();
+                  crate::service::stop();
                   0) );
             ("get", service_get_help, service_get_command);
             ("set", service_set_help, service_set_command);
@@ -537,7 +494,7 @@ pub fn service_command(args: RtAny) -> RtAny {
    publish config.updated. Polling stands in for the native
    watcher; plan/inputs semantics are the originalRtAny. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
+pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: &str) -> RtAny {
       /* Config hot reload (config.ts reload + provider.reload):
          rebuild config/catalog/agents over the reloaded entries so
          a provider written while running (cxu sync) reaches
@@ -550,7 +507,7 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
         let loaded =
           crate::config_load::load
             content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT") ~paths
-            sources: next_sources start: directory ()
+            sources: next_sources start: directory()
         ;
         /* A malformed/rejected document keeps the previous
            config/catalog live (fail-closed): writing bad JSON must
@@ -559,17 +516,17 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
         (match
            rt_list_find_opt
              (fun (item : crate::config_load::sourced_diagnostic) ->
-               item.diagnostic.crate::config::kind = crate::config::Invalid
-               && item.diagnostic.crate::config::path = [ "$" ])
-             loaded.crate::config_load::diagnostics
+               item.diagnostic.kind = crate::config::Invalid
+               && item.diagnostic.path = [ "$" ])
+             loaded.diagnostics
          with
          | Some item ->
              failwith
-               (format! "%s: %s" item.source
-                  item.diagnostic.crate::config::message)
+               (format!("{}: {}", item.source)
+                  item.diagnostic.message)
          | None -> ());
-        let config = loaded.crate::config_load::config ;
-        let entries = insert_remote_entries loaded.crate::config_load::entries ;
+        let config = loaded.config ;
+        let entries = insert_remote_entries loaded.entries ;
         let base = crate::models_catalog::prepare (load_catalog paths) ;
         let overlaid, _ = crate::models_catalog::apply_config base config ;
         /* Assign config/entries before finalizing: the finalize
@@ -611,8 +568,8 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
            ;
            let agents =
              crate::agent::apply_documents home: paths.home
-               ( crate_::agent::registry_of
-                  ( crate_::agent::builtins home: paths.home
+               ( crate::agent::registry_of
+                  ( crate::agent::builtins home: paths.home
                      full_codemode: (flag_of ctx "full_codemode") ()))
                (agent_documents entries)
            ;
@@ -639,29 +596,29 @@ pub fn reload_config_now(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
                [ "config.updated"; "provider.updated"; "model.updated" ]
          | None -> ());
         (match *config_reloaded_hook with
-         | Some sync -> (try sync () with _ -> ())
+         | Some sync -> (try sync() with _ -> ())
          | None -> ());
         crate::debug_log::logf "config reload: providers=%d configured=%s"
           (rt_list_length ctx.catalog)
           (rt_string_concat ","
              (rt_list_map fst
-                (rt_option_value ctx.config.crate::config::providers default: [])));
-        Ok ()
+                (rt_option_value ctx.config.providers default: [])));
+        Ok()
       with e ->
-        crate::debug_log::logf "config reload failed: %s" ( crate_::printexc::to_string e);
-        Error ( crate_::printexc::to_string e)
+        crate::debug_log::logf "config reload failed: %s" ( crate::printexc::to_string e);
+        Err( crate::printexc::to_string e)
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
-pub fn start_config_watcher(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny {
-      if not (filewatcher_enabled ()) then
+pub fn start_config_watcher(ctx: RtAny, paths: RtAny, directory: &str) -> RtAny {
+      if not (filewatcher_enabled()) then
         crate::debug_log::log "config watcher: disabled by env"
       else
       ignore
         (rt_thread_create
            (fun () ->
              let sources = ref (discover_sources paths directory) ;
-             let snapshot = ref (crate_::config_watch::snapshot, sources) ;
+             let snapshot = ref (crate::config_watch::snapshot, sources) ;
              crate::debug_log::logf "config watcher: started directory=%s files=%d"
                directory (rt_list_length *snapshot);
              while true do
@@ -683,8 +640,8 @@ pub fn start_config_watcher(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny
                   }
                 with e ->
                   crate::debug_log::logf "config watcher: poll failed: %s"
-                    ( crate_::printexc::to_string e))
-             done)
+                    ( crate::printexc::to_string(e)))
+             done) } )
            ())
 }
 
@@ -698,5 +655,5 @@ pub fn start_config_watcher(ctx: RtAny, paths: RtAny, directory: RtAny) -> RtAny
    signals into interruption, cleans up (registration file,
    connections) and exits 130/143. */
 pub fn serve_signal_exit_code() -> RtAny {
-     ref 0
+     rt_ref(0)
 }

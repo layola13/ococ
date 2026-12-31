@@ -1,12 +1,12 @@
 // Ported from lib/tui_dialogs.ml (ococ 0.1.249) — part 2:
 // settings/config, rename, usage, info panel rendering.
 use super::p01::*;
-use crate::tui_dialog::{Dialog, Item, Kind, Size};
-use crate::tui_theme::{Color, Tui_theme};
+use crate::tui_dialog::{State as Dialog, Item, Kind, Size};
+use crate::tui_theme::{Color, T as Tui_theme};
 
 // --- DialogConfig (Settings) ---
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq, Drop)]
 pub enum SettingValue {
     SBool(bool),
     SString(String),
@@ -16,6 +16,7 @@ impl Default for SettingValue {
     fn default() -> Self { SettingValue::SBool(false) }
 }
 
+#[derive(Drop)]
 pub struct Setting {
     pub title: String,
     pub category: String,
@@ -28,12 +29,12 @@ pub struct Setting {
     pub step: Option<f64>,
     pub min_value: Option<f64>,
     pub max_value: Option<f64>,
-    pub format: Option<Box<dyn Fn(&SettingValue) -> String>>,
+    pub format: Option<Box<dyn Fn(&SettingValue) -> String + Drop>>,
     pub keywords: Vec<String>,
     pub opens_picker: bool, // theme.name opens DialogThemeList
 }
 
-#[derive(Default)]
+#[derive(Default, Drop)]
 pub struct SettingArgs {
     pub title: &'static str,
     pub category: &'static str,
@@ -46,7 +47,7 @@ pub struct SettingArgs {
     pub step: Option<f64>,
     pub min_value: Option<f64>,
     pub max_value: Option<f64>,
-    pub format: Option<Box<dyn Fn(&SettingValue) -> String>>,
+    pub format: Option<Box<dyn Fn(&SettingValue) -> String + Drop>>,
     pub keywords: Vec<String>,
     pub opens_picker: bool,
 }
@@ -138,7 +139,7 @@ pub fn settings() -> Vec<Setting> {
         setting(SettingArgs{title:"Volume", category:"Alerts", path:vec!["attention", "volume"], description:"Volume of alert sounds", default:SettingValue::SNumber(0.4), step:Some(0.1), min_value:Some(0.0), max_value:Some(1.0), format:Some(Box::new(|v| match v { SettingValue::SNumber(x) if x.is_nan() => "NaN%".to_string(), SettingValue::SNumber(x) if *x==f64::INFINITY => "inf%".to_string(), SettingValue::SNumber(x) if *x==f64::NEG_INFINITY => "-inf%".to_string(), SettingValue::SNumber(x) => format!("{:.0}%", (x*100.0+0.5).floor()), _ => "NaN%".to_string() })), keywords:vec!["sound volume", "audio volume"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
         setting(SettingArgs{title:"Release highlights", category:"Alerts", path:vec!["highlights"], description:"Whether release highlights are shown after an update", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["what's new", "changelog", "release notes"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
         setting(SettingArgs{title:"Window title", category:"Terminal", path:vec!["terminal", "title"], description:"Whether the window title shows the current session", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["terminal title", "tab title"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
-        setting(SettingArgs{title:"Copy behavior", category:"Terminal", path:vec!["terminal", "copy"], description:"Whether selecting text copies it", default:copy_behavior_default(crate::platform::is_windows), values:Some(strings(&["manual", "select"])), keywords:vec!["selection", "clipboard"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Copy behavior", category:"Terminal", path:vec!["terminal", "copy"], description:"Whether selecting text copies it", default:copy_behavior_default(crate::platform::is_windows()), values:Some(strings(&["manual", "select"])), keywords:vec!["selection", "clipboard"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
         setting(SettingArgs{title:"Developer tools", category:"Debug", path:vec!["debug", "devtools"], description:"Whether the developer tools bar is shown", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["debug bar", "developer tools"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
     ]
 }
@@ -204,7 +205,7 @@ pub fn setting_change(
         theme_names.map(|names| {
             // dialogs/settings.rs values(): sort_by_key(lowercase),
             // as in the theme list
-            let sorted = crate::fuzzy::sort_lowercase(names);
+            let sorted = crate::fuzzy::sort_lowercase(names.to_vec());
             sorted
                 .iter()
                 .map(|name| SettingValue::SString(name.clone()))
@@ -373,7 +374,7 @@ pub const rename_placeholder: &str = "Session title";
 
 pub fn rename_confirm(value: &str) -> Option<String> {
     // dialogs/rename.rs: value.trim() is Rust whitespace
-    let title = crate::fuzzy::trim_rust(value);
+    let title = crate::fuzzy::trim_rust(value.to_string());
     if title.is_empty() { None } else { Some(title) }
 }
 
@@ -398,7 +399,7 @@ pub fn usage_no_limits(model_name: &str) -> String {
 // Selecting a model row opens DialogUsageModel.
 // DialogUsageModel: every limit on one model, the binding one
 // marked. [limits] are (spent, budget, scope) preformatted.
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct UsageModelDetail {
     pub model_name: String,
     pub left: Option<String>, // "$X"
@@ -408,7 +409,7 @@ pub struct UsageModelDetail {
     pub limits: Vec<(String, String, String)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct UsageRow {
     pub usage_value: String, // go:<window> or provider/model
     pub usage_title: String,
@@ -430,7 +431,7 @@ pub struct UsageRow {
     pub usage_detail: Option<UsageModelDetail>,
 }
 
-#[derive(Default)]
+#[derive(Default, Drop)]
 pub struct UsageRowArgs {
     pub category: Option<String>,
     pub description: Option<String>,
@@ -459,7 +460,7 @@ pub fn usage_row(args: UsageRowArgs) -> UsageRow {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub enum UsageView {
     Usage_loading_view,
     Usage_signed_out_view,
@@ -513,6 +514,7 @@ pub fn usage_dialog(
 
 // --- info panel rendering (ui/dialog.tsx DialogLayout) ---
 
+#[derive(Drop)]
 pub struct Panel {
     pub title: String,
     pub title_prefix: Option<String>,
@@ -531,6 +533,7 @@ pub struct Panel {
     pub color_enabled: bool,
 }
 
+#[derive(Drop)]
 pub struct MakePanel {
     pub close_label: String,
     pub footer_actions: Vec<(String, String)>,
@@ -657,13 +660,13 @@ pub fn render_panel_lines(width: i64, height: i64, panel: &Panel) -> Vec<String>
     let theme = &panel.theme;
     let width = width.max(1);
     let height = height.max(1);
-    let box_width = crate::tui_dialog::dialog_width(panel.size).min((width - 2).max(1));
+    let box_width = crate::tui_dialog::dialog_width(panel.size.clone()).min((width - 2).max(1));
     let left = ((width - box_width) / 2).max(0);
     let top = (height as f64 / 4.0).ceil() as i64;
     let bg = theme.dialog_background_base.clone();
     // Tui_theme.style ~enabled ~fg ~bg ~bold text
     let styled = |fg: Option<Color>, bg: Color, bold: bool, text: &str| -> String {
-        crate::tui_theme::style(panel.color_enabled, fg, bg, bold, text)
+        crate::tui_theme::style(Some(panel.color_enabled), fg, Some(bg), Some(bold), None, None, None, None, text)
     };
     let blank = " ".repeat(width as usize);
     let dialog_line = |segments: &[(i64, String)]| -> String {
@@ -677,7 +680,7 @@ pub fn render_panel_lines(width: i64, height: i64, panel: &Panel) -> Vec<String>
             " ".repeat((width - left - box_width).max(0) as usize)
         )
     };
-    let inset = crate::tui_dialog::dialog_inset;
+    let inset = crate::tui_dialog::dialog_inset();
     let header = {
         let inner = box_width - inset * 2;
         let prefix = panel.title_prefix.clone().unwrap_or_default();
@@ -781,6 +784,7 @@ pub fn render_panel_lines(width: i64, height: i64, panel: &Panel) -> Vec<String>
             width,
             panel.footer_secondary,
             actions,
+            (),
         );
         let rows = cells.iter().map(|(_, row, _, _)| row + 1).max().unwrap_or(1).max(1);
         let pad = if panel.new_designs { 1 } else { 0 };

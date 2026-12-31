@@ -7,14 +7,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::cell::RefCell;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq, Drop)]
 pub enum Fact {
     FactString(String),
     FactNumber(f64),
     FactBool(bool),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct CostUsage {
     pub input_tokens: Option<f64>,
     pub output_tokens: Option<f64>,
@@ -172,15 +172,15 @@ pub fn cost_matches(
                     Fact::FactString(s) => Json::String(s.clone()),
                     // OCaml string_of_float
                     Fact::FactNumber(n) => {
-                        Json::Number(crate::json::string_of_float(*n))
+                        Json::Number(rt_string_of_float(*n))
                     }
                     Fact::FactBool(b) => Json::Bool(*b),
                 };
                 let holds = match (&equals, &in_) {
-                    (Some(value), _) => crate::json::equal(&fact_json, value),
+                    (Some(value), _) => crate::json::equal(fact_json.clone(), value.clone()),
                     (_, Some(Json::Array(values))) => values
                         .iter()
-                        .any(|v| crate::json::equal(&fact_json, v)),
+                        .any(|v| crate::json::equal(fact_json.clone(), v.clone())),
                     _ => {
                         let check = |name: &str,
                                      pred: &dyn Fn(f64) -> bool|

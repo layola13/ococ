@@ -50,6 +50,7 @@ pub enum PermissionMode {
     Interactive(Box<dyn Fn(&Request) -> (Reply, Option<String>) + Send + Sync + Drop>),
 }
 
+#[derive(Clone, Drop)]
 pub enum Event {
     Runner(RunnerEvent),
     PermissionAsked(Request),
@@ -130,7 +131,7 @@ pub fn create(
     provider: crate::session_runner::Provider,
     title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
     sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync>>,
-    on_event: Option<Box<dyn Fn(&Event) + Send + Sync>>,
+    on_event: Option<Box<dyn Fn(&Event) + Send + Sync + Drop>>,
     compaction: Option<CompactionConfig>,
     formatter: Option<crate::formatter::Formatter>,
     tool_output: Option<crate::tool_output::ToolOutput>,
@@ -147,7 +148,7 @@ pub fn create(
         permission_asks: 0,
     }));
     let on_event: Arc<dyn Fn(&Event) + Send + Sync + Drop> = match on_event {
-        Some(on_event) => Arc::from(on_event),
+        Some(on_event) => Arc::new(move |event: &Event| on_event(event)),
         None => Arc::new(|_| {}),
     };
     let emit: Arc<dyn Fn(&Event) + Send + Sync + Drop> = {
@@ -177,7 +178,7 @@ pub fn create(
         })
     };
     let runner = {
-        let emit = emit.clone();
+        let emit_runner = emit.clone();
         crate::session_runner::create(
             store.clone(),
             agents,
@@ -186,7 +187,7 @@ pub fn create(
             title_provider,
             sleep_ms,
             Some(Box::new(move |event: &RunnerEvent| {
-                emit(&Event::Runner(event.clone()))
+                emit_runner(&Event::Runner(event.clone()))
             })),
             Some(ask_of_mode(emit.clone(), permission_mode)),
             formatter,
@@ -259,7 +260,7 @@ pub fn maybe_compact(
     reason: crate::compaction::TriggerReason,
 ) -> CompactOutcome {
     let (config, session) = match (
-        &t.compaction,
+        t.compaction.as_ref(),
         crate::session_store::get(&t.store, session_id),
     ) {
         (None, _) => return CompactOutcome::Skipped,
@@ -277,7 +278,7 @@ pub fn maybe_compact(
         &config.settings,
         &config.limit,
         &model,
-        reason,
+        reason.clone(),
         &estimate,
         &entries,
     ) {

@@ -14,8 +14,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
-pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
+pub type Hook = Arc<dyn Fn(&str) + Send + Sync + Drop>;
 
+#[derive(Clone, Drop)]
 pub struct State {
     // session_id -> (owner thread, claimed by a turn)
     pub running: HashMap<String, (std::thread::ThreadId, bool)>,
@@ -51,37 +52,37 @@ fn notify(hooks: Vec<Hook>, session_id: &str) {
 // SessionEvent.Deleted subscribers (form/permission settlement,
 // transport close): registered once by the owning service.
 pub fn on_deleted(hook: Hook) {
-    state().0.lock().unwrap().deleted_hooks.push(hook);
+    state().0.lock().deleted_hooks.push(hook);
 }
 pub fn notify_deleted(session_id: &str) {
-    let hooks = state().0.lock().unwrap().deleted_hooks.clone();
+    let hooks = state().0.lock().deleted_hooks.clone();
     notify(hooks, session_id);
 }
 
 // Session moved subscribers (transport close): the pooled socket
 // is keyed to the old location's affinity, so it retires.
 pub fn on_moved(hook: Hook) {
-    state().0.lock().unwrap().moved_hooks.push(hook);
+    state().0.lock().moved_hooks.push(hook);
 }
 pub fn notify_moved(session_id: &str) {
-    let hooks = state().0.lock().unwrap().moved_hooks.clone();
+    let hooks = state().0.lock().moved_hooks.clone();
     notify(hooks, session_id);
 }
 
 // InteractionSettlement seam: pending form asks cancel before
 // remove awaits idle, so a drain blocked on a form can end.
 pub fn on_settle_asks(hook: Hook) {
-    state().0.lock().unwrap().settle_hooks.push(hook);
+    state().0.lock().settle_hooks.push(hook);
 }
 pub fn settle_asks(session_id: &str) {
-    let hooks = state().0.lock().unwrap().settle_hooks.clone();
+    let hooks = state().0.lock().settle_hooks.clone();
     notify(hooks, session_id);
 }
 
 // Mark a session's drain as started; false when one is already
 // running (the admitted prompt coalesces into that drain).
 pub fn begin_drain(session_id: &str) -> bool {
-    let mut st = state().0.lock().unwrap();
+    let mut st = state().0.lock();
     let already = st.running.contains_key(session_id);
     if !already {
         st.interrupted.remove(session_id);
@@ -93,26 +94,26 @@ pub fn begin_drain(session_id: &str) -> bool {
 
 pub fn finish_drain(session_id: &str) {
     let (mutex, idle) = state();
-    let mut st = mutex.lock().unwrap();
+    let mut st = mutex.lock();
     st.running.remove(session_id);
     st.interrupted.remove(session_id);
     idle.notify_all();
 }
 
 pub fn is_active(session_id: &str) -> bool {
-    state().0.lock().unwrap().running.contains_key(session_id)
+    state().0.lock().running.contains_key(session_id)
 }
 
 pub fn active() -> Vec<String> {
-    state().0.lock().unwrap().running.keys().cloned().collect()
+    state().0.lock().running.keys().cloned().collect()
 }
 
 // execution.awaitIdle: block until no drain runs for the session.
 pub fn await_idle(session_id: &str) {
     let (mutex, idle) = state();
-    let mut st = mutex.lock().unwrap();
+    let mut st = mutex.lock();
     while st.running.contains_key(session_id) {
-        st = idle.wait(st).unwrap();
+        st = idle.wait(st);
     }
 }
 
@@ -120,7 +121,7 @@ pub fn await_idle(session_id: &str) {
 // unowned sessions are a no-op returning false. The drain observes
 // the flag at step boundaries / blocked asks settle separately.
 pub fn interrupt(session_id: &str) -> bool {
-    let mut st = state().0.lock().unwrap();
+    let mut st = state().0.lock();
     let active = st.running.contains_key(session_id);
     if active {
         st.interrupted.insert(session_id.to_string());
@@ -129,11 +130,11 @@ pub fn interrupt(session_id: &str) -> bool {
 }
 
 pub fn is_interrupted(session_id: &str) -> bool {
-    state().0.lock().unwrap().interrupted.contains(session_id)
+    state().0.lock().interrupted.contains(session_id)
 }
 
 pub fn is_owner(session_id: &str) -> bool {
-    let st = state().0.lock().unwrap();
+    let st = state().0.lock();
     match st.running.get(session_id) {
         Some((owner, _)) => *owner == std::thread::current().id(),
         None => false,
@@ -150,6 +151,7 @@ pub fn is_owner(session_id: &str) -> bool {
 // - Busy: another thread's turn is running; coalesce into it
 //   (the admitted message is in history and the active drain
 //   reloads each step) instead of a parallel turn.
+#[derive(Clone, Drop)]
 pub enum Claim {
     Owned,
     Adopted,
@@ -158,7 +160,7 @@ pub enum Claim {
 }
 
 pub fn claim_drain(session_id: &str) -> Claim {
-    let mut st = state().0.lock().unwrap();
+    let mut st = state().0.lock();
     let me = std::thread::current().id();
     match st.running.get(session_id).copied() {
         None => {

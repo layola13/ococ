@@ -1,5 +1,28 @@
 // Ported from lib/browser_stream_mux.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_iter<T: Drop, F: FnMut(T) + Drop>(mut f: F, xs: Vec<T>) { for x in xs { f(x); } }
+fn bytes_of_string<S: AsRef<str> + Drop>(s: S) -> Vec<u8> { s.as_ref().as_bytes().to_vec() }
+fn hashtbl_create<K: std::hash::Hash + Eq + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+fn max<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::max(a, b) }
+fn min<T: Ord + Drop>(a: T, b: T) -> T { std::cmp::min(a, b) }
+fn string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+fn string_sub<S: AsRef<str> + Drop>(s: S, start: i64, len: i64) -> String { s.as_ref()[start as usize..(start + len) as usize].to_string() }
+fn unix_close<T0: Drop, R: Drop>(_a0: T0) -> R { panic!("RT-STUB: unix_close, C shim not landed (rt/C-SHIM.md)") }
+fn unix_read<T0: Drop, T1: Drop, T2: Drop, T3: Drop, R: Drop>(_a0: T0, _a1: T1, _a2: T2, _a3: T3) -> R { panic!("RT-STUB: unix_read, C shim not landed (rt/C-SHIM.md)") }
+fn unix_shutdown<T0: Drop, T1: Drop, R: Drop>(_a0: T0, _a1: T1) -> R { panic!("RT-STUB: unix_shutdown, C shim not landed (rt/C-SHIM.md)") }
+fn unix_write<T0: Drop, T1: Drop, T2: Drop, T3: Drop, R: Drop>(_a0: T0, _a1: T1, _a2: T2, _a3: T3) -> R { panic!("RT-STUB: unix_write, C shim not landed (rt/C-SHIM.md)") }
+
+fn buffer_contents(b: &str) -> String { b.to_string() }
+fn buffer_create(_n: i64) -> String { String::new() }
+fn bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
+fn bytes_length(b: &[u8]) -> i64 { b.len() as i64 }
+fn bytes_to_string(b: &[u8]) -> String { String::from_utf8_lossy(b).into_owned() }
+fn char_chr(n: i64) -> u8 { n as u8 }
+fn float_of_int(n: i64) -> f64 { n as f64 }
+fn int_of_float(x: f64) -> i64 { x as i64 }
+fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+
 /* Browser stream tunnel server mux: a 1:1 semantic port of opencode
    v2.6.6 packages/plugin-browser/src/stream-mux.ts (createServerMux +
    createFrameWriter + startHeartbeat) and tunnel-host.ts
@@ -32,12 +55,13 @@ pub fn close_attachment_replaced() {
     Inbound events are fed back through the mux's [feed_*] /
     [socket_*] functions instead of listener registration. */
 }
+#[derive(Drop)]
 pub struct Socket {
-    pub send: Box<dyn Fn(String) -> Result<(), String>>,
+    pub send: Box<dyn Fn(String) -> Result<(), String> + Drop>,
     pub buffered_amount: Box<dyn Fn(()) -> i64>,
     pub ready_state: Box<dyn Fn(()) -> i64>,
     pub ping: Box<dyn Fn(()) -> ()>,
-    pub close: Box<dyn Fn(i64, String) -> ()>,
+    pub close: Box<dyn Fn(i64, String) -> () + Drop>,
     pub terminate: Box<dyn Fn(()) -> ()>,
 }
 pub fn ws_open() {
@@ -51,6 +75,7 @@ pub fn drain_retry_ms() {
 
 /* --- global limits (tunnel-host.ts createGlobalLimits) --- */
 }
+#[derive(Drop)]
 pub struct GlobalLimits {
     pub max_streams: i64,
     pub max_pending_connects: i64,
@@ -60,20 +85,12 @@ pub struct GlobalLimits {
     pub buffered_bytes: i64,
     pub limits_mutex: std::sync::Mutex<()>,
 }
-pub fn create_global_limits<T0, T1, T2>(max_streams: T0, max_pending_connects: T1, max_buffered_bytes: T2) /* RT-TODO: labelled/optional params */ {
-{
-    max_streams;
-    max_pending_connects;
-    max_buffered_bytes;
-    streams = 0;
-    pending_connects = 0;
-    buffered_bytes = 0;
-    limits_mutex = mutex_create ();
-}}
+pub fn create_global_limits<T0: Drop, T1: Drop, T2: Drop>(max_streams: T0, max_pending_connects: T1, max_buffered_bytes: T2) /* RT-TODO: labelled/optional params */ {
+GlobalLimits { max_streams: max_streams, max_pending_connects: max_pending_connects, max_buffered_bytes: max_buffered_bytes, streams: 0, pending_connects: 0, buffered_bytes: 0, limits_mutex: mutex_create () }}
 pub fn default_global_limits() {
 create_global_limits ()
 }
-pub fn with_limits<T0, T1>(limits: T0, f: T1) {
+pub fn with_limits<T0: Drop, T1: Drop>(limits: T0, f: T1) {
 mutex_lock limits.limits_mutex;
   match f () { /* RT-TODO: match arms/close */
   result =>       mutex_unlock limits.limits_mutex;
@@ -81,42 +98,43 @@ mutex_lock limits.limits_mutex;
   exception exn =>       mutex_unlock limits.limits_mutex;
       return Err(/* RT-TODO: raise */ exn
 }}
-pub fn try_acquire_stream<T0>(limits: T0) {
-with_limits limits (|()|       if limits.streams >= limits.max_streams { false
+pub fn try_acquire_stream<T0: Drop>(limits: T0) {
+with_limits(limits, (|()|       if limits.streams >= limits.max_streams { false
       } else { {
         limits.streams = limits.streams + 1;
         true
       })
-}}
-pub fn release_stream<T0>(limits: T0) {
-with_limits limits (|()|       limits.streams = max 0 (limits.streams - 1))
+})}
+pub fn release_stream<T0: Drop>(limits: T0) {
+with_limits(limits, (|()|       limits.streams = max(0, (limits.streams - 1))))
 }
-pub fn try_acquire_pending_connect<T0>(limits: T0) {
-with_limits limits (|()|       if limits.pending_connects >= limits.max_pending_connects { false
+pub fn try_acquire_pending_connect<T0: Drop>(limits: T0) {
+with_limits(limits, (|()|       if limits.pending_connects >= limits.max_pending_connects { false
       } else { {
         limits.pending_connects = limits.pending_connects + 1;
         true
       })
-}}
-pub fn release_pending_connect<T0>(limits: T0) {
-with_limits limits (|()|       limits.pending_connects = max 0 (limits.pending_connects - 1))
+})}
+pub fn release_pending_connect<T0: Drop>(limits: T0) {
+with_limits(limits, (|()|       limits.pending_connects = max(0, (limits.pending_connects - 1))))
 }
-pub fn try_reserve_bytes<T0, T1>(limits: T0, bytes: T1) {
+pub fn try_reserve_bytes<T0: Drop, T1: Drop>(limits: T0, bytes: T1) {
 if bytes <= 0 { true
   } else {
-    with_limits limits (|()|         if limits.buffered_bytes + bytes > limits.max_buffered_bytes {
+    with_limits(limits, (|()|         if limits.buffered_bytes + bytes > limits.max_buffered_bytes {
           false
         } else { {
           limits.buffered_bytes = limits.buffered_bytes + bytes;
           true
         })
-}}}
-pub fn release_bytes_global<T0, T1>(limits: T0, bytes: T1) {
+})}}
+pub fn release_bytes_global<T0: Drop, T1: Drop>(limits: T0, bytes: T1) {
 if bytes > 0 {
-    with_limits limits (|()|         limits.buffered_bytes = max 0 (limits.buffered_bytes - bytes))
+    with_limits(limits, (|()|         limits.buffered_bytes = max(0, (limits.buffered_bytes - bytes))))
 
 /* --- config (stream-mux.ts resolveConfig) --- */
 }}
+#[derive(Drop)]
 pub struct Config {
     pub stream_window_bytes: i64,
     pub credit_batch_bytes: i64,
@@ -131,10 +149,10 @@ pub struct Config {
     pub heartbeat_timeout_ms: i64,
     pub global_limits: GlobalLimits,
 }
-pub fn clamp<T0, T1, T2>(value: T0, low: T1, high: T2) {
-max low (min high value)
+pub fn clamp<T0: Drop, T1: Drop, T2: Drop>(value: T0, low: T1, high: T2) {
+max(low, (min(high, value)))
 }
-pub fn resolve_config<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(stream_window_bytes: T0, credit_batch_bytes: T1, frame_chunk_bytes: T2, max_ws_buffered_bytes: T3, max_streams: T4, max_pending_connects: T5, max_attachment_buffered_bytes: T6, stream_outbound_high_water_bytes: T7, heartbeat_interval_ms: T8, _000: T9, heartbeat_timeout_ms: T10, global_limits: T11, default_global_limits: T12) /* RT-TODO: labelled/optional params */ {
+pub fn resolve_config<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop, T7: Drop, T8: Drop, T9: Drop, T10: Drop, T11: Drop, T12: Drop>(stream_window_bytes: T0, credit_batch_bytes: T1, frame_chunk_bytes: T2, max_ws_buffered_bytes: T3, max_streams: T4, max_pending_connects: T5, max_attachment_buffered_bytes: T6, stream_outbound_high_water_bytes: T7, heartbeat_interval_ms: T8, _000: T9, heartbeat_timeout_ms: T10, global_limits: T11, default_global_limits: T12) /* RT-TODO: labelled/optional params */ {
 let stream_window_bytes =
     clamp
       (option_value stream_window_bytes
@@ -144,7 +162,7 @@ let stream_window_bytes =
     max 1
       (min
          (option_value credit_batch_bytes
-            (min (256 * 1024) (stream_window_bytes / 4)))
+            (min((256 * 1024), (stream_window_bytes / 4))))
          stream_window_bytes);
   let frame_chunk_bytes =
     clamp
@@ -170,40 +188,30 @@ let stream_window_bytes =
   let stream_outbound_high_water_bytes =
     max frame_chunk_bytes
       (option_value stream_outbound_high_water_bytes
-         (min (256 * 1024) stream_window_bytes));
-  {
-    stream_window_bytes;
-    credit_batch_bytes;
-    frame_chunk_bytes;
-    max_ws_buffered_bytes;
-    max_streams;
-    max_pending_connects;
-    max_attachment_buffered_bytes;
-    stream_outbound_high_water_bytes;
-    stream_outbound_low_water_bytes =
-      max frame_chunk_bytes (stream_outbound_high_water_bytes / 2);
-    heartbeat_interval_ms;
-    heartbeat_timeout_ms;
-    global_limits;
-}}
+         (min((256 * 1024), stream_window_bytes)));
+  Config { stream_window_bytes: stream_window_bytes, credit_batch_bytes: credit_batch_bytes, frame_chunk_bytes: frame_chunk_bytes, max_ws_buffered_bytes: max_ws_buffered_bytes, max_streams: max_streams, max_pending_connects: max_pending_connects, max_attachment_buffered_bytes: max_attachment_buffered_bytes, stream_outbound_high_water_bytes: stream_outbound_high_water_bytes, stream_outbound_low_water_bytes: max(frame_chunk_bytes, (stream_outbound_high_water_bytes / 2)), heartbeat_interval_ms: heartbeat_interval_ms, heartbeat_timeout_ms: heartbeat_timeout_ms, global_limits: global_limits }}
+#[derive(Drop)]
 pub struct CloseInfo {
     pub code: i64,
     pub reason: String,
     pub replaced: bool,
 }
+#[derive(Drop)]
 pub enum StreamStatus {
     Connecting,
     Open,
     Closed,
 }
+#[derive(Drop)]
 pub enum WriteItem {
     Write_data(String),
     Write_fin,
 }
+#[derive(Drop)]
 pub struct Stream {
     pub id: i64,
     pub status: StreamStatus,
-    pub target: unix_Option<FileDescr>,
+    pub target: Option<i32>, /* RT-STUB: Unix.file_descr via C shim */
     pub send_window: i64,
     pub recv_window: i64,
     pub consumed_since_credit: i64,
@@ -219,12 +227,13 @@ pub struct Stream {
     pub write_queue: std::collections::VecDeque<WriteItem>,
     pub write_condition: std::sync::Condvar,
 }
+#[derive(Drop)]
 pub struct Mux {
     pub socket: Socket,
     pub cfg: Config,
     pub policy: crate::browser_egress::Policy,
-    pub connect: Box<dyn Fn(String, i64, ((), bool)) -> Result<UnixFileDescr, crate::browser_egress::error>>,
-    pub on_closed: Box<dyn Fn(CloseInfo) -> ()>,
+    pub connect: Box<dyn Fn(String, i64, ((), bool)) -> Result<i32, crate::browser_egress::Error>>,
+    pub on_closed: Box<dyn Fn(CloseInfo) -> () + Drop>,
     pub mutex: std::sync::Mutex<()>,
     pub closed: bool,
     pub attachment_bytes: i64,
@@ -238,7 +247,7 @@ pub struct Mux {
     pub last_heard: f64,
     pub heartbeat_stopped: bool,
 }
-pub fn with_mux<T0, T1>(mux: T0, f: T1) {
+pub fn with_mux<T0: Drop, T1: Drop>(mux: T0, f: T1) {
 mutex_lock mux.mutex;
   match f () { /* RT-TODO: match arms/close */
   result =>       mutex_unlock mux.mutex;
@@ -246,103 +255,102 @@ mutex_lock mux.mutex;
   exception exn =>       mutex_unlock mux.mutex;
       return Err(/* RT-TODO: raise */ exn
 }}
-pub fn slice_reason<T0>(reason: T0) {
-if string_length reason > 200 { string_sub reason 0 200 } else { reason
+pub fn slice_reason<T0: Drop>(reason: T0) {
+if string_length(reason) > 200 { string_sub(reason, 0, 200) } else { reason
 
 /* --- byte accounting; mux mutex held --- */
 }}
-pub fn reserve_bytes_locked<T0, T1>(mux: T0, bytes: T1) {
+pub fn reserve_bytes_locked<T0: Drop, T1: Drop>(mux: T0, bytes: T1) {
 if bytes <= 0 { true
   } else { if mux.attachment_bytes + bytes > mux.cfg.max_attachment_buffered_bytes { false
-  } else { if !(try_reserve_bytes mux.cfg.global_limits bytes) { false
+  } else { if !(try_reserve_bytes(mux.cfg.global_limits, bytes)) { false
   } else { {
     mux.attachment_bytes = mux.attachment_bytes + bytes;
     true
 }}}}}
-pub fn release_bytes_locked<T0, T1>(mux: T0, bytes: T1) {
+pub fn release_bytes_locked<T0: Drop, T1: Drop>(mux: T0, bytes: T1) {
 if bytes > 0 { {
-    mux.attachment_bytes = max 0 (mux.attachment_bytes - bytes);
-    release_bytes_global mux.cfg.global_limits bytes
+    mux.attachment_bytes = max(0, (mux.attachment_bytes - bytes));
+    release_bytes_global(mux.cfg.global_limits, bytes)
 }
 
 /* --- frame writer; mux mutex held unless noted --- */
 }}
-pub fn has_writable_output<T0>(stream: T0) {
+pub fn has_writable_output<T0: Drop>(stream: T0) {
 stream.status = Open
   && ((stream.outbound_bytes > 0 && stream.send_window > 0)
      || (stream.outbound_bytes = 0 && stream.outbound_fin_pending
         && !stream.outbound_fin_sent))
 }
-pub fn take_chunk<T0, T1>(stream: T0, max_take: T1) {
-let buffer = buffer_create max_take;
-  let mut = |remaining| max_take;
+pub fn take_chunk<T0: Drop, T1: Drop>(stream: T0, max_take: T1) {
+let buffer = buffer_create(max_take);
+  let mut remaining = max_take;
   while remaining > 0 && !(queue_is_empty stream.outbound_chunks) {
     let chunk = queue_peek stream.outbound_chunks;
-    let available = string_length chunk - stream.outbound_offset;
-    let take = min available remaining;
-    buffer_add_substring buffer chunk stream.outbound_offset take;
+    let available = string_length(chunk) - stream.outbound_offset;
+    let take = min(available, remaining);
+    buffer_add_substring(buffer, chunk, stream.outbound_offset, take);
     stream.outbound_offset = stream.outbound_offset + take;
     remaining = remaining - take;
-    if stream.outbound_offset >= string_length chunk { {
+    if stream.outbound_offset >= string_length(chunk) { {
       let _ = (queue_pop stream.outbound_chunks);
       stream.outbound_offset = 0
 }
   };
-  buffer_contents buffer
+  buffer_contents(buffer)
 }}
-pub fn cleanup_stream_locked<T0, T1, T2>(mux: T0, stream: T1, send_reset: T2) /* RT-TODO: labelled/optional params */ {
+pub fn cleanup_stream_locked<T0: Drop, T1: Drop, T2: Drop>(mux: T0, stream: T1, send_reset: T2) /* RT-TODO: labelled/optional params */ {
 if stream.status != Closed { {
-    let was_connecting = stream.status = Connecting;
-    stream.status = Closed;
-    hashtbl_remove mux.streams stream.id;
-    release_stream mux.cfg.global_limits;
+    let was_connecting = stream.status = StreamStatus::Connecting;
+    stream.status = StreamStatus::Closed;
+    hashtbl_remove(mux.streams, stream.id);
+    release_stream(mux.cfg.global_limits);
     if was_connecting { {
-      mux.pending_connects = max 0 (mux.pending_connects - 1);
-      release_pending_connect mux.cfg.global_limits
+      mux.pending_connects = max(0, (mux.pending_connects - 1));
+      release_pending_connect(mux.cfg.global_limits)
     };
     if stream.inbound_pending_bytes > 0 { {
-      release_bytes_locked mux stream.inbound_pending_bytes;
+      release_bytes_locked(mux, stream.inbound_pending_bytes);
       stream.inbound_pending_bytes = 0
     };
     if stream.outbound_bytes > 0 { {
-      release_bytes_locked mux stream.outbound_bytes;
+      release_bytes_locked(mux, stream.outbound_bytes);
       stream.outbound_bytes = 0
     };
     queue_clear stream.outbound_chunks;
     stream.outbound_offset = 0;
     (match stream.target { /* RT-TODO: match arms/close */
     Some(fd) =>         stream.target = None;
-        (/* RT-TODO: try/exception => Result match */ { unix_shutdown fd unix_SHUTDOWN_ALL { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
-        (/* RT-TODO: try/exception => Result match */ { unix_close fd { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()),
+        (/* RT-TODO: try/exception => Result match */ { unix_shutdown(fd, unix_SHUTDOWN_ALL) { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
+        (/* RT-TODO: try/exception => Result match */ { unix_close(fd) { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()),
     None => ());
     condition_broadcast stream.write_condition;
     match send_reset { /* RT-TODO: match arms/close */
-    Some (code, reason) if !mux.closed =>         enqueue_control_locked mux
+    Some((code, reason)) if !mux.closed =>         enqueue_control_locked mux
           (crate::browser_stream_wire::Reset { stream_id: stream.id, code, reason })
     _ => ()
 }}}}}}}}}}}}
-pub fn maybe_finish_stream_locked<T0, T1>(mux: T0, stream: T1) {
+pub fn maybe_finish_stream_locked<T0: Drop, T1: Drop>(mux: T0, stream: T1) {
 if
     stream.status = Open && stream.inbound_fin_received
     && stream.outbound_fin_sent
-  { cleanup_stream_locked mux stream () }
+  { cleanup_stream_locked(mux, stream, ()) }
 }
-pub fn next_outbound_frame_locked<T0, T1>(mux: T0, stream: T1) {
+pub fn next_outbound_frame_locked<T0: Drop, T1: Drop>(mux: T0, stream: T1) {
 if stream.status != Open { None
   } else { if stream.outbound_bytes > 0 && stream.send_window > 0 { {
-    let max_take = min mux.cfg.frame_chunk_bytes stream.send_window;
-    let data = take_chunk stream max_take;
-    stream.outbound_bytes = stream.outbound_bytes - string_length data;
-    stream.send_window = stream.send_window - string_length data;
-    release_bytes_locked mux (string_length data);
+    let max_take = min(mux.cfg.frame_chunk_bytes, stream.send_window);
+    let data = take_chunk(stream, max_take);
+    stream.outbound_bytes = stream.outbound_bytes - string_length(data);
+    stream.send_window = stream.send_window - string_length(data);
+    release_bytes_locked(mux, (string_length(data)));
     if
       stream.paused
       && stream.outbound_bytes <= mux.cfg.stream_outbound_low_water_bytes
       && stream.send_window > 0
     { stream.paused = false; }
     Some
-      (crate::browser_stream_wire::encode_frame
-         (crate::browser_stream_wire::Data { stream_id: stream.id, data }))
+      (crate::browser_stream_wire::encode_frame((crate::browser_stream_wire::Data { stream_id: stream.id, data })))
 }
   else { if
     stream.outbound_bytes = 0 && stream.outbound_fin_pending
@@ -350,34 +358,33 @@ if stream.status != Open { None
   { { }
     stream.outbound_fin_sent = true;
     let encoded =
-      crate::browser_stream_wire::encode_frame
-        (crate::browser_stream_wire::Fin { stream_id: stream.id });
-    maybe_finish_stream_locked mux stream;
+      crate::browser_stream_wire::encode_frame((crate::browser_stream_wire::Fin { stream_id: stream.id }));
+    maybe_finish_stream_locked(mux, stream);
     Some(encoded)
 }
   else { None
 }}}
 }}
-pub fn pump_locked<T0>(mux: T0) {
+pub fn pump_locked<T0: Drop>(mux: T0) {
 /* Returns a write error to act on after unlocking, if any. Sends
      are synchronous enqueues, so in-flight sends settle immediately
      (the original's callback does the same bookkeeping). */
   if mux.writer_closed || mux.pumping || mux.socket.ready_state () != ws_open { None
   } else { {
     mux.pumping = true;
-    let mut = |write_error| None;
-    let mut = |in_flight| 0;
+    let mut write_error = None;
+    let mut in_flight = 0;
     let send_one = |frame|
       in_flight += 1;
       (match mux.socket.send frame { /* RT-TODO: match arms/close */
-      Ok () => (),
+      Ok(()) => (),
       Err(message) =>           if !mux.closed && write_error = None {
             write_error = Some(message));
       in_flight -= 1;
     let /* RT-TODO: local rec fn */ loop () =
       if
         (!mux.writer_closed)
-        && mux.socket.ready_state () = ws_open
+        && mux.socket.ready_state () = ws_open()
         && in_flight < max_inflight_ws_sends
         && write_error = None
       { { }
@@ -392,18 +399,18 @@ pub fn pump_locked<T0>(mux: T0) {
           loop ()
 }
         else { if buffered >= mux.cfg.max_ws_buffered_bytes {
-          schedule_drain_locked mux
+          schedule_drain_locked(mux)
         } else {
           match mux.round_robin { /* RT-TODO: match arms/close */
           Vec::new() => (),
-          stream  /* RT-TODO: cons */ +  rest =>               mux.round_robin = rest;
+          [stream, rest @ ..] =>               mux.round_robin = rest;
               stream.in_round_robin = false;
-              let frame = next_outbound_frame_locked mux stream;
-              if has_writable_output stream && !stream.in_round_robin { {
+              let frame = next_outbound_frame_locked(mux, stream);
+              if has_writable_output(stream) && !stream.in_round_robin { {
                 stream.in_round_robin = true;
                 mux.round_robin = mux.round_robin + [ stream ]
               };
-              (match frame { /* RT-TODO: match arms/close */ Some(frame) => send_one frame | None => ());
+              (match frame { /* RT-TODO: match arms/close */ Some(frame) => send_one frame, None => ());
               loop ()
       };
     loop ();
@@ -411,51 +418,51 @@ pub fn pump_locked<T0>(mux: T0) {
     write_error
 }}}}}}}}}
 }
-pub fn schedule_drain_locked<T0>(mux: T0) {
+pub fn schedule_drain_locked<T0: Drop>(mux: T0) {
 if (!mux.writer_closed) && !mux.drain_scheduled { {
     mux.drain_scheduled = true;
     let _ =
       (thread_create
-         (|()|            thread_delay (float_of_int drain_retry_ms / 1000.);
+         (|()|            thread_delay (float_of_int(drain_retry_ms()) / 1000.);
            let write_error =
-             with_mux mux (|()|                  mux.drain_scheduled = false;
-                 pump_locked mux);
+             with_mux(mux, (|()|                  mux.drain_scheduled = false;
+                 pump_locked(mux)));
            match write_error { /* RT-TODO: match arms/close */
            Some(_) => shutdown mux 1006 "write failed" true,
            None => ())
          ())
 }}}}
-pub fn enqueue_control_locked<T0, T1>(mux: T0, frame: T1) {
+pub fn enqueue_control_locked<T0: Drop, T1: Drop>(mux: T0, frame: T1) {
 if !mux.writer_closed { {
-    queue_push (crate::browser_stream_wire::encode_frame frame) mux.control_queue;
-    match pump_locked mux { /* RT-TODO: match arms/close */
+    queue_push (crate::browser_stream_wire::encode_frame(frame)) mux.control_queue;
+    match pump_locked(mux) { /* RT-TODO: match arms/close */
     Some(_) =>         /* Deferred: shutdown needs the mutex this caller holds. The
            drain thread pattern is reused via a one-shot thread. */
         let _ =
           (thread_create (|()| shutdown mux 1006 "write failed" true) ())
     None => ()
 }}}}
-pub fn mark_writable_locked<T0, T1>(mux: T0, stream: T1) {
+pub fn mark_writable_locked<T0: Drop, T1: Drop>(mux: T0, stream: T1) {
 if
     (!mux.writer_closed) && (!stream.in_round_robin)
-    && has_writable_output stream
+    && has_writable_output(stream)
   { { }
     stream.in_round_robin = true;
     mux.round_robin = mux.round_robin + [ stream ];
-    match pump_locked mux { /* RT-TODO: match arms/close */
+    match pump_locked(mux) { /* RT-TODO: match arms/close */
     Some(_) =>         let _ =
           (thread_create (|()| shutdown mux 1006 "write failed" true) ())
     None => ()
 }}}
-pub fn shutdown<T0, T1, T2, T3>(mux: T0, code: T1, reason: T2, terminate: T3) {
+pub fn shutdown<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(mux: T0, code: T1, reason: T2, terminate: T3) {
 let first =
-    with_mux mux (|()|         if mux.closed { false
+    with_mux(mux, (|()|         if mux.closed { false
         } else { {
           mux.closed = true;
           mux.heartbeat_stopped = true;
           let streams =
-            hashtbl_fold (|_ stream acc| stream  /* RT-TODO: cons */ +  acc) mux.streams Vec::new();
-          list_iter (|stream| cleanup_stream_locked mux stream ()) streams;
+            hashtbl_fold((|_ stream acc| { let mut __v = vec![stream]; __v.extend(acc); __v }), mux.streams, Vec::new());
+          list_iter((|stream| cleanup_stream_locked mux stream ()), streams);
           mux.writer_closed = true;
           queue_clear mux.control_queue;
           mux.round_robin = Vec::new();
@@ -466,57 +473,57 @@ let first =
        if terminate { mux.socket.terminate ()
        } else { if mux.socket.ready_state () = ws_open {
          mux.socket.close code
-           (if string_length reason > 120 { string_sub reason 0 120
+           (if string_length(reason) > 120 { string_sub(reason, 0, 120)
             } else { reason }
      with _ => ());
     mux.on_closed
-      { code, reason, replaced: code = close_attachment_replaced }
+      { code, reason, replaced: code = close_attachment_replaced() }
 }}}}}}}
-pub fn protocol_fail<T0, T1>(mux: T0, reason: T1) {
-let already_closed = with_mux mux (|()| mux.closed);
+pub fn protocol_fail<T0: Drop, T1: Drop>(mux: T0, reason: T1) {
+let already_closed = with_mux(mux, (|()| mux.closed));
   if !already_closed { {
-    with_mux mux (|()|         enqueue_control_locked mux
+    with_mux(mux, (|()|         enqueue_control_locked mux
           (crate::browser_stream_wire::Goaway
              {
                code = crate::browser_stream_wire::Reset_code.protocol_error;
                reason;
-             }));
+             })));
     shutdown mux 1002 reason false
 }
 
 /* --- target socket threads --- */
 }}
-pub fn write_all<T0, T1>(fd: T0, data: T1) {
-let bytes = bytes_of_string data;
+pub fn write_all<T0: Drop, T1: Drop>(fd: T0, data: T1) {
+let bytes = bytes_of_string(data);
   let /* RT-TODO: local rec fn */ loop offset =
-    if offset < bytes_length bytes {
-      let written = unix_write fd bytes offset (bytes_length bytes - offset);
+    if offset < bytes_length(bytes) {
+      let written = unix_write(fd, bytes, offset, (bytes_length(bytes) - offset));
       if written == 0 { return Err(/* RT-TODO: raise */ (unix_Unix_error (unix_EPIPE, "write", ""));
       loop (offset + written);
   loop 0
 }}}
-pub fn stream_writer_thread<T0, T1, T2>(mux: T0, stream: T1, fd: T2) {
+pub fn stream_writer_thread<T0: Drop, T1: Drop, T2: Drop>(mux: T0, stream: T1, fd: T2) {
 let /* RT-TODO: local rec fn */ loop () =
     let item =
-      with_mux mux (|()|           let /* RT-TODO: local rec fn */ wait () =
+      with_mux(mux, (|()|           let /* RT-TODO: local rec fn */ wait () =
             if stream.status == Closed { None
             } else { if queue_is_empty stream.write_queue { {
               condition_wait stream.write_condition mux.mutex;
               wait ()
 }
-            else { Some (queue_pop stream.write_queue);
+            else { Some((queue_pop stream.write_queue));
           wait ());
     match item { /* RT-TODO: match arms/close */
     None => (),
-    Some(Write_fin) =>         (/* RT-TODO: try/exception => Result match */ { unix_shutdown fd unix_SHUTDOWN_SEND { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
+    Some(WriteItem::Write_fin) =>         (/* RT-TODO: try/exception => Result match */ { unix_shutdown(fd, unix_SHUTDOWN_SEND) { /* RT-TODO: match arms/close */ unix_Unix_error _ => ());
         loop ()
-    Some (Write_data(data)) =>         let outcome =
+    Some (WriteItem::Write_data(data)) =>         let outcome =
           /* RT-TODO: try/exception => Result match */ {
-            write_all fd data;
-            Ok ()
-          with unix_Unix_error (error, _, _) =>             Err (unix_error_message error);
-        let length = string_length data;
-        with_mux mux (|()|             if stream.inbound_pending_bytes >= length { {
+            write_all(fd, data);
+            Ok(())
+          with unix_Unix_error (error, _, _) =>             Err((unix_error_message error));
+        let length = string_length(data);
+        with_mux(mux, (|()|             if stream.inbound_pending_bytes >= length { {
               stream.inbound_pending_bytes =
                 stream.inbound_pending_bytes - length;
               release_bytes_locked mux length
@@ -528,7 +535,7 @@ let /* RT-TODO: local rec fn */ loop () =
                       ( crate::browser_stream_wire::Reset_code.internal_error,
                         slice_reason message )
                     ()
-              Ok () =>                   stream.consumed_since_credit =
+              Ok(()) =>                   stream.consumed_since_credit =
                     stream.consumed_since_credit + length;
                   if
                     (!stream.inbound_fin_received)
@@ -544,29 +551,29 @@ let /* RT-TODO: local rec fn */ loop () =
                   });
         loop ();
   /* RT-TODO: try/exception => Result match */ { loop () { /* RT-TODO: match arms/close */ _ => ()
-}}}}}}}}}}}}
+}}}}})}}}}}}})
 }
-pub fn stream_reader_thread<T0, T1, T2>(mux: T0, stream: T1, fd: T2) {
-let buffer = bytes_create (64 * 1024);
+pub fn stream_reader_thread<T0: Drop, T1: Drop, T2: Drop>(mux: T0, stream: T1, fd: T2) {
+let buffer = bytes_create((64 * 1024));
   let /* RT-TODO: local rec fn */ loop () =
     let state =
-      with_mux mux (|()| (mux.closed, stream.status, stream.paused));
+      with_mux(mux, (|()| (mux.closed, stream.status, stream.paused)));
     match state { /* RT-TODO: match arms/close */
-    true, _, _ | _, Closed, _ => (),
+    true, _, _ | _, StreamStatus::Closed, _ => (),
     _, _, true =>         thread_delay 0.01;
         loop ()
     _ => (
         match crate::platform::Process.select [ fd ] Vec::new() Vec::new() 0.1 { /* RT-TODO: match arms/close */
         Vec::new(), _, _ => loop (),
         _ => (
-            match unix_read fd buffer 0 (bytes_length buffer) { /* RT-TODO: match arms/close */
-            0 =>                 with_mux mux (|()|                     if (!mux.closed) && stream.status = Open { {
+            match unix_read(fd, buffer, 0, (bytes_length(buffer))) { /* RT-TODO: match arms/close */
+            0 =>                 with_mux(mux, (|()|                     if (!mux.closed) && stream.status = Open { {
                       stream.outbound_fin_pending = true;
-                      mark_writable_locked mux stream
+                      mark_writable_locked(mux, stream)
                     })
-            count =>                 let chunk = bytes_sub_string buffer 0 count;
+            count =>                 let chunk = bytes_sub_string(buffer, 0, count);
                 let keep_going =
-                  with_mux mux (|()|                       if mux.closed || stream.status != Open { false
+                  with_mux(mux, (|()|                       if mux.closed || stream.status != Open { false
                       } else { if !(reserve_bytes_locked mux count) { {
                         cleanup_stream_locked mux stream
                           
@@ -599,14 +606,14 @@ let buffer = bytes_create (64 * 1024);
   /* RT-TODO: try/exception => Result match */ { loop () { /* RT-TODO: match arms/close */ _ => ()
 
 /* --- frame handlers --- */
-}}}}}}}}}}}
+}}}}})})}}}}}
 }
-pub fn handle_open<T0, T1, T2, T3, T4>(mux: T0, stream_id: T1, host: T2, port: T3, initial_window: T4) /* RT-TODO: labelled/optional params */ {
+pub fn handle_open<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop>(mux: T0, stream_id: T1, host: T2, port: T3, initial_window: T4) /* RT-TODO: labelled/optional params */ {
 let action =
-    with_mux mux (|()|         if hashtbl_mem mux.streams stream_id {
-          `Protocol_fail (printf_sprintf "Duplicate streamID %d." stream_id)
+    with_mux(mux, (|()|         if hashtbl_mem(mux.streams, stream_id) {
+          `Protocol_fail (format!("Duplicate streamID {}.", stream_id))
         } else { if
-          hashtbl_length mux.streams >= mux.cfg.max_streams
+          hashtbl_length(mux.streams) >= mux.cfg.max_streams
           || mux.pending_connects >= mux.cfg.max_pending_connects
         { { }
           enqueue_control_locked mux
@@ -618,7 +625,7 @@ let action =
                });
           `Done
 }
-        else { if !(try_acquire_stream mux.cfg.global_limits) { {
+        else { if !(try_acquire_stream(mux.cfg.global_limits)) { {
           enqueue_control_locked mux
             (crate::browser_stream_wire::Reset
                {
@@ -628,8 +635,8 @@ let action =
                });
           `Done
 }
-        else { if !(try_acquire_pending_connect mux.cfg.global_limits) { {
-          release_stream mux.cfg.global_limits;
+        else { if !(try_acquire_pending_connect(mux.cfg.global_limits)) { {
+          release_stream(mux.cfg.global_limits);
           enqueue_control_locked mux
             (crate::browser_stream_wire::Reset
                {
@@ -642,43 +649,25 @@ let action =
         else { {
           mux.pending_connects = mux.pending_connects + 1;
           let stream =
-            {
-              id = stream_id;
-              status = Connecting;
-              target = None;
-              send_window = initial_window;
-              recv_window = mux.cfg.stream_window_bytes;
-              consumed_since_credit = 0;
-              inbound_pending_bytes = 0;
-              outbound_chunks = queue_create ();
-              outbound_offset = 0;
-              outbound_bytes = 0;
-              outbound_fin_pending = false;
-              outbound_fin_sent = false;
-              inbound_fin_received = false;
-              paused = false;
-              in_round_robin = false;
-              write_queue = queue_create ();
-              write_condition = condition_create ();
-            };
-          hashtbl_replace mux.streams stream_id stream;
+            Stream { id: stream_id, status: StreamStatus::Connecting, target: None, send_window: initial_window, recv_window: mux.cfg.stream_window_bytes, consumed_since_credit: 0, inbound_pending_bytes: 0, outbound_chunks: queue_create (), outbound_offset: 0, outbound_bytes: 0, outbound_fin_pending: false, outbound_fin_sent: false, inbound_fin_received: false, paused: false, in_round_robin: false, write_queue: queue_create (), write_condition: condition_create () };
+          hashtbl_replace(mux.streams, stream_id, stream);
           `Connect stream
         });
   match action { /* RT-TODO: match arms/close */
   `Done => (),
-  `Protocol_fail reason => protocol_fail mux reason,
+  `Protocol_fail reason => protocol_fail(mux, reason),
   `Connect stream =>       let _ =
         (thread_create
            (|()|              let cancelled () =
-               with_mux mux (|()|                    mux.closed || stream.status != Connecting);
+               with_mux(mux, (|()|                    mux.closed || stream.status != StreamStatus::Connecting));
              match mux.connect host port cancelled { /* RT-TODO: match arms/close */
              Ok(fd) =>                  let accepted =
-                   with_mux mux (|()|                        if mux.closed || stream.status != Connecting { false
+                   with_mux(mux, (|()|                        if mux.closed || stream.status != Connecting { false
                        } else { {
                          mux.pending_connects =
                            max 0 (mux.pending_connects - 1);
                          release_pending_connect mux.cfg.global_limits;
-                         stream.status = Open;
+                         stream.status = StreamStatus::Open;
                          stream.target = Some(fd);
                          enqueue_control_locked mux
                            (crate::browser_stream_wire::Opened
@@ -706,10 +695,10 @@ let action =
                              slice_reason error.crate::browser_egress::message )
                          ()))
            ())
-}}}}}}}}}}}}
-}}}}
-pub fn handle_data<T0, T1, T2>(mux: T0, stream_id: T1, data: T2) /* RT-TODO: labelled/optional params */ {
-with_mux mux (|()|       match hashtbl_find_opt mux.streams stream_id { /* RT-TODO: match arms/close */
+}}}}})}}}}}}}
+}}})}
+pub fn handle_data<T0: Drop, T1: Drop, T2: Drop>(mux: T0, stream_id: T1, data: T2) /* RT-TODO: labelled/optional params */ {
+with_mux(mux, (|()|       match hashtbl_find_opt(mux.streams, stream_id) { /* RT-TODO: match arms/close */
       None => (),
       Some(stream) =>           if
             stream.status != Open || stream.target = None
@@ -721,14 +710,14 @@ with_mux mux (|()|       match hashtbl_find_opt mux.streams stream_id { /* RT-TO
                   "DATA on non-writable stream." )
               ()
           } else {
-            let length = string_length data;
+            let length = string_length(data);
             if length > stream.recv_window {
               cleanup_stream_locked mux stream
                 
                   ( crate::browser_stream_wire::Reset_code.protocol_error,
                     "Stream receive window exceeded." )
                 ()
-            } else { if !(reserve_bytes_locked mux length) {
+            } else { if !(reserve_bytes_locked(mux, length)) {
               cleanup_stream_locked mux stream
                 
                   ( crate::browser_stream_wire::Reset_code.limit_exceeded,
@@ -738,27 +727,26 @@ with_mux mux (|()|       match hashtbl_find_opt mux.streams stream_id { /* RT-TO
               stream.recv_window = stream.recv_window - length;
               stream.inbound_pending_bytes =
                 stream.inbound_pending_bytes + length;
-              queue_push (Write_data(data)) stream.write_queue;
+              queue_push (WriteItem::Write_data(data)) stream.write_queue;
               condition_signal stream.write_condition
             })
-}}}}}
-pub fn handle_window_update<T0, T1, T2>(mux: T0, stream_id: T1, delta: T2) /* RT-TODO: labelled/optional params */ {
-with_mux mux (|()|       match hashtbl_find_opt mux.streams stream_id { /* RT-TODO: match arms/close */
+}}}})}
+pub fn handle_window_update<T0: Drop, T1: Drop, T2: Drop>(mux: T0, stream_id: T1, delta: T2) /* RT-TODO: labelled/optional params */ {
+with_mux(mux, (|()|       match hashtbl_find_opt(mux.streams, stream_id) { /* RT-TODO: match arms/close */
       None => (),
       Some(stream) =>           if stream.status = Closed { ()
           } else { if
             stream.send_window + delta
-            crate::browser_stream_wire::max_stream_window_bytes
-          {
+            crate::browser_stream_wire::max_stream_window_bytes({
             cleanup_stream_locked mux stream
               
                 ( crate::browser_stream_wire::Reset_code.protocol_error,
                   "Send window overflow." )
                 ()
-          } else { {
+          }) else { {
             stream.send_window = stream.send_window + delta;
             if stream.status == Open { {
-              mark_writable_locked mux stream;
+              mark_writable_locked(mux, stream);
               if
                 stream.paused
                 && stream.outbound_bytes
@@ -767,39 +755,39 @@ with_mux mux (|()|       match hashtbl_find_opt mux.streams stream_id { /* RT-TO
               { stream.paused = false }
 }
           })
-}}}}}
-pub fn handle_fin<T0, T1>(mux: T0, stream_id: T1) /* RT-TODO: labelled/optional params */ {
-with_mux mux (|()|       match hashtbl_find_opt mux.streams stream_id { /* RT-TODO: match arms/close */
+}}}})}
+pub fn handle_fin<T0: Drop, T1: Drop>(mux: T0, stream_id: T1) /* RT-TODO: labelled/optional params */ {
+with_mux(mux, (|()|       match hashtbl_find_opt(mux.streams, stream_id) { /* RT-TODO: match arms/close */
       Some(stream)
         when stream.status = Open && stream.target != None
              && !stream.inbound_fin_received =>           stream.inbound_fin_received = true;
-          queue_push Write_fin(stream).write_queue;
+          queue_push WriteItem::Write_fin(stream).write_queue;
           condition_signal stream.write_condition;
-          maybe_finish_stream_locked mux stream
+          maybe_finish_stream_locked(mux, stream)
       _ => ())
-}}
-pub fn handle_reset<T0, T1>(mux: T0, stream_id: T1) /* RT-TODO: labelled/optional params */ {
-with_mux mux (|()|       match hashtbl_find_opt mux.streams stream_id { /* RT-TODO: match arms/close */
-      Some(stream) => cleanup_stream_locked mux stream (),
+})}
+pub fn handle_reset<T0: Drop, T1: Drop>(mux: T0, stream_id: T1) /* RT-TODO: labelled/optional params */ {
+with_mux(mux, (|()|       match hashtbl_find_opt(mux.streams, stream_id) { /* RT-TODO: match arms/close */
+      Some(stream) => cleanup_stream_locked(mux, stream, ()),
       None => ())
 
 /* --- public surface --- */
-}}
+})}
 pub fn random_token() {
-let bytes = bytes_create 8;
-  (/* RT-TODO: try/exception => Result match */ { bytes_blit (crate::platform::Process.random_bytes 8) 0 bytes 0 8 { /* RT-TODO: match arms/close */ _ =>      let seed = int_of_float (unix_gettimeofday () * 1_000_000.);
+let bytes = bytes_create(8);
+  (/* RT-TODO: try/exception => Result match */ { bytes_blit((crate::platform::Process.random_bytes 8), 0, bytes, 0, 8) { /* RT-TODO: match arms/close */ _ =>      let seed = int_of_float((unix_gettimeofday () * 1_000_000.));
      for i in 0..=7 {
-       bytes_set bytes i (char_chr ((seed lsr (i * 8)) & 0xff))
+       bytes_set(bytes, i, (char_chr(((seed lsr (i * 8)) & 0xff))))
      });
-  bytes_to_string bytes
+  bytes_to_string(bytes)
 }}}
-pub fn heartbeat_thread<T0>(mux: T0) {
-let interval = float_of_int mux.cfg.heartbeat_interval_ms / 1000.;
-  let timeout = float_of_int mux.cfg.heartbeat_timeout_ms / 1000.;
+pub fn heartbeat_thread<T0: Drop>(mux: T0) {
+let interval = float_of_int(mux.cfg.heartbeat_interval_ms) / 1000.;
+  let timeout = float_of_int(mux.cfg.heartbeat_timeout_ms) / 1000.;
   let /* RT-TODO: local rec fn */ loop () =
     thread_delay interval;
     let action =
-      with_mux mux (|()|           if mux.heartbeat_stopped || mux.closed { `Stop
+      with_mux(mux, (|()|           if mux.heartbeat_stopped || mux.closed { `Stop
           } else { if unix_gettimeofday () - mux.last_heard > timeout {
             `Timeout
           } else { `Beat);
@@ -808,8 +796,8 @@ let interval = float_of_int mux.cfg.heartbeat_interval_ms / 1000.;
     `Timeout => shutdown mux 1001 "heartbeat timeout" true,
     `Beat =>         if mux.socket.ready_state () = ws_open { {
           (/* RT-TODO: try/exception => Result match */ { mux.socket.ping () { /* RT-TODO: match arms/close */ _ => ());
-          with_mux mux (|()|               enqueue_control_locked mux
-                (crate::browser_stream_wire::Ping { token: random_token () }))
+          with_mux(mux, (|()|               enqueue_control_locked mux
+                (crate::browser_stream_wire::Ping { token: random_token () })))
         };
         loop ();
   if mux.cfg.heartbeat_interval_ms > 0 {
@@ -818,8 +806,8 @@ let interval = float_of_int mux.cfg.heartbeat_interval_ms / 1000.;
 /** Server-side multiplexed stream owner bound to one live desktop
     browser attachment. [on_closed] runs once when the mux shuts
     down, whatever closed it. */
-}}}}}}}}}}
-pub fn create_server_mux<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(socket: T0, policy: T1, connect: T2, connect_timeout_ms: T3, _000: T4, stream_window_bytes: T5, credit_batch_bytes: T6, frame_chunk_bytes: T7, max_ws_buffered_bytes: T8, max_streams: T9, max_pending_connects: T10, max_attachment_buffered_bytes: T11, stream_outbound_high_water_bytes: T12, heartbeat_interval_ms: T13, heartbeat_timeout_ms: T14, global_limits: T15, on_closed: T16) /* RT-TODO: labelled/optional params */ {
+}}}}}}}}})}
+pub fn create_server_mux<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop, T7: Drop, T8: Drop, T9: Drop, T10: Drop, T11: Drop, T12: Drop, T13: Drop, T14: Drop, T15: Drop, T16: Drop>(socket: T0, policy: T1, connect: T2, connect_timeout_ms: T3, _000: T4, stream_window_bytes: T5, credit_batch_bytes: T6, frame_chunk_bytes: T7, max_ws_buffered_bytes: T8, max_streams: T9, max_pending_connects: T10, max_attachment_buffered_bytes: T11, stream_outbound_high_water_bytes: T12, heartbeat_interval_ms: T13, heartbeat_timeout_ms: T14, global_limits: T15, on_closed: T16) /* RT-TODO: labelled/optional params */ {
 let cfg =
     resolve_config stream_window_bytes credit_batch_bytes frame_chunk_bytes
       max_ws_buffered_bytes max_streams max_pending_connects
@@ -828,40 +816,22 @@ let cfg =
   let connect =
     match connect { /* RT-TODO: match arms/close */
     Some(connect) => connect,
-    None =>         |host port cancelled|           crate::browser_egress::resolve_and_connect policy host port cancelled
+    None =>         |host port cancelled|           crate::browser_egress::resolve_and_connect(policy, host, port, cancelled)
             connect_timeout_ms ();
   let mux =
-    {
-      socket;
-      cfg;
-      policy;
-      connect;
-      on_closed;
-      mutex = mutex_create ();
-      closed = false;
-      attachment_bytes = 0;
-      pending_connects = 0;
-      streams = hashtbl_create 16;
-      control_queue = queue_create ();
-      round_robin = Vec::new();
-      writer_closed = false;
-      pumping = false;
-      drain_scheduled = false;
-      last_heard = unix_gettimeofday ();
-      heartbeat_stopped = false;
-    };
-  heartbeat_thread mux;
+    Mux { socket: socket, cfg: cfg, policy: policy, connect: connect, on_closed: on_closed, mutex: mutex_create (), closed: false, attachment_bytes: 0, pending_connects: 0, streams: hashtbl_create(16), control_queue: queue_create (), round_robin: Vec::new(), writer_closed: false, pumping: false, drain_scheduled: false, last_heard: unix_gettimeofday (), heartbeat_stopped: false };
+  heartbeat_thread(mux);
   mux
 }}
-pub fn is_closed<T0>(mux: T0) {
-with_mux mux (|()| mux.closed)
+pub fn is_closed<T0: Drop>(mux: T0) {
+with_mux(mux, (|()| mux.closed))
 }
-pub fn active_streams<T0>(mux: T0) {
-with_mux mux (|()| hashtbl_length mux.streams)
+pub fn active_streams<T0: Drop>(mux: T0) {
+with_mux(mux, (|()| hashtbl_length(mux.streams)))
 }
-pub fn buffered_bytes<T0>(mux: T0) {
-with_mux mux (|()| mux.attachment_bytes)
+pub fn buffered_bytes<T0: Drop>(mux: T0) {
+with_mux(mux, (|()| mux.attachment_bytes))
 }
-pub fn heard<T0>(mux: T0) {
-with_mux mux (|()| mux.last_heard = unix_gettimeofday ())
+pub fn heard<T0: Drop>(mux: T0) {
+with_mux(mux, (|()| mux.last_heard = unix_gettimeofday ()))
 }

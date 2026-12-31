@@ -1,868 +1,958 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 09 of runner_provider
 use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p06::*, p07::*, p08::*};
-
-pub fn prepare_inner<T0>(config: T0, request: crate::session_runner::Request) {
-  match resolve config request {
-  Err _ as error => error,
-  Ok resolved if resolved.route = Claude_agent =>
-      // No HTTP request exists for Claude Agent; the transport
-// request is a placeholder and [stream] dispatches to the
-// local process instead.
-      Ok
-        ( resolved,
-          crate::provider_transport::make_request , "" , ""
-            , resolved.timeouts , config.curl_path () ),
-  Ok(resolved) =>
-      let request = optimize_system config request resolved.model ;
-      // model-request.ts prepare: unsupportedParts, then
-// boundMedia with learned caps.
-      let history =
-        crate::media_lowering::unsupported_history
-          , resolved.model.capabilities.input
-          , (Some(resolved.model.provider_id))
-          , (Some(route_api_name resolved.route))
-          request.history
-      ;
-      let history, _sent =
-        crate::media_limit_wire::bound_history , request.session_id
-          , 
-            (crate::media_limit_wire::route
-               , resolved.model.provider_id
-               , resolved.model.model_id
-               , resolved.base_url)
-          history
-      ;
-      let request = { request /*RT-TODO with*/ history } ;
-      let paths = config.attachment_paths request.history ;
-      let settings = resolved.settings ;
-      let overlay = resolved.body_overlay ;
-      let temperature =
-        if resolved.model.capabilities.temperature == Some false { None
-        } else { generation_float [ "temperature" ] settings overlay
-      ;
-      let tools =
-        if resolved.model.capabilities.tools {
-          crate::provider3_wire::project_tools
-            /*RT-TODO opt-label*/ sanitizer: (crate::provider3_wire::sanitizer_of_settings(settings))
-            /*RT-TODO opt-label*/ protocol_sanitizer: 
-              (if
-                 crate::list::mem(resolved.model.provider_id)
-                   [ "moonshotai", "moonshotai-cn", "kimi-for-coding" ]
-               { Some "moonshot"
-               } else { None)
-            , resolved.model.model_id config.tools
-        } else { Vec::new()
-      ;
-      let max_tokens =
-        if
-          resolved.model.provider_id = "openai"
-          && (match openai_oauth_method config {
-              Some(("chatgpt-browser" | "chatgpt-headless"), _) => true,
-              _ => false),
-          }
-          && crate::list::mem(config.request_kind, [ "context", "compaction" ])
-        { None
-        } else {
-        apply_output_cap , config.output_cap
-          (match
-             generation_int [ "maxTokens", "max_tokens", "maxOutputTokens" ]
-               settings overlay
-           /*RT-TODO with*/
-           Some(value) if /*RT-TODO guard*/ value > 0 => Some(value)
-           _ =>
-               if config.request_kind = "title"
-                  || config.request_kind = "generate"
-               { None
-               } else {
-                 Some
-                   (fitted_output_limit , config.request_kind tools
-                      resolved.model request))
-      ;
-      let body =
-        match resolved.route {
-        Openai_chat =>
-            let reasoning_effort =
-              match
-                generation_string
-                  [ "reasoningEffort", "reasoning_effort", "effort" ]
-                  settings overlay
-              /*RT-TODO with*/
-              Some _ as value => value
-              None => (
-                  match resolved.variant {
-                  | Some(variant)
-                    if /*RT-TODO guard*/ crate::list::mem(variant.id)
-                           [
-                             "none",
-                             "minimal",
-                             "low",
-                             "medium",
-                             "high",
-                             "xhigh",
-                             "max",
-                           ] ->
-                      Some(variant.id)
-                  _ => None),
-                  }
-            ;
-            let provider_request =
-              {
-                (crate::provider_openai::default_request
-                   , resolved.model.provider_id
-                   , resolved.model.model_id
-                   (openai_messages ?paths request))
-                /*RT-TODO with*/
-                crate::provider_openai::base_url = resolved.base_url;
-                tools;
-                max_tokens;
-                temperature;
-                top_p:  generation_float [ "topP", "top_p" ] settings overlay;
-                frequency_penalty: 
-                  generation_float
-                    [ "frequencyPenalty", "frequency_penalty" ]
-                    settings overlay;
-                presence_penalty: 
-                  generation_float
-                    [ "presencePenalty", "presence_penalty" ]
-                    settings overlay;
-                seed:  generation_int [ "seed" ] settings overlay;
-                stop:  generation_stop settings overlay;
-                reasoning_effort;
-                stream_usage: 
-                  crate::option::value
-                    (json_bool_field "streamUsage" settings)
-                    , true;
-                store: 
-                  first_some
-                    [ json_bool_field "store" overlay,
-                      json_bool_field "store" settings ];
-                prompt_cache_key: 
-                  chat_prompt_cache_key config request
-                    , resolved.model.provider_id
-                    , resolved.package settings;
-                service_tier: 
-                  generation_string [ "serviceTier" ] settings overlay;
-                parallel_tool_calls: 
-                  first_some
-                    [ json_bool_field "parallelToolCalls" overlay,
-                      json_bool_field "parallelToolCalls" settings ];
-                metadata:  metadata_pairs settings overlay;
-                safety_identifier: 
-                  generation_string [ "safetyIdentifier" ] settings overlay;
-                verbosity: 
-                  generation_string [ "textVerbosity", "verbosity" ] settings
-                    overlay;
-                cache:  cache_policy_of_settings settings;
-                cache_explicit:  cache_explicit_of_settings settings;
-                freeform_formats: 
-                  crate::option::value(resolved.model.capabilities.tools_freeform)
-                    , Vec::new();
-                system_updates: 
-                  resolved.model.capabilities.system_updates = Some(true);
-                groq: 
-                  resolved.package = "@opencode/ai/providers/groq"
-                  || resolved.model.provider_id = "groq";
-                reasoning_format: 
-                  generation_string [ "reasoningFormat" ] settings overlay;
-                include_reasoning: 
-                  first_some
-                    [ json_bool_field "includeReasoning" overlay,
-                      json_bool_field "includeReasoning" settings ];
-                user:  generation_string [ "user" ] settings overlay;
-                metadata_key:  resolved.model.provider_id;
-                reasoning_field: 
-                  json_string_field "reasoningField" settings;
-                require_reasoning: 
-                  json_bool_field "requireReasoning" settings;
-                openrouter: 
-                  normalize_package resolved.package
-                  = "@opencode/ai/providers/openrouter"
-                  || resolved.model.provider_id = "openrouter";
-              }
-            ;
-            crate::provider_openai::body(provider_request),
-        Anthropic_messages =>
-            let thinking =
-              match json_field "thinking" overlay {
-              Some(_) => None,
-              None => (
-                  match json_field "thinking" settings {
-                  Some(crate::json::object(fields)) => (
-                      match crate::json::find("type_", (crate::json::object(fields))) {
-                      Some(crate::json::string("adaptive")) =>
-                          Some crate::provider_anthropic::adaptive,
-                      Some(crate::json::string("disabled")) =>
-                          Some crate::provider_anthropic::disabled,
-                      Some(crate::json::string("enabled")) =>
-                          Some
-                            (crate::provider_anthropic::enabled
-                               (crate::option::value
-                                  (crate::option::bind
-                                     (crate::json::find("budget_tokens")
-                                        (crate::json::object(fields)))
-                                     crate::json::as_int)
-                                  , 1024)),
-                      _ => None),
-                      },
-                  Some(crate::json::bool(true)) => Some crate::provider_anthropic::adaptive,
-                  Some(crate::json::bool(false)) => Some crate::provider_anthropic::disabled,
-                  _ => None),
-                  },
-              }
-            ;
-            let current_effort =
-              generation_string
-                [ "reasoningEffort", "reasoning_effort", "effort" ]
-                settings overlay
-            ;
-            let keep_effort_markers, frozen_effort =
-              crate::provider3_wire::effort_plan
-                , crate::effort_updates::anthropic_messages
-                , resolved.model.model_id
-                /*RT-TODO opt-label*/ updates_override: 
-                  (crate::provider3_wire::effort_override(resolved.model, settings))
-                /*RT-TODO opt-label*/ thinking: 
-                  (match thinking {
-                   Some crate::provider_anthropic::disabled => Some "disabled",
-                   Some crate::provider_anthropic::adaptive => Some "adaptive",
-                   Some(crate::provider_anthropic::enabled(_)) => Some "enabled",
-                   None => None),
-                  }
-                , current_effort request.history request.model
-            ;
-            let provider_request =
-              {
-                (crate::provider_anthropic::default_request
-                   , resolved.model.model_id
-                   (anthropic_messages ?paths keep_effort_markers request))
-                /*RT-TODO with*/
-                crate::provider_anthropic::system = anthropic_system request;
-                tools;
-                max_tokens;
-                temperature;
-                top_p:  generation_float [ "topP", "top_p" ] settings overlay;
-                top_k:  generation_int [ "topK", "top_k" ] settings overlay;
-                stop_sequences:  generation_stop settings overlay;
-                thinking;
-                block_binding_capability: 
-                  resolved.model.capabilities.reasoning_block_binding;
-                native_thinking: 
-                  crate::option::map(message_json_of_json)
-                    (first_some
-                       [ json_field "thinking" overlay,
-                         (match json_field "thinking" settings {
-                          Some(crate::json::object(_)) as value => value,
-                          _ => None) ]);
-                         }
-                native_context_management: 
-                  crate::option::map(message_json_of_json)
-                    (first_some
-                       [
-                         json_field "context_management" overlay,
-                         json_field "context_management" settings,
-                         json_field "contextManagement" overlay,
-                         json_field "contextManagement" settings,
-                       ]);
-                metadata: 
-                  crate::option::map(message_json_of_json)
-                    (first_some
-                       [ json_field "metadata" overlay,
-                         json_field "metadata" settings ]);
-                service_tier: 
-                  generation_string [ "service_tier", "serviceTier" ]
-                    settings overlay;
-                output_effort:  frozen_effort;
-                speed:  generation_string [ "speed" ] settings overlay;
-                container: 
-                  crate::option::map(message_json_of_json)
-                    (first_some
-                       [ json_field "container" overlay,
-                         json_field "container" settings ]);
-                inference_geo: 
-                  generation_string [ "inference_geo", "inferenceGeo" ]
-                    settings overlay;
-                cache_control: 
-                  crate::option::map(message_json_of_json)
-                    (first_some
-                       [
-                         json_field "cache_control" overlay,
-                         json_field "cache_control" settings,
-                         json_field "cacheControl" overlay,
-                         json_field "cacheControl" settings,
-                       ]);
-                output_format: 
-                  crate::option::bind
-                    (first_some
-                       [
-                         json_field "output_config" overlay,
-                         json_field "output_config" settings,
-                         json_field "outputConfig" overlay,
-                         json_field "outputConfig" settings,
-                       ])
-                    (|config|
-                      crate::option::map(message_json_of_json)
-                        (json_field "format" (Some(config))));
-                system_updates: 
-                  resolved.model.capabilities.system_updates;
-                tool_updates:  resolved.model.capabilities.tools_updates;
-                cache:  cache_policy_of_settings settings;
-                cache_explicit:  cache_explicit_of_settings settings;
-              }
-            ;
-            crate::provider_anthropic::body(provider_request),
-        Mistral_chat =>
-            let native =
-              native_json settings overlay crate::provider_mistral::native_keys
-            ;
-            let field = |name| crate::provider_openai::field(name, native) ;
-            let options =
-              {
-                crate::provider_mistral::safe_prompt =
-                  (match field "safePrompt" {
-                   Some(crate::message::bool(value)) => Some(value),
-                   _ => None);
-                  }
-                document_image_limit: 
-                  crate::provider_openai::float_field("documentImageLimit", native);
-                document_page_limit: 
-                  crate::provider_openai::float_field("documentPageLimit", native);
-                parallel_tool_calls: 
-                  (match field "parallelToolCalls" {
-                   Some(crate::message::bool(value)) => Some(value),
-                   _ => None);
-                  }
-                reasoning_effort: 
-                  crate::provider_openai::string_field("reasoningEffort", native);
-                prompt_mode_reasoning: 
-                  field "promptMode" = Some(crate::message::string("reasoning"));
-                prompt_cache_key: 
-                  crate::provider_openai::string_field("promptCacheKey", native);
-              }
-            ;
-            let provider_request =
-              {
-                (crate::provider_mistral::default_request
-                   , resolved.model.provider_id
-                   , resolved.model.model_id
-                   (mistral_messages ?paths request))
-                /*RT-TODO with*/
-                crate::provider_mistral::system =
-                  crate::list::filter((|text| text != ""), request.system);
-                tools;
-                max_tokens;
-                temperature;
-                top_p:  generation_float [ "topP", "top_p" ] settings overlay;
-                frequency_penalty: 
-                  generation_float
-                    [ "frequencyPenalty", "frequency_penalty" ]
-                    settings overlay;
-                presence_penalty: 
-                  generation_float
-                    [ "presencePenalty", "presence_penalty" ]
-                    settings overlay;
-                seed:  generation_int [ "seed" ] settings overlay;
-                stop:  generation_stop settings overlay;
-                // mistral-chat.ts: options.promptCacheKey, else the
-// request affinity unclamped, unless affinity is
-// explicitly false or caching is off.
-                affinity:  Some(request_affinity config request);
-                cache_none:  cache_none_of settings;
-                cache_affinity: 
-                  prompt_cache_affinity
-                    , resolved.model.provider_id
-                    , resolved.package settings;
-                options;
-              }
-            ;
-            body_or_fail (crate::provider_mistral::body(provider_request)),
-        Cohere_chat =>
-            let native =
-              native_json settings overlay crate::provider_cohere::native_keys
-            ;
-            let thinking =
-              match crate::provider_openai::field("thinking", native) {
-              Some(crate::message::object(fields)) =>
-                  Some
-                    {
-                      crate::provider_cohere::thinking_type =
-                        crate::provider_openai::string_field("type_")
-                          (crate::message::object(fields));
-                      token_budget: 
-                        crate::provider_openai::int_field("tokenBudget")
-                          (crate::message::object(fields));
-                    },
-              _ => None,
-              }
-            ;
-            let provider_request =
-              {
-                (crate::provider_cohere::default_request
-                   , resolved.model.provider_id
-                   , resolved.model.model_id
-                   (cohere_messages ?paths request))
-                /*RT-TODO with*/
-                crate::provider_cohere::system =
-                  crate::list::filter((|text| text != ""), request.system);
-                tools: 
-                  crate::list::map
-                    (|tool, :, crate::provider_openai::tool|
-                      crate::provider_cohere::tool , tool.name
-                        , tool.description tool.input_schema)
-                    tools;
-                max_tokens;
-                temperature;
-                top_p:  generation_float [ "topP", "top_p" ] settings overlay;
-                top_k:  generation_int [ "topK", "top_k" ] settings overlay;
-                frequency_penalty: 
-                  generation_float
-                    [ "frequencyPenalty", "frequency_penalty" ]
-                    settings overlay;
-                presence_penalty: 
-                  generation_float
-                    [ "presencePenalty", "presence_penalty" ]
-                    settings overlay;
-                seed:  generation_int [ "seed" ] settings overlay;
-                stop:  generation_stop settings overlay;
-                thinking;
-              }
-            ;
-            body_or_fail (crate::provider_cohere::body(provider_request)),
-        Alibaba_chat =>
-            let provider_request =
-              {
-                (crate::provider_alibaba::default_chat_request
-                   , resolved.model.model_id
-                   (alibaba_chat_messages ?paths request))
-                /*RT-TODO with*/
-                crate::provider_alibaba::tools;
-                max_tokens;
-                temperature;
-                top_p:  generation_float [ "topP", "top_p" ] settings overlay;
-                top_k:  generation_int [ "topK", "top_k" ] settings overlay;
-                native: 
-                  native_json settings overlay
-                    (native_keys_of_route Alibaba_chat);
-                cache:  cache_policy_of_settings settings;
-                cache_explicit:  cache_explicit_of_settings settings;
-                freeform_formats: 
-                  crate::option::value(resolved.model.capabilities.tools_freeform)
-                    , Vec::new();
-              }
-            ;
-            body_or_fail (crate::provider_alibaba::chat_body(provider_request)),
-        Claude_agent =>
-            // Unreachable: prepare bypasses HTTP for Claude Agent.
-            crate::message::object Vec::new(),
-        Alibaba_messages =>
-            let provider_request =
-              {
-                (crate::provider_alibaba::default_messages_request
-                   , resolved.model.model_id
-                   (alibaba_messages_messages ?paths request))
-                /*RT-TODO with*/
-                crate::provider_alibaba::system = anthropic_system request;
-                tools;
-                max_tokens;
-                temperature;
-                top_p:  generation_float [ "topP", "top_p" ] settings overlay;
-                top_k:  generation_int [ "topK", "top_k" ] settings overlay;
-                native: 
-                  native_json settings overlay
-                    (native_keys_of_route Alibaba_messages);
-                cache:  cache_policy_of_settings settings;
-                cache_explicit:  cache_explicit_of_settings settings;
-              }
-            ;
-            body_or_fail (crate::provider_alibaba::messages_body(provider_request)),
-        }
-      ;
-      let body =
-        crate::provider3_wire::append_hosted(crate)::provider3_wire::tools_array body
-          (crate::provider3_wire::validate_hosted
-             , 
-               (match resolved.route {
-                Anthropic_messages | Alibaba_messages =>
-                    crate::provider3_wire::hosted_anthropic,
-                Mistral_chat => crate::provider3_wire::hosted_mistral,
-                Cohere_chat => crate::provider3_wire::hosted_cohere,
-                Openai_chat | Alibaba_chat | Claude_agent => crate::provider3_wire::hosted_chat),
-               }
-             , resolved.model.model_id
-             /*RT-TODO opt-label*/ sanitizer: (crate::provider3_wire::sanitizer_of_settings(settings))
-             /*RT-TODO opt-label*/ protocol_sanitizer: 
-               (if
-                  crate::list::mem(resolved.model.provider_id)
-                    [ "moonshotai", "moonshotai-cn", "kimi-for-coding" ]
-                { Some "moonshot"
-                } else { None)
-             (crate::provider3_wire::hosted_declarations(settings, overlay)))
-      ;
-      let overlay = crate::provider3_wire::strip_hosted_overlay(overlay) ;
-      // providers/openrouter.ts chat protocol: bodyOptions fields
-// are nativeKeys, merged validated over the body; the raw
-// overlay copies (and promptCacheKey) never pass through.
-      let openrouter_chat =
-        resolved.route = Openai_chat
-        && (normalize_package resolved.package
-            = "@opencode/ai/providers/openrouter"
-           || resolved.model.provider_id = "openrouter")
-      ;
-      let overlay =
-        match overlay {
-        Some(crate::json::object(fields)) =>
-            Some
-              (crate::json::object
-                 (crate::list::filter
-                    (|(name, _)|
-                      !(crate::list::mem(name, (native_keys_of_route resolved.route))
-                        || (openrouter_chat
-                           && crate::list::mem(name, openrouter_chat_keys))))
-                    fields)),
-        }
-        other: > other
-      ;
-      let body =
-        if openrouter_chat {
-          crate::list::fold_left
-            (|(body, name, value)|
-              match body {
-              crate::message::object(fields) =>
-                  crate::message::object
-                    (crate::list::filter((|(key, _)| key != name), fields)
-                    /*RT-TODO append*/ + [ (name, value) ]),
-              }
-              body: > body)
-            body
-            (openrouter_chat_options settings resolved.body_overlay
-               max_tokens)
-        } else { body
-      ;
-      let body =
-        body |> |body| apply_body_overlay body overlay
-        |> |body| force_stream_and_model body resolved.model.model_id
-      ;
-      let headers =
-        merge_header_options
-          [
-            (match resolved.route {
-             Anthropic_messages | Alibaba_messages =>
-                 Some
-                   [
-                     ("anthropic-version", "2023-06-01"),
-                     ( "anthropic-beta",
-                       crate::provider_anthropic::required_betas
-                         /*RT-TODO opt-label*/ existing: 
-                           (crate::list::find_map
-                              (|(name, value)|
-                                if
-                                  crate::string::lowercase_ascii(name)
-                                  = "anthropic-beta"
-                                { Some(value)
-                                } else { None)
-                              resolved.headers)
-                         body ),
-                   ]
-             | Openai_chat | Mistral_chat | Cohere_chat | Alibaba_chat
-                Claude_agent =>
-                 None),
-            }
-            Some(resolved.headers),
-            Some(session_headers config request),
-            // xai.ts: OpenAIChat api adds x-grok-conv-id from
-// request.affinity.
-            (match (resolved.model.provider_id, resolved.route) {
-             "xai", Openai_chat =>
-                 Some
-                   [ ("x-grok-conv-id", request_affinity config request) ],
-             _ => None),
-            }
-          ]
-      ;
-      let headers, auth =
-        gateway_header_move config resolved.snapshot
-          , resolved.package settings headers , resolved.auth
-      ;
-      let transport_request =
-        crate::provider_transport::make_request , resolved.url
-          , (crate::provider_openai::json_to_string(body))
-          headers auth , resolved.timeouts
-          /*RT-TODO opt-label*/ encoding: 
-            (encoding_of config resolved.settings
-               , resolved.model.provider_id
-               , resolved.base_url)
-          , config.curl_path ()
-      ;
-      Ok((resolved, transport_request))
-
-// Adapter media lowering raises Failure with the original
-// invalidRequest wording.
-}}
-
-
-}}}}}}}}
-pub fn prepare<T0, T1>(config: T0, request: T1) {
-  /*RT-TODO try*/ prepare_inner config request
-  /*RT-TODO with*/ Failure message ->
-    Err
-      (make_provider_error , "provider.invalid-request" message ())
-
-// Claude Agent dispatch: no HTTP prepare/transport. The request
-// kind header (x-opencode-claude-agent-kind) and session header
-// (x-opencode-session-id) of the original become fields here:
-// primary runs on the session's parked process with tools and
-// the claude_code preset system; compaction/generate are
-// throwaway branches forked from the session's transcript with
-// tools and the same preset; title and other utility kinds run
-// tool-less with opencode's own system prompt. A primary call
-// on a forked session snapshots its parent; the configDir pool
-// rotates accounts on a limit refusal.
-// Streaming only, as the original's doGenerate throws.
-}
-
-
-pub fn stream_claude_agent<T0, T1, T3>(on_event: T0, config: T1, request: crate::session_runner::Request, resolved: T3) {
-  let events = Vec::new() ;
-  let emit event =
-    events:  event /*RT-TODO cons*/ :: events;
-    config.on_event event;
-    crate::option::iter((|callback| callback event), on_event)
-  ;
-  let kind = config.request_kind ;
-  let primary = kind = "primary" ;
-  let branch = kind = "generate" || kind = "compaction" ;
-  let tools =
-    if (primary || branch) && resolved.model.capabilities.tools {
-      crate::list::map
-        (|tool, :, crate::provider_openai::tool|
-          {
-            crate::claude_agent_proc::name = tool.name;
-            description:  tool.description;
-            input_schema:  json_of_message_json tool.input_schema;
-          })
-        config.tools
-    } else { Vec::new()
-  ;
-  let system =
-    if primary || branch {
-      crate::claude_agent::primary_system , request.agent.crate::agent::system
-        , 
-          (crate::claude_agent::instructions_of_system_parts(request.system))
-    } else { crate::claude_agent::utility_system(request.system)
-  ;
-  let effort =
-    match resolved.variant {
-    Some(variant) if crate::list::mem(variant.id, crate)::claude_agent::efforts =>
-        Some(variant.id),
-    _ => json_string_field "effort" resolved.settings,
-    }
-  ;
-  let max_output_tokens =
-    match
-      first_some
-        [
-          json_int_field "maxTokens" resolved.settings,
-          json_int_field "maxOutputTokens" resolved.settings,
-        ]
-    /*RT-TODO with*/
-    Some(tokens) if /*RT-TODO guard*/ tokens > 0 => Some(tokens)
-    _ => None
-  ;
-  let connection =
-    crate::claude_agent_proc::connection_env(config.getenv)
-      , resolved.settings , (Some(resolved.headers))
-      , resolved.body_overlay
-  ;
-  let storage =
-    match config.claude_storage {
-    Some(storage) => storage,
-    None => crate::claude_agent::default_storage(()),
-    }
-  ;
-  /*RT-TODO try*/
-    crate::claude_agent::run
-      {
-        crate::claude_agent::session_id =
-          (if primary { Some request.session_id } else { None);
-        source_id: 
-          (if primary { config.fork_session_id
-           } else { if branch { Some(request.session_id)
-           } else { None);
-        config_dirs: 
-          crate::claude_agent_proc::config_dirs(config.getenv)
-            (match resolved.settings {
-             Some(settings) => crate::json::find("configDir", settings),
-             None => None);
-            }
-        watch:  None;
-        model:  resolved.model.model_id;
-        effort:  crate::claude_agent::parse_effort(effort);
-        max_output_tokens;
-        connection;
-        system;
-        prompt: 
-          crate::claude_agent::prompt_of_history
-            /*RT-TODO opt-label*/ paths: (config.attachment_paths request.history)
-            request.history;
-        tools;
-        emit;
-        directory:  config.directory;
-        getenv:  config.getenv;
-        storage;
-      };
-    Ok(crate::list::rev(events))
-  /*RT-TODO with*/
-  crate::claude_agent::failure(failure) =>
-      let type_ =
-        if failure.limited { "provider.quota"
-        } else { if
-          crate::provider_openai::contains_ci(failure.message, "not logged in")
-          || crate::provider_openai::contains_ci(failure.message)
-               "Install Claude Code"
-        { "provider.auth"
-        } else {
-          match failure.status {
-          Some(status) if status >= 500 => "provider.internal",
-          Some 429 => "provider.rate-limit",
-          _ => "provider.unknown",
-          }
-      ;
-      Err
-        (make_provider_error , false type_
-           , failure.message /*RT-TODO opt-label*/ status: failure.status
-           /*RT-TODO opt-label*/ retry_after_ms: failure.retry_after_ms /*RT-TODO opt-label*/ body: failure.body ())
-  Failure message =>
-      Err
-        (make_provider_error , "provider.invalid-request" message ())
-}
-
-
-}}}}}}}
-pub fn stream<T0, T1, T2, T3, T4>(on_event: T0, arg1: T1 /*RT-TODO pattern ?(include_raw = false)*/, prepared: T2, config: T3, request: T4) {
-  // runner/{llm,step}.ts recoverMedia: a MediaLimit /
-// PayloadTooLarge failure before any output records the learned
-// cap and retries with trimmed media, at most
-// MAX_MEDIA_RECOVERIES times.
-  let /*RT-TODO rec*/ attempt recoveries =
-    match
-      match (prepared, recoveries) {
-      Some(prepared), r if r = crate::media_limit_wire::max_media_recoveries =>
-          Ok(prepared),
-      _ => prepare config request,
+pub fn prepare_inner(
+  config: &Config,
+  request: crate::session_runner::Request,
+) -> Result<
+  (Resolved, crate::provider_transport::Request),
+  crate::session_runner::ProviderError,
+> {
+  let resolved = resolve(config, &request)?;
+  if resolved.route == Route::Claude_agent {
+    // No HTTP request exists for Claude Agent; the transport request
+    // is a placeholder and [stream] dispatches to the local process
+    // instead.
+    let transport = crate::provider_transport::make_request(
+      "",
+      "",
+      Vec::new(),
+      resolved.auth.clone(),
+      resolved.timeouts.clone(),
+      &config.curl_path,
+      "POST",
+      "application/json",
+      None,
+      true,
+    );
+    return Ok((resolved, transport));
+  }
+  let request = optimize_system(config, request, &resolved.model);
+  // model-request.ts prepare: unsupportedParts, then boundMedia with
+  // learned caps.
+  let history = crate::media_lowering::unsupported_history(
+    &resolved.model.capabilities.input,
+    Some(&resolved.model.provider_id),
+    Some(&route_api_name(&resolved.route)),
+    request.history.clone(),
+  );
+  let (history, _sent) = crate::media_limit_wire::bound_history(
+    request.session_id.clone(),
+    crate::media_limit_wire::route(
+      resolved.model.provider_id.clone(),
+      resolved.model.model_id.clone(),
+      resolved.base_url.clone(),
+    ),
+    history,
+  );
+  let request = crate::session_runner::Request { history, ..request };
+  let paths = (config.attachment_paths)(request.history.clone());
+  let settings = &resolved.settings;
+  let overlay = &resolved.body_overlay;
+  let temperature = if resolved.model.capabilities.temperature == Some(false) {
+    None
+  } else {
+    generation_float(vec!["temperature".to_string()], settings, overlay)
+  };
+  let tools = if resolved.model.capabilities.tools {
+    crate::provider3_wire::project_tools(
+      crate::provider3_wire::sanitizer_of_settings(settings.clone()),
+      if rt_list_mem(
+        &resolved.model.provider_id,
+        &vec![
+          "moonshotai".to_string(),
+          "moonshotai-cn".to_string(),
+          "kimi-for-coding".to_string(),
+        ],
+      ) {
+        Some("moonshot".to_string())
+      } else {
+        None
+      },
+      resolved.model.model_id.clone(),
+      config.tools.clone(),
+    )
+  } else {
+    Vec::new()
+  };
+  let max_tokens = if resolved.model.provider_id == "openai"
+    && match openai_oauth_method(config) {
+      Some((method, _)) => {
+        method == "chatgpt-browser" || method == "chatgpt-headless"
       }
-    /*RT-TODO with*/
-    Err _ as error => error
-    | Ok((resolved, _))
-      if /*RT-TODO guard*/ resolved.route = Claude_agent ->
-        stream_claude_agent ?on_event config request resolved
-    Ok((resolved, transport_request)) =>
-        let events = Vec::new() ;
-        let emit event =
-          events:  event /*RT-TODO cons*/ :: events;
-          config.on_event event;
-          crate::option::iter((|callback| callback event), on_event)
-        ;
-        let stream_parser include_done create step finish =
-          let parser = create () ;
-          let on_payload payload =
-            match step parser payload {
-            Ok(events) => crate::list::iter(emit, events),
-            Err(error) =>
-                panic! /*RT-TODO raise*/ (crate::provider_transport::provider_error(error)),
-            }
-          ;
-          /*RT-TODO try*/
-            match
-              crate::provider_transport::send_sse(include_done)
-                transport_request on_payload
-            /*RT-TODO with*/
-            Err(error) => Err(error)
-            Ok(info) => (
-                match finish parser {
-                Ok(events) =>
-                    crate::list::iter(emit, events);
-                    Ok(info),
-                Err(error) =>
-                    Err(crate::provider_transport::of_provider_error(error))),
-                }
-          /*RT-TODO with*/ crate::provider_transport::provider_error(error) ->
-            Err(crate::provider_transport::of_provider_error(error))
-        ;
-        let custom_tools =
-          crate::provider_openai::custom_tools(config.tools)
-            (crate::option::value(resolved.model.capabilities.tools_freeform)
-               , Vec::new())
-        ;
-        let result =
-          match resolved.route {
-          Openai_chat =>
-              crate::provider_transport::stream_openai
-                , resolved.model.provider_id
-                /*RT-TODO opt-label*/ reasoning_field: 
-                  (json_string_field "reasoningField" resolved.settings)
-                include_raw custom_tools transport_request
-                , emit,
-          Anthropic_messages =>
-              crate::provider_transport::stream_anthropic(include_raw)
-                transport_request , emit,
-          Mistral_chat =>
-              stream_parser , true
-                , (||
-                  crate::provider_mistral::create_parser(include_raw, ()))
-                , crate::provider_mistral::step
-                , crate::provider_mistral::finish_events,
-          Cohere_chat =>
-              stream_parser , false
-                , (||
-                  crate::provider_cohere::create_parser(include_raw, ()))
-                , crate::provider_cohere::step
-                , crate::provider_cohere::finish_events,
-          Alibaba_chat =>
-              crate::provider_transport::stream_openai , "alibaba"
-                include_raw custom_tools transport_request , emit,
-          Alibaba_messages =>
-              crate::provider_transport::stream_anthropic , "alibaba"
-                include_raw transport_request , emit,
-          Claude_agent =>
-              // Unreachable: dispatched above.
-              Err
-                (crate::provider_transport::make_error , "unknown"
-                   , "Claude Agent models only support streaming"
-                   ()),
+      None => false,
+    }
+    && rt_list_mem(
+      &config.request_kind,
+      &vec!["context".to_string(), "compaction".to_string()],
+    ) {
+    None
+  } else {
+    apply_output_cap(
+      config.output_cap,
+      match generation_int(
+        vec![
+          "maxTokens".to_string(),
+          "max_tokens".to_string(),
+          "maxOutputTokens".to_string(),
+        ],
+        settings,
+        overlay,
+      ) {
+        Some(value) if value > 0 => Some(value),
+        _ => {
+          if config.request_kind == "title" || config.request_kind == "generate" {
+            None
+          } else {
+            Some(fitted_output_limit(
+              &config.request_kind,
+              tools.clone(),
+              &resolved.model,
+              &request,
+            ))
           }
-        ;
-        (match result {
-         Ok(_) => Ok(crate::list::rev(events)),
-         Err(error) =>
-             let route =
-               crate::media_limit_wire::route
-                 , resolved.model.provider_id
-                 , resolved.model.model_id
-                 , resolved.base_url
-             ;
-             let _history, sent =
-               crate::media_limit_wire::bound_history
-                 , request.session_id route request.history
-             ;
-             if
-               recoveries > 0 && events = Vec::new()
-               && crate::media_limit_wire::record_failure
-                    , request.session_id route
-                    , error.problem , error.message sent
-             { attempt (recoveries - 1)
-             } else { Err(error_of_transport error)),
         }
-  ;
-  attempt crate::media_limit_wire::max_media_recoveries
+      },
+    )
+  };
+  let body = match resolved.route {
+    Route::Openai_chat => {
+      let reasoning_effort = match generation_string(
+        vec![
+          "reasoningEffort".to_string(),
+          "reasoning_effort".to_string(),
+          "effort".to_string(),
+        ],
+        settings,
+        overlay,
+      ) {
+        value @ Some(_) => value,
+        None => match &resolved.variant {
+          Some(variant)
+            if rt_list_mem(
+              &variant.id,
+              &vec![
+                "none".to_string(),
+                "minimal".to_string(),
+                "low".to_string(),
+                "medium".to_string(),
+                "high".to_string(),
+                "xhigh".to_string(),
+                "max".to_string(),
+              ],
+            ) =>
+          {
+            Some(variant.id.clone())
+          }
+          _ => None,
+        },
+      };
+      let provider_request = crate::provider_openai::Request {
+        base_url: resolved.base_url.clone(),
+        tools: tools.clone(),
+        max_tokens,
+        temperature,
+        top_p: generation_float(
+          vec!["topP".to_string(), "top_p".to_string()],
+          settings,
+          overlay,
+        ),
+        frequency_penalty: generation_float(
+          vec!["frequencyPenalty".to_string(), "frequency_penalty".to_string()],
+          settings,
+          overlay,
+        ),
+        presence_penalty: generation_float(
+          vec!["presencePenalty".to_string(), "presence_penalty".to_string()],
+          settings,
+          overlay,
+        ),
+        seed: generation_int(vec!["seed".to_string()], settings, overlay),
+        stop: generation_stop(settings, overlay),
+        reasoning_effort,
+        stream_usage: rt_option_value(json_bool_field("streamUsage", settings), true),
+        store: first_some(vec![
+          json_bool_field("store", overlay),
+          json_bool_field("store", settings),
+        ]),
+        prompt_cache_key: chat_prompt_cache_key(
+          config,
+          &request,
+          &resolved.model.provider_id,
+          &resolved.package,
+          settings,
+        ),
+        service_tier: generation_string(vec!["serviceTier".to_string()], settings, overlay),
+        parallel_tool_calls: first_some(vec![
+          json_bool_field("parallelToolCalls", overlay),
+          json_bool_field("parallelToolCalls", settings),
+        ]),
+        metadata: metadata_pairs(settings, overlay),
+        safety_identifier: generation_string(
+          vec!["safetyIdentifier".to_string()],
+          settings,
+          overlay,
+        ),
+        verbosity: generation_string(
+          vec!["textVerbosity".to_string(), "verbosity".to_string()],
+          settings,
+          overlay,
+        ),
+        cache: cache_policy_of_settings(settings),
+        cache_explicit: cache_explicit_of_settings(settings),
+        freeform_formats: rt_option_value(
+          resolved.model.capabilities.tools_freeform.clone(),
+          Vec::new(),
+        ),
+        system_updates: resolved.model.capabilities.system_updates == Some(true),
+        groq: resolved.package == "@opencode/ai/providers/groq"
+          || resolved.model.provider_id == "groq",
+        reasoning_format: generation_string(
+          vec!["reasoningFormat".to_string()],
+          settings,
+          overlay,
+        ),
+        include_reasoning: first_some(vec![
+          json_bool_field("includeReasoning", overlay),
+          json_bool_field("includeReasoning", settings),
+        ]),
+        user: generation_string(vec!["user".to_string()], settings, overlay),
+        metadata_key: resolved.model.provider_id.clone(),
+        reasoning_field: json_string_field("reasoningField", settings),
+        require_reasoning: json_bool_field("requireReasoning", settings),
+        openrouter: normalize_package(&resolved.package)
+          == "@opencode/ai/providers/openrouter"
+          || resolved.model.provider_id == "openrouter",
+        ..crate::provider_openai::default_request(
+          resolved.model.provider_id.clone(),
+          resolved.model.model_id.clone(),
+          openai_messages(paths.clone(), Vec::new(), false, false, false, &request),
+        )
+      };
+      crate::provider_openai::body(&provider_request)
+    }
+    Route::Anthropic_messages => {
+      let thinking = match json_field("thinking", overlay) {
+        Some(_) => None,
+        None => match json_field("thinking", settings) {
+          Some(crate::json::Json::Object(fields)) => {
+            match rt_json_find("type", &crate::json::Json::Object(fields.clone())) {
+              Some(crate::json::Json::String(kind)) if kind == "adaptive" => {
+                Some(crate::provider_anthropic::Thinking::Adaptive)
+              }
+              Some(crate::json::Json::String(kind)) if kind == "disabled" => {
+                Some(crate::provider_anthropic::Thinking::Disabled)
+              }
+              Some(crate::json::Json::String(kind)) if kind == "enabled" => {
+                Some(crate::provider_anthropic::Thinking::Enabled(rt_option_value(
+                  rt_option_bind(
+                    rt_json_find("budget_tokens", &crate::json::Json::Object(fields)),
+                    |value| rt_json_as_int(&value),
+                  ),
+                  1024,
+                )))
+              }
+              _ => None,
+            }
+          }
+          Some(crate::json::Json::Bool(true)) => {
+            Some(crate::provider_anthropic::Thinking::Adaptive)
+          }
+          Some(crate::json::Json::Bool(false)) => {
+            Some(crate::provider_anthropic::Thinking::Disabled)
+          }
+          _ => None,
+        },
+      };
+      let current_effort = generation_string(
+        vec![
+          "reasoningEffort".to_string(),
+          "reasoning_effort".to_string(),
+          "effort".to_string(),
+        ],
+        settings,
+        overlay,
+      );
+      let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan(
+        crate::effort_updates::Protocol::Anthropic_messages,
+        resolved.model.model_id.clone(),
+        crate::provider3_wire::effort_override(&resolved.model, settings.clone()),
+        match &thinking {
+          Some(crate::provider_anthropic::Thinking::Disabled) => {
+            Some("disabled".to_string())
+          }
+          Some(crate::provider_anthropic::Thinking::Adaptive) => {
+            Some("adaptive".to_string())
+          }
+          Some(crate::provider_anthropic::Thinking::Enabled(_)) => {
+            Some("enabled".to_string())
+          }
+          None => None,
+        },
+        None,
+        None,
+        None,
+        None,
+        current_effort,
+        &request.history,
+        &request.model,
+      );
+      let provider_request = crate::provider_anthropic::Request {
+        system: anthropic_system(&request),
+        tools: tools.clone(),
+        max_tokens,
+        temperature,
+        top_p: generation_float(
+          vec!["topP".to_string(), "top_p".to_string()],
+          settings,
+          overlay,
+        ),
+        top_k: generation_int(vec!["topK".to_string(), "top_k".to_string()], settings, overlay),
+        stop_sequences: generation_stop(settings, overlay),
+        thinking,
+        block_binding_capability: resolved.model.capabilities.reasoning_block_binding,
+        native_thinking: rt_option_map(
+          message_json_of_json,
+          first_some(vec![
+            json_field("thinking", overlay),
+            match json_field("thinking", settings) {
+              value @ Some(crate::json::Json::Object(_)) => value,
+              _ => None,
+            },
+          ]),
+        ),
+        native_context_management: rt_option_map(
+          message_json_of_json,
+          first_some(vec![
+            json_field("context_management", overlay),
+            json_field("context_management", settings),
+            json_field("contextManagement", overlay),
+            json_field("contextManagement", settings),
+          ]),
+        ),
+        metadata: rt_option_map(
+          message_json_of_json,
+          first_some(vec![
+            json_field("metadata", overlay),
+            json_field("metadata", settings),
+          ]),
+        ),
+        service_tier: generation_string(
+          vec!["service_tier".to_string(), "serviceTier".to_string()],
+          settings,
+          overlay,
+        ),
+        output_effort: frozen_effort,
+        speed: generation_string(vec!["speed".to_string()], settings, overlay),
+        container: rt_option_map(
+          message_json_of_json,
+          first_some(vec![
+            json_field("container", overlay),
+            json_field("container", settings),
+          ]),
+        ),
+        inference_geo: generation_string(
+          vec!["inference_geo".to_string(), "inferenceGeo".to_string()],
+          settings,
+          overlay,
+        ),
+        cache_control: rt_option_map(
+          message_json_of_json,
+          first_some(vec![
+            json_field("cache_control", overlay),
+            json_field("cache_control", settings),
+            json_field("cacheControl", overlay),
+            json_field("cacheControl", settings),
+          ]),
+        ),
+        output_format: rt_option_bind(
+          first_some(vec![
+            json_field("output_config", overlay),
+            json_field("output_config", settings),
+            json_field("outputConfig", overlay),
+            json_field("outputConfig", settings),
+          ]),
+          |config| {
+            rt_option_map(message_json_of_json, json_field("format", &Some(config)))
+          },
+        ),
+        system_updates: resolved.model.capabilities.system_updates,
+        tool_updates: resolved.model.capabilities.tools_updates.clone(),
+        cache: cache_policy_of_settings(settings),
+        cache_explicit: cache_explicit_of_settings(settings),
+        ..crate::provider_anthropic::default_request(
+          Some("anthropic".to_string()),
+          resolved.model.model_id.clone(),
+          anthropic_messages(paths.clone(), keep_effort_markers, "anthropic", &request),
+        )
+      };
+      crate::provider_anthropic::body(&provider_request)
+    }
+    Route::Mistral_chat => {
+      let native = native_json(settings, overlay, crate::provider_mistral::native_keys());
+      let options = crate::provider_mistral::Options {
+        safe_prompt: match crate::provider_openai::field("safePrompt", &native) {
+          Some(crate::message::Json::Bool(value)) => Some(value),
+          _ => None,
+        },
+        document_image_limit: crate::provider_openai::float_field(
+          "documentImageLimit",
+          &native,
+        ),
+        document_page_limit: crate::provider_openai::float_field(
+          "documentPageLimit",
+          &native,
+        ),
+        parallel_tool_calls: match crate::provider_openai::field(
+          "parallelToolCalls",
+          &native,
+        ) {
+          Some(crate::message::Json::Bool(value)) => Some(value),
+          _ => None,
+        },
+        reasoning_effort: crate::provider_openai::string_field("reasoningEffort", &native),
+        prompt_mode_reasoning: crate::provider_openai::field("promptMode", &native)
+          == Some(rt_msg_string("reasoning")),
+        prompt_cache_key: crate::provider_openai::string_field("promptCacheKey", &native),
+      };
+      let provider_request = crate::provider_mistral::Request {
+        system: rt_list_filter(|text: &String| text != "", request.system.clone()),
+        tools: tools.clone(),
+        max_tokens,
+        temperature,
+        top_p: generation_float(
+          vec!["topP".to_string(), "top_p".to_string()],
+          settings,
+          overlay,
+        ),
+        frequency_penalty: generation_float(
+          vec!["frequencyPenalty".to_string(), "frequency_penalty".to_string()],
+          settings,
+          overlay,
+        ),
+        presence_penalty: generation_float(
+          vec!["presencePenalty".to_string(), "presence_penalty".to_string()],
+          settings,
+          overlay,
+        ),
+        seed: generation_int(vec!["seed".to_string()], settings, overlay),
+        stop: generation_stop(settings, overlay),
+        // mistral-chat.ts: options.promptCacheKey, else the request
+        // affinity unclamped, unless affinity is explicitly false or
+        // caching is off.
+        affinity: Some(request_affinity(config, &request)),
+        cache_none: cache_none_of(settings),
+        cache_affinity: prompt_cache_affinity(
+          &resolved.model.provider_id,
+          &resolved.package,
+          settings,
+        ),
+        options,
+        ..crate::provider_mistral::default_request(
+          resolved.model.provider_id.clone(),
+          resolved.model.model_id.clone(),
+          mistral_messages(paths.clone(), &request),
+        )
+      };
+      body_or_fail(crate::provider_mistral::body(&provider_request))
+    }
+    Route::Cohere_chat => {
+      let native = native_json(settings, overlay, crate::provider_cohere::native_keys());
+      let thinking = match crate::provider_openai::field("thinking", &native) {
+        Some(crate::message::Json::Object(fields)) => {
+          Some(crate::provider_cohere::Thinking {
+            thinking_type: crate::provider_openai::string_field(
+              "type",
+              &rt_msg_object(fields.clone()),
+            ),
+            token_budget: crate::provider_openai::int_field(
+              "tokenBudget",
+              &rt_msg_object(fields),
+            ),
+          })
+        }
+        _ => None,
+      };
+      let provider_request = crate::provider_cohere::Request {
+        system: rt_list_filter(|text: &String| text != "", request.system.clone()),
+        tools: rt_list_map(
+          |tool: crate::provider_openai::Tool| crate::provider_cohere::Tool {
+            name: tool.name,
+            description: tool.description,
+            input_schema: tool.input_schema,
+            native: tool.native,
+          },
+          tools.clone(),
+        ),
+        max_tokens,
+        temperature,
+        top_p: generation_float(
+          vec!["topP".to_string(), "top_p".to_string()],
+          settings,
+          overlay,
+        ),
+        top_k: generation_int(vec!["topK".to_string(), "top_k".to_string()], settings, overlay),
+        frequency_penalty: generation_float(
+          vec!["frequencyPenalty".to_string(), "frequency_penalty".to_string()],
+          settings,
+          overlay,
+        ),
+        presence_penalty: generation_float(
+          vec!["presencePenalty".to_string(), "presence_penalty".to_string()],
+          settings,
+          overlay,
+        ),
+        seed: generation_int(vec!["seed".to_string()], settings, overlay),
+        stop: generation_stop(settings, overlay),
+        thinking,
+        ..crate::provider_cohere::default_request(
+          resolved.model.provider_id.clone(),
+          resolved.model.model_id.clone(),
+          cohere_messages(paths.clone(), &request),
+        )
+      };
+      body_or_fail(crate::provider_cohere::body(&provider_request))
+    }
+    Route::Alibaba_chat => {
+      let provider_request = crate::provider_alibaba::ChatRequest {
+        tools: tools.clone(),
+        max_tokens,
+        temperature,
+        top_p: generation_float(
+          vec!["topP".to_string(), "top_p".to_string()],
+          settings,
+          overlay,
+        ),
+        top_k: generation_int(vec!["topK".to_string(), "top_k".to_string()], settings, overlay),
+        native: native_json(settings, overlay, native_keys_of_route(&Route::Alibaba_chat)),
+        cache: cache_policy_of_settings(settings),
+        cache_explicit: cache_explicit_of_settings(settings),
+        freeform_formats: rt_option_value(
+          resolved.model.capabilities.tools_freeform.clone(),
+          Vec::new(),
+        ),
+        ..crate::provider_alibaba::default_chat_request(
+          &resolved.model.model_id,
+          alibaba_chat_messages(paths.clone(), &request),
+        )
+      };
+      body_or_fail(crate::provider_alibaba::chat_body(&provider_request))
+    }
+    Route::Claude_agent => {
+      // Unreachable: prepare bypasses HTTP for Claude Agent.
+      rt_msg_object(Vec::new())
+    }
+    Route::Alibaba_messages => {
+      let provider_request = crate::provider_alibaba::MessagesRequest {
+        system: anthropic_system(&request),
+        tools: tools.clone(),
+        max_tokens,
+        temperature,
+        top_p: generation_float(
+          vec!["topP".to_string(), "top_p".to_string()],
+          settings,
+          overlay,
+        ),
+        top_k: generation_int(vec!["topK".to_string(), "top_k".to_string()], settings, overlay),
+        native: native_json(
+          settings,
+          overlay,
+          native_keys_of_route(&Route::Alibaba_messages),
+        ),
+        cache: cache_policy_of_settings(settings),
+        cache_explicit: cache_explicit_of_settings(settings),
+        ..crate::provider_alibaba::default_messages_request(
+          &resolved.model.model_id,
+          alibaba_messages_messages(paths.clone(), &request),
+        )
+      };
+      body_or_fail(crate::provider_alibaba::messages_body(&provider_request))
+    }
+  };
+  let body = crate::provider3_wire::append_hosted(
+    crate::provider3_wire::HostedRoute::ToolsArray,
+    body,
+    crate::provider3_wire::validate_hosted(
+      match resolved.route {
+        Route::Anthropic_messages | Route::Alibaba_messages => {
+          crate::provider3_wire::HostedKind::HostedAnthropic
+        }
+        Route::Mistral_chat => crate::provider3_wire::HostedKind::HostedMistral,
+        Route::Cohere_chat => crate::provider3_wire::HostedKind::HostedCohere,
+        Route::Openai_chat | Route::Alibaba_chat | Route::Claude_agent => {
+          crate::provider3_wire::HostedKind::HostedChat
+        }
+      },
+      resolved.model.model_id.clone(),
+      crate::provider3_wire::sanitizer_of_settings(settings.clone()),
+      if rt_list_mem(
+        &resolved.model.provider_id,
+        &vec![
+          "moonshotai".to_string(),
+          "moonshotai-cn".to_string(),
+          "kimi-for-coding".to_string(),
+        ],
+      ) {
+        Some("moonshot".to_string())
+      } else {
+        None
+      },
+      crate::provider3_wire::hosted_declarations(settings.clone(), overlay.clone()),
+    ),
+  );
+  let overlay = crate::provider3_wire::strip_hosted_overlay(overlay.clone());
+  // providers/openrouter.ts chat protocol: bodyOptions fields are
+  // nativeKeys, merged validated over the body; the raw overlay
+  // copies (and promptCacheKey) never pass through.
+  let openrouter_chat = resolved.route == Route::Openai_chat
+    && (normalize_package(&resolved.package) == "@opencode/ai/providers/openrouter"
+      || resolved.model.provider_id == "openrouter");
+  let overlay = match overlay {
+    Some(crate::json::Json::Object(fields)) => Some(crate::json::Json::Object(
+      rt_list_filter(
+        |(name, _): &(String, crate::json::Json)| {
+          !(rt_list_mem(name, &native_keys_of_route(&resolved.route))
+            || (openrouter_chat && rt_list_mem(name, &openrouter_chat_keys())))
+        },
+        fields,
+      ),
+    )),
+    other => other,
+  };
+  let mut body = body;
+  if openrouter_chat {
+    for (name, value) in
+      openrouter_chat_options(settings, &resolved.body_overlay, max_tokens)
+    {
+      if let crate::message::Json::Object(fields) = body {
+        let mut fields = rt_list_filter(
+          |(key, _): &(String, crate::message::Json)| key != &name,
+          fields,
+        );
+        fields.push((name, value));
+        body = rt_msg_object(fields);
+      }
+    }
+  }
+  let body = force_stream_and_model(
+    apply_body_overlay(body, overlay),
+    &resolved.model.model_id,
+  );
+  let headers = merge_header_options(vec![
+    match resolved.route {
+      Route::Anthropic_messages | Route::Alibaba_messages => Some(vec![
+        ("anthropic-version".to_string(), "2023-06-01".to_string()),
+        (
+          "anthropic-beta".to_string(),
+          crate::provider_anthropic::required_betas(
+            rt_list_find_map(
+              |(name, value): (String, String)| {
+                if rt_string_lowercase_ascii(&name) == "anthropic-beta" {
+                  Some(value)
+                } else {
+                  None
+                }
+              },
+              resolved.headers.clone(),
+            ),
+            &body,
+          ),
+        ),
+      ]),
+      Route::Openai_chat
+      | Route::Mistral_chat
+      | Route::Cohere_chat
+      | Route::Alibaba_chat
+      | Route::Claude_agent => None,
+    },
+    Some(resolved.headers.clone()),
+    Some(session_headers(config, &request)),
+    // xai.ts: OpenAIChat api adds x-grok-conv-id from
+    // request.affinity.
+    match (&resolved.model.provider_id, &resolved.route) {
+      (provider, Route::Openai_chat) if provider == "xai" => {
+        Some(vec![("x-grok-conv-id".to_string(), request_affinity(config, &request))])
+      }
+      _ => None,
+    },
+  ]);
+  let (headers, auth) = gateway_header_move(
+    config,
+    &resolved.snapshot,
+    &resolved.package,
+    settings,
+    headers,
+    resolved.auth.clone(),
+  );
+  let transport_request = crate::provider_transport::make_request(
+    &resolved.url,
+    &crate::provider_openai::json_to_string(body),
+    headers,
+    auth,
+    resolved.timeouts.clone(),
+    &config.curl_path,
+    "POST",
+    "application/json",
+    encoding_of(
+      config,
+      settings,
+      &resolved.model.provider_id,
+      &resolved.base_url,
+    ),
+    true,
+  );
+  Ok((resolved, transport_request))
 }
-
-
+// Adapter media lowering raises Failure with the original
+// invalidRequest wording. RT-TODO: OCaml catches Failure here; the
+// Rust shape has no exception channel, so adapter panics propagate.
+pub fn prepare(
+  config: &Config,
+  request: crate::session_runner::Request,
+) -> Result<
+  (Resolved, crate::provider_transport::Request),
+  crate::session_runner::ProviderError,
+> {
+  prepare_inner(config, request)
 }
-pub fn provider<T0, T1>(config: T0, request: T1) {
- stream config request
+pub fn stream(
+  on_event: Option<
+    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+  >,
+  include_raw: bool, // OCaml ?(include_raw = false)
+  prepared: Option<(Resolved, crate::provider_transport::Request)>,
+  config: &Config,
+  request: &crate::session_runner::Request,
+) -> Result<Vec<crate::turn::Event>, crate::session_runner::ProviderError> {
+  // runner/{llm,step}.ts recoverMedia: a MediaLimit /
+  // PayloadTooLarge failure before any output records the learned cap
+  // and retries with trimmed media, at most MAX_MEDIA_RECOVERIES
+  // times.
+  stream_attempt(
+    &on_event,
+    include_raw,
+    prepared,
+    config,
+    request,
+    crate::media_limit_wire::max_media_recoveries(),
+  )
 }
-
-
-pub fn make_provider() {
- provider
-} // RT-TODO: value binding, call-site shape
+fn stream_attempt(
+  on_event: &Option<
+    std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
+  >,
+  include_raw: bool,
+  prepared: Option<(Resolved, crate::provider_transport::Request)>,
+  config: &Config,
+  request: &crate::session_runner::Request,
+  recoveries: i64,
+) -> Result<Vec<crate::turn::Event>, crate::session_runner::ProviderError> {
+  let prepared_result = if prepared.is_some()
+    && recoveries == crate::media_limit_wire::max_media_recoveries()
+  {
+    Ok(prepared.unwrap())
+  } else {
+    prepare(config, request.clone())
+  };
+  let (resolved, transport_request) = match prepared_result {
+    Err(error) => return Err(error),
+    Ok(pair) => pair,
+  };
+  if resolved.route == Route::Claude_agent {
+    return stream_claude_agent(on_event.clone(), config, request, &resolved);
+  }
+  let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+  let emit_events = events.clone();
+  let config_on_event = config.on_event.clone();
+  let on_event_clone = on_event.clone();
+  let mut emit = move |event: crate::turn::Event| {
+    emit_events.lock().push(event.clone());
+    (config_on_event)(event.clone());
+    if let Some(callback) = &on_event_clone {
+      (callback)(event);
+    }
+  };
+  let custom_tools = crate::provider_openai::custom_tools(
+    &config.tools,
+    &rt_option_value(resolved.model.capabilities.tools_freeform.clone(), Vec::new()),
+  );
+  let result: Result<(), crate::provider_transport::Error> = match resolved.route {
+    Route::Openai_chat => {
+      match crate::provider_transport::stream_openai(
+        Some(resolved.model.provider_id.clone()),
+        None,
+        Some(include_raw),
+        Some(custom_tools),
+        json_string_field("reasoningField", &resolved.settings),
+        &transport_request,
+        &mut emit,
+      ) {
+        Ok(Ok(_info)) => Ok(()),
+        Ok(Err(error)) => Err(error),
+        Err(exception) => Err(stream_exception_error(exception)),
+      }
+    }
+    Route::Anthropic_messages => {
+      match crate::provider_transport::stream_anthropic(
+        None,
+        Some(include_raw),
+        &transport_request,
+        &mut emit,
+      ) {
+        Ok(Ok(_info)) => Ok(()),
+        Ok(Err(error)) => Err(error),
+        Err(exception) => Err(stream_exception_error(exception)),
+      }
+    }
+    Route::Mistral_chat => stream_parser(
+      true,
+      crate::provider_mistral::create_parser(include_raw),
+      |parser, payload| crate::provider_mistral::step(parser, payload),
+      |parser| crate::provider_mistral::finish_events(parser),
+      &transport_request,
+      &mut emit,
+    ),
+    Route::Cohere_chat => stream_parser(
+      false,
+      crate::provider_cohere::create_parser(include_raw),
+      |parser, payload| crate::provider_cohere::step(parser, payload),
+      |parser| crate::provider_cohere::finish_events(parser),
+      &transport_request,
+      &mut emit,
+    ),
+    Route::Alibaba_chat => {
+      match crate::provider_transport::stream_openai(
+        Some("alibaba".to_string()),
+        None,
+        Some(include_raw),
+        Some(custom_tools),
+        None,
+        &transport_request,
+        &mut emit,
+      ) {
+        Ok(Ok(_info)) => Ok(()),
+        Ok(Err(error)) => Err(error),
+        Err(exception) => Err(stream_exception_error(exception)),
+      }
+    }
+    Route::Alibaba_messages => {
+      match crate::provider_transport::stream_anthropic(
+        Some("alibaba".to_string()),
+        Some(include_raw),
+        &transport_request,
+        &mut emit,
+      ) {
+        Ok(Ok(_info)) => Ok(()),
+        Ok(Err(error)) => Err(error),
+        Err(exception) => Err(stream_exception_error(exception)),
+      }
+    }
+    Route::Claude_agent => {
+      // Unreachable: dispatched above.
+      Err(crate::provider_transport::make_error(
+        "Claude Agent models only support streaming",
+        "unknown",
+      ))
+    }
+  };
+  match result {
+    Ok(()) => Ok(events.lock().clone()),
+    Err(error) => {
+      let route = crate::media_limit_wire::route(
+        resolved.model.provider_id.clone(),
+        resolved.model.model_id.clone(),
+        resolved.base_url.clone(),
+      );
+      let (_history, sent) = crate::media_limit_wire::bound_history(
+        request.session_id.clone(),
+        route.clone(),
+        request.history.clone(),
+      );
+      if recoveries > 0
+        && events.lock().is_empty()
+        && crate::media_limit_wire::record_failure(
+          request.session_id.clone(),
+          route,
+          error.problem.clone(),
+          error.message.clone(),
+          sent,
+        )
+      {
+        stream_attempt(on_event, include_raw, None, config, request, recoveries - 1)
+      } else {
+        Err(error_of_transport(error))
+      }
+    }
+  }
+}
+fn stream_exception_error(
+  exception: crate::provider_transport::StreamException,
+) -> crate::provider_transport::Error {
+  match exception {
+    crate::provider_transport::StreamException::ProviderError(error) => {
+      crate::provider_transport::of_provider_error(None, &error)
+    }
+    other => crate::provider_transport::make_error(
+      &format!("{:?}", other),
+      "unknown",
+    ),
+  }
+}
+fn stream_parser<
+  P: Drop,
+  S: FnMut(&mut P, &str) -> Result<Vec<crate::turn::Event>, crate::provider_openai::Error> + Drop,
+  F: FnMut(&mut P) -> Result<Vec<crate::turn::Event>, crate::provider_openai::Error> + Drop,
+>(
+  include_done: bool,
+  mut parser: P,
+  mut step: S,
+  mut finish: F,
+  request: &crate::provider_transport::Request,
+  emit: &mut dyn FnMut(crate::turn::Event),
+) -> Result<(), crate::provider_transport::Error> {
+  let mut on_payload = |payload: &str| {
+    match step(&mut parser, payload) {
+      Ok(events) => {
+        for event in events {
+          emit(event);
+        }
+        Ok(())
+      }
+      Err(error) => Err(crate::provider_transport::StreamException::ProviderError(
+        Box::new(error),
+      )),
+    }
+  };
+  match crate::provider_transport::send_sse(
+    Some(include_done),
+    None,
+    None,
+    None,
+    request,
+    &mut on_payload,
+  ) {
+    Ok(Ok(_info)) => match finish(&mut parser) {
+      Ok(events) => {
+        for event in events {
+          emit(event);
+        }
+        Ok(())
+      }
+      Err(error) => Err(crate::provider_transport::of_provider_error(None, &error)),
+    },
+    Ok(Err(error)) => Err(error),
+    Err(exception) => Err(stream_exception_error(exception)),
+  }
+}
+pub fn provider(
+  config: &Config,
+  request: &crate::session_runner::Request,
+) -> Result<Vec<crate::turn::Event>, crate::session_runner::ProviderError> {
+  stream(None, false, None, config, request)
+}
+pub fn make_provider() -> Box<dyn Fn(&crate::session_runner::Request) -> Result<Vec<crate::turn::Event>, crate::session_runner::ProviderError> + Drop> {
+  // RT-TODO: OCaml make_provider config returns the provider closure
+  // capturing config; Config is not Clone (Box callbacks), so the
+  // caller must supply config per call via provider() above.
+  panic!("RT-STUB: make_provider needs an owned Config; use provider(config, request)")
+}

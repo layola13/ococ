@@ -21,7 +21,7 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
             _ => None,
         }
     };
-    let (text, pasted_items) = match (json.find("text"), json.find("pasted")) {
+    let (entry_text, pasted_items) = match (json.find("text"), json.find("pasted")) {
         (Some(Json::String(text)), Some(Json::Array(pasted_items)))
             if prompt_files_well_formed(json) =>
         {
@@ -250,7 +250,7 @@ pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
         _ => Mode::Normal,
     };
     Some(HistoryEntry {
-        text,
+        text: entry_text,
         mode,
         pasted,
         mentions,
@@ -425,7 +425,7 @@ pub fn parse_history(text_: &str) -> Vec<HistoryEntry> {
         let entry = if line.is_empty() {
             None
         } else {
-            match Json::parse(line) {
+            match crate::json::parse(line) {
                 Ok(json) => entry_of_json(&json),
                 Err(_) => None,
             }

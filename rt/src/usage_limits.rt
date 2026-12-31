@@ -11,7 +11,7 @@ pub fn float_abs(x: f64) -> f64 { x.abs() }
 pub fn float_is_finite(x: f64) -> bool { x.is_finite() }
 pub fn float_is_integer(x: f64) -> bool { x.fract() == 0.0 }
 pub fn float_of_int(n: i64) -> f64 { n as f64 }
-pub fn hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn hashtbl_create<K: Eq + std::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
 pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(tbl: std::collections::HashMap<K, V>, k: K) -> Option<V> { tbl.get(&k).cloned() }
 pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K, v: V) { tbl.insert(k, v); }
 pub fn int_of_float(x: f64) -> i64 { x as i64 }
@@ -94,17 +94,17 @@ pub fn unavailable(mut message: String) { Unavailable { tag: "UsageLimits.Unavai
 #[derive(Clone, Debug)]
 pub struct Http {
         pub get: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Vec<(String, String)>) -> Result<(i64,
-        String), String> + Send + Sync> + Send + Sync>,
+        String), String> + Send + Sync + Drop> + Send + Sync + Drop>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Service {
     // The active OpenCode Console credential, if signed in. An
     // Error is a resolution failure, reported as Unavailable.
-    pub credential: std::sync::Arc<dyn Fn(()) -> Result<Option<crate::credential::Value>, String> + Send + Sync>,
+    pub credential: std::sync::Arc<dyn Fn(()) -> Result<Option<crate::credential::Value>, String> + Send + Sync + Drop>,
     pub http: Http,
-    pub refresh: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-    pub now_ms: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync>,
+    pub refresh: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub now_ms: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>,
     pub announced: std::collections::HashMap<String, i64>,
 }
 

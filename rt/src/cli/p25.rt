@@ -6,132 +6,107 @@ pub type RtAny = String;
 // RT-TODO: continuation of mini_live_terminal (scope fixed in compile loop)
 pub fn mini_live_terminal_cont2() -> RtAny {
                    output_string oc
-                     ( crate_::json::to_string_pretty (crate::json::Object document) + "\n");
+                     ( rt_cat(crate::json::to_string_pretty((crate::json::Object(document))), "\n"));
                    close_out oc
                  with Sys_error _ ->
-                   crate::mini_live::engine_update engine (fun state ->
+                   crate::mini_live::engine_update(engine, (|state|
                        {
                          state with
                          crate::mini_live::mini =
                            {
-                             state.crate::mini_live::mini with
+                             state.mini with
                              crate::mini::notice = "failed to save settings";
                            };
-                       }))
+                       })))
               ;
               /* Live state snapshot for plugin command/tool/header
                  decisions: core data only, no frontend logic. */
-              let frontend_state_json () =
-                let mini = frontend_mini () ;
+              let frontend_state_json() =
+                let mini = frontend_mini() ;
                 let goal_fields =
-                  match goal_of ctx with
-                  | None -> [ ("goalEnabled", crate::json::Bool false) ]
-                  | Some goal -> (
+                  match goal_of(ctx) {
+                   None => ( [ ("goalEnabled", crate::json::Bool false) ]
+                  ),  Some(goal) => ( (
                       match
-                        crate::goal_wire::rpc_get goal mini.crate::mini::session.crate::session::id
-                      with
-                      | Some state ->
-                          [
-                            ("goalEnabled", crate::json::Bool true);
-                            ("goalText", crate::json::String ( crate_::goal::describe state));
+                        crate::goal_wire::rpc_get(goal, mini.session.id)
+                      {
+                       Some(state) => (
+                          vec![
+                            ("goalEnabled", crate::json::Bool true),
+                            ("goalText", crate::json::String(( crate::goal::describe(state)))),
                             ( "goalRounds",
-                              crate::json::Number (string_of_int state.crate::goal::rounds) );
+                              crate::json::Number((rt_string_of_int(state.rounds))) ),
                             ( "goalMaxRounds",
-                              crate::json::Number
-                                (string_of_int state.crate::goal::max_rounds) );
+                              crate::json::Number((rt_string_of_int(state.max_rounds))) )
                           ]
-                      | None -> [ ("goalEnabled", crate::json::Bool true) ])
-                ;
-                crate::json::Object
-                  ([
-                     ("provider", crate::json::String mini.crate::mini::provider);
-                     ("model", crate::json::String mini.crate::mini::model);
+                      ),  None => ( [ ("goalEnabled", crate::json::Bool true) ]) } )
+                ) } ;
+                crate::json::Object((rt_append(vec![
+                     ("provider", crate::json::String(mini.provider)),
+                     ("model", crate::json::String(mini.model)),
                      ( "variant",
-                       match mini.crate::mini::variant with
-                       | Some variant -> crate::json::String variant
-                       | None -> crate::json::Null );
-                     ("agent", crate::json::String mini.crate::mini::agent);
-                     ("directory", crate::json::String (rt_sys_getcwd ()));
-                     ("sessionID", crate::json::String mini.crate::mini::session.crate::session::id);
+                       match mini.variant {
+                        Some(variant) => ( crate::json::String(variant)
+                       ),  None => ( crate::json::Null ) } ),
+                     ("agent", crate::json::String(mini.agent)),
+                     ("directory", crate::json::String((rt_sys_getcwd()))),
+                     ("sessionID", crate::json::String(mini.session.id)),
                      ( "messages",
-                       crate::json::Number
-                         (string_of_int ( crate_::session::count mini.crate::mini::session)) );
+                       crate::json::Number((rt_string_of_int(( crate::session::count(mini.session))))) ),
                      ( "running",
-                       crate::json::Bool
-                         ( crate_::mini_live::is_running
-                            ( crate_::mini_live::engine_state engine)) );
+                       crate::json::Bool(( crate::mini_live::is_running(( crate::mini_live::engine_state(engine))))) ),
                      ( "thinking",
-                       crate::json::Bool mini.crate::mini::options.crate::mini::thinking_show );
+                       crate::json::Bool(mini.options.thinking_show) ),
                      ( "toolsDisplay",
-                       crate::json::Bool mini.crate::mini::options.crate::mini::tools_show );
+                       crate::json::Bool(mini.options.tools_show) ),
                      ( "models",
-                       crate::json::Array
-                         (rt_list_map
-                            (fun (m : crate::models_catalog::model_info) ->
-                              crate::json::Object
-                                [
-                                  ("provider", crate::json::String m.provider_id);
-                                  ("id", crate::json::String m.id);
-                                  ("name", crate::json::String m.name);
+                       crate::json::Array((rt_list_map((|m: crate::models_catalog::model_info|
+                              crate::json::Object(vec![
+                                  ("provider", crate::json::String(m.provider_id)),
+                                  ("id", crate::json::String(m.id)),
+                                  ("name", crate::json::String(m.name)),
                                   ( "variants",
-                                    crate::json::Array
-                                      (rt_list_map
-                                         (fun
-                                           (v : crate::models_catalog::variant) ->
-                                           crate::json::String v.id)
-                                         m.variants) );
-                                ])
-                            (live_models ())) );
+                                    crate::json::Array((rt_list_map((|v: crate::models_catalog::variant|
+                                           crate::json::String(v.id)), m.variants))) )
+                                ])), (live_models())))) ),
                      ( "agents",
-                       crate::json::Array
-                         (rt_list_map
-                            (fun (agent : crate::agent::info) ->
-                              crate::json::String agent.id)
-                            (live_agents ())) );
+                       crate::json::Array((rt_list_map((|agent: crate::agent::info|
+                              crate::json::String(agent.id)), (live_agents())))) ),
                      ( "themes",
-                       crate::json::Array
-                         (rt_list_map
-                            (fun name -> crate::json::String name)
-                            ( crate_::tui_themes::all_names
-                               crate::tui_themes::empty_registry)) );
+                       crate::json::Array((rt_list_map((|name| crate::json::String(name)), ( crate::tui_themes::all_names(crate::tui_themes::empty_registry))))) ),
                      ( "connected",
-                       crate::json::Array
-                         (rt_list_map
-                            (fun id -> crate::json::String id)
-                            ctx.connected_ids) );
-                   ]
-                  @ goal_fields)
+                       crate::json::Array((rt_list_map((|id| crate::json::String(id)), ctx.connected_ids))) )
+                   ], goal_fields)))
               ;
-              let action_str fields name =
-                match rt_list_assoc_opt name fields with
-                | Some (crate::json::String value) -> value
-                | _ -> ""
-              ;
-              let action_opt fields name =
-                match rt_list_assoc_opt name fields with
-                | Some (crate::json::String value) -> Some value
-                | _ -> None
-              ;
-              let action_bool fields name =
-                rt_list_assoc_opt name fields = Some (crate::json::Bool true)
+              let action_str = |fields, name|
+                match rt_list_assoc_opt(name, fields) {
+                 Some(crate::json::String(value)) => ( value
+                ),  _ => ( ""
+              ) } ;
+              let action_opt = |fields, name|
+                match rt_list_assoc_opt(name, fields) {
+                 Some(crate::json::String(value)) => ( Some(value)
+                ),  _ => ( None
+              ) } ;
+              let action_bool = |fields, name|
+                rt_list_assoc_opt(name, fields) = Some(crate::json::Bool true)
               ;
               /* Generic core mutations shared by command and tool
                  actions. [entry] adds the system entry command
                  actions show; tool actions stay silent (receipt). */
-              let apply_switch_model ~entry fields =
+              let apply_switch_model = |entry, fields|
                 let provider = action_str fields "provider" ;
                 let model = action_str fields "model" ;
                 let name = action_str fields "name" ;
-                crate::mini_live::engine_update engine (fun state ->
-                    let mini = state.crate::mini_live::mini ;
+                crate::mini_live::engine_update(engine, (|state|
+                    let mini = state.mini ;
                     if
-                      crate::session::switch_model mini.crate::mini::session
-                        {
+                      crate::session::switch_model(mini.session, {
                           crate::message::id = model;
                           providerID = provider;
                           variant = None;
-                        }
-                    then persist_session ctx mini.crate::mini::session;
+                        })
+                    { persist_session(ctx, mini.session) } ;
                     {
                       state with
                       crate::mini_live::mini =
@@ -140,12 +115,11 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                           crate::mini::model;
                           provider;
                           variant = None;
-                          input = (if entry then "" else mini.crate::mini::input);
-                          cursor = (if entry then 0 else mini.crate::mini::cursor);
+                          input = (if entry { "" } else { mini.input } );
+                          cursor = (if entry { 0 } else { mini.cursor } );
                           entries =
-                            (if entry then
-                               mini.crate::mini::entries
-                               @ [
+                            (if entry {
+                               rt_append(mini.entries, vec![
                                    {
                                      crate::mini::kind = crate::mini::System;
                                      text =
@@ -153,84 +127,79 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                          "已切换到模型 %s/%s（%s）" provider
                                          model name;
                                      detail = "";
-                                   };
-                                 ]
-                             else mini.crate::mini::entries);
+                                   }
+                                 ])
+                             } else { mini.entries } );
                         };
-                    })
+                    }))
               ;
-              let apply_switch_agent ~entry name =
-                crate::mini_live::engine_update engine (fun state ->
-                    let mini = state.crate::mini_live::mini ;
-                    if crate::session::switch_agent mini.crate::mini::session name then
-                      persist_session ctx mini.crate::mini::session;
+              let apply_switch_agent = |entry, name|
+                crate::mini_live::engine_update(engine, (|state|
+                    let mini = state.mini ;
+                    if crate::session::switch_agent(mini.session, name) {
+                      persist_session(ctx, mini.session) } ;
                     {
                       state with
                       crate::mini_live::mini =
                         {
                           mini with
                           crate::mini::agent = name;
-                          input = (if entry then "" else mini.crate::mini::input);
-                          cursor = (if entry then 0 else mini.crate::mini::cursor);
+                          input = (if entry { "" } else { mini.input } );
+                          cursor = (if entry { 0 } else { mini.cursor } );
                           entries =
-                            (if entry then
-                               mini.crate::mini::entries
-                               @ [
+                            (if entry {
+                               rt_append(mini.entries, vec![
                                    {
                                      crate::mini::kind = crate::mini::System;
-                                     text = "已切换到 agent " + name;
+                                     text = rt_cat("已切换到 agent ", name);
                                      detail = "";
-                                   };
-                                 ]
-                             else mini.crate::mini::entries);
+                                   }
+                                 ])
+                             } else { mini.entries } );
                         };
-                    })
+                    }))
               ;
-              let apply_switch_variant ~entry variant =
-                crate::mini_live::engine_update engine (fun state ->
-                    let mini = state.crate::mini_live::mini ;
+              let apply_switch_variant = |entry, variant|
+                crate::mini_live::engine_update(engine, (|state|
+                    let mini = state.mini ;
                     if
-                      crate::session::switch_model mini.crate::mini::session
-                        {
-                          crate::message::id = mini.crate::mini::model;
-                          providerID = mini.crate::mini::provider;
+                      crate::session::switch_model(mini.session, {
+                          crate::message::id = mini.model;
+                          providerID = mini.provider;
                           variant;
-                        }
-                    then persist_session ctx mini.crate::mini::session;
+                        })
+                    { persist_session(ctx, mini.session) } ;
                     {
                       state with
                       crate::mini_live::mini =
                         {
                           mini with
                           crate::mini::variant;
-                          input = (if entry then "" else mini.crate::mini::input);
-                          cursor = (if entry then 0 else mini.crate::mini::cursor);
+                          input = (if entry { "" } else { mini.input } );
+                          cursor = (if entry { 0 } else { mini.cursor } );
                           entries =
-                            (if entry then
-                               mini.crate::mini::entries
-                               @ [
+                            (if entry {
+                               rt_append(mini.entries, vec![
                                    {
                                      crate::mini::kind = crate::mini::System;
                                      text =
-                                       "思考强度已切换到 "
-                                       + rt_option_value variant
-                                           default: "default";
+                                       rt_cat("思考强度已切换到 ", rt_option_value(variant, "default"));
                                      detail = "";
-                                   };
-                                 ]
-                             else mini.crate::mini::entries);
+                                   }
+                                 ])
+                             } else { mini.entries } );
                         };
-                    })
+                    }))
               ;
-              let apply_switch_dir ~entry dir =
+              let apply_switch_dir = |entry, dir|
                 try
-                  rt_unix_chdir dir;
-                  let cwd = rt_sys_getcwd () ;
-                  crate::mini_live::engine_update engine (fun state ->
-                      let mini = state.crate::mini_live::mini ;
-                      mini.crate::mini::session.crate::session::location <-
+                  rt_unix_chdir(dir);
+                  let cwd = rt_sys_getcwd() ;
+                  crate::mini_live::engine_update(engine, (|state|
+                      let mini = state.mini ;
+                      mini.session.location <-
                         {
-                          mini.crate::mini::session.crate::session::location with
+                          mini.session.location with
                           crate::session::directory = cwd;
                         };
                       {
@@ -239,281 +208,252 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                           {
                             mini with
                             crate::mini::input =
-                              (if entry then "" else mini.crate::mini::input);
+                              (if entry { "" } else { mini.input } );
                             cursor =
-                              (if entry then 0 else mini.crate::mini::cursor);
+                              (if entry { 0 } else { mini.cursor } );
                             options =
-                              { mini.crate::mini::options with
+                              { mini.options with
                                 crate::mini::directory = cwd };
                             entries =
-                              (if entry then
-                                 mini.crate::mini::entries
-                                 @ [
+                              (if entry {
+                                 rt_append(mini.entries, vec![
                                      {
                                        crate::mini::kind = crate::mini::System;
-                                       text = "工作目录已切换到 " + cwd;
+                                       text = rt_cat("工作目录已切换到 ", cwd);
                                        detail = "";
-                                     };
-                                   ]
-                               else mini.crate::mini::entries);
+                                     }
+                                   ])
+                               } else { mini.entries } );
                           };
-                      });
-                  persist_session ctx (frontend_mini ()).crate::mini::session;
-                  Ok cwd
-                with crate::unix::Unix_error (err, _, _) ->
-                  Error
-                    (format! "chdir %s: %s" dir
-                       (rt_unix_error_message err))
+                      }));
+                  persist_session(ctx, (frontend_mini())).session;
+                  Ok(cwd)
+                with crate::unix::Unix_error((err, _, _)) ->
+                  Err((format!("chdir {}: {}", dir)
+                       (rt_unix_error_message(err))))
               ;
-              let apply_display ~entry ~thinking on =
-                crate::mini_live::engine_update engine (fun state ->
-                    let mini = state.crate::mini_live::mini ;
+              let apply_display = |entry, thinking, on|
+                crate::mini_live::engine_update(engine, (|state|
+                    let mini = state.mini ;
                     {
                       state with
                       crate::mini_live::mini =
                         {
                           mini with
                           crate::mini::options =
-                            (if thinking then
+                            (if thinking {
                                {
-                                 mini.crate::mini::options with
+                                 mini.options with
                                  crate::mini::thinking_show = on;
                                }
-                             else
+                             } else {
                                {
-                                 mini.crate::mini::options with
+                                 mini.options with
                                  crate::mini::tools_show = on;
-                               });
-                          input = (if entry then "" else mini.crate::mini::input);
-                          cursor = (if entry then 0 else mini.crate::mini::cursor);
+                               } } );
+                          input = (if entry { "" } else { mini.input } );
+                          cursor = (if entry { 0 } else { mini.cursor } );
                           entries =
-                            (if entry then
-                               mini.crate::mini::entries
-                               @ [
+                            (if entry {
+                               rt_append(mini.entries, vec![
                                    {
                                      crate::mini::kind = crate::mini::System;
                                      text =
-                                       (if thinking then
-                                          if on then "思考内容已显示"
-                                          else "思考内容已隐藏"
-                                        else if on then "工具行已显示"
-                                        else "工具行已隐藏");
+                                       (if thinking {
+                                          if on { "思考内容已显示"
+                                          } else { "思考内容已隐藏"
+                                        } else { if on { "工具行已显示"
+                                        } else { "工具行已隐藏" }  }  } );
                                      detail = "";
-                                   };
-                                 ]
-                             else mini.crate::mini::entries);
+                                   }
+                                 ])
+                             } else { mini.entries } );
                         };
-                    })
+                    }))
               ;
-              let contains_text hay needle =
-                let n = rt_string_length needle and h = rt_string_length hay ;
-                let go i =
+              let contains_text = |hay, needle|
+                let n = rt_string_length(needle) and h = rt_string_length(hay) ;
+                let go = |i|
                   i + n <= h
-                  && (rt_string_sub hay i n = needle || go (i + 1))
+                  && (rt_string_sub(hay, i, n) = needle || go (i + 1))
                 ;
                 n = 0 || go 0
               ;
               /* Execute one generic host action from a plugin
                  command decision. Returns true when consumed. */
-              let execute_command_action fields =
-                match action_str fields "op" with
-                | "reset" ->
-                    if crate::mini_live::is_running ( crate_::mini_live::engine_state engine)
-                    then {
+              let execute_command_action = |fields|
+                match action_str fields "op" {
+                 "reset" => (
+                    if crate::mini_live::is_running(( crate::mini_live::engine_state(engine)))
+                    { {
                       frontend_pending_reset = true;
                       frontend_pending_reset_notice =
                         action_str fields "notice";
                       frontend_notice (action_str fields "runningNotice")
                     }
-                    else frontend_reset (action_str fields "notice");
+                    } else { frontend_reset (action_str fields "notice") } ;
                     true
-                | "compact" ->
-                    compact_session_now ctx
-                      (frontend_mini ()).crate::mini::session.crate::session::id;
+                ),  "compact" => (
+                    compact_session_now(ctx, (frontend_mini())).session.id;
                     frontend_notice "已压缩上下文";
-                    paint_current ();
+                    paint_current();
                     true
-                | "switch_model" ->
+                ),  "switch_model" => (
                     apply_switch_model entry: true fields;
                     true
-                | "switch_agent" ->
+                ),  "switch_agent" => (
                     apply_switch_agent entry: true (action_str fields "name");
                     true
-                | "switch_variant" ->
+                ),  "switch_variant" => (
                     apply_switch_variant entry: true
                       (action_opt fields "variant");
                     true
-                | "switch_dir" -> (
+                ),  "switch_dir" => ( (
                     match
                       apply_switch_dir entry: true (action_str fields "path")
-                    with
-                    | Ok _ -> true
-                    | Error message ->
+                    {
+                     Ok(_) => ( true
+                    ),  Err(message) => (
                         frontend_error_notice message;
-                        true)
-                | "set_thinking" ->
+                        true) } )
+                ),  "set_thinking" => (
                     apply_display entry: true thinking: true
                       (action_bool fields "enabled");
                     true
-                | "set_tools" ->
+                ),  "set_tools" => (
                     apply_display entry: true thinking: false
                       (action_bool fields "enabled");
                     true
-                | "goal_submit" ->
+                ),  "goal_submit" => (
                     ignore
-                      ( crate_::mini_live::engine_submit engine
-                         (action_str fields "text"));
+                      ( crate::mini_live::engine_submit(engine, (action_str fields "text")));
                     true
-                | "rename" ->
+                ),  "rename" => (
                     let title = action_str fields "title" ;
-                    let mini = frontend_mini () ;
-                    mini.crate::mini::session.crate::session::title <- Some title;
-                    persist_session ctx mini.crate::mini::session;
-                    frontend_notice ("会话已重命名为 " + title);
+                    let mini = frontend_mini() ;
+                    mini.session.title <- Some(title);
+                    persist_session(ctx, mini.session);
+                    frontend_notice (rt_cat("会话已重命名为 ", title));
                     true
-                | "undo" ->
-                    let mini = frontend_mini () ;
-                    let session_id = mini.crate::mini::session.crate::session::id ;
+                ),  "undo" => (
+                    let mini = frontend_mini() ;
+                    let session_id = mini.session.id ;
                     let last_user =
-                      crate::session::history mini.crate::mini::session
-                      |> rt_list_rev
-                      |> rt_list_find_opt (function
-                           | crate::message::User _ -> true
-                           | _ -> false)
+                      rt_list_find_opt((|__rt_match| match __rt_match {  crate::message::User(_) => ( true
+                           ),  _ => ( false) } ), rt_list_rev(crate::session::history(mini.session)))
                     ;
-                    (match last_user with
-                     | None ->
+                    (match last_user {
+                      None => (
                          frontend_error_notice
                            "undo failed: 没有可撤销的消息"
-                     | Some message -> (
+                     ),  Some(message) => ( (
                          match
-                           crate::session_deep::stage_revert ctx.deep ctx.store
-                             ~session_id
-                             message_id: ( crate_::message::id message) ()
-                         with
-                         | Ok _ ->
+                           crate::session_deep::stage_revert(ctx.deep, ctx.store, session_id, ( crate::message::id(message)), ())
+                         {
+                          Ok(_) => (
                              frontend_notice
                                "已撤销上一条（revert 已暂存，说「重做」可恢复）"
-                         | Error _ ->
+                         ),  Err(_) => (
                              frontend_error_notice
-                               "undo failed: revert 暂存失败"));
+                               "undo failed: revert 暂存失败") } )) } );
                     true
-                | "redo" -> (
+                ),  "redo" => ( (
                     let session_id =
-                      (frontend_mini ()).crate::mini::session.crate::session::id
+                      (frontend_mini()).session.id
                     ;
                     match
-                      crate::session_deep::clear_revert ctx.deep ctx.store
-                        ~session_id
-                    with
-                    | Ok () -> frontend_notice "已重做（revert 已清除）"
-                    | Error _ ->
+                      crate::session_deep::clear_revert(ctx.deep, ctx.store, session_id)
+                    {
+                     Ok() => ( frontend_notice "已重做（revert 已清除）"
+                    ),  Err(_) => (
                         frontend_error_notice
-                          "redo failed: 没有可重做的撤销");
+                          "redo failed: 没有可重做的撤销") } );
                     true
-                | "copy_last" ->
-                    let mini = frontend_mini () ;
+                ),  "copy_last" => (
+                    let mini = frontend_mini() ;
                     let last =
-                      crate::session::history mini.crate::mini::session
-                      |> rt_list_rev
-                      |> rt_list_find_map (function
-                           | crate::message::Assistant { content; _ } ->
+                      rt_list_find_map((|__rt_match| match __rt_match {  crate::message::Assistant { content; _ } => (
                                let text =
-                                 content
-                                 |> rt_list_filter_map (function
-                                      | crate::message::Text { text; _ } -> Some text
-                                      | _ -> None)
-                                 |> rt_string_concat "\n"
-                               ;
-                               if rt_string_trim text = "" then None
-                               else Some text
-                           | _ -> None)
+                                 rt_string_concat("\n", rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::Text { text; _ } => ( Some(text)
+                                      ),  _ => ( None) } ), content))
+                               ) } ;
+                               if rt_string_trim(text) == "" { None
+                               } else { Some(text)
+                            } | _ -> None), rt_list_rev(crate::session::history(mini.session)))
                     ;
                     frontend_notice
-                      (match last with
-                       | Some text -> "上一条回答：\n" + text
-                       | None -> "还没有回答可复制");
+                      (match last {
+                        Some(text) => ( rt_cat("上一条回答：\n", text)
+                       ),  None => ( "还没有回答可复制") } );
                     true
-                | "export" ->
-                    let mini = frontend_mini () ;
+                ),  "export" => (
+                    let mini = frontend_mini() ;
                     let path =
-                      rt_filename_concat (rt_sys_getcwd ())
-                        ("opencode-session-" + mini.crate::mini::session.crate::session::id
-                       + ".md")
+                      rt_filename_concat((rt_sys_getcwd()), (rt_cat(rt_cat("opencode-session-", mini.session.id), ".md")))
                     ;
                     (try
                        ignore
-                         ( crate_::session_store::put ctx.store mini.crate::mini::session);
+                         ( crate::session_store::put(ctx.store, mini.session));
                        (match
-                          crate::session_cmd::export_by_id ctx.store
-                            project_id: mini.crate::mini::session.crate::session::projectID
-                            directory: (rt_sys_getcwd ())
-                            mini.crate::mini::session.crate::session::id
-                        with
-                        | Ok text ->
+                          crate::session_cmd::export_by_id(ctx.store, mini.session.projectID, (rt_sys_getcwd()), mini.session.id)
+                        {
+                         Ok(text) => (
                             let oc = open_out path ;
                             output_string oc text;
                             close_out oc;
-                            frontend_notice ("会话已导出到 " + path)
-                        | Error message -> frontend_error_notice message)
+                            frontend_notice (rt_cat("会话已导出到 ", path))
+                        ),  Err(message) => ( frontend_error_notice message) } )
                      with e ->
                        frontend_error_notice
-                         ("export failed: " + crate::printexc::to_string e));
+                         (rt_cat("export failed: ", crate::printexc::to_string(e))));
                     true
-                | "timeline" ->
-                    let mini = frontend_mini () ;
+                ),  "timeline" => (
+                    let mini = frontend_mini() ;
                     let lines =
-                      crate::session::history mini.crate::mini::session
-                      |> rt_list_filter_map (function
-                           | crate::message::User { text; _ } ->
-                               Some ("› " + crate::mini::truncate 70 text)
-                           | crate::message::Assistant _ -> Some "  (assistant)"
-                           | crate::message::Shell { command; _ } ->
-                               Some ("$ " + crate::mini::truncate 70 command)
-                           | crate::message::Compaction _ -> Some "  (compaction)"
-                           | _ -> None)
+                      rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::User { text; _ } => (
+                               Some(rt_cat("› ", crate::mini::truncate(70, text)))
+                           ),  crate::message::Assistant(_) => ( Some("  (assistant)")
+                           )  crate::message::Shell { command; _ } => (
+                               Some(rt_cat("$ ", crate::mini::truncate(70, command)))
+                           ),  crate::message::Compaction(_) => ( Some("  (compaction)")
+                           ),  _ => ( None) } ), crate::session::history(mini.session))
                     ;
                     frontend_notice
                       ("时间线：\n"
-                      + if lines = [] then "(空会话)"
-                        else rt_string_concat "\n" lines);
+                      + if lines == vec![] { "(空会话)"
+                        } else { rt_string_concat("\n", lines) } );
                     true
-                | "find" ->
+                ),  "find" => (
                     let query = action_str fields "query" ;
-                    let mini = frontend_mini () ;
+                    let mini = frontend_mini() ;
                     let hits =
-                      crate::session::history mini.crate::mini::session
-                      |> rt_list_filter_map (fun message ->
+                      rt_list_filter_map((|message|
                              let text =
-                               match message with
-                               | crate::message::User { text; _ } -> text
-                               | crate::message::Assistant { content; _ } ->
-                                   content
-                                   |> rt_list_filter_map (function
-                                        | crate::message::Text { text; _ } -> Some text
-                                        | _ -> None)
-                                   |> rt_string_concat "\n"
-                               | _ -> ""
-                             ;
-                             if text != "" && contains_text text query then
-                               Some ( crate_::mini::truncate 100 text)
-                             else None)
+                               match message {
+                                crate::message::User { text; _ } => ( text
+                               )  crate::message::Assistant { content; _ } => (
+                                   rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::Text { text; _ } => ( Some(text)
+                                        ),  _ => ( None) } ), content),
+                                   |> rt_string_concat("\n")
+                               ),  _ => ( ""
+                             ) } ;
+                             if text != "" && contains_text text query {
+                               Some( crate::mini::truncate(100, text))
+                             } else { None } ), crate::session::history(mini.session))
                     ;
                     frontend_notice
-                      (format! "找到 %d 条含「%s」的消息%s"
-                         (rt_list_length hits) query
-                         (if hits = [] then ""
-                          else "：\n" + rt_string_concat "\n" hits));
+                      (format!("找到 {} 条含「{}」的消息{}")
+                         (rt_list_length(hits)) query
+                         (if hits == vec![] { ""
+                          } else { rt_cat("：\n", rt_string_concat("\n", hits)) } ));
                     true
-                | "usage" ->
-                    let mini = frontend_mini () ;
-                    let totals, cost =
-                      crate::session::history mini.crate::mini::session
-                      |> rt_list_fold_left
-                           (fun ((acc : crate::message::tokens), cost) message ->
-                             match message with
-                             | crate::message::Assistant
-                                 { tokens = Some t; cost = c; _ } ->
+                ),  "usage" => (
+                    let mini = frontend_mini() ;
+                    let (totals, cost ) =
+                      rt_list_fold_left((|((acc : crate::message::tokens), cost), message|
+                             match message {
+                              crate::message::Assistant
+                                 { tokens = Some(t); cost = c; _ } => (
                                  ( {
                                      crate::message::input = acc.input + t.input;
                                      output = acc.output + t.output;
@@ -524,335 +464,287 @@ pub fn mini_live_terminal_cont2() -> RtAny {
                                      cache_write =
                                        acc.cache_write + t.cache_write;
                                    },
-                                   cost + rt_option_value c default: 0. )
-                             | _ -> (acc, cost))
-                           ( {
+                                   cost + rt_option_value(c, 0). )
+                             ),  _ => ( (acc, cost)) } ), ( {
                                crate::message::input = 0.;
                                output = 0.;
                                reasoning = 0.;
                                cache_read = 0.;
                                cache_write = 0.;
                              },
-                             0. )
+                             0. ), crate::session::history(mini.session))
                     ;
                     frontend_notice
-                      (format! "用量 %s · 费用 $%.4f"
-                         ( crate_::mini_live::format_tokens totals) cost);
+                      (format!("用量 {} · 费用 ${:.4}")
+                         ( crate::mini_live::format_tokens(totals)) cost);
                     true
-                | "list_mcps" ->
+                ),  "list_mcps" => (
                     let names =
-                      match rt_list_assoc_opt "mcp" ctx.config.crate::config::extra with
-                      | Some (crate::json::Object fields) -> (
-                          match rt_list_assoc_opt "servers" fields with
-                          | Some (crate::json::Object servers) ->
-                              rt_list_map fst servers
-                          | _ -> rt_list_map fst fields)
-                      | _ -> []
-                    ;
+                      match rt_list_assoc_opt("mcp", ctx.config.extra) {
+                      ),  Some(crate::json::Object(fields)) => ( (
+                          match rt_list_assoc_opt("servers", fields) {
+                           Some(crate::json::Object(servers)) => (
+                              rt_list_map(fst, servers)
+                          ),  _ => ( rt_list_map(fst, fields)) } )
+                      ) ),  _ => ( vec![]
+                    ) } ;
                     frontend_notice
-                      (if names = [] then
+                      (if names == vec![] {
                          "没有配置 MCP server（config 的 mcp.servers 为空）"
-                       else
-                         "MCP server（懒连接，工具调用时拉起）："
-                         + rt_string_concat ", " names);
+                       } else {
+                         rt_cat("MCP server（懒连接，工具调用时拉起）：", rt_string_concat(", ", names)) } );
                     true
-                | "list_plugins" ->
+                ),  "list_plugins" => (
                     let names =
-                      rt_option_value ctx.config.crate::config::plugins default: []
-                      |> rt_list_map (function
-                           | crate::json::String s -> s
-                           | crate::json::Array (crate::json::String s :: _) -> s
-                           | other -> crate::json::to_string other)
+                      rt_list_map((|__rt_match| match __rt_match {  crate::json::String(s) => ( s
+                           )  crate::json::Array((crate::json::String(s), :: _)) => ( s
+                           ),  other => ( crate::json::to_string(other)) } ), rt_option_value(ctx.config.plugins, vec![]))
                     ;
                     frontend_notice
-                      ((if names = [] then "没有配置插件"
-                        else "插件：" + rt_string_concat ", " names)
-                      + "\n内置：goal（/goal）、question/permission 表单");
+                      (rt_cat((if names == vec![] { "没有配置插件"
+                        } else { rt_cat("插件：", rt_string_concat(", ", names)) } ), "\n内置：goal（/goal）、question/permission 表单"));
                     true
-                | "list_skills" ->
-                    let skills = skills_of ctx ;
+                ),  "list_skills" => (
+                    let skills = skills_of(ctx) ;
                     frontend_notice
-                      (if skills = [] then "没有可用技能"
-                       else
-                         "技能：\n"
-                         + rt_string_concat "\n"
-                             (rt_list_map
-                                (fun (s : crate::instructions::skill) ->
-                                  "· " + s.name
+                      (if skills == vec![] { "没有可用技能"
+                       } else {
+                         rt_cat("技能：\n", rt_string_concat("\n", (rt_list_map((|s: crate::instructions::skill|
+                                  rt_cat("· ", s.name)
                                   +
-                                  match s.description with
-                                  | Some d -> " — " + crate::mini::truncate 60 d
-                                  | None -> "")
-                                skills));
+                                  match s.description {
+                                   Some(d) => ( rt_cat(" — ", crate::mini::truncate(60, d))
+                                  ),  None => ( "") } ), skills)))) } );
                     true
-                | "diff" ->
+                ),  "diff" => (
                     let stat = shell_text "git diff --stat" ;
                     let status = shell_text "git status --short" ;
                     frontend_notice
-                      ("工作区改动：\n"
-                      + (if status = "" then "(干净)" else status)
-                      + if stat = "" then "" else "\n" + stat);
+                      (rt_cat("工作区改动：\n", (if status == "" { "(干净)" } else { status } ))
+                      + if stat == "" { "" } else { rt_cat("\n", stat) } );
                     true
-                | "todo" ->
-                    let mini = frontend_mini () ;
+                ),  "todo" => (
+                    let mini = frontend_mini() ;
                     let latest =
-                      crate::session::history mini.crate::mini::session
-                      |> rt_list_rev
-                      |> rt_list_find_map (function
-                           | crate::message::Assistant { content; _ } ->
-                               content
-                               |> rt_list_rev
-                               |> rt_list_find_map (function
-                                    | crate::message::Tool
+                      rt_list_find_map((|__rt_match| match __rt_match {  crate::message::Assistant { content; _ } => (
+                               rt_list_find_map((|__rt_match| match __rt_match {  crate::message::Tool
                                         {
                                           name = "todowrite";
                                           state =
                                             crate::message::Completed { content; _ };
                                           _;
-                                        } ->
+                                        } => (
                                         let text =
-                                          content
-                                          |> rt_list_filter_map (function
-                                               | crate::message::ToolText { text } ->
-                                                   Some text
-                                               | _ -> None)
-                                          |> rt_string_concat "\n"
-                                        ;
-                                        if text = "" then None else Some text
-                                    | _ -> None)
-                           | _ -> None)
+                                          rt_list_filter_map((|__rt_match| match __rt_match {  crate::message::ToolText { text } => (
+                                                   Some(text)
+                                               ),  _ => ( None) } ), content)
+                                          |> rt_string_concat("\n")
+                                        ) } ;
+                                        if text == "" { None } else { Some(text)
+                                     } | _ -> None), rt_list_rev(content))
+                           ),  _ => ( None) } ), rt_list_rev(crate::session::history(mini.session)))
                     ;
                     frontend_notice
-                      (match latest with
-                       | Some text -> "待办：\n" + text
-                       | None ->
-                           "当前会话还没有 todo（模型用 todowrite 后显示）");
+                      (match latest {
+                        Some(text) => ( rt_cat("待办：\n", text)
+                       ),  None => (
+                           "当前会话还没有 todo（模型用 todowrite 后显示）") } );
                     true
-                | "jobs" ->
-                    let mini = frontend_mini () ;
+                ),  "jobs" => (
+                    let mini = frontend_mini() ;
                     let jobs =
-                      crate::background_jobs::list mini.crate::mini::session.crate::session::id
+                      crate::background_jobs::list(mini.session.id)
                     ;
                     frontend_notice
-                      (if jobs = [] then "没有后台任务"
-                       else
-                         "后台任务：\n"
-                         + rt_string_concat "\n"
-                             (rt_list_map
-                                (fun (j : crate::background_jobs::job) ->
-                                  "· " + j.id + " "
-                                  + rt_option_value j.command
-                                      default: 
-                                        (rt_option_value j.path default: ""))
-                                jobs));
+                      (if jobs == vec![] { "没有后台任务"
+                       } else {
+                         rt_cat("后台任务：\n", rt_string_concat("\n", (rt_list_map((|j: crate::background_jobs::job|
+                                  rt_cat("· ", j.id) + rt_cat(" ", rt_option_value(j.command, (rt_option_value(j.path, ""))))), jobs)))) } );
                     true
-                | "subagents" ->
-                    let mini = frontend_mini () ;
+                ),  "subagents" => (
+                    let mini = frontend_mini() ;
                     let children =
-                      crate::session_store::children ctx.store
-                        mini.crate::mini::session.crate::session::id
+                      crate::session_store::children(ctx.store, mini.session.id)
                     ;
                     frontend_notice
-                      (if children = [] then "没有子会话/subagent"
-                       else
-                         "子会话：\n"
-                         + rt_string_concat "\n"
-                             (rt_list_map
-                                (fun s ->
-                                  "· "
-                                  + rt_option_value s.crate::session::title
-                                      default: s.crate::session::id
-                                  + "（" + s.crate::session::id + "）")
-                                children));
+                      (if children == vec![] { "没有子会话/subagent"
+                       } else {
+                         rt_cat("子会话：\n", rt_string_concat("\n", (rt_list_map((|s|
+                                  rt_cat("· ", rt_option_value(s.title, s.id))
+                                  + rt_cat(rt_cat("（", s.id), "）")), children)))) } );
                     true
-                | "worktrees" ->
+                ),  "worktrees" => (
                     let out = shell_text "git Vec<worktree>" ;
                     frontend_notice
-                      ("worktree：\n" + if out = "" then "(无)" else out);
+                      ("worktree：\n" + if out == "" { "(无)" } else { out } );
                     true
-                | "settings" ->
-                    ignore ( crate_::mini_live::engine_submit engine "/settings");
+                ),  "settings" => (
+                    ignore ( crate::mini_live::engine_submit(engine, "/settings"));
                     true
-                | "editor" ->
-                    open_editor ();
+                ),  "editor" => (
+                    open_editor();
                     true
-                | "clear_screen" ->
-                    clear_and_repaint ();
+                ),  "clear_screen" => (
+                    clear_and_repaint();
                     true
-                | "btw" ->
+                ),  "btw" => (
                     ignore
-                      ( crate_::mini_live::engine_submit engine
-                         (action_str fields "question"));
+                      ( crate::mini_live::engine_submit(engine, (action_str fields "question")));
                     true
-                | _ -> false
-              ;
+                ),  _ => ( false
+              ) } ;
               /* Execute one generic host action delegated by a
                  plugin dialogue tool; the pluginRtAny receipt becomes
                  the tool result. */
-              let execute_tool_action fields =
+              let execute_tool_action = |fields|
                 let receipt = action_str fields "receipt" ;
-                match action_str fields "op" with
-                | "switch_model" ->
+                match action_str fields "op" {
+                 "switch_model" => (
                     apply_switch_model entry: false fields;
-                    Ok receipt
-                | "switch_agent" ->
+                    Ok(receipt)
+                ),  "switch_agent" => (
                     apply_switch_agent entry: false
                       (action_str fields "name");
-                    Ok receipt
-                | "set_variant" ->
+                    Ok(receipt)
+                ),  "set_variant" => (
                     apply_switch_variant entry: false
                       (action_opt fields "variant");
-                    Ok receipt
-                | "change_directory" -> (
+                    Ok(receipt)
+                ),  "change_directory" => ( (
                     match
                       apply_switch_dir entry: false
                         (action_str fields "path")
-                    with
-                    | Ok _ -> Ok receipt
-                    | Error message ->
-                        Error
-                          (format! "Cannot change directory to %s"
-                             message))
-                | "new_session" ->
+                    {
+                     Ok(_) => ( Ok(receipt)
+                    ),  Err(message) => (
+                        Err((format!("Cannot change directory to {}")
+                             message))) } )
+                ),  "new_session" => (
                     frontend_pending_reset = true;
                     frontend_pending_reset_notice =
                       action_str fields "notice";
-                    Ok receipt
-                | "compact" ->
-                    ignore ( crate_::mini_live::engine_submit engine "/compact");
-                    Ok receipt
-                | "set_thinking" ->
+                    Ok(receipt)
+                ),  "compact" => (
+                    ignore ( crate::mini_live::engine_submit(engine, "/compact"));
+                    Ok(receipt)
+                ),  "set_thinking" => (
                     apply_display entry: false thinking: true
                       (action_bool fields "enabled");
-                    Ok receipt
-                | "set_tools" ->
+                    Ok(receipt)
+                ),  "set_tools" => (
                     apply_display entry: false thinking: false
                       (action_bool fields "enabled");
-                    Ok receipt
-                | "goal" -> (
-                    match goal_of ctx with
-                    | None -> Error "Goal is not enabled in this config."
-                    | Some goal -> (
+                    Ok(receipt)
+                ),  "goal" => ( (
+                    match goal_of(ctx) {
+                     None => ( Err("Goal is not enabled in this config.")
+                    ),  Some(goal) => ( (
                         match
-                          crate::goal_wire::execute_outcome goal
-                            session_id: 
-                              (frontend_mini ()).crate::mini::session.crate::session::id
+                          crate::goal_wire::execute_outcome(goal, (frontend_mini())).session.id
                             {
                               crate::goal_wire::text = action_str fields "text";
-                              files = [];
-                              agents = [];
-                              skills = [];
+                              files = vec![];
+                              agents = vec![];
+                              skills = vec![];
                               delivery = crate::session_runner::Steer;
                             }
-                        with
-                        | Error message -> Error message
-                        | Ok _ -> Ok receipt))
-                | other -> Error ("Unknown frontend action: " + other)
-              ;
-              let message_json_of_json json =
-                let go = function
-                  | crate::json::Null -> crate::message::Null
-                  | crate::json::Bool value -> crate::message::Bool value
-                  | crate::json::Number n -> (
-                      match int_of_string_opt n with
-                      | Some value -> crate::message::Int value
-                      | None ->
-                          crate::message::Float
-                            (rt_option_value (float_of_string_opt n)
-                               default: 0.))
-                  | crate::json::String value -> crate::message::String value
-                  | crate::json::Array items -> crate::message::Array (rt_list_map go items)
-                  | crate::json::Object fields ->
-                      crate::message::Object
-                        (rt_list_map (fun (key, value) -> (key, go value)) fields)
-                ;
+                        {
+                         Err(message) => ( Err(message)
+                        ),  Ok(_) => ( Ok(receipt)) } )) } )
+                ),  other => ( Err(rt_cat("Unknown frontend action: ", other))
+              ) } ;
+              let message_json_of_json = |json|
+                let go = |__rt_match| match __rt_match {  [crate, json, Null @ ..] => ( crate::message::Null
+                  ),  crate::json::Bool(value) => ( crate::message::Bool(value)
+                  ),  crate::json::Number(n) => ( (
+                      match rt_int_of_string_opt(n, {
+                       Some(value) => ( crate::message::Int(value)
+                      ),  None => (
+                          crate::message::Float((rt_option_value((rt_float_of_string_opt(n)), 0).))) }) )
+                  ),  crate::json::String(value) => ( crate::message::String(value)
+                  ),  crate::json::Array(items) => ( crate::message::Array((rt_list_map(go, items)))
+                  ),  crate::json::Object(fields) => (
+                      crate::message::Object((rt_list_map((|(key, value)| (key, go value)), fields)))
+                ) } ;
                 go json
               ;
-              let json_of_message_json json =
-                let go = function
-                  | crate::message::Null -> crate::json::Null
-                  | crate::message::Bool value -> crate::json::Bool value
-                  | crate::message::Int value -> crate::json::Number (string_of_int value)
-                  | crate::message::Float value ->
-                      crate::json::Number (format! "%g" value)
-                  | crate::message::String value -> crate::json::String value
-                  | crate::message::Array items -> crate::json::Array (rt_list_map go items)
-                  | crate::message::Object fields ->
-                      crate::json::Object
-                        (rt_list_map (fun (key, value) -> (key, go value)) fields)
-                ;
+              let json_of_message_json = |json|
+                let go = |__rt_match| match __rt_match {  [crate, message, Null @ ..] => ( crate::json::Null
+                  ),  crate::message::Bool(value) => ( crate::json::Bool(value)
+                  ),  crate::message::Int(value) => ( crate::json::Number((rt_string_of_int(value)))
+                  ),  crate::message::Float(value) => (
+                      crate::json::Number((format!("%g", value)))
+                  ),  crate::message::String(value) => ( crate::json::String(value)
+                  ),  crate::message::Array(items) => ( crate::json::Array((rt_list_map(go, items)))
+                  ),  crate::message::Object(fields) => (
+                      crate::json::Object((rt_list_map((|(key, value)| (key, go value)), fields)))
+                ) } ;
                 go json
               ;
               /* Dialogue tool call: the plugin decides (validate /
                  answer / delegate a generic core action). */
-              let frontend_tool_handler renderer name input =
+              let frontend_tool_handler = |renderer, name, input|
                 match
-                  crate::frontend_plugin::capability renderer "tool"
-                    [
-                      ("name", crate::json::String name);
-                      ("input", json_of_message_json input);
-                      ("state", frontend_state_json ());
-                    ]
-                with
-                | Some fields -> (
-                    match rt_list_assoc_opt "action" fields with
-                    | Some (crate::json::Object action_fields) ->
+                  crate::frontend_plugin::capability(renderer, "tool", vec![
+                      ("name", crate::json::String(name)),
+                      ("input", json_of_message_json input),
+                      ("state", frontend_state_json())
+                    ])
+                {
+                 Some(fields) => ( (
+                    match rt_list_assoc_opt("action", fields) {
+                     Some(crate::json::Object(action_fields)) => (
                         execute_tool_action action_fields
-                    | _ -> (
-                        match rt_list_assoc_opt "result" fields with
-                        | Some (crate::json::String text) -> Ok text
-                        | _ -> (
-                            match rt_list_assoc_opt "error" fields with
-                            | Some (crate::json::String text) -> Error text
-                            | _ -> Error ("Unknown settings tool: " + name))))
-                | None -> Error ("Unknown settings tool: " + name)
-              ;
-              let frontend_submit text =
+                    ),  _ => ( (
+                        match rt_list_assoc_opt("result", fields) {
+                         Some(crate::json::String(text)) => ( Ok(text)
+                        ),  _ => ( (
+                            match rt_list_assoc_opt("error", fields) {
+                             Some(crate::json::String(text)) => ( Err(text)
+                            ),  _ => ( Err(rt_cat("Unknown settings tool: ", name))) } )) } )) } )
+                ),  None => ( Err(rt_cat("Unknown settings tool: ", name))
+              ) } ;
+              let frontend_submit = |text|
                 /* Plugin frontend exit slashes leave back to the
                    original opencode frontend, same session. */
                 let layout_exit =
-                  let trimmed = rt_string_trim text ;
-                  (match layout with
-                   | Some layout ->
-                       rt_list_exists
-                         (fun slash -> trimmed = "/" + slash)
-                         layout.crate::mini::exit_slashes
-                   | None -> false)
+                  let trimmed = rt_string_trim(text) ;
+                  (match layout {
+                    Some(layout) => (
+                       rt_list_exists((|slash| trimmed = rt_cat("/", slash)), layout.exit_slashes)
+                   ),  None => ( false) } )
                   ||
-                  match renderer with
-                  | Some renderer ->
-                      rt_list_exists
-                        (fun slash -> trimmed = "/" + slash)
-                        renderer.crate::frontend_plugin::exit_slashes
-                  | None -> false
-                ;
-                if layout_exit then {
+                  match renderer {
+                   Some(renderer) => (
+                      rt_list_exists((|slash| trimmed = rt_cat("/", slash)), renderer.exit_slashes)
+                  ),  None => ( false
+                ) } ;
+                if layout_exit { {
                   pending_frontend =
-                    Some
-                      ( "opencode",
-                        (frontend_mini ()).crate::mini::session.crate::session::id,
-                        None );
+                    Some(( "opencode",
+                        (frontend_mini()).session.id,
+                        None ));
                   exit_now = true;
                   true
                 }
-                else
-                  match renderer with
-                  | None -> false
-                  | Some renderer -> (
+                } else {
+                  match renderer {
+                   None => ( false
+                  ),  Some(renderer) => ( (
                       match
-                        crate::frontend_plugin::capability renderer "command"
-                          [
-                            ("text", crate::json::String text);
-                            ("state", frontend_state_json ());
-                          ]
-                      with
-                      | Some fields -> (
-                          match rt_list_assoc_opt "action" fields with
-                          | Some (crate::json::Object action_fields) -> (
-                              match action_str action_fields "kind" with
-                              | "prompt" -> false
-                              | "exit" ->
+                        crate::frontend_plugin::capability(renderer, "command", vec![
+                            ("text", crate::json::String(text)),
+                            ("state", frontend_state_json())
+                          ])
+                      {
+                       Some(fields) => ( (
+                          match rt_list_assoc_opt("action", fields) {
+                           Some(crate::json::Object(action_fields)) => ( (
+                              match action_str action_fields "kind" {
+                               "prompt" => ( false
+                              ),  "exit" => (
                                   exit_now = true;
                                   true
-                              | "mode" ->
-}
+                              ),  "mode" => (
+) } }
+) } ) } ) } }

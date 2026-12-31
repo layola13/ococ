@@ -1,880 +1,954 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn render_node<T0, T1, T2>(level: T0, ctx: T1, node: T2) /* RT-TODO: labelled/optional params */ {
-match node { /* RT-TODO: match arms/close */
-  TEntry(entry) =>       let lines = render_entry ctx entry;
-      ( lines,
-        (tool_toggle_spans ctx level entry lines
-        + (match entry.te_turn_usage { /* RT-TODO: match arms/close */
-           Some(_) if lines != Vec::new() =>                let key = option_get (turn_usage_entry_key entry);
-               [
-                 {
-                   span_key = key,
-                   span_offset = 0,
-                   span_height = 1,
-                   span_expanded = list_mem key ctx.rc_expanded_groups,
-                   /* header click only; never the sticky header */
-                   span_level = level + 1,
-                 },
-               ]
-           _ => Vec::new())
-        +         (match entry.te_message { /* RT-TODO: match arms/close */
-         crate::message::User { base; _ } if lines != Vec::new() =>              /* UserMessage's inner box hovers as a whole; the
-                span is hover-only (group_summary_rows leaves it
-                out, so a click still opens DialogMessage) */
-             [
-               {
-                 span_key = "user:" + base.id,
-                 span_offset = 0,
-                 span_height = list_length lines,
-                 span_expanded = false,
-                 span_level = level + 1,
-               },
-             ]
-         crate::message::Shell { base; _ } if lines != Vec::new() =>              let key = "shellmsg " + base.id;
-             [
-               {
-                 span_key = key,
-                 span_offset = 0,
-                 span_height = list_length lines,
-                 span_expanded = list_mem key ctx.rc_expanded_groups,
-                 span_level = level + 1,
-               },
-             ]
-         crate::message::Synthetic { base; _ } if lines != Vec::new() => (
-             /* SessionNoticeMessageV2 completion row: click
-                navigates to the subagent child session, and
-                the heading hovers (notice_key names this
-                message, not the child: the subagent tool row
-                for the same child keeps its own span) */
-             let metadata = option_value base.crate::message::metadata Vec::new();
-             let meta = |key|
-               match list_assoc_opt key metadata { /* RT-TODO: match arms/close */
-               Some (crate::message::String value) => Some(value),
-               _ => None;
-             match (meta "source", meta "childID") { /* RT-TODO: match arms/close */
-             Some("subagent"), Some(child) if child != "" =>                  [
-                   {
-                     span_key = notice_key base.id,
-                     span_offset = 0,
-                     span_height = list_length lines,
-                     span_expanded = false,
-                     span_level = level + 1,
-                   },
-                 ]
-             _ => Vec::new()),
-         _ => Vec::new())
-        +         if compaction_foldable ctx entry.te_message {
-           [
-             {
-               span_key = compaction_key (crate::message::id entry.te_message),
-               span_offset = 0,
-               span_height = list_length lines,
-               span_expanded = compaction_expanded ctx entry.te_message,
-               span_level = 0,
-             },
-           ]
-         } else { Vec::new()),
-        (match entry_anchor_target entry { /* RT-TODO: match arms/close */
-         Some(target) if lines != Vec::new() =>              [
-               {
-                 anchor_target = target,
-                 anchor_row = 0,
-                 anchor_height = list_length lines,
-                 anchor_message_id = crate::message::id entry.te_message,
-                 anchor_assistant =
-                   (match entry.te_message { /* RT-TODO: match arms/close */
-                    crate::message::Assistant(_) => true,
-                    _ => false),
-               },
-             ]
-         _ => Vec::new()) ),
-  TGroup { kind; children; completed; key } => (
-      let entries = concat_map_tail node_entries children;
-      /* grouping/session.ts partitionPending + group-view.tsx
-         PendingEntries: a tool blocked on a permission ask is
-         left out of the group's summary/label and renders below
-         the root group, even while it is collapsed; nested
-         groups only exclude it (pendingOutside). */
-      let is_pending = |entry|
-        match entry.te_part { /* RT-TODO: match arms/close */
-        Some (crate::message::Tool { id; _ }) =>             list_mem id ctx.rc_pending_tools,
-        _ => false;
-      let pending_entries, kept_entries =
-        if ctx.rc_pending_tools == Vec::new() { (Vec::new(), entries)
-        } else { list_partition is_pending entries;
-      let pending_lines, pending_summaries, pending_anchors =
-        if level != 0 { (Vec::new(), Vec::new(), Vec::new())
-        } else {
-          list_fold_left
-            (|(lines, summaries, anchors) entry|               let entry_lines = render_entry ctx entry;
-              let offset = list_length lines;
-              let anchors =
-                match entry_anchor_target entry { /* RT-TODO: match arms/close */
-                Some(target) if entry_lines != Vec::new() =>                     anchors
-                    + [
-                        {
-                          anchor_target = target,
-                          anchor_row = offset,
-                          anchor_height = list_length entry_lines,
-                          anchor_message_id =
-                            crate::message::id Entry.te_message,
-                          anchor_assistant = true,
-                        },
-                      ]
-                _ => anchors;
-              ( append_tail lines entry_lines,
-                append_tail summaries
-                  (shift_spans offset
-                     (tool_toggle_spans ctx level entry entry_lines)),
-                anchors ))
-            (Vec::new(), Vec::new(), Vec::new()) pending_entries;
-      let with_pending (lines, summaries, anchors) =
-        if pending_lines == Vec::new() { (lines, summaries, anchors)
-        } else {
-          let offset = list_length lines;
-          ( append_tail lines pending_lines,
-            append_tail summaries
-              (shift_spans offset pending_summaries),
-            append_tail anchors
-              (list_map
-                 (|anchor|                    { anchor with anchor_row = anchor.anchor_row + offset })
-                 pending_anchors) );
-      let expanded = group_expanded ctx kind key;
-      let hovered = ctx.rc_hovered_key = Some(key);
-      let own_span = |height, shown|
-        {
-          span_key = key;
-          span_offset = 0;
-          span_height = height;
-          span_expanded = shown;
-          span_level = level;
-        };
-      /* GroupAnchor: the whole group box registers under its
-         groupID while the header actually shows */
-      let group_anchor = |height|
-        match group_anchor_id level kind entries { /* RT-TODO: match arms/close */
-        Some(group_id) if height > 0 =>             [
-              {
-                anchor_target = Anchor_group(group_id),
-                anchor_row = 0,
-                anchor_height = height + list_length pending_lines,
-                anchor_message_id =
-                  (match entries { /* RT-TODO: match arms/close */
-                   entry  /* RT-TODO: cons */ +  _ => crate::message::id entry.te_message,
-                   Vec::new() => ""),
-                anchor_assistant = false,
-              },
-            ]
-        _ => Vec::new();
-      let shift_anchors = |offset, anchors|
-        list_map
-          (|anchor|             { anchor with anchor_row = anchor.anchor_row + offset })
-          anchors;
-      let render_children () =
-        list_fold_left
-          (|(lines, summaries, anchors) child|             let child_lines, child_summaries, child_anchors =
-              render_node (level + 1) ctx child;
-            let offset = list_length lines;
-            ( append_tail lines child_lines,
-              append_tail summaries (shift_spans offset child_summaries),
-              append_tail anchors (shift_anchors offset child_anchors) ))
-          (Vec::new(), Vec::new(), Vec::new())
-          (list_filter
-             (match _arg { /* RT-TODO: function arms/close */
-               TEntry(entry) => !(is_pending entry) | TGroup(_) => true)
-             children);
-      let body =
-        match kind { /* RT-TODO: match arms/close */
-      GReasoning =>           if ctx.rc_thinking = Show { render_children ()
-          } else {
-            let parts =
-              filter_map_tail (|entry| entry.te_part) entries;
-            let thoughts =
-              list_filter
-                (match _arg { /* RT-TODO: function arms/close */
-                  crate::message::Reasoning { text; _ } =>                       reasoning_content text != "",
-                  _ => false)
-                parts;
-            if thoughts == Vec::new() { (Vec::new(), Vec::new(), Vec::new())
-            } else { if !expanded && !ctx.rc_expanded_reasoning {
-              let message_completed =
-                if completed { Some 0L } else { None;
-              let lines =
-                reasoning_group_lines ctx.rc_color
-                  ctx.rc_theme ctx.rc_animations
-                  ctx.rc_frame message_completed hovered
-                  ctx.rc_width parts;
-              ( lines,
-                [ own_span (list_length lines) false ],
-                group_anchor (list_length lines) )
-            } else {
-              /* expanded: "- Thought..." row, bodies in a
-                 paddingLeft-3 box (group-view.tsx); each mounted
-                 thought registers its part anchor (ThoughtEntry) */
-              let message_completed =
-                if completed { Some 0L } else { None;
-              let header =
-                reasoning_group_lines ctx.rc_color
-                  ctx.rc_theme ctx.rc_animations
-                  ctx.rc_frame message_completed true
-                  hovered ctx.rc_width parts;
-              let bodies, body_anchors =
-                list_fold_left
-                  (|(lines, anchors) entry|                     match entry.te_part { /* RT-TODO: match arms/close */
-                    Some (crate::message::Reasoning { text; time_completed; _ }) =>                         let content = reasoning_content text;
-                        if content == "" { (lines, anchors)
-                        } else {
-                          /* ThoughtEntry: paddingLeft-3 box, left
-                             border in decrease(background.raised),
-                             paddingLeft 1 */
-                          let border_fg =
-                            crate::tui_theme::decrease Ctx.rc_theme
-                              ctx.rc_theme.crate::tui_theme::background_raised_base
-                              1;
-                          let block =
-                            ""
-                             /* RT-TODO: cons */ +  (markdown_lines ctx.rc_color
-                                  ctx.rc_theme ctx.rc_markdown
-                                  ctx.rc_theme.crate::tui_theme::text_muted
-                                  (max 1 (ctx.rc_width - 5)) content
-                                map_tail (|line|                                        "   "
-                                       + styled ctx.rc_color border_fg
-                                           "\u{2503}"
-                                       + " "
-                                       + thinking_recolor
-                                           ctx.rc_color
-                                           ctx.rc_theme line));
-                          let _ = time_completed;
-                          let anchors =
-                            match entry_anchor_target entry { /* RT-TODO: match arms/close */
-                            Some(target) =>                                 anchors
-                                + [
-                                    {
-                                      anchor_target = target,
-                                      /* marginTop 1: the blank row
-                                         above the thought box */
-                                      anchor_row =
-                                        list_length header
-                                        + list_length lines + 1,
-                                      anchor_height =
-                                        list_length block - 1,
-                                      anchor_message_id =
-                                        crate::message::id Entry.te_message,
-                                      anchor_assistant = true,
-                                    },
-                                  ]
-                            None => anchors;
-                          (append_tail lines block, anchors)
-                    _ => (lines, anchors))
-                  (Vec::new(), Vec::new()) entries;
-              let lines = append_tail header bodies;
-              ( lines,
-                [ own_span (list_length lines) true ],
-                group_anchor (list_length lines) + body_anchors )
-      GExploration =>           let tools =
-            list_filter
-              (|entry|                 match entry.te_part { /* RT-TODO: match arms/close */
-                Some (crate::message::Tool _) => true,
-                _ => false)
-              kept_entries;
-          if tools == Vec::new() { (Vec::new(), Vec::new(), Vec::new())
-          } else { if ctx.rc_grouping = Grouping_none { render_children ()
-          } else {
-            let all_done =
-              list_for_all
-                (|entry|                   match entry.te_part { /* RT-TODO: match arms/close */
-                  Some (crate::message::Tool { time_completed; _ }) =>                       time_completed != None,
-                  _ => true)
-                tools;
-            let done_ = completed || all_done;
-            let label = exploration_label kept_entries done_;
-            let row =
-              inline_tool_row ctx.rc_color ctx.rc_theme
-                ctx.rc_width
-                ctx.rc_animations ctx.rc_frame
-                
-                  (if hovered { Some(ctx).rc_theme.crate::tui_theme::text_base
-                   } else { None }
-                (!done_)
-                (if done_ { "\u{2192}" } else { "\u{2731}" }
-                label done_ label;
-            if expanded {
-              let child_lines, child_summaries, child_anchors =
-                render_children ();
-              let lines = append_tail row child_lines;
-              ( lines,
-                own_span (list_length lines) true
-                 /* RT-TODO: cons */ +  shift_spans (list_length row) child_summaries,
-                group_anchor (list_length lines)
-                + shift_anchors (list_length row) child_anchors )
-            } else {
-              ( row,
-                [ own_span (list_length row) false ],
-                group_anchor (list_length row) )
-      GInstructions =>           let files =
-            list_fold_left
-              (|acc entry|                 list_fold_left
-                  (|acc path|                     if list_mem path acc { acc } else { path  /* RT-TODO: cons */ +  acc }
-                  acc
-                  (instruction_paths_of_message entry.te_message))
-              Vec::new() entries;
-          let count = list_length files;
-          /* group-view.tsx InstructionsGroup: the header row
-             always mounts (even at 0 files, no Show guard on
-             the count) and expanded mounts Children mode
-             "normal" directly under it, no gap/margin */
-          let label =
-            printf_sprintf "Instructions: %d %s" count
-              (if count = 1 { "file" } else { "files");
-          let row =
-            inline_tool_row ctx.rc_color ctx.rc_theme
-              ctx.rc_width "\u{25c8}" ""
-              
-                (if hovered { Some(ctx).rc_theme.crate::tui_theme::text_base
-                 } else { None }
-              true label;
-          if expanded {
-            let child_lines, child_summaries, child_anchors =
-              render_children ();
-            let lines = append_tail row child_lines;
-            ( lines,
-              own_span (list_length lines) true
-               /* RT-TODO: cons */ +  shift_spans (list_length row) child_summaries,
-              group_anchor (list_length lines)
-              + shift_anchors (list_length row) child_anchors )
-          } else {
-            ( row,
-              [ own_span (list_length row) false ],
-              group_anchor (list_length row) )
-      GActivity =>           let label, active = activity_summary kept_entries completed;
-          if label == "" { (Vec::new(), Vec::new(), Vec::new())
-          } else {
-            let row =
-              inline_tool_row ctx.rc_color ctx.rc_theme
-                ctx.rc_width
-                ctx.rc_animations ctx.rc_frame
-                
-                  (if hovered { Some(ctx).rc_theme.crate::tui_theme::text_base
-                   } else { None }
-                ((!expanded) && active)
-                (if expanded { "\u{2212}" } else { "+" }
-                label true label;
-            if expanded {
-              /* box gap 1 marginTop 1 between summary and each
-                 child group/entry */
-              let child_blocks =
-                children
-                list_filter (match _arg { /* RT-TODO: function arms/close */
-                     TEntry(entry) => !(is_pending entry),
-                     TGroup(_) => true)
-                list_map (render_node (level + 1) ctx)
-                list_filter (|(lines, _, _)| lines != Vec::new());
-              let lines, summaries, anchors =
-                list_fold_left
-                  (|(lines, summaries, anchors)
-                       (child_lines, child_summaries, child_anchors)|                     let offset = list_length lines + 1;
-                    ( append_tail lines (""  /* RT-TODO: cons */ +  child_lines),
-                      append_tail summaries
-                        (shift_spans offset child_summaries),
-                      append_tail anchors
-                        (shift_anchors offset child_anchors) ))
-                  (row, [ own_span 0 true ], Vec::new()) child_blocks;
-              let summaries =
-                match summaries { /* RT-TODO: match arms/close */
-                own  /* RT-TODO: cons */ +  rest =>                     { own with span_height = list_length lines }  /* RT-TODO: cons */ +  rest,
-                Vec::new() => summaries;
-              ( lines,
-                summaries,
-                group_anchor (list_length lines) + anchors )
-            } else {
-              ( row,
-                [ own_span (list_length row) false ],
-                group_anchor (list_length row) );
-      with_pending body)
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+use super::AnchorTarget::*;
 
-/* Render the projection into per-message chunks (summary lines
-   land in the chunk of the group's first entry; a footer keeps
-   its blank separator when its chunk already has lines).
-   Returns chunks in message order plus summary rows as
-   (key, chunk_index, offset_in_chunk). */
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn render_projection<T0, T1>(ctx: T0, messages: T1) {
-let entries =
-    entries_of_messages ctx.rc_verbosity
-      ctx.rc_turn_tokens messages;
-  let nodes = build_nodes ctx.rc_pending_tools entries;
-  let chunk_of_message =
-    let table = hashtbl_create 64;
-    list_iteri
-      (|index message| hashtbl_replace table (crate::message::id message) index)
-      messages;
-    |message|       option_value (hashtbl_find_opt table (crate::message::id message)) 0;
-  let chunks = array_make (list_length messages) Vec::new();
-  let mut = |summaries| Vec::new();
-  let mut = |anchors| Vec::new();
-  list_iter
-    (|node|       let lines, node_summaries, node_anchors = render_node ctx node;
-      if lines != Vec::new() { {
-        let first_entry =
-          match node_entries node { /* RT-TODO: match arms/close */
-          entry  /* RT-TODO: cons */ +  _ => entry,
-          Vec::new() => assert false;
-        let chunk_index = chunk_of_message first_entry.te_message;
-        /* SessionRowView marginTop 1: footer and turn-usage
-           rows keep a blank row above them inside a chunk */
-        let separated =
-          (first_entry.te_footer || first_entry.te_turn_usage != None)
-          && chunks[chunk_index] != Vec::new();
-        let lines = if separated { ""  /* RT-TODO: cons */ +  lines } else { lines;
-        let offset =
-          list_length chunks[chunk_index] + if separated { 1 } else { 0;
-        chunks[chunk_index] = append_tail chunks[chunk_index] lines;
-        list_iter
-          (|span|             summaries =
-              ( { span with span_offset = offset + span.span_offset },
-                chunk_index )
-               /* RT-TODO: cons */ +  summaries)
-          node_summaries;
-        list_iter
-          (|anchor|             anchors =
-              ( { anchor with anchor_row = anchor.anchor_row + offset },
-                chunk_index )
-               /* RT-TODO: cons */ +  anchors)
-          node_anchors
-      })
-    nodes;
-  /* Chunks are built per history index; the display order is
-     the rows.ts projection order, so a running compaction's
-     chunk (and its span/anchor chunk indices) moves after the
-     non-pending chunks it was admitted before. */
-  if pending_compactions_last messages == messages {
-    (array_to_list chunks, list_rev summaries, list_rev anchors)
-  } else {
-    let rest, pending =
-      list_fold_left
-        (|(rest, pending) (index, message)|           if running_compaction_message message {
-            (rest, index  /* RT-TODO: cons */ +  pending)
-          } else { (index  /* RT-TODO: cons */ +  rest, pending) }
-        (Vec::new(), Vec::new())
-        (list_mapi (|index message| (index, message)) messages);
-    let order = list_rev_append rest (list_rev pending);
-    let display_position = array_make (list_length messages) 0;
-    list_iteri (|pos index| display_position[index] = pos) order;
-    ( list_map (|index| chunks[index]) order,
-      list_rev_map
-        (|(span, chunk_index)| (span, display_position[chunk_index]))
-        summaries,
-      list_rev_map
-        (|(anchor, chunk_index)|           (anchor, display_position[chunk_index]))
-        anchors )
-
-/* Permission-blocked tool parts: (part id, warning-colored).
-   The id partitions the tool out of its group; the flag is
-   useToolPermission's color gate (autoaccept suppresses it
-   unless the ask is required). */
-}}}}}}
-pub fn pending_tools_digest<T0>(pending_tools: T0) {
-string_concat ","
-    (list_map
-       (|(id, warning)| id + if warning { ":w" } else { ":" }
-       pending_tools)
-}
-pub fn make_render_ctx<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35, T36, T37, T38, T39, T40, T41, T42, T43, T44, T45, T46, T47, T48>(color: T0, true_arg1: T1, theme: T2, ui_theme: T3, default: T4, thinking: T5, ide: T6, tps: T7, turn_tokens: T8, urn_tokens_off: T9, expanded_reasoning: T10, false_arg11: T11, expanded_groups: T12, markdown: T13, endered: T14, animations: T15, not: T16, c_policy: T17, minimal_ui: T18, frame: T19, agent_colors: T20, session_agent: T21, new_designs: T22, model_name: T23, duration: T24, copy_icons: T25, copied_id: T26, diff_view: T27, diff_wrap: T28, pending: T29, verbosity: T30, ow: T31, grouping: T32, rouping_auto: T33, compaction_fold: T34, hovered_key: T35, find: T36, subagent_costs: T37, model_names: T38, subagent_running: T39, pending_tools: T40, directory: T41, terminal_width: T42, session_label: T43, session_link_targets: T44, file_link: T45, file_link_targets: T46, width: T47, messages: T48) /* RT-TODO: labelled/optional params */ {
-{
-    rc_color = color;
-    rc_theme = theme;
-    rc_thinking = thinking;
-    rc_tps = tps;
-    rc_turn_tokens = turn_tokens;
-    rc_expanded_reasoning = expanded_reasoning;
-    rc_expanded_groups = expanded_groups;
-    rc_markdown = markdown;
-    rc_animations = animations;
-    rc_frame = frame;
-    rc_agent_colors = agent_colors;
-    rc_session_agent = session_agent;
-    rc_new_designs = new_designs;
-    rc_model_name = model_name;
-    rc_duration = duration;
-    rc_copy_icons = copy_icons;
-    rc_copied_id = copied_id;
-    rc_diff_view = diff_view;
-    rc_diff_wrap = diff_wrap;
-    rc_pending = pending;
-    rc_width = width;
-    rc_terminal_width = option_value terminal_width width;
-    rc_verbosity = verbosity;
-    rc_grouping = grouping;
-    rc_compaction_fold = compaction_fold;
-    rc_hovered_key = hovered_key;
-    rc_find = find;
-    rc_subagent_costs = subagent_costs;
-    rc_model_names = model_names;
-    rc_subagent_running = subagent_running;
-    rc_pending_tools = list_map fst pending_tools;
-    rc_permission_tools =
-      list_filter_map
-        (|(id, warning)| if warning { Some(id) } else { None }
-        pending_tools;
-    rc_directory = directory;
-    rc_metrics = turn_metrics_map messages;
-    rc_session_label = session_label;
-    rc_session_link_targets = session_link_targets;
-    /* file paths link by default against the session
-       directory; an explicit resolver overrides */
-    rc_file_link =
-      (match file_link { /* RT-TODO: match arms/close */
-       Some _ as given => given,
-       None =>            option_map
-             (|directory| crate::file_preview::resolver directory)
-             directory);
-    rc_file_link_targets = file_link_targets;
-}}}
-pub fn message_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, tokens_per_second: T15, copy_icon: T16, diff_view: T17, diff_wrap: T18, pending: T19, verbosity: T20, grouping: T21, compaction_fold: T22, hovered_key: T23, find: T24, subagent_costs: T25, model_names: T26, subagent_running: T27, pending_tools: T28, directory: T29, terminal_width: T30, session_label: T31, width: T32, message: T33) /* RT-TODO: labelled/optional params */ {
-let ctx =
-    make_render_ctx color theme thinking tps turn_tokens expanded_reasoning
-      expanded_groups markdown animations frame agent_colors session_agent new_designs model_name
-      duration (copy_icon != None)
-      
-        (match copy_icon { /* RT-TODO: match arms/close */
-         Some `Check => Some (crate::message::id message),
-         _ => None)
-      diff_view diff_wrap pending verbosity grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width [ message ];
-  let ctx =
-    match tokens_per_second { /* RT-TODO: match arms/close */
-    None => ctx,
-    Some(value) =>         let metrics = hashtbl_copy ctx.rc_metrics;
-        let duration, _ =
-          option_value
-            (hashtbl_find_opt metrics (crate::message::id message))
-            (None, None);
-        hashtbl_replace metrics (crate::message::id message) (duration, Some(value));
-        { ctx with rc_metrics = metrics };
-  match render_projection ctx [ message ] { /* RT-TODO: match arms/close */
-  [ lines ], _, _ => lines,
-  _ => Vec::new()
-
-/* History-body height of one message chunk: its lines plus one
-   blank separator. An empty chunk (every part folded into a
-   group owned by an earlier message) contributes nothing --
-   the original renders one row per group/entry with a single
-   marginTop gap (SessionRowView), so grouped messages must not
-   each leave a blank line behind or the next row (e.g. a
-   Running command summary) floats far below its group. */
-}}}}
-pub fn chunk_height<T0>(lines: T0) {
-match lines { /* RT-TODO: match arms/close */ Vec::new() => 0 | _ => list_length lines + 1
-
-/* Session-link mention ids per message, memoized by id + text
-   lengths (a streaming text part grows under one id): the
-   per-frame external digest must not rescan history text for
-   "ses_", only resolve the labels of messages that mention a
-   session. Bounded; a clear just rescans on demand. */
-}}
-pub fn session_mention_ids_cache() {
-hashtbl_create 256
-}
-pub fn session_mention_ids_of<T0>(message: T0) {
-let texts =
-    match message { /* RT-TODO: match arms/close */
-    crate::message::Assistant { content; _ } =>         list_filter_map,
-          (match _arg { /* RT-TODO: function arms/close */ crate::message::Text { text; _ } => Some(text) | _ => None)
-          content
-    crate::message::Compaction { status; _ } => (
-        match status { /* RT-TODO: match arms/close */
-        crate::message::Compaction_running { summary }
-        crate::message::Compaction_completed { summary; _ } =>             [ summary ],
-        crate::message::Compaction_failed _ => Vec::new()),
-    _ => Vec::new();
-  match texts { /* RT-TODO: match arms/close */
-  Vec::new() => Vec::new(),
-  _ =>       let key =
-        crate::message::id Message + "|"
-        + string_concat ","
-            (list_map (|t| string_of_int (string_length t)) texts);
-      (match hashtbl_find_opt session_mention_ids_cache key { /* RT-TODO: match arms/close */
-       Some(ids) => ids,
-       None =>            let ids =
-             list_concat_map
-               (|text|                  if contains text "ses_" {
-                   list_map
-                     (|m| m.crate::session_mention::id)
-                     (crate::session_mention::mentions text)
-                 } else { Vec::new() }
-               texts
-             list_fold_left
-                  (|acc id|                     if list_mem id acc { acc } else { acc + [ id ] }
-                  Vec::new();
-           if hashtbl_length session_mention_ids_cache > 16384 {
-             hashtbl_clear session_mention_ids_cache;
-           hashtbl_replace session_mention_ids_cache key ids;
-           ids)
-
-
-/* Label fingerprint over every mentioned session seen so far,
-   for the span/anchor caches whose heights wrap on @label
-   lengths; empty until a mention renders. */
-}}}}}}}
-pub fn session_label_fingerprint() {
-match _arg { /* RT-TODO: function arms/close */
-  None => "",
-  Some(label_of) =>       let parts =
-        hashtbl_fold
-          (|_ ids acc|             list_fold_left
-              (|acc id|                 if list_mem_assoc id acc { acc
+pub fn render_node(level: i64, ctx: &RenderCtx, node: &TranscriptNode) -> (Vec<String>, Vec<SummarySpan>, Vec<TimelineAnchor>) {
+    match node {
+        TEntry(entry) => {
+            let lines = render_entry(ctx, entry);
+            let mut summaries = tool_toggle_spans(ctx, level, entry, &lines);
+            if entry.te_turn_usage.is_some() && !lines.is_empty() {
+                let key = turn_usage_entry_key(entry).unwrap();
+                summaries.push(SummarySpan {
+                    span_expanded: ctx.rc_expanded_groups.contains(&key),
+                    span_key: key,
+                    span_offset: 0,
+                    span_height: 1,
+                    // header click only; never the sticky header
+                    span_level: level + 1,
+                });
+            }
+            if !lines.is_empty() {
+                match &entry.te_message {
+                    crate::message::T::User { base, .. } => {
+                        // UserMessage's inner box hovers as a whole; the
+                        // span is hover-only (group_summary_rows leaves it
+                        // out, so a click still opens DialogMessage)
+                        summaries.push(SummarySpan {
+                            span_key: "user:".to_string() + &base.id,
+                            span_offset: 0,
+                            span_height: lines.len() as i64,
+                            span_expanded: false,
+                            span_level: level + 1,
+                        });
+                    }
+                    crate::message::T::Shell { base, .. } => {
+                        let key = "shellmsg ".to_string() + &base.id;
+                        summaries.push(SummarySpan {
+                            span_expanded: ctx.rc_expanded_groups.contains(&key),
+                            span_key: key,
+                            span_offset: 0,
+                            span_height: lines.len() as i64,
+                            span_level: level + 1,
+                        });
+                    }
+                    crate::message::T::Synthetic { base, .. } => {
+                        // SessionNoticeMessageV2 completion row: click
+                        // navigates to the subagent child session, and
+                        // the heading hovers (notice_key names this
+                        // message, not the child: the subagent tool row
+                        // for the same child keeps its own span)
+                        let metadata = match &base.metadata {
+                            Some(m) => m.clone(),
+                            None => Vec::new(),
+                        };
+                        let meta = |key: &str| -> Option<String> {
+                            match list_assoc_opt(key.to_string(), metadata.clone()) {
+                                Some(crate::message::Json::String(value)) => Some(value),
+                                _ => None,
+                            }
+                        };
+                        if meta("source").as_deref() == Some("subagent") {
+                            if let Some(child) = meta("childID") {
+                                if child != "" {
+                                    summaries.push(SummarySpan {
+                                        span_key: notice_key(&base.id),
+                                        span_offset: 0,
+                                        span_height: lines.len() as i64,
+                                        span_expanded: false,
+                                        span_level: level + 1,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if compaction_foldable(ctx, &entry.te_message) {
+                summaries.push(SummarySpan {
+                    span_key: compaction_key(&crate::message::id(&entry.te_message)),
+                    span_offset: 0,
+                    span_height: lines.len() as i64,
+                    span_expanded: compaction_expanded(ctx, &entry.te_message),
+                    span_level: 0,
+                });
+            }
+            let anchors = match entry_anchor_target(entry) {
+                Some(target) if !lines.is_empty() => vec![TimelineAnchor {
+                    anchor_target: target,
+                    anchor_row: 0,
+                    anchor_height: lines.len() as i64,
+                    anchor_message_id: crate::message::id(&entry.te_message),
+                    anchor_assistant: matches!(entry.te_message,
+                        crate::message::T::Assistant { .. }),
+                }],
+                _ => Vec::new(),
+            };
+            (lines, summaries, anchors)
+        }
+        TGroup { kind, children, completed, key } => {
+            let entries: Vec<TranscriptEntry> = children.iter()
+                .flat_map(|child| node_entries(child)).collect();
+            // grouping/session.ts partitionPending + group-view.tsx
+            // PendingEntries: a tool blocked on a permission ask is
+            // left out of the group's summary/label and renders below
+            // the root group, even while it is collapsed; nested
+            // groups only exclude it (pendingOutside).
+            let is_pending = |entry: &TranscriptEntry| -> bool {
+                match &entry.te_part {
+                    Some(crate::message::AssistantContent::Tool { id, .. }) =>
+                        ctx.rc_pending_tools.contains(id),
+                    _ => false,
+                }
+            };
+            let (pending_entries, kept_entries): (Vec<TranscriptEntry>, Vec<TranscriptEntry>) =
+                if ctx.rc_pending_tools.is_empty() {
+                    (Vec::new(), entries.clone())
                 } else {
-                  (id, option_value (label_of id) "-")  /* RT-TODO: cons */ +  acc)
-              acc ids)
-          session_mention_ids_cache Vec::new();
-      (match parts { /* RT-TODO: match arms/close */
-       Vec::new() => "",
-       _ =>            "|ses:"
-           + string_concat "\000"
-               (list_map (|(id, label)| id + "=" + label)
-                  (list_sort compare parts)))
-
-/* Summary rows in history-body coordinates (each non-empty chunk
-   followed by one blank separator): (group key, row). The app
-   maps a click on a summary row back to its disclosure key. */
-}}}}
-pub fn group_summary_rows<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, find: T21, subagent_costs: T22, model_names: T23, subagent_running: T24, pending_tools: T25, directory: T26, terminal_width: T27, session_label: T28, width: T29, messages: T30) /* RT-TODO: labelled/optional params */ {
-let ctx =
-    make_render_ctx color theme thinking tps turn_tokens expanded_reasoning
-      expanded_groups markdown animations frame agent_colors session_agent new_designs model_name
-      duration copy_icons diff_view diff_wrap verbosity grouping compaction_fold find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages;
-  let chunks, summaries, _anchors = render_projection ctx messages;
-  let starts =
-    let _, starts =
-      list_fold_left
-        (|(offset, acc) lines|           (offset + chunk_height lines, offset  /* RT-TODO: cons */ +  acc))
-        (0, Vec::new()) chunks;
-    array_of_list (list_rev starts);
-  summaries
-  list_filter (|(span, _)| user_hover_message span.span_key = None)
-  concat_map_tail (|(span, chunk_index)|          let first = starts[chunk_index] + span.span_offset;
-         let tool_key =
-           list_exists
-             (|prefix| starts_with prefix span.span_key)
-             [
-               "error ",
-               "details ",
-               "shell ",
-               "execute ",
-               "shellmsg ",
-               "subagent:",
-               "notice:",
-             ];
-         if tool_key && span.span_height > 1 {
-           list_init span.span_height (|i| (span.span_key, first + i))
-         } else { [ (span.span_key, first) ] }
-
-/* Summary spans in history-body coordinates: span_offset is the
-   header row. Few-entry cache like timeline_anchors (split view
-   alternates two histories per frame): the
-   sticky header asks every frame while scrolled up, and heights
-   depend only on the key below plus the catalog names and
-   subagent costs beside it (color/theme/frame never change a
-   row count; the footer and subagent row wrap on the rest). */
+                    entries.iter().cloned().partition(|e| is_pending(e))
+                };
+            let (pending_lines, pending_summaries, pending_anchors) = if level != 0 {
+                (Vec::new(), Vec::new(), Vec::new())
+            } else {
+                let mut lines: Vec<String> = Vec::new();
+                let mut summaries: Vec<SummarySpan> = Vec::new();
+                let mut anchors: Vec<TimelineAnchor> = Vec::new();
+                for entry in &pending_entries {
+                    let entry_lines = render_entry(ctx, entry);
+                    let offset = lines.len() as i64;
+                    if let Some(target) = entry_anchor_target(entry) {
+                        if !entry_lines.is_empty() {
+                            anchors.push(TimelineAnchor {
+                                anchor_target: target,
+                                anchor_row: offset,
+                                anchor_height: entry_lines.len() as i64,
+                                anchor_message_id: crate::message::id(&entry.te_message),
+                                anchor_assistant: true,
+                            });
+                        }
+                    }
+                    summaries.extend(shift_spans(offset,
+                        tool_toggle_spans(ctx, level, entry, &entry_lines)));
+                    lines.extend(entry_lines);
+                }
+                (lines, summaries, anchors)
+            };
+            let expanded = group_expanded(ctx, *kind, key);
+            let hovered = ctx.rc_hovered_key.as_deref() == Some(key.as_str());
+            let own_span = |height: i64, shown: bool| SummarySpan {
+                span_key: key.clone(),
+                span_offset: 0,
+                span_height: height,
+                span_expanded: shown,
+                span_level: level,
+            };
+            // GroupAnchor: the whole group box registers under its
+            // groupID while the header actually shows
+            let group_anchor = |height: i64| -> Vec<TimelineAnchor> {
+                match group_anchor_id(level, *kind, &entries) {
+                    Some(group_id) if height > 0 => vec![TimelineAnchor {
+                        anchor_target: Anchor_group(group_id),
+                        anchor_row: 0,
+                        anchor_height: height + pending_lines.len() as i64,
+                        anchor_message_id: match entries.first() {
+                            Some(entry) => crate::message::id(&entry.te_message),
+                            None => String::new(),
+                        },
+                        anchor_assistant: false,
+                    }],
+                    _ => Vec::new(),
+                }
+            };
+            let shift_anchors = |offset: i64, anchors: Vec<TimelineAnchor>| -> Vec<TimelineAnchor> {
+                anchors.into_iter().map(|anchor| TimelineAnchor {
+                    anchor_row: anchor.anchor_row + offset,
+                    ..anchor
+                }).collect()
+            };
+            let render_children = |ctx: &RenderCtx| -> (Vec<String>, Vec<SummarySpan>, Vec<TimelineAnchor>) {
+                let mut lines: Vec<String> = Vec::new();
+                let mut summaries: Vec<SummarySpan> = Vec::new();
+                let mut anchors: Vec<TimelineAnchor> = Vec::new();
+                for child in children {
+                    let keep = match child {
+                        TEntry(entry) => !is_pending(entry),
+                        TGroup { .. } => true,
+                    };
+                    if !keep {
+                        continue;
+                    }
+                    let (child_lines, child_summaries, child_anchors) =
+                        render_node(level + 1, ctx, child);
+                    let offset = lines.len() as i64;
+                    summaries.extend(shift_spans(offset, child_summaries));
+                    anchors.extend(shift_anchors(offset, child_anchors));
+                    lines.extend(child_lines);
+                }
+                (lines, summaries, anchors)
+            };
+            let body = match kind {
+                GReasoning => {
+                    if ctx.rc_thinking == Show {
+                        render_children(ctx)
+                    } else {
+                        let parts: Vec<crate::message::AssistantContent> = entries.iter()
+                            .filter_map(|entry| entry.te_part.clone()).collect();
+                        let thoughts: Vec<&crate::message::AssistantContent> = parts.iter()
+                            .filter(|part| match part {
+                                crate::message::AssistantContent::Reasoning { text, .. } =>
+                                    reasoning_content(text) != "",
+                                _ => false,
+                            }).collect();
+                        if thoughts.is_empty() {
+                            (Vec::new(), Vec::new(), Vec::new())
+                        } else if !expanded && !ctx.rc_expanded_reasoning {
+                            let message_completed = if *completed { Some(0) } else { None };
+                            let lines = reasoning_group_lines(ctx.rc_color, &ctx.rc_theme,
+                                ctx.rc_animations, ctx.rc_frame, message_completed, None,
+                                false, hovered, ctx.rc_width, &parts);
+                            let height = lines.len() as i64;
+                            (lines, vec![own_span(height, false)], group_anchor(height))
+                        } else {
+                            // expanded: "- Thought..." row, bodies in a
+                            // paddingLeft-3 box (group-view.tsx); each mounted
+                            // thought registers its part anchor (ThoughtEntry)
+                            let message_completed = if *completed { Some(0) } else { None };
+                            let header = reasoning_group_lines(ctx.rc_color, &ctx.rc_theme,
+                                ctx.rc_animations, ctx.rc_frame, message_completed, None,
+                                true, hovered, ctx.rc_width, &parts);
+                            let mut bodies: Vec<String> = Vec::new();
+                            let mut body_anchors: Vec<TimelineAnchor> = Vec::new();
+                            for entry in &entries {
+                                if let Some(crate::message::AssistantContent::Reasoning { text, .. }) = &entry.te_part {
+                                    let content = reasoning_content(text);
+                                    if content == "" {
+                                        continue;
+                                    }
+                                    // ThoughtEntry: paddingLeft-3 box, left
+                                    // border in decrease(background.raised),
+                                    // paddingLeft 1
+                                    let border_fg = crate::tui_theme::decrease(
+                                        ctx.rc_theme.clone(),
+                                        ctx.rc_theme.background_raised_base.clone(), 1);
+                                    let mut block = vec![String::new()];
+                                    for line in markdown_lines(ctx.rc_color, &ctx.rc_theme,
+                                        ctx.rc_markdown, Some(ctx.rc_theme.text_muted.clone()),
+                                        false, true, None, false, None, false, None,
+                                        max(1, ctx.rc_width - 5), &content)
+                                    {
+                                        block.push("   ".to_string()
+                                            + &styled(ctx.rc_color, border_fg.clone(), "\u{2503}")
+                                            + " "
+                                            + &thinking_recolor(ctx.rc_color, &ctx.rc_theme, &line));
+                                    }
+                                    if let Some(target) = entry_anchor_target(entry) {
+                                        body_anchors.push(TimelineAnchor {
+                                            anchor_target: target,
+                                            // marginTop 1: the blank row
+                                            // above the thought box
+                                            anchor_row: header.len() as i64
+                                                + bodies.len() as i64 + 1,
+                                            anchor_height: block.len() as i64 - 1,
+                                            anchor_message_id:
+                                                crate::message::id(&entry.te_message),
+                                            anchor_assistant: true,
+                                        });
+                                    }
+                                    bodies.extend(block);
+                                }
+                            }
+                            let mut lines = header;
+                            lines.extend(bodies);
+                            let height = lines.len() as i64;
+                            let mut anchors = group_anchor(height);
+                            anchors.extend(body_anchors);
+                            (lines, vec![own_span(height, true)], anchors)
+                        }
+                    }
+                }
+                GExploration => {
+                    let tools: Vec<&TranscriptEntry> = kept_entries.iter()
+                        .filter(|entry| matches!(&entry.te_part,
+                            Some(crate::message::AssistantContent::Tool { .. })))
+                        .collect();
+                    if tools.is_empty() {
+                        (Vec::new(), Vec::new(), Vec::new())
+                    } else if ctx.rc_grouping == Grouping_none {
+                        render_children(ctx)
+                    } else {
+                        let all_done = tools.iter().all(|entry| match &entry.te_part {
+                            Some(crate::message::AssistantContent::Tool { time_completed, .. }) =>
+                                time_completed.is_some(),
+                            _ => true,
+                        });
+                        let done = *completed || all_done;
+                        let label = exploration_label(&kept_entries, done);
+                        let row = inline_tool_row(ctx.rc_color, &ctx.rc_theme,
+                            ctx.rc_animations, ctx.rc_frame, !done, false, false,
+                            None, false, ctx.rc_width,
+                            if hovered { Some(ctx.rc_theme.text_base.clone()) } else { None },
+                            if done { "\u{2192}" } else { "\u{2731}" },
+                            &label, done, &label);
+                        if expanded {
+                            let (child_lines, child_summaries, child_anchors) =
+                                render_children(ctx);
+                            let row_len = row.len() as i64;
+                            let mut lines = row;
+                            lines.extend(child_lines);
+                            let height = lines.len() as i64;
+                            let mut summaries = vec![own_span(height, true)];
+                            summaries.extend(shift_spans(row_len, child_summaries));
+                            let mut anchors = group_anchor(height);
+                            anchors.extend(shift_anchors(row_len, child_anchors));
+                            (lines, summaries, anchors)
+                        } else {
+                            let height = row.len() as i64;
+                            (row, vec![own_span(height, false)], group_anchor(height))
+                        }
+                    }
+                }
+                GInstructions => {
+                    let mut files: Vec<String> = Vec::new();
+                    for entry in &entries {
+                        for path in instruction_paths_of_message(&entry.te_message) {
+                            if !files.contains(&path) {
+                                files.push(path);
+                            }
+                        }
+                    }
+                    let count = files.len() as i64;
+                    // group-view.tsx InstructionsGroup: the header row
+                    // always mounts (even at 0 files, no Show guard on
+                    // the count) and expanded mounts Children mode
+                    // "normal" directly under it, no gap/margin
+                    let label = format!("Instructions: {} {}", count,
+                        if count == 1 { "file" } else { "files" });
+                    let row = inline_tool_row(ctx.rc_color, &ctx.rc_theme,
+                        ctx.rc_animations, ctx.rc_frame, false, false, false,
+                        None, false, ctx.rc_width,
+                        if hovered { Some(ctx.rc_theme.text_base.clone()) } else { None },
+                        "\u{25c8}", "", true, &label);
+                    if expanded {
+                        let (child_lines, child_summaries, child_anchors) =
+                            render_children(ctx);
+                        let row_len = row.len() as i64;
+                        let mut lines = row;
+                        lines.extend(child_lines);
+                        let height = lines.len() as i64;
+                        let mut summaries = vec![own_span(height, true)];
+                        summaries.extend(shift_spans(row_len, child_summaries));
+                        let mut anchors = group_anchor(height);
+                        anchors.extend(shift_anchors(row_len, child_anchors));
+                        (lines, summaries, anchors)
+                    } else {
+                        let height = row.len() as i64;
+                        (row, vec![own_span(height, false)], group_anchor(height))
+                    }
+                }
+                GActivity => {
+                    let (label, active) = activity_summary(&kept_entries, *completed);
+                    if label == "" {
+                        (Vec::new(), Vec::new(), Vec::new())
+                    } else {
+                        let row = inline_tool_row(ctx.rc_color, &ctx.rc_theme,
+                            ctx.rc_animations, ctx.rc_frame,
+                            !expanded && active, false, false,
+                            None, false, ctx.rc_width,
+                            if hovered { Some(ctx.rc_theme.text_base.clone()) } else { None },
+                            if expanded { "\u{2212}" } else { "+" },
+                            &label, true, &label);
+                        if expanded {
+                            // box gap 1 marginTop 1 between summary and each
+                            // child group/entry
+                            let mut lines = row;
+                            let mut summaries = vec![own_span(0, true)];
+                            let mut anchors: Vec<TimelineAnchor> = Vec::new();
+                            for child in children {
+                                let keep = match child {
+                                    TEntry(entry) => !is_pending(entry),
+                                    TGroup { .. } => true,
+                                };
+                                if !keep {
+                                    continue;
+                                }
+                                let (child_lines, child_summaries, child_anchors) =
+                                    render_node(level + 1, ctx, child);
+                                if child_lines.is_empty() {
+                                    continue;
+                                }
+                                let offset = lines.len() as i64 + 1;
+                                summaries.extend(shift_spans(offset, child_summaries));
+                                anchors.extend(shift_anchors(offset, child_anchors));
+                                lines.push(String::new());
+                                lines.extend(child_lines);
+                            }
+                            if let Some(own) = summaries.first_mut() {
+                                own.span_height = lines.len() as i64;
+                            }
+                            let height = lines.len() as i64;
+                            let mut all_anchors = group_anchor(height);
+                            all_anchors.extend(anchors);
+                            (lines, summaries, all_anchors)
+                        } else {
+                            let height = row.len() as i64;
+                            (row, vec![own_span(height, false)], group_anchor(height))
+                        }
+                    }
+                }
+            };
+            if pending_lines.is_empty() {
+                body
+            } else {
+                let (mut lines, mut summaries, mut anchors) = body;
+                let offset = lines.len() as i64;
+                summaries.extend(shift_spans(offset, pending_summaries));
+                anchors.extend(shift_anchors(offset, pending_anchors));
+                lines.extend(pending_lines);
+                (lines, summaries, anchors)
+            }
+        }
+    }
 }
-pub fn group_summary_spans_cache<T0, T1, T2, T3, T4, T5, T6>(essage: T0, t: T1, list: T2, string_arg3: T3, float: T4, summary_span: T5, ref_arg6: T6) {
-std::sync::Arc::new(crate::sync::Mutex::new(Vec::new()))
-}
-pub fn group_summary_spans<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, find: T21, subagent_costs: T22, model_names: T23, subagent_running: T24, pending_tools: T25, directory: T26, terminal_width: T27, session_label: T28, width: T29, messages: T30) /* RT-TODO: labelled/optional params */ {
-let cache_key =
-    printf_sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
-      (match verbosity { /* RT-TODO: match arms/close */
-       Some(Low) => "low",
-       Some(Medium) => "medium",
-       Some(High) => "high",
-       None => "low")
-      (match grouping { /* RT-TODO: match arms/close */
-       Some(Grouping_none) => "none",
-       _ => "auto"),
-      (match thinking { /* RT-TODO: match arms/close */ Some(Show) => "show" | _ => "hide"),
-      (match markdown { /* RT-TODO: match arms/close */ Some(Source) => "source" | _ => "rendered")
-      (string_concat "," (option_value expanded_groups Vec::new()))
-      (option_value expanded_reasoning false)
-      (option_value compaction_fold false)
-      (match diff_view { /* RT-TODO: match arms/close */
-       Some(Unified) => "unified",
-       Some(Split) => "split",
-       _ => "auto"),
-      (match diff_wrap { /* RT-TODO: match arms/close */ Some(Wrap_none) => "nowrap" | _ => "wrap")
-      (match find { /* RT-TODO: match arms/close */
-       Some(find) => option_value find.fv_found "",
-       None => "")
-      (option_value directory "")
-    + "|"
-    + string_of_turn_tokens
-        (option_value turn_tokens Turn_tokens_off)
-    /* a running child suppresses the subagent error span, so
-       the running set is part of what the spans depend on */
-    + "|"
-    + string_concat "," (option_value subagent_running Vec::new())
-    + "|pend:"
-    + pending_tools_digest (option_value pending_tools Vec::new())
-    + "|term:"
-    + string_of_int (option_value terminal_width width)
-    /* height inputs the footer / subagent row wrap on: the
-       tps segment, a duration override, and the copy icon;
-       the catalog names and subagent costs ride beside the
-       key below (physical compare first, so a stable catalog
-       costs O(1) a frame) */
-    + printf_sprintf "|tps:%b|dur:%s|copy:%b"
-        (option_value tps true)
-        (match duration { /* RT-TODO: match arms/close */ Some(d) => string_of_int d | None => "")
-        (option_value copy_icons false)
-    + session_label_fingerprint session_label;
-  let model_names = option_value model_names Vec::new();
-  let subagent_costs = option_value subagent_costs Vec::new();
-  match
-    list_find_opt
-      (|(cached_messages, cached_key, cached_names, cached_costs, _)|         cached_messages == messages && cached_key = cache_key
-        && (cached_names == model_names || cached_names = model_names)
-        && cached_costs = subagent_costs)
-      group_summary_spans_cache
-  with
-  Some (_, _, _, _, spans) => spans,
-  None =>       let ctx =
-        make_render_ctx color theme thinking tps turn_tokens expanded_reasoning
-          expanded_groups markdown animations frame agent_colors session_agent new_designs model_name
-          duration copy_icons diff_view diff_wrap verbosity grouping compaction_fold find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages;
-      let chunks, summaries, _anchors = render_projection ctx messages;
-      let starts =
-        let _, starts =
-          list_fold_left
-            (|(offset, acc) lines|               (offset + chunk_height lines, offset  /* RT-TODO: cons */ +  acc))
-            (0, Vec::new()) chunks;
-        array_of_list (list_rev starts);
-      let spans =
-        list_map
-          (|(span, chunk_index)|             {
-              span with
-              span_offset = starts[chunk_index] + span.span_offset;
-            })
-          summaries;
-      group_summary_spans_cache =
-        (messages, cache_key, model_names, subagent_costs, spans)
-         /* RT-TODO: cons */ +  (let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
-              Vec::new() => Vec::new(),
-              _ if n <= 0 => Vec::new(),
-              x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest;
-            take 3 group_summary_spans_cache);
-      spans
 
-/* anchors.ts createTimelineAnchors().list(): mounted part/group
-   anchors in history-body coordinates, sorted by row, height > 0
-   only. The app saves/restores tab scroll by these targets. */
-/* Few-entry anchor cache: save/restore/jump ask in bursts
-   over one history; heights depend only on the key below plus
-   the catalog names and subagent costs beside it
-   (color/theme/frame never change a row count).
-   The history list is physically stable across frames
-   (Session.history cache), so identity is a sound key. */
-}}}}}}}}}}
-pub fn timeline_anchors_cache<T0, T1, T2, T3, T4, T5, T6>(essage: T0, t: T1, list: T2, string_arg3: T3, float: T4, timeline_anchor: T5, ref_arg6: T6) {
-std::sync::Arc::new(crate::sync::Mutex::new(Vec::new()))
+// Render the projection into per-message chunks (summary lines
+// land in the chunk of the group's first entry; a footer keeps
+// its blank separator when its chunk already has lines).
+// Returns chunks in message order plus summary rows as
+// (key, chunk_index, offset_in_chunk).
+pub fn render_projection(ctx: &RenderCtx, messages: &Vec<crate::message::Message>) -> (Vec<Vec<String>>, Vec<(SummarySpan, i64)>, Vec<(TimelineAnchor, i64)>) {
+    let entries = entries_of_messages(ctx.rc_verbosity, ctx.rc_turn_tokens, messages.clone());
+    let nodes = build_nodes(&ctx.rc_pending_tools, 0, false, entries);
+    let mut chunk_of: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for (index, message) in messages.iter().enumerate() {
+        chunk_of.insert(crate::message::id(message), index as i64);
+    }
+    let mut chunks: Vec<Vec<String>> = vec![Vec::new(); messages.len()];
+    let mut summaries: Vec<(SummarySpan, i64)> = Vec::new();
+    let mut anchors: Vec<(TimelineAnchor, i64)> = Vec::new();
+    for node in &nodes {
+        let (lines, node_summaries, node_anchors) = render_node(0, ctx, node);
+        if lines.is_empty() {
+            continue;
+        }
+        let first_entry = node_entries(node).into_iter().next()
+            .expect("rendered node has entries");
+        let chunk_index = chunk_of.get(&crate::message::id(&first_entry.te_message))
+            .cloned().unwrap_or(0);
+        // SessionRowView marginTop 1: footer and turn-usage
+        // rows keep a blank row above them inside a chunk
+        let separated = (first_entry.te_footer || first_entry.te_turn_usage.is_some())
+            && !chunks[chunk_index as usize].is_empty();
+        let offset = chunks[chunk_index as usize].len() as i64
+            + if separated { 1 } else { 0 };
+        if separated {
+            chunks[chunk_index as usize].push(String::new());
+        }
+        chunks[chunk_index as usize].extend(lines);
+        for span in node_summaries {
+            summaries.push((SummarySpan {
+                span_offset: offset + span.span_offset,
+                ..span
+            }, chunk_index));
+        }
+        for anchor in node_anchors {
+            anchors.push((TimelineAnchor {
+                anchor_row: anchor.anchor_row + offset,
+                ..anchor
+            }, chunk_index));
+        }
+    }
+    // Chunks are built per history index; the display order is
+    // the rows.ts projection order, so a running compaction's
+    // chunk (and its span/anchor chunk indices) moves after the
+    // non-pending chunks it was admitted before.
+    let reordered = pending_compactions_last(messages.clone());
+    if reordered == *messages {
+        (chunks, summaries, anchors)
+    } else {
+        let mut rest: Vec<i64> = Vec::new();
+        let mut pending: Vec<i64> = Vec::new();
+        for (index, message) in messages.iter().enumerate() {
+            if running_compaction_message(message) {
+                pending.push(index as i64);
+            } else {
+                rest.push(index as i64);
+            }
+        }
+        let mut order = rest;
+        order.extend(pending);
+        let mut display_position = vec![0i64; messages.len()];
+        for (pos, index) in order.iter().enumerate() {
+            display_position[*index as usize] = pos as i64;
+        }
+        (
+            order.iter().map(|index| chunks[*index as usize].clone()).collect(),
+            summaries.into_iter()
+                .map(|(span, chunk_index)| (span, display_position[chunk_index as usize]))
+                .collect(),
+            anchors.into_iter()
+                .map(|(anchor, chunk_index)| (anchor, display_position[chunk_index as usize]))
+                .collect(),
+        )
+    }
 }
-pub fn timeline_anchors<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, find: T21, subagent_costs: T22, model_names: T23, subagent_running: T24, pending_tools: T25, directory: T26, terminal_width: T27, session_label: T28, width: T29, messages: T30) /* RT-TODO: labelled/optional params */ {
-let cache_key =
-    printf_sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
-      (match verbosity { /* RT-TODO: match arms/close */
-       Some(Low) => "low",
-       Some(Medium) => "medium",
-       Some(High) => "high",
-       None => "low")
-      (match grouping { /* RT-TODO: match arms/close */
-       Some(Grouping_none) => "none",
-       _ => "auto"),
-      (match thinking { /* RT-TODO: match arms/close */ Some(Show) => "show" | _ => "hide"),
-      (match markdown { /* RT-TODO: match arms/close */ Some(Source) => "source" | _ => "rendered")
-      (string_concat "," (option_value expanded_groups Vec::new()))
-      (option_value expanded_reasoning false)
-      (option_value compaction_fold false)
-      (match diff_view { /* RT-TODO: match arms/close */
-       Some(Unified) => "unified",
-       Some(Split) => "split",
-       _ => "auto"),
-      (match diff_wrap { /* RT-TODO: match arms/close */ Some(Wrap_none) => "nowrap" | _ => "wrap")
-      (match find { /* RT-TODO: match arms/close */
-       Some(find) => option_value find.fv_found "",
-       None => "")
-      (option_value directory "")
-    + "|"
-    + string_of_turn_tokens
-        (option_value turn_tokens Turn_tokens_off)
-    /* a running child suppresses the subagent row's expanded
-       error (InlineTool: error only while not running), so the
-       running set is part of what the anchor heights depend on,
-       as in group_summary_spans above */
-    + "|"
-    + string_concat "," (option_value subagent_running Vec::new())
-    + "|pend:"
-    + pending_tools_digest (option_value pending_tools Vec::new())
-    + "|term:"
-    + string_of_int (option_value terminal_width width)
-    /* height inputs the footer / subagent row wrap on: the
-       tps segment, a duration override, and the copy icon;
-       the catalog names and subagent costs ride beside the
-       key below (physical compare first, so a stable catalog
-       costs O(1) a frame) */
-    + printf_sprintf "|tps:%b|dur:%s|copy:%b"
-        (option_value tps true)
-        (match duration { /* RT-TODO: match arms/close */ Some(d) => string_of_int d | None => "")
-        (option_value copy_icons false)
-    + session_label_fingerprint session_label;
-  let model_names = option_value model_names Vec::new();
-  let subagent_costs = option_value subagent_costs Vec::new();
-  match
-    list_find_opt
-      (|(cached_messages, cached_key, cached_names, cached_costs, _)|         cached_messages == messages && cached_key = cache_key
-        && (cached_names == model_names || cached_names = model_names)
-        && cached_costs = subagent_costs)
-      timeline_anchors_cache
-  with
-  Some (_, _, _, _, anchors) => anchors,
-  None =>   let ctx =
-    make_render_ctx color theme thinking tps turn_tokens expanded_reasoning
-      expanded_groups markdown animations frame agent_colors session_agent new_designs model_name
-      duration copy_icons diff_view diff_wrap verbosity grouping compaction_fold find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages;
-  let chunks, _summaries, anchors = render_projection ctx messages;
-  let starts =
-    let _, starts =
-      list_fold_left
-        (|(offset, acc) lines|           (offset + chunk_height lines, offset  /* RT-TODO: cons */ +  acc))
-        (0, Vec::new()) chunks;
-    array_of_list (list_rev starts);
-  let anchors =
+
+// Permission-blocked tool parts: (part id, warning-colored).
+// The id partitions the tool out of its group; the flag is
+// useToolPermission's color gate (autoaccept suppresses it
+// unless the ask is required).
+pub fn pending_tools_digest(pending_tools: &Vec<(String, bool)>) -> String {
+    pending_tools.iter()
+        .map(|(id, warning)| id.clone() + if *warning { ":w" } else { ":" })
+        .collect::<Vec<_>>().join(",")
+}
+
+// Optional parameters of make_render_ctx and the projection
+// entry points, with the OCaml defaults in ctx_params.
+#[derive(Drop)]
+pub struct CtxParams {
+    pub color: bool,
+    pub theme: Option<crate::tui_theme::Tui_theme>,
+    pub thinking: ThinkingMode,
+    pub tps: bool,
+    pub turn_tokens: TurnTokensMode,
+    pub expanded_reasoning: bool,
+    pub expanded_groups: Vec<String>,
+    pub markdown: MarkdownMode,
+    pub animations: Option<bool>,
+    pub frame: i64,
+    pub agent_colors: Vec<(String, Option<String>)>,
+    pub session_agent: String,
+    pub new_designs: bool,
+    pub model_name: Option<String>,
+    pub duration: Option<i64>,
+    pub copy_icons: bool,
+    pub copied_id: Option<String>,
+    pub diff_view: Option<DiffView>,
+    pub diff_wrap: Option<DiffWrap>,
+    pub pending: bool,
+    pub verbosity: Verbosity,
+    pub grouping: GroupingMode,
+    pub compaction_fold: bool,
+    pub hovered_key: Option<String>,
+    pub find: Option<FindView>,
+    pub subagent_costs: Vec<(String, f64)>,
+    pub model_names: Vec<(String, String, String)>,
+    pub subagent_running: Vec<String>,
+    pub pending_tools: Vec<(String, bool)>,
+    pub directory: Option<String>,
+    pub terminal_width: Option<i64>,
+    pub session_label: Option<SessionLabel>,
+    pub session_link_targets: bool,
+    pub file_link: Option<FileLink>,
+    pub file_link_targets: bool,
+    pub width: i64,
+}
+
+pub fn ctx_params(width: i64) -> CtxParams {
+    CtxParams {
+        color: true,
+        theme: None,
+        thinking: Hide,
+        tps: true,
+        turn_tokens: Turn_tokens_off,
+        expanded_reasoning: false,
+        expanded_groups: Vec::new(),
+        markdown: Rendered,
+        animations: None,
+        frame: 0,
+        agent_colors: Vec::new(),
+        session_agent: "build".to_string(),
+        new_designs: true,
+        model_name: None,
+        duration: None,
+        copy_icons: false,
+        copied_id: None,
+        diff_view: None,
+        diff_wrap: None,
+        pending: false,
+        verbosity: Low,
+        grouping: Grouping_auto,
+        compaction_fold: false,
+        hovered_key: None,
+        find: None,
+        subagent_costs: Vec::new(),
+        model_names: Vec::new(),
+        subagent_running: Vec::new(),
+        pending_tools: Vec::new(),
+        directory: None,
+        terminal_width: None,
+        session_label: None,
+        session_link_targets: false,
+        file_link: None,
+        file_link_targets: false,
+        width,
+    }
+}
+
+pub fn make_render_ctx(params: CtxParams, messages: &Vec<crate::message::Message>) -> RenderCtx {
+    RenderCtx {
+        rc_color: params.color,
+        rc_theme: params.theme.unwrap_or_else(|| crate::tui_theme::default()),
+        rc_thinking: params.thinking,
+        rc_tps: params.tps,
+        rc_turn_tokens: params.turn_tokens,
+        rc_expanded_reasoning: params.expanded_reasoning,
+        rc_expanded_groups: params.expanded_groups,
+        rc_markdown: params.markdown,
+        rc_animations: params.animations
+            .unwrap_or_else(|| !crate::gc_policy::minimal_ui()),
+        rc_frame: params.frame,
+        rc_agent_colors: params.agent_colors,
+        rc_session_agent: params.session_agent,
+        rc_new_designs: params.new_designs,
+        rc_model_name: params.model_name,
+        rc_duration: params.duration,
+        rc_copy_icons: params.copy_icons,
+        rc_copied_id: params.copied_id,
+        rc_diff_view: params.diff_view,
+        rc_diff_wrap: params.diff_wrap,
+        rc_pending: params.pending,
+        rc_width: params.width,
+        rc_terminal_width: params.terminal_width.unwrap_or(params.width),
+        rc_verbosity: params.verbosity,
+        rc_grouping: params.grouping,
+        rc_compaction_fold: params.compaction_fold,
+        rc_hovered_key: params.hovered_key,
+        rc_find: params.find,
+        rc_subagent_costs: params.subagent_costs,
+        rc_model_names: params.model_names,
+        rc_subagent_running: params.subagent_running,
+        rc_pending_tools: params.pending_tools.iter().map(|(id, _)| id.clone()).collect(),
+        rc_permission_tools: params.pending_tools.iter()
+            .filter(|(_, warning)| *warning).map(|(id, _)| id.clone()).collect(),
+        rc_directory: params.directory.clone(),
+        rc_metrics: turn_metrics_map(messages),
+        rc_session_label: params.session_label,
+        rc_session_link_targets: params.session_link_targets,
+        // file paths link by default against the session
+        // directory; an explicit resolver overrides
+        rc_file_link: match params.file_link {
+            Some(given) => Some(given),
+            None => params.directory.map(|directory| {
+                Box::new(move |candidate: String| {
+                    crate::file_preview::resolver(&directory, &candidate)
+                }) as FileLink
+            }),
+        },
+        rc_file_link_targets: params.file_link_targets,
+    }
+}
+
+pub fn message_lines(mut params: CtxParams, tokens_per_second: Option<f64>, copy_icon: Option<(&str, ())>, message: &crate::message::Message) -> Vec<String> {
+    params.copy_icons = copy_icon.is_some();
+    params.copied_id = match copy_icon {
+        Some(("Check", ())) => Some(crate::message::id(message)),
+        _ => None,
+    };
+    let messages = vec![message.clone()];
+    let mut ctx = make_render_ctx(params, &messages);
+    if let Some(value) = tokens_per_second {
+        let duration = match ctx.rc_metrics.get(&crate::message::id(message)) {
+            Some((duration, _)) => *duration,
+            None => None,
+        };
+        ctx.rc_metrics.insert(crate::message::id(message), (duration, Some(value)));
+    }
+    let (chunks, _, _) = render_projection(&ctx, &messages);
+    match chunks.into_iter().next() {
+        Some(lines) => lines,
+        None => Vec::new(),
+    }
+}
+
+// History-body height of one message chunk: its lines plus one
+// blank separator. An empty chunk (every part folded into a
+// group owned by an earlier message) contributes nothing --
+// the original renders one row per group/entry with a single
+// marginTop gap (SessionRowView), so grouped messages must not
+// each leave a blank line behind or the next row (e.g. a
+// Running command summary) floats far below its group.
+pub fn chunk_height(lines: &Vec<String>) -> i64 {
+    if lines.is_empty() { 0 } else { lines.len() as i64 + 1 }
+}
+
+// Session-link mention ids per message, memoized by id + text
+// lengths (a streaming text part grows under one id): the
+// per-frame external digest must not rescan history text for
+// "ses_", only resolve the labels of messages that mention a
+// session. Bounded; a clear just rescans on demand.
+pub static SESSION_MENTION_IDS_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<String>>>> =
+    std::sync::Mutex::new(None);
+
+pub fn session_mention_ids_of(message: &crate::message::Message) -> Vec<String> {
+    let texts: Vec<String> = match message {
+        crate::message::T::Assistant { content, .. } => content.iter()
+            .filter_map(|part| match part {
+                crate::message::AssistantContent::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            }).collect(),
+        crate::message::T::Compaction { status, .. } => match status {
+            crate::message::CompactionStatus::Compaction_running { summary } =>
+                vec![summary.clone()],
+            crate::message::CompactionStatus::Compaction_completed { summary, .. } =>
+                vec![summary.clone()],
+            crate::message::CompactionStatus::Compaction_failed { .. } => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    if texts.is_empty() {
+        return Vec::new();
+    }
+    let key = crate::message::id(message) + "|"
+        + &texts.iter().map(|t| string_of_int(string_length(t)))
+            .collect::<Vec<_>>().join(",");
+    let mut guard = SESSION_MENTION_IDS_CACHE.lock();
+    let cache = guard.get_or_insert_with(std::collections::HashMap::new);
+    if let Some(ids) = cache.get(&key) {
+        return ids.clone();
+    }
+    let mut ids: Vec<String> = Vec::new();
+    for text in &texts {
+        if contains(text, "ses_") {
+            for mention in crate::session_mention::mentions(text) {
+                if !ids.contains(&mention.id) {
+                    ids.push(mention.id);
+                }
+            }
+        }
+    }
+    if cache.len() > 16384 {
+        cache.clear();
+    }
+    cache.insert(key, ids.clone());
+    ids
+}
+
+// Label fingerprint over every mentioned session seen so far,
+// for the span/anchor caches whose heights wrap on @label
+// lengths; empty until a mention renders.
+pub fn session_label_fingerprint(label_of: &Option<SessionLabel>) -> String {
+    let label_of = match label_of {
+        None => return String::new(),
+        Some(label_of) => label_of,
+    };
+    let guard = SESSION_MENTION_IDS_CACHE.lock();
+    let mut parts: Vec<(String, String)> = Vec::new();
+    if let Some(cache) = &*guard {
+        for ids in cache.values() {
+            for id in ids {
+                if !parts.iter().any(|(seen, _)| seen == id) {
+                    parts.push((id.clone(),
+                        label_of(id.clone()).unwrap_or_else(|| "-".to_string())));
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        parts.sort();
+        "|ses:".to_string()
+            + &parts.iter().map(|(id, label)| id.clone() + "=" + label)
+                .collect::<Vec<_>>().join("\u{0}")
+    }
+}
+
+// Summary rows in history-body coordinates (each non-empty chunk
+// followed by one blank separator): (group key, row). The app
+// maps a click on a summary row back to its disclosure key.
+pub fn group_summary_rows(params: CtxParams, messages: &Vec<crate::message::Message>) -> Vec<(String, i64)> {
+    let ctx = make_render_ctx(params, messages);
+    let (chunks, summaries, _anchors) = render_projection(&ctx, messages);
+    let mut starts: Vec<i64> = Vec::new();
+    let mut offset = 0i64;
+    for lines in &chunks {
+        starts.push(offset);
+        offset += chunk_height(lines);
+    }
+    let mut out: Vec<(String, i64)> = Vec::new();
+    for (span, chunk_index) in summaries {
+        if user_hover_message(&span.span_key).is_some() {
+            continue;
+        }
+        let first = starts[chunk_index as usize] + span.span_offset;
+        let tool_key = ["error ", "details ", "shell ", "execute ",
+            "shellmsg ", "subagent:", "notice:"].iter()
+            .any(|prefix| starts_with(prefix, &span.span_key));
+        if tool_key && span.span_height > 1 {
+            for i in 0..span.span_height {
+                out.push((span.span_key.clone(), first + i));
+            }
+        } else {
+            out.push((span.span_key, first));
+        }
+    }
+    out
+}
+
+// Summary spans in history-body coordinates: span_offset is the
+// header row. Few-entry cache like timeline_anchors (split view
+// alternates two histories per frame): the
+// sticky header asks every frame while scrolled up, and heights
+// depend only on the key below plus the catalog names and
+// subagent costs beside it (color/theme/frame never change a
+// row count; the footer and subagent row wrap on the rest).
+// RT-TODO: the OCaml cache keyed the history by physical
+// identity; this keys by equality.
+pub static GROUP_SUMMARY_SPANS_CACHE: std::sync::Mutex<Vec<(Vec<crate::message::Message>, String, Vec<(String, String, String)>, Vec<(String, f64)>, Vec<SummarySpan>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+pub fn group_summary_spans(params: CtxParams, messages: &Vec<crate::message::Message>) -> Vec<SummarySpan> {
+    let cache_key = spans_cache_key(&params);
+    {
+        let cache = GROUP_SUMMARY_SPANS_CACHE.lock();
+        for (cached_messages, cached_key, cached_names, cached_costs, spans) in cache.iter() {
+            if cached_messages == messages && cached_key == &cache_key
+                && cached_names == &params.model_names
+                && cached_costs == &params.subagent_costs
+            {
+                return spans.clone();
+            }
+        }
+    }
+    let model_names = params.model_names.clone();
+    let subagent_costs = params.subagent_costs.clone();
+    let ctx = make_render_ctx(params, messages);
+    let (chunks, summaries, _anchors) = render_projection(&ctx, messages);
+    let mut starts: Vec<i64> = Vec::new();
+    let mut offset = 0i64;
+    for lines in &chunks {
+        starts.push(offset);
+        offset += chunk_height(lines);
+    }
+    let spans: Vec<SummarySpan> = summaries.into_iter().map(|(span, chunk_index)| {
+        SummarySpan {
+            span_offset: starts[chunk_index as usize] + span.span_offset,
+            ..span
+        }
+    }).collect();
+    let mut cache = GROUP_SUMMARY_SPANS_CACHE.lock();
+    cache.insert(0, (messages.clone(), cache_key, model_names, subagent_costs, spans.clone()));
+    cache.truncate(4);
+    spans
+}
+
+fn spans_cache_key(params: &CtxParams) -> String {
+    format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        params.width,
+        match params.verbosity {
+            Low => "low",
+            Medium => "medium",
+            High => "high",
+        },
+        match params.grouping {
+            Grouping_none => "none",
+            _ => "auto",
+        },
+        match params.thinking { Show => "show", _ => "hide" },
+        match params.markdown { Source => "source", _ => "rendered" },
+        params.expanded_groups.join(","),
+        params.expanded_reasoning,
+        params.compaction_fold,
+        match params.diff_view {
+            Some(Unified) => "unified",
+            Some(Split) => "split",
+            _ => "auto",
+        },
+        match params.diff_wrap { Some(Wrap_none) => "nowrap", _ => "wrap" },
+        match &params.find {
+            Some(find) => find.fv_found.clone().unwrap_or_default(),
+            None => String::new(),
+        },
+        params.directory.clone().unwrap_or_default())
+        + "|" + &string_of_turn_tokens(params.turn_tokens)
+        // a running child suppresses the subagent error span, so
+        // the running set is part of what the spans depend on
+        + "|" + &params.subagent_running.join(",")
+        + "|pend:" + &pending_tools_digest(&params.pending_tools)
+        + "|term:" + &string_of_int(params.terminal_width.unwrap_or(params.width))
+        // height inputs the footer / subagent row wrap on: the
+        // tps segment, a duration override, and the copy icon;
+        // the catalog names and subagent costs ride beside the
+        // key below (physical compare first, so a stable catalog
+        // costs O(1) a frame)
+        + &format!("|tps:{}|dur:{}|copy:{}",
+            params.tps,
+            match params.duration { Some(d) => string_of_int(d), None => String::new() },
+            params.copy_icons)
+        + &session_label_fingerprint(&params.session_label)
+}
+
+// anchors.ts createTimelineAnchors().list(): mounted part/group
+// anchors in history-body coordinates, sorted by row, height > 0
+// only. The app saves/restores tab scroll by these targets.
+// Few-entry anchor cache: save/restore/jump ask in bursts
+// over one history; heights depend only on the key below plus
+// the catalog names and subagent costs beside it
+// (color/theme/frame never change a row count).
+// The history list is physically stable across frames
+// (Session.history cache), so identity is a sound key.
+// RT-TODO: keyed by equality here, as in group_summary_spans.
+pub static TIMELINE_ANCHORS_CACHE: std::sync::Mutex<Vec<(Vec<crate::message::Message>, String, Vec<(String, String, String)>, Vec<(String, f64)>, Vec<TimelineAnchor>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+pub fn timeline_anchors(params: CtxParams, messages: &Vec<crate::message::Message>) -> Vec<TimelineAnchor> {
+    let cache_key = spans_cache_key(&params);
+    {
+        let cache = TIMELINE_ANCHORS_CACHE.lock();
+        for (cached_messages, cached_key, cached_names, cached_costs, anchors) in cache.iter() {
+            if cached_messages == messages && cached_key == &cache_key
+                && cached_names == &params.model_names
+                && cached_costs == &params.subagent_costs
+            {
+                return anchors.clone();
+            }
+        }
+    }
+    let model_names = params.model_names.clone();
+    let subagent_costs = params.subagent_costs.clone();
+    let ctx = make_render_ctx(params, messages);
+    let (chunks, _summaries, anchors) = render_projection(&ctx, messages);
+    let mut starts: Vec<i64> = Vec::new();
+    let mut offset = 0i64;
+    for lines in &chunks {
+        starts.push(offset);
+        offset += chunk_height(lines);
+    }
+    let mut anchors: Vec<TimelineAnchor> = anchors.into_iter()
+        .map(|(anchor, chunk_index)| TimelineAnchor {
+            anchor_row: starts[chunk_index as usize] + anchor.anchor_row,
+            ..anchor
+        })
+        .filter(|anchor| anchor.anchor_height > 0)
+        .collect();
+    anchors.sort_by(|a, b| a.anchor_row.cmp(&b.anchor_row));
+    let mut cache = TIMELINE_ANCHORS_CACHE.lock();
+    cache.insert(0, (messages.clone(), cache_key, model_names, subagent_costs, anchors.clone()));
+    cache.truncate(4);
     anchors
-    list_map (|(anchor, chunk_index)|            {
-             anchor with
-             anchor_row = starts[chunk_index] + anchor.anchor_row;
-           })
-    list_filter (|anchor| anchor.anchor_height > 0)
-    list_sort (|a b| compare a.anchor_row b.anchor_row);
-  timeline_anchors_cache =
-    (messages, cache_key, model_names, subagent_costs, anchors)
-     /* RT-TODO: cons */ +  (let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
-          Vec::new() => Vec::new(),
-          _ if n <= 0 => Vec::new(),
-          x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest;
-        take 3 timeline_anchors_cache);
-  anchors
-
-/* Completed-message render cache: history messages are immutable
-   and physically identical across frames, so their laid-out
-   lines (markdown parse + wrap + syntax highlight) are computed
-   once per (message, width, display params, theme). Messages
-   with frame-dependent content (running/streaming tools,
-   unfinished reasoning, running shell/compaction) bypass it so
-   spinners keep animating. Bounded: LRU eviction past 65536
-   entries / 48MB (clear-all cliffed long sessions; the caps
-   must stay above realistic history length or every frame
-   re-renders the evicted tail -- measured 862MB of allocation
-   per frame at 60k messages when the caps thrashed, which is
-   exactly the send/stream GC spike that kills the process
-   under a tight memory limit). */
 }
-
-}}}}}}}}}

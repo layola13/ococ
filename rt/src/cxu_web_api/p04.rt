@@ -1,85 +1,806 @@
-// /* RT-TODO: continuation of previous part (split mid-declaration)
-//               in
-//               match crate::cxu_web::TrashProvider provider_id {
-//               Error message => fail message
-//               Ok(_) =>
-//                   synced
-//                     (obj
-//                        [ ("type", s "provider.trashed"); ("id", Id);
-//                          ("providerId", s provider_id) ]))
-//           _ => (
-//               let provider_id =
-//                 str_field_default "providerId" "" envelope
-//               in
-//               match crate::cxu_web::RestoreProvider provider_id {
-//               Error message => fail message
-//               Ok(restored) =>
-//                   synced
-//                     (obj
-//                        [ ("type", s "provider.restored"); ("id", Id);
-//                          ( "provider",
-//                            crate::cxu_web::ProjectProviderPublic restored ) ])))
-//      Some("provider.activate") =>
-//          let id =
-//            Option.value (crate::Json::Find "id" envelope) ~default:Json.Null
-//          in
-//          let provider_id =
-//            str_field_default "providerId" "" envelope
-//          in
-//          send
-//            (obj
-//               [ ("type", s "provider.activated");
-//                 ("id", Id);
-//                 ( "activation",
-//                   obj
-//                     ([ ("providerId", s provider_id);
-//                        ("modelProvider", s provider_id);
-//                        ("restartedAt", num (now_s ())) ]
-//                     @ opt_str "model"
-//                         (str_field "model" envelope)
-//                     @ opt_str "groupId"
-//                         (str_field "groupId" envelope)) ) ])
-//      Some("heartbeat.ping") =>
-//          send
-//            (obj
-//               [ ("type", s "heartbeat.pong");
-//                 ( "id",
-//                   Option.value (crate::Json::Find "id" envelope)
-//                     ~default:Json.Null );
-//                 ( "sentAt",
-//                   Option.value (crate::Json::Find "sentAt" envelope)
-//                     ~default:Json.Null );
-//                 ("receivedAt", num (now_s () *. 1000.)) ])
-//      Some("heartbeat.pong") => ()
-//      Some("serverResponse") =>
-//          /* permission/form server requests are not issued
-//             by this stage; accept and drop */
-//          ()
-//      Some(other) =>
-//          send
-//            (obj
-//               [ ("type", s "server.error");
-//                 ( "id",
-//                   Option.value (crate::Json::Find "id" envelope)
-//                     ~default:Json.Null );
-//                 ("message", s ("unsupported envelope type: " ^ other));
-//                 ( "error",
-//                   obj
-//                     [ ( "message",
-//                         s ("unsupported envelope type: " ^ other) )
-//                     ] ) ])
-//      None =>
-//          send
-//            (obj
-//               [ ("type", s "server.error");
-//                 ( "error",
-//                   obj [ ("message", s "envelope type is required") ] )
-//               ]))
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn heartbeat_envelope(state: RtAny) { panic!("RT-TODO: cxu_web_api::heartbeat_envelope body not yet ported"); }
-// let heartbeat_envelope state =
-//  state.heartbeat_seq <- state.heartbeat_seq + 1;
-//  obj
-//    [ ("type", s "heartbeat.ping");
-//      ("id", Json.Number (string_of_int state.heartbeat_seq));
-//      ("sentAt", num (now_s () *. 1000.)) ]
+// Ported from lib/cxu_web_api.ml (ococ 0.1.249): gateway /
+// usage stats routes, ococ event -> cxu notification
+// translation, WS envelope handling.
+use super::*;
+use crate::json::Json;
+use crate::token_price::Currency;
+
+// GET /api/gateway/*, /api/usage/*, /api/thread-usage
+pub fn http_stats(dispatch: &Dispatch, path: &str,
+                  query: &[(String, String)]) -> (i64, Json) {
+    let query_int = |name: &str, default: i64| -> i64 {
+        match assoc_opt(name, query) {
+            Some(text) => match text.parse::<i64>() {
+                Ok(value) => value.max(1).min(366),
+                Err(_) => default,
+            },
+            None => default,
+        }
+    };
+    let query_str = |name: &str| -> Option<String> {
+        assoc_opt(name, query).map(|v| v.to_string())
+    };
+    // session-history usage records: same messages the TUI
+    // sidebar aggregates, price book applied per step
+    // (manual > OpenRouter > catalog cost)
+    let session_records = |session_id: &str| -> Vec<(f64, Json)> {
+        let json = match call(dispatch, "GET",
+            &format!("/api/session/{}/message", session_id),
+            &[], Json::Null) {
+            Err(_) => return vec![],
+            Ok(json) => json,
+        };
+        let messages: Vec<Json> = match &json {
+            Json::Array(items) => items.iter().map(jclone).collect(),
+            _ => match jfind("data", &json) {
+                Some(Json::Array(items)) =>
+                    items.iter().map(jclone).collect(),
+                _ => vec![],
+            },
+        };
+        let prices = crate::token_price::load_cached(None);
+        messages.iter().filter_map(|message| {
+            if str_field("type", message).as_deref() != Some("assistant") {
+                return None;
+            }
+            let tokens = jfind("tokens", message)?;
+            let numf = |name: &str, json: &Json| -> f64 {
+                jfind(name, json).and_then(as_float).unwrap_or(0.0)
+            };
+            let cache = jfind("cache", tokens).map(jclone)
+                .unwrap_or_else(|| obj(vec![]));
+            let input = numf("input", tokens);
+            let output = numf("output", tokens);
+            let reasoning = numf("reasoning", tokens);
+            let cache_read = numf("read", &cache);
+            let cache_write = numf("write", &cache);
+            let model = jfind("model", message).map(jclone)
+                .unwrap_or_else(|| obj(vec![]));
+            let provider_id = str_field_default("providerID", "", &model);
+            let model_id = str_field_default("id", "", &model);
+            let key = format!("{}/{}", provider_id, model_id);
+            let catalog_cost = numf("cost", message);
+            let (currency, amount) = match
+                crate::token_price::find_for_model(prices.clone(), &key) {
+                Some(price) => {
+                    let currency = match price.currency {
+                        Currency::USD => Currency::USD,
+                        Currency::CNY => Currency::CNY,
+                    };
+                    (currency, crate::token_price::step_cost(
+                        price, input, output, reasoning,
+                        cache_read, cache_write))
+                }
+                None => (Currency::USD, catalog_cost),
+            };
+            let created = match jfind("time", message) {
+                Some(time) => numf("created", time),
+                None => 0.0,
+            };
+            let id = str_field_default("id", "", message);
+            let is_usd = matches!(currency, Currency::USD);
+            Some((created, obj(vec![
+                fld("ownerId", s("admin")),
+                fld("threadId", s(session_id)),
+                fld("turnId", s(&id)),
+                fld("requestId", s(&id)),
+                fld("source", s("session")),
+                fld("providerId", s(&provider_id)),
+                fld("model", s(&model_id)),
+                fld("usage", obj(vec![
+                    fld("inputTokens", Json::Number(fmt_g(
+                        input + cache_read + cache_write))),
+                    fld("cachedInputTokens",
+                        Json::Number(fmt_g(cache_read))),
+                    fld("cacheWriteInputTokens",
+                        Json::Number(fmt_g(cache_write))),
+                    fld("outputTokens", Json::Number(fmt_g(
+                        output + reasoning))),
+                    fld("reasoningOutputTokens",
+                        Json::Number(fmt_g(reasoning))),
+                    fld("totalTokens", Json::Number(fmt_g(
+                        input + cache_read + cache_write
+                        + output + reasoning))),
+                ])),
+                fld("costUsd", Json::Number(fmt_g(
+                    if is_usd { amount } else { 0.0 }))),
+                fld("cost", Json::Number(fmt_g(amount))),
+                fld("currency", s(&crate::token_price::currency_code(
+                    currency))),
+                fld("createdAt", Json::Number(fmt_g(created))),
+                fld("updatedAt", Json::Number(fmt_g(created))),
+            ])))
+        }).collect()
+    };
+    let all_records = || -> Vec<(f64, Json)> {
+        let json = match call(dispatch, "GET", "/api/session",
+                              &[], Json::Null) {
+            Err(_) => return vec![],
+            Ok(json) => json,
+        };
+        let sessions: Vec<Json> = match &json {
+            Json::Array(items) => items.iter().map(jclone).collect(),
+            _ => match jfind("data", &json) {
+                Some(Json::Array(items)) =>
+                    items.iter().map(jclone).collect(),
+                _ => vec![],
+            },
+        };
+        let mut records: Vec<(f64, Json)> = sessions.iter()
+            .flat_map(|session| match str_field("id", session) {
+                Some(id) => session_records(&id),
+                None => vec![],
+            }).collect();
+        records.sort_by(|(a, _), (b, _)|
+            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        records
+    };
+    match path {
+        "/api/gateway/overview" => (200, data(
+            crate::cxu_web::gateway_overview(query_int("days", 30)))),
+        "/api/gateway/by" => (200, data(Json::Array(
+            crate::cxu_web::gateway_by(
+                &query_str("dimension")
+                    .unwrap_or_else(|| "provider".to_string()),
+                query_int("days", 30), query_int("limit", 10))))),
+        "/api/gateway/by-status" => (200, data(Json::Array(
+            crate::cxu_web::gateway_by_status(
+                query_int("days", 30), query_int("limit", 20))))),
+        "/api/gateway/health" => (200, data(Json::Array(
+            crate::cxu_web::gateway_health(
+                query_int("days", 7), query_int("limit", 50))))),
+        "/api/gateway/performance" => (200, data(Json::Array(
+            crate::cxu_web::gateway_performance(
+                &query_str("dimension")
+                    .unwrap_or_else(|| "model".to_string()),
+                query_int("days", 30), query_int("limit", 5))))),
+        "/api/gateway/requests" => (200, data(
+            crate::cxu_web::gateway_requests(
+                query_int("limit", 50),
+                match query_str("cursor") {
+                    Some(text) => text.parse::<i64>().unwrap_or(0),
+                    None => 0,
+                },
+                query_str("providerId"), query_str("groupId"),
+                query_str("model"),
+                match query_str("ok").as_deref() {
+                    Some("true") => Some(true),
+                    Some("false") => Some(false),
+                    _ => None,
+                },
+                query_str("status")))),
+        "/api/gateway/tokens/summary" => (200, data(
+            crate::cxu_web::gateway_tokens_summary())),
+        "/api/gateway/tokens/daily" => (200, data(Json::Array(
+            crate::cxu_web::gateway_tokens_daily(
+                query_int("days", 30))))),
+        "/api/gateway/tokens/by" => (200, data(Json::Array(
+            crate::cxu_web::gateway_tokens_by(
+                &query_str("dimension")
+                    .unwrap_or_else(|| "provider".to_string()),
+                query_int("days", 30), query_int("limit", 10))))),
+        "/api/gateway/analytics" => {
+            let parse_day = |text: Option<String>,
+                             _end_of_day: bool| -> f64 {
+                match text {
+                    Some(text) if text.len() == 10 => {
+                        let parsed = (
+                            text[0..4].parse::<i64>(),
+                            text[5..7].parse::<i64>(),
+                            text[8..10].parse::<i64>());
+                        match parsed {
+                            (Ok(_year), Ok(_month), Ok(_day)) => {
+                                // Unix.mktime: no std local
+                                // broken-down time (see
+                                // token_price::localtime)
+                                panic!("RT-STUB: Unix.mktime")
+                            }
+                            _ => now_s() * 1000.0,
+                        }
+                    }
+                    _ => now_s() * 1000.0,
+                }
+            };
+            let now_ms = now_s() * 1000.0;
+            let end_ms = match query_str("endDate") {
+                Some(_) as text => parse_day(text, true),
+                None => now_ms,
+            };
+            let start_ms = match query_str("startDate") {
+                Some(_) as text => parse_day(text, false),
+                None => now_ms - 29.0 * 86_400_000.0,
+            };
+            (200, data(crate::cxu_web::gateway_analytics(
+                &query_str("mode")
+                    .unwrap_or_else(|| "overview".to_string()),
+                &query_str("dimension")
+                    .unwrap_or_else(|| "provider".to_string()),
+                start_ms, end_ms,
+                query_str("providerId"), query_str("groupId"),
+                query_str("model"), query_int("limit", 10))))
+        }
+        "/api/thread-usage" => match query_str("threadId") {
+            None => (400, obj(vec![
+                fld("error", s("threadId is required"))])),
+            Some(thread_id) if thread_id.is_empty() =>
+                (400, obj(vec![
+                    fld("error", s("threadId is required"))])),
+            Some(thread_id) => (200, data(Json::Array(
+                session_records(&thread_id).into_iter()
+                    .map(|(_, record)| record).collect()))),
+        },
+        "/api/usage/summary" => {
+            let days = query_int("days", 7);
+            let records = all_records();
+            let cutoff = now_s() * 1000.0
+                - days as f64 * 86_400_000.0;
+            let window: Vec<&(f64, Json)> = records.iter()
+                .filter(|(at, _)| *at >= cutoff).collect();
+            let debit_of = |record: &Json| -> f64 {
+                jfind("costUsd", record).and_then(as_float)
+                    .unwrap_or(0.0)
+            };
+            let total_debit: f64 = window.iter()
+                .map(|(_, record)| debit_of(record)).sum();
+            let today_start = crate::cxu_web::day_start_ms(0);
+            let today_debit: f64 = window.iter()
+                .filter(|(at, _)| *at >= today_start)
+                .map(|(_, record)| debit_of(record)).sum();
+            let daily: Vec<Json> = (0..days).map(|index| {
+                let offset = days - 1 - index;
+                let start = crate::cxu_web::day_start_ms(offset);
+                let stop = crate::cxu_web::day_start_ms(offset - 1);
+                let debit: f64 = records.iter()
+                    .filter(|(at, _)| *at >= start && *at < stop)
+                    .map(|(_, record)| debit_of(record)).sum();
+                obj(vec![
+                    fld("date",
+                        s(&crate::cxu_web::date_of_ms(start))),
+                    fld("debit", Json::Number(fmt_g(debit))),
+                    fld("credit", Json::Number("0".into())),
+                ])
+            }).collect();
+            let mut table: Vec<(String, i64, f64)> = vec![];
+            for (_, record) in &window {
+                let operation =
+                    str_field_default("model", "unknown", record);
+                match table.iter_mut()
+                    .find(|(name, _, _)| *name == operation) {
+                    Some((_, count, total)) => {
+                        *count += 1;
+                        *total += debit_of(record);
+                    }
+                    None => table.push(
+                        (operation, 1, debit_of(record))),
+                }
+            }
+            let by_operation: Vec<Json> = table.into_iter()
+                .map(|(operation, count, total)| obj(vec![
+                    fld("operation", s(&operation)),
+                    fld("count", Json::Number(count.to_string())),
+                    fld("total", Json::Number(fmt_g(total))),
+                ])).collect();
+            (200, data(obj(vec![
+                fld("balance", Json::Null),
+                fld("totalDebit", Json::Number(fmt_g(total_debit))),
+                fld("totalCredit", Json::Number("0".into())),
+                fld("turnCount",
+                    Json::Number(window.len().to_string())),
+                fld("todayDebit", Json::Number(fmt_g(today_debit))),
+                fld("daily", Json::Array(daily)),
+                fld("byOperation", Json::Array(by_operation)),
+                fld("topUsers", Json::Array(vec![])),
+            ])))
+        }
+        "/api/usage/ledger" => {
+            let limit = query_int("limit", 80);
+            let mut records = all_records();
+            records.reverse();
+            (200, data(Json::Array(records.into_iter()
+                .enumerate()
+                .filter(|(index, _)| *index as i64 <= limit - 1)
+                .map(|(_, (at, record))| obj(vec![
+                    fld("id", s(&str_field_default(
+                        "requestId", "", &record))),
+                    fld("userId", s("admin")),
+                    fld("operation", s("model")),
+                    fld("amount", Json::Number(fmt_g(
+                        -jfind("costUsd", &record)
+                            .and_then(as_float).unwrap_or(0.0)))),
+                    fld("model", s(&str_field_default(
+                        "model", "", &record))),
+                    fld("createdAt", Json::Number(fmt_g(at))),
+                ])).collect())))
+        }
+        _ => (404, obj(vec![fld("error", s("unknown stats route"))])),
+    }
+}
+
+// --- ococ event -> cxu notification translation ---
+
+pub fn turn_id_for(state: &mut ConnState, session_id: &str) -> String {
+    match state.turns.get(session_id) {
+        Some(turn_id) => turn_id.clone(),
+        None => {
+            let turn_id = format!("turn-{}-{:.0}", session_id,
+                                  now_s() * 1000.0);
+            state.turns.insert(session_id.to_string(),
+                               turn_id.clone());
+            turn_id
+        }
+    }
+}
+
+pub fn notification(method_: &str, params: Json) -> Json {
+    obj(vec![
+        fld("type", s("codex.notification")),
+        fld("message", obj(vec![
+            fld("method", s(method_)),
+            fld("params", params),
+        ])),
+    ])
+}
+
+pub fn accumulate(state: &mut ConnState, item_id: &str, delta: &str)
+    -> String {
+    let buffer = state.item_text.entry(item_id.to_string())
+        .or_insert_with(String::new);
+    buffer.push_str(delta);
+    buffer.clone()
+}
+
+pub fn take_accumulated(state: &mut ConnState, item_id: &str,
+                        fallback: &str) -> String {
+    match state.item_text.remove(item_id) {
+        Some(text) => {
+            // the ended event carries the full text; deltas
+            // are only a fallback when it does not
+            if !fallback.is_empty() { fallback.to_string() }
+            else { text }
+        }
+        None => fallback.to_string(),
+    }
+}
+
+// Returns envelope objects to send. Unknown event types
+// are dropped (the front-end reducer ignores them too).
+pub fn translate_event(state: &mut ConnState, event: &Json) -> Vec<Json> {
+    let type_ = str_field_default("type", "", event);
+    let data = jfind("data", event).map(jclone)
+        .unwrap_or_else(|| obj(vec![]));
+    let session_id = str_field_default("sessionID", "", &data);
+    if session_id.is_empty() { return vec![]; }
+    let base_params = |extra: Vec<(String, Json)>| {
+        let mut fields = vec![fld("threadId", s(&session_id))];
+        fields.extend(extra);
+        obj(fields)
+    };
+    let turn_obj = |id: &str, status: &str, at_name: &str| {
+        obj(vec![
+            fld("id", s(id)),
+            fld("threadId", s(&session_id)),
+            fld("status", s(status)),
+            fld(at_name, num(now_s())),
+        ])
+    };
+    match type_.as_str() {
+        "session.execution.started" => {
+            let id = turn_id_for(state, &session_id);
+            vec![notification("turn/started", base_params(vec![
+                fld("turn", turn_obj(&id, "inProgress", "startedAt")),
+            ]))]
+        }
+        "session.execution.succeeded" => {
+            let id = turn_id_for(state, &session_id);
+            state.turns.remove(&session_id);
+            vec![notification("turn/completed", base_params(vec![
+                fld("turn", turn_obj(&id, "completed", "completedAt")),
+            ]))]
+        }
+        "session.execution.failed" => {
+            let id = turn_id_for(state, &session_id);
+            state.turns.remove(&session_id);
+            let message = match jfind("error", &data) {
+                Some(error) => str_field_default(
+                    "message", "turn failed", error),
+                None => "turn failed".to_string(),
+            };
+            vec![
+                notification("error", base_params(vec![
+                    fld("turnId", s(&id)),
+                    fld("error", obj(vec![
+                        fld("message", s(&message))])),
+                    fld("willRetry", Json::Bool(false)),
+                ])),
+                notification("turn/completed", base_params(vec![
+                    fld("turn", obj(vec![
+                        fld("id", s(&id)),
+                        fld("threadId", s(&session_id)),
+                        fld("status", s("failed")),
+                        fld("completedAt", num(now_s())),
+                        fld("error", obj(vec![
+                            fld("message", s(&message))])),
+                    ])),
+                ])),
+            ]
+        }
+        "session.execution.interrupted" => {
+            let id = turn_id_for(state, &session_id);
+            state.turns.remove(&session_id);
+            vec![notification("turn/interrupted", base_params(vec![
+                fld("turn",
+                    turn_obj(&id, "interrupted", "completedAt")),
+            ]))]
+        }
+        "session.text.started" | "session.text.delta"
+        | "session.text.ended" | "session.reasoning.started"
+        | "session.reasoning.delta" | "session.reasoning.ended" => {
+            let reasoning = starts_with("session.reasoning", &type_);
+            let message_id =
+                str_field_default("assistantMessageID", "", &data);
+            let ordinal = jfind("ordinal", &data)
+                .and_then(as_int).unwrap_or(0);
+            let item_id = format!("{}:{}:{}", message_id,
+                if reasoning { "reasoning" } else { "text" }, ordinal);
+            let item_type =
+                if reasoning { "reasoning" } else { "agentMessage" };
+            if ends_with_suffix(&type_, ".started") {
+                let id = turn_id_for(state, &session_id);
+                vec![notification("item/started", base_params(vec![
+                    fld("turnId", s(&id)),
+                    fld("item", obj(vec![
+                        fld("id", s(&item_id)),
+                        fld("type", s(item_type)),
+                        fld("status", s("inProgress")),
+                        fld("text", s("")),
+                    ])),
+                ]))]
+            } else if ends_with_suffix(&type_, ".delta") {
+                let delta = str_field_default("delta", "", &data);
+                accumulate(state, &item_id, &delta);
+                let id = turn_id_for(state, &session_id);
+                vec![notification(
+                    if reasoning {
+                        "item/reasoning/summaryTextDelta"
+                    } else { "item/agentMessage/delta" },
+                    base_params(vec![
+                        fld("turnId", s(&id)),
+                        fld("itemId", s(&item_id)),
+                        fld("delta", s(&delta)),
+                    ]))]
+            } else {
+                let text = take_accumulated(state, &item_id,
+                    &str_field_default("text", "", &data));
+                let id = turn_id_for(state, &session_id);
+                vec![notification("item/completed", base_params(vec![
+                    fld("turnId", s(&id)),
+                    fld("item", obj(vec![
+                        fld("id", s(&item_id)),
+                        fld("type", s(item_type)),
+                        fld("status", s("completed")),
+                        fld("text", s(&text)),
+                    ])),
+                ]))]
+            }
+        }
+        "session.tool.input.started" | "session.tool.called"
+        | "session.tool.success" | "session.tool.failed" => {
+            let item_id = str_field_default("id", "", &data);
+            let name = str_field_default("name", "tool", &data);
+            let id = turn_id_for(state, &session_id);
+            if type_ == "session.tool.input.started" {
+                vec![notification("item/started", base_params(vec![
+                    fld("turnId", s(&id)),
+                    fld("item", obj(vec![
+                        fld("id", s(&item_id)),
+                        fld("type", s(tool_item_type(&name))),
+                        fld("status", s("inProgress")),
+                        fld("tool", s(&name)),
+                        fld("name", s(&name)),
+                    ])),
+                ]))]
+            } else if type_ == "session.tool.called" {
+                let input = jfind("input", &data);
+                let mut fields = vec![
+                    fld("id", s(&item_id)),
+                    fld("type", s(tool_item_type(&name))),
+                    fld("status", s("inProgress")),
+                    fld("tool", s(&name)),
+                    fld("name", s(&name)),
+                ];
+                fields.extend(opt_field("arguments",
+                                        input.map(jclone)));
+                if let Some(command) = input
+                    .and_then(|input| str_field("command", input)) {
+                    fields.push(fld("command", s(&command)));
+                }
+                vec![notification("item/started", base_params(vec![
+                    fld("turnId", s(&id)),
+                    fld("item", obj(fields)),
+                ]))]
+            } else {
+                let failed = type_ == "session.tool.failed";
+                let output = tool_output_text(jfind("content", &data));
+                let mut fields = vec![
+                    fld("id", s(&item_id)),
+                    fld("type", s(tool_item_type(&name))),
+                    fld("status",
+                        s(if failed { "failed" } else { "completed" })),
+                    fld("tool", s(&name)),
+                    fld("name", s(&name)),
+                ];
+                if !output.is_empty() {
+                    fields.push(fld("output", s(&output)));
+                    fields.push(fld("aggregatedOutput", s(&output)));
+                }
+                if let Some(error) = jfind("error", &data) {
+                    fields.push(fld("error", obj(vec![fld("message",
+                        s(&str_field_default("message",
+                                             "tool failed", error)))])));
+                }
+                vec![notification("item/completed", base_params(vec![
+                    fld("turnId", s(&id)),
+                    fld("item", obj(fields)),
+                ]))]
+            }
+        }
+        "session.created" => vec![notification("thread/started",
+            obj(vec![fld("thread", obj(vec![
+                fld("id", s(&session_id)),
+                fld("status", s("idle")),
+                fld("historyMode", s("legacy")),
+            ]))]))],
+        "session.renamed" => vec![notification(
+            "thread/name/updated", base_params(vec![
+                fld("name", s(&str_field_default("title", "", &data))),
+            ]))],
+        "session.archived" => vec![notification(
+            "thread/archived", base_params(vec![]))],
+        "session.deleted" => vec![notification(
+            "thread/deleted", base_params(vec![]))],
+        "session.usage.updated" => {
+            let mut fields = opt_field("tokens",
+                jfind("tokens", &data).map(jclone));
+            fields.extend(opt_field("cost",
+                jfind("cost", &data).map(jclone)));
+            vec![notification("thread/tokenUsage/updated",
+                base_params(vec![
+                    fld("tokenUsage", obj(fields))]))]
+        }
+        "session.compaction.started" => {
+            let id = turn_id_for(state, &session_id);
+            vec![notification("item/started", base_params(vec![
+                fld("turnId", s(&id)),
+                fld("item", obj(vec![
+                    fld("id", s(&format!("compaction-{}", session_id))),
+                    fld("type", s("contextCompaction")),
+                    fld("status", s("inProgress")),
+                ])),
+            ]))]
+        }
+        "session.compaction.ended" => {
+            let id = turn_id_for(state, &session_id);
+            vec![notification("item/completed", base_params(vec![
+                fld("turnId", s(&id)),
+                fld("item", obj(vec![
+                    fld("id", s(&format!("compaction-{}", session_id))),
+                    fld("type", s("contextCompaction")),
+                    fld("status", s("completed")),
+                ])),
+            ]))]
+        }
+        "session.retry.scheduled" => {
+            let id = turn_id_for(state, &session_id);
+            vec![notification("error", base_params(vec![
+                fld("turnId", s(&id)),
+                fld("error", obj(vec![fld("message",
+                    s("retrying after upstream error"))])),
+                fld("willRetry", Json::Bool(true)),
+            ]))]
+        }
+        _ => vec![],
+    }
+}
+
+// --- WS envelope ---
+
+pub fn engine_status_envelope() -> Json {
+    obj(vec![
+        fld("type", s("engine.status")),
+        fld("status", obj(vec![
+            fld("phase", s("ready")),
+            fld("transport", s("ococ")),
+        ])),
+    ])
+}
+
+// Handle one client envelope; [send] queues one envelope
+// object back. RPC errors are rpc.error, never a dropped
+// connection.
+pub fn handle_ws_message(dispatch: &Dispatch, state: &mut ConnState,
+                         send: &dyn Fn(Json), text: &str) {
+    let envelope = match crate::json::parse(text) {
+        Err(_) => {
+            send(obj(vec![
+                fld("type", s("server.error")),
+                fld("error", obj(vec![
+                    fld("message", s("invalid JSON envelope"))])),
+            ]));
+            return;
+        }
+        Ok(envelope) => envelope,
+    };
+    let id_of = |envelope: &Json| {
+        jfind("id", envelope).map(jclone).unwrap_or(Json::Null)
+    };
+    match str_field("type", &envelope).as_deref() {
+        Some("rpc") => {
+            let id = id_of(&envelope);
+            let method_ = str_field_default("method", "", &envelope);
+            let params = jfind("params", &envelope).map(jclone)
+                .unwrap_or_else(|| obj(vec![]));
+            match rpc(dispatch, state, &method_, &params) {
+                Ok(result) => {
+                    send(obj(vec![
+                        fld("type", s("rpc.result")),
+                        fld("id", jclone(&id)),
+                        fld("result", jclone(&result)),
+                    ]));
+                    if method_ == "thread/start" {
+                        if let Some(thread) = jfind("thread", &result) {
+                            send(notification("thread/started",
+                                obj(vec![fld("thread",
+                                             jclone(thread))])));
+                        }
+                    }
+                }
+                Err(message) => send(obj(vec![
+                    fld("type", s("rpc.error")),
+                    fld("id", id),
+                    fld("error", obj(vec![
+                        fld("code", Json::Number("-32000".into())),
+                        fld("message", s(&message)),
+                    ])),
+                ])),
+            }
+        }
+        Some("thread.watch") => {
+            if let Some(thread_id) = str_field("threadId", &envelope) {
+                state.watched.insert(thread_id, ());
+            }
+        }
+        Some("thread.unwatch") => {
+            if let Some(thread_id) = str_field("threadId", &envelope) {
+                state.watched.remove(&thread_id);
+            }
+        }
+        Some(kind @ ("provider.save" | "provider.delete"
+                     | "provider.trash" | "provider.restore")) => {
+            let id = id_of(&envelope);
+            let fail = |message: &str| {
+                send(obj(vec![
+                    fld("type", s("server.error")),
+                    fld("id", jclone(&id)),
+                    fld("message", s(message)),
+                ]));
+            };
+            let synced = |reply: Json| {
+                match crate::cxu_web::sync_relays() {
+                    Ok(()) => send(reply),
+                    Err(message) => fail(&message),
+                }
+            };
+            match kind {
+                "provider.save" => {
+                    let provider = jfind("provider", &envelope)
+                        .map(jclone).unwrap_or_else(|| obj(vec![]));
+                    match crate::cxu_web::save_provider(
+                        provider, str_field("apiKey", &envelope),
+                        str_field("mergeIntoProviderId", &envelope)) {
+                        Err(message) => fail(&message),
+                        Ok(saved) => synced(obj(vec![
+                            fld("type", s("provider.saved")),
+                            fld("id", jclone(&id)),
+                            fld("provider",
+                                crate::cxu_web::project_provider_public(
+                                    saved)),
+                        ])),
+                    }
+                }
+                "provider.delete" => {
+                    let provider_id = str_field_default(
+                        "providerId", "", &envelope);
+                    match crate::cxu_web::delete_provider(&provider_id) {
+                        Err(message) => fail(&message),
+                        Ok(()) => synced(obj(vec![
+                            fld("type", s("provider.deleted")),
+                            fld("id", jclone(&id)),
+                            fld("providerId", s(&provider_id)),
+                        ])),
+                    }
+                }
+                "provider.trash" => {
+                    let provider_id = str_field_default(
+                        "providerId", "", &envelope);
+                    match crate::cxu_web::trash_provider(&provider_id) {
+                        Err(message) => fail(&message),
+                        Ok(_) => synced(obj(vec![
+                            fld("type", s("provider.trashed")),
+                            fld("id", jclone(&id)),
+                            fld("providerId", s(&provider_id)),
+                        ])),
+                    }
+                }
+                _ => {
+                    let provider_id = str_field_default(
+                        "providerId", "", &envelope);
+                    match crate::cxu_web::restore_provider(&provider_id) {
+                        Err(message) => fail(&message),
+                        Ok(restored) => synced(obj(vec![
+                            fld("type", s("provider.restored")),
+                            fld("id", jclone(&id)),
+                            fld("provider",
+                                crate::cxu_web::project_provider_public(
+                                    restored)),
+                        ])),
+                    }
+                }
+            }
+        }
+        Some("provider.activate") => {
+            let provider_id =
+                str_field_default("providerId", "", &envelope);
+            let mut activation = vec![
+                fld("providerId", s(&provider_id)),
+                fld("modelProvider", s(&provider_id)),
+                fld("restartedAt", num(now_s())),
+            ];
+            activation.extend(opt_str("model",
+                str_field("model", &envelope)));
+            activation.extend(opt_str("groupId",
+                str_field("groupId", &envelope)));
+            send(obj(vec![
+                fld("type", s("provider.activated")),
+                fld("id", id_of(&envelope)),
+                fld("activation", obj(activation)),
+            ]));
+        }
+        Some("heartbeat.ping") => send(obj(vec![
+            fld("type", s("heartbeat.pong")),
+            fld("id", id_of(&envelope)),
+            fld("sentAt", jfind("sentAt", &envelope).map(jclone)
+                .unwrap_or(Json::Null)),
+            fld("receivedAt", num(now_s() * 1000.0)),
+        ])),
+        Some("heartbeat.pong") => {}
+        Some("serverResponse") => {
+            // permission/form server requests are not issued
+            // by this stage; accept and drop
+        }
+        Some(other) => {
+            let message =
+                format!("unsupported envelope type: {}", other);
+            send(obj(vec![
+                fld("type", s("server.error")),
+                fld("id", id_of(&envelope)),
+                fld("message", s(&message)),
+                fld("error", obj(vec![
+                    fld("message", s(&message))])),
+            ]));
+        }
+        None => send(obj(vec![
+            fld("type", s("server.error")),
+            fld("error", obj(vec![
+                fld("message", s("envelope type is required"))])),
+        ])),
+    }
+}
+
+pub fn heartbeat_envelope(state: &mut ConnState) -> Json {
+    state.heartbeat_seq += 1;
+    obj(vec![
+        fld("type", s("heartbeat.ping")),
+        fld("id", Json::Number(state.heartbeat_seq.to_string())),
+        fld("sentAt", num(now_s() * 1000.0)),
+    ])
+}

@@ -1,5 +1,5 @@
 /* RT-TODO: continuation of previous part (split mid-declaration)
-                           (match terminal.crate::shell_registry::Completed {
+                           match (match terminal.crate::shell_registry::Completed {
                             Some(completed) => Int64.of_int completed
                             None => crate::message::NowMs ())
                          ()));
@@ -15,236 +15,198 @@
                  admit_synthetic text None metadata;
                  Ok(no_content)))
 
-/* Session.wait delegates to SessionExecution.awaitIdle. */
+/* crate::session::wait delegates to SessionExecution.awaitIdle. */
 
 }}
 */
 pub type RtAny = String; // RT-TODO: placeholder type
-pub fn session_wait(ctx: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id _session ->
-      crate::session_execution::AwaitIdle session_id;
+pub fn session_wait(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, _session|
+      crate::session_execution::await_idle(session_id);
       Ok(no_content))
 }
-pub fn session_background(ctx: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
-      let backgrounded = crate::background_jobs::BackgroundAll session_id in
-      if backgrounded <> [] then
-        publish_enqueued ctx
-          (crate::session_deep::Admit ctx.deep ~session_id
-             ~id:(crate::message::CreateId ()) ~kind:"synthetic"
-             ~payload:
-               (Json.Object
+pub fn session_background(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
+      let backgrounded = crate::background_jobs::background_all(session_id) ;
+      if backgrounded != [] {
+        publish_enqueued(ctx,crate::session_deep::admit(ctx.deep,session_id,(crate::message::create_id()),"synthetic",
+               (crate::json::Json::Object
                   [
                     ( "text",
-                      Json.String
-                        (crate::background_jobs::BackgroundSyntheticText
-                           backgrounded) );
-                  ])
-             ~delivery:"steer"
-             ~admitted_after:(List.length (crate::session::History session)));
+                      crate::json::Json::String
+                        (crate::background_jobs::background_synthetic_text(backgrounded)) ),
+                  ]),"steer",(crate::server_handlers::rt_list_length(&crate::session::history(session))))) };
       Ok(no_content))
 
 /* SessionEnvironment global service; cleared on session remove. */
 }
-pub fn session_environment(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id _session ->
-      let* payload = parse_body request in
-      match crate::json::Find "variables" payload {
-      Some (Json.Object fields) =>
+pub fn session_environment(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, _session|
+      let payload = parse_body(request)? ;
+      match crate::json::find("variables",payload) {
+      Some(crate::json::Json::Object fields) =>
           let variables =
-            List.filter_map
-              (|key, value|
+            crate::server_handlers::rt_list_filter_map(,key, value,
                 match value {
-                Json.String value => Some (key, Value)
-                _ => None)
-              fields
+                crate::json::Json::String value => Some(key, Value),
+                _ => None,fields)
           in
-          crate::session_environment::Set crate::session_environment::Global session_id variables;
+          crate::session_environment::set(crate::session_environment::global,session_id,variables);,
           Ok(no_content)
       _ =>
           Error
-            (invalid_request ~field:"variables" "variables is required"))
+            (invalid_request("variables","variables is required")))
 }}}
-pub fn session_view(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
-      let* payload = parse_body request in
-      match crate::json::Find "idle" payload {
+pub fn session_view(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
+      let payload = parse_body(request)? ;
+      match crate::json::find("idle",payload) {
       Some(idle) => (
-          match crate::json::AsInt idle {
+          match crate::json::as_int(idle) {
           Some(millis) =>
-              crate::session_view::ApplyView session
-                ~idle:(Int64.of_int millis);
+              crate::session_view::apply_view(session,(crate::server_handlers::rt_int64_of_int(millis)));
               /* viewed state is server-global: persist the
                  watermark row-only so other clients/terminals
                  see the ack without a later save */
               (match
-                 ( crate::session_deep::DbOf ctx.deep,
-                   session.crate::session::TimeViewed )
-               with
+                 ( crate::session_deep::db_of(ctx.deep),
+                   session.time_viewed ) { },
                Some(db), Some(viewed) =>
-                   ignore
-                     (crate::sqlite_store::MarkSessionViewed db session_id
-                        ~viewed)
-               _ => ());
+                   crate::server_handlers::rt_ignore(crate::sqlite_store::mark_session_viewed(db,session_id,viewed)),
+               _ => ());,
               Ok(no_content)
-          None =>
-              Error (invalid_request ~field:"idle" "idle must be a number"))
-      None => Error (invalid_request ~field:"idle" "idle is required"))
+          None =>,
+              Err(invalid_request("idle","idle must be a number")))
+      None => Err(invalid_request("idle","idle is required")))
 }}}
-pub fn context_messages(session: RtAny) {
+pub fn context_messages(session: RtAny) -> RtAny /*RT-TODO: return type*/ {
   /* Active context: messages after the latest completed compaction
-     checkpoint, mirroring Compaction.window_history. */
-  crate::compaction::WindowHistory (crate::session::History session)
+     checkpoint, mirroring crate::compaction::window_history. */
+  crate::compaction::window_history(crate::session::history(session))
 }
-pub fn session_context(ctx: RtAny, params: RtAny) {
-  with_session ctx params (fun _session_id session ->
-      Ok
-        (data_response
-           (Json.Array
-              (List.map crate::session_cmd::PublicMessageJson (context_messages session)))))
+pub fn session_context(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|_session_id, session|
+      Ok(data_response(crate::json::Json::Array
+              (crate::server_handlers::rt_list_map(crate::session_cmd::public_message_json,context_messages(session))))))
 }
-pub fn message_chars(message: RtAny) {
-  String.length (crate::json::ToString (crate::session_cmd::JsonOfMessageJson (crate::message_json::ToJson message)))
+pub fn message_chars(message: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::server_handlers::rt_string_length((crate::json::to_string(crate::session_cmd::json_of_message_json(crate::message_json::to_json(message)))))
 }
-pub fn session_context_usage(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
+pub fn session_context_usage(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
       let top_items =
-        Option.value
-          (Option.bind (crate::http_server::QueryParam request "topItems")
-             int_of_string_opt)
-          ~default:12
-      in
-      ignore top_items;
-      let history = crate::session::History session in
-      let messages = context_messages session in
+        crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::http_server::query_param(request,"topItems"),crate::server_handlers::rt_int_of_string_opt),12)
+      ;
+      crate::server_handlers::rt_ignore(top_items);
+      let history = crate::session::history(session) ;
+      let messages = context_messages(session) ;
       let estimated =
-        List.fold_left (fun acc m -> acc + (message_chars m / 4)) 0 messages
-      in
+        crate::server_handlers::rt_list_fold_left(|acc, m| acc + (message_chars(m) / 4),0,messages)
+      ;
       let compactions =
-        List.fold_left
-          (fun acc message ->
+        crate::server_handlers::rt_list_fold_left(|acc, message|
             match message {
-            Message.Compaction _ => acc + 1
-            _ => acc)
-          0 history
+            crate::message::Json::Compaction _ => acc + 1,
+            _ => acc,0,history)
       in
-      Ok
-        (data_response
-           (Json.Object
+      Ok(data_response(crate::json::Json::Object
               [
-                ("sessionID", Json.String session_id);
+                ("sessionID", crate::json::Json::String session_id),
                 ( "throughSeq",
-                  Json.Number (string_of_int (List.length history)) );
-                ("compacted", Json.Bool (compactions > 0));
-                ("compactionCount", Json.Number (string_of_int compactions));
-                ("estimatedTotal", Json.Number (string_of_int estimated));
-                ("window", Json.Number "0");
-                ("cache", Json.Object []);
-                ("media", Json.Object []);
-                ("prompt", Json.Object []);
-                ("buckets", Json.Array []);
-                ("steps", Json.Array []);
+                  crate::json::Json::Number (crate::server_handlers::rt_string_of_int(crate::server_handlers::rt_list_length(history))) ),
+                ("compacted", crate::json::Json::Bool (compactions > 0)),
+                ("compactionCount", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(compactions))),
+                ("estimatedTotal", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(estimated))),
+                ("window", crate::json::Json::Number "0"),
+                ("cache", crate::json::Json::Object []),
+                ("media", crate::json::Json::Object []),
+                ("prompt", crate::json::Json::Object []),
+                ("buckets", crate::json::Json::Array []),
+                ("steps", crate::json::Json::Array []),
               ])))
 }}
-pub fn session_context_raw(ctx: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id session ->
-      let messages = context_messages session in
+pub fn session_context_raw(ctx: super::Context, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, session|
+      let messages = context_messages(session) ;
       let parts =
-        List.mapi
-          (fun index message ->
-            let chars = message_chars message in
-            Json.Object
+        crate::server_handlers::rt_list_mapi(|index, message|
+            let chars = message_chars(message) ;
+            crate::json::Json::Object
               [
-                ("index", Json.Number (string_of_int index));
-                ("slot", Json.String "messages");
-                ("wire", Json.String (crate::message::TypeName message));
+                ("index", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(index))),
+                ("slot", crate::json::Json::String "messages"),
+                ("wire", crate::json::Json::String (crate::message::type_name(message))),
                 ( "role",
-                  Json.String
+                  crate::json::Json::String
                     (match message {
-                    Message.User _ => "user"
-                    Message.Assistant _ => "assistant"
+                    crate::message::Json::User _ => "user"
+                    crate::message::Json::Assistant _ => "assistant",
                     _ => "system") );
-                ("category", Json.String (crate::message::TypeName message));
-                ("title", Json.String (crate::message::TypeName message));
-                ("chars", Json.Number (string_of_int chars));
-                ("tokens", Json.Number (string_of_int (chars / 4)));
-                ("offsetTokens", Json.Number "0");
-              ])
-          messages
-      in
-      Ok
-        (data_response
-           (Json.Object
+                ("category", crate::json::Json::String (crate::message::type_name(message)));
+                ("title", crate::json::Json::String (crate::message::type_name(message)));
+                ("chars", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(chars)));
+                ("tokens", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(chars / 4)));
+                ("offsetTokens", crate::json::Json::Number "0");
+              ],messages)
+      ;
+      Ok(data_response(crate::json::Json::Object
               [
-                ("sessionID", Json.String session_id);
+                ("sessionID", crate::json::Json::String session_id),
                 ( "throughSeq",
-                  Json.Number
-                    (string_of_int (List.length (crate::session::History session))) );
-                ("source", Json.String "history");
-                ("measuredPrompt", Json.Number "0");
-                ("parts", Json.Array parts);
+                  crate::json::Json::Number
+                    (crate::server_handlers::rt_string_of_int(crate::server_handlers::rt_list_length(crate::session::history session))) ),
+                ("source", crate::json::Json::String "history"),
+                ("measuredPrompt", crate::json::Json::Number "0"),
+                ("parts", crate::json::Json::Array parts),
               ])))
 }}
-pub fn session_asset_info(row: crate::sqlite_store::AssetRow) {
+pub fn session_asset_info(row: crate::sqlite_store::AssetRow) -> RtAny /*RT-TODO: return type*/ {
   let opt name value fields =
     match value {
-    Some(value) => fields @ [ (name, Json.String value) ]
+    Some((value)) => crate::server_handlers::rt_append(fields, [ (name, crate::json::Json::String(value)) ]),
     None => fields
   in
   let opt_int name value fields =
     match value {
-    Some(value) => fields @ [ (name, Json.Number (string_of_int value)) ]
+    Some((value)) => crate::server_handlers::rt_append(fields, [ (name, crate::json::Json::Number((crate::server_handlers::rt_string_of_int(value)))) ]),
     None => fields
   in
   let fields =
-    [
-      ("id", Json.String row.asset_id);
-      ("sessionID", Json.String row.asset_session_id);
-      ("messageID", Json.String row.asset_message_id);
-    ]
-    |> opt "callID" row.asset_call_id
+    crate::server_handlers::rt_pipe([
+      ("id", crate::json::Json::String(row.asset_id)),
+      ("sessionID", crate::json::Json::String(row.asset_session_id)),
+      ("messageID", crate::json::Json::String(row.asset_message_id)),
+    ], opt) "callID" row.asset_call_id
+    |>,fields,
+    crate::server_handlers::rt_pipe(crate::server_handlers::rt_append(fields, [
+        ("source", crate::json::Json::String(row.asset_source)),
+        ("type", crate::json::Json::String(row.asset_type)),
+        ("mime", crate::json::Json::String(row.asset_mime)),
+      ]), opt) "name" row.asset_name
+    |>,fields| crate::server_handlers::rt_pipe(crate::server_handlers::rt_append(fields, [ ("key", crate::json::Json::String(row.asset_key)) ]), opt) "blobID" crate::server_handlers::rt_pipe(row.asset_blob_id, opt) "path" crate::server_handlers::rt_pipe(row.asset_path, opt) "environmentID" crate::server_handlers::rt_pipe(row.asset_environment_id, opt_int) "bytes" row.asset_bytes
     |> |fields|
-    fields
-    @ [
-        ("source", Json.String row.asset_source);
-        ("type", Json.String row.asset_type);
-        ("mime", Json.String row.asset_mime);
-      ]
-    |> opt "name" row.asset_name
-    |> |fields| fields @ [ ("key", Json.String row.asset_key) ]
-    |> opt "blobID" row.asset_blob_id
-    |> opt "path" row.asset_path
-    |> opt "environmentID" row.asset_environment_id
-    |> opt_int "bytes" row.asset_bytes
-    |> |fields|
-    (match (row.asset_width, row.asset_height) {
-     Some(width), Some(height) =>
-         fields
-         @ [
+    match crate::server_handlers::rt_pipe((match (row.asset_width, row.asset_height) {
+     Some((width)), Some((height)) =>
+         crate::server_handlers::rt_append(fields, [
              ( "size",
-               Json.Object
-                 [
-                   ("width", Json.Number (string_of_int width));
-                   ("height", Json.Number (string_of_int height));
-                 ] );
-           ]
-     _ => fields)
-    |> opt_int "durationMs" row.asset_duration_ms
-    |> opt "text" row.asset_text
-    |> |fields|
-    fields
-    @ [
+               crate::json::Json::Object([
+                   ("width", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(width))),
+                   ("height", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(height))),
+                 ]) ),
+           ]),
+     _ => fields), opt_int) "durationMs" crate::server_handlers::rt_pipe(row.asset_duration_ms, opt) "text" row.asset_text
+    |>,fields,
+    crate::server_handlers::rt_append(fields, [
         ( "time",
-          Json.Object
-            [
+          crate::json::Json::Object([
               ( "created",
-                Json.Number (Int64.to_string row.asset_time_created) );
+                crate::json::Json::Number (crate::server_handlers::rt_int64_to_string(row.asset_time_created)) ),
               ( "updated",
-                Json.Number (Int64.to_string row.asset_time_updated) );
-            ] );
-      ]
+                crate::json::Json::Number (crate::server_handlers::rt_int64_to_string(row.asset_time_updated)) ),
+            ]) ),
+      ])
   in
-  Json.Object fields
+  crate::json::Json::Object(fields)
 
 /* experimental.session.asset (session/asset.ts list): filters,
    distinct first appearance by key, type filter, order, keyset
@@ -252,222 +214,191 @@ pub fn session_asset_info(row: crate::sqlite_store::AssetRow) {
    distinct set. Rows come from the write-time index; a staged
    revert hides its message onward (sqlite query). */
 }}}}
-pub fn session_asset(ctx: RtAny, request: RtAny, params: RtAny) {
-  if not (crate::server_gap::FlagEnabled crate::server_gap::DefaultState "session_asset")
-  then
+pub fn session_asset(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  if ! (crate::server_gap::flag_enabled(crate::server_gap::default_state,"session_asset"))
+  {
     Error
-      (error "ServiceUnavailableError"
-         [ ("service", Json.String "session_asset") ]
-         "Session assets are off. Turn on the session_asset flag.")
-  else
-    with_session ctx params (fun session_id _session ->
+      (error("ServiceUnavailableError",[ ("service", crate::json::Json::String "session_asset") ],"Session assets are off. Turn on the session_asset flag.")) }
+  else {
+    with_session(ctx,params,|session_id, _session|
         let rows =
-          match crate::server_gap::DbOf crate::server_gap::DefaultState {
-          None => []
+          match crate::server_gap::db_of(crate::server_gap::default_state) {
+          None => [],
           Some(db) =>
               /* asset.ts list: follow the session (durable events
                  keep it current from here) and catch the index up
                  first, publishing the Added/Updated/Removed diff
                  (staged-revert hidden rows stay unpublished). */
-              crate::server_gap::SetAssetPublish crate::server_gap::DefaultState
-                (fun type_ sid row ->
-                  if type_ = "session.asset.removed" then
-                    crate::server_gap::RecordEvent crate::server_gap::DefaultState type_
-                      (Json.Object
+              crate::server_gap::set_asset_publish(crate::server_gap::default_state,type_, sid, row,
+                  if type_ == "session.asset.removed" {
+                    crate::server_gap::record_event(crate::server_gap::default_state,type_,crate::json::Json::Object
                          [
-                           ("sessionID", Json.String sid);
-                           ("assetID", Json.String row.asset_id);
-                         ])
-                  else
-                    crate::server_gap::RecordEvent crate::server_gap::DefaultState type_
-                      (Json.Object
+                           ("sessionID", crate::json::Json::String sid),
+                           ("assetID", crate::json::Json::String row.asset_id),
+                         ]) }
+                  else {
+                    crate::server_gap::record_event(crate::server_gap::default_state,type_,crate::json::Json::Object
                          [
-                           ("sessionID", Json.String sid);
-                           ("asset", session_asset_info row);
-                         ]));
-              ignore (crate::server_gap::AssetFollow crate::server_gap::DefaultState session_id);
-              crate::server_gap::AssetFollowSync crate::server_gap::DefaultState
-                session_id;
-              (match crate::sqlite_store::ListSessionAssets db session_id {
-               Ok(rows) => rows
-               Error _ => [])
+                           ("sessionID", crate::json::Json::String sid),
+                           ("asset", session_asset_info(row)),
+                         ]) });
+              crate::server_handlers::rt_ignore(crate::server_gap::asset_follow(crate::server_gap::default_state,session_id));
+              crate::server_gap::asset_follow_sync(crate::server_gap::default_state,session_id);
+              match (match crate::sqlite_store::list_session_assets(db,session_id) {
+               Ok(rows) => rows(Error) _ => [])
         in
-        let source = crate::http_server::QueryParam request "source" in
-        let message_id = crate::http_server::QueryParam request "messageID" in
+        let source = crate::http_server::query_param(request,"source") ;
+        let message_id = crate::http_server::query_param(request,"messageID") ;
         let rows =
-          List.filter
-            (|row : crate::sqlite_store::AssetRow|
-              (match source {
-               None => true
+          crate::server_handlers::rt_list_filter(,row : crate::sqlite_store::AssetRow,
+              match (match source {
+               None => true,
                Some(source) => row.asset_source = source)
               &&
               match message_id {
-              None => true
-              Some(id) => row.asset_message_id = id)
-            rows
+              None => true,
+              Some(id) => row.asset_message_id = id,rows)
         in
         let distinct =
-          if crate::http_server::QueryParam request "distinct" = Some("true") then
-            let seen = Hashtbl.create 16 in
-            List.filter
-              (|row : crate::sqlite_store::AssetRow|
-                if Hashtbl.mem seen row.asset_key then false
-                else {
-                  Hashtbl.add seen row.asset_key ();
+          if crate::http_server::query_param(request,"distinct") == Some("true") {
+            let mut seen = crate::server_handlers::rt_hashtbl_create(16) } ;
+            crate::server_handlers::rt_list_filter(,row : crate::sqlite_store::AssetRow,
+                if crate::server_handlers::rt_hashtbl_mem(seen,row.asset_key) { false }
+                else { {
+                  crate::server_handlers::rt_hashtbl_add(&mut seen,row.asset_key,);
                   true
-                })
-              rows
+                } },rows)
           else rows
-        in
-        let types = fst (query_array_ensure request "type") in
+        ;
+        let types = crate::server_handlers::rt_fst(query_array_ensure(request,"type")) ;
         let typed =
           match types {
-          [] => distinct
-          _ =>
-              List.filter
-                (|row : crate::sqlite_store::AssetRow|
-                  List.mem row.asset_type types)
-                distinct
+          [] => distinct, _ =>
+              crate::server_handlers::rt_list_filter(,row : crate::sqlite_store::AssetRow,
+                  crate::server_handlers::rt_list_mem(row.asset_type,types),distinct)
         in
-        let desc = crate::http_server::QueryParam request "order" = Some("desc") in
-        let ordered = if desc then List.rev typed else typed in
+        let desc = crate::http_server::query_param(request,"order") == Some("desc") ;
+        let ordered = if desc { crate::server_handlers::rt_list_rev(typed) } else { typed } ;
         let after =
-          match crate::http_server::QueryParam request "cursor" {
+          match crate::http_server::query_param(request,"cursor") {
           Some(cursor) => (
-              match String.split_on_char '.' cursor {
-              [ seq; position ] => (
-                  match (int_of_string_opt seq, int_of_string_opt position) {
-                  Some(seq), Some(position) => Some (seq, Position)
-                  _ => None)
-              _ => None)
+              match crate::server_handlers::rt_string_split_on_char('.',&cursor) {
+              [ seq, position ] => (
+                  match (crate::server_handlers::rt_int_of_string_opt(&seq), crate::server_handlers::rt_int_of_string_opt(&position)) {
+                  Some(seq), Some(position) => Some(seq, Position),
+                  _ => None),
+              _ => None),
           None => None
         in
         let remaining =
           match after {
-          None => ordered
-          Some (seq, Position) =>
-              let drop = function
+          None => ordered(Some) (seq, Position) =>
+              let drop =,__arg, match __arg {
                 [] => []
-                (row : crate::sqlite_store::AssetRow) :: rest =>
+                crate::server_handlers::rt_cons((row : crate::sqlite_store::AssetRow), rest) =>
                     let sign =
-                      compare (row.asset_seq, row.asset_position)
-                        (seq, Position)
-                    in
-                    if (if desc then sign < 0 else sign > 0) then row :: rest
-                    else drop rest
-              in
-              drop ordered
+                      crate::server_handlers::rt_compare(row.asset_seq, row.asset_position,seq, Position)}
+                    ;
+                    if (if desc { sign < 0 } else { sign > 0 }) crate::server_handlers::rt_cons({ row }, rest)
+                    else drop(rest)
+              ;
+              drop(ordered)
         in
         let limit =
           match
-            Option.bind (crate::http_server::QueryParam request "limit")
-              int_of_string_opt
-          with
-          Some(limit) when limit > 0 => limit
-          _ => 100
-        in
-        let page = List.filteri (fun i _ -> i < Limit) remaining in
-        let more = List.length remaining > List.length page in
+            match crate::server_handlers::rt_option_bind(crate::http_server::query_param(request,"limit"),crate::server_handlers::rt_int_of_string_opt) {
+          Some(limit) if limit > 0 => limit }, _ => 100
+        ;
+        let page = crate::server_handlers::rt_list_filteri(,i, _, i < Limit,remaining) ;
+        let more = crate::server_handlers::rt_list_length(&remaining) > crate::server_handlers::rt_list_length(&page) ;
         let cursor =
-          match (more, List.rev page) {
-          true, (pub last: crate::sqlite_store::AssetRow) :: RtAny =>
-              Json.Object
+          match (more, crate::server_handlers::rt_list_rev(page)) {
+          true, crate::server_handlers::rt_cons((pub last: crate::sqlite_store::AssetRow), RtAny) =>
+              crate::json::Json::Object
                 [
                   ( "next",
-                    Json.String
-                      (Printf.sprintf "%d.%d" last.asset_seq
-                         last.asset_position) ),
-                ]
-          _ => Json.Object []
+                    crate::json::Json::String
+                      (format!( "{}.{}",last.asset_seq,last.asset_position)) ),
+                ],
+          _ => crate::json::Json::Object []
         in
         let counts =
-          if crate::http_server::QueryParam request "counts" = Some("true") then
+          if crate::http_server::query_param(request,"counts") == Some("true") {
             let count type_ =
-              List.length
-                (List.filter
-                   (|pub row: crate::sqlite_store::AssetRow|
-                     row.asset_type = type_)
-                   distinct)
-            in
+              crate::server_handlers::rt_list_length(&crate::server_handlers::rt_list_filter(|pub row: crate::sqlite_store::AssetRow|
+                     row.asset_type = type_,distinct)) }
+            ;
             [
               ( "counts",
-                Json.Object
+                crate::json::Json::Object
                   [
-                    ("image", Json.Number (string_of_int (count "image"))),
-                    ("video", Json.Number (string_of_int (count "video")));
-                    ("audio", Json.Number (string_of_int (count "audio")));
+                    ("image", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(count("image")))),
+                    ("video", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(count("video")))),
+                    ("audio", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(count("audio")))),
                     ( "document",
-                      Json.Number (string_of_int (count "document")) );
-                  ] );
+                      crate::json::Json::Number (crate::server_handlers::rt_string_of_int(count("document"))) ),
+                  ] ),
             ]
           else []
-        in
-        Ok
-          (crate::http_server::JsonResponse
-             (Json.Object
-                ([
+        ;
+        Ok(crate::http_server::json_response(crate::json::Json::Object
+                (crate::server_handlers::rt_append([
                    ( "data",
-                     Json.Array (List.map session_asset_info page) );
-                   ("cursor", Cursor);
-                 ]
-                @ counts))))
-}}}}}}}}}}}
-pub fn session_log_frame(session_id: RtAny, event: crate::sqlite_store::DurableEvent) {
-  "data: "
-  ^ crate::json::ToString
-      (Json.Object
+                     crate::json::Json::Array (crate::server_handlers::rt_list_map(session_asset_info,page)) ),
+                   ("cursor", Cursor),
+                 ], counts)))))
+}}}}}}}}} }}}
+pub fn session_log_frame(session_id: String, event: crate::sqlite_store::DurableEvent) -> String /*RT-TODO: return type*/ {
+  format!("{}{}", "data: ", crate::json::to_string((crate::json::Json::Object
          [
-           ("id", Json.String event.event_id),
-           ("type", Json.String event.type_);
-           ("aggregateID", Json.String session_id);
-           ("seq", Json.Number (string_of_int event.seq));
-           ("created", Json.Number (Int64.to_string event.created));
-           ("data", event.data);
-         ])
-  ^ "\n\n"
+           ("id", crate::json::Json::String event.event_id),
+           ("type", crate::json::Json::String event.type_),
+           ("aggregateID", crate::json::Json::String session_id),
+           ("seq", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(event.seq))),
+           ("created", crate::json::Json::Number (crate::server_handlers::rt_int64_to_string(event.created))),
+           ("data", event.data),
+         ])))
+  + "\n\n"
 
 /* Replay frames + watermark for session.log; the serve loop's
    follow tail reuses the frame shape for live durable rows. */
 }
-pub fn session_log_replay(session_id: RtAny, after: RtAny) {
-  match crate::server_gap::DbOf crate::server_gap::DefaultState {
-  None => ([], None)
+pub fn session_log_replay(session_id: String, after: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  match crate::server_gap::db_of(crate::server_gap::default_state) {
+  None => ([], None),
   Some(db) =>
-      let watermark = crate::sqlite_store::EventLatestSeq db session_id in
+      let watermark = crate::sqlite_store::event_latest_seq(db,session_id) ;
       let read cursor acc =
         let page =
-          crate::sqlite_store::EventLogRead db ~aggregate_id:session_id
-            ~after:cursor ~limit:512 ()
-        in
+          crate::sqlite_store::event_log_read(db,session_id,cursor,512,)
+        ;
         match page {
-        [] => List.rev acc
+        [] => crate::server_handlers::rt_list_rev(acc),
         _ =>
-            let last = List.nth page (List.length page - 1) in
-            let acc = List.rev_append page acc in
-            (match watermark {
-             Some(target) when last.crate::sqlite_store::Seq >= target =>
-                 List.rev acc
-             _ => read last.crate::sqlite_store::Seq acc)
+            let last = crate::server_handlers::rt_list_nth(page,crate::server_handlers::rt_list_length(&page,- 1)) ;
+            let acc = crate::server_handlers::rt_list_rev_append(page,acc) ;
+            match (match watermark {
+             Some((target)) if last.seq >= target =>
+                 crate::server_handlers::rt_list_rev(acc),
+             _ => read(last.acc))
       in
-      (read after [], Watermark)
+      (read(after,[]), Watermark)
 }}}}
-pub fn session_log_synced_frame(session_id: RtAny, watermark: RtAny) {
-  "data: "
-  ^ crate::json::ToString
-      (Json.Object
+pub fn session_log_synced_frame(session_id: String, watermark: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  format!("{}{}", "data: ", crate::json::to_string((crate::json::Json::Object
          ([
-            ("type", Json.String "log.synced");
-            ("aggregateID", Json.String session_id);
+            ("type", crate::json::Json::String "log.synced"),
+            ("aggregateID", crate::json::Json::String session_id),
           ]
          @
          match watermark {
-         Some(seq) when seq >= 0 =>
-             [ ("seq", Json.Number (string_of_int seq)) ]
-         _ => []))
-  ^ "\n\n"
+         Some(seq) if seq >= 0 =>
+             [ ("seq", crate::json::Json::Number (crate::server_handlers::rt_string_of_int(seq))) ],
+         _ => []))))
+  + "\n\n"
 }}
-pub fn session_log(ctx: RtAny, request: RtAny, params: RtAny) {
-  with_session ctx params (fun session_id _session ->
+pub fn session_log(ctx: super::Context, request: crate::http_server::Request, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  with_session(ctx,params,|session_id, _session|
       /* bus.ts log: replay durable rows with seq > after (default
          -1) through the captured watermark, then one log.synced
          marker (seq omitted when the log is empty). follow=true
@@ -475,484 +406,412 @@ pub fn session_log(ctx: RtAny, request: RtAny, params: RtAny) {
          replays the same watermark then tails live durable rows;
          this handler answers the replay alone. */
       let after =
-        Option.value
-          (Option.bind (crate::http_server::QueryParam request "after")
-             int_of_string_opt)
-          ~default:(-1)
-      in
+        crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::http_server::query_param(request,"after"),crate::server_handlers::rt_int_of_string_opt),(-1))
+      ;
       /* The original's default serve does not persist durable
          events (Bus persist=false): session.log answers only the
          log.synced watermark marker, no replay frames, chunked
          with no cache-control (dual-serve par190). */
-      let _events, watermark = session_log_replay session_id after in
-      let synced = session_log_synced_frame session_id watermark in
-      Ok
-        {
-          crate::http_server::Status = 200;
+      let _events, watermark == session_log_replay(session_id,after) ;
+      let synced = session_log_synced_frame(session_id,watermark) ;
+      Ok({
+          crate::http_server::Status == 200;
           headers =
-            [ ("content-type", "text/event-stream"); ("x-chunked", "") ];
+            [ ("content-type", "text/event-stream"), ("x-chunked", "") ];
           body = synced;
-        })
+        }))
 }
-pub fn stats_local_date(timezone: RtAny, ms: RtAny) {
+pub fn stats_local_date(timezone: RtAny, ms: RtAny) -> RtAny /*RT-TODO: return type*/ {
   /* Activity day in the requested zone: TZ env + localtime. */
-  let previous = Sys.getenv_opt "TZ" in
-  Unix.putenv "TZ" timezone;
-  let tm = Unix.localtime (float_of_int ms /. 1000.) in
-  (match previous {
-   Some(value) => Unix.putenv "TZ" value
-   None => Unix.putenv "TZ" "UTC");
-  Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
-    (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+  let previous = crate::server_handlers::rt_sys_getenv_opt("TZ") ;
+  crate::server_handlers::rt_unix_putenv("TZ",timezone);
+  let tm = crate::server_handlers::rt_unix_localtime((crate::server_handlers::rt_float_of_int(ms) / 1000.)) ;
+  match (match previous {
+   Some((value)) => crate::server_handlers::rt_unix_putenv("TZ",value),
+   None => crate::server_handlers::rt_unix_putenv("TZ","UTC"));
+  format!("{}-{}-{}",tm.Unix.tm_year + 1900,tm.Unix.tm_mon + 1,tm.Unix.tm_mday)
 }}
-pub fn session_stats(ctx: RtAny, request: RtAny) {
+pub fn session_stats(ctx: super::Context, request: crate::http_server::Request) -> RtAny /*RT-TODO: return type*/ {
   let timezone =
-    Option.value (crate::http_server::QueryParam request "timezone")
-      ~default:"UTC"
-  in
+    crate::server_handlers::rt_option_value(crate::http_server::query_param(request,"timezone"),"UTC")
+  ;
   let timezone_ok =
     timezone = "UTC"
-    || Sys.file_exists ("/usr/share/zoneinfo/" ^ timezone)
-  in
-  if not timezone_ok then
-    Error (invalid_request ("Invalid time zone: " ^ timezone))
-  else
-    let now = int_of_float (Unix.gettimeofday () *. 1000.) in
+    || crate::server_handlers::rt_sys_file_exists((format!("{}{}", "/usr/share/zoneinfo/", timezone)))
+  ;
+  if ! timezone_ok({
+    Err(invalid_request(format!("{}{}", "Invalid time zone: ", timezone))) })
+  else {
+    let now = crate::server_handlers::rt_int_of_float((crate::server_handlers::rt_unix_gettimeofday() * 1000.)) } ;
     /* NumberFromString: fractional milliseconds parse, then the
        range math is on the number; a non-number is a schema
        rejection (kind Query), not a silent default. */
     let number_param name =
-      match crate::http_server::QueryParam request name {
-      None => Ok(None)
+      match crate::http_server::query_param(request,name) {
+      None => Ok((None)),
       Some(raw) => (
-          match float_of_string_opt raw {
-          Some(value) when Float.is_finite value =>
-              Ok (Some (int_of_float value))
-          _ => Error (defect_error ()))
+          match crate::server_handlers::rt_float_of_string_opt(&raw) {
+          Some((value)) if crate::server_handlers::rt_float_is_finite(value) =>
+              Ok((Some(crate::server_handlers::rt_int_of_float(value)))),
+          _ => Err(defect_error()))
     in
-    match (number_param "from", number_param "to") {
-    Error response, _ | _, Error response => Error response
-    Ok(explicit_from), Ok(explicit_to) =>
-    let to_ = Option.value explicit_to ~default:now in
+    match (number_param("from"), number_param("to")) {
+    Err(response), _ | _, Err(response) => Err(response),
+    Ok(explicit_from), Ok((explicit_to)) =>
+    let to_ = crate::server_handlers::rt_option_value(explicit_to,now) ;
     match explicit_from {
-    Some(from) when from >= to_ =>
-        Error (invalid_request "Stats range must end after it starts")
+    Some((from)) if from >= to_ =>,
+        Err(invalid_request("Stats range must end after it starts"))
     _ =>
         /* projectID = input.projectID || undefined: empty is absent. */
         let project =
-          match crate::http_server::QueryParam request "project" {
-          Some("") | None => None
+          match crate::http_server::query_param(request,"project") {
+          Some(("")) | None => None
           some => some
         in
         let sessions =
-          crate::session_store::List ctx.store ~limit:max_int ()
-          |> List.filter (|session|
+          crate::session_store::List ctx.store ~limit:crate::server_handlers::rt_pipe(max_int(), crate::server_handlers::rt_list_filter) (,session,
                  match project {
-                 None => true
-                 Some(project) => session.crate::session::Projectid = project)
+                 None => true,
+                 Some(project) => session.projectID = project)
         in
         /* Fork rule: a forked session counts only messages at or
            after its creation. */
         let in_scope session message =
-          match session.crate::session::Fork {
-          None => true
+          match session.fork {
+          None => true,
           Some(_) =>
-              crate::message::TimeCreated message >= session.crate::session::TimeCreated
-        in
-        let messages =
-          List.concat_map
-            (|listed|
+              crate::message::time_created(message) >= session.messages ==
+          crate::server_handlers::rt_list_concat_map(,listed,
               /* listed may be metadata; scan history uncached */
               let session =
-                Option.value
-                  (crate::session_store::LoadUncached ctx.store listed.crate::session::Id)
-                  ~default:listed
-              in
-              crate::session::History session
-              |> List.filter (in_scope session)
-              |> List.map (|message| (session, Message)))
-            sessions
+                crate::server_handlers::rt_option_value(crate::session_store::load_uncached(ctx.store,listed.id),listed)
+              ;
+              crate::server_handlers::rt_pipe(crate::session::history(session), crate::server_handlers::rt_list_filter) crate::server_handlers::rt_pipe((in_scope(session)), crate::server_handlers::rt_list_map) (,message| (session, Message)),sessions)
         in
         let from =
           match explicit_from {
-          Some(from) => from
+          Some((from)) => from,
           None =>
               let times =
-                List.filter_map
-                  (|_session, message|
+                crate::server_handlers::rt_list_filter_map(,_session, message,
                     match message {
-                    Message.User _ | Message.Assistant _ =>
+                    crate::message::Json::User _ | crate::message::Json::Assistant _ =>
                         let time =
-                          Int64.to_int (crate::message::TimeCreated message)
-                        in
-                        if time < to_ then Some(time) else None
-                    _ => None)
-                  messages
+                          crate::server_handlers::rt_int64_to_int(crate::message::time_created(message))
+                        ;
+                        if time < to_({ Some(time) }) else { None
+                    _ } => None,messages)
               in
               (match times {
-               [] => to_
-               first :: rest => List.fold_left min first rest)
+               [] => to_(crate::server_handlers::rt_cons(first, rest)) => crate::server_handlers::rt_list_fold_left(crate::server_handlers::rt_min,first,rest))
         in
         let in_range message =
-          let time = Int64.to_int (crate::message::TimeCreated message) in
+          let time = crate::server_handlers::rt_int64_to_int((crate::message::time_created(message))) ;
           time >= from && time < to_
-        in
+        ;
         let ranged =
-          List.filter (|_s, m| in_range m) messages
-        in
-        let session_ids = Hashtbl.create 16 in
-        let subagent_ids = Hashtbl.create 16 in
-        let prompts = ref 0 in
-        let steps = ref 0 in
-        let clamp value = max 0. value in
-        let tokens = ref crate::session::ZeroTokens in
+          crate::server_handlers::rt_list_filter(,_s, m, in_range(m),messages)
+        ;
+        let mut session_ids = crate::server_handlers::rt_hashtbl_create(16) ;
+        let mut subagent_ids = crate::server_handlers::rt_hashtbl_create(16) ;
+        let prompts = crate::server_handlers::rt_ref(0) ;
+        let steps = crate::server_handlers::rt_ref(0) ;
+        let clamp value = crate::server_handlers::rt_max(0. value) ;
+        let tokens = crate::server_handlers::rt_ref(crate::session::zero_tokens) ;
         let add_tokens (value : crate::message::Tokens) =
-          let current = !tokens in
-          tokens :=
+          let current = !*tokens ;
+          tokens =
             {
-              crate::session::Input =
-                current.input + int_of_float (clamp value.input);
-              output = current.output + int_of_float (clamp value.output);
+              crate::session::Input ==
+                current.input + crate::server_handlers::rt_int_of_float((clamp(value.input)));
+              output = current.output + crate::server_handlers::rt_int_of_float((clamp(value.output)));
               reasoning =
-                current.reasoning + int_of_float (clamp value.reasoning);
+                current.reasoning + crate::server_handlers::rt_int_of_float((clamp(value.reasoning)));
               cache_read =
-                current.cache_read + int_of_float (clamp value.cache_read);
+                current.cache_read + crate::server_handlers::rt_int_of_float((clamp(value.cache_read)));
               cache_write =
                 current.cache_write
-                + int_of_float (clamp value.cache_write);
+                + crate::server_handlers::rt_int_of_float((clamp(value.cache_write)));
             }
-        in
-        let cost = ref 0. in
-        let activity = Hashtbl.create 16 in
-        let models = Hashtbl.create 16 in
-        let model_order = ref [] in
-        let tools = Hashtbl.create 16 in
-        let tool_order = ref [] in
-        let unnamed_tool_totals = ref (0, 0, 0, 0) in
+        ;
+        let cost = crate::server_handlers::rt_ref(0). ;
+        let mut activity = crate::server_handlers::rt_hashtbl_create(16) ;
+        let mut models = crate::server_handlers::rt_hashtbl_create(16) ;
+        let model_order = crate::server_handlers::rt_ref([]) ;
+        let mut tools = crate::server_handlers::rt_hashtbl_create(16) ;
+        let tool_order = crate::server_handlers::rt_ref([]) ;
+        let unnamed_tool_totals = crate::server_handlers::rt_ref((0, 0, 0, 0)) ;
         /* Main totals from SQL aggregation when the database backs
            these sessions (stats.ts); the memory loop below then
            only feeds activity/models/tools. Compaction usage is
            added on top either way. */
         let sql_main =
-          match crate::server_gap::DbOf crate::server_gap::DefaultState {
-          None => None
+          match crate::server_gap::db_of(crate::server_gap::default_state) {
+          None => None,
           Some(db) =>
-              crate::sqlite_store::StatsMainUsage db
-                ~session_ids:
-                  (List.map (|session| session.crate::session::Id) sessions)
-                ~from_ms:from ~to_ms:to_
+              crate::sqlite_store::stats_main_usage(db,
+                  (crate::server_handlers::rt_list_map(,session, session.id,sessions)),from,to_)
         in
         /* Activity/models/tools from SQL too (stats.ts queries);
            activity day grouping is SQL only for UTC, other zones
            keep the localtime day key in the memory loop. */
         let sql_detail =
-          match (sql_main, crate::server_gap::DbOf crate::server_gap::DefaultState) {
-          Some(_), Some(db) =>
+          match (sql_main, crate::server_gap::db_of(crate::server_gap::default_state)) {
+          Some((_)), Some((db)) =>
               let ids =
-                List.map (|session| session.crate::session::Id) sessions
-              in
+                crate::server_handlers::rt_list_map(,session, session.id,sessions)
+              ;
               (match
-                 ( crate::sqlite_store::StatsModels db ~session_ids:ids
-                     ~from_ms:from ~to_ms:to_,
-                   crate::sqlite_store::StatsTools db ~session_ids:ids
-                     ~from_ms:from ~to_ms:to_ )
-               with
-               Some(models_sql), Some(tools_sql) =>
+                 ( crate::sqlite_store::stats_models(db,ids,from,to_),
+                   match crate::sqlite_store::stats_tools(db,ids,from,to_) ) {
+               Some(models_sql) }, Some((tools_sql)) =>
                    let activity_sql =
-                     if timezone = "UTC" then
-                       crate::sqlite_store::StatsActivity db ~session_ids:ids
-                         ~from_ms:from ~to_ms:to_
-                         ~day_expr:
-                           "date(m.time_created / 1000, 'unixepoch')"
-                     else None
-                   in
-                   Some (activity_sql, ModelsSql, ToolsSql)
-               _ => None)
+                     if timezone = "UTC" {
+                       crate::sqlite_store::stats_activity(db,ids,from,to_,
+                           "date(m.time_created / 1000, 'unixepoch')") }
+                     else { None }
+                   ;,
+                   Some((activity_sql, ModelsSql, ToolsSql))
+               _ => None),
           _ => None
-        in
-        (match sql_main {
-         Some(main) =>
-             pub prompts: = main.crate::sqlite_store::MainPrompts,
-             pub steps: = main.crate::sqlite_store::MainSteps,
-             tokens :=
+        ;
+        match (match sql_main {
+         Some((main)) =>
+             pub prompts: = main.main_prompts,
+             pub steps: = main.main_steps,*
+             tokens ==
                {
-                 crate::session::Input = int_of_float main.main_input;
-                 output = int_of_float main.main_output;
-                 reasoning = int_of_float main.main_reasoning;
-                 cache_read = int_of_float main.main_cache_read;
-                 cache_write = int_of_float main.main_cache_write;
-               };
-             cost := main.main_cost
+                 crate::session::Input == crate::server_handlers::rt_int_of_float(main.main_input);
+                 output = crate::server_handlers::rt_int_of_float(main.main_output);
+                 reasoning = crate::server_handlers::rt_int_of_float(main.main_reasoning);
+                 cache_read = crate::server_handlers::rt_int_of_float(main.main_cache_read);
+                 cache_write = crate::server_handlers::rt_int_of_float(main.main_cache_write);
+               };*
+             cost == main.main_cost,
          None => ());
-        List.iter
-          (|session, message|
+        crate::server_handlers::rt_list_iter(,session, message,
             match message {
-            Message.User _ =>
-                if session.crate::session::Parentid = None then {
-                  Hashtbl.replace session_ids session.crate::session::Id ();
-                  if sql_main = None then incr prompts
-                }
-                else Hashtbl.replace subagent_ids session.crate::session::Id ()
-            Message.Assistant assistant =>
-                if session.crate::session::Parentid = None then
-                  Hashtbl.replace session_ids session.crate::session::Id ()
-                else Hashtbl.replace subagent_ids session.crate::session::Id ();
-                if sql_main = None then incr steps;
-                (match sql_detail {
-                 Some (Some(_), _, _) => ()
+            crate::message::Json::User _ =>
+                if session.parentID = None { {
+                  crate::server_handlers::rt_hashtbl_replace(&mut session_ids,session.id,);
+                  if sql_main = None { prompts += 1 }
+                } }
+                else { crate::server_handlers::rt_hashtbl_replace(&mut subagent_ids,session.id,,crate::message::Json::Assistant assistant) } =>
+                if session.parentID = None {
+                  crate::server_handlers::rt_hashtbl_replace(&mut session_ids,session.id,) }
+                else { crate::server_handlers::rt_hashtbl_replace(&mut subagent_ids,session.id,) };
+                if sql_main = None { steps += 1 };
+                match (match sql_detail {
+                 Some(Some(_), _, _) => (),
                  _ =>
                      let day =
-                       stats_local_date timezone
-                         (Int64.to_int (crate::message::TimeCreated message))
-                     in
-                     Hashtbl.replace activity day
-                       (Option.value (Hashtbl.find_opt activity day)
-                          ~default:0
+                       stats_local_date(timezone,crate::server_handlers::rt_int64_to_int(crate::message::time_created(message)))
+                     ;
+                     crate::server_handlers::rt_hashtbl_replace(&mut activity,day,crate::server_handlers::rt_option_value(crate::server_handlers::rt_hashtbl_find_opt(activity,day),0)
                        + 1));
                 let message_tokens =
-                  Option.value assistant.tokens
-                    ~default:
+                  crate::server_handlers::rt_option_value(assistant.tokens,
                       {
-                        crate::message::Input = 0.;
+                        crate::message::Input == 0.;
                         output = 0.;
                         reasoning = 0.;
                         cache_read = 0.;
                         cache_write = 0.;
-                      }
-                in
-                if sql_main = None then add_tokens message_tokens;
-                let message_cost = Option.value assistant.cost ~default:0. in
-                if sql_main = None then cost := !cost +. message_cost;
+                      })
+                ;
+                if sql_main = None { add_tokens(message_tokens) };
+                let message_cost = crate::server_handlers::rt_option_value(assistant.cost,0). ;
+                if sql_main =* None { cost: !cost + message_cost };
                 /* Rows without provider/model count as steps only;
                    an empty variant is no variant. */
                 if
-                  sql_detail = None
-                  && assistant.model.providerID <> ""
-                  && assistant.model.id <> ""
-                then {
+                  sql_detail == None
+                  && assistant.model.providerID != ""
+                  && assistant.model.id != ""
+                { {
                 let variant =
                   match assistant.model.variant {
                   Some("") | None => None
                   some => some
                 in
-                let model_ref = { assistant.model with variant } in
+                let model_ref = { assistant.model with variant } ;
                 let model_key =
-                  model_ref.providerID ^ "/" ^ model_ref.id ^ "#"
-                  ^ Option.value variant ~default:""
-                in
-                if not (Hashtbl.mem models model_key) then
-                  pub model_order: = model_key :: !model_order,
+                  model_ref.providerID + format!("{}{}", "/", model_ref.id) + format!("{}{}", "#", crate::server_handlers::rt_option_value(variant,""))
+                ;
+                if ! (crate::server_handlers::rt_hashtbl_mem(models,model_key)) {
+                  pub model_order: = crate::server_handlers::rt_cons(model_key, !model_order) },
                 let entry =
-                  Option.value (Hashtbl.find_opt models model_key)
-                    ~default:(model_ref, 0, crate::session::ZeroTokens, 0.)
-                in
-                let model, ModelSteps, ModelTokens, model_cost = entry in
-                Hashtbl.replace models model_key
-                  ( model,
+                  crate::server_handlers::rt_option_value(crate::server_handlers::rt_hashtbl_find_opt(models,model_key),(model_ref, 0, crate::session::zero_tokens, 0.))
+                ;
+                let model, ModelSteps, ModelTokens, model_cost == entry ;
+                crate::server_handlers::rt_hashtbl_replace(&mut models,model_key,model,
                     model_steps + 1,
                     {
-                      crate::session::Input =
+                      crate::session::Input ==
                         model_tokens.input
-                        + int_of_float (clamp message_tokens.input);
+                        + crate::server_handlers::rt_int_of_float(clamp(message_tokens.input));
                       output =
                         model_tokens.output
-                        + int_of_float (clamp message_tokens.output);
+                        + crate::server_handlers::rt_int_of_float(clamp(message_tokens.output));
                       reasoning =
                         model_tokens.reasoning
-                        + int_of_float (clamp message_tokens.reasoning);
+                        + crate::server_handlers::rt_int_of_float(clamp(message_tokens.reasoning));
                       cache_read =
                         model_tokens.cache_read
-                        + int_of_float (clamp message_tokens.cache_read);
+                        + crate::server_handlers::rt_int_of_float(clamp(message_tokens.cache_read));
                       cache_write =
                         model_tokens.cache_write
-                        + int_of_float (clamp message_tokens.cache_write);
+                        + crate::server_handlers::rt_int_of_float(clamp(message_tokens.cache_write));
                     },
-                    model_cost +. message_cost )
+                    model_cost + message_cost)
                 };
-                if sql_detail = None then
-                List.iter
-                  (function
-                    Message.Tool tool when tool.name <> "" =>
-                        if not (Hashtbl.mem tools tool.name) then
-                          pub tool_order: = tool.name :: !tool_order,
-                        let calls, Succeeded, Failed, Unfinished, durations =
-                          Option.value (Hashtbl.find_opt tools tool.name)
-                            ~default:(0, 0, 0, 0, [])
-                        in
-                        let status = crate::message::ToolStateStatus tool.state in
+                if sql_detail = None {
+                crate::server_handlers::rt_list_iter(|__arg| match __arg {
+                    crate::message::Json::Tool tool if tool.name != "" =>
+                        if ! (crate::server_handlers::rt_hashtbl_mem(tools,tool.name)) then
+                          pub tool_order: = crate::server_handlers::rt_cons(tool.name, !tool_order)},
+                        let calls, Succeeded, Failed, Unfinished, durations ==
+                          crate::server_handlers::rt_option_value(crate::server_handlers::rt_hashtbl_find_opt(tools,tool.name),(0, 0, 0, 0, []))
+                        ;
+                        let status = crate::message::tool_state_status(tool.state) ;
                         let duration =
                           match tool.time_completed {
                           Some(completed) =>
                               let started =
-                                Option.value tool.time_ran
-                                  ~default:tool.time_created
-                              in
-                              Some
-                                (Int64.to_float
-                                   (Int64.sub completed started))
+                                crate::server_handlers::rt_option_value(tool.time_ran,tool.time_created)
+                              ;
+                              Some(crate::server_handlers::rt_int64_to_float,
+                                   (crate::server_handlers::rt_int64_sub(completed,started))),
                           None => None
-                        in
-                        Hashtbl.replace tools tool.name
-                          ( calls + 1,
-                            succeeded + (if status = "completed" then 1 else 0),
-                            failed + (if status = "error" then 1 else 0),
+                        ;
+                        crate::server_handlers::rt_hashtbl_replace(&mut tools,tool.name,calls + 1,
+                            succeeded + (if status == "completed" then 1 else 0),
+                            failed + (if status == "error" then 1 else 0),
                             unfinished
-                            + (if status <> "completed" && status <> "error"
+                            + (if status != "completed" && status != "error"
                                then 1
                                else 0),
-                            (match duration {
-                             Some(duration) => duration :: durations
-                             None => durations) )
-                    Message.Tool tool =>
-                        let status = crate::message::ToolStateStatus tool.state in
-                        let c, s, f, u = !unnamed_tool_totals in
-                        unnamed_tool_totals :=
+                            match (match duration {
+                             Some(duration) => crate::server_handlers::rt_cons(duration, durations),
+                             None => durations),crate::message::Json::Tool) tool =>
+                        let status = crate::message::tool_state_status(tool.state) ;
+                        let c, s, f, u == !*unnamed_tool_totals ;
+                        unnamed_tool_totals =
                           ( c + 1,
-                            s + (if status = "completed" then 1 else 0),
-                            f + (if status = "error" then 1 else 0),
+                            s + (if status == "completed" then 1 else 0),
+                            f + (if status == "error" then 1 else 0),
                             u
-                            + if status <> "completed" && status <> "error"
+                            + if status != "completed" && status != "error"
                               then 1
-                              else 0 )
-                    _ => ())
-                  assistant.content
-            _ => ())
-          ranged;
-        (match sql_detail {
-         None => ()
-         Some (activity_sql, ModelsSql, ToolsSql) =>
-             (match activity_sql {
-              Some(days) =>
-                  List.iter
-                    (|day, steps| Hashtbl.replace activity day steps)
-                    days
+                              else 0 ),
+                    _ => (),assistant.content),
+            _ => (),ranged);
+        match (match sql_detail {
+         None => (),
+         Some(activity_sql, ModelsSql, ToolsSql) =>
+             match (match activity_sql {
+              Some((days)) =>
+                  crate::server_handlers::rt_list_iter(,day, steps, crate::server_handlers::rt_hashtbl_replace(&mut activity,day,steps),days),
               None => ());
-             List.iter
-               (|model : crate::sqlite_store::StatsModel|
+             crate::server_handlers::rt_list_iter(,model : crate::sqlite_store::StatsModel,
                  let model_ref : crate::message::ModelRef =
-                   {
-                     providerID = model.model_provider;
-                     id = model.model_id;
-                     variant = model.model_variant;
-                   }
-                 in
+                   crate::message::ModelRef{ providerID: model.model_provider, id: model.model_id, variant: model.model_variant }
+                 ;
                  let key =
-                   model.model_provider ^ "/" ^ model.model_id ^ "#"
-                   ^ Option.value model.model_variant ~default:""
-                 in
-                 if not (Hashtbl.mem models key) then
-                   pub model_order: = key :: !model_order,
-                 Hashtbl.replace models key
-                   ( model_ref,
+                   model.model_provider + format!("{}{}", "/", model.model_id) + format!("{}{}", "#", crate::server_handlers::rt_option_value(model.model_variant,""))
+                 ;
+                 if ! (crate::server_handlers::rt_hashtbl_mem(models,key)) then
+                   pub model_order: = crate::server_handlers::rt_cons(key, !model_order),
+                 crate::server_handlers::rt_hashtbl_replace(&mut models,key,model_ref,
                      model.model_steps,
                      {
-                       crate::session::Input = int_of_float model.model_input;
-                       output = int_of_float model.model_output;
-                       reasoning = int_of_float model.model_reasoning;
-                       cache_read = int_of_float model.model_cache_read;
+                       crate::session::Input == crate::server_handlers::rt_int_of_float(model.model_input);
+                       output = crate::server_handlers::rt_int_of_float(model.model_output);
+                       reasoning = crate::server_handlers::rt_int_of_float(model.model_reasoning);
+                       cache_read = crate::server_handlers::rt_int_of_float(model.model_cache_read);
                        cache_write =
-                         int_of_float model.model_cache_write;
+                         crate::server_handlers::rt_int_of_float(model.model_cache_write);
                      },
-                     model.model_cost ))
-               models_sql;
-             List.iter
-               (|tool : crate::sqlite_store::StatsTool|
+                     model.model_cost),models_sql);
+             crate::server_handlers::rt_list_iter(,tool : crate::sqlite_store::StatsTool|
                  match tool.tool_name {
                  Some(name) =>
-                     if not (Hashtbl.mem tools name) then
-                       pub tool_order: = name :: !tool_order,
-                     Hashtbl.replace tools name
-                       ( tool.tool_calls,
+                     if ! (crate::server_handlers::rt_hashtbl_mem(tools,name)) then
+                       pub tool_order: = crate::server_handlers::rt_cons(name, !tool_order),
+                     crate::server_handlers::rt_hashtbl_replace(&mut tools,name,tool.tool_calls,
                          tool.tool_succeeded,
                          tool.tool_failed,
                          tool.tool_unfinished,
-                         tool.tool_durations )
-                 None =>
-                     unnamed_tool_totals :=
+                         tool.tool_durations),
+                 None =>*
+                     unnamed_tool_totals ==
                        ( tool.tool_calls,
                          tool.tool_succeeded,
                          tool.tool_failed,
-                         tool.tool_unfinished ))
-               tools_sql);
+                         tool.tool_unfinished ),tools_sql));
         /* Compaction usage: durable session.usage.recorded with
            source=compaction adds tokens/cost only. */
-        (match crate::server_gap::DbOf crate::server_gap::DefaultState {
-         None => ()
+        match (match crate::server_gap::db_of(crate::server_gap::default_state) {
+         None => (),
          Some(db) => (
              let project_sessions =
-               List.map (|session| session.crate::session::Id) sessions
-             in
+               crate::server_handlers::rt_list_map(,session, session.id,sessions)
+             ;
              /* SQL aggregation over the durable log; the memory
                 scan below is only the fallback when the SQL
                 aggregate is unavailable. */
              match
-               crate::sqlite_store::StatsCompactionUsage db
-                 ~session_ids:project_sessions ~from_ms:from ~to_ms:to_
-             with
+               match crate::sqlite_store::stats_compaction_usage(db,project_sessions,from,to_) {
              Some(usage) =>
-                 add_tokens
-                   {
-                     crate::message::Input = usage.crate::sqlite_store::UsageInput;
-                     output = usage.crate::sqlite_store::UsageOutput;
-                     reasoning = usage.crate::sqlite_store::UsageReasoning;
-                     cache_read = usage.crate::sqlite_store::UsageCacheRead;
-                     cache_write = usage.crate::sqlite_store::UsageCacheWrite;
-                   };
-                 cost := !cost +. usage.crate::sqlite_store::UsageCost
-             None =>
-                 crate::sqlite_store::EventScanType db
-                   ~type_:"session.usage.recorded"
-                 |> List.iter (|event : crate::sqlite_store::DurableEvent|
-                        let created = Int64.to_int event.created in
+                 add_tokens({
+                     crate::message::Input == usage.usage_input;
+                     output = usage.usage_output;
+                     reasoning = usage.usage_reasoning;
+                     cache_read = usage.usage_cache_read;
+                     cache_write = usage.usage_cache_write;
+                   }) };*
+                 cost == !cost + usage.none =>
+                 crate::server_handlers::rt_pipe(crate::sqlite_store::event_scan_type(db,"session.usage.recorded"), crate::server_handlers::rt_list_iter) (,event : crate::sqlite_store::DurableEvent,
+                        let created = crate::server_handlers::rt_int64_to_int(event.created) ;
                         let finite name value =
-                          match crate::json::Find name value {
-                          Some (Json.Number raw) =>
-                              Option.map Float.is_finite
-                                (float_of_string_opt raw)
-                              = Some(true)
+                          match crate::json::find(name,value) {
+                          Some((crate::json::Json::Number raw)) =>
+                              crate::server_handlers::rt_option_map(crate::server_handlers::rt_float_is_finite,crate::server_handlers::rt_float_of_string_opt(&raw))
+                              == Some((true)),
                           _ => false
                         in
                         let decodes =
-                          crate::json::Find "source" event.data
-                          = Some (Json.String "compaction")
-                          && finite "cost" event.data
+                          crate::json::find("source",event.data)
+                          == Some((crate::json::Json::String "compaction"))
+                          && finite("cost",event.data)
                           &&
-                          match crate::json::Find "tokens" event.data {
-                          Some(tokens_json) =>
-                              finite "input" tokens_json
-                              && finite "output" tokens_json
-                              && finite "reasoning" tokens_json
+                          match crate::json::find("tokens",event.data) {
+                          Some((tokens_json)) =>
+                              finite("input",tokens_json)
+                              && finite("output",tokens_json)
+                              && finite("reasoning",tokens_json)
                               &&
-                              (match crate::json::Find "cache" tokens_json {
-                               Some(cache) =>
-                                   finite "read" cache
-                                   && finite "write" cache
-                               None => false)
+                              match (match crate::json::find("cache",tokens_json) {
+                               Some((cache)) =>
+                                   finite("read",cache)
+                                   && finite("write",cache),
+                               None => false),
                           None => false
                         in
                         if
                           created >= from && created < to_ && decodes
-                          && List.mem event.aggregate_id project_sessions
+                          && crate::server_handlers::rt_list_mem(event.aggregate_id,project_sessions)
                         then {
-                          (match crate::json::Find "tokens" event.data {
-                           Some(tokens_json) =>
+                          match (match crate::json::find("tokens",event.data) {
+                           Some((tokens_json)) =>
                                let number name =
-                                 Option.value
-                                   (Option.bind
-                                      (crate::json::Find name tokens_json)
-                                      crate::json::AsFloat)
-                                   ~default:0.
-                               in
+                                 crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::json::find(name,tokens_json),crate::json::as_float),0).
+                               ;
                                let cache =
-                                 Option.value
-                                   (crate::json::Find "cache" tokens_json)
-                                   ~default:Json.Null
-                               in
+                                 crate::server_handlers::rt_option_value(crate::json::find("cache",tokens_json),crate::json::Json::Null)
+                               ;
                                let cache_number name =
-                                 Option.value
-                                   (Option.bind (crate::json::Find name cache)
-                                      crate::json::AsFloat)
-                                   ~default:0.
-                               in
-                               add_tokens
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+                                 crate::server_handlers::rt_option_value(crate::server_handlers::rt_option_bind(crate::json::find(name,cache),crate::json::as_float),0).
+                               ;
+                               add_tokens))))}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}

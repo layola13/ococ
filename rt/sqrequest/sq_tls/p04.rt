@@ -25,9 +25,9 @@ use std::rc::Rc;
 pub fn connect_over(
     host: &str,
     port: i64,
-    raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
-    raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
-    raw_close: Box<dyn FnMut()>,
+    raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64> + Drop>,
+    raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()> + Drop>,
+    raw_close: Box<dyn FnMut() + Drop>,
 ) -> Result<Conn, String> {
     let raw_close = Rc::new(RefCell::new(raw_close));
     let raw_close_state = raw_close.clone();
@@ -50,9 +50,9 @@ pub fn connect_over(
 pub fn connect_over_inner(
     host: &str,
     port: i64,
-    raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
-    raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
-    raw_close: Box<dyn FnMut()>,
+    raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64> + Drop>,
+    raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()> + Drop>,
+    raw_close: Box<dyn FnMut() + Drop>,
 ) -> TlsResult<Conn> {
     let mut st = State {
         raw_read,

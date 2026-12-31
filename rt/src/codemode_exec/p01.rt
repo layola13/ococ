@@ -5,7 +5,7 @@
    - packages/codemode/src/codemode/tool-runtime.ts (tools tree,
      search, UnknownTool diagnostics, maxToolCalls)
    - packages/core/src/codemode/tool.ts (execute tool, mode,
-     input blocks, result formatting via Codemode.format_result)
+     input blocks, result formatting via crate::codemode::format_result)
    - packages/core/src/codemode/repl.ts (persistent bindings,
      redeclarable top-level declarations)
    - packages/core/src/codemode/job.ts (background jobs, wait,
@@ -42,6 +42,7 @@ use super::*; // RT-TODO: cross-part names (split module)
 /* ---------- diagnostics / result (codemode.ts Result) ---------- */
 
 
+#[derive(Drop, Clone)]
 pub struct Diagnostic {
     pub kind: String,
     pub message: String,
@@ -50,35 +51,30 @@ pub struct Diagnostic {
     pub suggestions: Vec<String>,
 
 }
-pub fn diagnostic(line: Option<RtAny>, column: Option<RtAny>, suggestions: Option<RtAny>, kind: RtAny, message: RtAny) {
-    // RT-TODO: signature spill: ?(suggestions = []) ~kind ~message =
-  { kind; message; line; column; suggestions }
-
-
+pub fn diagnostic(line: Option<i64>, column: Option<i64>, suggestions: Option<Vec<String>>, kind: String, message: String) -> Diagnostic {
+  Diagnostic { kind, message, line, column, suggestions: suggestions.unwrap_or_default() }
 }
+#[derive(Drop, Clone)]
 pub struct ToolCallRecord { pub name: String, pub status: String, pub input: Option<crate::message::Json> }
     
+#[derive(Drop)]
 pub enum Outcome {
-    Success {
-    value: crate::message::Json,
+    Success { value: crate::message::Json,
     warnings: Vec<Diagnostic>,
     logs: Vec<String>,
     truncated: bool,
-    tool_calls: Vec<ToolCallRecord>,
-
-    },
-  Failure {
-      error: Diagnostic,
+    tool_calls: Vec<ToolCallRecord>, },
+  Failure{ error: Diagnostic,
       logs: Vec<String>,
       truncated: bool,
-      tool_calls: Vec<ToolCallRecord>,
-    }
+      tool_calls: Vec<ToolCallRecord>, }
 
 /* diffs.ts collector: changes a program made, in order, capped at
    MAX_FILES entries and MAX_PATCH_BYTES of patch text (past the
    budget an entry keeps only its counts). */
 
 }
+#[derive(Drop, Clone)]
 pub struct DiffEntry {
     pub file: String,
     pub status: String,
@@ -87,220 +83,156 @@ pub struct DiffEntry {
     pub patch: Option<String>,
 
 }
-pub fn diff_max_files() {
+pub fn diff_max_files() -> i64 /*RT-TODO: return type*/ {
     50
 
 }
-pub fn diff_max_patch_bytes() {
+pub fn diff_max_patch_bytes() -> i64 /*RT-TODO: return type*/ {
     200_000
 
 
 }
+#[derive(Drop)]
 pub struct DiffCollector {
     pub diff_entries: Vec<DiffEntry>,
     pub diff_budget: i64,
-    pub diff_mutex: RtAny,
-    /* diffs.ts make(changed): reports the changes recorded so far,
+    pub diff_mutex: crate::codemode_exec::RtMutex,
+    /* diffs.ts make( reports the changes recorded so far,
      as the program runs (tool.ts publish: progress metadata
      {toolCalls, files?}, at most one per 100 ms). The callback
      receives the files snapshot and the live tool-call rows. */
-    pub diff_changed: Option<RtAny>,
+    pub diff_changed: Option<fn(Vec<DiffEntry>, Vec<ToolCallRecord>)>,
     /* Live rows of the run owning this collector, installed by
      execute/run_program_started where the host is known. */
-    pub diff_calls: Option<RtAny>,
+    pub diff_calls: Option<fn() -> Vec<ToolCallRecord>>,
     /* tool.ts shown.chars: row input/metadata budget across a run */
     pub diff_shown: i64,
 
 }
-pub fn make_diff_collector(on_changed: Option<RtAny>) {
-  {
-    diff_entries = [];
-    diff_budget = diff_max_patch_bytes;
-    diff_mutex = mutex::create ();
-    diff_changed = on_changed;
-    diff_calls = None;
-    diff_shown = 0;
+pub fn make_diff_collector(on_changed: Option<fn(Vec<DiffEntry>, Vec<ToolCallRecord>)>) -> DiffCollector {
+  DiffCollector {
+      diff_entries: Vec::new(), diff_budget: diff_max_patch_bytes(),
+      diff_mutex: crate::codemode_exec::rt_mutex_create(),
+      diff_changed: on_changed, diff_calls: None, diff_shown: 0,
   }
-
-
 }
-pub fn set_diff_changed(collector: RtAny, on_changed: RtAny) {
-  collector.diff_changed <- on_changed
-
-
+pub fn set_diff_changed(collector: &mut DiffCollector, on_changed: Option<fn(Vec<DiffEntry>, Vec<ToolCallRecord>)>) {
+  collector.diff_changed = on_changed
 }
-pub fn diff_snapshot(collector: RtAny) {
-  mutex::lock collector.diff_mutex,
-  let entries = collector.diff_entries;
-  mutex::unlock collector.diff_mutex,
+pub fn diff_snapshot(collector: &DiffCollector) -> Vec<DiffEntry> {
+  crate::codemode_exec::rt_mutex_lock(&collector.diff_mutex);
+  let entries = collector.diff_entries.clone();
+  crate::codemode_exec::rt_mutex_unlock(&collector.diff_mutex);
   entries
-
-
 }
-pub fn notify_diff_changed(collector: RtAny) {
-  match collector.diff_changed {
-  None => ()
-  Some(changed) => 
-      let mut calls = 
-        match collector.diff_calls {
-        Some(provider) => (/*RT-TODO: try*/ provider () { // RT-TODO: with _ -> [])
-        None => []
-      (/*RT-TODO: try*/ changed (diff_snapshot collector) calls { // RT-TODO: with _ -> ())
-
-
-
-}}}}}
-pub fn record_diff_quiet(collector: RtAny, entry: RtAny) {
-  mutex::lock collector.diff_mutex,
-  (Vec<If>::length collector.diff_entries < diff_max_files {
-     let mut entry = 
-       match entry.patch {
-       Some(patch) if String::length patch > collector.diff_budget => 
-           { entry { // RT-TODO: with patch = None }
-       Some(patch) => 
-           collector.diff_budget <-
-             collector.diff_budget - String::length patch;
-           entry
-       None => entry
-     collector.diff_entries <- collector.diff_entries /*RT-TODO: list append @*/ + [ entry ]);
-  mutex::unlock collector.diff_mutex
-
-/* diffs.ts record: the change is kept, then [changed] runs even
-   when the entry itself was dropped past MAX_FILES. */
-
-
-}}}}}
-pub fn record_diff(collector: RtAny, entry: RtAny) {
-  record_diff_quiet collector entry;
-  notify_diff_changed collector
-
-/* diffs.ts around: every change an inner call made is recorded,
-   then [changed] runs once when there was at least one. */
-
-}
-pub fn record_diffs(collector: RtAny, entries: RtAny) {
-  list::iter (record_diff_quiet collector) entries,
-  if entries != [] { notify_diff_changed collector
-
-
-
-}}
-pub fn diff_files(collector: RtAny) {
-    diff_snapshot collector
-
-/* diffs.ts State: saved { // RT-TODO: with a suspended run, restored on resume. */
-
-}
-pub fn diff_state(collector: RtAny) {
-  (collector.diff_entries, collector.diff_budget)
-
-
-}
-pub fn restore_diff_collector(__arg0: RtAny /*RT-TODO: pattern (entries, budget)*/) {
-  {
-    diff_entries = entries;
-    diff_budget = budget;
-    diff_mutex = mutex::create ();
-    diff_changed = None;
-    diff_calls = None;
-    diff_shown = 0;
+pub fn notify_diff_changed(collector: &DiffCollector) {
+  if let Some(changed) = collector.diff_changed {
+      let calls = match collector.diff_calls {
+          Some(provider) => provider(),
+          None => Vec::new(),
+      };
+      changed(diff_snapshot(collector), calls)
   }
+}
+pub fn record_diff_quiet(collector: &mut DiffCollector, entry: DiffEntry) {
+  crate::codemode_exec::rt_mutex_lock(&collector.diff_mutex);
+  if (collector.diff_entries.len() as i64) < diff_max_files() {
+      let entry = match &entry.patch {
+          Some(patch) if (patch.len() as i64) > collector.diff_budget => {
+              let mut entry = entry.clone();
+              entry.patch = None;
+              entry
+          },
+          Some(patch) => {
+              collector.diff_budget -= patch.len() as i64;
+              entry
+          },
+          None => entry,
+      };
+      collector.diff_entries.push(entry);
+  }
+  crate::codemode_exec::rt_mutex_unlock(&collector.diff_mutex)
+}
+pub fn record_diff(collector: &mut DiffCollector, entry: DiffEntry) {
+  record_diff_quiet(collector, entry);
+  notify_diff_changed(collector)
+}
+pub fn record_diffs(collector: &mut DiffCollector, entries: Vec<DiffEntry>) {
+  let any = !entries.is_empty();
+  for entry in entries { record_diff_quiet(collector, entry); })
+  if any { notify_diff_changed(collector) }
+}
+pub fn diff_files(collector: &DiffCollector) -> Vec<DiffEntry> {
+    diff_snapshot(collector)
+}
+pub fn diff_state(collector: &DiffCollector) -> (Vec<DiffEntry>, i64) {
+  (collector.diff_entries.clone(), collector.diff_budget)
+}
+pub fn restore_diff_collector(entries: Vec<DiffEntry>, budget: i64) -> DiffCollector {
+  DiffCollector {
+      diff_entries: entries, diff_budget: budget,
+      diff_mutex: crate::codemode_exec::rt_mutex_create(),
+      diff_changed: None, diff_calls: None, diff_shown: 0,
+  }
+}
+pub fn thread_collectors() -> std::collections::HashMap<String, DiffCollector> {
+    std::collections::HashMap::new()
+}
+pub fn thread_collectors_mutex() -> crate::codemode_exec::RtMutex {
+    crate::codemode_exec::rt_mutex_create()
+}
+pub fn with_collector<R: Drop, F: FnOnce() -> R + Drop>(_collector: &mut DiffCollector, f: F) -> R {
+  // RT-TODO: per-thread collector binding (thread_collectors map) not yet
+  // installed; current_collector() returns None until it lands.
+  f()
+}
+pub fn current_collector() -> Option<DiffCollector> {
+  // RT-TODO: see with_collector
+  None
+}
+pub fn diff_entry_json(entry: &DiffEntry) -> crate::message::Json {
+  let mut fields = vec![
+      ("file".to_string(), crate::message::Json::String(entry.file.clone())),
+      ("status".to_string(), crate::message::Json::String(entry.status.clone())),
+  ];
+  if let Some(n) = entry.additions { fields.push(("additions".to_string(), crate::message::Json::Int(n))); }
+  if let Some(n) = entry.deletions { fields.push(("deletions".to_string(), crate::message::Json::Int(n))); }
+  if let Some(patch) = &entry.patch { fields.push(("patch".to_string(), crate::message::Json::String(patch.clone()))); }
+  crate::message::Json::Object(fields)
+}
+pub fn with_mutation_lock(path: String, f: RtAny) -> RtAny /*RT-TODO: return type*/ {
+    crate::file_mutation::with_path(path,f)
 
-/* Per-job collector binding: each execute run/job owns its
-   collector; inner tool changes record into the collector of the
-   thread running that job, so concurrent jobs on one host never
-   mix files. */
 
 }
-pub fn thread_collectors(__arg0: RtAny /*RT-TODO: pattern :*/, __arg1: RtAny /*RT-TODO: pattern (int, diff_collector)*/, __arg2: RtAny /*RT-TODO: pattern Hashtbl.t*/) {
-    hashtbl::create 16
-
-}
-pub fn thread_collectors_mutex() {
-    mutex::create ()
-
-
-}
-pub fn with_collector(collector: RtAny, f: RtAny) {
-  let self = thread::id (thread::self ());
-  mutex::lock thread_collectors_mutex,
-  let previous = hashtbl::find_opt thread_collectors self;
-  hashtbl::replace thread_collectors self collector,
-  mutex::unlock thread_collectors_mutex,
-  fun_mod::protect
-    /*~*/finally: (||
-      mutex::lock thread_collectors_mutex,
-      (match previous {
-       Some(collector) => hashtbl::replace thread_collectors self collector
-       None => hashtbl::remove thread_collectors self);
-      mutex::unlock thread_collectors_mutex)
-    f
-
-
-
-}}
-pub fn current_collector() {
-  mutex::lock thread_collectors_mutex,
-  let mut found =
-    hashtbl::find_opt thread_collectors (thread::id (thread::self ()))
-  mutex::unlock thread_collectors_mutex,
-  found
-
-
-
-}
-pub fn diff_entry_json(entry: RtAny) {
-  crate::message::Object
-    ([ ("file", crate::message::String entry.file);
-       ("status", crate::message::String entry.status) ]
-    /*RT-TODO: list append @*/ + (match entry.additions {
-       Some(n) => [ ("additions", crate::message::Int(n)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + (match entry.deletions {
-       Some(n) => [ ("deletions", crate::message::Int(n)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + match entry.patch {
-      Some(patch) => [ ("patch", crate::message::String(patch)) ]
-      None => [])
-
-/* file-mutation.ts withLock: the process-global File_mutation
-   lock, shared with the edit/write/patch tools. */
-
-
-}}}}
-pub fn with_mutation_lock(path: RtAny, f: RtAny) {
-    crate::file_mutation::with_path path f
-
-
-}
+#[derive(Drop)]
 pub struct Limits {
     pub timeout_ms: Option<i64>,
     pub max_tool_calls: Option<i64>,
     pub max_output_bytes: Option<i64>,
 
 }
-pub fn no_limits() {
-    { timeout_ms = None; max_tool_calls = None; max_output_bytes = None }
+pub fn no_limits() -> Limits /*RT-TODO: return type*/ {
+    Limits{ timeout_ms: None, max_tool_calls: None, max_output_bytes: None }
 
 
 }
-pub fn validate_limits(limits: RtAny) {
+pub fn validate_limits(limits: RtAny) -> RtAny /*RT-TODO: return type*/ {
   let check = |name, Value, minimum| {  };
     match value {
-    Some(v) if v < minimum => 
-        return Err(String::from
-          (format! "%s must be a safe integer greater than or equal to %d."
-             name minimum)
+    Some((v)) if v < minimum => 
+        return Err((String::from(format!( "{} must be a safe integer greater than or equal to {}.",name,minimum)),
     _ => ()
   check "timeoutMs" limits.timeout_ms 1;
-  check "maxToolCalls" limits.max_tool_calls 0;
-  check "maxOutputBytes" limits.max_output_bytes 0
+  check("maxToolCalls",limits.max_tool_calls,0);
+  check("maxOutputBytes",limits.max_output_bytes,0)
 
 /* ---------- tools / search (tool-runtime.ts) ---------- */
 
 
 
 }}
+#[derive(Drop, Clone)]
 pub struct ToolEntry {
     pub path: String, /* dotted canonical path */
     pub description: String,
@@ -319,39 +251,24 @@ pub struct ToolEntry {
 /* Build an entry; the signature is generated from the input/output
    JSON Schemas (tool-schema describeTool) unless given. */
 }
-pub fn entry(path: RtAny, description: RtAny, signature: Option<RtAny>, freeform: Option<RtAny>, parameters: Option<RtAny>, namespace_description: Option<RtAny>, input_schema: Option<RtAny>, output_schema: Option<RtAny>, pinned: Option<RtAny>) {
+pub fn entry(path: String, description: RtAny, signature: Option<RtAny>, freeform: Option<RtAny>, parameters: Option<RtAny>, namespace_description: Option<RtAny>, input_schema: Option<RtAny>, output_schema: Option<RtAny>, pinned: Option<RtAny>) -> RtAny /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(signature = "") ?(freeform) ?parameters ?(namespace_description) ?input_schema ?output_schema ?(pinned) () =
   let mut parameters = 
     match parameters {
-    Some(parameters) => parameters
+    Some(parameters) => parameters,
     None => (
         match input_schema {
         Some(schema) => 
-            list::map
-              (|property : crate::codemode_schema::input_property| property.name)
-              (crate::codemode_schema::input_properties schema)
+            crate::codemode_exec::rt_list_map(,property : crate::codemode_schema::input_property, property.name,crate::codemode_schema::input_properties(schema)),
         None => [])
   let mut signature = 
-    if signature != "" { signature
-    } else {
-      crate::codemode_schema::signature path freeform
-        /*~*/input: (option_::value input_schema /*~*/default: (crate::message::Object []))
-        /*~*/output: output_schema
-  {
-    path;
-    description;
-    signature;
-    freeform;
-    parameters;
-    namespace_description;
-    input_schema;
-    output_schema;
-    pinned;
-  }
+    if signature != "" ToolEntry{ signature } else {
+      crate::codemode_schema::signature(path,freeform, (crate::codemode_exec::rt_option_value(input_schema, (crate::message::Json::Object [])) output_schema({ path, description, signature, freeform, parameters, namespace_description, input_schema, output_schema, pinned })
 
 
 
 }}}}
+#[derive(Drop)]
 pub struct AgentsHandler {
     pub agent: RtAny,
     pub llm: RtAny,
@@ -359,6 +276,7 @@ pub struct AgentsHandler {
     pub worker: RtAny,
 
 }
+#[derive(Drop)]
 pub struct Handler {
     /* path -> input -> output; Error diagnostic is ToolFailure unless
      the handler sets another kind */
@@ -376,6 +294,7 @@ pub struct Handler {
    interrupted; a suspend detaching an idempotent or durable call
    does not fire it, the resumed call settles it instead. */
 }
+#[derive(Drop)]
 pub enum CallResult {
     Success_result(crate::message::Json),
     Failure_result(Diagnostic),
@@ -383,8 +302,10 @@ pub enum CallResult {
     
 
 }
+#[derive(Drop)]
 pub struct ToolInvocation { pub name: String, pub input: crate::message::Json, pub key: String }
     
+#[derive(Drop)]
 pub struct ExtensionInvocation {
     pub extension: String,
     pub name: String,
@@ -392,17 +313,15 @@ pub struct ExtensionInvocation {
     pub key: String,
 
 }
+#[derive(Drop)]
 pub struct Hooks {
-    pub tool_before: Option<RtAny>,
-
+    pub tool_before: Option<fn(&ToolInvocation) -> Result<(), String>>,
+    pub tool_after: Option<fn(&ToolInvocation, &CallResult)>,
+    pub extension_before: Option<fn(&ExtensionInvocation) -> Result<(), String>>,
+    pub extension_after: Option<fn(&ExtensionInvocation, &CallResult)>,
 }
-pub fn no_hooks() {
-  {
-    tool_before = None;
-    tool_after = None;
-    extension_before = None;
-    extension_after = None;
-  }
+pub fn no_hooks() -> Hooks /*RT-TODO: return type*/ {
+  Hooks{ tool_before: None, tool_after: None, extension_before: None, extension_after: None }
 
 /* Per-function snapshot hooks (Host.fn snapshot): [encode] receives
    a value the extension global returned and gives plain data saved
@@ -413,12 +332,14 @@ pub fn no_hooks() {
    whose globals of the same names also have snapshot hooks. */
 
 }
+#[derive(Drop)]
 pub enum SnapshotEncodeError {
     Encode_threw(String),
     Encode_non_plain(String /* "undefined" / "a Date" / "a function" */),
     
 
 }
+#[derive(Drop)]
 pub struct SnapshotHook {
     pub encode: RtAny,
     pub decode: RtAny,
@@ -429,6 +350,7 @@ pub struct SnapshotHook {
    (again after a resume), [cancel] only runs when the run is
    aborted for real, never when it is suspended. */
 }
+#[derive(Drop)]
 pub struct AgentDurable {
     pub agent_start: RtAny,
     pub agent_wait: RtAny,
@@ -445,12 +367,14 @@ pub struct AgentDurable {
    idempotent, fetch GET/HEAD is idempotent, search/agent/agent.start
    and other fetch methods block. */
 }
+#[derive(Drop)]
 pub struct DurablePhases {
     pub start: RtAny,
     pub wait: RtAny,
     pub cancel: RtAny,
 
 }
+#[derive(Drop)]
 pub enum CallKind {
     Plain,
     Idempotent,
@@ -459,166 +383,149 @@ pub enum CallKind {
 /* SuspendError: running names each blocking call by key and path
    (tools.x.y, search, fetch). */
 }
+#[derive(Drop)]
 pub struct SuspendError { pub message: String, pub running: Vec<(String , String)>  }
     
     /* SnapshotError: a saved state this runtime cannot resume. */
+#[derive(Drop)]
 pub struct SnapshotError {
      pub message: String }
     
     /* The build a saved state is pinned to; another build refuses it. */
-pub fn snapshot_build() {
+pub fn snapshot_build() -> String /*RT-TODO: return type*/ {
     "ocaml-codemode/1"
 
 }
-pub fn run_state_format() {
+pub fn run_state_format() -> String /*RT-TODO: return type*/ {
     "run-state/1"
 
 }
-pub fn snapshot_max_bytes() {
+pub fn snapshot_max_bytes() -> i64 /*RT-TODO: return type*/ {
     64 * 1024 * 1024
 
 
 
 }
-pub fn default_search_limit() {
+pub fn default_search_limit() -> i64 /*RT-TODO: return type*/ {
     10
 
 /* Field-weighted BM25 (tool-runtime.ts): k1 1.2, b 0.75, brevity
    boost on the tool name, 4+ letter prefix matches at 0.3. */
 
 }
-pub fn field_weights() {
-  [
-    ("name", 3.);
-    ("namespace", 2.);
-    ("description", 1.);
-    ("namespaceDescription", 0.4);
-    ("parameters", 0.3);
+pub fn field_weights() -> Vec<(String, f64)> /*RT-TODO: return type*/ {
+  vec![
+    ("name".to_string(), 3.),
+    ("namespace".to_string(), 2.),
+    ("description".to_string(), 1.),
+    ("namespaceDescription".to_string(), 0.4),
+    ("parameters".to_string(), 0.3),
   ]
 
 
 }
-pub fn k1() {
+pub fn k1() -> f64 /*RT-TODO: return type*/ {
     1.2
 
 }
-pub fn length_normalization() {
+pub fn length_normalization() -> f64 /*RT-TODO: return type*/ {
     0.75
 
 }
-pub fn brevity_boost() {
+pub fn brevity_boost() -> f64 /*RT-TODO: return type*/ {
     0.5
 
 }
-pub fn prefix_weight() {
+pub fn prefix_weight() -> f64 /*RT-TODO: return type*/ {
     0.3
 
 
 }
-pub fn is_ascii(text: RtAny) {
-  let go = |i| {  };
-    i >= String::length text || (u8::code text[i] < 128 && go (i + 1))
-  go 0
-
-/* splitWords: camel-case boundaries, lowercase, non-alphanumeric
-   splits. Non-ASCII keeps its letters (UTF-8 bytes stay inside
-   words); the original's Intl.Segmenter script splitting is
-   approximated by punctuation/space boundaries. */
-
+pub fn is_ascii(text: &str) -> bool {
+  text.bytes().all(|c| c < 128)
 }
-pub fn split_words(text: RtAny) {
-  let mut spaced = buffer::create (String::length text + 8);
-  String::iteri
-    (fun i c ->
-      if
-        i > 0
-        && ((text[i - 1] >= b'a' && text[i - 1] <= b'z')
-           || (text[i - 1] >= b'0' && text[i - 1] <= b'9'))
-        && c >= b'A' && c <= b'Z'
-      { buffer::add_char spaced b' ';
-      buffer::add_char spaced (u8::lowercase_ascii c))
-    text;
-  let mut lower = buffer::contents spaced;
-  let mut words = ref [];
-  let mut buf = buffer::create 16;
-  let flush = || {  };
-    if buffer::length buf > 0 { (
-      words = buffer::contents buf /*RT-TODO: cons ::*/ , *words;
-      buffer::clear buf)
-  String::iter
-    (|c|
-      if
-        (c >= b'a' && c <= b'z')
-        || (c >= b'0' && c <= b'9')
-        || u8::code c >= 128
-      { buffer::add_char buf c
-      } else { flush ())
-    lower;
-  flush ();
-  list::rev *words
-
-
-
-}}}}
-pub fn ends_with(text: RtAny, suffix: RtAny) {
-  String::length text >= String::length suffix
-  && String::sub text (String::length text - String::length suffix)
-       (String::length suffix)
-     = suffix
-
-/* Plural endings only: settings -> setting, statuses -> status,
-   vms -> vm. */
-
+pub fn split_words(text: &str) -> Vec<String> {
+  let bytes = text.as_bytes();
+  let mut spaced = String::new();
+  for (i, c) in bytes.iter().enumerate() {
+      if i > 0
+          && ((bytes[i - 1] >= b'a' && bytes[i - 1] <= b'z')
+              || (bytes[i - 1] >= b'0' && bytes[i - 1] <= b'9'))
+          && *c >= b'A' && *c <= b'Z'
+      {
+          spaced.push(' ');
+      }
+      spaced.push(c.to_ascii_lowercase() as char);
+  }
+  let mut words: Vec<String> = Vec::new();
+  let mut buf = String::new();
+  for c in spaced.bytes() {
+      if (c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c >= 128 {
+          buf.push(c as char);
+      } else if !buf.is_empty() {
+          words.push(std::mem::take(&mut buf));
+      }
+  }
+  if !buf.is_empty() { words.push(buf); }
+  words
 }
-pub fn stem(word: RtAny) {
-  let mut len = String::length word;
-  if len > 4 && ends_with word "ies" { String::sub word 0 (len - 3) + "y"
-  } else { if
-    len > 4
-    && list::exists (ends_with word) [ "sses"; "shes"; "ches"; "xes"; "zes"; "uses" ]
-  { String::sub word 0 (len - 2)
-  } else { if
-    len > 2 && ends_with word "s"
-    && !(list_::exists (ends_with word) [ "ss"; "us"; "is" ])
-  { String::sub word 0 (len - 1)
-  } else { word
-
-/* searchWords: split words plus each camelCase word whole. */
-
-
-}}}}
-pub fn search_words(text: RtAny) {
-  let mut camel_whole = 
-    let mut words = ref [];
-    let mut buf = buffer::create 16;
-    let flush = || {  };
-      let mut word = buffer::contents buf;
-      buffer::clear buf,
-      let mut has_boundary = 
-        let go = |i| {  };
-          i + 1 < String::length word
-          &&
-          (((word[i] >= b'a' && word[i] <= b'z')
-           || (word[i] >= b'0' && word[i] <= b'9'))
-           && word[i + 1] >= b'A' && word[i + 1] <= b'Z'
-          || go (i + 1))
-        go 0
-      if has_boundary { words = String::lowercase_ascii word /*RT-TODO: cons ::*/ , *words
-    String::iter
-      (|c|
-        if
-          (c >= b'a' && c <= b'z')
-          || (c >= b'A' && c <= b'Z')
-          || (c >= b'0' && c <= b'9')
-        { buffer::add_char buf c
-        } else { flush ())
-      text;
-    flush ();
-    list::rev *Vec<Words>::map stem (split_words text /*RT-TODO: list append @*/ + camel_whole)
-
-
-
-}}}
+pub fn ends_with(text: &str, suffix: &str) -> bool {
+  text.len() >= suffix.len()
+      && &text[text.len() - suffix.len()..] == suffix
+}
+pub fn stem(word: &str) -> String {
+  let len = word.len();
+  if len > 4 && ends_with(word, "ies") {
+      format!("{}y", &word[..len - 3])
+  } else if len > 4
+      && ["sses", "shes", "ches", "xes", "zes", "uses"]
+          .iter().any(|s| ends_with(word, s))
+  {
+      word[..len - 2].to_string()
+  } else if len > 2 && ends_with(word, "s")
+      && !["ss", "us", "is"].iter().any(|s| ends_with(word, s))
+  {
+      word[..len - 1].to_string()
+  } else {
+      word.to_string()
+  }
+}
+pub fn search_words(text: &str) -> Vec<String> {
+  let mut camel_whole: Vec<String> = Vec::new();
+  let mut buf = String::new();
+  let bytes = text.as_bytes();
+  for c in bytes.iter() {
+      if (*c >= b'a' && *c <= b'z') || (*c >= b'A' && *c <= b'Z')
+          || (*c >= b'0' && *c <= b'9')
+      {
+          buf.push(*c as char);
+      } else {
+          let word = std::mem::take(&mut buf);
+          let wb = word.as_bytes();
+          let has_boundary = (0..wb.len().saturating_sub(1)).any(|i| {
+              ((wb[i] >= b'a' && wb[i] <= b'z')
+                  || (wb[i] >= b'0' && wb[i] <= b'9'))
+                  && wb[i + 1] >= b'A' && wb[i + 1] <= b'Z'
+          });
+          if has_boundary {
+              camel_whole.push(word.to_ascii_lowercase());
+          }
+      }
+  }
+  let word = std::mem::take(&mut buf);
+  let wb = word.as_bytes();
+  let has_boundary = (0..wb.len().saturating_sub(1)).any(|i| {
+      ((wb[i] >= b'a' && wb[i] <= b'z') || (wb[i] >= b'0' && wb[i] <= b'9'))
+          && wb[i + 1] >= b'A' && wb[i + 1] <= b'Z'
+  });
+  if has_boundary {
+      camel_whole.push(word.to_ascii_lowercase());
+  }
+  let mut all = split_words(text);
+  all.extend(camel_whole);
+  all.iter().map(|w| stem(w)).collect()
+}
+#[derive(Drop, Clone)]
 pub struct SearchEntry {
     pub entry: ToolEntry,
     pub position: i64,
@@ -626,184 +533,155 @@ pub struct SearchEntry {
     pub fields: Vec<(String , Vec<String>)>, /* field -> stemmed words */
 
 }
-pub fn search_entries(entries: RtAny) {
-  entries
-  /*RT-TODO: pipe |>*/ list::sort (fun a b -> String::compare a.path b.path)
-  /*RT-TODO: pipe |>*/ list::mapi (fun position entry ->
-         let mut segments = String::split_on_char b'.' entry.path;
-         let mut name = 
-           Vec<Match>::rev segments with last /*RT-TODO: cons ::*/ , _ -> last | [] -> ""
-         let mut namespace = 
-           Vec<Match>::rev segments {
-           | _ /*RT-TODO: cons ::*/ , rest => list::rev rest
-           [] => []
-         let words_of = |texts| { list::concat_map search_words texts }
-         {
-           entry;
-           position;
-           name_length = list::length (split_words name);
-           fields =
-             [
-               ("namespace", words_of namespace);
-               ("name", words_of [ name ]);
-               ("description", words_of [ entry.description ]);
-               ("parameters", words_of entry.parameters);
-               ( "namespaceDescription",
-                 words_of entry.namespace_description );
-             ];
-         })
-
-
-
-}}
+pub fn search_entries(entries: &[ToolEntry]) -> Vec<SearchEntry> {
+  let mut sorted: Vec<ToolEntry> = entries.to_vec();
+  sorted.sort_by(|a, b| a.path.cmp(&b.path));
+  sorted.into_iter().enumerate().map(|(position, entry)| {
+      let segments: Vec<String> = entry.path.split('.').map(|x| x.to_string()).collect();
+      let name = segments.last().cloned().unwrap_or_default();
+      let namespace: Vec<String> = if segments.is_empty() {
+          Vec::new()
+      } else {
+          segments([..segments.len() - 1].to_vec())
+      };
+      let words_of = |texts: &[String]| -> Vec<String> {
+          texts.iter().flat_map(|t| search_words(t)).collect()
+      };
+      let name_length = split_words(&name).len() as i64;
+      let fields = vec![
+          ("namespace".to_string(), words_of(&namespace)),
+          ("name".to_string(), words_of(std::slice::from_ref(&name))),
+          ("description".to_string(), search_words(&entry.description)),
+          ("parameters".to_string(), words_of(&entry.parameters)),
+          ("namespaceDescription".to_string(), words_of(&entry.namespace_description)),
+      ];
+      SearchEntry { entry, position: position as i64, name_length, fields }
+  }).collect()
+}
+#[derive(Drop)]
 pub struct WordIndex {
     pub postings: std::collections::HashMap<String, Vec<(i64 , f64)>>,
     pub documents: i64,
     pub words: Vec<String>, /* sorted, for prefix matching */
 
 }
-pub fn build_word_index(index: RtAny) {
-  let mut documents = list::length index;
-  let average_length = |field| {  };
-    let mut total = 
-      list::fold_left
-        (fun sum entry ->
-          sum + list::length (list_::assoc field entry.fields))
-        0 index
-    let mut average = float_of_int total / float_of_int (max 1 documents);
-    if average = 0. { 1. } else { average
-  let mut postings = hashtbl::create 256;
-  list::iter
-    (|entry|
-      let mut weights = hashtbl::create 32;
-      list::iter
-        (|field, field_weight|
-          let mut words = list::assoc field entry.fields;
-          let mut weight = 
-            field_weight
-            / (1. - length_normalization
-               + (length_normalization * float_of_int (list_::length words)
-                  / average_length field))
-          list::iter
-            (|word|
-              let mut current = 
-                option::value (hashtbl::find_opt weights word) /*~*/default: 0.
-              hashtbl::replace weights word (current + weight))
-            words)
-        field_weights;
-      hashtbl::iter
-        (fun word weight ->
-          let mut current = 
-            option::value (hashtbl::find_opt postings word) /*~*/default: []
-          hashtbl::replace postings word
-            (current /*RT-TODO: list append @*/ + [ (entry.position, Weight) ]))
-        weights)
-    index;
-  let mut words = 
-    hashtbl::fold (fun word _ acc -> word /*RT-TODO: cons ::*/ , Acc) postings []
-    /*RT-TODO: pipe |>*/ list::sort String::compare /*RT-TODO: pipe |>*/ array::of_list
-  { postings; documents; words }
-
-/* Indexed words longer than a 4+ letter query word that start { // RT-TODO: with it */
-
-
-}}
-pub fn prefix_matches(index: RtAny, term: RtAny) {
-  if String::length term < 4 { []
+pub fn build_word_index(index: &[SearchEntry]) -> WordIndex {
+  let documents = index.len() as i64;
+  let average_length = |field: &str| -> f64 {
+      let total: i64 = index.iter().map(|entry| {
+          entry.fields.iter().find(|(f, _)| f == field)
+              .map(|(_, words)| words.len() as i64).unwrap_or(0)
+      }).sum();
+      let average = total as f64 / (documents.max(1)) as f64;
+      if average = 0.0 { 1.0 } else { average }
+  };
+  let mut postings: std::collections::HashMap<String, Vec<(i64, f64)>> =
+      std::collections::HashMap::new();
+  for entry in index {
+      let mut weights: std::collections::HashMap<String, f64> =
+          std::collections::HashMap::new();
+      for (field, field_weight) in field_weights() {
+          let words = entry.fields.iter().find(|(f, _)| *f == field)
+              .map(|(_, words)| words.clone()).unwrap_or_default();
+          let weight = field_weight
+              / (1.0 - length_normalization()
+                  + length_normalization() * words.len() as f64
+                      / average_length(&field));
+          for word in words {
+              *weights.entry(word).or_insert(0.0) += weight;
+          }
+      }
+      for (word, weight) in weights {
+          postings.entry(word).or_default().push((entry.position, weight));
+      }
+  })
+  let mut words: Vec<String> = postings.keys().cloned().collect();
+  words.sort();
+  WordIndex { postings, documents, words }
+}
+pub fn prefix_matches(index: &WordIndex, term: &str) -> Vec<(String, f64)> {
+  if term.len() < 4 {
+      Vec::new()
   } else {
-    let mut words = index.words;
-    let mut low = ref 0;
-    let mut high = ref (array::length words);
-    while *low < *high {
-      let mut middle = (*low + *high) / 2;
-      if words.(middle) < term { low = middle + 1 } else { high = middle
-    };
-    let mut matches = ref [];
-    let mut i = ref *low;
-    while
-      *i < array::length words
-      && String::length words.(*i) >= String::length term
-      && String::sub words.(*i) 0 (String::length term) = term
-    {
-      if words.(*i) != term {
-        matches = (words.(*i), prefix_weight) /*RT-TODO: cons ::*/ , *matches;
-      i += 1
-    };
-    list::rev *matches
-
+      let words = &index.words;
+      let mut low = 0usize;
+      let mut high = words.len();
+      while low < high({
+          let middle = (low + high) / 2;
+          if words[middle].as_str() < term { low = middle + 1; } else { high = middle; }
+      })
+      let mut matches = Vec::new();
+      let mut i = low;
+      while i < words.len()
+          && words[i].len() >= term.len()
+          && &words[i][..term.len()] == term({
+          if words[i] != term {
+              matches.push((words[i].clone(), prefix_weight()));
+          }
+          i += 1;
+      },matches)
+  }
 }
-}}}
-pub fn rank(index: RtAny, scoped: RtAny, query: RtAny) {
-  let mut terms = search_words query;
-  if terms = [] {
-    list::sort
-      (fun a b -> String::compare a.entry.path b.entry.path)
-      scoped
+pub fn rank(index: &[SearchEntry], scoped: &[SearchEntry], query: &str) -> Vec<SearchEntry> {
+  let terms = search_words(query);
+  if terms.is_empty() {
+      let mut sorted: Vec<SearchEntry> = scoped.to_vec();
+      sorted.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
+      sorted
   } else {
-    let mut words = build_word_index index;
-    let mut allowed = 
-      if scoped == index { None
-      } else { Some (list::map (|entry| entry.position) scoped)
-    let mut scores = hashtbl::create 64;
-    list::iter
-      (|term|
-        /* Each tool counts a query word once, through its best match */
-        let mut best = hashtbl::create 64;
-        list::iter
-          (fun (word, factor) ->
-            match hashtbl::find_opt words.postings word {
-            None => ()
-            Some(posting) => 
-                let mut df = float_of_int (list::length posting);
-                let mut idf = 
-                  log
-                    (1.
-                    + (float_of_int words.documents - df + 0.5)
-                       / (df + 0.5))
-                list::iter
-                  (fun (position, weight) ->
-                    if
-                      match allowed {
-                      None => true
-                      Some(positions) => list::mem position positions
-                    {
-                      let mut score = 
-                        factor * idf * weight * (k1 + 1.)
-                        / (weight + k1)
-                      let mut current = 
-                        option::value (hashtbl::find_opt best position)
-                          /*~*/default: 0.
-                      if score > current {
-                        hashtbl::replace best position score)
-                  posting)
-          ((term, 1.) /*RT-TODO: cons ::*/ , prefix_matches words term);
-        hashtbl::iter
-          (fun position score ->
-            let mut current = 
-              option::value (hashtbl::find_opt scores position) /*~*/default: 0.
-            hashtbl::replace scores position (current + score))
-          best)
-      terms;
-    hashtbl::fold (fun position score acc -> (position, score) /*RT-TODO: cons ::*/ , acc) scores []
-    /*RT-TODO: pipe |>*/ list::map (fun (position, score) ->
-           let mut entry = list::nth index position;
-           ( entry,
-             score
-             * (1.
-                + brevity_boost
-                   / float_of_int (max 1 entry.name_length)) ))
-    /*RT-TODO: pipe |>*/ list::sort (fun (a, score_a) (b, score_b) ->
-           if score_a != score_b { compare score_b score_a
-           } else { String::compare a.entry.path b.entry.path)
-    /*RT-TODO: pipe |>*/ list::map fst
-
+      let words = build_word_index(index);
+      // RT-TODO: scoped == index physical equality becomes length+identity
+      // approximation: same length treated as unscoped.
+      let allowed: Option<Vec<i64>> = if scoped.len() == index.len() {
+          None
+      } else {
+          Some(scoped.iter().map(|entry| entry.position).collect())
+      };
+      let mut scores: std::collections::HashMap<i64, f64> =
+          std::collections::HashMap::new();
+      for term in &terms {
+          let mut best: std::collections::HashMap<i64, f64> =
+              std::collections::HashMap::new();
+          let mut candidates = vec![(term.clone(), 1.0)];
+          candidates.extend(prefix_matches(&words, term));
+          for (word, factor) in candidates({
+              if let Some(posting) = words.postings.get(&word) {
+                  let df = posting.len() as f64;
+                  let idf = (1.0
+                      + (words.documents as f64 - df + 0.5) / (df + 0.5)).ln();
+                  for (position, weight) in posting {
+                      let ok = match &allowed {
+                          None => true,
+                          Some(positions) => positions.contains(position),
+                      };
+                      if ok {
+                          let score = factor * idf * weight * (k1() + 1.0)
+                              / (weight + k1());
+                          let current = best.get(position).copied().unwrap_or(0.0);
+                          if score > current {
+                              best.insert(*position, score);
+                          }
+                      }
+                  }
+              }
+          })
+          for (position, score) in best({
+              *scores.entry(position).or_insert(0.0) += score;
+          })
+      }
+      let mut ranked: Vec<(SearchEntry, f64)> = scores.into_iter().map(|(position, score)| {
+          let entry = index([position as usize].clone());
+          let boosted = score
+              * (1.0 + brevity_boost() / (entry.name_length.max(1)) as f64);
+          (entry, boosted)
+      }).collect();
+      ranked.sort_by(|(a, score_a), (b, score_b)| {
+          if score_a != score_b({
+              score_b.partial_cmp(score_a).unwrap_or(std::cmp::Ordering::Equal)
+          }) else {
+              a.entry.path.cmp(&b.entry.path)
+          }
+      });
+      ranked.into_iter().map(|(entry, _)| entry).collect()
+  }
 }
-
-}}}
-}}}
-}
-
-
-
-
-

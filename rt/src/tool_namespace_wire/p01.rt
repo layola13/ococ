@@ -30,7 +30,7 @@ pub fn float_of_string_opt(s: impl AsRef<str>) -> Option<f64> { s.as_ref().trim(
 pub fn fst_pair<A, B>(p: (A, B)) -> A { p.0 }
 pub fn fun_id<T>(x: T) -> T { x }
 pub fn fun_protect<T, F: Fn() -> T, G: Fn()>(finally: G, f: F) -> T { let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)); finally(); match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) } }
-pub fn hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn hashtbl_create<K: Eq + std::hash::Hash, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
 pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(tbl: std::collections::HashMap<K, V>, k: K) -> Option<V> { tbl.get(&k).cloned() }
 pub fn hashtbl_remove<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K) { tbl.remove(&k); }
 pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K, v: V) { tbl.insert(k, v); }
@@ -139,16 +139,16 @@ pub struct Env {
     pub directory: String,
     pub home: String,
     pub gates: crate::tool_namespace::Gates,
-    pub persist: std::sync::Arc<dyn Fn(crate::session::Session) -> () + Send + Sync>,
+    pub persist: std::sync::Arc<dyn Fn(crate::session::Session) -> () + Send + Sync + Drop>,
     // sessions.prompt: admit into the target inbox with the
     // sessionOrigin metadata and wake it (steer) or leave it queued.
-    pub deliver_prompt: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync> + Send + Sync> + Send + Sync>,
+    pub deliver_prompt: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop> + Send + Sync + Drop> + Send + Sync + Drop> + Send + Sync + Drop>,
     // jobs.cancelSession + sessions.interrupt for one session; the
     // recursive child walk lives in [handler].
-    pub interrupt_session: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-    pub worktree: std::sync::Arc<dyn Fn(()) -> (crate::worktree::Service, crate::worktree::Project) + Send + Sync>,
+    pub interrupt_session: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub worktree: std::sync::Arc<dyn Fn(()) -> (crate::worktree::Service, crate::worktree::Project) + Send + Sync + Drop>,
     pub server_state: crate::server_gap::State,
-    pub mcp: std::sync::Arc<dyn Fn(()) -> crate::mcp_wiring::McpWiring + Send + Sync>,
+    pub mcp: std::sync::Arc<dyn Fn(()) -> crate::mcp_wiring::McpWiring + Send + Sync + Drop>,
 }
 
 pub type Outcome = Result<(String, Option<crate::message::Json>, Option<Vec<(String, crate::message::Json)>>), String>;
@@ -166,8 +166,8 @@ pub fn local_environment() -> &'static std::sync::Mutex<(bool, bool)> {
 // Skill lookup for the read_mcp_resource skill:// guard:
 // skill id -> its files are virtual (skill:// path).
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn skill_virtual() -> &'static std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>>> = std::sync::OnceLock::new();
+pub fn skill_virtual() -> &'static std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(|_: String /* RT-TODO: param type */| { false }))
 }
 
@@ -195,7 +195,7 @@ pub fn int_field(mut input: String /* RT-TODO: param type */, mut name: String) 
     }
 }
 
-pub fn json_of_message(__arg: String /* RT-TODO: param type */) -> std::sync::Arc<dyn Fn(crate::message::Json) -> Json + Send + Sync> {
+pub fn json_of_message(__arg: String /* RT-TODO: param type */) -> std::sync::Arc<dyn Fn(crate::message::Json) -> Json + Send + Sync + Drop> {
     match __arg {
         crate::message::Message::Null => { Json::Null },
         crate::message::Message::Bool(value) => { Json::Bool(value) },
@@ -209,7 +209,7 @@ pub fn json_of_message(__arg: String /* RT-TODO: param type */) -> std::sync::Ar
     }
 }
 
-pub fn message_of_json(__arg: String /* RT-TODO: param type */) -> std::sync::Arc<dyn Fn(Json) -> crate::message::Json + Send + Sync> {
+pub fn message_of_json(__arg: String /* RT-TODO: param type */) -> std::sync::Arc<dyn Fn(Json) -> crate::message::Json + Send + Sync + Drop> {
     match __arg {
         Json::Null => { crate::message::Message::Null },
         Json::Bool(value) => { crate::message::Message::Bool(value) },
@@ -294,8 +294,8 @@ pub fn depth_limit() -> &'static std::sync::Mutex<String /* RT-TODO: global ref 
 // session.renamed funnel, installed by cli wiring
 // (notify_title_changed: ACP + serve SSE).
 // RT-TODO: global ref (OnceLock<Mutex<..>>)
-pub fn on_title_changed() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync>>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync>>>> = std::sync::OnceLock::new();
+pub fn on_title_changed() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop> + Send + Sync + Drop>>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop> + Send + Sync + Drop>>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
@@ -338,7 +338,7 @@ pub fn rename(mut env: Env, mut input: String /* RT-TODO: param type */) {
                     session.title = Some(title);
                     crate::session::touch(session);
                     env.persist(session);
-                    (match on_title_changed().lock().unwrap().clone() {
+                    (match on_title_changed().lock().clone() {
                         Some(notify) => { notify(session_id, title) },
                         None => { () }
                     });
@@ -615,7 +615,7 @@ pub fn search_db() -> &'static std::sync::Mutex<Option<crate::sqlite_store::Sqli
 }
 
 pub fn session_search_fts(mut env: Env, mut input: String /* RT-TODO: param type */) {
-    match search_db().lock().unwrap().clone() {
+    match search_db().lock().clone() {
         None => { None },
         Some(db) => {
             (match crate::session_search::build_all(db) {

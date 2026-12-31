@@ -1,420 +1,782 @@
-// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 2 of 4.
 
-/* Ark content[] shared by Seedance and MiniMax H3. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn ark_content(arg0: RtAny /* pattern: always_text = false */, provider: RtAny, o: video_options) -> RtAny {
-      let url_of (frame : frame_ref) =
-        match (frame.file_id, frame.url) with
-        | Some id, _ when provider = "minimax" -> "mm_file://" + id
-        | Some id, _ -> "asset://" + id
-        | None, Some url -> url
-        | None, None -> ""
-      ;
-      let item role (frame : frame_ref) =
-        let kind = frame_kind frame ;
-        crate::json::Object
-          [
-            ("type", crate::json::String (kind + "_url"));
-            (kind + "_url", crate::json::Object [ ("url", crate::json::String (url_of frame)) ]);
-            ("role", crate::json::String role);
-          ]
-      ;
-      (if o.prompt = "" && not always_text then []
-       else
-         [
-           crate::json::Object
-             [ ("type", crate::json::String "text"); ("text", crate::json::String o.prompt) ];
-         ])
-      @ (match o.start_frame with
-         | Some frame -> [ item "first_frame" frame ]
-         | None -> [])
-      @ (match o.end_frame with
-         | Some frame -> [ item "last_frame" frame ]
-         | None -> [])
-      @ rt_list_map
-          (fun frame -> item ("reference_" + frame_kind frame) frame)
-          o.references
+use super::p01::*;
+use crate::json::Json;
+
+/* ---- Video protocols: google-interactions-video / seedance-video /
+   minimax-video / openrouter-video (their .test.ts files) ---- */
+
+pub fn vstr(json: &Json, key: &str) -> Option<String> {
+    json_string(json, key)
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn seedance_video_body(o: video_options) -> Result<Json, ai_error> {
-      let foreign =
-        rt_list_find_opt
-          (fun (frame : frame_ref) ->
-            match frame.provider with
-            | Some owner -> owner != o.provider
-            | None -> false)
-          (rt_list_filter_map (fun f -> f) [ o.start_frame; o.end_frame ]
-          @ o.references)
-      ;
-      match foreign with
-      | Some frame ->
-          invalid
-            (format!
-               "Seedance Video only takes %s references; got a %s reference"
-               o.provider
-               (rt_option_value frame.provider default: "foreign"))
-      | None ->
-          let native = native_fields o.native ;
-          let draft =
-            match rt_list_assoc_opt "draft_task" native with
-            | Some draft ->
-                [
-                  crate::json::Object
-                    [ ("type", crate::json::String "draft_task"); ("draft_task", draft) ];
-                ]
-            | None -> []
-          ;
-          let content = ark_content provider: o.provider o @ draft ;
-          let fields =
-            [
-              ("model", crate::json::String o.model);
-              ("content", crate::json::Array content);
-            ]
-            @ (match o.duration with
-               | Some duration -> [ ("duration", num_json duration) ]
-               | None -> [])
-            @ (match o.aspect with
-               | Some "auto" -> [ ("ratio", crate::json::String "adaptive") ]
-               | Some aspect -> [ ("ratio", crate::json::String aspect) ]
-               | None -> [])
-            @ (match o.resolution with
-               | Some resolution -> [ ("resolution", crate::json::String resolution) ]
-               | None -> [])
-            @ (match o.sound with
-               | Some sound -> [ ("generate_audio", crate::json::Bool sound) ]
-               | None -> [])
-          ;
-          let rest =
-            rt_list_filter (fun (k, _) -> k != "draft_task") native
-          ;
-          Ok
-            (crate::json::Object
-               (merge_native_fields fields (Some (crate::json::Object rest))))
+pub fn vnum(json: &Json, key: &str) -> Option<f64> {
+    json_float(json, key)
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
-pub fn minimax_video_body(o: video_options) -> Result<Json, ai_error> {
-      let text_only =
-        o.start_frame = None && o.end_frame = None && o.references = []
-      ;
-      let ratio =
-        match o.aspect with
-        | Some "auto" when text_only -> Some "16:9"
-        | Some "auto" -> Some "adaptive"
-        | Some aspect -> Some aspect
-        | None when text_only -> Some "16:9"
-        | None -> None
-      ;
-      let fields =
-        [
-          ("model", crate::json::String o.model);
-          ("content", crate::json::Array (ark_content always_text: true provider: "minimax" o));
-        ]
-        @ (match o.duration with
-           | Some duration -> [ ("duration", num_json duration) ]
-           | None -> [])
-        @ (match ratio with
-           | Some ratio -> [ ("ratio", crate::json::String ratio) ]
-           | None -> [])
-        @ (match o.resolution with
-           | Some resolution ->
-               [ ("resolution", crate::json::String (rt_string_uppercase_ascii resolution)) ]
-           | None -> [])
-      ;
-      Ok (crate::json::Object (merge_native_fields fields o.native))
+pub fn vfields(json: &Json) -> Vec<(String, Json)> {
+    match json {
+        Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn native_fields(native: Option<&Json>) -> Vec<(String, Json)> {
+    match native {
+        Some(json) => vfields(json),
+        None => Vec::new(),
+    }
+}
+
+// mergeJsonRecords: nested records merge recursively.
+pub fn merge_json(base: &Json, overlay: &Json) -> Json {
+    match (base, overlay) {
+        (Json::Object(base_fields), Json::Object(overlay_fields)) => {
+            let mut acc = base_fields.clone();
+            for (key, value) in overlay_fields {
+                match acc.iter().position(|(existing, _)| existing == key) {
+                    Some(index) => {
+                        let merged = match (&acc[index].1, value) {
+                            (Json::Object(_), Json::Object(_)) => {
+                                merge_json(&acc[index].1.clone(), value)
+                            }
+                            _ => value.clone(),
+                        };
+                        acc[index].1 = merged;
+                    }
+                    None => acc.push((key.clone(), value.clone())),
+                }
+            }
+            Json::Object(acc)
+        }
+        (_, Json::Object(_)) => overlay.clone(),
+        _ => base.clone(),
+    }
+}
+
+pub fn merge_native_fields(
+    fields: Vec<(String, Json)>,
+    native: Option<&Json>,
+) -> Vec<(String, Json)> {
+    let overlay = native.cloned().unwrap_or(Json::Object(Vec::new()));
+    match merge_json(&Json::Object(fields.clone()), &overlay) {
+        Json::Object(merged) => merged,
+        _ => fields,
+    }
+}
+
+pub fn num_json(value: f64) -> Json {
+    Json::Number(format_g(value))
+}
+
+pub fn frame_kind(frame: &FrameRef) -> &'static str {
+    let of_type = |media_type: &str| {
+        let media_type = media_type.to_ascii_lowercase();
+        if media_type.starts_with("video/") {
+            "video"
+        } else if media_type.starts_with("audio/") {
+            "audio"
+        } else {
+            "image"
+        }
+    };
+    match &frame.media_type {
+        Some(media_type) => of_type(media_type),
+        None => match &frame.url {
+            Some(url) if url.starts_with("data:") && url.len() > 5 => {
+                match url.find(';') {
+                    Some(index) => of_type(&url[5..index]),
+                    None => "image",
+                }
+            }
+            Some(url) => {
+                let lower = url.to_ascii_lowercase();
+                if lower.ends_with(".mp4")
+                    || lower.ends_with(".mov")
+                    || lower.ends_with(".webm")
+                {
+                    "video"
+                } else if lower.ends_with(".mp3")
+                    || lower.ends_with(".wav")
+                    || lower.ends_with(".m4a")
+                {
+                    "audio"
+                } else {
+                    "image"
+                }
+            }
+            None => "image",
+        },
+    }
+}
+
+pub fn frame_media_type(frame: &FrameRef) -> Option<String> {
+    match &frame.media_type {
+        Some(media_type) => Some(media_type.clone()),
+        None => match &frame.url {
+            Some(url) if url.starts_with("data:") && url.len() > 5 => url
+                .find(';')
+                .map(|index| url[5..index].to_string()),
+            _ => None,
+        },
+    }
+}
+
+pub fn is_data_url(url: &str) -> bool {
+    url.len() > 5 && url.starts_with("data:")
+}
+
+pub fn data_url_parts(url: &str) -> Option<(String, String)> {
+    let index = url.find(',')?;
+    let meta = &url[5..index];
+    let mime = match meta.find(';') {
+        Some(end) => &meta[..end],
+        None => meta,
+    };
+    Some((mime.to_string(), url[index + 1..].to_string()))
+}
+
+pub fn is_http_url(url: &str) -> bool {
+    (url.len() > 7 && url.starts_with("http://"))
+        || (url.len() > 8 && url.starts_with("https://"))
+}
+
+/* Google Interactions: background interaction, frames/references as
+   input parts before the text, response_format video sizing. */
+pub fn google_video_body(options: &VideoOptions) -> Result<Json, AiError> {
+    if options.start_frame.is_none() && options.end_frame.is_some() {
+        return unsupported(
+            "video.end",
+            "Google Interactions Video has no way to send an end frame without a start frame",
+        );
+    }
+    /* GoogleInteractions.mediaContent: only a video http(s) URL or a
+       google ref rides as uri; everything else must be inline. */
+    let part = |frame: &FrameRef| -> Result<Json, AiError> {
+        let kind = frame_kind(frame);
+        let mime = frame_media_type(frame).unwrap_or_else(|| {
+            if kind == "video" {
+                "video/mp4".to_string()
+            } else {
+                "image/png".to_string()
+            }
+        });
+        let uri_part = |uri: &str| {
+            Ok(Json::Object(vec![
+                ("type".to_string(), Json::String(kind.to_string())),
+                ("uri".to_string(), Json::String(uri.to_string())),
+                ("mime_type".to_string(), Json::String(mime.clone())),
+            ]))
+        };
+        match (&frame.url, &frame.file_id, &frame.provider) {
+            (Some(url), _, _) if is_data_url(url) => {
+                match data_url_parts(url) {
+                    Some((data_mime, data)) => Ok(Json::Object(vec![
+                        (
+                            "type".to_string(),
+                            Json::String(kind.to_string()),
+                        ),
+                        ("data".to_string(), Json::String(data)),
+                        (
+                            "mime_type".to_string(),
+                            Json::String(
+                                frame
+                                    .media_type
+                                    .clone()
+                                    .unwrap_or(data_mime),
+                            ),
+                        ),
+                    ])),
+                    None => invalid(
+                        "Google Interactions requires inline media (bytes or base64); url sources must be materialized first",
+                    ),
+                }
+            }
+            (Some(url), _, _) if kind == "video" && is_http_url(url) => {
+                uri_part(url)
+            }
+            (_, Some(id), None) => uri_part(id),
+            (_, Some(id), Some(provider)) if provider == "google" => {
+                uri_part(id)
+            }
+            (Some(_), _, _) => invalid(
+                "Google Interactions requires inline media (bytes or base64); url sources must be materialized first",
+            ),
+            (None, Some(id), Some(provider)) => invalid(&format!(
+                "Google Interactions requires inline media (bytes or base64); ref sources must be materialized first ({}:{})",
+                provider, id
+            )),
+            (None, None, _) => invalid(
+                "Google Interactions requires inline media (bytes or base64); ref sources must be materialized first",
+            ),
+            (None, Some(_), None) => unreachable!(),
+        }
+    };
+    let frames: Vec<&FrameRef> = [
+        options.start_frame.as_ref(),
+        options.end_frame.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut parts: Vec<Json> = Vec::new();
+    for frame in frames.iter().copied().chain(options.references.iter()) {
+        parts.push(part(frame)?);
+    }
+    let mut input = parts;
+    input.push(Json::Object(vec![
+        ("type".to_string(), Json::String("text".to_string())),
+        ("text".to_string(), Json::String(options.prompt.clone())),
+    ]));
+    let native = native_fields(options.native.as_ref());
+    let native_format = native
+        .iter()
+        .find(|(key, _)| key == "response_format")
+        .map(|(_, value)| value.clone());
+    let mut format_fields: Vec<(String, Json)> = Vec::new();
+    match &options.aspect {
+        Some(aspect) if aspect != "auto" => format_fields.push((
+            "aspect_ratio".to_string(),
+            Json::String(aspect.clone()),
+        )),
+        _ => {}
+    }
+    if let Some(resolution) = &options.resolution {
+        format_fields.push((
+            "resolution".to_string(),
+            Json::String(resolution.to_ascii_lowercase()),
+        ));
+    }
+    if let Some(duration) = options.duration {
+        format_fields.push((
+            "duration".to_string(),
+            Json::String(format!("{}s", format_g(duration))),
+        ));
+    }
+    let response_format: Vec<(String, Json)> =
+        if format_fields.is_empty() && native_format.is_none() {
+            Vec::new()
+        } else if let Some(overlay) = native_format {
+            let mut base = vec![(
+                "type".to_string(),
+                Json::String("video".to_string()),
+            )];
+            base.extend(format_fields);
+            vec![(
+                "response_format".to_string(),
+                Json::Object(merge_native_fields(base, Some(&overlay))),
+            )]
+        } else {
+            let mut base = vec![(
+                "type".to_string(),
+                Json::String("video".to_string()),
+            )];
+            base.extend(format_fields);
+            vec![("response_format".to_string(), Json::Object(base))]
+        };
+    let task = if !frames.is_empty() && options.references.is_empty() {
+        Some("image_to_video")
+    } else if frames.is_empty() && !options.references.is_empty() {
+        Some("reference_to_video")
+    } else {
+        None
+    };
+    let generation_config: Vec<(String, Json)> = match task {
+        Some(task) => vec![(
+            "generation_config".to_string(),
+            Json::Object(vec![(
+                "video_config".to_string(),
+                Json::Object(vec![(
+                    "task".to_string(),
+                    Json::String(task.to_string()),
+                )]),
+            )]),
+        )],
+        None => Vec::new(),
+    };
+    let rest: Vec<(String, Json)> = native
+        .into_iter()
+        .filter(|(key, _)| key != "response_format")
+        .collect();
+    let mut fields = vec![
+        ("model".to_string(), Json::String(options.model.clone())),
+        ("input".to_string(), Json::Array(input)),
+        ("background".to_string(), Json::Bool(true)),
+    ];
+    fields.extend(response_format);
+    fields.extend(generation_config);
+    Ok(Json::Object(merge_native_fields(
+        fields,
+        Some(&Json::Object(rest)),
+    )))
+}
+
+// Ark content[] shared by Seedance and MiniMax H3.
+pub fn ark_content(
+    always_text: bool,
+    provider: &str,
+    options: &VideoOptions,
+) -> Vec<Json> {
+    let url_of = |frame: &FrameRef| match (&frame.file_id, &frame.url) {
+        (Some(id), _) if provider == "minimax" => format!("mm_file://{}", id),
+        (Some(id), _) => format!("asset://{}", id),
+        (None, Some(url)) => url.clone(),
+        (None, None) => String::new(),
+    };
+    let item = |role: &str, frame: &FrameRef| {
+        let kind = frame_kind(frame);
+        Json::Object(vec![
+            (
+                "type".to_string(),
+                Json::String(format!("{}_url", kind)),
+            ),
+            (
+                format!("{}_url", kind),
+                Json::Object(vec![(
+                    "url".to_string(),
+                    Json::String(url_of(frame)),
+                )]),
+            ),
+            ("role".to_string(), Json::String(role.to_string())),
+        ])
+    };
+    let mut content = Vec::new();
+    if !options.prompt.is_empty() || always_text {
+        content.push(Json::Object(vec![
+            ("type".to_string(), Json::String("text".to_string())),
+            ("text".to_string(), Json::String(options.prompt.clone())),
+        ]));
+    }
+    if let Some(frame) = &options.start_frame {
+        content.push(item("first_frame", frame));
+    }
+    if let Some(frame) = &options.end_frame {
+        content.push(item("last_frame", frame));
+    }
+    for frame in &options.references {
+        content.push(item(&format!("reference_{}", frame_kind(frame)), frame));
+    }
+    content
+}
+
+pub fn seedance_video_body(options: &VideoOptions) -> Result<Json, AiError> {
+    let all_frames: Vec<&FrameRef> = [
+        options.start_frame.as_ref(),
+        options.end_frame.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(options.references.iter())
+    .collect();
+    let foreign = all_frames.iter().find(|frame| match &frame.provider {
+        Some(owner) => owner != &options.provider,
+        None => false,
+    });
+    if let Some(frame) = foreign {
+        return invalid(&format!(
+            "Seedance Video only takes {} references; got a {} reference",
+            options.provider,
+            frame.provider.as_deref().unwrap_or("foreign")
+        ));
+    }
+    let native = native_fields(options.native.as_ref());
+    let draft: Vec<Json> = match native
+        .iter()
+        .find(|(key, _)| key == "draft_task")
+    {
+        Some((_, draft)) => vec![Json::Object(vec![
+            ("type".to_string(), Json::String("draft_task".to_string())),
+            ("draft_task".to_string(), draft.clone()),
+        ])],
+        None => Vec::new(),
+    };
+    let mut content = ark_content(false, &options.provider, options);
+    content.extend(draft);
+    let mut fields = vec![
+        ("model".to_string(), Json::String(options.model.clone())),
+        ("content".to_string(), Json::Array(content)),
+    ];
+    if let Some(duration) = options.duration {
+        fields.push(("duration".to_string(), num_json(duration)));
+    }
+    match &options.aspect {
+        Some(aspect) if aspect == "auto" => fields.push((
+            "ratio".to_string(),
+            Json::String("adaptive".to_string()),
+        )),
+        Some(aspect) => {
+            fields.push(("ratio".to_string(), Json::String(aspect.clone())))
+        }
+        None => {}
+    }
+    if let Some(resolution) = &options.resolution {
+        fields.push((
+            "resolution".to_string(),
+            Json::String(resolution.clone()),
+        ));
+    }
+    if let Some(sound) = options.sound {
+        fields.push(("generate_audio".to_string(), Json::Bool(sound)));
+    }
+    let rest: Vec<(String, Json)> = native
+        .into_iter()
+        .filter(|(key, _)| key != "draft_task")
+        .collect();
+    Ok(Json::Object(merge_native_fields(
+        fields,
+        Some(&Json::Object(rest)),
+    )))
+}
+
+pub fn minimax_video_body(options: &VideoOptions) -> Result<Json, AiError> {
+    let text_only = options.start_frame.is_none()
+        && options.end_frame.is_none()
+        && options.references.is_empty();
+    let ratio = match &options.aspect {
+        Some(aspect) if aspect == "auto" && text_only => {
+            Some("16:9".to_string())
+        }
+        Some(aspect) if aspect == "auto" => Some("adaptive".to_string()),
+        Some(aspect) => Some(aspect.clone()),
+        None if text_only => Some("16:9".to_string()),
+        None => None,
+    };
+    let mut fields = vec![
+        ("model".to_string(), Json::String(options.model.clone())),
+        (
+            "content".to_string(),
+            Json::Array(ark_content(true, "minimax", options)),
+        ),
+    ];
+    if let Some(duration) = options.duration {
+        fields.push(("duration".to_string(), num_json(duration)));
+    }
+    if let Some(ratio) = ratio {
+        fields.push(("ratio".to_string(), Json::String(ratio)));
+    }
+    if let Some(resolution) = &options.resolution {
+        fields.push((
+            "resolution".to_string(),
+            Json::String(resolution.to_ascii_uppercase()),
+        ));
+    }
+    Ok(Json::Object(merge_native_fields(
+        fields,
+        options.native.as_ref(),
+    )))
 }
 
 /* A baseURL shared with the other MiniMax APIs carries /v1; the
    video API is /v2 on the host root. */
-pub fn minimax_video_base(base: RtAny) -> RtAny {
-      let trimmed =
-        let strip s =
-          if s != "" && s[rt_string_length s - 1] = '/' then
-            strip (rt_string_sub s 0 (rt_string_length s - 1))
-          else s
-        ;
-        strip base
-      ;
-      if
-        rt_string_length trimmed >= 3
-        && rt_string_sub trimmed (rt_string_length trimmed - 3) 3 = "/v1"
-      then rt_string_sub trimmed 0 (rt_string_length trimmed - 3)
-      else trimmed
+pub fn minimax_video_base(base: &str) -> String {
+    let trimmed = base.trim_end_matches('/');
+    if trimmed.ends_with("/v1") {
+        trimmed[..trimmed.len() - 3].to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn openrouter_video_body(o: video_options) -> Result<Json, ai_error> {
-      let bad_reference =
-        rt_list_find_opt
-          (fun (frame : frame_ref) ->
-            let kind = frame_kind frame ;
-            (kind = "video" || kind = "audio")
-            &&
-            match frame.url with
-            | Some url -> not (is_http_url url)
-            | None -> true)
-          o.references
-      ;
-      match bad_reference with
-      | Some frame ->
-          unsupported "video.references"
-            (format!
-               "OpenRouter Video only takes reference %s as http(s) URLs"
-               (frame_kind frame))
-      | None ->
-          let item ?frame_type (frame : frame_ref) =
-            let kind = frame_kind frame ;
-            crate::json::Object
-              ([
-                 ("type", crate::json::String (kind + "_url"));
-                 ( kind + "_url",
-                   crate::json::Object
-                     [
-                       ( "url",
-                         crate::json::String (rt_option_value frame.url default: "") );
-                     ] );
-               ]
-              @ (match frame_type with
-                 | Some frame_type -> [ ("frame_type", crate::json::String frame_type) ]
-                 | None -> []))
-          ;
-          let frame_images =
-            (match o.start_frame with
-             | Some frame -> [ item frame_type: "first_frame" frame ]
-             | None -> [])
-            @ (match o.end_frame with
-               | Some frame -> [ item frame_type: "last_frame" frame ]
-               | None -> [])
-          ;
-          let fields =
-            [
-              ("model", crate::json::String o.model);
-              ("prompt", crate::json::String o.prompt);
-            ]
-            @ (if frame_images = [] then []
-               else [ ("frame_images", crate::json::Array frame_images) ])
-            @ (if o.references = [] then []
-               else
-                 [
-                   ( "input_references",
-                     crate::json::Array (rt_list_map (fun f -> item f) o.references) );
-                 ])
-            @ (match o.duration with
-               | Some duration -> [ ("duration", num_json duration) ]
-               | None -> [])
-            @ (match o.aspect with
-               | Some "auto" | None -> []
-               | Some aspect -> [ ("aspect_ratio", crate::json::String aspect) ])
-            @ (match o.resolution with
-               | Some resolution ->
-                   let resolution =
-                     if
-                       rt_string_length resolution = 2
-                       && resolution[0] >= '0' && resolution[0] <= '9'
-                       && resolution[1] = RtAny'
-                     then rt_string_uppercase_ascii resolution
-                     else resolution
-                   ;
-                   [ ("resolution", crate::json::String resolution) ]
-               | None -> [])
-            @ (match o.sound with
-               | Some sound -> [ ("generate_audio", crate::json::Bool sound) ]
-               | None -> [])
-          ;
-          Ok (crate::json::Object (merge_native_fields fields o.native))
+pub fn openrouter_video_body(options: &VideoOptions) -> Result<Json, AiError> {
+    let bad_reference = options.references.iter().find(|frame| {
+        let kind = frame_kind(frame);
+        (kind == "video" || kind == "audio")
+            && match &frame.url {
+                Some(url) => !is_http_url(url),
+                None => true,
+            }
+    });
+    if let Some(frame) = bad_reference {
+        return unsupported(
+            "video.references",
+            &format!(
+                "OpenRouter Video only takes reference {} as http(s) URLs",
+                frame_kind(frame)
+            ),
+        );
+    }
+    let item = |frame_type: Option<&str>, frame: &FrameRef| {
+        let kind = frame_kind(frame);
+        let mut fields = vec![
+            (
+                "type".to_string(),
+                Json::String(format!("{}_url", kind)),
+            ),
+            (
+                format!("{}_url", kind),
+                Json::Object(vec![(
+                    "url".to_string(),
+                    Json::String(frame.url.clone().unwrap_or_default()),
+                )]),
+            ),
+        ];
+        if let Some(frame_type) = frame_type {
+            fields.push((
+                "frame_type".to_string(),
+                Json::String(frame_type.to_string()),
+            ));
+        }
+        Json::Object(fields)
+    };
+    let mut frame_images = Vec::new();
+    if let Some(frame) = &options.start_frame {
+        frame_images.push(item(Some("first_frame"), frame));
+    }
+    if let Some(frame) = &options.end_frame {
+        frame_images.push(item(Some("last_frame"), frame));
+    }
+    let mut fields = vec![
+        ("model".to_string(), Json::String(options.model.clone())),
+        ("prompt".to_string(), Json::String(options.prompt.clone())),
+    ];
+    if !frame_images.is_empty() {
+        fields.push(("frame_images".to_string(), Json::Array(frame_images)));
+    }
+    if !options.references.is_empty() {
+        fields.push((
+            "input_references".to_string(),
+            Json::Array(
+                options
+                    .references
+                    .iter()
+                    .map(|frame| item(None, frame))
+                    .collect(),
+            ),
+        ));
+    }
+    if let Some(duration) = options.duration {
+        fields.push(("duration".to_string(), num_json(duration)));
+    }
+    match &options.aspect {
+        Some(aspect) if aspect != "auto" => fields.push((
+            "aspect_ratio".to_string(),
+            Json::String(aspect.clone()),
+        )),
+        _ => {}
+    }
+    if let Some(resolution) = &options.resolution {
+        let bytes = resolution.as_bytes();
+        let resolution = if bytes.len() == 2
+            && bytes[0].is_ascii_digit()
+            && bytes[1] == b'k'
+        {
+            resolution.to_ascii_uppercase()
+        } else {
+            resolution.clone()
+        };
+        fields.push(("resolution".to_string(), Json::String(resolution)));
+    }
+    if let Some(sound) = options.sound {
+        fields.push(("generate_audio".to_string(), Json::Bool(sound)));
+    }
+    Ok(Json::Object(merge_native_fields(
+        fields,
+        options.native.as_ref(),
+    )))
 }
 
 /* Meta Muse Video (meta-video.ts): no first-frame field, so the
-   start image leads reference_images; each kind in its Vec<own>.
-   Inline/data/http(s) ride as {<kind>_url}; a RtRef<Meta> is a
+   start image leads reference_images; each kind in its own list.
+   Inline/data/http(s) ride as {<kind>_url}; a Meta ref is a
    Files API {file_id}, except a finished job (video_...) which is
    a {video_id}. Foreign refs fail InvalidRequest
    (shared.ts mediaReference). */
-// RT-TODO: compile-loop fix: closure, list append, match arms/application
-pub fn meta_video_body(o: video_options) -> Result<Json, ai_error> {
-      if o.end_frame != None then
-        unsupported "video.end"
-          "Meta Video has no last-frame input; describe the ending instead"
-      else if o.sound = Some false then
-        unsupported "video.sound" "Meta Video always generates a soundtrack"
-      else
-        let kind_of (frame : frame_ref) =
-          /* A bare RtRef<video_> carries no media_type in this layer;
-             the finished-job id itself names the kind. */
-          match (frame.media_type, frame.file_id) with
-          | None, Some id
-            when rt_string_length id >= 6 && rt_string_sub id 0 6 = "video_" ->
-              "video"
-          | _ -> frame_kind frame
-        ;
-        let input (frame : frame_ref) : Result<crate_::json::t, ai_error> =
-          let kind = kind_of frame ;
-          let is_http url =
-            let lower = rt_string_lowercase_ascii url ;
-            (rt_string_length lower > 7 && rt_string_sub lower 0 7 = "http://")
-            || (rt_string_length lower > 8 && rt_string_sub lower 0 8 = "https://")
-          ;
-          match frame.url with
-          | Some url when is_data_url url || is_http url ->
-              Ok (crate::json::Object [ (kind + "_url", crate::json::String url) ])
-          | _ -> (
-              match frame.file_id with
-              | Some id -> (
-                  match frame.provider with
-                  | Some provider when provider != "meta" ->
-                      invalid
-                        (format!
-                           "Meta Video accepts inline bytes, data URLs, \
-                            http(s) URLs, and meta references; got %s:%s"
-                           provider id)
-                  | _ ->
-                      if
-                        kind = "video"
-                        && String.length id >= 6
-                        && String.sub id 0 6 = "video_"
-                      then Ok (crate::json::Object [ ("video_id", crate::json::String id) ])
-                      else Ok (crate::json::Object [ ("file_id", crate::json::String id) ]))
-              | None ->
-                  invalid
-                    "Meta Video accepts inline bytes, data URLs, http(s) \
-                     URLs, and meta references")
-        in
-        let collect frames =
-          List.fold_left
-            (fun acc frame ->
-              match (acc, input frame) with
-              | Ok items, Ok item -> Ok (items @ [ item ])
-              | Error _ as error, _ -> error
-              | _, (Error _ as error) -> error)
-            (Ok []) frames
-        in
-        let images =
-          (match o.start_frame with Some frame -> [ frame ] | None -> [])
-          @ List.filter
-              (fun frame ->
-                let kind = kind_of frame in
-                kind <> "video" && kind <> "audio")
-              o.references
-        in
-        let videos =
-          List.filter (fun frame -> kind_of frame = "video") o.references
-        in
-        let audios =
-          List.filter (fun frame -> kind_of frame = "audio") o.references
-        in
-        match (collect images, collect videos, collect audios) with
-        | Ok images, Ok videos, Ok audios ->
-            let fields =
-              [
-                ("model", crate::json::String o.model);
-                ("prompt", crate::json::String o.prompt);
-              ]
-              @ (if images = [] then []
-                 else [ ("reference_images", crate::json::Array images) ])
-              @ (if videos = [] then []
-                 else [ ("reference_videos", crate::json::Array videos) ])
-              @ (if audios = [] then []
-                 else [ ("reference_audios", crate::json::Array audios) ])
-              @ (match o.duration with
-                 | Some duration -> [ ("duration", num_json duration) ]
-                 | None -> [])
-              @ (match o.aspect with
-                 | Some aspect -> [ ("ratio", crate::json::String aspect) ]
-                 | None -> [])
-              @ (match o.resolution with
-                 | Some resolution ->
-                     [ ("resolution", crate::json::String resolution) ]
-                 | None -> [])
-            ;
-            Ok (crate::json::Object (merge_native_fields fields o.native))
-        | Error _ as error, _, _ -> error
-        | _, (Error _ as error), _ -> error
-        | _, _, (Error _ as error) -> error
+pub fn meta_video_body(options: &VideoOptions) -> Result<Json, AiError> {
+    if options.end_frame.is_some() {
+        return unsupported(
+            "video.end",
+            "Meta Video has no last-frame input; describe the ending instead",
+        );
+    }
+    if options.sound == Some(false) {
+        return unsupported(
+            "video.sound",
+            "Meta Video always generates a soundtrack",
+        );
+    }
+    let kind_of = |frame: &FrameRef| {
+        /* A bare video_ ref carries no media_type in this layer;
+           the finished-job id itself names the kind. */
+        match (&frame.media_type, &frame.file_id) {
+            (None, Some(id)) if id.starts_with("video_") => "video",
+            _ => frame_kind(frame),
+        }
+    };
+    let input = |frame: &FrameRef| -> Result<Json, AiError> {
+        let kind = kind_of(frame);
+        let is_http = |url: &str| {
+            let lower = url.to_ascii_lowercase();
+            (lower.len() > 7 && lower.starts_with("http://"))
+                || (lower.len() > 8 && lower.starts_with("https://"))
+        };
+        match &frame.url {
+            Some(url) if is_data_url(url) || is_http(url) => Ok(Json::Object(
+                vec![(format!("{}_url", kind), Json::String(url.clone()))],
+            )),
+            _ => match &frame.file_id {
+                Some(id) => match &frame.provider {
+                    Some(provider) if provider != "meta" => invalid(&format!(
+                        "Meta Video accepts inline bytes, data URLs, http(s) URLs, and meta references; got {}:{}",
+                        provider, id
+                    )),
+                    _ => {
+                        if kind == "video" && id.starts_with("video_") {
+                            Ok(Json::Object(vec![(
+                                "video_id".to_string(),
+                                Json::String(id.clone()),
+                            )]))
+                        } else {
+                            Ok(Json::Object(vec![(
+                                "file_id".to_string(),
+                                Json::String(id.clone()),
+                            )]))
+                        }
+                    }
+                },
+                None => invalid(
+                    "Meta Video accepts inline bytes, data URLs, http(s) URLs, and meta references",
+                ),
+            },
+        }
+    };
+    let collect = |frames: Vec<&FrameRef>| -> Result<Vec<Json>, AiError> {
+        let mut items = Vec::new();
+        for frame in frames {
+            items.push(input(frame)?);
+        }
+        Ok(items)
+    };
+    let mut image_frames: Vec<&FrameRef> = Vec::new();
+    if let Some(frame) = &options.start_frame {
+        image_frames.push(frame);
+    }
+    image_frames.extend(options.references.iter().filter(|frame| {
+        let kind = kind_of(frame);
+        kind != "video" && kind != "audio"
+    }));
+    let images = collect(image_frames)?;
+    let videos = collect(
+        options
+            .references
+            .iter()
+            .filter(|frame| kind_of(frame) == "video")
+            .collect(),
+    )?;
+    let audios = collect(
+        options
+            .references
+            .iter()
+            .filter(|frame| kind_of(frame) == "audio")
+            .collect(),
+    )?;
+    let mut fields = vec![
+        ("model".to_string(), Json::String(options.model.clone())),
+        ("prompt".to_string(), Json::String(options.prompt.clone())),
+    ];
+    if !images.is_empty() {
+        fields.push(("reference_images".to_string(), Json::Array(images)));
+    }
+    if !videos.is_empty() {
+        fields.push(("reference_videos".to_string(), Json::Array(videos)));
+    }
+    if !audios.is_empty() {
+        fields.push(("reference_audios".to_string(), Json::Array(audios)));
+    }
+    if let Some(duration) = options.duration {
+        fields.push(("duration".to_string(), num_json(duration)));
+    }
+    if let Some(aspect) = &options.aspect {
+        fields.push(("ratio".to_string(), Json::String(aspect.clone())));
+    }
+    if let Some(resolution) = &options.resolution {
+        fields.push((
+            "resolution".to_string(),
+            Json::String(resolution.clone()),
+        ));
+    }
+    Ok(Json::Object(merge_native_fields(
+        fields,
+        options.native.as_ref(),
+    )))
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn video_body(o: video_options) -> Result<Json, ai_error> {
-      match o.provider with
-      | "google" -> google_video_body o
-      | "byteplus" | "volcengine" -> seedance_video_body o
-      | "minimax" -> minimax_video_body o
-      | "openrouter" -> openrouter_video_body o
-      | "meta" -> meta_video_body o
-      | "xai" -> xai_video_body o
-      | _ -> xai_video_body o
+pub fn video_body(options: &VideoOptions) -> Result<Json, AiError> {
+    match options.provider.as_str() {
+        "google" => google_video_body(options),
+        "byteplus" | "volcengine" => seedance_video_body(options),
+        "minimax" => minimax_video_body(options),
+        "openrouter" => openrouter_video_body(options),
+        "meta" => meta_video_body(options),
+        "xai" => xai_video_body(options),
+        _ => xai_video_body(options),
+    }
 }
 
 /* Status tables: raw provider status -> running/completed/failed/
    cancelled/expired. Unknown start statuses keep the job. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn video_status_of(provider: RtAny, raw: RtAny) -> RtAny {
-      /* MetaRtAny STATUS table is exact: an unknown (or differently
-         cased) job status is InvalidOutput, and an unknown start
-         status reads as running (meta-video.ts decodeStart). */
-      if provider = "meta" then
-        rt_list_assoc_opt raw
-          [
-            ("queued", "running");
-            ("in_progress", "running");
-            ("completed", "completed");
-            ("failed", "failed");
-          ]
-      else
-      let table =
-        match provider with
-        | "google" ->
-            [
-              ("in_progress", "running");
-              ("queued", "running");
-              ("requires_continuation", "running");
-              ("completed", "completed");
-              ("incomplete", "completed");
-              ("requires_action", "completed");
-              ("idle", "completed");
-              ("budget_exceeded", "completed");
-              ("failed", "failed");
-              ("cancelled", "cancelled");
-            ]
-        | "byteplus" | "volcengine" | "minimax" ->
-            [
-              ("queued", "running");
-              ("running", "running");
-              ("succeeded", "completed");
-              ("failed", "failed");
-              ("cancelled", "cancelled");
-              ("expired", "expired");
-            ]
-        | "openrouter" ->
-            [
-              ("pending", "running");
-              ("in_progress", "running");
-              ("completed", "completed");
-              ("failed", "failed");
-              ("cancelled", "cancelled");
-              ("expired", "expired");
-            ]
-        | _ ->
-            [
-              ("pending", "running");
-              ("queued", "running");
-              ("running", "running");
-              ("processing", "running");
-              ("in_progress", "running");
-              ("done", "completed");
-              ("completed", "completed");
-              ("failed", "failed");
-              ("cancelled", "cancelled");
-              ("canceled", "cancelled");
-              ("expired", "expired");
-            ]
-      ;
-      rt_list_assoc_opt (rt_string_lowercase_ascii raw) table
+pub fn video_status_of(provider: &str, raw: &str) -> Option<&'static str> {
+    /* Meta's STATUS table is exact: an unknown (or differently
+       cased) job status is InvalidOutput, and an unknown start
+       status reads as running (meta-video.ts decodeStart). */
+    if provider == "meta" {
+        return match raw {
+            "queued" | "in_progress" => Some("running"),
+            "completed" => Some("completed"),
+            "failed" => Some("failed"),
+            _ => None,
+        };
+    }
+    let table: Vec<(&str, &str)> = match provider {
+        "google" => vec![
+            ("in_progress", "running"),
+            ("queued", "running"),
+            ("requires_continuation", "running"),
+            ("completed", "completed"),
+            ("incomplete", "completed"),
+            ("requires_action", "completed"),
+            ("idle", "completed"),
+            ("budget_exceeded", "completed"),
+            ("failed", "failed"),
+            ("cancelled", "cancelled"),
+        ],
+        "byteplus" | "volcengine" | "minimax" => vec![
+            ("queued", "running"),
+            ("running", "running"),
+            ("succeeded", "completed"),
+            ("failed", "failed"),
+            ("cancelled", "cancelled"),
+            ("expired", "expired"),
+        ],
+        "openrouter" => vec![
+            ("pending", "running"),
+            ("in_progress", "running"),
+            ("completed", "completed"),
+            ("failed", "failed"),
+            ("cancelled", "cancelled"),
+            ("expired", "expired"),
+        ],
+        _ => vec![
+            ("pending", "running"),
+            ("queued", "running"),
+            ("running", "running"),
+            ("processing", "running"),
+            ("in_progress", "running"),
+            ("done", "completed"),
+            ("completed", "completed"),
+            ("failed", "failed"),
+            ("cancelled", "cancelled"),
+            ("canceled", "cancelled"),
+            ("expired", "expired"),
+        ],
+    };
+    let raw = raw.to_ascii_lowercase();
+    table
+        .into_iter()
+        .find(|(key, _)| *key == raw)
+        .map(|(_, status)| status)
 }
 
+#[derive(Clone, Drop)]
 pub struct VideoResult {
     pub url: Option<String>,
     pub data: Option<String>,
@@ -423,84 +785,102 @@ pub struct VideoResult {
     pub duration_seconds: Option<f64>,
     pub width: Option<i64>,
     pub height: Option<i64>,
-    pub usage: Option<t>,
-    pub native: Option<t>,
+    pub usage: Option<Json>,
+    pub native: Option<Json>,
+}
+pub type video_result = VideoResult; // OCaml type name alias
+
+pub fn video_name(provider: &str) -> String {
+    match provider {
+        "google" => "Google Interactions Video".to_string(),
+        "byteplus" | "volcengine" => "Seedance Video".to_string(),
+        "minimax" => "MiniMax Video".to_string(),
+        "openrouter" => "OpenRouter Video".to_string(),
+        "meta" => "Meta Video".to_string(),
+        "xai" => "xAI Video".to_string(),
+        other => format!("{} Video", other),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn video_name(provider: RtAny) -> RtAny {
-      match provider with
-      | "google" -> "Google Interactions Video"
-      | "byteplus" | "volcengine" -> "Seedance Video"
-      | "minimax" -> "MiniMax Video"
-      | "openrouter" -> "OpenRouter Video"
-      | "meta" -> "Meta Video"
-      | "xai" -> "xAI Video"
-      | other -> other + " Video"
+pub fn job_error<T: Drop>(tag: &str, message: &str) -> Result<T, AiError> {
+    Err(AiError {
+        tag: tag.to_string(),
+        operation: None,
+        message: message.to_string(),
+    })
 }
 
-pub fn job_error(tag: RtAny, message: RtAny) -> RtAny {
-     Error { tag; operation = None; message }
+pub fn normalize_code(code: &str) -> String {
+    let code = match code.rfind('/') {
+        Some(index) => &code[index + 1..],
+        None => code,
+    };
+    code.replace('-', "_").to_ascii_uppercase()
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn normalize_code(code: RtAny) -> RtAny {
-      let code =
-        match rt_string_rindex_opt code '/' with
-        | Some i -> rt_string_sub code (i + 1) (rt_string_length code - i - 1)
-        | None -> code
-      ;
-      rt_string_uppercase_ascii
-        (rt_string_map (fun c -> if c = '-' then RtAny' else c) code)
+pub fn google_failure_tag(code: &str) -> &'static str {
+    match normalize_code(code).as_str() {
+        "INVALID_ARGUMENT" => "InvalidRequest",
+        "RESOURCE_EXHAUSTED" => "RateLimit",
+        "SAFETY" | "PROHIBITED_CONTENT" => "ContentFilter",
+        "PERMISSION_DENIED" | "UNAUTHENTICATED" => "Authentication",
+        _ => "Provider",
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn google_failure_tag(code: RtAny) -> RtAny {
-      match normalize_code code with
-      | "INVALID_ARGUMENT" -> "InvalidRequest"
-      | "RESOURCE_EXHAUSTED" -> "RateLimit"
-      | "SAFETY" | "PROHIBITED_CONTENT" -> "ContentFilter"
-      | "PERMISSION_DENIED" | "UNAUTHENTICATED" -> "Authentication"
-      | _ -> "Provider"
+pub fn seedance_failure_tag(code: &str) -> &'static str {
+    if contains(code, "SensitiveContentDetected") {
+        "ContentFilter"
+    } else if contains(code, "Authentication") {
+        "Authentication"
+    } else if contains(code, "Quota") {
+        "RateLimit"
+    } else if contains(code, "InvalidParameter") {
+        "InvalidRequest"
+    } else {
+        "Provider"
+    }
 }
 
-pub fn seedance_failure_tag(code: RtAny) -> RtAny {
-      if contains code "SensitiveContentDetected" then "ContentFilter"
-      else if contains code "Authentication" then "Authentication"
-      else if contains code "Quota" then "RateLimit"
-      else if contains code "InvalidParameter" then "InvalidRequest"
-      else "Provider"
+pub fn minimax_failure_tag(code: &str) -> &'static str {
+    match code {
+        "1026" | "1027" => "ContentFilter",
+        "2013" => "InvalidRequest",
+        "1008" => "QuotaExceeded",
+        "1002" | "1039" => "RateLimit",
+        "1004" | "2049" => "Authentication",
+        _ => "Provider",
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn minimax_failure_tag(code: RtAny) -> RtAny {
-      match code with
-      | "1026" | "1027" -> "ContentFilter"
-      | "2013" -> "InvalidRequest"
-      | "1008" -> "QuotaExceeded"
-      | "1002" | "1039" -> "RateLimit"
-      | "1004" | "2049" -> "Authentication"
-      | _ -> "Provider"
+pub fn meta_failure_tag(code: Option<&str>) -> &'static str {
+    match code {
+        Some("content_policy_violation") => "ContentFilter",
+        Some("invalid_request") => "InvalidRequest",
+        _ => "Provider",
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn meta_failure_tag(code: RtAny) -> RtAny {
-      match code with
-      | Some "content_policy_violation" -> "ContentFilter"
-      | Some "invalid_request" -> "InvalidRequest"
-      | _ -> "Provider"
+pub fn opt_field(
+    field_name: &str,
+    value: Option<Json>,
+) -> Vec<(String, Json)> {
+    match value {
+        Some(value) => vec![(field_name.to_string(), value)],
+        None => Vec::new(),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn opt_field(name: RtAny, value: RtAny) -> RtAny {
-      match value with Some v -> [ (name, v) ] | None -> []
+pub fn str_field(
+    field_name: &str,
+    value: Option<String>,
+) -> Vec<(String, Json)> {
+    opt_field(field_name, value.map(Json::String))
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn str_field(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map (fun s -> crate::json::String s) value)
-}
-
-pub fn num_field(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map num_json value)
+pub fn num_field(
+    field_name: &str,
+    value: Option<f64>,
+) -> Vec<(String, Json)> {
+    opt_field(field_name, value.map(num_json))
 }

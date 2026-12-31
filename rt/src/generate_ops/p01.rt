@@ -27,7 +27,7 @@ use super::*;
 
 // module PM = Provider_media (paths expanded to crate::provider_media)
 
-pub type Http = Box<dyn Fn(crate::provider_transport::Request) -> Result<(crate::provider_transport::ResponseInfo, String), crate::provider_transport::Error>>;
+pub type Http = std::sync::Arc<dyn Fn(&crate::provider_transport::Request) -> Result<(crate::provider_transport::ResponseInfo, String), crate::provider_transport::Error>>;
 
 // Language-model transcription seam: cli runs one stateless
 // Runner_routing turn (fresh ses_ session header, tools=[],
@@ -47,19 +47,23 @@ pub struct LanguageResult {
     pub finish: Option<crate::turn::FinishDetails>,
 }
 
+pub type TextGenerate = std::sync::Arc<dyn Fn(String, Option<crate::server_media::ModelRef>) -> Result<String, crate::server_media::GenError>>;
+pub type LanguageGenerate = std::sync::Arc<dyn Fn(crate::server_media::ModelRef, String, Vec<LanguagePart>, Option<Vec<(String, String)>>) -> Result<LanguageResult, crate::server_media::GenError>>;
+
+#[derive(Clone)]
 pub struct Env {
     pub catalog: crate::models_catalog::Catalog,
     pub credentials: crate::credential::Store,
     // Generate.text: cli feeds Runner_routing with a fresh session id
     // for gateway attribution; no Session is stored.
-    pub getenv: Box<dyn Fn(String) -> Option<String>>,
+    pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String>>,
     pub connected_ids: Vec<String>,
     pub http: Http,
-    pub text_generate: Box<dyn Fn(String, Option<crate::server_media::ModelRef>) -> Result<String, crate::server_media::GenError>>,
-    pub language_generate: Box<dyn Fn(crate::server_media::ModelRef, String, Vec<LanguagePart>, Option<Vec<(String, String)>>) -> Result<LanguageResult, crate::server_media::GenError>>,
+    pub text_generate: TextGenerate,
+    pub language_generate: LanguageGenerate,
     pub user_agent: String,
     pub now_ms: Box<dyn Fn(()) -> i64>,
-    pub video_jobs: std::collections::HashMap<String, (crate::server_media::ModelRef, String)>,
+    pub video_jobs: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, (crate::server_media::ModelRef, String)>>>,
     pub db: Option<crate::sqlite_store::SqliteStore>,
     // VideoGeneration service wiring: kv + blob store when a
     // database is attached; None keeps the in-memory job table
@@ -67,24 +71,29 @@ pub struct Env {
     pub blob_dir: Option<String>,
     pub directory: String,
     pub video_retry_delay_s: f64,
-    pub video_service: Option<crate::video_generation::Service>,
+    pub video_service: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<crate::video_generation::Service>>>>,
 }
 
-pub fn make_env(catalog: _, credentials: _, getenv: Option<_>, connected_ids: Option<_>, http: Option<_>, text_generate: _, language_generate: Option<_>, user_agent: Option<_>, now_ms: Option<_>, db: Option<_>, blob_dir: Option<_>, directory: Option<_>, video_retry_delay_s: Option<_>, _unit: ()) {
-    let mut getenv = getenv.unwrap_or(|__n| std::env::var(__n).ok());
-    let mut connected_ids = connected_ids.unwrap_or(Vec::new());
-    let mut http = http.unwrap_or(crate::provider_transport::send_collect);
-    let mut language_generate = language_generate.unwrap_or(|model, system, parts, native_safety| Err(crate::server_media::Unavailable { message: "Generation credentials are unavailable", service: None }));
-    let mut user_agent = user_agent.unwrap_or("opencode/latest/2.6.6/cli");
-    let mut now_ms = now_ms.unwrap_or(|_unit| ((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) * 1000.) as i64));
-    let mut directory = directory.unwrap_or("");
-    let mut video_retry_delay_s = video_retry_delay_s.unwrap_or(1.0);
-    Env { catalog, credentials, getenv, connected_ids, http, text_generate, language_generate, user_agent, now_ms, video_jobs: std::collections::HashMap::with_capacity(16 as usize), db, blob_dir, directory, video_retry_delay_s, video_service: None }
+pub fn make_env(catalog: crate::models_catalog::Catalog, credentials: crate::credential::Store, getenv: Option<std::sync::Arc<dyn Fn(String) -> Option<String>>>, connected_ids: Option<Vec<String>>, http: Option<Http>, text_generate: TextGenerate, language_generate: Option<LanguageGenerate>, user_agent: Option<String>, now_ms: Option<std::sync::Arc<dyn Fn(()) -> i64>>, db: Option<crate::sqlite_store::SqliteStore>, blob_dir: Option<String>, directory: Option<String>, video_retry_delay_s: Option<f64>, _unit: ()) -> Env {
+    let getenv = getenv.unwrap_or_else(|| std::sync::Arc::new(|__n: String| std::env::var(__n).ok()));
+    let connected_ids = connected_ids.unwrap_or_default();
+    let http = http.unwrap_or_else(|| std::sync::Arc::new(|request: &crate::provider_transport::Request| match crate::provider_transport::send_collect(request) {
+        Ok(result) => result,
+        Err(crate::provider_transport::StreamException::UnixError { program, message }) => Err(crate::provider_transport::make_error(&format!("{}: {}", program, message), "unknown")),
+        Err(crate::provider_transport::StreamException::FramingError(message)) => Err(crate::provider_transport::make_error(&message, "unknown")),
+        Err(_) => Err(crate::provider_transport::make_error("stream interrupted", "unknown")),
+    }));
+    let language_generate = language_generate.unwrap_or_else(|| std::sync::Arc::new(|_model, _system, _parts, _native_safety| Err(crate::server_media::GenError::Unavailable { message: "Generation credentials are unavailable".to_string(), service: None })));
+    let user_agent = user_agent.unwrap_or_else(|| "opencode/latest/2.6.6/cli".to_string());
+    let now_ms = now_ms.unwrap_or_else(|| std::sync::Arc::new(|_unit: ()| ((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) * 1000.) as i64)));
+    let directory = directory.unwrap_or_default();
+    let video_retry_delay_s = video_retry_delay_s.unwrap_or(1.0);
+    Env { catalog, credentials, getenv, connected_ids, http, text_generate, language_generate, user_agent, now_ms, video_jobs: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::with_capacity(16 as usize))), db, blob_dir, directory, video_retry_delay_s, video_service: std::sync::Arc::new(std::sync::Mutex::new(None)) }
 }
 
 // ---------- helpers ----------
-pub fn string_field(payload: _, name: _) {
-    match crate::json::find(name, payload) {
+pub fn string_field(payload: Json, name: &str) -> Option<String> {
+    match crate::json::find(name.to_string(), payload) {
         Some(Json::String(value)) => {
             Some(value)
         }
@@ -94,10 +103,10 @@ pub fn string_field(payload: _, name: _) {
     }
 }
 
-pub fn int_field(payload: _, name: _) {
-    match crate::json::find(name, payload) {
+pub fn int_field(payload: Json, name: &str) -> Option<i64> {
+    match crate::json::find(name.to_string(), payload) {
         Some(value) => {
-            crate::json::as_float(value).map(int_of_float)
+            crate::json::as_float(value).map(|v| v as i64)
         }
         None => {
             None
@@ -105,8 +114,8 @@ pub fn int_field(payload: _, name: _) {
     }
 }
 
-pub fn float_field(payload: _, name: _) {
-    match crate::json::find(name, payload) {
+pub fn float_field(payload: Json, name: &str) -> Option<f64> {
+    match crate::json::find(name.to_string(), payload) {
         Some(value) => {
             crate::json::as_float(value)
         }
@@ -116,8 +125,8 @@ pub fn float_field(payload: _, name: _) {
     }
 }
 
-pub fn trim_slashes(url: _) {
-    fn go(s: _) {
+pub fn trim_slashes(url: String) -> String {
+    fn go(s: String) -> String {
         if ((s != "") && (s.as_bytes()[((s.len() as i64) - 1) as usize] == b'/')) {
             go(s[0 as usize..(0 + ((s.len() as i64) - 1)) as usize].to_string())
         } else {
@@ -127,7 +136,7 @@ pub fn trim_slashes(url: _) {
     go(url)
 }
 
-pub fn join_url(base: _, path: _) {
+pub fn join_url(base: String, path: String) -> String {
     if (path == "") {
         trim_slashes(base)
     } else {
@@ -139,7 +148,7 @@ pub fn join_url(base: _, path: _) {
     }
 }
 
-pub fn url_encode(value: _) {
+pub fn url_encode(value: String) -> String {
     let mut buf = String::with_capacity((value.len() as i64) as usize);
     for __c in value.as_bytes() { (|c| match c {
         b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
@@ -149,43 +158,26 @@ pub fn url_encode(value: _) {
             { buf.push_str(&format!("%{:02X}", (c as i64))); }
         }
     })(*__c); }
-    buf.clone()
+    buf
 }
 
-pub fn base64_encode(data: _) {
-    let mut alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut buf = String::with_capacity(((((data.len() as i64) + 2) / 3) * 4) as usize);
-    let mut n = (data.len() as i64);
-    fn go(i: _) {
-        if (i < n) {
-            let mut a = (data.as_bytes()[i as usize] as i64);
-            let mut b = if ((i + 1) < n) {
-                (data.as_bytes()[(i + 1) as usize] as i64)
-            } else {
-                0
-            };
-            let mut c = if ((i + 2) < n) {
-                (data.as_bytes()[(i + 2) as usize] as i64)
-            } else {
-                0
-            };
-            { buf.push(alphabet.as_bytes()[(a >> 2) as usize] as char); }
-            { buf.push(alphabet.as_bytes()[(((a & 3) << 4) | (b >> 4)) as usize] as char); }
-            { buf.push(if ((i + 1) < n) {
-                alphabet.as_bytes()[(((b & 15) << 2) | (c >> 6)) as usize]
-            } else {
-                b'='
-            } as char); }
-            { buf.push(if ((i + 2) < n) {
-                alphabet.as_bytes()[(c & 63) as usize]
-            } else {
-                b'='
-            } as char); }
-            go((i + 3))
-        }
+pub fn base64_encode(data: String) -> String {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = data.as_bytes();
+    let n = bytes.len();
+    let mut buf = String::with_capacity(((n + 2) / 3) * 4);
+    let mut i = 0;
+    while i < n {
+        let a = bytes[i] as i64;
+        let b = if i + 1 < n { bytes[i + 1] as i64 } else { 0 };
+        let c = if i + 2 < n { bytes[i + 2] as i64 } else { 0 };
+        buf.push(alphabet[(a >> 2) as usize] as char);
+        buf.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+        buf.push(if i + 1 < n { alphabet[(((b & 15) << 2) | (c >> 6)) as usize] } else { b'=' } as char);
+        buf.push(if i + 2 < n { alphabet[(c & 63) as usize] } else { b'=' } as char);
+        i += 3;
     }
-    go(0);
-    buf.clone()
+    buf
 }
 
 // ---------- credential resolution ----------
@@ -197,7 +189,7 @@ pub struct Connection {
     pub env_name: Option<String>,
 }
 
-pub fn setting_string(settings: _, name: _) {
+pub fn setting_string(settings: Option<Json>, name: &str) -> Option<String> {
     match settings {
         Some(json) => {
             string_field(json, name)
@@ -208,11 +200,11 @@ pub fn setting_string(settings: _, name: _) {
     }
 }
 
-pub fn snapshot_of(env: _, provider: _) {
-    env.catalog.into_iter().find(|__x| (|snapshot| (snapshot.provider.id == provider))(__x.clone()))
+pub fn snapshot_of(env: &Env, provider: &str) -> Option<crate::models_catalog::Snapshot> {
+    env.catalog.iter().find(|snapshot| snapshot.provider.id == provider).cloned()
 }
 
-pub fn env_names(env: _, provider: _) {
+pub fn env_names(env: &Env, provider: &str) -> Vec<String> {
     match snapshot_of(env, provider) {
         Some(snapshot) => {
             crate::provider_env::credential_env_names(provider, snapshot.environment)
@@ -220,16 +212,16 @@ pub fn env_names(env: _, provider: _) {
         None => {
             match provider {
                 "openai" => {
-                    vec!["OPENAI_API_KEY"]
+                    vec!["OPENAI_API_KEY".to_string()]
                 }
                 "xai" => {
-                    vec!["XAI_API_KEY"]
+                    vec!["XAI_API_KEY".to_string()]
                 }
                 "google" => {
-                    vec!["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]
+                    vec!["GOOGLE_GENERATIVE_AI_API_KEY".to_string(), "GEMINI_API_KEY".to_string(), "GOOGLE_API_KEY".to_string()]
                 }
                 "opencode" => {
-                    vec!["OPENCODE_API_KEY"]
+                    vec!["OPENCODE_API_KEY".to_string()]
                 }
                 _ => {
                     Vec::new()
@@ -241,11 +233,11 @@ pub fn env_names(env: _, provider: _) {
 
 // Integration connections order: active credential first, then newer
 // stored credentials, then non-empty env vars (voice.ts).
-pub fn connections(env: _, provider: _) {
-    let mut stored = crate::credential::list(env.credentials, provider).into_iter().map(|entry| Connection { method_name: crate::credential::method_name(entry.value), value: Some(entry.value), env_name: None }).collect::<Vec<_>>();
-    let mut envs = env_names(env, provider).into_iter().filter_map(|name| match env.getenv(name) {
+pub fn connections(env: &Env, provider: &str) -> Vec<Connection> {
+    let stored = crate::credential::list(&env.credentials, provider).into_iter().map(|entry| Connection { method_name: crate::credential::method_name(&entry.value), value: Some(entry.value), env_name: None }).collect::<Vec<_>>();
+    let envs = env_names(env, provider).into_iter().filter_map(|name| match (env.getenv)(name.clone()) {
         Some(value) if (value != "") => {
-            Some(Connection { method_name: "env", value: None, env_name: Some(name) })
+            Some(Connection { method_name: "env".to_string(), value: None, env_name: Some(name) })
         }
         _ => {
             None
@@ -254,26 +246,26 @@ pub fn connections(env: _, provider: _) {
     { let mut __v = stored.clone(); __v.extend(envs); __v }
 }
 
-pub fn find_connection(env: _, provider: _, methods: Option<_>, _unit: ()) {
-    let mut methods = methods.unwrap_or(vec!["key"]);
-    connections(env, provider).into_iter().find(|__x| (|connection| ((connection.method_name == "env") || methods.contains(&connection.method_name)))(__x.clone()))
+pub fn find_connection(env: &Env, provider: &str, methods: Option<Vec<String>>, _unit: ()) -> Option<Connection> {
+    let methods = methods.unwrap_or_else(|| vec!["key".to_string()]);
+    connections(env, provider).into_iter().find(|connection| (connection.method_name == "env") || methods.contains(&connection.method_name))
 }
 
-pub fn connection_secret(env: _, connection: _) {
-    match connection.value {
-        Some(crate::credential::Key { key, .. }) if (key != "") => {
-            Some(key)
+pub fn connection_secret(env: &Env, connection: &Connection) -> Option<String> {
+    match &connection.value {
+        Some(crate::credential::Value::Key { key, .. }) if (key != "") => {
+            Some(key.clone())
         }
-        Some(crate::credential::OAuth { access, .. }) if (access != "") => {
-            Some(access)
+        Some(crate::credential::Value::OAuth { access, .. }) if (access != "") => {
+            Some(access.clone())
         }
         Some(_) => {
             None
         }
         None => {
-            match connection.env_name {
+            match &connection.env_name {
                 Some(name) => {
-                    match env.getenv(name) {
+                    match (env.getenv)(name.clone()) {
                         Some(value) if (value != "") => {
                             Some(value)
                         }
@@ -290,9 +282,9 @@ pub fn connection_secret(env: _, connection: _) {
     }
 }
 
-pub fn connection_org_id(connection: _) {
-    match connection.value {
-        Some(crate::credential::Key { metadata: Some(metadata), .. }) | Some(crate::credential::OAuth { metadata: Some(metadata), .. }) => {
+pub fn connection_org_id(connection: &Connection) -> Option<String> {
+    match &connection.value {
+        Some(crate::credential::Value::Key { metadata: Some(metadata), .. }) | Some(crate::credential::Value::OAuth { metadata: Some(metadata), .. }) => {
             match metadata.iter().find(|(__k, _)| *__k == "orgID").map(|(_, __v)| __v.clone()) {
                 Some(Json::String(org)) => {
                     Some(org)
@@ -320,27 +312,23 @@ pub struct Resolved {
     pub keyless: bool,
 }
 
-pub fn missing(env: _, ref_: crate::server_media::ModelRef, type_: _) {
-    let mut other = env.catalog.into_iter().find_map(|snapshot| if (snapshot.provider.id != ref_.provider) {
+pub fn missing(env: &Env, ref_: &crate::server_media::ModelRef, type_: &str) -> crate::server_media::GenError {
+    let other = env.catalog.iter().find_map(|snapshot| if snapshot.provider.id != ref_.provider {
         None
     } else {
-        snapshot.models.into_iter().find(|__x| (|model| ((model.id == ref_.id) && vec!["", "chat", "image", "video", "decision", "transcription", "speech"].contains(&model.type_)))(__x.clone()))
+        snapshot.models.iter().find(|model| (model.id == ref_.id) && ["", "chat", "image", "video", "decision", "transcription", "speech"].contains(&model.type_.as_str())).cloned()
     });
     match other {
         Some(model) => {
-            crate::server_media::Unsupported_model { provider: ref_.provider, model: ref_.id, capability: type_, message: format!("{}/{} is a {} model, not a {} model", ref_.provider, ref_.id, if (model.type_ == "") {
-                "chat"
-            } else {
-                model.type_
-            }, type_) }
+            crate::server_media::GenError::Unsupported_model { provider: ref_.provider.clone(), model: ref_.id.clone(), capability: type_.to_string(), message: format!("{}/{} is a {} model, not a {} model", ref_.provider, ref_.id, if model.type_ == "" { "chat" } else { model.type_.as_str() }, type_) }
         }
         None => {
-            crate::server_media::Model_not_found { provider: ref_.provider, model: ref_.id, message: format!("Model not found: {}/{}", ref_.provider, ref_.id) }
+            crate::server_media::GenError::Model_not_found { provider: ref_.provider.clone(), model: ref_.id.clone(), message: format!("Model not found: {}/{}", ref_.provider, ref_.id) }
         }
     }
 }
 
-pub fn first_some_string(values: _) {
+pub fn first_some_string(values: Vec<Option<String>>) -> Option<String> {
     values.into_iter().find_map(|__arg| match __arg {
         Some(value) if (value != "") => {
             Some(value)
@@ -351,13 +339,13 @@ pub fn first_some_string(values: _) {
     })
 }
 
-pub fn resolve(env: _, ref_: crate::server_media::ModelRef, type_: _) {
-    match snapshot_of(env, ref_.provider) {
+pub fn resolve(env: &Env, ref_: &crate::server_media::ModelRef, type_: &str) -> Result<Resolved, crate::server_media::GenError> {
+    match snapshot_of(env, &ref_.provider) {
         None => {
             Err(missing(env, ref_, type_))
         }
         Some(snapshot) => {
-            match snapshot.models.into_iter().find(|__x| (|model| (model.id == ref_.id))(__x.clone())) {
+            match snapshot.models.iter().find(|model| model.id == ref_.id).cloned() {
                 None => {
                     Err(missing(env, ref_, type_))
                 }
@@ -365,34 +353,34 @@ pub fn resolve(env: _, ref_: crate::server_media::ModelRef, type_: _) {
                     if ((model.type_ != type_) && (!((type_ == "chat") && (model.type_ == "")))) {
                         Err(missing(env, ref_, type_))
                     } else {
-                        if ((ref_.variant != None) && (!model.variants.iter().any(|__x| (|variant| (Some(variant.id) == ref_.variant))(__x.clone())))) {
-                            Err(crate::server_media::Invalid_request { message: format!("Variant not found: {}", ref_.variant.unwrap_or("")), field: Some("model.variant") })
+                        if ((ref_.variant != None) && (!model.variants.iter().any(|variant| Some(&variant.id) == ref_.variant.as_ref()))) {
+                            Err(crate::server_media::GenError::Invalid_request { message: format!("Variant not found: {}", ref_.variant.as_deref().unwrap_or("")), field: Some("model.variant".to_string()) })
                         } else {
-                            let mut connection = find_connection(env, ref_.provider, ());
-                            let mut keyless = (match model.settings {
+                            let connection = find_connection(env, &ref_.provider, None, ());
+                            let keyless = (match &model.settings {
                                 Some(settings) => {
-                                    (crate::json::find("apiKey", settings) == Some(Json::Bool(false)))
+                                    (crate::json::find("apiKey".to_string(), settings.clone()) == Some(Json::Bool(false)))
                                 }
                                 None => {
                                     false
                                 }
-                            } || match snapshot.provider.settings {
+                            } || match &snapshot.provider.settings {
                                 Some(settings) => {
-                                    (crate::json::find("apiKey", settings) == Some(Json::Bool(false)))
+                                    (crate::json::find("apiKey".to_string(), settings.clone()) == Some(Json::Bool(false)))
                                 }
                                 None => {
                                     false
                                 }
                             });
-                            let mut secret = if keyless {
+                            let secret = if keyless {
                                 None
                             } else {
-                                match first_some_string(vec![setting_string(model.settings, "apiKey"), setting_string(model.settings, "accessToken"), setting_string(model.settings, "authToken"), setting_string(snapshot.provider.settings, "apiKey"), setting_string(snapshot.provider.settings, "accessToken")]) {
+                                match first_some_string(vec![setting_string(model.settings.clone(), "apiKey"), setting_string(model.settings.clone(), "accessToken"), setting_string(model.settings.clone(), "authToken"), setting_string(snapshot.provider.settings.clone(), "apiKey"), setting_string(snapshot.provider.settings.clone(), "accessToken")]) {
                                     Some(key) => {
                                         Some(key)
                                     }
                                     None => {
-                                        connection.and_then(connection_secret(env))
+                                        connection.as_ref().and_then(|connection| connection_secret(env, connection))
                                     }
                                 }
                             };
@@ -405,41 +393,41 @@ pub fn resolve(env: _, ref_: crate::server_media::ModelRef, type_: _) {
     }
 }
 
-pub fn require_secret(resolved: _) {
-    match resolved.secret {
+pub fn require_secret(resolved: &Resolved) -> Result<String, crate::server_media::GenError> {
+    match &resolved.secret {
         Some(secret) => {
-            Ok(secret)
+            Ok(secret.clone())
         }
         // Integration.AuthorizationError -> UnavailableError
         None if resolved.keyless => {
-            Ok("")
+            Ok(String::new())
         }
         None => {
-            Err(crate::server_media::Unavailable { message: "Generation credentials are unavailable", service: None })
+            Err(crate::server_media::GenError::Unavailable { message: "Generation credentials are unavailable".to_string(), service: None })
         }
     }
 }
 
 // ---------- provider request execution ----------
-pub fn auth_for(provider: _, secret: _) {
+pub fn auth_for(provider: &str, secret: &str) -> crate::provider_transport::Auth {
     match provider {
         "google" => {
-            crate::provider_transport::api_key(/*~header*/ "x-goog-api-key", secret)
+            crate::provider_transport::api_key(Some("x-goog-api-key".to_string()), None, secret)
         }
         "azure" => {
-            crate::provider_transport::api_key(/*~header*/ "api-key", secret)
+            crate::provider_transport::api_key(Some("api-key".to_string()), None, secret)
         }
         "elevenlabs" => {
-            crate::provider_transport::api_key(/*~header*/ "xi-api-key", secret)
+            crate::provider_transport::api_key(Some("xi-api-key".to_string()), None, secret)
         }
         "deepgram" => {
-            crate::provider_transport::Api_key { header: "authorization", prefix: "Token ", key: secret }
+            crate::provider_transport::Auth::ApiKey { header: "authorization".to_string(), prefix: "Token ".to_string(), key: secret.to_string() }
         }
         "assemblyai" => {
-            crate::provider_transport::Api_key { header: "authorization", prefix: "", key: secret }
+            crate::provider_transport::Auth::ApiKey { header: "authorization".to_string(), prefix: String::new(), key: secret.to_string() }
         }
         _ => {
-            crate::provider_transport::api_key(secret)
+            crate::provider_transport::api_key(None, None, secret)
         }
     }
 }
@@ -447,23 +435,23 @@ pub fn auth_for(provider: _, secret: _) {
 // Resolved auth: apiKey:false sends nothing (caller authorization
 // headers survive, keyless-auth.test.ts); Vertex accessToken is a
 // Bearer, its Express apiKey is x-goog-api-key.
-pub fn auth_of(resolved: _, secret: _) {
+pub fn auth_of(resolved: &Resolved, secret: &str) -> crate::provider_transport::Auth {
     if (resolved.keyless || (secret == "")) {
-        crate::provider_transport::No_auth
+        crate::provider_transport::Auth::NoAuth
     } else {
         if (resolved.model.provider_id == "google-vertex") {
-            if ((setting_string(resolved.model.settings, "accessToken") == Some(secret)) || (setting_string(resolved.snapshot.provider.settings, "accessToken") == Some(secret))) {
-                crate::provider_transport::Bearer(secret)
+            if ((setting_string(resolved.model.settings.clone(), "accessToken").as_deref() == Some(secret)) || (setting_string(resolved.snapshot.provider.settings.clone(), "accessToken").as_deref() == Some(secret))) {
+                crate::provider_transport::Auth::Bearer(secret.to_string())
             } else {
-                crate::provider_transport::api_key(/*~header*/ "x-goog-api-key", secret)
+                crate::provider_transport::api_key(Some("x-goog-api-key".to_string()), None, secret)
             }
         } else {
-            auth_for(resolved.model.provider_id, secret)
+            auth_for(&resolved.model.provider_id, secret)
         }
     }
 }
 
-pub fn headers_of_json(__arg: _) {
+pub fn headers_of_json(__arg: Option<Json>) -> Vec<(String, String)> {
     match __arg {
         Some(Json::Object(fields)) => {
             fields.into_iter().filter_map(|(name, value)| match value {
@@ -485,33 +473,33 @@ pub fn headers_of_json(__arg: _) {
 // provider then model headers, settings.headers, organization /
 // project / gateway identity headers. Later wins by name at the
 // transport.
-pub fn setting_headers(resolved: _) {
-    let mut settings = |name| { let mut __v = headers_of_json(match resolved.model.settings {
-        Some(settings) => {
-            crate::json::find(name, settings)
-        }
-        None => {
-            None
-        }
-    }).clone(); __v.extend(headers_of_json(match resolved.snapshot.provider.settings {
-        Some(settings) => {
-            crate::json::find(name, settings)
-        }
-        None => {
-            None
-        }
-    })); __v };
-    let mut identity = vec![("organization", "OpenAI-Organization"), ("project", "OpenAI-Project"), ("gatewayId", "cf-aig-gateway-id")].into_iter().filter_map(|(setting, header)| first_some_string(vec![setting_string(resolved.model.settings, setting), setting_string(resolved.snapshot.provider.settings, setting)]).map(|value| (header, value))).collect::<Vec<_>>();
-    { let mut __v = resolved.snapshot.provider.headers.unwrap_or(Vec::new()).clone(); __v.extend({ let mut __v = resolved.model.headers.unwrap_or(Vec::new()).clone(); __v.extend({ let mut __v = settings("headers").clone(); __v.extend(identity); __v }); __v }); __v }
+pub fn setting_headers(resolved: &Resolved) -> Vec<(String, String)> {
+    let settings = |name: &str| {
+        let mut __v = headers_of_json(match &resolved.model.settings {
+            Some(settings) => crate::json::find(name.to_string(), settings.clone()),
+            None => None,
+        });
+        __v.extend(headers_of_json(match &resolved.snapshot.provider.settings {
+            Some(settings) => crate::json::find(name.to_string(), settings.clone()),
+            None => None,
+        }));
+        __v
+    };
+    let identity = vec![("organization", "OpenAI-Organization"), ("project", "OpenAI-Project"), ("gatewayId", "cf-aig-gateway-id")].into_iter().filter_map(|(setting, header)| first_some_string(vec![setting_string(resolved.model.settings.clone(), setting), setting_string(resolved.snapshot.provider.settings.clone(), setting)]).map(|value| (header.to_string(), value))).collect::<Vec<_>>();
+    let mut __v = resolved.snapshot.provider.headers.clone().unwrap_or_default();
+    __v.extend(resolved.model.headers.clone().unwrap_or_default());
+    __v.extend(settings("headers"));
+    __v.extend(identity);
+    __v
 }
 
 // Azure api-key auth replaces a caller authorization header
 // (keyless-auth.test.ts); apiKey:false sends no auth and the caller
 // authorization survives.
-pub fn headers_for(resolved: _, secret: _) {
-    let mut headers = setting_headers(resolved);
+pub fn headers_for(resolved: &Resolved, secret: &str) -> Vec<(String, String)> {
+    let headers = setting_headers(resolved);
     if (((resolved.model.provider_id == "azure") && (!resolved.keyless)) && (secret != "")) {
-        headers.into_iter().filter(|__x| (|(name, _)| (name.to_ascii_lowercase() != "authorization"))(__x.clone())).collect::<Vec<_>>()
+        headers.into_iter().filter(|(name, _)| (name.to_ascii_lowercase() != "authorization")).collect::<Vec<_>>()
     } else {
         headers
     }
@@ -519,8 +507,8 @@ pub fn headers_for(resolved: _, secret: _) {
 
 // settings.body / model.body / provider.body overlay merged into
 // JSON request bodies; Cloudflare Run nests it under input.
-pub fn body_overlay(resolved: _) {
-    let mut pick = |__arg| match __arg {
+pub fn body_overlay(resolved: &Resolved) -> Option<Json> {
+    let pick = |__arg: Option<Json>| match __arg {
         Some(body @ Json::Object(_)) => {
             Some(body)
         }
@@ -528,24 +516,24 @@ pub fn body_overlay(resolved: _) {
             None
         }
     };
-    match pick(resolved.model.body) {
+    match pick(resolved.model.body.clone()) {
         body @ Some(_) => {
             body
         }
         None => {
-            match pick(resolved.snapshot.provider.body) {
+            match pick(resolved.snapshot.provider.body.clone()) {
                 body @ Some(_) => {
                     body
                 }
                 None => {
-                    match resolved.model.settings {
+                    match &resolved.model.settings {
                         Some(settings) => {
-                            pick(crate::json::find("body", settings))
+                            pick(crate::json::find("body".to_string(), settings.clone()))
                         }
                         None => {
-                            match resolved.snapshot.provider.settings {
+                            match &resolved.snapshot.provider.settings {
                                 Some(settings) => {
-                                    pick(crate::json::find("body", settings))
+                                    pick(crate::json::find("body".to_string(), settings.clone()))
                                 }
                                 None => {
                                     None
@@ -566,9 +554,9 @@ pub fn body_overlay(resolved: _) {
 // object spreads over them, and a native object spreads over
 // both; authToken is a credential, never a provider option.
 // Model settings win over provider settings.
-pub fn settings_native(resolved: _) {
-    let mut known = vec!["apiKey", "accessToken", "authToken", "gatewayApiKey", "baseURL", "headers", "body", "organization", "project", "location", "accountId", "gatewayId", "resourceName", "region", "model", "prompt", "queryParams", "apiVersion", "useDeploymentBasedUrls", "workspaceID", "native", "providerOptions"];
-    let mut fields_of = |__arg| match __arg {
+pub fn settings_native(resolved: &Resolved) -> Option<Json> {
+    let known = vec!["apiKey", "accessToken", "authToken", "gatewayApiKey", "baseURL", "headers", "body", "organization", "project", "location", "accountId", "gatewayId", "resourceName", "region", "model", "prompt", "queryParams", "apiVersion", "useDeploymentBasedUrls", "workspaceID", "native", "providerOptions"];
+    let fields_of = |__arg: Option<Json>| match __arg {
         Some(Json::Object(fields)) => {
             fields
         }
@@ -576,10 +564,10 @@ pub fn settings_native(resolved: _) {
             Vec::new()
         }
     };
-    let mut level = |settings| {
-        let mut fields = fields_of(settings);
-        let mut flat = fields.into_iter().filter(|__x| (|(key, _)| (!known.contains(&key)))(__x.clone())).collect::<Vec<_>>();
-        let mut spread = |name| {
+    let level = |settings: Option<Json>| {
+        let fields = fields_of(settings);
+        let flat = fields.iter().filter(|(key, _)| (!known.contains(&key.as_str()))).cloned().collect::<Vec<_>>();
+        let spread = |name: &str| {
             match fields.iter().find(|(__k, _)| *__k == name).map(|(_, __v)| __v.clone()) {
                 Some(Json::Object(inner)) => {
                     inner
@@ -589,27 +577,32 @@ pub fn settings_native(resolved: _) {
                 }
             }
         };
-        let mut dedup = |fields| fields.into_iter().fold(Vec::new(), |acc, (key, value)| if acc.iter().any(|(__k, _)| *__k == key) {
+        let dedup = |fields: Vec<(String, Json)>| fields.into_iter().fold(Vec::new(), |acc: Vec<(String, Json)>, (key, value)| if acc.iter().any(|(__k, _)| *__k == key) {
             acc.into_iter().map(|(k, v)| if (k == key) {
                 // Shallow spread: a later key replaces the earlier value
                 // whole, at the earlier key's position.
-                (k, value)
+                (k, value.clone())
             } else {
                 (k, v)
             }).collect::<Vec<_>>()
         } else {
-            { let mut __v = acc.clone(); __v.extend(vec![(key, value)]); __v }
+            let mut __v = acc;
+            __v.push((key, value));
+            __v
         });
-        match (dedup({ let mut __v = flat.clone(); __v.extend({ let mut __v = spread("providerOptions").clone(); __v.extend(spread("native")); __v }); __v })).as_slice() {
+        let mut all = flat;
+        all.extend(spread("providerOptions"));
+        all.extend(spread("native"));
+        match dedup(all).as_slice() {
             [] => {
                 None
             }
             fields => {
-                Some(Json::Object(fields))
+                Some(Json::Object(fields.to_vec()))
             }
         }
     };
-    match (level(resolved.snapshot.provider.settings), level(resolved.model.settings)) {
+    match (level(resolved.snapshot.provider.settings.clone()), level(resolved.model.settings.clone())) {
         (Some(provider), Some(model)) => {
             Some(crate::provider_media::merge(provider, model))
         }
@@ -622,8 +615,8 @@ pub fn settings_native(resolved: _) {
     }
 }
 
-pub fn merge_body_overlay(resolved: _, route: _, body: _) {
-    let mut overlay = match (settings_native(resolved), body_overlay(resolved)) {
+pub fn merge_body_overlay(resolved: &Resolved, route: &crate::provider_media::Route, body: String) -> String {
+    let overlay = match (settings_native(resolved), body_overlay(resolved)) {
         (Some(native), Some(overlay)) => {
             Some(crate::provider_media::merge(native, overlay))
         }
@@ -639,12 +632,12 @@ pub fn merge_body_overlay(resolved: _, route: _, body: _) {
             body
         }
         Some(overlay) => {
-            match crate::json::parse(body) {
+            match crate::json::parse(body.clone()) {
                 Ok(json @ Json::Object(_)) => {
-                    let mut merged = if (route.id == "cloudflare-run-decisions") {
-                        match crate::json::find("input", json) {
+                    let merged = if (route.id == "cloudflare-run-decisions") {
+                        match crate::json::find("input".to_string(), json.clone()) {
                             Some(input @ Json::Object(_)) => {
-                                crate::provider_media::merge(json, Json::Object(vec![("input", crate::provider_media::merge(overlay, input))]))
+                                crate::provider_media::merge(json, Json::Object(vec![("input".to_string(), crate::provider_media::merge(overlay, input))]))
                             }
                             _ => {
                                 crate::provider_media::merge(json, overlay)
@@ -663,8 +656,8 @@ pub fn merge_body_overlay(resolved: _, route: _, body: _) {
     }
 }
 
-pub fn setting_of(resolved: _, name: _) {
-    first_some_string(vec![setting_string(resolved.model.settings, name), setting_string(resolved.snapshot.provider.settings, name)])
+pub fn setting_of(resolved: &Resolved, name: &str) -> Option<String> {
+    first_some_string(vec![setting_string(resolved.model.settings.clone(), name), setting_string(resolved.snapshot.provider.settings.clone(), name)])
 }
 
 // generate.ts providerError: reason from the AIError tag,
@@ -672,8 +665,8 @@ pub fn setting_of(resolved: _, name: _) {
 // reason.http, retryAfterMs only on QuotaExceeded / RateLimit /
 // Provider-internal. Unsupported / ProviderConfiguration and a
 // pre-send InvalidRequest are the caller's mistake.
-pub fn provider_error(provider: _, error: crate::provider_transport::Error) {
-    let mut reason = match error.problem {
+pub fn provider_error(provider: &str, error: &crate::provider_transport::Error) -> crate::server_media::GenError {
+    let reason = match error.problem.as_str() {
         "invalid-request" | "context-overflow" | "payload-too-large" | "media-limit" | "invalid-reasoning" => {
             Some("invalid_request")
         }
@@ -705,13 +698,13 @@ pub fn provider_error(provider: _, error: crate::provider_transport::Error) {
     };
     match reason {
         None => {
-            crate::server_media::Invalid_request { message: error.message, field: None }
+            crate::server_media::GenError::Invalid_request { message: error.message.clone(), field: None }
         }
         Some("invalid_request") if (error.status == None) => {
-            crate::server_media::Invalid_request { message: error.message, field: None }
+            crate::server_media::GenError::Invalid_request { message: error.message.clone(), field: None }
         }
         Some(reason) => {
-            crate::server_media::Provider_request { provider, reason, message: error.message, status: error.status, retry_after_ms: match error.problem {
+            crate::server_media::GenError::Provider_request { provider: provider.to_string(), reason: reason.to_string(), message: error.message.clone(), status: error.status, retry_after_ms: match error.problem.as_str() {
                 "quota" | "rate-limit" | "internal" => {
                     error.retry_after_ms
                 }
@@ -739,14 +732,14 @@ pub struct AttemptState {
     pub transport_error: Option<crate::provider_transport::Error>,
 }
 
-pub fn fresh_attempt(_unit: ()) {
+pub fn fresh_attempt(_unit: ()) -> AttemptState {
     AttemptState { requests: 0, transport_error: None }
 }
 
-pub fn note_request(__arg: _) {
+pub fn note_request(__arg: Option<&mut AttemptState>) {
     match __arg {
         Some(attempt) => {
-            { attempt.requests = (attempt.requests + 1); }
+            attempt.requests = (attempt.requests + 1);
         }
         None => {
             ()
@@ -754,10 +747,10 @@ pub fn note_request(__arg: _) {
     }
 }
 
-pub fn note_transport_error(attempt: _, error: _) {
+pub fn note_transport_error(attempt: Option<&mut AttemptState>, error: crate::provider_transport::Error) {
     match attempt {
         Some(attempt) => {
-            { attempt.transport_error = Some(error); }
+            attempt.transport_error = Some(error);
         }
         None => {
             ()
@@ -765,10 +758,10 @@ pub fn note_transport_error(attempt: _, error: _) {
     }
 }
 
-pub fn note_transport_ok(__arg: _) {
+pub fn note_transport_ok(__arg: Option<&mut AttemptState>) {
     match __arg {
         Some(attempt) => {
-            { attempt.transport_error = None; }
+            attempt.transport_error = None;
         }
         None => {
             ()

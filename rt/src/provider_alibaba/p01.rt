@@ -211,13 +211,13 @@ pub fn hosted_tool_type(tool: HostedTool) -> &'static str {
 pub fn hosted_tool_description(tool: HostedTool) -> &'static str {
     match tool {
         HostedTool::Web_search => {
-            "Search the web with AlibabaRtAny hosted search tool."
+            "Search the web with Alibaba's hosted search tool."
         }
         HostedTool::Web_extractor => {
-            "Extract web page content with AlibabaRtAny hosted tool."
+            "Extract web page content with Alibaba's hosted tool."
         }
         HostedTool::Code_interpreter => {
-            "Execute code with AlibabaRtAny hosted interpreter."
+            "Execute code with Alibaba's hosted interpreter."
         }
     }
 }
@@ -390,9 +390,9 @@ pub struct ChatRequest {
     pub top_p: Option<f64>,
     pub top_k: Option<i64>,
     pub native: Json,
-    pub cache: Option<cache_policy::Policy>,
-    pub cache_explicit: Option<cache_policy::Explicit>,
-    pub cache_manual: cache_policy::Manual,
+    pub cache: Option<crate::ai_core::cache_policy::Policy>,
+    pub cache_explicit: Option<crate::ai_core::cache_policy::Explicit>,
+    pub cache_manual: crate::ai_core::cache_policy::Manual,
     pub freeform_formats: Vec<String>,
 }
 
@@ -410,7 +410,7 @@ pub fn default_chat_request(model: &str, messages: Vec<ChatMessage>) -> ChatRequ
         native: Json::Object(Vec::new()),
         cache: None,
         cache_explicit: None,
-        cache_manual: cache_policy::empty_manual(),
+        cache_manual: crate::ai_core::cache_policy::empty_manual(),
         freeform_formats: Vec::new(),
     }
 }
@@ -428,10 +428,10 @@ pub fn audio_format(media_type: &str) -> String {
 // ?groq): assumed positional (custom, groq, message) in OCaml
 // declaration order at every call site in this module.
 pub fn lower_chat_message(
-    custom: &[(String, crate_::ai_freeform::Custom)],
+    custom: &[(String, crate::ai_freeform::Custom)],
     message: &ChatMessage,
 ) -> Json {
-    use provider_openai::Message as M;
+    use crate::provider_openai::Message as M;
     match message {
         ChatMessage::Chat_system(text) => {
             provider_openai::lower_message(custom, false, &M::System(text.clone()))
@@ -537,11 +537,11 @@ pub fn lower_chat_message(
 }
 
 pub fn lower_chat_message_cached(
-    custom: &[(String, crate_::ai_freeform::Custom)],
+    custom: &[(String, crate::ai_freeform::Custom)],
     marker: Option<&Json>,
     message: &ChatMessage,
 ) -> Json {
-    use provider_openai::Message as M;
+    use crate::provider_openai::Message as M;
     // RT-TODO: provider_openai::lower_message_cached optional args
     // (?custom ?groq) and marker shape: assumed (custom, groq,
     // marker, message).
@@ -643,7 +643,7 @@ pub fn lower_chat_message_cached(
 
 // Tool media hoists into a following user message, as OpenAI Chat.
 pub fn lower_chat_messages_cached(
-    custom: &[(String, crate_::ai_freeform::Custom)],
+    custom: &[(String, crate::ai_freeform::Custom)],
     marker: Option<&Json>,
     message: &ChatMessage,
 ) -> Vec<Json> {

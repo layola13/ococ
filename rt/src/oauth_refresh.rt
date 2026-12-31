@@ -16,14 +16,13 @@
 // are pinned by that module's port; names below follow the contract
 // (module Credential -> crate::credential, its value type -> Value).
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 use crate::credential::{self, Value};
 use crate::json::Json;
 
 pub fn expiring(now_ms: i64, value: &Value) -> bool {
-    credential::expiring(now_ms, value)
+    credential::expiring(Some(DEFAULT_MARGIN_MS), now_ms, value)
 }
 
 pub const DEFAULT_MARGIN_MS: i64 = 5 * 60 * 1000;
@@ -36,7 +35,7 @@ pub fn refresh_timeout_ms() -> i64 {
     REFRESH_TIMEOUT_MS
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Error {
     AuthorizationError(String),
 }
@@ -53,26 +52,16 @@ pub fn error_message(error: &Error) -> String {
 // the same id reports the in-progress refresh instead of sharing it;
 // separate processes still serialize on the file lock. ---
 
-static PENDING: Mutex<Option<HashMap<String, ()>>> = Mutex::new(None);
+static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn pending_contains(id: &str) -> bool {
-    let guard = PENDING.lock().unwrap();
-    match &*guard {
-        Some(map) => map.contains_key(id),
-        None => false,
-    }
+    PENDING.lock().iter().any(|pending| pending == id)
 }
 fn pending_insert(id: &str) {
-    let mut guard = PENDING.lock().unwrap();
-    guard
-        .get_or_insert_with(HashMap::new)
-        .insert(id.to_string(), ());
+    PENDING.lock().push(id.to_string());
 }
 fn pending_remove(id: &str) {
-    let mut guard = PENDING.lock().unwrap();
-    if let Some(map) = &mut *guard {
-        map.remove(id);
-    }
+    PENDING.lock().retain(|pending| pending != id);
 }
 
 pub fn lock_filename(id: &str) -> String {
@@ -95,7 +84,7 @@ fn stub_lockf(_fd: &std::fs::File, _lock: bool) {
     panic!("RT-STUB: Unix.lockf not yet implemented");
 }
 
-pub fn with_file_lock<T, F: FnOnce() -> T>(lock_dir: Option<&str>, id: &str, f: F) -> T {
+pub fn with_file_lock<T: Drop, F: FnOnce() -> T + Drop>(lock_dir: Option<&str>, id: &str, f: F) -> T {
     match lock_dir {
         None => f(),
         Some(dir) => {
@@ -131,7 +120,7 @@ fn libc_o_cloexec() -> i32 {
     0o2000000
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Outcome {
     Refreshed(Value),
     AlreadyRefreshed(Value),
@@ -164,8 +153,8 @@ fn now_ms_default() -> i64 {
 // OCaml labelled/optional args: ?lock_dir ?(timeout_ms=30_000)
 // ?(now_ms=gettimeofday) ?(on_updated=noop) ~id ~stale ~refresh ().
 // RT-TODO: store type name from crate::credential port.
-pub fn refresh<S, Stale, RefreshFn, NowFn, UpdatedFn>(
-    store: &S,
+pub fn refresh<Stale, RefreshFn, NowFn, UpdatedFn>(
+    store: &mut credential::Store,
     lock_dir: Option<&str>,
     timeout_ms: Option<i64>,
     now_ms: Option<NowFn>,
@@ -175,10 +164,10 @@ pub fn refresh<S, Stale, RefreshFn, NowFn, UpdatedFn>(
     refresh_fn: RefreshFn,
 ) -> Result<Outcome, Error>
 where
-    Stale: Fn(&Value, i64) -> bool,
-    RefreshFn: Fn(&Value) -> Result<Value, String>,
-    NowFn: Fn() -> i64,
-    UpdatedFn: Fn(&str, &str),
+    Stale: Fn(&Value, i64) -> bool + Drop,
+    RefreshFn: Fn(&Value) -> Result<Value, String> + Drop,
+    NowFn: Fn() -> i64 + Drop,
+    UpdatedFn: Fn(&str, &str) + Drop,
 {
     let timeout_ms = timeout_ms.unwrap_or(REFRESH_TIMEOUT_MS);
     let now = || match &now_ms {
@@ -197,7 +186,7 @@ where
         match current_entry {
             None => Ok(Outcome::Gone),
             Some(entry) => match &entry.value {
-                Value::Key(_) | Value::External(_) => Ok(Outcome::Gone),
+                Value::Key { .. } | Value::External { .. } => Ok(Outcome::Gone),
                 Value::OAuth {
                     access: current_access,
                     refresh: current_refresh,
@@ -222,7 +211,7 @@ where
                                     match credential::get(store, id) {
                                         None => Ok(Outcome::Gone),
                                         Some(latest) => match &latest.value {
-                                            Value::Key(_) | Value::External(_) => {
+                                            Value::Key { .. } | Value::External { .. } => {
                                                 Ok(Outcome::Gone)
                                             }
                                             Value::OAuth {
@@ -240,7 +229,8 @@ where
                                                     let _ = credential::update(
                                                         store,
                                                         id,
-                                                        value.clone(),
+                                                        None,
+                                                        Some(value.clone()),
                                                     );
                                                     if let Value::OAuth {
                                                         access,
@@ -281,7 +271,7 @@ where
 
 // --- Token endpoint (mockable transport) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct TokenResponse {
     pub access_token: String,
     pub refresh_token: String,
@@ -290,10 +280,10 @@ pub struct TokenResponse {
 }
 
 pub fn parse_token_response(body: &str) -> Result<TokenResponse, String> {
-    match Json::parse(body) {
+    match crate::json::parse(body.to_string()) {
         Err(_) => Err("token response is not valid JSON".to_string()),
         Ok(json) => {
-            let string_field = |name: &str| match json.find(name) {
+            let string_field = |name: &str| match crate::json::find(name, &json) {
                 Some(Json::String(value)) => Some(value.clone()),
                 _ => None,
             };
@@ -301,8 +291,8 @@ pub fn parse_token_response(body: &str) -> Result<TokenResponse, String> {
                 (Some(access_token), Some(refresh_token)) => Ok(TokenResponse {
                     access_token,
                     refresh_token,
-                    expires_in: match json.find("expires_in") {
-                        Some(value) => value.as_int(),
+                    expires_in: match crate::json::find("expires_in", &json) {
+                        Some(value) => crate::json::as_int(value),
                         None => None,
                     },
                     scope: string_field("scope"),
@@ -316,8 +306,8 @@ pub fn parse_token_response(body: &str) -> Result<TokenResponse, String> {
 }
 
 pub fn is_invalid_grant(body: &str) -> bool {
-    match Json::parse(body) {
-        Ok(json) => json.find("error") == Some(&Json::String("invalid_grant".to_string())),
+    match crate::json::parse(body.to_string()) {
+        Ok(json) => crate::json::find("error", &json) == Some(&Json::String("invalid_grant".to_string())),
         Err(_) => false,
     }
 }
@@ -351,7 +341,7 @@ pub fn form_encode(pairs: &[(String, String)]) -> String {
         .join("&")
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct TokenRequest {
     pub url: String,
     pub content_type: String,
@@ -443,7 +433,7 @@ pub fn refresh_via_endpoint<SendFn>(
     current: &Value,
 ) -> Result<Value, String>
 where
-    SendFn: Fn(&TokenRequest) -> Result<(i64, String), String>,
+    SendFn: Fn(&TokenRequest) -> Result<(i64, String), String> + Drop,
 {
     match refresh_request(url, client_id, resource, headers, current) {
         Err(message) => Err(message),
@@ -470,28 +460,29 @@ where
 // --- External credential token fetch with expiry cache (azure.ts:
 // reuse while more than five minutes remain) ---
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ExternalToken {
     pub access: String,
     pub expires: i64,
 }
 
+#[derive(Drop)]
 pub struct ExternalProvider {
     pub method_id: String,
     pub fetch: Box<
-        dyn Fn(Option<&credential::Metadata>) -> Result<ExternalToken, String>,
+        dyn Fn(Option<&credential::Metadata>) -> Result<ExternalToken, String> + Drop,
     >,
-    pub cache: Mutex<HashMap<String, ExternalToken>>,
+    pub cache: Mutex<Vec<(String, ExternalToken)>>,
 }
 
 pub fn external_provider<F>(method_id: &str, fetch: F) -> ExternalProvider
 where
-    F: Fn(Option<&credential::Metadata>) -> Result<ExternalToken, String> + 'static,
+    F: Fn(Option<&credential::Metadata>) -> Result<ExternalToken, String> + Drop + 'static,
 {
     ExternalProvider {
         method_id: method_id.to_string(),
         fetch: Box::new(fetch),
-        cache: Mutex::new(HashMap::new()),
+        cache: Mutex::new(Vec::new()),
     }
 }
 
@@ -503,8 +494,8 @@ pub fn external_token(
 ) -> Result<ExternalToken, Error> {
     let scope = scope.unwrap_or("");
     {
-        let cache = provider.cache.lock().unwrap();
-        if let Some(cached) = cache.get(scope) {
+        let cache = provider.cache.lock();
+        if let Some((_, cached)) = cache.iter().find(|(key, _)| key == scope) {
             if cached.expires - now_ms > DEFAULT_MARGIN_MS {
                 return Ok(cached.clone());
             }
@@ -518,11 +509,11 @@ pub fn external_token(
                     "external provider returned an invalid token expiration".to_string(),
                 ))
             } else {
-                provider
-                    .cache
-                    .lock()
-                    .unwrap()
-                    .insert(scope.to_string(), token.clone());
+                {
+                    let mut cache = provider.cache.lock();
+                    cache.retain(|(key, _)| key != scope);
+                    cache.push((scope.to_string(), token.clone()));
+                }
                 Ok(token)
             }
         }
@@ -535,16 +526,16 @@ pub fn external_token(
 // OAuth refreshed only when expiring and a refresh implementation
 // exists. External token fetching stays with the provider plugin;
 // [external_token] above is its cache helper.
-pub fn resolve<S, RefreshFn, NowFn>(
-    store: &S,
+pub fn resolve<RefreshFn, NowFn>(
+    store: &mut credential::Store,
     lock_dir: Option<&str>,
     now_ms: Option<NowFn>,
     id: &str,
     refresh_impl: Option<RefreshFn>,
 ) -> Result<Option<Value>, Error>
 where
-    RefreshFn: Fn(&Value) -> Result<Value, String>,
-    NowFn: Fn() -> i64 + Clone,
+    RefreshFn: Fn(&Value) -> Result<Value, String> + Drop,
+    NowFn: Fn() -> i64 + Clone + Drop,
 {
     match credential::get(store, id) {
         None => Ok(None),

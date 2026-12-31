@@ -13,7 +13,7 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p39_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
+pub fn p39_fragment(now: f64, hover: bool, state: super::State, event: crate::tui_app::notty::Event, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
 if false {
  } else if state.live.app.pasting {
 /* bracketed paste: literal text, no keybinding meaning */
@@ -38,7 +38,7 @@ if false {
 /* Ctrl+Insert copies the composer selection (2.6.1
 #72119); previously the key fell through to Other and
 did nothing on Linux/Windows terminals */
-     (match event { Key(Insert, mods) => crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })
+     (match event { crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::Function(57348), mods)) => /* RT-TODO: notty Insert key, kitty code 57348 */ crate::tui_notty::has_mod(mods, crate::tui_app::notty::Mod::Ctrl), _ => false })
          && state.dialog.is_none()
          && state.panel.is_none()
   {
@@ -47,8 +47,8 @@ did nothing on Linux/Windows terminals */
          _ => (state, Copy_selection(crate::tui_input::selected_text_expanded(state.input))),
      }
  } else if 
-     tab_command_of_event(state, event) != None
-         && !((match (state.dialog, tab_key_of_event(event)) { (Some((_, dialog)), Some(crate::tui_sidebar::Alt_up | crate::tui_sidebar::Alt_down)) => dialog.section_navigation, _ => false }))
+     tab_command_of_event(state, event).is_some()
+         && !((match (state.dialog, tab_key_of_event(event)) { (Some((_, dialog)), Some(crate::tui_sidebar::Key::Alt_up | crate::tui_sidebar::Key::Alt_down)) => dialog.section_navigation, _ => false }))
 /* dialog-select.tsx sectionNavigation is a modal-layer
      alt+up/down binding: inside such a dialog (Open) it
      wins over the global session.tab.previous/next
@@ -58,7 +58,7 @@ did nothing on Linux/Windows terminals */
 they switch tabs under a dialog, permission footer,
 form or terminal pane alike */
      dispatch_command(state, (tab_command_of_event(state, event)).unwrap())
- } else if step_find_key(state, event) != None {
+ } else if step_find_key(state, event).is_some() {
      (step_find_key(state, event)).unwrap()
  } else if 
      state.terminal_active
@@ -76,8 +76,8 @@ select/pane.focus) */
      } else if leader_pending(state) {
          let app = state.live.app;
          let state = State {
-             live: Live {
-                 app: App { leader: crate::tui_dialog::Idle, ..app.clone() },
+             live: crate::tui_live::State {
+                 app: crate::tui_notty::App { leader: crate::tui_dialog::LeaderState::Idle, ..app.clone() },
                  ..state.live.clone()
              },
              ..state
@@ -119,17 +119,19 @@ select/pane.focus) */
          }
      }
  } else if {
+ let key = match crate::tui_notty::text_of_event(event) {
+                     text @ Some(_) => text,
+                     None => event_key_string(event),
+                 };
+
      awaiting_visible_permission(state)
          && state.dialog.is_none()
          && state.panel.is_none()
          && state.connect_view.is_none()
          && !(form_navigation_key(state, event))
              || leader_pending(state)
-                 && let key = match crate::tui_notty::text_of_event(event) {
-                     text @ Some(_) => text,
-                     None => event_key_string(event),
-                 };
-                 match key {
+                 
+                 && match key {
                      Some(key) => {
                      let commands = crate::tui_keybind::leader_commands(state.screens.keybinds, key);
                      (commands).contains(&("app.exit".to_string()))
@@ -137,7 +139,8 @@ select/pane.focus) */
                      }
                      None => false,
                  }
- } {
+ 
+} {
 /* permission.rs key layers: app.exit dismisses (reject,
 or minimize when expanded; in the reason field ctrl+c
 clears first, any other app.exit key cancels back) and
@@ -147,7 +150,7 @@ a rebound/none binding stops ctrl+c/ctrl+d/ctrl+f
 working. The fullscreen command exists only in the
 asking layer, not while typing a reason. */
      let rejecting = match state.live.permission {
-         Some(pending) => pending.footer.stage == crate::mini_service::Reject_stage,
+         Some(pending) => pending.footer.stage == crate::mini_service::PermissionStage::Reject_stage,
          None => false,
      };
      let leader_commands = if leader_pending(state) {
@@ -164,18 +167,18 @@ asking layer, not while typing a reason. */
          Vec::new()
      };
      let (state, event, translated) = if (leader_commands).contains(&("app.exit".to_string())) {
-         (clear_leader(state), super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'D'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
+         (clear_leader(state), crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'D'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
      } else if 
          !(rejecting) && (leader_commands).contains(&("permission.prompt.fullscreen".to_string()))
       {
-         (clear_leader(state), super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'F'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
+         (clear_leader(state), crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'F'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
      } else if !(rejecting) && bound(state, "permission.prompt.fullscreen".to_string(), event) {
-         (state, super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'F'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
+         (state, crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'F'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
      } else if bound(state, "app.exit".to_string(), event) {
          if crate::tui_notty::is_ctrl(b'c', event) {
              (state, event, true)
          } else {
-             (state, super::TermEvent::Key((crate::tui_app::notty::Key::ASCII(b'D'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
+             (state, crate::tui_app::notty::Event::Key((crate::tui_app::notty::Key::ASCII(b'D'), vec![crate::tui_app::notty::Mod::Ctrl])), true)
          }
      } else {
          (state, event, false)
@@ -191,13 +194,13 @@ asking layer, not while typing a reason. */
          let (live, action) = crate::tui_live::step_term_event(/*now=*/ now, false, enrich_permission(state), event);
          let state = State { live, ..state };
          match action {
-             crate::tui_live::Permission_reply(reply) => {
+             crate::tui_live::Action::Permission_reply(reply) => {
                  (State { permission_owner: None, ..state }, Permission_reply(reply))
              }
-             crate::tui_live::Permission_view(session_id) => {
+             crate::tui_live::Action::Permission_view(session_id) => {
                  (state, Activate_session(session_id))
              }
-             crate::tui_live::Exit => (state, Exit),
+             crate::tui_live::Action::Exit => (state, Exit),
              _ => (state, Continue),
          }
      }
@@ -210,18 +213,18 @@ asking layer, not while typing a reason. */
              let key = crate::tui_notty::dialog_key_of_event(event);
              match view {
                  Connect_accounts(_) if bound(state, "dialog.integration.rename".to_string(), event) => {
-                     step_connect_view(state, view, crate::tui_dialog::Ctrl_r)
+                     step_connect_view(state, view, crate::tui_dialog::Key::Ctrl_r)
                  }
                  Connect_accounts(_) if bound(state, "dialog.integration.delete".to_string(), event) => {
-                     step_connect_view(state, view, crate::tui_dialog::Ctrl_d)
+                     step_connect_view(state, view, crate::tui_dialog::Key::Ctrl_d)
                  }
-                 Connect_accounts(_) if key == crate::tui_dialog::Ctrl_r || key == crate::tui_dialog::Ctrl_d => {
+                 Connect_accounts(_) if key == crate::tui_dialog::Key::Ctrl_r || key == crate::tui_dialog::Key::Ctrl_d => {
                      (state, Continue)
                  }
                  Connect_oauth_paste(_) if bound(state, "dialog.integration.copy".to_string(), event) => {
-                     step_connect_view(state, view, crate::tui_dialog::Tab)
+                     step_connect_view(state, view, crate::tui_dialog::Key::Tab)
                  }
-                 Connect_oauth_paste(_) if key == crate::tui_dialog::Tab => (state, Continue),
+                 Connect_oauth_paste(_) if key == crate::tui_dialog::Key::Tab => (state, Continue),
                  _ => step_connect_view(state, view, key),
              }
          }
@@ -242,7 +245,7 @@ asking layer, not while typing a reason. */
                  }
                  Icon_mean => {
                      match key {
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c | crate::tui_dialog::Enter => {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c | crate::tui_dialog::Key::Enter => {
                      (close_dialog(state), Continue)
                      }
                      _ => {
@@ -259,22 +262,22 @@ asking layer, not while typing a reason. */
                  }
                  File_preview => {
                      match key {
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (
                      close_dialog(State { file_preview: None, ..state }),
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Char("o") => {
+                     crate::tui_dialog::Key::Char("o") => {
                      match state.file_preview {
                      Some((path, _, _)) => {
                      match crate::file_preview::open_external(path) {
-                     Ok(()) => {
+                     crate::fs_util::Outcome::Ok(()) => {
                      (
                      show_toast(
                      state,
                      crate::tui_screens::toast_make(
-                     /*variant=*/ crate::tui_screens::Toast_info,
+                     /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                      format!("{}{}",
                      "Opening ".to_string(),
                      path,
@@ -289,7 +292,7 @@ asking layer, not while typing a reason. */
                      show_toast(
                      state,
                      crate::tui_screens::toast_make(
-                     /*variant=*/ crate::tui_screens::Toast_error,
+                     /*variant=*/ crate::tui_screens::ToastVariant::Toast_error,
                      message,
                      ),
                      ),
@@ -320,10 +323,10 @@ asking layer, not while typing a reason. */
                  File_list => {
                      let count = (state.file_list).len() as i64;
                      match key {
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (close_dialog(state), Continue)
                      }
-                     crate::tui_dialog::Enter => {
+                     crate::tui_dialog::Key::Enter => {
                      match
                      (state.file_list).get((state.screen_scroll) as usize).cloned()
                      {
@@ -331,7 +334,7 @@ asking layer, not while typing a reason. */
                      None => (state, Continue),
                      }
                      }
-                     crate::tui_dialog::Down | crate::tui_dialog::Char("j") => {
+                     crate::tui_dialog::Key::Down | crate::tui_dialog::Key::Char("j") => {
                      (
                      open_panel(
                      State {
@@ -343,7 +346,7 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Up | crate::tui_dialog::Char("k") => {
+                     crate::tui_dialog::Key::Up | crate::tui_dialog::Key::Char("k") => {
                      (
                      open_panel(
                      State {
@@ -367,11 +370,11 @@ asking layer, not while typing a reason. */
                      )
                      {
                      Close => (close_dialog(state), Continue),
-                     Copy(_) => {
+                     crate::tui_dialogs::DebugStep::Copy(_) => {
                      let state = show_toast(
                      State { debug_copied: true, ..state },
                      crate::tui_screens::toast_make(
-                     /*variant=*/ crate::tui_screens::Toast_info,
+                     /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                      crate::tui_dialogs::debug_copied_toast,
                      ),
                      );
@@ -385,9 +388,9 @@ asking layer, not while typing a reason. */
                      Continue => (state, Continue),
                      }
                  }
-                 panel_kind @ (Rename | Secret | Btw_prompt | Worktree_name | Open_new_worktree) => {
+                 panel_kind @ (Rename | Secret | Btw_prompt | Worktree_name | super::PanelKind::Open_new_worktree) => {
                      match key {
-                     crate::tui_dialog::Ctrl_c if state.rename_text != "".to_string() => {
+                     crate::tui_dialog::Key::Ctrl_c if state.rename_text != "".to_string() => {
 /* ui/dialog.tsx: ctrl+c clears editor text first */
                      (
                      open_panel(
@@ -401,8 +404,8 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
-                     if panel_kind == Open_new_worktree {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
+                     if panel_kind == super::PanelKind::Open_new_worktree {
 /* cancelCreation: back to the worktrees view,
               restoring the ctrl+n filter/selection */
                      let snapshot = state.open_creation_snapshot;
@@ -461,8 +464,8 @@ asking layer, not while typing a reason. */
                      )
                      }
                      }
-                     crate::tui_dialog::Enter => {
-                     if panel_kind == Open_new_worktree {
+                     crate::tui_dialog::Key::Enter => {
+                     if panel_kind == super::PanelKind::Open_new_worktree {
                      (
                      close_dialog(
                      State {
@@ -474,7 +477,7 @@ asking layer, not while typing a reason. */
                      ..state
                      },
                      ),
-                     Open_new_worktree(
+                     super::Action::Open_new_worktree(
                      (state.open_view_project).unwrap_or("".to_string()),
                      crate::tui_screens::open_new_worktree_name(
                      state.rename_text,
@@ -490,7 +493,7 @@ asking layer, not while typing a reason. */
               worktree)") and the next submit creates
               it; in a session it creates at once */
                      let slug = crate::worktree::slugify(state.rename_text);
-                     let selection = crate::worktree::New(
+                     let selection = crate::worktree::Selection::New(
                      if slug == "".to_string() {
                      crate::worktree::slug_create(())
                      } else {
@@ -515,7 +518,7 @@ asking layer, not while typing a reason. */
                      } else {
                      (
                      State {
-                     move_progress: Some(crate::worktree::move_progress_creating_worktree),
+                     move_progress: Some(crate::worktree::move_progress_creating_worktree()),
                      move_progress_since: Some(
                      std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64(),
                      ),
@@ -567,8 +570,8 @@ asking layer, not while typing a reason. */
                      }
                      } else {
                      match crate::tui_effects::rename_submit(state.rename_text) {
-                     crate::tui_effects::Rename_noop => (state, Continue),
-                     Rename_submit(title) => {
+                     crate::tui_effects::RenameResult::Rename_noop => (state, Continue),
+                     crate::tui_effects::RenameResult::Rename_submit(title) => {
                      let session_id = (state.rename_target).unwrap_or(crate::session::id(tui(state).session));
                      (
                      close_dialog(
@@ -578,13 +581,13 @@ asking layer, not while typing a reason. */
                      ..rename_optimistic(state, session_id, title).clone()
                      },
                      ),
-                     Rename_submit(session_id, title),
+                     crate::tui_effects::RenameResult::Rename_submit(session_id, title),
                      )
                      }
                      }
                      }
                      }
-                     crate::tui_dialog::Tab if panel_kind == Worktree_name => {
+                     crate::tui_dialog::Key::Tab if panel_kind == Worktree_name => {
 /* dialog.worktree.generate (tab): fill a
             random slug */
                      let slug = crate::worktree::slug_create(());
@@ -600,7 +603,7 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Backspace => {
+                     crate::tui_dialog::Key::Backspace => {
                      let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor, (state.rename_text).len() as i64));
                      let before = crate::tui_dialog::drop_last_char(
                      (state.rename_text)[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
@@ -621,7 +624,7 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Left => {
+                     crate::tui_dialog::Key::Left => {
                      let before = crate::tui_dialog::drop_last_char(
                      (state.rename_text)[((0) as usize)..(((0) + (std::cmp::max(0, std::cmp::min(state.rename_cursor, (state.rename_text).len() as i64)))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
                      );
@@ -630,7 +633,7 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Right => {
+                     crate::tui_dialog::Key::Right => {
                      let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor, (state.rename_text).len() as i64));
                      let rest = (state.rename_text)[((cursor) as usize)..(((cursor) + (((state.rename_text).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */;
                      let step = if rest == "".to_string() {
@@ -641,10 +644,10 @@ asking layer, not while typing a reason. */
                      };
                      (State { rename_cursor: cursor + step, ..state }, Continue)
                      }
-                     crate::tui_dialog::Home => {
+                     crate::tui_dialog::Key::Home => {
                      (State { rename_cursor: 0, ..state }, Continue)
                      }
-                     crate::tui_dialog::End => {
+                     crate::tui_dialog::Key::End => {
                      (
                      State {
                      rename_cursor: (state.rename_text).len() as i64,
@@ -653,7 +656,7 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Char(text) => {
+                     crate::tui_dialog::Key::Char(text) => {
                      let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor, (state.rename_text).len() as i64));
                      let text_prime = format!("{}{}",
                      (state.rename_text)[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
@@ -681,11 +684,11 @@ asking layer, not while typing a reason. */
 /* modal layer: return confirm, left/up/shift+tab
         previous, right/down/tab next (wraps) */
                      match key {
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (close_dialog(state), Continue)
                      }
-                     crate::tui_dialog::Enter => go_upsell_run(state, state.go_selected),
-                     crate::tui_dialog::Left | crate::tui_dialog::Up => {
+                     crate::tui_dialog::Key::Enter => go_upsell_run(state, state.go_selected),
+                     crate::tui_dialog::Key::Left | crate::tui_dialog::Key::Up => {
                      (
                      open_panel(
                      State {
@@ -697,7 +700,7 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Right | crate::tui_dialog::Down => {
+                     crate::tui_dialog::Key::Right | crate::tui_dialog::Key::Down => {
                      (
                      open_panel(
                      State {
@@ -709,7 +712,7 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Tab => {
+                     crate::tui_dialog::Key::Tab => {
                      let by = if crate::tui_notty::is_shift_tab(event) { -(1) } else { 1 };
                      (
                      open_panel(
@@ -727,16 +730,16 @@ asking layer, not while typing a reason. */
                  }
                  Go_upsell_connect => {
                      match (key, state.go_attempt) {
-                     (crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c, _) => {
+                     (crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c, _) => {
                      (close_dialog(state), Go_connect_cancel)
                      }
-                     (crate::tui_dialog::Char("c"), Some(attempt)) => {
+                     (crate::tui_dialog::Key::Char("c"), Some(attempt)) => {
                      (state, Go_connect_copy(go_connect_copy_value(attempt)))
                      }
-                     (crate::tui_dialog::Enter, Some(attempt)) if new_designs(state) => {
+                     (crate::tui_dialog::Key::Enter, Some(attempt)) if new_designs(state) => {
                      (state, Go_connect_open(attempt.go_url))
                      }
-                     (crate::tui_dialog::Char("o"), Some(attempt)) if !(new_designs(state)) => {
+                     (crate::tui_dialog::Key::Char("o"), Some(attempt)) if !(new_designs(state)) => {
                      (state, Go_connect_open(attempt.go_url))
                      }
                      _ => (state, Continue),
@@ -744,10 +747,10 @@ asking layer, not while typing a reason. */
                  }
                  Btw => {
                      match key {
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (close_dialog(state), Continue)
                      }
-                     crate::tui_dialog::Char("c") => {
+                     crate::tui_dialog::Key::Char("c") => {
                      (
                      open_panel(State { btw_copied: true, ..state }, Btw),
                      Btw_copy(state.btw_answer),
@@ -775,16 +778,16 @@ asking layer, not while typing a reason. */
                  Goal_panel => {
                      let status = (state.goal_view).map(|__x| ((|goal| goal.goal_status))(__x));
                      match key {
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (close_dialog(state), Continue)
                      }
-                     crate::tui_dialog::Char("p") if status == Some(crate::tui_screens::Goal_active) => {
+                     crate::tui_dialog::Key::Char("p") if status == Some(crate::tui_screens::GoalStatus::Goal_active) => {
                      (state, Goal_command("pause".to_string()))
                      }
-                     crate::tui_dialog::Char("r") if status == Some(crate::tui_screens::Goal_paused) => {
+                     crate::tui_dialog::Key::Char("r") if status == Some(crate::tui_screens::GoalStatus::Goal_paused) => {
                      (state, Goal_command("resume".to_string()))
                      }
-                     crate::tui_dialog::Char("x") if status.is_some() => {
+                     crate::tui_dialog::Key::Char("x") if status.is_some() => {
                      (close_dialog(state), Goal_command("clear".to_string()))
                      }
                      _ => {
@@ -823,17 +826,17 @@ asking layer, not while typing a reason. */
                      let offered = crate::tui_automations::offered(row);
                      let running = (view.av_list.running_ids).contains(&(row.id)) || row.running;
                      match key {
-                     crate::tui_dialog::Escape => {
+                     crate::tui_dialog::Key::Escape => {
                      (automations_back(state), Continue)
                      }
-                     crate::tui_dialog::Ctrl_c => (close_dialog(state), Continue),
-                     crate::tui_dialog::Char("f") if detail.failed => {
+                     crate::tui_dialog::Key::Ctrl_c => (close_dialog(state), Continue),
+                     crate::tui_dialog::Key::Char("f") if detail.failed => {
                      (
                      draft_home(state, crate::tui_automations::fix_prompt(row)),
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Char("v") => {
+                     crate::tui_dialog::Key::Char("v") => {
                      match detail.whole {
                      None => (state, Continue),
                      Some((label, _filetype, body, output, failed)) => {
@@ -844,7 +847,7 @@ asking layer, not while typing a reason. */
                      Some(body)
                      },
                      execute_output: output,
-                     execute_status: (crate::tui_automations::last_line(row, automations_now(()), crate::tui_automations::Local)).0,
+                     execute_status: (crate::tui_automations::last_line(row, automations_now(()), crate::tui_automations::Zone::Local)).0,
                      execute_failed: failed,
                      execute_completed: true,
                      };
@@ -861,7 +864,7 @@ asking layer, not while typing a reason. */
                      }
                      }
                      }
-                     crate::tui_dialog::Char("o") => {
+                     crate::tui_dialog::Key::Char("o") => {
                      match detail.session {
                      None => (state, Continue),
                      Some(session) => {
@@ -869,20 +872,20 @@ asking layer, not while typing a reason. */
                      }
                      }
                      }
-                     crate::tui_dialog::Ctrl_r if offered.run && !(running) => {
-                     automation_act(state, row.id, Automation_run)
+                     crate::tui_dialog::Key::Ctrl_r if offered.run && !(running) => {
+                     automation_act(state, row.id, super::AutomationAction::Automation_run)
                      }
-                     crate::tui_dialog::Char(" ") if offered.pause || offered.resume => {
-                     automation_act(state, row.id, Automation_toggle)
+                     crate::tui_dialog::Key::Char(" ") if offered.pause || offered.resume => {
+                     automation_act(state, row.id, super::AutomationAction::Automation_toggle)
                      }
-                     crate::tui_dialog::Ctrl_d => {
-                     automation_act(state, row.id, Automation_delete)
+                     crate::tui_dialog::Key::Ctrl_d => {
+                     automation_act(state, row.id, super::AutomationAction::Automation_delete)
                      }
-                     crate::tui_dialog::Up | crate::tui_dialog::Down | crate::tui_dialog::Page_up | crate::tui_dialog::Page_down => {
+                     crate::tui_dialog::Key::Up | crate::tui_dialog::Key::Down | crate::tui_dialog::Key::Page_up | crate::tui_dialog::Key::Page_down => {
                      let by = match key {
-                     crate::tui_dialog::Up => -(1),
-                     crate::tui_dialog::Down => 1,
-                     crate::tui_dialog::Page_up => -(10),
+                     crate::tui_dialog::Key::Up => -(1),
+                     crate::tui_dialog::Key::Down => 1,
+                     crate::tui_dialog::Key::Page_up => -(10),
                      _ => 10,
                      };
                      let most = std::cmp::max(3, (height(state) - (height(state) / 4) - 10));
@@ -903,7 +906,7 @@ asking layer, not while typing a reason. */
                  }
                  Execute_panel => {
                      match key {
-                     crate::tui_dialog::Escape if state.execute_given.is_some() => {
+                     crate::tui_dialog::Key::Escape if state.execute_given.is_some() => {
 /* execute.rs show_given back: return to the
             automation detail */
                      (
@@ -914,21 +917,21 @@ asking layer, not while typing a reason. */
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+                     crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c => {
                      (
                      close_dialog(State { execute_given: None, ..state }),
                      Continue,
                      )
                      }
-                     crate::tui_dialog::Char("c") | crate::tui_dialog::Char("o") => {
+                     crate::tui_dialog::Key::Char("c") | crate::tui_dialog::Key::Char("o") => {
                      match execute_view_of(state) {
                      None => (state, Continue),
                      Some(view) => {
-                     let (kind, value) = if key == crate::tui_dialog::Char("c".to_string()) {
-                     (crate::tui_screens::Execute_copy_code, view.execute_code)
+                     let (kind, value) = if key == crate::tui_dialog::Key::Char("c".to_string()) {
+                     (crate::tui_screens::ExecuteCopy::Execute_copy_code, view.execute_code)
                      } else {
                      (
-                     crate::tui_screens::Execute_copy_output,
+                     crate::tui_screens::ExecuteCopy::Execute_copy_output,
                      view.execute_output,
                      )
                      };
@@ -961,7 +964,8 @@ asking layer, not while typing a reason. */
                      };
                      lines(view.execute_code) + lines(view.execute_output) + 5
                      }
-}
+None => 0, };
+(state, Continue)
 }
 }
 }

@@ -6,192 +6,169 @@ pub type RtAny = String;
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn wizard_field_clear(message: RtAny, field: RtAny, columns: RtAny) -> RtAny {
       let output =
-        wizard_render_prompt value: (wizard_field_text field) ~message
-          leading: "?" trailing: "›" plain: true
+        wizard_render_prompt((wizard_field_text(field)), message, "?", "›") plain: true
       ;
-      match field.werror with
-      | None -> wizard_clear_of output columns
-      | Some error ->
-          let error_text = wizard_render_error (Some error) true ;
+      match field.werror {
+       None => ( wizard_clear_of(output, columns)
+      ),  Some(error) => (
+          let error_text = wizard_render_error((Some(error))) true ;
           let lines =
-            if columns = 0 then
-              rt_list_length (rt_string_split_on_char '\n' error_text)
-            else
-              rt_string_split_on_char '\n' error_text
-              |> rt_list_fold_left
-                   (fun acc line ->
+            if columns == 0 {
+              rt_list_length((rt_string_split_on_char(b'\n', error_text)))
+            } else {
+              rt_list_fold_left((|acc, line|
                      acc
                      + max 1
-                         ((wizard_utf16_length line + columns - 1)
-                         / columns))
-                   0
-          ;
-          format! "\027[%dB" lines
-          + wizard_erase_text ("\n" + error_text) columns
-          + wizard_erase_text output columns
-          + "\027[2K\027[G"
-}
+                         ((wizard_utf16_length(line) + columns - 1)
+                         / columns)), 0, rt_string_split_on_char(b'\n', error_text))
+           } ;
+          format!("\027[{}B", lines)
+          + wizard_erase_text((rt_cat("\n", error_text)), columns)
+          + rt_cat(wizard_erase_text(output, columns), "\027[2K\027[G")
+) } }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
 pub fn wizard_text(message: RtAny) -> RtAny {
-      wizard_run_prompt
-          initial: (wizard_field_of_string "")
-          frame: (fun field -> wizard_field_frame message field submitted: false)
-          submitted: (fun field _ ->
-            wizard_field_frame message field submitted: true)
-          clear: (wizard_field_clear message)
-          process: (fun key field ->
-            let length = rt_list_length field.wvalue ;
-            let at cursor = { field with wcursor = cursor; werror = None } ;
-            match key with
-            | WCtrl_u -> WNext (wizard_field_of_string "")
-            | WCtrl_a -> WNext (at 0)
-            | WCtrl_e -> WNext (at length)
-            | WBackspace ->
-                if field.wcursor = 0 then WBeep
-                else
-                  let remove i = function
-                    | [] -> []
-                    | _ :: rest when i = 0 -> rest
-                    | head :: rest -> head :: remove (i - 1) rest
-                  ;
+      wizard_run_prompt((wizard_field_of_string("")), (|field| wizard_field_frame(message, field) submitted: false), (|field, _|
+            wizard_field_frame(message, field) submitted: true), (wizard_field_clear(message)), (|key, field|
+            let length = rt_list_length(field.wvalue) ;
+            let at = |cursor| { field with wcursor = cursor; werror = None } ;
+            match key {
+             WCtrl_u => ( WNext (wizard_field_of_string(""))
+            ),  WCtrl_a => ( WNext (at 0)
+            ),  WCtrl_e => ( WNext (at length)
+            ),  WBackspace => (
+                if field.wcursor == 0 { WBeep
+                } else {
+                  let remove = |i| |__rt_match| match __rt_match { )  }  vec![] => ( vec![]
+                    ) )  _ :: rest if i == 0 => ( rest
+                    ) ),  [head, rest @ ..] => ( head :: remove (i - 1) rest
+                  ) } ;
                   WNext
                     {
                       wcursor = field.wcursor - 1;
                       wvalue = remove (field.wcursor - 1) field.wvalue;
                       werror = None;
                     }
-            | WLeft ->
-                if field.wcursor = 0 then WBeep
-                else WNext (at (field.wcursor - 1))
-            | WRight ->
-                if field.wcursor >= length then WBeep
-                else WNext (at (field.wcursor + 1))
-            | WHome -> WNext (at 0)
-            | WEnd -> WNext (at length)
-            | WEnter -> WSubmit (wizard_field_text field)
-            | WTab ->
-                if field.wvalue = [] then WBeep else WNext (at length)
-            | WChar text ->
-                let before, after =
-                  let split i acc = function
-                    | rest when i = 0 -> (rt_list_rev acc, rest)
-                    | head :: rest -> split (i - 1) (head :: acc) rest
-                    | [] -> (rt_list_rev acc, [])
-                  ;
-                  split field.wcursor [] field.wvalue
+            ),  WLeft => (
+                if field.wcursor == 0 { WBeep
+                } else { WNext (at (field.wcursor - 1))
+            )  }  WRight => (
+                if field.wcursor >= length { WBeep
+                } else { WNext (at (field.wcursor + 1))
+            )  }  WHome => ( WNext (at 0)
+            ),  WEnd => ( WNext (at length)
+            ),  WEnter => ( WSubmit (wizard_field_text(field))
+            ),  WTab => (
+                if field.wvalue == vec![] { WBeep } else { WNext (at length)
+            )  }  WChar text => (
+                let (before, after ) =
+                  let split = |i, acc| |__rt_match| match __rt_match { ),  rest if i == 0 => ( (rt_list_rev(acc), rest)
+                    ) ),  [head, rest @ ..] => ( split (i - 1) (head :: acc), rest
+                    ) ),  vec![] => ( (rt_list_rev(acc), vec![])
+                  ) } ;
+                  split field.wcursor vec![] field.wvalue
                 ;
                 WNext
                   {
                     wcursor = field.wcursor + 1;
-                    wvalue = before @ [ text ] @ after;
+                    wvalue = rt_append(rt_append(before, [ text ]), after);
                     werror = None;
                   }
-            | _ -> WBeep)
+            ),  _ => ( WBeep) } ))
 }
 
 /* JavaScript parseInt: optional sign, then leading digits. */
-pub fn wizard_parse_int(text: RtAny) -> RtAny {
+pub fn wizard_parse_int(text: &str) -> RtAny {
       let text =
-        let trim i =
-          if i < rt_string_length text && text[i] = ' ' then trim (i + 1)
-          else rt_string_sub text i (rt_string_length text - i)
-        ;
+        let trim = |i|
+          if i < rt_string_length(text) && text[i] == b' ' { trim (i + 1)
+          } else { rt_string_sub(text, i, (rt_string_length(text, - i)))
+         } ;
         trim 0
       ;
-      let sign, rest =
-        if rt_string_length text > 0 && text[0] = '-' then
-          ("-", rt_string_sub text 1 (rt_string_length text - 1))
-        else if rt_string_length text > 0 && text[0] = '+' then
-          ("", rt_string_sub text 1 (rt_string_length text - 1))
-        else ("", text)
-      ;
-      let digits i =
-        if i < rt_string_length rest && rest[i] >= '0' && rest[i] <= '9'
-        then digits (i + 1)
-        else i
-      ;
+      let (sign, rest ) =
+        if rt_string_length(text) > 0 && rt_string_get(&text, 0) == b'-' {
+          ("-", rt_string_sub(text, 1, (rt_string_length(text) - 1)))
+        } else { if rt_string_length(text) > 0 && rt_string_get(&text, 0) == b'+' {
+          ("", rt_string_sub(text, 1, (rt_string_length(text) - 1)))
+        } else { ("", text)
+       }  } ;
+      let digits = |i|
+        if i < rt_string_length(rest) && rest[i] >= b'0' && rest[i] <= b'9'
+        { digits (i + 1)
+        } else { i
+       } ;
       let count = digits 0 ;
-      if count = 0 then None
-      else int_of_string_opt (sign + rt_string_sub rest 0 count)
-}
+      if count == 0 { None
+      } else { rt_int_of_string_opt((sign + rt_string_sub(rest, 0, count)))
+ } }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
 pub fn wizard_int(message: RtAny, default: RtAny, min_value: RtAny, max_value: RtAny) -> RtAny {
-      wizard_run_prompt
-          initial: (wizard_field_of_string (string_of_int default))
-          frame: (fun field -> wizard_field_frame message field submitted: false)
-          submitted: (fun field _ ->
-            wizard_field_frame message field submitted: true)
-          clear: (wizard_field_clear message)
-          process: (fun key field ->
-            let text = wizard_field_text field ;
-            let with_text value =
-              { (wizard_field_of_string value) with werror = None }
+      wizard_run_prompt((wizard_field_of_string((rt_string_of_int(default)))), (|field| wizard_field_frame(message, field) submitted: false), (|field, _|
+            wizard_field_frame(message, field) submitted: true), (wizard_field_clear(message)), (|key, field|
+            let text = wizard_field_text(field) ;
+            let with_text = |value|
+              { (wizard_field_of_string(value)) with werror = None }
             ;
-            match key with
-            | WCtrl_u -> WNext (wizard_field_of_string "")
-            | WBackspace ->
-                if text = "" then WBeep
-                else
+            match key {
+             WCtrl_u => ( WNext (wizard_field_of_string(""))
+            ),  WBackspace => (
+                if text == "" { WBeep
+                } else {
                   WNext
                     (with_text
-                       (rt_string_sub text 0 (rt_string_length text - 1)))
-            | WChar "k" | WUp ->
+                       (rt_string_sub(text, 0, (rt_string_length(text) - 1))))
+            )  }  WChar "k" | WUp => (
                 WNext
                   (with_text
-                     (string_of_int
-                        (match text with
-                        | "" | "-" -> 1
-                        | _ ->
-                            rt_option_value (wizard_parse_int text) default: 0
-                            + 1)))
-            | WChar "j" | WDown ->
+                     (rt_string_of_int((match text {
+                         "" | "-" => ( 1
+                        ),  _ => (
+                            rt_option_value((wizard_parse_int(text)), 0)
+                            + 1) } ))))
+            ),  WChar "j" | WDown => (
                 WNext
                   (with_text
-                     (string_of_int
-                        (match text with
-                        | "" | "-" -> -1
-                        | _ ->
-                            rt_option_value (wizard_parse_int text) default: 0
-                            - 1)))
-            | WEnter -> (
-                match wizard_parse_int text with
-                | None ->
+                     (rt_string_of_int((match text {
+                         "" | "-" => ( -1
+                        ),  _ => (
+                            rt_option_value((wizard_parse_int(text)), 0)
+                            - 1) } ))))
+            ),  WEnter => ( (
+                match wizard_parse_int(text) {
+                 None => (
                     WNext
-                      { field with werror = Some "Must provide an integer value" }
-                | Some value when value < min_value ->
+                      { field with werror = Some("Must provide an integer value") }
+                )  Some(value) if value < min_value => (
                     WNext
                       {
                         field with
                         werror =
-                          Some
-                            (format!
-                               "%d must be greater than or equal to %d"
-                               value min_value);
+                          Some((format!("{} must be greater than or equal to {}", value, min_value)));
                       }
-                | Some value
-                  when rt_option_value max_value default: max_int < value ->
+                )  Some(value)
+                  if rt_option_value(max_value, max_int) < value => (
                     WNext
                       {
                         field with
                         werror =
-                          Some
-                            (format!
+                          Some((format!
                                "%d must be less than or equal to %d" value
-                               (rt_option_value max_value default: 0));
+                               (rt_option_value(max_value, 0))));
                       }
-                | Some value -> WSubmit value)
-            | WChar input ->
-                if text = "" && input = "-" then WNext (with_text "-")
-                else {
-                  match wizard_parse_int (text + input) with
-                  | Some value -> WNext (with_text (string_of_int value))
-                  | None -> WBeep
-                }
-            | WLeft | WRight | WHome | WEnd | WDelete | WTab | WCtrl_a
-            | WCtrl_e | WOther ->
-                WBeep)
+                ),  Some(value) => ( WSubmit value) } )
+            ),  WChar input => (
+                if text == "" && input == "-" { WNext (with_text "-")
+                } else { {
+                  match wizard_parse_int((text + input)) {
+                   Some(value) => ( WNext (with_text (rt_string_of_int(value)))
+                  ),  None => ( WBeep
+                ) } }
+            )  }  WLeft | WRight | WHome | WEnd | WDelete | WTab | WCtrl_a
+            | WCtrl_e | WOther => (
+                WBeep) } ))
 }
 
 pub struct WizardParam {
@@ -206,90 +183,84 @@ pub struct WizardParam {
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
 pub fn wizard_parse_help(help: RtAny) -> RtAny {
-      let section = ref "" ;
-      let flags = ref [] ;
-      let args = ref [] ;
-      let subs = ref [] ;
-      let description = ref "" ;
-      let lines = rt_string_split_on_char '\n' help ;
-      let starts s prefix =
-        rt_string_length s >= rt_string_length prefix
-        && rt_string_sub s 0 (rt_string_length prefix) = prefix
+      let section = rt_ref("") ;
+      let flags = rt_ref(vec![]) ;
+      let args = rt_ref(vec![]) ;
+      let subs = rt_ref(vec![]) ;
+      let description = rt_ref("") ;
+      let lines = rt_string_split_on_char(b'\n', help) ;
+      let starts = |s, prefix|
+        rt_string_length(s) >= rt_string_length(prefix)
+        && rt_string_sub(s, 0, (rt_string_length(prefix))) = prefix
       ;
-      let contains s sub =
-        let n = rt_string_length s and m = rt_string_length sub ;
-        let go i = i + m <= n && (rt_string_sub s i m = sub || go (i + 1)) ;
+      let contains = |s, sub|
+        let n = rt_string_length(s) and m = rt_string_length(sub) ;
+        let go = |i| i + m <= n && (rt_string_sub(s, i, m) = sub || go (i + 1)) ;
         m = 0 || go 0
       ;
-      let choices_of desc typ =
+      let choices_of = |desc, typ|
         let from_choices =
-          match rt_string_index_opt desc '(' with
-          | Some i when contains desc "(choices:" ->
-              let j = i + rt_string_length "(choices:" ;
+          match rt_string_index_opt(desc, b'(') {
+           Some(i) if contains desc "(choices:" => (
+              let j = i + rt_string_length("(choices:") ;
               let k =
-                match rt_string_index_from_opt desc j ')' with
-                | Some k -> k
-                | None -> rt_string_length desc
-              ;
-              rt_string_split_on_char ',' (rt_string_sub desc j (k - j))
-              |> rt_list_map rt_string_trim
-          | _ -> []
-        ;
-        if from_choices != [] then from_choices
-        else
-          match typ with
-          | Some t when starts t "<" ->
-              rt_string_sub t 1 (rt_string_length t - 2)
-              |> rt_string_split_on_char '|' |> rt_list_map rt_string_trim
-          | _ -> []
-      ;
-      rt_list_iter
-        (fun line ->
-          let trimmed = rt_string_trim line ;
+                match rt_string_index_from_opt(desc, j, b')') {
+                ),  Some(k) => ( k
+                ) ),  None => ( rt_string_length(desc)
+              ) } ;
+              rt_string_split_on_char(b',', (rt_string_sub(desc, j, (k - j)))),
+              |> rt_list_map(rt_string_trim)
+          ),  _ => ( vec![]
+        ) } ;
+        if from_choices != vec![] { from_choices
+        } else {
+          match typ {
+           }  Some(t) if starts t "<" => (
+              rt_string_split_on_char(b'|', rt_string_sub(t, 1, (rt_string_length(t) - 2))), |> rt_list_map(rt_string_trim)
+          ),  _ => ( vec![]
+      ) } ;
+      rt_list_iter((|line|
+          let trimmed = rt_string_trim(line) ;
           if
-            rt_list_mem trimmed
-              [ "DESCRIPTION"; "USAGE"; "ARGUMENTS"; "FLAGS"; "GLOBAL FLAGS";
-                "SUBCOMMANDS" ]
-          then section = trimmed
-          else if starts line "  " && trimmed != "" then {
+            rt_list_mem(trimmed, vec![ "DESCRIPTION", "USAGE", "ARGUMENTS", "FLAGS", "GLOBAL FLAGS",
+                "SUBCOMMANDS" ])
+          { section = trimmed
+          } else { if starts line "  " && trimmed != "" { {
             /* split name part / description on 2+ spaces */
-            let find_gap i =
-              if i + 1 >= rt_string_length line then None
-              else if line[i] = ' ' && line[i + 1] = ' ' && i > 2 then Some i
-              else find_gap (i + 1)
-            ;
-            let name_part, desc =
-              match find_gap 2 with
-              | Some i ->
-                  ( rt_string_trim (rt_string_sub line 0 i),
-                    rt_string_trim
-                      (rt_string_sub line i (rt_string_length line - i)) )
-              | None -> (trimmed, "")
-            ;
-            match *section with
-            | "DESCRIPTION" -> if *description = "" then description = trimmed
-            | "FLAGS" when starts name_part "--" ->
-                let tokens = rt_string_split_on_char ' ' name_part ;
+            let find_gap = |i|
+              if i + 1 >= rt_string_length(line) { None
+              } else { if line[i] == b' ' && line[i + 1] == b' ' && i > 2 { Some(i)
+              } else { find_gap (i + 1)
+             }  } ;
+            let (name_part, desc ) =
+              match find_gap 2 {
+               Some(i) => (
+                  ( rt_string_trim((rt_string_sub(line, 0, i))),
+                    rt_string_trim((rt_string_sub(line, i, (rt_string_length(line, - i))))) )
+              ),  None => ( (trimmed, "")
+            ) } ;
+            match *section {
+             "DESCRIPTION" => ( if *description == "" { description = trimmed
+            )  }  "FLAGS" if starts name_part "--" => (
+                let tokens = rt_string_split_on_char(b' ', name_part) ;
                 let flag =
-                  match tokens with
-                  | first :: _ ->
+                  match tokens {
+                  ),  [first, _ @ ..] => (
                       let first =
-                        match rt_string_index_opt first ',' with
-                        | Some i -> rt_string_sub first 0 i
-                        | None -> first
-                      ;
-                      rt_string_sub first 2 (rt_string_length first - 2)
-                  | [] -> ""
-                ;
+                        match rt_string_index_opt(first, b',') {
+                        ) ),  Some(i) => ( rt_string_sub(first, 0, i)
+                        ) ) ),  None => ( first
+                      ) } ;
+                      rt_string_sub(first, 2, (rt_string_length(first) - 2))
+                  ) ),  vec![] => ( ""
+                ) } ;
                 let typ =
-                  tokens
-                  |> rt_list_filter (fun t ->
+                  (function vec![] -> None | rt_cons(t, _) -> Some(t), rt_list_filter((|t|
                          not (starts t "--") && not (starts t "-")
-                         && t != ",")
-                  |> (function [] -> None | t :: _ -> Some t)
+                         && t != ","), tokens))
                 ;
                 flags =
-                  {
+                  rt_cons({
                     wname = flag;
                     wdesc = desc;
                     wflag = true;
@@ -297,15 +268,14 @@ pub fn wizard_parse_help(help: RtAny) -> RtAny {
                     wchoices = choices_of desc typ;
                     woptional = true;
                     wvariadic = contains name_part "...";
-                  }
-                  :: *flags
-            | "ARGUMENTS" ->
-                let tokens = rt_string_split_on_char ' ' name_part ;
-                (match tokens with
-                | name :: rest ->
-                    let typ = match rest with t :: _ -> Some t | [] -> None ;
+                  }, *flags)
+            ),  "ARGUMENTS" => (
+                let tokens = rt_string_split_on_char(b' ', name_part) ;
+                (match tokens {
+                 [name, rest @ ..] => (
+                    let typ = match rest { t :: _ -> Some(t) ),  vec![] => ( None ) } ;
                     args =
-                      {
+                      rt_cons({
                         wname = name;
                         wdesc = desc;
                         wflag = false;
@@ -314,77 +284,70 @@ pub fn wizard_parse_help(help: RtAny) -> RtAny {
                         woptional =
                           contains desc "(optional)" || contains name "...";
                         wvariadic = contains name "...";
-                      }
-                      :: *args
-                | [] -> ())
-            | "SUBCOMMANDS" ->
+                      }, *args)
+                ),  vec![] => ( ()) } )
+            ),  "SUBCOMMANDS" => (
                 let name =
-                  match rt_string_split_on_char ' ' name_part with
-                  | first :: _ -> (
-                      match rt_string_index_opt first ',' with
-                      | Some i -> rt_string_sub first 0 i
-                      | None -> first)
-                  | [] -> ""
-                ;
-                if name != "" then subs = (name, desc) :: *subs
-            | _ -> ()
-          })
-        lines;
+                  match rt_string_split_on_char(b' ', name_part) {
+                  ),  [first, _ @ ..] => ( (
+                      match rt_string_index_opt(first, b',') {
+                       Some(i) => ( rt_string_sub(first, 0, i)
+                      ),  None => ( first) } )
+                  ) ),  vec![] => ( ""
+                ) } ;
+                if name != "" { subs = rt_cons((name, desc), *subs)
+            )  }  _ => ( ()
+          ) } } }  } ), lines);
       ( *description,
-        rt_list_rev *flags,
-        rt_list_rev *args,
-        rt_list_rev *subs )
+        rt_list_rev(*flags),
+        rt_list_rev(*args),
+        rt_list_rev(*subs) )
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
 pub fn wizard_label(param: RtAny) -> RtAny {
       let desc =
-        let desc = rt_string_trim param.wdesc ;
-        let strip_suffix_marker marker desc =
-          let find i =
-            if i + rt_string_length marker > rt_string_length desc then None
-            else if rt_string_sub desc i (rt_string_length marker) = marker then
-              Some i
-            else find (i + 1)
-          ;
-          match find 0 with
-          | Some i -> rt_string_trim (rt_string_sub desc 0 i)
-          | None -> desc
-        ;
-        desc |> strip_suffix_marker " (choices:" |> strip_suffix_marker " (optional)"
+        let desc = rt_string_trim(param.wdesc) ;
+        let strip_suffix_marker = |marker, desc|
+          let find = |i|
+            if i + rt_string_length(marker) > rt_string_length(desc) { None
+            } else { if rt_string_sub(desc, i, (rt_string_length(marker))) == marker {
+              Some(i)
+            } else { find (i + 1)
+           }  } ;
+          match find 0 {
+           Some(i) => ( rt_string_trim((rt_string_sub(desc, 0, i)))
+          ),  None => ( desc
+        ) } ;
+        strip_suffix_marker(desc) strip_suffix_marker(" (choices:") " (optional)"
       ;
       let base =
-        if param.wflag && desc != "" && rt_string_length desc <= 32 then desc
-        else
+        if param.wflag && desc != "" && rt_string_length(desc) <= 32 { desc
+        } else {
           let words =
-            rt_string_split_on_char '-' param.wname
-            |> rt_list_concat_map (rt_string_split_on_char RtAny')
-            |> rt_list_filter (fun w -> w != "")
+            rt_list_filter((|w| w != ""), rt_list_concat_map((rt_string_split_on_char(RtAny)'), rt_string_split_on_char(b'-', param.wname)))
           ;
-          match words with
-          | [] -> param.wname
-          | first :: rest ->
-              rt_string_capitalize_ascii first
-              + (if rest = [] then "" else " " + rt_string_concat " " rest)
-      ;
-      if param.wflag then format! "%s (--%s)" base param.wname else base
-}
+          match words {
+           }  vec![] => ( param.wname
+          ),  [first, rest @ ..] => (
+              rt_cat(rt_string_capitalize_ascii(first), (if rest == vec![] { "" } else { rt_cat(" ", rt_string_concat(" ", rest)) } ))
+      ) } ;
+      if param.wflag { format!("{} (--{})", base, param.wname, } else {, base)
+ } }
 
 // RT-TODO: compile-loop fix: closure
 pub fn wizard_shell_word(arg: RtAny) -> RtAny {
       let plain =
         arg != ""
-        && rt_string_for_all
-             (fun c ->
-               (c >= RtAny' && c <= RtAny')
-               || (c >= 'A' && c <= 'Z')
-               || (c >= '0' && c <= '9')
-               || rt_string_contains "_./:@%+=,-" c)
-             arg
+        && rt_string_for_all((|c|
+               (c >= b'a' && c <= b'z')
+               || (c >= b'A' && c <= b'Z')
+               || (c >= b'0' && c <= b'9')
+               || rt_string_contains("_./:@%+=,-", c)), arg)
       ;
-      if plain then arg
-      else "'" + rt_string_concat "'\"'\"'" (rt_string_split_on_char '\'' arg) + "'"
-}
+      if plain { arg
+      } else { rt_cat(rt_cat("'", rt_string_concat("'\"'\"'", (rt_string_split_on_char(b'\'', arg)))), "'")
+ } }
 
 /* wrapCommand: shell words on lines of at most 88 columns,
    continued with a backslash. */
@@ -393,227 +356,203 @@ pub fn wizard_wrap_command(line: RtAny) -> RtAny {
       let width = 88 ;
       let first = "  $ " ;
       let continuation = "    " ;
-      let lines = ref [] ;
+      let lines = rt_ref(vec![]) ;
       let current = ref first ;
-      rt_list_iter
-        (fun arg ->
-          let arg = wizard_shell_word arg ;
+      rt_list_iter((|arg|
+          let arg = wizard_shell_word(arg) ;
           let separator =
-            if *current = first || *current = continuation then "" else " "
-          ;
+            if *current == first || *current == continuation { "" } else { " "
+           } ;
           if
-            wizard_utf16_length *current + rt_string_length separator
-            + wizard_utf16_length arg
+            wizard_utf16_length(*current) + rt_string_length(separator)
+            + wizard_utf16_length(arg)
             > width
             && *current != first
-          then {
-            lines = (*current + " \\") :: *lines;
+          { {
+            lines = rt_cons((*rt_cat(current, " \\")), *lines);
             current = continuation + arg
           }
-          else current = *current + separator + arg)
-        line;
-      if *current != first then lines = *current :: *lines;
-      rt_list_rev *lines
+          } else { current = *current + separator + arg } ), line);
+      if *current != first { lines = *rt_cons(current, *lines) } ;
+      rt_list_rev(*lines)
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, list append
-pub fn wizard_log_command(arg0: RtAny /* pattern: color = wizard_magenta */, arg1: RtAny /* pattern: label_color = wizard_white */, label: RtAny, line: RtAny) -> RtAny {
+pub fn wizard_log_command(arg0: RtAny /* pattern: color = wizard_magenta */, arg1: RtAny /* pattern: label_color = wizard_white */, label: &str, line: RtAny) -> RtAny {
       let lines =
-        wizard_annotate label [ wizard_bold; label_color ]
-        :: rt_list_map
-             (fun wrapped -> wizard_annotate wrapped [ color ])
-             (wizard_wrap_command line)
-        @ [ "" ]
+        rt_append(rt_cons(wizard_annotate(label, vec![ wizard_bold(), label_color ]), rt_list_map((|wrapped| wizard_annotate(wrapped, [ color ])), (wizard_wrap_command(line)))), [ "" ])
       ;
-      print! "%s\n%!" (rt_string_concat "\n" lines)
+      print! "%s\n%!" (rt_string_concat("\n", lines))
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn wizard_prompt_command(help_for: RtAny, path: RtAny, line: RtAny) -> RtAny {
+pub fn wizard_prompt_command(help_for: RtAny, path: &str, line: RtAny) -> RtAny {
       let help = help_for path ;
-      let _desc, flags, args, subs = wizard_parse_help help ;
+      let (_desc, flags, args, subs ) = wizard_parse_help(help) ;
       let section =
-        match rt_list_rev path with [] -> "ROOT" | name :: _ -> rt_string_uppercase_ascii name
-      ;
-      let prompt_param param =
-        let label = wizard_label param ;
-        if param.woptional && not (wizard_confirm (format! "Set %s?" label))
-        then {
-          print_newline ();
-          []
+        match rt_list_rev(path) { vec![] -> "ROOT"  [name, _ @ ..] => ( rt_string_uppercase_ascii(name)
+      ) } ;
+      let prompt_param = |param|
+        let label = wizard_label(param) ;
+        if param.woptional && not (wizard_confirm((format!("Set {}?", label))))
+        { {
+          print_newline();
+          vec![]
         }
-        else {
+        } else { {
           let count =
-            if param.wvariadic then
-              wizard_int message: (format! "%s count" label)
-                default: 0 min_value: 0 max_value: None
-            else 1
-          ;
+            if param.wvariadic {
+              wizard_int((format!("{} count", label), 0, 0) max_value: None)
+            } else { 1
+           } ;
           let values =
-            rt_list_init count (fun _ ->
-                if param.wchoices != [] then {
+            rt_list_init(count, (|_|
+                if param.wchoices != vec![] { {
                   let index =
-                    wizard_select label
-                      (rt_list_map (fun c -> (c, None)) param.wchoices)
+                    wizard_select(label, (rt_list_map((|c| (c, None)), param.wchoices)))
                   ;
-                  rt_list_nth param.wchoices index
+                  rt_list_nth(param.wchoices, index)
                 }
-                else if param.wflag && param.wtype = None then
-                  if wizard_confirm_bool label then "true" else "false"
-                else wizard_text label)
+                } else { if param.wflag && param.wtype == None {
+                  if wizard_confirm_bool(label) { "true" } else { "false"
+                } else { wizard_text(label) }  }  } ))
           ;
-          print_newline ();
-          if not param.wflag then values
-          else if param.wtype = None then
+          print_newline();
+          if not param.wflag { values
+          } else { if param.wtype == None {
             /* boolean flag: only emit when true */
-            if values = [ "true" ] then [ "--" + param.wname ] else []
-          else
-            rt_list_concat_map
-              (fun value ->
-                if rt_string_length value > 1 && value[0] = '-' then
-                  [ format! "--%s=%s" param.wname value ]
-                else [ "--" + param.wname; value ])
-              values
-        }
-      ;
+            if values == [ "true" ] { [ rt_cat("--", param.wname) ] } else { vec![]
+          } else {
+            rt_list_concat_map((|value|
+                if rt_string_length(value) > 1 && rt_string_get(&value, 0) == b'-' {
+                  [ format!("--{}={}", param.wname, value)]
+                } else { vec![ rt_cat("--", param.wname), value ] } ), values)
+         }  }  } }
+       } ;
       let line = ref line ;
-      if subs = [] && flags != [] then {
-        print! "%s %s %s\n%!" (wizard_annotate (rt_string_uppercase_ascii section) [ wizard_bold; wizard_primary ]) (wizard_annotate "·" [ wizard_muted ]) (wizard_annotate "FLAGS" [ wizard_bold; wizard_white ]);
-        rt_list_iter (fun p -> line = *line @ prompt_param p) flags;
-        if args != [] then wizard_log_command "Current command" *line
-      };
-      if subs = [] && args != [] then {
-        print! "%s %s %s\n%!" (wizard_annotate (rt_string_uppercase_ascii section) [ wizard_bold; wizard_primary ]) (wizard_annotate "·" [ wizard_muted ]) (wizard_annotate "ARGUMENTS" [ wizard_bold; wizard_white ]);
-        rt_list_iter (fun p -> line = *line @ prompt_param p) args
-      };
-      if subs != [] then {
+      if subs == vec![] && flags != vec![] { {
+        print! "%s %s %s\n%!" (wizard_annotate((rt_string_uppercase_ascii(section)), vec![ wizard_bold(), wizard_primary() ])) (wizard_annotate("·", [ wizard_muted() ])) (wizard_annotate("FLAGS", vec![ wizard_bold(), wizard_white() ]));
+        rt_list_iter((|p| line = *rt_append(line, prompt_param) p), flags);
+        if args != vec![] { wizard_log_command("Current command", *line)
+       } } } ;
+      if subs == vec![] && args != vec![] { {
+        print! "%s %s %s\n%!" (wizard_annotate((rt_string_uppercase_ascii(section)), vec![ wizard_bold(), wizard_primary() ])) (wizard_annotate("·", [ wizard_muted() ])) (wizard_annotate("ARGUMENTS", vec![ wizard_bold(), wizard_white() ]));
+        rt_list_iter((|p| line = *rt_append(line, prompt_param) p), args)
+      } } ;
+      if subs != vec![] { {
         let index =
-          wizard_select "Command"
-            (rt_list_map (fun (name, desc) -> (name, Some desc)) subs)
+          wizard_select("Command", (rt_list_map((|(name, desc)| (name, Some(desc))), subs)))
         ;
-        print_newline ();
-        let child, _ = rt_list_nth subs index ;
-        line = *line @ [ child ];
-        wizard_log_command "Current command" *line;
-        line = wizard_prompt_command ~help_for (path @ [ child ]) *line
-      };
+        print_newline();
+        let (child, _ ) = rt_list_nth(subs, index) ;
+        line = *rt_append(line, [ child ]);
+        wizard_log_command("Current command", *line);
+        line = wizard_prompt_command(help_for, (rt_append(path, [ child ])), *line)
+      } } ;
       *line
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn wizard_run(help_for: RtAny, args: RtAny) -> RtAny {
+pub fn wizard_run(help_for: RtAny, args: Vec<String>) -> RtAny {
       let path =
         /* Only a known command path selects the wizard spec; extra
            positionals stay in the built line (run --wizard extra
            still shows RUN). The update alias canonicalizes to
            upgrade for the section title. */
         let positional =
-          rt_list_filter
-            (fun arg -> not (rt_string_length arg > 0 && arg[0] = '-'))
-            args
+          rt_list_filter((|arg| not (rt_string_length(arg) > 0 && arg[0] = b'-')), args)
         ;
-        match positional with
-        | [] -> []
-        | first :: rest ->
-            let first = if first = "update" then "upgrade" else first ;
-            if not (rt_list_mem first known_commands) then []
-            else if
-              rt_list_mem first
-                [ "auth"; "session"; "service"; "mcp"; "plugin"; "debug";
-                  "machine" ]
-            then
-              match rest with
-              | second :: _
-                when rt_list_mem second
-                       [ "list"; "login"; "logout"; "export"; "import";
-                         "switch"; "delete"; "add"; "auth"; "check"; "update";
-                         "remove"; "paths"; "agents"; "config"; "heap-dump";
-                         "start"; "restart"; "status"; "stop"; "get"; "set";
-                         "unset" ] ->
-                  [ first; second ]
-              | _ -> [ first ]
+        match positional {
+         vec![] => ( vec![]
+        ),  [first, rest @ ..] => (
+            let first = if first == "update" { "upgrade" } else { first  } ;
+            if not (rt_list_mem(first, known_commands())) { vec![]
+            } else { if
+              rt_list_mem(first, vec![ "auth", "session", "service", "mcp", "plugin", "debug",
+                  "machine" ])
+            {
+              match rest {
+              )  }  }  rt_cons(second, _)
+                if rt_list_mem(second, vec![ "list", "login", "logout", "export", "import",
+                         "switch", "delete", "add", "auth", "check", "update",
+                         "remove", "paths", "agents", "config", "heap-dump",
+                         "start", "restart", "status", "stop", "get", "set",
+                         "unset" ]) => (
+                  vec![ first, second ]
+              ) ),  _ => ( [ first ]
             else [ first ]
-      ;
+      ) } ) } ;
       let base_args =
-        rt_list_filter
-          (fun arg ->
+        rt_list_filter((|arg|
             arg != "--wizard"
             && not
-                 (rt_string_length arg >= 9
-                 && rt_string_sub arg 0 9 = "--wizard="))
-          args
+                 (rt_string_length(arg) >= 9
+                 && rt_string_sub(arg, 0, 9) = "--wizard=")), args)
       ;
       /* Header description is always the root commandRtAny, even for
          a subcommand wizard (verified against the original). */
-      let description, _, _, _ = wizard_parse_help root_help ;
-      print! "%s %s %s\n"
-        (wizard_annotate "opencode" [ wizard_bold; wizard_primary ])
-        (wizard_annotate ("v" + version) [ wizard_white ])
-        (wizard_annotate "· Command wizard" [ wizard_bold; wizard_white ]);
-      if description != "" then print! "%s\n" description;
-      print! "%s\n\n%!"
-        (wizard_annotate
-           "Build a command interactively. Press Ctrl+C to cancel."
-           [ wizard_muted ]);
+      let (description, _, _, _ ) = wizard_parse_help(root_help()) ;
+      print!("{} {} {}\n")
+        (wizard_annotate("opencode", vec![ wizard_bold(), wizard_primary() ]))
+        (wizard_annotate((rt_cat("v", version())), [ wizard_white() ]))
+        (wizard_annotate("· Command wizard", vec![ wizard_bold(), wizard_white() ]));
+      if description != "" { print!("{}\n", description, });
+      print!("{}\n\n")
+        (wizard_annotate("Build a command interactively. Press Ctrl+C to cancel.", [ wizard_muted() ]));
       try
-        let line = "opencode" :: base_args ;
-        wizard_log_command "Current command" line;
-        let line = wizard_prompt_command ~help_for path line ;
-        wizard_log_command color: wizard_primary label_color: wizard_green "Command ready" line;
-        let run = wizard_toggle "Run this command?" "yes" "no" ;
-        print_newline ();
-        if not run then 0
-        else {
-          let argv = rt_array_of_list (rt_sys_executable_name :: rt_list_tl line) ;
-          crate::platform::process::exec_self argv
+        let line = rt_cons("opencode", base_args) ;
+        wizard_log_command("Current command", line);
+        let line = wizard_prompt_command(help_for, path, line) ;
+        wizard_log_command(wizard_primary(), wizard_green(), "Command ready", line);
+        let run = wizard_toggle("Run this command?", "yes", "no") ;
+        print_newline();
+        if not run({ 0
+        }) else { {
+          let argv = rt_array_of_list((rt_cons(rt_sys_executable_name, rt_list_tl(line)))) ;
+          crate::platform::process::exec_self(argv)
         }
       with Wizard_quit ->
-        print! "\n%s\n%!" (wizard_annotate "Wizard cancelled." [ wizard_red ]);
+        print! "\n%s\n%!" (wizard_annotate("Wizard cancelled.", [ wizard_red() ])) } ;
         0
 }
 
 // RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn dispatch_with_precheck(dispatch: RtAny, args: RtAny) -> RtAny {
-      let leading, unknowns, rest =
-        scan_leading_flags
-          value_flags: 
-            [ "--server"; "--log-level"; "--completions"; "--session"; "-s";
-              "--prompt"; "-p" ]
-          bool_flags: 
-            [ "--auto"; "--yolo"; "--dangerously-skip-permissions";
-              "--continue"; "-c" ] args
+pub fn dispatch_with_precheck(dispatch: RtAny, args: Vec<String>) -> RtAny {
+      let (leading, unknowns, rest ) =
+        scan_leading_flags(vec![ "--server", "--log-level", "--completions", "--session", "-s",
+              "--prompt", "-p" ], vec![ "--auto", "--yolo", "--dangerously-skip-permissions",
+              "--continue", "-c" ], args)
       ;
-      let hoisted, effective =
-        match rest with
-        | command :: command_rest when rt_list_mem command known_commands ->
-            (true, command :: (leading @ command_rest))
-        | _ -> (false, args)
-      ;
-      let help = completions_help_for effective ;
+      let (hoisted, effective ) =
+        match rest {
+         command :: command_rest if rt_list_mem(command, known_commands()) => (
+            (true, rt_cons(command, (rt_append(leading, command_rest))))
+        ),  _ => ( (false, args)
+      ) } ;
+      let help = completions_help_for(effective) ;
       let in_subcommand =
         hoisted
-        || (match args with
-           | command :: _ -> rt_list_mem command known_commands
-           | [] -> false)
+        || (match args {
+            [command, _ @ ..] => ( rt_list_mem(command, known_commands())
+           ),  vec![] => ( false) } )
       ;
-      let is_help_version_token arg =
-        help_version_token Poly::Help arg != Poly::No
-        || help_version_token Poly::Version arg != Poly::No
+      let is_help_version_token = |arg|
+        help_version_token(Poly::Help, arg) != Poly::No
+        || help_version_token(Poly::Version, arg) != Poly::No
       ;
-      let missing_slot = function
-        | [] | "--" :: _ -> None
-        | flag :: next :: _
-          when rt_list_mem flag [ "--log-level"; "--completions" ]
-               && is_help_version_token next ->
-            Some flag
-        | "--server" :: next :: _
-          when in_subcommand && is_help_version_token next ->
-            Some "--server"
-        | _ :: rest -> missing_slot rest
-      ;
-      let help_valid, help_invalid = scan_help_version Poly::Help args ;
-      let version_valid, version_invalid = scan_help_version Poly::Version args ;
-      let duplicate flag count =
+      let missing_slot = |__rt_match| match __rt_match {  vec![] | ["--", _ @ ..] => ( None
+        )  rt_cons(rt_cons(flag, next), _)
+          if rt_list_mem(flag, vec![ "--log-level", "--completions" ]),
+               && is_help_version_token next => (
+            Some(flag)
+        )  rt_cons(rt_cons("--server", next), _),
+          if in_subcommand && is_help_version_token next => (
+            Some("--server")
+        ),  [_, rest @ ..] => ( missing_slot rest
+      ) } ;
+      let (help_valid, help_invalid ) = scan_help_version(Poly::Help, args) ;
+      let (version_valid, version_invalid ) = scan_help_version(Poly::Version, args) ;
+      let duplicate = |flag, count|
         format!
           "Invalid value for flag %s: \"%d occurrences\". Expected: at most 1 \
            value"
@@ -625,14 +564,14 @@ pub fn dispatch_with_precheck(dispatch: RtAny, args: RtAny) -> RtAny {
             (if flag = "--completions" then Completions.missing_message
              else missing_value_message ~command:"opencode" flag)
       | None ->
-          if help_valid + List.length help_invalid > 1 then
+          if help_valid + rt_list_length help_invalid > 1 then
             error_exit help
-              (duplicate "--help" (help_valid + List.length help_invalid))
-          else if help_invalid <> [] then
+              (duplicate "--help" (help_valid + rt_list_length help_invalid))
+          else if help_invalid != [] then
             error_exit help (format_errors help_invalid)
           else if
             help_valid = 0
-            && version_valid + List.length version_invalid > 1
+            && version_valid + rt_list_length version_invalid > 1
           then
             error_exit help
               (duplicate "--version"
@@ -649,10 +588,10 @@ pub fn dispatch_with_precheck(dispatch: RtAny, args: RtAny) -> RtAny {
                    above win over both. Tokens after [--] do not
                    count. */
                 let wizard_tokens =
-                  let rec take acc = function
+                  let rec = |take, acc| function
                     | [] | "--" :: _ -> rt_list_rev acc
                     | arg :: rest ->
-                        let name, _ = split_eq arg in
+                        let name, _ = split_eq arg;
                         if name = "--wizard" || name = "--no-wizard" then
                           take (arg :: acc) rest
                         else take acc rest
@@ -662,7 +601,7 @@ pub fn dispatch_with_precheck(dispatch: RtAny, args: RtAny) -> RtAny {
                 match wizard_tokens with
                 | [] ->
                     if help_valid = 0 && version_valid = 1 then
-                      print_version ()
+                      print_version()
                     else if hoisted && unknowns != [] && help_valid = 0 then
                       error_exit help
                         (format_errors
@@ -677,7 +616,7 @@ pub fn dispatch_with_precheck(dispatch: RtAny, args: RtAny) -> RtAny {
                     error_exit help
                       (duplicate "--wizard" (rt_list_length wizard_tokens))
                 | [ token ] -> (
-                    let name, inline = split_eq token in
+                    let name, inline = split_eq token;
                     match (name, inline) with
                     | "--no-wizard", Some value ->
                         error_exit help
@@ -689,23 +628,23 @@ pub fn dispatch_with_precheck(dispatch: RtAny, args: RtAny) -> RtAny {
                              value value)
                     | "--wizard", Some "" ->
                         error_exit help
-                          (Printf.sprintf
+                          (format!
                              "Missing value for flag --wizard. Expected %s"
                              bool_expected)
                     | "--wizard", Some value
-                      when bool_of_string_opt value = None ->
+                      when rt_bool_of_string_opt value = None ->
                         error_exit help
-                          (Printf.sprintf
+                          (format!
                              "Invalid value for flag --wizard: %S. \
                               Expected %s"
                              value bool_expected)
                     | _ -> wizard_run ~help_for:completions_help_for effective))
             | None ->
-                if help_valid = 0 && version_valid = 1 then print_version ()
-                else if hoisted && unknowns <> [] && help_valid = 0 then
+                if help_valid = 0 && version_valid = 1 then print_version()
+                else if hoisted && unknowns != [] && help_valid = 0 then
                   error_exit help
                     (format_errors
-                       (List.map
+                       (rt_list_map
                           (unrecognized_flag ~command:"opencode"
                              ~candidates:
                                [ "--auto"; "--continue"; "-c"; "--session";
@@ -724,7 +663,7 @@ pub fn proxy_prepare(argv: RtAny) -> RtAny {
       | a0 :: args -> (
           match crate::proxy_flag::extract args with
           | Error _ as e -> e
-          | Ok (args, None) -> Ok (rt_array_of_list (a0 :: args))
+          | Ok (args, None) -> Ok(rt_array_of_list (a0 :: args))
           | Ok (args, Some mode) ->
               let informational = function
                 | [] | "--" :: _ -> false
@@ -737,10 +676,10 @@ pub fn proxy_prepare(argv: RtAny) -> RtAny {
                     true
                 | _ :: rest -> informational rest
               ;
-              if informational args then Ok (rt_array_of_list (a0 :: args))
+              if informational args then Ok(rt_array_of_list (a0 :: args))
               else
                 match crate::proxy_flag::apply mode with
-                | Ok () -> Ok (rt_array_of_list (a0 :: args))
+                | Ok() -> Ok(rt_array_of_list (a0 :: args))
                 | Error _ as e -> e)
 }
 
@@ -758,7 +697,7 @@ pub fn run(argv: RtAny) -> RtAny {
                    | arg :: rest -> arg :: before_dashdash rest
                  ;
                  before_dashdash args) ->
-           rt_list_iter print_endline ( crate_::codex_clean::run ());
+           rt_list_iter print_endline ( crate::codex_clean::run());
            exit 0
        | _ -> ());
       let argv =
@@ -780,7 +719,7 @@ pub fn run(argv: RtAny) -> RtAny {
                |> rt_list_map rt_string_trim
                |> rt_list_filter (fun entry ->
                       entry != "" && not (rt_hashtbl_mem seen entry)
-                      && (rt_hashtbl_add seen entry (); true)))
+                      && (rt_hashtbl_add seen entry(); true)))
         |> rt_string_concat ","
       ;
       rt_unix_putenv "NO_PROXY" no_proxy;
@@ -789,21 +728,21 @@ pub fn run(argv: RtAny) -> RtAny {
       /* cli/index.ts: an uncaught handler failure prints Cause.pretty
          (message + stack) to stderr and exits 1; interrupts only are
          quiet. Parse errors keep their ERROR block shape above. */
-      let guard f =
-        try f ()
+      let guard = |f|
+        try f()
         with
         | Cli_exit code -> code
         | crate::sys::Break -> 130
         | Handler_pretty (kind, text) ->
             print_logs_failed
-              (format! "Cause([%s(%s)])"
+              (format!("Cause([{}({})])")
                  (match kind with Fail -> "Fail" | Die -> "Die")
                  text);
             prerr_endline text;
             1
         | Handler_error (kind, message, frames) ->
             print_logs_failed
-              (format! "Cause([%s(Error: %s)])"
+              (format!("Cause([{}(Error: {})])")
                  (match kind with Fail -> "Fail" | Die -> "Die")
                  message);
             prerr_endline
@@ -819,10 +758,10 @@ pub fn run(argv: RtAny) -> RtAny {
               | _ -> crate::printexc::to_string exn
             ;
             print_logs_failed
-              (format! "Cause([Die(Error: %s)])" message);
+              (format!("Cause([Die(Error: {})])", message));
             prerr_endline
-              ( crate_::cli_wire::handler_error_pretty exn
-                 ( crate_::printexc::get_backtrace ()));
+              ( crate::cli_wire::handler_error_pretty exn
+                 ( crate::printexc::get_backtrace()));
             1
       ;
       /* Arm the startup dependency gate; a real startup command
@@ -832,10 +771,10 @@ pub fn run(argv: RtAny) -> RtAny {
        | _ :: args ->
            /* global.ts acquire creates the global directories on
               every start, including --help/--version. */
-           crate::platform::paths::ensure_dirs ( crate_::platform::paths::current ());
+           crate::platform::paths::ensure_dirs ( crate::platform::paths::current());
            /* Diagnostic log file (OPENCODE_DEBUG_LOG=1 or
               --log-level debug|all): path printed to stderr. */
-           crate::debug_log::init ~args ~version ();
+           crate::debug_log::init ~args ~version();
            print_logs_start args
        | [] -> ());
       match rt_array_to_list argv with
@@ -863,9 +802,9 @@ pub fn run(argv: RtAny) -> RtAny {
           let code =
             let renderer_of_descriptor =
               match descriptor with
-              | Some (crate::json::Object fields) -> (
+              | Some(crate::json::Object fields) -> (
                   match rt_list_assoc_opt "frontendRenderer" fields with
-                  | Some (crate::json::String path) -> Some path
+                  | Some(crate::json::String path) -> Some path
                   | _ -> None)
               | _ -> None
             ;
@@ -939,6 +878,6 @@ pub fn run(argv: RtAny) -> RtAny {
       | "api" :: rest -> api_command rest
       | "reload" :: rest -> reload_command rest
       | "machine" :: rest -> machine_command rest
-      | "pair" :: rest -> pair_command rest
-      | rest -> frontend_loop (root_command rest)
+      | "pair" :: rest -> pair_command(rest)
+      | rest -> frontend_loop (root_command(rest))
 }

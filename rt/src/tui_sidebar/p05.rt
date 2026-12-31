@@ -1,70 +1,67 @@
 // Ported from lib/tui_sidebar.ml (ococ 0.1.249)
 // part 05 of tui_sidebar
+use super::*;
 use super::{p01::*, p02::*, p03::*, p04::*};
 
-pub fn render_tabs_horizontal<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(color: T0, hovered: T1, dragging: T2, hold: T3, previous_start: T4, arg5: T5 /*RT-TODO pattern ?(frame = 0)*/, arg6: T6 /*RT-TODO pattern ?(animations = true)*/, arg7: T7 /*RT-TODO pattern ?(numbers = false)*/, arg8: T8 /*RT-TODO pattern ?(marquee_offset = 0)*/, marquee_leading: T9, arg10: T10 /*RT-TODO pattern ?(add_hovered = false)*/, width: T11, state: T12) {
-  let width = max 1 width ;
+pub fn render_tabs_horizontal<T2: Clone + Drop, T3: Clone + Drop>(color: Option<RtTodo>, hovered: bool, dragging: T2, hold: T3, previous_start: i64, frame: i64, animations: Vec<RtTodo>, numbers: i64, marquee_offset: i64, marquee_leading: Option<RtTodo>, add_hovered: bool, width: i64, state: TabsState) -> String {
+  let width = max( 1, width) ;
   let theme = state.theme ;
-  let enabled = crate::option::value(color) , state.color_enabled ;
+  let enabled = rt_option_value(color, state.color_enabled);
   let tabs = state.tabs ;
-  let layout = horizontal_layout_held ?hold ?previous_start width state ;
+  let layout = horizontal_layout_held( hold, previous_start, width, state) ;
   let start = layout.hl_start ;
-  let visible =
-    tabs
-    |> crate::list::filteri((|i, _| i >= start && i < start + layout.hl_count))
+  let visible =rt_list_filteri((|i, _| i >= start && i < start + layout.hl_count), tabs)
   ;
   let before = start ;
   let after = layout.hl_after ;
   let number_width =
-    max 2 (crate::string::length((string_of_int (crate::list::length(tabs)))))
+    max( 2, (rt_string_length((string_of_int (rt_list_length(&tabs))))))
   ;
-  let cell index tab cell_width =
-    let selected = tab.session_id = state.active ;
-    let is_hovered = hovered = Some(tab.session_id) ;
-    let is_dragged = dragging = Some(tab.session_id) ;
+  let mut cell = |index_, tab, cell_width|
+    let selected = tab.session_id == state.active ;
+    let is_hovered = hovered == Some(tab.session_id) ;
+    let is_dragged = dragging == Some(tab.session_id) ;
     // session-tabs.tsx background: selected raised, hovered or
 // dragging action hovered, else base
     let bg =
-      if selected || is_dragged { theme.background_raised_base
-      } else { if is_hovered { theme.background_action_primary.hovered
+      if selected || is_dragged( { theme.background_raised_base
+      }) else { if is_hovered { theme.background_action_primary.hovered
       } else { theme.background_base
     ;
     let fg =
-      if selected || is_hovered { theme.text_base } else { theme.text_muted
+      if selected || is_hovered( { theme.text_base }) else { theme.text_muted
     ;
     let label =
       if numbers && !tab.draft {
-        string_of_int (start + index + 1)
+        string_of_int (start + index_ + 1)
       } else {
-        let marker = tab_marker frame animations tab ;
-        if marker = "" && !tab.draft { "" } else { marker
+        let marker = tab_marker( frame, animations, tab) ;
+        if marker == "" && !tab.draft { "".to_string() } else { marker
     ;
     let prefix =
-      crate::string::make((max 0 (number_width - text_width label)), ' ')
-       /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  " "
+      rt_string_make((max( 0, (number_width - text_width( label)))), b' ')
+       +  label  +  " "
     ;
     let resting_title_width =
-      max 1 (cell_width - 1 - number_width)
+      max( 1, (cell_width - 1 - number_width))
     ;
     let title_width =
-      if is_hovered { max 1 (resting_title_width - 2)
+      if is_hovered { max(1, resting_title_width - 2)
       } else { resting_title_width
     ;
-    let title = tab_title tab ;
+    let title = tab_title( tab) ;
     // createMarquee: animations gates only the leading tween
     let scrolling = is_hovered ;
     let leading =
       if is_hovered {
-        crate::option::value(marquee_leading)
-          , (if marquee_offset > 0 { 1.0 } else { 0.0)
+        rt_option_value(marquee_leading, (if marquee_offset > 0 { 1.0 } else { 0.0)
       } else { 0.0
     ;
     let title_parts =
-      tab_title_parts scrolling , marquee_offset title title_width
-    ;
+      tab_title_parts(scrolling, marquee_offset title title_width);
     let visible_title =
-      crate::string::concat("")
-        (crate::list::map((|part, :, crate::tui_util::marquee_part| part.value))
+      rt_string_concat("")
+        (rt_list_map((|part, :, crate::tui_util::marquee_part| part.value))
            title_parts)
     ;
     let indicator_fg =
@@ -73,8 +70,8 @@ pub fn render_tabs_horizontal<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, 
       } else { if tab.busy { crate::tui_theme::hue_get(theme.hue.interactive, 200)
       } else {
         match tab.unread {
-        Some Error_unread => theme.text_feedback_error.base,
-        Some Activity => crate::tui_theme::hue_get(theme.hue.accent, 200),
+        Some( Unread::Error_unread) => theme.text_feedback_error.base,
+        Some( Unread::Activity) => crate::tui_theme::hue_get(theme.hue.accent, 200),
         None => fg,
         }
     ;
@@ -85,73 +82,68 @@ pub fn render_tabs_horizontal<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, 
       (prefix, indicator_fg, bold)
       /*RT-TODO cons*/ :: faded_tab_segments fg , bg bold
            , 
-             (marquee_overflows title title_width
-             && title_width > tab_fade_width)
+             (marquee_overflows( title, title_width)
+             && title_width > TAB_FADE_WIDTH)
            leading title_parts
     ;
-    let used = number_width + 1 + text_width visible_title ;
+    let used = number_width + 1 + text_width( visible_title) ;
     let segments =
       if is_hovered && cell_width >= 4 {
-        segments
-        /*RT-TODO append*/ + [
-            (crate::string::make((max 0 (cell_width - 2 - used)), ' '), fg, bold),
-            ("\u{2715}", theme.text_muted, false),
-            (" ", fg, bold),
-          ]
+        rt_append(segments, vec![
+            (rt_string_make((max(0, cell_width - 2 - used)), b' '), fg, bold),
+            ("\u{2715}".to_string(), theme.text_muted, false),
+            (" ".to_string(), fg, bold),
+          ])
       } else {
-        segments
-        /*RT-TODO append*/ + [ (crate::string::make((max 0 (cell_width - used)), ' '), fg, bold) ]
+        rt_append(segments, vec![ (rt_string_make((max(0, cell_width - used)), b' '), fg, bold) ])
     ;
-    crate::string::concat("")
-      (crate::list::map
+    rt_string_concat("")
+      (rt_list_map
          (|(text, seg_fg, seg_bold)|
            crate::tui_theme::style(enabled) , seg_fg bg , seg_bold text)
          segments)
   ;
-  let marker_text text =
+  let mut marker_text = |text|
     crate::tui_theme::style(enabled) , theme.text_muted
       , theme.background_base text
   ;
   let before_text =
     if before > 0 {
-      marker_text ("\u{2039}"  /*RT-TODO concat*/ +  string_of_int before  /*RT-TODO concat*/ +  " ")
+      marker_text ("\u{2039}"  +  string_of_int( before)  +  " ")
     } else { ""
   ;
   let after_text =
     if after > 0 {
-      marker_text (" "  /*RT-TODO concat*/ +  string_of_int after  /*RT-TODO concat*/ +  "\u{203a}")
+      marker_text (" "  +  string_of_int( after)  +  "\u{203a}")
     } else { ""
   ;
   let cells =
-    crate::list::mapi
-      (|index, tab|
-        cell index tab
-          (crate::option::value((crate::list::nth_opt(layout.hl_widths, index)))
-             , session_tab_min_width))
+    rt_list_mapi
+      (|index_, tab|
+        cell index_ tab
+          (rt_option_value((rt_list_nth_opt(layout.hl_widths, index_)), SESSION_TAB_MIN_WIDTH)))
       visible
   ;
   // the home draft tab is the add affordance; no extra + button
-  let has_draft = crate::list::exists((|tab| tab.draft), tabs) ;
+  let has_draft = rt_list_exists((|tab| tab.draft), tabs) ;
   let add =
-    if has_draft { ""
+    if has_draft { "".to_string()
     } else { if add_hovered {
       // session-tabs.tsx plus hover: text.base on
 // background.action.primary.hovered
-      crate::tui_theme::style(enabled) , theme.text_base
-        , theme.background_action_primary.hovered " + "
-    } else {
-      crate::tui_theme::style(enabled) , theme.text_muted
-        , theme.background_base " + "
-  ;
-  let line = before_text  /*RT-TODO concat*/ +  crate::string::concat("", cells)  /*RT-TODO concat*/ +  after_text  /*RT-TODO concat*/ +  add ;
+      crate::tui_theme::style(enabled, theme.text_base
+        , theme.background_action_primary.hovered " + ")} else {
+      crate::tui_theme::style(enabled, theme.text_muted
+        , theme.background_base " + ");
+  let line = before_text  +  rt_string_concat("".to_string(), cells)  +  after_text  +  add ;
   let used =
     layout.hl_markers + layout.hl_total + if has_draft { 0 } else { 3
   ;
-  let pad = max 0 (width - used) ;
-  truncate width
+  let pad = max(0, width - used) ;
+  truncate( width)
     (line
-     /*RT-TODO concat*/ +  crate::tui_theme::style(enabled) , theme.background_base
-        (crate::string::make(pad, ' ')))
+     +  crate::tui_theme::style(enabled) , theme.background_base
+        (rt_string_make(pad(b' '))))
 
 // The hover marquee only moves when the hovered title actually
 // overflows its cell (render_tabs_horizontal: indicator column
@@ -163,70 +155,66 @@ pub fn render_tabs_horizontal<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, 
 }
 
 
-}}}}}}}}}}}}}}}}
-pub fn hover_marquee_active<T0, T1, T2, T3, T4>(hold: T0, previous_start: T1, width: T2, state: T3, hovered: T4) {
+}}}}}}}})}}}}}}}}
+pub fn hover_marquee_active<T0: Clone + Drop>(hold: T0, previous_start: i64, width: i64, state: TabsState, hovered: Option<RtTodo>) -> bool {
   match hovered {
   None => false,
   Some(session_id) => (
       match
-        crate::list::find_opt((|tab| tab.session_id = session_id), state.tabs)
+        rt_list_find_opt((|tab| tab.session_id == session_id), state.tabs)
       /*RT-TODO with*/
       None => false
-      Some(tab) =>
-          let layout =
-            horizontal_layout_held ?hold ?previous_start width state
+      Some(tab) => { let layout =
+            horizontal_layout_held( hold, previous_start, width, state)
           ;
-          let index =
-            find_index (|t| t.session_id = session_id) state.tabs
+          let index_ =
+            find_index (|t| t.session_id == session_id) state.tabs
           ;
           let cell_width =
-            match index {
-            | Some(index)
-              if /*RT-TODO guard*/ index >= layout.hl_start
-                   && index < layout.hl_start + layout.hl_count ->
-                crate::option::value
-                  (crate::list::nth_opt(layout.hl_widths)
-                     (index - layout.hl_start))
-                  , session_tab_min_width
-            _ => session_tab_min_width,
+            match index_ {
+            | Some(index_)
+              if index_ >= layout.hl_start
+                   && index_ < layout.hl_start + layout.hl_count =>
+                rt_option_value
+                  (rt_list_nth_opt(layout.hl_widths)
+                     (index_ - layout.hl_start))
+                  , SESSION_TAB_MIN_WIDTH
+            _ => SESSION_TAB_MIN_WIDTH,
             }
           ;
           let number_width =
-            max 2
-              (crate::string::length
-                 (string_of_int (crate::list::length(state.tabs))))
+            max( 2, (rt_string_length
+                 (string_of_int (rt_list_length(&state.tabs)))))
           ;
           let title_width =
-            max 1 (cell_width - 1 - number_width - 2)
+            max( 1, (cell_width - 1 - number_width - 2))
           ;
-          marquee_overflows (tab_title tab) title_width),
+          marquee_overflows (tab_title( tab)) title_width }),
 }}
 
 
-pub fn hover_marquee_active_vertical<T0, T1, T2>(width: T0, state: T1, hovered: T2) {
-  if width < tabs_compact_breakpoint { false
+pub fn hover_marquee_active_vertical(width: i64, state: TabsState, hovered: Option<RtTodo>) -> bool {
+  if width < TABS_COMPACT_BREAKPOINT { false
   } else {
     match hovered {
     None => false,
     Some(session_id) => (
         match
-          crate::list::find_opt
-            (|tab| tab.session_id = session_id)
+          rt_list_find_opt
+            (|tab| tab.session_id == session_id)
             state.tabs
         /*RT-TODO with*/
         None => false
-        Some(tab) =>
-            let number_width =
-              max 2
-                (crate::string::length
+        Some(tab) => { let number_width =
+              max( 2, (rt_string_length
                    (string_of_int
-                      (crate::list::length
-                         (crate::list::filter((|tab| not tab.draft), state.tabs)))))
+                      (rt_list_length
+                         (rt_list_filter((|tab| !tab.draft), state.tabs))))))
             ;
             let title_width =
-              max 1 (width - (number_width + 1) - 1 - 1)
+              max( 1, (width - (number_width + 1) - 1 - 1))
             ;
-            marquee_overflows (tab_title tab) title_width)
+            marquee_overflows (tab_title( tab)) title_width })
 
 // Sidebar visibility: <leader>b toggles; escape/ctrl+c close the
 // overlay form when the content column is at most 120 wide.
@@ -234,12 +222,11 @@ pub fn hover_marquee_active_vertical<T0, T1, T2>(width: T0, state: T1, hovered: 
 
 
 }
-pub fn step_sidebar<T0, T1, T2>(total_width: T0, tabs_width: T1, sidebar: T2) {
+pub fn step_sidebar(total_width: i64, tabs_width: i64, sidebar: Sidebar, arg0: Key) -> String {
  match arg0 {
-  Leader_b =>
-      let visible = !sidebar.visible ;
-      { sidebar /*RT-TODO with*/ visible; open_:  visible },
-  Escape | Ctrl_c =>
+  Key::Leader_b => { let visible = !sidebar.visible ;
+      { sidebar /*RT-TODO with*/ visible; open_:  visible } },
+  Key::Escape | Key::Ctrl_c =>
       if sidebar.open_ && total_width - tabs_width <= 120 {
         { visible: false, open_:  false, ..sidebar }
       } else { sidebar,
@@ -250,6 +237,7 @@ pub fn step_sidebar<T0, T1, T2>(total_width: T0, tabs_width: T1, sidebar: T2) {
 
 
 }
+#[derive(Clone, PartialEq, Drop)]
 pub enum ComposerTabId {
     Subagents,
     Shell,
@@ -258,33 +246,34 @@ pub enum ComposerTabId {
 }
 
 
-pub fn composer_tab_label<T0>(arg0: T0 /*RT-TODO pattern ?(mixed = false)*/) {
+pub fn composer_tab_label(mixed: bool, arg0: ComposerTabId) -> String {
  match arg0 {
-  Subagents => (crate::i18n::tr("Subagents")),
-  Shell => (crate::i18n::tr("Shell")),
-  Jobs => if mixed { (crate::i18n::tr("Jobs")) } else { (crate::i18n::tr("Scripts")),
-  Terminals => (crate::i18n::tr("Terminals")),
+  ComposerTabId::Subagents => (crate::i18n::tr("Subagents")),
+  ComposerTabId::Shell => (crate::i18n::tr("Shell")),
+  ComposerTabId::Jobs => if mixed { (crate::i18n::tr("Jobs")) } else { (crate::i18n::tr("Scripts")),
+  ComposerTabId::Terminals => (crate::i18n::tr("Terminals")),
 }}
 
 
 }
-pub fn composer_tab_order() {
- [ Subagents, Shell, Jobs, Terminals ]
+pub fn composer_tab_order() -> Vec<String> {
+ vec![ ComposerTabId::Subagents, ComposerTabId::Shell, ComposerTabId::Jobs, ComposerTabId::Terminals ]
 
 // tabs.ts busyTab (2.6.6): subagents, then scripts/media jobs,
 // then shell, else subagents
 } // RT-TODO: value binding, call-site shape
 
 
-pub fn busy_tab<T0, T1, T2, T3, T4>(scripts: T0, images: T1, videos: T2, subagents: T3, shells: T4) {
-  if subagents > 0 { Subagents
-  } else { if scripts > 0 || images > 0 || videos > 0 { Jobs
-  } else { if shells > 0 { Shell
-  } else { Subagents
+pub fn busy_tab(scripts: i64, images: i64, videos: i64, subagents: i64, shells: i64) -> String {
+  if subagents > 0 { ComposerTabId::Subagents
+  } else { if scripts > 0 || images > 0 || videos > 0 { ComposerTabId::Jobs
+  } else { if shells > 0 { ComposerTabId::Shell
+  } else { ComposerTabId::Subagents
 }
 
 
 }}}
+#[derive(Clone, Drop)]
 pub struct Composer {
     pub open_: bool,
     pub registered: Vec<ComposerTabId>,
@@ -303,34 +292,28 @@ pub struct Composer {
     pub current_entry_id: Option<String>,
     pub current_terminal_id: Option<String>,
     pub hint_shortcuts: Vec<(String, String)>,
-    pub theme: crate::tui_theme::TuiTheme,
+    pub theme: crate::tui_theme::T,
     pub color_enabled: bool,
 }
 
 
-pub fn apply_subagent_filter<T0>(composer: T0) {
+pub fn apply_subagent_filter(composer: Composer) -> Vec<String> {
   let visible =
-    crate::list::filter
-      (|(_, _, _, active)| composer.subagents_active = active)
+    rt_list_filter
+      (|(_, _, _, active)| composer.subagents_active == active)
       composer.subagent_all
   ;
-  let replace tab values assoc =
-    (tab, values) /*RT-TODO cons*/ :: crate::list::filter((|(t, _)| t != tab), assoc)
+  let mut replace = |tab, values, assoc|
+    (tab, values) /*RT-TODO cons*/ :: rt_list_filter((|(t, _)| t != tab), assoc)
   ;
   {
-    composer /*RT-TODO with*/
-    entries: 
-      replace Subagents
-        (crate::list::map((|(_, label, _, _)| label), visible))
-        composer.entries;
+    composer( /*RT-TODO with*/
+    entries): 
+      replace( ComposerTabId::Subagents, (rt_list_map((|(_, label, _, _)| label), visible)), composer.entries);
     entry_ids: 
-      replace Subagents
-        (crate::list::map((|(id, _, _, _)| id), visible))
-        composer.entry_ids;
+      replace( ComposerTabId::Subagents, (rt_list_map((|(id, _, _, _)| id), visible)), composer.entry_ids);
     entry_suffixes: 
-      replace Subagents
-        (crate::list::map((|(_, _, suffix, _)| suffix), visible))
-        composer.entry_suffixes;
+      replace( ComposerTabId::Subagents, (rt_list_map((|(_, _, suffix, _)| suffix), visible)), composer.entry_suffixes);
 }}
 
 // RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
@@ -340,48 +323,27 @@ pub fn apply_subagent_filter<T0>(composer: T0) {
 //     ?(subagent_all = Vec::new()) ?current_entry_id ?current_terminal_id
 //     ?(hint_shortcuts = Vec::new())
 //     ?(theme = crate::tui_theme::default) ?(color_enabled = true) () =
-pub fn create_composer<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(open_: T0, registered: T1, default_tab: T2, entries: T3, entry_ids: T4, entry_suffixes: T5, subagents_active: T6, subagent_all: T7, current_entry_id: T8, current_terminal_id: T9, hint_shortcuts: T10, theme: T11, color_enabled: T12) {
+pub fn create_composer<T0: Clone + Drop>(open_: T0, registered: Vec<RtTodo>, default_tab: Option<RtTodo>, entries: i64, entry_ids: Vec<RtTodo>, entry_suffixes: String, subagents_active: String, subagent_all: String, current_entry_id: i64, current_terminal_id: String, hint_shortcuts: String, theme: crate::tui_theme::T, color_enabled: bool) -> ComposerTabId {
   let registered =
-    crate::list::filter((|id| crate::list::mem(id, registered)), composer_tab_order)
+    rt_list_filter((|id| rt_list_mem(id, registered)), composer_tab_order)
   ;
   let active_tab =
     match default_tab {
-    Some(id) if crate::list::mem(id, registered) => id,
+    Some(id) if rt_list_mem(id, registered) => id,
     _ => (
-        match registered { Vec::new() => Subagents, [first, _ @ ..] => first }),
+        match registered { [] => ComposerTabId::Subagents, [first, ..] => first }),
     }
   ;
   let composer =
-    {
-      open_;
-      registered;
-      active_tab;
-      default_tab;
-      chosen:  false;
-      jobs_mixed:  false;
-      entries;
-      entry_ids;
-      entry_suffixes;
-      selected:  0;
-      saved_selected:  Vec::new();
-      scroll:  0;
-      subagents_active;
-      subagent_all;
-      current_entry_id;
-      current_terminal_id;
-      hint_shortcuts;
-      theme;
-      color_enabled;
-    }
+    Composer { open_, registered, active_tab, default_tab, chosen:  false, jobs_mixed:  false, entries, entry_ids, entry_suffixes, selected:  0, saved_selected:  Vec::new(), scroll:  0, subagents_active, subagent_all, current_entry_id, current_terminal_id, hint_shortcuts, theme, color_enabled }
   ;
-  if subagent_all == Vec::new() { composer } else { apply_subagent_filter composer
+  if subagent_all == Vec::new() { composer } else { apply_subagent_filter( composer)
 
 
 }
 } // RT-TODO: brace balance, missing close(s) before next item
-pub fn composer_entries<T0>(composer: T0) {
-  crate::option::value((crate::list::assoc_opt(composer.active_tab, composer.entries)))
-    , Vec::new()
+pub fn composer_entries(composer: Composer) -> Vec<String> {
+  rt_option_value(rt_list_assoc_opt(composer.active_tab, composer.entries), Vec::new())
 
 // subagents-tab/shell-tab carry an empty fallback row;
 // jobs-tab's scrollbox has none (the tab unregisters with
@@ -390,14 +352,14 @@ pub fn composer_entries<T0>(composer: T0) {
 }
 
 
-pub fn composer_empty_text<T0>(composer: T0) {
+pub fn composer_empty_text(composer: Composer) -> String {
   match composer.active_tab {
-  Subagents =>
-      if composer.subagents_active { " No active subagents"
+  ComposerTabId::Subagents =>
+      if composer.subagents_active { " No active subagents".to_string()
       } else { " No inactive subagents",
-  Shell => " No shell commands",
-  Jobs => "",
-  Terminals => ""
+  ComposerTabId::Shell => " No shell commands".to_string(),
+  ComposerTabId::Jobs => "".to_string(),
+  ComposerTabId::Terminals => ""
 
 // Per-tab footer hints (label, shortcut) from the tab components:
 // subagents-tab hints (interrupt only while the selected entry
@@ -409,37 +371,37 @@ pub fn composer_empty_text<T0>(composer: T0) {
 
 
 }
-pub fn composer_hints<T0>(composer: T0) {
-  let shortcut id default =
-    crate::option::value((crate::list::assoc_opt(id, composer.hint_shortcuts)), default)
+pub fn composer_hints(composer: Composer) -> Vec<String> {
+  let mut shortcut = |id, default|
+    rt_option_value((rt_list_assoc_opt(id, composer.hint_shortcuts)), default)
   ;
-  let has_entries = composer_entries composer != Vec::new() ;
+  let has_entries = composer_entries( composer) != Vec::new() ;
   match composer.active_tab {
-  Subagents =>
-      (if has_entries && composer.subagents_active {
-         [ ("interrupt", shortcut "composer.subagent.interrupt" "ctrl+d") ]
-       } else { Vec::new())
-      /*RT-TODO append*/ + [
-          ( (if composer.subagents_active { "show inactive"
+  ComposerTabId::Subagents =>
+      (rt_append(if has_entries && composer.subagents_active {
+         vec![ ("interrupt".to_string(), shortcut "composer.subagent.interrupt" "ctrl+d") ]
+       } else { Vec::new()), vec![
+          ( (if composer.subagents_active { "show inactive".to_string()
              } else { "show active"),
             "ctrl+a" ),
         ],
-  Shell =>
+  ComposerTabId::Shell =>
       if has_entries {
-        [
-          ("output", shortcut "composer.shell.select" "return"),
-          ("kill", shortcut "composer.shell.kill" "ctrl+d"),
+        vec![
+          ("output".to_string(), shortcut "composer.shell.select" "return"),
+          ("kill".to_string(), shortcut "composer.shell.kill" "ctrl+d"),
         ]
       } else { Vec::new(),
-  Jobs =>
+  ComposerTabId::Jobs =>
       if has_entries {
-        [ ("cancel", shortcut "composer.script.cancel" "ctrl+d") ]
+        vec![ ("cancel".to_string(), shortcut "composer.script.cancel" "ctrl+d") ]
       } else { Vec::new(),
-  Terminals => Vec::new(),
+  ComposerTabId::Terminals => Vec::new(),
 }}
 
 
-}}}}
+})}}}
+#[derive(Clone, PartialEq, Drop)]
 pub enum ComposerKey {
     Left,
     Right,
@@ -454,6 +416,7 @@ pub enum ComposerKey {
 }
 
 
+#[derive(Clone, PartialEq, Drop)]
 pub enum ComposerAction {
     Composer_continue,
     Close_composer,
@@ -462,16 +425,16 @@ pub enum ComposerAction {
 }
 
 
-pub fn composer_clamp<T0>(composer: T0) {
-  let count = crate::list::length((composer_entries composer)) ;
+pub fn composer_clamp(composer: Composer) -> String {
+  let count = rt_list_length(&(composer_entries( composer))) ;
   // terminals-tab.tsx selection may be undefined (-1): no row is
 // preselected when no terminal is visible
   let selected =
     if composer.selected < 0 { -1
-    } else { min composer.selected (max 0 (count - 1))
+    } else { min( composer.selected, (max(0, count - 1)))
   ;
-  let scroll = min (max 0 composer.scroll) (max 0 (count - 5)) ;
-  { composer /*RT-TODO with*/ selected; scroll }
+  let scroll = min (max( 0, composer.scroll)) (max( 0, (count - 5))) ;
+  { composer( /*RT-TODO with*/ selected); scroll }
 
 // Keyboard movement scrolls per tab component: subagents
 // moveTo centers, shell/jobs center only when the selection
@@ -481,57 +444,56 @@ pub fn composer_clamp<T0>(composer: T0) {
 
 
 }
-pub fn composer_move<T0, T1>(composer: T0, selected: T1) {
-  let count = crate::list::length((composer_entries composer)) ;
+pub fn composer_move(composer: Composer, selected: i64) -> String {
+  let count = rt_list_length(&(composer_entries( composer))) ;
   let scroll =
-    if composer.active_tab == Terminals {
-      min (max 0 composer.scroll) (max 0 (count - 5))
-    } else { if composer.active_tab = Subagents {
-      min (max 0 (count - 5)) (max 0 (selected - 2))
+    if composer.active_tab == ComposerTabId::Terminals {
+      min (max( 0, composer.scroll)) (max(0, count - 5))
+    } else { if composer.active_tab == ComposerTabId::Subagents {
+      min (max(0, count - 5)) (max(0, selected - 2))
     } else { if selected < composer.scroll || selected >= composer.scroll + 5
-    { min (max 0 (count - 5)) (max 0 (selected - 2))
+    { min (max( 0, (count - 5))) (max( 0, (selected - 2)))
     } else { composer.scroll
   ;
-  { composer /*RT-TODO with*/ selected; scroll }
+  { composer( /*RT-TODO with*/ selected); scroll }
 }
 
 
 }}}
-pub fn step_composer<T0, T1>(composer: T0, key: T1) {
-  if !composer.open_ { (composer, Composer_continue)
+pub fn step_composer(composer: Composer, key: ComposerKey) -> String {
+  if !composer.open_ { (composer, ComposerAction::Composer_continue)
   } else {
-    let composer = composer_clamp composer ;
-    let switch direction =
+    let composer = composer_clamp( composer) ;
+    let mut switch = |direction|
       let list_ = composer.registered ;
-      if crate::list::length(list_) <= 1 { composer
+      if rt_list_length(&list_) <= 1 { composer
       } else {
         // composer/index.tsx switchTab: findIndex of a stale
 // active tab (unregistered, pick not yet run) is -1, so
 // left lands on the second-to-last tab and right on the
 // first -- not a step from index 0
-        let index =
-          crate::option::value
-            (find_index (|id| id = composer.active_tab) list_)
+        let index_ =
+          rt_option_value
+            (find_index (|id| id == composer.active_tab) list_)
             , (-1)
         ;
         let next =
-          crate::list::nth(list_)
-            (((index + direction) % crate::list::length(list_)
-              + crate::list::length(list_))
-             % crate::list::length(list_))
+          rt_list_nth(list_)
+            (((index_ + direction) % rt_list_length(&list_)
+              + rt_list_length(&list_))
+             % rt_list_length(&list_))
         ;
         let saved_selected =
           (composer.active_tab, (composer.selected, composer.scroll))
-          /*RT-TODO cons*/ :: crate::list::filter
+          /*RT-TODO cons*/ :: rt_list_filter
                (|(tab, _)| tab != composer.active_tab)
                composer.saved_selected
         ;
-        let selected, scroll =
-          crate::option::value((crate::list::assoc_opt(next, saved_selected))) , (0, 0)
-        ;
+        let (selected, scroll) =
+          rt_option_value((rt_list_assoc_opt(next, saved_selected)), (0, 0));
         {
-          composer /*RT-TODO with*/
-          active_tab:  next;
+          composer( /*RT-TODO with*/
+          active_tab):  next;
           chosen:  true;
           selected;
           scroll;
@@ -539,61 +501,57 @@ pub fn step_composer<T0, T1>(composer: T0, key: T1) {
         }
     ;
     match key {
-    Left => (switch (-1), Composer_continue),
-    Right => (switch 1, Composer_continue),
-    Composer_escape | Composer_ctrl_c =>
-        ({ open_: false, ..composer }, Close_composer),
+    Left => (switch (-1), ComposerAction::Composer_continue),
+    Right => (switch( 1), ComposerAction::Composer_continue),
+    Composer_escape | ComposerKey::Composer_ctrl_c =>
+        ({ open_: false, ..composer }, ComposerAction::Close_composer),
     Ctrl_a =>
         // subagents-tab.tsx composer.subagent.toggle-activity
 // (bind ctrl+a): flip the filter, selection and scroll
 // back to the top
-        if composer.active_tab != Subagents {
-          (composer, Composer_continue)
+        if composer.active_tab != ComposerTabId::Subagents {
+          (composer, ComposerAction::Composer_continue)
         } else {
-          ( apply_subagent_filter
-              {
-                composer /*RT-TODO with*/
-                subagents_active:  not composer.subagents_active;
+          ( apply_subagent_filter({
+                composer                 
+                subagents_active:  !composer.subagents_active;
                 selected:  0;
                 scroll:  0;
-              },
-            Composer_continue ),
+              }, ComposerAction::Composer_continue)),
     Up =>
         // subagent/shell/script up at the top closes the composer;
 // terminals up wraps through the "+ New terminal" row
-        if composer.active_tab == Terminals {
-          let count = crate::list::length((composer_entries composer)) ;
-          if count == 0 { (composer, Composer_continue)
+        if composer.active_tab == ComposerTabId::Terminals {
+          let count = rt_list_length(&(composer_entries( composer))) ;
+          if count == 0 { (composer, ComposerAction::Composer_continue)
           } else {
             // up from no selection lands on "+ New terminal"
-            ( composer_move composer
+            ( composer_move( composer)
                 (if composer.selected < 0 { count - 1
                  } else { (composer.selected + count - 1) % count),
-              Composer_continue )
-        } else { if composer.selected = 0 {
-          ({ open_: false, ..composer }, Close_composer)
+              ComposerAction::Composer_continue )
+        } else { if composer.selected == 0 {
+          ({ open_: false, ..composer }, ComposerAction::Close_composer)
         } else {
-          (composer_move composer (composer.selected - 1), Composer_continue),
-    Down =>
-        // down wraps modulo the list_ length; empty is a no-op
-        let count = crate::list::length((composer_entries composer)) ;
-        if count == 0 { (composer, Composer_continue)
+          (composer_move(composer, composer.selected - 1, ComposerAction::Composer_continue)),
+    Down => { let count = rt_list_length(&(composer_entries( composer))) ;
+        if count == 0 { (composer, ComposerAction::Composer_continue)
         } else {
-          ( composer_move composer
+          ( composer_move( composer)
               (if composer.selected < 0 { 0
                } else { (composer.selected + 1) % count),
-            Composer_continue ),
+            ComposerAction::Composer_continue ),
     Return =>
-        if composer_entries composer == Vec::new() || composer.selected < 0 {
-          (composer, Composer_continue)
+        if composer_entries( composer) == Vec::new() || composer.selected < 0 {
+          (composer, ComposerAction::Composer_continue)
         } else {
-          (composer, Select_entry (composer.active_tab, composer.selected)),
+          (composer, ComposerAction::Select_entry (composer.active_tab, composer.selected)),
     Ctrl_d =>
-        if composer_entries composer == Vec::new() { (composer, Composer_continue)
+        if composer_entries( composer) == Vec::new() { (composer, ComposerAction::Composer_continue)
         } else {
           ( composer,
-            Interrupt_entry (composer.active_tab, composer.selected) ),
-    Other_composer_key => (composer, Composer_continue)
+            ComposerAction::Interrupt_entry (composer.active_tab, composer.selected) ),
+    Other_composer_key => (composer, ComposerAction::Composer_continue)
 
 // Composer box: SplitBorder left ┃, raised background, padding
 // 1/1/1/2; header labels gap 2 with esc right; entries; footer
@@ -601,113 +559,106 @@ pub fn step_composer<T0, T1>(composer: T0, key: T1) {
 }}
 
 
-}}}}}}}}}}}
-pub fn render_composer<T0, T1, T2>(color: T0, width: T1, composer: T2) {
+}} }}}}}}}}}}
+pub fn render_composer(color: Option<RtTodo>, width: i64, composer: Composer) -> (i64, Vec<String>) {
   if !composer.open_ { Vec::new()
   } else {
-    let width = max 1 width ;
+    let width = max( 1, width) ;
     let theme = composer.theme ;
     let bg = theme.background_raised_base ;
-    let enabled = crate::option::value(color) , composer.color_enabled ;
-    let inner = max 0 (width - 1 - 1 - 2) ;
-    let line segments visible =
+    let enabled = rt_option_value(color, composer.color_enabled);
+    let inner = max( 0, (width - 1 - 1 - 2)) ;
+    let mut line = |segments, visible|
       crate::tui_theme::style(enabled) , theme.border_base bg "┃"
-       /*RT-TODO concat*/ +  crate::tui_theme::style(enabled, bg, " ")
-       /*RT-TODO concat*/ +  segments
-       /*RT-TODO concat*/ +  crate::tui_theme::style(enabled, bg)
-          (crate::string::make((max 0 (inner - text_width visible)), ' '))
-       /*RT-TODO concat*/ +  crate::tui_theme::style(enabled, bg, "  ")
+       +  crate::tui_theme::style(enabled, bg, " ")
+       +  segments
+       +  crate::tui_theme::style(enabled, bg)
+          (rt_string_make((max( 0, (inner - text_width( visible)))), b' '))
+       +  crate::tui_theme::style(enabled, bg, "  ")
     ;
-    let plain fg bold visible =
+    let mut plain = |fg, bold, visible|
       line
         (crate::tui_theme::style(enabled, fg, bg, bold)
-           (truncate inner visible))
-        (truncate inner visible)
+           (truncate( inner, visible)))
+        (truncate( inner, visible))
     ;
     // Header/footer pieces clipped to the inner width: the
 // header row is space-between (labels left, esc right), so
 // a narrow box_ clips the labels before the esc, and the
 // footer hints hard-clip at the right edge; neither row
 // may paint past the box_ width.
-    let clip_pieces pieces =
-      let /*RT-TODO rec*/ go room = match arg0 {
-        Vec::new() => ("", ""),
+    let mut clip_pieces = |pieces|
+      let mut go = |room, arg0|  match arg0 {
+        [] => ("".to_string(), ""),
         (text, fg, bold) /*RT-TODO cons*/ :: rest =>
-            if room <= 0 { ("", "")
+            if room <= 0 { ("".to_string(), "")
             } else {
-              let shown = truncate room text ;
-              let styled_rest, visible_rest =
-                go (room - text_width shown) rest
+              let shown = truncate( room, text) ;
+              let (styled_rest, visible_rest) =
+                go (room - text_width, shown) rest
               ;
               ( crate::tui_theme::style(enabled, fg, bg, bold, shown)
-                 /*RT-TODO concat*/ +  styled_rest,
-                shown  /*RT-TODO concat*/ +  visible_rest ),
+                 +  styled_rest,
+                shown  +  visible_rest ),
       }
       ;
-      go inner pieces
+      go( inner, pieces)
     ;
     let header =
-      let label_pieces =
-        composer.registered
-        |> crate::list::mapi((|i, id|)
-               let active = id = composer.active_tab ;
-               (if i = 0 { Vec::new()
-                } else { [ ("  ", theme.text_base, false) ])
-               /*RT-TODO append*/ + [
-                   ( composer_tab_label , composer.jobs_mixed id,
+      let label_pieces =rt_list_mapi|i, id| {
+               let active = id == composer.active_tab ;
+               (if i ==rt_list_concat== 0 { Vec::new()
+                } else {rt_append(vec![ ("  ".to_string(), theme.text_base, false) ], vec![
+                   ( composer_tab_label(composer.jobs_mixed id,
                      (if active { theme.text_base
                       } else { theme.text_muted),
-                     active ),
-                 ])
-        |> crate::list::concat
-      ;
+                     active ))], composer.registered));
       let labels_width =
-        crate::list::fold_left
-          (|(acc, text, _, _)| acc + text_width text)
+        rt_list_fold_left
+          (|(acc, text, _, _)| acc + text_width( text))
           0 label_pieces
       ;
       // esc keeps its right-edge cell: labels get what is left
 // after the leading space, a one-cell gap and esc
-      let labels_room = max 0 (inner - 1 - 1 - 3) ;
+      let labels_room = max( 0, (inner - 1 - 1 - 3)) ;
       let gap =
-        max 1 (inner - 1 - min labels_width labels_room - 3)
+        max( 1, (inner - 1 - min( labels_width, labels_room) - 3))
       ;
-      let /*RT-TODO rec*/ clip_labels room = match arg0 {
-        Vec::new() => Vec::new(),
+      let mut clip_labels = |room, arg0|  match arg0 {
+        [] => Vec::new(),
         ((text, fg, bold) as piece) /*RT-TODO cons*/ :: rest =>
             if room <= 0 { Vec::new()
-            } else { if text_width text <= room {
-              piece /*RT-TODO cons*/ :: clip_labels (room - text_width text) rest
-            } else { [ (truncate room text, fg, bold) ],
+            } else { if text_width( text) <= room( {
+              rt_cons(piece, clip_labels, room - text_width( text)) rest
+            }) else { vec![ (truncate(room, text, fg, bold)) ],
       }
       ;
       let pieces =
-        (" ", theme.text_base, false)
-        /*RT-TODO cons*/ :: clip_labels labels_room label_pieces
-        /*RT-TODO append*/ + [
-            (crate::string::make(gap, ' '), theme.text_base, false),
-            ("esc", theme.text_muted, false),
-          ]
+        (" ".to_string(), theme.text_base, false)
+        /*RT-TODO cons*/ :: clip_labels labels_room rt_append(label_pieces, vec![
+            (rt_string_make(gap, b' '), theme.text_base, false),
+            ("esc".to_string(), theme.text_muted, false),
+          ])
       ;
-      let styled, visible = clip_pieces pieces ;
-      line styled visible
+      let (styled(visible)) = clip_pieces( pieces) ;
+      line( styled(visible))
     ;
-    let composer = composer_clamp composer ;
-    let entries = composer_entries composer ;
+    let composer = composer_clamp( composer) ;
+    let entries = composer_entries( composer) ;
     let entry_ids =
-      crate::option::value
-        (crate::list::assoc_opt(composer.active_tab, composer.entry_ids))
+      rt_option_value
+        (rt_list_assoc_opt(composer.active_tab, composer.entry_ids))
         , Vec::new()
     ;
     let entry_suffixes =
-      crate::option::value
-        (crate::list::assoc_opt(composer.active_tab, composer.entry_suffixes))
+      rt_option_value
+        (rt_list_assoc_opt(composer.active_tab, composer.entry_suffixes))
         , Vec::new()
     ;
     let entry_lines =
       if entries == Vec::new() {
-        let empty = composer_empty_text composer ;
-        if empty = "" { Vec::new() } else { [ plain theme.text_muted false empty ]
+        let empty = composer_empty_text( composer) ;
+        if empty == "" { Vec::new() } else { vec![ plain( theme.text_muted, false, empty) ]
       } else {
         // scrollbox maxHeight 5, scrollbar hidden; rows pad 1/1,
 // so row text ends one cell before the row's right edge,
@@ -720,21 +671,16 @@ pub fn render_composer<T0, T1, T2>(color: T0, width: T1, composer: T2) {
 // gives way to it: jobs/terminals rows truncate with an
 // ellipsis, subagents/shell rows hard-clip. A mixed jobs
 // row's kind column is secondary too.
-        let text_area = max 0 (inner - 2) ;
-        entries
-        |> crate::list::mapi((|i, entry| (i, entry)))
-        |> crate::list::filter((|(i, _)|)
-               i >= composer.scroll && i < composer.scroll + 5)
-        |> crate::list::map((|(i, entry)|)
-               let selected = i = composer.selected ;
+        let text_area = max( 0, (inner - 2)) ;rt_list_map|(i, entry)| {
+               let selected = i == composer.selected ;
                let current_id =
-                 if composer.active_tab == Terminals {
+                 if composer.active_tab == ComposerTabId::Terminals {
                    composer.current_terminal_id
                  } else { composer.current_entry_id
                ;
                let current =
                  (!selected) && current_id != None
-                 && crate::list::nth_opt(entry_ids, i) = current_id
+                 && rt_list_nth_opt(entry_ids, i) == current_id
                ;
                let row_bg =
                  if selected { theme.background_action_primary.focused
@@ -759,31 +705,29 @@ pub fn render_composer<T0, T1, T2>(color: T0, width: T1, composer: T2) {
                  } else { theme.text_action_primary.base
                ;
                let suffix =
-                 crate::option::value((crate::list::nth_opt(entry_suffixes, i))) , ""
-               ;
+                 rt_option_value((rt_list_nth_opt(entry_suffixes, i)), "");
                let suffix =
-                 if text_width suffix > text_area {
-                   truncate text_area suffix
+                 if text_width( suffix) > text_area {
+                   truncate( text_area, suffix)
                  } else { suffix
                ;
                let gap =
-                 if suffix = "" { 0
-                 } else { if composer.active_tab = Jobs { 1
+                 if suffix == "" { 0
+                 } else { if composer.active_tab == ComposerTabId::Jobs { 1
                  } else { 0
                ;
                let room =
-                 max 0 (text_area - text_width suffix - gap)
+                 max(0, text_area - text_width( suffix) - gap)
                ;
                let title =
                  match composer.active_tab {
-                 Jobs | Terminals =>
+                 ComposerTabId::Jobs | ComposerTabId::Terminals =>
                      crate::tui_util::truncate_width(entry, room),
-                 Subagents | Shell => truncate room entry,
-                 }
+                 ComposerTabId::Subagents | ComposerTabId::Shell => truncate(room, entry)}
                ;
                let fill =
-                 max 0
-                   (text_area - text_width title - text_width suffix)
+                 max( 0)
+                   (text_area - text_width( title) - text_width( suffix))
                ;
                let secondary_fg =
                  if selected { theme.text_action_primary.focused
@@ -791,53 +735,43 @@ pub fn render_composer<T0, T1, T2>(color: T0, width: T1, composer: T2) {
                ;
                let title_styled =
                  if
-                   composer.active_tab = Jobs && composer.jobs_mixed
-                   && crate::string::length(title) > 7
+                   composer.active_tab == ComposerTabId::Jobs && composer.jobs_mixed
+                   && rt_string_length(title) > 7
                  {
                    // kind column: padEnd(6) plus the row gap
-                   crate::tui_theme::style(enabled) , secondary_fg , row_bg
-                     (crate::string::sub(title, 0, 6))
-                    /*RT-TODO concat*/ +  crate::tui_theme::style(enabled) , row_fg , row_bg
+                   crate::tui_theme::style(enabled, secondary_fg , row_bg
+                     (rt_string_sub(title, 0, 6))
+                    +  crate::tui_theme::style(enabled) , row_fg , row_bg
                        , selected
-                       (crate::string::sub(title, 6, (crate::string::length(title) - 6)))
-                 } else {
-                   crate::tui_theme::style(enabled) , row_fg , row_bg
-                     , selected title
-               ;
+                       (rt_string_sub(title, 6, (rt_string_length(title) - 6))))} else {
+                   crate::tui_theme::style(enabled, row_fg , row_bg
+                     , selected title);
                line
-                 (crate::tui_theme::style(enabled) , row_bg " "
-                   /*RT-TODO concat*/ +  title_styled
-                   /*RT-TODO concat*/ +  crate::tui_theme::style(enabled) , row_bg
-                      (crate::string::make(fill, ' '))
-                   /*RT-TODO concat*/ +  crate::tui_theme::style(enabled) , secondary_fg
+                 (crate::tui_theme::style(enabled, row_bg " "
+                   +  title_styled
+                   +  crate::tui_theme::style(enabled) , row_bg
+                      (rt_string_make(fill, b' '))
+                   +  crate::tui_theme::style(enabled) , secondary_fg
                       , row_bg suffix
-                   /*RT-TODO concat*/ +  crate::tui_theme::style(enabled) , row_bg " ")
-                 (crate::string::make(inner, ' ')))
+                   +  crate::tui_theme::style(enabled) , row_bg " "))
+                 (rt_string_make(inner, b' '))
     ;
-    let hints =
-      composer_hints composer
-      /*RT-TODO append*/ + (if crate::list::length(composer.registered) > 1 {
-           [ ("tabs", "←/→") ]
+    let hints =rt_append(composer_hints( composer), (if rt_list_length(&composer.registered) > 1 {
+           vec![ ("tabs".to_string(), "←/→") ]
          } else { Vec::new())
     ;
     let footer =
       let pieces =
-        (" ", theme.text_base, false)
-        /*RT-TODO cons*/ :: (hints
-           |> crate::list::mapi((|(i, label, shortcut)|)
-                  (if i = 0 { Vec::new()
-                   } else { [ ("  ", theme.text_base, false) ])
-                  /*RT-TODO append*/ + [
+        (" ".to_string(), theme.text_base, false)
+        /*RT-TODO cons*/ :: (rt_list_mapi(rt_list_concat|(i, label, shortcut)| {
+                  (if i ==rt_append(0 { Vec::new()
+                   } else { vec![ ("  ".to_string(), theme.text_base, false) ]), vec![
                       (label, theme.text_base, true),
-                      (" ", theme.text_base, false),
+                      (" ".to_string(), theme.text_base, false),
                       (shortcut, theme.text_muted, false),
-                    ])
-           |> crate::list::concat)
+                    ]), hints}))
       ;
-      let styled, visible = clip_pieces pieces ;
-      line styled visible
-    ;
-    [ plain theme.text_base false "", header, plain theme.text_base false "" ]
-    /*RT-TODO append*/ + entry_lines
-    /*RT-TODO append*/ + [ plain theme.text_base false "", footer, plain theme.text_base false "" ]
-}}}}}}}}}}}}}}}}}}}}}}
+      let (styled(visible)) = clip_pieces( pieces) ;
+      line( styled(visible))
+    ;rt_append(vec![ plain( theme.text_base, false, ""), header, plain( theme.text_base, false, "") ], rt_append(entry_lines, vec![ plain( theme.text_base, false, ""), footer, plain( theme.text_base, false, "") ]))}})}}}}}}}}}, rt_list_filter|(i, _)| {
+               i >= composer.scroll && i < composer.scroll + 5}, rt_list_mapi((|i, entry| (i, entry)), entries)}}}}}}}}}}}}}

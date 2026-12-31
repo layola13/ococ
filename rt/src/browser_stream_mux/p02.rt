@@ -1,6 +1,6 @@
 // Ported from lib/browser_stream_mux.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn feed_binary<T0, T1>(mux: T0, raw: T1) {
+pub fn feed_binary<T0: Drop, T1: Drop>(mux: T0, raw: T1) {
 let closed = with_mux mux (|()| mux.closed);
   if !closed { {
     heard mux;
@@ -23,41 +23,38 @@ let closed = with_mux mux (|()| mux.closed);
               false
         crate::browser_stream_wire::Opened(_) =>             protocol_fail mux "Client may not send OPENED frames.")
 }}}}
-pub fn feed_text<T0>(mux: T0) {
+pub fn feed_text<T0: Drop>(mux: T0) {
 let closed = with_mux mux (|()| mux.closed);
   if !closed { {
     heard mux;
     protocol_fail mux
       "Text WebSocket frames are not permitted on browser stream tunnel."
 }}}
-pub fn socket_closed<T0, T1, T2>(mux: T0, code: T1, reason: T2) /* RT-TODO: labelled/optional params */ {
+pub fn socket_closed<T0: Drop, T1: Drop, T2: Drop>(mux: T0, code: T1, reason: T2) /* RT-TODO: labelled/optional params */ {
 shutdown mux code reason false
 }
-pub fn socket_error<T0, T1>(mux: T0, message: T1) {
+pub fn socket_error<T0: Drop, T1: Drop>(mux: T0, message: T1) {
 shutdown mux 1006 message true
 }
-pub fn pong<T0>(mux: T0) {
+pub fn pong<T0: Drop>(mux: T0) {
 heard mux
 
 /** ServerMux.close: best-effort GOAWAY, then shutdown with the
     attachment close code. */
 }
-pub fn close<T0, T1, T2, T3>(code: T0, close_attachment_closed: T1, reason: T2, mux: T3) /* RT-TODO: labelled/optional params */ {
+pub fn close<T0: Drop, T1: Drop, T2: Drop, T3: Drop>(code: T0, close_attachment_closed: T1, reason: T2, mux: T3) /* RT-TODO: labelled/optional params */ {
 let closed = with_mux mux (|()| mux.closed);
   if !closed { {
     if mux.socket.ready_state () == ws_open {
-      (/* RT-TODO: try/exception => Result match */ {
-         let _ =
+      (/* RT-TODO: try/exception => Result match */ { let _ =
            (mux.socket.send
-              (crate::browser_stream_wire::encode_frame
-                 (crate::browser_stream_wire::Goaway
+              (crate::browser_stream_wire::encode_frame((crate::browser_stream_wire::Goaway
                     {
                       code =
                         crate::browser_stream_wire::Reset_code.attachment_closed;
                       reason;
-                    })))
-       with _ => ());
+                    })))) with _ => () };
     shutdown mux code reason false
 }}
 
-}}}
+}}

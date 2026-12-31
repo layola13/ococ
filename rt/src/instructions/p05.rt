@@ -7,7 +7,7 @@ use super::p04::*;
 use crate::json::Json;
 use std::collections::{HashMap, VecDeque};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Drop)]
 enum Engine {
     Yaml,
     Json,
@@ -23,6 +23,7 @@ pub fn is_blank(line: &str) -> bool {
     trimmed.is_empty() || trimmed.starts_with('#')
 }
 
+#[derive(Drop)]
 pub struct MdParser {
     pub lines: VecDeque<String>,
 }
@@ -96,7 +97,7 @@ impl MdParser {
         // | / > with chomping (- strip, + keep, default clip),
         // an explicit indent digit, and an optional comment.
         let folded = header.starts_with('>');
-        #[derive(Clone, Copy, PartialEq)]
+        #[derive(Clone, Copy, PartialEq, Drop)]
         enum Chomp {
             Strip,
             Keep,
@@ -394,7 +395,7 @@ impl MdParser {
 // frontmatter; no frontmatter yields empty fields and the whole
 // content as body.
 pub fn parse_markdown(content: &str) -> Option<(Frontmatter, String)> {
-    yaml_anchors.lock().unwrap().clear();
+    yaml_anchors_clear();
     // gray-matter strips a UTF-8 BOM before frontmatter detection.
     let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let lines: Vec<String> = content.split('\n').map(|s| s.to_string()).collect();
@@ -558,7 +559,7 @@ pub fn parse_markdown(content: &str) -> Option<(Frontmatter, String)> {
                     // terminator (or // comment) before the first
                     // token triggers ASI and returns undefined
                     // (par171).
-                    #[derive(PartialEq)]
+                    #[derive(PartialEq, Drop)]
                     enum Leading {
                         Empty,
                         Asi,
@@ -673,12 +674,8 @@ pub fn parse_markdown(content: &str) -> Option<(Frontmatter, String)> {
 }
 
 pub fn snapshot_anchors() -> HashMap<String, YamlValue> {
-    yaml_anchors.lock().unwrap().clone()
+    yaml_anchors.lock().clone().unwrap_or_default()
 }
 pub fn restore_anchors(snapshot: &HashMap<String, YamlValue>) {
-    let mut anchors = yaml_anchors.lock().unwrap();
-    anchors.clear();
-    for (key, value) in snapshot {
-        anchors.insert(key.clone(), value.clone());
-    }
+    *yaml_anchors.lock() = Some(snapshot.clone());
 }

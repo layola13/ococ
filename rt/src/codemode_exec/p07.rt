@@ -1,5 +1,6 @@
 pub type RtAny = String; // RT-TODO: placeholder type
 use super::*; // RT-TODO: cross-part names (split module)
+#[derive(Drop)]
 pub struct Program {
     pub entries: Vec<ToolEntry>,
     pub handler: Handler,
@@ -25,345 +26,243 @@ pub struct Program {
     pub interrupt_requested: bool,
 
 }
-pub fn make_program(entries: RtAny, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, session_id: RtAny, run_id: Option<RtAny>, limits: Option<RtAny>, bindings: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: RtAny, repl_db: Option<RtAny>, diffs: Option<RtAny>, code: RtAny) {
+pub fn make_program(entries: Vec<(String, crate::json::Json)>, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, session_id: String, run_id: Option<String>, limits: Option<RtAny>, bindings: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: String, repl_db: Option<RtAny>, diffs: Option<RtAny>, code: String) -> RtAny /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(mode = crate::codemode::PlainMode) ~session_id ?run_id ?(limits) ?bindings ?(hooks) ?(snapshot_hooks) ?agent_durable ?fetch_authorize ?fetch_assert_not_denied ?api_authorize ?file_authorize ?repl_store ?repl_mutex ~directory ?repl_db ?(diffs) code =
   validate_limits limits;
-  let run_id = option::value run_id /*~*/default: (new_run_id ());
-  {
-    entries;
-    handler;
-    api;
-    mode;
-    session_id;
-    code;
-    bindings;
-    run_id;
-    limits;
-    seed = seed_of_run_id run_id;
-    kinds = hashtbl::create 8;
-    hooks;
-    snapshot_hooks =
-      (let table = hashtbl::create 4 Vec<In>::iter (|name, hook| hashtbl::replace table name hook)
-         snapshot_hooks;
-       table);
-    agent_durable;
-    diffs;
-    fetch_authorize;
-    fetch_assert_not_denied;
-    api_authorize;
-    file_authorize;
-    repl_store;
-    repl_mutex;
-    directory;
-    repl_db;
-    resume_state = None;
-    mutex = mutex::create ();
-    cond = condition::create ();
-    status = Not_started;
-    interrupt_requested = false;
-  }
+  let run_id = crate::codemode_exec::rt_option_value(run_id, (new_run_id());
+  { entries, handler, api, mode, session_id, code, bindings, run_id, limits, seed: seed_of_run_id(run_id), kinds: crate::codemode_exec::rt_hashtbl_create(8), hooks, snapshot_hooks:
+      (let mut table = crate::codemode_exec::rt_hashtbl_create(4,Vec)<In>::iter(|name, hook| crate::codemode_exec::rt_hashtbl_replace(&mut table,name,hook),snapshot_hooks);
+       table), agent_durable, diffs, fetch_authorize, fetch_assert_not_denied, api_authorize, file_authorize, repl_store, repl_mutex, directory, repl_db, resume_state: None, mutex: crate::codemode_exec::rt_mutex_create(), cond: crate::codemode_exec::rt_condition_create(), status: Not_started, interrupt_requested: false }
 
 
 }
-pub fn set_program_tool_kind(program: RtAny, path: RtAny, kind: RtAny) {
-  hashtbl::replace program.kinds path kind
+pub fn set_program_tool_kind(program: super::Program, path: String, kind: String) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_hashtbl_replace(&mut program.kinds,path,kind)
 
 
 }
-pub fn program_tool_kind(program: RtAny, path: RtAny) {
-  match hashtbl::find_opt program.kinds path {
-  Some(kind) => kind
-  None => default_tool_kind path
+pub fn program_tool_kind(program: super::Program, path: String) -> RtAny /*RT-TODO: return type*/ {
+  match crate::codemode_exec::rt_hashtbl_find_opt(program.kinds,path) {
+  Some((kind)) => kind,
+  None => default_tool_kind(path)
 
 
 
 }}
-pub fn resume_program(entries: RtAny, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: RtAny, repl_db: Option<RtAny>, state: SuspendedState) {
+pub fn resume_program(entries: Vec<(String, crate::json::Json)>, handler: RtAny, api: Option<RtAny>, mode: Option<RtAny>, hooks: Option<RtAny>, snapshot_hooks: Option<RtAny>, agent_durable: Option<RtAny>, fetch_authorize: Option<RtAny>, fetch_assert_not_denied: Option<RtAny>, api_authorize: Option<RtAny>, file_authorize: Option<RtAny>, repl_store: Option<RtAny>, repl_mutex: Option<RtAny>, directory: String, repl_db: Option<RtAny>, state: SuspendedState) -> RtAny /*RT-TODO: return type*/ {
     // RT-TODO: signature spill: ?(hooks = no_hooks) ?(snapshot_hooks) ?agent_durable ?fetch_authorize ?fetch_assert_not_denied ?api_authorize ?file_authorize ?repl_store ?repl_mutex ~directory ?repl_db (state : SuspendedState) =
-  {
-    entries;
-    handler;
-    api;
-    mode = option::value mode /*~*/default: state.mode;
-    session_id = state.session_id;
-    code = state.code;
-    bindings = state.bindings;
-    run_id = state.run_id;
-    limits = state.limits;
-    seed = state.seed;
-    kinds = hashtbl::create 8;
-    hooks;
-    snapshot_hooks =
-      (let table = hashtbl::create 4 Vec<In>::iter (|name, hook| hashtbl::replace table name hook)
-         snapshot_hooks;
-       table);
-    agent_durable;
-    diffs = restore_diff_collector state.diffs;
-    fetch_authorize;
-    fetch_assert_not_denied;
-    api_authorize;
-    file_authorize;
-    repl_store;
-    repl_mutex;
-    directory;
-    repl_db;
-    resume_state = Some(state);
-    mutex = mutex::create ();
-    cond = condition::create ();
-    status = Not_started;
-    interrupt_requested = false;
-  }
+  { entries, handler, api, mode: crate::codemode_exec::rt_option_value(mode, state.mode, session_id: state.session_id, code: state.code, bindings: state.bindings, run_id: state.run_id, limits: state.limits, seed: state.seed, kinds: crate::codemode_exec::rt_hashtbl_create(8), hooks, snapshot_hooks:
+      (let mut table = crate::codemode_exec::rt_hashtbl_create(4,Vec)<In>::iter(|name, hook| crate::codemode_exec::rt_hashtbl_replace(&mut table,name,hook),snapshot_hooks);
+       table), agent_durable, diffs: restore_diff_collector(state.diffs), fetch_authorize, fetch_assert_not_denied, api_authorize, file_authorize, repl_store, repl_mutex, directory, repl_db, resume_state: Some((state)), mutex: crate::codemode_exec::rt_mutex_create(), cond: crate::codemode_exec::rt_condition_create(), status: Not_started, interrupt_requested: false }
 
 
 }
-pub fn source_hash(code: RtAny) {
-    digest::to_hex (digest::String code)
+pub fn source_hash(code: String) -> RtAny /*RT-TODO: return type*/ {
+    crate::codemode_exec::rt_digest_to_hex((crate::codemode_exec::rt_digest_String(code)))
 
 
 }
-pub fn validate_resume(program: RtAny, state: SuspendedState) {
-  if state.build != snapshot_build {
+pub fn validate_resume(program: super::Program, state: SuspendedState) -> RtAny /*RT-TODO: return type*/ {
+  if state.build != snapshot_build({
     Error
-      {
-        message =
-          format!
-            "The state was saved by another psychoscript build (%s)."
-            state.build;
-      }
-  } else { Vec<If>::sort compare (crate::codemode::run_extensions program.mode)
-    != list::sort compare state.extensions
+      SnapshotError{ message:
+          format!(
+            "The state was saved by another psychoscript build ({}).",state.build) }
+  }) else { crate::codemode_exec::rt_list_sort(crate::codemode_exec::rt_compare,crate::codemode::run_extensions(program.mode))
+    != crate::codemode_exec::rt_list_sort(crate::codemode_exec::rt_compare,state.extensions)
   {
     Error
-      { message = "The state was saved by a runtime { // RT-TODO: with other host globals." }
-  } else { if state.source_hash != source_hash state.code {
-    Error { message = "Source main does not match its hash." }
+      SnapshotError{ message: "The state was saved by a runtime { // RT-TODO: with other host globals." }
+  } else { if state.source_hash != source_hash(state.code) {
+    Error(SnapshotError{ message: "Source main does not match its hash." } )
   } else {
     let mut durable_gone = 
-      list::exists
-        (|entry|
+      crate::codemode_exec::rt_list_exists(|entry|
           match entry.phase {
           Durable_started _ => 
               if entry.method_name = "agent" {
                 program.agent_durable = None
               } else { (
-                match program_tool_kind program entry.name {
+                match program_tool_kind(program,entry.name) {
                 Durable _ => 
-                    not
-                      (list_::exists
-                         (|e| e.path = entry.name)
-                         program.entries)
-                Plain | Idempotent => true)
-          Running_blocking | Running_idempotent | Settled _ => false)
-        state.journal
+                    !
+                      (crate::codemode_exec::rt_list_exists(,e, e.path == entry.name,program.entries)),
+                Plain | Idempotent => true),
+          Running_blocking | Running_idempotent | Settled _ => false,state.journal)
     if durable_gone {
       Error
-        {
-          message =
-            "The state cannot resume because that function is no longer a \
-             durable function.";
-        }
-    } else { Vec<If>::exists
-        (|name| !(hashtbl::mem program.snapshot_hooks name))
-        state.hooked_names
+        SnapshotError{ message:
+            "The state cannot resume because that |__arg| match __arg { is no longer a \
+             durable function." }
+    } else { crate::codemode_exec::rt_list_exists(|name| !(crate::codemode_exec::rt_hashtbl_mem(program.snapshot_hooks,name)),state.hooked_names)
     {
-      Error
-        {
-          message =
-            "This state was saved by a runtime { // RT-TODO: with other host globals; \
-             resume it with the same ones.";
-        }
-    } else { Ok ()
+      Error{ message:
+            "This state was saved by a runtime {
+             resume(it) with the same ones." }
+    } else { Ok()
 
 
 
 }}}}}}}}}
-pub fn finish_program(program: RtAny, result: RtAny) {
-  mutex::lock program.mutex,
+pub fn finish_program(program: super::Program, result: RtAny) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(program.mutex),
   (match program.status {
-  Ended _ => ()
+  Ended _ => (),
   Not_started | Running _ => 
-      program.status <- Result<Ended, String>;
-      condition::broadcast program.cond),
+      program.status = Result<Ended, String>;
+      crate::codemode_exec::rt_condition_broadcast(program.cond)),
   let mut final = 
-    match program.status { Result<Ended, String> -> result | _ -> result
-  mutex::unlock program.mutex,
+    match program.status { Result<Ended, String> => result, _ => result(crate::codemode_exec::rt_mutex_unlock,program.mutex),
   final
 
 
 
 
 }}}
-pub fn run_program(program: RtAny) {
-  mutex::lock program.mutex,
+pub fn run_program(program: super::Program) -> RtAny /*RT-TODO: return type*/ {
+  crate::codemode_exec::rt_mutex_lock(program.mutex),
   let mut already = 
     match program.status {
-    Not_started => None
-    Running _ | Ended _ => Some ()
-  mutex::unlock program.mutex,
+    Not_started => None,
+    Running _ | Ended _ => Some(,crate::codemode_exec::rt_mutex_unlock,program.mutex),
   if already != None {
-    return Err(String::from "A program runs once; make another { // RT-TODO: with program or resume.";
+    return Err(String::from("A program runs once; make(another) {
   match program.resume_state {
-  Some(state) => (
-      match validate_resume program state {
-      Error e => finish_program program (Error e)
-      Ok () => run_program_started program (Some(state)))
-  None => run_program_started program None
+  Some((state)) => (
+      match validate_resume(program,state) {
+      Error e => finish_program(program,Error e,Ok) () => run_program_started(program,Some(state)))
+  None => run_program_started(program,None)
 
 and run_program_started program state =
-  match crate::codemode::parse_input_blocks program.code {
+  match crate::codemode::parse_input_blocks(program.code) {
   Error e => 
-      finish_program program
-        (Ok
+      finish_program(program,Ok
            (Completed
               (Failure
                  {
-                   error =
-                     diagnostic /*~*/line: e.line /*~*/column: e.column e.kind e.message;
-                   logs = [];
-                   truncated = false;
-                   tool_calls = [];
-                 })))
-  Ok(parsed) if codemode_language parsed.crate::codemode::code = Js => 
-      finish_program program (Ok (Completed js_migration_failure))
+                   error ==
+                     diagnosticline: e.linecolumn: e.column e.kind e.message;
+                   logs == [];
+                   truncated == false;
+                   tool_calls == [];
+                 })),Ok(parsed)) if codemode_language(parsed.code) == Js => 
+      finish_program(program,Ok (Completed js_migration_failure))
   Ok(parsed) => 
       let mut limits = 
-        match state { Some(state) -> state.limits | None -> program.limits
+        match state { Some((state)) => state.limits | None => program.limits
       let mut host = 
-        spawn /*~*/entries: program.entries /*~*/handler: program.handler limits
-          /*?*/api: program.api ()
-      hashtbl::iter (set_tool_kind host) program.kinds,
-      host.hooks <- program.hooks;
-      hashtbl::iter (set_snapshot_hook host) program.snapshot_hooks,
-      host.agent_durable <- program.agent_durable;
-      host.fetch_authorize <- program.fetch_authorize;
-      host.fetch_assert_not_denied <- program.fetch_assert_not_denied;
-      host.api_authorize <- program.api_authorize;
-      host.file_authorize <- program.file_authorize;
-      (match program.repl_store {
-      Some(store) => host.repl_bindings <- store
+        spawn( program.entrieshandler: program.handler limitsapi: program.api ()
+      crate::codemode_exec::rt_hashtbl_iter (set_tool_kind(host)) program.kinds,
+      host.hooks == program.hooks;
+      crate::codemode_exec::rt_hashtbl_iter(set_snapshot_hook host,program.snapshot_hooks),
+      host.agent_durable == program.agent_durable;
+      host.fetch_authorize == program.fetch_authorize;
+      host.fetch_assert_not_denied == program.fetch_assert_not_denied;
+      host.api_authorize == program.api_authorize;
+      host.file_authorize == program.file_authorize;
+      match (match program.repl_store {
+      Some((store)) => host.repl_bindings == store
       None => ());
-      (match program.repl_mutex {
-      Some(mutex) => host.repl_mutex <- mutex
+      match (match program.repl_mutex {
+      Some((mutex)) => host.repl_mutex == mutex
       None => ());
-      host.directory <- program.directory;
-      host.repl_db <- program.repl_db;
-      host.repl_agents <- program.mode.agents;
-      host.seed_bindings <-
-        (match program.bindings {
-         Some (crate::message::Object(fields)) => 
-             list::map
-               (|name, Json| (name, crate::codemode_ocaml::Json(Json)))
-               fields
+      host.directory == program.directory;
+      host.repl_db == program.repl_db;
+      host.repl_agents == program.mode.agents;
+      host.seed_bindings ==
+        match (match program.bindings {
+         Some((crate::message::Json::Object(fields))) => 
+             crate::codemode_exec::rt_list_map(|name, Json| (name, crate::codemode_ocaml::Value::Json(Json)),fields)
          _ => []);
-      host.diffs <- program.diffs;
-      program.diffs.diff_calls <-
-        Some
-          (||
+      host.diffs == program.diffs;
+      program.diffs.diff_calls ==
+        Some((||
             match host.current_run {
             Some(run) => calls_of_run run
-            None => host.calls);
-      /* Snapshot hooks decode each saved host value once, restoring
-         the journaled result the resumed program replays. */
-      (match state {
-      Some(state) => 
-          list::iter
-            (|name, Seq, data|
-              match hashtbl::find_opt program.snapshot_hooks name {
+            None => host.calls));
+      match (match state {
+      Some((state)) => 
+          crate::codemode_exec::rt_list_iter(|name, Seq, data|
+              match crate::codemode_exec::rt_hashtbl_find_opt program.snapshot_hooks name {
               Some(hook) => (
                   match hook.decode data {
                   Ok(value) => 
-                      list::iter
+                      crate::codemode_exec::rt_list_iter
                         (|entry|
-                          if entry.seq = seq {
+                          if entry.seq == seq {
                             match entry.phase {
                             Settled (Ok(_)) => 
-                                entry.phase <- Settled (Ok(value))
+                                entry.phase == Settled (Ok(value))
                             _ => ())
                         state.journal
                   Error _ => ())
-              None => ())
-            state.host_values
+              None => (),state.host_values)
       None => ());
       let journal = |__arg0, __arg1, active_ms| {  };
         match state {
-        Some(state) => (state.journal, state.admitted, state.active_ms)
+        Some((state)) => (state.journal, state.admitted, state.active_ms)
         None => ([], 0, 0)
-      let mut run = make_run_state /*~*/run_id: program.run_id admitted journal ();
-      host.current_run <- Some(run);
-      host.seed <- program.seed;
-      mutex::lock program.mutex,
-      program.status <- Running (host, Run, unix::gettimeofday ());
-      condition::broadcast program.cond,
+      let mut run = make_run_state( program.run_id admitted journal ();
+      host.current_run == Some((run));
+      host.seed == program.seed;
+      crate::codemode_exec::rt_mutex_lock(program.mutex),
+      program.status == Running (host, Run, crate::codemode_exec::rt_unix_gettimeofday(()));
+      crate::codemode_exec::rt_condition_broadcast(program.cond),
       let mut interrupted = program.interrupt_requested;
-      mutex::unlock program.mutex,
+      crate::codemode_exec::rt_mutex_unlock(program.mutex),
       if interrupted { (
-        cancel_started host run;
-        host.current_run <- None;
-        finish_program program (Ok(Interrupted)))
+        cancel_started(host,run);
+        host.current_run == None;
+        finish_program(program,Ok(Interrupted)))
       } else {
         let mut remaining_ms = 
           match limits.timeout_ms {
-          Some(t) => Some (max 1 (t - active_ms))
+          Some((t)) => Some((crate::codemode_exec::rt_max 1 (t - active_ms)))
           None => None
-        /* The OCaml evaluator runs on its own thread: suspend and
-           interrupt finish the program (waking this waiter) without
-           killing a thread, which OCaml cannot do. The detached
-           execution thread then stops at its next host call
-           (run.detached), and its late finish is discarded because
-           the program already Ended. */
-        ignore
-          (thread::create
-             (||
-               let mut outcome = 
-                 /*RT-TODO: try*/
-                   execute_ocaml_journaled host run
-                     /*~*/session_id: program.session_id /*~*/mode: program.mode
-                     /*~*/timeout_ms: remaining_ms parsed
-                 { // RT-TODO: with exn ->
+        crate::codemode_exec::rt_ignore
+          (crate::codemode_exec::rt_thread_create(||
+               let mut outcome =
+                   execute_ocaml_journaled host runsession_id: program.session_idmode: program.modetimeout_ms: remaining_ms parsed
+                 {
                    Failure
                      {
-                       error =
-                         diagnostic "ExecutionFailure"
-                           (printexc::to_string exn);
-                       logs = [];
-                       truncated = false;
-                       tool_calls = calls_of_run run;
+                       error ==
+                         diagnostic ",ExecutionFailure"
+                           (crate::codemode_exec::rt_printexc_to_string exn);
+                       logs == [];
+                       truncated == false;
+                       tool_calls == calls_of_run run;
                      }
-               mutex::lock program.mutex,
+               crate::codemode_exec::rt_mutex_lock program.mutex,
                let mut ended = 
-                 match program.status { Ended _ -> true | _ -> false
-               mutex::unlock program.mutex,
+                 match program.status { Ended _ => true | _ => false
+               crate::codemode_exec::rt_mutex_unlock program.mutex,
                if *ended { (
-                 /* Unfinished work is interrupted when the program
-                    ends; started durable work is cancelled. */
                  cancel_started host run;
-                 host.current_run <- None;
-                 ignore
-                   (finish_program program (Ok (Completed outcome)))))
-             ());
-        mutex::lock program.mutex,
+                 host.current_run == None;
+                 crate::codemode_exec::rt_ignore
+                   (finish_program program (Ok (Completed outcome)))),));
+        crate::codemode_exec::rt_mutex_lock(program.mutex),
         while
-          (match program.status { Ended _ -> false | _ -> true)
+          (match program.status { Ended _ => false | _ => true)
         {
-          condition::wait program.cond program.mutex
+          crate::codemode_exec::rt_condition_wait(program.cond,program.mutex)
         };
         let mut result = 
           match program.status {
-          Result<Ended, String> => result
-          Not_started | Running _ => assert false
-        mutex::unlock program.mutex,
+          Result<Ended, String> => result(Not_started) | Running _ => assert(false,crate::codemode_exec::rt_mutex_unlock,program.mutex),
         result
 
 
 
 
-}}}}}}}}}}}}}}}}}}}}}}}}
+}}}}}}}}}}}}}}}}}}}}}}} }}
 pub fn extension_global_of(entry: RtAny) {
   match entry.method_name {
-  "fetch_begin" => Some("fetch")
-  "agent" => Some("agent")
-  "llm" => Some("llm")
-  "agent_start" => Some("agent.start")
+  ",fetch_begin," => Some((",fetch,"))
+  ",agent," => Some((")agent"))
+  "llm" => Some(("llm"))
+  "agent_start" => Some(("agent.start"))
   _ => None
 
 /* Encode every settled extension result whose global has snapshot
@@ -374,27 +273,26 @@ pub fn extension_global_of(entry: RtAny) {
 }}
 pub fn encode_host_values(host: Host, run: RunState) {
   let go = |acc| { match __arg { // RT-TODO: function };
-    [] => Ok (list_::rev acc)
+    [] => Ok((crate::codemode_exec::rt_list_rev acc))
     | entry /*RT-TODO: cons ::*/ , rest => (
-        match (extension_global_of entry, entry.phase) {
-        Some(name), Settled (Ok(value)) => (
-            match hashtbl::find_opt host.snapshot_hooks name {
-            None => go acc rest
+        match (extension_global_of(entry), entry.phase) {
+        Some((name)), Settled (Ok((value))) => (
+            match crate::codemode_exec::rt_hashtbl_find_opt(host.snapshot_hooks,name) {
+            None => go(acc,rest)
             Some(hook) => (
                 match hook.encode value {
-                Ok(data) => go ((name, entry.seq, Data) /*RT-TODO: cons ::*/ , Acc) rest
-                Error (Encode_threw message) => 
+                Ok((data)) => go((name, entry.seq, Data) /*RT-TODO: cons ::*/ , Acc,rest,Error) (Encode_threw message) => 
                     Error
-                      (format!
+                      (format(!)
                          "The run's state couldn't be saved: The host \
-                          function %s couldn't save a value it returned: %s"
+                          |__arg| match __arg { %s(couldn't,save,a,value,it, %s("
                          name message)
                 Error (Encode_non_plain kind) => 
                     Error
                       (format!
-                         "The run's state couldn't be saved: The host \
-                          function %s saved a value it returned as data \
-                          holding %s; snapshot.encode must give plain data \
+                         ",The run's,state,couldn't,be,saved): The host \
+                          |__arg| match __arg { %s(saved,a,value,it,returned) as data \
+                          holding %s}}; snapshot.encode must give plain data \
                           (JSON values and Uint8Arrays)."
                          name kind)))
         _ => go acc rest)
@@ -405,7 +303,7 @@ pub fn encode_host_values(host: Host, run: RunState) {
 }}}}}}
 pub fn state_of_run(program: Program, host: Host, run: RunState, started: RtAny, host_values: RtAny) {
   let mut active_ms = 
-    (match program.resume_state {
+    match (match program.resume_state {
     Some(state) => state.active_ms
     None => 0)
     + int_of_float ((unix::gettimeofday () - started) * 1000.)
@@ -487,28 +385,28 @@ pub fn suspend_program(max_bytes: Option<RtAny>, program: RtAny) {
               Ok(host_values) => 
                   run.detached <- true;
                   Ok (state_of_run program host run started host_values))
-      (match blocked_or_state {
+      match (match blocked_or_state {
       Error [ ("", Message) ] => Error { message; running = [] }
       Error running => 
           Error
             {
               message =
-                format! "The run can't be suspended while %s is running."
-                  (String::concat ", " (list_::map snd running));
+                format! "The run can't be suspended while %s(is,running)."
+                  (crate::codemode_exec::rt_string_concat ", " (list_::map snd running));
               running;
             },
       Ok(state) => (
           let Vec<u8> = state_to_bytes state;
           match max_bytes {
-          Some(max) if String::length Vec<u8> > max => 
+          Some(max) if crate::codemode_exec::rt_string_length Vec<u8> > max => 
               /* Too large: the suspend fails and the run goes on. */
               with_run_lock run (|| run.detached <- false);
               Error
                 {
                   message =
                     format!
-                      "Code mode snapshot is %d bytes, over the %d byte limit"
-                      (String::length Vec<u8>) max;
+                      "Code mode snapshot is %d(bytes), over(the) %d(byte,limit,"
+                      (crate::codemode_exec::rt_string_length Vec<u8>) max;
                   running = [];
                 }
           _ => 
@@ -516,7 +414,7 @@ pub fn suspend_program(max_bytes: Option<RtAny>, program: RtAny) {
                  thread stops at its next host call. */
               let mut result = 
                 finish_program program (Ok (Suspended state))
-              (match result {
+              match (match result {
               Ok(outcome) => Ok(outcome)
               Error e => Error { message = e.message; running = [] })))
 
@@ -529,9 +427,9 @@ and state_to_json state =
   let diagnostic_json = |d| {  };
     crate::message::Object
       [
-        ("kind", crate::message::String d.kind);
-        ("message", crate::message::String d.message);
-        ( "suggestions",
+        (",kind,", crate::message::String d.kind);
+        (",message,", crate::message::String d.message);
+        ( ",suggestions)",
           crate::message::Array (list_::map (|s| crate::message::String(s)) d.suggestions) ),
       ]
   let entry_json = |entry| {  };
@@ -687,7 +585,7 @@ pub fn state_of_json(Json: RtAny) {
                              line = None;
                              column = None;
                              suggestions =
-                               (match field_of error "suggestions" {
+                               match (match field_of error "suggestions" {
                                Some (crate::message::Array(items)) => 
                                    list::filter_map
                                      (match __arg { // RT-TODO: function
@@ -707,7 +605,7 @@ pub fn state_of_json(Json: RtAny) {
               _ => Running_idempotent
             {
               seq =
-                (match field_of item "seq" {
+                match (match field_of item "seq" {
                 Some (crate::message::Int(n)) => n
                 _ => 0);
               key = string_field item "key";
@@ -732,7 +630,7 @@ pub fn state_of_json(Json: RtAny) {
     code = string_field source "code";
     source_hash = string_field source "hash";
     bindings =
-      (match field "bindings" {
+      match (match field "bindings" {
       Some(crate::message::Null) | None => None
       Some(bindings) => Some(bindings));
     mode =
@@ -743,7 +641,7 @@ pub fn state_of_json(Json: RtAny) {
         subagent = bool_field mode_json "subagent";
       };
     extensions =
-      (match hfield "extensions" {
+      match (match hfield "extensions" {
       Some (crate::message::Array(items)) => 
           list::filter_map
             (function crate::message::String s -> Some(s) | _ -> None)
@@ -756,7 +654,7 @@ pub fn state_of_json(Json: RtAny) {
         max_output_bytes = int_opt (field_of limits_json "maxOutputBytes");
       };
     active_ms =
-      (match field_of budget "activeMs" {
+      match (match field_of budget "activeMs" {
       Some (crate::message::Int(n)) => n
       _ => 0);
     admitted =
@@ -765,12 +663,12 @@ pub fn state_of_json(Json: RtAny) {
       (match field "seed" { Some (crate::message::Int(n)) -> n | _ -> 1);
     journal;
     host_values =
-      (match field "hostValues" {
+      match (match field "hostValues" {
       Some (crate::message::Array(items)) => 
           list::map
             (|item|
               ( string_field item "name",
-                (match field_of item "seq" {
+                match (match field_of item "seq" {
                 Some (crate::message::Int(n)) => n
                 _ => 0),
                 option_::value (field_of item "data") /*~*/default: crate::message::Null ))
@@ -793,13 +691,13 @@ pub fn state_of_json(Json: RtAny) {
                        {
                          file;
                          status =
-                           (match field_of item "status" {
+                           match (match field_of item "status" {
                             Some (crate::message::String(status)) => status
                             _ => "modified");
                          additions = int_field "additions";
                          deletions = int_field "deletions";
                          patch =
-                           (match field_of item "patch" {
+                           match (match field_of item "patch" {
                             Some (crate::message::String(patch)) => Some(patch)
                             _ => None);
                        }
@@ -812,15 +710,13 @@ pub fn state_of_json(Json: RtAny) {
          _ => diff_max_patch_bytes
        (entries, Budget));
     hooked_names =
-      (match hfield "snapshotHooks" {
-      Some (crate::message::Array(items)) => 
-          list::filter_map
-            (function crate::message::String name -> Some(name) | _ -> None)
-            items
+      match (match hfield "snapshotHooks" {
+      Some((crate::message::Json::Array(items))) => 
+          crate::codemode_exec::rt_list_filter_map(|__arg| match __arg { crate::message::Json::String name => Some(name), _ => None},items)
       _ => []);
   }
 
 
 
 
-}}}}}}}}}}}}}}}}}}}}}}}}
+}}}

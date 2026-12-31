@@ -26,17 +26,17 @@ pub fn decode_images(
      -> Result<ImageTriple, Error> {
         let label = format!("{} result {}", route.name, index);
         match (
-            crate::json::find("b64_json", item),
-            crate::json::find("url", item),
+            crate::json::find("b64_json".to_string(), item.clone()),
+            crate::json::find("url".to_string(), item.clone()),
         ) {
             (Some(Json::String(b64)), _) if b64 != "" => {
-                if valid_base64(b64) {
+                if valid_base64(&b64) {
                     Ok((
                         "b64".to_string(),
                         b64.clone(),
                         match mime {
                             Some(mime) => Some(mime.clone()),
-                            None => sniff_image_mime(b64),
+                            None => sniff_image_mime(&b64),
                         },
                     ))
                 } else {
@@ -46,7 +46,7 @@ pub fn decode_images(
                     )))
                 }
             }
-            (_, Some(Json::String(url))) if starts_with("data:", url) => {
+            (_, Some(Json::String(url))) if starts_with("data:", &url) => {
                 match url.bytes().position(|c| c == b',') {
                     Some(comma) => {
                         let header = &url[5..comma];
@@ -89,7 +89,7 @@ pub fn decode_images(
         }
         Ok(items)
     };
-    match crate::json::find("data", body) {
+    match crate::json::find("data".to_string(), body.clone()) {
         Some(Json::Array(items)) => {
             /* respect_moderation / revised_prompt are xAI fields; the
                OpenAI/Meta/Z.ai schemas ignore them. */
@@ -101,7 +101,7 @@ pub fn decode_images(
                     .iter()
                     .enumerate()
                     .filter_map(|(i, item)| {
-                        match crate::json::find("respect_moderation", item) {
+                        match crate::json::find("respect_moderation".to_string(), item.clone()) {
                             Some(Json::Bool(false)) => Some(i as i64 + 1),
                             _ => None,
                         }
@@ -122,17 +122,17 @@ pub fn decode_images(
             let zai_invalid = route.id == "zai-images"
                 && (items.iter().any(|item| {
                     !matches!(
-                        crate::json::find("url", item),
+                        crate::json::find("url".to_string(), item.clone()),
                         Some(Json::String(_))
                     )
-                }) || match crate::json::find("content_filter", body) {
+                }) || match crate::json::find("content_filter".to_string(), body.clone()) {
                     Some(Json::Array(entries)) => entries.iter().any(|entry| {
                         match entry {
                             Json::Object(_) => {
-                                (match crate::json::find("role", entry) {
+                                (match crate::json::find("role".to_string(), entry.clone()) {
                                     Some(Json::String(_)) | None => false,
                                     Some(_) => true,
-                                }) || (match crate::json::find("level", entry) {
+                                }) || (match crate::json::find("level".to_string(), entry.clone()) {
                                     Some(Json::Number(_)) | None => false,
                                     Some(_) => true,
                                 })
@@ -152,14 +152,14 @@ pub fn decode_images(
             let mime: Option<String> = match route.id.as_str() {
                 "meta-images" => {
                     // output_format, else the requested one, else webp
-                    let format = match crate::json::find("output_format", body) {
+                    let format = match crate::json::find("output_format".to_string(), body.clone()) {
                         Some(Json::String(format)) => format.clone(),
                         _ => requested_format.unwrap_or("webp").to_string(),
                     };
                     Some(format!("image/{}", format))
                 }
                 "openai-images" => {
-                    match crate::json::find("output_format", body) {
+                    match crate::json::find("output_format".to_string(), body.clone()) {
                         Some(Json::String(format)) => {
                             Some(format!("image/{}", format))
                         }
@@ -179,7 +179,7 @@ pub fn decode_images(
                     .iter()
                     .map(|(index, item)| {
                         let item_mime = if xai {
-                            match crate::json::find("mime_type", item) {
+                            match crate::json::find("mime_type".to_string(), (*item).clone()) {
                                 Some(Json::String(mime)) => Some(mime.clone()),
                                 _ => None,
                             }
@@ -201,7 +201,7 @@ pub fn decode_images(
             } else {
                 match items.first() {
                     Some(first) => {
-                        match crate::json::find("revised_prompt", first) {
+                        match crate::json::find("revised_prompt".to_string(), first.clone()) {
                             Some(Json::String(s)) => Some(s.clone()),
                             _ => None,
                         }
@@ -240,15 +240,15 @@ pub fn decode_images(
                     Some(obj(vec![kv(
                         "zai",
                         Some(obj(vec![
-                            kv("created", crate::json::find("created", body).cloned()),
-                            kv("id", crate::json::find("id", body).cloned()),
+                            kv("created", crate::json::find("created".to_string(), body.clone())),
+                            kv("id", crate::json::find("id".to_string(), body.clone())),
                             kv(
                                 "requestID",
-                                crate::json::find("request_id", body).cloned(),
+                                crate::json::find("request_id".to_string(), body.clone()),
                             ),
                             kv(
                                 "contentFilter",
-                                crate::json::find("content_filter", body).cloned(),
+                                crate::json::find("content_filter".to_string(), body.clone()),
                             ),
                         ])),
                     )]))
@@ -262,7 +262,7 @@ pub fn decode_images(
                data.image_base64/image_urls (data is an object there),
                Alibaba output.choices content image, Cloudflare result. */
             let strings = |name: &str, json: &Json| -> Vec<String> {
-                match crate::json::find(name, json) {
+                match crate::json::find(name.to_string(), json.clone()) {
                     Some(Json::Array(items)) => items
                         .iter()
                         .filter_map(|item| match item {
@@ -278,9 +278,9 @@ pub fn decode_images(
             let minimax_error: Option<Error> = if route.id != "minimax-images" {
                 None
             } else {
-                match crate::json::find("base_resp", body) {
+                match crate::json::find("base_resp".to_string(), body.clone()) {
                     Some(base_resp) => {
-                        match crate::json::find("status_code", base_resp)
+                        match crate::json::find("status_code".to_string(), base_resp.clone())
                             .and_then(|value| crate::json::as_float(value))
                         {
                             Some(code) if code != 0.0 => {
@@ -289,9 +289,9 @@ pub fn decode_images(
                                     "{} failed ({}): {}",
                                     route.name,
                                     code,
-                                    match crate::json::find("status_msg", base_resp) {
-                                        Some(Json::String(msg)) => msg.as_str(),
-                                        _ => "unknown error",
+                                    match crate::json::find("status_msg".to_string(), base_resp.clone()) {
+                                        Some(Json::String(msg)) => msg,
+                                        _ => "unknown error".to_string(),
                                     }
                                 );
                                 let operation = match code {
@@ -318,44 +318,37 @@ pub fn decode_images(
             }
             let images_result: Result<Vec<ImageTriple>, Error> =
                 match route.id.as_str() {
-                    "google-images" => match crate::json::find("candidates", body) {
+                    "google-images" => match crate::json::find("candidates".to_string(), body.clone()) {
                         Some(Json::Array(candidates)) => Ok(candidates
                             .iter()
                             .flat_map(|candidate| {
-                                match crate::json::find("content", candidate)
+                                match crate::json::find("content".to_string(), candidate.clone())
                                     .and_then(|content| {
-                                        crate::json::find("parts", content)
+                                        crate::json::find("parts".to_string(), content.clone())
                                     }) {
                                     Some(Json::Array(parts)) => parts
                                         .iter()
                                         .filter_map(|part| {
-                                            if crate::json::find("thought", part)
-                                                == Some(&Json::Bool(true))
+                                            if crate::json::find("thought".to_string(), part.clone())
+                                                == Some(Json::Bool(true))
                                             {
                                                 // Thought parts are drafts; only
                                                 // non-thought inlineData is final.
                                                 None
                                             } else {
-                                                match crate::json::find(
-                                                    "inlineData", part,
-                                                ) {
+                                                match crate::json::find("inlineData".to_string(), part.clone()) {
                                                     Some(inline) => {
-                                                        match crate::json::find(
-                                                            "data", inline,
-                                                        ) {
+                                                        match crate::json::find("data".to_string(), inline.clone()) {
                                                             Some(Json::String(
                                                                 data,
                                                             )) => Some((
                                                                 "b64".to_string(),
                                                                 data.clone(),
-                                                                match crate::json::find(
-                                                                    "mimeType",
-                                                                    inline,
-                                                                ) {
+                                                                match crate::json::find("mimeType".to_string(), inline.clone()) {
                                                                     Some(Json::String(mime)) => {
                                                                         Some(mime.clone())
                                                                     }
-                                                                    _ => sniff_image_mime(data),
+                                                                    _ => sniff_image_mime(&data),
                                                                 },
                                                             )),
                                                             _ => None,
@@ -372,9 +365,9 @@ pub fn decode_images(
                             .collect()),
                         _ => Ok(Vec::new()),
                     },
-                    "minimax-images" => match crate::json::find("data", body) {
+                    "minimax-images" => match crate::json::find("data".to_string(), body.clone()) {
                         Some(data) => collect(
-                            strings("image_base64", data)
+                            strings("image_base64", &data)
                                 .iter()
                                 .enumerate()
                                 .map(|(index, value)| {
@@ -395,7 +388,7 @@ pub fn decode_images(
                         )
                         .map(|mut b64| {
                             b64.extend(
-                                strings("image_urls", data)
+                                strings("image_urls", &data)
                                     .into_iter()
                                     .map(|value| ("url".to_string(), value, None)),
                             );
@@ -404,20 +397,20 @@ pub fn decode_images(
                         None => Ok(Vec::new()),
                     },
                     "alibaba-images" => {
-                        match crate::json::find("output", body).and_then(|output| {
-                            crate::json::find("choices", output)
+                        match crate::json::find("output".to_string(), body.clone()).and_then(|output| {
+                            crate::json::find("choices".to_string(), output.clone())
                         }) {
                             Some(Json::Array(choices)) => Ok(choices
                                 .iter()
                                 .flat_map(|choice| {
-                                    match crate::json::find("message", choice)
+                                    match crate::json::find("message".to_string(), choice.clone())
                                         .and_then(|message| {
-                                            crate::json::find("content", message)
+                                            crate::json::find("content".to_string(), message.clone())
                                         }) {
                                         Some(Json::Array(content)) => content
                                             .iter()
                                             .filter_map(|item| {
-                                                match crate::json::find("image", item)
+                                                match crate::json::find("image".to_string(), item.clone())
                                                 {
                                                     Some(Json::String(url)) => {
                                                         Some((
@@ -438,15 +431,15 @@ pub fn decode_images(
                         }
                     }
                     "cloudflare-workers-ai-images" => {
-                        match crate::json::find("result", body) {
+                        match crate::json::find("result".to_string(), body.clone()) {
                             Some(result @ Json::Object(_)) => {
-                                match crate::json::find("image", result) {
+                                match crate::json::find("image".to_string(), result.clone()) {
                                     Some(Json::String(data)) => {
-                                        if valid_base64(data) {
+                                        if valid_base64(&data) {
                                             Ok(vec![(
                                                 "b64".to_string(),
                                                 data.clone(),
-                                                sniff_image_mime(data),
+                                                sniff_image_mime(&data),
                                             )])
                                         } else {
                                             Err(invalid_output(format!(
@@ -461,7 +454,7 @@ pub fn decode_images(
                             Some(Json::String(data)) => Ok(vec![(
                                 "b64".to_string(),
                                 data.clone(),
-                                sniff_image_mime(data),
+                                sniff_image_mime(&data),
                             )]),
                             _ => Ok(Vec::new()),
                         }
@@ -472,14 +465,14 @@ pub fn decode_images(
             if images.is_empty() {
                 if route.id == "google-images" {
                     let candidates: Vec<Json> =
-                        match crate::json::find("candidates", body) {
+                        match crate::json::find("candidates".to_string(), body.clone()) {
                             Some(Json::Array(candidates)) => candidates.clone(),
                             _ => Vec::new(),
                         };
                     let finish_reasons: Vec<String> = candidates
                         .iter()
                         .filter_map(|candidate| {
-                            match crate::json::find("finishReason", candidate) {
+                            match crate::json::find("finishReason".to_string(), candidate.clone()) {
                                 Some(Json::String(reason)) => Some(reason.clone()),
                                 _ => None,
                             }
@@ -510,8 +503,8 @@ pub fn decode_images(
                             ),
                         });
                     }
-                    match crate::json::find("promptFeedback", body).and_then(
-                        |feedback| crate::json::find("blockReason", feedback),
+                    match crate::json::find("promptFeedback".to_string(), body.clone()).and_then(
+                        |feedback| crate::json::find("blockReason".to_string(), feedback.clone()),
                     ) {
                         Some(Json::String(reason)) => Err(Error {
                             operation: "media.content_policy".to_string(),
@@ -519,12 +512,9 @@ pub fn decode_images(
                                 "{} blocked the request ({}){}",
                                 route.name,
                                 reason,
-                                match crate::json::find("promptFeedback", body)
+                                match crate::json::find("promptFeedback".to_string(), body.clone())
                                     .and_then(|feedback| {
-                                        crate::json::find(
-                                            "blockReasonMessage",
-                                            feedback,
-                                        )
+                                        crate::json::find("blockReasonMessage".to_string(), feedback.clone())
                                     }) {
                                     Some(Json::String(msg)) => {
                                         format!(": {}", msg)
@@ -535,18 +525,18 @@ pub fn decode_images(
                         }),
                         _ => {
                             let reply = candidates.iter().find_map(|candidate| {
-                                match crate::json::find("content", candidate)
+                                match crate::json::find("content".to_string(), candidate.clone())
                                     .and_then(|content| {
-                                        crate::json::find("parts", content)
+                                        crate::json::find("parts".to_string(), content.clone())
                                     }) {
                                     Some(Json::Array(parts)) => {
                                         parts.iter().find_map(|part| {
-                                            if crate::json::find("thought", part)
-                                                == Some(&Json::Bool(true))
+                                            if crate::json::find("thought".to_string(), part.clone())
+                                                == Some(Json::Bool(true))
                                             {
                                                 None
                                             } else {
-                                                match crate::json::find("text", part)
+                                                match crate::json::find("text".to_string(), part.clone())
                                                 {
                                                     Some(Json::String(text))
                                                         if text.trim() != "" =>
@@ -583,9 +573,9 @@ pub fn decode_images(
                         }
                     }
                 } else if route.id == "minimax-images" {
-                    let failed = match crate::json::find("metadata", body)
+                    let failed = match crate::json::find("metadata".to_string(), body.clone())
                         .and_then(|metadata| {
-                            crate::json::find("failed_count", metadata)
+                            crate::json::find("failed_count".to_string(), metadata.clone())
                         }) {
                         Some(Json::Number(n)) => n.parse::<f64>().unwrap_or(0.0),
                         Some(Json::String(n)) => n.parse::<f64>().unwrap_or(0.0),
@@ -619,9 +609,9 @@ pub fn decode_images(
             } else {
                 let native = match route.id.as_str() {
                     "cloudflare-workers-ai-images" => {
-                        match crate::json::find("result", body) {
+                        match crate::json::find("result".to_string(), body.clone()) {
                             Some(result) => {
-                                match crate::json::find("usage", result) {
+                                match crate::json::find("usage".to_string(), result.clone()) {
                                     Some(usage) => Some(obj(vec![kv(
                                         "cloudflare-workers-ai",
                                         Some(obj(vec![kv(
@@ -640,35 +630,35 @@ pub fn decode_images(
                         Some(obj(vec![
                             kv(
                                 "requestID",
-                                crate::json::find("request_id", body).cloned(),
+                                crate::json::find("request_id".to_string(), body.clone()),
                             ),
-                            kv("usage", crate::json::find("usage", body).cloned()),
+                            kv("usage", crate::json::find("usage".to_string(), body.clone())),
                         ])),
                     )])),
                     "minimax-images" => {
-                        let metadata = crate::json::find("metadata", body);
+                        let metadata = crate::json::find("metadata".to_string(), body.clone());
                         Some(obj(vec![kv(
                             "minimax",
                             Some(obj(vec![
                                 kv(
                                     "id",
-                                    match crate::json::find("id", body) {
+                                    match crate::json::find("id".to_string(), body.clone()) {
                                         Some(Json::Null) => None,
-                                        other => other.cloned(),
+                                        other => other,
                                     },
                                 ),
                                 kv(
                                     "successCount",
-                                    metadata.and_then(|metadata| {
-                                        crate::json::find("success_count", metadata)
-                                            .cloned()
+                                    metadata.clone().and_then(|metadata| {
+                                        crate::json::find("success_count".to_string(), metadata.clone())
+                                            
                                     }),
                                 ),
                                 kv(
                                     "failedCount",
                                     metadata.and_then(|metadata| {
-                                        crate::json::find("failed_count", metadata)
-                                            .cloned()
+                                        crate::json::find("failed_count".to_string(), metadata.clone())
+                                            
                                     }),
                                 ),
                             ])),
@@ -689,7 +679,7 @@ pub fn decode_images(
 
 // ---------- speech ----------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct SpeechRequest {
     pub model: String,
     pub text: String,
@@ -760,7 +750,7 @@ pub fn native_string(r: &SpeechRequest, key: &str) -> Option<String> {
     match r
         .native
         .as_ref()
-        .and_then(|native| crate::json::find(key, native))
+        .and_then(|native| crate::json::find(key.to_string(), native.clone()))
     {
         Some(Json::String(value)) => Some(value.clone()),
         _ => None,
@@ -770,7 +760,7 @@ pub fn native_string(r: &SpeechRequest, key: &str) -> Option<String> {
 pub fn native_number(r: &SpeechRequest, key: &str) -> Option<f64> {
     r.native
         .as_ref()
-        .and_then(|native| crate::json::find(key, native))
+        .and_then(|native| crate::json::find(key.to_string(), native.clone()))
         .and_then(|value| crate::json::as_float(value))
 }
 

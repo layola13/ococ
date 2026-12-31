@@ -51,7 +51,7 @@ rt_stitch( rt_stitch( rt_stitch( {
                                                change. */
                                             match (shown_dialog).clone() /* deref */ {
                                             Some(shown) if ((shown == dialog) && (match ((state).clone() /* deref */).dialog {
-                                            Some((crate::tui_app::TuiApp::Plugin_dialog, current)) => {
+                                            Some((crate::tui_app::DialogKind::Plugin_dialog, current)) => {
                                             (current == dialog)
                                             }, _ => { false
                                             }
@@ -70,10 +70,10 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }, Set((size, centered)) => {
                                             wait(crate::tui_plugin_js::DialogRequest /* RT-TODO: record type inferred (ambiguous) */ {
                                             size: (match size {
-                                            "large" => { crate::tui_dialog::TuiDialog::Large
+                                            "large" => { crate::tui_dialog::Size::Large
                                             }, "xlarge" => {
-                                            crate::tui_dialog::TuiDialog::Xlarge
-                                            }, _ => { crate::tui_dialog::TuiDialog::Medium
+                                            crate::tui_dialog::Size::Xlarge
+                                            }, _ => { crate::tui_dialog::Size::Medium
                                             }
                                             }), centered: centered, .. (dialog).clone()
                                             }
@@ -159,8 +159,8 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }, Hover((x, y)) => {
                                             ({ let mut (dialog, action) = crate::tui_dialog::mouse_step((crate::tui_app::width((state).clone() /* deref */)),
                                             (crate::tui_app::height((state).clone() /* deref */)), dialog,
-                                            crate::tui_dialog::TuiDialog::Mouse_move, x, y); match action {
-                                            crate::tui_dialog::TuiDialog::Mouse_continue => {
+                                            crate::tui_dialog::MouseKind::Mouse_move, x, y); match action {
+                                            crate::tui_dialog::MouseAction::Mouse_continue => {
                                             wait(dialog)
                                             }, _ => { wait(dialog)
                                             }
@@ -176,11 +176,11 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }))))
                                             }, Mouse((kind, (x, y), _)) => {
                                             ({ let mut mouse_kind = match kind {
-                                            Drag => { Some(crate::tui_dialog::TuiDialog::Mouse_move)
+                                            Drag => { Some(crate::tui_dialog::MouseKind::Mouse_move)
                                             }, Press(Left) => {
-                                            Some(crate::tui_dialog::TuiDialog::Mouse_down)
+                                            Some(crate::tui_dialog::MouseKind::Mouse_down)
                                             }, Release => {
-                                            Some(crate::tui_dialog::TuiDialog::Mouse_up)
+                                            Some(crate::tui_dialog::MouseKind::Mouse_up)
                                             }, _ => { None
                                             }
                                             }; match mouse_kind {
@@ -189,18 +189,18 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             ({ let mut (dialog, action) = crate::tui_dialog::mouse_step((crate::tui_app::width((state).clone() /* deref */)),
                                             (crate::tui_app::height((state).clone() /* deref */)), dialog,
                                             mouse_kind, x, y); match action {
-                                            crate::tui_dialog::TuiDialog::Mouse_continue => {
+                                            crate::tui_dialog::MouseAction::Mouse_continue => {
                                             wait(dialog)
-                                            }, crate::tui_dialog::TuiDialog::Mouse_close => {
+                                            }, crate::tui_dialog::MouseAction::Mouse_close => {
                                             Json::Null
-                                            }, crate::tui_dialog::TuiDialog::Mouse_footer(index) => {
+                                            }, crate::tui_dialog::MouseAction::Mouse_footer(index) => {
                                             if (request.kind == "alert") {
                                             Json::Null
                                             }  else { { { trigger_action(dialog, index); wait(dialog)
                                             }
                                             }
                                             }
-                                            }, crate::tui_dialog::TuiDialog::Mouse_button(index) => {
+                                            }, crate::tui_dialog::MouseAction::Mouse_button(index) => {
                                             (match /* DialogButtons onMouseUp runs the button */ request.kind {
                                             "confirm" => { Json::Bool(((index == 1)))
                                             }, "prompt" => {
@@ -208,7 +208,7 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }, _ => { Json::Null
                                             }
                                             })
-                                            }, crate::tui_dialog::TuiDialog::Mouse_select(value) => {
+                                            }, crate::tui_dialog::MouseAction::Mouse_select(value) => {
                                             answer(dialog, value)
                                             }
                                             }
@@ -240,7 +240,7 @@ rt_stitch( rt_stitch( rt_stitch( {
                                                that is a new line, not a swallowed key (lines would
                                                concatenate) */
                                             (request.multiline && crate::tui_notty::is_newline(event)) {
-                                            crate::tui_dialog::TuiDialog::Enter
+                                            crate::tui_dialog::Key::Enter
                                             }  else { crate::tui_notty::dialog_key_of_event(event)
                                             }; { let mut action_index = /* DialogSelect actions: bound keys trigger without closing; selection-required needs a selection */ match crate::tui_app::event_key_string(event) {
                                             None => { None
@@ -267,7 +267,7 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             ("select", _, Some(index)) => {
                                             { trigger_action(dialog, index); wait(dialog)
                                             }
-                                            }, ("confirm", crate::tui_dialog::TuiDialog::Left | crate::tui_dialog::TuiDialog::Right | crate::tui_dialog::TuiDialog::Tab,
+                                            }, ("confirm", crate::tui_dialog::Key::Left | crate::tui_dialog::Key::Right | crate::tui_dialog::Key::Tab,
                                             _) => { wait(crate::mini_service::MenuState /* RT-TODO: record type inferred (ambiguous) */ {
                                             selected: (if (dialog.selected == 1) {
                                             0
@@ -275,7 +275,7 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }), .. (dialog).clone()
                                             }
                                             /* RT-TODO: record update */)
-                                            }, ("confirm", crate::tui_dialog::TuiDialog::Escape, _) => {
+                                            }, ("confirm", crate::tui_dialog::Key::Escape, _) => {
                                             if
                                             /* DialogConfirm binds escape to cancel only under new
                                                designs; legacy escape is the generic dialog close,
@@ -284,15 +284,15 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             Json::Bool(false)
                                             }  else { Json::Null
                                             }
-                                            }, ("confirm", crate::tui_dialog::TuiDialog::Enter, _) => {
+                                            }, ("confirm", crate::tui_dialog::Key::Enter, _) => {
                                             Json::Bool(((dialog.selected == 1)))
-                                            }, ("confirm", crate::tui_dialog::TuiDialog::Char("y" | "Y"),
+                                            }, ("confirm", crate::tui_dialog::Key::Char("y" | "Y"),
                                             _) => { Json::Bool(true)
-                                            }, ("confirm", crate::tui_dialog::TuiDialog::Char("n" | "N"),
+                                            }, ("confirm", crate::tui_dialog::Key::Char("n" | "N"),
                                             _) => { Json::Bool(false)
-                                            }, ("prompt", crate::tui_dialog::TuiDialog::Ctrl_s, _) if request.multiline =>
+                                            }, ("prompt", crate::tui_dialog::Key::Ctrl_s, _) if request.multiline =>
                                             { Json::String(dialog.filter)
-                                            }, ("prompt", crate::tui_dialog::TuiDialog::Enter, _) if request.multiline =>
+                                            }, ("prompt", crate::tui_dialog::Key::Enter, _) if request.multiline =>
                                             { { let mut cursor = /* Enter adds a line in the multiline textbox; Ctrl+S (or clicking Submit) submits */ max_generic(0,
                                             (min_generic((string_length(dialog.filter)), dialog.filter_cursor))); wait(crate::tui_dialog::State {
                                             filter: string_cat(string_sub(dialog.filter, 0, cursor), string_cat("\n",
@@ -301,22 +301,22 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }
                                             /* RT-TODO: record update */)
                                             }
-                                            }, ("prompt", crate::tui_dialog::TuiDialog::Enter, _) => {
+                                            }, ("prompt", crate::tui_dialog::Key::Enter, _) => {
                                             Json::String(dialog.filter)
-                                            }, ("alert" | "show", crate::tui_dialog::TuiDialog::Enter, _) =>
+                                            }, ("alert" | "show", crate::tui_dialog::Key::Enter, _) =>
                                             { Json::Null
-                                            }, (_, crate::tui_dialog::TuiDialog::Ctrl_c, _) if (dialog.filter != "") =>
+                                            }, (_, crate::tui_dialog::Key::Ctrl_c, _) if (dialog.filter != "") =>
                                             { wait(crate::tui_dialog::State {
                                             filter: "", filter_cursor: 0, selected: 0, .. (dialog).clone()
                                             }
                                             /* RT-TODO: record update */)
-                                            }, (_, crate::tui_dialog::TuiDialog::Escape | crate::tui_dialog::TuiDialog::Ctrl_c,
+                                            }, (_, crate::tui_dialog::Key::Escape | crate::tui_dialog::Key::Ctrl_c,
                                             _) => { if ((request.kind == "select") && request.return_filter) {
                                             Json::Object(vec![("index", Json::Null), ("filter", Json::String(dialog.filter))])
                                             }  else { Json::Null
                                             }
                                             }, _ => { { let mut dialog = match key {
-                                            crate::tui_dialog::TuiDialog::Char(_) if (prompt_pristine).clone() /* deref */ =>
+                                            crate::tui_dialog::Key::Char(_) if (prompt_pristine).clone() /* deref */ =>
                                             { { prompt_pristine = false; crate::tui_dialog::State {
                                             filter: "", filter_cursor: 0, .. (dialog).clone()
                                             }
@@ -327,11 +327,11 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }
                                             }; { let mut (dialog, action) = crate::tui_dialog::step_bound(((state).clone() /* deref */).screens.keybinds,
                                             (crate::tui_app::event_key_string(event)), dialog, key); match action {
-                                            crate::tui_dialog::TuiDialog::Close => {
+                                            crate::tui_dialog::Action::Close => {
                                             Json::Null
-                                            }, crate::tui_dialog::TuiDialog::Select(value) => {
+                                            }, crate::tui_dialog::Action::Select(value) => {
                                             answer(dialog, value)
-                                            }, crate::tui_dialog::TuiDialog::Continue => {
+                                            }, crate::tui_dialog::Action::Continue => {
                                             { let mut dialog = /* custom search re-runs on every filter change */ match (request.kind,
                                             request.search_fn) {
                                             ("select", Some(search)) => {
@@ -634,19 +634,19 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }
                                             })))), option((crate::i18n::tr("Save")), (Some("Persist and recompute Cost")))],
                                             (if priced { vec![option((crate::i18n::tr((match price.source {
-                                            crate::token_price::TokenPrice::Manual => {
+                                            crate::token_price::Source::Manual => {
                                             "Clear hand-set price"
-                                            }, crate::token_price::TokenPrice::Openrouter => {
+                                            }, crate::token_price::Source::Openrouter => {
                                             "Clear fetched price"
                                             }
                                             }))), (Some("Restore the catalog cost for this model")))]
                                             }  else { Vec::new()
                                             })); { let mut source_note = match (price.source, price.fetched_at) {
-                                        (crate::token_price::TokenPrice::Openrouter, Some(fetched_at)) =>
+                                        (crate::token_price::Source::Openrouter, Some(fetched_at)) =>
                                         { format!(" Source: OpenRouter, fetched {}.", (crate::token_price::format_fetched_at(fetched_at)))
-                                        }, (crate::token_price::TokenPrice::Openrouter, None) => {
+                                        }, (crate::token_price::Source::Openrouter, None) => {
                                         " Source: OpenRouter."
-                                        }, (crate::token_price::TokenPrice::Manual, _) => {
+                                        }, (crate::token_price::Source::Manual, _) => {
                                         if priced { " Source: hand-set."
                                         }  else { ""
                                         }
@@ -698,10 +698,10 @@ rt_stitch( rt_stitch( rt_stitch( {
                                             }
                                             }, 1 => { { update(crate::token_price::Source {
                                             currency: (match price.currency {
-                                            crate::token_price::TokenPrice::CNY => {
-                                            crate::token_price::TokenPrice::USD
-                                            }, crate::token_price::TokenPrice::USD => {
-                                            crate::token_price::TokenPrice::CNY
+                                            crate::token_price::Currency::CNY => {
+                                            crate::token_price::Currency::USD
+                                            }, crate::token_price::Currency::USD => {
+                                            crate::token_price::Currency::CNY
                                             }
                                             }), .. (price).clone()
                                             }

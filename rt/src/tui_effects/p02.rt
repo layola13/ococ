@@ -1,62 +1,62 @@
 // Ported from lib/tui_effects.ml (ococ 0.1.249)
 // part 02 of tui_effects
+use super::*;
 use super::{p01::*};
 
-pub fn utf16le_bom<T0>(text: T0) {
-  let buffer = crate::buffer::create((2 + (2 * crate::string::length(text)))) ;
-  crate::buffer::add_string(buffer, "\xff\xfe");
-  let add_unit unit =
-    crate::buffer::add_char(buffer, (crate::char::chr((unit & 0xff))));
-    crate::buffer::add_char(buffer, (crate::char::chr((unit >> 8))))
-  ;
-  let /*RT-TODO rec*/ go i =
-    if i < crate::string::length(text) { {
-      let byte = crate::char::code(text).[i] ;
-      let cp, width =
-        if byte < 0x80 { (byte, 1)
-        } else { if byte < 0xe0 && i + 1 < crate::string::length(text) {
-          (((byte & 0x1f) << 6) | (crate::char::code(text).[i + 1] & 0x3f), 2)
-        } else { if byte < 0xf0 && i + 2 < crate::string::length(text) {
-          ( ((byte & 0x0f) << 12)
-            | ((crate::char::code(text).[i + 1] & 0x3f) << 6)
-            | (crate::char::code(text).[i + 2] & 0x3f),
-            3 )
-        } else { if i + 3 < crate::string::length(text) {
-          ( ((byte & 0x07) << 18)
-            | ((crate::char::code(text).[i + 1] & 0x3f) << 12)
-            | ((crate::char::code(text).[i + 2] & 0x3f) << 6)
-            | (crate::char::code(text).[i + 3] & 0x3f),
-            4 )
-        } else { (0xfffd, 1)
-      ;
-      if cp < 0x10000 { add_unit cp
-      } else { {
-        let v = cp - 0x10000 ;
-        add_unit (0xd800 | (v >> 10));
-        add_unit (0xdc00 | (v & 0x3ff))
-      };
-      go (i + width)
+// clip.exe decodes stdin in the console ANSI/OEM codepage unless
+// a UTF-16LE BOM says otherwise; raw UTF-8 Chinese pastes as
+// mojibake on WSL. Encode UTF-8 input as UTF-16LE with BOM.
+pub fn utf16le_bom(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut buffer: Vec<u8> = vec![0xff, 0xfe];
+    let mut add_unit = |buffer: &mut Vec<u8>, unit: i64| {
+        buffer.push((unit & 0xff) as u8);
+        buffer.push((unit >> 8) as u8);
+    };
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i] as i64;
+        let (cp, width) = if byte < 0x80 {
+            (byte, 1)
+        } else if byte < 0xe0 && i + 1 < bytes.len() {
+            (((byte & 0x1f) << 6) | (bytes[i + 1] as i64 & 0x3f), 2)
+        } else if byte < 0xf0 && i + 2 < bytes.len() {
+            (((byte & 0x0f) << 12) | ((bytes[i + 1] as i64 & 0x3f) << 6)
+                | (bytes[i + 2] as i64 & 0x3f), 3)
+        } else if i + 3 < bytes.len() {
+            (((byte & 0x07) << 18) | ((bytes[i + 1] as i64 & 0x3f) << 12)
+                | ((bytes[i + 2] as i64 & 0x3f) << 6)
+                | (bytes[i + 3] as i64 & 0x3f), 4)
+        } else { (0xfffd, 1) };
+        if cp < 0x10000 {
+            add_unit(&mut buffer, cp);
+        } else {
+            let v = cp - 0x10000;
+            add_unit(&mut buffer, 0xd800 | (v >> 10));
+            add_unit(&mut buffer, 0xdc00 | (v & 0x3ff));
+        }
+        i += width;
     }
-  ;
-  go 0;
-  crate::buffer::contents(buffer)
+    // RT-TODO: UTF-16LE bytes are not valid UTF-8; the OCaml
+    // string carried raw bytes. Lossy conversion keeps the BOM
+    // and ASCII units but mangles high bytes until the run
+    // channel takes bytes.
+    String::from_utf8_lossy(&buffer).into_owned()
+}
 
 // Host tools per OS live in Platform.Clipboard; on Linux the
 // historical candidate order is preserved there.
+pub fn clipboard_commands() -> Vec<String> {
+    crate::platform::clipboard::write_commands()
 }
 
-
-}}}}}}
-pub fn clipboard_commands() {
- crate::platform::clipboard::write_commands(())
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn command_exists<T0>(command: T0) {
-  let name = crate::list::hd((crate::string::split_on_char(' ', command))) ;
-  crate::sys::command
-    ("command -v "  /*RT-TODO concat*/ +  crate::filename::quote(name)  /*RT-TODO concat*/ +  " >"  /*RT-TODO concat*/ +  crate::platform::process::devnull_path  /*RT-TODO concat*/ +  " 2>&1")
-  = 0
+pub fn command_exists(command: &str) -> bool {
+    let name = rt_string_split_on_char(b' ', command)[0].clone();
+    // RT-STUB: Sys.command (rt_sys_command panics loud)
+    rt_sys_command("command -v ".to_string()
+        + &rt_filename_quote(&name) + " >"
+        + crate::platform::process::devnull_path() + " 2>&1") == 0
+}
 
 // Original clipboard.ts writes destination "all-available": host
 // clipboard AND terminal OSC 52, skipping the process host in a
@@ -66,214 +66,227 @@ pub fn command_exists<T0>(command: T0) {
 // tool (xclip without DISPLAY on Cloud Shell) suppressed OSC 52
 // entirely, and clip.exe alone garbled UTF-8 on WSL.
 // [emit]/[run]/[env]/[exists] are injectable for tests.
+pub fn copy_to_clipboard(
+        emit: Option<Box<dyn Fn(String) + Drop>>,
+        env: Option<Box<dyn Fn(&str) -> Option<String> + Drop>>,
+        exists: Option<Box<dyn Fn(&str) -> bool + Drop>>,
+        run: Option<Box<dyn Fn(&str, &str) -> bool + Drop>>,
+        text: &str) -> bool {
+    let emit: Box<dyn Fn(String) + Drop> = emit.unwrap_or_else(|| {
+        Box::new(|text: String| {
+            // Raw fd write loop, like Tui_notty.write_frame: the
+            // OCaml stdout channel buffers and chunks large
+            // payloads, so a concurrent frame write could
+            // interleave inside the OSC 52 sequence and corrupt
+            // it.
+            // RT-STUB: Unix.isatty/write (loud panics)
+            if rt_unix_isatty(1) {
+                let _ = rt_try(|| {
+                    let mut offset = 0;
+                    while offset < rt_string_length(&text) {
+                        let written = rt_unix_write(1,
+                            text.as_bytes().to_vec(), offset,
+                            rt_string_length(&text) - offset);
+                        if written > 0 { offset += written; }
+                        else { break; }
+                    }
+                });
+            }
+        })
+    });
+    let env: Box<dyn Fn(&str) -> Option<String> + Drop> =
+        env.unwrap_or_else(|| Box::new(|name: &str| {
+            rt_sys_getenv_opt(name)
+        }));
+    let exists: Box<dyn Fn(&str) -> bool + Drop> =
+        exists.unwrap_or_else(|| Box::new(|command: &str| {
+            command_exists(command)
+        }));
+    let run: Box<dyn Fn(&str, &str) -> bool + Drop> =
+        run.unwrap_or_else(|| {
+            Box::new(|command: &str, text: &str| {
+                // Not open_process_out: its parent write end is
+                // not close-on-exec, so a concurrent long-lived
+                // spawn would inherit it and the clipboard tool
+                // (xclip reads to EOF) would never see stdin
+                // close.
+                // RT-STUB: Unix.pipe/openfile/close/waitpid and
+                // Platform.Process.create_process (loud panics)
+                let (stdin_read, stdin_write) = rt_unix_pipe();
+                let devnull = rt_unix_openfile(
+                    crate::platform::process::devnull_path(),
+                    vec![rt_unix_o__w_r_o_n_l_y], 0o600);
+                let argv = crate::platform::clipboard::argv_of_command(
+                    command);
+                let _ = (stdin_read, stdin_write, devnull, argv, text);
+                panic!("RT-STUB: clipboard host process spawn")
+            })
+        });
+    // Original strips NUL before any destination.
+    let text = rt_string_concat("",
+        rt_string_split_on_char(0, text));
+    emit(osc52_sequences(&*env, &text));
+    // tmux route: load-buffer -w makes the tmux server send the
+    // buffer to the attached client's clipboard (OSC 52) even
+    // under stock defaults where both raw OSC 52 forwarding and
+    // DCS passthrough are off -- the Google Cloud Shell setup.
+    // This is a terminal route, not a host route, so it runs in
+    // remote sessions too.
+    if env("TMUX").is_some() && exists("tmux load-buffer -w -") {
+        let _ = rt_try(|| run("tmux load-buffer -w -", &text));
+    }
+    let remote = env("SSH_CONNECTION").is_some()
+        || env("SSH_CLIENT").is_some() || env("SSH_TTY").is_some()
+        || env("MOSH_CONNECTION").is_some();
+    if remote { return true; }
+    // On WSL the Windows clipboard is clip.exe; WSLg's
+    // X11/Wayland bridges (xclip/wl-copy) sync unreliably and
+    // garble.
+    let wsl = env("WSL_DISTRO_NAME").is_some()
+        || env("WSL_INTEROP").is_some();
+    let commands = if wsl {
+        crate::platform::clipboard::write_commands_for(
+            crate::platform::Os::Linux, true)
+    } else {
+        // A display tool without its display can only fail (and
+        // used to shadow working later candidates); skip it and
+        // try each remaining candidate until one accepts.
+        clipboard_commands().into_iter().filter(|command| {
+            if command == "wl-copy" {
+                env("WAYLAND_DISPLAY").is_some()
+            } else if command == "xclip -selection clipboard"
+                    || command == "xsel --clipboard --input" {
+                env("DISPLAY").is_some()
+            } else { true }
+        }).collect()
+    };
+    for command in commands.iter() {
+        if !exists(command) { continue; }
+        let payload = if command == "clip.exe" {
+            utf16le_bom(&text)
+        } else { text.clone() };
+        // Terminal routes already attempted; host failure
+        // must not fail the copy.
+        if rt_try(|| run(command, &payload)).unwrap_or(false) {
+            break;
+        }
+    }
+    true
 }
 
-// RT-TODO: labelled/optional params (defaults preserved in original header below); call sites must pass all params
-// let copy_to_clipboard
-//     ?(emit =
-//       |text|
-//         // Raw fd write loop_, like Tui_notty.write_frame: the
-// // OCaml stdout channel buffers and chunks large payloads,
-// // so a concurrent frame write could interleave inside
-// // the OSC 52 sequence and corrupt it.
-//         if crate::unix::isatty(crate)::unix::stdout {
-//           /*RT-TODO try*/
-//             let bytes = crate::bytes::of_string(text) ;
-//             let /*RT-TODO rec*/ go offset =
-//               if offset < crate::bytes::length(bytes) {
-//                 let written =
-//                   crate::unix::write(crate)::unix::stdout bytes offset
-//                     (crate::bytes::length(bytes) - offset)
-//                 ;
-//                 if written > 0 { go (offset + written)
-//             ;
-//             go 0
-//           /*RT-TODO with*/ crate::unix::unix_error(_) -> ())
-//     ?(env = crate::sys::getenv_opt) ?(exists = command_exists)
-//     ?(run = |command, text|
-//       // Not open_process_out: its parent write end is not
-// // close-on-exec, so a concurrent long-lived spawn would
-// // inherit it and the clipboard tool (xclip reads to EOF)
-// // would never see stdin close.
-//       let stdin_read, stdin_write = crate::unix::pipe , true () ;
-//       // Tool chatter (xclip "Can't open display") must not paint
-// // over the TUI frame.
-//       let devnull =
-//         crate::unix::openfile(crate)::platform::process::devnull_path [ crate::unix::o__w_r_o_n_l_y ] 0o600
-//       ;
-//       let argv = crate::platform::clipboard::argv_of_command(command) ;
-//       let pid =
-//         crate::platform::process::create_process(argv).(0) argv stdin_read devnull devnull
-//       ;
-//       crate::unix::close(stdin_read);
-//       crate::unix::close(devnull);
-//       let channel = crate::unix::out_channel_of_descr(stdin_write) ;
-//       output_string channel text;
-//       close_out channel;
-//       snd (crate::unix::waitpid Vec::new() pid) = crate::unix::w_e_x_i_t_e_d(0))
-//     text: 
-pub fn copy_to_clipboard<T0, T1, T2, T3, T4>(emit: T0, env: T1, exists: T2, run: T3, text: T4) {
-  // Original strips NUL before any destination.
-  let text = crate::string::concat("", (crate::string::split_on_char '\000' text)) ;
-  emit (osc52_sequences env text);
-  // tmux route: load-buffer -w makes the tmux server send the
-// buffer to the attached client's clipboard (OSC 52) even
-// under stock defaults where both raw OSC 52 forwarding and
-// DCS passthrough are off -- the Google Cloud Shell setup.
-// This is a terminal route, not a host route, so it runs in
-// remote sessions too.
-  if env "TMUX" != None && exists "tmux load-buffer -w -" {
-    let _ = (/*RT-TODO try*/ run "tmux load-buffer -w -" text /*RT-TODO with*/ _ -> false);
-  let remote =
-    env "SSH_CONNECTION" != None || env "SSH_CLIENT" != None
-    || env "SSH_TTY" != None || env "MOSH_CONNECTION" != None
-  ;
-  if remote { true
-  } else {
-    // On WSL the Windows clipboard is clip.exe; WSLg's X11/Wayland
-// bridges (xclip/wl-copy) sync unreliably and garble.
-    let wsl = env "WSL_DISTRO_NAME" != None || env "WSL_INTEROP" != None ;
-    let commands =
-      if wsl { crate::platform::clipboard::write_commands_for(crate)::platform::linux , true
-      } else {
-        // A display tool without its display can only fail (and
-// used to shadow working later candidates); skip it and
-// try each remaining candidate until one accepts.
-        crate::list::filter
-          (|command|
-            if command = "wl-copy" { env "WAYLAND_DISPLAY" != None
-            } else { if
-              command:  "xclip -selection clipboard"
-              || command = "xsel --clipboard --input"
-            { env "DISPLAY" != None
-            } else { true)
-          clipboard_commands
-    ;
-    let /*RT-TODO rec*/ try_commands = match arg0 {
-      Vec::new() => (),
-      [command, rest @ ..] =>
-          if !(exists command) { try_commands rest
-          } else {
-            let payload =
-              if command = "clip.exe" { utf16le_bom text } else { text
-            ;
-            // Terminal routes already attempted; host failure
-// must not fail the copy.
-            if /*RT-TODO try*/ run command payload /*RT-TODO with*/ _ -> false { ()
-            } else { try_commands rest,
-    }
-    ;
-    try_commands commands;
-    true
-
 // util/open openUrl: platform opener, best effort
-
-
-}}}}}}}}}
-pub fn open_url<T0>(url: T0) {
-  match crate::platform::open::argv(url) {
-  None => false,
-  Some(argv) => (
-      /*RT-TODO try*/
-        let devnull =
-          crate::unix::openfile(crate)::platform::process::devnull_path
-            [ crate::unix::o__w_r_o_n_l_y, crate::unix::o__c_l_o_e_x_e_c ] 0o600
-        ;
-        crate::fun::protect
-          , (|| /*RT-TODO try*/ crate::unix::close(devnull) /*RT-TODO with*/ _ -> ())
-          (||
-            let _ = (crate::platform::process::spawn , argv.(0) argv
-                 , crate::unix::stdin , devnull , devnull ());
-            true)
-      /*RT-TODO with*/ _ -> false)
+pub fn open_url(url: &str) -> bool {
+    match crate::platform::open::argv(url) {
+        None => false,
+        Some(argv) => {
+            // RT-STUB: Unix.openfile/close + Platform.Process.spawn
+            rt_try(|| {
+                let devnull = rt_unix_openfile(
+                    crate::platform::process::devnull_path(),
+                    vec![rt_unix_o__w_r_o_n_l_y, rt_unix_o__c_l_o_e_x_e_c], 0o600);
+                let _ = (devnull, argv);
+                panic!("RT-STUB: Platform.Process.spawn")
+            }).unwrap_or(false)
+        }
+    }
+}
 
 // --- Rename submit ---
-}}
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum RenameResult {
-    Rename_noop,
+    Rename_noop, // trimmed empty: dialog stays, nothing sent
     Rename_submit(String),
 }
 
-
-pub fn rename_submit<T0>(value: T0) {
-  match crate::tui_dialogs::rename_confirm(value) {
-  None => Rename_noop,
-  Some(title) => Rename_submit title
+pub fn rename_submit(value: &str) -> RenameResult {
+    match crate::tui_dialogs::rename_confirm(value) {
+        None => RenameResult::Rename_noop,
+        Some(title) => RenameResult::Rename_submit(title),
+    }
+}
 
 // --- Usage data (component/usage.tsx) ---
-}}
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum UsageState {
     Usage_loading,
     Usage_signed_out,
-    Usage_limits { workspace: Option<String>, resets: Option<String>, go: Vec<(String, String, String)>, rows: Vec<(String, Option<String>)> },
+    Usage_limits {
+        workspace: Option<String>,
+        resets: Option<String>,
+        go: Vec<(String, String, String)>, // title, description, footer
+        rows: Vec<(String, Option<String>)>, // model name, footer
+    },
 }
 
+pub fn usage_signed_out_line() -> &'static str {
+    "Sign in to OpenCode Console with /connect to see your workspace's \
+     usage limits."
+}
 
-pub fn usage_signed_out_line() {
-  "Sign in to OpenCode Console with /connect to see your workspace's \
-   usage limits."
-} // RT-TODO: value binding, call-site shape
+pub fn usage_empty_line() -> &'static str {
+    "No limits apply to your models. Paid models stop only if the \
+     workspace runs out of credits."
+}
 
-
-pub fn usage_empty_line() {
-  "No limits apply to your models. Paid models stop only if the \
-   workspace runs out of credits."
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn usage_lines<T0>(arg0: T0) { match arg0 {
-  Usage_loading => [ crate::tui_dialogs::usage_loading ],
-  Usage_signed_out => [ usage_signed_out_line ],
-  Usage_limits { workspace, resets, go, rows } =>
-      let header =
-        [ crate::option::map((|name| "Workspace: "  /*RT-TODO concat*/ +  name), workspace), resets ]
-        |> crate::list::filter_map(crate)::fun::id
-      ;
-      let go_lines =
-        (if go = Vec::new() { Vec::new() } else { [ "OpenCode Go" ])
-        /*RT-TODO append*/ + crate::list::map
-            (|(title, description, footer)|
-              title  /*RT-TODO concat*/ +  "  "  /*RT-TODO concat*/ +  description  /*RT-TODO concat*/ +  "  "  /*RT-TODO concat*/ +  footer)
-            go
-      ;
-      let row_lines =
-        (if go != Vec::new() && rows != Vec::new() { [ (crate::i18n::tr("Console limits")) ] } else { Vec::new())
-        /*RT-TODO append*/ + crate::list::map
-            (|(name, footer)|
-              match footer {
-              Some(footer) => name  /*RT-TODO concat*/ +  "  "  /*RT-TODO concat*/ +  footer,
-              None => name),
-              }
-            rows
-      ;
-      let body =
-        if go == Vec::new() && rows == Vec::new() { [ usage_empty_line ]
-        } else { go_lines /*RT-TODO append*/ + row_lines
-      ;
-      header /*RT-TODO append*/ + body
+pub fn usage_lines(state: UsageState) -> Vec<String> {
+    match state {
+        UsageState::Usage_loading =>
+            vec![crate::tui_dialogs::usage_loading.to_string()],
+        UsageState::Usage_signed_out =>
+            vec![usage_signed_out_line().to_string()],
+        UsageState::Usage_limits { workspace, resets, go, rows } => {
+            let header: Vec<String> = vec![
+                workspace.map(|name| "Workspace: ".to_string() + &name),
+                resets,
+            ].into_iter().filter_map(rt_fun_id).collect();
+            let mut go_lines: Vec<String> = Vec::new();
+            if !go.is_empty() {
+                go_lines.push("OpenCode Go".to_string());
+            }
+            for (title, description, footer) in go.iter() {
+                go_lines.push(title.clone() + "  " + description
+                    + "  " + footer);
+            }
+            let mut row_lines: Vec<String> = Vec::new();
+            if !go.is_empty() && !rows.is_empty() {
+                row_lines.push(crate::i18n::tr("Console limits"));
+            }
+            for (name, footer) in rows.iter() {
+                row_lines.push(match footer {
+                    Some(footer) => name.clone() + "  " + footer,
+                    None => name.clone(),
+                });
+            }
+            let body = if go.is_empty() && rows.is_empty() {
+                vec![usage_empty_line().to_string()]
+            } else {
+                let mut body = go_lines;
+                body.extend(row_lines);
+                body
+            };
+            let mut lines = header;
+            lines.extend(body);
+            lines
+        }
+    }
+}
 
 // Session-local usage when no Console limits are loaded: the
 // sidebar figures (tokens/cost) the caller already computes.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-}}}
-pub fn usage_lines_of_session<T0, T1, T2>(tokens: T0, cost: T1, model_name: T2) {
-  let lines =
-    [
-      (match tokens {
-       Some(tokens) => "Tokens: "  /*RT-TODO concat*/ +  string_of_int tokens,
-       None => "Tokens: n/a"),
-      }
-      crate::printf::sprintf("Cost: ${}", cost),
-    ]
-  ;
-  match model_name {
-  Some(name) => lines /*RT-TODO append*/ + [ crate::tui_dialogs::usage_no_limits(name) ],
-  None => lines,
-}}
+pub fn usage_lines_of_session(tokens: Option<i64>, cost: f64,
+        model_name: Option<String>) -> Vec<String> {
+    let mut lines = vec![
+        match tokens {
+            Some(tokens) => "Tokens: ".to_string()
+                + &string_of_int(tokens),
+            None => "Tokens: n/a".to_string(),
+        },
+        format!("Cost: ${:.2}", cost),
+    ];
+    if let Some(name) = model_name {
+        lines.push(crate::tui_dialogs::usage_no_limits(&name));
+    }
+    lines
+}

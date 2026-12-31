@@ -6,28 +6,28 @@
 // probe host git metadata: the project is the directory itself
 // and there is no vcs. Local non-directory paths are not
 // persisted as project rows.
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Vcs {
     pub type_: String,
     pub store: String,
 }
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Project {
     pub id: String,
     pub directory: String,
     pub canonical: String,
 }
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct ResolvedProject {
     pub project: Project,
     pub vcs: Option<Vcs>,
 }
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Ref_ {
     pub directory: String,
     pub workspace_id: Option<String>,
 }
-#[derive(Clone)]
+#[derive(Clone, Drop)]
 pub struct Location {
     pub directory: String,
     pub workspace_id: Option<String>,
@@ -39,11 +39,11 @@ pub fn is_dir(path: String) -> bool {
     std::fs::metadata(&path).map(|meta| meta.is_dir()).unwrap_or(false)
 }
 
-pub fn bind(host_available: bool /* ~host_available */, resolve: std::sync::Arc<dyn Fn(String, bool, bool) -> ResolvedProject + Send + Sync> /* ~resolve */, ref_: Ref_) -> Location {
+pub fn bind(host_available: bool /* ~host_available */, resolve: std::sync::Arc<dyn Fn(String, bool, bool) -> ResolvedProject + Send + Sync + Drop> /* ~resolve */, ref_: Ref_) -> Location {
     let local = ((ref_.workspace_id == None) && host_available);
-    let persist = ((ref_.workspace_id != None) || ((local && is_dir(ref_.directory))));
-    let resolved = resolve(ref_.directory, persist, local);
-    Location { directory: ref_.directory, workspace_id: ref_.workspace_id, project: resolved.project, vcs: resolved.vcs }
+    let persist = ((ref_.workspace_id != None) || ((local && is_dir(ref_.directory.clone()))));
+    let resolved = resolve(ref_.directory.clone(), persist, local);
+    Location { directory: ref_.directory.clone(), workspace_id: ref_.workspace_id.clone(), project: resolved.project, vcs: resolved.vcs }
 }
 
 // Project.resolve for a remote workspace: no host probing.

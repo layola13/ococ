@@ -1,648 +1,725 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 07 of runner_provider
 use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p06::*, p08::*, p09::*};
-
-pub fn anthropic_messages<T0, T1, T2>(paths: T0, arg1: T1 /*RT-TODO pattern ?(keep_effort_markers = false)*/, arg2: T2 /*RT-TODO pattern ?(metadata_key = "anthropic")*/, request: crate::session_runner::Request) {
-  let request =
-    { history: fold_async_history request.history, ..request }
-  ;
-  crate::list::concat_map
-    (match arg0 {
-      crate::message::user(_) as message => (
-          match user_parts ?paths message {
-          Some(parts) => [ crate::provider_anthropic::user_content(parts) ],
-          None =>
-              let text = user_text message ;
-              if text = "" { Vec::new() } else { [ crate::provider_anthropic::user(text) ]),
+pub fn anthropic_messages(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  keep_effort_markers: bool, // OCaml ?(keep_effort_markers = false)
+  metadata_key: &str, // OCaml ?(metadata_key = "anthropic")
+  request: &crate::session_runner::Request,
+) -> Vec<crate::provider_anthropic::Message> {
+  let history = fold_async_history(request.history.clone());
+  let mut out: Vec<crate::provider_anthropic::Message> = Vec::new();
+  for message in crate::compaction::window_history(&history) {
+    match message {
+      crate::message::Message::User { .. } => {
+        match user_parts(paths.clone(), &message) {
+          Some(parts) => out.push(crate::provider_anthropic::Message::User_content(parts)),
+          None => {
+            let text = user_text(&message);
+            if text != "" {
+              out.push(crate::provider_anthropic::Message::User(text));
+            }
           }
-      crate::message::synthetic { text, _ } => [ crate::provider_anthropic::user(text) ]
-        (crate::message::location_switched(_) | crate::message::skill(_) | crate::message::shell(_)) as message =>
-            (match crate::message::llm_user_text(message) {
-             Some(text) => [ crate::provider_anthropic::user(text) ],
-             None => Vec::new()),
+        }
+      }
+      crate::message::Message::Synthetic { text, .. } => {
+        out.push(crate::provider_anthropic::Message::User(text));
+      }
+      crate::message::Message::LocationSwitched { .. }
+      | crate::message::Message::Skill { .. }
+      | crate::message::Message::Shell { .. } => {
+        if let Some(text) = crate::message::llm_user_text(&message) {
+          out.push(crate::provider_anthropic::Message::User(text));
+        }
+      }
+      crate::message::Message::System { text, .. } => {
+        out.push(crate::provider_anthropic::Message::System_update(text));
+      }
+      crate::message::Message::Assistant { content, model, .. } => {
+        let (text, thinking, signature, calls, results) = assistant_parts(false, content.clone());
+        // A thinking block replays only to its originating provider
+        // with its signature: reasoning produced by another provider
+        // (model switch mid-session) has no valid signature here, and
+        // an unsigned/foreign thinking block is rejected or, worse,
+        // treated as this model's own chain. Text and tool calls
+        // carry over; the foreign reasoning does not.
+        let (thinking, signature) = match signature {
+          Some(signature)
+            if signature != "" && model.providerID == request.model.providerID =>
+          {
+            (thinking, Some(signature))
+          }
+          _ => (None, None),
+        };
+        let mut assistant: Vec<crate::provider_anthropic::Message> = Vec::new();
+        if !(text == "" && thinking.is_none() && calls.is_empty()) {
+          assistant.push(crate::provider_anthropic::Message::Assistant {
+            text,
+            thinking,
+            signature,
+            tool_calls: calls,
+          });
+        }
+        // Hosted server tools replay inside the assistant message
+        // (lowerServerToolCall/Result), not as user tool_result
+        // blocks. Payload prefers native[metadata_key].result, else
+        // the stored JSON text / error message.
+        let mut executed: Vec<(String, String, Option<Vec<(String, crate::message::Json)>>, crate::message::ToolState)> = Vec::new();
+        for part in content.clone() {
+          if let crate::message::AssistantContent::Tool {
+            id,
+            name,
+            executed: Some(true),
+            native,
+            state,
+            ..
+          } = part
+          {
+            executed.push((id, name, native, state));
+          }
+        }
+        let mut hosted: Vec<crate::provider_anthropic::Message> = Vec::new();
+        if !executed.is_empty() {
+          let calls = rt_list_map(
+            |(id, name, native, state)| crate::provider_openai::ToolCall {
+              id,
+              name,
+              input: tool_input_of_state(state),
+              native,
             },
-      crate::message::system { text, _ } =>
-          [ crate::provider_anthropic::system_update(text) ],
-      crate::message::assistant { content, model, _ } =>
-          let text, thinking, signature, calls, results =
-            assistant_parts content
-          ;
-          // A thinking block replays only to its originating
-// provider with its signature: reasoning produced by
-// another provider (model switch mid-session) has no
-// valid signature here, and an unsigned/foreign
-// thinking block is rejected or, worse, treated as
-// this model's own chain. Text and tool calls carry
-// over; the foreign reasoning does not.
-          let thinking, signature =
-            match signature {
-            | Some(signature)
-              if /*RT-TODO guard*/ signature != ""
-                   && model.crate::message::providerID
-                      = request.model.crate::message::providerID ->
-                (thinking, Some(signature))
-            _ => (None, None),
-            }
-          ;
-          let assistant =
-            if text = "" && thinking = None && calls = Vec::new() { Vec::new()
-            } else {
-              [
-                crate::provider_anthropic::assistant
-                  { text, thinking, signature, tool_calls:  calls },
-              ]
-          ;
-          // Hosted server tools replay inside the assistant
-// message (lowerServerToolCall/Result), not as user
-// tool_result blocks. Payload prefers
-// native[metadata_key].result, else the stored JSON
-// text / error message.
-          let hosted =
-            let executed =
-              crate::list::filter_map
-                (match arg0 {
-                  | crate::message::tool
-                      { id, name, executed:  Some(true), native, state, _ } ->
-                      Some((id, name, native, state))
-                  _ => None),
+            executed.clone(),
+          );
+          let mut hosted_results: Vec<(String, String, crate::message::Json)> = Vec::new();
+          for (id, name, native, state) in executed {
+            let payload = match native {
+              Some(fields) => match rt_list_assoc_opt(&metadata_key.to_string(), &fields) {
+                Some(crate::message::Json::Object(meta)) => {
+                  rt_list_assoc_opt(&"result".to_string(), &meta)
                 }
-                content
-            ;
-            if executed == Vec::new() { Vec::new()
-            } else {
-              [
-                crate::provider_anthropic::assistant_hosted
-                  {
-                    calls: 
-                      crate::list::map
-                        (|(id, name, native, state)|
-                          {
-                            crate::provider_openai::id,
-                            name,
-                            input:  tool_input_of_state state,
-                            native,
-                          })
-                        executed,
-                    results: 
-                      crate::list::filter_map
-                        (|(id, name, native, state)|
-                          let payload =
-                            match native {
-                            Some(fields) => (
-                                match crate::list::assoc_opt(metadata_key, fields) {
-                                Some(crate::message::object(meta)) =>
-                                    crate::list::assoc_opt("result", meta),
-                                _ => None),
-                                },
-                            None => None,
-                            }
-                          ,
-                          match (payload, state) {
-                          (Some(payload), _) => Some((id, name, payload)),
-                          None, crate::message::completed { content, _ } =>
-                              let text = text_of_tool_content content ,
-                              let value =
-                                match crate::json::parse(text) {
-                                Ok(json) => message_json_of_json json,
-                                Err(_) => crate::message::string(text),
-                                }
-                              ,
-                              Some((id, name, value)),
-                          None, crate::message::error { error, _ } =>
-                              Some((id, name, crate::message::string(error.message))),
-                          None, _ => None),
-                          }
-                        executed,
-                  },
-              ]
-          ;
-          let results =
-            crate::list::filter
-              (|(id, _, _, _)|
-                !(crate::list::exists
-                     (match arg0 {
-                       | crate::message::tool
-                           { id:  tool_id, executed:  Some(true), _ } ->
-                           tool_id:  id
-                       _ => false),
-                     }
-                     content))
-              results
-          ;
-          crate::list::map
-            (|(provider, _id, _encrypted, text)|
-              crate::provider_anthropic::assistant_compaction { provider, text })
-            (compaction_parts content)
-          /*RT-TODO append*/ + assistant /*RT-TODO append*/ + hosted
-          /*RT-TODO append*/ + crate::list::map
-              (|(id, content, is_error, parts)|
-                match parts {
-                Some(parts) =>
-                    crate::provider_anthropic::tool_result_content
-                      { id, content:  parts, is_error },
-                None =>
-                    crate::provider_anthropic::tool_result { id, content, is_error }),
-                }
-              results,
-      crate::message::model_selected(_) as message =>
-          if keep_effort_markers {
-            match crate::provider3_wire::effort_marker(message, request.model) {
-            Some((effort, _)) => [ crate::provider_anthropic::effort_update(effort) ],
-            None => Vec::new(),
+                _ => None,
+              },
+              None => None,
+            };
+            match (payload, state) {
+              (Some(payload), _) => hosted_results.push((id, name, payload)),
+              (None, crate::message::ToolState::Completed { content, .. }) => {
+                let text = text_of_tool_content(content);
+                let value = match crate::json::parse(&text) {
+                  Ok(json) => message_json_of_json(json),
+                  Err(_) => rt_msg_string(&text),
+                };
+                hosted_results.push((id, name, value));
+              }
+              (None, crate::message::ToolState::Error { error, .. }) => {
+                hosted_results.push((id, name, rt_msg_string(&error.message)));
+              }
+              (None, _) => {}
             }
-          } else { Vec::new(),
-      crate::message::agent_selected(_) | crate::message::idle(_) | crate::message::compaction(_) => Vec::new()),
+          }
+          hosted.push(crate::provider_anthropic::Message::Assistant_hosted {
+            calls,
+            results: hosted_results,
+          });
+        }
+        let results = rt_list_filter(
+          |(id, _, _, _)| {
+            !rt_list_exists(
+              |part: &crate::message::AssistantContent| match part {
+                crate::message::AssistantContent::Tool {
+                  id: tool_id,
+                  executed: Some(true),
+                  ..
+                } => tool_id == id,
+                _ => false,
+              },
+              content.clone(),
+            )
+          },
+          results,
+        );
+        for (provider, _id, _encrypted, text) in compaction_parts(content) {
+          out.push(crate::provider_anthropic::Message::Assistant_compaction { provider, text });
+        }
+        out.extend(assistant);
+        out.extend(hosted);
+        for (id, content, is_error, parts) in results {
+          out.push(match parts {
+            Some(parts) => crate::provider_anthropic::Message::Tool_result_content {
+              id,
+              content: parts,
+              is_error,
+            },
+            None => crate::provider_anthropic::Message::Tool_result { id, content, is_error },
+          });
+        }
+      }
+      crate::message::Message::ModelSelected { .. } => {
+        if keep_effort_markers {
+          if let Some((effort, _)) =
+            crate::provider3_wire::effort_marker(&message, &request.model)
+          {
+            out.push(crate::provider_anthropic::Message::Effort_update(Some(effort)));
+          }
+        }
+      }
+      crate::message::Message::AgentSelected { .. }
+      | crate::message::Message::Idle { .. }
+      | crate::message::Message::Compaction { .. } => {}
     }
-    (crate::compaction::window_history(request.history))
-
+  }
+  out
+}
 // Native message lowering for Mistral/Cohere/Alibaba, sharing the
 // canonical user parts (AttachmentPaths included).
-}
-
-
-}}}}
-pub fn canonical_user_parts<T0>(paths: T0, message: crate::message::Message) {
-  match user_parts ?paths message {
-  Some(parts) => parts,
-  None =>
-      let text = user_text message ;
-      if text = "" { Vec::new() } else { [ crate::ai_core::content_part::text(text) ],
-}}
-
-
-}
-pub fn mistral_messages<T0>(paths: T0, request: crate::session_runner::Request) {
-  crate::list::concat_map
-    (match arg0 {
-      crate::message::user(_) as message =>
-          let parts = canonical_user_parts ?paths message ;
-          if parts == Vec::new() { Vec::new()
-          } else { [ crate::provider_mistral::user_of_canonical(parts) ],
-      crate::message::synthetic { text, _ } =>
-          [ crate::provider_mistral::user [ crate::provider_mistral::text(text) ] ],
-      (crate::message::location_switched(_) | crate::message::skill(_) | crate::message::shell(_)) as message =>
-          (match crate::message::llm_user_text(message) {
-           Some(text) => [ crate::provider_mistral::user [ crate::provider_mistral::text(text) ] ],
-           None => Vec::new()),
-          },
-      crate::message::system { text, _ } => [ crate::provider_mistral::system(text) ],
-      crate::message::assistant { content, _ } =>
-          reject_compaction , "Mistral Chat" content;
-          let text, reasoning, _signature, calls, _results =
-            assistant_parts content
-          ;
-          let parts =
-            (match reasoning {
-             Some(reasoning) =>
-                 [
-                   crate::provider_mistral::a_reasoning
-                     { text:  reasoning, native_thinking:  None },
-                 ],
-             None => Vec::new()),
-            }
-            /*RT-TODO append*/ + (if text = "" { Vec::new() } else { [ crate::provider_mistral::a_text(text) ])
-            /*RT-TODO append*/ + crate::list::map
-                (|call| crate::provider_mistral::a_tool_call(call))
-                calls
-          ;
-          let assistant =
-            if parts == Vec::new() { Vec::new() } else { [ crate::provider_mistral::assistant(parts) ]
-          ;
-          let results =
-            tool_result_details content
-            |> crate::list::filter((|result| not result.executed))
-            |> crate::list::map((|result|)
-                   {
-                     crate::provider_mistral::id = result.id;
-                     name:  result.name;
-                     result: 
-                       Content
-                         (crate::list::map
-                            (match arg0 {
-                              crate::message::tool_text { text } =>
-                                  crate::provider_mistral::c_text(text),
-                              crate::message::tool_file { uri, mime, name } =>
-                                  crate::provider_mistral::c_file { mime, uri, name }),
-                            }
-                            (if result.content = Vec::new() {
-                               [ crate::message::tool_text { text:  result.text } ]
-                             } else { result.content));
-                   })
-          ;
-          assistant
-          /*RT-TODO append*/ +           if results = Vec::new() { Vec::new()
-          } else { [ crate::provider_mistral::tool_results(results) ]
-      | crate::message::agent_selected(_) | crate::message::model_selected(_) | crate::message::idle(_),
-      crate::message::compaction(_) =>
-          Vec::new()),
-    }
-    (crate::compaction::window_history(request.history))
-}
-
-
-}}}}}
-pub fn cohere_messages<T0>(paths: T0, request: crate::session_runner::Request) {
-  crate::list::concat_map
-    (match arg0 {
-      crate::message::user(_) as message =>
-          let parts = canonical_user_parts ?paths message ;
-          if parts == Vec::new() { Vec::new()
-          } else { [ crate::provider_cohere::user_of_canonical(parts) ],
-      crate::message::synthetic { text, _ } =>
-          [ crate::provider_cohere::user [ crate::provider_cohere::text(text) ] ],
-      (crate::message::location_switched(_) | crate::message::skill(_) | crate::message::shell(_)) as message =>
-          (match crate::message::llm_user_text(message) {
-           Some(text) => [ crate::provider_cohere::user [ crate::provider_cohere::text(text) ] ],
-           None => Vec::new()),
-          },
-      crate::message::system { text, _ } => [ crate::provider_cohere::system_update(text) ],
-      crate::message::assistant { content, _ } =>
-          reject_compaction , "Cohere Chat" content;
-          let text, reasoning, _signature, calls, _results =
-            assistant_parts content
-          ;
-          let parts =
-            (match reasoning {
-             Some(reasoning) => [ crate::provider_cohere::thinking(reasoning) ],
-             None => Vec::new()),
-            }
-            /*RT-TODO append*/ + (if text = "" { Vec::new() } else { [ crate::provider_cohere::text(text) ])
-            /*RT-TODO append*/ + crate::list::map
-                (|call, :, crate::provider_openai::tool_call|
-                  crate::provider_cohere::tool_call
-                    { id:  call.id, name:  call.name, input:  call.input })
-                calls
-          ;
-          let assistant =
-            if parts == Vec::new() { Vec::new() } else { [ crate::provider_cohere::assistant(parts) ]
-          ;
-          let results =
-            tool_result_details content
-            |> crate::list::filter((|result| not result.executed))
-            |> crate::list::map((|result|)
-                   crate::provider_cohere::tool_result
-                     {
-                       id:  result.id,
-                       name:  result.name,
-                       result: 
-                         (if
-                            crate::list::exists
-                              (match arg0 {
-                                crate::message::tool_file(_) => true | _ -> false),
-                              }
-                              result.content
-                          {
-                            crate::provider_cohere::content_result
-                              (crate::list::map
-                                 (match arg0 {
-                                   crate::message::tool_text { text } =>
-                                       crate::provider_cohere::tool_text(text),
-                                   crate::message::tool_file { uri, mime, _ } =>
-                                       crate::provider_cohere::tool_file
-                                         { mime, uri }),
-                                 }
-                                 result.content)
-                          } else { crate::provider_cohere::text_result(result.text));
-                     })
-          ;
-          assistant /*RT-TODO append*/ + results
-      | crate::message::agent_selected(_) | crate::message::model_selected(_) | crate::message::idle(_),
-      crate::message::compaction(_) =>
-          Vec::new()),
-    }
-    (crate::compaction::window_history(request.history))
-}
-
-
-}}}}
-pub fn alibaba_chat_messages<T0>(paths: T0, request: crate::session_runner::Request) {
-  let system =
-    crate::list::filter((|text| text != ""), request.system)
-    |> crate::list::map((|text| crate::provider_alibaba::chat_system(text)))
-  ;
-  let history =
-    crate::list::concat_map
-      (match arg0 {
-        crate::message::user(_) as message => (
-            match user_parts ?paths message {
-            Some(parts) => [ crate::provider_alibaba::chat_user_content(parts) ],
-            None =>
-                let text = user_text message ;
-                if text = "" { Vec::new() } else { [ crate::provider_alibaba::chat_user(text) ]),
-            }
-        crate::message::synthetic { text, _ } =>
-            [ crate::provider_alibaba::chat_user(text) ],
-        (crate::message::location_switched(_) | crate::message::skill(_) | crate::message::shell(_)) as message =>
-            (match crate::message::llm_user_text(message) {
-             Some(text) => [ crate::provider_alibaba::chat_user(text) ],
-             None => Vec::new()),
-            },
-        crate::message::system { text, _ } =>
-            [ crate::provider_alibaba::chat_system_update(text) ],
-        crate::message::assistant { content, _ } =>
-            reject_compaction , "OpenAI Chat" content;
-            let text, reasoning, _signature, calls, results =
-              assistant_parts content
-            ;
-            let assistant =
-              if text = "" && reasoning = None && calls = Vec::new() { Vec::new()
-              } else {
-                [
-                  crate::provider_alibaba::chat_assistant
-                    { text, reasoning, tool_calls:  calls },
-                ]
-            ;
-            assistant
-            /*RT-TODO append*/ + crate::list::map
-                (|(id, content, _is_error, parts)|
-                  match parts {
-                  Some(parts) =>
-                      crate::provider_alibaba::chat_tool_result_content
-                        { id, content:  parts },
-                  None =>
-                      crate::provider_alibaba::chat_tool_result { id, content }),
-                  }
-                results
-        | crate::message::agent_selected(_) | crate::message::model_selected(_) | crate::message::idle(_),
-        crate::message::compaction(_) =>
-            Vec::new()),
+pub fn canonical_user_parts(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  message: &crate::message::Message,
+) -> Vec<crate::ai_core::content_part::ContentPart> {
+  match user_parts(paths, message) {
+    Some(parts) => parts,
+    None => {
+      let text = user_text(message);
+      if text == "" {
+        Vec::new()
+      } else {
+        vec![crate::ai_core::content_part::ContentPart::Text(text)]
       }
-      (crate::compaction::window_history(request.history))
-  ;
-  system /*RT-TODO append*/ + history
-}
-
-
-}}
-pub fn alibaba_messages_messages<T0>(paths: T0, request: crate::session_runner::Request) {
-  crate::list::concat_map
-    (match arg0 {
-      crate::message::user(_) as message => (
-          match user_parts ?paths message {
-          Some(parts) =>
-              [ crate::provider_alibaba::messages_user_content(parts) ],
-          None =>
-              let text = user_text message ;
-              if text = "" { Vec::new()
-              } else { [ crate::provider_alibaba::messages_user(text) ]),
-          }
-      crate::message::synthetic { text, _ } =>
-          [ crate::provider_alibaba::messages_user(text) ]
-        (crate::message::location_switched(_) | crate::message::skill(_) | crate::message::shell(_)) as message =>
-            (match crate::message::llm_user_text(message) {
-             Some(text) => [ crate::provider_alibaba::messages_user(text) ],
-             None => Vec::new()),
-            },
-      crate::message::system { text, _ } =>
-          [ crate::provider_alibaba::messages_system_update(text) ],
-      crate::message::assistant { content, _ } =>
-          let text, thinking, signature, calls, results =
-            assistant_parts content
-          ;
-          let reasoning =
-            match thinking {
-            Some(thinking) =>
-                [ { crate::provider_alibaba::text = thinking, signature } ],
-            None => Vec::new(),
-            }
-          ;
-          let assistant =
-            if text = "" && reasoning = Vec::new() && calls = Vec::new() { Vec::new()
-            } else {
-              [
-                crate::provider_alibaba::messages_assistant
-                  { text, reasoning, tool_calls:  calls },
-              ]
-          ;
-          crate::list::map
-            (|(provider, _id, _encrypted, text)|
-              crate::provider_alibaba::messages_assistant_compaction
-                { provider, text })
-            (compaction_parts content)
-          /*RT-TODO append*/ + assistant
-          /*RT-TODO append*/ + crate::list::map
-              (|(id, content, is_error, parts)|
-                match parts {
-                Some(parts) =>
-                    crate::provider_alibaba::messages_tool_result_content
-                      { id, content:  parts, is_error },
-                None =>
-                    crate::provider_alibaba::messages_tool_result
-                      { id, content, is_error }),
-                }
-              results
-      | crate::message::agent_selected(_) | crate::message::model_selected(_) | crate::message::idle(_),
-      crate::message::compaction(_) =>
-          Vec::new()),
     }
-    (crate::compaction::window_history(request.history))
-
-// History System messages are chronological updates lowered in
-// place (native/wrapped), never hoisted into top-level system.
+  }
 }
-
-
-}}
-pub fn anthropic_system(request: crate::session_runner::Request) {
-  crate::list::filter((|text| text != ""), request.system)
-
+pub fn mistral_messages(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  request: &crate::session_runner::Request,
+) -> Vec<crate::provider_mistral::Message> {
+  let mut out: Vec<crate::provider_mistral::Message> = Vec::new();
+  for message in crate::compaction::window_history(&request.history) {
+    match message {
+      crate::message::Message::User { .. } => {
+        let parts = canonical_user_parts(paths.clone(), &message);
+        if !parts.is_empty() {
+          out.push(crate::provider_mistral::user_of_canonical(parts));
+        }
+      }
+      crate::message::Message::Synthetic { text, .. } => {
+        out.push(crate::provider_mistral::Message::User(vec![
+          crate::provider_mistral::UserPart::Text(text),
+        ]));
+      }
+      crate::message::Message::LocationSwitched { .. }
+      | crate::message::Message::Skill { .. }
+      | crate::message::Message::Shell { .. } => {
+        if let Some(text) = crate::message::llm_user_text(&message) {
+          out.push(crate::provider_mistral::Message::User(vec![
+            crate::provider_mistral::UserPart::Text(text),
+          ]));
+        }
+      }
+      crate::message::Message::System { text, .. } => {
+        out.push(crate::provider_mistral::Message::System(text));
+      }
+      crate::message::Message::Assistant { content, .. } => {
+        reject_compaction("Mistral Chat", content.clone());
+        let (text, reasoning, _signature, calls, _results) =
+          assistant_parts(false, content.clone());
+        let mut parts: Vec<crate::provider_mistral::AssistantPart> = Vec::new();
+        if let Some(reasoning) = reasoning {
+          parts.push(crate::provider_mistral::AssistantPart::AReasoning {
+            text: reasoning,
+            native_thinking: None,
+          });
+        }
+        if text != "" {
+          parts.push(crate::provider_mistral::AssistantPart::AText(text));
+        }
+        for call in calls {
+          parts.push(crate::provider_mistral::AssistantPart::ATool_call(call));
+        }
+        if !parts.is_empty() {
+          out.push(crate::provider_mistral::Message::Assistant(parts));
+        }
+        let mut results: Vec<crate::provider_mistral::ToolResult> = Vec::new();
+        for result in tool_result_details(content) {
+          if result.executed {
+            continue;
+          }
+          let items = if result.content.is_empty() {
+            vec![crate::message::ToolContent::ToolText { text: result.text.clone() }]
+          } else {
+            result.content.clone()
+          };
+          let mut mapped: Vec<crate::provider_mistral::ToolContentItem> = Vec::new();
+          for item in items {
+            mapped.push(match item {
+              crate::message::ToolContent::ToolText { text } => {
+                crate::provider_mistral::ToolContentItem::CText(text)
+              }
+              crate::message::ToolContent::ToolFile { uri, mime, name, .. } => {
+                crate::provider_mistral::ToolContentItem::CFile { mime, uri, name }
+              }
+            });
+          }
+          results.push(crate::provider_mistral::ToolResult {
+            id: result.id,
+            name: result.name,
+            result: crate::provider_mistral::ToolResultContent::Content(mapped),
+          });
+        }
+        if !results.is_empty() {
+          out.push(crate::provider_mistral::Message::Tool_results(results));
+        }
+      }
+      crate::message::Message::AgentSelected { .. }
+      | crate::message::Message::ModelSelected { .. }
+      | crate::message::Message::Idle { .. }
+      | crate::message::Message::Compaction { .. } => {}
+    }
+  }
+  out
+}
+pub fn cohere_messages(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  request: &crate::session_runner::Request,
+) -> Vec<crate::provider_cohere::Message> {
+  let mut out: Vec<crate::provider_cohere::Message> = Vec::new();
+  for message in crate::compaction::window_history(&request.history) {
+    match message {
+      crate::message::Message::User { .. } => {
+        let parts = canonical_user_parts(paths.clone(), &message);
+        if !parts.is_empty() {
+          out.push(crate::provider_cohere::user_of_canonical(parts));
+        }
+      }
+      crate::message::Message::Synthetic { text, .. } => {
+        out.push(crate::provider_cohere::Message::User(vec![
+          crate::provider_cohere::Part::Text(text),
+        ]));
+      }
+      crate::message::Message::LocationSwitched { .. }
+      | crate::message::Message::Skill { .. }
+      | crate::message::Message::Shell { .. } => {
+        if let Some(text) = crate::message::llm_user_text(&message) {
+          out.push(crate::provider_cohere::Message::User(vec![
+            crate::provider_cohere::Part::Text(text),
+          ]));
+        }
+      }
+      crate::message::Message::System { text, .. } => {
+        out.push(crate::provider_cohere::Message::System_update(text));
+      }
+      crate::message::Message::Assistant { content, .. } => {
+        reject_compaction("Cohere Chat", content.clone());
+        let (text, reasoning, _signature, calls, _results) =
+          assistant_parts(false, content.clone());
+        let mut parts: Vec<crate::provider_cohere::Part> = Vec::new();
+        if let Some(reasoning) = reasoning {
+          parts.push(crate::provider_cohere::Part::Thinking(reasoning));
+        }
+        if text != "" {
+          parts.push(crate::provider_cohere::Part::Text(text));
+        }
+        for call in calls {
+          parts.push(crate::provider_cohere::Part::Tool_call {
+            id: call.id,
+            name: call.name,
+            input: call.input,
+          });
+        }
+        if !parts.is_empty() {
+          out.push(crate::provider_cohere::Message::Assistant(parts));
+        }
+        for result in tool_result_details(content) {
+          if result.executed {
+            continue;
+          }
+          let has_file = rt_list_exists(
+            |item: &crate::message::ToolContent| {
+              matches!(item, crate::message::ToolContent::ToolFile { .. })
+            },
+            result.content.clone(),
+          );
+          let value = if has_file {
+            let mut items: Vec<crate::provider_cohere::ToolContent> = Vec::new();
+            for item in result.content {
+              items.push(match item {
+                crate::message::ToolContent::ToolText { text } => {
+                  crate::provider_cohere::ToolContent::Tool_text(text)
+                }
+                crate::message::ToolContent::ToolFile { uri, mime, .. } => {
+                  crate::provider_cohere::ToolContent::Tool_file { mime, uri }
+                }
+              });
+            }
+            crate::provider_cohere::ToolResult::Content_result(items)
+          } else {
+            crate::provider_cohere::ToolResult::Text_result(result.text)
+          };
+          out.push(crate::provider_cohere::Message::Tool_result {
+            id: result.id,
+            name: result.name,
+            result: value,
+          });
+        }
+      }
+      crate::message::Message::AgentSelected { .. }
+      | crate::message::Message::ModelSelected { .. }
+      | crate::message::Message::Idle { .. }
+      | crate::message::Message::Compaction { .. } => {}
+    }
+  }
+  out
+}
+pub fn alibaba_chat_messages(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  request: &crate::session_runner::Request,
+) -> Vec<crate::provider_alibaba::ChatMessage> {
+  let mut out: Vec<crate::provider_alibaba::ChatMessage> = Vec::new();
+  for text in request.system.clone() {
+    if text != "" {
+      out.push(crate::provider_alibaba::ChatMessage::Chat_system(text));
+    }
+  }
+  for message in crate::compaction::window_history(&request.history) {
+    match message {
+      crate::message::Message::User { .. } => {
+        match user_parts(paths.clone(), &message) {
+          Some(parts) => {
+            out.push(crate::provider_alibaba::ChatMessage::Chat_user_content(parts))
+          }
+          None => {
+            let text = user_text(&message);
+            if text != "" {
+              out.push(crate::provider_alibaba::ChatMessage::Chat_user(text));
+            }
+          }
+        }
+      }
+      crate::message::Message::Synthetic { text, .. } => {
+        out.push(crate::provider_alibaba::ChatMessage::Chat_user(text));
+      }
+      crate::message::Message::LocationSwitched { .. }
+      | crate::message::Message::Skill { .. }
+      | crate::message::Message::Shell { .. } => {
+        if let Some(text) = crate::message::llm_user_text(&message) {
+          out.push(crate::provider_alibaba::ChatMessage::Chat_user(text));
+        }
+      }
+      crate::message::Message::System { text, .. } => {
+        out.push(crate::provider_alibaba::ChatMessage::Chat_system_update(text));
+      }
+      crate::message::Message::Assistant { content, .. } => {
+        reject_compaction("OpenAI Chat", content.clone());
+        let (text, reasoning, _signature, calls, results) = assistant_parts(false, content);
+        if !(text == "" && reasoning.is_none() && calls.is_empty()) {
+          out.push(crate::provider_alibaba::ChatMessage::Chat_assistant {
+            text,
+            reasoning,
+            tool_calls: calls,
+          });
+        }
+        for (id, content, _is_error, parts) in results {
+          out.push(match parts {
+            Some(parts) => crate::provider_alibaba::ChatMessage::Chat_tool_result_content {
+              id,
+              content: parts,
+            },
+            None => crate::provider_alibaba::ChatMessage::Chat_tool_result { id, content },
+          });
+        }
+      }
+      crate::message::Message::AgentSelected { .. }
+      | crate::message::Message::ModelSelected { .. }
+      | crate::message::Message::Idle { .. }
+      | crate::message::Message::Compaction { .. } => {}
+    }
+  }
+  out
+}
+pub fn alibaba_messages_messages(
+  paths: Option<crate::media_lowering::AttachmentPaths>,
+  request: &crate::session_runner::Request,
+) -> Vec<crate::provider_alibaba::MessagesMessage> {
+  let mut out: Vec<crate::provider_alibaba::MessagesMessage> = Vec::new();
+  for message in crate::compaction::window_history(&request.history) {
+    match message {
+      crate::message::Message::User { .. } => {
+        match user_parts(paths.clone(), &message) {
+          Some(parts) => {
+            out.push(crate::provider_alibaba::MessagesMessage::Messages_user_content(parts))
+          }
+          None => {
+            let text = user_text(&message);
+            if text != "" {
+              out.push(crate::provider_alibaba::MessagesMessage::Messages_user(text));
+            }
+          }
+        }
+      }
+      crate::message::Message::Synthetic { text, .. } => {
+        out.push(crate::provider_alibaba::MessagesMessage::Messages_user(text));
+      }
+      crate::message::Message::LocationSwitched { .. }
+      | crate::message::Message::Skill { .. }
+      | crate::message::Message::Shell { .. } => {
+        if let Some(text) = crate::message::llm_user_text(&message) {
+          out.push(crate::provider_alibaba::MessagesMessage::Messages_user(text));
+        }
+      }
+      crate::message::Message::System { text, .. } => {
+        out.push(crate::provider_alibaba::MessagesMessage::Messages_system_update(text));
+      }
+      crate::message::Message::Assistant { content, .. } => {
+        let (text, thinking, signature, calls, results) = assistant_parts(false, content.clone());
+        let reasoning = match thinking {
+          Some(thinking) => vec![crate::provider_alibaba::ReasoningPart {
+            text: thinking,
+            signature,
+          }],
+          None => Vec::new(),
+        };
+        let mut assistant: Vec<crate::provider_alibaba::MessagesMessage> = Vec::new();
+        if !(text == "" && reasoning.is_empty() && calls.is_empty()) {
+          assistant.push(crate::provider_alibaba::MessagesMessage::Messages_assistant {
+            text,
+            reasoning,
+            tool_calls: calls,
+          });
+        }
+        for (provider, _id, _encrypted, text) in compaction_parts(content) {
+          out.push(
+            crate::provider_alibaba::MessagesMessage::Messages_assistant_compaction {
+              provider,
+              text,
+            },
+          );
+        }
+        out.extend(assistant);
+        for (id, content, is_error, parts) in results {
+          out.push(match parts {
+            Some(parts) => {
+              crate::provider_alibaba::MessagesMessage::Messages_tool_result_content {
+                id,
+                content: parts,
+                is_error,
+              }
+            }
+            None => crate::provider_alibaba::MessagesMessage::Messages_tool_result {
+              id,
+              content,
+              is_error,
+            },
+          });
+        }
+      }
+      crate::message::Message::AgentSelected { .. }
+      | crate::message::Message::ModelSelected { .. }
+      | crate::message::Message::Idle { .. }
+      | crate::message::Message::Compaction { .. } => {}
+    }
+  }
+  // History System messages are chronological updates lowered in
+  // place (native/wrapped), never hoisted into top-level system.
+  out
+}
+pub fn anthropic_system(request: &crate::session_runner::Request) -> Vec<String> {
+  rt_list_filter(|text: &String| text != "", request.system.clone())
+}
 // ---------- request construction ----------
-
 // fitOutput cap for a compaction summary call (compaction.ts
 // fitOutput), carried on the request config so legacy and
-// extended routes honour it without a process-global ref_ that
+// extended routes honour it without a process-global ref that
 // concurrent requests could observe.
+pub fn apply_output_cap(cap: Option<i64>, value: Option<i64>) -> Option<i64> {
+  match value {
+    Some(value) => match cap {
+      Some(cap) => Some(std::cmp::min(cap, value)),
+      None => Some(value),
+    },
+    None => cap,
+  }
 }
-
-
-pub fn apply_output_cap<T0>(cap: T0) {
- match arg0 {
-  Some(value) => (
-      match cap {
-      Some(cap) => Some(min cap value),
-      None => Some(value)),
-      }
-  None => cap
-
 // model-request.ts outputLimit: the catalog output limit fitted to
 // the room the prompt leaves in the context window (primary keeps
 // WINDOW_HEADROOM). Without the fit, a model whose output limit
 // equals its context (262144/262144) sends max_tokens=256000 and
 // the provider rejects even a tiny prompt: requested = input +
 // max_new_tokens exceeds the context.
-}}
-
-
-pub fn fitted_output_limit<T0, T1>(kind: T0, tools: T1, model: crate::models_catalog::ModelInfo, request: crate::session_runner::Request) {
-  let limit =
-    {
-      crate::compaction::context = model.limit_context;
-      input:  crate::option::value(model.limit_input) , 0;
-      output:  model.limit_output;
+pub fn fitted_output_limit(
+  kind: &str,
+  tools: Vec<crate::provider_openai::Tool>,
+  model: &crate::models_catalog::ModelInfo,
+  request: &crate::session_runner::Request,
+) -> i64 {
+  let limit = crate::compaction::Limit {
+    context: model.limit_context,
+    input: rt_option_value(model.limit_input, 0),
+    output: model.limit_output,
+  };
+  let tool_texts = rt_list_map(
+    |tool: crate::provider_openai::Tool| {
+      format!(
+        "{}{}{}",
+        tool.name,
+        tool.description,
+        crate::provider_openai::json_to_string(tool.input_schema)
+      )
+    },
+    tools,
+  );
+  let estimate = crate::compaction::estimate_prompt_with(
+    &request.system,
+    &tool_texts,
+    &request.model,
+    &crate::compaction::window_entries(&request.history),
+  );
+  crate::compaction::output_limit(
+    Some(&estimate),
+    Some(if kind == "primary" { 0.01 } else { 0.0 }),
+    &limit,
+  )
+}
+pub fn generation_int(
+  names: Vec<String>,
+  settings: &Option<crate::json::Json>,
+  body: &Option<crate::json::Json>,
+) -> Option<i64> {
+  rt_list_find_map(
+    |name: String| first_some(vec![json_int_field(&name, body), json_int_field(&name, settings)]),
+    names,
+  )
+}
+pub fn generation_float(
+  names: Vec<String>,
+  settings: &Option<crate::json::Json>,
+  body: &Option<crate::json::Json>,
+) -> Option<f64> {
+  rt_list_find_map(
+    |name: String| {
+      first_some(vec![json_float_field(&name, body), json_float_field(&name, settings)])
+    },
+    names,
+  )
+}
+pub fn generation_string(
+  names: Vec<String>,
+  settings: &Option<crate::json::Json>,
+  body: &Option<crate::json::Json>,
+) -> Option<String> {
+  rt_list_find_map(
+    |name: String| {
+      first_some(vec![json_string_field(&name, body), json_string_field(&name, settings)])
+    },
+    names,
+  )
+}
+pub fn generation_stop(
+  settings: &Option<crate::json::Json>,
+  body: &Option<crate::json::Json>,
+) -> Option<Vec<String>> {
+  fn from(json: &Option<crate::json::Json>) -> Option<Vec<String>> {
+    match json_field("stop", json) {
+      Some(crate::json::Json::String(value)) => Some(vec![value]),
+      Some(crate::json::Json::Array(values)) => {
+        let strings = rt_list_filter_map(|value| rt_json_as_string(&value), values);
+        if strings.is_empty() { None } else { Some(strings) }
+      }
+      _ => match json_field("stopSequences", json) {
+        Some(crate::json::Json::Array(values)) => {
+          let strings = rt_list_filter_map(|value| rt_json_as_string(&value), values);
+          if strings.is_empty() { None } else { Some(strings) }
+        }
+        _ => None,
+      },
     }
-  ;
-  let estimate =
-    crate::compaction::estimate_prompt , request.system
-      , 
-        (crate::list::map
-           (|tool, :, crate::provider_openai::tool|
-             tool.name  /*RT-TODO concat*/ +  tool.description
-              /*RT-TODO concat*/ +  crate::provider_openai::json_to_string(tool.input_schema))
-           tools)
-      , request.model
-      (crate::compaction::window_entries(request.history))
-  ;
-  crate::compaction::output_limit , estimate
-    , (if kind = "primary" { 0.01 } else { 0.0)
-    limit
-}
-
-
-}
-pub fn generation_int<T0, T1, T2>(names: T0, settings: T1, body: T2) {
-  crate::list::find_map
-    (|name|
-      first_some [ json_int_field name body, json_int_field name settings ])
-    names
-}
-
-
-pub fn generation_float<T0, T1, T2>(names: T0, settings: T1, body: T2) {
-  crate::list::find_map
-    (|name|
-      first_some
-        [ json_float_field name body, json_float_field name settings ])
-    names
-}
-
-
-pub fn generation_string<T0, T1, T2>(names: T0, settings: T1, body: T2) {
-  crate::list::find_map
-    (|name|
-      first_some
-        [ json_string_field name body, json_string_field name settings ])
-    names
-}
-
-
-pub fn generation_stop<T0, T1>(settings: T0, body: T1) {
-  let from json =
-    match json_field "stop" json {
-    Some(crate::json::string(value)) => Some [ value ],
-    Some(crate::json::array(values)) =>
-        let strings =
-          crate::list::filter_map(crate)::json::as_string values
-        ;
-        if strings == Vec::new() { None } else { Some(strings),
-    _ => (
-        match json_field "stopSequences" json {
-        Some(crate::json::array(values)) =>
-            let strings = crate::list::filter_map(crate)::json::as_string values ;
-            if strings == Vec::new() { None } else { Some(strings),
-        _ => None),
-        },
-    }
-  ;
-  first_some [ from body, from settings ]
-}
-
-
-}}
-pub fn apply_body_overlay<T0, T1>(body: T0, overlay: T1) {
-  match overlay {
-  None => body,
-  Some(crate::json::object(fields)) =>
-      let overlay =
-        crate::json::object
-          (crate::list::filter
-             (|(name, _)|
-               !(crate::list::mem(name)
-                    [
-                      "apiKey",
-                      "authToken",
-                      "accessToken",
-                      "gatewayApiKey",
-                      "baseURL",
-                      "timeout",
-                      "headerTimeout",
-                      "chunkTimeout",
-                      "maxTokens",
-                      "maxOutputTokens",
-                      "topP",
-                      "topK",
-                      "frequencyPenalty",
-                      "presencePenalty",
-                      "reasoningEffort",
-                      "stopSequences",
-                    ]))
-             fields)
-      ;
-      let merged =
-        crate::models_catalog::merge_overlay
-          (Some(json_of_message_json body))
-          (Some(overlay))
-      ;
-      crate::option::value
-        (crate::option::map(message_json_of_json, merged))
-        , body,
-  Some(_) => body,
-}}
-
-
-pub fn force_stream_and_model<T0, T1>(body: T0, model_id: T1) {
-  match body {
-  crate::message::object(fields) =>
-      let fields =
-        crate::list::filter
-          (|(name, _)| name != "stream" && name != "model")
-          fields
-      ;
-      crate::message::object
-        (("model", crate::message::string(model_id))
-        /*RT-TODO cons*/ :: fields
-        /*RT-TODO append*/ + [ ("stream", crate::message::bool(true)) ]),
   }
-  body: > body
-
+  first_some(vec![from(body), from(settings)])
+}
+pub fn apply_body_overlay(
+  body: crate::message::Json,
+  overlay: Option<crate::json::Json>,
+) -> crate::message::Json {
+  match overlay {
+    None => body,
+    Some(crate::json::Json::Object(fields)) => {
+      let denied = vec![
+        "apiKey".to_string(),
+        "authToken".to_string(),
+        "accessToken".to_string(),
+        "gatewayApiKey".to_string(),
+        "baseURL".to_string(),
+        "timeout".to_string(),
+        "headerTimeout".to_string(),
+        "chunkTimeout".to_string(),
+        "maxTokens".to_string(),
+        "maxOutputTokens".to_string(),
+        "topP".to_string(),
+        "topK".to_string(),
+        "frequencyPenalty".to_string(),
+        "presencePenalty".to_string(),
+        "reasoningEffort".to_string(),
+        "stopSequences".to_string(),
+      ];
+      let overlay = crate::json::Json::Object(rt_list_filter(
+        |(name, _): &(String, crate::json::Json)| !rt_list_mem(name, &denied),
+        fields,
+      ));
+      let merged = crate::models_catalog::merge_overlay(
+        Some(json_of_message_json(body.clone())),
+        Some(overlay),
+      );
+      rt_option_value(rt_option_map(message_json_of_json, merged), body)
+    }
+    Some(_) => body,
+  }
+}
+pub fn force_stream_and_model(
+  body: crate::message::Json,
+  model_id: &str,
+) -> crate::message::Json {
+  match body {
+    crate::message::Json::Object(fields) => {
+      let fields = rt_list_filter(
+        |(name, _): &(String, crate::message::Json)| name != "stream" && name != "model",
+        fields,
+      );
+      let mut out = vec![("model".to_string(), rt_msg_string(model_id))];
+      out.extend(fields);
+      out.push(("stream".to_string(), rt_msg_bool(true)));
+      crate::message::Json::Object(out)
+    }
+    other => other,
+  }
+}
 // session/model-request.ts http.headers, in the original order:
 // affinity is SessionAffinity.get (parent, else fork source, else
 // the session itself); parent headers appear only for children;
 // x-opencode-project is session.projectID, always present in the
 // original, so an unset project falls back to the global ID.
+pub fn affinity_of(config: &Config, request: &crate::session_runner::Request) -> String {
+  match &config.parent_session_id {
+    Some(parent) => parent.clone(),
+    None => match &config.upstream_session_id {
+      Some(upstream) => upstream.clone(),
+      None => match &config.fork_session_id {
+        Some(fork) => fork.clone(),
+        None => request.session_id.clone(),
+      },
+    },
+  }
 }
-
-
-pub fn affinity_of<T0>(config: T0, request: crate::session_runner::Request) {
-  match config.parent_session_id {
-  Some(parent) => parent,
-  None => (
-      match config.upstream_session_id {
-      Some(upstream) => upstream,
-      None => (
-          match config.fork_session_id {
-          Some(fork) => fork,
-          None => request.session_id))
-
-
 // model-request.ts: request.affinity strips ses_ only for the
 // ses_ + 64 hex form.
-          },
-      },
-}}
-
-
-pub fn request_affinity<T0, T1>(config: T0, request: T1) {
-  let affinity = affinity_of config request ;
-  let is_hex c =
-    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
-  ;
-  if
-    crate::string::length(affinity) = 68
-    && crate::string::sub(affinity, 0, 4) = "ses_"
-    && crate::string::for_all(is_hex, (crate::string::sub(affinity, 4, 64)))
-  { crate::string::sub(affinity, 4, 64)
-  } else { affinity
-
+pub fn request_affinity(config: &Config, request: &crate::session_runner::Request) -> String {
+  let affinity = affinity_of(config, request);
+  let is_hex = |c: u8| (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f');
+  if affinity.len() == 68
+    && rt_string_sub(&affinity, 0, 4) == "ses_"
+    && rt_string_for_all(is_hex, &rt_string_sub(&affinity, 4, 64))
+  {
+    rt_string_sub(&affinity, 4, 64)
+  } else {
+    affinity
+  }
+}
 // Body prompt_cache_key affinity (protocols/shared.ts
 // acceptsAffinity/sendsPromptCacheKey, schema/options.ts cache):
 // compatibility.supportsPromptCacheKey (carried in settings, see
@@ -654,122 +731,136 @@ pub fn request_affinity<T0, T1>(config: T0, request: T1) {
 // prompt-cache-key plugin marks (plugin/provider/
 // prompt-cache-key.ts). None leaves it to the protocol default:
 // OpenAI Chat omits the key, Responses/Mistral/Venice send it.
+pub fn prompt_cache_affinity(
+  provider_id: &str,
+  package: &str,
+  settings: &Option<crate::json::Json>,
+) -> Option<bool> {
+  match json_bool_field("supportsPromptCacheKey", settings) {
+    value @ Some(_) => value,
+    None => {
+      let providers = vec![
+        "abliteration-ai".to_string(),
+        "aihubmix".to_string(),
+        "anyapi".to_string(),
+        "auriko".to_string(),
+        "edenai".to_string(),
+        "jalapeno".to_string(),
+        "llama".to_string(),
+        "morph".to_string(),
+        "snowflake-cortex".to_string(),
+        "tencent-tokenhub".to_string(),
+        "upstage".to_string(),
+        "venice".to_string(),
+      ];
+      let packages = vec![
+        "@opencode/ai/providers/openai/chat".to_string(),
+        "@opencode/ai/providers/azure/chat".to_string(),
+        "@opencode/ai/providers/cerebras".to_string(),
+        "@opencode/ai/providers/deepinfra".to_string(),
+        "@opencode/ai/providers/digitalocean/chat".to_string(),
+        "@opencode/ai/providers/fireworks".to_string(),
+        "@opencode/ai/providers/meta/chat".to_string(),
+        "@opencode/ai/providers/moonshot/chat".to_string(),
+        "@opencode/ai/providers/openrouter".to_string(),
+        "@opencode/ai/providers/venice".to_string(),
+      ];
+      if rt_list_mem(&provider_id.to_string(), &providers)
+        || rt_list_mem(&normalize_package(package), &packages)
+      {
+        Some(true)
+      } else {
+        None
+      }
+    }
+  }
 }
-
-
-}
-pub fn prompt_cache_affinity<T0, T1, T2>(provider_id: T0, package: T1, settings: T2) {
-  match json_bool_field "supportsPromptCacheKey" settings {
-  Some _ as value => value,
-  None =>
-      if
-        crate::list::mem(provider_id)
-          [
-            "abliteration-ai", "aihubmix", "anyapi", "auriko", "edenai",
-            "jalapeno", "llama", "morph", "snowflake-cortex",
-            "tencent-tokenhub", "upstage", "venice",
-          ]
-        || crate::list::mem((normalize_package package))
-             [
-               "@opencode/ai/providers/openai/chat",
-               "@opencode/ai/providers/azure/chat",
-               "@opencode/ai/providers/cerebras",
-               "@opencode/ai/providers/deepinfra",
-               "@opencode/ai/providers/digitalocean/chat",
-               "@opencode/ai/providers/fireworks",
-               "@opencode/ai/providers/meta/chat",
-               "@opencode/ai/providers/moonshot/chat",
-               "@opencode/ai/providers/openrouter",
-               "@opencode/ai/providers/venice",
-             ]
-      { Some(true)
-      } else { None
-
 // request.cache = "none" (shared.ts sendsPromptCacheKey): settings
 // cache false / "none" disables body-level prompt_cache_key on
 // every protocol; header affinity is unaffected.
-}}
-
-
+pub fn cache_none_of(settings: &Option<crate::json::Json>) -> bool {
+  json_bool_field("cache", settings) == Some(false)
+    || json_string_field("cache", settings) == Some("none".to_string())
 }
-pub fn cache_none_of<T0>(settings: T0) {
-  json_bool_field "cache" settings = Some(false)
-  || json_string_field "cache" settings = Some "none"
-
 // openai-chat.ts lowerOptions: only an explicit affinity = true
 // sends prompt_cache_key.
+pub fn chat_prompt_cache_key(
+  config: &Config,
+  request: &crate::session_runner::Request,
+  provider_id: &str,
+  package: &str,
+  settings: &Option<crate::json::Json>,
+) -> Option<String> {
+  if prompt_cache_affinity(provider_id, package, settings) == Some(true)
+    && !cache_none_of(settings)
+  {
+    Some(prompt_cache_key(&request_affinity(config, request)))
+  } else {
+    None
+  }
 }
-
-
-pub fn chat_prompt_cache_key<T0, T1, T2, T3, T4>(config: T0, request: T1, provider_id: T2, package: T3, settings: T4) {
-  if
-    prompt_cache_affinity provider_id package settings = Some(true)
-    && !(cache_none_of settings)
-  { Some(prompt_cache_key (request_affinity config request))
-  } else { None
-
 // open-responses.ts lowerGeneration: sends unless affinity is
 // explicitly false or caching is off.
+pub fn responses_prompt_cache_key(
+  config: &Config,
+  request: &crate::session_runner::Request,
+  provider_id: &str,
+  package: &str,
+  settings: &Option<crate::json::Json>,
+) -> Option<String> {
+  if prompt_cache_affinity(provider_id, package, settings) == Some(false)
+    || cache_none_of(settings)
+  {
+    None
+  } else {
+    Some(prompt_cache_key(&request_affinity(config, request)))
+  }
 }
-
-
-}
-pub fn responses_prompt_cache_key<T0, T1, T2, T3, T4>(config: T0, request: T1, provider_id: T2, package: T3, settings: T4) {
-  if
-    prompt_cache_affinity provider_id package settings = Some(false)
-    || cache_none_of settings
-  { None
-  } else { Some(prompt_cache_key (request_affinity config request))
-}
-
-
-}
-pub fn session_headers<T0>(config: T0, request: crate::session_runner::Request) {
-  let affinity = affinity_of config request ;
-  let parent =
-    match config.parent_session_id {
-    Some(parent) => parent,
-    None => "",
+pub fn session_headers(
+  config: &Config,
+  request: &crate::session_runner::Request,
+) -> Vec<(String, String)> {
+  let affinity = affinity_of(config, request);
+  let parent = match &config.parent_session_id {
+    Some(parent) => parent.clone(),
+    None => String::new(),
+  };
+  let mut out: Vec<(String, String)> = vec![(
+    "x-opencode-session-id".to_string(),
+    upstream_session_id(config, request),
+  )];
+  if config.parent_session_id.is_some() {
+    out.push(("x-opencode-parent-session-id".to_string(), parent.clone()));
+  }
+  out.push(("x-session-affinity".to_string(), affinity.clone()));
+  out.push(("X-Session-Id".to_string(), affinity.clone()));
+  if config.parent_session_id.is_some() {
+    out.push(("x-parent-session-id".to_string(), parent));
+  }
+  out.push((
+    "User-Agent".to_string(),
+    format!(
+      "opencode/{}/{}/{}",
+      config.app_channel, config.app_version, config.app_name
+    ),
+  ));
+  out.push((
+    "x-opencode-project".to_string(),
+    rt_option_value(config.project_id.clone(), "global".to_string()),
+  ));
+  out.push(("x-opencode-session".to_string(), affinity.clone()));
+  out.push(("x-opencode-client".to_string(), config.app_name.clone()));
+  // chatgpt.ts model.request: session-id is the affinity id,
+  // thread-id / x-client-request-id are this session.
+  if let Some((method, _)) = openai_oauth_method(config) {
+    if method == "chatgpt-token-sharing" {
+      out.push(("session-id".to_string(), affinity));
+      out.push(("thread-id".to_string(), upstream_session_id(config, request)));
+      out.push((
+        "x-client-request-id".to_string(),
+        upstream_session_id(config, request),
+      ));
     }
-  ;
-  [
-    ("x-opencode-session-id", upstream_session_id config request),
-  ]
-  /*RT-TODO append*/ + (match config.parent_session_id {
-     Some(_) => [ ("x-opencode-parent-session-id", parent) ],
-     None => Vec::new()),
   }
-  /*RT-TODO append*/ + [
-      ("x-session-affinity", affinity),
-      ("X-Session-Id", affinity),
-    ]
-  /*RT-TODO append*/ + (match config.parent_session_id {
-     Some(_) => [ ("x-parent-session-id", parent) ],
-     None => Vec::new()),
-  }
-  /*RT-TODO append*/ + [
-      ( "User-Agent",
-        crate::printf::sprintf("opencode/{}/{}/{}", config.app_channel)
-          config.app_version config.app_name ),
-      ( "x-opencode-project",
-        crate::option::value(config.project_id) , "global" ),
-      ("x-opencode-session", affinity),
-      ("x-opencode-client", config.app_name),
-    ]
-  /*RT-TODO append*/ +   // chatgpt.ts model.request: session-id is the affinity id,
-// thread-id / x-client-request-id are this session.
-  match openai_oauth_method config {
-  Some("chatgpt-token-sharing", _) =>
-      [
-        ("session-id", affinity),
-        ("thread-id", upstream_session_id config request),
-        ("x-client-request-id", upstream_session_id config request),
-      ],
-  _ => Vec::new()
-
-
-// plugin/optimize.ts: provider prompt rules transform the first
-// system part once the model is known, unless the agent sets its
-// own system prompt. Tool names are the advertised definitions.
-}}
-
+  out
+}

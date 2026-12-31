@@ -8,302 +8,335 @@
 // conversations across projects. Gated by the home_memory flag
 // (off by default in release builds, on in local/dev).
 
-pub fn plugin_id() {
- "opencode.home-memory"
-} // RT-TODO: value binding, call-site shape
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
-pub fn state_key() {
- "state/global"
-} // RT-TODO: value binding, call-site shape
+pub fn plugin_id() -> String {
+    "opencode.home-memory".to_string()
+}
 
-pub fn maintenance_metadata_key() {
- "homeMemoryMaintenance"
-} // RT-TODO: value binding, call-site shape
+pub fn state_key() -> String {
+    "state/global".to_string()
+}
 
-pub fn day_ms() {
- 86_400_000L
-} // RT-TODO: value binding, call-site shape
+pub fn maintenance_metadata_key() -> String {
+    "homeMemoryMaintenance".to_string()
+}
 
-pub fn message_limit() {
- 4_000
-} // RT-TODO: value binding, call-site shape
+pub fn day_ms() -> i64 {
+    86_400_000
+}
 
-pub fn message_head_limit() {
- 1_500
-} // RT-TODO: value binding, call-site shape
+pub fn message_limit() -> i64 {
+    4_000
+}
 
-pub fn message_tail_limit() {
- 2_500
-} // RT-TODO: value binding, call-site shape
+pub fn message_head_limit() -> i64 {
+    1_500
+}
 
-pub fn session_limit() {
- 40_000
-} // RT-TODO: value binding, call-site shape
+pub fn message_tail_limit() -> i64 {
+    2_500
+}
 
-pub fn total_limit() {
- 200_000
+pub fn session_limit() -> i64 {
+    40_000
+}
 
-// JS string_ length/slice count UTF-16 code units; measure and
+pub fn total_limit() -> i64 {
+    200_000
+}
+
+// JS string length/slice count UTF-16 code units; measure and
 // cut the same way (a cut never splits a code point).
-} // RT-TODO: value binding, call-site shape
-
-pub fn utf16_units<T0>(text: T0) {
-  let units = Vec::new() ;
-  let i = 0 ;
-  let n = crate::string::length(text) ;
-  while i < n { /*RT-TODO do*/
-    let b = crate::char::code(text).[i] ;
-    let len, cp =
-      if b < 0x80 { (1, b)
-      } else { if b < 0xe0 && i + 1 < n {
-        (2, ((b & 0x1f) << 6) | (crate::char::code(text).[i + 1] & 0x3f))
-      } else { if b < 0xf0 && i + 2 < n {
-        ( 3,
-          ((b & 0x0f) << 12)
-          | ((crate::char::code(text).[i + 1] & 0x3f) << 6)
-          | (crate::char::code(text).[i + 2] & 0x3f) )
-      } else { if i + 3 < n {
-        ( 4,
-          ((b & 0x07) << 18)
-          | ((crate::char::code(text).[i + 1] & 0x3f) << 12)
-          | ((crate::char::code(text).[i + 2] & 0x3f) << 6)
-          | (crate::char::code(text).[i + 3] & 0x3f) )
-      } else { (1, b)
-    ;
-    units:  (i, len, if cp >= 0x10000 { 2 } else { 1) /*RT-TODO cons*/ :: units;
-    i:  i + len
-  };
-  crate::list::rev(units)
-}
-
-}}}}}
-pub fn utf16_length<T0>(text: T0) {
-  crate::list::fold_left((|(acc, _, _, units)| acc + units), 0, (utf16_units text))
-}
-
-pub fn utf16_prefix<T0, T1>(text: T0, limit: T1) {
-  let /*RT-TODO rec*/ go _acc units = match arg0 {
-    Vec::new() => crate::string::length(text),
-    (pos, len, width) /*RT-TODO cons*/ :: rest =>
-        if units + width > limit { pos
-        } else { go (pos + len) (units + width) rest,
-  }
-  ;
-  let stop = go 0 0 (utf16_units text) ;
-  crate::string::sub(text, 0, stop)
-}
-
-}
-pub fn utf16_suffix<T0, T1>(text: T0, limit: T1) {
-  let total = utf16_length text ;
-  if total <= limit { text
-  } else {
-    let drop = total - limit ;
-    let /*RT-TODO rec*/ go units = match arg0 {
-      Vec::new() => crate::string::length(text),
-      (pos, _len, width) /*RT-TODO cons*/ :: rest =>
-          if units + width > drop { pos
-          } else { go (units + width) rest,
+pub fn utf16_units(text: &str) -> Vec<(i64, i64, i64)> {
+    let bytes = text.as_bytes();
+    let n = bytes.len() as i64;
+    let mut units = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let b = bytes[i as usize] as i64;
+        let (len, cp) = if b < 0x80 {
+            (1, b)
+        } else if b < 0xe0 && i + 1 < n {
+            (
+                2,
+                ((b & 0x1f) << 6) | (bytes[(i + 1) as usize] as i64 & 0x3f),
+            )
+        } else if b < 0xf0 && i + 2 < n {
+            (
+                3,
+                ((b & 0x0f) << 12)
+                    | ((bytes[(i + 1) as usize] as i64 & 0x3f) << 6)
+                    | (bytes[(i + 2) as usize] as i64 & 0x3f),
+            )
+        } else if i + 3 < n {
+            (
+                4,
+                ((b & 0x07) << 18)
+                    | ((bytes[(i + 1) as usize] as i64 & 0x3f) << 12)
+                    | ((bytes[(i + 2) as usize] as i64 & 0x3f) << 6)
+                    | (bytes[(i + 3) as usize] as i64 & 0x3f),
+            )
+        } else {
+            (1, b)
+        };
+        units.push((i, len, if cp >= 0x10000 { 2 } else { 1 }));
+        i += len;
     }
-    ;
-    let start = go 0 (utf16_units text) ;
-    crate::string::sub(text, start, (crate::string::length(text) - start))
+    units
 }
 
-}}
-pub fn cut<T0>(text: T0) {
-  if utf16_length text <= message_limit { text
-  } else {
-    utf16_prefix text message_head_limit  /*RT-TODO concat*/ +  "\n[cut]\n"
-     /*RT-TODO concat*/ +  utf16_suffix text message_tail_limit
+pub fn utf16_length(text: &str) -> i64 {
+    utf16_units(text)
+        .into_iter()
+        .fold(0, |acc, (_, _, units)| acc + units)
 }
 
+pub fn utf16_prefix(text: &str, limit: i64) -> String {
+    let mut stop = text.len() as i64;
+    let mut units = 0;
+    for (pos, _len, width) in utf16_units(text) {
+        if units + width > limit {
+            stop = pos;
+            break;
+        }
+        units += width;
+    }
+    text[..stop as usize].to_string()
 }
-pub fn join() {
- crate::platform::paths::join
-} // RT-TODO: value binding, call-site shape
 
-pub fn description<T0, T1>(directory: T0, skills: T1) {
-  crate::string::concat("\n")
-    [
-      "Your personal workspace for helping this user across all projects \
-       and sessions. It persists between conversations and nothing in it is \
-       loaded automatically, so look here before asking the user something \
-       they may have told you before, and before redoing work.",
-      "- "  /*RT-TODO concat*/ +  join directory "memory"
-       /*RT-TODO concat*/ +  ": what you know about the user and want to remember: preferences, \
-         people, accounts, decisions, corrections they gave you. Notes that \
-         only apply to one project go in a folder per project, "
-       /*RT-TODO concat*/ +  join (join (join directory "memory") "projects") "<name>"
-       /*RT-TODO concat*/ +  ", named after the project. Rules every contributor should follow \
-         belong in the project's own AGENTS.md instead.",
-      "- "  /*RT-TODO concat*/ +  join directory "docs"
-       /*RT-TODO concat*/ +  ": documents you write or manage for the user.",
-      "- "  /*RT-TODO concat*/ +  join directory "scripts"
-       /*RT-TODO concat*/ +  ": reusable scripts you build for recurring tasks.",
-      "- "  /*RT-TODO concat*/ +  skills
-       /*RT-TODO concat*/ +  ": skills you write for the user's recurring workflows, one per "
-       /*RT-TODO concat*/ +  join (join skills "<name>") "SKILL.md"
-       /*RT-TODO concat*/ +  " in the standard SKILL.md format. They load automatically as \
-         available skills across sessions.",
-      "Read, write, reorganize and delete anything in it whenever it \
-       helps. Keep files small and well named so grep finds them. Don't use \
-       it for throwaway scratch work.",
+pub fn utf16_suffix(text: &str, limit: i64) -> String {
+    let total = utf16_length(text);
+    if total <= limit {
+        text.to_string()
+    } else {
+        let drop = total - limit;
+        let mut start = text.len() as i64;
+        let mut units = 0;
+        for (pos, _len, width) in utf16_units(text) {
+            if units + width > drop {
+                start = pos;
+                break;
+            }
+            units += width;
+        }
+        text[start as usize..].to_string()
+    }
+}
+
+pub fn cut(text: &str) -> String {
+    if utf16_length(text) <= message_limit() {
+        text.to_string()
+    } else {
+        format!(
+            "{}\n[cut]\n{}",
+            utf16_prefix(text, message_head_limit()),
+            utf16_suffix(text, message_tail_limit())
+        )
+    }
+}
+
+pub fn join(directory: &str, name: &str) -> String {
+    crate::platform::paths::join(directory, name)
+}
+
+pub fn description(directory: &str, skills: &str) -> String {
+    vec![
+        "Your personal workspace for helping this user across all projects and sessions. It persists between conversations and nothing in it is loaded automatically, so look here before asking the user something they may have told you before, and before redoing work.".to_string(),
+        format!(
+            "- {}: what you know about the user and want to remember: preferences, people, accounts, decisions, corrections they gave you. Notes that only apply to one project go in a folder per project, {}, named after the project. Rules every contributor should follow belong in the project's own AGENTS.md instead.",
+            join(directory, "memory"),
+            join(&join(&join(directory, "memory"), "projects"), "<name>")
+        ),
+        format!(
+            "- {}: documents you write or manage for the user.",
+            join(directory, "docs")
+        ),
+        format!(
+            "- {}: reusable scripts you build for recurring tasks.",
+            join(directory, "scripts")
+        ),
+        format!(
+            "- {}: skills you write for the user's recurring workflows, one per {} in the standard SKILL.md format. They load automatically as available skills across sessions.",
+            skills,
+            join(&join(skills, "<name>"), "SKILL.md")
+        ),
+        "Read, write, reorganize and delete anything in it whenever it helps. Keep files small and well named so grep finds them. Don't use it for throwaway scratch work.".to_string(),
+    ]
+    .join("\n")
+}
+
+pub fn maintenance_prompt(directory: &str, skills: &str, transcripts: &str) -> String {
+    format!(
+        "Daily maintenance of your personal workspace. Nobody is watching; don't ask questions.\n\nYour personal workspace is {}, with memory/ (including memory/projects/<name>/ for notes that only apply to one project), docs/ and scripts/ folders, plus the skills you wrote for the user in {}, one per <name>/SKILL.md, which load automatically. Below are the conversations the user had since the last run (user and assistant text only, long messages cut).\n\n1. Pick up anything worth remembering that isn't saved yet: preferences, facts about the user and the people and things in their life, decisions, corrections, recurring tasks. Put details that only apply to one project in memory/projects/<name>/, a folder named after the project; each conversation's directory tells you which project it came from. Skip one-off details and anything already saved.\n2. Update what changed and delete what's stale or wrong.\n3. Reorganize: merge duplicates, split files that grew too big, rename unclear files, keep the layout easy to grep.\n4. Keep skills accurate and working: fix steps, paths and commands that changed, and turn recurring workflows into skills.\n\nWork only inside {} and {}. Finish with a short summary of what you added, changed and removed.\n\n<conversations>\n{}\n</conversations>",
+        directory, skills, directory, skills, transcripts
+    )
+}
+
+pub fn folders(directory: &str, skills: &str) -> Vec<String> {
+    vec![
+        join(directory, "memory"),
+        join(&join(directory, "memory"), "projects"),
+        join(directory, "docs"),
+        join(directory, "scripts"),
+        skills.to_string(),
     ]
 }
 
-pub fn maintenance_prompt<T0, T1, T2>(directory: T0, skills: T1, transcripts: T2) {
-  crate::printf::sprintf
-    "Daily maintenance of your personal workspace. Nobody is watching; \
-     don't ask questions.\n\n\
-     Your personal workspace is {}, with memory/ (including \
-     memory/projects/<name>/ for notes that only apply to one project), \
-     docs/ and scripts/ folders, plus the skills you wrote for the user in \
-     {}, one per <name>/SKILL.md, which load automatically. Below are the \
-     conversations the user had since the last run (user and assistant \
-     text only, long messages cut).\n\n\
-     1. Pick up anything worth remembering that isn't saved yet: \
-     preferences, facts about the user and the people and things in their \
-     life, decisions, corrections, recurring tasks. Put details that only \
-     apply to one project in memory/projects/<name>/, a folder named after \
-     the project; each conversation's directory tells you which project it \
-     came from. Skip one-off details and anything already saved.\n\
-     2. Update what changed and delete what's stale or wrong.\n\
-     3. Reorganize: merge duplicates, split files that grew too big, rename \
-     unclear files, keep the layout easy to grep.\n\
-     4. Keep skills accurate and working: fix steps, paths and commands \
-     that changed, and turn recurring workflows into skills.\n\n\
-     Work only inside {} and {}. Finish with a short summary of what you \
-     added, changed and removed.\n\n\
-     <conversations>\n{}\n</conversations>"
-    directory skills directory skills transcripts
+pub fn ensure_dirs(directory: &str, skills: &str) {
+    for target in folders(directory, skills) {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::blob_store::mkdir_p(&target)
+        }));
+        if result.is_err() {
+            crate::logging::warn(format!(
+                "failed to prepare files workspace folder: {}",
+                target
+            ));
+        }
+    }
 }
-
-pub fn folders<T0, T1>(directory: T0, skills: T1) {
-  [
-    join directory "memory",
-    join (join directory "memory") "projects",
-    join directory "docs",
-    join directory "scripts",
-    skills,
-  ]
-}
-
-pub fn ensure_dirs<T0, T1>(directory: T0, skills: T1) {
-  crate::list::iter
-    (|target|
-      /*RT-TODO try*/ crate::blob_store::mkdir_p(target)
-      /*RT-TODO with*/ _ -> crate::logging::warn(("failed to prepare files workspace folder: "  /*RT-TODO concat*/ +  target)))
-    (folders directory skills)
 
 // Plugin storage namespace (plugin/host.ts storage): each plugin
 // id character as 4-hex-digit code unit.
+pub fn storage_namespace() -> String {
+    let mut buf = String::from("plugin:");
+    for c in plugin_id().bytes() {
+        buf.push_str(&format!("{:04x}", c));
+    }
+    buf.push(':');
+    buf
 }
 
-pub fn storage_namespace() {
-  let buf = crate::buffer::create(64) ;
-  crate::buffer::add_string(buf, "plugin:");
-  crate::string::iter
-    (|c| crate::buffer::add_string(buf, (crate::printf::sprintf("{}", (crate::char::code(c))))))
-    plugin_id;
-  crate::buffer::add_char(buf, ':');
-  crate::buffer::contents(buf)
-} // RT-TODO: value binding, call-site shape
-
-pub fn storage_key<T0>(key: T0) {
- storage_namespace  /*RT-TODO concat*/ +  key
+pub fn storage_key(key: &str) -> String {
+    format!("{}{}", storage_namespace(), key)
 }
 
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct State {
     pub session: Option<String>,
     pub pending: Option<String>,
     pub last: i64,
 }
 
-pub fn state_of_json<T0>(arg0: T0) { match arg0 {
-  Some(crate::json::object(fields)) => (
-      let string_field name =
-        match crate::list::assoc_opt(name, fields) {
-        Some(crate::json::string(value)) => Some(value),
-        Some(_) => panic! /*RT-TODO raise*/ Exit,
-        None => None,
-        }
-      ;
-      /*RT-TODO try*/
-        match crate::list::assoc_opt("last", fields) {
-        Some(crate::json::number(raw)) => (
-            match float_of_string_opt raw {
-            Some(last) if crate::float::is_finite(last) && crate::float::trunc(last) = last =>
-                Some
-                  {
-                    session:  string_field "session",
-                    pending:  string_field "pending",
-                    last:  crate::int64::of_float(last),
-                  },
-            _ => None),
-            },
+fn assoc_opt(
+    key: &str,
+    fields: &Vec<(String, crate::json::Json)>,
+) -> Option<crate::json::Json> {
+    fields
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.clone())
+}
+
+pub fn state_of_json(value: Option<crate::json::Json>) -> Option<State> {
+    let fields = match value {
+        Some(crate::json::Json::Object(fields)) => fields,
+        _ => return None,
+    };
+    // string_field raises Exit on a present non-string field.
+    let string_field = |name: &str| match assoc_opt(name, &fields) {
+        Some(crate::json::Json::String(value)) => Ok(Some(value)),
+        Some(_) => Err(()),
+        None => Ok(None),
+    };
+    let last = match assoc_opt("last", &fields) {
+        Some(crate::json::Json::Number(raw)) => match raw.parse::<f64>() {
+            Ok(last) if last.is_finite() && last.trunc() == last => last as i64,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    match (string_field("session"), string_field("pending")) {
+        (Ok(session), Ok(pending)) => Some(State {
+            session,
+            pending,
+            last,
+        }),
         _ => None,
+    }
+}
+
+pub fn state_to_json(state: &State) -> crate::json::Json {
+    let mut fields = Vec::new();
+    if let Some(session) = &state.session {
+        fields.push((
+            "session".to_string(),
+            crate::json::Json::String(session.clone()),
+        ));
+    }
+    if let Some(pending) = &state.pending {
+        fields.push((
+            "pending".to_string(),
+            crate::json::Json::String(pending.clone()),
+        ));
+    }
+    fields.push((
+        "last".to_string(),
+        crate::json::Json::Number(state.last.to_string()),
+    ));
+    crate::json::Json::Object(fields)
+}
+
+pub fn is_maintenance_session(
+    metadata: &Option<Vec<(String, crate::json::Json)>>,
+) -> bool {
+    match metadata {
+        Some(fields) => {
+            assoc_opt(&maintenance_metadata_key(), fields)
+                == Some(crate::json::Json::Bool(true))
         }
-      /*RT-TODO with*/ Exit -> None),
-  _ => None,
- }
-} // RT-TODO: value binding, call-site shape
-
-pub fn state_to_json<T0>(state: T0) {
-  crate::json::object
-    ((match state.session {
-      Some(session) => [ ("session", crate::json::string(session)) ],
-      None => Vec::new()),
+        None => false,
     }
-    /*RT-TODO append*/ + (match state.pending {
-       Some(pending) => [ ("pending", crate::json::string(pending)) ],
-       None => Vec::new()),
-    }
-    /*RT-TODO append*/ + [ ("last", crate::json::number((crate::int64::to_string(state.last)))) ])
 }
 
-pub fn is_maintenance_session<T0>(metadata: T0) {
-  match metadata {
-  Some(fields) => crate::list::assoc_opt(maintenance_metadata_key, fields) = Some(crate::json::bool(true)),
-  None => false,
-}}
-
-pub fn transcript<T0, T1, T2>(title: T0, directory: T1, messages: T2) {
-  let lines =
-    crate::list::filter_map
-      (match arg0 {
-        crate::message::user(message) => Some("user: "  /*RT-TODO concat*/ +  cut message.text),
-        crate::message::assistant(message) =>
-            let text =
-              message.content
-              |> crate::list::filter_map((match arg0 {)
-                   crate::message::text { text, _ } => Some(text),
-                   _ => None),
-              }
-              |> crate::string::concat("")
-            ;
-            if text = "" { None } else { Some("assistant: "  /*RT-TODO concat*/ +  cut text),
-        _ => None),
-      }
-      messages
-  ;
-  if !(crate::list::exists((|line| crate::string::starts_with , "user: " line), lines))
-  { ""
-  } else {
-    let body = crate::string::concat("\n", lines) ;
-    let body =
-      if utf16_length body > session_limit { utf16_suffix body session_limit
-      } else { body
-    ;
-    let quote value =
-      crate::string::map((|c| if c = '"' { '\'' } else { c), value)
-    ;
-    "<conversation title=\""  /*RT-TODO concat*/ +  quote title  /*RT-TODO concat*/ +  "\" directory=\""
-     /*RT-TODO concat*/ +  quote directory  /*RT-TODO concat*/ +  "\">\n"  /*RT-TODO concat*/ +  body  /*RT-TODO concat*/ +  "\n</conversation>"
+pub fn transcript(
+    title: &str,
+    directory: &str,
+    messages: Vec<crate::message::Message>,
+) -> String {
+    let mut lines = Vec::new();
+    for message in messages {
+        match message {
+            crate::message::Message::User { text, .. } => {
+                lines.push(format!("user: {}", cut(&text)));
+            }
+            crate::message::Message::Assistant { content, .. } => {
+                let mut text = String::new();
+                for part in content {
+                    if let crate::message::AssistantContent::Text { text: part, .. } =
+                        part
+                    {
+                        text.push_str(&part);
+                    }
+                }
+                if !text.is_empty() {
+                    lines.push(format!("assistant: {}", cut(&text)));
+                }
+            }
+            _ => {}
+        }
+    }
+    if !lines.iter().any(|line| line.starts_with("user: ")) {
+        return String::new();
+    }
+    let body = lines.join("\n");
+    let body = if utf16_length(&body) > session_limit() {
+        utf16_suffix(&body, session_limit())
+    } else {
+        body
+    };
+    let quote = |value: &str| value.replace('"', "'");
+    format!(
+        "<conversation title=\"{}\" directory=\"{}\">\n{}\n</conversation>",
+        quote(title),
+        quote(directory),
+        body
+    )
 }
 
-}}}
-} // RT-TODO: close unclosed brace(s) before next item
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub struct SessionInfo {
     pub id: String,
     pub title: Option<String>,
@@ -313,133 +346,166 @@ pub struct SessionInfo {
     pub archived: bool,
 }
 
+#[derive(Drop)]
 pub struct Deps {
-    pub storage_get: Box<dyn Fn(String) -> Option<crate::json::Json>>,
-    pub storage_set: Box<dyn Fn(String, crate::json::Json) -> ()>,
-    pub list_sessions: Box<dyn Fn(()) -> Vec<SessionInfo>>,
-    pub context: Box<dyn Fn(String) -> Option<Vec<crate::message::Message>>>,
-    pub get_session: Box<dyn Fn(String) -> Option<SessionInfo>>,
-    pub create_session: Box<dyn Fn(String, String, Vec<(String, crate::json::Json)>) -> String>,
-    pub archive_session: Box<dyn Fn(String) -> ()>,
-    pub prompt: Box<dyn Fn(String, String) -> ()>,
+    pub storage_get: Box<dyn Fn(String) -> Option<crate::json::Json> + Drop>,
+    pub storage_set: Box<dyn Fn(String, crate::json::Json) + Drop>,
+    pub list_sessions: Box<dyn Fn() -> Vec<SessionInfo> + Drop>,
+    pub context: Box<dyn Fn(String) -> Option<Vec<crate::message::Message>> + Drop>,
+    pub get_session: Box<dyn Fn(String) -> Option<SessionInfo> + Drop>,
+    pub create_session:
+        Box<dyn Fn(String, String, Vec<(String, crate::json::Json)>) -> String + Drop>,
+    pub archive_session: Box<dyn Fn(String) + Drop>,
+    pub prompt: Box<dyn Fn(String, String) + Drop>,
 }
 
-pub fn locks<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string_, Mutex.t)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
- crate::hashtbl::create(4)
+// Serializes maintenance across concurrently active locations
+// sharing one personal workspace. Plugin setup must not take
+// this lock.
+fn locks() -> &'static Mutex<HashMap<String, Arc<Mutex<()>>>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
+    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub fn locks_mutex() {
- crate::mutex::create(())
-} // RT-TODO: value binding, call-site shape
-
-pub fn lock_for<T0>(directory: T0) {
-  crate::mutex::lock(locks_mutex);
-  crate::fun::protect
-    , (|| crate::mutex::unlock(locks_mutex))
-    (||
-      match crate::hashtbl::find_opt(locks, directory) {
-      Some(lock) => lock,
-      None =>
-          let lock = crate::mutex::create(()) ;
-          crate::hashtbl::replace(locks, directory, lock);
-          lock),
-}}
-
-pub fn collect<T0, T1, T2>(deps: T0, since: T1, exclude: T2) {
-  deps.list_sessions ()
-  |> crate::list::filter((|session|)
-         Some session.id != exclude
-         && (!(is_maintenance_session session.metadata))
-         && crate::int64::compare(session.updated_ms, since) > 0)
-  |> crate::list::map((|session|)
-         match deps.context session.id {
-         None => "",
-         Some(messages) =>
-             transcript
-               , (crate::option::value(session.title) , session.id)
-               , session.directory messages),
-         }
-  |> crate::list::filter((|section| section != ""))
-  |> crate::list::fold_left
-       (|all, section|
-         if utf16_length all + utf16_length section > total_limit { all
-         } else { all  /*RT-TODO concat*/ +  section  /*RT-TODO concat*/ +  "\n\n")
-       ""
-  |> crate::string::trim
+pub fn lock_for(directory: &str) -> Arc<Mutex<()>> {
+    let mut table = locks().lock();
+    match table.get(directory) {
+        Some(lock) => lock.clone(),
+        None => {
+            let lock = Arc::new(Mutex::new(()));
+            table.insert(directory.to_string(), lock.clone());
+            lock
+        }
+    }
 }
 
+pub fn collect(deps: &Deps, since: i64, exclude: &Option<String>) -> String {
+    let mut all = String::new();
+    for session in (deps.list_sessions)() {
+        if Some(&session.id) == exclude.as_ref() {
+            continue;
+        }
+        if is_maintenance_session(&session.metadata) {
+            continue;
+        }
+        if session.updated_ms <= since {
+            continue;
+        }
+        let section = match (deps.context)(session.id.clone()) {
+            None => String::new(),
+            Some(messages) => transcript(
+                session.title.as_deref().unwrap_or(&session.id),
+                &session.directory,
+                messages,
+            ),
+        };
+        if section.is_empty() {
+            continue;
+        }
+        if utf16_length(&all) + utf16_length(&section) > total_limit() {
+            continue;
+        }
+        all.push_str(&section);
+        all.push_str("\n\n");
+    }
+    all.trim().to_string()
 }
-pub fn prepare_maintenance_session<T0, T1, T2>(deps: T0, home: T1, pending: T2) {
-  match pending {
-  Some(pending) => (
-      match deps.get_session pending {
-      Some(found) =>
-          if !found.archived { deps.archive_session pending;
-          found.id,
-      None =>
-          let created =
-            deps.create_session , "Memory maintenance" , home
-              , [ (maintenance_metadata_key, crate::json::bool(true)) ]
-          ;
-          deps.archive_session created;
-          created),
-      },
-  None =>
-      let created =
-        deps.create_session , "Memory maintenance" , home
-          , [ (maintenance_metadata_key, crate::json::bool(true)) ]
-      ;
-      deps.archive_session created;
-      created,
-}}
 
+pub fn prepare_maintenance_session(
+    deps: &Deps,
+    home: &str,
+    pending: &Option<String>,
+) -> String {
+    if let Some(pending) = pending {
+        if let Some(found) = (deps.get_session)(pending.clone()) {
+            if !found.archived {
+                (deps.archive_session)(pending.clone());
+            }
+            return found.id;
+        }
+    }
+    let created = (deps.create_session)(
+        "Memory maintenance".to_string(),
+        home.to_string(),
+        vec![(maintenance_metadata_key(), crate::json::Json::Bool(true))],
+    );
+    (deps.archive_session)(created.clone());
+    created
 }
-pub fn run_maintenance<T0, T1, T2, T3, T4>(deps: T0, directory: T1, skills: T2, home: T3, now_ms: T4) {
-  let lock = lock_for directory ;
-  crate::mutex::lock(lock);
-  crate::fun::protect
-    , (|| crate::mutex::unlock(lock))
-    (||
-      match state_of_json (deps.storage_get state_key) {
-      None =>
-          // The first run only marks where to start.
-          deps.storage_set state_key
-            (state_to_json { session:  None, pending:  None, last:  now_ms }),
-      Some(state) =>
-          if crate::int64::compare((crate::int64::sub(now_ms, state.last)), day_ms) < 0 { ()
-          } else {
-            let transcripts =
-              collect deps , state.last , state.session
-            ;
-            if transcripts = "" {
-              deps.storage_set state_key
-                (state_to_json { last: now_ms, ..state })
-            } else { {
-              let session =
-                prepare_maintenance_session deps home state.pending
-              ;
-              // Remember an unprompted session without advancing
-// [last] so repeated prompt failures don't orphan
-// sessions.
-              if state.pending != Some session {
-                deps.storage_set state_key
-                  (state_to_json { pending: Some(session), ..state });
-              deps.prompt , session
-                , (maintenance_prompt directory skills transcripts);
-              // Commit the watermark and clear pending only after
-// the prompt is accepted.
-              deps.storage_set state_key
-                (state_to_json
-                   { session:  Some(session), pending:  None, last:  now_ms })
-            })
+
+pub fn run_maintenance(
+    deps: Deps,
+    directory: &str,
+    skills: &str,
+    home: &str,
+    now_ms: i64,
+) {
+    let lock = lock_for(directory);
+    let _guard = lock.lock();
+    match state_of_json((deps.storage_get)(state_key())) {
+        None => {
+            // The first run only marks where to start.
+            (deps.storage_set)(
+                state_key(),
+                state_to_json(&State {
+                    session: None,
+                    pending: None,
+                    last: now_ms,
+                }),
+            );
+        }
+        Some(state) => {
+            if now_ms - state.last < day_ms() {
+                return;
+            }
+            let transcripts = collect(&deps, state.last, &state.session);
+            if transcripts.is_empty() {
+                (deps.storage_set)(
+                    state_key(),
+                    state_to_json(&State {
+                        last: now_ms,
+                        ..state.clone()
+                    }),
+                );
+            } else {
+                let session =
+                    prepare_maintenance_session(&deps, home, &state.pending);
+                // Remember an unprompted session without advancing
+                // [last] so repeated prompt failures don't orphan
+                // sessions.
+                if state.pending.as_deref() != Some(session.as_str()) {
+                    (deps.storage_set)(
+                        state_key(),
+                        state_to_json(&State {
+                            pending: Some(session.clone()),
+                            ..state.clone()
+                        }),
+                    );
+                }
+                (deps.prompt)(
+                    session.clone(),
+                    maintenance_prompt(directory, skills, &transcripts),
+                );
+                // Commit the watermark and clear pending only after
+                // the prompt is accepted.
+                (deps.storage_set)(
+                    state_key(),
+                    state_to_json(&State {
+                        session: Some(session),
+                        pending: None,
+                        last: now_ms,
+                    }),
+                );
+            }
+        }
+    }
+}
 
 // /memory on|off|status: user-requested addition (2026-12-23);
 // upstream v2.6.6 has no such slash command. Persists
 // experimental.home_memory in the global config; the caller
 // applies the runtime toggle immediately.
-}}
-
-}}}
+#[derive(Clone, Drop, Debug, PartialEq)]
 pub enum Command {
     On,
     Off,
@@ -447,27 +513,33 @@ pub enum Command {
     Usage,
 }
 
-pub fn parse_command<T0>(args: T0) {
-  match crate::string::lowercase_ascii((crate::string::trim(args))) {
-  "on" | "enable" | "enabled" | "true" => On,
-  "off" | "disable" | "disabled" | "false" => Off,
-  "" | "status" => Status,
-  _ => Usage,
-}}
-
-pub fn usage() {
- "Usage: /memory on|off|status"
-} // RT-TODO: value binding, call-site shape
-
-pub fn status_message<T0>(enabled: T0) {
-  "Global memory (home-memory) is "  /*RT-TODO concat*/ +  (if enabled { "on" } else { "off")
-   /*RT-TODO concat*/ +  ". /memory on|off to change."
+pub fn parse_command(args: &str) -> Command {
+    match args.trim().to_ascii_lowercase().as_str() {
+        "on" | "enable" | "enabled" | "true" => Command::On,
+        "off" | "disable" | "disabled" | "false" => Command::Off,
+        "" | "status" => Command::Status,
+        _ => Command::Usage,
+    }
 }
 
+pub fn usage() -> String {
+    "Usage: /memory on|off|status".to_string()
 }
-pub fn set_enabled<T0>(enabled: T0) {
-  crate::config_update::update
-    (crate::json::object
-       [ ( "experimental",
-           crate::json::object [ ("home_memory", crate::json::bool(enabled)) ] ) ])
+
+pub fn status_message(enabled: bool) -> String {
+    format!(
+        "Global memory (home-memory) is {}. /memory on|off to change.",
+        if enabled { "on" } else { "off" }
+    )
+}
+
+pub fn set_enabled(enabled: bool) -> Result<String, String> {
+    let patch = crate::json::Json::Object(vec![(
+        "experimental".to_string(),
+        crate::json::Json::Object(vec![(
+            "home_memory".to_string(),
+            crate::json::Json::Bool(enabled),
+        )]),
+    )]);
+    crate::config_update::update(None, &patch)
 }

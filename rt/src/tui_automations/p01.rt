@@ -1,5 +1,6 @@
 // Ported from lib/tui_automations.ml (ococ 0.1.249)
 // part 01 of tui_automations
+use super::*;
 use super::{p02::*, p03::*};
 
 // Automations dialog + working-directory menu, 1:1 with
@@ -27,136 +28,116 @@ use super::{p02::*, p03::*};
 // ---------- time (util/time.rs) ----------
 
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Zone {
     Local,
-    Fixed(i64),
+    Fixed(i64), // seconds east of UTC
 }
 
+pub fn months() -> Vec<&'static str> {
+    vec!["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
+        "Oct", "Nov", "Dec"]
+}
 
-pub fn months() {
-  vec![ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
-     "Oct", "Nov", "Dec" ]
-} // RT-TODO: value binding, call-site shape
+pub fn weekdays() -> Vec<&'static str> {
+    vec!["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+}
 
+pub fn day_names() -> Vec<&'static str> {
+    vec!["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+        "Saturday"]
+}
 
-pub fn weekdays() {
- vec![ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" ]
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn day_names() {
-  vec![ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
-     "Saturday" ]
-} // RT-TODO: value binding, call-site shape
-
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub struct Datetime {
     pub year: i64,
-    pub month: i64,
+    pub month: i64, // 1..12
     pub day: i64,
     pub hour: i64,
     pub minute: i64,
     pub second: i64,
 }
 
-
-pub fn date_from_days<T0>(days: T0) {
-  let days = days + 719_468 ;
-  let era = if days >= 0 { days / 146_097 } else { (days - 146_096) / 146_097 ;
-  let day_of_era = days - (era * 146_097) ;
-  let year_of_era =
-    (day_of_era - (day_of_era / 1460) + (day_of_era / 36_524)
-     - (day_of_era / 146_096))
-    / 365
-  ;
-  let day_of_year =
-    day_of_era - ((365 * year_of_era) + (year_of_era / 4) - (year_of_era / 100))
-  ;
-  let shifted = ((5 * day_of_year) + 2) / 153 ;
-  let month = if shifted < 10 { shifted + 3 } else { shifted - 9 ;
-  ( (year_of_era + (era * 400) + if month <= 2 { 1 } else { 0),
-    month,
-    day_of_year - (((153 * shifted) + 2) / 5) + 1 )
+// Howard Hinnant's algorithms, as time.rs Date::from_days/days.
+pub fn date_from_days(days: i64) -> (i64, i64, i64) {
+    let days = days + 719_468;
+    let era = if days >= 0 { days / 146_097 }
+        else { (days - 146_096) / 146_097 };
+    let day_of_era = days - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524
+        - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era
+        - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    (year_of_era + era * 400 + if month <= 2 { 1 } else { 0 },
+        month,
+        day_of_year - (153 * shifted + 2) / 5 + 1)
 }
 
-
-}}}
-pub fn days_of_date<T0, T1, T2>(year: T0, month: T1, day: T2) {
-  let year = year - if month <= 2 { 1 } else { 0 ;
-  let era = if year >= 0 { year / 400 } else { (year - 399) / 400 ;
-  let year_of_era = year - (era * 400) ;
-  let day_of_year =
-    (((153 * (if month > 2 { month - 3 } else { month + 9)) + 2) / 5)
-    + day - 1
-  ;
-  let day_of_era =
-    (year_of_era * 365) + (year_of_era / 4) - (year_of_era / 100)
-    + day_of_year
-  ;
-  (era * 146_097) + day_of_era - 719_468
+pub fn days_of_date(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - if month <= 2 { 1 } else { 0 };
+    let era = if year >= 0 { year / 400 } else { (year - 399) / 400 };
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 })
+        + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100
+        + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
+pub fn valid_date(year: i64, month: i64, day: i64) -> bool {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let last = match month {
+        2 => if leap { 29 } else { 28 },
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => 0,
+    };
+    day >= 1 && day <= last
+}
 
-}}}
-pub fn valid_date<T0, T1, T2>(year: T0, month: T1, day: T2) {
-  let leap = year % 4 = 0 && (year % 100 != 0 || year % 400 = 0) ;
-  let last =
-    match month {
-    2 => if leap { 29 } else { 28,
-    4 | 6 | 9 | 11 => 30,
-    1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-    _ => 0,
+pub fn datetime_of_ms(ms: f64) -> Datetime {
+    let day_ms = 86_400_000.0;
+    let days = int_of_float(rt_float_floor(ms / day_ms));
+    let time = int_of_float(ms - float_of_int(days) * day_ms);
+    let (year, month, day) = date_from_days(days);
+    Datetime {
+        year,
+        month,
+        day,
+        hour: time / 3_600_000,
+        minute: time / 60_000 % 60,
+        second: time / 1000 % 60,
     }
-  ;
-  day >= 1 && day <= last
 }
-
-
-}
-pub fn datetime_of_ms<T0>(ms: T0) {
-  let day_ms = 86_400_000. ;
-  let days = int_of_float (crate::float::floor((ms / day_ms))) ;
-  let time = int_of_float (ms - (float_of_int days * day_ms)) ;
-  let year, month, day = date_from_days days ;
-  {
-    year;
-    month;
-    day;
-    hour:  time / 3_600_000;
-    minute:  time / 60_000 % 60;
-    second:  time / 1000 % 60;
-  }
 
 // Local offset in seconds east of UTC at [ms], from the C library
 // reading (time.rs local_offset via localtime_r, which answers 0
 // when localtime_r fails, as it does for a year the C library
 // cannot read).
+pub fn local_offset_s(ms: f64) -> i64 {
+    let seconds = ms / 1000.0;
+    // RT-STUB: Unix.localtime (C shim); rt_unix_localtime panics loud
+    // rather than faking a zero offset.
+    let tm = rt_unix_localtime(seconds);
+    let as_utc = float_of_int(
+            days_of_date(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday))
+        * 86_400.0
+        + float_of_int(tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec);
+    int_of_float(as_utc - rt_float_floor(seconds))
 }
 
-
-pub fn local_offset_s<T0>(ms: T0) {
-  let seconds = ms / 1000.0 ;
-  match crate::unix::localtime(seconds) {
-  exception crate::unix::unix_error(_) => 0,
-  }
-  tm: >
-      let as_utc =
-        (float_of_int
-           (days_of_date (tm.crate::unix::tm_year + 1900) (tm.tm_mon + 1) tm.tm_mday)
-         * 86_400.)
-        + float_of_int ((tm.tm_hour * 3600) + (tm.tm_min * 60) + tm.tm_sec)
-      ;
-      int_of_float (as_utc - crate::float::floor(seconds))
+pub fn zone_offset(zone: Zone, ms: f64) -> i64 {
+    match zone {
+        Zone::Fixed(offset) => offset,
+        Zone::Local => local_offset_s(ms),
+    }
 }
 
-
-pub fn zone_offset<T0, T1>(zone: T0, ms: T1) {
-  match zone { Fixed offset => offset, Local => local_offset_s ms }
+pub fn at(zone: Zone, ms: f64) -> Datetime {
+    datetime_of_ms(ms + float_of_int(zone_offset(zone, ms)) * 1000.0)
 }
-
-
-pub fn at<T0, T1>(zone: T0, ms: T1) {
-  datetime_of_ms (ms + (float_of_int (zone_offset zone ms) * 1000.0))
 
 // util/time.rs Zone::at(at as i64): the float truncates toward
 // zero, NaN reads as the epoch, a value past the i64 range
@@ -166,184 +147,149 @@ pub fn at<T0, T1>(zone: T0, ms: T1) {
 // reads "", an expiry is absent, a one-off schedule falls
 // through to its wall clock and then its last run -- where
 // reading the float straight through wrapped it to the epoch.
+pub fn at_opt(zone: Zone, ms: f64) -> Option<Datetime> {
+    let ms = if rt_float_is_nan(ms) { 0 }
+        else if ms >= 9223372036854775808.0 { i64::MAX }
+        else if ms <= -9223372036854775809.0 { i64::MIN }
+        else { rt_int64_of_float(ms) };
+    if crate::tui_dialog::ms_in_chrono_range(rt_int64_to_float(ms)) {
+        Some(at(zone, rt_int64_to_float(ms)))
+    } else { None }
 }
 
-
-pub fn at_opt<T0, T1>(zone: T0, ms: T1) {
-  let ms =
-    if crate::float::is_nan(ms) { 0L
-    } else { if ms >= 9223372036854775808.0 { crate::int64::max_int
-    } else { if ms <= -9223372036854775809.0 { crate::int64::min_int
-    } else { crate::int64::of_float(ms)
-  ;
-  if crate::tui_dialog::ms_in_chrono_range(ms) {
-    Some(at zone (crate::int64::to_float(ms)))
-  } else { None
+pub fn short_time(when_: Datetime) -> String {
+    let hour12 = (when_.hour + 11) % 12 + 1;
+    format!("{}:{:02} {}", hour12, when_.minute,
+        if when_.hour < 12 { "AM" } else { "PM" })
 }
 
-
-}}}}
-pub fn short_time(when_: Datetime) {
-  let hour12 = ((when_.hour + 11) % 12) + 1 ;
-  crate::printf::sprintf("{}:{} {}", hour12, when_.minute)
-    (if when_.hour < 12 { "AM" } else { "PM")
+pub fn month_day(when_: Datetime) -> String {
+    format!("{} {}", months()[(when_.month - 1) as usize], when_.day)
 }
 
-
-}
-pub fn month_day(when_: Datetime) {
-  crate::printf::sprintf("{} {}", months).(when_.month - 1) when_.day
+pub fn date_time(when_: Datetime) -> String {
+    month_day(when_) + ", " + &short_time(when_)
 }
 
-
-pub fn date_time<T0>(when_: T0) {
- month_day when_  /*RT-TODO concat*/ +  ", "  /*RT-TODO concat*/ +  short_time when_
+pub fn weekday_index(when_: Datetime) -> i64 {
+    // 1970-01-01 was a Thursday; index 0 = Sunday.
+    let days = days_of_date(when_.year, when_.month, when_.day);
+    ((days + 4) % 7 + 7) % 7
 }
 
-
-pub fn weekday_index(when_: Datetime) {
-  // 1970-01-01 was a Thursday; index 0 = Sunday.
-  let days = days_of_date when_.year when_.month when_.day ;
-  ((days + 4) % 7 + 7) % 7
+pub fn digits(text: &str, start: i64, len: i64) -> Option<i64> {
+    if start + len > rt_string_length(text) { return None; }
+    let mut acc = 0;
+    for i in start..(start + len) {
+        let c = text.as_bytes()[i as usize];
+        if c >= b'0' && c <= b'9' {
+            acc = acc * 10 + rt_char_code(c) - rt_char_code(b'0');
+        } else { return None; }
+    }
+    Some(acc)
 }
-
-
-pub fn digits<T0, T1, T2>(text: T0, start: T1, len: T2) {
-  if start + len > crate::string::length(text) { None
-  } else {
-    let /*RT-TODO rec*/ go i acc =
-      if i == start + len { Some(acc)
-      } else {
-        let c = text.[i] ;
-        if c >= '0' && c <= '9' {
-          go (i + 1) ((acc * 10) + crate::char::code(c) - crate::char::code('0'))
-        } else { None
-    ;
-    go start 0
 
 // time.rs parse_rfc3339: YYYY-MM-DD[Tt ]HH:MM:SS, optional
 // fraction, then Z/z or ±HH:MM; a leap second counts on.
-}
-
-
-}}}
-pub fn parse_rfc3339<T0>(text: T0) {
-  let len = crate::string::length(text) ;
-  if len < 19 { None
-  } else { if !(crate::list::mem(text).[10] [ 'T', 't', ' ' ]) { None
-  } else { if
-    !(text.[4] = '-' && text.[7] = '-' && text.[13] = ':' && text.[16] = ':')
-  { None
-  } else {
-    match
-      ( digits text 0 4,
-        digits text 5 2,
-        digits text 8 2,
-        digits text 11 2,
-        digits text 14 2,
-        digits text 17 2 )
-    /*RT-TODO with*/
-    | Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)
-      if /*RT-TODO guard*/ valid_date year month day && hour <= 23 && minute <= 59
-           && second <= 60 -> (
-        let rest, frac_ms =
-          if len > 19 && text.[19] = '.' {
-            let /*RT-TODO rec*/ scan i =
-              if i < len && text.[i] >= '0' && text.[i] <= '9' {
-                scan (i + 1)
-              } else { i
-            ;
-            let stop = scan 20 ;
-            if stop == 20 { (None, 0)
-            } else {
-              let frac = crate::string::sub(text, 20, (stop - 20)) ;
-              let padded =
-                if crate::string::length(frac) >= 3 { crate::string::sub(frac, 0, 3)
-                } else { frac  /*RT-TODO concat*/ +  crate::string::make((3 - crate::string::length(frac)), '0')
-              ;
-              ( Some(crate::string::sub(text, stop, (len - stop))),
-                int_of_string padded )
-          } else { (Some(crate::string::sub(text, 19, (len - 19))), 0)
-        ;
-        match rest {
-        None => None,
-        Some("Z" | "z") =>
-            let leap = if second = 60 { 1 } else { 0 ;
-            let seconds =
-              (days_of_date year month day * 86_400)
-              + (hour * 3600) + (minute * 60) + second - leap
-            ;
-            Some
-              ((float_of_int seconds * 1000.0)
-              + float_of_int ((leap * 1000) + frac_ms)),
+pub fn parse_rfc3339(text: &str) -> Option<f64> {
+    let len = rt_string_length(text);
+    if len < 19 { return None; }
+    if ![b'T', b't', b' '].contains(&text.as_bytes()[10]) { return None; }
+    if !(text.as_bytes()[4] == b'-' && text.as_bytes()[7] == b'-'
+            && text.as_bytes()[13] == b':' && text.as_bytes()[16] == b':') {
+        return None;
+    }
+    let (year, month, day, hour, minute, second) = match (
+            digits(text, 0, 4), digits(text, 5, 2), digits(text, 8, 2),
+            digits(text, 11, 2), digits(text, 14, 2), digits(text, 17, 2)) {
+        (Some(year), Some(month), Some(day), Some(hour), Some(minute),
+                Some(second))
+            if valid_date(year, month, day) && hour <= 23 && minute <= 59
+                && second <= 60 =>
+            (year, month, day, hour, minute, second),
+        _ => return None,
+    };
+    let (rest, frac_ms) = if len > 19 && text.as_bytes()[19] == b'.' {
+        let mut stop = 20;
+        while stop < len && text.as_bytes()[stop as usize] >= b'0'
+                && text.as_bytes()[stop as usize] <= b'9' {
+            stop += 1;
         }
-        | Some(rest)
-          if /*RT-TODO guard*/ crate::string::length(rest) = 6
-               && (rest.[0] = '+' || rest.[0] = '-')
-               && rest.[3] = ':' -> (
-            match (digits rest 1 2, digits rest 4 2) {
-            Some(oh), Some om if oh <= 23 && om <= 59 =>
-                let offset =
-                  (oh * 3600) + (om * 60)
-                  |> |v| if rest.[0] = '-' { -v } else { v
-                ;
-                let leap = if second = 60 { 1 } else { 0 ;
-                let seconds =
-                  (days_of_date year month day * 86_400)
-                  + (hour * 3600) + (minute * 60) + second - leap - offset
-                ;
-                Some
-                  ((float_of_int seconds * 1000.0)
-                  + float_of_int ((leap * 1000) + frac_ms)),
-            _ => None),
+        if stop == 20 { (None, 0) } else {
+            let frac = rt_string_sub(text, 20, stop - 20);
+            let padded = if rt_string_length(&frac) >= 3 {
+                rt_string_sub(&frac, 0, 3)
+            } else {
+                frac.clone() + &rt_string_make(3 - rt_string_length(&frac),
+                    b'0')
+            };
+            (Some(rt_string_sub(text, stop, len - stop)),
+                int_of_string(&padded))
+        }
+    } else {
+        (Some(rt_string_sub(text, 19, len - 19)), 0)
+    };
+    let rest = match rest { None => return None, Some(rest) => rest };
+    if rest == "Z" || rest == "z" {
+        let leap = if second == 60 { 1 } else { 0 };
+        let seconds = days_of_date(year, month, day) * 86_400
+            + hour * 3600 + minute * 60 + second - leap;
+        Some(float_of_int(seconds) * 1000.0
+            + float_of_int(leap * 1000 + frac_ms))
+    } else if rt_string_length(&rest) == 6
+            && (rest.as_bytes()[0] == b'+' || rest.as_bytes()[0] == b'-')
+            && rest.as_bytes()[3] == b':' {
+        match (digits(&rest, 1, 2), digits(&rest, 4, 2)) {
+            (Some(oh), Some(om)) if oh <= 23 && om <= 59 => {
+                let offset = oh * 3600 + om * 60;
+                let offset = if rest.as_bytes()[0] == b'-' { -offset }
+                    else { offset };
+                let leap = if second == 60 { 1 } else { 0 };
+                let seconds = days_of_date(year, month, day) * 86_400
+                    + hour * 3600 + minute * 60 + second - leap - offset;
+                Some(float_of_int(seconds) * 1000.0
+                    + float_of_int(leap * 1000 + frac_ms))
             }
-        Some(_) => None)
-    _ => None
+            _ => None,
+        }
+    } else { None }
+}
 
 // time::parse(text, "%Y-%m-%dT%H:%M"): a wall clock reading.
+pub fn parse_wall_clock(text: &str) -> Option<Datetime> {
+    if rt_string_length(text) != 16 { return None; }
+    if !(text.as_bytes()[4] == b'-' && text.as_bytes()[7] == b'-'
+            && text.as_bytes()[10] == b'T' && text.as_bytes()[13] == b':') {
+        return None;
+    }
+    match (digits(text, 0, 4), digits(text, 5, 2), digits(text, 8, 2),
+            digits(text, 11, 2), digits(text, 14, 2)) {
+        (Some(year), Some(month), Some(day), Some(hour), Some(minute))
+            if valid_date(year, month, day) && hour <= 23 && minute <= 59 =>
+            Some(Datetime { year, month, day, hour, minute, second: 0 }),
+        _ => None,
+    }
 }
-
-
-}}}}}}}}}}
-pub fn parse_wall_clock<T0>(text: T0) {
-  if crate::string::length(text) != 16 { None
-  } else { if
-    !(text.[4] = '-' && text.[7] = '-' && text.[10] = 'T' && text.[13] = ':')
-  { None
-  } else {
-    match
-      ( digits text 0 4,
-        digits text 5 2,
-        digits text 8 2,
-        digits text 11 2,
-        digits text 14 2 )
-    /*RT-TODO with*/
-    | Some(year), Some(month), Some(day), Some(hour), Some(minute)
-      if /*RT-TODO guard*/ valid_date year month day && hour <= 23 && minute <= 59 ->
-        Some { year, month, day, hour, minute, second:  0 }
-    _ => None
 
 // ---------- rows (Automation.Info) ----------
-}
 
-
-}}
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Trigger {
     At(String),
     Every(String),
     Cron(String),
     Event { server: String, event: String },
-    Unknown_trigger(String),
+    Unknown_trigger(String), // the type tag, "" when absent
 }
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Target {
     Session_target(String),
     Subagent_target(String),
     Unknown_target,
 }
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Action {
     Prompt { prompt: String, target: Target },
     Code { code: String, args: Option<crate::json::Json> },
@@ -351,7 +297,7 @@ pub enum Action {
     Unknown_action(String),
 }
 
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Status {
     Active,
     Paused,
@@ -359,7 +305,7 @@ pub enum Status {
     Unknown_status,
 }
 
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Outcome {
     Fired,
     Late,
@@ -370,7 +316,7 @@ pub enum Outcome {
     Unknown_outcome,
 }
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Row {
     pub id: String,
     pub name: String,
@@ -387,398 +333,309 @@ pub struct Row {
     pub running: bool,
 }
 
-
-pub fn string_field<T0, T1>(json: T0, name: T1) {
-  crate::option::bind((crate::json::find(name, json)), crate)::json::as_string
+pub fn string_field(json: &crate::json::Json, name: &str) -> Option<String> {
+    crate::json::find(name.to_string(), json.clone())
+        .and_then(crate::json::as_string)
 }
 
-
-pub fn float_field<T0, T1>(json: T0, name: T1) {
- crate::option::bind((crate::json::find(name, json)), crate)::json::as_float
+pub fn float_field(json: &crate::json::Json, name: &str) -> Option<f64> {
+    crate::json::find(name.to_string(), json.clone())
+        .and_then(crate::json::as_float)
 }
 
-
-pub fn row_of_json<T0>(json: T0) {
-  let trigger =
-    match crate::json::find("trigger", json) {
-    Some(trigger) => (
-        match string_field trigger "type_" {
-        Some("at") => At (crate::option::value((string_field trigger "at")) , ""),
-        Some("every") =>
-            Every (crate::option::value((string_field trigger "every")) , ""),
-        Some("cron") =>
-            Cron (crate::option::value((string_field trigger "cron")) , ""),
-        Some("event") =>
-            Event
-              {
-                server: 
-                  crate::option::value((string_field trigger "server")) , "";
-                event:  crate::option::value((string_field trigger "event")) , "";
-              },
-        Some(tag) => Unknown_trigger tag,
-        None => Unknown_trigger ""),
+pub fn row_of_json(json: &crate::json::Json) -> Row {
+    let trigger = match crate::json::find("trigger".to_string(), json.clone()) {
+        Some(trigger) => match string_field(&trigger, "type").as_deref() {
+            Some("at") => Trigger::At(
+                string_field(&trigger, "at").unwrap_or_default()),
+            Some("every") => Trigger::Every(
+                string_field(&trigger, "every").unwrap_or_default()),
+            Some("cron") => Trigger::Cron(
+                string_field(&trigger, "cron").unwrap_or_default()),
+            Some("event") => Trigger::Event {
+                server: string_field(&trigger, "server").unwrap_or_default(),
+                event: string_field(&trigger, "event").unwrap_or_default(),
+            },
+            Some(tag) => Trigger::Unknown_trigger(tag.to_string()),
+            None => Trigger::Unknown_trigger(String::new()),
         },
-    None => Unknown_trigger "",
-    }
-  ;
-  let action =
-    match crate::json::find("action", json) {
-    Some(action) => (
-        match string_field action "type_" {
-        Some("prompt") =>
-            let target =
-              match crate::json::find("to", action) {
-              Some(target) => (
-                  match string_field target "session" {
-                  Some(session) => Session_target session,
-                  None => (
-                      match string_field target "subagent" {
-                      Some(subagent) => Subagent_target subagent,
-                      None => Unknown_target)),
-                      },
-                  },
-              None => Unknown_target,
-              }
-            ;
-            Prompt
-              {
-                prompt: 
-                  crate::option::value((string_field action "prompt")) , "";
-                target;
-              },
-        Some("code") =>
-            Code
-              {
-                code:  crate::option::value((string_field action "code")) , "",
-                args:  crate::json::find("args", action),
-              },
-        Some("shell") =>
-            Shell (crate::option::value((string_field action "command")) , ""),
-        Some(tag) => Unknown_action tag,
-        None => Unknown_action ""),
+        None => Trigger::Unknown_trigger(String::new()),
+    };
+    let action = match crate::json::find("action".to_string(), json.clone()) {
+        Some(action) => match string_field(&action, "type").as_deref() {
+            Some("prompt") => {
+                let target = match crate::json::find("to".to_string(),
+                        action.clone()) {
+                    Some(target) => match string_field(&target, "session") {
+                        Some(session) => Target::Session_target(session),
+                        None => match string_field(&target, "subagent") {
+                            Some(subagent) =>
+                                Target::Subagent_target(subagent),
+                            None => Target::Unknown_target,
+                        },
+                    },
+                    None => Target::Unknown_target,
+                };
+                Action::Prompt {
+                    prompt: string_field(&action, "prompt")
+                        .unwrap_or_default(),
+                    target,
+                }
+            }
+            Some("code") => Action::Code {
+                code: string_field(&action, "code").unwrap_or_default(),
+                args: crate::json::find("args".to_string(), action.clone()),
+            },
+            Some("shell") => Action::Shell(
+                string_field(&action, "command").unwrap_or_default()),
+            Some(tag) => Action::Unknown_action(tag.to_string()),
+            None => Action::Unknown_action(String::new()),
         },
-    None => Unknown_action "",
+        None => Action::Unknown_action(String::new()),
+    };
+    Row {
+        id: string_field(json, "id").unwrap_or_default(),
+        name: string_field(json, "name").unwrap_or_default(),
+        directory: string_field(json, "directory").unwrap_or_default(),
+        trigger,
+        action,
+        status: match string_field(json, "status").as_deref() {
+            Some("active") => Status::Active,
+            Some("paused") => Status::Paused,
+            Some("done") => Status::Done,
+            _ => Status::Unknown_status,
+        },
+        next_due_at: float_field(json, "nextDueAt"),
+        run_count: crate::json::find("runCount".to_string(), json.clone())
+            .and_then(crate::json::as_int).unwrap_or(0),
+        last_run_at: float_field(json, "lastRunAt"),
+        last_outcome: string_field(json, "lastOutcome").map(|outcome| {
+            match outcome.as_str() {
+                "fired" => Outcome::Fired,
+                "late" => Outcome::Late,
+                "skipped" => Outcome::Skipped,
+                "disabled" => Outcome::Disabled_outcome,
+                "failed" => Outcome::Failed,
+                "expired" => Outcome::Expired,
+                _ => Outcome::Unknown_outcome,
+            }
+        }),
+        last_output: string_field(json, "lastOutput"),
+        expires: float_field(json, "expires"),
+        running: crate::json::find("running".to_string(), json.clone())
+            == Some(crate::json::Json::Bool(true)),
     }
-  ;
-  {
-    id:  crate::option::value((string_field json "id")) , "",
-    name:  crate::option::value((string_field json "name")) , "",
-    directory:  crate::option::value((string_field json "directory")) , "",
-    trigger;
-    action;
-    status: 
-      (match string_field json "status" {
-       Some("active") => Active,
-       Some("paused") => Paused,
-       Some("done") => Done,
-       _ => Unknown_status);
-      }
-    next_due_at:  float_field json "nextDueAt";
-    run_count: 
-      crate::option::value
-        (crate::option::bind((crate::json::find("runCount", json)), crate)::json::as_int)
-        , 0;
-    last_run_at:  float_field json "lastRunAt";
-    last_outcome: 
-      crate::option::map
-        (match arg0 {
-          "fired" => Fired,
-          "late" => Late,
-          "skipped" => Skipped,
-          "disabled" => Disabled_outcome,
-          "failed" => Failed,
-          "expired" => Expired,
-          _ => Unknown_outcome),
-        }
-        (string_field json "lastOutcome");
-    last_output:  string_field json "lastOutput";
-    expires:  float_field json "expires";
-    running:  crate::json::find("running", json) = Some(crate::json::bool(true));
-  }
+}
 
 // ---------- format.rs ----------
-}
 
-
-pub fn minute_ms() {
- 60_000.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn hour_ms() {
- 60.0 * minute_ms
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn day_ms() {
- 24.0 * hour_ms
+pub fn minute_ms() -> f64 { 60_000.0 }
+pub fn hour_ms() -> f64 { 60.0 * minute_ms() }
+pub fn day_ms() -> f64 { 24.0 * hour_ms() }
 
 // format.rs/mod.rs trim and split_whitespace are Rust's: the
 // Unicode White_Space set, so a no-break space or a vertical
 // tab separates cron fields and trims an at/cron/output text,
 // where String.trim and a space/tab split left them in.
-} // RT-TODO: value binding, call-site shape
+pub fn trim(text: String) -> String { crate::fuzzy::trim_rust(text) }
 
-
-pub fn trim() {
- crate::fuzzy::trim_rust
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn split_words() {
- crate::fuzzy::split_rust_whitespace
+pub fn split_words(text: String) -> Vec<String> {
+    crate::fuzzy::split_rust_whitespace(text)
+}
 
 // "Every 15 minutes", "Every hour"; a duration it cannot read
 // shows as written.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn interval<T0>(every: T0) {
-  let every = trim every ;
-  match split_words every {
-  [ count, unit ] => (
-      let unit = crate::string::lowercase_ascii(unit) ;
-      // trim_end_matches('s') takes every trailing s, so
-// "hourss" still reads as hours
-      let unit =
-        let stop = (crate::string::length(unit)) ;
-        while stop > 0 && unit.[stop - 1] = 's' { /*RT-TODO do*/
-          stop -= 1
-        };
-        crate::string::sub(unit, 0, stop)
-      ;
-      let unit =
-        match unit {
-        "nano" | "nanosecond" => Some "nanosecond",
-        "micro" | "microsecond" => Some "microsecond",
-        "milli" | "millisecond" => Some "millisecond",
-        "second" => Some "second",
-        "minute" => Some "minute",
-        "hour" => Some "hour",
-        "day" => Some "day",
-        "week" => Some "week",
-        _ => None,
-        }
-      ;
-      // count.parse::<f64>() is the Rust grammar (no hex, no
-// underscores) and {count} is Rust f64 Display: never an
-// exponent, however small or large the count
-      match (unit, crate::connect::parse_form_f64(count)) {
-      Some(unit), Some 1.0 => "Every "  /*RT-TODO concat*/ +  unit,
-      Some(unit), Some count if crate::float::is_finite(count) && count > 0.0 =>
-          crate::printf::sprintf("Every {} {}s", (crate::connect::form_number_text(count)), unit),
-      _ => "Every "  /*RT-TODO concat*/ +  every),
-      },
-  _ => "Every "  /*RT-TODO concat*/ +  every,
-}}
-
-
-pub fn ordinal<T0>(day: T0) {
-  let suffix =
-    match (day % 10, day % 100) {
-    _, (11 | 12 | 13) => "th",
-    1, _ => "st",
-    2, _ => "nd",
-    3, _ => "rd",
-    _ => "th",
+pub fn interval(every: &str) -> String {
+    let every = trim(every.to_string());
+    let words = split_words(every.clone());
+    if words.len() != 2 { return "Every ".to_string() + &every; }
+    let count = words[0].clone();
+    let unit = rt_string_lowercase_ascii(&words[1]);
+    // trim_end_matches('s') takes every trailing s, so
+    // "hourss" still reads as hours
+    let mut stop = rt_string_length(&unit);
+    while stop > 0 && unit.as_bytes()[(stop - 1) as usize] == b's' {
+        stop -= 1;
     }
-  ;
-  string_of_int day  /*RT-TODO concat*/ +  suffix
+    let unit = rt_string_sub(&unit, 0, stop);
+    let unit = match unit.as_str() {
+        "nano" | "nanosecond" => Some("nanosecond"),
+        "micro" | "microsecond" => Some("microsecond"),
+        "milli" | "millisecond" => Some("millisecond"),
+        "second" => Some("second"),
+        "minute" => Some("minute"),
+        "hour" => Some("hour"),
+        "day" => Some("day"),
+        "week" => Some("week"),
+        _ => None,
+    };
+    // count.parse::<f64>() is the Rust grammar (no hex, no
+    // underscores) and {count} is Rust f64 Display: never an
+    // exponent, however small or large the count
+    match (unit, crate::connect::parse_form_f64(count)) {
+        (Some(unit), Some(1.0)) => "Every ".to_string() + unit,
+        (Some(unit), Some(count))
+            if rt_float_is_finite(count) && count > 0.0 =>
+            format!("Every {} {}s",
+                crate::connect::form_number_text(count), unit),
+        _ => "Every ".to_string() + &every,
+    }
+}
+
+pub fn ordinal(day: i64) -> String {
+    let suffix = match (day % 10, day % 100) {
+        (_, 11) | (_, 12) | (_, 13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    string_of_int(day) + suffix
+}
 
 // Rust u32 parse: an optional leading + and digits, capped at
 // u32::MAX -- "+5" reads, "0x5" and "1_0" do not, and a step
 // past the cap refuses the field instead of marking one value
+pub fn parse_u32(text: &str) -> Option<i64> {
+    let digits = if rt_string_length(text) > 0
+            && text.as_bytes()[0] == b'+' {
+        rt_string_sub(text, 1, rt_string_length(text) - 1)
+    } else { text.to_string() };
+    if digits == ""
+            || !rt_string_for_all(|c| c >= b'0' && c <= b'9', &digits) {
+        return None;
+    }
+    let mut acc: i64 = 0;
+    for i in 0..rt_string_length(&digits) {
+        acc = acc * 10 + rt_char_code(digits.as_bytes()[i as usize])
+            - rt_char_code(b'0');
+        if acc > 4_294_967_295 { return None; }
+    }
+    Some(acc)
 }
-
-
-pub fn parse_u32<T0>(text: T0) {
-  let digits =
-    if crate::string::length(text) > 0 && text.[0] = '+' {
-      crate::string::sub(text, 1, (crate::string::length(text) - 1))
-    } else { text
-  ;
-  if
-    digits:  ""
-    || !(crate::string::for_all((|c| c >= '0' && c <= '9'), digits))
-  { None
-  } else {
-    let /*RT-TODO rec*/ go i acc =
-      if i >= crate::string::length(digits) { Some(acc)
-      } else {
-        let acc = (acc * 10) + crate::char::code(digits).[i] - crate::char::code('0') ;
-        if acc > 4_294_967_295 { None } else { go (i + 1) acc
-    ;
-    go 0 0
 
 // The values a cron field takes from 0 to [max].
+pub fn cron_values(field: &str, max: i64) -> Option<Vec<i64>> {
+    let mut set = vec![false; (max + 1) as usize];
+    for part in rt_string_split_on_char(b',', field) {
+        let split = rt_string_split_on_char(b'/', &part);
+        let (range, every) = match split.len() {
+            1 => (split[0].clone(), Some(1)),
+            2 => (split[0].clone(),
+                parse_u32(&split[1]).and_then(|step| {
+                    if step > 0 { Some(step) } else { None }
+                })),
+            _ => (part.clone(), None),
+        };
+        let every = match every { None => return None, Some(e) => e };
+        let bounds = if range == "*" {
+            Some((0, max))
+        } else {
+            let split = rt_string_split_on_char(b'-', &range);
+            match split.len() {
+                1 => parse_u32(&split[0]).map(|v| (v, v)),
+                2 => match (parse_u32(&split[0]), parse_u32(&split[1])) {
+                    (Some(from), Some(upto)) => Some((from, upto)),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        match bounds {
+            Some((from, upto)) if from <= upto && upto <= max => {
+                let mut value = from;
+                while value <= upto {
+                    set[value as usize] = true;
+                    value += every;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some((0..=max).filter(|value| set[*value as usize]).collect())
 }
 
-
-}}}}
-pub fn cron_values<T0, T1>(field: T0, max: T1) {
-  let set = crate::array::make((max + 1), false) ;
-  let parse_int = parse_u32 ;
-  let /*RT-TODO rec*/ parts = match arg0 {
-    Vec::new() => Some(),
-    [part, rest @ ..] => (
-        let range, every =
-          match crate::string::split_on_char('/', part) {
-          [ range ] => (range, Some 1),
-          [ range, step ] =>
-              ( range,
-                crate::option::bind((parse_int step), (|step|)
-                    if step > 0 { Some step } else { None) ),
-          _ => (part, None),
-          }
-        ;
-        match every {
-        None => None,
-        Some(every) => (
-            let bounds =
-              match range {
-              "*" => Some(0, max),
-              _ => (
-                  match crate::string::split_on_char('-', range) {
-                  [ single ] =>
-                      crate::option::map((|v| (v, v)), (parse_int single)),
-                  [ from, upto ] => (
-                      match (parse_int from, parse_int upto) {
-                      (Some(from), Some(upto)) => Some((from, upto)),
-                      _ => None),
-                      },
-                  _ => None),
-                  },
-              }
-            ;
-            match bounds {
-            Some((from, upto)) if from <= upto && upto <= max =>
-                let /*RT-TODO rec*/ mark value =
-                  if value <= upto { {
-                    set.(value) = true;
-                    mark (value + every)
-                  }
-                ;
-                mark from;
-                parts rest,
-            _ => None)),
-            },
-}}
-  ;
-  match parts (crate::string::split_on_char(',', field)) {
-  None => None,
-  Some() =>
-      Some
-        (crate::list::filteri((|value, _| set.(value)), (crate::list::init((max + 1), crate)::fun::id)))
-
 // The step of [values] when they run evenly from 0 to [max].
-}}
-
-
-}}
-pub fn cron_step<T0, T1>(values: T0, max: T1) {
-  match values {
-  0 /*RT-TODO cons*/ :: next /*RT-TODO cons*/ :: _ =>
-      let /*RT-TODO rec*/ expected value =
-        if value > max { Vec::new() } else { value /*RT-TODO cons*/ :: expected (value + next)
-      ;
-      if expected 0 == values { Some next } else { None,
-  [ 0 ] if max = 0 => Some 1,
-  _ => None
+pub fn cron_step(values: &Vec<i64>, max: i64) -> Option<i64> {
+    if values.len() >= 2 && values[0] == 0 {
+        let next = values[1];
+        let mut expected = Vec::new();
+        let mut value = 0;
+        while value <= max {
+            expected.push(value);
+            value += next;
+        }
+        if expected == *values { Some(next) } else { None }
+    } else if values.len() == 1 && values[0] == 0 && max == 0 {
+        Some(1)
+    } else { None }
+}
 
 // The days of a cron weekday field in words.
-}}
-
-
-}}
-pub fn cron_days<T0>(field: T0) {
-  let number text =
-    if text != "" && crate::string::for_all((|c| c >= '0' && c <= '9'), text)
-    { int_of_string_opt text
-    } else { None
-  ;
-  let value text =
-    let named =
-      let /*RT-TODO rec*/ find index =
-        if index >= 7 { None
-        } else { if
-          crate::string::lowercase_ascii(weekdays).(index)
-          = crate::string::lowercase_ascii(text)
-        { Some(index)
-        } else { find (index + 1)
-      ;
-      find 0
-    ;
-    match (match named { Some _ as v => v, None => number text) { }
-    Some(value) if value <= 7 => Some(value),
-    _ => None,
+pub fn cron_days(field: &str) -> Option<String> {
+    fn number(text: &str) -> Option<i64> {
+        if text != ""
+                && rt_string_for_all(|c| c >= b'0' && c <= b'9', text) {
+            int_of_string_opt(text)
+        } else { None }
     }
-  ;
-  let set = crate::array::make(7, false) ;
-  let /*RT-TODO rec*/ parts = match arg0 {
-    Vec::new() => Some(),
-    [part, rest @ ..] => (
-        let range, step =
-          match crate::string::split_on_char('/', part) {
-          [ range ] => (range, Some None),
-          [ range, step ] =>
-              ( range,
-                crate::option::map
-                  (|step| Some(step))
-                  (crate::option::bind((number step), (|step|)
-                       if step >= 1 && step <= 7 { Some step } else { None)) ),
-          _ => (part, None),
-          }
-        ;
-        match step {
-        None => None,
-        Some(step) => (
-            let bounds =
-              match range {
-              "*" => Some(0, 7),
-              _ => (
-                  match crate::string::split_on_char('-', range) {
-                  [ single ] =>
-                      crate::option::map
-                        (|v| (v, if step != None { 7 } else { v))
-                        (value single),
-                  [ from, upto ] => (
-                      match (value from, value upto) {
-                      (Some(from), Some(upto)) => Some((from, upto)),
-                      _ => None),
-                      },
-                  _ => None),
-                  },
-              }
-            ;
-            match bounds {
-            Some((from, upto)) if from <= upto =>
-                let step = crate::option::value(step) , 1 ;
-                let /*RT-TODO rec*/ mark day =
-                  if day <= upto { {
-                    set.(day % 7) = true;
-                    mark (day + step)
-                  }
-                ;
-                mark from;
-                parts rest,
-            _ => None)),
-            },
-}}
-  ;
-  match parts (crate::string::split_on_char(',', field)) {
-  None => None,
-  Some() =>
-      let chosen = crate::list::filteri((|index, _| set.(index)), (crate::list::init(7, crate)::fun::id)) ;
-      Some
-        (match chosen {
-         [ 1, 2, 3, 4, 5 ] => "Weekdays",
-         [ 0, 6 ] => "Weekends",
-         [ 0, 1, 2, 3, 4, 5, 6 ] => "Every day",
-         [ one ] => day_names.(one)  /*RT-TODO concat*/ +  "s",
-         _ => crate::string::concat(", ", (crate::list::map((|i| weekdays.(i)), chosen))))
-
-// A five-field cron expression in words, phrases fullest first.
-        },
-}}
-
-}}}}}}
+    fn value(text: &str) -> Option<i64> {
+        let named = (0..7).find(|index| {
+            rt_string_lowercase_ascii(weekdays()[*index as usize])
+                == rt_string_lowercase_ascii(text)
+        });
+        match named.or_else(|| number(text)) {
+            Some(value) if value <= 7 => Some(value),
+            _ => None,
+        }
+    }
+    let mut set = vec![false; 7];
+    for part in rt_string_split_on_char(b',', field) {
+        let split = rt_string_split_on_char(b'/', &part);
+        let (range, step): (String, Option<Option<i64>>) = match split.len() {
+            1 => (split[0].clone(), Some(None)),
+            2 => (split[0].clone(),
+                number(&split[1]).and_then(|step| {
+                    if step >= 1 && step <= 7 { Some(step) } else { None }
+                }).map(Some)),
+            _ => (part.clone(), None),
+        };
+        let step = match step { None => return None, Some(s) => s };
+        let bounds = if range == "*" {
+            Some((0, 7))
+        } else {
+            let split = rt_string_split_on_char(b'-', &range);
+            match split.len() {
+                1 => value(&split[0])
+                    .map(|v| (v, if step.is_some() { 7 } else { v })),
+                2 => match (value(&split[0]), value(&split[1])) {
+                    (Some(from), Some(upto)) => Some((from, upto)),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        match bounds {
+            Some((from, upto)) if from <= upto => {
+                let step = step.unwrap_or(1);
+                let mut day = from;
+                while day <= upto {
+                    set[(day % 7) as usize] = true;
+                    day += step;
+                }
+            }
+            _ => return None,
+        }
+    }
+    let chosen: Vec<i64> = (0..7).filter(|index| set[*index as usize])
+        .collect();
+    Some(match chosen.as_slice() {
+        [1, 2, 3, 4, 5] => "Weekdays".to_string(),
+        [0, 6] => "Weekends".to_string(),
+        [0, 1, 2, 3, 4, 5, 6] => "Every day".to_string(),
+        [one] => day_names()[*one as usize].to_string() + "s",
+        _ => rt_string_concat(", ",
+            chosen.iter().map(|i| weekdays()[*i as usize].to_string())
+                .collect()),
+    })
+}

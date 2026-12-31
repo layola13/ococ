@@ -1,207 +1,754 @@
-// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 04.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 4 of 4.
+use super::p01::*;
+use super::p03::*;
+use crate::json::Json;
+use std::sync::Arc;
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, list append, match arms/application
-pub fn activate(registry: RtAny, definitions: Vec<generation_def>) -> Result<(), String> {
-      let ids = rt_list_map (fun def -> def.def_id) definitions ;
-      match
-        rt_list_find_opt
-          (fun id -> rt_list_length (rt_list_filter (fun other -> other = id) ids) > 1)
-          ids
-      with
-      | Some id -> Error ("Duplicate plugin ID: " + id)
-      | None ->
-          let current = registry.slots ;
-          let prefix_length index = function
-            | [] -> index
-            | def :: rest -> (
-                match rt_list_nth_opt current index with
-                | Some slot
-                  when slot.slot_def.def_id = def.def_id
-                       && slot.slot_def.def_revision = def.def_revision ->
-                    prefix_length (index + 1) rest
-                | _ -> index)
-          ;
-          let prefix = prefix_length 0 definitions ;
-          if prefix = rt_list_length definitions
-             && rt_list_length current = rt_list_length definitions
-          then {
-            registry.slots <-
-              rt_list_map2
-                (fun slot def -> { slot with slot_def = def })
-                current definitions;
-            Ok ()
-          }
-          else {
-            let prefix_slots =
-              rt_list_filteri (fun index _ -> index < prefix) current
-              |> rt_list_mapi (fun index slot ->
-                     { slot with slot_def = rt_list_nth definitions index })
-            ;
-            let previous =
-              rt_list_filteri (fun index _ -> index >= prefix) current
-            ;
-            /* Close the suffix in reverse order; a failing finalizer
-               must not abort the swap. */
-            rt_list_iter
-              (fun slot ->
-                match slot.slot_value with
-                | Some value when not slot.slot_failed_revision ->
-                    (try slot.slot_def.def_close value with _ -> ())
-                | _ -> ())
-              (rt_list_rev previous);
-            let suffix_defs =
-              rt_list_filteri (fun index _ -> index >= prefix) definitions
-            ;
-            let suffix_slots =
-              rt_list_map
-                (fun def ->
-                  let slot =
-                    rt_list_find_opt
-                      (fun slot -> slot.slot_def.def_id = def.def_id)
-                      previous
-                  ;
-                  match slot with
-                  | Some slot
-                    when slot.slot_failed_revision
-                         && slot.slot_def.def_revision = def.def_revision ->
-                      { slot with slot_def = def }
-                  | _ -> (
-                      match def.def_load () with
-                      | Ok value ->
-                          {
-                            slot_def = def;
-                            slot_value = Some value;
-                            slot_error = None;
-                            slot_failed_revision = false;
-                          }
-                      | Error error -> (
-                          /* Restore the previous activation if it was
-                             healthy; the requested revision stays failed. */
-                          match slot with
-                          | Some
-                              {
-                                slot_value = Some _;
-                                slot_def = old;
-                                slot_failed_revision = false;
-                                _;
-                              } -> (
-                              match old.def_load () with
-                              | Ok value ->
-                                  {
-                                    slot_def = def;
-                                    slot_value = Some value;
-                                    slot_error = Some error;
-                                    slot_failed_revision = false;
-                                  }
-                              | Error _ ->
-                                  {
-                                    slot_def = def;
-                                    slot_value = None;
-                                    slot_error = Some error;
-                                    slot_failed_revision = true;
-                                  })
-                          | _ ->
-                              {
-                                slot_def = def;
-                                slot_value = None;
-                                slot_error = Some error;
-                                slot_failed_revision = true;
-                              })))
-                suffix_defs
-            ;
-            registry.slots <- prefix_slots @ suffix_slots;
-            Ok ()
-          }
+/* Base64 (Catalog_fetch.base64_encode/decode are untyped);
+   local implementation, standard alphabet with padding. */
+pub fn base64_encode(text: &str) -> String {
+    const ALPHABET: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((triple >> 18) & 63) as usize] as char);
+        out.push(ALPHABET[((triple >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            ALPHABET[((triple >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[(triple & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
 }
 
-pub fn registry_slots(registry: RtAny) -> RtAny {
-     registry.slots
+pub fn base64_decode(text: &str) -> Option<String> {
+    fn value(byte: u8) -> Option<u32> {
+        match byte {
+            b'A'..=b'Z' => Some((byte - b'A') as u32),
+            b'a'..=b'z' => Some((byte - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((byte - b'0' + 52) as u32),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes: Vec<u8> = text.bytes().filter(|b| *b != b'=').collect();
+    let mut out: Vec<u8> = Vec::new();
+    for chunk in bytes.chunks(4) {
+        if chunk.len() < 2 {
+            return None;
+        }
+        let mut acc: u32 = 0;
+        for byte in chunk {
+            acc = (acc << 6) | value(*byte)?;
+        }
+        acc <<= 6 * (4 - chunk.len());
+        out.push((acc >> 16) as u8);
+        if chunk.len() > 2 {
+            out.push((acc >> 8) as u8);
+        }
+        if chunk.len() > 3 {
+            out.push(acc as u8);
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
-/* Reload the wiring against a new plan: unchanged target+revision
-   plugins keep running, removed/changed ones dispose in reverse
-   order, new/changed ones load in plan order, and a failed reload
-   keeps the previously running plugin with a failed info. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn reload(timeout_ms: RtAny, arg1: RtAny /* pattern: location = crate::json::Object [] */, previous: t, plan: plan) -> t {
-      let revision_of = revision_of_item ;
-      let wanted =
-        rt_list_map (fun (item : plan_item) -> (item.target, revision_of item)) plan.items
-      ;
-      let keep plugin =
-        rt_list_exists
-          (fun (target, revision) ->
-            target = plugin.plugin_target && revision = plugin.plugin_revision
-            && plugin.loaded != None)
-          wanted
-      ;
-      previous.plugins
-      |> rt_list_filter (fun plugin -> not (keep plugin))
-      |> rt_list_rev
-      |> rt_list_iter (fun plugin ->
-             plugin.dispose_transforms ();
-             match ((plugin : loaded_plugin).host, plugin.loaded) with
-             | Some host, Some loaded ->
-                 ignore
-                   ( crate_::plugin_js::dispose ?timeout_ms host plugin_id: loaded.id);
-                 shutdown_host host
-             | _ -> ());
-      let plugins =
-        rt_list_map
-          (fun (item : plan_item) ->
-            let revision = revision_of item ;
-            let existing =
-              rt_list_find_opt
-                (fun plugin ->
-                  plugin.plugin_target = item.target && plugin.plugin_revision = revision
-                  && plugin.loaded != None)
-                previous.plugins
-            ;
-            match existing with
-            | Some plugin -> plugin
-            | None -> (
-                let old =
-                  rt_list_find_opt
-                    (fun plugin ->
-                      plugin.plugin_target = item.target && plugin.loaded != None)
-                    previous.plugins
-                ;
-                let fresh =
-                  load ?timeout_ms ~location registry: previous.registry
-                    { items = [ item ]; diagnostics = [] }
-                ;
-                match fresh.plugins with
-                | [ plugin ] when plugin.loaded != None -> plugin
-                | [ plugin ] -> (
-                    match old with
-                    | Some old ->
-                        {
-                          old with
-                          info =
-                            {
-                              old.info with
-                              state =
-                                (match plugin.info.state with
-                                 | crate::plugin::Failed _ as state -> state
-                                 | crate::plugin::Active -> old.info.state);
-                            };
+/* Mime.file_media_type is untyped; extension guess with the
+   OCaml fallback handled by the caller. */
+pub fn file_media_type(_bytes: &str, path: &str) -> Option<String> {
+    let extension = path.rsplit('.').next().unwrap_or("").to_lowercase();
+    let mime = match extension.as_str() {
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "js" | "mjs" => "text/javascript",
+        "json" => "application/json",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "txt" | "md" => "text/plain",
+        "pdf" => "application/pdf",
+        "wasm" => "application/wasm",
+        _ => return None,
+    };
+    Some(mime.to_string())
+}
+
+/* experimental.artifact providers from OCaml plugins: metadata
+   registered here, callbacks invoked in the plugin process
+   through Plugin_js.artifact_call (bytes base64 on the wire). */
+pub fn artifact_providers(
+    wiring: &Wiring,
+) -> Vec<crate::artifact_provider::Provider> {
+    let mut providers = Vec::new();
+    for (plugin, loaded) in active(wiring) {
+        let host = match &plugin.host {
+            None => continue,
+            Some(host) => host.clone(),
+        };
+        let infos = loaded.snapshot.lock().artifact_providers.clone();
+        for info in infos {
+            let call_host = host.clone();
+            let call_plugin = loaded.id.clone();
+            let call_info = info.clone();
+            let call = move |op: &str, input: Json| {
+                crate::plugin_js::artifact_call(
+                    None,
+                    &call_host,
+                    &call_plugin,
+                    &call_info.artifact_id,
+                    op,
+                    input,
+                )
+            };
+            let call = Arc::new(call);
+            let target_input =
+                |target: &crate::artifact_provider::Target| {
+                    let mut fields = vec![
+                        ("id".to_string(), Json::String(target.id.clone())),
+                        (
+                            "title".to_string(),
+                            Json::String(target.title.clone()),
+                        ),
+                    ];
+                    if let Some(receipt) = &target.receipt {
+                        fields.push((
+                            "receipt".to_string(),
+                            json_of_message(receipt),
+                        ));
+                    }
+                    Json::Object(fields)
+                };
+            let publish_input =
+                |input: &crate::artifact_provider::PublishInput| {
+                    let mut fields = vec![
+                        ("id".to_string(), Json::String(input.id.clone())),
+                        (
+                            "title".to_string(),
+                            Json::String(input.title.clone()),
+                        ),
+                        (
+                            "entry".to_string(),
+                            Json::String(input.entry.clone()),
+                        ),
+                        (
+                            "visibility".to_string(),
+                            Json::String(input.visibility.clone()),
+                        ),
+                        (
+                            "destination".to_string(),
+                            Json::String(input.destination.clone()),
+                        ),
+                        ("manifest".to_string(), json_of_message(&input.manifest)),
+                        (
+                            "assets".to_string(),
+                            Json::Object(
+                                input
+                                    .assets
+                                    .iter()
+                                    .map(|(path, bytes)| {
+                                        (
+                                            path.clone(),
+                                            Json::Object(vec![
+                                                (
+                                                    "bytesBase64"
+                                                        .to_string(),
+                                                    Json::String(
+                                                        base64_encode(bytes),
+                                                    ),
+                                                ),
+                                                (
+                                                    "contentType"
+                                                        .to_string(),
+                                                    Json::String(
+                                                        file_media_type(
+                                                            bytes, path,
+                                                        )
+                                                        .unwrap_or_else(
+                                                            || {
+                                                                "application/octet-stream"
+                                                                    .to_string()
+                                                            },
+                                                        ),
+                                                    ),
+                                                ),
+                                            ]),
+                                        )
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                        (
+                            "serverFiles".to_string(),
+                            Json::Object(
+                                input
+                                    .server_files
+                                    .iter()
+                                    .map(|(path, bytes)| {
+                                        (
+                                            path.clone(),
+                                            Json::String(base64_encode(
+                                                bytes,
+                                            )),
+                                        )
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                    ];
+                    if let Some(receipt) = &input.receipt {
+                        fields.push((
+                            "receipt".to_string(),
+                            json_of_message(receipt),
+                        ));
+                    }
+                    if let Some(session_id) = &input.session_id {
+                        fields.push((
+                            "sessionID".to_string(),
+                            Json::String(session_id.clone()),
+                        ));
+                    }
+                    Json::Object(fields)
+                };
+            let published = |result: Result<Json, String>| {
+                result.map(|json| crate::artifact_provider::Published {
+                    url: match json_find("url", &json) {
+                        Some(Json::String(url)) => Some(url.clone()),
+                        _ => None,
+                    },
+                    receipt: json_find("receipt", &json)
+                        .map(message_of_json),
+                })
+            };
+            let destination_call = call.clone();
+            let create_call = call.clone();
+            let update_call = call.clone();
+            let read_call = call.clone();
+            let delete_call = call.clone();
+            let read_info = info.clone();
+            providers.push(crate::artifact_provider::Provider {
+                id: info.artifact_id.clone(),
+                name: info.artifact_name.clone(),
+                capabilities: info.capabilities.clone(),
+                audiences: info.audiences.clone(),
+                default_audience: info.default_audience.clone(),
+                prompt: info.prompt.clone(),
+                destination: Box::new(move |target| {
+                    match destination_call(
+                        "destination",
+                        target_input(target),
+                    ) {
+                        Ok(json) => match json_find("destination", &json) {
+                            Some(Json::String(destination)) => {
+                                Ok(destination.clone())
+                            }
+                            _ => Err(
+                                "Artifact provider returned no destination"
+                                    .to_string(),
+                            ),
+                        },
+                        Err(error) => Err(error),
+                    }
+                }),
+                create: Box::new(move |input| {
+                    published(create_call("create", publish_input(input)))
+                }),
+                update: Box::new(move |_id, input| {
+                    published(update_call("update", publish_input(input)))
+                }),
+                read: Box::new(move |id, receipt| {
+                    if !read_info.has_read {
+                        Err(format!(
+                            "Artifact provider does not support read: {}",
+                            read_info.artifact_id
+                        ))
+                    } else {
+                        let mut fields = vec![(
+                            "id".to_string(),
+                            Json::String(id.to_string()),
+                        )];
+                        if let Some(receipt) = receipt {
+                            fields.push((
+                                "receipt".to_string(),
+                                json_of_message(receipt),
+                            ));
                         }
-                    | None -> plugin)
-                | _ -> assert false))
-          plan.items
-      ;
-      { plugins; diagnostics = plan.diagnostics;
-        registry = previous.registry; retained = previous.retained }
+                        match read_call("read", Json::Object(fields)) {
+                            Err(error) => Err(error),
+                            Ok(json) => match json_find("files", &json) {
+                                Some(Json::Object(fields)) => Ok(fields
+                                    .iter()
+                                    .filter_map(|(path, value)| {
+                                        match value {
+                                            Json::String(encoded) => {
+                                                base64_decode(encoded).map(
+                                                    |bytes| {
+                                                        (path.clone(), bytes)
+                                                    },
+                                                )
+                                            }
+                                            _ => None,
+                                        }
+                                    })
+                                    .collect()),
+                                _ => Ok(Vec::new()),
+                            },
+                        }
+                    }
+                }),
+                delete: Box::new(move |id, receipt| {
+                    let mut fields = vec![(
+                        "id".to_string(),
+                        Json::String(id.to_string()),
+                    )];
+                    if let Some(receipt) = receipt {
+                        fields.push((
+                            "receipt".to_string(),
+                            json_of_message(receipt),
+                        ));
+                    }
+                    match delete_call("delete", Json::Object(fields)) {
+                        Ok(_) => Ok(()),
+                        Err(error) => Err(error),
+                    }
+                }),
+            });
+        }
+    }
+    providers
 }
 
-/* Process serving [rpc_id]: the plugin that registered it. */
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn host_for_rpc(wiring: RtAny, rpc_id: RtAny) -> RtAny {
-      rt_list_find_map
-        (fun (plugin, (loaded : crate::plugin_js::loaded)) ->
-          if rt_list_mem rpc_id loaded.rpcs then (plugin : loaded_plugin).host else None)
-        (active wiring)
+/* The last plugin artifact default.set wins, as transform replay
+   order in the original. */
+pub fn artifact_default(wiring: &Wiring) -> Option<String> {
+    let mut acc = None;
+    for (_, loaded) in active(wiring) {
+        if let Some(default) =
+            loaded.snapshot.lock().artifact_default.clone()
+        {
+            acc = Some(default);
+        }
+    }
+    acc
 }
+
+/* tool/runtime.ts normalization: a string result (or {content:
+   string}) is one text part; {content: [...]} parts pass through
+   text/file shapes; anything else is kept as structured output. */
+pub fn normalize_result(
+    result: &Json,
+) -> (Vec<crate::message::ToolContent>, Option<crate::message::Json>) {
+    let text_part = |text: String| {
+        vec![crate::message::ToolContent::ToolText { text }]
+    };
+    match result {
+        Json::String(text) => (text_part(text.clone()), None),
+        Json::Object(_) => {
+            let output =
+                json_find("output", result).map(message_of_json);
+            match json_find("content", result) {
+                Some(Json::String(text)) => {
+                    (text_part(text.clone()), output)
+                }
+                Some(Json::Array(parts)) => {
+                    let content: Vec<crate::message::ToolContent> = parts
+                        .iter()
+                        .filter_map(|part| {
+                            match json_find("type", part) {
+                                Some(Json::String(kind))
+                                    if kind == "text" =>
+                                {
+                                    match json_find("text", part) {
+                                        Some(Json::String(text)) => Some(
+                                            crate::message::ToolContent::ToolText {
+                                                text: text.clone(),
+                                            },
+                                        ),
+                                        _ => None,
+                                    }
+                                }
+                                Some(Json::String(kind))
+                                    if kind == "file" =>
+                                {
+                                    match (
+                                        json_find("uri", part),
+                                        json_find("mime", part),
+                                    ) {
+                                        (
+                                            Some(Json::String(uri)),
+                                            Some(Json::String(mime)),
+                                        ) => Some(
+                                            crate::message::ToolContent::ToolFile {
+                                                uri: uri.clone(),
+                                                mime: mime.clone(),
+                                                name: match json_find(
+                                                    "name", part,
+                                                ) {
+                                                    Some(Json::String(
+                                                        name,
+                                                    )) => Some(name.clone()),
+                                                    _ => None,
+                                                },
+                                            },
+                                        ),
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            }
+                        })
+                        .collect();
+                    /* runtime.ts normalizeContent: empty content falls
+                       back to the stringified output */
+                    let content = if content.is_empty() {
+                        text_part(match &output {
+                            Some(crate::message::Json::String(text)) => {
+                                text.clone()
+                            }
+                            Some(value) => crate::json::to_string(
+                                json_of_message(value),
+                            ),
+                            None => {
+                                crate::json::to_string(result.clone())
+                            }
+                        })
+                    } else {
+                        content
+                    };
+                    (content, output)
+                }
+                _ => (
+                    text_part(match &output {
+                        Some(crate::message::Json::String(text)) => {
+                            text.clone()
+                        }
+                        _ => crate::json::to_string(result.clone()),
+                    }),
+                    Some(message_of_json(result)),
+                ),
+            }
+        }
+        other => (
+            text_part(crate::json::to_string(other.clone())),
+            Some(message_of_json(other)),
+        ),
+    }
+}
+
+/* Permission resources for a plugin tool call: a multiplexed
+   tool (one name, many sub-operations selected by an [action]
+   field, optionally batched under [parallel]) asserts each
+   sub-action as its resource, so a user rule can ask/deny the
+   risky sub-actions without asking on every call; a plain tool
+   asserts the whole-tool resource. Without this assert the
+   whole-tool permission only filtered the model surface on
+   deny, and ask rules (e.g. a permission preset that asks
+   before shell) never applied to plugin tools that subsume
+   shell/write, while a denied name the model called anyway
+   still executed. */
+pub fn permission_resources(
+    input: &crate::message::Json,
+) -> Vec<String> {
+    fn action_of(value: &crate::message::Json) -> Option<String> {
+        match value {
+            crate::message::Json::Object(fields) => fields
+                .iter()
+                .find(|(key, _)| key == "action")
+                .and_then(|(_, value)| match value {
+                    crate::message::Json::String(action)
+                        if !action.is_empty() =>
+                    {
+                        Some(action.clone())
+                    }
+                    _ => None,
+                }),
+            _ => None,
+        }
+    }
+    let actions: Vec<String> = match input {
+        crate::message::Json::Object(fields) => {
+            match fields.iter().find(|(key, _)| key == "parallel") {
+                Some((_, crate::message::Json::Array(items))) => {
+                    items.iter().filter_map(action_of).collect()
+                }
+                _ => match action_of(input) {
+                    Some(action) => vec![action],
+                    None => Vec::new(),
+                },
+            }
+        }
+        _ => Vec::new(),
+    };
+    if actions.is_empty() {
+        vec!["*".to_string()]
+    } else {
+        let mut acc: Vec<String> = Vec::new();
+        for action in actions {
+            if !acc.contains(&action) {
+                acc.push(action);
+            }
+        }
+        acc
+    }
+}
+
+/* Run a plugin-registered tool in its host process, without the
+   execute.before/after hooks (the Code Mode runtime fires those
+   itself for inner calls). [None] when no plugin tool claims the
+   name, so the caller falls through to the built-ins. A plugin
+   tool shadowing a built-in name claims it (commit replacement).
+   The whole-tool permission assert runs here, after the
+   execute.before hooks (a hook rejection never asks) and before
+   the host call, settling deny/decline like a built-in leaf. */
+pub fn execute_plugin_tool_with(
+    timeout_ms: Option<i64>,
+    wiring: &Wiring,
+    context: &crate::tool_loop::Context,
+    call: crate::tool_loop::Call,
+) -> Option<crate::tool_loop::Settled> {
+    let tool = find_plugin_tool(wiring, &call.name)?;
+    Some(if call.provider_executed {
+        crate::tool_loop::settle(
+            None,
+            call,
+            crate::tool_loop::Outcome::Failed(
+                crate::tool_loop::result_missing(),
+            ),
+        )
+    } else if context.last_step
+        && context.ends_turn_tool.as_deref() != Some(call.name.as_str())
+    {
+        crate::tool_loop::failed(
+            call,
+            "tool.execution",
+            "Tools are disabled on the last step.",
+        )
+    } else {
+        match &tool.host {
+            None => crate::tool_loop::failed(
+                call,
+                "tool.execution",
+                "Plugin host is not running",
+            ),
+            Some(host) => {
+                let resources = permission_resources(&call.input);
+                let action = tool
+                    .info
+                    .permission
+                    .clone()
+                    .unwrap_or_else(|| tool.info.name.clone());
+                match crate::tool_loop::authorize(
+                    context,
+                    &call,
+                    &action,
+                    resources.clone(),
+                    Some(resources),
+                ) {
+                    Err(crate::tool_loop::AuthorizeError::Blocked(
+                        blocked,
+                    )) => crate::tool_loop::failed(
+                        call,
+                        "permission.rejected",
+                        &crate::permission::blocked_message(&blocked),
+                    ),
+                    Err(crate::tool_loop::AuthorizeError::Corrected(
+                        feedback,
+                    )) => crate::tool_loop::failed(
+                        call,
+                        "permission.rejected",
+                        &feedback,
+                    ),
+                    Err(crate::tool_loop::AuthorizeError::Declined) => {
+                        crate::tool_loop::settle(
+                            None,
+                            call,
+                            crate::tool_loop::Outcome::Declined,
+                        )
+                    }
+                    Err(crate::tool_loop::AuthorizeError::Interrupted) => {
+                        crate::tool_loop::settle(
+                            None,
+                            call,
+                            crate::tool_loop::Outcome::Failed(
+                                crate::tool_loop::tools_interrupted(),
+                            ),
+                        )
+                    }
+                    Ok(_) => {
+                        let tool_context = Json::Object(vec![
+                            (
+                                "sessionID".to_string(),
+                                Json::String(context.session_id.clone()),
+                            ),
+                            (
+                                "callID".to_string(),
+                                Json::String(call.id.clone()),
+                            ),
+                            (
+                                "directory".to_string(),
+                                Json::String(context.cwd.clone()),
+                            ),
+                            (
+                                "agent".to_string(),
+                                match &context.agent_id {
+                                    Some(agent) => {
+                                        Json::String(agent.clone())
+                                    }
+                                    None => Json::Null,
+                                },
+                            ),
+                            (
+                                "messageID".to_string(),
+                                match &context.message_id {
+                                    Some(id) => Json::String(id.clone()),
+                                    None => Json::Null,
+                                },
+                            ),
+                            (
+                                "codemode".to_string(),
+                                Json::Bool(context.codemode),
+                            ),
+                        ]);
+                        match crate::plugin_js::call_tool(
+                            timeout_ms,
+                            tool_context,
+                            host,
+                            &tool.plugin_id,
+                            &call.name,
+                            json_of_message(&call.input),
+                        ) {
+                            Err(message) => crate::tool_loop::failed(
+                                call,
+                                "tool.execution",
+                                &message,
+                            ),
+                            Ok(result) => {
+                                let (content, output) =
+                                    normalize_result(&result);
+                                crate::tool_loop::settle(
+                                    None,
+                                    call,
+                                    crate::tool_loop::Outcome::Completed {
+                                        content,
+                                        metadata: None,
+                                        output,
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
+
+pub fn execute_plugin_tool(
+    wiring: &Wiring,
+    context: &crate::tool_loop::Context,
+    call: crate::tool_loop::Call,
+) -> Option<crate::tool_loop::Settled> {
+    execute_plugin_tool_with(None, wiring, context, call)
+}
+
+pub fn content_json(
+    content: &[crate::message::ToolContent],
+) -> Json {
+    Json::Array(
+        content
+            .iter()
+            .map(|part| match part {
+                crate::message::ToolContent::ToolText { text } => {
+                    Json::Object(vec![
+                        ("type".to_string(), Json::String("text".into())),
+                        ("text".to_string(), Json::String(text.clone())),
+                    ])
+                }
+                crate::message::ToolContent::ToolFile {
+                    uri,
+                    mime,
+                    name,
+                } => {
+                    let mut fields = vec![
+                        ("type".to_string(), Json::String("file".into())),
+                        ("uri".to_string(), Json::String(uri.clone())),
+                        ("mime".to_string(), Json::String(mime.clone())),
+                    ];
+                    if let Some(name) = name {
+                        fields.push((
+                            "name".to_string(),
+                            Json::String(name.clone()),
+                        ));
+                    }
+                    Json::Object(fields)
+                }
+            })
+            .collect(),
+    )
+}
+
+pub fn content_of_json(
+    value: &Json,
+) -> Vec<crate::message::ToolContent> {
+    match value {
+        Json::Array(items) => items
+            .iter()
+            .filter_map(|item| {
+                match (json_find("type", item), json_find("text", item)) {
+                    (
+                        Some(Json::String(kind)),
+                        Some(Json::String(text)),
+                    ) if kind == "text" => Some(
+                        crate::message::ToolContent::ToolText {
+                            text: text.clone(),
+                        },
+                    ),
+                    (Some(Json::String(kind)), _) if kind == "file" => {
+                        match (
+                            json_find("uri", item),
+                            json_find("mime", item),
+                        ) {
+                            (
+                                Some(Json::String(uri)),
+                                Some(Json::String(mime)),
+                            ) => Some(
+                                crate::message::ToolContent::ToolFile {
+                                    uri: uri.clone(),
+                                    mime: mime.clone(),
+                                    name: match json_find("name", item) {
+                                        Some(Json::String(name)) => {
+                                            Some(name.clone())
+                                        }
+                                        _ => None,
+                                    },
+                                },
+                            ),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
+            })
+            .collect(),
+        Json::String(text) => {
+            vec![crate::message::ToolContent::ToolText {
+                text: text.clone(),
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+

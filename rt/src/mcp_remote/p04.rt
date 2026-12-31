@@ -15,22 +15,20 @@ use crate::json::Json;
 // OCaml: let events_relist_hook : (client -> unit) ref = ref (fun _ -> ())
 // installed at module load in part 6 (events_list hook).
 pub static EVENTS_RELIST_HOOK: OnceLock<
-    std::sync::Mutex<Arc<dyn Fn(&Arc<Client>) + Send + Sync>>,
+    std::sync::Mutex<Arc<dyn Fn(&Arc<Client>) + Send + Sync + Drop>>,
 > = OnceLock::new();
 
-pub fn events_relist_hook() -> Arc<dyn Fn(&Arc<Client>) + Send + Sync> {
+pub fn events_relist_hook() -> Arc<dyn Fn(&Arc<Client>) + Send + Sync + Drop> {
     EVENTS_RELIST_HOOK
         .get_or_init(|| std::sync::Mutex::new(Arc::new(|_| {})))
         .lock()
-        .unwrap()
         .clone()
 }
 
-pub fn set_events_relist_hook(hook: Arc<dyn Fn(&Arc<Client>) + Send + Sync>) {
+pub fn set_events_relist_hook(hook: Arc<dyn Fn(&Arc<Client>) + Send + Sync + Drop>) {
     *EVENTS_RELIST_HOOK
         .get_or_init(|| std::sync::Mutex::new(Arc::new(|_| {})))
-        .lock()
-        .unwrap() = hook;
+        .lock() = hook;
 }
 
 pub fn answer_server_request(client: &Arc<Client>, timeout_ms: i64, message: &Json) {
@@ -279,7 +277,7 @@ pub fn platform_process_select_readable(
     panic!("RT-STUB: Platform.Process.select")
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Drop)]
 pub struct Stream {
     pub pid: i64,
     pub out: i64, // Unix.file_descr
@@ -351,6 +349,7 @@ pub fn kill_stream(stream: &Stream) {
 
 // Incremental HTTP response reader over an engine stream: interim
 // 1xx blocks skipped, then SSE events or a whole JSON body.
+#[derive(Drop)]
 pub struct Reader {
     pub stream: Stream,
     pub buffer: String,
@@ -358,14 +357,14 @@ pub struct Reader {
     pub eof: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum ReaderFill {
     Eof,
     Timeout,
     Data,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum ReaderError {
     Timeout,
     Eof,

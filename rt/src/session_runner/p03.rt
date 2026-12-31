@@ -141,7 +141,7 @@ pub const ONE_SHOT_RETRIES: i64 = 3;
 // Retry a one-shot call at most [one_shot_retries] times, only
 // on not-run failures, sharing the policy schedule (jitter,
 // retry-after, certificate refusal). [sleep_ms] is injectable.
-pub fn retry_one_shot<T>(
+pub fn retry_one_shot<T: Drop>(
     sleep_ms: Option<&dyn Fn(i64)>,
     run: &dyn Fn() -> Result<T, ProviderError>,
 ) -> Result<T, ProviderError> {
@@ -217,9 +217,9 @@ pub fn agent_of(
     let id = session
         .agent
         .clone()
-        .unwrap_or_else(|| crate::agent::default_id.to_string());
+        .unwrap_or_else(|| crate::agent::default_id().to_string());
     match crate::agent::get(&runner.agents, &id) {
-        Some(agent) => Ok(agent),
+        Some(agent) => Ok(clone_info(agent)),
         None => Err(format!("Agent not found: {}", id)),
     }
 }
@@ -233,7 +233,7 @@ pub fn model_of(session: &crate::session::Session) -> crate::message::ModelRef {
 }
 
 pub fn settled_content(
-    turn: &crate::turn::TurnResult,
+    turn: &crate::turn::Result,
     settled: &[crate::tool_loop::Settled],
 ) -> Vec<crate::message::AssistantContent> {
     turn.content
@@ -258,7 +258,7 @@ pub fn append_idle(
 ) {
     // RT-TODO: crate::message::idle argument shape assumed
     // (error, outcome); align in compile phase.
-    let message = crate::message::idle(error.clone(), outcome);
+    let message = crate::message::idle(None, error.clone(), outcome.to_string());
     let _ = crate::session::add_message(session, message.clone());
     // session-view: execution terminal sets idle+outcome on the
     // live session (projector projectIdle/setIdle).
@@ -276,6 +276,7 @@ pub fn append_idle(
 }
 
 // OCaml call_provider polymorphic-variant results.
+#[derive(Drop)]
 pub enum CallProviderResult {
     Interrupted,
     Failed(crate::message::Error),
@@ -296,14 +297,14 @@ pub fn call_provider(
         if interrupted(runner, session_id) {
             return CallProviderResult::Interrupted;
         }
-        let mut attempt_request = request.clone();
+        let mut attempt_request = clone_request(request);
         attempt_request.attempt = attempt;
         let result = match (runner.provider)(&attempt_request) {
             Err(error) => Err(error),
             Ok(events) => {
                 // step.ts: no terminal finish / unknown finish is an
                 // incomplete-stream failure inside the retry loop.
-                match crate::turn::complete(crate::turn::fold(&events)) {
+                match crate::turn::complete(&crate::turn::fold(events.clone())) {
                     Err(message) => Err(provider_error(
                         None,
                         None,

@@ -34,7 +34,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             let (composer, hit) = super::composer_mouse_hit(state, x, y).unwrap();
             let app = state.live.app;
             let state = super::State {
-                live: crate::tui_live::State { app: crate::tui_live::App { mouse: Some((x, y)), ..app }, ..state.live },
+                live: crate::tui_live::State { app: crate::tui_notty::App { mouse: Some((x, y)), ..app }, ..state.live },
                 tab_hovered: None,
                 ..state
             };
@@ -62,7 +62,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                 (super::TermMouseKind::Press(super::PressKind::Scroll(direction)), _) => {
                     let (state, delta) = super::scroll_step(state, direction);
                     let count = (crate::tui_sidebar::composer_entries(composer).len() as i64);
-                    let scroll = (0).max((composer.scroll + delta).min((0).max(count - 5)));
+                    let scroll = (0i64).max((composer.scroll + delta).min((0i64).max(count - 5)));
                     (
                         super::State {
                             composer: crate::tui_sidebar::Composer {
@@ -120,16 +120,16 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                     ..state
                                 };
                                 match composer.active_tab {
-                                    crate::tui_sidebar::Jobs => (state, super::Action::Continue),
-                                    crate::tui_sidebar::Subagents => (state, super::Action::Composer_select((crate::tui_sidebar::Subagents, index))),
-                                    crate::tui_sidebar::Shell =>
+                                    crate::tui_sidebar::ComposerTabId::Jobs => (state, super::Action::Continue),
+                                    crate::tui_sidebar::ComposerTabId::Subagents => (state, super::Action::Composer_select((crate::tui_sidebar::ComposerTabId::Subagents, index))),
+                                    crate::tui_sidebar::ComposerTabId::Shell =>
                                         match composer.entry_ids.iter()
-        .find(|(__k, _)| *__k == crate::tui_sidebar::Shell)
+        .find(|(__k, _)| *__k == crate::tui_sidebar::ComposerTabId::Shell)
             .map(|(_, __v)| __v.clone()).unwrap_or(vec![]).get(index as usize).cloned() {
                                             Some(job_id) => (super::open_shell_output(state, job_id), super::Action::Continue),
                                             None => (state, super::Action::Continue),
                                         },
-                                    crate::tui_sidebar::Terminals => {
+                                    crate::tui_sidebar::ComposerTabId::Terminals => {
                                         let state = super::State {
                                             composer: crate::tui_sidebar::Composer {
                                                 open_: false,
@@ -170,7 +170,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             && state.composer_press.is_none()
             && !state.text_selecting
             && (kind != super::TermMouseKind::Drag || state.mouse_press.is_none())
-            && super::autocomplete_mouse_row(state, x, y) != None => {
+            && super::autocomplete_mouse_row(state, x, y).is_some() => {
             let index = super::autocomplete_mouse_row(state, x, y).unwrap();
             match kind {
                 super::TermMouseKind::Drag => (super::autocomplete_move_to(state, index), super::Action::Continue),
@@ -200,12 +200,12 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let total = (ac.options.len() as i64);
                             let geom = super::prompt_mouse_geometry(state);
                             let max_rows = match geom {
-                                Some(geom) => (0).max(geom.pm_box_y - (if super::layout(state).tabs_horizontal { 1 } else { 0 })),
+                                Some(geom) => (0i64).max(geom.pm_box_y - (if super::layout(state).tabs_horizontal { 1 } else { 0 })),
                                 None => 10,
                             };
                             let size = (1).max((10).min((max_rows).min(total)));
                             let start = super::autocomplete_window_start(state, ac, total, size);
-                            let offset = (0).max((start + delta).min((0).max(total - size)));
+                            let offset = (0i64).max((start + delta).min((0i64).max(total - size)));
                             let selected = if ac.selected < offset {
                                 offset
                             } else if ac.selected >= offset + size { offset + size - 1 } else { ac.selected };
@@ -217,7 +217,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                 _ => (state, super::Action::Continue),
             }
         }
-        super::TermEvent::Mouse((super::TermMouseKind::Release, (x, y), _)) if super::draft_strip_hit(state, x, y) != None => super::open_prompt_images_at(state, super::draft_strip_hit(state, x, y).unwrap()),
+        super::TermEvent::Mouse((super::TermMouseKind::Release, (x, y), _)) if super::draft_strip_hit(state, x, y).is_some() => super::open_prompt_images_at(state, super::draft_strip_hit(state, x, y).unwrap()),
         super::TermEvent::Mouse((kind @ super::TermMouseKind::Press(super::PressKind::Left) | super::TermMouseKind::Drag | super::TermMouseKind::Release, (x, y), _)) if match kind {
             super::TermMouseKind::Press(super::PressKind::Left) =>
                 match super::prompt_mouse_geometry(state) {
@@ -383,7 +383,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             super::show_toast(
                                 state,
                                 crate::tui_screens::toast_make(
-                                crate::tui_screens::Toast_info,
+                                crate::tui_screens::ToastVariant::Toast_info,
                                 crate::i18n::tr("Copied to clipboard".to_string()),
                             ),
                             ),
@@ -395,16 +395,16 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                 }
             }
         }
-        super::TermEvent::Mouse((kind, (x, y), _)) if super::media_mouse_click(state, kind, x, y) != None =>
+        super::TermEvent::Mouse((kind, (x, y), _)) if super::media_mouse_click(state, kind, x, y).is_some() =>
             match super::media_mouse_click(state, kind, x, y) {
                 Some(result) => result,
                 None => (state, super::Action::Continue),
             },
-        super::TermEvent::Mouse((kind, (x, y), _mods)) if super::diff_mouse_hit(state, kind, x, y) != None => {
+        super::TermEvent::Mouse((kind, (x, y), _mods)) if super::diff_mouse_hit(state, kind, x, y).is_some() => {
             let hit = super::diff_mouse_hit(state, kind, x, y);
             let state = super::State {
                 live: crate::tui_live::State {
-                    app: crate::tui_live::App { mouse: Some((x, y)), ..state.live.app },
+                    app: crate::tui_notty::App { mouse: Some((x, y)), ..state.live.app },
                     ..state.live
                 },
                 mouse_press: match kind { super::TermMouseKind::Press(_) => Some((x, y)), _ => None },
@@ -442,11 +442,11 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                     let pane_w = super::diff_view_width(state);
                     let (body, file_anchors, _) = super::diff_body(pane_w, state);
                     let view = (1).max(super::height(state) - 3);
-                    let max_scroll = (0).max((body.len() as i64) - view);
+                    let max_scroll = (0i64).max((body.len() as i64) - view);
                     let scroll = match file_anchors.iter()
                     .find(|(__k, _)| *__k == index)
                         .map(|(_, __v)| __v.clone()) {
-                        Some(line) => (0).max((max_scroll).min(if line > 0 { line - 1 } else { 0 })),
+                        Some(line) => (0i64).max((max_scroll).min(if line > 0 { line - 1 } else { 0 })),
                         None => state.diff_scroll,
                     };
                     (
@@ -496,7 +496,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                     image_failed: false,
                                     media_viewer: false,
                                     screens: crate::tui_screens::Data {
-                                        images: vec![crate::tui_screens::TuiScreens { uri: path, mention: Some(file.file) }],
+                                        images: vec![crate::tui_screens::ImageItem { uri: path, mention: Some(file.file) }],
                                         ..state.screens
                                     },
                                     ..state
@@ -545,7 +545,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                                 super::open_panel(
                                     super::State {
                                     diff_focused: true,
-                                    diff_tree_scroll: (0).max(((0).max((rows.len() as i64) - visible)).min(state.diff_tree_scroll + delta)),
+                                    diff_tree_scroll: (0i64).max(((0i64).max((rows.len() as i64) - visible)).min(state.diff_tree_scroll + delta)),
                                     ..state
                                 },
                                     super::PanelKind::Diff,
@@ -561,7 +561,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let (state, delta) = super::scroll_step(now, state, direction);
                             (
                                 super::open_panel(
-                                    super::State { diff_help_scroll: (0).max(state.diff_help_scroll + delta), ..state },
+                                    super::State { diff_help_scroll: (0i64).max(state.diff_help_scroll + delta), ..state },
                                     super::PanelKind::Diff,
                                 ),
                                 super::Action::Continue,
@@ -576,12 +576,12 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
                             let pane_w = super::diff_view_width(state);
                             let (body, _, _) = super::diff_body(pane_w, state);
                             let view = (1).max(super::height(state) - 3);
-                            let max_scroll = (0).max((body.len() as i64) - view);
+                            let max_scroll = (0i64).max((body.len() as i64) - view);
                             (
                                 super::open_panel(
                                     super::State {
                                     diff_focused: true,
-                                    diff_scroll: (0).max((max_scroll).min(state.diff_scroll + delta)),
+                                    diff_scroll: (0i64).max((max_scroll).min(state.diff_scroll + delta)),
                                     diff_selected: if state.diff_single { state.diff_selected } else { None },
                                     diff_hunk: None,
                                     ..state
@@ -674,7 +674,7 @@ pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: supe
             //         notty reports Press/Drag/Release; Drag is the hover-move.
             let app = state.live.app;
             let state = super::State {
-                live: crate::tui_live::State { app: crate::tui_live::App { mouse: Some((x, y)), ..app }, ..state.live },
+                live: crate::tui_live::State { app: crate::tui_notty::App { mouse: Some((x, y)), ..app }, ..state.live },
                 ..state
             };
             // hover-only affordances the Drag branches below do not
@@ -717,8 +717,7 @@ match __rt_arg.clone().as_slice() {
                                     [line, rest @ ..] => {
                                         let lt = (text.len() as i64);
                                         // RT-TODO: recursive local fn contains as closure; recursion needs a fn item or fixpoint in compile phase
-                                        let contains = |j| j + lt <= (line.len() as i64)
-                                                && (line[j as usize..(j + lt) as usize].to_string() == text || contains(j + 1));
+                                        let contains = |j| super::rt_contains_from(&line, &text, j);
                                         if contains(0) { i == y } else { find(i + 1, rest.to_vec()) }
                                     }
                                 };
@@ -731,7 +730,7 @@ match __rt_arg.clone().as_slice() {
                 super::State {
                     location_hovered: location_hovered,
                     sidebar: crate::tui_sidebar::Composer { directory_hovered: location_hovered, ..state.sidebar },
-                    tab_hover_y: if layout.tabs_width > 0 && layout.tabs_width < crate::tui_sidebar::tabs_compact_breakpoint
+                    tab_hover_y: if layout.tabs_width > 0 && layout.tabs_width < crate::tui_sidebar::TABS_COMPACT_BREAKPOINT
                         && x < layout.tabs_width {
                         y
                     } else {

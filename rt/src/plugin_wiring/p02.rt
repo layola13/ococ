@@ -1,849 +1,982 @@
-// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 2 of 4.
+use super::p01::*;
+use crate::json::Json;
+use std::sync::{Arc, Mutex};
 
-/* ---- session ---- */
+/* Session hooks are supplied by the cli layer (it owns
+   sessions, worktrees and permission modes); the wiring only
+   validates params and dispatches. Until cli registers a
+   handler, session.* is an explicit error, never a fake
+   success. The handler must enforce that [directory] is
+   inside the workspace or a registered worktree root and
+   that a spawned session inherits (never exceeds) the
+   caller's permission mode (docs/SWARM-HOOKS.md). */
+pub type HandlerFn =
+    Arc<dyn Fn(Json) -> Result<Json, String> + Drop + Send + Sync>;
 
-// RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn session_dispatch(method_name: RtAny, validate: RtAny, pick: RtAny, params: RtAny) -> RtAny {
-      let* params = params_object method_name params ;
-      let* () = validate params ;
-      match *session_handler_slot with
-      | None ->
-          Error
-            (method_name
-             + " is not available: no session handler registered by the \
-                host")
-      | Some handler -> (
-          match
-            (try pick handler params with exn -> Error (Printexc.to_string exn))
-          with
-          | Ok result -> Ok result
-          | Error message -> Error (method_name ^ " handler failed: " + message))
+#[derive(Clone, Drop)]
+pub struct SessionHandler {
+    pub spawn: HandlerFn,
+    pub status: HandlerFn,
+    pub abort: HandlerFn,
+    pub list: HandlerFn,
+}
+pub type session_handler = SessionHandler; // OCaml type name alias
+
+pub static session_handler_slot: Mutex<Option<SessionHandler>> =
+    Mutex::new(None);
+
+pub fn set_session_handler(handler: SessionHandler) {
+    *session_handler_slot.lock() = Some(handler);
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn session_spawn(params: RtAny) -> RtAny {
-      let validate params =
-        let* directory =
-          required_string "session.spawn" params "directory" max_length: 4096
-        ;
-        let* _prompt =
-          required_string "session.spawn" params "prompt" max_length: 262_144
-        ;
-        let* _agent =
-          optional_string "session.spawn" params "agent" max_length: 256
-        ;
-        let* _model =
-          optional_string "session.spawn" params "model" max_length: 512
-        ;
-        let* _title =
-          optional_string "session.spawn" params "title" max_length: 512
-        ;
-        let* _background = optional_bool "session.spawn" params "background" ;
-        if is_absolute_path directory then Ok ()
-        else
-          Error "session.spawn params.directory must be an absolute path"
-      ;
-      let* result =
-        session_dispatch "session.spawn" validate
-          (fun handler params -> handler.spawn params)
-          params
-      ;
-      match crate::json::find "sessionID" result with
-      | Some (crate::json::String session_id) when rt_string_trim session_id != "" ->
-          Ok result
-      | _ ->
-          Error
+pub fn clear_session_handler() {
+    *session_handler_slot.lock() = None;
+}
+
+/* Quota likewise has no data source in the wiring: without a
+   registered handler the answer is one explicit
+   source:"unknown" entry with null numbers, never invented
+   usage. A handler returns the full result array. */
+pub type QuotaHandler = Arc<
+    dyn Fn(Option<String>) -> Result<Json, String> + Drop + Send + Sync,
+>;
+pub static quota_handler_slot: Mutex<Option<QuotaHandler>> =
+    Mutex::new(None);
+
+pub fn set_quota_handler<F>(handler: F)
+where
+    F: Fn(Option<String>) -> Result<Json, String>
+        + Drop
+        + Send
+        + Sync
+        + 'static,
+{
+    *quota_handler_slot.lock() = Some(Arc::new(handler));
+}
+
+pub fn clear_quota_handler() {
+    *quota_handler_slot.lock() = None;
+}
+
+/* provider.exists: does a provider id resolve anywhere the
+   host can route (catalog / config)? Plugins validating a
+   user-typed provider/model (cxu save mode custom entry)
+   ask instead of guessing; the model name itself is never
+   whitelist-checked. Without a handler the answer is an
+   explicit exists:false/source:"unknown". */
+pub type ProviderExistsHandler =
+    Arc<dyn Fn(String) -> Result<Json, String> + Drop + Send + Sync>;
+pub static provider_exists_handler_slot: Mutex<
+    Option<ProviderExistsHandler>,
+> = Mutex::new(None);
+
+pub fn set_provider_exists_handler<F>(handler: F)
+where
+    F: Fn(String) -> Result<Json, String> + Drop + Send + Sync + 'static,
+{
+    *provider_exists_handler_slot.lock() = Some(Arc::new(handler));
+}
+
+pub fn clear_provider_exists_handler() {
+    *provider_exists_handler_slot.lock() = None;
+}
+
+/* model.list: the host's available enabled models (same
+   caliber as /model) for plugin model pickers. Result
+   {models:[{providerID, providerName, modelID, name,
+   source}]}. Without a handler the list is explicitly
+   empty; plugins then fall back to their own candidates
+   plus the custom entry. */
+pub type ModelListHandler =
+    Arc<dyn Fn() -> Result<Json, String> + Drop + Send + Sync>;
+pub static model_list_handler_slot: Mutex<Option<ModelListHandler>> =
+    Mutex::new(None);
+
+pub fn set_model_list_handler<F>(handler: F)
+where
+    F: Fn() -> Result<Json, String> + Drop + Send + Sync + 'static,
+{
+    *model_list_handler_slot.lock() = Some(Arc::new(handler));
+}
+
+pub fn clear_model_list_handler() {
+    *model_list_handler_slot.lock() = None;
+}
+
+/* model.probe: one minimal real call to provider/model
+   through the host's own routing (credentials and relay
+   gateways live host-side, a plugin cannot reach them).
+   Params {providerID, modelID, sessionID?}; result
+   {ok, latencyMs, error?, errorType?, status?} with the
+   upstream error verbatim. Used as the gate before enabling
+   a cheap compaction model (cxu save mode test button). */
+pub type ModelProbeHandler = Arc<
+    dyn Fn(String, String, Option<String>) -> Result<Json, String>
+        + Drop
+        + Send
+        + Sync,
+>;
+pub static model_probe_handler_slot: Mutex<Option<ModelProbeHandler>> =
+    Mutex::new(None);
+
+pub fn set_model_probe_handler<F>(handler: F)
+where
+    F: Fn(String, String, Option<String>) -> Result<Json, String>
+        + Drop
+        + Send
+        + Sync
+        + 'static,
+{
+    *model_probe_handler_slot.lock() = Some(Arc::new(handler));
+}
+
+pub fn clear_model_probe_handler() {
+    *model_probe_handler_slot.lock() = None;
+}
+
+/* save.status: host truth for the cxu save call limit of one
+   session {count, limit, rotate, saveModel, model}. The
+   plugin mirrors it for the indicator/panel; counting and
+   triggering are host-side. Without a handler the answer is
+   an explicit zero/off status. */
+pub type SaveStatusHandler =
+    Arc<dyn Fn(String) -> Result<Json, String> + Drop + Send + Sync>;
+pub static save_status_handler_slot: Mutex<Option<SaveStatusHandler>> =
+    Mutex::new(None);
+
+pub fn set_save_status_handler<F>(handler: F)
+where
+    F: Fn(String) -> Result<Json, String> + Drop + Send + Sync + 'static,
+{
+    *save_status_handler_slot.lock() = Some(Arc::new(handler));
+}
+
+pub fn clear_save_status_handler() {
+    *save_status_handler_slot.lock() = None;
+}
+
+/* priten.status: host truth for priten auto-follow-up
+   (自动追问) of one session {enabled, model, interval,
+   count, maxConsecutive, consecutive, note}. The plugin
+   mirrors it for the blue P indicator/panel; counting and
+   triggering are host-side. Without a handler the answer
+   is an explicit off status. */
+pub type PritenStatusHandler =
+    Arc<dyn Fn(String) -> Result<Json, String> + Drop + Send + Sync>;
+pub static priten_status_handler_slot: Mutex<
+    Option<PritenStatusHandler>,
+> = Mutex::new(None);
+
+pub fn set_priten_status_handler<F>(handler: F)
+where
+    F: Fn(String) -> Result<Json, String> + Drop + Send + Sync + 'static,
+{
+    *priten_status_handler_slot.lock() = Some(Arc::new(handler));
+}
+
+pub fn clear_priten_status_handler() {
+    *priten_status_handler_slot.lock() = None;
+}
+
+/* session.upstream_id: generic upstream session id override
+   hook {sessionID, action: set|clear|rotate, upstreamID?}
+   -> {upstreamID: string|null}. Memory only; the UI session
+   is unchanged. Without a handler the answer is an explicit
+   null (no override installed). */
+pub type UpstreamSessionHandler = Arc<
+    dyn Fn(String, String, Option<String>) -> Result<Json, String>
+        + Drop
+        + Send
+        + Sync,
+>;
+pub static upstream_session_handler_slot: Mutex<
+    Option<UpstreamSessionHandler>,
+> = Mutex::new(None);
+
+pub fn set_upstream_session_handler<F>(handler: F)
+where
+    F: Fn(String, String, Option<String>) -> Result<Json, String>
+        + Drop
+        + Send
+        + Sync
+        + 'static,
+{
+    *upstream_session_handler_slot.lock() = Some(Arc::new(handler));
+}
+
+pub fn clear_upstream_session_handler() {
+    *upstream_session_handler_slot.lock() = None;
+}
+
+// ---- param validation ----
+
+pub fn params_object(
+    method_name: &str,
+    params: Json,
+) -> Result<Json, String> {
+    match params {
+        Json::Object(_) => Ok(params),
+        _ => Err(format!("{} expects an object params", method_name)),
+    }
+}
+
+pub fn required_string(
+    method_name: &str,
+    params: &Json,
+    field_name: &str,
+    max_length: usize,
+) -> Result<String, String> {
+    match json_find(field_name, params) {
+        Some(Json::String(value))
+            if !value.trim().is_empty() && value.len() <= max_length =>
+        {
+            Ok(value.clone())
+        }
+        Some(Json::String(value)) if value.len() > max_length => Err(
+            format!(
+                "{} params.{} exceeds {} characters",
+                method_name, field_name, max_length
+            ),
+        ),
+        _ => Err(format!(
+            "{} requires a non-empty string params.{}",
+            method_name, field_name
+        )),
+    }
+}
+
+pub fn optional_string(
+    method_name: &str,
+    params: &Json,
+    field_name: &str,
+    max_length: usize,
+) -> Result<Option<String>, String> {
+    match json_find(field_name, params) {
+        None | Some(Json::Null) => Ok(None),
+        Some(Json::String(value))
+            if !value.trim().is_empty() && value.len() <= max_length =>
+        {
+            Ok(Some(value.clone()))
+        }
+        _ => Err(format!(
+            "{} params.{} must be a non-empty string of at most {} \
+             characters when present",
+            method_name, field_name, max_length
+        )),
+    }
+}
+
+pub fn optional_bool(
+    method_name: &str,
+    params: &Json,
+    field_name: &str,
+) -> Result<Option<bool>, String> {
+    match json_find(field_name, params) {
+        None | Some(Json::Null) => Ok(None),
+        Some(Json::Bool(value)) => Ok(Some(*value)),
+        _ => Err(format!(
+            "{} params.{} must be a boolean when present",
+            method_name, field_name
+        )),
+    }
+}
+
+pub fn is_absolute_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.starts_with('/')
+        || (bytes.len() >= 3
+            && bytes[1] == b':'
+            && (bytes[2] == b'/' || bytes[2] == b'\\')
+            && bytes[0].is_ascii_alphabetic())
+}
+
+// ---- board ----
+
+pub fn board_post(params: Json) -> Result<Json, String> {
+    let params = params_object("board.post", params)?;
+    let channel = required_string("board.post", &params, "channel", 256)?;
+    let kind = required_string("board.post", &params, "kind", 256)?;
+    let text = required_string("board.post", &params, "text", 65_536)?;
+    let meta = json_find("meta", &params).cloned();
+    let (seq, event, subscribers) = {
+        let mut channels = board_channels.lock();
+        let index = match channels
+            .iter()
+            .position(|(name, _)| name == &channel)
+        {
+            Some(index) => index,
+            None => {
+                channels.push((
+                    channel.clone(),
+                    BoardChannel { seq: 0, log: Vec::new() },
+                ));
+                channels.len() - 1
+            }
+        };
+        let board = &mut channels[index].1;
+        board.seq += 1;
+        let seq = board.seq;
+        let mut fields = vec![
+            ("type".to_string(), Json::String("board.message".into())),
+            ("channel".to_string(), Json::String(channel.clone())),
+            ("kind".to_string(), Json::String(kind)),
+            ("text".to_string(), Json::String(text)),
+            ("seq".to_string(), Json::Number(seq.to_string())),
+            ("atEpochMs".to_string(), epoch_ms_json(now_epoch_ms())),
+        ];
+        if let Some(meta) = meta {
+            fields.push(("meta".to_string(), meta));
+        }
+        let event = Json::Object(fields);
+        board.log.insert(0, event.clone());
+        board.log.truncate(board_log_cap as usize);
+        let mut registry = host_registry.lock();
+        prune_closed_hosts_locked(&mut registry);
+        let subscribers: Vec<crate::plugin_js::Host> = registry
+            .iter()
+            .filter(|entry| entry.subscriptions.contains(&channel))
+            .map(|entry| entry.entry_host.clone())
+            .collect();
+        (seq, event, subscribers)
+    };
+    for host in &subscribers {
+        enqueue_event_delivery(host, event.clone());
+    }
+    Ok(Json::Object(vec![(
+        "seq".to_string(),
+        Json::Number(seq.to_string()),
+    )]))
+}
+
+/* Host-side board post (cli layer signalling worker terminal
+   state to subscribed plugins); same log/delivery as the
+   plugin board.post reverse RPC. */
+pub fn host_board_post(
+    channel: &str,
+    kind: &str,
+    text: &str,
+    meta: Option<Json>,
+) -> Result<Json, String> {
+    let mut fields = vec![
+        ("channel".to_string(), Json::String(channel.to_string())),
+        ("kind".to_string(), Json::String(kind.to_string())),
+        ("text".to_string(), Json::String(text.to_string())),
+    ];
+    if let Some(meta) = meta {
+        fields.push(("meta".to_string(), meta));
+    }
+    board_post(Json::Object(fields))
+}
+
+pub fn board_subscribe(
+    caller: Option<&crate::plugin_js::Host>,
+    params: Json,
+) -> Result<Json, String> {
+    let params = params_object("board.subscribe", params)?;
+    let channel =
+        required_string("board.subscribe", &params, "channel", 256)?;
+    match caller {
+        None => Err(
+            "board.subscribe requires a plugin host caller; there is no \
+             host to deliver board.message events to"
+                .to_string(),
+        ),
+        Some(host) => {
+            let mut registry = host_registry.lock();
+            let index = entry_of_host_locked(&mut registry, host);
+            if !registry[index].subscriptions.contains(&channel) {
+                registry[index].subscriptions.insert(0, channel);
+            }
+            Ok(Json::Object(Vec::new()))
+        }
+    }
+}
+
+// ---- wakeup ----
+
+pub fn wakeup_toast(id: &str, event: &Json) {
+    let from_event = match event {
+        Json::Object(_) => match json_find("message", event) {
+            Some(Json::String(text)) if !text.trim().is_empty() => {
+                Some(text.clone())
+            }
+            _ => match json_find("text", event) {
+                Some(Json::String(text)) if !text.trim().is_empty() => {
+                    Some(text.clone())
+                }
+                _ => None,
+            },
+        },
+        Json::String(text) if !text.trim().is_empty() => {
+            Some(text.clone())
+        }
+        _ => None,
+    };
+    let message = match from_event {
+        Some(text) => {
+            if text.len() > 500 {
+                text[..500].to_string()
+            } else {
+                text
+            }
+        }
+        None => format!("Wakeup: {}", id),
+    };
+    let _ = publish_tui_params(Json::Object(vec![
+        ("type".to_string(), Json::String("tui.toast.show".into())),
+        (
+            "data".to_string(),
+            Json::Object(vec![
+                ("message".to_string(), Json::String(message)),
+                ("variant".to_string(), Json::String("info".into())),
+            ]),
+        ),
+    ]));
+}
+
+pub fn fire_wakeup(
+    id: &str,
+    owner: Option<i64>,
+    event: Json,
+    at_epoch_ms: f64,
+) {
+    let envelope = Json::Object(vec![
+        ("type".to_string(), Json::String("wakeup".into())),
+        ("id".to_string(), Json::String(id.to_string())),
+        ("event".to_string(), event.clone()),
+        ("atEpochMs".to_string(), epoch_ms_json(at_epoch_ms)),
+    ]);
+    let targets: Vec<crate::plugin_js::Host> = {
+        let mut registry = host_registry.lock();
+        prune_closed_hosts_locked(&mut registry);
+        registry
+            .iter()
+            .filter(|entry| match owner {
+                Some(pid) => entry.entry_host.pid == pid,
+                None => true,
+            })
+            .map(|entry| entry.entry_host.clone())
+            .collect()
+    };
+    for host in &targets {
+        enqueue_event_delivery(host, envelope.clone());
+    }
+    wakeup_toast(id, &event);
+}
+
+pub fn wakeup_schedule(
+    caller: Option<&crate::plugin_js::Host>,
+    params: Json,
+) -> Result<Json, String> {
+    let params = params_object("wakeup.schedule", params)?;
+    let id = required_string("wakeup.schedule", &params, "id", 256)?;
+    let at_epoch_ms = match json_find("atEpochMs", &params) {
+        Some(Json::Number(raw)) => match raw.parse::<f64>() {
+            Ok(at)
+                if at.is_finite()
+                    && at > 0.0
+                    && at
+                        <= now_epoch_ms()
+                            + (366.0 * 24.0 * 3600.0 * 1000.0) =>
+            {
+                at
+            }
+            _ => {
+                return Err(
+                    "wakeup.schedule params.atEpochMs must be a finite \
+                     epoch millisecond time at most 366 days ahead"
+                        .to_string(),
+                )
+            }
+        },
+        Some(_) => {
+            return Err(
+                "wakeup.schedule params.atEpochMs must be a finite \
+                 epoch millisecond time at most 366 days ahead"
+                    .to_string(),
+            )
+        }
+        None => {
+            return Err(
+                "wakeup.schedule requires a numeric params.atEpochMs"
+                    .to_string(),
+            )
+        }
+    };
+    let event = match json_find("event", &params) {
+        Some(event @ Json::Object(_)) => event.clone(),
+        Some(Json::String(text)) if !text.trim().is_empty() => {
+            Json::String(text.clone())
+        }
+        _ => {
+            return Err(
+                "wakeup.schedule requires params.event as an object or \
+                 a non-empty string"
+                    .to_string(),
+            )
+        }
+    };
+    let owner = caller.map(|host| host.pid);
+    let generation = {
+        let mut generation = wakeup_generation.lock();
+        *generation += 1;
+        let generation = *generation;
+        let mut table = wakeups.lock();
+        table.retain(|(existing, _, _)| existing != &id);
+        table.push((id.clone(), generation, owner));
+        generation
+    };
+    std::thread::spawn(move || loop {
+        let current = wakeups
+            .lock()
+            .iter()
+            .any(|(existing, gen, _)| {
+                existing == &id && *gen == generation
+            });
+        if !current {
+            break;
+        }
+        let remaining_ms = at_epoch_ms - now_epoch_ms();
+        if remaining_ms <= 0.0 {
+            let still_current = {
+                let mut table = wakeups.lock();
+                let found = table.iter().any(|(existing, gen, _)| {
+                    existing == &id && *gen == generation
+                });
+                if found {
+                    table.retain(|(existing, _, _)| existing != &id);
+                }
+                found
+            };
+            if still_current {
+                fire_wakeup(&id, owner, event, at_epoch_ms);
+            }
+            break;
+        }
+        /* Slice the sleep so cancel/replace retire promptly
+           and long schedules survive clock adjustments. */
+        std::thread::sleep(std::time::Duration::from_secs_f64(
+            (remaining_ms / 1000.0).min(5.0),
+        ));
+    });
+    Ok(Json::Object(Vec::new()))
+}
+
+pub fn wakeup_cancel(params: Json) -> Result<Json, String> {
+    let params = params_object("wakeup.cancel", params)?;
+    let id = required_string("wakeup.cancel", &params, "id", 256)?;
+    wakeups.lock().retain(|(existing, _, _)| existing != &id);
+    Ok(Json::Object(Vec::new()))
+}
+
+// ---- quota ----
+
+pub fn quota_query(params: Json) -> Result<Json, String> {
+    let params = params_object("quota.query", params)?;
+    let provider_id =
+        optional_string("quota.query", &params, "providerID", 256)?;
+    let handler = quota_handler_slot.lock().clone();
+    match handler {
+        Some(handler) => match handler(provider_id) {
+            Ok(result @ Json::Array(_)) => Ok(result),
+            Ok(_) => {
+                Err("quota.query handler returned a non-array result".into())
+            }
+            Err(message) => {
+                Err(format!("quota.query handler failed: {}", message))
+            }
+        },
+        None => Ok(Json::Array(vec![Json::Object(vec![
+            (
+                "providerID".to_string(),
+                match provider_id {
+                    Some(provider_id) => Json::String(provider_id),
+                    None => Json::Null,
+                },
+            ),
+            ("used".to_string(), Json::Null),
+            ("limit".to_string(), Json::Null),
+            ("resetsAt".to_string(), Json::Null),
+            ("source".to_string(), Json::String("unknown".into())),
+        ])])),
+    }
+}
+
+// ---- session ----
+
+pub fn session_dispatch(
+    method_name: &str,
+    params: Json,
+    validate: &dyn Fn(&Json) -> Result<(), String>,
+    pick: &dyn Fn(&SessionHandler, Json) -> Result<Json, String>,
+) -> Result<Json, String> {
+    let params = params_object(method_name, params)?;
+    validate(&params)?;
+    let handler = session_handler_slot.lock().clone();
+    match handler {
+        None => Err(format!(
+            "{} is not available: no session handler registered by \
+             the host",
+            method_name
+        )),
+        Some(handler) => match pick(&handler, params) {
+            Ok(result) => Ok(result),
+            Err(message) => {
+                Err(format!("{} handler failed: {}", method_name, message))
+            }
+        },
+    }
+}
+
+pub fn session_spawn(params: Json) -> Result<Json, String> {
+    let validate = |params: &Json| -> Result<(), String> {
+        let directory =
+            required_string("session.spawn", params, "directory", 4096)?;
+        required_string("session.spawn", params, "prompt", 262_144)?;
+        optional_string("session.spawn", params, "agent", 256)?;
+        optional_string("session.spawn", params, "model", 512)?;
+        optional_string("session.spawn", params, "title", 512)?;
+        optional_bool("session.spawn", params, "background")?;
+        if is_absolute_path(&directory) {
+            Ok(())
+        } else {
+            Err(
+                "session.spawn params.directory must be an absolute path"
+                    .to_string(),
+            )
+        }
+    };
+    let result = session_dispatch(
+        "session.spawn",
+        params,
+        &validate,
+        &|handler, params| (handler.spawn)(params),
+    )?;
+    match json_find("sessionID", &result) {
+        Some(Json::String(session_id)) if !session_id.trim().is_empty() => {
+            Ok(result)
+        }
+        _ => Err(
             "session.spawn handler returned no sessionID; refusing to \
              report a spawn that cannot be addressed"
+                .to_string(),
+        ),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn session_status(params: RtAny) -> RtAny {
-      let validate params =
-        let* _session_id =
-          required_string "session.status" params "sessionID" max_length: 256
-        ;
-        Ok ()
-      ;
-      let* result =
-        session_dispatch "session.status" validate
-          (fun handler params -> handler.status params)
-          params
-      ;
-      match crate::json::find "state" result with
-      | Some (crate::json::String ("running" | "idle" | "done" | "error")) -> Ok result
-      | _ ->
-          Error
+pub fn session_status(params: Json) -> Result<Json, String> {
+    let validate = |params: &Json| -> Result<(), String> {
+        required_string("session.status", params, "sessionID", 256)?;
+        Ok(())
+    };
+    let result = session_dispatch(
+        "session.status",
+        params,
+        &validate,
+        &|handler, params| (handler.status)(params),
+    )?;
+    match json_find("state", &result) {
+        Some(Json::String(state))
+            if matches!(
+                state.as_str(),
+                "running" | "idle" | "done" | "error"
+            ) =>
+        {
+            Ok(result)
+        }
+        _ => Err(
             "session.status handler returned no valid state \
              (running|idle|done|error)"
+                .to_string(),
+        ),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn session_abort(params: RtAny) -> RtAny {
-      let validate params =
-        let* _session_id =
-          required_string "session.abort" params "sessionID" max_length: 256
-        ;
-        Ok ()
-      ;
-      session_dispatch "session.abort" validate
-        (fun handler params -> handler.abort params)
-        params
+pub fn session_abort(params: Json) -> Result<Json, String> {
+    let validate = |params: &Json| -> Result<(), String> {
+        required_string("session.abort", params, "sessionID", 256)?;
+        Ok(())
+    };
+    session_dispatch(
+        "session.abort",
+        params,
+        &validate,
+        &|handler, params| (handler.abort)(params),
+    )
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn session_list(params: RtAny) -> RtAny {
-      let validate params =
-        let* directory =
-          optional_string "session.list" params "directory" max_length: 4096
-        ;
-        match directory with
-        | Some directory when not (is_absolute_path directory) ->
-            Error "session.list params.directory must be an absolute path"
-        | _ -> Ok ()
-      ;
-      let* result =
-        session_dispatch "session.list" validate
-          (fun handler params -> handler.list params)
-          params
-      ;
-      match result with
-      | crate::json::Array _ -> Ok result
-      | _ -> Error "session.list handler returned a non-array result"
+pub fn session_list(params: Json) -> Result<Json, String> {
+    let validate = |params: &Json| -> Result<(), String> {
+        let directory =
+            optional_string("session.list", params, "directory", 4096)?;
+        match directory {
+            Some(directory) if !is_absolute_path(&directory) => Err(
+                "session.list params.directory must be an absolute path"
+                    .to_string(),
+            ),
+            _ => Ok(()),
+        }
+    };
+    let result = session_dispatch(
+        "session.list",
+        params,
+        &validate,
+        &|handler, params| (handler.list)(params),
+    )?;
+    match result {
+        Json::Array(_) => Ok(result),
+        _ => Err("session.list handler returned a non-array result".into()),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application, object
-pub fn on_reverse_from(caller: Option<host>, method_name: RtAny, params: RtAny) -> RtAny {
-      if method_name = "event.publish" then publish_tui_params params
-      else if method_name = "board.post" then board_post params
-      else if method_name = "board.subscribe" then board_subscribe caller params
-      else if method_name = "wakeup.schedule" then
-        wakeup_schedule caller params
-      else if method_name = "wakeup.cancel" then wakeup_cancel params
-      else if method_name = "quota.query" then quota_query params
-      else if method_name = "provider.exists" then
-        let* params = params_object "provider.exists" params ;
-        let* provider_id =
-          required_string "provider.exists" params "providerID"
-            max_length: 512
-        ;
-        (match *provider_exists_handler_slot with
-         | Some handler -> (
-             match
-               (try handler provider_id
-                with exn -> Error ( crate_::printexc::to_string exn))
-             with
-             | Ok (crate::json::Object _ as result) -> Ok result
-             | Ok _ ->
-                 Error "provider.exists handler returned a non-object result"
-             | Error message ->
-                 Error ("provider.exists handler failed: " + message))
-         | None ->
-             Ok
-               (crate::json::Object
-                  [
-                    ("exists", crate::json::Bool false);
-                    ("source", crate::json::String "unknown");
-                  ]))
-      else if method_name = "model.list" then
-        let* _params = params_object "model.list" params ;
-        (match *model_list_handler_slot with
-         | Some handler -> (
-             match
-               (try handler () with exn -> Error ( crate_::printexc::to_string exn))
-             with
-             | Ok (crate::json::Object _ as result) -> Ok result
-             | Ok _ ->
-                 Error "model.list handler returned a non-object result"
-             | Error message ->
-                 Error ("model.list handler failed: " + message))
-         | None -> Ok (crate::json::Object [ ("models", crate::json::Array []) ]))
-      else if method_name = "model.probe" then
-        let* params = params_object "model.probe" params ;
-        let* provider_id =
-          required_string "model.probe" params "providerID" max_length: 512
-        ;
-        let* model_id =
-          required_string "model.probe" params "modelID" max_length: 1024
-        ;
-        let* session_id =
-          optional_string "model.probe" params "sessionID" max_length: 512
-        ;
-        (match *model_probe_handler_slot with
-         | Some handler -> (
-             match
-               (try handler provider_id model_id session_id
-                with exn -> Error ( crate_::printexc::to_string exn))
-             with
-             | Ok (crate::json::Object _ as result) -> Ok result
-             | Ok _ ->
-                 Error "model.probe handler returned a non-object result"
-             | Error message ->
-                 Error ("model.probe handler failed: " + message))
-         | None ->
-             Ok
-               (crate::json::Object
-                  [
-                    ("ok", crate::json::Bool false);
-                    ("latencyMs", crate::json::Number "0");
-                    ( "error",
-                      crate::json::String
-                        "model probe is not available on this host" );
-                  ]))
-      else if method_name = "save.status" then
-        let* params = params_object "save.status" params ;
-        let* session_id =
-          required_string "save.status" params "sessionID" max_length: 512
-        ;
-        (match *save_status_handler_slot with
-         | Some handler -> (
-             match
-               (try handler session_id
-                with exn -> Error ( crate_::printexc::to_string exn))
-             with
-             | Ok (crate::json::Object _ as result) -> Ok result
-             | Ok _ ->
-                 Error "save.status handler returned a non-object result"
-             | Error message ->
-                 Error ("save.status handler failed: " + message))
-         | None ->
-             Ok
-               (crate::json::Object
-                  [
-                    ("count", crate::json::Number "0");
-                    ("limit", crate::json::Null);
-                    ("rotate", crate::json::Bool false);
-                    ("saveModel", crate::json::Null);
-                    ("model", crate::json::Null);
-                  ]))
-      else if method_name = "priten.status" then
-        let* params = params_object "priten.status" params ;
-        let* session_id =
-          required_string "priten.status" params "sessionID" max_length: 512
-        ;
-        (match *priten_status_handler_slot with
-         | Some handler -> (
-             match
-               (try handler session_id
-                with exn -> Error ( crate_::printexc::to_string exn))
-             with
-             | Ok (crate::json::Object _ as result) -> Ok result
-             | Ok _ ->
-                 Error "priten.status handler returned a non-object result"
-             | Error message ->
-                 Error ("priten.status handler failed: " + message))
-         | None ->
-             Ok
-               (crate::json::Object
-                  [
-                    ("enabled", crate::json::Bool false);
-                    ("model", crate::json::Null);
-                    ("interval", crate::json::Number "5");
-                    ("count", crate::json::Number "0");
-                    ("maxConsecutive", crate::json::Number "3");
-                    ("consecutive", crate::json::Number "0");
-                    ("note", crate::json::String "");
-                  ]))
-      else if method_name = "session.upstream_id" then
-        let* params = params_object "session.upstream_id" params ;
-        let* session_id =
-          required_string "session.upstream_id" params "sessionID"
-            max_length: 512
-        ;
-        let* action =
-          required_string "session.upstream_id" params "action"
-            max_length: 16
-        ;
-        let* upstream_id =
-          optional_string "session.upstream_id" params "upstreamID"
-            max_length: 512
-        ;
-        if action != "set" && action != "clear" && action != "rotate" then
-          Error "session.upstream_id action must be set, clear, or rotate"
-        else if action = "set" && upstream_id = None then
-          Error "session.upstream_id set requires upstreamID"
-        else
-          (match *upstream_session_handler_slot with
-           | Some handler -> (
-               match
-                 (try handler session_id action upstream_id
-                  with exn -> Error ( crate_::printexc::to_string exn))
-               with
-               | Ok (crate::json::Object _ as result) -> Ok result
-               | Ok _ ->
-                   Error
-                     "session.upstream_id handler returned a \
-                      non-object result"
-               | Error message ->
-                   Error ("session.upstream_id handler failed: " ^ message))
-           | None ->
-               Ok (crate::json::Object [ ("upstreamID", crate::json::Null) ]))
-      else if method_name = "session.spawn" then session_spawn params
-      else if method_name = "session.status" then session_status params
-      else if method_name = "session.abort" then session_abort params
-      else if method_name = "session.list" then session_list params
-      else if method_name = "vcs.reload" || method_name = "worktree.reload"
-      then begin
-        let kind = if method_name = "vcs.reload" then "vcs" else "worktree" in
-        (match Json.find "pluginID" params with
-         | Some (crate::json::String plugin_id) -> (
-             match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
-             | Some loaded -> Plugin_js.apply_callback_reload loaded kind params
-             | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
-         | _ -> ());
-        Ok crate::json::Null
-      end
-      else if method_name = "artifact.reload" then begin
-        (match Json.find "pluginID" params with
-         | Some (crate::json::String plugin_id) -> (
-             match Hashtbl.find_opt artifact_loaded_by_id plugin_id with
-             | Some loaded ->
-                 Plugin_js.apply_artifact_reload loaded params;
-                 Option.iter (fun listener -> listener ())
-                   !artifact_reload_listener
-             | None -> Hashtbl.replace artifact_reload_pending plugin_id params)
-         | _ -> ());
-        Ok crate::json::Null
-      end
-      else Error ("Unknown reverse method: " + method_name)
+fn object_handler_result(
+    method_name: &str,
+    result: Result<Json, String>,
+) -> Result<Json, String> {
+    match result {
+        Ok(result @ Json::Object(_)) => Ok(result),
+        Ok(_) => Err(format!(
+            "{} handler returned a non-object result",
+            method_name
+        )),
+        Err(message) => {
+            Err(format!("{} handler failed: {}", method_name, message))
+        }
+    }
+}
+
+pub fn on_reverse_from(
+    caller: Option<crate::plugin_js::Host>,
+    method_name: &str,
+    params: Json,
+) -> Result<Json, String> {
+    match method_name {
+        "event.publish" => publish_tui_params(params),
+        "board.post" => board_post(params),
+        "board.subscribe" => board_subscribe(caller.as_ref(), params),
+        "wakeup.schedule" => wakeup_schedule(caller.as_ref(), params),
+        "wakeup.cancel" => wakeup_cancel(params),
+        "quota.query" => quota_query(params),
+        "provider.exists" => {
+            let params = params_object("provider.exists", params)?;
+            let provider_id = required_string(
+                "provider.exists",
+                &params,
+                "providerID",
+                512,
+            )?;
+            let handler = provider_exists_handler_slot.lock().clone();
+            match handler {
+                Some(handler) => object_handler_result(
+                    "provider.exists",
+                    handler(provider_id),
+                ),
+                None => Ok(Json::Object(vec![
+                    ("exists".to_string(), Json::Bool(false)),
+                    ("source".to_string(), Json::String("unknown".into())),
+                ])),
+            }
+        }
+        "model.list" => {
+            params_object("model.list", params)?;
+            let handler = model_list_handler_slot.lock().clone();
+            match handler {
+                Some(handler) => {
+                    object_handler_result("model.list", handler())
+                }
+                None => Ok(Json::Object(vec![(
+                    "models".to_string(),
+                    Json::Array(Vec::new()),
+                )])),
+            }
+        }
+        "model.probe" => {
+            let params = params_object("model.probe", params)?;
+            let provider_id =
+                required_string("model.probe", &params, "providerID", 512)?;
+            let model_id =
+                required_string("model.probe", &params, "modelID", 1024)?;
+            let session_id =
+                optional_string("model.probe", &params, "sessionID", 512)?;
+            let handler = model_probe_handler_slot.lock().clone();
+            match handler {
+                Some(handler) => object_handler_result(
+                    "model.probe",
+                    handler(provider_id, model_id, session_id),
+                ),
+                None => Ok(Json::Object(vec![
+                    ("ok".to_string(), Json::Bool(false)),
+                    ("latencyMs".to_string(), Json::Number("0".into())),
+                    (
+                        "error".to_string(),
+                        Json::String(
+                            "model probe is not available on this host"
+                                .into(),
+                        ),
+                    ),
+                ])),
+            }
+        }
+        "save.status" => {
+            let params = params_object("save.status", params)?;
+            let session_id =
+                required_string("save.status", &params, "sessionID", 512)?;
+            let handler = save_status_handler_slot.lock().clone();
+            match handler {
+                Some(handler) => object_handler_result(
+                    "save.status",
+                    handler(session_id),
+                ),
+                None => Ok(Json::Object(vec![
+                    ("count".to_string(), Json::Number("0".into())),
+                    ("limit".to_string(), Json::Null),
+                    ("rotate".to_string(), Json::Bool(false)),
+                    ("saveModel".to_string(), Json::Null),
+                    ("model".to_string(), Json::Null),
+                ])),
+            }
+        }
+        "priten.status" => {
+            let params = params_object("priten.status", params)?;
+            let session_id = required_string(
+                "priten.status",
+                &params,
+                "sessionID",
+                512,
+            )?;
+            let handler = priten_status_handler_slot.lock().clone();
+            match handler {
+                Some(handler) => object_handler_result(
+                    "priten.status",
+                    handler(session_id),
+                ),
+                None => Ok(Json::Object(vec![
+                    ("enabled".to_string(), Json::Bool(false)),
+                    ("model".to_string(), Json::Null),
+                    ("interval".to_string(), Json::Number("5".into())),
+                    ("count".to_string(), Json::Number("0".into())),
+                    ("maxConsecutive".to_string(), Json::Number("3".into())),
+                    ("consecutive".to_string(), Json::Number("0".into())),
+                    ("note".to_string(), Json::String(String::new())),
+                ])),
+            }
+        }
+        "session.upstream_id" => {
+            let params = params_object("session.upstream_id", params)?;
+            let session_id = required_string(
+                "session.upstream_id",
+                &params,
+                "sessionID",
+                512,
+            )?;
+            let action = required_string(
+                "session.upstream_id",
+                &params,
+                "action",
+                16,
+            )?;
+            let upstream_id = optional_string(
+                "session.upstream_id",
+                &params,
+                "upstreamID",
+                512,
+            )?;
+            if action != "set" && action != "clear" && action != "rotate" {
+                Err(
+                    "session.upstream_id action must be set, clear, or \
+                     rotate"
+                        .to_string(),
+                )
+            } else if action == "set" && upstream_id.is_none() {
+                Err("session.upstream_id set requires upstreamID".into())
+            } else {
+                let handler =
+                    upstream_session_handler_slot.lock().clone();
+                match handler {
+                    Some(handler) => object_handler_result(
+                        "session.upstream_id",
+                        handler(session_id, action, upstream_id),
+                    ),
+                    None => Ok(Json::Object(vec![(
+                        "upstreamID".to_string(),
+                        Json::Null,
+                    )])),
+                }
+            }
+        }
+        "session.spawn" => session_spawn(params),
+        "session.status" => session_status(params),
+        "session.abort" => session_abort(params),
+        "session.list" => session_list(params),
+        "vcs.reload" | "worktree.reload" => {
+            let kind = if method_name == "vcs.reload" {
+                "vcs"
+            } else {
+                "worktree"
+            };
+            if let Some(Json::String(plugin_id)) =
+                json_find("pluginID", &params)
+            {
+                let loaded = artifact_loaded_by_id
+                    .lock()
+                    .iter()
+                    .find(|(id, _)| id == plugin_id)
+                    .map(|(_, loaded)| loaded.clone());
+                match loaded {
+                    Some(loaded) => {
+                        crate::plugin_js::apply_callback_reload(
+                            &loaded, kind, &params,
+                        )
+                    }
+                    None => {
+                        let mut pending = artifact_reload_pending.lock();
+                        pending.retain(|(id, _)| id != plugin_id);
+                        pending.push((plugin_id.clone(), params));
+                    }
+                }
+            }
+            Ok(Json::Null)
+        }
+        "artifact.reload" => {
+            if let Some(Json::String(plugin_id)) =
+                json_find("pluginID", &params)
+            {
+                let loaded = artifact_loaded_by_id
+                    .lock()
+                    .iter()
+                    .find(|(id, _)| id == plugin_id)
+                    .map(|(_, loaded)| loaded.clone());
+                match loaded {
+                    Some(loaded) => {
+                        crate::plugin_js::apply_artifact_reload(
+                            &loaded, &params,
+                        );
+                        if let Some(listener) =
+                            artifact_reload_listener.lock().clone()
+                        {
+                            listener();
+                        }
+                    }
+                    None => {
+                        let mut pending = artifact_reload_pending.lock();
+                        pending.retain(|(id, _)| id != plugin_id);
+                        pending.push((plugin_id.clone(), params));
+                    }
+                }
+            }
+            Ok(Json::Null)
+        }
+        _ => Err(format!("Unknown reverse method: {}", method_name)),
+    }
 }
 
 /* Caller-less dispatch (host-internal / tests): board.post,
    wakeup (broadcast), quota and session work; board.subscribe
    needs a host identity and errors explicitly. */
-pub fn on_reverse(method_name: RtAny, params: RtAny) -> RtAny {
-     on_reverse_from None method_name params
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn spawn_ocaml_host(program: RtAny, _unit: ()) -> RtAny {
-      /* Per-host reverse closure: the caller identity is what
-         board.subscribe and wakeup ownership key on. The cell is
-         filled before load runs, so on_load may already subscribe. */
-      let caller : RtRef<crate::Option<plugin_js::host>> = ref None ;
-      match
-        crate::plugin_js::spawn_ocaml
-          on_reverse: (fun method_name params ->
-            on_reverse_from *caller method_name params)
-          ~program ()
-      with
-      | Ok host ->
-          caller = Some host;
-          register_host host;
-          Ok host
-      | Error _ as error -> error
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn register_artifact_loaded(loaded: Plugin_jsLoaded) -> RtAny {
-      rt_hashtbl_replace artifact_loaded_by_id loaded.id loaded;
-      match rt_hashtbl_find_opt artifact_reload_pending loaded.id with
-      | Some params ->
-          rt_hashtbl_remove artifact_reload_pending loaded.id;
-          crate::plugin_js::apply_artifact_reload loaded params;
-          rt_option_iter (fun listener -> listener ()) *artifact_reload_listener
-      | None -> ()
-}
-
-// RT-TODO: compile-loop fix: closure
-pub fn infos(wiring: RtAny) -> RtAny {
-     rt_list_map (fun plugin -> plugin.info) wiring.plugins
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn active(wiring: RtAny) -> RtAny {
-      rt_list_filter_map
-        (fun plugin ->
-          match plugin.loaded with
-          | Some loaded -> Some (plugin, loaded)
-          | None -> None)
-        wiring.plugins
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn entrypoint_of(item: plan_item) -> RtAny {
-      if not (is_local_path item.target) then
-        Error ( crate_::plugin::no_entrypoint_package item.target)
-      else if not (rt_sys_file_exists item.target) then
-        Error ( crate_::plugin::entrypoint_not_found item.target)
-      else if rt_sys_is_directory item.target then
-        /* OCaml executable entry wins; a JS-only directory is an
-           explicit migration failure. */
-        match crate::plugin_ocaml::resolve_server_entry item.target with
-        | Some path -> Ok path
-        | None -> (
-            match ( crate_::plugin::resolve_entrypoints name: item.name item.target).server with
-            | Some path -> Error ( crate_::plugin_ocaml::migration_error path)
-            | None -> Error ( crate_::plugin::entrypoint_not_found item.target))
-      else
-        match crate::plugin_ocaml::classify item.target with
-        | crate::plugin_ocaml::Js_entry ->
-            Error ( crate_::plugin_ocaml::migration_error item.target)
-        | crate::plugin_ocaml::Ocaml_source ->
-            Error ( crate_::plugin_ocaml::source_error item.target)
-        | crate::plugin_ocaml::Other ->
-            /* Not executable and not a known source form: it cannot
-               run as an OCaml plugin. */
-            Error ( crate_::plugin_ocaml::migration_error item.target)
-        | crate::plugin_ocaml::Ocaml_executable -> Ok item.target
-}
-
-pub fn features_of(item: plan_item) -> RtAny {
-      if is_local_path item.target && rt_sys_file_exists item.target
-         && rt_sys_is_directory item.target
-      then
-        let entrypoints = crate::plugin::resolve_entrypoints name: item.name item.target ;
-        {
-          crate::plugin::server =
-            entrypoints.server != None
-            || crate::plugin_ocaml::resolve_server_entry item.target != None;
-          tui =
-            entrypoints.tui != None
-            || crate::plugin_ocaml::resolve_tui_entry item.target != None;
-          rpc = entrypoints.rpc != None;
-          gui = entrypoints.gui != None;
-        }
-      else { crate::plugin::no_features with server = true }
-}
-
-pub fn source_of(item: plan_item) -> RtAny {
-      if is_local_path item.target then crate::plugin::Local item.target
-      else
-        crate::plugin::Package
-          { target = item.target; version = None; outdated = false; updating = false }
-}
-
-/* plugin/module.ts package branch: crate::npm::Add/resolve yields the
-   installed directory and package name; Host.resolve then reads
-   entrypoints under that name. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn installed(item: RtAny, directory: RtAny, name: RtAny) -> RtAny {
-      { item with target = directory; name }
-}
-
-/* Plugin revision: digest of the entrypoint bytes + options.
-   Reading and hashing a multi-MB binary on every load/reload
-   check is pure waste when the file is unchanged, so cache by
-   (path, mtime, size, options); a rebuilt binary changes at
-   least one of them. */
-pub fn revision_cache(arg0: RtAny /* pattern: String * float * int * string, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 16
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn revision_of_item(item: plan_item) -> RtAny {
-      match entrypoint_of item with
-      | Error _ -> ""
-      | Ok path -> (
-          let options = crate::json::to_string (crate::json::Object item.options) ;
-          let stamp =
-            match rt_unix_stat path with
-            | exception crate::unix::Unix_error _ -> None
-            | stat -> Some (stat.rt_unix_st_mtime, stat.rt_unix_st_size)
-          ;
-          match stamp with
-          | Some (mtime, size) -> (
-              match
-                rt_hashtbl_find_opt revision_cache (path, mtime, size, options)
-              with
-              | Some revision -> revision
-              | None ->
-                  /* Digest.file streams in C: no whole-binary string
-                     plus concat copy just to hash it. The revision
-                     is only compared inside this process. */
-                  let file_digest =
-                    match crate::digest::file path with
-                    | exception Sys_error _ -> crate::digest::string ""
-                    | digest -> digest
-                  ;
-                  let revision =
-                    crate::digest::to_hex
-                      ( crate_::digest::string ( crate_::digest::to_hex file_digest + options))
-                  ;
-                  rt_hashtbl_replace revision_cache
-                    (path, mtime, size, options) revision;
-                  revision)
-          | None ->
-              let file_digest =
-                match crate::digest::file path with
-                | exception Sys_error _ -> crate::digest::string ""
-                | digest -> digest
-              ;
-              crate::digest::to_hex
-                ( crate_::digest::string ( crate_::digest::to_hex file_digest + options)))
-}
-
-/* Load every planned plugin: each OCaml plugin spawns its own
-   process; JS entries fail in [entrypoint_of] with a migration
-   error. One pluginRtAny failure is its own failed state; the
-   rest still load, in plan order. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn load(timeout_ms: RtAny, arg1: RtAny /* pattern: location = crate::json::Object [] */, registry_seed: RtAny, on_registry_event: RtAny, registry: RtAny, given_registry: RtAny, arg6: RtAny /* pattern: state = crate::json::Object [] */, plan: plan) -> t {
-      let registry =
-        match given_registry with
-        | Some registry -> registry
-        | None ->
-            crate::plugin_transform::create_registry_lazy seed: registry_seed
-              on_event: on_registry_event ()
-      ;
-      /* Explicit [state] wins for every plugin; otherwise each plugin
-         loads over the registry as merged so far (seeded from
-         [registry_seed], then each transform snapshot applied), as
-         core/state.ts replay presents the live registries. */
-      let state_of () =
-        if state = crate::json::Object [] then
-          crate::plugin_transform::registry_seed_json registry
-        else state
-      ;
-      let plugins =
-        rt_list_map
-          (fun (item : plan_item) ->
-            let load_started = rt_unix_gettimeofday () ;
-            let plugin =
-            let base_info =
-              {
-                crate::plugin::id = None;
-                source = source_of item;
-                features = features_of item;
-                state = crate::plugin::Active;
-              }
-            ;
-            crate::tui_util::timing_log
-              ("plugins.server_features " + rt_filename_basename item.target)
-              load_started;
-            let revision_started = rt_unix_gettimeofday () ;
-            let revision = revision_of_item item ;
-            crate::tui_util::timing_log
-              ("plugins.server_revision " + rt_filename_basename item.target)
-              revision_started;
-            let spawn_started = rt_unix_gettimeofday () ;
-            let failed error =
-              {
-                info = { base_info with state = crate::plugin::failed_state error };
-                loaded = None;
-                host = None;
-                plugin_target = item.target;
-                plugin_revision = revision;
-                dispose_transforms = (fun () -> ());
-              }
-            ;
-            match entrypoint_of item with
-            | Error message -> failed message
-            | Ok path -> (
-                let host_result =
-                  match crate::plugin_ocaml::classify path with
-                  | crate::plugin_ocaml::Ocaml_executable ->
-                      spawn_ocaml_host program: path ()
-                  | crate::plugin_ocaml::Js_entry | crate::plugin_ocaml::Other ->
-                      Error ( crate_::plugin_ocaml::migration_error path)
-                  | crate::plugin_ocaml::Ocaml_source ->
-                      Error ( crate_::plugin_ocaml::source_error path)
-                ;
-                crate::tui_util::timing_log
-                  ("plugins.server_spawn " + rt_filename_basename item.target)
-                  spawn_started;
-                let handshake_started = rt_unix_gettimeofday () ;
-                match host_result with
-                | Error message -> failed message
-                | Ok host -> (
-                    let load_result =
-                      crate::plugin_js::load ?timeout_ms state: state_of
-                        options: (crate::json::Object item.options) ~location host ~path
-                    ;
-                    crate::tui_util::timing_log
-                      ("plugins.server_handshake "
-                       + rt_filename_basename item.target)
-                      handshake_started;
-                    let post_started = rt_unix_gettimeofday () ;
-                    let result =
-                    match load_result with
-                    | Error message ->
-                        shutdown_host host;
-                        failed message
-                    | Ok loaded ->
-                        register_artifact_loaded loaded;
-                        let diagnostics = ref [] ;
-                        let dispose_transforms =
-                          crate::plugin_transform::apply_snapshot registry
-                            report: (fun state cause ->
-                              diagnostics =
-                                format!
-                                  "plugin %s transform failed in %s: %s" loaded.id
-                                  state cause
-                                :: *diagnostics)
-                            loaded.transforms
-                        ;
-                        {
-                          info = { base_info with id = Some loaded.id };
-                          loaded = Some loaded;
-                          host = Some host;
-                          plugin_target = item.target;
-                          plugin_revision = revision;
-                          dispose_transforms;
-                        }
-                    ;
-                    crate::tui_util::timing_log
-                      ("plugins.server_post " + rt_filename_basename item.target)
-                      post_started;
-                    result))
-            ;
-            crate::tui_util::timing_log
-              ("plugins.server_load_one " + rt_filename_basename item.target)
-              load_started;
-            plugin)
-          plan.items
-      ;
-      { plugins; diagnostics = plan.diagnostics; registry;
-        retained = ref false }
-}
-
-pub fn retain(wiring: RtAny) -> RtAny {
-     wiring.retained = true
-}
-
-// RT-TODO: compile-loop fix: closure, function pattern match
-pub fn shutdown(wiring: RtAny) -> RtAny {
-      if !(wiring.retained) then ()
-      else {
-        let seen = rt_hashtbl_create 8 ;
-        let stop = function
-          | Some (host : crate::plugin_js::host) when not (rt_hashtbl_mem seen host.pid) ->
-              rt_hashtbl_replace seen host.pid ();
-              shutdown_host host
-          | _ -> ()
-        ;
-        rt_list_iter (fun (plugin : loaded_plugin) -> stop (plugin : loaded_plugin).host) wiring.plugins
-      }
-}
-
-/* Dispose a superseded retained generation. */
-pub fn dispose(wiring: RtAny) -> RtAny {
-      wiring.retained = false;
-      shutdown wiring
-}
-
-/* ---------- hook dispatch ---------- */
-
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn has_hook(loaded: RtAny, domain: RtAny, name: RtAny, provider_id: RtAny) -> RtAny {
-      rt_list_exists
-        (fun (hook : crate::plugin_js::hook_registration) ->
-          hook.domain = domain && hook.name = name
-          && (hook.provider_id = None || hook.provider_id = provider_id))
-        loaded.crate::plugin_js::hooks
-}
-
-/* Thread the mutable event through every active plugin that
-   registered this hook point, in load order. Only tool
-   execute.before propagates an error (rejecting the call); any
-   other failure keeps the event as it was before that plugin. */
-/* Whether any active plugin registered this hook point
-   (PluginHooks.has); the push watcher only takes the hook path
-   when one exists, otherwise the send stays inline. */
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn has_hook_point(wiring: RtAny, domain: RtAny, name: RtAny) -> RtAny {
-      rt_list_exists
-        (fun (_, loaded) -> has_hook loaded ~domain ~name provider_id: None)
-        (active wiring)
-}
-
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, match arms/application
-pub fn trigger(timeout_ms: RtAny, provider_id: RtAny, wiring: RtAny, domain: RtAny, name: RtAny, event: RtAny) -> RtAny {
-      let may_fail = crate::plugin::hook_may_fail domain name ;
-      let go event = function
-        | [] -> Ok event
-        | (plugin, loaded) :: rest ->
-            if not (has_hook loaded ~domain ~name ~provider_id) then
-              go event rest
-            else (
-              match (plugin : loaded_plugin).host with
-              | None -> go event rest
-              | Some host -> (
-                  match
-                    crate::plugin_js::trigger_hook ?timeout_ms ?provider_id host
-                      plugin_id: loaded.id ~domain ~name event
-                  with
-                  | Ok mutated -> go mutated rest
-                  | Error message ->
-                      if may_fail then Error message else go event rest))
-      ;
-      go event (active wiring)
-}
-
-/* ---------- tool registration into the tool loop ---------- */
-
-pub struct PluginTool {
-    pub plugin_id: String,
-    pub info: Plugin_jsTool_info,
-    pub host: Option<host>,
-}
-
-// RT-TODO: compile-loop fix: closure
-pub fn plugin_tools(wiring: RtAny) -> RtAny {
-      rt_list_concat_map
-        (fun (plugin, loaded) ->
-          rt_list_map
-            (fun info ->
-              { plugin_id = loaded.crate::plugin_js::id; info; host = (plugin : loaded_plugin).host })
-            loaded.tools)
-        (active wiring)
-}
-
-// RT-TODO: compile-loop fix: closure, function pattern match
-pub fn json_of_message(essage: RtAny, json: RtAny, son: RtAny, t: RtAny) -> RtAny {
-     function
-      | crate::message::Null -> crate::json::Null
-      | crate::message::Bool value -> crate::json::Bool value
-      | crate::message::Int value -> crate::json::Number (string_of_int value)
-      | crate::message::Float value -> crate::json::Number (format! "%g" value)
-      | crate::message::String value -> crate::json::String value
-      | crate::message::Array items -> crate::json::Array (rt_list_map json_of_message items)
-      | crate::message::Object fields ->
-          crate::json::Object
-            (rt_list_map (fun (key, value) -> (key, json_of_message value)) fields)
-}
-
-// RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
-pub fn message_of_json(son: RtAny, t: RtAny, essage: RtAny, json: RtAny) -> RtAny {
-     function
-      | crate::json::Null -> crate::message::Null
-      | crate::json::Bool value -> crate::message::Bool value
-      | crate::json::Number text -> (
-          match int_of_string_opt text with
-          | Some value -> crate::message::Int value
-          | None -> (
-              match float_of_string_opt text with
-              | Some value -> crate::message::Float value
-              | None -> crate::message::String text))
-      | crate::json::String value -> crate::message::String value
-      | crate::json::Array items -> crate::message::Array (rt_list_map message_of_json items)
-      | crate::json::Object fields ->
-          crate::message::Object
-            (rt_list_map (fun (key, value) -> (key, message_of_json value)) fields)
-}
-
-/* Registry view (tool.ts editor.add/commit): transforms apply in
-   load order over the built-in registry; a plugin tool whose
-   effective name already exists replaces that entry in place
-   (Map.set keeps position), a new name appends. Later plugins
-   win over earlier ones with the same tool name. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn definition_of_tool(tool: plugin_tool) -> Tool_loopDefinition {
-      {
-        crate::tool_loop::name = tool.info.name;
-        id = tool.plugin_id + "." + tool.info.name;
-        description = tool.info.description;
-        codemode_description = None;
-        permission_action =
-          rt_option_value tool.info.permission default: tool.info.name;
-        codemode =
-          (match tool.info.codemode with
-           | Some false -> crate::tool_loop::Direct
-           | _ -> crate::tool_loop::Codemode);
-        namespace = None;
-        leaf_name = tool.info.name;
-        idempotent = false;
-        pinned = false;
-        async_ = tool.info.async_;
-        native = rt_option_map message_of_json tool.info.native;
-        freeform = tool.info.freeform;
-      }
-}
-
-// RT-TODO: compile-loop fix: closure, list append
-pub fn definitions(wiring: RtAny, ool_loop: RtAny, definition: RtAny, list_: RtAny) -> RtAny {
-      rt_list_fold_left
-        (fun registry tool ->
-          let definition = definition_of_tool tool ;
-          if
-            rt_list_exists
-              (fun (existing : crate::tool_loop::definition) ->
-                existing.name = definition.name)
-              registry
-          then
-            rt_list_map
-              (fun (existing : crate::tool_loop::definition) ->
-                if existing.name = definition.name then definition else existing)
-              registry
-          else registry @ [ definition ])
-        crate::tool_loop::registry (plugin_tools wiring)
-}
-
-/* Plugin tools for the model surface (Runner_provider.model_tools):
-   definition plus the declared input schema. Later registrations
-   win on a name clash, matching commit. */
-// RT-TODO: compile-loop fix: closure, list append
-pub fn surface_tools(wiring: RtAny, arg1: RtAny /* pattern: crate::tool_loop::Definition * crate::message::Option<json> */, list_: RtAny) -> RtAny {
-      rt_list_fold_left
-        (fun acc tool ->
-          let entry =
-            ( definition_of_tool tool,
-              rt_option_map message_of_json tool.info.input )
-          ;
-          if
-            rt_list_exists
-              (fun ((existing : crate::tool_loop::definition), _) ->
-                existing.name = tool.info.name)
-              acc
-          then
-            rt_list_map
-              (fun (((existing : crate::tool_loop::definition), _) as item) ->
-                if existing.name = tool.info.name then entry else item)
-              acc
-          else acc @ [ entry ])
-        [] (plugin_tools wiring)
-}
-
-/* Whether the plugin layer can affect a turnRtAny tool surface or
-   settlement at all; when false the caller keeps the plain
-   Tool_loop path so the tool surface and prompt shape are
-   byte-identical to a plugin-free run. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn has_tool_surface(wiring: RtAny) -> RtAny {
-      plugin_tools wiring != []
-      || has_hook_point wiring domain: "tool" name: "execute.before"
-      || has_hook_point wiring domain: "tool" name: "execute.after"
-}
-
-/* Later registrations win on a name clash (commit Map.set). */
-// RT-TODO: compile-loop fix: closure
-pub fn find_plugin_tool(wiring: RtAny, name: RtAny) -> RtAny {
-      rt_list_fold_left
-        (fun found tool -> if tool.info.name = name then Some tool else found)
-        None (plugin_tools wiring)
-}
-
-/* session.experimental.step hook output (plugin session.ts
-   SessionStep.messages): {text, description?, metadata?} items
-   become synthetic history messages; malformed items drop. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn step_messages(edited: RtAny) -> RtAny {
-      match crate::json::find "messages" edited with
-      | Some (crate::json::Array items) ->
-          rt_list_filter_map
-            (fun item ->
-              match crate::json::find "text" item with
-              | Some (crate::json::String text) ->
-                  let description =
-                    match crate::json::find "description" item with
-                    | Some (crate::json::String description) -> Some description
-                    | _ -> None
-                  ;
-                  let metadata =
-                    match crate::json::find "metadata" item with
-                    | Some (crate::json::Object fields) ->
-                        Some
-                          (rt_list_map
-                             (fun (key, value) ->
-                               (key, message_of_json value))
-                             fields)
-                    | _ -> None
-                  ;
-                  Some ( crate_::message::synthetic ?metadata ?description text)
-              | _ -> None)
-            items
-      | _ -> []
+pub fn on_reverse(
+    method_name: &str,
+    params: Json,
+) -> Result<Json, String> {
+    on_reverse_from(None, method_name, params)
 }

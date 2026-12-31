@@ -2,688 +2,767 @@
 // Source lines 6519-7363 of lib/tui_app.ml.
 use super::*;
 
-pub fn show_toast_plugin(now: Option<f64>, state: State, toast: String) -> State {
-    let mut now = (now).unwrap_or(((unix_gettimeofday() * 1000.0)));
-    {
-        let mut __r = state;
-        __r.toast_queue = crate::tui_screens::toast_show_plugin(now, state.toast_queue, toast);
-        __r.toast = Some(toast.message);
-        __r
-    }
+
+pub fn show_toast_plugin(
+    now: Option<f64>,
+    mut state: State,
+    toast: crate::tui_screens::Toast,
+) -> State {
+    let now = now.unwrap_or(unix_gettimeofday() * 1000.0);
+    state.toast = Some(toast.message.clone());
+    state.toast_queue =
+        crate::tui_screens::toast_show_plugin(now, state.toast_queue.clone(), toast);
+    state
 }
 
-// frame/mod.rs set_rail_hidden: hiding or showing the vertical
-// tabs, by key, command or handle drag, is layout state; the
-// first hide says how to bring them back, with a Show tabs
-// action, and records that it said so
-pub fn set_rail_hidden(state: State, hide: bool) -> State {
-    let mut writes = vec![("tabsHidden".to_string(), crate::json::Bool(hide))];
-    let mut state = { let mut __r = state; __r.tabs_hidden = hide; __r };
-    if (hide && !(state.tabs_hidden_hinted)) {
-        (|__a0| show_toast({ let mut __r = state; __r.tabs_hidden_hinted = true; __r }, (crate::tui_screens::toast_make(crate::tui_screens::Toast_info, "Show tabs".to_string(), "session.tabs.toggle".to_string(), "Tabs hidden \u{00b7} ctrl+x v".to_string())), __a0), Action::Layout_changed((list_append(writes, vec![("tabsHiddenHinted".to_string(), crate::json::Bool(true))]))))
+
+pub fn set_rail_hidden(mut state: State, hide: bool) -> (State, Action) {
+    let mut writes = vec![("tabsHidden".to_string(), crate::json::Json::Bool(hide))];
+    state.tabs_hidden = hide;
+    if hide && !state.tabs_hidden_hinted {
+        state.tabs_hidden_hinted = true;
+        let state = show_toast(
+            None,
+            state,
+            crate::tui_screens::toast_make(
+                None,
+                None,
+                Some("Show tabs".to_string()),
+                Some("session.tabs.toggle".to_string()),
+                None,
+                None,
+                crate::tui_screens::ToastVariant::Toast_info,
+                "Tabs hidden \u{00b7} ctrl+x v".to_string(),
+            ),
+        );
+        writes.push((
+            "tabsHiddenHinted".to_string(),
+            crate::json::Json::Bool(true),
+        ));
+        (state, Action::Layout_changed(writes))
     } else {
         (state, Action::Layout_changed(writes))
     }
 }
 
-// dialog-config.tsx change() / app.toggle.*: config.update
-// rejects -> toast.error and config.data never changed, so the
-// optimistic stored value (and the Settings footer showing it)
-// reverts to the on-disk lookup. The dialog stays open with
-// filter/selection preserved.
-pub fn setting_save_failed<T1, R>(state: State, settings_stored: T1, message: String) -> R {
-    let mut state = set_settings_stored(state, settings_stored);
-    let mut state = match state.dialog {
-        Some((DialogKind::Settings, dialog)) => {
-            let mut selected_id = match crate::tui_dialog::selected_option(dialog) {
-                Some(item) => {
-                    (match int_of_string_opt(item.value) {
-                        Some(index) if ((index >= 0) && (index < list_length(crate::tui_dialogs::settings))) => Some((crate::tui_dialogs::setting_id((list_nth(crate::tui_dialogs::settings, index))))),
-                        _ => None,
-                    })
-                },
-                None => None,
-            };
-            let mut tui = tui(state);
-            let mut fresh = crate::tui_dialogs::config_dialog(tui.theme, tui.color_enabled, (new_designs(state)), (rich_media(state)), state.theme_name, selected_id, settings_stored);
-            { let mut __r = state; __r.dialog = Some((DialogKind::Settings, {
-                    let mut __r = fresh;
-                    __r.filter = dialog.filter;
-                    __r.selected = dialog.selected;
-                    __r.navigated = dialog.navigated;
-                    __r.scroll_offset = dialog.scroll_offset;
-                    __r.scroll_reveal = dialog.scroll_reveal;
-                    __r.scroll_center = dialog.scroll_center;
-                    __r
-                })); __r }
-        },
-        _ => state,
-    };
-    |__a0| show_toast(state, (crate::tui_screens::toast_make(crate::tui_screens::Toast_error, message)), __a0)
+
+pub fn setting_save_failed(
+    state: State,
+    settings_stored: SettingsStored,
+    message: String,
+) -> State {
+    let mut state = set_settings_stored(state, settings_stored.clone());
+    if let Some((DialogKind::Settings, dialog)) = state.dialog.clone() {
+        let selected_id = match crate::tui_dialog::selected_option(dialog.clone()) {
+            Some(item) => match int_of_string_opt(item.value.clone()) {
+                Some(index)
+                    if index >= 0
+                        && index < crate::tui_dialogs::settings().len() as i64 =>
+                {
+                    Some(crate::tui_dialogs::setting_id(
+                        &list_nth(crate::tui_dialogs::settings(), index),
+                    ))
+                }
+                _ => None,
+            },
+            None => None,
+        };
+        let tui_state = tui(state.clone());
+        let stored = settings_stored.clone();
+        let mut fresh = crate::tui_dialogs::config_dialog(
+            Some(tui_state.theme.clone()),
+            Some(tui_state.color_enabled),
+            state.settings_current.as_deref(),
+            selected_id.as_deref(),
+            new_designs(state.clone()),
+            rich_media(state.clone()),
+            Some(&state.theme_name.clone()),
+            &|setting: &crate::tui_dialogs::Setting| stored(setting.clone()),
+        );
+        fresh.filter = dialog.filter.clone();
+        fresh.selected = dialog.selected;
+        fresh.navigated = dialog.navigated;
+        fresh.scroll_offset = dialog.scroll_offset;
+        fresh.scroll_reveal = dialog.scroll_reveal;
+        fresh.scroll_center = dialog.scroll_center;
+        state.dialog = Some((DialogKind::Settings, fresh));
+    }
+    show_toast(
+        None,
+        state,
+        crate::tui_screens::toast_make(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            crate::tui_screens::ToastVariant::Toast_error,
+            message,
+        ),
+    )
 }
 
-// dialogs/debug.rs copy(): the copied mark and the info toast
-// are optimistic here, so a failed clipboard write reverts
-// the mark and replaces the toast with the error
-pub fn debug_copy_failed<R>(state: State) -> R {
-    |__a0| show_toast({ let mut __r = state; __r.debug_copied = false; __r }, (crate::tui_screens::toast_make(crate::tui_screens::Toast_error, crate::tui_dialogs::copy_failed_toast)), __a0)
+
+pub fn debug_copy_failed(mut state: State) -> State {
+    state.debug_copied = false;
+    show_toast(
+        None,
+        state,
+        crate::tui_screens::toast_make(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            crate::tui_screens::ToastVariant::Toast_error,
+            crate::tui_dialogs::copy_failed_toast.to_string(),
+        ),
+    )
 }
 
-pub fn set_toast(state: State, toast: String) -> State {
+
+pub fn set_toast(mut state: State, toast: Option<String>) -> State {
     match toast {
         None => {
-            {
-                let mut __r = state;
-                __r.toast = None;
-                __r.toast_queue = crate::tui_screens::toast_dismiss(((unix_gettimeofday() * 1000.0)), state.toast_queue);
-                __r
-            }
-        },
-        Some(message) => |__a0| show_toast(state, (crate::tui_screens::toast_make(crate::tui_screens::Toast_info, message)), __a0),
-    }
-}
-
-// dialogs/mcp.rs toggle finally: the loading mark clears and
-// the list refreshes in place (footer back from "Connecting …"
-// to the settled status, filter/selection preserved), even
-// when the status itself did not change.
-pub fn mcp_settled<R>(state: State, name: String) -> R {
-    let mut state = { let mut __r = state; __r.mcp_loading = crate::tui_effects::mcp_settle(state.mcp_loading, name); __r };
-    match state.dialog {
-        Some((DialogKind::Mcps, dialog)) if (state.panel == None) => {
-            let mut selected = ((crate::tui_dialog::selected_option(dialog))).map((|item: crate::tui_dialog::Item| item.value));
-            let mut tui = tui(state);
-            let mut fresh = crate::tui_dialogs::mcp_dialog(tui.theme, tui.color_enabled, selected, state.mcp_loading, (new_designs(state)), (mcp_toggle_key(state)), state.mcp_servers);
-            let mut fresh = { let mut __r = fresh; __r.filter = dialog.filter; __r };
-            let mut options = crate::tui_dialog::visible_options(fresh);
-            fn find<T1, R>(index: i64, __arg: T1) -> R {
-                match __arg {
-                [] => fresh.selected,
-                [item, rest @ ..] => if (Some(item.value) == selected) { index } else { find(((index + 1)), rest) },
-            }
-            }
-            { let mut __r = state; __r.dialog = Some((DialogKind::Mcps, {
-                    let mut __r = fresh;
-                    __r.selected = find(0, options);
-                    __r.navigated = dialog.navigated;
-                    __r.scroll_offset = dialog.scroll_offset;
-                    __r.scroll_reveal = dialog.scroll_reveal;
-                    __r.scroll_center = dialog.scroll_center;
-                    __r.footer_actions = crate::tui_dialogs::mcp_footer_actions((mcp_toggle_key(state)), state.mcp_servers, selected);
-                    __r
-                })); __r }
-        },
-        _ => state,
-    }
-}
-
-pub fn set_debug_entries<T1>(state: State, debug_entries: T1) -> State {
-    { let mut __r = state; __r.debug_entries = debug_entries; __r }
-}
-
-// External JS plugin ui.dialog: caller-built dialog shown while
-// the host run blocks awaiting the answer.
-pub fn open_plugin_dialog(state: State, dialog: String) -> State {
-    {
-        let mut __r = state;
-        __r.dialog = Some((DialogKind::Plugin_dialog, dialog));
-        __r.panel = None;
-        __r
-    }
-}
-
-pub fn close_plugin_dialog(state: State) -> State {
-    { let mut __r = state; __r.dialog = None; __r }
-}
-
-// Nested plugin dialogs (an action opening another dialog):
-// the inner presenter's close must not clear the outer
-// dialog from state -- the outer presenter only re-opens on
-// a dialog change, so it would keep reading keys for an
-// invisible dialog. Close only the dialog actually shown.
-pub fn close_plugin_dialog_if(state: State, shown: String) -> State {
-    match (state.dialog, shown) {
-        (Some((DialogKind::Plugin_dialog, current)), Some(dialog)) if (current == dialog) /* physical equality in OCaml */ => { let mut __r = state; __r.dialog = None; __r },
-        _ => state,
-    }
-}
-
-pub fn set_themes<T1>(state: State, themes: T1) -> State {
-    { let mut __r = state; __r.themes = themes; __r }
-}
-
-// Generic plugin permission-mode request: flip the prompt
-// metadata auto flag so the composer shows the live mode.
-pub fn set_auto<T1>(state: State, auto: T1) -> State {
-    let mut app = state.live.app;
-    let mut tui = { let mut __r = app.tui; __r.auto = auto; __r };
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r }; __r }
-}
-
-pub fn update_sidebar<T1>(state: State, update: T1) -> State {
-    { let mut __r = state; __r.sidebar = update(state.sidebar); __r }
-}
-
-pub fn set_composer<T1>(state: State, composer: T1) -> State {
-    { let mut __r = state; __r.composer = composer; __r }
-}
-
-pub fn set_usage<T1, T2>(state: State, tokens: Option<T1>, percent: Option<f64>, cost: Option<T2>) -> State {
-    update_sidebar(state, { |sidebar| {
-        {
-            let mut __r = sidebar;
-            __r.tokens = (match tokens {
-                Some(_) => tokens,
-                None => sidebar.tokens,
-            });
-            __r.raw_tokens = (match tokens {
-                Some(_) => None,
-                None => sidebar.raw_tokens,
-            });
-            __r.percent = (match percent {
-                Some(_) => percent,
-                None => sidebar.percent,
-            });
-            __r.cost = (cost).unwrap_or(sidebar.cost);
-            __r
+            state.toast = None;
+            state.toast_queue = crate::tui_screens::toast_dismiss(
+                unix_gettimeofday() * 1000.0,
+                state.toast_queue.clone(),
+            );
+            state
         }
-    } })
+        Some(message) => show_toast(
+            None,
+            state,
+            crate::tui_screens::toast_make(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                crate::tui_screens::ToastVariant::Toast_info,
+                message,
+            ),
+        ),
+    }
 }
 
-// component/prompt/index.tsx: the placeholder example is a fresh
-// random pick when the Prompt mounts and when its sessionID
-// changes (the session route is keyed by session, home mounts its
-// own), and on entering shell mode -- never on a submit inside
-// the same session, where the composer stays mounted.
-pub fn reroll_placeholder(state: State) -> State {
-    let mut app = state.live.app;
-    let mut tui = { let mut __r = app.tui; __r.placeholder_index = crate::tui::random_placeholder_index(); __r };
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = tui; __r }; __r }; __r }
-}
 
-// prompt/index.tsx restoreExtmarksFromPrompt: a prompt put back
-// in the composer localizes an unmentioned file:// video,
-// restarts its kept-media grace window, and reads a kept image
-// back to its bytes (Prompt_attach.restore_files).
-pub fn restore_prompt_files<T1, R>(files: T1) -> R {
-    crate::prompt_attach::restore_files((crate::platform::paths::current()).state, files)
-}
-
-// Caller performed the session switch effect: point the shell at
-// the new session, retitle the sidebar, activate its tab.
-pub fn switch_session(state: State, session: crate::session::T) -> State {
-    let mut before_state = state;
-    let mut app = state.live.app;
- // app.tsx: the session route is a keyed Show on sessionID, so
- // navigating onto the session already shown does not remount
- // the Prompt -- no onCleanup stash, no onMount takeDraft, the
- // mounted composer (text, mode, cursor, chips, undo, history
- // position) stays exactly as typed.
-    let mut same_session = (crate::session::id(session) == crate::session::id(app.tui.session));
-    let mut directory = if (session.location.directory == "".to_string()) { app.tui.directory } else { session.location.directory };
- // context/local.tsx current(): per-session agent/model win
- // over the global choice when the session carries them
-    let mut tui = let mut tui = {
-        let mut __r = app.tui;
-        __r.session = session;
-        __r.input = (if same_session { state.input.text } else { "".to_string() });
-        __r.directory = directory;
-        __r.placeholder_index = (if same_session { app.tui.placeholder_index } else { crate::tui::random_placeholder_index() });
-        __r
-    };
- // a different session (or home's fresh draft) remounts
- // the Prompt: fresh placeholder pick; switching onto the
- // same session keeps the mounted composer's example
-    let mut tui = match session.agent {
-        Some(agent) => { let mut __r = tui; __r.agent = agent; __r },
-        None => tui,
-    };
-    match session.model {
-        Some(model) => {
-            let mut entry = list_find_opt((|e: crate::tui_dialog::ModelEntry| ((e.provider_id == model.providerID) && (e.model_id == model.id))), state.models);
-            {
-                let mut __r = tui;
-                __r.provider = model.providerID;
-                __r.model = model.id;
-                __r.variant = model.variant;
-                __r.model_label = (match entry {
-                    Some(e) => e.name,
-                    None => if ((tui.provider == model.providerID) && (tui.model == model.id)) { tui.model_label } else { "".to_string() },
-                });
-                __r.provider_label = (match entry {
-                    Some(e) => e.provider_name,
-                    None => if (tui.provider == model.providerID) { tui.provider_label } else { "".to_string() },
-                });
-                __r
+pub fn mcp_settled(mut state: State, name: String) -> State {
+    state.mcp_loading =
+        crate::tui_effects::mcp_settle(state.mcp_loading.clone(), name);
+    if state.panel.is_none() {
+        if let Some((DialogKind::Mcps, dialog)) = state.dialog.clone() {
+            let selected = crate::tui_dialog::selected_option(dialog.clone())
+                .map(|item: crate::tui_dialog::Item| item.value);
+            let tui_state = tui(state.clone());
+            let mut fresh = crate::tui_dialogs::mcp_dialog(
+                Some(tui_state.theme.clone()),
+                Some(tui_state.color_enabled),
+                selected.as_deref(),
+                &state.mcp_loading.clone(),
+                new_designs(state.clone()),
+                mcp_toggle_key(state.clone()).as_deref(),
+                &state.mcp_servers.clone(),
+            );
+            fresh.filter = dialog.filter.clone();
+            let options = crate::tui_dialog::visible_options(fresh.clone());
+            let mut found = fresh.selected;
+            for (index, item) in options.iter().enumerate() {
+                if Some(item.value.clone()) == selected {
+                    found = index as i64;
+                    break;
+                }
             }
-        },
-        None => tui,
+            fresh.selected = found;
+            fresh.navigated = dialog.navigated;
+            fresh.scroll_offset = dialog.scroll_offset;
+            fresh.scroll_reveal = dialog.scroll_reveal;
+            fresh.scroll_center = dialog.scroll_center;
+            fresh.footer_actions = crate::tui_dialogs::mcp_footer_actions(
+                Some(tui_state.theme.clone()),
+                Some(tui_state.color_enabled),
+                mcp_toggle_key(state.clone()).as_deref(),
+                &state.mcp_servers.clone(),
+                selected.as_deref(),
+            );
+            state.dialog = Some((DialogKind::Mcps, fresh));
+        }
+    }
+    state
+}
+
+
+pub fn set_debug_entries(
+    mut state: State,
+    debug_entries: Vec<crate::tui_dialogs::DebugEntry>,
+) -> State {
+    state.debug_entries = debug_entries;
+    state
+}
+
+
+pub fn open_plugin_dialog(mut state: State, dialog: crate::tui_dialog::State) -> State {
+    state.dialog = Some((DialogKind::Plugin_dialog, dialog));
+    state.panel = None;
+    state
+}
+
+
+pub fn close_plugin_dialog(mut state: State) -> State {
+    state.dialog = None;
+    state
+}
+
+
+pub fn close_plugin_dialog_if(
+    mut state: State,
+    shown: Option<crate::tui_dialog::State>,
+) -> State {
+    if let (Some((DialogKind::Plugin_dialog, current)), Some(dialog)) =
+        (state.dialog.clone(), shown)
+    {
+        if current == dialog {
+            state.dialog = None;
+        }
+    }
+    state
+}
+
+
+pub fn set_themes(mut state: State, themes: crate::tui_themes::Registry) -> State {
+    state.themes = themes;
+    state
+}
+
+
+pub fn set_auto(mut state: State, auto: bool) -> State {
+    state.live.app.tui.auto = auto;
+    state
+}
+
+
+pub fn update_sidebar<F: FnOnce(crate::tui_sidebar::Sidebar) -> crate::tui_sidebar::Sidebar + Drop>(
+    mut state: State,
+    update: F,
+) -> State {
+    state.sidebar = update(state.sidebar.clone());
+    state
+}
+
+
+pub fn set_composer(mut state: State, composer: crate::tui_sidebar::Composer) -> State {
+    state.composer = composer;
+    state
+}
+
+
+pub fn set_usage(
+    state: State,
+    tokens: Option<i64>,
+    percent: Option<i64>,
+    cost: Option<f64>,
+) -> State {
+    update_sidebar(state, |mut sidebar| {
+        if tokens.is_some() {
+            sidebar.tokens = tokens;
+            sidebar.raw_tokens = None;
+        }
+        if percent.is_some() {
+            sidebar.percent = percent;
+        }
+        sidebar.cost = cost.unwrap_or(sidebar.cost);
+        sidebar
+    })
+}
+
+
+pub fn reroll_placeholder(mut state: State) -> State {
+    state.live.app.tui.placeholder_index = crate::tui::random_placeholder_index();
+    state
+}
+
+
+pub fn restore_prompt_files(
+    files: Vec<crate::tui_input::FileChip>,
+) -> Vec<crate::tui_input::FileChip> {
+    crate::prompt_attach::restore_files(
+        None,
+        &crate::platform::paths::current().state,
+        &files,
+    )
+}
+
+
+pub fn switch_session(mut state: State, mut session: crate::session::T) -> State {
+    let before_state = state.clone();
+    let app = state.live.app.clone();
+    let session_id = crate::session::id(&session);
+    let outgoing = crate::session::id(&app.tui.session);
+    let same_session = session_id == outgoing;
+    let directory = if session.location.directory.is_empty() {
+        app.tui.directory.clone()
+    } else {
+        session.location.directory.clone()
     };
- // stash the outgoing tab's prompt draft, restore the target's:
- // clicking between tabs must not eat typed-but-unsent text
-    let mut outgoing = crate::session::id(app.tui.session);
- // split pane follows the swap: switching onto the other
- // session (tab click, session list, fork/open) makes the
- // outgoing session the other pane -- with its in-flight
- // output and running status -- instead of showing the live
- // session twice; switching elsewhere leaves the pane on
- // its session, still refreshing
-    let mut split = match state.split {
-        Some(pane) if (pane.other_id == crate::session::id(session)) => {
-            if (outgoing == crate::session::id(session)) {
+    let mut tui_state = app.tui.clone();
+    tui_state.session = session.clone();
+    if !same_session {
+        tui_state.input = String::new();
+        tui_state.placeholder_index = crate::tui::random_placeholder_index();
+    }
+    tui_state.directory = directory.clone();
+    if let Some(agent) = session.agent.clone() {
+        tui_state.agent = agent;
+    }
+    if let Some(model) = session.model.clone() {
+        let entry = list_find_opt(
+            |e: crate::tui_dialog::ModelEntry| {
+                e.provider_id == model.providerID && e.model_id == model.id
+            },
+            state.models.clone(),
+        );
+        let old_provider = tui_state.provider.clone();
+        let old_model = tui_state.model.clone();
+        let old_label = tui_state.model_label.clone();
+        let old_provider_label = tui_state.provider_label.clone();
+        tui_state.provider = model.providerID.clone();
+        tui_state.model = model.id.clone();
+        tui_state.variant = model.variant.clone();
+        tui_state.model_label = match entry.clone() {
+            Some(e) => e.name,
+            None => {
+                if old_provider == model.providerID && old_model == model.id {
+                    old_label
+                } else {
+                    String::new()
+                }
+            }
+        };
+        tui_state.provider_label = match entry {
+            Some(e) => e.provider_name,
+            None => {
+                if old_provider == model.providerID {
+                    old_provider_label
+                } else {
+                    String::new()
+                }
+            }
+        };
+    }
+    let split = match state.split.clone() {
+        Some(pane) if pane.other_id == session_id => {
+            if outgoing == session_id {
                 None
             } else {
-                Some((split_pane_of(state, pane.split_dir, app.tui.session, (Some(state.live)), (unix_gettimeofday()))))
+                Some(split_pane_of(
+                    state.clone(),
+                    pane.split_dir.clone(),
+                    app.tui.session.clone(),
+                    Some(state.live.clone()),
+                    unix_gettimeofday(),
+                ))
             }
-        },
+        }
         split => split,
     };
- // draft-stash.ts + prompt/index.tsx onCleanup/onMount: only a
- // non-empty prompt text is stashed, as {prompt, cursor} -- the
- // remounted composer starts in normal mode with a fresh
- // textarea (no undo/selection/autocomplete) and a reset
- // history index, whatever mode the draft was typed in. An
- // empty composer stashes nothing and drops any older entry.
     let mut tab_drafts = if same_session {
-        state.tab_drafts
+        state.tab_drafts.clone()
     } else {
-        let mut rest = list_filter({ |__arg0| {
-            let (id, _) = __arg0;;
-            (id != outgoing)
-        } }, state.tab_drafts);
-        if (state.input.text == "".to_string()) {
+        let rest = list_filter(
+            |pair: (String, crate::tui_input::State)| pair.0 != outgoing,
+            state.tab_drafts.clone(),
+        );
+        if state.input.text.is_empty() {
             rest
         } else {
-            list_cons((outgoing, {
-                let mut __r = state.input;
-                __r.mode = crate::tui_input::Normal;
-                __r.anchor = None;
-                __r.history_index = 0;
-                __r.draft = None;
-                __r.undo = Vec::new();
-                __r.redo = Vec::new();
-                __r.autocomplete = None;
-                __r.dismissed = None;
-                __r.goal_col = None;
-                __r.cursor = std::cmp::min(state.input.cursor, ((state.input.text).len() as i64));
-                __r
-            }), rest)
+            let mut draft = state.input.clone();
+            draft.mode = crate::tui_input::Mode::Normal;
+            draft.anchor = None;
+            draft.history_index = 0;
+            draft.draft = None;
+            draft.undo = Vec::new();
+            draft.redo = Vec::new();
+            draft.autocomplete = None;
+            draft.dismissed = None;
+            draft.goal_col = None;
+            draft.cursor =
+                std::cmp::min(state.input.cursor, state.input.text.len() as i64);
+            list_cons((outgoing.clone(), draft), rest)
         }
     };
-    let mut tab_scroll = list_cons((outgoing, save_scroll_anchor(state)), list_filter({ |__arg0| {
-        let (id, _) = __arg0;;
-        (id != outgoing)
-    } }, state.tab_scroll));
-    let mut transcript_offset = if (crate::session::id(session) == outgoing) { state.transcript_offset } else { None };
-    let mut scroll_anchor = if (crate::session::id(session) == outgoing) {
+    let tab_scroll = list_cons(
+        (outgoing.clone(), save_scroll_anchor(state.clone())),
+        list_filter(
+            |pair: (String, Option<ScrollAnchor>)| pair.0 != outgoing,
+            state.tab_scroll.clone(),
+        ),
+    );
+    let transcript_offset = if session_id == outgoing {
+        state.transcript_offset
+    } else {
+        None
+    };
+    let scroll_anchor = if session_id == outgoing {
         None
     } else {
-        match list_assoc_opt((crate::session::id(session)), tab_scroll) {
-            Some(anchor) => anchor,
-            None => None,
+        list_assoc_opt(session_id.clone(), tab_scroll.clone()).unwrap_or(None)
+    };
+    let input = if same_session {
+        state.input.clone()
+    } else {
+        match list_assoc_opt(session_id.clone(), tab_drafts.clone()) {
+            Some(draft) if session_id != outgoing && !draft.text.is_empty() => {
+                let mut input = draft;
+                input.width = state.input.width;
+                input.paste_full = state.input.paste_full;
+                input.history = state.input.history.clone();
+                input.files = restore_prompt_files(input.files.clone());
+                tab_drafts = list_filter(
+                    |pair: (String, crate::tui_input::State)| pair.0 != session_id,
+                    tab_drafts,
+                );
+                input
+            }
+            Some(_) if session_id != outgoing => {
+                tab_drafts = list_filter(
+                    |pair: (String, crate::tui_input::State)| pair.0 != session_id,
+                    tab_drafts,
+                );
+                crate::tui_input::fresh(state.input.clone())
+            }
+            _ => crate::tui_input::fresh(state.input.clone()),
         }
     };
- // takeDraft consumes the entry on restore; the history list is
- // the provider's live one, not the save-time copy. A same-session
- // navigation remounts nothing, so the live composer is kept.
- // onMount runs takeDraft unconditionally and only applies a
- // saved prompt with non-empty text, so an empty-text entry (an
- // off-tab append or a redo clear that left only chips) is
- // discarded by the visit, not kept for a later append.
-    let (input, tab_drafts) = if same_session {
-        (state.input, tab_drafts)
+    let live_by_session = list_cons(
+        (outgoing.clone(), state.live.clone()),
+        list_filter(
+            |pair: (String, crate::tui_live::State)| pair.0 != outgoing,
+            state.live_by_session.clone(),
+        ),
+    );
+    let mut live = if session_id == outgoing {
+        let mut live = state.live.clone();
+        live.app.tui = tui_state.clone();
+        live
     } else {
-        match list_assoc_opt((crate::session::id(session)), tab_drafts) {
-            Some(draft) if ((crate::session::id(session) != outgoing) && (draft.text != "".to_string())) => {
-                ({
-                    let mut __r = draft;
-                    __r.width = state.input.width;
-                    __r.paste_full = state.input.paste_full;
-                    __r.history = state.input.history;
-                    __r.files = restore_prompt_files(draft.files);
-                    __r
-                }, list_filter({ |__arg0| {
-                    let (id, _) = __arg0;;
-                    (id != crate::session::id(session))
-                } }, tab_drafts))
-            },
-   // onMount takeDraft + restoreExtmarksFromPrompt
-            Some(_) if (crate::session::id(session) != outgoing) => {
-                (crate::tui_input::fresh(state.input), list_filter({ |__arg0| {
-                    let (id, _) = __arg0;;
-                    (id != crate::session::id(session))
-                } }, tab_drafts))
-            },
-            _ => (crate::tui_input::fresh(state.input), tab_drafts),
-        }
-    };
- // stash the outgoing session's live turn (it may still be
- // running concurrently) and restore the target's
-    let mut live_by_session = list_cons((outgoing, state.live), list_filter({ |__arg0| {
-        let (id, _) = __arg0;;
-        (id != outgoing)
-    } }, state.live_by_session));
-    let mut live = if (crate::session::id(session) == outgoing) {
-        { let mut __r = state.live; __r.app = { let mut __r = state.live.app; __r.tui = tui; __r }; __r }
-    } else {
-        match list_assoc_opt((crate::session::id(session)), live_by_session) {
-   // same session: keep the live turn, but the recomputed tui
-   // (directory/agent/model from the session) must land --
-   // /cd moves the current session in place, and keeping the
-   // old live wholesale left tui.directory on the old path,
-   // so the footer/completion root never moved
+        match list_assoc_opt(session_id.clone(), live_by_session.clone()) {
             Some(stashed) => {
-                {
-                    let mut __r = stashed;
-                    __r.app = {
-                        let mut __r = stashed.app;
-                        __r.tui = tui;
-                        __r.dialog = None;
-                        __r.leader = crate::tui_dialog::Idle;
-                        __r
-                    };
-                    __r.permission = state.live.permission;
-                    __r
-                }
-            },
-   // a pending permission survives the switch hidden
-   // and re-shows on return (per-session pending)
+                let mut live = stashed;
+                live.app.tui = tui_state.clone();
+                live.app.dialog = None;
+                live.app.leader = crate::tui_dialog::LeaderState::Idle;
+                live.permission = state.live.permission.clone();
+                live
+            }
             None => {
-                {
-                    let mut __r = { crate::tui_live::of_app({
-                    let mut __r = app;
-                    __r.tui = tui;
-                    __r.dialog = None;
-                    __r.leader = crate::tui_dialog::Idle;
-                    __r
-                }) };
-                    __r.last_error = state.live.last_error;
-                    __r.permission = state.live.permission;
-                    __r
+                let mut app = app.clone();
+                app.tui = tui_state.clone();
+                app.dialog = None;
+                app.leader = crate::tui_dialog::LeaderState::Idle;
+                let mut live = crate::tui_live::of_app(app);
+                live.last_error = state.live.last_error.clone();
+                live.permission = state.live.permission.clone();
+                live
+            }
+        }
+    };
+    state.live = live;
+    state.live_by_session = live_by_session;
+    state.input = input;
+    state.prompt_scroll = if session_id == outgoing {
+        state.prompt_scroll
+    } else {
+        0
+    };
+    state.tab_drafts = tab_drafts;
+    state.tab_scroll = tab_scroll;
+    state.split = split;
+    match state.dialog.clone() {
+        Some((DialogKind::Queued_prompts, _)) | Some((DialogKind::Sessions, _)) => {
+            state.dialog = None;
+        }
+        _ => {}
+    }
+    state.text_selection = None;
+    state.text_selecting = false;
+    state.click_history = None;
+    state.sel_behavior = "Cell";
+    state.sel_anchor_span = None;
+    state.sel_autoscroll = None;
+    state.mouse_press = None;
+    state.scrollbar_drag = None;
+    state.sidebar_drag = None;
+    state.perm_drag = None;
+    state.tab_dragging = None;
+    state.tab_preview = None;
+    state.tab_did_drag = false;
+    state.transcript_offset = transcript_offset;
+    state.debug_copied = false;
+    state.rename_text = String::new();
+    state.rename_cursor = 0;
+    state.secret_name = String::new();
+    state.session_to_delete = None;
+    state.rename_target = None;
+    state.tab_menu = None;
+    state.reply_target = None;
+    state.reply_menu = None;
+    state.location_unavailable = compute_location_unavailable(session.clone());
+    state.workspace_recovery = false;
+    state.screens.workspace_project_id = session.projectID.clone();
+    state.screens.workspace_current_directory = Some(directory.clone());
+    let title = crate::session::with_timestamped_fallback(&session);
+    let title_pending = session.title.is_none();
+    let animations = animations_stored(state.settings_stored.clone()).unwrap_or(true);
+    state = update_sidebar(state, |mut sidebar| {
+        sidebar.title = title;
+        sidebar.title_pending = title_pending;
+        sidebar.animations = animations;
+        sidebar
+    });
+    fn root_id(
+        state: &State,
+        mut seen: Vec<String>,
+        mut id: String,
+        mut parent: Option<String>,
+    ) -> String {
+        loop {
+            match parent.clone() {
+                Some(p) if !p.is_empty() && !list_mem(p.clone(), seen.clone()) => {
+                    let grandparent = list_find_opt(
+                        |entry: crate::tui_dialog::SessionEntry| entry.id == p,
+                        state.sessions.clone(),
+                    )
+                    .and_then(|entry| entry.parent_id);
+                    seen = list_cons(id.clone(), seen);
+                    id = p;
+                    parent = grandparent;
                 }
-            },
-        }
-    };
-    let mut state = {
-        let mut __r = state;
-        __r.live = live;
-        __r.live_by_session = live_by_session;
-        __r.input = input;
-        __r.prompt_scroll = (if (crate::session::id(session) == outgoing) { state.prompt_scroll } else { 0 });
-        __r.tab_drafts = tab_drafts;
-        __r.tab_scroll = tab_scroll;
-        __r.split = split;
-        __r.dialog = (match state.dialog {
-   // the prompt textarea remounts on a route/tab change:
-   // scrollY starts at 0 and the restored cursor is revealed
-   // from there
-   // the dialog stack is app-level (ui/dialog.tsx): a
-   // route/tab change under it keeps it open, except the
-   // session-scoped queued/sessions snapshots
-            Some((DialogKind::Queued_prompts | DialogKind::Sessions, _)) => None,
-            dialog => dialog,
-        });
-        __r.panel = state.panel;
-        __r.connect_view = state.connect_view;
-        __r.text_selection = None;
-        __r.text_selecting = false;
-        __r.click_history = None;
-        __r.sel_behavior = "Cell";
-        __r.sel_anchor_span = None;
-        __r.sel_autoscroll = None;
-        __r.mouse_press = None;
-        __r.scrollbar_drag = None;
-        __r.sidebar_drag = None;
-        __r.perm_drag = None;
-        __r.tab_dragging = None;
-        __r.tab_preview = None;
-        __r.tab_did_drag = false;
-        __r.transcript_offset = transcript_offset;
-        __r.debug_copied = false;
-        __r.rename_text = "".to_string();
-        __r.rename_cursor = 0;
-        __r.secret_name = "".to_string();
-        __r.session_to_delete = None;
-        __r.rename_target = None;
-        __r.tab_menu = None;
-        __r.reply_target = None;
-        __r.reply_menu = None;
-        __r.location_unavailable = compute_location_unavailable(session);
-        __r.workspace_recovery = false;
-        __r.screens = {
-            let mut __r = state.screens;
-            __r.workspace_project_id = session.projectID;
-            __r.workspace_current_directory = Some(directory);
-            __r
-        };
-        __r
-    };
- // selection / button state never survives a tab switch:
- // a stale anchor made hover motion select text in the
- // newly shown session
-    let mut state = update_sidebar(state, { |sidebar| {
-        {
-            let mut __r = sidebar;
-            __r.title = crate::session::with_timestamped_fallback(session);
-            __r.title_pending = (session.title == None);
-            __r.animations = ((animations_stored(state.settings_stored))).unwrap_or(true);
-            __r
-        }
-    } });
-    let mut tabs = let mut tab_id = fn root<T1>(seen: T1, id: String, parent: String) -> Option<String> {
-        match parent {
-   // session-tabs.tsx: tabs normalize to the root session;
-   // entering a child keeps the parent tab current
-   // root() walks the whole parent chain (a grandchild keeps
-   // the root tab current, not its parent's), and an empty
-   // parentID is falsy
-            Some(parent) if ((parent != "".to_string()) && !((list_mem(parent, seen)))) => {
-                let mut grandparent = match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == parent)), state.sessions) {
-                    Some(entry) => entry.parent_id,
-                    None => None,
-                };
-                root((list_cons(id, seen)), parent, grandparent)
-            },
-            _ => id,
+                _ => return id,
+            }
         }
     }
-    root(Vec::new(), (crate::session::id(session)), session.parentID);
-    if list_exists((|tab: crate::tui_sidebar::Tab| (tab.session_id == tab_id)), state.tabs.tabs) {
-        ((crate::tui_sidebar::activate(state.tabs, tab_id))).0
+    let tab_id = root_id(
+        &state,
+        Vec::new(),
+        session_id.clone(),
+        session.parentID.clone(),
+    );
+    let mut tabs = if list_exists(
+        |tab: crate::tui_sidebar::Tab| tab.session_id == tab_id,
+        state.tabs.tabs.clone(),
+    ) {
+        crate::tui_sidebar::activate(state.tabs.clone(), tab_id.clone()).0
+    } else if tab_id == session_id && crate::session::history(&mut session).is_empty() {
+        let mut tabs = state.tabs.clone();
+        tabs.tabs = list_append(
+            tabs.tabs.clone(),
+            vec![crate::tui_sidebar::make_tab(
+                Some(crate::tui_sidebar::new_session_tab_title()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                session_id.clone(),
+            )],
+        );
+        tabs.active = session_id.clone();
+        tabs
     } else {
-        if ((tab_id == crate::session::id(session)) && (crate::session::history(session) == Vec::new())) {
-            {
-                let mut __r = state.tabs;
-                __r.tabs = list_append(state.tabs.tabs, vec![crate::tui_sidebar::make_tab(crate::tui_sidebar::new_session_tab_title, true, (crate::session::id(session)))]);
-                __r.active = crate::session::id(session);
-                __r
-            }
+        let title = if tab_id == session_id {
+            session.title.clone()
         } else {
-            let mut title = if (tab_id == crate::session::id(session)) {
-                session.title
-            } else {
-                match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == tab_id)), state.sessions) {
-     // session.new lands on the home draft tab
-     // the route effect opens the root tab (title from the root
-     // row when entering below it), never a child tab
-                    Some(entry) => Some(entry.title),
-                    None => None,
-                }
-            };
-            {
-                let mut __r = state.tabs;
-                __r.tabs = list_append(state.tabs.tabs, vec![crate::tui_sidebar::make_tab(title, tab_id)]);
-                __r.active = tab_id;
-                __r.history = crate::tui_sidebar::record_history(state.tabs.history, tab_id);
-                __r
-            }
-        }
+            list_find_opt(
+                |entry: crate::tui_dialog::SessionEntry| entry.id == tab_id,
+                state.sessions.clone(),
+            )
+            .map(|entry| entry.title)
+        };
+        let mut tabs = state.tabs.clone();
+        tabs.tabs = list_append(
+            tabs.tabs.clone(),
+            vec![crate::tui_sidebar::make_tab(
+                title,
+                None,
+                None,
+                None,
+                None,
+                None,
+                tab_id.clone(),
+            )],
+        );
+        tabs.active = tab_id.clone();
+        tabs.history =
+            crate::tui_sidebar::record_history(tabs.history.clone(), tab_id.clone());
+        tabs
     };
-    let mut tabs = { let mut __r = tabs; __r.tabs = crate::tui_sidebar::dedupe_tabs(tabs.tabs); __r };
-    let mut state = if ((crate::session::id(session) != crate::session::id(before_state.live.app.tui.session)) && (state.screens.plugin_panel != None)) {
-        {
-            let mut __r = state;
-            __r.screens = { let mut __r = state.screens; __r.plugin_panel = None; __r };
-            __r.plugin_panel_focused = false;
-            __r
-        }
+    tabs.tabs = crate::tui_sidebar::dedupe_tabs(tabs.tabs.clone());
+    if session_id != outgoing && state.screens.plugin_panel.is_some() {
+        state.screens.plugin_panel = None;
+        state.plugin_panel_focused = false;
+    }
+    state.tabs = tabs;
+    let mut result = sync_tab_window(sync_agent_color(state));
+    result.running_compactions = running_compaction_ids_of(session.clone());
+    if session_id == outgoing {
+        anchor_after_auto_fold(before_state, result, None)
     } else {
-        state
-    };
- // app.tsx: a panel is bound to the session it opened on;
- // navigating elsewhere closes it
-    let mut result = sync_tab_window((sync_agent_color({ let mut __r = state; __r.tabs = tabs; __r })));
-    let mut result = { let mut __r = result; __r.running_compactions = running_compaction_ids_of(session); __r };
-    if (crate::session::id(session) == crate::session::id(before_state.live.app.tui.session)) {
-        |__a0, __a1| anchor_after_auto_fold(before_state, result, __a0, __a1)
-    } else {
-        restore_scroll_anchor({
-            let mut __r = (composer_route_reset(result));
-            __r.find_open = false;
-            __r.find_query = "".to_string();
-            __r.find_cursor = 0;
-            __r.find_selected = None;
-            __r.find_found = None;
-            __r
-        }, scroll_anchor)
+        let mut result = composer_route_reset(result);
+        result.find_open = false;
+        result.find_query = String::new();
+        result.find_cursor = 0;
+        result.find_selected = None;
+        result.find_found = None;
+        restore_scroll_anchor(result, scroll_anchor)
     }
 }
 
-// same-session reload: a compaction that completed and
-// folded under the reader anchors like the fold effect
-// the session route remounts on navigation: Find state
-// does not carry across sessions; the tab's scroll anchor
-// restores by message+screenY
-// --- generic plugin split layout ---
-pub fn set_plugin_menu_items<T1>(state: State, plugin_menu_items: T1) -> State {
-    { let mut __r = state; __r.plugin_menu_items = plugin_menu_items; __r }
+
+pub fn set_plugin_menu_items(
+    mut state: State,
+    plugin_menu_items: Vec<(String, String)>,
+) -> State {
+    state.plugin_menu_items = plugin_menu_items;
+    state
 }
 
-// Swap focus to the other pane: it activates through the
-// ordinary session activation path (draft/scroll/live fold
-// stash and restore in [switch_session]), and the outgoing
-// live session becomes the other pane with its in-flight
-// output and running status -- a busy session keeps working
-// in the pane, it does not freeze at the swap.
-pub fn split_direction_name<R>(__arg: String) -> R {
-    (|__arg| match __arg {
-    SplitDirection::Split_left => "left".to_string(),
-    SplitDirection::Split_right => "right".to_string(),
-    SplitDirection::Split_up => "up".to_string(),
-    SplitDirection::Split_down => "down".to_string(),
-})(__arg)
+
+pub fn split_direction_name(direction: SplitDirection) -> String {
+    match direction {
+        SplitDirection::Split_left => "left".to_string(),
+        SplitDirection::Split_right => "right".to_string(),
+        SplitDirection::Split_up => "up".to_string(),
+        SplitDirection::Split_down => "down".to_string(),
+    }
 }
 
-// Write the applied layout to the plugin state file.
-// Direction names the OTHER pane's side (the stored
-// convention the plugin frontend matches against the frame
-// direction); focused is always the live pane ("main").
-// Closing keeps the last direction/session/ratio so a
-// later toggle/panel status still shows where it was.
+
 pub fn write_split_state(state: State) {
-    match state.split_state_file {
-        None => (),
-        Some(path) => {
-            let mut previous = match { /* RT-TODO: try/with -> Result<_, String> propagation */
-match (|| -> Result<_, String> { Ok({ let mut ic = std::fs::File::open(&path).expect("open_in: Sys_error");
-            let mut text = really_input_string(ic, (in_channel_length(ic)));
-            drop(ic);
-            crate::json::parse(text) }) })() {
-                Ok(__v) => __v,
-                Err(_ /* _ */) => Error(crate::json::Json {
-                        message: "".to_string(),
-                        offset: 0,
-                        line: 1,
-                        column: 1,
-                    }),
-            } } {
-                Ok(crate::json::Object(fields)) => fields,
-                _ => Vec::new(),
-            };
-            let prev_string = |name, default| {
-                match list_assoc_opt(name, previous) {
-                    Some(crate::json::String(value)) if (value != "".to_string()) => value,
-                    _ => default,
+    if let Some(path) = state.split_state_file.clone() {
+        let previous = match std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| crate::json::parse(text).ok())
+        {
+            Some(crate::json::Json::Object(fields)) => fields,
+            _ => Vec::new(),
+        };
+        let prev_string = |name: &str, default: &str| {
+            match list_assoc_opt(name.to_string(), previous.clone()) {
+                Some(crate::json::Json::String(value)) if !value.is_empty() => value,
+                _ => default.to_string(),
+            }
+        };
+        let prev_int = |name: &str, default: i64| {
+            match list_assoc_opt(name.to_string(), previous.clone()) {
+                Some(crate::json::Json::Number(n)) => {
+                    int_of_string_opt(n).unwrap_or(default)
                 }
-            };
-            let prev_int = |name, default| {
-                match list_assoc_opt(name, previous) {
-                    Some(crate::json::Number(n)) => ((int_of_string_opt(n))).unwrap_or(default),
-                    _ => default,
-                }
-            };
-            let (on, direction, session, ratio, maximized) = match state.split {
-                Some(pane) => (true, split_direction_name(pane.split_dir), pane.other_id, pane.ratio, pane.maximized),
-                None => (false, prev_string("direction".to_string(), "right".to_string()), prev_string("session".to_string(), "".to_string()), prev_int("ratio".to_string(), 50), false),
-            };
-            let mut json = crate::json::Object(vec![("on".to_string(), crate::json::Bool(on)), ("direction".to_string(), crate::json::String(direction)), ("session".to_string(), crate::json::String(session)), ("ratio".to_string(), crate::json::Number(((ratio).to_string()))), ("focused".to_string(), crate::json::String("main".to_string())), ("maximized".to_string(), crate::json::Bool(maximized))]);
-            { /* RT-TODO: try/with -> Result<_, String> propagation */
-match (|| -> Result<_, String> { Ok({ let mut dir = filename_dirname(&path);
-            if ((dir != "".to_string()) && (dir != ".".to_string())) {
-                { let _ = (sys_command(&(format!("{}{}", format!("{}{}", "mkdir -p ".to_string(), filename_quote(&dir)), " 2>/dev/null".to_string())))); }
-            };
-            let mut tmp = format!("{}{}", path, ".tmp".to_string());
-            let mut oc = std::fs::File::create(&tmp).expect("open_out: Sys_error");
-            output_string(&mut oc, &(format!("{}{}", crate::json::to_string(json), "\n".to_string())));
-            drop(oc);
-            sys_rename(&tmp, &path) }) })() {
-                Ok(__v) => __v,
-                Err(_ /* _ */) => (),
-            } }
-        },
+                _ => default,
+            }
+        };
+        let (on, direction, session, ratio, maximized) = match state.split.clone() {
+            Some(pane) => (
+                true,
+                split_direction_name(pane.split_dir.clone()),
+                pane.other_id.clone(),
+                pane.ratio,
+                pane.maximized,
+            ),
+            None => (
+                false,
+                prev_string("direction", "right"),
+                prev_string("session", ""),
+                prev_int("ratio", 50),
+                false,
+            ),
+        };
+        let json = crate::json::Json::Object(vec![
+            ("on".to_string(), crate::json::Json::Bool(on)),
+            ("direction".to_string(), crate::json::Json::String(direction)),
+            ("session".to_string(), crate::json::Json::String(session)),
+            (
+                "ratio".to_string(),
+                crate::json::Json::Number(ratio.to_string()),
+            ),
+            (
+                "focused".to_string(),
+                crate::json::Json::String("main".to_string()),
+            ),
+            ("maximized".to_string(), crate::json::Json::Bool(maximized)),
+        ]);
+        let dir = filename_dirname(&path);
+        if !dir.is_empty() && dir != ".".to_string() {
+            let _ = std::fs::create_dir_all(&dir);
+        }
+        let tmp = format!("{}.tmp", path);
+        if std::fs::write(&tmp, format!("{}\n", crate::json::to_string(json))).is_ok() {
+            let _ = sys_rename(&tmp, &path);
+        }
     }
 }
 
-// layout signature for no-op detection (label toast)
+
 pub fn split_signature(state: State) -> String {
-    match state.split {
+    match state.split.clone() {
         None => "off".to_string(),
-        Some(pane) => format!("on:{}:{}:{}:{}:{}", (split_direction_name(pane.split_dir)), pane.other_id, pane.ratio, pane.maximized, pane.scroll),
+        Some(pane) => format!(
+            "on:{}:{}:{}:{}:{}",
+            split_direction_name(pane.split_dir.clone()),
+            pane.other_id,
+            pane.ratio,
+            pane.maximized,
+            pane.scroll
+        ),
     }
 }
 
-pub fn split_focus_other(state: State) -> (State, Action) {
-    match state.split {
+
+pub fn split_focus_other(mut state: State) -> (State, Action) {
+    match state.split.clone() {
         None => (state, Action::Continue),
         Some(pane) => {
-            let mut outgoing = split_pane_of(state, pane.split_dir, (tui(state)).session, (Some(state.live)), (unix_gettimeofday()));
-            ({ let mut __r = state; __r.split = Some(outgoing); __r }, Action::Activate_session(pane.other_id))
-        },
+            let outgoing = split_pane_of(
+                state.clone(),
+                pane.split_dir.clone(),
+                tui(state.clone()).session,
+                Some(state.live.clone()),
+                unix_gettimeofday(),
+            );
+            state.split = Some(outgoing);
+            (state, Action::Activate_session(pane.other_id.clone()))
+        }
     }
 }
 
-// The host could not activate [target_id] (not in the store
-// and another terminal owns it): a focus swap must not leave
-// the pane pointing at the live session. Restore the target
-// as the other pane and refresh it from whatever is known.
-pub fn activation_failed(state: State, target_id: String) -> State {
-    match state.split {
-        Some(pane) if ((pane.other_id == crate::session::id((tui(state)).session)) && (target_id != pane.other_id)) => {
-            let mut state = { let mut __r = state; __r.split = Some({
-                    let mut __r = pane;
-                    __r.other_id = target_id;
-                    __r.other_title = "Untitled session".to_string();
-                    __r.other_lines = Vec::new();
-                    __r.other_session = None;
-                    __r.other_running = false;
-                    __r.other_status = None;
-                    __r.other_refreshed_at = 0.0;
-                    __r.other_reloaded_at = 0.0;
-                    __r
-                }); __r };
-            let mut state = split_refresh(true, state);
-            write_split_state(state);
-            state
-        },
-        _ => state,
+
+pub fn activation_failed(mut state: State, target_id: String) -> State {
+    if let Some(mut pane) = state.split.clone() {
+        if pane.other_id == crate::session::id(&tui(state.clone()).session)
+            && target_id != pane.other_id
+        {
+            pane.other_id = target_id;
+            pane.other_title = "Untitled session".to_string();
+            pane.other_lines = Vec::new();
+            pane.other_session = None;
+            pane.other_running = false;
+            pane.other_status = None;
+            pane.other_refreshed_at = 0.0;
+            pane.other_reloaded_at = 0.0;
+            state.split = Some(pane);
+            let state = split_refresh(true, state);
+            write_split_state(state.clone());
+            return state;
+        }
     }
+    state
 }
 
-// open_dialog is defined below apply_layout_request; the
-// picker opens through this hook, wired right after
-// open_dialog (same pattern as the pending/claim hooks)
-pub fn split_pick_open_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> State + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> State + Send>>> = std::sync::OnceLock::new();
+pub fn split_pick_open_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> State + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> State + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|state| state))))
 }
 
@@ -695,74 +774,74 @@ pub fn split_pick_open_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> 
 // base left (other). Already split: the base becomes the
 // other pane and the previous other session leaves the
 // layout (cxu keeps up to 6 panes; ours is two).
-pub fn split_pick_apply(state: State, chosen_id: String) -> SplitDirection {
-    match state.split_pick {
+
+pub fn split_pick_apply(mut state: State, chosen_id: String) -> (State, Action) {
+    match state.split_pick.clone() {
         None => (state, Action::Continue),
         Some((direction, base_id, renderer_path)) => {
-            let mut label = state.split_label;
-            let mut state = {
-                let mut __r = state;
-                __r.split_pick = None;
-                __r.split_label = None;
-                __r
-            };
-            if ((chosen_id == "".to_string()) || (chosen_id == base_id)) {
+            let label = state.split_label.clone();
+            state.split_pick = None;
+            state.split_label = None;
+            if chosen_id.is_empty() || chosen_id == base_id {
                 (state, Action::Continue)
             } else {
-                let mut other_dir = match direction {
+                let other_dir = match direction {
                     SplitDirection::Split_right => SplitDirection::Split_left,
                     SplitDirection::Split_left => SplitDirection::Split_right,
                     SplitDirection::Split_down => SplitDirection::Split_up,
                     SplitDirection::Split_up => SplitDirection::Split_down,
                 };
-                let mut current = (tui(state)).session;
-                let mut pane = if (crate::session::id(current) == base_id) {
-                    split_pane_of(state, other_dir, current, (Some(state.live)), (unix_gettimeofday()))
+                let current = tui(state.clone()).session;
+                let mut pane = if crate::session::id(&current) == base_id {
+                    split_pane_of(
+                        state.clone(),
+                        other_dir.clone(),
+                        current,
+                        Some(state.live.clone()),
+                        unix_gettimeofday(),
+                    )
                 } else {
-                    let mut title = match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == base_id)), state.sessions) {
-      // right-clicked a tab that is not live: the base
-      // pane is that session, refreshed from the store
+                    let title = match list_find_opt(
+                        |entry: crate::tui_dialog::SessionEntry| entry.id == base_id,
+                        state.sessions.clone(),
+                    ) {
                         Some(entry) => entry.title,
                         None => "Untitled session".to_string(),
                     };
                     SplitPane {
-                        split_dir: other_dir,
-                        other_id: base_id,
+                        split_dir: other_dir.clone(),
+                        other_id: base_id.clone(),
                         other_title: title,
                         other_lines: Vec::new(),
                         other_session: None,
-                        other_running: (drive_running(base_id) || split_foreign_running(base_id)),
+                        other_running: drive_running(base_id.clone())
+                            || split_foreign_running(base_id.clone()),
                         other_status: None,
                         other_frame: 0,
                         other_refreshed_at: 0.0,
                         other_reloaded_at: 0.0,
-                        ratio: (match state.split {
+                        ratio: match state.split.clone() {
                             Some(pane) => pane.ratio,
                             None => 50,
-                        }),
+                        },
                         scroll: 0,
                         renderer_path: None,
                         maximized: false,
                     }
                 };
-                let mut pane = {
-                    let mut __r = pane;
-                    __r.maximized = false;
-                    __r.renderer_path = (match renderer_path {
-                        path @ Some(_) => path,
-                        None => pane.renderer_path,
-                    });
-                    __r
-                };
-                let mut state = { let mut __r = state; __r.split = Some(pane); __r };
+                pane.maximized = false;
+                if renderer_path.is_some() {
+                    pane.renderer_path = renderer_path;
+                }
+                state.split = Some(pane);
                 let mut state = split_refresh(true, state);
-                write_split_state(state);
-                let mut state = match label {
-                    Some(label) => set_toast(state, (Some(label))),
-                    None => state,
-                };
+                write_split_state(state.clone());
+                if let Some(label) = label {
+                    state = set_toast(state, Some(label));
+                }
                 (state, Action::Activate_session(chosen_id))
             }
-        },
+        }
     }
 }
+

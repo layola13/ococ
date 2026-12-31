@@ -7,89 +7,74 @@ pub type RtAny = String;
    ignored; an existing install is reused. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
 pub fn plugin_install(paths: RtAny, spec: RtAny) -> RtAny {
-      let dir = plugin_install_dir paths spec ;
+      let dir = plugin_install_dir(paths, spec) ;
       let name =
-        match plugin_target_kind spec with Poly::Registry name -> name | _ -> spec
-      ;
-      let installed = rt_filename_concat (rt_filename_concat dir "node_modules") name ;
-      if rt_sys_file_exists installed then Ok installed
-      else {
-        mkdir_p dir;
-        let manifest = rt_filename_concat dir "package.json" ;
-        if not (rt_sys_file_exists manifest) then
-          write_file_atomic manifest "{\"private\":true}\n";
-        let status, output =
-          run_capture
-            vec![ "npm"; "install"; "--prefix"; dir; "--ignore-scripts";
-               "--no-audit"; "--no-fund"; "--save-exact"; spec ]
+        match plugin_target_kind(spec) { Poly::Registry(name), -> name  _ => ( spec
+      ) } ;
+      let installed = rt_filename_concat((rt_filename_concat(dir, "node_modules")), name) ;
+      if rt_sys_file_exists(installed) { Ok(installed)
+      } else { {
+        mkdir_p(dir);
+        let manifest = rt_filename_concat(dir, "package.json") ;
+        if not (rt_sys_file_exists(manifest)) {
+          write_file_atomic(manifest, "{\"private\":true}\n") } ;
+        let (status, output ) =
+          run_capture(vec)!vec![ "npm", "install", "--prefix", dir, "--ignore-scripts",
+               "--no-audit", "--no-fund", "--save-exact", spec ]
         ;
-        match status with
-        | crate::unix::WEXITED 0 when rt_sys_file_exists installed -> Ok installed
-        | _ ->
+        match status {
+         crate::unix::WEXITED(0), if rt_sys_file_exists(installed) => ( Ok(installed)
+        ),  _ => (
             /* git specs install under their real package name */
-            let modules = rt_filename_concat dir "node_modules" ;
+            let modules = rt_filename_concat(dir, "node_modules") ;
             let found =
-              try
-                rt_sys_readdir modules |> rt_array_to_list
-                |> rt_list_find_map (fun entry ->
-                       let candidate = rt_filename_concat modules entry ;
-                       if entry = ".package-lock.json" then None
-                       else if rt_string_starts_with prefix: "@" entry then
-                         try
-                           rt_sys_readdir candidate |> rt_array_to_list
-                           |> rt_list_find_map (fun sub ->
-                                  Some (rt_filename_concat candidate sub))
-                         with Sys_error _ -> None
-                       else Some candidate)
-              with Sys_error _ -> None
-            ;
-            (match (status, found) with
-            | crate::unix::WEXITED 0, Some directory -> Ok directory
-            | _ ->
-                Error
-                  (format! "Failed to install %s%s" spec
+              match rt_try(|| (rt_list_find_map((|entry|
+                       let candidate = rt_filename_concat(modules, entry) ;
+                       if entry == ".package-lock.json" { None
+                       } else { if rt_string_starts_with("@", entry) {
+                         match rt_try(|| (rt_list_find_map((|sub|
+                                  Some(rt_filename_concat(candidate, sub))), rt_array_to_list(rt_sys_readdir(candidate))))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */} else { Some(candidate) }  } ), rt_array_to_list(rt_sys_readdir(modules))))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */;
+            (match (status, found) {
+             crate::unix::WEXITED(0), Some(directory) => ( Ok(directory)
+            ),  _ => (
+                Err((format!("Failed to install {}{}", spec)
                      (let detail =
                         /* npm error 404 Not Found - GET <url> - Not found */
-                        let lines = rt_string_split_on_char '\n' output ;
-                        let strip line =
-                          let line = rt_string_trim line ;
-                          if rt_string_starts_with prefix: "npm error " line then
-                            rt_string_sub line 10 (rt_string_length line - 10)
-                          else line
-                        ;
+                        let lines = rt_string_split_on_char(b'\n', output) ;
+                        let strip = |line|
+                          let line = rt_string_trim(line) ;
+                          if rt_string_starts_with("npm error ", line) {
+                            rt_string_sub(line, 10, (rt_string_length(line) - 10))
+                          } else { line
+                         } ;
                         match
-                          rt_list_find_opt
-                            (fun line ->
+                          rt_list_find_opt((|line|
                               let line = strip line ;
-                              rt_string_contains line '-'
+                              rt_string_contains(line, b'-')
                               && (rt_string_starts_with prefix: "404 " line
-                                 || rt_string_starts_with prefix: "E404" line
-                                 || rt_string_starts_with prefix: "ENOTFOUND" line))
-                            lines
-                        with
-                        | Some line -> strip line
-                        | None -> (
+                                 || rt_string_starts_with("E404", line)
+                                 || rt_string_starts_with("ENOTFOUND", line))), lines)
+                        {
+                         Some(line) => ( strip line
+                        ),  None => ( (
                             match
-                              rt_list_find_opt
-                                (fun line ->
-                                  rt_string_starts_with prefix: "npm error "
-                                    (rt_string_trim line)
+                              rt_list_find_opt((|line|
+                                  rt_string_starts_with("npm error ", (rt_string_trim(line)))
                                   && not
                                        (rt_string_starts_with
                                           prefix: "npm error code"
-                                          (rt_string_trim line))
+                                          (rt_string_trim(line)))
                                   && not
                                        (rt_string_starts_with
                                           prefix: "npm error A complete log"
-                                          (rt_string_trim line)))
-                                lines
-                            with
-                            | Some line -> strip line
-                            | None -> rt_string_trim output)
-                      ;
-                      if detail = "" then "" else ": " + detail)))
-      }
-}
+                                          (rt_string_trim(line)))), lines)
+                            {
+                             Some(line) => ( strip line
+                            ),  None => ( rt_string_trim(output)) } )
+                      ) } ;
+                      if detail == "" { "" } else { rt_cat(": ", detail) } )))) } )
+      ) } }
+ } }
 
 // RT-TODO: compile-loop fix: closure, match arms/application
 // RT-TODO: pattern binding
@@ -110,137 +95,125 @@ pub fn plugin_install(paths: RtAny, spec: RtAny) -> RtAny {
 
 
 // RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn plugins_of_config_text(path: RtAny) -> RtAny {
-      match (try Some (read_file path) with Sys_error _ -> None) with
-      | None -> Ok (Poly::Missing, [])
-      | Some text -> (
-          match crate::json::parse text with
-          | Ok (crate::json::Object fields) -> (
-              match rt_list_assoc_opt "plugins" fields with
-              | None -> Ok (Poly::Present (text, fields), [])
-              | Some (crate::json::Array entries) -> Ok (Poly::Present (text, fields), entries)
-              | Some _ -> Error ( crate_::plugin::invalid_plugins_configuration path))
-          | _ -> Error ( crate_::plugin::invalid_global_configuration path))
-}
+pub fn plugins_of_config_text(path: &str) -> RtAny {
+      match (match rt_try(|| (Some(read_file(path)))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */) {
+       None => ( Ok((Poly::Missing, vec![]))
+      ),  Some(text) => ( (
+          match crate::json::parse(text) {
+           Ok(crate::json::Object(fields)) => ( (
+              match rt_list_assoc_opt("plugins", fields) {
+               None => ( Ok((Poly::Present((text, fields)), vec![]))
+              ),  Some(crate::json::Array(entries)) => ( Ok((Poly::Present((text, fields)), entries))
+              ),  Some(_) => ( Err( crate::plugin::invalid_plugins_configuration(path))) } )
+          ),  _ => ( Err( crate::plugin::invalid_global_configuration(path))) } )
+) } }
 
 // RT-TODO: compile-loop fix: function pattern match
 pub fn entry_matches(spec: RtAny) -> RtAny {
-     function
-      | crate::json::String entry -> entry = spec
-      | crate::json::Object fields -> rt_list_assoc_opt "package" fields = Some (crate::json::String spec)
-      | _ -> false
-}
+     |__rt_match| match __rt_match {  crate::json::String(entry) => ( entry = spec
+      ),  crate::json::Object(fields) => ( rt_list_assoc_opt("package", fields) = Some(crate::json::String(spec))
+      ),  _ => ( false
+) } }
 
 /* writePluginConfig/removePluginConfig edit the JSONC document in
    place (jsonc-parser modify/applyEdits): comments and formatting
    outside the Vec<plugins> survive. */
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn write_plugins(path: RtAny, text: RtAny, entries: RtAny) -> RtAny {
+pub fn write_plugins(path: &str, text: &str, entries: RtAny) -> RtAny {
       let updated =
-        match crate::jsonc_edit::modify text [ "plugins" ] (crate::json::Array entries) with
-        | Some updated -> updated
-        | None ->
-            crate::json::to_string_pretty
-              (crate::json::Object [ ("plugins", crate::json::Array entries) ])
-      ;
-      write_file_atomic path
-        (if rt_string_ends_with suffix: "\n" updated then updated
-         else updated + "\n")
+        match crate::jsonc_edit::modify(text, [ "plugins" ], (crate::json::Array(entries))) {
+         Some(updated) => ( updated
+        ),  None => (
+            crate::json::to_string_pretty((crate::json::Object([ ("plugins", crate::json::Array(entries)) ])))
+      ) } ;
+      write_file_atomic(path, (if rt_string_ends_with("\n", updated) { updated
+         } else { rt_cat(updated, "\n") } ))
 }
 
 /* writePluginConfig: returns whether the config changed. */
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application, object
-pub fn write_plugin_config(path: RtAny, spec: RtAny) -> RtAny {
-      match plugins_of_config_text path with
-      | Error _ as error -> error
-      | Ok (Poly::Missing, _) ->
-          write_plugins path "{}" [ crate::json::String spec ];
-          Ok true
-      | Ok (Poly::Present (text, _), entries) ->
-          if rt_list_exists (entry_matches spec) entries then Ok false
-          else {
+pub fn write_plugin_config(path: &str, spec: RtAny) -> RtAny {
+      match plugins_of_config_text(path) {
+       Err(_), as error => ( error
+      ),  Ok((Poly::Missing, _)) => (
+          write_plugins(path, "{}", [ crate::json::String(spec) ]);
+          Ok(true)
+      )  Ok((Poly::Present((text, _)), entries)) => (
+          if rt_list_exists((entry_matches(spec)), entries) { Ok(false)
+          } else { {
             /* add.ts configured(): a previous registry entry for the
                same package (name or name@spec) is replaced in place,
                preserving object options; never duplicated. */
             let previous =
-              match plugin_target_kind spec with
-              | Poly::Registry name ->
-                  rt_list_find_opt
-                    (fun entry ->
-                      match plugin_entry_target entry with
-                      | Some target ->
+              match plugin_target_kind(spec) {
+               Poly::Registry(name) => (
+                  rt_list_find_opt((|entry|
+                      match plugin_entry_target(entry) {
+                       Some(target) => (
                           target = name
-                          || (rt_string_starts_with prefix: (name + "@") target
-                              && plugin_target_kind target = Poly::Registry name)
-                      | None -> false)
-                    entries
-              | _ -> None
-            ;
+                          || (rt_string_starts_with prefix: (rt_cat(name, "@")) target
+                              && plugin_target_kind(target) = Poly::Registry(name))
+                      ),  None => ( false) } ), entries)
+              ),  _ => ( None
+            ) } ;
             let entries =
-              match previous with
-              | None -> entries @ [ crate::json::String spec ]
-              | Some old ->
-                  rt_list_map
-                    (fun entry ->
-                      if entry != old then entry
-                      else
-                        match entry with
-                        | crate::json::Object fields ->
-                            crate::json::Object
-                              (rt_list_map
-                                 (fun (key, value) ->
-                                   if key = "package" then
-                                     (key, crate::json::String spec)
-                                   else (key, value))
-                                 fields)
-                        | _ -> crate::json::String spec)
-                    entries
-            ;
-            write_plugins path text entries;
-            Ok true
+              match previous {
+               None => ( rt_append(entries, [ crate::json::String(spec) ])
+              ),  Some(old) => (
+                  rt_list_map((|entry|
+                      if entry != old { entry
+                      } else {
+                        match entry {
+                         }  crate::json::Object(fields) => (
+                            crate::json::Object((rt_list_map((|(key, value)|
+                                   if key == "package" {
+                                     (key, crate::json::String(spec))
+                                   } else { (key, value) } ), fields)))
+                        ),  _ => ( crate::json::String(spec)) } ), entries)
+            ) } ;
+            write_plugins(path, text, entries);
+            Ok(true)
           }
-}
+) }  } }
 
 // RT-TODO: compile-loop fix: closure, match arms/application
-pub fn remove_plugin_config(path: RtAny, spec: RtAny) -> RtAny {
-      match plugins_of_config_text path with
-      | Error _ as error -> error
-      | Ok (Poly::Missing, _) -> Ok false
-      | Ok (Poly::Present (text, _), entries) ->
-          if not (rt_list_exists (entry_matches spec) entries) then Ok false
-          else {
-            write_plugins path text
-              (rt_list_filter (fun entry -> not (entry_matches spec entry)) entries);
-            Ok true
+pub fn remove_plugin_config(path: &str, spec: RtAny) -> RtAny {
+      match plugins_of_config_text(path) {
+       Err(_), as error => ( error
+      ),  Ok((Poly::Missing, _)) => ( Ok(false)
+      )  Ok((Poly::Present((text, _)), entries)) => (
+          if not (rt_list_exists((entry_matches(spec)), entries)) { Ok(false)
+          } else { {
+            write_plugins(path, text, (rt_list_filter((|entry| not (entry_matches(spec, entry))), entries)));
+            Ok(true)
           }
-}
+) }  } }
 
 pub fn tui_config_path(paths: RtAny) -> RtAny {
-     rt_filename_concat paths.crate::platform::paths::config "cli.json"
+     rt_filename_concat(paths).paths::config "cli.json"
 }
 
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn plugin_add_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string plugin_add_help;
+pub fn plugin_add_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(plugin_add_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
           parse_spec server_flags: false command: "opencode plugin add"
-            value_flags: [] bool_flags: [] args
-        with
-        | Error message -> error_exit plugin_add_help message
-        | Ok parsed -> (
-            require_positionals help: plugin_add_help max: 1 parsed;
-            match parsed.positionals with
-            | [] -> error_exit plugin_add_help "Missing required argument: package"
-            | package :: _ -> (
-                match plugin_target_kind package with
-                | Poly::Invalid ->
-                    raise
-                      (handler_fail crate::plugin::add_target_error
+            value_flags: vec![] bool_flags: vec![] args
+        {
+         }  }  Err(message) => ( error_exit(plugin_add_help(), message)
+        ),  Ok(parsed) => ( (
+            require_positionals help: plugin_add_help(1, parsed);
+            match parsed.positionals {
+             vec![] => ( error_exit(plugin_add_help(), "Missing required argument: package")
+            ),  [package, _ @ ..] => ( (
+                match plugin_target_kind(package) {
+                 [Poly, Invalid @ ..] => (
+                    raise((handler_fail(crate::plugin::add_target_error)
                          [ "at <anonymous> \
                             (/$bunfs/root/chunk-6ab9x9ba.js:2:1306)";
                            "at cli.plugin.add \
@@ -248,13 +221,13 @@ pub fn plugin_add_command(args: RtAny) -> RtAny {
                            "at cli.plugin.add (definition) \
                             (/$bunfs/root/chunk-6ab9x9ba.js:2:1220)" ])
                 | _ -> (
-                    let paths = crate::platform::paths::current () in
+                    let paths = crate::platform::paths::current();
                     match plugin_install paths package with
                     | Error message ->
                         /* Npm.add failure: NpmInstallFailedError with
                            the registry cause (util/npm.ts). */
                         let detail =
-                          let prefix = "Failed to install " + package in
+                          let prefix = "Failed to install " + package;
                           if rt_string_starts_with ~prefix message then
                             let rest =
                               rt_string_sub message (rt_string_length prefix)
@@ -271,9 +244,9 @@ pub fn plugin_add_command(args: RtAny) -> RtAny {
                                format!
                                  "NpmInstallFailedError: Failed to install %s: %s\n\
                                  \    at catch (/$bunfs/root/chunk-v9c2w6hg.js:3:3481)\n\
-                                 \    at crate::npm::reify (/$bunfs/root/chunk-v9c2w6hg.js:3:3520)\n\
-                                 \    at crate::npm::add (/$bunfs/root/chunk-6ab9x9ba.js:2:1408)\n\
-                                 \    at crate::npm::add (definition) (/$bunfs/root/chunk-v9c2w6hg.js:3:5246)\n\
+                                 \    at crate::npm::reify((/$bunfs/root/chunk-v9c2w6hg.js:3:3520))\n\
+                                 \    at crate::npm::add((/$bunfs/root/chunk-6ab9x9ba.js:2:1408))\n\
+                                 \    at crate::npm::add((definition), (/$bunfs/root/chunk-v9c2w6hg.js:3:5246))\n\
                                  \    at cli.plugin.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n\
                                  \    at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220) {\n\
                                  \  [cause]: G_: %s\n\
@@ -289,18 +262,16 @@ pub fn plugin_add_command(args: RtAny) -> RtAny {
                         let entrypoints =
                           Plugin.resolve_entrypoints ?name directory
                         in
-                        let target = Plugin.configuration_target entrypoints in
+                        let target = Plugin.configuration_target entrypoints;
                         (match target with
                          | Some _ ->
-                             Option.iter prerr_endline
+                             rt_option_iter prerr_endline
                                (Plugin.legacy_gui_warning_for package entrypoints)
                          | None -> ());
                         match target with
                         | None ->
                             prerr_endline
-                              (Printf.sprintf
-                                 "Error: Plugin package has no server, GUI, or TUI entrypoint: %s"
-                                 package);
+                              (format!("Error: Plugin package has no server, GUI, or TUI entrypoint: {}", package));
                             1
                         | Some crate::plugin::Server_config -> (
                             let config_path =
@@ -316,24 +287,24 @@ pub fn plugin_add_command(args: RtAny) -> RtAny {
                                      ~changed);
                                 0)
                         | Some crate::plugin::Tui_config -> (
-                            let config_path = tui_config_path paths in
+                            let config_path = tui_config_path paths;
                             match write_plugin_config config_path package with
                             | Error message ->
                                 prerr_endline ("Error: " + message);
                                 1
                             | Ok _ ->
                                 print_endline
-                                  ( crate_::plugin::tui_added_message ~package ~config_path);
+                                  ( crate::plugin::tui_added_message ~package ~config_path);
                                 0)))))
 }
 
 // RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, list append, match arms/application
-pub fn plugin_remove_command(args: RtAny) -> RtAny {
+pub fn plugin_remove_command(args: Vec<String>) -> RtAny {
       if has_help args then {
         print_string plugin_remove_help;
         0
       }
-      else if has_version args then print_version ()
+      else if has_version args then print_version()
       else
         match
           parse_spec server_flags: false command: "opencode plugin remove"
@@ -346,7 +317,7 @@ pub fn plugin_remove_command(args: RtAny) -> RtAny {
             | [] ->
                 error_exit plugin_remove_help "Missing required argument: package"
             | package :: _ -> (
-                let paths = crate::platform::paths::current () ;
+                let paths = crate::platform::paths::current() ;
                 let config_path = crate::mcp::resolve_config_path paths.config ;
                 match remove_plugin_config config_path package with
                 | Error message ->
@@ -364,7 +335,7 @@ pub fn plugin_remove_command(args: RtAny) -> RtAny {
                           @ if tui then [ tui_path ] else []
                         ;
                         print_endline
-                          ( crate_::plugin::removed_message ~package paths: removed);
+                          ( crate::plugin::removed_message ~package paths: removed);
                         0)))
 }
 
@@ -389,7 +360,7 @@ pub fn plugin_inventory(ctx: RtAny, paths: RtAny, selected: RtAny) -> RtAny {
         |> crate::plugin::apply_operations
         |> rt_list_filter_map (function
              | crate::plugin::Add { target; _ }
-               when not ( crate_::plugin::is_skipped_target target)
+               when not ( crate::plugin::is_skipped_target target)
                     && plugin_target_kind target != Poly::Invalid ->
                  Some target
              | _ -> None)
@@ -403,11 +374,11 @@ pub fn plugin_inventory(ctx: RtAny, paths: RtAny, selected: RtAny) -> RtAny {
         cli_config_plugins (tui_config_path paths)
         |> rt_list_filter_map plugin_entry_target
         |> rt_list_filter (fun target ->
-               not ( crate_::plugin::is_skipped_target target)
+               not ( crate::plugin::is_skipped_target target)
                && plugin_target_kind target != Poly::Invalid)
         |> dedup_targets
       ;
-      let item runtime target =
+      let item = |runtime, target|
         let dir = plugin_install_dir paths target ;
         let name =
           match plugin_target_kind target with
@@ -420,13 +391,13 @@ pub fn plugin_inventory(ctx: RtAny, paths: RtAny, selected: RtAny) -> RtAny {
             "package.json"
         ;
         let version =
-          match (try Some (read_file manifest) with Sys_error _ -> None) with
+          match (try Some(read_file manifest) with Sys_error _ -> None) with
           | Some text -> (
               match crate::json::parse text with
               | Ok json -> (
-                  match crate::json::find "version" json with
-                  | Some (crate::json::String version) ->
-                      Some ( crate_::plugin::display_version version)
+                  match crate::json::find "versionrt_append(" json with
+                  | Some(crate::json::String version) ->
+                      Some( crate::plugin::display_version version)
                   | _ -> None)
               | Error _ -> None)
           | None -> None
@@ -437,98 +408,90 @@ pub fn plugin_inventory(ctx: RtAny, paths: RtAny, selected: RtAny) -> RtAny {
         let outdated, error =
           match (plugin_target_kind target, version) with
           | Poly::Registry name, Some installed
-            when plugin_cache_key target = name + "@latest" -> (
+            when plugin_cache_key target = name + ", latest)" -> (
               let encoded =
                 rt_string_concat "%2f" (rt_string_split_on_char '/' name)
               ;
               let registry_url = "https://registry.npmjs.org/" + encoded ;
-              let status, output =
+              let (status, output ) =
                 /* Http_engine (sqrequest, curl fallback); -fsSL =
                    follow redirects, non-2xx fails. */
                 match
-                  crate::http_engine::request method_: "GET" url: registry_url
-                    headers: [] body: None redirects: 20
-                    curl_argv: (fun _config ->
-                      [ "curl"; "-fsSL"; "--max-time"; "15"; registry_url ])
-                    deadline: (rt_unix_gettimeofday () + 15.0)
+                  crate::http_engine::request("GET", registry_url, vec![]) body: None redirects: 20
+                    curl_argv: (|_config|
+                      vec![ "curl", "-fsSL", "--max-time", "15", registry_url ])
+                    deadline: (rt_unix_gettimeofday() + 15.0)
                     ()
-                with
-                | Error message -> (crate::unix::WEXITED 1, message)
-                | Ok collected -> (
-                    match collected.engine with
-                    | crate::sqrequest::Curl -> (collected.status, collected.raw)
-                    | crate::sqrequest::Sqrequest _ -> (
-                        match crate::http_engine::split_head collected.raw with
-                        | Some (code, _headers, body)
-                          when code >= 200 && code < 300 ->
-                            (crate::unix::WEXITED 0, body)
-                        | Some (code, _headers, _body) ->
-                            ( crate::unix::WEXITED 22,
+                {
+                 Err(message) => ( (crate::unix::WEXITED(1), message)
+                ),  Ok(collected) => ( (
+                    match collected.engine {
+                     [crate, sqrequest, Curl @ ..] => ( (collected.status, collected.raw)
+                    ),  crate::sqrequest::Sqrequest(_) => ( (
+                        match crate::http_engine::split_head(collected.raw) {
+                         Some((code, _headers, body))
+                          if code >= 200 && code < 300 => (
+                            (crate::unix::WEXITED(0), body)
+                        )  Some((code, _headers, _body)) => (
+                            ( crate::unix::WEXITED(22),
                               format!
                                 "curl: (22) The requested URL returned error: %d"
                                 code )
-                        | None -> (crate::unix::WEXITED 1, collected.stderr)))
-              ;
-              match status with
-              | crate::unix::WEXITED 0 -> (
-                  match crate::json::parse output with
-                  | Ok json -> (
+                        ),  None => ( (crate::unix::WEXITED(1), collected.stderr)) } )) } )
+              ) } ;
+              match status {
+               crate::unix::WEXITED(0) => ( (
+                  match crate::json::parse(output) {
+                   Ok(json) => ( (
                       match
-                        crate::json::find "dist-tags" json
-                        |> rt_option_map ( crate_::json::find "latest")
-                        |> rt_option_join
-                      with
-                      | Some (crate::json::String latest) ->
-                          ( crate_::plugin::display_version latest != installed, None)
-                      | _ -> (false, Some "registry response has no latest"))
-                  | Error _ -> (false, Some "registry response is not JSON"))
-              | _ ->
+                        rt_option_join({
+                       Some(crate::json::String(latest)) => (
+                          ( crate::plugin::display_version(latest) != installed, None)
+                      ),  _ => ( (false, Some("registry response has no latest"))) }, rt_option_map(( crate::json::find("latest")), crate::json::find("dist-tags", json))) )
+                  ),  Err(_) => ( (false, Some("registry response is not JSON"))) } )
+              ),  _ => (
                   ( false,
-                    Some
-                      (let text = rt_string_trim output ;
-                       if text = "" then "registry check failed" else text) ))
+                    Some((let text = rt_string_trim(output) ;
+                       if text == "" { "registry check failed" } else { text } )) )) } ))
           | _ -> (false, None)
         ;
-        { crate::plugin::runtime; target; name = target; version; outdated; error }
+        { crate::plugin::runtime; target; name = target; version(); outdated; error }
       ;
       let items =
-        rt_list_map (item crate::plugin::Server) server_targets
-        @ rt_list_map (item crate::plugin::Tui) tui_targets
+        rt_append(rt_list_map((item crate::plugin::Server), server_targets), rt_list_map((item crate::plugin::Tui), tui_targets))
       ;
-      match selected with
-      | None -> Ok items
-      | Some target -> (
-          match rt_list_filter (fun (i : crate::plugin::inventory_item) -> i.target = target) items with
-          | [] -> Error ( crate_::plugin::not_configured target)
-          | items -> Ok items)
-}
+      match selected {
+       None => ( Ok(items)
+      ),  Some(target) => ( (
+          match rt_list_filter((|i: crate::plugin::inventory_item| i.target = target), items) {
+           vec![] => ( Err( crate::plugin::not_configured(target))
+          ),  items => ( Ok(items)) } )
+) } }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn plugin_check_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string plugin_check_help;
+) } pub fn plugin_check_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(plugin_check_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
-          parse_spec command: "opencode plugin check" value_flags: []
-            bool_flags: [] args
-        with
-        | Error message -> error_exit plugin_check_help message
-        | Ok parsed ->
-            require_positionals help: plugin_check_help max: 1 parsed;
-            let ctx = load_context () ;
-            let paths = crate::platform::paths::current () ;
+          parse_spec("opencode plugin check", vec![], vec![], args)
+        {
+         }  }  Err(message) => ( error_exit(plugin_check_help(), message)
+        ),  Ok(parsed) => (
+            require_positionals(plugin_check_help(), 1, parsed);
+            let ctx = load_context() ;
+            let paths = crate::platform::paths::current() ;
             let selected =
-              match parsed.positionals with [] -> None | target :: _ -> Some target
-            ;
-            let result_ = plugin_inventory ctx paths selected ;
-            close_context ctx;
-            (match result with
-            | Error message ->
-                raise
-                  (handler_fail message
+              match parsed.positionals { vec![] -> None ),  [target, _ @ ..] => ( Some(target)
+            ) } ;
+            let result_ = plugin_inventory(ctx, paths, selected) ;
+            close_context(ctx);
+            (match result {
+             Err(message) => (
+                raise((handler_fail(message)
                      [ "at <anonymous> \
                         (/$bunfs/root/chunk-93ndear0.js:2:1642)";
                        "at cli.plugin.inspect \
@@ -540,19 +503,19 @@ pub fn plugin_check_command(args: RtAny) -> RtAny {
                        "at cli.plugin.check (definition) \
                         (/$bunfs/root/chunk-93jmm3pb.js:2:1312)" ])
             | Ok items ->
-                print_endline ( crate_::plugin::check_output items);
+                print_endline ( crate::plugin::check_output items);
                 if rt_list_exists (fun (i : crate::plugin::inventory_item) -> i.error != None) items
                 then 1
                 else 0)
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn plugin_update_command(args: RtAny) -> RtAny {
+pub fn plugin_update_command(args: Vec<String>) -> RtAny {
       if has_help args then {
         print_string plugin_update_help;
         0
       }
-      else if has_version args then print_version ()
+      else if has_version args then print_version()
       else
         match
           parse_spec command: "opencode plugin update" value_flags: []
@@ -561,8 +524,8 @@ pub fn plugin_update_command(args: RtAny) -> RtAny {
         | Error message -> error_exit plugin_update_help message
         | Ok parsed ->
             require_positionals help: plugin_update_help max: 1 parsed;
-            let ctx = load_context () ;
-            let paths = crate::platform::paths::current () ;
+            let ctx = load_context() ;
+            let paths = crate::platform::paths::current() ;
             let selected =
               match parsed.positionals with [] -> None | target :: _ -> Some target
             ;
@@ -587,7 +550,7 @@ pub fn plugin_update_command(args: RtAny) -> RtAny {
                   (fun (item : crate::plugin::inventory_item) ->
                     match item.error with
                     | Some error ->
-                        prerr_endline ( crate_::plugin::check_failed_message item error)
+                        prerr_endline ( crate::plugin::check_failed_message item error)
                     | None -> ())
                   items;
                 let outdated =
@@ -615,89 +578,78 @@ pub fn plugin_update_command(args: RtAny) -> RtAny {
                         let generations =
                           try
                             rt_sys_readdir base |> rt_array_to_list
-                            |> rt_list_filter_map int_of_string_opt
+                            |> rt_list_filter_map rt_int_of_string_opt
                           with Sys_error _ -> []
                         in
                         rt_list_fold_left max 0 generations + 1
                       in
-                      let dir = rt_filename_concat base (string_of_int next) in
+                      let dir = rt_filename_concat base (rt_string_of_int next);
                       mkdir_p dir;
                       write_file_atomic
                         (rt_filename_concat dir "package.json")
                         "{\"private\":true}\n";
-                      let status, output =
-                        run_capture
-                          vec![ "npm"; "install"; "--prefix"; dir;
-                             "--ignore-scripts"; "--no-audit"; "--no-fund";
-                             "--save-exact"; item.target ]
+                      let (status, output ) =
+                        run_capture(vec)!vec![ "npm", "install", "--prefix", dir,
+                             "--ignore-scripts", "--no-audit", "--no-fund",
+                             "--save-exact", item.target ]
                       ;
-                      match status with
-                      | crate::unix::WEXITED 0 ->
-                          print_endline ( crate_::plugin::updated_message item);
+                      match status {
+                       crate::unix::WEXITED(0) => (
+                          print_endline(( crate::plugin::updated_message(item)));
                           code
-                      | _ ->
-                          prerr_endline
-                            ( crate_::plugin::update_failed_message item
-                               (rt_string_trim output));
-                          1)
-                    0 outdated)
+                      ),  _ => (
+                          prerr_endline(( crate::plugin::update_failed_message(item, (rt_string_trim(output)))));
+                          1) } ), 0, outdated))
 }
 
 /* plugins.tsx check/update: check re-queries the registry for the
    whole inventory and returns fresh entries (outdated flags
    applied directly); update installs the target into a fresh
    generation then refetches. Toggle is local TUI gating. */
-pub fn tui_plugin_registrations(arg0: RtAny /* pattern: String, Tui_feature.tui_plugin_registration */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 16
+) } pub fn tui_plugin_registrations(arg0: RtAny /* pattern: String, Tui_feature.tui_plugin_registration */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create(16)
 }
 
 pub fn tui_config_targets(paths: RtAny) -> RtAny {
-      cli_config_plugins (tui_config_path paths)
-      |> rt_list_filter_map plugin_entry_target
+      rt_list_filter_map(plugin_entry_target(), cli_config_plugins((tui_config_path(paths))))
 }
 
-pub fn tui_plugin_enabled(paths: RtAny, id: RtAny) -> RtAny {
-      crate::plugin::tui_enabled_of_targets (tui_config_targets paths) id
+pub fn tui_plugin_enabled(paths: RtAny, id: &str) -> RtAny {
+      crate::plugin::tui_enabled_of_targets((tui_config_targets(paths)), id)
 }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
 pub fn plugin_entries_checked(ctx: RtAny, paths: RtAny) -> RtAny {
-      match plugin_inventory ctx paths None with
-      | Error message -> Error message
-      | Ok items ->
+      match plugin_inventory(ctx, paths) None {
+       Err(message) => ( Err(message)
+      ),  Ok(items) => (
           let infos =
-            rt_list_map
-              (fun (info : crate::plugin::info) ->
-                match info.source with
-                | crate::plugin::Package package -> (
+            rt_list_map((|info: crate::plugin::info|
+                match info.source {
+                 crate::plugin::Package(package) => ( (
                     match
-                      rt_list_find_opt
-                        (fun (item : crate::plugin::inventory_item) ->
-                          item.target = package.target)
-                        items
-                    with
-                    | Some item ->
+                      rt_list_find_opt((|item: crate::plugin::inventory_item|
+                          item.target = package.target), items)
+                    {
+                     Some(item) => (
                         {
                           info with
                           source =
                             crate::plugin::Package
                               {
                                 package with
-                                version = item.version;
+                                version() = item.version;
                                 outdated = item.outdated;
                               };
                           state =
-                            (match item.error with
-                             | Some error -> crate::plugin::Failed { error; ref_ = None }
-                             | None -> info.state);
+                            (match item.error {
+                              Some(error) => ( crate::plugin::Failed { error; ref_ = None }
+                             ),  None => ( info.state) } );
                         }
-                    | None -> info)
-                | _ -> info)
-              (plugins_of_ctx ctx)
+                    ),  None => ( info) } )
+                ),  _ => ( info) } ), (plugins_of_ctx(ctx)))
           ;
-          Ok
-            (rt_list_map
-               (fun (entry : crate::tui_feature::plugin_entry) ->
+          Ok((rt_list_map((|entry: crate::tui_feature::plugin_entry|
                  /* A session toggle is local gating and never
                     rewrites the config these entries are built
                     from: without the registration override a
@@ -705,75 +657,61 @@ pub fn plugin_entries_checked(ctx: RtAny, paths: RtAny) -> RtAny {
                     as "active" (host still deactivated) and the
                     next toggle press inverts against the backend.
                     A failed entry keeps its failed status. */
-                 match entry.id with
-                 | Some id
-                   when entry.runtime = Poly::Tui
+                 match entry.id {
+                  Some(id)
+                   if entry.runtime == Poly::Tui
                         && (entry.status = "active"
-                           || entry.status = "inactive") -> (
-                     match rt_hashtbl_find_opt tui_plugin_registrations id with
-                     | Some reg ->
+                           || entry.status = "inactive") => ( (
+                     match rt_hashtbl_find_opt(tui_plugin_registrations, id) {
+                      Some(reg) => (
                          {
                            entry with
                            status =
-                             (if reg.crate::tui_feature::plugin_active then "active"
-                              else "inactive");
+                             (if reg.plugin_active { "active"
+                              } else { "inactive" } );
                          }
-                     | None -> entry)
-                 | _ -> entry)
-               ( crate_::tui_feature::builtin_plugin_entries
+                     ),  None => ( entry) } )
+                 ),  _ => ( entry) } ), ( crate::tui_feature::builtin_plugin_entries
                   active: 
-                    (rt_list_filter (tui_plugin_enabled paths)
-                       crate::tui_feature::builtin_tui_plugins)
-               @ rt_list_map
-                   (fun (entry : crate::tui_feature::plugin_entry) ->
-                     match entry.id with
-                     | Some id
-                       when entry.runtime = Poly::Tui
-                            && entry.status = "active"
-                            && not (tui_plugin_enabled paths id) ->
+                    rt_append((rt_list_filter((tui_plugin_enabled(paths)), crate::tui_feature::builtin_tui_plugins)), rt_list_map((|entry: crate::tui_feature::plugin_entry|
+                     match entry.id {
+                      Some(id)
+                       if entry.runtime == Poly::Tui
+                            && entry.status == "active"
+                            && not (tui_plugin_enabled(paths, id)) => (
                          { entry with status = "inactive" }
-                     | _ -> entry)
-                   ( crate_::tui_feature::plugin_entries_of_infos infos)))
-}
+                     ),  _ => ( entry) } ), ( crate::tui_feature::plugin_entries_of_infos(infos))))))))
+) } }
 
 // RT-TODO: compile-loop fix: exception handling, match arms/application
-pub fn plugin_update_install(paths: RtAny, item: PluginInventory_item) -> RtAny {
+pub fn plugin_update_install(paths: RtAny, item: crate::plugin::InventoryItem) -> RtAny {
       /* Update installs into a fresh generation. */
       let base =
-        rt_filename_concat
-          (rt_filename_concat paths.crate::platform::paths::cache "npm")
-          (plugin_cache_key item.target)
+        rt_filename_concat((rt_filename_concat(paths).paths::cache "npm"), (plugin_cache_key(item.target)))
       ;
       let next =
         let generations =
-          try
-            rt_sys_readdir base |> rt_array_to_list
-            |> rt_list_filter_map int_of_string_opt
-          with Sys_error _ -> []
-        ;
-        rt_list_fold_left max 0 generations + 1
+          match rt_try(|| (rt_list_filter_map(rt_int_of_string_opt, rt_array_to_list(rt_sys_readdir(base))))) { Ok(__rt_v) => (__rt_v), Err(_) => (vec![]) } /* RT-TODO: try handler pattern */;
+        rt_list_fold_left(max, 0, generations) + 1
       ;
-      let dir = rt_filename_concat base (string_of_int next) ;
-      mkdir_p dir;
-      write_file_atomic
-        (rt_filename_concat dir "package.json")
-        "{\"private\":true}\n";
-      let status, output =
-        run_capture
-          vec![ "npm"; "install"; "--prefix"; dir; "--ignore-scripts";
-             "--no-audit"; "--no-fund"; "--save-exact"; item.target ]
+      let dir = rt_filename_concat(base, (rt_string_of_int(next))) ;
+      mkdir_p(dir);
+      write_file_atomic((rt_filename_concat(dir, "package.json")), "{\"private\":true}\n");
+      let (status, output ) =
+        run_capture(vec)!vec![ "npm", "install", "--prefix", dir, "--ignore-scripts",
+             "--no-audit", "--no-fund", "--save-exact", item.target ]
       ;
-      match status with
-      | crate::unix::WEXITED 0 -> Ok ()
-      | _ -> Error ( crate_::plugin::update_failed_message item (rt_string_trim output))
-}
+      match status {
+       crate::unix::WEXITED(0) => ( Ok()
+      ),  _ => ( Err( crate::plugin::update_failed_message(item, (rt_string_trim(output))))
+) } }
 
 /* External TUI plugins are OCaml executables speaking NDJSON
    (Tui_plugin_js): activate loads + setup, deactivate cleanup.
    JS/TS TUI entries fail load with a migration error recorded
    in tui_plugin_failed; Bun/Node is never spawned. */
 pub fn tui_plugin_hosts(arg0: RtAny /* pattern: String, Tui_plugin_js.loaded */, ashtbl: RtAny, t: RtAny) -> RtAny {
-      rt_hashtbl_create 16
+      rt_hashtbl_create(16)
 }
 
 /* Enable order of loaded TUI plugin hosts (plugin/context.tsx
@@ -781,25 +719,23 @@ pub fn tui_plugin_hosts(arg0: RtAny /* pattern: String, Tui_plugin_js.loaded */,
    register, pending dialogs present, and dispatch resolves in
    this order, never Hashtbl iteration order. */
 pub fn tui_plugin_order( string_: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
-     ref []
+     rt_ref(vec![])
 }
 
 // RT-TODO: compile-loop fix: list append
-pub fn tui_plugin_remember(id: RtAny) -> RtAny {
-      if not (rt_list_mem id *tui_plugin_order) then
-        tui_plugin_order = *tui_plugin_order @ [ id ]
-}
+pub fn tui_plugin_remember(id: &str) -> RtAny {
+      if not (rt_list_mem(id, *tui_plugin_order)) {
+        tui_plugin_order = *rt_append(tui_plugin_order, [ id ])
+ } }
 
 // RT-TODO: compile-loop fix: closure
-pub fn tui_plugin_forget(id: RtAny) -> RtAny {
-      tui_plugin_order = rt_list_filter (fun other -> other != id) *tui_plugin_order
+pub fn tui_plugin_forget(id: &str) -> RtAny {
+      tui_plugin_order = rt_list_filter((|other| other != id), *tui_plugin_order)
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern
 pub fn tui_plugin_ordered_hosts(_unit: ()) -> RtAny {
-      rt_hashtbl_fold (fun id loaded acc -> (id, loaded) :: acc) tui_plugin_hosts []
-      |> crate::tui_plugin_js::in_enable_order *tui_plugin_order fst
-      |> rt_list_map snd
+      rt_list_map(snd, crate::tui_plugin_js::in_enable_order(*tui_plugin_order, fst, rt_hashtbl_fold((|id, loaded, acc| rt_cons((id, loaded), acc)), tui_plugin_hosts, vec![])))
 }
 
 /* Startup activation runs on two threads (early local load,
@@ -807,29 +743,28 @@ pub fn tui_plugin_ordered_hosts(_unit: ()) -> RtAny {
    hook so both cannot pass the hosts check for the same id
    and spawn duplicate plugin processes. */
 pub fn tui_plugin_load_mutex() -> RtAny {
-     rt_mutex_create ()
+     rt_mutex_create()
 }
 
 // RT-TODO: compile-loop fix: match arms/application
-pub fn tui_plugin_entry_of_info(info: PluginInfo) -> RtAny {
-      match info.source with
-      | crate::plugin::Local path -> Some path
-      | crate::plugin::Package { target; _ } ->
-          let paths = crate::platform::paths::current () ;
-          let dir = plugin_install_dir paths target ;
+pub fn tui_plugin_entry_of_info(info: crate::plugin::Info) -> RtAny {
+      match info.source {
+       crate::plugin::Local(path) => ( Some(path)
+      )  crate::plugin::Package { target; _ } => (
+          let paths = crate::platform::paths::current() ;
+          let dir = plugin_install_dir(paths, target) ;
           let name =
-            match plugin_target_kind target with
-            | Poly::Registry name -> name
-            | _ -> target
-          ;
-          Some (rt_filename_concat (rt_filename_concat dir "node_modules") name)
-      | crate::plugin::Builtin | crate::plugin::Sdk -> None
-}
+            match plugin_target_kind(target) {
+            ),  Poly::Registry(name) => ( name
+            ) ),  _ => ( target
+          ) } ;
+          Some(rt_filename_concat((rt_filename_concat(dir, "node_modules")), name))
+      ),  crate::plugin::Builtin | [crate, plugin, Sdk @ ..] => ( None
+) } }
 
 // RT-TODO: compile-loop fix: closure
-pub fn tui_plugin_entry_of_id(ctx: RtAny, id: RtAny) -> RtAny {
-      rt_list_find_map
-        (fun (info : crate::plugin::info) ->
-          if info.id = Some id then tui_plugin_entry_of_info info else None)
-        (plugins_of_ctx ctx)
+pub fn tui_plugin_entry_of_id(ctx: RtAny, id: &str) -> RtAny {
+      rt_list_find_map((|info: crate::plugin::info|
+          if info.id == Some(id) { tui_plugin_entry_of_info(info) } else { None } ), (plugins_of_ctx(ctx)))
 }
+) } ) } ) } 

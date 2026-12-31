@@ -1,29 +1,29 @@
 // Ported from lib/proxy_flag.ml (ococ 0.1.249)
 // part 02 of proxy_flag
 
-pub fn proxy_host_port<T0>(value: T0) {
+use super::*;
+pub fn proxy_host_port(value: String) -> Option<RtTodo> {
   let value =
-    match scheme_of value {
-    Some(_) => value,
-    None => "http://"  /*RT-TODO concat*/ +  value,
+    match scheme_of( value) {
+    Some(_) => value(None => rt_str_concat("http://".to_string(), value),
     }
   ;
-  let scheme = crate::option::value((scheme_of value)) , "http" ;
+  let scheme = rt_option_value(scheme_of( value), "http".to_string());
   let rest =
-    crate::string::sub(value)
-      (crate::string::length(scheme) + 3)
-      (crate::string::length(value) - crate::string::length(scheme) - 3)
+    rt_string_sub(value)
+      (rt_string_length(scheme) + 3)
+      (rt_string_length(value) - rt_string_length(scheme) - 3)
   ;
   let authority =
-    match crate::string::index_opt(rest, '/') {
-    Some(i) => crate::string::sub(rest, 0, i),
+    match rt_string_index_opt(rest, b'/') {
+    Some(i) => rt_string_sub(rest, 0, i),
     None => rest,
     }
   ;
   let hostport =
-    match crate::string::rindex_opt(authority, '@') {
+    match rt_string_rindex_opt(authority, b'@') {
     Some(at) =>
-        crate::string::sub(authority, (at + 1), (crate::string::length(authority) - at - 1)),
+        rt_string_sub(authority, (at + 1), (rt_string_length(authority) - at - 1)),
     None => authority,
     }
   ;
@@ -34,30 +34,30 @@ pub fn proxy_host_port<T0>(value: T0) {
     _ => 80,
     }
   ;
-  if starts_with hostport "[" {
-    match crate::string::index_opt(hostport, ']') {
+  if starts_with( hostport, "[".to_string()) {
+    match rt_string_index_opt(hostport, b']') {
     Some(close) =>
-        let host = crate::string::sub(hostport, 1, (close - 1)) ;
+        let host = rt_string_sub(hostport, 1, (close - 1)) ;
         let port =
-          if close + 2 < crate::string::length(hostport) && hostport.[close + 1] = ':'
+          if close + 2 < rt_string_length(hostport) && hostport.as_bytes()[(close + 1) as usize] == b':'
           {
             int_of_string_opt
-              (crate::string::sub(hostport, (close + 2))
-                 (crate::string::length(hostport) - close - 2))
+              (rt_string_sub(hostport, (close + 2))
+                 (rt_string_length(hostport) - close - 2))
           } else { Some(default_port)
         ;
-        crate::option::map((|port| (host, port)), port),
+        rt_option_map((|port| (host, port)), port),
     None => None,
     }
   } else {
-    match crate::string::rindex_opt(hostport, ':') {
+    match rt_string_rindex_opt(hostport, b':') {
     Some(i) if i > 0 =>
-        crate::option::map
-          (|port| (crate::string::sub(hostport, 0, i), port))
+        rt_option_map
+          (|port| (rt_string_sub(hostport, 0, i), port))
           (int_of_string_opt
-             (crate::string::sub(hostport, (i + 1))
-                (crate::string::length(hostport) - i - 1))),
-    _ => if hostport = "" { None } else { Some((hostport, default_port))
+             (rt_string_sub(hostport, (i + 1))
+                (rt_string_length(hostport) - i - 1))),
+    _ => if hostport == "" { None } else { Some((hostport, default_port))
 
 // TCP connect only -- no request is sent, no credentials leave
 // the machine.
@@ -65,102 +65,92 @@ pub fn proxy_host_port<T0>(value: T0) {
 
 
 }}}
-pub fn tcp_connectable<T0, T1>(host: T0, port: T1) {
-  /*RT-TODO try*/
+pub fn tcp_connectable(host: String, port: i64) -> Vec<RtTodo> {
+  
     let addr =
-      /*RT-TODO try*/ crate::unix::inet_addr_of_string(host)
-      /*RT-TODO with*/ Failure _ -> (crate::unix::gethostbyname(host)).crate::unix::h_addr_list.(0)
-    ;
-    let sock = crate::unix::socket(crate)::unix::p_f__i_n_e_t crate::unix::s_o_c_k__s_t_r_e_a_m(0) ;
-    crate::fun::protect
-      , (|| /*RT-TODO try*/ crate::unix::close(sock) /*RT-TODO with*/ _ -> ())
-      (||
-        crate::unix::set_nonblock(sock);
-        /*RT-TODO try*/
-          crate::unix::connect(sock, (crate::unix::a_d_d_r__i_n_e_t((addr, port))));
-          true
-        /*RT-TODO with*/
-        crate::unix::unix_error((crate::unix::e_i_n_p_r_o_g_r_e_s_s, _, _)) => (
+      match rt_try(|| { rt_unix_inet_addr_of_string(host) }) { Ok(__v) => __v, Err(_) => { (rt_unix_gethostbyname(host)).h_addr_list[(0) as usize] } };
+    let sock = rt_unix_socket(crate::unix::p_f__i_n_e_t rt_unix_s_o_c_k__s_t_r_e_a_m(0) ;
+    rt_fun_protect
+      , match rt_try(|| { rt_unix_close(sock) }) { Ok(__v) => __v, Err(_) => { () } }
+      (|| rt_unix_set_nonblock(sock);
+        match rt_try(|| { rt_unix_connect(sock, (rt_unix_a_d_d_r__i_n_e_t((addr, port))));
+          true }) { Ok(__v) => __v, Err(_) => { (
             match crate::platform::process::select Vec::new() [ sock ] Vec::new() 2.0 {
-            _, _ /*RT-TODO cons*/ :: _, _ => crate::unix::getsockopt_error(sock) = None,
-            _ => false),
+            _, rt_cons(_, _), _ => rt_unix_getsockopt_error(sock) == None,
+            _ => false,
             }
-        crate::unix::unix_error(_) => false)
-  /*RT-TODO with*/ _ -> false
+        rt_unix_unix_error(_) => false } })
+  /*RT-TODO with*/ _ => false
 }
 
 
-pub fn system_proxy_connectable() {
+pub fn system_proxy_connectable() -> Option<RtTodo> {
   match system_proxy_value () {
   None => false,
   Some(value) => (
-      match proxy_host_port value {
-      Some((host, port)) => tcp_connectable host port,
-      None => false),
+      match proxy_host_port( value) {
+      Some((host, port)) => tcp_connectable( host, port),
+      None => false,
       },
 }}
 
 
-pub fn unset_all_proxy_env() {
-  crate::list::iter(unset_env)
+pub fn unset_all_proxy_env() -> RtTodo {
+  rt_list_iter(unset_env)
     [ "http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY",
       "HTTPS_PROXY", "ALL_PROXY" ]
 }
 
 
-pub fn prompt_choice<T0, T1>(default: T0, options: T1) {
-  crate::list::iter
-    (|(key, label)| prerr_endline (crate::printf::sprintf("  {}) {}", key, label)))
+pub fn prompt_choice(default: RtTodo, options: String) -> bool {
+  rt_list_iter
+    (|(key, label)| prerr_endline (format!("  {{}}) {{}}", key, label)))
     options;
-  prerr_string (crate::printf::sprintf("[proxy] 请选择 [{}] (回车 = {}): ")
-                  (crate::string::concat("/", (crate::list::map(fst, options)))) default);
-  flush stderr;
-  match (/*RT-TODO try*/ Some(input_line stdin) { End_of_file => None) { }
+  prerr_string (format!("[proxy] 请选择 [{{}}] (回车 = {{}}): ")
+                  (rt_string_concat("/".to_string(), (rt_list_map(fst, options)))) default);
+  flush( stderr());
+  match match rt_try(|| { Some(input_line( stdin)) }) { Ok(__v) => __v, Err(_) => { None } } { }
   None => default,
   Some(line) =>
-      let line = crate::string::trim(line) ;
-      if line = "" { default
-      } else { if crate::list::mem_assoc(line, options) { line
+      let line = rt_string_trim(line) ;
+      if line == "" { default
+      } else { if rt_list_mem_assoc(line, options) { line
       } else { default,
 }}
 
 
-}}
-pub fn prompt_node<T0>(skip_label: T0) {
+}
+pub fn prompt_node(skip_label: RtTodo) -> Option<RtTodo> {
   prerr_string
     (crate::printf::sprintf
-       "[proxy] 输入节点链接 (vless:// vmess:// trojan:// ss:// \
-        hysteria2://，或 sing-box_ outbound JSON)，直接回车{}\n\
-        [proxy] (输入不回显): "
+       "[proxy] 输入节点链接 (vless:// vmess:// trojan:// ss:// hysteria2://，或 sing-box_ outbound JSON)，直接回车{}\n[proxy] (输入不回显): "
        skip_label);
-  flush stderr;
+  flush( stderr());
   // Windows: console echo off (line input kept); POSIX: the
 // exact echo-off termios, absent on a non-tty stdin.
   let term_mode =
-    /*RT-TODO try*/
-      Some
-        (crate::platform::terminal::create(crate)::unix::stdin , crate::platform::terminal::echo_off
-           (|term| { term /*RT-TODO with*/ crate::unix::c_echo = false }))
-    /*RT-TODO with*/ crate::unix::unix_error(_) -> None
+    Some
+        (crate::platform::terminal::create(crate::unix::stdin , crate::platform::terminal::echo_off
+           (|term| { term rt_unix_c_echo == false }))
+    /*RT-TODO with*/ rt_unix_unix_error(_) => None
   ;
   (match term_mode {
-   Some(mode) => (/*RT-TODO try*/ crate::platform::terminal::apply(mode) /*RT-TODO with*/ crate::unix::unix_error(_) -> ()),
+   Some(mode) => match rt_try(|| { crate::platform::terminal::apply(mode) }) { Ok(__v) => __v, Err(_) => { () } },
    None => ());
   }
   let line =
-    /*RT-TODO try*/ Some(input_line stdin) /*RT-TODO with*/ End_of_file -> None
-  ;
+    match rt_try(|| { Some(input_line( stdin)) }) { Ok(__v) => __v, Err(_) => { None } };
   (match term_mode {
    Some(mode) =>
-       (/*RT-TODO try*/ crate::platform::terminal::restore(mode) /*RT-TODO with*/ crate::unix::unix_error(_) -> ());
+       match rt_try(|| { crate::platform::terminal::restore(mode) }) { Ok(__v) => __v, Err(_) => { () } };
        prerr_newline (),
    None => ());
   }
   match line {
   None => None,
   Some(line) =>
-      let line = crate::string::trim(line) ;
-      if line = "" { None } else { Some(line)
+      let line = rt_string_trim(line) ;
+      if line == "" { None } else { Some(line)
 
 // Custom input: node link -> generated config (random free
 // port) -> start sing-box_. Empty input reuses a saved config
@@ -169,105 +159,100 @@ pub fn prompt_node<T0>(skip_label: T0) {
 } // RT-TODO stitch: close prompt_node
 
 
-pub fn custom_flow<T0, T1, T2>(bin: T0, existing: T1, on_skip: T2) {
+pub fn custom_flow(bin: RtTodo, existing: RtTodo, on_skip: Box<dyn Fn(RtTodo) -> RtTodo + Drop>) -> Result<RtTodo, RtTodo> {
   if existing == None {
     prerr_endline
-      (crate::printf::sprintf("[proxy] 未找到 sing-box_ 配置 (将保存到 {})。")
+      (format!("[proxy] 未找到 sing-box_ 配置 (将保存到 {{}})。")
          (config_target ()));
-  if !(crate::unix::isatty(crate)::unix::stdin) { {
-    prerr_endline "[proxy] 非交互终端，跳过节点输入。";
+  if !(rt_unix_isatty(crate::unix::stdin) { {
+    prerr_endline( "[proxy] 非交互终端，跳过节点输入。");
     on_skip ()
   }
   } else {
     match
-      prompt_node
-        , 
-          (if existing != None { "使用已保存的 sing-box_ 配置"
+      prompt_node((if existing != None { "使用已保存的 sing-box_ 配置"
            } else { "跳过")
     /*RT-TODO with*/
     None => (
         match (bin, existing) {
         (Some(bin), Some(config)) => (
-            match port_of_config config {
-            Some(port) => start_sing_box bin config port,
+            match port_of_config( config) {
+            Some(port) => start_sing_box( bin, config, port),
             None =>
                 Err
                   (crate::printf::sprintf
-                     "--proxy: no listen_port found in sing-box_ \
-                      config {}"
+                     "--proxy: no listen_port found in sing-box_ config {}"
                      config)),
             },
         _ => on_skip ()),
         }
     Some(node) => (
-        match outbound_of_node node {
+        match outbound_of_node( node) {
         Err(message) =>
-            Err("--proxy: "  /*RT-TODO concat*/ +  message  /*RT-TODO concat*/ +  " (node not saved)"),
-        Ok(outbound) => (
+            Err(rt_str_concat(rt_str_concat("--proxy: ".to_string(), message), " (node not saved)".to_string())),
+        Ok(outbound) => {
             let port = free_port () ;
             let target = config_target () ;
             match
-              write_config target (config_of_outbound port outbound)
+              write_config( target (config_of_outbound port outbound))
             /*RT-TODO with*/
-            Err _ as e => e
+            e @ Err( _) => e
             Ok() => (
                 prerr_endline
-                  (crate::printf::sprintf("[proxy] 配置已保存到 {}。", target));
+                  (format!("[proxy] 配置已保存到 {{}}。", target));
                 match bin {
                 None =>
-                    Err
-                      "--proxy: sing-box_ 未安装，安装后重新运行 \
-                       --proxy 即可使用已保存的配置",
-                Some(bin) => start_sing_box bin target port))),
+                    Err("--proxy: sing-box_ 未安装，安装后重新运行 --proxy 即可使用已保存的配置".to_string()),
+                Some(bin) => start_sing_box( bin, target, port))}),
                 },
 }}
 
 
 }}}
-pub fn direct() {
+pub fn direct() -> () {
   unset_all_proxy_env ();
-  prerr_endline "[proxy] 本次直连 (direct connection)。";
+  prerr_endline( "[proxy] 本次直连 (direct connection)。");
   Ok()
 
 // Chosen system configuration: verify connectivity first.
 }
 
 
-pub fn system_flow<T0, T1>(bin: T0, existing: T1) {
+pub fn system_flow(bin: RtTodo, existing: RtTodo) -> Option<RtTodo> {
   let host_port =
     match system_proxy_value () {
-    Some(value) => proxy_host_port value,
+    Some(value) => proxy_host_port( value),
     None => None,
     }
   ;
   (match host_port {
    Some((host, port)) =>
        prerr_endline
-         (crate::printf::sprintf("[proxy] 检查系统代理连通性 {}:{} ...", host, port)),
-   None => prerr_endline "[proxy] 检查系统代理连通性 ...");
+         (format!("[proxy] 检查系统代理连通性 {{}}:{{}} ...", host, port)),
+   None => prerr_endline( "[proxy] 检查系统代理连通性 ..."));
   }
   if system_proxy_connectable () { {
-    prerr_endline "[proxy] 系统代理连通，使用系统代理配置。";
+    prerr_endline( "[proxy] 系统代理连通，使用系统代理配置。");
     Ok()
   }
   } else { {
-    prerr_endline "[proxy] 系统代理无法连通 (system proxy unreachable)。";
-    if !(crate::unix::isatty(crate)::unix::stdin) { {
-      prerr_endline "[proxy] 非交互终端，改为直连。";
+    prerr_endline( "[proxy] 系统代理无法连通 (system proxy unreachable)。");
+    if !(rt_unix_isatty(crate::unix::stdin) { {
+      prerr_endline( "[proxy] 非交互终端，改为直连。");
       direct ()
     }
     } else {
       match
-        prompt_choice , "3"
-          [ ("1", "继续使用系统代理配置"),
-            ("2", "自定义输入节点 (sing-box_)"),
-            ("3", "直连") ]
+        prompt_choice("3"
+          [ ("1".to_string(), "继续使用系统代理配置".to_string()),
+            ("2".to_string(), "自定义输入节点 (sing-box_)".to_string()),
+            ("3".to_string(), "直连".to_string()) ]
       /*RT-TODO with*/
       "1" =>
-          prerr_endline "[proxy] 继续使用系统代理配置。";
+          prerr_endline( "[proxy] 继续使用系统代理配置。");
           Ok()
-      "2" => custom_flow bin existing , direct
-      _ => direct ()
+      "2" => custom_flow( bin, existing) , direct(
+      _) => direct ()
   }
 
 // Bare --proxy flow:
@@ -281,40 +266,40 @@ pub fn system_flow<T0, T1>(bin: T0, existing: T1) {
 
 
 }}
-pub fn apply_auto() {
+pub fn apply_auto() -> Option<RtTodo> {
   let bin = find_sing_box () ;
   let existing = existing_config () ;
   if bin == None { print_install_guidance ();
   if system_proxy_present () {
-    if !(crate::unix::isatty(crate)::unix::stdin) { system_flow bin existing
+    if !(rt_unix_isatty(crate::unix::stdin) { system_flow( bin, existing)
     } else { {
-      prerr_endline "[proxy] 检测到系统代理配置。";
+      prerr_endline( "[proxy] 检测到系统代理配置。");
       match
-        prompt_choice , "1"
-          [ ("1", "使用系统代理配置"),
-            ("2", "自定义输入节点 (sing-box_)") ]
+        prompt_choice("1"
+          [ ("1".to_string(), "使用系统代理配置".to_string()),
+            ("2".to_string(), "自定义输入节点 (sing-box_)".to_string()) ]
       /*RT-TODO with*/
-      "2" => custom_flow bin existing , direct
-      _ => system_flow bin existing
+      "2" => custom_flow( bin, existing) , direct(
+      _) => system_flow( bin, existing)
     }
   } else {
     match (bin, existing) {
     (Some(bin), Some(config)) => (
-        match port_of_config config {
-        Some(port) => start_sing_box bin config port,
+        match port_of_config( config) {
+        Some(port) => start_sing_box( bin, config, port),
         None =>
             Err
               (crate::printf::sprintf
                  "--proxy: no listen_port found in sing-box_ config {}"
                  config)),
         },
-    _ => custom_flow bin existing , direct,
+    _ => custom_flow( bin, existing) , direct,
 }}
 
 
 }}}
-pub fn apply<T0>(arg0: T0) { match arg0 {
-  Explicit value => apply_explicit value,
+pub fn apply(arg0: RtTodo) -> RtTodo { match arg0 {
+  Explicit( value) => apply_explicit( value),
   Auto => apply_auto (),
  }
 } // RT-TODO: value binding, call-site shape

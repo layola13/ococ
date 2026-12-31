@@ -31,7 +31,7 @@ pub fn chat_body(request: &ChatRequest) -> Result<Json, Error> {
     // AlibabaChat always passes cacheControl(); Qwen models place
     // system+messages breakpoints, manual hints lower on any model.
     let placeholder = |message: &ChatMessage| -> provider_openai::Message {
-        use provider_openai::Message as M;
+        use crate::provider_openai::Message as M;
         match message {
             ChatMessage::Chat_system(text) => M::System(text.clone()),
             ChatMessage::Chat_system_update(text) => {
@@ -212,9 +212,9 @@ pub struct MessagesRequest {
     pub top_p: Option<f64>,
     pub top_k: Option<i64>,
     pub native: Json,
-    pub cache: Option<cache_policy::Policy>,
-    pub cache_explicit: Option<cache_policy::Explicit>,
-    pub cache_manual: cache_policy::Manual,
+    pub cache: Option<crate::ai_core::cache_policy::Policy>,
+    pub cache_explicit: Option<crate::ai_core::cache_policy::Explicit>,
+    pub cache_manual: crate::ai_core::cache_policy::Manual,
 }
 
 pub fn default_messages_request(
@@ -234,14 +234,14 @@ pub fn default_messages_request(
         native: Json::Object(Vec::new()),
         cache: None,
         cache_explicit: None,
-        cache_manual: cache_policy::empty_manual(),
+        cache_manual: crate::ai_core::cache_policy::empty_manual(),
     }
 }
 
 // OCaml name is _lower_messages_message (unused elsewhere in the
 // module; messages_body has its own cached lowering).
 pub fn _lower_messages_message(message: &MessagesMessage) -> Json {
-    use provider_anthropic::Message as M;
+    use crate::provider_anthropic::Message as M;
     // RT-TODO: provider_anthropic::lower_message optional arg
     // (?provider): assumed positional (provider, message), with
     // the OCaml default "anthropic" passed explicitly.
@@ -358,7 +358,7 @@ pub fn messages_body(request: &MessagesRequest) -> Result<Json, Error> {
     };
     let placeholder =
         |message: &MessagesMessage| -> provider_anthropic::Message {
-            use provider_anthropic::Message as M;
+            use crate::provider_anthropic::Message as M;
             match message {
                 MessagesMessage::Messages_system_update(text) => {
                     M::System_update(text.clone())

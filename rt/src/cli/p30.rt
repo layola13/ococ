@@ -5,693 +5,631 @@ pub type RtAny = String;
 
 // RT-TODO: continuation of root_tui (scope fixed in compile loop)
 pub fn root_tui_cont2() -> RtAny {
-                     since we loaded it; merge its turns first or
-                     our new message collides on seq and is lost */
-                  ignore ( crate_::session_store::reload ctx.store session.crate::session::id);
-                  persist_session ctx session;
-                  match ctx.wired with
-                  | Some wired ->
-                      ignore
-                        ( crate_::sqlite_store::claim_session ( crate_::store_wiring::db wired)
-                           session.crate::session::id)
-                  | None -> ());
-              on_turn_settled = persist_session ctx;
-              on_session_changed =
-                (fun session ->
-                  current_session = session;
-                  (match crate::session_store::get ctx.store session.crate::session::id with
-                   | Some recorded when recorded == session -> ()
-                   | _ -> ignore ( crate_::session_store::put ctx.store session)));
-              on_catalog_needed = (fun () -> catalog_wanted = true);
-              on_refresh_data =
-                (fun kind ->
-                  /* bounded: a slow catalog fetch/decode serves the
-                     models already in state within 3s and re-feeds
-                     when it lands, instead of holding the picker on
-                     its empty state (keys already stay live: this
-                     runs on the refresh lane) */
-                  if *catalog_wanted then
-                    ignore (ensure_catalog_deadline ctx 3.0);
-                  Some
-                    (match kind with
-                     | Poly::Models -> models_data ()
-                     | Poly::Diff -> diff_data ()
-                     | Poly::Stats -> stats_data ()
-                     | Poly::Full -> build_data ()));
-              on_startup_data =
-                (fun () ->
-                  rt_mutex_lock startup_data_mutex;
-                  let data =
-                    match *startup_data with
-                    | [] -> None
-                    | data :: rest ->
-                        startup_data = rest;
-                        Some data
-                  ;
-                  rt_mutex_unlock startup_data_mutex;
-                  data);
-              on_rename_submit =
-                (fun session_id title ->
-                  match crate::session_store::get ctx.store session_id with
-                  | None -> Error ("Session not found: " + session_id)
-                  | Some target ->
-                      if title = "" then {
-                        /* /rename with no argument: title.generate
-                           regenerates instead of storing an empty
-                           title (routes/session rename run) */
-                        (match
-                           match target.crate::session::model with
-                           | Some _ as model -> model
-                           | None -> (, current_session).crate::session::model
-                         with
-                         | Some model ->
-                             maybe_generate_title ctx regenerate: true
-                               session: target ~model ();
-                             Ok ()
-                         | None ->
-                             Error
-                               "no model available to generate a title")
-                      }
-                      else {
-                        target.crate::session::title <- Some title;
-                        crate::session::touch target;
-                        persist_session ctx target;
-                        notify_title_changed ~session_id ~title;
-                        Ok ()
-                      });
-              on_session_delete =
-                (fun session_id ->
-                  let result_ =
-                    match ctx.wired with
-                    | Some wired ->
-                        crate::result::map_error crate::store_wiring::error_to_string
-                          ( crate_::store_wiring::remove_session wired session_id)
-                    | None -> (
-                        match crate::session_store::remove ctx.store session_id with
-                        | Ok () -> Ok ()
-                        | Error (crate::session_store::Not_found id) ->
-                            Error ("Session not found: " + id))
-                  ;
-                  (match result with
-                   | Ok () ->
-                       /* upstream id override + save-limit state
-                          die with the session (memory only) */
-                       crate::upstream_session::clear ctx.upstream_session_ids
-                         session_id;
-                       rt_mutex_lock ctx.save_limits_mutex;
-                       rt_hashtbl_remove ctx.save_limits session_id;
-                       rt_hashtbl_remove ctx.save_limit_forced_model
-                         session_id;
-                       rt_mutex_unlock ctx.save_limits_mutex;
-                       rt_mutex_lock ctx.priten_auto_mutex;
-                       rt_hashtbl_remove ctx.priten_auto session_id;
-                       rt_mutex_unlock ctx.priten_auto_mutex;
-                       crate::console_watch::on_session_deleted session_id;
-                       crate::browser_tools::on_session_deleted session_id;
-                       crate::goal_wire::notify_deleted session_id;
-                       crate::claude_agent::remove getenv: rt_sys_getenv_opt
-                         storage: ( crate_::claude_agent::default_storage ())
-                         session_id;
-                       crate::tui_wiring::save_pinned
-                         (rt_list_filter
-                            (fun pinned -> pinned != session_id)
-                            ( crate_::tui_wiring::load_pinned ()))
-                   | Error _ -> ());
-                  result);
-              on_connect_selected =
-                (fun state _value ->
-                  /* provider.connect entry: return to the model
-                     picker after sign-in, refresh the integration
-                     snapshot the dialog just opened with */
-                  (match connect_executor with
-                   | Some executor ->
-                       crate::connect_exec::set_on_connected executor
-                         (Some
-                            (fun integration_id state ->
-                              crate::tui_app::open_after_sign_in state integration_id));
-                       crate::tui_app::set_integrations state
-                         ( crate_::connect_exec::integrations executor)
-                       |> fun state -> crate::tui_app::open_dialog state crate::tui_app::Connect
-                   | None -> state));
-              on_connect_prompt_warning =
-                (fun state ->
-                  /* promptModelWarning entry: DialogIntegration with
-                     no onConnected return -- signing in just closes */
-                  (match connect_executor with
-                   | Some executor ->
-                       crate::connect_exec::set_on_connected executor None;
-                       crate::tui_app::set_integrations state
-                         ( crate_::connect_exec::integrations executor)
-                       |> fun state -> crate::tui_app::open_dialog state crate::tui_app::Connect
-                   | None -> state));
-              on_mcp_toggle =
-                (fun name done_ ->
-                  /* dialogs/mcp.rs toggle: connected disconnects,
-                     anything else (re)connects; async like the
-                     original client call, done_ settles the loading
-                     mark (finally) and carries the error to toast
-                     (call.catch(toast.error)) */
-                  ignore (mcp_servers ());
-                  match *mcp_registry_cache with
-                  | None -> done_ None
-                  | Some registry -> (
-                      match crate::mcp_wiring::find registry name with
-                      | None -> done_ None
-                      | Some server ->
-                          let connected = server.crate::mcp_wiring::status = crate::mcp::Connected ;
-                          ignore
-                            (rt_thread_create
-                               (fun () ->
-                                 done_
-                                   (try
-                                      if connected then {
-                                        ignore
-                                          ( crate_::mcp_wiring::disconnect_one registry
-                                             name);
-                                        None
-                                      }
-                                      else
-                                        match
-                                          crate::mcp_wiring::connect_one registry name
-                                        with
-                                        | Ok () -> None
-                                        | Error message -> Some message
-                                    with e -> Some ( crate_::printexc::to_string e)))
-                               ())));
-              on_mcp_sign_in =
-                (fun state integration server ->
-                  match connect_executor with
-                  | Some executor ->
-                      crate::connect_exec::set_on_connected executor
-                        (Some
-                           (fun _integration_id state ->
-                             /* dialog-mcp.tsx: DialogMcp
-                                initialServer=server.name */
-                             crate::tui_app::open_mcp_focused state server));
-                      let state =
-                        crate::tui_app::set_integrations state
-                          ( crate_::connect_exec::integrations executor)
-                      ;
-                      let state, action =
-                        crate::tui_app::open_connect_auto state integration
-                      ;
-                      (match action with
-                       | crate::tui_app::Continue -> state
-                       | action -> crate::connect_exec::handle executor state action)
-                  | None -> state);
-              on_connect_action =
-                (fun state action ->
-                  match connect_executor with
-                  | Some executor -> crate::connect_exec::handle executor state action
-                  | None -> state);
-              on_connect_poll =
-                (fun state ->
-                  match connect_executor with
-                  | Some executor -> crate::connect_exec::poll executor state
-                  | None -> (state, false));
-              on_secret_submit =
-                (fun name value ->
-                  match
-                    env_secret_set session: *current_session ctx ~name
-                      scope: crate::tool_hooks::Env_secret.Project ~value
-                  with
-                  | Ok _ -> Ok ()
-                  | Error message -> Error message);
-              on_secret_remove =
-                (fun name ->
-                  env_secret_remove session: *current_session ctx ~name
-                    scope: crate::tool_hooks::Env_secret.Project);
-              on_plugin_action =
-                (fun command ->
-                  match *plugin_action_hook with
-                  | Some action -> action ctx command
-                  | None -> Ok None);
-              on_plugin_pending_dialogs =
-                (fun on_dialog ->
-                  match *tui_plugin_pending_dialogs_hook with
-                  | Some present -> present on_dialog
-                  | None -> (false, []));
-              on_automations_fetch =
-                (fun directory done_ ->
-                  ignore
-                    (rt_thread_create
-                       (fun () ->
-                         let creatable =
-                           ctx.config.crate::config::automations != Some false
-                         ;
-                         let result_ =
-                           match
-                             automation_request
-                               automations_enabled: creatable
-                               "experimental.automation.list"
-                               query: [ ("directory", directory) ] ()
-                           with
-                           | Ok (Some (crate::json::Array items)) ->
-                               Ok
-                                 (rt_list_map crate::tui_automations::row_of_json
-                                    items)
-                           | Ok _ -> Ok []
-                           | Error message -> Error message
-                         ;
-                         done_ (result, creatable))
-                       ()));
-              on_automation_action =
-                (fun id act done_ ->
-                  ignore
-                    (rt_thread_create
-                       (fun () ->
-                         let operation =
-                           match act with
-                           | Poly::Pause -> "experimental.automation.pause"
-                           | Poly::Resume -> "experimental.automation.resume"
-                           | Poly::Run -> "experimental.automation.run"
-                           | Poly::Delete -> "experimental.automation.delete"
-                         ;
-                         let result_ =
-                           automation_request
-                             automations_enabled: 
-                               (ctx.config.crate::config::automations != Some false)
-                             operation params: [ ("automationID", id) ] ()
-                         ;
-                         done_
-                           (match result with
-                            | Ok data ->
-                                ( rt_option_map crate::tui_automations::row_of_json
-                                    data,
-                                  None )
-                            | Error message -> (None, Some message)))
-                       ()));
-              on_permission_mode =
-                (fun permission ->
-                  auto = permission = "autoaccept";
-                  plugin_permission_auto = *auto);
-              on_plugin_panel_close =
-                (fun () ->
-                  match *tui_plugin_panel_close_hook with
-                  | Some close -> close ()
-                  | None -> ());
-              on_plugin_slots =
-                (fun input ->
-                  /* Idle-tick poll on the UI thread: a refresh thread
-                     holds build_data_mutex for a whole full build
-                     (git scans, catalog projections), and blocking
-                     here queued keystrokes behind it -- the first-key
-                     echo lag at startup. Serve the last texts while a
-                     build is in flight; the next tick re-polls. */
-                  /* Never unlock a mutex this thread did not
-                     acquire: the old else-branch unlocked
-                     build_data_mutex even when try_lock failed
-                     because a refresh thread held it, breaking
-                     its mutual exclusion (the mid-turn ticker
-                     polls slots every 125ms, so the race is
-                     routine while a build runs). */
-                  if not (rt_mutex_try_lock build_data_mutex) then
-                    (*last_plugin_slot_texts, [])
-                  else if not (rt_mutex_try_lock plugin_pipe_mutex) then {
-                    rt_mutex_unlock build_data_mutex;
-                    (*last_plugin_slot_texts, [])
-                  }
-                  else
-                    crate::fun::protect
-                      finally: (fun () ->
-                        rt_mutex_unlock plugin_pipe_mutex;
-                        rt_mutex_unlock build_data_mutex)
-                      (fun () ->
-                        match *tui_plugin_slots_hook with
-                        | Some slots ->
-                            let texts, events = slots input ;
-                            last_plugin_slot_texts = texts;
-                            (texts, events)
-                        | None -> ([], [])));
-              on_plugin_command =
-                (fun on_dialog on_toast id input session_id ->
-                  rt_mutex_lock plugin_pipe_mutex;
-                  crate::fun::protect
-                    finally: (fun () -> rt_mutex_unlock plugin_pipe_mutex)
-                    (fun () ->
-                      match *tui_plugin_dispatch_hook with
-                      | Some dispatch ->
-                          dispatch on_dialog on_toast id input session_id
-                      | None -> ([], None, None, None, None, None, None)));
-              on_service_restart =
-                (fun () ->
-                  match
-                    crate::service::restart ~version
-                      command: 
-                        [ self_executable (); "serve"; "--service" ]
-                      ()
-                  with
-                  | Ok _endpoint -> Ok ()
-                  | Error message -> Error message);
-              on_location_reload =
-                (fun () ->
-                  match *config_reload_hook with
-                  | Some reload ->
-                      reload ctx paths: ( crate_::platform::paths::current ())
-                        ~directory
-                  | None -> Ok ());
-              on_workspace_delete =
-                (fun directory ->
-                  let wiring, project =
-                    workspace_wiring_for_session ctx *current_session
-                  ;
-                  ignore
-                    ( crate_::worktree::remove wiring.crate::worktree_wire::service project
-                       {
-                         crate::worktree::project_id =
-                           *current_session.crate::session::projectID;
-                         directory;
-                         force = false;
-                       }));
-              on_workspace_refresh =
-                (fun () ->
-                  let wiring, project =
-                    workspace_wiring_for_session ctx *current_session
-                  ;
-                  ignore
-                    ( crate_::worktree::refresh wiring.crate::worktree_wire::service project));
-              on_open_new_worktree =
-                (fun project_id name ->
-                  /* dialog-open.tsx onConfirm: worktree.create then
-                     navigate home at the created directory */
-                  let wiring, _current =
-                    workspace_wiring_for_session ctx *current_session
-                  ;
-                  let checkout =
-                    match ctx.wired with
-                    | Some wired -> (
-                        match
-                          crate::sqlite_store::get_project ( crate_::store_wiring::db wired)
-                            project_id
-                        with
-                        | Ok (Some project) -> Some project.crate::sqlite_store::worktree
-                        | _ -> None)
-                    | None -> None
-                  ;
-                  match checkout with
-                  | None -> Error "Unable to determine project"
-                  | Some checkout ->
-                      let project =
-                        crate::cli_wire::worktree_project
-                          db: (rt_option_map crate::store_wiring::db ctx.wired)
-                          id: project_id worktree: checkout
-                      ;
-                      (match
-                         crate::worktree::create wiring.crate::worktree_wire::service project
-                           {
-                             crate::worktree::project_id;
-                             from = Some checkout;
-                             branch = None;
-                             directory = None;
-                             name;
-                           }
-                       with
-                       | Error error -> Error ( crate_::worktree::error_message error)
-                       | Ok created ->
-                           let fresh =
-                             crate::session::create_new projectID: project_id
-                               location: 
-                                 {
-                                   crate::session::directory = created.crate::worktree::directory;
-                                   workspaceID = None;
-                                 }
-                               ()
-                           ;
-                           ignore ( crate_::session_store::put ctx.store fresh);
-                           /* home draft at the new location: no row
-                              until the first prompt, like the
-                              original home route */
-                           current_session = fresh;
-                           Ok fresh));
-              on_workspace_move =
-                (fun state mode selection ->
-                  let session = *current_session ;
-                  let directory_result =
-                    match selection with
-                    | crate::worktree::Directory { directory; _ } -> Ok directory
-                    | crate::worktree::New name ->
-                        let wiring, project =
-                          workspace_wiring_for_session ctx session
-                        ;
-                        (match
-                           crate::worktree::create wiring.crate::worktree_wire::service
-                             project
-                             {
-                               crate::worktree::project_id =
-                                 session.crate::session::projectID;
-                               from = Some project.crate::worktree::worktree;
-                               branch = None;
-                               directory = None;
-                               name =
-                                 (if rt_string_trim name = "" then None
-                                  else Some (rt_string_trim name));
-                             }
-                         with
-                         | Ok created -> Ok created.crate::worktree::directory
-                         | Error error ->
-                             Error ( crate_::worktree::error_message error))
-                  ;
-                  match directory_result with
-                  | Error _ as e -> e
-                  | Ok directory ->
-                      if mode = Poly::Move || state.crate::tui_app::workspace_recovery
-                      then
-                        match move_session_to ctx session directory with
-                        | Ok moved ->
-                            current_session = moved;
-                            Ok moved
-                        | Error _ as e -> e
-                      else
-                        /* ordinary Enter: navigate home at the
-                           location (new empty session there) */
-                        let home =
-                          match
-                            ( crate_::platform::paths::current ()).crate::platform::paths::home
-                          with
-                          | "" -> directory
-                          | home -> home
-                        ;
-                        (match
-                           crate::session_deep::resolve_destination
-                             session_directory: 
-                               session.crate::session::location.directory
-                             ~home directory
-                         with
-                         | Error
-                             (crate::session_deep::Destination_not_found directory) ->
-                             Error
-                               ("Directory does not exist: " + directory)
-                         | Error
-                             (crate::session_deep::Destination_not_directory
-                                directory) ->
-                             Error ("Not a directory: " + directory)
-                         | Ok destination ->
-                             let fresh =
-                               crate::session::create_new
-                                 projectID: destination.project_id
-                                 location: 
-                                   {
-                                     crate::session::directory =
-                                       destination.directory;
-                                     workspaceID =
-                                       destination.workspace_id;
-                                   }
-                                 subpath: destination.subpath ()
-                             ;
-                             ignore ( crate_::session_store::put ctx.store fresh);
-                             /* home draft: no row until first prompt */
-                             current_session = fresh;
-                             Ok fresh));
-              on_cd_directory =
-                (fun _state input ->
-                  /* prompt/index.tsx session.cd: session.move with
-                     the raw input; on success the recent is touched
-                     under the SOURCE project */
-                  let session = *current_session ;
-                  let source_project_id = session.crate::session::projectID ;
-                  match move_session_to ctx session input with
-                  | Ok moved ->
-                      current_session = moved;
-                      crate::tui_wiring::directory_recents_touch source_project_id
-                        moved.crate::session::location.directory;
-                      Ok moved
-                  | Error _ as e -> e);
-              on_directory_recent_remove =
-                (fun directory ->
-                  crate::tui_wiring::directory_recents_remove
-                    *current_session.crate::session::projectID directory);
-              on_command =
-                (fun name ->
-                  if name = "session.compact" then {
-                    /* Manual /compact must reach the session: admit
-                       + wake on the live session, not just a toast. */
-                    compact_session_tui ctx *current_session.crate::session::id;
-                    true
-                  }
-                  else if name = "goal" || rt_string_starts_with prefix: "goal:" name
-                  then
-                    let goal_text =
-                      if rt_string_length name > 5 then
-                        rt_string_sub name 5 (rt_string_length name - 5)
-                      else ""
-                    ;
-                    match goal_of ctx with
-                    | Some goal ->
-                        ignore
-                          ( crate_::goal_wire::execute goal
-                             session_id: *current_session.crate::session::id
-                             {
-                               crate::goal_wire::text = goal_text;
-                               files = [];
-                               agents = [];
-                               skills = [];
-                               delivery = crate::session_runner::Steer;
-                             });
-                        true
-                    | None -> true
-                  else if rt_string_starts_with prefix: "memory:" name then {
-                    let args =
-                      rt_string_sub name 7 (rt_string_length name - 7)
-                    ;
-                    crate::tui_app::notify_memory_result
-                      (apply_memory_command ctx args);
-                    true
-                  }
-                  else if name = "kill-currentsession:" then {
-                    /* user addition 2026-12-31: stop the foreign
-                       terminal driving this session (cooperative,
-                       then TERM) off the UI thread; result toasts
-                       through the memory-result mailbox */
-                    let session_id = *current_session.crate::session::id ;
-                    ignore
-                      (rt_thread_create
-                         (fun () ->
-                           let result_ =
-                             try
-                               match crate::session_claim::kill_foreign session_id with
-                               | crate::session_claim::No_foreign ->
-                                   Ok
-                                     "No other terminal is driving this \
-                                      session; nothing to kill"
-                               | crate::session_claim::Owned_by_self ->
-                                   Ok
-                                     "This terminal is driving the \
-                                      session; nothing to kill"
-                               | crate::session_claim::Released_cooperative pid ->
-                                   Ok
-                                     (Printf.sprintf
-                                        "Stopped the other terminal \
-                                         (pid %d); you can continue here"
-                                        pid)
-                               | crate::session_claim::Released_term pid ->
-                                   Ok
-                                     (Printf.sprintf
-                                        "Terminated the other terminal \
-                                         (pid %d); you can continue here"
-                                        pid)
-                               | crate::session_claim::Failed message -> Error message
-                             with exn -> Error (Printexc.to_string exn)
-                           in
-                           Tui_app.notify_memory_result result)
-                         ());
-                    true
-                  end
-                  else if String.starts_with ~prefix:"fps:" name then begin
-                    let args =
-                      String.sub name 4 (String.length name - 4)
-                    in
-                    Tui_app.notify_memory_result (apply_fps_command args);
-                    true
-                  end
-                  else if String.starts_with ~prefix:"btw:" name then {
-                    /* btw.tsx: session.generate with the side-question
-                       instructions, off the UI thread; the result
-                       mailbox opens the Answer dialog / error toast
-                       and settles the pending spinner */
-                    let question =
-                      rt_string_sub name 4 (rt_string_length name - 4)
-                    in
-                    let session_id = *current_session.crate::session::id in
-                    ignore
-                      (rt_thread_create
-                         (fun () ->
-                           let result_ =
-                             try
-                               match
-                                 generate_for_session ctx ~session_id
-                                   prompt: 
-                                     ( crate_::tui_app::btw_generate_prompt question)
-                                   payload: crate::json::Null
-                               with
-                               | Ok (crate::json::Object fields) -> (
-                                   match rt_list_assoc_opt "text" fields with
-                                   | Some (crate::json::String text) -> Ok text
-                                   | _ -> Ok "")
-                               | Ok _ -> Ok ""
-                               | Error message -> Error message
-                             with exn -> Error ( crate_::printexc::to_string exn)
-                           ;
-                           crate::tui_app::notify_btw_result ~question result)
-                         ());
-                    true
-                  }
-                  else true);
-            }
-          ~transport session
-      ;
-      /* Exit persist must not mint a row for a never-prompted home
-         draft (session.new/clear target included): the original
-         creates the session on first submit, so an unused draft
-         leaves nothing behind. One empty row per startup otherwise
-         accumulates and shadows the real session for --continue. */
-      let persist_unless_draft session =
-        if not ( crate_::session_store::is_draft ctx.store session) then
-          persist_session ctx session
-      ;
-      persist_unless_draft *current_session;
-      if *current_session != session then persist_unless_draft session;
-      let pending = crate::tui_wiring::take_pending_mode () ;
-      (match pending with
-       | Some (mode, descriptor) ->
-           pending_frontend =
-             Some (mode, *current_session.crate::session::id, descriptor)
-       | None -> ());
-      /* app.tsx epilogue banner, printed after the TUI closes (not
-         when switching frontends on the same session) */
-      let epilogue = crate::tui_wiring::take_epilogue () ;
-      (match (epilogue, pending) with
-       | Some (session_info, updated_version), None -> (
-           match
-             crate::tui::epilogue_text session: session_info ?updated_version ()
-           with
-           | Some text -> print_endline text
-           | None -> ())
-       | _ -> ());
-      close_context ctx;
-      code
+      panic!("RT-STUB: root_tui_cont2 body stitch (match/if nesting) - original below")
+// RT-STUB-BODY:                      since we loaded it; merge its turns first or
+// RT-STUB-BODY:                      our new message collides on seq and is lost */
+// RT-STUB-BODY:                   ignore ( crate::session_store::reload(ctx.store, session.id));
+// RT-STUB-BODY:                   persist_session ctx session;
+// RT-STUB-BODY:                   match ctx.wired {
+// RT-STUB-BODY:                    Some(wired) => (
+// RT-STUB-BODY:                       ignore
+// RT-STUB-BODY:                         ( crate::sqlite_store::claim_session(( crate::store_wiring::db(wired)), session.id))
+// RT-STUB-BODY:                   )  None => ( ()) } );
+// RT-STUB-BODY:               on_turn_settled = persist_session ctx;
+// RT-STUB-BODY:               on_session_changed =
+// RT-STUB-BODY:                 (|session|
+// RT-STUB-BODY:                   current_session = session;
+// RT-STUB-BODY:                   (match crate::session_store::get(ctx.store, session.id) {
+// RT-STUB-BODY:                     Some(recorded) if recorded == session => ( ()
+// RT-STUB-BODY:                    )  _ => ( ignore ( crate::session_store::put(ctx.store, session))) } ));
+// RT-STUB-BODY:               on_catalog_needed = (|| catalog_wanted = true);
+// RT-STUB-BODY:               on_refresh_data =
+// RT-STUB-BODY:                 (|kind|
+// RT-STUB-BODY:                   /* bounded: a slow catalog fetch/decode serves the
+// RT-STUB-BODY:                      models already in state within 3s and re-feeds
+// RT-STUB-BODY:                      when it lands, instead of holding the picker on
+// RT-STUB-BODY:                      its empty state (keys already stay live: this
+// RT-STUB-BODY:                      runs on the refresh lane) */
+// RT-STUB-BODY:                   if *catalog_wanted then
+// RT-STUB-BODY:                     ignore (ensure_catalog_deadline ctx 3.0);
+// RT-STUB-BODY:                   Some((match kind {
+// RT-STUB-BODY:                       [Poly, Models @ ..] => ( models_data()
+// RT-STUB-BODY:                      )  [Poly, Diff @ ..] => ( diff_data()
+// RT-STUB-BODY:                      )  [Poly, Stats @ ..] => ( stats_data()
+// RT-STUB-BODY:                      )  [Poly, Full @ ..] => ( build_data()) } )));
+// RT-STUB-BODY:               on_startup_data =
+// RT-STUB-BODY:                 (||
+// RT-STUB-BODY:                   rt_mutex_lock(startup_data_mutex);
+// RT-STUB-BODY:                   let data =
+// RT-STUB-BODY:                     match *startup_data {
+// RT-STUB-BODY:                      [] => ( None
+// RT-STUB-BODY:                     )  [data, rest @ ..] => (
+// RT-STUB-BODY:                         startup_data = rest;
+// RT-STUB-BODY:                         Some(data)
+// RT-STUB-BODY:                   ) } ;
+// RT-STUB-BODY:                   rt_mutex_unlock(startup_data_mutex);
+// RT-STUB-BODY:                   data);
+// RT-STUB-BODY:               on_rename_submit =
+// RT-STUB-BODY:                 (|session_id, title|
+// RT-STUB-BODY:                   match crate::session_store::get(ctx.store, session_id) with
+// RT-STUB-BODY:                   | None -> Err("Session not found: " + session_id)
+// RT-STUB-BODY:                   | Some(target) ->
+// RT-STUB-BODY:                       if title = "" then {
+// RT-STUB-BODY:                         /* /rename with no argument: title.generate
+// RT-STUB-BODY:                            regenerates instead of storing an empty
+// RT-STUB-BODY:                            title (routes/session rename run) */
+// RT-STUB-BODY:                         (match
+// RT-STUB-BODY:                            match target.model {
+// RT-STUB-BODY:                             Some(_) as model => ( model
+// RT-STUB-BODY:                            )  None => ( (, current_session).model
+// RT-STUB-BODY:                          with
+// RT-STUB-BODY:                          )  Some(model) => (
+// RT-STUB-BODY:                              maybe_generate_title ctx regenerate: true
+// RT-STUB-BODY:                                session: target ~model();
+// RT-STUB-BODY:                              Ok()
+// RT-STUB-BODY:                          )  None => (
+// RT-STUB-BODY:                              Err("no model available to generate a title")) } )
+// RT-STUB-BODY:                       }
+// RT-STUB-BODY:                       else {
+// RT-STUB-BODY:                         target.title <- Some(title);
+// RT-STUB-BODY:                         crate::session::touch(target);
+// RT-STUB-BODY:                         persist_session ctx target;
+// RT-STUB-BODY:                         notify_title_changed ~session_id ~title;
+// RT-STUB-BODY:                         Ok()
+// RT-STUB-BODY:                       });
+// RT-STUB-BODY:               on_session_delete =
+// RT-STUB-BODY:                 (|session_id|
+// RT-STUB-BODY:                   let result_ =
+// RT-STUB-BODY:                     match ctx.wired with
+// RT-STUB-BODY:                     | Some(wired) ->
+// RT-STUB-BODY:                         crate::result::map_error(crate::store_wiring::error_to_string, ( crate::store_wiring::remove_session(wired, session_id)))
+// RT-STUB-BODY:                     | None -> (
+// RT-STUB-BODY:                         match crate::session_store::remove(ctx.store, session_id) {
+// RT-STUB-BODY:                          Ok() => ( Ok()
+// RT-STUB-BODY:                         )  Err(crate::session_store::Not_found(id)) => (
+// RT-STUB-BODY:                             Err("Session not found: " + id)) } )
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   (match result {
+// RT-STUB-BODY:                     Ok() => (
+// RT-STUB-BODY:                        /* upstream id override + save-limit state
+// RT-STUB-BODY:                           die with the session (memory only) */
+// RT-STUB-BODY:                        crate::upstream_session::clear(ctx.upstream_session_ids, session_id);
+// RT-STUB-BODY:                        rt_mutex_lock(ctx.save_limits_mutex);
+// RT-STUB-BODY:                        rt_hashtbl_remove(ctx.save_limits, session_id);
+// RT-STUB-BODY:                        rt_hashtbl_remove(ctx.save_limit_forced_model, session_id);
+// RT-STUB-BODY:                        rt_mutex_unlock(ctx.save_limits_mutex);
+// RT-STUB-BODY:                        rt_mutex_lock(ctx.priten_auto_mutex);
+// RT-STUB-BODY:                        rt_hashtbl_remove(ctx.priten_auto, session_id);
+// RT-STUB-BODY:                        rt_mutex_unlock(ctx.priten_auto_mutex);
+// RT-STUB-BODY:                        crate::console_watch::on_session_deleted(session_id);
+// RT-STUB-BODY:                        crate::browser_tools::on_session_deleted(session_id);
+// RT-STUB-BODY:                        crate::goal_wire::notify_deleted(session_id);
+// RT-STUB-BODY:                        crate::claude_agent::remove(rt_sys_getenv_opt, ( crate::claude_agent::default_storage()), session_id);
+// RT-STUB-BODY:                        crate::tui_wiring::save_pinned((rt_list_filter((|pinned| pinned != session_id), ( crate::tui_wiring::load_pinned()))))
+// RT-STUB-BODY:                    )  Err(_) => ( ()) } );
+// RT-STUB-BODY:                   result);
+// RT-STUB-BODY:               on_connect_selected =
+// RT-STUB-BODY:                 (|state, _value|
+// RT-STUB-BODY:                   /* provider.connect entry: return to the model
+// RT-STUB-BODY:                      picker after sign-in, refresh the integration
+// RT-STUB-BODY:                      snapshot the dialog just opened with */
+// RT-STUB-BODY:                   (match connect_executor {
+// RT-STUB-BODY:                     Some(executor) => (
+// RT-STUB-BODY:                        crate::connect_exec::set_on_connected(executor, (Some((|integration_id, state|
+// RT-STUB-BODY:                               crate::tui_app::open_after_sign_in(state, integration_id)))));
+// RT-STUB-BODY:                        crate::tui_app::set_integrations(state, ( crate::connect_exec::integrations(executor)))
+// RT-STUB-BODY:                        |> |state| crate::tui_app::open_dialog(state, crate::tui_app::Connect)
+// RT-STUB-BODY:                    )  None => ( state) } ));
+// RT-STUB-BODY:               on_connect_prompt_warning =
+// RT-STUB-BODY:                 (|state|
+// RT-STUB-BODY:                   /* promptModelWarning entry: DialogIntegration with
+// RT-STUB-BODY:                      no onConnected return -- signing in just closes */
+// RT-STUB-BODY:                   (match connect_executor {
+// RT-STUB-BODY:                     Some(executor) => (
+// RT-STUB-BODY:                        crate::connect_exec::set_on_connected(executor) None;
+// RT-STUB-BODY:                        crate::tui_app::set_integrations(state, ( crate::connect_exec::integrations(executor)))
+// RT-STUB-BODY:                        |> |state| crate::tui_app::open_dialog(state, crate::tui_app::Connect)
+// RT-STUB-BODY:                    )  None => ( state) } ));
+// RT-STUB-BODY:               on_mcp_toggle =
+// RT-STUB-BODY:                 (|name, done_|
+// RT-STUB-BODY:                   /* dialogs/mcp.rs toggle: connected disconnects,
+// RT-STUB-BODY:                      anything else (re)connects; async like the
+// RT-STUB-BODY:                      original client call, done_ settles the loading
+// RT-STUB-BODY:                      mark (finally) and carries the error to toast
+// RT-STUB-BODY:                      (call.catch(toast.error)) */
+// RT-STUB-BODY:                   ignore (mcp_servers());
+// RT-STUB-BODY:                   match *mcp_registry_cache with
+// RT-STUB-BODY:                   | None -> done_ None
+// RT-STUB-BODY:                   | Some(registry) -> (
+// RT-STUB-BODY:                       match crate::mcp_wiring::find(registry, name) with
+// RT-STUB-BODY:                       | None -> done_ None
+// RT-STUB-BODY:                       | Some(server) ->
+// RT-STUB-BODY:                           let connected = server.status = crate::mcp::Connected ;
+// RT-STUB-BODY:                           ignore
+// RT-STUB-BODY:                             (rt_thread_create((||
+// RT-STUB-BODY:                                  done_
+// RT-STUB-BODY:                                    (try
+// RT-STUB-BODY:                                       if connected then {
+// RT-STUB-BODY:                                         ignore
+// RT-STUB-BODY:                                           ( crate::mcp_wiring::disconnect_one(registry, name));
+// RT-STUB-BODY:                                         None
+// RT-STUB-BODY:                                       }
+// RT-STUB-BODY:                                       else
+// RT-STUB-BODY:                                         match
+// RT-STUB-BODY:                                           crate::mcp_wiring::connect_one(registry, name)
+// RT-STUB-BODY:                                         {
+// RT-STUB-BODY:                                          Ok() => ( None
+// RT-STUB-BODY:                                         )  Err(message) => ( Some(message)
+// RT-STUB-BODY:                                     with e -> Some( crate::printexc::to_string(e))) } )), ()))));
+// RT-STUB-BODY:               on_mcp_sign_in =
+// RT-STUB-BODY:                 (|state, integration, server|
+// RT-STUB-BODY:                   match connect_executor with
+// RT-STUB-BODY:                   | Some(executor) ->
+// RT-STUB-BODY:                       crate::connect_exec::set_on_connected(executor, (Some((|_integration_id, state|
+// RT-STUB-BODY:                              /* dialog-mcp.tsx: DialogMcp
+// RT-STUB-BODY:                                 initialServer=server.name */
+// RT-STUB-BODY:                              crate::tui_app::open_mcp_focused(state, server)))));
+// RT-STUB-BODY:                       let state =
+// RT-STUB-BODY:                         crate::tui_app::set_integrations(state, ( crate::connect_exec::integrations(executor)))
+// RT-STUB-BODY:                       ;
+// RT-STUB-BODY:                       let state, action =
+// RT-STUB-BODY:                         crate::tui_app::open_connect_auto(state, integration)
+// RT-STUB-BODY:                       ;
+// RT-STUB-BODY:                       (match action {
+// RT-STUB-BODY:                         [crate, tui_app, Continue @ ..] => ( state
+// RT-STUB-BODY:                        )  action => ( crate::connect_exec::handle(executor, state, action)) } )
+// RT-STUB-BODY:                   | None -> state);
+// RT-STUB-BODY:               on_connect_action =
+// RT-STUB-BODY:                 (|state, action|
+// RT-STUB-BODY:                   match connect_executor {
+// RT-STUB-BODY:                    Some(executor) => ( crate::connect_exec::handle(executor, state, action)
+// RT-STUB-BODY:                   )  None => ( state) } );
+// RT-STUB-BODY:               on_connect_poll =
+// RT-STUB-BODY:                 (|state|
+// RT-STUB-BODY:                   match connect_executor {
+// RT-STUB-BODY:                    Some(executor) => ( crate::connect_exec::poll(executor, state)
+// RT-STUB-BODY:                   )  None => ( (state, false)) } );
+// RT-STUB-BODY:               on_secret_submit =
+// RT-STUB-BODY:                 (|name, value|
+// RT-STUB-BODY:                   match
+// RT-STUB-BODY:                     env_secret_set session: *current_session ctx ~name
+// RT-STUB-BODY:                       scope: crate::tool_hooks::Env_secret.Project ~value
+// RT-STUB-BODY:                   {
+// RT-STUB-BODY:                    Ok(_) => ( Ok()
+// RT-STUB-BODY:                   )  Err(message) => ( Err(message)) } );
+// RT-STUB-BODY:               on_secret_remove =
+// RT-STUB-BODY:                 (|name|
+// RT-STUB-BODY:                   env_secret_remove session: *current_session ctx ~name
+// RT-STUB-BODY:                     scope: crate::tool_hooks::Env_secret.Project);
+// RT-STUB-BODY:               on_plugin_action =
+// RT-STUB-BODY:                 (|command|
+// RT-STUB-BODY:                   match *plugin_action_hook {
+// RT-STUB-BODY:                    Some(action) => ( action ctx command
+// RT-STUB-BODY:                   )  None => ( Ok None) } );
+// RT-STUB-BODY:               on_plugin_pending_dialogs =
+// RT-STUB-BODY:                 (|on_dialog|
+// RT-STUB-BODY:                   match *tui_plugin_pending_dialogs_hook {
+// RT-STUB-BODY:                    Some(present) => ( present on_dialog
+// RT-STUB-BODY:                   )  None => ( (false, vec![])) } );
+// RT-STUB-BODY:               on_automations_fetch =
+// RT-STUB-BODY:                 (|directory, done_|
+// RT-STUB-BODY:                   ignore
+// RT-STUB-BODY:                     (rt_thread_create((||
+// RT-STUB-BODY:                          let creatable =
+// RT-STUB-BODY:                            ctx.config.automations != Some false
+// RT-STUB-BODY:                          ;
+// RT-STUB-BODY:                          let result_ =
+// RT-STUB-BODY:                            match
+// RT-STUB-BODY:                              automation_request
+// RT-STUB-BODY:                                automations_enabled: creatable
+// RT-STUB-BODY:                                "experimental.automation.list"
+// RT-STUB-BODY:                                query: [ ("directory", directory) ] ()
+// RT-STUB-BODY:                            {
+// RT-STUB-BODY:                             Ok(Some(crate::json::Array(items))) => (
+// RT-STUB-BODY:                                Ok((rt_list_map(crate::tui_automations::row_of_json, items)))
+// RT-STUB-BODY:                            )  Ok(_) => ( Ok(vec![])
+// RT-STUB-BODY:                            )  Err(message) => ( Err(message)
+// RT-STUB-BODY:                          ) } ;
+// RT-STUB-BODY:                          done_ (result, creatable)), ())));
+// RT-STUB-BODY:               on_automation_action =
+// RT-STUB-BODY:                 (|id, act, done_|
+// RT-STUB-BODY:                   ignore
+// RT-STUB-BODY:                     (rt_thread_create((||
+// RT-STUB-BODY:                          let operation =
+// RT-STUB-BODY:                            match act with
+// RT-STUB-BODY:                            | Poly::Pause -> "experimental.automation.pause"
+// RT-STUB-BODY:                            | Poly::Resume -> "experimental.automation.resume"
+// RT-STUB-BODY:                            | Poly::Run -> "experimental.automation.run"
+// RT-STUB-BODY:                            | Poly::Delete -> "experimental.automation.delete"
+// RT-STUB-BODY:                          ;
+// RT-STUB-BODY:                          let result_ =
+// RT-STUB-BODY:                            automation_request
+// RT-STUB-BODY:                              automations_enabled: 
+// RT-STUB-BODY:                                (ctx.config.automations != Some false)
+// RT-STUB-BODY:                              operation params: [ ("automationID", id) ] ()
+// RT-STUB-BODY:                          ;
+// RT-STUB-BODY:                          done_
+// RT-STUB-BODY:                            (match result {
+// RT-STUB-BODY:                              Ok(data) => (
+// RT-STUB-BODY:                                 ( rt_option_map(crate::tui_automations::row_of_json, data),
+// RT-STUB-BODY:                                   None )
+// RT-STUB-BODY:                             )  Err(message) => ( (None, Some(message))) } )), ())));
+// RT-STUB-BODY:               on_permission_mode =
+// RT-STUB-BODY:                 (|permission|
+// RT-STUB-BODY:                   auto = permission = "autoaccept";
+// RT-STUB-BODY:                   plugin_permission_auto = *auto);
+// RT-STUB-BODY:               on_plugin_panel_close =
+// RT-STUB-BODY:                 (||
+// RT-STUB-BODY:                   match *tui_plugin_panel_close_hook {
+// RT-STUB-BODY:                    Some(close) => ( close()
+// RT-STUB-BODY:                   )  None => ( ()) } );
+// RT-STUB-BODY:               on_plugin_slots =
+// RT-STUB-BODY:                 (|input|
+// RT-STUB-BODY:                   /* Idle-tick poll on the UI thread: a refresh thread
+// RT-STUB-BODY:                      holds build_data_mutex for a whole full build
+// RT-STUB-BODY:                      (git scans, catalog projections), and blocking
+// RT-STUB-BODY:                      here queued keystrokes behind it -- the first-key
+// RT-STUB-BODY:                      echo lag at startup. Serve the last texts while a
+// RT-STUB-BODY:                      build is in flight; the next tick re-polls. */
+// RT-STUB-BODY:                   /* Never unlock a mutex this thread did not
+// RT-STUB-BODY:                      acquire: the old else-branch unlocked
+// RT-STUB-BODY:                      build_data_mutex even when try_lock failed
+// RT-STUB-BODY:                      because a refresh thread held it, breaking
+// RT-STUB-BODY:                      its mutual exclusion (the mid-turn ticker
+// RT-STUB-BODY:                      polls slots every 125ms, so the race is
+// RT-STUB-BODY:                      routine while a build runs). */
+// RT-STUB-BODY:                   if not (rt_mutex_try_lock(build_data_mutex)) then
+// RT-STUB-BODY:                     (*last_plugin_slot_texts, vec![])
+// RT-STUB-BODY:                   else if not (rt_mutex_try_lock(plugin_pipe_mutex)) then {
+// RT-STUB-BODY:                     rt_mutex_unlock(build_data_mutex);
+// RT-STUB-BODY:                     (*last_plugin_slot_texts, vec![])
+// RT-STUB-BODY:                   }
+// RT-STUB-BODY:                   else
+// RT-STUB-BODY:                     crate::fun::protect((||
+// RT-STUB-BODY:                         rt_mutex_unlock(plugin_pipe_mutex);
+// RT-STUB-BODY:                         rt_mutex_unlock(build_data_mutex)), (||
+// RT-STUB-BODY:                         match *tui_plugin_slots_hook {
+// RT-STUB-BODY:                          Some(slots) => (
+// RT-STUB-BODY:                             let texts, events = slots input ;
+// RT-STUB-BODY:                             last_plugin_slot_texts = texts;
+// RT-STUB-BODY:                             (texts, events)
+// RT-STUB-BODY:                         )  None => ( (vec![], vec![])) } )));
+// RT-STUB-BODY:               on_plugin_command =
+// RT-STUB-BODY:                 (|on_dialog, on_toast, id, input, session_id|
+// RT-STUB-BODY:                   rt_mutex_lock(plugin_pipe_mutex);
+// RT-STUB-BODY:                   crate::fun::protect((|| rt_mutex_unlock(plugin_pipe_mutex)), (||
+// RT-STUB-BODY:                       match *tui_plugin_dispatch_hook {
+// RT-STUB-BODY:                        Some(dispatch) => (
+// RT-STUB-BODY:                           dispatch on_dialog on_toast id input session_id
+// RT-STUB-BODY:                       )  None => ( (vec![], None, None, None, None, None, None)) } )));
+// RT-STUB-BODY:               on_service_restart =
+// RT-STUB-BODY:                 (||
+// RT-STUB-BODY:                   match
+// RT-STUB-BODY:                     crate::service::restart(version, vec![ self_executable(), "serve", "--service" ], ())
+// RT-STUB-BODY:                   {
+// RT-STUB-BODY:                    Ok(_endpoint) => ( Ok()
+// RT-STUB-BODY:                   )  Err(message) => ( Err(message)) } );
+// RT-STUB-BODY:               on_location_reload =
+// RT-STUB-BODY:                 (||
+// RT-STUB-BODY:                   match *config_reload_hook {
+// RT-STUB-BODY:                    Some(reload) => (
+// RT-STUB-BODY:                       reload ctx paths: ( crate::platform::paths::current())
+// RT-STUB-BODY:                         ~directory
+// RT-STUB-BODY:                   )  None => ( Ok()) } );
+// RT-STUB-BODY:               on_workspace_delete =
+// RT-STUB-BODY:                 (|directory|
+// RT-STUB-BODY:                   let wiring, project =
+// RT-STUB-BODY:                     workspace_wiring_for_session ctx *current_session
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   ignore
+// RT-STUB-BODY:                     ( crate::worktree::remove(wiring.service, project, {
+// RT-STUB-BODY:                          crate::worktree::project_id =
+// RT-STUB-BODY:                            *current_session.projectID;
+// RT-STUB-BODY:                          directory;
+// RT-STUB-BODY:                          force = false;
+// RT-STUB-BODY:                        })));
+// RT-STUB-BODY:               on_workspace_refresh =
+// RT-STUB-BODY:                 (||
+// RT-STUB-BODY:                   let wiring, project =
+// RT-STUB-BODY:                     workspace_wiring_for_session ctx *current_session
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   ignore
+// RT-STUB-BODY:                     ( crate::worktree::refresh(wiring.service, project)));
+// RT-STUB-BODY:               on_open_new_worktree =
+// RT-STUB-BODY:                 (|project_id, name|
+// RT-STUB-BODY:                   /* dialog-open.tsx onConfirm: worktree.create then
+// RT-STUB-BODY:                      navigate home at the created directory */
+// RT-STUB-BODY:                   let wiring, _current =
+// RT-STUB-BODY:                     workspace_wiring_for_session ctx *current_session
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   let checkout =
+// RT-STUB-BODY:                     match ctx.wired with
+// RT-STUB-BODY:                     | Some(wired) -> (
+// RT-STUB-BODY:                         match
+// RT-STUB-BODY:                           crate::sqlite_store::get_project(( crate::store_wiring::db(wired)), project_id)
+// RT-STUB-BODY:                         {
+// RT-STUB-BODY:                          Ok(Some(project)) => ( Some(project.worktree)
+// RT-STUB-BODY:                         )  _ => ( None) } )
+// RT-STUB-BODY:                     | None -> None
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   match checkout with
+// RT-STUB-BODY:                   | None -> Err("Unable to determine project")
+// RT-STUB-BODY:                   | Some(checkout) ->
+// RT-STUB-BODY:                       let project =
+// RT-STUB-BODY:                         crate::cli_wire::worktree_project((rt_option_map(crate::store_wiring::db, ctx.wired)), project_id, checkout)
+// RT-STUB-BODY:                       ;
+// RT-STUB-BODY:                       (match
+// RT-STUB-BODY:                          crate::worktree::create(wiring.service, project, {
+// RT-STUB-BODY:                              crate::worktree::project_id;
+// RT-STUB-BODY:                              from = Some(checkout);
+// RT-STUB-BODY:                              branch = None;
+// RT-STUB-BODY:                              directory = None;
+// RT-STUB-BODY:                              name;
+// RT-STUB-BODY:                            })
+// RT-STUB-BODY:                        {
+// RT-STUB-BODY:                         Err(error) => ( Err( crate::worktree::error_message(error))
+// RT-STUB-BODY:                        )  Ok(created) => (
+// RT-STUB-BODY:                            let fresh =
+// RT-STUB-BODY:                              crate::session::create_new(project_id, {
+// RT-STUB-BODY:                                    crate::session::directory = created.directory;
+// RT-STUB-BODY:                                    workspaceID = None;
+// RT-STUB-BODY:                                  }, ())
+// RT-STUB-BODY:                            ;
+// RT-STUB-BODY:                            ignore ( crate::session_store::put(ctx.store, fresh));
+// RT-STUB-BODY:                            /* home draft at the new location: no row
+// RT-STUB-BODY:                               until the first prompt, like the
+// RT-STUB-BODY:                               original home route */
+// RT-STUB-BODY:                            current_session = fresh;
+// RT-STUB-BODY:                            Ok(fresh)) } ));
+// RT-STUB-BODY:               on_workspace_move =
+// RT-STUB-BODY:                 (|state, mode, selection|
+// RT-STUB-BODY:                   let session = *current_session ;
+// RT-STUB-BODY:                   let directory_result =
+// RT-STUB-BODY:                     match selection with
+// RT-STUB-BODY:                     | crate::worktree::Directory { directory; _ } -> Ok(directory)
+// RT-STUB-BODY:                     | crate::worktree::New(name) ->
+// RT-STUB-BODY:                         let wiring, project =
+// RT-STUB-BODY:                           workspace_wiring_for_session ctx session
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         (match
+// RT-STUB-BODY:                            crate::worktree::create(wiring.service, project, {
+// RT-STUB-BODY:                                crate::worktree::project_id =
+// RT-STUB-BODY:                                  session.projectID;
+// RT-STUB-BODY:                                from = Some(project.worktree);
+// RT-STUB-BODY:                                branch = None;
+// RT-STUB-BODY:                                directory = None;
+// RT-STUB-BODY:                                name =
+// RT-STUB-BODY:                                  (if rt_string_trim(name) = "" { None
+// RT-STUB-BODY:                                   } else { Some(rt_string_trim(name)) } );
+// RT-STUB-BODY:                              })
+// RT-STUB-BODY:                          {
+// RT-STUB-BODY:                           Ok(created) => ( Ok(created.directory)
+// RT-STUB-BODY:                          )  Err(error) => (
+// RT-STUB-BODY:                              Err( crate::worktree::error_message(error))) } )
+// RT-STUB-BODY:                   ;
+// RT-STUB-BODY:                   match directory_result with
+// RT-STUB-BODY:                   | Err(_) as e -> e
+// RT-STUB-BODY:                   | Ok(directory) ->
+// RT-STUB-BODY:                       if mode = Poly::Move || state.workspace_recovery
+// RT-STUB-BODY:                       then
+// RT-STUB-BODY:                         match move_session_to ctx session directory with
+// RT-STUB-BODY:                         | Ok(moved) ->
+// RT-STUB-BODY:                             current_session = moved;
+// RT-STUB-BODY:                             Ok(moved)
+// RT-STUB-BODY:                         | Err(_) as e -> e
+// RT-STUB-BODY:                       else
+// RT-STUB-BODY:                         /* ordinary Enter: navigate home at the
+// RT-STUB-BODY:                            location (new empty session there) */
+// RT-STUB-BODY:                         let home =
+// RT-STUB-BODY:                           match
+// RT-STUB-BODY:                             ( crate::platform::paths::current()).paths::home
+// RT-STUB-BODY:                           with
+// RT-STUB-BODY:                           | "" -> directory
+// RT-STUB-BODY:                           | home -> home
+// RT-STUB-BODY:                         ;
+// RT-STUB-BODY:                         (match
+// RT-STUB-BODY:                            crate::session_deep::resolve_destination(session.location.directory, home, directory)
+// RT-STUB-BODY:                          {
+// RT-STUB-BODY:                           Err((crate::session_deep::Destination_not_found(directory))) => (
+// RT-STUB-BODY:                              Err(("Directory does not exist: " + directory))
+// RT-STUB-BODY:                          )  Err((crate::session_deep::Destination_not_directory(directory))) => (
+// RT-STUB-BODY:                              Err("Not a directory: " + directory)
+// RT-STUB-BODY:                          )  Ok(destination) => (
+// RT-STUB-BODY:                              let fresh =
+// RT-STUB-BODY:                                crate::session::create_new(destination.project_id, {
+// RT-STUB-BODY:                                      crate::session::directory =
+// RT-STUB-BODY:                                        destination.directory;
+// RT-STUB-BODY:                                      workspaceID =
+// RT-STUB-BODY:                                        destination.workspace_id;
+// RT-STUB-BODY:                                    }, destination.subpath, ())
+// RT-STUB-BODY:                              ;
+// RT-STUB-BODY:                              ignore ( crate::session_store::put(ctx.store, fresh));
+// RT-STUB-BODY:                              /* home draft: no row until first prompt */
+// RT-STUB-BODY:                              current_session = fresh;
+// RT-STUB-BODY:                              Ok(fresh)) } ));
+// RT-STUB-BODY:               on_cd_directory =
+// RT-STUB-BODY:                 (|_state, input|
+// RT-STUB-BODY:                   /* prompt/index.tsx session.cd: session.move with
+// RT-STUB-BODY:                      the raw input; on success the recent is touched
+// RT-STUB-BODY:                      under the SOURCE project */
+// RT-STUB-BODY:                   let session = *current_session ;
+// RT-STUB-BODY:                   let source_project_id = session.projectID ;
+// RT-STUB-BODY:                   match move_session_to ctx session input {
+// RT-STUB-BODY:                    Ok(moved) => (
+// RT-STUB-BODY:                       current_session = moved;
+// RT-STUB-BODY:                       crate::tui_wiring::directory_recents_touch(source_project_id, moved.location.directory);
+// RT-STUB-BODY:                       Ok(moved)
+// RT-STUB-BODY:                   )  Err(_) as e => ( e) } );
+// RT-STUB-BODY:               on_directory_recent_remove =
+// RT-STUB-BODY:                 (|directory|
+// RT-STUB-BODY:                   crate::tui_wiring::directory_recents_remove(*current_session.projectID, directory));
+// RT-STUB-BODY:               on_command =
+// RT-STUB-BODY:                 (|name|
+// RT-STUB-BODY:                   if name = "session.compact" then {
+// RT-STUB-BODY:                     /* Manual /compact must reach the session: admit
+// RT-STUB-BODY:                        + wake on the live session, not just a toast. */
+// RT-STUB-BODY:                     compact_session_tui ctx *current_session.id;
+// RT-STUB-BODY:                     true
+// RT-STUB-BODY:                   }
+// RT-STUB-BODY:                   else if name = "goal" || rt_string_starts_with("goal:", name)
+// RT-STUB-BODY:                   then
+// RT-STUB-BODY:                     let goal_text =
+// RT-STUB-BODY:                       if rt_string_length(name) > 5 then
+// RT-STUB-BODY:                         rt_string_sub(name, 5, (rt_string_length(name) - 5))
+// RT-STUB-BODY:                       else ""
+// RT-STUB-BODY:                     ;
+// RT-STUB-BODY:                     match goal_of ctx with
+// RT-STUB-BODY:                     | Some(goal) ->
+// RT-STUB-BODY:                         ignore
+// RT-STUB-BODY:                           ( crate::goal_wire::execute(goal, *current_session.id, {
+// RT-STUB-BODY:                                crate::goal_wire::text = goal_text;
+// RT-STUB-BODY:                                files = vec![];
+// RT-STUB-BODY:                                agents = vec![];
+// RT-STUB-BODY:                                skills = vec![];
+// RT-STUB-BODY:                                delivery = crate::session_runner::Steer;
+// RT-STUB-BODY:                              }));
+// RT-STUB-BODY:                         true
+// RT-STUB-BODY:                     | None -> true
+// RT-STUB-BODY:                   else if rt_string_starts_with("memory:", name) then {
+// RT-STUB-BODY:                     let args =
+// RT-STUB-BODY:                       rt_string_sub(name, 7, (rt_string_length(name) - 7))
+// RT-STUB-BODY:                     ;
+// RT-STUB-BODY:                     crate::tui_app::notify_memory_result((apply_memory_command ctx args));
+// RT-STUB-BODY:                     true
+// RT-STUB-BODY:                   }
+// RT-STUB-BODY:                   else if name = "kill-currentsession:" then {
+// RT-STUB-BODY:                     /* user addition 2026-12-31: stop the foreign
+// RT-STUB-BODY:                        terminal driving this session (cooperative,
+// RT-STUB-BODY:                        then TERM) off the UI thread; result toasts
+// RT-STUB-BODY:                        through the memory-result mailbox */
+// RT-STUB-BODY:                     let session_id = *current_session.id ;
+// RT-STUB-BODY:                     ignore
+// RT-STUB-BODY:                       (rt_thread_create((||
+// RT-STUB-BODY:                            let result_ =
+// RT-STUB-BODY:                              try
+// RT-STUB-BODY:                                match crate::session_claim::kill_foreign(session_id) {
+// RT-STUB-BODY:                                 [crate, session_claim, No_foreign @ ..] => (
+// RT-STUB-BODY:                                    Ok
+// RT-STUB-BODY:                                      "No other terminal is driving this \
+// RT-STUB-BODY:                                       session; nothing to kill"
+// RT-STUB-BODY:                                | crate::session_claim::Owned_by_self ->
+// RT-STUB-BODY:                                    Ok
+// RT-STUB-BODY:                                      "This terminal is driving the \
+// RT-STUB-BODY:                                       session; nothing to kill"
+// RT-STUB-BODY:                                | crate::session_claim::Released_cooperative pid ->
+// RT-STUB-BODY:                                    Ok
+// RT-STUB-BODY:                                      (format!
+// RT-STUB-BODY:                                         "Stopped the other terminal \
+// RT-STUB-BODY:                                          (pid %d); you can continue here"
+// RT-STUB-BODY:                                         pid)
+// RT-STUB-BODY:                                | crate::session_claim::Released_term pid ->
+// RT-STUB-BODY:                                    Ok
+// RT-STUB-BODY:                                      (format!
+// RT-STUB-BODY:                                         "Terminated the other terminal \
+// RT-STUB-BODY:                                          (pid %d); you can continue here"
+// RT-STUB-BODY:                                         pid)
+// RT-STUB-BODY:                                | crate::session_claim::Failed message -> Error message
+// RT-STUB-BODY:                              with exn -> Err(Printexc.to_string exn)
+// RT-STUB-BODY:                            in
+// RT-STUB-BODY:                            Tui_app.notify_memory_result result)
+// RT-STUB-BODY:                          ());
+// RT-STUB-BODY:                     true
+// RT-STUB-BODY:                   end
+// RT-STUB-BODY:                   else if rt_string_starts_with ~prefix:"fps:" name then begin
+// RT-STUB-BODY:                     let args =
+// RT-STUB-BODY:                       rt_string_sub name 4 (rt_string_length name - 4)
+// RT-STUB-BODY:                     in
+// RT-STUB-BODY:                     Tui_app.notify_memory_result (apply_fps_command args);
+// RT-STUB-BODY:                     true
+// RT-STUB-BODY:                   end
+// RT-STUB-BODY:                   else if rt_string_starts_with ~prefix:"btw:" name then {
+// RT-STUB-BODY:                     /* btw.tsx: session.generate with the side-question
+// RT-STUB-BODY:                        instructions, off the UI thread; the result
+// RT-STUB-BODY:                        mailbox opens the Answer dialog / error toast
+// RT-STUB-BODY:                        and settles the pending spinner */
+// RT-STUB-BODY:                     let question =
+// RT-STUB-BODY:                       rt_string_sub name 4 (rt_string_length name - 4)
+// RT-STUB-BODY:                     in
+// RT-STUB-BODY:                     let session_id = *current_session.id in
+// RT-STUB-BODY:                     ignore
+// RT-STUB-BODY:                       (rt_thread_create
+// RT-STUB-BODY:                          (fun () ->
+// RT-STUB-BODY:                            let result_ =
+// RT-STUB-BODY:                              try
+// RT-STUB-BODY:                                match
+// RT-STUB-BODY:                                  generate_for_session ctx ~session_id
+// RT-STUB-BODY:                                    prompt: 
+// RT-STUB-BODY:                                      ( crate::tui_app::btw_generate_prompt question)
+// RT-STUB-BODY:                                    payload: crate::json::Null
+// RT-STUB-BODY:                                with
+// RT-STUB-BODY:                                | Ok(crate::json::Object fields) -> (
+// RT-STUB-BODY:                                    match rt_list_assoc_opt "text" fields with
+// RT-STUB-BODY:                                    | Some(crate::json::String text) -> Ok text
+// RT-STUB-BODY:                                    | _ -> Ok "")
+// RT-STUB-BODY:                                | Ok _ -> Ok ""
+// RT-STUB-BODY:                                | Error message -> Error message
+// RT-STUB-BODY:                              with exn -> Err( crate::printexc::to_string exn)
+// RT-STUB-BODY:                            ;
+// RT-STUB-BODY:                            crate::tui_app::notify_btw_result ~question result)
+// RT-STUB-BODY:                          ());
+// RT-STUB-BODY:                     true
+// RT-STUB-BODY:                   }
+// RT-STUB-BODY:                   else true);
+// RT-STUB-BODY:             }
+// RT-STUB-BODY:           ~transport session
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       /* Exit persist must not mint a row for a never-prompted home
+// RT-STUB-BODY:          draft (session.new/clear target included): the original
+// RT-STUB-BODY:          creates the session on first submit, so an unused draft
+// RT-STUB-BODY:          leaves nothing behind. One empty row per startup otherwise
+// RT-STUB-BODY:          accumulates and shadows the real session for --continue. */
+// RT-STUB-BODY:       let persist_unless_draft session =
+// RT-STUB-BODY:         if not ( crate::session_store::is_draft ctx.store session) then
+// RT-STUB-BODY:           persist_session ctx session
+// RT-STUB-BODY:       ;
+// RT-STUB-BODY:       persist_unless_draft *current_session;
+// RT-STUB-BODY:       if *current_session != session then persist_unless_draft session;
+// RT-STUB-BODY:       let pending = crate::tui_wiring::take_pending_mode() ;
+// RT-STUB-BODY:       (match pending with
+// RT-STUB-BODY:        | Some (mode, descriptor) ->
+// RT-STUB-BODY:            pending_frontend =
+// RT-STUB-BODY:              Some (mode, *current_session.id, descriptor)
+// RT-STUB-BODY:        | None -> ());
+// RT-STUB-BODY:       /* app.tsx epilogue banner, printed after the TUI closes (not
+// RT-STUB-BODY:          when switching frontends on the same session) */
+// RT-STUB-BODY:       let epilogue = crate::tui_wiring::take_epilogue() ;
+// RT-STUB-BODY:       (match (epilogue, pending) with
+// RT-STUB-BODY:        | Some (session_info, updated_version), None -> (
+// RT-STUB-BODY:            match
+// RT-STUB-BODY:              crate::tui::epilogue_text session: session_info ?updated_version()
+// RT-STUB-BODY:            with
+// RT-STUB-BODY:            | Some text -> print_endline text
+// RT-STUB-BODY:            | None -> ())
+// RT-STUB-BODY:        | _ -> ());
+// RT-STUB-BODY:       close_context ctx;
+// RT-STUB-BODY:       code
+// RT-STUB-BODY: }
+// RT-STUB-BODY: // RT-TODO stitch: }
+
+// RT-STUB-BODY: /* --- auth / models --- */
+
+// RT-STUB-BODY: /* --- auth login/logout/export/import/switch execution ---
+// RT-STUB-BODY:    Handlers mirror packages/cli/src/commands/handlers/auth/ * .ts:
+// RT-STUB-BODY:    login/logout/switch run the Auth_login flow with clack-shaped
+// RT-STUB-BODY:    output (intro/log/spinner/outro, log.error + outro "Failed" and
+// RT-STUB-BODY:    exit 1 on error, handlePromptErrors); export/import print plain
+// RT-STUB-BODY:    JSON / summary with the error message on stderr and exit 1.
+// RT-STUB-BODY:    Credentials persist through Store_wiring (SQLite) when wired. */
 }
-// RT-TODO stitch: }
-
-/* --- auth / models --- */
-
-/* --- auth login/logout/export/import/switch execution ---
-   Handlers mirror packages/cli/src/commands/handlers/auth/ * .ts:
-   login/logout/switch run the Auth_login flow with clack-shaped
-   output (intro/log/spinner/outro, log.error + outro "Failed" and
-   exit 1 on error, handlePromptErrors); export/import print plain
-   JSON / summary with the error message on stderr and exit 1.
-   Credentials persist through Store_wiring (SQLite) when wired. */
-
 pub fn auth_interactive(_unit: ()) -> RtAny {
-     rt_unix_isatty rt_unix_stdin && rt_unix_isatty rt_unix_stdout
+     rt_unix_isatty(rt_unix_stdin) && rt_unix_isatty(rt_unix_stdout)
 }
 
 // RT-TODO: compile-loop fix: closure
 pub fn clack_lines(prefix: RtAny, message: RtAny) -> RtAny {
-      rt_string_split_on_char '\n' message
-      |> rt_list_iteri (fun index line ->
-             if index = 0 then print! "%s  %s\n" prefix line
-             else print! "\xe2\x94\x82  %s\n" line);
+      rt_list_iteri((|index, line|
+             if index == 0 { print!("{}  {}\n", prefix, line)
+             } else { print!("\xe2\x94\x82  {}\n", line) } ), rt_string_split_on_char(b, '\n', message));
       flush stdout
 }
 
@@ -704,72 +642,65 @@ pub fn clack_lines(prefix: RtAny, message: RtAny) -> RtAny {
    exits 127 in the child (best effort, [Ok]); on Windows
    CreateProcess raises in the parent, reported as [Error]. */
 // RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
-pub fn open_url_detached(url: RtAny) -> RtAny {
-      match crate::platform::open::argv url with
-      | None -> Error "Could not open the browser"
-      | Some argv -> (
+pub fn open_url_detached(url: &str) -> RtAny {
+      match crate::platform::open::argv(url) with
+      | None -> Err("Could not open the browser")
+      | Some(argv) -> (
           let program = argv.(0) ;
           try
             let devnull =
-              rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_CLOEXEC; crate::unix::O_WRONLY ]
+              rt_unix_openfile(crate::platform::process::devnull_path, vec![ crate::unix::O_CLOEXEC, crate::unix::O_WRONLY ])
                 0o600
             ;
-            crate::fun::protect
-              finally: (fun () -> try rt_unix_close devnull with _ -> ())
-              (fun () ->
+            crate::fun::protect((|| match rt_try(|| (rt_unix_close(devnull))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */), (||
                 ignore
-                  ( crate_::platform::process::spawn prog: program ~argv
-                     stdin: rt_unix_stdin stdout: devnull stderr: devnull ());
-                Ok ())
-          with _ -> Error "Could not open the browser")
+                  ( crate::platform::process::spawn prog: program ~argv
+                     stdin: rt_unix_stdin(devnull, devnull, ()));
+                Ok()))
+          with _ -> Err("Could not open the browser"))
 }
 
 // RT-TODO: compile-loop fix: function pattern match
 pub fn auth_emit() -> RtAny {
      function
-      | crate::auth_login::Intro message ->
-          print! "\xe2\x94\x8c  %s\n" message;
+      | crate::auth_login::Intro(message) ->
+          print!("\xe2\x94\x8c  {}\n", message);
           flush stdout
-      | crate::auth_login::Outro message ->
-          print! "\xe2\x94\x82\n\xe2\x94\x94  %s\n\n" message;
+      | crate::auth_login::Outro(message) ->
+          print!("\xe2\x94\x82\n\xe2\x94\x94  {}\n\n", message);
           flush stdout
-      | crate::auth_login::Spinner_start message ->
-          print! "\xe2\x97\x87  %s\n" message;
+      | crate::auth_login::Spinner_start(message) ->
+          print!("\xe2\x97\x87  {}\n", message);
           flush stdout
-      | crate::auth_login::Spinner_stop (message, code) ->
-          clack_lines (if code = 0 then "\xe2\x97\x86" else "\xe2\x96\xa0")
-            message
-      | crate::auth_login::Log_info message -> clack_lines "\xe2\x97\x8f" message
-      | crate::auth_login::Log_step message -> clack_lines "\xe2\x97\x86" message
-      | crate::auth_login::Log_success message -> clack_lines "\xe2\x97\x86" message
-      | crate::auth_login::Log_error message -> clack_lines "\xe2\x96\xa0" message
-      | crate::auth_login::Log_message message -> clack_lines "\xe2\x94\x82" message
-      | crate::auth_login::Open_url url ->
+      | crate::auth_login::Spinner_stop((message, code)) ->
+          clack_lines((if code == 0 { "\xe2\x97\x86" } else { "\xe2\x96\xa0" } ), message)
+      | crate::auth_login::Log_info(message) -> clack_lines("\xe2\x97\x8f", message)
+      | crate::auth_login::Log_step(message) -> clack_lines("\xe2\x97\x86", message)
+      | crate::auth_login::Log_success(message) -> clack_lines("\xe2\x97\x86", message)
+      | crate::auth_login::Log_error(message) -> clack_lines("\xe2\x96\xa0", message)
+      | crate::auth_login::Log_message(message) -> clack_lines("\xe2\x94\x82", message)
+      | crate::auth_login::Open_url(url) ->
           /* ui/prompt.ts openUrl: best effort, URL already printed. */
-          ignore (open_url_detached url)
+          ignore (open_url_detached(url))
 }
 
 pub fn auth_fail(message: RtAny) -> RtAny {
       /* handlePromptErrors: log.error + outro "Failed", exit 1. The
          intro line is absent when the failure precedes intro (the
          requireInteractive checks), matching the original. */
-      print! "\xe2\x94\x82\n";
-      clack_lines "\xe2\x96\xa0" message;
-      print! "\xe2\x94\x82\n\xe2\x94\x94  Failed\n\n";
+      print!("\xe2\x94\x82\n", );
+      clack_lines("\xe2\x96\xa0", message);
+      print!("\xe2\x94\x82\n\xe2\x94\x94  Failed\n\n", );
       flush stdout;
       1
 }
 
 // RT-TODO: compile-loop fix: labelled arguments
-pub fn auth_connections(ctx: RtAny, id: RtAny) -> RtAny {
-      claude_agent_connection_status id
-        ( crate_::auth_models::connections store: ctx.credentials integration_id: id
-        env_names: (provider_env_names ctx id) getenv: rt_sys_getenv_opt
-        shared: 
-          ( crate_::identity_wire::shared_groups
-                 entries: ( crate_::cli_wire::entries_configs ctx.config_entries)
-             provider_id: id)
-        ())
+pub fn auth_connections(ctx: RtAny, id: &str) -> RtAny {
+      claude_agent_connection_status(id, ( crate::auth_models::connections store: ctx.credentials integration_id: id
+        env_names: (provider_env_names(ctx, id)) getenv: rt_sys_getenv_opt(( crate::identity_wire::shared_groups
+                 entries: ( crate::cli_wire::entries_configs(ctx.config_entries))
+             provider_id: id), ())))
 }
 
 /* integration.list equivalent: built-in console/plan/plugin
@@ -781,15 +712,13 @@ pub fn auth_connections(ctx: RtAny, id: RtAny) -> RtAny {
    anthropic is IntegrationNotFound until plugins load. */
 /* JS name.localeCompare approximation: case-insensitive, and
    punctuation weighs after letters (ICU variable weighting puts
-   "ai&" after "AI/ML API", before "AIGROW"); map '&' to '`',
+   "ai&" after "AI/ML API", before "AIGROW") } )); map '&' to '`',
    between '/' and letters. */
 // RT-TODO: compile-loop fix: closure
 pub fn locale_compare_name(a: RtAny, b: RtAny) -> RtAny {
-      let key name =
-        rt_string_map
-          (fun c -> if c = '&' then '`' else rt_char_lowercase_ascii c)
-          name
+      let key = |name|
+        rt_string_map((|c| if c == b'&' { b'`' } else { rt_char_lowercase_ascii(c) } ), name)
       ;
-      let by_key = rt_string_compare (key a) (key b) ;
-      if by_key != 0 then by_key else rt_string_compare a b
-}
+      let by_key = rt_string_compare((key a), (key b)) ;
+      if by_key != 0 { by_key } else { rt_string_compare(a, b)
+ } }

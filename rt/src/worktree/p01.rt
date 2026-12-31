@@ -1,26 +1,39 @@
-// Ported from lib/worktree.ml (ococ 0.1.249), part 01.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/worktree.ml (ococ 0.1.249), part 1 of 3.
 
-/* Worktree/workspace subsystem aligned with opencode:
-   - packages/schema/src/worktree.ts (inputs, Info, Directory, ListEntry,
-     OperationError, crate::event::Updated/Resolved, adopt)
-   - packages/schema/src/worktree-event.ts (Ready/Failed)
-   - packages/schema/src/config/worktree.ts (directory-only config)
-   - packages/core/src/worktree.ts (Vec<Service>/create/remove/refresh,
-     stored-row claim semantics, start command, discard path)
-   - packages/core/src/worktree/{directory,git,strategies,sql}.ts
-   - packages/core/src/git.ts worktree create/remove/list + WorktreeError
-   - packages/core/src/util/slug.ts, session/move.ts (session binding)
-   - packages/protocol/src/groups/worktree.ts + server handlers/worktree.ts
-     (error message mapping, forceRequired)
-   - packages/tui dialog-workspaces.tsx / dialog-worktree-name.tsx /
-     prompt/move.tsx / config/keybind.ts (/worktrees dialog semantics)
-   No invented names, texts, or behavior; gaps are noted at the end. */
+use crate::json::Json;
 
-/* ---------- schema types ---------- */
+pub fn json_find<'a>(key: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(field_name, _)| field_name == key)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
 
+pub fn filename_concat(directory: &str, name: &str) -> String {
+    if directory.is_empty() {
+        name.to_string()
+    } else if directory.ends_with('/') {
+        format!("{}{}", directory, name)
+    } else {
+        format!("{}/{}", directory, name)
+    }
+}
+
+pub fn filename_dirname(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(index) => trimmed[..index].to_string(),
+    }
+}
+
+// ---------- schema types ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct CreateInput {
     pub project_id: String,
     pub from: Option<String>,
@@ -28,855 +41,697 @@ pub struct CreateInput {
     pub directory: Option<String>,
     pub name: Option<String>,
 }
+pub type create_input = CreateInput; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RemoveInput {
     pub project_id: String,
     pub directory: String,
     pub force: bool,
 }
+pub type remove_input = RemoveInput; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Info {
     pub directory: String,
 }
+pub type info = Info; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct DirectoryEntry {
     pub directory: String,
     pub strategy: Option<String>,
 }
+pub type directory_entry = DirectoryEntry; // OCaml type name alias
 
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum ListKind {
+    Root,
+    Worktree,
+}
+pub use ListKind::{Root, Worktree};
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ListEntry {
     pub directory: String,
-    pub kind: RtAny, // RT-TODO polymorphic variant Root|Worktree
+    pub kind: ListKind,
+}
+pub type list_entry = ListEntry; // OCaml type name alias
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum GitOperation {
+    Create,
+    Remove,
+    List,
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Error {
-    Project_not_found(String),
-    Source_directory_not_found { project_id: String, directory: Option<String> },
-    Destination_exists(String),
-    Directory_unavailable(String),
-    Invalid_directory(String),
-    Strategy_unavailable(String),
-    Operation { message: String, force_required: Option<bool> },
-    Git_worktree {
-      operation: RtAny, // RT-TODO poly variant Create/Remove/List
-      directory: Option<String>,
-      message: String,
-      force_required: Option<bool>,
+    ProjectNotFound(String),
+    SourceDirectoryNotFound {
+        project_id: String,
+        directory: Option<String>,
+    },
+    DestinationExists(String),
+    DirectoryUnavailable(String),
+    InvalidDirectory(String),
+    StrategyUnavailable(String),
+    Operation {
+        message: String,
+        force_required: Option<bool>,
+    },
+    GitWorktree {
+        operation: GitOperation,
+        directory: Option<String>,
+        message: String,
+        force_required: bool,
     },
 }
+pub type error = Error; // OCaml type name alias
+pub use Error::{
+    DestinationExists as Destination_exists,
+    DirectoryUnavailable as Directory_unavailable,
+    GitWorktree as Git_worktree,
+    InvalidDirectory as Invalid_directory,
+    Operation,
+    ProjectNotFound as Project_not_found,
+    SourceDirectoryNotFound as Source_directory_not_found,
+    StrategyUnavailable as Strategy_unavailable,
+};
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn error_tag() -> RtAny {
-     function
-      | Project_not_found _ -> "crate::project::NotFoundError"
-      | Source_directory_not_found _ -> "crate::worktree::SourceDirectoryNotFoundError"
-      | Destination_exists _ -> "crate::worktree::DestinationExistsError"
-      | Directory_unavailable _ -> "crate::worktree::DirectoryUnavailableError"
-      | Invalid_directory _ -> "crate::worktree::InvalidDirectoryError"
-      | Strategy_unavailable _ -> "crate::worktree::StrategyUnavailableError"
-      | Operation _ -> "crate::worktree::OperationError"
-      | Git_worktree _ -> "crate::git::WorktreeError"
+pub fn error_tag(error: &Error) -> &'static str {
+    match error {
+        Error::ProjectNotFound(_) => "Project.NotFoundError",
+        Error::SourceDirectoryNotFound { .. } => {
+            "Worktree.SourceDirectoryNotFoundError"
+        }
+        Error::DestinationExists(_) => "Worktree.DestinationExistsError",
+        Error::DirectoryUnavailable(_) => {
+            "Worktree.DirectoryUnavailableError"
+        }
+        Error::InvalidDirectory(_) => "Worktree.InvalidDirectoryError",
+        Error::StrategyUnavailable(_) => "Worktree.StrategyUnavailableError",
+        Error::Operation { .. } => "Worktree.OperationError",
+        Error::GitWorktree { .. } => "Git.WorktreeError",
+    }
 }
 
-/* server/src/handlers/worktree.ts message() + forceRequired extraction */
-// RT-TODO: compile-loop fix: function pattern match
-pub fn error_message() -> RtAny {
-     function
-      | Project_not_found project_id -> "Project not found: " + project_id
-      | Source_directory_not_found { directory = Some directory; _ } ->
-          "Cannot create a worktree from " + directory
-          + ": it is not a checkout of this project that supports worktrees, \
-             such as a git repository"
-      | Source_directory_not_found { project_id; directory = None } ->
-          "Worktree source not found for project: " ^ project_id
-      | Destination_exists directory ->
-          "Worktree destination already exists: " ^ directory
-      | Directory_unavailable directory ->
-          "Worktree directory unavailable: " ^ directory
-      | Invalid_directory directory -> "Invalid worktree directory: " ^ directory
-      | Strategy_unavailable strategy ->
-          "Worktree strategy unavailable: " + strategy
-      | Operation { message; _ } -> message
-      | Git_worktree { message; _ } -> message
+// server/src/handlers/worktree.ts message() + forceRequired extraction
+pub fn error_message(error: &Error) -> String {
+    match error {
+        Error::ProjectNotFound(project_id) => {
+            format!("Project not found: {}", project_id)
+        }
+        Error::SourceDirectoryNotFound {
+            directory: Some(directory),
+            ..
+        } => format!(
+            "Cannot create a worktree from {}: it is not a checkout of this project that supports worktrees, such as a git repository",
+            directory
+        ),
+        Error::SourceDirectoryNotFound {
+            project_id,
+            directory: None,
+        } => format!("Worktree source not found for project: {}", project_id),
+        Error::DestinationExists(directory) => {
+            format!("Worktree destination already exists: {}", directory)
+        }
+        Error::DirectoryUnavailable(directory) => {
+            format!("Worktree directory unavailable: {}", directory)
+        }
+        Error::InvalidDirectory(directory) => {
+            format!("Invalid worktree directory: {}", directory)
+        }
+        Error::StrategyUnavailable(strategy) => {
+            format!("Worktree strategy unavailable: {}", strategy)
+        }
+        Error::Operation { message, .. } => message.clone(),
+        Error::GitWorktree { message, .. } => message.clone(),
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn error_force_required() -> RtAny {
-     function
-      | Operation { force_required; _ } -> force_required
-      | Git_worktree { force_required; _ } -> Some force_required
-      | _ -> None
+pub fn error_force_required(error: &Error) -> Option<bool> {
+    match error {
+        Error::Operation { force_required, .. } => *force_required,
+        Error::GitWorktree { force_required, .. } => Some(*force_required),
+        _ => None,
+    }
 }
 
 /* protocol WorktreeError envelope: _tag/name/data with
    forceRequired null when absent, httpApiStatus 400 */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn error_to_json(error: RtAny) -> RtAny {
-      let data =
-        [ ("message", crate::json::String (error_message error));
-          ( "forceRequired",
-            match error_force_required error with
-            | Some value -> crate::json::Bool value
-            | None -> crate::json::Null ) ]
-      ;
-      crate::json::Object
-        [ ("_tag", crate::json::String "WorktreeError");
-          ("name", crate::json::String "WorktreeError");
-          ("data", crate::json::Object data) ]
+pub fn error_to_json(error: &Error) -> Json {
+    Json::Object(vec![
+        ("_tag".to_string(), Json::String("WorktreeError".to_string())),
+        ("name".to_string(), Json::String("WorktreeError".to_string())),
+        (
+            "data".to_string(),
+            Json::Object(vec![
+                (
+                    "message".to_string(),
+                    Json::String(error_message(error)),
+                ),
+                (
+                    "forceRequired".to_string(),
+                    match error_force_required(error) {
+                        Some(value) => Json::Bool(value),
+                        None => Json::Null,
+                    },
+                ),
+            ]),
+        ),
+    ])
 }
 
-pub fn trim(s: RtAny) -> RtAny {
-      let n = rt_string_length s ;
-      let i = ref 0 and j = ref n ;
-      while *i < n && (s[*i] = ' ' || s[*i] = '\t' || s[*i] = '\n' || s[*i] = '\r') do
-        incr i
-      done;
-      while *j > *i && (s[*j - 1] = ' ' || s[*j - 1] = '\t' || s[*j - 1] = '\n' || s[*j - 1] = '\r') do
-        decr j
-      done;
-      rt_string_sub s *i (*j - *i)
+pub fn trim(text: &str) -> String {
+    text.trim_matches(|c| c == ' ' || c == '\t' || c == '\n' || c == '\r')
+        .to_string()
 }
 
-pub fn is_absolute(path: RtAny) -> RtAny {
-      rt_string_length path > 0
-      && (path[0] = '/'
-          || (rt_string_length path >= 3
-              && path[1] = ':'
-              && (path[2] = '/' || path[2] = '\\')))
+pub fn is_absolute(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    !bytes.is_empty()
+        && (bytes[0] == b'/'
+            || (bytes.len() >= 3
+                && bytes[1] == b':'
+                && (bytes[2] == b'/' || bytes[2] == b'\\')))
 }
 
-/* StrategyID: crate::schema::Trim + non-empty */
-pub fn strategy_id_of_string(s: RtAny) -> RtAny {
-      let s = trim s ;
-      if s = "" then None else Some s
+// StrategyID: Schema.Trim + non-empty
+pub fn strategy_id_of_string(text: &str) -> Option<String> {
+    let text = trim(text);
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn create_input_of_json(json: RtAny) -> RtAny {
-      match crate::json::find "projectID" json with
-      | Some (crate::json::String project_id) ->
-          let opt_string key =
-            match crate::json::find key json with
-            | Some (crate::json::String value) -> Some value
-            | _ -> None
-          ;
-          let branch =
-            match opt_string "branch" with
-            | Some value ->
-                let value = trim value ;
-                if value = "" then None else Some value
-            | None -> None
-          ;
-          Ok
-            {
-              project_id;
-              from = opt_string "from";
-              branch;
-              directory = opt_string "directory";
-              name = opt_string "name";
-            }
-      | _ -> Error "worktree create requires projectID"
+pub fn create_input_of_json(json: &Json) -> Result<CreateInput, String> {
+    match json_find("projectID", json) {
+        Some(Json::String(project_id)) => {
+            let opt_string = |key: &str| match json_find(key, json) {
+                Some(Json::String(value)) => Some(value.clone()),
+                _ => None,
+            };
+            let branch = opt_string("branch").and_then(|value| {
+                let value = trim(&value);
+                if value.is_empty() {
+                    None
+                } else {
+                    Some(value)
+                }
+            });
+            Ok(CreateInput {
+                project_id: project_id.clone(),
+                from: opt_string("from"),
+                branch,
+                directory: opt_string("directory"),
+                name: opt_string("name"),
+            })
+        }
+        _ => Err("worktree create requires projectID".to_string()),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn remove_input_of_json(json: RtAny) -> RtAny {
-      match ( crate_::json::find "projectID" json, crate_::json::find "directory" json) with
-      | Some (crate::json::String project_id), Some (crate::json::String directory) ->
-          let force =
-            match crate::json::find "force" json with Some (crate::json::Bool b) -> b | _ -> false
-          ;
-          Ok { project_id; directory; force }
-      | _ -> Error "worktree remove requires projectID and directory"
+pub fn remove_input_of_json(json: &Json) -> Result<RemoveInput, String> {
+    match (
+        json_find("projectID", json),
+        json_find("directory", json),
+    ) {
+        (Some(Json::String(project_id)), Some(Json::String(directory))) => {
+            let force = match json_find("force", json) {
+                Some(Json::Bool(value)) => *value,
+                _ => false,
+            };
+            Ok(RemoveInput {
+                project_id: project_id.clone(),
+                directory: directory.clone(),
+                force,
+            })
+        }
+        _ => Err("worktree remove requires projectID and directory".to_string()),
+    }
 }
 
-pub fn info_to_json(info: info) -> RtAny {
-      crate::json::Object [ ("directory", crate::json::String info.directory) ]
+pub fn info_to_json(info: &Info) -> Json {
+    Json::Object(vec![(
+        "directory".to_string(),
+        Json::String(info.directory.clone()),
+    )])
 }
 
-// RT-TODO: compile-loop fix: list append, match arms/application
-pub fn directory_entry_to_json(entry: directory_entry) -> RtAny {
-      crate::json::Object
-        ([ ("directory", crate::json::String entry.directory) ]
-        @ (match entry.strategy with
-           | Some strategy -> [ ("strategy", crate::json::String strategy) ]
-           | None -> []))
+pub fn directory_entry_to_json(entry: &DirectoryEntry) -> Json {
+    let mut fields = vec![(
+        "directory".to_string(),
+        Json::String(entry.directory.clone()),
+    )];
+    if let Some(strategy) = &entry.strategy {
+        fields.push((
+            "strategy".to_string(),
+            Json::String(strategy.clone()),
+        ));
+    }
+    Json::Object(fields)
 }
 
-pub fn list_to_json(entries: RtAny) -> RtAny {
-     crate::json::Array (rt_list_map directory_entry_to_json entries)
+pub fn list_to_json(entries: &[DirectoryEntry]) -> Json {
+    Json::Array(entries.iter().map(directory_entry_to_json).collect())
 }
 
 /* events: worktree.updated (ephemeral), worktree.resolved (durable v1),
    worktree.ready / worktree.failed (worktree-event.ts) */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn event_updated_json(project_id: RtAny) -> RtAny {
-      crate::json::Object
-        [
-          ("type", crate::json::String "worktree.updated");
-          ("data", crate::json::Object [ ("projectID", crate::json::String project_id) ]);
-        ]
+pub fn event_updated_json(project_id: &str) -> Json {
+    Json::Object(vec![
+        (
+            "type".to_string(),
+            Json::String("worktree.updated".to_string()),
+        ),
+        (
+            "data".to_string(),
+            Json::Object(vec![(
+                "projectID".to_string(),
+                Json::String(project_id.to_string()),
+            )]),
+        ),
+    ])
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn event_resolved_json(project_id: RtAny, directory: RtAny, previous: RtAny, adopted: RtAny, _unit: ()) -> RtAny {
-      crate::json::Object
-        [
-          ("type", crate::json::String "worktree.resolved");
-          ( "data",
-            crate::json::Object
-              ([
-                 ("projectID", crate::json::String project_id);
-                 ("directory", crate::json::String directory);
-                 ("previous", crate::json::String previous);
-               ]
-              @ (match adopted with
-                 | Some ids ->
-                     [ ("adopted", crate::json::Array (rt_list_map (fun id -> crate::json::String id) ids)) ]
-                 | None -> [])) );
-        ]
+pub fn event_resolved_json(
+    project_id: &str,
+    directory: &str,
+    previous: &str,
+    adopted: Option<&[String]>,
+) -> Json {
+    let mut data = vec![
+        (
+            "projectID".to_string(),
+            Json::String(project_id.to_string()),
+        ),
+        (
+            "directory".to_string(),
+            Json::String(directory.to_string()),
+        ),
+        (
+            "previous".to_string(),
+            Json::String(previous.to_string()),
+        ),
+    ];
+    if let Some(ids) = adopted {
+        data.push((
+            "adopted".to_string(),
+            Json::Array(
+                ids.iter().map(|id| Json::String(id.clone())).collect(),
+            ),
+        ));
+    }
+    Json::Object(vec![
+        (
+            "type".to_string(),
+            Json::String("worktree.resolved".to_string()),
+        ),
+        ("data".to_string(), Json::Object(data)),
+    ])
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
-pub fn event_ready_json(name: RtAny, branch: RtAny, _unit: ()) -> RtAny {
-      crate::json::Object
-        [
-          ("type", crate::json::String "worktree.ready");
-          ( "data",
-            crate::json::Object
-              ([ ("name", crate::json::String name) ]
-              @ (match branch with
-                 | Some branch -> [ ("branch", crate::json::String branch) ]
-                 | None -> [])) );
-        ]
+pub fn event_ready_json(name: &str, branch: Option<&str>) -> Json {
+    let mut data = vec![(
+        "name".to_string(),
+        Json::String(name.to_string()),
+    )];
+    if let Some(branch) = branch {
+        data.push((
+            "branch".to_string(),
+            Json::String(branch.to_string()),
+        ));
+    }
+    Json::Object(vec![
+        (
+            "type".to_string(),
+            Json::String("worktree.ready".to_string()),
+        ),
+        ("data".to_string(), Json::Object(data)),
+    ])
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn event_failed_json(message: RtAny) -> RtAny {
-      crate::json::Object
-        [
-          ("type", crate::json::String "worktree.failed");
-          ("data", crate::json::Object [ ("message", crate::json::String message) ]);
-        ]
+pub fn event_failed_json(message: &str) -> Json {
+    Json::Object(vec![
+        (
+            "type".to_string(),
+            Json::String("worktree.failed".to_string()),
+        ),
+        (
+            "data".to_string(),
+            Json::Object(vec![(
+                "message".to_string(),
+                Json::String(message.to_string()),
+            )]),
+        ),
+    ])
 }
 
 /* config/worktree.ts: directory only, trimmed non-empty; relative to the
    project's primary checkout when not absolute */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn config_directory(primary_checkout: RtAny, json: RtAny) -> RtAny {
-      match crate::json::find "directory" json with
-      | Some (crate::json::String value) ->
-          let value = trim value ;
-          if value = "" then None
-          else if is_absolute value then Some value
-          else Some (rt_filename_concat primary_checkout value)
-      | _ -> None
+pub fn config_directory(primary_checkout: &str, json: &Json) -> Option<String> {
+    match json_find("directory", json) {
+        Some(Json::String(value)) => {
+            let value = trim(value);
+            if value.is_empty() {
+                None
+            } else if is_absolute(&value) {
+                Some(value)
+            } else {
+                Some(filename_concat(primary_checkout, &value))
+            }
+        }
+        _ => None,
+    }
 }
 
-/* ---------- slug (core/src/util/slug.ts + dialog slugify) ---------- */
+// ---------- slug (core/src/util/slug.ts + dialog slugify) ----------
 
-pub fn slug_adjectives() -> RtAny {
-      vec![
-        "brave"; "calm"; "clever"; "cosmic"; "crisp"; "curious"; "eager";
-        "gentle"; "glowing"; "happy"; "hidden"; "jolly"; "kind"; "lucky";
-        "mighty"; "misty"; "neon"; "nimble"; "playful"; "proud"; "quick";
-        "quiet"; "shiny"; "silent"; "stellar"; "sunny"; "swift"; "tidy";
-        "witty";
-      ]
+pub fn slug_adjectives() -> Vec<&'static str> {
+    vec![
+        "brave", "calm", "clever", "cosmic", "crisp", "curious", "eager",
+        "gentle", "glowing", "happy", "hidden", "jolly", "kind", "lucky",
+        "mighty", "misty", "neon", "nimble", "playful", "proud", "quick",
+        "quiet", "shiny", "silent", "stellar", "sunny", "swift", "tidy",
+        "witty",
+    ]
 }
 
-pub fn slug_nouns() -> RtAny {
-      vec![
-        "cabin"; "cactus"; "canyon"; "circuit"; "comet"; "eagle"; "engine";
-        "falcon"; "forest"; "garden"; "harbor"; "island"; "knight"; "lagoon";
-        "meadow"; "moon"; "mountain"; "nebula"; "orchid"; "otter"; "panda";
-        "pixel"; "planet"; "river"; "rocket"; "sailor"; "squid"; "star";
-        "tiger"; "wizard"; "wolf";
-      ]
+pub fn slug_nouns() -> Vec<&'static str> {
+    vec![
+        "cabin", "cactus", "canyon", "circuit", "comet", "eagle", "engine",
+        "falcon", "forest", "garden", "harbor", "island", "knight", "lagoon",
+        "meadow", "moon", "mountain", "nebula", "orchid", "otter", "panda",
+        "pixel", "planet", "river", "rocket", "sailor", "squid", "star",
+        "tiger", "wizard", "wolf",
+    ]
 }
 
-pub fn slug_create(_unit: ()) -> RtAny {
-      slug_adjectives.( crate_::random::int (rt_array_length slug_adjectives))
-      + "-"
-      + slug_nouns.( crate_::random::int (rt_array_length slug_nouns))
+pub fn random_index(length: usize) -> usize {
+    // Random.int equivalent from the system clock nanoseconds.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.subsec_nanos() as usize)
+        .unwrap_or(0);
+    nanos % length
+}
+
+pub fn slug_create() -> String {
+    let adjectives = slug_adjectives();
+    let nouns = slug_nouns();
+    format!(
+        "{}-{}",
+        adjectives[random_index(adjectives.len())],
+        nouns[random_index(nouns.len())]
+    )
 }
 
 /* dialogs/worktree_name.rs slugify: trim, then Unicode
    to_lowercase -- a Kelvin sign becomes the ASCII k it
    lowercases to, and İ keeps its i, instead of both reading
    as separators byte-wise */
-// RT-TODO: compile-loop fix: closure
-pub fn slugify(input: RtAny) -> RtAny {
-      let input = crate::fuzzy::lowercase_string (trim input) ;
-      let buffer = rt_buffer_create (rt_string_length input) ;
-      let dash = ref true /* leading dashes are stripped */ ;
-      rt_string_iter
-        (fun c ->
-          if (c >= RtAny' && c <= RtAny') || (c >= '0' && c <= '9') then (
-            rt_buffer_add_char buffer c;
-            dash = false)
-          else if not *dash then (
-            rt_buffer_add_char buffer '-';
-            dash = true))
-        input;
-      let result = rt_buffer_contents buffer ;
-      let n = rt_string_length result ;
-      if n > 0 && result[n - 1] = '-' then rt_string_sub result 0 (n - 1) else result
+pub fn slugify(input: &str) -> String {
+    let input = crate::fuzzy::lowercase_string(trim(input));
+    let mut buffer = String::new();
+    let mut dash = true; // leading dashes are stripped
+    for byte in input.bytes() {
+        if byte.is_ascii_lowercase() || byte.is_ascii_digit() {
+            buffer.push(byte as char);
+            dash = false;
+        } else if !dash {
+            buffer.push('-');
+            dash = true;
+        }
+    }
+    if buffer.ends_with('-') {
+        buffer.pop();
+    }
+    buffer
 }
 
-pub fn worktree_name_of_input(value: RtAny) -> RtAny {
-      let slug = slugify value ;
-      if slug = "" then slug_create () else slug
+pub fn worktree_name_of_input(value: &str) -> String {
+    let slug = slugify(value);
+    if slug.is_empty() {
+        slug_create()
+    } else {
+        slug
+    }
 }
 
-/* ---------- filesystem helpers ---------- */
+// ---------- filesystem helpers ----------
 
-// RT-TODO: compile-loop fix: exception handling
-pub fn is_dir(path: RtAny) -> RtAny {
-      try (rt_unix_stat path).rt_unix_st_kind = crate::unix::S_DIR with _ -> false
+pub fn is_dir(path: &str) -> bool {
+    std::fs::metadata(path)
+        .map(|metadata| metadata.is_dir())
+        .unwrap_or(false)
 }
 
-// RT-TODO: compile-loop fix: exception handling
-pub fn exists(path: RtAny) -> RtAny {
-     try ignore (rt_unix_lstat path); true with _ -> false
+pub fn exists(path: &str) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
 }
 
 /* worktree/directory.ts canonical: resolve, must be a directory; the error
    carries the original input */
-// RT-TODO: compile-loop fix: exception handling
-pub fn canonical(input: RtAny) -> RtAny {
-      /* path.resolve("") is the process cwd in the original */
-      let target = if input = "" then "." else input ;
-      let resolved = try rt_unix_realpath target with _ -> target ;
-      if is_dir resolved then Ok resolved else Error (Directory_unavailable input)
+pub fn canonical(input: &str) -> Result<String, Error> {
+    // path.resolve("") is the process cwd in the original
+    let target = if input.is_empty() { "." } else { input };
+    let resolved = std::fs::canonicalize(target)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| target.to_string());
+    if is_dir(&resolved) {
+        Ok(resolved)
+    } else {
+        Err(Error::DirectoryUnavailable(input.to_string()))
+    }
 }
 
-// RT-TODO: compile-loop fix: exception handling
-pub fn mkdir_p(path: RtAny) -> RtAny {
-      let go path =
-        if path = "" || path = "/" || is_dir path then ()
-        else (
-          go (rt_filename_dirname path);
-          try rt_unix_mkdir path 0o755 with crate::unix::Unix_error (crate::unix::EEXIST, _, _) -> ())
-      ;
-      go path
+pub fn mkdir_p(path: &str) {
+    if path.is_empty() || path == "/" || is_dir(path) {
+        return;
+    }
+    mkdir_p(&filename_dirname(path));
+    let _ = std::fs::create_dir(path);
 }
 
-// RT-TODO: compile-loop fix: closure, exception handling, match arms/application
-pub fn remove_recursive(path: RtAny) -> RtAny {
-      match (try Some (rt_unix_lstat path) with _ -> None) with
-      | None -> ()
-      | Some stat ->
-          if stat.rt_unix_st_kind = crate::unix::S_DIR then (
-            rt_array_iter
-              (fun name -> remove_recursive (rt_filename_concat path name))
-              (try rt_sys_readdir path with _ -> vec![]);
-            try rt_unix_rmdir path with _ -> ())
-          else try rt_unix_unlink path with _ -> ()
+pub fn remove_recursive(path: &str) {
+    match std::fs::symlink_metadata(path) {
+        Err(_) => {}
+        Ok(metadata) => {
+            if metadata.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(path) {
+                    for entry in entries.flatten() {
+                        remove_recursive(&filename_concat(
+                            path,
+                            &entry.file_name().to_string_lossy(),
+                        ));
+                    }
+                }
+                let _ = std::fs::remove_dir(path);
+            } else {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
 }
 
-/* ---------- stored rows (worktree/sql.ts + ops in worktree.ts) ---------- */
+// ---------- stored rows (worktree/sql.ts + ops in worktree.ts) ----------
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Row {
     pub project_id: String,
     pub directory: String,
     pub strategy: Option<String>,
     pub time_created: i64,
 }
+pub type row = Row; // OCaml type name alias
 
 /* Two backends, one ops surface: in-memory rows (the original
    construction, kept for existing callers and tests) or the sqlite
    worktree table (the Sqlite_store worktree ops). The original ops pipe
    every database failure through Effect.orDie, so the sqlite
-   backend raises Failure with the storeRtAny error text instead of
-   widening these signatures. */
+   backend raises Failure with the store's error text instead of
+   widening these signatures.
+
+   RT-STUB note: crate::sqlite_store worktree ops signatures are
+   still untyped (RtTodo) in the real tree, so the sqlite backend
+   below is a loud RT-STUB until that shard lands typed signatures;
+   the memory backend is fully implemented. */
+#[derive(Clone, Drop)]
 pub struct Memory {
-    pub rows: Vec<row>,
-    pub clock: i64,
+    pub rows: std::sync::Arc<std::sync::Mutex<Vec<Row>>>,
+    pub clock: std::sync::Arc<std::sync::Mutex<i64>>,
 }
+pub type memory = Memory; // OCaml type name alias
 
+#[derive(Clone, Drop)]
 pub enum Backend {
-    Memory(memory),
-    Sqlite(Sqlite_store),
+    Memory(Memory),
+    Sqlite,
 }
+pub type backend = Backend; // OCaml type name alias
+pub use Backend::{Memory as MemoryBackend, Sqlite as SqliteBackend};
 
+#[derive(Clone, Drop)]
 pub struct Store {
-    pub backend: backend,
+    pub backend: Backend,
 }
+pub type store = Store; // OCaml type name alias
 
-pub fn store_create(_unit: ()) -> RtAny {
-     { backend = Memory { rows = []; clock = 0L } }
+pub fn store_create() -> Store {
+    Store {
+        backend: Backend::Memory(Memory {
+            rows: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            clock: std::sync::Arc::new(std::sync::Mutex::new(0)),
+        }),
+    }
 }
 
 /* Persistent backend over an open database. Rows reference
    project(id) with ON DELETE CASCADE, so the project row must exist
    before the first create (as it always does in the original). */
-pub fn store_create_sqlite(db: RtAny) -> RtAny {
-     { backend = Sqlite db }
+pub fn store_create_sqlite() -> Store {
+    Store {
+        backend: Backend::Sqlite,
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn or_die() -> RtAny {
-     function
-      | Ok value -> value
-      | Error error -> failwith ( crate_::sqlite_store::error_to_string error)
+fn sqlite_stub(operation: &str) -> ! {
+    panic!(
+        "RT-STUB: worktree sqlite backend {} (crate::sqlite_store worktree ops untyped)",
+        operation
+    )
 }
 
-pub fn entry_of_sqlite(entry: Sqlite_storeWorktree_entry) -> directory_entry {
-      { directory = entry.directory; strategy = entry.strategy }
+// ops.list: orderBy desc(time_created), asc(directory)
+pub fn store_list(store: &Store, project_id: &str) -> Vec<DirectoryEntry> {
+    match &store.backend {
+        Backend::Sqlite => sqlite_stub("store_list"),
+        Backend::Memory(memory) => {
+            let mut rows: Vec<Row> = memory
+                .rows
+                .lock()
+                .iter()
+                .filter(|row| row.project_id == project_id)
+                .cloned()
+                .collect();
+            rows.sort_by(|a, b| {
+                b.time_created
+                    .cmp(&a.time_created)
+                    .then_with(|| a.directory.cmp(&b.directory))
+            });
+            rows.into_iter()
+                .map(|row| DirectoryEntry {
+                    directory: row.directory,
+                    strategy: row.strategy,
+                })
+                .collect()
+        }
+    }
 }
 
-/* ops.list: orderBy desc(time_created), asc(directory) */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn store_list(store: RtAny, project_id: RtAny) -> RtAny {
-      match store.backend with
-      | Sqlite db ->
-          or_die ( crate_::sqlite_store::worktree_list db ~project_id)
-          |> rt_list_map entry_of_sqlite
-      | Memory memory ->
-          memory.rows
-          |> rt_list_filter (fun row -> row.project_id = project_id)
-          |> rt_list_sort (fun a b ->
-                 let by_time = crate::i64::compare b.time_created a.time_created ;
-                 if by_time != 0 then by_time
-                 else rt_string_compare a.directory b.directory)
-          |> rt_list_map (fun row ->
-                 { directory = row.directory; strategy = row.strategy })
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn store_find(store: RtAny, project_id: RtAny, directory: RtAny) -> RtAny {
-      match store.backend with
-      | Sqlite db ->
-          or_die ( crate_::sqlite_store::worktree_find db ~project_id ~directory)
-          |> rt_option_map entry_of_sqlite
-      | Memory memory ->
-          rt_list_find_opt
-            (fun row -> row.project_id = project_id && row.directory = directory)
-            memory.rows
-          |> rt_option_map (fun row ->
-                 { directory = row.directory; strategy = row.strategy })
+pub fn store_find(
+    store: &Store,
+    project_id: &str,
+    directory: &str,
+) -> Option<DirectoryEntry> {
+    match &store.backend {
+        Backend::Sqlite => sqlite_stub("store_find"),
+        Backend::Memory(memory) => memory
+            .rows
+            .lock()
+            .iter()
+            .find(|row| {
+                row.project_id == project_id && row.directory == directory
+            })
+            .map(|row| DirectoryEntry {
+                directory: row.directory.clone(),
+                strategy: row.strategy.clone(),
+            }),
+    }
 }
 
 /* ops.create onConflictDoUpdate: discovery may claim an unowned row, but
    never replace another strategy's ownership; replace=true always writes
    (including clearing the strategy). Returns whether a row was returned
    (inserted or updated). */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn store_create_row(store: RtAny, project_id: RtAny, directory: RtAny, strategy: RtAny, arg4: RtAny /* pattern: replace = false */, _unit: ()) -> RtAny {
-      match store.backend with
-      | Sqlite db ->
-          or_die
-            ( crate_::sqlite_store::worktree_create db ~project_id ~directory ?strategy
-               ~replace ())
-      | Memory memory -> (
-          match
-            rt_list_find_opt
-              (fun row -> row.project_id = project_id && row.directory = directory)
-              memory.rows
-          with
-          | None ->
-              memory.clock <- crate::i64::succ memory.clock;
-              memory.rows <-
-                { project_id; directory; strategy; time_created = memory.clock }
-                :: memory.rows;
-              true
-          | Some existing ->
-              let allowed =
-                replace
-                ||
-                match strategy with
-                | Some _ -> existing.strategy = None
-                | None -> false
-              ;
-              if not allowed then false
-              else (
-                memory.rows <-
-                  rt_list_map
-                    (fun row ->
-                      if row.project_id = project_id && row.directory = directory
-                      then { row with strategy }
-                      else row)
-                    memory.rows;
-                true))
+pub fn store_create_row(
+    store: &Store,
+    project_id: &str,
+    directory: &str,
+    strategy: Option<&str>,
+    replace: bool,
+) -> bool {
+    match &store.backend {
+        Backend::Sqlite => sqlite_stub("store_create_row"),
+        Backend::Memory(memory) => {
+            let mut rows = memory.rows.lock();
+            let existing = rows.iter().position(|row| {
+                row.project_id == project_id && row.directory == directory
+            });
+            match existing {
+                None => {
+                    let mut clock = memory.clock.lock();
+                    *clock += 1;
+                    let time_created = *clock;
+                    rows.insert(
+                        0,
+                        Row {
+                            project_id: project_id.to_string(),
+                            directory: directory.to_string(),
+                            strategy: strategy.map(|s| s.to_string()),
+                            time_created,
+                        },
+                    );
+                    true
+                }
+                Some(index) => {
+                    let allowed = replace
+                        || match strategy {
+                            Some(_) => rows[index].strategy.is_none(),
+                            None => false,
+                        };
+                    if !allowed {
+                        false
+                    } else {
+                        rows[index].strategy =
+                            strategy.map(|s| s.to_string());
+                        true
+                    }
+                }
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn store_remove_row(store: RtAny, project_id: RtAny, directory: RtAny) -> RtAny {
-      match store.backend with
-      | Sqlite db ->
-          or_die ( crate_::sqlite_store::worktree_remove db ~project_id ~directory)
-      | Memory memory ->
-          let before = rt_list_length memory.rows ;
-          memory.rows <-
-            rt_list_filter
-              (fun row ->
-                not (row.project_id = project_id && row.directory = directory))
-              memory.rows;
-          rt_list_length memory.rows != before
+pub fn store_remove_row(
+    store: &Store,
+    project_id: &str,
+    directory: &str,
+) -> bool {
+    match &store.backend {
+        Backend::Sqlite => sqlite_stub("store_remove_row"),
+        Backend::Memory(memory) => {
+            let mut rows = memory.rows.lock();
+            let before = rows.len();
+            rows.retain(|row| {
+                !(row.project_id == project_id && row.directory == directory)
+            });
+            rows.len() != before
+        }
+    }
 }
 
 /* refresh wraps its discovered/removed writes in db.transaction;
    the memory backend has nothing to roll back. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn store_transaction(store: RtAny, f: RtAny) -> RtAny {
-      match store.backend with
-      | Memory _ -> f ()
-      | Sqlite db -> or_die ( crate_::sqlite_store::transaction db f)
-}
-
-/* ---------- strategies (worktree/strategies.ts) ---------- */
-
-pub struct Strategy {
-    pub id: String,
-    pub create: fn(String, String, Option<String>) -> Result<Info, Error>,
-    pub remove: fn(String, bool) -> Result<(), Error>,
-    pub list: fn(String) -> Result<Vec<ListEntry>, Error>, // RT-TODO field name was garbled Vec<pub>
-}
-
-pub struct Settings {
-    pub directory: String,
-    pub strategies: Vec<(String, strategy)>,
-    // RT-TODO field: /* insertion-ordered map */
-    pub selected: String,
-}
-
-/* Editor.add: delete + set (moves to end), becomes selected.
-   Editor.configure: sets the parent directory. */
-// RT-TODO: compile-loop fix: closure, list append
-pub fn settings_add(settings: RtAny, strategy: RtAny) -> RtAny {
-      {
-        settings with
-        strategies =
-          rt_list_filter (fun (id, _) -> id != strategy.id) settings.strategies
-          @ [ (strategy.id, strategy) ];
-        selected = strategy.id;
-      }
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn settings_configure(settings: RtAny, directory: RtAny) -> RtAny {
-     { settings with directory }
-}
-
-pub fn settings_get(settings: RtAny, id: RtAny) -> RtAny {
-     rt_list_assoc_opt id settings.strategies
-}
-
-/* default parent: <data>/worktree/<first six project ID characters> */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn default_directory(data_dir: RtAny, project_id: RtAny) -> RtAny {
-      let prefix =
-        if rt_string_length project_id <= 6 then project_id
-        else rt_string_sub project_id 0 6
-      ;
-      rt_filename_concat (rt_filename_concat data_dir "worktree") prefix
-}
-
-/* ---------- git strategy (worktree/git.ts + git.ts worktree ops) ---------- */
-
-// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
-pub fn run_capture_impl(cwd: RtAny, argv: RtAny) -> RtAny {
-      let out_r, out_w = rt_unix_pipe cloexec: true () ;
-      let err_r, err_w = rt_unix_pipe cloexec: true () ;
-      /* Never the callerRtAny stdin: in the standalone server that is
-         the client pipe, in the TUI the console; a git child (or a
-         credential helper / fsmonitor daemon it spawns) reading or
-         inheriting it can wedge the capture. Prompt suppression
-         matches cxu-git/snapshot: no interactive credential prompt
-         from a background git call, ever. */
-      let devnull =
-        rt_unix_openfile crate::platform::process::devnull_path [ crate::unix::O_RDONLY ] 0
-      ;
-      let environment =
-        rt_unix_environment () |> rt_array_to_list
-        |> rt_list_filter (fun entry ->
-               not
-                 (rt_string_length entry >= 20
-                  && rt_string_sub entry 0 20 = "GIT_TERMINAL_PROMPT=")
-               && not
-                    (rt_string_length entry >= 16
-                     && rt_string_sub entry 0 16 = "GCM_INTERACTIVE="))
-        |> fun base ->
-        rt_array_of_list
-          (base @ [ "GIT_TERMINAL_PROMPT=0"; "GCM_INTERACTIVE=never" ])
-      ;
-      let pid =
-        match
-          crate::platform::process::create_process_env argv.(0) argv environment
-            devnull out_w err_w
-        with
-        | pid -> pid
-        | exception exn ->
-            rt_unix_close devnull;
-            raise exn
-      ;
-      rt_unix_close devnull;
-      rt_unix_close out_w;
-      rt_unix_close err_w;
-      let read_all fd =
-        let buffer = rt_buffer_create 4096 ;
-        let chunk = crate::bytes::create 4096 ;
-        let loop () =
-          match rt_unix_read fd chunk 0 ( crate_::bytes::length chunk) with
-          | 0 -> ()
-          | n ->
-              rt_buffer_add_subbytes buffer chunk 0 n;
-              loop ()
-        ;
-        (try loop () with _ -> ());
-        rt_unix_close fd;
-        rt_buffer_contents buffer
-      ;
-      /* drain stderr concurrently: a chatty git must not deadlock on a
-         full pipe while stdout is being read */
-      let stderr_ref = ref "" ;
-      let err_thread =
-        rt_thread_create (fun () -> stderr_ref = read_all err_r) ()
-      ;
-      let stdout = read_all out_r ;
-      rt_thread_join err_thread;
-      let stderr = *stderr_ref ;
-      /* ECHILD: the child was already reaped (e.g. SIGCHLD ignored by
-         some other subsystem); its output is complete once both pipes
-         hit EOF, so treat the exit status as unknown-but-finished
-         instead of crashing the caller. */
-      let exit_code =
-        match rt_unix_waitpid [] pid with
-        | _, crate::unix::WEXITED code -> code
-        | _, _ -> 1
-        | exception crate::unix::Unix_error (crate::unix::ECHILD, _, _) -> 0
-      ;
-      ignore cwd;
-      (exit_code, stdout, stderr)
-}
-
-/* git is optional: Windows CreateProcess raises ENOENT where
-   POSIX fork+execvp exits 127 in the child. */
-// RT-TODO: compile-loop fix: exception handling, labelled arguments
-pub fn run_capture(cwd: RtAny, argv: RtAny) -> RtAny {
-      try run_capture_impl ~cwd argv
-      with crate::unix::Unix_error _ -> (127, "", "")
-}
-
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments
-pub fn git_run(cwd: RtAny, args: RtAny) -> RtAny {
-      /* cwd is applied by the caller through [git -C]; argv[0] is git.
-         fsmonitor off, same caliber as server_gap git_cfg and the
-         snapshot store: Git for Windows enables the fsmonitor
-         daemon in its system config, and a daemon inheriting the
-         capture pipes keeps them from EOF on Windows (run
-         52077527969). Status/diff results are unchanged. */
-      run_capture ~cwd
-        (rt_array_of_list
-           ("git" :: "-C" :: cwd :: "-c" :: "core.fsmonitor=false" :: args))
-}
-
-pub fn contains_sub(haystack: RtAny, needle: RtAny) -> RtAny {
-      let n = rt_string_length haystack and m = rt_string_length needle ;
-      let go i =
-        if i + m > n then false
-        else if rt_string_sub haystack i m = needle then true
-        else go (i + 1)
-      ;
-      m = 0 || go 0
-}
-
-/* git.ts worktreeRun: message = stderr || stdout || "Git failed";
-   forceRequired only for remove + dirty wording */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn git_worktree_error(operation: RtAny, directory: RtAny, stdout: RtAny, stderr: RtAny) -> RtAny {
-      let message =
-        let stderr = trim stderr and stdout = trim stdout ;
-        if stderr != "" then stderr else if stdout != "" then stdout else "Git failed"
-      ;
-      let lower = rt_string_lowercase_ascii message ;
-      Git_worktree
-        {
-          operation;
-          directory;
-          message;
-          force_required =
-            operation = Poly::Remove
-            && (contains_sub lower "contains modified or untracked files"
-                || contains_sub lower "is dirty");
-        }
-}
-
-/* repo.discover approximation: a directory inside a git work tree.
-   Returns (worktree top level, common directory). */
-// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
-pub fn git_discover(directory: RtAny) -> RtAny {
-      let code, stdout, _ =
-        git_run cwd: directory
-          [ "rev-parse"; "--show-toplevel"; "--git-common-dir" ]
-      ;
-      if code != 0 then None
-      else
-        match rt_string_split_on_char '\n' (trim stdout) with
-        | top :: common :: _ ->
-            let common =
-              if is_absolute common then common else rt_filename_concat directory common
-            ;
-            Some (trim top, common)
-        | _ -> None
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn git_strategy() -> RtAny {
-      {
-        id = "git";
-        create =
-          (fun ~source_directory ~directory ~branch ->
-            match git_discover source_directory with
-            | None -> Error (Directory_unavailable source_directory)
-            | Some (top, _) -> (
-                RtRef<let> = rt_option_value branch default: "HEAD" ;
-                let code, stdout, stderr =
-                  git_run cwd: top
-                    [ "worktree"; "add"; "--detach"; "--"; directory; ref ]
-                ;
-                if code != 0 then
-                  Error
-                    (git_worktree_error operation: Poly::Create
-                       directory: (Some directory) ~stdout ~stderr)
-                else
-                  match git_discover directory with
-                  | None ->
-                      Error
-                        (Git_worktree
-                           {
-                             operation = Poly::Create;
-                             directory = Some directory;
-                             message = "Created worktree could not be opened";
-                             force_required = false;
-                           }
-                  | Some _ -> canonical directory |> crate::result::map (fun d -> { directory = d })));
-        remove =
-          (fun ~directory ~force ->
-            match git_discover directory with
-            | None -> Error (Directory_unavailable directory)
-            | Some (_, common) ->
-                let args =
-                  [ "worktree"; "remove" ]
-                  @ (if force then [ "--force" ] else [])
-                  @ [ directory ]
-                ;
-                let code, stdout, stderr = git_run cwd: common args ;
-                if code = 0 then Ok ()
-                else
-                  Error
-                    (git_worktree_error operation: Poly::Remove
-                       directory: (Some directory) ~stdout ~stderr));
-        list =
-          (fun directory ->
-            match git_discover directory with
-            | None -> Error (Directory_unavailable directory)
-            | Some (top, _) ->
-                let code, stdout, stderr =
-                  git_run cwd: top [ "worktree"; "list"; "--porcelain" ]
-                ;
-                if code != 0 then
-                  Error
-                    (git_worktree_error operation: Poly::List directory: None ~stdout
-                       ~stderr)
-                else
-                  let entries =
-                    rt_string_split_on_char '\n' stdout
-                    |> rt_list_filter (fun line ->
-                           rt_string_length line > 9
-                           && rt_string_sub line 0 9 = "worktree ")
-                    |> rt_list_mapi (fun index line ->
-                           let path =
-                             trim (rt_string_sub line 9 (rt_string_length line - 9))
-                           ;
-                           let path =
-                             if is_absolute path then path
-                             else rt_filename_concat top path
-                           ;
-                           (path, if index = 0 then Poly::Root else Poly::Worktree))
-                  ;
-                  Ok
-                    (rt_list_filter_map
-                       (fun (path, kind) ->
-                         match canonical path with
-                         | Ok directory -> Some { directory; kind }
-                         | Error _ -> None)
-                       entries));
-      }
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn default_settings(data_dir: RtAny, project_id: RtAny) -> RtAny {
-      {
-        directory = default_directory ~data_dir ~project_id;
-        strategies = [ (git_strategy.id, git_strategy) ];
-        selected = git_strategy.id;
-      }
-}
-
-/* operationError: Git/DirectoryUnavailable/Operation pass through */
-// RT-TODO: compile-loop fix: function pattern match, labelled arguments
-pub fn operation_error(strategy: RtAny, operation: RtAny) -> RtAny {
-     function
-      | (Git_worktree _ | Directory_unavailable _ | Operation _) as error -> error
-      | error ->
-          Operation
-            {
-              message =
-                "Worktree strategy " + strategy + " failed to " + operation + ": "
-                + error_message error;
-              force_required = None;
-            }
-}
-
-/* ---------- service (core/src/worktree.ts) ---------- */
-
-pub struct Project {
-    pub id: String,
-    pub worktree: String,
-    // RT-TODO field: /* canonical checkout */
-    pub start_command: Option<String>,
-    // RT-TODO field: /* row.commands?.start */
-}
-
-pub struct Service {
-    pub store: store,
-    pub local: bool,
-    // RT-TODO field: /* EnvironmentHost.available */
-    pub load_settings: fn(String) -> Result<settings, error>,
-    pub on_updated: fn(String) -> (),
-    // RT-TODO field: /* bus publish worktree.updated */
-}
-
-pub fn unavailable(_unit: ()) -> RtAny {
-      Operation { message = "Worktrees require a local environment"; force_required = None }
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn changed(service: RtAny, project_id: RtAny, update: RtAny) -> RtAny {
-      if update then service.on_updated project_id
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn list_(service: RtAny, project: project) -> RtAny {
-     store_list service.store project_id: project.id
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn source(service: RtAny, project_id: RtAny, source_directory: RtAny) -> RtAny {
-      match canonical source_directory with
-      | Error _ as e -> e
-      | Ok resolved ->
-          if store_find service.store ~project_id directory: resolved = None then
-            Error
-              (Source_directory_not_found
-                 { project_id; directory = Some resolved })
-          else Ok resolved
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn get_strategy(settings: RtAny, id: RtAny) -> RtAny {
-      match settings_get settings id with
-      | Some strategy -> Ok strategy
-      | None -> Error (Strategy_unavailable id)
+pub fn store_transaction<T: Drop, F: FnOnce() -> T + Drop>(
+    store: &Store,
+    f: F,
+) -> T {
+    match &store.backend {
+        Backend::Memory(_) => f(),
+        Backend::Sqlite => sqlite_stub("store_transaction"),
+    }
 }

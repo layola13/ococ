@@ -4,29 +4,28 @@ use super::*;
 pub type RtAny = String;
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
-pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx: RtAny) -> RtAny {
-      crate::debug_log::log "serve stage: enter";
+pub fn serve_with_events(paths: RtAny, options: crate::service::ServeOptions, server_ctx: RtAny) -> RtAny {
+      crate::debug_log::log("serve stage: enter");
       /* app-assets.ts load(): OPENCODE_WEB_DIR disk bundle registers
          for serveUI and wins over the embedded web bundle
          (lib/web_bundle.ml); without it the embedded UI serves. */
-      crate::http_server::load_web_bundle_from_env ();
-      crate::http_server::set_cors_origins options.crate::service::cors;
-      match crate::service::resolve_serve paths options with
-      | Error _ as error -> error
-      | Ok resolved -> (
-          let file = crate::service::registration_file paths () ;
+      crate::http_server::load_web_bundle_from_env();
+      crate::http_server::set_cors_origins(options.cors);
+      match crate::service::resolve_serve(paths, options) {
+       Err(_), as error => ( error
+      ),  Ok(resolved) => ( (
+          let file = crate::service::registration_file(paths, ()) ;
           let incumbent_found =
-            if resolved.crate::service::mode = crate::service::Service_mode then
-              match resolved.port with
-              | Some port ->
-                  crate::service::incumbent ~file
-                    url: ( crate_::service::service_url resolved.hostname port) ()
+            if resolved.mode == crate::service::Service_mode {
+              match resolved.port {
+               Some(port) => (
+                  crate::service::incumbent(file, ( crate::service::service_url(resolved.hostname, port)), ()),
                   != None
-              | None -> false
+              ),  None => ( false
             else false
-          ;
-          if incumbent_found then Ok ()
-          else
+          ) } ;
+          if incumbent_found { Ok()
+          } else {
             try
               let fd =
                 /* server-process.ts: a managed service whose port is
@@ -34,344 +33,307 @@ pub fn serve_with_events(paths: RtAny, options: ServiceServe_options, server_ctx
                    for up to 15s (the old service may be exiting),
                    then reports the managed-service message. */
                 let deadline =
-                  rt_unix_gettimeofday ()
+                  rt_unix_gettimeofday()
                   + (match
-                        rt_sys_getenv_opt "OPENCODE_SERVICE_BIND_TIMEOUT_MS"
-                      with
-                     | Some value -> (
-                         match float_of_string_opt value with
-                         | Some ms when ms > 0. -> ms / 1000.
-                         | _ -> 15.)
-                     | None -> 15.)
+                        rt_sys_getenv_opt("OPENCODE_SERVICE_BIND_TIMEOUT_MS")
+                      {
+                      Some(value) => ( (
+                         match rt_float_of_string_opt(value, {
+                          Some(ms) if ms > 0. => ( ms / 1000.
+                         ),  _ => ( 15.) }) )
+                     ),  None => ( 15.) } )
                 ;
-                let attempt () =
-                  try crate::service::listen_serve resolved
-                  with crate::unix::Unix_error (crate::unix::EADDRINUSE, _, _) as error ->
-                    if
-                      resolved.crate::service::mode != crate::service::Service_mode
-                      || rt_unix_gettimeofday () >= deadline
-                    then raise error
-                    else {
-                      rt_unix_sleepf 0.1;
-                      match resolved.port with
-                      | Some port
-                        when crate::service::incumbent ~file
-                               url: 
-                                 ( crate_::service::service_url resolved.hostname port)
-                               ()
-                             != None ->
-                          raise error
-                      | _ -> attempt ()
-                    }
-                ;
-                attempt ()
+                let attempt() =
+                  match rt_try(|| (crate::service::listen_serve(resolved))) { Ok(__rt_v) => (__rt_v), Err(_) => (if
+                      resolved.mode != crate::service::Service_mode
+                      || rt_unix_gettimeofday() >= deadline
+                    { raise(error)
+                    } else { {
+                      rt_unix_sleepf(0.1);
+                      match resolved.port {
+                       Some(port)
+                        if crate::service::incumbent(file, ( crate::service::service_url(resolved.hostname, port)), ()),
+                             != None => (
+                          raise(error)
+                      ),  _ => ( attempt()
+                    ) } }
+                 }) } /* RT-TODO: try handler pattern */;
+                attempt()
               ;
-              crate::debug_log::log "serve stage: listening";
-              let bound_port = crate::http_server::port_of_socket fd ;
-              crate::http_server::set_server_port bound_port;
+              crate::debug_log::log("serve stage: listening");
+              let bound_port = crate::http_server::port_of_socket(fd) ;
+              crate::http_server::set_server_port(bound_port);
               /* process.ts: the server's own port is reserved against
                  browser egress. */
-              crate::server_gap::add_browser_reserved_port crate::server_gap::default_state
-                bound_port;
-              crate::server_gap::configure password: resolved.password ();
-              crate::debug_log::log "serve stage: configured";
-              let url = crate::service::service_url resolved.hostname bound_port ;
+              crate::server_gap::add_browser_reserved_port(crate::server_gap::default_state, bound_port);
+              crate::server_gap::configure(resolved.password, ());
+              crate::debug_log::log("serve stage: configured");
+              let url = crate::service::service_url(resolved.hostname, bound_port) ;
               /* server.info: bound url + machine hostname
                  (handlers/server.ts ServerInfo). */
-              server_ctx.crate::server_handlers::urls <-
+              server_ctx.urls <-
                 (let host = resolved.hostname ;
-                 if host = "0.0.0.0" || host = "::" || host = "[::]" then
+                 if host == "0.0.0.0" || host == "::" || host == "[::]" {
                    /* server-info.ts connectionURLs: wildcard binds
                       report loopback plus non-internal interfaces,
                       never the wildcard itself (pair links are
                       built from these). */
                    let loopback =
-                     if host = "0.0.0.0" then "127.0.0.1" else "::1"
-                   ;
+                     if host == "0.0.0.0" { "127.0.0.1" } else { "::1"
+                    } ;
                    let interfaces =
                      try
-                       let entry = rt_unix_gethostbyname (rt_unix_gethostname ()) ;
-                       rt_array_to_list entry.rt_unix_h_addr_list
-                       |> rt_list_map rt_unix_string_of_inet_addr
-                       |> rt_list_filter (fun addr ->
+                       let entry = rt_unix_gethostbyname((rt_unix_gethostname())) ;
+                       rt_list_filter((|addr|
                               (not
-                                 (rt_string_length addr >= 4
-                                  && rt_string_sub addr 0 4 = "127."))
+                                 (rt_string_length(addr) >= 4
+                                  && rt_string_sub(addr, 0, 4) = "127."))
                               && addr != "::1"
                               && (host = "0.0.0.0"
-                                  = (not (rt_string_contains addr ':'))))
-                     with _ -> []
+                                  = (not (rt_string_contains(addr, b':'))))), rt_list_map(rt_unix_string_of_inet_addr, rt_array_to_list(entry.rt_unix_h_addr_list)))
+                     with _ -> vec![]
                    ;
-                   rt_list_sort_uniq rt_string_compare (loopback :: interfaces)
-                   |> rt_list_map (fun addr ->
-                          crate::service::service_url addr bound_port)
-                   |> fun urls ->
+                   rt_list_map((|addr|
+                          crate::service::service_url(addr, bound_port)), rt_list_sort_uniq(rt_string_compare, (rt_cons(loopback, interfaces))))
+                   |> |urls|
                    /* loopback first, as the original */
-                   let loop_url = crate::service::service_url loopback bound_port ;
-                   loop_url :: rt_list_filter (fun u -> u != loop_url) urls
-                 else [ url ]);
-              crate::debug_log::log "serve stage: urls";
-              server_ctx.crate::server_handlers::hostname <-
-                (try Some (rt_unix_gethostname ()) with _ -> None);
+                   let loop_url = crate::service::service_url(loopback, bound_port) ;
+                   rt_cons(loop_url, rt_list_filter((|u| u != loop_url), urls))
+                 } else { [ url ] } );
+              crate::debug_log::log("serve stage: urls");
+              server_ctx.hostname <-
+                (match rt_try(|| (Some(rt_unix_gethostname()))) { Ok(__rt_v) => (__rt_v), Err(_) => (None) } /* RT-TODO: try handler pattern */);
               let info =
                 {
-                  crate::service::id = Some ( crate_::service::random_uuid ());
-                  version = Some version;
+                  crate::service::id = Some( crate::service::random_uuid());
+                  version() = Some(version());
                   url;
-                  pid = rt_unix_getpid ();
-                  password = Some resolved.password;
+                  pid = rt_unix_getpid();
+                  password = Some(resolved.password);
                 }
               ;
-              if resolved.mode = crate::service::Service_mode then {
-                (match crate::service::read_config paths () with
-                 | Ok config when config.password = None ->
+              if resolved.mode == crate::service::Service_mode { {
+                (match crate::service::read_config(paths, ()) {
+                  Ok(config), if config.password == None => (
                      ignore
-                       ( crate_::service::config_password paths
-                          value: resolved.password ())
-                 | _ -> ());
-                crate::service::write_info file info
-              };
-              crate::debug_log::log "serve stage: printing";
-              (match resolved.mode with
-               | crate::service::Stdio_mode ->
+                       ( crate::service::config_password(paths, resolved.password, ()))
+                 ),  _ => ( ()) } );
+                crate::service::write_info(file, info)
+              } } ;
+              crate::debug_log::log("serve stage: printing");
+              (match resolved.mode {
+                [crate, service, Stdio_mode @ ..] => (
                    /* Readiness line for the parentRtAny pipe: write the
                       fd directly.  The stdout channel flush raises
                       Sys_error("Invalid argument") on Windows when
                       stdout is the standalone pipe (CI gate), which
                       killed serve before it could report readiness. */
                    let line =
-                     crate::json::to_string
-                       (crate::json::Object [ ("url", crate::json::String url) ])
-                     + "\n"
+                     rt_cat(crate::json::to_string((crate::json::Object([ ("url", crate::json::String(url)) ]))), "\n")
                    ;
-                   let bytes = crate::bytes::unsafe_of_string line ;
-                   let write_all offset =
-                     if offset < crate::bytes::length bytes then
+                   let bytes = crate::bytes::unsafe_of_string(line) ;
+                   let write_all = |offset|
+                     if offset < crate::bytes::length(bytes) {
                        write_all
                          (offset
-                          + rt_unix_write rt_unix_stdout bytes offset
-                              ( crate_::bytes::length bytes - offset))
-                   ;
+                          + rt_unix_write(rt_unix_stdout, bytes, offset, ( crate::bytes::length(bytes, - offset))))
+                    } ;
                    write_all 0
-               | crate::service::Default | crate::service::Service_mode ->
-                   print_endline ("server listening on " + url);
+               ),  crate::service::Default | [crate, service, Service_mode @ ..] => (
+                   print_endline((rt_cat("server listening on ", url)));
                    if
-                     resolved.mode = crate::service::Default
+                     resolved.mode == crate::service::Default
                      && not resolved.environment_password
-                   then print_endline ("server password " + resolved.password);
-                   flush stdout);
-              crate::debug_log::log "serve stage: printed";
+                   { print_endline((rt_cat("server password ", resolved.password))) } ;
+                   flush stdout) } );
+              crate::debug_log::log("serve stage: printed");
               let producer =
-                crate::server_events::of_context server_ctx ( crate_::server_sse::create_bus ())
+                crate::server_events::of_context(server_ctx, ( crate::server_sse::create_bus()))
               ;
-              goal_event_producer = Some producer;
+              goal_event_producer = Some(producer);
               crate::browser_tools::publish_hook =
-                Some
-                  (fun session_id: _ control ->
-                    crate::server_events::publish producer
-                      type_: "rpc.experimental.browser.control" data: control);
-              serve_event_producer = Some producer;
-              title_event_producer = Some producer;
+                Some((|session_id:, _, control|
+                    crate::server_events::publish(producer, "rpc.experimental.browser.control", control)));
+              serve_event_producer = Some(producer);
+              title_event_producer = Some(producer);
               reference_publish_hook =
-                Some
-                  (fun () ->
-                    crate::server_events::publish producer
-                      type_: crate::reference::updated_event data: (crate::json::Object []));
+                Some((||
+                    crate::server_events::publish(producer, crate::reference::updated_event, (crate::json::Object(vec![])))));
               instructions_publish_hook =
-                Some
-                  (fun ~session_id ~delta ~text ~initial ->
-                    crate::server_events::instructions_updated producer ~session_id
-                      ~delta ~text ~initial);
-              crate::debug_log::log "serve stage: producer";
-              let last_check = ref (rt_unix_gettimeofday ()) ;
-              let replaced = ref false ;
+                Some((|session_id, delta, text, initial|
+                    crate::server_events::instructions_updated(producer, session_id, delta, text, initial)));
+              crate::debug_log::log("serve stage: producer");
+              let last_check = ref (rt_unix_gettimeofday()) ;
+              let replaced = rt_ref(false) ;
               /* server-process.ts waitForStdinClose: --stdio serves
                  until stdin ends/closes, then shuts down. */
-              let stdin_closed = ref false ;
-              let signal_stop = ref false ;
+              let stdin_closed = rt_ref(false) ;
+              let signal_stop = rt_ref(false) ;
               /* shutdown-deadline.ts: teardown bounded by the
                  client-service deadline (Service.shutdown_deadline_ms);
                  a second signal reports and exits at once, SIGHUP
                  forwards as SIGTERM only with a terminal. */
               let _release_deadline =
-                crate::shutdown_deadline::install
-                  on_first: (fun signum ->
-                    serve_signal_exit_code =
-                      (if signum = rt_sys_sigint then 130 else 143);
-                    signal_stop = true)
-                  ()
+                crate::shutdown_deadline::install((|signum|
+                    serve_signal_exit_code() =
+                      (if signum == rt_sys_sigint({ 130 }) else { 143 } );
+                    signal_stop = true), ())
               ;
-              crate::debug_log::log "serve stage: deadline installed";
-              if resolved.mode = crate::service::Stdio_mode then
+              crate::debug_log::log("serve stage: deadline installed");
+              if resolved.mode == crate::service::Stdio_mode {
                 ignore
-                  (rt_thread_create
-                     (fun () ->
+                  (rt_thread_create((||
                        (try
-                          let buffer = crate::bytes::create 4096 ;
-                          while rt_unix_read rt_unix_stdin buffer 0 4096 > 0 do
+                          let buffer = crate::bytes::create(4096) ;
+                          while rt_unix_read(rt_unix_stdin, buffer, 0, 4096) > 0 do
                             ()
                           done
                         with _ -> ());
-                       stdin_closed = true)
-                     ());
+                       stdin_closed = true), ())) } ;
               /* Managed-serve parent watchdog: cxu-web spawns
                  serve with OCOC_SERVE_PARENT_PID=<TUI pid> so
                  closing the terminal does not leave a backend
                  driving sessions/compaction as an orphan. An
                  explicitly started serve has no env and stays
                  resident until stopped. */
-              let parent_dead = ref false ;
-              (match rt_sys_getenv_opt "OCOC_SERVE_PARENT_PID" with
-               | Some text -> (
-                   match int_of_string_opt text with
-                   | Some parent when parent > 1 ->
+              let parent_dead = rt_ref(false) ;
+              (match rt_sys_getenv_opt("OCOC_SERVE_PARENT_PID") {
+                Some(text) => ( (
+                   match rt_int_of_string_opt(text, {
+                    Some(parent) if parent > 1 => (
                        ignore
-                         (rt_thread_create
-                            (fun () ->
-                              let alive () =
+                         (rt_thread_create((||
+                              let alive() =
                                 /* reparented to init: the plugin
                                    host that spawned us is gone */
-                                rt_unix_getppid () > 1
+                                rt_unix_getppid() > 1
                                 &&
                                 try
-                                  rt_unix_kill parent 0;
+                                  rt_unix_kill(parent, 0);
                                   true
                                 with
-                                | crate::unix::Unix_error (crate::unix::ESRCH, _, _) ->
+                                | crate::unix::Unix_error((crate::unix::ESRCH, _, _)) ->
                                     false
                                 | _ -> true
                               ;
-                              while alive () do
-                                rt_unix_sleepf 1.0
-                              done;
-                              parent_dead = true)
-                            ())
-                   | _ -> ())
-               | None -> ());
-              let should_stop () =
-                if *stdin_closed || *signal_stop || *parent_dead then true
-                else
+                              while alive() do
+                                rt_unix_sleepf(1.0, done);
+                              parent_dead = true), ()))
+                   ),  _ => ( ()) }) )
+               ),  None => ( ()) } );
+              let should_stop() =
+                if *stdin_closed || *signal_stop || *parent_dead { true
+                } else {
                   {
-                    if resolved.mode = crate::service::Service_mode && not *replaced
-                    then {
-                      let now = rt_unix_gettimeofday () ;
-                      if now - *last_check >= 5.0 then {
+                    if resolved.mode == crate::service::Service_mode && not *replaced
+                    { {
+                      let now = rt_unix_gettimeofday() ;
+                      if now - *last_check >= 5.0 { {
                         last_check = now;
-                        match crate::service::read_info file with
-                        | Some registered when crate::service::owns_info registered info ->
+                        match crate::service::read_info(file) {
+                         Some(registered) if crate::service::owns_info(registered, info) => (
                             ()
-                        | _ -> replaced = true
-                      }
-                    };
+                        ),  _ => ( replaced = true
+                      ) } }
+                     } } } ;
                     *replaced
                   }
-              ;
-              crate::debug_log::log "serve stage: serve_fd";
-              crate::server_events::serve_fd password: resolved.password ~should_stop
-                ctx: server_ctx producer fd;
-              crate::debug_log::log "serve stage: serve_fd returned";
-              rt_unix_close fd;
-              if resolved.mode = crate::service::Service_mode then
-                (match crate::service::read_info file with
-                 | Some registered when crate::service::owns_info registered info ->
-                     (try rt_sys_remove file with Sys_error _ -> ())
-                 | _ -> ());
-              Ok ()
+               } ;
+              crate::debug_log::log("serve stage: serve_fd");
+              crate::server_events::serve_fd(resolved.password, should_stop, server_ctx, producer, fd);
+              crate::debug_log::log("serve stage: serve_fd returned");
+              rt_unix_close(fd);
+              if resolved.mode == crate::service::Service_mode {
+                (match crate::service::read_info(file) {
+                  Some(registered) if crate::service::owns_info(registered, info) => (
+                     (match rt_try(|| (rt_sys_remove(file))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */)
+                 ),  _ => ( ()) } ) } ;
+              Ok()
             with
-            | crate::unix::Unix_error (crate::unix::EADDRINUSE, _, _) -> (
-                match resolved.port with
-                | Some port
-                  when resolved.crate::service::mode = crate::service::Service_mode ->
+             } | crate::unix::Unix_error((crate::unix::EADDRINUSE, _, _)) -> (
+                match resolved.port {
+                 Some(port),
+                  if resolved.mode == [crate, service, Service_mode @ ..] => (
                     /* port-owner.ts describe: name who holds the port
                        when lsof/ps can tell. */
-                    Error
-                      ( crate_::port_owner::managed_message ~port
-                         hostname: resolved.hostname
-                         owner: 
-                           ( crate_::port_owner::describe hostname: resolved.hostname
-                              port)
-                         ())
-                | Some port ->
-                    Error
-                      (format!
-                         "Failed to start server. Is port %d in use?" port)
-                | None -> Error "Address already in use")
-            | crate::unix::Unix_error (error, _, _) ->
-                Error (rt_unix_error_message error))
-}
+                    Err(( crate::port_owner::managed_message(port, resolved.hostname, ( crate::port_owner::describe hostname: resolved.hostname
+                              port), ())))
+                ),  Some(port) => (
+                    Err((format!
+                         "Failed to start server. Is port %d in use?" port))
+                ),  None => ( Err("Address already in use")) } )
+            | crate::unix::Unix_error((error, _, _)) ->
+                Err(rt_unix_error_message(error)))
+) } }
 
 /* Generate / voice real ops (core/generate.ts + voice.ts): the
    runner serves text (fresh session id for gateway attribution, no
    Session stored), catalog + credentials resolve media and voice
    models, Realtime.connect negotiates over the same transport. */
 // RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, match arms/application
+}
 pub fn configure_generate_ops(arg0: RtAny /* pattern: sweep = true */, ctx: RtAny) -> RtAny {
-      let text_generate ~prompt ~model =
+      let text_generate = |prompt, model|
         let model_ref =
-          match model with
-          | Some ( ref_: crate::server_media::model_ref) ->
+          match model {
+           Some( ref_: crate::server_media::model_ref) => (
               Some
                 {
                   crate::message::id = ref.id;
                   providerID = ref.provider;
                   variant = ref.variant;
                 }
-          | None -> default_model_ref ctx
-        ;
-        match model_ref with
-        | None ->
-            Error
-              (crate::server_media::Unavailable
+          ),  None => ( default_model_ref(ctx)
+        ) } ;
+        match model_ref {
+         None => (
+            Err((crate::server_media::Unavailable
                  {
                    message =
                      "No model specified and no supported model is available";
                    service = None;
-                 })
-        | Some model_ref ->
-            let text = rt_buffer_create 256 ;
+                 }))
+        ),  Some(model_ref) => (
+            let text = rt_buffer_create(256) ;
             let request : crate::session_runner::request =
               {
-                session_id = crate::message::create_session_id ();
-                agent = agent_info ctx (default_agent_id ctx);
+                session_id = crate::message::create_session_id();
+                agent = agent_info(ctx, (default_agent_id(ctx)));
                 model = model_ref;
                 step = 1;
                 attempt = 1;
                 last_step = false;
-                system = [];
-                history = [ crate::message::user prompt ];
+                system = vec![];
+                history = [ crate::message::user(prompt) ];
               }
             ;
             (match
                /* model-retry.ts retryOneShot: text generation retries
                   only not-run failures, at most three times. Partial
                   text from a failed attempt is discarded. */
-               crate::session_runner::retry_one_shot (fun () ->
-                   rt_buffer_clear text;
-                   crate::runner_routing::stream
-                     on_event: (function
-                       | crate::turn::Text_delta { text = delta; _ } ->
-                           rt_buffer_add_string text delta
-                       | _ -> ())
-                     (runner_config tools: [] kind: "generate" ctx) request)
-             with
-             | Ok _ -> Ok (rt_buffer_contents text)
-             | Error error ->
-                 Error (gen_error_of_session_error model_ref error))
-      ;
-      crate::generate_ops::configure
-        ( crate_::generate_ops::make_env catalog: ctx.catalog
+               crate::session_runner::retry_one_shot((||
+                   rt_buffer_clear(text);
+                   crate::runner_routing::stream((|__rt_match| match __rt_match {  crate::turn::Text_delta { text = delta; _ } => (
+                           rt_buffer_add_string(text, delta)
+                       )  _ => ( ()) } ), (runner_config tools: vec![] kind: "generate" ctx), request)))
+             {
+              Ok(_) => ( Ok(rt_buffer_contents(text))
+             ),  Err(error) => (
+                 Err(gen_error_of_session_error(model_ref, error))) } )
+      ) } ;
+      crate::generate_ops::configure(( crate::generate_ops::make_env catalog: ctx.catalog
            credentials: ctx.credentials connected_ids: ctx.connected_ids
-           db: (rt_option_map crate::store_wiring::db ctx.wired)
-           directory: (rt_sys_getcwd ())
-           ~text_generate language_generate: (language_generate_of ctx)
-           user_agent: (user_agent ()) ());
+           db: (rt_option_map(crate::store_wiring::db, ctx.wired))
+           directory: (rt_sys_getcwd())
+           ~text_generate language_generate: (language_generate_of(ctx))
+           user_agent(): (user_agent()) ()));
       /* Video recovery sweep after the polling layer starts
          (restart.ts recoverVideoJob), once per process. */
-      if sweep then {
-        sweep_video_recovery ctx;
-        sweep_shell_recovery ctx
+      if sweep { {
+        sweep_video_recovery(ctx);
+        sweep_shell_recovery(ctx)
       }
-}
+ } }
 
 // RT-TODO: pattern binding
 // RT-TODO init: let () = video_recovery_hook = Some (configure_generate_ops)
@@ -395,409 +357,309 @@ pub fn configure_generate_ops(arg0: RtAny /* pattern: sweep = true */, ctx: RtAn
 // RT-TODO: compile-loop fix: closure, labelled arguments, list append
 pub fn server_catalog_lists(ctx: RtAny) -> RtAny {
       let available =
-        crate::models_catalog::available_catalog getenv: rt_sys_getenv_opt
-          connected_ids: ctx.connected_ids ctx.catalog
+        crate::models_catalog::available_catalog(rt_sys_getenv_opt, ctx.connected_ids, ctx.catalog)
       ;
       let paired =
-        rt_list_concat_map
-          (fun (snapshot : crate::models_catalog::snapshot) ->
-            rt_list_map (fun model -> (snapshot.provider, model)) snapshot.models)
-          available
-        |> rt_list_filter (fun (_, (model : crate::models_catalog::model_info)) ->
+        rt_list_sort((|(_, (a : crate::models_catalog::model_info)), (_, b)|
+               compare b.released a.released), rt_list_filter((|(_, (model : crate::models_catalog::model_info))|
                model.enabled
-               && crate::models_catalog::speed_offered available model)
-        |> rt_list_sort (fun (_, (a : crate::models_catalog::model_info)) (_, b) ->
-               compare b.released a.released)
+               && crate::models_catalog::speed_offered(available, model)), rt_list_concat_map((|snapshot: crate::models_catalog::snapshot|
+            rt_list_map((|model| (snapshot.provider, model)), snapshot.models)), available)))
       ;
       let models =
         /* Model.available: preferFree judged on chat models only. */
         let chat =
-          rt_list_filter_map
-            (fun (_, (model : crate::models_catalog::model_info)) ->
-              if crate::models_catalog::is_chat_model model then Some model else None)
-            paired
+          rt_list_filter_map((|(_, (model : crate::models_catalog::model_info))|
+              if crate::models_catalog::is_chat_model(model) { Some(model) } else { None } ), paired)
         ;
-        let preferred = crate::models_catalog::prefer_free chat ;
+        let preferred = crate::models_catalog::prefer_free(chat) ;
         let reordered =
-          if preferred = chat then paired
-          else
-            let pick_ids = rt_list_map (fun (m : crate::models_catalog::model_info) -> (m.provider_id, m.id)) preferred ;
+          if preferred == chat { paired
+          } else {
+            let pick_ids = rt_list_map((|m: crate::models_catalog::model_info| (m.provider_id, m.id)), preferred) ;
             let picked =
-              rt_list_filter_map
-                (fun key ->
-                  rt_list_find_opt
-                    (fun (_, (m : crate::models_catalog::model_info)) ->
-                      (m.provider_id, m.id) = key)
-                    paired)
-                pick_ids
+              rt_list_filter_map((|key|
+                  rt_list_find_opt((|(_, (m : crate::models_catalog::model_info))|
+                      (m.provider_id, m.id) = key), paired)), pick_ids)
             ;
-            picked
-            @ rt_list_filter
-                (fun (_, (m : crate::models_catalog::model_info)) ->
-                  not (rt_list_mem (m.provider_id, m.id) pick_ids))
-                paired
-        ;
-        rt_list_map
-          (fun (provider, model) ->
-            crate::models_catalog::snapshot_model_json provider model)
-          reordered
+            rt_append(picked, rt_list_filter((|(_, (m : crate::models_catalog::model_info))|
+                  not (rt_list_mem((m.provider_id, m.id), pick_ids))), paired))
+         } ;
+        rt_list_map((|(provider, model)|
+            crate::models_catalog::snapshot_model_json(provider, model)), reordered)
       ;
       let providers =
-        rt_list_map
-          (fun (snapshot : crate::models_catalog::snapshot) ->
-            crate::models_catalog::provider_to_json snapshot.provider)
-          available
+        rt_list_map((|snapshot: crate::models_catalog::snapshot|
+            crate::models_catalog::provider_to_json(snapshot.provider)), available)
       ;
       let all_providers =
-        rt_list_map
-          (fun (snapshot : crate::models_catalog::snapshot) ->
-            crate::models_catalog::provider_to_json snapshot.provider)
-          ctx.catalog
+        rt_list_map((|snapshot: crate::models_catalog::snapshot|
+            crate::models_catalog::provider_to_json(snapshot.provider)), ctx.catalog)
       ;
       let default_model =
-        rt_option_bind (default_model_ref ctx) (fun ( ref_: crate::message::model_ref) ->
-            rt_list_find_map
-              (fun (snapshot : crate::models_catalog::snapshot) ->
-                if snapshot.provider.id != ref.providerID then None
-                else
-                  rt_list_find_opt
-                    (fun (m : crate::models_catalog::model_info) ->
-                      m.id = ref.id || m.model_id = ref.id)
-                    snapshot.models
-                  |> rt_option_map ( crate_::models_catalog::snapshot_model_json snapshot.provider))
-              available)
+        rt_option_bind((default_model_ref(ctx)), (|ref_: crate::message::model_ref|
+            rt_list_find_map((|snapshot: crate::models_catalog::snapshot|
+                if snapshot.provider.id != ref.providerID { None
+                } else {
+                  rt_option_map(( crate::models_catalog::snapshot_model_json(snapshot.provider)), rt_list_find_opt((|m: crate::models_catalog::model_info|
+                      m.id = ref.id || m.model_id = ref.id), snapshot.models)) } ), available)))
       ;
       (models, providers, all_providers, default_model)
 }
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, list append, match arms/application
-pub fn server_agent_json(agent: AgentInfo) -> RtAny {
-      let opt name value fields =
-        match value with
-        | Some value -> (name, value) :: fields
-        | None -> fields
-      ;
-      crate::json::Object
-        ([
-           ("id", crate::json::String agent.id);
-           ("name", crate::json::String agent.name);
-         ]
-        @ opt "model"
-            (rt_option_map
-               (fun ( ref_: crate::model_ref::t) ->
-                 crate::json::Object
-                   ([
-                      ("id", crate::json::RtRef<String>.model_id);
-                      ("providerID", crate::json::RtRef<String>.provider_id);
-                    ]
-                   @
-                   RtRef<match>.variant with
-                   | Some variant -> [ ("variant", crate::json::String variant) ]
-                   | None -> []))
-               agent.model)
-            []
-        @ [
+pub fn server_agent_json(agent: crate::agent::Info) -> RtAny {
+      let opt = |name, value, fields|
+        match value {
+         Some(value) => ( rt_cons((name, value), fields)
+        ),  None => ( fields
+      ) } ;
+      crate::json::Object((rt_append(vec![
+           ("id", crate::json::String(agent.id)),
+           ("name", crate::json::String(agent.name))
+         ], opt) "model"
+            (rt_option_map((|ref_: crate::model_ref::t|
+                 crate::json::Object((rt_append(vec![
+                      ("id", crate::json::RtRef<String>.model_id),
+                      ("providerID", crate::json::RtRef<String>.provider_id)
+                    ], RtRef)<match>.variant {
+                    Some(variant) => ( [ ("variant", crate::json::String(variant)) ]
+                   ),  None => ( vec![]) } ))), agent.model))
+            rt_append(rt_append(vec![], vec![
            ( "request",
-             crate::json::Object
-               [
-                 ("settings", agent.request.settings);
+             crate::json::Object(vec![
+                 ("settings", agent.request.settings),
                  ( "headers",
-                   crate::json::Object
-                     (rt_list_map
-                        (fun (key, value) -> (key, crate::json::String value))
-                        agent.request.headers) );
-                 ("body", agent.request.body);
-               ] );
-         ]
-        @ opt "system"
-            (rt_option_map (fun value -> crate::json::String value) agent.system)
-            []
-        @ opt "instructions"
-            (rt_option_map
-               (function
-                 | crate::agent::Text text -> crate::json::String text
-                 | crate::agent::Selected_unselected { selected; unselected } ->
-                     crate::json::Object
-                       [
-                         ("selected", crate::json::String selected);
-                         ("unselected", crate::json::String unselected);
-                       ])
-               agent.instructions)
-            []
-        @ opt "description"
-            (rt_option_map (fun value -> crate::json::String value) agent.description)
-            []
-        @ [
-            ("mode", crate::json::String ( crate_::agent::mode_to_string agent.mode));
-            ("hidden", crate::json::Bool agent.hidden);
-          ]
-        @ opt "color"
-            (rt_option_map (fun value -> crate::json::String value) agent.color)
-            []
-        @ opt "steps"
-            (rt_option_map
-               (fun value -> crate::json::Number (string_of_int value))
-               agent.steps)
-            []
-        @ [
+                   crate::json::Object((rt_list_map((|(key, value)| (key, crate::json::String(value))), agent.request.headers))) ),
+                 ("body", agent.request.body)
+               ]) )
+         ]), opt) "system"
+            (rt_option_map((|value| crate::json::String(value)), agent.system))
+            rt_append(vec![], opt) "instructions"
+            (rt_option_map((|__rt_match| match __rt_match {  crate::agent::Text(text) => ( crate::json::String(text)
+                 )  crate::agent::Selected_unselected { selected; unselected } => (
+                     crate::json::Object(vec![
+                         ("selected", crate::json::String(selected)),
+                         ("unselected", crate::json::String(unselected))
+                       ])) } ), agent.instructions))
+            rt_append(vec![], opt) "description"
+            (rt_option_map((|value| crate::json::String(value)), agent.description))
+            rt_append(rt_append(vec![], vec![
+            ("mode", crate::json::String(( crate::agent::mode_to_string(agent.mode)))),
+            ("hidden", crate::json::Bool(agent.hidden))
+          ]), opt) "color"
+            (rt_option_map((|value| crate::json::String(value)), agent.color))
+            rt_append(vec![], opt) "steps"
+            (rt_option_map((|value| crate::json::Number((rt_string_of_int(value)))), agent.steps))
+            rt_append(vec![], vec![
             ( "permissions",
-              crate::json::Array
-                (rt_list_map
-                   (fun (rule : crate::permission::rule) ->
-                     crate::json::Object
-                       [
-                         ("action", crate::json::String rule.action);
-                         ("resource", crate::json::String rule.resource);
+              crate::json::Array((rt_list_map((|rule: crate::permission::rule|
+                     crate::json::Object(vec![
+                         ("action", crate::json::String(rule.action)),
+                         ("resource", crate::json::String(rule.resource)),
                          ( "effect",
-                           crate::json::String ( crate_::permission::effect_to_string rule.effect)
-                         );
-                       ])
-                   agent.permissions) );
-          ])
+                           crate::json::String(( crate::permission::effect_to_string(rule.effect)))
+                         )
+                       ])), agent.permissions))) )
+          ])))
 }
 
 // RT-TODO: compile-loop fix: closure, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application
-pub fn seed_server_lists(ctx: RtAny, paths: crate::platform::Paths, directory: RtAny) -> RtAny {
+pub fn seed_server_lists(ctx: RtAny, paths: crate::platform::Paths, directory: &str) -> RtAny {
       /* skill.list / skill.file are location-scoped: a request naming
          another directory answers that locationRtAny registry, not the
          static seed for the serve directory. */
-      crate::server_gap::set_skill_provider crate::server_gap::default_state (fun directory ->
-          crate::server_seed::skills (skills_of ~directory ctx));
+      crate::server_gap::set_skill_provider(crate::server_gap::default_state, (|directory|
+          crate::server_seed::skills((skills_of(directory, ctx)))));
       let mcp_registry =
-        crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
-          ~directory ~version
-          managed: ( crate_::managed_policy::statements_of_entries ctx.config_entries)
-          apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
-          kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
+        crate::mcp_wiring::of_config(mcp_refresh_send, directory, version(), ( crate::managed_policy::statements_of_entries(ctx.config_entries)), (flag_enabled(ctx, "mcp_apps")), ctx.deep, (rt_option_map(crate::store_wiring::db, ctx.wired)))
           workspace_id: None /* local location: workspaceID undefined */
           credentials: ctx.credentials
-          identity_service: (identity_service_of ctx)
+          identity_service: (identity_service_of(ctx))
           identities: 
-            ( crate_::identity_wire::configured
-               ( crate_::cli_wire::entries_configs ctx.config_entries))
+            ( crate::identity_wire::configured(( crate::cli_wire::entries_configs(ctx.config_entries))))
           ctx.config
       ;
       /* Location load connects MCP servers; failures are statuses,
          prompts then feed command.list. */
-      ignore ( crate_::mcp_wiring::connect_all mcp_registry);
-      namespace_mcp_registry = Some mcp_registry;
+      ignore ( crate::mcp_wiring::connect_all(mcp_registry));
+      namespace_mcp_registry = Some(mcp_registry);
       /* handlers/mcp.ts over the live registry: add/remove/connect/
          disconnect mutate it, the resource catalog and MCP Apps calls
          read it; mcp.list answers current statuses, name-sorted. */
       /* handlers/mcp.ts reads the request locationRtAny MCP service:
          each directory owns a registry built from that locationRtAny
          config, created on first use (dual-serve par151). */
-      let mcp_registries = rt_hashtbl_create 4 ;
-      let mcp_registries_mutex = rt_mutex_create () ;
-      rt_hashtbl_replace mcp_registries
-        ( crate_::server_gap::normalize_directory directory) mcp_registry;
-      let registry_for requested =
-        let key = crate::server_gap::normalize_directory requested ;
-        rt_mutex_lock mcp_registries_mutex;
-        match rt_hashtbl_find_opt mcp_registries key with
-        | Some registry ->
-            rt_mutex_unlock mcp_registries_mutex;
+      let mcp_registries = rt_hashtbl_create(4) ;
+      let mcp_registries_mutex = rt_mutex_create() ;
+      rt_hashtbl_replace(mcp_registries, ( crate::server_gap::normalize_directory(directory)), mcp_registry);
+      let registry_for = |requested|
+        let key = crate::server_gap::normalize_directory(requested) ;
+        rt_mutex_lock(mcp_registries_mutex);
+        match rt_hashtbl_find_opt(mcp_registries, key) {
+         Some(registry) => (
+            rt_mutex_unlock(mcp_registries_mutex);
             registry
-        | None ->
+        ),  None => (
             let registry =
               try
-                let sources = discover_sources paths requested ;
+                let sources = discover_sources(paths, requested) ;
                 let loaded =
-                  crate::config_load::load
-                    content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT")
-                    ~paths ~sources start: requested ()
+                  crate::config_load::load((rt_sys_getenv_opt("OPENCODE_CONFIG_CONTENT")), paths, sources, requested, ())
                 ;
-                let entries = insert_remote_entries loaded.crate::config_load::entries ;
+                let entries = insert_remote_entries(loaded.entries) ;
                 let registry =
-                  crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
-                    directory: requested ~version
-                    managed: ( crate_::managed_policy::statements_of_entries entries)
-                    apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
-                    kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
+                  crate::mcp_wiring::of_config(mcp_refresh_send, requested, version(), ( crate::managed_policy::statements_of_entries(entries)), (flag_enabled(ctx, "mcp_apps")), ctx.deep, (rt_option_map(crate::store_wiring::db, ctx.wired)))
                     workspace_id: None credentials: ctx.credentials
-                    identity_service: (identity_service_of ctx)
+                    identity_service: (identity_service_of(ctx))
                     identities: 
-                      ( crate_::identity_wire::configured
-                         ( crate_::cli_wire::entries_configs entries))
-                    loaded.crate::config_load::config
+                      ( crate::identity_wire::configured(( crate::cli_wire::entries_configs(entries))))
+                    loaded.config
                 ;
-                ignore ( crate_::mcp_wiring::connect_all registry);
+                ignore ( crate::mcp_wiring::connect_all(registry));
                 registry
               with _ ->
-                crate::mcp_wiring::of_config refresh_send: mcp_refresh_send
-                  directory: requested ~version
-                  apps: (flag_enabled ctx "mcp_apps") form_state: ctx.deep
-                  kv_db: (rt_option_map crate::store_wiring::db ctx.wired)
+                crate::mcp_wiring::of_config(mcp_refresh_send, requested, version(), (flag_enabled(ctx, "mcp_apps")), ctx.deep, (rt_option_map(crate::store_wiring::db, ctx.wired)))
                   workspace_id: None credentials: ctx.credentials crate::config::empty
             ;
-            rt_hashtbl_replace mcp_registries key registry;
-            rt_mutex_unlock mcp_registries_mutex;
+            rt_hashtbl_replace(mcp_registries, key, registry);
+            rt_mutex_unlock(mcp_registries_mutex);
             registry
-      ;
-      crate::server_gap::set_mcp_provider crate::server_gap::default_state
-        {
+      ) } ;
+      crate::server_gap::set_mcp_provider(crate::server_gap::default_state, {
           crate::server_gap::mcp_list =
-            (fun requested ->
-              crate::server_seed::mcp_servers
-                (rt_list_map
-                   (fun (server : crate::mcp_wiring::server_state) ->
+            (|requested|
+              crate::server_seed::mcp_servers((rt_list_map((|server: crate::mcp_wiring::server_state|
                      ( {
                          crate::mcp::name = server.name;
                          status = server.status;
                          title = server.title;
                        },
-                       server.integration_id ))
-                   (registry_for requested).servers));
+                       server.integration_id )), (registry_for requested)).servers)));
           mcp_add =
-            (fun requested -> crate::mcp_wiring::add_server (registry_for requested));
+            (|requested| crate::mcp_wiring::add_server((registry_for requested)));
           mcp_remove =
-            (fun requested -> crate::mcp_wiring::remove_server (registry_for requested));
+            (|requested| crate::mcp_wiring::remove_server((registry_for requested)));
           mcp_connect =
-            (fun requested name ->
+            (|requested, name|
               let registry = registry_for requested ;
-              match crate::mcp_wiring::connect_one registry name with
-              | Ok () -> true
-              | Error _ -> crate::mcp_wiring::find registry name != None);
+              match crate::mcp_wiring::connect_one(registry, name) {
+               Ok() => ( true
+              ),  Err(_) => ( crate::mcp_wiring::find(registry, name) != None) } );
           mcp_disconnect =
-            (fun requested ->
-              crate::mcp_wiring::disconnect_one (registry_for requested));
+            (|requested|
+              crate::mcp_wiring::disconnect_one((registry_for requested)));
           mcp_catalog =
-            (fun requested ->
-              crate::mcp_wiring::catalog_json
-                ( crate_::mcp_wiring::resource_catalog (registry_for requested)));
+            (|requested|
+              crate::mcp_wiring::catalog_json(( crate::mcp_wiring::resource_catalog((registry_for requested)))));
           mcp_app_resource =
-            (fun requested server uri ->
-              crate::mcp_wiring::app_resource (registry_for requested)
-                authorize: (fun action: _ resources: _ save: _ metadata: _ ->
-                  Poly::Allow)
-                ~server ~uri
-              |> crate::result::map crate::mcp_wiring::resource_content_json);
+            (|requested, server, uri|
+              crate::result::map(crate::mcp_wiring::resource_content_json, crate::mcp_wiring::app_resource((registry_for requested), (|action:, _, resources:, _, save:, _, metadata:, _|
+                  Poly::Allow), server, uri)));
           mcp_app_call =
-            (fun requested server name arguments ->
-              crate::mcp_wiring::app_call (registry_for requested)
-                authorize: (fun action: _ resources: _ save: _ metadata: _ ->
-                  Poly::Allow)
-                ~server ~name input: arguments);
-        };
-      let skills = skills_of ~directory ctx ;
+            (|requested, server, name, arguments|
+              crate::mcp_wiring::app_call((registry_for requested), (|action:, _, resources:, _, save:, _, metadata:, _|
+                  Poly::Allow), server, name, arguments));
+        });
+      let skills = skills_of(directory, ctx) ;
       let mcp_statuses =
-        rt_list_map
-          (fun (server : crate::mcp_wiring::server_state) ->
+        rt_list_map((|server: crate::mcp_wiring::server_state|
             ( {
                 crate::mcp::name = server.name;
                 status = server.status;
                 title = server.title;
               },
-              server.integration_id ))
-          mcp_registry.servers
+              server.integration_id )), mcp_registry.servers)
       ;
       let plugin_infos =
-        let entries, _diagnostics = crate::plugin::entries_of_config ctx.config ;
+        let (entries, _diagnostics ) = crate::plugin::entries_of_config(ctx.config) ;
         let operations =
-          entries
-          |> rt_list_filter_map (fun entry ->
-                 match crate::plugin::operation_of_entry entry with
-                 | Ok operation -> Some operation
-                 | Error _ -> None)
+          rt_list_filter_map((|entry|
+                 match crate::plugin::operation_of_entry(entry) {
+                  Ok(operation) => ( Some(operation)
+                 ),  Err(_) => ( None) } ), entries)
         ;
         let targets =
-          operations
-          |> crate::plugin::apply_operations
-          |> rt_list_filter_map (function
-               | crate::plugin::Add { target; _ }
-                 when not ( crate_::plugin::is_skipped_target target) ->
-                   Some target
-               | _ -> None)
-          |> dedup_targets
+          dedup_targets(rt_list_filter_map((|__rt_match| match __rt_match {  crate::plugin::Add { target; _ }
+                 if not ( crate::plugin::is_skipped_target(target)) => (
+                   Some(target)
+               ),  _ => ( None) } )), crate::plugin::apply_operations(operations))
         ;
-        let info_of_local path =
-          if is_directory path then
+        let info_of_local = |path|
+          if is_directory(path) {
             {
-              crate::plugin::id = Some ( crate_::plugin::package_id path);
-              source = crate::plugin::Local ( crate_::plugin::normalize_path path);
+              crate::plugin::id = Some( crate::plugin::package_id(path));
+              source = crate::plugin::Local(( crate::plugin::normalize_path(path)));
               features =
-                crate::plugin::features_of_entrypoints
-                  ( crate_::plugin::resolve_entrypoints path);
+                crate::plugin::features_of_entrypoints(( crate::plugin::resolve_entrypoints(path)));
               state = crate::plugin::Active;
             }
-          else
+          } else {
             {
               crate::plugin::id = None;
-              source = crate::plugin::Local ( crate_::plugin::normalize_path path);
+              source = crate::plugin::Local(( crate::plugin::normalize_path(path)));
               features = { crate::plugin::no_features with server = true };
               state = crate::plugin::Active;
             }
-        ;
-        let info_of_target target =
+         } ;
+        let info_of_target = |target|
           let resolved =
-            crate::plugin::resolve_target config_directory: paths.config target
+            crate::plugin::resolve_target(paths.config, target)
           ;
-          if is_directory resolved || rt_sys_file_exists resolved then
+          if is_directory(resolved) || rt_sys_file_exists(resolved) {
             info_of_local resolved
-          else
+          } else {
             {
-              crate::plugin::id = Some target;
+              crate::plugin::id = Some(target);
               source =
                 crate::plugin::Package
-                  { target; version = None; outdated = false; updating = false };
+                  { target; version() = None; outdated = false; updating = false };
               features = { crate::plugin::no_features with server = true };
               state = crate::plugin::Active;
             }
-        ;
+         } ;
         /* same merge as plugins_of_ctx: config + discovery naming
            one plugin is one row; the duplicate-failed partition
            below then only fires for a builtin/external id clash */
         let external_rows =
-          crate::plugin::dedup_infos
-            (rt_list_map info_of_target targets
-            @ rt_list_map info_of_local
-                ( crate_::plugin::discover_in paths.config
-                @ crate::plugin::discover_in (rt_filename_concat directory ".opencode")))
+          crate::plugin::dedup_infos((rt_append(rt_list_map(info_of_target, targets), rt_list_map(info_of_local, ( rt_append(crate::plugin::discover_in(paths.config), crate::plugin::discover_in((rt_filename_concat(directory, ".opencode")))))))))
         ;
         /* supervisor.ts: pre builtins, package plugins, post builtins;
            a duplicate id becomes a failed row after the active rows */
-        let pre, post = crate::plugin::builtin_infos_of_operations operations ;
-        let rows = pre @ external_rows @ post ;
-        let seen = rt_hashtbl_create 128 ;
-        let active, failed =
-          rt_list_partition
-            (fun (info : crate::plugin::info) ->
-              match info.id with
-              | None -> true
-              | Some id ->
-                  if rt_hashtbl_mem seen id then false
-                  else {
-                    rt_hashtbl_add seen id ();
+        let (pre, post ) = crate::plugin::builtin_infos_of_operations(operations) ;
+        let rows = rt_append(rt_append(pre, external_rows), post) ;
+        let seen = rt_hashtbl_create(128) ;
+        let (active, failed ) =
+          rt_list_partition((|info: crate::plugin::info|
+              match info.id {
+               None => ( true
+              ),  Some(id) => (
+                  if rt_hashtbl_mem(seen, id) { false
+                  } else { {
+                    rt_hashtbl_add(seen, id, ());
                     true
-                  })
-            rows
+                  }) }  } ), rows)
         ;
-        active
-        @ rt_list_map
-            (fun (info : crate::plugin::info) ->
+        rt_append(active, rt_list_map((|info: crate::plugin::info|
               {
                 info with
                 crate::plugin::state =
                   crate::plugin::Failed
                     {
                       error =
-                        "Duplicate plugin ID: "
-                        + rt_option_value info.id default: "";
+                        rt_cat("Duplicate plugin ID: ", rt_option_value(info.id, ""));
                       ref_ = None;
                     };
-              })
-            failed
+              }), failed))
       ;
-      crate::server_seed::seed_with_mcp_prompts
-        plugin_commands: ctx.plugin_commands crate::server_gap::default_state
-        {
+      crate::server_seed::seed_with_mcp_prompts(ctx.plugin_commands, crate::server_gap::default_state, {
           crate::server_seed::config = ctx.config;
           entries = ctx.config_entries;
           directory;
           home = paths.home;
           repos = paths.repos;
-          project_id = project_id_of directory;
-          channel = app_channel;
+          project_id = project_id_of(directory);
+          channel = app_channel();
           skills;
           mcp_statuses;
           plugin_infos;
@@ -805,42 +667,32 @@ pub fn seed_server_lists(ctx: RtAny, paths: crate::platform::Paths, directory: R
             /* MCP remote servers register OAuth integrations with
                metadata.source=mcp (core mcp/index.ts register) */
             (let mcp_rows =
-              rt_list_filter_map
-                (fun ((server : crate::mcp::server_status), integration_id) ->
-                  rt_option_map
-                    (fun id ->
+              rt_list_filter_map((|((server : crate::mcp::server_status), integration_id)|
+                  rt_option_map((|id|
                       {
                         crate::auth_login::id;
                         name = server.name;
-                        metadata_source = Some "mcp";
+                        metadata_source = Some("mcp");
                         experimental_status = None;
                         methods =
-                          [
+                          vec![
                             crate::auth_login::OAuth_method
-                              { id; label = server.name; form = None };
+                              { id; label = server.name; form = None }
                           ];
                         connections =
-                          crate::auth_models::connections store: ctx.credentials
-                            integration_id: id env_names: []
-                            getenv: rt_sys_getenv_opt ();
-                      })
-                    integration_id)
-                mcp_statuses
+                          crate::auth_models::connections(ctx.credentials, id, vec![], rt_sys_getenv_opt, ());
+                      }), integration_id)), mcp_statuses)
             ;
-            rt_list_stable_sort
-              (fun (a : crate::auth_login::integration)
-                   (b : crate::auth_login::integration) ->
-                locale_compare_name a.name b.name)
-              (auth_integrations ctx @ mcp_rows));
-          permission_saved = [];
-          permission_requests = [];
-          forms = [];
-          shells = [];
-          ptys = [];
-        }
-        ( crate_::mcp_wiring::prompts mcp_registry);
-      crate::server_gap::set_migration_status crate::server_gap::default_state (fun () ->
-          crate::cli_wire::v1_status_json db_path: paths.db);
+            rt_list_stable_sort((|a: crate::auth_login::integration, b: crate::auth_login::integration|
+                locale_compare_name(a.name, b.name)), (rt_append(auth_integrations(ctx), mcp_rows))));
+          permission_saved = vec![];
+          permission_requests = vec![];
+          forms = vec![];
+          shells = vec![];
+          ptys = vec![];
+        }, ( crate::mcp_wiring::prompts(mcp_registry)));
+      crate::server_gap::set_migration_status(crate::server_gap::default_state, (||
+          crate::cli_wire::v1_status_json(paths.db)));
       mcp_registry
 }
 
@@ -848,81 +700,81 @@ pub fn seed_server_lists(ctx: RtAny, paths: crate::platform::Paths, directory: R
    websearch.query / rpc.call registries) --- */
 
 /* plugin/command.ts builtin templates (initialize.txt/review.txt). */
-pub fn command_initialize_template() -> RtAny {
+pub fn command_initialize_template() -> String {
      "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an agent likely miss this without help?\" If not, leave it out.\n\nUser-provided focus or constraints (honor these):\n$ARGUMENTS\n\n## How to investigate\n\nRead the highest-value sources first:\n- `README*`, root manifests, workspace config, lockfiles\n- build, test, lint, formatter, typecheck, and codegen config\n- CI workflows and pre-commit / task runner config\n- existing instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`)\n- repo-local OpenCode config such as `opencode.json`\n\nIf architecture is still unclear after reading config and docs, inspect a small number of representative code files to find the real entrypoints, package boundaries, and execution flow. Prefer reading the files that explain how the system is wired together over random leaf files.\n\nPrefer executable sources of truth over prose. If docs conflict with config or scripts, trust the executable source and only keep what you can verify.\n\n## What to extract\n\nLook for the highest-signal facts for an agent working in this repo:\n- exact developer commands, especially non-obvious ones\n- how to run a single test, a single package, or a focused verification step\n- required command order when it matters, such as `lint -> typecheck -> test`\n- monorepo or multi-package boundaries, ownership of major directories, and the real app/library entrypoints\n- framework or toolchain quirks: generated code, migrations, codegen, build artifacts, special env loading, dev servers, infra deploy flow\n- testing quirks: fixtures, integration test prerequisites, snapshot workflows, required services, flaky or expensive suites\n- important constraints from existing instruction files worth preserving\n\nGood `AGENTS.md` content is usually hard-earned context that took reading multiple files to infer.\n\n## Questions\n\nOnly ask the user questions if the repo cannot answer something important. Use the `question` tool for one short batch at most.\n\nGood questions:\n- undocumented team conventions\n- branch / PR / release expectations\n- missing setup or test prerequisites that are known but not written down\n\nDo not ask about anything the repo already makes clear.\n\n## Writing rules\n\nInclude only high-signal, repo-specific guidance such as:\n- exact commands and shortcuts the agent would otherwise guess wrong\n- architecture notes that are not obvious from filenames\n- conventions that differ from language or framework defaults\n- setup requirements, environment quirks, and operational gotchas\n- references to existing instruction sources that matter\n\nExclude:\n- generic software advice\n- long tutorials or exhaustive file trees\n- obvious language conventions\n- speculative claims or anything you could not verify\n- content better stored in another file referenced via `opencode.json` `instructions`\n\nWhen in doubt, omit.\n\nPrefer short sections and bullets. If the repo is simple, keep the file simple. If the repo is large, summarize the few structural facts that actually change how an agent should work.\n\nIf `AGENTS.md` already exists at `${path}`, improve it in place rather than rewriting blindly. Preserve verified useful guidance, delete fluff or stale claims, and reconcile it with the current codebase.\n"
 }
 
-pub fn command_review_template() -> RtAny {
+pub fn command_review_template() -> String {
      "You are a code reviewer. Your job is to review code changes and provide actionable feedback.\n\n---\n\nInput: $ARGUMENTS\n\n---\n\n## Determining What to Review\n\nBased on the input provided, determine which type of review to perform:\n\n1. **No arguments (default)**: Review all uncommitted changes\n   - Run: `git diff` for unstaged changes\n   - Run: `git diff --cached` for staged changes\n   - Run: `git status --short` to identify untracked (net new) files\n\n2. **Commit hash** (40-char SHA or short hash): Review that specific commit\n   - Run: `git show $ARGUMENTS`\n\n3. **Branch name**: Compare current branch to the specified branch\n   - Run: `git diff $ARGUMENTS...HEAD`\n\n4. **PR URL or number** (contains \"github.com\" or \"pull\" or looks like a PR number): Review the pull request\n   - Run: `gh pr view $ARGUMENTS` to get PR context\n   - Run: `gh pr diff $ARGUMENTS` to get the diff\n\nUse best judgement when processing input.\n\n---\n\n## Gathering Context\n\n**Diffs alone are not enough.** After getting the diff, read the entire file(s) being modified to understand the full context. Code that looks wrong in isolation may be correct given surrounding logic—and vice versa.\n\n- Use the diff to identify which files changed\n- Use `git status --short` to identify untracked files, then read their full contents\n- Read the full file to understand existing patterns, control flow, and error handling\n- Check for existing style guide or conventions files (CONVENTIONS.md, AGENTS.md, .editorconfig, etc.)\n\n---\n\n## What to Look For\n\n**Bugs** - Your primary focus.\n- Logic errors, off-by-one mistakes, incorrect conditionals\n- If-else guards: missing guards, incorrect branching, unreachable code paths\n- Edge cases: null/empty/undefined inputs, error conditions, race conditions\n- Security issues: injection, auth bypass, data exposure\n- Broken error handling that swallows failures, throws unexpectedly or returns error types that are not caught.\n\n**Structure** - Does the code fit the codebase?\n- Does it follow existing patterns and conventions?\n- Are there established abstractions it should use but doesn't?\n- Excessive nesting that could be flattened with early returns or extraction\n\n**Performance** - Only flag if obviously problematic.\n- O(n²) on unbounded data, N+1 queries, blocking I/O on hot paths\n\n**Behavior Changes** - If a behavioral change is introduced, raise it (especially if it's possibly unintentional).\n\n---\n\n## Before You Flag Something\n\n**Be certain.** If you're going to call something a bug, you need to be confident it actually is one.\n\n- Only review the changes - do not review pre-existing code that wasn't modified\n- Don't flag something as a bug if you're unsure - investigate first\n- Don't invent hypothetical problems - if an edge case matters, explain the realistic scenario where it breaks\n- If you need more context to be sure, use the tools below to get it\n\n**Don't be a zealot about style.** When checking code against conventions:\n\n- Verify the code is *actually* in violation. Don't complain about else statements if early returns are already being used correctly.\n- Some \"violations\" are acceptable when they're the simplest option. A `let` statement is fine if the alternative is convoluted.\n- Excessive nesting is a legitimate concern regardless of other style choices.\n\n---\n\n## Tools\n\nUse these to inform your review:\n\n- **Explore agent** - Find how existing code handles similar problems. Check patterns, conventions, and prior art before claiming something doesn't fit.\n- **Available documentation and code-search tools** - Verify correct usage of libraries/APIs before flagging something as wrong.\n- **Web Search** - Research best practices if you're unsure about a pattern.\n\nIf you're uncertain about something and can't verify it with these tools, say \"I'm not sure about X\" rather than flagging it as a definite issue.\n\n---\n\n## Output\n\n1. If there is a bug, be direct and clear about why it is a bug.\n2. Clearly communicate severity of issues. Do not overstate severity.\n3. Critiques should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n4. Your tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n5. Write so the reader can quickly understand the issue without reading too closely.\n6. AVOID flattery, do not give any comments that are not helpful to the reader.\n"
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn json_string_field(json: RtAny, key: RtAny) -> RtAny {
-      match crate::json::find key json with
-      | Some (crate::json::String value) -> Some value
-      | _ -> None
-}
+      match crate::json::find(key, json) {
+       Some(crate::json::String(value)) => ( Some(value)
+      ),  _ => ( None
+) } }
 
-pub fn replace_all_text(text: RtAny, needle: RtAny, replacement: RtAny) -> RtAny {
-      let length = rt_string_length text and needle_length = rt_string_length needle ;
-      if needle_length = 0 then text
-      else
-        let buffer = rt_buffer_create length ;
-        let go index =
-          if index >= length then ()
-          else if
+pub fn replace_all_text(text: &str, needle: RtAny, replacement: RtAny) -> RtAny {
+      let length = rt_string_length(text) and needle_length = rt_string_length(needle) ;
+      if needle_length == 0 { text
+      } else {
+        let mut buffer = rt_buffer_create(length) ;
+        let go = |index|
+          if index >= length { ()
+          } else { if
             index + needle_length <= length
-            && rt_string_sub text index needle_length = needle
-          then {
-            rt_buffer_add_string buffer replacement;
+            && rt_string_sub(text, index, needle_length) == needle
+          { {
+            rt_buffer_add_string(&mut buffer, replacement);
             go (index + needle_length)
           }
-          else {
-            rt_buffer_add_char buffer text[index];
+          } else { {
+            rt_buffer_add_char(&mut buffer, text, [index]);
             go (index + 1)
           }
-        ;
+         }  } ;
         go 0;
-        rt_buffer_contents buffer
-}
+        rt_buffer_contents(buffer)
+ } }
 
 pub enum ServerCommand {
     Command_template { template: String,
       agent: Option<String>,
-      model: Option<model_ref>,
+      model: Option<crate::message::ModelRef>,
       subagent: Option<bool>,
       description: Option<String>, },
-    Command_mcp_prompt(McpPrompt),
+    Command_mcp_prompt(crate::mcp::Prompt),
     Command_plugin,
 }
 
 // RT-TODO: compile-loop fix: match arms/application
 pub fn command_model_of_json(value: RtAny) -> RtAny {
-      match value with
-      | Some (crate::json::String text) -> (
-          match crate::model_ref::parse text with
-          | RtRef<Ok> ->
+      match value {
+       Some(crate::json::String(text)) => ( (
+          match crate::model_ref::parse(text) {
+           RtRef<Ok> => (
               Some
                 {
                   crate::message::providerID = ref.provider_id;
                   id = ref.model_id;
                   variant = ref.variant;
                 }
-          | Error _ -> None)
-      | Some (crate::json::Object _ as object_) -> (
-          match (json_string_field object_ "providerID", json_string_field object_ "model") with
-          | Some provider_id, Some model_id ->
+          ),  Err(_) => ( None) } )
+      )  Some(crate::json::Object(_), as object_) => ( (
+          match (json_string_field(object_, "providerID"), json_string_field(object_, "model")) {
+           Some(provider_id), Some(model_id) => (
               Some
                 {
                   crate::message::providerID = provider_id;
                   id = model_id;
-                  variant = json_string_field object_ "variant";
+                  variant = json_string_field(object_, "variant");
                 }
-          | _ -> None)
-      | _ -> None
-}
+          ),  _ => ( None) } )
+      ),  _ => ( None
+) } }
 
 // RT-TODO: compile-loop fix: closure
-pub fn command_model_of_string(text: RtAny) -> RtAny {
-      rt_option_bind text (fun text -> command_model_of_json (Some (crate::json::String text)))
+pub fn command_model_of_string(text: &str) -> RtAny {
+      rt_option_bind(text, (|text| command_model_of_json((Some(crate::json::String(text))))))
 }

@@ -1,106 +1,42 @@
-// Ported from sqrequest/sqrequest.ml (ococ 0.1.249).
-// Part p01 (split at top-level declaration boundaries; every .rt < 1000 lines).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: Gc runtime control (stub) (x6)
-// RT-TODO: Printf format specifiers converted to {} (x19)
-// RT-TODO: as-pattern (x2)
-// RT-TODO: closures (fun) (x149)
-// RT-TODO: downto loop (x1)
-// RT-TODO: exception raise -> panic!/Err (x53)
-// RT-TODO: exception type Cancelled (x1)
-// RT-TODO: incr (x22)
-// RT-TODO: labelled/optional arguments (x55)
-// RT-TODO: let-and / mutual recursion (x2)
-// RT-TODO: list cons :: (x12)
-// RT-TODO: local let rec (x30)
-// RT-TODO: module-level mutable state (x6)
-// RT-TODO: pipe |> (x18)
-// RT-TODO: ref deref ! (x117)
-// RT-TODO: string/list concat ^ @ -> + (x61)
-// RT-TODO: try/catch exception handling (x26)
-
-use super::*;
-
-// RT-STUB: Gc.set
-pub fn gc_set() { panic!("RT-STUB: Gc.set") }
-// RT-STUB: Gc.get
-pub fn gc_get() { panic!("RT-STUB: Gc.get") }
-// RT-STUB: Gc.space_overhead
-pub fn gc_space_overhead() { panic!("RT-STUB: Gc.space_overhead") }
-// RT-STUB: Gc.quick_stat
-pub fn gc_quick_stat() { panic!("RT-STUB: Gc.quick_stat") }
-// RT-STUB: Gc.heap_words
-pub fn gc_heap_words() -> i64 { panic!("RT-STUB: Gc.heap_words") }
-// RT-STUB: Gc.compact
-pub fn gc_compact() { panic!("RT-STUB: Gc.compact") }
-
-// sqrequest — standalone request program replacing the Bun fetch host.
-//   Two modes, both speaking the frame contracts in lib/sqrequest.ml
-//   (aligned with the resident Bun fetch host, gap29-bunhost):
-//
-//   - Host mode (no arguments): resident, multiplexed, one thread
-//     per request.
-//       stdin:  {"id":N,"url":..,"method":..,"headers":{..},
-//                "body_len":M}\n<M raw body bytes>
-//               {"id":N,"cancel":true}\n
-//       stdout: {"id":N,"type":"head","status":S,"statusText":..,
-//                "headers":[[k,v],..]}\n
-//               {"id":N,"type":"chunk","len":M}\n<M raw bytes>
-//               {"id":N,"type":"end"}\n
-//               {"id":N,"type":"error","message":..,"code":..}\n
-//     A cancelled request emits no end/error frame, like the Bun
-//     host aborting its fetch.
-//   - One-shot mode (--curl-compat): one meta JSON line
-//     {"url":..,"method":..,"headers":{..}} + raw body to EOF on
-//     stdin; "HTTP/1.1 <status> <text>\r\n" + headers + "\r\n" +
-//     body streamed on stdout; stderr + exit 1 on transport error.
-//
-//   Fetch semantics reproduced from the Bun host: redirects followed
-//   (301/302/303 -> GET, 307/308 preserve, max 20; credential
-//   headers stripped on cross-origin hops), response body
-//   dechunked AND decompressed here (fetch decompresses
-//   transparently; the caller transport never sees encoded bytes,
-//   while content-encoding/content-length headers are retained
-//   verbatim, as Bun retains them). Bodies stream in bounded
-//   chunks end to end; nothing buffers a whole response, keeping
-//   RSS flat for low-spec machines (red line: total RSS < 1G).
-//
-//   Decompression: gzip/deflate is a pure-OCaml streaming inflate
-//   below (no library dependency). br/zstd go through dlopen of
-//   the system libbrotlidec.so.1 / libzstd.so.1 in sq_stubs.c,
-//   loaded only when a server actually sends those encodings, so
-//   the binary still starts on a minimal glibc 2.31 system without
-//   them (and fails that one request loudly if they are absent).
-//   We advertise Bun's exact Accept-Encoding, so all four must be
-//   decodable.
-//
-//   Plain HTTP/1.1 is implemented here. HTTPS goes through [Sq_tls]:
-//   pure-OCaml TLS 1.3 (TLS 1.2 ECDHE+AEAD fallback) with Bun's
-//   ClientHello shape, using bear's
-//   ocaml-sci components vendored beside this file. SA is reserved
-//   for crypto/ASM hot paths only if profiling shows a need.
+// Ported from sqrequest/sqrequest.ml (ococ 0.1.249), part 1 of 5.
+// sqrequest — standalone request program replacing the Bun fetch
+// host. Host mode (no arguments): resident, multiplexed, one
+// thread per request, frames on stdin/stdout. One-shot mode
+// (--curl-compat): meta JSON line + raw body on stdin, HTTP head
+// + body on stdout. Fetch semantics reproduced from the Bun host:
+// redirects followed, body dechunked AND decompressed here,
+// streaming in bounded chunks. gzip/deflate is a pure streaming
+// inflate; br/zstd go through dlopen (loud RT-STUB until the C
+// shim lands). Plain HTTP/1.1 here; HTTPS through Sq_tls.
 pub use crate::sq_tls as Tls;
 
+// RT-STUB: Gc.set / Gc.get / Gc.space_overhead / Gc.quick_stat /
+// Gc.heap_words / Gc.compact have no std equivalent.
+pub fn gc_set() { panic!("RT-STUB: Gc.set") }
+pub fn gc_get() { panic!("RT-STUB: Gc.get") }
+pub fn gc_space_overhead() { panic!("RT-STUB: Gc.space_overhead") }
+pub fn gc_quick_stat() { panic!("RT-STUB: Gc.quick_stat") }
+pub fn gc_heap_words() -> i64 { panic!("RT-STUB: Gc.heap_words") }
+pub fn gc_compact() { panic!("RT-STUB: Gc.compact") }
+
 // dlopen-based brotli/zstd streaming decode (sq_stubs.c):
-//   [decode_dl kind read write] pulls compressed bytes through
-//   [read] (fills the buffer, returns count, 0 = EOF) and pushes
-//   decompressed chunks through [write].
-// RT-STUB: sq_decode_dl (OCaml external decode_dl : string -> (Bytes.t -> int) -> (string -> unit) -> unit = "sq_decode_dl")
+// [decode_dl kind read write] pulls compressed bytes through
+// [read] (fills the buffer, returns count, 0 = EOF) and pushes
+// decompressed chunks through [write].
+// RT-STUB: sq_decode_dl
 pub fn decode_dl(
     _kind: &str,
-    _read: Box<dyn FnMut(&mut [u8]) -> i64 + Send>,
-    _write: Box<dyn FnMut(String) + Send>,
+    _read: Box<dyn FnMut(&mut [u8]) -> i64 + Send + Drop>,
+    _write: Box<dyn FnMut(String) + Send + Drop>,
 ) {
     panic!("RT-STUB: sq_decode_dl")
 }
 
-// OCaml exception Cancelled; per contract raises become Result<_, String>
-// with the verbatim name "Cancelled" (panic! at raise sites in copy phase).
+// OCaml exception Cancelled raises as panic!("Cancelled").
 
 // ---------- minimal JSON (meta lines, order-preserving) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Json {
     JStr(String),
     JNum(i64),
@@ -110,350 +46,406 @@ pub enum Json {
     JOther,
 }
 
-pub fn parse_json<Arg0>(s: Arg0) {
-    let n = String::length s ;
-      let pos = std::cell::RefCell::new 0 ;
-      let peek = |_| if *pos < n { s.as_bytes()[*pos] } else { b'\x00' ;
-      let skip_ws = |_|
-        while *pos < n && (s.as_bytes()[*pos] == b' ' || s.as_bytes()[*pos] == b'\t') {
-          /*RT-TODO: incr*/ pos
+#[derive(Drop)]
+struct JsonParser<'a> {
+    s: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn peek(&self) -> u8 {
+        if self.pos < self.s.len() {
+            self.s[self.pos]
+        } else {
+            0
         }
-      ;
-      let parse_string = |_|
-        /*RT-TODO: incr*/ pos;
-        let buf = Buffer::create 64 ;
-        /*RT-TODO: local recursive fn*/ let loop = |_|
-          if *pos >= n { ()
-          } else {
-            match s.as_bytes()[*pos] {
-             b'"' => /*RT-TODO: incr*/ pos
-        , b'\\' =>
-            /*RT-TODO: incr*/ pos;
-            if *pos < n { {
-              (match s.as_bytes()[*pos] {
-                b'n' => Buffer::add_char buf b'\n'
-               , b'r' => Buffer::add_char buf b'\r'
-               , b't' => Buffer::add_char buf b'\t'
-               , b'b' => Buffer::add_char buf b'\b'
-               , b'f' => Buffer::add_char buf b'\x0c'
-               , b'u' if *pos + 4 < n =>
-                   let hex = String::sub s (*pos + 1) 4 ;
-                   pos = *pos + 4;
-                   (match int_of_string_opt ("0x" + hex) {
-                     Some cp if cp < 0x80 =>
-                        Buffer::add_char buf (Char::chr cp)
-                    , Some cp =>
-                        if cp < 0x800 { {
-                          Buffer::add_char buf
-                            (Char::chr (0xC0 | (cp >> 6)));
-                          Buffer::add_char buf
-                            (Char::chr (0x80 | (cp & 0x3F)))
-                        }
-                        } else { {
-                          Buffer::add_char buf
-                            (Char::chr (0xE0 | (cp >> 12)));
-                          Buffer::add_char buf
-                            (Char::chr
-                               (0x80 | ((cp >> 6) & 0x3F)));
-                          Buffer::add_char buf
-                            (Char::chr (0x80 | (cp & 0x3F)))
-                        }
-                    , None => ())
-               , c => Buffer::add_char buf c);
-              /*RT-TODO: incr*/ pos;
-              loop ()
+    }
+    fn skip_ws(&mut self) {
+        while self.pos < self.s.len()
+            && (self.s[self.pos] == b' ' || self.s[self.pos] == b'\t')
+        {
+            self.pos += 1;
+        }
+    }
+    fn parse_string(&mut self) -> String {
+        self.pos += 1;
+        let mut buf: Vec<u8> = vec![];
+        loop {
+            if self.pos >= self.s.len() {
+                break;
             }
-        , c =>
-            Buffer::add_char buf c;
-            /*RT-TODO: incr*/ pos;
-            loop ()
-    ;
-    loop ();
-    Buffer::contents buf
-  ;
-  /*RT-TODO: local recursive fn*/ let parse_value = |_|
-    skip_ws ();
-    match peek () {
-     b'"' => JStr (parse_string ())
-        , b'{' =>
-            /*RT-TODO: incr*/ pos;
-            /*RT-TODO: local recursive fn*/ let fields = |acc|
-              skip_ws ();
-              if peek () == b'}' { {
-                /*RT-TODO: incr*/ pos;
-                List::rev acc
-              }
-              } else { {
-                skip_ws ();
-                let key = parse_string () ;
-                skip_ws ();
-                if peek () == b':' { /*RT-TODO: incr*/ pos;
-                let value = parse_value () ;
-                skip_ws ();
-                if peek () == b',' { /*RT-TODO: incr*/ pos;
-                fields ((key, value) /*RT-TODO: cons*/ , acc)
-              }
-            ;
-            JObj (fields [])
-        , b'[' =>
-            /*RT-TODO: incr*/ pos;
-            /*RT-TODO: local recursive fn*/ let items = |acc|
-              skip_ws ();
-              if peek () == b']' { {
-                /*RT-TODO: incr*/ pos;
-                List::rev acc
-              }
-              } else { {
-                let value = parse_value () ;
-                skip_ws ();
-                if peek () == b',' { /*RT-TODO: incr*/ pos;
-                items (value /*RT-TODO: cons*/ , acc)
-              }
-            ;
-            JArr (items [])
-        , b't' =>
-            pos = min n (*pos + 4);
-            JBool true
-        , b'f' =>
-            pos = min n (*pos + 5);
-            JBool false
-        , b'-' , b'0' .. b'9' =>
-            let start = *pos ;
-            while
-              *pos < n
-              && (match s.as_bytes()[*pos] {
-                   b'0' .. b'9' , b'-' , b'+' , b'.' , b'e' , b'E' => true
-                  , _ => false)
-            {
-              /*RT-TODO: incr*/ pos
-            };
-            JNum
-              (int_of_string_opt (String::sub s start (*pos - start))
-               /*RT-TODO: pipe*/ Option::value default:0)
-        , _ =>
-            while
-              *pos < n
-              && (match s.as_bytes()[*pos] { b',' , b'}' , b']' => false , _ => true)
-            {
-              /*RT-TODO: incr*/ pos
-            };
-            JOther
-      ;
-      parse_value ()
+            match self.s[self.pos] {
+                b'"' => {
+                    self.pos += 1;
+                    break;
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    if self.pos >= self.s.len() {
+                        break;
+                    }
+                    match self.s[self.pos] {
+                        b'n' => buf.push(b'\n'),
+                        b'r' => buf.push(b'\r'),
+                        b't' => buf.push(b'\t'),
+                        b'b' => buf.push(8),
+                        b'f' => buf.push(12),
+                        b'u' if self.pos + 4 < self.s.len() => {
+                            let hex = String::from_utf8_lossy(
+                                &self.s[self.pos + 1..self.pos + 5],
+                            )
+                            .into_owned();
+                            self.pos += 4;
+                            if let Ok(cp) =
+                                i64::from_str_radix(&hex, 16)
+                            {
+                                if cp < 0x80 {
+                                    buf.push(cp as u8);
+                                } else if cp < 0x800 {
+                                    buf.push((0xC0 | (cp >> 6)) as u8);
+                                    buf.push((0x80 | (cp & 0x3F)) as u8);
+                                } else {
+                                    buf.push((0xE0 | (cp >> 12)) as u8);
+                                    buf.push(
+                                        (0x80 | ((cp >> 6) & 0x3F)) as u8,
+                                    );
+                                    buf.push((0x80 | (cp & 0x3F)) as u8);
+                                }
+                            }
+                        }
+                        c => buf.push(c),
+                    }
+                    self.pos += 1;
+                }
+                c => {
+                    buf.push(c);
+                    self.pos += 1;
+                }
+            }
+        }
+        String::from_utf8_lossy(&buf).into_owned()
     }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+    fn parse_value(&mut self) -> Json {
+        self.skip_ws();
+        match self.peek() {
+            b'"' => Json::JStr(self.parse_string()),
+            b'{' => {
+                self.pos += 1;
+                let mut fields = vec![];
+                loop {
+                    self.skip_ws();
+                    if self.peek() == b'}' {
+                        self.pos += 1;
+                        break;
+                    }
+                    self.skip_ws();
+                    let key = self.parse_string();
+                    self.skip_ws();
+                    if self.peek() == b':' {
+                        self.pos += 1;
+                    }
+                    let value = self.parse_value();
+                    self.skip_ws();
+                    if self.peek() == b',' {
+                        self.pos += 1;
+                    }
+                    fields.push((key, value));
+                }
+                Json::JObj(fields)
+            }
+            b'[' => {
+                self.pos += 1;
+                let mut items = vec![];
+                loop {
+                    self.skip_ws();
+                    if self.peek() == b']' {
+                        self.pos += 1;
+                        break;
+                    }
+                    let value = self.parse_value();
+                    self.skip_ws();
+                    if self.peek() == b',' {
+                        self.pos += 1;
+                    }
+                    items.push(value);
+                }
+                Json::JArr(items)
+            }
+            b't' => {
+                self.pos = (self.pos + 4).min(self.s.len());
+                Json::JBool(true)
+            }
+            b'f' => {
+                self.pos = (self.pos + 5).min(self.s.len());
+                Json::JBool(false)
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = self.pos;
+                while self.pos < self.s.len()
+                    && matches!(
+                        self.s[self.pos],
+                        b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'
+                    )
+                {
+                    self.pos += 1;
+                }
+                Json::JNum(
+                    String::from_utf8_lossy(&self.s[start..self.pos])
+                        .parse::<i64>()
+                        .unwrap_or(0),
+                )
+            }
+            _ => {
+                while self.pos < self.s.len()
+                    && !matches!(self.s[self.pos], b',' | b'}' | b']')
+                {
+                    self.pos += 1;
+                }
+                Json::JOther
+            }
+        }
     }
 }
 
-pub fn json_field<Arg0, Arg1>(obj: Arg0, name: Arg1) {
+pub fn parse_json(s: &str) -> Json {
+    let mut parser = JsonParser { s: s.as_bytes(), pos: 0 };
+    parser.parse_value()
+}
+
+pub fn json_field<'a>(obj: &'a Json, name: &str) -> Option<&'a Json> {
     match obj {
-       JObj fields => List::assoc_opt name fields
-      , _ => None
+        Json::JObj(fields) => fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value),
+        _ => None,
     }
 }
 
-pub fn json_string_field<Arg0, Arg1>(obj: Arg0, name: Arg1) {
-    match json_field obj name { Some (JStr v) => Some v , _ => None
+pub fn json_string_field(obj: &Json, name: &str) -> Option<String> {
+    match json_field(obj, name) {
+        Some(Json::JStr(v)) => Some(v.clone()),
+        _ => None,
     }
 }
 
-pub fn json_int_field<Arg0, Arg1>(obj: Arg0, name: Arg1) {
-    match json_field obj name { Some (JNum v) => Some v , _ => None
+pub fn json_int_field(obj: &Json, name: &str) -> Option<i64> {
+    match json_field(obj, name) {
+        Some(Json::JNum(v)) => Some(*v),
+        _ => None,
     }
 }
 
-pub fn json_bool_field<Arg0, Arg1>(obj: Arg0, name: Arg1) {
-    match json_field obj name { Some (JBool v) => v , _ => false
+pub fn json_bool_field(obj: &Json, name: &str) -> bool {
+    match json_field(obj, name) {
+        Some(Json::JBool(v)) => *v,
+        _ => false,
     }
 }
 
-pub fn json_headers<Arg0>(obj: Arg0) {
-    match json_field obj "headers" {
-       Some (JObj hs) =>
-          List::filter_map
-            (|k, v| match v { JStr v => Some (k, v) , _ => None)
-            hs
-      , Some (JArr pairs) =>
-          // [[name,value],...] preserves duplicate headers (generic
-    //         HTTP callers); object form is the provider shape.
-          List::filter_map
-            (match __arg {
-               JArr [ JStr k, JStr v ] => Some (k, v) , _ => None)
-            pairs
-      , _ => vec![]
-    }
-    }
+pub fn json_headers(obj: &Json) -> Vec<(String, String)> {
+    match json_field(obj, "headers") {
+        Some(Json::JObj(hs)) => hs
+            .iter()
+            .filter_map(|(k, v)| match v {
+                Json::JStr(v) => Some((k.clone(), v.clone())),
+                _ => None,
+            })
+            .collect(),
+        Some(Json::JArr(pairs)) => pairs
+            .iter()
+            .filter_map(|pair| match pair {
+                Json::JArr(items) if items.len() == 2 => {
+                    match (&items[0], &items[1]) {
+                        (Json::JStr(k), Json::JStr(v)) => {
+                            Some((k.clone(), v.clone()))
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .collect(),
+        _ => vec![],
     }
 }
 
-pub fn json_escape<Arg0>(value: Arg0) {
-    let buf = Buffer::create (String::length value + 8) ;
-      String::iter
-        (|c|
-          match c {
-           b'"' => Buffer::add_string buf "\\\""
-      , b'\\' => Buffer::add_string buf "\\\\"
-          , b'\n' => Buffer::add_string buf "\\n"
-          , b'\r' => Buffer::add_string buf "\\r"
-          , b'\t' => Buffer::add_string buf "\\t"
-          , c if Char::code c < 0x20 =>
-              Buffer::add_string buf (format! "\\u{}" (Char::code c))
-          , c => Buffer::add_char buf c)
-        value;
-      Buffer::contents buf
+pub fn json_escape(value: &str) -> String {
+    let mut buf = String::new();
+    for c in value.bytes() {
+        match c {
+            b'"' => buf.push_str("\\\""),
+            b'\\' => buf.push_str("\\\\"),
+            b'\n' => buf.push_str("\\n"),
+            b'\r' => buf.push_str("\\r"),
+            b'\t' => buf.push_str("\\t"),
+            c if c < 0x20 => {
+                buf.push_str(&format!("\\u{:04x}", c));
+            }
+            c => buf.push(c as char),
+        }
     }
+    buf
 }
 
 // ---------- URL ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Url {
     pub scheme: String,
     pub host: String,
     pub port: i64,
     pub path: String,
     pub host_header: String,
+    // raw userinfo (percent-encoded), if the URL carried one:
+    // target URLs become a Basic Authorization header (Bun
+    // fetch), proxy URLs a Proxy-Authorization header
     pub userinfo: Option<String>,
 }
 
-pub fn parse_url<Arg0>(s: Arg0) {
-    let find_sub = |sub, start|
-        let ls = String::length sub ; let ln = String::length s ;
-        /*RT-TODO: local recursive fn*/ let go = |i|
-          if i + ls > ln { None
-          } else if String::sub s i ls == sub { Some i
-          } else { go (i + 1)
-        ;
-        go start
-      ;
-      match find_sub "://" 0 {
-       None => Err ("sqrequest: bad url " + s)
-      , Some i =>
-          let scheme = String::lowercase_ascii (String::sub s 0 i) ;
-          let rest = String::sub s (i + 3) (String::length s - i - 3) ;
-          // fragment is never sent; ?query without a path is /?query
-          let rest =
-            match String::index_opt rest b'#' {
-             Some j => String::sub rest 0 j
-            , None => rest
-          ;
-          let authority, path ==
-            let cut =
-              vec![ String::index_opt rest b'/', String::index_opt rest b'?' ]
-              /*RT-TODO: pipe*/ List::filter_map (|x| x)
-              /*RT-TODO: pipe*/ List::fold_left
-                   (|acc, j|
-                     match acc {
-                      None => Some j
-                     , Some a => Some (min a j))
-                   None
-            ;
-            match cut {
-             Some j =>
-                let p = String::sub rest j (String::length rest - j) ;
-                ( String::sub rest 0 j,
-                  if p != "" && p.as_bytes()[0] == b'?' { "/" + p } else { p )
-            , None => (rest, "/")
-          ;
-          let userinfo, authority ==
-            match String::rindex_opt authority b'@' {
-             Some j =>
-                ( Some (String::sub authority 0 j),
-                  String::sub authority (j + 1)
-                    (String::length authority - j - 1) )
-            , None => (None, authority)
-          ;
-          let default_port =
-            if scheme == "https" || scheme == "wss" { 443
-            } else if scheme == "socks5" || scheme == "socks5h" { 1080
-            } else { 80
-          ;
-          let host, port ==
-            if String::length authority > 0 && authority.as_bytes()[0] == b'[' {
-              match String::index_opt authority b']' {
-               Some j =>
-                  let host = String::sub authority 1 (j - 1) ;
-                  let port =
-                    if j + 1 < String::length authority && authority.as_bytes()[j + 1] == b':'
-                    {
-                      int_of_string_opt
-                        (String::sub authority (j + 2)
-                           (String::length authority - j - 2))
-                      /*RT-TODO: pipe*/ Option::value default:default_port
-                    } else { default_port
-                  ;
-                  (host, port)
-              , None => (authority, default_port)
+pub fn parse_url(s: &str) -> Result<Url, String> {
+    let i = match s.find("://") {
+        None => return Err(format!("sqrequest: bad url {}", s)),
+        Some(i) => i,
+    };
+    let scheme = s[..i].to_ascii_lowercase();
+    let rest = &s[i + 3..];
+    // fragment is never sent; ?query without a path is /?query
+    let rest = match rest.find('#') {
+        Some(j) => &rest[..j],
+        None => rest,
+    };
+    let cut = [rest.find('/'), rest.find('?')]
+        .into_iter()
+        .flatten()
+        .min();
+    let (authority, path) = match cut {
+        Some(j) => {
+            let p = &rest[j..];
+            (
+                &rest[..j],
+                if p.starts_with('?') {
+                    format!("/{}", p)
+                } else {
+                    p.to_string()
+                },
+            )
+        }
+        None => (rest, "/".to_string()),
+    };
+    let (userinfo, authority) = match authority.rfind('@') {
+        Some(j) => (Some(authority[..j].to_string()), &authority[j + 1..]),
+        None => (None, authority),
+    };
+    let default_port = if scheme == "https" || scheme == "wss" {
+        443
+    } else if scheme == "socks5" || scheme == "socks5h" {
+        1080
+    } else {
+        80
+    };
+    let (host, port) = if authority.starts_with('[') {
+        match authority.find(']') {
+            Some(j) => {
+                let host = authority[1..j].to_string();
+                let port = if j + 1 < authority.len()
+                    && authority.as_bytes()[j + 1] == b':'
+                {
+                    authority[j + 2..]
+                        .parse::<i64>()
+                        .unwrap_or(default_port)
+                } else {
+                    default_port
+                };
+                (host, port)
+            }
+            None => (authority.to_string(), default_port),
+        }
+    } else {
+        match authority.rfind(':') {
+            Some(j) => match authority[j + 1..].parse::<i64>() {
+                Ok(p) => (authority[..j].to_string(), p),
+                Err(_) => (authority.to_string(), default_port),
+            },
+            None => (authority.to_string(), default_port),
+        }
+    };
+    if host.is_empty() {
+        Err(format!("sqrequest: bad url {}", s))
+    } else {
+        Ok(Url {
+            host_header: if port == default_port {
+                if host.contains(':') {
+                    format!("[{}]", host)
+                } else {
+                    host.clone()
+                }
             } else {
-              match String::rindex_opt authority b':' {
-               Some j => (
-                  match
-                    int_of_string_opt
-                      (String::sub authority (j + 1)
-                         (String::length authority - j - 1))
-                  {
-                   Some p => (String::sub authority 0 j, p)
-                  , None => (authority, default_port))
-              , None => (authority, default_port)
-          ;
-          if host == "" { Err ("sqrequest: bad url " + s)
-          } else {
-            Ok
-              {
-                scheme,
-                host,
-                port,
-                path,
-                host_header :
-                  (if port == default_port {
-                     if String::contains host b':' { "[" + host + "]" } else { host
-                   } else { authority),
-                userinfo,
-              }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+                authority.to_string()
+            },
+            scheme,
+            host,
+            port,
+            path,
+            userinfo,
+        })
     }
 }
 
 // ---------- transport channel ----------
-// OCaml channel record of closures; read/write raise
-// Unix_error there, here they panic with the io error text
-// (RT-TODO: typed error channel, cf. sq_tls TlsResult).
+
+// OCaml channel record of closures; read/write raise Unix_error
+// there, here they panic with the io error text.
+#[derive(Drop)]
+pub struct ChannelInner {
+    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Drop>,
+    pub write_all: Box<dyn FnMut(String) + Drop>,
+    pub close: Box<dyn FnMut() + Drop>,
+    pub shutdown: Box<dyn FnMut() + Drop>,
+    pub set_read_timeout: Box<dyn FnMut(f64) + Drop>,
+}
+
+#[derive(Clone, Drop)]
 pub struct Channel {
-    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> i64 + Send>,
-    pub write_all: Box<dyn FnMut(String) + Send>,
-    pub close: Box<dyn FnMut() + Send>,
-    pub shutdown: Box<dyn FnMut() + Send>,
-    pub set_read_timeout: Box<dyn FnMut(f64) + Send>,
+    pub inner: std::sync::Arc<std::sync::Mutex<ChannelInner>>,
+}
+
+// Channel closures are only ever called under the inner Mutex;
+// the TLS Conn closures carry no Send bound in sq_tls, so the
+// wrapper asserts it (OCaml channels cross threads freely).
+unsafe impl Send for Channel {}
+unsafe impl Sync for Channel {}
+
+impl Channel {
+    pub fn new(inner: ChannelInner) -> Channel {
+        Channel {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(inner)),
+        }
+    }
+    pub fn read(&self, buf: &mut [u8], off: i64, len: i64) -> i64 {
+        (self.inner.lock().read)(buf, off, len)
+    }
+    pub fn write_all(&self, s: String) {
+        (self.inner.lock().write_all)(s)
+    }
+    pub fn close(&self) {
+        (self.inner.lock().close)()
+    }
+    pub fn shutdown(&self) {
+        (self.inner.lock().shutdown)()
+    }
+    pub fn set_read_timeout(&self, secs: f64) {
+        (self.inner.lock().set_read_timeout)(secs)
+    }
 }
 
 pub fn connect_plain(host: &str, port: i64) -> Channel {
-    // OCaml: Sq_dns.getaddrinfo, Unix_error ->
-    // failwith "ENOTFOUND: sqrequest: cannot resolve " ^ host.
-    let addrs = crate::sq_dns::getaddrinfo(host, port);
+    let addrs = match crate::sq_dns::getaddrinfo(host, port) {
+        Ok(addrs) => addrs,
+        Err(_) => {
+            panic!("ENOTFOUND: sqrequest: cannot resolve {}", host)
+        }
+    };
     if addrs.is_empty() {
         panic!("ENOTFOUND: sqrequest: cannot resolve {}", host);
     }
@@ -473,11 +465,13 @@ pub fn connect_plain(host: &str, port: i64) -> Channel {
     let closed_close = closed.clone();
     let fd_shutdown = fd.clone();
     let fd_timeout = fd.clone();
-    Channel {
+    Channel::new(ChannelInner {
         read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
             use std::io::Read;
             let mut stream: &std::net::TcpStream = &fd_read;
-            match stream.read(&mut buf[off as usize..(off + len) as usize]) {
+            match stream
+                .read(&mut buf[off as usize..(off + len) as usize])
+            {
                 Ok(n) => n as i64,
                 Err(e) => panic!("{}", e),
             }
@@ -485,29 +479,24 @@ pub fn connect_plain(host: &str, port: i64) -> Channel {
         write_all: Box::new(move |s: String| {
             use std::io::Write;
             let mut stream: &std::net::TcpStream = &fd_write;
-            // OCaml: loop Unix.write until all bytes are out
-            // (a zero write would spin there; write_all errors).
             if let Err(e) = stream.write_all(s.as_bytes()) {
                 panic!("{}", e);
             }
         }),
         close: Box::new(move || {
-            if !*closed_close.lock().unwrap() {
-                *closed_close.lock().unwrap() = true;
-                // OCaml: try Unix.close fd with _ -> ().
-                // Dropping the last Rc closes; shutdown is the
-                // observable half available here.
+            let mut closed = closed_close.lock();
+            if !*closed {
+                *closed = true;
                 let _ = fd_close.shutdown(std::net::Shutdown::Both);
             }
         }),
         shutdown: Box::new(move || {
-            // OCaml: try Unix.shutdown fd SHUTDOWN_ALL with _ -> ().
             let _ = fd_shutdown.shutdown(std::net::Shutdown::Both);
         }),
         set_read_timeout: Box::new(move |secs: f64| {
             Tls::set_fd_timeouts(&fd_timeout, secs)
         }),
-    }
+    })
 }
 
 pub fn channel_of_tls(c: Tls::Conn) -> Channel {
@@ -517,24 +506,24 @@ pub fn channel_of_tls(c: Tls::Conn) -> Channel {
     let c_close = c.clone();
     let c_shutdown = c.clone();
     let c_timeout = c.clone();
-    Channel {
+    Channel::new(ChannelInner {
         read: Box::new(move |buf: &mut [u8], off: i64, len: i64| -> i64 {
-            match (c_read.lock().unwrap().read)(buf, off, len) {
+            match (c_read.lock().read)(buf, off, len) {
                 Ok(n) => n,
                 Err(e) => panic!("{}", e),
             }
         }),
         write_all: Box::new(move |s: String| {
-            if let Err(e) = (c_write.lock().unwrap().write_all)(s.as_bytes()) {
+            if let Err(e) = (c_write.lock().write_all)(s.as_bytes()) {
                 panic!("{}", e);
             }
         }),
-        close: Box::new(move || (c_close.lock().unwrap().close)()),
-        shutdown: Box::new(move || (c_shutdown.lock().unwrap().close)()),
+        close: Box::new(move || (c_close.lock().close)()),
+        shutdown: Box::new(move || (c_shutdown.lock().close)()),
         set_read_timeout: Box::new(move |secs: f64| {
-            (c_timeout.lock().unwrap().set_read_timeout)(secs)
+            (c_timeout.lock().set_read_timeout)(secs)
         }),
-    }
+    })
 }
 
 pub fn connect(url: &Url) -> Result<Channel, String> {
@@ -551,28 +540,34 @@ pub fn connect(url: &Url) -> Result<Channel, String> {
 }
 
 // Bun fetch header shape, measured against Bun 1.4.4 with a
-//   recording server (2026-12-17, docs/SQDEBUG.md). Caller headers
-//   are NOT sent in caller order: Bun canonicalizes known header
-//   names to the casing below, merges case-insensitive duplicates
-//   with ", ", and sorts by the emitted name byte-wise (so
-//   Title-Case known headers precede lowercase custom ones).
-//   set-cookie is emitted after the sorted block. Synthesized
-//   headers follow in Connection/User-Agent/Accept/Host/
-//   Accept-Encoding/Content-Length order, each only when the
-//   caller did not supply it — in particular a caller User-Agent
-//   (opencode/latest/2.5.1/opencode) is kept and Bun's own UA is
-//   not sent. Content-Length always reflects the actual body.
-pub fn bun_canonical_headers() {
-    vec![ ("accept", "Accept"), ("accept-charset", "Accept-Charset"),
+// recording server (2026-12-17, docs/SQDEBUG.md). Caller headers
+// are NOT sent in caller order: Bun canonicalizes known header
+// names to the casing below, merges case-insensitive duplicates
+// with ", ", and sorts by the emitted name byte-wise (so
+// Title-Case known headers precede lowercase custom ones).
+// set-cookie is emitted after the sorted block. Synthesized
+// headers follow in Connection/User-Agent/Accept/Host/
+// Accept-Encoding/Content-Length order, each only when the
+// caller did not supply it. Content-Length always reflects the
+// actual body.
+pub fn bun_canonical_headers() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("accept", "Accept"),
+        ("accept-charset", "Accept-Charset"),
         ("accept-encoding", "Accept-Encoding"),
         ("accept-language", "Accept-Language"),
         ("accept-ranges", "Accept-Ranges"),
         ("access-control-allow-origin", "Access-Control-Allow-Origin"),
-        ("access-control-request-headers",
-         "Access-Control-Request-Headers"),
-        ("access-control-request-method",
-         "Access-Control-Request-Method"),
-        ("age", "Age"), ("authorization", "Authorization"),
+        (
+            "access-control-request-headers",
+            "Access-Control-Request-Headers",
+        ),
+        (
+            "access-control-request-method",
+            "Access-Control-Request-Method",
+        ),
+        ("age", "Age"),
+        ("authorization", "Authorization"),
         ("cache-control", "Cache-Control"),
         ("connection", "Connection"),
         ("content-disposition", "Content-Disposition"),
@@ -582,324 +577,303 @@ pub fn bun_canonical_headers() {
         ("content-location", "Content-Location"),
         ("content-range", "Content-Range"),
         ("content-security-policy", "Content-Security-Policy"),
-        ("content-type", "Content-Type"), ("cookie", "Cookie"),
-        ("dnt", "DNT"), ("date", "Date"), ("etag", "ETag"),
-        ("expect", "Expect"), ("expires", "Expires"),
-        ("host", "Host"), ("if-match", "If-Match"),
+        ("content-type", "Content-Type"),
+        ("cookie", "Cookie"),
+        ("dnt", "DNT"),
+        ("date", "Date"),
+        ("etag", "ETag"),
+        ("expect", "Expect"),
+        ("expires", "Expires"),
+        ("host", "Host"),
+        ("if-match", "If-Match"),
         ("if-modified-since", "If-Modified-Since"),
-        ("if-none-match", "If-None-Match"), ("if-range", "If-Range"),
+        ("if-none-match", "If-None-Match"),
+        ("if-range", "If-Range"),
         ("if-unmodified-since", "If-Unmodified-Since"),
         ("keep-alive", "Keep-Alive"),
-        ("last-modified", "Last-Modified"), ("link", "Link"),
-        ("location", "Location"), ("origin", "Origin"),
+        ("last-modified", "Last-Modified"),
+        ("link", "Link"),
+        ("location", "Location"),
+        ("origin", "Origin"),
         ("pragma", "Pragma"),
         ("proxy-authorization", "Proxy-Authorization"),
-        ("range", "Range"), ("referer", "Referer"),
+        ("range", "Range"),
+        ("referer", "Referer"),
         ("sec-fetch-dest", "Sec-Fetch-Dest"),
         ("sec-fetch-mode", "Sec-Fetch-Mode"),
         ("strict-transport-security", "Strict-Transport-Security"),
-        ("te", "TE"), ("trailer", "Trailer"),
+        ("te", "TE"),
+        ("trailer", "Trailer"),
         ("upgrade", "Upgrade"),
         ("upgrade-insecure-requests", "Upgrade-Insecure-Requests"),
-        ("user-agent", "User-Agent"), ("vary", "Vary"),
-        ("via", "Via") ]
+        ("user-agent", "User-Agent"),
+        ("vary", "Vary"),
+        ("via", "Via"),
+    ]
 }
 
-pub fn build_request<Arg0, Arg1, Arg2, Arg3, Arg4>(meth: Arg0, url: Arg1, target: Arg2, headers: Arg3, body: Arg4) {
+pub fn build_request(
+    meth: &str,
+    url: &Url,
+    target: &str,
+    headers: &[(String, String)],
+    body: &str,
+) -> String {
     // merge duplicates case-insensitively, first casing wins for
-    //     unknown names, canonical casing for known ones
-      let merged = std::cell::RefCell::new [] ;
-      List::iter
-        (|k, v|
-           let lower = String::lowercase_ascii k ;
-           // content-length is re-emitted from the actual body;
-    //          transfer-encoding is a forbidden header Bun drops
-           if lower != "content-length" && lower != "transfer-encoding"
-           {
-             match
-               List::find_opt (|l, _, _| l == lower) *merged
-             {
-              Some _ =>
-                 merged =
-                   List::map
-                     (|l, n, vs|
-                        if l == lower { (l, n, vs + vec![ v ])
-                        } else { (l, n, vs))
-                     *merged
-             , None =>
-                 let name =
-                   match List::assoc_opt lower bun_canonical_headers {
-                    Some canonical => canonical
-                   , None => k
-                 ;
-                 merged = *merged + vec![ (lower, name, vec![ v ]) ])
-        headers;
-      let has = |lower|
-        List::exists (|l, _, _| l == lower) *merged
-      ;
-      let sorted, set_cookie ==
-        List::partition (|l, _, _| l != "set-cookie") *merged
-      ;
-      let sorted =
-        List::sort
-          (|_, a, _, _, b, _| String::compare a b)
-          sorted
-      ;
-      let buf = Buffer::create (1024 + String::length body) ;
-      Buffer::add_string buf meth;
-      Buffer::add_char buf b' ';
-      Buffer::add_string buf target;
-      Buffer::add_string buf " HTTP/1.1\r\n";
-      let emit = |name, value|
-        Buffer::add_string buf name;
-        Buffer::add_string buf ": ";
-        Buffer::add_string buf value;
-        Buffer::add_string buf "\r\n"
-      ;
-      List::iter
-        (|_, name, values| emit name (String::concat ", " values))
-        (sorted + set_cookie);
-      if ! (has "connection") { emit "Connection" "keep-alive";
-      if ! (has "user-agent") { emit "User-Agent" "Bun/1.4.4";
-      if ! (has "accept") { emit "Accept" "*/*";
-      if ! (has "host") { emit "Host" url.host_header;
-      if ! (has "accept-encoding") {
-        emit "Accept-Encoding" "gzip, deflate, br, zstd";
-      if meth != "GET" && meth != "HEAD" {
-        emit "Content-Length" (string_of_int (String::length body));
-      Buffer::add_string buf "\r\n";
-      if meth != "GET" && meth != "HEAD" { Buffer::add_string buf body;
-      Buffer::contents buf
+    // unknown names, canonical casing for known ones
+    let mut merged: Vec<(String, String, Vec<String>)> = vec![];
+    for (k, v) in headers {
+        let lower = k.to_ascii_lowercase();
+        // content-length is re-emitted from the actual body;
+        // transfer-encoding is a forbidden header Bun drops
+        if lower == "content-length" || lower == "transfer-encoding" {
+            continue;
+        }
+        match merged.iter_mut().find(|(l, _, _)| *l == lower) {
+            Some((_, _, values)) => values.push(v.clone()),
+            None => {
+                let name = bun_canonical_headers()
+                    .into_iter()
+                    .find(|(key, _)| *key == lower)
+                    .map(|(_, canonical)| canonical.to_string())
+                    .unwrap_or_else(|| k.clone());
+                merged.push((lower, name, vec![v.clone()]));
+            }
+        }
     }
+    let has_connection = merged.iter().any(|(l, _, _)| l == "connection");
+    let has_user_agent = merged.iter().any(|(l, _, _)| l == "user-agent");
+    let has_accept = merged.iter().any(|(l, _, _)| l == "accept");
+    let has_host = merged.iter().any(|(l, _, _)| l == "host");
+    let has_accept_encoding =
+        merged.iter().any(|(l, _, _)| l == "accept-encoding");
+    let (mut sorted, set_cookie): (
+        Vec<(String, String, Vec<String>)>,
+        Vec<(String, String, Vec<String>)>,
+    ) = merged
+        .into_iter()
+        .partition(|(l, _, _)| l != "set-cookie");
+    sorted.sort_by(|(_, a, _), (_, b, _)| a.cmp(b));
+    let mut buf = String::new();
+    buf.push_str(meth);
+    buf.push(' ');
+    buf.push_str(target);
+    buf.push_str(" HTTP/1.1\r\n");
+    let mut emit = |buf: &mut String, name: &str, value: &str| {
+        buf.push_str(name);
+        buf.push_str(": ");
+        buf.push_str(value);
+        buf.push_str("\r\n");
+    };
+    for (_, name, values) in sorted.iter().chain(set_cookie.iter()) {
+        emit(&mut buf, name, &values.join(", "));
     }
+    if !has_connection {
+        emit(&mut buf, "Connection", "keep-alive");
     }
+    if !has_user_agent {
+        emit(&mut buf, "User-Agent", "Bun/1.4.4");
     }
+    if !has_accept {
+        emit(&mut buf, "Accept", "*/*");
     }
+    if !has_host {
+        emit(&mut buf, "Host", &url.host_header.clone());
     }
+    if !has_accept_encoding {
+        emit(&mut buf, "Accept-Encoding", "gzip, deflate, br, zstd");
     }
+    if meth != "GET" && meth != "HEAD" {
+        emit(&mut buf, "Content-Length", &body.len().to_string());
     }
+    buf.push_str("\r\n");
+    if meth != "GET" && meth != "HEAD" {
+        buf.push_str(body);
     }
-    }
-    }
+    buf
 }
 
 // ---------- buffered reader over a channel ----------
+
+#[derive(Drop)]
 pub struct Reader {
     pub ch: Channel,
     pub buf: Vec<u8>,
-    pub start: i64, // OCaml mutable
-    pub len: i64, // OCaml mutable
-    pub eof: bool, // OCaml mutable
+    pub start: usize,
+    pub len: usize,
+    pub eof: bool,
 }
 
-pub fn make_reader<Arg0>(ch: Arg0) {
-    { ch, buf : Bytes::create 65536, start : 0, len : 0, eof : false }
+pub fn make_reader(ch: Channel) -> Reader {
+    Reader { ch, buf: vec![0u8; 65536], start: 0, len: 0, eof: false }
 }
 
-pub fn fill<Arg0>(r: Arg0) {
-    if r.eof { 0
-      } else { {
-        if r.start > 0 { {
-          Bytes::blit r.buf r.start r.buf 0 r.len;
-          r.start = 0
-        };
-        if r.len == Bytes::length r.buf { r.len
-        } else { {
-          let n = r.ch.read r.buf r.len (Bytes::length r.buf - r.len) ;
-          if n == 0 { r.eof = true;
-          r.len = r.len + n;
-          n
-        }
-      }
+pub fn fill(r: &mut Reader) -> i64 {
+    if r.eof {
+        return 0;
     }
+    if r.start > 0 {
+        r.buf.copy_within(r.start..r.start + r.len, 0);
+        r.start = 0;
     }
+    if r.len == r.buf.len() {
+        return r.len as i64;
     }
+    let cap = (r.buf.len() - r.len) as i64;
+    let off = r.len as i64;
+    let n = r.ch.read(&mut r.buf, off, cap);
+    if n == 0 {
+        r.eof = true;
     }
+    r.len += n as usize;
+    n
 }
 
-// Read up to [len] bytes into [out] at [off]; 0 at EOF. Drains the
-//   internal buffer first, then reads straight into the caller's
-//   buffer so streaming never copies through a second staging area.
-pub fn reader_read<Arg0, Arg1, Arg2, Arg3>(r: Arg0, out: Arg1, off: Arg2, len: Arg3) {
-    if len == 0 { 0
-      } else if r.len > 0 { {
-        let take = min len r.len ;
-        Bytes::blit r.buf r.start out off take;
-        r.start = r.start + take;
-        r.len = r.len - take;
-        if r.len == 0 { r.start = 0;
-        take
-      }
-      } else if r.eof { 0
-      } else { {
-        let n = r.ch.read out off len ;
-        if n == 0 { r.eof = true;
-        n
-      }
+// Read up to [len] bytes into [out] at [off]; 0 at EOF. Drains
+// the internal buffer first, then reads straight into the
+// caller's buffer so streaming never copies through a second
+// staging area.
+pub fn reader_read(
+    r: &mut Reader,
+    out: &mut [u8],
+    off: i64,
+    len: i64,
+) -> i64 {
+    if len == 0 {
+        return 0;
     }
-    }
-    }
-}
-
-pub fn read_head<Arg0>(r: Arg0) {
-    let acc = Buffer::create 4096 ;
-      /*RT-TODO: local recursive fn*/ let go = |_|
-        let s = Bytes::sub_string r.buf r.start r.len ;
-        /*RT-TODO: local recursive fn*/ let find = |i|
-          if i + 4 > String::length s { None
-          } else if String::sub s i 4 == "\r\n\r\n" { Some i
-          } else { find (i + 1)
-        ;
-        match find 0 {
-         Some i =>
-            Buffer::add_substring acc s 0 i;
-            r.start = r.start + i + 4;
-            r.len = r.len - i - 4;
-            if r.len == 0 { r.start = 0;
-            Buffer::contents acc
-        , None =>
-            let keep = min 3 r.len ;
-            Buffer::add_substring acc s 0 (r.len - keep);
-            r.start = r.start + (r.len - keep);
-            r.len = keep;
-            if Buffer::length acc > 262144 {
-              panic! "sqrequest: response headers too large";
-            if fill r == 0 { {
-              // EOF before the header terminator: a truncated head is
-    //             a transport error, not a response. An entirely empty
-    //             reply keeps returning "" for the caller's message.
-              if Buffer::length acc == 0 && r.len == 0 { ""
-              } else { panic! "sqrequest: truncated response headers"
-            }
-            } else { go ()
-      ;
-      go ()
-    }
-    }
-    }
-    }
-    }
-    }
-}
-
-pub fn read_line<Arg0>(r: Arg0) {
-    let acc = Buffer::create 128 ;
-      /*RT-TODO: local recursive fn*/ let go = |_|
-        let s = Bytes::sub_string r.buf r.start r.len ;
-        match String::index_opt s b'\n' {
-         Some i =>
-            Buffer::add_substring acc s 0 i;
-            r.start = r.start + i + 1;
-            r.len = r.len - i - 1;
-            if r.len == 0 { r.start = 0;
-            let line = Buffer::contents acc ;
-            let l = String::length line ;
-            if l > 0 && line.as_bytes()[l - 1] == b'\r' { String::sub line 0 (l - 1)
-            } else { line
-        , None =>
-            Buffer::add_string acc s;
+    if r.len > 0 {
+        let take = (len as usize).min(r.len);
+        out[off as usize..off as usize + take]
+            .copy_from_slice(&r.buf[r.start..r.start + take]);
+        r.start += take;
+        r.len -= take;
+        if r.len == 0 {
             r.start = 0;
-            r.len = 0;
-            if fill r == 0 { Buffer::contents acc } else { go ()
-      ;
-      go ()
-    }
-    }
-    }
-    }
-}
-
-pub fn parse_head<Arg0>(head: Arg0) {
-    match String::split_on_char b'\n' head {
-       [] => panic! "sqrequest: missing response status line"
-      , status_line /*RT-TODO: cons*/ , lines =>
-          let strip_cr = |s|
-            let l = String::length s ;
-            if l > 0 && s.as_bytes()[l - 1] == b'\r' { String::sub s 0 (l - 1) } else { s
-          ;
-          let parts = String::split_on_char b' ' (strip_cr status_line) ;
-          let status, text ==
-            match parts {
-             version /*RT-TODO: cons*/ , code /*RT-TODO: cons*/ , rest
-              if String::length version >= 8
-                   && String::sub version 0 5 == "HTTP/"
-                   && String::length code == 3
-                   && code.as_bytes()[0] >= b'1' && code.as_bytes()[0] <= b'5'
-                   && code.as_bytes()[1] >= b'0' && code.as_bytes()[1] <= b'9'
-                   && code.as_bytes()[2] >= b'0' && code.as_bytes()[2] <= b'9' =>
-                (int_of_string code, String::concat " " rest)
-            , _ =>
-                panic!
-                  ("sqrequest: invalid response status line: "
-                  + strip_cr status_line)
-          ;
-          let headers =
-            List::filter_map
-              (|line|
-                let line = strip_cr line ;
-                match String::index_opt line b':' {
-                 Some i =>
-                    let k = String::sub line 0 i ;
-                    let v =
-                      String::sub line (i + 1) (String::length line - i - 1)
-                      /*RT-TODO: pipe*/ String::trim
-                    ;
-                    Some (String::lowercase_ascii k, v)
-                , None => None)
-              lines
-          ;
-          (status, text, headers)
-
-    // ---------- proxy environment (Bun fetch semantics) ----------
-    }
-    }
-    }
-    }
-}
-
-// Bun fetch reads HTTP_PROXY / HTTPS_PROXY / ALL_PROXY (upper or
-//   lower case) on every fetch, ALL_PROXY as fallback when the
-//   scheme variable is unset. Extension beyond Bun (user order,
-//   VPN egress via sing-box): a socks5:// or socks5h:// value is
-//   honored with a real SOCKS5 tunnel instead of ignored; any
-//   other proxy kind is still ignored. no_proxy lists bypass hosts,
-//   NO_PROXY is read when no_proxy is unset or empty. Entries are
-//   comma/whitespace separated: *, example.com / .example.com /
-//   *.example.com (host + subdomains), IPs, CIDR blocks, and any
-//   of those with :port. WebSocket mode does not use the proxy
-//   environment (Bun applies it to fetch only), so this is wired
-//   into [perform] only, re-resolved on every redirect hop.
-pub fn base64_encode<Arg0>(s: Arg0) {
-    let alphabet =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-      ;
-      let buf = Buffer::create ((String::length s + 2) / 3 * 4) ;
-      /*RT-TODO: local recursive fn*/ let go = |i|
-        if i < String::length s { {
-          let a = Char::code s.as_bytes()[i] ;
-          let b =
-            if i + 1 < String::length s { Char::code s.as_bytes()[i + 1] } else { 0
-          ;
-          let c =
-            if i + 2 < String::length s { Char::code s.as_bytes()[i + 2] } else { 0
-          ;
-          Buffer::add_char buf alphabet.as_bytes()[a >> 2];
-          Buffer::add_char buf alphabet.as_bytes()[((a & 3) << 4) | (b >> 4)];
-          Buffer::add_char buf
-            (if i + 1 < String::length s {
-               alphabet.as_bytes()[((b & 15) << 2) | (c >> 6)]
-             } else { b'=');
-          Buffer::add_char buf
-            (if i + 2 < String::length s { alphabet.as_bytes()[c & 63]
-             } else { b'=');
-          go (i + 3)
         }
-      ;
-      go 0;
-      Buffer::contents buf
+        take as i64
+    } else if r.eof {
+        0
+    } else {
+        let n = r.ch.read(out, off, len);
+        if n == 0 {
+            r.eof = true;
+        }
+        n
     }
+}
+
+pub fn read_head(r: &mut Reader) -> String {
+    let mut acc: Vec<u8> = vec![];
+    loop {
+        let s = r.buf[r.start..r.start + r.len].to_vec();
+        let found = s
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n");
+        match found {
+            Some(i) => {
+                acc.extend_from_slice(&s[..i]);
+                r.start += i + 4;
+                r.len -= i + 4;
+                if r.len == 0 {
+                    r.start = 0;
+                }
+                return String::from_utf8_lossy(&acc).into_owned();
+            }
+            None => {
+                let keep = 3.min(r.len);
+                acc.extend_from_slice(&s[..r.len - keep]);
+                r.start += r.len - keep;
+                r.len = keep;
+                if acc.len() > 262144 {
+                    panic!("sqrequest: response headers too large");
+                }
+                if fill(r) == 0 {
+                    // EOF before the header terminator: a truncated
+                    // head is a transport error, not a response. An
+                    // entirely empty reply keeps returning "" for
+                    // the caller's message.
+                    if acc.is_empty() && r.len == 0 {
+                        return String::new();
+                    }
+                    panic!("sqrequest: truncated response headers");
+                }
+            }
+        }
     }
+}
+
+pub fn read_line(r: &mut Reader) -> String {
+    let mut acc: Vec<u8> = vec![];
+    loop {
+        let s = r.buf[r.start..r.start + r.len].to_vec();
+        match s.iter().position(|c| *c == b'\n') {
+            Some(i) => {
+                acc.extend_from_slice(&s[..i]);
+                r.start += i + 1;
+                r.len -= i + 1;
+                if r.len == 0 {
+                    r.start = 0;
+                }
+                if acc.last() == Some(&b'\r') {
+                    acc.pop();
+                }
+                return String::from_utf8_lossy(&acc).into_owned();
+            }
+            None => {
+                acc.extend_from_slice(&s);
+                r.start = 0;
+                r.len = 0;
+                if fill(r) == 0 {
+                    return String::from_utf8_lossy(&acc).into_owned();
+                }
+            }
+        }
     }
-    }
-    }
+}
+
+pub fn parse_head(
+    head: &str,
+) -> (i64, String, Vec<(String, String)>) {
+    let mut lines = head.split('\n');
+    let status_line = match lines.next() {
+        Some(line) => line,
+        None => panic!("sqrequest: missing response status line"),
+    };
+    let strip_cr = |s: &str| -> String {
+        s.strip_suffix('\r').unwrap_or(s).to_string()
+    };
+    let status_text = strip_cr(status_line);
+    let parts: Vec<&str> = status_text.split(' ').collect();
+    let (status, text) = if parts.len() >= 2
+        && parts[0].len() >= 8
+        && &parts[0][..5] == "HTTP/"
+        && parts[1].len() == 3
+        && (b'1'..=b'5').contains(&parts[1].as_bytes()[0])
+        && parts[1].as_bytes()[1].is_ascii_digit()
+        && parts[1].as_bytes()[2].is_ascii_digit()
+    {
+        (
+            parts[1].parse::<i64>().unwrap_or(0),
+            parts[2..].join(" "),
+        )
+    } else {
+        panic!(
+            "sqrequest: invalid response status line: {}",
+            status_text
+        )
+    };
+    let headers = lines
+        .filter_map(|line| {
+            let line = strip_cr(line);
+            let line = line.as_str();
+            line.find(':').map(|i| {
+                (
+                    line[..i].to_ascii_lowercase(),
+                    line[i + 1..].trim().to_string(),
+                )
+            })
+        })
+        .collect();
+    (status, text, headers)
 }

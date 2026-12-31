@@ -29,7 +29,7 @@ pub fn run_part14_stitch() {
                                             /* RT-TODO: record update */; hooks.on_model_selected(value); {
                                             let mut (next, action) = crate::tui_app::submit_prompt((state).clone() /* deref */,
                                             prompt); { state = next; (match action {
-                                            crate::tui_app::TuiApp::Submit(prompt) => {
+                                            crate::tui_app::Action::Submit(prompt) => {
                                             { draw(true, ()); drive(prompt); refresh(())
                                             }
                                             }, _ => { ()
@@ -46,7 +46,7 @@ pub fn run_part14_stitch() {
                                                the idle tick and the open dialog rebuilds as discovery
                                                lands */
                                             match ((state.dialog).clone() /* deref */, (state.model_discover_until).clone() /* deref */) {
-                                            (Some((crate::tui_app::TuiApp::Models, _)), Some(_)) if ((unix_gettimeofday() -(last_discover_refresh).clone() /* deref */) >= 1.0) =>
+                                            (Some((crate::tui_app::DialogKind::Models, _)), Some(_)) if ((unix_gettimeofday() -(last_discover_refresh).clone() /* deref */) >= 1.0) =>
                                             { { last_discover_refresh = unix_gettimeofday(); refresh_models(())
                                             }
                                             }, _ => { ()
@@ -100,7 +100,7 @@ pub fn run_part14_stitch() {
                                             last_activity = unix_gettimeofday()
                                             }  else { { crate::gc_policy::idle_tick(((unix_gettimeofday() -(last_activity).clone() /* deref */))); {
                                             let mut tick_ms = (((unix_gettimeofday() - tick_started)) *1000.0); if (tick_ms> 30.0) {
-                                            { crate::debug_log::logf("slow input tick ms=%.0f", tick_ms); loop_(())
+                                            { crate::debug_log::log(&format!("slow input tick ms={:.0}", tick_ms)); loop_(())
                                             };
                                             }
                                             }
@@ -229,7 +229,7 @@ pub fn run_part14_stitch() {
                                             }; { let mut (next, action) = match paste_text {
                                             Some(text) => {
                                             { buffer_add_string(paste_chunk, text); ((state).clone() /* deref */,
-                                            crate::tui_app::TuiApp::Continue)
+                                            crate::tui_app::Action::Continue)
                                             }
                                             }, None => { { flush_paste_chunk(()); crate::tui_app::with_state_lock(((| (): () | {
                                             { let mut (next, action) = crate::tui_app::step_term_event((state).clone() /* deref */,
@@ -242,7 +242,7 @@ pub fn run_part14_stitch() {
                                             }
                                             }; { result = Some((next, action)); {
                                             let mut pasting = (state.live.app.pasting).clone() /* deref */; match action {
-                                            crate::tui_app::TuiApp::Continue if (pasting || (match (current).clone() /* deref */ {
+                                            crate::tui_app::Action::Continue if (pasting || (match (current).clone() /* deref */ {
                                             Key(_) => { ((budget).clone() /* deref */> 0)
                                             }, _ => { false
                                             }
@@ -285,7 +285,7 @@ pub fn run_part14_stitch() {
                                             }
                                             }
                                             }; { let mut step_ms = (((unix_gettimeofday() - step_started)) *1000.0); if (step_ms> 30.0) {
-                                            { crate::debug_log::logf("slow input step ms=%.0f", step_ms); if
+                                            { crate::debug_log::log(&format!("slow input step ms={:.0}", step_ms)); if
                                             /* hover that changed nothing visible returns the same state
                                                physically; do not repaint for it. A paste still in flight
                                                (terminal dripping chunks) paints nothing until Paste End
@@ -306,7 +306,7 @@ pub fn run_part14_stitch() {
                                             }, _ => { ()
                                             }
                                             }); match action {
-                                            crate::tui_app::TuiApp::Exit => {
+                                            crate::tui_app::Action::Exit => {
                                             ()
                                             }, Submit(prompt) => {
                                             { draw(true, ()); /* user message enters the transcript waterfall before the (blocking) transport drive starts */ drive(prompt); refresh(()); ({
@@ -349,9 +349,9 @@ pub fn run_part14_stitch() {
                                             let mut input = (state.input).clone() /* deref */; {
                                             let mut decision = crate::tui_screens::limit_restore_decision(e.type_,
                                             ((((string_trim(input.text) == "") && (input.pasted == Vec::new())) && (input.mentions == Vec::new()))),
-                                            ((input.mode == crate::tui_input::TuiInput::Normal)), ((((state.panel).clone() /* deref */ != None) || ((state.dialog).clone() /* deref */ != None))),
+                                            ((input.mode == crate::tui_input::Mode::Normal)), ((((state.panel).clone() /* deref */ != None) || ((state.dialog).clone() /* deref */ != None))),
                                             now_ms, store); (match decision {
-                                            crate::tui_screens::TuiScreens::Skip => {
+                                            crate::tui_screens::LimitRestore::Skip => {
                                             ()
                                             }, Restore_only | Restore_and_offer => {
                                             { state = crate::ai_freeform::Parsed /* RT-TODO: record type inferred (ambiguous) */ {
@@ -488,7 +488,7 @@ pub fn run_part14_stitch() {
                                             version @ Some(_) => {
                                             version
                                             }, None => { (match (state.screens.update_state).clone() /* deref */ {
-                                            crate::tui_screens::TuiScreens::Update_installed_version(version) if (!(state.screens.update_remote).clone() /* deref */) =>
+                                            crate::tui_screens::UpdateState::Update_installed_version(version) if (!(state.screens.update_remote).clone() /* deref */) =>
                                             { Some(version)
                                             }, _ => { None
                                             }

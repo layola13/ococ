@@ -1,11 +1,274 @@
 // Ported from lib/tui_pixel.ml (ococ 0.1.249).
-// RT-TODO (copy phase, compile phase fixes): inferred parameter types
-// (`_` placeholders), missing return types, record struct names marked
-// at site, recursive local fn captures, slice patterns for OCaml list
-// cons, RefCell for OCaml ref, try/with exception mapping at site,
-// labelled/optional args of external modules (own-module calls are
-// reconstructed to positional with None/Some), String/Vec ownership.
 // Index for tui_pixel: parts re-exported flat (crate::tui_pixel::*).
+//
+// Notty.I / Notty.A (OCaml `module I = Notty.I`, `module A = Notty.A`)
+// are provided here as a cell-grid image type with the operations
+// this module uses: hcat/vcat/pad/crop/snap/overlay/void/char/
+// uchar/string/width/height and attr combine/fg/bg/st. Cells carry
+// a grapheme string plus attr; wide graphemes occupy their display
+// width in cells (continuation cells are empty strings).
+
+pub mod notty_attr {
+    #[derive(Clone, Copy, PartialEq, Drop)]
+    pub struct Color {
+        pub r: i64,
+        pub g: i64,
+        pub b: i64,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Drop)]
+    pub struct Style(pub i64);
+
+    pub const bold: Style = Style(1);
+
+    #[derive(Clone, Copy, PartialEq, Drop)]
+    pub struct Attr {
+        pub fg: Option<Color>,
+        pub bg: Option<Color>,
+        pub style: i64,
+    }
+
+    pub const empty: Attr = Attr { fg: None, bg: None, style: 0 };
+
+    pub fn rgb_888(r: i64, g: i64, b: i64) -> Color {
+        Color { r, g, b }
+    }
+
+    pub fn fg(color: Color) -> Attr {
+        Attr { fg: Some(color), bg: None, style: 0 }
+    }
+
+    pub fn bg(color: Color) -> Attr {
+        Attr { fg: None, bg: Some(color), style: 0 }
+    }
+
+    pub fn st(style: Style) -> Attr {
+        Attr { fg: None, bg: None, style: style.0 }
+    }
+
+    pub fn combine(a: Attr, b: Attr) -> Attr {
+        Attr {
+            fg: b.fg.or(a.fg),
+            bg: b.bg.or(a.bg),
+            style: a.style | b.style,
+        }
+    }
+}
+
+pub mod notty_image {
+    use super::notty_attr::Attr;
+
+    #[derive(Clone, Copy, PartialEq, Drop)]
+    pub enum Align {
+        Left,
+        Right,
+        Top,
+        Bottom,
+        Middle,
+    }
+
+    #[derive(Clone, PartialEq, Drop)]
+    pub struct Cell {
+        pub text: String,
+        pub attr: Attr,
+    }
+
+    #[derive(Clone, PartialEq, Drop)]
+    pub struct Image {
+        pub width: i64,
+        pub height: i64,
+        // row-major cells, width * height entries; a cell with
+        // empty text is transparent (void) or a wide-grapheme
+        // continuation.
+        pub cells: Vec<Cell>,
+    }
+
+    fn blank_cell() -> Cell {
+        Cell { text: String::new(), attr: super::notty_attr::empty }
+    }
+
+    pub fn void(width: i64, height: i64) -> Image {
+        let width = width.max(0);
+        let height = height.max(0);
+        Image {
+            width,
+            height,
+            cells: vec![blank_cell(); (width * height) as usize],
+        }
+    }
+
+    pub fn width(image: &Image) -> i64 { image.width }
+
+    pub fn height(image: &Image) -> i64 { image.height }
+
+    pub fn char(attr: Attr, c: u8, width: i64, height: i64) -> Image {
+        let width = width.max(0);
+        let height = height.max(0);
+        Image {
+            width,
+            height,
+            cells: vec![
+                Cell { text: (c as char).to_string(), attr };
+                (width * height) as usize
+            ],
+        }
+    }
+
+    pub fn uchar(attr: Attr, codepoint: u32, width: i64, height: i64) -> Image {
+        let text = char::from_u32(codepoint)
+            .map(|c| c.to_string()).unwrap_or_default();
+        let width = width.max(0);
+        let height = height.max(0);
+        Image {
+            width,
+            height,
+            cells: vec![Cell { text, attr }; (width * height) as usize],
+        }
+    }
+
+    // Display width of one grapheme cluster, matching the widths
+    // the TUI text helpers use (wide CJK/emoji = 2, combining = 0).
+    fn grapheme_width(text: &str) -> i64 {
+        let width: i64 = crate::tui::text_width(text.to_string());
+        width
+    }
+
+    pub fn string(attr: Attr, text: String) -> Image {
+        // Notty.I.string raises Invalid_argument on control
+        // characters; callers sanitize first.
+        let mut cells: Vec<Cell> = Vec::new();
+        let mut current = String::new();
+        for c in text.chars() {
+            if (c as u32) < 0x20 || c as u32 == 0x7f {
+                panic!("Notty.I.string: control character");
+            }
+            current.push(c);
+            let w = grapheme_width(&current);
+            if w > 0 {
+                cells.push(Cell { text: current.clone(), attr });
+                for _ in 1..w {
+                    cells.push(Cell { text: String::new(), attr });
+                }
+                current.clear();
+            }
+        }
+        if !current.is_empty() {
+            // trailing zero-width cluster attaches to the last cell
+            match cells.iter_mut().rev().find(|cell| !cell.text.is_empty()) {
+                Some(cell) => cell.text.push_str(&current),
+                None => cells.push(Cell { text: current, attr }),
+            }
+        }
+        let width = cells.len() as i64;
+        Image { width, height: 1, cells }
+    }
+
+    fn blit(dst: &mut Image, src: &Image, dx: i64, dy: i64) {
+        for y in 0..src.height {
+            for x in 0..src.width {
+                let tx = dx + x;
+                let ty = dy + y;
+                if tx < 0 || ty < 0 || tx >= dst.width || ty >= dst.height {
+                    continue;
+                }
+                let cell = &src.cells[(y * src.width + x) as usize];
+                if cell.text.is_empty() && cell.attr == super::notty_attr::empty {
+                    continue;
+                }
+                dst.cells[(ty * dst.width + tx) as usize] = cell.clone();
+            }
+        }
+    }
+
+    pub fn hcat(images: Vec<Image>) -> Image {
+        let width: i64 = images.iter().map(|image| image.width).sum();
+        let height: i64 = images.iter().map(|image| image.height).max().unwrap_or(0);
+        let mut out = void(width, height);
+        let mut x = 0i64;
+        for image in &images {
+            blit(&mut out, image, x, 0);
+            x += image.width;
+        }
+        out
+    }
+
+    pub fn vcat(images: Vec<Image>) -> Image {
+        let width: i64 = images.iter().map(|image| image.width).max().unwrap_or(0);
+        let height: i64 = images.iter().map(|image| image.height).sum();
+        let mut out = void(width, height);
+        let mut y = 0i64;
+        for image in &images {
+            blit(&mut out, image, 0, y);
+            y += image.height;
+        }
+        out
+    }
+
+    pub fn pad(left: i64, right: i64, top: i64, bottom: i64, image: Image) -> Image {
+        let mut out = void(
+            image.width + left.max(0) + right.max(0),
+            image.height + top.max(0) + bottom.max(0),
+        );
+        blit(&mut out, &image, left.max(0), top.max(0));
+        out
+    }
+
+    pub fn hcrop(left: i64, right: i64, image: Image) -> Image {
+        let width = (image.width - left.max(0) - right.max(0)).max(0);
+        let mut out = void(width, image.height);
+        blit(&mut out, &image, -left.max(0), 0);
+        out
+    }
+
+    pub fn vcrop(top: i64, bottom: i64, image: Image) -> Image {
+        let height = (image.height - top.max(0) - bottom.max(0)).max(0);
+        let mut out = void(image.width, height);
+        blit(&mut out, &image, 0, -top.max(0));
+        out
+    }
+
+    pub fn hsnap(align: Align, width: i64, image: Image) -> Image {
+        let width = width.max(0);
+        if image.width == width { return image; }
+        let mut out = void(width, image.height);
+        let dx = match align {
+            Align::Left | Align::Top => 0,
+            Align::Right | Align::Bottom => width - image.width,
+            Align::Middle => (width - image.width) / 2,
+        };
+        blit(&mut out, &image, dx, 0);
+        out
+    }
+
+    pub fn vsnap(align: Align, height: i64, image: Image) -> Image {
+        let height = height.max(0);
+        if image.height == height { return image; }
+        let mut out = void(image.width, height);
+        let dy = match align {
+            Align::Top | Align::Left => 0,
+            Align::Bottom | Align::Right => height - image.height,
+            Align::Middle => (height - image.height) / 2,
+        };
+        blit(&mut out, &image, 0, dy);
+        out
+    }
+
+    // Notty.I.(top </> under): top composited over under, sized to
+    // the larger of the two.
+    pub fn overlay(top: Image, under: Image) -> Image {
+        let mut out = void(
+            top.width.max(under.width),
+            top.height.max(under.height),
+        );
+        blit(&mut out, &under, 0, 0);
+        blit(&mut out, &top, 0, 0);
+        out
+    }
+}
+
+pub use notty_image::Align;
+pub use notty_image::Align::*;
+
 pub mod p01;
 pub use p01::*;
 pub mod p02;

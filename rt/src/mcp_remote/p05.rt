@@ -15,7 +15,7 @@ use crate::json::Json;
 // (legacy) run on their own threads; a listen the server ends
 // or drops reopens with backoff and relists, a refusal (JSON-RPC
 // error or HTTP refusal) is not retried.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
 enum StreamOutcome {
     Refused,
     Closed,
@@ -366,15 +366,15 @@ pub fn refusal_of_error(
     match error {
         McpRemoteError::NeedsAuth { .. } => None,
         McpRemoteError::Http { status, .. } if *status == 404 || *status == 410 => {
-            Some(crate::mcp::ConnectRefusal::RefusalMissing)
+            Some(crate::mcp::ConnectRefusal::Refusal_missing)
         }
         McpRemoteError::Http { status, .. }
             if *status >= 400 && *status < 500 =>
         {
-            Some(crate::mcp::ConnectRefusal::RefusalAnswered)
+            Some(crate::mcp::ConnectRefusal::Refusal_answered)
         }
         McpRemoteError::RpcCode { .. } | McpRemoteError::Rpc(_) => {
-            Some(crate::mcp::ConnectRefusal::RefusalAnswered)
+            Some(crate::mcp::ConnectRefusal::Refusal_answered)
         }
         _ => None,
     }
@@ -417,14 +417,15 @@ pub fn retrying<T>(
 }
 
 // OCaml connect_remote_ex labelled/optional arguments.
+#[derive(Drop)]
 pub struct ConnectOptions {
     pub version: Option<String>,
     pub provider: Option<AuthProvider>,
     pub elicitation: Option<Arc<crate::mcp::ElicitationHandler>>,
-    pub on_tools_changed: Option<Arc<dyn Fn() + Send + Sync>>,
-    pub on_prompts_changed: Option<Arc<dyn Fn() + Send + Sync>>,
-    pub on_resources_changed: Option<Arc<dyn Fn() + Send + Sync>>,
-    pub on_session_expired: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub on_tools_changed: Option<Arc<dyn Fn() + Send + Sync + Drop>>,
+    pub on_prompts_changed: Option<Arc<dyn Fn() + Send + Sync + Drop>>,
+    pub on_resources_changed: Option<Arc<dyn Fn() + Send + Sync + Drop>>,
+    pub on_session_expired: Option<Arc<dyn Fn() + Send + Sync + Drop>>,
     pub events: Option<bool>,
     pub skills: Option<bool>,
     pub apps: Option<bool>,
@@ -598,7 +599,7 @@ pub fn connect_remote_ex(
         };
         match protocol {
             crate::mcp::Protocol::Legacy => legacy(startup),
-            crate::mcp::Protocol::V20260728 => match discover(startup, client) {
+            crate::mcp::Protocol::V2026_07_28 => match discover(startup, client) {
                 Ok(()) => modern(),
                 Err(error) => Err(fail(probe_error(error))),
             },
@@ -775,7 +776,7 @@ pub fn tools_call(
     client: &Arc<Client>,
     name: &str,
     arguments: Option<&Json>,
-) -> Result<crate::mcp::ToolResult, McpRemoteError> {
+) -> Result<crate::mcp::CallResult, McpRemoteError> {
     let progress = client.progress_counter.with_mut(|counter| {
         *counter += 1;
         *counter
@@ -846,7 +847,7 @@ pub fn tools_call(
                 Some(Json::Array(items)) => items.clone(),
                 _ => Vec::new(),
             };
-            Ok(crate::mcp::ToolResult {
+            Ok(crate::mcp::CallResult {
                 is_error: match assoc(&fields, "isError") {
                     Some(Json::Bool(flag)) => *flag,
                     _ => false,
@@ -860,7 +861,7 @@ pub fn tools_call(
                 },
             })
         }
-        _ => Ok(crate::mcp::ToolResult {
+        _ => Ok(crate::mcp::CallResult {
             is_error: false,
             content: Vec::new(),
             blocks: Vec::new(),

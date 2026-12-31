@@ -1,10 +1,4 @@
 // Ported from lib/ai_async_tools.ml (ococ 0.1.249)
-// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
-// args are positional (labels kept as comments), partial applications,
-// closure-captured refs (lowered to mut locals) and record-variant
-// whole-bindings need compile-phase wiring; list patterns are slice
-// patterns; string indexing is byte-wise (char = u8); variant
-// constructors keep module paths pending owning shards.
 use crate::json::Json;
 
 // Async tools (opencode packages/ai src/async-tools.ts,
@@ -17,7 +11,7 @@ use crate::json::Json;
 // route whose protocol and model both take that sends it as is.
 // Every other route gets the history an ordinary call would have
 // left, so switching models mid-session keeps the history valid.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ToolCall {
     pub id: String,
     pub name: String,
@@ -26,7 +20,7 @@ pub struct ToolCall {
     pub native_async: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct ToolResult {
     pub id: String,
     pub name: String,
@@ -36,54 +30,82 @@ pub struct ToolResult {
     pub running: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Part {
     Text(String),
     Tool_call(ToolCall),
     Tool_result(ToolResult),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Message {
     pub role: String,
     pub content: Vec<Part>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ToolEntry {
-    Tool { name: String, description: String, input_schema: Json, async_: Option<bool> },
-    Namespace { name: String, tools: Vec<ToolEntry> },
+    Tool {
+        name: String,
+        description: String,
+        input_schema: Json,
+        async_: Option<bool>,
+    },
+    Namespace {
+        name: String,
+        tools: Vec<ToolEntry>,
+    },
+}
+
+fn obj(fields: Vec<(&str, Json)>) -> Json {
+    Json::Object(
+        fields
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect(),
+    )
+}
+
+fn field<'a>(fields: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, value)| value)
 }
 
 // asyncToolsEnabled: protocol lowers async tools and model takes them
-pub fn async_tools_enabled(protocol_async_tools: _, model_async: _) {
-    (protocol_async_tools && model_async)
+pub fn async_tools_enabled(protocol_async_tools: bool, model_async: bool) -> bool {
+    protocol_async_tools && model_async
 }
 
-pub fn has_async(tools: _) {
-    tools.iter().any(|__x| (|__arg| match __arg {
-        Namespace(ns) => {
-            has_async(ns.tools)
-        }
-        Tool(t) => {
-            (t.async_ != None)
-        }
-    })(__x.clone()))
+pub fn has_async(tools: &[ToolEntry]) -> bool {
+    tools.iter().any(|entry| match entry {
+        ToolEntry::Namespace { tools, .. } => has_async(tools),
+        ToolEntry::Tool { async_, .. } => async_.is_some(),
+    })
 }
 
-pub fn ordinary(tools: _) {
-    tools.into_iter().map(|__arg| match __arg {
-        Namespace(ns) => {
-            Namespace({ let mut __r = ns.clone(); __r.tools = ordinary(ns.tools); __r })
-        }
-        Tool(t) => {
-            if (t.async_ == None) {
-                Tool(t)
-            } else {
-                Tool({ let mut __r = t.clone(); __r.async_ = None; __r })
-            }
-        }
-    }).collect::<Vec<_>>()
+pub fn ordinary(tools: Vec<ToolEntry>) -> Vec<ToolEntry> {
+    tools
+        .into_iter()
+        .map(|entry| match entry {
+            ToolEntry::Namespace { name, tools } => ToolEntry::Namespace {
+                name,
+                tools: ordinary(tools),
+            },
+            ToolEntry::Tool {
+                name,
+                description,
+                input_schema,
+                async_,
+            } => ToolEntry::Tool {
+                name,
+                description,
+                input_schema,
+                async_: if async_.is_none() { async_ } else { None },
+            },
+        })
+        .collect()
 }
 
 // A running call's final result takes its first running result's
@@ -91,104 +113,90 @@ pub fn ordinary(tools: _) {
 // keeps its running result as an ordinary one. A tool message left
 // empty may have separated two assistant messages, which join so
 // roles still alternate.
-pub fn fold_results(messages: _) {
-    let mut running = Vec::new();
-    let mut finals = Vec::new();
-    for __x in messages { (|message| if (message.role == "tool") {
-        for __x in message.content { (|__arg| match __arg {
-            Tool_result(r) => {
-                if r.running {
-                    if (!running.contains(&r.id)) {
-                        { running = { let mut __v = running.clone(); __v.extend(vec![r.id]); __v }; }
-                    }
-                } else {
-                    if (running.contains(&r.id) && (!finals.iter().any(|(__k, _)| *__k == r.id))) {
-                        { finals = { let mut __v = finals.clone(); __v.extend(vec![(r.id, r)]); __v }; }
-                    }
-                }
-            }
-            _ => {
-                ()
-            }
-        })(__x); }
-    })(__x); }
-    if (running == Vec::new()) {
-        messages
-    } else {
-        let mut placed = Vec::new();
-        let mut dropped = false;
-        let mut folded = Vec::new();
-        for __x in messages { (|message| {
-            let mut previous = match ({ let mut __v = folded.clone(); __v.reverse(); __v }).as_slice() {
-                [last, ..] => {
-                    Some(last)
-                }
-                [] => {
-                    None
-                }
-            };
-            match (message.role, dropped, previous) {
-                ("assistant", true, Some(prev)) if (prev.role == "assistant") => {
-                    { folded = { let mut __v = match ({ let mut __v = folded.clone(); __v.reverse(); __v }).as_slice() {
-                        [_, rest @ ..] => {
-                            { let mut __v = vec![{ let mut __r = prev.clone(); __r.content = { let mut __v = prev.content.clone(); __v.extend(message.content); __v }; __r }]; __v.extend(rest); __v }
+pub fn fold_results(messages: Vec<Message>) -> Vec<Message> {
+    let mut running: Vec<String> = Vec::new();
+    let mut finals: Vec<(String, ToolResult)> = Vec::new();
+    for message in &messages {
+        if message.role == "tool" {
+            for part in &message.content {
+                if let Part::Tool_result(r) = part {
+                    if r.running {
+                        if !running.contains(&r.id) {
+                            running.push(r.id.clone());
                         }
-                        [] => {
-                            Vec::new()
-                        }
-                    }.clone(); __v.reverse(); __v }; }
-                }
-                ("tool", _, _) => {
-                    ()
-                }
-                _ => {
-                    { folded = { let mut __v = folded.clone(); __v.extend(vec![message]); __v }; }
+                    } else if running.contains(&r.id)
+                        && !finals.iter().any(|(id, _)| id == &r.id)
+                    {
+                        finals.push((r.id.clone(), r.clone()));
+                    }
                 }
             }
-            { dropped = false; }
-            if (message.role == "tool") {
-                let mut content = message.content.into_iter().filter_map(|__arg| match __arg {
-                    Tool_result(r) if running.contains(&r.id) => {
-                        if placed.contains(&r.id) {
-                            None
-                        } else {
-                            { placed = { let mut __v = placed.clone(); __v.extend(vec![r.id]); __v }; }
-                            let mut final_ = match finals.iter().find(|(__k, _)| *__k == r.id).map(|(_, __v)| __v.clone()) {
-                                Some(f) => {
-                                    f
-                                }
-                                None => {
-                                    r
-                                }
-                            };
-                            Some(Tool_result({ let mut __r = final_.clone(); __r.running = false; __r }))
-                        }
-                    }
-                    part => {
-                        Some(part)
-                    }
-                }).collect::<Vec<_>>();
-                if (content == Vec::new()) {
-                    { dropped = true; }
-                } else {
-                    { folded = { let mut __v = folded.clone(); __v.extend(vec![{ let mut __r = message.clone(); __r.content = content; __r }]); __v }; }
-                }
-            }
-        })(__x); }
-        folded
+        }
     }
+    if running.is_empty() {
+        return messages;
+    }
+    let mut placed: Vec<String> = Vec::new();
+    let mut dropped = false;
+    let mut folded: Vec<Message> = Vec::new();
+    for message in messages {
+        let merge = message.role == "assistant"
+            && dropped
+            && folded.last().map(|prev| prev.role == "assistant") == Some(true);
+        if merge {
+            let prev = folded.last_mut().unwrap();
+            prev.content.extend(message.content.clone());
+        } else if message.role != "tool" {
+            folded.push(message.clone());
+        }
+        dropped = false;
+        if message.role == "tool" {
+            let mut content: Vec<Part> = Vec::new();
+            for part in message.content.clone() {
+                match part {
+                    Part::Tool_result(r) if running.contains(&r.id) => {
+                        if !placed.contains(&r.id) {
+                            placed.push(r.id.clone());
+                            let mut final_ = finals
+                                .iter()
+                                .find(|(id, _)| id == &r.id)
+                                .map(|(_, value)| value.clone())
+                                .unwrap_or(r);
+                            final_.running = false;
+                            content.push(Part::Tool_result(final_));
+                        }
+                    }
+                    part => content.push(part),
+                }
+            }
+            if content.is_empty() {
+                dropped = true;
+            } else {
+                folded.push(Message {
+                    role: message.role.clone(),
+                    content,
+                });
+            }
+        }
+    }
+    folded
 }
 
 // applyAsyncTools: unchanged where enabled, folded elsewhere. The
 // system-message tools-update add list is folded by the caller via
 // [ordinary]; here [declared] covers request + update tools for the
 // unchanged check.
-pub fn apply_async_tools(enabled: _, tools: _, declared: _, messages: _) {
+pub fn apply_async_tools(
+    enabled: bool,
+    tools: Vec<ToolEntry>,
+    declared: &[ToolEntry],
+    messages: Vec<Message>,
+) -> (Vec<ToolEntry>, Vec<Message>) {
     if enabled {
         (tools, messages)
     } else {
-        let mut folded = fold_results(messages);
-        if ((folded == messages) && (!has_async(declared))) {
+        let folded = fold_results(messages.clone());
+        if folded == messages && !has_async(declared) {
             (tools, messages)
         } else {
             (ordinary(tools), folded)
@@ -200,45 +208,65 @@ pub fn apply_async_tools(enabled: _, tools: _, declared: _, messages: _) {
 // answers its call, and the later final result is accepted without
 // adding a missing one. Returns [messages] physically when nothing
 // changes, like the original.
-pub fn normalize_tool_history(messages: _) {
-    let mut pending = Vec::new();
+pub fn normalize_tool_history(messages: Vec<Message>) -> Vec<Message> {
+    let mut pending: Vec<(String, String)> = Vec::new();
     let mut changed = false;
-    let mut out = Vec::new();
-    let mut append_missing = |_unit| {
-        if (pending != Vec::new()) {
-            { changed = true; }
-            { out = { let mut __v = out.clone(); __v.extend(vec![Message { role: "tool", content: pending.into_iter().map(|(id, name)| Tool_result { id, name, result: Json::String("Tool result missing"), result_type: "error", running: false }).collect::<Vec<_>>() }]); __v }; }
-            { pending = Vec::new(); }
-        }
-    };
-    for __x in messages { (|message| {
-        if ((message.role == "user") || (message.role == "assistant")) {
-            append_missing(())
-        }
-        { out = { let mut __v = out.clone(); __v.extend(vec![message]); __v }; }
-        if (message.role == "assistant") {
-            for __x in message.content { (|__arg| match __arg {
-                Tool_call(c) => {
-                    { pending = { let mut __v = pending.into_iter().filter(|__x| (|(id, _)| (id != c.id))(__x.clone())).collect::<Vec<_>>().clone(); __v.extend(vec![(c.id, c.name)]); __v }; }
-                }
-                _ => {
-                    ()
-                }
-            })(__x); }
-        } else {
-            if (message.role == "tool") {
-                for __x in message.content { (|__arg| match __arg {
-                    Tool_result(r) => {
-                        { pending = pending.into_iter().filter(|__x| (|(id, _)| (id != r.id))(__x.clone())).collect::<Vec<_>>(); }
-                    }
-                    _ => {
-                        ()
-                    }
-                })(__x); }
+    let mut out: Vec<Message> = Vec::new();
+    for message in &messages {
+        if message.role == "user" || message.role == "assistant" {
+            if !pending.is_empty() {
+                changed = true;
+                out.push(Message {
+                    role: "tool".to_string(),
+                    content: pending
+                        .drain(..)
+                        .map(|(id, name)| {
+                            Part::Tool_result(ToolResult {
+                                id,
+                                name,
+                                result: Json::String("Tool result missing".to_string()),
+                                result_type: "error".to_string(),
+                                running: false,
+                            })
+                        })
+                        .collect(),
+                });
             }
         }
-    })(__x); }
-    append_missing(());
+        out.push(message.clone());
+        if message.role == "assistant" {
+            for part in &message.content {
+                if let Part::Tool_call(c) = part {
+                    pending.retain(|(id, _)| id != &c.id);
+                    pending.push((c.id.clone(), c.name.clone()));
+                }
+            }
+        } else if message.role == "tool" {
+            for part in &message.content {
+                if let Part::Tool_result(r) = part {
+                    pending.retain(|(id, _)| id != &r.id);
+                }
+            }
+        }
+    }
+    if !pending.is_empty() {
+        changed = true;
+        out.push(Message {
+            role: "tool".to_string(),
+            content: pending
+                .into_iter()
+                .map(|(id, name)| {
+                    Part::Tool_result(ToolResult {
+                        id,
+                        name,
+                        result: Json::String("Tool result missing".to_string()),
+                        result_type: "error".to_string(),
+                        running: false,
+                    })
+                })
+                .collect(),
+        });
+    }
     if changed {
         out
     } else {
@@ -246,21 +274,13 @@ pub fn normalize_tool_history(messages: _) {
     }
 }
 
-pub fn result_output(r: _) {
-    match r.result_type {
-        "text" | "error" => {
-            match r.result {
-                Json::String(s) => {
-                    s
-                }
-                other => {
-                    crate::json::to_string(other)
-                }
-            }
-        }
-        _ => {
-            crate::json::to_string(r.result)
-        }
+pub fn result_output(r: &ToolResult) -> String {
+    match r.result_type.as_str() {
+        "text" | "error" => match &r.result {
+            Json::String(s) => s.clone(),
+            other => crate::json::to_string(other),
+        },
+        _ => crate::json::to_string(&r.result),
     }
 }
 
@@ -269,165 +289,189 @@ pub fn result_output(r: _) {
 // metadata or from a running result in history; running results
 // stay unanswered (dropped), final results become
 // function_call_output. Folded histories send ordinary calls.
-pub fn responses_tools(enabled: _, tools: _) {
-    tools.into_iter().filter_map(|__arg| match __arg {
-        Namespace(_) => {
-            None
-        }
-        Tool(t) => {
-            let mut fields = vec![("type", Json::String("function")), ("name", Json::String(t.name)), ("description", Json::String(t.description)), ("parameters", t.input_schema)];
-            let mut fields = if (enabled && (t.async_ == Some(true))) {
-                { let mut __v = fields.clone(); __v.extend(vec![("async", Json::Bool(true))]); __v }
-            } else {
-                fields
-            };
-            Some(Json::Object(fields))
-        }
-    }).collect::<Vec<_>>()
+pub fn responses_tools(enabled: bool, tools: Vec<ToolEntry>) -> Vec<Json> {
+    tools
+        .into_iter()
+        .filter_map(|entry| match entry {
+            ToolEntry::Namespace { .. } => None,
+            ToolEntry::Tool {
+                name,
+                description,
+                input_schema,
+                async_,
+            } => {
+                let mut fields = vec![
+                    ("type", Json::String("function".to_string())),
+                    ("name", Json::String(name)),
+                    ("description", Json::String(description)),
+                    ("parameters", input_schema),
+                ];
+                if enabled && async_ == Some(true) {
+                    fields.push(("async", Json::Bool(true)));
+                }
+                Some(obj(fields))
+            }
+        })
+        .collect()
 }
 
-pub fn responses_input(enabled: _, messages: _) {
-    let mut running_ids = messages.into_iter().flat_map(|message| if (message.role != "tool") {
-        Vec::new()
-    } else {
-        message.content.into_iter().filter_map(|__arg| match __arg {
-            Tool_result(r) if r.running => {
-                Some(r.id)
-            }
-            _ => {
-                None
-            }
-        }).collect::<Vec<_>>()
-    }).collect::<Vec<_>>();
-    messages.into_iter().flat_map(|message| match message.role {
-        "tool" => {
-            message.content.into_iter().filter_map(|__arg| match __arg {
-                Tool_result(r) => {
-                    if (enabled && r.running) {
-                        None
-                    } else {
-                        Some(Json::Object(vec![("type", Json::String("function_call_output")), ("call_id", Json::String(r.id)), ("output", Json::String(result_output(r)))]))
+pub fn responses_input(enabled: bool, messages: Vec<Message>) -> Vec<Json> {
+    let mut running_ids: Vec<String> = Vec::new();
+    for message in &messages {
+        if message.role == "tool" {
+            for part in &message.content {
+                if let Part::Tool_result(r) = part {
+                    if r.running {
+                        running_ids.push(r.id.clone());
                     }
                 }
-                _ => {
-                    None
-                }
-            }).collect::<Vec<_>>()
+            }
         }
-        "assistant" => {
-            message.content.into_iter().map(|__arg| match __arg {
-                Tool_call(c) => {
-                    let mut fields = { let mut __v = vec![("type", Json::String("function_call"))].clone(); __v.extend({ let mut __v = match c.native_item_id {
-                        Some(item_id) => {
-                            vec![("id", Json::String(item_id))]
+    }
+    let mut out: Vec<Json> = Vec::new();
+    for message in messages {
+        match message.role.as_str() {
+            "tool" => {
+                for part in message.content {
+                    if let Part::Tool_result(r) = part {
+                        if !(enabled && r.running) {
+                            out.push(obj(vec![
+                                (
+                                    "type",
+                                    Json::String("function_call_output".to_string()),
+                                ),
+                                ("call_id", Json::String(r.id.clone())),
+                                ("output", Json::String(result_output(&r))),
+                            ]));
                         }
-                        None => {
-                            Vec::new()
+                    }
+                }
+            }
+            "assistant" => {
+                for part in message.content {
+                    match part {
+                        Part::Tool_call(c) => {
+                            let mut fields =
+                                vec![("type", Json::String("function_call".to_string()))];
+                            if let Some(item_id) = c.native_item_id.clone() {
+                                fields.push(("id", Json::String(item_id)));
+                            }
+                            fields.push(("call_id", Json::String(c.id.clone())));
+                            fields.push(("name", Json::String(c.name.clone())));
+                            fields.push((
+                                "arguments",
+                                Json::String(crate::json::to_string(&c.input)),
+                            ));
+                            fields
+                                .push(("status", Json::String("completed".to_string())));
+                            if enabled && (c.native_async || running_ids.contains(&c.id)) {
+                                fields.push(("async", Json::Bool(true)));
+                            }
+                            out.push(obj(fields));
                         }
-                    }.clone(); __v.extend(vec![("call_id", Json::String(c.id)), ("name", Json::String(c.name)), ("arguments", Json::String(crate::json::to_string(c.input))), ("status", Json::String("completed"))]); __v }); __v };
-                    let mut fields = if (enabled && (c.native_async || running_ids.contains(&c.id))) {
-                        { let mut __v = fields.clone(); __v.extend(vec![("async", Json::Bool(true))]); __v }
-                    } else {
-                        fields
-                    };
-                    Json::Object(fields)
+                        Part::Text(text) => {
+                            out.push(obj(vec![
+                                ("role", Json::String("assistant".to_string())),
+                                ("content", Json::String(text)),
+                            ]));
+                        }
+                        Part::Tool_result(_) => {}
+                    }
                 }
-                Text(text) => {
-                    Json::Object(vec![("role", Json::String("assistant")), ("content", Json::String(text))])
+            }
+            role => {
+                for part in message.content {
+                    if let Part::Text(text) = part {
+                        out.push(obj(vec![
+                            ("role", Json::String(role.to_string())),
+                            ("content", Json::String(text)),
+                        ]));
+                    }
                 }
-                Tool_result(_) => {
-                    Json::Null
-                }
-            }).collect::<Vec<_>>().into_iter().filter(|__x| (|item| (item != Json::Null))(__x.clone())).collect::<Vec<_>>()
+            }
         }
-        role => {
-            message.content.into_iter().map(|__arg| match __arg {
-                Text(text) => {
-                    Json::Object(vec![("role", Json::String(role)), ("content", Json::String(text))])
-                }
-                _ => {
-                    Json::Null
-                }
-            }).collect::<Vec<_>>().into_iter().filter(|__x| (|item| (item != Json::Null))(__x.clone())).collect::<Vec<_>>()
-        }
-    }).collect::<Vec<_>>()
+    }
+    out
 }
 
 // Anthropic Messages lowering: async tools fold even for a model
 // that claims them (the protocol does not lower async tools), so
 // callers pass the folded history. tool_result blocks carry
 // cache_control on the last block of the last message.
-pub fn anthropic_messages(messages: _) {
-    let mut lowered = messages.into_iter().map(|message| {
-        let mut role = if (message.role == "tool") {
-            "user"
-        } else {
-            message.role
-        };
-        let mut content = message.content.into_iter().map(|__arg| match __arg {
-            Text(text) => {
-                Json::Object(vec![("type", Json::String("text")), ("text", Json::String(text))])
-            }
-            Tool_call(c) => {
-                Json::Object(vec![("type", Json::String("tool_use")), ("id", Json::String(c.id)), ("name", Json::String(c.name)), ("input", c.input)])
-            }
-            Tool_result(r) => {
-                Json::Object(vec![("type", Json::String("tool_result")), ("tool_use_id", Json::String(r.id)), ("content", Json::String(result_output(r)))])
-            }
-        }).collect::<Vec<_>>();
-        (role, content)
-    }).collect::<Vec<_>>();
-    let mut total = (lowered.len() as i64);
-    lowered.into_iter().enumerate().map(|(__i, __x)| (|index, (role, content)| {
-        let mut content = if (index == (total - 1)) {
-            match ({ let mut __v = content.clone(); __v.reverse(); __v }).as_slice() {
-                [Json::Object(fields), rest @ ..] => {
-                    { let mut __v = { let mut __v = vec![Json::Object({ let mut __v = fields.clone(); __v.extend(vec![("cache_control", Json::Object(vec![("type", Json::String("ephemeral"))]))]); __v })]; __v.extend(rest); __v }.clone(); __v.reverse(); __v }
+pub fn anthropic_messages(messages: Vec<Message>) -> Vec<Json> {
+    let mut lowered: Vec<(String, Vec<Json>)> = messages
+        .into_iter()
+        .map(|message| {
+            let role = if message.role == "tool" {
+                "user".to_string()
+            } else {
+                message.role.clone()
+            };
+            let content = message
+                .content
+                .into_iter()
+                .map(|part| match part {
+                    Part::Text(text) => obj(vec![
+                        ("type", Json::String("text".to_string())),
+                        ("text", Json::String(text)),
+                    ]),
+                    Part::Tool_call(c) => obj(vec![
+                        ("type", Json::String("tool_use".to_string())),
+                        ("id", Json::String(c.id)),
+                        ("name", Json::String(c.name)),
+                        ("input", c.input),
+                    ]),
+                    Part::Tool_result(r) => obj(vec![
+                        ("type", Json::String("tool_result".to_string())),
+                        ("tool_use_id", Json::String(r.id.clone())),
+                        ("content", Json::String(result_output(&r))),
+                    ]),
+                })
+                .collect();
+            (role, content)
+        })
+        .collect();
+    let total = lowered.len();
+    lowered
+        .into_iter()
+        .enumerate()
+        .map(|(index, (role, mut content))| {
+            if index + 1 == total {
+                if let Some(Json::Object(fields)) = content.last_mut() {
+                    fields.push((
+                        "cache_control".to_string(),
+                        obj(vec![("type", Json::String("ephemeral".to_string()))]),
+                    ));
                 }
-                _ => {
-                    content
-                }
             }
-        } else {
-            content
-        };
-        Json::Object(vec![("role", Json::String(role)), ("content", Json::Array(content))])
-    })(__i as i64, __x)).collect::<Vec<_>>()
+            obj(vec![
+                ("role", Json::String(role)),
+                ("content", Json::Array(content)),
+            ])
+        })
+        .collect()
 }
 
 // Streamed OpenAI call keeps its async flag for replay: native
 // metadata from the completed function_call item.
-pub fn native_of_responses_item(item: _) {
+pub fn native_of_responses_item(item: &Json) -> (Option<String>, bool) {
     match item {
         Json::Object(fields) => {
-            let mut item_id = match fields.iter().find(|(__k, _)| *__k == "id").map(|(_, __v)| __v.clone()) {
-                Some(Json::String(id)) => {
-                    Some(id)
-                }
-                _ => {
-                    None
-                }
+            let item_id = match field(fields, "id") {
+                Some(Json::String(id)) => Some(id.clone()),
+                _ => None,
             };
-            let mut async_ = match fields.iter().find(|(__k, _)| *__k == "async").map(|(_, __v)| __v.clone()) {
-                Some(Json::Bool(true)) => {
-                    true
-                }
-                _ => {
-                    false
-                }
-            };
+            let async_ = matches!(field(fields, "async"), Some(Json::Bool(true)));
             (item_id, async_)
         }
-        _ => {
-            (None, false)
-        }
+        _ => (None, false),
     }
 }
 
 // Bundled catalog capability: GPT-6 on OpenAI Responses takes async
 // tools; earlier models leave it undefined.
-pub fn catalog_model_async(provider: _, model_id: _) {
-    if (((provider == "openai") && ((model_id.len() as i64) >= 5)) && (model_id[0 as usize..(0 + 5) as usize].to_string() == "gpt-6")) {
+pub fn catalog_model_async(provider: &str, model_id: &str) -> Option<bool> {
+    if provider == "openai" && model_id.len() >= 5 && &model_id[..5] == "gpt-6" {
         Some(true)
     } else {
         None
@@ -437,79 +481,59 @@ pub fn catalog_model_async(provider: _, model_id: _) {
 // Runner wiring: protocol lowers async tools (Responses) and the
 // model takes them — settings compatibility.supportsAsyncTools
 // overrides the bundled catalog capability either way.
-pub fn async_enabled_for_catalog(catalog_async: _, protocol_async_tools: _, provider: _, model_id: _, settings: _) {
-    let mut override_ = match settings {
-        Some(Json::Object(fields)) => {
-            match fields.iter().find(|(__k, _)| *__k == "compatibility").map(|(_, __v)| __v.clone()) {
-                Some(Json::Object(compat)) => {
-                    match compat.iter().find(|(__k, _)| *__k == "supportsAsyncTools").map(|(_, __v)| __v.clone()) {
-                        Some(Json::Bool(value)) => {
-                            Some(value)
-                        }
-                        _ => {
-                            None
-                        }
-                    }
-                }
-                _ => {
-                    None
-                }
-            }
-        }
-        _ => {
-            None
-        }
+pub fn async_enabled_for_catalog(
+    catalog_async: Option<bool>,
+    protocol_async_tools: bool,
+    provider: &str,
+    model_id: &str,
+    settings: Option<&Json>,
+) -> bool {
+    let override_ = match settings {
+        Some(Json::Object(fields)) => match field(fields, "compatibility") {
+            Some(Json::Object(compat)) => match field(compat, "supportsAsyncTools") {
+                Some(Json::Bool(value)) => Some(*value),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
     };
-    let mut model_async = match override_ {
-        Some(value) => {
-            value
-        }
-        None => {
-            match catalog_async {
-                Some(value) => {
-                    value
-                }
-                _ => {
-                    (catalog_model_async(/*~provider*/ provider, /*~model_id*/ model_id) == Some(true))
-                }
-            }
-        }
+    let model_async = match override_ {
+        Some(value) => value,
+        None => match catalog_async {
+            Some(value) => value,
+            None => catalog_model_async(provider, model_id) == Some(true),
+        },
     };
-    async_tools_enabled(/*~protocol_async_tools*/ protocol_async_tools, /*~model_async*/ model_async)
+    async_tools_enabled(protocol_async_tools, model_async)
 }
 
 // Async-declared tool names from settings.asyncTools (array of
 // names, or object name -> true). Core tool definitions carry no
 // async flag yet, so this is the declaration channel.
-pub fn async_tool_names_of_settings(settings: _) {
+pub fn async_tool_names_of_settings(settings: Option<&Json>) -> Vec<String> {
     match settings {
-        Some(Json::Object(fields)) => {
-            match fields.iter().find(|(__k, _)| *__k == "asyncTools").map(|(_, __v)| __v.clone()) {
-                Some(Json::Array(items)) => {
-                    items.into_iter().filter_map(|__arg| match __arg {
-                        Json::String(name) => {
-                            Some(name)
-                        }
-                        _ => {
-                            None
-                        }
-                    }).collect::<Vec<_>>()
-                }
-                Some(Json::Object(entries)) => {
-                    entries.into_iter().filter_map(|(name, value)| if (value == Json::Bool(true)) {
-                        Some(name)
+        Some(Json::Object(fields)) => match field(fields, "asyncTools") {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::String(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect(),
+            Some(Json::Object(entries)) => entries
+                .iter()
+                .filter_map(|(name, value)| {
+                    if *value == Json::Bool(true) {
+                        Some(name.clone())
                     } else {
                         None
-                    }).collect::<Vec<_>>()
-                }
-                _ => {
-                    Vec::new()
-                }
-            }
-        }
-        _ => {
-            Vec::new()
-        }
+                    }
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
     }
 }
 
@@ -517,83 +541,84 @@ pub fn async_tool_names_of_settings(settings: _) {
 // replayed calls for running/async tools carry async:true;
 // running results stay unanswered (their outputs are dropped
 // when a final output for the same call follows).
-pub fn mark_responses_body(async_names: _, running_ids: _, body: _) {
-    let mut mark = |fields| {
-        if fields.iter().any(|(__k, _)| *__k == "async") {
-            fields
-        } else {
-            { let mut __v = fields.clone(); __v.extend(vec![("async", Json::Bool(true))]); __v }
+pub fn mark_responses_body(async_names: &[String], running_ids: &[String], body: Json) -> Json {
+    fn mark(mut fields: Vec<(String, Json)>) -> Vec<(String, Json)> {
+        if !fields.iter().any(|(key, _)| key == "async") {
+            fields.push(("async".to_string(), Json::Bool(true)));
         }
-    };
-    let mut transform_item = |__arg| match __arg {
-        item @ Json::Object(fields) => {
-            match fields.iter().find(|(__k, _)| *__k == "type").map(|(_, __v)| __v.clone()) {
-                Some(Json::String("function_call")) => {
-                    let mut name = match fields.iter().find(|(__k, _)| *__k == "name").map(|(_, __v)| __v.clone()) {
-                        Some(Json::String(name)) => {
-                            name
-                        }
-                        _ => {
-                            ""
-                        }
-                    };
-                    let mut call_id = match fields.iter().find(|(__k, _)| *__k == "call_id").map(|(_, __v)| __v.clone()) {
-                        Some(Json::String(id)) => {
-                            id
-                        }
-                        _ => {
-                            ""
-                        }
-                    };
-                    if (async_names.contains(&name) || running_ids.contains(&call_id)) {
-                        Json::Object(mark(fields))
-                    } else {
-                        item
-                    }
-                }
-                _ => {
-                    item
-                }
-            }
+        fields
+    }
+    fn string_field(fields: &[(String, Json)], key: &str) -> String {
+        match field(fields, key) {
+            Some(Json::String(value)) => value.clone(),
+            _ => String::new(),
         }
-        item => {
-            item
-        }
-    };
+    }
     match body {
-        Json::Object(fields) => {
-            Json::Object(fields.into_iter().map(|(key, value)| match (key, value) {
-                ("tools", Json::Array(tools)) => {
-                    (key, Json::Array(tools.into_iter().map(|__arg| match __arg {
-                        tool @ Json::Object(tool_fields) => {
-                            match tool_fields.iter().find(|(__k, _)| *__k == "name").map(|(_, __v)| __v.clone()) {
-                                Some(Json::String(name)) if async_names.contains(&name) => {
-                                    Json::Object(mark(tool_fields))
-                                }
-                                _ => {
-                                    tool
-                                }
-                            }
-                        }
-                        tool => {
-                            tool
-                        }
-                    }).collect::<Vec<_>>()))
-                }
-                ("input", Json::Array(items)) => {
-                    (key, Json::Array(items.into_iter().map(transform_item).collect::<Vec<_>>()))
-                }
-                _ => {
-                    (key, value)
-                }
-            }).collect::<Vec<_>>())
-        }
-        other => {
-            other
-        }
+        Json::Object(fields) => Json::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| match (key.as_str(), value) {
+                    ("tools", Json::Array(tools)) => (
+                        key,
+                        Json::Array(
+                            tools
+                                .into_iter()
+                                .map(|tool| match tool {
+                                    Json::Object(tool_fields) => {
+                                        let name = string_field(&tool_fields, "name");
+                                        if async_names.contains(&name) {
+                                            Json::Object(mark(tool_fields))
+                                        } else {
+                                            Json::Object(tool_fields)
+                                        }
+                                    }
+                                    tool => tool,
+                                })
+                                .collect(),
+                        ),
+                    ),
+                    ("input", Json::Array(items)) => (
+                        key,
+                        Json::Array(
+                            items
+                                .into_iter()
+                                .map(|item| match item {
+                                    Json::Object(item_fields) => {
+                                        let is_call = matches!(
+                                            field(&item_fields, "type"),
+                                            Some(Json::String(t)) if t == "function_call"
+                                        );
+                                        if is_call {
+                                            let name = string_field(&item_fields, "name");
+                                            let call_id =
+                                                string_field(&item_fields, "call_id");
+                                            if async_names.contains(&name)
+                                                || running_ids.contains(&call_id)
+                                            {
+                                                return Json::Object(mark(item_fields));
+                                            }
+                                        }
+                                        Json::Object(item_fields)
+                                    }
+                                    item => item,
+                                })
+                                .collect(),
+                        ),
+                    ),
+                    (_, value) => (key, value),
+                })
+                .collect(),
+        ),
+        other => other,
     }
 }
 
-pub fn async_enabled_for(protocol_async_tools: _, provider: _, model_id: _, settings: _) {
-    async_enabled_for_catalog(/*~catalog_async*/ None, /*~protocol_async_tools*/ protocol_async_tools, /*~provider*/ provider, /*~model_id*/ model_id, /*~settings*/ settings)
+pub fn async_enabled_for(
+    protocol_async_tools: bool,
+    provider: &str,
+    model_id: &str,
+    settings: Option<&Json>,
+) -> bool {
+    async_enabled_for_catalog(None, protocol_async_tools, provider, model_id, settings)
 }

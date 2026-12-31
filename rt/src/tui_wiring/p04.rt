@@ -245,7 +245,7 @@ pub fn default_hooks() -> Hooks { Hooks { on_command: ((| _: String /* RT-TODO: 
                 }
             })), on_update_action: ((| _: String /* RT-TODO: param type */ | {
                 ()
-            })), on_migration_status: ((| (): () | { Status(crate::tui_screens::TuiScreens::Migration_completed)
+            })), on_migration_status: ((| (): () | { Status(crate::tui_screens::MigrationStatus::Migration_completed)
             })), on_workspace_delete: ((| _: String /* RT-TODO: param type */ | {
                 ()
             })), on_workspace_refresh: ((| (): () | { ()
@@ -332,7 +332,7 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                     match crate::prompt_attach::entry_of_json(entry.prompt) {
                                         Some(prompt) => { prompt
                                         }, None => { crate::tui_input::HistoryEntry {
-                                        text: entry.text, mode: crate::tui_input::TuiInput::Normal, pasted: Vec::new(),
+                                        text: entry.text, mode: crate::tui_input::Mode::Normal, pasted: Vec::new(),
                                         mentions: Vec::new(), files: Vec::new(), raw: None
                                         }
                                         }
@@ -356,7 +356,7 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                                migration fork writes is the transient 503 case. The store
                                                is opened once and reused across polls. */
                                             env.paths.db; if ((db_path == ":memory:") || (!(sys_file_exists(db_path)))) {
-                                            Status(crate::tui_screens::TuiScreens::Migration_completed)
+                                            Status(crate::tui_screens::MigrationStatus::Migration_completed)
                                             }  else { { let mut opened = match (cached_db).clone() /* deref */ {
                                             Some(db) => { Ok(db)
                                             }, None => { (match crate::sqlite_store::open_store(false, db_path) {
@@ -372,7 +372,7 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                             Transient((crate::sqlite_store::error_to_string(error)))
                                             }, Ok(db) => { (match crate::v1_migration::status(db) {
                                             Ok(status) => {
-                                            if (status == crate::v1_migration::V1Migration::Completed) {
+                                            if (status == crate::v1_migration::Status::Completed) {
                                             { { { crate::sqlite_store::close(db); cached_db = None
                                             }
                                             }; Status((crate::tui_screens::migration_status_of_json((crate::v1_migration::status_to_json(status)))))
@@ -519,9 +519,9 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                             option_map((session_entry_of(env.directory, Some(env.project_info))),
                                             (crate::session_store::get_metadata(env.store, id)))
                                             })), on_open_selected: ((| __arg | match __arg {
-                                            crate::tui_screens::TuiScreens::Open_session(id) => {
+                                            crate::tui_screens::OpenTarget::Open_session(id) => {
                                             crate::session_store::get(env.store, id)
-                                            }, crate::tui_screens::TuiScreens::Open_project(_) => {
+                                            }, crate::tui_screens::OpenTarget::Open_project(_) => {
                                             None
                                             }
                                             })), on_setting_changed: ((| mut id: String /* RT-TODO: param type */,
@@ -551,7 +551,7 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                             })), crate::tui_dialogs::settings) {
                                             Some(setting) => {
                                             { let mut (next, _error) = crate::tui_effects::save_setting_result(config_path,
-                                            (config).clone() /* deref */, setting, (crate::tui_dialogs::TuiDialogs::SString(name))); config = next
+                                            (config).clone() /* deref */, setting, (crate::tui_dialogs::SettingValue::SString(name))); config = next
                                             }
                                             }, None => { ()
                                             }
@@ -575,9 +575,9 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                             }  else { Some((key, Json::Array(Vec::new())))
                                             }
                                             })), vec!["files", "agents", "skills"]), vec![("mode", Json::String((match entry.mode {
-                                            crate::tui_input::TuiInput::Shell => {
+                                            crate::tui_input::Mode::Shell => {
                                             "shell"
-                                            }, crate::tui_input::TuiInput::Normal => {
+                                            }, crate::tui_input::Mode::Normal => {
                                             "normal"
                                             }
                                             })))])); Json::Object(fields)
@@ -706,9 +706,9 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                             Ok((forked, restored, entry))
                                             }, Error(SessionNotFound) => {
                                             Error("Session not found")
-                                            }, Error(Fork(crate::session_deep::SessionDeep::Fork_message_not_found(id))) =>
+                                            }, Error(Fork(crate::session_deep::ForkError::Fork_message_not_found(id))) =>
                                             { Error((string_cat("Message not found: ", id)))
-                                            }, Error(Fork(crate::session_deep::SessionDeep::Fork_empty)) =>
+                                            }, Error(Fork(crate::session_deep::ForkError::Fork_empty)) =>
                                             { Error("Cannot fork an empty session")
                                             }
                                             }
@@ -744,9 +744,9 @@ pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = cra
                                             (crate::system_prompt::is_git_directory(env.directory)), ()))); match crate::session_deep::stage_revert(deep,
                                             env.store, (crate::session::id(session)), message_id, ()) {
                                             Ok(_) => { Ok((restored, entry))
-                                            }, Error(crate::session_deep::SessionDeep::Revert_busy) => {
+                                            }, Error(crate::session_deep::RevertError::Revert_busy) => {
                                             Error("Session is busy")
-                                            }, Error(crate::session_deep::SessionDeep::Revert_message_not_found(id)) =>
+                                            }, Error(crate::session_deep::RevertError::Revert_message_not_found(id)) =>
                                             { Error((string_cat("Message not found: ", id)))
                                             }
                                             }

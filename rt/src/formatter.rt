@@ -18,10 +18,106 @@ use crate::json::Json;
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
-use std::process::{Command, Stdio};
+// RT-STUB: rattle std has no process::Command/Stdio/Child and no
+// sync::mpsc. Subprocess route is the C shim (rt/C-SHIM.md);
+// channel route is pure Rattle on Mutex+Condvar. Until then every
+// spawn/channel creation panics loudly naming the stub; builder
+// setters only record configuration, never fake a running child.
+pub struct Stdio { _kind: u8 }
+impl Stdio {
+    pub fn piped() -> Stdio { Stdio { _kind: 1 } }
+    pub fn null() -> Stdio { Stdio { _kind: 2 } }
+}
+impl From<std::fs::File> for Stdio {
+    fn from(_file: std::fs::File) -> Stdio { Stdio { _kind: 3 } }
+}
+pub struct ChildStdin { _fd: i32 }
+impl std::io::Write for ChildStdin {
+    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+        panic!("RT-STUB: ChildStdin::write, C shim not landed")
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        panic!("RT-STUB: ChildStdin::flush, C shim not landed")
+    }
+}
+pub struct ChildStdout { _fd: i32 }
+impl std::io::Read for ChildStdout {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        panic!("RT-STUB: ChildStdout::read, C shim not landed")
+    }
+}
+pub struct ChildStderr { _fd: i32 }
+impl std::io::Read for ChildStderr {
+    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+        panic!("RT-STUB: ChildStderr::read, C shim not landed")
+    }
+}
+#[derive(Clone, Copy)]
+pub struct ExitStatus { _code: Option<i32>, _signal: Option<i32> }
+impl ExitStatus {
+    pub fn code(&self) -> Option<i32> { self._code }
+    pub fn signal(&self) -> Option<i32> { self._signal }
+    pub fn stopped_signal(&self) -> Option<i32> { None }
+}
+pub struct Child {
+    pub stdin: Option<ChildStdin>,
+    pub stdout: Option<ChildStdout>,
+    pub stderr: Option<ChildStderr>,
+    _pid: u32,
+}
+impl Child {
+    pub fn id(&self) -> u32 { self._pid }
+    pub fn kill(&mut self) -> std::io::Result<()> {
+        panic!("RT-STUB: Child::kill, C shim not landed")
+    }
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        panic!("RT-STUB: Child::wait, C shim not landed")
+    }
+}
+pub struct Command { _program: String }
+impl Command {
+    pub fn new<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
+        Command { _program: program.as_ref().to_string_lossy().into_owned() }
+    }
+    pub fn arg<S: AsRef<std::ffi::OsStr>>(&mut self, _arg: S) -> &mut Command { self }
+    pub fn args<I, S>(&mut self, _args: I) -> &mut Command
+    where I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr> { self }
+    pub fn current_dir<P: AsRef<std::path::Path>>(&mut self, _dir: P) -> &mut Command { self }
+    pub fn env<K: AsRef<std::ffi::OsStr>, V: AsRef<std::ffi::OsStr>>(&mut self, _k: K, _v: V) -> &mut Command { self }
+    pub fn env_clear(&mut self) -> &mut Command { self }
+    pub fn stdin(&mut self, _cfg: Stdio) -> &mut Command { self }
+    pub fn stdout(&mut self, _cfg: Stdio) -> &mut Command { self }
+    pub fn stderr(&mut self, _cfg: Stdio) -> &mut Command { self }
+    pub fn spawn(&mut self) -> std::io::Result<Child> {
+        panic!("RT-STUB: Command::spawn({}), C shim not landed", self._program)
+    }
+}
+pub mod rt_mpsc {
+    // RT-STUB: pure-Rattle channel (Mutex+Condvar) not landed yet.
+    pub struct Sender<T> { _marker: std::marker::PhantomData<T> }
+    pub struct Receiver<T> { _marker: std::marker::PhantomData<T> }
+    #[derive(Debug)]
+    pub enum RecvTimeoutError { Timeout, Disconnected }
+    impl<T> Sender<T> {
+        pub fn send(&self, _value: T) -> Result<(), String> {
+            panic!("RT-STUB: mpsc Sender::send, channel not landed")
+        }
+    }
+    impl<T> Receiver<T> {
+        pub fn recv_timeout(&self, _timeout: std::time::Duration) -> Result<T, RecvTimeoutError> {
+            panic!("RT-STUB: mpsc Receiver::recv_timeout, channel not landed")
+        }
+        pub fn recv(&self) -> Result<T, String> {
+            panic!("RT-STUB: mpsc Receiver::recv, channel not landed")
+        }
+    }
+    pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
+        panic!("RT-STUB: mpsc::channel, channel not landed")
+    }
+}
 use std::sync::{Arc, Mutex};
-pub type EnabledFn = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
-pub type GetenvFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub type EnabledFn = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync + Drop>;
+pub type GetenvFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>;
 #[derive(Clone)]
 pub struct Info {
     pub id: i64, pub name: String, pub environment: Vec<(String, String)>, pub extensions: Vec<String>,
@@ -31,7 +127,7 @@ pub static NEXT_ID: Mutex<i64> = Mutex::new(0);
 pub fn make_info( name: &str, environment: Vec<(String, String)>, extensions: Vec<String>, enabled: EnabledFn,
 ) -> Info {
     let id = {
-        let mut next = NEXT_ID.lock().unwrap();
+        let mut next = NEXT_ID.lock();
         *next += 1;
         *next
     };
@@ -39,18 +135,18 @@ pub fn make_info( name: &str, environment: Vec<(String, String)>, extensions: Ve
         id, name: name.to_string(), environment, extensions, enabled, }
 }
 pub struct Editor {
-    pub set: Arc<dyn Fn(Info) + Send + Sync>, pub remove: Arc<dyn Fn(&str) + Send + Sync>, }
+    pub set: Arc<dyn Fn(Info) + Send + Sync + Drop>, pub remove: Arc<dyn Fn(&str) + Send + Sync + Drop>, }
 pub struct Formatter {
     pub directory: String, pub worktree: String, pub bin: String, pub cache_dir: String, pub getenv: GetenvFn,
-    pub npm_which: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>, pub log: Arc<dyn Fn(&str) + Send + Sync>,
-    pub formatters: Mutex<Vec<Info>>, pub transforms: Mutex<Vec<Arc<dyn Fn(&Editor) + Send + Sync>>>,
+    pub npm_which: Arc<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>, pub log: Arc<dyn Fn(&str) + Send + Sync + Drop>,
+    pub formatters: Mutex<Vec<Info>>, pub transforms: Mutex<Vec<Arc<dyn Fn(&Editor) + Send + Sync + Drop>>>,
     pub configured: Mutex<Option<FormatterConfig>>,
     // WeakMap<Info, string[]> in the original: only successful
     // resolutions are cached, keyed by the formatter object.
     pub commands: Mutex<HashMap<i64, Vec<String>>>, }
 // ---------- small filesystem / process helpers ----------
 pub fn join(dir: &str, name: &str) -> String {
-    crate::platform::paths::join(dir, name)
+    crate::platform::join(dir, name)
 }
 pub fn contains(text: &str, needle: &str) -> bool {
     // Byte-wise like the OCaml String.sub scan; empty needle matches.
@@ -142,8 +238,7 @@ pub fn environment_array( getenv: &GetenvFn, overrides: &[(String, String)], ) -
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcessStatus {
     Exited(i64), Signaled(i64), Stopped(i64), }
-fn status_of(status: std::process::ExitStatus) -> ProcessStatus {
-    use std::os::unix::process::ExitStatusExt;
+fn status_of(status: ExitStatus) -> ProcessStatus {
     if let Some(code) = status.code() {
         ProcessStatus::Exited(code as i64)
     } else if let Some(signal) = status.signal() {
@@ -346,13 +441,13 @@ pub fn builtins(service: &Arc<Formatter>) -> Vec<Info> {
         let getenv = service.getenv.clone();
         let bin = service.bin.clone();
         Arc::new(move |name: &str| which(&getenv, &bin, name))
-            as Arc<dyn Fn(&str) -> Option<String> + Send + Sync>
+            as Arc<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>
     };
     let find_up_fn = {
         let start = directory.clone();
         let stop = service.worktree.clone();
         Arc::new(move |target: &str| find_up(&start, &stop, target))
-            as Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>
+            as Arc<dyn Fn(&str) -> Vec<String> + Send + Sync + Drop>
     };
     // read_json raises Not_found on missing/unparsable; guarded
     // probes turn that into None, exactly like the OCaml.
@@ -360,9 +455,9 @@ pub fn builtins(service: &Arc<Formatter>) -> Vec<Info> {
         let text = read_text(path)?;
         match crate::json::parse(&text) {
             Ok(value) => Some(value), Err(_) => None, }
-    }) as Arc<dyn Fn(&str) -> Option<Json> + Send + Sync>;
+    }) as Arc<dyn Fn(&str) -> Option<Json> + Send + Sync + Drop>;
     let read_text_or_empty = Arc::new(|path: &str| read_text(path).unwrap_or_default())
-            as Arc<dyn Fn(&str) -> String + Send + Sync>;
+            as Arc<dyn Fn(&str) -> String + Send + Sync + Drop>;
     let command_output = {
         let getenv = service.getenv.clone();
         let cwd = directory.clone();
@@ -570,7 +665,7 @@ pub fn editor_of(service: &Arc<Formatter>) -> Editor {
     let remove_service = service.clone();
     Editor {
         set: Arc::new(move |formatter: Info| {
-            let mut formatters = set_service.formatters.lock().unwrap();
+            let mut formatters = set_service.formatters.lock();
             if formatters.iter().any(|item| item.name == formatter.name) {
                 for item in formatters.iter_mut() {
                     if item.name == formatter.name {
@@ -589,7 +684,7 @@ pub fn editor_of(service: &Arc<Formatter>) -> Editor {
         }), }
 }
 pub fn apply_configured(service: &Arc<Formatter>, editor: &Editor) {
-    let configured = service.configured.lock().unwrap().clone();
+    let configured = service.configured.lock().clone();
     match configured {
         None | Some(FormatterConfig::FormatterBool(false)) => {}
         Some(FormatterConfig::FormatterBool(true)) => {
@@ -637,18 +732,18 @@ fn apply_entry( editor: &Editor, built_ins: &[Info], name: &str, entry: &Formatt
     (editor.set)(make_info(name, environment, extensions, enabled));
 }
 pub fn reload(service: &Arc<Formatter>) {
-    service.formatters.lock().unwrap().clear();
-    service.commands.lock().unwrap().clear();
+    service.formatters.lock().clear();
+    service.commands.lock().clear();
     let editor = editor_of(service);
     apply_configured(service, &editor);
-    let transforms = service.transforms.lock().unwrap().clone();
+    let transforms = service.transforms.lock().clone();
     for transform in transforms {
         transform(&editor);
     }
 }
 pub fn create( directory: &str, worktree: Option<String>, bin: Option<String>, cache_dir: Option<String>,
-    getenv: Option<GetenvFn>, npm_which: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
-    log: Option<Arc<dyn Fn(&str) + Send + Sync>>, configured: Option<FormatterConfig>, ) -> Arc<Formatter> {
+    getenv: Option<GetenvFn>, npm_which: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>>,
+    log: Option<Arc<dyn Fn(&str) + Send + Sync + Drop>>, configured: Option<FormatterConfig>, ) -> Arc<Formatter> {
     let paths = crate::platform::paths::current();
     let bin = bin.unwrap_or_else(|| paths.bin.clone());
     let cache_dir = cache_dir.unwrap_or_else(|| paths.cache.clone());
@@ -677,18 +772,18 @@ pub fn of_config( directory: &str, worktree: Option<String>, config: &crate::con
 // ConfigEntryObserver reload: replace the configured selection and
 // rebuild, clearing resolved commands.
 pub fn set_configured( service: &Arc<Formatter>, configured: Option<FormatterConfig>, ) {
-    *service.configured.lock().unwrap() = configured;
+    *service.configured.lock() = configured;
     reload(service);
 }
-pub fn transform( service: &Arc<Formatter>, callback: Arc<dyn Fn(&Editor) + Send + Sync>, ) {
-    service.transforms.lock().unwrap().push(callback.clone());
+pub fn transform( service: &Arc<Formatter>, callback: Arc<dyn Fn(&Editor) + Send + Sync + Drop>, ) {
+    service.transforms.lock().push(callback.clone());
     callback(&editor_of(service));
 }
 pub fn formatters(service: &Arc<Formatter>) -> Vec<Info> {
-    service.formatters.lock().unwrap().clone()
+    service.formatters.lock().clone()
 }
 pub fn command(service: &Arc<Formatter>, formatter: &Info) -> Option<Vec<String>> {
-    if let Some(cached) = service.commands.lock().unwrap().get(&formatter.id) {
+    if let Some(cached) = service.commands.lock().get(&formatter.id) {
         return Some(cached.clone());
     }
     match (formatter.enabled)() {

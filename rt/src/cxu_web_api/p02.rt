@@ -1,939 +1,643 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn settings_slugs() { panic!("RT-TODO: cxu_web_api::settings_slugs body not yet ported"); }
-//  [ "codex-cli"; "claude-cli"; "codebuddy-cli"; "agy-cli";
-//    "auggie-cli"; "cline-cli"; "command-code-cli"; "grok-cli";
-//    "muse-cli"; "pi-cli"; "opencode-cli"; "opencode-v2-cli";
-//    "kilo-cli"; "kiro-cli"; "copilot-cli" ]
-pub fn starts_with(prefix: RtAny, text: RtAny) { panic!("RT-TODO: cxu_web_api::starts_with body not yet ported"); }
-//  String::length text >= String::length prefix
-//  && String::sub text 0 (String::length prefix) = prefix
-pub fn ends_with_suffix(text: RtAny, suffix: RtAny) { panic!("RT-TODO: cxu_web_api::ends_with_suffix body not yet ported"); }
-//  String::length text >= String::length suffix
-//  && String::sub text
-//       (String::length text - String::length suffix)
-//       (String::length suffix)
-//     = suffix
-// /* Root paths the cxu front-end owns. Anything else falls
-//   through to native routing untouched. */
-pub fn is_cxu_http_path(method_: RtAny, path: RtAny) { panic!("RT-TODO: cxu_web_api::is_cxu_http_path body not yet ported"); }
-//  match (method_, Path) {
-//  "GET", "/api/session" => true
-//  "POST", "/api/engine/start" => true
-//  "GET", "/api/providers" => true
-//  ("GET" | "PATCH"), "/api/preferences" => true
-//  "GET", "/api/workspace/roots" => true
-//  "GET", "/api/system/metrics" => true
-//  "GET", "/api/version" => true
-//  "GET", "/api/about" => true
-//  ("GET" | "PUT" | "PATCH"), "/api/thread-runtime" => true
-//  "GET", "/api/auth/config" => true
-//  "POST", ("/api/login" | "/api/login/2fa" | "/api/register") =>
-//      true
-//  "GET", "/api/codex/capabilities" => true
-//  "GET", "/api/cli/installations" => true
-//  "GET", "/api/codex/cli-update/status" => true
-//  "POST", "/api/workspace/git" => true
-//  "POST",
-//      ( "/api/workspace/code-workspace/read"
-//      "/api/workspace/code-workspace/write"
-//      "/api/workspace/ensure-agents"
-//      "/api/workspace/list-directory" ) =>
-//      true
-//  "GET", "/api/codex/relays" => true
-//  "GET", "/api/projects" => true
-//  "GET", "/api/members" => true
-//  "POST", "/api/workspace/sa-vm-skill" => true
-//  "GET", "/api/workspace/sa-vm-status" => true
-//  "GET", path if starts_with "/api/codex/settings/" path =>
-//      true
-//  "GET", path
-//    when starts_with "/api/usage" path
-//         || starts_with "/api/gateway" path
-//         || starts_with "/api/admin/" path
-//         || starts_with "/api/totp/" path
-//         || starts_with "/api/codex/egress" path
-//         || starts_with "/api/codex/forward-settings" path
-//         || starts_with "/api/codex/relay-settings" path
-//         || starts_with "/api/codex/connectors" path
-//         || starts_with "/api/launch-adapters" path
-//         || starts_with "/api/scheduled-tasks" path
-//         || starts_with "/api/service-accounts" path
-//         || starts_with "/api/plugins" path
-//         || starts_with "/api/audit/" path
-//         || starts_with "/api/pricing" path
-//         || starts_with "/api/image-history" path
-//         || starts_with "/api/thread-usage" path
-//         || starts_with "/api/codex/free-model-access" path
-//         || starts_with "/api/codex/freebuff" path
-//         || starts_with "/api/codex/cline" path
-//         || starts_with "/api/codex/orchestration" path
-//         || starts_with "/api/codex/command-center" path ->
-//      true
-//  "POST", "/api/codex/relay-settings" => true
-//  "POST", "/api/codex/relay-settings/omniroute-free/import" => true
-//  ("GET" | "PUT"), path
-//    when starts_with "/api/codex/relay-settings/" path ->
-//      true
-//  "GET", "/api/provider/details" => true
-//  "GET",
-//      ( "/api/profile/export" | "/api/relay-config/export"
-//      "/api/relay-backup/export" ) =>
-//      true
-//  "POST",
-//      ( "/api/profile/import" | "/api/relay-config/import"
-//      "/api/relay-backup/import" | "/api/gateway/reset" ) =>
-//      true
-//  _ => false
-pub fn relays_directory_json() { panic!("RT-TODO: cxu_web_api::relays_directory_json body not yet ported"); }
-//  /* composer relay selector projection of the same store */
-//  match crate::cxu_web::providers_json_public () {
-//  crate::json::Array(providers) =>
-//      crate::json::Array
-//        (list_::filter_map
-//           (|provider|
-//             match str_field "id" provider {
-//             None => None
-//             Some(provider_id) =>
-//                 let mut groups =
-//                   match crate::json::find "groups" provider {
-//                   Some (crate::json::Array(groups)) =>
-//                       list::map
-//                         (|group|
-//                           obj
-//                             [ ( "groupId",
-//                                 s (str_field_default "id" "" group) );
-//                               ( "groupName",
-//                                 s
-//                                   (str_field_default "name"
-//                                      (str_field_default "id" ""
-//                                         group)
-//                                      group) );
-//                               ("kind", s "text");
-//                               ("enabled", crate::json::Bool(true));
-//                               ( "groupRatio",
-//                                 option_::value
-//                                   (crate::json::find "groupRatio" group)
-//                                   /*~*/default: (crate::json::Number "1") );
-//                               ( "models",
-//                                 option_::value
-//                                   (crate::json::find "models" group)
-//                                   /*~*/default: (crate::json::Array []) );
-//                               ( "supportedEndpointTypes",
-//                                 crate::json::Array [] ),
-//                               ( "responseProtocol",
-//                                 s
-//                                   (str_field_default
-//                                      "responseProtocol"
-//                                      "openai-response" group) );
-//                               ( "responseProtocolMode",
-//                                 s "auto" ) ])
-//                         groups
-//                   _ => []
-//                 Some
-//                   (obj
-//                      [ ("providerId", s provider_id);
-//                        ( "providerName",
-//                          s
-//                            (str_field_default "name" provider_id
-//                               provider) );
-//                        ( "providerKind",
-//                          s
-//                            (str_field_default "kind"
-//                               "responsesRelay" provider) );
-//                        ( "defaultModel",
-//                          match str_field "defaultModel" provider {
-//                          Some(model) => s model
-//                          None => crate::json::Null );
-//                        ( "models",
-//                          option_::value
-//                            (crate::json::find "nativeModels" provider)
-//                            /*~*/default: (crate::json::Array []) );
-//                        ("groups", crate::json::Array(groups)) ]))
-//           providers)
-//  _ => crate::json::Array []
-// /* Local single-user admin (user 2026-12-30: Member login
-//   email/password screen with admin@example.com rejected).
-//   ococ serve is the user's own machine; there is no member
-//   database. Session always carries the full admin AuthUser
-//   shape so the front-end never falls into member login. */
-pub fn admin_user() { panic!("RT-TODO: cxu_web_api::admin_user body not yet ported"); }
-//  obj
-//    [ ("id", s "admin");
-//      ("email", s "admin@localhost");
-//      ("username", s "admin");
-//      ("role", s "admin");
-//      ("status", s "active");
-//      ("balance", crate::json::Number "0");
-//      ("concurrency", crate::json::Number "0");
-//      ("totpEnabled", crate::json::Bool(false));
-//      ("allowedProviderIds", crate::json::Array []);
-//      ("maxPermission", s "dangerBypass");
-//      ("allowWrite", crate::json::Bool(true));
-//      ("allowNetwork", crate::json::Bool(true));
-//      ("allowDangerBypass", crate::json::Bool(true));
-//      ("workspaceRoot", s (sys::getcwd ())) ]
-pub fn session_json() { panic!("RT-TODO: cxu_web_api::session_json body not yet ported"); }
-//  let mut token =
-//    option::value (crate::cxu_web::ensure_token ()) /*~*/default: ""
-//  obj
-//    [ ("authenticated", crate::json::Bool(true));
-//      ("token", s token);
-//      ("user", admin_user ());
-//      ("loginRequired", crate::json::Bool(false));
-//      ( "websocket",
-//        obj
-//          [ ("profile", s "ococ");
-//            ("path", s "/cxu-web/ws");
-//            ("heartbeatIntervalMs", crate::json::Number "15000");
-//            ("heartbeatTimeoutMs", crate::json::Number "45000");
-//            ("handshakeTimeoutMs", crate::json::Number "10000");
-//            ("reconnectBaseDelayMs", crate::json::Number "1000");
-//            ("reconnectMaxDelayMs", crate::json::Number "15000") ] );
-//      ( "legalConsent",
-//        obj
-//          [ ("required", crate::json::Bool(false));
-//            ("version", s "");
-//            ("minReadSeconds", crate::json::Number "0") ] );
-//      ("desktopTrustedLocal", crate::json::Bool(true)) ]
-// /* --- workspace file routes (Create Full Auto Chat flow,
-//   user 2026-12-31 real-device 404): the copied front-end
-//   writes <cwd>/cxu.code-workspace, ensures AGENTS.md and
-//   browses directories through root /api/workspace/* paths.
-//   Semantics copied from the cxu original server
-//   (codeWorkspace.ts / workspaceAgents.ts / index.ts
-//   workspace cases): .code-workspace only, folders array
-//   of relative paths, other document keys preserved,
-//   existing-directory validation, {error} 400 shape.
-//   Local single-user admin: no member workspace root
-//   restriction, same as the original admin path. */
-pub fn ws_error(message: RtAny) { panic!("RT-TODO: cxu_web_api::ws_error body not yet ported"); }
-// let ws_error message = (400, obj [ ("error", s message) ])
-// (400, obj [ ("error", s message) ])
-pub fn ws_body(body: RtAny) { panic!("RT-TODO: cxu_web_api::ws_body body not yet ported"); }
-// let ws_body body =
-//  match Json.parse body with
-//  | Ok (Json.Object _ as json) -> json
-//  | _ -> obj []
-pub fn ws_expand_home(path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_expand_home body not yet ported"); }
-// let ws_expand_home path =
-//  if path = "~" then
-//    Option.value (Sys.getenv_opt "HOME") ~default:path
-//  else if starts_with "~/" path then
-//    match Sys.getenv_opt "HOME" with
-//    | Some home ->
-//        Filename.concat home
-//          (String.sub path 2 (String.length path - 2))
-//    | None -> path
-//  else path
-// /* lexical absolute normalization (node path.resolve):
-//   collapse "." and ".." without touching the disk, so a
-//   not-yet-existing workspace file path still resolves */
-pub fn ws_normalize(path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_normalize body not yet ported"); }
-// let ws_normalize path =
-//  let absolute = starts_with "/" path in
-//  let parts =
-//    String.split_on_char '/' path
-//    |> List.fold_left
-//         (fun acc part ->
-//           match part with
-//           | "" | "." -> acc
-//           | ".." -> (
-//               match acc with
-//               | [] -> if absolute then [] else [ ".." ]
-//               | ".." :: _ -> ".." :: acc
-//               | _ :: rest -> rest)
-//           | part -> part :: acc)
-//         []
-//    |> List.rev
-//  in
-//  let joined = String.concat "/" parts in
-//  if absolute then "/" ^ joined
-//  else if joined = "" then "."
-//  else joined
-pub fn ws_resolve(cwd: Option<RtAny>, path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_resolve body not yet ported"); }
-// let ws_resolve ?cwd path =
-//  let trimmed = String.trim path in
-//  if trimmed = "" then Error "Missing workspace path"
-//  else
-//    let expanded = ws_expand_home trimmed in
-//    let absolute =
-//      if starts_with "/" expanded then expanded
-//      else
-//        let base =
-//          match cwd with
-//          | Some cwd when String.trim cwd <> "" ->
-//              ws_expand_home (String.trim cwd)
-//          | _ -> Sys.getcwd ()
-//        in
-//        let base =
-//          if starts_with "/" base then base
-//          else Filename.concat (Sys.getcwd ()) base
-//        in
-//        Filename.concat base expanded
-//    in
-//    Ok (ws_normalize absolute)
-pub fn ws_is_dir(path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_is_dir body not yet ported"); }
-// let ws_is_dir path =
-//  try (Unix.stat path).Unix.st_kind = Unix.S_DIR
-//  with Unix.Unix_error _ -> false
-pub fn ws_is_file(path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_is_file body not yet ported"); }
-// let ws_is_file path =
-//  try (Unix.stat path).Unix.st_kind = Unix.S_REG
-//  with Unix.Unix_error _ -> false
-pub fn ws_read_file(path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_read_file body not yet ported"); }
-// let ws_read_file path =
-//  let ic = open_in_bin path in
-//  let length = in_channel_length ic in
-//  let contents = really_input_string ic length in
-//  close_in ic;
-//  contents
-pub fn ws_write_file(path: RtAny, contents: RtAny) { panic!("RT-TODO: cxu_web_api::ws_write_file body not yet ported"); }
-// let ws_write_file path contents =
-//  let oc = open_out_bin path in
-//  output_string oc contents;
-//  close_out oc
-pub fn ws_mkdir_p(path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_mkdir_p body not yet ported"); }
-// let rec ws_mkdir_p path =
-//  if path = "" || path = "/" || path = "." then ()
-//  else if ws_is_dir path then ()
-//  else begin
-//    ws_mkdir_p (Filename.dirname path);
-//    try Unix.mkdir path 0o755
-//    with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
-//  end
-pub fn ws_unique(paths: RtAny) { panic!("RT-TODO: cxu_web_api::ws_unique body not yet ported"); }
-// let ws_unique paths =
-//  let seen = Hashtbl.create 16 in
-//  List.filter
-//    (fun path ->
-//      if Hashtbl.mem seen path then false
-//      else begin
-//        Hashtbl.add seen path ();
-//        true
-//      end)
-//    paths
-// /* node path.relative for absolute paths */
-pub fn ws_relative(from_dir: RtAny, path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_relative body not yet ported"); }
-// let ws_relative ~from_dir path =
-//  let split p =
-//    String.split_on_char '/' p |> List.filter (fun x -> x <> "")
-//  in
-//  let from_parts = split from_dir and to_parts = split path in
-//  let rec common a b =
-//    match (a, b) with
-//    | x :: xs, y :: ys when x = y -> common xs ys
-//    | _ -> (a, b)
-//  in
-//  let from_rest, to_rest = common from_parts to_parts in
-//  let ups = List.map (fun _ -> "..") from_rest in
-//  match ups @ to_rest with
-//  | [] -> "."
-//  | parts -> String.concat "/" parts
-pub fn ws_is_code_workspace(path: RtAny) { panic!("RT-TODO: cxu_web_api::ws_is_code_workspace body not yet ported"); }
-// let ws_is_code_workspace path =
-//  ends_with_suffix (String.lowercase_ascii (String.trim path))
-//    ".code-workspace"
-pub fn ws_parse_document(contents: RtAny) { panic!("RT-TODO: cxu_web_api::ws_parse_document body not yet ported"); }
-// let ws_parse_document contents =
-//  match Json.parse contents with
-//  | Ok (Json.Object fields) -> Ok fields
-//  | _ ->
-//      Error
-//        "The .code-workspace file is not valid JSON with comments"
-pub fn ws_code_workspace_read(body: RtAny) { panic!("RT-TODO: cxu_web_api::ws_code_workspace_read body not yet ported"); }
-// let ws_code_workspace_read body =
-//  let json = ws_body body in
-//  match ws_resolve (str_field_default "path" "" json) with
-//  | Error message -> ws_error message
-//  | Ok resolved ->
-//      if not (ws_is_code_workspace resolved) then
-//        ws_error "Only .code-workspace files can be opened"
-//      else if not (ws_is_file resolved) then
-//        ws_error
-//          (if Sys.file_exists resolved then
-//             "Workspace file is not a file"
-//           else
-//             Printf.sprintf "ENOENT: no such file or directory, stat '%s'"
-//               resolved)
-//      else if (Unix.stat resolved).Unix.st_size > 1024 * 1024 then
-//        ws_error "Workspace file exceeds the 1 MiB limit"
-//      else
-//        match ws_parse_document (ws_read_file resolved) with
-//        | Error message -> ws_error message
-//        | Ok fields -> (
-//            match List.assoc_opt "folders" fields with
-//            | Some (Json.Array folders) ->
-//                let dir = Filename.dirname resolved in
-//                let roots =
-//                  folders
-//                  |> List.filter_map (fun folder ->
-//                         match str_field "path" folder with
-//                         | Some path when String.trim path <> "" ->
-//                             Some
-//                               (ws_normalize
-//                                  (if starts_with "/" (String.trim path)
-//                                   then String.trim path
-//                                   else
-//                                     Filename.concat dir
-//                                       (String.trim path)))
-//                         | _ -> None)
-//                  |> ws_unique
-//                in
-//                (match roots with
-//                 | [] ->
-//                     ws_error
-//                       "The .code-workspace file does not contain any folder paths"
-//                 | cwd :: additional -> (
-//                     match
-//                       List.find_opt
-//                         (fun root -> not (ws_is_dir root))
-//                         roots
-//                     with
-//                     | Some root ->
-//                         ws_error
-//                           (Printf.sprintf
-//                              "Workspace folder is not a directory: %s"
-//                              root)
-//                     | None ->
-//                         ( 200,
-//                           obj
-//                             [ ( "data",
-//                                 obj
-//                                   [ ("path", s resolved);
-//                                     ("cwd", s cwd);
-//                                     ( "additionalRoots",
-//                                       Json.Array
-//                                         (List.map s additional) )
-//                                   ] )
-//                             ] )))
-//            | _ ->
-//                ws_error
-//                  "The .code-workspace file must define a folders array")
-pub fn ws_code_workspace_write(body: RtAny) { panic!("RT-TODO: cxu_web_api::ws_code_workspace_write body not yet ported"); }
-// let ws_code_workspace_write body =
-//  let json = ws_body body in
-//  let additional =
-//    match Json.find "additionalRoots" json with
-//    | None -> Some []
-//    | Some (Json.Array items) ->
-//        let strings =
-//          List.filter_map
-//            (function Json.String value -> Some value | _ -> None)
-//            items
-//        in
-//        if
-//          List.length strings = List.length items
-//          && List.length items <= 128
-//          && List.for_all
-//               (fun value -> String.length value <= 4096)
-//               strings
-//        then Some strings
-//        else None
-//    | Some _ -> None
-//  in
-//  match additional with
-//  | None -> ws_error "Additional workspace folders are invalid"
-//  | Some additional -> (
-//      match
-//        ( ws_resolve (str_field_default "path" "" json),
-//          ws_resolve (str_field_default "cwd" "" json) )
-//      with
-//      | Error message, _ | _, Error message -> ws_error message
-//      | Ok resolved_path, Ok resolved_cwd ->
-//          if not (ws_is_code_workspace resolved_path) then
-//            ws_error "Only .code-workspace files can be written"
-//          else
-//            let resolved_roots =
-//              List.filter_map
-//                (fun root ->
-//                  match ws_resolve root with
-//                  | Ok resolved -> Some resolved
-//                  | Error _ -> None)
-//                additional
-//            in
-//            if
-//              (not (ws_is_dir resolved_cwd))
-//              || List.exists
-//                   (fun root -> not (ws_is_dir root))
-//                   resolved_roots
-//            then
-//              ws_error
-//                "Every workspace folder must be an existing directory"
-//            else
-//              let existing =
-//                if Sys.file_exists resolved_path then
-//                  Some (ws_read_file resolved_path)
-//                else None
-//              in
-//              let document =
-//                match existing with
-//                | Some contents when String.trim contents <> "" ->
-//                    ws_parse_document contents
-//                | _ -> Ok []
-//              in
-//              (match document with
-//               | Error message -> ws_error message
-//               | Ok fields ->
-//                   let dir = Filename.dirname resolved_path in
-//                   let folders =
-//                     ws_unique (resolved_cwd :: resolved_roots)
-//                     |> List.map (fun folder ->
-//                            obj
-//                              [ ( "path",
-//                                  s (ws_relative ~from_dir:dir folder)
-//                                ) ])
-//                   in
-//                   let fields =
-//                     if List.mem_assoc "folders" fields then
-//                       List.map
-//                         (fun (key, value) ->
-//                           if key = "folders" then
-//                             (key, Json.Array folders)
-//                           else (key, value))
-//                         fields
-//                     else fields @ [ ("folders", Json.Array folders) ]
-//                   in
-//                   (try
-//                      ws_mkdir_p dir;
-//                      ws_write_file resolved_path
-//                        (Json.to_string_pretty (obj fields) ^ "\n");
-//                      ( 200,
-//                        obj
-//                          [ ( "data",
-//                              obj [ ("path", s resolved_path) ] )
-//                          ] )
-//                    with Unix.Unix_error (error, _, _) ->
-//                      ws_error (Unix.error_message error))))
-// /* workspaceAgents.ts merge semantics */
-pub const ws_agents_rule: &str = "在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。\n\n代码与文本文件读取、统计行数、文本搜索优先使用封装增强工具（read_file, read_lines, count_lines, grep_search 等），避免在终端中使用慢速命令阅读文件或搜索代码\n写入文本文件优先使用 apply_patch；如必须用 PowerShell 写文件，使用 Set-Content -Encoding UTF8 或 Add-Content -Encoding UTF8\n不要用未指定编码的 Set-Content 或 Out-File 处理中文、Markdown、TOML、JSON 等文本文件\n终端输出出现乱码时，先用 UTF-8 重新读取确认，不要直接认定文件内容损坏"; // RT-TODO: orig String.concat "\n" list, see below
-// let ws_agents_rule =
-//  String.concat "\n"
-//    [ "在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。";
-//      "";
-//      "代码与文本文件读取、统计行数、文本搜索优先使用封装增强工具（read_file, read_lines, count_lines, grep_search 等），避免在终端中使用慢速命令阅读文件或搜索代码";
-//      "写入文本文件优先使用 apply_patch；如必须用 PowerShell 写文件，使用 Set-Content -Encoding UTF8 或 Add-Content -Encoding UTF8";
-//      "不要用未指定编码的 Set-Content 或 Out-File 处理中文、Markdown、TOML、JSON 等文本文件";
-//      "终端输出出现乱码时，先用 UTF-8 重新读取确认，不要直接认定文件内容损坏" ]
-pub fn ws_ensure_agents(body: RtAny) { panic!("RT-TODO: cxu_web_api::ws_ensure_agents body not yet ported"); }
-// let ws_ensure_agents body =
-//  let json = ws_body body in
-//  match ws_resolve (str_field_default "path" "" json) with
-//  | Error message -> ws_error message
-//  | Ok resolved ->
-//      if not (ws_is_dir resolved) then
-//        ws_error "Workspace path is not a directory"
-//      else
-//        let path = Filename.concat resolved "AGENTS.md" in
-//        let existing =
-//          if Sys.file_exists path then Some (ws_read_file path)
-//          else None
-//        in
-//        let first_line =
-//          "在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。"
-//        in
-//        let contains text needle =
-//          let lt = String.length text and ln = String.length needle in
-//          let rec go i =
-//            i + ln <= lt
-//            && (String.sub text i ln = needle || go (i + 1))
-//          in
-//          ln = 0 || go 0
-//        in
-//        let content, created, updated =
-//          match existing with
-//          | None -> (ws_agents_rule ^ "\n", true, false)
-//          | Some "" -> (ws_agents_rule ^ "\n", false, true)
-//          | Some text when contains text first_line ->
-//              (text, false, false)
-//          | Some text ->
-//              let trimmed =
-//                let rec cut i =
-//                  if
-//                    i > 0
-//                    && (text.[i - 1] = ' ' || text.[i - 1] = '\t'
-//                       || text.[i - 1] = '\n' || text.[i - 1] = '\r')
-//                  then cut (i - 1)
-//                  else i
-//                in
-//                String.sub text 0 (cut (String.length text))
-//              in
-//              (trimmed ^ "\n\n" ^ ws_agents_rule ^ "\n", false, true)
-//        in
-//        (try
-//           if created || updated then ws_write_file path content;
-//           ( 200,
-//             obj
-//               [ ( "data",
-//                   obj
-//                     [ ("path", s path);
-//                       ("created", Json.Bool created);
-//                       ("updated", Json.Bool updated) ] )
-//               ] )
-//         with Unix.Unix_error (error, _, _) ->
-//           ws_error (Unix.error_message error))
-pub fn ws_list_directory(body: RtAny) { panic!("RT-TODO: cxu_web_api::ws_list_directory body not yet ported"); }
-// let ws_list_directory body =
-//  let json = ws_body body in
-//  let path = str_field_default "path" "" json in
-//  let cwd = str_field "cwd" json in
-//  let target =
-//    if String.trim path = "" then Option.value cwd ~default:""
-//    else path
-//  in
-//  match ws_resolve ?cwd target with
-//  | Error message -> ws_error message
-//  | Ok resolved -> (
-//      try
-//        let names = Sys.readdir resolved in
-//        let entries =
-//          Array.to_list names
-//          |> List.map (fun name ->
-//                 let full = Filename.concat resolved name in
-//                 obj
-//                   [ ("fileName", s name);
-//                     ("isDirectory", Json.Bool (ws_is_dir full));
-//                     ("isFile", Json.Bool (ws_is_file full)) ])
-//        in
-//        (200, obj [ ("entries", Json.Array entries) ])
-//      with
-//      | Sys_error message -> ws_error message
-//      | Unix.Unix_error (error, _, _) ->
-//          ws_error (Unix.error_message error))
-// /* Composer provider list = relay channels (cxu.json, same
-//   store as the TUI) + opencode catalog providers available
-//   in this serve (free models and providers connected in
-//   the TUI, same /api/model caliber as /model). Catalog
-//   entries are projected to the ProviderConfig shape with
-//   one keyless group; only id/name cross over -- catalog
-//   settings (apiKey/baseURL) never leave the serve. Relay
-//   sync entries are excluded: the relay channel
-//   itself already represents them. */
-pub fn catalog_providers(dispatch: RtAny) { panic!("RT-TODO: cxu_web_api::catalog_providers body not yet ported"); }
-// let catalog_providers dispatch =
-//  let relay_ids = relay_provider_ids () in
-//  let provider_names =
-//    match call dispatch ~method_:"GET" ~path:"/api/provider" () with
-//    | Ok (Json.Array providers) ->
-//        List.filter_map
-//          (fun provider ->
-//            match (str_field "id" provider, str_field "name" provider) with
-//            | Some id, Some name -> Some (id, name)
-//            | _ -> None)
-//          providers
-//    | _ -> []
-//  in
-//  match call dispatch ~method_:"GET" ~path:"/api/model" () with
-//  | Ok (Json.Array models) ->
-//      let order = ref [] in
-//      let by_provider = Hashtbl.create 16 in
-//      List.iter
-//        (fun entry ->
-//          match (str_field "id" entry, str_field "providerID" entry) with
-//          | Some model_id, Some provider_id
-//            when model_id <> "" && provider_id <> ""
-//                 && not (List.mem provider_id relay_ids)
-//                 && decode_relay_entry provider_id = None ->
-//              let existing =
-//                match Hashtbl.find_opt by_provider provider_id with
-//                | Some models -> models
-//                | None ->
-//                    order := provider_id :: !order;
-//                    []
-//              in
-//              if
-//                not
-//                  (List.exists
-//                     (fun (id, _) -> id = model_id)
-//                     existing)
-//              then
-//                Hashtbl.replace by_provider provider_id
-//                  (existing
-//                  @ [ ( model_id,
-//                        str_field_default "name" model_id entry ) ])
-//          | _ -> ())
-//        models;
-//      List.rev !order
-//      |> List.map (fun provider_id ->
-//             let models =
-//               Option.value
-//                 (Hashtbl.find_opt by_provider provider_id)
-//                 ~default:[]
-//             in
-//             let model_ids = List.map fst models in
-//             obj
-//               [ ("id", s provider_id);
-//                 ("kind", s "openai");
-//                 ( "name",
-//                   s
-//                     (Option.value
-//                        (List.assoc_opt provider_id provider_names)
-//                        ~default:provider_id) );
-//                 ( "defaultModel",
-//                   s (Option.value (List.nth_opt model_ids 0) ~default:"") );
-//                 ( "nativeModels",
-//                   Json.Array (List.map s model_ids) );
-//                 ("modelAliases", Json.Array []);
-//                 ( "modelDisplayNames",
-//                   obj (List.map (fun (id, name) -> (id, s name)) models) );
-//                 ( "groups",
-//                   Json.Array
-//                     [ obj
-//                         [ ("id", s provider_id);
-//                           ("name", s provider_id);
-//                           ("kind", s "text");
-//                           ("status", s "enabled");
-//                           ("groupRatio", Json.Number "1");
-//                           ( "models",
-//                             Json.Array (List.map s model_ids) );
-//                           ("keys", Json.Array []);
-//                           ("authType", s "none");
-//                           ("credentialMode", s "provider") ] ] );
-//                 ("createdAt", Json.Number "0");
-//                 ("updatedAt", Json.Number "0") ])
-//  | _ -> []
-pub fn handle_http(dispatch: RtAny, method_: RtAny, path: RtAny, query: RtAny, body: RtAny) { panic!("RT-TODO: cxu_web_api::handle_http body not yet ported"); }
-// let handle_http dispatch ~method_ ~path ~query ~body =
-//  let data value = obj [ ("data", value) ] in
-//  match (method_, path) with
-//  | "GET", "/api/session" -> Some (200, session_json ())
-//  | "POST", ("/api/login" | "/api/login/2fa") ->
-//      /* local single-user: any login attempt lands in the
-//         admin session; no member password exists to check */
-//      Some (200, session_json ())
-//  | "POST", "/api/register" -> Some (200, data (admin_user ()))
-//  | "GET", "/api/members" ->
-//      Some (200, data (Json.Array [ admin_user () ]))
-//  | "POST", "/api/engine/start" ->
-//      Some
-//        ( 200,
-//          obj
-//            [ ("phase", s "ready");
-//              ("transport", s "ococ");
-//              ("codexVersion", s (version_of dispatch)) ] )
-//  | "GET", "/api/providers" ->
-//      let relay =
-//        match Cxu_web.providers_json_public () with
-//        | Json.Array providers -> providers
-//        | _ -> []
-//      in
-//      Some
-//        (200, data (Json.Array (relay @ catalog_providers dispatch)))
-//  | "GET", "/api/preferences" ->
-//      Some (200, data (Cxu_web.preferences_json ()))
-//  | "PATCH", "/api/preferences" ->
-//      let status, json = Cxu_web.patch_preferences body in
-//      Some (status, if status = 200 then data json else json)
-//  | "GET", "/api/workspace/roots" ->
-//      let cwd = Sys.getcwd () in
-//      let home =
-//        Option.value (Sys.getenv_opt "HOME") ~default:cwd
-//      in
-//      Some
-//        ( 200,
-//          obj
-//            [ ("platform", s Sys.os_type);
-//              ("home", s home);
-//              ("cwd", s cwd);
-//              ( "roots",
-//                Json.Array
-//                  [ obj
-//                      [ ("path", s cwd);
-//                        ("label", s (Filename.basename cwd)) ] ] )
-//            ] )
-//  | "GET", "/api/system/metrics" ->
-//      Some (200, Cxu_web.system_metrics_json ())
-//  | "GET", "/api/version" ->
-//      Some (200, obj [ ("version", s (version_of dispatch)) ])
-//  | "GET", "/api/about" ->
-//      /* ococ identity for Settings > About (user
-//         2026-12-31): internal build version is the same
-//         truth stale-serve detection uses, upstream is the
-//         aligned opencode version; never cxu branding */
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ("name", s "ococ (opencode-fast)");
-//                 ("internalVersion", s Cxu_web.internal_version);
-//                 ("upstreamVersion", s (version_of dispatch));
-//                 ( "description",
-//                   s
-//                     "OCaml 1:1 replica of opencode (TUI, slash \
-//                      commands, providers, serve API), lightweight \
-//                      for low-spec machines. This web UI is the \
-//                      cxu plugin surface served by ococ; relay \
-//                      channels and gateway statistics share the \
-//                      same store as the TUI." );
-//                 ( "repository",
-//                   s "https://github.com/layola13/ococ" ) ]) )
-//  | "GET", "/api/thread-runtime" -> (
-//      match List.assoc_opt "threadId" query with
-//      | Some thread_id ->
-//          /* session model truth wins over the web-persisted
-//             selection: switching model in the TUI must show
-//             in the web composer on reopen, and vice versa
-//             the web switch already wrote the session */
-//          let persisted =
-//            match Cxu_web.thread_runtime_get thread_id with
-//            | Some (Json.Object fields) -> fields
-//            | _ -> []
-//          in
-//          let session_fields =
-//            match
-//              call dispatch ~method_:"GET"
-//                ~path:("/api/session/" ^ thread_id) ()
-//            with
-//            | Ok session -> (
-//                match Json.find "model" session with
-//                | Some model -> (
-//                    match
-//                      ( str_field "id" model,
-//                        str_field "providerID" model )
-//                    with
-//                    | Some model_id, Some provider_id ->
-//                        let provider, group =
-//                          match decode_relay_entry provider_id with
-//                          | Some (provider, group) -> (provider, group)
-//                          | None -> (provider_id, Some provider_id)
-//                        in
-//                        [ ("providerId", s provider);
-//                          ("model", s model_id) ]
-//                        @ opt_str "groupId" group
-//                        @ opt_str "reasoningEffort"
-//                            (str_field "variant" model)
-//                    | _ -> [])
-//                | None -> [])
-//            | Error _ -> []
-//          in
-//          if persisted = [] && session_fields = [] then
-//            Some (200, data Json.Null)
-//          else
-//            Some
-//              ( 200,
-//                data
-//                  (obj
-//                     (List.filter
-//                        (fun (name, _) ->
-//                          not (List.mem_assoc name session_fields))
-//                        persisted
-//                     @ session_fields
-//                     @ [ ("threadId", s thread_id) ])) )
-//      | None -> Some (200, data Json.Null))
-//  | "PUT", "/api/thread-runtime" ->
-//      let status, json =
-//        Cxu_web.thread_runtime_put ~merge:false body
-//      in
-//      Some (status, if status = 200 then data json else json)
-//  | "PATCH", "/api/thread-runtime" ->
-//      let status, json =
-//        Cxu_web.thread_runtime_put ~merge:true body
-//      in
-//      Some (status, if status = 200 then data json else json)
-//  | "GET", "/api/auth/config" ->
-//      Some
-//        ( 200,
-//          obj
-//            [ ("registrationEnabled", Json.Bool false);
-//              ("captchaEnabled", Json.Bool false);
-//              ("totpEnabled", Json.Bool false) ] )
-//  | "GET", "/api/codex/capabilities" ->
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ("version", s (version_of dispatch));
-//                 ("transport", s "ococ");
-//                 ("miniVersion", s (version_of dispatch)) ]) )
-//  | "GET", "/api/codex/relays" ->
-//      Some (200, data (relays_directory_json ()))
-//  | "POST", "/api/workspace/sa-vm-skill" ->
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ("path", Json.Null);
-//                 ("enabled", Json.Bool false) ]) )
-//  | "GET", "/api/workspace/sa-vm-status" ->
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ("hasSkill", Json.Bool false);
-//                 ("skillPath", Json.Null) ]) )
-//  | "GET", path when starts_with "/api/codex/settings/" path ->
-//      let slug =
-//        String.sub path
-//          (String.length "/api/codex/settings/")
-//          (String.length path
-//          - String.length "/api/codex/settings/")
-//      in
-//      /* only the host backend is real; every external CLI
-//         backend is disabled in the web surface (stub) */
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ( "settings",
-//                   obj
-//                     [ ( "enabled",
-//                         Json.Bool (slug = "opencode-cli") ) ] ) ]) )
-//  | "GET", "/api/cli/installations" ->
-//      let kind =
-//        obj
-//          [ ("installations", Json.Array []);
-//            ("preferredPath", Json.Null);
-//            ("effectivePath", s "") ]
-//      in
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ("codex", kind); ("claude", kind);
-//                 ("opencode", kind) ]) )
-//  | "GET", "/api/codex/cli-update/status" ->
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ("currentVersion", Json.Null);
-//                 ("latestVersion", Json.Null);
-//                 ("updateAvailable", Json.Bool false);
-//                 ("installCommand", s "");
-//                 ("checkedAt", Json.Number "0") ]) )
-//  | "POST", "/api/workspace/git" ->
-//      Some (200, data (obj []))
-//  | "POST", "/api/workspace/code-workspace/read" ->
-//      Some (ws_code_workspace_read body)
-//  | "POST", "/api/workspace/code-workspace/write" ->
-//      Some (ws_code_workspace_write body)
-//  | "POST", "/api/workspace/ensure-agents" ->
-//      Some (ws_ensure_agents body)
-//  | "POST", "/api/workspace/list-directory" ->
-//      Some (ws_list_directory body)
-//  | "GET", "/api/codex/command-center/group" ->
-//      /* boot shape (user 2026-12-30 browser crash): the
-//         front-end reconciles snapshot.messages/members on
-//         mount; a bare [] made messages undefined and the
-//         whole workbench died in render (.map of undefined) */
-//      Some
-//        ( 200,
-//          data
-//            (obj
-//               [ ("members", Json.Array []);
-//                 ("messages", Json.Array []);
-//                 ("latestSequence", Json.Number "0");
-//                 ("latestUpdatedAt", Json.Number "0");
-//                 ("oldestSequence", Json.Number "0");
-//                 ("hasMore", Json.Bool false) ]) )
-//  | "GET", "/api/codex/relay-settings" ->
-//      Some
-//        ( 200,
-//          data
-//            (Json.Array (Cxu_web.relay_settings_list ~trashed:false)) )
-//  | "GET", "/api/codex/relay-settings/trashed" ->
-//      Some
-//        ( 200,
-//          data
-//            (Json.Array (Cxu_web.relay_settings_list ~trashed:true)) )
-//  | "POST", "/api/codex/relay-settings" -> (
-//      let json = ws_body body in
+// Ported from lib/cxu_web_api.ml (ococ 0.1.249): HTTP boot
+// + panel stub surface and workspace file routes.
+use super::*;
+use crate::json::Json;
+use std::collections::HashSet;
+
+pub fn settings_slugs() -> Vec<&'static str> {
+    vec!["codex-cli", "claude-cli", "codebuddy-cli", "agy-cli",
+         "auggie-cli", "cline-cli", "command-code-cli", "grok-cli",
+         "muse-cli", "pi-cli", "opencode-cli", "opencode-v2-cli",
+         "kilo-cli", "kiro-cli", "copilot-cli"]
+}
+
+pub fn starts_with(prefix: &str, text: &str) -> bool {
+    text.len() >= prefix.len() && &text[..prefix.len()] == prefix
+}
+
+pub fn ends_with_suffix(text: &str, suffix: &str) -> bool {
+    text.len() >= suffix.len()
+        && &text[text.len() - suffix.len()..] == suffix
+}
+
+// Root paths the cxu front-end owns. Anything else falls
+// through to native routing untouched.
+pub fn is_cxu_http_path(method_: &str, path: &str) -> bool {
+    match (method_, path) {
+        ("GET", "/api/session") => true,
+        ("POST", "/api/engine/start") => true,
+        ("GET", "/api/providers") => true,
+        ("GET" | "PATCH", "/api/preferences") => true,
+        ("GET", "/api/workspace/roots") => true,
+        ("GET", "/api/system/metrics") => true,
+        ("GET", "/api/version") => true,
+        ("GET", "/api/about") => true,
+        ("GET" | "PUT" | "PATCH", "/api/thread-runtime") => true,
+        ("GET", "/api/auth/config") => true,
+        ("POST", "/api/login" | "/api/login/2fa" | "/api/register") =>
+            true,
+        ("GET", "/api/codex/capabilities") => true,
+        ("GET", "/api/cli/installations") => true,
+        ("GET", "/api/codex/cli-update/status") => true,
+        ("POST", "/api/workspace/git") => true,
+        ("POST", "/api/workspace/code-workspace/read"
+            | "/api/workspace/code-workspace/write"
+            | "/api/workspace/ensure-agents"
+            | "/api/workspace/list-directory") => true,
+        ("GET", "/api/codex/relays") => true,
+        ("GET", "/api/projects") => true,
+        ("GET", "/api/members") => true,
+        ("POST", "/api/workspace/sa-vm-skill") => true,
+        ("GET", "/api/workspace/sa-vm-status") => true,
+        ("GET", _) if starts_with("/api/codex/settings/", path) => true,
+        ("GET", _) if [
+            "/api/usage", "/api/gateway", "/api/admin/", "/api/totp/",
+            "/api/codex/egress", "/api/codex/forward-settings",
+            "/api/codex/relay-settings", "/api/codex/connectors",
+            "/api/launch-adapters", "/api/scheduled-tasks",
+            "/api/service-accounts", "/api/plugins", "/api/audit/",
+            "/api/pricing", "/api/image-history", "/api/thread-usage",
+            "/api/codex/free-model-access", "/api/codex/freebuff",
+            "/api/codex/cline", "/api/codex/orchestration",
+            "/api/codex/command-center",
+        ].iter().any(|prefix| starts_with(prefix, path)) => true,
+        ("POST", "/api/codex/relay-settings") => true,
+        ("POST", "/api/codex/relay-settings/omniroute-free/import") =>
+            true,
+        ("GET" | "PUT", _)
+            if starts_with("/api/codex/relay-settings/", path) => true,
+        ("GET", "/api/provider/details") => true,
+        ("GET", "/api/profile/export" | "/api/relay-config/export"
+            | "/api/relay-backup/export") => true,
+        ("POST", "/api/profile/import" | "/api/relay-config/import"
+            | "/api/relay-backup/import" | "/api/gateway/reset") => true,
+        _ => false,
+    }
+}
+
+pub fn relays_directory_json() -> Json {
+    // composer relay selector projection of the same store
+    match crate::cxu_web::providers_json_public() {
+        Json::Array(providers) => Json::Array(providers.iter()
+            .filter_map(|provider| {
+                let provider_id = str_field("id", provider)?;
+                let groups: Vec<Json> = match jfind("groups", provider) {
+                    Some(Json::Array(groups)) => groups.iter()
+                        .map(|group| {
+                            let group_id =
+                                str_field_default("id", "", group);
+                            obj(vec![
+                                fld("groupId", s(&group_id)),
+                                fld("groupName", s(&str_field_default(
+                                    "name", &group_id, group))),
+                                fld("kind", s("text")),
+                                fld("enabled", Json::Bool(true)),
+                                fld("groupRatio",
+                                    jfind("groupRatio", group)
+                                        .map(jclone)
+                                        .unwrap_or_else(||
+                                            Json::Number("1".into()))),
+                                fld("models", jfind("models", group)
+                                    .map(jclone)
+                                    .unwrap_or_else(||
+                                        Json::Array(vec![]))),
+                                fld("supportedEndpointTypes",
+                                    Json::Array(vec![])),
+                                fld("responseProtocol",
+                                    s(&str_field_default(
+                                        "responseProtocol",
+                                        "openai-response", group))),
+                                fld("responseProtocolMode", s("auto")),
+                            ])
+                        }).collect(),
+                    _ => vec![],
+                };
+                Some(obj(vec![
+                    fld("providerId", s(&provider_id)),
+                    fld("providerName", s(&str_field_default(
+                        "name", &provider_id, provider))),
+                    fld("providerKind", s(&str_field_default(
+                        "kind", "responsesRelay", provider))),
+                    fld("defaultModel",
+                        match str_field("defaultModel", provider) {
+                            Some(model) => s(&model),
+                            None => Json::Null,
+                        }),
+                    fld("models", jfind("nativeModels", provider)
+                        .map(jclone)
+                        .unwrap_or_else(|| Json::Array(vec![]))),
+                    fld("groups", Json::Array(groups)),
+                ]))
+            }).collect()),
+        _ => Json::Array(vec![]),
+    }
+}
+
+// Local single-user admin (user 2026-12-30: Member login
+// email/password screen with admin@example.com rejected).
+// ococ serve is the user's own machine; there is no member
+// database. Session always carries the full admin AuthUser
+// shape so the front-end never falls into member login.
+pub fn admin_user() -> Json {
+    obj(vec![
+        fld("id", s("admin")),
+        fld("email", s("admin@localhost")),
+        fld("username", s("admin")),
+        fld("role", s("admin")),
+        fld("status", s("active")),
+        fld("balance", Json::Number("0".into())),
+        fld("concurrency", Json::Number("0".into())),
+        fld("totpEnabled", Json::Bool(false)),
+        fld("allowedProviderIds", Json::Array(vec![])),
+        fld("maxPermission", s("dangerBypass")),
+        fld("allowWrite", Json::Bool(true)),
+        fld("allowNetwork", Json::Bool(true)),
+        fld("allowDangerBypass", Json::Bool(true)),
+        fld("workspaceRoot", s(&getcwd())),
+    ])
+}
+
+pub fn session_json() -> Json {
+    let token = crate::cxu_web::ensure_token().unwrap_or_default();
+    obj(vec![
+        fld("authenticated", Json::Bool(true)),
+        fld("token", s(&token)),
+        fld("user", admin_user()),
+        fld("loginRequired", Json::Bool(false)),
+        fld("websocket", obj(vec![
+            fld("profile", s("ococ")),
+            fld("path", s("/cxu-web/ws")),
+            fld("heartbeatIntervalMs", Json::Number("15000".into())),
+            fld("heartbeatTimeoutMs", Json::Number("45000".into())),
+            fld("handshakeTimeoutMs", Json::Number("10000".into())),
+            fld("reconnectBaseDelayMs", Json::Number("1000".into())),
+            fld("reconnectMaxDelayMs", Json::Number("15000".into())),
+        ])),
+        fld("legalConsent", obj(vec![
+            fld("required", Json::Bool(false)),
+            fld("version", s("")),
+            fld("minReadSeconds", Json::Number("0".into())),
+        ])),
+        fld("desktopTrustedLocal", Json::Bool(true)),
+    ])
+}
+
+// --- workspace file routes (Create Full Auto Chat flow,
+// user 2026-12-31 real-device 404): the copied front-end
+// writes <cwd>/cxu.code-workspace, ensures AGENTS.md and
+// browses directories through root /api/workspace/* paths.
+// Semantics copied from the cxu original server
+// (codeWorkspace.ts / workspaceAgents.ts / index.ts
+// workspace cases): .code-workspace only, folders array
+// of relative paths, other document keys preserved,
+// existing-directory validation, {error} 400 shape.
+// Local single-user admin: no member workspace root
+// restriction, same as the original admin path. ---
+
+pub fn ws_error(message: &str) -> (i64, Json) {
+    (400, obj(vec![fld("error", s(message))]))
+}
+
+pub fn ws_body(body: &str) -> Json {
+    match crate::json::parse(body) {
+        Ok(json @ Json::Object(_)) => json,
+        _ => obj(vec![]),
+    }
+}
+
+pub fn ws_expand_home(path: &str) -> String {
+    if path == "~" {
+        std::env::var("HOME").unwrap_or_else(|_| path.to_string())
+    } else if starts_with("~/", path) {
+        match std::env::var("HOME") {
+            Ok(home) => concat(&home, &path[2..]),
+            Err(_) => path.to_string(),
+        }
+    } else { path.to_string() }
+}
+
+// lexical absolute normalization (node path.resolve):
+// collapse "." and ".." without touching the disk, so a
+// not-yet-existing workspace file path still resolves
+pub fn ws_normalize(path: &str) -> String {
+    let absolute = starts_with("/", path);
+    let mut parts: Vec<&str> = vec![];
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => match parts.last() {
+                None => { if !absolute { parts.push(".."); } }
+                Some(&"..") => parts.push(".."),
+                Some(_) => { parts.pop(); }
+            },
+            part => parts.push(part),
+        }
+    }
+    let joined = parts.join("/");
+    if absolute { format!("/{}", joined) }
+    else if joined.is_empty() { ".".to_string() }
+    else { joined }
+}
+
+pub fn ws_resolve(cwd: Option<&str>, path: &str)
+    -> Result<String, String> {
+    let trimmed = trim(path);
+    if trimmed.is_empty() {
+        return Err("Missing workspace path".to_string());
+    }
+    let expanded = ws_expand_home(trimmed);
+    let absolute = if starts_with("/", &expanded) { expanded } else {
+        let base = match cwd {
+            Some(cwd) if !trim(cwd).is_empty() =>
+                ws_expand_home(trim(cwd)),
+            _ => getcwd(),
+        };
+        let base = if starts_with("/", &base) { base }
+            else { concat(&getcwd(), &base) };
+        concat(&base, &expanded)
+    };
+    Ok(ws_normalize(&absolute))
+}
+
+pub fn ws_is_dir(path: &str) -> bool {
+    std::fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
+}
+pub fn ws_is_file(path: &str) -> bool {
+    std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false)
+}
+pub fn ws_read_file(path: &str) -> String {
+    // OCaml raises Sys_error on failure; callers check first
+    std::fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("{}", e))
+}
+pub fn ws_write_file(path: &str, contents: &str)
+    -> Result<(), std::io::Error> {
+    std::fs::write(path, contents)
+}
+
+pub fn ws_mkdir_p(path: &str) -> Result<(), std::io::Error> {
+    if path.is_empty() || path == "/" || path == "." {
+        return Ok(());
+    }
+    if ws_is_dir(path) { return Ok(()); }
+    ws_mkdir_p(&dirname(path))?;
+    match std::fs::create_dir(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists =>
+            Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn ws_unique(paths: Vec<String>) -> Vec<String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    paths.into_iter()
+        .filter(|path| seen.insert(path.clone())).collect()
+}
+
+// node path.relative for absolute paths
+pub fn ws_relative(from_dir: &str, path: &str) -> String {
+    fn split(p: &str) -> Vec<&str> {
+        p.split('/').filter(|x| !x.is_empty()).collect()
+    }
+    let from_parts = split(from_dir);
+    let to_parts = split(path);
+    let mut i = 0;
+    while i < from_parts.len() && i < to_parts.len()
+        && from_parts[i] == to_parts[i] { i += 1; }
+    let mut parts: Vec<&str> =
+        vec![".."; from_parts.len() - i];
+    parts.extend_from_slice(&to_parts[i..]);
+    if parts.is_empty() { ".".to_string() } else { parts.join("/") }
+}
+
+pub fn ws_is_code_workspace(path: &str) -> bool {
+    ends_with_suffix(&trim(path).to_ascii_lowercase(),
+                     ".code-workspace")
+}
+
+pub fn ws_parse_document(contents: &str)
+    -> Result<Vec<(String, Json)>, String> {
+    match crate::json::parse(contents) {
+        Ok(Json::Object(fields)) => Ok(fields),
+        _ => Err("The .code-workspace file is not valid JSON \
+                  with comments".to_string()),
+    }
+}
+
+pub fn ws_code_workspace_read(body: &str) -> (i64, Json) {
+    let json = ws_body(body);
+    let resolved = match ws_resolve(None,
+        &str_field_default("path", "", &json)) {
+        Err(message) => return ws_error(&message),
+        Ok(resolved) => resolved,
+    };
+    if !ws_is_code_workspace(&resolved) {
+        return ws_error("Only .code-workspace files can be opened");
+    }
+    if !ws_is_file(&resolved) {
+        return ws_error(&if std::path::Path::new(&resolved).exists() {
+            "Workspace file is not a file".to_string()
+        } else {
+            format!("ENOENT: no such file or directory, stat '{}'",
+                    resolved)
+        });
+    }
+    if std::fs::metadata(&resolved).map(|m| m.len()).unwrap_or(0)
+        > 1024 * 1024 {
+        return ws_error("Workspace file exceeds the 1 MiB limit");
+    }
+    let fields = match ws_parse_document(&ws_read_file(&resolved)) {
+        Err(message) => return ws_error(&message),
+        Ok(fields) => fields,
+    };
+    let folders = fields.iter().find(|(k, _)| k == "folders")
+        .map(|(_, v)| v);
+    match folders {
+        Some(Json::Array(folders)) => {
+            let dir = dirname(&resolved);
+            let roots = ws_unique(folders.iter().filter_map(|folder| {
+                let path = str_field("path", folder)?;
+                if trim(&path).is_empty() { return None; }
+                let path = trim(&path);
+                Some(ws_normalize(&if starts_with("/", path) {
+                    path.to_string()
+                } else { concat(&dir, path) }))
+            }).collect());
+            match roots.split_first() {
+                None => ws_error("The .code-workspace file does not \
+                                  contain any folder paths"),
+                Some((cwd, additional)) => {
+                    match roots.iter().find(|root| !ws_is_dir(root)) {
+                        Some(root) => ws_error(&format!(
+                            "Workspace folder is not a directory: {}",
+                            root)),
+                        None => (200, obj(vec![fld("data", obj(vec![
+                            fld("path", s(&resolved)),
+                            fld("cwd", s(cwd)),
+                            fld("additionalRoots", Json::Array(
+                                additional.iter()
+                                    .map(|r| s(r)).collect())),
+                        ]))])),
+                    }
+                }
+            }
+        }
+        _ => ws_error("The .code-workspace file must define a \
+                       folders array"),
+    }
+}
+
+pub fn ws_code_workspace_write(body: &str) -> (i64, Json) {
+    let json = ws_body(body);
+    let additional: Option<Vec<String>> =
+        match jfind("additionalRoots", &json) {
+            None => Some(vec![]),
+            Some(Json::Array(items)) => {
+                let strings: Vec<String> = items.iter()
+                    .filter_map(|item| match item {
+                        Json::String(v) => Some(v.clone()),
+                        _ => None,
+                    }).collect();
+                if strings.len() == items.len() && items.len() <= 128
+                    && strings.iter().all(|v| v.len() <= 4096) {
+                    Some(strings)
+                } else { None }
+            }
+            Some(_) => None,
+        };
+    let additional = match additional {
+        None => return ws_error(
+            "Additional workspace folders are invalid"),
+        Some(additional) => additional,
+    };
+    let resolved_path = match ws_resolve(None,
+        &str_field_default("path", "", &json)) {
+        Err(message) => return ws_error(&message),
+        Ok(v) => v,
+    };
+    let resolved_cwd = match ws_resolve(None,
+        &str_field_default("cwd", "", &json)) {
+        Err(message) => return ws_error(&message),
+        Ok(v) => v,
+    };
+    if !ws_is_code_workspace(&resolved_path) {
+        return ws_error("Only .code-workspace files can be written");
+    }
+    let resolved_roots: Vec<String> = additional.iter()
+        .filter_map(|root| ws_resolve(None, root).ok()).collect();
+    if !ws_is_dir(&resolved_cwd)
+        || resolved_roots.iter().any(|root| !ws_is_dir(root)) {
+        return ws_error("Every workspace folder must be an \
+                         existing directory");
+    }
+    let existing = if std::path::Path::new(&resolved_path).exists() {
+        Some(ws_read_file(&resolved_path))
+    } else { None };
+    let document = match &existing {
+        Some(contents) if !trim(contents).is_empty() =>
+            ws_parse_document(contents),
+        _ => Ok(vec![]),
+    };
+    let mut fields = match document {
+        Err(message) => return ws_error(&message),
+        Ok(fields) => fields,
+    };
+    let dir = dirname(&resolved_path);
+    let mut all_roots = vec![resolved_cwd.clone()];
+    all_roots.extend(resolved_roots);
+    let folders: Vec<Json> = ws_unique(all_roots).iter()
+        .map(|folder| obj(vec![
+            fld("path", s(&ws_relative(&dir, folder)))]))
+        .collect();
+    if fields.iter().any(|(k, _)| k == "folders") {
+        for (key, value) in fields.iter_mut() {
+            if key == "folders" {
+                *value = Json::Array(folders.iter().map(jclone).collect());
+            }
+        }
+    } else {
+        fields.push(fld("folders", Json::Array(folders)));
+    }
+    let write = ws_mkdir_p(&dir).and_then(|()| {
+        ws_write_file(&resolved_path,
+            &format!("{}\n",
+                crate::json::to_string_pretty(obj(fields))))
+    });
+    match write {
+        Ok(()) => (200, obj(vec![fld("data", obj(vec![
+            fld("path", s(&resolved_path))]))])),
+        Err(e) => ws_error(&e.to_string()),
+    }
+}
+
+// workspaceAgents.ts merge semantics
+pub fn ws_agents_rule() -> String {
+    ["在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。",
+     "",
+     "代码与文本文件读取、统计行数、文本搜索优先使用封装增强工具（read_file, read_lines, count_lines, grep_search 等），避免在终端中使用慢速命令阅读文件或搜索代码",
+     "写入文本文件优先使用 apply_patch；如必须用 PowerShell 写文件，使用 Set-Content -Encoding UTF8 或 Add-Content -Encoding UTF8",
+     "不要用未指定编码的 Set-Content 或 Out-File 处理中文、Markdown、TOML、JSON 等文本文件",
+     "终端输出出现乱码时，先用 UTF-8 重新读取确认，不要直接认定文件内容损坏"]
+        .join("\n")
+}
+
+pub fn ws_ensure_agents(body: &str) -> (i64, Json) {
+    let json = ws_body(body);
+    let resolved = match ws_resolve(None,
+        &str_field_default("path", "", &json)) {
+        Err(message) => return ws_error(&message),
+        Ok(v) => v,
+    };
+    if !ws_is_dir(&resolved) {
+        return ws_error("Workspace path is not a directory");
+    }
+    let path = concat(&resolved, "AGENTS.md");
+    let existing = if std::path::Path::new(&path).exists() {
+        Some(ws_read_file(&path))
+    } else { None };
+    let first_line =
+        "在 Windows PowerShell 环境中处理包含中文的文件时，必须显式使用 UTF-8 编码。";
+    let rule = ws_agents_rule();
+    let (content, created, updated) = match &existing {
+        None => (format!("{}\n", rule), true, false),
+        Some(text) if text.is_empty() =>
+            (format!("{}\n", rule), false, true),
+        Some(text) if text.contains(first_line) =>
+            (text.clone(), false, false),
+        Some(text) => {
+            let trimmed = text.trim_end_matches(
+                |c| matches!(c, ' ' | '\t' | '\n' | '\r'));
+            (format!("{}\n\n{}\n", trimmed, rule), false, true)
+        }
+    };
+    let write = if created || updated {
+        ws_write_file(&path, &content)
+    } else { Ok(()) };
+    match write {
+        Ok(()) => (200, obj(vec![fld("data", obj(vec![
+            fld("path", s(&path)),
+            fld("created", Json::Bool(created)),
+            fld("updated", Json::Bool(updated)),
+        ]))])),
+        Err(e) => ws_error(&e.to_string()),
+    }
+}
+
+pub fn ws_list_directory(body: &str) -> (i64, Json) {
+    let json = ws_body(body);
+    let path = str_field_default("path", "", &json);
+    let cwd = str_field("cwd", &json);
+    let target = if trim(&path).is_empty() {
+        cwd.clone().unwrap_or_default()
+    } else { path };
+    let resolved = match ws_resolve(cwd.as_deref(), &target) {
+        Err(message) => return ws_error(&message),
+        Ok(v) => v,
+    };
+    match std::fs::read_dir(&resolved) {
+        Ok(read) => {
+            let entries: Vec<Json> = read.filter_map(|entry| {
+                let entry = entry.ok()?;
+                let name = entry.file_name().to_string_lossy()
+                    .into_owned();
+                let full = concat(&resolved, &name);
+                Some(obj(vec![
+                    fld("fileName", s(&name)),
+                    fld("isDirectory", Json::Bool(ws_is_dir(&full))),
+                    fld("isFile", Json::Bool(ws_is_file(&full))),
+                ]))
+            }).collect();
+            (200, obj(vec![fld("entries", Json::Array(entries))]))
+        }
+        Err(e) => ws_error(&e.to_string()),
+    }
+}
+
+// Composer provider list = relay channels (cxu.json, same
+// store as the TUI) + opencode catalog providers available
+// in this serve (free models and providers connected in
+// the TUI, same /api/model caliber as /model). Catalog
+// entries are projected to the ProviderConfig shape with
+// one keyless group; only id/name cross over -- catalog
+// settings (apiKey/baseURL) never leave the serve. Relay
+// sync entries are excluded: the relay channel
+// itself already represents them.
+pub fn catalog_providers(dispatch: &Dispatch) -> Vec<Json> {
+    let relay_ids = relay_provider_ids();
+    let provider_names: Vec<(String, String)> =
+        match call(dispatch, "GET", "/api/provider", &[], Json::Null) {
+            Ok(Json::Array(providers)) => providers.iter()
+                .filter_map(|provider| {
+                    Some((str_field("id", provider)?,
+                          str_field("name", provider)?))
+                }).collect(),
+            _ => vec![],
+        };
+    match call(dispatch, "GET", "/api/model", &[], Json::Null) {
+        Ok(Json::Array(models)) => {
+            let mut order: Vec<String> = vec![];
+            let mut by_provider:
+                std::collections::HashMap<String, Vec<(String, String)>>
+                = std::collections::HashMap::new();
+            for entry in &models {
+                let (model_id, provider_id) = match
+                    (str_field("id", entry),
+                     str_field("providerID", entry)) {
+                    (Some(m), Some(p)) if !m.is_empty() && !p.is_empty()
+                        && !relay_ids.contains(&p)
+                        && decode_relay_entry(&p).is_none() => (m, p),
+                    _ => continue,
+                };
+                let existing = by_provider
+                    .entry(provider_id.clone())
+                    .or_insert_with(|| {
+                        order.push(provider_id.clone());
+                        vec![]
+                    });
+                if !existing.iter().any(|(id, _)| *id == model_id) {
+                    existing.push((model_id.clone(),
+                        str_field_default("name", &model_id, entry)));
+                }
+            }
+            order.iter().map(|provider_id| {
+                let models = by_provider.get(provider_id)
+                    .cloned().unwrap_or_default();
+                let model_ids: Vec<String> = models.iter()
+                    .map(|(id, _)| id.clone()).collect();
+                let name = provider_names.iter()
+                    .find(|(id, _)| id == provider_id)
+                    .map(|(_, name)| name.clone())
+                    .unwrap_or_else(|| provider_id.clone());
+                obj(vec![
+                    fld("id", s(provider_id)),
+                    fld("kind", s("openai")),
+                    fld("name", s(&name)),
+                    fld("defaultModel", s(model_ids.first()
+                        .map(|v| v.as_str()).unwrap_or(""))),
+                    fld("nativeModels", Json::Array(model_ids.iter()
+                        .map(|id| s(id)).collect())),
+                    fld("modelAliases", Json::Array(vec![])),
+                    fld("modelDisplayNames", obj(models.iter()
+                        .map(|(id, name)| fld(id, s(name)))
+                        .collect())),
+                    fld("groups", Json::Array(vec![obj(vec![
+                        fld("id", s(provider_id)),
+                        fld("name", s(provider_id)),
+                        fld("kind", s("text")),
+                        fld("status", s("enabled")),
+                        fld("groupRatio", Json::Number("1".into())),
+                        fld("models", Json::Array(model_ids.iter()
+                            .map(|id| s(id)).collect())),
+                        fld("keys", Json::Array(vec![])),
+                        fld("authType", s("none")),
+                        fld("credentialMode", s("provider")),
+                    ])])),
+                    fld("createdAt", Json::Number("0".into())),
+                    fld("updatedAt", Json::Number("0".into())),
+                ])
+            }).collect()
+        }
+        _ => vec![],
+    }
+}

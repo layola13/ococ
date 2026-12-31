@@ -1,7 +1,4 @@
-// Ported from lib/session_asset.ml (ococ 0.1.249), part 01.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/session_asset.ml (ococ 0.1.249), part 1 of 2.
 
 /* Session asset extraction, aligned with
    packages/core/src/session/asset.ts [extract] and
@@ -9,6 +6,9 @@ pub type RtAny = String;
    fileURLPath, mentionedAssets subset). Reads nothing: drafts name
    bytes (hash) or candidate paths for later lookup. */
 
+use crate::message::Json;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Draft {
     pub slot: String,
     pub position: i64,
@@ -22,232 +22,234 @@ pub struct Draft {
     pub candidates: Option<Vec<String>>,
     pub text: Option<String>,
 }
+pub type draft = Draft; // OCaml type name alias
 
-pub fn slots() -> RtAny {
-     1_000_000
+pub const slots: i64 = 1_000_000;
+pub fn ordinal(part: i64, item: i64) -> i64 {
+    part * slots + item
 }
 
-pub fn ordinal(part: RtAny, item: RtAny) -> RtAny {
-     (part * slots) + item
+pub const asset_extensions: [(&str, &str); 52] = [
+    (".avif", "image/avif"), (".bmp", "image/bmp"), (".gif", "image/gif"),
+    (".heic", "image/heic"), (".heif", "image/heif"), (".ico", "image/x-icon"),
+    (".jpeg", "image/jpeg"), (".jpg", "image/jpeg"), (".png", "image/png"),
+    (".svg", "image/svg+xml"), (".tif", "image/tiff"), (".tiff", "image/tiff"),
+    (".webp", "image/webp"), (".avi", "video/x-msvideo"), (".m4v", "video/mp4"),
+    (".mkv", "video/x-matroska"), (".mov", "video/quicktime"),
+    (".mp4", "video/mp4"), (".ogv", "video/ogg"), (".webm", "video/webm"),
+    (".aac", "audio/aac"), (".aif", "audio/aiff"), (".aiff", "audio/aiff"),
+    (".caf", "audio/x-caf"), (".flac", "audio/flac"), (".m4a", "audio/mp4"),
+    (".mp3", "audio/mpeg"), (".oga", "audio/ogg"), (".ogg", "audio/ogg"),
+    (".opus", "audio/ogg"), (".wav", "audio/wav"), (".weba", "audio/webm"),
+    (".doc", "application/msword"),
+    (".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    (".epub", "application/epub+zip"), (".key", "application/vnd.apple.keynote"),
+    (".numbers", "application/vnd.apple.numbers"),
+    (".odp", "application/vnd.oasis.opendocument.presentation"),
+    (".ods", "application/vnd.oasis.opendocument.spreadsheet"),
+    (".odt", "application/vnd.oasis.opendocument.text"),
+    (".pages", "application/vnd.apple.pages"), (".pdf", "application/pdf"),
+    (".ppt", "application/vnd.ms-powerpoint"),
+    (".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    (".rtf", "application/rtf"), (".xls", "application/vnd.ms-excel"),
+    (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    (".zip", "application/zip"),
+];
+
+pub fn document_mimes() -> Vec<&'static str> {
+    let mut mimes: Vec<&'static str> = asset_extensions
+        .iter()
+        .map(|(_, mime)| *mime)
+        .filter(|mime| mime.starts_with("application/"))
+        .collect();
+    mimes.extend([
+        "application/x-iwork-pages-sffpages",
+        "application/x-iwork-numbers-sffnumbers",
+        "application/x-iwork-keynote-sffkey",
+        "application/x-iwork-keynote-sffkeynote",
+        "application/x-zip-compressed",
+        "text/rtf",
+    ]);
+    mimes
 }
 
-pub fn asset_extensions() -> RtAny {
-      [
-        (".avif", "image/avif"); (".bmp", "image/bmp"); (".gif", "image/gif");
-        (".heic", "image/heic"); (".heif", "image/heif"); (".ico", "image/x-icon");
-        (".jpeg", "image/jpeg"); (".jpg", "image/jpeg"); (".png", "image/png");
-        (".svg", "image/svg+xml"); (".tif", "image/tiff"); (".tiff", "image/tiff");
-        (".webp", "image/webp"); (".avi", "video/x-msvideo"); (".m4v", "video/mp4");
-        (".mkv", "video/x-matroska"); (".mov", "video/quicktime");
-        (".mp4", "video/mp4"); (".ogv", "video/ogg"); (".webm", "video/webm");
-        (".aac", "audio/aac"); (".aif", "audio/aiff"); (".aiff", "audio/aiff");
-        (".caf", "audio/x-caf"); (".flac", "audio/flac"); (".m4a", "audio/mp4");
-        (".mp3", "audio/mpeg"); (".oga", "audio/ogg"); (".ogg", "audio/ogg");
-        (".opus", "audio/ogg"); (".wav", "audio/wav"); (".weba", "audio/webm");
-        (".doc", "application/msword");
-        (".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-        (".epub", "application/epub+zip"); (".key", "application/vnd.apple.keynote");
-        (".numbers", "application/vnd.apple.numbers");
-        (".odp", "application/vnd.oasis.opendocument.presentation");
-        (".ods", "application/vnd.oasis.opendocument.spreadsheet");
-        (".odt", "application/vnd.oasis.opendocument.text");
-        (".pages", "application/vnd.apple.pages"); (".pdf", "application/pdf");
-        (".ppt", "application/vnd.ms-powerpoint");
-        (".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
-        (".rtf", "application/rtf"); (".xls", "application/vnd.ms-excel");
-        (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        (".zip", "application/zip");
-      ]
+pub fn extname(name: &str) -> String {
+    let base = match name.rfind('/') {
+        Some(i) => &name[i + 1..],
+        None => match name.rfind('\\') {
+            Some(i) => &name[i + 1..],
+            None => name,
+        },
+    };
+    match base.rfind('.') {
+        Some(0) | None => String::new(),
+        Some(i) => base[i..].to_ascii_lowercase(),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, list append
-pub fn document_mimes() -> RtAny {
-      rt_list_filter_map
-        (fun (_, mime) ->
-          if rt_string_length mime > 12 && rt_string_sub mime 0 12 = "application/"
-          then Some mime
-          else None)
-        asset_extensions
-      @ [
-          "application/x-iwork-pages-sffpages";
-          "application/x-iwork-numbers-sffnumbers";
-          "application/x-iwork-keynote-sffkey";
-          "application/x-iwork-keynote-sffkeynote";
-          "application/x-zip-compressed"; "text/rtf";
-        ]
+pub fn asset_mime(name: &str) -> Option<&'static str> {
+    let ext = extname(name);
+    asset_extensions
+        .iter()
+        .find(|(extension, _)| *extension == ext)
+        .map(|(_, mime)| *mime)
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn extname(name: RtAny) -> RtAny {
-      let base =
-        match rt_string_rindex_opt name '/' with
-        | Some i -> rt_string_sub name (i + 1) (rt_string_length name - i - 1)
-        | None -> (
-            match rt_string_rindex_opt name '\\' with
-            | Some i -> rt_string_sub name (i + 1) (rt_string_length name - i - 1)
-            | None -> name)
-      ;
-      match rt_string_rindex_opt base '.' with
-      | Some 0 -> ""
-      | Some i ->
-          rt_string_lowercase_ascii (rt_string_sub base i (rt_string_length base - i))
-      | None -> ""
-}
-
-pub fn asset_mime(name: RtAny) -> RtAny {
-     rt_list_assoc_opt (extname name) asset_extensions
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn asset_type(name: RtAny, mime: RtAny) -> RtAny {
-      let base =
-        match rt_string_index_opt mime ';' with
-        | Some i -> rt_string_trim (rt_string_sub mime 0 i)
-        | None -> rt_string_trim mime
-      ;
-      let type_ = rt_string_lowercase_ascii base ;
-      let starts prefix =
-        rt_string_length type_ >= rt_string_length prefix
-        && rt_string_sub type_ 0 (rt_string_length prefix) = prefix
-      ;
-      if starts "image/" then Some "image"
-      else if starts "video/" then Some "video"
-      else if starts "audio/" then Some "audio"
-      else if rt_list_mem type_ document_mimes then Some "document"
-      else if type_ != "" && type_ != "application/octet-stream" then None
-      else
-        match name with
-        | Some n -> (
-            match asset_mime n with
-            | Some sniffed -> asset_type sniffed
-            | None -> None)
-        | None -> None
-}
-
-pub fn network_path(file: RtAny) -> RtAny {
-      rt_string_length file >= 2
-      && (file[0] = '/' || file[0] = '\\')
-      && (file[1] = '/' || file[1] = '\\')
-}
-
-pub fn is_windows_directory(directory: RtAny) -> RtAny {
-      network_path directory
-      || (rt_string_length directory >= 3
-          && ((directory[0] >= RtAny' && directory[0] <= RtAny')
-              || (directory[0] >= 'A' && directory[0] <= 'Z'))
-          && directory[1] = ':'
-          && (directory[2] = '\\' || directory[2] = '/'))
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn is_absolute(windows: RtAny, path: RtAny) -> RtAny {
-      if windows then
-        network_path path
-        || (rt_string_length path >= 3
-            && ((path[0] >= RtAny' && path[0] <= RtAny')
-                || (path[0] >= 'A' && path[0] <= 'Z'))
-            && path[1] = ':'
-            && (path[2] = '\\' || path[2] = '/'))
-        || (rt_string_length path >= 1 && (path[0] = '\\' || path[0] = '/'))
-      else rt_string_length path >= 1 && path[0] = '/'
-}
-
-/* Resolve [path] against [directory] in the directoryRtAny flavor,
-   normalizing . and .. segments like node path.resolve. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn resolve(windows: RtAny, directory: RtAny, path: RtAny) -> RtAny {
-      let sep = if windows then '\\' else '/' ;
-      let normalize_seps s =
-        if windows then rt_string_map (fun c -> if c = '/' then '\\' else c) s
-        else s
-      ;
-      let path = normalize_seps path ;
-      let directory = normalize_seps directory ;
-      let joined =
-        if is_absolute ~windows path then path
-        else if directory = "" then path
-        else if directory[rt_string_length directory - 1] = sep then directory + path
-        else directory + rt_string_make 1 sep + path
-      ;
-      /* split prefix (drive/UNC/root) from segments */
-      let prefix, rest =
-        if windows && rt_string_length joined >= 2 && joined[1] = ':' then
-          (rt_string_sub joined 0 2 + "\\", rt_string_sub joined 3 (rt_string_length joined - 3))
-        else if windows && network_path joined then
-          let trimmed =
-            let i = ref 0 ;
-            while *i < rt_string_length joined && (joined[*i] = '\\' || joined[*i] = '/') do
-              incr i
-            done;
-            rt_string_sub joined *i (rt_string_length joined - *i)
-          ;
-          ("\\\\", trimmed)
-        else if rt_string_length joined >= 1 && joined[0] = sep then
-          let trimmed =
-            let i = ref 0 ;
-            while *i < rt_string_length joined && joined[*i] = sep do
-              incr i
-            done;
-            rt_string_sub joined *i (rt_string_length joined - *i)
-          ;
-          (rt_string_make 1 sep, trimmed)
-        else ("", joined)
-      ;
-      let segments = rt_string_split_on_char sep rest ;
-      let stack =
-        rt_list_fold_left
-          (fun acc segment ->
-            match segment with
-            | "" | "." -> acc
-            | ".." -> (match acc with _ :: tl -> tl | [] -> acc)
-            | s -> s :: acc)
-          [] segments
-        |> rt_list_rev
-      ;
-      prefix + rt_string_concat (rt_string_make 1 sep) stack
-}
-
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn relative(windows: RtAny, from: RtAny, target: RtAny) -> RtAny {
-      /* Only used for the network reachability check. */
-      let from = resolve ~windows from "" ;
-      let target = resolve ~windows from target ;
-      if from = target then "."
-      else
-        let sep = if windows then '\\' else '/' ;
-        let prefix = from + rt_string_make 1 sep ;
-        if
-          rt_string_length target > rt_string_length prefix
-          && rt_string_sub target 0 (rt_string_length prefix) = prefix
-        then rt_string_sub target (rt_string_length prefix) (rt_string_length target - rt_string_length prefix)
-        else ".." + rt_string_make 1 sep + target
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn percent_decode(s: RtAny) -> RtAny {
-      let buf = rt_buffer_create (rt_string_length s) ;
-      let hex c =
-        match c with
-        | '0' .. '9' -> rt_char_code c - rt_char_code '0'
-        | RtAny' .. RtAny' -> rt_char_code c - rt_char_code RtAny' + 10
-        | 'A' .. 'F' -> rt_char_code c - rt_char_code 'A' + 10
-        | _ -> -1
-      ;
-      let loop i =
-        if i >= rt_string_length s then Some (rt_buffer_contents buf)
-        else if s[i] = '%' then
-          if i + 2 < rt_string_length s && hex s[i + 1] >= 0 && hex s[i + 2] >= 0
-          then {
-            rt_buffer_add_char buf (rt_char_chr ((hex s[i + 1] * 16) + hex s[i + 2]));
-            loop (i + 3)
-          }
-          else None
-        else {
-          rt_buffer_add_char buf s[i];
-          loop (i + 1)
+pub fn asset_type(name: Option<&str>, mime: &str) -> Option<&'static str> {
+    let base = match mime.find(';') {
+        Some(i) => mime[..i].trim(),
+        None => mime.trim(),
+    };
+    let type_ = base.to_ascii_lowercase();
+    if type_.starts_with("image/") {
+        Some("image")
+    } else if type_.starts_with("video/") {
+        Some("video")
+    } else if type_.starts_with("audio/") {
+        Some("audio")
+    } else if document_mimes().contains(&type_.as_str()) {
+        Some("document")
+    } else if !type_.is_empty() && type_ != "application/octet-stream" {
+        None
+    } else {
+        match name {
+            Some(name) => match asset_mime(name) {
+                Some(sniffed) => asset_type(None, sniffed),
+                None => None,
+            },
+            None => None,
         }
-      ;
-      loop 0
+    }
+}
+
+pub fn network_path(file: &str) -> bool {
+    let bytes = file.as_bytes();
+    bytes.len() >= 2
+        && (bytes[0] == b'/' || bytes[0] == b'\\')
+        && (bytes[1] == b'/' || bytes[1] == b'\\')
+}
+
+fn drive_prefix(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+}
+
+pub fn is_windows_directory(directory: &str) -> bool {
+    network_path(directory) || drive_prefix(directory)
+}
+
+pub fn is_absolute(windows: bool, path: &str) -> bool {
+    if windows {
+        network_path(path)
+            || drive_prefix(path)
+            || path.starts_with('\\')
+            || path.starts_with('/')
+    } else {
+        path.starts_with('/')
+    }
+}
+
+/* Resolve [path] against [directory] in the directory's flavor,
+   normalizing . and .. segments like node path.resolve. */
+pub fn resolve(windows: bool, directory: &str, path: &str) -> String {
+    let sep = if windows { '\\' } else { '/' };
+    let normalize_seps = |text: &str| -> String {
+        if windows {
+            text.replace('/', "\\")
+        } else {
+            text.to_string()
+        }
+    };
+    let path = normalize_seps(path);
+    let directory = normalize_seps(directory);
+    let joined = if is_absolute(windows, &path) {
+        path
+    } else if directory.is_empty() {
+        path
+    } else if directory.ends_with(sep) {
+        format!("{}{}", directory, path)
+    } else {
+        format!("{}{}{}", directory, sep, path)
+    };
+    // split prefix (drive/UNC/root) from segments
+    let (prefix, rest) = if windows && joined.len() >= 2 && joined.as_bytes()[1] == b':' {
+        (
+            format!("{}\\", &joined[..2]),
+            joined[3.min(joined.len())..].to_string(),
+        )
+    } else if windows && network_path(&joined) {
+        (
+            "\\\\".to_string(),
+            joined
+                .trim_start_matches(|c| c == '\\' || c == '/')
+                .to_string(),
+        )
+    } else if joined.starts_with(sep) {
+        (
+            sep.to_string(),
+            joined.trim_start_matches(sep).to_string(),
+        )
+    } else {
+        (String::new(), joined.clone())
+    };
+    let mut stack: Vec<&str> = Vec::new();
+    for segment in rest.split(sep) {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                stack.pop();
+            }
+            segment => stack.push(segment),
+        }
+    }
+    format!("{}{}", prefix, stack.join(&sep.to_string()))
+}
+
+pub fn relative(windows: bool, from: &str, target: &str) -> String {
+    // Only used for the network reachability check.
+    let from = resolve(windows, from, "");
+    let target = resolve(windows, &from, target);
+    if from == target {
+        return ".".to_string();
+    }
+    let sep = if windows { '\\' } else { '/' };
+    let prefix = format!("{}{}", from, sep);
+    if target.len() > prefix.len() && target.starts_with(&prefix) {
+        target[prefix.len()..].to_string()
+    } else {
+        format!("..{}{}", sep, target)
+    }
+}
+
+pub fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let hex = |byte: u8| -> i64 {
+        match byte {
+            b'0'..=b'9' => (byte - b'0') as i64,
+            b'a'..=b'f' => (byte - b'a') as i64 + 10,
+            b'A'..=b'F' => (byte - b'A') as i64 + 10,
+            _ => -1,
+        }
+    };
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 < bytes.len() && hex(bytes[i + 1]) >= 0 && hex(bytes[i + 2]) >= 0 {
+                out.push((hex(bytes[i + 1]) * 16 + hex(bytes[i + 2])) as u8);
+                i += 3;
+            } else {
+                return None;
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(String::from_utf8_lossy(&out).into_owned())
 }
 
 /* fileURLPath: nothing for a host, a fragment or a malformed escape.
@@ -256,430 +258,254 @@ pub fn percent_decode(s: RtAny) -> RtAny {
    treating file:////x as pathname //x only when... the original
    relies on WHATWG URL: file:////evil/share parses host="" and
    pathname="//evil/share". */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn file_url_path(uri: RtAny) -> RtAny {
-      let lower = rt_string_lowercase_ascii uri ;
-      if rt_string_length lower < 5 || rt_string_sub lower 0 5 != "file:" then None
-      else if rt_string_contains uri '#' then None
-      else
-        let rest = rt_string_sub uri 5 (rt_string_length uri - 5) ;
-        let pathname =
-          if rt_string_length rest >= 2 && rt_string_sub rest 0 2 = "//" then
-            let after = rt_string_sub rest 2 (rt_string_length rest - 2) ;
-            match rt_string_index_opt after '/' with
-            | Some 0 -> Some after /* empty host: //path stays */
-            | Some i ->
-                let host = rt_string_sub after 0 i ;
-                if host = "" || rt_string_lowercase_ascii host = "localhost"
-                then Some (rt_string_sub after i (rt_string_length after - i))
-                else None
-            | None -> None
-          else Some rest
-        ;
-        match pathname with
-        | None -> None
-        | Some path -> (
-            match percent_decode path with
-            | None -> None
-            | Some decoded ->
-                if
-                  rt_string_length decoded >= 3
-                  && decoded[0] = '/'
-                  && ((decoded[1] >= RtAny' && decoded[1] <= RtAny')
-                      || (decoded[1] >= 'A' && decoded[1] <= 'Z'))
-                  && decoded[2] = ':'
-                then
-                  Some (rt_string_sub decoded 1 (rt_string_length decoded - 1))
-                else Some decoded)
-}
-
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn local_file(windows: RtAny, uri: RtAny, directory: RtAny) -> RtAny {
-      match file_url_path uri with
-      | None -> None
-      | Some file -> Some (resolve ~windows directory file)
-}
-
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn base64_decode(s: RtAny) -> RtAny {
-      let table =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-      ;
-      let value c =
-        match rt_string_index_opt table c with Some i -> i | None -> -1
-      ;
-      let clean =
-        rt_string_concat ""
-          (rt_list_filter_map
-             (fun c ->
-               if c = '=' || c = '\n' || c = '\r' || c = ' ' then None
-               else Some (rt_string_make 1 c))
-             (rt_list_init (rt_string_length s) (rt_string_get s)))
-      ;
-      let buf = rt_buffer_create (rt_string_length clean * 3 / 4 + 3) ;
-      let loop i acc bits =
-        if i >= rt_string_length clean then rt_buffer_contents buf
-        else
-          let v = value clean[i] ;
-          if v < 0 then loop (i + 1) acc bits
-          else
-            let acc = (acc lsl 6) lor v ;
-            let bits = bits + 6 ;
-            if bits >= 8 then {
-              rt_buffer_add_char buf (rt_char_chr ((acc lsr (bits - 8)) land 0xff));
-              loop (i + 1) acc (bits - 8)
+pub fn file_url_path(uri: &str) -> Option<String> {
+    let lower = uri.to_ascii_lowercase();
+    if lower.len() < 5 || !lower.starts_with("file:") {
+        return None;
+    }
+    if uri.contains('#') {
+        return None;
+    }
+    let rest = &uri[5..];
+    let pathname = if rest.starts_with("//") {
+        let after = &rest[2..];
+        match after.find('/') {
+            Some(0) => Some(after.to_string()), // empty host: //path stays
+            Some(i) => {
+                let host = &after[..i];
+                if host.is_empty() || host.to_ascii_lowercase() == "localhost" {
+                    Some(after[i..].to_string())
+                } else {
+                    None
+                }
             }
-            else loop (i + 1) acc bits
-      ;
-      loop 0 0 0
+            None => None,
+        }
+    } else {
+        Some(rest.to_string())
+    }?;
+    let decoded = percent_decode(&pathname)?;
+    let bytes = decoded.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+    {
+        Some(decoded[1..].to_string())
+    } else {
+        Some(decoded)
+    }
 }
 
-pub fn sha256_hex() -> RtAny {
-     crate::provider_bedrock::sha256_hex
+pub fn local_file(windows: bool, uri: &str, directory: &str) -> Option<String> {
+    file_url_path(uri).map(|file| resolve(windows, directory, &file))
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn json_string(fields: RtAny, key: RtAny) -> RtAny {
-      match rt_list_assoc_opt key fields with
-      | Some (crate::message::String s) -> Some s
-      | _ -> None
+pub fn base64_decode(text: &str) -> String {
+    let table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut buf: Vec<u8> = Vec::new();
+    let mut acc: i64 = 0;
+    let mut bits: i64 = 0;
+    for byte in text.bytes() {
+        if matches!(byte, b'=' | b'\n' | b'\r' | b' ') {
+            continue;
+        }
+        let value = match table.bytes().position(|candidate| candidate == byte) {
+            Some(index) => index as i64,
+            None => continue,
+        };
+        acc = (acc << 6) | value;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            buf.push(((acc >> bits) & 0xff) as u8);
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
 }
 
-pub fn generators() -> RtAny {
-      [ "generate_image"; "experimental_image_generate"; "generate_video";
-        "experimental_video_generate" ]
+pub fn sha256_hex(text: &str) -> String {
+    crate::provider_bedrock::sha256_hex(text)
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern
-pub fn split_comma_space(s: RtAny) -> RtAny {
-      let loop acc start i =
-        if i + 1 >= rt_string_length s then
-          rt_list_rev (rt_string_sub s start (rt_string_length s - start) :: acc)
-        else if s[i] = ',' && s[i + 1] = ' ' then
-          loop (rt_string_sub s start (i - start) :: acc) (i + 2) (i + 2)
-        else loop acc start (i + 1)
-      ;
-      loop [] 0 0
+pub fn json_string(fields: &[(String, Json)], key: &str) -> Option<String> {
+    match fields.iter().find(|(field_name, _)| field_name == key) {
+        Some((_, Json::String(text))) => Some(text.clone()),
+        _ => None,
+    }
 }
 
-pub fn find_substring(s: RtAny, needle: RtAny, from: RtAny) -> RtAny {
-      let n = rt_string_length needle and len = rt_string_length s ;
-      let loop i =
-        if i + n > len then None
-        else if rt_string_sub s i n = needle then Some i
-        else loop (i + 1)
-      ;
-      loop from
+pub const generators: [&str; 4] = [
+    "generate_image",
+    "experimental_image_generate",
+    "generate_video",
+    "experimental_video_generate",
+];
+
+pub fn split_comma_space(text: &str) -> Vec<String> {
+    text.split(", ").map(|part| part.to_string()).collect()
 }
 
-/* generated(): saved-image/video notices */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn generated(text: RtAny, metadata: RtAny) -> RtAny {
-      let source =
-        match metadata with
-        | Some fields -> json_string fields "source"
-        | None -> None
-      ;
-      let state =
-        match metadata with
-        | Some fields -> json_string fields "state"
-        | None -> None
-      ;
-      if
-        (match source with Some s -> rt_list_mem s generators | None -> false)
-        && state = Some "completed"
-      then
-        let images =
-          /* Saved image: X (model). / Saved N images: X, Y (model). /
-             Saved N of M images: X (model); stopped at ... */
-          match find_substring text "Saved " 0 with
-          | None -> None
-          | Some start -> (
-              match find_substring text ": " start with
-              | None -> None
-              | Some colon ->
-                  let header = rt_string_sub text start (colon - start) ;
-                  let is_image =
-                    find_substring header "image" 0 != None
-                  ;
-                  if not is_image then None
-                  else
-                    let rest_start = colon + 2 ;
-                    /* up to " (model)" */
-                    let find_paren i =
-                      if i + 1 >= rt_string_length text then None
-                      else if text[i] = ' ' && text[i + 1] = '(' then
-                        match rt_string_index_from_opt text i ')' with
-                        | Some close ->
-                            let after =
-                              if close + 1 < rt_string_length text
-                              then rt_string_sub text (close + 1)
-                                     (min 12 (rt_string_length text - close - 1))
-                              else ""
-                            ;
-                            if after = "."
-                               || (rt_string_length after >= 2
-                                   && rt_string_sub after 0 2 = ".\n")
-                               || (rt_string_length after >= 12
-                                   && rt_string_sub after 0 12 = "; stopped at")
-                            then Some i
-                            else find_paren (i + 1)
-                        | None -> None
-                      else find_paren (i + 1)
-                    ;
-                    match find_paren rest_start with
-                    | None -> None
-                    | Some stop ->
-                        Some
-                          (split_comma_space
-                             (rt_string_sub text rest_start (stop - rest_start))))
-        ;
-        let videos =
-          match images with
-          | Some _ -> None
-          | None -> (
-              match find_substring text "Saved " 0 with
-              | None -> None
-              | Some start -> (
-                  match find_substring text ": " start with
-                  | None -> None
-                  | Some colon ->
-                      let header = rt_string_sub text start (colon - start) ;
-                      if find_substring header "video" 0 = None then None
-                      else
-                        let rest_start = colon + 2 ;
-                        let line_end =
-                          match rt_string_index_from_opt text rest_start '\n' with
-                          | Some i -> i
-                          | None -> rt_string_length text
-                        ;
-                        let line =
-                          rt_string_sub text rest_start (line_end - rest_start)
-                        ;
-                        if
-                          rt_string_length line > 0
-                          && line[rt_string_length line - 1] = '.'
-                        then
-                          Some
-                            (split_comma_space
-                               (rt_string_sub line 0 (rt_string_length line - 1)))
-                        else None))
-        ;
-        let files = match images with Some f -> Some (f, true) | None -> (
-          match videos with Some f -> Some (f, false) | None -> None) ;
-        match files with
-        | None -> []
-        | Some (files, is_image) ->
-            files
-            |> rt_list_filter (fun file ->
-                   (rt_string_length file >= 1 && file[0] = '/')
-                   || (rt_string_length file >= 3
-                       && ((file[0] >= RtAny' && file[0] <= RtAny')
-                           || (file[0] >= 'A' && file[0] <= 'Z'))
-                       && file[1] = ':'
-                       && (file[2] = '\\' || file[2] = '/')))
-            |> rt_list_mapi (fun index file ->
-                   let named = asset_mime file ;
-                   let mime =
-                     match named with
-                     | Some m when asset_type m != Some "document" -> m
-                     | _ -> if is_image then "image/png" else "video/mp4"
-                   ;
-                   {
-                     slot = format! "generated:%d" index;
-                     position = ordinal 0 index;
-                     source = "generated";
-                     type_ = rt_option_get (asset_type mime);
-                     mime;
-                     name = None;
-                     call_id = None;
-                     hash = None;
-                     bytes = None;
-                     candidates = Some [ file ];
-                     text = None;
-                   })
-      else []
+pub fn find_substring(text: &str, needle: &str, from: usize) -> Option<usize> {
+    text[from.min(text.len())..]
+        .find(needle)
+        .map(|index| from + index)
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn attachments(windows: RtAny, metadata: RtAny, directory: RtAny) -> RtAny {
-      let listed =
-        match metadata with
-        | Some fields -> (
-            match rt_list_assoc_opt "attachments" fields with
-            | Some (crate::message::Array items) -> items
-            | _ -> [])
-        | None -> []
-      ;
-      rt_list_concat
-        (rt_list_mapi
-           (fun index entry ->
-             match entry with
-             | crate::message::Object fields -> (
-                 match
-                   ( json_string fields "name", json_string fields "mime",
-                     json_string fields "path" )
-                 with
-                 | Some name, Some mime0, Some path ->
-                     let named =
-                       if mime0 = "text/plain" then asset_mime name else None
-                     ;
-                     let mime =
-                       match named with
-                       | Some ("application/rtf" | "image/svg+xml") as m ->
-                           rt_option_get m
-                       | _ -> mime0
-                     ;
-                     (match asset_type ~name mime with
-                      | None -> []
-                      | Some type_ ->
-                          [
-                            {
-                              slot = format! "attachment:%d" index;
-                              position = ordinal 1 index;
-                              source = "user";
-                              type_;
-                              mime;
-                              name = Some name;
-                              call_id = None;
-                              hash = None;
-                              bytes = None;
-                              candidates =
-                                Some [ resolve ~windows directory path ];
-                              text = None;
-                            };
-                          ])
-                 | _ -> [])
-             | _ -> [])
-           listed)
+fn saved_files(text: &str, kind: &str) -> Option<Vec<String>> {
+    let start = find_substring(text, "Saved ", 0)?;
+    let colon = find_substring(text, ": ", start)?;
+    let header = &text[start..colon];
+    if !header.contains(kind) {
+        return None;
+    }
+    let rest_start = colon + 2;
+    if kind == "image" {
+        // up to " (model)"
+        let mut i = rest_start;
+        let bytes = text.as_bytes();
+        while i + 1 < bytes.len() {
+            if bytes[i] == b' ' && bytes[i + 1] == b'(' {
+                if let Some(close) = text[i..].find(')').map(|index| i + index) {
+                    let after = if close + 1 < text.len() {
+                        &text[close + 1..(close + 13).min(text.len())]
+                    } else {
+                        ""
+                    };
+                    if after == "."
+                        || after.starts_with(".\n")
+                        || after.starts_with("; stopped at")
+                    {
+                        return Some(split_comma_space(&text[rest_start..i]));
+                    }
+                }
+            }
+            i += 1;
+        }
+        None
+    } else {
+        let line_end = text[rest_start..]
+            .find('\n')
+            .map(|index| rest_start + index)
+            .unwrap_or(text.len());
+        let line = &text[rest_start..line_end];
+        if line.ends_with('.') && !line.is_empty() {
+            Some(split_comma_space(&line[..line.len() - 1]))
+        } else {
+            None
+        }
+    }
 }
 
-/* mentionedAssets subset: backtick/quoted/word mentions of media
-   files in reply text, candidates resolved against directory. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn mentioned_assets(windows: RtAny, texts: RtAny, directory: RtAny, home: RtAny) -> RtAny {
-      let has_asset_extension line =
-        rt_list_exists
-          (fun (ext, _) ->
-            find_substring (rt_string_lowercase_ascii line) ext 0 != None)
-          asset_extensions
-      ;
-      let mention_path mention =
-        if rt_string_contains mention '*' || rt_string_contains mention '?' then None
-        else if rt_string_length mention > 0 && (mention[0] = '@' || mention[0] = '-')
-        then None
-        else
-          let file =
-            if
-              rt_string_length mention >= 5
-              && rt_string_lowercase_ascii (rt_string_sub mention 0 5) = "file:"
-            then file_url_path mention
-            else Some mention
-          ;
-          match file with
-          | None -> None
-          | Some file ->
-              if network_path file then None
-              else if
-                rt_string_length file >= 3
-                && ((file[0] >= RtAny' && file[0] <= RtAny')
-                    || (file[0] >= 'A' && file[0] <= 'Z'))
-                && file[1] = ':'
-                && (file[2] = '\\' || file[2] = '/')
-              then if windows then Some file else None
-              else if
-                /* other schemes name no server file */
-                match rt_string_index_opt file ':' with
-                | Some i ->
-                    i > 0
-                    && (let scheme = rt_string_sub file 0 i ;
-                        rt_string_for_all
-                          (fun c ->
-                            (c >= RtAny' && c <= RtAny') || (c >= 'A' && c <= 'Z')
-                            || (c >= '0' && c <= '9') || c = '+' || c = '-'
-                            || c = '.')
-                          scheme)
-                | None -> false
-              then None
-              else if
-                rt_string_length file >= 2 && file[0] = '~'
-                && (file[1] = '/' || file[1] = '\\')
-              then
-                match home with
-                | Some h ->
-                    Some
-                      (resolve ~windows h
-                         (rt_string_sub file 2 (rt_string_length file - 2)))
-                | None -> None
-              else Some file
-      ;
-      rt_list_map
-        (fun text ->
-          let found = ref [] ;
-          let seen = ref [] ;
-          rt_list_iter
-            (fun line ->
-              if has_asset_extension line then
-                /* tokenize on whitespace and delimiters, keeping
-                   backtick spans whole */
-                let tokens =
-                  let buf = rt_buffer_create 64 ;
-                  let acc = ref [] ;
-                  let in_tick = ref false ;
-                  rt_string_iter
-                    (fun c ->
-                      if c = '`' then {
-                        if rt_buffer_length buf > 0 then {
-                          acc = rt_buffer_contents buf :: *acc;
-                          rt_buffer_clear buf
-                        };
-                        in_tick = not *in_tick
-                      }
-                      else if
-                        (not *in_tick)
-                        && (c = ' ' || c = '\t' || c = '"' || c = '\''
-                            || c = '(' || c = ')' || c = '[' || c = ']'
-                            || c = '<' || c = '>')
-                      then {
-                        if rt_buffer_length buf > 0 then {
-                          acc = rt_buffer_contents buf :: *acc;
-                          rt_buffer_clear buf
-                        }
-                      }
-                      else rt_buffer_add_char buf c)
-                    line;
-                  if rt_buffer_length buf > 0 then acc = rt_buffer_contents buf :: *acc;
-                  rt_list_rev *acc
-                in
-                rt_list_iter
-                  (fun token ->
-                    let token =
-                      /* trailing sentence punctuation */
-                      let rec trim s =
-                        if s = "" then s
-                        else
-                          let last = s[rt_string_length s - 1] ;
-                          if rt_list_mem last [ '.'; ','; ';'; ':'; '!'; '?' ]
-                             && asset_mime s = None
-                          then trim (rt_string_sub s 0 (rt_string_length s - 1))
-                          else s
-                      ;
-                      trim token
-                    ;
-                    match mention_path token with
-                    | None -> ()
-                    | Some file -> (
-                        match asset_mime file with
-                        | None -> ()
-                        | Some mime ->
-                            if not (rt_list_mem file *seen) then {
-                              seen = file :: *seen;
-                              found =
-                                (token, mime, [ resolve ~windows directory file ])
-                                :: *found
-                            }))
-                  tokens)
-            (rt_string_split_on_char '\n' text);
-          rt_list_rev *found)
-        texts
+// generated(): saved-image/video notices
+pub fn generated(
+    text: &str,
+    metadata: Option<&[(String, Json)]>,
+) -> Vec<Draft> {
+    let source = metadata.and_then(|fields| json_string(fields, "source"));
+    let state = metadata.and_then(|fields| json_string(fields, "state"));
+    let is_generator = match &source {
+        Some(source) => generators.contains(&source.as_str()),
+        None => false,
+    };
+    if !is_generator || state.as_deref() != Some("completed") {
+        return Vec::new();
+    }
+    /* Saved image: X (model). / Saved N images: X, Y (model). /
+       Saved N of M images: X (model); stopped at ... */
+    let files = match saved_files(text, "image") {
+        Some(files) => Some((files, true)),
+        None => saved_files(text, "video").map(|files| (files, false)),
+    };
+    let (files, is_image) = match files {
+        None => return Vec::new(),
+        Some(files) => files,
+    };
+    files
+        .iter()
+        .filter(|file| file.starts_with('/') || drive_prefix(file))
+        .enumerate()
+        .map(|(index, file)| {
+            let mime = match asset_mime(file) {
+                Some(mime) if asset_type(None, mime) != Some("document") => mime,
+                _ => {
+                    if is_image {
+                        "image/png"
+                    } else {
+                        "video/mp4"
+                    }
+                }
+            };
+            Draft {
+                slot: format!("generated:{}", index),
+                position: ordinal(0, index as i64),
+                source: "generated".to_string(),
+                type_: asset_type(None, mime).unwrap_or_default().to_string(),
+                mime: mime.to_string(),
+                name: None,
+                call_id: None,
+                hash: None,
+                bytes: None,
+                candidates: Some(vec![file.clone()]),
+                text: None,
+            }
+        })
+        .collect()
+}
+
+pub fn attachments(
+    windows: bool,
+    metadata: Option<&[(String, Json)]>,
+    directory: &str,
+) -> Vec<Draft> {
+    let listed: Vec<Json> = match metadata {
+        Some(fields) => match fields
+            .iter()
+            .find(|(field_name, _)| field_name == "attachments")
+        {
+            Some((_, Json::Array(items))) => items.clone(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    let mut drafts = Vec::new();
+    for (index, entry) in listed.iter().enumerate() {
+        let fields = match entry {
+            Json::Object(fields) => fields,
+            _ => continue,
+        };
+        let (name, mime0, path) = match (
+            json_string(fields, "name"),
+            json_string(fields, "mime"),
+            json_string(fields, "path"),
+        ) {
+            (Some(name), Some(mime), Some(path)) => (name, mime, path),
+            _ => continue,
+        };
+        let named = if mime0 == "text/plain" {
+            asset_mime(&name)
+        } else {
+            None
+        };
+        let mime = match named {
+            Some(mime @ ("application/rtf" | "image/svg+xml")) => mime.to_string(),
+            _ => mime0,
+        };
+        if let Some(type_) = asset_type(Some(&name), &mime) {
+            drafts.push(Draft {
+                slot: format!("attachment:{}", index),
+                position: ordinal(1, index as i64),
+                source: "user".to_string(),
+                type_: type_.to_string(),
+                mime,
+                name: Some(name),
+                call_id: None,
+                hash: None,
+                bytes: None,
+                candidates: Some(vec![resolve(windows, directory, &path)]),
+                text: None,
+            });
+        }
+    }
+    drafts
 }

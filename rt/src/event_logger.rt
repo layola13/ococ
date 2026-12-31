@@ -1,57 +1,77 @@
 // Ported from lib/event_logger.ml (ococ 0.1.249)
-// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
 /* event-logger.ts: only the explicitly listed updated events are
    logged, as logInfo("event", { event }). */
-pub fn event_types() {
-[
-    "agent.updated",
-    "provider.updated",
-    "model.updated",
-    "command.updated",
-    "config.updated",
-  ]
+pub fn event_types() -> Vec<&'static str> {
+    vec![
+        "agent.updated",
+        "provider.updated",
+        "model.updated",
+        "command.updated",
+        "config.updated",
+    ]
 }
-pub fn is_logged<T0>(event_type: T0) {
-list_mem event_type event_types
+pub fn is_logged(event_type: &str) -> bool {
+    event_types().contains(&event_type)
 }
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Event {
     pub type_: String,
     pub data: crate::json::Json,
-}/* Returns the structured log entry for a listed event:
+}
+
+/* Returns the structured log entry for a listed event:
    message ["event"; {event}] like Logger.formatStructured. */
-pub fn log_entry<T0>(event: T0) {
-if is_logged event.type_ {
-    Some
-      (crate::json::Array
-         [
-           crate::json::String "Event",
-           crate::json::Object
-             [
-               ( "event",
-                 crate::json::Object
-                   [ ("type", crate::json::String event.type_), ("data", event.data) ]
-               ),
-             ],
-         ])
-  } else { None
-}}
+pub fn log_entry(event: &Event) -> Option<crate::json::Json> {
+    if is_logged(&event.type_) {
+        Some(crate::json::Json::Array(vec![
+            crate::json::Json::String("event".to_string()),
+            crate::json::Json::Object(vec![(
+                "event".to_string(),
+                crate::json::Json::Object(vec![
+                    ("type".to_string(), crate::json::Json::String(event.type_.clone())),
+                    ("data".to_string(), event.data.clone()),
+                ]),
+            )]),
+        ]))
+    } else {
+        None
+    }
+}
+pub type Listener = std::sync::Arc<dyn Fn(&Event) + Send + Sync + Drop>;
+#[derive(Drop)]
 pub struct EventLogger {
-    pub listeners: Vec<Box<dyn Fn(Event) -> ()>>,
+    pub listeners: Vec<Listener>,
 }
-pub fn create() {
-{ listeners: Vec::new() }
-
-/* bus.listen + finalizer unsubscribe, expressed directly. */
-}
-pub fn listen<T0, T1>(t: T0, listener: T1) {
-t.listeners = t.listeners + [ listener ];
-  |()| t.listeners = list_filter (|l| l != listener) t.listeners
-}
-pub fn publish<T0, T1>(t: T0, event: T1) {
-list_iter (|listener| listener event) t.listeners
-}
-pub fn attach<T0, T1>(bus: T0, log: T1) /* RT-TODO: labelled/optional params */ {
-listen bus (|event|       match log_entry event { /* RT-TODO: match arms/close */ Some(entry) => log entry | None => ())
+pub fn create() -> EventLogger {
+    EventLogger { listeners: Vec::new() }
 }
 
+/* bus.listen + finalizer unsubscribe, expressed directly.
+   RT-TODO: unsubscribe closure needs shared ownership of the logger;
+   returning the listener handle so the caller can remove it by
+   identity (Arc::ptr_eq) in remove_listener. */
+pub fn listen(t: &mut EventLogger, listener: Listener) -> Listener {
+    t.listeners.push(listener.clone());
+    listener
+}
+pub fn remove_listener(t: &mut EventLogger, listener: &Listener) {
+    t.listeners.retain(|l| !std::sync::Arc::ptr_eq(l, listener));
+}
+pub fn publish(t: &EventLogger, event: &Event) {
+    for listener in &t.listeners {
+        listener(event);
+    }
+}
+pub fn attach<F: Fn(crate::json::Json) + Send + Sync + Drop + 'static>(
+    bus: &mut EventLogger,
+    log: F,
+) -> Listener {
+    listen(
+        bus,
+        std::sync::Arc::new(move |event: &Event| {
+            if let Some(entry) = log_entry(event) {
+                log(entry);
+            }
+        }),
+    )
 }

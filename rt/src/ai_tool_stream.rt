@@ -9,14 +9,18 @@
 // local call with incomplete/malformed input becomes a
 // tool-input-error event, a provider-executed one fails.
 
+use crate::json::Json;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Event {
     Input_start { id: String, name: String },
-    Input_delta { id: String, name: String, text: String, input: crate::json::Json },
+    Input_delta { id: String, name: String, text: String, input: Json },
     Input_end { id: String, name: String },
     Input_error { id: String, name: String, raw: String },
-    Call { id: String, name: String, input: crate::json::Json, provider_executed: bool },
+    Call { id: String, name: String, input: Json, provider_executed: bool },
 }
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Entry {
     pub id: String,
     pub name: String,
@@ -24,191 +28,193 @@ pub struct Entry {
     pub provider_executed: bool,
 }
 
+// Insertion-ordered, like the original record keyed by index/item.
 pub type State = Vec<(String, Entry)>;
 
-pub fn empty<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, state: T1) {
- Vec::new()
+pub fn empty() -> State {
+  Vec::new()
 }
 
-pub fn event_to_json<T0>(arg0: T0) { match arg0 {
-  Input_start { id, name } =>
-      crate::json::object
-        [
-          ("type_", crate::json::string("tool-input-start")),
-          ("id", crate::json::string(id)),
-          ("name", crate::json::string(name)),
-        ],
-  Input_delta { id, name, text, input } =>
-      crate::json::object
-        [
-          ("type_", crate::json::string("tool-input-delta")),
-          ("id", crate::json::string(id)),
-          ("name", crate::json::string(name)),
-          ("text", crate::json::string(text)),
-          ("input", input),
-        ],
-  Input_end { id, name } =>
-      crate::json::object
-        [
-          ("type_", crate::json::string("tool-input-end")),
-          ("id", crate::json::string(id)),
-          ("name", crate::json::string(name)),
-        ],
-  Input_error { id, name, raw } =>
-      crate::json::object
-        [
-          ("type_", crate::json::string("tool-input-error")),
-          ("id", crate::json::string(id)),
-          ("name", crate::json::string(name)),
-          ("raw", crate::json::string(raw)),
-        ],
-  Call { id, name, input, provider_executed } =>
-      crate::json::object
-        ([
-           ("type_", crate::json::string("tool-call")),
-           ("id", crate::json::string(id)),
-           ("name", crate::json::string(name)),
-           ("input", input),
-         ]
-        /*RT-TODO append*/ +         if provider_executed { [ ("providerExecuted", crate::json::bool(true)) ]
-        } else { Vec::new()),
- }
-} // RT-TODO: value binding, call-site shape
+pub fn event_to_json(arg0: Event) -> Json { match arg0 {
+  Event::Input_start { id, name } =>
+      Json::Object(vec![
+          ("type".to_string(), Json::String("tool-input-start".to_string())),
+          ("id".to_string(), Json::String(id)),
+          ("name".to_string(), Json::String(name)),
+        ]),
+  Event::Input_delta { id, name, text, input } =>
+      Json::Object(vec![
+          ("type".to_string(), Json::String("tool-input-delta".to_string())),
+          ("id".to_string(), Json::String(id)),
+          ("name".to_string(), Json::String(name)),
+          ("text".to_string(), Json::String(text)),
+          ("input".to_string(), input),
+        ]),
+  Event::Input_end { id, name } =>
+      Json::Object(vec![
+          ("type".to_string(), Json::String("tool-input-end".to_string())),
+          ("id".to_string(), Json::String(id)),
+          ("name".to_string(), Json::String(name)),
+        ]),
+  Event::Input_error { id, name, raw } =>
+      Json::Object(vec![
+          ("type".to_string(), Json::String("tool-input-error".to_string())),
+          ("id".to_string(), Json::String(id)),
+          ("name".to_string(), Json::String(name)),
+          ("raw".to_string(), Json::String(raw)),
+        ]),
+  Event::Call { id, name, input, provider_executed } => {
+      let mut fields = vec![
+           ("type".to_string(), Json::String("tool-call".to_string())),
+           ("id".to_string(), Json::String(id)),
+           ("name".to_string(), Json::String(name)),
+           ("input".to_string(), input),
+         ];
+      if provider_executed {
+        fields.push(("providerExecuted".to_string(), Json::Bool(true)));
+      }
+      Json::Object(fields)
+  }
+} }
 
-}
-pub fn partial_input<T0>(text: T0) {
-  if crate::string::trim(text) = "" { crate::json::object Vec::new()
+pub fn partial_input(text: &str) -> Json {
+  if text.trim() == "" { Json::Object(Vec::new())
   } else {
-    /*RT-TODO try*/ crate::ai_core::parse_partial(text)
-    /*RT-TODO with*/ _ -> crate::json::object Vec::new()
+    match crate::ai_core::parse_partial(None, text) {
+      Ok(value) => value,
+      Err(_) => Json::Object(Vec::new()),
+    }
+  }
 }
 
+pub fn replace(state: State, key: &str, entry: Entry) -> State {
+  if state.iter().any(|(k, _)| k == key) {
+    state.into_iter()
+      .map(|(k, e)| if k == key { (k, entry.clone()) } else { (k, e) })
+      .collect()
+  } else {
+    let mut state = state;
+    state.push((key.to_string(), entry));
+    state
+  }
 }
-pub fn replace<T0, T1, T2>(state: T0, key: T1, entry: T2) {
-  if crate::list::mem_assoc(key, state) {
-    crate::list::map((|(k, e)| if k = key { (k, entry) } else { (k, e)), state)
-  } else { state /*RT-TODO append*/ + [ (key, entry) ]
 
 // start: register a tool under [key] with its initial input text.
+pub fn start(state: State, key: &str, id: &str, name: &str, input: &str, provider_executed: bool) -> State {
+  replace(state, key, Entry {
+    id: id.to_string(), name: name.to_string(),
+    text: input.to_string(), provider_executed,
+  })
 }
 
-}}
-pub fn start<T0, T1, T2, T3, T4, T5>(state: T0, key: T1, id: T2, name: T3, arg4: T4 /*RT-TODO pattern ?(input = "")*/, arg5: T5 /*RT-TODO pattern ?(provider_executed = false)*/) {
-  replace state key { id, name, text:  input, provider_executed }
-}
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Delta {
     pub d_id: Option<String>,
     pub d_name: Option<String>,
     pub d_text: String,
 }
 
-pub fn append_or_start<T0, T1, T2, T4>(arg0: T0 /*RT-TODO pattern _*/, state: T1, key: T2, delta: delta, missing: T4) {
-  match crate::list::assoc_opt(key, state) {
-  Some(entry) =>
-      let entry = { text: entry.text  /*RT-TODO concat*/ +  delta.d_text, ..entry } ;
-      Ok
-        ( replace state key entry,
-          [
-            Input_delta
-              {
-                id:  entry.id,
-                name:  entry.name,
-                text:  delta.d_text,
-                input:  partial_input entry.text,
-              },
-          ] ),
-  None => (
-      match (delta.d_id, delta.d_name) {
-      Some(id), Some name if id != "" && name != "" =>
-          let entry =
-            { id, name, text:  delta.d_text, provider_executed:  false }
-          ;
-          Ok
-            ( replace state key entry,
-              [
-                Input_start { id, name },
-                Input_delta
-                  { id, name, text:  delta.d_text, input:  partial_input delta.d_text },
-              ] ),
-      _ => Err(missing))
+fn assoc_opt(state: &State, key: &str) -> Option<Entry> {
+  state.iter().find(|(k, _)| k == key).map(|(_, e)| e.clone())
+}
+
+// appendOrStart: a new key starts the tool (input-start then
+// input-delta); an existing key appends, keeping the accumulated
+// identity when the delta carries empty id/name. A delta for a new
+// key without identity is the caller's missing-tool error.
+pub fn append_or_start(_adapter: &str, state: State, key: &str, delta: Delta, missing: String)
+    -> Result<(State, Vec<Event>), String> {
+  match assoc_opt(&state, key) {
+  Some(entry) => {
+      let entry = Entry { text: format!("{}{}", entry.text, delta.d_text), ..entry };
+      let event = Event::Input_delta {
+        id: entry.id.clone(), name: entry.name.clone(),
+        text: delta.d_text, input: partial_input(&entry.text),
+      };
+      Ok((replace(state, key, entry), vec![event]))
+  }
+  None => match (delta.d_id, delta.d_name) {
+      (Some(id), Some(name)) if id != "" && name != "" => {
+          let entry = Entry {
+            id: id.clone(), name: name.clone(),
+            text: delta.d_text.clone(), provider_executed: false,
+          };
+          let events = vec![
+            Event::Input_start { id, name },
+            Event::Input_delta {
+              id: entry.id.clone(), name: entry.name.clone(),
+              text: delta.d_text.clone(), input: partial_input(&delta.d_text),
+            },
+          ];
+          Ok((replace(state, key, entry), events))
+      }
+      _ => Err(missing),
+  }
+  }
+}
 
 // appendExisting: the provider must have started the tool.
-      },
-}}
-
-pub fn append_existing<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern _*/, state: T1, key: T2, text: T3, missing: T4) {
-  match crate::list::assoc_opt(key, state) {
+pub fn append_existing(_adapter: &str, state: State, key: &str, text: &str, missing: String)
+    -> Result<(State, Vec<Event>), String> {
+  match assoc_opt(&state, key) {
   None => Err(missing),
-  Some(entry) =>
-      let entry = { text: entry.text  /*RT-TODO concat*/ +  text, ..entry } ;
-      Ok
-        ( replace state key entry,
-          [
-            Input_delta
-              {
-                id:  entry.id,
-                name:  entry.name,
-                text,
-                input:  partial_input entry.text,
-              },
-          ] ),
-}}
+  Some(entry) => {
+      let entry = Entry { text: format!("{}{}", entry.text, text), ..entry };
+      let event = Event::Input_delta {
+        id: entry.id.clone(), name: entry.name.clone(),
+        text: text.to_string(), input: partial_input(&entry.text),
+      };
+      Ok((replace(state, key, entry), vec![event]))
+  }
+  }
+}
 
-pub fn finish_entry<T0, T1>(entry: T0, final_: T1) {
-  let raw = crate::option::value(final_) , entry.text ;
-  let parsed =
-    if crate::string::trim(raw) = "" { Ok(crate::json::object Vec::new())
-    } else { crate::json::parse(raw)
-  ;
+pub fn finish_entry(entry: Entry, final_: Option<String>) -> Result<Vec<Event>, String> {
+  let raw = final_.unwrap_or_else(|| entry.text.clone());
+  let parsed = if raw.trim() == "" { Ok(Json::Object(Vec::new()))
+    } else { crate::json::parse(&raw).map_err(|_| String::new()) };
   match parsed {
-  Ok(input) =>
-      Ok
-        [
-          Input_end { id:  entry.id, name:  entry.name },
-          Call
-            {
-              id:  entry.id,
-              name:  entry.name,
-              input,
-              provider_executed:  entry.provider_executed,
-            },
-        ],
+  Ok(input) => Ok(vec![
+          Event::Input_end { id: entry.id.clone(), name: entry.name.clone() },
+          Event::Call {
+            id: entry.id, name: entry.name, input,
+            provider_executed: entry.provider_executed,
+          },
+        ]),
   Err(_) =>
       if entry.provider_executed {
-        Err
-          (crate::printf::sprintf("Invalid tool input for {}: {}", entry.name, raw))
+        Err(format!("Invalid tool input for {}: {}", entry.name, raw))
       } else {
-        Ok
-          [
-            Input_end { id:  entry.id, name:  entry.name },
-            Input_error { id:  entry.id, name:  entry.name, raw },
-          ]
+        Ok(vec![
+            Event::Input_end { id: entry.id.clone(), name: entry.name.clone() },
+            Event::Input_error { id: entry.id, name: entry.name, raw },
+          ])
+      }
+  }
+}
 
 // finish: one tool, removed from state. [final] overrides the
 // accumulated text without losing it for the error raw.
-}}
-
-}}
-pub fn finish<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern _*/, state: T1, key: T2, final_: T3) {
-  match crate::list::assoc_opt(key, state) {
-  None => Ok(state, Vec::new()),
-  Some(entry) =>
-      let state = crate::list::filter((|(k, _)| k != key), state) ;
-      crate::result::map((|events| (state, events)), (finish_entry entry final_))
+pub fn finish(_adapter: &str, state: State, key: &str, final_: Option<String>)
+    -> Result<(State, Vec<Event>), String> {
+  match assoc_opt(&state, key) {
+  None => Ok((state, Vec::new())),
+  Some(entry) => {
+      let state: State = state.into_iter().filter(|(k, _)| k != key).collect();
+      finish_entry(entry, final_).map(|events| (state, events))
+  }
+  }
+}
 
 // finishAll: every tool in insertion order; one malformed local
 // call does not drop valid parallel calls.
-}}
-
-pub fn finish_all<T0, T1>(arg0: T0 /*RT-TODO pattern _*/, state: T1) {
-  let /*RT-TODO rec*/ go acc = match arg0 {
-    Vec::new() => Ok(Vec::new(), crate::list::concat((crate::list::rev(acc)))),
-    (_, entry) /*RT-TODO cons*/ :: rest => (
-        match finish_entry entry None {
-        Ok(events) => go (events /*RT-TODO cons*/ :: acc) rest,
-        Err _ as error => error),
-}}
-  ;
-  go Vec::new() state
+pub fn finish_all(_adapter: &str, state: State) -> Result<(State, Vec<Event>), String> {
+  let mut acc: Vec<Vec<Event>> = Vec::new();
+  for (_, entry) in state {
+    match finish_entry(entry, None) {
+      Ok(events) => acc.push(events),
+      Err(error) => return Err(error),
+    }
+  }
+  Ok((Vec::new(), acc.into_iter().flatten().collect()))
 }

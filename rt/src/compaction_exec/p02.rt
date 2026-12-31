@@ -1,401 +1,547 @@
 // Ported from lib/compaction_exec.ml (ococ 0.1.249)
 // part 02 of compaction_exec
+use super::{*, p01::*, p03::*};
 
-pub fn execute_locked<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(ops: T0, store: T1, session_id: T2, reason: T3, input_id: T4, held: T5, lists: T6, summary_model: T7, arg8: T8 /*RT-TODO pattern ?(force = false)*/, reload: T9) {
-  match
-    if reload { crate::session_store::reload(store, session_id)
-    } else { crate::session_store::get(store, session_id)
-  /*RT-TODO with*/
-  None => Skipped
-  Some(session) =>
-      let entries = entries_of session ;
-      // native is the session model's compaction type_; selectModel
-// then skips the compaction agent.
-      // cxu save-mode override wins over everything, native
-// included: the user explicitly chose the cheap model.
-      let override = ops.override_of session_id ;
-      let native =
-        summary_model:  None && override = None
-        &&
-        match session.crate::session::model {
-        Some(model) => ops.native_of model,
+pub type ListsFn =
+    Box<dyn Fn() -> Vec<(String, crate::message::Json)> + Send + Sync + Drop>;
+
+pub fn spent_cost(
+    spent: &std::sync::Arc<std::sync::Mutex<Option<crate::session_usage::Recorded>>>,
+) -> Option<f64> {
+    spent.lock().as_ref().map(|usage| usage.cost)
+}
+
+pub fn spent_tokens(
+    spent: &std::sync::Arc<std::sync::Mutex<Option<crate::session_usage::Recorded>>>,
+) -> Option<crate::message::Tokens> {
+    spent.lock().as_ref().map(|usage| usage.tokens.clone())
+}
+
+// The summary call is long: if the session was deleted or
+// replaced in the store meanwhile, settling into the captured
+// object would resurrect/overwrite it. RT-TODO: OCaml physical
+// equality (stored == session) becomes id presence here; the
+// store hands out session values, not shared objects.
+pub fn still_stored(
+    store: &std::sync::Arc<std::sync::Mutex<crate::session_store::SessionStore>>,
+    session_id: &str,
+) -> bool {
+    match crate::session_store::get(&mut store.lock(), session_id) {
+        Some(stored) => stored.id == session_id,
         None => false,
+    }
+}
+
+pub fn settle_failed(
+    ops: &Ops,
+    store: &std::sync::Arc<std::sync::Mutex<crate::session_store::SessionStore>>,
+    session: &mut crate::session::Session,
+    session_id: &str,
+    reason: &str,
+    input_id: &Option<String>,
+    compaction_message_id: &str,
+    spent: &std::sync::Arc<std::sync::Mutex<Option<crate::session_usage::Recorded>>>,
+    error: crate::message::Error,
+) -> Outcome {
+    if !still_stored(store, session_id) {
+        return Outcome::Skipped;
+    }
+    let error = crate::message::normalize_error(error);
+    let running = history_of(session).into_iter().find(|message| {
+        message_id(message) == compaction_message_id
+            && matches!(message, crate::message::T::Compaction { .. })
+    });
+    match running {
+        Some(crate::message::T::Compaction { base, reason: running_reason, .. }) => {
+            replace_compaction(
+                session,
+                crate::message::T::Compaction {
+                    base,
+                    reason: running_reason,
+                    status: crate::message::CompactionStatus::Compaction_failed {
+                        error: error.clone(),
+                        cost: spent_cost(spent),
+                        tokens: spent_tokens(spent),
+                    },
+                },
+            );
         }
-      ;
-      let model =
-        match summary_model {
-        Some((forced, _)) => Some(forced),
-        None => (
-            match override {
-            Some _ as selected => selected,
-            None =>
-                if native { session.crate::session::model
-                } else {
-                  match ops.model_of session_id {
-                  Some _ as selected => selected,
-                  None => session.crate::session::model),
-                  },
-            },
+        _ => {
+            append_compaction(
+                session,
+                compaction_message_id.to_string(),
+                reason.to_string(),
+                None,
+                crate::message::CompactionStatus::Compaction_failed {
+                    error: error.clone(),
+                    cost: spent_cost(spent),
+                    tokens: spent_tokens(spent),
+                },
+            );
         }
-      ;
-      let model_ref =
-        crate::option::value(model)
-          , { crate::message::id = ""; providerID:  ""; variant:  None }
-      ;
-      let limit = ops.limit_of model_ref ;
-      let estimate =
-        crate::compaction::estimate_prompt , (ops.system_of session_id)
-          , (ops.tools_of session_id) , model_ref entries
-      ;
-      let trigger =
-        match reason {
-        "manual" => crate::compaction::manual_trigger,
-        "overflow" => crate::compaction::overflow_trigger,
-        _ => crate::compaction::auto_trigger,
+    }
+    (ops.publish)(Event::Compaction_failed {
+        session_id: session_id.to_string(),
+        reason: reason.to_string(),
+        input_id: input_id.clone(),
+        error: error.clone(),
+    });
+    (ops.persist)(session.clone());
+    Outcome::Failed(error)
+}
+
+pub fn from_held(
+    held: &Precomputed,
+    entries: &[crate::compaction::Entry],
+    native: bool,
+    model: &Option<crate::message::ModelRef>,
+    budget: i64,
+    spend: &dyn Fn(Option<crate::session_usage::Recorded>),
+) -> Option<Acquired> {
+    let index = held_index(held, entries);
+    if native
+        || held.model != *model
+        || index < 0
+        || crate::compaction::tail_tokens(entries, index)
+            > crate::compaction::tail_limit(budget)
+    {
+        *held.cancelled.lock() = true;
+        return None;
+    }
+    if let Some(thread) = held.thread.lock().take() {
+        let _ = thread.join();
+    }
+    let result = held.result.lock().clone();
+    match result {
+        Some(Ok(result)) => {
+            for recorded in held.usage.lock().iter() {
+                spend(Some(recorded.clone()));
+            }
+            Some(Acquired {
+                text: result.summary,
+                native_messages: None,
+                metadata: merge_metadata(
+                    vec![(
+                        "keepID".to_string(),
+                        crate::message::Json::String(held.keep_id.clone()),
+                    )],
+                    result.metadata,
+                ),
+            })
         }
-      ;
-      let plan =
-        match
-          crate::compaction::plan , ops.jobs , ops.settings limit
-            , model_ref , trigger estimate entries
-        /*RT-TODO with*/
-        crate::compaction::skipped(if) /*RT-TODO guard*/ force =>
-            // resume(): a ready idle summary is taken without the
-// due check.
-            crate::compaction::plan , ops.jobs , ops.settings limit
-              , model_ref , crate::compaction::manual_trigger(estimate)
-              entries
-        plan: > plan
-      ;
-      // Anti-loop circuit breaker (field: 2 then 3 Compaction
-// dividers, compaction re-triggering itself). A
-// non-manual run (auto / overflow / cxu-save limit)
-// never compacts again when the latest completed
-// compaction already covers this tail: no assistant
-// response since it and either it completed within
-// 120s, or the new split would keep exactly the same
-// tail it kept. Manual /compact is explicit user
-// intent and stays exempt; cross-process duplicates
-// are stopped by the session claim in [execute].
-      let loop_guard split =
-        if reason = "manual" && summary_model = None { false
-        } else {
-          let history = crate::session::history(session) ;
-          let /*RT-TODO rec*/ latest index found = match arg0 {
-            Vec::new() => found
-            | crate::message::compaction
-                {
-                  base;
-                  status:  crate::message::compaction_completed(_);
-                  _;
-                }
-              /*RT-TODO cons*/ :: rest ->
-                latest (index + 1) (Some((index, base))) rest,
-            [_, rest @ ..] => latest (index + 1) found rest,
-          }
-          ;
-          match latest 0 None history {
-          None => false,
-          Some((index, base)) =>
-              let assistant_since =
-                history
-                |> crate::list::filteri((|i, _| i > index))
-                |> crate::list::exists((match arg0 {)
-                     crate::message::assistant(_) => true,
-                     _ => false),
-                }
-              ;
-              if assistant_since { false
-              } else {
-                let recent =
-                  crate::int64::sub((crate::message::now_ms(())), base.crate)::message::time_created
-                  < 120_000L
-                ;
-                let same_tail =
-                  match (split, base.crate::message::metadata) {
-                  (Some(split), Some(fields)) => (
-                      match
-                        ( split.crate::compaction::keep_id,
-                          crate::list::assoc_opt("keepID", fields) )
-                      /*RT-TODO with*/
-                      (Some(keep), Some(crate::message::string(previous))) =>
-                          keep:  previous
-                      _ => false),
-                  _ => false,
-                  }
-                ;
-                recent || same_tail,
-          }
-      ;
-      (match plan {
-       crate::compaction::skipped => Skipped,
-       crate::compaction::proceed { split, _ } if loop_guard split => Skipped,
-       crate::compaction::proceed { split, prompt, budget, _ } => (
-           let reason = if reason = "manual" { "manual" } else { "auto" ;
-           let message_id =
-             crate::option::value(input_id) , (crate::message::create_id(()))
-           ;
-           // spend(): every finished call is billed as it lands;
-// the compaction message shows the total across calls,
-// failed ones included.
-           let spent = None ;
-           let spend usage =
-             crate::option::iter
-               (|usage|
-                 spent: 
-                   Some
-                     (match spent {
-                      None => usage,
-                      Some(total) => crate::session_usage::add(total, usage))),
-                     }
-               usage
-           ;
-           let spent_cost () =
-             crate::option::map((|u, :, crate::session_usage::recorded| u.cost), spent)
-           ;
-           let spent_tokens () =
-             crate::option::map
-               (|u, :, crate::session_usage::recorded| u.tokens)
-               spent
-           ;
-           // The summary call is long: if the session was deleted
-// or replaced in the store meanwhile, settling into the
-// captured object would resurrect/overwrite it.
-           let still_stored () =
-             match crate::session_store::get(store, session_id) {
-             Some(stored) => stored == session,
-             None => false,
-             }
-           ;
-           let settle_failed error =
-             if !(still_stored ()) { Skipped
-             } else {
-             let error = crate::message::normalize_error(error) ;
-             (match
-                crate::list::find_opt
-                  (|message| crate::message::id(message) = message_id)
-                  (crate::session::history(session))
-              /*RT-TODO with*/
-              Some(crate::message::compaction(running)) =>
-                  replace_compaction session
-                    (crate::message::compaction
-                       {
-                         running /*RT-TODO with*/
-                         status: 
-                           crate::message::compaction_failed
-                             {
-                               error;
-                               cost:  spent_cost ();
-                               tokens:  spent_tokens ();
-                             };
-                       })
-              _ =>
-                  let _ = (append_compaction session , message_id reason
-                       , None
-                       (crate::message::compaction_failed
-                          {
-                            error;
-                            cost:  spent_cost ();
-                            tokens:  spent_tokens ();
-                          })));
-             ops.publish
-               (Compaction_failed
-                  { session_id, reason, input_id, error });
-             ops.persist session;
-             Failed error
-           ;
-           match split {
-           None => settle_failed crate::compaction::nothing_to_compact,
-           Some(split) =>
-               if reason != "manual" { {
-                 let _ = (append_compaction session , message_id reason
-                      , None
-                      (crate::message::compaction_running { summary:  "" }));
-                 ops.publish
-                   (Compaction_started
-                      { session_id, reason, input_id:  None });
-                 ops.persist session
-               };
-               let window =
-                 crate::compaction::window_history((crate::session::history(session)))
-               ;
-               let acquired =
-                 match ops.override_error_of session_id {
-                 Some(error) => Err(error),
-                 None =>,
-                 }
-                 let from_held held =
-                   let index = held_index held entries ;
-                   if
-                     native || held.model != model || index < 0
-                     || crate::compaction::tail_tokens(entries, index)
-                        > crate::compaction::tail_limit(budget)
-                   { {
-                     held.cancelled = true;
-                     None
-                   }
-                   } else { {
-                     crate::option::iter(crate)::thread::join held.thread;
-                     match held.result {
-                     Some(Ok(result)) =>
-                         crate::list::iter((|recorded| spend (Some(recorded))), held.usage);
-                         Some
-                           {
-                             text:  result.summary,
-                             native_messages:  None,
-                             metadata: 
-                               merge_metadata
-                                 [ ("keepID", crate::message::string(held.keep_id)) ]
-                                 result.metadata;
-                           },
-                     _ => None,
-}}
-                 ;
-                 match crate::option::bind(held, from_held) {
-                 Some _ as acquired => Ok(acquired),
-                 None =>
-                     if native {
-                       run_native ops session_id
-                         , 
-                           (crate::option::value(session.crate)::session::agent
-                              , crate::session::default_agent)
-                         , model_ref entries window budget spend
-                       |> crate::result::map(crate)::option::some
-                     } else {
-                       run_summary ops session_id
-                         , 
-                           (crate::option::value(session.crate)::session::agent
-                              , crate::session::default_agent)
-                         entries window
-                         , split.keep_id prompt budget limit
-                         , model_ref estimate trigger spend
-                         , 
-                           (Some
-                              (|text|
-                                ops.publish
-                                  (Compaction_delta { session_id, text })))
-                       |> crate::result::map((|summary|)
-                              Some
-                                {
-                                  text:  summary,
-                                  native_messages:  None,
-                                  metadata: 
-                                    (match split.keep_id {
-                                     Some(keep_id) =>
-                                         [
-                                           ( "keepID",
-                                             crate::message::string(keep_id) ),
-                                         ],
-                                     None => Vec::new());
-                                    }
-                                }),
-                 }
-               ;
-               (match acquired {
-                Err(error) => settle_failed error,
-                Ok None => settle_failed crate::compaction::nothing_to_compact,
-                Ok(Some(_)) if !(still_stored ()) => Skipped,
-                Ok(Some(acquired)) =>
-                    let summary = acquired.text ;
-                    // publish(): lists read when the compaction
-// lands, under the outcome's own metadata.
-                    let metadata =
-                      let listed =
-                        if ops.jobs {
-                          crate::option::value
-                            (crate::option::map((|collect| collect ()), lists))
-                            , Vec::new()
-                        } else { Vec::new()
-                      ;
-                      let acquired_metadata =
-                        match
-                          match summary_model {
-                          Some((forced, true)) => Some(forced),
-                          Some((_, false)) => None,
-                          None => override,
-                          }
-                        /*RT-TODO with*/
-                        Some(model) =>
-                            merge_metadata acquired.metadata
-                              [
-                                ( "saveModel",
-                                  crate::message::string
-                                    (model.providerID  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  model.id) ),
-                              ]
-                        None => acquired.metadata
-                      ;
-                      // completedAt lets a duplicate manual
-// admission minted while this run was in
-// flight coalesce instead of compacting
-// again at the next boundary.
-                      match
-                        merge_metadata listed
-                          (merge_metadata acquired_metadata
-                             [
-                               ( "completedAt",
-                                 crate::message::int
-                                   (crate::int64::to_int((crate::message::now_ms(())))) ),
-                             ])
-                      /*RT-TODO with*/
-                      Vec::new() => None
-                      fields: > Some(fields)
-                    ;
-                    let completed =
-                      crate::message::compaction_completed
-                        {
-                          model;
-                          credentialID: 
-                            crate::option::bind(model, ops.credential_id_of);
-                          native_messages:  acquired.native_messages;
-                          native_extra:  Vec::new();
-                          summary;
-                          cost:  spent_cost ();
-                          tokens:  spent_tokens ();
+        _ => None,
+    }
+}
+
+// Anti-loop circuit breaker (field: 2 then 3 Compaction
+// dividers, compaction re-triggering itself). A non-manual run
+// (auto / overflow / cxu-save limit) never compacts again when
+// the latest completed compaction already covers this tail: no
+// assistant response since it and either it completed within
+// 120s, or the new split would keep exactly the same tail it
+// kept. Manual /compact is explicit user intent and stays
+// exempt; cross-process duplicates are stopped by the session
+// claim in [execute].
+pub fn loop_guard(
+    session: &crate::session::Session,
+    reason: &str,
+    summary_model_is_none: bool,
+    split: &Option<crate::compaction::Split>,
+) -> bool {
+    if reason == "manual" && summary_model_is_none {
+        return false;
+    }
+    let history = history_of(session);
+    let mut latest: Option<(i64, crate::message::Base)> = None;
+    for (index, message) in history.iter().enumerate() {
+        if let crate::message::T::Compaction {
+            base,
+            status: crate::message::CompactionStatus::Compaction_completed { .. },
+            ..
+        } = message
+        {
+            latest = Some((index as i64, base.clone()));
+        }
+    }
+    match latest {
+        None => false,
+        Some((index, base)) => {
+            let assistant_since = history.iter().enumerate().any(|(i, message)| {
+                i as i64 > index && matches!(message, crate::message::T::Assistant { .. })
+            });
+            if assistant_since {
+                return false;
+            }
+            let recent = crate::message::now_ms() - base.time_created < 120_000;
+            let same_tail = match (split, &base.metadata) {
+                (Some(split), Some(fields)) => {
+                    match (
+                        &split.keep_id,
+                        fields.iter().find(|(key, _)| key == "keepID"),
+                    ) {
+                        (Some(keep), Some((_, crate::message::Json::String(previous)))) => {
+                            keep == previous
                         }
-                    ;
-                    (match
-                       crate::list::find_opt
-                         (|message| crate::message::id(message) = message_id)
-                         (crate::session::history(session))
-                     /*RT-TODO with*/
-                     Some(crate::message::compaction(running)) =>
-                         replace_compaction session
-                           (crate::message::compaction
-                              {
-                                running /*RT-TODO with*/
-                                base: 
-                                  {
-                                    running.base /*RT-TODO with*/
-                                    metadata: 
-                                      (match
-                                         (running.base.metadata, metadata)
-                                       /*RT-TODO with*/
-                                       (Some(old), Some(added)) =>
-                                           Some(old /*RT-TODO append*/ + added)
-                                       None, added => added
-                                       old, None => old);
-                                  };
-                                status:  completed;
-                              })
-                     _ =>
-                         let _ = (append_compaction session , message_id reason
-                              metadata completed));
-                    ops.publish
-                      (Compaction_ended
-                         {
-                           session_id;
-                           reason;
-                           summary;
-                           model;
-                           credential_id: 
-                             crate::option::bind(model, ops.credential_id_of);
-                           native_messages:  acquired.native_messages;
-                           cost:  spent_cost ();
-                           tokens:  spent_tokens ();
-                         });
-                    ops.clear_media session_id;
-                    ops.persist session;
-                    Completed { summary })))
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            recent || same_tail
+        }
+    }
+}
+
+// One compaction run over the current history. [input_id] is the
+// delivered inbox item for a manual compaction (its id becomes
+// the compaction message id); automatic runs mint a fresh id.
+// Returns the outcome; the compaction message and events settle
+// exactly as publish() does.
+// [summary_model]: forced summary model for the cxu save
+// call-limit compaction -- the save override when set, else
+// the current chat model (never the compaction agent, never
+// native). The bool labels the divider as a save-model
+// summary; a forced chat model is not labelled $.
+// OCaml optional/labelled args (held/lists/summary_model/force/
+// reload) are explicit positional here.
+pub fn execute_locked(
+    ops: &std::sync::Arc<Ops>,
+    store: &std::sync::Arc<std::sync::Mutex<crate::session_store::SessionStore>>,
+    session_id: &str,
+    reason: &str,
+    input_id: Option<String>,
+    held: Option<Precomputed>,
+    lists: Option<ListsFn>,
+    summary_model: Option<(crate::message::ModelRef, bool)>,
+    force: bool,
+    reload: bool,
+) -> Outcome {
+    let session = if reload {
+        crate::session_store::reload(&mut store.lock(), session_id)
+    } else {
+        crate::session_store::get(&mut store.lock(), session_id)
+    };
+    let mut session = match session {
+        None => return Outcome::Skipped,
+        Some(session) => session,
+    };
+    let entries = entries_of(&session);
+    // native is the session model's compaction type; selectModel
+    // then skips the compaction agent.
+    // cxu save-mode override wins over everything, native
+    // included: the user explicitly chose the cheap model.
+    let override_model = (ops.override_of)(session_id.to_string());
+    let native = summary_model.is_none()
+        && override_model.is_none()
+        && match &session.model {
+            Some(model) => (ops.native_of)(model.clone()),
+            None => false,
+        };
+    let model = match &summary_model {
+        Some((forced, _)) => Some(forced.clone()),
+        None => match &override_model {
+            Some(selected) => Some(selected.clone()),
+            None => {
+                if native {
+                    session.model.clone()
+                } else {
+                    match (ops.model_of)(session_id.to_string()) {
+                        Some(selected) => Some(selected),
+                        None => session.model.clone(),
+                    }
+                }
+            }
+        },
+    };
+    let model_ref = model.clone().unwrap_or(crate::message::ModelRef {
+        id: String::new(),
+        providerID: String::new(),
+        variant: None,
+    });
+    let limit = (ops.limit_of)(model_ref.clone());
+    let system = (ops.system_of)(session_id.to_string());
+    let tools = (ops.tools_of)(session_id.to_string());
+    let estimate =
+        crate::compaction::estimate_prompt_with(&system, &tools, &model_ref, &entries);
+    let trigger = match reason {
+        "manual" => crate::compaction::TriggerReason::Manual_trigger,
+        "overflow" => crate::compaction::TriggerReason::Overflow_trigger,
+        _ => crate::compaction::TriggerReason::Auto_trigger,
+    };
+    let plan = match crate::compaction::plan_with_jobs(
+        ops.jobs,
+        &ops.settings,
+        &limit,
+        &model_ref,
+        trigger,
+        &estimate,
+        &entries,
+    ) {
+        crate::compaction::Plan::Skipped if force => {
+            // resume(): a ready idle summary is taken without the
+            // due check.
+            crate::compaction::plan_with_jobs(
+                ops.jobs,
+                &ops.settings,
+                &limit,
+                &model_ref,
+                crate::compaction::TriggerReason::Manual_trigger,
+                &estimate,
+                &entries,
+            )
+        }
+        plan => plan,
+    };
+    let (split, prompt, budget) = match plan {
+        crate::compaction::Plan::Skipped => return Outcome::Skipped,
+        crate::compaction::Plan::Proceed { split, prompt, budget, .. } => {
+            if loop_guard(&session, reason, summary_model.is_none(), &split) {
+                return Outcome::Skipped;
+            }
+            (split, prompt, budget)
+        }
+    };
+    let reason = if reason == "manual" { "manual" } else { "auto" };
+    let compaction_message_id = input_id.clone().unwrap_or_else(crate::message::create_id);
+    // spend(): every finished call is billed as it lands; the
+    // compaction message shows the total across calls, failed
+    // ones included.
+    let spent: std::sync::Arc<
+        std::sync::Mutex<Option<crate::session_usage::Recorded>>,
+    > = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let spent_for_spend = spent.clone();
+    let spend = move |usage: Option<crate::session_usage::Recorded>| {
+        if let Some(usage) = usage {
+            let mut total = spent_for_spend.lock();
+            *total = Some(match total.take() {
+                None => usage,
+                Some(previous) => crate::session_usage::add(&previous, &usage),
+            });
+        }
+    };
+    let split = match split {
+        None => {
+            return settle_failed(
+                &**ops,
+                store,
+                &mut session,
+                session_id,
+                reason,
+                &input_id,
+                &compaction_message_id,
+                &spent,
+                crate::compaction::nothing_to_compact(),
+            );
+        }
+        Some(split) => split,
+    };
+    if reason != "manual" {
+        append_compaction(
+            &mut session,
+            compaction_message_id.clone(),
+            reason.to_string(),
+            None,
+            crate::message::CompactionStatus::Compaction_running { summary: String::new() },
+        );
+        (ops.publish)(Event::Compaction_started {
+            session_id: session_id.to_string(),
+            reason: reason.to_string(),
+            input_id: None,
+        });
+        (ops.persist)(session.clone());
+    }
+    let window = crate::compaction::window_history(&history_of(&session));
+    let agent = session
+        .agent
+        .clone()
+        .unwrap_or_else(|| crate::session::default_agent().to_string());
+    let acquired: Result<Option<Acquired>, crate::message::Error> =
+        match (ops.override_error_of)(session_id.to_string()) {
+            Some(error) => Err(error),
+            None => {
+                let held_acquired = held.as_ref().and_then(|held| {
+                    from_held(held, &entries, native, &model, budget, &spend)
+                });
+                match held_acquired {
+                    Some(acquired) => Ok(Some(acquired)),
+                    None => {
+                        if native {
+                            run_native(
+                                &**ops, session_id, &agent, &model_ref, &entries, &window, budget,
+                                &spend,
+                            )
+                            .map(Some)
+                        } else {
+                            let publish_ops = ops.clone();
+                            let delta_session = session_id.to_string();
+                            let on_delta: std::sync::Arc<
+                                dyn Fn(String) + Send + Sync + Drop,
+                            > = std::sync::Arc::new(move |text: String| {
+                                (publish_ops.publish)(Event::Compaction_delta {
+                                    session_id: delta_session.clone(),
+                                    text,
+                                });
+                            });
+                            let keep_id = split.keep_id.clone();
+                            run_summary(
+                                &**ops,
+                                session_id,
+                                &agent,
+                                &entries,
+                                &window,
+                                split.keep_id.clone(),
+                                &prompt,
+                                budget,
+                                &limit,
+                                &model_ref,
+                                &estimate,
+                                trigger,
+                                &spend,
+                                Some(on_delta),
+                            )
+                            .map(|summary| {
+                                Some(Acquired {
+                                    text: summary,
+                                    native_messages: None,
+                                    metadata: match keep_id {
+                                        Some(keep_id) => vec![(
+                                            "keepID".to_string(),
+                                            crate::message::Json::String(keep_id),
+                                        )],
+                                        None => Vec::new(),
+                                    },
+                                })
+                            })
+                        }
+                    }
+                }
+            }
+        };
+    match acquired {
+        Err(error) => settle_failed(
+            &**ops, store, &mut session, session_id, reason, &input_id, &compaction_message_id, &spent, error,
+        ),
+        Ok(None) => settle_failed(
+            &**ops,
+            store,
+            &mut session,
+            session_id,
+            reason,
+            &input_id,
+            &compaction_message_id,
+            &spent,
+            crate::compaction::nothing_to_compact(),
+        ),
+        Ok(Some(_)) if !still_stored(store, session_id) => Outcome::Skipped,
+        Ok(Some(acquired)) => {
+            let summary = acquired.text.clone();
+            // publish(): lists read when the compaction lands,
+            // under the outcome's own metadata.
+            let listed = if ops.jobs {
+                match &lists {
+                    Some(collect) => collect(),
+                    None => Vec::new(),
+                }
+            } else {
+                Vec::new()
+            };
+            let save_model = match &summary_model {
+                Some((forced, true)) => Some(forced.clone()),
+                Some((_, false)) => None,
+                None => override_model.clone(),
+            };
+            let acquired_metadata = match save_model {
+                Some(model) => merge_metadata(
+                    acquired.metadata.clone(),
+                    vec![(
+                        "saveModel".to_string(),
+                        crate::message::Json::String(format!(
+                            "{}/{}",
+                            model.providerID, model.id
+                        )),
+                    )],
+                ),
+                None => acquired.metadata.clone(),
+            };
+            // completedAt lets a duplicate manual admission minted
+            // while this run was in flight coalesce instead of
+            // compacting again at the next boundary.
+            let merged = merge_metadata(
+                listed,
+                merge_metadata(
+                    acquired_metadata,
+                    vec![(
+                        "completedAt".to_string(),
+                        crate::message::Json::Int(crate::message::now_ms()),
+                    )],
+                ),
+            );
+            let metadata = if merged.is_empty() { None } else { Some(merged) };
+            let credential_id = model
+                .clone()
+                .and_then(|model| (ops.credential_id_of)(model));
+            let completed = crate::message::CompactionStatus::Compaction_completed {
+                model: model.clone(),
+                credentialID: credential_id.clone(),
+                native_messages: acquired.native_messages.clone(),
+                native_extra: Vec::new(),
+                summary: summary.clone(),
+                cost: spent_cost(&spent),
+                tokens: spent_tokens(&spent),
+            };
+            let running = history_of(&session).into_iter().find(|message| {
+                message_id(message) == compaction_message_id
+                    && matches!(message, crate::message::T::Compaction { .. })
+            });
+            match running {
+                Some(crate::message::T::Compaction { base, reason: running_reason, .. }) => {
+                    let merged_metadata = match (base.metadata.clone(), metadata) {
+                        (Some(old), Some(added)) => {
+                            let mut fields = old;
+                            fields.extend(added);
+                            Some(fields)
+                        }
+                        (None, added) => added,
+                        (old, None) => old,
+                    };
+                    replace_compaction(
+                        &mut session,
+                        crate::message::T::Compaction {
+                            base: crate::message::Base {
+                                metadata: merged_metadata,
+                                ..base
+                            },
+                            reason: running_reason,
+                            status: completed,
+                        },
+                    );
+                }
+                _ => {
+                    append_compaction(
+                        &mut session,
+                        compaction_message_id.clone(),
+                        reason.to_string(),
+                        metadata,
+                        completed,
+                    );
+                }
+            }
+            (ops.publish)(Event::Compaction_ended {
+                session_id: session_id.to_string(),
+                reason: reason.to_string(),
+                summary: summary.clone(),
+                model: model.clone(),
+                credential_id,
+                native_messages: acquired.native_messages.clone(),
+                cost: spent_cost(&spent),
+                tokens: spent_tokens(&spent),
+            });
+            (ops.clear_media)(session_id.to_string());
+            (ops.persist)(session.clone());
+            Outcome::Completed { summary }
+        }
+    }
+}
 
 // Cross-process ownership: compaction is execution. Two
 // terminals on one session must not both compact it (field:
@@ -406,577 +552,362 @@ pub fn execute_locked<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9>(ops: T0, store: T1
 // means Skipped and the pending inbox item stays for the
 // owner's boundary. A fresh acquire reloads the session
 // first: this process may hold a pre-compaction copy.
-               },
-}}}
-
-
-}}}}}}}}}}
-pub fn execute<T0, T1, T2, T3, T4, T5, T6, T7, T8>(ops: T0, store: T1, session_id: T2, reason: T3, input_id: T4, held: T5, lists: T6, summary_model: T7, arg8: T8 /*RT-TODO pattern ?(force = false)*/) {
-  let already_owned = crate::session_claim::owned_by_self(session_id) ;
-  if !(crate::session_claim::acquire(session_id)) { Skipped
-  } else {
-    crate::fun::protect
-      , (|| crate::session_claim::release(session_id))
-      (||
-        execute_locked ops store session_id reason input_id ?held
-          ?lists ?summary_model force , (!already_owned) ())
+pub fn execute(
+    ops: &std::sync::Arc<Ops>,
+    store: &std::sync::Arc<std::sync::Mutex<crate::session_store::SessionStore>>,
+    session_id: &str,
+    reason: &str,
+    input_id: Option<String>,
+    held: Option<Precomputed>,
+    lists: Option<ListsFn>,
+    summary_model: Option<(crate::message::ModelRef, bool)>,
+    force: bool,
+) -> Outcome {
+    let already_owned = crate::session_claim::owned_by_self(session_id);
+    if !crate::session_claim::acquire(session_id) {
+        return Outcome::Skipped;
+    }
+    let outcome = execute_locked(
+        ops,
+        store,
+        session_id,
+        reason,
+        input_id,
+        held,
+        lists,
+        summary_model,
+        force,
+        !already_owned,
+    );
+    crate::session_claim::release(session_id);
+    outcome
+}
 
 // ---------- wake + drain (execution.ts + run-coordinator.ts) ----------
-}
 
-
-}
+// OCaml type t. Shared cells (Arc<Mutex<..>>) replace the
+// mutable record + Hashtbl refs so the idle timer thread and a
+// re-entrant wake can reach the same state; methods take &self
+// and never hold a lock across summarize/drain.
+#[derive(Drop)]
 pub struct CompactionExec {
-    pub deep: crate::session_deep::State,
-    pub store: crate::session_store::SessionStore,
-    pub ops: crate::compaction_exec::Ops,
-    pub active: std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Option<crate::session_runner::Promotable>>>>,
-    pub precomputed: std::collections::HashMap<String, crate::compaction_exec::Precomputed>,
-    pub timers: std::collections::HashMap<String, bool>,
+    pub deep: std::sync::Arc<std::sync::Mutex<crate::session_deep::State>>,
+    pub store: std::sync::Arc<std::sync::Mutex<crate::session_store::SessionStore>>,
+    pub ops: std::sync::Arc<Ops>,
+    pub active: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<
+                String,
+                std::sync::Arc<
+                    std::sync::Mutex<Option<crate::session_runner::PromotableKind>>,
+                >,
+            >,
+        >,
+    >,
+    pub precomputed:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Precomputed>>>,
+    pub timers: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<bool>>>,
+        >,
+    >,
 }
 
-
-pub fn create<T0, T1, T2>(deep: T0, store: T1, ops: T2) {
-  {
-    deep;
-    store;
-    ops;
-    active:  crate::hashtbl::create(8);
-    precomputed:  crate::hashtbl::create(8);
-    timers:  crate::hashtbl::create(8);
-}}
-
-
-pub fn take_held<T0, T1>(t: T0, session_id: T1) {
-  let held = crate::hashtbl::find_opt(t.precomputed, session_id) ;
-  crate::hashtbl::remove(t.precomputed, session_id);
-  held
+pub fn create(
+    deep: crate::session_deep::State,
+    store: crate::session_store::SessionStore,
+    ops: Ops,
+) -> CompactionExec {
+    CompactionExec {
+        deep: std::sync::Arc::new(std::sync::Mutex::new(deep)),
+        store: std::sync::Arc::new(std::sync::Mutex::new(store)),
+        ops: std::sync::Arc::new(ops),
+        active: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        precomputed: std::sync::Arc::new(std::sync::Mutex::new(
+            std::collections::HashMap::new(),
+        )),
+        timers: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+    }
 }
 
+impl CompactionExec {
+    pub fn take_held(&self, session_id: &str) -> Option<Precomputed> {
+        self.precomputed.lock().remove(session_id)
+    }
 
-pub fn cancel_timer<T0, T1>(t: T0, session_id: T1) {
-  match crate::hashtbl::find_opt(t.timers, session_id) {
-  Some(cancelled) =>
-      cancelled:  true;
-      crate::hashtbl::remove(t.timers, session_id),
-  None => ()
+    pub fn cancel_timer(&self, session_id: &str) {
+        if let Some(cancelled) = self.timers.lock().remove(session_id) {
+            *cancelled.lock() = true;
+        }
+    }
 
-// ---------- compaction_jobs lists (publish) ----------
-}}
+    pub fn is_active(&self, session_id: &str) -> bool {
+        self.active.lock().contains_key(session_id)
+    }
 
-
-pub fn json_field<T0, T1>(fields: T0, key: T1) {
- crate::list::assoc_opt(key, fields)
-}
-
-
-pub fn json_string_field<T0, T1>(fields: T0, key: T1) {
-  match json_field fields key {
-  Some(crate::message::string(value)) => Some(value),
-  _ => None,
-}}
-
-
-pub fn outstanding_items<T0>(t: T0) {
-  t.ops.running_background ()
-  > crate::list::filter_map((match /*RT-TODO function*/ crate::message::object(fields) => Some fields | _ -> None))
-
-// compaction-background.ts collect: the session's own running
-// jobs, subagents excluded, shell commands cut, at most 20.
-}
-
-
-pub fn collect_background<T0, T1>(t: T0, session_id: T1) {
-  outstanding_items t
-  |> crate::list::filter_map((|fields|)
-         match json_string_field fields "kind" {
-         Some("subagent") => None,
-         _ if json_string_field fields "sessionID" != Some(session_id) =>
-             None,
-         Some("shell") =>
-             Some
-               (crate::message::object
-                  (crate::list::map
-                     (|(key, value)|
-                       if key = "command" {
-                         match value {
-                         crate::message::string(command) =>
-                             ( key,
-                               crate::message::string
-                                 (crate::compaction::truncate_text
-                                    (crate::compaction::clean_text(command)) 200) ),
-                         }
-                         value: > (key, value)
-                       } else { (key, value))
-                     fields)),
-         Some("video") =>
-             Some
-               (crate::message::object
-                  [
-                    ("kind", crate::message::string("video")),
-                    ("sessionID", crate::message::string(session_id)),
-                    ( "path",
-                      crate::message::string
-                        (crate::option::value((json_string_field fields "path"))
-                           , "") ),
-                  ]),
-         Some(_) => Some(crate::message::object(fields)),
-         None => None),
-         }
-  |> crate::list::filteri((|index, _| index < 20))
-}
-
-
-}
-pub fn direct_child<T0, T1, T2>(t: T0, from: T1, root: T2) {
-  let seen = crate::hashtbl::create(8) ;
-  let /*RT-TODO rec*/ loop current =
-    if current == root || crate::hashtbl::mem(seen, current) { None
-    } else { {
-      crate::hashtbl::replace(seen, current, ());
-      match crate::session_store::get(t.store, current) {
-      None => None,
-      Some(session) => (
-          match session.crate::session::parentID {
-          Some(parent) if parent = root => Some(current),
-          Some(parent) => loop parent,
-          None => None),
-          },
-}}
-  ;
-  loop from
-
-// compaction-subagents.ts collect: running direct children, then
-// up to 10 most recently updated idle ones, 20 in all. Automation
-// and Code Mode children list_ only while delegated as subagents.
-}
-
-
-}
-pub fn collect_subagents<T0, T1>(t: T0, session_id: T1) {
-  let children =
-    crate::session_store::children(t.store, session_id)
-    |> crate::list::filter((|child| child.crate::session::time_archived = None))
-  ;
-  if children == Vec::new() { Vec::new()
-  } else {
-    let outstanding = outstanding_items t ;
-    let working =
-      outstanding
-      |> crate::list::filter_map((|fields|)
-             let from =
-               if json_string_field fields "kind" = Some "subagent" {
-                 json_string_field fields "childSessionID"
-               } else { json_string_field fields "sessionID"
-             ;
-             crate::option::bind(from, (|from|)
-                 direct_child t from , session_id))
-    ;
-    let delegated =
-      outstanding
-      |> crate::list::filter_map((|fields|)
-             if json_string_field fields "kind" = Some "subagent" {
-               json_string_field fields "childSessionID"
-             } else { None)
-    ;
-    let is_busy (child : crate::session::t) =
-      match child.time_busy {
-      Some(busy) =>
-          child.time_idle = None
-          || busy > crate::option::value(child.time_idle) , 0L,
-      None => false,
-      }
-    ;
-    let entries =
-      children
-      |> crate::list::filter((|child|)
-             (!(crate::string::length(child.crate)::session::id >= 8
-                && crate::string::sub(child.crate)::session::id 0 8 = "ses_aut_")
-             && crate::codemode_agents_wire::marker_of(child) = None)
-             || crate::list::mem(child.crate)::session::id delegated)
-      |> crate::list::map((|child|)
-             let title =
-               match child.crate::session::title {
-               Some(title) =>
-                   crate::compaction::truncate_text((crate::compaction::clean_text(title)), 120),
-               None => "",
-               }
-             ;
-             ( child,
-               crate::message::object
-                 ([ ("id", crate::message::string(child.crate)::session::id) ]
-                 /*RT-TODO append*/ + (match child.crate::session::agent {
-                    Some(agent) => [ ("agent", crate::message::string(agent)) ],
-                    None => Vec::new()),
-                 }
-                 /*RT-TODO append*/ + (if title = "" { Vec::new()
-                    } else { [ ("title", crate::message::string(title)) ])
-                 /*RT-TODO append*/ + [
-                     ( "status",
-                       crate::message::string
-                         (if
-                            crate::list::mem(child.crate)::session::id working
-                            || is_busy child
-                          { "running"
-                          } else { "idle") ),
-                   ]) ))
-    ;
-    let status_of (_, entry) =
-      match entry {
-      crate::message::object(fields) => json_string_field fields "status",
-      _ => None,
-      }
-    ;
-    let running =
-      crate::list::filter((|entry| status_of entry = Some "running"), entries)
-    ;
-    let idle =
-      crate::list::filter((|entry| status_of entry = Some "idle"), entries)
-      |> crate::list::filteri((|index, _| index < 10))
-    ;
-    (running /*RT-TODO append*/ + idle)
-    |> crate::list::filteri((|index, _| index < 20))
-    |> crate::list::map(snd)
-}
-
-
-}}}}}
-pub fn collect_lists<T0, T1>(t: T0, session_id: T1) {
-  [
-    ("subagents", collect_subagents t session_id),
-    ("background", collect_background t session_id),
-  ]
-  |> crate::list::filter_map((|(key, items)|)
-         if items == Vec::new() { None } else { Some((key, crate::message::array(items))))
-}
-
-
-}
-pub fn is_active<T0, T1>(t: T0, session_id: T1) {
- crate::hashtbl::mem(t.active, session_id)
-}
-
-
-pub fn plan_items<T0, T1>(t: T0, session_id: T1) {
-  crate::session_deep::inbox_list(t.deep, session_id)
-  |> crate::list::map((|item, :, crate::session_deep::inbox_item|)
-         {
-           crate::session_runner::plan_id = item.id;
-           kind: 
-             (match item.kind {
-              "compaction" => crate::session_runner::compaction,
-              "move" => crate::session_runner::move,
-              "synthetic" => crate::session_runner::synthetic,
-              _ => crate::session_runner::user);
-             }
-           delivery: 
-             crate::option::value
-               (crate::session_runner::delivery_of_string(item.delivery))
-               , crate::session_runner::steer;
-         })
-
-// One boundary: consume a compaction control when the plan
-// reaches it. Returns true when a control was consumed (the
-// drain re-plans), false when the boundary is Empty/Parked or
-// promotes prompts (prompt promotion belongs to the runner).
-}
-
-
-pub fn consume_boundary<T0, T1, T2>(t: T0, session_id: T1, reach: T2) {
-  match crate::session_runner::plan((plan_items t session_id), reach) {
-  | crate::session_runner::control(item)
-    if /*RT-TODO guard*/ item.kind = crate::session_runner::compaction -> (
-      match crate::session_deep::find_inbox(t.deep, item.plan_id) {
-      None => false,
-      Some(inbox_item) =>
-          // Duplicate manual admission coalesces: a second
-// terminal pressing /compact while the first run
-// was in flight (its pending row was already
-// consumed, so admission minted a new one) must
-// not compact the same tail again at the next
-// boundary. A completed compaction within 120s
-// with no assistant response since already covers
-// it; drop the row, no second divider. An explicit
-// re-compact after a new assistant reply, or after
-// the window, still runs.
-          let already_covered =
-            match crate::session_store::get(t.store, session_id) {
-            None => false,
-            Some(session) =>
-                let history = crate::session::history(session) ;
-                let /*RT-TODO rec*/ latest index found = match arg0 {
-                  Vec::new() => found
-                  | crate::message::compaction
-                      {
-                        base;
-                        status:  crate::message::compaction_completed(_);
-                        _;
-                      }
-                    /*RT-TODO cons*/ :: rest ->
-                      latest (index + 1) (Some((index, base))) rest,
-                  [_, rest @ ..] => latest (index + 1) found rest,
-                }
-                ;
-                (match latest 0 None history {
-                 None => false,
-                 Some((index, base)) =>
-                     let admitted_before_completion =
-                       match base.crate::message::metadata {
-                       Some(fields) => (
-                           match crate::list::assoc_opt("completedAt", fields) {
-                           Some(crate::message::int(completed_at)) =>
-                               inbox_item.time_created
-                               < crate::int64::of_int(completed_at),
-                           _ => false),
-                           },
-                       None => false,
-                       }
-                     ;
-                     admitted_before_completion
-                     || (crate::int64::sub((crate::message::now_ms(())))
-                           base.crate::message::time_created
-                         < 120_000L
-                         && !(history
-                              |> crate::list::filteri((|i, _| i > index))
-                              |> crate::list::exists((match arg0 {)
-                                   crate::message::assistant(_) => true,
-                                   _ => false)))),
-                              },
+    pub fn plan_items(&self, session_id: &str) -> Vec<crate::session_runner::PlanItem> {
+        crate::session_deep::inbox_list(&mut self.deep.lock(), session_id)
+            .into_iter()
+            .map(|item| crate::session_runner::PlanItem {
+                plan_id: item.id,
+                kind: match item.kind.as_str() {
+                    "compaction" => crate::session_runner::InboxKind::Compaction,
+                    "move" => crate::session_runner::InboxKind::Move,
+                    "synthetic" => crate::session_runner::InboxKind::Synthetic,
+                    _ => crate::session_runner::InboxKind::User,
                 },
-            }
-          ;
-          if already_covered { {
-            crate::session_deep::remove_inbox(t.deep, inbox_item.id);
-            t.ops.publish
-              (Inbox_delivered
-                 { session_id, inbox_id:  inbox_item.id });
-            true
-          }
-          } else { {
-          // Delivery consumes the row and opens the running
-// compaction message in the same step
-// (message-updater Compaction.Started).
-          crate::session_deep::remove_inbox(t.deep, inbox_item.id);
-          t.ops.publish
-            (Inbox_delivered
-               { session_id, inbox_id:  inbox_item.id });
-          (match crate::session_store::get(t.store, session_id) {
-           Some(session) =>
-               let _ = (append_compaction session , inbox_item.id
-                    , "manual" , None
-                    (crate::message::compaction_running { summary:  "" }));
-               t.ops.persist session,
-           None => ());
-          }
-          t.ops.publish
-            (Compaction_started
-               {
-                 session_id;
-                 reason:  "manual";
-                 input_id:  Some(inbox_item.id);
-               });
-          crate::session_deep::mark_active(t.deep, session_id, true);
-          let outcome =
-            /*RT-TODO try*/
-              cancel_timer t session_id;
-              let held = take_held t session_id ;
-              let outcome =
-                execute t.ops t.store session_id , "manual"
-                  , (Some(inbox_item.id)) ?held
-                  , (collect_lists t session_id) ()
-              ;
-              (match (outcome, held) {
-               Skipped, Some(held) =>
-                   crate::hashtbl::replace(t.precomputed, session_id, held),
-               _ => ());
-              }
-              outcome
-            /*RT-TODO with*/ exn ->
-              let error : crate::message::error =
-                {
-                  type_:  "compaction.failed",
-                  message:  crate::printexc::to_string(exn),
-                  status:  None,
-                  retryAfterMs:  None; response_body:  None;
+                delivery: crate::session_runner::delivery_of_string(&item.delivery)
+                    .unwrap_or(crate::session_runner::Delivery::Steer),
+            })
+            .collect()
+    }
+}
+
+impl CompactionExec {
+    // One boundary: consume a compaction control when the plan
+    // reaches it. Returns true when a control was consumed (the
+    // drain re-plans), false when the boundary is Empty/Parked or
+    // promotes prompts (prompt promotion belongs to the runner).
+    pub fn consume_boundary(&self, session_id: &str, reach: crate::session_runner::Reach) -> bool {
+        let items = self.plan_items(session_id);
+        match crate::session_runner::plan(&items, reach) {
+            crate::session_runner::Boundary::Control(item)
+                if item.kind == crate::session_runner::InboxKind::Compaction =>
+            {
+                let inbox_item =
+                    crate::session_deep::find_inbox(&mut self.deep.lock(), &item.plan_id);
+                match inbox_item {
+                    None => false,
+                    Some(inbox_item) => {
+                        // Duplicate manual admission coalesces: a
+                        // second terminal pressing /compact while
+                        // the first run was in flight (its pending
+                        // row was already consumed, so admission
+                        // minted a new one) must not compact the
+                        // same tail again at the next boundary. A
+                        // completed compaction within 120s with no
+                        // assistant response since already covers
+                        // it; drop the row, no second divider. An
+                        // explicit re-compact after a new assistant
+                        // reply, or after the window, still runs.
+                        let already_covered =
+                            match crate::session_store::get(&mut self.store.lock(), session_id) {
+                                None => false,
+                                Some(session) => {
+                                    let history = history_of(&session);
+                                    let mut latest: Option<(i64, crate::message::Base)> = None;
+                                    for (index, message) in history.iter().enumerate() {
+                                        if let crate::message::T::Compaction {
+                                            base,
+                                            status:
+                                                crate::message::CompactionStatus::Compaction_completed {
+                                                    ..
+                                                },
+                                            ..
+                                        } = message
+                                        {
+                                            latest = Some((index as i64, base.clone()));
+                                        }
+                                    }
+                                    match latest {
+                                        None => false,
+                                        Some((index, base)) => {
+                                            let admitted_before_completion =
+                                                match &base.metadata {
+                                                    Some(fields) => match fields
+                                                        .iter()
+                                                        .find(|(key, _)| key == "completedAt")
+                                                    {
+                                                        Some((
+                                                            _,
+                                                            crate::message::Json::Int(
+                                                                completed_at,
+                                                            ),
+                                                        )) => {
+                                                            inbox_item.time_created
+                                                                < *completed_at
+                                                        }
+                                                        _ => false,
+                                                    },
+                                                    None => false,
+                                                };
+                                            admitted_before_completion
+                                                || (crate::message::now_ms() - base.time_created
+                                                    < 120_000
+                                                    && !history.iter().enumerate().any(
+                                                        |(i, message)| {
+                                                            i as i64 > index
+                                                                && matches!(
+                                                                    message,
+                                                                    crate::message::T::Assistant {
+                                                                        ..
+                                                                    }
+                                                                )
+                                                        },
+                                                    ))
+                                        }
+                                    }
+                                }
+                            };
+                        if already_covered {
+                            crate::session_deep::remove_inbox(
+                                &mut self.deep.lock(),
+                                &inbox_item.id,
+                            );
+                            (self.ops.publish)(Event::Inbox_delivered {
+                                session_id: session_id.to_string(),
+                                inbox_id: inbox_item.id.clone(),
+                            });
+                            return true;
+                        }
+                        // Delivery consumes the row and opens the
+                        // running compaction message in the same
+                        // step (message-updater Compaction.Started).
+                        crate::session_deep::remove_inbox(&mut self.deep.lock(), &inbox_item.id);
+                        (self.ops.publish)(Event::Inbox_delivered {
+                            session_id: session_id.to_string(),
+                            inbox_id: inbox_item.id.clone(),
+                        });
+                        if let Some(mut session) =
+                            crate::session_store::get(&mut self.store.lock(), session_id)
+                        {
+                            append_compaction(
+                                &mut session,
+                                inbox_item.id.clone(),
+                                "manual".to_string(),
+                                None,
+                                crate::message::CompactionStatus::Compaction_running {
+                                    summary: String::new(),
+                                },
+                            );
+                            (self.ops.persist)(session);
+                        }
+                        (self.ops.publish)(Event::Compaction_started {
+                            session_id: session_id.to_string(),
+                            reason: "manual".to_string(),
+                            input_id: Some(inbox_item.id.clone()),
+                        });
+                        crate::session_deep::mark_active(
+                            &mut self.deep.lock(),
+                            session_id,
+                            true,
+                        );
+                        // RT-TODO: OCaml catches exn here and
+                        // settles Failed(compaction.failed); Rust
+                        // panics propagate (no exception channel).
+                        self.cancel_timer(session_id);
+                        let held = self.take_held(session_id);
+                        let lists_self = self.clone_shallow();
+                        let lists_session = session_id.to_string();
+                        let outcome = execute(
+                            &self.ops,
+                            &self.store,
+                            session_id,
+                            "manual",
+                            Some(inbox_item.id.clone()),
+                            held.clone(),
+                            Some(Box::new(move || {
+                                lists_self.collect_lists(&lists_session)
+                            })),
+                            None,
+                            false,
+                        );
+                        if matches!(outcome, Outcome::Skipped) {
+                            if let Some(held) = held {
+                                self.precomputed
+                                    .lock()
+                                    .insert(session_id.to_string(), held);
+                            }
+                        }
+                        crate::session_deep::mark_active(
+                            &mut self.deep.lock(),
+                            session_id,
+                            false,
+                        );
+                        true
+                    }
                 }
-              ;
-              t.ops.publish
-                (Compaction_failed
-                   {
-                     session_id;
-                     reason:  "manual";
-                     input_id:  Some(inbox_item.id);
-                     error;
-                   });
-              Failed error
-          ;
-          crate::session_deep::mark_active(t.deep, session_id, false);
-          let _ = outcome;
-          true
-          }),
-      }
-  _ => false
-
-// Drain eligible compaction controls until the boundary parks,
-// empties, or promotes prompts. Queued compaction at the head
-// is reachable at entry/idle boundaries (reach input/control);
-// a steer-only boundary parks it.
-}}
-
-
-}
-pub fn drain<T0, T1, T2>(t: T0, session_id: T1, arg2: T2 /*RT-TODO pattern ?(promotable = Session_runner.Promotable_input)*/) {
-  let reach =
-    crate::session_runner::reach_of((crate::session_runner::fresh(false)), true, promotable)
-  ;
-  let consumed = false ;
-  let /*RT-TODO rec*/ loop_ () =
-    if consume_boundary t session_id reach { {
-      consumed:  true,
-      loop_ ()
+            }
+            _ => false,
+        }
     }
-  ;
-  loop_ ();
-  // Execution end records the idle marker (par189 dual-serve:
-// a lone compact settles compaction failed/succeeded plus
-// idle succeeded, like a prompt drain). Input still waiting
-// means the drain continues elsewhere, so no marker yet.
-  if consumed && crate::session_deep::inbox_list(t.deep, session_id) == Vec::new() {
-    match crate::session_store::get(t.store, session_id) {
-    Some(session) =>
-        let _ = (crate::session::add_message(session, (crate::message::idle("succeeded"))));
-        t.ops.persist session,
-    None => ()
 
-// execution.wake: an idle session starts a drain now; an active
-// one rings the doorbell (pendingWake, widest scope wins) and
-// the running drain re-checks before settling. Synchronous
-// here, so a re-entrant wake from inside summarize coalesces
-// into one extra boundary pass.
-}}
-
-
-}}
-pub fn wake<T0, T1, T2>(t: T0, session_id: T1, arg2: T2 /*RT-TODO pattern ?(promotable = Session_runner.Promotable_input)*/) {
-  match crate::hashtbl::find_opt(t.active, session_id) {
-  Some(pending) =>
-      pending: 
-        Some
-          (match pending {
-           Some crate::session_runner::promotable_input => crate::session_runner::promotable_input,
-           _ => promotable),
-          },
-  None =>
-      // Foreign owner: leave the pending compaction in the
-// inbox for the owner's boundary; consuming it here
-// would append a second running divider and run a
-// second summary over a stale copy.
-      let already_owned = crate::session_claim::owned_by_self(session_id) ;
-      if crate::session_claim::acquire(session_id) {
-        crate::fun::protect
-          , (|| crate::session_claim::release(session_id))
-          (||
-            if !already_owned {
-              let _ = (crate::session_store::reload(t.store, session_id));
-            let pending = None ;
-            crate::hashtbl::replace(t.active, session_id, pending);
-            let /*RT-TODO rec*/ loop promotable =
-              drain t session_id promotable ();
-              match pending {
-              Some(next) =>
-                  pending:  None;
-                  loop next,
-              None => (),
-              }
-            ;
-            (/*RT-TODO try*/ loop promotable
-             /*RT-TODO with*/ exn ->
-               crate::hashtbl::remove(t.active, session_id);
-               panic! /*RT-TODO raise*/ exn);
-            crate::hashtbl::remove(t.active, session_id))
-
-// Session.compact: admit (staged revert commits first, one
-// pending per session) then wake. Returns the admitted item.
-}}
-
-
-}}
-pub fn compact<T0, T1, T2, T3>(t: T0, session_id: T1, id: T2, delivery: T3) {
-  match
-    crate::session_deep::admit_compaction(t.deep, t.store, session_id) ?id ?delivery ()
-  /*RT-TODO with*/
-  crate::session_deep::compaction_admitted(_item) as admitted =>
-      wake t session_id ();
-      admitted
-  other: > other
-
-// runner/llm.ts runStep: the auto check runs before every step
-// (plan skips when not due / automatic off); a completed auto
-// compaction makes the runner rebuild the request, a failed one
-// fails the step. Overflow recovery compacts once after a
-// context-overflow rejection and retries the step. Both register
-// as active so a wake during the summary coalesces.
-}
-
-
-pub fn run_trigger<T0, T1, T2, T3>(t: T0, session_id: T1, reason: T2, summary_model: T3) {
-  if is_active t session_id { Skipped
-  } else {
-    let already_owned = crate::session_claim::owned_by_self(session_id) ;
-    if !(crate::session_claim::acquire(session_id)) { Skipped
-    } else {
-    crate::fun::protect
-      , (|| crate::session_claim::release(session_id))
-      (||
-        if !already_owned {
-          let _ = (crate::session_store::reload(t.store, session_id));
+    // Drain eligible compaction controls until the boundary
+    // parks, empties, or promotes prompts. Queued compaction at
+    // the head is reachable at entry/idle boundaries (reach
+    // input/control); a steer-only boundary parks it.
+    // OCaml ?(promotable = Promotable_input) is explicit here.
+    pub fn drain(
+        &self,
+        session_id: &str,
+        promotable: crate::session_runner::PromotableKind,
+    ) {
+        let reach = crate::session_runner::reach_of(
+            crate::session_runner::Position::Fresh(false),
+            true,
+            promotable,
+        );
+        let mut consumed = false;
+        while self.consume_boundary(session_id, reach) {
+            consumed = true;
+        }
+        // Execution end records the idle marker (par189
+        // dual-serve: a lone compact settles compaction
+        // failed/succeeded plus idle succeeded, like a prompt
+        // drain). Input still waiting means the drain continues
+        // elsewhere, so no marker yet.
+        if consumed
+            && crate::session_deep::inbox_list(&mut self.deep.lock(), session_id).is_empty()
         {
-    let pending = None ;
-    crate::hashtbl::replace(t.active, session_id, pending);
-    cancel_timer t session_id;
-    let held = take_held t session_id ;
-    let outcome =
-      /*RT-TODO try*/
-        execute t.ops t.store session_id reason , None ?held
-          , (collect_lists t session_id) ?summary_model ()
-      /*RT-TODO with*/ exn ->
-        crate::hashtbl::remove(t.active, session_id);
-        panic! /*RT-TODO raise*/ exn
-    ;
-    (match (outcome, held) {
-     Skipped, Some(held) => crate::hashtbl::replace(t.precomputed, session_id, held),
-     _ => ());
+            if let Some(mut session) =
+                crate::session_store::get(&mut self.store.lock(), session_id)
+            {
+                add_message(
+                    &mut session,
+                    crate::message::T::Idle {
+                        base: crate::message::Base {
+                            id: crate::message::create_id(),
+                            metadata: None,
+                            time_created: crate::message::now_ms(),
+                            extra: Vec::new(),
+                        },
+                        outcome: "succeeded".to_string(),
+                        error: None,
+                    },
+                );
+                (self.ops.persist)(session);
+            }
+        }
     }
-    crate::hashtbl::remove(t.active, session_id);
-    (match pending {
-     Some(promotable) => wake t session_id promotable (),
-     None => ());
+
+    // Shallow clone sharing every cell, for closures/threads.
+    pub fn clone_shallow(&self) -> CompactionExec {
+        CompactionExec {
+            deep: self.deep.clone(),
+            store: self.store.clone(),
+            ops: self.ops.clone(),
+            active: self.active.clone(),
+            precomputed: self.precomputed.clone(),
+            timers: self.timers.clone(),
+        }
     }
-    outcome
-        })
 }
 
-
-}}}
-pub fn auto<T0, T1>(t: T0, session_id: T1) {
- run_trigger t session_id , "auto" ()
+// Session.add_message: idempotent by message id, touch.
+pub fn add_message(session: &mut crate::session::Session, message: crate::message::T) {
+    let id = message_id(&message);
+    if session
+        .messages_rev
+        .iter()
+        .any(|existing| message_id(existing) == id)
+    {
+        for existing in session.messages_rev.iter_mut() {
+            if message_id(existing) == id {
+                *existing = message.clone();
+            }
+        }
+    } else {
+        session.messages_rev.insert(0, message);
+    }
+    session.time_updated = crate::message::now_ms();
 }
-
-
-pub fn overflow<T0, T1>(t: T0, session_id: T1) {
-  run_trigger t session_id , "overflow" ()
-
-// cxu save call limit: synchronous in-place compaction at a
-// turn boundary with a forced summary model (save override
-// or the current chat model). Same checkpoint/divider/
-// failure-settle machinery as a manual /compact.
-}
-
-
-pub fn compact_for_limit<T0, T1, T2, T3>(t: T0, session_id: T1, model: T2, save_label: T3) {
-  run_trigger t session_id , "manual"
-    , (model, save_label) ()
-
-// ---------- precompute / idle resume (compaction.ts) ----------
-}
-

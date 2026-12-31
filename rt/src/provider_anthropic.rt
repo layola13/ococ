@@ -5,3 +5,204 @@ pub mod p02;
 pub use p02::*;
 pub mod p03;
 pub use p03::*;
+pub mod helpers {
+// --- OCaml stdlib helpers (body-layer pass): semantics per OCaml stdlib;
+// subprocess/pty/termios sites are loud RT-STUB panics (rt/C-SHIM.md). ---
+pub fn char_code(c: u8) -> i64 { c as i64 }
+pub fn char_chr(v: i64) -> u8 { v as u8 }
+pub fn string_of_int(v: i64) -> String { v.to_string() }
+pub fn int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn float_of_int(v: i64) -> f64 { v as f64 }
+pub fn int_of_float(v: f64) -> i64 { v as i64 }
+pub fn string_of_float(v: f64) -> String { v.to_string() }
+pub fn float_of_string(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
+pub fn bool_of_string_opt(s: &str) -> Option<bool> { s.parse().ok() }
+pub fn abs(v: i64) -> i64 { v.abs() }
+pub fn abs_float(v: f64) -> f64 { v.abs() }
+pub fn max<T: PartialOrd + Drop>(a: T, b: T) -> T { if a >= b { a } else { b } }
+pub fn min<T: PartialOrd + Drop>(a: T, b: T) -> T { if a <= b { a } else { b } }
+pub fn compare<T: Ord>(a: &T, b: &T) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+pub fn ignore<T: Drop>(_x: T) {}
+pub fn succ(v: i64) -> i64 { v + 1 }
+pub fn pred(v: i64) -> i64 { v - 1 }
+pub fn exit(code: i64) -> ! { std::process::exit(code as i32) }
+pub fn i64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn i64_of_float(v: f64) -> i64 { v as i64 }
+pub fn i64_to_float(v: i64) -> f64 { v as f64 }
+pub fn f64_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn f64_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn f64_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn f64_round(v: f64) -> f64 { v.round() }
+pub fn f64_floor(v: f64) -> f64 { v.floor() }
+pub fn f64_ceil(v: f64) -> f64 { v.ceil() }
+pub fn vec_concat<T: Clone + Drop>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn cons<T: Drop>(head: T, mut tail: Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
+pub mod string {
+    pub fn length(s: &str) -> i64 { s.len() as i64 }
+    pub fn sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
+    pub fn concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+    pub fn split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+    pub fn lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
+    pub fn uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
+    pub fn index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+    pub fn index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+    pub fn rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+    pub fn trim(s: &str) -> String { s.trim().to_string() }
+    pub fn contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
+    pub fn for_all<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+    pub fn exists<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+    pub fn ends_with(suffix: &str, s: &str) -> bool { s.ends_with(suffix) }
+    pub fn starts_with(prefix: &str, s: &str) -> bool { s.starts_with(prefix) }
+    pub fn iter<F: Fn(u8) + Drop>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+    pub fn iteri<F: Fn(i64, u8) + Drop>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+    pub fn map<F: Fn(u8) -> u8 + Drop>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+    pub fn make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+    pub fn init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+    pub fn compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+    pub fn equal(a: &str, b: &str) -> bool { a == b }
+    pub fn get(s: &str, i: i64) -> u8 { s.as_bytes()[i as usize] }
+    pub fn escaped(s: &str) -> String { s.escape_default().to_string() }
+    pub fn cat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
+}
+pub mod list {
+    pub fn map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+    pub fn mapi<A: Drop, B: Drop, F: Fn(i64, A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+    pub fn filter<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+    pub fn filteri<A: Drop, F: Fn(i64, &A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect() }
+    pub fn filter_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+    pub fn fold_left<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+    pub fn fold_right<A: Drop, B: Drop, F: Fn(A, B) -> B + Drop>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+    pub fn rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+    pub fn rev_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
+    pub fn rev_append<A: Drop>(a: Vec<A>, b: Vec<A>) -> Vec<A> { let mut v: Vec<A> = a.into_iter().rev().collect(); v.extend(b); v }
+    pub fn length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+    pub fn iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+    pub fn iteri<A: Drop, F: Fn(i64, A) + Drop>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+    pub fn exists<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+    pub fn for_all<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+    pub fn assoc_opt<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, xs: &Vec<(K, V)>) -> Option<V> { xs.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()) }
+    pub fn assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, xs: &Vec<(K, V)>) -> V { assoc_opt(key, xs).unwrap_or_else(|| panic!("Not_found")) }
+    pub fn mem_assoc<K: PartialEq + Drop, V: Drop>(key: &K, xs: &Vec<(K, V)>) -> bool { xs.iter().any(|(k, _)| k == key) }
+    pub fn remove_assoc<K: PartialEq + Clone + Drop, V: Clone + Drop>(key: &K, xs: &Vec<(K, V)>) -> Vec<(K, V)> { xs.iter().filter(|(k, _)| k != key).cloned().collect() }
+    pub fn mem<A: PartialEq + Drop>(x: &A, xs: &Vec<A>) -> bool { xs.contains(x) }
+    pub fn find_opt<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+    pub fn find<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> A { find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+    pub fn find_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+    pub fn sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+    pub fn stable_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+    pub fn nth<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+    pub fn nth_opt<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+    pub fn concat_map<A: Drop, B: Drop, F: Fn(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+    pub fn concat<A: Drop>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+    pub fn partition<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+    pub fn init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+    pub fn hd<A: Drop>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+    pub fn tl<A: Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+    pub fn combine<A: Drop, B: Drop>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+    pub fn split<A: Drop, B: Drop>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+    pub fn map2<A: Drop, B: Drop, C: Drop, F: Fn(A, B) -> C + Drop>(f: F, xs: Vec<A>, ys: Vec<B>) -> Vec<C> { xs.into_iter().zip(ys).map(|(x, y)| f(x, y)).collect() }
+    pub fn append<A: Drop>(a: Vec<A>, b: Vec<A>) -> Vec<A> { let mut v = a; v.extend(b); v }
+    pub fn is_empty<A>(xs: &Vec<A>) -> bool { xs.is_empty() }
+}
+pub mod option {
+    pub fn value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+    pub fn map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+    pub fn bind<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+    pub fn iter<A: Drop, F: Fn(A) + Drop>(f: F, x: Option<A>) { if let Some(v) = x { f(v); } }
+    pub fn join<A: Drop>(x: Option<Option<A>>) -> Option<A> { x.flatten() }
+    pub fn get<A: Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+    pub fn is_some<A>(x: &Option<A>) -> bool { x.is_some() }
+    pub fn is_none<A>(x: &Option<A>) -> bool { x.is_none() }
+    pub fn fold<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+    pub fn to_list<A: Drop>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+}
+pub mod array {
+    pub fn of_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+    pub fn to_list<A: Drop>(xs: Vec<A>) -> Vec<A> { xs }
+    pub fn length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+    pub fn make<A: Clone + Drop>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+    pub fn iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+    pub fn iteri<A: Drop, F: Fn(i64, A) + Drop>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+    pub fn map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+    pub fn init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+    pub fn get<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+    pub fn set<A: Drop>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
+    pub fn copy<A: Clone + Drop>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+    pub fn sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
+}
+pub mod buffer {
+    pub fn create(_n: i64) -> String { String::new() }
+    pub fn contents(b: &str) -> String { b.to_string() }
+    pub fn add_char(b: &mut String, c: u8) { b.push(c as char); }
+    pub fn add_string(b: &mut String, s: &str) { b.push_str(s); }
+    pub fn add_substring(b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+    pub fn add_subbytes(b: &mut String, s: &str, off: i64, len: i64) { add_substring(b, s, off, len); }
+    pub fn length(b: &str) -> i64 { b.len() as i64 }
+    pub fn clear(b: &mut String) { b.clear(); }
+    pub fn add_channel(_b: &mut String, _ic: i64, _n: i64) { panic!("RT-STUB: Buffer.add_channel") }
+}
+pub mod hashtbl {
+    use std::collections::HashMap;
+    pub fn create<K: std::hash::Hash + Eq + Drop, V: Drop>(_n: i64) -> HashMap<K, V> { HashMap::new() }
+    pub fn replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+    pub fn add<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+    pub fn find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &HashMap<K, V>, k: &K) -> Option<V> { t.get(k).cloned() }
+    pub fn find<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &HashMap<K, V>, k: &K) -> V { find_opt(t, k).unwrap_or_else(|| panic!("Not_found")) }
+    pub fn mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
+    pub fn remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut HashMap<K, V>, k: &K) { t.remove(k); }
+    pub fn clear<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut HashMap<K, V>) { t.clear(); }
+    pub fn fold<K: std::hash::Hash + Eq + Clone + Drop, V: Clone + Drop, A: Drop, F: Fn(K, V, A) -> A + Drop>(f: F, t: &HashMap<K, V>, init: A) -> A { let mut acc = init; for (k, v) in t.iter() { acc = f(k.clone(), v.clone(), acc); } acc }
+    pub fn length<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &HashMap<K, V>) -> i64 { t.len() as i64 }
+}
+pub mod filename {
+    pub fn concat(a: &str, b: &str) -> String { if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) } }
+    pub fn dirname(p: &str) -> String { match p.rfind('/') { Some(0) => "/".to_string(), Some(i) => p[..i].to_string(), None => ".".to_string() } }
+    pub fn basename(p: &str) -> String { match p.rfind('/') { Some(i) => p[i+1..].to_string(), None => p.to_string() } }
+    pub fn is_relative(p: &str) -> bool { !p.starts_with('/') }
+    pub fn check_suffix(p: &str, suffix: &str) -> bool { p.ends_with(suffix) }
+    pub fn get_temp_dir_name() -> String { std::env::temp_dir().to_string_lossy().to_string() }
+    pub fn temp_file(prefix: &str, suffix: &str) -> String { panic!("RT-STUB: Filename.temp_file {} {}", prefix, suffix) }
+    pub fn quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
+}
+pub mod sys {
+    pub fn file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
+    pub fn is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
+    pub fn getenv_opt(name: &str) -> Option<String> { std::env::var(name).ok() }
+    pub fn getenv(name: &str) -> String { std::env::var(name).unwrap_or_else(|_| panic!("Not_found")) }
+    pub fn getcwd() -> String { std::env::current_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_default() }
+    pub fn chdir(p: &str) { std::env::set_current_dir(p).unwrap_or_else(|e| panic!("Sys.chdir: {}", e)); }
+    pub fn remove(p: &str) { std::fs::remove_file(p).unwrap_or_else(|e| panic!("Sys.remove: {}", e)); }
+    pub fn readdir(p: &str) -> Vec<String> { match std::fs::read_dir(p) { Ok(rd) => rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect(), Err(e) => panic!("Sys.readdir: {}", e) } }
+    pub fn executable_name() -> String { std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default() }
+    pub const sigusr1: i64 = 10;
+    pub const sigusr2: i64 = 12;
+}
+pub mod unix {
+    pub fn gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+    pub fn time() -> f64 { gettimeofday() }
+    pub fn error_message(e: &str) -> String { e.to_string() }
+    pub fn realpath(p: &str) -> String { std::fs::canonicalize(p).map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|e| panic!("Unix.realpath: {}", e)) }
+    pub fn mkdir(p: &str, _perm: i64) { std::fs::create_dir(p).unwrap_or_else(|e| panic!("Unix.mkdir: {}", e)); }
+    pub fn chmod(p: &str, perm: i64) { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(p, std::fs::Permissions::from_mode(perm as u32)).unwrap_or_else(|e| panic!("Unix.chmod: {}", e)); }
+    pub fn environment() -> Vec<String> { std::env::vars().map(|(k, v)| format!("{}={}", k, v)).collect() }
+    pub fn isatty(_fd: i64) -> bool { panic!("RT-STUB: Unix.isatty") }
+    pub fn openfile(_p: &str, _flags: Vec<String>, _perm: i64) -> i64 { panic!("RT-STUB: Unix.openfile") }
+    pub fn close(_fd: i64) { panic!("RT-STUB: Unix.close") }
+    pub fn read(_fd: i64, _buf: &mut Vec<u8>, _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.read") }
+    pub fn write_substring(_fd: i64, _s: &str, _off: i64, _len: i64) -> i64 { panic!("RT-STUB: Unix.write_substring") }
+    pub fn waitpid(_flags: Vec<String>, _pid: i64) -> (i64, String) { panic!("RT-STUB: Unix.waitpid subprocess") }
+    pub fn pipe() -> (i64, i64) { panic!("RT-STUB: Unix.pipe subprocess") }
+    pub fn open_process_in(_cmd: &str) -> i64 { panic!("RT-STUB: Unix.open_process_in subprocess") }
+    pub fn close_process_in(_ic: i64) -> String { panic!("RT-STUB: Unix.close_process_in subprocess") }
+    pub fn out_channel_of_descr(_fd: i64) -> i64 { panic!("RT-STUB: Unix.out_channel_of_descr") }
+    pub fn set_close_on_exec(_fd: i64) { panic!("RT-STUB: Unix.set_close_on_exec") }
+    pub fn fchmod(_fd: i64, _perm: i64) { panic!("RT-STUB: Unix.fchmod") }
+    pub const stdin: i64 = 0;
+    pub const stdout: i64 = 1;
+    pub const stderr: i64 = 2;
+}
+}

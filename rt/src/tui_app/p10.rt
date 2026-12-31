@@ -9,216 +9,211 @@ use super::*;
 // re-splitting only changes direction (and refreshes the
 // pane). {"split":"close"} closes, {"split":"focus"} swaps
 // panes.
-pub fn apply_layout_request_inner(state: State, request: crate::json::Json) -> State {
-    let field = |name| {
-        match request {
-            crate::json::Object(fields) => {
-                (match list_assoc_opt(name, fields) {
-                    Some(crate::json::String(value)) => Some(value),
-                    _ => None,
-                })
-            },
-            _ => None,
+
+pub fn apply_layout_request_inner(
+    mut state: State,
+    request: crate::json::Json,
+) -> (State, Action) {
+    let field = |name: &str| match &request {
+        crate::json::Json::Object(fields) => {
+            match list_assoc_opt(name.to_string(), fields.clone()) {
+                Some(crate::json::Json::String(value)) => Some(value),
+                _ => None,
+            }
         }
+        _ => None,
     };
-    let mut split_value = field("split".to_string());
-    let mut renderer_path = field("frontendRenderer".to_string());
-    match (split_value).as_deref() {
+    let split_value = field("split");
+    let renderer_path = field("frontendRenderer");
+    match split_value.as_deref() {
         Some("close" | "separate" | "close-other") => {
-            ({
-                let mut __r = state;
-                __r.split = None;
-                __r.split_pick = None;
-                __r
-            }, Action::Continue)
+            state.split = None;
+            state.split_pick = None;
+            (state, Action::Continue)
+        }
+        Some("close-live") => match state.split.clone() {
+            None => (state, Action::Continue),
+            Some(pane) => {
+                state.split = None;
+                state.split_pick = None;
+                (state, Action::Activate_session(pane.other_id.clone()))
+            }
         },
-        Some("close-live") => {
-            { match state.split {
-    // cxu Close pane on the focused pane: the other session
-    // takes the whole frame
-                None => (state, Action::Continue),
-                Some(pane) => {
-                    ({
-                        let mut __r = state;
-                        __r.split = None;
-                        __r.split_pick = None;
-                        __r
-                    }, Action::Activate_session(pane.other_id))
-                },
-            } }
+        Some(action @ ("maximize" | "restore")) => match state.split.clone() {
+            None => (state, Action::Continue),
+            Some(mut pane) => {
+                pane.maximized = action == "maximize";
+                state.split = Some(pane);
+                (state, Action::Continue)
+            }
         },
-        Some("maximize" | action @ "restore") => {
-            (match state.split {
-                None => (state, Action::Continue),
-                Some(pane) => ({ let mut __r = state; __r.split = Some({ let mut __r = pane; __r.maximized = (action == "maximize".to_string()); __r }); __r }, Action::Continue),
-            })
+        Some(action @ ("close-left" | "close-right")) => match state.split.clone() {
+            None => (state, Action::Continue),
+            Some(pane) => match pane.split_dir {
+                SplitDirection::Split_up | SplitDirection::Split_down => {
+                    (state, Action::Continue)
+                }
+                SplitDirection::Split_left | SplitDirection::Split_right => {
+                    let other_is_left =
+                        pane.split_dir == SplitDirection::Split_left;
+                    let close_other = (action == "close-left") == other_is_left;
+                    state.split = None;
+                    state.split_pick = None;
+                    if close_other {
+                        (state, Action::Continue)
+                    } else {
+                        (state, Action::Activate_session(pane.other_id.clone()))
+                    }
+                }
+            },
         },
-        Some(action @ "close-left" | "close-right") => {
-            { match state.split {
-    // cxu closeSplitSide: Close Left/Right View keeps the
-    // other side and focuses it. [split_dir] names the
-    // other pane's side, so closing the side the other
-    // pane sits on keeps the live session, closing the
-    // live side activates the other session. cxu disables
-    // these for a rows layout (no two-pane splitView), so
-    // a vertical split is a no-op here too.
-                None => (state, Action::Continue),
-                Some(pane) => {
-                    { match pane.split_dir {
-                        SplitDirection::Split_up | SplitDirection::Split_down => (state, Action::Continue),
-                        SplitDirection::Split_left | SplitDirection::Split_right => {
-                            let mut other_is_left = (pane.split_dir == SplitDirection::Split_left);
-                            let mut close_other = (((action == "close-left".to_string())) == other_is_left);
-                            if close_other {
-                                ({
-                                    let mut __r = state;
-                                    __r.split = None;
-                                    __r.split_pick = None;
-                                    __r
-                                }, Action::Continue)
-                            } else {
-                                ({
-                                    let mut __r = state;
-                                    __r.split = None;
-                                    __r.split_pick = None;
-                                    __r
-                                }, Action::Activate_session(pane.other_id))
-                            }
-                        },
-                    } }
-                },
-            } }
-        },
-        Some(action @ "preset-columns" | "preset-rows") => {
-            { let mut split_dir = if (action == "preset-columns".to_string()) { SplitDirection::Split_right } else { SplitDirection::Split_down };
-   // cxu applyWorkspacePreset columns/rows with count 2:
-   // the active session first (left/top, focused), the
-   // peer is running-first then most recent; sizes reset
-   // to equal and maximized clears (createWorkspaceLayout).
-   // Already split: keep both sessions, just re-lay-out
-   // with the live session first.
-            match state.split {
-                Some(pane) => {
-                    (split_refresh(true, { let mut __r = state; __r.split = Some({
-                            let mut __r = pane;
-                            __r.split_dir = split_dir;
-                            __r.ratio = 50;
-                            __r.maximized = false;
-                            __r.renderer_path = (match renderer_path {
-                                path @ Some(_) => path,
-                                None => pane.renderer_path,
-                            });
-                            __r
-                        }); __r }), Action::Continue)
-                },
+        Some(action @ ("preset-columns" | "preset-rows")) => {
+            let split_dir = if action == "preset-columns" {
+                SplitDirection::Split_right
+            } else {
+                SplitDirection::Split_down
+            };
+            match state.split.clone() {
+                Some(mut pane) => {
+                    pane.split_dir = split_dir;
+                    pane.ratio = 50;
+                    pane.maximized = false;
+                    if renderer_path.is_some() {
+                        pane.renderer_path = renderer_path.clone();
+                    }
+                    state.split = Some(pane);
+                    (split_refresh(true, state), Action::Continue)
+                }
                 None => {
-                    { let mut live_id = crate::session::id((tui(state)).session);
-                    let running = |entry: crate::tui_dialog::SessionEntry| (drive_running(entry.id) || split_foreign_running(entry.id));
-                    let mut peer = (|__arg| match __arg {
-                        [head, ..] => Some(head),
-                        [] => None,
-                    }, (|__a0| list_sort({ |a: crate::tui_dialog::SessionEntry, b: crate::tui_dialog::SessionEntry| {
-                        let mut by_running = cmp_i64(&(running(b)), &(running(a)));
-                        if (by_running != 0) {
+                    let live_id = crate::session::id(&tui(state.clone()).session);
+                    let running = |entry: &crate::tui_dialog::SessionEntry| {
+                        drive_running(entry.id.clone())
+                            || split_foreign_running(entry.id.clone())
+                    };
+                    let mut peers = list_filter(
+                        |entry: crate::tui_dialog::SessionEntry| {
+                            entry.parent_id.is_none()
+                                && !entry.archived
+                                && entry.id != live_id
+                        },
+                        state.sessions.clone(),
+                    );
+                    peers.sort_by(|a, b| {
+                        let by_running =
+                            (running(b) as i64).cmp(&(running(a) as i64));
+                        if by_running != std::cmp::Ordering::Equal {
                             by_running
                         } else {
-                            let mut by_updated = cmp_i64(&b.updated_ms, &a.updated_ms);
-                            if (by_updated != 0) { by_updated } else { cmp_i64(&b.id, &a.id) }
+                            let by_updated = b.updated_ms.cmp(&a.updated_ms);
+                            if by_updated != std::cmp::Ordering::Equal {
+                                by_updated
+                            } else {
+                                b.id.cmp(&a.id)
+                            }
                         }
-                    } }, __a0))((|__a0| list_filter((|entry: crate::tui_dialog::SessionEntry| (((entry.parent_id == None) && !(entry.archived)) && (entry.id != live_id))), __a0))(state.sessions)));
-                    match peer {
+                    });
+                    match peers.into_iter().next() {
                         None => (state, Action::Continue),
                         Some(entry) => {
-                            let mut pane = SplitPane {
-                                split_dir: split_dir,
-                                other_id: entry.id,
-                                other_title: entry.title,
+                            let pane = SplitPane {
+                                split_dir: split_dir.clone(),
+                                other_id: entry.id.clone(),
+                                other_title: entry.title.clone(),
                                 other_lines: Vec::new(),
                                 other_session: None,
-                                other_running: running(entry),
+                                other_running: running(&entry),
                                 other_status: None,
                                 other_frame: 0,
                                 other_refreshed_at: 0.0,
                                 other_reloaded_at: 0.0,
                                 ratio: 50,
                                 scroll: 0,
-                                renderer_path: renderer_path,
+                                renderer_path: renderer_path.clone(),
                                 maximized: false,
                             };
-                            (split_refresh(true, { let mut __r = state; __r.split = Some(pane); __r }), Action::Continue)
-                        },
-                    } }
-                },
-            } }
+                            state.split = Some(pane);
+                            (split_refresh(true, state), Action::Continue)
+                        }
+                    }
+                }
+            }
+        }
+        Some("reverse") => match state.split.clone() {
+            None => (state, Action::Continue),
+            Some(mut pane) => {
+                pane.split_dir = match pane.split_dir {
+                    SplitDirection::Split_left => SplitDirection::Split_right,
+                    SplitDirection::Split_right => SplitDirection::Split_left,
+                    SplitDirection::Split_up => SplitDirection::Split_down,
+                    SplitDirection::Split_down => SplitDirection::Split_up,
+                };
+                state.split = Some(pane);
+                (state, Action::Continue)
+            }
         },
-        Some("reverse") => {
-            { match state.split {
-    // cxu Reverse Views: the two panes swap sides
-                None => (state, Action::Continue),
-                Some(pane) => {
-                    let mut split_dir = match pane.split_dir {
-                        SplitDirection::Split_left => SplitDirection::Split_right,
-                        SplitDirection::Split_right => SplitDirection::Split_left,
-                        SplitDirection::Split_up => SplitDirection::Split_down,
-                        SplitDirection::Split_down => SplitDirection::Split_up,
-                    };
-                    ({ let mut __r = state; __r.split = Some({ let mut __r = pane; __r.split_dir = split_dir; __r }); __r }, Action::Continue)
-                },
-            } }
-        },
-        Some(action @ "pick-left" | "pick-right" | "pick-up" | "pick-down" | "pick") => {
-            let mut direction = match (action).as_str() {
-    // cxu right-click flow: direction first, then the
-    // Search conversations picker chooses the session.
-    // The layout request may carry the right-clicked tab's
-    // session id as the base pane.
+        Some(action @ ("pick-left" | "pick-right" | "pick-up" | "pick-down" | "pick")) => {
+            let direction = match action {
                 "pick-left" => SplitDirection::Split_left,
                 "pick-up" => SplitDirection::Split_up,
                 "pick-down" => SplitDirection::Split_down,
                 _ => SplitDirection::Split_right,
             };
-            let mut base_id = match field("session".to_string()) {
-                Some(id) if (id != "".to_string()) => id,
-                _ => crate::session::id((tui(state)).session),
+            let base_id = match field("session") {
+                Some(id) if !id.is_empty() => id,
+                _ => crate::session::id(&tui(state.clone()).session),
             };
-            ((split_pick_open_hook().lock().clone())({ let mut __r = state; __r.split_pick = Some((direction, base_id, renderer_path)); __r }), Action::Continue)
-        },
-        Some("toggle") => {
-            (match state.split {
-                Some(_) => ({ let mut __r = state; __r.split = None; __r }, Action::Continue),
-                None => {
-                    apply_layout_request_inner(state, (crate::json::Object((list_append(vec![("split".to_string(), crate::json::String("right".to_string()))], match renderer_path {
-                        Some(path) => vec![("frontendRenderer".to_string(), crate::json::String(path))],
-                        None => Vec::new(),
-                    })))))
-                },
-            })
+            state.split_pick = Some((direction, base_id, renderer_path.clone()));
+            let state = (*split_pick_open_hook().lock())(state);
+            (state, Action::Continue)
+        }
+        Some("toggle") => match state.split.clone() {
+            Some(_) => {
+                state.split = None;
+                (state, Action::Continue)
+            }
+            None => {
+                let mut fields = vec![(
+                    "split".to_string(),
+                    crate::json::Json::String("right".to_string()),
+                )];
+                if let Some(path) = renderer_path.clone() {
+                    fields.push((
+                        "frontendRenderer".to_string(),
+                        crate::json::Json::String(path),
+                    ));
+                }
+                apply_layout_request_inner(state, crate::json::Json::Object(fields))
+            }
         },
         Some("focus") => split_focus_other(state),
-        Some("resize-grow" | action @ "resize-shrink") => {
-            { match state.split {
-                None => (state, Action::Continue),
-                Some(pane) => {
-                    let mut delta = if (action == "resize-grow".to_string()) { 5 } else { (-5) };
-                    ({ let mut __r = state; __r.split = Some({ let mut __r = pane; __r.ratio = std::cmp::max(20, (std::cmp::min(80, ((pane.ratio + delta))))); __r }); __r }, Action::Continue)
-                },
-            } }
+        Some(action @ ("resize-grow" | "resize-shrink")) => match state.split.clone() {
+            None => (state, Action::Continue),
+            Some(mut pane) => {
+                let delta = if action == "resize-grow" { 5 } else { -5 };
+                pane.ratio = std::cmp::max(20, std::cmp::min(80, pane.ratio + delta));
+                state.split = Some(pane);
+                (state, Action::Continue)
+            }
         },
-        Some("scroll-up" | "scroll-down" | action @ "scroll-bottom") => {
-            { match state.split {
+        Some(action @ ("scroll-up" | "scroll-down" | "scroll-bottom")) => {
+            match state.split.clone() {
                 None => (state, Action::Continue),
-                Some(pane) => {
-                    let mut scroll = match (action).as_str() {
-                        "scroll-up" => std::cmp::min((std::cmp::max(0, ((list_length(pane.other_lines) - 1)))), ((pane.scroll + 5))),
-                        "scroll-down" => std::cmp::max(0, ((pane.scroll - 5))),
+                Some(mut pane) => {
+                    pane.scroll = match action {
+                        "scroll-up" => std::cmp::min(
+                            std::cmp::max(0, pane.other_lines.len() as i64 - 1),
+                            pane.scroll + 5,
+                        ),
+                        "scroll-down" => std::cmp::max(0, pane.scroll - 5),
                         _ => 0,
                     };
-                    ({ let mut __r = state; __r.split = Some({ let mut __r = pane; __r.scroll = scroll; __r }); __r }, Action::Continue)
-                },
-            } }
-        },
+                    state.split = Some(pane);
+                    (state, Action::Continue)
+                }
+            }
+        }
         Some(direction) => {
-            { let mut dir = match (direction).as_str() {
+            let dir = match direction {
                 "left" => Some(SplitDirection::Split_left),
                 "right" => Some(SplitDirection::Split_right),
                 "up" => Some(SplitDirection::Split_up),
@@ -227,77 +222,75 @@ pub fn apply_layout_request_inner(state: State, request: crate::json::Json) -> S
             };
             match dir {
                 None => (state, Action::Continue),
-                Some(split_dir) => {
-                    { match state.split {
-                        Some(pane) => {
-                            (split_refresh(true, { let mut __r = state; __r.split = Some({
-                                    let mut __r = pane;
-                                    __r.split_dir = split_dir;
-                                    __r.renderer_path = (match renderer_path {
-                                        path @ Some(_) => path,
-                                        None => pane.renderer_path,
-                                    });
-                                    __r
-                                }); __r }), Action::Continue)
-                        },
-                        None => {
-                            let mut current = (tui(state)).session;
-                            let mut pane = split_pane_of(state, split_dir, current, (Some(state.live)), (unix_gettimeofday()));
-                            let mut fresh = crate::session::create_new(current.projectID, current.location);
-                            let mut state = switch_session(state, fresh);
-                            ({ let mut __r = state; __r.split = Some({ let mut __r = pane; __r.renderer_path = renderer_path; __r }); __r }, Action::Continue)
-                        },
-                    } }
+                Some(split_dir) => match state.split.clone() {
+                    Some(mut pane) => {
+                        pane.split_dir = split_dir;
+                        if renderer_path.is_some() {
+                            pane.renderer_path = renderer_path.clone();
+                        }
+                        state.split = Some(pane);
+                        (split_refresh(true, state), Action::Continue)
+                    }
+                    None => {
+                        let current = tui(state.clone()).session;
+                        let mut pane = split_pane_of(
+                            state.clone(),
+                            split_dir.clone(),
+                            current.clone(),
+                            Some(state.live.clone()),
+                            unix_gettimeofday(),
+                        );
+                        let fresh = crate::session::create_new(
+                            current.projectID.clone(),
+                            current.location.clone(),
+                        );
+                        let mut state = switch_session(state, fresh);
+                        pane.renderer_path = renderer_path.clone();
+                        state.split = Some(pane);
+                        (state, Action::Continue)
+                    }
                 },
-            } }
-        },
+            }
+        }
         None => (state, Action::Continue),
     }
 }
 
-// Layout request entry: record the plugin state file and
-// label, apply, then write the applied layout back (a
-// pending pick writes back when the pick lands, and its
-// label toasts then; a no-op never toasts).
-pub fn apply_layout_request(state: State, request: crate::json::Json) -> State {
-    let field = |name| {
-        match request {
-            crate::json::Object(fields) => {
-                (match list_assoc_opt(name, fields) {
-                    Some(crate::json::String(value)) => Some(value),
-                    _ => None,
-                })
-            },
-            _ => None,
+
+pub fn apply_layout_request(
+    mut state: State,
+    request: crate::json::Json,
+) -> (State, Action) {
+    let field = |name: &str| match &request {
+        crate::json::Json::Object(fields) => {
+            match list_assoc_opt(name.to_string(), fields.clone()) {
+                Some(crate::json::Json::String(value)) => Some(value),
+                _ => None,
+            }
         }
+        _ => None,
     };
-    let mut before = split_signature(state);
-    let mut state = {
-        let mut __r = state;
-        __r.split_state_file = (match field("stateFile".to_string()) {
-            path @ Some(_) => path,
-            None => state.split_state_file,
-        });
-        __r.split_label = field("label".to_string());
-        __r
-    };
-    let (state, action) = apply_layout_request_inner(state, request);
-    if (state.split_pick != None) {
+    let before = split_signature(state.clone());
+    if let Some(path) = field("stateFile") {
+        state.split_state_file = Some(path);
+    }
+    state.split_label = field("label");
+    let (mut state, action) = apply_layout_request_inner(state, request);
+    if state.split_pick.is_some() {
         (state, action)
     } else {
-        { write_split_state(state);
-        let mut state = match state.split_label {
-            Some(label) if (split_signature(state) != before) => set_toast({ let mut __r = state; __r.split_label = None; __r }, (Some(label))),
-            _ => { let mut __r = state; __r.split_label = None; __r },
-        };
-        (state, action) }
+        write_split_state(state.clone());
+        let label = state.split_label.clone();
+        state.split_label = None;
+        if let Some(label) = label {
+            if split_signature(state.clone()) != before {
+                state = set_toast(state, Some(label));
+            }
+        }
+        (state, action)
     }
 }
 
-// Generic layout-renderer frame client: one cached renderer
-// process per path, and the last geometry it requested (so a
-// steady frame costs one request; a size/direction/ratio
-// change probes once with no main lines).
 pub fn layout_renderer_cache() -> &'static std::sync::Mutex<Option<(String, crate::frontend_plugin::FrontendPlugin)>> {
     static CELL: std::sync::OnceLock<std::sync::Mutex<Option<(String, crate::frontend_plugin::FrontendPlugin)>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
@@ -308,358 +301,604 @@ pub fn layout_geometry_cache() -> &'static std::sync::Mutex<Option<((i64, i64, S
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-pub fn layout_renderer(path: String) -> Option<String> {
-    match layout_renderer_cache().lock().clone() {
-        Some((cached_path, renderer)) if ((cached_path == path) && renderer.alive) => Some(renderer),
-        _ => {
-            { match crate::frontend_plugin::spawn(path) {
-                Some(renderer) => {
-                    *layout_renderer_cache().lock() = Some((path, renderer));
-                    Some(renderer)
-                },
-                None => None,
-            } }
+
+pub fn layout_renderer(
+    path: String,
+) -> Option<crate::frontend_plugin::FrontendPlugin> {
+    match (*layout_renderer_cache().lock()).clone() {
+        Some((cached_path, renderer)) if cached_path == path && renderer.alive => {
+            Some(renderer)
+        }
+        _ => match crate::frontend_plugin::spawn(&path) {
+            Some(renderer) => {
+                *layout_renderer_cache().lock() =
+                    Some((path, renderer.clone()));
+                Some(renderer)
+            }
+            None => None,
         },
     }
 }
 
+
 pub fn split_other_hit(state: State, x: i64, y: i64) -> bool {
-    match (state.split, layout_geometry_cache().lock().clone()) {
-        (Some(pane), Some(((cached_w, cached_h, direction, ratio), (_, _, (ox, oy, ow, oh))))) if ((((cached_w == width(state)) && (cached_h == height(state))) && (direction == split_direction_name(pane.split_dir))) && (ratio == pane.ratio)) => ((((x >= ox) && (x < (ox + ow))) && (y >= oy)) && (y < (oy + oh))),
+    match (state.split.clone(), (*layout_geometry_cache().lock()).clone()) {
+        (
+            Some(pane),
+            Some(((cached_w, cached_h, direction, ratio), (_, _, (ox, oy, ow, oh)))),
+        ) if cached_w == width(state.clone())
+            && cached_h == height(state.clone())
+            && direction == split_direction_name(pane.split_dir.clone())
+            && ratio == pane.ratio =>
+        {
+            x >= ox && x < ox + ow && y >= oy && y < oy + oh
+        }
         _ => false,
     }
 }
 
-// --- dialogs ---
-// dialog-timeline/dialog-fork options: user messages only,
-// newest first, footer is the locale time (util/locale.ts time)
-pub fn user_message_options<R>(state: State) -> R {
-    (|__a0| list_map((|m| {
-        crate::tui_dialog::make_item((crate::message::id(m)), (str_map((|c| if (c == b'\n') { b' ' } else { c }), &(crate::message::text_of(m)))), (crate::tui_dialog::timeline_time((((crate::message::time_created(m))) as f64))))
-    }), __a0))((|__a0| list_rev(__a0))((|__a0| list_filter((|m| (crate::message::type_name(m) == "user".to_string())), __a0))(crate::session::history((tui(state)).session))))
-}
 
-// dialogs/timeline.rs time(): Zone::Local.at(created
-// as i64) short_time, empty with no reading -- the C
-// library wrapped a far-out created to another day
-// DiffBaseDialog (diff-viewer.tsx): search debounced 150ms,
-// branches resource loading/error/empty empty-views, footer
-// "Remembered until the TUI exits", current strips
-// refs/heads|remotes/.
-pub fn diff_base_current<R>(state: State, name: String) -> R {
-    let mut strip_ref = crate::tui_feature::diff_base_short;
-    ((match state.screens.diff_base {
-        Some(base) => (strip_ref(base) == name),
-        None => false,
-    }) || (((state.screens.diff_base == None) && (((state.screens.diff_source_detail == Some((format!("{}{}", "vs ".to_string(), name)))) || match state.screens.diff_source_detail {
-        Some(detail) => {
-            (match crate::tui_feature::diff_detail_reported(detail) {
-                Some((_, ref_)) => (strip_ref(ref_) == name),
-                None => false,
-            })
+pub fn user_message_options(state: State) -> Vec<crate::tui_dialog::Item> {
+    let mut tui_state = tui(state);
+    list_map(
+        |m: crate::message::Message| {
+            crate::tui_dialog::make_item(
+                crate::message::id(&m),
+                str_map(
+                    |c: u8| if c == b'\n' { b' ' } else { c },
+                    &crate::message::text_of(&m),
+                ),
+                crate::tui_dialog::timeline_time(
+                    crate::message::time_created(&m) as f64,
+                ),
+            )
         },
-        None => false,
-    })))))
+        list_rev(list_filter(
+            |m: crate::message::Message| {
+                crate::message::type_name(&m) == "user".to_string()
+            },
+            crate::session::history(&mut tui_state.session),
+        )),
+    )
 }
 
-pub fn diff_base_items<T1, R>(state: State, names: T1) -> R {
-    list_map((|name| crate::tui_dialog::make_item(name, name, (diff_base_current(state, name)))), names)
-}
 
-pub fn diff_base_dialog<T1>(state: State, status: String, names: T1) -> crate::tui_dialog::State {
-    let mut theme = (tui(state)).theme;
-    let mut color_enabled = (tui(state)).color_enabled;
-    crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Commands, "Base branch".to_string(), "Search local and remote branches".to_string(), true, true, true, "Remembered until the TUI exits".to_string(), (match (status).as_str() {
-        "Loading" => "Loading branches…".to_string(),
-        "Error" => "Could not load branches. Reopen the picker to try again.".to_string(),
-        "Idle" => "No branches found".to_string(),
-    }), ((status == "Error")), (diff_base_items(state, names)))
-}
-
-// routes/session openQueuedPrompts: this session's queued
-// prompts in order, footer "i of n", actions delete (ctrl+d) /
-// undo (ctrl+u); select steers (runs next).
-pub fn pending_in_session<R>(session: crate::session::T, entry: crate::tui_dialog::SessionEntry) -> R {
-    (|__a0| list_exists((|message| (crate::message::id(message) == entry.pending_id)), __a0))(crate::session::history(session))
-}
-
-pub fn pending_in_history<R>(state: State, entry: crate::tui_dialog::SessionEntry) -> R {
-    pending_in_session((tui(state)).session, entry)
-}
-
-// This session's still-pending prompts: a steer promoted at a
-// step boundary is already a history row, not pending.
-pub fn pending_for_current(state: State) -> Option<PendingPrompt> {
-    let mut sid = crate::session::id((tui(state)).session);
-    (|__a0| list_filter({ |__arg0| {
-        let (_, entry) = __arg0;;
-        ((entry.pending_session_id == sid) && !((pending_in_history(state, entry))))
-    } }, __a0))((|__a0| list_mapi((|index, entry| (index, entry)), __a0))(state.queued))
-}
-
-pub fn queued_for_current(state: State) -> Vec<PendingPrompt> {
-    (|__a0| list_filter({ |__arg0| {
-        let (_, entry) = __arg0;;
-        (entry.pending_delivery == Delivery::Queue)
-    } }, __a0))(pending_for_current(state))
-}
-
-// util/project.ts projectName: stored project name, else the
-// canonical root basename (not the cwd subdirectory).
-pub fn current_project_name(state: State) -> String {
-    let mut tui = tui(state);
-    match list_find_opt((|project: crate::tui_screens::OpenProject| (project.project_id == Some(state.screens.workspace_project_id))), state.screens.open_projects) {
-        Some(project) => {
-            (match project.name {
-                Some(name) if (name != "".to_string()) => name,
-                _ => if (project.canonical == "/".to_string()) { filename_basename(&tui.directory) } else { filename_basename(&project.canonical) },
-            })
-        },
-        None => filename_basename(&tui.directory),
-    }
-}
-
-pub fn palette_projects<R>(state: State) -> R {
-    list_filter_map((|project: crate::tui_screens::OpenProject| (project.project_id).map((|id| (id, project.name, Some(project.canonical))))), state.screens.open_projects)
-}
-
-// prompt/index.tsx draftMedia: the mime is
-// /^data:([^;,]+)/ on the uri -- a bare "data:image/png" with
-// no ;base64, tail still yields image/png, while "data:,x" and
-// "data:;base64,x" do not match at all and fall back to
-// mediaMime(file.path ?? file.uri). Eligibility is kind <>
-// other and (data: uri, a local path, or a file: uri); the
-// file: test is case-sensitive (startsWith), so FILE:///... is
-// not local. The original also requires
-// terminalEnvironment.localServer for the file: arm; ococ has
-// no remote-server state to gate on.
-pub fn draft_media_mime(f: crate::tui_input::FileChip) -> String {
-    let from_name = || {
-        ((crate::tui_screens::media_mime_of_name(((f.path).unwrap_or(f.uri))))).unwrap_or("".to_string())
-    };
-    if (((((f.uri).len() as i64 > 5) && (str_sub(&f.uri, 0, 5) == "data:".to_string())) && ((f.uri)[(5) as usize] != b';')) && ((f.uri)[(5) as usize] != b',')) {
-        let mut stop = fn go<R>(i: i64) -> R {
-            if (i >= (f.uri).len() as i64) {
-                i
-            } else {
-                if (((f.uri)[(i) as usize] == b';') || ((f.uri)[(i) as usize] == b',')) { i } else { go(((i + 1))) }
-            }
+pub fn diff_base_current(state: State, name: String) -> bool {
+    let strip_ref = |reference: String| crate::tui_feature::diff_base_short(reference);
+    match state.screens.diff_base.clone() {
+        Some(base) => strip_ref(base) == name,
+        None => {
+            state.screens.diff_source_detail
+                == Some(format!("vs {}", name))
+                || match state.screens.diff_source_detail.clone() {
+                    Some(detail) => {
+                        match crate::tui_feature::diff_detail_reported(detail) {
+                            Some((_, ref_)) => strip_ref(ref_) == name,
+                            None => false,
+                        }
+                    }
+                    None => false,
+                }
         }
-        go(5);
-        str_sub(&f.uri, 5, ((stop - 5)))
-    } else {
-        from_name()
     }
 }
+
+
+pub fn diff_base_items(
+    state: State,
+    names: Vec<String>,
+) -> Vec<crate::tui_dialog::Item> {
+    list_map(
+        |name: String| {
+            crate::tui_dialog::make_item(
+                name.clone(),
+                name.clone(),
+                diff_base_current(state.clone(), name),
+            )
+        },
+        names,
+    )
+}
+
+
+pub fn diff_base_dialog(
+    state: State,
+    status: String,
+    names: Vec<String>,
+) -> crate::tui_dialog::State {
+    let tui_state = tui(state.clone());
+    crate::tui_dialog::create(
+        tui_state.theme.clone(),
+        tui_state.color_enabled,
+        crate::tui_dialog::Kind::Commands,
+        "Base branch".to_string(),
+        "Search local and remote branches".to_string(),
+        true,
+        true,
+        true,
+        "Remembered until the TUI exits".to_string(),
+        match status.as_str() {
+            "Loading" => "Loading branches\u{2026}".to_string(),
+            "Error" => {
+                "Could not load branches. Reopen the picker to try again.".to_string()
+            }
+            _ => "No branches found".to_string(),
+        },
+        status == "Error".to_string(),
+        diff_base_items(state, names),
+    )
+}
+
+
+pub fn pending_in_session(
+    mut session: crate::session::T,
+    entry: PendingPrompt,
+) -> bool {
+    list_exists(
+        |message: crate::message::Message| {
+            crate::message::id(&message) == entry.pending_id
+        },
+        crate::session::history(&mut session),
+    )
+}
+
+
+pub fn pending_in_history(state: State, entry: PendingPrompt) -> bool {
+    pending_in_session(tui(state).session, entry)
+}
+
+
+pub fn pending_for_current(state: State) -> Vec<(i64, PendingPrompt)> {
+    let sid = crate::session::id(&tui(state.clone()).session);
+    list_filter(
+        |pair: (i64, PendingPrompt)| {
+            pair.1.pending_session_id == sid
+                && !pending_in_history(state.clone(), pair.1.clone())
+        },
+        list_mapi(|index: i64, entry: PendingPrompt| (index, entry), state.queued.clone()),
+    )
+}
+
+
+pub fn queued_for_current(state: State) -> Vec<(i64, PendingPrompt)> {
+    list_filter(
+        |pair: (i64, PendingPrompt)| pair.1.pending_delivery == Delivery::Queue,
+        pending_for_current(state),
+    )
+}
+
+
+pub fn current_project_name(state: State) -> String {
+    let tui_state = tui(state.clone());
+    match list_find_opt(
+        |project: crate::tui_screens::OpenProject| {
+            project.project_id == state.screens.workspace_project_id
+        },
+        state.screens.open_projects.clone(),
+    ) {
+        Some(project) => match project.name.clone() {
+            Some(name) if !name.is_empty() => name,
+            _ => {
+                if project.canonical == "/".to_string() {
+                    filename_basename(&tui_state.directory)
+                } else {
+                    filename_basename(&project.canonical)
+                }
+            }
+        },
+        None => filename_basename(&tui_state.directory),
+    }
+}
+
+
+pub fn palette_projects(
+    state: State,
+) -> Vec<(String, Option<String>, Option<String>)> {
+    list_filter_map(
+        |project: crate::tui_screens::OpenProject| {
+            project
+                .project_id
+                .clone()
+                .map(|id| (id, project.name.clone(), Some(project.canonical.clone())))
+        },
+        state.screens.open_projects.clone(),
+    )
+}
+
+
+pub fn draft_media_mime(f: crate::tui_input::FileChip) -> String {
+    if f.uri.len() > 5
+        && str_sub(&f.uri, 0, 5) == "data:".to_string()
+        && f.uri.as_bytes()[5] != b';'
+        && f.uri.as_bytes()[5] != b','
+    {
+        let mut stop: i64 = 5;
+        while stop < f.uri.len() as i64
+            && f.uri.as_bytes()[stop as usize] != b';'
+            && f.uri.as_bytes()[stop as usize] != b','
+        {
+            stop += 1;
+        }
+        str_sub(&f.uri, 5, stop - 5)
+    } else {
+        crate::tui_screens::media_mime_of_name(
+            None,
+            f.path.clone().unwrap_or_else(|| f.uri.clone()),
+        )
+        .unwrap_or_default()
+    }
+}
+
 
 pub fn draft_media_eligible(f: crate::tui_input::FileChip) -> bool {
-    let starts = |prefix| {
-        (((f.uri).len() as i64 >= (prefix).len() as i64) && (str_sub(&f.uri, 0, ((prefix).len() as i64)) == prefix))
-    };
-    ((crate::tui_screens::media_kind_of((draft_media_mime(f)), f.name) != crate::tui_screens::Media_other) && (((starts("data:".to_string()) || (match f.path {
-        Some(path) => (path != "".to_string()),
-        None => false,
-    })) || starts("file:".to_string()))))
+    crate::tui_screens::media_kind_of(draft_media_mime(f.clone()), f.name.clone())
+        != crate::tui_screens::MediaKind::Media_other
+        && (f.uri.starts_with("data:")
+            || match f.path.clone() {
+                Some(path) => !path.is_empty(),
+                None => false,
+            }
+            || f.uri.starts_with("file:"))
 }
 
-// prompt/index.tsx prompt.images.view enabled: legacy counts
-// data:image draft attachments; rich_media counts draftMedia
-// (image/video draft files with a data: uri, a local path, or a
-// file: uri), mirroring draft_media below so the palette row is
-// enabled exactly when the viewer would have items.
-pub fn palette_has_media_attachments<R>(state: State) -> R {
-    let starts = |prefix, text| {
-        (((text).len() as i64 >= (prefix).len() as i64) && (str_sub(&text, 0, ((prefix).len() as i64)) == prefix))
-    };
-    if !(((state.screens.experiments_flag_enabled)("rich_media".to_string()))) {
-        list_exists((|f: crate::tui_input::FileChip| starts("data:image/".to_string(), f.uri)), state.input.files)
+
+pub fn palette_has_media_attachments(state: State) -> bool {
+    if !(state.screens.experiments_flag_enabled)("rich_media".to_string()) {
+        list_exists(
+            |f: crate::tui_input::FileChip| f.uri.starts_with("data:image/"),
+            state.input.files.clone(),
+        )
     } else {
-        list_exists(draft_media_eligible, state.input.files)
+        list_exists(draft_media_eligible, state.input.files.clone())
     }
 }
 
-// util/connected-provider.ts hasConnectedProvider: any stored or
-// detected integration connection, or a listed model from a
-// provider other than the keyless OpenCode catalog (state.models
-// only carries listed providers, but a deprecated favorite or
-// recent keeps its entry, and a deprecated model alone is no
-// connection). A connection with no models (a web search key)
-// still counts, and paid OpenCode models alone do not.
+
 pub fn models_connected(state: State) -> bool {
-    (list_exists((|item: crate::connect::Integration| (item.connections != Vec::new())), state.integrations) || list_exists((|model: crate::tui_dialog::ModelEntry| ((model.provider_id != "opencode".to_string()) && !(model.deprecated))), state.models))
+    list_exists(
+        |item: crate::connect::Integration| !item.connections.is_empty(),
+        state.integrations.clone(),
+    ) || list_exists(
+        |model: crate::tui_dialog::ModelEntry| {
+            model.provider_id != "opencode".to_string() && !model.deprecated
+        },
+        state.models.clone(),
+    )
 }
 
-// session_gallery is defined below (media viewer section); the
-// palette's session.media.view gate reads it through this hook,
-// wired right after session_gallery (same pattern as the
-// split-pick hook)
-pub fn session_gallery_nonempty_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> bool + Send>> {
-    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> bool + Send>>> = std::sync::OnceLock::new();
+pub fn session_gallery_nonempty_hook() -> &'static std::sync::Mutex<Box<dyn Fn(State) -> bool + Send + Drop>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(State) -> bool + Send + Drop>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|_| false))))
 }
 
 // command-palette.tsx options from live state: enabled gating
 // (stash/redo/queued/tabs/media) follows the command layers, so
 // the open and filter-rebuild paths share one construction.
-pub fn palette_dialog_of<T1>(state: State, filter: Option<String>, remote_session: Option<T1>, searching: Option<bool>) -> crate::tui_dialog::State {
-    let filter = filter.unwrap_or_else(|| "".to_string());
-    let searching = searching.unwrap_or_else(|| false);
-    let mut tui = tui(state);
-    crate::tui_dialog::command_palette(tui.theme, tui.color_enabled, ((|__a0| list_map((|c: crate::tui_dialog::Command| {
-        if (crate::tui_keybind::keys_for(state.screens.keybinds, c.id) == Vec::new()) {
+
+pub fn palette_dialog_of(
+    state: State,
+    filter: Option<String>,
+    remote_session: Option<crate::tui_dialog::SessionEntry>,
+    searching: Option<bool>,
+) -> crate::tui_dialog::State {
+    let filter = filter.unwrap_or_default();
+    let searching = searching.unwrap_or(false);
+    let tui_state = tui(state.clone());
+    let commands = list_map(
+        |mut c: crate::tui_dialog::Command| {
+            if !crate::tui_keybind::keys_for(
+                state.screens.keybinds.clone(),
+                c.id.clone(),
+            )
+            .is_empty()
+            {
+                c.shortcut = crate::tui_dialog::shortcut_labels_all(
+                    state.screens.keybinds.clone(),
+                    c.id.clone(),
+                )
+                .unwrap_or_default();
+            }
             c
-        } else {
-            { let mut __r = c; __r.shortcut = ((crate::tui_dialog::shortcut_labels_all(state.screens.keybinds, c.id))).unwrap_or("".to_string()); __r }
-        }
-    }), __a0))((|__a0| list_filter((|c: crate::tui_dialog::Command| {
-        match (c.id).as_str() {
-            "diff.open" => !((diff_plugin_disabled(state))),
-            "stats.open" => !((list_mem("opencode.stats".to_string(), state.plugin_disabled))),
-            "session.aside" => !((list_mem("opencode.btw".to_string(), state.plugin_disabled))),
-            "plugins.list" => !((list_mem("opencode.plugins".to_string(), state.plugin_disabled))),
-            _ => true,
-        }
-    }), __a0))(state.commands))), (is_home(state)), (list_map((|setting: crate::tui_dialogs::Setting| {
-        crate::tui_dialog::TuiDialog {
-            setting_id: crate::tui_dialogs::setting_id(setting),
-            setting_title: setting.title,
-            setting_category: setting.category,
-            setting_keywords: setting.keywords,
-        }
-    }), crate::tui_dialogs::settings)), { (tui.compaction_fold && let (_, view, _, offset) = transcript_geometry(state);
- // command-palette.tsx footer = shortcuts.all(command.id):
- // the live keybind registry, leader expanded, every bound
- // key -- a rebind (or "none") changes the footer, and
- // commands whose binding was never hardcoded (rename
- // ctrl+r, find ctrl+x f,super+f, ...) show theirs.
- // Commands with no registry entry keep their own bind.
-    (|__a0| list_exists((|span: crate::tui_message::SummarySpan| {
-        (((((span.span_key).len() as i64 > 11) && (str_sub(&span.span_key, 0, 11) == "compaction:".to_string())) && ((span.span_offset + 1) < (offset + view))) && (((span.span_offset + span.span_height) + 1) > offset))
-    }), __a0))(group_summary_spans_of(state))) }, ((stuck_header_of(state) != None)), ((((((session_find(state) && !((is_home(state)))) && !((awaiting_visible_permission(state)))) && (visible_form(state) == None)) && (location_unavailable(state) == None)) && !((composer_visible(state))))), ((((!((awaiting_visible_permission(state))) && (visible_form(state) == None)) && (location_unavailable(state) == None)) && !((composer_visible(state))))), ((session_gallery_nonempty_hook().lock().clone())(state)), ((state.pip_item != None)), ((state.screens.highlights_items != Vec::new())), { let mut layout = layout(state);
- // routes/session actions.rs find_enabled: the experiment
- // and a mounted prompt (not home, no permission/form
- // replacing it, location present)
- // prompt/editor.rs shown(): the textarea is hidden while a
- // permission/form replaces the prompt or the location is
- // missing
- // routes/session/sidebar.rs toggle_title(place): the
- // palette says what the toggle will do, from where the
- // sidebar actually is -- narrow auto / config hide /
- // child / a right pane holding the slot all read
- // "Show sidebar" even though the legacy visible flag
- // is still true; a child shows its own sidebar
-    (sidebar_floating_shown(state) || (((((((!((is_home(state)))) && (state.screens.plugin_panel == None)) && (!(state.terminal_active))) && (!((diff_panel_open(state))))) && (((layout.sidebar_width > 0) || layout.sidebar_overlay))) && sidebar_shown_at((width(state)), layout.tabs_width, state)))) }, state.terminal_active, ((tabs_toggle_available(state) && !(state.media_viewer))), (rail_hidden(state)), ((state.screens.experiments_flag_enabled)("rich_media".to_string())), (palette_has_media_attachments(state)), ((editor_context_visible(state) != None)), ((state.input.text != "".to_string())), ((state.screens.stash_entries != Vec::new())), ((tui.session.revert != None)), ((queued_for_current(state) != Vec::new())), state.session_tabs_enabled, ((state.sessions != Vec::new())), ((model_variants_of(state, tui.provider, tui.model) != Vec::new())), (models_connected(state)), state.sessions, (palette_projects(state)), filter, remote_session, searching)
-}
-
-// permission.rs waiting: pending requests in the viewed
-// session's subtree, the shown one included
-pub fn permission_waiting(state: State) -> bool {
-    let root_of = |id| {
-        fn go<T1, R>(seen: T1, id: String) -> R {
-            if list_mem(id, seen) {
-                id
-            } else {
-                match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == id)), state.sessions) {
-                    Some { parent_id: Some(parent), .. } if (parent != "".to_string()) => go((list_cons(id, seen)), parent),
-                    _ => id,
-                }
-            }
-        }
-        go(Vec::new(), id)
-    };
-    let mut viewed = root_of((crate::session::id((tui(state)).session)));
-    (|__a0| max(1, __a0))((|__a0| list_length(__a0))((|__a0| list_filter((|request: crate::permission::Request| (root_of(request.session_id) == viewed)), __a0))(crate::permission::pending_requests())))
-}
-
-// dialog-session-list.tsx sessionStatusGutter: attention
-// (permission "!" over question "?") and running read the whole
-// session family, not just the root row; the snapshot gutter only
-// knows the row's own permission/running state, and a pending
-// question lives in this state (form_owner). Slot numbers stay
-// the fallback in Tui_dialog.session_options.
-pub fn sessions_with_gutters<R>(state: State) -> R {
-    let root_of = |id| {
-        fn go<T1, R>(seen: T1, id: String) -> R {
-            if list_mem(id, seen) {
-                id
-            } else {
-                match list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == id)), state.sessions) {
-                    Some { parent_id: Some(parent), .. } if (parent != "".to_string()) => go((list_cons(id, seen)), parent),
-                    _ => id,
-                }
-            }
-        }
-        go(Vec::new(), id)
-    };
-    let family_has = |root, predicate| {
-        list_exists((|entry: crate::tui_dialog::SessionEntry| ((root_of(entry.id) == root) && predicate(entry))), state.sessions)
-    };
-    list_map({ |entry: crate::tui_dialog::SessionEntry| {
-        let mut root = root_of(entry.id);
-  // tabs::status reads the family of the session's root, so
-  // an exact-id child row shows its family's attention
-        let mut gutter = if (family_has(root, (|e| (e.gutter == Some("!".to_string())))) || ((((state.permission_owner != None) && (root_of(((state.permission_owner).unwrap_or("".to_string()))) == root)) && (state.live.permission != None)))) {
-            Some("!".to_string())
-        } else {
-            if (((state.form_owner != None) && (root_of(((state.form_owner).unwrap_or("".to_string()))) == root)) && (state.form_prompt != None)) {
-                Some("?".to_string())
-            } else {
-                if ((family_has(root, (|e| (e.gutter == Some("\u{25d0}".to_string())))) || family_has(root, (|e| drive_running(e.id)))) || (((root_of((crate::session::id((tui(state)).session))) == root) && is_running(state)))) { Some("\u{25d0}".to_string()) } else { None }
-            }
-        };
-        match gutter {
-            Some(_) => { let mut __r = entry; __r.gutter = gutter; __r },
-            None => { let mut __r = entry; __r.gutter = None; __r },
-        }
-    } }, state.sessions)
-}
-
-// dialog-open.tsx options(): the session pool is reactive --
-// attention (family permission/question), running (family) and
-// open-tab membership read live tab/session state at build time,
-// and a nonempty filter widens recents to the whole pool. The
-// screens snapshot only carries the recent-50 rows, so enrich
-// them here on every build/rebuild.
-pub fn open_picker_dialog(state: State, filter: String) -> State {
-    let mut tui = tui(state);
-    let mut theme = tui.theme;
-    let mut color_enabled = tui.color_enabled;
-    match state.open_view_project {
-        Some(project_id) => {
-            let mut project = list_find_opt((|p: crate::tui_screens::OpenProject| (p.project_id == Some(project_id))), state.screens.open_projects);
-            let mut directories = ((list_assoc_opt(project_id, state.screens.open_worktrees))).unwrap_or(Vec::new());
-            crate::tui_screens::open_worktrees_dialog(theme, color_enabled, (width(state)), state.screens.home, ((project).and_then((|p| p.name))), (match project {
-                Some(p) => p.canonical,
-                None => tui.directory,
-            }), tui.directory, directories)
         },
+        list_filter(
+            |c: crate::tui_dialog::Command| match c.id.as_str() {
+                "diff.open" => !diff_plugin_disabled(state.clone()),
+                "stats.open" => {
+                    !list_mem("opencode.stats".to_string(), state.plugin_disabled.clone())
+                }
+                "session.aside" => {
+                    !list_mem("opencode.btw".to_string(), state.plugin_disabled.clone())
+                }
+                "plugins.list" => !list_mem(
+                    "opencode.plugins".to_string(),
+                    state.plugin_disabled.clone(),
+                ),
+                _ => true,
+            },
+            state.commands.clone(),
+        ),
+    );
+    let settings = list_map(
+        |setting: crate::tui_dialogs::Setting| crate::tui_dialog::TuiDialog {
+            setting_id: crate::tui_dialogs::setting_id(&setting),
+            setting_title: setting.title.clone(),
+            setting_category: setting.category.clone(),
+            setting_keywords: setting.keywords.clone(),
+        },
+        crate::tui_dialogs::settings(),
+    );
+    let (_, view, _, offset) = transcript_geometry(state.clone());
+    let has_compaction_fold = tui_state.compaction_fold
+        && list_exists(
+            |span: crate::tui_message::SummarySpan| {
+                span.span_key.len() > 11
+                    && str_sub(&span.span_key, 0, 11) == "compaction:".to_string()
+                    && span.span_offset + 1 < offset + view
+                    && span.span_offset + span.span_height + 1 > offset
+            },
+            group_summary_spans_of(state.clone()),
+        );
+    let prompt_shown = !awaiting_visible_permission(state.clone())
+        && visible_form(state.clone()).is_none()
+        && location_unavailable(state.clone()).is_none()
+        && !composer_visible(state.clone());
+    let layout_state = layout(state.clone());
+    let sidebar_open = sidebar_floating_shown(state.clone())
+        || (!is_home(state.clone())
+            && state.screens.plugin_panel.is_none()
+            && !state.terminal_active
+            && !diff_panel_open(state.clone())
+            && (layout_state.sidebar_width > 0 || layout_state.sidebar_overlay)
+            && sidebar_shown_at(
+                width(state.clone()),
+                layout_state.tabs_width,
+                state.clone(),
+            ));
+    crate::tui_dialog::command_palette(
+        tui_state.theme.clone(),
+        tui_state.color_enabled,
+        commands,
+        is_home(state.clone()),
+        settings,
+        has_compaction_fold,
+        stuck_header_of(state.clone()).is_some(),
+        session_find(state.clone())
+            && !is_home(state.clone())
+            && prompt_shown,
+        prompt_shown,
+        (*session_gallery_nonempty_hook().lock())(state.clone()),
+        state.pip_item.is_some(),
+        !state.screens.highlights_items.is_empty(),
+        sidebar_open,
+        state.terminal_active,
+        tabs_toggle_available(state.clone()) && !state.media_viewer,
+        rail_hidden(state.clone()),
+        (state.screens.experiments_flag_enabled)("rich_media".to_string()),
+        palette_has_media_attachments(state.clone()),
+        editor_context_visible(state.clone()).is_some(),
+        !state.input.text.is_empty(),
+        !state.screens.stash_entries.is_empty(),
+        tui_state.session.revert.is_some(),
+        !queued_for_current(state.clone()).is_empty(),
+        state.session_tabs_enabled,
+        !state.sessions.is_empty(),
+        !model_variants_of(
+            state.clone(),
+            tui_state.provider.clone(),
+            tui_state.model.clone(),
+        )
+        .is_empty(),
+        models_connected(state.clone()),
+        state.sessions.clone(),
+        palette_projects(state.clone()),
+        filter,
+        remote_session,
+        searching,
+    )
+}
+
+pub fn permission_waiting(state: State) -> i64 {
+    fn root_of(state: &State, id: String) -> String {
+        let mut seen: Vec<String> = Vec::new();
+        let mut id = id;
+        loop {
+            if list_mem(id.clone(), seen.clone()) {
+                return id;
+            }
+            match list_find_opt(
+                |entry: crate::tui_dialog::SessionEntry| entry.id == id,
+                state.sessions.clone(),
+            ) {
+                Some(entry) => match entry.parent_id.clone() {
+                    Some(parent) if !parent.is_empty() => {
+                        seen = list_cons(id.clone(), seen);
+                        id = parent;
+                    }
+                    _ => return id,
+                },
+                None => return id,
+            }
+        }
+    }
+    let viewed = root_of(&state, crate::session::id(&tui(state.clone()).session));
+    let count = list_length(list_filter(
+        |request: crate::permission::Request| {
+            root_of(&state, request.session_id.clone()) == viewed
+        },
+        crate::permission::pending_requests(),
+    ));
+    std::cmp::max(1, count)
+}
+
+
+pub fn sessions_with_gutters(
+    state: State,
+) -> Vec<crate::tui_dialog::SessionEntry> {
+    fn root_of(state: &State, id: String) -> String {
+        let mut seen: Vec<String> = Vec::new();
+        let mut id = id;
+        loop {
+            if list_mem(id.clone(), seen.clone()) {
+                return id;
+            }
+            match list_find_opt(
+                |entry: crate::tui_dialog::SessionEntry| entry.id == id,
+                state.sessions.clone(),
+            ) {
+                Some(entry) => match entry.parent_id.clone() {
+                    Some(parent) if !parent.is_empty() => {
+                        seen = list_cons(id.clone(), seen);
+                        id = parent;
+                    }
+                    _ => return id,
+                },
+                None => return id,
+            }
+        }
+    }
+    let viewed_root =
+        root_of(&state, crate::session::id(&tui(state.clone()).session));
+    let running = is_running(state.clone());
+    list_map(
+        |mut entry: crate::tui_dialog::SessionEntry| {
+            let root = root_of(&state, entry.id.clone());
+            let family_has = |predicate: &dyn Fn(&crate::tui_dialog::SessionEntry) -> bool| {
+                state.sessions.iter().any(|e| {
+                    root_of(&state, e.id.clone()) == root && predicate(e)
+                })
+            };
+            entry.gutter = if family_has(&|e| e.gutter == Some("!".to_string()))
+                || (state.permission_owner.is_some()
+                    && root_of(
+                        &state,
+                        state.permission_owner.clone().unwrap_or_default(),
+                    ) == root
+                    && state.live.permission.is_some())
+            {
+                Some("!".to_string())
+            } else if state.form_owner.is_some()
+                && root_of(&state, state.form_owner.clone().unwrap_or_default())
+                    == root
+                && state.form_prompt.is_some()
+            {
+                Some("?".to_string())
+            } else if family_has(&|e| e.gutter == Some("\u{25d0}".to_string()))
+                || family_has(&|e| drive_running(e.id.clone()))
+                || (viewed_root == root && running)
+            {
+                Some("\u{25d0}".to_string())
+            } else {
+                None
+            };
+            entry
+        },
+        state.sessions.clone(),
+    )
+}
+
+
+pub fn open_picker_dialog(
+    state: State,
+    filter: String,
+) -> crate::tui_dialog::State {
+    let tui_state = tui(state.clone());
+    match state.open_view_project.clone() {
+        Some(project_id) => {
+            let project = list_find_opt(
+                |p: crate::tui_screens::OpenProject| {
+                    p.project_id == Some(project_id.clone())
+                },
+                state.screens.open_projects.clone(),
+            );
+            let directories = list_assoc_opt(
+                project_id.clone(),
+                state.screens.open_worktrees.clone(),
+            )
+            .unwrap_or_default();
+            crate::tui_screens::open_worktrees_dialog(
+                tui_state.theme.clone(),
+                tui_state.color_enabled,
+                width(state.clone()),
+                state.screens.home,
+                project.clone().and_then(|p| p.name),
+                match project {
+                    Some(p) => p.canonical.clone(),
+                    None => tui_state.directory.clone(),
+                },
+                tui_state.directory.clone(),
+                directories,
+            )
+        }
         None => {
-            let mut tab_ids = if state.session_tabs_enabled {
-                (|__a0| list_map((|tab: crate::tui_sidebar::Tab| tab.session_id), __a0))((|__a0| list_filter((|tab: crate::tui_sidebar::Tab| !(tab.draft)), __a0))(state.tabs.tabs))
+            let tab_ids = if state.session_tabs_enabled {
+                list_map(
+                    |tab: crate::tui_sidebar::Tab| tab.session_id,
+                    list_filter(
+                        |tab: crate::tui_sidebar::Tab| !tab.draft,
+                        state.tabs.tabs.clone(),
+                    ),
+                )
             } else {
                 Vec::new()
             };
-            let mut gutter_of = (|__a0| list_filter_map((|entry: crate::tui_dialog::SessionEntry| (entry.gutter).map((|glyph| (entry.id, glyph)))), __a0))(sessions_with_gutters(state));
-   // matched resource: an exact session id in the filter is
-   // looked up in the loaded sessions and appended to the
-   // recent pool, exempt from the child/archived drop, even
-   // when it is not a recent root session
-            let (pool, matched_id) = crate::tui_screens::open_pool_with_matched(filter, state.screens.open_sessions, state.sessions, state.screens.open_projects);
-            let mut matched_id = match matched_id {
-                id @ Some(_) => id,
-                None => state.screens.open_matched_id,
+            let gutter_of = list_filter_map(
+                |entry: crate::tui_dialog::SessionEntry| {
+                    entry.gutter.clone().map(|glyph| (entry.id.clone(), glyph))
+                },
+                sessions_with_gutters(state.clone()),
+            );
+            let (pool, matched_id) = crate::tui_screens::open_pool_with_matched(
+                filter.clone(),
+                state.screens.open_sessions.clone(),
+                state.sessions.clone(),
+                state.screens.open_projects.clone(),
+            );
+            let matched_id = match matched_id {
+                Some(id) => Some(id),
+                None => state.screens.open_matched_id.clone(),
             };
-            let mut sessions = (|__a0| list_map({ |session: crate::tui_screens::OpenSession| {
-                let mut glyph = list_assoc_opt(session.session_id, gutter_of);
-                {
-                    let mut __r = session;
-                    __r.in_tab = list_mem(session.session_id, tab_ids);
-                    __r.attention = ((session.attention || (glyph == Some("!".to_string()))) || (glyph == Some("?".to_string())));
-                    __r.running = ((session.running || (glyph == Some("◐".to_string()))) || drive_running(session.session_id));
-                    __r
-                }
-            } }, __a0))(pool);
-            crate::tui_screens::open_dialog(theme, color_enabled, (width(state)), gutter_of, (crate::tui_dialog::shortcut_label(state.screens.keybinds, "session.list".to_string())), ((|__a0| (__a0).map((|p: crate::tui_screens::OpenProject| p.canonical)))((|__a0| list_find_opt((|p: crate::tui_screens::OpenProject| (p.project_id == Some(state.screens.workspace_project_id))), __a0))(state.screens.open_projects))), ((unix_gettimeofday() * 1000.0)), state.screens.home, tui.directory, (Some((crate::session::id(tui.session)))), filter, matched_id, sessions, state.screens.open_projects)
-        },
+            let sessions = list_map(
+                |mut session: crate::tui_screens::OpenSession| {
+                    let glyph =
+                        list_assoc_opt(session.session_id.clone(), gutter_of.clone());
+                    session.in_tab =
+                        list_mem(session.session_id.clone(), tab_ids.clone());
+                    session.attention = session.attention
+                        || glyph == Some("!".to_string())
+                        || glyph == Some("?".to_string());
+                    session.running = session.running
+                        || glyph == Some("\u{25d0}".to_string())
+                        || drive_running(session.session_id.clone());
+                    session
+                },
+                pool,
+            );
+            crate::tui_screens::open_dialog(
+                tui_state.theme.clone(),
+                tui_state.color_enabled,
+                width(state.clone()),
+                gutter_of,
+                crate::tui_dialog::shortcut_label(
+                    state.screens.keybinds.clone(),
+                    "session.list".to_string(),
+                ),
+                list_find_opt(
+                    |p: crate::tui_screens::OpenProject| {
+                        p.project_id == state.screens.workspace_project_id
+                    },
+                    state.screens.open_projects.clone(),
+                )
+                .map(|p| p.canonical),
+                unix_gettimeofday() * 1000.0,
+                state.screens.home,
+                tui_state.directory.clone(),
+                Some(crate::session::id(&tui_state.session)),
+                filter,
+                matched_id,
+                sessions,
+                state.screens.open_projects.clone(),
+            )
+        }
     }
 }
+

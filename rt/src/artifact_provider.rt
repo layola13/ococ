@@ -12,7 +12,7 @@ use crate::json::Json;
 use std::sync::{Mutex, OnceLock};
 
 // plugin/effect/artifact.ts ArtifactPublishInput
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct PublishInput {
     pub id: String,
     pub title: String,
@@ -31,7 +31,7 @@ pub struct PublishInput {
 
 // plugin/effect/artifact.ts ArtifactTarget: where publishing
 // would go for this artifact right now.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Target {
     pub id: String,
     pub title: String,
@@ -40,12 +40,13 @@ pub struct Target {
 
 // ArtifactPublished: the url, and the receipt saved with the
 // artifact and passed back to every later call.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Published {
     pub url: Option<String>,
     pub receipt: Option<Json>,
 }
 
+#[derive(Drop)]
 pub struct Provider {
     pub id: String,
     pub name: String,
@@ -55,14 +56,15 @@ pub struct Provider {
     pub prompt: String,
     /* Where publishing goes, for the artifact_publish permission
        resource [<destination>:<visibility>]. */
-    pub destination: Box<dyn Fn(&Target) -> Result<String, String> + Send + Sync>,
-    pub create: Box<dyn Fn(&PublishInput) -> Result<Published, String> + Send + Sync>,
-    pub update: Box<dyn Fn(&str, &PublishInput) -> Result<Published, String> + Send + Sync>,
+    pub destination: Box<dyn Fn(&Target) -> Result<String, String> + Send + Sync + Drop>,
+    pub create: Box<dyn Fn(&PublishInput) -> Result<Published, String> + Send + Sync + Drop>,
+    pub update: Box<dyn Fn(&str, &PublishInput) -> Result<Published, String> + Send + Sync + Drop>,
     pub read:
-        Box<dyn Fn(&str, Option<&Json>) -> Result<Vec<(String, String)>, String> + Send + Sync>,
-    pub delete: Box<dyn Fn(&str, Option<&Json>) -> Result<(), String> + Send + Sync>,
+        Box<dyn Fn(&str, Option<&Json>) -> Result<Vec<(String, String)>, String> + Send + Sync + Drop>,
+    pub delete: Box<dyn Fn(&str, Option<&Json>) -> Result<(), String> + Send + Sync + Drop>,
 }
 
+#[derive(Drop)]
 pub struct Registry {
     pub providers: Vec<Provider>,
     pub default_id: Option<String>,
@@ -284,7 +286,7 @@ pub fn workspace_of(credential: &Option<CredentialValue>) -> Result<String, Stri
    (status, body). Headers/credential are the host's concern. */
 // OCaml labelled args ~method_ ~path ~body become positional here.
 pub type ConsoleTransport =
-    Box<dyn Fn(&str, &str, Option<&str>) -> Result<(i64, String), String> + Send + Sync>;
+    Box<dyn Fn(&str, &str, Option<&str>) -> Result<(i64, String), String> + Send + Sync + Drop>;
 
 pub fn problem_of(body: &str) -> (Option<String>, Option<String>) {
     match crate::json::parse(body) {
@@ -488,10 +490,10 @@ pub fn console_publish(
    the host into [wakes_session]). */
 pub fn console_provider(
     transport: std::sync::Arc<ConsoleTransport>,
-    credential: Box<dyn Fn() -> Option<CredentialValue> + Send + Sync>,
-    storage_get: std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
-    storage_set: std::sync::Arc<dyn Fn(&str, &str) + Send + Sync>,
-    storage_remove: Box<dyn Fn(&str) + Send + Sync>,
+    credential: Box<dyn Fn() -> Option<CredentialValue> + Send + Sync + Drop>,
+    storage_get: std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync + Drop>,
+    storage_set: std::sync::Arc<dyn Fn(&str, &str) + Send + Sync + Drop>,
+    storage_remove: Box<dyn Fn(&str) + Send + Sync + Drop>,
     wakes: bool,
 ) -> Provider {
     fn slug_key(id: &str) -> String {
@@ -506,7 +508,8 @@ pub fn console_provider(
             }
         }
     };
-    let slug_of = std::sync::Arc::new(slug_of);
+    let slug_of: std::sync::Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync + Drop> =
+        std::sync::Arc::new(slug_of);
     Provider {
         id: console_provider_id.to_string(),
         name: "OpenCode Console".to_string(),

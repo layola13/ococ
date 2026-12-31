@@ -64,26 +64,27 @@ pub fn ignore_sigpipe() {
 
 // Interior-mutable cell for OCaml mutable record fields shared
 // across threads (the client record). get() clones.
+#[derive(Drop)]
 pub struct Mut<T>(Mutex<T>);
 
 impl<T> Mut<T> {
     pub fn new(value: T) -> Self {
         Mut(Mutex::new(value))
     }
-    pub fn set(&self, value: T) {
-        *self.0.lock().unwrap() = value;
+    pub fn set(&self, value: T) where T: Drop {
+        *self.0.lock() = value;
     }
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        f(&self.0.lock().unwrap())
+        f(&self.0.lock())
     }
     pub fn with_mut<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        f(&mut self.0.lock().unwrap())
+        f(&mut self.0.lock())
     }
 }
 
 impl<T: Clone> Mut<T> {
     pub fn get(&self) -> T {
-        self.0.lock().unwrap().clone()
+        self.0.lock().clone()
     }
 }
 
@@ -134,13 +135,13 @@ pub fn fields_of(value: &Json) -> Option<&Vec<(String, Json)>> {
 
 // ---------- errors ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Challenge {
     pub resource_metadata_url: Option<String>,
     pub scope: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum McpRemoteError {
     NeedsAuth {
         server: String,
@@ -168,7 +169,7 @@ pub enum McpRemoteError {
     Transport(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct ConnectError {
     pub error: McpRemoteError,
     pub refusal: Option<crate::mcp::ConnectRefusal>,
@@ -200,7 +201,7 @@ pub fn error_to_string(error: &McpRemoteError) -> String {
 pub fn status_of_error(error: &McpRemoteError) -> crate::mcp::Status {
     match error {
         McpRemoteError::NeedsAuth { message, .. } => {
-            crate::mcp::Status::NeedsAuth(message.clone())
+            crate::mcp::Status::Needs_auth(message.clone())
         }
         error => crate::mcp::Status::Failed(error_to_string(error)),
     }
@@ -296,7 +297,7 @@ pub fn challenge_of_headers(headers: &[(String, String)]) -> Challenge {
 
 // ---------- URL helpers ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct UrlParts {
     pub scheme: String,
     pub authority: String,

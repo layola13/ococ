@@ -1,18 +1,573 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn message_chunks_tagged<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, width: T30, messages: T31) /* RT-TODO: labelled/optional params */ {
-message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
-    expanded_groups markdown animations frame agent_colors session_agent new_designs
-    model_name duration copy_icons copied_id diff_view diff_wrap
-    verbosity grouping compaction_fold find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages
-  map_tail (|(message, _, lines)| (message, lazy_force lines))
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+use super::AnchorTarget::*;
+// ----- shared helpers for the tui_message parts (OCaml stdlib mapping) -----
+// RT-TODO: compile-phase shims with OCaml semantics; replace with std
+// equivalents / inline as call sites are concretized. Buffer is String
+// (mutable via &mut), lists are Vec, Hashtbl is HashMap, char is u8.
+pub type Buffer = String;
+pub fn list_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn list_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn list_rev_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.reverse(); a.extend(b); a }
+pub fn list_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> U { xs.into_iter().map(|x| f(x)).collect() }
+pub fn list_mapi<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(i64, T) -> U { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn list_filter<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(T) -> bool { xs.into_iter().filter(|x| f(x.clone())).collect() }
+pub fn list_filteri<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(i64, T) -> bool { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x.clone())).map(|(_, x)| x).collect() }
+pub fn list_filter_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Option<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+pub fn list_find_opt<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> Option<T> where F: FnMut(T) -> bool { xs.into_iter().find(|x| f(x.clone())) }
+pub fn list_find_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Option<U> where F: FnMut(T) -> Option<U> { xs.into_iter().find_map(|x| f(x)) }
+pub fn list_exists<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().any(|x| f(x)) }
+pub fn list_for_all<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().all(|x| f(x)) }
+pub fn list_mem<T: PartialEq + Drop>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_length<T: Drop>(xs: &Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_rev<T: Drop>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn list_rev_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> U { xs.into_iter().rev().map(|x| f(x)).collect() }
+pub fn list_concat<T: Drop>(xss: Vec<Vec<T>>) -> Vec<T> { xss.into_iter().flatten().collect() }
+pub fn list_concat_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
+pub fn list_fold_left<F: Drop, A: Drop, T: Drop>(mut f: F, init: A, xs: Vec<T>) -> A where F: FnMut(A, T) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
+pub fn list_fold_right<F: Drop, T: Drop, A: Drop>(mut f: F, xs: Vec<T>, init: A) -> A where F: FnMut(T, A) -> A { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn list_iter<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) where F: FnMut(T) { for x in xs { f(x) } }
+pub fn list_iteri<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) where F: FnMut(i64, T) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x) } }
+pub fn list_nth<T: Clone + Drop>(xs: &Vec<T>, n: i64) -> T { xs[n as usize].clone() }
+pub fn list_nth_opt<T: Clone + Drop>(xs: &Vec<T>, n: i64) -> Option<T> { if n < 0 { None } else { xs.get(n as usize).cloned() } }
+pub fn list_hd<T: Clone + Drop>(xs: &Vec<T>) -> T { xs[0].clone() }
+pub fn list_tl<T: Clone + Drop>(xs: &Vec<T>) -> Vec<T> { xs[1..].to_vec() }
+pub fn list_init<F: Drop, T: Drop>(n: i64, mut f: F) -> Vec<T> where F: FnMut(i64) -> T { (0..n).map(|i| f(i)).collect() }
+pub fn list_sort<F: Drop, T: Drop>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> where F: FnMut(&T, &T) -> i64 { xs.sort_by(|a, b| cmp(a, b).cmp(&0)); xs }
+pub fn list_sort_uniq<F: Drop, T: PartialEq + Drop>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> where F: FnMut(&T, &T) -> i64 { xs.sort_by(|a, b| cmp(a, b).cmp(&0)); xs.dedup(); xs }
+pub fn list_partition<F: Drop, T: Clone + Drop>(mut f: F, xs: Vec<T>) -> (Vec<T>, Vec<T>) where F: FnMut(T) -> bool { xs.into_iter().partition(|x| f(x.clone())) }
+pub fn string_length(s: &str) -> i64 { s.len() as i64 }
+pub fn string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
+pub fn string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+pub fn string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+pub fn string_contains(s: &str, c: u8) -> bool { s.as_bytes().contains(&c) }
+pub fn string_index_opt(s: &str, c: u8) -> Option<i64> { s.as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
+pub fn string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.as_bytes()[from as usize..].iter().position(|b| *b == c).map(|i| from + i as i64) }
+pub fn string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64) }
+pub fn string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
+pub fn string_trim(s: &str) -> String { s.trim().to_string() }
+pub fn string_map<F: Drop>(mut f: F, s: &str) -> String where F: FnMut(u8) -> u8 { s.bytes().map(|b| f(b) as char).collect() }
+pub fn string_iter<F: Drop>(mut f: F, s: &str) where F: FnMut(u8) { for b in s.bytes() { f(b) } }
+pub fn string_iteri<F: Drop>(mut f: F, s: &str) where F: FnMut(i64, u8) { for (i, b) in s.bytes().enumerate() { f(i as i64, b) } }
+pub fn string_exists<F: Drop>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().any(|b| f(b)) }
+pub fn string_for_all<F: Drop>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().all(|b| f(b)) }
+pub fn string_of_int(v: i64) -> String { v.to_string() }
+pub fn string_of_bool(v: bool) -> String { v.to_string() }
+pub fn int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string: {}", s)) }
+pub fn int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn int_of_float(v: f64) -> i64 { v as i64 }
+pub fn float_of_int(v: i64) -> f64 { v as f64 }
+pub fn float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn float_sign_bit(v: f64) -> bool { v.is_sign_negative() }
+pub fn float_round(v: f64) -> f64 { v.round() }
+pub fn float_pow(a: f64, b: f64) -> f64 { a.powf(b) }
+pub fn float_infinity() -> f64 { f64::INFINITY }
+pub fn float_neg_infinity() -> f64 { f64::NEG_INFINITY }
+pub fn float_frexp(v: f64) -> (f64, i64) { if v == 0.0 { (0.0, 0) } else { let e = v.abs().log2().floor() as i64 + 1; (v / 2f64.powi(e as i32), e) } }
+pub fn char_code(c: u8) -> i64 { c as i64 }
+pub fn char_chr(v: i64) -> u8 { v as u8 }
+pub fn char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn option_value<T: Drop>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
+pub fn option_map<F: Drop, T: Drop, U: Drop>(mut f: F, opt: Option<T>) -> Option<U> where F: FnMut(T) -> U { opt.map(|x| f(x)) }
+pub fn option_get<T: Drop>(opt: Option<T>) -> T { opt.expect("Option.get: None") }
+pub fn option_bind<F: Drop, T: Drop, U: Drop>(opt: Option<T>, mut f: F) -> Option<U> where F: FnMut(T) -> Option<U> { opt.and_then(|x| f(x)) }
+pub fn buffer_create(_n: i64) -> Buffer { String::new() }
+pub fn buffer_contents(b: &Buffer) -> String { b.clone() }
+pub fn buffer_length(b: &Buffer) -> i64 { b.len() as i64 }
+pub fn buffer_clear(b: &mut Buffer) { b.clear() }
+pub fn buffer_add_string(b: &mut Buffer, s: &str) { b.push_str(s) }
+pub fn buffer_add_char(b: &mut Buffer, c: u8) { b.push(c as char) }
+pub fn buffer_add_substring(b: &mut Buffer, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]) }
+pub fn buffer_add_utf_8_uchar(b: &mut Buffer, cp: i64) { if let Some(c) = char::from_u32(cp as u32) { b.push(c) } }
+pub fn hashtbl_create<K: std::hash::Hash + Eq + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> Option<V> { t.get(k).cloned() }
+pub fn hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: &K) { t.remove(k); }
+pub fn hashtbl_clear<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>) { t.clear() }
+pub fn hashtbl_length<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn hashtbl_copy<K: Clone + std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
+pub fn hashtbl_fold<F: Drop, K: std::hash::Hash + Eq + Drop, V: Drop, A: Drop>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A where F: FnMut(&K, &V, A) -> A { let mut acc = init; for (k, v) in t { acc = f(k, v, acc); } acc }
+pub fn hashtbl_hash<T: std::hash::Hash>(v: &T) -> i64 { use std::hash::Hasher; let mut h = std::collections::hash_map::DefaultHasher::new(); v.hash(&mut h); (h.finish() & 0x3fff_ffff) as i64 }
+pub fn array_make<T: Clone + Drop>(n: i64, v: T) -> Vec<T> { vec![v; n as usize] }
+pub fn array_of_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs }
+pub fn array_to_list<T: Drop>(xs: Vec<T>) -> Vec<T> { xs }
+pub fn array_length<T: Drop>(xs: &Vec<T>) -> i64 { xs.len() as i64 }
+pub fn array_map<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> U { xs.into_iter().map(|x| f(x)).collect() }
+pub fn array_mapi<F: Drop, T: Drop, U: Drop>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(i64, T) -> U { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn array_iteri<F: Drop, T: Drop>(mut f: F, xs: Vec<T>) where F: FnMut(i64, T) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x) } }
+pub fn array_init<F: Drop, T: Drop>(n: i64, mut f: F) -> Vec<T> where F: FnMut(i64) -> T { (0..n).map(|i| f(i)).collect() }
+pub fn array_fold_left<F: Drop, A: Drop, T: Drop>(mut f: F, init: A, xs: Vec<T>) -> A where F: FnMut(A, T) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
+pub fn ignore<T: Drop>(_x: T) {}
+pub fn max<T: PartialOrd + Drop>(a: T, b: T) -> T { if a >= b { a } else { b } }
+pub fn min<T: PartialOrd + Drop>(a: T, b: T) -> T { if a <= b { a } else { b } }
+pub fn abs(v: i64) -> i64 { if v < 0 { -v } else { v } }
+pub fn fst<A: Drop, B: Drop>(p: (A, B)) -> A { p.0 }
+pub fn snd<A: Drop, B: Drop>(p: (A, B)) -> B { p.1 }
+
+#[derive(Drop)]
+pub struct DigestEnv<'a> {
+    pub de_ctx: &'a RenderCtx,
+    pub de_theme: &'a crate::tui_theme::Tui_theme,
+    pub de_find_counts: &'a Option<(FindView, std::collections::HashMap<String, i64>)>,
+    pub de_model_names: &'a Vec<(String, String, String)>,
+    pub de_subagent_costs: &'a Vec<(String, f64)>,
+    pub de_subagent_running: &'a Vec<String>,
+    pub de_pending_tools: &'a Vec<(String, bool)>,
+    pub de_local_day: &'a str,
+    pub de_catalog_names: std::cell::RefCell<std::collections::HashMap<(String, String), Option<String>>>,
 }
-pub fn message_chunks<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, messages: T32) /* RT-TODO: labelled/optional params */ {
-message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
-    expanded_groups markdown animations frame agent_colors session_agent new_designs
-    model_name duration copy_icons copied_id diff_view diff_wrap
-    verbosity grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages
-  map_tail (|(_, _, lines)| lazy_force lines)
+
+pub fn catalog_name(env: &DigestEnv, model: &crate::message::ModelRef) -> Option<String> {
+    let key = (model.providerID.clone(), model.id.clone());
+    if let Some(name) = env.de_catalog_names.borrow().get(&key) {
+        return name.clone();
+    }
+    let name = env
+        .de_model_names
+        .iter()
+        .find_map(|(provider, id, name)| {
+            if *provider == model.providerID && *id == model.id {
+                Some(name.clone())
+            } else {
+                None
+            }
+        });
+    env.de_catalog_names.borrow_mut().insert(key, name.clone());
+    name
+}
+
+pub fn external_digest(env: &DigestEnv, message: &crate::message::Message) -> String {
+    use crate::message::AssistantContent;
+    use crate::message::T;
+    use crate::message::ToolState;
+    let ctx = env.de_ctx;
+    /* AssistantFooter colors by the message's own agent and
+       UserMessage's border by the session's agent
+       (context/local.tsx agent.color over the visible-agent
+       list): the resolved color is an external input of those
+       chunks, or a history first rendered before the agent list
+       landed (or before an agent switch) keeps colors[0]. */
+    let resolved = |id: &str| -> String {
+        format!(
+            "|agent:{}",
+            crate::tui_theme::to_hex(agent_color_of(
+                env.de_theme,
+                ctx.rc_new_designs,
+                ctx.rc_agent_colors.clone(),
+                id,
+            ))
+        )
+    };
+    let agent_part = match message {
+        T::Assistant { agent, error: None, .. } => resolved(agent),
+        T::User { .. } => resolved(&ctx.rc_session_agent),
+        _ => String::new(),
+    };
+    let day_part = match message {
+        T::Assistant { error: Some(_), retry: None, .. } => env.de_local_day.to_string(),
+        _ => String::new(),
+    };
+    let catalog_part = if env.de_model_names.is_empty() {
+        String::new()
+    } else {
+        match message {
+            T::Assistant { model, .. } | T::ModelSelected { model, .. } => {
+                match catalog_name(env, model) {
+                    Some(name) => format!("|model:{}", name),
+                    None => String::new(),
+                }
+            }
+            _ => String::new(),
+        }
+    };
+    let find_part = match env.de_find_counts {
+        None => String::new(),
+        Some((find, table)) => {
+            let id = crate::message::id(message);
+            let count = table.get(&id).copied().unwrap_or(0);
+            let found = find.fv_found.as_deref() == Some(id.as_str());
+            if count == 0 && !found {
+                String::new()
+            } else {
+                let current = match &find.fv_current {
+                    Some((mid, part_id, occurrence)) if *mid == id => {
+                        format!("{}:{}", part_id, occurrence)
+                    }
+                    _ => "-".to_string(),
+                };
+                format!("|find:{}:{}:{}:{}", find.fv_query, count, current, found)
+            }
+        }
+    };
+    let subagent_part = if env.de_subagent_costs.is_empty()
+        && env.de_model_names.is_empty()
+        && env.de_subagent_running.is_empty()
+    {
+        String::new()
+    } else {
+        match message {
+            T::Assistant { content, .. } => {
+                let parts: Vec<String> = content
+                    .iter()
+                    .filter_map(|part| match part {
+                        AssistantContent::Tool { name, state, .. }
+                            if canonical_tool_name(name) == "subagent" =>
+                        {
+                            let input = tool_input(state);
+                            let metadata = tool_metadata(state);
+                            let child_id = json_string(&metadata, "sessionID")
+                                .or_else(|| json_string(&metadata, "sessionId"))
+                                .or_else(|| {
+                                    if crate::message::tool_state_status(state) == "error" {
+                                        None
+                                    } else {
+                                        json_string(&input, "sessionID")
+                                    }
+                                });
+                            let cost = match &child_id {
+                                Some(id) => list_assoc_opt(
+                                    id.clone(),
+                                    env.de_subagent_costs.clone(),
+                                )
+                                .unwrap_or(0.0),
+                                None => 0.0,
+                            };
+                            let running = match &child_id {
+                                Some(id) => env.de_subagent_running.contains(id),
+                                None => false,
+                            };
+                            Some(format!(
+                                "{}:{:.4}:{}:{}{}",
+                                child_id.as_deref().unwrap_or("-"),
+                                cost,
+                                running,
+                                subagent_model_label(
+                                    json_string(&input, "model").as_deref(),
+                                    env.de_model_names,
+                                )
+                                .unwrap_or_default(),
+                                /* a completed subagent tool whose child
+                                   still runs renders a spinner: the frame
+                                   is an external input of the chunk, or
+                                   the cached lines freeze the glyph */
+                                if running && ctx.rc_animations {
+                                    format!(":{}", ctx.rc_frame)
+                                } else {
+                                    String::new()
+                                }
+                            ))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let joined = parts.join(",");
+                if joined.is_empty() {
+                    String::new()
+                } else {
+                    format!("|sub:{}", joined)
+                }
+            }
+            _ => String::new(),
+        }
+    };
+    let pending_part = if env.de_pending_tools.is_empty() {
+        String::new()
+    } else {
+        match message {
+            T::Assistant { content, .. } => {
+                let hits: Vec<(String, bool)> = env
+                    .de_pending_tools
+                    .iter()
+                    .filter(|(id, _)| {
+                        content.iter().any(|part| match part {
+                            AssistantContent::Tool { id: tool_id, .. } => tool_id == id,
+                            _ => false,
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                if hits.is_empty() {
+                    String::new()
+                } else {
+                    format!("|pend:{}", pending_tools_digest(&hits))
+                }
+            }
+            _ => String::new(),
+        }
+    };
+    /* A settled tool can still spin: InlineToolRow shows the
+       pending spinner while neither complete nor failed holds
+       (a permission-denied generic tool, a completed row whose
+       headline input is empty), and an exploration group spins
+       while not completed (some tool part has no
+       time.completed).  A reasoning group (thinking hidden)
+       spins the same way while not completed: build_nodes
+       completes it only when a later row closes it or every
+       thought carries time.completed, so a settled assistant
+       (message time.completed set, no closing row after the
+       group) whose reasoning part has no time.completed keeps
+       the Thinking spinner.  message_static treats both chunks
+       as settled, so without the frame in params the cache
+       froze the glyph at its first frame.  Only chunks carrying
+       such a part pay the per-frame re-render; a reasoning
+       group already closed by a later row does not spin, but
+       conservatively carrying the frame there only re-renders
+       that one chunk. */
+    let spin_part = if !ctx.rc_animations {
+        String::new()
+    } else {
+        match message {
+            T::Assistant { content, .. }
+                if content.iter().any(|part| match part {
+                    AssistantContent::Tool { name, state, time_completed, .. } => match state {
+                        ToolState::Streaming { .. } | ToolState::Running { .. } => false,
+                        ToolState::Completed { .. } | ToolState::Error { .. } => {
+                            let input = tool_input(state);
+                            let metadata = tool_metadata(state);
+                            let failed = match state {
+                                ToolState::Error { error, .. } => {
+                                    let message = crate::tui_util::strip_ansi(&error.message);
+                                    message != "" && !denied_error(&message)
+                                }
+                                _ => false,
+                            };
+                            let nonempty = |key: &str| match json_string(&input, key) {
+                                Some(value) => value != "",
+                                None => false,
+                            };
+                            (exploration_tool(name) && time_completed.is_none())
+                                || (!failed
+                                    && match tool_display(name) {
+                                        "read" => !nonempty("path"),
+                                        "write" => {
+                                            crate::message::tool_state_status(state)
+                                                != "completed"
+                                                && !nonempty("path")
+                                        }
+                                        "glob" | "grep" => !nonempty("pattern"),
+                                        "webfetch" => !nonempty("url"),
+                                        "websearch" => !nonempty("query"),
+                                        "subagent" => !nonempty("description"),
+                                        "skill" => match json_string(&metadata, "name") {
+                                            Some(value) => value == "",
+                                            None => !nonempty("id"),
+                                        },
+                                        "question" => {
+                                            list_assoc_opt(
+                                                "answers".to_string(),
+                                                metadata.clone(),
+                                            )
+                                            .is_none()
+                                                && (match list_assoc_opt(
+                                                    "questions".to_string(),
+                                                    input.clone(),
+                                                ) {
+                                                    Some(crate::message::Json::Array(items)) => {
+                                                        !items.iter().any(|item| match item {
+                                                            crate::message::Json::Object(fields) => {
+                                                                match json_string(fields, "question") {
+                                                                    Some(q) => q != "",
+                                                                    None => false,
+                                                                }
+                                                            }
+                                                            _ => false,
+                                                        })
+                                                    }
+                                                    _ => true,
+                                                })
+                                        }
+                                        "generic" => {
+                                            crate::message::tool_state_status(state)
+                                                != "completed"
+                                        }
+                                        _ => false,
+                                    })
+                        }
+                    },
+                    AssistantContent::Reasoning { text, time_completed, .. } => {
+                        ctx.rc_thinking == Hide
+                            && time_completed.is_none()
+                            && reasoning_content(text) != ""
+                    }
+                    _ => false,
+                }) =>
+            {
+                format!("|spin:{}", ctx.rc_frame)
+            }
+            _ => String::new(),
+        }
+    };
+    /* The hovered row's color is an external input of the
+       chunk painting it: without it the cached chunk kept
+       the resting color under the pointer (and kept the hover
+       color after the pointer left).  Only that chunk carries
+       it, so a pointer move never re-renders the history. */
+    let hover_part = match &ctx.rc_hovered_key {
+        Some(key) if hover_owner_message(key).as_deref() == Some(crate::message::id(message).as_str()) => {
+            format!("|hover:{}", key)
+        }
+        _ => String::new(),
+    };
+    /* session-link labels are an external input of exactly the
+       chunks mentioning a session: a label landing/changing
+       re-renders those chunks only (rerunInlineHook), and
+       resolving here triggers the deduped sync for unknown ids
+       even while the chunk itself is cache-hot */
+    let session_link_part = match &ctx.rc_session_label {
+        None => String::new(),
+        Some(label_of) => {
+            let ids = session_mention_ids_of(message);
+            if ids.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "|ses:{}",
+                    ids.iter()
+                        .map(|id| format!("{}={}", id, label_of(id.clone()).unwrap_or_else(|| "-".to_string())))
+                        .collect::<Vec<String>>()
+                        .join("\u{0}")
+                )
+            }
+        }
+    };
+    format!(
+        "{}{}{}{}{}{}{}{}{}",
+        agent_part, day_part, catalog_part, find_part, subagent_part, session_link_part,
+        pending_part, spin_part, hover_part
+    )
+}
+
+pub fn entry_signature(entry: &TranscriptEntry) -> String {
+    use crate::message::AssistantContent;
+    use crate::message::T;
+    let part_sig = match &entry.te_part {
+        Some(AssistantContent::Tool { id, name, state, time_completed, .. }) => format!(
+            "tool:{}:{}:{}:{}",
+            id,
+            name,
+            crate::message::tool_state_status(state),
+            time_completed.is_some()
+        ),
+        Some(AssistantContent::Reasoning { text, time_completed, .. }) => format!(
+            "reasoning:{}:{}",
+            time_completed.is_some(),
+            reasoning_summary(&reasoning_content(text)).0.unwrap_or_default()
+        ),
+        Some(AssistantContent::Text { .. }) => "text".to_string(),
+        _ => "message".to_string(),
+    };
+    let usage_sig = match &entry.te_turn_usage {
+        None => String::new(),
+        Some((steps, previous)) => {
+            let step_sig = |message: &crate::message::Message| match message {
+                T::Assistant { tokens, model, finish, .. } => format!(
+                    "{}:{}/{}/{}:{}:{}",
+                    crate::message::id(message),
+                    model.providerID,
+                    model.id,
+                    model.variant.as_deref().unwrap_or(""),
+                    finish.as_deref().unwrap_or(""),
+                    match tokens {
+                        Some(tokens) => format!(
+                            "{:.0},{:.0},{:.0},{:.0},{:.0}",
+                            tokens.input, tokens.output, tokens.reasoning,
+                            tokens.cache_read, tokens.cache_write
+                        ),
+                        None => "-".to_string(),
+                    }
+                ),
+                _ => crate::message::id(message),
+            };
+            format!(
+                "|usage:{}:{}",
+                steps.iter().map(step_sig).collect::<Vec<String>>().join(";"),
+                match previous {
+                    Some((read, model)) => format!(
+                        "{:.0}:{}/{}/{}",
+                        read,
+                        model.providerID,
+                        model.id,
+                        model.variant.as_deref().unwrap_or("")
+                    ),
+                    None => "-".to_string(),
+                }
+            )
+        }
+    };
+    format!(
+        "{}:{}:{}:{}:{}{}",
+        crate::message::id(&entry.te_message),
+        entry.te_part_index,
+        entry.te_footer,
+        part_sig,
+        instruction_paths_of_message(&entry.te_message).join(","),
+        usage_sig
+    )
+}
+
+pub fn node_signature(node: &TranscriptNode) -> String {
+    match node {
+        TranscriptNode::TEntry(entry) => format!("entry:{}", entry_signature(entry)),
+        TranscriptNode::TGroup { kind, children, completed, key } => {
+            let kind_name = match kind {
+                GroupKind::GActivity => "activity",
+                GroupKind::GReasoning => "reasoning",
+                GroupKind::GExploration => "exploration",
+                GroupKind::GInstructions => "instructions",
+            };
+            format!(
+                "group:{}:{}:{}:{}",
+                kind_name,
+                key,
+                completed,
+                children
+                    .iter()
+                    .flat_map(|child| node_entries(child))
+                    .map(|entry| entry_signature(&entry))
+                    .collect::<Vec<String>>()
+                    .join(";")
+            )
+        }
+    }
+}
+
+
+pub fn message_chunks_tagged(
+    params: CtxParams,
+    messages: &Vec<crate::message::Message>,
+) -> Vec<(crate::message::Message, Vec<String>)> {
+    message_chunks_lazy(params, messages)
+        .into_iter()
+        .map(|(message, _, lines)| (message, lazy_force(&lines)))
+        .collect()
+}
+
+pub fn message_chunks(
+    params: CtxParams,
+    messages: &Vec<crate::message::Message>,
+) -> Vec<Vec<String>> {
+    message_chunks_lazy(params, messages)
+        .into_iter()
+        .map(|(_, _, lines)| lazy_force(&lines))
+        .collect()
+}
 
 /* (message id, copy-glyph row) for every assistant chunk and
    every finished compaction summary chunk, rows 0-based within
@@ -23,190 +578,224 @@ message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
    glyph, so the app layer's glyph check rejects it. The app
    layer maps a click on the copy glyph back to its message
    with this. */
+pub fn assistant_footer_rows(
+    mut params: CtxParams,
+    messages: &Vec<crate::message::Message>,
+) -> Vec<(String, i64)> {
+    params.copy_icons = true;
+    let chunks = message_chunks_lazy(params, messages);
+    /* chunk_height = lines + 1 separator, so the last line of a
+       non-empty chunk is at start + height - 2; no lines needed */
+    let mut start: i64 = 0;
+    let mut rows: Vec<(String, i64)> = Vec::new();
+    for (message, height, _) in &chunks {
+        let height = *height;
+        match message {
+            crate::message::T::Assistant { .. } if height > 0 => {
+                rows.push((crate::message::id(message), start + height - 2));
+            }
+            crate::message::T::Compaction {
+                status: crate::message::CompactionStatus::Compaction_completed { summary, .. },
+                ..
+            } if height > 0 && js_trim(summary) != "" => {
+                rows.push((crate::message::id(message), start + height - 2));
+            }
+            _ => {}
+        }
+        start += height;
+    }
+    rows
 }
-pub fn assistant_footer_rows<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copied_id: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, hovered_key: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, width: T30, messages: T31) /* RT-TODO: labelled/optional params */ {
-let chunks =
-    message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
-      expanded_groups markdown animations frame agent_colors session_agent new_designs
-      model_name duration true copied_id diff_view diff_wrap verbosity
-      grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages;
-  /* chunk_height = lines + 1 separator, so the last line of a
-     non-empty chunk is at start + height - 2; no lines needed */
-  let _, rows =
-    list_fold_left
-      (|(start, acc) (message, height, _)|         let acc =
-          match message { /* RT-TODO: match arms/close */
-          crate::message::Assistant(_) if height > 0 =>               (crate::message::id message, start + height - 2)  /* RT-TODO: cons */ +  acc
-          crate::message::Compaction
-              {
-                status = crate::message::Compaction_completed { summary; _ };
-                _;
-}
-            if height > 0 && js_trim summary != "" =>               (crate::message::id message, start + height - 2)  /* RT-TODO: cons */ +  acc,
-          _ => acc;
-        (start + height, acc))
-      (0, Vec::new()) chunks;
-  list_rev rows
 
 /* (message id, start row, chunk height) in history-body
-   coordinates: The App Layer Anchors Scroll Position Across
+   coordinates: the app layer anchors scroll position across
    disclosure toggles / verbosity changes / auto-folds with
    these (routes/session setGroupExpanded + the fold effect keep
    the header, or the reader's place, on its viewport row). */
-}}
-pub fn message_row_starts<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, messages: T32) /* RT-TODO: labelled/optional params */ {
-let chunks =
-    message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
-      expanded_groups markdown animations frame agent_colors session_agent new_designs
-      model_name duration copy_icons copied_id diff_view diff_wrap
-      verbosity grouping compaction_fold hovered_key find subagent_costs
-      model_names subagent_running pending_tools directory terminal_width session_label width messages;
-  let _, rows =
-    list_fold_left
-      (|(start, acc) (message, height, _)|         (start + height, (crate::message::id message, start, height)  /* RT-TODO: cons */ +  acc))
-      (0, Vec::new()) chunks;
-  list_rev rows
+pub fn message_row_starts(
+    params: CtxParams,
+    messages: &Vec<crate::message::Message>,
+) -> Vec<(String, i64, i64)> {
+    let chunks = message_chunks_lazy(params, messages);
+    let mut start: i64 = 0;
+    let mut rows: Vec<(String, i64, i64)> = Vec::new();
+    for (message, height, _) in &chunks {
+        rows.push((crate::message::id(message), start, *height));
+        start += height;
+    }
+    rows
 }
-pub fn render_messages<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, messages: T32) /* RT-TODO: labelled/optional params */ {
-message_chunks color theme thinking tps turn_tokens expanded_reasoning
-    expanded_groups markdown animations frame agent_colors session_agent new_designs
-    model_name duration copy_icons copied_id diff_view diff_wrap
-    verbosity grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages
-  concat_map_tail (match _arg { /* RT-TODO: function arms/close */
-       Vec::new() => Vec::new(),
-       lines => append_tail lines [ "" ])
 
+pub fn render_messages(
+    params: CtxParams,
+    messages: &Vec<crate::message::Message>,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for lines in message_chunks(params, messages) {
+        if !lines.is_empty() {
+            out = append_tail(out, append_tail(lines, vec![String::new()]));
+        }
+    }
+    out
+}
 
 /* Window over the chunk stream (each non-empty chunk followed
    by one blank separator line): returns (total_lines, offset_used,
    visible_lines). [offset] None sticks to the bottom. Only
    visible lines are concatenated; off-screen chunks cost one
    cache lookup + length each. */
-}}
-pub fn render_messages_window<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34>(color: T0, theme: T1, thinking: T2, tps: T3, turn_tokens: T4, expanded_reasoning: T5, expanded_groups: T6, markdown: T7, animations: T8, frame: T9, agent_colors: T10, session_agent: T11, new_designs: T12, model_name: T13, duration: T14, copy_icons: T15, copied_id: T16, diff_view: T17, diff_wrap: T18, verbosity: T19, grouping: T20, compaction_fold: T21, hovered_key: T22, find: T23, subagent_costs: T24, model_names: T25, subagent_running: T26, pending_tools: T27, directory: T28, terminal_width: T29, session_label: T30, width: T31, height: T32, offset: T33, messages: T34) /* RT-TODO: labelled/optional params */ {
-/* heights for all, lines only for the chunks the window shows */
-  let chunks =
-    message_chunks_lazy color theme thinking tps turn_tokens expanded_reasoning
-      expanded_groups markdown animations frame agent_colors session_agent new_designs
-      model_name duration copy_icons copied_id diff_view diff_wrap
-      verbosity grouping compaction_fold hovered_key find subagent_costs model_names subagent_running pending_tools directory terminal_width session_label width messages;
-  let total =
-    list_fold_left (|acc (_, height, _)| acc + height) 0 chunks;
-  let height = max 0 height;
-  let max_offset = max 0 (total - height);
-  let offset =
-    match offset { /* RT-TODO: match arms/close */
-    None => max_offset,
-    Some(offset) => max 0 (min offset max_offset);
-  let /* RT-TODO: local rec fn */ slice pos remaining acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc,
-    (_, chunk_len, lines)  /* RT-TODO: cons */ +  rest =>         if remaining <= 0 { list_rev acc
-        } else { if pos + chunk_len <= offset {
-          slice (pos + chunk_len) remaining acc rest
-        } else { {
-          let lines = lazy_force lines;
-          let skip = max 0 (offset - pos);
-          let take = min remaining (chunk_len - skip);
-          let visible =
+pub fn render_messages_window(
+    params: CtxParams,
+    height: i64,
+    offset: Option<i64>,
+    messages: &Vec<crate::message::Message>,
+) -> (i64, i64, Vec<String>) {
+    /* heights for all, lines only for the chunks the window shows */
+    let chunks = message_chunks_lazy(params, messages);
+    let total: i64 = chunks.iter().map(|(_, height, _)| *height).sum();
+    let height = max(0, height);
+    let max_offset = max(0, total - height);
+    let offset = match offset {
+        None => max_offset,
+        Some(offset) => max(0, min(offset, max_offset)),
+    };
+    let mut pos: i64 = 0;
+    let mut remaining = height;
+    let mut acc: Vec<String> = Vec::new();
+    for (_, chunk_len, lines) in &chunks {
+        let chunk_len = *chunk_len;
+        if remaining <= 0 {
+            break;
+        }
+        if pos + chunk_len <= offset {
+            pos += chunk_len;
+            continue;
+        }
+        let lines = lazy_force(lines);
+        let skip = max(0, offset - pos);
+        let take = min(remaining, chunk_len - skip);
+        let visible = {
             /* drop/take stop early: filtering a 34k-line chunk
                per frame to keep 40 rows is pure churn */
-            let /* RT-TODO: local rec fn */ drop n = match _arg { /* RT-TODO: function arms/close */
-              Vec::new() => Vec::new(),
-              _  /* RT-TODO: cons */ +  rest if n > 0 => drop (n - 1) rest,
-              xs => xs;
-            let from_lines =
-              crate::tui_util::take_tail take (drop skip lines);
-            if skip + take > list_length lines
-               && list_length from_lines < take
-            { append_tail from_lines [ "" ] }
-            else { from_lines;
-          slice (pos + chunk_len) (remaining - take)
-            (list_rev_append visible acc) rest
+            let dropped: Vec<String> = if skip > 0 {
+                lines.iter().skip(skip as usize).cloned().collect()
+            } else {
+                lines.clone()
+            };
+            let from_lines = crate::tui_util::take_tail(take, dropped);
+            if skip + take > lines.len() as i64 && (from_lines.len() as i64) < take {
+                append_tail(from_lines, vec![String::new()])
+            } else {
+                from_lines
+            }
         };
-  (total, offset, slice 0 height Vec::new() chunks)
+        acc.extend(visible);
+        pos += chunk_len;
+        remaining -= take;
+    }
+    (total, offset, acc)
+}
 
 /* Scan marked lines (\002<id>\003 shown \004) for the link
    target covering ([row], [col]): rows in order, carrying an
    open link across wraps so every row segment of a wrapped
    label resolves. Click-time only; the marked lines are
-   scanned, never painted. */
-}}}}}}
-}
-pub fn link_at_marked_lines<T0, T1, T2>(row: T0, col: T1, lines: T2) /* RT-TODO: labelled/optional params */ {
-if row < 0 || col < 0 { None
-  } else { {
+   scanned, never painted.
+   OCaml result: [ `Session of string | `File of string ] option,
+   encoded as ("Session", id) / ("File", path). */
+pub fn link_at_marked_lines(
+    row: i64,
+    col: i64,
+    lines: &Vec<String>,
+) -> Option<(&'static str, String)> {
+    if row < 0 || col < 0 {
+        return None;
+    }
     /* scan rows in order, carrying an open link across wraps */
-    let mut = |open_target| None;
-    let mut = |found| None;
-    list_iteri
-      (|r line|         if found = None && r <= row { {
-          let n = string_length line;
-          let mut = |i| 0;
-          let mut = |cell| 0;
-          while i < n {
-            let c = line[i];
-            if c == '\002' || c = '\005' { {
-              match
-                string_index_from_opt line (i + 1)
-                  (if c = '\002' { '\003' } else { '\006' }
-              with
-              Some(stop) =>                   let target =
-                    string_sub line (i + 1) (stop - i - 1);
-                  open_target =
-                    Some
-                      (if c = '\002' { `Session target
-                       } else { `File target);
-                  i = stop + 1
-              None => i = n
-}
-            else { if c = '\004' { {
-              open_target = None;
-              i += 1
-}
-            else { if c = '\027' && i + 1 < n && line[i + 1] = '[' { {
-              let mut = |j| (i + 2),
-              while j < n && !(line[j] >= '@' && line[j] <= '~') {
-                j += 1
-              },
-              i = min n (j + 1)
-}
-            else { {
-              let _, step = decode_cp line i,
-              let step = max 1 step,
-              let w =
-                crate::tui::text_width (StringSub Line I Step),
-              if r == row && col >= cell && col < cell + max 1 w { found: open_target,
-              cell = cell + w,
-              i = i + step
-}}
-        })
-      lines,
+    let mut open_target: Option<(&'static str, String)> = None;
+    let mut found: Option<(&'static str, String)> = None;
+    for (r, line) in lines.iter().enumerate() {
+        let r = r as i64;
+        if found.is_none() && r <= row {
+            let bytes = line.as_bytes();
+            let n = bytes.len() as i64;
+            let mut i: i64 = 0;
+            let mut cell: i64 = 0;
+            while i < n {
+                let c = bytes[i as usize];
+                if c == 2 || c == 5 {
+                    let close = if c == 2 { 3u8 } else { 6u8 };
+                    match string_index_from_opt(line, i + 1, close) {
+                        Some(stop) => {
+                            let target = string_sub(line, i + 1, stop - i - 1);
+                            open_target = Some((
+                                if c == 2 { "Session" } else { "File" },
+                                target,
+                            ));
+                            i = stop + 1;
+                        }
+                        None => {
+                            i = n;
+                        }
+                    }
+                } else if c == 4 {
+                    open_target = None;
+                    i += 1;
+                } else if c == 27 && i + 1 < n && bytes[(i + 1) as usize] == b'[' {
+                    let mut j = i + 2;
+                    while j < n
+                        && !(bytes[j as usize] >= b'@' && bytes[j as usize] <= b'~')
+                    {
+                        j += 1;
+                    }
+                    i = min(n, j + 1);
+                } else {
+                    let (_, step) = decode_cp(line, i);
+                    let step = max(1, step);
+                    let w = crate::tui::text_width(&string_sub(line, i, step));
+                    if r == row && col >= cell && col < cell + max(1, w) {
+                        found = open_target.clone();
+                    }
+                    cell += w;
+                    i += step;
+                }
+            }
+        }
+    }
     found
-}}}}}}}}}
-}}}
-pub fn chunk_lines_of<T0, T1, T2>(ctx: T0, message_id: T1, messages: T2) /* RT-TODO: labelled/optional params */ {
-let entries =
-    entries_of_messages ctx.rc_verbosity
-      ctx.rc_turn_tokens messages,
-  let nodes = build_nodes ctx.rc_pending_tools entries,
-  let mut = |lines| Vec::new(),
-  list_iter
-    (|node|       match node_entries node { /* RT-TODO: match arms/close */
-      Vec::new() => (),
-      first  /* RT-TODO: cons */ +  _ =>           if crate::message::id first.te_message = message_id { {
-            let node_lines, _, _ = render_node ctx node,
-            if node_lines != Vec::new() { {
-              let node_lines =
-                if
-                  (first.te_footer || first.te_turn_usage != None)
-                  && lines != Vec::new()
-                { ""  /* RT-TODO: cons */ +  node_lines }
-                else { node_lines,
-              lines = append_tail lines node_lines
 }
-          })
-    nodes,
-  lines
+
+pub fn chunk_lines_of(
+    ctx: &RenderCtx,
+    message_id: &str,
+    messages: &Vec<crate::message::Message>,
+) -> Vec<String> {
+    let entries = entries_of_messages(ctx.rc_verbosity, ctx.rc_turn_tokens, messages.clone());
+    let nodes = build_nodes(&ctx.rc_pending_tools, 0, false, entries);
+    let mut lines: Vec<String> = Vec::new();
+    for node in &nodes {
+        let entries = node_entries(node);
+        if let Some(first) = entries.first() {
+            if crate::message::id(&first.te_message) == message_id {
+                let (node_lines, _, _) = render_node(0, ctx, node);
+                if !node_lines.is_empty() {
+                    let node_lines = if (first.te_footer
+                        || first.te_turn_usage.is_some())
+                        && !lines.is_empty()
+                    {
+                        let mut with_blank = vec![String::new()];
+                        with_blank.extend(node_lines);
+                        with_blank
+                    } else {
+                        node_lines
+                    };
+                    lines = append_tail(lines, node_lines);
+                }
+            }
+        }
+    }
+    lines
+}
 
 /* session-link.ts targetAt: the session id whose link covers
    ([row], [col]) inside the chunk of [message_id] (row 0-based
@@ -217,80 +806,128 @@ let entries =
    rows until its end marker. Click-time only: the marked lines
    are scanned, never painted, and the marker flag rides the
    markdown cache key so they cannot leak into a frame. */
-}}}}
+pub fn session_link_at(
+    mut params: CtxParams,
+    message_id: &str,
+    row: i64,
+    col: i64,
+    messages: &Vec<crate::message::Message>,
+) -> Option<String> {
+    if params.session_label.is_none() || row < 0 || col < 0 {
+        return None;
+    }
+    params.color = false;
+    params.session_link_targets = true;
+    let ctx = make_render_ctx(params, messages);
+    match link_at_marked_lines(row, col, &chunk_lines_of(&ctx, message_id, messages)) {
+        Some(("Session", id)) => Some(id),
+        _ => None,
+    }
 }
-pub fn session_link_at<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34>(theme: T0, thinking: T1, tps: T2, turn_tokens: T3, expanded_reasoning: T4, expanded_groups: T5, markdown: T6, animations: T7, frame: T8, agent_colors: T9, session_agent: T10, new_designs: T11, model_name: T12, duration: T13, copy_icons: T14, copied_id: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, hovered_key: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, width: T30, message_id: T31, row: T32, col: T33, messages: T34) /* RT-TODO: labelled/optional params */ {
-if session_label == None || row < 0 || col < 0 { None
-  } else {
-    let ctx =
-      make_render_ctx false theme thinking tps turn_tokens
-        expanded_reasoning expanded_groups markdown animations
-        frame agent_colors session_agent new_designs model_name
-        duration copy_icons copied_id diff_view diff_wrap verbosity
-        grouping compaction_fold hovered_key find subagent_costs
-        model_names subagent_running pending_tools directory
-        terminal_width session_label true width
-        messages,
-    match
-      link_at_marked_lines row col
-        (chunk_lines_of ctx message_id messages)
-    with
-    Some (`Session id) => Some(id),
-    _ => None
 
 /* session-link.ts targetAt for a bare markdown document (the
    /btw Answer dialog: <markdown conceal ref={useSessionLinks()}>):
    re-render concealed with link targets marked and resolve the
    target covering ([row], [col]) in the rendered rows. Same
    click-time-only marker discipline as [session_link_at]. */
-}}
-pub fn markdown_session_link_at<T0, T1, T2, T3, T4, T5>(theme: T0, session_label: T1, width: T2, row: T3, col: T4, text: T5) /* RT-TODO: labelled/optional params */ {
-if session_label == None || row < 0 || col < 0 { None
-  } else {
-    match
-      markdown_lines false theme Rendered(session_label)
-        true width text
-      link_at_marked_lines row col
-    with
-    Some (`Session id) => Some(id),
-    _ => None
+pub fn markdown_session_link_at(
+    theme: Option<crate::tui_theme::Tui_theme>,
+    session_label: Option<SessionLabel>,
+    width: i64,
+    row: i64,
+    col: i64,
+    text: &str,
+) -> Option<String> {
+    if session_label.is_none() || row < 0 || col < 0 {
+        return None;
+    }
+    let theme_value = match theme {
+        Some(theme) => theme,
+        None => crate::tui_theme::default(),
+    };
+    let label = session_label.unwrap();
+    let label_fn = |s: &str| label(s.to_string());
+    let lines = markdown_lines(
+        false,
+        &theme_value,
+        MarkdownMode::Rendered,
+        None,
+        false,
+        false,
+        Some(&label_fn),
+        true,
+        None,
+        false,
+        None,
+        width,
+        text,
+    );
+    match link_at_marked_lines(row, col, &lines) {
+        Some(("Session", id)) => Some(id),
+        _ => None,
+    }
+}
 
 /* File-path targetAt, parallel to [session_link_at]: the
    resolved absolute path whose file link covers ([row], [col])
    inside the chunk of [message_id]. Re-renders only that chunk
    with file targets marked (\005<path>\006 shown \004). */
-}}
-pub fn file_link_at<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35>(theme: T0, thinking: T1, tps: T2, turn_tokens: T3, expanded_reasoning: T4, expanded_groups: T5, markdown: T6, animations: T7, frame: T8, agent_colors: T9, session_agent: T10, new_designs: T11, model_name: T12, duration: T13, copy_icons: T14, copied_id: T15, diff_view: T16, diff_wrap: T17, verbosity: T18, grouping: T19, compaction_fold: T20, hovered_key: T21, find: T22, subagent_costs: T23, model_names: T24, subagent_running: T25, pending_tools: T26, directory: T27, terminal_width: T28, session_label: T29, file_link: T30, width: T31, message_id: T32, row: T33, col: T34, messages: T35) /* RT-TODO: labelled/optional params */ {
-if row < 0 || col < 0 { None
-  } else {
-    let ctx =
-      make_render_ctx false theme thinking tps turn_tokens
-        expanded_reasoning expanded_groups markdown animations
-        frame agent_colors session_agent new_designs model_name
-        duration copy_icons copied_id diff_view diff_wrap verbosity
-        grouping compaction_fold hovered_key find subagent_costs
-        model_names subagent_running pending_tools directory
-        terminal_width session_label file_link
-        true width messages,
-    if ctx.rc_file_link == None { None
-    } else {
-      match
-        link_at_marked_lines row col
-          (chunk_lines_of ctx message_id messages)
-      with
-      Some (`File path) => Some(path),
-      _ => None
-}}}
-pub fn markdown_file_link_at<T0, T1, T2, T3, T4, T5>(theme: T0, file_link: T1, width: T2, row: T3, col: T4, text: T5) /* RT-TODO: labelled/optional params */ {
-if file_link == None || row < 0 || col < 0 { None
-  } else {
-    match
-      markdown_lines false theme Rendered(file_link)
-        true width text
-      link_at_marked_lines row col
-    with
-    Some (`File path) => Some(path),
-    _ => None
+pub fn file_link_at(
+    mut params: CtxParams,
+    message_id: &str,
+    row: i64,
+    col: i64,
+    messages: &Vec<crate::message::Message>,
+) -> Option<String> {
+    if row < 0 || col < 0 {
+        return None;
+    }
+    params.color = false;
+    params.file_link_targets = true;
+    let ctx = make_render_ctx(params, messages);
+    if ctx.rc_file_link.is_none() {
+        return None;
+    }
+    match link_at_marked_lines(row, col, &chunk_lines_of(&ctx, message_id, messages)) {
+        Some(("File", path)) => Some(path),
+        _ => None,
+    }
 }
 
+pub fn markdown_file_link_at(
+    theme: Option<crate::tui_theme::Tui_theme>,
+    file_link: Option<FileLink>,
+    width: i64,
+    row: i64,
+    col: i64,
+    text: &str,
+) -> Option<String> {
+    if file_link.is_none() || row < 0 || col < 0 {
+        return None;
+    }
+    let theme_value = match theme {
+        Some(theme) => theme,
+        None => crate::tui_theme::default(),
+    };
+    let link = file_link.unwrap();
+    let link_fn = |s: &str| link(s.to_string());
+    let lines = markdown_lines(
+        false,
+        &theme_value,
+        MarkdownMode::Rendered,
+        None,
+        false,
+        false,
+        None,
+        false,
+        Some(&link_fn),
+        true,
+        None,
+        width,
+        text,
+    );
+    match link_at_marked_lines(row, col, &lines) {
+        Some(("File", path)) => Some(path),
+        _ => None,
+    }
 }

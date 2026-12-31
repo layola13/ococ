@@ -1,19 +1,20 @@
 // Ported from lib/tui_app.ml (ococ 0.1.249)
 // Source lines 9842-10623.
+use super::*;
 
-pub fn close_image_preview(state: super::State) -> super::State {
+pub fn close_image_preview(state: State) -> State {
     if state.diff_image_return {
-        super::reopen_diff_panel(super::State { diff_image_return: false, ..state })
+        reopen_diff_panel(State { diff_image_return: false, ..state })
     } else {
-        super::close_dialog(state)
+        close_dialog(state)
     }
 }
 
 // File-path click preview (user addition): wrap preview lines
 //   to the panel inner width so scroll offsets count rows.
-pub fn file_preview_wrap(state: super::State, lines: Vec<String>) -> Vec<String> {
+pub fn file_preview_wrap(state: State, lines: Vec<String>) -> Vec<String> {
     let inner =
-        (20).max((crate::tui_dialog::dialog_width(crate::tui_dialog::Xlarge)).min((1).max(super::width(state) - 2)) - 2 * crate::tui_dialog::dialog_inset);
+        (20).max((crate::tui_dialog::dialog_width(crate::tui_dialog::Size::Xlarge)).min((1).max(width(state.clone()) - 2)) - 2 * crate::tui_dialog::dialog_inset);
     lines.clone().into_iter().flat_map(|line| if line == "" {
             vec!["".to_string()]
         } else {
@@ -30,7 +31,7 @@ pub fn file_preview_wrap(state: super::State, lines: Vec<String>) -> Vec<String>
 //   image preview dialog, text/code/markdown scroll in the
 //   panel, video/binary show info with external open on [o].
 //   Sensitive/missing files show the refusal, never content.
-pub fn open_file_preview(state: super::State, path: String) -> (super::State, super::Action) {
+pub fn open_file_preview(state: State, path: String) -> (State, Action) {
     let container = crate::image_web_preview::is_web_container(());
     let sensitive = crate::file_preview::is_sensitive_path(path);
     match if container && !sensitive { crate::file_preview::web_preview_url(path) } else { None } {
@@ -42,25 +43,25 @@ pub fn open_file_preview(state: super::State, path: String) -> (super::State, su
                 "Token-gated preview of this file only. Esc returns to the conversation.".to_string(),
             ];
             (
-                super::open_panel(
-                    super::State {
+                open_panel(
+                    State {
                     file_preview: Some((path, lines, Some("web preview".to_string()))),
                     screen_scroll: 0,
                     ..state
                 },
-                    super::PanelKind::File_preview,
+                    PanelKind::File_preview,
                 ),
-                super::Action::Open_url(url),
+                Action::Open_url(url),
             )
         }
         None => {
             let state = if container && !sensitive {
                 // container but no live listener/URL: say so, fall
                 //             back to the local panel below
-                super::show_toast(
+                show_toast(
                     state,
                     crate::tui_screens::toast_make(
-                    crate::tui_screens::Toast_warning,
+                    crate::tui_screens::ToastVariant::Toast_warning,
                     "Web preview unavailable here; showing local preview".to_string(),
                 ),
                 )
@@ -68,10 +69,10 @@ pub fn open_file_preview(state: super::State, path: String) -> (super::State, su
                 state
             };
             match crate::file_preview::kind_of_path(path) {
-                crate::file_preview::Image if !sensitive =>
+                crate::file_preview::Kind::Image if !sensitive =>
                     (
-                        super::open_panel(
-                            super::State {
+                        open_panel(
+                            State {
                             screens: crate::tui_screens::Data {
                                 images: vec![
                                     crate::tui_screens::ImageItem {
@@ -87,15 +88,15 @@ pub fn open_file_preview(state: super::State, path: String) -> (super::State, su
                             image_preview_url: None,
                             ..state
                         },
-                            super::PanelKind::Image_preview,
+                            PanelKind::Image_preview,
                         ),
-                        super::Action::Continue,
+                        Action::Continue,
                     ),
                 _ => {
                     let (lines, note) = match crate::file_preview::load(path) {
-                        crate::file_preview::Text { lines, note } => (lines, note),
-                        crate::file_preview::Info(lines) => (lines, None),
-                        crate::file_preview::Refused(message) =>
+                        crate::file_preview::Kind::Text { lines, note } => (lines, note),
+                        crate::file_preview::Load::Info(lines) => (lines, None),
+                        crate::file_preview::Load::Refused(message) =>
                             (
                                 message.split(b'\n' as char)
         .map(|__p| __p.to_string()).collect::<Vec<_>>(),
@@ -103,15 +104,15 @@ pub fn open_file_preview(state: super::State, path: String) -> (super::State, su
                             ),
                     };
                     (
-                        super::open_panel(
-                            super::State {
-                            file_preview: Some((path, super::file_preview_wrap(state, lines), note)),
+                        open_panel(
+                            State {
+                            file_preview: Some((path, file_preview_wrap(state, lines), note)),
                             screen_scroll: 0,
                             ..state
                         },
-                            super::PanelKind::File_preview,
+                            PanelKind::File_preview,
                         ),
-                        super::Action::Continue,
+                        Action::Continue,
                     )
                 }
             }
@@ -121,21 +122,21 @@ pub fn open_file_preview(state: super::State, path: String) -> (super::State, su
 
 // Keyboard entry (/files, leader+z): existing files mentioned
 //   in this conversation, newest first.
-pub fn open_file_list(state: super::State) -> (super::State, super::Action) {
-    let directory = super::tui(state).directory;
-    let texts = crate::session::history(super::tui(state).session)
+pub fn open_file_list(state: State) -> (State, Action) {
+    let directory = tui(state.clone()).directory;
+    let texts = crate::session::history(tui(state.clone()).session)
         .into_iter().flat_map(|__rt_arg| match __rt_arg {
-        crate::message::Assistant { content, .. } => content.clone()
-            .into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::Text { text, .. } => Some(text), _ => None })
+        crate::message::T::Assistant { content, .. } => content.clone()
+            .into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::AssistantContent::Text { text, .. } => Some(text), _ => None })
                 .collect::<Vec<_>>(),
-        crate::message::User { text, .. } => vec![text],
+        crate::message::T::User { text, .. } => vec![text],
         _ => vec![],
     })
                     .collect::<Vec<_>>();
     let files = crate::file_preview::recent_files(directory, texts);
     (
-        super::open_panel(super::State { file_list: files, screen_scroll: 0, ..state }, super::PanelKind::File_list),
-        super::Action::Continue,
+        open_panel(State { file_list: files, screen_scroll: 0, ..state }, PanelKind::File_list),
+        Action::Continue,
     )
 }
 
@@ -151,111 +152,117 @@ pub fn open_file_list(state: super::State) -> (super::State, super::Action) {
 //   dialog is open is not cut back to the last byte page on every
 //   poll. A read error keeps the shown output, as the original's
 //   output signal does.
-pub fn shell_view_of_job(accum: Option<super::RtUnknown>, job: crate::background_jobs::Job) -> (crate::tui_screens::ShellView, super::RtUnknown) {
+
+pub fn shell_view_of_job(
+    accum: Option<(i64, String, bool)>,
+    job: crate::background_jobs::Job,
+) -> (crate::tui_screens::ShellView, Option<(i64, String, bool)>) {
     let page = crate::tui_screens::shell_page_bytes;
-    let (output, omitted, error, accum) = match job.path {
-        None => (Some("".to_string()), false, None, None),
-        Some(path) =>
-            match super::rt_try(|| {
-                let mut fd = std::fs::File::open(path).unwrap();
-                {
-                    let __rt_result = super::rt_try(|| {
-                    let size = (fd.metadata().unwrap().len() as i64);
-                    let (mut cursor, shown, omitted, first) = match accum {
-                        Some((mut cursor, shown, omitted)) => (cursor, shown, omitted, false),
-                        None => {
-                            let start = (0).max(size - page);
-                            (start, "".to_string(), start > 0, start > 0)
+    let (output, omitted, error, accum) = match job.path.clone() {
+        None => (Some(String::new()), false, None, None),
+        Some(path) => match std::fs::read(&path) {
+            Ok(bytes) => {
+                let size = bytes.len() as i64;
+                let (mut cursor, mut shown, mut omitted, mut first) = match accum.clone() {
+                    Some((cursor, shown, omitted)) => (cursor, shown, omitted, false),
+                    None => {
+                        let start = std::cmp::max(0, size - page);
+                        (start, String::new(), start > 0, start > 0)
+                    }
+                };
+                while cursor < size {
+                    let want = std::cmp::min(page, size - cursor);
+                    let buffer = &bytes[cursor as usize..(cursor + want) as usize];
+                    let length = buffer.len() as i64;
+                    if length == 0 {
+                        break;
+                    }
+                    let mut first_byte: i64 = 0;
+                    if first {
+                        while first_byte < length
+                            && buffer[first_byte as usize] >= 0x80
+                            && buffer[first_byte as usize] < 0xc0
+                        {
+                            first_byte += 1;
                         }
-                    };
-                    // RT-TODO: recursive local fn load as closure; recursion needs a fn item or fixpoint in compile phase
-                    let load = |cursor, shown, omitted, first| if cursor >= size {
-                            (cursor, shown, omitted)
-                        } else {
-                            let want = (page).min(size - cursor);
-                            { let _ = super::rt_unix_lseek(&mut fd, cursor); }
-                            let mut buffer = vec![0u8; want as usize];
-                            // RT-TODO: recursive local fn fill as closure; recursion needs a fn item or fixpoint in compile phase
-                            let fill = |offset| if offset < want {
-                                    let read = super::rt_unix_read(&mut fd, &mut buffer, offset, want - offset);
-                                    if read > 0 { fill(offset + read) } else { offset }
-                                } else {
-                                    offset
-                                };
-                            let length = fill(0);
-                            if length == 0 {
-                                (cursor, shown, omitted)
+                    }
+                    let mut last_byte = length;
+                    let mut i = length - 1;
+                    while i >= first_byte {
+                        let byte = buffer[i as usize] as i64;
+                        if byte >= 0xc0 {
+                            let expected = if byte >= 0xf0 {
+                                4
+                            } else if byte >= 0xe0 {
+                                3
                             } else {
-                                let first_byte = if !first {
-                                    0
-                                } else {
-                                    // RT-TODO: recursive local fn skip as closure; recursion needs a fn item or fixpoint in compile phase
-                                    let skip = |i| if i < length && (buffer[i as usize] as i64) >= 0x80
-                                            && (buffer[i as usize] as i64) < 0xc0 {
-                                            skip(i + 1)
-                                        } else {
-                                            i
-                                        };
-                                    skip(0)
-                                };
-                                let last_byte = {
-                                // RT-TODO: recursive local fn lead as closure; recursion needs a fn item or fixpoint in compile phase
-                                let lead = |i| if i < first_byte {
-                                        length
-                                    } else {
-                                        let byte = (buffer[i as usize] as i64);
-                                        if byte >= 0xc0 {
-                                            let expected =
-                                                if byte >= 0xf0 { 4 } else { if byte >= 0xe0 { 3 } else { 2 } };
-                                            if i + expected > length { i } else { length }
-                                        } else if byte >= 0x80 { lead(i - 1) } else { length }
-                                    };
-                                lead(length - 1)
+                                2
                             };
-                                if last_byte <= first_byte {
-                                    (cursor, shown, omitted)
-                                } else {
-                                    let text =
-                                        String::from_utf8_lossy(&buffer[first_byte as usize..(first_byte + last_byte - first_byte) as usize]).into_owned();
-                                    let (shown, tail_omitted) =
-                                        crate::tui_screens::shell_tail(format!("{}{}", shown, text));
-                                    load(cursor + last_byte, shown, omitted || tail_omitted, false)
-                                }
+                            if i + expected > length {
+                                last_byte = i;
                             }
-                        };
-                    let (mut cursor, shown, omitted) = load(cursor, shown, omitted, first);
-                    (Some(shown), omitted, None, Some((cursor, shown, omitted)))
-                });
-                    drop(fd);
-                    match __rt_result { Ok(__rt_v) => __rt_v, Err(__rt_e) => panic!("{}", __rt_e) }
+                            break;
+                        } else if byte >= 0x80 {
+                            i -= 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if last_byte <= first_byte {
+                        break;
+                    }
+                    let text = String::from_utf8_lossy(
+                        &buffer[first_byte as usize..last_byte as usize],
+                    )
+                    .into_owned();
+                    let (new_shown, tail_omitted) =
+                        crate::tui_screens::shell_tail(format!("{}{}", shown, text));
+                    shown = new_shown;
+                    omitted = omitted || tail_omitted;
+                    cursor += last_byte;
+                    first = false;
                 }
-            }) {
-                Ok(__rt_v) => __rt_v,
-                // RT-TODO: exception arms dispatched on panic message; errno kind is lost
-                Err(__rt_e) => { if __rt_e.contains("No such file") { {
-                    let (shown, omitted) =
-                        match accum { Some((_, shown, omitted)) => (Some(shown), omitted), None => (None, false) };
-                    (shown, omitted, Some(crate::tui_screens::shell_missing), accum)
-                } } else { {
-                    let (shown, omitted) =
-                        match accum { Some((_, shown, omitted)) => (Some(shown), omitted), None => (None, false) };
-                    (shown, omitted, Some(crate::tui_screens::shell_retrying), accum)
-                } } },
-            },
+                (
+                    Some(shown.clone()),
+                    omitted,
+                    None,
+                    Some((cursor, shown, omitted)),
+                )
+            }
+            Err(e) => {
+                let (shown, omitted) = match accum.clone() {
+                    Some((_, shown, omitted)) => (Some(shown), omitted),
+                    None => (None, false),
+                };
+                let message = if e.kind() == std::io::ErrorKind::NotFound {
+                    crate::tui_screens::shell_missing
+                } else {
+                    crate::tui_screens::shell_retrying
+                };
+                (shown, omitted, Some(message.to_string()), accum.clone())
+            }
+        },
     };
-    let exit_code = match job.notice_metadata.lock().clone().iter()
-        .find(|(__k, _)| *__k == "exit").map(|(_, __v)| __v.clone()) {
+    let exit_code = match (*job.notice_metadata.lock()).clone().iter()
+        .find(|(k, _)| *k == "exit").map(|(_, v)| v.clone()) {
         Some(crate::json::Json::Number(text)) => text.parse::<i64>().ok(),
         _ => None,
     };
-    let status = match job.status {
-        crate::background_jobs::Running => crate::tui_screens::Shell_running,
-        crate::background_jobs::Cancelled => crate::tui_screens::Shell_killed,
-        crate::background_jobs::Completed | crate::background_jobs::Error_status => crate::tui_screens::Shell_exited(exit_code),
+    let status = match job.status() {
+        crate::background_jobs::Status::Running => {
+            crate::tui_screens::ShellStatus::Shell_running
+        }
+        crate::background_jobs::Status::Cancelled => {
+            crate::tui_screens::ShellStatus::Shell_killed
+        }
+        crate::background_jobs::Status::Completed
+        | crate::background_jobs::Status::Error_status => {
+            crate::tui_screens::ShellStatus::Shell_exited(exit_code)
+        }
     };
     (
         crate::tui_screens::ShellView {
-            shell_command: job.command.clone().unwrap_or("".to_string()),
+            shell_command: job.command.clone().unwrap_or_default(),
             shell_status: status,
             shell_output: output,
             shell_omitted: omitted,
@@ -265,22 +272,22 @@ pub fn shell_view_of_job(accum: Option<super::RtUnknown>, job: crate::background
     )
 }
 
-pub fn open_shell_output(state: super::State, job_id: String) -> super::State {
-    let session_id = super::tui(state).session.id;
-    match crate::background_jobs::find(session_id, job_id) {
-        Some(job) if job.kind == crate::background_jobs::Shell => {
-            let (view, accum) = super::shell_view_of_job(job);
-            super::open_panel(
-                super::State {
+pub fn open_shell_output(state: State, job_id: String) -> State {
+    let session_id = tui(state.clone()).session.id;
+    match crate::background_jobs::find(&session_id, &job_id) {
+        Some(job) if job.kind == crate::background_jobs::Kind::Shell => {
+            let accum_in = match state.shell_accum.clone() { Some((id, cursor, shown, omitted)) if id == job_id => Some((cursor, shown, omitted)), _ => None };
+            let (view, accum) = shell_view_of_job(accum_in, job.clone());
+            open_panel(
+                State {
                 screens: crate::tui_screens::Data { shell_view: Some(view), ..state.screens },
-                shell_job: Some((job_id, super::rt_now_secs())),
-                shell_accum: accum.clone()
-        .map(|(cursor, shown, omitted)| (job_id, cursor, shown, omitted)),
+                shell_job: Some((job_id.clone(), rt_now_secs())),
+                shell_accum: accum.clone().map(|(cursor, shown, omitted)| (job_id.clone(), cursor, shown, omitted)),
                 shell_copied: None,
                 screen_scroll: 0,
                 ..state
             },
-                super::PanelKind::Shell_output,
+                PanelKind::Shell_output,
             )
         }
         _ => state,
@@ -290,25 +297,25 @@ pub fn open_shell_output(state: super::State, job_id: String) -> super::State {
 // DialogUsage: structured limits open the DialogSelect; loading /
 //   signed-out / session lines keep the info panel.
 // --- feature dialog openers (caller-fed, original props) ---
-pub fn open_go_upsell(reset: Option<bool>, state: super::State) -> super::State {
-    super::open_panel(
-        super::State { go_selected: "subscribe".to_string(), go_reset: reset, ..state },
-        super::PanelKind::Go_upsell,
+pub fn open_go_upsell(reset: Option<bool>, state: State) -> State {
+    open_panel(
+        State { go_selected: "subscribe".to_string(), go_reset: reset, ..state },
+        PanelKind::Go_upsell,
     )
 }
 
-pub fn set_go_attempt(state: super::State, attempt: i64) -> super::State {
-    super::State { go_attempt: attempt, ..state }
+pub fn set_go_attempt(state: State, attempt: i64) -> State {
+    State { go_attempt: attempt, ..state }
 }
 
-pub fn open_go_upsell_connect(title: Option<String>, state: super::State) -> super::State {
-    super::open_panel(
-        super::State {
+pub fn open_go_upsell_connect(title: Option<String>, state: State) -> State {
+    open_panel(
+        State {
         go_attempt: None,
         go_connect_title: title.clone().unwrap_or(crate::i18n::tr("Connect an integration".to_string())),
         ..state
     },
-        super::PanelKind::Go_upsell_connect,
+        PanelKind::Go_upsell_connect,
     )
 }
 
@@ -316,12 +323,12 @@ pub fn open_go_upsell_connect(title: Option<String>, state: super::State) -> sup
 //   Go model (recent entry, preferred variant, no variant
 //   dialog), close, and resend the restored prompt; with no
 //   allowed Go model the model picker opens instead
-pub fn go_finish(state: super::State) -> super::State {
+pub fn go_finish(state: State) -> State {
     let models =
         state.models.clone().into_iter().map(|model: crate::tui_dialog::ModelEntry| (model.provider_id, model.model_id, model.deprecated))
             .collect::<Vec<_>>();
     match crate::connect::first_allowed_go_model(models) {
-        None => super::open_dialog(super::State { model_integration: None, ..state }, super::DialogKind::Models),
+        None => open_dialog(State { model_integration: None, ..state }, DialogKind::Models),
         Some((provider, model)) => {
             let entry =
                 state.models.clone()
@@ -336,14 +343,14 @@ pub fn go_finish(state: super::State) -> super::State {
             //           different model goes through preferred() -- the
             //           reselect rule the model dialog and the cycle paths
             //           already keep (par651)
-            let current = super::tui(state);
+            let current = tui(state.clone());
             if current.provider == provider && current.model == model {
                 match crate::model_preference::normalize_variant(state.variant_current) {
                     Some(v) if variants.contains(&v) => Some(v),
                     _ => None,
                 }
             } else {
-                super::preferred_variant(state, provider, model, variants)
+                preferred_variant(state, provider, model, variants)
             }
         };
             let app = state.live.app;
@@ -356,8 +363,8 @@ pub fn go_finish(state: super::State) -> super::State {
                 ..app.tui
             };
             let prompt = state.input.text;
-            let state = super::close_dialog(
-                super::State {
+            let state = close_dialog(
+                State {
                 variants: variants,
                 variant_current: variant,
                 go_attempt: None,
@@ -370,72 +377,72 @@ pub fn go_finish(state: super::State) -> super::State {
                 ..state
             },
             );
-            super::with_recent_model_identity(state, (provider, model))
+            with_recent_model_identity(state, (provider, model))
         }
     }
 }
 
-pub fn open_btw(state: super::State, question: String, answer: String) -> super::State {
-    super::open_panel(
-        super::State { btw_question: question, btw_answer: answer, btw_copied: false, screen_scroll: 0, ..state },
-        super::PanelKind::Btw,
+pub fn open_btw(state: State, question: String, answer: String) -> State {
+    open_panel(
+        State { btw_question: question, btw_answer: answer, btw_copied: false, screen_scroll: 0, ..state },
+        PanelKind::Btw,
     )
 }
 
 // btw.tsx run: pending++ and the generate starts; no dialog
 //   until the answer lands (the prompt dialog closes first).
-pub fn start_btw(state: super::State, question: String) -> super::State {
-    super::State { btw_question: question, btw_pending: state.btw_pending + 1, ..super::close_dialog(state) }
+pub fn start_btw(state: State, question: String) -> State {
+    State { btw_question: question, btw_pending: state.btw_pending + 1, ..close_dialog(state) }
 }
 
 // btw.tsx then/catch/finally: the Answer dialog with the
 //   trimmed answer, else toast.error; pending-- either way.
-pub fn apply_memory_results(state: super::State) -> super::State {
-    super::take_memory_results().into_iter().fold(state, |state, result| match result {
-            Ok(message) => super::show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::Toast_info, 5000, message)),
-            Err(message) => super::show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::Toast_error, 5000, message)),
+pub fn apply_memory_results(state: State) -> State {
+    take_memory_results().into_iter().fold(state, |state, result| match result {
+            Ok(message) => show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_info, 5000, message)),
+            Err(message) => show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error, 5000, message)),
         })
 }
 
-pub fn apply_btw_results(state: super::State) -> super::State {
-    let state = super::apply_memory_results(state);
-    super::take_btw_results().into_iter().fold(state, |state, (question, result)| {
-        let state = super::State { btw_pending: (0).max(state.btw_pending - 1), ..state };
+pub fn apply_btw_results(state: State) -> State {
+    let state = apply_memory_results(state);
+    take_btw_results().into_iter().fold(state, |state, (question, result)| {
+        let state = State { btw_pending: (0).max(state.btw_pending - 1), ..state };
         match result {
-            Ok(answer) => super::open_btw(state, question, crate::tui_input::trim_unicode(answer)),
-            Err(message) => super::show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::Toast_error, 5000, message)),
+            Ok(answer) => open_btw(state, question, crate::tui_input::trim_unicode(answer)),
+            Err(message) => show_toast(state, crate::tui_screens::toast_make(crate::tui_screens::ToastVariant::Toast_error, 5000, message)),
         }
     })
 }
 
-pub fn open_btw_prompt(state: super::State) -> super::State {
-    super::open_panel(
-        super::State { rename_text: "".to_string(), rename_cursor: 0, ..state },
-        super::PanelKind::Btw_prompt,
+pub fn open_btw_prompt(state: State) -> State {
+    open_panel(
+        State { rename_text: "".to_string(), rename_cursor: 0, ..state },
+        PanelKind::Btw_prompt,
     )
 }
 
 // showGoal: no goal -> info toast, else the dialog
-pub fn open_goal(state: super::State, goal: crate::tui_screens::GoalView) -> super::State {
+pub fn open_goal(state: State, goal: crate::tui_screens::GoalView) -> State {
     match goal {
         None =>
-            super::show_toast(
+            show_toast(
                 state,
                 crate::tui_screens::toast_make(
-                crate::tui_screens::Toast_info,
+                crate::tui_screens::ToastVariant::Toast_info,
                 "No goal is set. Start one with /goal <objective>.".to_string(),
             ),
             ),
         Some(goal) =>
-            super::open_panel(
-                super::State { goal_view: Some(goal), screen_scroll: 0, ..state },
-                super::PanelKind::Goal_panel,
+            open_panel(
+                State { goal_view: Some(goal), screen_scroll: 0, ..state },
+                PanelKind::Goal_panel,
             ),
     }
 }
 
-pub fn set_goal(state: super::State, goal: crate::tui_screens::GoalView) -> super::State {
-    super::State { goal_view: goal, ..state }
+pub fn set_goal(state: State, goal: crate::tui_screens::GoalView) -> State {
+    State { goal_view: goal, ..state }
 }
 
 // goal.tsx rpc changed subscription: drain the mailbox and
@@ -443,29 +450,29 @@ pub fn set_goal(state: super::State, goal: crate::tui_screens::GoalView) -> supe
 //   are ignored), whether idle or mid-drive -- the drive ticker
 //   calls this every frame so footer/dialog track pause/clear/
 //   watchdog settles without waiting for the turn to end.
-pub fn apply_goal_changed(state: super::State) -> super::State {
-    let current = crate::session::id(super::tui(state).session);
-    super::take_goal_changed().into_iter().fold(state, |state, (session_id, goal)| if session_id == current { super::set_goal(state, goal) } else { state })
+pub fn apply_goal_changed(state: State) -> State {
+    let current = crate::session::id(tui(state.clone()).session);
+    take_goal_changed().into_iter().fold(state, |state, (session_id, goal)| if session_id == current { set_goal(state, goal) } else { state })
 }
 
-pub fn open_execute(state: super::State, view: crate::tui_screens::ExecuteView) -> super::State {
-    super::open_panel(
-        super::State { execute_view: Some(view), execute_part: None, execute_copied: None, screen_scroll: 0, ..state },
-        super::PanelKind::Execute_panel,
+pub fn open_execute(state: State, view: crate::tui_screens::ExecuteView) -> State {
+    open_panel(
+        State { execute_view: Some(view), execute_part: None, execute_copied: None, screen_scroll: 0, ..state },
+        PanelKind::Execute_panel,
     )
 }
 
-pub fn set_execute(state: super::State, view: crate::tui_screens::ExecuteView) -> super::State {
-    super::State { execute_view: Some(view), ..state }
+pub fn set_execute(state: State, view: crate::tui_screens::ExecuteView) -> State {
+    State { execute_view: Some(view), ..state }
 }
 
-pub fn open_execute_part(state: super::State, part_id: String) -> super::State {
-    match super::execute_part_of(state, part_id) {
+pub fn open_execute_part(state: State, part_id: String) -> State {
+    match execute_part_of(state, part_id) {
         Some(part) =>
             match crate::tui_message::execute_view_of_part(part) {
                 Some(view) =>
-                    super::open_panel(
-                        super::State {
+                    open_panel(
+                        State {
                         execute_view: Some(view),
                         execute_part: Some(part_id),
                         execute_given: None,
@@ -473,7 +480,7 @@ pub fn open_execute_part(state: super::State, part_id: String) -> super::State {
                         screen_scroll: 0,
                         ..state
                     },
-                        super::PanelKind::Execute_panel,
+                        PanelKind::Execute_panel,
                     ),
                 None => state,
             },
@@ -485,16 +492,16 @@ pub fn open_execute_part(state: super::State, part_id: String) -> super::State {
 //   composer unsent with the cursor at the end, history reset.
 //   ococ home is a fresh draft session at the current location
 //   (the original navigates to the home route).
-pub fn draft_home(state: super::State, text: String) -> super::State {
-    let state = super::close_dialog(state);
-    let state = if super::is_home(state) {
+pub fn draft_home(state: State, text: String) -> State {
+    let state = close_dialog(state);
+    let state = if is_home(state.clone()) {
         state
     } else {
-        let current = super::tui(state).session;
-        super::switch_session(state, crate::session::create_new(current.projectID, current.location, ()))
+        let current = tui(state.clone()).session;
+        switch_session(state, crate::session::create_new(current.projectID, current.location, ()))
     };
-    super::sync_input(
-        super::State {
+    sync_input(
+        State {
         input: crate::tui_input::State { text: text, cursor: (text.len() as i64), ..crate::tui_input::fresh(state.input) },
         ..state
     },
@@ -503,35 +510,35 @@ pub fn draft_home(state: super::State, text: String) -> super::State {
 
 // automations/mod.rs act(): delete arms first, a busy row
 //   ignores, run marks the row running; refused clears.
-pub fn automation_act(state: super::State, id: String, act: super::AutomationAction) -> (super::State, super::Action) {
-    let view = super::automations_view_of(state);
+pub fn automation_act(state: State, id: String, act: AutomationAction) -> (State, Action) {
+    let view = automations_view_of(state.clone());
     let list = view.av_list;
     if list.busy.contains(&id) {
-        (state, super::Action::Continue)
+        (state, Action::Continue)
     } else {
         match act {
-            super::AutomationAction::Automation_delete if list.armed != Some(id) => {
-                let view = super::AutomationsView {
+            AutomationAction::Automation_delete if list.armed != Some(id) => {
+                let view = AutomationsView {
                     av_list: crate::tui_automations::ListState { armed: Some(id), refused: None, ..list },
                     ..view
                 };
-                let state = super::State { automations: Some(view), ..state };
+                let state = State { automations: Some(view), ..state };
                 (
-                    match state.panel {
-                        Some((super::PanelKind::Automation_detail, _)) => super::open_panel(state, super::PanelKind::Automation_detail),
-                        _ => super::reopen_dialog(state, super::DialogKind::Automations),
+                    match state.panel.clone() {
+                        Some((PanelKind::Automation_detail, _)) => open_panel(state, PanelKind::Automation_detail),
+                        _ => reopen_dialog(state, DialogKind::Automations),
                     },
-                    super::Action::Continue,
+                    Action::Continue,
                 )
             }
             _ => {
-                let view = super::AutomationsView {
+                let view = AutomationsView {
                     av_list: crate::tui_automations::ListState {
                         armed: None,
                         refused: None,
-                        busy: super::rt_cons(id, list.busy),
-                        running_ids: if act == super::AutomationAction::Automation_run {
-                            super::rt_cons(id, list.running_ids)
+                        busy: list_cons(id, list.busy),
+                        running_ids: if act == AutomationAction::Automation_run {
+                            list_cons(id, list.running_ids)
                         } else {
                             list.running_ids
                         },
@@ -539,83 +546,102 @@ pub fn automation_act(state: super::State, id: String, act: super::AutomationAct
                     },
                     ..view
                 };
-                let state = super::State { automations: Some(view), ..state };
-                let state = match state.panel {
-                    Some((super::PanelKind::Automation_detail, _)) => super::open_panel(state, super::PanelKind::Automation_detail),
-                    _ => super::reopen_dialog(state, super::DialogKind::Automations),
+                let state = State { automations: Some(view), ..state };
+                let state = match state.panel.clone() {
+                    Some((PanelKind::Automation_detail, _)) => open_panel(state, PanelKind::Automation_detail),
+                    _ => reopen_dialog(state, DialogKind::Automations),
                 };
-                (state, super::Action::Automation_action((id, act)))
+                (state, Action::Automation_action((id, act)))
             }
         }
     }
 }
 
 // opened() on_close: back to the list on the same row
-pub fn automations_back(state: super::State) -> super::State {
-    let view = super::automations_view_of(state);
-    let view = super::AutomationsView {
+pub fn automations_back(state: State) -> State {
+    let view = automations_view_of(state.clone());
+    let view = AutomationsView {
         av_open: None,
         av_scroll: 0,
         av_list: crate::tui_automations::ListState { armed: None, refused: None, ..view.av_list },
         ..view
     };
-    let state = super::State { automations: Some(view), panel: None, ..state };
-    let dialog = super::automations_list_dialog(state, view, Some(view.av_open), Some(view.av_open), ());
-    super::State { dialog: Some((super::DialogKind::Automations, dialog)), ..state }
+    let state = State { automations: Some(view), panel: None, ..state };
+    let dialog = automations_list_dialog(state.clone(), view.clone(), view.av_open.clone(), view.av_open.clone());
+    State { dialog: Some((DialogKind::Automations, dialog)), ..state }
 }
 
-pub fn open_automation_detail(state: super::State, id: String) -> super::State {
-    let view = super::automations_view_of(state);
-    let view = super::AutomationsView { av_open: Some(id), av_scroll: 0, ..view };
-    super::open_panel(
-        super::State { automations: Some(view), dialog: None, ..state },
-        super::PanelKind::Automation_detail,
+pub fn open_automation_detail(state: State, id: String) -> State {
+    let view = automations_view_of(state.clone());
+    let view = AutomationsView { av_open: Some(id), av_scroll: 0, ..view };
+    open_panel(
+        State { automations: Some(view), dialog: None, ..state },
+        PanelKind::Automation_detail,
     )
 }
 
 // wiring: a fetch landed (rows or error, creatable)
-pub fn set_automations_result(state: super::State, result: super::RtUnknown, creatable: bool) -> super::State {
-    match state.automations {
+
+pub fn set_automations_result(
+    state: State,
+    result: Result<Vec<crate::tui_automations::Row>, String>,
+    creatable: bool,
+) -> State {
+    match state.automations.clone() {
         None => state,
         Some(view) => {
-            let list = super::RtUnknown /* RT-TODO: record type */ {
-                creatable: creatable,
-                ..crate::tui_automations::arrived(view.av_list, result)
-            };
-            let view = super::AutomationsView { av_list: list, ..view };
-            let state = super::State { automations: Some(view), ..state };
-            match state.dialog {
-                Some((super::DialogKind::Automations, _)) => super::reopen_dialog(state, super::DialogKind::Automations),
-                _ =>
-                    match state.panel {
-                        Some((super::PanelKind::Automation_detail, _)) =>
-                            match view.av_open {
-                                Some(id) if crate::tui_automations::row_by_id(list, id) == None => super::automations_back(state),
-                                _ => super::open_panel(state, super::PanelKind::Automation_detail),
-                            },
-                        _ => state,
+            let mut list =
+                crate::tui_automations::arrived(view.av_list.clone(), result);
+            list.creatable = creatable;
+            let view = AutomationsView { av_list: list.clone(), ..view };
+            let state = State { automations: Some(view.clone()), ..state };
+            match state.dialog.clone() {
+                Some((DialogKind::Automations, _)) => {
+                    reopen_dialog(state, DialogKind::Automations)
+                }
+                _ => match state.panel.clone() {
+                    Some((PanelKind::Automation_detail, _)) => match view.av_open.clone() {
+                        Some(id)
+                            if crate::tui_automations::row_by_id(&list, &id)
+                                .is_none() =>
+                        {
+                            automations_back(state)
+                        }
+                        _ => open_panel(state, PanelKind::Automation_detail),
                     },
+                    _ => state,
+                },
             }
         }
     }
 }
 
-// wiring: an action settled; [info] is the updated row (None
-//   after delete), [error] the refusal. The caller refetches.
-pub fn set_automation_acted(state: super::State, id: String, info: super::RtUnknown, error: String) -> super::State {
-    match state.automations {
+
+pub fn set_automation_acted(
+    state: State,
+    id: String,
+    info: Option<crate::tui_automations::Row>,
+    error: Option<String>,
+) -> State {
+    match state.automations.clone() {
         None => state,
         Some(view) => {
-            let list = view.av_list;
-            let rows = match list.rows {
+            let list = view.av_list.clone();
+            let rows = match list.rows.clone() {
                 Some(Ok(rows)) => {
-                    let rows = match (info, error) {
-                        (Some(row), None) => rows.clone()
-        .into_iter().map(|existing: crate::tui_automations::Row| if existing.id == id { row } else { existing })
-            .collect::<Vec<_>>(),
-                        (None, None) => rows.clone()
-                .into_iter().filter(|existing: crate::tui_automations::Row| existing.id != id)
-                    .collect::<Vec<_>>(),
+                    let rows = match (info.clone(), error.clone()) {
+                        (Some(row), None) => rows
+                            .into_iter()
+                            .map(|existing: crate::tui_automations::Row| {
+                                if existing.id == id { row.clone() } else { existing }
+                            })
+                            .collect::<Vec<_>>(),
+                        (None, None) => rows
+                            .into_iter()
+                            .filter(|existing: &crate::tui_automations::Row| {
+                                existing.id != id
+                            })
+                            .collect::<Vec<_>>(),
                         _ => rows,
                     };
                     Some(Ok(rows))
@@ -623,68 +649,79 @@ pub fn set_automation_acted(state: super::State, id: String, info: super::RtUnkn
                 other => other,
             };
             let list = crate::tui_automations::ListState {
-                rows: rows,
-                busy: list.busy.clone()
-                        .into_iter().filter(|__rt_x| { let busy = __rt_x.clone(); busy != id })
-                            .collect::<Vec<_>>(),
-                running_ids: list.running_ids.clone()
-                                .into_iter().filter(|__rt_x| { let running = __rt_x.clone(); running != id })
-                                    .collect::<Vec<_>>(),
-                refused: error.clone()
-                                        .map(|error| (id, crate::tui_automations::first_line(error))),
+                rows,
+                busy: list
+                    .busy
+                    .clone()
+                    .into_iter()
+                    .filter(|busy| *busy != id)
+                    .collect::<Vec<_>>(),
+                running_ids: list
+                    .running_ids
+                    .clone()
+                    .into_iter()
+                    .filter(|running| *running != id)
+                    .collect::<Vec<_>>(),
+                refused: error
+                    .clone()
+                    .map(|error| (id.clone(), crate::tui_automations::first_line(&error))),
                 ..list
             };
-            let view = super::AutomationsView { av_list: list, ..view };
-            let state = super::State { automations: Some(view), ..state };
-            match state.panel {
-                Some((super::PanelKind::Automation_detail, _)) =>
-                    match view.av_open {
-                        Some(open_id) if open_id == id && info == None && error == None => super::automations_back(state),
-                        _ => super::open_panel(state, super::PanelKind::Automation_detail),
-                    },
-                _ =>
-                    match state.dialog {
-                        Some((super::DialogKind::Automations, _)) => super::reopen_dialog(state, super::DialogKind::Automations),
-                        _ => state,
-                    },
+            let view = AutomationsView { av_list: list, ..view };
+            let state = State { automations: Some(view.clone()), ..state };
+            match state.panel.clone() {
+                Some((PanelKind::Automation_detail, _)) => match view.av_open.clone() {
+                    Some(open_id)
+                        if open_id == id && info.is_none() && error.is_none() =>
+                    {
+                        automations_back(state)
+                    }
+                    _ => open_panel(state, PanelKind::Automation_detail),
+                },
+                _ => match state.dialog.clone() {
+                    Some((DialogKind::Automations, _)) => {
+                        reopen_dialog(state, DialogKind::Automations)
+                    }
+                    _ => state,
+                },
             }
         }
     }
 }
 
-// working_directory.rs copy: success closes with an info toast,
-//   failure stays open with an error toast
-pub fn set_working_directory_copy_result(state: super::State, ok: bool) -> super::State {
+pub fn set_working_directory_copy_result(state: State, ok: bool) -> State {
     if ok {
-        super::show_toast(
-            super::close_dialog(state),
-            crate::tui_screens::toast_make(crate::tui_screens::Toast_info, "Path copied to clipboard".to_string()),
+        show_toast(
+            None,
+            close_dialog(state),
+            crate::tui_screens::toast_make(None, None, None, None, None, None, crate::tui_screens::ToastVariant::Toast_info, "Path copied to clipboard".to_string()),
         )
     } else {
-        super::show_toast(
+        show_toast(
+            None,
             state,
-            crate::tui_screens::toast_make(crate::tui_screens::Toast_error, "Clipboard write failed".to_string()),
+            crate::tui_screens::toast_make(None, None, None, None, None, None, crate::tui_screens::ToastVariant::Toast_error, "Clipboard write failed".to_string()),
         )
     }
 }
 
-pub fn clear_pending_directory(state: super::State) -> super::State {
-    super::PendingPrompt { pending_directory: None, ..state }
+pub fn clear_pending_directory(state: State) -> State {
+    State { pending_directory: None, ..state }
 }
 
-pub fn open_alert(state: super::State, title: String, message: String) -> super::State {
-    super::open_panel(super::State { alert_title: title, alert_message: message, ..state }, super::PanelKind::Alert)
+pub fn open_alert(state: State, title: String, message: String) -> State {
+    open_panel(State { alert_title: title, alert_message: message, ..state }, PanelKind::Alert)
 }
 
 // DialogExportOptions.show(dialog, defaultThinking=true)
 // RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
 //   ?default_thinking = true
-pub fn open_export(default_thinking: bool, state: super::State) -> super::State {
-    super::open_panel(
-        super::State {
+pub fn open_export(default_thinking: bool, state: State) -> State {
+    open_panel(
+        State {
         export_options: crate::tui_screens::ExportOptions {
-            export_format: crate::tui_screens::Export_markdown,
-            export_location: crate::tui_screens::Export_project,
+            export_format: crate::tui_screens::ExportFormat::Export_markdown,
+            export_location: crate::tui_screens::ExportLocation::Export_project,
             export_thinking: default_thinking,
             export_tools: true,
             export_sanitize: false,
@@ -693,24 +730,24 @@ pub fn open_export(default_thinking: bool, state: super::State) -> super::State 
         export_row: "format".to_string(),
         ..state
     },
-        super::PanelKind::Export_options,
+        PanelKind::Export_options,
     )
 }
 
-pub fn set_export_copied(state: super::State, copied: bool) -> super::State {
-    super::State { export_copied: copied, ..state }
+pub fn set_export_copied(state: State, copied: bool) -> State {
+    State { export_copied: copied, ..state }
 }
 
-pub fn open_export_result(state: super::State, path: String) -> super::State {
-    super::open_panel(
-        super::State { export_path: path, export_copied: false, ..state },
-        super::PanelKind::Export_result,
+pub fn open_export_result(state: State, path: String) -> State {
+    open_panel(
+        State { export_path: path, export_copied: false, ..state },
+        PanelKind::Export_result,
     )
 }
 
-pub fn open_workspace_changes(title: Option<String>, message: Option<String>, confirm: Option<bool>, state: super::State, files: Vec<crate::tui_input::FileChip>) -> super::State {
-    super::open_panel(
-        super::State {
+pub fn open_workspace_changes(title: Option<String>, message: Option<String>, confirm: Option<bool>, state: State, files: Vec<crate::tui_input::FileChip>) -> State {
+    open_panel(
+        State {
         workspace_changes: files,
         workspace_changes_active: "yes".to_string(),
         workspace_changes_confirm: confirm.clone().unwrap_or(("confirm".to_string(), "enter".to_string())),
@@ -719,14 +756,14 @@ pub fn open_workspace_changes(title: Option<String>, message: Option<String>, co
         screen_scroll: 0,
         ..state
     },
-        super::PanelKind::Workspace_changes,
+        PanelKind::Workspace_changes,
     )
 }
 
-pub fn open_usage(state: super::State) -> super::State {
-    match state.usage_view {
-        crate::tui_dialogs::Usage_limits_view(_) => super::open_dialog(state, super::DialogKind::Usage_select),
-        _ => super::open_panel(state, super::PanelKind::Usage),
+pub fn open_usage(state: State) -> State {
+    match state.usage_view.clone() {
+        crate::tui_dialogs::UsageView::Usage_limits_view(_) => open_dialog(state, DialogKind::Usage_select),
+        _ => open_panel(state, PanelKind::Usage),
     }
 }
 
@@ -738,9 +775,9 @@ pub fn open_usage(state: super::State) -> super::State {
 //   selection falls back to the first listed agent first, so
 //   forward lands on the second. No listed agent (or no current
 //   agent at all) is a silent no-op.
-pub fn cycle_agent_dir(state: super::State, direction: i64) -> (super::State, super::Action) {
-    match (state.agents, super::current_agent_id(state)) {
-        ([], _ | _, None) => (state, super::Action::Continue),
+pub fn cycle_agent_dir(state: State, direction: i64) -> (State, Action) {
+    match (state.agents, current_agent_id(state)) {
+        ([], _ | _, None) => (state, Action::Continue),
         (agents, Some(current)) => {
             let ids = agents.clone()
         .into_iter().map(|__rt_a0| fst(__rt_a0)).collect::<Vec<_>>();
@@ -757,20 +794,20 @@ match __rt_arg.clone().as_slice() {
             let app = state.live.app;
             let tui = crate::tui::Tui { agent: agent, ..app.tui };
             (
-                super::sync_agent_color(
-                    super::State {
+                sync_agent_color(
+                    State {
                     live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
                     ..state
                 },
                 ),
-                super::Action::Agent_selected(agent),
+                Action::Agent_selected(agent),
             )
         }
     }
 }
 
-pub fn cycle_agent(state: super::State) -> (super::State, super::Action) {
-    super::cycle_agent_dir(state, 1)
+pub fn cycle_agent(state: State) -> (State, Action) {
+    cycle_agent_dir(state, 1)
 }
 
 // variant.cycle (ctrl+t, model-preference.ts cycleModelVariant):
@@ -797,22 +834,22 @@ match __rt_arg.clone().as_slice() {
     }
 }
 
-pub fn set_variant(state: super::State, variant: String) -> super::State {
+pub fn set_variant(state: State, variant: String) -> State {
     let app = state.live.app;
     let tui = crate::tui::Tui { variant: variant, ..app.tui };
-    super::State {
+    State {
         variant_current: variant,
         live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
         ..state
     }
 }
 
-pub fn cycle_variant(state: super::State) -> (super::State, super::Action) {
+pub fn cycle_variant(state: State) -> (State, Action) {
     if state.variants == vec![] {
-        (state, super::Action::Continue)
+        (state, Action::Continue)
     } else {
-        let variant = super::cycle_variant_value(state.variant_current, state.variants);
-        (super::set_variant(state, variant), super::Action::Variant_selected(variant))
+        let variant = cycle_variant_value(state.variant_current, state.variants);
+        (set_variant(state, variant), Action::Variant_selected(variant))
     }
 }
 

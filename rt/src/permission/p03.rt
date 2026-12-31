@@ -1,89 +1,545 @@
 // Ported from lib/permission.ml (ococ 0.1.249)
 // part 03 of permission
 
-// RT-TODO: continuation of oversized declaration above
-pub fn resolve_pending_continuation() { // RT-TODO: raw OCaml continuation of resolve_pending (p02) + wait_reply below, translate
-      (if reply = Always && !waiter.request.required then
-         match waiter.request.save with
-         | Some(_ :: _ as save) ->
-             Hashtbl.iter
-               (fun _ other ->
-                 if
-                   other.answer = None && !other.request.required
-                   && cascade_reaches waiter.request other.request
-                   && other.request.action = waiter.request.action
-                   && List.for_all
-                        (fun resource ->
-                          List.exists
-                            (fun pattern ->
-                              wildcard_match
-                                
-                                  (ignores_case other.request.action
-                                     (Some(resource)))
-                                resource pattern)
-                            save)
-                        other.request.resources
-                 then begin
-                  other.answer <- Some(Always, message);
-                  answered = other :: not answered
-                end)
-               waiters
-         | _ -> ());
-      (if reply = Reject then
-         Hashtbl.iter
-           (fun _ other ->
-             if
-               other.request.session_id = waiter.request.session_id
-               &&
-               match (other.request.source, waiter.request.source) with
-               | Some(a), Some b -> a.message_id = b.message_id
-               | None, None -> true
-               | _ -> false
-             then
-               if other.answer = None then begin
-                 other.answer <- Some(Reject, message);
-                 answered = other :: not answered
-               end)
-           waiters);
-      Condition.broadcast waiters_cond;
-      let answered = !answered in
-      Mutex.unlock waiters_mutex;
-      List.iter
-        (fun waiter ->
-          match waiter.answer with
-          | Some((reply, _)) ->
-              emit_event
-                (Replied
-                   {
-                     session_id = waiter.request.session_id;
-                     request_id = waiter.request.id;
-                     reply;
-                   })
-          | None -> ())
-        answered;
-      true
+use crate::permission::p01::{
+    wildcard_match, Effect, Outcome, Policy, Reply,
+    Request, Ruleset,
+};
+use crate::permission::p02::{
+    evaluate_all, fallback, ignores_case, managed_save_denied, managed_tool_policy,
+    override_policy, relevant, saved_policy, Blocked, Error,
+    EvaluateOptions, ManagedStatement, ManagedToolDecision,
+};
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex};
 
-/* Block until the ask is answered through [resolve_pending]. */
-let wait_reply request =
-  Mutex.lock waiters_mutex;
-  let waiter, fresh =
-    match Hashtbl.find_opt waiters request.id with
-    | Some waiter -> (waiter, false)
-    | None ->
-        incr waiter_seq;
-        let waiter = { request; seq = !waiter_seq; answer = None } in
-        Hashtbl.replace waiters request.id waiter;
-        (waiter, true)
-  in
-  Mutex.unlock waiters_mutex;
-  if fresh then emit_event (Asked request);
-  Mutex.lock waiters_mutex;
-  while waiter.answer = None do
-    Condition.wait waiters_cond waiters_mutex
-  done;
-  let answer = Option.get waiter.answer in
-  Hashtbl.remove waiters request.id;
-  Mutex.unlock waiters_mutex;
-  answer
+// ---------- assert decision ----------
 
-} // RT-TODO stitch: close resolve_pending_continuation
+#[derive(Clone, Drop)]
+pub enum Decision {
+    Allowed,
+    Denied(Blocked),
+    Asking(Request),
+}
+
+// evaluateInput core: configured rules first (deny wins), saved
+// approvals settle asks, unattended rules settle asks for work
+// nobody is present to answer, otherwise ask.
+pub fn decide(
+    options: Option<&EvaluateOptions>,
+    unattended: Option<&Ruleset>,
+    managed: &[ManagedStatement],
+    policy: &Policy,
+    saved: &[(String, String)],
+    request: &Request,
+) -> Decision {
+    let denied = |policy: &Policy, reason: Option<String>| {
+        Decision::Denied(Blocked {
+            rules: relevant(policy, &request.action),
+            permission: request.action.clone(),
+            resources: request.resources.clone(),
+            reason,
+        })
+    };
+    let nobody = || {
+        Some(format!(
+            "Permission {} needs approval, and nobody is present to give it",
+            request.action
+        ))
+    };
+    let base_effect =
+        evaluate_all(options, policy, &request.action, &request.resources);
+    if base_effect == Effect::Deny {
+        return denied(policy, request.message.clone());
+    }
+    match managed_tool_policy(options, managed, request) {
+        Some(ManagedToolDecision::Managed_deny(message)) => {
+            denied(policy, Some(message))
+        }
+        Some(ManagedToolDecision::Managed_ask) => match unattended {
+            None => {
+                let mut asking = request.clone();
+                asking.required = true;
+                asking.save = None;
+                Decision::Asking(asking)
+            }
+            Some(_) => denied(policy, nobody()),
+        },
+        None => {
+            let save_denied = managed_save_denied(options, managed, request);
+            let mut request = request.clone();
+            if save_denied {
+                request.save = None;
+            }
+            let effective = if save_denied {
+                policy.clone()
+            } else {
+                fallback(policy.clone(), saved_policy(saved))
+            };
+            let effect = evaluate_all(
+                options,
+                &effective,
+                &request.action,
+                &request.resources,
+            );
+            match effect {
+                Effect::Allow => Decision::Allowed,
+                Effect::Deny => {
+                    let reason = request.message.clone();
+                    Decision::Denied(Blocked {
+                        rules: relevant(&effective, &request.action),
+                        permission: request.action.clone(),
+                        resources: request.resources.clone(),
+                        reason,
+                    })
+                }
+                Effect::Ask => match unattended {
+                    None => Decision::Asking(request),
+                    Some(rules) => {
+                        let settled =
+                            override_policy(effective.clone(), vec![rules.clone()]);
+                        if evaluate_all(
+                            options,
+                            &settled,
+                            &request.action,
+                            &request.resources,
+                        ) == Effect::Allow
+                        {
+                            Decision::Allowed
+                        } else {
+                            Decision::Denied(Blocked {
+                                rules: relevant(&effective, &request.action),
+                                permission: request.action.clone(),
+                                resources: request.resources.clone(),
+                                reason: nobody(),
+                            })
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+
+
+// An Always reply settles other pending asks only inside its own
+// project scope (the original pending set is per-location, so a
+// cascade can never cross projects). Same-session asks share the
+// session's project; unscoped asks from other sessions fail
+// closed instead of inheriting the approval.
+pub fn cascade_reaches(answered: &Request, other: &Request) -> bool {
+    match (&answered.scope, &other.scope) {
+        (Some(a), Some(b)) => !a.is_empty() && a == b,
+        _ => other.session_id == answered.session_id,
+    }
+}
+
+// ---------- pending store (service reply semantics) ----------
+
+pub struct Store {
+    pub pending: Vec<(Request, Arc<Mutex<Outcome>>)>,
+    pub saved: Vec<(String, String)>,
+    pub policy: Policy,
+}
+
+pub fn create_store(policy: Policy) -> Store {
+    Store { pending: Vec::new(), saved: Vec::new(), policy }
+}
+
+pub fn ask(store: &mut Store, request: &Request) -> Result<Effect, Error> {
+    match decide(None, None, &[], &store.policy, &store.saved, request) {
+        Decision::Allowed => Ok(Effect::Allow),
+        Decision::Denied(_) => Ok(Effect::Deny),
+        Decision::Asking(request) => {
+            if store.pending.iter().any(|(r, _)| r.id == request.id) {
+                Err(Error::Already_exists(request.id.clone()))
+            } else {
+                store
+                    .pending
+                    .push((request, Arc::new(Mutex::new(Outcome::Pending))));
+                Ok(Effect::Ask)
+            }
+        }
+    }
+}
+
+pub fn list_pending(store: &Store) -> Vec<Request> {
+    store.pending.iter().map(|(r, _)| r.clone()).collect()
+}
+
+pub fn reply(
+    store: &mut Store,
+    request_id: &str,
+    reply: Reply,
+    message: Option<String>,
+) -> Result<(), Error> {
+    let existing = match store
+        .pending
+        .iter()
+        .find(|(r, _)| r.id == request_id)
+    {
+        None => return Err(Error::Not_found(request_id.to_string())),
+        Some((request, outcome)) => (request.clone(), Arc::clone(outcome)),
+    };
+    let (existing, outcome) = existing;
+    match reply {
+        Reply::Reject => {
+            *outcome.lock() = Outcome::Rejected(message.clone());
+            store.pending.retain(|(r, _)| r.id != request_id);
+            // Reject cascades to pending asks from the same message.
+            let cascaded: Vec<(String, Arc<Mutex<Outcome>>)> = store
+                .pending
+                .iter()
+                .filter(|(r, _)| {
+                    r.session_id == existing.session_id
+                        && match (&r.source, &existing.source) {
+                            (Some(a), Some(b)) => {
+                                a.message_id == b.message_id
+                            }
+                            (None, None) => true,
+                            _ => false,
+                        }
+                })
+                .map(|(r, o)| (r.id.clone(), Arc::clone(o)))
+                .collect();
+            for (id, outcome) in cascaded {
+                *outcome.lock() = Outcome::Rejected(message.clone());
+                store.pending.retain(|(r, _)| r.id != id);
+            }
+        }
+        Reply::Once => {
+            *outcome.lock() = Outcome::Approved;
+            store.pending.retain(|(r, _)| r.id != request_id);
+        }
+        Reply::Always => {
+            if let Some(resources) = &existing.save {
+                if !existing.required {
+                    for resource in resources {
+                        let pair = (existing.action.clone(), resource.clone());
+                        if !store.saved.contains(&pair) {
+                            store.saved.push(pair);
+                        }
+                    }
+                }
+            }
+            *outcome.lock() = Outcome::Approved;
+            store.pending.retain(|(r, _)| r.id != request_id);
+            // Saved approvals settle other pending asks they now allow.
+            if existing
+                .save
+                .as_ref()
+                .map(|save| !save.is_empty())
+                .unwrap_or(false)
+            {
+                let settled: Vec<(String, Arc<Mutex<Outcome>>)> = store
+                    .pending
+                    .iter()
+                    .filter(|(r, _)| {
+                        !r.required
+                            && cascade_reaches(&existing, r)
+                            && matches!(
+                                decide(
+                                    None,
+                                    None,
+                                    &[],
+                                    &store.policy,
+                                    &store.saved,
+                                    r,
+                                ),
+                                Decision::Allowed
+                            )
+                    })
+                    .map(|(r, o)| (r.id.clone(), Arc::clone(o)))
+                    .collect();
+                for (id, outcome) in settled {
+                    *outcome.lock() = Outcome::Approved;
+                    store.pending.retain(|(r, _)| r.id != id);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// ---------- blocking ask registry (serve surface) ----------
+// A tool running on a serve worker thread registers its ask and
+// blocks; the permission reply route resolves it. This is the
+// same pending set the list/get/reply handlers read, so an ask
+// raised by a real tool is visible and answerable over HTTP.
+
+#[derive(Clone, Drop)]
+pub struct Waiter {
+    pub request: Request,
+    pub seq: i64,
+    pub answer: Option<(Reply, Option<String>)>,
+}
+
+// Bus publication seam: the serve producer registers here so
+// permission.asked/replied reach SSE subscribers (original
+// ephemeral bus events); headless surfaces leave it unset.
+#[derive(Clone, Drop)]
+pub enum Event {
+    Asked(Request),
+    Replied {
+        session_id: String,
+        request_id: String,
+        reply: Reply,
+    },
+}
+
+pub type EventHook = Box<dyn Fn(&Event) + Send + Drop>;
+
+static EVENT_HOOK: Mutex<Option<EventHook>> = Mutex::new(None);
+
+pub fn set_event_hook(hook: EventHook) {
+    *EVENT_HOOK.lock() = Some(hook);
+}
+
+pub fn emit_event(event: &Event) {
+    // try !event_hook event with _ -> ()
+    let guard = EVENT_HOOK.lock();
+    if let Some(hook) = &*guard {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            || hook(event),
+        ));
+        let _ = result;
+    }
+}
+
+struct Waiters {
+    map: HashMap<String, Waiter>,
+    seq: i64,
+}
+
+static WAITERS: std::sync::OnceLock<Mutex<Waiters>> =
+    std::sync::OnceLock::new();
+
+fn waiters() -> &'static Mutex<Waiters> {
+    WAITERS.get_or_init(|| {
+        Mutex::new(Waiters { map: HashMap::new(), seq: 0 })
+    })
+}
+static WAITERS_COND: Condvar = Condvar::new();
+
+pub fn pending_requests() -> Vec<Request> {
+    let guard = waiters().lock();
+    let mut waiters: Vec<&Waiter> = guard
+        .map
+        .values()
+        .filter(|waiter| waiter.answer.is_none())
+        .collect();
+    waiters.sort_by_key(|waiter| waiter.seq);
+    waiters
+        .into_iter()
+        .map(|waiter| waiter.request.clone())
+        .collect()
+}
+
+pub fn find_pending(request_id: &str) -> Option<Request> {
+    let guard = waiters().lock();
+    match guard.map.get(request_id) {
+        Some(waiter) if waiter.answer.is_none() => {
+            Some(waiter.request.clone())
+        }
+        _ => None,
+    }
+}
+
+pub fn register_pending(request: &Request) -> bool {
+    let fresh = {
+        let mut guard = waiters().lock();
+        if guard.map.contains_key(&request.id) {
+            false
+        } else {
+            guard.seq += 1;
+            let seq = guard.seq;
+            guard.map.insert(
+                request.id.clone(),
+                Waiter { request: request.clone(), seq, answer: None },
+            );
+            true
+        }
+    };
+    if fresh {
+        emit_event(&Event::Asked(request.clone()));
+    }
+    fresh
+}
+
+pub fn remove_pending(request_id: &str) {
+    waiters().lock().map.remove(request_id);
+}
+
+// Permission.forSession: pending asks raised by one session.
+pub fn for_session(session_id: &str) -> Vec<Request> {
+    pending_requests()
+        .into_iter()
+        .filter(|request| request.session_id == session_id)
+        .collect()
+}
+
+// InteractionSettlement.settle on SessionEvent.Deleted: a deleted
+// session's pending asks are rejected at the owner, standalone
+// asks included, instead of staying unanswerable. Blocked waiters
+// wake with the reject; entries leave the pending set.
+pub fn reject_session(session_id: &str) {
+    let mut guard = waiters().lock();
+    let doomed: Vec<String> = guard
+        .map
+        .iter()
+        .filter(|(_, waiter)| waiter.request.session_id == session_id)
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in doomed {
+        if let Some(waiter) = guard.map.get_mut(&id) {
+            if waiter.answer.is_none() {
+                waiter.answer = Some((Reply::Reject, None));
+            }
+        }
+        guard.map.remove(&id);
+    }
+    WAITERS_COND.notify_all();
+}
+
+// Resolve a pending ask; returns false when unknown/already
+// answered. Reject cascades to pending asks from the same
+// session+message, matching the store reply semantics above.
+pub fn resolve_pending(
+    request_id: &str,
+    reply: Reply,
+    message: Option<String>,
+) -> bool {
+    let answered: Vec<Waiter> = {
+        let mut guard = waiters().lock();
+        let waiter = match guard.map.get(request_id) {
+            None => return false,
+            Some(waiter) if waiter.answer.is_some() => return false,
+            Some(waiter) => waiter.clone(),
+        };
+        let mut answered = vec![waiter.clone()];
+        if let Some(entry) = guard.map.get_mut(request_id) {
+            entry.answer = Some((reply, message.clone()));
+        }
+        if reply == Reply::Always && !waiter.request.required {
+            if let Some(save) = &waiter.request.save {
+                if !save.is_empty() {
+                    let cascaded: Vec<String> = guard
+                        .map
+                        .iter()
+                        .filter(|(_, other)| {
+                            other.answer.is_none()
+                                && !other.request.required
+                                && cascade_reaches(
+                                    &waiter.request,
+                                    &other.request,
+                                )
+                                && other.request.action
+                                    == waiter.request.action
+                                && other.request.resources.iter().all(
+                                    |resource| {
+                                        save.iter().any(|pattern| {
+                                            wildcard_match(
+                                                Some(ignores_case(
+                                                    None,
+                                                    &other.request.action,
+                                                    Some(resource),
+                                                )),
+                                                resource,
+                                                pattern,
+                                            )
+                                        })
+                                    },
+                                )
+                        })
+                        .map(|(id, _)| id.clone())
+                        .collect();
+                    for id in cascaded {
+                        if let Some(other) = guard.map.get_mut(&id) {
+                            other.answer =
+                                Some((Reply::Always, message.clone()));
+                            answered.push(other.clone());
+                        }
+                    }
+                }
+            }
+        }
+        if reply == Reply::Reject {
+            let cascaded: Vec<String> = guard
+                .map
+                .iter()
+                .filter(|(_, other)| {
+                    other.request.session_id == waiter.request.session_id
+                        && match (&other.request.source, &waiter.request.source)
+                        {
+                            (Some(a), Some(b)) => {
+                                a.message_id == b.message_id
+                            }
+                            (None, None) => true,
+                            _ => false,
+                        }
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in cascaded {
+                if let Some(other) = guard.map.get_mut(&id) {
+                    if other.answer.is_none() {
+                        other.answer = Some((Reply::Reject, message.clone()));
+                        answered.push(other.clone());
+                    }
+                }
+            }
+        }
+        WAITERS_COND.notify_all();
+        answered
+    };
+    for waiter in &answered {
+        if let Some((reply, _)) = &waiter.answer {
+            emit_event(&Event::Replied {
+                session_id: waiter.request.session_id.clone(),
+                request_id: waiter.request.id.clone(),
+                reply: *reply,
+            });
+        }
+    }
+    true
+}
+
+// Block until the ask is answered through [resolve_pending].
+pub fn wait_reply(request: &Request) -> (Reply, Option<String>) {
+    let fresh = {
+        let mut guard = waiters().lock();
+        if guard.map.contains_key(&request.id) {
+            false
+        } else {
+            guard.seq += 1;
+            let seq = guard.seq;
+            guard.map.insert(
+                request.id.clone(),
+                Waiter { request: request.clone(), seq, answer: None },
+            );
+            true
+        }
+    };
+    if fresh {
+        emit_event(&Event::Asked(request.clone()));
+    }
+    let mut guard = waiters().lock();
+    loop {
+        match guard.map.get(&request.id) {
+            Some(waiter) => {
+                if let Some(answer) = &waiter.answer {
+                    let answer = answer.clone();
+                    guard.map.remove(&request.id);
+                    return answer;
+                }
+            }
+            None => {
+                // Removed by reject_session after answering; the
+                // answer was Reject with no message.
+                return (Reply::Reject, None);
+            }
+        }
+        guard = WAITERS_COND.wait(guard);
+    }
+}

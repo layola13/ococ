@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 // plugin/websearch providers registrations, in plugin order.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq, Drop)]
 pub struct Provider {
     pub id: String,
     pub name: String,
@@ -87,7 +87,7 @@ pub fn provider_key() -> &'static str {
     "websearch:provider"
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq, Drop)]
 pub enum Selection {
     Random,
     Provider(String),
@@ -141,7 +141,7 @@ pub type Error = crate::tool_web::websearch::SearchError;
 // One provider execution: results or the leaf error shape.
 // [status]/[mcp_message] feed request_error_message and the
 // random failover cooldowns.
-#[derive(Clone, Debug)]
+#[derive(Clone, Drop)]
 pub struct ExecuteError {
     pub status: Option<i64>,
     pub retry_after: Option<String>,
@@ -159,24 +159,25 @@ pub fn execute_error(
     ExecuteError { status, retry_after, mcp_message, message }
 }
 
+#[derive(Drop)]
 pub struct Service {
     pub providers: Vec<Provider>,
     // Configured selection (editor.default), wins over kv when it
     // is false/random/a known provider, as selection() reads.
     pub configured: Option<Selection>,
-    pub kv_get: Rc<dyn Fn() -> Option<Json>>,
-    pub kv_set: Rc<dyn Fn(Json)>,
-    pub kv_remove: Rc<dyn Fn()>,
+    pub kv_get: Rc<dyn Fn() -> Option<Json> + Drop>,
+    pub kv_set: Rc<dyn Fn(Json) + Drop>,
+    pub kv_remove: Rc<dyn Fn() + Drop>,
     // provider -> query:string ->
     //   (search_result list, execute_error) result
     pub execute: Rc<
         dyn Fn(
             &Provider,
             &str,
-        ) -> Result<Vec<SearchResult>, ExecuteError>,
+        ) -> Result<Vec<SearchResult>, ExecuteError> + Drop,
     >,
-    pub now_ms: Rc<dyn Fn() -> i64>,
-    pub random: Rc<dyn Fn() -> f64>,
+    pub now_ms: Rc<dyn Fn() -> i64 + Drop>,
+    pub random: Rc<dyn Fn() -> f64 + Drop>,
     // Session affinity + cooldowns, process-lifetime.
     pub preferred:
         RefCell<HashMap<Option<String>, Rc<RefCell<Option<String>>>>>,
@@ -190,15 +191,15 @@ pub struct Service {
 //        ?(random = fun () -> Random.float 1.0) ()
 pub fn make_service(
     configured: Option<Selection>,
-    kv_get: Rc<dyn Fn() -> Option<Json>>,
-    kv_set: Rc<dyn Fn(Json)>,
-    kv_remove: Rc<dyn Fn()>,
+    kv_get: Rc<dyn Fn() -> Option<Json> + Drop>,
+    kv_set: Rc<dyn Fn(Json) + Drop>,
+    kv_remove: Rc<dyn Fn() + Drop>,
     execute: Rc<
-        dyn Fn(&Provider, &str) -> Result<Vec<SearchResult>, ExecuteError>,
+        dyn Fn(&Provider, &str) -> Result<Vec<SearchResult>, ExecuteError> + Drop,
     >,
     providers: Option<Vec<Provider>>,
-    now_ms: Option<Rc<dyn Fn() -> i64>>,
-    random: Option<Rc<dyn Fn() -> f64>>,
+    now_ms: Option<Rc<dyn Fn() -> i64 + Drop>>,
+    random: Option<Rc<dyn Fn() -> f64 + Drop>>,
 ) -> Service {
     Service {
         providers: providers.unwrap_or_else(super::p03::providers),
@@ -540,7 +541,7 @@ pub fn query<F>(
     query_text: &str,
 ) -> Result<Response, Error>
 where
-    F: Fn(&str),
+    F: Fn(&str) + Drop,
 {
     use crate::tool_web::websearch::SearchError;
     let choice = if provider_id.is_some() {
@@ -552,14 +553,14 @@ where
         Some(id) => {
             match service.providers.iter().find(|p| p.id == id) {
                 Some(provider) => Ok(Some(provider.clone())),
-                None => Err(SearchError::ProviderNotFound(id.to_string())),
+                None => Err(SearchError::Provider_not_found(id.to_string())),
             }
         }
         None => default_provider(service),
     };
     let first = match initial {
         Err(error) => return Err(error),
-        Ok(None) => return Err(SearchError::ProviderRequired),
+        Ok(None) => return Err(SearchError::Provider_required),
         Ok(Some(first)) => first,
     };
     let affinity = {
@@ -583,6 +584,7 @@ where
     } else {
         first
     };
+    #[derive(Drop)]
     enum Outcome {
         Done(Result<Response, Error>),
         Cooling,

@@ -14,14 +14,13 @@
 // with the owning shards (codemode_exec, session, message, ...).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Mutex;
 
 use crate::codemode_exec as ce;
 use crate::json::Json;
-use crate::message::{Json as MessageJson, Message, ModelRef};
-use crate::session::Session;
+use crate::message::{Json as MessageJson, T as Message, ModelRef};
+use crate::session::T as Session;
 
 pub fn json_of_message(value: &MessageJson) -> Json {
     match value {
@@ -77,16 +76,17 @@ pub fn follow_up_structured(message: &str) -> String {
     format!(
         "{}\n\nWhen you are done, call the `structured_output` tool once with your result. Its input schema is the shape the script needs; your turn ends as soon as it is accepted. Do not put the result in a text reply.",
         message)}
+#[derive(Drop)]
 pub struct Env {
-    pub store: crate::session_store::Session_store,
+    pub store: crate::session_store::SessionStore,
     pub agents: crate::agent::Registry,
     pub catalog: crate::models_catalog::Catalog,
     pub parent_id: String,
     pub depth_limit: i64,
-    pub authorize: Box<dyn Fn(&str) -> bool>,
+    pub authorize: Box<dyn Fn(&str) -> bool + Drop>,
     // Run one model turn for the session, appending its assistant
     // message(s) to history.
-    pub run_turn: Box<dyn Fn(&mut Session) -> Result<(), ce::CallError>>,
+    pub run_turn: Box<dyn Fn(&mut Session) -> Result<(), ce::CallError> + Drop>,
     // One generate call, no history/tools; [output] asks for a value
     // matching the schema (the structured output tool).
     pub generate: Box<
@@ -95,12 +95,12 @@ pub struct Env {
             Option<&str>,
             &str,
             Option<&ce::OutputSchema>,
-        ) -> Result<MessageJson, ce::CallError>,
+        ) -> Result<MessageJson, ce::CallError> + Drop,
     >,
-    pub persist: Box<dyn Fn(&Session)>,
-    pub stop: Box<dyn Fn(&str)>,}
+    pub persist: Box<dyn Fn(&Session) + Drop>,
+    pub stop: Box<dyn Fn(&str) + Drop>,}
 pub fn fail<T>(message: String) -> Result<T, ce::CallError> {
-    Err(ce::call_error(&message))}
+    Err(ce::call_error(false, message))}
 pub fn marker_json(
     child_id: &str,
     kind: &str,
@@ -219,35 +219,33 @@ pub fn is_closed_worker(session: &Session) -> bool {
     match marker_of(session) {
         Some(fields) => assoc(&fields, "closed") == Some(&Json::Bool(true)),
         None => false,}}
-pub static open_workers: Mutex<HashMap<String, ()>> = Mutex::new(HashMap::new());
+pub static open_workers: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub fn is_open_worker(id: &str) -> bool {
-    open_workers.lock().unwrap().contains_key(id)}
+    open_workers.lock().iter().any(|open| open == id)}
 // Process-local stopping registry (codemode/agents.ts
 // stoppingCounts): a session being torn down by stopTree rejects
 // new work through requireOpen until the count drains. Counts,
 // not a set: nested stopTree frames each mark/unmark.
 // OCaml stopping_mutex guards stopping_counts; here the Mutex is the map.
-pub static stopping_counts: Mutex<HashMap<String, i64>> = Mutex::new(HashMap::new());
+pub static stopping_counts: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
 
 pub fn mark_stopping(id: &str) {
-    let mut counts = stopping_counts.lock().unwrap();
-    let count = counts.get(id).copied().unwrap_or(0);
-    counts.insert(id.to_string(), count + 1);}
+    let mut counts = stopping_counts.lock();
+    match counts.iter_mut().find(|(key, _)| key == id) {
+        Some((_, count)) => *count += 1,
+        None => counts.push((id.to_string(), 1)),}}
 pub fn unmark_stopping(id: &str) {
-    let mut counts = stopping_counts.lock().unwrap();
-    match counts.get(id).copied() {
-        Some(count) if count > 1 => {
-            counts.insert(id.to_string(), count - 1);}
-        _ => {
-            counts.remove(id);}}}
+    let mut counts = stopping_counts.lock();
+    match counts.iter().position(|(key, _)| key == id) {
+        Some(index) if counts[index].1 > 1 => counts[index].1 -= 1,
+        Some(index) => {
+            counts.remove(index);}
+        None => {}}}
 pub fn is_stopping(id: &str) -> bool {
     stopping_counts
         .lock()
-        .unwrap()
-        .get(id)
-        .copied()
-        .unwrap_or(0)
-        > 0}
+        .iter()
+        .any(|(key, count)| key == id && *count > 0)}
 // Session.requireOpen (session/session.ts): only a durably closed
 // worker or a session currently stopping is read-only; archived
 // sessions stay open.
@@ -261,20 +259,32 @@ pub fn stop_marked(stop: &dyn Fn(&str), id: &str) {
     unmark_stopping(id);
     if let Err(payload) = result {
         std::panic::resume_unwind(payload);}}
-pub fn prepare(
-    env: &Env,
+pub fn prepare<'a>(
+    env: &'a Env,
     agent: Option<&str>,
     model: Option<&str>,
-) -> Result<(Session, crate::agent::Info, Option<ModelRef>), ce::CallError> {
+) -> Result<(Session, &'a crate::agent::Info, Option<ModelRef>), ce::CallError> {
     let parent = match crate::session_store::get(&env.store, &env.parent_id) {
         None => return fail(format!("Session not found: {}", env.parent_id)),
         Some(parent) => parent,
     };
-    if let Some(limit) = crate::tool_task::subagent::depth_reached(
-        &env.store,
-        env.depth_limit,
-        &parent,
-    ) {
+    // Subagent.depth_reached over env.store (tool_task's Rattle
+    // shape takes StoreOps closures; the walk is the same).
+    let depth_limit = {
+        let mut depth = 0i64;
+        let mut current = parent.clone();
+        loop {
+            if depth >= env.depth_limit {
+                break Some(env.depth_limit);}
+            match &current.parentID {
+                None => break None,
+                Some(parent_id) => {
+                    match crate::session_store::get(&env.store, parent_id) {
+                        None => break None,
+                        Some(next) => {
+                            depth += 1;
+                            current = next;}}}}}};
+    if let Some(limit) = depth_limit {
         return fail(format!(
             "agent() cannot start agents this deep (limit {}). Increase \"experimental.subagent_depth\" to allow nested agents.",
             limit
@@ -314,10 +324,16 @@ pub fn create_child(
 ) -> Result<Session, ce::CallError> {
     match crate::session_store::create(
         &env.store,
-        &parent.id,
-        &info.id,
-        model,
-        title,
+        None,
+        Some(parent.id.clone()),
+        None,
+        Some(info.id.clone()),
+        model.cloned(),
+        Some(title.to_string()),
+        None,
+        None,
+        None,
+        None,
     ) {
         Err(_) => fail(format!("Parent session not found: {}", parent.id)),
         Ok(mut child) => {
@@ -336,9 +352,9 @@ pub fn assistant_error(child: &Session) -> Option<ce::CallError> {
         Some(Message::Assistant {
             error: Some(error),
             ..
-        }) => Some(ce::call_error_limit(
+        }) => Some(ce::call_error(
             is_limit(&error.type_),
-            &format!("{} (session {})", error.message, child.id),
+            format!("{} (session {})", error.message, child.id),
         )),
         _ => None,}}
 // recordedOutput: latest completed structured_output call whose input
@@ -350,7 +366,7 @@ pub fn recorded_output(
     for message in crate::session::history(child).into_iter().rev() {
         if let Message::Assistant { content, .. } = message {
             for part in content.into_iter().rev() {
-                if let Message::Tool { name, state, .. } = part {
+                if let crate::message::AssistantContent::Tool { name, state, .. } = part {
                     if name == output_tool {
                         if let crate::message::ToolState::Completed { input, .. } = state {
                             if let Ok(value) =
@@ -359,10 +375,13 @@ pub fn recorded_output(
                                 return Some(value);}}}}}}}
     None}
 pub fn schema_miss(child: &Session) -> ce::CallError {
-    ce::call_error(&format!(
-        "The agent finished without returning a result that matches the schema (session {}).",
-        child.id
-    ))}
+    ce::call_error(
+        false,
+        format!(
+            "The agent finished without returning a result that matches the schema (session {}).",
+            child.id
+        ),
+    )}
 // One child turn + result read, with the single structured reminder.
 pub fn drain(
     env: &Env,
@@ -400,13 +419,12 @@ pub fn close_child(env: &Env, child: &mut Session, kind: &str) {
     // codemode-agents.ts close: repl.forget(childID) only; the
     // persisted snapshot stays for a later resume.
     crate::session_deep::repl_forget(&child.id);
-    open_workers.lock().unwrap().remove(&child.id);
+    open_workers.lock().retain(|open| open != &child.id);
     set_marker(env, child, kind, None, Some(true));
     stop_marked(&|id| (env.stop)(id), &child.id.clone());}
 // agent(): retries (handled by the agents handler) reuse the same
 // child, as the original retries the task in the same session.
-pub static agent_children: Mutex<HashMap<String, String>> =
-    Mutex::new(HashMap::new());
+pub static agent_children: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 pub fn agent_turn(
     env: &Env,
@@ -421,9 +439,9 @@ pub fn agent_turn(
         input.prompt);
     let existing = agent_children
         .lock()
-        .unwrap()
-        .get(&key)
-        .cloned()
+        .iter()
+        .find(|(k, _)| k == &key)
+        .map(|(_, id)| id.clone())
         .and_then(|id| crate::session_store::get(&env.store, &id))
         .filter(|child| !is_closed_worker(child));
     let mut child = match existing {
@@ -438,10 +456,10 @@ pub fn agent_turn(
             input.output.as_ref(),
         )?,
     };
-    agent_children
-        .lock()
-        .unwrap()
-        .insert(key.clone(), child.id.clone());
+    {
+        let mut children = agent_children.lock();
+        children.retain(|(k, _)| k != &key);
+        children.push((key.clone(), child.id.clone()));}
     let result = drain(
         env,
         &mut child,
@@ -449,10 +467,10 @@ pub fn agent_turn(
         input.output.as_ref(),);
     match &result {
         Ok(_) => {
-            agent_children.lock().unwrap().remove(&key);
+            agent_children.lock().retain(|(k, _)| k != &key);
             close_child(env, &mut child, "agent");}
         Err(error) if error.limit => {
-            agent_children.lock().unwrap().remove(&key);
+            agent_children.lock().retain(|(k, _)| k != &key);
             close_child(env, &mut child, "agent");}
         Err(_) => {}}
     result}
@@ -472,10 +490,7 @@ pub fn start_worker(
         None,
     )?;
     let child_id = child.id.clone();
-    open_workers
-        .lock()
-        .unwrap()
-        .insert(child_id.clone(), ());
+    open_workers.lock().push(child_id.clone());
     let child = Rc::new(RefCell::new(child));
     let closed = Rc::new(Cell::new(false));
     let first = Rc::new(Cell::new(true));
@@ -645,11 +660,11 @@ pub fn ops(env: Rc<Env>) -> ce::AgentsOps {
 // cancel only runs when the run is aborted for real.
 pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
     fn diagnostic_of(error: &ce::CallError) -> ce::Diagnostic {
-        ce::diagnostic("ToolFailure", &error.message)}
-    fn parse(args: &MessageJson) -> Result<ce::AgentInput, ce::Diagnostic> {
+        ce::diagnostic(None, None, None, "ToolFailure".to_string(), error.message.clone())}
+    fn parse(args: &[MessageJson]) -> Result<ce::AgentInput, ce::Diagnostic> {
         match ce::agent_input_of_args(args) {
             Ok(input) => Ok(input),
-            Err(message) => Err(ce::diagnostic("ToolFailure", &message)),}}
+            Err(message) => Err(ce::diagnostic(None, None, None, "ToolFailure".to_string(), message)),}}
     fn result_of(
         child: &Session,
         input: &ce::AgentInput,
@@ -671,7 +686,7 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
         agent_start: Box::new({
             let env = env.clone();
             move |args| {
-                let input = parse(args)?;
+                let input = parse(&args)?;
                 let (parent, info, model) = prepare(
                     &env,
                     input.agent.as_deref(),
@@ -697,7 +712,7 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
         agent_wait: Box::new({
             let env = env.clone();
             move |data, args| {
-                let input = parse(args)?;
+                let input = parse(&args)?;
                 let child_id = match data {
                     MessageJson::Object(fields) => fields
                         .iter()
@@ -714,8 +729,11 @@ pub fn agent_durable(env: Rc<Env>) -> ce::AgentDurable {
                 {
                     None => {
                         return Err(ce::diagnostic(
-                            "ToolFailure",
-                            &format!(
+                            None,
+                            None,
+                            None,
+                            "ToolFailure".to_string(),
+                            format!(
                                 "Session not found: {}",
                                 child_id.clone().unwrap_or_default()
                             ),
@@ -821,7 +839,7 @@ pub fn handler(env: Rc<Env>) -> ce::AgentsHandler {
 // the session, unless it is a worker (resume: false) or torn down.
 // Returns true when a notice was admitted.
 pub fn deliver_notice(
-    store: &crate::session_store::Session_store,
+    store: &crate::session_store::SessionStore,
     persist: &dyn Fn(&Session),
     resume: &dyn Fn(&mut Session),
     session_id: &str,

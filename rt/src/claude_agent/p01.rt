@@ -79,9 +79,9 @@ pub use crate::claude_agent_proc as proc;
 pub const provider_id: &str = "claude-agent";
 pub const package: &str = "@opencode/claude-agent";
 
-// RT-TODO: mirror of claude_agent_proc reverse_reply until proc exports it
-#[derive(Clone, Drop)]
-pub enum Reply { Reply(crate::json::Json), Error_reply(String), Defer }
+// OCaml Proc.reverse_reply; alias, not a mirror type, so handlers
+// passed to claude_agent_proc share its Reply type.
+pub type Reply = crate::claude_agent_proc::ReverseReply;
 pub fn string_field(name: &str, json: crate::json::Json) -> Option<String> {
     match crate::json::find(name, json) {
         Some(crate::json::Json::String(value)) => Some(value),

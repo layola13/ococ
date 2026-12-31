@@ -1,358 +1,420 @@
 // Ported from lib/runner_provider.ml (ococ 0.1.249)
 // part 08 of runner_provider
 use super::{p01::*, p02::*, p03::*, p04::*, p05::*, p06::*, p07::*, p09::*};
-
-pub fn optimize_system<T0>(config: T0, request: crate::session_runner::Request, model: crate::models_catalog::ModelInfo) {
-  if config.verbatim_system || request.agent.crate::agent::system != None { request
+pub fn optimize_system(
+  config: &Config,
+  request: crate::session_runner::Request,
+  model: &crate::models_catalog::ModelInfo,
+) -> crate::session_runner::Request {
+  if config.verbatim_system || request.agent.system.is_some() {
+    return request;
+  }
+  if request.system.is_empty() {
+    return request;
+  }
+  let first = request.system[0].clone();
+  let rest: Vec<String> = request.system[1..].to_vec();
+  let tools: Vec<String> = if !model.capabilities.tools {
+    Vec::new()
   } else {
-    match request.system {
-    Vec::new() => request,
-    [first, rest @ ..] =>
-        let tools =
-          if !model.capabilities.tools { Vec::new()
-          } else {
-            match config.prompt_tool_names {
-            Some(names) => names,
-            None =>
-                crate::list::map
-                  (|tool, :, crate::provider_openai::tool| tool.name)
-                  config.tools,
+    match &config.prompt_tool_names {
+      Some(names) => names.clone(),
+      None => rt_list_map(
+        |tool: crate::provider_openai::Tool| tool.name,
+        config.tools.clone(),
+      ),
+    }
+  };
+  fn output_schema(
+    fields: Vec<(String, crate::message::Json)>,
+    required: Vec<String>,
+  ) -> crate::message::Json {
+    rt_msg_object(vec![
+      ("type".to_string(), rt_msg_string("object")),
+      ("properties".to_string(), rt_msg_object(fields)),
+      (
+        "required".to_string(),
+        rt_msg_array(rt_list_map(|name: String| rt_msg_string(name), required)),
+      ),
+      ("additionalProperties".to_string(), rt_msg_bool(false)),
+    ])
+  }
+  let str_field = rt_msg_object(vec![("type".to_string(), rt_msg_string("string"))]);
+  // v2.5.1 binary catalog rendering (captured): partial catalog
+  // header, multiline search signature, namespace tool counts. The
+  // instructions-source delta machinery keeps its block codec for
+  // change detection, but the initial / full-replacement text shown
+  // to the model is this rendering, not the source-HEAD Namespaces
+  // form.
+  fn v251_catalog(entries: Vec<crate::codemode_exec::ToolEntry>) -> String {
+    let mut mapped: Vec<crate::system_prompt::CatalogEntry> = vec![
+      crate::system_prompt::CatalogEntry {
+        path: "classify".to_string(),
+        description: String::new(),
+        signature: String::new(),
+        pinned: false,
+        namespace_description: Vec::new(),
+      },
+    ];
+    for entry in entries {
+      if rt_list_mem(
+        &entry.path,
+        &vec![
+          "automation.resume".to_string(),
+          "opencode.session.prompt".to_string(),
+          "opencode.list_mcp_events".to_string(),
+        ],
+      ) {
+        continue;
+      }
+      mapped.push(crate::system_prompt::CatalogEntry {
+        path: entry.path.clone(),
+        description: entry.description.clone(),
+        signature: entry.signature.clone(),
+        pinned: entry.pinned
+          && !rt_list_mem(
+            &entry.path,
+            &vec![
+              "generate_image".to_string(),
+              "generate_video".to_string(),
+              "opencode.session.create".to_string(),
+            ],
+          ),
+        namespace_description: entry.namespace_description.clone(),
+      });
+    }
+    crate::system_prompt::codemode_catalog(mapped)
+  }
+  let catalog_output_schemas: Vec<(String, crate::message::Json)> = vec![
+    (
+      "opencode_session_move".to_string(),
+      output_schema(
+        vec![
+          (
+            "sessionID".to_string(),
+            rt_msg_object(vec![
+              ("type".to_string(), rt_msg_string("string")),
+              ("pattern".to_string(), rt_msg_string("^ses")),
+            ]),
+          ),
+          ("directory".to_string(), str_field.clone()),
+        ],
+        vec!["sessionID".to_string(), "directory".to_string()],
+      ),
+    ),
+    (
+      "opencode_worktree_create".to_string(),
+      output_schema(
+        vec![("directory".to_string(), str_field.clone())],
+        vec!["directory".to_string()],
+      ),
+    ),
+    (
+      "opencode_worktree_list".to_string(),
+      output_schema(
+        vec![(
+          "worktrees".to_string(),
+          rt_msg_object(vec![
+            ("type".to_string(), rt_msg_string("array")),
+            (
+              "items".to_string(),
+              output_schema(
+                vec![
+                  ("directory".to_string(), str_field.clone()),
+                  ("strategy".to_string(), str_field.clone()),
+                ],
+                vec!["directory".to_string()],
+              ),
+            ),
+          ]),
+        )],
+        vec!["worktrees".to_string()],
+      ),
+    ),
+    (
+      "opencode_worktree_remove".to_string(),
+      output_schema(
+        vec![
+          ("directory".to_string(), str_field.clone()),
+          (
+            "removed".to_string(),
+            rt_msg_object(vec![("type".to_string(), rt_msg_string("boolean"))]),
+          ),
+        ],
+        vec!["directory".to_string(), "removed".to_string()],
+      ),
+    ),
+  ];
+  fn catalog_entries(
+    config: &Config,
+    catalog_output_schemas: Vec<(String, crate::message::Json)>,
+  ) -> Vec<crate::codemode_exec::ToolEntry> {
+    let mut extra = SIMULATED_CATALOG_ENTRIES.lock().clone();
+    extra.extend(PLUGIN_CATALOG_ENTRIES.lock().clone());
+    let (local, local_id) = CATALOG_LOCAL.lock().clone();
+    crate::codemode_exec::registry_entries(
+      config.catalog_mode.clone(),
+      tool_schemas(),
+      rt_append(catalog_output_schemas, tool_output_schemas()),
+      config.catalog_gates.clone(),
+      config.catalog_artifact_description.clone(),
+      config.catalog_image,
+      config.catalog_video,
+      false,
+      false,
+      CATALOG_HIDDEN.lock().clone(),
+      CATALOG_DENIED_ACTIONS.lock().clone(),
+      extra,
+      false,
+      false,
+      None,
+      local,
+      local_id,
+    )
+  }
+  let catalog: Vec<String> =
+    if rt_list_mem(&"execute".to_string(), &tools) && config.catalog_state.is_some() {
+      let state = config.catalog_state.clone().unwrap();
+      let entries = catalog_entries(config, catalog_output_schemas.clone());
+      let inventory = crate::codemode_exec::catalog_inventory(entries.clone());
+      let source = crate::codemode::instructions_source(Some(inventory));
+      let observed = crate::instructions::read_sources(&[source.clone()]);
+      let previous_hashes = rt_list_map(
+        |(key, value): (String, crate::json::Json)| {
+          (key, crate::instructions::instruction_hash(&value))
+        },
+        state.clone(),
+      );
+      let admission = match crate::instructions::diff_sources(&observed, Some(&previous_hashes)) {
+        Ok(admission) => admission,
+        Err(error) => panic!("{}", crate::instructions::error_message(&error)),
+      };
+      let mut delta: Vec<(String, Option<crate::json::Json>)> = Vec::new();
+      for (key, change) in admission.delta.clone() {
+        delta.push((
+          key,
+          match change {
+            crate::instructions::HashDelta::Removed => None,
+            crate::instructions::HashDelta::Hash(hash) => {
+              rt_list_assoc_opt(&hash, &admission.blobs)
             }
-        ;
-        let output_schema fields required =
-          crate::message::object
-            [
-              ("type_", crate::message::string("object")),
-              ("properties", crate::message::object(fields)),
-              ( "required",
-                crate::message::array
-                  (crate::list::map((|name| crate::message::string(name)), required)) ),
-              ("additionalProperties", crate::message::bool(false)),
-            ]
-        ;
-        let str_field =
-          crate::message::object [ ("type_", crate::message::string("string_")) ]
-        ;
-        // v2.5.1 binary catalog rendering (captured): partial
-// catalog header, multiline search signature, namespace
-// tool counts. The instructions-source delta machinery
-// keeps its block codec for change detection, but the
-// initial / full-replacement text shown to the model is
-// this rendering, not the source-HEAD Namespaces form.
-        let v251_catalog entries =
-          crate::system_prompt::codemode_catalog
-            ({
-               crate::system_prompt::path = "classify";
-               description:  "";
-               signature:  "";
-               pinned:  false;
-               namespace_description:  Vec::new();
-             }
-            /*RT-TODO cons*/ :: crate::list::filter_map
-                 (|entry, :, crate::codemode_exec::tool_entry|
-                   if
-                     crate::list::mem(entry.path)
-                       [
-                         "automation.resume",
-                         "opencode.session.prompt",
-                         "opencode.list_mcp_events",
-                       ]
-                   { None
-                   } else {
-                     Some
-                       {
-                         crate::system_prompt::path = entry.path;
-                         description:  entry.description;
-                         signature:  entry.signature;
-                         pinned: 
-                           entry.pinned
-                           && !(crate::list::mem(entry.path)
-                                   [
-                                     "generate_image",
-                                     "generate_video",
-                                     "opencode.session.create",
-                                   ]);
-                         namespace_description: 
-                           entry.namespace_description;
-                       })
-                 entries)
-        ;
-        let catalog_output_schemas =
-          [
-            ( "opencode_session_move",
-              output_schema
-                [
-                  ( "sessionID",
-                    crate::message::object
-                      [
-                        ("type_", crate::message::string("string_")),
-                        ("pattern", crate::message::string("^ses")),
-                      ] ),
-                  ("directory", str_field),
-                ]
-                [ "sessionID", "directory" ] ),
-            ( "opencode_worktree_create",
-              output_schema [ ("directory", str_field) ] [ "directory" ] ),
-            ( "opencode_worktree_list",
-              output_schema
-                [
-                  ( "worktrees",
-                    crate::message::object
-                      [
-                        ("type_", crate::message::string("array")),
-                        ( "items",
-                          output_schema
-                            [
-                              ("directory", str_field),
-                              ("strategy", str_field),
-                            ]
-                            [ "directory" ] ),
-                      ] ),
-                ]
-                [ "worktrees" ] ),
-            ( "opencode_worktree_remove",
-              output_schema
-                [
-                  ("directory", str_field),
-                  ( "removed",
-                    crate::message::object [ ("type_", crate::message::string("boolean")) ] ),
-                ]
-                [ "directory", "removed" ] ),
-          ]
-        ;
-        let catalog =
-          if crate::list::mem("execute", tools) && config.catalog_state != None {
-            let state = crate::option::get(config.catalog_state) ;
-            let entries =
-              crate::codemode_exec::registry_entries , config.catalog_mode
-                , tool_schemas
-                , (catalog_output_schemas /*RT-TODO append*/ + tool_output_schemas)
-                , config.catalog_gates
-                /*RT-TODO opt-label*/ artifact_description: 
-                  config.catalog_artifact_description
-                , config.catalog_image , config.catalog_video
-                , catalog_hidden
-                , catalog_denied_actions
-                , (simulated_catalog_entries /*RT-TODO append*/ + plugin_catalog_entries)
-                , (fst catalog_local) , (snd catalog_local)
-                ()
-            ;
-            let inventory = crate::codemode_exec::catalog_inventory(entries) ;
-            let source = crate::codemode::instructions_source((Some(inventory))) ;
-            let observed = crate::instructions::read_sources [ source ] ;
-            let previous_hashes =
-              crate::list::map
-                (|(key, value)|
-                  (key, crate::instructions::instruction_hash(value)))
-                state
-            ;
-            let admission =
-              crate::instructions::diff_sources(observed, (Some(previous_hashes)))
-            ;
-            let delta =
-              crate::list::map
-                (|(key, change)|
-                  ( key,
-                    match change {
-                    Removed => None,
-                    Hash hash => crate::list::assoc_opt(hash, admission.blobs) )),
-                    }
-                admission.delta
-            ;
-            let text =
-              crate::instructions::render_update_sources [ source ] state delta
-            ;
-            let replacement_prefix =
-              "Code Mode catalog updated. This catalog replaces the \
-               previous one:\n\n"
-            ;
-            let text =
-              if text = "" { text
-              } else { if state = Vec::new() { v251_catalog entries
-              } else { if
-                crate::string::length(text) >= crate::string::length(replacement_prefix)
-                && crate::string::sub(text, 0, (crate::string::length(replacement_prefix)))
-                   = replacement_prefix
-              { replacement_prefix  /*RT-TODO concat*/ +  v251_catalog entries
-              } else { text
-            ;
-            (match config.catalog_state_on_change {
-             Some(persist) =>
-                 persist delta
-                   (crate::list::map
-                      (|(key, change)|
-                        ( key,
-                          match change {
-                          Removed => None,
-                          Hash hash => Some(hash) )),
-                          }
-                      admission.delta)
-                   text (state = Vec::new()),
-             None => ());
-            }
-            state: 
-              crate::list::fold_left
-                (|(acc, key, value)|
-                  match value {
-                  None => crate::list::remove_assoc(key, acc),
-                  Some(json) => (key, json) /*RT-TODO cons*/ :: crate::list::remove_assoc(key, acc)),
-                  }
-                state delta;
-            (match config.on_catalog_state {
-             Some(persist) => persist state,
-             None => ());
-            }
-            if text = "" { Vec::new() } else { [ text ]
-          } else { if crate::list::mem("execute", tools) {
-            let entries =
-              crate::codemode_exec::registry_entries , config.catalog_mode
-                , tool_schemas
-                , (catalog_output_schemas /*RT-TODO append*/ + tool_output_schemas)
-                , config.catalog_gates
-                /*RT-TODO opt-label*/ artifact_description: 
-                  config.catalog_artifact_description
-                , config.catalog_image , config.catalog_video
-                , catalog_hidden
-                , catalog_denied_actions
-                , (simulated_catalog_entries /*RT-TODO append*/ + plugin_catalog_entries)
-                , (fst catalog_local) , (snd catalog_local)
-                ()
-            ;
-            [ v251_catalog entries ]
-          } else { Vec::new()
-        ;
-        let skills =
-          if
-            crate::list::mem("skill", tools)
-            && !(crate::list::exists
-                    (|part|
-                      let needle = "<available_skills>" ;
-                      let /*RT-TODO rec*/ find i =
-                        i + crate::string::length(needle) <= crate::string::length(part)
-                        && (crate::string::sub(part, i, (crate::string::length(needle))) = needle
-                           || find (i + 1))
-                      ;
-                      find 0)
-                    rest)
-          { [ "\n"  /*RT-TODO concat*/ +  crate::system_prompt::skills_guidance  /*RT-TODO concat*/ +  "\n" ]
-          } else { Vec::new()
-        ;
-        let rest =
-          match crate::list::rev(rest) {
-          [last, before @ ..] =>
-              crate::list::rev(((last  /*RT-TODO concat*/ +  "\n"  /*RT-TODO concat*/ +  crate::system_prompt::worktree_hint) /*RT-TODO cons*/ :: before)),
-          Vec::new() => [ crate::system_prompt::worktree_hint ],
-          }
-        ;
-        {
-          request /*RT-TODO with*/
-          system: 
-            crate::system_prompt::apply_optimize(first) , model.model_id
-              , model.name /*RT-TODO opt-label*/ family: model.family tools
-            /*RT-TODO cons*/ :: crate::system_prompt::identity , model.name
-                 , model.provider_id , model.model_id
-            /*RT-TODO cons*/ :: (catalog /*RT-TODO append*/ + skills /*RT-TODO append*/ + rest);
+          },
+        ));
+      }
+      let text = match crate::instructions::render_update_sources(&[source], &state, &delta) {
+        Ok(text) => text,
+        Err(error) => panic!("{}", crate::instructions::error_message(&error)),
+      };
+      let replacement_prefix =
+        "Code Mode catalog updated. This catalog replaces the previous one:\n\n";
+      let text = if text == "" {
+        text
+      } else if state.is_empty() {
+        v251_catalog(entries)
+      } else if text.len() >= replacement_prefix.len()
+        && rt_string_sub(&text, 0, replacement_prefix.len() as i64) == replacement_prefix
+      {
+        format!("{}{}", replacement_prefix, v251_catalog(entries))
+      } else {
+        text
+      };
+      if let Some(persist) = &config.catalog_state_on_change {
+        let hashes = rt_list_map(
+          |(key, change): (String, crate::instructions::HashDelta)| {
+            (
+              key,
+              match change {
+                crate::instructions::HashDelta::Removed => None,
+                crate::instructions::HashDelta::Hash(hash) => Some(hash),
+              },
+            )
+          },
+          admission.delta,
+        );
+        persist(delta.clone(), hashes, text.clone(), state.is_empty());
+      }
+      // RT-TODO: OCaml updates the catalog_state ref here; Config
+      // carries the state by value, so the updated state reaches the
+      // owner only through on_catalog_state below.
+      let mut new_state = state;
+      for (key, value) in delta {
+        new_state = rt_list_remove_assoc(&key, new_state);
+        if let Some(json) = value {
+          new_state = rt_cons((key, json), new_state);
         }
-
+      }
+      if let Some(persist) = &config.on_catalog_state {
+        persist(new_state);
+      }
+      if text == "" { Vec::new() } else { vec![text] }
+    } else if rt_list_mem(&"execute".to_string(), &tools) {
+      vec![v251_catalog(catalog_entries(config, catalog_output_schemas))]
+    } else {
+      Vec::new()
+    };
+  let skills: Vec<String> = if rt_list_mem(&"skill".to_string(), &tools)
+    && !rt_list_exists(
+      |part: &String| part.contains("<available_skills>"),
+      rest.clone(),
+    ) {
+    vec![format!("\n{}\n", crate::system_prompt::skills_guidance())]
+  } else {
+    Vec::new()
+  };
+  let rest: Vec<String> = match rest.split_last() {
+    Some((last, before)) => {
+      let mut out: Vec<String> = before.to_vec();
+      out.push(format!("{}\n{}", last, crate::system_prompt::worktree_hint));
+      out
+    }
+    None => vec![crate::system_prompt::worktree_hint.to_string()],
+  };
+  let mut system = vec![
+    crate::system_prompt::apply_optimize(
+      &first,
+      &model.model_id,
+      &tools,
+      &model.name,
+      &model.family,
+    ),
+    crate::system_prompt::identity(&model.name, &model.provider_id, &model.model_id),
+  ];
+  system.extend(catalog);
+  system.extend(skills);
+  system.extend(rest);
+  crate::session_runner::Request { system, ..request }
+}
 // Native provider options ride settings/body under their camelCase
 // names; they are consumed by the adapter, never overlaid raw.
-}}
-
-
-}}}
-}}}}}}} // RT-TODO: brace balance, missing close(s) before next item
-pub fn native_json<T0, T1, T2>(settings: T0, overlay: T1, keys: T2) {
-  crate::message::object
-    (crate::list::filter_map
-       (|name|
-         match
-           first_some [ json_field name overlay, json_field name settings ]
-         /*RT-TODO with*/
-         Some(value) => Some((name, message_json_of_json value))
-         None => None)
-       keys)
+pub fn native_json(
+  settings: &Option<crate::json::Json>,
+  overlay: &Option<crate::json::Json>,
+  keys: Vec<String>,
+) -> crate::message::Json {
+  rt_msg_object(rt_list_filter_map(
+    |name: String| {
+      match first_some(vec![json_field(&name, overlay), json_field(&name, settings)]) {
+        Some(value) => Some((name, message_json_of_json(value))),
+        None => None,
+      }
+    },
+    keys,
+  ))
 }
-
-
-pub fn native_keys_of_route<T0>(arg0: T0) { match arg0 {
-  Mistral_chat => crate::provider_mistral::native_keys,
-  Cohere_chat => crate::provider_cohere::native_keys,
-  Alibaba_chat =>
-      [
-        "reasoningEffort", "enableThinking", "thinkingBudget",
-        "preserveThinking", "clearThinking", "thinking", "toolStream",
-        "parallelToolCalls", "repetitionPenalty", "responseFormat",
-        "enableSearch", "searchOptions", "region", "workspaceID",
-      ],
-  Alibaba_messages =>
-      [ "effort", "thinking", "region", "workspaceID" ],
-  Claude_agent => Vec::new(),
-  Anthropic_messages =>
-      [
-        "thinking", "contextManagement", "context_management", "metadata",
-        "serviceTier", "service_tier", "speed", "container",
-        "inferenceGeo", "inference_geo", "cacheControl", "cache_control",
-        "outputConfig", "output_config",
-      ],
-  Openai_chat => Vec::new()
-
+pub fn native_keys_of_route(route: &Route) -> Vec<String> {
+  match route {
+    Route::Mistral_chat => crate::provider_mistral::native_keys(),
+    Route::Cohere_chat => crate::provider_cohere::native_keys(),
+    Route::Alibaba_chat => vec![
+      "reasoningEffort".to_string(),
+      "enableThinking".to_string(),
+      "thinkingBudget".to_string(),
+      "preserveThinking".to_string(),
+      "clearThinking".to_string(),
+      "thinking".to_string(),
+      "toolStream".to_string(),
+      "parallelToolCalls".to_string(),
+      "repetitionPenalty".to_string(),
+      "responseFormat".to_string(),
+      "enableSearch".to_string(),
+      "searchOptions".to_string(),
+      "region".to_string(),
+      "workspaceID".to_string(),
+    ],
+    Route::Alibaba_messages => vec![
+      "effort".to_string(),
+      "thinking".to_string(),
+      "region".to_string(),
+      "workspaceID".to_string(),
+    ],
+    Route::Claude_agent => Vec::new(),
+    Route::Anthropic_messages => vec![
+      "thinking".to_string(),
+      "contextManagement".to_string(),
+      "context_management".to_string(),
+      "metadata".to_string(),
+      "serviceTier".to_string(),
+      "service_tier".to_string(),
+      "speed".to_string(),
+      "container".to_string(),
+      "inferenceGeo".to_string(),
+      "inference_geo".to_string(),
+      "cacheControl".to_string(),
+      "cache_control".to_string(),
+      "outputConfig".to_string(),
+      "output_config".to_string(),
+    ],
+    Route::Openai_chat => Vec::new(),
+  }
+}
 // providers/openrouter.ts: SharedOptions (models/provider/plugins/
 // debug/user) are nativeKeys merged over the body on both the chat
 // and responses protocols. Each field is lenient: a wrongly-typed
 // value decodes as absent instead of failing or passing through.
- }
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn openrouter_shared_keys() {
- [ "models", "provider", "plugins", "debug", "user" ]
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn openrouter_shared_options<T0, T1>(settings: T0, overlay: T1) {
-  let field name =
-    first_some [ json_field name overlay, json_field name settings ]
-  ;
-  let valid = |name| match arg0 {
-    Some(crate::json::array(items)) if name = "models" =>
-        if
-          crate::list::for_all
-            (match /*RT-TODO function*/ crate::json::string(_) -> true | _ -> false)
-            items
-        { Some(crate::json::array(items))
-        } else { None,
-    Some(crate::json::array(items)) if name = "plugins" =>
-        if
-          crate::list::for_all
-            (match /*RT-TODO function*/ crate::json::object(_) -> true | _ -> false)
-            items
-        { Some(crate::json::array(items))
-        } else { None,
-    Some(crate::json::object(_) as value) if name = "provider" || name = "debug" =>
-        Some(value),
-    Some(crate::json::string(_) as value) if name = "user" => Some(value),
-    _ => None,
+pub fn openrouter_shared_keys() -> Vec<String> {
+  vec![
+    "models".to_string(),
+    "provider".to_string(),
+    "plugins".to_string(),
+    "debug".to_string(),
+    "user".to_string(),
+  ]
+}
+pub fn openrouter_shared_options(
+  settings: &Option<crate::json::Json>,
+  overlay: &Option<crate::json::Json>,
+) -> Vec<(String, crate::message::Json)> {
+  fn valid(name: &str, value: Option<crate::json::Json>) -> Option<crate::json::Json> {
+    match value {
+      Some(crate::json::Json::Array(items)) if name == "models" => {
+        if rt_list_for_all(
+          |item: &crate::json::Json| matches!(item, crate::json::Json::String(_)),
+          items.clone(),
+        ) {
+          Some(crate::json::Json::Array(items))
+        } else {
+          None
+        }
+      }
+      Some(crate::json::Json::Array(items)) if name == "plugins" => {
+        if rt_list_for_all(
+          |item: &crate::json::Json| matches!(item, crate::json::Json::Object(_)),
+          items.clone(),
+        ) {
+          Some(crate::json::Json::Array(items))
+        } else {
+          None
+        }
+      }
+      Some(value @ crate::json::Json::Object(_)) if name == "provider" || name == "debug" => {
+        Some(value)
+      }
+      Some(value @ crate::json::Json::String(_)) if name == "user" => Some(value),
+      _ => None,
+    }
   }
-  ;
-  crate::list::filter_map
-    (|name|
-      crate::option::map
-        (|value| (name, message_json_of_json value))
-        (valid name (field name)))
-    openrouter_shared_keys
-
+  rt_list_filter_map(
+    |name: String| {
+      let field = first_some(vec![json_field(&name, overlay), json_field(&name, settings)]);
+      rt_option_map(|value| (name.clone(), message_json_of_json(value)), valid(&name, field))
+    },
+    openrouter_shared_keys(),
+  )
+}
 // providers/openrouter.ts chat protocol nativeKeys: the shared
 // options plus usage/web_search_options/reasoning, and
 // promptCacheKey, which is consumed and never sent as written
 // (prompt_cache_key comes from the request affinity).
+pub fn openrouter_chat_keys() -> Vec<String> {
+  let mut keys = openrouter_shared_keys();
+  keys.extend(vec![
+    "usage".to_string(),
+    "web_search_options".to_string(),
+    "reasoning".to_string(),
+    "promptCacheKey".to_string(),
+  ]);
+  keys
 }
-
-
-}}
-pub fn openrouter_chat_keys() {
-  openrouter_shared_keys
-  /*RT-TODO append*/ + [ "usage", "web_search_options", "reasoning", "promptCacheKey" ]
-
 // providers/openrouter.ts bodyOptions: usage defaults to
 // {include:true} when absent, true/false normalize to that shape,
 // an object passes through, and a wrongly-typed usage is omitted
@@ -360,71 +422,408 @@ pub fn openrouter_chat_keys() {
 // objects; reasoning.max_tokens is fitted to half the output limit
 // with a 1024 floor (shared.ts fitThinkingBudget), smaller or
 // special budgets and limit-free requests pass through unchanged.
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn openrouter_chat_options<T0, T1, T2>(settings: T0, overlay: T1, max_tokens: T2) {
-  let field name =
-    first_some [ json_field name overlay, json_field name settings ]
-  ;
-  let usage =
-    match field "usage" {
-    None => Some(crate::message::object [ ("include", crate::message::bool(true)) ]),
-    Some(crate::json::bool(include_)) =>
-        Some(crate::message::object [ ("include", crate::message::bool(include_)) ]),
-    Some(crate::json::object(_) as value) => Some(message_json_of_json value),
+pub fn openrouter_chat_options(
+  settings: &Option<crate::json::Json>,
+  overlay: &Option<crate::json::Json>,
+  max_tokens: Option<i64>,
+) -> Vec<(String, crate::message::Json)> {
+  let field = |name: &str| {
+    first_some(vec![json_field(name, overlay), json_field(name, settings)])
+  };
+  let usage = match field("usage") {
+    None => Some(rt_msg_object(vec![("include".to_string(), rt_msg_bool(true))])),
+    Some(crate::json::Json::Bool(include)) => {
+      Some(rt_msg_object(vec![("include".to_string(), rt_msg_bool(include))]))
+    }
+    Some(value @ crate::json::Json::Object(_)) => Some(message_json_of_json(value)),
     Some(_) => None,
-    }
-  ;
-  let object_field name =
-    match field name {
-    Some(crate::json::object(_) as value) => Some(message_json_of_json value),
+  };
+  let object_field = |name: &str| match field(name) {
+    Some(value @ crate::json::Json::Object(_)) => Some(message_json_of_json(value)),
     _ => None,
-    }
-  ;
-  let reasoning =
-    match object_field "reasoning" {
-    Some(crate::message::object(fields)) as value => (
-        match (crate::list::assoc_opt("max_tokens", fields), max_tokens) {
-        | Some(crate::message::int(budget)), Some(limit)
-          if float_of_int budget > float_of_int limit / 2.0 =>
-            Some
-              (crate::message::object
-                 (crate::list::map
-                    (|(name, field_value)|
-                      if name = "max_tokens" {
-                        (name, crate::message::int((max 1024 (limit / 2))))
-                      } else { (name, field_value))
-                    fields)),
+  };
+  let reasoning = match object_field("reasoning") {
+    Some(crate::message::Json::Object(fields)) => {
+      let budget = rt_list_assoc_opt(&"max_tokens".to_string(), &fields);
+      let over = match (&budget, max_tokens) {
+        (Some(crate::message::Json::Int(budget)), Some(limit)) => {
+          (*budget as f64) > (limit as f64) / 2.0
         }
-        | Some(crate::message::float(budget)), Some(limit)
-          if /*RT-TODO guard*/ budget > float_of_int limit / 2.0 ->
-            Some
-              (crate::message::object
-                 (crate::list::map
-                    (|(name, field_value)|
-                      if name = "max_tokens" {
-                        (name, crate::message::int((max 1024 (limit / 2))))
-                      } else { (name, field_value))
-                    fields))
-        _ => value),
+        (Some(crate::message::Json::Float(budget)), Some(limit)) => {
+          *budget > (limit as f64) / 2.0
+        }
+        _ => false,
+      };
+      if over {
+        let limit = max_tokens.unwrap();
+        Some(rt_msg_object(rt_list_map(
+          |(name, field_value): (String, crate::message::Json)| {
+            if name == "max_tokens" {
+              (name, rt_msg_int(std::cmp::max(1024, limit / 2)))
+            } else {
+              (name, field_value)
+            }
+          },
+          fields,
+        )))
+      } else {
+        Some(crate::message::Json::Object(fields))
+      }
     }
-    value: > value
-  ;
-  (match usage { Some(value) => [ ( }"usage", value) ] | None -> Vec::new())
-  /*RT-TODO append*/ + openrouter_shared_options settings overlay
-  /*RT-TODO append*/ + (match object_field "web_search_options" {
-     Some(value) => [ ("web_search_options", value) ],
-     None => Vec::new()),
+    value => value,
+  };
+  let mut out: Vec<(String, crate::message::Json)> = Vec::new();
+  if let Some(value) = usage {
+    out.push(("usage".to_string(), value));
   }
-  /*RT-TODO append*/ + match reasoning { Some(value) => [ ( }"reasoning", value) ] | None -> Vec::new()
+  out.extend(openrouter_shared_options(settings, overlay));
+  if let Some(value) = object_field("web_search_options") {
+    out.push(("web_search_options".to_string(), value));
+  }
+  if let Some(value) = reasoning {
+    out.push(("reasoning".to_string(), value));
+  }
+  out
+}
+pub fn body_or_fail(
+  result: Result<crate::message::Json, crate::provider_openai::Error>,
+) -> crate::message::Json {
+  match result {
+    Ok(body) => body,
+    Err(error) => panic!("{}", error.message),
+  }
+}
+pub fn resolve_auth(
+  config: &Config,
+  snapshot: &crate::models_catalog::Snapshot,
+  model: &crate::models_catalog::ModelInfo,
+  route: &Route,
+  settings: &Option<crate::json::Json>,
+) -> Result<
+  (
+    crate::provider_transport::Auth,
+    AuthSource,
+    Option<String>,
+  ),
+  crate::session_runner::ProviderError,
+> {
+  // Claude Agent auth is the local `claude auth login`
+  // subscription state (external claude-login); settings
+  // apiKey/authToken/baseURL/headers/body become child env in
+  // Claude_agent_proc.connection_env, never HTTP auth. Login is
+  // checked when the process opens.
+  if *route == Route::Claude_agent {
+    return Ok((
+      crate::provider_transport::Auth::NoAuth,
+      AuthSource::Keyless,
+      rt_option_map(
+        |entry: crate::credential::Entry| entry.id,
+        crate::credential::active_entry(
+          &config.credentials,
+          &integration_id(snapshot),
+        ),
+      ),
+    ));
+  }
+  let provider = &snapshot.provider;
+  let credential = crate::credential::active_entry(
+    &config.credentials,
+    &integration_id(snapshot),
+  );
+  let configured = |name: &str, kind: ConfiguredSecretKind| {
+    rt_option_map(
+      move |secret| (secret, kind),
+      match json_string_field(name, settings) {
+        Some(secret) if !secret.is_empty() => Some(secret),
+        _ => None,
+      },
+    )
+  };
+  let configured_secret = first_some(vec![
+    configured("apiKey", ConfiguredSecretKind::Api_key),
+    configured("authToken", ConfiguredSecretKind::Bearer),
+    configured("accessToken", ConfiguredSecretKind::Bearer),
+    configured("gatewayApiKey", ConfiguredSecretKind::Api_key),
+  ]);
+  // settings.apiKey: false is explicit keyless (keyless-auth.test.ts):
+  // no credential/env/configured secret is sent; caller headers stay.
+  let explicit_keyless = json_field("apiKey", settings)
+    == Some(crate::json::Json::Bool(false));
+  let keyless = explicit_keyless
+    || provider.activation
+      == crate::models_catalog::Activation::Enabled
+    || (provider.id == "opencode"
+      && !rt_list_exists(
+        |cost: &crate::models_catalog::Cost| cost.input > 0.0,
+        model.cost.clone(),
+      ));
+  if explicit_keyless {
+    Ok((
+      crate::provider_transport::Auth::NoAuth,
+      AuthSource::Keyless,
+      None,
+    ))
+  } else if provider.identity.is_some() {
+    // A provider naming an identity sends the identity token
+    // (identity_apply fills it); a saved key/env/configured
+    // secret is never sent and none is required, and the
+    // connection carries no credentialID.
+    Ok((
+      crate::provider_transport::Auth::NoAuth,
+      AuthSource::Identity_token(
+        provider.identity.clone().unwrap_or_default(),
+      ),
+      None,
+    ))
+  } else {
+    match credential {
+      Some(entry) => {
+        let value = resolved_credential_value(config, &entry)?;
+        match value {
+          crate::credential::Value::Key { key, .. }
+            if !key.is_empty() =>
+          {
+            Ok((
+              auth_for_secret(&Some(provider.id.clone()), route, &key),
+              AuthSource::Stored_credential(entry.id.clone()),
+              Some(entry.id.clone()),
+            ))
+          }
+          crate::credential::Value::OAuth { access, .. }
+            if !access.is_empty() =>
+          {
+            Ok((
+              crate::provider_transport::openai_auth(&access),
+              AuthSource::Stored_credential(entry.id.clone()),
+              Some(entry.id.clone()),
+            ))
+          }
+          crate::credential::Value::External { .. } => Ok((
+            crate::provider_transport::Auth::NoAuth,
+            AuthSource::Keyless,
+            Some(entry.id.clone()),
+          )),
+          _ => Err(make_provider_error(
+            None,
+            None,
+            false,
+            "provider.auth".to_string(),
+            "Authorization failed".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+          )),
+        }
+      }
+      None => {
+        let environment = crate::provider_env::credential_env_names(
+          &provider.id,
+          snapshot.environment.clone(),
+        );
+        match crate::provider_env::lookup(
+          |name: &str| (config.getenv)(name.to_string()),
+          &environment,
+        ) {
+          Some((name, secret)) => Ok((
+            auth_for_secret(&Some(provider.id.clone()), route, &secret),
+            AuthSource::Environment(name),
+            None,
+          )),
+          None => match configured_secret {
+            Some((secret, ConfiguredSecretKind::Api_key)) => Ok((
+              auth_for_secret(
+                &Some(provider.id.clone()),
+                route,
+                &secret,
+              ),
+              AuthSource::Configured_settings,
+              None,
+            )),
+            Some((secret, ConfiguredSecretKind::Bearer)) => Ok((
+              crate::provider_transport::openai_auth(&secret),
+              AuthSource::Configured_settings,
+              None,
+            )),
+            None => {
+              if keyless {
+                Ok((
+                  crate::provider_transport::Auth::NoAuth,
+                  AuthSource::Keyless,
+                  None,
+                ))
+              } else {
+                Err(model_unavailable(&provider.id, &model.id))
+              }
+            }
+          },
+        }
+      }
+    }
+  }
 }
 
-
-}}
-pub fn body_or_fail<T0>(arg0: T0) { match arg0 {
-  Ok(body) => body,
-  Err(error : crate::provider_openai::error) => panic! error.message,
- }
-} // RT-TODO: value binding, call-site shape
-
+// Gateway key-header hooks (plugin/provider/{kong,bifrost,
+// portkey}.ts http.request): the openai-compatible package sends
+// the key as Authorization: Bearer, and each gateway reads its
+// own header. Kong (apikey) and Bifrost (x-bf-vk) move only a key
+// OpenCode knows — the active or any saved credential, the env
+// key, settings.apiKey — so an identity token or a token set in
+// the provider's headers stays a bearer; Kong also leaves
+// a hand-written package's key alone (only the package its
+// plugin sets, openai-compatible, moves). Portkey copies any
+// bearer into x-portkey-api-key unless one is already
+// there, and keeps Authorization for an open-source gateway.
+pub fn gateway_header_move(
+  config: &Config,
+  snapshot: &crate::models_catalog::Snapshot,
+  package: &str,
+  settings: &Option<crate::json::Json>,
+  headers: Vec<(String, String)>,
+  auth: crate::provider_transport::Auth,
+) -> (Vec<(String, String)>, crate::provider_transport::Auth) {
+  let provider_id = snapshot.provider.id.as_str();
+  let spec = match provider_id {
+    "kong" => Some(crate::provider_plugins::gateway_plugin::kong()),
+    "bifrost" => {
+      Some(crate::provider_plugins::gateway_plugin::bifrost())
+    }
+    "portkey" => {
+      Some(crate::provider_plugins::gateway_plugin::portkey())
+    }
+    _ => None,
+  };
+  let spec = match spec {
+    None => return (headers, auth),
+    Some(spec) => spec,
+  };
+  let key_header = match spec.key_header {
+    None => return (headers, auth),
+    Some(key_header) => key_header,
+  };
+  let header_value = |name: &str| {
+    rt_list_find_map(
+      |(key, value): (String, String)| {
+        if key.to_ascii_lowercase() == name {
+          Some(value.trim().to_string())
+        } else {
+          None
+        }
+      },
+      headers.clone(),
+    )
+  };
+  let bearer_token = |value: &str| {
+    let prefix = "bearer ";
+    if value.len() > prefix.len()
+      && value[..prefix.len()].to_ascii_lowercase() == prefix
+    {
+      let token = value[prefix.len()..].trim();
+      if !token.is_empty()
+        && !token
+          .bytes()
+          .any(|c| c == b' ' || c == b'\t' || c == b'\r' || c == b'\n')
+      {
+        Some(token.to_string())
+      } else {
+        None
+      }
+    } else {
+      None
+    }
+  };
+  // The token the final Authorization header carries: auth
+  // replaces any caller value for its own header.
+  let (auth_authorization, token) = match &auth {
+    crate::provider_transport::Auth::Bearer(key) => {
+      (true, Some(key.clone()))
+    }
+    crate::provider_transport::Auth::ApiKey {
+      header,
+      prefix,
+      key,
+    } if header.to_ascii_lowercase() == "authorization" => {
+      (true, bearer_token(&format!("{}{}", prefix, key)))
+    }
+    crate::provider_transport::Auth::Header(name, key)
+      if name.to_ascii_lowercase() == "authorization" =>
+    {
+      (true, bearer_token(key))
+    }
+    _ => (
+      false,
+      rt_option_bind(header_value("authorization"), |v| {
+        bearer_token(&v)
+      }),
+    ),
+  };
+  match (provider_id, token) {
+    (_, None) => (headers, auth),
+    ("portkey", Some(token)) => {
+      if header_value(&key_header).is_some() {
+        (headers, auth)
+      } else {
+        (rt_append(headers, vec![(key_header, token)]), auth)
+      }
+    }
+    (_, Some(token)) => {
+      let saved = rt_list_filter_map(
+        |entry: crate::credential::Entry| match entry.value {
+          crate::credential::Value::Key { key, .. }
+            if !key.is_empty() =>
+          {
+            Some(key)
+          }
+          _ => None,
+        },
+        crate::credential::list(
+          &config.credentials,
+          &integration_id(snapshot),
+        ),
+      );
+      let environment = rt_list_filter(
+        |value: &String| !value.is_empty(),
+        rt_list_filter_map(
+          |name: String| (config.getenv)(name),
+          crate::provider_env::credential_env_names(
+            provider_id,
+            snapshot.environment.clone(),
+          ),
+        ),
+      );
+      let configured = match json_string_field("apiKey", settings) {
+        Some(key) if !key.is_empty() => vec![key],
+        _ => Vec::new(),
+      };
+      let known_keys =
+        rt_append(rt_append(saved, environment), configured);
+      if !known_keys.contains(&token)
+        || (provider_id == "kong"
+          && normalize_package(package)
+            != "@opencode/ai/providers/openai-compatible")
+      {
+        (headers, auth)
+      } else {
+        let headers = rt_append(
+          rt_list_filter(
+            |(key, _): &(String, String)| {
+              key.to_ascii_lowercase() != "authorization"
+                && key.to_ascii_lowercase() != key_header
+            },
+            headers,
+          ),
+          vec![(key_header, token)],
+        );
+        (
+          headers,
+          if auth_authorization {
+            crate::provider_transport::Auth::NoAuth
+          } else {
+            auth
+          },
+        )
+      }
+    }
+  }
+}

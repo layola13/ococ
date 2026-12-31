@@ -66,19 +66,19 @@ pub struct PushDevice {
 // pending. The binding's on_upgrade receives the binary socket and
 // returns its inbound event handlers.
 pub struct BrowserSocket {
-    pub send_binary: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-    pub close: std::sync::Arc<dyn Fn(i64, String) -> () + Send + Sync>,
-    pub ping: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
-    pub buffered_amount: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync>,
-    pub ready_state: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync>,
-    pub terminate: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+    pub send_binary: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub close: std::sync::Arc<dyn Fn(i64, String) -> () + Send + Sync + Drop>,
+    pub ping: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
+    pub buffered_amount: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>,
+    pub ready_state: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync + Drop>,
+    pub terminate: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
 }
 
 pub struct BrowserHandlers {
-    pub on_binary: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-    pub on_text: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
-    pub on_close: std::sync::Arc<dyn Fn(i64, String) -> () + Send + Sync>,
-    pub on_pong: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+    pub on_binary: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub on_text: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    pub on_close: std::sync::Arc<dyn Fn(i64, String) -> () + Send + Sync + Drop>,
+    pub on_pong: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
 }
 
 pub struct BrowserBinding {
@@ -88,7 +88,7 @@ pub struct BrowserBinding {
     pub directory: String,
     pub workspace_id: Option<String>,
     pub protocol: i64,
-    pub on_upgrade: std::sync::Arc<dyn Fn(BrowserSocket) -> BrowserHandlers + Send + Sync>,
+    pub on_upgrade: std::sync::Arc<dyn Fn(BrowserSocket) -> BrowserHandlers + Send + Sync + Drop>,
     pub expires_at: i64,
 }
 
@@ -123,7 +123,7 @@ pub struct State {
     pub persistent_pty: Option<crate::pty::persistent::Registry>,
     pub shell: std::sync::Mutex<std::collections::HashMap<String, crate::shell_registry::Registry>>,
     pub tickets: crate::pty::ticket::Ticket,
-    pub migration_status: Option<std::sync::Arc<dyn Fn(()) -> crate::json::Json + Send + Sync>>,
+    pub migration_status: Option<std::sync::Arc<dyn Fn(()) -> crate::json::Json + Send + Sync + Drop>>,
     pub db: Option<crate::sqlite_store::SqliteStore>,
   // experimental.machine_relays from the base config (handlers/
 // machine.ts machineRelays), fed to Iroh.listen / configureRelays
@@ -144,12 +144,12 @@ pub struct State {
   // push:sent records when no database is attached.
     pub push_sent: std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>,
     pub push_watcher: Option<crate::push_sender::Watcher>,
-    pub push_session_lookup: Option<std::sync::Arc<dyn Fn(String) -> Option<crate::push_sender::SessionInfo> + Send + Sync>>,
-    pub push_hook: Option<std::sync::Arc<dyn Fn(crate::push_sender::Notification) -> Result<Option<crate::push_sender::Notification>, String> + Send + Sync>>,
+    pub push_session_lookup: Option<std::sync::Arc<dyn Fn(String) -> Option<crate::push_sender::SessionInfo> + Send + Sync + Drop>>,
+    pub push_hook: Option<std::sync::Arc<dyn Fn(crate::push_sender::Notification) -> Result<Option<crate::push_sender::Notification>, String> + Send + Sync + Drop>>,
   // Automation prompt admission, registered by the session
 // handlers that own the store: automation, run number, prompt,
 // target -> (outcome, output, last_message_id) or error.
-    pub automation_prompt: Option<std::sync::Arc<dyn Fn(crate::json::Json, i64, String, crate::json::Json) -> Result<(String, Option<String>, Option<String>), String> + Send + Sync>>,
+    pub automation_prompt: Option<std::sync::Arc<dyn Fn(crate::json::Json, i64, String, crate::json::Json) -> Result<(String, Option<String>, Option<String>), String> + Send + Sync + Drop>>,
     pub browser_tickets: std::sync::Mutex<std::collections::HashMap<String, BrowserBinding>>,
   // Server-owned local ports page traffic must never reach
 // (gateway reservedLocalPorts; the serve bound port registers).
@@ -176,11 +176,11 @@ pub struct State {
 // server -> Ok, or the InvalidError reason that pauses the watch.
 // Unfed, the placement checks that need no session store still
 // run (see automation_check_watch).
-    pub automation_watch_check: Option<std::sync::Arc<dyn Fn(crate::json::Json, String) -> Result<(), String> + Send + Sync>>,
+    pub automation_watch_check: Option<std::sync::Arc<dyn Fn(crate::json::Json, String) -> Result<(), String> + Send + Sync + Drop>>,
   // MCP follow source, fed by the MCP wiring: server -> name ->
 // arguments -> cursor -> on_update -> result. Unfed, watches
 // cannot open and pause with the not-connected wording.
-    pub automation_event_source: Option<std::sync::Arc<dyn Fn(String, String, Option<crate::json::Json>, Option<String>, std::sync::Arc<dyn Fn(AutomationWatchUpdate) -> bool + Send + Sync>) -> Result<(), String> + Send + Sync>>,
+    pub automation_event_source: Option<std::sync::Arc<dyn Fn(String, String, Option<crate::json::Json>, Option<String>, std::sync::Arc<dyn Fn(AutomationWatchUpdate) -> bool + Send + Sync + Drop>) -> Result<(), String> + Send + Sync + Drop>>,
   // Doorbell latch (automation.ts Latch): create/update/resume/
 // run-now-done/scheduled-run-done ring it; the scheduler loop
 // sleeps on it up to MAX_SLEEP/nextWake.
@@ -196,15 +196,15 @@ pub struct State {
 // while this process leads; stopped on demote/release.
     pub automation_heartbeat_stop: Option<std::sync::Arc<std::sync::Mutex<bool>>>,
   // execution.wake for rewake, fed by the session layer.
-    pub automation_wake: Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>,
+    pub automation_wake: Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>>,
   // Creating session's agent, fed by the session layer: a watch
 // records it as its authorizing agent (event_position.agent).
-    pub automation_session_agent: Option<std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync>>,
+    pub automation_session_agent: Option<std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>>,
   // Per-directory config (location config): whether automations
 // are enabled for an automation's directory, fed by the cli
 // config loader. None from the hook = no per-directory
 // opinion, fall back to the process flag.
-    pub automation_directory_config: Option<std::sync::Arc<dyn Fn(String) -> Option<bool> + Send + Sync>>,
+    pub automation_directory_config: Option<std::sync::Arc<dyn Fn(String) -> Option<bool> + Send + Sync + Drop>>,
   // Automation race guard (Server9): promoted on becoming leader,
 // demoted on losing it; a tick captures the generation and its
 // runs may not start after a demote.
@@ -217,17 +217,17 @@ pub struct State {
   // Asset diff publication, fed by the handlers that own the
 // asset Info shape: type -> session -> row (None = removed id
 // in the type payload is handled by the hook).
-    pub asset_publish: Option<std::sync::Arc<dyn Fn(String, String, crate::sqlite_store::AssetRow) -> () + Send + Sync>>,
+    pub asset_publish: Option<std::sync::Arc<dyn Fn(String, String, crate::sqlite_store::AssetRow) -> () + Send + Sync + Drop>>,
   // Config reload after experimental.config.update writes the
 // global document (core/src/config.ts update reloads before
 // answering, publishing config.updated when entries changed),
 // fed by the serve wiring that owns the config context.
-    pub config_reload: Option<std::sync::Arc<dyn Fn(()) -> () + Send + Sync>>,
+    pub config_reload: Option<std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>>,
   // Per-location skill registry (handlers/skill.ts skill.list is
 // location-scoped): directory -> Skill.Info rows for that
 // location, fed by the cli skill discovery. Unfed, skill.list
 // answers the static seed for every location.
-    pub skill_provider: Option<std::sync::Arc<dyn Fn(String) -> Vec<crate::json::Json> + Send + Sync>>,
+    pub skill_provider: Option<std::sync::Arc<dyn Fn(String) -> Vec<crate::json::Json> + Send + Sync + Drop>>,
   // Live MCP registry (handlers/mcp.ts reads the location MCP
 // service): list/add/remove/connect/disconnect/resource catalog
 // and the MCP Apps calls, fed by the cli serve wiring that owns
@@ -241,14 +241,14 @@ pub struct McpProvider {
 // handlers/mcp.ts reads that location's MCP service, so a
 // server added or configured under one directory is invisible
 // (and not found) under another (dual-serve par151).
-    pub mcp_list: std::sync::Arc<dyn Fn(String) -> Vec<crate::json::Json> + Send + Sync>,
-    pub mcp_add: std::sync::Arc<dyn Fn(String, String, crate::json::Json) -> () + Send + Sync>,
-    pub mcp_remove: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>,
-    pub mcp_connect: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>,
-    pub mcp_disconnect: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>,
-    pub mcp_catalog: std::sync::Arc<dyn Fn(String) -> crate::json::Json + Send + Sync>,
-    pub mcp_app_resource: std::sync::Arc<dyn Fn(String, String, String) -> Result<crate::json::Json, String> + Send + Sync>,
-    pub mcp_app_call: std::sync::Arc<dyn Fn(String, String, String, crate::json::Json) -> Result<crate::json::Json, String> + Send + Sync>,
+    pub mcp_list: std::sync::Arc<dyn Fn(String) -> Vec<crate::json::Json> + Send + Sync + Drop>,
+    pub mcp_add: std::sync::Arc<dyn Fn(String, String, crate::json::Json) -> () + Send + Sync + Drop>,
+    pub mcp_remove: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync + Drop>,
+    pub mcp_connect: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync + Drop>,
+    pub mcp_disconnect: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync + Drop>,
+    pub mcp_catalog: std::sync::Arc<dyn Fn(String) -> crate::json::Json + Send + Sync + Drop>,
+    pub mcp_app_resource: std::sync::Arc<dyn Fn(String, String, String) -> Result<crate::json::Json, String> + Send + Sync + Drop>,
+    pub mcp_app_call: std::sync::Arc<dyn Fn(String, String, String, crate::json::Json) -> Result<crate::json::Json, String> + Send + Sync + Drop>,
 }
 
 
@@ -424,19 +424,19 @@ pub fn make_state(password: Option<String>, machines_enabled: bool, pair_denied:
                    mcp_provider: None }
 }
 
-pub static default_state: std::sync::LazyLock<std::sync::Mutex<State>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(make_state(None, false, None, rt_getcwd(()), "", ())));
+pub static default_state: std::sync::LazyLock<std::sync::Mutex<State>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(make_state(None, false, None, rt_getcwd(), "".to_string(), ())));
 
 // Space rows/epoch and machine registry/invitations persist in the
 // shared database (space + machine + kv tables), as in the
 // original Database-backed services. Attach before serving.
 // Filled by the persistence section below (artifact/automation/
 // blob/secret/credential/push load on attach).
-pub static load_persisted_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(State, crate::sqlite_store::SqliteStore) -> () + Send + Sync>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
+pub static load_persisted_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(State, crate::sqlite_store::SqliteStore) -> () + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
       (std::sync::Arc::new(move |_, _| { () }))));
 
 pub fn attach_db(state: &mut State, db: crate::sqlite_store::SqliteStore) -> () {
 state.db = Some(db); 
-  ((*load_persisted_hook.lock().unwrap()).clone())(state, db); 
+  ((*load_persisted_hook.lock()).clone())(state, db); 
   crate::server_media::attach_db(crate::server_media::default_state, db); 
              match state.registry { 
     Some(registry) => { crate::machine_link::attach_db(registry, db) } 
@@ -447,35 +447,35 @@ pub fn configure(password: Option<String>, machines_enabled: Option<bool>, pair_
 
   (match password { 
      Some(password) => { 
-                    default_state.lock().unwrap().auth = 
+                    default_state.lock().auth = 
          crate::server_auth::Config { password: Some(password), username: "opencode" } } 
      None => { () }  }); 
   (match machines_enabled { 
-     Some(value) => { default_state.lock().unwrap().machines_enabled = value } 
+     Some(value) => { default_state.lock().machines_enabled = value } 
      None => { () }  }); 
   (match pair_denied { 
-     Some(message) => { default_state.lock().unwrap().pair_denied = Some(message) } 
+     Some(message) => { default_state.lock().pair_denied = Some(message) } 
      None => { () }  }); 
   (match directory { 
      Some(directory) => { 
-                    default_state.lock().unwrap().directory = directory } 
+                    default_state.lock().directory = directory } 
      None => { () }  }); 
   (match project_id { 
-     Some(project_id) => { default_state.lock().unwrap().project_id = project_id } 
+     Some(project_id) => { default_state.lock().project_id = project_id } 
      None => { () }  }); 
   (match machine_relays { 
      Some(relays) => { 
-                    default_state.lock().unwrap().machine_relays = relays; 
-       (match default_state.lock().unwrap().registry { 
+                    default_state.lock().machine_relays = relays; 
+       (match default_state.lock().registry { 
           Some(registry) => { 
             crate::machine_link::configure_relays(registry, 
               (crate::machine_iroh::relay_mode_of(false, relays))) } 
           None => { () }  }) } 
      None => { () }  }); 
   (match pty_handoff { 
-     Some(handoff) => { default_state.lock().unwrap().pty_handoff = handoff } 
+     Some(handoff) => { default_state.lock().pty_handoff = handoff } 
      None => { () }  }); 
-        match db { Some(db) => { attach_db(&mut *default_state.lock().unwrap(), db) } None => { () }  }
+        match db { Some(db) => { attach_db(&mut *default_state.lock(), db) } None => { () }  }
 }
 
 // --- envelopes / errors (same shapes as Server_handlers) ---
@@ -545,7 +545,7 @@ match crate::http_server::query_param(request, "location[directory]") {
 // requested directory when the session is unknown); None keeps
 // the pty layer's default command. Ordinary pty.create is not
 // affected.
-pub static configured_shell_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String, String) -> Option<String> + Send + Sync>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
+pub static configured_shell_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String, String) -> Option<String> + Send + Sync + Drop>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
 
       (std::sync::Arc::new(move |_, _| { None }))));
 

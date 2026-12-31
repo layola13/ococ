@@ -48,7 +48,7 @@
 use crate::json::Json as RawJson;
 use crate::message::Json;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Value {
     Json(Json),
     Closure(String, Box<Expr>, Env),
@@ -60,7 +60,7 @@ pub enum Value {
     Response(Json, String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub enum Expr {
     Lit(Json),
     Var(String),
@@ -125,9 +125,9 @@ pub fn format_g(f: f64) -> String {
 }
 
 pub fn parse_json_message(s: &str) -> Result<Json, String> {
-    match crate::json::parse(s) {
+    match crate::json::parse(s.to_string()) {
         Ok(json) => Ok(message_of_json(&json)),
-        Err(e) => Err(crate::json::error_to_string(&e)),
+        Err(e) => Err(crate::json::error_to_string(e)),
     }
 }
 
@@ -137,7 +137,7 @@ pub fn string_of_json_message(json: &Json) -> String {
 
 // ---------- lexer ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Token {
     TIdent(String),
     TString(String),
@@ -258,6 +258,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
 
 // ---------- parser (precedence climbing) ----------
 
+#[derive(Drop)]
 pub struct Parser { pub toks: Vec<Token>, pub i: usize }
 
 pub fn peek(p: &Parser) -> &Token { &p.toks[p.i] }

@@ -1,0 +1,377 @@
+// Ported from lib/provider_openai.ml (ococ 0.1.249), part 5 of 5.
+use super::p01::*;
+
+// lowerAssistantMessage reasoning fields, in wire order:
+// reasoning_details, reasoning_opaque, then the scalar field.
+// The OpenRouter transform (providers/openrouter.ts) then drops
+// reasoning_content/reasoning_text and carries the scalar as
+// [reasoning] only beside non-empty details.
+pub fn reasoning_fields(
+    replay: &ReasoningReplay,
+    reasoning: &Option<String>,
+    reasoning_parts: &[(String, Option<Vec<(String, Json)>>)],
+) -> Vec<(String, Json)> {
+    let owned_parts;
+    let parts: &[(String, Option<Vec<(String, Json)>>)] =
+        if reasoning_parts.is_empty() {
+            owned_parts = match reasoning {
+                Some(text) => vec![(text.clone(), None)],
+                None => vec![],
+            };
+            &owned_parts
+        } else {
+            reasoning_parts
+        };
+    let native_field =
+        |name: &str,
+         part: &(String, Option<Vec<(String, Json)>>)|
+         -> Option<Json> {
+            match &part.1 {
+                Some(entries) => entries
+                    .iter()
+                    .find(|(key, _)| key == &replay.metadata_key)
+                    .and_then(|(_, metadata)| field(name, metadata)),
+                None => None,
+            }
+        };
+    let details = if parts.iter().any(|part| {
+        matches!(
+            native_field("reasoningDetails", part),
+            Some(Json::Array(_))
+        )
+    }) {
+        Some(
+            parts
+                .iter()
+                .flat_map(|part| match native_field("reasoningDetails", part) {
+                    Some(Json::Array(items)) => {
+                        known_reasoning_details(items)
+                            .into_iter()
+                            .map(lower_reasoning_detail)
+                            .collect::<Vec<_>>()
+                    }
+                    _ => vec![],
+                })
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        None
+    };
+    let observed_field = parts.iter().find_map(|part| {
+        match native_field("reasoningField", part) {
+            Some(Json::String(value)) => Some(value),
+            _ => None,
+        }
+    });
+    let fully_structured = parts.iter().all(|part| {
+        matches!(
+            native_field("reasoningDetails", part),
+            Some(Json::Array(_))
+        )
+    });
+    let is_kimi = |detail: &Json| {
+        matches!(
+            string_field("type", detail).as_deref(),
+            Some("summary" | "encrypted")
+        )
+    };
+    let scalar_field = match &replay.configured_field {
+        Some(configured) if replay.require_reasoning || !parts.is_empty() => {
+            Some(configured.clone())
+        }
+        _ => {
+            if parts.is_empty() {
+                if replay.require_reasoning {
+                    Some("reasoning_content".to_string())
+                } else {
+                    None
+                }
+            } else if observed_field.is_some() {
+                observed_field.clone()
+            } else if !fully_structured || replay.require_reasoning {
+                Some("reasoning_content".to_string())
+            } else if match &details {
+                Some(details) => details.iter().any(|d| is_kimi(d)),
+                None => false,
+            } {
+                Some("reasoning_content".to_string())
+            } else {
+                None
+            }
+        }
+    };
+    let opaque = parts.iter().fold(None, |acc, part| {
+        match native_field("reasoningOpaque", part) {
+            Some(Json::String(value)) => Some(value),
+            _ => acc,
+        }
+    });
+    let text: String = parts.iter().map(|(text, _)| text.as_str()).collect();
+    let reasoning_text =
+        if parts.is_empty() || (opaque.is_some() && text.is_empty()) {
+            if replay.require_reasoning {
+                Some(String::new())
+            } else {
+                None
+            }
+        } else {
+            Some(text.clone())
+        };
+    // A model switch can keep the same metadata key. Only replay
+    // details alongside a configured scalar field when the
+    // provider explicitly accepts them (OpenRouter does, even
+    // when the upstream reads reasoning_content).
+    let replays_structured = replay.configured_field.is_none()
+        || replay.configured_field.as_deref() == Some("reasoning_details");
+    let replay_details = match details {
+        Some(details)
+            if replays_structured
+                || (replay.openrouter
+                    && replay.configured_field.as_deref()
+                        == Some("reasoning_content")) =>
+        {
+            Some(details)
+        }
+        _ => None,
+    };
+    let mut fields: Vec<(String, Json)> = vec![];
+    if let Some(details) = replay_details {
+        fields.push(("reasoning_details".to_string(), Json::Array(details)));
+    }
+    if let Some(opaque) = opaque {
+        if replays_structured {
+            fields.push(("reasoning_opaque".to_string(), str(opaque)));
+        }
+    }
+    if let (Some(field_name), Some(value)) = (scalar_field, reasoning_text) {
+        if field_name != "reasoning_details" {
+            fields.push((field_name, str(value)));
+        }
+    }
+    if !replay.openrouter {
+        fields
+    } else {
+        let details = match fields
+            .iter()
+            .find(|(key, _)| key == "reasoning_details")
+            .map(|(_, value)| value.clone())
+        {
+            Some(Json::Array(items)) => Some(items),
+            _ => None,
+        };
+        let mut fields: Vec<(String, Json)> = fields
+            .into_iter()
+            .filter(|(name, _)| {
+                name != "reasoning_content"
+                    && name != "reasoning_text"
+                    && name != "reasoning"
+            })
+            .collect();
+        if let Some(details) = details {
+            if !details.is_empty() && !text.is_empty() {
+                fields.push(("reasoning".to_string(), str(text)));
+            }
+        }
+        fields
+    }
+}
+
+// shared.ts wrapSystemUpdate: XML-escaped wrapper.
+pub fn wrap_system_update(text: &str) -> String {
+    let mut escape = String::new();
+    for c in text.chars() {
+        match c {
+            '&' => escape.push_str("&amp;"),
+            '<' => escape.push_str("&lt;"),
+            '>' => escape.push_str("&gt;"),
+            c => escape.push(c),
+        }
+    }
+    format!("<system-update>\n{}\n</system-update>", escape)
+}
+
+pub fn lower_tool_call(custom: &CustomTools, call: &ToolCall) -> Json {
+    match custom.iter().find(|(name, _)| name == &call.name) {
+        Some((_, custom)) => obj(vec![
+            ("id".to_string(), str(call.id.clone())),
+            ("type".to_string(), str("custom")),
+            (
+                "custom".to_string(),
+                obj(vec![
+                    ("name".to_string(), str(call.name.clone())),
+                    (
+                        "input".to_string(),
+                        str(crate::ai_freeform::to_raw(
+                            custom,
+                            &json_of_message(&call.input),
+                            native_header(&call.native).as_ref(),
+                        )),
+                    ),
+                ]),
+            ),
+        ]),
+        None => obj(vec![
+            ("id".to_string(), str(call.id.clone())),
+            ("type".to_string(), str("function")),
+            (
+                "function".to_string(),
+                obj(vec![
+                    ("name".to_string(), str(call.name.clone())),
+                    (
+                        "arguments".to_string(),
+                        str(json_to_string(&call.input)),
+                    ),
+                ]),
+            ),
+        ]),
+    }
+}
+
+pub fn lower_assistant(
+    custom: &CustomTools,
+    replay: &ReasoningReplay,
+    content: Json,
+    _text: &str,
+    reasoning: &Option<String>,
+    reasoning_parts: &[(String, Option<Vec<(String, Json)>>)],
+    tool_calls: &[ToolCall],
+) -> Json {
+    let mut fields = vec![
+        ("role".to_string(), str("assistant")),
+        ("content".to_string(), content),
+    ];
+    if !tool_calls.is_empty() {
+        fields.push((
+            "tool_calls".to_string(),
+            Json::Array(
+                tool_calls
+                    .iter()
+                    .map(|call| lower_tool_call(custom, call))
+                    .collect(),
+            ),
+        ));
+    }
+    fields.extend(reasoning_fields(replay, reasoning, reasoning_parts));
+    obj(fields)
+}
+
+pub fn replay_of_groq(groq: bool) -> ReasoningReplay {
+    if groq {
+        ReasoningReplay {
+            configured_field: Some("reasoning".to_string()),
+            ..default_reasoning_replay()
+        }
+    } else {
+        default_reasoning_replay()
+    }
+}
+
+pub fn lower_message(
+    custom: &CustomTools,
+    _groq: bool,
+    replay: &ReasoningReplay,
+    message: &Message,
+) -> Json {
+    match message {
+        Message::System(text) => obj(vec![
+            ("role".to_string(), str("system")),
+            ("content".to_string(), str(text.clone())),
+        ]),
+        Message::System_update(text) => obj(vec![
+            ("role".to_string(), str("user")),
+            (
+                "content".to_string(),
+                str(wrap_system_update(text)),
+            ),
+        ]),
+        Message::User(text) => obj(vec![
+            ("role".to_string(), str("user")),
+            ("content".to_string(), str(text.clone())),
+        ]),
+        Message::Assistant {
+            text,
+            reasoning,
+            reasoning_parts,
+            tool_calls,
+        } => lower_assistant(
+            custom,
+            replay,
+            if text.is_empty() && !tool_calls.is_empty() {
+                Json::Null
+            } else {
+                str(text.clone())
+            },
+            text,
+            reasoning,
+            reasoning_parts,
+            tool_calls,
+        ),
+        Message::User_content(parts) => obj(vec![
+            ("role".to_string(), str("user")),
+            (
+                "content".to_string(),
+                lower_user_content(None, parts),
+            ),
+        ]),
+        Message::Assistant_content(parts) => {
+            if parts.iter().any(|part| {
+                matches!(
+                    part,
+                    crate::ai_core::content_part::ContentPart::Media { .. }
+                )
+            }) {
+                panic!(
+                    "OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now"
+                )
+            } else {
+                let text: String = parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        crate::ai_core::content_part::ContentPart::Text(
+                            text,
+                        ) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                obj(vec![
+                    ("role".to_string(), str("assistant")),
+                    ("content".to_string(), str(text)),
+                ])
+            }
+        }
+        Message::Assistant_compaction { .. } => panic!(
+            "OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now"
+        ),
+        Message::Effort_update(_) => {
+            panic!("OpenAI Chat does not support effort updates")
+        }
+        Message::Assistant_hosted(_) => panic!(
+            "OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now"
+        ),
+        Message::Tool_result { id, content } => obj(vec![
+            ("role".to_string(), str("tool")),
+            ("tool_call_id".to_string(), str(id.clone())),
+            ("content".to_string(), str(content.clone())),
+        ]),
+        Message::Tool_result_content { id, content } => {
+            // lowerToolMessages: text joined with newlines in the tool
+            // message; media hoists into a following user message
+            // (lower_messages_cached), so the singular lowering is the
+            // tool message alone.
+            let texts: Vec<&str> = content
+                .iter()
+                .filter_map(|part| match part {
+                    crate::ai_core::content_part::ContentPart::Text(text) => {
+                        Some(text.as_str())
+                    }
+                    _ => None,
+                })
+                .collect();
+            obj(vec![
+                ("role".to_string(), str("tool")),
+                ("tool_call_id".to_string(), str(id.clone())),
+                ("content".to_string(), str(texts.join("\n"))),
+            ])
+        }
+    }
+}

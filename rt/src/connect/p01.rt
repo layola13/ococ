@@ -1,4 +1,5 @@
 // Ported from lib/connect.ml (ococ 0.1.249).
+// Part p01: integration list, accounts, method selection.
 use super::*;
 //  /connect (provider.connect) 1:1 logic, mirroring opencode:
 // - packages/tui/src/component/dialog-integration.tsx (integration
@@ -24,6 +25,7 @@ use super::*;
 //  --- integration shape (Integration.Info) ---
 pub type Status = crate::auth_models::Status;
 
+#[derive(Clone, Drop)]
 pub struct Integration {
     pub id: String,
     pub name: String,
@@ -33,18 +35,21 @@ pub struct Integration {
     pub experimental_status: Option<Status>,
 }
 
-// RT-TODO: optional param metadata_source is Option in port
-// RT-TODO: optional param experimental_status is Option in port
-pub fn integration(metadata_source: Option<String>, experimental_status: Option<Status>, id: &str,
-    name: &str, methods: Vec<crate::auth_login::Method>, connections:
-    Vec<crate::auth_models::Connection>) -> Integration {
+pub fn integration(
+    metadata_source: Option<String>,
+    experimental_status: Option<Status>,
+    id: String,
+    name: String,
+    methods: Vec<crate::auth_login::Method>,
+    connections: Vec<crate::auth_models::Connection>,
+) -> Integration {
     Integration {
-        id: id,
-        name: name,
-        metadata_source: metadata_source,
-        methods: methods,
-        connections: connections,
-        experimental_status: experimental_status
+        id,
+        name,
+        metadata_source,
+        methods,
+        connections,
+        experimental_status,
     }
 }
 
@@ -55,143 +60,181 @@ pub fn of_auth_login(item: crate::auth_login::Integration) -> Integration {
         metadata_source: item.metadata_source,
         methods: item.methods,
         connections: item.connections,
-        experimental_status: item.experimental_status
+        experimental_status: item.experimental_status,
     }
 }
 
 pub fn to_auth_login(item: Integration) -> crate::auth_login::Integration {
-    Integration {
+    crate::auth_login::Integration {
         id: item.id,
         name: item.name,
         metadata_source: item.metadata_source,
         methods: item.methods,
         connections: item.connections,
-        experimental_status: item.experimental_status
+        experimental_status: item.experimental_status,
     }
 }
 
-//  dialog-integration.tsx INTEGRATION_PRIORITY / LISTED_UNDER.
+// dialog-integration.tsx INTEGRATION_PRIORITY / LISTED_UNDER.
 // Note this differs from the CLI login priority in Auth_login
 // (opencode-go first there, opencode first here).
-pub const priority: &'static [(&'static str, i64)] =
-&[("opencode", 0),
-    ("opencode-go", 1),
-    ("google-ai-plan", 2),
-    ("openai", 3),
-    ("anthropic", 4),
-    ("claude-agent", 5),
-    ("github-copilot", 6),
-    ("google", 7)];
+pub fn priority() -> Vec<(&'static str, i64)> {
+    vec![
+        ("opencode", 0),
+        ("opencode-go", 1),
+        ("google-ai-plan", 2),
+        ("openai", 3),
+        ("anthropic", 4),
+        ("claude-agent", 5),
+        ("github-copilot", 6),
+        ("google", 7),
+    ]
+}
 
-pub const listed_under: &'static [(&'static str, &'static str)] = &[("claude-agent", "anthropic")];
+pub fn listed_under() -> Vec<(&'static str, &'static str)> {
+    vec![("claude-agent", "anthropic")]
+}
 
-pub fn credential_connections(item: Integration) -> Vec<crate::auth_models::Connection> {
-    item.connections.iter().cloned().filter_map(|__arg| match __arg {
-            connection @ crate::auth_models::Credential_connection(_) => Some(connection),
-            crate::auth_models::Env_connection(_) => None
-        }).collect::<Vec<_>>()
+pub fn credential_connections(
+    item: Integration,
+) -> Vec<crate::auth_models::Connection> {
+    item.connections
+        .into_iter()
+        .filter(|connection| {
+            matches!(
+                connection,
+                crate::auth_models::Connection::Credential_connection { .. }
+            )
+        })
+        .collect()
 }
 
 pub fn connection_summary(connections: Vec<crate::auth_models::Connection>) -> String {
-    match (connections).as_slice() {
-        [] => "",
-        [crate::auth_models::Credential_connection {
-                label,
-                ..
-            }] => label,
-        [crate::auth_models::Env_connection {
-                name,
-                ..
-            }] => format!("{}{}", "$", name),
-        _ => format!("{:} connections", (connections.len() as i64))
+    match connections.as_slice() {
+        [] => "".to_string(),
+        [crate::auth_models::Connection::Credential_connection { label, .. }] => {
+            label.clone()
+        }
+        [crate::auth_models::Connection::Env_connection { name, .. }] => {
+            format!("${}", name)
+        }
+        _ => format!("{} connections", connections.len()),
     }
 }
 
-//  integrationOptions: OpenCode Go only listed for people who already
+// integrationOptions: OpenCode Go only listed for people who already
 // saved a Go key; an integration listed under another row is hidden
 // when that row exists; priority, then name, then id.
 pub fn options(list: Vec<Integration>) -> Vec<Integration> {
-    {
-        let mut __v = list.iter().cloned().filter(|__x| (|item| ((item.id != "opencode-go") || (credential_connections(item) != Vec::new())))(__x.clone())).collect::<Vec<_>>().iter().cloned().filter(|__x| (|item| !(list.iter().cloned().any(|other| (listed_under.iter().find(|__p| __p.0 == item.id).map(|__p| __p.1.clone()) == Some(other.id)))))(__x.clone())).collect::<Vec<_>>();
-        __v.sort_by(|__a, __b| (|a, b| {
-                    fn rank(item: Integration) {
-                        priority.iter().find(|__p| __p.0 == item.id).map(|__p|
-        __p.1.clone()).unwrap_or(99)
-                    } match compare(rank(a), rank(b)) {
-                        0 => match crate::fuzzy::locale_compare(a.name, b.name) {
-                            0 => crate::fuzzy::locale_compare(a.id, b.id),
-                            other => other
-                        },
-                        other => other
-                    }
-                })(__a.clone(), __b.clone()).cmp(&0));
-        __v
-    }
+    let mut out: Vec<Integration> = list
+        .iter()
+        .filter(|item| {
+            item.id != "opencode-go" || !credential_connections((*item).clone()).is_empty()
+        })
+        .filter(|item| {
+            !list.iter().any(|other| {
+                listed_under()
+                    .iter()
+                    .find(|(id, _)| *id == item.id)
+                    .map(|(_, under)| under.to_string())
+                    == Some(other.id.clone())
+            })
+        })
+        .cloned()
+        .collect();
+    out.sort_by(|a, b| {
+        let rank = |item: &Integration| -> i64 {
+            priority()
+                .iter()
+                .find(|(id, _)| *id == item.id)
+                .map(|(_, value)| *value)
+                .unwrap_or(99)
+        };
+        match rank(a).cmp(&rank(b)) {
+            std::cmp::Ordering::Equal => {
+                match crate::fuzzy::locale_compare(a.name.clone(), b.name.clone()) {
+                    0 => crate::fuzzy::locale_compare(a.id.clone(), b.id.clone()).cmp(&0),
+                    other => other.cmp(&0),
+                }
+            }
+            other => other,
+        }
+    });
+    out
 }
 
-//  DialogIntegration list: the connect menu leaves MCP servers to the
+// DialogIntegration list: the connect menu leaves MCP servers to the
 // MCP dialog; with an integrationID only that row shows.
-// RT-TODO: optional param integration_id is Option in port
-pub fn visible(integration_id: Option<&str>, list: Vec<Integration>) -> Vec<Integration> {
-    options(list).iter().cloned().filter(|__x| (|item| match integration_id {
-                None => (item.metadata_source != Some("mcp")),
-                Some(id) => (item.id == id)
-            })(__x.clone())).collect::<Vec<_>>()
+pub fn visible(integration_id: Option<String>, list: Vec<Integration>) -> Vec<Integration> {
+    options(list)
+        .into_iter()
+        .filter(|item| match &integration_id {
+            None => item.metadata_source.as_deref() != Some("mcp"),
+            Some(id) => item.id == *id,
+        })
+        .collect()
 }
 
-//  integrationMembers: the row plus the ones listed under it, whose
+// integrationMembers: the row plus the ones listed under it, whose
 // sign-ins and accounts its row offers.
 pub fn members(item: Integration, list: Vec<Integration>) -> Vec<Integration> {
-    {
-        let mut __v = vec![item];
-        __v.extend(list.iter().cloned().filter(|__x| (|other| (listed_under.iter().find(|__p| __p.0
-        == other.id).map(|__p| __p.1.clone()) == Some(item.id)))(__x.clone())).collect::<Vec<_>>());
-        __v
-    }
+    let mut out = vec![item.clone()];
+    out.extend(list.into_iter().filter(|other| {
+        listed_under()
+            .iter()
+            .find(|(id, _)| *id == other.id)
+            .map(|(_, under)| under.to_string())
+            == Some(item.id.clone())
+    }));
+    out
 }
 
-//  connectMethods/connectChoices: env dropped, key methods last
+// connectMethods/connectChoices: env dropped, key methods last
 // (stable), across all members for choices.
 pub fn connect_methods(item: Integration) -> Vec<crate::auth_login::Method> {
     crate::auth_login::connect_methods(to_auth_login(item))
 }
 
+#[derive(Clone, Drop)]
 pub struct Choice {
     pub integration: Integration,
     pub method_: crate::auth_login::Method,
 }
 
 pub fn choices(members: Vec<Integration>) -> Vec<Choice> {
-    {
-        let mut __v = members.iter().cloned().flat_map(|item|
-        connect_methods(item).iter().cloned().map(|method_| Choice {
-                    integration: item,
-                    method_: method_
-                }).collect::<Vec<_>>()).collect::<Vec<_>>();
-        __v.sort_by(|__a, __b| (|a, b| compare(match a.method_ {
-                        crate::auth_login::Key_method(_) => 1,
-                        _ => 0
-                    }, match b.method_ {
-                        crate::auth_login::Key_method(_) => 1,
-                        _ => 0
-                    }))(__a.clone(), __b.clone()).cmp(&0));
-        __v
-    }
+    let mut out: Vec<Choice> = members
+        .into_iter()
+        .flat_map(|item| {
+            connect_methods(item.clone())
+                .into_iter()
+                .map(move |method_| Choice {
+                    integration: item.clone(),
+                    method_,
+                })
+        })
+        .collect();
+    out.sort_by_key(|choice| match choice.method_ {
+        crate::auth_login::Method::Key_method { .. } => 1,
+        _ => 0,
+    });
+    out
 }
 
-//  --- the integration list dialog ---
-pub const dialog_title: &'static str = "Connect an integration";
+// --- the integration list dialog ---
 
-pub const empty_text: &'static str = "No integrations available";
+pub const dialog_title: &str = "Connect an integration";
+pub const empty_text: &str = "No integrations available";
+pub const no_match_text: &str = "No integrations found";
+pub const sign_in_required: &str = "Sign in required \u{2192}";
+pub const environment_only: &str = "Environment only";
 
-pub const no_match_text: &'static str = "No integrations found";
+#[derive(Clone, Copy, PartialEq, Drop)]
+pub enum RowAction {
+    Manage,
+    SelectMethod,
+}
 
-pub const sign_in_required: &'static str = "Sign in required →";
-
-pub const environment_only: &'static str = "Environment only";
-
-//  "Popular" | "Services"
-//  green check when connected, no status
+#[derive(Clone, Drop)]
 pub struct Row {
     pub title: String,
     pub value: String,
@@ -199,153 +242,166 @@ pub struct Row {
     pub description: Option<String>,
     pub footer: Option<String>,
     pub footer_warning: bool,
-    pub category: String,
+    pub category: String, // "Popular" | "Services"
     pub disabled: bool,
-    pub gutter_check: bool,
-    pub action: String /* RT-TODO: polymorphic variant type */,
+    pub gutter_check: bool, // green check when connected, no status
+    pub action: RowAction,
 }
 
 pub fn row_of(list: Vec<Integration>, item: Integration) -> Row {
-    {
-        let members = members(item, list);
-        {
-            let choices = choices(members);
-            {
-                let credentials =
-        members.iter().cloned().flat_map(credential_connections).collect::<Vec<_>>();
-                {
-                    let connections = members.iter().cloned().flat_map(|m|
-        m.connections).collect::<Vec<_>>();
-                    {
-                        let status = members.iter().cloned().find_map(|member| match
-        (member.connections).as_slice() {
-                                [crate::auth_models::Credential_connection {
-                                        status,
-                                        ..
-                                    },
-                                    ..] | [crate::auth_models::Env_connection {
-                                        status,
-                                        ..
-                                    },
-                                    ..] => match status {
-                                    Some(_) => status,
-                                    None => member.experimental_status
-                                },
-                                [] => member.experimental_status
-                            });
-                        Row {
-                            title: item.name,
-                            value: item.id,
-                            search_text: {
-                                let mut __v = vec![item.id];
-                                __v.extend(match (members).as_slice() {
-                                        [_,
-                                            rest @ ..] => rest,
-                                        [] => Vec::new()
-                                    }.iter().cloned().flat_map(|member| vec![member.id,
-                                            member.name]).collect::<Vec<_>>());
-                                __v
-                            }.join(" "),
-                            description: if (choices == Vec::new()) {
-                                Some(environment_only)
-                            } else {
-                                None
-                            },
-                            footer: match status {
-                                Some(_) => Some(sign_in_required),
-                                None => {
-                                    let summary = connection_summary(connections);
-                                    if (summary == "") {
-                                        None
-                                    } else {
-                                        Some(summary)
-                                    }
-                                }
-                            },
-                            footer_warning: (status != None),
-                            category: if priority.iter().any(|__p| __p.0 == item.id) {
-                                "Popular"
-                            } else {
-                                "Services"
-                            },
-                            disabled: ((choices == Vec::new()) && (credentials == Vec::new())),
-                            gutter_check: ((connections != Vec::new()) && (status == None)),
-                            action: if (credentials != Vec::new()) {
-                                Manage
-                            } else {
-                                Select_method
-                            }
-                        }
-                    }
+    let members = members(item.clone(), list);
+    let choices = choices(members.clone());
+    let credentials: Vec<crate::auth_models::Connection> = members
+        .iter()
+        .flat_map(|member| credential_connections(member.clone()))
+        .collect();
+    let connections: Vec<crate::auth_models::Connection> = members
+        .iter()
+        .flat_map(|member| member.connections.clone())
+        .collect();
+    let status: Option<Status> = members.iter().find_map(|member| {
+        match member.connections.first() {
+            Some(crate::auth_models::Connection::Credential_connection { status, .. })
+            | Some(crate::auth_models::Connection::Env_connection { status, .. }) => {
+                match status {
+                    Some(_) => status.clone(),
+                    None => member.experimental_status.clone(),
                 }
             }
+            None => member.experimental_status.clone(),
         }
+    });
+    let mut search_parts = vec![item.id.clone()];
+    for member in members.iter().skip(1) {
+        search_parts.push(member.id.clone());
+        search_parts.push(member.name.clone());
+    }
+    Row {
+        title: item.name.clone(),
+        value: item.id.clone(),
+        search_text: search_parts.join(" "),
+        description: if choices.is_empty() {
+            Some(environment_only.to_string())
+        } else {
+            None
+        },
+        footer: match &status {
+            Some(_) => Some(sign_in_required.to_string()),
+            None => {
+                let summary = connection_summary(connections.clone());
+                if summary == "" {
+                    None
+                } else {
+                    Some(summary)
+                }
+            }
+        },
+        footer_warning: status.is_some(),
+        category: if priority().iter().any(|(id, _)| *id == item.id) {
+            "Popular".to_string()
+        } else {
+            "Services".to_string()
+        },
+        disabled: choices.is_empty() && credentials.is_empty(),
+        gutter_check: !connections.is_empty() && status.is_none(),
+        action: if !credentials.is_empty() {
+            RowAction::Manage
+        } else {
+            RowAction::SelectMethod
+        },
     }
 }
 
-// RT-TODO: optional param integration_id is Option in port
-pub fn rows(integration_id: Option<&str>, list: Vec<Integration>) -> Vec<Row> {
-    visible(integration_id, list).iter().cloned().map(|__x| row_of(list, __x)).collect::<Vec<_>>()
+pub fn rows(integration_id: Option<String>, list: Vec<Integration>) -> Vec<Row> {
+    visible(integration_id, list.clone())
+        .into_iter()
+        .map(|item| row_of(list.clone(), item))
+        .collect()
 }
 
-// RT-TODO: optional param integration_id is Option in port
-// RT-TODO: optional param theme is Option in port
-// RT-TODO: optional param color_enabled is Option in port
-// RT-TODO: optional param new_designs default true (caller passes explicitly in port)
-pub fn dialog(integration_id: Option<&str>, theme: Option<String /* RT-TODO: theme type */>,
-    color_enabled: Option<bool>, new_designs: bool, list: Vec<Integration>) ->
-    crate::tui_dialog::State {
-    {
-        let options = rows(integration_id, list).iter().cloned().map(|row|
-        crate::tui_dialog::make_item(row.description, row.footer, row.category, row.search_text,
-        row.disabled, row.footer_warning, if row.gutter_check {
-                    Some("✓")
+pub fn dialog(
+    integration_id: Option<String>,
+    theme: Option<crate::tui_theme::Theme>,
+    color_enabled: Option<bool>,
+    new_designs: bool,
+    list: Vec<Integration>,
+) -> crate::tui_dialog::State {
+    let options: Vec<crate::tui_dialog::Item> = rows(integration_id, list)
+        .into_iter()
+        .map(|row| {
+            crate::tui_dialog::make_item(
+                row.value,
+                row.title,
+                Some(row.category),
+                row.description,
+                row.footer,
+                Some(row.search_text),
+                row.disabled,
+                row.footer_warning,
+                false,
+                if row.gutter_check {
+                    Some("\u{2713}".to_string())
                 } else {
                     None
-                }, row.value, row.title)).collect::<Vec<_>>();
-        crate::tui_dialog::create(theme, color_enabled, new_designs, crate::tui_dialog::Commands, dialog_title, "Search", empty_text, no_match_text, options)
-    }
+                },
+                None::<String>,
+                None::<String>,
+            )
+        })
+        .collect();
+    crate::tui_dialog::create(
+        theme,
+        color_enabled,
+        new_designs,
+        crate::tui_dialog::Kind::Commands,
+        dialog_title.to_string(),
+        "Search".to_string(),
+        Some(empty_text.to_string()),
+        Some(no_match_text.to_string()),
+        true,
+        true,
+        false,
+        Vec::<String>::new(),
+        options,
+    )
 }
 
-//  autoConnect: existing credentials open account management,
+// autoConnect: existing credentials open account management,
 // otherwise straight to method selection.
-pub fn auto_connect_action(list: Vec<Integration>, item: Integration) -> String /* RT-TODO: polymorphic variant */ {
+pub fn auto_connect_action(list: Vec<Integration>, item: Integration) -> RowAction {
+    let members = members(item, list);
+    if members
+        .iter()
+        .any(|member| !credential_connections(member.clone()).is_empty())
     {
-        let members = members(item, list);
-        if members.iter().cloned().any(|m| (credential_connections(m) != Vec::new())) {
-            Manage
-        } else {
-            Select_method
-        }
+        RowAction::Manage
+    } else {
+        RowAction::SelectMethod
     }
 }
 
-//  --- manage connected accounts ---
-pub const add_account_title: &'static str = "Add account";
+// --- manage connected accounts ---
 
-pub const connected_accounts_category: &'static str = "Connected accounts";
+pub const add_account_title: &str = "Add account";
+pub const connected_accounts_category: &str = "Connected accounts";
+pub const rename_title: &str = "Rename account";
+pub const rename_placeholder: &str = "Account name";
 
-pub const rename_title: &'static str = "Rename account";
-
-pub const rename_placeholder: &'static str = "Account name";
-
-//  keybind.ts dialog.integration.*
-pub const rename_key: &'static str = "ctrl+r";
-
-pub const delete_key: &'static str = "ctrl+d";
-
-pub const copy_key: &'static str = "tab";
-
-pub const rename_action_title: &'static str = "rename";
+// keybind.ts dialog.integration.*
+pub const rename_key: &str = "ctrl+r";
+pub const delete_key: &str = "ctrl+d";
+pub const copy_key: &str = "tab";
+pub const rename_action_title: &str = "rename";
 
 pub fn delete_action_title(new_designs: bool) -> String {
     if new_designs {
-        "remove account"
+        "remove account".to_string()
     } else {
-        "delete"
+        "delete".to_string()
     }
 }
 
+#[derive(Clone, Drop)]
 pub struct Account {
     pub member_id: String,
     pub credential_id: String,
@@ -355,111 +411,122 @@ pub struct Account {
     pub active: bool,
 }
 
-//  dialogs/integration active_accounts: each member has its own
+// dialogs/integration active_accounts: each member has its own
 // active account, the first credential connection of each member
 // (env connections do not count), in member order, duplicates
 // kept -- two members whose first credential shares an id list
 // it twice. The manage dialog's built state is this list, and a
 // catalog change reopens it only when the list itself changes.
-pub fn active_accounts(members: Vec<Integration>) -> Vec<Account> {
-    members.iter().cloned().filter_map(|member| match (credential_connections(member)).as_slice() {
-            [crate::auth_models::Credential_connection {
-                    id,
-                    ..
-                },
-                ..] => Some(id),
-            _ => None
-        }).collect::<Vec<_>>()
+pub fn active_accounts(members: Vec<Integration>) -> Vec<String> {
+    members
+        .into_iter()
+        .filter_map(|member| match credential_connections(member).first() {
+            Some(crate::auth_models::Connection::Credential_connection { id, .. }) => {
+                Some(id.clone())
+            }
+            _ => None,
+        })
+        .collect()
 }
 
-//  dialogs/integration options/choose: a row is current, and
+// dialogs/integration options/choose: a row is current, and
 // choosing it does nothing, when its credential id is in
 // active_accounts -- membership by id, not first-row position,
 // so a second row carrying the active id (a duplicate within a
 // member, or another member's later row) is marked and inert
 // too. A status still wins over the active check in choose.
 pub fn accounts(members: Vec<Integration>) -> Vec<Account> {
-    {
-        let active = active_accounts(members);
-        members.iter().cloned().flat_map(|member|
-        credential_connections(member).iter().cloned().map(|connection| match connection {
-                    crate::auth_models::Credential_connection {
+    let active = active_accounts(members.clone());
+    members
+        .into_iter()
+        .flat_map(|member| {
+            let active = active.clone();
+            credential_connections(member.clone())
+                .into_iter()
+                .map(move |connection| match connection {
+                    crate::auth_models::Connection::Credential_connection {
                         id,
                         label,
                         status,
                         identity,
                         ..
                     } => Account {
-                        member_id: member.id,
-                        credential_id: id,
-                        label: label,
-                        identity: identity,
-                        status: status,
-                        active: active.contains(&id)
+                        member_id: member.id.clone(),
+                        credential_id: id.clone(),
+                        label,
+                        identity,
+                        status,
+                        active: active.contains(&id),
                     },
-                    crate::auth_models::Env_connection(_) => assert!(false)
-                }).collect::<Vec<_>>()).collect::<Vec<_>>()
-    }
+                    crate::auth_models::Connection::Env_connection { .. } => {
+                        panic!("accounts: env connection in credential list")
+                    }
+                })
+        })
+        .collect()
 }
 
-//  dialogs/integration adding(): an identity has one sign-in, so
+// dialogs/integration adding(): an identity has one sign-in, so
 // adding another account is not offered once any credential
 // carries an identity -- identity.is_some(), an empty identity
 // still counts.
 pub fn adding_account(members: Vec<Integration>, choices: Vec<Choice>) -> bool {
-    ((choices != Vec::new()) && accounts(members).iter().cloned().all(|account| (account.identity
-        == None)))
+    !choices.is_empty()
+        && accounts(members)
+            .into_iter()
+            .all(|account| account.identity.is_none())
 }
 
-//  dialogs/integration sorted_credentials: localeCompare on the
+// dialogs/integration sorted_credentials: localeCompare on the
 // label, then the credential id's plain string compare.
 pub fn sorted_accounts(members: Vec<Integration>) -> Vec<Account> {
-    {
-        let mut __v = accounts(members);
-        __v.sort_by(|__a, __b| (|a, b| match crate::fuzzy::locale_compare(a.label, b.label) {
-                    0 => compare(a.credential_id, b.credential_id),
-                    other => other
-                })(__a.clone(), __b.clone()).cmp(&0));
-        __v
-    }
+    let mut out = accounts(members);
+    out.sort_by(|a, b| {
+        match crate::fuzzy::locale_compare(a.label.clone(), b.label.clone()) {
+            0 => a.credential_id.cmp(&b.credential_id),
+            other => other.cmp(&0),
+        }
+    });
+    out
 }
 
-//  dialogs/integration options(): Some(identity) reads the
-//   sign-out wording even when the identity is empty
-pub fn confirm_delete_title(delete_shortcut: &str, account: Account) -> String {
+pub fn confirm_delete_title(delete_shortcut: String, account: Account) -> String {
+    // dialogs/integration options(): Some(identity) reads the
+    // sign-out wording even when the identity is empty
     match account.identity {
-        Some(identity) => format!("Press {:} again to sign out of {:}", delete_shortcut, identity),
-        None => format!("Press {:} again to confirm", delete_shortcut)
+        Some(identity) => format!(
+            "Press {} again to sign out of {}",
+            delete_shortcut, identity
+        ),
+        None => format!("Press {} again to confirm", delete_shortcut),
     }
 }
 
-//  member integration id
-//  credential id
+#[derive(Clone, Drop)]
 pub enum AccountAction {
-    Open_status_url(String),
-    Reconnect(String),
-    Activate(String),
-    Already_active,
+    OpenStatusUrl(String),
+    Reconnect(String), // member integration id
+    Activate(String),  // credential id
+    AlreadyActive,
 }
 
-//  dialogs/integration choose(): a status url is opened as-is,
-//   even an empty one (the open then fails with a toast)
 pub fn account_select(account: Account) -> AccountAction {
     match account.status {
-        Some {
-            url: Some(url),
-            ..
-        } => Open_status_url(url),
-        Some(_) => Reconnect(account.member_id),
-        None => if account.active {
-            Already_active
-        } else {
-            Activate(account.credential_id)
+        // dialogs/integration choose(): a status url is opened as-is,
+        // even an empty one (the open then fails with a toast)
+        Some(Status { url: Some(url), .. }) => AccountAction::OpenStatusUrl(url),
+        Some(_) => AccountAction::Reconnect(account.member_id),
+        None => {
+            if account.active {
+                AccountAction::AlreadyActive
+            } else {
+                AccountAction::Activate(account.credential_id)
+            }
         }
     }
 }
 
-//  dialogs/integration rename action: hidden when the selected
+// dialogs/integration rename action: hidden when the selected
 // account has an identity at all (identity.is_some()), even an
 // empty one. The hidden_when (shared) reads every credential
 // carrying the selected id -- all_credentials().any(id &&
@@ -467,92 +534,77 @@ pub fn account_select(account: Account) -> AccountAction {
 // order carrying the identity hides rename (and disables its
 // command) even when the first row with that id has none. The
 // rename label and the delete toast still read the first row.
-pub fn shared_identity(members: Vec<Integration>, credential_id: &str) -> Option<String> {
-    accounts(members).iter().cloned().find_map(|account| if (account.credential_id ==
-        credential_id) {
+pub fn shared_identity(members: Vec<Integration>, credential_id: String) -> Option<String> {
+    accounts(members).into_iter().find_map(|account| {
+        if account.credential_id == credential_id {
             account.identity
         } else {
             None
-        })
-}
-
-pub fn rename_hidden(selected: &str, identity: Option<String>) -> bool {
-    ((selected == "add") || (identity != None))
-}
-
-pub fn delete_hidden(selected: &str) -> bool {
-    (selected == "add")
-}
-
-//  Rename trims (Rust str::trim in dialogs/integration) and
-// ignores an empty label.
-pub fn rename_label(value: &str) -> Option<String> {
-    {
-        let label = crate::fuzzy::trim_rust(value);
-        if (label == "") {
-            None
-        } else {
-            Some(label)
         }
+    })
+}
+
+pub fn rename_hidden(selected: String, identity: Option<String>) -> bool {
+    selected == "add" || identity.is_some()
+}
+
+pub fn delete_hidden(selected: String) -> bool {
+    selected == "add"
+}
+
+// Rename trims (Rust str::trim in dialogs/integration) and
+// ignores an empty label.
+pub fn rename_label(value: String) -> Option<String> {
+    let label = crate::fuzzy::trim_rust(value);
+    if label == "" {
+        None
+    } else {
+        Some(label)
     }
 }
 
-//  Deleting the last account closes the dialog with a toast;
+// Deleting the last account closes the dialog with a toast;
 // otherwise the list stays.
-//  dialogs/integration remove(): Some(identity), even empty
-pub fn disconnected_toast(integration_name: &str, identity: Option<String>) -> String {
+pub fn disconnected_toast(integration_name: String, identity: Option<String>) -> String {
+    // dialogs/integration remove(): Some(identity), even empty
     match identity {
-        Some(identity) => format!("Signed out of {:} everywhere", identity),
-        None => format!("Disconnected {:}", integration_name)
+        Some(identity) => format!("Signed out of {} everywhere", identity),
+        None => format!("Disconnected {}", integration_name),
     }
 }
 
-//  --- select / open method ---
-//  selectMethod: a single choice opens directly. Method titles in
+// --- select / open method ---
+
+// selectMethod: a single choice opens directly. Method titles in
 // the TUI are the method label, key methods defaulting to
 // "API key" (the CLI prompt wording differs, see Auth_login).
-pub fn method_title(__arg: crate::auth_login::Method) -> String {
-    match __arg {
-        crate::auth_login::Key_method {
-            label,
-            ..
-        } => label.unwrap_or("API key"),
-        crate::auth_login::OAuth_method {
-            label,
-            ..
-        } | crate::auth_login::Command_method {
-            label,
-            ..
-        } | crate::auth_login::External_method {
-            label,
-            ..
-        } => label,
-        crate::auth_login::Env_method(_) => "env"
+pub fn method_title(method: crate::auth_login::Method) -> String {
+    match method {
+        crate::auth_login::Method::Key_method { label, .. } => {
+            label.unwrap_or_else(|| "API key".to_string())
+        }
+        crate::auth_login::Method::OAuth_method { label, .. }
+        | crate::auth_login::Method::Command_method { label, .. }
+        | crate::auth_login::Method::External_method { label, .. } => label,
+        crate::auth_login::Method::Env_method { .. } => "env".to_string(),
     }
 }
 
-pub fn method_value(__arg: crate::auth_login::Method) -> String {
-    match __arg {
-        crate::auth_login::Key_method(_) => "key",
-        crate::auth_login::OAuth_method {
-            id,
-            ..
-        } | crate::auth_login::Command_method {
-            id,
-            ..
-        } | crate::auth_login::External_method {
-            id,
-            ..
-        } => id,
-        crate::auth_login::Env_method(_) => "env"
+pub fn method_value(method: crate::auth_login::Method) -> String {
+    match method {
+        crate::auth_login::Method::Key_method { .. } => "key".to_string(),
+        crate::auth_login::Method::OAuth_method { id, .. }
+        | crate::auth_login::Method::Command_method { id, .. }
+        | crate::auth_login::Method::External_method { id, .. } => id,
+        crate::auth_login::Method::Env_method { .. } => "env".to_string(),
     }
 }
 
-pub fn select_method_title(integration_name: &str) -> String {
-    format!("Connect {:}", integration_name)
+pub fn select_method_title(integration_name: String) -> String {
+    format!("Connect {}", integration_name)
 }
 
-//  dialogs/integration select_method: the picker rows carry the
+// dialogs/integration select_method: the picker rows carry the
 // choice itself (cli-rs value is the row index, TS onSelect is a
 // closure over the choice), so two methods sharing a value --
 // a key method and an OAuth method whose id is "key", two key
@@ -564,60 +616,53 @@ pub fn select_method_title(integration_name: &str) -> String {
 // executor action id, where the lookup otherwise re-finds the
 // first method with that value across the members.
 pub fn occurrence_suffix(occurrence: i64) -> String {
-    if (occurrence == 0) {
-        ""
+    if occurrence == 0 {
+        "".to_string()
     } else {
-        format!("{}{}", "\n", (occurrence).to_string())
+        format!("\n{}", occurrence)
     }
 }
 
-pub fn nth_matching(predicate: fn(Choice) -> bool, occurrence: i64, choices: Vec<Choice>) ->
-    Option<Choice> {
-    {
-        fn go(occurrence: i64, __arg: String /* RT-TODO: arg type */) {
-            match (__arg).as_slice() {
-                [] => None,
-                [choice,
-                    rest @ ..] => if predicate(choice) {
-                    if (occurrence == 0) {
-                        Some(choice)
-                    } else {
-                        go((occurrence - 1), rest)
-                    }
-                } else {
-                    go(occurrence, rest)
-                }
+pub fn nth_matching(
+    predicate: std::sync::Arc<dyn Fn(Choice) -> bool + Send + Sync + Drop>,
+    occurrence: i64,
+    choices: Vec<Choice>,
+) -> Option<Choice> {
+    let mut occurrence = occurrence;
+    for choice in choices {
+        if predicate(choice.clone()) {
+            if occurrence == 0 {
+                return Some(choice);
             }
-        } go(occurrence, choices)
-    }
-}
-
-//  Split an occurrence suffix off [value]; a value that is itself
-// a plain spelling in [plain] wins over the suffixed reading.
-pub fn split_occurrence(plain: &str, value: &str) -> (String, i64) {
-    if plain.contains(&value) {
-        (value, 0)
-    } else {
-        match value.rfind((b'\n') as char).map(|__i| __i as i64) {
-            Some(at) => {
-                let suffix = value[((at + 1)) as usize..(((at + 1)) + ((((value.len() as i64) - at)
-        - 1))) as usize].to_string();
-                if ((suffix != "") && suffix.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) {
-                    match (suffix).parse::<i64>().ok() {
-                        Some(occurrence) if (occurrence > 0) => (value[(0) as usize..((0) + (at))
-        as usize].to_string(), occurrence),
-                        _ => (value, 0)
-                    }
-                } else {
-                    (value, 0)
-                }
-            },
-            None => (value, 0)
+            occurrence -= 1;
         }
     }
+    None
 }
 
-//  Assign each choice its row value in list order: the plain
+// Split an occurrence suffix off [value]; a value that is itself
+// a plain spelling in [plain] wins over the suffixed reading.
+pub fn split_occurrence(plain: Vec<String>, value: String) -> (String, i64) {
+    if plain.contains(&value) {
+        return (value, 0);
+    }
+    match value.rfind('\n') {
+        Some(at) => {
+            let suffix = value[at + 1..].to_string();
+            if suffix != "" && suffix.bytes().all(|c| c.is_ascii_digit()) {
+                match suffix.parse::<i64>() {
+                    Ok(occurrence) if occurrence > 0 => (value[..at].to_string(), occurrence),
+                    _ => (value, 0),
+                }
+            } else {
+                (value, 0)
+            }
+        }
+        None => (value, 0),
+    }
+}
+
+// Assign each choice its row value in list order: the plain
 // spelling, occurrence-suffixed for repeats. A suffixed
 // candidate that is itself another choice's plain spelling --
 // a method id spelled "key\n1" beside a repeated "key" -- or
@@ -627,129 +672,148 @@ pub fn split_occurrence(plain: &str, value: &str) -> (String, i64) {
 // collide there). Decoding matches the assigned values first
 // and only falls back to the plain/occurrence reading for a
 // value no current choice was assigned.
-pub fn assigned_values(plain_of: fn(Choice) -> String, choices: Vec<Choice>) -> Vec<String> {
-    {
-        let plains = choices.iter().cloned().map(plain_of).collect::<Vec<_>>();
-        {
-            fn go(used: Vec<String>, counts: Vec<(String, i64)>, __arg: String /* RT-TODO: arg type */) {
-                match (__arg).as_slice() {
-                    [] => Vec::new(),
-                    [choice,
-                        rest @ ..] => {
-                        let plain = plain_of(choice);
-                        {
-                            let occurrence = counts.iter().find(|__p| __p.0 == plain).map(|__p|
-        __p.1.clone()).unwrap_or(0);
-                            {
-                                fn candidate(occurrence: i64) {
-                                    {
-                                        let value = format!("{}{}", plain,
-        occurrence_suffix(occurrence));
-                                        if (used.contains(&value) || ((value != plain) &&
-        plains.contains(&value))) {
-                                            candidate((occurrence + 1))
-                                        } else {
-                                            value
-                                        }
-                                    }
-                                } {
-                                    let value = candidate(occurrence);
-                                    {
-                                        let mut __v = vec![value];
-                                        __v.extend(go({
-                                                    let mut __v = vec![value];
-                                                    __v.extend(used);
-                                                    __v
-                                                }, {
-                                                    let mut __v = vec![(plain, (occurrence + 1))];
-                                                    __v.extend(counts.iter().cloned().filter(|__p|
-        __p.0 != plain).collect::<Vec<_>>());
-                                                    __v
-                                                }, rest));
-                                        __v
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } go(Vec::new(), Vec::new(), choices)
+pub fn assigned_values(
+    plain_of: std::sync::Arc<dyn Fn(Choice) -> String + Send + Sync + Drop>,
+    choices: Vec<Choice>,
+) -> Vec<String> {
+    let plains: Vec<String> = choices.iter().map(|choice| plain_of(choice.clone())).collect();
+    let mut used: Vec<String> = vec![];
+    let mut counts: Vec<(String, i64)> = vec![];
+    let mut out: Vec<String> = vec![];
+    for choice in choices {
+        let plain = plain_of(choice);
+        let mut occurrence = counts
+            .iter()
+            .find(|(name, _)| *name == plain)
+            .map(|(_, count)| *count)
+            .unwrap_or(0);
+        let value = loop {
+            let value = format!("{}{}", plain, occurrence_suffix(occurrence));
+            if used.contains(&value) || (value != plain && plains.contains(&value)) {
+                occurrence += 1;
+            } else {
+                break value;
+            }
+        };
+        used.push(value.clone());
+        counts.retain(|(name, _)| *name != plain);
+        counts.insert(0, (plain, occurrence + 1));
+        out.push(value);
+    }
+    out
+}
+
+pub fn choice_equal(a: &Choice, b: &Choice) -> bool {
+    a.integration.id == b.integration.id
+        && method_value(a.method_.clone()) == method_value(b.method_.clone())
+        && method_title(a.method_.clone()) == method_title(b.method_.clone())
+}
+
+pub fn assigned_value(
+    plain_of: std::sync::Arc<dyn Fn(Choice) -> String + Send + Sync + Drop>,
+    choices: Vec<Choice>,
+    choice: Choice,
+) -> String {
+    let values = assigned_values(plain_of.clone(), choices.clone());
+    for (index, item) in choices.into_iter().enumerate() {
+        if choice_equal(&item, &choice) {
+            return values[index].clone();
         }
     }
+    plain_of(choice)
 }
 
-pub fn assigned_value(plain_of: fn(Choice) -> String, choices: Vec<Choice>, choice: Choice) ->
-    String {
-    {
-        fn go(values: Vec<String>, __arg: String /* RT-TODO: arg type */) {
-            match (__arg).as_slice() {
-                [] => plain_of(choice),
-                [item,
-                    ..] if (item == choice) => values[0].clone(),
-                [_,
-                    rest @ ..] => go(values[1..].to_vec(), rest)
-            }
-        } go(assigned_values(plain_of, choices), choices)
+pub fn choice_of_assigned(
+    plain_of: std::sync::Arc<dyn Fn(Choice) -> String + Send + Sync + Drop>,
+    choices: Vec<Choice>,
+    value: String,
+) -> Option<Choice> {
+    let values = assigned_values(plain_of, choices.clone());
+    for (index, choice) in choices.into_iter().enumerate() {
+        if values[index] == value {
+            return Some(choice);
+        }
     }
-}
-
-pub fn choice_of_assigned(plain_of: fn(Choice) -> String, choices: Vec<Choice>, value: &str) ->
-    Option<Choice> {
-    {
-        fn go(values: Vec<String>, __arg: String /* RT-TODO: arg type */) {
-            match (__arg).as_slice() {
-                [] => None,
-                [choice,
-                    ..] if (values[0].clone() == value) => Some(choice),
-                [_,
-                    rest @ ..] => go(values[1..].to_vec(), rest)
-            }
-        } go(assigned_values(plain_of, choices), choices)
-    }
+    None
 }
 
 pub fn method_dialog_plain(choice: Choice) -> String {
-    format!("{}{}", format!("{}{}", choice.integration.id, "\n"), method_value(choice.method_))
+    format!(
+        "{}\n{}",
+        choice.integration.id,
+        method_value(choice.method_)
+    )
 }
 
 pub fn method_dialog_value(choices: Vec<Choice>, choice: Choice) -> String {
-    assigned_value(method_dialog_plain, choices, choice)
+    assigned_value(
+        std::sync::Arc::new(method_dialog_plain),
+        choices,
+        choice,
+    )
 }
 
-pub fn choice_of_method_dialog_value(choices: Vec<Choice>, value: &str) -> Option<Choice> {
-    match choice_of_assigned(method_dialog_plain, choices, value) {
-        choice @ Some(_) => choice,
-        None => {
-            let (base, occurrence) =
-        split_occurrence(choices.iter().cloned().map(method_dialog_plain).collect::<Vec<_>>(),
-        value);
-            nth_matching(|choice| (method_dialog_plain(choice) == base), occurrence, choices)
-        }
+pub fn choice_of_method_dialog_value(choices: Vec<Choice>, value: String) -> Option<Choice> {
+    if let Some(choice) = choice_of_assigned(
+        std::sync::Arc::new(method_dialog_plain),
+        choices.clone(),
+        value.clone(),
+    ) {
+        return Some(choice);
     }
+    let (base, occurrence) = split_occurrence(
+        choices
+            .iter()
+            .map(|choice| method_dialog_plain(choice.clone()))
+            .collect(),
+        value,
+    );
+    nth_matching(
+        std::sync::Arc::new(move |choice: Choice| method_dialog_plain(choice) == base),
+        occurrence,
+        choices,
+    )
 }
 
-//  The executor action id for [choice] among [choices] (the
+// The executor action id for [choice] among [choices] (the
 // members of the choice's integration, as the executor
 // re-derives them): the method value, occurrence-suffixed when
 // an earlier choice shares it.
 pub fn method_action_id(choices: Vec<Choice>, choice: Choice) -> String {
-    assigned_value(|choice| method_value(choice.method_), choices, choice)
+    assigned_value(
+        std::sync::Arc::new(|choice: Choice| method_value(choice.method_)),
+        choices,
+        choice,
+    )
 }
 
-//  Resolve an action id back to the wire method id and the exact
+// Resolve an action id back to the wire method id and the exact
 // choice it named, when that choice is still listed.
-pub fn choice_of_method_action_id(choices: Vec<Choice>, action_id: &str) -> Option<Choice> {
-    {
-        fn plain_of(choice: Choice) {
-            method_value(choice.method_)
-        } match choice_of_assigned(plain_of, choices, action_id) {
-            Some(choice) => (plain_of(choice), Some(choice)),
-            None => {
-                let (base, occurrence) =
-        split_occurrence(choices.iter().cloned().map(plain_of).collect::<Vec<_>>(), action_id);
-                (base, nth_matching(|choice| (plain_of(choice) == base), occurrence, choices))
-            }
-        }
+pub fn choice_of_method_action_id(
+    choices: Vec<Choice>,
+    action_id: String,
+) -> (String, Option<Choice>) {
+    let plain_of: std::sync::Arc<dyn Fn(Choice) -> String + Send + Sync + Drop> =
+        std::sync::Arc::new(|choice: Choice| method_value(choice.method_));
+    if let Some(choice) = choice_of_assigned(plain_of.clone(), choices.clone(), action_id.clone()) {
+        return (plain_of(choice.clone()), Some(choice));
     }
+    let (base, occurrence) = split_occurrence(
+        choices
+            .iter()
+            .map(|choice| plain_of(choice.clone()))
+            .collect(),
+        action_id,
+    );
+    let base2 = base.clone();
+    (
+        base,
+        nth_matching(
+            std::sync::Arc::new(move |choice: Choice| {
+                method_value(choice.method_) == base2
+            }),
+            occurrence,
+            choices,
+        ),
+    )
 }
-

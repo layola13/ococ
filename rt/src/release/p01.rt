@@ -1,835 +1,815 @@
-// Ported from lib/release.ml (ococ 0.1.249)
-/* Release packaging / install / upgrade-channel shapes, aligned { // RT-TODO: with
-   the original (read as plain text only): the root [install] script,
-   packages/script/src/index.ts (channel/version), packages/cli
-   script/pack.ts (npm tarballs, wrapper package, standalone
-   archives), script/release.ts (version input), and
-   packages/cli/src/services/updater.ts (channel sanitize + release
-   lookup URL). Pure decisions only: no publishing, no downloads. */
+use super::*;
+use super::helpers::*;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn starts_with(s: RtAny, prefix: RtAny) {
-  String::length s >= String::length prefix
-  && String::sub s 0 (String::length prefix) = prefix
+// Release packaging / install / upgrade-channel shapes, aligned with
+// the original (read as plain text only): the root [install] script,
+// packages/script/src/index.ts (channel/version), packages/cli
+// script/pack.ts (npm tarballs, wrapper package, standalone
+// archives), script/release.ts (version input), and
+// packages/cli/src/services/updater.ts (channel sanitize + release
+// lookup URL). Pure decisions only: no publishing, no downloads.
 
+pub type Json = crate::json::Json;
+
+pub fn starts_with(s: &str, prefix: &str) -> bool {
+    string::starts_with(prefix, s)
 }
-pub fn ends_with(s: RtAny, suffix: RtAny) {
-  String::length s >= String::length suffix
-  && String::sub s (String::length s - String::length suffix)
-       (String::length suffix)
-     = suffix
 
+pub fn ends_with(s: &str, suffix: &str) -> bool {
+    string::ends_with(suffix, s)
 }
-pub fn trim() {
-    String::trim
 
-/* ---------- channel / version (packages/script/src/index.ts) ---------- */
+pub fn trim(s: &str) -> String { s.trim().to_string() }
 
-/* [^a-zA-Z0-9._-] -> "-" */
+// ---------- channel / version (packages/script/src/index.ts) ----------
 
+// [^a-zA-Z0-9._-] -> "-"
+pub fn sanitize_channel(channel: &str) -> String {
+    channel.bytes().map(|c| {
+        if c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-' {
+            c as char
+        } else { '-' }
+    }).collect()
 }
-pub fn sanitize_channel(channel: RtAny) {
-  String::map
-    (|c|
-      if
-        (c >= b'a' && c <= b'z')
-        || (c >= b'A' && c <= b'Z')
-        || (c >= b'0' && c <= b'9')
-        || c = b'.' || c = b'_' || c = b'-'
-      { c
-      } else { b'-')
-    channel
 
-}}
-pub fn is_alnum(c: RtAny) {
-  (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
+pub fn is_alnum(c: u8) -> bool { c.is_ascii_alphanumeric() }
 
-/* CHANNEL: explicit env wins; a non-preview OPENCODE_VERSION means
-   "latest"; otherwise the git branch (sanitized, "branch-" prefixed
-   when it does not start alphanumeric); detached HEAD -> "detached". */
-
+// CHANNEL: explicit env wins; a non-preview OPENCODE_VERSION means
+// "latest"; otherwise the git branch (sanitized, "branch-" prefixed
+// when it does not start alphanumeric); detached HEAD -> "detached".
+pub fn channel_of(env_channel: Option<String>, env_version: Option<String>,
+        branch: &str) -> String {
+    if let Some(channel) = env_channel {
+        if channel != "" { return channel; }
+    }
+    if let Some(version) = env_version {
+        if version != "" && !starts_with(&version, "0.0.0-") {
+            return "latest".into();
+        }
+    }
+    let branch = trim(branch);
+    if branch == "" {
+        "detached".into()
+    } else {
+        let channel = sanitize_channel(&branch);
+        if channel != "" && is_alnum(channel.as_bytes()[0]) {
+            channel
+        } else {
+            format!("branch-{}", channel)
+        }
+    }
 }
-pub fn channel_of(env_channel: RtAny, env_version: RtAny, branch: RtAny) {
-  match env_channel {
-  Some(channel) if channel != "" => channel
-  _ => (
-      match env_version {
-      Some(version) if version != "" && !(starts_with version "0.0.0-") => 
-          "latest"
-      _ => 
-          let mut branch = trim branch;
-          if branch = "" { "detached"
-          } else {
-            let mut channel = sanitize_channel branch;
-            if channel != "" && is_alnum channel[0] { channel
-            } else { "branch-" + channel)
 
-}}}}}
-pub fn is_preview(channel: RtAny) {
-    channel != "latest"
+pub fn is_preview(channel: &str) -> bool { channel != "latest" }
 
-/* previewBuildNumber: GITHUB_RUN_NUMBER (+ ".attempt" when > 1),
-   else the UTC timestamp YYYYMMDDHHMM. [now_iso] is the ISO string
-   whose first 16 chars have [-:T] stripped, as in the original. */
-
+// previewBuildNumber: GITHUB_RUN_NUMBER (+ ".attempt" when > 1),
+// else the UTC timestamp YYYYMMDDHHMM. [now_iso] is the ISO string
+// whose first 16 chars have [-:T] stripped, as in the original.
+pub fn preview_build_number(run_number: Option<String>,
+        run_attempt: Option<String>, now_iso: &str) -> String {
+    if let Some(run) = run_number {
+        if run != "" {
+            return match run_attempt {
+                Some(attempt) if attempt != "" && attempt != "1" =>
+                    format!("{}.{}", run, attempt),
+                _ => run,
+            };
+        }
+    }
+    let head = if string::length(now_iso) >= 16 {
+        string::sub(now_iso, 0, 16)
+    } else { now_iso.to_string() };
+    head.bytes()
+        .filter(|c| *c != b'-' && *c != b':' && *c != b'T')
+        .map(|c| c as char).collect()
 }
-pub fn preview_build_number(run_number: RtAny, run_attempt: RtAny, now_iso: RtAny) {
-  match run_number {
-  Some(run) if run != "" => (
-      match run_attempt {
-      Some(attempt) if attempt != "" && attempt != "1" => 
-          run + "." + attempt
-      _ => run)
-  _ => 
-      let mut head = 
-        if String::length now_iso >= 16 { String::sub now_iso 0 16 } else { now_iso
-      String::concat ""
-        (list_::filter_map
-           (|c| if c = b'-' || c = b':' || c = b'T' { None } else { Some (String::make 1 c))
-           (list_::init (String::length head) (String::get head)))
 
-/* VERSION: explicit env wins; latest-channel builds require it;
-   preview builds are 0.0.0-<channel>-<build>. */
-
-}}}}}
-pub fn version_of(env_version: RtAny, channel: RtAny, build_number: RtAny) {
-  match env_version {
-  Some(version) if version != "" => Ok(version)
-  _ => 
-      if !(is_preview channel) {
-        Error "OPENCODE_VERSION is required for latest-channel builds"
-      } else { Ok (format! "0.0.0-%s-%s" channel build_number)
-
-/* script/release.ts version input: major|minor|patch, or an explicit
-   semver ^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?$ (default "patch"). */
-
-}}}
-pub enum ReleaseInput {
-    Bump(String),
-    Explicit(String),
-
+// VERSION: explicit env wins; latest-channel builds require it;
+// preview builds are 0.0.0-<channel>-<build>.
+pub fn version_of(env_version: Option<String>, channel: &str,
+        build_number: &str) -> Result<String, String> {
+    if let Some(version) = env_version {
+        if version != "" { return Ok(version); }
+    }
+    if !is_preview(channel) {
+        Err("OPENCODE_VERSION is required for latest-channel builds".into())
+    } else {
+        Ok(format!("0.0.0-{}-{}", channel, build_number))
+    }
 }
-pub fn is_digits(s: RtAny) {
-  s != "" && String::for_all (|c| c >= b'0' && c <= b'9') s
 
+// script/release.ts version input: major|minor|patch, or an explicit
+// semver ^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?$ (default "patch").
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub enum ReleaseInput { Bump(String), Explicit(String) }
+
+pub fn is_digits(s: &str) -> bool {
+    s != "" && s.bytes().all(|c| c.is_ascii_digit())
 }
-pub fn release_input_of(input: RtAny) {
-  match input {
-  "major" | "minor" | "patch" => Some (Bump input)
-  _ => 
-      let core = |__arg0, rest| {  };
-        match String::index_opt input b'-' {
-        Some(i) => 
-            ( String::sub input 0 i,
-              Some (String::sub input i (String::length input - i)) )
-        None => (input, None)
-      let mut core_ok = 
-        match String::split_on_char b'.' core {
-        [ a; b; c ] => is_digits a && is_digits b && is_digits c
-        _ => false
-      let mut rest_ok = 
-        match rest {
-        None => true
-        Some(r) => 
-            String::length r > 1
-            && String::for_all
-                 (|c| is_alnum c || c = b'.' || c = b'-')
-                 (String::sub r 1 (String::length r - 1))
-      /* the original also allows a dot-suffix: 1.2.3.beta */
-      let mut dotted_ok = 
-        match String::split_on_char b'.' input {
-        a /*RT-TODO: cons ::*/ , b /*RT-TODO: cons ::*/ , c /*RT-TODO: cons ::*/ , (_ /*RT-TODO: cons ::*/ , _ as tail) =>
-            is_digits a && is_digits b && is_digits c
-            && list::for_all
-                 (|part|
-                   part != ""
-                   && String::for_all (|ch| is_alnum ch || ch = b'-') part)
-                 tail
-        _ => false
-      if (core_ok && rest_ok) || dotted_ok { Some (Explicit input) } else { None
 
-/* ---------- upgrade channel (services/updater.ts) ---------- */
-
-
-}}}}}}}
-pub fn encode_uri_component(s: RtAny) {
-  let buf = buffer::create (String::length s);
-  String::iter
-    (|c|
-      if
-        is_alnum c || c = b'-' || c = b'_' || c = b'.' || c = b'!' || c = b'~'
-        || c = b'*' || c = b'\'' || c = b'(' || c = b')'
-      { buffer::add_char buf c
-      } else { buffer::add_string buf (format! "%%%02X" (u8::code c)))
-    s, buffer::contents buf
-
-/* release(): brew-core reads formulae.brew.sh; everything else hits
-   https://opencode.ai/update/api/<channel>/<artifact>/<distribution>
-   ?current=<version> with the sanitized channel, distribution
-   "homebrew" for brew and "npm" otherwise. */
- }
-
+pub fn release_input_of(input: &str) -> Option<ReleaseInput> {
+    match input {
+        "major" | "minor" | "patch" =>
+            return Some(ReleaseInput::Bump(input.to_string())),
+        _ => {}
+    }
+    let (core, rest) = match string::index_opt(input, b'-') {
+        Some(i) => (string::sub(input, 0, i),
+            Some(string::sub(input, i, string::length(input) - i))),
+        None => (input.to_string(), None),
+    };
+    let core_parts = string::split_on_char(b'.', &core);
+    let core_ok = match core_parts.as_slice() {
+        [a, b, c] => is_digits(a) && is_digits(b) && is_digits(c),
+        _ => false,
+    };
+    let rest_ok = match &rest {
+        None => true,
+        Some(r) => string::length(r) > 1
+            && string::sub(r, 1, string::length(r) - 1).bytes()
+                .all(|c| is_alnum(c) || c == b'.' || c == b'-'),
+    };
+    // the original also allows a dot-suffix: 1.2.3.beta
+    let dotted = string::split_on_char(b'.', input);
+    let dotted_ok = dotted.len() >= 4
+        && is_digits(&dotted[0]) && is_digits(&dotted[1])
+        && is_digits(&dotted[2])
+        && dotted[3..].iter().all(|part| part != ""
+            && part.bytes().all(|c| is_alnum(c) || c == b'-'));
+    if (core_ok && rest_ok) || dotted_ok {
+        Some(ReleaseInput::Explicit(input.to_string()))
+    } else { None }
 }
-pub fn update_url(channel: RtAny, artifact: RtAny, current: RtAny, brew: RtAny, brew_core: RtAny) {
-  if brew_core { "https://formulae.brew.sh/api/formula/opencode.json"
-  } else {
-    format! "https://opencode.ai/update/api/%s/%s/%s?current=%s"
-      (encode_uri_component (sanitize_channel channel))
-      (encode_uri_component artifact)
-      (if brew { "homebrew" } else { "npm")
-      (encode_uri_component current)
 
-/* The install script's version discovery endpoint (latest channel,
-   cli artifact, npm distribution, no current). */
+// ---------- upgrade channel (services/updater.ts) ----------
 
-
-}}}
-pub fn latest_metadata_url() {
-    "https://opencode.ai/update/api/latest/cli/npm"
-
-/* ---------- install target detection (root install script) ---------- */
-
-
+pub fn encode_uri_component(s: &str) -> String {
+    let mut buf = String::new();
+    for c in s.bytes() {
+        if is_alnum(c) || c == b'-' || c == b'_' || c == b'.' || c == b'!'
+                || c == b'~' || c == b'*' || c == b'\'' || c == b'('
+                || c == b')' {
+            buf.push(c as char);
+        } else {
+            buf.push_str(&format!("%{:02X}", c));
+        }
+    }
+    buf
 }
+
+// release(): brew-core reads formulae.brew.sh; everything else hits
+// https://opencode.ai/update/api/<channel>/<artifact>/<distribution>
+// ?current=<version> with the sanitized channel, distribution
+// "homebrew" for brew and "npm" otherwise.
+pub fn update_url(channel: &str, artifact: &str, current: &str, brew: bool,
+        brew_core: bool) -> String {
+    if brew_core {
+        "https://formulae.brew.sh/api/formula/opencode.json".into()
+    } else {
+        format!("https://opencode.ai/update/api/{}/{}/{}?current={}",
+            encode_uri_component(&sanitize_channel(channel)),
+            encode_uri_component(artifact),
+            if brew { "homebrew" } else { "npm" },
+            encode_uri_component(current))
+    }
+}
+
+// The install script's version discovery endpoint (latest channel,
+// cli artifact, npm distribution, no current).
+pub const latest_metadata_url: &str =
+    "https://opencode.ai/update/api/latest/cli/npm";
+
+// ---------- install target detection (root install script) ----------
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Probe {
     pub uname_s: String,
     pub uname_m: String,
-    pub rosetta: bool, /* sysctl sysctl.proc_translated = 1 */
+    pub rosetta: bool, // sysctl sysctl.proc_translated = 1
     pub processor_identifier: String,
     pub avx2: bool,
-    pub cpu_flags: String, /* linux /proc/cpuinfo flags line */
-    pub darwin_avx1: Option<String>, /* sysctl hw.optional.avx1_0 */
+    pub cpu_flags: String, // linux /proc/cpuinfo flags line
+    pub darwin_avx1: Option<String>, // sysctl hw.optional.avx1_0
     pub alpine: bool,
     pub ldd_musl: bool,
-
 }
-pub fn os_of_uname(uname_s: RtAny) {
-  let lower = String::lowercase_ascii uname_s;
-  if starts_with uname_s "Darwin" { "darwin"
-  } else { if starts_with uname_s "Linux" { "linux"
-  } else { if
-    starts_with uname_s "MINGW" || starts_with uname_s "MSYS"
-    || starts_with uname_s "CYGWIN"
-  { "windows"
-  } else { lower
 
-
-
-}}}}
-pub fn arch_of_uname(uname_m: RtAny) {
-  match uname_m { "aarch64" -> "arm64" | "x86_64" -> "x64" | other -> other
-
-
-
-}}
-pub fn supported_combos() {
-  [ "linux-x64"; "linux-arm64"; "darwin-x64"; "darwin-arm64"; "windows-x64";
-    "windows-arm64" ]
-
-/* Bun cannot start without SSE4.2/POPCNT (linux) or AVX (darwin);
-   the installer refuses those CPUs. Returns the missing-feature
-   description the original prints. */
-
+pub fn os_of_uname(uname_s: &str) -> String {
+    if starts_with(uname_s, "Darwin") { "darwin".into() }
+    else if starts_with(uname_s, "Linux") { "linux".into() }
+    else if starts_with(uname_s, "MINGW") || starts_with(uname_s, "MSYS")
+            || starts_with(uname_s, "CYGWIN") { "windows".into() }
+    else { string::lowercase_ascii(uname_s) }
 }
-pub fn missing_cpu(os: RtAny, arch: RtAny, probe: RtAny) {
-  if arch != "x64" { None
-  } else { if os = "linux" {
-    let mut flags = String::split_on_char b' ' probe.cpu_flags;
-    if
-      probe.cpu_flags != ""
-      && (!(list_::mem "sse4_2" flags) || !(list_::mem "popcnt" flags))
-    { Some("SSE4.2 and POPCNT (Intel Nehalem, AMD Bulldozer or newer)")
-    } else { None
-  } else { if os = "darwin" && probe.darwin_avx1 = Some("0") {
-    Some("AVX (Intel Sandy Bridge or newer)")
-  } else { None
 
+pub fn arch_of_uname(uname_m: &str) -> String {
+    match uname_m {
+        "aarch64" => "arm64".into(),
+        "x86_64" => "x64".into(),
+        other => other.to_string(),
+    }
+}
 
+pub fn supported_combos() -> Vec<String> {
+    ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64",
+     "windows-x64", "windows-arm64"]
+    .iter().map(|s| s.to_string()).collect()
+}
 
-}}}}}
+// Bun cannot start without SSE4.2/POPCNT (linux) or AVX (darwin);
+// the installer refuses those CPUs. Returns the missing-feature
+// description the original prints.
+pub fn missing_cpu(os: &str, arch: &str, probe: &Probe) -> Option<String> {
+    if arch != "x64" {
+        None
+    } else if os == "linux" {
+        let flags = string::split_on_char(b' ', &probe.cpu_flags);
+        if probe.cpu_flags != ""
+                && (!list::mem(&"sse4_2".to_string(), &flags)
+                    || !list::mem(&"popcnt".to_string(), &flags)) {
+            Some("SSE4.2 and POPCNT (Intel Nehalem, AMD Bulldozer or newer)"
+                .into())
+        } else { None }
+    } else if os == "darwin" && probe.darwin_avx1.as_deref() == Some("0") {
+        Some("AVX (Intel Sandy Bridge or newer)".into())
+    } else { None }
+}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum TargetResult {
     Target(String),
-    Unsupported(String /* "Unsupported OS/Arch: <os>/<arch>" */),
+    Unsupported(String), // "Unsupported OS/Arch: <os>/<arch>"
     Unsupported_cpu(String),
-    
-
 }
-pub fn target_of_probe(probe: RtAny) {
-  let mut os = os_of_uname probe.uname_s;
-  let mut arch = arch_of_uname probe.uname_m;
-  let mut arch = 
-    if os = "darwin" && arch = "x64" && probe.rosetta { "arm64" } else { arch
-  /* Git Bash/MSYS2 report x86_64 under emulation on Windows ARM64;
-     the host CPU shows in the uname -s suffix / PROCESSOR_IDENTIFIER. */
-  let mut arch = 
-    if
-      os = "windows" && arch = "x64"
-      && (ends_with probe.uname_s "-ARM64"
-         || starts_with probe.processor_identifier "ARM")
-    { "arm64"
-    } else { arch
-  if !(list_::mem (os + "-" + arch) supported_combos) {
-    Unsupported (format! "Unsupported OS/Arch: %s/%s" os arch)
-  } else {
-    match missing_cpu os arch probe {
-    Some(missing) => Unsupported_cpu missing
-    None => 
-        let mut is_musl = os = "linux" && (probe.alpine || probe.ldd_musl);
-        let mut needs_baseline = arch = "x64" && *probe.avx2;
-        let mut target = os + "-" + arch;
-        let mut target = if needs_baseline { target + "-baseline" } else { target;
-        let mut target = if is_musl { target + "-musl" } else { target;
-        Target target
 
-/* ---------- npm registry / package naming (install script) ---------- */
-
-
-
-}}}}}}}
-pub fn default_npm_registry() {
-    "https://registry.npmjs.org"
-
-/* resolve_npm_registry: NPM_CONFIG_REGISTRY / npm_config_registry,
-   trailing slashes stripped, only http(s) honored. */
-
+pub fn target_of_probe(probe: &Probe) -> TargetResult {
+    let os = os_of_uname(&probe.uname_s);
+    let arch = arch_of_uname(&probe.uname_m);
+    let arch = if os == "darwin" && arch == "x64" && probe.rosetta {
+        "arm64".to_string()
+    } else { arch };
+    // Git Bash/MSYS2 report x86_64 under emulation on Windows ARM64;
+    // the host CPU shows in the uname -s suffix / PROCESSOR_IDENTIFIER.
+    let arch = if os == "windows" && arch == "x64"
+            && (ends_with(&probe.uname_s, "-ARM64")
+                || starts_with(&probe.processor_identifier, "ARM")) {
+        "arm64".to_string()
+    } else { arch };
+    if !list::mem(&format!("{}-{}", os, arch), &supported_combos()) {
+        return TargetResult::Unsupported(
+            format!("Unsupported OS/Arch: {}/{}", os, arch));
+    }
+    match missing_cpu(&os, &arch, probe) {
+        Some(missing) => TargetResult::Unsupported_cpu(missing),
+        None => {
+            let is_musl = os == "linux" && (probe.alpine || probe.ldd_musl);
+            let needs_baseline = arch == "x64" && !probe.avx2;
+            let mut target = format!("{}-{}", os, arch);
+            if needs_baseline { target.push_str("-baseline"); }
+            if is_musl { target.push_str("-musl"); }
+            TargetResult::Target(target)
+        }
+    }
 }
-pub fn resolve_npm_registry(configured: RtAny) {
-  let strip = |s| {  };
-    if ends_with s "/" { strip (String::sub s 0 (String::length s - 1)) } else { s
-  match configured {
-  None => (default_npm_registry, None)
-  Some(raw) => 
-      let mut configured = strip raw;
-      if starts_with configured "http://" || starts_with configured "https://"
-      { (configured, None)
-      } else { if configured = "" { (default_npm_registry, None)
-      } else {
-        ( default_npm_registry,
-          Some
-            (format! "Warning: Ignoring invalid npm registry '%s'"
-               configured) )
 
-/* Latest metadata carries {version, package}; the package scope is
-   the package name minus the trailing "/cli". */
+// ---------- npm registry / package naming (install script) ----------
 
+pub const default_npm_registry: &str = "https://registry.npmjs.org";
 
-}}}}}
-pub fn parse_latest_metadata(text: RtAny) {
-  let field = |name| {  };
-    let mut needle = "\"" + name + "\":\"";
-    match
-      let find = |i| {  };
-        if i + String::length needle > String::length text { None
-        } else { if String::sub text i (String::length needle) = needle {
-          Some (i + String::length needle)
-        } else { find (i + 1)
-      find 0
-    { // RT-TODO: with
-    None => None
-    Some(start) => (
-        match String::index_from_opt text start b'"' {
-        | Some stop -> Some (String.sub text start (stop - start))
-        | None -> None)
-  in
-  match (field "version", field "package") with
-  | Some version, Some package when version <> "" && package <> "" ->
-      let scope =
-        if ends_with package "/cli" then
-          String.sub package 0 (String.length package - 4)
-        else package
-      in
-      Some (version, scope)
-  | _ -> None
-
-}}}}}
-pub fn package_name(scope: RtAny, target: RtAny) {
- scope ^ "/cli-" ^ target
-
-/* Older clients install the minimum release before they can migrate
-   package names: a 404 on a requested version retries the legacy
-   @opencode-ai scope. */
+// resolve_npm_registry: NPM_CONFIG_REGISTRY / npm_config_registry,
+// trailing slashes stripped, only http(s) honored.
+pub fn resolve_npm_registry(configured: Option<String>)
+        -> (String, Option<String>) {
+    let configured = match configured {
+        None => return (default_npm_registry.into(), None),
+        Some(raw) => raw.trim_end_matches('/').to_string(),
+    };
+    if starts_with(&configured, "http://")
+            || starts_with(&configured, "https://") {
+        (configured, None)
+    } else if configured == "" {
+        (default_npm_registry.into(), None)
+    } else {
+        (default_npm_registry.into(),
+            Some(format!("Warning: Ignoring invalid npm registry '{}'",
+                configured)))
+    }
 }
-pub fn legacy_package_name(target: RtAny) {
-  "@opencode-ai/cli-" ^ target
+
+// Latest metadata carries {version, package}; the package scope is
+// the package name minus the trailing "/cli".
+pub fn parse_latest_metadata(text: &str) -> Option<(String, String)> {
+    let field = |name: &str| {
+        let needle = format!("\"{}\":\"", name);
+        let start = text.find(&needle)? + needle.len();
+        let stop = text[start..].find('"')? + start;
+        Some(text[start..stop].to_string())
+    };
+    match (field("version"), field("package")) {
+        (Some(version), Some(package)) if version != "" && package != "" => {
+            let scope = if ends_with(&package, "/cli") {
+                string::sub(&package, 0, string::length(&package) - 4)
+            } else { package };
+            Some((version, scope))
+        }
+        _ => None,
+    }
 }
-pub fn tarball_filename(target: RtAny, version: RtAny) {
-  Printf.sprintf "cli-%s-%s.tgz" target version
+
+pub fn package_name(scope: &str, target: &str) -> String {
+    format!("{}/cli-{}", scope, target)
 }
-pub fn tarball_url(registry: RtAny, package_name: RtAny, target: RtAny, version: RtAny) {
-  Printf.sprintf "%s/%s/-/%s" registry package_name
-    (tarball_filename ~target ~version)
 
-/* Registry existence probe: the scope slash is %2f-encoded. */
+// Older clients install the minimum release before they can migrate
+// package names: a 404 on a requested version retries the legacy
+// @opencode-ai scope.
+pub fn legacy_package_name(target: &str) -> String {
+    format!("@opencode-ai/cli-{}", target)
 }
-pub fn registry_probe_url(registry: RtAny, package_name: RtAny, version: RtAny) {
-  let encoded =
-    match String.index_opt package_name '/' with
-    | Some i ->
-        String.sub package_name 0 i ^ "%2f"
-        ^ String.sub package_name (i + 1)
-            (String.length package_name - i - 1)
-    | None -> package_name
-  in
-  Printf.sprintf "%s/%s/%s" registry encoded version
+
+pub fn tarball_filename(target: &str, version: &str) -> String {
+    format!("cli-{}-{}.tgz", target, version)
 }
-pub fn version_unavailable_message(version: RtAny, target: RtAny, package_name: RtAny) {
-  Printf.sprintf
-    "Error: Version %s is not available for %s\n\
-     Available versions: https://www.npmjs.com/package/%s?activeTab=versions"
-    version target package_name
 
-/* ---------- pack shapes (packages/cli/script/pack.ts) ---------- */
-
-/* Wrapper package.json (@opencode/cli): bin opencode + opencode2
-   legacy command pointing at the same .exe placeholder replaced by
-   postinstall, os/cpu, optionalDependencies = binary packages. */
+pub fn tarball_url(registry: &str, package_name: &str, target: &str,
+        version: &str) -> String {
+    format!("{}/{}/-/{}", registry, package_name,
+        tarball_filename(target, version))
 }
-pub fn wrapper_package_json(name: RtAny, command: RtAny, legacy_command: RtAny, binary: RtAny, version: RtAny, license: RtAny, binaries: RtAny) {
-  let bin_fields =
-    [ (command, Json.String ("./bin/" ^ command ^ ".exe")) ]
-    @ (match legacy_command {
-      Some(legacy) => [ (legacy, Json.String ("./bin/" ^ command ^ ".exe")) ]
-      None => [])
-  in
-  Json.Object
-    ([ ("name", Json.String name); ("bin", Json.Object bin_fields) ]
-    @ (if command <> binary then
-         [ ("opencodeSourceBinary", Json.String binary) ]
-       else [])
-    @ [
-        ( "scripts",
-          Json.Object [ ("postinstall", Json.String "node ./postinstall.mjs") ]
-        );
-        ("version", Json.String version);
-        ("license", Json.String license);
-        ( "repository",
-          Json.Object
-            [
-              ("type", Json.String "git");
-              ( "url",
-                Json.String "git+https://github.com/anomalyco/opencode.git" );
-            ] );
-        ( "os",
-          Json.Array
-            [ Json.String "darwin"; Json.String "linux"; Json.String "win32" ]
-        );
-        ("cpu", Json.Array [ Json.String "arm64"; Json.String "x64" ]);
-        ( "optionalDependencies",
-          Json.Object
-            (List.map (|pkg, ver| (pkg, Json.String ver)) binaries) );
-      ])
 
-/* Binary package.json (@opencode/cli-<target>). */
-}}
-pub fn binary_package_json(target: RtAny, version: RtAny, license: RtAny) {
-  let executable =
-    if starts_with target "windows-" then "opencode.exe" else "opencode"
-  in
-  Json.Object
-    [
-      ("name", Json.String ("@opencode/cli-" ^ target));
-      ("version", Json.String version);
-      ("license", Json.String license);
-      ( "bin",
-        Json.Object [ ("opencode", Json.String ("./bin/" ^ executable)) ] );
-      ("files", Json.Array [ Json.String "bin" ]);
-    ]
-
-/* pack() tarball name: pkg.name without @, slash -> dash. */
+// Registry existence probe: the scope slash is %2f-encoded.
+pub fn registry_probe_url(registry: &str, package_name: &str, version: &str)
+        -> String {
+    let encoded = match string::index_opt(package_name, b'/') {
+        Some(i) => format!("{}%2f{}",
+            string::sub(package_name, 0, i),
+            string::sub(package_name, i + 1,
+                string::length(package_name) - i - 1)),
+        None => package_name.to_string(),
+    };
+    format!("{}/{}/{}", registry, encoded, version)
 }
-pub fn pack_tarball_name(name: RtAny, version: RtAny) {
-  let stripped =
-    if starts_with name "@" then String.sub name 1 (String.length name - 1)
-    else name
-  in
-  let dashed =
-    String.map (|c| if c = '/' then '-' else c) stripped
-  in
-  Printf.sprintf "%s-%s.tgz" dashed version
 
-/* Standalone archive: linux targets tar.gz, others zip;
-   <binary>-<target>.<ext>. The main distribution archives linux
-   only; the node distribution archives every target. */
+pub fn version_unavailable_message(version: &str, target: &str,
+        package_name: &str) -> String {
+    format!(
+        "Error: Version {} is not available for {}\nAvailable versions: https://www.npmjs.com/package/{}?activeTab=versions",
+        version, target, package_name)
 }
-pub fn archive_filename(binary: RtAny, target: RtAny) {
-  let extension = if starts_with target "linux-" then "tar.gz" else "zip" in
-  Printf.sprintf "%s-%s.%s" binary target extension
+
+// ---------- pack shapes (packages/cli/script/pack.ts) ----------
+
+// Wrapper package.json (@opencode/cli): bin opencode + opencode2
+// legacy command pointing at the same .exe placeholder replaced by
+// postinstall, os/cpu, optionalDependencies = binary packages.
+pub fn wrapper_package_json(name: &str, command: &str,
+        legacy_command: Option<String>, binary: &str, version: &str,
+        license: &str, binaries: Vec<(String, String)>) -> Json {
+    let mut bin_fields = vec![(command.to_string(),
+        Json::String(format!("./bin/{}.exe", command)))];
+    if let Some(legacy) = legacy_command {
+        bin_fields.push((legacy,
+            Json::String(format!("./bin/{}.exe", command))));
+    }
+    let mut fields = vec![
+        ("name".into(), Json::String(name.to_string())),
+        ("bin".into(), Json::Object(bin_fields)),
+    ];
+    if command != binary {
+        fields.push(("opencodeSourceBinary".into(),
+            Json::String(binary.to_string())));
+    }
+    fields.push(("scripts".into(), Json::Object(vec![
+        ("postinstall".into(), Json::String("node ./postinstall.mjs".into()))])));
+    fields.push(("version".into(), Json::String(version.to_string())));
+    fields.push(("license".into(), Json::String(license.to_string())));
+    fields.push(("repository".into(), Json::Object(vec![
+        ("type".into(), Json::String("git".into())),
+        ("url".into(), Json::String(
+            "git+https://github.com/anomalyco/opencode.git".into()))])));
+    fields.push(("os".into(), Json::Array(vec![
+        Json::String("darwin".into()), Json::String("linux".into()),
+        Json::String("win32".into())])));
+    fields.push(("cpu".into(), Json::Array(vec![
+        Json::String("arm64".into()), Json::String("x64".into())])));
+    fields.push(("optionalDependencies".into(), Json::Object(
+        binaries.into_iter()
+            .map(|(pkg, ver)| (pkg, Json::String(ver))).collect())));
+    Json::Object(fields)
 }
-pub fn archives_target(node_distribution: RtAny, target: RtAny) {
-  node_distribution || starts_with target "linux-"
+
+// Binary package.json (@opencode/cli-<target>).
+pub fn binary_package_json(target: &str, version: &str, license: &str) -> Json {
+    let executable = if starts_with(target, "windows-") {
+        "opencode.exe"
+    } else { "opencode" };
+    Json::Object(vec![
+        ("name".into(), Json::String(format!("@opencode/cli-{}", target))),
+        ("version".into(), Json::String(version.to_string())),
+        ("license".into(), Json::String(license.to_string())),
+        ("bin".into(), Json::Object(vec![
+            ("opencode".into(),
+                Json::String(format!("./bin/{}", executable)))])),
+        ("files".into(), Json::Array(vec![Json::String("bin".into())])),
+    ])
 }
-pub fn node_targets() {
-  [ "darwin-arm64"; "linux-arm64"; "linux-x64"; "windows-arm64";
-    "windows-x64" ]
 
-/* packDistribution version agreement checks, verbatim errors. */
+// pack() tarball name: pkg.name without @, slash -> dash.
+pub fn pack_tarball_name(name: &str, version: &str) -> String {
+    let stripped = if starts_with(name, "@") {
+        string::sub(name, 1, string::length(name) - 1)
+    } else { name.to_string() };
+    let dashed: String = stripped.bytes()
+        .map(|c| if c == b'/' { '-' } else { c as char }).collect();
+    format!("{}-{}.tgz", dashed, version)
 }
-pub fn check_binary_versions(name: RtAny, expected: RtAny, binaries: RtAny) {
-  let versions = List.sort_uniq String.compare (List.map snd binaries) in
-  match versions {
-  [] => Error (Printf.sprintf "No binary packages found for %s" name)
-  [ version ] =>
-      if version = expected then Ok(version)
-      else
-        Error
-          (Printf.sprintf "Expected %s, got %s for %s" expected version name)
-  _ =>
-      Error (Printf.sprintf "Binary package versions do not match for %s" name)
 
-/* ---------- install layout (install script) ---------- */
-}}
-pub fn install_dir(home: RtAny) {
-  home ^ "/.opencode/bin"
+// Standalone archive: linux targets tar.gz, others zip;
+// <binary>-<target>.<ext>. The main distribution archives linux
+// only; the node distribution archives every target.
+pub fn archive_filename(binary: &str, target: &str) -> String {
+    let extension = if starts_with(target, "linux-") { "tar.gz" }
+        else { "zip" };
+    format!("{}-{}.{}", binary, target, extension)
 }
-pub fn installed_binary_name(os: RtAny) {
-  if os = "windows" then "opencode.exe" else "opencode"
+
+pub fn archives_target(node_distribution: bool, target: &str) -> bool {
+    node_distribution || starts_with(target, "linux-")
 }
-pub fn legacy_shim_name(os: RtAny) {
-  if os = "windows" then "opencode2.cmd" else "opencode2"
+
+pub fn node_targets() -> Vec<String> {
+    ["darwin-arm64", "linux-arm64", "linux-x64", "windows-arm64",
+     "windows-x64"].iter().map(|s| s.to_string()).collect()
 }
-pub fn legacy_shim_content(os: RtAny) {
-  if os == "windows" {
-    "@echo off\n\"%~dp0opencode.exe\" %*\nexit /b %errorlevel%\n"
-  } else { "#!/bin/sh\nexec \"$(dirname \"$0\")/opencode\" \"$@\"\n" }
 
-/* Shell config candidates per shell, in probe order. */
+// packDistribution version agreement checks, verbatim errors.
+pub fn check_binary_versions(name: &str, expected: &str,
+        binaries: Vec<(String, String)>) -> Result<String, String> {
+    let mut versions: Vec<String> = binaries.into_iter()
+        .map(|(_, version)| version).collect();
+    versions.sort();
+    versions.dedup();
+    match versions.as_slice() {
+        [] => Err(format!("No binary packages found for {}", name)),
+        [version] => {
+            if version == expected { Ok(version.clone()) }
+            else {
+                Err(format!("Expected {}, got {} for {}",
+                    expected, version, name))
+            }
+        }
+        _ => Err(format!("Binary package versions do not match for {}", name)),
+    }
 }
-pub fn shell_config_files(home: RtAny, xdg_config_home: RtAny, zdotdir: RtAny, shell: RtAny) {
-  let mut zdotdir = match zdotdir { Some(dir) -> dir | None -> home;
-  match shell {
-  "fish" => [ home + "/.config/fish/config.fish" ]
-  "zsh" => 
-      [
-        zdotdir + "/.zshrc";
-        zdotdir + "/.zshenv";
-        xdg_config_home + "/zsh/.zshrc";
-        xdg_config_home + "/zsh/.zshenv";
-      ]
-  "bash" => 
-      [
-        home + "/.bashrc";
-        home + "/.bash_profile";
-        home + "/.profile";
-        xdg_config_home + "/bash/.bashrc";
-        xdg_config_home + "/bash/.bash_profile";
-      ]
-  "ash" | "sh" => [ home + "/.ashrc"; home + "/.profile"; "/etc/profile" ]
-  _ => 
-      [
-        home + "/.bashrc";
-        home + "/.bash_profile";
-        xdg_config_home + "/bash/.bashrc";
-        xdg_config_home + "/bash/.bash_profile";
-      ]
 
-/* A new Mac has no ~/.zshrc: create the shell's main config. */
+// ---------- install layout (install script) ----------
 
+pub fn install_dir(home: &str) -> String { format!("{}/.opencode/bin", home) }
 
+pub fn installed_binary_name(os: &str) -> &str {
+    if os == "windows" { "opencode.exe" } else { "opencode" }
+}
 
-}}}
-pub fn new_config_file(home: RtAny, zdotdir: RtAny, shell: RtAny) {
-  match shell {
-  "zsh" => 
-      Some ((match zdotdir { Some(dir) -> dir | None -> home) + "/.zshrc")
-  "fish" => Some (home + "/.config/fish/config.fish")
-  _ => None
+pub fn legacy_shim_name(os: &str) -> &str {
+    if os == "windows" { "opencode2.cmd" } else { "opencode2" }
+}
 
+pub fn legacy_shim_content(os: &str) -> &str {
+    if os == "windows" {
+        "@echo off\n\"%~dp0opencode.exe\" %*\nexit /b %errorlevel%\n"
+    } else {
+        "#!/bin/sh\nexec \"$(dirname \"$0\")/opencode\" \"$@\"\n"
+    }
+}
 
+// Shell config candidates per shell, in probe order.
+pub fn shell_config_files(home: &str, xdg_config_home: &str,
+        zdotdir: Option<String>, shell: &str) -> Vec<String> {
+    let zdotdir = zdotdir.unwrap_or_else(|| home.to_string());
+    match shell {
+        "fish" => vec![format!("{}/.config/fish/config.fish", home)],
+        "zsh" => vec![
+            format!("{}/.zshrc", zdotdir),
+            format!("{}/.zshenv", zdotdir),
+            format!("{}/zsh/.zshrc", xdg_config_home),
+            format!("{}/zsh/.zshenv", xdg_config_home),
+        ],
+        "bash" => vec![
+            format!("{}/.bashrc", home),
+            format!("{}/.bash_profile", home),
+            format!("{}/.profile", home),
+            format!("{}/bash/.bashrc", xdg_config_home),
+            format!("{}/bash/.bash_profile", xdg_config_home),
+        ],
+        "ash" | "sh" => vec![
+            format!("{}/.ashrc", home),
+            format!("{}/.profile", home),
+            "/etc/profile".into(),
+        ],
+        _ => vec![
+            format!("{}/.bashrc", home),
+            format!("{}/.bash_profile", home),
+            format!("{}/bash/.bashrc", xdg_config_home),
+            format!("{}/bash/.bash_profile", xdg_config_home),
+        ],
+    }
+}
 
+// A new Mac has no ~/.zshrc: create the shell's main config.
+pub fn new_config_file(home: &str, zdotdir: Option<String>, shell: &str)
+        -> Option<String> {
+    match shell {
+        "zsh" => Some(format!("{}/.zshrc",
+            zdotdir.unwrap_or_else(|| home.to_string()))),
+        "fish" => Some(format!("{}/.config/fish/config.fish", home)),
+        _ => None,
+    }
+}
 
-}}}
-pub fn path_command(shell: RtAny, install_dir: RtAny) {
-  match shell {
-  "fish" => Some ("fish_add_path " + install_dir)
-  "zsh" | "bash" | "ash" | "sh" => 
-      Some ("export PATH=" + install_dir + ":$PATH")
-  _ => None
+pub fn path_command(shell: &str, install_dir: &str) -> Option<String> {
+    match shell {
+        "fish" => Some(format!("fish_add_path {}", install_dir)),
+        "zsh" | "bash" | "ash" | "sh" =>
+            Some(format!("export PATH={}:$PATH", install_dir)),
+        _ => None,
+    }
+}
 
-/* ---------- cross-compile target matrix (cli script/build.ts) ---------- */
+// ---------- cross-compile target matrix (cli script/build.ts) ----------
 
-/* allTargets, in original order. [os] keeps the original spelling
-   ("win32"); target names map it to "windows". */
-
-
-}}
+// allTargets, in original order. [os] keeps the original spelling
+// ("win32"); target names map it to "windows".
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct BuildTarget {
     pub os: String,
-    pub arch: String, /* "arm64" | "x64" */
+    pub arch: String, // "arm64" | "x64"
     pub musl: bool,
-    pub baseline: bool, /* avx2 = false */
-
+    pub baseline: bool, // avx2 = false
 }
-pub fn all_build_targets() {
-  [
-    { os = "linux"; arch = "arm64"; musl = false; baseline = false };
-    { os = "linux"; arch = "x64"; musl = false; baseline = false };
-    { os = "linux"; arch = "x64"; musl = false; baseline = true };
-    { os = "linux"; arch = "arm64"; musl = true; baseline = false };
-    { os = "linux"; arch = "x64"; musl = true; baseline = false };
-    { os = "linux"; arch = "x64"; musl = true; baseline = true };
-    { os = "darwin"; arch = "arm64"; musl = false; baseline = false };
-    { os = "darwin"; arch = "x64"; musl = false; baseline = false };
-    { os = "darwin"; arch = "x64"; musl = false; baseline = true };
-    { os = "win32"; arch = "arm64"; musl = false; baseline = false };
-    { os = "win32"; arch = "x64"; musl = false; baseline = false };
-    { os = "win32"; arch = "x64"; musl = false; baseline = true };
-  ]
 
-/* targetName: <binary>-<os>-<arch>[-baseline][-musl] */
-
+pub fn all_build_targets() -> Vec<BuildTarget> {
+    let target = |os: &str, arch: &str, musl: bool, baseline: bool|
+        BuildTarget { os: os.into(), arch: arch.into(), musl, baseline };
+    vec![
+        target("linux", "arm64", false, false),
+        target("linux", "x64", false, false),
+        target("linux", "x64", false, true),
+        target("linux", "arm64", true, false),
+        target("linux", "x64", true, false),
+        target("linux", "x64", true, true),
+        target("darwin", "arm64", false, false),
+        target("darwin", "x64", false, false),
+        target("darwin", "x64", false, true),
+        target("win32", "arm64", false, false),
+        target("win32", "x64", false, false),
+        target("win32", "x64", false, true),
+    ]
 }
-pub fn build_target_name(binary: RtAny, target: RtAny) {
-  String::concat "-"
-    ([ binary; (if target.os = "win32" { "windows" } else { target.os);
-       target.arch ]
-    /*RT-TODO: list append @*/ + (if target.baseline { [ "baseline" ] } else { [])
-    /*RT-TODO: list append @*/ + if target.musl { [ "musl" ] } else { [])
 
-/* The bare <target> used in package/archive names (cli-<target>). */
-
-
-}}}}
-pub fn build_target_suffix(target: RtAny) {
-  let mut name = build_target_name /*~*/binary: "opencode" target;
-  String::sub name 9 (String::length name - 9)
-
-/* Bun compile target: targetName { // RT-TODO: with the binary replaced by "bun". */
-
+// targetName: <binary>-<os>-<arch>[-baseline][-musl]
+pub fn build_target_name(binary: &str, target: &BuildTarget) -> String {
+    let mut parts = vec![binary.to_string(),
+        if target.os == "win32" { "windows".into() }
+        else { target.os.clone() },
+        target.arch.clone()];
+    if target.baseline { parts.push("baseline".into()); }
+    if target.musl { parts.push("musl".into()); }
+    parts.join("-")
 }
-pub fn bun_compile_target(target: RtAny) {
-    build_target_name /*~*/binary: "bun" target
 
-/* Selection: an explicit --target filters by name (unknown is the
-   verbatim error); --single keeps the host os/arch, never musl, and
-   baseline only with --baseline; otherwise every target. */
-
+// The bare <target> used in package/archive names (cli-<target>).
+pub fn build_target_suffix(target: &BuildTarget) -> String {
+    let name = build_target_name("opencode", target);
+    string::sub(&name, 9, string::length(&name) - 9)
 }
-pub fn select_build_targets(requested: RtAny, single: RtAny, baseline_flag: RtAny, host_os: RtAny, host_arch: RtAny) {
-  match requested {
-  Some(requested) => 
-      let mut matches = 
-        list::filter
-          (|target|
-            build_target_name /*~*/binary: "opencode" target
-            = "opencode-" + requested)
-          all_build_targets
-      if matches = [] {
-        Error (format! "Unknown build target: %s" requested)
-      } else { Ok(matches)
-  None => 
-      if *single { Ok(all_build_targets)
-      } else {
-        Ok
-          (list_::filter
-             (|target|
-               target.os = host_os && target.arch = host_arch
-               && *target.musl
-               && (target.arch = "arm64"
-                  || target.baseline = baseline_flag))
-             all_build_targets)
 
-/* GNU-style triple an OCaml cross toolchain would target. The
-   original cross-compiles with Bun from one host; an OCaml build
-   needs a cross compiler per triple, so this is the plan shape,
-   not a claim that every triple builds on this host. */
+// Bun compile target: targetName with the binary replaced by "bun".
+pub fn bun_compile_target(target: &BuildTarget) -> String {
+    build_target_name("bun", target)
+}
 
+// Selection: an explicit --target filters by name (unknown is the
+// verbatim error); --single keeps the host os/arch, never musl, and
+// baseline only with --baseline; otherwise every target.
+pub fn select_build_targets(requested: Option<String>, single: bool,
+        baseline_flag: bool, host_os: &str, host_arch: &str)
+        -> Result<Vec<BuildTarget>, String> {
+    match requested {
+        Some(requested) => {
+            let matches: Vec<BuildTarget> = all_build_targets().into_iter()
+                .filter(|target| build_target_name("opencode", target)
+                    == format!("opencode-{}", requested)).collect();
+            if matches.is_empty() {
+                Err(format!("Unknown build target: {}", requested))
+            } else { Ok(matches) }
+        }
+        None => {
+            if !single {
+                Ok(all_build_targets())
+            } else {
+                Ok(all_build_targets().into_iter().filter(|target| {
+                    target.os == host_os && target.arch == host_arch
+                        && !target.musl
+                        && (target.arch == "arm64"
+                            || target.baseline == baseline_flag)
+                }).collect())
+            }
+        }
+    }
+}
 
-}}}}
-pub fn cross_triple(target: RtAny) {
-  let mut cpu = if target.arch = "arm64" { "aarch64" } else { "x86_64";
-  match target.os {
-  "linux" => cpu + "-linux-" + if target.musl { "musl" } else { "gnu"
-  "darwin" => cpu + "-apple-darwin"
-  "win32" => cpu + "-w64-mingw32"
-  os => cpu + "-" + os
+// GNU-style triple an OCaml cross toolchain would target. The
+// original cross-compiles with Bun from one host; an OCaml build
+// needs a cross compiler per triple, so this is the plan shape,
+// not a claim that every triple builds on this host.
+pub fn cross_triple(target: &BuildTarget) -> String {
+    let cpu = if target.arch == "arm64" { "aarch64" } else { "x86_64" };
+    match target.os.as_str() {
+        "linux" => format!("{}-linux-{}", cpu,
+            if target.musl { "musl" } else { "gnu" }),
+        "darwin" => format!("{}-apple-darwin", cpu),
+        "win32" => format!("{}-w64-mingw32", cpu),
+        os => format!("{}-{}", cpu, os),
+    }
+}
 
-/* Native packages the original embeds per target (parcel watcher /
-   iroh binding naming); Intel Macs have no iroh binding. */
+// Native packages the original embeds per target (parcel watcher /
+// iroh binding naming); Intel Macs have no iroh binding.
+pub fn parcel_watcher_package(target: &BuildTarget) -> String {
+    format!("@parcel/watcher-{}-{}{}", target.os, target.arch,
+        if target.os == "linux" {
+            format!("-{}", if target.musl { "musl" } else { "glibc" })
+        } else { String::new() })
+}
 
+pub fn iroh_binding_package(target: &BuildTarget) -> Option<String> {
+    if target.os == "darwin" && target.arch == "x64" {
+        None
+    } else {
+        Some(format!("@number0/iroh-{}-{}{}", target.os, target.arch,
+            if target.os == "linux" {
+                format!("-{}", if target.musl { "musl" } else { "gnu" })
+            } else if target.os == "win32" { "-msvc".into() }
+            else { String::new() }))
+    }
+}
 
-}}}}
-pub fn parcel_watcher_package(target: RtAny) {
-  format! "@parcel/watcher-%s-%s%s" target.os target.arch
-    (if target.os = "linux" {
-       "-" + if target.musl { "musl" } else { "glibc"
-     } else { "")
+// ---------- install download progress (root install script) ----------
 
+// print_progress: width 50, filled ■ / empty ･, percent clamped to
+// 100, nothing when the length is unknown. The shell wraps it in
+// \r + ORANGE ... NC on fd 4 (stderr).
+pub fn progress_percent(bytes: i64, length: i64) -> Option<i64> {
+    if length <= 0 { None } else { Some(min(100, bytes * 100 / length)) }
+}
 
+pub fn progress_bar(bytes: i64, length: i64) -> Option<String> {
+    let percent = progress_percent(bytes, length)?;
+    let width = 50i64;
+    let on = percent * width / 100;
+    Some(format!("{}{} {:3}%",
+        "■".repeat(on as usize), "･".repeat((width - on) as usize), percent))
+}
 
-}}}
-pub fn iroh_binding_package(target: RtAny) {
-  if target.os = "darwin" && target.arch = "x64" { None
-  } else {
-    Some
-      (format! "@number0/iroh-%s-%s%s" target.os target.arch
-         (if target.os = "linux" {
-            "-" + if target.musl { "musl" } else { "gnu"
-          } else { if target.os = "win32" { "-msvc"
-          } else { ""))
-
-/* ---------- install download progress (root install script) ---------- */
-
-/* print_progress: width 50, filled ■ / empty ･, percent clamped to
-   100, nothing when the length is unknown. The shell wraps it in
-   \r + ORANGE ... NC on fd 4 (stderr). */
-
-
-}}}}}
-pub fn progress_percent(bytes: RtAny, length: RtAny) {
-  if length <= 0 { None
-  } else { Some (min 100 (Vec<u8> * 100 / length))
-
-
-
-}}
-pub fn progress_bar(bytes: RtAny, length: RtAny) {
-  match progress_percent ~Vec<u8> length {
-  None => None
-  Some(percent) => 
-      let mut width = 50;
-      let mut on = percent * width / 100;
-      let repeat = |s, n| { String::concat "" (list_::init n (|_| s)) }
-      Some
-        (format! "%s%s %3d%%" (repeat "■" on)
-           (repeat "･" (width - on))
-           percent)
-
-/* Custom progress only on non-Windows { // RT-TODO: with a TTY stderr; otherwise
-   the fallback is curl -f -# -L. */
-
-
-}}
-pub fn use_custom_progress(os: RtAny, stderr_tty: RtAny) {
+// Custom progress only on non-Windows with a TTY stderr; otherwise
+// the fallback is curl -f -# -L.
+pub fn use_custom_progress(os: &str, stderr_tty: bool) -> bool {
     os != "windows" && stderr_tty
-
-
 }
-pub fn download_fallback_argv(url: RtAny) {
-  [ "curl"; "-f"; "-#"; "-L"; "--connect-timeout"; "10"; url ]
 
-/* ---------- code signing shapes (.github/release) ---------- */
-
-/* sign-cli-macos.sh signs these three inside their npm tarballs;
-   dry runs sign ad-hoc (identity "-", --timestamp=none). */
-
+pub fn download_fallback_argv(url: &str) -> Vec<String> {
+    ["curl", "-f", "-#", "-L", "--connect-timeout", "10", url]
+        .iter().map(|s| s.to_string()).collect()
 }
-pub fn macos_sign_targets() {
-    [ "darwin-arm64"; "darwin-x64"; "darwin-x64-baseline" ]
 
+// ---------- code signing shapes (.github/release) ----------
 
+// sign-cli-macos.sh signs these three inside their npm tarballs;
+// dry runs sign ad-hoc (identity "-", --timestamp=none).
+pub fn macos_sign_targets() -> Vec<String> {
+    ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"]
+        .iter().map(|s| s.to_string()).collect()
 }
-pub fn cli_entitlements_plist() {
-  r#"<?xml version="1.0" encoding="UTF-8"?>
-<*DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+
+pub const cli_entitlements_plist: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<Dict>
-    <Key>com.apple.security.cs.allow-jit</key>
+<dict>
+    <key>com.apple.security.cs.allow-jit</key>
     <true/>
-    <Key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
-    <Key>com.apple.security.cs.disable-executable-page-protection</key>
+    <key>com.apple.security.cs.disable-executable-page-protection</key>
     <true/>
-    <Key>com.apple.security.cs.allow-dyld-environment-variables</key>
+    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>
-    <Key>com.apple.security.cs.disable-library-validation</key>
+    <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
 </dict>
 </plist>
-"#"
+"#;
 
-/* identity: first "Developer ID Application: ..." from
-   security find-identity -v -p codesigning build.keychain */
+// identity: first "Developer ID Application: ..." from
+// security find-identity -v -p codesigning build.keychain
+pub fn developer_id_identity(find_identity_output: &str) -> Option<String> {
+    let prefix = "\"Developer ID Application:";
+    for line in string::split_on_char(b'\n', find_identity_output) {
+        if let Some(start) = line.find(prefix) {
+            let start = start + 1;
+            if let Some(stop) = line[start..].find('"') {
+                return Some(line[start..start + stop].to_string());
+            }
+        }
+    }
+    None
+}
 
+pub fn codesign_argv(dry_run: bool, identity: &str, entitlements_path: &str,
+        binary: &str) -> Vec<String> {
+    let (identity, timestamp) = if dry_run {
+        ("-", "--timestamp=none")
+    } else { (identity, "--timestamp") };
+    ["codesign", "--force", timestamp, "--options", "runtime",
+     "--entitlements", entitlements_path, "--sign", identity, binary]
+    .iter().map(|s| s.to_string()).collect()
 }
-pub fn developer_id_identity(find_identity_output: RtAny) {
-  let mut prefix = "\"Developer ID Application:";
-  let mut lines = match __arg { // RT-TODO: function
-    [] => None
-    | line /*RT-TODO: cons ::*/ , rest => (
-        let find = |i| {  };
-          if i + String::length prefix > String::length line { None
-          } else { if String::sub line i (String::length prefix) = prefix {
-            Some (i + 1)
-          } else { find (i + 1)
-        match find 0 {
-        None => lines rest
-        Some(start) => (
-            match String::index_from_opt line start b'"' {
-            | Some stop -> Some (String.sub line start (stop - start))
-            | None -> lines rest))
-  in
-  lines (String.split_on_char '\n' find_identity_output)
 
-}}}}}}
-pub fn codesign_argv(dry_run: RtAny, identity: RtAny, entitlements_path: RtAny, binary: RtAny) {
-  let identity, timestamp =
-    if dry_run then ("-", "--timestamp=none")
-    else (identity, "--timestamp")
-  in
-  [ "codesign"; "--force"; timestamp; "--options"; "runtime";
-    "--entitlements"; entitlements_path; "--sign"; identity; binary ]
+pub fn codesign_verify_argv(binary: &str) -> Vec<String> {
+    ["codesign", "--verify", "--strict", "--verbose=2", binary]
+        .iter().map(|s| s.to_string()).collect()
 }
-pub fn codesign_verify_argv(binary: RtAny) {
-  [ "codesign"; "--verify"; "--strict"; "--verbose=2"; binary ]
 
-/* Bundle notarization (sign-macos-bundle.sh): notarytool submit
-   --wait, then stapler staple/validate. The CLI tarballs are only
-   codesigned, not notarized. */
+// Bundle notarization (sign-macos-bundle.sh): notarytool submit
+// --wait, then stapler staple/validate. The CLI tarballs are only
+// codesigned, not notarized.
+pub fn notary_submit_argv(archive: &str, key_path: &str, key_id: &str,
+        issuer_id: &str) -> Vec<String> {
+    ["xcrun", "notarytool", "submit", archive, "--key", key_path,
+     "--key-id", key_id, "--issuer", issuer_id, "--wait"]
+    .iter().map(|s| s.to_string()).collect()
 }
-pub fn notary_submit_argv(archive: RtAny, key_path: RtAny, key_id: RtAny, issuer_id: RtAny) {
-  [ "xcrun"; "notarytool"; "submit"; archive; "--key"; key_path; "--key-id";
-    key_id; "--issuer"; issuer_id; "--wait" ]
-}
-pub fn stapler_argv(action: RtAny, target: RtAny) {
- [ "xcrun"; "stapler"; action; target ]
 
-/* Windows: Authenticode verification requires a Valid signature and
-   an RFC 3161 timestamp (sign-windows-archive.ps1 -Mode Pack). */
+pub fn stapler_argv(action: &str, target: &str) -> Vec<String> {
+    ["xcrun", "stapler", action, target]
+        .iter().map(|s| s.to_string()).collect()
 }
+
+// Windows: Authenticode verification requires a Valid signature and
+// an RFC 3161 timestamp (sign-windows-archive.ps1 -Mode Pack).
 pub const windows_publisher: &str = "Anomaly Innovations, Inc https://anoma.ly/";
-pub fn authenticode_error(path: RtAny, status: RtAny, has_timestamp: RtAny) {
-  if status <> "Valid" then
-    Some (Printf.sprintf "Invalid Authenticode signature on %s: %s" path status)
-  else if not has_timestamp then
-    Some (Printf.sprintf "Missing RFC 3161 timestamp on %s" path)
-  else None
 
-/* ---------- distribution channels (publish-*.sh) ---------- */
+pub fn authenticode_error(path: &str, status: &str, has_timestamp: bool)
+        -> Option<String> {
+    if status != "Valid" {
+        Some(format!("Invalid Authenticode signature on {}: {}", path, status))
+    } else if !has_timestamp {
+        Some(format!("Missing RFC 3161 timestamp on {}", path))
+    } else { None }
+}
 
-/* Update-server distributions registered for the cli artifact.
-   There is no scoop channel in the original; Windows is winget
-   (manifests only, submission paused) plus the npm/install paths. */
-}
-pub const cli_distributions: &[&str] = &["npm", "opencode", "homebrew", "aur"];
-pub fn files_base_url(version: RtAny) {
-  Printf.sprintf "https://opencode.ai/files/bin/%s" version
+// ---------- distribution channels (publish-*.sh) ----------
 
-/* publish_update body: {channel, name, distribution, version,
-   metadata} POSTed to https://opencode.ai/update/api/publish. */
+// Update-server distributions registered for the cli artifact.
+// There is no scoop channel in the original; Windows is winget
+// (manifests only, submission paused) plus the npm/install paths.
+pub fn cli_distributions() -> Vec<String> {
+    ["npm", "opencode", "homebrew", "aur"]
+        .iter().map(|s| s.to_string()).collect()
 }
-pub fn publish_update_body(channel: RtAny, name: RtAny, distribution: RtAny, version: RtAny, metadata: RtAny) {
-  Json.Object
-    [ ("channel", Json.String channel); ("name", Json.String name);
-      ("distribution", Json.String distribution);
-      ("version", Json.String version); ("metadata", metadata) ]
-}
-pub fn publish_update_url() {
- "https://opencode.ai/update/api/publish"
 
-/* Homebrew (render-homebrew.sh): Formula opencode-v2 in
-   anomalyco/homebrew-tap; macOS archives are the signed zips, Linux
-   the build archives; x64 uses the baseline builds. */
+pub fn files_base_url(version: &str) -> String {
+    format!("https://opencode.ai/files/bin/{}", version)
 }
-pub fn homebrew_formula(version: RtAny, sha256_darwin_arm64: RtAny, sha256_darwin_x64_baseline: RtAny, sha256_linux_arm64: RtAny, sha256_linux_x64_baseline: RtAny) {
-  let base = files_base_url ~version in
-  Printf.sprintf
-    r#"# typed: false
+
+// publish_update body: {channel, name, distribution, version,
+// metadata} POSTed to https://opencode.ai/update/api/publish.
+pub fn publish_update_body(channel: &str, name: &str, distribution: &str,
+        version: &str, metadata: Json) -> Json {
+    Json::Object(vec![
+        ("channel".into(), Json::String(channel.to_string())),
+        ("name".into(), Json::String(name.to_string())),
+        ("distribution".into(), Json::String(distribution.to_string())),
+        ("version".into(), Json::String(version.to_string())),
+        ("metadata".into(), metadata),
+    ])
+}
+
+pub const publish_update_url: &str = "https://opencode.ai/update/api/publish";
+
+// Homebrew (render-homebrew.sh): Formula opencode-v2 in
+// anomalyco/homebrew-tap; macOS archives are the signed zips, Linux
+// the build archives; x64 uses the baseline builds.
+pub fn homebrew_formula(version: &str, sha256_darwin_arm64: &str,
+        sha256_darwin_x64_baseline: &str, sha256_linux_arm64: &str,
+        sha256_linux_x64_baseline: &str) -> String {
+    let base = files_base_url(version);
+    format!(r#"# typed: false
 # frozen_string_literal: true
 
 class OpencodeV2 < Formula
   desc "OpenCode V2 - the AI coding agent for the terminal"
   homepage "https://github.com/anomalyco/opencode"
-  version "%s"
+  version "{}"
   license "MIT"
 
   depends_on "ripgrep"
@@ -837,52 +817,57 @@ class OpencodeV2 < Formula
 
   on_macos do
     if Hardware::CPU.arm?
-      url "%s/opencode-darwin-arm64.zip"
-      sha256 "%s"
+      url "{}/opencode-darwin-arm64.zip"
+      sha256 "{}"
     else
-      url "%s/opencode-darwin-x64-baseline.zip"
-      sha256 "%s"
-    }
-  }
+      url "{}/opencode-darwin-x64-baseline.zip"
+      sha256 "{}"
+    end
+  end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "%s/opencode-linux-arm64.tar.gz"
-      sha256 "%s"
+      url "{}/opencode-linux-arm64.tar.gz"
+      sha256 "{}"
     else
-      url "%s/opencode-linux-x64-baseline.tar.gz"
-      sha256 "%s"
-    }
-  }
+      url "{}/opencode-linux-x64-baseline.tar.gz"
+      sha256 "{}"
+    end
+  end
 
   def install
     bin.install "opencode"
-  }
+  end
+end
+"#, version, base, sha256_darwin_arm64, base, sha256_darwin_x64_baseline,
+        base, sha256_linux_arm64, base, sha256_linux_x64_baseline)
 }
-"#"
-    version base sha256_darwin_arm64 base sha256_darwin_x64_baseline base
-    sha256_linux_arm64 base sha256_linux_x64_baseline
-// RT-TODO: excess closing braces in body: }}}}}
+
 pub const homebrew_tap_repo: &str = "git@github.com:anomalyco/homebrew-tap.git";
 pub const homebrew_formula_path: &str = "opencode-v2.rb";
-pub fn homebrew_commit_message(version: RtAny) {
-  Printf.sprintf "chore: update opencode-v2 to %s" version
-}
-pub fn homebrew_metadata() {
-  Json.Object [ ("package", Json.String "anomalyco/tap/opencode-v2") ]
 
-/* AUR (render-aur.sh): opencode-beta installs the published npm
-   tarballs; pkgver replaces - with . */
+pub fn homebrew_commit_message(version: &str) -> String {
+    format!("chore: update opencode-v2 to {}", version)
 }
-pub fn aur_pkgver(version: RtAny) {
-  String.map (fun c -> if c = '-' then '.' else c) version
+
+pub fn homebrew_metadata() -> Json {
+    Json::Object(vec![("package".into(),
+        Json::String("anomalyco/tap/opencode-v2".into()))])
 }
-pub fn aur_pkgbuild(version: RtAny, sha256_license: RtAny, sha256_shim: RtAny, sha256_x64: RtAny, sha256_arm64: RtAny) {
-  let pkgver = aur_pkgver ~version in
-  Printf.sprintf
-    r#"# Maintainer: Dax <mail@thdxr.com>
+
+// AUR (render-aur.sh): opencode-beta installs the published npm
+// tarballs; pkgver replaces - with .
+pub fn aur_pkgver(version: &str) -> String {
+    version.bytes()
+        .map(|c| if c == b'-' { '.' } else { c as char }).collect()
+}
+
+pub fn aur_pkgbuild(version: &str, sha256_license: &str, sha256_shim: &str,
+        sha256_x64: &str, sha256_arm64: &str) -> String {
+    let pkgver = aur_pkgver(version);
+    format!(r#"# Maintainer: Dax <mail@thdxr.com>
 pkgname=opencode-beta
-pkgver=%s
+pkgver={}
 pkgrel=1
 pkgdesc='OpenCode beta - the AI coding agent for the terminal'
 url='https://github.com/anomalyco/opencode'
@@ -893,106 +878,104 @@ provides=('opencode' 'opencode2')
 conflicts=('opencode' 'opencode2')
 options=('!strip' '!debug')
 source=('LICENSE' 'opencode2')
-sha256sums=('%s' '%s')
-source_x86_64=('opencode-beta-%s-x86_64.tgz::https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-%s.tgz')
-sha256sums_x86_64=('%s')
-source_aarch64=('opencode-beta-%s-aarch64.tgz::https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-%s.tgz')
-sha256sums_aarch64=('%s')
+sha256sums=('{}' '{}')
+source_x86_64=('opencode-beta-{}-x86_64.tgz::https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-{}.tgz')
+sha256sums_x86_64=('{}')
+source_aarch64=('opencode-beta-{}-aarch64.tgz::https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-{}.tgz')
+sha256sums_aarch64=('{}')
 
-package() {
+package() {{
   install -Dm755 "$srcdir/package/bin/opencode" "$pkgdir/usr/bin/opencode"
   install -Dm755 "$srcdir/opencode2" "$pkgdir/usr/bin/opencode2"
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}}
+"#, pkgver, sha256_license, sha256_shim, pkgver, version, sha256_x64, pkgver,
+        version, sha256_arm64)
 }
-"#"
-    pkgver sha256_license sha256_shim pkgver version sha256_x64 pkgver version
-    sha256_arm64
-}
-pub fn aur_srcinfo(version: RtAny, sha256_license: RtAny, sha256_shim: RtAny, sha256_x64: RtAny, sha256_arm64: RtAny) {
-  let pkgver = aur_pkgver ~version in
-  let t = "\t" in
-  String.concat ""
+
+pub fn aur_srcinfo(version: &str, sha256_license: &str, sha256_shim: &str,
+        sha256_x64: &str, sha256_arm64: &str) -> String {
+    let pkgver = aur_pkgver(version);
+    let t = "\t";
     [
-      "pkgbase = opencode-beta\n";
-      t ^ "pkgdesc = OpenCode beta - the AI coding agent for the terminal\n";
-      t ^ "pkgver = " ^ pkgver ^ "\n";
-      t ^ "pkgrel = 1\n";
-      t ^ "url = https://github.com/anomalyco/opencode\n";
-      t ^ "arch = x86_64\n";
-      t ^ "arch = aarch64\n";
-      t ^ "license = MIT\n";
-      t ^ "depends = glibc\n";
-      t ^ "depends = gcc-libs\n";
-      t ^ "depends = ripgrep\n";
-      t ^ "provides = opencode\n";
-      t ^ "provides = opencode2\n";
-      t ^ "conflicts = opencode\n";
-      t ^ "conflicts = opencode2\n";
-      t ^ "options = !strip\n";
-      t ^ "options = !debug\n";
-      t ^ "source = LICENSE\n";
-      t ^ "source = opencode2\n";
-      t ^ "sha256sums = " ^ sha256_license ^ "\n";
-      t ^ "sha256sums = " ^ sha256_shim ^ "\n";
-      t
-      ^ Printf.sprintf
-          "source_x86_64 = opencode-beta-%s-x86_64.tgz::https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-%s.tgz\n"
-          pkgver version;
-      t ^ "sha256sums_x86_64 = " ^ sha256_x64 ^ "\n";
-      t
-      ^ Printf.sprintf
-          "source_aarch64 = opencode-beta-%s-aarch64.tgz::https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-%s.tgz\n"
-          pkgver version;
-      t ^ "sha256sums_aarch64 = " ^ sha256_arm64 ^ "\n";
-      "\npkgname = opencode-beta\n";
+        "pkgbase = opencode-beta\n".to_string(),
+        format!("{}pkgdesc = OpenCode beta - the AI coding agent for the terminal\n", t),
+        format!("{}pkgver = {}\n", t, pkgver),
+        format!("{}pkgrel = 1\n", t),
+        format!("{}url = https://github.com/anomalyco/opencode\n", t),
+        format!("{}arch = x86_64\n", t),
+        format!("{}arch = aarch64\n", t),
+        format!("{}license = MIT\n", t),
+        format!("{}depends = glibc\n", t),
+        format!("{}depends = gcc-libs\n", t),
+        format!("{}depends = ripgrep\n", t),
+        format!("{}provides = opencode\n", t),
+        format!("{}provides = opencode2\n", t),
+        format!("{}conflicts = opencode\n", t),
+        format!("{}conflicts = opencode2\n", t),
+        format!("{}options = !strip\n", t),
+        format!("{}options = !debug\n", t),
+        format!("{}source = LICENSE\n", t),
+        format!("{}source = opencode2\n", t),
+        format!("{}sha256sums = {}\n", t, sha256_license),
+        format!("{}sha256sums = {}\n", t, sha256_shim),
+        format!("{}source_x86_64 = opencode-beta-{}-x86_64.tgz::https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-{}.tgz\n",
+            t, pkgver, version),
+        format!("{}sha256sums_x86_64 = {}\n", t, sha256_x64),
+        format!("{}source_aarch64 = opencode-beta-{}-aarch64.tgz::https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-{}.tgz\n",
+            t, pkgver, version),
+        format!("{}sha256sums_aarch64 = {}\n", t, sha256_arm64),
+        "\npkgname = opencode-beta\n".to_string(),
+    ].concat()
+}
+
+pub const aur_repo: &str = "ssh://aur@aur.archlinux.org/opencode-beta.git";
+
+pub fn aur_metadata() -> Json {
+    Json::Object(vec![("package".into(),
+        Json::String("opencode-beta".into()))])
+}
+
+// WinGet (render-winget.sh): Anomaly.OpenCode manifests, schema
+// 1.12.0, uppercase sha256; submission paused in the original.
+pub fn winget_manifests(version: &str, release_date: &str,
+        sha256_x64_baseline: &str, sha256_arm64: &str)
+        -> Vec<(String, String)> {
+    let base = files_base_url(version);
+    let header = |kind: &str| format!(
+        "# yaml-language-server: $schema=https://aka.ms/winget-manifest.{}.1.12.0.schema.json\n\nPackageIdentifier: Anomaly.OpenCode\nPackageVersion: {}\n",
+        kind, version);
+    let footer = |kind: &str| format!(
+        "ManifestType: {}\nManifestVersion: 1.12.0\n", kind);
+    vec![
+        ("Anomaly.OpenCode/Anomaly.OpenCode.yaml".into(),
+            format!("{}DefaultLocale: en-US\n{}", header("version"),
+                footer("version"))),
+        ("Anomaly.OpenCode/Anomaly.OpenCode.installer.yaml".into(),
+            format!("{}InstallerType: zip\nNestedInstallerType: portable\nNestedInstallerFiles:\n- RelativeFilePath: opencode.exe\n  PortableCommandAlias: opencode\nCommands:\n- opencode\nInstallers:\n- Architecture: x64\n  InstallerUrl: {}/opencode-windows-x64-baseline.zip\n  InstallerSha256: {}\n- Architecture: arm64\n  InstallerUrl: {}/opencode-windows-arm64.zip\n  InstallerSha256: {}\nReleaseDate: {}\n{}",
+                header("installer"), base,
+                string::uppercase_ascii(sha256_x64_baseline), base,
+                string::uppercase_ascii(sha256_arm64), release_date,
+                footer("installer"))),
+        ("Anomaly.OpenCode/Anomaly.OpenCode.locale.en-US.yaml".into(),
+            format!("{}PackageLocale: en-US\nPublisher: OpenCode\nPublisherUrl: https://anoma.ly/\nPublisherSupportUrl: https://github.com/anomalyco/opencode/issues\nPrivacyUrl: https://opencode.ai/legal/privacy-policy\nPackageName: OpenCode CLI\nPackageUrl: https://opencode.ai/\nLicense: MIT\nLicenseUrl: https://github.com/anomalyco/opencode/blob/HEAD/LICENSE\nShortDescription: The open source AI coding agent for the terminal.\nMoniker: opencode\nTags:\n- ai\n- coding-agent\n- developer-tools\nDocumentations:\n- DocumentLabel: Docs\n  DocumentUrl: https://opencode.ai/docs\n{}",
+                header("defaultLocale"), footer("defaultLocale"))),
     ]
 }
-pub const aur_repo: &str = "ssh://aur@aur.archlinux.org/opencode-beta.git";
-pub fn aur_metadata() {
-  Json.Object [ ("package", Json.String "opencode-beta") ]
 
-/* WinGet (render-winget.sh): Anomaly.OpenCode manifests, schema
-   1.12.0, uppercase sha256; submission paused in the original. */
+// Docker (publish-docker.sh): multi-arch OCI archive copied to
+// ghcr.io/anomalyco/opencode:<version> with skopeo, no build.
+pub fn docker_image_ref(version: &str) -> String {
+    format!("ghcr.io/anomalyco/opencode:{}", version)
 }
-pub fn winget_manifests(version: RtAny, release_date: RtAny, sha256_x64_baseline: RtAny, sha256_arm64: RtAny) {
-  let base = files_base_url ~version in
-  let header kind =
-    Printf.sprintf
-      "# yaml-language-server: $schema=https://aka.ms/winget-manifest.%s.1.12.0.schema.json\n\nPackageIdentifier: Anomaly.OpenCode\nPackageVersion: %s\n"
-      kind version
-  in
-  let footer kind =
-    Printf.sprintf "ManifestType: %s\nManifestVersion: 1.12.0\n" kind
-  in
-  let upper = String.uppercase_ascii in
-  [
-    ( "Anomaly.OpenCode/Anomaly.OpenCode.yaml",
-      header "version" ^ "DefaultLocale: en-US\n" ^ footer "version" );
-    ( "Anomaly.OpenCode/Anomaly.OpenCode.installer.yaml",
-      header "installer"
-      ^ Printf.sprintf
-          "InstallerType: zip\nNestedInstallerType: portable\nNestedInstallerFiles:\n- RelativeFilePath: opencode.exe\n  PortableCommandAlias: opencode\nCommands:\n- opencode\nInstallers:\n- Architecture: x64\n  InstallerUrl: %s/opencode-windows-x64-baseline.zip\n  InstallerSha256: %s\n- Architecture: arm64\n  InstallerUrl: %s/opencode-windows-arm64.zip\n  InstallerSha256: %s\nReleaseDate: %s\n"
-          base (upper sha256_x64_baseline) base (upper sha256_arm64)
-          release_date
-      ^ footer "installer" );
-    ( "Anomaly.OpenCode/Anomaly.OpenCode.locale.en-US.yaml",
-      header "defaultLocale"
-      ^ "PackageLocale: en-US\nPublisher: OpenCode\nPublisherUrl: https://anoma.ly/\nPublisherSupportUrl: https://github.com/anomalyco/opencode/issues\nPrivacyUrl: https://opencode.ai/legal/privacy-policy\nPackageName: OpenCode CLI\nPackageUrl: https://opencode.ai/\nLicense: MIT\nLicenseUrl: https://github.com/anomalyco/opencode/blob/HEAD/LICENSE\nShortDescription: The open source AI coding agent for the terminal.\nMoniker: opencode\nTags:\n- ai\n- coding-agent\n- developer-tools\nDocumentations:\n- DocumentLabel: Docs\n  DocumentUrl: https://opencode.ai/docs\n"
-      ^ footer "defaultLocale" );
-  ]
 
-/* Docker (publish-docker.sh): multi-arch OCI archive copied to
-   ghcr.io/anomalyco/opencode:<version> with skopeo, no build. */
+pub fn docker_copy_argv(version: &str, image_tar: &str) -> Vec<String> {
+    vec!["skopeo".into(), "copy".into(), "--all".into(),
+        format!("oci-archive:{}", image_tar),
+        format!("docker://{}", docker_image_ref(version))]
 }
-pub fn docker_image_ref(version: RtAny) {
-  Printf.sprintf "ghcr.io/anomalyco/opencode:%s" version
-}
-pub fn docker_copy_argv(version: RtAny, image_tar: RtAny) {
-  [ "skopeo"; "copy"; "--all"; "oci-archive:" ^ image_tar;
-    "docker://" ^ docker_image_ref ~version ]
 
-/* Dry run gate shared by the publish scripts. */
-}
-pub fn dry_run_of_env(value: RtAny) {
-  value = Some("true")
+// Dry run gate shared by the publish scripts.
+pub fn dry_run_of_env(value: Option<String>) -> bool {
+    value.as_deref() == Some("true")
 }

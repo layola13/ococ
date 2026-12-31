@@ -1,322 +1,473 @@
-// Ported from lib/session_asset.ml (ococ 0.1.249), part 02.
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-use super::*;
-pub type RtAny = String;
+// Ported from lib/session_asset.ml (ococ 0.1.249), part 2 of 2.
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
-pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
-      let windows = is_windows_directory directory ;
-      match message with
-      | crate::message::User { base; files; _ } ->
-          let file_drafts =
-            match files with
-            | None -> []
-            | Some files ->
-                rt_list_concat
-                  (rt_list_mapi
-                     (fun index file ->
-                       match file with
-                       | crate::message::Object fields -> (
-                           let mime = json_string fields "mime" ;
-                           let name = json_string fields "name" ;
-                           match mime with
-                           | None -> []
-                           | Some mime -> (
-                               match asset_type ?name mime with
-                               | None -> []
-                               | Some type_ ->
-                                   let data = json_string fields "data" ;
-                                   let uri = json_string fields "uri" ;
-                                   let bytes =
-                                     rt_option_map base64_decode data
-                                   ;
-                                   let from =
-                                     match rt_list_assoc_opt "source" fields with
-                                     | Some (crate::message::Object source)
-                                       when json_string source "type" = Some "uri" ->
-                                         (match json_string source "uri" with
-                                          | Some u ->
-                                              local_file ~windows u directory
-                                          | None -> None)
-                                     | _ -> None
-                                   ;
-                                   let hash =
-                                     match uri with
-                                     | Some u ->
-                                         /* SessionStored.refHash: media:<hash> */
-                                         if
-                                           rt_string_length u > 6
-                                           && rt_string_sub u 0 6 = "media:"
-                                         then
-                                           Some
-                                             (rt_string_sub u 6
-                                                (rt_string_length u - 6))
-                                         else None
-                                     | None ->
-                                         rt_option_map sha256_hex bytes
-                                   ;
-                                   [
-                                     {
-                                       slot = format! "file:%d" index;
-                                       position = ordinal 0 index;
-                                       source = "user";
-                                       type_;
-                                       mime;
-                                       name;
-                                       call_id = None;
-                                       hash;
-                                       bytes = rt_option_map rt_string_length bytes;
-                                       candidates =
-                                         rt_option_map (fun f -> [ f ]) from;
-                                       text = None;
-                                     };
-                                   ]))
-                       | _ -> [])
-                     files)
-          ;
-          file_drafts @ attachments ~windows base.metadata directory
-      | crate::message::Synthetic { base; text; _ } -> generated text base.metadata
-      | crate::message::Assistant { base = _; content; time_completed; _ } ->
-          let resolve_name name =
-            if
-              rt_string_length name >= 1 && name[0] = '~'
-              && (rt_string_length name = 1 || name[1] = '/' || name[1] = '\\')
-            then
-              match home with
-              | Some h ->
-                  Some
-                    (resolve ~windows h
-                       (if rt_string_length name > 1
-                        then rt_string_sub name 2 (rt_string_length name - 2)
-                        else ""))
-              | None -> None
-            else if
-              /* machine-qualified path or URL */
-              (match rt_string_index_opt name ':' with
-               | Some i ->
-                   i > 0
-                   && not
-                        (windows && i = 1
-                         && rt_string_length name > 2
-                         && (name[2] = '\\' || name[2] = '/'))
-               | None -> false)
-              || find_substring name "://" 0 != None
-            then None
-            else Some (resolve ~windows directory name)
-          ;
-          let tools =
-            rt_list_concat
-              (rt_list_mapi
-                 (fun at part ->
-                   match part with
-                   | crate::message::Tool { id; name; state; _ } -> (
-                       match state with
-                       | crate::message::Completed { input; content; _ } ->
-                           let named =
-                             rt_list_find_map
-                               (fun key -> json_string input key)
-                               [ "path"; "filePath"; "file_path" ]
-                           ;
-                           let source =
-                             if rt_list_mem name generators then "generated"
-                             else "tool"
-                           ;
-                           let direct =
-                             if name = "read" then
-                               rt_option_bind named resolve_name
-                             else None
-                           ;
-                           let files =
-                             rt_list_concat
-                               (rt_list_mapi
-                                  (fun index item ->
-                                    match item with
-                                    | crate::message::ToolFile { uri; mime; name = fname } ->
-                                        (match asset_type name: fname mime with
-                                         | None -> []
-                                         | Some type_ ->
-                                             let common hash bytes candidates =
-                                               {
-                                                 slot =
-                                                   format! "tool:%s:%d" id
-                                                     index;
-                                                 position = ordinal at index;
-                                                 source;
-                                                 type_;
-                                                 mime;
-                                                 name = fname;
-                                                 call_id = Some id;
-                                                 hash;
-                                                 bytes;
-                                                 candidates;
-                                                 text = None;
-                                               }
-                                             ;
-                                             let read_candidates =
-                                               rt_option_map (fun t -> [ t ]) direct
-                                             ;
-                                             if
-                                               rt_string_length uri = 70
-                                               && rt_string_sub uri 0 6 = "media:"
-                                               && rt_string_for_all
-                                                    (fun c ->
-                                                      (c >= '0' && c <= '9')
-                                                      || (c >= RtAny' && c <= RtAny'))
-                                                    (rt_string_sub uri 6 64)
-                                             then
-                                               [
-                                                 common
-                                                   (Some
-                                                      (rt_string_sub uri 6 64))
-                                                   None read_candidates;
-                                               ]
-                                             else
-                                               let data_prefix =
-                                                 find_substring uri ";base64," 0
-                                               ;
-                                               match data_prefix with
-                                               | Some i
-                                                 when rt_string_length uri >= 5
-                                                      && rt_string_sub uri 0 5
-                                                         = "data:" ->
-                                                   let data =
-                                                     rt_string_sub uri (i + 8)
-                                                       (rt_string_length uri - i - 8)
-                                                   ;
-                                                   let bytes =
-                                                     base64_decode data
-                                                   ;
-                                                   [
-                                                     common
-                                                       (Some (sha256_hex bytes))
-                                                       (Some (rt_string_length bytes))
-                                                       read_candidates;
-                                                   ]
-                                               | _ -> (
-                                                   match
-                                                     local_file ~windows uri
-                                                       directory
-                                                   with
-                                                   | Some file ->
-                                                       [
-                                                         common None None
-                                                           (Some [ file ]);
-                                                       ]
-                                                   | None -> []))
-                                    | crate::message::ToolText _ -> [])
-                                  content)
-                           ;
-                           let path_draft tool path =
-                             match asset_mime path with
-                             | None -> []
-                             | Some mime -> (
-                                 match asset_type mime with
-                                 | None -> []
-                                 | Some type_ ->
-                                     if tool = "read" && type_ != "document"
-                                     then []
-                                     else
-                                       match resolve_name path with
-                                       | None -> []
-                                       | Some target ->
-                                           [
-                                             {
-                                               slot =
-                                                 format! "%s:%s"
-                                                   (if tool = "read" then "read"
-                                                    else "written")
-                                                   id;
-                                               position =
-                                                 ordinal at (rt_list_length content);
-                                               source =
-                                                 (if tool = "read" then "tool"
-                                                  else "written");
-                                               type_;
-                                               mime;
-                                               name = None;
-                                               call_id = Some id;
-                                               hash = None;
-                                               bytes = None;
-                                               candidates = Some [ target ];
-                                               text = None;
-                                             };
-                                           ])
-                           ;
-                           if name = "write" then
-                             files
-                             @ (match named with
-                                | Some path -> path_draft "write" path
-                                | None -> [])
-                           else if name = "read" && files = [] then
-                             match named with
-                             | Some path -> path_draft "read" path
-                             | None -> []
-                           else files
-                       | _ -> [])
-                   | _ -> [])
-                 content)
-          ;
-          if time_completed = None then tools
-          else
-            let texts =
-              rt_list_concat
-                (rt_list_mapi
-                   (fun at part ->
-                     match part with
-                     | crate::message::Text { text; _ } -> [ (text, at) ]
-                     | _ -> [])
-                   content)
-            ;
-            let mentions =
-              mentioned_assets ~windows (rt_list_map fst texts) directory home
-            ;
-            let replies =
-              rt_list_concat
-                (rt_list_mapi
-                   (fun part_index part_mentions ->
-                     let at = snd (rt_list_nth texts part_index) ;
-                     rt_list_mapi
-                       (fun index (text, mime, candidates) ->
-                         {
-                           slot = format! "text:%d:%d" part_index index;
-                           position = ordinal at index;
-                           source = "reply";
-                           type_ = rt_option_get (asset_type mime);
-                           mime;
-                           name = None;
-                           call_id = None;
-                           hash = None;
-                           bytes = None;
-                           candidates = Some candidates;
-                           text = Some text;
-                         })
-                       part_mentions)
-                   mentions)
-            ;
-            tools @ replies
-      | _ -> []
+use super::p01::*;
+use crate::message::{AssistantContent, Json, T, ToolContent, ToolState};
+
+fn mention_path(windows: bool, home: Option<&str>, mention: &str) -> Option<String> {
+    if mention.contains('*') || mention.contains('?') {
+        return None;
+    }
+    if mention.starts_with('@') || mention.starts_with('-') {
+        return None;
+    }
+    let file = if mention.len() >= 5
+        && mention[..5].to_ascii_lowercase() == "file:"
+    {
+        file_url_path(mention)?
+    } else {
+        mention.to_string()
+    };
+    if network_path(&file) {
+        return None;
+    }
+    if file.len() >= 3
+        && file.as_bytes()[0].is_ascii_alphabetic()
+        && file.as_bytes()[1] == b':'
+        && (file.as_bytes()[2] == b'\\' || file.as_bytes()[2] == b'/')
+    {
+        return if windows { Some(file) } else { None };
+    }
+    // other schemes name no server file
+    if let Some(i) = file.find(':') {
+        let scheme = &file[..i];
+        if i > 0
+            && scheme.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+            })
+        {
+            return None;
+        }
+    }
+    if file.len() >= 2
+        && file.starts_with('~')
+        && (file.as_bytes()[1] == b'/' || file.as_bytes()[1] == b'\\')
+    {
+        return home.map(|home| resolve(windows, home, &file[2..]));
+    }
+    Some(file)
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn extract(home: RtAny, message: RtAny, directory: RtAny) -> RtAny {
-      let windows = is_windows_directory directory ;
-      let reachable file =
-        if not (network_path file) then true
-        else
-          let rel = relative ~windows directory file ;
-          network_path directory
-          && not (rt_string_length rel >= 2 && rt_string_sub rel 0 2 = "..")
-          && not (is_absolute ~windows rel)
-      ;
-      rt_list_concat_map
-        (fun draft ->
-          match draft.candidates with
-          | None -> [ draft ]
-          | Some candidates ->
-              let kept = rt_list_filter reachable candidates ;
-              if kept != [] then [ { draft with candidates = Some kept } ]
-              else if draft.hash != None then
-                [ { draft with candidates = None } ]
-              else [])
-        (drafts_of message directory home)
+/* mentionedAssets subset: backtick/quoted/word mentions of media
+   files in reply text, candidates resolved against directory. */
+pub fn mentioned_assets(
+    windows: bool,
+    texts: &[String],
+    directory: &str,
+    home: Option<&str>,
+) -> Vec<Vec<(String, String, Vec<String>)>> {
+    let has_asset_extension = |line: &str| {
+        let lower = line.to_ascii_lowercase();
+        asset_extensions
+            .iter()
+            .any(|(ext, _)| lower.contains(ext))
+    };
+    texts
+        .iter()
+        .map(|text| {
+            let mut found: Vec<(String, String, Vec<String>)> = Vec::new();
+            let mut seen: Vec<String> = Vec::new();
+            for line in text.split('\n') {
+                if !has_asset_extension(line) {
+                    continue;
+                }
+                // tokenize on whitespace and delimiters, keeping
+                // backtick spans whole
+                let mut tokens: Vec<String> = Vec::new();
+                let mut buf = String::new();
+                let mut in_tick = false;
+                for char_ in line.chars() {
+                    if char_ == '`' {
+                        if !buf.is_empty() {
+                            tokens.push(std::mem::take(&mut buf));
+                        }
+                        in_tick = !in_tick;
+                    } else if !in_tick
+                        && matches!(
+                            char_,
+                            ' ' | '\t' | '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>'
+                        )
+                    {
+                        if !buf.is_empty() {
+                            tokens.push(std::mem::take(&mut buf));
+                        }
+                    } else {
+                        buf.push(char_);
+                    }
+                }
+                if !buf.is_empty() {
+                    tokens.push(buf);
+                }
+                for token in tokens {
+                    // trailing sentence punctuation
+                    let mut token = token.as_str();
+                    while !token.is_empty() {
+                        let last = token.as_bytes()[token.len() - 1];
+                        if matches!(last, b'.' | b',' | b';' | b':' | b'!' | b'?')
+                            && asset_mime(token).is_none()
+                        {
+                            token = &token[..token.len() - 1];
+                        } else {
+                            break;
+                        }
+                    }
+                    let file = match mention_path(windows, home, token) {
+                        None => continue,
+                        Some(file) => file,
+                    };
+                    let mime = match asset_mime(&file) {
+                        None => continue,
+                        Some(mime) => mime,
+                    };
+                    if !seen.contains(&file) {
+                        seen.push(file.clone());
+                        found.push((
+                            token.to_string(),
+                            mime.to_string(),
+                            vec![resolve(windows, directory, &file)],
+                        ));
+                    }
+                }
+            }
+            found
+        })
+        .collect()
+}
+
+fn user_file_drafts(
+    windows: bool,
+    files: &Option<Vec<Json>>,
+    directory: &str,
+) -> Vec<Draft> {
+    let files = match files {
+        None => return Vec::new(),
+        Some(files) => files,
+    };
+    let mut drafts = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        let fields = match file {
+            Json::Object(fields) => fields,
+            _ => continue,
+        };
+        let mime = match json_string(fields, "mime") {
+            None => continue,
+            Some(mime) => mime,
+        };
+        let name = json_string(fields, "name");
+        let type_ = match asset_type(name.as_deref(), &mime) {
+            None => continue,
+            Some(type_) => type_,
+        };
+        let data = json_string(fields, "data");
+        let uri = json_string(fields, "uri");
+        let bytes = data.as_deref().map(base64_decode);
+        let from = match fields
+            .iter()
+            .find(|(field_name, _)| field_name == "source")
+        {
+            Some((_, Json::Object(source)))
+                if json_string(source, "type").as_deref() == Some("uri") =>
+            {
+                json_string(source, "uri")
+                    .and_then(|uri| local_file(windows, &uri, directory))
+            }
+            _ => None,
+        };
+        let hash = match &uri {
+            Some(uri) => {
+                // SessionStored.refHash: media:<hash>
+                if uri.len() > 6 && uri.starts_with("media:") {
+                    Some(uri[6..].to_string())
+                } else {
+                    None
+                }
+            }
+            None => bytes.as_deref().map(sha256_hex),
+        };
+        drafts.push(Draft {
+            slot: format!("file:{}", index),
+            position: ordinal(0, index as i64),
+            source: "user".to_string(),
+            type_: type_.to_string(),
+            mime,
+            name,
+            call_id: None,
+            hash,
+            bytes: bytes.as_ref().map(|bytes| bytes.len() as i64),
+            candidates: from.map(|file| vec![file]),
+            text: None,
+        });
+    }
+    drafts
+}
+
+pub fn drafts_of(message: &T, directory: &str, home: Option<&str>) -> Vec<Draft> {
+    let windows = is_windows_directory(directory);
+    match message {
+        T::User { base, files, .. } => {
+            let mut drafts = user_file_drafts(windows, files, directory);
+            drafts.extend(attachments(
+                windows,
+                base.metadata.as_deref(),
+                directory,
+            ));
+            drafts
+        }
+        T::Synthetic { base, text, .. } => {
+            generated(text, base.metadata.as_deref())
+        }
+        T::Assistant {
+            content,
+            time_completed,
+            ..
+        } => assistant_drafts(windows, content, *time_completed, directory, home),
+        _ => Vec::new(),
+    }
+}
+
+fn assistant_drafts(
+    windows: bool,
+    content: &[AssistantContent],
+    time_completed: Option<i64>,
+    directory: &str,
+    home: Option<&str>,
+) -> Vec<Draft> {
+    let resolve_name = |name: &str| -> Option<String> {
+        if name.starts_with('~')
+            && (name.len() == 1
+                || name.as_bytes()[1] == b'/'
+                || name.as_bytes()[1] == b'\\')
+        {
+            home.map(|home| {
+                resolve(
+                    windows,
+                    home,
+                    if name.len() > 1 { &name[2..] } else { "" },
+                )
+            })
+        } else if match name.find(':') {
+            Some(i) => {
+                i > 0
+                    && !(windows
+                        && i == 1
+                        && name.len() > 2
+                        && (name.as_bytes()[2] == b'\\'
+                            || name.as_bytes()[2] == b'/'))
+            }
+            None => false,
+        } || name.contains("://")
+        {
+            // machine-qualified path or URL
+            None
+        } else {
+            Some(resolve(windows, directory, name))
+        }
+    };
+    let mut tools: Vec<Draft> = Vec::new();
+    for (at, part) in content.iter().enumerate() {
+        let (id, name, state) = match part {
+            AssistantContent::Tool { id, name, state, .. } => (id, name, state),
+            _ => continue,
+        };
+        let (input, tool_content) = match state {
+            ToolState::Completed { input, content, .. } => (input, content),
+            _ => continue,
+        };
+        let named = ["path", "filePath", "file_path"]
+            .iter()
+            .find_map(|key| json_string(input, key));
+        let source = if generators.contains(&name.as_str()) {
+            "generated"
+        } else {
+            "tool"
+        };
+        let direct = if name == "read" {
+            named.as_deref().and_then(resolve_name)
+        } else {
+            None
+        };
+        let mut files: Vec<Draft> = Vec::new();
+        for (index, item) in tool_content.iter().enumerate() {
+            let (uri, mime, fname) = match item {
+                ToolContent::ToolFile { uri, mime, name } => (uri, mime, name),
+                ToolContent::ToolText { .. } => continue,
+            };
+            let type_ = match asset_type(fname.as_deref(), mime) {
+                None => continue,
+                Some(type_) => type_,
+            };
+            let common = |hash: Option<String>,
+                          bytes: Option<i64>,
+                          candidates: Option<Vec<String>>| Draft {
+                slot: format!("tool:{}:{}", id, index),
+                position: ordinal(at as i64, index as i64),
+                source: source.to_string(),
+                type_: type_.to_string(),
+                mime: mime.clone(),
+                name: fname.clone(),
+                call_id: Some(id.clone()),
+                hash,
+                bytes,
+                candidates,
+                text: None,
+            };
+            let read_candidates = direct.clone().map(|target| vec![target]);
+            if uri.len() == 70
+                && uri.starts_with("media:")
+                && uri[6..]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                files.push(common(
+                    Some(uri[6..].to_string()),
+                    None,
+                    read_candidates,
+                ));
+            } else if uri.starts_with("data:") {
+                match find_substring(uri, ";base64,", 0) {
+                    Some(i) => {
+                        let data = &uri[i + 8..];
+                        let bytes = base64_decode(data);
+                        files.push(common(
+                            Some(sha256_hex(&bytes)),
+                            Some(bytes.len() as i64),
+                            read_candidates,
+                        ));
+                    }
+                    None => {
+                        if let Some(file) = local_file(windows, uri, directory) {
+                            files.push(common(None, None, Some(vec![file])));
+                        }
+                    }
+                }
+            } else if let Some(file) = local_file(windows, uri, directory) {
+                files.push(common(None, None, Some(vec![file])));
+            }
+        }
+        let path_draft = |tool: &str, path: &str| -> Vec<Draft> {
+            let mime = match asset_mime(path) {
+                None => return Vec::new(),
+                Some(mime) => mime,
+            };
+            let type_ = match asset_type(None, mime) {
+                None => return Vec::new(),
+                Some(type_) => type_,
+            };
+            if tool == "read" && type_ != "document" {
+                return Vec::new();
+            }
+            match resolve_name(path) {
+                None => Vec::new(),
+                Some(target) => vec![Draft {
+                    slot: format!(
+                        "{}:{}",
+                        if tool == "read" { "read" } else { "written" },
+                        id
+                    ),
+                    position: ordinal(at as i64, tool_content.len() as i64),
+                    source: if tool == "read" {
+                        "tool".to_string()
+                    } else {
+                        "written".to_string()
+                    },
+                    type_: type_.to_string(),
+                    mime: mime.to_string(),
+                    name: None,
+                    call_id: Some(id.clone()),
+                    hash: None,
+                    bytes: None,
+                    candidates: Some(vec![target]),
+                    text: None,
+                }],
+            }
+        };
+        if name == "write" {
+            tools.extend(files);
+            if let Some(path) = &named {
+                tools.extend(path_draft("write", path));
+            }
+        } else if name == "read" && files.is_empty() {
+            if let Some(path) = &named {
+                tools.extend(path_draft("read", path));
+            }
+        } else {
+            tools.extend(files);
+        }
+    }
+    if time_completed.is_none() {
+        return tools;
+    }
+    let texts: Vec<(String, usize)> = content
+        .iter()
+        .enumerate()
+        .filter_map(|(at, part)| match part {
+            AssistantContent::Text { text, .. } => Some((text.clone(), at)),
+            _ => None,
+        })
+        .collect();
+    let mentions = mentioned_assets(
+        windows,
+        &texts
+            .iter()
+            .map(|(text, _)| text.clone())
+            .collect::<Vec<String>>(),
+        directory,
+        home,
+    );
+    let mut replies: Vec<Draft> = Vec::new();
+    for (part_index, part_mentions) in mentions.iter().enumerate() {
+        let at = texts[part_index].1;
+        for (index, (text, mime, candidates)) in part_mentions.iter().enumerate() {
+            replies.push(Draft {
+                slot: format!("text:{}:{}", part_index, index),
+                position: ordinal(at as i64, index as i64),
+                source: "reply".to_string(),
+                type_: asset_type(None, mime).unwrap_or_default().to_string(),
+                mime: mime.clone(),
+                name: None,
+                call_id: None,
+                hash: None,
+                bytes: None,
+                candidates: Some(candidates.clone()),
+                text: Some(text.clone()),
+            });
+        }
+    }
+    tools.extend(replies);
+    tools
+}
+
+pub fn extract(home: Option<&str>, message: &T, directory: &str) -> Vec<Draft> {
+    let windows = is_windows_directory(directory);
+    let reachable = |file: &str| -> bool {
+        if !network_path(file) {
+            return true;
+        }
+        let rel = relative(windows, directory, file);
+        network_path(directory)
+            && !rel.starts_with("..")
+            && !is_absolute(windows, &rel)
+    };
+    let mut drafts = Vec::new();
+    for draft in drafts_of(message, directory, home) {
+        match &draft.candidates {
+            None => drafts.push(draft),
+            Some(candidates) => {
+                let kept: Vec<String> = candidates
+                    .iter()
+                    .filter(|file| reachable(file))
+                    .cloned()
+                    .collect();
+                if !kept.is_empty() {
+                    let mut draft = draft.clone();
+                    draft.candidates = Some(kept);
+                    drafts.push(draft);
+                } else if draft.hash.is_some() {
+                    let mut draft = draft.clone();
+                    draft.candidates = None;
+                    drafts.push(draft);
+                }
+            }
+        }
+    }
+    drafts
 }

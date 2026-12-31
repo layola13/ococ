@@ -16,107 +16,197 @@
    Config.identities stays raw JSON (Config cannot depend on
    Identity: Identity -> Mcp_remote -> Mcp -> Config); decoding
    to Identity.info happens here, invalid entries dropped like
-   the schema decode. */
+   the schema decode. */ /* Identity.configured over decoded config entries, lowest to
+   highest priority; later document replaces same ID. */ pub type RtAny = String;
 
-/* Identity.configured over decoded config entries, lowest to
-   highest priority; later document replaces same ID. */
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn configured(entries: Vec<RtAny>) {
-  list::fold_left
-    (fun acc entry ->
-      list::fold_left
-        (fun acc (id, Raw) ->
-          match crate::identity::info_of_json raw {
-          Some(info) => (id, Info) /*RT-TODO: cons ::*/ , list_::remove_assoc id acc
-          None => acc)
-        acc
-        (option_::value entry.crate::config::identities /*~*/default: []))
-    [] entries
-  /*RT-TODO: pipe |>*/ list::rev
-
+pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
+// RT-TODO: placeholder type
+// --- OCaml stdlib helpers (body-layer pass) ---
+fn cons <T : Drop >(head : T, mut tail : Vec <T >) -> Vec <T > {
+tail.insert(0, head);
+tail}
+mod list {
+pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().map(f).collect()} pub fn mapi <A : Drop, B : Drop, F : Fn(i64, A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().enumerate().map(|(i, x) |f(i as i64, x)).collect()}
+pub fn filter <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().filter(|x |f(x)).collect()}
+pub fn filteri <A : Drop, F : Fn(i64, &A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().enumerate().filter(|(i, x) |f(*i as i64, x)).map(|(_, x) |x).collect()}
+pub fn filter_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().filter_map(f).collect()}
+pub fn fold_left <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, xs : Vec <A >) -> B {
+xs.into_iter().fold(init, f)}
+pub fn fold_right <A : Drop, B : Drop, F : Fn(A, B) -> B + Drop >(f : F, xs : Vec <A >, init : B) -> B {
+xs.into_iter().rev().fold(init, |acc, x |f(x, acc))}
+pub fn rev <A : Drop >(mut xs : Vec <A >) -> Vec <A > {
+xs.reverse();
+xs}
+pub fn rev_map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().rev().map(f).collect()}
+pub fn rev_append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v : Vec <A > = a.into_iter().rev().collect();
+v.extend(b);
+v}
+pub fn length <A >(xs : &Vec <A >) -> i64 {
+xs.len() as i64}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, xs : Vec <A >) {
+for x in xs {
+f(x);
+}}
+pub fn iteri <A : Drop, F : Fn(i64, A) + Drop >(f : F, xs : Vec <A >) {
+for(i, x) in xs.into_iter().enumerate() {
+f(i as i64, x);
+}}
+pub fn exists <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().any(|x |f(x))}
+pub fn for_all <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().all(|x |f(x))}
+pub fn assoc_opt <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Option <V > {
+xs.iter().find(|(k, _) |k == key).map(|(_, v) |v.clone())}
+pub fn assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> V {
+assoc_opt(key, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn mem_assoc <K : PartialEq + Drop, V : Drop >(key : &K, xs : &Vec <(K, V) >) -> bool {
+xs.iter().any(|(k, _) |k == key)}
+pub fn remove_assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Vec <(K, V) > {
+xs.iter().filter(|(k, _) |k != key).cloned().collect()}
+pub fn mem <A : PartialEq + Drop >(x : &A, xs : &Vec <A >) -> bool {
+xs.contains(x)}
+pub fn find_opt <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Option <A > {
+xs.into_iter().find(|x |f(x))}
+pub fn find <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> A {
+find_opt(f, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn find_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Option <B > {
+xs.into_iter().find_map(f)}
+pub fn sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn stable_sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn nth <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> A {
+xs[i as usize].clone()}
+pub fn nth_opt <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> Option <A > {
+xs.get(i as usize).cloned()}
+pub fn concat_map <A : Drop, B : Drop, F : Fn(A) -> Vec <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().flat_map(f).collect()}
+pub fn concat <A : Drop >(xs : Vec <Vec <A >>) -> Vec <A > {
+xs.into_iter().flatten().collect()}
+pub fn partition <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) ->(Vec <A >, Vec <A >) {
+xs.into_iter().partition(|x |f(x))}
+pub fn init <A : Drop, F : Fn(i64) -> A + Drop >(n : i64, f : F) -> Vec <A > {
+(0..n).map(f).collect()}
+pub fn hd <A : Drop >(xs : Vec <A >) -> A {
+xs.into_iter().next().unwrap_or_else(||panic!("hd"))}
+pub fn tl <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs.into_iter().skip(1).collect()}
+pub fn combine <A : Drop, B : Drop >(xs : Vec <A >, ys : Vec <B >) -> Vec <(A, B) > {
+xs.into_iter().zip(ys).collect()}
+pub fn split <A : Drop, B : Drop >(xs : Vec <(A, B) >) ->(Vec <A >, Vec <B >) {
+xs.into_iter().unzip()}
+pub fn map2 <A : Drop, B : Drop, C : Drop, F : Fn(A, B) -> C + Drop >(f : F, xs : Vec <A >, ys : Vec <B >) -> Vec <C > {
+xs.into_iter().zip(ys).map(|(x, y) |f(x, y)).collect()}
+pub fn append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v = a;
+v.extend(b);
+v}
+pub fn is_empty <A >(xs : &Vec <A >) -> bool {
+xs.is_empty()}
+}
+mod option {
+pub fn value <A : Drop >(x : Option <A >, default : A) -> A {
+x.unwrap_or(default)} pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, x : Option <A >) -> Option <B > {
+x.map(f)}
+pub fn bind <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(x : Option <A >, f : F) -> Option <B > {
+x.and_then(f)}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, x : Option <A >) {
+if let Some(v) = x {
+f(v);
+}}
+pub fn join <A : Drop >(x : Option <Option <A >>) -> Option <A > {
+x.flatten()}
+pub fn get <A : Drop >(x : Option <A >) -> A {
+x.unwrap_or_else(||panic!("Option.get"))}
+pub fn is_some <A >(x : &Option <A >) -> bool {
+x.is_some()}
+pub fn is_none <A >(x : &Option <A >) -> bool {
+x.is_none()}
+pub fn fold <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, x : Option <A >) -> B {
+match x {
+Some(v) => f(init, v), None => init}}
+pub fn to_list <A : Drop >(x : Option <A >) -> Vec <A > {
+x.into_iter().collect()}
+}
+pub fn configured(entries : Vec<crate::config::Config>) -> Vec<(String, crate::identity::Info)> {
+    let mut acc : Vec<(String, crate::identity::Info)> = vec![];
+    for entry in entries {
+        for (id, raw) in option::value(entry.identities, vec![]) {
+            if let Some(info) = crate::identity::info_of_json(&raw) {
+                acc = cons((id.clone(), info), list::remove_assoc(&id, &acc));
+            }
+        }
+    }
+    list::rev(acc)
+}
 /* Identity.providers: provider id -> (identity id, config name);
    later documents win. */
-
-
-}}
-pub fn providers(entries: Vec<RtAny>) {
-  list::fold_left
-    (fun acc entry ->
-      list::fold_left
-        (fun acc (id, (provider : crate::config::Provider)) ->
-          match provider.identity {
-          Some(identity) => 
-              (id, (identity, provider.name)) /*RT-TODO: cons ::*/ , list_::remove_assoc id acc
-          None => acc)
-        acc
-        (option_::value entry.crate::config::providers /*~*/default: []))
-    [] entries
-  /*RT-TODO: pipe |>*/ list::rev
-
+pub fn providers(entries : Vec<crate::config::Config>) -> Vec<(String, (String, Option<String>))> {
+    let mut acc : Vec<(String, (String, Option<String>))> = vec![];
+    for entry in entries {
+        for (id, provider) in option::value(entry.providers, vec![]) {
+            if let Some(identity) = provider.identity {
+                acc = cons((id.clone(), (identity, provider.name)), list::remove_assoc(&id, &acc));
+            }
+        }
+    }
+    list::rev(acc)
+}
 /* The token service fed from config entries. credentials: latest
    saved credential for an integration id; save persists renewals. */
-
-
-}}
-pub fn service(env: RtAny, entries: RtAny, credentials: RtAny, save: RtAny) {
-  crate::identity::create_service env /*~*/identities: (configured entries) credentials
-    save
-
+pub fn service(env : &std::rc::Rc<crate::oauth_exec::Env>, entries : Vec<crate::config::Config>,
+               credentials : std::rc::Rc<dyn Fn(&str) -> Option<crate::credential::Value>>,
+               save : std::rc::Rc<dyn Fn(&str, &crate::credential::Value) -> Result<(), String>>) -> crate::identity::Service {
+    crate::identity::create_service(env, &configured(entries), credentials, save)
+}
 /* What a request to a provider naming identity sends: headers
    with {identity:<id>} filled, plus bearer token unless a header
    already carries that identity. */
-
+pub fn provider_headers(service : &crate::identity::Service, identity : &str,
+                        headers : Option<Vec<(String, String)>>) -> Result<Vec<(String, String)>, crate::identity::Error> {
+    let token = (service.token)(identity)?;
+    let filled = (service.headers)(headers.clone())?;
+    Ok(crate::identity::request_headers(identity, &token,
+        &option::value(headers, vec![]), &option::value(filled, vec![])))
 }
-pub fn provider_headers(service: crate::identity::Service, identity: RtAny, headers: RtAny) {
-  match service.token identity {
-  Error _ as error => error
-  Ok(token) => (
-      match service.headers headers {
-      Error _ as error => error
-      Ok(filled) => 
-          Ok
-            (crate::identity::request_headers identity token
-               /*~*/headers: (option_::value headers /*~*/default: [])
-               /*~*/filled: (option_::value filled /*~*/default: [])))
-
 /* --- /connect sign-in registration (config/plugin/identity.ts
    + integration.ts offered/shared connections) --- */
-
-
 /* Shared sign-in groups an integration offers (integration.ts
    sharedSignIns): a provider naming an oidc identity lists that
    identity's credentials first, with its status. */
-
-
-}}}
-pub fn shared_groups(entries: RtAny, provider_id: RtAny, __arg2: RtAny /*RT-TODO: pattern :*/, __arg3: RtAny /*RT-TODO: pattern Auth_models.shared_group*/, list_: RtAny) {
-  let identities = configured entries;
-  Vec<Match>::assoc_opt provider_id (providers entries) {
-  Some (identity_id, _) => (
-      Vec<Match>::assoc_opt identity_id identities {
-      Some (crate::identity::Oidc(identity)) => 
-          [
-            {
-              crate::auth_models::identity_name = identity.name,
-              shared_integration_id = crate::identity::integration_id identity_id;
-              status_of =
-                (|credential|
-                  option::map
-                    (|_status, message|
-                      { crate::auth_models::message; url = None })
-                    (crate::identity::sign_in_status identity credential));
-            };
-          ]
-      _ => [])
-  None => []
-
-
-
-}}}
-pub fn sign_in_method(id: RtAny, identity: crate::identity::Oidc, __arg2: RtAny /*RT-TODO: pattern :*/, __arg3: RtAny /*RT-TODO: pattern Auth_login.method_*/) {
-  crate::auth_login::OAuth_method
-    { id = "identity:" + id; label = "Sign in { // RT-TODO: with " + identity.name; form = None }
-
+pub fn shared_groups(entries : Vec<crate::config::Config>, provider_id : &str) -> Vec<crate::auth_models::SharedGroup> {
+    let identities = configured(entries.clone());
+    match list::assoc_opt(&provider_id.to_string(), &providers(entries)) {
+        Some((identity_id, _)) => match list::assoc_opt(&identity_id, &identities) {
+            Some(crate::identity::Info::Oidc(identity)) => vec![crate::auth_models::SharedGroup {
+                identity_name: identity.name.clone(),
+                shared_integration_id: crate::identity::integration_id(&identity_id),
+                status_of: Box::new(move |credential : crate::credential::Value| {
+                    option::map(|(_status, message) : (String, String)| crate::auth_models::Status { message, url: None },
+                                crate::identity::sign_in_status(&identity, &credential))
+                }),
+            }],
+            _ => vec![],
+        },
+        None => vec![],
+    }
+}
+pub fn sign_in_method(id : &str, identity : &crate::identity::Oidc) -> crate::auth_login::Method {
+    crate::auth_login::Method::OAuth_method {
+        id: "identity:".to_string() + id,
+        label: "Sign in with ".to_string() + &identity.name,
+        form: None,
+    }
+}
 /* Register identity sign-ins onto the integration list.
    credentials: latest saved credential for an integration id.
    required: identity_status flag. Providers whose identity is
@@ -125,136 +215,118 @@ pub fn sign_in_method(id: RtAny, identity: crate::identity::Oidc, __arg2: RtAny 
    first. A saved identity credential shows as a connection
    labelled by Identity.sign_in_label with its status; signed
    out + required shows experimental needs_auth status. */
-
-}
-pub fn register_connect(entries: RtAny, required: RtAny, credentials: RtAny, credential_entries: Option<RtAny>) {
-    |_| []) integrations =
-  let identities = configured entries;
-  let refs = providers entries;
-  list::map
-    (|item : crate::connect::integration|
-      Vec<Match>::assoc_opt item.id refs {
-      None => item
-      Some (identity_id, ProviderName) => (
-          Vec<Match>::assoc_opt identity_id identities {
-          None => item
-          Some (crate::identity::Command(_)) => 
-              { item { // RT-TODO: with methods = [] }
-          Some (crate::identity::Oidc(identity)) => 
-              let mut saved = credentials (crate::identity::integration_id identity_id);
-              let mut shared_entries = 
-                credential_entries (crate::identity::integration_id identity_id)
-              let mut connections = 
-                if shared_entries != [] {
-                  /* resolveConnections: shared credentials first,
-                     reversed from store order, real ids. */
-                  list::rev_map
-                    (|entry : crate::credential::entry|
-                      crate::auth_models::Credential_connection
-                        {
-                          id = entry.id;
-                          label =
-                            crate::identity::sign_in_label identity entry.value,
-                          method_name =
-                            crate::credential::method_name entry.value,
-                          status =
-                            option::map
-                              (|_status, message|
-                                { crate::auth_models::message; url = None })
-                              (crate::identity::sign_in_status identity entry.value);
-                          identity = Some(identity).name;
-                        })
-                    shared_entries
-                  /*RT-TODO: list append @*/ + item.connections
-                } else {
-                  match saved {
-                  Some(credential) => 
-                      crate::auth_models::Credential_connection
-                        {
-                          id = crate::identity::integration_id identity_id;
-                          label = crate::identity::sign_in_label identity credential;
-                          method_name = "oauth";
-                          status =
-                            option::map
-                              (|_status, message|
-                                { crate::auth_models::message; url = None })
-                              (crate::identity::sign_in_status identity credential);
-                          identity = Some(identity).name;
+pub fn register_connect(entries : Vec<crate::config::Config>, required : bool,
+                        credentials : std::rc::Rc<dyn Fn(&str) -> Option<crate::credential::Value> + Drop>,
+                        credential_entries : Option<std::rc::Rc<dyn Fn(&str) -> Vec<crate::credential::Entry> + Drop>>,
+                        integrations : Vec<crate::connect::Integration>) -> Vec<crate::connect::Integration> {
+    let identities = configured(entries.clone());
+    let refs = providers(entries);
+    list::map(|mut item : crate::connect::Integration| {
+        match list::assoc_opt(&item.id, &refs) {
+            None => item,
+            Some((identity_id, provider_name)) => match list::assoc_opt(&identity_id, &identities) {
+                None => item,
+                Some(crate::identity::Info::Command(_)) => {
+                    item.methods = vec![];
+                    item
+                }
+                Some(crate::identity::Info::Oidc(identity)) => {
+                    let saved = credentials(&crate::identity::integration_id(&identity_id));
+                    let shared_entries = match &credential_entries {
+                        Some(f) => f(&crate::identity::integration_id(&identity_id)),
+                        None => vec![],
+                    };
+                    let connections = if !shared_entries.is_empty() {
+                        /* resolveConnections: shared credentials first,
+                           reversed from store order, real ids. */
+                        let mut shared = list::rev_map(|entry : crate::credential::Entry| {
+                            crate::auth_models::Connection::Credential_connection {
+                                id: entry.id.clone(),
+                                label: crate::identity::sign_in_label(&identity, &entry.value),
+                                method_name: crate::credential::method_name(&entry.value),
+                                status: option::map(|(_status, message) : (String, String)| crate::auth_models::Status { message, url: None },
+                                                    crate::identity::sign_in_status(&identity, &entry.value)),
+                                identity: Some(identity.name.clone()),
+                            }
+                        }, shared_entries);
+                        shared.extend(item.connections.clone());
+                        shared
+                    } else {
+                        match &saved {
+                            Some(credential) => cons(crate::auth_models::Connection::Credential_connection {
+                                id: crate::identity::integration_id(&identity_id),
+                                label: crate::identity::sign_in_label(&identity, credential),
+                                method_name: "oauth".to_string(),
+                                status: option::map(|(_status, message) : (String, String)| crate::auth_models::Status { message, url: None },
+                                                    crate::identity::sign_in_status(&identity, credential)),
+                                identity: Some(identity.name.clone()),
+                            }, item.connections.clone()),
+                            None => item.connections.clone(),
                         }
-                      /*RT-TODO: cons ::*/ , item.connections
-                  None => item.connections
-              {
-                item { // RT-TODO: with
-                name = option::value provider_name /*~*/default: item.name;
-                methods = [ sign_in_method /*~*/id: identity_id identity ];
-                connections;
-                experimental_status =
-                  (if required && saved = None {
-                     Some
-                       {
-                         crate::auth_models::message =
-                           "Sign in { // RT-TODO: with " + identity.name;
-                         url = None;
-                       }
-                   } else { item.experimental_status);
-              }))
-    integrations
-
+                    };
+                    item.name = option::value(provider_name, item.name.clone());
+                    item.methods = vec![sign_in_method(&identity_id, &identity)];
+                    item.connections = connections;
+                    if required && saved.is_none() {
+                        item.experimental_status = Some(crate::auth_models::Status {
+                            message: "Sign in with ".to_string() + &identity.name,
+                            url: None,
+                        });
+                    }
+                    item
+                }
+            },
+        }
+    }, integrations)
+}
 /* --- MCP identity registration (mcp/index.ts) --- */
-
 /* Where a server's credentials live. */
-
-
-}}}}}}}}}
-pub fn mcp_credentials_integration(name: RtAny, server: crate::mcp::ServerConfig) {
-  match server {
-  crate::mcp::Remote(remote) => (
-      match remote.identity {
-      Some(identity) => Some (crate::identity::integration_id identity)
-      None => crate::mcp_wiring::server_integration_id name server)
-  crate::mcp::Local(_) => None
-
-
-
-}}}
-pub struct McpRegistration {
-    pub integration_id: String,
-    pub method_: crate::auth_login::Method,
-    pub identity: Option<String>,
-
+pub fn mcp_credentials_integration(name : &str, server : &crate::mcp::ServerConfig) -> Option<String> {
+    match server {
+        crate::mcp::ServerConfig::Remote(remote) => match &remote.identity {
+            Some(identity) => Some(crate::identity::integration_id(identity)),
+            None => crate::mcp_wiring::server_integration_id(name, server),
+        },
+        crate::mcp::ServerConfig::Local(_) => None,
+    }
+}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct McpRegistration {pub integration_id : String,
+pub method_ : crate::auth_login::Method,
+pub identity : Option<String>}
 /* register(): identity server registers only for oidc (shared
    sign-in); command/unknown identity registers nothing; plain
    remote registers its own OAuth unless oauth disabled. */
-}
-pub fn mcp_registration(entries: RtAny, name: RtAny, server: crate::mcp::ServerConfig) {
-  match server {
-  crate::mcp::Local(_) => None
-  crate::mcp::Remote(remote) => (
-      let mut integration_id = 
-        crate::mcp_wiring::integration_id name /*~*/url: remote.url
-      match remote.identity {
-      Some(identity_id) => (
-          Vec<Match>::assoc_opt identity_id (configured entries) {
-          Some (crate::identity::Oidc(identity)) => 
-              Some
-                {
-                  integration_id;
-                  method_ = sign_in_method /*~*/id: identity_id identity;
-                  identity = Some(identity_id);
+pub fn mcp_registration(entries : Vec<crate::config::Config>, name : &str,
+                        server : &crate::mcp::ServerConfig) -> Option<McpRegistration> {
+    match server {
+        crate::mcp::ServerConfig::Local(_) => None,
+        crate::mcp::ServerConfig::Remote(remote) => {
+            let integration_id = crate::mcp_wiring::integration_id(name, &remote.url);
+            match &remote.identity {
+                Some(identity_id) => match list::assoc_opt(identity_id, &configured(entries)) {
+                    Some(crate::identity::Info::Oidc(identity)) => Some(McpRegistration {
+                        integration_id,
+                        method_: sign_in_method(identity_id, &identity),
+                        identity: Some(identity_id.clone()),
+                    }),
+                    _ => None,
+                },
+                None => {
+                    if remote.oauth == crate::mcp::OauthSetting::Oauth_disabled {
+                        None
+                    } else {
+                        Some(McpRegistration {
+                            integration_id: integration_id.clone(),
+                            method_: crate::auth_login::Method::OAuth_method {
+                                id: integration_id,
+                                label: name.to_string(),
+                                form: None,
+                            },
+                            identity: None,
+                        })
+                    }
                 }
-          _ => None)
-      None => 
-          if remote.oauth = crate::mcp::Oauth_disabled { None
-          } else {
-            Some
-              {
-                integration_id;
-                method_ =
-                  crate::auth_login::OAuth_method
-                    { id = integration_id; label = name; form = None };
-                identity = None;
-              })
-
-
-
-}}}}}
+            }
+        }
+    }
+}

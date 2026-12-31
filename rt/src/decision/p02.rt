@@ -1,22 +1,26 @@
 // Ported from lib/decision.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn decode_cloudflare<T0, T1, T2>(metadata_key: T0, questions: T1, data: T2) /* RT-TODO: labelled/optional params */ {
+// RT stdlib helpers (OCaml semantics; unix_* are loud C-shim stubs)
+fn list_map<T: Drop, U: Drop, F: FnMut(T) -> U + Drop>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+fn option_value<T: Drop>(x: Option<T>, default: T) -> T { x.unwrap_or(default) }
+
+
+pub fn decode_cloudflare<T0: Drop, T1: Drop, T2: Drop>(metadata_key: T0, questions: T1, data: T2) /* RT-TODO: labelled/optional params */ {
 match field "result" data { /* RT-TODO: match arms/close */
   Some(result) =>       let inner =
         if field "answers" result != None { result
-        } else { option_value (field "result" result) crate::json::Null;
+        } else { option_value((field "result" result), crate::json::Null);
       decode_system_one metadata_key questions inner
-  None => Err (invalid_output "Cloudflare Run response has no result")
+  None => Err((invalid_output "Cloudflare Run response has no result"))
 
 /* --- generate with injected transport (decision-client.ts) --- */
 }}}
-pub fn path_of_api() {
-match _arg { /* RT-TODO: function arms/close */
+pub fn path_of_api<T0: Drop>(_arg: T0) { match _arg { /* RT-TODO: function arms/close */
   "system-one" => "/systemone",
-  "openai-decisions" | "google-decisions" => "/decisions",
+  "openai-decisions", "google-decisions" => "/decisions",
   _ => ""
 }}
-pub fn generate<T0, T1, T2, T3, T4, T5, T6>(send: T0, model: T1, native: T2, http_body: T3, query: T4, parts: T5, questions: T6) /* RT-TODO: labelled/optional params */ {
+pub fn generate<T0: Drop, T1: Drop, T2: Drop, T3: Drop, T4: Drop, T5: Drop, T6: Drop>(send: T0, model: T1, native: T2, http_body: T3, query: T4, parts: T5, questions: T6) /* RT-TODO: labelled/optional params */ {
 result_bind (validate_questions questions) (|()|       let media_input =
         option_value model.media_input
           
@@ -29,7 +33,7 @@ result_bind (validate_questions questions) (|()|       let media_input =
         match model.api { /* RT-TODO: match arms/close */
         "system-one" =>             result_map
               (|body|                 match body { /* RT-TODO: match arms/close */
-                crate::json::Object fields => obj (fields + [ ("model", str model.model_id) ]),
+                crate::json::Json::Object(fields) => obj (fields + [ ("model", str model.model_id) ]),
                 other => other)
               (encode_system_one model.provider model.api
                  media_input native http_body parts questions)
@@ -41,12 +45,12 @@ result_bind (validate_questions questions) (|()|       let media_input =
               model.model_id native http_body parts questions
         api => Err (invalid_request ("unknown decision api: " + api));
       result_bind encoded (|body|           let url =
-            crate::ai_core::trim_base_url model.base_url + path_of_api model.api;
+            crate::ai_core::trim_base_url(model.base_url) + path_of_api(model.api);
           let url =
             match query { /* RT-TODO: match arms/close */
             Vec::new() => url,
-            _ =>                 crate::ai_core::apply_query url
-                  (list_map (|(k, v)| (k, [ v ])) query);
+            _ =>                 crate::ai_core::apply_query(url)
+                  (list_map((|(k, v)| (k, [ v ])), query));
           result_bind (send url body) (|data|               let decoded =
                 match model.api { /* RT-TODO: match arms/close */
                 "system-one" =>                     decode_system_one model.metadata_key questions
@@ -57,9 +61,8 @@ result_bind (validate_questions questions) (|()|       let media_input =
                       data;
               result_bind decoded (|response|                   if answers_match questions response.answers { Ok(response)
                   } else {
-                    Err
-                      (invalid_output
-                         "Decision answers do not match the requested questions")))))
+                    Err((invalid_output
+                         "Decision answers do not match the requested questions"))))))
 }
 
 }}}}}}

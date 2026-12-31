@@ -1,564 +1,952 @@
-// Ported from lib/machine_link.ml (ococ 0.1.249).
-// Part p02 of machine_link::mux; split at declaration boundaries.
-use super::*;
+// Ported from lib/machine_link.ml (ococ 0.1.249), module Mux.
+// Part mux/p02: frame picking, writer/reader loops, open_session,
+// open_channel. Waits poll (no Condvar in std, rt/C-SHIM.md).
 use super::super::*;
-use crate::{rt_stub_condition_wait, rt_stub_filename_open_temp_file, rt_stub_sys_chdir, rt_stub_sys_readdir, rt_stub_unix_chmod, rt_stub_unix_close, rt_stub_unix_connect, rt_stub_unix_environment, rt_stub_unix_error_message, rt_stub_unix_inet_addr_of_string, rt_stub_unix_mkdir, rt_stub_unix_pipe, rt_stub_unix_read, rt_stub_unix_rename, rt_stub_unix_rmdir, rt_stub_unix_set_close_on_exec, rt_stub_unix_shutdown, rt_stub_unix_socket, rt_stub_unix_unlink, rt_stub_unix_waitpid, rt_stub_unix_write};
-pub fn channel_collect(channel: String) {
-    let mut buf = String::with_capacity(65536 as usize);
-    let go = |_unit| { match channel_receive(channel) {
-    Some(chunk) => { buf.push_str(&chunk);
-    go(()) },
-    None => { buf.clone() }
-    } }; /* RT-TODO inner recursive fn -> closure */
-    go(())
+use super::*;
+
+pub fn pick_frame(inner: &mut SessionInner) -> Option<Frame> {
+    if let Some(frame) = inner.tier0.pop_front() {
+        return Some(frame);
+    }
+    if !inner.control_outbound.is_empty() && inner.control_send_credit > 0 {
+        let (bytes, offset, msg_end) = inner.control_outbound.front().cloned()?;
+        let remaining = bytes.len() as i64 - offset;
+        let take = std::cmp::min(
+            remaining,
+            std::cmp::min(max_payload, inner.control_send_credit),
+        );
+        let slice = bytes[offset as usize..(offset + take) as usize].to_string();
+        let new_offset = offset + take;
+        inner.control_send_credit -= take;
+        let done = new_offset >= bytes.len() as i64;
+        if done {
+            inner.control_outbound.pop_front();
+        } else if let Some(front) = inner.control_outbound.front_mut() {
+            front.1 = new_offset;
+        }
+        return Some(Frame::Data {
+            channel: control_channel,
+            fin: false,
+            msg_end: done && msg_end,
+            payload: slice,
+        });
+    }
+    // Tier 2: interactive pty channels (round-robin); tier 3:
+    // weighted DRR across mcp, forward and bulk (mux.ts
+    // pickNextFrame/takeDynamicFrame).
+    if let Some(frame) = take_dynamic(inner, true, max_payload) {
+        return Some(frame);
+    }
+    let cap = inner.peer_max_bulk_payload;
+    take_dynamic(inner, false, cap)
 }
 
-// RT-TODO: return type of pick_frame to pin in compile phase.
-
-pub fn pick_frame(mut session: String) {
-    if (!(session.tier0.is_empty())) { Some((session.tier0.pop_front().unwrap())) } else { if (((!(session.control_outbound.is_empty()))) && (session.control_send_credit > 0)) { { let (bytes, offset, msg_end) = session.control_outbound.front().cloned().unwrap();
-    let remaining = ((bytes.len() as i64) - (*offset));
-    let take = std::cmp::min(remaining, (std::cmp::min(max_payload, session.control_send_credit)));
-    let slice = bytes[(*offset) as usize..((*offset) + take) as usize].to_string();
-    {
-    *offset = ((*offset) + take);
-    session.control_send_credit = (session.control_send_credit - take);
-    let done_ = ((*offset) >= (bytes.len() as i64));
-    {
-    if done_ { let _ = (session.control_outbound.pop_front().unwrap()) };
-    Some((Data(Record /* RT-TODO record type */ { channel: control_channel, fin: false, msg_end: (done_ && msg_end), payload: slice })))
-    }
-    } } } else { { let take_dynamic = |get_order, set_order, max_chunk_cap| { let count = ((get_order(())).len() as i64);
-    let visit = |visited| { if (visited >= count) { None } else { match get_order(()) {
-    [] => { None },
-    [id, rest @ ..] => { set_order((list_append(rest, vec![id]) /* RT-TODO append helper */));
-    (match session.channels.get(&id).cloned() {
-    None => { visit(((visited + 1))) },
-    Some(ch) => { if ch.cs_closed { visit(((visited + 1))) } else { if ch.outbound.is_empty() { if (ch.local_fin_queued && (!ch.local_fin_sent)) { { {
-    ch.local_fin_sent = true;
-    notify(session);
-    maybe_finalize(session, ch);
-    Some((Data(Record /* RT-TODO record type */ { channel: id, fin: true, msg_end: false, payload: "".to_string() })))
-    } } } else { { {
-    ch.deficit = 0;
-    visit(((visited + 1)))
-    } } } } else { if (ch.send_credit == 0) { visit(((visited + 1))) } else { { let quantum = quantum_of_class(ch.cs_class, session.relayed);
-    {
-    if (ch.deficit <= 0) { ch.deficit = (ch.deficit + quantum) };
-    let (bytes, offset, msg_end) = ch.outbound.front().cloned().unwrap();
-    let remaining = ((bytes.len() as i64) - (*offset));
-    let cap = std::cmp::min(remaining, (std::cmp::min((std::cmp::min(max_payload, max_chunk_cap)), (std::cmp::min(ch.send_credit, (std::cmp::max(ch.deficit, 1)))))));
-    let slice = bytes[(*offset) as usize..((*offset) + cap) as usize].to_string();
-    {
-    *offset = ((*offset) + cap);
-    ch.outbound_bytes = (ch.outbound_bytes - cap);
-    ch.send_credit = (ch.send_credit - cap);
-    ch.deficit = std::cmp::max(0, ((ch.deficit - cap)));
-    let piece_done = ((*offset) >= (bytes.len() as i64));
-    {
-    if piece_done { let _ = (ch.outbound.pop_front().unwrap()) };
-    let send_fin = ((ch.outbound.is_empty() && ch.local_fin_queued) && (!ch.local_fin_sent));
-    {
-    if send_fin { ch.local_fin_sent = true };
-    notify(session);
-    if send_fin { maybe_finalize(session, ch) };
-    Some((Data(Record /* RT-TODO record type */ { channel: id, fin: send_fin, msg_end: (piece_done && msg_end), payload: slice })))
-    }
-    }
-    }
-    } } } } } }
-    }) }
-    } } }; /* RT-TODO inner recursive fn -> closure */
-    visit(0) }; /* RT-TODO inner recursive fn -> closure */
-    match take_dynamic((|_unit| { session.tier2_order }), (|order| { session.tier2_order = order }), max_payload) {
-    Some(frame) => { Some(frame) },
-    None => { take_dynamic((|_unit| { session.tier3_order }), (|order| { session.tier3_order = order }), session.peer_max_bulk_payload) }
-    } } } }
-}
-
-// Tier 2: interactive pty channels (round-robin); tier 3:
-// weighted DRR across mcp, forward and bulk (mux.ts
-// pickNextFrame/takeDynamicFrame).
-// RT-TODO: return type of writer_loop to pin in compile phase.
-
-pub fn writer_loop(session: String) {
-    let go = |_unit| { {
-    let _guard = session.mutex.lock().unwrap();
-    let frame = let wait = |_unit| { match pick_frame(session) {
-    Some(frame) => { Some(frame) },
-    None => { if session.closed { None } else { { {
-    rt_stub_condition_wait!(session.condition, session.mutex);
-    wait(())
-    } } } }
-    } }; /* RT-TODO inner recursive fn -> closure */
-    wait(());
-    {
-    drop(_guard);
-    match frame {
-    None => { () },
-    Some(frame) => { (match encode_frame(frame) {
-    Err(_) => { close_session(session) },
-    Ok(plaintext) => { ({
-    let _guard = session.ciphers.send_mutex.lock().unwrap();
-    let sent = match (|| -> Result<_, String> { Ok({ match cipher_encrypt(session.ciphers, plaintext) {
-    Ok(ciphertext) => { session.carrier.send(ciphertext);
-    true },
-    Err(_) => { false }
-    } }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { false }
-    }
+fn take_dynamic(
+    inner: &mut SessionInner,
+    tier2: bool,
+    max_chunk_cap: i64,
+) -> Option<Frame> {
+    let count = if tier2 {
+        inner.tier2_order.len()
+    } else {
+        inner.tier3_order.len()
     };
-    {
-    drop(_guard);
-    if sent { { {
-    (match session.on_state_change {
-    Some(hook) => { (match (|| -> Result<_, String> { Ok({ hook(()) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { () }
+    let mut visited = 0usize;
+    while visited < count {
+        let id = {
+            let order = if tier2 {
+                &mut inner.tier2_order
+            } else {
+                &mut inner.tier3_order
+            };
+            if order.is_empty() {
+                return None;
+            }
+            let id = order.remove(0);
+            order.push(id);
+            id
+        };
+        visited += 1;
+        let ch = match inner.channels.get(&id) {
+            None => continue,
+            Some(ch) => ch.clone(),
+        };
+        let mut state = ch.lock();
+        if state.cs_closed {
+            continue;
+        }
+        if state.outbound.is_empty() {
+            if state.local_fin_queued && !state.local_fin_sent {
+                state.local_fin_sent = true;
+                drop(state);
+                maybe_finalize(inner, &ch);
+                return Some(Frame::Data {
+                    channel: id,
+                    fin: true,
+                    msg_end: false,
+                    payload: "".to_string(),
+                });
+            }
+            state.deficit = 0;
+            continue;
+        }
+        if state.send_credit == 0 {
+            continue;
+        }
+        let quantum = quantum_of_class(state.cs_class.clone(), inner.relayed);
+        if state.deficit <= 0 {
+            state.deficit += quantum;
+        }
+        let (bytes, offset, msg_end) = state.outbound.front().cloned()?;
+        let remaining = bytes.len() as i64 - offset;
+        let cap = std::cmp::min(
+            remaining,
+            std::cmp::min(
+                std::cmp::min(max_payload, max_chunk_cap),
+                std::cmp::min(state.send_credit, std::cmp::max(state.deficit, 1)),
+            ),
+        );
+        let slice = bytes[offset as usize..(offset + cap) as usize].to_string();
+        let new_offset = offset + cap;
+        state.outbound_bytes -= cap;
+        state.send_credit -= cap;
+        state.deficit = std::cmp::max(0, state.deficit - cap);
+        let piece_done = new_offset >= bytes.len() as i64;
+        if piece_done {
+            state.outbound.pop_front();
+        } else if let Some(front) = state.outbound.front_mut() {
+            front.1 = new_offset;
+        }
+        let send_fin = state.outbound.is_empty()
+            && state.local_fin_queued
+            && !state.local_fin_sent;
+        if send_fin {
+            state.local_fin_sent = true;
+        }
+        drop(state);
+        if send_fin {
+            maybe_finalize(inner, &ch);
+        }
+        return Some(Frame::Data {
+            channel: id,
+            fin: send_fin,
+            msg_end: piece_done && msg_end,
+            payload: slice,
+        });
     }
-    }) },
-    None => { () }
-    });
-    go(())
-    } } } else { close_session(session) }
-    }
-    }) }
-    }) }
-    }
-    }
-    } }; /* RT-TODO inner recursive fn -> closure */
-    go(())
-}
-
-// RT-TODO: return type of handle_frame to pin in compile phase.
-
-pub fn handle_frame(mut session: String, frame: String) {
-    {
-    let _guard = session.mutex.lock().unwrap();
-    let mut result = match (|| -> Result<_, String> { Ok({ {
-    (match frame {
-    Settings(settings) => { (match settings.max_bulk_payload {
-    Some(value) => { session.peer_max_bulk_payload = value },
-    None => { () }
-    });
-    if (!session.peer_settings_received) { { {
-    session.peer_settings_received = true;
-    let delta = (settings.control_credit - initial_control_credit);
-    if (delta > 0) { { {
-    if ((session.control_send_credit + delta) > max_window) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    session.control_send_credit = (session.control_send_credit + delta);
-    notify(session)
-    } } }
-    } } } },
-    Window_update((channel, increment)) => { if (channel == control_channel) { { {
-    if ((session.control_send_credit + increment) > max_window) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    session.control_send_credit = (session.control_send_credit + increment);
-    notify(session)
-    } } } else { if is_closed_channel(session, channel) { () } else { (match session.channels.get(&channel).cloned() {
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ },
-    Some(ch) => { if ((ch.send_credit + increment) > max_window) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    ch.send_credit = (ch.send_credit + increment);
-    if (ch.send_credit > ch.send_window) { ch.send_window = ch.send_credit };
-    notify(session) }
-    }) } } },
-    Open((channel, open_)) => { let expected_even = (session.role == Home);
-    {
-    if ((((channel(mod_, 2) == 0)) != expected_even) || (channel <= session.last_remote_channel_id)) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    session.last_remote_channel_id = channel;
-    if session.local_go_away { { {
-    record_tombstone(session, channel);
-    enqueue_tier0(session, (Open_ack((channel, Ack_error(Record /* RT-TODO record type */ { code: reset_code::superseded, message: "Link draining".to_string(), fs_error: None })))))
-    } } } else { if (((session.channels.len() as i64) + (session.pending_incoming.len() as i64)) >= max_concurrent_channels) { { {
-    record_tombstone(session, channel);
-    enqueue_tier0(session, (Open_ack((channel, Ack_error(Record /* RT-TODO record type */ { code: reset_code::flow_control, message: "Too many concurrent channels".to_string(), fs_error: None })))))
-    } } } else { if (session.on_open == None) { { {
-    record_tombstone(session, channel);
-    enqueue_tier0(session, (Open_ack((channel, Ack_error(Record /* RT-TODO record type */ { code: reset_code::unsupported, message: ("Unsupported channel kind: ".to_string() + open_kind(open_)), fs_error: None })))))
-    } } } else { { {
-    session.pending_incoming.insert(channel, ());
-    let mut settled = Box::new(false);
-    let incoming = Incoming { incoming_id: channel, incoming_open: open_, accept: (|initial_credit, info| { {
-    let _guard = session.mutex.lock().unwrap();
-    let result = match (|| -> Result<_, String> { Ok({ if ((((*settled) || session.closed) || session.local_go_away) || session.tombstones.contains_key(&channel)) { None } else { { {
-    *settled = true;
-    let reserved = reserve_budget(session, (class_of_open(open_)), initial_credit);
-    {
-    session.pending_incoming.remove(&channel);
-    if ((session.closed || session.local_go_away) || session.tombstones.contains_key(&channel)) { { {
-    budget_add(session, (class_of_open(open_)), reserved);
-    notify(session);
     None
-    } } } else { { let ch = ChannelState { cs_id: channel, cs_class: class_of_open(open_), recv_window: reserved, reserved: reserved.clone(), send_credit: open_initial_credit(open_), send_window: open_initial_credit(open_), recv_credit: reserved, consumed_since_update: 0, local_fin_queued: false, local_fin_sent: false, remote_fin: (match open_ {
-    Bulk_read(_) => { true },
-    Bulk_write(_) => { false }
-    }), cs_closed: false, deficit: 0, outbound: std::collections::VecDeque::new(), outbound_bytes: 0, inbound: std::collections::VecDeque::new(), inbound_error: None, ack_result: None, ack_waiting: false };
-    {
-    session.channels.insert(channel, ch);
-    (if (class_of_open(open_) == Pty) { session.tier2_order = list_append(session.tier2_order, vec![channel]) /* RT-TODO append helper */ } else { session.tier3_order = list_append(session.tier3_order, vec![channel]) /* RT-TODO append helper */ });
-    notify_busy(session);
-    let ack = Ack_ok(Record /* RT-TODO record type */ { initial_credit: reserved, info: info.clone() });
-    {
-    enqueue_tier0(session, (Open_ack((channel, ack))));
-    Some((make_channel(session, ch, ack)))
-    }
-    } } }
-    }
-    } } } }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { None }
-    }
-    };
-    {
-    drop(_guard);
-    result
-    }
-    } }), reject: (|code, message, fs_error| { {
-    let _guard = session.mutex.lock().unwrap();
-    if ((((!(*settled))) && ((!session.closed))) && (!(session.tombstones.contains_key(&channel)))) { { {
-    *settled = true;
-    session.pending_incoming.remove(&channel);
-    record_tombstone(session, channel);
-    enqueue_tier0(session, (Open_ack((channel, Ack_error(Record /* RT-TODO record type */ { code: code.clone(), message: message.clone(), fs_error: fs_error.clone() })))))
-    } } };
-    drop(_guard)
-    } }) };
-    let on_open = session.on_open.clone().unwrap();
-    let _ = (std::thread::spawn(move || (|_unit| { {
-    (match (|| -> Result<_, String> { Ok({ on_open(incoming) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { () }
-    }
-    });
-    let _guard = session.mutex.lock().unwrap();
-    session.pending_incoming.remove(&channel);
-    drop(_guard)
-    } })(())))
-    } } } } }
-    } },
-    Open_ack((channel, ack)) => { if is_closed_channel(session, channel) { () } else { (match session.channels.get(&channel).cloned() {
-    Some(ch) if ch.ack_waiting => { (match ack {
-    Ack_error(Record /* RT-TODO record pattern type */ { code, message, fs_error, .. }) => { record_tombstone(session, channel);
-    release_channel(session, ch, (Some((Channel_error(Record /* RT-TODO record type */ { code: code.clone(), message: message.clone(), fs_error: fs_error.clone() }))))) },
-    Ack_ok(Record /* RT-TODO record pattern type */ { initial_credit, .. }) => { ch.send_credit = initial_credit;
-    ch.send_window = initial_credit;
-    ch.ack_result = Some((Ok(ack)));
-    notify(session) }
-    }) },
-    _ => { panic!("{:?}", Refused) /* RT-TODO raise */ }
-    }) } },
-    Data(Record /* RT-TODO record pattern type */ { channel, fin, msg_end, payload, .. }) => { if (channel == control_channel) { { {
-    if ((payload.len() as i64) > session.control_recv_credit) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    session.control_recv_credit = (session.control_recv_credit - (payload.len() as i64));
-    session.control_pending_bytes = (session.control_pending_bytes + (payload.len() as i64));
-    if (session.control_pending_bytes > max_control_message) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    session.control_pending_in = cons(payload, session.control_pending_in) /* RT-TODO cons helper */;
-    if msg_end { { let assembled = ({ let mut _v = session.control_pending_in.clone(); _v.reverse(); _v }).join(&"".to_string());
-    let bytes = session.control_pending_bytes;
-    {
-    session.control_pending_in = Vec::new();
-    session.control_pending_bytes = 0;
-    drop(_guard);
-    (match (|| -> Result<_, String> { Ok({ session.on_control(assembled) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { () }
-    }
-    });
-    let _guard = session.mutex.lock().unwrap();
-    session.control_consumed = (session.control_consumed + bytes);
-    send_control_window(session)
-    } } } else { { {
-    session.control_consumed = (session.control_consumed + (payload.len() as i64));
-    send_control_window(session)
-    } } }
-    } } } else { if is_closed_channel(session, channel) { () } else { (match session.channels.get(&channel).cloned() {
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ },
-    Some(ch) => { if ch.remote_fin { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    if ((payload.len() as i64) > ch.recv_credit) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    ch.recv_credit = (ch.recv_credit - (payload.len() as i64));
-    if (payload != "".to_string()) { ch.inbound.push_back(payload) };
-    if fin { { {
-    ch.remote_fin = true;
-    return_budget(session, ch);
-    maybe_finalize(session, ch)
-    } } };
-    notify(session) }
-    }) } } },
-    Reset((channel, code, reason)) => { if is_closed_channel(session, channel) { () } else { if session.pending_incoming.contains_key(&channel) { { {
-    session.pending_incoming.remove(&channel);
-    record_tombstone(session, channel)
-    } } } else { (match session.channels.get(&channel).cloned() {
-    None => { panic!("{:?}", Refused) /* RT-TODO raise */ },
-    Some(ch) => { record_tombstone(session, channel);
-    release_channel(session, ch, (Some((channel_error(code, (match reason {
-    Some(reason) => { reason },
-    None => { format!("Channel reset ({})", code) }
-    })))))) }
-    }) } } },
-    Go_away((last, code, reason)) => { session.peer_go_away = Some(last);
-    let error = channel_error(code, (match reason {
-    Some(reason) => { reason },
-    None => { "Link going away".to_string() }
-    }));
-    let doomed = session.channels.iter().fold(Vec::new(), |_acc, (_k, _v)| (|_, ch, acc| { let local = (((ch.cs_id(mod_, 2) == 1)) == ((session.role == Home)));
-    if (local && (ch.cs_id > last)) { cons(ch, acc) /* RT-TODO cons helper */ } else { acc } })(_k.clone(), _v.clone(), _acc));
-    for _x in doomed.iter().cloned() { (|ch| { {
-    record_tombstone(session, ch.cs_id);
-    release_channel(session, ch, (Some(error)))
-    } })(_x); } }
-    });
-    Ok(())
-    } }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    exn => { Err(exn) }
-    }
-    };
-    {
-    drop(_guard);
-    match result {
-    Ok(()) => { () },
-    Err(exn) => { panic!("{:?}", exn) /* RT-TODO raise */ }
-    }
-    }
+}
+
+pub fn writer_loop(session: Session) {
+    loop {
+        let frame = loop {
+            {
+                let mut inner = session.inner.lock();
+                if let Some(frame) = pick_frame(&mut inner) {
+                    break Some(frame);
+                }
+                if inner.closed {
+                    break None;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        let frame = match frame {
+            None => return,
+            Some(frame) => frame,
+        };
+        let plaintext = match encode_frame(frame) {
+            Err(_) => {
+                close_session(session);
+                return;
+            }
+            Ok(plaintext) => plaintext,
+        };
+        let (ciphers, carrier, on_state_change) = {
+            let inner = session.inner.lock();
+            (
+                inner.ciphers.clone(),
+                inner.carrier.clone(),
+                inner.on_state_change.clone(),
+            )
+        };
+        let sent = {
+            let _guard = ciphers.send_mutex.lock();
+            match cipher_encrypt(ciphers.clone(), plaintext) {
+                Ok(ciphertext) => {
+                    (carrier.send)(ciphertext);
+                    true
+                }
+                Err(_) => false,
+            }
+        };
+        if sent {
+            if let Some(hook) = on_state_change {
+                hook(());
+            }
+        } else {
+            close_session(session);
+            return;
+        }
     }
 }
 
-// RT-TODO: return type of reader_loop to pin in compile phase.
-
-pub fn reader_loop(session: String) {
-    let go = |_unit| { match session.carrier.receive(()) {
-    None => { close_session(session) },
-    Some(ciphertext) => { ({
-    let _guard = session.ciphers.receive_mutex.lock().unwrap();
-    let plaintext = cipher_decrypt(session.ciphers, ciphertext);
-    {
-    drop(_guard);
-    match plaintext {
-    Err(_) => { close_session(session) },
-    Ok(plaintext) => { (match decode_frame(plaintext) {
-    Err(_) => { close_session(session) },
-    Ok(frame) => { (match (|| -> Result<_, String> { Ok({ {
-    handle_frame(session, frame);
-    (match session.on_state_change {
-    Some(hook) => { (match (|| -> Result<_, String> { Ok({ hook(()) }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { () }
+// Returns Err(()) where OCaml raises Refused.
+pub fn handle_frame(session: &Session, frame: Frame) -> Result<(), ()> {
+    let mut inner = session.inner.lock();
+    match frame {
+        Frame::Settings(settings) => {
+            if let Some(value) = settings.max_bulk_payload {
+                inner.peer_max_bulk_payload = value;
+            }
+            if !inner.peer_settings_received {
+                inner.peer_settings_received = true;
+                let delta = settings.control_credit - initial_control_credit;
+                if delta > 0 {
+                    if inner.control_send_credit + delta > max_window {
+                        return Err(());
+                    }
+                    inner.control_send_credit += delta;
+                }
+            }
+            Ok(())
+        }
+        Frame::Window_update(channel, increment) => {
+            if channel == control_channel {
+                if inner.control_send_credit + increment > max_window {
+                    return Err(());
+                }
+                inner.control_send_credit += increment;
+                Ok(())
+            } else if is_closed_channel(&inner, channel) {
+                Ok(())
+            } else {
+                match inner.channels.get(&channel).cloned() {
+                    None => Err(()),
+                    Some(ch) => {
+                        let mut state = ch.lock();
+                        if state.send_credit + increment > max_window {
+                            return Err(());
+                        }
+                        state.send_credit += increment;
+                        if state.send_credit > state.send_window {
+                            state.send_window = state.send_credit;
+                        }
+                        Ok(())
+                    }
+                }
+            }
+        }
+        Frame::Open(channel, open_) => {
+            let expected_even = inner.role == Role::Home;
+            if (channel % 2 == 0) != expected_even
+                || channel <= inner.last_remote_channel_id
+            {
+                return Err(());
+            }
+            inner.last_remote_channel_id = channel;
+            if inner.local_go_away {
+                record_tombstone(&mut inner, channel);
+                enqueue_tier0(
+                    &mut inner,
+                    Frame::Open_ack(
+                        channel,
+                        OpenAck::Ack_error {
+                            code: reset_code::superseded,
+                            message: "Link draining".to_string(),
+                            fs_error: None,
+                        },
+                    ),
+                );
+                return Ok(());
+            }
+            if (inner.channels.len() + inner.pending_incoming.len()) as i64
+                >= max_concurrent_channels
+            {
+                record_tombstone(&mut inner, channel);
+                enqueue_tier0(
+                    &mut inner,
+                    Frame::Open_ack(
+                        channel,
+                        OpenAck::Ack_error {
+                            code: reset_code::flow_control,
+                            message: "Too many concurrent channels".to_string(),
+                            fs_error: None,
+                        },
+                    ),
+                );
+                return Ok(());
+            }
+            let on_open = match inner.on_open.clone() {
+                None => {
+                    record_tombstone(&mut inner, channel);
+                    enqueue_tier0(
+                        &mut inner,
+                        Frame::Open_ack(
+                            channel,
+                            OpenAck::Ack_error {
+                                code: reset_code::unsupported,
+                                message: format!(
+                                    "Unsupported channel kind: {}",
+                                    open_kind(open_)
+                                ),
+                                fs_error: None,
+                            },
+                        ),
+                    );
+                    return Ok(());
+                }
+                Some(on_open) => on_open,
+            };
+            inner.pending_incoming.insert(channel, ());
+            let settled = std::sync::Arc::new(std::sync::Mutex::new(false));
+            let accept_session = session.clone();
+            let accept_settled = settled.clone();
+            let accept_open = open_.clone();
+            let reject_session = session.clone();
+            let reject_settled = settled.clone();
+            let incoming = Incoming {
+                incoming_id: channel,
+                incoming_open: open_,
+                accept: std::sync::Arc::new(
+                    move |initial_credit: i64,
+                          info: Option<crate::json::Json>|
+                          -> Option<Channel> {
+                        accept_incoming(
+                            &accept_session,
+                            &accept_settled,
+                            channel,
+                            accept_open.clone(),
+                            initial_credit,
+                            info,
+                        )
+                    },
+                ),
+                reject: std::sync::Arc::new(
+                    move |code: i64,
+                          message: String,
+                          fs_error: Option<crate::json::Json>| {
+                        let mut inner = reject_session.inner.lock();
+                        let mut settled = reject_settled.lock();
+                        if !*settled
+                            && !inner.closed
+                            && !inner.tombstones.contains_key(&channel)
+                        {
+                            *settled = true;
+                            inner.pending_incoming.remove(&channel);
+                            record_tombstone(&mut inner, channel);
+                            enqueue_tier0(
+                                &mut inner,
+                                Frame::Open_ack(
+                                    channel,
+                                    OpenAck::Ack_error {
+                                        code,
+                                        message,
+                                        fs_error,
+                                    },
+                                ),
+                            );
+                        }
+                    },
+                ),
+            };
+            drop(inner);
+            let thread_session = session.clone();
+            std::thread::spawn(move || {
+                on_open(incoming);
+                let mut inner = thread_session.inner.lock();
+                inner.pending_incoming.remove(&channel);
+            });
+            Ok(())
+        }
+        Frame::Open_ack(channel, ack) => {
+            if is_closed_channel(&inner, channel) {
+                return Ok(());
+            }
+            match inner.channels.get(&channel).cloned() {
+                Some(ch) if ch.lock().ack_waiting => match ack {
+                    OpenAck::Ack_error {
+                        code,
+                        message,
+                        fs_error,
+                    } => {
+                        record_tombstone(&mut inner, channel);
+                        release_channel(
+                            &mut inner,
+                            &ch,
+                            Some(ChannelError {
+                                code,
+                                message,
+                                fs_error,
+                            }),
+                        );
+                        Ok(())
+                    }
+                    OpenAck::Ack_ok { initial_credit, .. } => {
+                        let mut state = ch.lock();
+                        state.send_credit = initial_credit;
+                        state.send_window = initial_credit;
+                        state.ack_result = Some(Ok(ack));
+                        Ok(())
+                    }
+                },
+                _ => Err(()),
+            }
+        }
+        Frame::Data {
+            channel,
+            fin,
+            msg_end,
+            payload,
+        } => {
+            if channel == control_channel {
+                if payload.len() as i64 > inner.control_recv_credit {
+                    return Err(());
+                }
+                inner.control_recv_credit -= payload.len() as i64;
+                inner.control_pending_bytes += payload.len() as i64;
+                if inner.control_pending_bytes > max_control_message {
+                    return Err(());
+                }
+                inner.control_pending_in.push(payload.clone());
+                if msg_end {
+                    let assembled = inner.control_pending_in.concat();
+                    let bytes = inner.control_pending_bytes;
+                    inner.control_pending_in = vec![];
+                    inner.control_pending_bytes = 0;
+                    let on_control = inner.on_control.clone();
+                    drop(inner);
+                    on_control(assembled);
+                    let mut inner = session.inner.lock();
+                    inner.control_consumed += bytes;
+                    send_control_window(&mut inner);
+                } else {
+                    inner.control_consumed += payload.len() as i64;
+                    send_control_window(&mut inner);
+                }
+                Ok(())
+            } else if is_closed_channel(&inner, channel) {
+                Ok(())
+            } else {
+                match inner.channels.get(&channel).cloned() {
+                    None => Err(()),
+                    Some(ch) => {
+                        {
+                            let mut state = ch.lock();
+                            if state.remote_fin {
+                                return Err(());
+                            }
+                            if payload.len() as i64 > state.recv_credit {
+                                return Err(());
+                            }
+                            state.recv_credit -= payload.len() as i64;
+                            if !payload.is_empty() {
+                                state.inbound.push_back(payload);
+                            }
+                            if fin {
+                                state.remote_fin = true;
+                            }
+                        }
+                        if fin {
+                            return_budget(&mut inner, &ch);
+                            maybe_finalize(&mut inner, &ch);
+                        }
+                        Ok(())
+                    }
+                }
+            }
+        }
+        Frame::Reset(channel, code, reason) => {
+            if is_closed_channel(&inner, channel) {
+                Ok(())
+            } else if inner.pending_incoming.contains_key(&channel) {
+                inner.pending_incoming.remove(&channel);
+                record_tombstone(&mut inner, channel);
+                Ok(())
+            } else {
+                match inner.channels.get(&channel).cloned() {
+                    None => Err(()),
+                    Some(ch) => {
+                        record_tombstone(&mut inner, channel);
+                        release_channel(
+                            &mut inner,
+                            &ch,
+                            Some(channel_error(
+                                code,
+                                reason.unwrap_or_else(|| {
+                                    format!("Channel reset ({})", code)
+                                }),
+                            )),
+                        );
+                        Ok(())
+                    }
+                }
+            }
+        }
+        Frame::Go_away(last, code, reason) => {
+            inner.peer_go_away = Some(last);
+            let error = channel_error(
+                code,
+                reason.unwrap_or_else(|| "Link going away".to_string()),
+            );
+            let role = inner.role.clone();
+            let doomed: Vec<ChannelStateRef> = inner
+                .channels
+                .values()
+                .filter(|ch| {
+                    let state = ch.lock();
+                    let local = (state.cs_id % 2 == 1) == (role == Role::Home);
+                    local && state.cs_id > last
+                })
+                .cloned()
+                .collect();
+            for ch in doomed {
+                let id = ch.lock().cs_id;
+                record_tombstone(&mut inner, id);
+                release_channel(&mut inner, &ch, Some(error.clone()));
+            }
+            Ok(())
+        }
     }
-    }) },
-    None => { () }
-    });
-    if session.closed { () } else { go(()) }
-    } }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    _ => { close_session(session) }
-    }
-    }) }
-    }) }
-    }
-    }
-    }) }
-    } }; /* RT-TODO inner recursive fn -> closure */
-    go(())
 }
 
-// RT-TODO: return type of open_session to pin in compile phase.
-
-pub fn open_session(carrier: Carrier, ciphers: Ciphers, role: String /* ~role */, budgets: String /* ?(budgets = default_budgets) */, relayed: bool /* ?(relayed = false) */, send_settings: String /* ?(send_settings = true) */, supported: String /* ?(supported = [ "bulk-read" ; "bulk-write" ]) */, initial_state: Option<String> /* ?initial_state */, on_control: String /* ~on_control */, on_open: Option<String> /* ?on_open */, on_close: String /* ?(on_close = fun ( ) -> ( )) */, on_state_change: String /* ?(on_state_change = ) */) {
-    let session = Session { carrier: carrier.clone(), ciphers: ciphers.clone(), role: role.clone(), budgets: budgets.clone(), relayed: relayed.clone(), supported: supported.clone(), on_control: on_control.clone(), on_open: on_open.clone(), on_close: on_close.clone(), on_state_change: on_state_change.clone(), mutex: std::sync::Arc::new(std::sync::Mutex::new(())), condition: std::sync::Arc::new(std::sync::Condvar::new()), closed: false, peer_settings_received: (match initial_state {
-    Some(state) => { state.ps },
-    None => { false }
-    }), peer_max_bulk_payload: (match initial_state {
-    Some(state) => { state.mb },
-    None => { if relayed { relayed_bulk_payload } else { max_payload } }
-    }), next_channel_id: (match initial_state {
-    Some(state) => { state.nc },
-    None => { if (role == Home) { 3 } else { 2 } }
-    }), last_remote_channel_id: (match initial_state {
-    Some(state) => { state.lr },
-    None => { 0 }
-    }), peer_go_away: None, local_go_away: false, pty_available: budgets.pty, mcp_available: budgets.mcp, bulk_available: budgets.bulk, control_send_credit: (match initial_state {
-    Some(state) => { state.cs },
-    None => { initial_control_credit }
-    }), control_recv_credit: (match initial_state {
-    Some(state) => { state.cr },
-    None => { budgets.control }
-    }), control_consumed: (match initial_state {
-    Some(state) => { state.cc },
-    None => { 0 }
-    }), control_window: (match initial_state {
-    Some(state) => { state.cw },
-    None => { budgets.control }
-    }), control_outbound: std::collections::VecDeque::new(), control_pending_in: Vec::new(), control_pending_bytes: 0, tier0: std::collections::VecDeque::new(), channels: std::collections::HashMap::new(), pending_incoming: std::collections::HashMap::new(), tier2_order: Vec::new(), tier3_order: Vec::new(), tombstones: std::collections::HashMap::new(), tombstone_order: Vec::new(), listeners: Vec::new() };
+fn accept_incoming(
+    session: &Session,
+    settled: &std::sync::Arc<std::sync::Mutex<bool>>,
+    channel: i64,
+    open_: OpenPayload,
+    initial_credit: i64,
+    info: Option<crate::json::Json>,
+) -> Option<Channel> {
     {
-    if send_settings { enqueue_tier0(session, (Settings(Settings { control_credit: budgets.control, max_bulk_payload: Some((if relayed { relayed_bulk_payload } else { max_payload })), channels: supported }))) };
-    let _ = (std::thread::spawn(move || writer_loop(session)));
-    let _ = (std::thread::spawn(move || reader_loop(session)));
+        let inner = session.inner.lock();
+        if *settled.lock()
+            || inner.closed
+            || inner.local_go_away
+            || inner.tombstones.contains_key(&channel)
+        {
+            return None;
+        }
+    }
+    *settled.lock() = true;
+    let reserved = reserve_budget(session, class_of_open(open_.clone()), initial_credit)
+        .ok()?;
+    let mut inner = session.inner.lock();
+    inner.pending_incoming.remove(&channel);
+    if inner.closed
+        || inner.local_go_away
+        || inner.tombstones.contains_key(&channel)
+    {
+        budget_add(&mut inner, class_of_open(open_), reserved);
+        return None;
+    }
+    let class = class_of_open(open_.clone());
+    let remote_fin = matches!(open_, OpenPayload::Bulk_read { .. });
+    let ch: ChannelStateRef =
+        std::sync::Arc::new(std::sync::Mutex::new(ChannelState {
+            cs_id: channel,
+            cs_class: class.clone(),
+            recv_window: reserved,
+            reserved,
+            send_credit: open_initial_credit(open_.clone()),
+            send_window: open_initial_credit(open_),
+            recv_credit: reserved,
+            consumed_since_update: 0,
+            local_fin_queued: false,
+            local_fin_sent: false,
+            remote_fin,
+            cs_closed: false,
+            deficit: 0,
+            outbound: std::collections::VecDeque::new(),
+            outbound_bytes: 0,
+            inbound: std::collections::VecDeque::new(),
+            inbound_error: None,
+            ack_result: None,
+            ack_waiting: false,
+        }));
+    inner.channels.insert(channel, ch.clone());
+    if class == ChannelClass::Pty {
+        inner.tier2_order.push(channel);
+    } else {
+        inner.tier3_order.push(channel);
+    }
+    notify_busy(&inner);
+    let ack = OpenAck::Ack_ok {
+        initial_credit: reserved,
+        info,
+    };
+    enqueue_tier0(&mut inner, Frame::Open_ack(channel, ack.clone()));
+    Some(make_channel(session.clone(), ch, ack))
+}
+
+pub fn reader_loop(session: Session) {
+    loop {
+        let (carrier, ciphers) = {
+            let inner = session.inner.lock();
+            (inner.carrier.clone(), inner.ciphers.clone())
+        };
+        let ciphertext = match (carrier.receive)(()) {
+            None => {
+                close_session(session);
+                return;
+            }
+            Some(ciphertext) => ciphertext,
+        };
+        let plaintext = {
+            let _guard = ciphers.receive_mutex.lock();
+            cipher_decrypt(ciphers.clone(), ciphertext)
+        };
+        let plaintext = match plaintext {
+            Err(_) => {
+                close_session(session);
+                return;
+            }
+            Ok(plaintext) => plaintext,
+        };
+        let frame = match decode_frame(plaintext) {
+            Err(_) => {
+                close_session(session);
+                return;
+            }
+            Ok(frame) => frame,
+        };
+        if handle_frame(&session, frame).is_err() {
+            close_session(session);
+            return;
+        }
+        let (on_state_change, closed) = {
+            let inner = session.inner.lock();
+            (inner.on_state_change.clone(), inner.closed)
+        };
+        if let Some(hook) = on_state_change {
+            hook(());
+        }
+        if closed {
+            return;
+        }
+    }
+}
+
+pub fn open_session(
+    carrier: Carrier,
+    ciphers: Ciphers,
+    role: Role,
+    budgets: Option<Budgets>,
+    relayed: bool,
+    send_settings: bool,
+    supported: Option<Vec<String>>,
+    initial_state: Option<ResumableState>,
+    on_control: std::sync::Arc<dyn Fn(String) -> () + Send + Sync + Drop>,
+    on_open: Option<std::sync::Arc<dyn Fn(Incoming) -> () + Send + Sync + Drop>>,
+    on_close: std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
+    on_state_change: Option<
+        std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop>,
+    >,
+) -> Session {
+    let budgets = budgets.unwrap_or_else(default_budgets);
+    let supported = supported.unwrap_or_else(|| {
+        vec!["bulk-read".to_string(), "bulk-write".to_string()]
+    });
+    let session = Session {
+        inner: std::sync::Arc::new(std::sync::Mutex::new(SessionInner {
+            carrier,
+            ciphers,
+            role: role.clone(),
+            budgets: budgets.clone(),
+            relayed,
+            supported: supported.clone(),
+            on_control,
+            on_open,
+            on_close,
+            on_state_change,
+            closed: false,
+            peer_settings_received: initial_state
+                .as_ref()
+                .map(|state| state.ps)
+                .unwrap_or(false),
+            peer_max_bulk_payload: initial_state
+                .as_ref()
+                .map(|state| state.mb)
+                .unwrap_or(if relayed {
+                    relayed_bulk_payload
+                } else {
+                    max_payload
+                }),
+            next_channel_id: initial_state
+                .as_ref()
+                .map(|state| state.nc)
+                .unwrap_or(if role == Role::Home { 3 } else { 2 }),
+            last_remote_channel_id: initial_state
+                .as_ref()
+                .map(|state| state.lr)
+                .unwrap_or(0),
+            peer_go_away: None,
+            local_go_away: false,
+            pty_available: budgets.pty,
+            mcp_available: budgets.mcp,
+            bulk_available: budgets.bulk,
+            control_send_credit: initial_state
+                .as_ref()
+                .map(|state| state.cs)
+                .unwrap_or(initial_control_credit),
+            control_recv_credit: initial_state
+                .as_ref()
+                .map(|state| state.cr)
+                .unwrap_or(budgets.control),
+            control_consumed: initial_state
+                .as_ref()
+                .map(|state| state.cc)
+                .unwrap_or(0),
+            control_window: initial_state
+                .as_ref()
+                .map(|state| state.cw)
+                .unwrap_or(budgets.control),
+            control_outbound: std::collections::VecDeque::new(),
+            control_pending_in: vec![],
+            control_pending_bytes: 0,
+            tier0: std::collections::VecDeque::new(),
+            channels: std::collections::HashMap::new(),
+            pending_incoming: std::collections::HashMap::new(),
+            tier2_order: vec![],
+            tier3_order: vec![],
+            tombstones: std::collections::HashMap::new(),
+            tombstone_order: vec![],
+            listeners: vec![],
+        })),
+    };
+    if send_settings {
+        let mut inner = session.inner.lock();
+        enqueue_tier0(
+            &mut inner,
+            Frame::Settings(Settings {
+                control_credit: budgets.control,
+                max_bulk_payload: Some(if relayed {
+                    relayed_bulk_payload
+                } else {
+                    max_payload
+                }),
+                channels: supported,
+            }),
+        );
+    }
+    let writer_session = session.clone();
+    std::thread::spawn(move || writer_loop(writer_session));
+    let reader_session = session.clone();
+    std::thread::spawn(move || reader_loop(reader_session));
     session
+}
+
+pub fn send_control(session: Session, message: String) {
+    if message.len() as i64 > max_control_message {
+        panic!("Refused");
+    }
+    let mut inner = session.inner.lock();
+    if !inner.closed {
+        inner.control_outbound.push_back((message, 0, true));
     }
 }
 
-// RT-TODO: return type of send_control to pin in compile phase.
-
-pub fn send_control(session: String, message: String) {
+pub fn open_channel(
+    session: Session,
+    channel_class: Option<ChannelClass>,
+    open_: OpenPayload,
+) -> Result<Channel, ChannelError> {
+    let channel_class =
+        channel_class.unwrap_or_else(|| class_of_open(open_.clone()));
     {
-    if ((message.len() as i64) > max_control_message) { panic!("{:?}", Refused) /* RT-TODO raise */ };
-    let _guard = session.mutex.lock().unwrap();
-    if (!session.closed) { { {
-    session.control_outbound.push_back((message, Box::new(0), true));
-    notify(session)
-    } } };
-    drop(_guard)
+        let inner = session.inner.lock();
+        if inner.closed {
+            return Err(channel_error(
+                reset_code::cancel,
+                "Link closed".to_string(),
+            ));
+        }
+        if inner.peer_go_away.is_some() || inner.local_go_away {
+            return Err(channel_error(
+                reset_code::superseded,
+                "Link superseded".to_string(),
+            ));
+        }
+        if inner.channels.len() as i64 >= max_concurrent_channels {
+            return Err(channel_error(
+                reset_code::flow_control,
+                "Too many open channels".to_string(),
+            ));
+        }
+        if inner.next_channel_id > max_window - 2 {
+            return Err(channel_error(
+                reset_code::flow_control,
+                "Channel ID space exhausted".to_string(),
+            ));
+        }
+    }
+    let reserved = reserve_budget(
+        &session,
+        channel_class.clone(),
+        open_initial_credit(open_.clone()),
+    )?;
+    let open_with_budget = match open_.clone() {
+        OpenPayload::Bulk_read { path, range, .. } => OpenPayload::Bulk_read {
+            path,
+            range,
+            initial_credit: reserved,
+        },
+        OpenPayload::Bulk_write { path, mode, .. } => OpenPayload::Bulk_write {
+            path,
+            mode,
+            initial_credit: reserved,
+        },
+    };
+    let ch: ChannelStateRef;
+    {
+        let mut inner = session.inner.lock();
+        let id = inner.next_channel_id;
+        if let Err(error) = encode_frame(Frame::Open(id, open_with_budget.clone()))
+        {
+            budget_add(&mut inner, channel_class.clone(), reserved);
+            return Err(channel_error(
+                reset_code::protocol_error,
+                format!(
+                    "Invalid OPEN frame: {}",
+                    match error {
+                        FrameError::Bad_frame => "BadFrame",
+                        FrameError::Too_long => "TooLong",
+                        FrameError::Flow_control => "FlowControl",
+                    }
+                ),
+            ));
+        }
+        inner.next_channel_id = id + 2;
+        let is_read = matches!(open_, OpenPayload::Bulk_read { .. });
+        ch = std::sync::Arc::new(std::sync::Mutex::new(ChannelState {
+            cs_id: id,
+            cs_class: channel_class.clone(),
+            recv_window: reserved,
+            reserved,
+            send_credit: 0,
+            send_window: 0,
+            recv_credit: reserved,
+            consumed_since_update: 0,
+            local_fin_queued: is_read,
+            local_fin_sent: is_read,
+            remote_fin: false,
+            cs_closed: false,
+            deficit: 0,
+            outbound: std::collections::VecDeque::new(),
+            outbound_bytes: 0,
+            inbound: std::collections::VecDeque::new(),
+            inbound_error: None,
+            ack_result: None,
+            ack_waiting: true,
+        }));
+        inner.channels.insert(id, ch.clone());
+        if channel_class == ChannelClass::Pty {
+            inner.tier2_order.push(id);
+        } else {
+            inner.tier3_order.push(id);
+        }
+        notify_busy(&inner);
+        enqueue_tier0(&mut inner, Frame::Open(id, open_with_budget));
+    }
+    loop {
+        {
+            let _inner = session.inner.lock();
+            let state = ch.lock();
+            match &state.ack_result {
+                Some(Ok(ack)) => {
+                    return Ok(make_channel(session.clone(), ch.clone(), ack.clone()))
+                }
+                Some(Err(error)) => return Err(error.clone()),
+                None => {
+                    if state.cs_closed {
+                        return Err(state.inbound_error.clone().unwrap_or_else(
+                            || {
+                                channel_error(
+                                    reset_code::cancel,
+                                    "Channel closed".to_string(),
+                                )
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
 
-// RT-TODO: return type of open_channel to pin in compile phase.
+pub fn go_away(session: Session, code: i64, reason: Option<String>) {
+    let mut inner = session.inner.lock();
+    inner.local_go_away = true;
+    let last = inner.last_remote_channel_id;
+    enqueue_tier0(
+        &mut inner,
+        Frame::Go_away(last, code, truncate_reason(reason)),
+    );
+}
 
-pub fn open_channel(mut session: String, mut channel_class: Option<String> /* ?channel_class */, open_: String) {
-    let channel_class = match channel_class {
-    Some(c) => { c },
-    None => { class_of_open(open_) }
-    };
+pub fn snapshot(session: Session) -> Option<ResumableState> {
+    let inner = session.inner.lock();
+    if inner.closed
+        || inner.local_go_away
+        || inner.peer_go_away.is_some()
+        || !inner.channels.is_empty()
+        || !inner.pending_incoming.is_empty()
+        || !inner.tier0.is_empty()
+        || !inner.control_outbound.is_empty()
+        || inner.control_pending_bytes > 0
     {
-    let _guard = session.mutex.lock().unwrap();
-    let result = match (|| -> Result<_, String> { Ok({ {
-    if session.closed { panic!("{:?}", (channel_error(reset_code::cancel, "Link closed".to_string()))) /* RT-TODO raise */ };
-    if ((session.peer_go_away != None) || session.local_go_away) { panic!("{:?}", (channel_error(reset_code::superseded, "Link superseded".to_string()))) /* RT-TODO raise */ };
-    if ((session.channels.len() as i64) >= max_concurrent_channels) { panic!("{:?}", (channel_error(reset_code::flow_control, "Too many open channels".to_string()))) /* RT-TODO raise */ };
-    if (session.next_channel_id > (max_window - 2)) { panic!("{:?}", (channel_error(reset_code::flow_control, "Channel ID space exhausted".to_string()))) /* RT-TODO raise */ };
-    let reserved = reserve_budget(session, channel_class, (open_initial_credit(open_)));
-    let open_with_budget = match open_ {
-    Bulk_read(Record /* RT-TODO record pattern type */ { path, range, .. }) => { Bulk_read(Record /* RT-TODO record type */ { path: path.clone(), range: range.clone(), initial_credit: reserved }) },
-    Bulk_write(Record /* RT-TODO record pattern type */ { path, mode, .. }) => { Bulk_write(Record /* RT-TODO record type */ { path: path.clone(), mode: mode.clone(), initial_credit: reserved }) }
-    };
-    let id = session.next_channel_id;
+        None
+    } else {
+        Some(ResumableState {
+            cs: inner.control_send_credit,
+            cr: inner.control_recv_credit,
+            cc: inner.control_consumed,
+            cw: inner.control_window,
+            nc: inner.next_channel_id,
+            lr: inner.last_remote_channel_id,
+            mb: inner.peer_max_bulk_payload,
+            ps: inner.peer_settings_received,
+        })
+    }
+}
+
+pub fn open_channels(session: Session) -> i64 {
+    session.inner.lock().channels.len() as i64
+}
+
+pub fn bulk_budget(session: Session) -> i64 {
+    session.inner.lock().budgets.bulk
+}
+
+pub fn channel_class(channel: Channel) -> ChannelClass {
+    channel.state.lock().cs_class.clone()
+}
+
+pub fn available_budget(
+    session: Session,
+    channel_class: ChannelClass,
+) -> i64 {
+    let inner = session.inner.lock();
+    budget_available(&inner, channel_class)
+}
+
+pub fn is_closed(session: Session) -> bool {
+    session.inner.lock().closed
+}
+
+pub fn on_channels_change(
+    session: Session,
+    listener: Listener,
+) -> std::sync::Arc<dyn Fn(()) -> () + Send + Sync + Drop> {
     {
-    (match encode_frame((Open((id, open_with_budget)))) {
-    Err(error) => { budget_add(session, channel_class, reserved);
-    notify(session);
-    panic!("{:?}", (channel_error(reset_code::protocol_error, (format!("Invalid OPEN frame: {}", (match error {
-    Bad_frame => { "BadFrame".to_string() },
-    Too_long => { "TooLong".to_string() },
-    Flow_control => { "FlowControl".to_string() }
-    })))))) /* RT-TODO raise */ },
-    Ok(_) => { () }
-    });
-    session.next_channel_id = (id + 2);
-    let is_read = match open_ {
-    Bulk_read(_) => { true },
-    Bulk_write(_) => { false }
-    };
-    let ch = ChannelState { cs_id: id, cs_class: channel_class, recv_window: reserved, reserved: reserved.clone(), send_credit: 0, send_window: 0, recv_credit: reserved, consumed_since_update: 0, local_fin_queued: is_read, local_fin_sent: is_read, remote_fin: false, cs_closed: false, deficit: 0, outbound: std::collections::VecDeque::new(), outbound_bytes: 0, inbound: std::collections::VecDeque::new(), inbound_error: None, ack_result: None, ack_waiting: true };
-    {
-    session.channels.insert(id, ch);
-    (if (channel_class == Pty) { session.tier2_order = list_append(session.tier2_order, vec![id]) /* RT-TODO append helper */ } else { session.tier3_order = list_append(session.tier3_order, vec![id]) /* RT-TODO append helper */ });
-    notify_busy(session);
-    enqueue_tier0(session, (Open((id, open_with_budget))));
-    while ((ch.ack_result == None) && (!ch.cs_closed)) { rt_stub_condition_wait!(session.condition, session.mutex); };
-    (match ch.ack_result {
-    Some(Ok(ack)) => { Ok((make_channel(session, ch, ack))) },
-    Some(Err(exn)) => { panic!("{:?}", exn) /* RT-TODO raise */ },
-    None => { panic!("{:?}", (match ch.inbound_error {
-    Some(exn) => { exn },
-    None => { channel_error(reset_code::cancel, "Channel closed".to_string()) }
-    })) /* RT-TODO raise */ }
+        let mut inner = session.inner.lock();
+        inner.listeners.insert(0, listener.clone());
+    }
+    std::sync::Arc::new(move |()| {
+        let mut inner = session.inner.lock();
+        inner
+            .listeners
+            .retain(|other| !std::sync::Arc::ptr_eq(other, &listener));
     })
-    }
-    }
-    } }) })() {
-    Ok(_v) => _v,
-    Err(_e) => match _e {
-    exn => { Err(exn) }
-    }
-    };
-    {
-    drop(_guard);
-    match result {
-    Ok(channel) => { channel },
-    Err(exn) => { panic!("{:?}", exn) /* RT-TODO raise */ }
-    }
-    }
-    }
-}
-
-// RT-TODO: return type of go_away to pin in compile phase.
-
-pub fn go_away(mut session: String, code: i64, reason: String) {
-    {
-    let _guard = session.mutex.lock().unwrap();
-    session.local_go_away = true;
-    enqueue_tier0(session, (Go_away((session.last_remote_channel_id, code, truncate_reason(reason)))));
-    notify(session);
-    drop(_guard)
-    }
-}
-
-// RT-TODO: return type of snapshot to pin in compile phase.
-
-pub fn snapshot(session: String) {
-    {
-    let _guard = session.mutex.lock().unwrap();
-    let result = if (((((((session.closed || session.local_go_away) || (session.peer_go_away != None)) || ((session.channels.len() as i64) > 0)) || ((session.pending_incoming.len() as i64) > 0)) || ((!(session.tier0.is_empty())))) || ((!(session.control_outbound.is_empty())))) || (session.control_pending_bytes > 0)) { None } else { Some(ResumableState { cs: session.control_send_credit, cr: session.control_recv_credit, cc: session.control_consumed, cw: session.control_window, nc: session.next_channel_id, lr: session.last_remote_channel_id, mb: session.peer_max_bulk_payload, ps: session.peer_settings_received }) };
-    {
-    drop(_guard);
-    result
-    }
-    }
-}
-
-// RT-TODO: return type of open_channels to pin in compile phase.
-
-pub fn open_channels(session: String) {
-    (session.channels.len() as i64)
-}
-
-// RT-TODO: return type of bulk_budget to pin in compile phase.
-
-pub fn bulk_budget(session: String) {
-    session.budgets.bulk
-}
-
-// RT-TODO: return type of channel_class to pin in compile phase.
-
-pub fn channel_class(channel: String) {
-    channel.state.cs_class
-}
-
-// RT-TODO: return type of available_budget to pin in compile phase.
-
-pub fn available_budget(session: String, channel_class: String) {
-    {
-    let _guard = session.mutex.lock().unwrap();
-    let value = budget_available(session, channel_class);
-    {
-    drop(_guard);
-    value
-    }
-    }
-}
-
-pub fn is_closed(session: String) -> bool {
-    session.closed
-}
-
-// RT-TODO: return type of on_channels_change to pin in compile phase.
-
-pub fn on_channels_change(mut session: String, listener: String) {
-    {
-    let _guard = session.mutex.lock().unwrap();
-    session.listeners = cons(listener, session.listeners) /* RT-TODO cons helper */;
-    drop(_guard);
-    |_unit| { {
-    let _guard = session.mutex.lock().unwrap();
-    session.listeners = session.listeners.iter().cloned().filter(|_x| (|other| { (other != listener) })(_x.clone())).collect::<Vec<_>>();
-    drop(_guard)
-    } }
-    }
 }

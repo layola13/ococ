@@ -20,7 +20,7 @@ let directory = location_directory(state, request);
         rt_list_find_opt(
           (std::sync::Arc::new(move |item| { 
                                 (string_field((artifact_info_json(item)), "id") == Some(artifact_id)) })), 
-           (*artifacts.lock().unwrap()).clone()) }); 
+           (*artifacts.lock()).clone()) }); 
 
             match (operation).as_str() { 
         "experimental.artifacts.providers" => { 
@@ -74,7 +74,7 @@ let provider =
 
                          match provider { 
                      None => { true } 
-                     Some(id) => { (string_field(info, "provider") == Some(id)) }  }) })), (*artifacts.lock().unwrap()).clone())); 
+                     Some(id) => { (string_field(info, "provider") == Some(id)) }  }) })), (*artifacts.lock()).clone())); 
 
           Some(
                (loc((crate::json::Json::Array(items))))) } 
@@ -241,7 +241,7 @@ let published = match
                                 vec![("receipt", receipt)] } 
                                 None => { vec![] }  })))); 
 
-                                *artifacts.lock().unwrap() = rt_cons(item, (*artifacts.lock().unwrap()).clone()); 
+                                *artifacts.lock() = rt_cons(item, (*artifacts.lock()).clone()); 
                                 persist_artifact(state, item); 
                                 Some((loc(info))) }  } }) }  } }) }  }) }  }) }  }) }  } }) }  }) } 
         "experimental.artifacts.get" => { (match 
@@ -351,7 +351,7 @@ let manifest =
                                 crate::json::Json::Object(fields) => { fields } 
                                 _ => { vec![] }  })))); 
 
-                                *artifacts.lock().unwrap() = 
+                                *artifacts.lock() = 
                         rt_list_map(
                           (std::sync::Arc::new(move |candidate| { 
                             if 
@@ -360,7 +360,7 @@ let manifest =
                                 Some(artifact_id)) { 
                                 refreshed } else { 
                                 candidate } })), 
-                           (*artifacts.lock().unwrap()).clone()); 
+                           (*artifacts.lock()).clone()); 
                       persist_artifact(state, refreshed); 
                           let (included, omitted) = 
                         inline_artifact_files(files, 
@@ -622,7 +622,7 @@ let previous = artifact_files_of_item(item);
                                 crate::json::Json::Object(fields) => { fields } 
                                 _ => { vec![] }  }))))))); 
 
-                                *artifacts.lock().unwrap() = 
+                                *artifacts.lock() = 
                                 rt_list_map(
                                 (std::sync::Arc::new(move |candidate| { 
                                 if 
@@ -632,7 +632,7 @@ let previous = artifact_files_of_item(item);
                                 Some(artifact_id)) { 
                                 updated } else { 
                                 candidate } })), 
-                                (*artifacts.lock().unwrap()).clone()); 
+                                (*artifacts.lock()).clone()); 
                                 persist_artifact(state, updated); 
                                 Some((loc(info))) }  } }) }  } }) }  } }) }  }) }  }) }  } }) }  }) }  }) } 
         "experimental.artifacts.delete" => { (match 
@@ -664,14 +664,14 @@ let previous = artifact_files_of_item(item);
                     match removed { 
                 Error(response) => { Some(response) } 
                 Ok(()) => { 
-                            *artifacts.lock().unwrap() = 
+                            *artifacts.lock() = 
                     rt_list_filter(
                       (std::sync::Arc::new(move |candidate| { 
 
                         (string_field((artifact_info_json(candidate)), "id") != Some(artifact_id)) })), 
-                       (*artifacts.lock().unwrap()).clone()); 
+                       (*artifacts.lock()).clone()); 
                   delete_artifact(state, artifact_id); 
-                  Some((*no_content.lock().unwrap()).clone()) }  } }) }  }) } 
+                  Some((*no_content.lock()).clone()) }  } }) }  }) } 
         "experimental.artifacts.view" => { (match 
                 find(()) { 
             None => { Some((artifact_not_found(artifact_id))) } 

@@ -116,7 +116,7 @@ pub fn refresh_rejected(code: &str) -> bool {
     ["invalid_grant", "invalid_client", "unauthorized_client"].contains(&code)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum RefreshDecision {
     Present(Option<String>),
     RefreshAhead,
@@ -154,7 +154,7 @@ pub fn token_decision(
 // onUnauthorized: no refresh token ends in needs_auth; a rejected
 // refresh after a 401 signs out, a transient failure keeps the
 // credential.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum UnauthorizedOutcome {
     RetryWithNewToken,
     SignOutAndNeedsAuth,
@@ -183,12 +183,13 @@ pub fn unauthorized_outcome(
 
 // ---------- authorize flow (state machine over injected steps) ----------
 
+#[derive(Drop)]
 pub struct AuthorizeSteps {
-    pub discover: Box<dyn Fn() -> Result<Discovery, String> + Send + Sync>,
+    pub discover: Box<dyn Fn() -> Result<Discovery, String> + Send + Sync + Drop>,
     pub register:
-        Box<dyn Fn(&Discovery) -> Result<ClientInformation, String> + Send + Sync>,
-    pub open_url: Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>,
-    pub wait_callback: Box<dyn Fn() -> Result<Callback, String> + Send + Sync>,
+        Box<dyn Fn(&Discovery) -> Result<ClientInformation, String> + Send + Sync + Drop>,
+    pub open_url: Box<dyn Fn(&str) -> Result<(), String> + Send + Sync + Drop>,
+    pub wait_callback: Box<dyn Fn() -> Result<Callback, String> + Send + Sync + Drop>,
     pub exchange: Box<
         dyn Fn(
                 &Discovery,
@@ -198,10 +199,12 @@ pub struct AuthorizeSteps {
                 &str,
             ) -> Result<Tokens, String>
             + Send
-            + Sync,
+            + Sync
+            + Drop,
     >,
 }
 
+#[derive(Drop)]
 pub struct AuthorizeResult {
     pub url: String,
     pub instructions: String,
@@ -314,14 +317,14 @@ pub const AUTH_PASS_NAME: &str =
 
 pub fn status_hint(status: &crate::mcp::Status) -> Option<&'static str> {
     match status {
-        crate::mcp::Status::NeedsAuth(_) => Some("needs authentication"),
+        crate::mcp::Status::Needs_auth(_) => Some("needs authentication"),
         crate::mcp::Status::Failed(_) => Some("failed"),
         crate::mcp::Status::Disabled => Some("disabled"),
         crate::mcp::Status::Connected | crate::mcp::Status::Pending => None,
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct AuthChoice {
     pub integration_id: String,
     pub label: String,
@@ -370,10 +373,11 @@ pub fn identity_refused(server: &str, identity: &str) -> String {
 
 // ---------- streamable HTTP transport ----------
 
+#[derive(Drop)]
 pub struct AuthProvider {
-    pub token: Box<dyn Fn() -> Option<String> + Send + Sync>,
+    pub token: Box<dyn Fn() -> Option<String> + Send + Sync + Drop>,
     pub on_unauthorized:
-        Box<dyn Fn(&Challenge) -> Result<(), String> + Send + Sync>,
+        Box<dyn Fn(&Challenge) -> Result<(), String> + Send + Sync + Drop>,
 }
 
 pub fn anonymous_provider() -> AuthProvider {
@@ -383,7 +387,7 @@ pub fn anonymous_provider() -> AuthProvider {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct HttpResponse {
     pub status: i64,
     pub headers: Vec<(String, String)>,
@@ -523,6 +527,7 @@ pub fn header_block_end(buffer: &str) -> Option<(usize, usize)> {
 // OCaml type client. Mutable fields are Mut<T> (shared with the
 // listen/GET-stream/elicitation threads); the record itself is
 // shared as Arc<Client>.
+#[derive(Drop)]
 pub struct Client {
     pub name: String,
     pub directory: String,
@@ -545,9 +550,9 @@ pub struct Client {
     pub closed: Mut<bool>,
     pub session_reported: Mut<bool>,
     pub elicitation: Mut<Option<Arc<crate::mcp::ElicitationHandler>>>,
-    pub on_tools_changed: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
-    pub on_prompts_changed: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
-    pub on_resources_changed: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub on_tools_changed: Mut<Option<Arc<dyn Fn() + Send + Sync + Drop>>>,
+    pub on_prompts_changed: Mut<Option<Arc<dyn Fn() + Send + Sync + Drop>>>,
+    pub on_resources_changed: Mut<Option<Arc<dyn Fn() + Send + Sync + Drop>>>,
     pub stream_pids: Mut<Vec<i64>>,
     pub listen_kinds: Mut<Vec<String>>,
     pub listen_backoff_ms: Mut<i64>,
@@ -559,7 +564,7 @@ pub struct Client {
     pub event_types: Mut<HashMap<String, crate::mcp::KnownEvent>>,
     pub event_streams: Mut<HashMap<i64, Arc<crate::mcp::EventStream>>>,
     pub listed_tools: Mut<Vec<crate::mcp::Tool>>,
-    pub on_session_expired: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub on_session_expired: Mut<Option<Arc<dyn Fn() + Send + Sync + Drop>>>,
 }
 
 pub const TERMINATE_TIMEOUT_MS: i64 = 1_000;
@@ -795,7 +800,7 @@ pub fn with_envelope(client: &Client, params: &Json) -> Json {
 pub fn changed_callback(
     client: &Client,
     kind: &str,
-) -> Option<Arc<dyn Fn() + Send + Sync>> {
+) -> Option<Arc<dyn Fn() + Send + Sync + Drop>> {
     match kind {
         "tools" => client.on_tools_changed.get(),
         "prompts" => client.on_prompts_changed.get(),

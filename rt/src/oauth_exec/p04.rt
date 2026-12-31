@@ -1,120 +1,220 @@
-pub type RtAny = String; // RT-TODO: placeholder type
-pub fn openai_browser_authorize(env: RtAny) { panic!("RT-TODO: oauth_exec::openai_browser_authorize body not yet ported"); }
-//  let verifier = crate::mcp_remote::new_code_verifier ();
-//  let challenge = crate::mcp_remote::code_challenge verifier;
-//  let state = crate::mcp_remote::new_state ();
-//  /* listen(): 1455, cancel incumbent, retry, fallback 1457. */
-//  pub fn try_bind(ports: RtAny) {  };
-//    match ports {
-//    [] =>
-//        Error
-//          "OpenAI browser login needs local port 1455 or 1457, but both are \
-//           already in use. Stop the processes using those ports or choose \
-//           Codex device code (legacy), then try again."
-//    | port /*RT-TODO: cons ::*/ , rest => (
-//        match listen_loopback /*~*/host: "localhost" port /*~*/in_use: None {
-//        Ok(server) => Ok(server)
-//        Error _ =>
-//            if port = 1455 {
-//              ignore
-//                (env.transport
-//                   {
-//                     meth = "GET";
-//                     url = "http://localhost:1455/cancel";
-//                     headers = [];
-//                     body = "";
-//                   });
-//            env.sleep_ms 200;
-//            try_bind rest)
-//  match try_bind [ 1455; 1455; 1457 ] {
-//  Error _ as error => error
-//  Ok(server) =>
-//      let mut redirect =
-//        format! "http://localhost:%d/auth/callback" server.port
-//      let mut received = ref None;
-//      let handle = |request| {  };
-//        if request.path != "/auth/callback" {
-//          request.respond 404 "text/plain" "Not found"
-//        } else {
-//          let mut error =
-//            match param request.params "error_description" {
-//            Some(_) as error => error
-//            None => param request.params "error"
-//          let mut code = param request.params "code";
-//          match error {
-//          Some(error) =>
-//              if *received = None { received = Some (Error error);
-//              request.respond 400 "text/html"
-//                (if
-//                   param request.params "state" = Some(state)
-//                   && param request.params "error" = Some("access_denied")
-//                 { page_cancelled (Some("ChatGPT"))
-//                 } else { page_error (Some("ChatGPT")) error)
-//          None =>
-//              if code = None || param request.params "state" != Some(state)
-//              { {
-//                let mut message =
-//                  if code != None { "Invalid OAuth state"
-//                  } else { "Missing authorization code"
-//                if *received = None { received = Some (Error message);
-//                request.respond 400 "text/html"
-//                  (page_error (Some("ChatGPT")) message)
-//              } else { {
-//                if *received = None {
-//                  received = Some (Ok (option_::value code /*~*/default: ""));
-//                request.respond 200 "text/html" (page_success (Some("ChatGPT")))
-//      let mut url =
-//        openai_issuer + "/oauth/authorize?"
-//        + form_encode
-//            [
-//              ("response_type", "code");
-//              ("client_id", OpenaiClientId);
-//              ("redirect_uri", Redirect);
-//              ("scope", "openid profile email offline_access");
-//              ("code_challenge", Challenge);
-//              ("code_challenge_method", "S256");
-//              ("id_token_add_organizations", "true");
-//              ("codex_cli_simplified_flow", "true");
-//              ("state", State);
-//              ("originator", "opencode");
-//            ]
-//      let poll = || {  };
-//        let drain = || {  };
-//          match poll_loopback server {
-//          Some(request) =>
-//              handle request;
-//              drain ()
-//          None => ()
-//        drain ();
-//        match *received {
-//        None => None
-//        Some (Error message) => Some (Failed message)
-//        Some (Ok(code)) => (
-//            close_loopback server;
-//            match
-//              openai_exchange env code redirect verifier
-//                /*~*/method_id: "chatgpt-browser"
-//            { // RT-TODO: with
-//            Ok(value) => Some (Settled (None, Value))
-//            Error message => Some (Failed message))
-//      Ok
-//        (authorization /*~*/paste: true url
-//           /*~*/instructions:
-//             "Complete authorization in your browser. This window will \
-//              close automatically."
-//           poll
-//           /*~*/submit: (|text|
-//             match pasted state text {
-//             Error _ as error => error
-//             Ok (Provider_error (_, Error)) =>
-//                 if *received = None { received = Some (Error error);
-//                 Ok ()
-//             Ok (Code (_, Code)) =>
-//                 if *received = None { received = Some (Ok(code));
-//                 Ok ())
-//           /*~*/cancel: (|| close_loopback server)
-//           ())
-// /* --- google ai plan (google-ai-plan.ts) --- */
+// Ported from lib/oauth_exec.ml (ococ 0.1.249), part 4 of 6:
+// openai browser authorize, google ai plan, litellm browser sign-in.
+//
+// Sibling parts (p01-p03, subgroup E) own Env/Authorization/Outcome
+// and the small helpers; signatures used here follow the OCaml
+// original and the restored identity caller: Env fields are
+// Rc<dyn Fn> (transport/now_ms/sleep_ms/getenv/storage_get/
+// storage_set/save/active_credential/command_of), authorization()
+// takes (notice, paste, expires_at, url, instructions, poll,
+// submit, cancel) with poll/submit/cancel boxed, submit is
+// Fn(&str) -> Result<(), String>, and pasted() returns the Pasted
+// enum. Authorize entry points take &Rc<Env> so poll/submit/cancel
+// closures can capture the env; synchronous helpers take &Env
+// (&Rc<Env> coerces).
+
+use super::p01::{
+    answer_string, close_loopback, dpop_key_of_json, dpop_key_to_json,
+    form_encode, header, jint, json_of_body, jstring, jwt_claims,
+    listen_loopback, oauth_credential, origin_of, page_cancelled, page_error,
+    page_success, param, pasted, poll_loopback, url_encode, CallbackRequest,
+    DpopKey, Env, HttpRequest, HttpResponse, Outcome, Pasted,
+};
+use super::p02::{
+    authorization, dpop_generate, dpop_proof, get, oauth_error_fields,
+    openai_client_id, openai_exchange, openai_issuer, post_form, post_json,
+    Authorization,
+};
+use super::p03::{code_flow_authorization, start_code_flow};
+use crate::auth_login::Answer;
+use crate::credential::{Metadata, Value as CredentialValue};
+use crate::json::Json;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type Fields = Vec<(String, String)>;
+
+fn pair(key: &str, value: &str) -> (String, String) {
+    (key.to_string(), value.to_string())
+}
+
+// --- openai browser (openai.ts chatgpt-browser) ---
+
+pub fn openai_browser_authorize(env: &Rc<Env>) -> Result<Authorization, String> {
+    let verifier = crate::mcp_remote::new_code_verifier();
+    let challenge = crate::mcp_remote::code_challenge(&verifier);
+    let state = crate::mcp_remote::new_state();
+    // listen(): 1455, cancel incumbent, retry, fallback 1457.
+    let mut server = None;
+    for port in [1455_i64, 1455, 1457] {
+        match listen_loopback("localhost", port, None) {
+            Ok(listening) => {
+                server = Some(listening);
+                break;
+            }
+            Err(_) => {
+                if port == 1455 {
+                    let _ = (env.transport)(HttpRequest {
+                        meth: "GET".to_string(),
+                        url: "http://localhost:1455/cancel".to_string(),
+                        headers: Vec::new(),
+                        body: String::new(),
+                    });
+                }
+                (env.sleep_ms)(200);
+            }
+        }
+    }
+    let server = match server {
+        Some(server) => Rc::new(server),
+        None => return Err("OpenAI browser login needs local port 1455 or 1457, but both are already in use. Stop the processes using those ports or choose Codex device code (legacy), then try again.".to_string()),
+    };
+    let redirect = format!("http://localhost:{}/auth/callback", server.port);
+    let received: Rc<RefCell<Option<Result<String, String>>>> =
+        Rc::new(RefCell::new(None));
+    let handle = {
+        let received = received.clone();
+        let state = state.clone();
+        move |request: CallbackRequest| {
+            if request.path != "/auth/callback" {
+                (request.respond)(404, "text/plain".to_string(), "Not found".to_string());
+                return;
+            }
+            let error = match param(&request.params, "error_description") {
+                Some(error) => Some(error),
+                None => param(&request.params, "error"),
+            };
+            let code = param(&request.params, "code");
+            match error {
+                Some(error) => {
+                    if received.borrow().is_none() {
+                        *received.borrow_mut() = Some(Err(error.clone()));
+                    }
+                    (request.respond)(
+                        400,
+                        "text/html".to_string(),
+                        if param(&request.params, "state") == Some(state.clone())
+                            && param(&request.params, "error")
+                                == Some("access_denied".to_string())
+                        {
+                            page_cancelled(Some("ChatGPT"))
+                        } else {
+                            page_error(Some("ChatGPT"), &error)
+                        },
+                    );
+                }
+                None => {
+                    if code.is_none()
+                        || param(&request.params, "state") != Some(state.clone())
+                    {
+                        let message = if code.is_some() {
+                            "Invalid OAuth state"
+                        } else {
+                            "Missing authorization code"
+                        };
+                        if received.borrow().is_none() {
+                            *received.borrow_mut() = Some(Err(message.to_string()));
+                        }
+                        (request.respond)(
+                            400,
+                            "text/html".to_string(),
+                            page_error(Some("ChatGPT"), message),
+                        );
+                    } else {
+                        if received.borrow().is_none() {
+                            *received.borrow_mut() =
+                                Some(Ok(code.unwrap_or_default()));
+                        }
+                        (request.respond)(
+                            200,
+                            "text/html".to_string(),
+                            page_success(Some("ChatGPT")),
+                        );
+                    }
+                }
+            }
+        }
+    };
+    let handle = Rc::new(handle);
+    let url = format!(
+        "{}/oauth/authorize?{}",
+        openai_issuer(),
+        form_encode(&[
+            pair("response_type", "code"),
+            pair("client_id", &openai_client_id()),
+            pair("redirect_uri", &redirect),
+            pair("scope", "openid profile email offline_access"),
+            pair("code_challenge", &challenge),
+            pair("code_challenge_method", "S256"),
+            pair("id_token_add_organizations", "true"),
+            pair("codex_cli_simplified_flow", "true"),
+            pair("state", &state),
+            pair("originator", "opencode"),
+        ])
+    );
+    let poll = {
+        let received = received.clone();
+        let server = server.clone();
+        let handle = handle.clone();
+        let env = env.clone();
+        move || -> Option<Outcome> {
+            loop {
+                match poll_loopback(&server) {
+                    Some(request) => handle(request),
+                    None => break,
+                }
+            }
+            match received.borrow().clone() {
+                None => None,
+                Some(Err(message)) => Some(Outcome::Failed(message)),
+                Some(Ok(code)) => {
+                    close_loopback(&server);
+                    match openai_exchange(&env, &code, &redirect, &verifier, "chatgpt-browser") {
+                        Ok(value) => Some(Outcome::Settled(None, value)),
+                        Err(message) => Some(Outcome::Failed(message)),
+                    }
+                }
+            }
+        }
+    };
+    let submit = {
+        let received = received.clone();
+        move |text: &str| -> Result<(), String> {
+            match pasted(&state, text) {
+                Err(error) => Err(error),
+                Ok(Pasted::Provider_error(_, error)) => {
+                    if received.borrow().is_none() {
+                        *received.borrow_mut() = Some(Err(error));
+                    }
+                    Ok(())
+                }
+                Ok(Pasted::Code(_, code)) => {
+                    if received.borrow().is_none() {
+                        *received.borrow_mut() = Some(Ok(code));
+                    }
+                    Ok(())
+                }
+            }
+        }
+    };
+    let cancel = {
+        let server = server.clone();
+        move || close_loopback(&server)
+    };
+    Ok(authorization(
+        None,
+        true,
+        None,
+        url,
+        "Complete authorization in your browser. This window will close automatically.".to_string(),
+        Box::new(poll),
+        Some(Box::new(submit)),
+        Box::new(cancel),
+    ))
+}
+
+// --- google ai plan (google-ai-plan.ts) ---
+
 pub fn google_client_id() -> String { "680186431664-n77kagmc2shlutibutg718v".to_string() + "dv027dpl1.apps.googleusercontent.com" }
 //  "680186431664-n77kagmc2shlutibutg718v" + "dv027dpl1.apps.googleusercontent.com"
 // /* Desktop client secret is not confidential (RFC 8252); /token needs it. */
@@ -124,740 +224,691 @@ pub fn google_token_url() -> String { "https://oauth2.googleapis.com/token".to_s
 pub fn google_quota_scope() -> String { "https://www.googleapis.com/auth/generative-language.peruserquota".to_string() }
 pub fn google_name() -> String { "Google AI Ultra plan".to_string() }
 pub fn google_reconsent_key() -> String { "google-ai-plan-reconsent".to_string() }
+
 pub struct GooglePost {
     pub status: i64,
-    pub tokens: Option<RtAny>, // RT-TODO: orig type Option<crate::json::Json>
+    pub tokens: Option<Json>,
     pub error: Option<String>,
     pub nonce: Option<String>,
     pub server_time: Option<i64>,
 }
-pub fn google_post(env: RtAny, form: RtAny, key: RtAny, jti: RtAny, nonce: RtAny, iat: RtAny) { panic!("RT-TODO: oauth_exec::google_post body not yet ported"); }
-//  match dpop_proof key /*~*/url: google_token_url jti iat nonce {
-//  Error _ as error => error
-//  Ok(proof) => (
-//      match
-//        post_form env /*~*/url: google_token_url
-//          /*~*/headers:
-//            [
-//              ("DPoP", Proof);
-//              ("Content-Type", "application/x-www-form-urlencoded");
-//            ]
-//          (form
-//          /*RT-TODO: list append @*/ + [
-//              ("client_id", GoogleClientId);
-//              ("client_secret", GoogleClientSecret);
-//            ])
-//      { // RT-TODO: with
-//      Error _ =>
-//          Error "Couldn't reach Google. Check your connection and /*RT-TODO: try*/ again."
-//      Ok(response) =>
-//          let mut error =
-//            match json_of_body response.body {
-//            Some(json) => jstring json "error"
-//            None => None
-//          Ok
-//            {
-//              status = response.status;
-//              tokens =
-//                (if response.status = 200 { json_of_body response.body
-//                 } else { None);
-//              error;
-//              nonce = header response "dpop-nonce";
-//              server_time =
-//                (match header response "date" {
-//                 None => None
-//                 Some(date) => (
-//                     /* IMF-fixdate: Wed, 21 Oct 2015 07:28:00 GMT */
-//                     /*RT-TODO: try*/
-//                       let mut months =
-//                         [ "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul";
-//                           "Aug"; "Sep"; "Oct"; "Nov"; "Dec" ]
-//                       let mut parts =
-//                         String::split_on_char b' ' (trim date)
-//                         /*RT-TODO: pipe |>*/ list::filter (|part| part != "")
-//                       match parts {
-//                       _ /*RT-TODO: cons ::*/ , day /*RT-TODO: cons ::*/ , month /*RT-TODO: cons ::*/ , year /*RT-TODO: cons ::*/ , time /*RT-TODO: cons ::*/ , _ =>
-//                           let mut month =
-//                             let find = |index| { match __arg { // RT-TODO: function };
-//                               [] => raise Not_found
-//                               name /*RT-TODO: cons ::*/ , rest =>
-//                                   if name = month { index + 1
-//                                   } else { find (index + 1) rest
-//                             find 0 months
-//                           let mut day = int_of_string day;
-//                           let mut year = int_of_string year;
-//                           let hour = |__arg0, __arg1, second| {  };
-//                             match String::split_on_char b':' time {
-//                             [ h; m; sec ] =>
-//                                 ( int_of_string h, int_of_string m,
-//                                   int_of_string sec )
-//                             _ => raise Not_found
-//                           let days_before_year = |y| {  };
-//                             let mut y = y - 1;
-//                             (y * 365) + (y / 4) - (y / 100) + (y / 400)
-//                           let mut leap =
-//                             year % 4 = 0
-//                             && (year % 100 != 0 || year % 400 = 0)
-//                           let mut month_days =
-//                             [ 31; (if leap { 29 } else { 28); 31; 30; 31; 30;
-//                               31; 31; 30; 31; 30; 31 ]
-//                           let mut days_before_month =
-//                             list::fold_left ( + ) 0
-//                               (list_::filteri
-//                                  (fun index _ -> index < month - 1)
-//                                  month_days)
-//                           let mut days =
-//                             days_before_year year - days_before_year 1970
-//                             + days_before_month + day - 1
-//                           Some
-//                             ((days * 86400) + (hour * 3600)
-//                             + (minute * 60) + second)
-//                       _ => None
-//                     { // RT-TODO: with _ -> None));
-//            })
-pub fn google_refresh(env: RtAny, value: RtAny) { panic!("RT-TODO: oauth_exec::google_refresh body not yet ported"); }
-//  match value {
-//  crate::credential::OAuth { refresh; metadata = Some(metadata); _ } => (
-//      let mut key =
-//        Vec<Match>::assoc_opt "dpopKey" metadata {
-//        Some(json) => dpop_key_of_json json
-//        None => None
-//      match key {
-//      None => Error (format! "Sign in again to keep using your %s." google_name)
-//      Some(key) =>
-//          let mut nonce = (Vec<Match>::assoc_opt "dpopNonce" metadata {;
-//            Some (crate::json::String(nonce)) => Some(nonce)
-//            _ => None)
-//          let mut iat = ref None;
-//          let mut form =
-//            [ ("grant_type", "refresh_token"); ("refresh_token", Refresh) ]
-//          let attempt = || {  };
-//            google_post env form key
-//              /*~*/jti: (crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 24))
-//              /*~*/nonce: *nonce
-//              /*~*/iat:
-//                (option_::value *iat /*~*/default: (env.now_ms () / 1000))
-//          let loop = |retries, result| {  };
-//            match result {
-//            Error _ as error => error
-//            Ok(result) =>
-//                if retries >= 2 { Ok(result)
-//                } else { if
-//                  result.error = Some("use_dpop_nonce")
-//                  && result.nonce != None && *nonce != result.nonce
-//                { {
-//                  nonce = result.nonce;
-//                  loop (retries + 1) (attempt ())
-//                } else { if
-//                  result.error = Some("invalid_dpop_proof") && *iat = None
-//                  && result.server_time != None
-//                { {
-//                  iat = result.server_time;
-//                  loop (retries + 1) (attempt ())
-//                } else { Ok(result)
-//          (match loop 0 (attempt ()) {
-//           Error _ as error => error
-//           Ok(result) =>
-//               if
-//                 result.error = Some("invalid_grant")
-//                 || result.error = Some("unauthorized_client")
-//               {
-//                 Error
-//                   (format!
-//                      "Your %s sign-in expired. Run /connect to sign in { // RT-TODO: with \
-//                       Google again."
-//                      google_name)
-//               } else {
-//                 match result.tokens {
-//                 None =>
-//                     Error
-//                       (format! "Google sign-in failed: %s"
-//                          (option_::value result.error
-//                             /*~*/default:
-//                               (format! "HTTP %d" result.status)))
-//                 Some(tokens) => (
-//                     match jstring tokens "access_token" {
-//                     None =>
-//                         Error
-//                           (format! "Google sign-in failed: %s"
-//                              (option_::value result.error
-//                                 /*~*/default:
-//                                   (format! "HTTP %d" result.status)))
-//                     Some(access) =>
-//                         let mut metadata =
-//                           list::filter
-//                             (|k, _| k != "dpopNonce")
-//                             metadata
-//                           /*RT-TODO: list append @*/ +
-//                           match
-//                             (match result.nonce {
-//                              Some(_) as nonce => nonce
-//                              None => *nonce)
-//                           { // RT-TODO: with
-//                           Some(nonce) => [ ("dpopNonce", crate::json::String(nonce)) ]
-//                           None => []
-//                         Ok
-//                           (oauth_credential /*~*/method_id: "google"
-//                              /*~*/refresh:
-//                                (option_::value
-//                                   (jstring tokens "refresh_token")
-//                                   /*~*/default: Refresh)
-//                              access
-//                              /*~*/expires:
-//                                (env.now_ms ()
-//                                + ((option_::value (jint tokens "expires_in")
-//                                      /*~*/default: 3600)
-//                                   * 1000))
-//                              /*~*/metadata: (Some(metadata))))))
-//  _ => Error (format! "Sign in again to keep using your %s." google_name)
-pub fn google_callback_error(params: RtAny, _state: RtAny) { panic!("RT-TODO: oauth_exec::google_callback_error body not yet ported"); }
-//  if param params "error" = Some("access_denied") {
-//    Some("Google sign-in was cancelled.")
-//  } else { Vec<If>::mem_assoc "error" params {
-//    Some("Google sign-in didn't finish. Try again.")
-//  } else {
-//    match param params "code" {
-//    Some(code) if trim code != "" => None
-//    _ => Some("Missing authorization code")
-pub fn google_authorize(env: RtAny) { panic!("RT-TODO: oauth_exec::google_authorize body not yet ported"); }
-//  let reconsent = env.storage_get google_reconsent_key = Some (crate::json::Bool(true));
-//  let nonce = crate::mcp_remote::new_state ();
-//  match dpop_generate () {
-//  Error _ as error => error
-//  Ok(key) => (
-//      match
-//        start_code_flow /*~*/provider: google_name /*~*/host: "127.0.0.1" /*~*/port: 0
-//          /*~*/path: "/oauth2callback" /*~*/in_use: None /*~*/ignore_state_mismatch: true
-//          /*~*/check_error: google_callback_error
-//          /*~*/is_cancelled: (fun params _state ->
-//            param params "error" = Some("access_denied"))
-//      { // RT-TODO: with
-//      Error _ as error => error
-//      Ok (flow, Handle) =>
-//          let mut url =
-//            "https://accounts.google.com/o/oauth2/v2/auth?"
-//            + form_encode
-//                ([
-//                   ("client_id", GoogleClientId);
-//                   ("redirect_uri", flow.redirect);
-//                   ("response_type", "code");
-//                   ("scope", "openid email profile " + google_quota_scope);
-//                   ("access_type", "offline");
-//                   ("code_challenge", flow.challenge);
-//                   ("code_challenge_method", "S256");
-//                   ("state", flow.state);
-//                   ("nonce", Nonce);
-//                 ]
-//                /*RT-TODO: list append @*/ + if reconsent { [ ("prompt", "consent") ] } else { [])
-//          Ok
-//            (code_flow_authorization flow handle url
-//               /*~*/instructions: "Complete Google sign-in in your browser."
-//               /*~*/notice:
-//                 "Requests on your Google AI Ultra plan follow Google's \
-//                  Unpaid Services Terms: Google logs prompts, code and \
-//                  responses to improve its models, including through human \
-//                  review. \
-//                  https://ai.google.dev/gemini-api/terms#unpaid-services"
-//               /*~*/exchange: (fun code _params ->
-//                 let mut jti =
-//                   crate::mcp_remote::base64url (crate::mcp_remote::sha256 code)
-//                 match
-//                   google_post env
-//                     /*~*/form:
-//                       [
-//                         ("grant_type", "authorization_code");
-//                         ("code", Code);
-//                         ("code_verifier", flow.verifier);
-//                         ("redirect_uri", flow.redirect);
-//                       ]
-//                     key jti /*~*/nonce: None /*~*/iat: (env.now_ms () / 1000)
-//                 { // RT-TODO: with
-//                 Error _ as error => error
-//                 Ok(result) => (
-//                     match result.tokens {
-//                     None =>
-//                         Error
-//                           (format! "Google sign-in failed: %s"
-//                              (option_::value result.error
-//                                 /*~*/default:
-//                                   (format! "HTTP %d" result.status)))
-//                     Some(tokens) => (
-//                         match jstring tokens "refresh_token" {
-//                         None =>
-//                             env.storage_set google_reconsent_key
-//                               (crate::json::Bool(true));
-//                             Error
-//                               "Google didn't return a refresh token. Sign \
-//                                in again to approve access."
-//                         Some(refresh) => (
-//                             match jstring tokens "id_token" {
-//                             None =>
-//                                 Error
-//                                   "Google didn't return the expected \
-//                                    tokens. Sign in again."
-//                             Some(id_token) =>
-//                                 let mut scope =
-//                                   option::value (jstring tokens "scope")
-//                                     /*~*/default: ""
-//                                 if
-//                                   not
-//                                     (list_::mem google_quota_scope
-//                                        (String::split_on_char b' ' scope))
-//                                 {
-//                                   Error
-//                                     "Google didn't grant access to your \
-//                                      plan. Sign in again and approve access."
-//                                 } else {
-//                                   let mut claims = jwt_claims id_token;
-//                                   let mut valid =
-//                                     match claims {
-//                                     Some(claims) =>
-//                                         (jstring claims "iss"
-//                                          = Some("https://accounts.google.com")
-//                                         || jstring claims "iss"
-//                                            = Some("accounts.google.com"))
-//                                         && jstring claims "aud"
-//                                            = Some(google_client_id)
-//                                         && jstring claims "nonce" = Some(nonce)
-//                                         && (match jint claims "exp" {
-//                                             Some(exp) =>
-//                                                 exp * 1000
-//                                                 >= env.now_ms () - 60_000
-//                                             None => false)
-//                                     None => false
-//                                   if *valid {
-//                                     Error
-//                                       "Google returned an unexpected \
-//                                        identity. Sign in again."
-//                                   } else {
-//                                     let mut email =
-//                                       option::bind claims (|claims|
-//                                           jstring claims "email")
-//                                     let mut sub =
-//                                       option::bind claims (|claims|
-//                                           jstring claims "sub")
-//                                     let mut initial =
-//                                       oauth_credential /*~*/method_id: "google"
-//                                         refresh
-//                                         /*~*/access:
-//                                           (option_::value
-//                                              (jstring tokens "access_token")
-//                                              /*~*/default: "")
-//                                         /*~*/expires:
-//                                           (env.now_ms ()
-//                                           + ((option_::value
-//                                                 (jint tokens "expires_in")
-//                                                 /*~*/default: 3600)
-//                                              * 1000))
-//                                         /*~*/metadata:
-//                                           (Some
-//                                              ((match email {
-//                                                Some(email) =>
-//                                                    [ ("email", crate::json::String(email)) ]
-//                                                None => [])
-//                                              /*RT-TODO: list append @*/ + [
-//                                                  ( "sub",
-//                                                    crate::json::String
-//                                                      (option_::value sub
-//                                                         /*~*/default: "") );
-//                                                  ( "dpopKey",
-//                                                    dpop_key_to_json key );
-//                                                ]))
-//                                     /* Refresh once right away. */
-//                                     (match google_refresh env initial {
-//                                      Error _ as error => error
-//                                      Ok(value) =>
-//                                          env.storage_set google_reconsent_key
-//                                            (crate::json::Bool(false));
-//                                          Ok (email, Value))))))
-//               /*~*/check_error: google_callback_error ()))
-// /* --- litellm browser sign-in (litellm.ts) --- */
-pub fn litellm_too_old() { panic!("RT-TODO: oauth_exec::litellm_too_old body not yet ported"); }
-//  "This LiteLLM proxy doesn't offer browser sign-in, which needs LiteLLM \
-//   v1.99.0 or later. Connect with a LiteLLM API key instead."
-pub fn litellm_post(env: RtAny, url: RtAny, json: RtAny, form: RtAny) { panic!("RT-TODO: oauth_exec::litellm_post body not yet ported"); }
-//  let mut headers =
-//    [ ("Accept", "application/json"); ("User-Agent", env.user_agent) ]
-//  let mut result =
-//    match (json, Form) {
-//    Some(json), _ =>
-//        post_json env url
-//          /*~*/headers: (("Content-Type", "application/json") /*RT-TODO: cons ::*/ , Headers)
-//          json
-//    None, Some(form) =>
-//        post_form env url
-//          /*~*/headers:
-//            (("Content-Type", "application/x-www-form-urlencoded") /*RT-TODO: cons ::*/ , Headers)
-//          form
-//    None, None => Error "empty"
-//  match result {
-//  Error _ as error => error
-//  Ok(response) =>
-//      if response.status >= 200 && response.status < 300 { Ok(response)
-//      } else {
-//        let error = |__arg0, detail| { oauth_error_fields response.body }
-//        let mut reason =
-//          match detail {
-//          Some(detail) => detail
-//          None => (
-//              match error {
-//              Some(error) => error
-//              None => format! "HTTP %d" response.status)
-//        Error
-//          (format! "LiteLLM refused the sign-in: %s" reason)
-pub fn litellm_authorize(env: RtAny, answer: RtAny) { panic!("RT-TODO: oauth_exec::litellm_authorize body not yet ported"); }
-//  let mut root =
-//    let mut candidates =
-//      [
-//        env.litellm_base_url;
-//        answer_string answer "baseURL";
-//        env.getenv "LITELLM_BASE_URL";
-//        env.getenv "LITELLM_PROXY_URL";
-//      ]
-//    list::find_map
-//      (|candidate|
-//        option::bind candidate (|url|
-//            crate::provider_plugins::gateway_url url "/v1"))
-//      candidates
-//  match root {
-//  None => Error "Enter your LiteLLM proxy URL"
-//  Some(root) => (
-//      let mut contract =
-//        match
-//          get env /*~*/url: (root + "/.well-known/litellm-cli-auth")
-//            /*~*/headers:
-//              [ ("Accept", "application/json"); ("User-Agent", env.user_agent) ]
-//        { // RT-TODO: with
-//        Error _ =>
-//            Error
-//              (format!
-//                 "Couldn't reach the LiteLLM proxy at %s. Check its URL and \
-//                  try again."
-//                 root)
-//        Ok(response) =>
-//            if response.status < 200 || response.status >= 300 {
-//              Error litellm_too_old
-//            } else {
-//              match json_of_body response.body {
-//              Some(json)
-//                when jint json "contract_version" = Some(1)
-//                     && jstring json "issuer" != None ->
-//                  let mut methods =
-//                    match crate::json::find "code_challenge_methods_supported" json {
-//                    Some (crate::json::Array(items)) =>
-//                        list::filter_map crate::json::as_string items
-//                    _ => []
-//                  if !(list_::mem "S256" methods) {
-//                    Error "This LiteLLM proxy doesn't support PKCE S256 sign-in"
-//                  } else {
-//                    let mut issuer = option::value (jstring json "issuer") /*~*/default: "";
-//                    if crate::provider_plugins::gateway_url issuer "/v1" != Some(root)
-//                    {
-//                      Error
-//                        (format!
-//                           "This LiteLLM proxy signs in at %s. Set that as \
-//                            its URL, then sign in again."
-//                           issuer)
-//                    } else {
-//                      let mut origin = option::value (origin_of root) /*~*/default: "";
-//                      let mut endpoints =
-//                        list::filter_map
-//                          (|key| jstring json key)
-//                          [
-//                            "authorization_endpoint";
-//                            "token_endpoint";
-//                            "registration_endpoint";
-//                            "revocation_endpoint";
-//                            "resource";
-//                          ]
-//                      let mut foreign =
-//                        list::filter
-//                          (|endpoint| origin_of endpoint != Some(origin))
-//                          endpoints
-//                      if foreign != [] {
-//                        Error
-//                          (format!
-//                             "LiteLLM's sign-in names endpoints outside %s: %s"
-//                             origin (String::concat ", " foreign))
-//                      } else { Ok(json)
-//              _ => Error litellm_too_old
-//      match contract {
-//      Error _ as error => error
-//      Ok(contract) => (
-//          let mut state = crate::mcp_remote::base64url (crate::mcp_remote::random_bytes 32);
-//          let mut verifier = crate::mcp_remote::new_code_verifier ();
-//          let mut challenge = crate::mcp_remote::code_challenge verifier;
-//          match listen_loopback /*~*/host: "127.0.0.1" /*~*/port: 0 /*~*/in_use: None {
-//          Error _ as error => error
-//          Ok(server) =>
-//              let mut redirect =
-//                format! "http://127.0.0.1:%d/callback" server.port
-//              let mut registration =
-//                litellm_post env
-//                  /*~*/url:
-//                    (option_::value (jstring contract "registration_endpoint")
-//                       /*~*/default: "")
-//                  /*~*/json:
-//                    (Some
-//                       (crate::json::Object
-//                          [
-//                            ("client_name", crate::json::String "opencode");
-//                            ( "redirect_uris",
-//                              crate::json::Array [ crate::json::String redirect ] ),
-//                            ( "grant_types",
-//                              crate::json::Array
-//                                [
-//                                  crate::json::String "authorization_code",
-//                                  crate::json::String "refresh_token",
-//                                ] );
-//                            ( "response_types",
-//                              crate::json::Array [ crate::json::String "code" ] ),
-//                            ( "token_endpoint_auth_method",
-//                              crate::json::String "none" ),
-//                          ]))
-//                  /*~*/form: None
-//              (match registration {
-//               Error _ as error =>
-//                   close_loopback server;
-//                   error
-//               Ok(response) => (
-//                   Option<Match>::bind (json_of_body response.body) (|json|
-//                         jstring json "client_id")
-//                   { // RT-TODO: with
-//                   None =>
-//                       close_loopback server;
-//                       Error "LiteLLM refused the sign-in: registration failed"
-//                   Some(client_id) =>
-//                       let mut received = ref None;
-//                       let mut held = ref None;
-//                       let handle = |request| {  };
-//                         if request.meth != "GET" || request.path != "/callback"
-//                         { request.respond 404 "text/plain" ""
-//                         } else { if param request.params "state" != Some(state)
-//                         {
-//                           request.respond 400 "text/html"
-//                             (page_error None "Invalid OAuth state")
-//                         } else {
-//                           let mut error =
-//                             match param request.params "error_description" {
-//                             Some(_) as error => error
-//                             None => param request.params "error"
-//                           match error {
-//                           Some(error) =>
-//                               request.respond 400 "text/html"
-//                                 (page_error (Some("LiteLLM")) error);
-//                               if *received = None {
-//                                 received = Some (Error error)
-//                           None => (
-//                               match param request.params "code" {
-//                               None =>
-//                                   request.respond 400 "text/plain"
-//                                     "Missing authorization code"
-//                               Some(code) =>
-//                                   if *received != None {
-//                                     request.respond 409 "text/plain"
-//                                       "OAuth callback already received"
-//                                   } else { {
-//                                     held = Some(request).respond;
-//                                     received = Some (Ok(code))
-//                                   })
-//                       let mut resource =
-//                         option::value (jstring contract "resource") /*~*/default: ""
-//                       let mut url =
-//                         option::value
-//                           (jstring contract "authorization_endpoint")
-//                           /*~*/default: ""
-//                         + "?"
-//                         + form_encode
-//                             [
-//                               ("response_type", "code");
-//                               ("client_id", ClientId);
-//                               ("redirect_uri", Redirect);
-//                               ("state", State);
-//                               ("code_challenge", Challenge);
-//                               ("code_challenge_method", "S256");
-//                               ("resource", Resource);
-//                             ]
-//                       let poll = || {  };
-//                         let drain = || {  };
-//                           match poll_loopback server {
-//                           Some(request) =>
-//                               handle request;
-//                               drain ()
-//                           None => ()
-//                         drain ();
-//                         match *received {
-//                         None => None
-//                         Some (Error message) => Some (Failed message)
-//                         Some (Ok(code)) => (
-//                             let mut result =
-//                               match
-//                                 litellm_post env
-//                                   /*~*/url:
-//                                     (option_::value
-//                                        (jstring contract "token_endpoint")
-//                                        /*~*/default: "")
-//                                   /*~*/json: None
-//                                   /*~*/form:
-//                                     (Some
-//                                        [
-//                                          ("grant_type", "authorization_code");
-//                                          ("code", Code);
-//                                          ("redirect_uri", Redirect);
-//                                          ("client_id", ClientId);
-//                                          ("code_verifier", Verifier);
-//                                          ("resource", Resource);
-//                                        ])
-//                               { // RT-TODO: with
-//                               Error _ as error => error
-//                               Ok(response) => (
-//                                   match json_of_body response.body {
-//                                   Some(json) => (
-//                                       match
-//                                         ( jstring json "access_token",
-//                                           jstring json "refresh_token",
-//                                           jint json "expires_in" )
-//                                       { // RT-TODO: with
-//                                       Some(access), Some(refresh), Some(expires_in)
-//                                         when expires_in > 0 ->
-//                                           let mut user_id =
-//                                             jstring json "user_id"
-//                                           let mut team_id =
-//                                             jstring json "team_id"
-//                                           let mut team_name =
-//                                             match team_id {
-//                                             None => None
-//                                             Some(team_id) => (
-//                                                 match
-//                                                   get env
-//                                                     /*~*/url:
-//                                                       (root
-//                                                       + "/team/info?team_id="
-//                                                       + url_encode team_id)
-//                                                     /*~*/headers:
-//                                                       [
-//                                                         ( "Accept",
-//                                                           "application/json" );
-//                                                         ( "Authorization",
-//                                                           "Bearer " + access );
-//                                                         ( "User-Agent",
-//                                                           env.user_agent );
-//                                                       ]
-//                                                 { // RT-TODO: with
-//                                                 Ok(response) => (
-//                                                     match
-//                                                       json_of_body
-//                                                         response.body
-//                                                     { // RT-TODO: with
-//                                                     Some(json) => (
-//                                                         match
-//                                                           crate::json::find
-//                                                             "team_info" json
-//                                                         { // RT-TODO: with
-//                                                         Some(info) =>
-//                                                             jstring info
-//                                                               "team_alias"
-//                                                         None => None)
-//                                                     None => None)
-//                                                 Error _ => None)
-//                                           let mut metadata =
-//                                             [
-//                                               ("baseURL", crate::json::String(root));
-//                                               ( "clientID",
-//                                                 crate::json::String client_id ),
-//                                               ( "tokenEndpoint",
-//                                                 crate::json::String
-//                                                   (option_::value
-//                                                      (jstring contract
-//                                                         "token_endpoint")
-//                                                      /*~*/default: "") );
-//                                               ( "revocationEndpoint",
-//                                                 crate::json::String
-//                                                   (option_::value
-//                                                      (jstring contract
-//                                                         "revocation_endpoint")
-//                                                      /*~*/default: "") );
-//                                               ("resource", crate::json::String(resource));
-//                                             ]
-//                                             /*RT-TODO: list append @*/ + (match user_id {
-//                                                Some(id) =>
-//                                                    [ ("userID", crate::json::String(id)) ]
-//                                                None => [])
-//                                             /*RT-TODO: list append @*/ + (match team_id {
-//                                                Some(id) =>
-//                                                    [ ("teamID", crate::json::String(id)) ]
-//                                                None => [])
-//                                             /*RT-TODO: list append @*/ +
-//                                             match team_name {
-//                                             Some(name) =>
-//                                                 [ ("teamName", crate::json::String(name)) ]
-//                                             None => []
-//                                           let mut label =
-//                                             let mut parts =
-//                                               list::filter_map
-//                                                 (|part| part)
-//                                                 [
-//                                                   user_id;
-//                                                   (match team_name {
-//                                                    Some(_) as name => name
-//                                                    None => team_id);
-//                                                 ]
-//                                             match parts {
-//                                             [] => None
-//                                             _ =>
-//                                                 Some
-//                                                   (String::concat " \xc2\xb7 "
-//                                                      parts)
-//                                           Ok
-//                                             ( label,
-//                                               oauth_credential
-//                                                 /*~*/method_id: "browser" refresh
-//                                                 access
-//                                                 /*~*/expires:
-//                                                   (env.now_ms ()
-//                                                   + (expires_in * 1000))
-//                                                 /*~*/metadata: (Some(metadata)) )
-//                                       _ =>
-//                                           Error
-//                                             "LiteLLM refused the sign-in: \
-//                                              invalid token response")
-//                                   None =>
-//                                       Error
-//                                         "LiteLLM refused the sign-in: invalid \
-//                                          token response")
-//                             (match *held {
-//                              Some(respond) =>
-//                                  respond
-//                                    (match result {
-//                                     Ok(_) => 200
-//                                     Error _ => 400)
-//                                    "text/html"
-//                                    (match result {
-//                                     Ok(_) => page_success (Some("LiteLLM"))
-//                                     Error message =>
-//                                         page_error (Some("LiteLLM")) message)
-//                              None => ());
-//                             close_loopback server;
-//                             match result {
-//                             Ok (label, Value) => Some (Settled (label, Value))
-//                             Error message => Some (Failed message))
-//                       Ok
-//                         (authorization /*~*/paste: true url
-//                            /*~*/instructions:
-//                              "Sign in to LiteLLM in your browser and approve \
-//                               OpenCode. This window will close automatically."
-//                            poll
-//                            /*~*/submit: (|text|
-//                              match pasted state text {
-//                              Error _ as error => error
-//                              Ok (Provider_error (_, Error)) =>
-//                                  if *received = None {
-//                                    received = Some (Error error);
-//                                  Ok ()
-//                              Ok (Code (_, Code)) =>
-//                                  if *received = None {
-//                                    received = Some (Ok(code));
-//                                  Ok ())
-//                            /*~*/cancel: (|| close_loopback server)
-//                            ())))))
-// /* --- digitalocean implicit (digitalocean.ts) --- */
+
+// IMF-fixdate: Wed, 21 Oct 2015 07:28:00 GMT -> epoch seconds.
+fn parse_http_date(date: &str) -> Option<i64> {
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let parts: Vec<&str> = date.trim().split(' ').filter(|part| !part.is_empty()).collect();
+    if parts.len() < 5 {
+        return None;
+    }
+    let day: i64 = parts[1].parse().ok()?;
+    let month = months.iter().position(|name| *name == parts[2])? as i64 + 1;
+    let year: i64 = parts[3].parse().ok()?;
+    let time: Vec<&str> = parts[4].split(':').collect();
+    if time.len() != 3 {
+        return None;
+    }
+    let hour: i64 = time[0].parse().ok()?;
+    let minute: i64 = time[1].parse().ok()?;
+    let second: i64 = time[2].parse().ok()?;
+    let days_before_year = |y: i64| {
+        let y = y - 1;
+        y * 365 + y / 4 - y / 100 + y / 400
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let days_before_month: i64 = month_days.iter().take((month - 1) as usize).sum();
+    let days = days_before_year(year) - days_before_year(1970) + days_before_month + day - 1;
+    Some(days * 86400 + hour * 3600 + minute * 60 + second)
+}
+
+pub fn google_post(
+    env: &Env,
+    form: &[(String, String)],
+    key: &DpopKey,
+    jti: &str,
+    nonce: Option<&str>,
+    iat: i64,
+) -> Result<GooglePost, String> {
+    let proof = dpop_proof(key, &google_token_url(), jti, iat, nonce)?;
+    let mut fields: Fields = form.to_vec();
+    fields.push(pair("client_id", &google_client_id()));
+    fields.push(pair("client_secret", &google_client_secret()));
+    let response = match post_form(
+        env,
+        &google_token_url(),
+        vec![
+            pair("DPoP", &proof),
+            pair("Content-Type", "application/x-www-form-urlencoded"),
+        ],
+        &fields,
+    ) {
+        Ok(response) => response,
+        Err(_) => return Err("Couldn't reach Google. Check your connection and try again.".to_string()),
+    };
+    let error = match json_of_body(&response.body) {
+        Some(json) => jstring(&json, "error"),
+        None => None,
+    };
+    Ok(GooglePost {
+        status: response.status,
+        tokens: if response.status == 200 { json_of_body(&response.body) } else { None },
+        error,
+        nonce: header(&response, "dpop-nonce"),
+        server_time: match header(&response, "date") {
+            None => None,
+            Some(date) => parse_http_date(&date),
+        },
+    })
+}
+
+pub fn google_refresh(env: &Env, value: &CredentialValue) -> Result<CredentialValue, String> {
+    let (refresh, metadata) = match value {
+        CredentialValue::OAuth { refresh, metadata: Some(metadata), .. } => {
+            (refresh.clone(), metadata.clone())
+        }
+        _ => return Err(format!("Sign in again to keep using your {}.", google_name())),
+    };
+    let key = match metadata.iter().find(|(k, _)| k == "dpopKey").map(|(_, v)| v) {
+        Some(json) => dpop_key_of_json(json),
+        None => None,
+    };
+    let key = match key {
+        Some(key) => key,
+        None => return Err(format!("Sign in again to keep using your {}.", google_name())),
+    };
+    let mut nonce = match metadata.iter().find(|(k, _)| k == "dpopNonce").map(|(_, v)| v) {
+        Some(Json::String(nonce)) => Some(nonce.clone()),
+        _ => None,
+    };
+    let mut iat: Option<i64> = None;
+    let form = vec![pair("grant_type", "refresh_token"), pair("refresh_token", &refresh)];
+    let attempt = |nonce: &Option<String>, iat: &Option<i64>| {
+        google_post(
+            env,
+            &form,
+            &key,
+            &crate::mcp_remote::base64url(&crate::mcp_remote::random_bytes(24)),
+            nonce.as_deref(),
+            iat.unwrap_or_else(|| (env.now_ms)() / 1000),
+        )
+    };
+    let mut result = attempt(&nonce, &iat)?;
+    let mut retries = 0;
+    loop {
+        if retries >= 2 {
+            break;
+        } else if result.error.as_deref() == Some("use_dpop_nonce")
+            && result.nonce.is_some()
+            && nonce != result.nonce
+        {
+            nonce = result.nonce.clone();
+            retries += 1;
+            result = attempt(&nonce, &iat)?;
+        } else if result.error.as_deref() == Some("invalid_dpop_proof")
+            && iat.is_none()
+            && result.server_time.is_some()
+        {
+            iat = result.server_time;
+            retries += 1;
+            result = attempt(&nonce, &iat)?;
+        } else {
+            break;
+        }
+    }
+    if result.error.as_deref() == Some("invalid_grant")
+        || result.error.as_deref() == Some("unauthorized_client")
+    {
+        return Err(format!(
+            "Your {} sign-in expired. Run /connect to sign in with Google again.",
+            google_name()
+        ));
+    }
+    let failed = |result: &GooglePost| {
+        format!(
+            "Google sign-in failed: {}",
+            result.error.clone().unwrap_or_else(|| format!("HTTP {}", result.status))
+        )
+    };
+    let tokens = match &result.tokens {
+        Some(tokens) => tokens,
+        None => return Err(failed(&result)),
+    };
+    let access = match jstring(tokens, "access_token") {
+        Some(access) => access,
+        None => return Err(failed(&result)),
+    };
+    let mut metadata: Metadata =
+        metadata.into_iter().filter(|(k, _)| k != "dpopNonce").collect();
+    if let Some(nonce) = result.nonce.clone().or(nonce) {
+        metadata.push(("dpopNonce".to_string(), Json::String(nonce)));
+    }
+    Ok(oauth_credential(
+        "google",
+        jstring(tokens, "refresh_token").unwrap_or(refresh),
+        access,
+        (env.now_ms)() + jint(tokens, "expires_in").unwrap_or(3600) * 1000,
+        Some(metadata),
+    ))
+}
+
+pub fn google_callback_error(params: &[(String, String)], _state: &str) -> Option<String> {
+    if param(params, "error").as_deref() == Some("access_denied") {
+        Some("Google sign-in was cancelled.".to_string())
+    } else if params.iter().any(|(k, _)| k == "error") {
+        Some("Google sign-in didn't finish. Try again.".to_string())
+    } else {
+        match param(params, "code") {
+            Some(code) if !code.trim().is_empty() => None,
+            _ => Some("Missing authorization code".to_string()),
+        }
+    }
+}
+
+pub fn google_authorize(env: &Rc<Env>) -> Result<Authorization, String> {
+    let reconsent = (env.storage_get)(&google_reconsent_key()) == Some(Json::Bool(true));
+    let nonce = crate::mcp_remote::new_state();
+    let key = dpop_generate()?;
+    let (flow, handle) = start_code_flow(
+        &google_name(),
+        "127.0.0.1",
+        0,
+        "/oauth2callback",
+        None,
+        true,
+        Rc::new(google_callback_error),
+        Rc::new(|params: &[(String, String)], _state: &str| {
+            param(params, "error").as_deref() == Some("access_denied")
+        }),
+    )?;
+    let mut fields = vec![
+        pair("client_id", &google_client_id()),
+        pair("redirect_uri", &flow.redirect),
+        pair("response_type", "code"),
+        pair("scope", &format!("openid email profile {}", google_quota_scope())),
+        pair("access_type", "offline"),
+        pair("code_challenge", &flow.challenge),
+        pair("code_challenge_method", "S256"),
+        pair("state", &flow.state),
+        pair("nonce", &nonce),
+    ];
+    if reconsent {
+        fields.push(pair("prompt", "consent"));
+    }
+    let url = format!("https://accounts.google.com/o/oauth2/v2/auth?{}", form_encode(&fields));
+    let exchange = {
+        let env = env.clone();
+        let verifier = flow.verifier.clone();
+        let redirect = flow.redirect.clone();
+        move |code: &str, _params: &[(String, String)]| -> Result<(Option<String>, CredentialValue), String> {
+            let jti = crate::mcp_remote::base64url(&crate::mcp_remote::sha256(code));
+            let result = google_post(
+                &env,
+                &[
+                    pair("grant_type", "authorization_code"),
+                    pair("code", code),
+                    pair("code_verifier", &verifier),
+                    pair("redirect_uri", &redirect),
+                ],
+                &key,
+                &jti,
+                None,
+                (env.now_ms)() / 1000,
+            )?;
+            let tokens = match &result.tokens {
+                Some(tokens) => tokens,
+                None => {
+                    return Err(format!(
+                        "Google sign-in failed: {}",
+                        result.error.clone().unwrap_or_else(|| format!("HTTP {}", result.status))
+                    ))
+                }
+            };
+            let refresh = match jstring(tokens, "refresh_token") {
+                Some(refresh) => refresh,
+                None => {
+                    (env.storage_set)(google_reconsent_key(), Json::Bool(true));
+                    return Err("Google didn't return a refresh token. Sign in again to approve access.".to_string());
+                }
+            };
+            let id_token = match jstring(tokens, "id_token") {
+                Some(id_token) => id_token,
+                None => return Err("Google didn't return the expected tokens. Sign in again.".to_string()),
+            };
+            let scope = jstring(tokens, "scope").unwrap_or_default();
+            if !scope.split(' ').any(|s| s == google_quota_scope()) {
+                return Err("Google didn't grant access to your plan. Sign in again and approve access.".to_string());
+            }
+            let claims = jwt_claims(&id_token);
+            let valid = match &claims {
+                Some(claims) => {
+                    (jstring(claims, "iss").as_deref() == Some("https://accounts.google.com")
+                        || jstring(claims, "iss").as_deref() == Some("accounts.google.com"))
+                        && jstring(claims, "aud") == Some(google_client_id())
+                        && jstring(claims, "nonce") == Some(nonce.clone())
+                        && match jint(claims, "exp") {
+                            Some(exp) => exp * 1000 >= (env.now_ms)() - 60_000,
+                            None => false,
+                        }
+                }
+                None => false,
+            };
+            if !valid {
+                return Err("Google returned an unexpected identity. Sign in again.".to_string());
+            }
+            let email = claims.as_ref().and_then(|claims| jstring(claims, "email"));
+            let sub = claims.as_ref().and_then(|claims| jstring(claims, "sub"));
+            let mut metadata: Metadata = Vec::new();
+            if let Some(email) = &email {
+                metadata.push(("email".to_string(), Json::String(email.clone())));
+            }
+            metadata.push(("sub".to_string(), Json::String(sub.unwrap_or_default())));
+            metadata.push(("dpopKey".to_string(), dpop_key_to_json(&key)));
+            let initial = oauth_credential(
+                "google",
+                refresh,
+                jstring(tokens, "access_token").unwrap_or_default(),
+                (env.now_ms)() + jint(tokens, "expires_in").unwrap_or(3600) * 1000,
+                Some(metadata),
+            );
+            // Refresh once right away.
+            let value = google_refresh(&env, &initial)?;
+            (env.storage_set)(google_reconsent_key(), Json::Bool(false));
+            Ok((email, value))
+        }
+    };
+    Ok(code_flow_authorization(
+        flow,
+        handle,
+        url,
+        "Complete Google sign-in in your browser.".to_string(),
+        Some("Requests on your Google AI Ultra plan follow Google's Unpaid Services Terms: Google logs prompts, code and responses to improve its models, including through human review. https://ai.google.dev/gemini-api/terms#unpaid-services".to_string()),
+        Rc::new(exchange),
+        Rc::new(google_callback_error),
+    ))
+}
+
+// --- litellm browser sign-in (litellm.ts) ---
+
+pub fn litellm_too_old() -> String {
+    "This LiteLLM proxy doesn't offer browser sign-in, which needs LiteLLM v1.99.0 or later. Connect with a LiteLLM API key instead.".to_string()
+}
+
+pub fn litellm_post(
+    env: &Env,
+    url: &str,
+    json: Option<&Json>,
+    form: Option<&[(String, String)]>,
+) -> Result<HttpResponse, String> {
+    let base = [pair("Accept", "application/json"), pair("User-Agent", &env.user_agent)];
+    let result = match (json, form) {
+        (Some(json), _) => {
+            let mut headers = vec![pair("Content-Type", "application/json")];
+            headers.extend(base);
+            post_json(env, url, headers, json)
+        }
+        (None, Some(form)) => {
+            let mut headers = vec![pair("Content-Type", "application/x-www-form-urlencoded")];
+            headers.extend(base);
+            post_form(env, url, headers, form)
+        }
+        (None, None) => Err("empty".to_string()),
+    };
+    let response = result?;
+    if response.status >= 200 && response.status < 300 {
+        Ok(response)
+    } else {
+        let (error, detail) = oauth_error_fields(&response.body);
+        let reason = match detail {
+            Some(detail) => detail,
+            None => match error {
+                Some(error) => error,
+                None => format!("HTTP {}", response.status),
+            },
+        };
+        Err(format!("LiteLLM refused the sign-in: {}", reason))
+    }
+}
+
+pub fn litellm_authorize(env: &Rc<Env>, answer: Option<&Answer>) -> Result<Authorization, String> {
+    let candidates = [
+        env.litellm_base_url.clone(),
+        answer_string(answer, "baseURL"),
+        (env.getenv)("LITELLM_BASE_URL"),
+        (env.getenv)("LITELLM_PROXY_URL"),
+    ];
+    let root = candidates.iter().find_map(|candidate| {
+        candidate.as_ref().and_then(|url| crate::provider_plugins::gateway_url(url, "/v1"))
+    });
+    let root = match root {
+        Some(root) => root,
+        None => return Err("Enter your LiteLLM proxy URL".to_string()),
+    };
+    let contract = {
+        let response = match get(
+            env,
+            &format!("{}/.well-known/litellm-cli-auth", root),
+            vec![pair("Accept", "application/json"), pair("User-Agent", &env.user_agent)],
+        ) {
+            Ok(response) => response,
+            Err(_) => {
+                return Err(format!(
+                    "Couldn't reach the LiteLLM proxy at {}. Check its URL and try again.",
+                    root
+                ))
+            }
+        };
+        if response.status < 200 || response.status >= 300 {
+            return Err(litellm_too_old());
+        }
+        match json_of_body(&response.body) {
+            Some(json)
+                if jint(&json, "contract_version") == Some(1)
+                    && jstring(&json, "issuer").is_some() =>
+            {
+                let methods: Vec<String> = match &json {
+                    Json::Object(fields) => match fields
+                        .iter()
+                        .find(|(k, _)| k == "code_challenge_methods_supported")
+                        .map(|(_, v)| v)
+                    {
+                        Some(Json::Array(items)) => items
+                            .iter()
+                            .filter_map(|item| match item {
+                                Json::String(text) => Some(text.clone()),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    },
+                    _ => Vec::new(),
+                };
+                if !methods.iter().any(|method| method == "S256") {
+                    return Err("This LiteLLM proxy doesn't support PKCE S256 sign-in".to_string());
+                }
+                let issuer = jstring(&json, "issuer").unwrap_or_default();
+                if crate::provider_plugins::gateway_url(&issuer, "/v1") != Some(root.clone()) {
+                    return Err(format!(
+                        "This LiteLLM proxy signs in at {}. Set that as its URL, then sign in again.",
+                        issuer
+                    ));
+                }
+                let origin = origin_of(&root).unwrap_or_default();
+                let endpoints: Vec<String> = [
+                    "authorization_endpoint",
+                    "token_endpoint",
+                    "registration_endpoint",
+                    "revocation_endpoint",
+                    "resource",
+                ]
+                .iter()
+                .filter_map(|key| jstring(&json, key))
+                .collect();
+                let foreign: Vec<String> = endpoints
+                    .into_iter()
+                    .filter(|endpoint| origin_of(endpoint) != Some(origin.clone()))
+                    .collect();
+                if !foreign.is_empty() {
+                    return Err(format!(
+                        "LiteLLM's sign-in names endpoints outside {}: {}",
+                        origin,
+                        foreign.join(", ")
+                    ));
+                }
+                json
+            }
+            _ => return Err(litellm_too_old()),
+        }
+    };
+    let state = crate::mcp_remote::base64url(&crate::mcp_remote::random_bytes(32));
+    let verifier = crate::mcp_remote::new_code_verifier();
+    let challenge = crate::mcp_remote::code_challenge(&verifier);
+    let server = Rc::new(listen_loopback("127.0.0.1", 0, None)?);
+    let redirect = format!("http://127.0.0.1:{}/callback", server.port);
+    let registration = litellm_post(
+        env,
+        &jstring(&contract, "registration_endpoint").unwrap_or_default(),
+        Some(&Json::Object(vec![
+            ("client_name".to_string(), Json::String("opencode".to_string())),
+            ("redirect_uris".to_string(), Json::Array(vec![Json::String(redirect.clone())])),
+            (
+                "grant_types".to_string(),
+                Json::Array(vec![
+                    Json::String("authorization_code".to_string()),
+                    Json::String("refresh_token".to_string()),
+                ]),
+            ),
+            ("response_types".to_string(), Json::Array(vec![Json::String("code".to_string())])),
+            ("token_endpoint_auth_method".to_string(), Json::String("none".to_string())),
+        ])),
+        None,
+    );
+    let response = match registration {
+        Ok(response) => response,
+        Err(error) => {
+            close_loopback(&server);
+            return Err(error);
+        }
+    };
+    let client_id = match json_of_body(&response.body).and_then(|json| jstring(&json, "client_id")) {
+        Some(client_id) => client_id,
+        None => {
+            close_loopback(&server);
+            return Err("LiteLLM refused the sign-in: registration failed".to_string());
+        }
+    };
+    let received: Rc<RefCell<Option<Result<String, String>>>> = Rc::new(RefCell::new(None));
+    let held: Rc<RefCell<Option<Rc<dyn Fn(i64, String, String)>>>> = Rc::new(RefCell::new(None));
+    let handle = {
+        let received = received.clone();
+        let held = held.clone();
+        let state = state.clone();
+        move |request: CallbackRequest| {
+            if request.meth != "GET" || request.path != "/callback" {
+                (request.respond)(404, "text/plain".to_string(), String::new());
+            } else if param(&request.params, "state") != Some(state.clone()) {
+                (request.respond)(400, "text/html".to_string(), page_error(None, "Invalid OAuth state"));
+            } else {
+                let error = match param(&request.params, "error_description") {
+                    Some(error) => Some(error),
+                    None => param(&request.params, "error"),
+                };
+                match error {
+                    Some(error) => {
+                        (request.respond)(400, "text/html".to_string(), page_error(Some("LiteLLM"), &error));
+                        if received.borrow().is_none() {
+                            *received.borrow_mut() = Some(Err(error));
+                        }
+                    }
+                    None => match param(&request.params, "code") {
+                        None => (request.respond)(400, "text/plain".to_string(), "Missing authorization code".to_string()),
+                        Some(code) => {
+                            if received.borrow().is_some() {
+                                (request.respond)(409, "text/plain".to_string(), "OAuth callback already received".to_string());
+                            } else {
+                                *held.borrow_mut() = Some(request.respond.clone());
+                                *received.borrow_mut() = Some(Ok(code));
+                            }
+                        }
+                    },
+                }
+            }
+        }
+    };
+    let handle = Rc::new(handle);
+    let resource = jstring(&contract, "resource").unwrap_or_default();
+    let url = format!(
+        "{}?{}",
+        jstring(&contract, "authorization_endpoint").unwrap_or_default(),
+        form_encode(&[
+            pair("response_type", "code"),
+            pair("client_id", &client_id),
+            pair("redirect_uri", &redirect),
+            pair("state", &state),
+            pair("code_challenge", &challenge),
+            pair("code_challenge_method", "S256"),
+            pair("resource", &resource),
+        ])
+    );
+    let poll = {
+        let received = received.clone();
+        let held = held.clone();
+        let server = server.clone();
+        let handle = handle.clone();
+        let env = env.clone();
+        let root = root.clone();
+        move || -> Option<Outcome> {
+            loop {
+                match poll_loopback(&server) {
+                    Some(request) => handle(request),
+                    None => break,
+                }
+            }
+            match received.borrow().clone() {
+                None => None,
+                Some(Err(message)) => Some(Outcome::Failed(message)),
+                Some(Ok(code)) => {
+                    let result = (|| -> Result<(Option<String>, CredentialValue), String> {
+                        let response = litellm_post(
+                            &env,
+                            &jstring(&contract, "token_endpoint").unwrap_or_default(),
+                            None,
+                            Some(&[
+                                pair("grant_type", "authorization_code"),
+                                pair("code", &code),
+                                pair("redirect_uri", &redirect),
+                                pair("client_id", &client_id),
+                                pair("code_verifier", &verifier),
+                                pair("resource", &resource),
+                            ]),
+                        )?;
+                        let json = match json_of_body(&response.body) {
+                            Some(json) => json,
+                            None => return Err("LiteLLM refused the sign-in: invalid token response".to_string()),
+                        };
+                        match (jstring(&json, "access_token"), jstring(&json, "refresh_token"), jint(&json, "expires_in")) {
+                            (Some(access), Some(refresh), Some(expires_in)) if expires_in > 0 => {
+                                let user_id = jstring(&json, "user_id");
+                                let team_id = jstring(&json, "team_id");
+                                let team_name = match &team_id {
+                                    None => None,
+                                    Some(team_id) => match get(
+                                        &env,
+                                        &format!("{}/team/info?team_id={}", root, url_encode(team_id)),
+                                        vec![
+                                            pair("Accept", "application/json"),
+                                            pair("Authorization", &format!("Bearer {}", access)),
+                                            pair("User-Agent", &env.user_agent),
+                                        ],
+                                    ) {
+                                        Ok(response) => match json_of_body(&response.body) {
+                                            Some(json) => match &json {
+                                                Json::Object(fields) => match fields
+                                                    .iter()
+                                                    .find(|(k, _)| k == "team_info")
+                                                    .map(|(_, v)| v)
+                                                {
+                                                    Some(info) => jstring(info, "team_alias"),
+                                                    None => None,
+                                                },
+                                                _ => None,
+                                            },
+                                            None => None,
+                                        },
+                                        Err(_) => None,
+                                    },
+                                };
+                                let mut metadata: Metadata = vec![
+                                    ("baseURL".to_string(), Json::String(root.clone())),
+                                    ("clientID".to_string(), Json::String(client_id.clone())),
+                                    ("tokenEndpoint".to_string(), Json::String(jstring(&contract, "token_endpoint").unwrap_or_default())),
+                                    ("revocationEndpoint".to_string(), Json::String(jstring(&contract, "revocation_endpoint").unwrap_or_default())),
+                                    ("resource".to_string(), Json::String(resource.clone())),
+                                ];
+                                if let Some(id) = &user_id {
+                                    metadata.push(("userID".to_string(), Json::String(id.clone())));
+                                }
+                                if let Some(id) = &team_id {
+                                    metadata.push(("teamID".to_string(), Json::String(id.clone())));
+                                }
+                                if let Some(name) = &team_name {
+                                    metadata.push(("teamName".to_string(), Json::String(name.clone())));
+                                }
+                                let parts: Vec<String> = [
+                                    user_id.clone(),
+                                    match &team_name {
+                                        Some(name) => Some(name.clone()),
+                                        None => team_id.clone(),
+                                    },
+                                ]
+                                .into_iter()
+                                .flatten()
+                                .collect();
+                                let label = if parts.is_empty() { None } else { Some(parts.join(" \u{b7} ")) };
+                                Ok((
+                                    label,
+                                    oauth_credential(
+                                        "browser",
+                                        refresh,
+                                        access,
+                                        (env.now_ms)() + expires_in * 1000,
+                                        Some(metadata),
+                                    ),
+                                ))
+                            }
+                            _ => Err("LiteLLM refused the sign-in: invalid token response".to_string()),
+                        }
+                    })();
+                    if let Some(respond) = held.borrow().as_ref() {
+                        respond(
+                            if result.is_ok() { 200 } else { 400 },
+                            "text/html".to_string(),
+                            match &result {
+                                Ok(_) => page_success(Some("LiteLLM")),
+                                Err(message) => page_error(Some("LiteLLM"), message),
+                            },
+                        );
+                    }
+                    close_loopback(&server);
+                    match result {
+                        Ok((label, value)) => Some(Outcome::Settled(label, value)),
+                        Err(message) => Some(Outcome::Failed(message)),
+                    }
+                }
+            }
+        }
+    };
+    let submit = {
+        let received = received.clone();
+        move |text: &str| -> Result<(), String> {
+            match pasted(&state, text) {
+                Err(error) => Err(error),
+                Ok(Pasted::Provider_error(_, error)) => {
+                    if received.borrow().is_none() {
+                        *received.borrow_mut() = Some(Err(error));
+                    }
+                    Ok(())
+                }
+                Ok(Pasted::Code(_, code)) => {
+                    if received.borrow().is_none() {
+                        *received.borrow_mut() = Some(Ok(code));
+                    }
+                    Ok(())
+                }
+            }
+        }
+    };
+    let cancel = {
+        let server = server.clone();
+        move || close_loopback(&server)
+    };
+    Ok(authorization(
+        None,
+        true,
+        None,
+        url,
+        "Sign in to LiteLLM in your browser and approve OpenCode. This window will close automatically.".to_string(),
+        Box::new(poll),
+        Some(Box::new(submit)),
+        Box::new(cancel),
+    ))
+}

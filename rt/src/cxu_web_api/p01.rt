@@ -1,843 +1,959 @@
-// Ported from lib/cxu_web_api.ml (ococ 0.1.249)
-// /* cxu front-end adapter (stage 2, user 2026-12-30): the
-//   copied cxu web front-end (plugins/cxu/web) speaks root
-//   paths (/api/session, /api/providers, /ws envelope RPC)
-//   that are not opencode's protocol. This module is the
-//   translation layer only: HTTP boot surface + WS envelope
-//   RPC + ococ event -> cxu notification projection, all
-//   backed by ococ's own handlers through [dispatch] (the
-//   caller supplies it; this module never opens HTTP to
-//   itself and never touches the system prompt --
-//   dynamicTools/developerInstructions from the front-end
-//   are swallowed, free-model prompt shape is a red line).
-//   Gating (enabled + cxu credential) is the caller's job;
-//   with the plugin off or no credential, native opencode
-//   behavior is untouched, including GET /api/session.
-//   Panel surfaces without a true ococ backing return empty
-//   shapes here and are listed as stubs in docs/CXU-WEB.md;
-//   no fake data is invented. */
-pub type RtAny = String; // RT-TODO: placeholder type
-pub struct Dispatch {
-    pub method_: RtAny,
-    pub path: RtAny,
-    pub query: Vec<(String, String)>, // RT-TODO: orig type Vec<(String , String)> 
-    pub body: RtAny,
-    pub rt_field_0: Option<(i64, RtAny)>, // RT-TODO: unnamed field, orig Option<(i64 , crate::json::Json)>
-//    /* --- small json helpers --- */
+// Ported from lib/cxu_web_api.ml (ococ 0.1.249).
+// cxu front-end adapter (stage 2, user 2026-12-30): the copied
+// cxu web front-end speaks root paths (/api/session,
+// /api/providers, /ws envelope RPC) that are not opencode's
+// protocol. This module is the translation layer only: HTTP
+// boot surface + WS envelope RPC + ococ event -> cxu
+// notification projection, all backed by ococ's own handlers
+// through [dispatch] (the caller supplies it; this module
+// never opens HTTP to itself and never touches the system
+// prompt -- dynamicTools/developerInstructions from the
+// front-end are swallowed, free-model prompt shape is a red
+// line). Gating (enabled + cxu credential) is the caller's
+// job; with the plugin off or no credential, native opencode
+// behavior is untouched, including GET /api/session. Panel
+// surfaces without a true ococ backing return empty shapes
+// here and are listed as stubs in docs/CXU-WEB.md; no fake
+// data is invented.
+use super::*;
+use crate::json::Json;
+use std::collections::HashMap;
+
+// method_ -> path -> query -> body -> (status, json) option
+pub type Dispatch =
+    dyn Fn(&str, &str, &[(String, String)], &str) -> Option<(i64, Json)>;
+
+// --- small json helpers ---
+
+pub fn jfind<'a>(name: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) =>
+            fields.iter().find(|(k, _)| k == name).map(|(_, v)| v),
+        _ => None,
+    }
 }
-pub fn str_field(name: RtAny, json: RtAny) { panic!("RT-TODO: cxu_web_api::str_field body not yet ported"); }
-//  match crate::json::find name json {
-//  Some (crate::json::String(value)) => Some(value)
-//  _ => None
-pub fn str_field_default(name: RtAny, default: RtAny, json: RtAny) { panic!("RT-TODO: cxu_web_api::str_field_default body not yet ported"); }
-//  option::value (str_field name json) default
-pub fn num(value: RtAny) { panic!("RT-TODO: cxu_web_api::num body not yet ported"); }
-//    crate::json::Number (format! "%.0f" value)
-pub fn now_s() { panic!("RT-TODO: cxu_web_api::now_s body not yet ported"); }
-//    unix::gettimeofday ()
-pub fn obj(fields: RtAny) { panic!("RT-TODO: cxu_web_api::obj body not yet ported"); }
-//    crate::json::Object(fields)
-pub fn s(value: RtAny) { panic!("RT-TODO: cxu_web_api::s body not yet ported"); }
-//    crate::json::String(value)
-pub fn opt_field(name: RtAny) { panic!("RT-TODO: cxu_web_api::opt_field body not yet ported"); }
-//    function
-//  Some(value) => [ (name, Value) ]
-//  None => []
-pub fn opt_str(name: RtAny) { panic!("RT-TODO: cxu_web_api::opt_str body not yet ported"); }
-//    function
-//  Some(value) => [ (name, crate::json::String(value)) ]
-//  None => []
-// /* --- credential gate --- */
-// /* The cxu credential is the state-file token: exchanged
-//   for the serve cookie at /cxu-web?token= entry, set as
-//   the cxu_web_token cookie on the shell, returned by
-//   GET /api/session, then carried by the front-end as the
-//   x-codex-ui-token header (HTTP) and ?token= (WS). Any of
-//   those three presentations counts; a plain native API
-//   client carries none and keeps native behavior. */
-pub fn credential_ok(headers: RtAny, query: RtAny) { panic!("RT-TODO: cxu_web_api::credential_ok body not yet ported"); }
-//  match crate::cxu_web::token () {
-//  None => false
-//  Some(expected) =>
-//      let matches = |candidate| {  };
-//        crate::server_auth::ct_equal candidate expected
-//      (Vec<Match>::assoc_opt "x-codex-ui-token" headers {
-//       Some(value) => matches value
-//       None => false)
-//      || (Vec<Match>::assoc_opt "token" query {
-//          Some(value) => matches value
-//          None => false)
-//      || (Vec<Match>::assoc_opt "cookie" headers {
-//          Some(cookie) =>
-//              String::split_on_char b';' cookie
-//              /*RT-TODO: pipe |>*/ list::exists (|part|
-//                     let mut part =
-//                       let trim_left = |i| {  };
-//                         if
-//                           i < String::length part
-//                           && (part[i] = b' ' || part[i] = b'\t')
-//                         { trim_left (i + 1)
-//                         } else { i
-//                       let mut start = trim_left 0;
-//                       String::sub part start
-//                         (String::length part - start)
-//                     match String::index_opt part b'=' {
-//                     Some(i) =>
-//                         String::sub part 0 i = "cxu_web_token"
-//                         && matches
-//                              (String::sub part (i + 1)
-//                                 (String::length part - i - 1))
-//                     None => false)
-//          None => false)
-// /* --- dispatch helpers --- */
-pub fn call(dispatch: RtAny, method_: RtAny, path: RtAny, query: Option<RtAny>) { panic!("RT-TODO: cxu_web_api::call body not yet ported"); }
-//    []) body: RtAny () =
-//  let mut body_text =
-//    match body { crate::json::Null -> "" | _ -> crate::json::Jsono_string body
-//  match dispatch method_ path query /*~*/body: body_text {
-//  None => Error ("no ococ route for " + method_ + " " + path)
-//  Some (status, Json) =>
-//      if status >= 200 && status < 300 {
-//        Ok
-//          (match crate::json::find "data" json {
-//           Some(data) => data
-//           None => json)
-//      } else {
-//        let mut message =
-//          match str_field "message" json {
-//          Some(message) => message
-//          None => (
-//              match str_field "error" json {
-//              Some(message) => message
-//              None =>
-//                  format! "ococ %s %s failed (%d)" method_
-//                    path status)
-//        Error message
-pub fn version_of(dispatch: RtAny) { panic!("RT-TODO: cxu_web_api::version_of body not yet ported"); }
-//  match call dispatch /*~*/method_: "GET" /*~*/path: "/api/info" () {
-//  Ok(info) => str_field_default "version" "2.6.6" info
-//  Error _ => "2.6.6"
-// /* --- thread projection --- */
-pub fn ms_to_s(json: RtAny) { panic!("RT-TODO: cxu_web_api::ms_to_s body not yet ported"); }
-//  match json {
-//  Some (crate::json::Number(text)) => (
-//      match float_of_string_opt text {
-//      Some(ms) => Some (num (ms / 1000.))
-//      None => None)
-//  _ => None
-// /* Decode a cxu sync provider entry id back to the relay
-//   provider/group the composer selects (cxu_common.entry_id:
-//   cxu-<len>-<provider>-<group>; auto entry cxu-auto-<len>-
-//   <provider>). Session model truth carries the entry id;
-//   without decoding, reopening a thread cannot restore its
-//   relay/group selection and the composer falls back to the
-//   default relay (user 2026-12-31 composer sync). */
-pub fn decode_relay_entry(provider_id: RtAny) { panic!("RT-TODO: cxu_web_api::decode_relay_entry body not yet ported"); }
-//  let parse_len = |text, start| {  };
-//    match String::index_from_opt text start b'-' {
-//    Some(dash) => (
-//        match
-//          int_of_string_opt
-//            (String::sub text start (dash - start))
-//        { // RT-TODO: with
-//        Some(len) if len > 0 && dash + 1 + len <= String::length text =>
-//            Some (len, dash + 1)
-//        _ => None)
-//    None => None
-//  let starts = |prefix| {  };
-//    String::length provider_id > String::length prefix
-//    && String::sub provider_id 0 (String::length prefix) = prefix
-//  if starts "cxu-auto-" {
-//    match parse_len provider_id 9 {
-//    Some (len, Start)
-//      when start + len = String::length provider_id ->
-//        Some (String::sub provider_id start len, None)
-//    _ => None
-//  } else { if starts "cxu-" {
-//    match parse_len provider_id 4 {
-//    Some (len, Start)
-//      when start + len < String::length provider_id
-//           && provider_id[start + len] = b'-' ->
-//        Some
-//          ( String::sub provider_id start len,
-//            Some
-//              (String::sub provider_id (start + len + 1)
-//                 (String::length provider_id - start - len - 1)) )
-//    _ => None
-//  } else { None
-pub fn thread_of_session(cli_backend: Option<RtAny>, session: RtAny) { panic!("RT-TODO: cxu_web_api::thread_of_session body not yet ported"); }
-//  let mut id = str_field_default "id" "" session;
-//  let mut title = str_field "title" session;
-//  let mut directory =
-//    match crate::json::find "location" session {
-//    Some(location) => str_field "directory" location
-//    None => None
-//  let mut time = crate::json::find "time" session;
-//  let mut created =
-//    option::bind time (|t| ms_to_s (crate::json::find "created" t))
-//  let mut updated =
-//    option::bind time (|t| ms_to_s (crate::json::find "updated" t))
-//  let mut archived =
-//    match time {
-//    Some(t) => crate::json::find "archived" t != None
-//    None => false
-//  let model = |__arg0, __arg1, variant| {  };
-//    match crate::json::find "model" session {
-//    Some(model) =>
-//        ( str_field "id" model,
-//          str_field "providerID" model,
-//          str_field "variant" model )
-//    None => (None, None, None)
-//  let relay_provider = |__arg0, relay_group| {  };
-//    match model_provider {
-//    Some(provider_id) => (
-//        match decode_relay_entry provider_id {
-//        Some (provider, Group) => (Some(provider), Group)
-//        None => (None, None))
-//    None => (None, None)
-//  /* ococ sessions live in the same store the TUI/mini use;
-//     the front-end history filter defaults to mini and drops
-//     threads without a cliBackend, so a session created in
-//     the web UI vanished from history after reload */
-//  let mut cli_backend =
-//    match cli_backend { Some(_) as value -> value | None -> Some("mini")
-//  obj
-//    ([ ("id", s id);
-//       ("status", s (if archived { "archived" } else { "idle"));
-//       ("historyMode", s "legacy") ]
-//    /*RT-TODO: list append @*/ + opt_str "name" title
-//    /*RT-TODO: list append @*/ + opt_str "title" title
-//    /*RT-TODO: list append @*/ + opt_str "preview" title
-//    /*RT-TODO: list append @*/ + opt_str "cwd" directory
-//    /*RT-TODO: list append @*/ + opt_field "createdAt" created
-//    /*RT-TODO: list append @*/ + opt_field "updatedAt" updated
-//    /*RT-TODO: list append @*/ + opt_field "recencyAt" updated
-//    /*RT-TODO: list append @*/ + opt_str "model" model
-//    /*RT-TODO: list append @*/ + opt_str "modelProvider" model_provider
-//    /*RT-TODO: list append @*/ + opt_str "providerId" relay_provider
-//    /*RT-TODO: list append @*/ + opt_str "groupId" relay_group
-//    /*RT-TODO: list append @*/ + opt_str "reasoningEffort" variant
-//    /*RT-TODO: list append @*/ + opt_str "cliBackend" cli_backend
-//    /*RT-TODO: list append @*/ + opt_str "parentThreadId" (str_field "parentID" session))
-// /* --- model resolution --- */
-// /* Relay group -> ococ provider entry id, mirroring the cxu
-//   plugin sync naming (cxu_common.entry_id): length-prefixed
-//   so provider/group splits cannot collide. */
-pub fn relay_entry_id(provider_id: RtAny, group_id: RtAny) { panic!("RT-TODO: cxu_web_api::relay_entry_id body not yet ported"); }
-//  format! "cxu-%d-%s-%s" (String::length provider_id)
-//    provider_id group_id
-pub fn relay_auto_entry_id(provider_id: RtAny) { panic!("RT-TODO: cxu_web_api::relay_auto_entry_id body not yet ported"); }
-//  format! "cxu-auto-%d-%s" (String::length provider_id)
-//    provider_id
-// /* Relay provider ids from the same cxu.json the TUI edits;
-//   a composer providerId outside this set is an opencode
-//   catalog provider (free/connected) and routes directly. */
-pub fn relay_provider_ids() { panic!("RT-TODO: cxu_web_api::relay_provider_ids body not yet ported"); }
-//  match crate::cxu_web::providers_json_public () {
-//  crate::json::Array(providers) =>
-//      list::filter_map (str_field "id") providers
-//  _ => []
-// /* Resolve the front-end's providerId/groupId/model/
-//   modelProvider/effort selection to an ococ model ref
-//   {id, providerID, variant?}. None means "leave the
-//   session default" rather than guessing a channel. */
-pub fn resolve_model(dispatch: RtAny, params: RtAny) { panic!("RT-TODO: cxu_web_api::resolve_model body not yet ported"); }
-//  let mut model = str_field "model" params;
-//  let mut provider_id = str_field "providerId" params;
-//  let mut group_id = str_field "groupId" params;
-//  let mut model_provider = str_field "modelProvider" params;
-//  let mut effort =
-//    match str_field "effort" params {
-//    Some(_) as value => value
-//    None => str_field "reasoningEffort" params
-//  let ref_of = |provider, model_id| {  };
-//    obj
-//      ([ ("id", s model_id); ("providerID", s provider) ]
-//      /*RT-TODO: list append @*/ + opt_str "variant" effort)
-//  match (provider_id, GroupId, Model) {
-//  Some(provider), Some(group), Some(model_id)
-//    when provider != "" && group != "" && model_id != "" ->
-//      Vec<If>::mem provider (relay_provider_ids ()) {
-//        Some
-//          (ref_of
-//             (if group = "auto" { relay_auto_entry_id provider
-//              } else { relay_entry_id provider group)
-//             model_id)
-//      } else {
-//        /* catalog provider (opencode free / connected in
-//           the TUI): the provider id is the route itself */
-//        Some (ref_of provider model_id)
-//  _, _, Some(model_id) if model_id != "" => (
-//      match String::index_opt model_id b'/' {
-//      Some(i) if i > 0 && i + 1 < String::length model_id =>
-//          Some
-//            (ref_of
-//               (String::sub model_id 0 i)
-//               (String::sub model_id (i + 1)
-//                  (String::length model_id - i - 1)))
-//      _ => (
-//          match model_provider {
-//          Some(provider) if provider != "" =>
-//              Some (ref_of provider model_id)
-//          _ => (
-//              /* bare model name: first catalog entry { // RT-TODO: with
-//                 that id wins; unknown names leave the
-//                 session default instead of failing */
-//              match
-//                call dispatch /*~*/method_: "GET" /*~*/path: "/api/model" ()
-//              { // RT-TODO: with
-//              Ok (crate::json::Array(models)) => (
-//                  Vec<Match>::find_opt
-//                      (|entry|
-//                        str_field "id" entry = Some(model_id))
-//                      models
-//                  { // RT-TODO: with
-//                  Some(entry) => (
-//                      match str_field "providerID" entry {
-//                      Some(provider) =>
-//                          Some (ref_of provider model_id)
-//                      None => None)
-//                  None => None)
-//              _ => None)))
-//  _ => None
-// /* --- message -> turn/item projection (history) --- */
-pub fn tool_item_type(name: RtAny) { panic!("RT-TODO: cxu_web_api::tool_item_type body not yet ported"); }
-//  match name {
-//  "bash" | "shell" => "commandExecution"
-//  "edit" | "write" | "apply_patch" | "patch" => "fileChange"
-//  _ => "toolCall"
-pub fn tool_output_text(content: RtAny) { panic!("RT-TODO: cxu_web_api::tool_output_text body not yet ported"); }
-//  match content {
-//  Some (crate::json::Array(items)) =>
-//      items
-//      /*RT-TODO: pipe |>*/ list::filter_map (|item|
-//             match str_field "type" item {
-//             Some("text") => str_field "text" item
-//             _ => None)
-//      /*RT-TODO: pipe |>*/ String::concat "\n"
-//  _ => ""
-pub fn item_of_content(message_id: RtAny, index: RtAny, content: RtAny) { panic!("RT-TODO: cxu_web_api::item_of_content body not yet ported"); }
-//  let mut fallback_id =
-//    format! "%s:%d" message_id index
-//  match str_field "type" content {
-//  Some("text") =>
-//      Some
-//        (obj
-//           [ ("id", s fallback_id);
-//             ("type", s "agentMessage");
-//             ("status", s "completed");
-//             ("text", s (str_field_default "text" "" content)) ])
-//  Some("reasoning") =>
-//      Some
-//        (obj
-//           [ ("id", s fallback_id);
-//             ("type", s "reasoning");
-//             ("status", s "completed");
-//             ("text", s (str_field_default "text" "" content)) ])
-//  Some("tool") =>
-//      let mut name = str_field_default "name" "tool" content;
-//      let mut state = crate::json::find "state" content;
-//      let mut status =
-//        Option<Match>::bind state (str_field "status") {
-//        Some("completed") => "completed"
-//        Some("error") => "failed"
-//        _ => "inProgress"
-//      let mut input =
-//        option::bind state (crate::json::find "input")
-//      let mut output =
-//        tool_output_text
-//          (option_::bind state (crate::json::find "content"))
-//      Some
-//        (obj
-//           ([ ("id", s (str_field_default "id" fallback_id content));
-//              ("type", s (tool_item_type name));
-//              ("status", s status);
-//              ("tool", s name);
-//              ("name", s name) ]
-//           /*RT-TODO: list append @*/ + opt_field "arguments" input
-//           /*RT-TODO: list append @*/ + (match input {
-//              Some(input) => (
-//                  match str_field "command" input {
-//                  Some(command) => [ ("command", s command) ]
-//                  None => [])
-//              None => [])
-//           /*RT-TODO: list append @*/ + (if output != "" {
-//                [ ("output", s output);
-//                  ("aggregatedOutput", s output) ]
-//              } else { [])
-//           /*RT-TODO: list append @*/ + (Option<Match>::bind state (crate::json::find "error")
-//              { // RT-TODO: with
-//              Some(error) =>
-//                  [ ( "error",
-//                      obj
-//                        [ ( "message",
-//                            s
-//                              (str_field_default "message"
-//                                 "tool failed" error) ) ] ) ]
-//              None => [])))
-//  Some("compaction") =>
-//      Some
-//        (obj
-//           [ ("id", s fallback_id);
-//             ("type", s "contextCompaction");
-//             ("status", s "completed") ])
-//  _ => None
-// /* One user message opens a turn; following assistant
-//   messages' content items belong to it. Turn id is the
-//   user message id, the same id turn/start returns, so
-//   live notifications and history agree. */
-pub fn turns_of_messages(messages: RtAny) { panic!("RT-TODO: cxu_web_api::turns_of_messages body not yet ported"); }
-//  let mut turns = ref [];
-//  let mut current = ref None;
-//  let flush = || {  };
-//    match *current {
-//    Some (id, Started, Items) =>
-//        turns =
-//          obj
-//            ([ ("id", s id); ("status", s "completed");
-//               ("items", crate::json::Array (list_::rev items)) ]
-//            /*RT-TODO: list append @*/ + opt_field "startedAt" started)
-//          /*RT-TODO: cons ::*/ , *turns;
-//        current = None
-//    None => Vec<()>::iter
-//    (|message|
-//      let mut id = str_field_default "id" "" message;
-//      let mut created =
-//        match crate::json::find "time" message {
-//        Some(time) => ms_to_s (crate::json::find "created" time)
-//        None => None
-//      match str_field "type" message {
-//      Some("user") =>
-//          flush ();
-//          let mut item =
-//            obj
-//              [ ("id", s id);
-//                ("type", s "userMessage");
-//                ("status", s "completed");
-//                ("text", s (str_field_default "text" "" message));
-//                ( "content",
-//                  crate::json::Array
-//                    [ obj
-//                        [ ("type", s "text");
-//                          ( "text",
-//                            s (str_field_default "text" "" message) )
-//                        ] ] ) ]
-//          current = Some (id, Created, [ item ])
-//      Some("assistant") =>
-//          let mut items =
-//            match crate::json::find "content" message {
-//            Some (crate::json::Array(contents)) =>
-//                list::filter_map
-//                  (|index, content|
-//                    item_of_content /*~*/message_id: id index content)
-//                  (list_::mapi (fun i c -> (i, c)) contents)
-//            _ => []
-//          (match *current {
-//           Some (turn_id, Started, Existing) =>
-//               current =
-//                 Some (turn_id, Started, list_::rev items /*RT-TODO: list append @*/ + existing)
-//           None =>
-//               current = Some (id, Created, list_::rev items))
-//      _ => ())
-//    messages;
-//  flush ();
-//  list::rev *turns
-pub fn fetch_messages(dispatch: RtAny, session_id: RtAny) { panic!("RT-TODO: cxu_web_api::fetch_messages body not yet ported"); }
-//  /* message list caps limit at 200; walk the next cursor
-//     for longer histories (bounded, history view only) */
-//  let go = |cursor, Acc, pages| {  };
-//    if pages <= 0 { Ok (list_::rev acc)
-//    } else {
-//      let mut query =
-//        [ ("limit", "200"); ("order", "asc") ]
-//        /*RT-TODO: list append @*/ + (match cursor {
-//           Some(cursor) => [ ("cursor", Cursor) ]
-//           None => [])
-//      match
-//        dispatch /*~*/method_: "GET"
-//          /*~*/path: ("/api/session/" + session_id + "/message")
-//          query /*~*/body: ""
-//      { // RT-TODO: with
-//      Some (status, Json) if status >= 200 && status < 300 => (
-//          let mut data =
-//            match crate::json::find "data" json {
-//            Some (crate::json::Array(items)) => items
-//            _ => []
-//          let mut next =
-//            match crate::json::find "cursor" json {
-//            Some(cursor) => str_field "next" cursor
-//            None => None
-//          let mut acc = list::rev data /*RT-TODO: list append @*/ + acc;
-//          match next {
-//          Some(next) if data != [] && list::length data >= 200 =>
-//              go (Some(next)) acc (pages - 1)
-//          _ => Ok (list_::rev acc))
-//      Some (status, Json) =>
-//          Error
-//            (format! "message list failed (%d): %s" status
-//               (str_field_default "message" "" json))
-//      None => Error "no ococ route for message list"
-//  go None [] 25
-// /* --- RPC --- */
-// /* Turn ids are user message ids. The adapter mints the
-//   prompt id itself so the turn id is known (and registered
-//   for event translation) before admission. */
-pub fn mint_turn_id() { panic!("RT-TODO: cxu_web_api::mint_turn_id body not yet ported"); }
-//  format! "msg_cxu%013.0f%04d" (now_s () * 1000.)
-//    (random::i64 10000)
+
+pub fn jclone(json: &Json) -> Json {
+    match json {
+        Json::Null => Json::Null,
+        Json::Bool(b) => Json::Bool(*b),
+        Json::Number(n) => Json::Number(n.clone()),
+        Json::String(v) => Json::String(v.clone()),
+        Json::Array(items) =>
+            Json::Array(items.iter().map(jclone).collect()),
+        Json::Object(fields) => Json::Object(
+            fields.iter().map(|(k, v)| (k.clone(), jclone(v))).collect()),
+    }
+}
+
+pub fn as_float(json: &Json) -> Option<f64> {
+    match json {
+        Json::Number(raw) => raw.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+pub fn as_int(json: &Json) -> Option<i64> {
+    match as_float(json) {
+        Some(f) if f.fract() == 0.0 && f.abs() < 9.007199254740992e15 =>
+            Some(f as i64),
+        _ => None,
+    }
+}
+
+pub fn str_field(name: &str, json: &Json) -> Option<String> {
+    match jfind(name, json) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn str_field_default(name: &str, default: &str, json: &Json) -> String {
+    str_field(name, json).unwrap_or_else(|| default.to_string())
+}
+
+// Printf "%.0f"
+pub fn num(value: f64) -> Json { Json::Number(format!("{:.0}", value)) }
+
+pub fn now_s() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+pub fn obj(fields: Vec<(String, Json)>) -> Json { Json::Object(fields) }
+pub fn s(value: &str) -> Json { Json::String(value.to_string()) }
+pub fn fld(name: &str, value: Json) -> (String, Json) {
+    (name.to_string(), value)
+}
+
+pub fn opt_field(name: &str, value: Option<Json>) -> Vec<(String, Json)> {
+    match value { Some(v) => vec![fld(name, v)], None => vec![] }
+}
+
+pub fn opt_str(name: &str, value: Option<String>) -> Vec<(String, Json)> {
+    match value { Some(v) => vec![fld(name, s(&v))], None => vec![] }
+}
+
+pub fn assoc_opt<'a>(name: &str, pairs: &'a [(String, String)])
+    -> Option<&'a str> {
+    pairs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+}
+
+// OCaml String.trim (space, \t, \n, \r, \012)
+pub fn trim(text: &str) -> &str {
+    text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c'))
+}
+
+// Printf "%g" (6 significant digits)
+pub fn fmt_g(value: f64) -> String {
+    if value == 0.0 { return "0".to_string(); }
+    if !value.is_finite() {
+        return if value.is_nan() { "nan".to_string() }
+            else if value > 0.0 { "inf".to_string() }
+            else { "-inf".to_string() };
+    }
+    let exp = value.abs().log10().floor() as i32;
+    if exp < -4 || exp >= 6 {
+        let text = format!("{:.5e}", value);
+        let (mant, e) = text.split_once('e').unwrap();
+        let mant = mant.trim_end_matches('0').trim_end_matches('.');
+        let e: i32 = e.parse().unwrap_or(0);
+        format!("{}e{}{:02}", mant, if e < 0 { "-" } else { "+" }, e.abs())
+    } else {
+        let decimals = (5 - exp).max(0) as usize;
+        let text = format!("{:.*}", decimals, value);
+        if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else { text }
+    }
+}
+
+// Filename.concat / basename / dirname (Unix)
+pub fn concat(dir: &str, name: &str) -> String {
+    if dir.is_empty() { name.to_string() }
+    else if dir.ends_with('/') { format!("{}{}", dir, name) }
+    else { format!("{}/{}", dir, name) }
+}
+pub fn basename(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() { return "/".to_string(); }
+    match trimmed.rfind('/') {
+        Some(i) => trimmed[i + 1..].to_string(),
+        None => trimmed.to_string(),
+    }
+}
+pub fn dirname(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() { return "/".to_string(); }
+    match trimmed.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => trimmed[..i].to_string(),
+    }
+}
+pub fn getcwd() -> String {
+    std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| ".".to_string())
+}
+
+// --- credential gate ---
+
+// The cxu credential is the state-file token: exchanged for
+// the serve cookie at /cxu-web?token= entry, set as the
+// cxu_web_token cookie on the shell, returned by
+// GET /api/session, then carried by the front-end as the
+// x-codex-ui-token header (HTTP) and ?token= (WS). Any of
+// those three presentations counts; a plain native API
+// client carries none and keeps native behavior.
+pub fn credential_ok(headers: &[(String, String)],
+                     query: &[(String, String)]) -> bool {
+    let expected = match crate::cxu_web::token() {
+        None => return false,
+        Some(expected) => expected,
+    };
+    let matches = |candidate: &str| {
+        crate::server_auth::ct_equal(candidate, &expected)
+    };
+    assoc_opt("x-codex-ui-token", headers).map_or(false, matches)
+        || assoc_opt("token", query).map_or(false, matches)
+        || match assoc_opt("cookie", headers) {
+            Some(cookie) => cookie.split(';').any(|part| {
+                let part = part.trim_start_matches(|c| c == ' ' || c == '\t');
+                match part.find('=') {
+                    Some(i) => &part[..i] == "cxu_web_token"
+                        && matches(&part[i + 1..]),
+                    None => false,
+                }
+            }),
+            None => false,
+        }
+}
+
+// --- dispatch helpers ---
+
+pub fn call(dispatch: &Dispatch, method_: &str, path: &str,
+            query: &[(String, String)], body: Json)
+    -> Result<Json, String> {
+    let body_text = match &body {
+        Json::Null => String::new(),
+        _ => crate::json::to_string(jclone(&body)),
+    };
+    match dispatch(method_, path, query, &body_text) {
+        None => Err(format!("no ococ route for {} {}", method_, path)),
+        Some((status, json)) => {
+            if (200..300).contains(&status) {
+                Ok(match jfind("data", &json) {
+                    Some(data) => jclone(data),
+                    None => json,
+                })
+            } else {
+                Err(str_field("message", &json)
+                    .or_else(|| str_field("error", &json))
+                    .unwrap_or_else(|| format!(
+                        "ococ {} {} failed ({})", method_, path, status)))
+            }
+        }
+    }
+}
+
+pub fn version_of(dispatch: &Dispatch) -> String {
+    match call(dispatch, "GET", "/api/info", &[], Json::Null) {
+        Ok(info) => str_field_default("version", "2.6.6", &info),
+        Err(_) => "2.6.6".to_string(),
+    }
+}
+
+// --- thread projection ---
+
+pub fn ms_to_s(json: Option<&Json>) -> Option<Json> {
+    match json {
+        Some(Json::Number(text)) =>
+            text.parse::<f64>().ok().map(|ms| num(ms / 1000.0)),
+        _ => None,
+    }
+}
+
+// Decode a cxu sync provider entry id back to the relay
+// provider/group the composer selects (cxu_common.entry_id:
+// cxu-<len>-<provider>-<group>; auto entry
+// cxu-auto-<len>-<provider>). Session model truth carries
+// the entry id; without decoding, reopening a thread cannot
+// restore its relay/group selection and the composer falls
+// back to the default relay (user 2026-12-31 composer sync).
+pub fn decode_relay_entry(provider_id: &str)
+    -> Option<(String, Option<String>)> {
+    fn parse_len(text: &str, start: usize) -> Option<(usize, usize)> {
+        let dash = text[start..].find('-')? + start;
+        let len: i64 = text[start..dash].parse().ok()?;
+        if len > 0 && dash + 1 + len as usize <= text.len() {
+            Some((len as usize, dash + 1))
+        } else { None }
+    }
+    let starts = |prefix: &str| {
+        provider_id.len() > prefix.len()
+            && &provider_id[..prefix.len()] == prefix
+    };
+    if starts("cxu-auto-") {
+        match parse_len(provider_id, 9) {
+            Some((len, start)) if start + len == provider_id.len() =>
+                Some((provider_id[start..start + len].to_string(), None)),
+            _ => None,
+        }
+    } else if starts("cxu-") {
+        match parse_len(provider_id, 4) {
+            Some((len, start))
+                if start + len < provider_id.len()
+                    && provider_id.as_bytes()[start + len] == b'-' =>
+                Some((provider_id[start..start + len].to_string(),
+                      Some(provider_id[start + len + 1..].to_string()))),
+            _ => None,
+        }
+    } else { None }
+}
+
+pub fn thread_of_session(cli_backend: Option<String>, session: &Json)
+    -> Json {
+    let id = str_field_default("id", "", session);
+    let title = str_field("title", session);
+    let directory = jfind("location", session)
+        .and_then(|location| str_field("directory", location));
+    let time = jfind("time", session);
+    let created = time.and_then(|t| ms_to_s(jfind("created", t)));
+    let updated = time.and_then(|t| ms_to_s(jfind("updated", t)));
+    let archived = match time {
+        Some(t) => jfind("archived", t).is_some(),
+        None => false,
+    };
+    let (model, model_provider, variant) = match jfind("model", session) {
+        Some(model) => (str_field("id", model),
+                        str_field("providerID", model),
+                        str_field("variant", model)),
+        None => (None, None, None),
+    };
+    let (relay_provider, relay_group) = match &model_provider {
+        Some(provider_id) => match decode_relay_entry(provider_id) {
+            Some((provider, group)) => (Some(provider), group),
+            None => (None, None),
+        },
+        None => (None, None),
+    };
+    // ococ sessions live in the same store the TUI/mini use;
+    // the front-end history filter defaults to mini and drops
+    // threads without a cliBackend, so a session created in
+    // the web UI vanished from history after reload
+    let cli_backend = match cli_backend {
+        Some(_) => cli_backend,
+        None => Some("mini".to_string()),
+    };
+    let mut fields = vec![
+        fld("id", s(&id)),
+        fld("status", s(if archived { "archived" } else { "idle" })),
+        fld("historyMode", s("legacy")),
+    ];
+    fields.extend(opt_str("name", title.clone()));
+    fields.extend(opt_str("title", title.clone()));
+    fields.extend(opt_str("preview", title));
+    fields.extend(opt_str("cwd", directory));
+    fields.extend(opt_field("createdAt", created));
+    fields.extend(opt_field("updatedAt", updated.clone()));
+    fields.extend(opt_field("recencyAt", updated));
+    fields.extend(opt_str("model", model));
+    fields.extend(opt_str("modelProvider", model_provider));
+    fields.extend(opt_str("providerId", relay_provider));
+    fields.extend(opt_str("groupId", relay_group));
+    fields.extend(opt_str("reasoningEffort", variant));
+    fields.extend(opt_str("cliBackend", cli_backend));
+    fields.extend(opt_str("parentThreadId",
+                          str_field("parentID", session)));
+    obj(fields)
+}
+
+// --- model resolution ---
+
+// Relay group -> ococ provider entry id, mirroring the cxu
+// plugin sync naming (cxu_common.entry_id): length-prefixed
+// so provider/group splits cannot collide.
+pub fn relay_entry_id(provider_id: &str, group_id: &str) -> String {
+    format!("cxu-{}-{}-{}", provider_id.len(), provider_id, group_id)
+}
+pub fn relay_auto_entry_id(provider_id: &str) -> String {
+    format!("cxu-auto-{}-{}", provider_id.len(), provider_id)
+}
+
+// Relay provider ids from the same cxu.json the TUI edits;
+// a composer providerId outside this set is an opencode
+// catalog provider (free/connected) and routes directly.
+pub fn relay_provider_ids() -> Vec<String> {
+    match crate::cxu_web::providers_json_public() {
+        Json::Array(providers) => providers.iter()
+            .filter_map(|p| str_field("id", p)).collect(),
+        _ => vec![],
+    }
+}
+
+// Resolve the front-end's providerId/groupId/model/
+// modelProvider/effort selection to an ococ model ref
+// {id, providerID, variant?}. None means "leave the
+// session default" rather than guessing a channel.
+pub fn resolve_model(dispatch: &Dispatch, params: &Json) -> Option<Json> {
+    let model = str_field("model", params);
+    let provider_id = str_field("providerId", params);
+    let group_id = str_field("groupId", params);
+    let model_provider = str_field("modelProvider", params);
+    let effort = str_field("effort", params)
+        .or_else(|| str_field("reasoningEffort", params));
+    let ref_of = |provider: &str, model_id: &str| {
+        let mut fields = vec![fld("id", s(model_id)),
+                              fld("providerID", s(provider))];
+        fields.extend(opt_str("variant", effort.clone()));
+        obj(fields)
+    };
+    match (&provider_id, &group_id, &model) {
+        (Some(provider), Some(group), Some(model_id))
+            if !provider.is_empty() && !group.is_empty()
+                && !model_id.is_empty() => {
+            if relay_provider_ids().iter().any(|id| id == provider) {
+                Some(ref_of(
+                    &(if group == "auto" {
+                        relay_auto_entry_id(provider)
+                    } else { relay_entry_id(provider, group) }),
+                    model_id))
+            } else {
+                // catalog provider (opencode free / connected
+                // in the TUI): the provider id is the route
+                Some(ref_of(provider, model_id))
+            }
+        }
+        (_, _, Some(model_id)) if !model_id.is_empty() => {
+            match model_id.find('/') {
+                Some(i) if i > 0 && i + 1 < model_id.len() =>
+                    Some(ref_of(&model_id[..i], &model_id[i + 1..])),
+                _ => match &model_provider {
+                    Some(provider) if !provider.is_empty() =>
+                        Some(ref_of(provider, model_id)),
+                    _ => {
+                        // bare model name: first catalog entry
+                        // with that id wins; unknown names
+                        // leave the session default
+                        match call(dispatch, "GET", "/api/model",
+                                   &[], Json::Null) {
+                            Ok(Json::Array(models)) => models.iter()
+                                .find(|entry| str_field("id", entry)
+                                    .as_deref() == Some(model_id.as_str()))
+                                .and_then(|entry|
+                                    str_field("providerID", entry))
+                                .map(|provider|
+                                    ref_of(&provider, model_id)),
+                            _ => None,
+                        }
+                    }
+                },
+            }
+        }
+        _ => None,
+    }
+}
+
+// --- message -> turn/item projection (history) ---
+
+pub fn tool_item_type(name: &str) -> &'static str {
+    match name {
+        "bash" | "shell" => "commandExecution",
+        "edit" | "write" | "apply_patch" | "patch" => "fileChange",
+        _ => "toolCall",
+    }
+}
+
+pub fn tool_output_text(content: Option<&Json>) -> String {
+    match content {
+        Some(Json::Array(items)) => items.iter()
+            .filter_map(|item| match str_field("type", item).as_deref() {
+                Some("text") => str_field("text", item),
+                _ => None,
+            }).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+
+pub fn item_of_content(message_id: &str, index: i64, content: &Json)
+    -> Option<Json> {
+    let fallback_id = format!("{}:{}", message_id, index);
+    match str_field("type", content).as_deref() {
+        Some("text") => Some(obj(vec![
+            fld("id", s(&fallback_id)),
+            fld("type", s("agentMessage")),
+            fld("status", s("completed")),
+            fld("text", s(&str_field_default("text", "", content))),
+        ])),
+        Some("reasoning") => Some(obj(vec![
+            fld("id", s(&fallback_id)),
+            fld("type", s("reasoning")),
+            fld("status", s("completed")),
+            fld("text", s(&str_field_default("text", "", content))),
+        ])),
+        Some("tool") => {
+            let name = str_field_default("name", "tool", content);
+            let state = jfind("state", content);
+            let status = match state
+                .and_then(|st| str_field("status", st)).as_deref() {
+                Some("completed") => "completed",
+                Some("error") => "failed",
+                _ => "inProgress",
+            };
+            let input = state.and_then(|st| jfind("input", st));
+            let output = tool_output_text(
+                state.and_then(|st| jfind("content", st)));
+            let mut fields = vec![
+                fld("id", s(&str_field_default("id", &fallback_id,
+                                               content))),
+                fld("type", s(tool_item_type(&name))),
+                fld("status", s(status)),
+                fld("tool", s(&name)),
+                fld("name", s(&name)),
+            ];
+            fields.extend(opt_field("arguments",
+                                    input.map(jclone)));
+            if let Some(command) = input
+                .and_then(|input| str_field("command", input)) {
+                fields.push(fld("command", s(&command)));
+            }
+            if !output.is_empty() {
+                fields.push(fld("output", s(&output)));
+                fields.push(fld("aggregatedOutput", s(&output)));
+            }
+            if let Some(error) = state.and_then(|st| jfind("error", st)) {
+                fields.push(fld("error", obj(vec![fld("message", s(
+                    &str_field_default("message", "tool failed",
+                                       error)))])));
+            }
+            Some(obj(fields))
+        }
+        Some("compaction") => Some(obj(vec![
+            fld("id", s(&fallback_id)),
+            fld("type", s("contextCompaction")),
+            fld("status", s("completed")),
+        ])),
+        _ => None,
+    }
+}
+
+// One user message opens a turn; following assistant
+// messages' content items belong to it. Turn id is the
+// user message id, the same id turn/start returns, so
+// live notifications and history agree.
+pub fn turns_of_messages(messages: &[Json]) -> Vec<Json> {
+    let mut turns: Vec<Json> = vec![];
+    let mut current: Option<(String, Option<Json>, Vec<Json>)> = None;
+    fn flush(turns: &mut Vec<Json>,
+             current: &mut Option<(String, Option<Json>, Vec<Json>)>) {
+        if let Some((id, started, items)) = current.take() {
+            let mut fields = vec![
+                fld("id", s(&id)),
+                fld("status", s("completed")),
+                fld("items", Json::Array(items)),
+            ];
+            fields.extend(opt_field("startedAt", started));
+            turns.push(obj(fields));
+        }
+    }
+    for message in messages {
+        let id = str_field_default("id", "", message);
+        let created = jfind("time", message)
+            .and_then(|time| ms_to_s(jfind("created", time)));
+        match str_field("type", message).as_deref() {
+            Some("user") => {
+                flush(&mut turns, &mut current);
+                let text = str_field_default("text", "", message);
+                let item = obj(vec![
+                    fld("id", s(&id)),
+                    fld("type", s("userMessage")),
+                    fld("status", s("completed")),
+                    fld("text", s(&text)),
+                    fld("content", Json::Array(vec![obj(vec![
+                        fld("type", s("text")),
+                        fld("text", s(&text)),
+                    ])])),
+                ]);
+                current = Some((id, created, vec![item]));
+            }
+            Some("assistant") => {
+                let items: Vec<Json> =
+                    match jfind("content", message) {
+                        Some(Json::Array(contents)) => contents.iter()
+                            .enumerate()
+                            .filter_map(|(index, content)| {
+                                item_of_content(&id, index as i64, content)
+                            }).collect(),
+                        _ => vec![],
+                    };
+                match &mut current {
+                    Some((_, _, existing)) => existing.extend(items),
+                    None => current = Some((id, created, items)),
+                }
+            }
+            _ => {}
+        }
+    }
+    flush(&mut turns, &mut current);
+    turns
+}
+
+pub fn fetch_messages(dispatch: &Dispatch, session_id: &str)
+    -> Result<Vec<Json>, String> {
+    // message list caps limit at 200; walk the next cursor
+    // for longer histories (bounded, history view only)
+    fn go(dispatch: &Dispatch, session_id: &str,
+          cursor: Option<String>, mut acc: Vec<Json>, pages: i64)
+        -> Result<Vec<Json>, String> {
+        if pages <= 0 { return Ok(acc); }
+        let mut query = vec![("limit".to_string(), "200".to_string()),
+                             ("order".to_string(), "asc".to_string())];
+        if let Some(cursor) = &cursor {
+            query.push(("cursor".to_string(), cursor.clone()));
+        }
+        let path = format!("/api/session/{}/message", session_id);
+        match dispatch("GET", &path, &query, "") {
+            Some((status, json)) if (200..300).contains(&status) => {
+                let data = match jfind("data", &json) {
+                    Some(Json::Array(items)) =>
+                        items.iter().map(jclone).collect::<Vec<_>>(),
+                    _ => vec![],
+                };
+                let next = jfind("cursor", &json)
+                    .and_then(|cursor| str_field("next", cursor));
+                let count = data.len();
+                acc.extend(data);
+                match next {
+                    Some(next) if count >= 200 =>
+                        go(dispatch, session_id, Some(next), acc,
+                           pages - 1),
+                    _ => Ok(acc)
+                }
+            }
+            Some((status, json)) => Err(format!(
+                "message list failed ({}): {}", status,
+                str_field_default("message", "", &json))),
+            None => Err("no ococ route for message list".to_string()),
+        }
+    }
+    go(dispatch, session_id, None, vec![], 25)
+}
+
+// --- RPC ---
+
+// Turn ids are user message ids. The adapter mints the
+// prompt id itself so the turn id is known (and registered
+// for event translation) before admission.
+pub fn mint_turn_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos()).unwrap_or(0);
+    format!("msg_cxu{:013.0}{:04}", now_s() * 1000.0,
+            (nanos % 10000) as i64)
+}
+
 pub struct ConnState {
-    pub watched: std::collections::HashMap<String, ()>,
-//    /* session id -> current turn id */
-    pub turns: std::collections::HashMap<String, String>,
-//    /* item id -> accumulated streamed text */
-    pub item_text: std::collections::HashMap<String, RtAny>, // RT-TODO: orig type std::collections::HashMap<String, buffer::t>
+    pub watched: HashMap<String, ()>,
+    // session id -> current turn id
+    pub turns: HashMap<String, String>,
+    // item id -> accumulated streamed text
+    pub item_text: HashMap<String, String>,
     pub heartbeat_seq: i64,
     pub last_heartbeat: f64,
 }
-pub fn make_conn_state() { panic!("RT-TODO: cxu_web_api::make_conn_state body not yet ported"); }
-//  { watched = hashtbl::create 8;
-//    turns = hashtbl::create 8;
-//    item_text = hashtbl::create 16;
-//    heartbeat_seq = 0;
-//    last_heartbeat = 0. }
-pub fn input_text_and_files(params: RtAny) { panic!("RT-TODO: cxu_web_api::input_text_and_files body not yet ported"); }
-//  let mut texts = ref [];
-//  let mut files = ref [];
-//  (match crate::json::find "input" params {
-//   Some (crate::json::Array(items)) =>
-//       list::iter
-//         (|item|
-//           match str_field "type" item {
-//           Some("text") => (
-//               match str_field "text" item {
-//               Some(text) => texts = text /*RT-TODO: cons ::*/ , *texts
-//               None => ())
-//           Some("localImage") => (
-//               match str_field "path" item {
-//               Some(path) =>
-//                   files =
-//                     obj
-//                       [ ("uri", s ("file://" + path));
-//                         ("name", s (filename::basename path)) ]
-//                     /*RT-TODO: cons ::*/ , *files
-//               None => ())
-//           Some("mention") => (
-//               match str_field "path" item {
-//               Some(path) => texts = ("@" + path) /*RT-TODO: cons ::*/ , *texts
-//               None => ())
-//           /* skill elements are not mapped onto prompt
-//              skills: an unknown skill id fails the whole
-//              prompt in ococ, and the front-end already
-//              carries the mention in text. Documented stub. */
-//           _ => ())
-//         items
-//   _ => ());
-//  (String::concat "\n" (list_::rev *texts), list_::rev *files)
-pub fn thread_id_of(params: RtAny) { panic!("RT-TODO: cxu_web_api::thread_id_of body not yet ported"); }
-//  match str_field "threadId" params {
-//  Some(id) if id != "" => Ok(id)
-//  _ => (
-//      match str_field "thread_id" params {
-//      Some(id) if id != "" => Ok(id)
-//      _ => Error "threadId is required")
-// RT-TODO: local operator definition
-pub fn rpc(dispatch: RtAny, state: RtAny, method_: RtAny, params: RtAny) { panic!("RT-TODO: cxu_web_api::rpc body not yet ported"); }
-//  /* dynamicTools / developerInstructions / vmPolicy /
-//     collaborationMode are deliberately never read here:
-//     they must not reach the ococ system prompt. */
-//  match method_ {
-//  "config/read" =>
-//      let mut config =
-//        match
-//          call dispatch /*~*/method_: "GET" /*~*/path: "/api/config" ()
-//        { // RT-TODO: with
-//        Ok (crate::json::Object _ as entries) => entries
-//        _ => obj []
-//      let mut model = str_field "model" config;
-//      Ok
-//        (obj
-//           [ ( "config",
-//               obj (opt_str "model" model) ) ])
-//  "account/read" => Ok(crate::json::Null)
-//  "model/list" => (
-//      match call dispatch /*~*/method_: "GET" /*~*/path: "/api/model" () {
-//      Ok (crate::json::Array(models)) =>
-//          let mut projected =
-//            list::filter_map
-//              (|entry|
-//                match
-//                  (str_field "id" entry, str_field "providerID" entry)
-//                { // RT-TODO: with
-//                Some(id), Some(provider) =>
-//                    let mut full = provider + "/" + id;
-//                    Some
-//                      (obj
-//                         [ ("id", s full);
-//                           ("model", s full);
-//                           ("modelID", s id);
-//                           ("providerID", s provider);
-//                           ( "displayName",
-//                             s
-//                               (str_field_default "name" id entry) );
-//                           ("hidden", crate::json::Bool(false)) ])
-//                _ => None)
-//              models
-//          Ok (obj [ ("data", crate::json::Array(projected)) ])
-//      Ok(_) => Ok (obj [ ("data", crate::json::Array []) ])
-//      Error message => Error message)
-//  "thread/list" =>
-//      let mut limit =
-//        match crate::json::find "limit" params {
-//        Some(value) => (
-//            match crate::json::as_int value {
-//            Some(n) if n > 0 => min n 200
-//            _ => 50)
-//        None => 50
-//      let mut archived =
-//        match crate::json::find "archived" params {
-//        Some (crate::json::Bool(value)) => value
-//        _ => false
-//      let mut query =
-//        [ ("limit", string_of_int limit);
-//          ("order", "desc");
-//          ("archived", if archived { "true" } else { "false") ]
-//        /*RT-TODO: list append @*/ + (match str_field "searchTerm" params {
-//           Some(term) if term != "" => [ ("search", Term) ]
-//           _ => [])
-//        /*RT-TODO: list append @*/ + (match str_field "cursor" params {
-//           Some(cursor) if cursor != "" => [ ("cursor", Cursor) ]
-//           _ => [])
-//      (match
-//         dispatch /*~*/method_: "GET" /*~*/path: "/api/session" query
-//           /*~*/body: ""
-//       { // RT-TODO: with
-//       Some (status, Json) if status >= 200 && status < 300 =>
-//           let mut data =
-//             match crate::json::find "data" json {
-//             Some (crate::json::Array(sessions)) =>
-//                 list::map (thread_of_session) sessions
-//             _ => []
-//           let mut next =
-//             match crate::json::find "cursor" json {
-//             Some(cursor) => str_field "next" cursor
-//             None => None
-//           Ok
-//             (obj
-//                [ ("data", crate::json::Array(data));
-//                  ( "nextCursor",
-//                    match next {
-//                    Some(cursor) Vec<If>::length data >= limit =>
-//                        s cursor
-//                    _ => crate::json::Null ) ])
-//       Some (status, Json) =>
-//           Error
-//             (format! "thread/list failed (%d): %s" status
-//                (str_field_default "message" "" json))
-//       None => Error "no ococ route for session list")
-//  "thread/start" =>
-//      let mut cwd = str_field "cwd" params;
-//      let mut body =
-//        obj
-//          ((match cwd {
-//            Some(dir)
-//              when dir != "" && dir[0] = b'/' ->
-//                [ ( "location",
-//                    obj [ ("directory", s dir) ] ) ]
-//            _ => [])
-//          /*RT-TODO: list append @*/ + opt_field "model" (resolve_model dispatch params))
-//      (match
-//         call dispatch /*~*/method_: "POST" /*~*/path: "/api/session" body ()
-//       { // RT-TODO: with
-//       Ok(session) =>
-//           Ok
-//             (obj
-//                [ ( "thread",
-//                    thread_of_session
-//                      /*?*/cli_backend: (str_field "cliBackend" params)
-//                      session ) ])
-//       Error message => Error message)
-//  "thread/read" | "thread/resume" =>
-//      let* thread_id = thread_id_of params;
-//      let* session =
-//        call dispatch /*~*/method_: "GET"
-//          /*~*/path: ("/api/session/" + thread_id) ()
-//      let mut include_turns =
-//        method_ = "thread/read"
-//        &&
-//        match crate::json::find "includeTurns" params {
-//        Some (crate::json::Bool(false)) => false
-//        _ => true
-//      if *include_turns {
-//        Ok (obj [ ("thread", thread_of_session session) ])
-//      } else {
-//        let* messages = fetch_messages dispatch thread_id;
-//        let mut thread =
-//          match thread_of_session session {
-//          crate::json::Object(fields) =>
-//              obj
-//                (fields
-//                /*RT-TODO: list append @*/ + [ ("turns", crate::json::Array (turns_of_messages messages)) ])
-//          other => other
-//        Ok (obj [ ("thread", Thread) ])
-//  "thread/turns/list" =>
-//      let* thread_id = thread_id_of params;
-//      let* messages = fetch_messages dispatch thread_id;
-//      let mut turns = turns_of_messages messages;
-//      let mut limit =
-//        match crate::json::find "limit" params {
-//        Some(value) => (
-//            match crate::json::as_int value {
-//            Some(n) if n > 0 => n
-//            _ => 32)
-//        None => 32
-//      let mut page =
-//        let mut total = list::length turns;
-//        if total <= limit { turns
-//        } else {
-//          list::filteri (fun i _ -> i >= total - limit) turns
-//      Ok
-//        (obj
-//           [ ("data", crate::json::Array(page));
-//             ("nextCursor", crate::json::Null) ])
-//  "turn/start" | "turn/steer" =>
-//      let* thread_id = thread_id_of params;
-//      let text = |__arg0, files| { input_text_and_files params }
-//      if text = "" && files = [] {
-//        Error "turn input is empty"
-//      } else { {
-//        /* model selection may ride the turn; switch first
-//           so this turn runs on the chosen channel */
-//        (match resolve_model dispatch params {
-//         Some(model) =>
-//             ignore
-//               (call dispatch /*~*/method_: "POST"
-//                  /*~*/path: ("/api/session/" + thread_id + "/model")
-//                  /*~*/body: (obj [ ("model", Model) ]) ())
-//         None => ());
-//        let mut turn_id = mint_turn_id ();
-//        hashtbl::replace state.turns thread_id turn_id,
-//        hashtbl::replace state.watched thread_id (),
-//        let mut body =
-//          obj
-//            ([ ("id", s turn_id); ("text", s text);
-//               ( "delivery",
-//                 s (if method_ = "turn/steer" { "steer" } else { "steer") )
-//             ]
-//            /*RT-TODO: list append @*/ + (if files = [] { []
-//               } else { [ ("files", crate::json::Array(files)) ]))
-//        (match
-//           call dispatch /*~*/method_: "POST"
-//             /*~*/path: ("/api/session/" + thread_id + "/prompt")
-//             body ()
-//         { // RT-TODO: with
-//         Ok(_) =>
-//             Ok
-//               (obj
-//                  [ ( "turn",
-//                      obj
-//                        [ ("id", s turn_id);
-//                          ("threadId", s thread_id);
-//                          ("status", s "inProgress");
-//                          ("startedAt", num (now_s ())) ] ) ])
-//         Error message =>
-//             hashtbl::remove state.turns thread_id,
-//             Error message)
-//  "turn/interrupt" =>
-//      let* thread_id = thread_id_of params;
-//      (match
-//         call dispatch /*~*/method_: "POST"
-//           /*~*/path: ("/api/session/" + thread_id + "/interrupt")
-//           /*~*/body: (obj []) ()
-//       { // RT-TODO: with
-//       Ok(_) => Ok (obj [])
-//       Error message => Error message)
-//  "thread/archive" =>
-//      let* thread_id = thread_id_of params;
-//      (match
-//         call dispatch /*~*/method_: "PATCH"
-//           /*~*/path: ("/api/session/" + thread_id)
-//           /*~*/body: (obj [ ("archived", crate::json::Bool(true)) ]) ()
-//       { // RT-TODO: with
-//       Ok(_) => Ok (obj [])
-//       Error message => Error message)
-//  "thread/delete" =>
-//      let* thread_id = thread_id_of params;
-//      (match
-//         call dispatch /*~*/method_: "DELETE"
-//           /*~*/path: ("/api/session/" + thread_id) ()
-//       { // RT-TODO: with
-//       Ok(_) => Ok (obj [])
-//       Error message => Error message)
-//  "thread/name/set" =>
-//      let* thread_id = thread_id_of params;
-//      let mut name =
-//        match str_field "name" params {
-//        Some(name) => name
-//        None => str_field_default "title" "" params
-//      (match
-//         call dispatch /*~*/method_: "PATCH"
-//           /*~*/path: ("/api/session/" + thread_id)
-//           /*~*/body: (obj [ ("title", s name) ]) ()
-//       { // RT-TODO: with
-//       Ok(_) => Ok (obj [])
-//       Error message => Error message)
-//  "thread/compact/start" =>
-//      let* thread_id = thread_id_of params;
-//      (match
-//         call dispatch /*~*/method_: "POST"
-//           /*~*/path: ("/api/session/" + thread_id + "/compact")
-//           /*~*/body: (obj []) ()
-//       { // RT-TODO: with
-//       Ok(_) => Ok (obj [])
-//       Error message => Error message)
-//  /* tooling six: empty shapes, panels render empty rather
-//     than erroring (stub list in docs/CXU-WEB.md) */
-//  "mcpServerStatus/list" | "app/list" =>
-//      Ok (obj [ ("data", crate::json::Array []) ])
-//  "skills/list" =>
-//      let mut cwds =
-//        match crate::json::find "cwds" params {
-//        Some (crate::json::Array(items)) =>
-//            list::filter_map crate::json::as_string items
-//        _ => [ sys::getcwd () ]
-//      Ok
-//        (obj
-//           [ ( "data",
-//               crate::json::Array
-//                 (list_::map
-//                    (|cwd|
-//                      obj
-//                        [ ("cwd", s cwd);
-//                          ("skills", crate::json::Array []);
-//                          ("errors", crate::json::Array []) ])
-//                    cwds) ) ])
-//  "hooks/list" =>
-//      let mut cwds =
-//        match crate::json::find "cwds" params {
-//        Some (crate::json::Array(items)) =>
-//            list::filter_map crate::json::as_string items
-//        _ => [ sys::getcwd () ]
-//      Ok
-//        (obj
-//           [ ( "data",
-//               crate::json::Array
-//                 (list_::map
-//                    (|cwd|
-//                      obj
-//                        [ ("cwd", s cwd);
-//                          ("hooks", crate::json::Array []);
-//                          ("warnings", crate::json::Array []);
-//                          ("errors", crate::json::Array []) ])
-//                    cwds) ) ])
-//  "plugin/list" =>
-//      Ok
-//        (obj
-//           [ ("marketplaces", crate::json::Array []);
-//             ("data", crate::json::Array []) ])
-//  "plugin/installed" =>
-//      Ok (obj [ ("data", crate::json::Array []) ])
-//  _ =>
-//      Error
-//        ("unsupported cxu rpc method: " + method_
-//       + " (ococ cxu-web adapter stage 2)")
-// /* --- HTTP boot + panel stub surface --- */
+
+pub fn make_conn_state() -> ConnState {
+    ConnState {
+        watched: HashMap::new(),
+        turns: HashMap::new(),
+        item_text: HashMap::new(),
+        heartbeat_seq: 0,
+        last_heartbeat: 0.0,
+    }
+}
+
+pub fn input_text_and_files(params: &Json) -> (String, Vec<Json>) {
+    let mut texts: Vec<String> = vec![];
+    let mut files: Vec<Json> = vec![];
+    if let Some(Json::Array(items)) = jfind("input", params) {
+        for item in items {
+            match str_field("type", item).as_deref() {
+                Some("text") => {
+                    if let Some(text) = str_field("text", item) {
+                        texts.push(text);
+                    }
+                }
+                Some("localImage") => {
+                    if let Some(path) = str_field("path", item) {
+                        files.push(obj(vec![
+                            fld("uri", s(&format!("file://{}", path))),
+                            fld("name", s(&basename(&path))),
+                        ]));
+                    }
+                }
+                Some("mention") => {
+                    if let Some(path) = str_field("path", item) {
+                        texts.push(format!("@{}", path));
+                    }
+                }
+                // skill elements are not mapped onto prompt
+                // skills: an unknown skill id fails the whole
+                // prompt in ococ, and the front-end already
+                // carries the mention in text. Documented stub.
+                _ => {}
+            }
+        }
+    }
+    (texts.join("\n"), files)
+}
+
+pub fn thread_id_of(params: &Json) -> Result<String, String> {
+    match str_field("threadId", params) {
+        Some(id) if !id.is_empty() => Ok(id),
+        _ => match str_field("thread_id", params) {
+            Some(id) if !id.is_empty() => Ok(id),
+            _ => Err("threadId is required".to_string()),
+        },
+    }
+}
+
+pub fn rpc(dispatch: &Dispatch, state: &mut ConnState,
+           method_: &str, params: &Json) -> Result<Json, String> {
+    // dynamicTools / developerInstructions / vmPolicy /
+    // collaborationMode are deliberately never read here:
+    // they must not reach the ococ system prompt.
+    match method_ {
+        "config/read" => {
+            let config = match call(dispatch, "GET", "/api/config",
+                                    &[], Json::Null) {
+                Ok(entries @ Json::Object(_)) => entries,
+                _ => obj(vec![]),
+            };
+            let model = str_field("model", &config);
+            Ok(obj(vec![fld("config",
+                            obj(opt_str("model", model)))]))
+        }
+        "account/read" => Ok(Json::Null),
+        "model/list" => match call(dispatch, "GET", "/api/model",
+                                   &[], Json::Null) {
+            Ok(Json::Array(models)) => {
+                let projected: Vec<Json> = models.iter()
+                    .filter_map(|entry| {
+                        let id = str_field("id", entry)?;
+                        let provider = str_field("providerID", entry)?;
+                        let full = format!("{}/{}", provider, id);
+                        Some(obj(vec![
+                            fld("id", s(&full)),
+                            fld("model", s(&full)),
+                            fld("modelID", s(&id)),
+                            fld("providerID", s(&provider)),
+                            fld("displayName", s(&str_field_default(
+                                "name", &id, entry))),
+                            fld("hidden", Json::Bool(false)),
+                        ]))
+                    }).collect();
+                Ok(obj(vec![fld("data", Json::Array(projected))]))
+            }
+            Ok(_) => Ok(obj(vec![fld("data", Json::Array(vec![]))])),
+            Err(message) => Err(message),
+        },
+        "thread/list" => {
+            let limit = match jfind("limit", params) {
+                Some(value) => match as_int(value) {
+                    Some(n) if n > 0 => n.min(200),
+                    _ => 50,
+                },
+                None => 50,
+            };
+            let archived = match jfind("archived", params) {
+                Some(Json::Bool(value)) => *value,
+                _ => false,
+            };
+            let mut query = vec![
+                ("limit".to_string(), limit.to_string()),
+                ("order".to_string(), "desc".to_string()),
+                ("archived".to_string(),
+                 if archived { "true" } else { "false" }.to_string()),
+            ];
+            if let Some(term) = str_field("searchTerm", params) {
+                if !term.is_empty() {
+                    query.push(("search".to_string(), term));
+                }
+            }
+            if let Some(cursor) = str_field("cursor", params) {
+                if !cursor.is_empty() {
+                    query.push(("cursor".to_string(), cursor));
+                }
+            }
+            match dispatch("GET", "/api/session", &query, "") {
+                Some((status, json)) if (200..300).contains(&status) => {
+                    let data: Vec<Json> = match jfind("data", &json) {
+                        Some(Json::Array(sessions)) => sessions.iter()
+                            .map(|session|
+                                thread_of_session(None, session))
+                            .collect(),
+                        _ => vec![],
+                    };
+                    let next = jfind("cursor", &json)
+                        .and_then(|cursor| str_field("next", cursor));
+                    let next_cursor = match next {
+                        Some(cursor) if data.len() as i64 >= limit =>
+                            s(&cursor),
+                        _ => Json::Null,
+                    };
+                    Ok(obj(vec![
+                        fld("data", Json::Array(data)),
+                        fld("nextCursor", next_cursor),
+                    ]))
+                }
+                Some((status, json)) => Err(format!(
+                    "thread/list failed ({}): {}", status,
+                    str_field_default("message", "", &json))),
+                None => Err("no ococ route for session list".to_string()),
+            }
+        }
+        "thread/start" => {
+            let cwd = str_field("cwd", params);
+            let mut fields: Vec<(String, Json)> = vec![];
+            if let Some(dir) = &cwd {
+                if !dir.is_empty() && dir.starts_with('/') {
+                    fields.push(fld("location", obj(vec![
+                        fld("directory", s(dir))])));
+                }
+            }
+            fields.extend(opt_field("model",
+                                    resolve_model(dispatch, params)));
+            match call(dispatch, "POST", "/api/session", &[],
+                       obj(fields)) {
+                Ok(session) => Ok(obj(vec![fld("thread",
+                    thread_of_session(
+                        str_field("cliBackend", params), &session))])),
+                Err(message) => Err(message),
+            }
+        }
+        "thread/read" | "thread/resume" => {
+            let thread_id = thread_id_of(params)?;
+            let session = call(dispatch, "GET",
+                &format!("/api/session/{}", thread_id), &[],
+                Json::Null)?;
+            let include_turns = method_ == "thread/read"
+                && !matches!(jfind("includeTurns", params),
+                             Some(Json::Bool(false)));
+            if !include_turns {
+                Ok(obj(vec![fld("thread",
+                                thread_of_session(None, &session))]))
+            } else {
+                let messages = fetch_messages(dispatch, &thread_id)?;
+                let thread = match thread_of_session(None, &session) {
+                    Json::Object(mut fields) => {
+                        fields.push(fld("turns", Json::Array(
+                            turns_of_messages(&messages))));
+                        obj(fields)
+                    }
+                    other => other,
+                };
+                Ok(obj(vec![fld("thread", thread)]))
+            }
+        }
+        "thread/turns/list" => {
+            let thread_id = thread_id_of(params)?;
+            let messages = fetch_messages(dispatch, &thread_id)?;
+            let turns = turns_of_messages(&messages);
+            let limit = match jfind("limit", params) {
+                Some(value) => match as_int(value) {
+                    Some(n) if n > 0 => n,
+                    _ => 32,
+                },
+                None => 32,
+            };
+            let total = turns.len() as i64;
+            let page: Vec<Json> = if total <= limit { turns } else {
+                turns.into_iter().enumerate()
+                    .filter(|(i, _)| *i as i64 >= total - limit)
+                    .map(|(_, turn)| turn).collect()
+            };
+            Ok(obj(vec![
+                fld("data", Json::Array(page)),
+                fld("nextCursor", Json::Null),
+            ]))
+        }
+        "turn/start" | "turn/steer" => {
+            let thread_id = thread_id_of(params)?;
+            let (text, files) = input_text_and_files(params);
+            if text.is_empty() && files.is_empty() {
+                return Err("turn input is empty".to_string());
+            }
+            // model selection may ride the turn; switch first
+            // so this turn runs on the chosen channel
+            if let Some(model) = resolve_model(dispatch, params) {
+                let _ = call(dispatch, "POST",
+                    &format!("/api/session/{}/model", thread_id), &[],
+                    obj(vec![fld("model", model)]));
+            }
+            let turn_id = mint_turn_id();
+            state.turns.insert(thread_id.clone(), turn_id.clone());
+            state.watched.insert(thread_id.clone(), ());
+            let mut fields = vec![
+                fld("id", s(&turn_id)),
+                fld("text", s(&text)),
+                fld("delivery", s("steer")),
+            ];
+            if !files.is_empty() {
+                fields.push(fld("files", Json::Array(files)));
+            }
+            match call(dispatch, "POST",
+                       &format!("/api/session/{}/prompt", thread_id),
+                       &[], obj(fields)) {
+                Ok(_) => Ok(obj(vec![fld("turn", obj(vec![
+                    fld("id", s(&turn_id)),
+                    fld("threadId", s(&thread_id)),
+                    fld("status", s("inProgress")),
+                    fld("startedAt", num(now_s())),
+                ]))])),
+                Err(message) => {
+                    state.turns.remove(&thread_id);
+                    Err(message)
+                }
+            }
+        }
+        "turn/interrupt" => {
+            let thread_id = thread_id_of(params)?;
+            call(dispatch, "POST",
+                 &format!("/api/session/{}/interrupt", thread_id),
+                 &[], obj(vec![])).map(|_| obj(vec![]))
+        }
+        "thread/archive" => {
+            let thread_id = thread_id_of(params)?;
+            call(dispatch, "PATCH",
+                 &format!("/api/session/{}", thread_id), &[],
+                 obj(vec![fld("archived", Json::Bool(true))]))
+                .map(|_| obj(vec![]))
+        }
+        "thread/delete" => {
+            let thread_id = thread_id_of(params)?;
+            call(dispatch, "DELETE",
+                 &format!("/api/session/{}", thread_id), &[],
+                 Json::Null).map(|_| obj(vec![]))
+        }
+        "thread/name/set" => {
+            let thread_id = thread_id_of(params)?;
+            let name = str_field("name", params).unwrap_or_else(||
+                str_field_default("title", "", params));
+            call(dispatch, "PATCH",
+                 &format!("/api/session/{}", thread_id), &[],
+                 obj(vec![fld("title", s(&name))]))
+                .map(|_| obj(vec![]))
+        }
+        "thread/compact/start" => {
+            let thread_id = thread_id_of(params)?;
+            call(dispatch, "POST",
+                 &format!("/api/session/{}/compact", thread_id),
+                 &[], obj(vec![])).map(|_| obj(vec![]))
+        }
+        // tooling six: empty shapes, panels render empty
+        // rather than erroring (stub list in docs/CXU-WEB.md)
+        "mcpServerStatus/list" | "app/list" =>
+            Ok(obj(vec![fld("data", Json::Array(vec![]))])),
+        "skills/list" => {
+            let cwds = rpc_cwds(params);
+            Ok(obj(vec![fld("data", Json::Array(cwds.iter()
+                .map(|cwd| obj(vec![
+                    fld("cwd", s(cwd)),
+                    fld("skills", Json::Array(vec![])),
+                    fld("errors", Json::Array(vec![])),
+                ])).collect()))]))
+        }
+        "hooks/list" => {
+            let cwds = rpc_cwds(params);
+            Ok(obj(vec![fld("data", Json::Array(cwds.iter()
+                .map(|cwd| obj(vec![
+                    fld("cwd", s(cwd)),
+                    fld("hooks", Json::Array(vec![])),
+                    fld("warnings", Json::Array(vec![])),
+                    fld("errors", Json::Array(vec![])),
+                ])).collect()))]))
+        }
+        "plugin/list" => Ok(obj(vec![
+            fld("marketplaces", Json::Array(vec![])),
+            fld("data", Json::Array(vec![])),
+        ])),
+        "plugin/installed" =>
+            Ok(obj(vec![fld("data", Json::Array(vec![]))])),
+        _ => Err(format!(
+            "unsupported cxu rpc method: {} (ococ cxu-web adapter stage 2)",
+            method_)),
+    }
+}
+
+pub fn rpc_cwds(params: &Json) -> Vec<String> {
+    match jfind("cwds", params) {
+        Some(Json::Array(items)) => items.iter().filter_map(|item|
+            match item {
+                Json::String(v) => Some(v.clone()),
+                _ => None,
+            }).collect(),
+        _ => vec![getcwd()],
+    }
+}

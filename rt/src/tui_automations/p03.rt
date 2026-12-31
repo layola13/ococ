@@ -1,318 +1,307 @@
 // Ported from lib/tui_automations.ml (ococ 0.1.249)
 // part 03 of tui_automations
+use super::*;
 use super::{p01::*, p02::*};
 
-pub fn tilde<T0, T1>(home: T0, directory: T1) {
-  if home != "" && directory = home { "~"
-  } else { if
-    home != ""
-    && crate::string::length(directory) > crate::string::length(home)
-    && crate::string::sub(directory, 0, (crate::string::length(home))) = home
-    && directory.[crate::string::length(home)] = '/'
-  {
-    "~"
-     /*RT-TODO concat*/ +  crate::string::sub(directory, (crate::string::length(home)))
-        (crate::string::length(directory) - crate::string::length(home))
-  } else { directory
+pub fn tilde(home: &str, directory: &str) -> String {
+    if home != "" && directory == home { "~".to_string() }
+    else if home != ""
+            && rt_string_length(directory) > rt_string_length(home)
+            && rt_string_sub(directory, 0, rt_string_length(home)) == home
+            && directory.as_bytes()[rt_string_length(home) as usize]
+                == b'/' {
+        "~".to_string() + &rt_string_sub(directory, rt_string_length(home),
+            rt_string_length(directory) - rt_string_length(home))
+    } else { directory.to_string() }
+}
 
 // opened(): facts, action body preview and output preview, each
 // shortened to fit one screen; footer keys f/v/o (secondary)
 // then ctrl+r/space/ctrl+d (primary). [session_title] resolves
 // a prompt target's session title when known.
-}
-
-
-}}
-pub fn detail<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(arg0: T0 /*RT-TODO pattern ?(spinner = "\xe2\x8b\xaf")*/, theme: T1, terminal_width: T2, terminal_height: T3, now: T4, zone: T5, directory: T6, home: T7, running: T8, armed: T9, refused: T10, session_title: T11, row: T12) {
-  let size = dialog_size terminal_width ;
-  let width =
-    min (crate::tui_dialog::dialog_width(size)) (max 0 (terminal_width - 2))
-  ;
-  let room = max 0 (width - (2 * crate::tui_dialog::dialog_inset)) ;
-  let muted = Some theme.crate::tui_theme::text_muted ;
-  let base = Some theme.crate::tui_theme::text_base ;
-  let error_fg = Some theme.crate::tui_theme::text_feedback_error::base ;
-  let status_line =
-    if running { [ (spinner  /*RT-TODO concat*/ +  " Running\xe2\x80\xa6", base) ]
+pub fn detail(spinner: Option<String>, theme: &crate::tui_theme::T,
+        terminal_width: i64, terminal_height: i64, now: f64, zone: Zone,
+        directory: &str, home: &str, running: bool, armed: bool,
+        refused: Option<String>,
+        session_title: &dyn Fn(String) -> Option<String>,
+        row: &Row) -> Detail {
+    let spinner = spinner.unwrap_or_else(|| "\u{22ef}".to_string());
+    let size = dialog_size(terminal_width);
+    let width = min(crate::tui_dialog::dialog_width(size),
+        max(0, terminal_width - 2));
+    let room = max(0, width - 2 * crate::tui_dialog::dialog_inset());
+    let muted = Some(theme.text_muted.clone());
+    let base = Some(theme.text_base.clone());
+    let error_fg = Some(theme.text_feedback_error.base.clone());
+    type Line = Vec<(String, Option<crate::tui_theme::Color>)>;
+    let status_line: Line = if running {
+        vec![(spinner + " Running\u{2026}", base.clone())]
     } else {
-      let text, tone = last_line row now zone ;
-      [ (text, crate::option::fold , base , (|c| Some(c)) (tone_color theme tone)) ]
-  ;
-  let schedule_line =
-    let line = schedule_line row now zone ;
-    // the next run on its own line where both do not fit
-    let marker = " \xc2\xb7 " ;
-    let /*RT-TODO rec*/ find i =
-      if i + crate::string::length(marker) > crate::string::length(line) { None
-      } else { if crate::string::sub(line, i, (crate::string::length(marker))) = marker { Some(i)
-      } else { find (i + 1)
-    ;
-    match find 0 {
-    Some(index) if char_count line > room =>
-        [
-          crate::string::sub(line, 0, index),
-          crate::string::sub(line, (index + crate::string::length(marker)))
-            (crate::string::length(line) - index - crate::string::length(marker)),
-        ],
-    _ => [ line ],
+        let (text, tone) = last_line(row, now, zone);
+        vec![(text, match tone_color(theme, tone) {
+            None => base.clone(),
+            Some(color) => Some(color),
+        })]
+    };
+    let schedule_lines: Vec<String> = {
+        let line = schedule_line(row, now, zone);
+        // the next run on its own line where both do not fit
+        let marker = " \u{b7} ";
+        let mut found = None;
+        let mut i = 0;
+        while i + rt_string_length(marker) <= rt_string_length(&line) {
+            if rt_string_sub(&line, i, rt_string_length(marker)) == marker {
+                found = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        match found {
+            Some(index) if char_count(&line) > room => vec![
+                rt_string_sub(&line, 0, index),
+                rt_string_sub(&line, index + rt_string_length(marker),
+                    rt_string_length(&line) - index
+                        - rt_string_length(marker)),
+            ],
+            _ => vec![line],
+        }
+    };
+    let mut more: Vec<String> = Vec::new();
+    if row.directory != directory {
+        more.push(tilde(home, &row.directory));
     }
-  ;
-  let more =
-    (if row.directory != directory { [ tilde home row.directory ]
-     } else { Vec::new())
-    /*RT-TODO append*/ + (match expires_text row zone {
-       Some(expires) if row.status != Done => [ "stops "  /*RT-TODO concat*/ +  expires ],
-       _ => Vec::new()),
+    if let Some(expires) = expires_text(row, zone) {
+        if row.status != Status::Done {
+            more.push("stops ".to_string() + &expires);
+        }
     }
-  ;
-  let facts =
-    [ status_line ]
-    /*RT-TODO append*/ + crate::list::map((|line| [ (line, base) ]), schedule_line)
-    /*RT-TODO append*/ + (if more = Vec::new() { Vec::new()
-       } else { [ [ (crate::string::concat(" \xc2\xb7 ", more), muted) ] ])
-    /*RT-TODO append*/ + (match refused {
-       Some(refused) => [ [ (refused, error_fg) ] ],
-       None => Vec::new()),
+    let mut facts: Vec<Line> = vec![status_line];
+    for line in schedule_lines.iter() {
+        facts.push(vec![(line.clone(), base.clone())]);
     }
-  ;
-  let facts_rows = crate::list::length(facts) ;
-  let output = output_text row ;
-  let quiet =
-    output:  None && row.run_count > 0 && run_session row = None
-  ;
-  let blocks = 1 + if output != None || quiet { 1 } else { 0 ;
-  let most = max 3 (terminal_height - (terminal_height / 4) - 10) ;
-  let lines_budget =
-    let value = ((max 0 (most - facts_rows)) / blocks) - 2 ;
-    max 1 (min 6 value)
-  ;
-  let body_width = max 20 room ;
-  let heading label total shown =
-    if total > shown {
-      crate::printf::sprintf("{} \xc2\xb7 {} lines", label, total)
-    } else { label
-  ;
-  let cut = false ;
-  let label, filetype, body, action_lines =
-    match row.action {
-    Prompt { prompt, target } =>
-        let to_label =
-          match target {
-          Session_target session => (
-              match session_title session {
-              Some(title) =>
-                  crate::printf::sprintf("Prompt to \xe2\x80\x9c{}\xe2\x80\x9d", title),
-              None => "Prompt to its session"),
-              },
-          Subagent_target subagent =>
-              crate::printf::sprintf("Prompt to a new {} subagent each run", subagent),
-          Unknown_target => "Prompt",
-          }
-        ;
-        let dense =
-          crate::string::split_on_char('\n', prompt)
-          |> crate::list::filter((|line| trim line != ""))
-          |> crate::string::concat("\n")
-        ;
-        let preview, over, _ =
-          crate::tui_util::collapse_shell_command(dense, lines_budget, body_width)
-        ;
-        if over { cut = true;
-        let total = crate::list::length((crate::string::split_on_char('\n', prompt))) ;
-        ( "Prompt",
-          None,
-          prompt,
-          [ [ (heading to_label total (if over { 0 } else { total), muted) ] ]
-          /*RT-TODO append*/ + crate::list::map
-              (|line| [ (line, base) ])
-              (crate::string::split_on_char('\n', preview)) ),
-    Code { code, args } =>
-        let source = crate::string::split_on_char('\n', code) ;
-        let args_text =
-          match args {
-          Some(args) if lines_budget > 1 => Some(crate::json::to_string(args)),
-          _ => None,
-          }
-        ;
-        let shown =
-          min
-            (if args_text != None { max 1 (lines_budget - 1)
-             } else { lines_budget)
-            (crate::list::length(source))
-        ;
-        let digits = crate::string::length((string_of_int (max 1 shown))) ;
-        let code_room = max 1 (body_width - digits - 1) ;
-        let preview =
-          crate::list::filteri((|i, _| i < shown), source)
-          |> crate::list::map((|line| crate::tui_dialog::truncate_chars(code_room, line)))
-        ;
-        let preview =
-          if crate::list::length(source) > shown && preview != Vec::new() {
-            crate::list::mapi
-              (|i, line|
-                if i == crate::list::length(preview) - 1 {
-                  let trimmed =
-                    crate::tui_dialog::truncate_chars
-                      (max 0 (code_room - 1)) line
-                  ;
-                  let trimmed =
-                    if
-                      crate::string::length(trimmed) >= 3
-                      && crate::string::sub(trimmed)
-                           (crate::string::length(trimmed) - 3) 3
-                         = "\xe2\x80\xa6"
-                    { crate::string::sub(trimmed, 0, (crate::string::length(trimmed) - 3))
-                    } else { trimmed
-                  ;
-                  trimmed  /*RT-TODO concat*/ +  "\xe2\x80\xa6"
-                } else { line)
-              preview
-          } else { preview
-        ;
-        if crate::list::length(source) > shown { cut = true;
-        let numbered =
-          crate::list::mapi
-            (|i, line|
-              [
-                ( pad_left digits (string_of_int (i + 1))  /*RT-TODO concat*/ +  " ",
-                  muted ),
-                (line, base),
-              ])
-            preview
-        ;
-        let args_lines =
-          match args_text {
-          None => Vec::new(),
-          Some(args) =>
-              let line = "args "  /*RT-TODO concat*/ +  args ;
-              if char_count line > body_width { cut = true;
-              [ [ (crate::tui_dialog::truncate_chars(body_width, line), muted) ] ],
-          }
-        ;
-        let body =
-          match args {
-          Some(args) =>
-              let /*RT-TODO rec*/ strip_end i =
-                if
-                  i > 0
-                  && (code.[i - 1] = '\n' || code.[i - 1] = ' '
-                      || code.[i - 1] = '\t' || code.[i - 1] = '\r')
-                { strip_end (i - 1)
-                } else { i
-              ;
-              crate::string::sub(code, 0, (strip_end (crate::string::length(code))))
-               /*RT-TODO concat*/ +  "\n\n// args: "  /*RT-TODO concat*/ +  crate::json::to_string(args),
-          None => code,
-          }
-        ;
-        ( "Code",
-          Some "typescript",
-          body,
-          [ [ (heading "Code" (crate::list::length(source)) shown, muted) ] ]
-          /*RT-TODO append*/ + numbered /*RT-TODO append*/ + args_lines ),
-    Shell command =>
-        let preview, over, _ =
-          crate::tui_util::collapse_shell_command(("$ "  /*RT-TODO concat*/ +  command), 2, body_width)
-        ;
-        if over { cut = true;
-        ( "Command",
-          Some "bash",
-          command,
-          [ [ ("Shell", muted) ] ]
-          /*RT-TODO append*/ + crate::list::map
-              (|line| [ (line, base) ])
-              (crate::string::split_on_char('\n', preview)) ),
-    Unknown_action tag =>
-        ( "Action",
-          None,
-          "",
-          [ [ (crate::printf::sprintf("A {} action", tag), muted) ] ] ),
+    if !more.is_empty() {
+        facts.push(vec![(rt_string_concat(" \u{b7} ", more),
+            muted.clone())]);
     }
-  ;
-  let failed = row.last_outcome = Some Failed ;
-  let output_lines =
-    match output {
-    Some(output) =>
-        let shell =
-          match row.action { Shell _ => true, _ => false }
-        ;
-        let total = crate::list::length((crate::string::split_on_char('\n', output))) ;
-        let preview =
-          match (shell, lines_budget) {
-          true, 1 =>
-              crate::string::split_on_char('\n', output)
-              |> crate::list::rev
-              |> crate::list::find_opt((|line| trim line != ""))
-              |> crate::option::value , "",
-          true, _ =>
-              crate::tui_util::collapse_tail(output, lines_budget)
-                (lines_budget * body_width),
-          false, _ =>
-              fst
-                (crate::tui_util::collapse_tool_output(output, lines_budget)
-                   (lines_budget * body_width)),
-          }
-        ;
-        let preview =
-          crate::string::split_on_char('\n', preview)
-          |> crate::list::map((|line|)
-                 crate::tui_dialog::truncate_chars(body_width, line))
-        ;
-        let over = total > lines_budget ;
-        if over { cut = true;
-        [ [
-            ( heading "Output" total
-                (if over && !(shell && lines_budget > 1) { 0
-                 } else { total),
-              muted ),
-          ] ]
-        /*RT-TODO append*/ + crate::list::map
-            (|line|
-              [ (line, if failed { error_fg } else { base) ])
-            preview,
-    None =>
-        if quiet {
-          [ [ ("Output", muted) ], [ ("No output", muted) ] ]
-        } else { Vec::new(),
+    if let Some(refused) = refused {
+        facts.push(vec![(refused, error_fg.clone())]);
     }
-  ;
-  let whole =
-    if cut { Some((label, filetype, body, output, failed)) } else { None
-  ;
-  let session = run_session row ;
-  let narrow = terminal_width < 80 ;
-  let title_of = |long, short| if narrow { short } else { long ;
-  let secondary =
-    (if failed { [ (title_of "fix in session" "fix", "f") ] } else { Vec::new())
-    /*RT-TODO append*/ + (if whole != None { [ (title_of "show all" "all", "v") ] } else { Vec::new())
-    /*RT-TODO append*/ + (if session != None {
-         [ (title_of "open session" "open", "o") ]
-       } else { Vec::new())
-  ;
-  let offered = offered row ;
-  let primary =
-    (if offered.run && !running {
-       [ (title_of "run now" "run", "ctrl+r") ]
-     } else { Vec::new())
-    /*RT-TODO append*/ + (if offered.pause || offered.resume {
-         [ ((if offered.resume { "resume" } else { "pause"), "space") ]
-       } else { Vec::new())
-    /*RT-TODO append*/ + [
-        ( (if armed {
-             title_of "press ctrl+d again to delete" "confirm"
-           } else { "delete"),
-          "ctrl+d" ),
-      ]
-  ;
-  {
-    title:  row.name,
-    title_prefix:  "Automations \xe2\x80\xba ",
-    lines: 
-      facts /*RT-TODO append*/ + [ Vec::new() ] /*RT-TODO append*/ + action_lines
-      /*RT-TODO append*/ + (if output_lines = Vec::new() { Vec::new() } else { [ Vec::new() ] /*RT-TODO append*/ + output_lines);
-    footer_actions:  secondary /*RT-TODO append*/ + primary;
-    footer_secondary:  crate::list::length(secondary);
-    whole;
-    session;
-    failed;
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+    let facts_rows = facts.len() as i64;
+    let output = output_text(row);
+    let quiet = output.is_none() && row.run_count > 0
+        && run_session(row).is_none();
+    let blocks = 1 + if output.is_some() || quiet { 1 } else { 0 };
+    let most = max(3, terminal_height - terminal_height / 4 - 10);
+    let lines_budget = max(1, min(6,
+        max(0, most - facts_rows) / blocks - 2));
+    let body_width = max(20, room);
+    fn heading(label: &str, total: i64, shown: i64) -> String {
+        if total > shown {
+            format!("{} \u{b7} {} lines", label, total)
+        } else { label.to_string() }
+    }
+    let mut cut = false;
+    let (label, filetype, body, action_lines): (String, Option<String>,
+            String, Vec<Line>) = match &row.action {
+        Action::Prompt { prompt, target } => {
+            let to_label = match target {
+                Target::Session_target(session) =>
+                    match session_title(session.clone()) {
+                        Some(title) => format!(
+                            "Prompt to \u{201c}{}\u{201d}", title),
+                        None => "Prompt to its session".to_string(),
+                    },
+                Target::Subagent_target(subagent) => format!(
+                    "Prompt to a new {} subagent each run", subagent),
+                Target::Unknown_target => "Prompt".to_string(),
+            };
+            let dense = rt_string_concat("\n",
+                rt_string_split_on_char(b'\n', prompt).into_iter()
+                    .filter(|line| trim(line.clone()) != "").collect());
+            let (preview, over, _) =
+                crate::tui_util::collapse_shell_command(&dense,
+                    lines_budget, body_width);
+            if over { cut = true; }
+            let total = rt_string_split_on_char(b'\n', prompt).len() as i64;
+            let mut lines: Vec<Line> = vec![vec![(heading(&to_label,
+                total, if over { 0 } else { total }), muted.clone())]];
+            for line in rt_string_split_on_char(b'\n', &preview) {
+                lines.push(vec![(line, base.clone())]);
+            }
+            ("Prompt".to_string(), None, prompt.clone(), lines)
+        }
+        Action::Code { code, args } => {
+            let source = rt_string_split_on_char(b'\n', code);
+            let args_text = match args {
+                Some(args) if lines_budget > 1 =>
+                    Some(crate::json::to_string(args.clone())),
+                _ => None,
+            };
+            let shown = min(if args_text.is_some() {
+                    max(1, lines_budget - 1)
+                } else { lines_budget }, source.len() as i64);
+            let digits = rt_string_length(&string_of_int(max(1, shown)));
+            let code_room = max(1, body_width - digits - 1);
+            let mut preview: Vec<String> = source.iter().take(shown as usize)
+                .map(|line| crate::tui_dialog::truncate_chars(code_room,
+                    line.clone()))
+                .collect();
+            if source.len() as i64 > shown && !preview.is_empty() {
+                let last = preview.len() - 1;
+                preview = preview.into_iter().enumerate().map(|(i, line)| {
+                    if i == last {
+                        let trimmed = crate::tui_dialog::truncate_chars(
+                            max(0, code_room - 1), line);
+                        let trimmed = if rt_string_length(&trimmed) >= 3
+                                && rt_string_sub(&trimmed,
+                                    rt_string_length(&trimmed) - 3, 3)
+                                    == "\u{2026}" {
+                            rt_string_sub(&trimmed, 0,
+                                rt_string_length(&trimmed) - 3)
+                        } else { trimmed };
+                        trimmed + "\u{2026}"
+                    } else { line }
+                }).collect();
+            }
+            if source.len() as i64 > shown { cut = true; }
+            let numbered: Vec<Line> = preview.iter().enumerate()
+                .map(|(i, line)| vec![
+                    (pad_left(digits, &string_of_int(i as i64 + 1)) + " ",
+                        muted.clone()),
+                    (line.clone(), base.clone()),
+                ]).collect();
+            let args_lines: Vec<Line> = match args_text {
+                None => Vec::new(),
+                Some(args) => {
+                    let line = "args ".to_string() + &args;
+                    if char_count(&line) > body_width { cut = true; }
+                    vec![vec![(crate::tui_dialog::truncate_chars(
+                        body_width, line), muted.clone())]]
+                }
+            };
+            let body = match args {
+                Some(args) => {
+                    let mut stop = rt_string_length(code);
+                    while stop > 0 && [b'\n', b' ', b'\t', b'\r']
+                            .contains(&code.as_bytes()[(stop - 1) as usize]) {
+                        stop -= 1;
+                    }
+                    rt_string_sub(code, 0, stop) + "\n\n// args: "
+                        + &crate::json::to_string(args.clone())
+                }
+                None => code.clone(),
+            };
+            let mut lines: Vec<Line> = vec![vec![(heading("Code",
+                source.len() as i64, shown), muted.clone())]];
+            lines.extend(numbered);
+            lines.extend(args_lines);
+            ("Code".to_string(), Some("typescript".to_string()), body,
+                lines)
+        }
+        Action::Shell(command) => {
+            let (preview, over, _) =
+                crate::tui_util::collapse_shell_command(
+                    &("$ ".to_string() + command), 2, body_width);
+            if over { cut = true; }
+            let mut lines: Vec<Line> =
+                vec![vec![("Shell".to_string(), muted.clone())]];
+            for line in rt_string_split_on_char(b'\n', &preview) {
+                lines.push(vec![(line, base.clone())]);
+            }
+            ("Command".to_string(), Some("bash".to_string()),
+                command.clone(), lines)
+        }
+        Action::Unknown_action(tag) => {
+            ("Action".to_string(), None, String::new(),
+                vec![vec![(format!("A {} action", tag), muted.clone())]])
+        }
+    };
+    let failed = row.last_outcome == Some(Outcome::Failed);
+    let output_lines: Vec<Line> = match &output {
+        Some(output) => {
+            let shell = matches!(row.action, Action::Shell(_));
+            let total = rt_string_split_on_char(b'\n', output).len() as i64;
+            let preview = if shell && lines_budget == 1 {
+                rt_string_split_on_char(b'\n', output).into_iter().rev()
+                    .find(|line| trim(line.clone()) != "")
+                    .unwrap_or_default()
+            } else if shell {
+                crate::tui_util::collapse_tail(output, lines_budget,
+                    lines_budget * body_width)
+            } else {
+                crate::tui_util::collapse_tool_output(output, lines_budget,
+                    lines_budget * body_width).0
+            };
+            let preview: Vec<String> =
+                rt_string_split_on_char(b'\n', &preview).into_iter()
+                    .map(|line| crate::tui_dialog::truncate_chars(
+                        body_width, line))
+                    .collect();
+            let over = total > lines_budget;
+            if over { cut = true; }
+            let mut lines: Vec<Line> = vec![vec![(heading("Output", total,
+                if over && !(shell && lines_budget > 1) { 0 }
+                else { total }), muted.clone())]];
+            for line in preview {
+                lines.push(vec![(line,
+                    if failed { error_fg.clone() } else { base.clone() })]);
+            }
+            lines
+        }
+        None => if quiet {
+            vec![vec![("Output".to_string(), muted.clone())],
+                vec![("No output".to_string(), muted.clone())]]
+        } else { Vec::new() },
+    };
+    let whole = if cut {
+        Some((label, filetype, body, output.clone(), failed))
+    } else { None };
+    let session = run_session(row);
+    let narrow = terminal_width < 80;
+    let title_of = |long: &str, short: &str| -> String {
+        if narrow { short.to_string() } else { long.to_string() }
+    };
+    let mut secondary: Vec<(String, String)> = Vec::new();
+    if failed {
+        secondary.push((title_of("fix in session", "fix"),
+            "f".to_string()));
+    }
+    if whole.is_some() {
+        secondary.push((title_of("show all", "all"), "v".to_string()));
+    }
+    if session.is_some() {
+        secondary.push((title_of("open session", "open"), "o".to_string()));
+    }
+    let offered = offered(row);
+    let mut primary: Vec<(String, String)> = Vec::new();
+    if offered.run && !running {
+        primary.push((title_of("run now", "run"), "ctrl+r".to_string()));
+    }
+    if offered.pause || offered.resume {
+        primary.push(((if offered.resume { "resume" } else { "pause" })
+            .to_string(), "space".to_string()));
+    }
+    primary.push((if armed {
+            title_of("press ctrl+d again to delete", "confirm")
+        } else { "delete".to_string() }, "ctrl+d".to_string()));
+    let footer_secondary = secondary.len() as i64;
+    let mut footer_actions = secondary;
+    footer_actions.extend(primary);
+    let mut lines = facts;
+    lines.push(Vec::new());
+    lines.extend(action_lines);
+    if !output_lines.is_empty() {
+        lines.push(Vec::new());
+        lines.extend(output_lines);
+    }
+    Detail {
+        title: row.name.clone(),
+        title_prefix: "Automations \u{203a} ".to_string(),
+        lines,
+        footer_actions,
+        footer_secondary,
+        whole,
+        session,
+        failed,
+    }
+}

@@ -1,5 +1,6 @@
 // Ported from lib/tui_live.ml (ococ 0.1.249)
 // part 01 of tui_live
+use super::*;
 use super::{p02::*, p03::*, p04::*};
 
 // TUI live turn wiring: submit -> streaming Turn.event fold ->
@@ -23,6 +24,7 @@ use super::{p02::*, p03::*, p04::*};
 // against it, never a startup-captured session.
 
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Request {
     pub session: crate::session::Session,
     pub session_id: String,
@@ -31,50 +33,44 @@ pub struct Request {
     pub model: crate::message::ModelRef,
 }
 
+pub type Ask = Box<dyn Fn(crate::permission::Request)
+    -> (crate::permission::Reply, Option<String>) + Drop + 'static>;
 
-pub type Ask = Box<dyn Fn(crate::permission::Request) -> (crate::permission::Reply, Option<String>)>;
+pub type Transport = std::sync::Arc<dyn Fn(Request,
+    Box<dyn Fn(crate::turn::Event) + Drop + 'static>, Ask)
+    -> Result<(), String> + Drop + 'static>;
 
+// (thread id, structured error) table; OCaml (int, Message.error option)
+// Hashtbl guarded by its own mutex.
+pub static STRUCTURED_ERRORS: std::sync::Mutex<Option<
+    std::collections::HashMap<String, Option<crate::message::Error>>>> =
+    std::sync::Mutex::new(None);
 
-pub type Transport = Box<dyn Fn(Request, Box<dyn Fn(crate::turn::Event) -> ()>, Ask) -> Result<(), String>>;
-
-
-pub fn structured_errors<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (int_, Message.error option_)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
-  crate::hashtbl::create(8)
+pub fn set_structured_error(error: crate::message::Error) {
+    let mut guard = STRUCTURED_ERRORS.lock();
+    let table = guard.get_or_insert_with(std::collections::HashMap::new);
+    rt_hashtbl_replace(table, rt_thread_id(rt_thread_self()), Some(error));
 }
 
-
-pub fn structured_errors_mutex() {
- crate::mutex::create(())
-} // RT-TODO: value binding, call-site shape
-
-
-pub fn set_structured_error<T0>(error: T0) {
-  crate::mutex::lock(structured_errors_mutex);
-  crate::hashtbl::replace(structured_errors, (crate::thread::id((crate::thread::self(())))), error);
-  crate::mutex::unlock(structured_errors_mutex)
+pub fn take_structured_error(message: &str) -> Option<crate::message::Error> {
+    let mut guard = STRUCTURED_ERRORS.lock();
+    let table = guard.get_or_insert_with(std::collections::HashMap::new);
+    let key = rt_thread_id(rt_thread_self());
+    let error = rt_option_join(rt_hashtbl_find_opt(table, key.clone()));
+    rt_hashtbl_remove(table, key);
+    match error {
+        Some(error) if error.message == message => Some(error),
+        _ => None,
+    }
 }
 
-
-pub fn take_structured_error<T0>(message: T0) {
-  crate::mutex::lock(structured_errors_mutex);
-  let error =
-    crate::option::join
-      (crate::hashtbl::find_opt(structured_errors, (crate::thread::id((crate::thread::self(()))))))
-  ;
-  crate::hashtbl::remove(structured_errors, (crate::thread::id((crate::thread::self(())))));
-  crate::mutex::unlock(structured_errors_mutex);
-  match error {
-  Some(error) if error.crate::message::message = message => Some(error),
-  _ => None,
-}}
-
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Phase {
     Idle,
     Running,
 }
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PermissionFooter {
     pub request: crate::permission::Request,
     pub footer: crate::mini_service::PermissionState,
@@ -85,7 +81,7 @@ pub struct PermissionFooter {
     pub scroll: i64,
 }
 
-
+#[derive(Drop)]
 pub struct State {
     pub app: crate::tui_notty::App,
     pub turn_session: Option<crate::session::Session>,
@@ -102,7 +98,7 @@ pub struct State {
     pub expanded_reasoning_groups: Vec<String>,
 }
 
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Action {
     Continue,
     Exit,
@@ -113,115 +109,112 @@ pub enum Action {
     Permission_view(String),
 }
 
-
-pub fn create<T0, T1, T2>(width: T0, height: T1, tui: T2) {
-  {
-    app:  crate::tui_notty::create_app ?width ?height tui,
-    turn_session:  None,
-    turn_agent:  tui.crate::tui::agent,
-    turn_model: 
-      { crate::message::id = tui.crate::tui::model; providerID:  tui.crate::tui::provider; variant:  tui.crate::tui::variant };
-    phase:  Idle;
-    turn:  None;
-    frame:  0;
-    started_at:  None;
-    interrupt_armed_at:  None;
-    interrupt_clear_at:  Vec::new();
-    permission:  None;
-    last_error:  None;
-    expanded_reasoning_groups:  Vec::new();
-}}
-
-
-pub fn of_app<T0>(app: T0) {
-  {
-    app;
-    turn_session:  None;
-    turn_agent:  app.tui.crate::tui::agent;
-    turn_model: 
-      {
-        crate::message::id = app.tui.crate::tui::model;
-        providerID:  app.tui.crate::tui::provider;
-        variant:  app.tui.crate::tui::variant;
-      };
-    phase:  Idle;
-    turn:  None;
-    frame:  0;
-    started_at:  None;
-    interrupt_armed_at:  None;
-    interrupt_clear_at:  Vec::new();
-    permission:  None;
-    last_error:  None;
-    expanded_reasoning_groups:  Vec::new();
-}}
-
-
-pub fn is_running<T0>(state: T0) {
- state.phase = Running
+// Message.assistant with the labelled/optional surface this module
+// uses; unset optionals stay None.
+pub fn assistant_message(finish: Option<String>, raw_finish: Option<String>,
+        cost: Option<f64>, tokens: Option<crate::message::Tokens>,
+        error: Option<crate::message::Error>, time_created: Option<i64>,
+        time_first_token: Option<i64>, time_streamed: Option<i64>,
+        time_completed: Option<i64>, agent: String,
+        model: crate::message::ModelRef,
+        content: Vec<crate::message::AssistantContent>) -> crate::message::T {
+    crate::message::assistant(None, None, None, None, finish, raw_finish, None,
+        cost, tokens, error, None, time_created, time_first_token,
+        time_streamed, time_completed, agent, model, content)
 }
 
-
-pub fn awaiting_permission<T0>(state: T0) {
- state.permission != None
+pub fn create(width: Option<i64>, height: Option<i64>,
+        tui: crate::tui::State) -> State {
+    let turn_agent = tui.agent.clone();
+    let turn_model = crate::message::ModelRef { id: tui.model.clone(),
+        providerID: tui.provider.clone(), variant: tui.variant.clone() };
+    State {
+        app: crate::tui_notty::create_app(tui, width, height),
+        turn_session: None,
+        turn_agent,
+        turn_model,
+        phase: Phase::Idle,
+        turn: None,
+        frame: 0,
+        started_at: None,
+        interrupt_armed_at: None,
+        interrupt_clear_at: Vec::new(),
+        permission: None,
+        last_error: None,
+        expanded_reasoning_groups: Vec::new(),
+    }
 }
 
+pub fn of_app(app: crate::tui_notty::App) -> State {
+    let turn_agent = app.tui.agent.clone();
+    let turn_model = crate::message::ModelRef { id: app.tui.model.clone(),
+        providerID: app.tui.provider.clone(), variant: app.tui.variant.clone() };
+    State {
+        app,
+        turn_session: None,
+        turn_agent,
+        turn_model,
+        phase: Phase::Idle,
+        turn: None,
+        frame: 0,
+        started_at: None,
+        interrupt_armed_at: None,
+        interrupt_clear_at: Vec::new(),
+        permission: None,
+        last_error: None,
+        expanded_reasoning_groups: Vec::new(),
+    }
+}
 
-pub fn model_ref<T0>(state: T0) {
-  let tui = state.app.tui ;
-  {
-    crate::message::id = tui.crate::tui::model;
-    providerID:  tui.crate::tui::provider;
-    variant:  tui.crate::tui::variant;
-}}
+pub fn is_running(state: &State) -> bool { state.phase == Phase::Running }
 
+pub fn awaiting_permission(state: &State) -> bool { state.permission.is_some() }
 
-pub fn request_of_prompt<T0, T1>(state: T0, prompt: T1) {
-  {
-    session:  state.app.tui.session,
-    session_id:  crate::session::id(state.app.tui.session),
-    prompt;
-    agent:  state.app.tui.agent;
-    model:  model_ref state;
-  }
+pub fn model_ref(state: &State) -> crate::message::ModelRef {
+    let tui = &state.app.tui;
+    crate::message::ModelRef { id: tui.model.clone(),
+        providerID: tui.provider.clone(), variant: tui.variant.clone() }
+}
+
+pub fn request_of_prompt(state: &State, prompt: String) -> Request {
+    Request { session: state.app.tui.session.clone(),
+        session_id: crate::session::id(&state.app.tui.session),
+        prompt, agent: state.app.tui.agent.clone(), model: model_ref(state) }
+}
 
 // --- turn lifecycle ---
+
+pub fn begin_turn(now: Option<f64>, mut state: State, _prompt: &str) -> State {
+    let now = now.unwrap_or_else(rt_sys_time);
+    state.turn_session = Some(state.app.tui.session.clone());
+    state.turn_agent = state.app.tui.agent.clone();
+    state.turn_model = model_ref(&state);
+    state.phase = Phase::Running;
+    state.turn = Some(crate::turn::empty());
+    state.frame = 0;
+    state.started_at = Some(now);
+    state.interrupt_armed_at = None;
+    state.last_error = None;
+    state
 }
 
-
-pub fn begin_turn<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeofday ())*/, state: T1, _prompt: T2) {
-  {
-    state /*RT-TODO with*/
-    turn_session:  Some(state.app.tui.session);
-    turn_agent:  state.app.tui.agent;
-    turn_model:  model_ref state;
-    phase:  Running;
-    turn:  Some(crate::turn::empty(()));
-    frame:  0;
-    started_at:  Some(now);
-    interrupt_armed_at:  None;
-    last_error:  None;
-}}
-
-
-pub fn on_turn_event<T0, T1>(state: T0, event: T1) {
-  match state.turn {
-  None => state,
-  Some(turn) =>
-      let _ = (crate::turn::reduce(turn, event));
-      state
+pub fn on_turn_event(mut state: State, event: crate::turn::Event) -> State {
+    if let Some(turn) = state.turn.as_mut() {
+        crate::turn::reduce(turn, event);
+    }
+    state
+}
 
 // The in-progress assistant message, folded from the events seen so
 // far. Rendered (without the completed footer) while running.
-}}
-
-
-pub fn live_message<T0>(state: T0) {
-  match state.turn {
-  None => None,
-  Some(turn) =>
-      Some
-        (crate::message::assistant , state.turn_agent , state.turn_model
-           (crate::turn::content(turn)))
+pub fn live_message(state: &State) -> Option<crate::message::T> {
+    match &state.turn {
+        None => None,
+        Some(turn) => Some(assistant_message(None, None, None, None, None,
+            None, None, None, None, state.turn_agent.clone(),
+            state.turn_model.clone(), crate::turn::content(turn))),
+    }
+}
 
 // The live tail to paint beside [history]: [None] when the
 // fold's terminal step already settled into history as its
@@ -233,576 +226,559 @@ pub fn live_message<T0>(state: T0) {
 // that lingered until the next step's first token).  Tool call
 // ids are the identity: a verbatim text repeat carrying a new
 // call still paints.
-}}
-
-
-pub fn live_message_unsettled<T0, T1>(state: T0, history: T1) {
-  match state.turn {
-  Some(turn) if turn.crate::turn::terminal != None =>
-      let content = crate::turn::content(turn) ;
-      let has_tool =
-        crate::list::exists
-          (match /*RT-TODO function*/ crate::message::tool(_) -> true | _ -> false)
-          content
-      ;
-      if !has_tool { live_message state
-      } else {
-        let /*RT-TODO rec*/ last_assistant = match arg0 {
-          Vec::new() => None,
-          crate::message::assistant { content, _ } /*RT-TODO cons*/ :: _ => Some(content),
-          [_, rest @ ..] => last_assistant rest,
-        }
-        ;
-        let part_same a b =
-          match (a, b) {
-          crate::message::text(x), crate::message::text(y) => x.text = y.text,
-          crate::message::reasoning(x), crate::message::reasoning(y) => x.text = y.text,
-          crate::message::tool(x), crate::message::tool(y) => x.id = y.id && x.name = y.name,
-          _ => false,
-          }
-        ;
-        (match last_assistant (crate::list::rev(history)) {
-         | Some(settled)
-           if /*RT-TODO guard*/ crate::list::length(settled) = crate::list::length(content)
-                && crate::list::for_all2(part_same, settled, content) ->
-             None
-         _ => live_message state),
-        },
-  _ => live_message state,
-}}
-
-
-}
-pub fn started_ms<T0>(state: T0) {
-  crate::option::map((|started| crate::int64::of_float((started * 1000.0))), state.started_at)
+pub fn live_message_unsettled(state: &State,
+        history: &Vec<crate::message::T>) -> Option<crate::message::T> {
+    let turn = match &state.turn {
+        Some(turn) if turn.terminal.is_some() => turn,
+        _ => return live_message(state),
+    };
+    let content = crate::turn::content(turn);
+    let has_tool = content.iter().any(|part| match part {
+        crate::message::AssistantContent::Tool { .. } => true,
+        _ => false,
+    });
+    if !has_tool { return live_message(state); }
+    let settled = history.iter().rev().find_map(|message| match message {
+        crate::message::T::Assistant { content, .. } => Some(content),
+        _ => None,
+    });
+    let part_same = |a: &crate::message::AssistantContent,
+            b: &crate::message::AssistantContent| match (a, b) {
+        (crate::message::AssistantContent::Text { text: x, .. },
+         crate::message::AssistantContent::Text { text: y, .. }) => x == y,
+        (crate::message::AssistantContent::Reasoning { text: x, .. },
+         crate::message::AssistantContent::Reasoning { text: y, .. }) => x == y,
+        (crate::message::AssistantContent::Tool { id: xi, name: xn, .. },
+         crate::message::AssistantContent::Tool { id: yi, name: yn, .. }) =>
+            xi == yi && xn == yn,
+        _ => false,
+    };
+    match settled {
+        Some(settled) if settled.len() == content.len()
+                && settled.iter().zip(content.iter())
+                    .all(|(a, b)| part_same(a, b)) => None,
+        _ => live_message(state),
+    }
 }
 
+pub fn started_ms(state: &State) -> Option<i64> {
+    state.started_at.map(|started| rt_int64_of_float(started * 1000.0))
+}
 
-pub fn duration_ms<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeofday ())*/, state: T1) {
-  match state.started_at {
-  None => None,
-  Some(started) => Some(int_of_float ((now - started) * 1000.0)),
-}}
+pub fn duration_ms(now: Option<f64>, state: &State) -> Option<i64> {
+    let now = now.unwrap_or_else(rt_sys_time);
+    state.started_at.map(|started| int_of_float((now - started) * 1000.0))
+}
 
-
-pub fn settle<T0, T1>(state: T0, message: T1) {
-  let session =
-    crate::option::value(state.turn_session) , state.app.tui.session
-  ;
-  let _ = (crate::session::add_message(session, message));
-  {
-    state /*RT-TODO with*/
-    phase:  Idle;
-    turn:  None;
-    interrupt_armed_at:  None;
-    permission:  None;
-  }
+pub fn settle(mut state: State, message: crate::message::T) -> State {
+    // OCaml aliases turn_session with the viewed session object; the
+    // settled message must land in the viewed session too.
+    let mut session = match state.turn_session.clone() {
+        Some(session) => session,
+        None => state.app.tui.session.clone(),
+    };
+    crate::session::add_message(&mut session, message);
+    state.app.tui.session = session;
+    state.phase = Phase::Idle;
+    state.turn = None;
+    state.interrupt_armed_at = None;
+    state.permission = None;
+    state
+}
 
 // Stream ended cleanly: fold must have a terminal finish, exactly
 // as the runner requires; a finish error settles with that error.
-}
-
-
-pub fn finish_turn<T0>(state: T0) {
-  match state.turn {
-  None => (state, None),
-  Some(turn) => (
-      match crate::turn::complete(turn) {
-      Err(message) =>
-          let assistant =
-            crate::message::assistant
-              , (crate::message::error_of_message(message))
-              /*RT-TODO opt-label*/ time_created: (started_ms state)
-              /*RT-TODO opt-label*/ time_first_token: turn.crate::turn::time_first_token
-              /*RT-TODO opt-label*/ time_streamed: turn.crate::turn::time_streamed
-              , (crate::message::now_ms(()))
-              , state.turn_agent , state.turn_model
-              (crate::message::fail_unsettled_tools((crate::turn::content(turn))))
-          ;
-          ({ (settle state assistant) /*RT-TODO with*/ last_error = Some message },
-           Some(message)),
-      Ok(result) =>
-          let error =
-            if result.crate::turn::finish::reason == crate::turn::error {
-              Some
-                (crate::message::error_of_message
-                   (crate::option::value(result.crate)::turn::finish::detail
-                      , "The model returned an error."))
-            } else { None
-          ;
-          let assistant =
-            crate::message::assistant
-              , (crate::turn::finish_reason_to_string(result.crate)::turn::finish::reason)
-              /*RT-TODO opt-label*/ rawFinish: result.crate::turn::finish::raw
-              /*RT-TODO opt-label*/ cost: 
-                (crate::option::bind(result.crate)::turn::usage (|u| u.crate::turn::cost_usd))
-              , result.crate::turn::tokens ?error
-              /*RT-TODO opt-label*/ time_created: (started_ms state)
-              /*RT-TODO opt-label*/ time_first_token: result.crate::turn::time_first_token
-              /*RT-TODO opt-label*/ time_streamed: result.crate::turn::time_streamed
-              , (crate::message::now_ms(()))
-              , state.turn_agent , state.turn_model
-              result.crate::turn::content
-          ;
-          let state = settle state assistant ;
-          (match error {
-           Some(e) => ({ last_error: Some(e.message), ..state }, Some(e.message)),
-           None => (state, None))),
-          },
-      },
-}}
-
-
-}
-pub fn fail_turn<T0, T1>(state: T0, message: T1) {
-  let error =
-    match take_structured_error message {
-    Some(error) => error,
-    None => crate::message::error_of_message(message),
+pub fn finish_turn(state: State) -> (State, Option<String>) {
+    let turn = match &state.turn {
+        None => return (state, None),
+        Some(turn) => turn,
+    };
+    match crate::turn::complete(turn) {
+        Err(message) => {
+            let assistant = assistant_message(None, None, None, None,
+                Some(crate::message::error_of_message(&message)),
+                started_ms(&state), turn.time_first_token, turn.time_streamed,
+                Some(crate::message::now_ms()), state.turn_agent.clone(),
+                state.turn_model.clone(),
+                crate::message::fail_unsettled_tools(crate::turn::content(turn)));
+            let mut state = settle(state, assistant);
+            state.last_error = Some(message.clone());
+            (state, Some(message))
+        }
+        Ok(result) => {
+            let error = if result.finish.reason
+                    == crate::turn::FinishReason::Error {
+                Some(crate::message::error_of_message(
+                    result.finish.detail.as_deref()
+                        .unwrap_or("The model returned an error.")))
+            } else { None };
+            let assistant = assistant_message(
+                Some(crate::turn::finish_reason_to_string(
+                    result.finish.reason.clone()).to_string()),
+                result.finish.raw.clone(),
+                result.usage.as_ref().and_then(|u| u.cost_usd),
+                Some(result.tokens.clone()), error.clone(),
+                started_ms(&state), result.time_first_token,
+                result.time_streamed, Some(crate::message::now_ms()),
+                state.turn_agent.clone(), state.turn_model.clone(),
+                result.content.clone());
+            let state = settle(state, assistant);
+            match error {
+                Some(e) => {
+                    let mut state = state;
+                    state.last_error = Some(e.message.clone());
+                    (state, Some(e.message))
+                }
+                None => (state, None),
+            }
+        }
     }
-  ;
-  match state.turn {
-  None => ({ last_error: Some(message), ..state }, Some(message)),
-  Some(turn) =>
-      let assistant = crate::message::assistant(error)
-          /*RT-TODO opt-label*/ time_created: (started_ms state)
-          /*RT-TODO opt-label*/ time_first_token: turn.crate::turn::time_first_token
-          /*RT-TODO opt-label*/ time_streamed: turn.crate::turn::time_streamed
-          , (crate::message::now_ms(()))
-          , state.turn_agent , state.turn_model
-          (crate::message::fail_unsettled_tools((crate::turn::content(turn))))
-      ;
-      ({ (settle state assistant) /*RT-TODO with*/ last_error = Some message },
-       Some(message))
+}
+
+pub fn fail_turn(state: State, message: String) -> (State, Option<String>) {
+    let error = match take_structured_error(&message) {
+        Some(error) => error,
+        None => crate::message::error_of_message(&message),
+    };
+    match &state.turn {
+        None => {
+            let mut state = state;
+            state.last_error = Some(message.clone());
+            (state, Some(message))
+        }
+        Some(turn) => {
+            let assistant = assistant_message(None, None, None, None,
+                Some(error), started_ms(&state), turn.time_first_token,
+                turn.time_streamed, Some(crate::message::now_ms()),
+                state.turn_agent.clone(), state.turn_model.clone(),
+                crate::message::fail_unsettled_tools(crate::turn::content(turn)));
+            let mut state = settle(state, assistant);
+            state.last_error = Some(message.clone());
+            (state, Some(message))
+        }
+    }
+}
 
 // session.interrupt: partial content settles with the original
 // (I18n.tr "Step interrupted") error, which the assistant footer renders as
 // "· interrupted" (routes/session/index.tsx AssistantFooter).
-}}
-
-
-pub fn interrupt_turn<T0>(state: T0) {
-  match state.turn {
-  None => state,
-  Some(turn) =>
-      let assistant =
-        crate::message::assistant
-          , 
-            {
-              crate::message::type_ = "aborted";
-              message:  "Step interrupted";
-              status:  None;
-              retryAfterMs:  None; response_body:  None;
-            }
-          /*RT-TODO opt-label*/ time_created: (started_ms state)
-          /*RT-TODO opt-label*/ time_first_token: turn.crate::turn::time_first_token
-          /*RT-TODO opt-label*/ time_streamed: turn.crate::turn::time_streamed
-          , (crate::message::now_ms(()))
-          , state.turn_agent , state.turn_model
-          (crate::message::fail_unsettled_tools((crate::turn::content(turn))))
-      ;
-      settle state assistant
+pub fn interrupt_turn(state: State) -> State {
+    match &state.turn {
+        None => state,
+        Some(turn) => {
+            let assistant = assistant_message(None, None, None, None,
+                Some(crate::message::Error { type_: "aborted".to_string(),
+                    message: "Step interrupted".to_string(), status: None,
+                    retryAfterMs: None, response_body: None }),
+                started_ms(&state), turn.time_first_token, turn.time_streamed,
+                Some(crate::message::now_ms()), state.turn_agent.clone(),
+                state.turn_model.clone(),
+                crate::message::fail_unsettled_tools(crate::turn::content(turn)));
+            settle(state, assistant)
+        }
+    }
+}
 
 // --- permission footer ---
-}}
 
-
-pub fn request_permission<T0>(state: T0, request: crate::permission::Request) {
-  let viewed = state.app.tui.crate::tui::session ;
-  {
-    state /*RT-TODO with*/
-    permission: 
-      Some
-        {
-          request;
-          footer:  crate::mini_service::permission_create(request);
-          expanded:  false;
-          // permission.tsx session()?.parentID: empty is falsy,
-// so reject replies at once instead of asking why
-          child: 
-            (match viewed.crate::session::parentID {
-             Some(parent) => parent != "",
-             None => false);
-            }
-          show_view:  false;
-          origin:  None;
-          scroll:  0;
-        };
-  }
+pub fn request_permission(mut state: State,
+        request: crate::permission::Request) -> State {
+    // permission.tsx session()?.parentID: empty is falsy,
+    // so reject replies at once instead of asking why
+    let child = match &state.app.tui.session.parentID {
+        Some(parent) => parent != "",
+        None => false,
+    };
+    state.permission = Some(PermissionFooter {
+        footer: crate::mini_service::permission_create(request.clone()),
+        request,
+        expanded: false,
+        child,
+        show_view: false,
+        origin: None,
+        scroll: 0,
+    });
+    state
+}
 
 // routes/session/permission.tsx + util/permission.ts:
 // permissionPresentation per action.
+pub fn permission_presentation(base: Option<String>, home: Option<String>,
+        request: &crate::permission::Request) -> (String, String, Vec<String>) {
+    let base = base.unwrap_or_default();
+    // util/permission.ts formatPath: relative to the session
+    // directory, home-abbreviated outside it. Without a base
+    // (unit surfaces) the raw path stands.
+    let fmt = |path: &str| -> String {
+        if base == "" || path == "" { path.to_string() }
+        else { crate::tui_util::format_path(home.clone(), None, base.clone(),
+            Some(path.to_string())) }
+    };
+    let action = match request.action.as_str() {
+        "bash" => "shell",
+        "task" => "subagent",
+        "apply_patch" => "patch",
+        a => a,
+    };
+    let input = request.tool_input.clone()
+        .unwrap_or(crate::message::Json::Null);
+    let field = |name: &str| -> String {
+        match &input {
+            crate::message::Json::Object(fields) =>
+                match fields.iter().find(|(k, _)| k == name) {
+                    Some((_, crate::message::Json::String(v))) => v.clone(),
+                    _ => String::new(),
+                },
+            _ => String::new(),
+        }
+    };
+    let meta = |name: &str| -> String {
+        match request.metadata.iter().find(|(k, _)| k == name) {
+            Some((_, value)) => value.clone(),
+            None => match &request.metadata_json {
+                Some(metadata) =>
+                    match metadata.iter().find(|(k, _)| k == name) {
+                        Some((_, crate::message::Json::String(value))) =>
+                            value.clone(),
+                        _ => String::new(),
+                    },
+                None => String::new(),
+            },
+        }
+    };
+    let first_resource = request.resources.first().cloned().unwrap_or_default();
+    let path = {
+        let p = field("path");
+        if p != "" { p } else {
+            let p = field("filePath");
+            if p != "" { p } else { field("filepath") }
+        }
+    };
+    match action {
+        "edit" => {
+            let file = if path != "" { path } else { first_resource };
+            ("\u{2192}".to_string(), "Edit ".to_string() + &fmt(&file),
+                Vec::new())
+        }
+        "read" | "list" => {
+            let value = if path != "" { path } else { first_resource };
+            let title = if action == "read" { "Read" } else { "List" };
+            ("\u{2192}".to_string(),
+                title.to_string() + " " + &fmt(&value),
+                if value == "" { Vec::new() }
+                else { vec!["Path: ".to_string() + &fmt(&value)] })
+        }
+        "glob" | "grep" => {
+            let pattern = {
+                let p = field("pattern");
+                if p != "" { p } else { first_resource }
+            };
+            let title = if action == "glob" { "Glob" } else { "Grep" };
+            ("\u{2731}".to_string(),
+                title.to_string() + " \"" + &pattern + "\"",
+                if pattern == "" { Vec::new() }
+                else { vec!["Pattern: ".to_string() + &pattern] })
+        }
+        "shell" => {
+            let command = field("command");
+            ("#".to_string(), "Shell command".to_string(),
+                if command != "" { vec!["$ ".to_string() + &command] }
+                else { rt_list_map(|r| "- ".to_string() + &r,
+                    request.resources.clone()) })
+        }
+        "subagent" => {
+            let agent = {
+                let a = field("agent");
+                let a = if a != "" { a } else { field("subagent_type") };
+                if a == "" { "general".to_string() } else { a }
+            };
+            let description = field("description");
+            let title = crate::tui::titlecase(&agent) + " Subagent";
+            ("#".to_string(), title,
+                if description == "" { Vec::new() }
+                else { vec!["\u{25c9} ".to_string() + &description] })
+        }
+        "webfetch" => {
+            let url = {
+                let u = field("url");
+                if u != "" { u } else { meta("url") }
+            };
+            ("%".to_string(), "WebFetch ".to_string() + &url,
+                if url == "" { Vec::new() }
+                else { vec!["URL: ".to_string() + &url] })
+        }
+        "websearch" => {
+            let query = {
+                let q = field("query");
+                if q != "" { q } else { meta("query") }
+            };
+            let provider = meta("provider");
+            let title = if provider == "" { "Web Search".to_string() }
+                else { "Web Search via ".to_string()
+                    + &crate::tui_message::web_search_provider_name(
+                        Some(&provider)) };
+            ("\u{25c8}".to_string(),
+                if query == "" { title }
+                else { title + " \"" + &query + "\"" },
+                if query == "" { Vec::new() }
+                else { vec!["Query: ".to_string() + &query] })
+        }
+        "lsp" => {
+            let operation = {
+                let o = field("operation");
+                if o == "" { "request".to_string() } else { o }
+            };
+            // util/permission.ts finiteNumber + `${line}:${character}`:
+            // JS number text, so 1e21, 1e-7 and -0 render as JS does
+            let number = |name: &str| -> Option<String> {
+                match &input {
+                    crate::message::Json::Object(fields) =>
+                        match fields.iter().find(|(k, _)| k == name) {
+                            Some((_, crate::message::Json::Int(value))) =>
+                                Some(crate::json::js_number_text(
+                                    float_of_int(*value))),
+                            Some((_, crate::message::Json::Float(value)))
+                                    if rt_float_is_finite(*value) =>
+                                Some(crate::json::js_number_text(*value)),
+                            _ => None,
+                        },
+                    _ => None,
+                }
+            };
+            let position = match (number("line"), number("character")) {
+                (Some(line), Some(character)) => Some(line + ":" + &character),
+                _ => None,
+            };
+            // util/permission.ts: the Operation line gates on the
+            // raw input.operation truthiness, not on its text -- a
+            // non-string truthy value (123, true, {}) still shows
+            // the line, reading the "request" fallback, while 0,
+            // false, null and "" hide it
+            let operation_truthy = match &input {
+                crate::message::Json::Object(fields) =>
+                    match fields.iter().find(|(k, _)| k == "operation") {
+                        Some((_, crate::message::Json::String(text))) =>
+                            text != "",
+                        Some((_, crate::message::Json::Bool(value))) => *value,
+                        Some((_, crate::message::Json::Int(value))) =>
+                            *value != 0,
+                        Some((_, crate::message::Json::Float(value))) =>
+                            *value != 0.0 && !rt_float_is_nan(*value),
+                        Some((_, crate::message::Json::Array(_)))
+                        | Some((_, crate::message::Json::Object(_))) => true,
+                        Some((_, crate::message::Json::Null)) | None => false,
+                    },
+                _ => false,
+            };
+            let mut lines = if operation_truthy {
+                vec!["Operation: ".to_string() + &operation]
+            } else { Vec::new() };
+            if path != "" { lines.push("Path: ".to_string() + &fmt(&path)); }
+            if let Some(position) = &position {
+                lines.push("Position: ".to_string() + position);
+            }
+            ("\u{2192}".to_string(),
+                "LSP ".to_string() + &operation
+                    + &(if path == "" { String::new() }
+                        else { " ".to_string() + &fmt(&path)
+                            + &match &position {
+                                Some(position) => ":".to_string() + position,
+                                None => String::new(),
+                            } }),
+                lines)
+        }
+        "external_directory" => {
+            let raw = {
+                let r = meta("parentDir");
+                let r = if r != "" { r } else { meta("filepath") };
+                if r != "" { r } else { first_resource }
+            };
+            let directory = match rt_string_index_opt(&raw, b'*') {
+                None => raw,
+                Some(i) => {
+                    let prefix = rt_string_sub(&raw, 0, i);
+                    // util/permission.ts wildcardDirectory: a root
+                    // prefix ("/", "//", "C:\\") keeps its slash
+                    fn all_slashes(prefix: &str, i: i64) -> bool {
+                        i >= rt_string_length(prefix)
+                            || ((prefix.as_bytes()[i as usize] == b'/'
+                                || prefix.as_bytes()[i as usize] == b'\\')
+                                && all_slashes(prefix, i + 1))
+                    }
+                    let is_root = (prefix != "" && all_slashes(&prefix, 0))
+                        || (rt_string_length(&prefix) == 3
+                            && ((prefix.as_bytes()[0] >= b'a'
+                                    && prefix.as_bytes()[0] <= b'z')
+                                || (prefix.as_bytes()[0] >= b'A'
+                                    && prefix.as_bytes()[0] <= b'Z'))
+                            && prefix.as_bytes()[1] == b':'
+                            && (prefix.as_bytes()[2] == b'/'
+                                || prefix.as_bytes()[2] == b'\\'));
+                    if is_root { prefix } else {
+                        fn strip(s: String) -> String {
+                            let n = rt_string_length(&s);
+                            if n > 1 && (s.as_bytes()[(n - 1) as usize] == b'/'
+                                    || s.as_bytes()[(n - 1) as usize] == b'\\') {
+                                strip(rt_string_sub(&s, 0, n - 1))
+                            } else { s }
+                        }
+                        strip(prefix)
+                    }
+                }
+            };
+            ("\u{2190}".to_string(),
+                "Access external directory ".to_string() + &fmt(&directory),
+                rt_list_map(|r| "- ".to_string() + &r,
+                    request.resources.clone()))
+        }
+        "artifact_publish" => (
+            "\u{2191}".to_string(),
+            format!("Publish \"{}\" to {} ({})", meta("title"),
+                meta("destination"), meta("visibility")),
+            Vec::new()),
+        "doom_loop" => (
+            "\u{27f3}".to_string(),
+            "Continue after repeated failures".to_string(),
+            Vec::new()),
+        _ => ("\u{2699}".to_string(),
+            "Call tool ".to_string() + &request.action,
+            vec!["Tool: ".to_string() + &request.action]),
+    }
 }
 
-
-pub fn permission_presentation<T0, T1>(arg0: T0 /*RT-TODO pattern ?(base = "")*/, home: T1, request: crate::permission::Request) {
-  // util/permission.ts formatPath: relative to the session
-// directory, home-abbreviated outside it. Without a base
-// (unit surfaces) the raw path stands.
-  let fmt path =
-    if base = "" || path = "" { path
-    } else { crate::tui_util::format_path ?home base (Some(path))
-  ;
-  let action =
-    match request.action {
-    "bash" => "shell",
-    "task" => "subagent",
-    "apply_patch" => "patch",
-    }
-    a: > a
-  ;
-  let input = crate::option::value(request.tool_input) , crate::message::null ;
-  let field name =
-    match input {
-    crate::message::object(fields) => (
-        match crate::list::assoc_opt(name, fields) {
-        Some(crate::message::string(v)) => v,
-        _ => ""),
-        },
-    _ => "",
-    }
-  ;
-  let meta name =
-    match crate::list::assoc_opt(name, request.metadata) {
-    Some(value) => value,
-    None => (
-        match request.metadata_json {
-        Some(metadata) => (
-            match crate::list::assoc_opt(name, metadata) {
-            Some(crate::message::string(value)) => value,
-            _ => ""),
-            },
-        None => ""),
-        },
-    }
-  ;
-  let first_resource =
-    match request.resources { [r, _ @ ..] => r }""
-  ;
-  let path =
-    let p = field "path" ;
-    if p != "" { p
-    } else {
-      let p = field "filePath" ;
-      if p != "" { p } else { field "filepath"
-  ;
-  match action {
-  "edit" =>
-      let file = if path != "" { path } else { first_resource ;
-      ("\u{2192}", "Edit "  /*RT-TODO concat*/ +  fmt file, Vec::new()),
-  "read" | "list_" =>
-      let value = if path != "" { path } else { first_resource ;
-      let title = if action = "read" { "Read" } else { "List" ;
-      ( "\u{2192}",
-        title  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  fmt value,
-        if value = "" { Vec::new() } else { [ "Path: "  /*RT-TODO concat*/ +  fmt value ] ),
-  "glob" | "grep" =>
-      let pattern =
-        let p = field "pattern" ;
-        if p != "" { p } else { first_resource
-      ;
-      let title = if action = "glob" { "Glob" } else { "Grep" ;
-      ( "\u{2731}",
-        title  /*RT-TODO concat*/ +  " \""  /*RT-TODO concat*/ +  pattern  /*RT-TODO concat*/ +  "\"",
-        if pattern = "" { Vec::new() } else { [ "Pattern: "  /*RT-TODO concat*/ +  pattern ] ),
-  "shell" =>
-      let command = field "command" ;
-      ( "#",
-        "Shell command",
-        if command != "" { [ "$ "  /*RT-TODO concat*/ +  command ]
-        } else { crate::list::map((|r| "- "  /*RT-TODO concat*/ +  r), request.resources) ),
-  "subagent" =>
-      let agent =
-        let a = field "agent" ;
-        let a = if a != "" { a } else { field "subagent_type" ;
-        if a = "" { "general" } else { a
-      ;
-      let description = field "description" ;
-      let title =
-        crate::tui::titlecase(agent)  /*RT-TODO concat*/ +  " Subagent"
-      ;
-      ( "#",
-        title,
-        if description = "" { Vec::new() } else { [ "\u{25c9} "  /*RT-TODO concat*/ +  description ] ),
-  "webfetch" =>
-      let url =
-        let u = field "url" ;
-        if u != "" { u } else { meta "url"
-      ;
-      ("%", "WebFetch "  /*RT-TODO concat*/ +  url, if url = "" { Vec::new() } else { [ "URL: "  /*RT-TODO concat*/ +  url ]),
-  "websearch" =>
-      let query =
-        let q = field "query" ;
-        if q != "" { q } else { meta "query"
-      ;
-      let provider = meta "provider" ;
-      let title =
-        if provider = "" { "Web Search"
-        } else {
-          "Web Search via "
-           /*RT-TODO concat*/ +  crate::tui_message::web_search_provider_name((Some(provider)))
-      ;
-      ( "\u{25c8}",
-        (if query = "" { title } else { title  /*RT-TODO concat*/ +  " \""  /*RT-TODO concat*/ +  query  /*RT-TODO concat*/ +  "\""),
-        if query = "" { Vec::new() } else { [ "Query: "  /*RT-TODO concat*/ +  query ] ),
-  "lsp" =>
-      let operation =
-        let o = field "operation" ;
-        if o = "" { "request" } else { o
-      ;
-      // util/permission.ts finiteNumber + `${line}:${character}`:
-// JS number text, so 1e21, 1e-7 and -0 render as JS does
-      let number name =
-        match input {
-        crate::message::object(fields) => (
-            match crate::list::assoc_opt(name, fields) {
-            Some(crate::message::int(value)) =>
-                Some(crate::json::js_number_text((float_of_int value))),
-            }
-            | Some(crate::message::float(value))
-              if /*RT-TODO guard*/ crate::float::is_finite(value) ->
-                Some(crate::json::js_number_text(value))
-            _ => None),
-        _ => None,
-        }
-      ;
-      let position =
-        match (number "line", number "character") {
-        (Some(line), Some(character)) => Some(line  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  character),
-        _ => None,
-        }
-      ;
-      ( "\u{2192}",
-        "LSP "  /*RT-TODO concat*/ +  operation
-         /*RT-TODO concat*/ +  (if path = "" { ""
-           } else {
-             " "  /*RT-TODO concat*/ +  fmt path
-              /*RT-TODO concat*/ +  match position {
-               Some(position) => ":"  /*RT-TODO concat*/ +  position,
-               None => ""),
-        // util/permission.ts: the Operation line gates on the
-// raw input.operation truthiness, not on its text -- a
-// non-string_ truthy value (123, true, {}) still shows
-// the line, reading the "request" fallback, while 0,
-// false, null and "" hide it
-              }
-        (let operation_truthy =
-           match input {
-           crate::message::object(fields) => (
-               match crate::list::assoc_opt("operation", fields) {
-               Some(crate::message::string(text)) => text != "",
-               Some(crate::message::bool(value)) => value,
-               Some(crate::message::int(value)) => value != 0,
-               Some(crate::message::float(value)) =>
-                   value != 0.0 && !(crate::float::is_nan(value)),
-               Some(crate::message::array(_) | crate::message::object(_)) => true,
-               Some crate::message::null | None => false),
-               },
-           _ => false,
-           }
-         ;
-         if operation_truthy { [ "Operation: "  /*RT-TODO concat*/ +  operation ] } else { Vec::new())
-        /*RT-TODO append*/ + (if path = "" { Vec::new() } else { [ "Path: "  /*RT-TODO concat*/ +  fmt path ])
-        /*RT-TODO append*/ + match position {
-          Some(position) => [ "Position: "  /*RT-TODO concat*/ +  position ],
-          None => Vec::new() ),
-        },
-  "external_directory" =>
-      let raw =
-        let r = meta "parentDir" ;
-        let r = if r != "" { r } else { meta "filepath" ;
-        if r != "" { r } else { first_resource
-      ;
-      let directory =
-        match crate::string::index_opt(raw, '*') {
-        None => raw,
-        Some(i) =>
-            let prefix = crate::string::sub(raw, 0, i) ;
-            // util/permission.ts wildcardDirectory: a root
-// prefix ("/", "//", "C:\\") keeps its slash
-            let is_root =
-              let /*RT-TODO rec*/ all_slashes i =
-                i >= crate::string::length(prefix)
-                || ((prefix.[i] = '/' || prefix.[i] = '\\')
-                    && all_slashes (i + 1))
-              ;
-              (prefix != "" && all_slashes 0)
-              || (crate::string::length(prefix) = 3
-                  && ((prefix.[0] >= 'a' && prefix.[0] <= 'z')
-                      || (prefix.[0] >= 'A' && prefix.[0] <= 'Z'))
-                  && prefix.[1] = ':'
-                  && (prefix.[2] = '/' || prefix.[2] = '\\'))
-            ;
-            if is_root { prefix
-            } else {
-              let /*RT-TODO rec*/ strip s =
-                let n = crate::string::length(s) ;
-                if n > 1 && (s.[n - 1] = '/' || s.[n - 1] = '\\') {
-                  strip (crate::string::sub(s, 0, (n - 1)))
-                } else { s
-              ;
-              strip prefix,
-        }
-      ;
-      ( "\u{2190}",
-        "Access external directory "  /*RT-TODO concat*/ +  fmt directory,
-        crate::list::map((|r| "- "  /*RT-TODO concat*/ +  r), request.resources) ),
-  "artifact_publish" =>
-      ( "\u{2191}",
-        crate::printf::sprintf("Publish \"{}\" to {} ({})", (meta "title"))
-          (meta "destination") (meta "visibility"),
-        Vec::new() ),
-  "doom_loop" =>
-      ( "\u{27f3}",
-        "Continue after repeated failures",
-        [ "This keeps the session running despite repeated failures." ] ),
-  _ =>
-      ("\u{2699}", "Call tool "  /*RT-TODO concat*/ +  request.action, [ "Tool: "  /*RT-TODO concat*/ +  request.action ])
-
 // SessionQuestion options: always only when save patterns exist.
-}}
-
-
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-pub fn permission_options_of<T0>(arg0: T0 /*RT-TODO pattern ?(show_view = false)*/, request: crate::permission::Request) {
-  let base =
-    match request.save {
-    Some(_ /*RT-TODO cons*/ :: _) =>
-        [
-          crate::mini_service::once,
-          crate::mini_service::always_option,
-          crate::mini_service::reject_option,
-        ],
-    _ => [ crate::mini_service::once, crate::mini_service::reject_option ],
-    }
-  ;
-  // permission.rs choices(): a request from below the viewed
-// session ends with View, which jumps to the asker and leaves
-// the request pending
-  if show_view { base /*RT-TODO append*/ + [ crate::mini_service::view_option ] } else { base
+pub fn permission_options_of(show_view: Option<bool>,
+        request: &crate::permission::Request)
+        -> Vec<crate::mini_service::PermissionOption> {
+    use crate::mini_service::PermissionOption::*;
+    let mut base = match &request.save {
+        Some(save) if !save.is_empty() =>
+            vec![Once, Always_option, Reject_option],
+        _ => vec![Once, Reject_option],
+    };
+    // permission.rs choices(): a request from below the viewed
+    // session ends with View, which jumps to the asker and leaves
+    // the request pending
+    if show_view.unwrap_or(false) { base.push(View_option); }
+    base
+}
 
 // permission.shared.ts permissionOptions: the always stage is a
 // final confirmation (Confirm/Cancel) before granting permanent
 // access; selecting Always + enter lands here, it does not reply.
-}
-
-
-}
-pub fn permission_options_for<T0>(arg0: T0 /*RT-TODO pattern ?(show_view = false)*/, footer: crate::mini_service::PermissionState, request: crate::permission::Request) {
-  match footer.stage {
-  crate::mini_service::always => [ crate::mini_service::confirm, crate::mini_service::cancel ],
-  crate::mini_service::reject_stage => Vec::new(),
-  crate::mini_service::permission => permission_options_of show_view request,
-}}
-
-
-pub fn permission_edit_diff(request: crate::permission::Request) {
-  // metadata.files[0].patch/diff (request.files), else patchText
-  let from_files =
-    match request.files {
-    Some(crate::message::array((first /*RT-TODO cons*/ :: _))) => (
-        let get name =
-          match first {
-          crate::message::object(fields) => (
-              match crate::list::assoc_opt(name, fields) {
-              Some(crate::message::string(v)) if v != "" => Some(v),
-              _ => None),
-              },
-          _ => None,
-          }
-        ;
-        match get "patch" /*RT-TODO with*/ Some _ as v -> v | None -> get "diff"),
-    _ => None,
+pub fn permission_options_for(show_view: Option<bool>,
+        footer: &crate::mini_service::PermissionState,
+        request: &crate::permission::Request)
+        -> Vec<crate::mini_service::PermissionOption> {
+    use crate::mini_service::PermissionOption::*;
+    match footer.stage {
+        crate::mini_service::PermissionStage::Always => vec![Confirm, Cancel],
+        crate::mini_service::PermissionStage::Reject_stage => Vec::new(),
+        crate::mini_service::PermissionStage::Permission =>
+            permission_options_of(show_view, request),
     }
-  ;
-  match from_files {
-  Some _ as v => v,
-  None => (
-      // util/permission.ts: metadata.diff is the next fallback
-// before the patchText patch body
-      let from_metadata =
-        match crate::list::assoc_opt("diff", request.metadata) {
-        Some(value) if value != "" => Some(value),
-        _ => (
-            match request.metadata_json {
-            Some(metadata) => (
-                match crate::list::assoc_opt("diff", metadata) {
-                Some(crate::message::string(value)) if value != "" =>
-                    Some(value),
-                _ => None),
-                },
-            None => None),
-            },
+}
+
+pub fn permission_edit_diff(request: &crate::permission::Request)
+        -> Option<String> {
+    // metadata.files[0].patch/diff (request.files), else patchText
+    let from_files = match &request.files {
+        Some(crate::message::Json::Array(files)) if !files.is_empty() => {
+            let first = &files[0];
+            let get = |name: &str| -> Option<String> {
+                match first {
+                    crate::message::Json::Object(fields) =>
+                        match fields.iter().find(|(k, _)| k == name) {
+                            Some((_, crate::message::Json::String(v)))
+                                    if v != "" => Some(v.clone()),
+                            _ => None,
+                        },
+                    _ => None,
+                }
+            };
+            match get("patch") { Some(v) => Some(v), None => get("diff") }
         }
-      ;
-      match from_metadata {
-      Some _ as v => v,
-      None => (,
-      }
-      match request.tool_input {
-      Some(crate::message::object(fields)) => (
-          match crate::list::assoc_opt("patchText", fields) {
-          Some(crate::message::string(v)) if v != "" => Some(v),
-          _ => None),
-          },
-      _ => None))
+        _ => None,
+    };
+    if from_files.is_some() { return from_files; }
+    // util/permission.ts: metadata.diff is the next fallback
+    // before the patchText patch body
+    let from_metadata = match request.metadata.iter()
+            .find(|(k, _)| k == "diff") {
+        Some((_, value)) if value != "" => Some(value.clone()),
+        _ => match &request.metadata_json {
+            Some(metadata) =>
+                match metadata.iter().find(|(k, _)| k == "diff") {
+                    Some((_, crate::message::Json::String(value)))
+                            if value != "" => Some(value.clone()),
+                    _ => None,
+                },
+            None => None,
+        },
+    };
+    if from_metadata.is_some() { return from_metadata; }
+    match &request.tool_input {
+        Some(crate::message::Json::Object(fields)) =>
+            match fields.iter().find(|(k, _)| k == "patchText") {
+                Some((_, crate::message::Json::String(v))) if v != "" =>
+                    Some(v.clone()),
+                _ => None,
+            },
+        _ => None,
+    }
+}
 
 // permission.rs question_view hints: the fullscreen shortcut
 // (only when bound), ⇆ select (only with more than one choice),
 // enter confirm. The Always confirm stage is mini-only; its esc
 // cancel hint stays for that dead-in-main stage.
-      },
-}}
-
-
-pub fn permission_hint_pairs<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(fullscreen_key = Some "ctrl+f")*/, expanded: T1, choices: T2, always_stage: T3) {
-  (match fullscreen_key {
-   Some(key) => [ (key, if expanded { "minimize" } else { "fullscreen") ],
-   None => Vec::new()),
-  }
-  /*RT-TODO append*/ + (if choices > 1 { [ ("\u{21c6}", "select") ] } else { Vec::new())
-  /*RT-TODO append*/ + [ ("enter", "confirm") ]
-  /*RT-TODO append*/ + (if always_stage { [ ("esc", "cancel") ] } else { Vec::new())
+pub fn permission_hint_pairs(fullscreen_key: Option<Option<String>>,
+        expanded: bool, choices: i64, always_stage: bool)
+        -> Vec<(String, String)> {
+    let fullscreen_key = fullscreen_key
+        .unwrap_or(Some("ctrl+f".to_string()));
+    let mut pairs = match fullscreen_key {
+        Some(key) => vec![(key, if expanded { "minimize" } else { "fullscreen" }
+            .to_string())],
+        None => Vec::new(),
+    };
+    if choices > 1 { pairs.push(("\u{21c6}".to_string(), "select".to_string())); }
+    pairs.push(("enter".to_string(), "confirm".to_string()));
+    if always_stage { pairs.push(("esc".to_string(), "cancel".to_string())); }
+    pairs
+}
 
 // permission.rs footer band stacking: narrow (< 80) or the choices
 // and hints no longer fit side by side in the box_ (its border and
 // padding taken off), so the hints drop to their own row instead
 // of clipping enter confirm. The reject band stacks when narrow.
-}
-
-
-}}}
-pub fn permission_stacked<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(fullscreen_key = Some "ctrl+f")*/, width: T1, state: T2) {
-  match state.permission {
-  None => false,
-  Some { request, footer, expanded, show_view, _ } =>
-      if footer.stage == crate::mini_service::reject_stage { width < 80
-      } else {
-        let options = permission_options_for show_view footer request ;
-        let choices_w =
-          crate::list::fold_left
-            (|acc, option_|
-              acc + crate::tui::text_width((crate::mini_service::permission_label(option_))) + 2)
-            0 options
-          + max 0 (crate::list::length(options) - 1)
-        ;
-        let hints =
-          permission_hint_pairs fullscreen_key expanded
-            , (crate::list::length(options))
-            , (footer.stage = crate::mini_service::always) ()
-        ;
-        let hints_w =
-          crate::list::fold_left
-            (|(acc, key, label)|
-              acc + crate::tui::text_width(key) + 1 + crate::tui::text_width(label))
-            0 hints
-          + 2 * max 0 (crate::list::length(hints) - 1)
-        ;
-        width < 80 || choices_w + hints_w + 1 > width - 6
-
-// SessionQuestion box_ (permission.rs): left ┃ border, raised bg,
-// header △ + origin + icon/title, body, actions bar on decreased
-// bg with fullscreen / ⇆ select / enter confirm hints.
-}}
-
+pub fn permission_stacked(fullscreen_key: Option<Option<String>>, width: i64,
+        state: &State) -> bool {
+    match &state.permission {
+        None => false,
+        Some(pending) => {
+            if pending.footer.stage
+                    == crate::mini_service::PermissionStage::Reject_stage {
+                width < 80
+            } else {
+                let options = permission_options_for(
+                    Some(pending.show_view), &pending.footer, &pending.request);
+                let choices_w = rt_list_fold_left(|acc, option| {
+                        acc + crate::tui::text_width(
+                            crate::mini_service::permission_label(option)) + 2
+                    }, 0, options.clone())
+                    + max(0, rt_list_length(&options) - 1);
+                let hints = permission_hint_pairs(fullscreen_key,
+                    pending.expanded, rt_list_length(&options),
+                    pending.footer.stage
+                        == crate::mini_service::PermissionStage::Always);
+                let hints_w = rt_list_fold_left(|acc, (key, label)| {
+                        acc + crate::tui::text_width(&key) + 1
+                            + crate::tui::text_width(&label)
+                    }, 0, hints.clone())
+                    + 2 * max(0, rt_list_length(&hints) - 1);
+                width < 80 || choices_w + hints_w + 1 > width - 6
+            }
+        }
+    }
 }

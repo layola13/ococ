@@ -2,282 +2,377 @@
 /* MCP resilience (core/src/mcp/resilience.ts): retry backoff for a
    dropped or never-connected server, and the saved tool listing a
    server keeps across a drop or restart (kv key mcp/tools/<sha256>,
-   30-day TTL pruned once per pool). */
+   30-day TTL pruned once per pool). */ pub type RtAny = String;
 
-pub type RtAny = String; // RT-TODO: placeholder type
-pub struct Retained {
-    pub tools: Vec<crate::mcp::Tool>,
-    pub instructions: Option<String>,
-    pub skills: Vec<crate::mcp::Skill>,
-
+pub fn cons<T: Drop>(head : T, mut tail : Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
+pub fn vec_concat<T: Drop>(mut a : Vec<T>, b : Vec<T>) -> Vec<T> { a.extend(b); a }
+// RT-TODO: placeholder type
+// --- OCaml stdlib helpers (body-layer pass) ---
+fn string_of_int(v : i64) -> String {
+v.to_string()}
+fn min <T : PartialOrd + Drop >(a : T, b : T) -> T {
+if a <= b {
+a} else {
+b}}
+fn compare <T : Ord >(a : &T, b : &T) -> i64 {
+match a.cmp(b) {
+std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1}}
+fn ignore <T : Drop >(_x : T) {
 }
-pub struct Retry { pub failures: i64, pub retry_at: i64  }
-    
-pub fn backoff_ms() {
-    1_000
-
-}
-pub fn max_backoff_ms() {
-    10_000
-
-
-}
-pub fn next_retry(previous: RtAny, now: RtAny) {
-  let failures = (match previous { Some(r) -> r.failures | None -> 0) + 1;
-  {
-    failures;
-    retry_at =
-      now + min (backoff_ms * (1 << (failures - 1))) max_backoff_ms;
-  }
-
-
-
+mod string {
+pub fn length(s : &str) -> i64 {
+s.len() as i64} pub fn sub(s : &str, off : i64, len : i64) -> String {
+s[off as usize ..(off + len) as usize].to_string()}
+pub fn concat(sep : &str, xs : Vec <String >) -> String {
+xs.join(sep)}
+pub fn split_on_char(c : u8, s : &str) -> Vec <String > {
+s.split(c as char).map(|x |x.to_string()).collect()}
+pub fn lowercase_ascii(s : &str) -> String {
+s.to_ascii_lowercase()}
+pub fn uppercase_ascii(s : &str) -> String {
+s.to_ascii_uppercase()}
+pub fn index_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().position(|x |x == c).map(|i |i as i64)}
+pub fn index_from_opt(s : &str, from : i64, c : u8) -> Option <i64 > {
+s.bytes().skip(from as usize).position(|x |x == c).map(|i |i as i64 + from)}
+pub fn rindex_opt(s : &str, c : u8) -> Option <i64 > {
+s.bytes().rposition(|x |x == c).map(|i |i as i64)}
+pub fn trim(s : &str) -> String {
+s.trim().to_string()}
+pub fn contains(s : &str, c : u8) -> bool {
+s.bytes().any(|x |x == c)}
+pub fn for_all <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().all(|c |f(c))}
+pub fn exists <F : Fn(u8) -> bool + Drop >(f : F, s : &str) -> bool {
+s.bytes().any(|c |f(c))}
+pub fn ends_with(suffix : &str, s : &str) -> bool {
+s.ends_with(suffix)}
+pub fn starts_with(prefix : &str, s : &str) -> bool {
+s.starts_with(prefix)}
+pub fn iter <F : Fn(u8) + Drop >(f : F, s : &str) {
+for c in s.bytes() {
+f(c);
 }}
-pub fn cold_start_backoff_ms() {
-    2_000
-
+pub fn iteri <F : Fn(i64, u8) + Drop >(f : F, s : &str) {
+for(i, c) in s.bytes().enumerate() {
+f(i as i64, c);
+}}
+pub fn map <F : Fn(u8) -> u8 + Drop >(f : F, s : &str) -> String {
+s.bytes().map(|c |f(c) as char).collect()}
+pub fn make(n : i64, c : u8) -> String {
+std::iter::repeat(c as char).take(n as usize).collect()}
+pub fn init <F : Fn(i64) -> u8 + Drop >(n : i64, f : F) -> String {
+(0..n).map(|i |f(i) as char).collect()}
+pub fn compare(a : &str, b : &str) -> i64 {
+match a.cmp(b) {
+std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1}}
+pub fn equal(a : &str, b : &str) -> bool {
+a == b}
+pub fn get(s : &str, i : i64) -> u8 {
+s.as_bytes()[i as usize]}
+pub fn escaped(s : &str) -> String {
+s.escape_default().to_string()}
+pub fn cat(a : &str, b : &str) -> String {
+format!("{}{}", a, b)}
 }
-pub fn cold_start_retries() {
-    6
-
+mod list {
+pub fn map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().map(f).collect()} pub fn mapi <A : Drop, B : Drop, F : Fn(i64, A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().enumerate().map(|(i, x) |f(i as i64, x)).collect()}
+pub fn filter <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().filter(|x |f(x)).collect()}
+pub fn filteri <A : Drop, F : Fn(i64, &A) -> bool + Drop >(f : F, xs : Vec <A >) -> Vec <A > {
+xs.into_iter().enumerate().filter(|(i, x) |f(*i as i64, x)).map(|(_, x) |x).collect()}
+pub fn filter_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().filter_map(f).collect()}
+pub fn fold_left <A : Drop, B : Drop, F : Fn(B, A) -> B + Drop >(f : F, init : B, xs : Vec <A >) -> B {
+xs.into_iter().fold(init, f)}
+pub fn fold_right <A : Drop, B : Drop, F : Fn(A, B) -> B + Drop >(f : F, xs : Vec <A >, init : B) -> B {
+xs.into_iter().rev().fold(init, |acc, x |f(x, acc))}
+pub fn rev <A : Drop >(mut xs : Vec <A >) -> Vec <A > {
+xs.reverse();
+xs}
+pub fn rev_map <A : Drop, B : Drop, F : Fn(A) -> B + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().rev().map(f).collect()}
+pub fn rev_append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v : Vec <A > = a.into_iter().rev().collect();
+v.extend(b);
+v}
+pub fn length <A >(xs : &Vec <A >) -> i64 {
+xs.len() as i64}
+pub fn iter <A : Drop, F : Fn(A) + Drop >(f : F, xs : Vec <A >) {
+for x in xs {
+f(x);
+}}
+pub fn iteri <A : Drop, F : Fn(i64, A) + Drop >(f : F, xs : Vec <A >) {
+for(i, x) in xs.into_iter().enumerate() {
+f(i as i64, x);
+}}
+pub fn exists <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().any(|x |f(x))}
+pub fn for_all <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> bool {
+xs.iter().all(|x |f(x))}
+pub fn assoc_opt <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Option <V > {
+xs.iter().find(|(k, _) |k == key).map(|(_, v) |v.clone())}
+pub fn assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> V {
+assoc_opt(key, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn mem_assoc <K : PartialEq + Drop, V : Drop >(key : &K, xs : &Vec <(K, V) >) -> bool {
+xs.iter().any(|(k, _) |k == key)}
+pub fn remove_assoc <K : PartialEq + Clone + Drop, V : Clone + Drop >(key : &K, xs : &Vec <(K, V) >) -> Vec <(K, V) > {
+xs.iter().filter(|(k, _) |k != key).cloned().collect()}
+pub fn mem <A : PartialEq + Drop >(x : &A, xs : &Vec <A >) -> bool {
+xs.contains(x)}
+pub fn find_opt <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> Option <A > {
+xs.into_iter().find(|x |f(x))}
+pub fn find <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) -> A {
+find_opt(f, xs).unwrap_or_else(||panic!("Not_found"))}
+pub fn find_map <A : Drop, B : Drop, F : Fn(A) -> Option <B > + Drop >(f : F, xs : Vec <A >) -> Option <B > {
+xs.into_iter().find_map(f)}
+pub fn sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn stable_sort <A : Drop, F : Fn(&A, &A) -> i64 + Drop >(f : F, mut xs : Vec <A >) -> Vec <A > {
+xs.sort_by(|a, b |f(a, b).cmp(&0));
+xs}
+pub fn nth <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> A {
+xs[i as usize].clone()}
+pub fn nth_opt <A : Clone + Drop >(xs : &Vec <A >, i : i64) -> Option <A > {
+xs.get(i as usize).cloned()}
+pub fn concat_map <A : Drop, B : Drop, F : Fn(A) -> Vec <B > + Drop >(f : F, xs : Vec <A >) -> Vec <B > {
+xs.into_iter().flat_map(f).collect()}
+pub fn concat <A : Drop >(xs : Vec <Vec <A >>) -> Vec <A > {
+xs.into_iter().flatten().collect()}
+pub fn partition <A : Drop, F : Fn(&A) -> bool + Drop >(f : F, xs : Vec <A >) ->(Vec <A >, Vec <A >) {
+xs.into_iter().partition(|x |f(x))}
+pub fn init <A : Drop, F : Fn(i64) -> A + Drop >(n : i64, f : F) -> Vec <A > {
+(0..n).map(f).collect()}
+pub fn hd <A : Drop >(xs : Vec <A >) -> A {
+xs.into_iter().next().unwrap_or_else(||panic!("hd"))}
+pub fn tl <A : Drop >(xs : Vec <A >) -> Vec <A > {
+xs.into_iter().skip(1).collect()}
+pub fn combine <A : Drop, B : Drop >(xs : Vec <A >, ys : Vec <B >) -> Vec <(A, B) > {
+xs.into_iter().zip(ys).collect()}
+pub fn split <A : Drop, B : Drop >(xs : Vec <(A, B) >) ->(Vec <A >, Vec <B >) {
+xs.into_iter().unzip()}
+pub fn map2 <A : Drop, B : Drop, C : Drop, F : Fn(A, B) -> C + Drop >(f : F, xs : Vec <A >, ys : Vec <B >) -> Vec <C > {
+xs.into_iter().zip(ys).map(|(x, y) |f(x, y)).collect()}
+pub fn append <A : Drop >(a : Vec <A >, b : Vec <A >) -> Vec <A > {
+let mut v = a;
+v.extend(b);
+v}
+pub fn is_empty <A >(xs : &Vec <A >) -> bool {
+xs.is_empty()}
+}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct Retained {pub tools : Vec<crate::mcp::Tool>,
+pub instructions : Option<String>,
+pub skills : Vec<crate::mcp::Skill>}
+#[derive(Clone, Debug, PartialEq, Drop)] pub struct Retry {pub failures : i64,
+pub retry_at : i64}
+pub fn backoff_ms() -> i64 { 1_000 }
+pub fn max_backoff_ms() -> i64 { 10_000 }
+pub fn next_retry(previous : Option<Retry>, now : i64) -> Retry {
+    let failures = (match previous { Some(r) => r.failures, None => 0 }) + 1;
+    Retry { failures, retry_at: now + min(backoff_ms() * (1 << (failures - 1)), max_backoff_ms()) }
+}
+pub fn cold_start_backoff_ms() -> i64 { 2_000 }
+pub fn cold_start_retries() -> i64 { 6 }
 /* Backoff for a server that never connected: 2s, 8s, 32s, 128s,
    512s, 2048s, then no more retries. */
-
+pub fn next_cold_start_retry(previous : Option<Retry>, now : i64) -> Option<Retry> {
+    let failures = (match previous { Some(r) => r.failures, None => 0 }) + 1;
+    if failures > cold_start_retries() {
+        None
+    } else {
+        fn pow4(n : i64) -> i64 { if n == 0 { 1 } else { 4 * pow4(n - 1) } }
+        Some(Retry { failures, retry_at: now + cold_start_backoff_ms() * pow4(failures - 1) })
+    }
 }
-pub fn next_cold_start_retry(previous: RtAny, now: RtAny) {
-  let mut failures = (match previous { Some(r) -> r.failures | None -> 0) + 1;
-  if failures > cold_start_retries { None
-  } else {
-    let mut pow4 = function 0 -> 1 | n -> 4 * pow4 (n - 1);
-    Some
-      {
-        failures;
-        retry_at = now + (cold_start_backoff_ms * pow4 (failures - 1));
-      }
-
-
-
-
-}}}
-pub fn saved_prefix() {
-    "mcp/tools/"
-
-}
-pub fn saved_ttl_ms() {
-    30 * 24 * 60 * 60 * 1000
-
+pub fn saved_prefix() -> String { "mcp/tools/".to_string() }
+pub fn saved_ttl_ms() -> i64 { 30 * 24 * 60 * 60 * 1000 }
 /* Canonical JSON: object keys sorted recursively
    (util/canonical-json.ts). */
-
+pub fn canonical_json(value : &crate::json::Json) -> String {
+    match value {
+        crate::json::Json::Array(items) =>
+            "[".to_string() + &string::concat(",", list::map(|item : crate::json::Json| canonical_json(&item), items.clone())) + "]",
+        crate::json::Json::Object(fields) => {
+            let fields = list::sort(|a : &(String, crate::json::Json), b : &(String, crate::json::Json)| string::compare(&a.0, &b.0), fields.clone());
+            "{".to_string() + &string::concat(",", list::map(|item : (String, crate::json::Json)| {
+                let (key, value) = item;
+                crate::json::to_string(&crate::json::Json::String(key)) + ":" + &canonical_json(&value)
+            }, fields)) + "}"
+        }
+        value => crate::json::to_string(value),
+    }
 }
-pub fn canonical_json() {
-    function
-  crate::json::Array(items) => 
-      "[" + String::concat "," (list_::map canonical_json items) + "]"
-  crate::json::Object(fields) => 
-      let mut fields = 
-        list::sort (fun (a, _) (b, _) -> String::compare a b) fields
-      "{"
-      + String::concat ","
-          (list_::map
-             (|key, value|
-               crate::json::Jsono_string (crate::json::String(key)) + ":" + canonical_json value)
-             fields)
-      + "}"
-  value => crate::json::Jsono_string(value)
-
-
+pub fn non_empty(pairs : Option<Vec<(String, String)>>) -> crate::json::Json {
+    match pairs {
+        None => crate::json::Json::Null,
+        Some(pairs) if pairs.is_empty() => crate::json::Json::Null,
+        Some(pairs) => crate::json::Json::Object(list::map(|item : (String, String)| {
+            let (k, v) = item;
+            (k, crate::json::Json::String(v))
+        }, pairs)),
+    }
 }
-pub fn non_empty() {
-    function
-  None => crate::json::Null
-  Some [] => crate::json::Null
-  Some(pairs) => 
-      crate::json::Object (list_::map (|k, v| (k, crate::json::String(v))) pairs)
-
-
+pub fn opt_string(text : Option<String>) -> crate::json::Json {
+    match text {
+        Some(text) => crate::json::Json::String(text),
+        None => crate::json::Json::Null,
+    }
 }
-pub fn opt_string() {
-    function Some(text) -> crate::json::String text | None -> crate::json::Null
-
 /* Cache key for a server's saved tool listing: hashes only fields
    that can change which tools or instructions are returned, leaving
    out app version, timeouts, protocol, and OAuth transport
    settings. */
-
-}
-pub fn saved_key(workspace_id: Option<RtAny>, credential: Option<RtAny>, cwd: Option<RtAny>, config: crate::mcp::ServerConfig) {
-  let mut body = 
-    match config {
-    crate::mcp::Remote(remote) => 
-        crate::json::Object
-          [
-            ("workspaceID", opt_string workspace_id);
-            ("type", crate::json::String "remote");
-            ("url", crate::json::String remote.url);
-            ("credential", opt_string credential);
-            ("headers", non_empty remote.headers);
-            ("codemode", crate::json::Bool (remote.codemode != Some(false)));
+pub fn saved_key(workspace_id : Option<String>, credential : Option<String>, cwd : Option<String>,
+                 config : &crate::mcp::ServerConfig) -> String {
+    let body = match config {
+        crate::mcp::ServerConfig::Remote(remote) => crate::json::Json::Object(vec![
+            ("workspaceID".to_string(), opt_string(workspace_id)),
+            ("type".to_string(), crate::json::Json::String("remote".to_string())),
+            ("url".to_string(), crate::json::Json::String(remote.url.clone())),
+            ("credential".to_string(), opt_string(credential)),
+            ("headers".to_string(), non_empty(remote.headers.clone())),
+            ("codemode".to_string(), crate::json::Json::Bool(remote.codemode != Some(false))),
             /* Transport and enablement settings do not change which
                tools a server lists. */
-            ("timeout", crate::json::Null);
-            ("protocol", crate::json::Null);
-            ("oauth", crate::json::Null);
-            ("disabled", crate::json::Null);
-            ("pool", crate::json::Null);
+            ("timeout".to_string(), crate::json::Json::Null),
+            ("protocol".to_string(), crate::json::Json::Null),
+            ("oauth".to_string(), crate::json::Json::Null),
+            ("disabled".to_string(), crate::json::Json::Null),
+            ("pool".to_string(), crate::json::Json::Null),
             /* Servers that use an identity save no listing, so the
                key leaves it out and stays as it was. */
-          ]
-    crate::mcp::Local(local) => 
-        crate::json::Object
-          [
-            ("workspaceID", opt_string workspace_id);
-            ("type", crate::json::String "local");
-            ("command", crate::json::Array (list_::map (|p| crate::json::String(p)) local.command));
-            ("cwd", opt_string cwd);
-            ("environment", non_empty local.environment);
-            ("timeout", crate::json::Null);
-            ("protocol", crate::json::Null);
-            ("disabled", crate::json::Null);
-            ("pool", crate::json::Null);
-            ("codemode", crate::json::Null);
-          ]
-  saved_prefix + crate::provider_bedrock::sha256_hex (canonical_json body)
-
+        ]),
+        crate::mcp::ServerConfig::Local(local) => crate::json::Json::Object(vec![
+            ("workspaceID".to_string(), opt_string(workspace_id)),
+            ("type".to_string(), crate::json::Json::String("local".to_string())),
+            ("command".to_string(), crate::json::Json::Array(list::map(|p : String| crate::json::Json::String(p), local.command.clone()))),
+            ("cwd".to_string(), opt_string(cwd)),
+            ("environment".to_string(), non_empty(local.environment.clone())),
+            ("timeout".to_string(), crate::json::Json::Null),
+            ("protocol".to_string(), crate::json::Json::Null),
+            ("disabled".to_string(), crate::json::Json::Null),
+            ("pool".to_string(), crate::json::Json::Null),
+            ("codemode".to_string(), crate::json::Json::Null),
+        ]),
+    };
+    saved_prefix() + &crate::provider_bedrock::sha256_hex(&canonical_json(&body))
+}
 /* ---------- saved listing codec (resilience.ts Saved schema) ---------- */
-
-
-
-}}
-pub fn tool_to_json(tool: crate::mcp::Tool) {
-  crate::json::Object
-    ([ ("name", crate::json::String tool.name) ]
-    /*RT-TODO: list append @*/ + (match tool.title {
-       Some(title) => [ ("title", crate::json::String(title)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + (match tool.description {
-       Some(description) => [ ("description", crate::json::String(description)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + [ ("inputSchema", tool.input_schema) ]
-    /*RT-TODO: list append @*/ + (match tool.output_schema {
-       Some(schema) => [ ("outputSchema", Schema) ]
-       None => [])
-    /*RT-TODO: list append @*/ + (match tool.annotations {
-       Some(annotations) => [ ("annotations", Annotations) ]
-       None => [])
-    /*RT-TODO: list append @*/ + (match tool.meta {
-       Some(meta) => [ ("_meta", Meta) ]
-       None => []))
-
-
-
-}}}}}}
-pub fn encode_saved(updated: RtAny, retained: Retained) {
-  crate::json::Object
-    ([ ("updated", crate::json::Number (string_of_int updated)) ]
-    /*RT-TODO: list append @*/ + (match retained.instructions {
-       Some(instructions) => [ ("instructions", crate::json::String(instructions)) ]
-       None => [])
-    /*RT-TODO: list append @*/ + [
-        ( "skills",
-          crate::json::Array (list_::map (|skill : crate::mcp::skill| skill.raw) retained.skills) ),
-        ( "tools",
-          crate::json::Array (list_::map tool_to_json retained.tools) ),
-      ])
-
-
-
-}}
-pub fn string_field(fields: RtAny, name: RtAny) {
-  Vec<Match>::assoc_opt name fields {
-  Some (crate::json::String(value)) => Some(value)
-  _ => None
-
-
-
-}}
-pub fn object_field(fields: RtAny, name: RtAny) {
-  Vec<Match>::assoc_opt name fields {
-  Some (crate::json::Object _ as value) => Some(value)
-  _ => None
-
-/* One saved tool: name and an object inputSchema { // RT-TODO: with type object
+pub fn tool_to_json(tool : &crate::mcp::Tool) -> crate::json::Json {
+    let mut fields = vec![("name".to_string(), crate::json::Json::String(tool.name.clone()))];
+    if let Some(title) = &tool.title {
+        fields.push(("title".to_string(), crate::json::Json::String(title.clone())));
+    }
+    if let Some(description) = &tool.description {
+        fields.push(("description".to_string(), crate::json::Json::String(description.clone())));
+    }
+    fields.push(("inputSchema".to_string(), tool.input_schema.clone()));
+    if let Some(schema) = &tool.output_schema {
+        fields.push(("outputSchema".to_string(), schema.clone()));
+    }
+    if let Some(annotations) = &tool.annotations {
+        fields.push(("annotations".to_string(), annotations.clone()));
+    }
+    if let Some(meta) = &tool.meta {
+        fields.push(("_meta".to_string(), meta.clone()));
+    }
+    crate::json::Json::Object(fields)
+}
+pub fn encode_saved(updated : i64, retained : &Retained) -> crate::json::Json {
+    let mut fields = vec![("updated".to_string(), crate::json::Json::Number(string_of_int(updated)))];
+    if let Some(instructions) = &retained.instructions {
+        fields.push(("instructions".to_string(), crate::json::Json::String(instructions.clone())));
+    }
+    fields.push(("skills".to_string(), crate::json::Json::Array(
+        list::map(|skill : crate::mcp::Skill| skill.raw, retained.skills.clone()))));
+    fields.push(("tools".to_string(), crate::json::Json::Array(
+        list::map(|tool : crate::mcp::Tool| tool_to_json(&tool), retained.tools.clone()))));
+    crate::json::Json::Object(fields)
+}
+pub fn string_field(fields : &Vec<(String, crate::json::Json)>, name : &str) -> Option<String> {
+    match list::assoc_opt(&name.to_string(), fields) {
+        Some(crate::json::Json::String(value)) => Some(value),
+        _ => None,
+    }
+}
+pub fn object_field(fields : &Vec<(String, crate::json::Json)>, name : &str) -> Option<crate::json::Json> {
+    match list::assoc_opt(&name.to_string(), fields) {
+        Some(value @ crate::json::Json::Object(_)) => Some(value),
+        _ => None,
+    }
+}
+/* One saved tool: name and an object inputSchema with type object
    are required; the rest only when rightly typed. */
-
-
-}}
-pub fn tool_of_json(server: RtAny) {
-    function
-  crate::json::Object(fields) => (
-      match (string_field fields "name", object_field fields "inputSchema") {
-      Some(name), Some (crate::json::Object schema as input_schema)
-        when string_field schema "type" = Some("object") ->
-          Some
-            {
-              crate::mcp::Server,
-              name;
-              title = string_field fields "title";
-              description = string_field fields "description";
-              input_schema;
-              output_schema = object_field fields "outputSchema";
-              annotations = object_field fields "annotations";
-              meta = object_field fields "_meta";
-              codemode = true;
-            }
-      _ => None)
-  _ => None
-
+pub fn tool_of_json(server : &str, value : &crate::json::Json) -> Option<crate::mcp::Tool> {
+    let fields = match value {
+        crate::json::Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match (string_field(fields, "name"), object_field(fields, "inputSchema")) {
+        (Some(name), Some(input_schema @ crate::json::Json::Object(_)))
+            if match &input_schema {
+                crate::json::Json::Object(schema) => string_field(schema, "type") == Some("object".to_string()),
+                _ => false,
+            } => Some(crate::mcp::Tool {
+                server: server.to_string(),
+                name,
+                title: string_field(fields, "title"),
+                description: string_field(fields, "description"),
+                input_schema,
+                output_schema: object_field(fields, "outputSchema"),
+                annotations: object_field(fields, "annotations"),
+                meta: object_field(fields, "_meta"),
+                codemode: true,
+            }),
+        _ => None,
+    }
+}
 /* decodeSaved: anything off-schema is a miss. Skills are checked
    against the skill schema when read back (decodeSkills drops the
    entries that do not parse). */
-
-
-}}
-pub fn decode_saved(server: RtAny) {
-    function
-  Some (crate::json::Object(fields)) => (
-      Vec<Match>::assoc_opt "updated" fields {
-      Some (crate::json::Number(_)) => (
-          Vec<Match>::assoc_opt "tools" fields {
-          Some (crate::json::Array(items)) => 
-              let mut tools = list::map (tool_of_json server) items;
-              Vec<If>::Option<Exists>::is_none tools { None
-              } else {
-                let mut skills = 
-                  Vec<Match>::assoc_opt "skills" fields {
-                  Some (crate::json::Array(entries)) => 
-                      list::filter_map crate::mcp::decode_skill entries
-                  _ => []
-                Some
-                  {
-                    tools = list::filter_map fun_mod::id tools;
-                    instructions = string_field fields "instructions";
-                    skills;
-                  }
-          _ => None)
-      _ => None)
-  _ => None
-
+pub fn decode_saved(server : &str, value : Option<crate::json::Json>) -> Option<Retained> {
+    let fields = match value {
+        Some(crate::json::Json::Object(fields)) => fields,
+        _ => return None,
+    };
+    match list::assoc_opt(&"updated".to_string(), &fields) {
+        Some(crate::json::Json::Number(_)) => {}
+        _ => return None,
+    }
+    let items = match list::assoc_opt(&"tools".to_string(), &fields) {
+        Some(crate::json::Json::Array(items)) => items,
+        _ => return None,
+    };
+    let tools = list::map(|item : crate::json::Json| tool_of_json(server, &item), items);
+    if list::exists(|tool : &Option<crate::mcp::Tool>| tool.is_none(), tools.clone()) {
+        return None;
+    }
+    let skills = match list::assoc_opt(&"skills".to_string(), &fields) {
+        Some(crate::json::Json::Array(entries)) =>
+            list::filter_map(|entry : crate::json::Json| crate::mcp::decode_skill(&entry), entries),
+        _ => vec![],
+    };
+    Some(Retained {
+        tools: list::filter_map(|tool : Option<crate::mcp::Tool>| tool, tools),
+        instructions: string_field(&fields, "instructions"),
+        skills,
+    })
+}
 /* Prunes expired saved tool listings: rows under the prefix last
    updated before the TTL, or with no updated stamp, that landed no
    later than the scan. */
-
-
-}}}}}
-pub fn prune(db: RtAny) {
-  let mut scanned_at = crate::sqlite_store::now_ms ();
-  let mut before = i64::sub scanned_at (i64::of_int saved_ttl_ms);
-  let mut end_condition = 
-    match crate::kv::prefix_end saved_prefix {
-    Some(end_) => " AND key < " + crate::sqlite_store::sql_text end_
-    None => ""
-  ignore
-    (crate::sqlite_store::exec db
-       ("DELETE FROM kv WHERE key >= " + crate::sqlite_store::sql_text saved_prefix
-       + end_condition + " AND time_updated <= " + i64::to_string scanned_at
-       + " AND (time_updated < " + i64::to_string before
-       + " OR json_extract(value, '$.updated') IS NULL);"))
-
-
-
-}}
+pub fn prune(db : &mut crate::sqlite_store::SqliteStore) {
+    let scanned_at = crate::sqlite_store::now_ms();
+    let before = scanned_at - saved_ttl_ms();
+    let prefix_end : Option<String> = crate::kv::prefix_end(&saved_prefix());
+    let end_condition = match prefix_end {
+        Some(end_) => { let end_text : String = crate::sqlite_store::sql_text(end_); format!(" AND key < {}", end_text) }
+        None => "".to_string(),
+    };
+    let _result = crate::sqlite_store::exec(db.clone(), format!(
+        "DELETE FROM kv WHERE key >= {}{} AND time_updated <= {} AND (time_updated < {} OR json_extract(value, '$.updated') IS NULL);",
+        { let prefix_text : String = crate::sqlite_store::sql_text(saved_prefix()); prefix_text }, end_condition, scanned_at, before));
+}

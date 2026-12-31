@@ -1,6 +1,4 @@
 // Ported from lib/background_jobs.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* Session background-job registry for wait/cancel coverage of
    shell/image/video jobs (core job/list.ts + tool/plugin/
@@ -8,280 +6,408 @@ pub type RtAny = String;
    and merge in cli). A job settles running -> completed/error/
    cancelled; quiet-cancelled jobs send no background-result
    notice, finished jobs keep theirs until wait claims it inline
-   (wait INLINE_CLAIM_KINDS: codemode/shell/image/video). */
+   (wait INLINE_CLAIM_KINDS: codemode/shell/image/video).
 
+   OCaml jobs are mutable records shared by reference; here a Job
+   is an Arc<JobInner> whose mutable fields live in one Mutex
+   state cell, read through the accessor methods. */
+
+use crate::json::Json;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Kind {
     Shell,
     Image,
     Video,
 }
+pub type kind = Kind; // OCaml type name alias
+pub use Kind::{Image, Shell, Video};
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn kind_to_string() -> RtAny {
-     function
-      | Shell -> "shell"
-      | Image -> "image"
-      | Video -> "video"
+pub fn kind_to_string(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Shell => "shell",
+        Kind::Image => "image",
+        Kind::Video => "video",
+    }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Status {
     Running,
     Completed,
     Error_status,
     Cancelled,
 }
+pub type status = Status; // OCaml type name alias
+pub use Status::{Cancelled, Completed, Error_status, Running};
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn status_to_string() -> RtAny {
-     function
-      | Running -> "running"
-      | Completed -> "completed"
-      | Error_status -> "error"
-      | Cancelled -> "cancelled"
+pub fn status_to_string(status: Status) -> &'static str {
+    match status {
+        Status::Running => "running",
+        Status::Completed => "completed",
+        Status::Error_status => "error",
+        Status::Cancelled => "cancelled",
+    }
 }
 
-pub struct Job {
-    pub id: String,
-    pub session_id: String,
-    pub kind: kind,
-    pub command: Option<String>,
-    pub path: Option<String>,
-    pub model: Option<String>,
-    pub persistent: bool,
+#[derive(Drop)]
+pub struct JobState {
     pub notification_id: Option<String>,
+    /* job.ts isBackgrounded: a foreground shell registers its job
+       at start (block/backgroundAll/cancel/wait see it) but only a
+       backgrounded job is listed, claimed by wait, or durable. */
     pub backgrounded: bool,
-    pub recovery: Option<Json>,
     pub watching: bool,
+    /* job.ts Info.progress: generic live progress (video
+       generation reports it); listed in job.list and shown on
+       the jobs tab row (util/session.ts jobProgress). */
     pub progress: Option<Json>,
-    pub status: status,
+    pub status: Status,
     pub body: String,
     pub quiet_cancelled: bool,
     pub claimed: bool,
-    pub started_at: f64,
     pub completed_at: Option<f64>,
-    pub cancel: fn(()) -> (),
-    pub poll: fn() -> Option<(status, String)>,
-    // RT-TODO field: /* ShellResult.notification metadata entries the poll settles
-    // RT-TODO field cont: with (truncat
-    // RT-TODO field: the notice hook merges them after source/shellID/jobID/state. */
-    pub notice_metadata: Option<Json>,
 }
 
-pub fn jobs(job: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
-     ref []
+#[derive(Drop)]
+pub struct JobInner {
+    pub id: String,
+    pub session_id: String,
+    pub kind: Kind,
+    pub command: Option<String>,
+    pub path: Option<String>,
+    pub model: Option<String>,
+    /* schema/shell-persistent.ts marker: a shell job started to
+       outlive the task. job.list carries it as `persistent: true`
+       (ShellPersistent.present); run's background wait skips it
+       and quiet-cancels it on exit. */
+    pub persistent: bool,
+    /* Recovery record JSON (job/recovery.ts) for durable rows;
+       [None] jobs never persist. */
+    pub recovery: Option<Json>,
+    pub started_at: f64,
+    pub cancel: Box<dyn Fn() + Drop + Send + Sync>,
+    pub poll: Box<dyn Fn() -> Option<(Status, String)> + Drop + Send + Sync>,
+    /* ShellResult.notification metadata entries the poll settles
+       with (truncated/exit/signal/timeout/killed/outputLength);
+       the notice hook merges them after source/shellID/jobID/state. */
+    pub notice_metadata: Arc<Mutex<Vec<(String, Json)>>>,
+    pub state: Mutex<JobState>,
 }
 
-/* job.ts crate::event::Updated (experimental.job.updated): fired when a
+pub type Job = Arc<JobInner>;
+pub type job = Job; // OCaml type name alias
+
+impl JobInner {
+    pub fn status(&self) -> Status {
+        self.state.lock().status
+    }
+    pub fn body(&self) -> String {
+        self.state.lock().body.clone()
+    }
+    pub fn backgrounded(&self) -> bool {
+        self.state.lock().backgrounded
+    }
+    pub fn quiet_cancelled(&self) -> bool {
+        self.state.lock().quiet_cancelled
+    }
+    pub fn claimed(&self) -> bool {
+        self.state.lock().claimed
+    }
+    pub fn notification_id(&self) -> Option<String> {
+        self.state.lock().notification_id.clone()
+    }
+    pub fn progress(&self) -> Option<Json> {
+        self.state.lock().progress.clone()
+    }
+    pub fn completed_at(&self) -> Option<f64> {
+        self.state.lock().completed_at
+    }
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+// Message.Identifier.ascending; crate::message::identifier has no
+// return type yet, so the msg_ id is minted locally (time+counter
+// hex, same shape family; uniqueness is what callers rely on).
+fn ascending_id() -> String {
+    static COUNTER: Mutex<i64> = Mutex::new(0);
+    let mut guard = COUNTER.lock();
+    *guard += 1;
+    format!("{:012x}{:014x}", (now() * 1000.0) as i64, *guard)
+}
+
+pub static jobs: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+
+/* job.ts Event.Updated (experimental.job.updated): fired when a
    listed job starts, moves to background, or ends. The host
    publishes it on the serve SSE bus. */
-pub fn updated_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+pub type Hook = Arc<dyn Fn(&Job) + Drop + Send + Sync>;
+pub static updated_hook: Mutex<Option<Hook>> = Mutex::new(None);
+
+pub fn notify_updated(job: &Job) {
+    let hook = updated_hook.lock().clone();
+    if let Some(hook) = hook {
+        hook(job);
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, exception handling
-pub fn notify_updated(job: RtAny) -> RtAny {
-      rt_option_iter (fun hook -> try hook job with _ -> ()) *updated_hook
-}
-
-pub fn mutex() -> RtAny {
-     rt_mutex_create ()
-}
-
-pub fn counter() -> RtAny {
-     ref 0
-}
-
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn with_lock(f: RtAny) -> RtAny {
-      rt_mutex_lock mutex;
-      crate::fun::protect finally: (fun () -> rt_mutex_unlock mutex) f
-}
+static counter: Mutex<i64> = Mutex::new(0);
 
 /* Durable-row hooks (job.ts persistBackground/completeBackground),
    installed by Job_recovery.attach: [persist_hook] upserts (or,
-   for a claimed/quiet-cancelled job, deletes) the jobRtAny recovery
+   for a claimed/quiet-cancelled job, deletes) the job's recovery
    row; [complete_hook] deletes it once the notice is admitted or
    wait claimed the result inline. */
-pub fn persist_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+pub static persist_hook: Mutex<Option<Hook>> = Mutex::new(None);
+pub static complete_hook: Mutex<Option<Hook>> = Mutex::new(None);
+
+pub fn persist(job: &Job) {
+    if job.backgrounded() && job.recovery.is_some() && job.notification_id().is_some() {
+        let hook = persist_hook.lock().clone();
+        if let Some(hook) = hook {
+            hook(job);
+        }
+    }
 }
 
-pub fn complete_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
+pub fn complete(job: &Job) {
+    if job.recovery.is_some() && job.notification_id().is_some() {
+        let hook = complete_hook.lock().clone();
+        if let Some(hook) = hook {
+            hook(job);
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, exception handling
-pub fn persist(job: RtAny) -> RtAny {
-      if job.backgrounded && job.recovery != None
-         && job.notification_id != None
-      then rt_option_iter (fun hook -> try hook job with _ -> ()) *persist_hook
+#[derive(Drop)]
+pub struct RegisterOptions {
+    pub command: Option<String>,
+    pub path: Option<String>,
+    pub model: Option<String>,
+    pub id: Option<String>,
+    pub notification_id: Option<String>,
+    pub persistent: bool,
+    pub backgrounded: bool,
+    pub recovery: Option<Json>,
+    pub cancel: Option<Box<dyn Fn() + Drop + Send + Sync>>,
+    pub poll: Option<Box<dyn Fn() -> Option<(Status, String)> + Drop + Send + Sync>>,
+    pub notice_metadata: Option<Arc<Mutex<Vec<(String, Json)>>>>,
 }
 
-// RT-TODO: compile-loop fix: closure, exception handling
-pub fn complete(job: RtAny) -> RtAny {
-      if job.recovery != None && job.notification_id != None then
-        rt_option_iter (fun hook -> try hook job with _ -> ()) *complete_hook
+impl RegisterOptions {
+    pub fn new() -> RegisterOptions {
+        RegisterOptions {
+            command: None,
+            path: None,
+            model: None,
+            id: None,
+            notification_id: None,
+            persistent: false,
+            backgrounded: true,
+            recovery: None,
+            cancel: None,
+            poll: None,
+            notice_metadata: None,
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn register(session_id: RtAny, kind: RtAny, command: RtAny, path: RtAny, model: RtAny, id: RtAny, notification_id: RtAny, arg7: RtAny /* pattern: persistent = false */, arg8: RtAny /* pattern: backgrounded = true */, recovery: RtAny, arg10: RtAny /* pattern: cancel = fun () -> () */, arg11: RtAny /* pattern: poll = fun () -> None */, arg12: RtAny /* pattern: notice_metadata = ref [] */, _unit: ()) -> RtAny {
-      with_lock (fun () ->
-          let id =
-            match id with
-            | Some id -> id
-            | None ->
-                incr counter;
-                format! "job_%s_%d" (kind_to_string kind) *counter
-          ;
-          let job =
-            {
-              id;
-              session_id;
-              kind;
-              command;
-              path;
-              model;
-              persistent;
-              notification_id =
-                (match notification_id with
-                 | Some _ as id -> id
-                 | None ->
-                     if backgrounded && recovery != None then
-                       Some ("msg_" + crate::message::identifier::ascending ())
-                     else None);
-              backgrounded;
-              recovery;
-              watching = false;
-              progress = None;
-              status = Running;
-              body = "";
-              quiet_cancelled = false;
-              claimed = false;
-              started_at = rt_unix_gettimeofday ();
-              completed_at = None;
-              cancel;
-              poll;
-              notice_metadata;
+pub fn register(session_id: &str, kind: Kind, options: RegisterOptions) -> Job {
+    let id = match options.id {
+        Some(id) => id,
+        None => {
+            let mut guard = counter.lock();
+            *guard += 1;
+            format!("job_{}_{}", kind_to_string(kind), *guard)
+        }
+    };
+    /* Durable background row key (job.notification_id) for jobs
+       with a recovery record; the completion notice is admitted
+       under this id. Assigned when the job first backgrounds
+       (job.ts create/markBackground), never for a foreground job. */
+    let notification_id = match options.notification_id {
+        Some(id) => Some(id),
+        None => {
+            if options.backgrounded && options.recovery.is_some() {
+                Some(format!("msg_{}", ascending_id()))
+            } else {
+                None
             }
-          ;
-          jobs = job :: rt_list_filter (fun j -> j.id != id) *jobs;
-          job)
-      |> fun job ->
-      /* Background work is durable before its run starts (job.ts
-         create persistBackground). */
-      persist job;
-      if job.backgrounded then notify_updated job;
-      job
+        }
+    };
+    let job: Job = Arc::new(JobInner {
+        id: id.clone(),
+        session_id: session_id.to_string(),
+        kind,
+        command: options.command,
+        path: options.path,
+        model: options.model,
+        persistent: options.persistent,
+        recovery: options.recovery,
+        started_at: now(),
+        cancel: options.cancel.unwrap_or_else(|| Box::new(|| {})),
+        poll: options.poll.unwrap_or_else(|| Box::new(|| None)),
+        notice_metadata: options
+            .notice_metadata
+            .unwrap_or_else(|| Arc::new(Mutex::new(Vec::new()))),
+        state: Mutex::new(JobState {
+            notification_id,
+            backgrounded: options.backgrounded,
+            watching: false,
+            progress: None,
+            status: Status::Running,
+            body: String::new(),
+            quiet_cancelled: false,
+            claimed: false,
+            completed_at: None,
+        }),
+    });
+    {
+        let mut registry = jobs.lock();
+        registry.retain(|other| other.id != id);
+        registry.insert(0, job.clone());
+    }
+    /* Background work is durable before its run starts (job.ts
+       create persistBackground). */
+    persist(&job);
+    if job.backgrounded() {
+        notify_updated(&job);
+    }
+    job
 }
 
-/* Poll and notify outside [mutex]: poll reads/truncates the output
-   file and notify publishes on the event bus, either of which can
-   block or re-enter this registry (list/find). Holding the lock
-   across them deadlocks the watch thread against the TUI footer
-   list and freezes the turn with esc interrupt showing. */
-// RT-TODO: compile-loop fix: closure, exception handling, match arms/application
-pub fn refresh(job: RtAny) -> RtAny {
-      if job.status = Running then
-        match (try job.poll () with _ -> None) with
-        | Some (status, body) ->
-            let changed =
-              with_lock (fun () ->
-                  if job.status = Running then {
-                    job.status <- status;
-                    job.body <- body;
-                    job.completed_at <- Some (rt_unix_gettimeofday ());
-                    true
-                  }
-                  else false)
-            ;
-            if changed then {
-              persist job;
-              if job.backgrounded then notify_updated job
+/* Poll and notify outside the registry lock: poll reads/truncates
+   the output file and notify publishes on the event bus, either of
+   which can block or re-enter this registry (list/find). Holding
+   the lock across them deadlocks the watch thread against the TUI
+   footer list and freezes the turn with esc interrupt showing. */
+pub fn refresh(job: &Job) {
+    if job.status() != Status::Running {
+        return;
+    }
+    if let Some((status, body)) = (job.poll)() {
+        let changed = {
+            let mut state = job.state.lock();
+            if state.status == Status::Running {
+                state.status = status;
+                state.body = body;
+                state.completed_at = Some(now());
+                true
+            } else {
+                false
             }
-        | None -> ()
+        };
+        if changed {
+            persist(job);
+            if job.backgrounded() {
+                notify_updated(job);
+            }
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn settle(job: RtAny, status: RtAny, body: RtAny) -> RtAny {
-      let changed =
-        with_lock (fun () ->
-            if job.status = Running then {
-              job.status <- status;
-              job.body <- body;
-              job.completed_at <- Some (rt_unix_gettimeofday ());
-              true
-            }
-            else false)
-      ;
-      if changed then {
-        persist job;
-        if job.backgrounded then notify_updated job
-      }
+pub fn settle(job: &Job, status: Status, body: &str) {
+    let changed = {
+        let mut state = job.state.lock();
+        if state.status == Status::Running {
+            state.status = status;
+            state.body = body.to_string();
+            state.completed_at = Some(now());
+            true
+        } else {
+            false
+        }
+    };
+    if changed {
+        persist(job);
+        if job.backgrounded() {
+            notify_updated(job);
+        }
+    }
+}
+
+fn session_jobs(session_id: &str) -> Vec<Job> {
+    jobs.lock()
+        .iter()
+        .filter(|job| job.session_id == session_id)
+        .cloned()
+        .collect()
 }
 
 /* job.list / runningBackground: backgrounded jobs only. A
    foreground job is reachable by id (find/cancel) but unlisted. */
-// RT-TODO: compile-loop fix: closure
-pub fn list_(session_id: RtAny) -> RtAny {
-      let mine =
-        with_lock (fun () ->
-            rt_list_filter (fun j -> j.session_id = session_id) *jobs)
-      ;
-      rt_list_iter refresh mine;
-      rt_list_rev
-        (rt_list_filter (fun j -> j.backgrounded && not j.quiet_cancelled) mine)
+pub fn list(session_id: &str) -> Vec<Job> {
+    let mine = session_jobs(session_id);
+    for job in &mine {
+        refresh(job);
+    }
+    mine.iter()
+        .filter(|job| job.backgrounded() && !job.quiet_cancelled())
+        .cloned()
+        .rev()
+        .collect()
 }
 
-/* The Vec<shell> (store/shells.rs session_shells, shell-tab.tsx):
+/* The shell list (store/shells.rs session_shells, shell-tab.tsx):
    running shells a session started, foreground included -- exit
    removes a shell, backgrounding is not what lists it. */
-// RT-TODO: compile-loop fix: closure
-pub fn running_shells(session_id: RtAny) -> RtAny {
-      let mine =
-        with_lock (fun () ->
-            rt_list_filter
-              (fun j ->
-                j.session_id = session_id && j.kind = Shell
-                && not j.quiet_cancelled)
-              *jobs)
-      ;
-      rt_list_iter refresh mine;
-      rt_list_rev (rt_list_filter (fun j -> j.status = Running) mine)
+pub fn running_shells(session_id: &str) -> Vec<Job> {
+    let mine: Vec<Job> = jobs
+        .lock()
+        .iter()
+        .filter(|job| {
+            job.session_id == session_id
+                && job.kind == Kind::Shell
+                && !job.quiet_cancelled()
+        })
+        .cloned()
+        .collect();
+    for job in &mine {
+        refresh(job);
+    }
+    mine.iter()
+        .filter(|job| job.status() == Status::Running)
+        .cloned()
+        .rev()
+        .collect()
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn find(session_id: RtAny, id: RtAny) -> RtAny {
-      let mine =
-        with_lock (fun () ->
-            rt_list_filter (fun j -> j.session_id = session_id) *jobs)
-      ;
-      rt_list_iter refresh mine;
-      rt_list_find_opt (fun j -> j.id = id) mine
+pub fn find(session_id: &str, id: &str) -> Option<Job> {
+    let mine = session_jobs(session_id);
+    for job in &mine {
+        refresh(job);
+    }
+    mine.into_iter().find(|job| job.id == id)
 }
 
 /* Cheap running-shell probe for the TUI animation loop: no
    refresh (the watch thread / foreground waiter settles the
    status), so calling it every tick cannot reap or block. */
-// RT-TODO: compile-loop fix: closure
-pub fn has_running_shell(session_id: RtAny) -> RtAny {
-      with_lock (fun () ->
-          rt_list_exists
-            (fun j ->
-              j.session_id = session_id && j.kind = Shell
-              && j.status = Running && not j.quiet_cancelled)
-            *jobs)
+pub fn has_running_shell(session_id: &str) -> bool {
+    jobs.lock().iter().any(|job| {
+        job.session_id == session_id
+            && job.kind == Kind::Shell
+            && job.status() == Status::Running
+            && !job.quiet_cancelled()
+    })
 }
 
-/* ShellDisplayRtAny data.shell.get(id): the shell store is global,
+/* ShellDisplay's data.shell.get(id): the shell store is global,
    not session-scoped, so a part rendered in a parent/split view
    still finds its running shell.  Refresh only that job. */
-// RT-TODO: compile-loop fix: closure
-pub fn find_any(id: RtAny) -> RtAny {
-      let job =
-        with_lock (fun () -> rt_list_find_opt (fun j -> j.id = id) *jobs)
-      ;
-      rt_option_iter refresh job;
-      job
+pub fn find_any(id: &str) -> Option<Job> {
+    let job = jobs.lock().iter().find(|job| job.id == id).cloned();
+    if let Some(job) = &job {
+        refresh(job);
+    }
+    job
 }
 
 /* Job.cancel quiet (243b76b9): a quiet cancel settles the job
@@ -291,311 +417,363 @@ pub fn find_any(id: RtAny) -> RtAny {
    cancelled notice. Finished keeps its notice; unknown id is
    missing. [quiet] defaults to true, the historical cancel.ts
    behaviour every in-process caller relied on. */
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum CancelOutcome {
     Cancelled_now,
     Already_finished,
     Missing,
 }
+pub type cancel_outcome = CancelOutcome; // OCaml type name alias
+pub use CancelOutcome::{Already_finished, Cancelled_now, Missing};
 
-// RT-TODO: compile-loop fix: closure, exception handling, match arms/application
-pub fn cancel(arg0: RtAny /* pattern: quiet = true */, session_id: RtAny, id: RtAny) -> RtAny {
-      match find session_id id with
-      | None -> Missing
-      | Some job ->
-          if job.status != Running then Missing
-          else {
-            (try job.cancel () with _ -> ());
-            with_lock (fun () ->
-                job.status <- Cancelled;
-                job.completed_at <- Some (rt_unix_gettimeofday ());
-                job.quiet_cancelled <- quiet);
-            persist job;
-            if job.backgrounded then notify_updated job;
-            Cancelled_now
-          }
+pub fn cancel(quiet: bool, session_id: &str, id: &str) -> CancelOutcome {
+    let job = match find(session_id, id) {
+        None => return CancelOutcome::Missing,
+        Some(job) => job,
+    };
+    if job.status() != Status::Running {
+        return CancelOutcome::Missing;
+    }
+    (job.cancel)();
+    {
+        let mut state = job.state.lock();
+        state.status = Status::Cancelled;
+        state.completed_at = Some(now());
+        state.quiet_cancelled = quiet;
+    }
+    persist(&job);
+    if job.backgrounded() {
+        notify_updated(&job);
+    }
+    CancelOutcome::Cancelled_now
 }
 
 /* wait claim: settled, unclaimed, not quiet-cancelled. */
-// RT-TODO: compile-loop fix: closure
-pub fn claimable(session_id: RtAny) -> RtAny {
-      list session_id
-      |> rt_list_filter (fun j ->
-             j.status != Running && not j.quiet_cancelled && not j.claimed)
+pub fn claimable(session_id: &str) -> Vec<Job> {
+    list(session_id)
+        .into_iter()
+        .filter(|job| {
+            job.status() != Status::Running && !job.quiet_cancelled() && !job.claimed()
+        })
+        .collect()
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn claim(job: RtAny) -> RtAny {
-      with_lock (fun () -> job.claimed <- true);
-      complete job
+pub fn claim(job: &Job) {
+    job.state.lock().claimed = true;
+    complete(job);
 }
 
 /* The call read its result inline: no notice, no durable row
    (job.ts consume + completeBackground on deliver=false). */
-pub fn consume(job: RtAny) -> RtAny {
-     claim job
+pub fn consume(job: &Job) {
+    claim(job);
 }
 
 /* shell.ts: a settled background shell sends its background-result
    notice without waiting for a wait/list poll. The host installs
    [notify]; the watch thread claims atomically so wait-inline and
    notice never both deliver. */
-pub fn notify_hook(arg0: RtAny /* hook type: RtAny /* pattern: job -> () */ */, option_: RtAny, ref_: RtAny) -> RtAny {
-     ref None
-}
+pub static notify_hook: Mutex<Option<Hook>> = Mutex::new(None);
 
-// RT-TODO: compile-loop fix: closure, exception handling
-pub fn watch(job: RtAny) -> RtAny {
-      let start =
-        with_lock (fun () ->
-            if job.watching then false
-            else {
-              job.watching <- true;
-              true
-            })
-      ;
-      if start then
-        ignore
-          (rt_thread_create
-             (fun () ->
-               let loop () =
-                 refresh job;
-                 let settled =
-                   with_lock (fun () ->
-                       if
-                         job.status != Running && job.backgrounded
-                         && not job.claimed && not job.quiet_cancelled
-                       then {
-                         job.claimed <- true;
-                         true
-                       }
-                       else false)
-                 ;
-                 if settled then {
-                   with_lock (fun () -> job.watching <- false);
-                   rt_option_iter
-                     (fun notify -> try notify job with _ -> ())
-                     *notify_hook
-                 }
-                 else if job.status = Running then {
-                   rt_thread_delay 0.2;
-                   loop ()
-                 }
-                 else
-                   /* Settled in the foreground (or claimed/quiet): the
-                      result was read inline. A later background flip
-                      re-watches (job.ts background on a finished
-                      recoverable job still notifies). */
-                   with_lock (fun () -> job.watching <- false)
-               ;
-               loop ())
-             ())
+pub fn watch(job: &Job) {
+    let start = {
+        let mut state = job.state.lock();
+        if state.watching {
+            false
+        } else {
+            state.watching = true;
+            true
+        }
+    };
+    if !start {
+        return;
+    }
+    let job = job.clone();
+    std::thread::spawn(move || loop {
+        refresh(&job);
+        let settled = {
+            let mut state = job.state.lock();
+            if state.status != Status::Running
+                && state.backgrounded
+                && !state.claimed
+                && !state.quiet_cancelled
+            {
+                state.claimed = true;
+                true
+            } else {
+                false
+            }
+        };
+        if settled {
+            job.state.lock().watching = false;
+            let hook = notify_hook.lock().clone();
+            if let Some(notify) = hook {
+                notify(&job);
+            }
+            break;
+        } else if job.status() == Status::Running {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        } else {
+            /* Settled in the foreground (or claimed/quiet): the
+               result was read inline. A later background flip
+               re-watches (job.ts background on a finished
+               recoverable job still notifies). */
+            job.state.lock().watching = false;
+            break;
+        }
+    });
 }
 
 /* job.ts background/markBackground: flip a foreground job to
    backgrounded, assigning its notification id and durable row;
    already-backgrounded is a no-op. */
-// RT-TODO: compile-loop fix: closure
-pub fn background(job: RtAny) -> RtAny {
-      let flipped =
-        with_lock (fun () ->
-            if job.backgrounded then false
-            else {
-              job.backgrounded <- true;
-              if job.recovery != None && job.notification_id = None then
-                job.notification_id <-
-                  Some ("msg_" + crate::message::identifier::ascending ());
-              true
-            })
-      ;
-      if flipped then {
-        persist job;
-        notify_updated job;
-        watch job
-      };
-      flipped
+pub fn background(job: &Job) -> bool {
+    let flipped = {
+        let mut state = job.state.lock();
+        if state.backgrounded {
+            false
+        } else {
+            state.backgrounded = true;
+            if job.recovery.is_some() && state.notification_id.is_none() {
+                state.notification_id = Some(format!("msg_{}", ascending_id()));
+            }
+            true
+        }
+    };
+    if flipped {
+        persist(job);
+        notify_updated(job);
+        watch(job);
+    }
+    flipped
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn background_by_id(session_id: RtAny, id: RtAny) -> RtAny {
-      match find session_id id with
-      | Some job -> background job
-      | None -> false
+pub fn background_by_id(session_id: &str, id: &str) -> bool {
+    match find(session_id, id) {
+        Some(job) => background(&job),
+        None => false,
+    }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn clear(_unit: ()) -> RtAny {
-     with_lock (fun () -> jobs = [])
+pub fn clear() {
+    jobs.lock().clear();
 }
 
 /* job.ts progress(): record live progress for a running job and
    publish its updated listing when it changed. */
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn set_progress_by_id(id: RtAny, progress: RtAny) -> RtAny {
-      let changed =
-        with_lock (fun () ->
-            match rt_list_find_opt (fun j -> j.id = id) *jobs with
-            | Some job
-              when job.status = Running
-                   && (match job.progress with
-                       | None -> true
-                       | Some old ->
-                           crate::json::to_string old != crate::json::to_string progress) ->
-                job.progress <- Some progress;
-                Some job
-            | _ -> None)
-      ;
-      rt_option_iter
-        (fun job -> if job.backgrounded then notify_updated job)
-        changed
+pub fn set_progress_by_id(id: &str, progress: Json) {
+    let changed = {
+        let registry = jobs.lock();
+        match registry.iter().find(|job| job.id == id) {
+            Some(job) => {
+                let mut state = job.state.lock();
+                let differs = match &state.progress {
+                    None => true,
+                    Some(old) => {
+                        crate::json::to_string(old.clone())
+                            != crate::json::to_string(progress.clone())
+                    }
+                };
+                if state.status == Status::Running && differs {
+                    state.progress = Some(progress);
+                    Some(job.clone())
+                } else {
+                    None
+                }
+            }
+            None => None,
+        }
+    };
+    if let Some(job) = changed {
+        if job.backgrounded() {
+            notify_updated(&job);
+        }
+    }
 }
 
-// RT-TODO: compile-loop fix: closure, match arms/application
-pub fn settle_by_id(id: RtAny, status: RtAny, body: RtAny) -> RtAny {
-      let changed =
-        with_lock (fun () ->
-            match rt_list_find_opt (fun j -> j.id = id) *jobs with
-            | Some job when job.status = Running ->
-                job.status <- status;
-                job.body <- body;
-                job.completed_at <- Some (rt_unix_gettimeofday ());
-                Some job
-            | _ -> None)
-      ;
-      rt_option_iter
-        (fun job ->
-          persist job;
-          if job.backgrounded then notify_updated job)
-        changed
+pub fn settle_by_id(id: &str, status: Status, body: &str) {
+    let changed = {
+        let registry = jobs.lock();
+        match registry.iter().find(|job| job.id == id) {
+            Some(job) => {
+                let mut state = job.state.lock();
+                if state.status == Status::Running {
+                    state.status = status;
+                    state.body = body.to_string();
+                    state.completed_at = Some(now());
+                    Some(job.clone())
+                } else {
+                    None
+                }
+            }
+            None => None,
+        }
+    };
+    if let Some(job) = changed {
+        persist(&job);
+        if job.backgrounded() {
+            notify_updated(&job);
+        }
+    }
 }
 
-/* Job.runningBackground: every sessionRtAny running shell/image/video
+/* Job.runningBackground: every session's running shell/image/video
    jobs, oldest first, refreshed. */
-// RT-TODO: compile-loop fix: closure
-pub fn all_running(_unit: ()) -> RtAny {
-      let all = with_lock (fun () -> rt_list_rev *jobs) ;
-      rt_list_iter refresh all;
-      rt_list_filter (fun j -> j.backgrounded && j.status = Running) all
+pub fn all_running() -> Vec<Job> {
+    let all: Vec<Job> = jobs.lock().iter().rev().cloned().collect();
+    for job in &all {
+        refresh(job);
+    }
+    all.into_iter()
+        .filter(|job| job.backgrounded() && job.status() == Status::Running)
+        .collect()
 }
 
 /* jobs.cancelSession: quiet-cancel every running job the session
    owns (session delete / run cleanup send no notice). */
-// RT-TODO: compile-loop fix: closure, labelled arguments
-pub fn cancel_session(session_id: RtAny) -> RtAny {
-      let mine =
-        with_lock (fun () ->
-            rt_list_filter (fun j -> j.session_id = session_id) *jobs)
-      ;
-      rt_list_iter
-        (fun job ->
-          if job.status = Running then
-            ignore (cancel quiet: true session_id job.id))
-        mine
+pub fn cancel_session(session_id: &str) {
+    for job in session_jobs(session_id) {
+        if job.status() == Status::Running {
+            cancel(true, session_id, &job.id);
+        }
+    }
 }
 
 /* jobs.block/backgroundAll: foreground shell and codemode execute
    register as blocking; session.background (ctrl+b) flips every
    blocking entry for the session, the waiter polls and returns its
    background result. */
+#[derive(Drop)]
 pub struct Blocking {
     pub b_session_id: String,
     pub b_id: String,
     pub b_type: String,
     pub b_title: String,
-    pub b_flag: RtRef<bool>,
+    pub b_flag: Arc<Mutex<bool>>,
     pub b_started: f64,
 }
+pub type blocking = Blocking; // OCaml type name alias
 
-pub fn blocking_entries(blocking: RtAny, list_: RtAny, ref_: RtAny) -> RtAny {
-     ref []
+pub static blocking_entries: Mutex<Vec<Blocking>> = Mutex::new(Vec::new());
+
+pub fn register_blocking(
+    session_id: &str,
+    id: &str,
+    type_: &str,
+    title: &str,
+) -> Arc<Mutex<bool>> {
+    let flag = Arc::new(Mutex::new(false));
+    let mut entries = blocking_entries.lock();
+    entries.retain(|entry| entry.b_id != id);
+    entries.insert(
+        0,
+        Blocking {
+            b_session_id: session_id.to_string(),
+            b_id: id.to_string(),
+            b_type: type_.to_string(),
+            b_title: title.to_string(),
+            b_flag: flag.clone(),
+            b_started: now(),
+        },
+    );
+    flag
 }
 
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments
-pub fn register_blocking(session_id: RtAny, id: RtAny, type_: RtAny, title: RtAny) -> RtAny {
-      let flag = ref false ;
-      with_lock (fun () ->
-          blocking_entries =
-            { b_session_id = session_id; b_id = id; b_type = type_;
-              b_title = title; b_flag = flag;
-              b_started = rt_unix_gettimeofday () }
-            :: rt_list_filter (fun b -> b.b_id != id) *blocking_entries);
-      flag
+pub fn unregister_blocking(id: &str) {
+    blocking_entries.lock().retain(|entry| entry.b_id != id);
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn unregister_blocking(id: RtAny) -> RtAny {
-      with_lock (fun () ->
-          blocking_entries =
-            rt_list_filter (fun b -> b.b_id != id) *blocking_entries)
+pub fn background_all(session_id: &str) -> Vec<(String, String)> {
+    /* Registered foreground jobs flip first (their durable row and
+       notice watcher start here); blocking entries below wake the
+       waiters, whose background result then finds the job already
+       backgrounded. */
+    let foreground: Vec<Job> = jobs
+        .lock()
+        .iter()
+        .filter(|job| {
+            job.session_id == session_id
+                && !job.backgrounded()
+                && job.status() == Status::Running
+        })
+        .cloned()
+        .collect();
+    for job in &foreground {
+        background(job);
+    }
+    let mut entries = blocking_entries.lock();
+    let mut mine: Vec<(String, String)> = Vec::new();
+    for entry in entries.iter() {
+        if entry.b_session_id == session_id && !*entry.b_flag.lock() {
+            *entry.b_flag.lock() = true;
+            mine.push((
+                entry.b_type.clone(),
+                if entry.b_title.is_empty() {
+                    entry.b_id.clone()
+                } else {
+                    entry.b_title.clone()
+                },
+            ));
+        }
+    }
+    // OCaml: blocking_entries := rest @ mine, result List.rev mine.
+    let (flipped, rest): (Vec<Blocking>, Vec<Blocking>) =
+        std::mem::take(&mut *entries)
+            .into_iter()
+            .partition(|entry| {
+                entry.b_session_id == session_id && *entry.b_flag.lock()
+            });
+    *entries = rest;
+    entries.extend(flipped);
+    mine.reverse();
+    mine
 }
 
-// RT-TODO: compile-loop fix: closure, list append
-pub fn background_all(session_id: RtAny) -> RtAny {
-      /* Registered foreground jobs flip first (their durable row and
-         notice watcher start here); blocking entries below wake the
-         waiters, whose background result then finds the job already
-         backgrounded. */
-      let foreground =
-        with_lock (fun () ->
-            rt_list_filter
-              (fun j ->
-                j.session_id = session_id && not j.backgrounded
-                && j.status = Running)
-              *jobs)
-      ;
-      rt_list_iter (fun job -> ignore (background job)) foreground;
-      with_lock (fun () ->
-          let mine, rest =
-            rt_list_partition
-              (fun b -> b.b_session_id = session_id && not !(b.b_flag))
-              *blocking_entries
-          ;
-          rt_list_iter (fun b -> b.b_flag = true) mine;
-          blocking_entries = rest @ mine;
-          rt_list_rev mine
-          |> rt_list_map (fun b ->
-                 (b.b_type, if b.b_title = "" then b.b_id else b.b_title)))
+pub fn background_synthetic_text(backgrounded: &[(String, String)]) -> String {
+    let mut lines: Vec<String> = vec![
+        "User requested that active blocking work be moved to the background.".to_string(),
+        String::new(),
+        "Backgrounded work:".to_string(),
+    ];
+    for (type_, title) in backgrounded {
+        lines.push(format!("- {}: {}", type_, title));
+    }
+    lines.push(String::new());
+    lines.push("The backgrounded work is still unfinished. Move on to other work if you can. If there is nothing else useful to do, finish your response. Do not wait, sleep, poll, or report the backgrounded work as complete until a later completion notification is added to the conversation.".to_string());
+    lines.join("\n")
 }
 
-// RT-TODO: compile-loop fix: closure, list append
-pub fn background_synthetic_text(backgrounded: RtAny) -> RtAny {
-      rt_string_concat "\n"
-        ([
-           "User requested that active blocking work be moved to the background.";
-           "";
-           "Backgrounded work:";
-         ]
-        @ rt_list_map (fun (type_, title) -> "- " + type_ + ": " + title) backgrounded
-        @ [
-            "";
-            "The backgrounded work is still unfinished. Move on to other work if you can. If there is nothing else useful to do, finish your response. Do not wait, sleep, poll, or report the backgrounded work as complete until a later completion notification is added to the conversation.";
-          ])
-}
-
-/* job.list surface: quiet-cancelled jobs are gone from Vec<the>
+/* job.list surface: quiet-cancelled jobs are gone from the list
    (their notice is suppressed, so nothing may claim them). */
-// RT-TODO: compile-loop fix: closure
-pub fn all_jobs(_unit: ()) -> RtAny {
-      let all = with_lock (fun () -> rt_list_rev *jobs) ;
-      rt_list_iter refresh all;
-      rt_list_filter (fun j -> j.backgrounded && not j.quiet_cancelled) all
+pub fn all_jobs() -> Vec<Job> {
+    let all: Vec<Job> = jobs.lock().iter().rev().cloned().collect();
+    for job in &all {
+        refresh(job);
+    }
+    all.into_iter()
+        .filter(|job| job.backgrounded() && !job.quiet_cancelled())
+        .collect()
 }
 
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn cancel_any(arg0: RtAny /* pattern: quiet = true */, id: RtAny) -> RtAny {
-      let all = with_lock (fun () -> rt_list_rev *jobs) ;
-      rt_list_iter refresh all;
-      match rt_list_find_opt (fun j -> j.id = id) all with
-      | None -> Missing
-      | Some job -> cancel ~quiet job.session_id id
+pub fn cancel_any(quiet: bool, id: &str) -> CancelOutcome {
+    let all: Vec<Job> = jobs.lock().iter().rev().cloned().collect();
+    for job in &all {
+        refresh(job);
+    }
+    match all.iter().find(|job| job.id == id) {
+        None => CancelOutcome::Missing,
+        Some(job) => cancel(quiet, &job.session_id.clone(), id),
+    }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn blocking_hint(session_id: RtAny) -> RtAny {
-      with_lock (fun () ->
-          rt_list_find_opt
-            (fun b ->
-              b.b_session_id = session_id && not !(b.b_flag)
-              && rt_unix_gettimeofday () - b.b_started >= 3.0)
-            *blocking_entries
-          |> rt_option_map (fun b -> b.b_id))
+pub fn blocking_hint(session_id: &str) -> Option<String> {
+    blocking_entries
+        .lock()
+        .iter()
+        .find(|entry| {
+            entry.b_session_id == session_id
+                && !*entry.b_flag.lock()
+                && now() - entry.b_started >= 3.0
+        })
+        .map(|entry| entry.b_id.clone())
 }

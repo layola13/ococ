@@ -1,9 +1,11 @@
 // Ported from lib/acp.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct DiffSource {
     pub tool_name: String,
     pub input: Option<crate::message::Json>,
-    pub metadata: Option<Vec<(String , crate::message::json)>>,
+    pub metadata: Option<Vec<(String , crate::message::Json)>>,
 }/* acp/permission.ts withCompletedDiffs: a completed call's
    metadata.files become diff content by reversing each recorded
    patch against the file now on disk. A script's changes are
@@ -11,140 +13,136 @@ pub struct DiffSource {
    once); patch-tool diffs trimmed by core are rebuilt from its
    hunks when the ranges agree. Anything that cannot be rebuilt
    drops that diff, never the update. */
-pub fn with_completed_diffs<T0, T1, T2>(cwd: T0, source: T1, update: T2) /* RT-TODO: labelled/optional params */ {
-match crate::json::find "sessionUpdate" update { /* RT-TODO: match arms/close */
-  Some (crate::json::String "tool_call_update")
-    if canonical_name source.tool_name != "execute" =>       let files =
+pub fn with_completed_diffs<T0: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop>(cwd: T0, source: DiffSource, update: T2, _arg: T3)                                         {
+match crate::json::find( "sessionUpdate",  update,  { /* RT-TODO: match arms/close */
+  Some (crate::json::Json::String( "tool_call_update"))
+    if canonical_name( source.tool_name) != "execute" =>       let files =
         decode_file_diffs
-          (option_bind source.metadata (list_assoc_opt "files"));
+          (option_bind( source.metadata (list_assoc_opt( "files"))));
       let hunks =
-        if canonical_name source.tool_name == "patch" {
-          match input_string source.input "patchText" { /* RT-TODO: match arms/close */
+        if canonical_name( source.tool_name) == "patch" {
+          match input_string( source.input,  "patchText",  { /* RT-TODO: match arms/close */
           Some(patch_text) => (
-              match crate::tool_patch::parse patch_text { /* RT-TODO: match arms/close */
+              match crate::tool_patch::parse( patch_text,  { /* RT-TODO: match arms/close */
               Ok(hunks) => hunks,
-              Err(_) => Vec::new()),
+              Err(_) => Vec::new()}),
           None => Vec::new()
-        } else { Vec::new();
+        )}) else { Vec::new();
       let diffs =
-        list_filter_map
-          (|(diff : file_diff)|             let path = absolute_path cwd diff.file;
+        list_filter_map(
+          (|diff: File_diff|{              let path = absolute_path( cwd,  diff.file);
             let new_text =
               if diff.status == "deleted" { Some("")
-              } else { read_file_opt path;
+              } else { read_file_opt( path);
             match new_text { /* RT-TODO: match arms/close */
             None => None,
-            Some(new_text) =>                 if diff.status = "added" {
+            Some(new_text) =>                 if diff.status ==  "added" {
                   Some { path, old_text: None, new_text }
                 else {
-                  match parse_patch diff.patch { /* RT-TODO: match arms/close */
+                  match parse_patch( diff.patch,  { /* RT-TODO: match arms/close */
                   None => None,
                   Some(recorded) => (
-                      match apply_patch new_text (reverse_patch recorded) { /* RT-TODO: match arms/close */
+                      match apply_patch( new_text (reverse_patch( recorded)),  { /* RT-TODO: match arms/close */
                       Some(old_text) =>                           Some { path, old_text: Some(old_text), new_text },
                       None =>                           let hunk =
-                            list_find_opt
+                            list_find_opt((
                               (match _arg { /* RT-TODO: function arms/close */
-                                crate::tool_patch::Update { path: hunk_path, move_path, _ } =>                                     absolute_path cwd
-                                      (option_value move_path
-                                         hunk_path)
-                                    = path
-                                _ => false)
+                                crate::tool_patch::Hunk::Update { path: hunk_path, move_path, _ } =>                                     absolute_path( cwd
+                                      (option_value( move_path, 
+                                         hunk_path))) == path(
+                                _) => false})
                               hunks;
                           (match hunk { /* RT-TODO: match arms/close */
                            Some
-                               (crate::tool_patch::Update
+                               (crate::tool_patch::Hunk::Update
                                   { path: hunk_path, chunks, _ })
-                             when list_for_all
-                                    (|(chunk : crate::tool_patch::chunk)|                                       chunk.old_lines != Vec::new()
-                                      && chunk.new_lines != Vec::new())
-                                    chunks =>                                let swapped =
-                                 list_map
-                                   (|(chunk : crate::tool_patch::chunk)|                                      {
+                             if list_for_all(
+                                    (|(chunk : crate::tool_patch::Chunk)|                                       !chunk.old_lines.is_empty()
+                                      && !chunk.new_lines.is_empty()), 
+                                    chunks) =>{                                 let swapped =
+                                 list_map(
+                                   (|(chunk : crate::tool_patch::Chunk)|                                      {
                                        chunk with
                                        crate::tool_patch::old_lines = chunk.new_lines;
                                        new_lines = chunk.old_lines;
                                      })
-                                   chunks;
+                                   chunks);
                                (match
-                                  crate::tool_patch::derive HunkPath Swapped
-                                    new_text
+                                  crate::tool_patch::derive( HunkPath, swapped, 
+                                    new_text)
                                 with
                                 Err(_) => None,
                                 Ok (rebuilt, _) => (
                                     let structured =
-                                      crate::tool_edit::file_diff Path Rebuilt
-                                        new_text;
-                                    match parse_patch structured.patch { /* RT-TODO: match arms/close */
+                                      crate::tool_edit::file_diff( path,  Rebuilt, 
+                                        new_text);
+                                    match parse_patch( structured.patch,  { /* RT-TODO: match arms/close */
                                     Some(ranges)
-                                      when patch_ranges ranges
-                                           = patch_ranges recorded =>                                         Some
+                                      if patch_ranges( ranges) == patch_ranges( recorded) =>                                         Some
                                           {
                                             path;
                                             old_text = Some(rebuilt);
                                             new_text;
 }
-                                    _ => None)),
-                           _ => None)))
-          files;
-      if diffs == Vec::new() { update
+                                    _ => None})), _ => None)}})), 
+          files);
+      if diffs.is_empty() { update
       } else {
         let existing =
-          match crate::json::find "content" update { /* RT-TODO: match arms/close */
-          Some (crate::json::Array items) => items,
-          _ => Vec::new();
+          match crate::json::find( "content",  update,  { /* RT-TODO: match arms/close */
+          Some (crate::json::Json::Array( items)) => items, _ => Vec::new();
         (match update { /* RT-TODO: match arms/close */
-         crate::json::Object fields =>              crate::json::Object
-               (list_map
-                  (|(key, value)|                     if key = "content" {
+         crate::json::Json::Object( fields) =>              crate::json::Json::Object
+               (list_map(
+                  (|(key, value)|                     if key ==  "content" {
                       ( key,
-                        crate::json::Array
-                          (existing + list_map diff_json diffs) )
+                        crate::json::Json::Array
+                          (existing + list_map( diff_json,  diffs)) )
                     } else { (key, value) }
                   fields
-               +                if list_mem_assoc "content" fields { Vec::new()
-               } else {
-                 [
+               +                if list_mem_assoc( "content",  fields,  { Vec::new()
+               }) else {
+                 vec![
                    ( "content",
-                     crate::json::Array (ListMap DiffJson Diffs) ),
-                 ])
-         other => other),
-  _ => update
-}}}}}}}}}}}}}}}}}
-}
+                     crate::json::Json::Array (ListMap DiffJson Diffs) ),
+                 ]})
+         other => other), _ => update
+)})})}}))})}}}}}))}}})}
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum ChildEvent {
     Child_update(crate::json::Json),
     Child_status { status: String, error: Option<(String , String)> }
 
 /* child.ts update: the opencode/session/child_update params. */
 }
-pub fn child_update_params<T0, T1, T2>(root_session_id: T0, child: T1, event: T2) /* RT-TODO: labelled/optional params */ {
+pub fn child_update_params<T0: Clone + Drop, T2: Clone + Drop>(root_session_id: T0, child: ChildSession, event: T2)                                         {
 obj
-    ([
-       ("rootSessionId", str root_session_id),
-       ("childSessionId", str child.child_id),
-       ("parentSessionId", str child.parent_id),
-       ("depth", int child.depth),
+    (vec![
+       ("rootSessionId", str( root_session_id)),
+       ("childSessionId", str( child.child_id)),
+       ("parentSessionId", str( child.parent_id)),
+       ("depth", int( child.depth)),
      ]
-    opt_field "title" (option_map str child.child_title)
-    |fields|     fields
+    opt_field( "title",  (option_map( str,  child.child_title)), 
+    |fields(|     fields
     +     match event { /* RT-TODO: match arms/close */
-    Child_update(update) =>         [ ("type", str "update"), ("update", update) ],
-    Child_status { status; error } =>         [ ("type", str "status"), ("status", str status) ]
+    Child_update(update) =>         vec![ ("type", str( "update")), ("update", update) ],
+    Child_status { status; error } =>         vec![ ("type", str( "status")), ("status", str( status)) ]
         +         match error { /* RT-TODO: match arms/close */
-        Some (type_, message) =>             [
+        Some (type_, message) =>             vec![
               ( "error",
-                obj [ ("type", str type_), ("message", str message) ] ),
+                obj( vec![ ("type", str( type_)), ("message", str( message)) ]) ),
             ]
-        None => Vec::new())
-}}}
-pub fn child_update_notification<T0, T1, T2>(root_session_id: T0, child: T1, event: T2) /* RT-TODO: labelled/optional params */ {
-obj
-    [
-      ("jsonrpc", str "2.0"),
-      ("method", str child_update_method),
-      ("params", child_update_params root_session_id child event),
-    ]
+        None => Vec::new()}})
+))}
+pub fn child_update_notification<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(root_session_id: T0, child: T1, event: T2) /* RT-TODO: labelled/optional params */ {
+obj(
+    vec![
+      ("jsonrpc", str( "2.0")),
+      ("method", str( child_update_method())),
+      ("params", child_update_params( root_session_id,  child,  event)),
+    ])
 
 /* --- replay (acp/replay.ts updates) --- */
 
@@ -155,264 +153,254 @@ obj
    file:// ResourceLink, Data: Image, Data: Text/Json Resource
    text, other data: resource blob; anything else drops. */
 }
-pub fn replay_file_chunk<T0, T1>(message_id: T0, file: T1) /* RT-TODO: labelled/optional params */ {
-let get = |name|
+pub fn replay_file_chunk<T0: Clone + Drop, T1: Clone + Drop>(message_id: T0, file: T1) /* RT-TODO: labelled/optional params */ {
+let get = |name(|
     match file { /* RT-TODO: match arms/close */
-    crate::message::Object fields => (
-        match list_assoc_opt name fields { /* RT-TODO: match arms/close */
-        Some (crate::message::String value) => Some(value),
-        _ => None),
-    _ => None;
+    crate::message::Json::Object( fields) => (
+        match list_assoc_opt( name,  fields,  { /* RT-TODO: match arms/close */
+        Some (crate::message::Json::String( value)) => Some(value), _ => None}), _ => None;
   let source_uri =
     match file { /* RT-TODO: match arms/close */
-    crate::message::Object fields => (
-        match list_assoc_opt "source" fields { /* RT-TODO: match arms/close */
-        Some (crate::message::Object source)
-          when list_assoc_opt "type" source
-               = Some (crate::message::String "uri") => (
-            match list_assoc_opt "uri" source { /* RT-TODO: match arms/close */
-            Some (crate::message::String uri) => Some(uri),
-            _ => None),
-        _ => None),
-    _ => None;
-  let mime = option_value (get "mime") "application/octet-stream";
-  let filename = get "name";
+    crate::message::Json::Object( fields) => (
+        match list_assoc_opt( "source",  fields,  { /* RT-TODO: match arms/close */
+        Some (crate::message::Json::Object( source))
+          if list_assoc_opt( "type",  source) == Some (crate::message::Json::String( "uri")) => (
+            match list_assoc_opt( "uri",  source,  { /* RT-TODO: match arms/close */
+            Some (crate::message::Json::String( uri)) => Some(uri), _ => None}), _ => None), _ => None;
+  let mime = option_value( (get( "mime")),  "application/octet-stream");
+  let filename = get( "name");
   let url =
     match source_uri { /* RT-TODO: match arms/close */
     Some(uri) => uri,
-    None =>         "data:" + mime + ";base64," + option_value (get "data") "";
+    None =>         "data:" + mime + ";base64," + option_value( (get( "data")),  "");
   let chunk = |content|
     obj
       [
-        ("sessionUpdate", str "user_message_chunk"),
-        ("messageId", str message_id),
+        ("sessionUpdate", str( "user_message_chunk")),
+        ("messageId", str( message_id)),
         ("content", content),
       ];
   let file_uri = |name|
     /* pathToFileURL of a bare filename, cwd-relative. */
     let absolute =
-      if filename_is_relative name { filename_concat (sys_getcwd ()) name
-      } else { name;
+      if filename_is_relative(name) { filename_concat( (sys_getcwd ()),  name)
+       } else { name;
     "file://" + absolute;
-  if string_length url >= 7 && string_sub url 0 7 == "file://" {
+  if string_length( url) >= 7 && string_sub( url,  0,  7) == "file://" {
     Some
       (chunk
-         (obj
-            [
-              ("type", str "resource_link"),
-              ("uri", str url),
-              ("name", str (option_value filename "file")),
-              ("mimeType", str mime),
-            ]))
-  } else { if string_length url >= 5 && string_sub url 0 5 = "data:" {
-    match string_index_opt url ',' { /* RT-TODO: match arms/close */
+         (obj(
+            vec![
+              ("type", str( "resource_link")),
+              ("uri", str( url)),
+              ("name", str (option_value( filename,  "file"))),
+              ("mimeType", str( mime)),
+            ])))
+  } else { if string_length( url) >= 5 && string_sub( url,  0,  5) ==  "data:" {
+    match string_index_opt( url,  ',',  { /* RT-TODO: match arms/close */
     None => None,
-    Some(comma) =>         let header = string_sub url 5 (comma - 5);
+    Some(comma) =>         let header = string_sub( url,  5,  (comma( - 5)));
         let data =
-          string_sub url (comma + 1) (string_length url - comma - 1);
+          string_sub( url( (comma + 1),  (string_length( url,  - comma,  - 1))));
         let data_mime =
-          match string_split_on_char ';' header { /* RT-TODO: match arms/close */
-          first  /* RT-TODO: cons */ +  _ => first,
-          Vec::new() => mime;
+          match string_split_on_char( ';',  header,  { /* RT-TODO: match arms/close */
+          [first, _ @ ..] => first,
+          [] => mime;
         if
-          string_length data_mime >= 6
-          && string_sub data_mime 0 6 = "image/"
+          string_length( data_mime) >= 6
+          && string_sub( data_mime,  0,  6) ==  "image/"
         {
           Some
             (chunk
-               (obj
-                  [
-                    ("type", str "image"),
-                    ("mimeType", str data_mime),
-                    ("data", str data),
+               (obj(
+                  vec![
+                    ("type", str( "image")),
+                    ("mimeType", str( data_mime)),
+                    ("data", str( data)),
                     ( "uri",
                       str
                         (file_uri
-                           (option_value filename "image")) ),
-                  ]))
+                           (option_value( filename,  "image"))) ),
+                  ])))
         } else {
           let resource =
             if
-              (string_length data_mime >= 5
-              && string_sub data_mime 0 5 = "text/")
-              || data_mime = "application/json"
+              (string_length( data_mime) >= 5
+              && string_sub( data_mime,  0,  5) ==  "text/")
+              || data_mime ==  "application/json"
             {
-              obj
-                [
+              obj(
+                vec![
                   ( "uri",
                     str
-                      (file_uri (option_value filename "file")) ),
-                  ("mimeType", str data_mime),
+                      (file_uri (option_value( filename,  "file"))) ),
+                  ("mimeType", str( data_mime)),
                   ( "text",
                     str
-                      (option_value (crate::catalog_fetch::base64_decode data)
-                         "") ),
-                ]
+                      (option_value( (crate::catalog_fetch::base64_decode( data)), 
+                         "")) ),
+                ])
             } else {
-              obj
-                [
+              obj(
+                vec![
                   ( "uri",
                     str
-                      (file_uri (option_value filename "file")) ),
-                  ("mimeType", str data_mime),
-                  ("blob", str data),
-                ];
-          Some (chunk (obj [ ("type", str "resource"), ("resource", resource) ]))
+                      (file_uri (option_value( filename,  "file"))) ),
+                  ("mimeType", str( data_mime)),
+                  ("blob", str( data)),
+                ]);
+          Some (chunk (obj( vec![ ("type", str( "resource")), ("resource", resource) ])))
   } else { None
 
 /* compaction.ts replay/update: running compactions replay as
    nothing; completed/failed as the standard compaction_update when
    the client advertised it, else the session_info_update marker. */
-}}}}}}}}}}}}}}
-pub fn replay_compaction<T0, T1, T2, T3>(standard: T0, message_id: T1, reason: T2, status: T3) /* RT-TODO: labelled/optional params */ {
+}}})})}}}}}))})})}
+pub fn replay_compaction<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop>(standard: T0, message_id: T1, reason: T2, status: T3) /* RT-TODO: labelled/optional params */ {
 let marker = |status_name, error|
-    session_info_update
+    session_info_update(
       
-        (obj
-           [
+        (obj((
+           vec![
              ( "opencode/compaction",
                obj
-                 ([
-                    ("status", str status_name),
-                    ("messageId", str message_id),
-                    ("reason", str reason),
+                 (vec![
+                    ("status", str( status_name)),
+                    ("messageId", str( message_id)),
+                    ("reason", str( reason)),
                   ]
                  +                  match error { /* RT-TODO: match arms/close */
-                 Some (error : crate::message::error) =>                      [
+                 Some (error : crate::message::Error) =>                      vec![
                        ( "error",
-                         obj
-                           [
-                             ("type", str error.type_),
-                             ("message", str error.message),
-                           ] ),
+                         obj(
+                           vec![
+                             ("type", str( error.type_)),
+                             ("message", str( error.message)),
+                           ]) )
                      ]
-                 None => Vec::new()) ),
+                 None => Vec::new()}) ),
            ])
-      ();
+      ());
   match status { /* RT-TODO: match arms/close */
-  crate::message::Compaction_running _ => Vec::new(),
-  crate::message::Compaction_completed { summary; _ } =>       if !standard { [ marker "completed" None ]
+  crate::message::CompactionStatus::Compaction_running _ => Vec::new(),
+  crate::message::CompactionStatus::Compaction_completed { summary; _ } =>       if !standard { vec![ marker( "completed",  None) ]
       } else {
-        [
-          obj
-            [
-              ("sessionUpdate", str "compaction_update"),
-              ("compactionId", str message_id),
-              ("status", str "completed"),
+        vec![
+          obj(
+            vec![
+              ("sessionUpdate", str( "compaction_update")),
+              ("compactionId", str( message_id)),
+              ("status", str( "completed")),
               ( "summary",
-                if summary == "" { crate::json::Null
-                } else { arr [ text_content summary ] ),
-            ],
-        ]
-  crate::message::Compaction_failed { error; _ } =>       if !standard { [ marker "failed" (Some(error)) ]
-      } else { if error.type_ = "aborted" || error.type_ = "compaction.interrupted" {
-        [
-          obj
-            [
-              ("sessionUpdate", str "compaction_update"),
-              ("compactionId", str message_id),
-              ("status", str "cancelled"),
-              ("summary", crate::json::Null),
-            ],
+                if summary == "" { crate::json::Json::Null
+                } else { arr( vec![ text_content( summary) ]) }),
+            ]
+        )]
+  crate::message::CompactionStatus::Compaction_failed { error; _ } =>       if !standard { vec![ marker( "failed",  (Some(error))) ]
+      } else { if error.type_ ==  "aborted" || error.type_ ==  "compaction.interrupted" {
+        vec![
+          obj(
+            vec![
+              ("sessionUpdate", str( "compaction_update")),
+              ("compactionId", str( message_id)),
+              ("status", str( "cancelled")),
+              ("summary", crate::json::Json::Null),
+            ])
         ]
       } else {
         let display =
-          if
-            error.message = ""
-            || (error.type_ = "compaction.failed"
-               && string_contains error.message '\n')
+          if error.message ==  ""
+            || ( error.type_ ==  "compaction.failed"
+               && string_contains( error.message,  '\n'))
           { "Compaction failed" }
           else { error.message;
-        [
-          obj
-            [
-              ("sessionUpdate", str "compaction_update"),
-              ("compactionId", str message_id),
-              ("status", str "failed"),
-              ("summary", crate::json::Null),
-              ("error", str display),
-            ],
+        vec![
+          obj(
+            vec![
+              ("sessionUpdate", str( "compaction_update")),
+              ("compactionId", str( message_id)),
+              ("status", str( "failed")),
+              ("summary", crate::json::Json::Null),
+              ("error", str( display)),
+            ])
         ]
-}}}}}}}
-}
-pub fn replay_updates<T0, T1, T2, T3, T4, T5>(compaction: T0, false_arg1: T1, cwd: T2, message: T3, essage: T4, t: T5) /* RT-TODO: labelled/optional params */ {
+}}}}}))}
+
+pub fn replay_updates<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop, T4: Clone + Drop>(compaction: T0, false_arg1: T1, cwd: T2, message: T3, essage: T4, t: crate::session::T)                                         {
 match message { /* RT-TODO: match arms/close */
-  crate::message::User { base; text; files; _ } =>       user_message_chunk base.id text
-       /* RT-TODO: cons */ +  list_filter_map (replay_file_chunk base.id)
-           (option_value files Vec::new())
-  crate::message::Compaction { base; reason; status } =>       replay_compaction compaction base.id reason
-        status
-  crate::message::Assistant { base; content; _ } =>       let reasoning_total =
+  crate::message::T::User { base; text; files; _ } =>       list_append(vec![user_message_chunk( base.id,  text)], list_filter_map)( (replay_file_chunk( base.id)), 
+           (option_value( files,  Vec::new())), 
+  crate::message::T::Compaction,  { base; reason; status }) =>       replay_compaction( compaction,  base.id,  reason, 
+        status, 
+  crate::message::T::Assistant,  { base; content; _ }) =>{        let reasoning_total =
         list_fold_left
-          pub crate: :message::Reasoning _ => acc + 1 | _ => acc),
+          pub crate: :message::Reasoning _ => acc + 1 } , _ => acc,
           0 content;
       let _ = reasoning_total;
-      let mut = |ordinal| (-1);
+      let mut ordinal = (-1);
       list_concat_map
         (|part|           match part { /* RT-TODO: match arms/close */
-          crate::message::Text { text; _ } =>               [ agent_message_chunk base.id text ],
-          crate::message::Reasoning { text; _ } =>               ordinal += 1;
-              [
-                agent_thought_chunk base.id ordinal
-                  text,
+          crate::message::AssistantContent::Text { text; _ } =>               vec![ agent_message_chunk( base.id,  text) ],
+          crate::message::AssistantContent::Reasoning { text; _ } =>               ordinal += 1;
+              vec![
+                agent_thought_chunk( base.id,  ordinal, 
+                  text),
               ]
-          crate::message::Compaction_part _ => Vec::new(),
-          crate::message::Tool { id; name; state; _ } =>               let input_fields, metadata =
-                match state { /* RT-TODO: match arms/close */
-                crate::message::Streaming _ => (Vec::new(), None),
-                crate::message::Running { input; metadata; _ } =>                     (input, Some(metadata)),
-                crate::message::Completed { input; metadata; _ } =>                     (input, metadata),
+          crate::message::AssistantContent::Compaction_part _ => Vec::new(),
+          crate::message::AssistantContent::Tool { id; name; state; _ } =>{                let input_fields }, metadata == match state { /* RT-TODO: match arms/close */
+                crate::message::ToolState::Streaming _ => (Vec::new(), None),
+                crate::message::ToolState::Running { input; metadata; _ } =>                     (input, Some(metadata)),
+                crate::message::ToolState::Completed { input; metadata; _ } =>                     (input, metadata),
                 crate::message::Err { input; metadata; _ } => (input, metadata);
-              let input = crate::message::Object input_fields;
+              let input = crate::message::Json::Object( input_fields);
               let call =
-                pending_tool_call cwd id name
-                  (Some(input));
+                pending_tool_call( cwd,  id,  name
+                  (Some(input)));
               (match state { /* RT-TODO: match arms/close */
-              crate::message::Streaming _ => [ call ],
-              crate::message::Running(_) =>                   [
+              crate::message::ToolState::Streaming _ => vec![ call ],
+              crate::message::ToolState::Running(_) =>                   vec![
                     call,
-                    running_tool_update cwd id
-                      name (Some(input)),
+                    running_tool_update( cwd,  id, 
+                      name (Some(input))),
                   ]
-              crate::message::Completed { content; _ } =>                   [
+              crate::message::ToolState::Completed { content; _ } =>                   vec![
                     call,
-                    with_completed_diffs cwd
-                      { tool_name: name, input: Some(input), metadata }
-                      (completed_tool_update cwd id
-                         name (Some(input)) metadata content),
+                    with_completed_diffs( cwd, 
+                      { tool_name: name, input: Some(input), metadata }, 
+                      (completed_tool_update( cwd,  id, 
+                         name (Some(input)),  metadata,  content))),
                   ]
-              crate::message::Err { error; content; _ } =>                   [
+              crate::message::Err { error; content; _ } =>                   vec![
                     call,
-                    error_tool_update cwd id name
-                      (Some(input)) metadata
-                      (option_value content Vec::new())
-                      error.crate::message::message,
-                  ]))
+                    error_tool_update( cwd,  id,  name
+                      (Some(input)),  metadata
+                      (option_value( content,  Vec::new())), 
+                      error.message),
+                  ]})}})
         content
   _ => Vec::new()
 
 /* replay.ts history: message.list pages of 200 ascending, each
    page's updates emitted before the next page is fetched. */
-}}}}}
-pub fn replay_page_size() {
+}}
+pub fn replay_page_size() -> i64 {
 200
 }
-pub fn replay_pages<T0, T1, T2>(compaction: T0, cwd: T1, session: T2) /* RT-TODO: labelled/optional params */ {
-let history = crate::session::history session;
-  let /* RT-TODO: local rec fn */ pages acc = match _arg { /* RT-TODO: function arms/close */
-    Vec::new() => list_rev acc,
-    messages =>         let /* RT-TODO: local rec fn */ take n acc = match _arg { /* RT-TODO: function arms/close */,
-          Vec::new() => (list_rev acc, Vec::new()),
-          rest if n = 0 => (list_rev acc, rest),
-          message  /* RT-TODO: cons */ +  rest => take (n - 1) (message  /* RT-TODO: cons */ +  acc) rest;
-        let page, rest = take replay_page_size Vec::new() messages;
+pub fn replay_pages<T0: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop>(compaction: T0, cwd: Vec<String>, session: T2, _arg: T3) {
+let history = crate::session::history( session);
+  fn pages<T1: Clone + Drop>(acc: Vec<String>, _arg: T1) { match _arg { /* RT-TODO: function arms/close */
+    [] => list_rev( acc), messages =>{          fn take<T2: Clone + Drop>(n: i64, acc: Vec<String>, _arg: T2) { match _arg { /* RT-TODO: function arms/close */,
+          [] => (list_rev( acc), Vec::new()),
+          rest if n == 0 => (list_rev( acc), rest),
+          [message, rest @ ..] => take( (n( - 1)),  (list_append(vec![message], acc)),  rest);
+        let page, rest == take replay_page_size Vec::new() messages;
         pages
-          (list_concat_map (replay_updates compaction cwd) page  /* RT-TODO: cons */ +  acc)
+          (list_concat_map( (replay_updates( compaction,  cwd)),  page)  /* RT-TODO: cons */ +  acc)
           rest;
   pages Vec::new() history
-}}}
-pub fn replay_history<T0, T1, T2>(compaction: T0, cwd: T1, session: T2) /* RT-TODO: labelled/optional params */ {
-list_concat (replay_pages compaction cwd session)
+} }} } }}
+pub fn replay_history<T0: Clone + Drop, T1: Clone + Drop, T2: Clone + Drop>(compaction: T0, cwd: T1, session: T2) /* RT-TODO: labelled/optional params */ {
+list_concat (replay_pages( compaction,  cwd,  session))
 
 /* Live child emit (turn.ts ChildUpdate): with child-session-updates
    the ext notification rides the current dispatch's notification
@@ -423,297 +411,287 @@ list_concat (replay_pages compaction cwd session)
    buffer when there is one, otherwise straight to the wire via
    the background writer (turn.ts background consumer). */
 }
-pub fn emit_notification<T0, T1>(server: T0, notification: T1) {
+pub fn emit_notification<T1: Clone + Drop>(server: Server, notification: T1) {
 let dispatch =
-    with_state server (|()|         hashtbl_find_opt server.dispatches (thread_id (thread_self ())));
+    with_state( server (|()|         hashtbl_find_opt( server.dispatches (thread_id (thread_self ())))));
   match dispatch { /* RT-TODO: match arms/close */
-  Some (emit, _) => emit notification,
+  Some (emit, _) => emit( notification),
   None => (
       match server.background_write { /* RT-TODO: match arms/close */
-      Some(write) => write notification,
+      Some(write) => write( notification),
       None => (
-          mutex_lock server.emit_mutex;
+          mutex_lock( server.emit_mutex);
           (match server.current_emit { /* RT-TODO: match arms/close */
-           Some(emit) => emit notification,
-           None => ());
-          mutex_unlock server.emit_mutex))
-}}}}
-pub fn emit_child_live<T0, T1, T2, T3>(server: T0, root_session_id: T1, child: T2, event: T3) /* RT-TODO: labelled/optional params */ {
+           Some(emit) => emit( notification),
+           None => ()});
+          mutex_unlock( server.emit_mutex))})
+}}
+pub fn emit_child_live<T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop>(server: Server, root_session_id: T1, child: T2, event: T3)                                         {
 if server.capabilities.child_session_updates {
-    emit_notification server
-      (child_update_notification root_session_id child
+    emit_notification( server
+      (child_update_notification( root_session_id,  child
          (match event { /* RT-TODO: match arms/close */
-          Child_update(update) => Child_update (child_project child update),
-          Child_status _ as status => status))
-  } else {
+          Child_update(update) => Child_update (child_project( child,  update)),
+          Child_status _ as status => status}))
+  ))},  else {
     match event { /* RT-TODO: match arms/close */
-    Child_update(update) =>         emit_notification server
-          (update_notification root_session_id
-             (child_project child update))
-    Child_status(_) => ()
+    Child_update(update) =>         emit_notification( server
+          (update_notification( root_session_id
+             (child_project( child,  update)))), 
+    Child_status(_)) => ()
 
 /* A woken root turn (background-result notice) streams as plain
    session/update notifications on the root session. */
-}}}}
-pub fn emit_session_update<T0, T1, T2>(server: T0, session_id: T1, update: T2) /* RT-TODO: labelled/optional params */ {
-emit_notification server (update_notification session_id update)
+}}}
+pub fn emit_session_update<T1: Clone + Drop, T2: Clone + Drop>(server: Server, session_id: T1, update: T2)                                         {
+emit_notification( server (update_notification( session_id,  update)))
 
 /* sessions.ts session.renamed subscription: only attached
    sessions get the title push */
 }
-pub fn emit_title_update<T0, T1, T2>(server: T0, session_id: T1, title: T2) /* RT-TODO: labelled/optional params */ {
+pub fn emit_title_update<T1: Clone + Drop, T2: Clone + Drop>(server: Server, session_id: T1, title: T2)                                         {
 let attached =
-    with_state server (|()| hashtbl_mem server.attached session_id);
+    with_state( server (|()| hashtbl_mem( server.attached,  session_id)));
   if attached {
-    emit_session_update server session_id
-      (session_info_update title ())
+    emit_session_update( server,  session_id
+      (session_info_update( title ())))
 }}
-pub fn permission_reply_of_response<T0>(response: T0) {
-match field "outcome" response { /* RT-TODO: match arms/close */
+pub fn permission_reply_of_response<T0: Clone + Drop>(response: T0) -> bool {
+match field( "outcome",  response,  { /* RT-TODO: match arms/close */
   Some(outcome)
-    if string_field "outcome" outcome = Some("selected") => (
-      match string_field "optionId" outcome { /* RT-TODO: match arms/close */
-      Some("once") => crate::permission::Once,
-      Some("always") => crate::permission::Always,
-      _ => crate::permission::Reject),
-  _ => crate::permission::Reject
-}}}
-pub fn request_permission<T0, T1, T2, T3>(server: T0, child: T1, cwd: T2, request: T3) /* RT-TODO: labelled/optional params */ {
+    if string_field( "outcome",  outcome) == Some("selected") => (
+      match string_field( "optionId",  outcome,  { /* RT-TODO: match arms/close */
+      Some("once") => crate::permission::Reply::Once,
+      Some("always") => crate::permission::Reply::Always, _ => crate::permission::Reply::Reject}), _ => crate::permission::Reply::Reject
+)})}
+pub fn request_permission<T1: Clone + Drop, T2: Clone + Drop>(server: Server, child: T1, cwd: T2, request: crate::permission::Request)                                         {
 match server.request_client { /* RT-TODO: match arms/close */
-  None => Err (internal_error "no ACP client channel"),
+  None => Err (internal_error(crate::json::Json::Null, "no ACP client channel".to_string())),
   Some(request_client) => (
       match
-        request_client "session/request_permission"
-          (permission_params child cwd request)
+        request_client( "session/request_permission", 
+          (permission_params( child,  cwd,  request)))
       with
-      Ok(response) => Ok (permission_reply_of_response response),
-      Err _ as error => error)
+      Ok(response) => Ok (permission_reply_of_response( response)),
+      Err( _) as error => error)
 }}
-pub fn attach<T0, T1, T2, T3>(server: T0, session: T1, cwd: T2, additional_directories: T3) {
+pub fn attach<T1: Clone + Drop, T2: Clone + Drop, T3: Clone + Drop>(server: Server, session: T1, cwd: T2, additional_directories: T3) {
 let attached =
-    {
-      session;
-      cwd;
-      additional_directories;
-      prompted = false;
-      cancelled = false;
-    };
-  with_state server (|()|       hashtbl_replace server.attached session.crate::session::id attached);
+    Attached Attached Attached Attached Attached Attached { session: session, cwd: cwd, additional_directories: additional_directories, prompted: false, cancelled: false };
+  with_state( server (|()|       hashtbl_replace( server.attached,  session.id,  attached)));
   attached
 }
-pub fn require_attached<T0, T1>(server: T0, session_id: T1) {
-match with_state server (|()| hashtbl_find_opt server.attached session_id) { /* RT-TODO: match arms/close */
+pub fn require_attached<T1: Clone + Drop>(server: Server, session_id: T1) {
+match with_state( server (|()| hashtbl_find_opt( server.attached,  session_id)),  { /* RT-TODO: match arms/close */
   Some(attached) => Ok(attached),
-  None => Err (session_not_found session_id)
+  None => Err (session_not_found( session_id))
 
 
 /* config-option.ts configOptions: model select (sorted by
    provider then name), effort select when the current model has
    variants, mode select. Falls back to the injected seam when
    no catalog is wired. */
-}}
-pub fn config_options_of<T0, T1, T2>(server: T0, attached: T1, catalog: T2) {
-if server.catalog_for == None && catalog.models = Vec::new() && catalog.modes = Vec::new() { server.config_options attached
+})}
+pub fn config_options_of(server: Server, attached: Attached, catalog: Catalog) -> String {
+if server.catalog_for.is_none() && catalog.models.is_empty() && catalog.modes.is_empty() { server.config_options attached
   } else {
     let session = attached.session;
     let current =
-      match session.crate::session::model { /* RT-TODO: match arms/close */
-      Some(model) => Some (model.crate::message::providerID, model.crate::message::id),
+      match session.model { /* RT-TODO: match arms/close */
+      Some(model) => Some (model.providerID, model.id),
       None => catalog.default_model;
-    let advertised (provider, model) = provider + "/" + model;
+    let advertised (provider, model) == provider + "/" + model;
     let current_model =
-      option_bind current (|(provider, model)|           list_find_opt
-            (|(item : catalog_model)|               item.provider_id = provider && item.model_id = model)
-            catalog.models);
+      option_bind current (|(provider, model)|           list_find_opt(
+            (|item: Catalog_model|               item.provider_id = provider && item.model_id == model), 
+            catalog.models));
     let variants =
-      match current_model { /* RT-TODO: match arms/close */ Some(item) => item.variants | None => Vec::new();
+      match current_model { /* RT-TODO: match arms/close */ Some(item) => item.variants , None => Vec::new();
     let current_variant =
-      match session.crate::session::model { /* RT-TODO: match arms/close */
-      Some(model) => model.crate::message::variant,
+      match session.model { /* RT-TODO: match arms/close */
+      Some(model) => model.variant,
       None => None;
     let select_variant =
       match current_variant { /* RT-TODO: match arms/close */
-      Some(variant) if list_mem variant variants => variant,
-      _ =>           if list_mem "default" variants || variants = Vec::new() { "default"
-          } else { list_hd variants;
+      Some(variant) if list_mem( variant,  variants) => variant, _ =>           if list_mem( "default",  variants) || variants.is_empty() { "default"
+          } else { list_hd( variants);
     let title_case = |variant|
-      string_split_on_char '_' variant
-      list_concat_map (string_split_on_char '-')
-      list_map (|part|              if part = "" { part
+      string_split_on_char( '_',  variant, 
+      list_concat_map (string_split_on_char( '-')), 
+      list_map( (|part|              if part ==  "" { part
              } else {
-               string_make 1 (char_uppercase_ascii part[0])
-               + string_sub part 1 (string_length part - 1))
-      string_concat " ";
+               string_make( 1,  (char_uppercase_ascii( part[0])))
+               + string_sub( part,  1,  (string_length( part,  - 1)))}), 
+      string_concat( " "));
     let sorted =
-      list_sort
-        (|(a : catalog_model) (b : catalog_model)|           match string_compare a.provider_id b.provider_id { /* RT-TODO: match arms/close */
-          0 => string_compare a.model_name b.model_name,
-          order => order)
-        catalog.models;
+      list_sort(
+        (|(a : catalog_model) (b : catalog_model)|           match string_compare(( a.provider_id,  b.provider_id,  { /* RT-TODO: match arms/close */
+          0 => string_compare( a.model_name,  b.model_name), order => order}), 
+        catalog.models);
     let model_option =
-      obj
-        [
-          ("id", str "model"),
-          ("name", str "Model"),
-          ("category", str "model"),
-          ("type", str "select"),
+      obj(
+        vec![
+          ("id", str( "model")),
+          ("name", str( "Model")),
+          ("category", str( "model")),
+          ("type", str( "select")),
           ( "currentValue",
             str
               (match current { /* RT-TODO: match arms/close */
-              Some(ref) => advertised ref,
-              None => "") ),
+              Some(ref) => advertised,  ref,
+              None => ""}) ),
           ( "options",
             arr
-              (list_map
-                 (|(item : catalog_model)|                    obj
-                     [
+              (list_map(
+                 (|item: Catalog_model|                    obj(
+                     vec![
                        ( "value",
                          str (item.provider_id + "/" + item.model_id) ),
                        ( "name",
                          str (item.provider_name + " / " + item.model_name)
-                       ),
-                     ])
-                 sorted) ),
+                       )
+                     ]))
+                 sorted)) ),
         ];
     let effort_option =
-      if variants == Vec::new() { Vec::new()
+      if variants.is_empty() { Vec::new()
       } else {
-        [
-          obj
-            [
-              ("id", str "effort"),
-              ("name", str "Effort"),
+        vec![
+          obj(
+            vec![
+              ("id", str( "effort")),
+              ("name", str( "Effort")),
               ( "description",
-                str "Available effort levels for this model" ),
-              ("category", str "thought_level"),
-              ("type", str "select"),
-              ("currentValue", str select_variant),
+                str( "Available effort levels for this model") ),
+              ("category", str( "thought_level")),
+              ("type", str( "select")),
+              ("currentValue", str( select_variant)),
               ( "options",
                 arr
-                  (list_map
-                     (|variant|                        obj
-                         [
-                           ("value", str variant),
-                           ("name", str (title_case variant)),
-                         ])
+                  (list_map(
+                     (|variant|                        obj(
+                         vec![
+                           ("value", str( variant)),
+                           ("name", str (title_case( variant))),
+                         ]))
                      (variants
-                     + if list_mem "default" variants { Vec::new()
-                       } else { [ "default" ])) ),
-            ],
-        ];
+                     + if list_mem( "default",  variants,  { Vec::new()
+                       }) else { vec![ "default" ]})) ),
+            )]
+        )];
     let mode_option =
-      obj
-        [
-          ("id", str "mode"),
-          ("name", str "Session Mode"),
-          ("category", str "mode"),
-          ("type", str "select"),
+      obj(
+        vec![
+          ("id", str( "mode")),
+          ("name", str( "Session Mode")),
+          ("category", str( "mode")),
+          ("type", str( "select")),
           ( "currentValue",
             str
-              (match session.crate::session::agent { /* RT-TODO: match arms/close */
+              (match session.agent { /* RT-TODO: match arms/close */
               Some(agent) => agent,
-              None => option_value catalog.default_mode "build")
-          ),
+              None => option_value( catalog.default_mode,  "build")})
+          )
           ( "options",
             arr
-              (list_map
-                 (|(mode : catalog_mode)|                    obj
-                     ([
-                        ("value", str mode.mode_id),
-                        ("name", str mode.mode_name),
+              (list_map(
+                 (|mode: Catalog_mode|                    obj(
+                     (vec![
+                        ("value", str( mode.mode_id)),
+                        ("name", str( mode.mode_name)),
                       ]
-                     opt_field "description"
+                     opt_field( "description", 
                           (match mode.mode_description { /* RT-TODO: match arms/close */
-                           Some("") | None => None,
-                           Some(text) => Some (str text))))
-                 catalog.modes) ),
-        ];
-    [ model_option ] + effort_option + [ mode_option ]
-}}}}}}}}}}}}}}
-pub fn invalid_model<T0, T1>(provider_id: T0, model_id: T1) /* RT-TODO: labelled/optional params */ {
-invalid_params
+                           Some("") , None => None,
+                           Some(text) => Some (str( text))}))), 
+                 catalog.modes)) ),
+        ))];
+    vec![ model_option ] + effort_option + vec![ mode_option ]
+)}))))}}}}}}}
+pub fn invalid_model<T0: Clone + Drop, T1: Clone + Drop>(provider_id: T0, model_id: T1) /* RT-TODO: labelled/optional params */ {
+invalid_params(
     
-      (obj
-         [ ("providerId", str provider_id), ("modelId", str model_id) ])
-    ("model not found: " + model_id)
+      (obj(
+         vec![ ("providerId", str( provider_id)), ("modelId", str( model_id)) ])), 
+    ("model not found: " + model_id))
 }
-pub fn invalid_effort<T0>(effort: T0) {
-invalid_params
-    (obj [ ("effort", str effort) ])
-    ("effort not found: " + effort)
+pub fn invalid_effort<T0: Clone + Drop>(effort: T0) {
+invalid_params(
+    (obj( vec![ ("effort", str( effort)) ])), 
+    ("effort not found: " + effort))
 }
-pub fn invalid_mode<T0>(mode: T0) {
-invalid_params
-    (obj [ ("mode", str mode) ])
-    ("mode not found: " + mode)
+pub fn invalid_mode<T0: Clone + Drop>(mode: T0) {
+invalid_params(
+    (obj( vec![ ("mode", str( mode)) ])), 
+    ("mode not found: " + mode))
 
 
 /* sessions.ts attach: after new/load/resume/fork the client gets
    available_commands_update only; config_option_update is sent
    when catalog/selection actually changes. */
 }
-pub fn queue_attach_updates<T0, T1, T2>(server: T0, attached: T1, catalog: T2) {
+pub fn queue_attach_updates(server: Server, attached: Attached, catalog: Catalog) {
 {
-    let session_id = attached.session.crate::session::id;
+    let session_id = attached.session.id;
     let commands =
       catalog.commands
-      + [ ("compact", "Compact the session") ]
+      + vec![ ("compact", "Compact the session") ]
       + catalog.skills;
     let notification =
-          update_notification session_id
-            (obj
-               [
-                 ("sessionUpdate", str "available_commands_update"),
+          update_notification( session_id
+            (obj(
+               vec![
+                 ("sessionUpdate", str( "available_commands_update")),
                  ( "availableCommands",
                    arr
-                     (list_map
-                        (|(name, description)|                           obj
-                            [
-                              ("name", str name),
-                              ("description", str description),
-                            ])
-                        commands) ),
-               ]);
+                     (list_map(
+                        (|(name, description)|                           obj(
+                            vec![
+                              ("name", str( name)),
+                              ("description", str( description)),
+                            ]))
+                        commands)) ),
+               ])));
     match
-      with_state server (|()|           hashtbl_find_opt server.dispatches (thread_id (thread_self ())))
+      with_state( server (|()|           hashtbl_find_opt( server.dispatches (thread_id (thread_self ())))))
     with
-    Some (_, after) => after = after + [ notification ],
-    None => server.after_response = server.after_response + [ notification ]
+    Some (_, after) => after = after + vec![ notification ],
+    None => server.after_response == server.after_response + vec![ notification ]
 }}
-pub fn additional_of<T0>(params: T0) {
-option_value (array_field "additionalDirectories" params) Vec::new()
-  list_filter_map crate::json::as_string
+pub fn additional_of<T0: Clone + Drop>(params: T0) {
+option_value( (array_field( "additionalDirectories",  params)),  Vec::new(), 
+  list_filter_map,  crate::json::as_string)
 
 /* service.ts newSession order: directories, mcpServers, catalog
    load for params.cwd (a catalog failure leaves no session),
    then create + attach. */
 }
-pub fn new_session<T0, T1>(server: T0, params: T1) {
-let cwd = option_value (string_field "cwd" params) "";
-  match parse_directories cwd (additional_of params) { /* RT-TODO: match arms/close */
+pub fn new_session<T1: Clone + Drop>(server: Server, params: T1) {
+let cwd = option_value( (string_field( "cwd",  params)),  "");
+  match parse_directories( cwd (additional_of( params)),  { /* RT-TODO: match arms/close */
   Err(e) => Err(e),
   Ok(additional) => (
-      match supported_mcp_servers params { /* RT-TODO: match arms/close */
+      match supported_mcp_servers( params,  { /* RT-TODO: match arms/close */
       Err(e) => Err(e),
       Ok(_) => (
-          match get_catalog server cwd { /* RT-TODO: match arms/close */
+          match get_catalog( server,  cwd,  { /* RT-TODO: match arms/close */
           Err(e) => Err(e),
           Ok(catalog) =>               let location =
                 { crate::session::directory = cwd, workspaceID = None };
               let session =
-                match crate::session_store::create server.store location () { /* RT-TODO: match arms/close */
+                match crate::session_store::create( server.store,  location (),  { /* RT-TODO: match arms/close */
                 Ok(session) => session,
-                Err(_) => crate::session::create_new location ();
-              let attached = attach server session cwd additional;
+                Err(_) => crate::session::create_new( location ());
+              let attached = attach( server,  session,  cwd,  additional);
               server.persist attached.session;
-              queue_attach_updates server attached catalog;
+              queue_attach_updates( server,  attached,  catalog);
               Ok
-                (obj
-                   [
-                     ("sessionId", str attached.session.crate::session::id),
+                (obj(
+                   vec![
+                     ("sessionId", str( attached.session.id)),
                      ( "configOptions",
-                       arr (config_options_of server attached catalog) ),
-                   ])))
+                       arr (config_options_of( server,  attached,  catalog)) ),
+                   ]))})})
 
 /* service.ts load/resume/fork order: directories, mcpServers,
    then getSession (decodeSessionID + lookup + directory check),
@@ -721,153 +699,150 @@ let cwd = option_value (string_field "cwd" params) "";
    location directory -- not params.cwd. Fork attaches the forked
    session, so it passes [~attach_catalog:false] and checks the
    catalog after the fork exists, as the original does. */
-}}}}}
-pub fn get_existing<T0, T1, T2>(server: T0, params: T1, attach_catalog: T2) /* RT-TODO: labelled/optional params */ {
-let session_id = option_value (string_field "sessionId" params) "";
-  let cwd = option_value (string_field "cwd" params) "";
-  match parse_directories cwd (additional_of params) { /* RT-TODO: match arms/close */
+)}))})}
+pub fn get_existing<T1: Clone + Drop>(server: Server, params: T1, attach_catalog: bool) {
+let session_id = option_value( (string_field( "sessionId",  params)),  "");
+  let cwd = option_value( (string_field( "cwd",  params)),  "");
+  match parse_directories( cwd (additional_of( params)),  { /* RT-TODO: match arms/close */
   Err(e) => Err(e),
   Ok(additional) => (
-      match supported_mcp_servers params { /* RT-TODO: match arms/close */
+      match supported_mcp_servers( params,  { /* RT-TODO: match arms/close */
       Err(e) => Err(e),
       Ok(_) =>           /* ACPClient.decodeSessionID: a non-"ses" id is an
              invalid request on the sessionID field. */
           if
-            string_length session_id < 3
-            || string_sub session_id 0 3 != "ses"
+            string_length( session_id) < 3
+            || string_sub( session_id,  0,  3) != "ses"
           {
-            Err (invalid_request "sessionID" "Invalid session ID")
+            Err (invalid_request( "sessionID",  "Invalid session ID"))
           } else {
-            match crate::session_store::get server.store session_id { /* RT-TODO: match arms/close */
-            None => Err (session_not_found session_id),
+            match crate::session_store::get( server.store,  session_id,  { /* RT-TODO: match arms/close */
+            None => Err (session_not_found( session_id)),
             Some(session) =>                 let known_cwd =
                   match
-                    with_state server (|()|                         hashtbl_find_opt server.attached session_id)
+                    with_state( server (|()|                         hashtbl_find_opt( server.attached,  session_id)))
                   with
                   Some(attached) => attached.cwd,
-                  None => session.crate::session::location.directory;
-                if resolve_directory known_cwd != resolve_directory cwd {
+                  None => session.location.directory;
+                if resolve_directory( known_cwd) != resolve_directory( cwd,  {
                   Err
-                    (session_directory_mismatch session_id cwd
-                       session.crate::session::location.directory)
-                } else { if !attach_catalog { Ok (session, additional, None)
+                    (session_directory_mismatch( session_id,  cwd, 
+                       session.location.directory))
+                }) else { if !attach_catalog { Ok (session, additional, None)
                 } else {
-                  match get_catalog server session.crate::session::location.directory { /* RT-TODO: match arms/close */
+                  match get_catalog( server,  session.location.directory,  { /* RT-TODO: match arms/close */
                   Err(e) => Err(e),
-                  Ok(catalog) => Ok (session, additional, Some(catalog)))
+                  Ok(catalog) => Ok (session, additional, Some(catalog))})
 
 /* session/load replays history as session/update notifications
    before the response (replay.ts history); resume does not. */
-}}}}}}}}
-pub fn load_session<T0, T1, T2>(server: T0, emit: T1, params: T2) /* RT-TODO: labelled/optional params */ {
-match get_existing server params true { /* RT-TODO: match arms/close */
+}}})}}))})}
+pub fn load_session<T1: Clone + Drop, T2: Clone + Drop>(server: Server, emit: T1, params: T2)                                         {
+match get_existing( server,  params) true { /* RT-TODO: match arms/close */
   Err(e) => Err(e),
   Ok (session, additional, Some(catalog)) =>       let attached =
-        attach server session session.crate::session::location.directory additional;
-      list_iter
-        (list_iter emit)
-        (replay_pages server.capabilities.compaction
-           attached.cwd attached.session);
-      queue_attach_updates server attached catalog;
-      Ok
-        (obj
-           [ ("configOptions", arr (config_options_of server attached catalog)) ])
-  Ok (_, _, None) => Err (from_unknown ())
+        attach( server,  session,  session.location.directory,  additional);
+      list_iter(
+        (list_iter( emit)), 
+        (replay_pages( server.capabilities.compaction, 
+           attached.cwd,  attached.session)));
+      queue_attach_updates( server,  attached,  catalog);
+      Ok(
+        (obj(
+           vec![ ("configOptions", arr (config_options_of( server,  attached,  catalog))) ])), 
+  Ok (_, _, None)) => Err (from_unknown ())
 }}
-pub fn resume_session<T0, T1>(server: T0, params: T1) {
-match get_existing server params true { /* RT-TODO: match arms/close */
+pub fn resume_session<T1: Clone + Drop>(server: Server, params: T1) {
+match get_existing( server,  params) true { /* RT-TODO: match arms/close */
   Err(e) => Err(e),
   Ok (session, additional, Some(catalog)) =>       let attached =
-        attach server session session.crate::session::location.directory additional;
-      queue_attach_updates server attached catalog;
-      Ok
-        (obj
-           [ ("configOptions", arr (config_options_of server attached catalog)) ])
-  Ok (_, _, None) => Err (from_unknown ())
+        attach( server,  session,  session.location.directory,  additional);
+      queue_attach_updates( server,  attached,  catalog);
+      Ok(
+        (obj(
+           vec![ ("configOptions", arr (config_options_of( server,  attached,  catalog))) ])), 
+  Ok (_, _, None)) => Err (from_unknown ())
 
 /* session/fork: a new root session carrying a copy of the source
    history (fresh message ids, fork boundary recorded), inheriting
    project/location/agent/model. An empty child session made the
    model answer the follow-up with no context at all. */
 }}
-pub fn fork_session<T0, T1>(server: T0, params: T1) {
-match get_existing server params false { /* RT-TODO: match arms/close */
+pub fn fork_session<T1: Clone + Drop>(server: Server, params: T1) {
+match get_existing( server,  params) false { /* RT-TODO: match arms/close */
   Err(e) => Err(e),
   Ok (parent, additional, _) => (
       match
-        crate::session_store::create Server.store Parent.crate::session::agent
-          parent.crate::session::model
-          (crate::session_deep::fork_title parent.crate::session::title)
-          parent.crate::session::projectID
-          parent.crate::session::location parent.crate::session::subpath
-          parent.crate::session::metadata
-          parent.crate::session::permissions ()
+        crate::session_store::create( server.store,  Parent.agent, 
+          parent.model
+          (crate::session_deep::fork_title parent.title), 
+          parent.projectID, 
+          parent.location,  parent.subpath, 
+          parent.metadata, 
+          parent.permissions ())
       with
       Err(_) => Err (from_unknown ()),
       Ok(forked) =>           let history =
-            crate::session::history parent  /* RT-TODO: pipe */  list_filter crate::session_deep::is_settled;
+            crate::session::history( parent,   /* RT-TODO: pipe */  list_filter,  crate::session_deep::is_settled);
           let event_id = crate::message::create_id ();
           let forked_ids =
-            list_mapi
-              (|seq message|                 ( crate::message::id message,
-                  printf_sprintf "%s_%d" event_id (seq + 1) ))
-              history;
-          list_iter2
+            list_mapi(
+              (|seq, message|                 ( crate::message::id( message),
+                  format!("{}_{}", event_id (seq + 1), "") )), 
+              history);
+          list_iter2(
             (|message (_, new_id)|               (match server.db { /* RT-TODO: match arms/close */
                Some(db) =>                    crate::sqlite_store::note_fork_copy db new_id
-                     parent.crate::session::id
-                     (crate::message::id message)
-               None => ());
+                     parent.id
+                     (crate::message::id( message))
+               None => ()});
               let _ =
-                (crate::session::add_message forked
-                   (crate::session_deep::copy_message forked_ids new_id
-                      message)))
-            history forked_ids;
-          (match list_rev history { /* RT-TODO: match arms/close */
-           last  /* RT-TODO: cons */ +  _ =>                forked.crate::session::fork =
-                 Some
+                (crate::session::add_message( forked
+                   (crate::session_deep::copy_message( forked_ids,  new_id, 
+                      message)))))
+            history( forked_ids);
+          (match list_rev( history,  { /* RT-TODO: match arms/close */
+           [last, _ @ ..] => forked.fork == Some
                    {
-                     crate::session::sessionID = parent.crate::session::id;
+                     crate::session::sessionID = parent.id;
                      boundary_type = "through";
-                     boundary_messageID = crate::message::id last;
+                     boundary_messageID = crate::message::id( last);
 }
-           Vec::new() => ());
-          crate::session::touch forked;
+           [] => ()});
+          crate::session::touch( forked);
           server.persist forked;
-          (match (server.db, list_rev history) { /* RT-TODO: match arms/close */
-          Some(db), last  /* RT-TODO: cons */ +  _ =>               let copied_seq =
+          (match (server.db, list_rev( history)) { /* RT-TODO: match arms/close */
+          Some(db), [last, _ @ ..] =>{                let copied_seq =
                 match
-                  crate::sqlite_store::message_seq Db Parent.crate::session::id
-                    (crate::message::id last)
+                  crate::sqlite_store::message_seq( Db,  Parent.id
+                    (crate::message::id( last)))
                 with
-                Some(seq) => seq,
-                None => list_length history - 1;
-              crate::session_deep::repl_fork Db Parent.crate::session::id
-                forked.crate::session::id
+                Some(seq) => seq },
+                None => list_length( history,  - 1);
+              crate::session_deep::repl_fork Db Parent.id
+                forked.id
                 (Some(copied_seq))
-          _ => ());
+          _ => ()});
           /* attach loads the catalog for the forked session's
              location; a failure leaves the fork in the store,
              as in the original. */
-          match get_catalog server forked.crate::session::location.directory { /* RT-TODO: match arms/close */
+          match get_catalog( server,  forked.location.directory,  { /* RT-TODO: match arms/close */
           Err(e) => Err(e),
           Ok(catalog) =>               let attached =
-                attach server forked forked.crate::session::location.directory
-                  additional;
-              queue_attach_updates server attached catalog;
+                attach( server,  forked,  forked.location.directory, 
+                  additional);
+              queue_attach_updates( server,  attached,  catalog);
               Ok
-                (obj
-                   [
-                     ("sessionId", str forked.crate::session::id),
+                (obj(
+                   vec![
+                     ("sessionId", str( forked.id)),
                      ( "configOptions",
-                       arr (config_options_of server attached catalog) ),
-                   ]))
-}}}}}}
-pub fn iso_of_ms<T0>(ms: T0) {
-let seconds = int64_to_float ms / 1000.0;
-  let tm = unix_gmtime seconds;
-  printf_sprintf "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ"
-    (tm.unix_tm_year + 1900) (tm.unix_tm_mon + 1) tm.unix_tm_mday
-    tm.unix_tm_hour tm.unix_tm_min tm.unix_tm_sec
-    (int64_to_int (int64_rem ms 1000L))
+                       arr (config_options_of( server,  attached,  catalog)) ),
+                   ]))}))
+))}}
+pub fn iso_of_ms<T0: Clone + Drop>(ms: T0) {
+let seconds = int64_to_float( ms) / 1000.0;
+  let tm = unix_gmtime( seconds);
+  format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", (tm.unix_tm_year + 1900), (tm.unix_tm_mon + 1), tm.unix_tm_mday, tm.unix_tm_hour, tm.unix_tm_min),  tm.unix_tm_sec
+    (int64_to_int (int64_rem( ms,  1000))), "", ""  
 }

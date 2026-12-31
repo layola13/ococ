@@ -33,7 +33,7 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                         { (match initial_prompt { Some((text, true)) => {
                                         { let mut (next, action) = crate::tui_app::submit_prompt((state).clone() /* deref */,
                                             text); { state = next; (match action {
-                                            crate::tui_app::TuiApp::Submit(prompt) => {
+                                            crate::tui_app::Action::Submit(prompt) => {
                                             { let mut (next, _) = crate::tui_app::drive(hooks.on_turn_settled,
                                             transport, (state).clone() /* deref */, prompt); state = next
                                             }
@@ -56,15 +56,15 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                            admitted to the CURRENT session, never the startup-captured one */
                                         crate::tui_app::submit_prompt((state).clone() /* deref */, text);
                                         { state = next; match action {
-                                        crate::tui_app::TuiApp::Exit => {
+                                        crate::tui_app::Action::Exit => {
                                         0
-                                        }, crate::tui_app::TuiApp::Submit(prompt) => {
+                                        }, crate::tui_app::Action::Submit(prompt) => {
                                         { let mut (next, _) = crate::tui_app::drive(hooks.on_turn_settled,
                                             transport, (state).clone() /* deref */, prompt);
                                         { state = next; lines(())
                                         }
                                         }
-                                        }, crate::tui_app::TuiApp::Activate_session(session_id) => {
+                                        }, crate::tui_app::Action::Activate_session(session_id) => {
                                         ({ (match hooks.on_activate_session((state).clone() /* deref */, session_id) {
                                             Some(session) => {
                                             state = crate::tui_app::switch_session((state).clone() /* deref */,
@@ -74,12 +74,12 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                             }
                                             }); lines(())
                                             })
-                                        }, crate::tui_app::TuiApp::Command(command) => {
+                                        }, crate::tui_app::Action::Command(command) => {
                                         if hooks.on_command(command) {
                                         lines(())
                                         }  else { 0
                                         }
-                                        }, crate::tui_app::TuiApp::Cd_directory(directory) => {
+                                        }, crate::tui_app::Action::Cd_directory(directory) => {
                                         (match hooks.on_cd_directory((state).clone() /* deref */, directory) {
                                             Ok(session) => {
                                             { state = crate::tui_app::switch_session((state).clone() /* deref */,
@@ -89,7 +89,7 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                             lines(())
                                             }
                                             })
-                                        }, crate::tui_app::TuiApp::Directory_recent_remove(directory) => {
+                                        }, crate::tui_app::Action::Directory_recent_remove(directory) => {
                                         { hooks.on_directory_recent_remove(directory);
                                         lines(())
                                         }
@@ -117,8 +117,8 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                         crate::debug_log::log("tui run: creating term");
                         { let mut term = (crate::tui_notty::create_term(data.screens.mouse_enabled, ()));
                             { let mut (width, height) = crate::notty_unix::term::size((term).clone() /* deref */);
-                                { crate::debug_log::logf("tui run: term size %dx%d stdin_tty=%b stdout_tty=%b",
-                                        width, height, (unix_isatty(0i64 /* Unix.stdin fd */)), (unix_isatty(1i64 /* Unix.stdout fd */)));
+                                { crate::debug_log::log(&format!("tui run: term size {}x{} stdin_tty={} stdout_tty={}",
+                                        width, height, (unix_isatty(0i64 /* Unix.stdin fd */)), (unix_isatty(1i64 /* Unix.stdout fd */))));
                                     { let mut state = (create_state(width, height, agent, model, provider,
                                             variant, color_enabled, auto, (option_map(fst_pair, initial_prompt)),
                                             directory, data, session));
@@ -274,7 +274,7 @@ pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Optio
                                         }
                                         }
                                         }; if (frame_ms> 30.0) {
-                                        { crate::debug_log::logf("slow input draw ms=%.0f", frame_ms);
+                                        { crate::debug_log::log(&format!("slow input draw ms={:.0}", frame_ms));
                                         if /* label quantized to 4Hz: a per-frame label change defeated the unchanged-state skip above */ ((now -(last_stats_at).clone() /* deref */) >= 0.25) {
                                         { { last_stats_at = now;
                                         crate::tui_app::set_frame_stats((fps_ema(frame_ms)).clone() /* deref */)

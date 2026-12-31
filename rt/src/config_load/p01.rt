@@ -270,7 +270,7 @@ pub struct Loaded {
     pub references: Vec<String>,
 }
 
-pub use crate::platform::p01::paths::join;
+pub use crate::platform::p01::join;
 
 pub fn read_file(path: super::RtTodo) -> super::RtTodo {
     match rt_try(|| {

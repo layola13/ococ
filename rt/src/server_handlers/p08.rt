@@ -1,8 +1,8 @@
 /* RT-TODO: continuation of previous part (split mid-declaration)
-          (match q_scalar "after" "string" {
+          match (match q_scalar "after" "string" {
            Some(_) as error => error
            None => q_int_range "after" ~min:0 ~max:MaxInt);
-          (match q_scalar "follow" "\"true\" | \"false\"" {
+          match (match q_scalar "follow" "\"true\" | \"false\"" {
            Some(_) as error => error
            None => q_bool "follow");
         ]
@@ -21,13 +21,13 @@
       in
       pv_first
         [
-          (match q_scalar "from" {
+          match (match q_scalar "from" {
            Some(_) as error => error
            None => q_prefix "from" "msg_");
-          (match q_scalar "to" {
+          match (match q_scalar "to" {
            Some(_) as error => error
            None => q_prefix "to" "msg_");
-          (match q_scalar "context" {
+          match (match q_scalar "context" {
            Some(_) as error => error
            None => q_int_range "context" ~min:0 ~max:MaxInt);
         ]
@@ -54,7 +54,7 @@
           q_scalar "to" "string";
           q_scalar "project" "Project.ID";
           q_scalar "timezone" "string";
-          (match q_scalar "tools" "\"none\" | \"summary\" | \"detail\"" {
+          match (match q_scalar "tools" "\"none\" | \"summary\" | \"detail\"" {
            Some(_) as error => error
            None =>
                q_enum "tools" "\"none\" | \"summary\" | \"detail\""
@@ -130,7 +130,7 @@
          the object bracket form (types[foo]=bar) fails decode. */
       if
         List.exists
-          (|name, _| model_types_key name = `Object)
+          (|name, _| model_types_key name = "Object" /*RT-TODO: polymorphic variant*/)
           request.query
       then q_error "Expected Model.Type\n  at [\"types\"]"
       else None
@@ -148,7 +148,7 @@
         q_error "Expected string\n  at [\"path\"]"
       else None
   /* fs.find query decode (repeated/bracket query/type/limit in
-     schema field order) lives in Server_gap.pv_validate; a
+     schema field order) lives in crate::server_gap::pv_validate; a
      duplicate limit pre-check here would beat earlier
      query/type errors. */
   "experimental.fs.write" =>
@@ -161,7 +161,7 @@
          mixes) decodes as an array/object and fails Expected
          string before the handler -- not Missing key, and ahead
          of the payload content-type 415. A wholly absent path
-         still fails Missing key in Server_gap.pv_validate. */
+         still fails Missing key in crate::server_gap::pv_validate. */
       if query_dup request "path" || query_bracket request "path" then
         q_error "Expected string\n  at [\"path\"]"
       else None
@@ -172,7 +172,7 @@
          fails Expected Vcs.Mode before the handler; the
          bracket-only form is caught in query_pattern_error
          ahead of Missing key, base/context/untracked in
-         Server_gap.pv_validate. */
+         crate::server_gap::pv_validate. */
       if query_dup request "mode" || query_bracket request "mode" then
         q_error "Expected Vcs.Mode\n  at [\"mode\"]"
       else None
@@ -207,22 +207,21 @@
    the session resolves; the rest decode first. */
 */
 pub type RtAny = String; // RT-TODO: placeholder type
-pub fn pv_middleware_operation() {
- function
-  | "session.prompt" | "session.command" | "experimental.session.skill"
+pub fn pv_middleware_operation() -> RtAny /*RT-TODO: return type*/ {
+ |__arg| match __arg { "session.prompt" | "session.command" | "experimental.session.skill"
   | "session.shell" | "session.revert.stage" | "session.generate"
   | "session.form.create" | "session.form.reply"
-  "session.permission.create" | "session.permission.reply" => true
-  _ => false
+  "session.permission.create" | "session.permission.reply" => true,
+  _ => false}
 }
-pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::protocol::Route, params: RtAny) {
-  if bad_path_segment request then
-    Some { crate::http_server::Status = 404; headers = []; body = "" }
-  else
+pub fn handler(ctx: super::Context, request: crate::http_server::Request, route: crate::protocol::Route, params: Vec<(String, String)>) -> RtAny /*RT-TODO: return type*/ {
+  if bad_path_segment(request) {
+    Some({ crate::http_server::Status == 404; headers = []; body = "" }) }
+  else {
   match ctx.config_defect {
-  Some(_) when route.operation <> "server.info" => Some (defect_error ())
+  Some((_)) if route.operation != "server.info" => Some((defect_error())),
   _ =>
-  register_gap_hooks ctx;
+  register_gap_hooks(ctx);
   /* Session permission/form routes run under the session-location
      middleware: they activate the session's directory and ignore
      any named location (dual-serve par169: a missing/file/NUL
@@ -234,143 +233,118 @@ pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::p
      whose directory was deleted still lists (empty) without
      recording the location as opened. */
   let session_location_operation =
-    List.mem route.operation
-      [ "session.permission.create";
-        "session.permission.get"; "session.permission.reply";
-        "session.form.create"; "session.form.get";
-        "session.form.reply"; "session.form.cancel" ]
-  in
+    crate::server_handlers::rt_list_mem(route.operation,[ "session.permission.create",
+        "session.permission.get", "session.permission.reply",
+        "session.form.create", "session.form.get",
+        "session.form.reply", "session.form.cancel" ])
+  ;
   let no_location_operation =
     session_location_operation
-    || List.mem route.operation
-         [ "session.permission.list"; "permission.saved.update";
-           "permission.saved.remove" ]
-  in
-  if session_location_operation then
-    (match param params "sessionID" {
-     Some(session_id) => (
-         match crate::session_store::Get ctx.store session_id {
-         Some(session) =>
-             crate::server_gap::RecordLocation crate::server_gap::DefaultState
-               session.crate::session::Location.directory
-         None => ())
+    || crate::server_handlers::rt_list_mem(route.operation,[ "session.permission.list", "permission.saved.update",
+           "permission.saved.remove" ])
+  ;
+  if session_location_operation {
+    match (match param(params,"sessionID") {
+     Some((session_id)) => (
+         match crate::session_store::get(ctx.store,session_id) {
+         Some((session)) =>
+             crate::server_gap::record_location(crate::server_gap::default_state,session.location.directory),
+         None => ()),
      None => ());
-  (match match crate::http_server::QueryParam request "location[directory]" {
-     Some(directory) when directory <> "" => Some(directory)
+  match (match match crate::http_server::query_param(request,"location[directory]") {
+     Some((directory)) if directory != "" => Some((directory)),
      _ => (
-         match crate::http_server::Header request "x-opencode-directory" {
-         Some(directory) when directory <> "" =>
-             Some (crate::http_server::PercentDecode directory)
+         match crate::http_server::header(request,"x-opencode-directory") {
+         Some((directory)) if directory != "" =>
+             Some((crate::http_server::percent_decode(directory))),
          _ => None)
-   with
-   | Some(directory)
-     when (try Sys.is_directory directory with Sys_error _ -> false) && route.operation <> "location.reload"
-     && not no_location_operation
-     && List.mem route.crate::protocol::Group
-              [ "server.agent"; "server.command"; "server.config";
-                "server.flag"; "server.form"; "server.fs";
-                "server.integration"; "server.location"; "server.mcp";
-                "server.model"; "server.permission"; "server.plugin";
-                "server.provider"; "server.pty"; "server.reference";
-                "server.shell"; "server.skill"; "server.vcs";
-                "server.websearch" ] ->
+   with, Some((directory))
+     if (match crate::server_handlers::rt_try(|| {(crate::server_handlers::rt_sys_is_directory,directory,}) { Ok(__v) => __v, Err(__e) => match __e {,Sys_error) _ => false } }) && route.operation != "location.reload"
+     && ! no_location_operation
+     && crate::server_handlers::rt_list_mem(route.group,[ "server.agent", "server.command", "server.config",
+                "server.flag", "server.form", "server.fs",
+                "server.integration", "server.location", "server.mcp",
+                "server.model", "server.permission", "server.plugin",
+                "server.provider", "server.pty", "server.reference",
+                "server.shell", "server.skill", "server.vcs",
+                "server.websearch" ]) =>
        /* Only location-scoped groups activate a named directory
           (info/debug/project/session/reload do not, par146). */
-       crate::server_gap::RecordLocation
-         ~events:true
-         crate::server_gap::DefaultState directory
-   Some(_) => ()
+       crate::server_gap::record_location(true,crate::server_gap::default_state,directory),
+   Some(_) => (),
    None =>
        /* Location-scoped groups activate the serve directory;
           server.info/debug.location do not (par127). */
        if
-         route.operation <> "location.reload"
-         && not no_location_operation
-         && List.mem route.crate::protocol::Group
-           [ "server.agent"; "server.command"; "server.config";
-             "server.flag"; "server.form"; "server.fs";
-             "server.integration"; "server.location"; "server.mcp";
-             "server.model"; "server.permission"; "server.plugin";
-             "server.provider"; "server.pty"; "server.reference";
-             "server.shell"; "server.skill"; "server.vcs";
-             "server.websearch" ]
+         route.operation != "location.reload"
+         && ! no_location_operation
+         && crate::server_handlers::rt_list_mem(route.group,[ "server.agent", "server.command", "server.config",
+             "server.flag", "server.form", "server.fs",
+             "server.integration", "server.location", "server.mcp",
+             "server.model", "server.permission", "server.plugin",
+             "server.provider", "server.pty", "server.reference",
+             "server.shell", "server.skill", "server.vcs",
+             "server.websearch" ])
        then
-         crate::server_gap::RecordLocation crate::server_gap::DefaultState ctx.directory);
+         crate::server_gap::record_location(crate::server_gap::default_state,ctx.directory));
   /* Params decode (Effect HttpApi): branded ID schemas reject
      before the handler runs, kind "Params". Patterns probed
      against the v2.5.1 binary. */
   let param_pattern_error =
     let starts prefix value =
-      String.length value >= String.length prefix
-      && String.sub value 0 (String.length prefix) = prefix
-    in
+      crate::server_handlers::rt_string_length(&value) >= crate::server_handlers::rt_string_length(&prefix)
+      && crate::server_handlers::rt_string_sub(&value,0,crate::server_handlers::rt_string_length(&prefix)) == prefix
+    ;
     let hex c =
       (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
-    in
+    ;
     let alnum c =
       (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
       || (c >= 'A' && c <= 'Z')
-    in
+    ;
     let check name expected valid =
-      match param params name {
-      Some(value) when not (valid value) =>
-          Some
-            (kind_error "Params"
-               (Printf.sprintf "Expected %s\n  at [%S]" expected name))
+      match param(params,name) {
+      Some((value)) if ! (valid(value)) =>
+          Some((kind_error("Params",format!( "Expected {}\n  at [{}]",expected,name)))),
       _ => None
     in
     let prefix_check name prefix =
-      check name
-        (Printf.sprintf "a string starting with %S" prefix)
-        (starts prefix)
-    in
+      check(name,format!( "a string starting with {}",prefix),starts(prefix))
+    ;
     let id_regex prefix =
       let pattern =
-        Printf.sprintf "^%s_[0-9a-f]{12}[0-9A-Za-z]{14}$" prefix
-      in
-      ( Printf.sprintf "a string matching the RegExp %s" pattern,
-        |value|
-          String.length value = String.length prefix + 27
-          && starts (prefix ^ "_") value
-          && String.for_all hex
-               (String.sub value (String.length prefix + 1) 12)
-          && String.for_all alnum
-               (String.sub value (String.length prefix + 13) 14) )
-    in
-    let blob_expected, blob_valid = id_regex "blob" in
-    let video_expected, video_valid = id_regex "video" in
-    List.find_map
-      (|check| check)
-      [ prefix_check "requestID" "per";
-        prefix_check "formID" "frm_";
-        prefix_check "inboxID" "msg_";
-        prefix_check "messageID" "msg_";
-        prefix_check "ptyID" "pty";
-        prefix_check "automationID" "aut_";
-        prefix_check "artifactID" "art_";
+        format!("^{}_[0-9a-f]{{{{12}}}}[0-9A-Za-z]{{{{14}}}}$",prefix)
+      ;
+      ( format!("a string matching the RegExp {}",pattern),value,
+          crate::server_handlers::rt_string_length(&value) == crate::server_handlers::rt_string_length(&prefix) + 27
+          && starts(prefix + "_",value)
+          && crate::server_handlers::rt_string_for_all(hex,crate::server_handlers::rt_string_sub(&value,crate::server_handlers::rt_string_length(&prefix) + 1,12))
+          && crate::server_handlers::rt_string_for_all(alnum,crate::server_handlers::rt_string_sub(&value,crate::server_handlers::rt_string_length(&prefix) + 13,14)) )
+    ;
+    let blob_expected, blob_valid == id_regex("blob") ;
+    let video_expected, video_valid == id_regex("video") ;
+    crate::server_handlers::rt_list_find_map(,check, check,[ prefix_check("requestID","per"),
+        prefix_check("formID","frm_"),
+        prefix_check("inboxID","msg_"),
+        prefix_check("messageID","msg_"),
+        prefix_check("ptyID","pty"),
+        prefix_check("automationID","aut_"),
+        prefix_check("artifactID","art_"),
         (if
-           starts "shell." route.operation
-         then prefix_check "id" "sh_"
-         else None);
-        check "blobID" blob_expected blob_valid;
-        (if route.operation = "experimental.generate.video.get" then
-           check "id" video_expected video_valid
-         else None);
-        check "hash"
-          "a string matching the RegExp ^[0-9a-f]{64}$"
-          (|value|
-            String.length value = 64 && String.for_all hex value);
-        check "deviceID"
-          "a string matching the RegExp \
-           ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          (|value|
-            String.length value = 36
-            && List.for_all
-                 (|i| value.[i] = '-')
-                 [ 8; 13; 18; 23 ]
-            && String.for_all
-                 (|c| c = '-' || hex c)
-                 value);
+           starts("shell.",route.operation)
+         then prefix_check("id","sh_")
+         else None),
+        check("blobID",blob_expected,blob_valid),
+        (if route.operation == "experimental.generate.video.get" then
+           check("id",video_expected,video_valid)
+         else None),
+        check("hash","a string matching the RegExp ^[0-9a-f]{64}$",value|
+            crate::server_handlers::rt_string_length(&value) == 64 && crate::server_handlers::rt_string_for_all(hex,value)),
+        check("deviceID","a string matching the RegExp \
+           +[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",value|
+            crate::server_handlers::rt_string_length(&value) == 36
+            && crate::server_handlers::rt_list_for_all(|i| value([i]) == '-',[ 8, 13, 18, 23 ])
+            && crate::server_handlers::rt_string_for_all(|c| c == '-' || hex(c),value)),
         /* InstructionEntry.Key (schema/instruction-entry.ts):
            the only pattern-checked param the table above did
            not cover, so a bad key was stored by put and
@@ -378,32 +352,26 @@ pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::p
            params decode before the handler. */
         (if
            route.operation
-           = "experimental.session.instructions.entry.put"
+           == "experimental.session.instructions.entry.put"
            || route.operation
-              = "experimental.session.instructions.entry.remove"
+              == "experimental.session.instructions.entry.remove"
          then
-           check "key"
-             "a string matching the RegExp ^[a-z0-9][a-z0-9._-]*$"
-             (|value|
-               String.length value >= 1
-               && (let c = value.[0] in
+           check("key","a string matching the RegExp +[a-z0-9][a-z0-9._-]*$",value|
+               crate::server_handlers::rt_string_length(&value) >= 1
+               && (let c = value([0]) ;
                    (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-               && String.for_all
-                    (|c|
+               && crate::server_handlers::rt_string_for_all(|c|
                       (c >= 'a' && c <= 'z')
                       || (c >= '0' && c <= '9')
-                      || c = '.' || c = '_' || c = '-')
-                    value)
+                      || c == '.' || c == '_' || c == '-',value))
          else None) ]
   in
   /* Query decode for required query keys / enums. */
   let query_pattern_error =
     let missing name =
-      match crate::http_server::QueryParam request name {
+      match crate::http_server::query_param(request,name) {
       None =>
-          Some
-            (kind_error "Query"
-               (Printf.sprintf "Missing key\n  at [%S]" name))
+          Some(kind_error("Query",format!( "Missing key\n  at [{}]",name))),
       Some(_) => None
     in
     match route.operation {
@@ -411,36 +379,34 @@ pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::p
         /* A bracket query (query[]=zzz) is present but decodes
            as an array/object: Expected string, not Missing key
            (FindQuery query is a scalar String; type/limit
-           bracket forms are caught in Server_gap.pv_validate,
+           bracket forms are caught in crate::server_gap::pv_validate,
            scalar-location still wins, checked earlier). */
-        if query_bracket request "query" then
-          Some
-            (kind_error "Query" "Expected string\n  at [\"query\"]")
-        else missing "query"
+        if query_bracket(request,"query") then
+          Some(kind_error("Query","Expected string\n  at [\"query\"]"))
+        else missing("query"),
     "plugin.gui" =>
         /* A bracket id key is present but the wrong shape:
            pv_validate reports Expected Plugin.ID, not Missing
            key. A wholly absent id still fails Missing key. */
-        if query_bracket request "id" then None else missing "id"
+        if query_bracket(request,"id") then None else missing("id"),
     "worktree.list" =>
         /* Bracket-only projectID is present but wrong-shaped:
            pv_validate reports Expected Project.ID, not
            Missing key. */
-        if query_bracket request "projectID" then None
-        else missing "projectID"
+        if query_bracket(request,"projectID") then None
+        else missing("projectID"),
     "vcs.diff" => (
         /* A bracket mode (mode[]=working) is present but
            decodes as an array/object: Expected Vcs.Mode, not
            Missing key. Scalar location still wins (checked
            ahead of this layer). */
-        if query_bracket request "mode" then
-          Some (kind_error "Query" "Expected Vcs.Mode\n  at [\"mode\"]")
+        if query_bracket(request,"mode") then
+          Some(kind_error("Query","Expected Vcs.Mode\n  at [\"mode\"]"))
         else
-        match crate::http_server::QueryParam request "mode" {
-        None => missing "mode"
-        Some ("working" | "branch" | "committed") => None
-        Some(_) =>
-            Some (kind_error "Query" "Expected Vcs.Mode\n  at [\"mode\"]"))
+        match crate::http_server::query_param(request,"mode") {
+        None => missing("mode",Some) ("working", "branch", "committed") => None,
+        Some(_) =>,
+            Some(kind_error("Query","Expected Vcs.Mode\n  at [\"mode\"]")))
     _ => None
   in
   /* Query schema (LocationQuery, protocol/groups/location.ts):
@@ -470,141 +436,126 @@ pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::p
        fields. Query keys arrive percent-decoded, so encoded
        brackets land here too. */
     let location_shape key =
-      if key = "location" then `Object
+      if key = "location" then "Object" /*RT-TODO: polymorphic variant*/
       else if
-        String.length key > 9
-        && String.sub key 0 9 = "location["
+        crate::server_handlers::rt_string_length(&key) > 9
+        && crate::server_handlers::rt_string_sub(&key,0,9) == "location["
       then
-        match String.index_from_opt key 9 ']' {
-        None => `Ignore
+        match crate::server_handlers::rt_string_index_from_opt(key,9,']') {
+        None => "Ignore" /*RT-TODO: polymorphic variant*/,
         Some(close) =>
-            let inner = String.sub key 9 (close - 9) in
+            let inner = crate::server_handlers::rt_string_sub(&key,9,close - 9) ;
             let rest =
-              String.sub key (close + 1) (String.length key - close - 1)
-            in
+              crate::server_handlers::rt_string_sub(&key,close + 1,crate::server_handlers::rt_string_length(&key,- close,- 1))
+            ;
             if
               rest = ""
-              && (inner = ""
-                 || String.for_all (|c| c >= '0' && c <= '9') inner)
-            then `Object
+              && (inner == ""
+                 || crate::server_handlers::rt_string_for_all(,c, c >= '0' && c <= '9',inner))
+            then "Object" /*RT-TODO: polymorphic variant*/
             else if
-              inner = "directory" && String.length rest >= 2
-              && rest.[0] = '['
-              && rest.[String.length rest - 1] = ']'
-            then `Directory
-            else `Ignore
-      else `Ignore
+              inner == "directory" && crate::server_handlers::rt_string_length(&rest) >= 2
+              && rest([0]) == '['
+              && rest([crate::server_handlers::rt_string_length(&rest,- 1)]) == ']'
+            then "Directory" /*RT-TODO: polymorphic variant*/
+            else "Ignore" /*RT-TODO: polymorphic variant*/
+      else "Ignore" /*RT-TODO: polymorphic variant*/
     in
     if
-      List.mem route.operation
-        [ "agent.list"; "agent.get";
-          "experimental.artifacts.providers";
-          "experimental.artifacts.list"; "experimental.artifacts.create";
-          "experimental.artifacts.get"; "experimental.artifacts.update";
-          "experimental.artifacts.delete"; "experimental.artifacts.view";
-          "command.list"; "config.get"; "debug.location.evict";
-          "experimental.flag.get"; "form.list";
-          "fs.read"; "fs.list"; "fs.find";
-          "experimental.fs.write"; "experimental.fs.watch";
-          "experimental.fs.unwatch";
-          "integration.list"; "integration.get";
-          "experimental.integration.wellknown.add";
-          "integration.connect.key"; "integration.connect.external";
-          "integration.oauth.connect"; "integration.oauth.status";
-          "integration.oauth.complete"; "integration.oauth.cancel";
-          "integration.command.connect"; "integration.command.status";
-          "integration.command.cancel";
-          "location.get";
-          "mcp.list"; "experimental.mcp.add"; "experimental.mcp.remove";
-          "experimental.mcp.connect"; "experimental.mcp.disconnect";
-          "mcp.resource.catalog"; "experimental.mcp.app.resource";
-          "experimental.mcp.app.call"; "experimental.mcp.clientToken";
-          "experimental.mcp.client";
-          "model.list"; "model.default"; "permission.request.list";
-          "plugin.list"; "plugin.gui"; "plugin.check"; "plugin.update";
-          "provider.list"; "provider.get";
-          "pty.list"; "pty.create"; "pty.get"; "pty.update";
-          "pty.remove"; "pty.connectToken";
-          "reference.list"; "rpc.call";
-          "shell.list"; "shell.create"; "shell.get"; "shell.output";
-          "shell.remove";
-          "skill.list"; "experimental.skill.file";
-          "experimental.usage.limits";
-          "vcs.init"; "vcs.get"; "vcs.base"; "vcs.status";
-          "vcs.branch.list"; "vcs.diff";
-          "websearch.providers"; "websearch.query" ]
+      crate::server_handlers::rt_list_mem(route.operation,[ "agent.list", "agent.get",
+          "experimental.artifacts.providers",
+          "experimental.artifacts.list", "experimental.artifacts.create",
+          "experimental.artifacts.get", "experimental.artifacts.update",
+          "experimental.artifacts.delete", "experimental.artifacts.view",
+          "command.list", "config.get", "debug.location.evict",
+          "experimental.flag.get", "form.list",
+          "fs.read", "fs.list", "fs.find",
+          "experimental.fs.write", "experimental.fs.watch",
+          "experimental.fs.unwatch",
+          "integration.list", "integration.get",
+          "experimental.integration.wellknown.add",
+          "integration.connect.key", "integration.connect.external",
+          "integration.oauth.connect", "integration.oauth.status",
+          "integration.oauth.complete", "integration.oauth.cancel",
+          "integration.command.connect", "integration.command.status",
+          "integration.command.cancel",
+          "location.get",
+          "mcp.list", "experimental.mcp.add", "experimental.mcp.remove",
+          "experimental.mcp.connect", "experimental.mcp.disconnect",
+          "mcp.resource.catalog", "experimental.mcp.app.resource",
+          "experimental.mcp.app.call", "experimental.mcp.clientToken",
+          "experimental.mcp.client",
+          "model.list", "model.default", "permission.request.list",
+          "plugin.list", "plugin.gui", "plugin.check", "plugin.update",
+          "provider.list", "provider.get",
+          "pty.list", "pty.create", "pty.get", "pty.update",
+          "pty.remove", "pty.connectToken",
+          "reference.list", "rpc.call",
+          "shell.list", "shell.create", "shell.get", "shell.output",
+          "shell.remove",
+          "skill.list", "experimental.skill.file",
+          "experimental.usage.limits",
+          "vcs.init", "vcs.get", "vcs.base", "vcs.status",
+          "vcs.branch.list", "vcs.diff",
+          "websearch.providers", "websearch.query" ])
     then
       if
-        List.exists
-          (|key, _| location_shape key = `Object)
-          request.query
+        crate::server_handlers::rt_list_exists(,key, _| location_shape(key) = "Object" /*RT-TODO: polymorphic variant*/,request.query)
       then
-        Some
-          (kind_error "Query" "Expected object\n  at [\"location\"]")
+        Some(kind_error("Query","Expected object\n  at [\"location\"]"))
       else if
-        List.exists
-          (|key, _| location_shape key = `Directory)
-          request.query
+        crate::server_handlers::rt_list_exists(|key, _| location_shape(key) = "Directory" /*RT-TODO: polymorphic variant*/,request.query)
       then
-        Some
-          (kind_error "Query"
-             "Expected string\n  at [\"location\"][\"directory\"]")
+        Some(kind_error("Query","Expected string\n  at [\"location\"][\"directory\"]"))
       else None
     else None
-  in
+  ;
   let pv_error =
     let inbox_param_error =
-      match (route.operation, param params "inboxID") {
-      | ("session.inbox.update" | "session.inbox.cancel"), Some(inbox_id)
-        when not
-               (String.length inbox_id >= 4
-               && String.sub inbox_id 0 4 = "msg_") ->
-          Some
-            (crate::http_server::JsonResponse ~status:400
-               (Json.Object
-                  [ ("_tag", Json.String "InvalidRequestError");
+      match (route.operation, param(params,"inboxID")) { ("session.inbox.update" | "session.inbox.cancel"), Some(inbox_id)
+        if !
+               (crate::server_handlers::rt_string_length(&inbox_id) >= 4
+               && crate::server_handlers::rt_string_sub(&inbox_id,0,4) == "msg_") =>
+          Some(crate::http_server::json_response(400,crate::json::Json::Object
+                  [ ("_tag", crate::json::Json::String "InvalidRequestError"),
                     ( "message",
-                      Json.String
-                        "Expected a string starting with \"msg_\"\n  at [\"inboxID\"]" );
-                    ("kind", Json.String "Params") ]))
+                      crate::json::Json::String
+                        "Expected a string starting with \"msg_\"\n  at [\"inboxID\"]" ),
+                    ("kind", crate::json::Json::String "Params") ])),
       _ => None
     in
     let session_param_error =
-      match param params "sessionID" {
-      | Some(session_id)
-        when not
-               (String.length session_id >= 3
-               && String.sub session_id 0 3 = "ses") ->
-          Some
-            (if
-               List.mem route.operation
-                 [
-                   "session.prompt";
-                   "session.command";
-                   "session.skill";
-                   "session.shell";
-                   "session.generate";
-                   "session.form.list";
-                   "session.form.create";
-                   "session.form.get";
-                   "session.form.reply";
-                   "session.form.cancel";
-                   "session.permission.create";
-                   "session.permission.get";
-                   "session.permission.reply";
-                   "session.revert.stage";
-                   "session.revert.clear";
-                 ]
+      match param(params,"sessionID") { Some(session_id)
+        if !
+               (crate::server_handlers::rt_string_length(&session_id) >= 3
+               && crate::server_handlers::rt_string_sub(&session_id,0,3) == "ses") =>
+          Some(if
+               crate::server_handlers::rt_list_mem(route.operation,[
+                   "session.prompt",
+                   "session.command",
+                   "session.skill",
+                   "session.shell",
+                   "session.generate",
+                   "session.form.list",
+                   "session.form.create",
+                   "session.form.get",
+                   "session.form.reply",
+                   "session.form.cancel",
+                   "session.permission.create",
+                   "session.permission.get",
+                   "session.permission.reply",
+                   "session.revert.stage",
+                   "session.revert.clear",
+                 ])
              then
-               invalid_request ~field:"sessionID" "Invalid session ID"
+               invalid_request("sessionID","Invalid session ID")
              else
-               crate::http_server::JsonResponse ~status:400
-                 (Json.Object
-                    [ ("_tag", Json.String "InvalidRequestError");
+               crate::http_server::json_response(400,crate::json::Json::Object
+                    [ ("_tag", crate::json::Json::String "InvalidRequestError"),
                       ( "message",
-                        Json.String
-                          "Expected a string starting with \"ses\"\n  at [\"sessionID\"]" );
-                      ("kind", Json.String "Params") ]))
+                        crate::json::Json::String
+                          "Expected a string starting with \"ses\"\n  at [\"sessionID\"]" ),
+                      ("kind", crate::json::Json::String "Params") ])),
       _ => None
     in
     /* Session permission/form routes resolve the session in the
@@ -614,10 +565,9 @@ pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::p
        not Params 400; a bad-prefix sessionID still 400s first). */
     let session_missing_error =
       if session_location_operation then
-        match param params "sessionID" {
-        | Some(session_id)
-          when crate::session_store::Get ctx.store session_id = None ->
-            Some (session_not_found session_id)
+        match param(params,"sessionID") { Some(session_id)
+          if crate::session_store::get(ctx.store,session_id) == None =>,
+            Some(session_not_found(session_id))
         _ => None
       else None
     in
@@ -630,167 +580,72 @@ pub fn handler(ctx: RtAny, request: crate::http_server::Request, route: crate::p
        stays between the two (it never applies to push). */
     let first_param_error, second_param_error =
       if
-        List.mem route.operation
-          [ "experimental.push.device.session.set";
-            "experimental.push.device.session.remove" ]
+        crate::server_handlers::rt_list_mem(route.operation,[ "experimental.push.device.session.set",
+            "experimental.push.device.session.remove" ])
       then (param_pattern_error, session_param_error)
       else (session_param_error, param_pattern_error)
-    in
-    match first_param_error with
-    | Some _ as error -> error
-    | None -> (
-    match session_missing_error with
-    | Some _ as error -> error
-    | None -> (
-    match second_param_error with
-    | Some _ as error -> error
-    | None -> (
-    match scalar_location_error with
-    | Some _ as error -> error
-    | None -> (
-    match query_pattern_error with
-    | Some _ as error -> error
-    | None -> (
-    match inbox_param_error with
-    | Some _ as error -> error
-    | None ->
-        if pv_middleware_operation route.operation then
-          match param params "sessionID" with
-          | Some session_id
-            when Session_store.get ctx.store session_id = None ->
+    ;
+    match first_param_error { }, Some(_) as error => error, None => (
+    match session_missing_error { }, Some(_) as error => error, None => (
+    match second_param_error { }, Some(_) as error => error, None => (
+    match scalar_location_error { }, Some(_) as error => error, None => (
+    match query_pattern_error { }, Some(_) as error => error, None => (
+    match inbox_param_error { }, Some(_) as error => error, None =>
+        if pv_middleware_operation(route.operation) then
+          match param(params,"sessionID") { }, Some(session_id)
+            if crate::session_store::get(ctx.store,session_id) == None =>
               /* session-location middleware resolves before payload
-                 decode (handlers/session.ts middleware). */
-              Some (session_not_found session_id)
-          | _ -> pv_validate route.operation request
-        else pv_validate route.operation request)))))
-  in
-  match pv_error with
-  | Some response -> Some response
-  | None ->
+                 decode (handlers/session.ts middleware). */,
+              Some(session_not_found(session_id))
+          | _ => pv_validate(route.operation,request)
+        else pv_validate(route.operation,request))))))
+  ;
+  match pv_error { }, Some(response) => Some(response), None =>
   let result =
-    match route.operation with
-    | "server.info" -> Some (server_info ctx)
-    | "session.list" -> Some (session_list ctx request)
-    | "session.create" -> Some (session_create ctx request)
-    | "session.get" -> Some (session_get ctx params)
-    | "session.remove" -> Some (session_remove ctx params)
-    | "session.update" -> Some (session_update ctx request params)
-    | "session.switchAgent" ->
-        Some (session_switch_agent ctx request params)
-    | "session.switchModel" ->
-        Some (session_switch_model ctx request params)
-    | "session.prompt" -> Some (session_prompt ctx request params)
-    | "session.messages" -> Some (session_messages ctx request params)
-    | "session.message" -> Some (session_message ctx params)
-    | "session.active" ->
-        Some
-          (Ok
-             (data_response
-                (Json.Object
-                   (List.map
-                      (fun id ->
+    match route.operation { }, "server.info" => Some(server_info(ctx)), "session.list" => Some(session_list(ctx,request)), "session.create" => Some(session_create(ctx,request)), "session.get" => Some(session_get(ctx,params)), "session.remove" => Some(session_remove(ctx,params)), "session.update" => Some(session_update(ctx,request,params)), "session.switchAgent" =>
+        Some(session_switch_agent(ctx,request,params)), "session.switchModel" =>
+        Some(session_switch_model(ctx,request,params)), "session.prompt" => Some(session_prompt(ctx,request,params)), "session.messages" => Some(session_messages(ctx,request,params)), "session.message" => Some(session_message(ctx,params)), "session.active" =>
+        Some(Ok(data_response(crate::json::Json::Object
+                   (crate::server_handlers::rt_list_map(,id,
                         ( id,
-                          Json.Object
-                            [ ("type", Json.String "running") ] ))
-                      (List.sort_uniq String.compare
-                         (Session_execution.active ()
-                          @ Session_deep.active_sessions ctx.deep))))))
-    | "session.interrupt" -> (
-        match Http_server.query_param request "resume" with
-        | Some ("true" | "false") | None ->
-            Some
-              (with_session ctx params (fun session_id _ ->
+                          crate::json::Json::Object
+                            [ ("type", crate::json::Json::String "running") ] ),crate::server_handlers::rt_list_sort_uniq crate::server_handlers::rt_string_compare
+                         (crate::server_handlers::rt_append(crate::session_execution::active (), crate::session_deep::active_sessions) ctx.deep)))))), "session.interrupt" => (
+        match crate::http_server::query_param(request,"resume") { }, Some("true", "false"), None =>
+            Some(with_session(ctx,params,session_id, _,
                    let interrupted =
-                     Session_execution.interrupt session_id
-                     || Session_deep.is_active ctx.deep session_id
-                   in
-                   if interrupted then begin
-                     ignore (Session_execution.interrupt session_id);
-                     Session_execution.settle_asks session_id
-                   end;
-                   Ok
-                     (Http_server.json_response
-                        (Json.Object
-                           [ ("interrupted", Json.Bool interrupted) ]))))
-        | Some _ ->
-            Some
-              (Error
-                 (kind_error "Query"
-                    "Expected \"true\" | \"false\"\n  at [\"resume\"]")))
-    | "session.fork" -> Some (session_fork ctx request params)
-    | "session.move" -> Some (session_move ctx request params)
-    | "session.compact" -> Some (session_compact ctx request params)
-    | "session.revert.stage" ->
-        Some (session_revert_stage ctx request params)
-    | "session.revert.clear" -> Some (session_revert_clear ctx params)
-    | "session.revert.commit" -> Some (session_revert_commit ctx params)
-    | "session.inbox.list" -> Some (session_inbox_list ctx params)
-    | "session.inbox.cancel" -> Some (session_inbox_cancel ctx params)
-    | "session.inbox.update" ->
-        Some (session_inbox_update ctx request params)
-    | "session.form.list" -> Some (session_form_list ctx params)
-    | "session.form.create" ->
-        Some (session_form_create ctx request params)
-    | "session.form.get" -> Some (session_form_get ctx params)
-    | "session.form.reply" -> Some (session_form_reply ctx request params)
-    | "session.form.cancel" ->
-        Some (session_form_cancel ctx request params)
-    | "session.permission.create" ->
-        Some (session_permission_create ctx request params)
-    | "session.permission.list" -> Some (session_permission_list ctx params)
-    | "session.permission.get" -> Some (session_permission_get ctx params)
-    | "session.permission.reply" ->
-        Some (session_permission_reply ctx request params)
-    | "session.command" -> Some (session_command ctx request params)
-    | "experimental.session.skill" ->
-        Some (session_skill ctx request params)
-    | "session.synthetic" -> Some (session_synthetic ctx request params)
-    | "session.shell" -> Some (session_shell ctx request params)
-    | "experimental.session.wait" -> Some (session_wait ctx params)
-    | "session.background" -> Some (session_background ctx params)
-    | "session.environment" ->
-        Some (session_environment ctx request params)
-    | "session.view" -> Some (session_view ctx request params)
-    | "session.context" -> Some (session_context ctx params)
-    | "experimental.session.contextUsage" ->
-        Some (session_context_usage ctx request params)
-    | "experimental.session.contextRaw" ->
-        Some (session_context_raw ctx params)
-    | "experimental.session.asset" ->
-        Some (session_asset ctx request params)
-    | "experimental.session.log" -> Some (session_log ctx request params)
-    | "experimental.session.stats" -> Some (session_stats ctx request)
-    | "experimental.session.instructions.entry.list" ->
-        Some (session_instructions_list ctx params)
-    | "experimental.session.instructions.entry.put" ->
-        Some (session_instructions_put ctx request params)
-    | "experimental.session.instructions.entry.remove" ->
-        Some (session_instructions_remove ctx params)
-    | "session.generate" -> Some (session_generate ctx request params)
-    | "experimental.session.import" -> Some (session_import ctx request)
-    | "experimental.session.export" ->
-        Some (session_export ctx request params)
-    | "session.diff" -> Some (session_diff ctx request params)
-    | "form.list" -> Some (form_list ctx request)
-    | "model.list" -> Some (model_list ctx request)
-    | "model.default" -> Some (model_default ctx request)
-    | "provider.list" -> Some (provider_list ctx request)
-    | "provider.get" -> Some (provider_get ctx request params)
-    | "agent.list" -> Some (agent_list ctx request)
-    | "agent.get" -> Some (agent_get ctx request params)
-    | "config.get" -> Some (config_get ctx request)
-    | "worktree.list" | "worktree.create" | "worktree.remove"
-    | "worktree.refresh" -> (
-        match ctx.worktree with
-        | Some wiring -> (
-            match Worktree_wire.handle wiring request route with
-            | Some response -> Some (Ok response)
-            | None -> None)
-        | None -> None)
-    | _ -> None
-  in
-  match result with
-  | None -> Server_gap.default_handler request route params
-  | Some (Ok response) -> Some response
-  | Some (Error response) -> Some response
-}}}}}}}}}}}}}}
+                     crate::session_execution::interrupt(session_id)
+                     || crate::session_deep::is_active(ctx.deep,session_id)
+                   ;
+                   if interrupted then {
+                     crate::server_handlers::rt_ignore(crate::session_execution::interrupt(session_id));
+                     crate::session_execution::settle_asks(session_id)
+                   };
+                   Ok(crate::http_server::json_response(crate::json::Json::Object
+                           [ ("interrupted", crate::json::Json::Bool interrupted) ])))), Some(_) =>
+            Some(Error,
+                 (kind_error("Query","Expected \"true\" | \"false\"\n  at [\"resume\"]"))))
+    | "session.fork" => Some(session_fork(ctx,request,params)), "session.move" => Some(session_move(ctx,request,params)), "session.compact" => Some(session_compact(ctx,request,params)), "session.revert.stage" =>
+        Some(session_revert_stage(ctx,request,params)), "session.revert.clear" => Some(session_revert_clear(ctx,params)), "session.revert.commit" => Some(session_revert_commit(ctx,params)), "session.inbox.list" => Some(session_inbox_list(ctx,params)), "session.inbox.cancel" => Some(session_inbox_cancel(ctx,params)), "session.inbox.update" =>
+        Some(session_inbox_update(ctx,request,params)), "session.form.list" => Some(session_form_list(ctx,params)), "session.form.create" =>
+        Some(session_form_create(ctx,request,params)), "session.form.get" => Some(session_form_get(ctx,params)), "session.form.reply" => Some(session_form_reply(ctx,request,params)), "session.form.cancel" =>
+        Some(session_form_cancel(ctx,request,params)), "session.permission.create" =>
+        Some(session_permission_create(ctx,request,params)), "session.permission.list" => Some(session_permission_list(ctx,params)), "session.permission.get" => Some(session_permission_get(ctx,params)), "session.permission.reply" =>
+        Some(session_permission_reply(ctx,request,params)), "session.command" => Some(session_command(ctx,request,params)), "experimental.session.skill" =>
+        Some(session_skill(ctx,request,params)), "session.synthetic" => Some(session_synthetic(ctx,request,params)), "session.shell" => Some(session_shell(ctx,request,params)), "experimental.session.wait" => Some(session_wait(ctx,params)), "session.background" => Some(session_background(ctx,params)), "session.environment" =>
+        Some(session_environment(ctx,request,params)), "session.view" => Some(session_view(ctx,request,params)), "session.context" => Some(session_context(ctx,params)), "experimental.session.contextUsage" =>
+        Some(session_context_usage(ctx,request,params)), "experimental.session.contextRaw" =>,
+        Some(session_context_raw(ctx,params))
+    | "experimental.session.asset" =>
+        Some(session_asset(ctx,request,params)), "experimental.session.log" => Some(session_log(ctx,request,params)), "experimental.session.stats" => Some(session_stats(ctx,request)), "experimental.session.instructions.entry.list" =>,
+        Some(session_instructions_list(ctx,params))
+    | "experimental.session.instructions.entry.put" =>
+        Some(session_instructions_put(ctx,request,params)), "experimental.session.instructions.entry.remove" =>,
+        Some(session_instructions_remove(ctx,params))
+    | "session.generate" => Some(session_generate(ctx,request,params)), "experimental.session.import" => Some(session_import(ctx,request)), "experimental.session.export" =>
+        Some(session_export(ctx,request,params)), "session.diff" => Some(session_diff(ctx,request,params)), "form.list" => Some(form_list(ctx,request)), "model.list" => Some(model_list(ctx,request)), "model.default" => Some(model_default(ctx,request)), "provider.list" => Some(provider_list(ctx,request)), "provider.get" => Some(provider_get(ctx,request,params)), "agent.list" => Some(agent_list(ctx,request)), "agent.get" => Some(agent_get(ctx,request,params)), "config.get" => Some(config_get(ctx,request)), "worktree.list", "worktree.create", "worktree.remove"
+    | "worktree.refresh" => (
+        match ctx.worktree { }, Some(wiring) => (
+            match crate::worktree_wire::handle(wiring,request,route) { }, Some(response) => Some(Ok(response)), None => None), None => None), _ => None
+  ;
+  match result { }, None => crate::server_gap::default_handler(request,route,params), Some(Ok(response)) => Some(response), Some(Err(response)) => Some(response))}}}}}}}}}}}}}}}}

@@ -11,14 +11,13 @@
 // OCaml strings are byte strings; slicing below is by byte offset
 // and reconstructs with from_utf8_lossy.
 
-use crate::message::Json as MessageJson;
 use crate::tool_glob;
 
 pub const name: &str = "grep";
 
 pub const id: &str = "opencode.tool.grep";
 
-pub const description: &str = "Search file contents using ripgrepRtAny regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.";
+pub const description: &str = "Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.";
 
 pub fn default_search_limit() -> i64 {
     tool_glob::default_search_limit
@@ -30,7 +29,7 @@ pub const max_line_chars: i64 = 2_000;
 
 pub const max_output_bytes: i64 = 50 * 1024;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Input {
     pub pattern: String,
     pub path: Option<String>,
@@ -40,14 +39,14 @@ pub struct Input {
     pub limit: Option<i64>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Submatch {
     pub text: String,
     pub start: i64,
     pub end_: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct Match {
     pub entry_path: String,
     pub entry_type: String,
@@ -57,7 +56,7 @@ pub struct Match {
     pub submatches: Vec<Submatch>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Drop)]
 pub struct GrepResult {
     pub matches: Vec<Match>,
     pub truncated: bool,
@@ -75,7 +74,7 @@ pub fn permission_requests(
     let search_path = input.path.clone().unwrap_or_else(|| ".".to_string());
     let absolute = tool_glob::resolve(cwd, &search_path);
     let mut out = tool_glob::external_request(project_directory, cwd, None, &absolute);
-    let mut metadata = vec![("root".to_string(), MessageJson::String(".".to_string()))];
+    let mut metadata = vec![("root".to_string(), crate::message::Json::String(".".to_string()))];
     metadata.extend(tool_glob::opt_text("path", &input.path));
     metadata.extend(tool_glob::opt_text("include", &input.include_));
     metadata.extend(tool_glob::opt_bool("literal", input.literal));
@@ -92,7 +91,7 @@ pub fn permission_requests(
 
 // ---------- minimal JSON reader for ripgrep --json rows ----------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Json {
     Null,
     Bool(bool),
@@ -110,6 +109,7 @@ pub fn parse_json(text: &str) -> Option<Json> {
     // OCaml raises Exit internally on any malformation and catches
     // it as None; here the recursive helpers return Option and
     // `?` plays the role of the raise.
+    #[derive(Drop)]
     struct Parser<'a> {
         text: &'a str,
         bytes: &'a [u8],
@@ -191,18 +191,18 @@ pub fn parse_json(text: &str) -> Option<Json> {
                             b'"' => buf.push(b'"'),
                             b'\\' => buf.push(b'\\'),
                             b'/' => buf.push(b'/'),
-                            bRtAny' => buf.push(0x08),
-                            bRtAny' => buf.push(0x0c),
-                            bRtAny' => buf.push(b'\n'),
-                            bRtAny' => buf.push(b'\r'),
-                            bRtAny' => buf.push(b'\t'),
-                            bRtAny' => {
+                            b'b' => buf.push(0x08),
+                            b'f' => buf.push(0x0c),
+                            b'n' => buf.push(b'\n'),
+                            b'r' => buf.push(b'\r'),
+                            b't' => buf.push(b'\t'),
+                            b'u' => {
                                 self.pos += 1;
                                 let code = self.hex4()?;
                                 if (0xd800..=0xdbff).contains(&code) {
                                     if self.pos + 6 <= self.bytes.len()
                                         && self.bytes[self.pos] == b'\\'
-                                        && self.bytes[self.pos + 1] == bRtAny'
+                                        && self.bytes[self.pos + 1] == b'u'
                                     {
                                         self.pos += 2;
                                         let low = self.hex4()?;
@@ -296,9 +296,9 @@ pub fn parse_json(text: &str) -> Option<Json> {
                     }
                 }
                 b'"' => Some(Json::String(self.parse_string()?)),
-                bRtAny' => self.expect("true", Json::Bool(true)),
-                bRtAny' => self.expect("false", Json::Bool(false)),
-                bRtAny' => self.expect("null", Json::Null),
+                b't' => self.expect("true", Json::Bool(true)),
+                b'f' => self.expect("false", Json::Bool(false)),
+                b'n' => self.expect("null", Json::Null),
                 _ => {
                     let start = self.pos;
                     while self.pos < self.bytes.len() {
@@ -307,7 +307,7 @@ pub fn parse_json(text: &str) -> Option<Json> {
                             || c == b'-'
                             || c == b'+'
                             || c == b'.'
-                            || c == bRtAny'
+                            || c == b'e'
                             || c == b'E')
                         {
                             break;
@@ -338,11 +338,11 @@ pub fn parse_json(text: &str) -> Option<Json> {
     }
 }
 
-pub fn field<RtAny>(name: &str, json: &Json) -> Option<&Json> {
+pub fn field<'a>(field_name: &str, json: &'a Json) -> Option<&'a Json> {
     match json {
         Json::Object(fields) => fields
             .iter()
-            .find(|(key, _)| key == name)
+            .find(|(key, _)| key == field_name)
             .map(|(_, value)| value),
         _ => None,
     }
@@ -357,7 +357,7 @@ pub fn as_string(json: &Json) -> Option<String> {
 
 pub fn as_int(json: &Json) -> Option<i64> {
     match json {
-        Json::Number(value) => Some(, value as i64),
+        Json::Number(value) => Some(*value as i64),
         _ => None,
     }
 }
@@ -400,7 +400,7 @@ pub fn raw_text(data: &Json) -> String {
         Some(Json::String(value)) => value.clone(),
         _ => match field("bytes", data) {
             Some(Json::String(value)) => {
-                crate::tool_bash::utf8_lossy(&base64_decode(value))
+                String::from_utf8_lossy(base64_decode(value).as_bytes()).into_owned() // Tool_bash.utf8_lossy; crate::tool_bash signature untyped yet
             }
             _ => String::new(),
         },

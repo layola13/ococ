@@ -1,863 +1,973 @@
 // Ported from lib/tui_message.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
-pub fn chip<T0, T1, T2, T3>(color: T0, theme: T1, label: T2, value: T3) /* RT-TODO: labelled/optional params */ {
-let accent =
-    crate::tui_theme::hue_get Theme.crate::tui_theme::hue.accent
-      (match theme.crate::tui_theme::mode { /* RT-TODO: match arms/close */ crate::tui_theme::Light => 300 | Dark => 200);
-  crate::tui_theme::style Color Theme.crate::tui_theme::background_raised_base
-    accent true (" " + label + " ")
-  + crate::tui_theme::style color theme.crate::tui_theme::text_muted
-      
-        (crate::tui_theme::decrease theme theme.crate::tui_theme::background_raised_base 1)
-      (" " + value + " ")
+use super::*;
+use super::ThinkingMode::*;
+use super::MarkdownMode::*;
+use super::Verbosity::*;
+use super::GroupingMode::*;
+use super::TurnTokensMode::*;
+use super::DiffView::*;
+use super::DiffWrap::*;
+use super::InlineNode::*;
+use super::TableAlign::*;
+use super::DiffRow::*;
+use super::GroupKind::*;
+use super::TranscriptNode::*;
+use super::AnchorTarget::*;
 
-/* find-view.tsx FindText over ui/link.tsx urlRanges: the user
-   prompt's http(s) URLs render in markdown.link, underlined.
-   The regex matches a lowercase http(s) scheme plus a run of
-   non-JS-whitespace excluding angle brackets, quotes and
-   backtick; trailing sentence punctuation/brackets strip (the
-   JS class [),.;:!?\\]] escapes the ], so a trailing backslash
-   itself stays in the href), and a match URL.canParse
-   rejects is dropped whole -- scanning resumes
-   after it, never inside it.  Applied per wrapped segment, so
-   a URL split by the wrap only styles the part that still
-   parses on its row. */
-}}
-pub fn user_text_rendered<T0, T1, T2, T3>(color: T0, theme: T1, bg: T2, segment: T3) /* RT-TODO: labelled/optional params */ {
-let n = string_length segment;
-  let plain = |text|
-    crate::tui_theme::style color theme.crate::tui_theme::text_base bg text;
-  let link = |text|
-    crate::tui_theme::style Color Theme.crate::tui_theme::markdown.link Bg
-      true text;
-  let scheme_len_at = |i|
-    if segment[i] != 'h' { 0
-    } else { if i + 8 <= n && string_sub segment i 8 = "https://" { 8
-    } else { if i + 7 <= n && string_sub segment i 7 = "http://" { 7
-    } else { 0;
-  let buf = buffer_create (n + 64);
-  let mut = |pos| 0;
-  let mut = |i| 0;
-  while i < n {
-    let scheme = scheme_len_at i;
-    if scheme == 0 { i += 1
-    } else { {
-      let mut = |stop| (i + scheme);
-      let mut = |scanning| true;
-      while scanning && stop < n {
-        let cp, len = decode_cp segment stop;
-        if
-          is_js_space_cp cp || cp = char_code '<' || cp = char_code '>'
-          || cp = char_code '"' || cp = char_code '\'' || cp = char_code '`'
-        then scanning = false
-        } else { stop: stop + len
-      };
-      if stop = i + scheme { i: stop
-      } else { {
-        let mut = |href_end| stop;
-        while
-          href_end > i
-          && string_contains "),.;:!?]" segment.[href_end - 1]
-        do
-          href_end -= 1
-        };
-        let href = string_sub segment i (href_end - i);
-        if parse_http_url href != None { {
-          if i > pos {
-            buffer_add_string buf
-              (plain (string_sub segment pos (i - pos)));
-          buffer_add_string buf (link href);
-          pos = href_end
-        };
-        i = stop
-}}
-  };
-  if pos < n {
-    buffer_add_string buf (plain (string_sub segment pos (n - pos)));
-  buffer_contents buf
-}}}}}}}}
-pub fn user_lines(color: _, true: _, theme: _, ui_theme: _, default: _, agent_colors: _, session_agent: _, new_designs: _, pending: _, false: _, hovered: _, find: _, width: _, message: _) /* RT-TODO: labelled/optional params */ {
-match message { /* RT-TODO: match arms/close */
-  crate::message::User { base; text; files; skills; _ } =>       /* UserMessage: files = deduplicateVisibleImages(files) --
-         an inline image repeated with the same mime/name/
-         description/mention text and payload chips once */
-      let files =
-        let mut = |seen| Vec::new();
-        option_value files ~default:Vec::new()
-        > list_filter (match _arg { /* RT-TODO: function arms/close */
-             crate::message::Object fields =>                  let mime =
-                   option_value (json_string fields "mime") ~default:"";
-                 let source_type =
-                   match list_assoc_opt "source" fields { /* RT-TODO: match arms/close */
-                   Some (crate::message::Object source) =>                        json_string source "type"
-                   _ => None;
-                 let mention =
-                   match list_assoc_opt "mention" fields { /* RT-TODO: match arms/close */
-                   Some (crate::message::Object mention) =>                        json_string mention "text"
-                   _ => None;
-                 if
-                   starts_with "image/" mime
-                   && source_type = Some "inline"
-                   && (match mention { /* RT-TODO: match arms/close */
-                       Some text => text != ""
-                       None => false)
-                 then
-                   let key =
-                     ( mime,
-                       json_string fields "name",
-                       json_string fields "description",
-                       mention,
-                       (match json_string fields "uri" { /* RT-TODO: match arms/close */
-                        Some _ as uri => uri
-                        None => json_string fields "data") );
-                   if list_mem key seen { false
-                   } else { {
-                     seen = key  /* RT-TODO: cons */ +  seen;
-                     true
-                   }
-                 } else { true
-             _ => true);
-      let skills = option_value skills ~default:Vec::new();
-      if js_trim text = "" && files = Vec::new() && skills = Vec::new() { Vec::new()
-      } else {
-        /* UserMessage: the inner padded box deepens on hover
-           (theme.decrease(background.raised)); the outer box and
-           its left border keep the raised surface */
-        let bg =
-          if hovered {
-            crate::tui_theme::decrease Theme
-              theme.crate::tui_theme::background_raised_base 1
-          } else { theme.crate::tui_theme::background_raised_base;
-        let border_fg =
-          if pending { theme.crate::tui_theme::border_base
-          } else {
-            agent_color_of theme ~new_designs ~agent_colors session_agent;
-        let inner = max 1 (width - 1 - 4);
-        let line = |visible, rendered|
-          styled ~color border_fg "┃"
-          + crate::tui_theme::style ~enabled:color ~bg
-              ("  " + rendered
-              + string_make (max 0 (inner - crate::tui::text_width visible)) ' '
-              + "  ");
-        let text_lines =
-          /* FindText renders the text as typed: a whitespace-only
-             prompt beside chips still takes its rows */
-          if text = "" { Vec::new()
-          } else {
-            /* FindText is a plain <text> column: leading
-               indentation of the prompt as typed is kept
-               (wrap_plain), not collapsed by word wrap */
-            wrap_plain inner text
-            > map_tail (|l|                    line l (user_text_rendered ~color ~theme ~bg l))
-            > |lines|             /* find-view.tsx FindText: prompt matches paint in
-               place (part "message") */
-            match find { /* RT-TODO: match arms/close */
-            Some find =>                 paint_find_lines ~color ~theme ~find
-                  ~message_id:base.id ~part_id:"message" lines
-            None => lines;
-        /* UserMessage chips: a flexWrap row (gap 1) per group,
-           paddingTop 1 above each group; chips pack side by side
-           and wrap at the inner width */
-        let chip_rows = |chips|
-          let /* RT-TODO: local rec fn */ pack rows cur cur_w = match _arg { /* RT-TODO: function arms/close */
-            Vec::new() =>                 list_rev
-                  (match cur { /* RT-TODO: match arms/close */
-                   Vec::new() => rows
-                   _ => list_rev cur  /* RT-TODO: cons */ +  rows)
-            (visible, rendered)  /* RT-TODO: cons */ +  rest =>                 let w = crate::tui::text_width visible;
-                if cur != Vec::new() && cur_w + 1 + w > inner {
-                  pack (list_rev cur  /* RT-TODO: cons */ +  rows) [ (visible, rendered) ] w rest
-                } else {
-                  pack rows ((visible, rendered)  /* RT-TODO: cons */ +  cur)
-                    (if cur = Vec::new() { w } else { cur_w + 1 + w }
-                    rest;
-          pack Vec::new() Vec::new() 0 chips
-          > map_tail (|row|                  line
-                   (string_concat " " (map_tail fst row))
-                   (string_concat " " (map_tail snd row)));
-        let skill_chips =
-          /* UserMessage chips every skill entry; a missing name
-             renders as an empty chip value, not no chip */
-          skills
-          > filter_map_tail (match _arg { /* RT-TODO: function arms/close */
-               crate::message::Object fields =>                    Some (option_value (json_string fields "name") ~default:"")
-               _ => None)
-          > map_tail (|name|                  ( " skill  " + name + " ",
-                   chip ~color ~theme ~label:"skill" ~value:name ))
-          > chip_rows;
-        let file_chips =
-          files
-          > filter_map_tail (match _arg { /* RT-TODO: function arms/close */
-               crate::message::Object fields =>                    let mime = option_value (json_string fields "mime") ~default:"";
-                   let label =
-                     if mime = "application/x-directory" { "dir" } else { "file";
-                   let name =
-                     match json_string fields "name" { /* RT-TODO: match arms/close */
-                     Some _ as v => v
-                     None => (
-                         /* file.name ?? (source.type === "uri"
-                            ? source.uri : "attachment") */
-                         match list_assoc_opt "source" fields { /* RT-TODO: match arms/close */
-                         Some (crate::message::Object source)
-                           when json_string source "type" = Some "uri" =>                              json_string source "uri"
-                         _ => Some "attachment");
-                   /* a uri source without a uri still chips, with
-                      an empty value */
-                   Some (label, option_value name ~default:"")
-               _ => None)
-          > map_tail (|(label, name)|                  ( " " + label + "  " + name + " ",
-                   chip ~color ~theme ~label ~value:name ))
-          > chip_rows;
-        let blank = line "" "";
-        let group = |rows| if rows = Vec::new() { Vec::new() } else { blank  /* RT-TODO: cons */ +  rows;
-        blank
-         /* RT-TODO: cons */ +  append_tail text_lines
-             (append_tail (group skill_chips)
-                (append_tail (group file_chips) [ blank ]))
-  _ => Vec::new()
-
-/* Copy affordance at the end of an assistant answer (user
-   request, not in the original): a muted copy glyph that
-   flips to a check after a click copies the message text. */
+pub fn chip(color: bool, theme: &crate::tui_theme::Tui_theme, label: &str, value: &str) -> String {
+    let accent = crate::tui_theme::hue_get(&theme.hue.accent,
+        match theme.mode { crate::tui_theme::Mode::Light => 300, crate::tui_theme::Mode::Dark => 200 });
+    crate::tui_theme::style(color, Some(theme.background_raised_base.clone()), Some(accent),
+        true, false, false, false, false, &(" ".to_string() + label + " "))
+        + &crate::tui_theme::style(color, Some(theme.text_muted.clone()),
+            Some(crate::tui_theme::decrease(theme.clone(), theme.background_raised_base.clone(), 1)),
+            false, false, false, false, false, &(" ".to_string() + value + " "))
 }
-/* RT-TODO: polymorphic variant type CopyIcon */ pub type CopyIcon = String;
-}}}}}}}}}}}}}}}}}}}}}
-pub fn error_message_text(e: _) {
-if e.message != "" { e.message
-  } else {
-    let opt = |key, value, fields|
-      match value { /* RT-TODO: match arms/close */ Some v => (key, v)  /* RT-TODO: cons */ +  fields | None => fields;
-    crate::json::to_string_pretty
-      (crate::json::Object
-         (("type", crate::json::String e.type_)
-           /* RT-TODO: cons */ +  ("message", crate::json::String e.message)
-           /* RT-TODO: cons */ +  opt "status"
-               (option_map
-                  (|v| crate::json::Number (string_of_int v))
-                  e.status)
-               (opt "response"
-                  (option_map
-                     (|body|                        crate::json::Object [ ("body", crate::json::String body) ])
-                     e.response_body)
-                  (opt "retryAfterMs"
-                     (option_map
-                        (|v| crate::json::Number (string_of_int v))
-                        e.retryAfterMs)
-                     Vec::new()))))
-}}}
-pub fn assistant_footer_lines(color: _, true: _, theme: _, ui_theme: _, default: _, agent_colors: _, session_agent: _, _: _, new_designs: _, model_name: _, model_names: _, duration: _, tokens_per_second: _, copy_icon: _, terminal_width: _, width: _, message: _) /* RT-TODO: labelled/optional params */ {
-/* AssistantFooter (routes/session/index.tsx): the model and
-     duration segments gate on ctx.terminal.width, not the
-     content width (ctx.width) the row wraps at -- with the
-     sidebar open the content column can sit in [28, 36) on a
-     wide terminal, where the original still shows both. */
-  let terminal_width = option_value terminal_width ~default:width;
-  match message { /* RT-TODO: match arms/close */
-  crate::message::Assistant
-      { base: msg_base; agent; model; error; retry; time_completed; _ } =>       /* Footer::update + Context::model_name
-         (routes/session/messages/footer.rs, list.rs) and
-         limit_notice (messages/errors.rs) resolve the name from
-         the message's own model in the catalog, never the
-         currently selected model: switching models must not
-         relabel earlier footers.  No catalog loaded yet (the
-         original's models default to empty) still falls back to
-         the message's own provider/id (footer) or bare id
-         (limit notice) -- the caller's selected-model label,
-         which may even read "<id> (unavailable)", never leaks
-         into another message's footer. */
-      let catalog_name =
-        list_find_map
-          (|(provider, id, name)|             if provider = model.providerID && id = model.id {
-              Some name
-            } else { None }
-          model_names;
-      let notice_model_name =
-        option_value catalog_name ~default:model.id;
-      let interrupted =
-        match error { /* RT-TODO: match arms/close */
-        Some e => e.message = "Step interrupted"
-        None => false;
-      let error_lines =
-        match error { /* RT-TODO: match arms/close */
-        Some e
-          when not interrupted && retry = None
-               && e.type_ = "provider.free-limit" =>             /* FreeLimitNotice (routes/session/index.tsx): the
-               retry-after is jittered on purpose, so no reset
-               time is shown */
-            let muted = styled ~color theme.crate::tui_theme::text_muted;
-            let base = styled ~color theme.crate::tui_theme::text_base;
-            /* FreeLimitNotice is a paddingLeft 3 column; its
-               plain <text> rows word-wrap at width - 3 */
-            let row = |text|
-              wrap_styled (max 1 (width - 3)) text
-              > map_tail (|segment| "   " + segment);
-            append_tail
-              (row (muted "You've used today's free messages."))
-              (append_tail
-                 (row
-                    (muted "Upgrade to OpenCode Go \u{2192} "
-                    + base "/connect"
-                    + muted " \u{00b7} Switch model \u{2192} "
-                    + base "/models"))
-                 [ "" ])
-        Some e when not interrupted && retry = None => (
-            /* component/usage.tsx UsageLimitNotice: marginLeft 2,
-               left SplitBorder, paddingLeft 1, paddingTop/Bottom
-               1; title base, body muted word-wrapped with the
-               model.list key in base, then each offered step's
-               label and link. Console serves the opencode and
-               opencode-go providers here (fromConsole); served
-               excludes Go itself. */
-            match
-              crate::tui_screens::limit_notice
-                ~from_console:
-                  (model.providerID = "opencode"
-                  || model.providerID = "opencode-go")
-                ~served:(model.providerID = "opencode")
-                ~model_name:notice_model_name
-                ~base_ms:
-                  (int64_to_float
-                     (option_value time_completed
-                        ~default:msg_base.crate::message::time_created))
-                e
-            with
-            Some notice =>                 let muted = styled ~color theme.crate::tui_theme::text_muted;
-                let base = styled ~color theme.crate::tui_theme::text_base;
-                let border =
-                  "  " + styled ~color theme.crate::tui_theme::border_base "┃";
-                let inner = max 1 (width - 4);
-                let rows = |text|
-                  wrap_styled inner text
-                  > list_map (|line| border + " " + line);
-                let body =
-                  muted notice.crate::tui_screens::notice_body
-                  +                   match notice.notice_key { /* RT-TODO: match arms/close */
-                  Some key => " " + base key + muted " to continue."
-                  None => "";
-                (border  /* RT-TODO: cons */ +  rows (base notice.notice_title))
-                + rows body
-                + list_concat_map
-                    (|(label, href)|                       (border  /* RT-TODO: cons */ +  rows (muted label)) + rows (base href))
-                    notice.notice_links
-                + [ border; "" ]
-            None =>                 (wrap (max 1 (width - 3))
-                   ("Error: " + error_message_text e)
-                > map_tail (|l|                        "   "
-                       + styled ~color
-                           theme.crate::tui_theme::text_feedback_error.base l))
-                + [ "" ])
-        _ => Vec::new();
-      let retry_lines =
-        match retry { /* RT-TODO: match arms/close */
-        Some retry =>             let seconds =
-              /* AssistantRetry: ceil((at - now) / 1000), floored
-                 at 0 */
-              let remaining =
-                int64_sub retry.at (crate::message::now_ms ());
-              if remaining <= 0L { 0
-              } else {
-                int64_to_int
-                  (int64_div (int64_add remaining 999L) 1000L);
-            (wrap (max 1 (width - 3))
-               (printf_sprintf
-                  "\u{26a0} %s \u{00b7} attempt %d \u{00b7} %s"
-                  (if seconds > 0 {
-                     printf_sprintf "Retrying in %ds" seconds
-                   } else { "Retry due" }
-                  retry.attempt retry.error.message)
-            > map_tail (|l|                    "   "
-                   + styled ~color
-                       theme.crate::tui_theme::text_feedback_warning.base l))
-            + [ "" ]
-        None => Vec::new();
-      let agent_fg =
-        if error != None { theme.crate::tui_theme::text_muted
-        } else { agent_color_of theme ~new_designs ~agent_colors agent;
-      let model_label =
-        option_value catalog_name
-          ~default:(model.providerID + "/" + model.id);
-      let muted = styled ~color theme.crate::tui_theme::text_muted;
-      let footer =
-        "   " + styled ~color agent_fg (titlecase agent)
-        + (if terminal_width >= 28 { muted (" · " + model_label)
-           } else { "" }
-        + (match duration { /* RT-TODO: match arms/close */
-           Some d
-             when d > 0 && (terminal_width < 28 || terminal_width >= 36) =>                muted (" · " + duration_ms d)
-           _ => "")
-        + (match tokens_per_second { /* RT-TODO: match arms/close */
-           Some value =>                muted (" · " + crate::tui_util::js_to_fixed_1 value + " tok/s")
-           None => "")
-        + (if interrupted { muted " · interrupted" } else { "" }
-        + (match copy_icon { /* RT-TODO: match arms/close */
-           Some `Copy => muted " \u{29c9} \u{21a9}"
-           Some `Check =>                styled ~color theme.crate::tui_theme::text_feedback_success.base
-                 " \u{2713}"
-               + muted " \u{21a9}"
-           None => "");
-      append_tail (append_tail error_lines retry_lines)
-        (wrap_styled (max 1 (width - 3))
-           (string_sub footer 3 (string_length footer - 3))
-        > map_tail (|l| "   " + l))
-  _ => Vec::new()
 
-/* util/locale.ts truncateWidth: ellipsis takes the last cell */
-}}}}}}}}}}}
-pub fn truncate_width(width: _, s: _) {
-if width <= 0 { ""
-  } else { if crate::tui::text_width s <= width { s
-  } else { if width = 1 { "…"
-  } else { crate::tui_util::take_width s (width - 1) + "…"
-
-/* config session.thinking defaults to "hide"
-   (routes/session/index.tsx thinkingMode) */
-}}
-pub fn reasoning_group_key(message_id: _, index: _) {
-message_id + ":" + string_of_int index
-}
-pub fn message_lines_flat(color: _, true: _, theme: _, ui_theme: _, default: _, thinking: _, ide: _, tps: _, expanded_reasoning: _, false: _, expanded_groups: _, markdown: _, endered: _, permission_tools: _, compaction_fold: _, compaction_expanded: _, compaction_hovered: _, notice_hovered: _, hovered_key: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, agent_colors: _, session_agent: _, new_designs: _, model_name: _, duration: _, tokens_per_second: _, copy_icon: _, diff_view: _, diff_wrap: _, pending: _, find: _, subagent_costs: _, model_names: _, subagent_running: _, directory: _, terminal_width: _, session_label: _, session_link_targets: _, file_link: _, file_link_targets: _, width: _, message: _) /* RT-TODO: labelled/optional params */ {
-match message { /* RT-TODO: match arms/close */
-  crate::message::User { base; _ } =>       user_lines ~color ~theme ~agent_colors ~session_agent ~new_designs
-        ~pending ~hovered:(hovered_key = Some ("user:" + base.id)) ?find
-        ~width message
-  crate::message::Assistant
-      { content; base; time_completed; finish; error; retry; _ } =>       let mut = |text_ordinal| 0;
-      let /* RT-TODO: local rec fn */ render index acc = match _arg { /* RT-TODO: function arms/close */
-        Vec::new() => concat_tail (list_rev acc)
-        crate::message::Reasoning _  /* RT-TODO: Cons */ +  _ As Rest
-          when thinking = Hide && not expanded_reasoning =>             let /* RT-TODO: local rec fn */ take group = match _arg { /* RT-TODO: function arms/close */
-              (crate::message::Reasoning _ as part)  /* RT-TODO: cons */ +  tail =>                   take (part  /* RT-TODO: cons */ +  group) tail
-              tail => (list_rev group, tail);
-            let group, tail = take Vec::new() rest;
-            let expanded =
-              list_mem (reasoning_group_key base.id index) expanded_groups;
-            let lines =
-              if expanded {
-                concat_map_tail
-                  (|part|                     reasoning_part_lines ~color ~theme ~thinking
-                      ~expanded:true ~markdown ~animations ~frame
-                      ?message_completed:time_completed
-                      ~message_created:base.time_created ~width part)
-                  group
-              } else {
-                reasoning_group_lines ~color ~theme ~animations ~frame
-                  ?message_completed:time_completed
-                  ~message_created:base.time_created ~width group;
-            render (index + list_length group) (lines  /* RT-TODO: cons */ +  acc) tail
-        crate::message::Text { text; _ }  /* RT-TODO: cons */ +  tail =>             let part_id = "text:" + string_of_int text_ordinal;
-            text_ordinal += 1;
-            render (index + 1)
-              (text_part_lines ~color ~theme ~mode:markdown ?find
-                 ~message_id:base.id ~part_id ?session_label
-                 ~session_link_targets ?file_link ~file_link_targets ~width
-                 text
-               /* RT-TODO: cons */ +  acc)
-              tail
-        (crate::message::Reasoning _ as part)  /* RT-TODO: cons */ +  tail =>             render (index + 1)
-              (reasoning_part_lines ~color ~theme ~thinking
-                 ~expanded:expanded_reasoning ~markdown ~animations ~frame
-                 ?message_completed:time_completed
-                 ~message_created:base.time_created ~width part
-               /* RT-TODO: cons */ +  acc)
-              tail
-        (crate::message::Tool { id; _ } as part)  /* RT-TODO: cons */ +  tail =>             render (index + 1)
-              (tool_part_lines ~color ~theme ~animations ~frame
-                 ~permission:(list_mem id permission_tools) ?diff_view
-                 ?diff_wrap ~subagent_costs ~model_names ~subagent_running
-                 ?directory ~expanded_keys:expanded_groups ?hovered_key
-                 ~width part
-               /* RT-TODO: cons */ +  acc)
-              tail
-        crate::message::Compaction_part _  /* RT-TODO: cons */ +  tail => render (index + 1) acc tail;
-      let parts = render 0 Vec::new() content;
-      let duration =
-        match (duration, time_completed) { /* RT-TODO: match arms/close */
-        Some _ as d, _ => d
-        None, Some completed =>             Some
-              (max 0
-                 (int64_to_int
-                    (int64_sub completed base.time_created)))
-        None, None => None;
-      /* rows.ts: footer row only for terminal steps
-         (finish truthy and not tool-calls/unknown, or error)
-         or retry; an empty finish is falsy, not terminal */
-      let terminal =
-        error != None
-        || match finish { /* RT-TODO: match arms/close */
-           Some ("tool-calls" | "unknown" | "") => false
-           Some _ => true
-           None => false;
-      if terminal || retry != None {
-        append_tail parts
-          (append_tail
-             (if parts = Vec::new() { Vec::new() } else { [ "" ] }
-             (assistant_footer_lines ~color ~theme ~agent_colors ~session_agent ~new_designs
-                ?model_name ~model_names
-                ?tokens_per_second:
-                  (if tps { tokens_per_second } else { None }
-                ?duration ?copy_icon ?terminal_width ~width message))
-      } else { parts
-  crate::message::AgentSelected { agent; previous; _ } =>       let text =
-        match previous { /* RT-TODO: match arms/close */
-        /* SessionSwitchMessageV2: previous must be truthy, so an
-           empty previous reads as no previous agent */
-        Some prev when prev != "" && prev != agent =>             printf_sprintf "Switched agent from %s to %s" (titlecase prev)
-              (titlecase agent)
-        _ => "Switched agent to " + titlecase agent;
-      /* SessionSwitchMessageV2: paddingLeft 3, the text word-wraps
-         in that column */
-      wrap (max 1 (width - 3)) text
-      > map_tail (|l|              "   " + styled ~color theme.crate::tui_theme::text_muted l)
-  crate::message::ModelSelected { model; previous; _ } =>       /* util/model.ts switchLabel: the catalog display name when
-         the model is known (variant in parentheses, "default"
-         suppressed), else the provider/id/variant reference */
-      let to_ref (m : crate::message::model_ref) : crate::tui_util::model_ref =
-        {
-          provider_id = m.providerID;
-          model_id = m.id;
-          variant = m.variant;
-        };
-      let text =
-        crate::tui_util::switch_label ~Models:model_names
-          ?previous:(option_map to_ref previous) (to_ref model);
-      wrap (max 1 (width - 3)) text
-      > map_tail (|l|              "   " + styled ~color theme.crate::tui_theme::text_muted l)
-  crate::message::System { description; _ } =>       let text = option_value description ~default:"Instructions updated";
-      inline_tool_row ~color ~theme ~width ~icon:"◈" ~pending:"Notice"
-        ~complete:true text
-  crate::message::Synthetic { base; description; _ } =>       /* SessionNoticeMessageV2: background completions render
-         "↳ Shell finished · <command>" (info; error red,
-         cancelled warning), other synthetics the Notice row. */
-      let metadata = option_value base.crate::message::metadata ~default:Vec::new();
-      let meta = |key|
-        match list_assoc_opt key metadata { /* RT-TODO: match arms/close */
-        Some (crate::message::String value) => Some value
-        _ => None;
-      let text = option_value description ~default:"";
-      (match meta "source" { /* RT-TODO: match arms/close */
-       Some (("subagent" | "shell" | "codemode") as source) =>            let state = meta "state";
-           let actor =
-             match source { /* RT-TODO: match arms/close */
-             "shell" => "Shell"
-             "codemode" => "Script"
-             _ => titlecase (option_value (meta "agent") ~default:"Subagent");
-           let status =
-             match state { /* RT-TODO: match arms/close */
-             Some "completed" => "finished"
-             Some "error" => "failed"
-             Some other => other
-             None => "finished";
-           /* SessionNoticeMessageV2 heading for every completion
-              source: "↳ Actor Finished" When Completed, Else
-              "! Actor <status>" (a missing state reads finished
-              but still takes "!") */
-           let heading =
-             (if state = Some "completed" { "↳ " } else { "! " }
-             + actor + " " + status;
-           let description =
-             match source { /* RT-TODO: match arms/close */
-             "codemode" => option_value (meta "jobID") ~default:""
-             "shell" => js_trim (collapse_whitespace text)
-             _ => text;
-           /* suffix is unconditional: Locale.truncateWidth of
-              separator ^ description, even when empty */
-           let suffix =
-             truncate_width
-               (max 0 (width - 3 - crate::tui::text_width heading))
-               (" · " + description);
-           /* SessionNoticeMessageV2 color(): error and cancelled
-              outrank the hover; the heading takes text.base
-              under the pointer only with a childID to navigate
-              to (onMouseOver sets hover only then, so a shell /
-              codemode notice never hovers), else info.  The
-              muted suffix never hovers. */
-           let fg =
-             match state { /* RT-TODO: match arms/close */
-             Some "error" => theme.crate::tui_theme::text_feedback_error.base
-             Some "cancelled" => theme.crate::tui_theme::text_feedback_warning.base
-             _
-               when notice_hovered && source = "subagent"
-                    && (match meta "childID" { /* RT-TODO: match arms/close */
-                        Some child => child != ""
-                        None => false) =>                  theme.crate::tui_theme::text_base
-             _ => theme.crate::tui_theme::text_feedback_info.base;
-           [
-             "   " + styled ~color fg heading
-             + styled ~color theme.crate::tui_theme::text_muted suffix;
-           ]
-       _ =>            /* SessionNoticeMessageV2 fallback row renders even
-              with empty text */
-           inline_tool_row ~color ~theme ~width
-             ~icon:(if meta "source" = Some "goal" { "◎" } else { "◈" }
-             ~pending:"Notice" ~complete:true text)
-  crate::message::Idle { error; _ } => (
-      match error { /* RT-TODO: match arms/close */
-      Some e =>           wrap (max 1 (width - 3)) ("Error: " + error_message_text e)
-          > map_tail (|l|                  "   "
-                 + styled ~color theme.crate::tui_theme::text_feedback_error.base
-                     l)
-      None => Vec::new())
-  crate::message::LocationSwitched { location; _ } =>       /* SessionSwitchMessageV2 location branch: paddingLeft 3,
-         muted arrow label, info-colored directory, word-wrapped
-         in the padded column */
-      wrap_styled (max 1 (width - 3))
-        (styled ~color theme.crate::tui_theme::text_muted
-           "\xe2\x86\xb3 Moved to "
-        + styled ~color theme.crate::tui_theme::text_feedback_info.base
-            location.directory)
-      > map_tail (|l| "   " + l)
-  crate::message::Skill { name; _ } =>       /* SessionSkillMessage: InlineToolRow icon ->, muted */
-      inline_tool_row ~color ~theme ~width ~icon:"\xe2\x86\x92" ~pending:"Skill"
-        ~complete:true ("Skill " + name)
-  crate::message::Shell { base; command; status; exit; output; shellID; _ } =>       /* ShellMessage -> ShellDisplay: command block, output
-         collapsed, status error line; while running the output
-         polls live by shell ID like the tool part */
-      let shell_expanded =
-        list_mem ("shellmsg " + base.id) expanded_groups;
-      let live_running, live_output, live_earlier =
-        if status = "running" && shellID != "" {
-          shell_live_output ~shell_id:shellID ~background:false
-            ~expanded:shell_expanded
-        } else { (false, None, 0);
-      let running = status = "running" || live_running;
-      let error =
-        if status = "killed" { Some (crate::i18n::tr "Command cancelled")
-        } else { if status = "timeout" { Some "Command timed out"
+// find-view.tsx FindText over ui/link.tsx urlRanges: the user
+// prompt's http(s) URLs render in markdown.link, underlined.
+// The regex matches a lowercase http(s) scheme plus a run of
+// non-JS-whitespace excluding angle brackets, quotes and
+// backtick; trailing sentence punctuation/brackets strip (the
+// JS class [),.;:!?\]] escapes the ], so a trailing backslash
+// itself stays in the href), and a match URL.canParse
+// rejects is dropped whole -- scanning resumes
+// after it, never inside it.  Applied per wrapped segment, so
+// a URL split by the wrap only styles the part that still
+// parses on its row.
+pub fn user_text_rendered(color: bool, theme: &crate::tui_theme::Tui_theme, bg: crate::tui_theme::Color, segment: &str) -> String {
+    let n = string_length(segment);
+    let bytes = segment.as_bytes();
+    let plain = |text: &str| -> String {
+        crate::tui_theme::style(color, Some(theme.text_base.clone()), Some(bg.clone()),
+            false, false, false, false, false, text)
+    };
+    let link = |text: &str| -> String {
+        crate::tui_theme::style(color, Some(theme.markdown.link.clone()), Some(bg.clone()),
+            false, false, false, true, false, text)
+    };
+    let scheme_len_at = |i: i64| -> i64 {
+        if bytes[i as usize] != b'h' {
+            0
+        } else if i + 8 <= n && string_sub(segment, i, 8) == "https://" {
+            8
+        } else if i + 7 <= n && string_sub(segment, i, 7) == "http://" {
+            7
         } else {
-          match exit { /* RT-TODO: match arms/close */
-          Some code when code != 0. =>               Some
-                (printf_sprintf "Command exited with code %s"
-                   (crate::json::js_number_text code))
-          _ => None;
-      let shown =
-        normalize_line_endings ((if running { "" } else { "$ ") + command);
-      let writing = command = "";
-      let out =
-        normalize_line_endings
-          (crate::tui_util::strip_ansi
-             (js_trim
-                (match live_output { /* RT-TODO: match arms/close */
-                 Some live => live
-                 None => (
-                     match output { /* RT-TODO: match arms/close */ Some o => o.output | None => ""))));
-      /* ShellMessage -> ShellDisplay: always expandable (it
-         carries a shell ID); clicking toggles the full
-         command/output, word-wrapped, like the shell tool */
-      let collapsed_input, collapsed_output, _overflow =
-        if shell_expanded { (shown, out, false)
+            0
+        }
+    };
+    let mut buf = buffer_create(n + 64);
+    let mut pos = 0i64;
+    let mut i = 0i64;
+    while i < n {
+        let scheme = scheme_len_at(i);
+        if scheme == 0 {
+            i += 1;
         } else {
-          crate::tui_util::collapse_shell_output Shown Out 10
-            (10 * max 20 (width - 8 - if running { 2 } else { 0));
-      let collapsed_output =
-        if shell_expanded { collapsed_output
-        } else { fix_earlier_label live_earlier collapsed_output;
-      let command_lines =
-        if writing {
-          [
-            ( "Writing command\u{2026}",
-              if running {
-                spinner_line ~color ~theme ~animations ~frame
-                  ~fg:theme.crate::tui_theme::text_base "Writing command\u{2026}"
-              } else {
-                styled ~color theme.crate::tui_theme::text_muted
-                  "Writing command\u{2026}" );
-          ]
-        } else {
-          (if shell_expanded {
-             wrap (max 1 (width - if running { 7 } else { 5) }
-               collapsed_input
-           } else {
-             char_wrap (max 1 (width - if running { 7 } else { 5) }
-               collapsed_input)
-          > filteri_tail (|i _| shell_expanded || i < 2)
-          > mapi_tail (|i l|                  ( l,
-                   if running && i = 0 {
-                     spinner_line ~color ~theme ~animations ~frame
-                       ~fg:theme.crate::tui_theme::text_base l
-                   } else { styled ~color theme.crate::tui_theme::text_base l ));
-      let output_lines =
-        if writing || collapsed_output = "" { Vec::new()
-        } else {
-          ("", "")
-           /* RT-TODO: cons */ +  (wrap_plain (width - 5) collapsed_output
-              > plain_body ~color ~theme ~fg:theme.crate::tui_theme::text_muted);
-      let error_lines =
-        match error { /* RT-TODO: match arms/close */
-        None => Vec::new()
-        Some message =>             ("", "")
-             /* RT-TODO: cons */ +  plain_body ~color ~theme
-                 ~fg:theme.crate::tui_theme::text_feedback_error.base
-                 (wrap (max 1 (width - 5)) message);
-      block_tool_lines ~color ~theme ~width
-        ~hovered:(hovered_key = Some ("shellmsg " + base.id))
-        (append_tail (append_tail command_lines output_lines) error_lines)
-  crate::message::Compaction { base; status; _ } =>       /* CompactionMessage: centered divider with label, usage,
-         then the summary markdown (paddingLeft 3) */
-      let cancelled, failed, label, summary, tokens =
-        match status { /* RT-TODO: match arms/close */
-        crate::message::Compaction_running { summary } =>             (false, false, "Compaction", summary, None)
-        crate::message::Compaction_completed
-            { summary; tokens; native_messages; _ } =>             ( false,
-              false,
-              (if native_messages != None { "Provider compaction"
-               } else { "Compaction"),
-              summary,
-              tokens )
-        crate::message::Compaction_failed { error; tokens; _ } =>             let cancelled = error.type_ = "aborted";
-            ( cancelled,
-              not cancelled,
-              "Compaction",
-              (if cancelled { "" } else { error.message),
-              tokens );
-      /* cxu save mode: the divider names the cheap model that
-         actually summarized; non-save compactions render
-         exactly as the original. */
-      let save_model =
-        match status { /* RT-TODO: match arms/close */
-        crate::message::Compaction_completed _ => (
-            match option_bind base.metadata (list_assoc_opt "saveModel") { /* RT-TODO: match arms/close */
-            Some (crate::message::String model) when model != "" =>                 " \u{00b7} $ " + model
-            _ => "")
-        _ => "";
-      let usage =
-        match (status, tokens) { /* RT-TODO: match arms/close */
-        crate::message::Compaction_running _, _ | _, None => ""
-        _, Some tokens =>             let input =
-              tokens.crate::message::input + tokens.cache_read
-              + tokens.cache_write;
-            let output = tokens.output + tokens.reasoning;
-            if input + output <= 0. { ""
+            let mut stop = i + scheme;
+            while stop < n {
+                let (cp, len) = decode_cp(segment, stop);
+                if is_js_space_cp(cp) || cp == '<' as i64 || cp == '>' as i64
+                    || cp == '"' as i64 || cp == '\'' as i64 || cp == '`' as i64
+                {
+                    break;
+                }
+                stop += len;
+            }
+            if stop == i + scheme {
+                i = stop;
             } else {
-              printf_sprintf " \u{00b7} %s in \u{00b7} %s out"
-                (crate::tui_util::locale_number input)
-                (crate::tui_util::locale_number output);
-      /* compaction_fold experiment (routes/session
-         CompactionMessage): only a finished summary folds;
-         +/- marks the disclosure, a running one streams and a
-         failure shows its error. */
-      let foldable =
-        compaction_fold
-        &&
-        match status { /* RT-TODO: match arms/close */
-        crate::message::Compaction_completed { summary; _ } =>             js_trim summary != ""
-        _ => false;
-      let icon =
-        if foldable { if compaction_expanded { "− " } else { "+ "
-        } else {
-          match status { /* RT-TODO: match arms/close */
-          crate::message::Compaction_running _ =>               /* spinner frames unless animations are off (⋯) */
-              (if animations { spinner_frame frame } else { "⋯") + " "
-          crate::message::Compaction_failed _ when failed => "✗ "
-          _ => "";
-      /* CompactionMessage matches(): a folded summary holding
-         Find matches badges them on the divider ("· N match"
-         on the find-match background); expanded shows none. */
-      let find_matches =
-        if foldable && not compaction_expanded {
-          match find { /* RT-TODO: match arms/close */
-          Some find =>               option_value (list_assoc_opt base.id find.fv_counts)
-                ~default:0
-          None => 0
-        } else { 0;
-      let badge =
-        if find_matches = 0 { ""
-        } else {
-          printf_sprintf "%d %s" find_matches
-            (if find_matches = 1 { "match" } else { "matches");
-      let center =
-        " " + icon + label
-        + (if cancelled { " \u{00b7} cancelled" } else { "" }
-        + save_model + usage
-        + (if badge = "" { "" } else { " \u{00b7} " + badge }
-        + " ";
-      let fg =
-        if failed { theme.crate::tui_theme::text_feedback_error.base
-        } else { theme.crate::tui_theme::text_muted;
-      /* CompactionMessage labelColor: a foldable divider under
-         the pointer takes text.base for its +/-, label, usage
-         and match badge; the rules and the cancelled segment
-         keep color(), and a non-foldable divider never hovers */
-      let label_fg =
-        if foldable && compaction_hovered { theme.crate::tui_theme::text_base
-        } else { fg;
-      let side = max 0 ((width - crate::tui::text_width center) / 2);
-      let rule = |n| string_concat "" (list_init n (|_| "─"));
-      let divider =
-        if label_fg = fg {
-          /* resting paint is one run, as before */
-          if badge = "" {
-            styled ~color fg
-              (rule side + center
-              + rule (max 0 (width - side - crate::tui::text_width center)))
-          } else {
-            let prefix =
-              " " + icon + label
-              + (if cancelled { " \u{00b7} cancelled" } else { "" }
-              + save_model + usage + " \u{00b7} ";
-            styled ~color fg (rule side + prefix)
-            + crate::tui_theme::style ~enabled:color ~fg
-                ~bg:theme.crate::tui_theme::find_background_match badge
-            + styled ~color fg
-                (" "
-                + rule (max 0 (width - side - crate::tui::text_width center)))
-        } else {
-          styled ~color fg (rule side)
-          + styled ~color label_fg (" " + icon + label)
-          + styled ~color fg
-              (if cancelled { " \u{00b7} cancelled" } else { "" }
-          + styled ~color label_fg (save_model + usage)
-          + (if badge = "" { ""
-             } else {
-               styled ~color label_fg " \u{00b7} "
-               + crate::tui_theme::style ~enabled:color ~fg:label_fg
-                   ~bg:theme.crate::tui_theme::find_background_match badge)
-          + styled ~color fg
-              (" "
-              + rule (max 0 (width - side - crate::tui::text_width center)));
-      let summary = js_trim summary;
-      if summary = "" || (foldable && not compaction_expanded) {
-        [ divider ]
-      } else {
-        let body =
-          divider  /* RT-TODO: cons */ +  ""
-           /* RT-TODO: cons */ +  indent3
-               /* CompactionBody conceal follows markdownMode */
-               (markdown_lines ~color ~theme ~mode:markdown ?session_label
-                  ~session_link_targets ?file_link ~file_link_targets
-                  ~width:(max 1 (width - 3)) summary
-               > |lines|                match find { /* RT-TODO: match arms/close */
-               Some find =>                    paint_find_lines ~color ~theme ~find
-                     ~message_id:base.id ~part_id:"message" lines
-               None => lines);
-        /* Copy affordance at the summary's end, same glyph row
-           as an assistant answer's footer (user request
-           2026-12-31: the compaction summary lacked it). Only a
-           finished summary carries it -- a running one is still
-           streaming, a folded one shows no body to end, and a
-           failure's error text is not a summary. */
-        match (status, copy_icon) { /* RT-TODO: match arms/close */
-        crate::message::Compaction_completed _, Some icon =>             let muted = styled ~color theme.crate::tui_theme::text_muted;
-            let row =
-              "   "
-              +               match icon { /* RT-TODO: match arms/close */
-              `Copy => muted "\u{29c9} \u{21a9}"
-              `Check =>                   styled ~color
-                    theme.crate::tui_theme::text_feedback_success.base
-                    "\u{2713}"
-                  + muted " \u{21a9}";
-            append_tail body [ ""; row ]
-        _ => body
-
-/* routes/session/index.tsx RevertMessage: staged-revert block
-   after the visible rows -- marginTop 1, left SplitBorder in
-   background.raised, raised panel padded 1/2, reverted user
-   count, changed files (statusLabel A/M/D, FilePath, +add/-del),
-   redo hint. [files] is (file, status, additions, deletions). */
+                let mut href_end = stop;
+                while href_end > i
+                    && string_contains("),.;:!?]", bytes[(href_end - 1) as usize])
+                {
+                    href_end -= 1;
+                }
+                let href = string_sub(segment, i, href_end - i);
+                if parse_http_url(&href).is_some() {
+                    if i > pos {
+                        buffer_add_string(&mut buf, &plain(&string_sub(segment, pos, i - pos)));
+                    }
+                    buffer_add_string(&mut buf, &link(&href));
+                    pos = href_end;
+                }
+                i = stop;
+            }
+        }
+    }
+    if pos < n {
+        buffer_add_string(&mut buf, &plain(&string_sub(segment, pos, n - pos)));
+    }
+    buffer_contents(&buf)
 }
 
-}}}}}}}}}}}}}}}}}}}}
-}}}}}}}}
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+pub fn user_lines(color: bool, theme: &crate::tui_theme::Tui_theme, agent_colors: Vec<(String, Option<String>)>, session_agent: &str, new_designs: bool, pending: bool, hovered: bool, find: Option<&FindView>, width: i64, message: &crate::message::Message) -> Vec<String> {
+    match message {
+        crate::message::T::User { base, text, files, skills, .. } => {
+            // UserMessage: files = deduplicateVisibleImages(files) --
+            // an inline image repeated with the same mime/name/
+            // description/mention text and payload chips once
+            let mut seen: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>)> = Vec::new();
+            let input_files = match files { Some(v) => v.clone(), None => Vec::new() };
+            let mut files: Vec<crate::message::Json> = Vec::new();
+            for file in input_files {
+                let keep = match &file {
+                    crate::message::Json::Object(fields) => {
+                        let mime = json_string(fields, "mime").unwrap_or_default();
+                        let source_type = match list_assoc_opt("source".to_string(), fields.clone()) {
+                            Some(crate::message::Json::Object(source)) => json_string(&source, "type"),
+                            _ => None,
+                        };
+                        let mention = match list_assoc_opt("mention".to_string(), fields.clone()) {
+                            Some(crate::message::Json::Object(mention)) => json_string(&mention, "text"),
+                            _ => None,
+                        };
+                        if starts_with("image/", &mime)
+                            && source_type.as_deref() == Some("inline")
+                            && matches!(&mention, Some(text) if text != "")
+                        {
+                            let key = (mime,
+                                json_string(fields, "name"),
+                                json_string(fields, "description"),
+                                mention,
+                                match json_string(fields, "uri") {
+                                    Some(uri) => Some(uri),
+                                    None => json_string(fields, "data"),
+                                });
+                            if seen.contains(&key) {
+                                false
+                            } else {
+                                seen.push(key);
+                                true
+                            }
+                        } else {
+                            true
+                        }
+                    }
+                    _ => true,
+                };
+                if keep {
+                    files.push(file);
+                }
+            }
+            let skills = match skills { Some(v) => v.clone(), None => Vec::new() };
+            if js_trim(text) == "" && files.is_empty() && skills.is_empty() {
+                return Vec::new();
+            }
+            // UserMessage: the inner padded box deepens on hover
+            // (theme.decrease(background.raised)); the outer box and
+            // its left border keep the raised surface
+            let bg = if hovered {
+                crate::tui_theme::decrease(theme.clone(), theme.background_raised_base.clone(), 1)
+            } else {
+                theme.background_raised_base.clone()
+            };
+            let border_fg = if pending {
+                theme.border_base.clone()
+            } else {
+                agent_color_of(theme, new_designs, agent_colors, session_agent)
+            };
+            let inner = max(1, width - 1 - 4);
+            let line = |visible: &str, rendered: &str| -> String {
+                styled(color, border_fg.clone(), "┃")
+                    + &crate::tui_theme::style(color, None, Some(bg.clone()),
+                        false, false, false, false, false,
+                        &("  ".to_string() + rendered
+                            + &string_make(max(0, inner - crate::tui::text_width(visible)), b' ')
+                            + "  "))
+            };
+            // FindText renders the text as typed: a whitespace-only
+            // prompt beside chips still takes its rows
+            let text_lines: Vec<String> = if text == "" {
+                Vec::new()
+            } else {
+                // FindText is a plain <text> column: leading
+                // indentation of the prompt as typed is kept
+                // (wrap_plain), not collapsed by word wrap
+                let lines: Vec<String> = wrap_plain(inner, text).into_iter()
+                    .map(|l| line(&l, &user_text_rendered(color, theme, bg.clone(), &l)))
+                    .collect();
+                // find-view.tsx FindText: prompt matches paint in
+                // place (part "message")
+                match find {
+                    Some(find) => paint_find_lines(color, theme, find, &base.id, "message", lines),
+                    None => lines,
+                }
+            };
+            // UserMessage chips: a flexWrap row (gap 1) per group,
+            // paddingTop 1 above each group; chips pack side by side
+            // and wrap at the inner width
+            let chip_rows = |chips: Vec<(String, String)>| -> Vec<String> {
+                let mut rows: Vec<Vec<(String, String)>> = Vec::new();
+                let mut cur: Vec<(String, String)> = Vec::new();
+                let mut cur_w = 0i64;
+                for (visible, rendered) in chips {
+                    let w = crate::tui::text_width(&visible);
+                    if !cur.is_empty() && cur_w + 1 + w > inner {
+                        rows.push(std::mem::take(&mut cur));
+                        cur.push((visible, rendered));
+                        cur_w = w;
+                    } else {
+                        cur_w = if cur.is_empty() { w } else { cur_w + 1 + w };
+                        cur.push((visible, rendered));
+                    }
+                }
+                if !cur.is_empty() {
+                    rows.push(cur);
+                }
+                rows.into_iter().map(|row| {
+                    let visible = row.iter().map(|(v, _)| v.clone()).collect::<Vec<_>>().join(" ");
+                    let rendered = row.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>().join(" ");
+                    line(&visible, &rendered)
+                }).collect()
+            };
+            // UserMessage chips every skill entry; a missing name
+            // renders as an empty chip value, not no chip
+            let skill_chips = chip_rows(skills.iter().filter_map(|skill| match skill {
+                crate::message::Json::Object(fields) =>
+                    Some(json_string(fields, "name").unwrap_or_default()),
+                _ => None,
+            }).map(|name| {
+                (" skill  ".to_string() + &name + " ",
+                 chip(color, theme, "skill", &name))
+            }).collect());
+            let file_chips = chip_rows(files.iter().filter_map(|file| match file {
+                crate::message::Json::Object(fields) => {
+                    let mime = json_string(fields, "mime").unwrap_or_default();
+                    let label = if mime == "application/x-directory" { "dir" } else { "file" };
+                    let name = match json_string(fields, "name") {
+                        Some(v) => Some(v),
+                        None => match list_assoc_opt("source".to_string(), fields.clone()) {
+                            // file.name ?? (source.type === "uri"
+                            // ? source.uri : "attachment")
+                            Some(crate::message::Json::Object(source))
+                                if json_string(&source, "type").as_deref() == Some("uri") =>
+                                json_string(&source, "uri"),
+                            _ => Some("attachment".to_string()),
+                        },
+                    };
+                    // a uri source without a uri still chips, with
+                    // an empty value
+                    Some((label.to_string(), name.unwrap_or_default()))
+                }
+                _ => None,
+            }).map(|(label, name)| {
+                (" ".to_string() + &label + "  " + &name + " ",
+                 chip(color, theme, &label, &name))
+            }).collect());
+            let blank = line("", "");
+            let mut out = vec![blank.clone()];
+            out.extend(text_lines);
+            if !skill_chips.is_empty() {
+                out.push(blank.clone());
+                out.extend(skill_chips);
+            }
+            if !file_chips.is_empty() {
+                out.push(blank.clone());
+                out.extend(file_chips);
+            }
+            out.push(blank);
+            out
+        }
+        _ => Vec::new(),
+    }
 }
+
+// messages/errors.rs message(): the message, or the whole
+// structured error as pretty JSON when it is empty
+pub fn error_message_text(e: &crate::message::Error) -> String {
+    if e.message != "" {
+        return e.message.clone();
+    }
+    let mut fields = vec![
+        ("type".to_string(), crate::json::Json::String(e.type_.clone())),
+        ("message".to_string(), crate::json::Json::String(e.message.clone())),
+    ];
+    if let Some(v) = e.status {
+        fields.push(("status".to_string(), crate::json::Json::Number(string_of_int(v))));
+    }
+    if let Some(body) = &e.response_body {
+        fields.push(("response".to_string(), crate::json::Json::Object(
+            vec![("body".to_string(), crate::json::Json::String(body.clone()))])));
+    }
+    if let Some(v) = e.retryAfterMs {
+        fields.push(("retryAfterMs".to_string(), crate::json::Json::Number(string_of_int(v))));
+    }
+    crate::json::to_string_pretty(&crate::json::Json::Object(fields))
 }
+
+pub fn assistant_footer_lines(color: bool, theme: &crate::tui_theme::Tui_theme, agent_colors: Vec<(String, Option<String>)>, new_designs: bool, model_names: &Vec<(String, String, String)>, duration: Option<i64>, tokens_per_second: Option<f64>, copy_icon: Option<(&str, ())>, terminal_width: Option<i64>, width: i64, message: &crate::message::Message) -> Vec<String> {
+    // AssistantFooter (routes/session/index.tsx): the model and
+    // duration segments gate on ctx.terminal.width, not the
+    // content width (ctx.width) the row wraps at -- with the
+    // sidebar open the content column can sit in [28, 36) on a
+    // wide terminal, where the original still shows both.
+    let terminal_width = terminal_width.unwrap_or(width);
+    match message {
+        crate::message::T::Assistant { base: msg_base, agent, model, error, retry, time_completed, .. } => {
+            // Footer::update + Context::model_name
+            // (routes/session/messages/footer.rs, list.rs) and
+            // limit_notice (messages/errors.rs) resolve the name from
+            // the message's own model in the catalog, never the
+            // currently selected model: switching models must not
+            // relabel earlier footers.  No catalog loaded yet (the
+            // original's models default to empty) still falls back to
+            // the message's own provider/id (footer) or bare id
+            // (limit notice) -- the caller's selected-model label,
+            // which may even read "<id> (unavailable)", never leaks
+            // into another message's footer.
+            let catalog_name = model_names.iter()
+                .find(|(provider, id, _)| *provider == model.providerID && *id == model.id)
+                .map(|(_, _, name)| name.clone());
+            let notice_model_name = catalog_name.clone().unwrap_or_else(|| model.id.clone());
+            let interrupted = match error {
+                Some(e) => e.message == "Step interrupted",
+                None => false,
+            };
+            let muted = |text: &str| styled(color, theme.text_muted.clone(), text);
+            let base = |text: &str| styled(color, theme.text_base.clone(), text);
+            let error_lines: Vec<String> = match error {
+                Some(e) if !interrupted && retry.is_none()
+                    && e.type_ == "provider.free-limit" =>
+                {
+                    // FreeLimitNotice (routes/session/index.tsx): the
+                    // retry-after is jittered on purpose, so no reset
+                    // time is shown.
+                    // FreeLimitNotice is a paddingLeft 3 column; its
+                    // plain <text> rows word-wrap at width - 3
+                    let row = |text: String| -> Vec<String> {
+                        wrap_styled(max(1, width - 3), &text)
+                            .into_iter().map(|segment| "   ".to_string() + &segment).collect()
+                    };
+                    let mut out = row(muted("You've used today's free messages."));
+                    out.extend(row(muted("Upgrade to OpenCode Go \u{2192} ")
+                        + &base("/connect")
+                        + &muted(" \u{b7} Switch model \u{2192} ")
+                        + &base("/models")));
+                    out.push(String::new());
+                    out
+                }
+                Some(e) if !interrupted && retry.is_none() => {
+                    // component/usage.tsx UsageLimitNotice: marginLeft 2,
+                    // left SplitBorder, paddingLeft 1, paddingTop/Bottom
+                    // 1; title base, body muted word-wrapped with the
+                    // model.list key in base, then each offered step's
+                    // label and link. Console serves the opencode and
+                    // opencode-go providers here (fromConsole); served
+                    // excludes Go itself.
+                    match crate::tui_screens::limit_notice(
+                        model.providerID == "opencode" || model.providerID == "opencode-go",
+                        model.providerID == "opencode",
+                        &notice_model_name,
+                        time_completed.unwrap_or(msg_base.time_created) as f64,
+                        e,
+                    ) {
+                        Some(notice) => {
+                            let border = "  ".to_string()
+                                + &styled(color, theme.border_base.clone(), "┃");
+                            let inner = max(1, width - 4);
+                            let rows = |text: String| -> Vec<String> {
+                                wrap_styled(inner, &text).into_iter()
+                                    .map(|line| border.clone() + " " + &line).collect()
+                            };
+                            let body = muted(&notice.notice_body)
+                                + &match &notice.notice_key {
+                                    Some(key) => " ".to_string() + &base(key) + &muted(" to continue."),
+                                    None => String::new(),
+                                };
+                            let mut out = vec![border.clone()];
+                            out.extend(rows(base(&notice.notice_title)));
+                            out.extend(rows(body));
+                            for (label, href) in &notice.notice_links {
+                                out.push(border.clone());
+                                out.extend(rows(muted(label)));
+                                out.extend(rows(base(href)));
+                            }
+                            out.push(border);
+                            out.push(String::new());
+                            out
+                        }
+                        None => {
+                            let mut out: Vec<String> = wrap(max(1, width - 3),
+                                &("Error: ".to_string() + &error_message_text(e)))
+                                .into_iter()
+                                .map(|l| "   ".to_string()
+                                    + &styled(color, theme.text_feedback_error.base.clone(), &l))
+                                .collect();
+                            out.push(String::new());
+                            out
+                        }
+                    }
+                }
+                _ => Vec::new(),
+            };
+            let retry_lines: Vec<String> = match retry {
+                Some(retry) => {
+                    // AssistantRetry: ceil((at - now) / 1000), floored
+                    // at 0
+                    let remaining = retry.at - crate::message::now_ms();
+                    let seconds = if remaining <= 0 { 0 } else { (remaining + 999) / 1000 };
+                    let mut out: Vec<String> = wrap(max(1, width - 3),
+                        &format!("\u{26a0} {} \u{b7} attempt {} \u{b7} {}",
+                            if seconds > 0 {
+                                format!("Retrying in {}s", seconds)
+                            } else {
+                                "Retry due".to_string()
+                            },
+                            retry.attempt, retry.error.message))
+                        .into_iter()
+                        .map(|l| "   ".to_string()
+                            + &styled(color, theme.text_feedback_warning.base.clone(), &l))
+                        .collect();
+                    out.push(String::new());
+                    out
+                }
+                None => Vec::new(),
+            };
+            let agent_fg = if error.is_some() {
+                theme.text_muted.clone()
+            } else {
+                agent_color_of(theme, new_designs, agent_colors, agent)
+            };
+            let model_label = catalog_name
+                .unwrap_or_else(|| model.providerID.clone() + "/" + &model.id);
+            let footer = "   ".to_string() + &styled(color, agent_fg, &titlecase(agent))
+                + &(if terminal_width >= 28 {
+                    muted(&(" \u{b7} ".to_string() + &model_label))
+                } else { String::new() })
+                + &(match duration {
+                    Some(d) if d > 0 && (terminal_width < 28 || terminal_width >= 36) =>
+                        muted(&(" \u{b7} ".to_string() + &duration_ms(d))),
+                    _ => String::new(),
+                })
+                + &(match tokens_per_second {
+                    Some(value) => muted(&(" \u{b7} ".to_string()
+                        + &crate::tui_util::js_to_fixed_1(value) + " tok/s")),
+                    None => String::new(),
+                })
+                + &(if interrupted { muted(" \u{b7} interrupted") } else { String::new() })
+                + &(match copy_icon {
+                    Some(("Copy", ())) => muted(" \u{29c9} \u{21a9}"),
+                    Some(("Check", ())) =>
+                        styled(color, theme.text_feedback_success.base.clone(), " \u{2713}")
+                            + &muted(" \u{21a9}"),
+                    _ => String::new(),
+                });
+            let mut out = error_lines;
+            out.extend(retry_lines);
+            out.extend(wrap_styled(max(1, width - 3),
+                &string_sub(&footer, 3, string_length(&footer) - 3))
+                .into_iter().map(|l| "   ".to_string() + &l));
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+// util/locale.ts truncateWidth: ellipsis takes the last cell
+pub fn truncate_width(width: i64, s: &str) -> String {
+    if width <= 0 {
+        String::new()
+    } else if crate::tui::text_width(s) <= width {
+        s.to_string()
+    } else if width == 1 {
+        "…".to_string()
+    } else {
+        crate::tui_util::take_width(s, width - 1) + "…"
+    }
+}
+
+// config session.thinking defaults to "hide"
+// (routes/session/index.tsx thinkingMode)
+pub fn reasoning_group_key(message_id: &str, index: i64) -> String {
+    message_id.to_string() + ":" + &string_of_int(index)
+}
+
+pub fn message_lines_flat(color: bool, theme: &crate::tui_theme::Tui_theme, thinking: ThinkingMode, tps: bool, expanded_reasoning: bool, expanded_groups: &Vec<String>, markdown: MarkdownMode, permission_tools: &Vec<String>, compaction_fold: bool, compaction_expanded: bool, compaction_hovered: bool, notice_hovered: bool, hovered_key: Option<&str>, animations: bool, frame: i64, agent_colors: Vec<(String, Option<String>)>, session_agent: &str, new_designs: bool, duration: Option<i64>, tokens_per_second: Option<f64>, copy_icon: Option<(&str, ())>, diff_view: Option<DiffView>, diff_wrap: Option<DiffWrap>, pending: bool, find: Option<&FindView>, subagent_costs: &Vec<(String, f64)>, model_names: &Vec<(String, String, String)>, subagent_running: &Vec<String>, directory: Option<&str>, terminal_width: Option<i64>, session_label: Option<&dyn Fn(&str) -> Option<String>>, session_link_targets: bool, file_link: Option<&dyn Fn(&str) -> Option<String>>, file_link_targets: bool, width: i64, message: &crate::message::Message) -> Vec<String> {
+    match message {
+        crate::message::T::User { base, .. } => {
+            user_lines(color, theme, agent_colors, session_agent, new_designs,
+                pending, hovered_key == Some(&("user:".to_string() + &base.id)),
+                find, width, message)
+        }
+        crate::message::T::Assistant { content, base, time_completed, finish, error, retry, .. } => {
+            let mut text_ordinal = 0i64;
+            let mut parts: Vec<String> = Vec::new();
+            let mut index = 0i64;
+            while (index as usize) < content.len() {
+                let part = &content[index as usize];
+                match part {
+                    crate::message::AssistantContent::Reasoning { .. }
+                        if thinking == Hide && !expanded_reasoning =>
+                    {
+                        let start = index;
+                        while (index as usize) < content.len()
+                            && matches!(content[index as usize],
+                                crate::message::AssistantContent::Reasoning { .. })
+                        {
+                            index += 1;
+                        }
+                        let group: Vec<crate::message::AssistantContent> =
+                            content[start as usize..index as usize].to_vec();
+                        let expanded = expanded_groups
+                            .contains(&reasoning_group_key(&base.id, start));
+                        if expanded {
+                            for part in &group {
+                                parts.extend(reasoning_part_lines(color, theme, thinking,
+                                    true, markdown, animations, frame,
+                                    *time_completed, Some(base.time_created), width, part));
+                            }
+                        } else {
+                            parts.extend(reasoning_group_lines(color, theme, animations, frame,
+                                *time_completed, Some(base.time_created), false, false,
+                                width, &group));
+                        }
+                    }
+                    crate::message::AssistantContent::Text { text, .. } => {
+                        let part_id = "text:".to_string() + &string_of_int(text_ordinal);
+                        text_ordinal += 1;
+                        parts.extend(text_part_lines(color, theme, markdown, find,
+                            Some(&base.id), Some(&part_id), session_label,
+                            session_link_targets, file_link, file_link_targets, width, text));
+                        index += 1;
+                    }
+                    crate::message::AssistantContent::Reasoning { .. } => {
+                        parts.extend(reasoning_part_lines(color, theme, thinking,
+                            expanded_reasoning, markdown, animations, frame,
+                            *time_completed, Some(base.time_created), width, part));
+                        index += 1;
+                    }
+                    crate::message::AssistantContent::Tool { id, .. } => {
+                        parts.extend(tool_part_lines(color, theme, animations, frame,
+                            false, permission_tools.contains(id),
+                            diff_view.unwrap_or(Auto), diff_wrap.unwrap_or(Wrap_word),
+                            subagent_costs, model_names, subagent_running,
+                            directory, expanded_groups, hovered_key, width, part));
+                        index += 1;
+                    }
+                    crate::message::AssistantContent::Compaction_part { .. } => {
+                        index += 1;
+                    }
+                }
+            }
+            let duration = match (duration, time_completed) {
+                (Some(d), _) => Some(d),
+                (None, Some(completed)) => Some(max(0, completed - base.time_created)),
+                (None, None) => None,
+            };
+            // rows.ts: footer row only for terminal steps
+            // (finish truthy and not tool-calls/unknown, or error)
+            // or retry; an empty finish is falsy, not terminal
+            let terminal = error.is_some()
+                || match finish.as_deref() {
+                    Some("tool-calls" | "unknown" | "") => false,
+                    Some(_) => true,
+                    None => false,
+                };
+            if terminal || retry.is_some() {
+                if !parts.is_empty() {
+                    parts.push(String::new());
+                }
+                parts.extend(assistant_footer_lines(color, theme, agent_colors,
+                    new_designs, model_names, duration,
+                    if tps { tokens_per_second } else { None },
+                    copy_icon, terminal_width, width, message));
+                parts
+            } else {
+                parts
+            }
+        }
+        crate::message::T::AgentSelected { agent, previous, .. } => {
+            let text = match previous {
+                // SessionSwitchMessageV2: previous must be truthy, so an
+                // empty previous reads as no previous agent
+                Some(prev) if prev != "" && prev != agent =>
+                    format!("Switched agent from {} to {}", titlecase(prev), titlecase(agent)),
+                _ => "Switched agent to ".to_string() + &titlecase(agent),
+            };
+            // SessionSwitchMessageV2: paddingLeft 3, the text word-wraps
+            // in that column
+            wrap(max(1, width - 3), &text).into_iter()
+                .map(|l| "   ".to_string() + &styled(color, theme.text_muted.clone(), &l))
+                .collect()
+        }
+        crate::message::T::ModelSelected { model, previous, .. } => {
+            // util/model.ts switchLabel: the catalog display name when
+            // the model is known (variant in parentheses, "default"
+            // suppressed), else the provider/id/variant reference
+            let to_ref = |m: &crate::message::ModelRef| crate::tui_util::ModelRef {
+                provider_id: m.providerID.clone(),
+                model_id: m.id.clone(),
+                variant: m.variant.clone(),
+            };
+            let text = crate::tui_util::switch_label(model_names,
+                previous.as_ref().map(|p| to_ref(p)), to_ref(model));
+            wrap(max(1, width - 3), &text).into_iter()
+                .map(|l| "   ".to_string() + &styled(color, theme.text_muted.clone(), &l))
+                .collect()
+        }
+        crate::message::T::System { description, .. } => {
+            let text = description.clone().unwrap_or_else(|| "Instructions updated".to_string());
+            inline_tool_row(color, theme, animations, frame, false, false, false,
+                None, false, width, None, "◈", "Notice", true, &text)
+        }
+        crate::message::T::Synthetic { base, description, .. } => {
+            // SessionNoticeMessageV2: background completions render
+            // "↳ Shell finished · <command>" (info; error red,
+            // cancelled warning), other synthetics the Notice row.
+            let metadata = match &base.metadata { Some(v) => v.clone(), None => Vec::new() };
+            let meta = |key: &str| -> Option<String> {
+                match list_assoc_opt(key.to_string(), metadata.clone()) {
+                    Some(crate::message::Json::String(value)) => Some(value),
+                    _ => None,
+                }
+            };
+            let text = description.clone().unwrap_or_default();
+            match meta("source").as_deref() {
+                Some(source @ ("subagent" | "shell" | "codemode")) => {
+                    let state = meta("state");
+                    let actor = match source {
+                        "shell" => "Shell".to_string(),
+                        "codemode" => "Script".to_string(),
+                        _ => titlecase(&meta("agent").unwrap_or_else(|| "Subagent".to_string())),
+                    };
+                    let status = match state.as_deref() {
+                        Some("completed") => "finished".to_string(),
+                        Some("error") => "failed".to_string(),
+                        Some(other) => other.to_string(),
+                        None => "finished".to_string(),
+                    };
+                    // SessionNoticeMessageV2 heading for every completion
+                    // source: "↳ Actor finished" when completed, else
+                    // "! Actor <status>" (a missing state reads finished
+                    // but still takes "!")
+                    let heading = (if state.as_deref() == Some("completed") { "↳ " } else { "! " })
+                        .to_string() + &actor + " " + &status;
+                    let description = match source {
+                        "codemode" => meta("jobID").unwrap_or_default(),
+                        "shell" => js_trim(&collapse_whitespace(&text)),
+                        _ => text.clone(),
+                    };
+                    // suffix is unconditional: Locale.truncateWidth of
+                    // separator ^ description, even when empty
+                    let suffix = truncate_width(
+                        max(0, width - 3 - crate::tui::text_width(&heading)),
+                        &(" \u{b7} ".to_string() + &description));
+                    // SessionNoticeMessageV2 color(): error and cancelled
+                    // outrank the hover; the heading takes text.base
+                    // under the pointer only with a childID to navigate
+                    // to (onMouseOver sets hover only then, so a shell /
+                    // codemode notice never hovers), else info.  The
+                    // muted suffix never hovers.
+                    let fg = match state.as_deref() {
+                        Some("error") => theme.text_feedback_error.base.clone(),
+                        Some("cancelled") => theme.text_feedback_warning.base.clone(),
+                        _ if notice_hovered && source == "subagent"
+                            && matches!(meta("childID"), Some(child) if child != "") =>
+                            theme.text_base.clone(),
+                        _ => theme.text_feedback_info.base.clone(),
+                    };
+                    vec!["   ".to_string() + &styled(color, fg, &heading)
+                        + &styled(color, theme.text_muted.clone(), &suffix)]
+                }
+                _ => {
+                    // SessionNoticeMessageV2 fallback row renders even
+                    // with empty text
+                    inline_tool_row(color, theme, animations, frame, false, false, false,
+                        None, false, width, None,
+                        if meta("source").as_deref() == Some("goal") { "◎" } else { "◈" },
+                        "Notice", true, &text)
+                }
+            }
+        }
+        crate::message::T::Idle { error, .. } => match error {
+            Some(e) => wrap(max(1, width - 3), &("Error: ".to_string() + &error_message_text(e)))
+                .into_iter()
+                .map(|l| "   ".to_string()
+                    + &styled(color, theme.text_feedback_error.base.clone(), &l))
+                .collect(),
+            None => Vec::new(),
+        },
+        crate::message::T::LocationSwitched { location, .. } => {
+            // SessionSwitchMessageV2 location branch: paddingLeft 3,
+            // muted arrow label, info-colored directory, word-wrapped
+            // in the padded column
+            wrap_styled(max(1, width - 3),
+                &(styled(color, theme.text_muted.clone(), "\u{21b3} Moved to ")
+                    + &styled(color, theme.text_feedback_info.base.clone(), &location.directory)))
+                .into_iter().map(|l| "   ".to_string() + &l).collect()
+        }
+        crate::message::T::Skill { name, .. } => {
+            // SessionSkillMessage: InlineToolRow icon ->, muted
+            inline_tool_row(color, theme, animations, frame, false, false, false,
+                None, false, width, None, "\u{2192}", "Skill", true,
+                &("Skill ".to_string() + name))
+        }
+        crate::message::T::Shell { base, command, status, exit, output, shellID, .. } => {
+            // ShellMessage -> ShellDisplay: command block, output
+            // collapsed, status error line; while running the output
+            // polls live by shell ID like the tool part
+            let shell_expanded = expanded_groups.contains(&("shellmsg ".to_string() + &base.id));
+            let (live_running, live_output, live_earlier) =
+                if status == "running" && shellID != "" {
+                    shell_live_output(shellID, false, shell_expanded)
+                } else {
+                    (false, None, 0)
+                };
+            let running = status == "running" || live_running;
+            let error = if status == "killed" {
+                Some(crate::i18n::tr("Command cancelled"))
+            } else if status == "timeout" {
+                Some("Command timed out".to_string())
+            } else {
+                match exit {
+                    Some(code) if *code != 0.0 => Some(format!(
+                        "Command exited with code {}", crate::json::js_number_text(*code))),
+                    _ => None,
+                }
+            };
+            let shown = normalize_line_endings(
+                &((if running { "" } else { "$ " }).to_string() + command));
+            let writing = command == "";
+            let out = normalize_line_endings(&crate::tui_util::strip_ansi(&js_trim(
+                &match &live_output {
+                    Some(live) => live.clone(),
+                    None => match output {
+                        Some(o) => o.output.clone(),
+                        None => String::new(),
+                    },
+                })));
+            // ShellMessage -> ShellDisplay: always expandable (it
+            // carries a shell ID); clicking toggles the full
+            // command/output, word-wrapped, like the shell tool
+            let (collapsed_input, collapsed_output, _overflow) = if shell_expanded {
+                (shown, out, false)
+            } else {
+                crate::tui_util::collapse_shell_output(&shown, &out, 10,
+                    10 * max(20, width - 8 - if running { 2 } else { 0 }))
+            };
+            let collapsed_output = if shell_expanded {
+                collapsed_output
+            } else {
+                fix_earlier_label(live_earlier, &collapsed_output)
+            };
+            let command_lines: Vec<(String, String)> = if writing {
+                vec![("Writing command\u{2026}".to_string(),
+                    if running {
+                        spinner_line(color, theme, animations, frame,
+                            Some(theme.text_base.clone()), "Writing command\u{2026}")
+                    } else {
+                        styled(color, theme.text_muted.clone(), "Writing command\u{2026}")
+                    })]
+            } else {
+                let lines = if shell_expanded {
+                    wrap(max(1, width - if running { 7 } else { 5 }), &collapsed_input)
+                } else {
+                    char_wrap(max(1, width - if running { 7 } else { 5 }), &collapsed_input)
+                };
+                lines.into_iter().enumerate()
+                    .filter(|(i, _)| shell_expanded || *i < 2)
+                    .map(|(i, l)| {
+                        let rendered = if running && i == 0 {
+                            spinner_line(color, theme, animations, frame,
+                                Some(theme.text_base.clone()), &l)
+                        } else {
+                            styled(color, theme.text_base.clone(), &l)
+                        };
+                        (l, rendered)
+                    }).collect()
+            };
+            let mut body = command_lines;
+            if !writing && collapsed_output != "" {
+                body.push((String::new(), String::new()));
+                body.extend(plain_body(color, theme, Some(theme.text_muted.clone()),
+                    wrap_plain(width - 5, &collapsed_output)));
+            }
+            if let Some(message) = error {
+                body.push((String::new(), String::new()));
+                body.extend(plain_body(color, theme,
+                    Some(theme.text_feedback_error.base.clone()),
+                    wrap(max(1, width - 5), &message)));
+            }
+            block_tool_lines(color, theme, animations, frame, width, None, None,
+                false, None,
+                hovered_key == Some(&("shellmsg ".to_string() + &base.id)), body)
+        }
+        crate::message::T::Compaction { base, status, .. } => {
+            // CompactionMessage: centered divider with label, usage,
+            // then the summary markdown (paddingLeft 3)
+            let (cancelled, failed, label, summary, tokens) = match status {
+                crate::message::CompactionStatus::Compaction_running { summary } =>
+                    (false, false, "Compaction", summary.clone(), None),
+                crate::message::CompactionStatus::Compaction_completed { summary, tokens, native_messages, .. } =>
+                    (false, false,
+                     if native_messages.is_some() { "Provider compaction" } else { "Compaction" },
+                     summary.clone(), tokens.clone()),
+                crate::message::CompactionStatus::Compaction_failed { error, tokens, .. } => {
+                    let cancelled = error.type_ == "aborted";
+                    (cancelled, !cancelled, "Compaction",
+                     if cancelled { String::new() } else { error.message.clone() },
+                     tokens.clone())
+                }
+            };
+            // cxu save mode: the divider names the cheap model that
+            // actually summarized; non-save compactions render
+            // exactly as the original.
+            let save_model = match status {
+                crate::message::CompactionStatus::Compaction_completed { .. } =>
+                    match base.metadata.as_ref()
+                        .and_then(|m| list_assoc_opt("saveModel".to_string(), m.clone()))
+                    {
+                        Some(crate::message::Json::String(model)) if model != "" =>
+                            " \u{b7} $ ".to_string() + &model,
+                        _ => String::new(),
+                    },
+                _ => String::new(),
+            };
+            let usage = match (status, &tokens) {
+                (crate::message::CompactionStatus::Compaction_running { .. }, _) => String::new(),
+                (_, None) => String::new(),
+                (_, Some(tokens)) => {
+                    let input = tokens.input + tokens.cache_read + tokens.cache_write;
+                    let output = tokens.output + tokens.reasoning;
+                    if input + output <= 0.0 {
+                        String::new()
+                    } else {
+                        format!(" \u{b7} {} in \u{b7} {} out",
+                            crate::tui_util::locale_number(input),
+                            crate::tui_util::locale_number(output))
+                    }
+                }
+            };
+            // compaction_fold experiment (routes/session
+            // CompactionMessage): only a finished summary folds;
+            // +/- marks the disclosure, a running one streams and a
+            // failure shows its error.
+            let foldable = compaction_fold
+                && match status {
+                    crate::message::CompactionStatus::Compaction_completed { summary, .. } =>
+                        js_trim(summary) != "",
+                    _ => false,
+                };
+            let icon = if foldable {
+                if compaction_expanded { "− " } else { "+ " }.to_string()
+            } else {
+                match status {
+                    crate::message::CompactionStatus::Compaction_running { .. } =>
+                        // spinner frames unless animations are off (⋯)
+                        (if animations { spinner_frame(frame) } else { "⋯" }).to_string() + " ",
+                    crate::message::CompactionStatus::Compaction_failed { .. } if failed =>
+                        "✗ ".to_string(),
+                    _ => String::new(),
+                }
+            };
+            // CompactionMessage matches(): a folded summary holding
+            // Find matches badges them on the divider ("· N match"
+            // on the find-match background); expanded shows none.
+            let find_matches = if foldable && !compaction_expanded {
+                match find {
+                    Some(find) => list_assoc_opt(base.id.clone(), find.fv_counts.clone())
+                        .unwrap_or(0),
+                    None => 0,
+                }
+            } else {
+                0
+            };
+            let badge = if find_matches == 0 {
+                String::new()
+            } else {
+                format!("{} {}", find_matches,
+                    if find_matches == 1 { "match" } else { "matches" })
+            };
+            let center = " ".to_string() + &icon + label
+                + &(if cancelled { " \u{b7} cancelled" } else { "" })
+                + &save_model + &usage
+                + &(if badge == "" { String::new() } else { " \u{b7} ".to_string() + &badge })
+                + " ";
+            let fg = if failed {
+                theme.text_feedback_error.base.clone()
+            } else {
+                theme.text_muted.clone()
+            };
+            // CompactionMessage labelColor: a foldable divider under
+            // the pointer takes text.base for its +/-, label, usage
+            // and match badge; the rules and the cancelled segment
+            // keep color(), and a non-foldable divider never hovers
+            let label_fg = if foldable && compaction_hovered {
+                theme.text_base.clone()
+            } else {
+                fg.clone()
+            };
+            let side = max(0, (width - crate::tui::text_width(&center)) / 2);
+            let rule = |n: i64| "─".repeat(max(0, n) as usize);
+            let tail_rule = rule(max(0, width - side - crate::tui::text_width(&center)));
+            let divider = if label_fg == fg {
+                // resting paint is one run, as before
+                if badge == "" {
+                    styled(color, fg.clone(), &(rule(side) + &center + &tail_rule))
+                } else {
+                    let prefix = " ".to_string() + &icon + label
+                        + &(if cancelled { " \u{b7} cancelled" } else { "" })
+                        + &save_model + &usage + " \u{b7} ";
+                    styled(color, fg.clone(), &(rule(side) + &prefix))
+                        + &crate::tui_theme::style(color, Some(fg.clone()),
+                            Some(theme.find_background_match.clone()),
+                            false, false, false, false, false, &badge)
+                        + &styled(color, fg.clone(), &(" ".to_string() + &tail_rule))
+                }
+            } else {
+                styled(color, fg.clone(), &rule(side))
+                    + &styled(color, label_fg.clone(), &(" ".to_string() + &icon + label))
+                    + &styled(color, fg.clone(),
+                        if cancelled { " \u{b7} cancelled" } else { "" })
+                    + &styled(color, label_fg.clone(), &(save_model.clone() + &usage))
+                    + &(if badge == "" {
+                        String::new()
+                    } else {
+                        styled(color, label_fg.clone(), " \u{b7} ")
+                            + &crate::tui_theme::style(color, Some(label_fg.clone()),
+                                Some(theme.find_background_match.clone()),
+                                false, false, false, false, false, &badge)
+                    })
+                    + &styled(color, fg.clone(), &(" ".to_string() + &tail_rule))
+            };
+            let summary = js_trim(&summary);
+            if summary == "" || (foldable && !compaction_expanded) {
+                vec![divider]
+            } else {
+                let lines = markdown_lines(color, theme, markdown, None, false, true,
+                    session_label, session_link_targets, file_link, file_link_targets,
+                    None, max(1, width - 3), &summary);
+                let lines = match find {
+                    Some(find) => paint_find_lines(color, theme, find, &base.id, "message", lines),
+                    None => lines,
+                };
+                let mut body = vec![divider, String::new()];
+                body.extend(indent3(lines));
+                // Copy affordance at the summary's end, same glyph row
+                // as an assistant answer's footer (user request
+                // 2026-12-31: the compaction summary lacked it). Only a
+                // finished summary carries it -- a running one is still
+                // streaming, a folded one shows no body to end, and a
+                // failure's error text is not a summary.
+                match (status, copy_icon) {
+                    (crate::message::CompactionStatus::Compaction_completed { .. }, Some(icon)) => {
+                        let row = "   ".to_string() + &match icon {
+                            ("Copy", ()) => styled(color, theme.text_muted.clone(), "\u{29c9} \u{21a9}"),
+                            ("Check", ()) =>
+                                styled(color, theme.text_feedback_success.base.clone(), "\u{2713}")
+                                    + &styled(color, theme.text_muted.clone(), " \u{21a9}"),
+                            _ => String::new(),
+                        };
+                        body.push(String::new());
+                        body.push(row);
+                        body
+                    }
+                    _ => body,
+                }
+            }
+        }
+    }
 }

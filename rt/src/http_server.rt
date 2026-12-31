@@ -10,3 +10,311 @@ pub mod p04;
 pub use p04::*;
 pub mod p05;
 pub use p05::*;
+
+// RT helpers: OCaml stdlib shapes mapped to std equivalents.
+// RtTodo marks signature types not yet pinned to real types.
+// RT helpers: OCaml stdlib shapes mapped to std equivalents.
+// RtTodo marks signature types not yet pinned to real types.
+pub type RtTodo = String;
+pub fn rt_try<T: Drop, F: FnOnce() -> T + Drop>(f: F) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .map_err(|_| "OCaml exception".to_string())
+}
+pub fn rt_cons<T: Drop>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_append<T: Drop>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn int_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<i64> { s.as_ref().trim().parse().ok() }
+pub fn string_of_int(v: i64) -> String { v.to_string() }
+pub fn float_of_string<S: AsRef<str> + Drop>(s: S) -> f64 { s.as_ref().trim().parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn float_of_string_opt<S: AsRef<str> + Drop>(s: S) -> Option<f64> { s.as_ref().trim().parse().ok() }
+pub fn int_of_float(v: f64) -> i64 { v as i64 }
+pub fn float_of_int(v: i64) -> f64 { v as f64 }
+pub fn min<T: Ord + Drop>(a: T, b: T) -> T { if a < b { a } else { b } }
+pub fn max<T: Ord + Drop>(a: T, b: T) -> T { if a > b { a } else { b } }
+pub fn ignore<T: Drop>(_x: T) {}
+pub fn rt_string_length<S: AsRef<str> + Drop>(s: S) -> i64 { s.as_ref().len() as i64 }
+pub fn rt_string_sub<S: AsRef<str> + Drop>(s: S, off: i64, len: i64) -> String {
+    s.as_ref()[off as usize..(off + len) as usize].to_string()
+}
+pub fn rt_string_concat<S: AsRef<str> + Drop>(sep: S, xs: Vec<String>) -> String { xs.join(sep.as_ref()) }
+pub fn rt_string_split_on_char<S: AsRef<str> + Drop>(c: u8, s: S) -> Vec<String> {
+    s.as_ref().split(c as char).map(|x| x.to_string()).collect()
+}
+pub fn rt_string_lowercase_ascii<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_ascii_lowercase() }
+pub fn rt_string_trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+pub fn rt_string_contains<S: AsRef<str> + Drop>(s: S, c: u8) -> bool { s.as_ref().bytes().any(|x| x == c) }
+pub fn rt_string_index_opt<S: AsRef<str> + Drop>(s: S, c: u8) -> Option<i64> {
+    s.as_ref().bytes().position(|x| x == c).map(|i| i as i64)
+}
+pub fn rt_string_index_from_opt<S: AsRef<str> + Drop>(s: S, from: i64, c: u8) -> Option<i64> {
+    s.as_ref().bytes().skip(from.max(0) as usize).position(|x| x == c).map(|i| i as i64 + from.max(0))
+}
+pub fn rt_string_rindex_opt<S: AsRef<str> + Drop>(s: S, c: u8) -> Option<i64> {
+    s.as_ref().bytes().rposition(|x| x == c).map(|i| i as i64)
+}
+pub fn rt_string_for_all<S: AsRef<str> + Drop, F: Fn(u8) -> bool + Drop>(f: F, s: S) -> bool { s.as_ref().bytes().all(|c| f(c)) }
+pub fn rt_string_exists<S: AsRef<str> + Drop, F: Fn(u8) -> bool + Drop>(f: F, s: S) -> bool { s.as_ref().bytes().any(|c| f(c)) }
+pub fn rt_string_iter<S: AsRef<str> + Drop, F: Fn(u8) + Drop>(f: F, s: S) { for c in s.as_ref().bytes() { f(c); } }
+pub fn rt_string_map<S: AsRef<str> + Drop, F: Fn(u8) -> u8 + Drop>(f: F, s: S) -> String {
+    s.as_ref().bytes().map(|c| f(c) as char).collect()
+}
+pub fn rt_string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_is_valid_utf_8<S: AsRef<str> + Drop>(s: S) -> bool { std::str::from_utf8(s.as_ref().as_bytes()).is_ok() }
+pub fn rt_string_fold_left<S: AsRef<str> + Drop, A: Drop, F: Fn(A, u8) -> A + Drop>(f: F, init: A, s: S) -> A {
+    s.as_ref().bytes().fold(init, f)
+}
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &String) -> String { b.clone() }
+pub fn rt_buffer_add_string<S: AsRef<str> + Drop>(b: &mut String, s: S) { b.push_str(s.as_ref()); }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring<S: AsRef<str> + Drop>(b: &mut String, s: S, off: i64, len: i64) {
+    b.push_str(&s.as_ref()[off as usize..(off + len) as usize]);
+}
+pub fn rt_buffer_add_subbytes(b: &mut String, s: &Vec<u8>, off: i64, len: i64) {
+    b.push_str(&String::from_utf8_lossy(&s[off as usize..(off + len) as usize]));
+}
+pub fn rt_buffer_length(b: &String) -> i64 { b.len() as i64 }
+pub fn rt_list_map<A: Drop, B: Drop, F: FnMut(A) -> B + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(|x| f(x)).collect() }
+pub fn rt_list_filter<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> Vec<A> {
+    xs.into_iter().filter(|x| f(x)).collect()
+}
+pub fn rt_list_filter_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().filter_map(|x| f(x)).collect()
+}
+pub fn rt_list_iter<A: Drop, F: FnMut(A) + Drop>(mut f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_fold_left<A: Drop, B: Drop, F: FnMut(B, A) -> B + Drop>(mut f: F, init: B, xs: Vec<A>) -> B {
+    xs.into_iter().fold(init, |acc, x| f(acc, x))
+}
+pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem<A: PartialEq + Drop>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> Option<V> {
+    xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v)
+}
+pub fn rt_list_assoc<K: PartialEq + Drop, V: Clone + Drop>(k: K, xs: Vec<(K, V)>) -> V {
+    rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found"))
+}
+pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> {
+    let mut seen = false;
+    xs.into_iter().filter(|(a, _)| { if !seen && *a == k { seen = true; false } else { true } }).collect()
+}
+pub fn rt_list_exists<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A: Drop, F: FnMut(&A) -> bool + Drop>(mut f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_find_map<A: Drop, B: Drop, F: FnMut(A) -> Option<B> + Drop>(mut f: F, xs: Vec<A>) -> Option<B> {
+    xs.into_iter().find_map(|x| f(x))
+}
+pub fn rt_list_concat_map<A: Drop, B: Drop, F: FnMut(A) -> Vec<B> + Drop>(mut f: F, xs: Vec<A>) -> Vec<B> {
+    xs.into_iter().flat_map(|x| f(x)).collect()
+}
+pub fn rt_list_sort<A: Drop, F: FnMut(&A, &A) -> i64 + Drop>(mut f: F, mut xs: Vec<A>) -> Vec<A> {
+    xs.sort_by(|a, b| f(a, b).cmp(&0)); xs
+}
+pub fn rt_list_sort_uniq<A: PartialEq + Drop, F: FnMut(&A, &A) -> i64 + Drop>(f: F, xs: Vec<A>) -> Vec<A> {
+    let mut ys = rt_list_sort(f, xs); ys.dedup(); ys
+}
+pub fn rt_list_init<A: Drop, F: FnMut(i64) -> A + Drop>(n: i64, mut f: F) -> Vec<A> { (0..n).map(|i| f(i)).collect() }
+pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) {
+    t.insert(k, v);
+}
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> {
+    t.get(&k).cloned()
+}
+pub fn rt_array_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_init<A: Drop, F: FnMut(i64) -> A + Drop>(n: i64, mut f: F) -> Vec<A> { (0..n).map(|i| f(i)).collect() }
+pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
+pub fn rt_bytes_of_string<S: AsRef<str> + Drop>(s: S) -> Vec<u8> { s.as_ref().as_bytes().to_vec() }
+pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n.max(0) as usize] }
+pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
+pub fn rt_bytes_blit(src: &Vec<u8>, so: i64, dst: &mut Vec<u8>, doff: i64, len: i64) {
+    dst[doff as usize..(doff + len) as usize].copy_from_slice(&src[so as usize..(so + len) as usize]);
+}
+pub fn rt_bytes_iter<F: FnMut(u8) + Drop>(mut f: F, b: &Vec<u8>) { for c in b { f(*c); } }
+pub fn rt_filename_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String {
+    std::path::Path::new(a.as_ref()).join(b.as_ref()).to_string_lossy().into_owned()
+}
+pub fn rt_filename_dirname<S: AsRef<str> + Drop>(p: S) -> String {
+    std::path::Path::new(p.as_ref()).parent().map(|x| x.to_string_lossy().into_owned())
+        .unwrap_or_else(|| ".".to_string())
+}
+pub fn rt_filename_is_relative<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).is_relative() }
+pub fn rt_sys_getenv_opt<S: AsRef<str> + Drop>(k: S) -> Option<String> { std::env::var(k.as_ref()).ok() }
+pub fn rt_sys_file_exists<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).exists() }
+pub fn rt_sys_is_directory<S: AsRef<str> + Drop>(p: S) -> bool { std::path::Path::new(p.as_ref()).is_dir() }
+pub fn rt_sys_getcwd() -> String {
+    std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned()
+}
+pub fn rt_sys_argv() -> Vec<String> { std::env::args().collect() }
+pub fn rt_sys_executable_name() -> String {
+    std::env::current_exe().unwrap_or_default().to_string_lossy().into_owned()
+}
+pub fn rt_sys_time() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+pub fn rt_mutex_create() -> std::sync::Arc<std::sync::Mutex<()>> {
+    std::sync::Arc::new(std::sync::Mutex::new(()))
+}
+// RT-STUB: Mutex.lock/unlock guard lifetime across statements (C shim /
+// scoped-guard rewrite pending); loud panic, never fake success.
+pub fn rt_mutex_lock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.lock guard lifetime"); }
+pub fn rt_mutex_unlock<T: Drop>(_m: T) { panic!("RT-STUB: Mutex.unlock guard lifetime"); }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static + Drop>(f: F) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(f)
+}
+pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
+pub fn rt_int32_of_int(v: i64) -> i64 { v }
+pub fn rt_int32_to_int(v: i64) -> i64 { v }
+pub fn rt_random_int(n: i64) -> i64 {
+    // RT-TODO: Random.int PRNG state; time-seeded splitmix, range-checked.
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let mut z = seed.wrapping_add(0x9E3779B97F4A7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    ((z ^ (z >> 31)) % (n.max(1) as u64)) as i64
+}
+pub fn rt_printexc_to_string<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_string() }
+pub fn rt_printexc_get_backtrace() -> String { String::new() }
+pub fn rt_str_concat<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(a: A, b: B) -> String { let mut s = a.as_ref().to_string(); s.push_str(b.as_ref()); s }
+// Unix shapes: real std equivalents where they exist; socket/pty/fork
+// routes are RT-STUB loud panics (C shim, rt/C-SHIM.md) until landed.
+pub const rt_unix_o__w_r_o_n_l_y: i64 = 1;
+pub const rt_unix_o__r_d_w_r: i64 = 2;
+pub const rt_unix_o__c_r_e_a_t: i64 = 64;
+pub const rt_unix_o__e_x_c_l: i64 = 128;
+pub const rt_unix_o__t_r_u_n_c: i64 = 512;
+pub const rt_unix_o__a_p_p_e_n_d: i64 = 1024;
+pub const rt_unix_o__c_l_o_e_x_e_c: i64 = 524288;
+pub const rt_unix_s__r_e_g: i64 = 1;
+pub const rt_unix_s__d_i_r: i64 = 2;
+pub const rt_unix_s__l_n_k: i64 = 3;
+pub const rt_unix_e_t_i_m_e_d_o_u_t: i64 = 110;
+pub const rt_unix_s_o_c_k__s_t_r_e_a_m: i64 = 1;
+pub const rt_unix_a_i__s_o_c_k_t_y_p_e: i64 = 1;
+pub struct RtStat {
+    pub st_kind: i64,
+    pub st_uid: i64,
+    pub st_gid: i64,
+    pub st_perm: i64,
+    pub st_size: i64,
+    pub st_mtime: f64,
+    pub st_atime: f64,
+    pub st_ctime: f64,
+    pub st_ino: i64,
+    pub st_dev: i64,
+    pub st_nlink: i64,
+}
+pub fn rt_unix_stat_of(m: &std::fs::Metadata) -> RtStat {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let ft = m.file_type();
+    RtStat {
+        st_kind: if ft.is_dir() { rt_unix_s__d_i_r } else if ft.is_symlink() { rt_unix_s__l_n_k } else { rt_unix_s__r_e_g },
+        st_uid: m.uid() as i64,
+        st_gid: m.gid() as i64,
+        st_perm: (m.permissions().mode() & 0o7777) as i64,
+        st_size: m.len() as i64,
+        st_mtime: m.mtime() as f64,
+        st_atime: m.atime() as f64,
+        st_ctime: m.ctime() as f64,
+        st_ino: m.ino() as i64,
+        st_dev: m.dev() as i64,
+        st_nlink: m.nlink() as i64,
+    }
+}
+pub fn rt_unix_stat<S: AsRef<str> + Drop>(p: S) -> RtStat {
+    rt_unix_stat_of(&std::fs::metadata(p.as_ref()).unwrap_or_else(|e| panic!("Unix_error: {}", e)))
+}
+pub fn rt_unix_gettimeofday() -> f64 { rt_sys_time() }
+pub fn rt_unix_time() -> f64 { rt_sys_time() }
+pub fn rt_unix_getpid() -> i64 { std::process::id() as i64 }
+pub fn rt_unix_openfile<S: AsRef<str> + Drop>(p: S, flags: Vec<i64>, _mode: i64) -> std::fs::File {
+    let has = |f: i64| flags.contains(&f);
+    let mut o = std::fs::OpenOptions::new();
+    if has(rt_unix_o__w_r_o_n_l_y) { o.write(true); }
+    else if has(rt_unix_o__r_d_w_r) { o.read(true).write(true); }
+    else { o.read(true); }
+    if has(rt_unix_o__c_r_e_a_t) { o.create(true); }
+    if has(rt_unix_o__e_x_c_l) { o.create_new(true); }
+    if has(rt_unix_o__t_r_u_n_c) { o.truncate(true); }
+    if has(rt_unix_o__a_p_p_e_n_d) { o.append(true); }
+    o.open(p.as_ref()).unwrap_or_else(|e| panic!("Unix_error: {}", e))
+}
+pub fn rt_unix_close(fd: std::fs::File) { drop(fd); }
+pub fn rt_unix_read(fd: &mut std::fs::File, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
+    use std::io::Read;
+    let end = ((off + len).max(0) as usize).min(buf.len());
+    let start = (off.max(0) as usize).min(end);
+    fd.read(&mut buf[start..end]).map(|n| n as i64)
+        .unwrap_or_else(|e| panic!("Unix_error: {}", e))
+}
+pub fn rt_unix_write(fd: &mut std::fs::File, buf: &Vec<u8>, off: i64, len: i64) -> i64 {
+    use std::io::Write;
+    let end = ((off + len).max(0) as usize).min(buf.len());
+    let start = (off.max(0) as usize).min(end);
+    fd.write(&buf[start..end]).map(|n| n as i64)
+        .unwrap_or_else(|e| panic!("Unix_error: {}", e))
+}
+pub fn rt_unix_socket<T: Drop, U: Drop, V: Drop>(_a: T, _b: U, _c: V) -> RtTodo {
+    panic!("RT-STUB: Unix.socket, C shim / std::net rewrite pending")
+}
+pub fn rt_unix_bind<T: Drop, U: Drop>(_a: T, _b: U) { panic!("RT-STUB: Unix.bind, std::net rewrite pending"); }
+pub fn rt_unix_listen<T: Drop>(_a: T, _b: i64) { panic!("RT-STUB: Unix.listen, std::net rewrite pending"); }
+pub fn rt_unix_accept<T: Drop>(_a: T) -> (RtTodo, RtTodo) { panic!("RT-STUB: Unix.accept, std::net rewrite pending"); }
+pub fn rt_unix_setsockopt<T: Drop, U: Drop, V: Drop>(_a: T, _b: U, _c: V) {
+    panic!("RT-STUB: Unix.setsockopt, std::net rewrite pending");
+}
+pub fn rt_unix_getsockname<T: Drop>(_a: T) -> RtTodo { panic!("RT-STUB: Unix.getsockname, std::net rewrite pending"); }
+pub fn rt_unix_getpeername<T: Drop>(_a: T) -> RtTodo { panic!("RT-STUB: Unix.getpeername, std::net rewrite pending"); }
+pub fn rt_unix_set_close_on_exec<T: Drop>(_a: T) { panic!("RT-STUB: Unix.set_close_on_exec, C shim not landed"); }
+pub fn rt_unix_pipe() -> (RtTodo, RtTodo) { panic!("RT-STUB: Unix.pipe, C shim not landed"); }
+pub fn rt_unix_waitpid<T: Drop>(_flags: T, _pid: i64) -> (i64, RtTodo) {
+    panic!("RT-STUB: Unix.waitpid, C shim not landed");
+}
+pub fn rt_unix_getaddrinfo<A: AsRef<str> + Drop, B: AsRef<str> + Drop>(_h: A, _s: B) -> Vec<RtTodo> {
+    panic!("RT-STUB: Unix.getaddrinfo, std::net rewrite pending");
+}
+pub fn rt_unix_string_of_inet_addr<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().to_string() }
+#[derive(Clone, Drop, Debug, PartialEq)]
+pub enum RtSockaddr { AddrInet(String, i64), AddrUnix(String) }
+pub fn rt_unix_a_d_d_r__i_n_e_t(x: (String, i64)) -> RtSockaddr { RtSockaddr::AddrInet(x.0, x.1) }
+pub fn rt_unix_a_d_d_r__u_n_i_x(x: String) -> RtSockaddr { RtSockaddr::AddrUnix(x) }
+#[derive(Clone, Drop, Debug, PartialEq)]
+pub struct RtTm {
+    pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64,
+    pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool,
+}
+pub fn rt_unix_gmtime(t: f64) -> RtTm {
+    // Civil-from-days (Howard Hinnant algorithm), UTC.
+    let secs = t.floor() as i64;
+    let days = secs.div_euclid(86400);
+    let tod = secs.rem_euclid(86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    RtTm {
+        tm_sec: tod % 60, tm_min: (tod / 60) % 60, tm_hour: tod / 3600,
+        tm_mday: d, tm_mon: m - 1, tm_year: year - 1900,
+        tm_wday: (days + 4).rem_euclid(7), tm_yday: 0, tm_isdst: false,
+    }
+}
+pub struct RtChannel { pub is_err: bool }
+pub fn stdout() -> RtChannel { RtChannel { is_err: false } }
+pub fn stderr() -> RtChannel { RtChannel { is_err: true } }
+pub fn flush(_f: RtChannel) { let _ = _f;
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+}
+pub fn trim<S: AsRef<str> + Drop>(s: S) -> String { s.as_ref().trim().to_string() }
+

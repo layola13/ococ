@@ -1,17 +1,16 @@
 // Ported from lib/tui_graphics.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* Terminal graphics protocols for image rendering, mirroring
-   opencodeRtAny media protocol selection (tui/context/media.tsx over
-   OpenTUIRtAny resolveImageRenderProtocol("auto", capabilities,
+   opencode's media protocol selection (tui/context/media.tsx over
+   OpenTUI's resolveImageRenderProtocol("auto", capabilities,
    resolution <> null)): Kitty graphics where the terminal supports
    it, Sixel where it supports that, halfblock cells ("blocks")
-   everywhere else. Thumbnail frame rates are media.tsxRtAny
+   everywhere else. Thumbnail frame rates are media.tsx's
    THUMBNAIL_FPS. The encoders are the protocols themselves: Kitty
    APC (_G ... _\) with base64 RGBA chunked at 4096 bytes, Sixel
    DCS (P q ... P\) with a 256-color palette in 6-pixel bands. */
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protocol {
     Kitty,
     Sixel,
@@ -19,85 +18,126 @@ pub enum Protocol {
     Blocks,
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn protocol_name() -> RtAny {
-     function
-      | Kitty -> "kitty"
-      | Sixel -> "sixel"
-      | Iterm2 -> "iterm2"
-      | Blocks -> "blocks"
+// OCaml constructors live at module level: Tui_graphics.Kitty.
+pub use Protocol::*;
+
+pub fn protocol_name(protocol: Protocol) -> String {
+    match protocol {
+        Kitty => "kitty".to_string(),
+        Sixel => "sixel".to_string(),
+        Iterm2 => "iterm2".to_string(),
+        Blocks => "blocks".to_string(),
+    }
 }
 
 /* media.tsx THUMBNAIL_FPS: each frame redraws every cell of a block
    thumbnail and re-encodes a Sixel one, so those play slower. */
-// RT-TODO: compile-loop fix: function pattern match
-pub fn thumbnail_fps() -> RtAny {
-     function Kitty -> 15 | Sixel -> 10 | Iterm2 -> 10 | Blocks -> 12
+pub fn thumbnail_fps(protocol: Protocol) -> i64 {
+    match protocol {
+        Kitty => 15,
+        Sixel => 10,
+        Iterm2 => 10,
+        Blocks => 12,
+    }
 }
 
-/* OpenTUI learns capabilities from the terminalRtAny replies; the
+/* OpenTUI learns capabilities from the terminal's replies; the
    environment names the same terminals. Kitty graphics: kitty,
    Ghostty, WezTerm, Konsole (>= 22.04), Warp. Sixel: foot, mlterm,
    WezTerm (Kitty wins there), xterm with sixel, Contour, Rio.
    A multiplexer (tmux/screen) hides both unless passthrough is on,
-   so it resolves to blocks, as OpenTUIRtAny probe failing does. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn protocol_of_env(getenv: RtAny) -> RtAny {
-      let get name = rt_option_value (getenv name) default: "" ;
-      let contains haystack needle =
-        let n = rt_string_length haystack and m = rt_string_length needle ;
-        let go i =
-          i + m <= n && (rt_string_sub haystack i m = needle || go (i + 1))
-        ;
-        m = 0 || go 0
-      ;
-      let term = rt_string_lowercase_ascii (get "TERM") ;
-      let program = rt_string_lowercase_ascii (get "TERM_PROGRAM") ;
-      if contains term "tmux" || contains term "screen" then Blocks
-      else if
-        get "KITTY_WINDOW_ID" != "" || contains term "kitty"
-        || contains term "ghostty" || program = "ghostty"
-        || program = "wezterm" || get "WEZTERM_PANE" != ""
-        || contains term "konsole" || program = "warpterminal"
-      then Kitty
-      else if program = "iterm.app" || get "ITERM_SESSION_ID" != "" then Iterm2
-      else if
-        contains term "foot" || contains term "mlterm"
-        || contains term "contour" || contains term "rio"
-        || contains term "sixel" || get "SIXEL" != ""
-      then Sixel
-      else Blocks
+   so it resolves to blocks, as OpenTUI's probe failing does. */
+pub fn protocol_of_env(
+    getenv: &dyn Fn(&str) -> Option<String>,
+) -> Protocol {
+    let get = |name: &str| getenv(name).unwrap_or_default();
+    // Byte substring search, as OCaml String.sub comparison.
+    let contains = |haystack: &str, needle: &str| -> bool {
+        let haystack = haystack.as_bytes();
+        let needle = needle.as_bytes();
+        if needle.is_empty() {
+            return true;
+        }
+        if needle.len() > haystack.len() {
+            return false;
+        }
+        haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
+    };
+    let term = get("TERM").to_ascii_lowercase();
+    let program = get("TERM_PROGRAM").to_ascii_lowercase();
+    if contains(&term, "tmux") || contains(&term, "screen") {
+        Blocks
+    } else if get("KITTY_WINDOW_ID") != ""
+        || contains(&term, "kitty")
+        || contains(&term, "ghostty")
+        || program == "ghostty"
+        || program == "wezterm"
+        || get("WEZTERM_PANE") != ""
+        || contains(&term, "konsole")
+        || program == "warpterminal"
+    {
+        Kitty
+    } else if program == "iterm.app" || get("ITERM_SESSION_ID") != "" {
+        Iterm2
+    } else if contains(&term, "foot")
+        || contains(&term, "mlterm")
+        || contains(&term, "contour")
+        || contains(&term, "rio")
+        || contains(&term, "sixel")
+        || get("SIXEL") != ""
+    {
+        Sixel
+    } else {
+        Blocks
+    }
 }
 
-pub fn protocol(_unit: ()) -> RtAny {
-     protocol_of_env rt_sys_getenv_opt
+pub fn protocol(_unit: ()) -> Protocol {
+    // Sys.getenv_opt
+    protocol_of_env(&|name| std::env::var(name).ok())
 }
 
 /* ---------- Kitty graphics protocol ---------- */
 
-pub fn base64(alphabet: RtAny, data: RtAny) -> RtAny {
-      let n = rt_string_length data ;
-      let buffer = rt_buffer_create ((n + 2) / 3 * 4) ;
-      let emit i count =
-        let b j = if j < count then rt_char_code data[i + j] else 0 ;
-        let v = (b 0 lsl 16) lor (b 1 lsl 8) lor b 2 ;
-        rt_buffer_add_char buffer alphabet[(v lsr 18) land 63];
-        rt_buffer_add_char buffer alphabet[(v lsr 12) land 63];
-        rt_buffer_add_char buffer (if count > 1 then alphabet[(v lsr 6) land 63] else '=');
-        rt_buffer_add_char buffer (if count > 2 then alphabet[v land 63] else '=')
-      ;
-      let go i =
-        if i < n then {
-          emit i (min 3 (n - i));
-          go (i + 3)
-        }
-      ;
-      go 0;
-      rt_buffer_contents buffer
+pub fn base64(alphabet: &str, data: &[u8]) -> String {
+    let alphabet = alphabet.as_bytes();
+    let n = data.len();
+    let mut buffer = String::with_capacity((n + 2) / 3 * 4);
+    let mut i = 0;
+    while i < n {
+        let count = std::cmp::min(3, n - i);
+        let b = |j: usize| -> u32 {
+            if j < count {
+                data[i + j] as u32
+            } else {
+                0
+            }
+        };
+        let v = (b(0) << 16) | (b(1) << 8) | b(2);
+        buffer.push(alphabet[((v >> 18) & 63) as usize] as char);
+        buffer.push(alphabet[((v >> 12) & 63) as usize] as char);
+        buffer.push(if count > 1 {
+            alphabet[((v >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        buffer.push(if count > 2 {
+            alphabet[(v & 63) as usize] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    buffer
 }
 
-pub fn base64_encode() -> RtAny {
-      base64 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+pub fn base64_encode(data: &[u8]) -> String {
+    base64(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+        data,
+    )
 }
 
 /* Transmit and display RGBA [pixels] ([width]x[height]) scaled into
@@ -105,36 +145,56 @@ pub fn base64_encode() -> RtAny {
    without a reply (q=2). Payload chunks are at most 4096 base64
    bytes, m=1 on all but the last. [id] names the image so it can
    be deleted when the preview closes. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn kitty_encode(id: RtAny, width: RtAny, height: RtAny, cols: RtAny, rows: RtAny, pixels: RtAny) -> RtAny {
-      let payload = base64_encode pixels ;
-      let total = rt_string_length payload ;
-      let buffer = rt_buffer_create (total + 128) ;
-      let chunk offset first =
-        let count = min 4096 (total - offset) ;
-        let more = offset + count < total ;
-        rt_buffer_add_string buffer "\x1b_G";
-        if first then
-          rt_buffer_add_string buffer
-            (format! "a=T,f=32,s=%d,v=%d,c=%d,r=%d,i=%d,q=2,C=1,m=%d"
-               width height cols rows id (if more then 1 else 0))
-        else rt_buffer_add_string buffer (format! "m=%d" (if more then 1 else 0));
-        rt_buffer_add_char buffer ';';
-        rt_buffer_add_substring buffer payload offset count;
-        rt_buffer_add_string buffer "\x1b\\";
-        if more then chunk (offset + count) false
-      ;
-      if total = 0 then ""
-      else {
-        chunk 0 true;
-        rt_buffer_contents buffer
-      }
+// OCaml kitty_encode ~id ~width ~height ~cols ~rows pixels
+pub fn kitty_encode(
+    id: i64,
+    width: i64,
+    height: i64,
+    cols: i64,
+    rows: i64,
+    pixels: Vec<u8>,
+) -> String {
+    let payload = base64_encode(&pixels);
+    let total = payload.len();
+    if total == 0 {
+        return String::new();
+    }
+    let mut buffer = String::with_capacity(total + 128);
+    let mut offset = 0usize;
+    let mut first = true;
+    loop {
+        let count = std::cmp::min(4096, total - offset);
+        let more = offset + count < total;
+        buffer.push_str("\x1b_G");
+        if first {
+            buffer.push_str(&format!(
+                "a=T,f=32,s={},v={},c={},r={},i={},q=2,C=1,m={}",
+                width,
+                height,
+                cols,
+                rows,
+                id,
+                if more { 1 } else { 0 }
+            ));
+        } else {
+            buffer.push_str(&format!("m={}", if more { 1 } else { 0 }));
+        }
+        buffer.push(';');
+        buffer.push_str(&payload[offset..offset + count]);
+        buffer.push_str("\x1b\\");
+        if !more {
+            break;
+        }
+        offset += count;
+        first = false;
+    }
+    buffer
 }
 
 /* Delete the image (and its placements) by id: a=d,d=I. */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn kitty_delete(id: RtAny) -> RtAny {
-     format! "\x1b_Ga=d,d=I,i=%d,q=2\x1b\\" id
+// OCaml kitty_delete ~id
+pub fn kitty_delete(id: i64) -> String {
+    format!("\x1b_Ga=d,d=I,i={},q=2\x1b\\", id)
 }
 
 /* ---------- Sixel ---------- */
@@ -142,37 +202,60 @@ pub fn kitty_delete(id: RtAny) -> RtAny {
 /* 6x6x6 color cube plus a 24-step gray ramp after it would exceed
    the 256 registers some terminals allow; the cube alone (216)
    plus the first grays fits, and near-gray pixels quantize to the
-   cubeRtAny diagonal. Palette values are percentages, as Sixel
+   cube's diagonal. Palette values are percentages, as Sixel
    registers take. */
-pub fn cube_levels() -> RtAny {
-     vec![ 0; 51; 102; 153; 204; 255 ]
+pub const cube_levels: [i64; 6] = [0, 51, 102, 153, 204, 255];
+
+pub fn cube_index(r: i64, g: i64, b: i64) -> i64 {
+    let level = |v: i64| -> i64 {
+        let mut i = 0i64;
+        loop {
+            if i >= 5
+                || (v - cube_levels[i as usize]).abs()
+                    <= (v - cube_levels[(i + 1) as usize]).abs()
+            {
+                return i;
+            }
+            i += 1;
+        }
+    };
+    (level(r) * 36) + (level(g) * 6) + level(b)
 }
 
-pub fn cube_index(r: RtAny, g: RtAny, b: RtAny) -> RtAny {
-      let level v =
-        let go i =
-          if i >= 5 || abs (v - cube_levels.(i)) <= abs (v - cube_levels.(i + 1))
-          then i
-          else go (i + 1)
-        ;
-        go 0
-      ;
-      (level r * 36) + (level g * 6) + level b
+pub fn sixel_palette(_unit: ()) -> String {
+    let mut buffer = String::with_capacity(4096);
+    for r in 0..=5i64 {
+        for g in 0..=5i64 {
+            for b in 0..=5i64 {
+                let pct = |v: i64| cube_levels[v as usize] * 100 / 255;
+                buffer.push_str(&format!(
+                    "#{};2;{};{};{}",
+                    (r * 36) + (g * 6) + b,
+                    pct(r),
+                    pct(g),
+                    pct(b)
+                ));
+            }
+        }
+    }
+    buffer
 }
 
-pub fn sixel_palette(_unit: ()) -> RtAny {
-      let buffer = rt_buffer_create 4096 ;
-      for r = 0 to 5 do
-        for g = 0 to 5 do
-          for b = 0 to 5 do
-            let pct v = cube_levels.(v) * 100 / 255 ;
-            rt_buffer_add_string buffer
-              (format! "#%d;2;%d;%d;%d" ((r * 36) + (g * 6) + b)
-                 (pct r) (pct g) (pct b))
-          done
-        done
-      done;
-      rt_buffer_contents buffer
+
+// OCaml flush () inside sixel_encode: emit the pending run,
+// !n repeat for runs of 4+, then reset the length.
+fn flush_run(buffer: &mut String, run_char: u8, run_length: &mut i64) {
+    if *run_length > 0 {
+        if *run_length >= 4 {
+            buffer.push_str(&format!("!{}", run_length));
+            buffer.push(run_char as char);
+        } else {
+            for _ in 0..*run_length {
+                buffer.push(run_char as char);
+            }
+        }
+        *run_length = 0;
+    }
 }
 
 /* Encode RGBA [pixels] ([width]x[height]) as one Sixel image.
@@ -180,83 +263,94 @@ pub fn sixel_palette(_unit: ()) -> RtAny {
    rows; within a band each color present gets one pass, '$'
    returns to the band start, '-' advances a band. Runs of the
    same sixel char use !n repeat. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn sixel_encode(width: RtAny, height: RtAny, pixels: RtAny) -> RtAny {
-      if width <= 0 || height <= 0 then ""
-      else
-        let buffer = rt_buffer_create (width * height / 2) ;
-        rt_buffer_add_string buffer "\x1bPq";
-        /* raster attributes: aspect 1:1, width, height */
-        rt_buffer_add_string buffer (format! "\"1;1;%d;%d" width height);
-        rt_buffer_add_string buffer (sixel_palette ());
-        let pixel x y =
-          let i = ((y * width) + x) * 4 ;
-          if i + 3 >= rt_string_length pixels then None
-          else if rt_char_code pixels[i + 3] < 128 then None
-          else
-            Some
-              (cube_index (rt_char_code pixels[i]) (rt_char_code pixels[i + 1])
-                 (rt_char_code pixels[i + 2]))
-        ;
-        let bands = (height + 5) / 6 ;
-        for band = 0 to bands - 1 do
-          if band > 0 then rt_buffer_add_char buffer '-';
-          let present = rt_array_make 216 false ;
-          for y = band * 6 to min height ((band + 1) * 6) - 1 do
-            for x = 0 to width - 1 do
-              match pixel x y with
-              | Some color -> present.(color) <- true
-              | None -> ()
-            done
-          done;
-          let first_pass = ref true ;
-          for color = 0 to 215 do
-            if present.(color) then {
-              if not *first_pass then rt_buffer_add_char buffer '$';
-              first_pass = false;
-              rt_buffer_add_string buffer (format! "#%d" color);
-              let run_char = ref '\x00' ;
-              let run_length = ref 0 ;
-              let flush () =
-                if *run_length > 0 then {
-                  if *run_length >= 4 then
-                    rt_buffer_add_string buffer
-                      (format! "!%d%c" *run_length *run_char)
-                  else
-                    for _ = 1 to *run_length do
-                      rt_buffer_add_char buffer *run_char
-                    done;
-                  run_length = 0
+// OCaml sixel_encode ~width ~height pixels; pixels is the raw
+// RGBA byte string, hence Vec<u8> (a String cannot hold it).
+pub fn sixel_encode(width: i64, height: i64, pixels: Vec<u8>) -> String {
+    if width <= 0 || height <= 0 {
+        return String::new();
+    }
+    let pixels = &pixels[..];
+    // OCaml Buffer.create (width * height / 2); cap the upfront
+    // allocation, the string still grows to the same contents.
+    let capacity = std::cmp::min(width.saturating_mul(height) / 2, 1 << 20);
+    let mut buffer = String::with_capacity(capacity as usize);
+    buffer.push_str("\x1bPq");
+    /* raster attributes: aspect 1:1, width, height */
+    buffer.push_str(&format!("\"1;1;{};{}", width, height));
+    buffer.push_str(&sixel_palette(()));
+    let pixel = |x: i64, y: i64| -> Option<i64> {
+        let i = ((y * width) + x) * 4;
+        if i + 3 >= pixels.len() as i64 {
+            None
+        } else if pixels[(i + 3) as usize] < 128 {
+            None
+        } else {
+            Some(cube_index(
+                pixels[i as usize] as i64,
+                pixels[(i + 1) as usize] as i64,
+                pixels[(i + 2) as usize] as i64,
+            ))
+        }
+    };
+    let bands = (height + 5) / 6;
+    for band in 0..bands {
+        if band > 0 {
+            buffer.push('-');
+        }
+        let mut present = [false; 216];
+        for y in (band * 6)..std::cmp::min(height, (band + 1) * 6) {
+            for x in 0..width {
+                if let Some(color) = pixel(x, y) {
+                    present[color as usize] = true;
                 }
-              ;
-              for x = 0 to width - 1 do
-                let bits = ref 0 ;
-                for row = 0 to 5 do
-                  let y = (band * 6) + row ;
-                  if y < height && pixel x y = Some color then
-                    bits = *bits lor (1 lsl row)
-                done;
-                let c = rt_char_chr (*bits + 63) ;
-                if c = *run_char then incr run_length
-                else {
-                  flush ();
-                  run_char = c;
-                  run_length = 1
-                }
-              done;
-              /* trailing empty columns need no sixels */
-              if *run_char != '?' then flush ()
             }
-          done
-        done;
-        rt_buffer_add_string buffer "\x1b\\";
-        rt_buffer_contents buffer
+        }
+        let mut first_pass = true;
+        for color in 0..=215i64 {
+            if present[color as usize] {
+                if !first_pass {
+                    buffer.push('$');
+                }
+                first_pass = false;
+                buffer.push_str(&format!("#{}", color));
+                let mut run_char: u8 = 0;
+                let mut run_length: i64 = 0;
+                for x in 0..width {
+                    let mut bits: i64 = 0;
+                    for row in 0..6i64 {
+                        let y = (band * 6) + row;
+                        if y < height && pixel(x, y) == Some(color) {
+                            bits |= 1 << row;
+                        }
+                    }
+                    let c = (bits + 63) as u8;
+                    if c == run_char {
+                        run_length += 1;
+                    } else {
+                        flush_run(&mut buffer, run_char, &mut run_length);
+                        run_char = c;
+                        run_length = 1;
+                    }
+                }
+                /* trailing empty columns need no sixels */
+                if run_char != b'?' {
+                    flush_run(&mut buffer, run_char, &mut run_length);
+                }
+            }
+        }
+    }
+    buffer.push_str("\x1b\\");
+    buffer
 }
 
 /* iTerm2 inline images: OSC 1337 File=inline=1 with the original
    encoded bytes (the terminal decodes PNG/JPEG/GIF itself). */
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn iterm2_encode(cols: RtAny, rows: RtAny, bytes: RtAny) -> RtAny {
-      format! "\x1b]1337;File=inline=1;width=%d;height=%d;preserveAspectRatio=1:%s\x07"
-        cols rows (base64_encode bytes)
+// OCaml iterm2_encode ~cols ~rows bytes
+pub fn iterm2_encode(cols: i64, rows: i64, bytes: Vec<u8>) -> String {
+    format!(
+        "\x1b]1337;File=inline=1;width={};height={};preserveAspectRatio=1:{}\x07",
+        cols,
+        rows,
+        base64_encode(&bytes)
+    )
 }

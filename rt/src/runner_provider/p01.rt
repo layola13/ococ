@@ -2,6 +2,164 @@
 // part 01 of runner_provider
 use super::{p02::*, p03::*, p04::*, p05::*, p06::*, p07::*, p08::*, p09::*};
 
+// RT helpers: OCaml stdlib pseudo-modules (List/String/Option/
+// Hashtbl/Buffer/Char/Int64/Printf/Fun/Result/Sys/Unix/Thread/
+// Digest/Lazy/Printexc) mapped to std equivalents. RT-STUB helpers
+// panic loudly where std has no equivalent.
+pub fn rt_list_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn rt_list_filter_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn rt_list_filter<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_list_filteri<A: Drop, F: Fn(i64, &A) -> bool + Drop>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x)).map(|(_, x)| x).collect() }
+pub fn rt_list_iter<A: Drop, F: Fn(A) + Drop>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A: Drop, F: Fn(i64, A) + Drop>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn rt_list_fold_left<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn rt_list_fold_right<A: Drop, B: Drop, F: Fn(A, B) -> B + Drop>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn rt_list_rev<A: Drop>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_rev_append<A: Drop>(xs: Vec<A>, ys: Vec<A>) -> Vec<A> { let mut out = rt_list_rev(xs); out.extend(ys); out }
+pub fn rt_list_length<A: Drop>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem<A: PartialEq + Drop>(x: &A, xs: &Vec<A>) -> bool { xs.contains(x) }
+pub fn rt_list_mem_assoc<K: PartialEq + Drop, V: Drop>(k: &K, xs: &Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq + Drop, V: Clone + Drop>(k: &K, xs: &Vec<(K, V)>) -> Option<V> { xs.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone()) }
+pub fn rt_list_assoc<K: PartialEq + Drop, V: Clone + Drop>(k: &K, xs: &Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_remove_assoc<K: PartialEq + Drop, V: Drop>(k: &K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| a != k).collect() }
+pub fn rt_list_exists<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_find_opt<A: Clone + Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_list_find_map<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn rt_list_find<A: Clone + Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_nth_opt<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_nth<A: Clone + Drop>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_mapi<A: Drop, B: Drop, F: Fn(i64, A) -> B + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_list_concat_map<A: Drop, B: Drop, F: Fn(A) -> Vec<B> + Drop>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn rt_list_concat<A: Drop>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_sort<A: Drop, F: Fn(&A, &A) -> i64 + Drop>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_init<A: Drop, F: Fn(i64) -> A + Drop>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_list_partition<A: Drop, F: Fn(&A) -> bool + Drop>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+pub fn rt_list_hd<A: Drop>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A: Drop>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_combine<A: Drop, B: Drop>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A: Drop, B: Drop>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_cons<A: Drop>(x: A, mut xs: Vec<A>) -> Vec<A> { xs.insert(0, x); xs }
+pub fn rt_append<A: Drop>(mut xs: Vec<A>, ys: Vec<A>) -> Vec<A> { xs.extend(ys); xs }
+pub fn rt_string_length(s: &str) -> i64 { s.len() as i64 }
+pub fn rt_string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
+pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+pub fn rt_string_trim(s: &str) -> String { s.trim().to_string() }
+pub fn rt_string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
+pub fn rt_string_uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
+pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
+pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_string_starts_with(prefix: &str, s: &str) -> bool { s.starts_with(prefix) }
+pub fn rt_string_ends_with(suffix: &str, s: &str) -> bool { s.ends_with(suffix) }
+pub fn rt_string_map<F: Fn(u8) -> u8 + Drop>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn rt_string_iter<F: Fn(u8) + Drop>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+pub fn rt_string_iteri<F: Fn(i64, u8) + Drop>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn rt_string_for_all<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_exists<F: Fn(u8) -> bool + Drop>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
+pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
+pub fn rt_string_init<F: Fn(i64) -> u8 + Drop>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_option_value<A: Drop>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A: Drop, B: Drop, F: Fn(A) -> B + Drop>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn rt_option_bind<A: Drop, B: Drop, F: Fn(A) -> Option<B> + Drop>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn rt_option_get<A: Drop>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A: Drop>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A: Drop>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_iter<A: Drop, F: Fn(A) + Drop>(f: F, x: Option<A>) { if let Some(v) = x { f(v); } }
+pub fn rt_option_some<A: Drop>(x: A) -> Option<A> { Some(x) }
+pub fn rt_option_fold<A: Drop, B: Drop, F: Fn(B, A) -> B + Drop>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+pub fn rt_result_map<A: Drop, B: Drop, E: Drop, F: Fn(A) -> B + Drop>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
+pub fn rt_result_bind<A: Drop, B: Drop, E: Drop, F: Fn(A) -> Result<B, E> + Drop>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
+pub fn rt_result_map_error<A: Drop, E: Drop, F2: Drop, F: Fn(E) -> F2 + Drop>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
+pub fn rt_hashtbl_create<K: std::hash::Hash + Drop, V: Drop>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>, k: &K) { t.remove(k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> Option<V> { t.get(k).cloned() }
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq + Drop, V: Clone + Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> V { t.get(k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
+pub fn rt_hashtbl_length<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K: std::hash::Hash + Eq + Drop, V: Drop>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_iter<K: std::hash::Hash + Drop, V: Drop, F: Fn(&K, &V) + Drop>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
+pub fn rt_hashtbl_fold<K: std::hash::Hash + Drop, V: Drop, A: Drop, F: Fn(&K, &V, A) -> A + Drop>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &str) -> String { b.to_string() }
+pub fn rt_buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring(b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+pub fn rt_buffer_length(b: &str) -> i64 { b.len() as i64 }
+pub fn rt_buffer_clear(b: &mut String) { b.clear(); }
+pub fn rt_buffer_sub(b: &str, off: i64, len: i64) -> String { b[off as usize..(off + len) as usize].to_string() }
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn rt_int64_add(a: i64, b: i64) -> i64 { a + b }
+pub fn rt_int64_sub(a: i64, b: i64) -> i64 { a - b }
+pub fn rt_int64_mul(a: i64, b: i64) -> i64 { a * b }
+pub fn rt_int64_div(a: i64, b: i64) -> i64 { a / b }
+pub fn rt_int64_rem(a: i64, b: i64) -> i64 { a % b }
+pub fn rt_int64_logand(a: i64, b: i64) -> i64 { a & b }
+pub fn rt_int64_logor(a: i64, b: i64) -> i64 { a | b }
+pub fn rt_int64_logxor(a: i64, b: i64) -> i64 { a ^ b }
+pub fn rt_int64_shift_left(a: i64, b: i64) -> i64 { a << b }
+pub fn rt_int64_shift_right_logical(a: i64, b: i64) -> i64 { ((a as u64) >> b) as i64 }
+pub fn rt_int64_of_int(v: i64) -> i64 { v }
+pub fn rt_int64_to_int(v: i64) -> i64 { v }
+pub fn rt_int64_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_int64_to_float(v: i64) -> f64 { v as f64 }
+pub fn rt_int64_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int64_compare(a: i64, b: i64) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_int64_to_int32(v: i64) -> i32 { v as i32 }
+pub fn rt_int64_of_int32(v: i32) -> i64 { v as i64 }
+pub fn rt_int32_of_int(v: i64) -> i32 { v as i32 }
+pub fn rt_int32_mul(a: i32, b: i32) -> i32 { a * b }
+pub fn rt_int32_logxor(a: i32, b: i32) -> i32 { a ^ b }
+pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn rt_fun_protect<A: Drop, F: FnOnce() -> A, G: FnOnce() + Drop>(finally: G, f: F) -> A { let r = f(); finally(); r }
+pub fn rt_sys_getcwd() -> String { std::env::current_dir().unwrap_or_default().to_string_lossy().to_string() }
+pub fn rt_sys_file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
+pub fn rt_sys_getenv_opt(k: &str) -> Option<String> { std::env::var(k).ok() }
+pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn rt_unix_sleepf(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static + Drop>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
+pub fn rt_lazy_force<A: Drop>(x: A) -> A { x }
+pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
+pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
+pub fn rt_printexc_to_string<E: std::fmt::Debug + Drop>(e: E) -> String { format!("{:?}", e) }
+pub fn rt_msg_object(fields: Vec<(String, crate::message::Json)>) -> crate::message::Json { crate::message::Json::Object(fields) }
+pub fn rt_msg_string<S: Into<String> + Drop>(s: S) -> crate::message::Json { crate::message::Json::String(s.into()) }
+pub fn rt_msg_int(v: i64) -> crate::message::Json { crate::message::Json::Int(v) }
+pub fn rt_msg_float(v: f64) -> crate::message::Json { crate::message::Json::Float(v) }
+pub fn rt_msg_bool(v: bool) -> crate::message::Json { crate::message::Json::Bool(v) }
+pub fn rt_msg_array(items: Vec<crate::message::Json>) -> crate::message::Json { crate::message::Json::Array(items) }
+pub fn rt_msg_find(key: &str, data: &crate::message::Json) -> Option<crate::message::Json> { match data { crate::message::Json::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()), _ => None } }
+pub fn rt_msg_as_string(v: &crate::message::Json) -> Option<String> { match v { crate::message::Json::String(s) => Some(s.clone()), _ => None } }
+pub fn rt_json_object(fields: Vec<(String, crate::json::Json)>) -> crate::json::Json { crate::json::Json::Object(fields) }
+pub fn rt_json_string<S: Into<String> + Drop>(s: S) -> crate::json::Json { crate::json::Json::String(s.into()) }
+pub fn rt_json_bool(v: bool) -> crate::json::Json { crate::json::Json::Bool(v) }
+pub fn rt_json_array(items: Vec<crate::json::Json>) -> crate::json::Json { crate::json::Json::Array(items) }
+pub fn rt_json_number<S: Into<String> + Drop>(s: S) -> crate::json::Json { crate::json::Json::Number(s.into()) }
+pub fn rt_json_find(key: &str, data: &crate::json::Json) -> Option<crate::json::Json> { match data { crate::json::Json::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()), _ => None } }
+pub fn rt_json_as_string(v: &crate::json::Json) -> Option<String> { match v { crate::json::Json::String(s) => Some(s.clone()), _ => None } }
+pub fn rt_json_as_float(v: &crate::json::Json) -> Option<f64> { match v { crate::json::Json::Number(raw) => raw.parse().ok(), _ => None } }
+pub fn rt_json_as_int(v: &crate::json::Json) -> Option<i64> { rt_json_as_float(v).map(|f| f as i64) }
+pub fn rt_float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
+pub fn rt_ignore<A: Drop>(_x: A) {}
+pub fn rt_fst<A: Drop, B: Drop>(pair: (A, B)) -> A { pair.0 }
+pub fn rt_snd<A: Drop, B: Drop>(pair: (A, B)) -> B { pair.1 }
+
+
 // Real provider wiring for the session runner, aligned with
 // opencode's model selection and request preparation:
 // - packages/core/src/session/runner/model.ts (session model, then
@@ -33,6 +191,7 @@ use super::{p02::*, p03::*, p04::*, p05::*, p06::*, p07::*, p08::*, p09::*};
 // the wrong wire protocol.
 
 
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
 pub enum Route {
     Claude_agent,
     Openai_chat,
@@ -44,29 +203,32 @@ pub enum Route {
 }
 
 
-pub fn route_to_string<T0>(arg0: T0) { match arg0 {
-  Claude_agent => crate::claude_agent::package,
-  Openai_chat => crate::provider_openai::adapter,
-  Anthropic_messages => crate::provider_anthropic::adapter,
-  Mistral_chat => crate::provider_mistral::adapter,
-  Cohere_chat => crate::provider_cohere::adapter,
-  Alibaba_chat => crate::provider_alibaba::chat_adapter,
-  Alibaba_messages => crate::provider_alibaba::messages_adapter
 
-// model-request.ts unsupportedParts api name per route.
- }
-} // RT-TODO: value binding, call-site shape
+pub fn route_to_string(route: &Route) -> String {
+  match route {
+    Route::Claude_agent => crate::claude_agent::package(),
+    Route::Openai_chat => crate::provider_openai::adapter(),
+    Route::Anthropic_messages => crate::provider_anthropic::adapter(),
+    Route::Mistral_chat => crate::provider_mistral::adapter(),
+    Route::Cohere_chat => crate::provider_cohere::adapter(),
+    Route::Alibaba_chat => crate::provider_alibaba::chat_adapter(),
+    Route::Alibaba_messages => crate::provider_alibaba::messages_adapter(),
+  }
+}
 
+pub fn route_api_name(route: &Route) -> String {
+  // model-request.ts unsupportedParts api name per route.
+  match route {
+    Route::Claude_agent => "messages".to_string(),
+    Route::Openai_chat | Route::Mistral_chat | Route::Cohere_chat
+    | Route::Alibaba_chat => "chat-completions".to_string(),
+    Route::Anthropic_messages | Route::Alibaba_messages => {
+      "messages".to_string()
+    }
+  }
+}
 
-pub fn route_api_name<T0>(arg0: T0) { match arg0 {
-  Claude_agent => "messages",
-  Openai_chat | Mistral_chat | Cohere_chat | Alibaba_chat =>
-      "chat-completions",
-  Anthropic_messages | Alibaba_messages => "messages",
- }
-} // RT-TODO: value binding, call-site shape
-
-
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum AuthSource {
     Stored_credential(String),
     Environment(String),
@@ -75,7 +237,7 @@ pub enum AuthSource {
     Identity_token(String),
 }
 
-
+#[derive(Drop)]
 pub struct Resolved {
     pub snapshot: crate::models_catalog::Snapshot,
     pub model: crate::models_catalog::ModelInfo,
@@ -94,10 +256,11 @@ pub struct Resolved {
 }
 
 
+#[derive(Drop)]
 pub struct Config {
     pub catalog: crate::models_catalog::Catalog,
     pub credentials: crate::credential::Store,
-    pub getenv: Box<dyn Fn(String) -> Option<String>>,
+    pub getenv: std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync + Drop>,
     pub configured_model: Option<crate::model_ref::ModelRef>,
     pub recent_model: Option<crate::model_ref::ModelRef>,
     pub tools: Vec<crate::provider_openai::Tool>,
@@ -113,343 +276,659 @@ pub struct Config {
     pub parent_session_id: Option<String>,
     pub fork_session_id: Option<String>,
     pub upstream_session_id: Option<String>,
-    pub on_event: Box<dyn Fn(crate::turn::Event) -> ()>,
+    pub on_event: std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync + Drop>,
     pub oauth_env: Option<crate::oauth_exec::Env>,
     pub credential_lock_dir: Option<String>,
-    pub persist_credential: Option<Box<dyn Fn(String, crate::credential::Value) -> Result<(), String>>>,
+    pub persist_credential: Option<Box<dyn Fn(String, crate::credential::Value) -> Result<(), String> + Drop>>,
     pub identity_service: Option<crate::identity::Service>,
-    pub attachment_paths: Box<dyn Fn(Vec<crate::message::Message>) -> Option<crate::media_lowering::AttachmentPaths>>,
+    pub attachment_paths: Box<dyn Fn(Vec<crate::message::Message>) -> Option<crate::media_lowering::AttachmentPaths> + Drop>,
     pub catalog_gates: crate::tool_namespace::Gates,
     pub catalog_mode: crate::codemode::Mode,
     pub catalog_image: bool,
     pub catalog_video: bool,
     pub catalog_artifact_description: Option<String>,
     pub catalog_state: Option<Vec<(String, crate::json::Json)>>,
-    pub on_catalog_state: Option<Box<dyn Fn(Vec<(String, crate::json::Json)>) -> ()>>,
-    pub catalog_state_on_change: Option<Box<dyn Fn(Vec<(String, Option<crate::json::Json>)>, Vec<(String, Option<String>)>, String, bool) -> ()>>,
+    pub on_catalog_state: Option<Box<dyn Fn(Vec<(String, crate::json::Json)>) -> () + Drop>>,
+    pub catalog_state_on_change: Option<Box<dyn Fn(Vec<(String, Option<crate::json::Json>)>, Vec<(String, Option<String>)>, String, bool) -> () + Drop>>,
     pub verbatim_system: bool,
-    pub native_safety: Vec<(String, Option<String>)>,
+    pub native_safety: Option<Vec<(String, String)>>,
     pub directory: String,
     pub claude_storage: Option<crate::claude_agent::Storage>,
 }
 
 
-pub fn upstream_session_id<T0>(config: T0, request: crate::session_runner::Request) {
-  crate::option::value(config.upstream_session_id) , request.session_id
+
+pub fn upstream_session_id(
+  config: &Config,
+  request: &crate::session_runner::Request,
+) -> String {
+  rt_option_value(
+    config.upstream_session_id.clone(),
+    request.session_id.clone(),
+  )
+}
 
 // ---------- tool definitions ----------
+
+pub fn schema(
+  properties: Vec<(String, crate::message::Json)>,
+  required: Vec<String>,
+) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("object")),
+    ("properties".to_string(), rt_msg_object(properties)),
+    (
+      "required".to_string(),
+      rt_msg_array(rt_list_map(|name| rt_msg_string(name), required)),
+    ),
+    ("additionalProperties".to_string(), rt_msg_bool(false)),
+  ])
 }
 
-
-pub fn schema<T0, T1>(properties: T0, required: T1) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("object")),
-      ("properties", crate::message::object(properties)),
-      ( "required",
-        crate::message::array((crate::list::map((|name| crate::message::string(name)), required))) ),
-      ("additionalProperties", crate::message::bool(false)),
-    ]
+pub fn string_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("string")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+  ])
 }
 
-
-pub fn string_schema<T0>(description: T0) {
-  crate::message::object
-    [ ("type_", crate::message::string("string_")), ("description", crate::message::string(description)) ]
+pub fn integer_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("integer")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+  ])
 }
 
-
-pub fn integer_schema<T0>(description: T0) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("integer")),
-      ("description", crate::message::string(description)),
-    ]
+pub fn boolean_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("boolean")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+  ])
 }
 
-
-pub fn boolean_schema<T0>(description: T0) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("boolean")),
-      ("description", crate::message::string(description)),
-    ]
+pub fn any_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  rt_msg_object(vec![(
+    "description".to_string(),
+    rt_msg_string(description.as_ref()),
+  )])
 }
 
-
-pub fn any_schema<T0>(description: T0) {
-  crate::message::object [ ("description", crate::message::string(description)) ]
+pub fn enum_schema<S: AsRef<str> + Drop>(
+  description: S,
+  values: Vec<String>,
+) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("string")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+    (
+      "enum".to_string(),
+      rt_msg_array(rt_list_map(|v| rt_msg_string(v), values)),
+    ),
+  ])
 }
 
-
-pub fn enum_schema<T0, T1>(description: T0, values: T1) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("string_")),
-      ("description", crate::message::string(description)),
-      ("enum", crate::message::array((crate::list::map((|v| crate::message::string(v)), values)))),
-    ]
+pub fn object_schema<S: AsRef<str> + Drop>(
+  description: S,
+  properties: Vec<(String, crate::message::Json)>,
+  required: Vec<String>,
+) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("object")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+    ("properties".to_string(), rt_msg_object(properties)),
+    (
+      "required".to_string(),
+      rt_msg_array(rt_list_map(|name| rt_msg_string(name), required)),
+    ),
+    ("additionalProperties".to_string(), rt_msg_bool(false)),
+  ])
 }
 
-
-pub fn object_schema<T0, T1, T2>(description: T0, properties: T1, required: T2) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("object")),
-      ("description", crate::message::string(description)),
-      ("properties", crate::message::object(properties)),
-      ( "required",
-        crate::message::array((crate::list::map((|name| crate::message::string(name)), required))) ),
-      ("additionalProperties", crate::message::bool(false)),
-    ]
+pub fn patterned_string<S: AsRef<str> + Drop, P: AsRef<str> + Drop>(
+  description: S,
+  pattern: P,
+) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("string")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+    ("pattern".to_string(), rt_msg_string(pattern.as_ref())),
+  ])
 }
 
-
-pub fn patterned_string<T0, T1>(description: T0, pattern: T1) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("string_")),
-      ("description", crate::message::string(description)),
-      ("pattern", crate::message::string(pattern)),
-    ]
+pub fn non_empty_string<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("string")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+    ("minLength".to_string(), rt_msg_int(1)),
+  ])
 }
 
-
-pub fn non_empty_string<T0>(description: T0) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("string_")),
-      ("description", crate::message::string(description)),
-      ("minLength", crate::message::int(1)),
-    ]
+pub fn bounded_integer<S: AsRef<str> + Drop>(
+  description: S,
+  minimum: Option<i64>,
+  maximum: Option<i64>,
+) -> crate::message::Json {
+  let mut fields = vec![
+    ("type".to_string(), rt_msg_string("integer")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+  ];
+  if let Some(minimum) = minimum {
+    fields.push(("minimum".to_string(), rt_msg_int(minimum)));
+  }
+  if let Some(maximum) = maximum {
+    fields.push(("maximum".to_string(), rt_msg_int(maximum)));
+  }
+  rt_msg_object(fields)
 }
 
-
-pub fn bounded_integer<T0, T1, T2>(description: T0, minimum: T1, maximum: T2) {
-  crate::message::object
-    ([ ("type_", crate::message::string("integer")),
-       ("description", crate::message::string(description)) ]
-    /*RT-TODO append*/ + (match minimum {
-       Some(minimum) => [ ("minimum", crate::message::int(minimum)) ],
-       None => Vec::new()),
-    }
-    /*RT-TODO append*/ + match maximum {
-      Some(maximum) => [ ("maximum", crate::message::int(maximum)) ],
-      None => Vec::new()),
-}}
-
-
-pub fn record_string_schema<T0>(description: T0) {
-  crate::message::object
-    [
-      ("type_", crate::message::string("object")),
-      ("description", crate::message::string(description)),
-      ("additionalProperties", crate::message::object [ ("type_", crate::message::string("string_")) ]),
-    ]
+pub fn record_string_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("type".to_string(), rt_msg_string("object")),
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+    (
+      "additionalProperties".to_string(),
+      rt_msg_object(vec![("type".to_string(), rt_msg_string("string"))]),
+    ),
+  ])
 }
 
-
-pub fn const_schema<T0>(value: T0) {
-  crate::message::object [ ("const", crate::message::string(value)) ]
+pub fn const_schema<S: AsRef<str> + Drop>(value: S) -> crate::message::Json {
+  rt_msg_object(vec![("const".to_string(), rt_msg_string(value.as_ref()))])
 }
 
-
-pub fn union_schema<T0, T1>(description: T0, variants: T1) {
-  crate::message::object
-    [
-      ("description", crate::message::string(description)),
-      ("anyOf", crate::message::array(variants)),
-    ]
+pub fn union_schema<S: AsRef<str> + Drop>(
+  description: S,
+  variants: Vec<crate::message::Json>,
+) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+    ("anyOf".to_string(), rt_msg_array(variants)),
+  ])
+}
 
 // automation Trigger/Action tagged unions (schema/automation.ts),
 // descriptions stripped as withoutDescriptions renders them.
+pub fn automation_trigger_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  let tz = ("tz".to_string(), string_schema(""));
+  union_schema(
+    description.as_ref(),
+    vec![
+      schema(
+        vec![
+          ("type".to_string(), const_schema("at")),
+          ("at".to_string(), string_schema("")),
+          tz.clone(),
+        ],
+        vec!["type".to_string(), "at".to_string()],
+      ),
+      schema(
+        vec![
+          ("type".to_string(), const_schema("every")),
+          ("every".to_string(), string_schema("")),
+          tz.clone(),
+        ],
+        vec!["type".to_string(), "every".to_string()],
+      ),
+      schema(
+        vec![
+          ("type".to_string(), const_schema("cron")),
+          ("cron".to_string(), string_schema("")),
+          tz,
+        ],
+        vec!["type".to_string(), "cron".to_string()],
+      ),
+      schema(
+        vec![
+          ("type".to_string(), const_schema("event")),
+          ("server".to_string(), non_empty_string("")),
+          ("event".to_string(), non_empty_string("")),
+          (
+            "args".to_string(),
+            rt_msg_object(vec![
+              ("type".to_string(), rt_msg_string("object")),
+              (
+                "additionalProperties".to_string(),
+                rt_msg_object(Vec::new()),
+              ),
+            ]),
+          ),
+        ],
+        vec![
+          "type".to_string(),
+          "server".to_string(),
+          "event".to_string(),
+        ],
+      ),
+    ],
+  )
 }
 
-
-pub fn automation_trigger_schema<T0>(description: T0) {
-  let tz = ("tz", string_schema "") ;
-  union_schema description
-    [
-      schema [ ("type_", const_schema "at"), ("at", string_schema ""), tz ]
-        [ "type_", "at" ],
-      schema
-        [ ("type_", const_schema "every"), ("every", string_schema ""), tz ]
-        [ "type_", "every" ],
-      schema
-        [ ("type_", const_schema "cron"), ("cron", string_schema ""), tz ]
-        [ "type_", "cron" ],
-      schema
-        [
-          ("type_", const_schema "event"),
-          ("server", non_empty_string ""),
-          ("event", non_empty_string ""),
-          ( "args",
-            crate::message::object
-              [
-                ("type_", crate::message::string("object")),
-                ("additionalProperties", crate::message::object Vec::new()),
-              ] ),
-        ]
-        [ "type_", "server", "event" ],
-    ]
+pub fn automation_action_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  let model_pattern = "^[^/#]+/[^#]+(?:#[^#]+)?$";
+  union_schema(
+    description.as_ref(),
+    vec![
+      schema(
+        vec![
+          ("type".to_string(), const_schema("prompt")),
+          ("prompt".to_string(), non_empty_string("")),
+          (
+            "to".to_string(),
+            rt_msg_object(vec![(
+              "anyOf".to_string(),
+              rt_msg_array(vec![
+                schema(
+                  vec![(
+                    "session".to_string(),
+                    patterned_string("", "^ses"),
+                  )],
+                  vec!["session".to_string()],
+                ),
+                schema(
+                  vec![
+                    ("subagent".to_string(), non_empty_string("")),
+                    (
+                      "model".to_string(),
+                      patterned_string("", model_pattern),
+                    ),
+                  ],
+                  vec!["subagent".to_string()],
+                ),
+              ]),
+            )]),
+          ),
+        ],
+        vec!["type".to_string(), "prompt".to_string()],
+      ),
+      schema(
+        vec![
+          ("type".to_string(), const_schema("code")),
+          ("code".to_string(), non_empty_string("")),
+          ("args".to_string(), any_schema("")),
+        ],
+        vec!["type".to_string(), "code".to_string()],
+      ),
+      schema(
+        vec![
+          ("type".to_string(), const_schema("shell")),
+          ("command".to_string(), non_empty_string("")),
+        ],
+        vec!["type".to_string(), "command".to_string()],
+      ),
+    ],
+  )
 }
 
-
-pub fn automation_action_schema<T0>(description: T0) {
-  let model_pattern = "^[^/#]+/[^#]+(?:#[^#]+)?$" ;
-  union_schema description
-    [
-      schema
-        [
-          ("type_", const_schema "prompt"),
-          ("prompt", non_empty_string ""),
-          ( "to",
-            crate::message::object
-              [
-                ( "anyOf",
-                  crate::message::array
-                    [
-                      schema
-                        [
-                          ( "session",
-                            patterned_string "" "^ses" ),
-                        ]
-                        [ "session" ],
-                      schema
-                        [
-                          ("subagent", non_empty_string ""),
-                          ("model", patterned_string "" model_pattern),
-                        ]
-                        [ "subagent" ],
-                    ] ),
-              ] ),
-        ]
-        [ "type_", "prompt" ],
-      schema
-        [
-          ("type_", const_schema "code"),
-          ("code", non_empty_string ""),
-          ("args", any_schema ""),
-        ]
-        [ "type_", "code" ],
-      schema
-        [
-          ("type_", const_schema "shell"),
-          ("command", non_empty_string ""),
-        ]
-        [ "type_", "command" ],
-    ]
+pub fn string_or_false_schema<S: AsRef<str> + Drop>(description: S) -> crate::message::Json {
+  rt_msg_object(vec![
+    ("description".to_string(), rt_msg_string(description.as_ref())),
+    (
+      "anyOf".to_string(),
+      rt_msg_array(vec![
+        rt_msg_object(vec![("type".to_string(), rt_msg_string("string"))]),
+        rt_msg_object(vec![("const".to_string(), rt_msg_bool(false))]),
+      ]),
+    ),
+  ])
 }
-
-
-pub fn string_or_false_schema<T0>(description: T0) {
-  crate::message::object
-    [
-      ("description", crate::message::string(description)),
-      ( "anyOf",
-        crate::message::array
-          [
-            crate::message::object [ ("type_", crate::message::string("string_")) ],
-            crate::message::object [ ("const", crate::message::bool(false)) ],
-          ] ),
-    ]
 
 // generate_image / generate_video input schemas
 // (tool/plugin/{image,video}-generate.ts): prompt is required
 // minLength 1; images 1..16 non-empty strings; references
 // non-empty; duration a positive integer.
+pub fn media_field(name: &str, description: &str) -> crate::message::Json {
+  let string_array = |min: i64, max: Option<i64>| {
+    let mut fields = vec![
+      ("type".to_string(), rt_msg_string("array")),
+      ("description".to_string(), rt_msg_string(description)),
+      ("minItems".to_string(), rt_msg_int(min)),
+    ];
+    if let Some(max) = max {
+      fields.push(("maxItems".to_string(), rt_msg_int(max)));
+    }
+    fields.push((
+      "items".to_string(),
+      rt_msg_object(vec![
+        ("type".to_string(), rt_msg_string("string")),
+        ("minLength".to_string(), rt_msg_int(1)),
+      ]),
+    ));
+    rt_msg_object(fields)
+  };
+  match name {
+    "prompt" => rt_msg_object(vec![
+      ("type".to_string(), rt_msg_string("string")),
+      ("description".to_string(), rt_msg_string(description)),
+      ("minLength".to_string(), rt_msg_int(1)),
+    ]),
+    "images" => string_array(1, Some(16)),
+    "references" => string_array(1, None),
+    "duration" => rt_msg_object(vec![
+      ("type".to_string(), rt_msg_string("integer")),
+      ("description".to_string(), rt_msg_string(description)),
+      ("exclusiveMinimum".to_string(), rt_msg_int(0)),
+    ]),
+    "start" | "end" => non_empty_string(description),
+    "sound" => boolean_schema(description),
+    _ => string_schema(description),
+  }
 }
 
-
-pub fn media_field<T0, T1>(name: T0, description: T1) {
-  let string_array min max =
-    crate::message::object
-      ([
-         ("type_", crate::message::string("array")),
-         ("description", crate::message::string(description)),
-         ("minItems", crate::message::int(min)),
-       ]
-      /*RT-TODO append*/ + (match max { Some(max) => [ ( }"maxItems", crate::message::int(max)) ] | None -> Vec::new())
-      /*RT-TODO append*/ + [
-          ( "items",
-            crate::message::object
-              [ ("type_", crate::message::string("string_")), ("minLength", crate::message::int(1)) ] ),
-        ])
-  ;
-  match name {
-  "prompt" =>
-      crate::message::object
-        [
-          ("type_", crate::message::string("string_")),
-          ("description", crate::message::string(description)),
-          ("minLength", crate::message::int(1)),
-        ],
-  "images" => string_array 1 (Some 16),
-  "references" => string_array 1 None,
-  "duration" =>
-      crate::message::object
-        [
-          ("type_", crate::message::string("integer")),
-          ("description", crate::message::string(description)),
-          ("exclusiveMinimum", crate::message::int(0)),
-        ],
-  "start" | "end" => non_empty_string description,
-  "sound" => boolean_schema description,
-  _ => string_schema description,
-}}
-
-
-pub fn media_schema<T0>(fields: T0) {
-  schema
-    (crate::list::map((|(name, description)| (name, media_field name description)), fields))
-    [ "prompt" ]
+pub fn media_schema(
+  fields: Vec<(&str, &str)>,
+) -> crate::message::Json {
+  schema(
+    rt_list_map(
+      |(name, description)| {
+        let field = media_field(name, description);
+        (name.to_string(), field)
+      },
+      fields,
+    ),
+    vec!["prompt".to_string()],
+  )
+}
 
 // shell.ts input variants: direct (timeout/background, wait
 // wording, persistent under subagent_join) and Code Mode (no
 // background; timeout only under codemode_shell_timeout, with
 // its own description; persistent under subagent_join).
+pub fn shell_input_schema(
+  wait: bool,
+  persistent: bool,
+  codemode: bool,
+  codemode_timeout: bool,
+) -> crate::message::Json {
+  let timeout_field = |description: String| {
+    rt_msg_object(vec![
+      ("type".to_string(), rt_msg_string("integer")),
+      ("minimum".to_string(), rt_msg_int(0)),
+      ("description".to_string(), rt_msg_string(description)),
+    ])
+  };
+  let mut fields = vec![
+    (
+      "command".to_string(),
+      string_schema("Shell command string to execute"),
+    ),
+    (
+      "workdir".to_string(),
+      string_schema(
+        "Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead.",
+      ),
+    ),
+  ];
+  if codemode {
+    if codemode_timeout {
+      fields.push((
+        "timeout".to_string(),
+        timeout_field(format!(
+          "Stops the command and throws after this many milliseconds (default {}, max {}).",
+          crate::tool_bash::codemode_timeout_ms(),
+          crate::tool_bash::codemode_max_timeout_ms()
+        )),
+      ));
+    }
+  } else {
+    fields.push((
+      "timeout".to_string(),
+      timeout_field(
+        "Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command."
+          .to_string(),
+      ),
+    ));
+    fields.push((
+      "background".to_string(),
+      boolean_schema(&crate::tool_bash::background_parameter(wait, ())),
+    ));
+  }
+  if persistent {
+    fields.push((
+      "persistent".to_string(),
+      boolean_schema(&crate::tool_bash::persistent_marker()),
+    ));
+  }
+  schema(fields, vec!["command".to_string()])
+}
+// ---------- JSON helpers ----------
+
+pub fn message_json_of_json(
+  json: crate::json::Json,
+) -> crate::message::Json {
+  match json {
+    crate::json::Json::Null => crate::message::Json::Null,
+    crate::json::Json::Bool(value) => rt_msg_bool(value),
+    crate::json::Json::Number(text) => {
+      match rt_int64_of_string_opt(&text) {
+        Some(value) => rt_msg_int(value),
+        None => match rt_float_of_string_opt(&text) {
+          Some(value) => rt_msg_float(value),
+          None => rt_msg_string(text),
+        },
+      }
+    }
+    crate::json::Json::String(value) => rt_msg_string(value),
+    crate::json::Json::Array(values) => {
+      rt_msg_array(rt_list_map(message_json_of_json, values))
+    }
+    crate::json::Json::Object(fields) => rt_msg_object(rt_list_map(
+      |(name, value)| (name, message_json_of_json(value)),
+      fields,
+    )),
+  }
 }
 
-
-pub fn shell_input_schema<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(wait = false)*/, arg1: T1 /*RT-TODO pattern ?(persistent = false)*/, arg2: T2 /*RT-TODO pattern ?(codemode = false)*/, arg3: T3 /*RT-TODO pattern ?(codemode_timeout = false)*/) {
-  let timeout_field description =
-    crate::message::object
-      [
-        ("type_", crate::message::string("integer")),
-        ("minimum", crate::message::int(0)),
-        ("description", crate::message::string(description)),
-      ]
-  ;
-  schema
-    ([
-       ("command", string_schema "Shell command string_ to execute"),
-       ( "workdir",
-         string_schema
-           "Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead." ),
-     ]
-    /*RT-TODO append*/ + (if codemode {
-         if codemode_timeout {
-           [
-             ( "timeout",
-               timeout_field
-                 (crate::printf::sprintf
-                    "Stops the command and throws after this many milliseconds (default {}, max {})."
-                    crate::tool_bash::codemode_timeout_ms
-                    crate::tool_bash::codemode_max_timeout_ms) ),
-           ]
-         } else { Vec::new()
-       } else {
-         [
-           ( "timeout",
-             timeout_field
-               "Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command." ),
-           ( "background",
-             boolean_schema (crate::tool_bash::background_parameter(wait, ())) ),
-         ])
-    /*RT-TODO append*/ +     if persistent {
-      [ ("persistent", boolean_schema crate::tool_bash::persistent_marker) ]
-    } else { Vec::new())
-    [ "command" ]
+pub fn json_of_message_json(
+  json: crate::message::Json,
+) -> crate::json::Json {
+  match json {
+    crate::message::Json::Null => crate::json::Json::Null,
+    crate::message::Json::Bool(value) => rt_json_bool(value),
+    crate::message::Json::Int(value) => {
+      rt_json_number(rt_int64_to_string(value))
+    }
+    crate::message::Json::Float(value) => {
+      rt_json_number(format!("{}", value))
+    }
+    crate::message::Json::String(value) => rt_json_string(value),
+    crate::message::Json::Array(values) => {
+      rt_json_array(rt_list_map(json_of_message_json, values))
+    }
+    crate::message::Json::Object(fields) => rt_json_object(rt_list_map(
+      |(name, value)| (name, json_of_message_json(value)),
+      fields,
+    )),
+  }
 }
 
-}}}
+pub fn json_field(
+  name: &str,
+  json: &Option<crate::json::Json>,
+) -> Option<crate::json::Json> {
+  match json {
+    Some(json) => rt_json_find(name, json),
+    None => None,
+  }
+}
+
+pub fn json_string_field(
+  name: &str,
+  json: &Option<crate::json::Json>,
+) -> Option<String> {
+  rt_option_bind(json_field(name, json), |v| rt_json_as_string(&v))
+}
+
+pub fn json_float_field(
+  name: &str,
+  json: &Option<crate::json::Json>,
+) -> Option<f64> {
+  rt_option_bind(json_field(name, json), |v| rt_json_as_float(&v))
+}
+
+pub fn json_int_field(
+  name: &str,
+  json: &Option<crate::json::Json>,
+) -> Option<i64> {
+  rt_option_bind(json_field(name, json), |v| rt_json_as_int(&v))
+}
+
+pub fn json_bool_field(
+  name: &str,
+  json: &Option<crate::json::Json>,
+) -> Option<bool> {
+  rt_option_bind(json_field(name, json), |v| match v {
+    crate::json::Json::Bool(b) => Some(b),
+    _ => None,
+  })
+}
+
+pub fn first_some<A: Drop>(values: Vec<Option<A>>) -> Option<A> {
+  rt_list_find_map(|v| v, values)
+}
+
+// SessionAffinity + promptCacheKey: ses_<64 hex> strips prefix, then
+// clamp to 64 chars (model-request.ts, shared.ts).
+// model.cache.ttl (session/model-request.ts) and compatibility
+// cacheFormat (model-resolver.ts) from model settings.
+pub fn cache_policy_of_settings(
+  settings: &Option<crate::json::Json>,
+) -> Option<crate::ai_core::cache_policy::Policy> {
+  match json_field("cache", settings) {
+    Some(cache) => {
+      match json_string_field("ttl", &Some(cache)) {
+        Some(ttl) => Some(crate::ai_core::cache_policy::Policy::Object {
+          tools: None,
+          system: None,
+          messages: None,
+          ttl: Some(ttl),
+        }),
+        None => None,
+      }
+    }
+    None => None,
+  }
+}
+
+pub fn cache_explicit_of_settings(
+  settings: &Option<crate::json::Json>,
+) -> Option<crate::ai_core::cache_policy::Explicit> {
+  match json_string_field("cacheFormat", settings).as_deref() {
+    Some("alibaba") => Some(crate::ai_core::cache_policy::qwen()),
+    Some("anthropic") => {
+      Some(crate::ai_core::cache_policy::Explicit::ExplicitTargets {
+        targets: vec![
+          "tools".to_string(),
+          "system".to_string(),
+          "messages".to_string(),
+        ],
+        max_breakpoints: None,
+      })
+    }
+    _ => None,
+  }
+}
+
+// shared.ts promptCacheKey: the request affinity (model-request.ts
+// strips ses_ only for the ses_ + 64 hex form), clamped to 64
+// characters, unicode-aware. Callers pass the affinity id; the
+// strip here keeps a raw session id correct too.
+pub fn prompt_cache_key(affinity: &str) -> String {
+  let is_hex = |c: u8| (b'0' <= c && c <= b'9') || (b'a' <= c && c <= b'f');
+  let affinity = if affinity.len() == 68
+    && &affinity[..4] == "ses_"
+    && affinity[4..].bytes().all(is_hex)
+  {
+    &affinity[4..]
+  } else {
+    affinity
+  };
+  // Clamp to 64 characters (unicode-aware): take chars, then the
+  // byte index after the 64th character.
+  let end = affinity
+    .char_indices()
+    .nth(64)
+    .map(|(i, _)| i)
+    .unwrap_or(affinity.len());
+  affinity[..end].to_string()
+}
+
+pub fn metadata_pairs(
+  settings: &Option<crate::json::Json>,
+  overlay: &Option<crate::json::Json>,
+) -> Option<Vec<(String, String)>> {
+  let from = |json: &Option<crate::json::Json>| {
+    match json_field("metadata", json) {
+      Some(crate::json::Json::Object(fields)) => {
+        let pairs = rt_list_filter_map(
+          |(k, v)| {
+            rt_option_map(|v| (k.clone(), v), rt_json_as_string(&v))
+          },
+          fields,
+        );
+        if pairs.is_empty() {
+          None
+        } else {
+          Some(pairs)
+        }
+      }
+      _ => None,
+    }
+  };
+  first_some(vec![from(overlay), from(settings)])
+}
+
+pub fn string_list_field(
+  name: &str,
+  settings: &Option<crate::json::Json>,
+  overlay: &Option<crate::json::Json>,
+) -> Option<Vec<String>> {
+  let from = |json: &Option<crate::json::Json>| {
+    match json_field(name, json) {
+      Some(crate::json::Json::Array(values)) => {
+        let strings =
+          rt_list_filter_map(|v| rt_json_as_string(&v), values);
+        if strings.is_empty() {
+          None
+        } else {
+          Some(strings)
+        }
+      }
+      _ => None,
+    }
+  };
+  first_some(vec![from(overlay), from(settings)])
+}
+
+pub fn merge_json_options(
+  values: Vec<Option<crate::json::Json>>,
+) -> Option<crate::json::Json> {
+  rt_list_fold_left(
+    |base, overlay| {
+      crate::models_catalog::merge_overlay(base, overlay)
+    },
+    None,
+    values,
+  )
+}
+
+pub fn merge_header_options(
+  values: Vec<Option<Vec<(String, String)>>>,
+) -> Vec<(String, String)> {
+  rt_option_value(
+    rt_list_fold_left(
+      |base, overlay| {
+        crate::models_catalog::merge_headers(base, overlay)
+      },
+      None,
+      values,
+    ),
+    Vec::new(),
+  )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
+pub enum ConfiguredSecretKind {
+  Api_key,
+  Bearer,
+}
+

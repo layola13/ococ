@@ -3,12 +3,14 @@
 // RT-STUB: rattle std::process has no Command/Stdio (exit/id/ExitCode
 // only); subprocess spawn is not yet implemented. Loud panic, never
 // fake success. Shapes mirror the Rust API the port was written to.
+#[derive(Drop)]
 pub struct RtStubStdio;
 impl RtStubStdio {
     pub fn piped() -> RtStubStdio { RtStubStdio }
     pub fn null() -> RtStubStdio { RtStubStdio }
     pub fn inherit() -> RtStubStdio { RtStubStdio }
 }
+#[derive(Drop)]
 pub struct RtStubPipe;
 impl std::io::Read for RtStubPipe {
     fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
@@ -23,11 +25,14 @@ impl std::io::Write for RtStubPipe {
         panic!("RT-STUB: subprocess pipe flush not yet implemented")
     }
 }
+#[derive(Drop)]
 pub struct RtStubStatus;
 impl RtStubStatus {
     pub fn success(&self) -> bool { false }
 }
+#[derive(Drop)]
 pub struct RtStubOutput { pub stdout: Vec<u8>, pub status: RtStubStatus }
+#[derive(Drop)]
 pub struct RtStubChild {
     pub stdin: Option<RtStubPipe>,
     pub stdout: Option<RtStubPipe>,
@@ -44,14 +49,15 @@ impl RtStubChild {
         panic!("RT-STUB: subprocess try_wait not yet implemented")
     }
 }
+#[derive(Drop)]
 pub struct RtStubCommand;
 impl RtStubCommand {
-    pub fn new<S: AsRef<std::ffi::OsStr>>(_program: S) -> RtStubCommand {
+    pub fn new<S: AsRef<std::ffi::OsStr> + Drop>(_program: S) -> RtStubCommand {
         panic!("RT-STUB: std::process::Command not in rattle std; subprocess spawn not yet implemented")
     }
-    pub fn arg<S: AsRef<std::ffi::OsStr>>(&mut self, _arg: S) -> &mut RtStubCommand { self }
+    pub fn arg<S: AsRef<std::ffi::OsStr> + Drop>(&mut self, _arg: S) -> &mut RtStubCommand { self }
     pub fn args<I, S>(&mut self, _args: I) -> &mut RtStubCommand
-    where I: IntoIterator<Item = S>, S: AsRef<std::ffi::OsStr> { self }
+    where I: IntoIterator<Item = S> + Drop, S: AsRef<std::ffi::OsStr> + Drop { self }
     pub fn stdin(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
     pub fn stdout(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
     pub fn stderr(&mut self, _cfg: RtStubStdio) -> &mut RtStubCommand { self }
@@ -84,7 +90,7 @@ impl RtStubCommand {
 use crate::message::Json as MessageJson;
 use std::io::{Read, Write};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub struct Limits {
     pub auto_resize: bool,
     pub max_width: i64,
@@ -162,7 +168,7 @@ pub fn limits_of_config_json(json: &MessageJson) -> Limits {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct SizeError {
     pub resource: String,
     pub width: i64,
@@ -173,7 +179,7 @@ pub struct SizeError {
     pub max_bytes: i64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Error {
     ResizerUnavailable,
     // resource
@@ -205,7 +211,7 @@ pub fn error_message(error: &Error) -> String {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Content {
     pub mime: String,
     pub base64: String,
@@ -441,6 +447,7 @@ pub fn ffmpeg_path() -> Option<String> {
             }
         }
         _ => crate::platform::which::which(
+            None,
             Some(&crate::platform::paths::current().bin),
             "ffmpeg",
         ),
@@ -516,7 +523,7 @@ pub fn run_ffmpeg(args: &[String], input: &[u8]) -> Option<Vec<u8>> {
         }
     };
     let _ = feeder.join();
-    let out = drainer.join().ok()?;
+    let out = drainer.join();
     match status {
         Some(status) if status.success() => Some(out),
         _ => None,

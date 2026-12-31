@@ -260,31 +260,31 @@ fn now_seconds() -> f64 {
 pub fn locale() -> String {
     let now = now_seconds();
     {
-        let mut last_check = LAST_CHECK.lock().unwrap();
+        let mut last_check = LAST_CHECK.lock();
         if now - *last_check >= 1.0 {
             *last_check = now;
             let stamp = store_stamp();
-            let mut last_stamp = LAST_STAMP.lock().unwrap();
+            let mut last_stamp = LAST_STAMP.lock();
             if stamp != *last_stamp {
                 *last_stamp = stamp;
-                *CURRENT.lock().unwrap() = None;
+                *CURRENT.lock() = None;
             }
         }
     }
-    let cached = CURRENT.lock().unwrap().clone();
+    let cached = CURRENT.lock().clone();
     match cached {
         Some(code) => code,
         None => {
             let code = fresh_locale();
-            *CURRENT.lock().unwrap() = Some(code.clone());
+            *CURRENT.lock() = Some(code.clone());
             code
         }
     }
 }
 
 pub fn reload() -> String {
-    *CURRENT.lock().unwrap() = None;
-    *LAST_STAMP.lock().unwrap() = store_stamp();
+    *CURRENT.lock() = None;
+    *LAST_STAMP.lock() = store_stamp();
     locale()
 }
 
@@ -292,7 +292,7 @@ pub fn set_locale(code: &str) -> bool {
     match normalize(code) {
         None => false,
         Some(code) => {
-            *CURRENT.lock().unwrap() = Some(code);
+            *CURRENT.lock() = Some(code);
             true
         }
     }
@@ -307,7 +307,7 @@ pub static CATALOG_TABLE: Mutex<Option<(String, HashMap<String, String>)>> =
 
 pub fn table_for(code: &str) -> HashMap<String, String> {
     {
-        let guard = CATALOG_TABLE.lock().unwrap();
+        let guard = CATALOG_TABLE.lock();
         if let Some((cached, table)) = guard.as_ref() {
             if cached == code {
                 return table.clone();
@@ -320,7 +320,7 @@ pub fn table_for(code: &str) -> HashMap<String, String> {
             table.insert(source.clone(), text.clone());
         }
     }
-    *CATALOG_TABLE.lock().unwrap() = Some((code.to_string(), table.clone()));
+    *CATALOG_TABLE.lock() = Some((code.to_string(), table.clone()));
     table
 }
 

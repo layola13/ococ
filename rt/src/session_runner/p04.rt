@@ -30,12 +30,11 @@ pub fn drain(
     runner
         .active
         .lock()
-        .unwrap()
         .insert(session_id.to_string(), flag);
     // Every exit below goes through finish, which removes the
     // active ownership before returning the outcome.
     let outcome = drain_active(runner, session_id, &mut session, promoted);
-    runner.active.lock().unwrap().remove(session_id);
+    runner.active.lock().remove(session_id);
     Ok(outcome)
 }
 
@@ -54,7 +53,6 @@ fn drain_active(
         runner
             .inbox
             .lock()
-            .unwrap()
             .retain(|item| !promoted_ids.contains(&item.id.as_str()));
     }
     for item in &promoted {
@@ -116,7 +114,7 @@ fn drain_active(
         });
         let request = Request {
             session_id: session_id.to_string(),
-            agent: agent.clone(),
+            agent: clone_info(&agent),
             model: model.clone(),
             step,
             attempt: 1,
@@ -134,7 +132,7 @@ fn drain_active(
                 return Outcome::Failed(error);
             }
             CallProviderResult::Events(events) => {
-                let turn = match crate::turn::complete(crate::turn::fold(&events)) {
+                let turn = match crate::turn::complete(&crate::turn::fold(events.clone())) {
                     Err(message) => {
                         let error = crate::message::Error {
                             type_: "stream".to_string(),
@@ -159,61 +157,104 @@ fn drain_active(
                 // (permission source, video recovery target) names
                 // the message the calls land in.
                 let message_id = crate::message::create_id();
-                // RT-TODO: crate::tool_loop::make_context options
-                // shape assumed (one options record, fields named
-                // as the OCaml labels, unset optionals defaulted);
-                // align in compile phase.
-                let context = crate::tool_loop::make_context(
-                    crate::tool_loop::MakeContext {
-                        cwd: runner.cwd.clone(),
-                        permission_scope: crate::project_id::resolve(&runner.cwd),
-                        session_id: session_id.to_string(),
+                let mut context = crate::tool_loop::make_context(
+                    &runner.cwd,
+                    session_id,
+                    crate::tool_loop::ContextOptions {
                         message_id: Some(message_id.clone()),
-                        policy: crate::permission::from_rules(vec![
+                        policy: Some(crate::permission::from_rules(vec![
                             agent.permissions.clone(),
-                        ]),
-                        saved: Arc::clone(&saved),
-                        ask: &*runner.ask,
+                        ])),
+                        saved: saved.lock().clone(),
+                        permission_scope: Some(crate::project_id::resolve(
+                            &runner.cwd,
+                        )),
                         last_step,
-                        formatter: runner.formatter.clone(),
-                        tool_output: runner.tool_output.clone(),
-                        shell_select: runner.shell_select.clone(),
-                        question_ask: hooks.question_ask,
-                        subagent_handler: hooks.subagent_handler,
-                        websearch_handler: hooks.websearch_handler,
-                        skill_resolve: hooks.skill_resolve,
-                        instruction_discover: hooks.instruction_discover,
-                        wait_handler: hooks.wait_handler,
-                        cancel_handler: hooks.cancel_handler,
-                        env_secret_handler: hooks.env_secret_handler,
-                        shell_env: hooks.shell_env,
-                        redactor: hooks.redactor,
-                        namespace_handler: hooks.namespace_handler,
-                        media_handler: hooks.media_handler,
-                        cd_handler: hooks.cd_handler,
-                        classify_handler: hooks.classify_handler,
-                        todo_enabled: hooks.todo_enabled,
-                        full_codemode: hooks.full_codemode,
                         ends_turn_tool: structured
                             .as_ref()
                             .map(|_| "structured_output".to_string()),
-                        structured_output: structured.as_ref().map(|_| {
-                            crate::codemode_agents_wire::structured_output_handler(
-                                session.clone(),
-                            )
-                        }),
+                        todo_enabled: hooks.todo_enabled,
+                        full_codemode: hooks.full_codemode,
                         ..Default::default()
                     },
                 );
-                let result = crate::tool_loop::settle_turn(&context, &turn);
-                // RT-TODO: crate::message::assistant argument shape
-                // assumed (id, agent, model, error, time_first_token,
-                // time_streamed, time_completed, finish, tokens,
-                // content); align in compile phase.
+                context.ask = Box::new({
+                    let ask = Arc::clone(&runner.ask);
+                    move |request: &crate::permission::Request| ask(request)
+                });
+                context.formatter = runner.formatter.clone();
+                context.tool_output = runner.tool_output.clone();
+                context.shell_select = runner.shell_select.clone();
+                context.question_ask = hooks.question_ask;
+                context.subagent_handler = hooks.subagent_handler;
+                context.websearch_handler = hooks.websearch_handler;
+                context.skill_resolve = hooks.skill_resolve;
+                context.instruction_discover = hooks.instruction_discover;
+                context.wait_handler = hooks.wait_handler;
+                context.cancel_handler = hooks.cancel_handler;
+                context.env_secret_handler = hooks.env_secret_handler;
+                context.shell_env = hooks.shell_env;
+                context.redactor = hooks.redactor;
+                context.namespace_handler = hooks.namespace_handler;
+                context.media_handler = hooks.media_handler;
+                context.cd_handler = hooks.cd_handler;
+                context.classify_handler = hooks.classify_handler;
+                if structured.is_some() {
+                    let session = session.clone();
+                    context.structured_output = Some(Box::new(
+                        move |input: &crate::message::Json| {
+                            crate::codemode_agents_wire::structured_output_handler(
+                                &session, input,
+                            )
+                        },
+                    ));
+                }
+                let calls: Vec<crate::tool_loop::Call> = turn
+                    .content
+                    .iter()
+                    .filter_map(|content| match content {
+                        crate::message::AssistantContent::Tool {
+                            id,
+                            name,
+                            executed,
+                            state:
+                                crate::message::ToolState::Running {
+                                    input,
+                                    ..
+                                },
+                            ..
+                        } => Some(crate::tool_loop::Call {
+                            id: id.clone(),
+                            name: name.clone(),
+                            input: crate::message::Json::Object(
+                                input.clone(),
+                            ),
+                            provider_executed: *executed == Some(true),
+                        }),
+                        _ => None,
+                    })
+                    .collect();
+                let result = crate::tool_loop::settle_turn(
+                    &context,
+                    calls,
+                    turn.invalid.clone(),
+                );
+                *saved.lock() = context.saved.lock().clone();
                 let message = crate::message::assistant(
                     Some(message_id),
-                    &agent.id,
-                    &model,
+                    None,
+                    None,
+                    None,
+                    Some(
+                        crate::turn::finish_reason_to_string(
+                            turn.finish.reason.clone(),
+                        )
+                        .to_string(),
+                    ),
+                    None,
+                    None,
+                    None,
+                    Some(turn.tokens.clone()),
                     if result.declined || interrupted(runner, session_id) {
                         Some(crate::message::Error {
                             type_: "aborted".to_string(),
@@ -225,11 +266,13 @@ fn drain_active(
                     } else {
                         None
                     },
+                    None,
+                    None,
                     turn.time_first_token,
                     turn.time_streamed,
                     Some(crate::message::now_ms()),
-                    Some(crate::turn::finish_reason_to_string(turn.finish.reason)),
-                    Some(turn.tokens.clone()),
+                    agent.id.clone(),
+                    model.clone(),
                     settled_content(&turn, &result.settled),
                 );
                 let _ = crate::session::add_message(session, message.clone());
@@ -263,7 +306,7 @@ fn drain_active(
                     } else {
                         let _ = crate::session::add_message(
                             session,
-                            crate::message::synthetic(EMPTY_STOP_TEXT),
+                            crate::message::synthetic(None, None, EMPTY_STOP_TEXT.to_string()),
                         );
                         // step_loop step: same step again.
                         continue;

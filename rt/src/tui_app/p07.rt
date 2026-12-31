@@ -7,356 +7,370 @@ use super::*;
 // agent, its parent's title cut to 20 cells when the parent is
 // not the viewed session, then the asker's title, both titles
 // without the legacy (@agent subagent) marker.
-pub fn ask_origin<T1, R>(state: State, asker: T1) -> R {
-    let mut current = crate::session::id((tui(state)).session);
-    if (asker == current) {
+
+pub fn ask_origin(state: State, asker: String) -> Option<String> {
+    fn agent_match(title: &str) -> Option<(String, String)> {
+        let bytes = title.as_bytes();
+        let len = bytes.len() as i64;
+        let word_char = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let mut i: i64 = 0;
+        while i < len {
+            if bytes[i as usize] != b'@' {
+                i += 1;
+                continue;
+            }
+            let mut j = i + 1;
+            while j < len && word_char(bytes[j as usize]) {
+                j += 1;
+            }
+            if j > i + 1 && j + 9 <= len && str_sub(title, j, 9) == " subagent".to_string() {
+                return Some((
+                    str_sub(title, i + 1, j - i - 1),
+                    format!("{}{}", str_sub(title, 0, i), str_sub(title, j + 9, len - j - 9)),
+                ));
+            }
+            i += 1;
+        }
         None
-    } else {
-        match session_entry_of(state, asker) {
-            None => None,
-            Some(entry) => {
-                let agent_match = |title| {
-                    let mut len = (title).len() as i64;
-                    let word_char = |c| {
-                        ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_'))
-                    };
-                    fn scan<R>(i: i64) -> R {
-                        if (i >= len) {
-                            None
-                        } else {
-                            if ((title)[(i) as usize] != b'@') {
-                                scan(((i + 1)))
-                            } else {
-                                let mut j = ((i + 1));
-                                ((while(j.clone()) < len) && word_char((title)[(j.clone()) as usize], do, incr, j, done));
-                                if (((j.clone() > (i + 1)) && ((j.clone() + 9) <= len)) && (str_sub(&title, j.clone(), 9) == " subagent".to_string())) {
-                                    Some((str_sub(&title, ((i + 1)), (((j.clone() - i) - 1))), format!("{}{}", str_sub(&title, 0, i), str_sub(&title, ((j.clone() + 9)), (((len - j.clone()) - 9))))))
-                                } else {
-                                    scan(((i + 1)))
-                                }
-                            }
-                        }
-                    }
-                    scan(0)
-                };
-                let strip_marker = |title| {
-                    match agent_match(title) {
-                        None => title,
-                        Some((_, stripped)) => {
-                            let mut buf = String::with_capacity((((stripped).len() as i64)) as usize);
-       // replacen marker, then "()" removed, then trim
-                            fn go<R>(i: i64) -> R {
-                                if (i >= (stripped).len() as i64) {
-                                    ()
-                                } else {
-                                    if ((((i + 1) < (stripped).len() as i64) && ((stripped)[(i) as usize] == b'(')) && ((stripped)[((i + 1)) as usize] == b')')) {
-                                        go(((i + 2)))
-                                    } else {
-                                        { (buf).push((stripped)[(i) as usize] as char);
-                                        go(((i + 1))) }
-                                    }
-                                }
-                            }
-                            go(0);
-                            let mut stripped = (((buf).clone())).trim().to_string();
-                            if (stripped == "".to_string()) { title } else { stripped }
-                        },
-                    }
-                };
-                let mut agent = match entry.agent {
-                    Some(agent) if (agent != "".to_string()) => crate::tui::titlecase(agent),
-                    _ => {
-                        (match agent_match(entry.title) {
-                            Some((agent, _)) => crate::tui::titlecase(agent),
-                            None => "Subagent".to_string(),
-                        })
-                    },
-                };
-                let cut20 = |text| {
-                    if (crate::tui::text_width(text) <= 20) {
-                        text
+    }
+    fn strip_marker(title: String) -> String {
+        match agent_match(&title) {
+            None => title,
+            Some((_, stripped)) => {
+                let mut buf = String::with_capacity(stripped.len());
+                let bytes = stripped.as_bytes();
+                let mut i: i64 = 0;
+                while i < bytes.len() as i64 {
+                    if i + 1 < bytes.len() as i64
+                        && bytes[i as usize] == b'('
+                        && bytes[(i + 1) as usize] == b')'
+                    {
+                        i += 2;
                     } else {
-                        fn take<T1, T2, T3, R>(used: T1, acc: T2, __arg: T3) -> R {
-                            match __arg {
-                            [] => ((list_rev(acc))).join(&"".to_string()),
-                            [g, rest @ ..] => let mut w = crate::tui::text_width(g);
-                                if (((used + w) + 1) > 20) { ((list_rev(acc))).join(&"".to_string()) } else { take(((used + w)), (list_cons(g, acc)), rest) },
-                        }
-                        }
-                        format!("{}{}", take(0, Vec::new(), (crate::tui_util::graphemes(text))), "\u{2026}".to_string())
+                        buf.push(bytes[i as usize] as char);
+                        i += 1;
                     }
-                };
-                let mut crumbs = match entry.parent_id {
-                    Some(parent) if (parent != current) => {
-                        (match session_entry_of(state, parent) {
-                            Some(parent_entry) => vec![cut20((strip_marker(parent_entry.title)))],
-                            None => Vec::new(),
-                        })
-                    },
-                    _ => Vec::new(),
-                };
-                Some((format!("{}{}", format!("{}{}", agent, " \u{00b7} ".to_string()), ((list_append(crumbs, vec![strip_marker(entry.title)]))).join(&" \u{203a} ".to_string()))))
-            },
+                }
+                let stripped = buf.trim().to_string();
+                if stripped.is_empty() { title } else { stripped }
+            }
+        }
+    }
+    fn cut20(text: String) -> String {
+        if crate::tui::text_width(&text) <= 20 {
+            text
+        } else {
+            let mut used: i64 = 0;
+            let mut acc: Vec<String> = Vec::new();
+            for g in crate::tui_util::graphemes(&text) {
+                let w = crate::tui::text_width(&g);
+                if used + w + 1 > 20 {
+                    break;
+                }
+                used += w;
+                acc.push(g);
+            }
+            format!("{}\u{2026}", str_join("", acc))
+        }
+    }
+    let current = crate::session::id(&tui(state.clone()).session);
+    if asker == current {
+        return None;
+    }
+    let entry = session_entry_of(state.clone(), asker)?;
+    let agent = match entry.agent.clone() {
+        Some(agent) if !agent.is_empty() => crate::tui::titlecase(&agent),
+        _ => match agent_match(&entry.title) {
+            Some((agent, _)) => crate::tui::titlecase(&agent),
+            None => "Subagent".to_string(),
+        },
+    };
+    let mut crumbs: Vec<String> = Vec::new();
+    if let Some(parent) = entry.parent_id.clone() {
+        if parent != current {
+            if let Some(parent_entry) = session_entry_of(state, parent) {
+                crumbs.push(cut20(strip_marker(parent_entry.title)));
+            }
+        }
+    }
+    crumbs.push(strip_marker(entry.title.clone()));
+    Some(format!("{} \u{00b7} {}", agent, str_join(" \u{203a} ", crumbs)))
+}
+
+
+pub fn enrich_permission(state: State) -> crate::tui_live::State {
+    match state.live.permission.clone() {
+        None => state.live.clone(),
+        Some(mut pending) => {
+            let requester = pending.request.session_id.clone();
+            let current = crate::session::id(&tui(state.clone()).session);
+            let child = match session_entry_of(state.clone(), requester.clone()) {
+                Some(entry) => !crate::tui_dialog::session_is_root(entry),
+                None => pending.child,
+            };
+            let show_view = requester != current
+                && in_viewed_subtree(state.clone(), requester.clone());
+            let origin = if show_view {
+                ask_origin(state.clone(), requester.clone())
+            } else {
+                None
+            };
+            let mut footer = pending.footer.clone();
+            if !show_view
+                && footer.selected == crate::mini_service::PermissionOption::View_option
+            {
+                footer.selected = crate::mini_service::PermissionOption::Once;
+            }
+            if pending.child == child
+                && pending.show_view == show_view
+                && pending.origin == origin
+                && footer == pending.footer
+            {
+                state.live.clone()
+            } else {
+                pending.footer = footer;
+                pending.child = child;
+                pending.show_view = show_view;
+                pending.origin = origin;
+                let mut live = state.live.clone();
+                live.permission = Some(pending);
+                live
+            }
         }
     }
 }
 
-// Fill the pending permission's child/View/origin context from
-// the session table (permission.rs reads the store the same
-// way): child is the requesting session having a parent, View
-// and the origin line apply when it sits below the viewed one.
-pub fn enrich_permission(state: State) -> State {
-    match state.live.permission {
-        None => state.live,
-        Some(pending) => {
-            let mut requester = pending.request.session_id;
-            let mut current = crate::session::id((tui(state)).session);
-            let mut child = match session_entry_of(state, requester) {
-                Some(entry) => !((crate::tui_dialog::session_is_root(entry))),
-                None => pending.child,
-            };
-            let mut show_view = ((requester != current) && in_viewed_subtree(state, requester));
-            let mut origin = if show_view { ask_origin(state, requester) } else { None };
-   // switching into the asker drops the View choice; a
-   // selection left on it re-asks from the first choice
-            let mut footer = if ((!(show_view)) && (pending.footer.selected == crate::mini_service::View_option)) {
-                { let mut __r = pending.footer; __r.selected = crate::mini_service::Once; __r }
-            } else {
-                pending.footer
-            };
-            if ((((pending.child == child) && (pending.show_view == show_view)) && (pending.origin == origin)) && (footer == pending.footer) /* physical equality in OCaml */) {
-                state.live
-            } else {
-                { let mut __r = state.live; __r.permission = Some({
-                        let mut __r = pending;
-                        __r.footer = footer;
-                        __r.child = child;
-                        __r.show_view = show_view;
-                        __r.origin = origin;
-                        __r
-                    }); __r }
-            }
-        },
-    }
-}
-
 pub fn permission_fullscreen_key(state: State) -> String {
-    crate::tui_dialog::shortcut_label(state.screens.keybinds, "permission.prompt.fullscreen".to_string())
+    crate::tui_dialog::shortcut_label(state.screens.keybinds.clone(), "permission.prompt.fullscreen".to_string())
 }
 
-pub fn clear_leader(state: State) -> State {
-    let mut app = state.live.app;
-    { let mut __r = state; __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.leader = crate::tui_dialog::Idle; __r }; __r }; __r }
+
+pub fn clear_leader(mut state: State) -> State {
+    state.live.app.leader = crate::tui_dialog::LeaderState::Idle;
+    state
 }
 
-// routes/session/index.tsx forms(): a child route lists only
-// the "global" forms (MCP elicitations); a root route lists
-// its own + descendants' + global, so a child's own form is
-// answered from the root and never replaces the child's
-// subagents picker. Home (routes/home.tsx) likewise lists
-// global forms only.
 pub fn viewed_is_child(state: State) -> bool {
-    match (tui(state)).session.parentID {
+    match tui(state).session.parentID.clone() {
         Some(parent) => (parent != "".to_string()),
         None => false,
     }
 }
 
-pub fn form_visible_for<R>(state: State, owner: String) -> R {
-    ((owner == "global".to_string()) || ((((!((viewed_is_child(state)))) && (!((is_home(state))))) && in_viewed_subtree(state, owner))))
+
+pub fn form_visible_for(state: State, owner: String) -> bool {
+    owner == "global".to_string()
+        || (!viewed_is_child(state.clone())
+            && !is_home(state.clone())
+            && in_viewed_subtree(state, owner))
 }
 
-pub fn visible_form(state: State) -> Option<String> {
-    match (state.form_prompt, state.form_owner) {
-        (Some(view), Some(owner)) if form_visible_for(state, owner) => Some(view),
+
+pub fn visible_form(state: State) -> Option<crate::form_present::View> {
+    match (state.form_prompt.clone(), state.form_owner.clone()) {
+        (Some(view), Some(owner)) if form_visible_for(state.clone(), owner.clone()) => Some(view),
         (Some(view), None) => Some(view),
         _ => None,
     }
 }
 
-// routes/session/index.tsx permissions(): route + descendants,
-// with descendantSessionIDs empty for a child -- a child route
-// prompts only for its own requests, a grandchild's request
-// prompts at the root (or in the grandchild itself).
-pub fn visible_permission(state: State) -> Option<String> {
-    match state.live.permission {
+
+pub fn visible_permission(state: State) -> Option<crate::tui_live::PermissionFooter> {
+    match state.live.permission.clone() {
         None => None,
         Some(pending) => {
-            let mut current = crate::session::id((tui(state)).session);
-            let mut request = pending.request;
-            if ((current == request.session_id) || (((!((viewed_is_child(state)))) && in_viewed_subtree(state, request.session_id)))) { Some(pending) } else { None }
-        },
+            let current = crate::session::id(&tui(state.clone()).session);
+            if current == pending.request.session_id
+                || (!viewed_is_child(state.clone())
+                    && in_viewed_subtree(state, pending.request.session_id.clone()))
+            {
+                Some(pending)
+            } else {
+                None
+            }
+        }
     }
 }
 
-pub fn awaiting_visible_permission<R>(state: State) -> R {
-    (visible_permission(state) != None)
+
+pub fn awaiting_visible_permission(state: State) -> bool {
+    visible_permission(state).is_some()
 }
 
-// routes/session/location-missing.tsx: only a typed
-// LocationNotFound (directory gone) blocks the prompt; remote
-// workspace locations never probe the host filesystem.
-pub fn compute_location_unavailable<R>(session: crate::session::T) -> R {
-    let mut directory = session.location.directory;
-    if (((directory == "".to_string()) || (session.location.workspaceID != None)) || (crate::session::history(session) == Vec::new())) {
+
+pub fn compute_location_unavailable(mut session: crate::session::T) -> Option<String> {
+    let directory = session.location.directory.clone();
+    if directory.is_empty()
+        || session.location.workspaceID.is_some()
+        || crate::session::history(&mut session).is_empty()
+    {
+        None
+    } else if sys_is_directory(&directory) {
         None
     } else {
-        if /* RT-TODO: try/with -> Result<_, String> propagation */
-match (|| -> Result<_, String> { Ok({ sys_is_directory(&directory) }) })() {
-            Ok(__v) => __v,
-            Err(_ /* Sys_error(_) */) => false,
-        } { None } else { Some(directory) }
+        Some(directory)
     }
 }
+
 
 pub fn location_unavailable(state: State) -> Option<String> {
-    match state.location_unavailable {
-        Some(directory) if (directory == (tui(state)).session.location.directory) => Some(directory),
-        _ => compute_location_unavailable((tui(state)).session),
+    match state.location_unavailable.clone() {
+        Some(directory) if directory == tui(state.clone()).session.location.directory => {
+            Some(directory)
+        }
+        _ => compute_location_unavailable(tui(state).session),
     }
 }
 
-// routes/session/index.tsx composerVisible: no prompted
-// permission && (composer.open || (parentID && no forms)).
-// While it holds the picker replaces the prompt and its footer
-// (the Switch's first match), so a child session opens on the
-// subagents picker with no editable prompt, a global form in
-// a child hides the picker (forms() lists global only there;
-// the child's own form is answered from the root), and a form
-// under an open root picker stays behind it. The stored open_
-// flag is only the explicit open: a child's default visibility
-// never sets it, so a global form arriving in the child still
-// hides the picker.
 pub fn session_is_child(state: State) -> bool {
-    match (tui(state)).session.parentID {
+    match tui(state).session.parentID.clone() {
         Some(parent) => (parent != "".to_string()),
         None => false,
     }
 }
 
+
 pub fn composer_visible(state: State) -> bool {
-    ((!((awaiting_visible_permission(state)))) && ((((state.composer.open_ && !((right_pane_focused(state))))) || ((((!((is_home(state)))) && session_is_child(state)) && (visible_form(state) == None))))))
+    !awaiting_visible_permission(state.clone())
+        && ((state.composer.open_ && !right_pane_focused(state.clone()))
+            || (!is_home(state.clone())
+                && session_is_child(state.clone())
+                && visible_form(state).is_none()))
 }
 
-// The picker as rendered/stepped while visible: live entries
-// refreshed, open_ forced for the render/step only.
-pub fn composer_prepared<R>(state: State) -> R {
-    composer_with_live_jobs({ let mut __r = state; __r.composer = { let mut __r = state.composer; __r.open_ = true; __r }; __r })
+
+pub fn composer_prepared(mut state: State) -> crate::tui_sidebar::Composer {
+    state.composer.open_ = true;
+    composer_with_live_jobs(state)
 }
+
 
 pub fn composer_rows(width: i64, state: State) -> i64 {
-    if composer_visible(state) { list_length((crate::tui_sidebar::render_composer(width, (composer_prepared(state))))) } else { 0 }
+    if composer_visible(state.clone()) {
+        list_length(crate::tui_sidebar::render_composer(
+            tui(state.clone()).color_enabled,
+            width,
+            composer_prepared(state),
+        ))
+    } else {
+        0
+    }
 }
 
-// The session route remounts on navigation: the open flag
-// clears (route effect), the default tab is Subagents (a
-// child's defaultTab; a root re-picks by busyTab on open), and
-// the subagents selection lands on the current session's row
-// in the filtered list, else the top.
-pub fn composer_route_reset<R>(state: State) -> R {
-    let mut session = (tui(state)).session;
-    let mut composer = crate::tui_sidebar::apply_subagent_filter({
-        let mut __r = state.composer;
-        __r.open_ = false;
-        __r.active_tab = crate::tui_sidebar::Subagents;
-        __r.default_tab = (match session.parentID {
-            Some(parent) if (parent != "".to_string()) => Some(crate::tui_sidebar::Subagents),
-            _ => None,
-        });
-        __r.chosen = false;
-        __r.subagent_all = subagent_all_entries(state);
-        __r.saved_selected = Vec::new();
-        __r.current_entry_id = Some((crate::session::id(session)));
-        __r
-    });
-    let mut visible_ids = ((list_assoc_opt(crate::tui_sidebar::Subagents, composer.entry_ids))).unwrap_or(Vec::new());
-    let mut selected = fn go<T1>(index: i64, __arg: T1) -> i64 {
-        match __arg {
-        [] => 0,
-        [id, ..] if (id == crate::session::id(session)) => index,
-        [_, rest @ ..] => go(((index + 1)), rest),
+
+pub fn composer_route_reset(mut state: State) -> State {
+    let session = tui(state.clone()).session;
+    let mut composer = state.composer.clone();
+    composer.open_ = false;
+    composer.active_tab = crate::tui_sidebar::ComposerTabId::Subagents;
+    composer.default_tab = match session.parentID.clone() {
+        Some(parent) if !parent.is_empty() => {
+            Some(crate::tui_sidebar::ComposerTabId::Subagents)
+        }
+        _ => None,
+    };
+    composer.chosen = false;
+    composer.subagent_all = subagent_all_entries(state.clone());
+    composer.saved_selected = Vec::new();
+    composer.current_entry_id = Some(crate::session::id(&session));
+    let composer = apply_subagent_filter_local(composer);
+    let visible_ids = list_assoc_opt(
+        crate::tui_sidebar::ComposerTabId::Subagents,
+        composer.entry_ids.clone(),
+    )
+    .unwrap_or_default();
+    let mut selected: i64 = 0;
+    for (index, id) in visible_ids.iter().enumerate() {
+        if *id == crate::session::id(&session) {
+            selected = index as i64;
+            break;
+        }
     }
-    }
-    go(0, visible_ids);
-    { let mut __r = state; __r.composer = crate::tui_sidebar::composer_move(composer, selected); __r }
+    state.composer = composer_move_local(composer, selected);
+    state
 }
 
-// Each tab component owns its selection store while the session
-// route stays mounted (composer/{subagents,shell,scripts,
-// terminals}-tab.tsx): shell/scripts selections survive tab
-// switches and close/reopen, while activating Subagents
-// re-lands on the current session's row (its wasActive effect
-// clears the remembered row on deactivation) and activating
-// Terminals re-lands on the visible terminal, or nothing.
-pub fn composer_save_selection<T1, R>(composer: T1) -> R {
-    { let mut __r = composer; __r.saved_selected = list_cons((composer.active_tab, (composer.selected, composer.scroll)), list_filter({ |__arg0| {
-            let (tab, _) = __arg0;;
-            (tab != composer.active_tab)
-        } }, composer.saved_selected)); __r }
+
+pub fn composer_save_selection(
+    mut composer: crate::tui_sidebar::Composer,
+) -> crate::tui_sidebar::Composer {
+    let active = composer.active_tab;
+    composer.saved_selected = list_cons(
+        (active.clone(), (composer.selected, composer.scroll)),
+        list_filter(
+            |pair: (crate::tui_sidebar::ComposerTabId, (i64, i64))| pair.0 != active,
+            composer.saved_selected.clone(),
+        ),
+    );
+    composer
 }
 
-pub fn composer_current_subagent_index<T1>(state: State, composer: T1) -> i64 {
-    let mut session_id = crate::session::id((tui(state)).session);
-    let mut visible_ids = ((list_assoc_opt(crate::tui_sidebar::Subagents, composer.entry_ids))).unwrap_or(Vec::new());
-    fn go<T1>(index: i64, __arg: T1) -> i64 {
-        match __arg {
-        [] => 0,
-        [id, ..] if (id == session_id) => index,
-        [_, rest @ ..] => go(((index + 1)), rest),
+
+pub fn composer_current_subagent_index(
+    state: State,
+    composer: crate::tui_sidebar::Composer,
+) -> i64 {
+    let session_id = crate::session::id(&tui(state).session);
+    let visible_ids = list_assoc_opt(
+        crate::tui_sidebar::ComposerTabId::Subagents,
+        composer.entry_ids.clone(),
+    )
+    .unwrap_or_default();
+    for (index, id) in visible_ids.iter().enumerate() {
+        if *id == session_id {
+            return index as i64;
+        }
     }
-    }
-    go(0, visible_ids)
+    0
 }
 
-pub fn composer_activate_tab<T1, R>(state: State, composer: T1, tab: String) -> R {
+
+pub fn composer_activate_tab(
+    state: State,
+    composer: crate::tui_sidebar::Composer,
+    tab: crate::tui_sidebar::ComposerTabId,
+) -> crate::tui_sidebar::Composer {
     let mut composer = composer_save_selection(composer);
-    let (selected, scroll) = match list_assoc_opt(tab, composer.saved_selected) {
-        Some(saved) => saved,
-        None => (0, 0),
-    };
-    let mut composer = {
-        let mut __r = composer;
-        __r.active_tab = tab;
-        __r.chosen = true;
-        __r.selected = selected;
-        __r.scroll = scroll;
-        __r
-    };
+    let (selected, scroll) =
+        list_assoc_opt(tab.clone(), composer.saved_selected.clone()).unwrap_or((0, 0));
+    composer.active_tab = tab.clone();
+    composer.chosen = true;
+    composer.selected = selected;
+    composer.scroll = scroll;
     match tab {
-        crate::tui_sidebar::Subagents => crate::tui_sidebar::composer_move(composer, (composer_current_subagent_index(state, composer))),
-        crate::tui_sidebar::Terminals => {
-            let mut selected = match composer.current_terminal_id {
+        crate::tui_sidebar::ComposerTabId::Subagents => {
+            let index = composer_current_subagent_index(state, composer.clone());
+            composer_move_local(composer, index)
+        }
+        crate::tui_sidebar::ComposerTabId::Terminals => {
+            let selected = match composer.current_terminal_id.clone() {
                 Some(id) => {
-                    fn find<T1, R>(i: i64, __arg: T1) -> R {
-                        match __arg {
-                        [] => (-1),
-                        [(entry_id, _), ..] if (entry_id == id) => i,
-                        [_, rest @ ..] => find(((i + 1)), rest),
+                    let mut found: i64 = -1;
+                    for (i, (entry_id, _)) in state.terminal_entries.iter().enumerate() {
+                        if *entry_id == id {
+                            found = i as i64;
+                            break;
+                        }
                     }
-                    }
-                    find(0, state.terminal_entries)
-                },
-                None => (-1),
+                    found
+                }
+                None => -1,
             };
-            crate::tui_sidebar::composer_clamp({
-                let mut __r = composer;
-                __r.selected = selected;
-                __r.scroll = (if (selected >= 5) { (selected - 4) } else { 0 });
-                __r
-            })
-        },
-        crate::tui_sidebar::Shell | crate::tui_sidebar::Jobs => crate::tui_sidebar::composer_clamp(composer),
+            composer.selected = selected;
+            composer.scroll = if selected >= 5 { selected - 4 } else { 0 };
+            composer_clamp_local(composer)
+        }
+        crate::tui_sidebar::ComposerTabId::Shell
+        | crate::tui_sidebar::ComposerTabId::Jobs => composer_clamp_local(composer),
     }
 }
 
-// --- transcript render params: subagent row labels + Find ---
-// The inline subagent row (routes/session Subagent) reads the
-// child session's cost and running state plus the model catalog
-// names; Find (find.ts/find-view.tsx) reads the query, current
-// match, held-open message and per-message totals. Both ride
-// into Tui_message as plain data so rendering stays pure.
-pub fn subagent_costs_of<R>(state: State) -> R {
-    list_map((|entry: crate::tui_dialog::SessionEntry| (entry.id, entry.cost)), state.sessions)
+
+pub fn subagent_costs_of(state: State) -> Vec<(String, f64)> {
+    list_map(
+        |entry: crate::tui_dialog::SessionEntry| (entry.id, entry.cost),
+        state.sessions.clone(),
+    )
 }
 
 pub fn model_names_cache() -> &'static std::sync::Mutex<Option<(Vec<crate::tui_dialog::ModelEntry>, Vec<(String, String, String)>)>> {
@@ -364,288 +378,410 @@ pub fn model_names_cache() -> &'static std::sync::Mutex<Option<(Vec<crate::tui_d
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-pub fn model_names_of(state: State) -> Vec<String> {
-    match model_names_cache().lock().clone() {
-        Some((models, names)) if (models == state.models) /* physical equality in OCaml */ => names,
+
+pub fn model_names_of(state: State) -> Vec<(String, String, String)> {
+    match (*model_names_cache().lock()).clone() {
+        Some((models, names)) if models == state.models => names,
         _ => {
-            let mut names = list_map((|entry: crate::tui_dialog::ModelEntry| (entry.provider_id, entry.model_id, entry.name)), state.models);
-            *model_names_cache().lock() = Some((state.models, names));
+            let names = list_map(
+                |entry: crate::tui_dialog::ModelEntry| {
+                    (entry.provider_id, entry.model_id, entry.name)
+                },
+                state.models.clone(),
+            );
+            *model_names_cache().lock() = Some((state.models.clone(), names.clone()));
             names
-        },
+        }
     }
 }
 
-pub fn subagent_running_of<R>(state: State) -> R {
-    (|__a0| list_filter_map((|entry: crate::tui_dialog::SessionEntry| if drive_running(entry.id) { Some(entry.id) } else { None }), __a0))(state.sessions)
+
+pub fn subagent_running_of(state: State) -> Vec<String> {
+    list_filter_map(
+        |entry: crate::tui_dialog::SessionEntry| {
+            if drive_running(entry.id.clone()) {
+                Some(entry.id)
+            } else {
+                None
+            }
+        },
+        state.sessions.clone(),
+    )
 }
 
-// Find matches over the loaded history, cached on the physical
-// history list + query (Session.history is physically stable
-// until a message lands, so a frame never rescans).
 pub fn find_matches_cache() -> &'static std::sync::Mutex<Option<(Vec<crate::message::Message>, Option<String>, Vec<String>, String, bool, Vec<crate::tui_find::Match>)>> {
     static CELL: std::sync::OnceLock<std::sync::Mutex<Option<(Vec<crate::message::Message>, Option<String>, Vec<String>, String, bool, Vec<crate::tui_find::Match>)>>> = std::sync::OnceLock::new();
     CELL.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-pub fn find_matches_of<R>(state: State) -> R {
-    if !(state.find_open) {
-        Vec::new()
-    } else {
-        let mut tui = tui(state);
-        let mut history = crate::session::history(tui.session);
-  // index.tsx findList searches findParts(rows): the rows
-  // hide a staged revert's tail and queued prompts, so
-  // neither is searchable even though both sit in the
-  // loaded history.
-        let mut revert_id = (tui.session.revert).map((|revert| revert.messageID));
-        let mut queued_ids = (|__a0| list_map((|entry| entry.pending_id), __a0))((|__a0| list_filter((|entry| {
-            ((entry.pending_session_id == crate::session::id(tui.session)) && (entry.pending_delivery == Delivery::Queue))
-        }), __a0))(state.queued));
-        match find_matches_cache().lock().clone() {
-            Some((cached_history, cached_revert, cached_queued, query, source, matches)) if (((((cached_history == history) /* physical equality in OCaml */ && (cached_revert == revert_id)) && (cached_queued == queued_ids)) && (query == state.find_query)) && (source == tui.session_markdown_source)) => matches,
-            _ => {
-                let mut visible = (|__a0| list_filter((|message| !((list_mem((crate::message::id(message)), queued_ids)))), __a0))(((crate::tui_live::visible_history(tui))).0);
-    // shown counting: markdown parts count what the render
-    // shows, not their source (find-view.tsx)
-                let mut needle = crate::tui_find::pattern(state.find_query);
-                let shown = |part: crate::tui_find::Part| {
-                    if !(part.markdown) {
-                        None
-                    } else {
-                        crate::tui_message::find_shown_count(tui.theme, (session_link_label_of(state)), (if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered }), part.text, needle)
-                    }
-                };
-                let mut matches = crate::tui_find::matches(shown, visible, state.find_query);
-                *find_matches_cache().lock() = Some((history, revert_id, queued_ids, state.find_query, tui.session_markdown_source, matches));
-                matches
+
+pub fn find_matches_of(state: State) -> Vec<crate::tui_find::Match> {
+    if !state.find_open {
+        return Vec::new();
+    }
+    let mut tui_state = tui(state.clone());
+    let history = crate::session::history(&mut tui_state.session);
+    let revert_id = tui_state
+        .session
+        .revert
+        .clone()
+        .map(|revert| revert.messageID);
+    let queued_ids = list_map(
+        |entry: PendingPrompt| entry.pending_id,
+        list_filter(
+            |entry: PendingPrompt| {
+                entry.pending_session_id == crate::session::id(&tui_state.session)
+                    && entry.pending_delivery == Delivery::Queue
             },
+            state.queued.clone(),
+        ),
+    );
+    match (*find_matches_cache().lock()).clone() {
+        Some((cached_history, cached_revert, cached_queued, query, source, matches))
+            if cached_history == history
+                && cached_revert == revert_id
+                && cached_queued == queued_ids
+                && query == state.find_query
+                && source == tui_state.session_markdown_source =>
+        {
+            matches
+        }
+        _ => {
+            let visible = list_filter(
+                |message: crate::message::Message| {
+                    !list_mem(crate::message::id(&message), queued_ids.clone())
+                },
+                crate::tui_live::visible_history(tui_state.clone()).0,
+            );
+            let needle = crate::tui_find::pattern(&state.find_query);
+            let label = session_link_label_of(state.clone());
+            let shown = |part: &crate::tui_find::Part| {
+                if !part.markdown {
+                    None
+                } else {
+                    crate::tui_message::find_shown_count(
+                        &tui_state.theme,
+                        if tui_state.session_markdown_source {
+                            crate::tui_message::MarkdownMode::Source
+                        } else {
+                            crate::tui_message::MarkdownMode::Rendered
+                        },
+                        Some(&|id: &str| label(id.to_string())),
+                        &part.text,
+                        &needle,
+                    )
+                }
+            };
+            let matches =
+                crate::tui_find::matches(Some(&shown), visible, &state.find_query);
+            *find_matches_cache().lock() = Some((
+                history,
+                revert_id,
+                queued_ids,
+                state.find_query.clone(),
+                tui_state.session_markdown_source,
+                matches.clone(),
+            ));
+            matches
         }
     }
 }
 
-// findIndex/findCurrent: the selected match, else the first; a
-// selected match that went away falls back to the first.
-pub fn find_current_of<R>(state: State) -> R {
-    let mut matches = find_matches_of(state);
-    match state.find_selected {
-        Some(selected) if list_exists((|m| crate::tui_find::same_match((Some(m)), (Some(selected)))), matches) => Some(selected),
-        _ => {
-            (match matches {
-                [] => None,
-                [first, ..] => Some(first),
-            })
-        },
+
+pub fn find_current_of(state: State) -> Option<crate::tui_find::Match> {
+    let matches = find_matches_of(state.clone());
+    match state.find_selected.clone() {
+        Some(selected)
+            if list_exists(
+                |m: crate::tui_find::Match| {
+                    crate::tui_find::same_match(&Some(m), &Some(selected.clone()))
+                },
+                matches.clone(),
+            ) =>
+        {
+            Some(selected)
+        }
+        _ => matches.into_iter().next(),
     }
 }
+
 
 pub fn find_index_of(state: State) -> i64 {
-    let mut matches = find_matches_of(state);
-    fn go<T1>(i: i64, __arg: T1) -> i64 {
-        match __arg {
-        [] => 0,
-        [m, rest @ ..] => if crate::tui_find::same_match((Some(m)), state.find_selected) { i } else { go(((i + 1)), rest) },
+    let matches = find_matches_of(state.clone());
+    for (i, m) in matches.iter().enumerate() {
+        if crate::tui_find::same_match(&Some(m.clone()), &state.find_selected) {
+            return i as i64;
+        }
     }
-    }
-    go(0, matches)
+    0
 }
 
-pub fn find_view_of(state: State) -> crate::tui_dialog::State {
-    if !(state.find_open) {
+
+pub fn find_view_of(state: State) -> Option<crate::tui_message::FindView> {
+    if !state.find_open {
         None
     } else {
-        Some(crate::tui_message::TuiMessage {
-            fv_query: state.find_query,
-            fv_current: ((find_current_of(state))).map((|m: crate::tui_find::Match| (m.message_id, m.part_id, m.occurrence))),
-            fv_found: state.find_found,
-            fv_counts: crate::tui_find::counts((find_matches_of(state))),
+        Some(crate::tui_message::FindView {
+            fv_query: state.find_query.clone(),
+            fv_current: find_current_of(state.clone())
+                .map(|m: crate::tui_find::Match| (m.message_id, m.part_id, m.occurrence)),
+            fv_found: state.find_found.clone(),
+            fv_counts: crate::tui_find::counts(&find_matches_of(state)),
         })
     }
 }
 
-// Session column inner width (content_lines pads 2 each side,
-// 1 under width 44); transcript wraps at the inner width. The
-// later transcript_inner_width is the same formula.
 pub fn transcript_width_of(state: State) -> i64 {
-    let mut content = (layout(state)).content_width;
-    let mut pad = narrow_pad((width(state)));
+    let content = layout(state.clone()).content_width;
+    let pad = narrow_pad(width(state));
     std::cmp::max(1, ((content - ((2 * pad)))))
 }
 
 // Bottom block height: composer + prompt box (text rows + 4) +
 // footer + trailing pad + jump-to-latest row. FindBar takes the
 // prompt's place at one text row.
-pub fn transcript_bottom_of<R>(state: State) -> R {
-    let mut width = transcript_width_of(state);
-    if composer_visible(state) {
-        ((composer_rows(width, state) + 1) + 1)
+
+pub fn transcript_bottom_of(state: State) -> i64 {
+    let width = transcript_width_of(state.clone());
+    if composer_visible(state.clone()) {
+        composer_rows(width, state) + 2
     } else {
-        let mut prompt_text = if state.find_open { 1 } else { (prompt_visual(state.live.app.width, width, (height(state)), state)).pv_shown };
-  // picker + trailing pad + jump-to-latest row; the prompt,
-  // its footer and the reply card are replaced
-        (((((prompt_text + 4) + 1) + 1) + 1) + (if ((state.reply_target != None) && !(state.find_open)) { 2 } else { 0 }))
+        let prompt_text = if state.find_open {
+            1
+        } else {
+            prompt_visual(state.live.app.width, width, height(state.clone()), state.clone())
+                .pv_shown
+        };
+        prompt_text + 7 + if state.reply_target.is_some() && !state.find_open { 2 } else { 0 }
     }
 }
 
-// (total, view, max_offset, offset) in body coordinates (the
-// leading pad row included), mirroring transcript_metrics.
-pub fn transcript_geometry<R>(state: State) -> R {
-    let mut width = transcript_width_of(state);
-    let mut total = ((1 + state.navigation_slack) + crate::tui_live::transcript_total(state.transcript_hovered, (diff_view_of_setting(state)), (diff_wrap_of_setting(state)), (find_view_of(state)), (subagent_costs_of(state)), (model_names_of(state)), (subagent_running_of(state)), (tui(state)).directory, state.live.app.width, (session_link_label_of(state)), width, (height(state)), state.live));
-    let mut strip = if (layout(state)).tabs_horizontal { 1 } else { 0 };
-    let mut view = std::cmp::max(1, (((height(state) - strip) - transcript_bottom_of(state))));
-    let mut max_offset = std::cmp::max(0, ((total - view)));
-    let mut offset = match state.transcript_offset {
+
+pub fn transcript_geometry(state: State) -> (i64, i64, i64, i64) {
+    let width = transcript_width_of(state.clone());
+    let total = 1
+        + state.navigation_slack
+        + crate::tui_live::transcript_total(
+            tui(state.clone()).color_enabled,
+            diff_view_of_setting(state.clone()),
+            diff_wrap_of_setting(state.clone()),
+            state.transcript_hovered.clone(),
+            find_view_of(state.clone()),
+            subagent_costs_of(state.clone()),
+            model_names_of(state.clone()),
+            subagent_running_of(state.clone()),
+            tui(state.clone()).directory,
+            state.live.app.width,
+            session_link_label_of(state.clone()),
+            width,
+            height(state.clone()),
+            state.live.clone(),
+        );
+    let strip = if layout(state.clone()).tabs_horizontal { 1 } else { 0 };
+    let view = std::cmp::max(1, height(state.clone()) - strip - transcript_bottom_of(state.clone()));
+    let max_offset = std::cmp::max(0, total - view);
+    let offset = match state.transcript_offset {
         None => max_offset,
-        Some(offset) => std::cmp::max(0, (std::cmp::min(offset, max_offset))),
+        Some(offset) => std::cmp::max(0, std::cmp::min(offset, max_offset)),
     };
     (total, view, max_offset, offset)
 }
 
-pub fn set_offset(state: State, offset: i64) -> State {
-    let (_, _, max_offset, _) = transcript_geometry(state);
-    let mut offset = std::cmp::max(0, (std::cmp::min(offset, max_offset)));
- // sticky bottom only without navigation: a jump target at the
- // slack-extended maximum is still away from the bottom
-    let mut sticky = (((offset >= max_offset) && (state.navigation_slack == 0)) && (state.navigation_message == None));
-    {
-        let mut __r = state;
-        __r.transcript_offset = (if sticky { None } else { Some(offset) });
-        __r.latest_hovered = (if sticky { false } else { state.latest_hovered });
-        __r
+
+pub fn set_offset(mut state: State, offset: i64) -> State {
+    let (_, _, max_offset, _) = transcript_geometry(state.clone());
+    let offset = std::cmp::max(0, std::cmp::min(offset, max_offset));
+    let sticky =
+        offset >= max_offset && state.navigation_slack == 0 && state.navigation_message.is_none();
+    state.transcript_offset = if sticky { None } else { Some(offset) };
+    if sticky {
+        state.latest_hovered = false;
     }
+    state
 }
 
-// routes/session isAwayFromBottom: navigation message/slack
-// count as away even at the scroll maximum
+
 pub fn away_from_bottom_of(state: State) -> bool {
-    if ((state.navigation_message != None) || (state.navigation_slack > 0)) {
+    if state.navigation_message.is_some() || state.navigation_slack > 0 {
         true
     } else {
         match state.transcript_offset {
             None => false,
             Some(_) => {
                 let (_, _, max_offset, offset) = transcript_geometry(state);
-                (offset < max_offset)
-            },
+                offset < max_offset
+            }
         }
     }
 }
 
-// clearMessageNavigation
-pub fn clear_message_navigation(state: State) -> State {
-    if ((state.navigation_message == None) && (state.navigation_slack == 0)) {
-        state
-    } else {
-        {
-            let mut __r = state;
-            __r.navigation_message = None;
-            __r.navigation_slack = 0;
-            __r
-        }
-    }
+
+pub fn clear_message_navigation(mut state: State) -> State {
+    state.navigation_message = None;
+    state.navigation_slack = 0;
+    state
 }
 
-// message-navigation.ts messageNavigationSlack
-pub fn navigation_slack_for<T1, R>(state: State, top: T1) -> R {
-    let (total, view, _, _) = transcript_geometry(state);
-    let mut content_height = (total - state.navigation_slack);
-    std::cmp::max(0, (((top + view) - content_height)))
+
+pub fn navigation_slack_for(state: State, top: i64) -> i64 {
+    let (total, view, _, _) = transcript_geometry(state.clone());
+    let content_height = total - state.navigation_slack;
+    std::cmp::max(0, top + view - content_height)
 }
 
-// alignMessage: pin the message, size the slack so [top] is
-// reachable, scroll there
-pub fn align_message<T1>(state: State, message_id: String, top: T1) -> State {
-    let mut top = std::cmp::max(0, top);
-    let mut slack = navigation_slack_for(state, top);
-    set_offset({
-        let mut __r = state;
-        __r.navigation_message = Some(message_id);
-        __r.navigation_slack = slack;
-        __r
-    }, top)
+
+pub fn align_message(mut state: State, message_id: String, top: i64) -> State {
+    let top = std::cmp::max(0, top);
+    let slack = navigation_slack_for(state.clone(), top);
+    state.navigation_message = Some(message_id);
+    state.navigation_slack = slack;
+    set_offset(state, top)
 }
 
-// Shared Tui_message arguments for row geometry queries. The
-// frame is the braille-spinner frame (tick/2, 80ms), the same
-// input the body window and transcript_total pass: a spinning
-// chunk carries it in its cache params, so a geometry query
-// on the raw tick would alternate that chunk's entry against
-// the painted body every frame.
-pub fn message_row_starts_for<T1, R>(state: State, messages: T1) -> R {
-    let mut tui = tui(state);
-    crate::tui_message::message_row_starts(tui.color_enabled, tui.theme, tui.agent_colors, ((tui.session.agent).unwrap_or("build".to_string())), tui.new_designs, (if (tui.model_label != "".to_string()) { Some(tui.model_label) } else { None }), (if tui.thinking_show { crate::tui_message::Show } else { Hide }), tui.tps_show, (crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens)), (crate::tui_message::verbosity_of_string(tui.session_verbosity)), (if tui.session_grouping_auto { crate::tui_message::Grouping_auto } else { crate::tui_message::Grouping_none }), (if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered }), state.live.expanded_reasoning_groups, tui.compaction_fold, (find_view_of(state)), (subagent_costs_of(state)), (model_names_of(state)), (subagent_running_of(state)), (crate::tui_live::pending_permission_tools(state.live)), tui.directory, true, state.transcript_hovered, ((state.copy_icon_copied).map(fst)), ((state.live.frame / 2)), (diff_view_of_setting(state)), (diff_wrap_of_setting(state)), (width(state)), (session_link_label_of(state)), (transcript_width_of(state)), messages)
-}
 
-// same copy-icons variant as the painted body: the footer
-// wraps on the icon at narrow widths, so row starts counted
-// without it drift from the body rows they index; same
-// hovered/copied inputs too -- the hover digest rides the
-// chunk params under the body's cache key, so a geometry
-// query without it evicted the hovered chunk's entry and
-// the body re-rendered it, every frame the pointer rested
-// on a raised panel
-pub fn message_row_starts_of<R>(state: State) -> R {
-    message_row_starts_for(state, (((crate::tui_live::visible_history((tui(state))))).0))
-}
-
-// RevertMessage panel rows in history-body coordinates (the
-// marginTop blank above it excluded): it paints after every
-// history chunk, before the live tail.  Only asked while a
-// revert is staged.
-pub fn revert_row_range_of<R>(state: State) -> R {
-    let mut tui = tui(state);
-    match ((crate::tui_live::visible_history(tui))).1 {
-        None => None,
-        Some(revert) => {
-            let mut hist_rows = list_fold_left({ |acc, __arg1| {
-                let (_, _, height) = __arg1;;
-                (acc + height)
-            } }, 0, (message_row_starts_of(state)));
-            let mut len = list_length((crate::tui_live::revert_lines(false, (transcript_width_of(state)), tui, (Some(revert)))));
-            if (len <= 1) { None } else { Some(((hist_rows + 1), (len - 1))) }
+pub fn ctx_params_of(state: &State, copy_icons: bool, hovered: bool) -> crate::tui_message::CtxParams {
+    let tui_state = tui(state.clone());
+    crate::tui_message::CtxParams {
+        color: tui_tui(state.clone()).color_enabled,
+        theme: Some(tui_state.theme.clone()),
+        thinking: if tui_state.thinking_show {
+            crate::tui_message::ThinkingMode::Show
+        } else {
+            crate::tui_message::ThinkingMode::Hide
         },
-    }
-}
-
-pub fn group_summary_rows_of<R>(state: State) -> R {
-    let mut tui = tui(state);
-    crate::tui_message::group_summary_rows(false, tui.theme, tui.agent_colors, ((tui.session.agent).unwrap_or("build".to_string())), tui.new_designs, (if (tui.model_label != "".to_string()) { Some(tui.model_label) } else { None }), (if tui.thinking_show { crate::tui_message::Show } else { Hide }), tui.tps_show, (crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens)), (crate::tui_message::verbosity_of_string(tui.session_verbosity)), (if tui.session_grouping_auto { crate::tui_message::Grouping_auto } else { crate::tui_message::Grouping_none }), (if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered }), state.live.expanded_reasoning_groups, tui.compaction_fold, (find_view_of(state)), (subagent_costs_of(state)), (model_names_of(state)), (subagent_running_of(state)), (crate::tui_live::pending_permission_tools(state.live)), tui.directory, true, ((state.live.frame / 2)), (diff_view_of_setting(state)), (diff_wrap_of_setting(state)), (width(state)), (session_link_label_of(state)), (transcript_width_of(state)), (((crate::tui_live::visible_history(tui))).0))
-}
-
-pub fn group_summary_spans_of<R>(state: State) -> R {
-    let mut tui = tui(state);
-    crate::tui_message::group_summary_spans(false, tui.theme, tui.agent_colors, ((tui.session.agent).unwrap_or("build".to_string())), tui.new_designs, (if (tui.model_label != "".to_string()) { Some(tui.model_label) } else { None }), (if tui.thinking_show { crate::tui_message::Show } else { Hide }), tui.tps_show, (crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens)), (crate::tui_message::verbosity_of_string(tui.session_verbosity)), (if tui.session_grouping_auto { crate::tui_message::Grouping_auto } else { crate::tui_message::Grouping_none }), (if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered }), state.live.expanded_reasoning_groups, tui.compaction_fold, (find_view_of(state)), (subagent_costs_of(state)), (model_names_of(state)), (subagent_running_of(state)), (crate::tui_live::pending_permission_tools(state.live)), tui.directory, true, ((state.live.frame / 2)), (diff_view_of_setting(state)), (diff_wrap_of_setting(state)), (width(state)), (session_link_label_of(state)), (transcript_width_of(state)), (((crate::tui_live::visible_history(tui))).0))
-}
-
-// grouping.rs Stuck + list.rs update_stuck: the top-level open
-// group/compaction whose header is above the viewport's first
-// history row while its body reaches into it. Its header copy
-// paints over the first transcript line; a click (or
-// session.group.collapse) closes it.
-pub fn stuck_header_of<R>(state: State) -> R {
-    if is_home(state) {
-        None
-    } else {
-        let (_, _, _, offset) = transcript_geometry(state);
-        let mut top = (offset - 1);
-        if (top <= 0) {
+        tps: tui_state.tps_show,
+        turn_tokens: crate::tui_message::turn_tokens_of_string(&tui_state.debug_turn_tokens),
+        expanded_reasoning: false,
+        expanded_groups: state.live.expanded_reasoning_groups.clone(),
+        markdown: if tui_state.session_markdown_source {
+            crate::tui_message::MarkdownMode::Source
+        } else {
+            crate::tui_message::MarkdownMode::Rendered
+        },
+        animations: None,
+        frame: state.live.frame / 2,
+        agent_colors: tui_state.agent_colors.clone(),
+        session_agent: tui_state.session.agent.clone().unwrap_or("build".to_string()),
+        new_designs: tui_state.new_designs,
+        model_name: if tui_state.model_label.is_empty() {
             None
         } else {
-            (|__a0| list_find_opt((|span: crate::tui_message::SummarySpan| {
-                ((((span.span_level == 0) && span.span_expanded) && (span.span_offset < top)) && ((span.span_offset + span.span_height) > top))
-            }), __a0))(group_summary_spans_of(state))
+            Some(tui_state.model_label.clone())
+        },
+        duration: None,
+        copy_icons,
+        copied_id: state.copy_icon_copied.clone().map(|pair| pair.0),
+        diff_view: Some(diff_view_of_setting(state.clone())),
+        diff_wrap: Some(diff_wrap_of_setting(state.clone())),
+        pending: false,
+        verbosity: crate::tui_message::verbosity_of_string(&tui_state.session_verbosity),
+        grouping: if tui_state.session_grouping_auto {
+            crate::tui_message::GroupingMode::Grouping_auto
+        } else {
+            crate::tui_message::GroupingMode::Grouping_none
+        },
+        compaction_fold: tui_state.compaction_fold,
+        hovered_key: if hovered { state.transcript_hovered.clone() } else { None },
+        find: find_view_of(state.clone()),
+        subagent_costs: subagent_costs_of(state.clone()),
+        model_names: model_names_of(state.clone()),
+        subagent_running: subagent_running_of(state.clone()),
+        pending_tools: crate::tui_live::pending_permission_tools(state.live.clone()),
+        directory: Some(tui_state.directory.clone()),
+        terminal_width: Some(width(state.clone())),
+        session_label: Some(session_link_label_of(state.clone())),
+        session_link_targets: true,
+        file_link: None,
+        file_link_targets: false,
+        width: transcript_width_of(state.clone()),
+    }
+}
+
+pub fn message_row_starts_for(
+    state: State,
+    messages: Vec<crate::message::Message>,
+) -> Vec<(String, i64, i64)> {
+    crate::tui_message::message_row_starts(ctx_params_of(&state, true, true), &messages)
+}
+
+
+pub fn message_row_starts_of(state: State) -> Vec<(String, i64, i64)> {
+    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    message_row_starts_for(state, messages)
+}
+
+
+pub fn revert_row_range_of(state: State) -> Option<(i64, i64)> {
+    let tui_state = tui(state.clone());
+    match crate::tui_live::visible_history(tui_state.clone()).1 {
+        None => None,
+        Some(revert) => {
+            let hist_rows = list_fold_left(
+                |acc: i64, row: (String, i64, i64)| acc + row.2,
+                0,
+                message_row_starts_of(state.clone()),
+            );
+            let len = list_length(crate::tui_live::revert_lines(
+                tui(state.clone()).color_enabled,
+                false,
+                transcript_width_of(state.clone()),
+                tui_state,
+                Some(revert),
+            ));
+            if len <= 1 { None } else { Some((hist_rows + 1, len - 1)) }
         }
     }
 }
 
-// anchors.ts registry for the current transcript, same render
-// arguments as the summary rows
-pub fn timeline_anchors_of<R>(state: State) -> R {
-    let mut tui = tui(state);
-    crate::tui_message::timeline_anchors(tui.color_enabled, tui.theme, tui.agent_colors, ((tui.session.agent).unwrap_or("build".to_string())), tui.new_designs, (if (tui.model_label != "".to_string()) { Some(tui.model_label) } else { None }), (if tui.thinking_show { crate::tui_message::Show } else { Hide }), tui.tps_show, (crate::tui_message::turn_tokens_of_string(tui.debug_turn_tokens)), (crate::tui_message::verbosity_of_string(tui.session_verbosity)), (if tui.session_grouping_auto { crate::tui_message::Grouping_auto } else { crate::tui_message::Grouping_none }), (if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered }), state.live.expanded_reasoning_groups, tui.compaction_fold, (find_view_of(state)), (subagent_costs_of(state)), (model_names_of(state)), (subagent_running_of(state)), (crate::tui_live::pending_permission_tools(state.live)), tui.directory, true, ((state.live.frame / 2)), (diff_view_of_setting(state)), (diff_wrap_of_setting(state)), (width(state)), (session_link_label_of(state)), (transcript_width_of(state)), (((crate::tui_live::visible_history(tui))).0))
+
+pub fn group_summary_rows_of(state: State) -> Vec<(String, i64)> {
+    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    crate::tui_message::group_summary_rows(ctx_params_of(&state, false, false), &messages)
 }
 
-pub fn compaction_expanded_of<R>(state: State, message_id: String) -> R {
-    let mut tui = tui(state);
-    ((state.find_found == Some(message_id)) || (((crate::tui_message::verbosity_of_string(tui.session_verbosity) == crate::tui_message::High)) != list_mem((crate::tui_message::compaction_key(message_id)), state.live.expanded_reasoning_groups)))
+
+pub fn group_summary_spans_of(state: State) -> Vec<crate::tui_message::SummarySpan> {
+    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    crate::tui_message::group_summary_spans(ctx_params_of(&state, false, false), &messages)
 }
+
+
+pub fn stuck_header_of(state: State) -> Option<crate::tui_message::SummarySpan> {
+    if is_home(state.clone()) {
+        return None;
+    }
+    let (_, _, _, offset) = transcript_geometry(state.clone());
+    let top = offset - 1;
+    if top <= 0 {
+        None
+    } else {
+        list_find_opt(
+            |span: crate::tui_message::SummarySpan| {
+                span.span_level == 0
+                    && span.span_expanded
+                    && span.span_offset < top
+                    && span.span_offset + span.span_height > top
+            },
+            group_summary_spans_of(state),
+        )
+    }
+}
+
+
+pub fn timeline_anchors_of(state: State) -> Vec<crate::tui_message::TimelineAnchor> {
+    let messages = crate::tui_live::visible_history(tui(state.clone())).0;
+    crate::tui_message::timeline_anchors(ctx_params_of(&state, false, false), &messages)
+}
+
+
+pub fn compaction_expanded_of(state: State, message_id: String) -> bool {
+    let tui_state = tui(state.clone());
+    state.find_found == Some(message_id.clone())
+        || ((crate::tui_message::verbosity_of_string(&tui_state.session_verbosity)
+            == crate::tui_message::Verbosity::High)
+            != list_mem(
+                crate::tui_message::compaction_key(&message_id),
+                state.live.expanded_reasoning_groups.clone(),
+            ))
+}
+

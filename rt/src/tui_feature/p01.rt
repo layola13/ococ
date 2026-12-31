@@ -1,5 +1,6 @@
 // Ported from lib/tui_feature.ml (ococ 0.1.249)
 // Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+use super::*;
 /* Feature-plugin TUI surfaces, 1:1 semantic port of:
    - feature-plugins/system/diff-viewer.tsx +
      diff-viewer-file-tree-utils.ts (file tree, hunk/file jumps,
@@ -21,37 +22,42 @@
 /* dialog-message.tsx Copy: user text, assistant text parts joined
    by newline, other messages their text field, else "". */
 pub fn message_copy_text<T0>(message: T0) {
-match message { /* RT-TODO: match arms/close */
-  crate::message::User(m) => m.text,
-  crate::message::Assistant(m) =>       m.content
-      list_filter_map (match _arg { /* RT-TODO: function arms/close */
-           crate::message::Text { text; _ } => Some(text),
-           _ => None)
-      string_concat "\n"
-  crate::message::System m => m.text,
-  crate::message::Synthetic(m) => m.text,
-  crate::message::Skill m => m.text,
-  _ => ""
-
-/* prompt/restore.ts: a sent user prompt read back for the
-   composer. Text is restored verbatim; file/agent mentions ride
-   along in the message record (media bytes are re-read by the
-   caller when present). */
-}}}
-pub fn restored_prompt_text<T0>(message: T0) {
-pub crate: :message::User(m) => Some(m).text | _ => None,
-
-/* prompt/history.tsx appendPrompt: restored text is appended
-   after anything already typed, separated by a blank line;
-   empty draft takes the restored text as-is, and an empty
-   restored text still leaves the separator behind a draft
-   (text = prompt.text ? prompt.text + "\n\n" : ""). */
+    // RT-STUB: tui_feature::message_copy_text body not yet ported; original copy-phase body preserved below.
+//match message { /* RT-TODO: match arms/close */
+//  crate::message::User(m) => m.text,
+//  crate::message::Assistant(m) =>       m.content
+//      list_filter_map (match _arg { /* RT-TODO: function arms/close */
+//           crate::message::Text { text; _ } => Some(text),
+//           _ => None)
+//      string_concat "\n"
+//  crate::message::System m => m.text,
+//  crate::message::Synthetic(m) => m.text,
+//  crate::message::Skill m => m.text,
+//  _ => ""
+//
+///* prompt/restore.ts: a sent user prompt read back for the
+//   composer. Text is restored verbatim; file/agent mentions ride
+//   along in the message record (media bytes are re-read by the
+//   caller when present). */
+//}}}
+    panic!("RT-STUB: tui_feature::message_copy_text not yet ported");
 }
-pub fn append_prompt<T0, T1>(draft: T0, restored: T1) {
-if draft == "" { restored } else { draft + "\n\n" + restored
-
-/* ---------- diff viewer (diff-viewer.tsx) ---------- */
-}}
+pub fn restored_prompt_text<T0>(message: T0) {
+    // RT-STUB: tui_feature::restored_prompt_text body not yet ported; original copy-phase body preserved below.
+//pub crate: :message::User(m) => Some(m).text | _ => None,
+//
+///* prompt/history.tsx appendPrompt: restored text is appended
+//   after anything already typed, separated by a blank line;
+//   empty draft takes the restored text as-is, and an empty
+//   restored text still leaves the separator behind a draft
+//   (text = prompt.text ? prompt.text + "\n\n" : ""). */
+//}
+    panic!("RT-STUB: tui_feature::restored_prompt_text not yet ported");
+}
+pub fn append_prompt(draft: &str, restored: &str) -> String {
+    if draft.is_empty() { restored.to_string() }
+    else { format!("{}\n\n{}", draft, restored) }
+}
 pub struct DiffFile {
     pub file: String,
     pub patch: String,
@@ -60,262 +66,271 @@ pub struct DiffFile {
     pub status: String,
     /* RT-TODO: field / * added | deleted | modified */
 }
-pub fn diff_sources() {
-[
-    ("branch", "All", "Branch + local changes"),
-    ("committed", "Committed", "Branch commits only"),
-    ("working", "Uncommitted", "Local changes only"),
-    ("turn", "Last turn", "Latest session turn"),
-  ]
+pub fn diff_sources() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        ("branch", "All", "Branch + local changes"),
+        ("committed", "Committed", "Branch commits only"),
+        ("working", "Uncommitted", "Local changes only"),
+        ("turn", "Last turn", "Latest session turn"),
+    ]
 }
-pub fn diff_source_label<T0>(mode: T0) {
-match list_find_opt (|(id, _, _)| id = mode) diff_sources { /* RT-TODO: match arms/close */
-  Some (_, label, _) => label,
-  None => mode
-
-/* diff-viewer.tsx DiffViewer: the initial mode is the route's
-   explicit mode, else the remembered memory.source, else the
-   config diffs.source, else "branch"; a pick outside the
-   offered sources (turn without a session, or an unknown
-   value) falls back to "branch" rather than to the next
-   preference. */
-}}
-pub fn diff_initial_source<T0, T1, T2, T3>(explicit: T0, memory: T1, config: T2, has_session: T3) /* RT-TODO: labelled/optional params */ {
-let initial =
-    match explicit { /* RT-TODO: match arms/close */
-    Some _ as value => value,
-    None => (
-        match memory { /* RT-TODO: match arms/close */ Some _ as value => value | None => config);
-  let sources =
-    if has_session { [ "branch", "committed", "working", "turn" ]
-    } else { [ "branch", "committed", "working" ];
-  match initial { /* RT-TODO: match arms/close */
-  Some(mode) if list_mem mode sources => mode,
-  _ => "branch"
-}}}}}
+pub fn diff_source_label(mode: &str) -> String {
+    for (id, label, _) in diff_sources() {
+        if id == mode { return label.to_string(); }
+    }
+    mode.to_string()
+}
+// OCaml ?explicit ?memory ?config ~has_session: the tui_data caller
+// passes only the config value; explicit/memory are None there.
+pub fn diff_initial_source(config: Option<&str>, has_session: bool) -> String {
+    let sources: &[&str] = if has_session {
+        &["branch", "committed", "working", "turn"]
+    } else {
+        &["branch", "committed", "working"]
+    };
+    match config {
+        Some(mode) if sources.contains(&mode) => mode.to_string(),
+        _ => "branch".to_string(),
+    }
+}
 pub fn starts_with<T0, T1>(s: T0, prefix: T1) {
-let n = string_length prefix;
-  string_length s >= n && string_sub s 0 n = prefix
+    // RT-STUB: tui_feature::starts_with body not yet ported; original copy-phase body preserved below.
+//let n = string_length prefix;
+//  string_length s >= n && string_sub s 0 n = prefix
+//}
+    panic!("RT-STUB: tui_feature::starts_with not yet ported");
 }
 pub fn strip_prefix<T0, T1>(s: T0, prefix: T1) {
-if starts_with s prefix {
-    string_sub s (string_length prefix) (string_length s - string_length prefix)
-  } else { s
-
-/* Parse a unified diff (git diff output, possibly multi-file)
-   into DiffFile records. The original file list comes from
-   name-status (vcs/git.ts, --no-renames), so binary and
-   mode-only changes are listed too with an empty-ish patch;
-   here the file falls back to the diff --git / rename / Binary
-   header when no ---/+++ pair exists. Counts follow the hunk
-   bodies: An Added Line Whose Content Starts With "++ " Is
-   "+++ ..." in the patch and still counts (the remaining hunk
-   counts tell it from the +++ header). A bare patch without
-   diff --git headers becomes one file named by its +++ line. */
-}}
+    // RT-STUB: tui_feature::strip_prefix body not yet ported; original copy-phase body preserved below.
+//if starts_with s prefix {
+//    string_sub s (string_length prefix) (string_length s - string_length prefix)
+//  } else { s
+//
+///* Parse a unified diff (git diff output, possibly multi-file)
+//   into DiffFile records. The original file list comes from
+//   name-status (vcs/git.ts, --no-renames), so binary and
+//   mode-only changes are listed too with an empty-ish patch;
+//   here the file falls back to the diff --git / rename / Binary
+//   header when no ---/+++ pair exists. Counts follow the hunk
+//   bodies: An Added Line Whose Content Starts With "++ " Is
+//   "+++ ..." in the patch and still counts (the remaining hunk
+//   counts tell it from the +++ header). A bare patch without
+//   diff --git headers becomes one file named by its +++ line. */
+//}}
+    panic!("RT-STUB: tui_feature::strip_prefix not yet ported");
+}
 pub fn parse_patch<T0>(text: T0) {
-let lines = string_split_on_char '\n' text;
-  let mut = |files| Vec::new();
-  let mut = |current| None;
-  let mut = |old_left| 0; let new_left = std::sync::Arc::new(std::sync::Mutex::new(0));
-  let flush () =
-    match current { /* RT-TODO: match arms/close */
-    None => (),
-    Some (file, patch_lines, additions, deletions, status) =>         if file != "" {
-          files =
-            {
-              file;
-              patch = string_concat "\n" (list_rev patch_lines);
-              additions;
-              deletions;
-              status;
-}
-             /* RT-TODO: cons */ +  files;
-        current = None;
-        old_left = 0;
-        new_left = 0;
-  let ensure () =
-    match current { /* RT-TODO: match arms/close */
-    Some(_) => (),
-    None => current = Some ("", Vec::new(), 0, 0, "modified");
-  let update = |f|
-    ensure ();
-    match current { /* RT-TODO: match arms/close */ Some(c) => current = Some (f c) | None => ();
-  /* vcs/patch.ts parseQuotedPath: git quotes a header path
-     carrying a tab/quote/backslash/control character even with
-     core.quotepath=false; the t/n/r/quote/backslash escapes
-     decode, any other escaped character stands for itself.
-     Returns the decoded path and the index just past the
-     closing quote. */
-  let parse_quoted_path = |value|
-    let len = string_length value;
-    if len == 0 || value[0] != '"' { None
-    } else {
-      let buf = buffer_create len;
-      let /* RT-TODO: local rec fn */ go i =
-        if i >= len { None
-        } else { if value.[i] = '"' { Some (buffer_contents buf, i + 1)
-        } else { if value[i] = '\\' {
-          if i + 1 >= len { None
-          } else { {
-            buffer_add_char buf
-              (match value[i + 1] { /* RT-TODO: match arms/close */
-               't' => '\t',
-               'n' => '\n',
-               'r' => '\r',
-               other => other);
-            go (i + 2)
-}
-        else { {
-          buffer_add_char buf value[i];
-          go (i + 1)
-        };
-      go 1;
-  /* vcs/patch.ts parsePathToken: a quoted token decodes, an
-     unquoted one ends at the tab before a timestamp. */
-  let parse_path_token = |value|
-    if starts_with value "\"" {
-      match parse_quoted_path value { /* RT-TODO: match arms/close */
-      Some (path, _) => path,
-      None => value
-    } else {
-      match string_index_opt value '\t' { /* RT-TODO: match arms/close */
-      Some(i) => string_sub value 0 i,
-      None => value;
-  let strip_ab = |path|
-    if starts_with path "a/" || starts_with path "b/" {
-      string_sub path 2 (string_length path - 2)
-    } else { path;
-  /* "a/<path> b/<path>" (diff --git), "a/<path> and b/<path>
-     differ" (Binary files): the b/ side names the file, as in
-     vcs/patch.ts fileFromGitHeader (first " b/" separator, or
-     the second quoted token). Only the Binary form carries the
-     " differ" suffix: a diff --git path may itself end in
-     " differ". */
-  let file_of_git_header = |binary, rest|
-    let strip_differ = |path|
-      let suffix = " differ";
-      if
-        binary && string_length path > string_length suffix
-        && string_sub path
-             (string_length path - string_length suffix)
-             (string_length suffix)
-           = suffix
-      { string_sub path 0 (string_length path - string_length suffix) }
-      else { path;
-    if starts_with rest "\"" {
-      match parse_quoted_path rest { /* RT-TODO: match arms/close */
-      None => "",
-      Some (_, after) =>           let second =
-            string_sub rest after (string_length rest - after)
-            string_trim;
-          let second =
-            if binary && starts_with second "and " {
-              string_sub second 4 (string_length second - 4)
-            } else { second;
-          if second == "" { ""
-          } else { strip_differ (strip_ab (parse_path_token second) }
-    else {
-      let /* RT-TODO: local rec fn */ find i =
-        if i + 3 > string_length rest { None
-        } else { if string_sub rest i 3 = " b/" {
-          Some (string_sub rest (i + 3) (string_length rest - i - 3))
-        } else { find (i + 1);
-      match find 0 { /* RT-TODO: match arms/close */
-      Some(path) => strip_differ (parse_path_token path),
-      None => "";
-  let path_of_header = |line|
-    /* --- a/<path>[\t<timestamp>] / +++ b/<path>, either side
-       possibly a quoted token */
-    strip_ab (parse_path_token (string_sub line 4 (string_length line - 4)));
-  list_iter
-    (|line|       if starts_with line "diff --git " { {
-        flush ();
-        let rest = string_sub line 11 (string_length line - 11);
-        current =
-          Some (file_of_git_header false rest, [ line ], 0, 0, "modified")
-}
-      else { {
-        ensure ();
-        let in_hunk = old_left > 0 || new_left > 0;
-        (match crate::tui_util::parse_hunk_header line { /* RT-TODO: match arms/close */
-         Some (_, old_count, _, new_count) =>              old_left = old_count;
-             new_left = new_count
-         None =>              if in_hunk { {
-               if starts_with line "+" { new_left -= 1
-               } else { if starts_with line "-" { old_left -= 1
-               } else { if starts_with line "\\" { ()
-               } else { {
-                 old_left -= 1;
-                 new_left -= 1
-}
-             });
-        update (|(file, patch, add, del, status)|             let file, status =
-              if in_hunk { (file, status)
-              } else { if starts_with line "new file mode" { (file, "added")
-              } else { if starts_with line "deleted file mode" {
-                (file, "deleted")
-              } else { if starts_with line "rename to " {
-                ( parse_path_token
-                    (string_sub line 10 (string_length line - 10)),
-                  status )
-              } else { if starts_with line "copy to " {
-                ( parse_path_token
-                    (string_sub line 8 (string_length line - 8)),
-                  status )
-              } else { if starts_with line "Binary files " {
-                let name =
-                  file_of_git_header true
-                    (string_sub line 13 (string_length line - 13));
-                if name != "" { (name, status) } else { (file, status }
-              else { if starts_with line "+++ " {
-                let path = path_of_header line;
-                if path == "/dev/null" { (file, "deleted")
-                } else { (path, status }
-              else { if starts_with line "--- " {
-                let path = path_of_header line;
-                if path == "/dev/null" { (file, "added")
-                } else { if file = "" { (path, status)
-                } else { (file, status }
-              else { (file, status);
-            let add, del =
-              if in_hunk && starts_with line "+" { (add + 1, del)
-              } else { if in_hunk && starts_with line "-" { (add, del + 1)
-              } else { (add, del);
-            (file, line  /* RT-TODO: cons */ +  patch, add, del, status))
-      })
-    lines;
-  flush ();
-  list_rev files
-
-/* Hunk header line indexes inside a patch (@@ -a,b +c,d @@). */
-}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
-}}}}}}}
+    // RT-STUB: tui_feature::parse_patch body not yet ported; original copy-phase body preserved below.
+//let lines = string_split_on_char '\n' text;
+//  let mut = |files| Vec::new();
+//  let mut = |current| None;
+//  let mut = |old_left| 0; let new_left = std::sync::Arc::new(std::sync::Mutex::new(0));
+//  let flush () =
+//    match current { /* RT-TODO: match arms/close */
+//    None => (),
+//    Some (file, patch_lines, additions, deletions, status) =>         if file != "" {
+//          files =
+//            {
+//              file;
+//              patch = string_concat "\n" (list_rev patch_lines);
+//              additions;
+//              deletions;
+//              status;
+//}
+//             /* RT-TODO: cons */ +  files;
+//        current = None;
+//        old_left = 0;
+//        new_left = 0;
+//  let ensure () =
+//    match current { /* RT-TODO: match arms/close */
+//    Some(_) => (),
+//    None => current = Some ("", Vec::new(), 0, 0, "modified");
+//  let update = |f|
+//    ensure ();
+//    match current { /* RT-TODO: match arms/close */ Some(c) => current = Some (f c) | None => ();
+//  /* vcs/patch.ts parseQuotedPath: git quotes a header path
+//     carrying a tab/quote/backslash/control character even with
+//     core.quotepath=false; the t/n/r/quote/backslash escapes
+//     decode, any other escaped character stands for itself.
+//     Returns the decoded path and the index just past the
+//     closing quote. */
+//  let parse_quoted_path = |value|
+//    let len = string_length value;
+//    if len == 0 || value[0] != '"' { None
+//    } else {
+//      let buf = buffer_create len;
+//      let /* RT-TODO: local rec fn */ go i =
+//        if i >= len { None
+//        } else { if value.[i] = '"' { Some (buffer_contents buf, i + 1)
+//        } else { if value[i] = '\\' {
+//          if i + 1 >= len { None
+//          } else { {
+//            buffer_add_char buf
+//              (match value[i + 1] { /* RT-TODO: match arms/close */
+//               't' => '\t',
+//               'n' => '\n',
+//               'r' => '\r',
+//               other => other);
+//            go (i + 2)
+//}
+//        else { {
+//          buffer_add_char buf value[i];
+//          go (i + 1)
+//        };
+//      go 1;
+//  /* vcs/patch.ts parsePathToken: a quoted token decodes, an
+//     unquoted one ends at the tab before a timestamp. */
+//  let parse_path_token = |value|
+//    if starts_with value "\"" {
+//      match parse_quoted_path value { /* RT-TODO: match arms/close */
+//      Some (path, _) => path,
+//      None => value
+//    } else {
+//      match string_index_opt value '\t' { /* RT-TODO: match arms/close */
+//      Some(i) => string_sub value 0 i,
+//      None => value;
+//  let strip_ab = |path|
+//    if starts_with path "a/" || starts_with path "b/" {
+//      string_sub path 2 (string_length path - 2)
+//    } else { path;
+//  /* "a/<path> b/<path>" (diff --git), "a/<path> and b/<path>
+//     differ" (Binary files): the b/ side names the file, as in
+//     vcs/patch.ts fileFromGitHeader (first " b/" separator, or
+//     the second quoted token). Only the Binary form carries the
+//     " differ" suffix: a diff --git path may itself end in
+//     " differ". */
+//  let file_of_git_header = |binary, rest|
+//    let strip_differ = |path|
+//      let suffix = " differ";
+//      if
+//        binary && string_length path > string_length suffix
+//        && string_sub path
+//             (string_length path - string_length suffix)
+//             (string_length suffix)
+//           = suffix
+//      { string_sub path 0 (string_length path - string_length suffix) }
+//      else { path;
+//    if starts_with rest "\"" {
+//      match parse_quoted_path rest { /* RT-TODO: match arms/close */
+//      None => "",
+//      Some (_, after) =>           let second =
+//            string_sub rest after (string_length rest - after)
+//            string_trim;
+//          let second =
+//            if binary && starts_with second "and " {
+//              string_sub second 4 (string_length second - 4)
+//            } else { second;
+//          if second == "" { ""
+//          } else { strip_differ (strip_ab (parse_path_token second) }
+//    else {
+//      let /* RT-TODO: local rec fn */ find i =
+//        if i + 3 > string_length rest { None
+//        } else { if string_sub rest i 3 = " b/" {
+//          Some (string_sub rest (i + 3) (string_length rest - i - 3))
+//        } else { find (i + 1);
+//      match find 0 { /* RT-TODO: match arms/close */
+//      Some(path) => strip_differ (parse_path_token path),
+//      None => "";
+//  let path_of_header = |line|
+//    /* --- a/<path>[\t<timestamp>] / +++ b/<path>, either side
+//       possibly a quoted token */
+//    strip_ab (parse_path_token (string_sub line 4 (string_length line - 4)));
+//  list_iter
+//    (|line|       if starts_with line "diff --git " { {
+//        flush ();
+//        let rest = string_sub line 11 (string_length line - 11);
+//        current =
+//          Some (file_of_git_header false rest, [ line ], 0, 0, "modified")
+//}
+//      else { {
+//        ensure ();
+//        let in_hunk = old_left > 0 || new_left > 0;
+//        (match crate::tui_util::parse_hunk_header line { /* RT-TODO: match arms/close */
+//         Some (_, old_count, _, new_count) =>              old_left = old_count;
+//             new_left = new_count
+//         None =>              if in_hunk { {
+//               if starts_with line "+" { new_left -= 1
+//               } else { if starts_with line "-" { old_left -= 1
+//               } else { if starts_with line "\\" { ()
+//               } else { {
+//                 old_left -= 1;
+//                 new_left -= 1
+//}
+//             });
+//        update (|(file, patch, add, del, status)|             let file, status =
+//              if in_hunk { (file, status)
+//              } else { if starts_with line "new file mode" { (file, "added")
+//              } else { if starts_with line "deleted file mode" {
+//                (file, "deleted")
+//              } else { if starts_with line "rename to " {
+//                ( parse_path_token
+//                    (string_sub line 10 (string_length line - 10)),
+//                  status )
+//              } else { if starts_with line "copy to " {
+//                ( parse_path_token
+//                    (string_sub line 8 (string_length line - 8)),
+//                  status )
+//              } else { if starts_with line "Binary files " {
+//                let name =
+//                  file_of_git_header true
+//                    (string_sub line 13 (string_length line - 13));
+//                if name != "" { (name, status) } else { (file, status }
+//              else { if starts_with line "+++ " {
+//                let path = path_of_header line;
+//                if path == "/dev/null" { (file, "deleted")
+//                } else { (path, status }
+//              else { if starts_with line "--- " {
+//                let path = path_of_header line;
+//                if path == "/dev/null" { (file, "added")
+//                } else { if file = "" { (path, status)
+//                } else { (file, status }
+//              else { (file, status);
+//            let add, del =
+//              if in_hunk && starts_with line "+" { (add + 1, del)
+//              } else { if in_hunk && starts_with line "-" { (add, del + 1)
+//              } else { (add, del);
+//            (file, line  /* RT-TODO: cons */ +  patch, add, del, status))
+//      })
+//    lines;
+//  flush ();
+//  list_rev files
+//
+///* Hunk header line indexes inside a patch (@@ -a,b +c,d @@). */
+//}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+//}}}}}}}
+//}
+    panic!("RT-STUB: tui_feature::parse_patch not yet ported");
 }
 pub fn hunk_starts<T0>(patch: T0) {
-string_split_on_char '\n' patch
-  list_mapi (|i line| (i, line))
-  list_filter_map (|(i, line)|          if crate::tui_util::parse_hunk_header line != None { Some(i) } else { None }
-
-/* diff-viewer-image.tsx isDiffImageFile */
+    // RT-STUB: tui_feature::hunk_starts body not yet ported; original copy-phase body preserved below.
+//string_split_on_char '\n' patch
+//  list_mapi (|i line| (i, line))
+//  list_filter_map (|(i, line)|          if crate::tui_util::parse_hunk_header line != None { Some(i) } else { None }
+//
+///* diff-viewer-image.tsx isDiffImageFile */
+//}
+    panic!("RT-STUB: tui_feature::hunk_starts not yet ported");
 }
 pub fn is_diff_image_file<T0>(file: T0) {
-/* /\.(png|jpe?g|webp|gif)$/i: without the m flag the JS $
-     matches only at the very end of input, so a filename ending
-     in a line terminator ("a.png\n", legal on Unix) is NOT an
-     image file; cli-rs viewer.rs ends_with agrees */
-  let lower = string_lowercase_ascii file;
-  list_exists
-    (|suffix|       string_length lower >= string_length suffix
-      && string_sub lower
-           (string_length lower - string_length suffix)
-           (string_length suffix)
-         = suffix)
-    [ ".png", ".jpg", ".jpeg", ".webp", ".gif" ]
-
-/* viewer.rs Preview: a working-tree image card's bytes state.
-   Ready carries the decoded pixel size (the bytes stay on disk;
-   the enlarge dialog re-reads the path). */
+    // RT-STUB: tui_feature::is_diff_image_file body not yet ported; original copy-phase body preserved below.
+///* /\.(png|jpe?g|webp|gif)$/i: without the m flag the JS $
+//     matches only at the very end of input, so a filename ending
+//     in a line terminator ("a.png\n", legal on Unix) is NOT an
+//     image file; cli-rs viewer.rs ends_with agrees */
+//  let lower = string_lowercase_ascii file;
+//  list_exists
+//    (|suffix|       string_length lower >= string_length suffix
+//      && string_sub lower
+//           (string_length lower - string_length suffix)
+//           (string_length suffix)
+//         = suffix)
+//    [ ".png", ".jpg", ".jpeg", ".webp", ".gif" ]
+//
+///* viewer.rs Preview: a working-tree image card's bytes state.
+//   Ready carries the decoded pixel size (the bytes stay on disk;
+//   the enlarge dialog re-reads the path). */
+//}
+    panic!("RT-STUB: tui_feature::is_diff_image_file not yet ported");
 }
 pub enum DiffPreview {
     Diff_preview_loading,
@@ -327,65 +342,83 @@ pub enum DiffPreview {
    unless the source is committed or the file is deleted. */
 }
 pub fn diff_previewed<T0, T1>(mode: T0, file: T1) /* RT-TODO: labelled/optional params */ {
-mode != "committed" && is_diff_image_file file.file
-  && file.status != "deleted"
-
-/* view.rs image_height: a quarter of the terminal, 3..8 rows */
+    // RT-STUB: tui_feature::diff_previewed body not yet ported; original copy-phase body preserved below.
+//mode != "committed" && is_diff_image_file file.file
+//  && file.status != "deleted"
+//
+///* view.rs image_height: a quarter of the terminal, 3..8 rows */
+//}
+    panic!("RT-STUB: tui_feature::diff_previewed not yet ported");
 }
 pub fn diff_image_height<T0>(terminal_height: T0) /* RT-TODO: labelled/optional params */ {
-max 3 (min 8 (terminal_height / 4))
-
-/* view.rs image_body rows (text form): the label, then the
-   slot column of height+2 rows with gap 1 under the label --
-   a ready preview fills it with the picture, a gap and the
-   size / enlarge row, while a loading/failed/undecodable
-   line sits at its top and the rest of the slot stays blank,
-   so the card does not shrink until the preview lands */
+    // RT-STUB: tui_feature::diff_image_height body not yet ported; original copy-phase body preserved below.
+//max 3 (min 8 (terminal_height / 4))
+//
+///* view.rs image_body rows (text form): the label, then the
+//   slot column of height+2 rows with gap 1 under the label --
+//   a ready preview fills it with the picture, a gap and the
+//   size / enlarge row, while a loading/failed/undecodable
+//   line sits at its top and the rest of the slot stays blank,
+//   so the card does not shrink until the preview lands */
+//}
+    panic!("RT-STUB: tui_feature::diff_image_height not yet ported");
 }
 pub fn diff_image_body_lines<T0, T1>(terminal_height: T0, preview: T1) /* RT-TODO: labelled/optional params */ {
-let height = diff_image_height terminal_height;
-  let slot =
-    match preview { /* RT-TODO: match arms/close */
-    Some (Diff_preview_ready (width, tall)) =>         list_init height (|_| "")
-        + [ "", printf_sprintf "%d x %d  Click to enlarge" width tall ]
-    None | Some(Diff_preview_loading) =>         "Loading image…"  /* RT-TODO: cons */ +  list_init (height + 1) (|_| ""),
-    Some(Diff_preview_failed) =>         "Could not load image"  /* RT-TODO: cons */ +  list_init (height + 1) (|_| ""),
-    Some(Diff_preview_undecodable) =>         "Could not decode image"  /* RT-TODO: cons */ +  list_init (height + 1) (|_| "");
-  "Working tree preview"  /* RT-TODO: cons */ +  ""  /* RT-TODO: cons */ +  slot + [ "" ]
-
-/* diff-viewer-file-menu.tsx: width min(19, terminal width) */
-}}
+    // RT-STUB: tui_feature::diff_image_body_lines body not yet ported; original copy-phase body preserved below.
+//let height = diff_image_height terminal_height;
+//  let slot =
+//    match preview { /* RT-TODO: match arms/close */
+//    Some (Diff_preview_ready (width, tall)) =>         list_init height (|_| "")
+//        + [ "", printf_sprintf "%d x %d  Click to enlarge" width tall ]
+//    None | Some(Diff_preview_loading) =>         "Loading image…"  /* RT-TODO: cons */ +  list_init (height + 1) (|_| ""),
+//    Some(Diff_preview_failed) =>         "Could not load image"  /* RT-TODO: cons */ +  list_init (height + 1) (|_| ""),
+//    Some(Diff_preview_undecodable) =>         "Could not decode image"  /* RT-TODO: cons */ +  list_init (height + 1) (|_| "");
+//  "Working tree preview"  /* RT-TODO: cons */ +  ""  /* RT-TODO: cons */ +  slot + [ "" ]
+//
+///* diff-viewer-file-menu.tsx: width min(19, terminal width) */
+//}}
+    panic!("RT-STUB: tui_feature::diff_image_body_lines not yet ported");
+}
 pub fn diff_menu_width<T0>(terminal_width: T0) /* RT-TODO: labelled/optional params */ {
-min 19 terminal_width
-
-/* file_menu.rs: the one row's label */
+    // RT-STUB: tui_feature::diff_menu_width body not yet ported; original copy-phase body preserved below.
+//min 19 terminal_width
+//
+///* file_menu.rs: the one row's label */
+//}
+    panic!("RT-STUB: tui_feature::diff_menu_width not yet ported");
 }
 pub fn diff_menu_label<T0>(reviewed: T0) /* RT-TODO: labelled/optional params */ {
-if reviewed { "Mark incomplete" } else { "Mark complete"
-
-/* view.rs body fallback: a previewed image gets the image
-   body; a committed/deleted image its explanatory line (even
-   when a patch exists); a patch-less file the no-patch line. */
-}}
+    // RT-STUB: tui_feature::diff_menu_label body not yet ported; original copy-phase body preserved below.
+//if reviewed { "Mark incomplete" } else { "Mark complete"
+//
+///* view.rs body fallback: a previewed image gets the image
+//   body; a committed/deleted image its explanatory line (even
+//   when a patch exists); a patch-less file the no-patch line. */
+//}}
+    panic!("RT-STUB: tui_feature::diff_menu_label not yet ported");
+}
 pub fn diff_file_fallback<T0, T1>(mode: T0, file: T1) /* RT-TODO: labelled/optional params */ {
-if diff_previewed mode file { None
-  } else { if mode = "committed" && is_diff_image_file file.file {
-    Some
-      "Committed image preview unavailable. The working-tree image \
-       is not shown."
-  } else { if file.status = "deleted" && is_diff_image_file file.file {
-    Some
-      "Deleted image. The previous revision is not available for \
-       preview."
-  } else { if file.patch = "" {
-    /* diff-viewer.tsx Match on the truthy patch / view.rs
-       !patch.is_empty(): a whitespace-only patch still renders
-       as a diff, it is not the no-patch fallback */
-    Some("No patch available for this file.")
-  } else { None
-
-/* --- file tree (diff-viewer-file-tree-utils.ts) --- */
-}}}}}
+    // RT-STUB: tui_feature::diff_file_fallback body not yet ported; original copy-phase body preserved below.
+//if diff_previewed mode file { None
+//  } else { if mode = "committed" && is_diff_image_file file.file {
+//    Some
+//      "Committed image preview unavailable. The working-tree image \
+//       is not shown."
+//  } else { if file.status = "deleted" && is_diff_image_file file.file {
+//    Some
+//      "Deleted image. The previous revision is not available for \
+//       preview."
+//  } else { if file.patch = "" {
+//    /* diff-viewer.tsx Match on the truthy patch / view.rs
+//       !patch.is_empty(): a whitespace-only patch still renders
+//       as a diff, it is not the no-patch fallback */
+//    Some("No patch available for this file.")
+//  } else { None
+//
+///* --- file tree (diff-viewer-file-tree-utils.ts) --- */
+//}}}}}
+    panic!("RT-STUB: tui_feature::diff_file_fallback not yet ported");
+}
 pub struct TreeNode {
     pub id: i64,
     pub name: String,
@@ -407,385 +440,463 @@ pub struct TreeRow {
     pub row_file_index: Option<i64>,
 }
 pub fn build_file_tree<T0, T1, T2>(files: T0, diff_file: T1, list: T2) {
-/* Linear build: appending to nodes/roots/children lists per
-     node was O(n^2) -- a 13k-file diff (one directory holding
-     most rows) took seconds-to-minutes just to open the tree.
-     Children/roots accumulate reversed and are sorted below
-     (compare_nodes tie-breaks by id, so order is unchanged). */
-  let mut = |capacity| 64;
-  let mut = |nodes|
-      (array_make capacity
-         {
-           id = -1;
-           name = "";
-           parent = None;
-           children = Vec::new();
-           depth = 0;
-           kind = `File;
-           file_index = None;
-         });
-  let mut = |count| 0;
-  let mut = |roots| Vec::new();
-  let directory_by_path = hashtbl_create 16;
-  let add_node = |name, parent, depth, kind, file_index|
-    if count >= capacity { {
-      let bigger = array_make (capacity * 2) (nodes)[0];
-      array_blit nodes 0 bigger 0 count;
-      nodes = bigger;
-      capacity = capacity * 2
-    };
-    let id = count;
-    count += 1;
-    let node =
-      { id, name, parent, children: Vec::new(), depth, kind, file_index };
-    (nodes)[id] = node;
-    (match parent { /* RT-TODO: match arms/close */
-     None => roots = id  /* RT-TODO: cons */ +  roots,
-     Some(parent_id) =>          let parent_node = (nodes)[parent_id];
-         parent_node.children = id  /* RT-TODO: cons */ +  parent_node.children);
-    id;
-  list_iteri
-    (|file_index file|       let segments =
-        string_split_on_char '/' file.file  /* RT-TODO: pipe */  list_filter (|s| s != "");
-      match segments { /* RT-TODO: match arms/close */
-      Vec::new() => (),
-      _ =>           let dirs = list_filteri (|i _| i < list_length segments - 1) segments;
-          let parent, depth =
-            list_fold_left
-              (|(parent, depth, path) segment|                 let path = if path = "" { segment } else { path + "/" + segment;
-                match hashtbl_find_opt directory_by_path path { /* RT-TODO: match arms/close */
-                Some(id) => (Some(id), depth + 1, path),
-                None =>                     let id =
-                      add_node segment parent depth
-                        `Directory None;
-                    hashtbl_replace directory_by_path path id;
-                    (Some(id), depth + 1, path))
-              (None, 0, "") dirs
-            |(parent, depth, _)| (parent, depth);
-          let _ =
-            (add_node
-               (list_nth segments (list_length segments - 1))
-               parent depth `File (Some(file_index))))
-    files;
-  let nodes = array_sub nodes 0 count;
-  /* compareFileTreeNodes name < is JS string order: UTF-16 code
-     units, so an astral name (lead surrogate D800-DBFF) sorts
-     before a BMP name at E000+, unlike UTF-8 byte order.
-     Units decode once per node, not per comparison. */
-  let utf16_units = |name|
-    crate::tui_util::codepoints Name
-    list_concat_map (|(cp, _)|            if cp >= 0x10000 {
-             let v = cp - 0x10000;
-             [ 0xD800 + (v lsr 10), 0xDC00 + (v & 0x3FF) ]
-           } else { [ cp ]);
-  let units = array_map (|node| utf16_units node.name) nodes;
-  let compare_nodes = |left, right|
-    let a = nodes[left]; let b = nodes[right];
-    if a.kind != b.kind { if a.kind == `Directory { -1 } else { 1
-    } else {
-      match compare units[left] units[right] { /* RT-TODO: match arms/close */
-      0 => compare left right,
-      order => order;
-  let roots = list_sort compare_nodes roots;
-  array_iter
-    (|node| node.children = list_sort compare_nodes node.children)
-    nodes;
-  { roots; nodes }
-}}}}}}}}}}
+    // RT-STUB: tui_feature::build_file_tree body not yet ported; original copy-phase body preserved below.
+///* Linear build: appending to nodes/roots/children lists per
+//     node was O(n^2) -- a 13k-file diff (one directory holding
+//     most rows) took seconds-to-minutes just to open the tree.
+//     Children/roots accumulate reversed and are sorted below
+//     (compare_nodes tie-breaks by id, so order is unchanged). */
+//  let mut = |capacity| 64;
+//  let mut = |nodes|
+//      (array_make capacity
+//         {
+//           id = -1;
+//           name = "";
+//           parent = None;
+//           children = Vec::new();
+//           depth = 0;
+//           kind = `File;
+//           file_index = None;
+//         });
+//  let mut = |count| 0;
+//  let mut = |roots| Vec::new();
+//  let directory_by_path = hashtbl_create 16;
+//  let add_node = |name, parent, depth, kind, file_index|
+//    if count >= capacity { {
+//      let bigger = array_make (capacity * 2) (nodes)[0];
+//      array_blit nodes 0 bigger 0 count;
+//      nodes = bigger;
+//      capacity = capacity * 2
+//    };
+//    let id = count;
+//    count += 1;
+//    let node =
+//      { id, name, parent, children: Vec::new(), depth, kind, file_index };
+//    (nodes)[id] = node;
+//    (match parent { /* RT-TODO: match arms/close */
+//     None => roots = id  /* RT-TODO: cons */ +  roots,
+//     Some(parent_id) =>          let parent_node = (nodes)[parent_id];
+//         parent_node.children = id  /* RT-TODO: cons */ +  parent_node.children);
+//    id;
+//  list_iteri
+//    (|file_index file|       let segments =
+//        string_split_on_char '/' file.file  /* RT-TODO: pipe */  list_filter (|s| s != "");
+//      match segments { /* RT-TODO: match arms/close */
+//      Vec::new() => (),
+//      _ =>           let dirs = list_filteri (|i _| i < list_length segments - 1) segments;
+//          let parent, depth =
+//            list_fold_left
+//              (|(parent, depth, path) segment|                 let path = if path = "" { segment } else { path + "/" + segment;
+//                match hashtbl_find_opt directory_by_path path { /* RT-TODO: match arms/close */
+//                Some(id) => (Some(id), depth + 1, path),
+//                None =>                     let id =
+//                      add_node segment parent depth
+//                        `Directory None;
+//                    hashtbl_replace directory_by_path path id;
+//                    (Some(id), depth + 1, path))
+//              (None, 0, "") dirs
+//            |(parent, depth, _)| (parent, depth);
+//          let _ =
+//            (add_node
+//               (list_nth segments (list_length segments - 1))
+//               parent depth `File (Some(file_index))))
+//    files;
+//  let nodes = array_sub nodes 0 count;
+//  /* compareFileTreeNodes name < is JS string order: UTF-16 code
+//     units, so an astral name (lead surrogate D800-DBFF) sorts
+//     before a BMP name at E000+, unlike UTF-8 byte order.
+//     Units decode once per node, not per comparison. */
+//  let utf16_units = |name|
+//    crate::tui_util::codepoints Name
+//    list_concat_map (|(cp, _)|            if cp >= 0x10000 {
+//             let v = cp - 0x10000;
+//             [ 0xD800 + (v lsr 10), 0xDC00 + (v & 0x3FF) ]
+//           } else { [ cp ]);
+//  let units = array_map (|node| utf16_units node.name) nodes;
+//  let compare_nodes = |left, right|
+//    let a = nodes[left]; let b = nodes[right];
+//    if a.kind != b.kind { if a.kind == `Directory { -1 } else { 1
+//    } else {
+//      match compare units[left] units[right] { /* RT-TODO: match arms/close */
+//      0 => compare left right,
+//      order => order;
+//  let roots = list_sort compare_nodes roots;
+//  array_iter
+//    (|node| node.children = list_sort compare_nodes node.children)
+//    nodes;
+//  { roots; nodes }
+//}}}}}}}}}}
+    panic!("RT-STUB: tui_feature::build_file_tree not yet ported");
+}
 pub fn collapsed_chain<T0, T1>(tree: T0, id: T1) {
-let node = tree.nodes[id];
-  match node.children { /* RT-TODO: match arms/close */
-  [ child ] if tree.nodes[child].kind = `Directory =>       node  /* RT-TODO: cons */ +  collapsed_chain tree child,
-  _ => [ node ]
-
-/* flattenFileTree: single-child directory chains collapse into
-   one "a/b/c" row; children show only when expanded (or when no
-   expanded set is given). */
-}}
+    // RT-STUB: tui_feature::collapsed_chain body not yet ported; original copy-phase body preserved below.
+//let node = tree.nodes[id];
+//  match node.children { /* RT-TODO: match arms/close */
+//  [ child ] if tree.nodes[child].kind = `Directory =>       node  /* RT-TODO: cons */ +  collapsed_chain tree child,
+//  _ => [ node ]
+//
+///* flattenFileTree: single-child directory chains collapse into
+//   one "a/b/c" row; children show only when expanded (or when no
+//   expanded set is given). */
+//}}
+    panic!("RT-STUB: tui_feature::collapsed_chain not yet ported");
+}
 pub fn flatten_file_tree<T0, T1>(expanded: T0, tree: T1) /* RT-TODO: labelled/optional params */ {
-/* expanded as a set: List.mem per directory was O(dirs^2)
-     on a tree with thousands of directories, per frame */
-  let expanded_set =
-    option_map
-      (|ids|         let set = hashtbl_create 64;
-        list_iter (|id| hashtbl_replace set id ()) ids;
-        set)
-      expanded;
-  let mut = |rows| Vec::new();
-  let /* RT-TODO: local rec fn */ visit id depth =
-    let node = tree.nodes[id];
-    match node.kind { /* RT-TODO: match arms/close */
-    `File =>         rows =
-          {
-            row_id = node.id;
-            row_depth = depth;
-            row_kind = `File;
-            row_name = node.name;
-            row_file_index = node.file_index;
+    // RT-STUB: tui_feature::flatten_file_tree body not yet ported; original copy-phase body preserved below.
+///* expanded as a set: List.mem per directory was O(dirs^2)
+//     on a tree with thousands of directories, per frame */
+//  let expanded_set =
+//    option_map
+//      (|ids|         let set = hashtbl_create 64;
+//        list_iter (|id| hashtbl_replace set id ()) ids;
+//        set)
+//      expanded;
+//  let mut = |rows| Vec::new();
+//  let /* RT-TODO: local rec fn */ visit id depth =
+//    let node = tree.nodes[id];
+//    match node.kind { /* RT-TODO: match arms/close */
+//    `File =>         rows =
+//          {
+//            row_id = node.id;
+//            row_depth = depth;
+//            row_kind = `File;
+//            row_name = node.name;
+//            row_file_index = node.file_index;
+//}
+//           /* RT-TODO: cons */ +  rows
+//    `Directory =>         let chain = collapsed_chain tree id;
+//        let last = list_nth chain (list_length chain - 1);
+//        rows =
+//          {
+//            row_id = node.id;
+//            row_depth = depth;
+//            row_kind = `Directory;
+//            row_name =
+//              string_concat "/" (list_map (|n| n.name) chain);
+//            row_file_index = node.file_index;
+//}
+//           /* RT-TODO: cons */ +  rows;
+//        let is_expanded =
+//          match expanded_set { /* RT-TODO: match arms/close */
+//          None => true,
+//          Some(set) => hashtbl_mem set node.id;
+//        if is_expanded {
+//          list_iter (|child| visit child (depth + 1)) last.children;
+//  list_iter (|root| visit root 0) tree.roots;
+//  list_rev rows
+//}}}}
+    panic!("RT-STUB: tui_feature::flatten_file_tree not yet ported");
 }
-           /* RT-TODO: cons */ +  rows
-    `Directory =>         let chain = collapsed_chain tree id;
-        let last = list_nth chain (list_length chain - 1);
-        rows =
-          {
-            row_id = node.id;
-            row_depth = depth;
-            row_kind = `Directory;
-            row_name =
-              string_concat "/" (list_map (|n| n.name) chain);
-            row_file_index = node.file_index;
-}
-           /* RT-TODO: cons */ +  rows;
-        let is_expanded =
-          match expanded_set { /* RT-TODO: match arms/close */
-          None => true,
-          Some(set) => hashtbl_mem set node.id;
-        if is_expanded {
-          list_iter (|child| visit child (depth + 1)) last.children;
-  list_iter (|root| visit root 0) tree.roots;
-  list_rev rows
-}}}}
 pub fn all_expanded_directories<T0>(tree: T0) {
-array_to_list tree.nodes
-  list_filter (|node| node.kind = `Directory)
-  list_map (|node| node.id)
+    // RT-STUB: tui_feature::all_expanded_directories body not yet ported; original copy-phase body preserved below.
+//array_to_list tree.nodes
+//  list_filter (|node| node.kind = `Directory)
+//  list_map (|node| node.id)
+//}
+    panic!("RT-STUB: tui_feature::all_expanded_directories not yet ported");
 }
 pub fn toggle_directory<T0, T1, T2>(tree: T0, expanded: T1, selected: T2) {
-match selected { /* RT-TODO: match arms/close */
-  Some(id)
-    when id >= 0 && id < array_length tree.nodes
-         && tree.nodes[id].kind = `Directory =>       if list_mem id expanded { list_filter (|x| x != id) expanded
-      } else { id  /* RT-TODO: cons */ +  expanded
-  _ => expanded
-
-/* Ancestor directories of a file node (fileTreeFileSelection). */
-}}}
+    // RT-STUB: tui_feature::toggle_directory body not yet ported; original copy-phase body preserved below.
+//match selected { /* RT-TODO: match arms/close */
+//  Some(id)
+//    when id >= 0 && id < array_length tree.nodes
+//         && tree.nodes[id].kind = `Directory =>       if list_mem id expanded { list_filter (|x| x != id) expanded
+//      } else { id  /* RT-TODO: cons */ +  expanded
+//  _ => expanded
+//
+///* Ancestor directories of a file node (fileTreeFileSelection). */
+//}}}
+    panic!("RT-STUB: tui_feature::toggle_directory not yet ported");
+}
 pub fn file_parent_directories<T0, T1>(tree: T0, file_index: T1) {
-match
-    array_to_list tree.nodes
-    list_find_opt (|node|            node.kind = `File && node.file_index = Some(file_index))
-  with
-  None => Vec::new(),
-  Some(node) =>       let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */,
-        None => acc,
-        Some(parent) => go (parent  /* RT-TODO: cons */ +  acc) tree.nodes[parent].parent;
-      go Vec::new() node.parent
-}}
+    // RT-STUB: tui_feature::file_parent_directories body not yet ported; original copy-phase body preserved below.
+//match
+//    array_to_list tree.nodes
+//    list_find_opt (|node|            node.kind = `File && node.file_index = Some(file_index))
+//  with
+//  None => Vec::new(),
+//  Some(node) =>       let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */,
+//        None => acc,
+//        Some(parent) => go (parent  /* RT-TODO: cons */ +  acc) tree.nodes[parent].parent;
+//      go Vec::new() node.parent
+//}}
+    panic!("RT-STUB: tui_feature::file_parent_directories not yet ported");
+}
 pub fn ordered_patch_file_indexes<T0>(rows: T0) {
-list_filter_map (|row| row.row_file_index) rows
-
-/* patchFileIndexes: orderedPatchFileIndexes(flattenFileTree(tree))
-   with NO expanded set, so collapsing a directory in the tree
-   never removes its files from the patch list or from file/hunk
-   navigation. */
+    // RT-STUB: tui_feature::ordered_patch_file_indexes body not yet ported; original copy-phase body preserved below.
+//list_filter_map (|row| row.row_file_index) rows
+//
+///* patchFileIndexes: orderedPatchFileIndexes(flattenFileTree(tree))
+//   with NO expanded set, so collapsing a directory in the tree
+//   never removes its files from the patch list or from file/hunk
+//   navigation. */
+//}
+    panic!("RT-STUB: tui_feature::ordered_patch_file_indexes not yet ported");
 }
 pub fn patch_file_indexes<T0>(files: T0) {
-ordered_patch_file_indexes (flatten_file_tree (build_file_tree files))
-
-/* singlePatchFileIndex: selected ?? current ?? first */
+    // RT-STUB: tui_feature::patch_file_indexes body not yet ported; original copy-phase body preserved below.
+//ordered_patch_file_indexes (flatten_file_tree (build_file_tree files))
+//
+///* singlePatchFileIndex: selected ?? current ?? first */
+//}
+    panic!("RT-STUB: tui_feature::patch_file_indexes not yet ported");
 }
 pub fn single_patch_file_index<T0, T1, T2>(selected: T0, current: T1, first: T2) {
-match selected { /* RT-TODO: match arms/close */
-  Some(_) => selected,
-  None => ( match current { /* RT-TODO: match arms/close */ Some(_) => current | None => first)
-}}}
+    // RT-STUB: tui_feature::single_patch_file_index body not yet ported; original copy-phase body preserved below.
+//match selected { /* RT-TODO: match arms/close */
+//  Some(_) => selected,
+//  None => ( match current { /* RT-TODO: match arms/close */ Some(_) => current | None => first)
+//}}}
+    panic!("RT-STUB: tui_feature::single_patch_file_index not yet ported");
+}
 pub fn move_patch_file_index<T0, T1, T2>(indexes: T0, current: T1, offset: T2) {
-match indexes { /* RT-TODO: match arms/close */
-  Vec::new() => None,
-  _ => (
-      let position =
-        match current { /* RT-TODO: match arms/close */
-        None => -1,
-        Some(current) =>             let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */,
-              Vec::new() => -1,
-              x  /* RT-TODO: cons */ +  _ if x = current => i,
-              _  /* RT-TODO: cons */ +  rest => find (i + 1) rest;
-            find 0 indexes;
-      if position == -1 { Some (list_hd indexes)
-      } else {
-        Some
-          (list_nth indexes
-             (max 0 (min (list_length indexes - 1) (position + offset)))))
-}}}}}
+    // RT-STUB: tui_feature::move_patch_file_index body not yet ported; original copy-phase body preserved below.
+//match indexes { /* RT-TODO: match arms/close */
+//  Vec::new() => None,
+//  _ => (
+//      let position =
+//        match current { /* RT-TODO: match arms/close */
+//        None => -1,
+//        Some(current) =>             let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */,
+//              Vec::new() => -1,
+//              x  /* RT-TODO: cons */ +  _ if x = current => i,
+//              _  /* RT-TODO: cons */ +  rest => find (i + 1) rest;
+//            find 0 indexes;
+//      if position == -1 { Some (list_hd indexes)
+//      } else {
+//        Some
+//          (list_nth indexes
+//             (max 0 (min (list_length indexes - 1) (position + offset)))))
+//}}}}}
+    panic!("RT-STUB: tui_feature::move_patch_file_index not yet ported");
+}
 pub fn show_file_tree<T0, T1>(enabled: T0, file_count: T1) {
-enabled && file_count > 0
-
-/* diff-viewer-file-tree.tsx / tree.rs pane: a top-edge row, the
-   source header one row down, a blank margin row, then the
-   scroll rows; the help footer (when diff.help is bound) is a
-   blank row, the "? help" row and a blank row above the pane's
-   bottom padding row. Rows the scroll window can show in a
-   pane [height] tall. */
+    // RT-STUB: tui_feature::show_file_tree body not yet ported; original copy-phase body preserved below.
+//enabled && file_count > 0
+//
+///* diff-viewer-file-tree.tsx / tree.rs pane: a top-edge row, the
+//   source header one row down, a blank margin row, then the
+//   scroll rows; the help footer (when diff.help is bound) is a
+//   blank row, the "? help" row and a blank row above the pane's
+//   bottom padding row. Rows the scroll window can show in a
+//   pane [height] tall. */
+//}
+    panic!("RT-STUB: tui_feature::show_file_tree not yet ported");
 }
 pub fn diff_tree_visible_rows<T0, T1>(height: T0, help: T1) /* RT-TODO: labelled/optional params */ {
-max 0 (height - if help { 7 } else { 4 }
-
-/* ui/file-path.tsx truncateFilePath: the shared implementation
-   in Tui_util (the sidebar footer path uses it too). This module
-   used to carry a second copy whose UNC handling diverged: it
-   treated a lone "//host" or "\\host" as a UNC root and split
-   a mixed-separator UNC ("//host/share\file",
-   "\\host/share/file") on one separator only, while the
-   original unc regex needs host and share and allows either
-   separator between them (file-path.tsx:35-47). */
+    // RT-STUB: tui_feature::diff_tree_visible_rows body not yet ported; original copy-phase body preserved below.
+//max 0 (height - if help { 7 } else { 4 }
+//
+///* ui/file-path.tsx truncateFilePath: the shared implementation
+//   in Tui_util (the sidebar footer path uses it too). This module
+//   used to carry a second copy whose UNC handling diverged: it
+//   treated a lone "//host" or "\\host" as a UNC root and split
+//   a mixed-separator UNC ("//host/share\file",
+//   "\\host/share/file") on one separator only, while the
+//   original unc regex needs host and share and allows either
+//   separator between them (file-path.tsx:35-47). */
+//}
+    panic!("RT-STUB: tui_feature::diff_tree_visible_rows not yet ported");
 }
 pub fn truncate_file_path() {
-crate::tui_util::truncate_file_path
-
-/* diff-viewer-file-tree.tsx truncateDirectoryChain: collapsed
-   chains drop whole leading segments ("a/b/c/d" -> "…/c/d"). */
+    // RT-STUB: tui_feature::truncate_file_path body not yet ported; original copy-phase body preserved below.
+//crate::tui_util::truncate_file_path
+//
+///* diff-viewer-file-tree.tsx truncateDirectoryChain: collapsed
+//   chains drop whole leading segments ("a/b/c/d" -> "…/c/d"). */
+//}
+    panic!("RT-STUB: tui_feature::truncate_file_path not yet ported");
 }
 pub fn truncate_directory_chain<T0, T1>(name: T0, max_width: T1) {
-if crate::tui::text_width name <= max_width { name
-  } else {
-    let /* RT-TODO: local rec fn */ go kept width = match _arg { /* RT-TODO: function arms/close */
-      Vec::new() => kept,
-      segment  /* RT-TODO: cons */ +  rest =>           let next =
-            crate::tui::text_width segment + if kept = Vec::new() { 0 } else { 1;
-          if width + next > max_width { kept
-          } else { go (segment  /* RT-TODO: cons */ +  kept) (width + next) rest;
-    let kept =
-      go Vec::new() (crate::tui::text_width "…/")
-        (list_rev (string_split_on_char '/' name));
-    if kept == Vec::new() { truncate_file_path name max_width
-    } else { "…/" + string_concat "/" kept
-
-/* diff-viewer.tsx file heading / view.rs heading_line: the
-   card is inset (FULL_INSET 2, compact flush), heading
-   paddingLeft compact 2 / full 1 and paddingRight 1, the path
-   (FilePath, maxWidth patchPaneWidth - countsWidth - 2) grows
-   and the reviewed check, then Image or +additions -deletions,
-   sit at the right edge with gap 1 between segments.
-   countsWidth is 6 for an image, else the digit counts + 5,
-   plus 2 when reviewed. [width] is the body column the card
-   row paints in (patch pane plus both insets when full).
-   The pre-truncation budget is pane - countsWidth - 2 in both
-   modes, but the compact row's extra left padding cell leaves
-   only pane - countsWidth - 3 for the path, and the layout
-   cuts the (only shrinkable) path node to fit; reserve that
-   cell here so the painted line is exactly [width] cells. */
-}}}}}}
+    // RT-STUB: tui_feature::truncate_directory_chain body not yet ported; original copy-phase body preserved below.
+//if crate::tui::text_width name <= max_width { name
+//  } else {
+//    let /* RT-TODO: local rec fn */ go kept width = match _arg { /* RT-TODO: function arms/close */
+//      Vec::new() => kept,
+//      segment  /* RT-TODO: cons */ +  rest =>           let next =
+//            crate::tui::text_width segment + if kept = Vec::new() { 0 } else { 1;
+//          if width + next > max_width { kept
+//          } else { go (segment  /* RT-TODO: cons */ +  kept) (width + next) rest;
+//    let kept =
+//      go Vec::new() (crate::tui::text_width "…/")
+//        (list_rev (string_split_on_char '/' name));
+//    if kept == Vec::new() { truncate_file_path name max_width
+//    } else { "…/" + string_concat "/" kept
+//
+///* diff-viewer.tsx file heading / view.rs heading_line: the
+//   card is inset (FULL_INSET 2, compact flush), heading
+//   paddingLeft compact 2 / full 1 and paddingRight 1, the path
+//   (FilePath, maxWidth patchPaneWidth - countsWidth - 2) grows
+//   and the reviewed check, then Image or +additions -deletions,
+//   sit at the right edge with gap 1 between segments.
+//   countsWidth is 6 for an image, else the digit counts + 5,
+//   plus 2 when reviewed. [width] is the body column the card
+//   row paints in (patch pane plus both insets when full).
+//   The pre-truncation budget is pane - countsWidth - 2 in both
+//   modes, but the compact row's extra left padding cell leaves
+//   only pane - countsWidth - 3 for the path, and the layout
+//   cuts the (only shrinkable) path node to fit; reserve that
+//   cell here so the painted line is exactly [width] cells. */
+//}}}}}}
+    panic!("RT-STUB: tui_feature::truncate_directory_chain not yet ported");
+}
 pub fn diff_heading_line<T0, T1, T2, T3>(width: T0, compact: T1, reviewed: T2, file: T3) /* RT-TODO: labelled/optional params */ {
-let image = is_diff_image_file file.file;
-  let counts =
-    (if reviewed { "✓ " } else { "" }
-    +     if image { "Image"
-    } else { printf_sprintf "+%d -%d" file.additions file.deletions;
-  let counts_width =
-    (if image { 6
-     } else {
-       string_length (string_of_int file.additions)
-       + string_length (string_of_int file.deletions)
-       + 5)
-    + if reviewed { 2 } else { 0;
-  let inset = if compact { 0 } else { 2;
-  let pane = width - (inset * 2);
-  let path =
-    truncate_file_path file.file
-      (max 1 (pane - counts_width - if compact { 3 } else { 2));
-  let left = inset + if compact { 2 } else { 1;
-  let right = inset + 1;
-  let gap =
-    max 1
-      (width - left - right - crate::tui::text_width path
-     - crate::tui::text_width counts);
-  string_make left ' ' + path + string_make gap ' ' + counts
-  + string_make right ' '
-
-/* diffs/tree.rs pane row status: the item is looked up first,
-   so a row whose file index is out of range shows no status at
-   all -- the reviewed checkmark only replaces a real file's
-   M/A/D/?, it never stands alone. */
-}}}}}}}
+    // RT-STUB: tui_feature::diff_heading_line body not yet ported; original copy-phase body preserved below.
+//let image = is_diff_image_file file.file;
+//  let counts =
+//    (if reviewed { "✓ " } else { "" }
+//    +     if image { "Image"
+//    } else { printf_sprintf "+%d -%d" file.additions file.deletions;
+//  let counts_width =
+//    (if image { 6
+//     } else {
+//       string_length (string_of_int file.additions)
+//       + string_length (string_of_int file.deletions)
+//       + 5)
+//    + if reviewed { 2 } else { 0;
+//  let inset = if compact { 0 } else { 2;
+//  let pane = width - (inset * 2);
+//  let path =
+//    truncate_file_path file.file
+//      (max 1 (pane - counts_width - if compact { 3 } else { 2));
+//  let left = inset + if compact { 2 } else { 1;
+//  let right = inset + 1;
+//  let gap =
+//    max 1
+//      (width - left - right - crate::tui::text_width path
+//     - crate::tui::text_width counts);
+//  string_make left ' ' + path + string_make gap ' ' + counts
+//  + string_make right ' '
+//
+///* diffs/tree.rs pane row status: the item is looked up first,
+//   so a row whose file index is out of range shows no status at
+//   all -- the reviewed checkmark only replaces a real file's
+//   M/A/D/?, it never stands alone. */
+//}}}}}}}
+    panic!("RT-STUB: tui_feature::diff_heading_line not yet ported");
+}
 pub fn tree_row_status<T0, T1, T2, T3, T4>(files: T0, diff_file: T1, list: T2, row: T3, reviewed: T4) /* RT-TODO: labelled/optional params */ {
-match row.row_file_index { /* RT-TODO: match arms/close */
-  None => "",
-  Some(index) => (
-      match list_nth_opt files index { /* RT-TODO: match arms/close */
-      None => "",
-      Some(file) =>           if reviewed { "✓"
-          } else {
-            match file.status { /* RT-TODO: match arms/close */
-            "modified" => "M",
-            "added" => "A",
-            "deleted" => "D",
-            _ => "?")
-
-/* diff-viewer.tsx layout constants: FILE_TREE_MIN_WIDTH 30,
-   FULL_INSET 2, SESSION_PANEL_SPLIT_MIN_WIDTH 108 (64+44);
-   narrower full screens use the compact panel layout (no file
-   tree, flush cards, footer). Docked panels are always compact;
-   the ococ panel is the full-screen route. */
-}}}}}
+    // RT-STUB: tui_feature::tree_row_status body not yet ported; original copy-phase body preserved below.
+//match row.row_file_index { /* RT-TODO: match arms/close */
+//  None => "",
+//  Some(index) => (
+//      match list_nth_opt files index { /* RT-TODO: match arms/close */
+//      None => "",
+//      Some(file) =>           if reviewed { "✓"
+//          } else {
+//            match file.status { /* RT-TODO: match arms/close */
+//            "modified" => "M",
+//            "added" => "A",
+//            "deleted" => "D",
+//            _ => "?")
+//
+///* diff-viewer.tsx layout constants: FILE_TREE_MIN_WIDTH 30,
+//   FULL_INSET 2, SESSION_PANEL_SPLIT_MIN_WIDTH 108 (64+44);
+//   narrower full screens use the compact panel layout (no file
+//   tree, flush cards, footer). Docked panels are always compact;
+//   the ococ panel is the full-screen route. */
+//}}}}}
+    panic!("RT-STUB: tui_feature::tree_row_status not yet ported");
+}
 pub fn diff_full_layout_min_width() {
-30 + (2 * 2) + (108 / 2)
+    // RT-STUB: tui_feature::diff_full_layout_min_width body not yet ported; original copy-phase body preserved below.
+//30 + (2 * 2) + (108 / 2)
+//}
+    panic!("RT-STUB: tui_feature::diff_full_layout_min_width not yet ported");
 }
 pub fn diff_compact<T0>(width: T0) {
-width < diff_full_layout_min_width
-
-/* fileTreeWidth: clamp(width/4, 30, 40); patchPaneWidth subtracts
-   the tree (when shown) and the card inset on both sides
-   (FULL_INSET=2, compact 0); split view needs MIN_SPLIT_WIDTH=100
-   of patch pane, not of terminal. */
+    // RT-STUB: tui_feature::diff_compact body not yet ported; original copy-phase body preserved below.
+//width < diff_full_layout_min_width
+//
+///* fileTreeWidth: clamp(width/4, 30, 40); patchPaneWidth subtracts
+//   the tree (when shown) and the card inset on both sides
+//   (FULL_INSET=2, compact 0); split view needs MIN_SPLIT_WIDTH=100
+//   of patch pane, not of terminal. */
+//}
+    panic!("RT-STUB: tui_feature::diff_compact not yet ported");
 }
 pub fn diff_file_tree_width<T0>(width: T0) {
-max 30 (min 40 (width / 4))
+    // RT-STUB: tui_feature::diff_file_tree_width body not yet ported; original copy-phase body preserved below.
+//max 30 (min 40 (width / 4))
+//}
+    panic!("RT-STUB: tui_feature::diff_file_tree_width not yet ported");
 }
 pub fn diff_patch_pane_width<T0, T1>(width: T0, tree: T1) /* RT-TODO: labelled/optional params */ {
-let inset = if diff_compact width { 0 } else { 2;
-  width - (if tree { diff_file_tree_width width } else { 0) - (inset * 2 }
-}}
+    // RT-STUB: tui_feature::diff_patch_pane_width body not yet ported; original copy-phase body preserved below.
+//let inset = if diff_compact width { 0 } else { 2;
+//  width - (if tree { diff_file_tree_width width } else { 0) - (inset * 2 }
+//}}
+    panic!("RT-STUB: tui_feature::diff_patch_pane_width not yet ported");
+}
 pub fn diff_split_available<T0, T1>(width: T0, tree: T1) /* RT-TODO: labelled/optional params */ {
-diff_patch_pane_width width tree >= 100
+    // RT-STUB: tui_feature::diff_split_available body not yet ported; original copy-phase body preserved below.
+//diff_patch_pane_width width tree >= 100
+//}
+    panic!("RT-STUB: tui_feature::diff_split_available not yet ported");
 }
 pub fn diff_needs_base<T0>(mode: T0) {
-mode = "branch" || mode = "committed"
-
-/* DiffViewerContent body switch: loading, error, unavailable,
-   empty, else the patch list. Error wording splits on whether a
-   base is still missing for a base-needing source. */
-/* A load failure after a base was reported (selected or
-   resolved) reads "Base or diff unavailable" in the header but
-   the body says reopen, not choose-a-base (diff-viewer.tsx:
-   the choose wording is only for !sourceBase). The reported
-   base rides in the detail string after a control separator so
-   the source dialog can still name it and the base picker can
-   mark its ref current. */
+    // RT-STUB: tui_feature::diff_needs_base body not yet ported; original copy-phase body preserved below.
+//mode = "branch" || mode = "committed"
+//
+///* DiffViewerContent body switch: loading, error, unavailable,
+//   empty, else the patch list. Error wording splits on whether a
+//   base is still missing for a base-needing source. */
+///* A load failure after a base was reported (selected or
+//   resolved) reads "Base or diff unavailable" in the header but
+//   the body says reopen, not choose-a-base (diff-viewer.tsx:
+//   the choose wording is only for !sourceBase). The reported
+//   base rides in the detail string after a control separator so
+//   the source dialog can still name it and the base picker can
+//   mark its ref current. */
+//}
+    panic!("RT-STUB: tui_feature::diff_needs_base not yet ported");
 }
 pub fn diff_detail_error<T0>(reported: T0) /* RT-TODO: labelled/optional params */ {
-match reported { /* RT-TODO: match arms/close */
-  None => "Base or diff unavailable",
-  Some (name, ref_) =>       "Base or diff unavailable\001" + name + "\001" + ref_
-
-/* diffs/base_branch.rs short(): strip ONE of refs/heads/ or
-   refs/remotes/ (a local branch literally named
-   "refs/remotes/main" keeps its name; the empty remainder of a
-   bare "refs/heads/" is ""), never both in sequence. */
-}}
+    // RT-STUB: tui_feature::diff_detail_error body not yet ported; original copy-phase body preserved below.
+//match reported { /* RT-TODO: match arms/close */
+//  None => "Base or diff unavailable",
+//  Some (name, ref_) =>       "Base or diff unavailable\001" + name + "\001" + ref_
+//
+///* diffs/base_branch.rs short(): strip ONE of refs/heads/ or
+//   refs/remotes/ (a local branch literally named
+//   "refs/remotes/main" keeps its name; the empty remainder of a
+//   bare "refs/heads/" is ""), never both in sequence. */
+//}}
+    panic!("RT-STUB: tui_feature::diff_detail_error not yet ported");
+}
 pub fn diff_base_short<T0>(reference: T0) {
-let strip = |prefix|
-    if string_starts_with prefix reference {
-      Some
-        (string_sub reference (string_length prefix)
-           (string_length reference - string_length prefix))
-    } else { None;
-  match strip "refs/heads/" { /* RT-TODO: match arms/close */
-  Some(short) => short,
-  None => (
-      match strip "refs/remotes/" { /* RT-TODO: match arms/close */
-      Some(short) => short,
-      None => reference)
-}}}}
+    // RT-STUB: tui_feature::diff_base_short body not yet ported; original copy-phase body preserved below.
+//let strip = |prefix|
+//    if string_starts_with prefix reference {
+//      Some
+//        (string_sub reference (string_length prefix)
+//           (string_length reference - string_length prefix))
+//    } else { None;
+//  match strip "refs/heads/" { /* RT-TODO: match arms/close */
+//  Some(short) => short,
+//  None => (
+//      match strip "refs/remotes/" { /* RT-TODO: match arms/close */
+//      Some(short) => short,
+//      None => reference)
+//}}}}
+    panic!("RT-STUB: tui_feature::diff_base_short not yet ported");
+}
 pub fn diff_detail_reported<T0>(detail: T0) {
-match string_split_on_char '\001' detail { /* RT-TODO: match arms/close */
-  [ "Base or diff unavailable", name, ref_ ] => Some (name, ref_),
-  _ => None
-}}
+    // RT-STUB: tui_feature::diff_detail_reported body not yet ported; original copy-phase body preserved below.
+//match string_split_on_char '\001' detail { /* RT-TODO: match arms/close */
+//  [ "Base or diff unavailable", name, ref_ ] => Some (name, ref_),
+//  _ => None
+//}}
+    panic!("RT-STUB: tui_feature::diff_detail_reported not yet ported");
+}
 pub fn diff_detail_display<T0>(detail: T0) {
-match diff_detail_reported detail { /* RT-TODO: match arms/close */
-  Some(_) => "Base or diff unavailable",
-  None => detail
-}}
+    // RT-STUB: tui_feature::diff_detail_display body not yet ported; original copy-phase body preserved below.
+//match diff_detail_reported detail { /* RT-TODO: match arms/close */
+//  Some(_) => "Base or diff unavailable",
+//  None => detail
+//}}
+    panic!("RT-STUB: tui_feature::diff_detail_display not yet ported");
+}
 pub enum DiffBodyState {
     Diff_loading,
     Diff_error(String),
@@ -794,55 +905,64 @@ pub enum DiffBodyState {
     Diff_files,
 }
 pub fn diff_body_state<T0, T1, T2, T3>(loading: T0, mode: T1, detail: T2, file_count: T3) /* RT-TODO: labelled/optional params */ {
-if loading { Diff_loading
-  } else { if
-    detail = Some("Diff unavailable")
-    || (match detail { /* RT-TODO: match arms/close */
-        Some(detail) =>             diff_detail_display detail = "Base or diff unavailable",
-        None => false)
-  {
-    Diff_error
-      (if diff_needs_base mode && detail = Some("Base or diff unavailable") {
-         "Could not load diff. Choose a base branch from Diff source, \
-          or select Uncommitted."
-       } else { "Could not load diff. Reopen the diff viewer to try again." }
-  else { if mode = "committed" && detail = Some("Base not reported") {
-    Diff_unavailable
-  } else { if file_count = 0 { Diff_empty
-  } else { Diff_files
-}}}}}}
+    // RT-STUB: tui_feature::diff_body_state body not yet ported; original copy-phase body preserved below.
+//if loading { Diff_loading
+//  } else { if
+//    detail = Some("Diff unavailable")
+//    || (match detail { /* RT-TODO: match arms/close */
+//        Some(detail) =>             diff_detail_display detail = "Base or diff unavailable",
+//        None => false)
+//  {
+//    Diff_error
+//      (if diff_needs_base mode && detail = Some("Base or diff unavailable") {
+//         "Could not load diff. Choose a base branch from Diff source, \
+//          or select Uncommitted."
+//       } else { "Could not load diff. Reopen the diff viewer to try again." }
+//  else { if mode = "committed" && detail = Some("Base not reported") {
+//    Diff_unavailable
+//  } else { if file_count = 0 { Diff_empty
+//  } else { Diff_files
+//}}}}}}
+//}
+    panic!("RT-STUB: tui_feature::diff_body_state not yet ported");
 }
 pub fn diff_body_state_text() {
-match _arg { /* RT-TODO: function arms/close */
-  Diff_loading => Some("Loading diff…"),
-  Diff_error(text) => Some(text),
-  Diff_unavailable =>       Some
-        "Committed comparison unavailable without base metadata. \
-         Choose a base branch from Diff source."
-  Diff_empty => Some("No changes to show"),
-  Diff_files => None
-
-/* sourceDetail: turn error, working vs HEAD, error, resolving,
-   base not reported, vs <base>. */
-}}
+    // RT-STUB: tui_feature::diff_body_state_text body not yet ported; original copy-phase body preserved below.
+//match _arg { /* RT-TODO: function arms/close */
+//  Diff_loading => Some("Loading diff…"),
+//  Diff_error(text) => Some(text),
+//  Diff_unavailable =>       Some
+//        "Committed comparison unavailable without base metadata. \
+//         Choose a base branch from Diff source."
+//  Diff_empty => Some("No changes to show"),
+//  Diff_files => None
+//
+///* sourceDetail: turn error, working vs HEAD, error, resolving,
+//   base not reported, vs <base>. */
+//}}
+    panic!("RT-STUB: tui_feature::diff_body_state_text not yet ported");
+}
 pub fn diff_source_detail<T0, T1, T2>(loading: T0, mode: T1, detail: T2) /* RT-TODO: labelled/optional params */ {
-match mode { /* RT-TODO: match arms/close */
-  "turn" =>       if detail = Some("Diff unavailable") { detail } else { None,
-  "working" => Some("vs HEAD"),
-  _ =>       if
-        match detail { /* RT-TODO: match arms/close */
-        Some(detail) =>             diff_detail_display detail = "Base or diff unavailable",
-        None => false
-      { Some("Base or diff unavailable") }
-      else { if loading { Some("Resolving diff…")
-      } else { detail
-
-/* DiffViewerHelpDialog groups. Each row: shortcut ids (first
-   binding of each, joined " / "; a lone id lists all its
-   bindings) or a literal, plus the label. Tree/fullscreen rows
-   only appear when those surfaces exist; the reviewed row label
-   depends on single-patch. */
-}}}}}
+    // RT-STUB: tui_feature::diff_source_detail body not yet ported; original copy-phase body preserved below.
+//match mode { /* RT-TODO: match arms/close */
+//  "turn" =>       if detail = Some("Diff unavailable") { detail } else { None,
+//  "working" => Some("vs HEAD"),
+//  _ =>       if
+//        match detail { /* RT-TODO: match arms/close */
+//        Some(detail) =>             diff_detail_display detail = "Base or diff unavailable",
+//        None => false
+//      { Some("Base or diff unavailable") }
+//      else { if loading { Some("Resolving diff…")
+//      } else { detail
+//
+///* DiffViewerHelpDialog groups. Each row: shortcut ids (first
+//   binding of each, joined " / "; a lone id lists all its
+//   bindings) or a literal, plus the label. Tree/fullscreen rows
+//   only appear when those surfaces exist; the reviewed row label
+//   depends on single-patch. */
+//}}}}}
+//}
+    panic!("RT-STUB: tui_feature::diff_source_detail not yet ported");
 }
 pub struct DiffHelpRow {
     pub help_ids: Vec<String>,
@@ -851,10 +971,14 @@ pub struct DiffHelpRow {
     pub help_label: String,
 }
 pub fn diff_help_row<T0, T1, T2, T3, T4>(all: T0, false_arg1: T1, literal: T2, ids: T3, label: T4) /* RT-TODO: labelled/optional params */ {
-{
-    help_ids = ids;
-    help_all_bindings = all;
-    help_literal = literal;
-    help_label = label;
-}}
+    // RT-STUB: tui_feature::diff_help_row body not yet ported; original copy-phase body preserved below.
+//{
+//    help_ids = ids;
+//    help_all_bindings = all;
+//    help_literal = literal;
+//    help_label = label;
+//}}
+//}
+//
+    panic!("RT-STUB: tui_feature::diff_help_row not yet ported");
 }

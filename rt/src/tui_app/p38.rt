@@ -13,23 +13,10 @@ use super::Action::*;
 use super::PanelKind::*;
 use super::DialogKind::*;
 use super::ConnectView::*;
-pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key) -> (super::State, super::Action) {
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
-{
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum OnboardingClick { Dismiss, Connect }
+pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::TermEvent, kind: super::TermMouseKind, x: i64, y: i64, mods: Vec<crate::tui_app::notty::Mod>, w: i64, h: i64, key: crate::tui_input::Key, onboarding_click: Option<super::OnboardingClick>, sidebar_x: i64, sidebar_w: i64, find_row: Box<dyn Fn(String) -> Option<i64>>, revert_click: bool, user_click: Option<String>, press_cell: Option<(i64, i64)>) -> (super::State, super::Action) {
+{{{{{{{{{{{{{{{{ // stitch: nested arms continued from p37
 {
                         match
                         find_row(
@@ -39,7 +26,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         {
                         Some(row) if y == row && x >= sidebar_x + 6 && x < sidebar_x + sidebar_w - 4 => {
-                        Some(Connect)
+                        Some(super::OnboardingClick::Connect)
                         }
                         _ => None,
                         }
@@ -47,11 +34,11 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         }
                         };
-                        match onboarding_click {
-                        Some(Dismiss) => {
+                        let __stitch = match onboarding_click {
+                        Some(super::OnboardingClick::Dismiss) => {
                         (
                         State {
-                        sidebar: Sidebar {
+                        sidebar: crate::tui_sidebar::Sidebar {
                         onboarding: false,
                         ..state.sidebar.clone()
                         },
@@ -60,7 +47,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         Onboarding_dismiss,
                         )
                         }
-                        Some(Connect) => {
+                        Some(super::OnboardingClick::Connect) => {
                         dispatch_command(
                         state,
                         "provider.connect".to_string(),
@@ -101,41 +88,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         state,
                         );
                         // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
-                        let find = |i| {
-                        |__arg| match __arg {
-                        [] => None,
-                        [line, rest @ ..] => {
-                        if {
-                        let lt = (text).len() as i64;
-                        // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
-                        let contains = |j| {
-                        j
-                        + lt
-                        <= (line).len() as i64
-                        && (line)[((j) as usize)..(((j) + (lt)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
-                        == text
-                        || contains(
-                        j
-                        + 1,
-                        )
-                        };
-                        contains(
-                        0,
-                        )
-                        } {
-                        Some(
-                        i,
-                        )
-                        } else {
-                        find(
-                        i
-                        + 1,
-                        rest,
-                        )
-                        }
-                        }
-                        }
-                        };
+                        let find = |i, lines: Vec<String>| lines.iter().position(|line| super::rt_contains_from(line, &text, 0)).map(|pos| i + pos as i64);
 /* the click box is the logo-width
                       notification box, not the whole row */
                         let layout = layout_of(
@@ -330,7 +283,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         };
 /* sticky header copy on the first transcript
               line: the whole line closes its group */
-                        match stuck_header_of(state) {
+                        let __stitch = match stuck_header_of(state) {
                         Some(span) if y == strip && x >= layout.tabs_width && x < layout.tabs_width + layout.content_width => {
                         Some((span.span_key, true))
                         }
@@ -339,9 +292,9 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         let history_row = offset + (y - strip) - 1;
                         ((group_summary_rows_of(state)).iter().find(|__x| ((|(_, row)| row == history_row))((*__x).clone())).cloned()).map(|__x| ((|(key, _)| (key, false)))(__x))
                         }
-                        }
                         };
-                        match (home_footer_click, copy_click) {
+                        };
+                        let __stitch = match (home_footer_click, copy_click) {
                         (Some(command), _) => {
                         dispatch_command(state, command)
                         }
@@ -352,7 +305,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         show_toast(
                         state,
                         crate::tui_screens::toast_make(
-                        /*variant=*/ crate::tui_screens::Toast_error,
+                        /*variant=*/ crate::tui_screens::ToastVariant::Toast_error,
                         "No text content found in last assistant message".to_string(),
                         ),
                         ),
@@ -360,22 +313,22 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         } else {
                         (
-                        ReplyToMessage {
+                        State {
                         text_selection: None,
-                        ..reply_to_message(state, message).clone()
+                        ..reply_to_message(state, message)
                         },
                         Continue,
                         )
                         }
                         }
-                        (None, Some((message, Copy))) => {
+                        (None, Some((message, super::CopyIconAction::Copy))) => {
                         let text = message_reply_text(message);
                         if text == "".to_string() {
                         (
                         show_toast(
                         state,
                         crate::tui_screens::toast_make(
-                        /*variant=*/ crate::tui_screens::Toast_error,
+                        /*variant=*/ crate::tui_screens::ToastVariant::Toast_error,
                         "No text content found in last assistant message".to_string(),
                         ),
                         ),
@@ -415,7 +368,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         }
                         (None, None) => {
-                        match thought_click {
+                        let __stitch = match thought_click {
                         Some((key, stuck)) => {
 /* header click: setGroupExpanded with the
               header as anchor; a compaction toggle also
@@ -467,12 +420,12 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         message_id,
                         )
                         {
-                        Some(crate::message::Synthetic { base, .. }) => {
+                        Some(crate::message::T::Synthetic { base, .. }) => {
                         let metadata = (base.metadata).unwrap_or(Vec::new());
                         match
                         (metadata).iter().find(|(__k, _)| *__k == ("childID".to_string())).map(|(_, __v)| __v.clone())
                         {
-                        Some(crate::message::String(child)) if child != "".to_string() => {
+                        Some(crate::message::Json::String(child)) if child != "".to_string() => {
                         (
                         state,
                         Activate_session(
@@ -526,7 +479,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         )
                         }
                         None => {
-                        match user_click {
+                        let __stitch = match user_click {
                         Some(message_id) => {
                         (
                         open_dialog(
@@ -555,7 +508,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         ..state
                         },
                         Update_action(
-                        crate::tui_screens::Update_skip,
+                        crate::tui_screens::UpdateAction::Update_skip,
                         ),
                         )
                         } else if 
@@ -610,7 +563,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         Some(url) => {
                         (
                         state,
-                        Open_url(
+                        crate::auth_login::Event::Open_url(
                         url,
                         ),
                         )
@@ -687,19 +640,19 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         }
                         }
+                        };
                         }
+                        };
                         }
+                        };
                         }
+                        };
                         }
+                        };
                         }
-                        }
-                        }
-                        }
-                        }
-                        }
-                        }
-                        }
-                        _ => {
+                        };
+                        };
+                        let __stitch = match () { _ => { // stitch: outer arm continued from p37
 /* toast hover pauses, click activates (ui/toast.tsx) */
                         match
                         crate::tui_pixel::toast_box(
@@ -760,7 +713,7 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
                         }
                         }
                         }
-                        }
+                        };
                         }
                     }
                 }
@@ -768,21 +721,22 @@ pub fn p38_fragment(now: f64, hover: bool, state: super::State, event: super::Te
         }
     }
 }
-Paste(Start) => {
+match key { // stitch: key arms continued
+crate::tui_input::Key::Paste(__paste) if __paste == "Start" => {
     let app = state.live.app;
     (
         State {
-            live: Live { app: App { pasting: true, ..app.clone() }, ..state.live.clone() },
+            live: crate::tui_live::State { app: crate::tui_notty::App { pasting: true, ..app.clone() }, ..state.live.clone() },
             paste_buffer: Vec::new(),
             ..state
         },
         Continue,
     )
 }
-Paste(End) => {
+crate::tui_input::Key::Paste(__paste) if __paste == "End" => {
     let app = state.live.app;
     let state = State {
-        live: Live { app: App { pasting: false, ..app.clone() }, ..state.live.clone() },
+        live: crate::tui_live::State { app: crate::tui_notty::App { pasting: false, ..app.clone() }, ..state.live.clone() },
         ..state
     };
     let text = ((state.paste_buffer).iter().rev().cloned().collect::<Vec<_>>()).join(&("".to_string()));
@@ -790,13 +744,13 @@ Paste(End) => {
     if 
         text == "".to_string()
             && !(awaiting_visible_permission(state))
-            && visible_form(state) == None
+            && visible_form(state).is_none()
             && state.connect_view.is_none()
             && state.panel.is_none()
             && state.dialog.is_none()
             && !(state.find_open)
             && !((state.terminal_active && state.terminal_focused))
-            && location_unavailable(state) == None
+            && location_unavailable(state).is_none()
      {
 /* prompt/index.tsx onPaste: an empty bracketed paste is
    Windows Terminal surfacing an image-only clipboard;
@@ -811,13 +765,13 @@ Paste(End) => {
             State { live: crate::tui_live::permission_paste(state.live, text), ..state },
             Continue,
         )
-    } else if visible_form(state) != None {
+    } else if visible_form(state).is_some() {
 /* the form presenter accumulates its own paste */
         (state, Continue)
     } else {
         match (state.connect_view, state.panel, state.dialog) {
-            (Some(view), _, _) => step_connect_view(state, view, crate::tui_dialog::Char(text)),
-            (None, Some((Rename | Secret | Btw_prompt | Worktree_name | Open_new_worktree, _)), _) => {
+            (Some(view), _, _) => step_connect_view(state, view, crate::tui_dialog::Key::Char(text)),
+            (None, Some((Rename | Secret | Btw_prompt | Worktree_name | super::PanelKind::Open_new_worktree, _)), _) => {
                 let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor, (state.rename_text).len() as i64));
                 let text = (text).bytes().map(|__c| ((|c| if c == b'\n' || c == b'\r' { b' ' } else { c }))(__c)).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
                 (
@@ -837,7 +791,7 @@ Paste(End) => {
             }
             (None, Some(_), _) => (state, Continue),
             (None, None, Some((kind, dialog))) => {
-                let (dialog, _) = crate::tui_dialog::step(dialog, crate::tui_dialog::Char(text));
+                let (dialog, _) = crate::tui_dialog::step(dialog, crate::tui_dialog::Key::Char(text));
                 let state = State {
                     dialog: Some((kind, dialog)),
                     panel: None,
@@ -884,7 +838,7 @@ Paste(End) => {
                     None => (state, Continue),
                 }
             }
-            (None, None, None) => step_input(state, crate::tui_input::Paste(text)),
+            (None, None, None) => step_input(state, crate::tui_input::Key::Paste(text)),
         }
     }
 }
@@ -899,13 +853,13 @@ event @ Key(_) => {
      {
         (State { tab_menu: None, reply_menu: None, ..state }, Continue)
     } else if 
-        location_unavailable(state) != None
+        location_unavailable(state).is_some()
             && state.dialog.is_none()
             && state.panel.is_none()
             && state.connect_view.is_none()
-            && visible_form(state) == None
+            && visible_form(state).is_none()
             && !(awaiting_visible_permission(state))
-            && tab_command_of_event(state, event) == None
+            && tab_command_of_event(state, event).is_none()
      {
 /* location-missing.tsx replaces the prompt: Enter /
    Choose directory is the only action, typing never
@@ -949,7 +903,7 @@ event @ Key(_) => {
                     show_toast(
                         state,
                         crate::tui_screens::toast_make(
-                        /*variant=*/ crate::tui_screens::Toast_info,
+                        /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                         crate::i18n::tr("Copied to clipboard".to_string()),
                         ),
                     ),
@@ -985,12 +939,14 @@ event @ Key(_) => {
             show_toast(
                 state,
                 crate::tui_screens::toast_make(
-                    /*variant=*/ crate::tui_screens::Toast_info,
+                    /*variant=*/ crate::tui_screens::ToastVariant::Toast_info,
                     crate::i18n::tr("Copied to clipboard".to_string()),
                 ),
             ),
             Copy_selection(crate::tui_input::selected_text_expanded(state.input)),
         )
+}
+}
 }
 }
 }

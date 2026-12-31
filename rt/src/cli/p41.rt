@@ -18,7 +18,7 @@ pub type RtAny = String;
 // RT-TODO init:                whole batch: entry_of_id/enabled per plugin
 // RT-TODO init:                rescanned the plugin directories and re-read the
 // RT-TODO init:                config for every plugin. */
-// RT-TODO init:             let targets = tui_config_targets ( crate_::platform::paths::current ()) in
+// RT-TODO init:             let targets = tui_config_targets ( crate::platform::paths::current ()) in
 // RT-TODO init:             rt_list_iter
 // RT-TODO init:               (fun (info : crate::plugin::info) ->
 // RT-TODO init:                 match (info.id, info.state) with
@@ -28,7 +28,7 @@ pub type RtAny = String;
 // RT-TODO init:                        && not (rt_hashtbl_mem tui_plugin_hosts id) -> (
 // RT-TODO init:                     let already_inactive =
 // RT-TODO init:                       match rt_hashtbl_find_opt tui_plugin_registrations id with
-// RT-TODO init:                       | Some reg -> not reg.crate::tui_feature::plugin_active
+// RT-TODO init:                       | Some reg -> not reg.plugin_active
 // RT-TODO init:                       | None -> false
 // RT-TODO init:                     in
 // RT-TODO init:                     if not already_inactive then
@@ -116,7 +116,7 @@ pub type RtAny = String;
 // RT-TODO init:   tui_plugin_pending_dialogs_hook =
 // RT-TODO init:     Some
 // RT-TODO init:       (fun on_dialog ->
-// RT-TODO init:         let presented = ref false in
+// RT-TODO init:         let presented = rt_ref(false) in
 // RT-TODO init:         let setup_toasts = ref [] in
 // RT-TODO init:         rt_list_iter
 // RT-TODO init:           (fun (loaded : crate::tui_plugin_js::loaded) ->
@@ -124,7 +124,7 @@ pub type RtAny = String;
 // RT-TODO init:                this hostRtAny pipe and dialog surface: presenting a
 // RT-TODO init:                queued dialog now would race its dialog_result
 // RT-TODO init:                writes and split terminal keys. Next tick. */
-// RT-TODO init:             if loaded.alive && not ( crate_::tui_plugin_js::request_in_flight loaded)
+// RT-TODO init:             if loaded.alive && not ( crate::tui_plugin_js::request_in_flight loaded)
 // RT-TODO init:             then {
 // RT-TODO init:               /* ui.toast.show during setup shows once the TUI
 // RT-TODO init:                  is up, in enable order */
@@ -263,7 +263,7 @@ pub type RtAny = String;
 // RT-TODO init:                      (match save_limit_peek ctx session_id with
 // RT-TODO init:                       | Some state ->
 // RT-TODO init:                           rt_mutex_lock ctx.save_limits_mutex;
-// RT-TODO init:                           state.crate::save_limit::blocked <- false;
+// RT-TODO init:                           state.blocked <- false;
 // RT-TODO init:                           rt_mutex_unlock ctx.save_limits_mutex
 // RT-TODO init:                       | None -> ())
 // RT-TODO init:                  | _ -> ());
@@ -286,21 +286,21 @@ pub type RtAny = String;
 // RT-TODO init:                            (fun () ->
 // RT-TODO init:                              (match call_limit with
 // RT-TODO init:                               | Some "off" ->
-// RT-TODO init:                                   state.crate::save_limit::limit <- None
+// RT-TODO init:                                   state.limit <- None
 // RT-TODO init:                               | Some value -> (
-// RT-TODO init:                                   match int_of_string_opt value with
+// RT-TODO init:                                   match rt_int_of_string_opt value with
 // RT-TODO init:                                   | Some n when crate::save_limit::valid_limit n
 // RT-TODO init:                                     ->
-// RT-TODO init:                                       state.crate::save_limit::limit <- Some n
+// RT-TODO init:                                       state.limit <- Some n
 // RT-TODO init:                                   | _ -> ())
 // RT-TODO init:                               | None -> ());
 // RT-TODO init:                              (match rotate with
 // RT-TODO init:                               | Some "on" ->
-// RT-TODO init:                                   state.crate::save_limit::rotate <- true
+// RT-TODO init:                                   state.rotate <- true
 // RT-TODO init:                               | Some "off" ->
-// RT-TODO init:                                   state.crate::save_limit::rotate <- false
+// RT-TODO init:                                   state.rotate <- false
 // RT-TODO init:                               | _ -> ());
-// RT-TODO init:                              state.crate::save_limit::blocked <- false))
+// RT-TODO init:                              state.blocked <- false))
 // RT-TODO init:                  | _ -> ());
 // RT-TODO init:                 /* priten auto-follow-up: apply the panel request
 // RT-TODO init:                    to the dispatching sessionRtAny in-memory state.
@@ -442,7 +442,7 @@ pub type RtAny = String;
 // RT-TODO init:                               rt_list_length loaded.commands )))
 // RT-TODO init:           in
 // RT-TODO init:           rt_hashtbl_replace tui_plugin_registrations id reg;
-// RT-TODO init:           match reg.crate::tui_feature::plugin_setup_error with
+// RT-TODO init:           match reg.plugin_setup_error with
 // RT-TODO init:           | Some message ->
 // RT-TODO init:               /* activate failed (plugin did not load): report
 // RT-TODO init:                  it so the optimistic UI flip rolls back
@@ -480,229 +480,198 @@ pub type RtAny = String;
 
 
 // RT-TODO: compile-loop fix: labelled arguments
-pub fn plugin_command(args: RtAny) -> RtAny {
-      parent_dispatch help: plugin_help command: "opencode plugin"
-        subs: 
-          [
-            ("list", plugin_list_help, plugin_list_command);
-            ("add", plugin_add_help, plugin_add_command);
-            ("check", plugin_check_help, plugin_check_command);
-            ("update", plugin_update_help, plugin_update_command);
-            ("remove", plugin_remove_help, plugin_remove_command);
-          ]
-        args
+pub fn plugin_command(args: Vec<String>) -> RtAny {
+      parent_dispatch(plugin_help(), "opencode plugin", vec![
+            ("list", plugin_list_help(), plugin_list_command),
+            ("add", plugin_add_help(), plugin_add_command),
+            ("check", plugin_check_help(), plugin_check_command),
+            ("update", plugin_update_help(), plugin_update_command),
+            ("remove", plugin_remove_help(), plugin_remove_command)
+          ], args)
 }
 
 /* --- debug --- */
 
 // RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
-pub fn debug_paths_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string debug_paths_help;
+pub fn debug_paths_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(debug_paths_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
-          parse_spec command: "opencode debug paths" value_flags: []
-            bool_flags: [] args
-        with
-        | Error message -> error_exit debug_paths_help message
-        | Ok parsed ->
-            let paths = crate::platform::paths::current () ;
-            (match parsed.positionals with
-             | [] ->
-                 rt_list_iter
-                   (fun (key, value) -> print! "%-10s %s\n" key value)
-                   ( crate_::platform::paths::entries paths);
+          parse_spec("opencode debug paths", vec![], vec![], args)
+        {
+         }  }  Err(message) => ( error_exit(debug_paths_help(), message)
+        ),  Ok(parsed) => (
+            let paths = crate::platform::paths::current() ;
+            (match parsed.positionals {
+              vec![] => (
+                 rt_list_iter((|(key, value)| print!("%-10s {}\n", key, value), (, crate::platform::paths::entries(paths))));
                  0
-             | name :: extras -> (
-                 match crate::platform::paths::get paths name with
-                 | Some value ->
-                     if extras != [] then
-                       error_exit debug_paths_help
-                         (unexpected_positionals extras)
-                     else {
-                       print_endline value;
+             ),  [name, extras @ ..] => ( (
+                 match crate::platform::paths::get(paths, name) {
+                  Some(value) => (
+                     if extras != vec![] {
+                       error_exit(debug_paths_help(), (unexpected_positionals(extras)))
+                     } else { {
+                       print_endline(value);
                        0
                      }
-                 | None ->
-                     error_exit debug_paths_help
-                       (format!
+                 )  }  None => (
+                     error_exit(debug_paths_help(), (format!
                           "Invalid value for argument <name>: \"%s\". Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
-                          name)))
-}
+                          name))) } )) } )
+) } }
 
 // RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn debug_agents_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string debug_agents_help;
+pub fn debug_agents_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(debug_agents_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
-          parse_spec command: "opencode debug agents" value_flags: []
-            bool_flags: [] args
-        with
-        | Error message -> error_exit debug_agents_help message
-        | Ok parsed ->
-            require_positionals help: debug_agents_help max: 0 parsed;
-            let ctx = load_context () ;
+          parse_spec("opencode debug agents", vec![], vec![], args)
+        {
+         }  }  Err(message) => ( error_exit(debug_agents_help(), message)
+        ),  Ok(parsed) => (
+            require_positionals(debug_agents_help(), 0, parsed);
+            let ctx = load_context() ;
             let registry = ctx.agents ;
-            print_endline
-              ( crate_::stats_debug::debug_agents_output
-                 ( crate_::agent::list registry
-                  |> rt_list_sort (fun (a : crate::agent::info) (b : crate::agent::info) ->
-                         rt_string_compare a.id b.id)
-                  |> rt_list_map server_agent_json));
-            close_context ctx;
+            print_endline(( crate::stats_debug::debug_agents_output(( rt_list_map(server_agent_json, rt_list_sort((|a: crate::agent::info, b: crate::agent::info|
+                         rt_string_compare(a.id, b.id)), crate::agent::list(registry)))))));
+            close_context(ctx);
             0
-}
+) } }
 
 // RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
 pub fn config_entry_json() -> RtAny {
-     function
-      | crate::config_load::Document { path; info } ->
-          crate::json::Object
-            ([ ("type", crate::json::String "document") ]
-            @ (match path with
-               | Some path -> [ ("path", crate::json::String path) ]
-               | None -> [])
-            @ [ ("info", crate_::config::info_to_json info) ])
-      | crate::config_load::Directory path ->
-          crate::json::Object
-            [ ("type", crate::json::String "directory"); ("path", crate::json::String path) ]
-      | crate::config_load::Integration { info; _ } ->
-          crate::json::Object
-            [ ("type", crate::json::String "document");
-              ("info", crate_::config::info_to_json info) ]
-      | crate::config_load::Wellknown { info; _ } ->
-          crate::json::Object
-            [ ("type", crate::json::String "document");
-              ("info", crate_::config::info_to_json info) ]
-}
+     |__rt_match| match __rt_match {  crate::config_load::Document { path; info } => (
+          crate::json::Object((rt_append(rt_append([ ("type", crate::json::String("document")) ], (match path {
+                Some(path) => ( [ ("path", crate::json::String(path)) ]
+               ),  None => ( vec![]) } )), [ ("info", crate::config::info_to_json(info)) ])))
+      ),  crate::config_load::Directory(path) => (
+          crate::json::Object(vec![ ("type", crate::json::String("directory")), ("path", crate::json::String(path)) ])
+      )  crate::config_load::Integration { info; _ } => (
+          crate::json::Object(vec![ ("type", crate::json::String("document")),
+              ("info", crate::config::info_to_json(info)) ])
+      )  crate::config_load::Wellknown { info; _ } => (
+          crate::json::Object(vec![ ("type", crate::json::String("document")),
+              ("info", crate::config::info_to_json(info)) ])
+) } }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn debug_config_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string debug_config_help;
+pub fn debug_config_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(debug_config_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
-          parse_spec command: "opencode debug config" value_flags: []
-            bool_flags: [] args
-        with
-        | Error message -> error_exit debug_config_help message
-        | Ok parsed ->
-            require_positionals help: debug_config_help max: 0 parsed;
-            let ctx = load_context () ;
-            print_endline
-              ( crate_::stats_debug::debug_config_output
-                 (crate::json::Array (rt_list_map config_entry_json ctx.config_entries)));
-            close_context ctx;
+          parse_spec("opencode debug config", vec![], vec![], args)
+        {
+         }  }  Err(message) => ( error_exit(debug_config_help(), message)
+        ),  Ok(parsed) => (
+            require_positionals(debug_config_help(), 0, parsed);
+            let ctx = load_context() ;
+            print_endline(( crate::stats_debug::debug_config_output((crate::json::Array((rt_list_map(config_entry_json(), ctx.config_entries)))))));
+            close_context(ctx);
             0
-}
+) } }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn debug_heap_dump_command(args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string debug_heap_dump_help;
+pub fn debug_heap_dump_command(args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(debug_heap_dump_help());
         0
       }
-      else if has_version args then print_version ()
-      else
+      } else { if has_version(args) { print_version()
+      } else {
         match
           parse_spec server_flags: false command: "opencode debug heap-dump"
             value_flags: 
-              [ ("--directory", "--directory"); ("--server", "--server") ]
-            bool_flags: [] args
-        with
-        | Error message -> error_exit debug_heap_dump_help message
-        | Ok parsed -> (
-            require_positionals help: debug_heap_dump_help max: 0 parsed;
+              vec![ ("--directory", "--directory"), ("--server", "--server") ]
+            bool_flags: vec![] args
+        {
+         }  }  Err(message) => ( error_exit(debug_heap_dump_help(), message)
+        ),  Ok(parsed) => ( (
+            require_positionals help: debug_heap_dump_help(0, parsed);
             match
-              (match value_of parsed "--server" with
-               | Some url -> Some { crate::service::url; password = None }
-               | None -> crate::service::discover ())
-            with
-            | None ->
-                prerr_endline crate::stats_debug::heap_dump_no_server_error;
+              (match value_of(parsed, "--server") {
+                Some(url) => ( Some { crate::service::url; password = None }
+               )  None => ( crate::service::discover()) } )
+            {
+             None => (
+                prerr_endline(crate::stats_debug::heap_dump_no_server_error);
                 1
-            | Some endpoint ->
+            ),  Some(endpoint) => (
                 let directory =
-                  crate::stats_debug::heap_dump_directory cwd: (rt_sys_getcwd ())
-                    (value_of parsed "--directory")
+                  crate::stats_debug::heap_dump_directory((rt_sys_getcwd()), (value_of(parsed, "--directory")))
                 ;
                 let base =
-                  let url = endpoint.crate::service::url ;
-                  if rt_string_length url > 0 && url[rt_string_length url - 1] = '/'
-                  then rt_string_sub url 0 (rt_string_length url - 1)
-                  else url
-                ;
+                  let url = endpoint.url ;
+                  if rt_string_length(url) > 0 && url[rt_string_length(url) - 1] == b'/'
+                  { rt_string_sub(url, 0, (rt_string_length(url) - 1))
+                  } else { url
+                 } ;
                 let url =
-                  base + "/api/debug/heap-dump"
-                  + (match directory with
-                     | Some dir ->
-                         "?directory=" + crate::credential_chain::url_encode dir
-                     | None -> "")
+                  rt_cat(base, "/api/debug/heap-dump")
+                  + (match directory {
+                      Some(dir) => (
+                         rt_cat("?directory=", crate::credential_chain::url_encode(dir))
+                     ),  None => ( "") } )
                 ;
                 (match
-                   crate::credential_chain::http meth: "POST"
-                     headers: ( crate_::service::auth_headers endpoint) url
-                 with
-                 | Ok (404, _) ->
-                     prerr_endline
-                       ( crate_::stats_debug::heap_dump_unsupported_error endpoint.url);
+                   crate::credential_chain::http("POST", ( crate::service::auth_headers(endpoint)), url)
+                 {
+                  Ok((404, _)) => (
+                     prerr_endline(( crate::stats_debug::heap_dump_unsupported_error(endpoint.url)));
                      1
-                 | Ok (status, body) when status >= 200 && status < 300 -> (
-                     match crate::json::parse body with
-                     | Ok json -> (
-                         match crate::json::find "path" json with
-                         | Some (crate::json::String path) ->
+                 )  Ok((status, body)) if status >= 200 && status < 300 => ( (
+                     match crate::json::parse(body) {
+                      Ok(json) => ( (
+                         match crate::json::find("path", json) {
+                          Some(crate::json::String(path)) => (
                              if
-                               crate::stats_debug::heap_dump_directory_ignored ~directory
-                                 snapshot_path: path
-                             then
-                               prerr_endline
-                                 crate::stats_debug::heap_dump_ignored_directory_warning;
-                             print_endline path;
+                               crate::stats_debug::heap_dump_directory_ignored(directory, path)
+                             {
+                               prerr_endline(crate::stats_debug::heap_dump_ignored_directory_warning) } ;
+                             print_endline(path);
                              0
-                         | _ ->
-                             prerr_endline body;
-                             1)
-                     | Error _ ->
-                         prerr_endline body;
-                         1)
-                 | Ok (_, body) ->
+                         ),  _ => (
+                             prerr_endline(body);
+                             1) } )
+                     ),  Err(_) => (
+                         prerr_endline(body);
+                         1) } )
+                 ),  Ok((_, body)) => (
                      let message =
-                       match crate::json::parse body with
-                       | Ok json -> (
-                           match crate::json::find "message" json with
-                           | Some (crate::json::String message) -> message
-                           | _ -> body)
-                       | Error _ -> body
-                     ;
-                     prerr_endline message;
+                       match crate::json::parse(body) {
+                       ),  Ok(json) => ( (
+                           match crate::json::find("message", json) {
+                            Some(crate::json::String(message)) => ( message
+                           ),  _ => ( body) } )
+                       ) ),  Err(_) => ( body
+                     ) } ;
+                     prerr_endline(message);
                      1
-                 | Error message ->
-                     prerr_endline message;
-                     1))
-}
+                 ),  Err(message) => (
+                     prerr_endline(message);
+                     1) } )) } )
+) } }
 
 // RT-TODO: compile-loop fix: labelled arguments
-pub fn debug_command(args: RtAny) -> RtAny {
-      parent_dispatch help: debug_help command: "opencode debug"
-        subs: 
-          [
-            ("paths", debug_paths_help, debug_paths_command);
-            ("agents", debug_agents_help, debug_agents_command);
-            ("config", debug_config_help, debug_config_command);
-            ("heap-dump", debug_heap_dump_help, debug_heap_dump_command);
-          ]
-        args
+pub fn debug_command(args: Vec<String>) -> RtAny {
+      parent_dispatch(debug_help(), "opencode debug", vec![
+            ("paths", debug_paths_help(), debug_paths_command),
+            ("agents", debug_agents_help(), debug_agents_command),
+            ("config", debug_config_help(), debug_config_command),
+            ("heap-dump", debug_heap_dump_help(), debug_heap_dump_command)
+          ], args)
 }
 
 /* --- upgrade / uninstall / api / reload / pair ---
@@ -711,61 +680,57 @@ pub fn debug_command(args: RtAny) -> RtAny {
    server-connection.ts, service-urls.ts. Clack intro/log/outro
    rendering matches the original binaryRtAny non-TTY output. */
 
-pub fn clack_intro(title: RtAny) -> RtAny {
-     print! "┌  %s\n│\n%!" title
+pub fn clack_intro(title: &str) -> RtAny {
+     print!("┌  {}\n│\n", title)
 }
 
 /* The trailing rail is deferred so a following spinner can put
    its hide-cursor escape before the rail, like clack does. */
 pub fn clack_pending_rail() -> RtAny {
-     ref false
+     rt_ref(false)
 }
 
 pub fn clack_flush_rail(_unit: ()) -> RtAny {
-      if *clack_pending_rail then {
-        clack_pending_rail = false;
-        print! "│\n%!"
+      if *clack_pending_rail({ {
+        clack_pending_rail() = false;
+        print!("│\n")
       }
-}
+ }) }
 
 // RT-TODO: compile-loop fix: closure
 pub fn clack_log(symbol: RtAny, message: RtAny) -> RtAny {
-      clack_flush_rail ();
-      rt_list_iter
-        (fun line -> print! "%s  %s\n" symbol line)
-        (rt_string_split_on_char '\n' message);
-      clack_pending_rail = true
+      clack_flush_rail();
+      rt_list_iter((|line| print!("{}  {}\n", symbol, line), (rt_string_split_on_char(b'\n', message))));
+      clack_pending_rail() = true
 }
 
 pub fn clack_info(message: RtAny) -> RtAny {
-     clack_log "●" message
+     clack_log("●", message)
 }
 
 pub fn clack_warn(message: RtAny) -> RtAny {
-     clack_log "▲" message
+     clack_log("▲", message)
 }
 
 pub fn clack_error(message: RtAny) -> RtAny {
-     clack_log "■" message
+     clack_log("■", message)
 }
 
 // RT-TODO: compile-loop fix: closure
 pub fn clack_message(message: RtAny) -> RtAny {
-      clack_flush_rail ();
-      rt_list_iter
-        (fun line -> print! "│  %s\n" line)
-        (rt_string_split_on_char '\n' message);
-      clack_pending_rail = true
+      clack_flush_rail();
+      rt_list_iter((|line| print!("│  {}\n", line), (rt_string_split_on_char(b'\n', message))));
+      clack_pending_rail() = true
 }
 
 pub fn clack_outro(message: RtAny) -> RtAny {
-      clack_flush_rail ();
-      print! "└  %s\n\n%!" message
+      clack_flush_rail();
+      print!("└  {}\n\n", message)
 }
 
 pub fn clack_fail(message: RtAny) -> RtAny {
-      clack_error message;
-      clack_outro "Failed";
+      clack_error(message);
+      clack_outro("Failed");
       1
 }
 
@@ -774,122 +739,111 @@ pub fn clack_fail(message: RtAny) -> RtAny {
    the cursor. Non-TTY output keeps both escape sequences
    (verified against the original binary). */
 pub fn clack_spinner_start(_unit: ()) -> RtAny {
-      clack_pending_rail = false;
-      print! "\027[?25l│\n%!"
+      clack_pending_rail() = false;
+      print!("\027[?25l│\n")
 }
 
 pub fn clack_spinner_stop(message: RtAny) -> RtAny {
-      print! "◇  %s\n\027[?25h│\n%!" message
+      print!("◇  {}\n\027[?25h│\n", message)
 }
 
 // RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn parse_command(help: RtAny, command: RtAny, arg2: RtAny /* pattern: server_flags = true */, value_flags: RtAny, bool_flags: RtAny, args: RtAny) -> RtAny {
-      if has_help args then {
-        print_string help;
-        Error 0
+pub fn parse_command(help: RtAny, command: RtAny, arg2: RtAny /* pattern: server_flags = true */, value_flags: RtAny, bool_flags: RtAny, args: Vec<String>) -> RtAny {
+      if has_help(args) { {
+        print_string(help);
+        Err(0)
       }
-      else if has_version args then Error (print_version ())
-      else
-        match parse_spec ~server_flags ~command ~value_flags ~bool_flags args with
-        | Error message -> Error (error_exit help message)
-        | Ok parsed -> Ok parsed
-}
+      } else { if has_version(args) { Err(print_version())
+      } else {
+        match parse_spec(server_flags, command, value_flags, bool_flags, args) {
+         }  }  Err(message) => ( Err(error_exit(help, message))
+        ),  Ok(parsed) => ( Ok(parsed)
+) } }
 
 /* Run a command capturing stdout/stderr; [None] on spawn failure. */
 // RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
 pub fn run_capture(arg0: RtAny /* pattern: timeout_s = 300 */, argv: RtAny) -> RtAny {
-      match argv with
-      | [] -> None
-      | prog :: _ -> (
+      match argv {
+       vec![] => ( None
+      ),  [prog, _ @ ..] => ( (
           try
-            let out_r, out_w = rt_unix_pipe cloexec: true () ;
-            let err_r, err_w = rt_unix_pipe cloexec: true () ;
-            let devnull = crate::platform::process::open_devnull [ crate::unix::O_RDONLY ] ;
+            let (out_r, out_w ) = rt_unix_pipe cloexec: true() ;
+            let (err_r, err_w ) = rt_unix_pipe cloexec: true() ;
+            let devnull = crate::platform::process::open_devnull([ crate::unix::O_RDONLY ]) ;
             let pid =
-              crate::platform::process::create_process_env prog (rt_array_of_list argv)
-                ( crate_::platform::process::noninteractive_env (rt_unix_environment ()))
-                devnull out_w err_w
+              crate::platform::process::create_process_env(prog, (rt_array_of_list(argv)), ( crate::platform::process::noninteractive_env((rt_unix_environment()))), devnull, out_w, err_w)
             ;
-            rt_unix_close devnull;
-            rt_unix_close out_w;
-            rt_unix_close err_w;
-            crate::platform::process::set_nonblock out_r;
-            crate::platform::process::set_nonblock err_r;
-            let out_buf = rt_buffer_create 4096 ;
-            let err_buf = rt_buffer_create 4096 ;
-            let chunk = crate::bytes::create 4096 ;
-            let deadline = rt_unix_gettimeofday () + float_of_int timeout_s ;
-            let drain fds =
-              match fds with
-              | [] -> ()
-              | _ ->
-                  let remaining = deadline - rt_unix_gettimeofday () ;
-                  if remaining <= 0.0 then {
-                    (try crate::platform::process::kill pid crate::platform::Process.Kill with _ -> ());
-                    rt_list_iter rt_unix_close fds
+            rt_unix_close(devnull);
+            rt_unix_close(out_w);
+            rt_unix_close(err_w);
+            crate::platform::process::set_nonblock(out_r);
+            crate::platform::process::set_nonblock(err_r);
+            let out_buf = rt_buffer_create(4096) ;
+            let err_buf = rt_buffer_create(4096) ;
+            let chunk = crate::bytes::create(4096) ;
+            let deadline = rt_unix_gettimeofday() + rt_float_of_int(timeout_s) ;
+            let drain = |fds|
+              match fds {
+               vec![] => ( ()
+              ),  _ => (
+                  let remaining = deadline - rt_unix_gettimeofday() ;
+                  if remaining <= 0.0 { {
+                    (match rt_try(|| (crate::platform::process::kill(pid, crate::platform::Process.Kill))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
+                    rt_list_iter(rt_unix_close, fds)
                   }
-                  else
-                    let readable, _, _ = crate::platform::process::select fds [] [] (min remaining 1.0) ;
+                  } else {
+                    let (readable, _, _ ) = crate::platform::process::select(fds, vec![], vec![], (min remaining 1.0)) ;
                     let next =
-                      rt_list_filter
-                        (fun fd ->
-                          if not (rt_list_mem fd readable) then true
-                          else
-                            match rt_unix_read fd chunk 0 ( crate_::bytes::length chunk) with
-                            | 0 ->
-                                rt_unix_close fd;
+                      rt_list_filter((|fd|
+                          if not (rt_list_mem(fd, readable)) { true
+                          } else {
+                            match rt_unix_read(fd, chunk, 0, ( crate::bytes::length(chunk))) {
+                             }  0 => (
+                                rt_unix_close(fd);
                                 false
-                            | n ->
-                                rt_buffer_add_subbytes
-                                  (if fd = out_r then out_buf else err_buf)
-                                  chunk 0 n;
+                            ),  n => (
+                                rt_buffer_add_subbytes((if fd == out_r { out_buf } else { err_buf } ), chunk, 0, n);
                                 true
-                            | exception crate::unix::Unix_error (crate::unix::EAGAIN, _, _) -> true)
-                        fds
+                            )  exception crate::unix::Unix_error((crate::unix::EAGAIN, _, _)) => ( true) } ), fds)
                     ;
                     drain next
-            ;
-            drain [ out_r; err_r ];
-            let _, status = rt_unix_waitpid [] pid ;
+            ) }  } ;
+            drain vec![ out_r, err_r ];
+            let (_, status ) = rt_unix_waitpid(vec![], pid) ;
             let code =
-              match status with
-              | crate::unix::WEXITED code -> code
-              | crate::unix::WSIGNALED signal -> 128 + signal
-              | crate::unix::WSTOPPED signal -> 128 + signal
-            ;
-            Some (code, rt_buffer_contents out_buf, rt_buffer_contents err_buf)
-          with crate::unix::Unix_error _ -> None)
-}
+              match status {
+               crate::unix::WEXITED(code) => ( code
+              ),  crate::unix::WSIGNALED(signal) => ( 128 + signal
+              ),  crate::unix::WSTOPPED(signal) => ( 128 + signal
+            ) } ;
+            Some((code, rt_buffer_contents(out_buf), rt_buffer_contents(err_buf)))
+          with crate::unix::Unix_error(_) -> None)
+) } }
 
 // RT-TODO: compile-loop fix: exception handling
-pub fn realpath(path: RtAny) -> RtAny {
-      try rt_unix_realpath path with crate::unix::Unix_error _ -> path
-}
+pub fn realpath(path: &str) -> RtAny {
+      match rt_try(|| (rt_unix_realpath(path))) { Ok(__rt_v) => (__rt_v), Err(_) => (path) } /* RT-TODO: try handler pattern */}
 
 // RT-TODO: compile-loop fix: exception handling
-pub fn file_exists(path: RtAny) -> RtAny {
-     try rt_sys_file_exists path with Sys_error _ -> false
-}
+pub fn file_exists(path: &str) -> RtAny {
+     match rt_try(|| (rt_sys_file_exists(path))) { Ok(__rt_v) => (__rt_v), Err(_) => (false) } /* RT-TODO: try handler pattern */}
 
 // RT-TODO: compile-loop fix: exception handling
-pub fn read_file_opt(path: RtAny) -> RtAny {
+pub fn read_file_opt(path: &str) -> RtAny {
       try
         let ic = open_in_bin path ;
-        let buf = rt_buffer_create 1024 ;
-        (try
-           while true do
-             rt_buffer_add_channel buf ic 4096
-           done
-         with End_of_file -> ());
+        let buf = rt_buffer_create(1024) ;
+        (match rt_try(|| (while true do
+             rt_buffer_add_channel(buf, ic, 4096, done))) { Ok(__rt_v) => (__rt_v), Err(_) => (()) } /* RT-TODO: try handler pattern */);
         close_in ic;
-        Some (rt_buffer_contents buf)
+        Some(rt_buffer_contents(buf))
       with Sys_error _ -> None
 }
 
 pub fn contains_sub(haystack: RtAny, needle: RtAny) -> RtAny {
-      let n = rt_string_length needle and m = rt_string_length haystack ;
-      let go i =
-        i + n <= m && (rt_string_sub haystack i n = needle || go (i + 1))
+      let n = rt_string_length(needle) and m = rt_string_length(haystack) ;
+      let go = |i|
+        i + n <= m && (rt_string_sub(haystack, i, n) = needle || go (i + 1))
       ;
       n = 0 || go 0
 }

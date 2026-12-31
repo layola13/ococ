@@ -1,8 +1,6 @@
 // Ported from lib/tool_glob.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
-/* The [glob] tool, mirroring opencodeRtAny built-in glob tool.
+/* The [glob] tool, mirroring opencode's built-in glob tool.
    Source evidence: packages/core/src/tool/plugin/glob.ts,
    packages/core/src/ripgrep.ts, packages/core/src/tool/search.ts and
    packages/core/src/filesystem.ts in the original tree.
@@ -11,138 +9,160 @@ pub type RtAny = String;
    same arguments, so ignore files, hidden filtering and glob semantics
    match ripgrep exactly. */
 
-pub fn name() -> RtAny {
-     "glob"
-}
+pub const name: &str = "glob";
 
-pub fn id() -> RtAny {
-     "opencode.tool.glob"
-}
+pub const id: &str = "opencode.tool.glob";
 
-pub fn description() -> RtAny {
-      "Search file paths using a glob pattern (examples: \"**/* .ts\", \"src/**/*tsx\")."
-}
+pub const description: &str =
+    "Search file paths using a glob pattern (examples: \"**/*.ts\", \"src/**/*.tsx\").";
 
-pub fn default_search_limit() -> RtAny {
-     100
-}
+pub const default_search_limit: i64 = 100;
 
-pub fn default_search_timeout_ms() -> RtAny {
-     30_000
-}
+pub const default_search_timeout_ms: i64 = 30_000;
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Input {
     pub pattern: String,
     pub path: Option<String>,
     pub hidden: Option<bool>,
     pub limit: Option<i64>,
 }
+pub type input = Input; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Entry {
     pub path: String,
     pub entry_type: String,
 }
+pub type entry = Entry; // OCaml type name alias
 
-pub struct Result {
-    pub entries: Vec<entry>,
+#[derive(Clone, Debug, PartialEq, Drop)]
+pub struct GlobResult {
+    pub entries: Vec<Entry>,
     pub truncated: bool,
     pub count: i64,
 }
+pub type result = GlobResult; // OCaml type name alias
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct PermissionRequest {
     pub action: String,
     pub resources: Vec<String>,
     pub save: Option<Vec<String>>,
-    // RT-TODO field: /* Native-typed assert metadata
-    // RT-TODO field: undefined fields are omitted. */
-  pub metadata: Vec<(String, crate::message::Json)>,
+    // Native-typed assert metadata; undefined fields are omitted.
+    pub metadata: Vec<(String, crate::message::Json)>,
+}
+pub type permission_request = PermissionRequest; // OCaml type name alias
+
+// ---------- path handling (shared with Tool_grep) ----------
+
+pub fn is_absolute(path: &str) -> bool {
+    path.starts_with('/')
 }
 
-/* ---------- path handling (shared with Tool_grep) ---------- */
-
-pub fn is_absolute(path: RtAny) -> RtAny {
-     rt_string_length path > 0 && path[0] = '/'
+pub fn expand_home(path: &str) -> String {
+    if path == "~" {
+        std::env::var("HOME").unwrap_or_else(|_| path.to_string())
+    } else if path.starts_with("~/") {
+        match std::env::var("HOME") {
+            Ok(home) => format!("{}{}", home, &path[1..]),
+            Err(_) => path.to_string(),
+        }
+    } else {
+        path.to_string()
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn expand_home(path: RtAny) -> RtAny {
-      if path = "~" then rt_sys_getenv_opt "HOME" |> rt_option_value default: path
-      else if rt_string_length path >= 2 && rt_string_sub path 0 2 = "~/" then
-        match rt_sys_getenv_opt "HOME" with
-        | Some home -> home + rt_string_sub path 1 (rt_string_length path - 1)
-        | None -> path
-      else path
+pub fn normalize(path: &str) -> String {
+    let absolute = is_absolute(path);
+    let mut acc: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if acc.last().map(|last| *last != "..").unwrap_or(false) {
+                    acc.pop();
+                } else if !absolute {
+                    acc.push("..");
+                }
+            }
+            part => acc.push(part),
+        }
+    }
+    let joined = acc.join("/");
+    if absolute {
+        format!("/{}", joined)
+    } else if joined.is_empty() {
+        ".".to_string()
+    } else {
+        joined
+    }
 }
 
-// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
-pub fn normalize(path: RtAny) -> RtAny {
-      let absolute = is_absolute path ;
-      let parts = rt_string_split_on_char '/' path ;
-      let go acc = function
-        | [] -> rt_list_rev acc
-        | "" :: rest | "." :: rest -> go acc rest
-        | ".." :: rest -> (
-            match acc with
-            | _ :: tail -> go tail rest
-            | [] -> if absolute then go [] rest else go [ ".." ] rest)
-        | part :: rest -> go (part :: acc) rest
-      ;
-      let joined = rt_string_concat "/" (go [] parts) ;
-      if absolute then "/" + joined else if joined = "" then "." else joined
+pub fn resolve(cwd: &str, path: &str) -> String {
+    let path = expand_home(path);
+    if is_absolute(&path) {
+        normalize(&path)
+    } else {
+        normalize(&format!("{}/{}", cwd, path))
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn resolve(cwd: RtAny, path: RtAny) -> RtAny {
-      let path = expand_home path ;
-      if is_absolute path then normalize path else normalize (cwd + "/" + path)
+pub fn contains(root: &str, path: &str) -> bool {
+    root == path
+        || (path.len() > root.len()
+            && path.starts_with(root)
+            && path.as_bytes()[root.len()] == b'/')
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn contains(root: RtAny, path: RtAny) -> RtAny {
-      root = path
-      || (rt_string_length path > rt_string_length root
-          && rt_string_sub path 0 (rt_string_length root + 1) = root + "/")
+pub fn dirname(path: &str) -> String {
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn dirname(path: RtAny) -> RtAny {
-      match rt_string_rindex_opt path '/' with
-      | None -> "."
-      | Some 0 -> "/"
-      | Some i -> rt_string_sub path 0 i
+pub fn basename(path: &str) -> String {
+    match path.rfind('/') {
+        None => path.to_string(),
+        Some(i) => path[i + 1..].to_string(),
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn basename(path: RtAny) -> RtAny {
-      match rt_string_rindex_opt path '/' with
-      | None -> path
-      | Some i -> rt_string_sub path (i + 1) (rt_string_length path - i - 1)
+// path.relative(from, to) for absolute POSIX paths.
+pub fn relative_to(from: &str, path: &str) -> String {
+    let from_parts: Vec<&str> = from.split('/').filter(|part| !part.is_empty()).collect();
+    let path_parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let mut common = 0usize;
+    while common < from_parts.len()
+        && common < path_parts.len()
+        && from_parts[common] == path_parts[common]
+    {
+        common += 1;
+    }
+    let mut parts: Vec<&str> = from_parts[common..].iter().map(|_| "..").collect();
+    parts.extend_from_slice(&path_parts[common..]);
+    if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    }
 }
 
-/* path.relative(from, to) for absolute POSIX paths. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn relative_to(from: RtAny, path: RtAny) -> RtAny {
-      let split p =
-        rt_string_split_on_char '/' p |> rt_list_filter (fun part -> part != "")
-      ;
-      let from_parts = split from and path_parts = split path ;
-      let common a b =
-        match (a, b) with
-        | x :: xs, y :: ys when x = y -> common xs ys
-        | _ -> (a, b)
-      ;
-      let from_rest, path_rest = common from_parts path_parts ;
-      let ups = rt_list_map (fun _ -> "..") from_rest ;
-      match ups @ path_rest with [] -> "." | parts -> rt_string_concat "/" parts
-}
-
-// RT-TODO: compile-loop fix: match arms/application
-pub fn path_type(absolute: RtAny) -> RtAny {
-      match rt_unix_stat absolute with
-      | { rt_unix_st_kind = crate::unix::S_DIR; _ } -> Some "directory"
-      | { rt_unix_st_kind = crate::unix::S_REG; _ } -> Some "file"
-      | _ -> Some "other"
-      | exception crate::unix::Unix_error _ -> None
+pub fn path_type(absolute: &str) -> Option<String> {
+    match std::fs::metadata(absolute) {
+        Ok(metadata) => {
+            if metadata.is_dir() {
+                Some("directory".to_string())
+            } else if metadata.is_file() {
+                Some("file".to_string())
+            } else {
+                Some("other".to_string())
+            }
+        }
+        Err(_) => None,
+    }
 }
 
 /* External targets ask external_directory first (FileAccess.
@@ -150,364 +170,285 @@ pub fn path_type(absolute: RtAny) -> RtAny {
    worktree; the boundary is the target itself for directories,
    its parent for files, and "always" saves the project root
    glob when one is found upward. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
-pub fn external_request(project_directory: RtAny, cwd: RtAny, kind: RtAny, absolute: RtAny) -> RtAny {
-      /* Same FileAccess context as read/edit/write/patch (project
-         directory defaults to the nearest .git/.hg ancestor of the
-         cwd), so every file tool draws the internal boundary in the
-         same place instead of glob/grep narrowing it to the cwd. */
-      let target =
-        crate::tool_read::resolve_target ~cwd ?project_directory ?kind absolute
-      ;
-      match target.crate::file_access::external_directory with
-      | None -> []
-      | Some external_ ->
-          [
-            {
-              action = "external_directory";
-              resources = [ external_.crate::file_access::resource ];
-              save =
-                rt_option_map (fun save -> [ save ]) external_.crate::file_access::save;
-              metadata = [];
-            };
-          ]
+pub fn external_request(
+    project_directory: Option<&str>,
+    cwd: &str,
+    kind: Option<crate::file_access::Kind>,
+    absolute: &str,
+) -> Vec<PermissionRequest> {
+    /* Same FileAccess context as read/edit/write/patch (project
+       directory defaults to the nearest .git/.hg ancestor of the
+       cwd), so every file tool draws the internal boundary in the
+       same place instead of glob/grep narrowing it to the cwd. */
+    let target = crate::tool_read::resolve_target(cwd, project_directory, None, kind, absolute);
+    match target.external_directory {
+        None => Vec::new(),
+        Some(external) => vec![PermissionRequest {
+            action: "external_directory".to_string(),
+            resources: vec![external.resource],
+            save: external.save.map(|save| vec![save]),
+            metadata: Vec::new(),
+        }],
+    }
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn opt_field(name: RtAny, value: RtAny) -> RtAny {
-      match value with None -> [] | Some value -> [ (name, value) ]
+pub fn opt_field(
+    field_name: &str,
+    value: Option<crate::message::Json>,
+) -> Vec<(String, crate::message::Json)> {
+    match value {
+        None => Vec::new(),
+        Some(value) => vec![(field_name.to_string(), value)],
+    }
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn opt_text(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map (fun v -> crate::message::String v) value)
+pub fn opt_text(
+    field_name: &str,
+    value: &Option<String>,
+) -> Vec<(String, crate::message::Json)> {
+    opt_field(
+        field_name,
+        value
+            .as_ref()
+            .map(|value| crate::message::Json::String(value.clone())),
+    )
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn opt_bool(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map (fun v -> crate::message::Bool v) value)
+pub fn opt_bool(
+    field_name: &str,
+    value: Option<bool>,
+) -> Vec<(String, crate::message::Json)> {
+    opt_field(field_name, value.map(crate::message::Json::Bool))
 }
 
-// RT-TODO: compile-loop fix: closure
-pub fn opt_int(name: RtAny, value: RtAny) -> RtAny {
-      opt_field name (rt_option_map (fun v -> crate::message::Int v) value)
+pub fn opt_int(
+    field_name: &str,
+    value: Option<i64>,
+) -> Vec<(String, crate::message::Json)> {
+    opt_field(field_name, value.map(crate::message::Json::Int))
 }
 
-// RT-TODO: compile-loop fix: labelled arguments, list append
-pub fn permission_requests(project_directory: RtAny, cwd: RtAny, input: input) -> RtAny {
-      let search_path = rt_option_value input.path default: "." ;
-      let absolute = resolve ~cwd search_path ;
-      external_request ?project_directory ~cwd
-        kind: (Some crate::file_access::Directory) absolute
-      @ [
-          {
-            action = name;
-            resources = [ input.pattern ];
-            save = Some [ "*" ];
-            metadata =
-              [ ("root", crate::message::String search_path) ]
-              @ opt_text "path" input.path
-              @ opt_bool "hidden" input.hidden
-              @ opt_int "limit" input.limit;
-          };
-        ]
+pub fn permission_requests(
+    project_directory: Option<&str>,
+    cwd: &str,
+    input: &Input,
+) -> Vec<PermissionRequest> {
+    let search_path = input.path.clone().unwrap_or_else(|| ".".to_string());
+    let absolute = resolve(cwd, &search_path);
+    let mut out = external_request(
+        project_directory,
+        cwd,
+        Some(crate::file_access::Kind::Directory),
+        &absolute,
+    );
+    let mut metadata = vec![(
+        "root".to_string(),
+        crate::message::Json::String(search_path),
+    )];
+    metadata.extend(opt_text("path", &input.path));
+    metadata.extend(opt_bool("hidden", input.hidden));
+    metadata.extend(opt_int("limit", input.limit));
+    out.push(PermissionRequest {
+        action: name.to_string(),
+        resources: vec![input.pattern.clone()],
+        save: Some(vec!["*".to_string()]),
+        metadata,
+    });
+    out
 }
 
-/* ---------- ripgrep runner (shared with Tool_grep) ---------- */
+// ---------- ripgrep runner (shared with Tool_grep) ----------
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct RgOutcome {
     pub lines: Vec<String>,
     pub code: i64,
     pub stderr: String,
     pub timed_out: bool,
 }
+pub type rg_outcome = RgOutcome; // OCaml type name alias
 
 /* ripgrep/binary.ts [existing]: system [which] (PATH with the
    global bin appended), then OPENCODE_RIPGREP_PATH when it is a
    file, then the downloaded bin/ripgrep/<version>/rg. An env
    override pointing nowhere, or a non-executable PATH entry,
    must not shadow a working rg. */
-// RT-TODO: compile-loop fix: labelled arguments, match arms/application
-pub fn find_rg(_unit: ()) -> RtAny {
-      let bin = ( crate_::platform::paths::current ()).bin ;
-      match crate::platform::which::which ~bin "rg" with
-      | Some _ as found -> found
-      | None -> (
-          match rt_sys_getenv_opt "OPENCODE_RIPGREP_PATH" with
-          | Some path when path != "" && crate::platform::which::is_executable path ->
-              Some path
-          | _ -> crate::platform::deps::downloaded_rg bin)
+pub fn find_rg() -> Option<String> {
+    let bin = crate::platform::paths::current().bin;
+    if let Some(found) = crate::platform::which::which(None, Some(&bin), "rg") {
+        return Some(found);
+    }
+    match std::env::var("OPENCODE_RIPGREP_PATH") {
+        Ok(path) if !path.is_empty() && crate::platform::which::is_executable(&path) => {
+            Some(path)
+        }
+        _ => crate::platform::deps::downloaded_rg(&bin),
+    }
 }
 
 /* Run ripgrep in [cwd], collecting stdout lines until [is_item] has
    matched [max_items] times (the original takes limit + 1 rows, then
-   stops), or the search timeout passes. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
-pub fn run_rg(cwd: RtAny, args: RtAny, max_items: RtAny, is_item: RtAny) -> RtAny {
-      match find_rg () with
-      | None -> Error "Search is not available on local yet."
-      | Some rg -> (
-          let out_r, out_w = rt_unix_pipe cloexec: true () ;
-          let err_r, err_w = rt_unix_pipe cloexec: true () ;
-          /* crate::platform::Process.spawn replaces fork+chdir+execvp; stdin inherited
-             as before. Unix exec failure exits 127 in the child
-             (chdir failure now also 127, was 126); Windows
-             CreateProcess failure raises and folds into the same
-             code-127 outcome, message on stderr. */
-          match
-            crate::platform::process::spawn ~cwd prog: rg argv: (rt_array_of_list (rg :: args))
-              stdin: rt_unix_stdin stdout: out_w stderr: err_w ()
-          with
-          | exception crate::unix::Unix_error (error, _, _) ->
-              rt_unix_close out_w;
-              rt_unix_close err_w;
-              rt_unix_close out_r;
-              rt_unix_close err_r;
-              Ok
-                {
-                  lines = [];
-                  code = 127;
-                  stderr = rt_unix_error_message error + "\n";
-                  timed_out = false;
-                }
-          | pid ->
-              rt_unix_close out_w;
-              rt_unix_close err_w;
-              crate::platform::process::set_nonblock out_r;
-              crate::platform::process::set_nonblock err_r;
-              let deadline =
-                rt_unix_gettimeofday ()
-                + (float_of_int default_search_timeout_ms / 1000.)
-              ;
-              let out_buf = rt_buffer_create 8192 ;
-              let err_buf = rt_buffer_create 1024 ;
-              let chunk = crate::bytes::create 8192 ;
-              let open_out = ref true and open_err = ref true ;
-              let timed_out = ref false ;
-              let enough = ref false ;
-              let count_items () =
-                rt_buffer_contents out_buf |> rt_string_split_on_char '\n'
-                |> rt_list_filter (fun line -> line != "" && is_item line)
-                |> rt_list_length
-              ;
-              while (*open_out || *open_err) && not *enough do
-                let remaining = deadline - rt_unix_gettimeofday () ;
-                if remaining <= 0. then {
-                  timed_out = true;
-                  (try crate::platform::process::kill pid crate::platform::Process.Kill with crate::unix::Unix_error _ -> ());
-                  open_out = false;
-                  open_err = false
-                }
-                else {
-                  let fds =
-                    (if *open_out then [ out_r ] else [])
-                    @ if *open_err then [ err_r ] else []
-                  ;
-                  match crate::platform::process::select fds [] [] (min remaining 0.5) with
-                  | [], _, _ -> ()
-                  | ready, _, _ ->
-                      rt_list_iter
-                        (fun fd ->
-                          match rt_unix_read fd chunk 0 ( crate_::bytes::length chunk) with
-                          | 0 ->
-                              if fd = out_r then open_out = false
-                              else open_err = false
-                          | n ->
-                              if fd = out_r then {
-                                rt_buffer_add_subbytes out_buf chunk 0 n;
-                                if count_items () > max_items then
-                                  enough = true
-                              }
-                              else if rt_buffer_length err_buf < 8 * 1024 then
-                                rt_buffer_add_subbytes err_buf chunk 0
-                                  (min n (8 * 1024 - rt_buffer_length err_buf))
-                          | exception crate::unix::Unix_error (crate::unix::EAGAIN, _, _) -> ())
-                        ready
-                  | exception crate::unix::Unix_error (crate::unix::EINTR, _, _) -> ()
-                }
-              done;
-              if *enough then
-                (try crate::platform::process::kill pid crate::platform::Process.Kill with crate::unix::Unix_error _ -> ());
-              rt_unix_close out_r;
-              rt_unix_close err_r;
-              let code =
-                match rt_unix_waitpid [] pid with
-                | _, crate::unix::WEXITED code -> code
-                | _, crate::unix::WSIGNALED _ -> if *enough || *timed_out then 0 else 2
-                | _, crate::unix::WSTOPPED _ -> 2
-              ;
-              let lines =
-                rt_buffer_contents out_buf |> rt_string_split_on_char '\n'
-                |> rt_list_filter (fun line -> line != "")
-                |> rt_list_map crate::tool_bash::utf8_lossy
-              ;
-              Ok
-                {
-                  lines;
-                  code;
-                  stderr = rt_buffer_contents err_buf;
-                  timed_out = *timed_out;
-                })
+   stops), or the search timeout passes.
+
+   RT-STUB: the OCaml body pipes stdout/stderr, spawns rg via
+   Platform.Process.spawn, selects with a deadline, kills on
+   timeout/enough and waitpids. Rattle std has no subprocess; the C
+   shim (rt/C-SHIM.md) is not landed, so this stays a loud stub
+   rather than fake success. The missing-rg error is real. */
+pub fn run_rg<F: Fn(&str) -> bool + Drop>(
+    cwd: &str,
+    args: &[String],
+    max_items: i64,
+    is_item: &F,
+) -> Result<RgOutcome, String> {
+    let _ = (cwd, args, max_items, is_item);
+    match find_rg() {
+        None => Err("Search is not available on local yet.".to_string()),
+        Some(_rg) => panic!(
+            "RT-STUB: tool_glob::run_rg subprocess (pipe/spawn/select/kill/waitpid), C shim not landed (rt/C-SHIM.md)"
+        ),
+    }
 }
 
-pub fn trim(text: RtAny) -> RtAny {
-      let n = rt_string_length text ;
-      let first i =
-        if i < n && (text[i] = ' ' || text[i] = '\n' || text[i] = '\r' || text[i] = '\t')
-        then first (i + 1)
-        else i
-      ;
-      let last i =
-        if i > 0 && (text[i - 1] = ' ' || text[i - 1] = '\n' || text[i - 1] = '\r' || text[i - 1] = '\t')
-        then last (i - 1)
-        else i
-      ;
-      let a = first 0 and b = last n ;
-      if b <= a then "" else rt_string_sub text a (b - a)
+pub fn trim(text: &str) -> String {
+    text.trim_matches(|c| c == ' ' || c == '\n' || c == '\r' || c == '\t')
+        .to_string()
 }
 
 /* The original strips the [rg: ] prefix (rg 13 omits the program name)
    and reports the rest after [error parsing glob ]. */
-// RT-TODO: compile-loop fix: closure
-pub fn invalid_glob_message(stderr: RtAny) -> RtAny {
-      let prefixes = [ "rg: error parsing glob "; "error parsing glob " ] ;
-      rt_list_find_map
-        (fun prefix ->
-          if
-            rt_string_length stderr >= rt_string_length prefix
-            && rt_string_sub stderr 0 (rt_string_length prefix) = prefix
-          then
-            Some
-              (trim
-                 (rt_string_sub stderr (rt_string_length prefix)
-                    (rt_string_length stderr - rt_string_length prefix)))
-          else None)
-        prefixes
+pub fn invalid_glob_message(stderr: &str) -> Option<String> {
+    for prefix in ["rg: error parsing glob ", "error parsing glob "] {
+        if let Some(rest) = stderr.strip_prefix(prefix) {
+            return Some(trim(rest));
+        }
+    }
+    None
 }
 
-pub fn timeout_message() -> RtAny {
-      format!
-        "Search timed out after %d seconds. Consider using a more specific path or pattern."
-        (default_search_timeout_ms / 1000)
+pub const timeout_message: &str =
+    "Search timed out after 30 seconds. Consider using a more specific path or pattern.";
+
+pub fn normalize_entry_path(line: &str) -> String {
+    let mut value = line;
+    loop {
+        if let Some(rest) = value.strip_prefix("./") {
+            value = rest;
+        } else if let Some(rest) = value.strip_prefix('/') {
+            value = rest;
+        } else {
+            return value.to_string();
+        }
+    }
 }
 
-pub fn normalize_entry_path(line: RtAny) -> RtAny {
-      let strip value =
-        if rt_string_length value >= 2 && rt_string_sub value 0 2 = "./" then
-          strip (rt_string_sub value 2 (rt_string_length value - 2))
-        else if rt_string_length value > 0 && value[0] = '/' then
-          strip (rt_string_sub value 1 (rt_string_length value - 1))
-        else value
-      ;
-      strip line
-}
+// ---------- execute ----------
 
-/* ---------- execute ---------- */
-
-// RT-TODO: compile-loop fix: closure, extern, labelled arguments, list append, match arms/application
-pub fn execute(location: RtAny, project_directory: RtAny, cwd: RtAny, authorize: RtAny, input: input) -> RtAny {
-      match input.limit with
-      | Some limit when limit <= 0 -> Error "Limit must be a positive integer"
-      | _ ->
-          /* glob.ts order: ripgrep availability, external directory,
-             the glob permission, then search-path existence. */
-          if find_rg () = None then
-            Error "Search is not available on local yet."
-          else
-          let requests = permission_requests ?project_directory ~cwd input ;
-          if not (rt_list_for_all authorize requests) then
-            Error
-              (format! "Permission denied: %s %s" name input.pattern)
-          else
-            let search_path = rt_option_value input.path default: "." ;
-            let root = resolve ~cwd search_path ;
-            match path_type root with
-            | None -> Error ("Search path does not exist: " + search_path)
-            | Some kind when kind != "directory" ->
-                Error ("Search path is not a directory: " + search_path)
-            | Some _ ->
-                let limit =
-                  rt_option_value input.limit default: default_search_limit
-                ;
-                let args =
-                  [ "--no-config"; "--files" ]
-                  @ (if input.hidden = Some true then [ "--hidden" ] else [])
-                  @ [ "--glob=" + input.pattern ]
-                  @ (if input.hidden = Some true then []
-                     else [ "--glob=!**/.*" ])
-                  @ [ "--glob=!**/git/**"; "." ]
-                ;
-                (match
-                   run_rg ~cwd:root ~args ~max_items:limit
-                     ~is_item:(fun _ -> true)
-                 with
-                 | Error message -> Error message
-                 | Ok outcome ->
-                     if outcome.timed_out then Error timeout_message
-                     else if
-                       outcome.code = 2
-                       && invalid_glob_message outcome.stderr <> None
-                     then
-                       Error
-                         ("Invalid glob in pattern "
-                         ^ Option.get (invalid_glob_message outcome.stderr))
-                     else if
-                       outcome.code <> 0 && outcome.code <> 1 && outcome.code <> 2
-                     then
-                       Error
-                         ("Unable to find files matching " ^ input.pattern)
-                     else
-                       let rows =
-                         if outcome.code = 1 then [] else outcome.lines
-                       ;
-                       let truncated = List.length rows > limit ;
-                       let rows =
-                         List.filteri (fun i _ -> i < limit) rows
-                       ;
-                       let entries =
-                         List.map
-                           (fun line ->
-                             let relative = normalize_entry_path line ;
-                             {
-                               /* Structured paths are relative to the
-                                  Location, not the session cwd. */
-                               path =
-                                 relative_to
-                                   from: (rt_option_value location default: cwd)
-                                   (normalize (root + "/" + relative));
-                               entry_type = "file";
-                             })
-                           rows
-                       ;
-                       Ok
-                         {
-                           entries;
-                           truncated;
-                           count = rt_list_length entries;
-                         })
+pub fn execute<F: Fn(&PermissionRequest) -> bool + Drop>(
+    location: Option<&str>,
+    project_directory: Option<&str>,
+    cwd: &str,
+    authorize: &F,
+    input: &Input,
+) -> Result<GlobResult, String> {
+    if let Some(limit) = input.limit {
+        if limit <= 0 {
+            return Err("Limit must be a positive integer".to_string());
+        }
+    }
+    /* glob.ts order: ripgrep availability, external directory,
+       the glob permission, then search-path existence. */
+    if find_rg().is_none() {
+        return Err("Search is not available on local yet.".to_string());
+    }
+    let requests = permission_requests(project_directory, cwd, input);
+    if !requests.iter().all(|request| authorize(request)) {
+        return Err(format!("Permission denied: {} {}", name, input.pattern));
+    }
+    let search_path = input.path.clone().unwrap_or_else(|| ".".to_string());
+    let root = resolve(cwd, &search_path);
+    match path_type(&root) {
+        None => {
+            return Err(format!("Search path does not exist: {}", search_path));
+        }
+        Some(kind) if kind != "directory" => {
+            return Err(format!("Search path is not a directory: {}", search_path));
+        }
+        Some(_) => {}
+    }
+    let limit = input.limit.unwrap_or(default_search_limit);
+    let mut args: Vec<String> = vec!["--no-config".to_string(), "--files".to_string()];
+    if input.hidden == Some(true) {
+        args.push("--hidden".to_string());
+    }
+    args.push(format!("--glob={}", input.pattern));
+    if input.hidden != Some(true) {
+        args.push("--glob=!**/.*".to_string());
+    }
+    args.push("--glob=!**/.git/**".to_string());
+    args.push(".".to_string());
+    let outcome = run_rg(&root, &args, limit, &|_| true)?;
+    if outcome.timed_out {
+        return Err(timeout_message.to_string());
+    }
+    if outcome.code == 2 {
+        if let Some(message) = invalid_glob_message(&outcome.stderr) {
+            return Err(format!("Invalid glob in pattern {}", message));
+        }
+    }
+    if outcome.code != 0 && outcome.code != 1 && outcome.code != 2 {
+        return Err(format!(
+            "Unable to find files matching {}",
+            input.pattern
+        ));
+    }
+    let rows: Vec<String> = if outcome.code == 1 {
+        Vec::new()
+    } else {
+        outcome.lines
+    };
+    let truncated = rows.len() as i64 > limit;
+    let entries: Vec<Entry> = rows
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| (*i as i64) < limit)
+        .map(|(_, line)| {
+            let relative = normalize_entry_path(line);
+            Entry {
+                // Structured paths are relative to the
+                // Location, not the session cwd.
+                path: relative_to(
+                    location.unwrap_or(cwd),
+                    &normalize(&format!("{}/{}", root, relative)),
+                ),
+                entry_type: "file".to_string(),
+            }
+        })
+        .collect();
+    Ok(GlobResult {
+        count: entries.len() as i64,
+        entries,
+        truncated,
+    })
 }
 
 /* Model content lists absolute paths, as the original resolves each
    entry against the location directory before rendering. */
-// RT-TODO: compile-loop fix: closure, labelled arguments, list append
-pub fn to_model_content(cwd: RtAny, entries: RtAny, truncated: RtAny) -> RtAny {
-      let lines =
-        if entries = [] then [ "No files found" ]
-        else
-          rt_list_map
-            (fun entry -> normalize (resolve ~cwd entry.path))
-            entries
-      ;
-      let lines =
-        if truncated then
-          lines
-          @ [
-              "";
-              format!
-                "(Results are truncated: showing first %d results. Consider using a more specific path or pattern.)"
-                (rt_list_length entries);
-            ]
-        else lines
-      ;
-      rt_string_concat "\n" lines
+pub fn to_model_content(cwd: &str, entries: &[Entry], truncated: bool) -> String {
+    let mut lines: Vec<String> = if entries.is_empty() {
+        vec!["No files found".to_string()]
+    } else {
+        entries
+            .iter()
+            .map(|entry| normalize(&resolve(cwd, &entry.path)))
+            .collect()
+    };
+    if truncated {
+        lines.push(String::new());
+        lines.push(format!(
+            "(Results are truncated: showing first {} results. Consider using a more specific path or pattern.)",
+            entries.len()
+        ));
+    }
+    lines.join("\n")
 }

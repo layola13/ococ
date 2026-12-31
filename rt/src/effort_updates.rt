@@ -1,6 +1,4 @@
 // Ported from lib/effort_updates.ml (ococ 0.1.249).
-// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
-pub type RtAny = String;
 
 /* Effort updates, aligned with opencode packages/ai/src/effort-updates.ts
    plus the supportsEffortUpdates predicates and marker lowering in
@@ -13,778 +11,791 @@ pub type RtAny = String;
    keep it frozen and lower Message.effort(...) markers instead, other
    routes strip them. */
 
+use crate::message::Json;
+
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub enum Message {
     User(String),
     Assistant(String),
     Assistant_tool_call { id: String, name: String },
-    Tool_result { id: String, name: String, result: MessageJson },
+    Tool_result { id: String, name: String, result: Json },
     System(String),
     Effort { effort: Option<String>, previous: Option<String> },
 }
+pub type message = Message; // OCaml type name alias
+pub use Message::{Assistant, Assistant_tool_call, Effort, System, Tool_result, User};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Drop)]
 pub enum Protocol {
     Anthropic_messages,
-    // RT-TODO variant: Mantle_messages /* Bedrock Mantle Anthropic Messages */
-    // RT-TODO variant: Wrapped_messages /* Alibaba/Meta/ZAI messages: Anthropic format, opt-in */
+    Mantle_messages, // Bedrock Mantle Anthropic Messages
+    Wrapped_messages, // Alibaba/Meta/ZAI messages: Anthropic format, opt-in
     Openai_responses,
-    // RT-TODO variant: Open_responses /* opt-in only */
-    // RT-TODO variant: Other /* e.g. Gemini: markers compile away */
+    Open_responses, // opt-in only
+    Other, // e.g. Gemini: markers compile away
 }
+pub type protocol = Protocol; // OCaml type name alias
+pub use Protocol::{
+    Anthropic_messages, Mantle_messages, Open_responses, Openai_responses, Other,
+    Wrapped_messages,
+};
 
+#[derive(Clone, Debug, PartialEq, Drop)]
 pub struct Request {
     pub model_id: String,
     pub provider: String,
     pub api_name: String,
-    pub protocol: protocol,
+    pub protocol: Protocol,
     pub updates_override: Option<bool>,
-    pub thinking: Option<String>,
-    // RT-TODO field: /* native.thinking.type */
+    pub thinking: Option<String>, // native.thinking.type
     pub native_effort: Option<String>,
-    // RT-TODO field: /* anthropic: native.effort / output_config.effort
-    pub responses: Option<String>,
-    pub format: Option<json>,
-    // RT-TODO field: /* anthropic output_config.format */
-    pub context_management: Option<json>,
-    pub reasoning_mode: Option<String>,
-    // RT-TODO field: /* native.reasoningMode */
-    pub body_reasoning_mode: Option<String>,
-    // RT-TODO field: /* http.body.reasoning.mode */
+    /* anthropic: native.effort / output_config.effort;
+       responses: native.reasoningEffort */
+    pub format: Option<Json>, // anthropic output_config.format
+    pub context_management: Option<Json>,
+    pub reasoning_mode: Option<String>, // native.reasoningMode
+    pub body_reasoning_mode: Option<String>, // http.body.reasoning.mode
     pub persistent_reasoning: bool,
     pub cache_auto: bool,
-    pub messages: Vec<message>,
+    pub messages: Vec<Message>,
+}
+pub type request = Request; // OCaml type name alias
+
+pub fn make_request(model_id: &str, protocol: Protocol, messages: Vec<Message>) -> Request {
+    Request {
+        model_id: model_id.to_string(),
+        provider: String::new(),
+        api_name: String::new(),
+        protocol,
+        updates_override: None,
+        thinking: None,
+        native_effort: None,
+        format: None,
+        context_management: None,
+        reasoning_mode: None,
+        body_reasoning_mode: None,
+        persistent_reasoning: false,
+        cache_auto: false,
+        messages,
+    }
 }
 
-// RT-TODO: compile-loop fix: labelled arguments
-pub fn make_request(arg0: RtAny /* pattern: provider = "" */, arg1: RtAny /* pattern: api_name = "" */, updates_override: RtAny, thinking: RtAny, native_effort: RtAny, format: RtAny, context_management: RtAny, reasoning_mode: RtAny, body_reasoning_mode: RtAny, arg9: RtAny /* pattern: persistent_reasoning = false */, arg10: RtAny /* pattern: cache_auto = false */, model_id: RtAny, protocol: RtAny, messages: RtAny) -> RtAny {
-      {
-        model_id;
-        provider;
-        api_name;
-        protocol;
-        updates_override;
-        thinking;
-        native_effort;
-        format;
-        context_management;
-        reasoning_mode;
-        body_reasoning_mode;
-        persistent_reasoning;
-        cache_auto;
-        messages;
-      }
+pub fn effort_update(message: &Message) -> Option<(Option<String>, Option<String>)> {
+    match message {
+        Message::Effort { effort, previous } => Some((effort.clone(), previous.clone())),
+        _ => None,
+    }
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn effort_update() -> RtAny {
-     function
-      | Effort { effort; previous } -> Some (effort, previous)
-      | _ -> None
-}
-
-// RT-TODO: compile-loop fix: closure
-pub fn strip_effort_updates(request: RtAny) -> RtAny {
-      let messages =
-        rt_list_filter (fun m -> effort_update m = None) request.messages
-      ;
-      if rt_list_length messages = rt_list_length request.messages then request
-      else { request with messages }
+pub fn strip_effort_updates(request: &Request) -> Request {
+    let messages: Vec<Message> = request
+        .messages
+        .iter()
+        .filter(|message| effort_update(message).is_none())
+        .cloned()
+        .collect();
+    if messages.len() == request.messages.len() {
+        request.clone()
+    } else {
+        let mut stripped = request.clone();
+        stripped.messages = messages;
+        stripped
+    }
 }
 
 /* claudeVersion (protocols/utils/claude-model.ts): accept gateway
    namespaces and Vertex suffixes without treating a snapshot date as a
    minor version. Regex: (?:^|[./])claude-([a-z]+)-(\d+)(?:[.-](\d{1,2}))?(?:$|[-:@])
    on the lowercased id. */
-pub fn claude_version(id: RtAny) -> RtAny {
-      let id = rt_string_lowercase_ascii id ;
-      let n = rt_string_length id ;
-      let is_digit c = c >= '0' && c <= '9' ;
-      let is_alpha c = c >= RtAny' && c <= RtAny' ;
-      let starts_at i prefix =
-        let m = rt_string_length prefix ;
-        i + m <= n && rt_string_sub id i m = prefix
-      ;
-      let scan i =
-        if i >= n then None
-        else if
-          (i = 0 || id[i - 1] = '.' || id[i - 1] = '/')
-          && starts_at i "claude-"
-        then (
-          let j = ref (i + 7) ;
-          while *j < n && is_alpha id[*j] do
-            incr j
-          done;
-          if *j = i + 7 || *j >= n || id[*j] != '-' then scan (i + 1)
-          else
-            let family = rt_string_sub id (i + 7) (*j - i - 7) ;
-            let k = ref (*j + 1) ;
-            while *k < n && is_digit id[*k] do
-              incr k
-            done;
-            if *k = *j + 1 then scan (i + 1)
-            else
-              let major =
-                int_of_string (rt_string_sub id (*j + 1) (*k - *j - 1))
-              ;
-              /* optional minor: [.-](\d{1,2}) followed by ($|[-:@]); the
-                 regex backtracks to no-minor when that fails */
-              let minor, after =
-                if *k < n && (id[*k] = '.' || id[*k] = '-') then
-                  let m = ref (*k + 1) ;
-                  while *m < n && is_digit id[*m] && *m - *k <= 2 do
-                    incr m
-                  done;
-                  if *m > *k + 1 && (*m >= n || id[*m] = '-' || id[*m] = ':' || id[*m] = '@')
-                  then
-                    ( int_of_string (rt_string_sub id (*k + 1) (*m - *k - 1)),
-                      *m )
-                  else (0, *k)
-                else (0, *k)
-              ;
-              if after >= n || id[after] = '-' || id[after] = ':' || id[after] = '@'
-              then Some (family, major, minor)
-              else scan (i + 1))
-        else scan (i + 1)
-      ;
-      scan 0
+pub fn claude_version(id: &str) -> Option<(String, i64, i64)> {
+    let id = id.to_ascii_lowercase();
+    let bytes = id.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    while i < n {
+        if (i == 0 || bytes[i - 1] == b'.' || bytes[i - 1] == b'/')
+            && id[i..].starts_with("claude-")
+        {
+            let mut j = i + 7;
+            while j < n && bytes[j].is_ascii_lowercase() {
+                j += 1;
+            }
+            if j == i + 7 || j >= n || bytes[j] != b'-' {
+                i += 1;
+                continue;
+            }
+            let family = id[i + 7..j].to_string();
+            let mut k = j + 1;
+            while k < n && bytes[k].is_ascii_digit() {
+                k += 1;
+            }
+            if k == j + 1 {
+                i += 1;
+                continue;
+            }
+            let major: i64 = match id[j + 1..k].parse() {
+                Ok(major) => major,
+                Err(_) => {
+                    i += 1;
+                    continue;
+                }
+            };
+            /* optional minor: [.-](\d{1,2}) followed by ($|[-:@]); the
+               regex backtracks to no-minor when that fails */
+            let (minor, after) = if k < n && (bytes[k] == b'.' || bytes[k] == b'-') {
+                let mut m = k + 1;
+                while m < n && bytes[m].is_ascii_digit() && m - k <= 2 {
+                    m += 1;
+                }
+                if m > k + 1 && (m >= n || matches!(bytes[m], b'-' | b':' | b'@')) {
+                    (id[k + 1..m].parse::<i64>().unwrap_or(0), m)
+                } else {
+                    (0, k)
+                }
+            } else {
+                (0, k)
+            };
+            if after >= n || matches!(bytes[after], b'-' | b':' | b'@') {
+                return Some((family, major, minor));
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
-// RT-TODO: compile-loop fix: function pattern match
-pub fn is_thinking_off() -> RtAny {
-     function
-      | Some ("disabled" | "between_tools") -> true
-      | _ -> false
+pub fn is_thinking_off(thinking: &Option<String>) -> bool {
+    matches!(thinking.as_deref(), Some("disabled" | "between_tools"))
 }
 
 /* Per-turn effort started with Claude Opus 5 and every Claude 5.1
    model; later versions of any family inherit it. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn supports_anthropic(request: RtAny) -> RtAny {
-      if is_thinking_off request.thinking then false
-      else
-        match request.updates_override with
-        | Some override -> override
-        | None -> (
-            match claude_version request.model_id with
-            | None -> false
-            | Some (family, major, minor) ->
-                if family = "opus" && major >= 5 then true
-                else major > 5 || (major = 5 && minor >= 1))
+pub fn supports_anthropic(request: &Request) -> bool {
+    if is_thinking_off(&request.thinking) {
+        return false;
+    }
+    if let Some(override_) = request.updates_override {
+        return override_;
+    }
+    match claude_version(&request.model_id) {
+        None => false,
+        Some((family, major, minor)) => {
+            if family == "opus" && major >= 5 {
+                true
+            } else {
+                major > 5 || (major == 5 && minor >= 1)
+            }
+        }
+    }
 }
 
 /* Mantle rejects mid-conversation output_config on Opus 5.0; support
    starts at 5.1+. */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn supports_mantle(request: RtAny) -> RtAny {
-      if not (supports_anthropic request) then false
-      else if request.updates_override != None then true
-      else
-        match claude_version request.model_id with
-        | None -> false
-        | Some (_, major, minor) -> major > 5 || (major = 5 && minor >= 1)
+pub fn supports_mantle(request: &Request) -> bool {
+    if !supports_anthropic(request) {
+        return false;
+    }
+    if request.updates_override.is_some() {
+        return true;
+    }
+    match claude_version(&request.model_id) {
+        None => false,
+        Some((_, major, minor)) => major > 5 || (major == 5 && minor >= 1),
+    }
 }
 
 /* GPT-6 and later default to configuration_update support, except in
    reasoning.mode "pro", with automatic context management, or with
    persistent reasoning (which sends no effort at all). */
-// RT-TODO: compile-loop fix: match arms/application
-pub fn supports_openai_responses(request: RtAny) -> RtAny {
-      if request.context_management != None then false
-      else if request.persistent_reasoning then false
-      else if request.reasoning_mode = Some "pro" then false
-      else if request.body_reasoning_mode = Some "pro" then false
-      else
-        match request.updates_override with
-        | Some override -> override
-        | None ->
-            /* /(?:^|\/)gpt-(\d+)(?:\.\d+)?(?:-|$)/i */
-            let id = rt_string_lowercase_ascii request.model_id ;
-            let n = rt_string_length id ;
-            let is_digit c = c >= '0' && c <= '9' ;
-            let scan i =
-              if i + 4 > n then false
-              else if
-                (i = 0 || id[i - 1] = '/') && rt_string_sub id i 4 = "gpt-"
-              then
-                let k = ref (i + 4) ;
-                while *k < n && is_digit id[*k] do
-                  incr k
-                done;
-                if *k = i + 4 then scan (i + 1)
-                else
-                  let major =
-                    int_of_string (rt_string_sub id (i + 4) (*k - i - 4))
-                  ;
-                  let after =
-                    if *k < n && id[*k] = '.' then
-                      let m = ref (*k + 1) ;
-                      while *m < n && is_digit id[*m] do
-                        incr m
-                      done;
-                      if *m > *k + 1 then *m else *k
-                    else *k
-                  ;
-                  if after >= n || id[after] = '-' then major >= 6
-                  else scan (i + 1)
-              else scan (i + 1)
-            ;
-            scan 0
+pub fn supports_openai_responses(request: &Request) -> bool {
+    if request.context_management.is_some() {
+        return false;
+    }
+    if request.persistent_reasoning {
+        return false;
+    }
+    if request.reasoning_mode.as_deref() == Some("pro") {
+        return false;
+    }
+    if request.body_reasoning_mode.as_deref() == Some("pro") {
+        return false;
+    }
+    if let Some(override_) = request.updates_override {
+        return override_;
+    }
+    // /(?:^|\/)gpt-(\d+)(?:\.\d+)?(?:-|$)/i
+    let id = request.model_id.to_ascii_lowercase();
+    let bytes = id.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    while i + 4 <= n {
+        if (i == 0 || bytes[i - 1] == b'/') && id[i..].starts_with("gpt-") {
+            let mut k = i + 4;
+            while k < n && bytes[k].is_ascii_digit() {
+                k += 1;
+            }
+            if k != i + 4 {
+                if let Ok(major) = id[i + 4..k].parse::<i64>() {
+                    let after = if k < n && bytes[k] == b'.' {
+                        let mut m = k + 1;
+                        while m < n && bytes[m].is_ascii_digit() {
+                            m += 1;
+                        }
+                        if m > k + 1 { m } else { k }
+                    } else {
+                        k
+                    };
+                    if after >= n || bytes[after] == b'-' {
+                        return major >= 6;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn supports(request: RtAny) -> RtAny {
-      match request.protocol with
-      | Anthropic_messages -> supports_anthropic request
-      | Mantle_messages -> supports_mantle request
-      | Wrapped_messages | Open_responses ->
-          /* Not every server accepts the update, so only models that opt
-             in get it. */
-          request.updates_override = Some true
-      | Openai_responses -> supports_openai_responses request
-      | Other -> false
+pub fn supports(request: &Request) -> bool {
+    match request.protocol {
+        Protocol::Anthropic_messages => supports_anthropic(request),
+        Protocol::Mantle_messages => supports_mantle(request),
+        Protocol::Wrapped_messages | Protocol::Open_responses => {
+            // Not every server accepts the update, so only models that opt
+            // in get it.
+            request.updates_override == Some(true)
+        }
+        Protocol::Openai_responses => supports_openai_responses(request),
+        Protocol::Other => false,
+    }
 }
 
-pub fn apply_effort_updates(request: RtAny) -> RtAny {
-      if supports request then request else strip_effort_updates request
+pub fn apply_effort_updates(request: &Request) -> Request {
+    if supports(request) {
+        request.clone()
+    } else {
+        strip_effort_updates(request)
+    }
 }
 
 /* Reverted or forked history can leave the last marker disagreeing
    with the requested effort. */
-// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
-pub fn resolve_effort_updates(request: RtAny, current: RtAny) -> RtAny {
-      let updates =
-        rt_list_filter_map effort_update request.messages
-      ;
-      match updates with
-      | [] -> (request, current)
-      | first :: _ ->
-          let last_effort, _ = rt_list_nth updates (rt_list_length updates - 1) ;
-          if last_effort != current then (strip_effort_updates request, current)
-          else (request, snd first)
+pub fn resolve_effort_updates(
+    request: &Request,
+    current: &Option<String>,
+) -> (Request, Option<String>) {
+    let updates: Vec<(Option<String>, Option<String>)> = request
+        .messages
+        .iter()
+        .filter_map(effort_update)
+        .collect();
+    match updates.first() {
+        None => (request.clone(), current.clone()),
+        Some(first) => {
+            let last_effort = &updates[updates.len() - 1].0;
+            if last_effort != current {
+                (strip_effort_updates(request), current.clone())
+            } else {
+                (request.clone(), first.1.clone())
+            }
+        }
+    }
 }
 
 /* normalizeToolHistory (tool-history.ts): system updates cannot sit
    between a tool call and its results, so they wait until every
    pending call is answered. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, list append, match arms/application
-pub fn normalize_tool_history(messages: RtAny) -> RtAny {
-      let pending = ref [] ;
-      let held = ref [] ;
-      let out = ref [] ;
-      let release () =
-        if *pending = [] then (
-          out = *out @ *held;
-          held = [])
-      ;
-      rt_list_iter
-        (fun message ->
-          match message with
-          | Tool_result { id; _ } ->
-              pending = rt_list_filter (fun p -> p != id) *pending;
-              out = *out @ [ message ];
-              release ()
-          | System _ | Effort _ when *pending != [] -> held = *held @ [ message ]
-          | Assistant_tool_call { id; _ } ->
-              out = *out @ [ message ];
-              pending = id :: *pending
-          | _ -> out = *out @ [ message ])
-        messages;
-      out = *out @ *held;
-      *out
+pub fn normalize_tool_history(messages: &[Message]) -> Vec<Message> {
+    let mut pending: Vec<String> = Vec::new();
+    let mut held: Vec<Message> = Vec::new();
+    let mut out: Vec<Message> = Vec::new();
+    for message in messages {
+        match message {
+            Message::Tool_result { id, .. } => {
+                pending.retain(|pending_id| pending_id != id);
+                out.push(message.clone());
+                if pending.is_empty() {
+                    out.extend(held.drain(..));
+                }
+            }
+            Message::System(_) | Message::Effort { .. } if !pending.is_empty() => {
+                held.push(message.clone());
+            }
+            Message::Assistant_tool_call { id, .. } => {
+                out.push(message.clone());
+                pending.insert(0, id.clone());
+            }
+            _ => out.push(message.clone()),
+        }
+    }
+    out.extend(held);
+    out
 }
 
-// RT-TODO: compile-loop fix: closure, function pattern match
-pub fn json_to_string() -> RtAny {
-     function
-      | crate::message::Null -> "null"
-      | crate::message::Bool b -> if b then "true" else "false"
-      | crate::message::Int i -> string_of_int i
-      | crate::message::Float f -> format! "%g" f
-      | crate::message::String s -> format! "%S" s
-      | crate::message::Array items ->
-          "[" + rt_string_concat "," (rt_list_map json_to_string items) + "]"
-      | crate::message::Object fields ->
-          "{"
-          + rt_string_concat ","
-              (rt_list_map
-                 (fun (k, v) -> format! "%S:%s" k (json_to_string v))
-                 fields)
-          + "}"
+fn quote(text: &str) -> String {
+    // OCaml %S quoting.
+    let mut out = String::from("\"");
+    for byte in text.bytes() {
+        match byte {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            0x20..=0x7e => out.push(byte as char),
+            _ => out.push_str(&format!("\\{:03}", byte)),
+        }
+    }
+    out.push('"');
+    out
 }
 
-pub fn obj(fields: RtAny) -> RtAny {
-     crate::message::Object fields
+pub fn json_to_string(json: &Json) -> String {
+    match json {
+        Json::Null => "null".to_string(),
+        Json::Bool(value) => if *value { "true" } else { "false" }.to_string(),
+        Json::Int(value) => value.to_string(),
+        Json::Float(value) => format!("{}", value),
+        Json::String(text) => quote(text),
+        Json::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(json_to_string)
+                .collect::<Vec<String>>()
+                .join(",")
+        ),
+        Json::Object(fields) => format!(
+            "{{{}}}",
+            fields
+                .iter()
+                .map(|(key, value)| format!("{}:{}", quote(key), json_to_string(value)))
+                .collect::<Vec<String>>()
+                .join(",")
+        ),
+    }
 }
 
-pub fn str(s: RtAny) -> RtAny {
-     crate::message::String s
+fn obj(fields: Vec<(&str, Json)>) -> Json {
+    Json::Object(
+        fields
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect(),
+    )
 }
 
-/* ---- Anthropic Messages lowering (marker-relevant slice) ---- */
-
-pub fn anthropic_default_effort() -> RtAny {
-     "high"
+fn str_json(text: &str) -> Json {
+    Json::String(text.to_string())
 }
 
-// RT-TODO: compile-loop fix: match arms/application
-pub fn supports_native_system_updates(request: RtAny) -> RtAny {
-      match claude_version request.model_id with
-      | None -> false
-      | Some (family, major, minor) ->
-          if family = "opus" && major = 4 then minor >= 8 else major >= 5
+fn assoc<'a>(key: &str, fields: &'a [(String, Json)]) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(field_name, _)| field_name == key)
+        .map(|(_, value)| value)
 }
 
-/* Returns (messages json, output_config Option<json>). Cache policy:
+fn role_is(fields: &[(String, Json)], role: &str) -> bool {
+    assoc("role", fields) == Some(&str_json(role))
+}
+
+// ---- Anthropic Messages lowering (marker-relevant slice) ----
+
+pub const anthropic_default_effort: &str = "high";
+
+pub fn supports_native_system_updates(request: &Request) -> bool {
+    match claude_version(&request.model_id) {
+        None => false,
+        Some((family, major, minor)) => {
+            if family == "opus" && major == 4 {
+                minor >= 8
+            } else {
+                major >= 5
+            }
+        }
+    }
+}
+
+fn text_block(cache: Option<Json>, text: &str) -> Json {
+    let mut fields = vec![("type", str_json("text")), ("text", str_json(text))];
+    if let Some(marker) = cache {
+        fields.push(("cache_control", marker));
+    }
+    obj(fields)
+}
+
+fn accepts_native(out: &[Json]) -> bool {
+    match out.iter().rev().find(|message| match message {
+        Json::Object(fields) => !role_is(fields, "system"),
+        _ => false,
+    }) {
+        Some(Json::Object(fields)) => role_is(fields, "user"),
+        _ => false,
+    }
+}
+
+fn release_held(out: &mut Vec<Json>, held: &mut Vec<String>) {
+    let native = accepts_native(out);
+    for text in held.drain(..) {
+        if native {
+            out.push(obj(vec![
+                ("role", str_json("system")),
+                (
+                    "content",
+                    Json::Array(vec![obj(vec![
+                        ("type", str_json("text")),
+                        ("text", str_json(&text)),
+                        ("cache_control", Json::Null),
+                    ])]),
+                ),
+            ]));
+        } else {
+            // appendToUserTurn with the wrapped system update
+            let block = text_block(None, &text);
+            match out.last().cloned() {
+                Some(Json::Object(fields)) if role_is(&fields, "user") => {
+                    let mut content = match assoc("content", &fields) {
+                        Some(Json::Array(blocks)) => blocks.clone(),
+                        _ => Vec::new(),
+                    };
+                    content.push(block);
+                    out.pop();
+                    out.push(obj(vec![
+                        ("role", str_json("user")),
+                        ("content", Json::Array(content)),
+                    ]));
+                }
+                _ => out.push(obj(vec![
+                    ("role", str_json("user")),
+                    ("content", Json::Array(vec![block])),
+                ])),
+            }
+        }
+    }
+}
+
+/* Returns (messages json, output_config json option). Cache policy:
    the tail breakpoint walks back past a trailing effort marker and
    marks the latest user text block ephemeral. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
-pub fn compile_anthropic(request: RtAny) -> RtAny {
-      let request = apply_effort_updates request ;
-      let messages = normalize_tool_history request.messages ;
-      let request = { request with messages } ;
-      let resolved, frozen =
-        resolve_effort_updates request request.native_effort
-      ;
-      let hold = supports_native_system_updates resolved ;
-      let out = ref [] ;
-      let held = ref [] ;
-      let text_block ?cache text =
-        obj
-          ([ ("type", str "text"); ("text", str text) ]
-          @
-          match cache with
-          | Some marker -> [ ("cache_control", marker) ]
-          | None -> [])
-      ;
-      let accepts_native () =
-        match
-          rt_list_find_opt
-            (fun m ->
-              match m with
-              | crate::message::Object fields ->
-                  rt_list_assoc_opt "role" fields != Some (str "system")
-              | _ -> false)
-            (rt_list_rev *out)
-        with
-        | Some (crate::message::Object fields) ->
-            rt_list_assoc_opt "role" fields = Some (str "user")
-        | _ -> false
-      ;
-      let release_held () =
-        let native = accepts_native () ;
-        rt_list_iter
-          (fun text ->
-            if native then
-              out =
-                *out
-                @ [
-                    obj
-                      [
-                        ("role", str "system");
-                        ( "content",
-                          crate::message::Array
-                            [
-                              obj
-                                [
-                                  ("type", str "text");
-                                  ("text", str text);
-                                  ("cache_control", crate::message::Null);
-                                ];
-                            ] );
-                      ];
-                  ]
-            else
-              /* appendToUserTurn with the wrapped system update */
-              let block = text_block text ;
-              match rt_list_rev *out with
-              | crate::message::Object fields :: rest
-                when rt_list_assoc_opt "role" fields = Some (str "user") ->
-                  let content =
-                    match rt_list_assoc_opt "content" fields with
-                    | Some (crate::message::Array blocks) -> blocks @ [ block ]
-                    | _ -> [ block ]
-                  ;
-                  out =
-                    rt_list_rev rest
-                    @ [
-                        obj
-                          [
-                            ("role", str "user");
-                            ("content", crate::message::Array content);
-                          ];
-                      ]
-              | _ ->
-                  out =
-                    *out
-                    @ [
-                        obj
-                          [
-                            ("role", str "user");
-                            ("content", crate::message::Array [ block ]);
-                          ];
-                      ])
-          *held;
-        held = []
-      ;
-      /* tail cache mark: latest non-marker message when it is a user turn */
-      let tail_index =
-        if not resolved.cache_auto then None
-        else
-          let go i = function
-            | [] -> None
-            | Effort _ :: rest -> go (i + 1) rest
-            | _ -> Some i
-          ;
-          go 0 (rt_list_rev resolved.messages)
-          |> rt_option_map (fun from_end ->
-                 rt_list_length resolved.messages - 1 - from_end)
-      ;
-      rt_list_iteri
-        (fun index message ->
-          match message with
-          | Effort { effort; _ } ->
-              out =
-                *out
-                @ [
-                    obj
-                      [
-                        ("role", str "system");
-                        ("content", crate::message::Array []);
-                        ( "output_config",
-                          obj
-                            [
-                              ( "effort",
-                                str
-                                  (rt_option_value effort
-                                     default: anthropic_default_effort) );
-                            ] );
-                      ];
-                  ]
-          | System text ->
-              if hold then held = *held @ [ text ]
-              else (
-                held = *held @ [ text ];
-                release_held ())
-          | User text ->
-              let cache =
-                if tail_index = Some index then
-                  Some (obj [ ("type", str "ephemeral") ])
-                else None
-              ;
-              out =
-                *out
-                @ [
-                    obj
-                      [
-                        ("role", str "user");
-                        ("content", crate::message::Array [ text_block ?cache text ]);
-                      ];
-                  ]
-          | Assistant text ->
-              release_held ();
-              out =
-                *out
-                @ [
-                    obj
-                      [
-                        ("role", str "assistant");
-                        ("content", crate::message::Array [ text_block text ]);
-                      ];
-                  ]
-          | Assistant_tool_call { id; name } ->
-              release_held ();
-              out =
-                *out
-                @ [
-                    obj
-                      [
-                        ("role", str "assistant");
-                        ( "content",
-                          crate::message::Array
-                            [
-                              obj
-                                [
-                                  ("type", str "tool_use");
-                                  ("id", str id);
-                                  ("name", str name);
-                                  ("input", obj []);
-                                ];
-                            ] );
-                      ];
-                  ]
-          | Tool_result { id; result; _ } ->
-              let content =
-                match result with
-                | crate::message::String s -> s
-                | other -> json_to_string other
-              ;
-              let block =
-                obj
-                  [
-                    ("type", str "tool_result");
-                    ("tool_use_id", str id);
-                    ("content", str content);
-                  ]
-              ;
-              (match rt_list_rev *out with
-              | crate::message::Object fields :: rest
-                when rt_list_assoc_opt "role" fields = Some (str "user")
-                     && (match rt_list_assoc_opt "content" fields with
-                        | Some (crate::message::Array blocks) ->
-                            rt_list_for_all
-                              (function
-                                | crate::message::Object b ->
-                                    rt_list_assoc_opt "type" b
-                                    = Some (str "tool_result")
-                                | _ -> false)
-                              blocks
-                        | _ -> false) ->
-                  let blocks =
-                    match rt_list_assoc_opt "content" fields with
-                    | Some (crate::message::Array blocks) -> blocks @ [ block ]
-                    | _ -> [ block ]
-                  ;
-                  out =
-                    rt_list_rev rest
-                    @ [
-                        obj
-                          [
-                            ("role", str "user");
-                            ("content", crate::message::Array blocks);
-                          ];
-                      ]
-              | _ ->
-                  out =
-                    *out
-                    @ [
-                        obj
-                          [
-                            ("role", str "user");
-                            ("content", crate::message::Array [ block ]);
-                          ];
-                      ]))
-        resolved.messages;
-      release_held ();
-      let output_config =
-        match (frozen, resolved.format) with
-        | None, None -> None
-        | _ ->
-            Some
-              (obj
-                 ((match frozen with
-                   | Some effort -> [ ("effort", str effort) ]
-                   | None -> [])
-                 @
-                 match resolved.format with
-                 | Some format -> [ ("format", format) ]
-                 | None -> []))
-      ;
-      (crate::message::Array *out, output_config)
+pub fn compile_anthropic(request: &Request) -> (Json, Option<Json>) {
+    let mut request = apply_effort_updates(request);
+    request.messages = normalize_tool_history(&request.messages);
+    let (resolved, frozen) = resolve_effort_updates(&request, &request.native_effort);
+    let hold = supports_native_system_updates(&resolved);
+    let mut out: Vec<Json> = Vec::new();
+    let mut held: Vec<String> = Vec::new();
+    // tail cache mark: latest non-marker message when it is a user turn
+    let tail_index = if !resolved.cache_auto {
+        None
+    } else {
+        resolved
+            .messages
+            .iter()
+            .rev()
+            .position(|message| effort_update(message).is_none())
+            .map(|from_end| resolved.messages.len() - 1 - from_end)
+    };
+    for (index, message) in resolved.messages.iter().enumerate() {
+        match message {
+            Message::Effort { effort, .. } => {
+                out.push(obj(vec![
+                    ("role", str_json("system")),
+                    ("content", Json::Array(Vec::new())),
+                    (
+                        "output_config",
+                        obj(vec![(
+                            "effort",
+                            str_json(
+                                effort
+                                    .as_deref()
+                                    .unwrap_or(anthropic_default_effort),
+                            ),
+                        )]),
+                    ),
+                ]));
+            }
+            Message::System(text) => {
+                held.push(text.clone());
+                if !hold {
+                    release_held(&mut out, &mut held);
+                }
+            }
+            Message::User(text) => {
+                let cache = if tail_index == Some(index) {
+                    Some(obj(vec![("type", str_json("ephemeral"))]))
+                } else {
+                    None
+                };
+                out.push(obj(vec![
+                    ("role", str_json("user")),
+                    ("content", Json::Array(vec![text_block(cache, text)])),
+                ]));
+            }
+            Message::Assistant(text) => {
+                release_held(&mut out, &mut held);
+                out.push(obj(vec![
+                    ("role", str_json("assistant")),
+                    ("content", Json::Array(vec![text_block(None, text)])),
+                ]));
+            }
+            Message::Assistant_tool_call { id, name: field_name } => {
+                release_held(&mut out, &mut held);
+                out.push(obj(vec![
+                    ("role", str_json("assistant")),
+                    (
+                        "content",
+                        Json::Array(vec![obj(vec![
+                            ("type", str_json("tool_use")),
+                            ("id", str_json(id)),
+                            ("name", str_json(field_name)),
+                            ("input", obj(Vec::new())),
+                        ])]),
+                    ),
+                ]));
+            }
+            Message::Tool_result { id, result, .. } => {
+                let content = match result {
+                    Json::String(text) => text.clone(),
+                    other => json_to_string(other),
+                };
+                let block = obj(vec![
+                    ("type", str_json("tool_result")),
+                    ("tool_use_id", str_json(id)),
+                    ("content", str_json(&content)),
+                ]);
+                let merge = match out.last() {
+                    Some(Json::Object(fields)) if role_is(fields, "user") => {
+                        match assoc("content", fields) {
+                            Some(Json::Array(blocks)) => blocks.iter().all(|block| {
+                                match block {
+                                    Json::Object(block_fields) => {
+                                        assoc("type", block_fields)
+                                            == Some(&str_json("tool_result"))
+                                    }
+                                    _ => false,
+                                }
+                            }),
+                            _ => false,
+                        }
+                    }
+                    _ => false,
+                };
+                if merge {
+                    if let Some(Json::Object(fields)) = out.pop() {
+                        let mut blocks = match assoc("content", &fields) {
+                            Some(Json::Array(blocks)) => blocks.clone(),
+                            _ => Vec::new(),
+                        };
+                        blocks.push(block);
+                        out.push(obj(vec![
+                            ("role", str_json("user")),
+                            ("content", Json::Array(blocks)),
+                        ]));
+                    }
+                } else {
+                    out.push(obj(vec![
+                        ("role", str_json("user")),
+                        ("content", Json::Array(vec![block])),
+                    ]));
+                }
+            }
+        }
+    }
+    release_held(&mut out, &mut held);
+    let output_config = match (&frozen, &resolved.format) {
+        (None, None) => None,
+        _ => {
+            let mut fields = Vec::new();
+            if let Some(effort) = &frozen {
+                fields.push(("effort", str_json(effort)));
+            }
+            if let Some(format) = &resolved.format {
+                fields.push(("format", format.clone()));
+            }
+            Some(obj(fields))
+        }
+    };
+    (Json::Array(out), output_config)
 }
 
 /* requiredBetaHeaders: always interleaved thinking; the
    mid-conversation output config beta only when markers are sent. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, list append, match arms/application
-pub fn anthropic_betas(messages_json: RtAny, existing: RtAny) -> RtAny {
-      let betas = ref [ "interleaved-thinking-2025-05-14" ] ;
-      (match messages_json with
-      | crate::message::Array messages ->
-          if
-            rt_list_exists
-              (function
-                | crate::message::Object fields ->
-                    rt_list_assoc_opt "role" fields = Some (str "system")
-                    && rt_list_mem_assoc "output_config" fields
-                | _ -> false)
-              messages
-          then betas = *betas @ [ "mid-conversation-output-config-2026-07-01" ]
-      | _ -> ());
-      let existing =
-        match existing with
-        | None -> []
-        | Some header ->
-            rt_string_split_on_char ',' header
-            |> rt_list_map rt_string_trim
-            |> rt_list_filter (fun s -> s != "")
-      ;
-      let seen = ref [] ;
-      rt_list_filter
-        (fun beta ->
-          if rt_list_mem beta *seen then false
-          else (
-            seen = beta :: *seen;
-            true))
-        (existing @ *betas)
+pub fn anthropic_betas(messages_json: &Json, existing: Option<&str>) -> Vec<String> {
+    let mut betas = vec!["interleaved-thinking-2025-05-14".to_string()];
+    if let Json::Array(messages) = messages_json {
+        if messages.iter().any(|message| match message {
+            Json::Object(fields) => {
+                role_is(fields, "system")
+                    && fields.iter().any(|(key, _)| key == "output_config")
+            }
+            _ => false,
+        }) {
+            betas.push("mid-conversation-output-config-2026-07-01".to_string());
+        }
+    }
+    let existing: Vec<String> = match existing {
+        None => Vec::new(),
+        Some(header) => header
+            .split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect(),
+    };
+    let mut seen: Vec<String> = Vec::new();
+    existing
+        .into_iter()
+        .chain(betas)
+        .filter(|beta| {
+            if seen.contains(beta) {
+                false
+            } else {
+                seen.push(beta.clone());
+                true
+            }
+        })
+        .collect()
 }
 
-/* ---- Responses lowering (marker-relevant slice) ---- */
+// ---- Responses lowering (marker-relevant slice) ----
 
-pub fn responses_default_effort() -> RtAny {
-     "medium"
-}
+pub const responses_default_effort: &str = "medium";
 
-/* Returns (input json, reasoning Option<json>). Consecutive updates
+/* Returns (input json, reasoning json option). Consecutive updates
    coalesce so the newest wins. */
-// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
-pub fn compile_responses(request: RtAny) -> RtAny {
-      let request = apply_effort_updates request ;
-      let messages = normalize_tool_history request.messages ;
-      let request = { request with messages } ;
-      let resolved, frozen =
-        resolve_effort_updates request request.native_effort
-      ;
-      let input = ref [] ;
-      rt_list_iter
-        (fun message ->
-          match message with
-          | Effort { effort; _ } ->
-              (match rt_list_rev *input with
-              | crate::message::Object fields :: rest
-                when rt_list_assoc_opt "type" fields
-                     = Some (str "configuration_update") ->
-                  input = rt_list_rev rest
-              | _ -> ());
-              input =
-                *input
-                @ [
-                    obj
-                      [
-                        ("type", str "configuration_update");
-                        ( "reasoning",
-                          obj
-                            [
-                              ( "effort",
-                                str
-                                  (rt_option_value effort
-                                     default: responses_default_effort) );
-                            ] );
-                      ];
-                  ]
-          | User text ->
-              input =
-                *input
-                @ [
-                    obj
-                      [
-                        ("type", str "message");
-                        ("role", str "user");
-                        ( "content",
-                          crate::message::Array
-                            [
-                              obj
-                                [
-                                  ("type", str "input_text");
-                                  ("text", str text);
-                                ];
-                            ] );
-                      ];
-                  ]
-          | Assistant text ->
-              input =
-                *input
-                @ [
-                    obj
-                      [
-                        ("type", str "message");
-                        ("role", str "assistant");
-                        ( "content",
-                          crate::message::Array
-                            [
-                              obj
-                                [
-                                  ("type", str "output_text");
-                                  ("text", str text);
-                                ];
-                            ] );
-                      ];
-                  ]
-          | System text ->
-              input =
-                *input
-                @ [
-                    obj
-                      [
-                        ("type", str "message");
-                        ("role", str "developer");
-                        ("content", str text);
-                      ];
-                  ]
-          | Assistant_tool_call { id; name } ->
-              input =
-                *input
-                @ [
-                    obj
-                      [
-                        ("type", str "function_call");
-                        ("call_id", str id);
-                        ("name", str name);
-                        ("arguments", str "{}");
-                      ];
-                  ]
-          | Tool_result { id; result; _ } ->
-              input =
-                *input
-                @ [
-                    obj
-                      [
-                        ("type", str "function_call_output");
-                        ("call_id", str id);
-                        ( "output",
-                          str
-                            (match result with
-                            | crate::message::String s -> s
-                            | other -> json_to_string other) );
-                      ];
-                  ])
-        resolved.messages;
-      let reasoning =
-        match (frozen, resolved.reasoning_mode) with
-        | None, None -> None
-        | _ ->
-            Some
-              (obj
-                 ((match frozen with
-                   | Some effort -> [ ("effort", str effort) ]
-                   | None -> [])
-                 @
-                 match resolved.reasoning_mode with
-                 | Some mode -> [ ("mode", str mode) ]
-                 | None -> []))
-      ;
-      (crate::message::Array *input, reasoning)
+pub fn compile_responses(request: &Request) -> (Json, Option<Json>) {
+    let mut request = apply_effort_updates(request);
+    request.messages = normalize_tool_history(&request.messages);
+    let (resolved, frozen) = resolve_effort_updates(&request, &request.native_effort);
+    let mut input: Vec<Json> = Vec::new();
+    for message in &resolved.messages {
+        match message {
+            Message::Effort { effort, .. } => {
+                if let Some(Json::Object(fields)) = input.last() {
+                    if assoc("type", fields) == Some(&str_json("configuration_update")) {
+                        input.pop();
+                    }
+                }
+                input.push(obj(vec![
+                    ("type", str_json("configuration_update")),
+                    (
+                        "reasoning",
+                        obj(vec![(
+                            "effort",
+                            str_json(
+                                effort
+                                    .as_deref()
+                                    .unwrap_or(responses_default_effort),
+                            ),
+                        )]),
+                    ),
+                ]));
+            }
+            Message::User(text) => {
+                input.push(obj(vec![
+                    ("type", str_json("message")),
+                    ("role", str_json("user")),
+                    (
+                        "content",
+                        Json::Array(vec![obj(vec![
+                            ("type", str_json("input_text")),
+                            ("text", str_json(text)),
+                        ])]),
+                    ),
+                ]));
+            }
+            Message::Assistant(text) => {
+                input.push(obj(vec![
+                    ("type", str_json("message")),
+                    ("role", str_json("assistant")),
+                    (
+                        "content",
+                        Json::Array(vec![obj(vec![
+                            ("type", str_json("output_text")),
+                            ("text", str_json(text)),
+                        ])]),
+                    ),
+                ]));
+            }
+            Message::System(text) => {
+                input.push(obj(vec![
+                    ("type", str_json("message")),
+                    ("role", str_json("developer")),
+                    ("content", str_json(text)),
+                ]));
+            }
+            Message::Assistant_tool_call { id, name: field_name } => {
+                input.push(obj(vec![
+                    ("type", str_json("function_call")),
+                    ("call_id", str_json(id)),
+                    ("name", str_json(field_name)),
+                    ("arguments", str_json("{}")),
+                ]));
+            }
+            Message::Tool_result { id, result, .. } => {
+                let output = match result {
+                    Json::String(text) => text.clone(),
+                    other => json_to_string(other),
+                };
+                input.push(obj(vec![
+                    ("type", str_json("function_call_output")),
+                    ("call_id", str_json(id)),
+                    ("output", str_json(&output)),
+                ]));
+            }
+        }
+    }
+    let reasoning = match (&frozen, &resolved.reasoning_mode) {
+        (None, None) => None,
+        _ => {
+            let mut fields = Vec::new();
+            if let Some(effort) = &frozen {
+                fields.push(("effort", str_json(effort)));
+            }
+            if let Some(mode) = &resolved.reasoning_mode {
+                fields.push(("mode", str_json(mode)));
+            }
+            Some(obj(fields))
+        }
+    };
+    (Json::Array(input), reasoning)
 }
 
 /* Compaction bodies: the trigger checkpoint keeps configuration
    updates and appends compaction_trigger; the endpoint body drops
    markers (responses-compaction.ts stripEffortUpdates). */
-// RT-TODO: compile-loop fix: list append, match arms/application
-pub fn compact_trigger_input(request: RtAny) -> RtAny {
-      let input, reasoning = compile_responses request ;
-      match input with
-      | crate::message::Array items ->
-          ( crate::message::Array (items @ [ obj [ ("type", str "compaction_trigger") ] ]),
-            reasoning )
-      | _ -> (input, reasoning)
+pub fn compact_trigger_input(request: &Request) -> (Json, Option<Json>) {
+    let (input, reasoning) = compile_responses(request);
+    match input {
+        Json::Array(mut items) => {
+            items.push(obj(vec![("type", str_json("compaction_trigger"))]));
+            (Json::Array(items), reasoning)
+        }
+        other => (other, reasoning),
+    }
 }
 
-pub fn compact_endpoint_input(request: RtAny) -> RtAny {
-      compile_responses (strip_effort_updates request)
+pub fn compact_endpoint_input(request: &Request) -> (Json, Option<Json>) {
+    compile_responses(&strip_effort_updates(request))
 }
 
 /* Wrapped APIs built on the Anthropic Messages / Open Responses
    formats inherit effort update support as opt-in. */
-pub fn wrapped_apis() -> RtAny {
-      [
-        ("alibaba", "messages");
-        ("alibaba", "responses");
-        ("meta", "messages");
-        ("meta", "responses");
-        ("openrouter", "responses");
-        ("xai", "responses");
-        ("zai-coding-plan", "messages");
-        ("zai-coding-plan", "responses");
-      ]
-}
+pub const wrapped_apis: [(&str, &str); 8] = [
+    ("alibaba", "messages"),
+    ("alibaba", "responses"),
+    ("meta", "messages"),
+    ("meta", "responses"),
+    ("openrouter", "responses"),
+    ("xai", "responses"),
+    ("zai-coding-plan", "messages"),
+    ("zai-coding-plan", "responses"),
+];
 
-pub fn wrapped_protocol(api_name: RtAny) -> RtAny {
-      if api_name = "messages" then Wrapped_messages else Open_responses
+pub fn wrapped_protocol(api_name: &str) -> Protocol {
+    if api_name == "messages" {
+        Protocol::Wrapped_messages
+    } else {
+        Protocol::Open_responses
+    }
 }

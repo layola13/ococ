@@ -1,859 +1,976 @@
-// Ported from sqrequest/sqrequest.ml (ococ 0.1.249).
-// Part p03 (split at top-level declaration boundaries; every .rt < 1000 lines).
-// Copy phase: no compile/run/proof. Curried application, record
-// construction/update and stdlib calls (String::length, List::map,
-// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
-// RT-TODO markers below and inline name the remaining idioms.
-// RT-TODO: Gc runtime control (stub) (x6)
-// RT-TODO: Printf format specifiers converted to {} (x19)
-// RT-TODO: as-pattern (x2)
-// RT-TODO: closures (fun) (x149)
-// RT-TODO: downto loop (x1)
-// RT-TODO: exception raise -> panic!/Err (x53)
-// RT-TODO: exception type Cancelled (x1)
-// RT-TODO: incr (x22)
-// RT-TODO: labelled/optional arguments (x55)
-// RT-TODO: let-and / mutual recursion (x2)
-// RT-TODO: list cons :: (x12)
-// RT-TODO: local let rec (x30)
-// RT-TODO: module-level mutable state (x6)
-// RT-TODO: pipe |> (x18)
-// RT-TODO: ref deref ! (x117)
-// RT-TODO: string/list concat ^ @ -> + (x61)
-// RT-TODO: try/catch exception handling (x26)
+// Ported from sqrequest/sqrequest.ml (ococ 0.1.249), part 3 of 5.
+use super::p01::*;
+use super::p02::*;
 
-use super::*;
-
-pub fn body_source<Arg0, Arg1, Arg2, Arg3>(r: Arg0, meth: Arg1, status: Arg2, headers: Arg3) {
-    let header = |name| List::assoc_opt name headers ;
-      if
-        meth == "HEAD" || status == 204 || status == 304
+pub fn body_source(
+    r: Reader,
+    meth: &str,
+    status: i64,
+    headers: &[(String, String)],
+) -> Source {
+    let header = |name: &str| {
+        headers
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    };
+    if meth == "HEAD"
+        || status == 204
+        || status == 304
         || (status >= 100 && status < 200)
-      { empty_source
-      } else {
-        match header "transfer-encoding" {
-         Some te
-          if String::lowercase_ascii (String::trim te) == "chunked" =>
-            let remaining = std::cell::RefCell::new 0 ;
-            let finished = std::cell::RefCell::new false ;
-            let need_crlf = std::cell::RefCell::new false ;
-            {
-              read :
-                (|out, off, len|
-                  if *finished || len == 0 { 0
-                  } else { {
-                    if *need_crlf { {
-                      drop (read_line r);
-                      need_crlf = false
-                    };
-                    if *remaining == 0 { {
-                      let line = read_line r ;
-                      if line == "" && r.eof && r.len == 0 {
-                        panic! "sqrequest: truncated chunked response body";
-                      let size_s =
-                        match String::index_opt line b';' {
-                         Some i => String::sub line 0 i
-                        , None => line
-                      ;
-                      let size_s = String::trim size_s ;
-                      let valid_hex =
-                        size_s != ""
-                        && String::for_all
-                             (|c|
-                               (c >= b'0' && c <= b'9')
-                               || (c >= b'a' && c <= b'f')
-                               || (c >= b'A' && c <= b'F'))
-                             size_s
-                      ;
-                      match
-                        if valid_hex { int_of_string_opt ("0x" + size_s)
-                        } else { None
-                      {
-                       Some 0 =>
-                          /*RT-TODO: local recursive fn*/ let trailers = |_|
-                            if read_line r != "" { trailers ()
-                          ;
-                          trailers ();
-                          finished = true
-                      , Some size => remaining = size
-                      , None =>
-                          panic! "sqrequest: bad chunk size"
-                    };
-                    if *finished { 0
-                    } else { {
-                      let want = min len *remaining ;
-                      let n = reader_read r out off want ;
-                      if n == 0 {
-                        panic! "sqrequest: truncated chunked response body"
-                      } else { {
-                        remaining = *remaining - n;
-                        if *remaining == 0 { need_crlf = true;
+    {
+        return empty_source();
+    }
+    let r = std::sync::Arc::new(std::sync::Mutex::new(r));
+    if let Some(te) = header("transfer-encoding") {
+        if te.trim().to_ascii_lowercase() == "chunked" {
+            let state = std::sync::Arc::new(std::sync::Mutex::new((
+                0i64, false, false,
+            )));
+            return Source {
+                read: Box::new(
+                    move |out: &mut [u8], off: i64, len: i64| -> i64 {
+                        let mut guard = state.lock();
+                        let (remaining, finished, need_crlf) =
+                            &mut *guard;
+                        if *finished || len == 0 {
+                            return 0;
+                        }
+                        let mut reader = r.lock();
+                        if *need_crlf {
+                            let _ = read_line(&mut reader);
+                            *need_crlf = false;
+                        }
+                        if *remaining == 0 {
+                            let line = read_line(&mut reader);
+                            if line.is_empty()
+                                && reader.eof
+                                && reader.len == 0
+                            {
+                                panic!(
+                                    "sqrequest: truncated chunked response body"
+                                );
+                            }
+                            let size_s = match line.find(';') {
+                                Some(i) => &line[..i],
+                                None => &line,
+                            }
+                            .trim()
+                            .to_string();
+                            let valid_hex = !size_s.is_empty()
+                                && size_s
+                                    .bytes()
+                                    .all(|c| c.is_ascii_hexdigit());
+                            match if valid_hex {
+                                i64::from_str_radix(&size_s, 16).ok()
+                            } else {
+                                None
+                            } {
+                                Some(0) => {
+                                    while !read_line(&mut reader)
+                                        .is_empty()
+                                    {}
+                                    *finished = true;
+                                }
+                                Some(size) => *remaining = size,
+                                None => {
+                                    panic!("sqrequest: bad chunk size")
+                                }
+                            }
+                        }
+                        if *finished {
+                            return 0;
+                        }
+                        let want = len.min(*remaining);
+                        let n =
+                            reader_read(&mut reader, out, off, want);
+                        if n == 0 {
+                            panic!(
+                                "sqrequest: truncated chunked response body"
+                            );
+                        }
+                        *remaining -= n;
+                        if *remaining == 0 {
+                            *need_crlf = true;
+                        }
                         n
-                      }
+                    },
+                ),
+            };
+        }
+    }
+    match header("content-length") {
+        Some(cl) => {
+            let cl = cl.trim().to_string();
+            let valid = !cl.is_empty()
+                && cl.bytes().all(|c| c.is_ascii_digit());
+            match if valid { cl.parse::<i64>().ok() } else { None } {
+                Some(total) => {
+                    let remaining =
+                        std::sync::Arc::new(std::sync::Mutex::new(total));
+                    Source {
+                        read: Box::new(
+                            move |out: &mut [u8],
+                                  off: i64,
+                                  len: i64|
+                                  -> i64 {
+                                let mut remaining = remaining.lock();
+                                if *remaining <= 0 || len == 0 {
+                                    return 0;
+                                }
+                                let mut reader = r.lock();
+                                let n = reader_read(
+                                    &mut reader,
+                                    out,
+                                    off,
+                                    len.min(*remaining),
+                                );
+                                if n == 0 {
+                                    panic!(
+                                        "sqrequest: truncated response body ({} of {} bytes missing)",
+                                        *remaining, total
+                                    );
+                                }
+                                *remaining -= n;
+                                n
+                            },
+                        ),
                     }
-                  }),
+                }
+                None => {
+                    panic!("sqrequest: invalid content-length: {}", cl)
+                }
             }
-        , _ => (
-            match header "content-length" {
-             Some cl => (
-                let cl = String::trim cl ;
-                let valid =
-                  cl != ""
-                  && String::for_all (|c| c >= b'0' && c <= b'9') cl
-                ;
-                match if valid { int_of_string_opt cl } else { None {
-                 Some total =>
-                    let remaining = std::cell::RefCell::new total ;
-                    {
-                      read :
-                        (|out, off, len|
-                          if *remaining <= 0 || len == 0 { 0
-                          } else { {
-                            let n =
-                              reader_read r out off (min len *remaining)
-                            ;
-                            if n == 0 {
-                              panic!
-                                (format!
-                                   "sqrequest: truncated response body \
-                                ({} of {} bytes missing)"
-                                   *remaining total);
-                            remaining = *remaining - n;
-                            n
-                          }),
-                    }
-                , None =>
-                    panic!
-                      ("sqrequest: invalid content-length: " + cl))
-            , None => { read : (|out, off, len| reader_read r out off len) })
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+        }
+        None => Source {
+            read: Box::new(move |out: &mut [u8], off: i64, len: i64| {
+                reader_read(&mut r.lock(), out, off, len)
+            }),
+        },
     }
 }
 
-// ---------- pure-OCaml streaming inflate (gzip/deflate) ----------
-// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
-pub fn crc_table() {
-    Array::init 256 (|i|
-          let c = std::cell::RefCell::new i ;
-          for _ == 1 ..= 8 {
-            c =
-              if *c & 1 != 0 { 0xEDB88320 ^ (*c >> 1)
-              } else { *c >> 1
-          };
-          *c)
-    }
+// ---------- pure streaming inflate (gzip/deflate) ----------
+
+pub fn crc_table() -> Vec<i64> {
+    (0..256)
+        .map(|i| {
+            let mut c = i;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xEDB88320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+            c
+        })
+        .collect()
 }
 
+#[derive(Clone, Debug, Drop)]
 pub struct Huff {
     pub counts: Vec<i64>,
     pub symbols: Vec<i64>,
 }
 
-pub fn build_huff<Arg0>(lengths: Arg0) {
-    let counts = Array::make 16 0 ;
-      Array::iter (|l| counts[l as usize] = counts[l as usize] + 1) lengths;
-      counts[0 as usize] = 0;
-      let offsets = Array::make 16 0 ;
-      for len == 1 ..= 14 {
-        offsets[len + 1 as usize] = offsets[len as usize] + counts[len as usize]
-      };
-      let total = Array::fold_left ( + ) 0 counts ;
-      let symbols = Array::make total 0 ;
-      Array::iteri
-        (|sym, l|
-          if l != 0 { {
-            symbols[offsets[l as usize] as usize] = sym;
-            offsets[l as usize] = offsets[l as usize] + 1
-          })
-        lengths;
-      { counts, symbols }
+pub fn build_huff(lengths: &[i64]) -> Huff {
+    let mut counts = vec![0i64; 16];
+    for l in lengths {
+        counts[*l as usize] += 1;
     }
-}
-
-pub fn fixed_lit() {
-    build_huff
-        (Array::init 288 (|i|
-             if i < 144 { 8 } else if i < 256 { 9
-             } else if i < 280 { 7
-             } else { 8))
+    counts[0] = 0;
+    let mut offsets = vec![0i64; 16];
+    for len in 1..15 {
+        offsets[len + 1] = offsets[len] + counts[len];
     }
+    let total: i64 = counts.iter().sum();
+    let mut symbols = vec![0i64; total as usize];
+    for (sym, l) in lengths.iter().enumerate() {
+        if *l != 0 {
+            symbols[offsets[*l as usize] as usize] = sym as i64;
+            offsets[*l as usize] += 1;
+        }
+    }
+    Huff { counts, symbols }
 }
 
-pub fn fixed_dist() {
-    build_huff (Array::make 30 5)
+pub fn fixed_lit() -> Huff {
+    build_huff(
+        &(0..288)
+            .map(|i| {
+                if i < 144 {
+                    8
+                } else if i < 256 {
+                    9
+                } else if i < 280 {
+                    7
+                } else {
+                    8
+                }
+            })
+            .collect::<Vec<i64>>(),
+    )
 }
 
-pub fn length_bases() {
-    vec![ 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35,
-         43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 ,]
+pub fn fixed_dist() -> Huff {
+    build_huff(&vec![5i64; 30])
 }
 
-pub fn length_extra() {
-    vec![ 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
-         4, 4, 4, 4, 5, 5, 5, 5, 0 ,]
+pub fn length_bases() -> Vec<i64> {
+    vec![
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35,
+        43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+    ]
 }
 
-pub fn dist_bases() {
-    vec![ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
-         257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193,
-         12289, 16385, 24577 ,]
+pub fn length_extra() -> Vec<i64> {
+    vec![
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4,
+        4, 4, 4, 5, 5, 5, 5, 0,
+    ]
 }
 
-pub fn dist_extra() {
-    vec![ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8,
-         9, 9, 10, 10, 11, 11, 12, 12, 13, 13 ,]
+pub fn dist_bases() -> Vec<i64> {
+    vec![
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+        257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193,
+        12289, 16385, 24577,
+    ]
 }
 
+pub fn dist_extra() -> Vec<i64> {
+    vec![
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9,
+        9, 10, 10, 11, 11, 12, 12, 13, 13,
+    ]
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Drop)]
 pub enum Wrapper {
     Gzip,
     Zlib_or_raw,
 }
 
+#[derive(Clone, Debug, Drop)]
 pub enum InflateStage {
     Need_wrapper_header,
     Need_block_header,
-    Stored(std::cell::RefCell<i64>),
+    Stored(i64),
     Compressed(Huff, Huff),
     Need_trailer,
     Done,
 }
 
-pub fn inflate_source<Arg0, Arg1>(wrapper: Arg0, src: Arg1) {
-    let in_buf = Bytes::create 32768 ;
-      let in_pos = std::cell::RefCell::new 0 ;
-      let in_len = std::cell::RefCell::new 0 ;
-      let in_eof = std::cell::RefCell::new false ;
-      let pushback = std::cell::RefCell::new [] ;
-      let bitbuf = std::cell::RefCell::new 0 ;
-      let bitcnt = std::cell::RefCell::new 0 ;
-      let window = Bytes::create 32768 ;
-      let win_pos = std::cell::RefCell::new 0 ;
-      let out_buf = Bytes::create 32768 ;
-      let out_pos = std::cell::RefCell::new 0 ;
-      let out_len = std::cell::RefCell::new 0 ;
-      let stage = std::cell::RefCell::new Need_wrapper_header ;
-      let block_final = std::cell::RefCell::new false ;
-      let pending_match = std::cell::RefCell::new None ;
-      let crc = std::cell::RefCell::new 0xFFFFFFFF ;
-      let member_total = std::cell::RefCell::new 0 ;
-      let is_gzip = std::cell::RefCell::new (wrapper == Gzip) ;
-      let is_zlib = std::cell::RefCell::new false ;
-      let truncated = |_|
-        panic! "sqrequest: truncated compressed stream"
-      ;
-      let next_byte_opt = |_|
-        match *pushback {
-         b /*RT-TODO: cons*/ , rest =>
-            pushback = rest;
-            Some b
-        , [] =>
-            if *in_pos >= *in_len { {
-              if *in_eof { None
-              } else { {
-                let n = src.read in_buf 0 (Bytes::length in_buf) ;
-                if n == 0 { {
-                  in_eof = true;
-                  None
-                }
-                } else { {
-                  in_pos = 0;
-                  in_len = n;
-                  let b = Char::code (Bytes::get in_buf 0) ;
-                  in_pos = 1;
-                  Some b
-                }
-              }
+#[derive(Drop)]
+struct Inflate {
+    src: Source,
+    in_buf: Vec<u8>,
+    in_pos: usize,
+    in_len: usize,
+    in_eof: bool,
+    pushback: Vec<i64>,
+    bitbuf: i64,
+    bitcnt: i64,
+    window: Vec<u8>,
+    win_pos: usize,
+    out_buf: Vec<u8>,
+    out_pos: usize,
+    out_len: usize,
+    stage: InflateStage,
+    block_final: bool,
+    pending_match: Option<(i64, i64)>,
+    crc: i64,
+    crc_table: Vec<i64>,
+    member_total: i64,
+    is_gzip: bool,
+    is_zlib: bool,
+    wrapper: Wrapper,
+}
+
+impl Inflate {
+    fn truncated(&self) -> ! {
+        panic!("sqrequest: truncated compressed stream")
+    }
+    fn next_byte_opt(&mut self) -> Option<i64> {
+        if !self.pushback.is_empty() {
+            return Some(self.pushback.remove(0));
+        }
+        if self.in_pos >= self.in_len {
+            if self.in_eof {
+                return None;
             }
-            } else { {
-              let b = Char::code (Bytes::get in_buf *in_pos) ;
-              /*RT-TODO: incr*/ in_pos;
-              Some b
+            let cap = self.in_buf.len() as i64;
+            let n = self.src.read(&mut self.in_buf, 0, cap);
+            if n == 0 {
+                self.in_eof = true;
+                return None;
             }
-      ;
-      let next_byte = |_|
-        match next_byte_opt () { Some b => b , None => truncated ()
-      ;
-      let bits = |n|
-        while *bitcnt < n {
-          let b = next_byte () ;
-          bitbuf = *bitbuf | (b << *bitcnt);
-          bitcnt = *bitcnt + 8
-        };
-        let v = *bitbuf & ((1 << n) - 1) ;
-        bitbuf = *bitbuf >> n;
-        bitcnt = *bitcnt - n;
+            self.in_pos = 1;
+            self.in_len = n as usize;
+            Some(self.in_buf[0] as i64)
+        } else {
+            let b = self.in_buf[self.in_pos] as i64;
+            self.in_pos += 1;
+            Some(b)
+        }
+    }
+    fn next_byte(&mut self) -> i64 {
+        match self.next_byte_opt() {
+            Some(b) => b,
+            None => self.truncated(),
+        }
+    }
+    fn bits(&mut self, n: i64) -> i64 {
+        while self.bitcnt < n {
+            let b = self.next_byte();
+            self.bitbuf |= b << self.bitcnt;
+            self.bitcnt += 8;
+        }
+        let v = self.bitbuf & ((1 << n) - 1);
+        self.bitbuf >>= n;
+        self.bitcnt -= n;
         v
-      ;
-      let decode = |h|
-        let code = std::cell::RefCell::new 0 ;
-        let first = std::cell::RefCell::new 0 ;
-        let index = std::cell::RefCell::new 0 ;
-        let result = std::cell::RefCell::new (-1) ;
-        let len = std::cell::RefCell::new 1 ;
-        while *result < 0 && *len <= 15 {
-          code = *code | bits 1;
-          let count = h.counts[*len as usize] ;
-          if *code - *first < count {
-            result = h.symbols[*index + *code - *first as usize]
-          } else { {
-            index = *index + count;
-            first = (*first + count) << 1;
-            code = *code << 1;
-            /*RT-TODO: incr*/ len
-          }
-        };
-        if *result < 0 {
-          panic! "sqrequest: invalid deflate Huffman code";
-        *result
-      ;
-      let emit = |b|
-        Bytes::set out_buf *out_len (Char::chr b);
-        /*RT-TODO: incr*/ out_len;
-        Bytes::set window *win_pos (Char::chr b);
-        win_pos = (*win_pos + 1) & 32767;
-        crc =
-          crc_table[(*crc ^ b) & 0xFF as usize] ^ (*crc >> 8);
-        /*RT-TODO: incr*/ member_total
-      ;
-      let parse_gzip_header = |first|
-        if first != 0x1F || next_byte () != 0x8B {
-          panic! "sqrequest: bad gzip header";
-        if next_byte () != 8 {
-          panic! "sqrequest: bad gzip method";
-        let flags = next_byte () ;
-        for _ == 1 ..= 6 {
-          drop (next_byte ())
-        };
-        if flags & 0x04 != 0 { {
-          let xlen_lo = next_byte () ;
-          let xlen = xlen_lo | (next_byte () << 8) ;
-          for _ == 1 ..= xlen {
-            drop (next_byte ())
-          }
-        };
-        if flags & 0x08 != 0 {
-          while next_byte () != 0 {
-            ()
-          };
-        if flags & 0x10 != 0 {
-          while next_byte () != 0 {
-            ()
-          };
-        if flags & 0x02 != 0 { {
-          drop (next_byte ());
-          drop (next_byte ())
-        };
-        crc = 0xFFFFFFFF;
-        member_total = 0;
-        win_pos = 0;
-        stage = Need_block_header
-      ;
-      let parse_wrapper_header = |_|
-        match wrapper {
-         Gzip => parse_gzip_header (next_byte ())
-        , Zlib_or_raw => (
-            match next_byte_opt () {
-             None => stage = Done
-            , Some b0 => (
-                match next_byte_opt () {
-                 None => truncated ()
-                , Some b1 =>
-                    if
-                      b0 & 0x0F == 8
-                      && ((b0 << 8) | b1) % 31 == 0
-                    { {
-                      is_zlib = true;
-                      stage = Need_block_header
-                    }
-                    } else { {
-                      pushback = vec![ b0, b1 ];
-                      stage = Need_block_header
-                    }))
-      ;
-      let parse_block_header = |_|
-        block_final = bits 1 == 1;
-        match bits 2 {
-         0 =>
-            bitbuf = 0;
-            bitcnt = 0;
-            // sequential lets: OCaml argument evaluation order is
-    //           unspecified, so multi-byte reads must not share an
-    //           expression
-            let len_lo = next_byte () ;
-            let len = len_lo | (next_byte () << 8) ;
-            let nlen_lo = next_byte () ;
-            let nlen = nlen_lo | (next_byte () << 8) ;
-            if len ^ nlen != 0xFFFF {
-              panic! "sqrequest: bad stored block length";
-            stage = Stored (std::cell::RefCell::new len)
-        , 1 => stage = Compressed (fixed_lit, fixed_dist)
-        , 2 =>
-            let hlit = bits 5 + 257 ;
-            let hdist = bits 5 + 1 ;
-            let hclen = bits 4 + 4 ;
-            let order =
-              vec![ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2,
-                 14, 1, 15 ,]
-            ;
-            let code_lengths = Array::make 19 0 ;
-            for i == 0 ..= hclen - 1 {
-              code_lengths[order[i as usize] as usize] = bits 3
-            };
-            let code_huff = build_huff code_lengths ;
-            let lengths = Array::make (hlit + hdist) 0 ;
-            let i = std::cell::RefCell::new 0 ;
-            while *i < hlit + hdist {
-              let sym = decode code_huff ;
-              if sym < 16 { {
-                lengths[*i as usize] = sym;
-                /*RT-TODO: incr*/ i
-              }
-              } else if sym == 16 { {
-                if *i == 0 {
-                  panic! "sqrequest: bad dynamic Huffman repeat";
-                let prev = lengths[*i - 1 as usize] ;
-                let repeat = 3 + bits 2 ;
-                for _ == 1 ..= repeat {
-                  if *i < Array::length lengths {
-                    lengths[*i as usize] = prev;
-                  /*RT-TODO: incr*/ i
-                }
-              }
-              } else if sym == 17 { i = *i + 3 + bits 3
-              } else { i = *i + 11 + bits 7
-            };
-            let lit =
-              build_huff (Array::sub lengths 0 hlit)
-            ;
-            let dist =
-              build_huff (Array::sub lengths hlit hdist)
-            ;
-            stage = Compressed (lit, dist)
-        , _ => panic! "sqrequest: invalid deflate block type"
-      ;
-      let parse_trailer = |_|
-        bitbuf = 0;
-        bitcnt = 0;
-        if *is_gzip { {
-          let read_u32 = |_|
-            let b0 = next_byte () ;
-            let b1 = next_byte () ;
-            let b2 = next_byte () ;
-            let b3 = next_byte () ;
-            b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
-          ;
-          let expected_crc = read_u32 () ;
-          let isize = read_u32 () ;
-          if expected_crc != (*crc ^ 0xFFFFFFFF) & 0xFFFFFFFF
-             || isize != *member_total & 0xFFFFFFFF
-          { panic! "sqrequest: gzip CRC/size mismatch";
-          // concatenated members: another header may follow
-          match next_byte_opt () {
-           None => stage = Done
-          , Some first => parse_gzip_header first
-        }
-        } else if *is_zlib { {
-          for _ == 1 ..= 4 {
-            drop (next_byte ())
-          };
-          stage = Done
-        }
-        } else { stage = Done
-      ;
-      let step = |_|
-        match *stage {
-         Done => ()
-        , Need_wrapper_header => parse_wrapper_header ()
-        , Need_block_header => parse_block_header ()
-        , Need_trailer => parse_trailer ()
-        , Stored remaining =>
-            if *remaining == 0 {
-              stage =
-                (if *block_final { Need_trailer
-                 } else { Need_block_header)
-            } else { {
-              let space = Bytes::length out_buf - *out_len ;
-              let want = min space *remaining ;
-              let copied = std::cell::RefCell::new 0 ;
-              while *copied < want {
-                emit (next_byte ());
-                /*RT-TODO: incr*/ copied
-              };
-              remaining = *remaining - *copied
+    }
+    fn decode(&mut self, h: &Huff) -> i64 {
+        let mut code = 0i64;
+        let mut first = 0i64;
+        let mut index = 0i64;
+        let mut len = 1usize;
+        while len <= 15 {
+            code |= self.bits(1);
+            let count = h.counts[len];
+            if code - first < count {
+                return h.symbols[(index + code - first) as usize];
             }
-        , Compressed (lit, dist) => (
-            match *pending_match {
-             Some (len, distance) =>
-                let space = Bytes::length out_buf - *out_len ;
-                let n = min space len ;
-                for _ == 1 ..= n {
-                  let b =
-                    Char::code
-                      (Bytes::get window
-                         ((*win_pos - distance) & 32767))
-                  ;
-                  emit b
-                };
-                pending_match =
-                  (if len - n == 0 { None } else { Some (len - n, distance))
-            , None =>
-                let sym = decode lit ;
-                if sym < 256 { emit sym
-                } else if sym == 256 {
-                  stage =
-                    (if *block_final { Need_trailer
-                     } else { Need_block_header)
-                } else { {
-                  let idx = sym - 257 ;
-                  if idx >= Array::length length_bases {
-                    panic! "sqrequest: bad deflate length symbol";
-                  let len =
-                    length_bases[idx as usize] + bits length_extra[idx as usize]
-                  ;
-                  let dsym = decode dist ;
-                  if dsym >= Array::length dist_bases {
-                    panic! "sqrequest: bad deflate distance symbol";
-                  let distance =
-                    dist_bases[dsym as usize] + bits dist_extra[dsym as usize]
-                  ;
-                  if distance > *member_total {
-                    panic! "sqrequest: deflate distance too far back";
-                  pending_match = Some (len, distance)
-                })
-      ;
-      let fill_out = |_|
-        out_pos = 0;
-        out_len = 0;
-        while
-          *out_len < Bytes::length out_buf && *stage != Done
-        {
-          step ()
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
+            len += 1;
         }
-      ;
-      {
-        read :
-          (|out, off, len|
-            if len == 0 { 0
-            } else { {
-              if *out_pos >= *out_len { fill_out ();
-              let take = min len (*out_len - *out_pos) ;
-              Bytes::blit out_buf *out_pos out off take;
-              out_pos = *out_pos + take;
-              take
-            }),
-      }
+        panic!("sqrequest: invalid deflate Huffman code")
     }
+    fn emit(&mut self, b: i64) {
+        self.out_buf[self.out_len] = b as u8;
+        self.out_len += 1;
+        self.window[self.win_pos] = b as u8;
+        self.win_pos = (self.win_pos + 1) & 32767;
+        self.crc = self.crc_table[((self.crc ^ b) & 0xFF) as usize]
+            ^ (self.crc >> 8);
+        self.member_total += 1;
     }
+    fn parse_gzip_header(&mut self, first: i64) {
+        if first != 0x1F || self.next_byte() != 0x8B {
+            panic!("sqrequest: bad gzip header");
+        }
+        if self.next_byte() != 8 {
+            panic!("sqrequest: bad gzip method");
+        }
+        let flags = self.next_byte();
+        for _ in 0..6 {
+            let _ = self.next_byte();
+        }
+        if flags & 0x04 != 0 {
+            let xlen_lo = self.next_byte();
+            let xlen = xlen_lo | (self.next_byte() << 8);
+            for _ in 0..xlen {
+                let _ = self.next_byte();
+            }
+        }
+        if flags & 0x08 != 0 {
+            while self.next_byte() != 0 {}
+        }
+        if flags & 0x10 != 0 {
+            while self.next_byte() != 0 {}
+        }
+        if flags & 0x02 != 0 {
+            let _ = self.next_byte();
+            let _ = self.next_byte();
+        }
+        self.crc = 0xFFFFFFFF;
+        self.member_total = 0;
+        self.win_pos = 0;
+        self.stage = InflateStage::Need_block_header;
     }
+    fn parse_wrapper_header(&mut self) {
+        match self.wrapper {
+            Wrapper::Gzip => {
+                let first = self.next_byte();
+                self.parse_gzip_header(first);
+            }
+            Wrapper::Zlib_or_raw => match self.next_byte_opt() {
+                None => self.stage = InflateStage::Done,
+                Some(b0) => match self.next_byte_opt() {
+                    None => self.truncated(),
+                    Some(b1) => {
+                        if b0 & 0x0F == 8
+                            && ((b0 << 8) | b1) % 31 == 0
+                        {
+                            self.is_zlib = true;
+                        } else {
+                            self.pushback = vec![b0, b1];
+                        }
+                        self.stage = InflateStage::Need_block_header;
+                    }
+                },
+            },
+        }
     }
+    fn parse_block_header(&mut self) {
+        self.block_final = self.bits(1) == 1;
+        match self.bits(2) {
+            0 => {
+                self.bitbuf = 0;
+                self.bitcnt = 0;
+                let len_lo = self.next_byte();
+                let len = len_lo | (self.next_byte() << 8);
+                let nlen_lo = self.next_byte();
+                let nlen = nlen_lo | (self.next_byte() << 8);
+                if len ^ nlen != 0xFFFF {
+                    panic!("sqrequest: bad stored block length");
+                }
+                self.stage = InflateStage::Stored(len);
+            }
+            1 => {
+                self.stage = InflateStage::Compressed(
+                    fixed_lit(),
+                    fixed_dist(),
+                )
+            }
+            2 => {
+                let hlit = (self.bits(5) + 257) as usize;
+                let hdist = (self.bits(5) + 1) as usize;
+                let hclen = (self.bits(4) + 4) as usize;
+                let order = [
+                    16usize, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12,
+                    3, 13, 2, 14, 1, 15,
+                ];
+                let mut code_lengths = vec![0i64; 19];
+                for i in 0..hclen {
+                    code_lengths[order[i]] = self.bits(3);
+                }
+                let code_huff = build_huff(&code_lengths);
+                let mut lengths = vec![0i64; hlit + hdist];
+                let mut i = 0usize;
+                while i < hlit + hdist {
+                    let sym = self.decode(&code_huff.clone());
+                    if sym < 16 {
+                        lengths[i] = sym;
+                        i += 1;
+                    } else if sym == 16 {
+                        if i == 0 {
+                            panic!(
+                                "sqrequest: bad dynamic Huffman repeat"
+                            );
+                        }
+                        let prev = lengths[i - 1];
+                        let repeat = 3 + self.bits(2);
+                        for _ in 0..repeat {
+                            if i < lengths.len() {
+                                lengths[i] = prev;
+                            }
+                            i += 1;
+                        }
+                    } else if sym == 17 {
+                        i += (3 + self.bits(3)) as usize;
+                    } else {
+                        i += (11 + self.bits(7)) as usize;
+                    }
+                }
+                let lit = build_huff(&lengths[..hlit]);
+                let dist = build_huff(&lengths[hlit..hlit + hdist]);
+                self.stage = InflateStage::Compressed(lit, dist);
+            }
+            _ => panic!("sqrequest: invalid deflate block type"),
+        }
     }
+    fn parse_trailer(&mut self) {
+        self.bitbuf = 0;
+        self.bitcnt = 0;
+        if self.is_gzip {
+            let read_u32 = |s: &mut Inflate| -> i64 {
+                let b0 = s.next_byte();
+                let b1 = s.next_byte();
+                let b2 = s.next_byte();
+                let b3 = s.next_byte();
+                b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+            };
+            let expected_crc = read_u32(self);
+            let isize = read_u32(self);
+            if expected_crc != (self.crc ^ 0xFFFFFFFF) & 0xFFFFFFFF
+                || isize != self.member_total & 0xFFFFFFFF
+            {
+                panic!("sqrequest: gzip CRC/size mismatch");
+            }
+            // concatenated members: another header may follow
+            match self.next_byte_opt() {
+                None => self.stage = InflateStage::Done,
+                Some(first) => self.parse_gzip_header(first),
+            }
+        } else if self.is_zlib {
+            for _ in 0..4 {
+                let _ = self.next_byte();
+            }
+            self.stage = InflateStage::Done;
+        } else {
+            self.stage = InflateStage::Done;
+        }
     }
+    fn step(&mut self) {
+        match self.stage.clone() {
+            InflateStage::Done => {}
+            InflateStage::Need_wrapper_header => {
+                self.parse_wrapper_header()
+            }
+            InflateStage::Need_block_header => {
+                self.parse_block_header()
+            }
+            InflateStage::Need_trailer => self.parse_trailer(),
+            InflateStage::Stored(remaining) => {
+                if remaining == 0 {
+                    self.stage = if self.block_final {
+                        InflateStage::Need_trailer
+                    } else {
+                        InflateStage::Need_block_header
+                    };
+                } else {
+                    let space = self.out_buf.len() - self.out_len;
+                    let want = space.min(remaining as usize);
+                    for _ in 0..want {
+                        let b = self.next_byte();
+                        self.emit(b);
+                    }
+                    self.stage =
+                        InflateStage::Stored(remaining - want as i64);
+                }
+            }
+            InflateStage::Compressed(lit, dist) => {
+                match self.pending_match {
+                    Some((len, distance)) => {
+                        let space = self.out_buf.len() - self.out_len;
+                        let n = space.min(len as usize);
+                        for _ in 0..n {
+                            let b = self.window[((self.win_pos as i64
+                                - distance)
+                                & 32767)
+                                as usize] as i64;
+                            self.emit(b);
+                        }
+                        self.pending_match = if len - n as i64 == 0 {
+                            None
+                        } else {
+                            Some((len - n as i64, distance))
+                        };
+                    }
+                    None => {
+                        let sym = self.decode(&lit);
+                        if sym < 256 {
+                            self.emit(sym);
+                        } else if sym == 256 {
+                            self.stage = if self.block_final {
+                                InflateStage::Need_trailer
+                            } else {
+                                InflateStage::Need_block_header
+                            };
+                        } else {
+                            let idx = (sym - 257) as usize;
+                            let bases = length_bases();
+                            if idx >= bases.len() {
+                                panic!(
+                                    "sqrequest: bad deflate length symbol"
+                                );
+                            }
+                            let len = bases[idx]
+                                + self.bits(length_extra()[idx]);
+                            let dsym = self.decode(&dist);
+                            let dbases = dist_bases();
+                            if dsym as usize >= dbases.len() {
+                                panic!(
+                                    "sqrequest: bad deflate distance symbol"
+                                );
+                            }
+                            let distance = dbases[dsym as usize]
+                                + self.bits(dist_extra()[dsym as usize]);
+                            if distance > self.member_total {
+                                panic!(
+                                    "sqrequest: deflate distance too far back"
+                                );
+                            }
+                            self.pending_match = Some((len, distance));
+                        }
+                    }
+                }
+            }
+        }
     }
+    fn fill_out(&mut self) {
+        self.out_pos = 0;
+        self.out_len = 0;
+        while self.out_len < self.out_buf.len()
+            && !matches!(self.stage, InflateStage::Done)
+        {
+            self.step();
+        }
     }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+}
+
+pub fn inflate_source(wrapper: Wrapper, src: Source) -> Source {
+    let state = std::sync::Arc::new(std::sync::Mutex::new(Inflate {
+        src,
+        in_buf: vec![0u8; 32768],
+        in_pos: 0,
+        in_len: 0,
+        in_eof: false,
+        pushback: vec![],
+        bitbuf: 0,
+        bitcnt: 0,
+        window: vec![0u8; 32768],
+        win_pos: 0,
+        out_buf: vec![0u8; 32768],
+        out_pos: 0,
+        out_len: 0,
+        stage: InflateStage::Need_wrapper_header,
+        block_final: false,
+        pending_match: None,
+        crc: 0xFFFFFFFF,
+        crc_table: crc_table(),
+        member_total: 0,
+        is_gzip: wrapper == Wrapper::Gzip,
+        is_zlib: false,
+        wrapper,
+    }));
+    Source {
+        read: Box::new(move |out: &mut [u8], off: i64, len: i64| -> i64 {
+            if len == 0 {
+                return 0;
+            }
+            let mut guard = state.lock();
+            if guard.out_pos >= guard.out_len {
+                guard.fill_out();
+            }
+            let take = (len as usize).min(guard.out_len - guard.out_pos);
+            let start = guard.out_pos;
+            out[off as usize..off as usize + take]
+                .copy_from_slice(&guard.out_buf[start..start + take]);
+            guard.out_pos += take;
+            take as i64
+        }),
     }
 }
 
 // br/zstd through dlopen (sq_stubs.c), bridged to a pull source
-//   with a pipe + thread so it composes with the inflate source
-//   and streams with bounded memory (pipe buffer backpressure).
+// with a pipe + thread so it composes with the inflate source
+// and streams with bounded memory (pipe buffer backpressure).
+// The dlopen shim itself is a loud RT-STUB until the C shim
+// lands, so this fails that one request loudly, as the OCaml
+// does when the system library is absent.
 pub fn dl_decoder_source(kind: &str, mut src: Source) -> Source {
-    let (mut pipe_r, mut pipe_w) = match std::io::pipe() {
-        Ok(pair) => pair,
-        Err(e) => panic!("{}", e),
-    };
-    let error: std::sync::Arc<std::sync::Mutex<Option<String>>> =
-        std::sync::Arc::new(std::sync::Mutex::new(None));
-    let error_worker = error.clone();
     let kind = kind.to_string();
+    // Bounded queue (Mutex + Condvar; no std mpsc in Rattle):
+    // pipe-buffer backpressure, as the OCaml pipe.
+    let queue: std::sync::Arc<(
+        std::sync::Mutex<(std::collections::VecDeque<String>, bool)>,
+        std::sync::Condvar,
+        std::sync::Condvar,
+    )> = std::sync::Arc::new((
+        std::sync::Mutex::new((std::collections::VecDeque::new(), false)),
+        std::sync::Condvar::new(),
+        std::sync::Condvar::new(),
+    ));
+    let error =
+        std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+    let worker_error = error.clone();
+    let worker_queue = queue.clone();
     let worker = std::thread::spawn(move || {
-        use std::io::Write;
-        // OCaml: try decode_dl ... with e -> error := Some e;
-        // then close pipe_w ignoring errors (drop here).
+        let write_queue = worker_queue.clone();
         let result = std::panic::catch_unwind(
             std::panic::AssertUnwindSafe(|| {
                 decode_dl(
                     &kind,
                     Box::new(move |buf: &mut [u8]| {
-                        let len = buf.len() as i64;
-                        (src.read)(buf, 0, len)
+                        src.read(buf, 0, buf.len() as i64)
                     }),
                     Box::new(move |chunk: String| {
-                        // OCaml: loop Unix.write until the chunk
-                        // is out; write_all errors instead of
-                        // spinning on a zero write.
-                        if let Err(e) = pipe_w.write_all(chunk.as_bytes()) {
-                            panic!("{}", e);
+                        let (lock, not_empty, not_full) =
+                            &*write_queue;
+                        let mut guard = lock.lock();
+                        while guard.0.len() >= 4 {
+                            guard = not_full.wait(guard);
                         }
+                        guard.0.push_back(chunk);
+                        not_empty.notify_one();
                     }),
                 )
             }),
         );
         if let Err(payload) = result {
             let message = match payload.downcast_ref::<String>() {
-                Some(message) => message.clone(),
+                Some(m) => m.clone(),
                 None => match payload.downcast_ref::<&str>() {
-                    Some(message) => message.to_string(),
-                    None => "sqrequest: decode_dl worker panicked".to_string(),
+                    Some(m) => m.to_string(),
+                    None => "sqrequest: decoder panicked".to_string(),
                 },
             };
-            *error_worker.lock().unwrap() = Some(message);
+            *worker_error.lock() = Some(message);
         }
+        let (lock, not_empty, _) = &*worker_queue;
+        lock.lock().1 = true;
+        not_empty.notify_all();
     });
-    let worker = std::rc::Rc::new(std::cell::RefCell::new(Some(worker)));
-    let joined = std::rc::Rc::new(std::cell::RefCell::new(false));
+    let state = std::sync::Arc::new(std::sync::Mutex::new((
+        String::new(),
+        0usize,
+        false,
+        Some(worker),
+    )));
     Source {
         read: Box::new(move |out: &mut [u8], off: i64, len: i64| -> i64 {
-            use std::io::Read;
-            let n = match pipe_r.read(&mut out[off as usize..(off + len) as usize])
-            {
-                Ok(n) => n as i64,
-                Err(e) => panic!("{}", e),
-            };
-            if n == 0 && !*joined.borrow() {
-                *joined.borrow_mut() = true;
-                if let Some(worker) = worker.borrow_mut().take() {
-                    let _ = worker.join();
+            let mut guard = state.lock();
+            let (pending, pos, joined, worker) = &mut *guard;
+            loop {
+                if *pos < pending.len() {
+                    let take =
+                        (len as usize).min(pending.len() - *pos);
+                    out[off as usize..off as usize + take]
+                        .copy_from_slice(
+                            &pending.as_bytes()[*pos..*pos + take],
+                        );
+                    *pos += take;
+                    return take as i64;
                 }
-                // OCaml: close pipe_r ignoring errors (the
-                // PipeReader drops with this closure).
-                if let Some(e) = error.lock().unwrap().take() {
-                    panic!("{}", e);
+                let chunk = {
+                    let (lock, not_empty, not_full) = &*queue;
+                    let mut q = lock.lock();
+                    loop {
+                        if let Some(chunk) = q.0.pop_front() {
+                            not_full.notify_one();
+                            break Some(chunk);
+                        }
+                        if q.1 {
+                            break None;
+                        }
+                        q = not_empty.wait(q);
+                    }
+                };
+                match chunk {
+                    Some(chunk) => {
+                        *pending = chunk;
+                        *pos = 0;
+                    }
+                    None => {
+                        if !*joined {
+                            *joined = true;
+                            if let Some(worker) = worker.take() {
+                                let _ = worker.join();
+                            }
+                            if let Some(message) =
+                                error.lock().clone()
+                            {
+                                panic!("{}", message);
+                            }
+                        }
+                        return 0;
+                    }
                 }
             }
-            n
         }),
     }
 }
 
-pub fn decoder_source<Arg0, Arg1>(encoding: Arg0, src: Arg1) {
-    match String::lowercase_ascii (String::trim encoding) {
-       "" , "identity" => src
-      , "gzip" , "x-gzip" => inflate_source Gzip src
-      , "deflate" => inflate_source Zlib_or_raw src
-      , "br" => dl_decoder_source "br" src
-      , "zstd" => dl_decoder_source "zstd" src
-      , other =>
-          panic! ("sqrequest: unsupported content-encoding " + other)
+pub fn decoder_source(encoding: &str, src: Source) -> Source {
+    match encoding.trim().to_ascii_lowercase().as_str() {
+        "" | "identity" => src,
+        "gzip" | "x-gzip" => inflate_source(Wrapper::Gzip, src),
+        "deflate" => inflate_source(Wrapper::Zlib_or_raw, src),
+        "br" => dl_decoder_source("br", src),
+        "zstd" => dl_decoder_source("zstd", src),
+        other => panic!(
+            "sqrequest: unsupported content-encoding {}",
+            other
+        ),
     }
 }
 
 // fetch decompresses transparently; encodings list in the order
-//   they were applied, so decode in reverse.
-pub fn decoded_source<Arg0, Arg1>(headers: Arg0, src: Arg1) {
-    match List::assoc_opt "content-encoding" headers {
-       None => src
-      , Some value =>
-          let encodings = String::split_on_char b',' value ;
-          List::fold_left
-            (|s, enc| decoder_source enc s)
-            src (List::rev encodings)
+// they were applied, so decode in reverse.
+pub fn decoded_source(
+    headers: &[(String, String)],
+    src: Source,
+) -> Source {
+    match headers
+        .iter()
+        .find(|(key, _)| key == "content-encoding")
+    {
+        None => src,
+        Some((_, value)) => {
+            let encodings: Vec<String> =
+                value.split(',').map(|s| s.to_string()).collect();
+            encodings
+                .into_iter()
+                .rev()
+                .fold(src, |s, enc| decoder_source(&enc, s))
+        }
     }
 }
 
 // ---------- perform one request, streaming ----------
+
+#[derive(Drop)]
 pub struct Callbacks {
-    pub on_head: Box<dyn FnMut(i64, String, Vec<(String, String)>) + Send>,
-    pub on_chunk: Box<dyn FnMut(String) + Send>,
-    pub is_cancelled: Box<dyn FnMut() -> bool + Send>,
-    pub register_close: Box<dyn FnMut(Box<dyn FnMut() + Send>) + Send>,
+    pub on_head:
+        Box<dyn FnMut(i64, String, Vec<(String, String)>) + Send + Drop>,
+    pub on_chunk: Box<dyn FnMut(String) + Send + Drop>,
+    pub is_cancelled: Box<dyn FnMut() -> bool + Send + Drop>,
+    pub register_close:
+        Box<dyn FnMut(Box<dyn FnMut() + Send + Drop>) + Send + Drop>,
 }
 
-pub fn check_cancelled<Arg0>(cb: Arg0) {
-    if cb.is_cancelled () { panic! Cancelled
+pub fn check_cancelled(cb: &mut Callbacks) {
+    if (cb.is_cancelled)() {
+        panic!("Cancelled");
     }
 }
 
-pub fn drain_source<Arg0, Arg1>(cb: Arg0, src: Arg1) {
-    let buf = Bytes::create 65536 ;
-      /*RT-TODO: local recursive fn*/ let go = |_|
-        check_cancelled cb;
-        if src.read buf 0 (Bytes::length buf) > 0 { go ()
-      ;
-      go ()
-    }
-}
-
-pub fn stream_source<Arg0, Arg1>(cb: Arg0, src: Arg1) {
-    let buf = Bytes::create 65536 ;
-      /*RT-TODO: local recursive fn*/ let go = |_|
-        check_cancelled cb;
-        let n = src.read buf 0 (Bytes::length buf) ;
-        if n > 0 { {
-          cb.on_chunk (Bytes::sub_string buf 0 n);
-          go ()
+pub fn drain_source(cb: &mut Callbacks, src: &mut Source) {
+    let mut buf = vec![0u8; 65536];
+    loop {
+        check_cancelled(cb);
+        let cap = buf.len() as i64;
+        if src.read(&mut buf, 0, cap) == 0 {
+            break;
         }
-      ;
-      go ()
+    }
+}
+
+pub fn stream_source(cb: &mut Callbacks, src: &mut Source) {
+    let mut buf = vec![0u8; 65536];
+    loop {
+        check_cancelled(cb);
+        let cap = buf.len() as i64;
+        let n = src.read(&mut buf, 0, cap);
+        if n > 0 {
+            (cb.on_chunk)(
+                String::from_utf8_lossy(&buf[..n as usize]).into_owned(),
+            );
+        } else {
+            break;
+        }
     }
 }
 
 // Fetch normalizes the standard methods to uppercase; custom
-//   methods keep their case.
-pub fn normalize_method<Arg0>(meth: Arg0) {
-    let upper = String::uppercase_ascii meth ;
-      if
-        List::mem upper
-          [ "DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT" ]
-      { upper
-      } else { meth
+// methods keep their case.
+pub fn normalize_method(meth: &str) -> String {
+    let upper = meth.to_ascii_uppercase();
+    if ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"]
+        .contains(&upper.as_str())
+    {
+        upper
+    } else {
+        meth.to_string()
     }
 }
 
-pub fn remove_dot_segments<Arg0>(path: Arg0) {
-    let query, path ==
-        match String::index_opt path b'?' {
-         Some i =>
-            ( String::sub path i (String::length path - i),
-              String::sub path 0 i )
-        , None => ("", path)
-      ;
-      let trailing_slash =
-        String::length path > 0 && path.as_bytes()[String::length path - 1] == b'/'
-      ;
-      let segments =
-        List::fold_left
-          (|acc, seg|
-            match seg {
-             "" , "." => acc
-            , ".." => (match acc { vec![] => vec![] , _ /*RT-TODO: cons*/ , rest => rest)
-            , seg => seg /*RT-TODO: cons*/ , acc)
-          [] (String::split_on_char b'/' path)
-        /*RT-TODO: pipe*/ List::rev
-      ;
-      let joined = "/" + String::concat "/" segments ;
-      let joined =
-        if trailing_slash && joined != "/" { joined + "/" } else { joined
-      ;
-      joined + query
+pub fn remove_dot_segments(path: &str) -> String {
+    let (query, path) = match path.find('?') {
+        Some(i) => (&path[i..], &path[..i]),
+        None => ("", path),
+    };
+    let trailing_slash = path.ends_with('/');
+    let mut segments: Vec<&str> = vec![];
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            seg => segments.push(seg),
+        }
     }
+    let mut joined = format!("/{}", segments.join("/"));
+    if trailing_slash && joined != "/" {
+        joined.push('/');
     }
-    }
-    }
+    format!("{}{}", joined, query)
 }
 
 // Resolve a redirect Location against the current URL
-//   (RFC 3986 5.3, the shapes servers actually send).
-pub fn resolve_location<Arg0, Arg1>(url: Arg0, loc: Arg1) {
-    let loc = String::trim loc ;
-      let loc =
-        match String::index_opt loc b'#' {
-         Some i => String::sub loc 0 i
-        , None => loc
-      ;
-      let origin_prefix = url.scheme + "://" + url.host_header ;
-      if loc == "" { origin_prefix + url.path
-      } else if
-        String::length loc >= 2 && String::sub loc 0 2 == "//"
-      { url.scheme + ":" + loc
-      } else if loc.as_bytes()[0] == b'/' {
-        origin_prefix + remove_dot_segments loc
-      } else if loc.as_bytes()[0] == b'?' { {
-        let base_path =
-          match String::index_opt url.path b'?' {
-           Some i => String::sub url.path 0 i
-          , None => url.path
-        ;
-        origin_prefix + base_path + loc
-      }
-      } else { {
+// (RFC 3986 5.3, the shapes servers actually send).
+pub fn resolve_location(url: &Url, loc: &str) -> String {
+    let loc = loc.trim();
+    let loc = match loc.find('#') {
+        Some(i) => &loc[..i],
+        None => loc,
+    };
+    let origin_prefix = format!("{}://{}", url.scheme, url.host_header);
+    if loc.is_empty() {
+        format!("{}{}", origin_prefix, url.path)
+    } else if loc.starts_with("//") {
+        format!("{}:{}", url.scheme, loc)
+    } else if loc.starts_with('/') {
+        format!("{}{}", origin_prefix, remove_dot_segments(loc))
+    } else if loc.starts_with('?') {
+        let base_path = match url.path.find('?') {
+            Some(i) => &url.path[..i],
+            None => &url.path,
+        };
+        format!("{}{}{}", origin_prefix, base_path, loc)
+    } else {
         // absolute URI with a scheme, or a relative path
-        let scheme_end =
-          /*RT-TODO: local recursive fn*/ let go = |i|
-            if i >= String::length loc { None
-            } else {
-              match loc.as_bytes()[i] {
-               b':' => Some i
-              , b'a' .. b'z' , b'A' .. b'Z' , b'0' .. b'9' , b'+' , b'-'
-              , b'.' =>
-                  go (i + 1)
-              , _ => None
-          ;
-          if
-            (loc.as_bytes()[0] >= b'a' && loc.as_bytes()[0] <= b'z')
-            || (loc.as_bytes()[0] >= b'A' && loc.as_bytes()[0] <= b'Z')
-          { go 1
-          } else { None
-        ;
+        let scheme_end = if loc
+            .as_bytes()
+            .first()
+            .map(|c| c.is_ascii_alphabetic())
+            .unwrap_or(false)
+        {
+            loc.bytes().skip(1).position(|c| {
+                !(c.is_ascii_alphanumeric()
+                    || c == b'+'
+                    || c == b'-'
+                    || c == b'.')
+            }).and_then(|i| {
+                if loc.as_bytes()[i + 1] == b':' {
+                    Some(i + 1)
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
         match scheme_end {
-         Some _ => loc
-        , None =>
-            let base_path =
-              match String::index_opt url.path b'?' {
-               Some i => String::sub url.path 0 i
-              , None => url.path
-            ;
-            let dir =
-              match String::rindex_opt base_path b'/' {
-               Some i => String::sub base_path 0 (i + 1)
-              , None => "/"
-            ;
-            origin_prefix + remove_dot_segments (dir + loc)
-      }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
-    }
+            Some(_) => loc.to_string(),
+            None => {
+                let base_path = match url.path.find('?') {
+                    Some(i) => &url.path[..i],
+                    None => &url.path,
+                };
+                let dir = match base_path.rfind('/') {
+                    Some(i) => &base_path[..i + 1],
+                    None => "/",
+                };
+                format!(
+                    "{}{}",
+                    origin_prefix,
+                    remove_dot_segments(&format!("{}{}", dir, loc))
+                )
+            }
+        }
     }
 }
 
-pub fn same_origin<Arg0, Arg1>(a: Arg0, b: Arg1) {
+pub fn same_origin(a: &Url, b: &Url) -> bool {
     a.scheme == b.scheme
-      && String::lowercase_ascii a.host
-         == String::lowercase_ascii b.host
-      && a.port == b.port
+        && a.host.to_ascii_lowercase() == b.host.to_ascii_lowercase()
+        && a.port == b.port
 }
 
-pub fn drop_headers<Arg0, Arg1>(names: Arg0, headers: Arg1) {
-    List::filter
-        (|k, _|
-          ! (List::mem (String::lowercase_ascii k) names))
-        headers
+pub fn drop_headers(
+    names: &[&str],
+    headers: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    headers
+        .into_iter()
+        .filter(|(k, _)| !names.contains(&k.to_ascii_lowercase().as_str()))
+        .collect()
 }
